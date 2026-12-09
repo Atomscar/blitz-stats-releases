@@ -1,0 +1,8 @@
+version: 9.9.9
+files:
+  - url: https://muse.ai/files/1476060915596190/2423154715192757/eayzdrx2hxds9lfnealfmtga/BlitzStats-Setup-2.1.5.exe
+    sha512: SIqi7AT02M4nOx1I0ndLgOPYGlrbaByybBP5GvZG56YNVC0J0JlUXntkdZ+pyvAwqj17nJKdzxUZ+HV4EI6Cjg==
+    size: 88142753
+path: BlitzStats-Setup-2.1.5.exe
+sha512: SIqi7AT02M4nOx1I0ndLgOPYGlrbaByybBP5GvZG56YNVC0J0JlUXntkdZ+pyvAwqj17nJKdzxUZ+HV4EI6Cjg==
+releaseDate: '2026-12-09T01:40:19.561Z'
