@@ -1,8 +1,8 @@
-version: 2.1.9
+version: 2.1.10
 files:
-  - url: https://github.com/Atomscar/blitz-stats-releases/releases/download/v2.1.9/BlitzStats-Setup-2.1.9.exe
-    sha512: VcrZl+n3ACrHTTJgA9wUH9GzfDsX5zr+RfGl7WpCR+3qWR96aLEFpmVkBSruMtfULXnH9MEeOXynfgAdqEwUoA==
-    size: 90144071
-path: BlitzStats-Setup-2.1.9.exe
-sha512: VcrZl+n3ACrHTTJgA9wUH9GzfDsX5zr+RfGl7WpCR+3qWR96aLEFpmVkBSruMtfULXnH9MEeOXynfgAdqEwUoA==
-releaseDate: '2026-12-09T15:04:06.341Z'
+  - url: https://github.com/Atomscar/blitz-stats-releases/releases/download/v2.1.10/BlitzStats-Setup-2.1.10.exe
+    sha512: 6xPo7Oiq6AmkI/lrV3Vh4JXVvfqvmDJJcBdEkzTwbNXjKHw8XYoeTDRVERTaG5liiKmzo+HKLGyyoNPOvk/uJA==
+    size: 91421807
+path: BlitzStats-Setup-2.1.10.exe
+sha512: 6xPo7Oiq6AmkI/lrV3Vh4JXVvfqvmDJJcBdEkzTwbNXjKHw8XYoeTDRVERTaG5liiKmzo+HKLGyyoNPOvk/uJA==
+releaseDate: '2026-12-09T17:12:25.735Z'
