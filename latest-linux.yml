@@ -1,8 +1,8 @@
-version: 2.1.5
+version: 2.1.9
 files:
-  - url: https://muse.ai/files/1476060915596190/2423154715192757/eayzdrx2hxds9lfnealfmtga/BlitzStats-Setup-2.1.5.exe
-    sha512: SIqi7AT02M4nOx1I0ndLgOPYGlrbaByybBP5GvZG56YNVC0J0JlUXntkdZ+pyvAwqj17nJKdzxUZ+HV4EI6Cjg==
-    size: 88142753
-path: BlitzStats-Setup-2.1.5.exe
-sha512: SIqi7AT02M4nOx1I0ndLgOPYGlrbaByybBP5GvZG56YNVC0J0JlUXntkdZ+pyvAwqj17nJKdzxUZ+HV4EI6Cjg==
-releaseDate: '2026-12-09T01:40:19.561Z'
+  - url: https://github.com/Atomscar/blitz-stats-releases/releases/download/v2.1.9/BlitzStats-Setup-2.1.9.exe
+    sha512: VcrZl+n3ACrHTTJgA9wUH9GzfDsX5zr+RfGl7WpCR+3qWR96aLEFpmVkBSruMtfULXnH9MEeOXynfgAdqEwUoA==
+    size: 90144071
+path: BlitzStats-Setup-2.1.9.exe
+sha512: VcrZl+n3ACrHTTJgA9wUH9GzfDsX5zr+RfGl7WpCR+3qWR96aLEFpmVkBSruMtfULXnH9MEeOXynfgAdqEwUoA==
+releaseDate: '2026-12-09T15:04:06.341Z'
