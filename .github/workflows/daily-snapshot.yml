@@ -1,0 +1,43 @@
+# Daily stats snapshots — GitHub Actions
+#
+# Что это: раз в сутки опрашивает Wargaming API и пишет снимок статистики
+# за сегодня в snapshots/<account_id>.json (один снимок на день, история
+# 120 дней). Сайт и приложение читают эти файлы из публичного канала и
+# считают периоды 7/30/90 дней по-настоящему — даже если игрок неделю
+# не открывал сайт. Как BlitzStars: период = карьера сегодня минус
+# снимок N дней назад.
+#
+# Ключ Wargaming (application_id) живёт ТОЛЬКО в секрете репозитория
+# WG_APPLICATION_ID (Settings → Secrets and variables → Actions).
+# В коде, в логах и в файлах снимков ключа нет — файлы снимков содержат
+# только публичную статистику.
+name: Daily stats snapshots
+
+on:
+  schedule:
+    # Каждый день в 03:00 UTC (04:00/05:00 по Варшаве).
+    - cron: '0 3 * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  snapshot:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+      - name: Take daily snapshots
+        env:
+          WG_APPLICATION_ID: ${{ secrets.WG_APPLICATION_ID }}
+        run: node tools/snapshot.js
+      - name: Commit snapshots
+        run: |
+          git config user.name "blitz-stats-bot"
+          git config user.email "blitz-stats-bot@users.noreply.github.com"
+          git add snapshots/
+          git diff --cached --quiet || git commit -m "Daily stats snapshots $(date -u +%F)"
+          git push
