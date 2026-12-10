@@ -1,33 +1,97 @@
 name: Windows smoke test
 
-# Реальный тест установленной Windows-сборки Blitz Stats на настоящей
-# Windows (GitHub Actions windows-latest — бесплатно для публичного репо).
-# Скачивает Setup из последнего релиза, ставит молча (/S), запускает
-# установленный .exe с хуком BLITZ_TEST_WIDGET_EMPTY=1 и проверяет
-# 18 комбинаций виджета (размер x шрифт x вид) на наложения.
+# Реальный тест УСТАНОВЛЕННОЙ Windows-сборки Blitz Stats на настоящей
+# Windows (GitHub Actions, бесплатно для публичного репо).
+# Матрица: windows-2022 + windows-2025, fail-fast: false — один и тот же
+# smoke-драйвер гоняется на обеих версиях Windows, чтобы ловить различия
+# ОС (шрифты, DPI, пути установки, поведение Electron).
+# Скачивает Setup из релиза, ставит молча (/S), проверяет:
+#   1) установка из Setup (правильный путь NSIS 32-бит: Program Files (x86));
+#   2) хук BLITZ_TEST_WIDGET_EMPTY — 18 комбинаций виджета без наложений
+#      (драйвер tools/win-smoke-test/test-widget.js);
+#   3) главное окно — Playwright _electron E2E против установленного .exe:
+#      вкладки Сессия / Статистика / Техника, настройки, интервал
+#      автообновления 5 секунд, кнопка «Обновить», виджет, версия в UI
+#      (спек tools/win-smoke-test/electron-smoke.spec.js);
+#   4) запуск без ключа, с заведомо неверным ключом (FAKEKEY — реальный
+#      ключ пользователя не используется и не нужен) и при недоступном API
+#      (firewall-блок исходящих соединений .exe);
+#   5) готовность OTA-канала: Setup по полному URL релиза, blockmap,
+#      sha512 (скрипт tools/win-smoke-test/channel-check.js).
 # Ключ Wargaming НЕ нужен, секретов нет.
-# Запуск: вручную (Actions -> Run workflow) или при публикации релиза.
+# Запуск: вручную (Actions -> Run workflow -> version) или автоматически
+# при публикации релиза (release: published).
+#
+# Версия — НЕ из latest.yml канала (при запуске от публикации релиза
+# канал ещё указывает на ПРЕДЫДУЩУЮ версию). Порядок:
+#   1) событие release:published — из тега релиза;
+#   2) ручной запуск с input version — из input;
+#   3) иначе — из latest.yml, как раньше.
+#
+# Fail-fast по хуку (два рубежа, оба дают reason=hook-missing):
+#   1) Шаг "Hook pre-flight check": ищет строку BLITZ_TEST_WIDGET_EMPTY
+#      в установленном resources/app.asar ДО запуска драйвера.
+#      Если хука нет в сборке (как было в 2.2.3) — падаем сразу,
+#      за ~1 секунду, а не ждём 180 с молча.
+#   2) Сам драйвер: если за BLITZ_HOOK_WAIT_MS (60 с) не пришло НИ ОДНОЙ
+#      строки [EMPTY] — пишет reason=hook-missing и выходит 1.
+#      Страховка на случай ложного PASS pre-flight (сжатый asar).
+#
+# ИСТОРИЯ ПАДЕНИЙ (учтено в этом файле):
+#   №1 — в релизе 2.2.3 хука не было: драйвер ждал 180 с и падал.
+#     Исправлено: pre-flight + hook-missing за 60 с (см. выше).
+#   №2 — неверный путь установки (Program Files вместо Program Files (x86)).
+#     Исправлено: проверяются оба кандидата, содержимое папок логируется.
+#   №3 — ожидание окна/хука без диагностики. Исправлено: firstWindow
+#     30 с (ready-to-show), каждый шаг драйвера и спека пишется
+#     в артефакты (driver.log, smoke-e2e-report.json, channel-check.json).
+#
+# CI-ГЕЙТ: этот workflow ждёт job wait-smoke в build-release.yml
+# (qa-gates): пока smoke не зелёный на теге релиза, publish-channel
+# НЕ обновляет latest.yml в main — пользователи не получают сырую
+# версию через OTA. Подробности — release-gate-note.md рядом.
 
 on:
   workflow_dispatch:
+    inputs:
+      version:
+        description: 'Версия для теста (например 2.2.4). Пусто — взять из latest.yml.'
+        required: false
+        type: string
   release:
     types: [published]
 
 jobs:
   windows-smoke:
-    runs-on: windows-latest
-    timeout-minutes: 20
+    name: Windows smoke test (${{ matrix.os }})
+    strategy:
+      # Не останавливать вторую ОС, если первая упала: матрица нужна
+      # именно для сравнения, падение на одной ОС — тоже результат.
+      fail-fast: false
+      matrix:
+        os: [windows-2022, windows-2025]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
     steps:
       - name: Checkout
         uses: actions/checkout@v4
 
-      - name: Read version from channel
+      - name: Read version (release tag > dispatch input > channel)
         id: ver
         shell: pwsh
         run: |
-          $y = Get-Content latest.yml -Raw
-          $v = ($y | Select-String -Pattern '^version:\s*(\S+)' | ForEach-Object { $_.Matches.Groups[1].Value })
-          if (-not $v) { throw "version not found in latest.yml" }
+          # Гейт релиза: при запуске от публикации релиза канал ещё
+          # указывает на СТАРУЮ версию, поэтому версия — из тега релиза.
+          $tag = "${{ github.event.release.tag_name }}"
+          $input = "${{ inputs.version }}"
+          if ($tag) { $v = $tag.TrimStart('v') }
+          elseif ($input) { $v = $input.TrimStart('v') }
+          else {
+            $y = Get-Content latest.yml -Raw
+            $v = ($y | Select-String -Pattern '^version:\s*(\S+)' | ForEach-Object { $_.Matches.Groups[1].Value })
+            if (-not $v) { throw "version not found in latest.yml" }
+          }
+          if ($v -notmatch '^\d+\.\d+\.\d+$') { throw "bad version: $v" }
           "version=$v" | Out-File -FilePath $env:GITHUB_OUTPUT -Append -Encoding utf8
           Write-Host "version=$v"
 
@@ -38,7 +102,9 @@ jobs:
           $url = "https://github.com/Atomscar/blitz-stats-releases/releases/download/v$v/BlitzStats-Setup-$v.exe"
           Write-Host "downloading $url"
           Invoke-WebRequest -Uri $url -OutFile "BlitzStats-Setup-$v.exe"
-          (Get-Item "BlitzStats-Setup-$v.exe").Length
+          $len = (Get-Item "BlitzStats-Setup-$v.exe").Length
+          Write-Host "downloaded bytes=$len"
+          if ($len -lt 50000000) { throw "Setup too small ($len bytes) — bad download?" }
 
       - name: Silent install
         id: install
@@ -79,14 +145,83 @@ jobs:
           New-Item -ItemType Directory -Force -Path tools\win-smoke-test\node_modules | Out-Null
           npm install --no-save --prefix tools\win-smoke-test @playwright/test
 
+      - name: Hook pre-flight check (fail fast if hook missing)
+        shell: pwsh
+        run: |
+          # Быстрая проверка ДО запуска драйвера: есть ли строка хука
+          # BLITZ_TEST_WIDGET_EMPTY в установленном app.asar.
+          # asar у electron-builder по умолчанию без сжатия, строка лежит
+          # в нём открытым текстом. Нет строки — нет смысла запускать
+          # приложение: оно никогда само не закроется и драйвер прождёт
+          # все 180 с впустую (так было с 2.2.3).
+          $exe = "${{ steps.install.outputs.exe }}"
+          $asar = Join-Path (Split-Path $exe) "resources\app.asar"
+          if (-not (Test-Path $asar)) { throw "app.asar not found next to installed exe: $asar" }
+          $bytes = [System.IO.File]::ReadAllBytes($asar)
+          $text = [System.Text.Encoding]::ASCII.GetString($bytes)
+          New-Item -ItemType Directory -Force -Path win-smoke-results | Out-Null
+          if ($text -notmatch 'BLITZ_TEST_WIDGET_EMPTY') {
+            @{ exe = $exe; reason = 'hook-missing'; combos = 0; expectedCombos = 18 } | ConvertTo-Json | Out-File win-smoke-results\widget-empty-results.json -Encoding utf8
+            throw "hook-missing: BLITZ_TEST_WIDGET_EMPTY is NOT in this build (installed $asar has no such string; 2.2.3 had no hook, need 2.2.4+). Failing fast instead of waiting 180s."
+          }
+          Write-Host "hook present in installed build, proceeding to driver"
+
       - name: Widget empty-state test (18 combos, verdict)
         shell: pwsh
         env:
           BLITZ_OUT: ${{ github.workspace }}\win-smoke-results
           BLITZ_EXE: ${{ steps.install.outputs.exe }}
+          # Драйвер падает с reason=hook-missing, если за 60 с не пришло
+          # ни одной строки [EMPTY] (второй рубеж fail-fast).
+          BLITZ_HOOK_WAIT_MS: '60000'
+          BLITZ_TOTAL_WAIT_MS: '180000'
         run: |
           Stop-Process -Name "Blitz Stats" -Force -ErrorAction SilentlyContinue
           node tools\win-smoke-test\test-widget.js
+
+      - name: Electron E2E on installed exe (tabs, settings, refresh, widget, fake-key)
+        shell: pwsh
+        env:
+          BLITZ_EXE: ${{ steps.install.outputs.exe }}
+          BLITZ_EXPECTED_VERSION: ${{ steps.ver.outputs.version }}
+          BLITZ_OUT: ${{ github.workspace }}\win-smoke-results
+        run: |
+          Stop-Process -Name "Blitz Stats" -Force -ErrorAction SilentlyContinue
+          Set-Location tools\win-smoke-test
+          npx playwright test electron-smoke.spec.js
+
+      - name: Block API for the app (Windows Firewall, outbound)
+        shell: pwsh
+        run: |
+          $exe = "${{ steps.install.outputs.exe }}"
+          netsh advfirewall firewall add rule name="BlitzSmokeBlock" dir=out program="$exe" action=block | Out-String
+          Write-Host "outbound blocked for $exe (removed in a later step, always)"
+
+      - name: Electron E2E offline (API unreachable must not hang the app)
+        shell: pwsh
+        env:
+          BLITZ_EXE: ${{ steps.install.outputs.exe }}
+          BLITZ_EXPECTED_VERSION: ${{ steps.ver.outputs.version }}
+          BLITZ_SMOKE_OFFLINE: '1'
+        run: |
+          Stop-Process -Name "Blitz Stats" -Force -ErrorAction SilentlyContinue
+          Set-Location tools\win-smoke-test
+          npx playwright test electron-smoke.spec.js -g "offline"
+
+      - name: Remove firewall block (always)
+        if: always()
+        shell: pwsh
+        run: |
+          netsh advfirewall firewall delete rule name="BlitzSmokeBlock" | Out-String
+          Write-Host "firewall block removed"
+
+      - name: OTA channel readiness (release assets + sha512)
+        shell: pwsh
+        env:
+          BLITZ_OUT: ${{ github.workspace }}\win-smoke-results
+        run: |
+          $v = "${{ steps.ver.outputs.version }}"
+          node tools\win-smoke-test\channel-check.js --mode=release --expect $v --setup "BlitzStats-Setup-$v.exe" --out "win-smoke-results\channel-check.json"
 
       - name: Main-window screenshots (visual, no verdict)
         if: always()
@@ -103,8 +238,12 @@ jobs:
         uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: win-smoke-${{ steps.ver.outputs.version }}
+          # Имя артефакта включает ОС матрицы, чтобы результаты
+          # windows-2022 и windows-2025 не перезаписывали друг друга.
+          name: win-smoke-${{ steps.ver.outputs.version }}-${{ matrix.os }}
           retention-days: 14
           path: |
             win-smoke-results/
+            tools/win-smoke-test/smoke-e2e-report.json
+            tools/win-smoke-test/test-results/
             C:/tmp/widget-empty/
