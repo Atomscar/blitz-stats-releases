@@ -77,7 +77,10 @@ function combinedHash(componentHashes) {
   const parts = ['board', 'disk', 'uuid', 'fallback']
     .filter((n) => componentHashes[n])
     .map((n) => `${n}=${componentHashes[n]}`);
-  return crypto.createHash('sha256').update(`${SCHEMA_VERSION}|${parts.join('|')}`, 'utf8').digest('hex');
+  return crypto
+    .createHash('sha256')
+    .update(`${SCHEMA_VERSION}|${parts.join('|')}`, 'utf8')
+    .digest('hex');
 }
 
 // Выбор диска: первый НЕсъёмный физический диск в детерминированном порядке
@@ -91,7 +94,9 @@ function pickSystemDisk(diskLayout) {
       const iface = String(d.interfaceType || '').toUpperCase();
       return iface !== 'USB';
     })
-    .sort((a, b) => String(a.device || a.name || '').localeCompare(String(b.device || b.name || '')));
+    .sort((a, b) =>
+      String(a.device || a.name || '').localeCompare(String(b.device || b.name || '')),
+    );
   const pool = fixed.length > 0 ? fixed : diskLayout;
   for (const d of pool) {
     const serial = normalizeComponent(d.serialNum);
@@ -120,10 +125,18 @@ async function getFingerprint(deps = {}) {
   let si = deps.si || null;
   let machineIdSync = deps.machineIdSync || null;
   if (!si) {
-    try { si = require('systeminformation'); } catch { si = null; }
+    try {
+      si = require('systeminformation');
+    } catch {
+      si = null;
+    }
   }
   if (!machineIdSync) {
-    try { machineIdSync = require('node-machine-id').machineIdSync; } catch { machineIdSync = null; }
+    try {
+      machineIdSync = require('node-machine-id').machineIdSync;
+    } catch {
+      machineIdSync = null;
+    }
   }
 
   const components = { board: null, disk: null, uuid: null, fallback: null };
@@ -198,13 +211,18 @@ function matchFingerprints(a, b) {
       if (ca[n] === cb[n]) matched += 1;
     }
   }
-  if (comparable === 0) return { match: false, matchedCount: 0, reason: 'no-comparable-components' };
+  if (comparable === 0)
+    return { match: false, matchedCount: 0, reason: 'no-comparable-components' };
   const availA = Object.values(ca).filter(Boolean).length;
   const availB = Object.values(cb).filter(Boolean).length;
   if (availA < 2 || availB < 2) {
     // Деградированный режим: все сравнимые компоненты должны совпасть.
     const ok = matched === comparable && matched >= 1;
-    return { match: ok, matchedCount: matched, reason: ok ? 'degraded-full-match' : 'degraded-mismatch' };
+    return {
+      match: ok,
+      matchedCount: matched,
+      reason: ok ? 'degraded-full-match' : 'degraded-mismatch',
+    };
   }
   const ok = matched >= MATCH_THRESHOLD;
   return { match: ok, matchedCount: matched, reason: ok ? 'threshold-met' : 'threshold-missed' };

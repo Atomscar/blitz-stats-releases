@@ -13,7 +13,10 @@
 // из них, а не из API. Этот модуль считает только API-часть (опыт).
 'use strict';
 
-function num(v) { const n = Number(v); return Number.isFinite(n) ? n : 0; }
+function num(v) {
+  const n = Number(v);
+  return Number.isFinite(n) ? n : 0;
+}
 
 // Средний опыт за бой по одному танку (tanks/stats.all: {battles, xp}).
 function xpPerBattle(tankStats) {
@@ -37,10 +40,12 @@ function rankFarmTanks(perTank, minBattles) {
       battles: b,
       xpPerBattle: xp,
       avgDamage: Math.round(num(t.damage_dealt) / b),
-      winrate: b ? +(100 * num(t.wins) / b).toFixed(1) : null,
+      winrate: b ? +((100 * num(t.wins)) / b).toFixed(1) : null,
     });
   });
-  rows.sort(function (a, b) { return b.xpPerBattle - a.xpPerBattle; });
+  rows.sort(function (a, b) {
+    return b.xpPerBattle - a.xpPerBattle;
+  });
   return rows;
 }
 
@@ -49,10 +54,17 @@ function creditsPerBattle() {
   return {
     ok: false,
     reason: 'no-credits-field',
-    message: 'Кредиты за бой API Wargaming не отдаёт: в tanks/stats и account/info есть только опыт (xp). private.credits — текущий баланс, а не заработок. Кредиты за бой — только из реплеев (.wotbreplay), если они включены в игре.',
+    message:
+      'Кредиты за бой API Wargaming не отдаёт: в tanks/stats и account/info есть только опыт (xp). private.credits — текущий баланс, а не заработок. Кредиты за бой — только из реплеев (.wotbreplay), если они включены в игре.',
   };
 }
 
-const FARM_NOTE = 'Средний опыт за бой (xp / battles). Зависит от премиум-аккаунта и бустеров — API их не разделяет. Кредиты за бой API не отдаёт.';
+const FARM_NOTE =
+  'Средний опыт за бой (xp / battles). Зависит от премиум-аккаунта и бустеров — API их не разделяет. Кредиты за бой API не отдаёт.';
 
-module.exports = { xpPerBattle: xpPerBattle, rankFarmTanks: rankFarmTanks, creditsPerBattle: creditsPerBattle, FARM_NOTE: FARM_NOTE };
+module.exports = {
+  xpPerBattle: xpPerBattle,
+  rankFarmTanks: rankFarmTanks,
+  creditsPerBattle: creditsPerBattle,
+  FARM_NOTE: FARM_NOTE,
+};

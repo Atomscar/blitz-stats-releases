@@ -36,20 +36,46 @@
 
   // ---------- справочники (из опубликованной модели парсера) ----------
   var MAPS = {
-    2: 'Desert Sands', 3: 'Middleburg', 4: 'Copperfield', 5: 'Alpenstadt',
-    6: 'Mines', 7: 'Dead Rail', 8: 'Fort Despair', 9: 'Himmelsdorf',
-    10: 'Black Goldville', 11: 'Oasis Palms', 12: 'Ghost Factory',
-    14: 'Molendijk', 15: 'Port Bay', 19: 'Winter Malinovka',
-    20: 'Castilla', 21: 'Canal', 23: 'Vineyards', 25: 'Yamato Harbor',
-    27: 'Canyon', 30: 'Mayan Ruins', 31: 'Dynasty Pearl',
-    35: 'Naval Frontier', 38: 'Falls Creek', 40: 'New Bay',
-    42: 'Normandy', 71: 'Wasteland'
+    2: 'Desert Sands',
+    3: 'Middleburg',
+    4: 'Copperfield',
+    5: 'Alpenstadt',
+    6: 'Mines',
+    7: 'Dead Rail',
+    8: 'Fort Despair',
+    9: 'Himmelsdorf',
+    10: 'Black Goldville',
+    11: 'Oasis Palms',
+    12: 'Ghost Factory',
+    14: 'Molendijk',
+    15: 'Port Bay',
+    19: 'Winter Malinovka',
+    20: 'Castilla',
+    21: 'Canal',
+    23: 'Vineyards',
+    25: 'Yamato Harbor',
+    27: 'Canyon',
+    30: 'Mayan Ruins',
+    31: 'Dynasty Pearl',
+    35: 'Naval Frontier',
+    38: 'Falls Creek',
+    40: 'New Bay',
+    42: 'Normandy',
+    71: 'Wasteland',
   };
   var ROOM_TYPES = {
-    0: 'Любой', 1: 'Обычный бой', 2: 'Тренировочная комната',
-    4: 'Турнир', 5: 'Быстрый турнир', 7: 'Рейтинговый бой',
-    8: 'Безумные игры', 22: 'Реалистичный бой', 23: 'Восстание',
-    24: 'Гравитация', 25: 'Стычка', 26: 'Огненные игры'
+    0: 'Любой',
+    1: 'Обычный бой',
+    2: 'Тренировочная комната',
+    4: 'Турнир',
+    5: 'Быстрый турнир',
+    7: 'Рейтинговый бой',
+    8: 'Безумные игры',
+    22: 'Реалистичный бой',
+    23: 'Восстание',
+    24: 'Гравитация',
+    25: 'Стычка',
+    26: 'Огненные игры',
   };
   var TEAM_NAMES = { 1: 'Команда 1', 2: 'Команда 2' };
 
@@ -65,7 +91,10 @@
   // playerVehicleName вида "A140_ASTRON_REX_105" -> "ASTRON REX 105".
   function prettifyVehicleName(s) {
     if (!s) return null;
-    var t = String(s).replace(/^[A-Za-z]+\d+_/, '').replace(/_/g, ' ').trim();
+    var t = String(s)
+      .replace(/^[A-Za-z]+\d+_/, '')
+      .replace(/_/g, ' ')
+      .trim();
     return t || String(s);
   }
 
@@ -74,25 +103,28 @@
     var t = new Uint32Array(256);
     for (var n = 0; n < 256; n++) {
       var c = n;
-      for (var k = 0; k < 8; k++) c = (c & 1) ? (0xEDB88320 ^ (c >>> 1)) : (c >>> 1);
+      for (var k = 0; k < 8; k++) c = c & 1 ? 0xedb88320 ^ (c >>> 1) : c >>> 1;
       t[n] = c >>> 0;
     }
     return t;
   })();
   function crc32(u8) {
-    var c = 0xFFFFFFFF;
-    for (var i = 0; i < u8.length; i++) c = CRC_TABLE[(c ^ u8[i]) & 0xFF] ^ (c >>> 8);
-    return (c ^ 0xFFFFFFFF) >>> 0;
+    var c = 0xffffffff;
+    for (var i = 0; i < u8.length; i++) c = CRC_TABLE[(c ^ u8[i]) & 0xff] ^ (c >>> 8);
+    return (c ^ 0xffffffff) >>> 0;
   }
 
   // ---------- ZIP: чтение (stored + deflate) ----------
-  function u16le(d, o) { return d[o] | (d[o + 1] << 8); }
+  function u16le(d, o) {
+    return d[o] | (d[o + 1] << 8);
+  }
   function u32le(d, o) {
     return (d[o] | (d[o + 1] << 8) | (d[o + 2] << 16) | (d[o + 3] << 24)) >>> 0;
   }
   function decodeUtf8(u8) {
     if (typeof TextDecoder !== 'undefined') return new TextDecoder('utf-8').decode(u8);
-    var s = '', i;
+    var s = '',
+      i;
     for (i = 0; i < u8.length; i++) s += String.fromCharCode(u8[i]);
     return s;
   }
@@ -114,13 +146,16 @@
   // Возвращает Map: имя файла -> Uint8Array (сжатые данные распаковываются).
   async function readZip(buf) {
     var d = buf instanceof Uint8Array ? buf : new Uint8Array(buf);
-    if (d.length < 22 || d[0] !== 0x50 || d[1] !== 0x4B) {
+    if (d.length < 22 || d[0] !== 0x50 || d[1] !== 0x4b) {
       throw new Error('not-a-replay: файл не является ZIP-архивом (.wotbreplay — это ZIP)');
     }
     // Ищем End Of Central Directory (сигнатура 0x06054b50), сканируя с конца.
     var eocd = -1;
     for (var i = d.length - 22; i >= 0 && i >= d.length - 22 - 65557; i--) {
-      if (d[i] === 0x50 && d[i + 1] === 0x4B && d[i + 2] === 0x05 && d[i + 3] === 0x06) { eocd = i; break; }
+      if (d[i] === 0x50 && d[i + 1] === 0x4b && d[i + 2] === 0x05 && d[i + 3] === 0x06) {
+        eocd = i;
+        break;
+      }
     }
     if (eocd < 0) throw new Error('bad-zip: не найден End Of Central Directory');
     var total = u16le(d, eocd + 10);
@@ -138,7 +173,8 @@
       var localOff = u32le(d, p + 42);
       var name = decodeUtf8(d.subarray(p + 46, p + 46 + nameLen));
       // Local file header.
-      if (u32le(d, localOff) !== 0x04034b50) throw new Error('bad-zip: поврежден local header: ' + name);
+      if (u32le(d, localOff) !== 0x04034b50)
+        throw new Error('bad-zip: поврежден local header: ' + name);
       var lhNameLen = u16le(d, localOff + 26);
       var lhExtraLen = u16le(d, localOff + 28);
       var dataStart = localOff + 30 + lhNameLen + lhExtraLen;
@@ -171,16 +207,28 @@
     function need(n) {
       if (pos + n > d.length) throw new Error('bad-pickle: обрезанный файл battle_results.dat');
     }
-    function u8() { need(1); return d[pos++]; }
+    function u8() {
+      need(1);
+      return d[pos++];
+    }
     function i32le() {
       need(4);
       var v = d[pos] | (d[pos + 1] << 8) | (d[pos + 2] << 16) | (d[pos + 3] << 24);
-      pos += 4; return v;
+      pos += 4;
+      return v;
     }
-    function u32leB() { return i32le() >>> 0; }
-    function bytes(n) { need(n); var b = d.slice(pos, pos + n); pos += n; return b; }
+    function u32leB() {
+      return i32le() >>> 0;
+    }
+    function bytes(n) {
+      need(n);
+      var b = d.slice(pos, pos + n);
+      pos += n;
+      return b;
+    }
     function longLE(nbytes) {
-      var b = bytes(nbytes), v = 0n;
+      var b = bytes(nbytes),
+        v = 0n;
       for (var i = nbytes - 1; i >= 0; i--) v = (v << 8n) | BigInt(b[i]);
       return v; // неотрицательные id арены; знаковые LONG с 0xFF не встречаются
     }
@@ -189,7 +237,7 @@
       var v = 0n;
       for (var i = 7; i >= 0; i--) v = (v << 8n) | BigInt(d[pos + i]);
       pos += 8;
-      if (v > 0x7FFFFFFFn) throw new Error('bad-pickle: слишком большая длина');
+      if (v > 0x7fffffffn) throw new Error('bad-pickle: слишком большая длина');
       return Number(v);
     }
 
@@ -197,77 +245,204 @@
       if (pos >= d.length) throw new Error('bad-pickle: нет STOP в battle_results.dat');
       var op = u8();
       switch (op) {
-        case 0x80: { var proto = u8(); if (proto > 5) throw new Error('bad-pickle: protocol ' + proto); break; } // PROTO
-        case 0x8A: { var ln = u8(); stack.push(longLE(ln)); break; } // LONG1
-        case 0x8B: { var ln4 = i32le(); if (ln4 < 0 || ln4 > 16) throw new Error('bad-pickle: LONG4 len'); stack.push(longLE(ln4)); break; } // LONG4
-        case 0x8C: { // LONG (десятичный ASCII до 'L')
+        case 0x80: {
+          var proto = u8();
+          if (proto > 5) throw new Error('bad-pickle: protocol ' + proto);
+          break;
+        } // PROTO
+        case 0x8a: {
+          var ln = u8();
+          stack.push(longLE(ln));
+          break;
+        } // LONG1
+        case 0x8b: {
+          var ln4 = i32le();
+          if (ln4 < 0 || ln4 > 16) throw new Error('bad-pickle: LONG4 len');
+          stack.push(longLE(ln4));
+          break;
+        } // LONG4
+        case 0x4c: {
+          // LONG (десятичный ASCII до 'L'; опкод 'L' = 0x4C, а не 0x8C — 0x8C это SHORT_BINUNICODE ниже)
           var s = '';
-          for (;;) { var ch = u8(); if (ch === 0x4C) break; s += String.fromCharCode(ch); }
-          stack.push(BigInt(s)); break; }
-        case 0x4B: stack.push(u8()); break; // BININT1
-        case 0x4D: { need(2); stack.push(d[pos] | (d[pos + 1] << 8)); pos += 2; break; } // BININT2
-        case 0x4A: stack.push(i32le()); break; // BININT
-        case 0x49: { // INT (ASCII)
+          for (;;) {
+            var ch = u8();
+            if (ch === 0x4c) break;
+            s += String.fromCharCode(ch);
+          }
+          stack.push(BigInt(s));
+          break;
+        }
+        case 0x4b:
+          stack.push(u8());
+          break; // BININT1
+        case 0x4d: {
+          need(2);
+          stack.push(d[pos] | (d[pos + 1] << 8));
+          pos += 2;
+          break;
+        } // BININT2
+        case 0x4a:
+          stack.push(i32le());
+          break; // BININT
+        case 0x49: {
+          // INT (ASCII)
           var si = '';
-          for (;;) { var c2 = u8(); if (c2 === 0x0A) break; si += String.fromCharCode(c2); }
-          stack.push(parseInt(si, 10)); break; }
-        case 0x54: { var l = i32le(); if (l < 0) throw new Error('bad-pickle: BINSTRING len'); stack.push(bytes(l)); break; } // BINSTRING
-        case 0x55: { var l2 = u8(); stack.push(bytes(l2)); break; } // SHORT_BINSTRING
-        case 0x42: { var l3 = i32le(); if (l3 < 0) throw new Error('bad-pickle: BINBYTES len'); stack.push(bytes(l3)); break; } // BINBYTES
-        case 0x43: { var l4 = u8(); stack.push(bytes(l4)); break; } // SHORT_BINBYTES
-        case 0x8E: { // BINBYTES8: 8-байтовая длина
-          var l8r = readU64len(); stack.push(bytes(l8r)); break; }
-        case 0x58: { var lu = i32le(); if (lu < 0) throw new Error('bad-pickle: BINUNICODE len'); stack.push(decodeUtf8(bytes(lu))); break; } // BINUNICODE
-        case 0x8C: { var lu2 = u8(); stack.push(decodeUtf8(bytes(lu2))); break; } // SHORT_BINUNICODE
-        case 0x8D: { // BINUNICODE8: 8-байтовая длина
-          var lu8 = readU64len(); stack.push(decodeUtf8(bytes(lu8))); break; }
-        case 0x29: stack.push([]); break; // EMPTY_TUPLE
-        case 0x94: { // MEMOIZE: запомнить вершину стека под следующим номером
-          var idx = 0; for (var k in memo) idx++;
-          memo[idx] = stack[stack.length - 1]; break; }
-        case 0x95: { // FRAME: 8-байтовая длина фрейма, пропускаем
-          readU64len(); break; }
-        case 0x4E: stack.push(null); break; // NONE
-        case 0x89: stack.push(false); break; // NEWFALSE
-        case 0x88: stack.push(true); break; // NEWTRUE
-        case 0x28: mark = stack.length; break; // MARK
-        case 0x85: { // TUPLE1
+          for (;;) {
+            var c2 = u8();
+            if (c2 === 0x0a) break;
+            si += String.fromCharCode(c2);
+          }
+          stack.push(parseInt(si, 10));
+          break;
+        }
+        case 0x54: {
+          var l = i32le();
+          if (l < 0) throw new Error('bad-pickle: BINSTRING len');
+          stack.push(bytes(l));
+          break;
+        } // BINSTRING
+        case 0x55: {
+          var l2 = u8();
+          stack.push(bytes(l2));
+          break;
+        } // SHORT_BINSTRING
+        case 0x42: {
+          var l3 = i32le();
+          if (l3 < 0) throw new Error('bad-pickle: BINBYTES len');
+          stack.push(bytes(l3));
+          break;
+        } // BINBYTES
+        case 0x43: {
+          var l4 = u8();
+          stack.push(bytes(l4));
+          break;
+        } // SHORT_BINBYTES
+        case 0x8e: {
+          // BINBYTES8: 8-байтовая длина
+          var l8r = readU64len();
+          stack.push(bytes(l8r));
+          break;
+        }
+        case 0x58: {
+          var lu = i32le();
+          if (lu < 0) throw new Error('bad-pickle: BINUNICODE len');
+          stack.push(decodeUtf8(bytes(lu)));
+          break;
+        } // BINUNICODE
+        case 0x8c: {
+          var lu2 = u8();
+          stack.push(decodeUtf8(bytes(lu2)));
+          break;
+        } // SHORT_BINUNICODE
+        case 0x8d: {
+          // BINUNICODE8: 8-байтовая длина
+          var lu8 = readU64len();
+          stack.push(decodeUtf8(bytes(lu8)));
+          break;
+        }
+        case 0x29:
+          stack.push([]);
+          break; // EMPTY_TUPLE
+        case 0x94: {
+          // MEMOIZE: запомнить вершину стека под следующим номером
+          var idx = 0;
+          for (var k in memo) idx++;
+          memo[idx] = stack[stack.length - 1];
+          break;
+        }
+        case 0x95: {
+          // FRAME: 8-байтовая длина фрейма, пропускаем
+          readU64len();
+          break;
+        }
+        case 0x4e:
+          stack.push(null);
+          break; // NONE
+        case 0x89:
+          stack.push(false);
+          break; // NEWFALSE
+        case 0x88:
+          stack.push(true);
+          break; // NEWTRUE
+        case 0x28:
+          mark = stack.length;
+          break; // MARK
+        case 0x85: {
+          // TUPLE1
           if (!stack.length) throw new Error('bad-pickle: пустой стек TUPLE1');
-          stack.push([stack.pop()]); break; }
-        case 0x86: { // TUPLE2
+          stack.push([stack.pop()]);
+          break;
+        }
+        case 0x86: {
+          // TUPLE2
           if (stack.length < 2) throw new Error('bad-pickle: пустой стек TUPLE2');
-          var b2 = stack.pop(), a2 = stack.pop(); stack.push([a2, b2]); break; }
-        case 0x87: { // TUPLE3
+          var b2 = stack.pop(),
+            a2 = stack.pop();
+          stack.push([a2, b2]);
+          break;
+        }
+        case 0x87: {
+          // TUPLE3
           if (stack.length < 3) throw new Error('bad-pickle: пустой стек TUPLE3');
-          var c3 = stack.pop(), b3 = stack.pop(), a3 = stack.pop();
-          stack.push([a3, b3, c3]); break; }
-        case 0x74: { // TUPLE (от MARK)
+          var c3 = stack.pop(),
+            b3 = stack.pop(),
+            a3 = stack.pop();
+          stack.push([a3, b3, c3]);
+          break;
+        }
+        case 0x74: {
+          // TUPLE (от MARK)
           if (mark < 0) throw new Error('bad-pickle: TUPLE без MARK');
-          stack.push(stack.splice(mark)); mark = -1; break; }
-        case 0x71: { memo[u8()] = stack[stack.length - 1]; break; } // BINPUT
-        case 0x72: { var lb = u32leB(); memo[lb] = stack[stack.length - 1]; break; } // LONG_BINPUT (4 байта LE)
-        case 0x68: { var g = u8(); if (!(g in memo)) throw new Error('bad-pickle: BINGET ' + g); stack.push(memo[g]); break; } // BINGET
-        case 0x70: { // LONG_BINGET — 4 байта LE
-          var gl = u32leB(); if (!(gl in memo)) throw new Error('bad-pickle: LONG_BINGET ' + gl);
-          stack.push(memo[gl]); break; }
-        case 0x2E: { // STOP
-          if (stack.length !== 1) throw new Error('bad-pickle: после STOP на стеке ' + stack.length + ' значений');
+          stack.push(stack.splice(mark));
+          mark = -1;
+          break;
+        }
+        case 0x71: {
+          memo[u8()] = stack[stack.length - 1];
+          break;
+        } // BINPUT
+        case 0x72: {
+          var lb = u32leB();
+          memo[lb] = stack[stack.length - 1];
+          break;
+        } // LONG_BINPUT (4 байта LE)
+        case 0x68: {
+          var g = u8();
+          if (!(g in memo)) throw new Error('bad-pickle: BINGET ' + g);
+          stack.push(memo[g]);
+          break;
+        } // BINGET
+        case 0x70: {
+          // LONG_BINGET — 4 байта LE
+          var gl = u32leB();
+          if (!(gl in memo)) throw new Error('bad-pickle: LONG_BINGET ' + gl);
+          stack.push(memo[gl]);
+          break;
+        }
+        case 0x2e: {
+          // STOP
+          if (stack.length !== 1)
+            throw new Error('bad-pickle: после STOP на стеке ' + stack.length + ' значений');
           return stack[0];
         }
         default:
-          throw new Error('bad-pickle: запрещённый/неизвестный опкод 0x' + op.toString(16) +
-            ' — такой battle_results.dat не поддерживается (возможно, другой протокол pickle)');
+          throw new Error(
+            'bad-pickle: запрещённый/неизвестный опкод 0x' +
+              op.toString(16) +
+              ' — такой battle_results.dat не поддерживается (возможно, другой протокол pickle)',
+          );
       }
     }
   }
 
   // ---------- Protobuf: универсальный декодер по схеме BattleResults ----------
   function readVarint(d, pos) {
-    var v = 0n, shift = 0n;
+    var v = 0n,
+      shift = 0n;
     for (var i = 0; i < 10; i++) {
       if (pos >= d.length) throw new Error('bad-protobuf: обрезанный varint');
       var b = d[pos++];
-      v |= BigInt(b & 0x7F) << shift;
+      v |= BigInt(b & 0x7f) << shift;
       if ((b & 0x80) === 0) return { value: v, pos: pos };
       shift += 7n;
     }
@@ -275,8 +450,14 @@
   }
   function skipField(d, pos, wire) {
     if (wire === 0) return readVarint(d, pos).pos;
-    if (wire === 1) { if (pos + 8 > d.length) throw new Error('bad-protobuf: обрезан fixed64'); return pos + 8; }
-    if (wire === 5) { if (pos + 4 > d.length) throw new Error('bad-protobuf: обрезан fixed32'); return pos + 4; }
+    if (wire === 1) {
+      if (pos + 8 > d.length) throw new Error('bad-protobuf: обрезан fixed64');
+      return pos + 8;
+    }
+    if (wire === 5) {
+      if (pos + 4 > d.length) throw new Error('bad-protobuf: обрезан fixed32');
+      return pos + 4;
+    }
     if (wire === 2) {
       var r = readVarint(d, pos);
       var len = Number(r.value);
@@ -291,31 +472,46 @@
     var out = {};
     var pos = 0;
     while (pos < d.length) {
-      var kr = readVarint(d, pos); pos = kr.pos;
+      var kr = readVarint(d, pos);
+      pos = kr.pos;
       var key = Number(kr.value);
-      var field = key >> 3, wire = key & 7;
+      var field = key >> 3,
+        wire = key & 7;
       if (field <= 0) throw new Error('bad-protobuf: номер поля 0');
       var val;
-      if (wire === 0) { var vr = readVarint(d, pos); val = vr.value; pos = vr.pos; }
-      else if (wire === 2) {
-        var lr = readVarint(d, pos); pos = lr.pos;
+      if (wire === 0) {
+        var vr = readVarint(d, pos);
+        val = vr.value;
+        pos = vr.pos;
+      } else if (wire === 2) {
+        var lr = readVarint(d, pos);
+        pos = lr.pos;
         var len = Number(lr.value);
         if (pos + len > d.length) throw new Error('bad-protobuf: обрезан LEN');
-        val = d.slice(pos, pos + len); pos += len;
+        val = d.slice(pos, pos + len);
+        pos += len;
       } else if (wire === 5) {
         if (pos + 4 > d.length) throw new Error('bad-protobuf: обрезан fixed32');
-        val = d.slice(pos, pos + 4); pos += 4;
+        val = d.slice(pos, pos + 4);
+        pos += 4;
       } else if (wire === 1) {
         if (pos + 8 > d.length) throw new Error('bad-protobuf: обрезан fixed64');
-        val = d.slice(pos, pos + 8); pos += 8;
+        val = d.slice(pos, pos + 8);
+        pos += 8;
       } else throw new Error('bad-protobuf: неизвестный wire type ' + wire);
       (out[field] = out[field] || []).push(val);
     }
     return out;
   }
-  function first(msg, tag) { return msg[tag] ? msg[tag][0] : undefined; }
-  function asNum(v) { return v === undefined ? undefined : Number(v); }
-  function asStr(v) { return v === undefined ? undefined : decodeUtf8(v); }
+  function first(msg, tag) {
+    return msg[tag] ? msg[tag][0] : undefined;
+  }
+  function asNum(v) {
+    return v === undefined ? undefined : Number(v);
+  }
+  function asStr(v) {
+    return v === undefined ? undefined : decodeUtf8(v);
+  }
   function asF32(v) {
     if (v === undefined) return undefined;
     return new DataView(v.buffer, v.byteOffset, 4).getFloat32(0, true);
@@ -324,7 +520,7 @@
     // int32 в protobuf кодируется как varint (знак — 10-байтная форма).
     if (v === undefined) return undefined;
     var n = BigInt(v);
-    if (n >= (1n << 63n)) n -= (1n << 64n);
+    if (n >= 1n << 63n) n -= 1n << 64n;
     return Number(BigInt.asIntN(32, n));
   }
 
@@ -336,7 +532,9 @@
       winnerTeam: asNum(first(m, 3)),
       roomType: asNum(first(m, 9)),
       freeXp: asNum(first(m, 137)) || 0,
-      author: null, players: [], playerResults: []
+      author: null,
+      players: [],
+      playerResults: [],
     };
     var am = first(m, 8);
     if (am) {
@@ -351,7 +549,7 @@
         nPenetrations: asNum(first(a, 7)) || 0,
         damageDealt: asNum(first(a, 8)) || 0,
         accountId: asNum(first(a, 101)),
-        team: asNum(first(a, 102))
+        team: asNum(first(a, 102)),
       };
     }
     (m[201] || []).forEach(function (raw) {
@@ -360,11 +558,11 @@
       var info = infoRaw ? decodeMessage(infoRaw) : {};
       br.players.push({
         accountId: asNum(first(p, 1)),
-        nickname: asStr(first(info, 1)) || ('Игрок #' + asNum(first(p, 1))),
+        nickname: asStr(first(info, 1)) || 'Игрок #' + asNum(first(p, 1)),
         platoonId: asNum(first(info, 2)),
         team: asNum(first(info, 3)),
         clanTag: asStr(first(info, 5)),
-        rank: asNum(first(info, 9))
+        rank: asNum(first(info, 9)),
       });
     });
     (m[301] || []).forEach(function (raw) {
@@ -392,8 +590,8 @@
         accountId: asNum(first(info, 101)),
         tankId: asNum(first(info, 103)),
         mmRating: mm,
-        displayRating: (mm === undefined || mm === null) ? null : Math.round(3000 + mm * 10),
-        damageBlocked: asNum(first(info, 117)) || 0
+        displayRating: mm === undefined || mm === null ? null : Math.round(3000 + mm * 10),
+        damageBlocked: asNum(first(info, 117)) || 0,
       });
     });
     return br;
@@ -402,48 +600,68 @@
   // ---------- сборка записи ленты ----------
   function buildEntry(br, meta, fileName) {
     if (!br.author) throw new Error('bad-results: в реплее нет данных автора боя');
-    var mapId = br.modeMapId !== undefined ? (br.modeMapId & 0xFFFF) : (meta ? meta.mapId : 0);
-    var modeByte = br.modeMapId !== undefined ? ((br.modeMapId >> 16) & 0xFF) : 0;
-    var mode = modeByte === 1 ? 'Превосходство' : (modeByte === 0 ? 'Встречный бой' : 'Режим ' + modeByte);
+    var mapId = br.modeMapId !== undefined ? br.modeMapId & 0xffff : meta ? meta.mapId : 0;
+    var modeByte = br.modeMapId !== undefined ? (br.modeMapId >> 16) & 0xff : 0;
+    var mode =
+      modeByte === 1 ? 'Превосходство' : modeByte === 0 ? 'Встречный бой' : 'Режим ' + modeByte;
     var result;
     if (br.winnerTeam === undefined || br.winnerTeam === null) result = 'draw';
-    else result = (br.winnerTeam === br.author.team) ? 'win' : 'loss';
+    else result = br.winnerTeam === br.author.team ? 'win' : 'loss';
 
     // Соединяем игроков и их результаты ПО account_id (порядки массивов
     // players и player_results в реплее НЕ совпадают — это важно).
     var byAccount = {};
-    br.playerResults.forEach(function (r) { byAccount[r.accountId] = r; });
+    br.playerResults.forEach(function (r) {
+      byAccount[r.accountId] = r;
+    });
     var players = br.players.map(function (p) {
       var r = byAccount[p.accountId] || {};
       return {
-        accountId: p.accountId, nickname: p.nickname, clanTag: p.clanTag || null,
-        team: p.team, platoonId: p.platoonId || null,
-        tankId: r.tankId || null, damage: r.damageDealt || 0,
-        frags: r.nEnemiesDestroyed || 0, xp: r.baseXp || 0,
-        credits: r.credits || 0, shots: r.nShots || 0,
-        hits: r.nHitsDealt || 0, blocked: r.damageBlocked || 0,
+        accountId: p.accountId,
+        nickname: p.nickname,
+        clanTag: p.clanTag || null,
+        team: p.team,
+        platoonId: p.platoonId || null,
+        tankId: r.tankId || null,
+        damage: r.damageDealt || 0,
+        frags: r.nEnemiesDestroyed || 0,
+        xp: r.baseXp || 0,
+        credits: r.credits || 0,
+        shots: r.nShots || 0,
+        hits: r.nHitsDealt || 0,
+        blocked: r.damageBlocked || 0,
         assisted: (r.damageAssisted1 || 0) + (r.damageAssisted2 || 0),
-        rating: (r.displayRating === undefined ? null : r.displayRating)
+        rating: r.displayRating === undefined ? null : r.displayRating,
       };
     });
     var me = null;
-    players.forEach(function (p) { if (p.accountId === br.author.accountId) me = p; });
+    players.forEach(function (p) {
+      if (p.accountId === br.author.accountId) me = p;
+    });
     var authorStats = me || {
-      tankId: meta ? meta.tankId : null, damage: br.author.damageDealt,
-      frags: 0, xp: 0, shots: br.author.nShots, hits: br.author.nHits
+      tankId: meta ? meta.tankId : null,
+      damage: br.author.damageDealt,
+      frags: 0,
+      xp: 0,
+      shots: br.author.nShots,
+      hits: br.author.nHits,
     };
 
     return {
       id: String(meta && meta.arenaUniqueId ? meta.arenaUniqueId : ''),
-      ts: br.timestampSecs ? br.timestampSecs * 1000 : (meta && meta.battleStartTime ? Number(meta.battleStartTime) * 1000 : Date.now()),
+      ts: br.timestampSecs
+        ? br.timestampSecs * 1000
+        : meta && meta.battleStartTime
+          ? Number(meta.battleStartTime) * 1000
+          : Date.now(),
       result: result,
-      roomType: ROOM_TYPES[br.roomType] || ('Тип ' + br.roomType),
+      roomType: ROOM_TYPES[br.roomType] || 'Тип ' + br.roomType,
       roomTypeId: br.roomType,
       mode: mode,
       mapId: mapId,
       map: mapName(mapId, meta ? meta.mapName : null),
       durationSecs: meta ? meta.battleDuration : null,
-      playerName: meta ? meta.playerName : (me ? me.nickname : null),
+      playerName: meta ? meta.playerName : me ? me.nickname : null,
       accountId: br.author.accountId,
       tankId: authorStats.tankId || (meta ? meta.tankId : null),
       tankName: meta ? prettifyVehicleName(meta.playerVehicleName) : null,
@@ -458,19 +676,31 @@
       shots: br.author.nShots,
       hits: br.author.nHits,
       penetrations: br.author.nPenetrations,
-      blocked: (me ? me.blocked : 0),
-      assisted: (me ? me.assisted : 0),
-      accuracy: br.author.nShots ? Math.round(br.author.nHits / br.author.nShots * 1000) / 10 : 0,
+      blocked: me ? me.blocked : 0,
+      assisted: me ? me.assisted : 0,
+      accuracy: br.author.nShots ? Math.round((br.author.nHits / br.author.nShots) * 1000) / 10 : 0,
       survived: br.author.hitpointsLeft !== undefined ? br.author.hitpointsLeft > 0 : null,
       hitpointsLeft: br.author.hitpointsLeft,
       players: players,
       teamScore: {
-        1: players.filter(function (p) { return p.team === 1; }).reduce(function (s, p) { return s + p.damage; }, 0),
-        2: players.filter(function (p) { return p.team === 2; }).reduce(function (s, p) { return s + p.damage; }, 0)
+        1: players
+          .filter(function (p) {
+            return p.team === 1;
+          })
+          .reduce(function (s, p) {
+            return s + p.damage;
+          }, 0),
+        2: players
+          .filter(function (p) {
+            return p.team === 2;
+          })
+          .reduce(function (s, p) {
+            return s + p.damage;
+          }, 0),
       },
       fileName: fileName || null,
       parsedAt: Date.now(),
-      parser: 'blitz-replay-js/1.0'
+      parser: 'blitz-replay-js/1.0',
     };
   }
 
@@ -479,16 +709,22 @@
     var buf;
     if (input instanceof ArrayBuffer) buf = new Uint8Array(input);
     else if (input instanceof Uint8Array) buf = input;
-    else if (input && typeof input.arrayBuffer === 'function') buf = new Uint8Array(await input.arrayBuffer());
+    else if (input && typeof input.arrayBuffer === 'function')
+      buf = new Uint8Array(await input.arrayBuffer());
     else throw new Error('parseReplay: нужен ArrayBuffer, Uint8Array или File/Blob');
     var files = await readZip(buf);
     if (!files.has('battle_results.dat')) {
-      throw new Error('bad-replay: в архиве нет battle_results.dat — это не реплей Blitz или файл повреждён');
+      throw new Error(
+        'bad-replay: в архиве нет battle_results.dat — это не реплей Blitz или файл повреждён',
+      );
     }
     var meta = null;
     if (files.has('meta.json')) {
-      try { meta = JSON.parse(decodeUtf8(files.get('meta.json'))); }
-      catch (e) { meta = null; /* meta необязательна: бой соберётся из результатов */ }
+      try {
+        meta = JSON.parse(decodeUtf8(files.get('meta.json')));
+      } catch (e) {
+        meta = null; /* meta необязательна: бой соберётся из результатов */
+      }
     }
     var dat = files.get('battle_results.dat');
     var tuple = parsePickleTuple(dat);
@@ -497,14 +733,17 @@
     }
     var arenaId = tuple[0];
     var pb = tuple[1];
-    if (!(pb instanceof Uint8Array)) throw new Error('bad-pickle: второй элемент кортежа — не байты');
+    if (!(pb instanceof Uint8Array))
+      throw new Error('bad-pickle: второй элемент кортежа — не байты');
     var br = decodeBattleResults(pb);
     if (meta) meta.arenaUniqueId = meta.arenaUniqueId || String(arenaId);
     return buildEntry(br, meta, fileName);
   }
 
   // Утилита для страницы: короткая подпись результата.
-  function resultRu(r) { return r === 'win' ? 'Победа' : r === 'loss' ? 'Поражение' : 'Ничья'; }
+  function resultRu(r) {
+    return r === 'win' ? 'Победа' : r === 'loss' ? 'Поражение' : 'Ничья';
+  }
 
   return {
     parseReplay: parseReplay,
@@ -514,6 +753,6 @@
     resultRu: resultRu,
     MAPS: MAPS,
     ROOM_TYPES: ROOM_TYPES,
-    prettifyVehicleName: prettifyVehicleName
+    prettifyVehicleName: prettifyVehicleName,
   };
 });

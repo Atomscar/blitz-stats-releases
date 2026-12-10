@@ -40,35 +40,47 @@ const PUBLIC_KEY_JWK = '__ED25519_PUBLIC_KEY_JWK__'; // плейсхолдер, 
 const TRIAL_UI_TEXTS = Object.freeze({
   // Экран начала триала (когда триала ещё не было).
   startTitle: 'Попробуйте Pro бесплатно — 3 дня',
-  startSubtitle: 'Полный доступ ко всем Pro-функциям на 3 дня. Карта не нужна, оплата не списывается.',
+  startSubtitle:
+    'Полный доступ ко всем Pro-функциям на 3 дня. Карта не нужна, оплата не списывается.',
   startEmailLabel: 'Электронная почта',
-  startEmailHint: 'Один пробный период — на один компьютер и одну почту. Почта нужна, чтобы триал нельзя было перезапустить с другого адреса.',
+  startEmailHint:
+    'Один пробный период — на один компьютер и одну почту. Почта нужна, чтобы триал нельзя было перезапустить с другого адреса.',
   startButton: 'Начать пробный период',
-  startPrivacyShort: 'Отправляются только хэши: отпечаток компьютера и адрес почты превращаются в необратимые хэши (SHA-256) на вашем компьютере. Сырые серийные номера, MAC-адрес, имя компьютера и имя пользователя не отправляются. Подробнее — в Политике конфиденциальности.',
+  startPrivacyShort:
+    'Отправляются только хэши: отпечаток компьютера и адрес почты превращаются в необратимые хэши (SHA-256) на вашем компьютере. Сырые серийные номера, MAC-адрес, имя компьютера и имя пользователя не отправляются. Подробнее — в Политике конфиденциальности.',
   // Триал активен.
   activeTitle: (daysLeft) => `Pro · пробный период — осталось ${formatDaysLeft(daysLeft)}`,
-  activeSubtitle: 'Все Pro-функции включены. После окончания триала приложение вернётся в бесплатный режим — данные и настройки останутся.',
-  activeWarnTitle: (daysLeft) => `Pro · пробный период заканчивается — осталось ${formatDaysLeft(daysLeft)}`,
-  activeWarnSubtitle: 'Успейте оценить Pro. Купить можно в любой момент — триал не продлевается автоматически и ничего не списывает.',
+  activeSubtitle:
+    'Все Pro-функции включены. После окончания триала приложение вернётся в бесплатный режим — данные и настройки останутся.',
+  activeWarnTitle: (daysLeft) =>
+    `Pro · пробный период заканчивается — осталось ${formatDaysLeft(daysLeft)}`,
+  activeWarnSubtitle:
+    'Успейте оценить Pro. Купить можно в любой момент — триал не продлевается автоматически и ничего не списывает.',
   // Офлайн-льгота после конца триала (grace 2 дня, честно названа льготой).
   graceTitle: 'Pro · пробный период закончился, но интернет недоступен',
-  graceSubtitle: 'Даём ещё до 2 дней Pro, пока нет связи с сервером. Подключитесь к интернету — триал уже закончился, и Pro перейдёт в бесплатный режим.',
+  graceSubtitle:
+    'Даём ещё до 2 дней Pro, пока нет связи с сервером. Подключитесь к интернету — триал уже закончился, и Pro перейдёт в бесплатный режим.',
   // Триал закончился.
   expiredTitle: 'Пробный период закончился',
-  expiredSubtitle: 'Спасибо, что попробовали Pro! Бесплатные функции работают как раньше, а Pro-функции — статистика, советы и виджет — закрыты до покупки.',
+  expiredSubtitle:
+    'Спасибо, что попробовали Pro! Бесплатные функции работают как раньше, а Pro-функции — статистика, советы и виджет — закрыты до покупки.',
   buyButton: 'Купить Pro',
   // Повторный триал отклонён сервером.
   duplicateTitle: 'Пробный период уже был использован',
-  duplicateSubtitle: 'На этом компьютере или с этой почтой пробный период уже брали. Один компьютер и одна почта — один пробный период, переустановка приложения его не обнуляет.',
+  duplicateSubtitle:
+    'На этом компьютере или с этой почтой пробный период уже брали. Один компьютер и одна почта — один пробный период, переустановка приложения его не обнуляет.',
   // Прочие состояния.
   revokedTitle: 'Пробный период аннулирован',
-  revokedSubtitle: 'Если вы считаете это ошибкой — напишите в поддержку, указав адрес почты, с которой начинали триал.',
+  revokedSubtitle:
+    'Если вы считаете это ошибкой — напишите в поддержку, указав адрес почты, с которой начинали триал.',
   noTrialTitle: 'Пробный период не начат',
   noTrialSubtitle: 'Начните бесплатный пробный период на 3 дня или купите Pro сразу.',
   networkTitle: 'Не удалось проверить пробный период',
-  networkSubtitle: 'Проверьте интернет — приложение повторит проверку автоматически. Ваши данные на месте.',
+  networkSubtitle:
+    'Проверьте интернет — приложение повторит проверку автоматически. Ваши данные на месте.',
   weakFingerprintTitle: 'Не удалось определить компьютер',
-  weakFingerprintSubtitle: 'Триал привязывается к компьютеру, а его не удалось опознать. Перезапустите приложение; если не помогло — напишите в поддержку.',
+  weakFingerprintSubtitle:
+    'Триал привязывается к компьютеру, а его не удалось опознать. Перезапустите приложение; если не помогло — напишите в поддержку.',
 });
 
 function formatDaysLeft(daysLeft) {
@@ -89,7 +101,10 @@ function statusText(state, daysLeft) {
   switch (state) {
     case 'TRIAL_ACTIVE':
       return daysLeft !== null && daysLeft <= sm.WARN_AFTER_DAYS
-        ? { title: TRIAL_UI_TEXTS.activeWarnTitle(daysLeft), subtitle: TRIAL_UI_TEXTS.activeWarnSubtitle }
+        ? {
+            title: TRIAL_UI_TEXTS.activeWarnTitle(daysLeft),
+            subtitle: TRIAL_UI_TEXTS.activeWarnSubtitle,
+          }
         : { title: TRIAL_UI_TEXTS.activeTitle(daysLeft), subtitle: TRIAL_UI_TEXTS.activeSubtitle };
     case 'TRIAL_GRACE':
       return { title: TRIAL_UI_TEXTS.graceTitle, subtitle: TRIAL_UI_TEXTS.graceSubtitle };
@@ -164,9 +179,13 @@ async function postTrial(deps, body) {
 function loadStored(deps) {
   const s = deps.storage || {};
   return {
-    token: typeof s.get === 'function' ? s.get('trialToken', null) : (s.trialToken || null),
-    lastCheckAt: typeof s.get === 'function' ? s.get('trialLastCheckAt', null) : (s.trialLastCheckAt || null),
-    lastServerTime: typeof s.get === 'function' ? s.get('trialLastServerTime', null) : (s.trialLastServerTime || null),
+    token: typeof s.get === 'function' ? s.get('trialToken', null) : s.trialToken || null,
+    lastCheckAt:
+      typeof s.get === 'function' ? s.get('trialLastCheckAt', null) : s.trialLastCheckAt || null,
+    lastServerTime:
+      typeof s.get === 'function'
+        ? s.get('trialLastServerTime', null)
+        : s.trialLastServerTime || null,
   };
 }
 function saveStored(deps, patch) {
@@ -191,7 +210,10 @@ async function startTrial(email, deps = {}) {
   let networkOk = true;
   try {
     answer = await postTrial(deps, {
-      action: 'start', email, fingerprint: fp.fingerprint, components: fp.components,
+      action: 'start',
+      email,
+      fingerprint: fp.fingerprint,
+      components: fp.components,
     });
   } catch {
     networkOk = false;
@@ -200,8 +222,13 @@ async function startTrial(email, deps = {}) {
     const stored = loadStored(deps);
     const t = verifyTrialToken(stored.token, deps.publicKeyJwk || PUBLIC_KEY_JWK);
     const ev = sm.evaluateTrial({
-      now, token: t.valid ? { validSignature: true, endsAt: t.payload.endsAt, graceEndsAt: t.payload.graceEndsAt } : null,
-      lastSuccessfulCheckAt: stored.lastCheckAt, lastServerTime: stored.lastServerTime, serverAnswer: null,
+      now,
+      token: t.valid
+        ? { validSignature: true, endsAt: t.payload.endsAt, graceEndsAt: t.payload.graceEndsAt }
+        : null,
+      lastSuccessfulCheckAt: stored.lastCheckAt,
+      lastServerTime: stored.lastServerTime,
+      serverAnswer: null,
     });
     const text = statusText(ev.state, ev.daysLeft);
     return { ...ev, ...text, detail: 'network_error_start' };
@@ -211,8 +238,11 @@ async function startTrial(email, deps = {}) {
     const t = verifyTrialToken(answer.token, deps.publicKeyJwk || PUBLIC_KEY_JWK);
     const ev = sm.evaluateTrial({
       now,
-      token: t.valid ? { validSignature: true, endsAt: t.payload.endsAt, graceEndsAt: t.payload.graceEndsAt } : null,
-      lastSuccessfulCheckAt: now, lastServerTime: now,
+      token: t.valid
+        ? { validSignature: true, endsAt: t.payload.endsAt, graceEndsAt: t.payload.graceEndsAt }
+        : null,
+      lastSuccessfulCheckAt: now,
+      lastServerTime: now,
       serverAnswer: { ok: true, endsAt: answer.trial.endsAt },
     });
     const text = statusText(ev.state, ev.daysLeft);
@@ -221,19 +251,32 @@ async function startTrial(email, deps = {}) {
   // Сервер отказал (дубликат / плохой email / слабый отпечаток):
   // локальный токен, если был, НЕ трогаем — отказ не стирает старый триал.
   const reasonMap = {
-    duplicate_hwid: 'duplicate_hwid', duplicate_email: 'duplicate_email',
-    bad_email: 'no_trial', weak_fingerprint: 'weak_fingerprint', rate_limited: 'rate_limited',
+    duplicate_hwid: 'duplicate_hwid',
+    duplicate_email: 'duplicate_email',
+    bad_email: 'no_trial',
+    weak_fingerprint: 'weak_fingerprint',
+    rate_limited: 'rate_limited',
   };
   const ev = sm.evaluateTrial({
-    now, token: null, lastSuccessfulCheckAt: null, lastServerTime: null,
+    now,
+    token: null,
+    lastSuccessfulCheckAt: null,
+    lastServerTime: null,
     serverAnswer: { ok: false, reason: reasonMap[answer.reason] || 'unknown' },
   });
   // bad_email — это не «нет триала», а ошибка ввода: честно называем её.
-  const text = answer.reason === 'bad_email'
-    ? { title: 'Проверьте адрес почты', subtitle: 'Похоже, в адресе опечатка. Исправьте его и попробуйте ещё раз.' }
-    : answer.reason === 'weak_fingerprint'
-      ? { title: TRIAL_UI_TEXTS.weakFingerprintTitle, subtitle: TRIAL_UI_TEXTS.weakFingerprintSubtitle }
-      : statusText(ev.state, ev.daysLeft);
+  const text =
+    answer.reason === 'bad_email'
+      ? {
+          title: 'Проверьте адрес почты',
+          subtitle: 'Похоже, в адресе опечатка. Исправьте его и попробуйте ещё раз.',
+        }
+      : answer.reason === 'weak_fingerprint'
+        ? {
+            title: TRIAL_UI_TEXTS.weakFingerprintTitle,
+            subtitle: TRIAL_UI_TEXTS.weakFingerprintSubtitle,
+          }
+        : statusText(ev.state, ev.daysLeft);
   return { ...ev, ...text, serverReason: answer.reason };
 }
 
@@ -250,20 +293,29 @@ async function checkTrial(deps = {}) {
   let networkOk = true;
   try {
     answer = await postTrial(deps, {
-      action: 'check', fingerprint: fp.fingerprint, components: fp.components,
+      action: 'check',
+      fingerprint: fp.fingerprint,
+      components: fp.components,
     });
   } catch {
     networkOk = false;
   }
   const verified = verifyTrialToken(stored.token, deps.publicKeyJwk || PUBLIC_KEY_JWK);
   const tokenInfo = verified.valid
-    ? { validSignature: true, endsAt: verified.payload.endsAt, graceEndsAt: verified.payload.graceEndsAt }
+    ? {
+        validSignature: true,
+        endsAt: verified.payload.endsAt,
+        graceEndsAt: verified.payload.graceEndsAt,
+      }
     : null;
 
   if (!networkOk || !answer) {
     const ev = sm.evaluateTrial({
-      now, token: tokenInfo, lastSuccessfulCheckAt: stored.lastCheckAt,
-      lastServerTime: stored.lastServerTime, serverAnswer: null,
+      now,
+      token: tokenInfo,
+      lastSuccessfulCheckAt: stored.lastCheckAt,
+      lastServerTime: stored.lastServerTime,
+      serverAnswer: null,
     });
     const text = statusText(ev.state, ev.daysLeft);
     return { ...ev, ...text, offline: true };
@@ -273,8 +325,11 @@ async function checkTrial(deps = {}) {
     const t = verifyTrialToken(answer.token, deps.publicKeyJwk || PUBLIC_KEY_JWK);
     const ev = sm.evaluateTrial({
       now,
-      token: t.valid ? { validSignature: true, endsAt: t.payload.endsAt, graceEndsAt: t.payload.graceEndsAt } : tokenInfo,
-      lastSuccessfulCheckAt: now, lastServerTime: now,
+      token: t.valid
+        ? { validSignature: true, endsAt: t.payload.endsAt, graceEndsAt: t.payload.graceEndsAt }
+        : tokenInfo,
+      lastSuccessfulCheckAt: now,
+      lastServerTime: now,
       serverAnswer: { ok: true, endsAt: answer.endsAt },
     });
     const text = statusText(ev.state, ev.daysLeft);
@@ -285,7 +340,9 @@ async function checkTrial(deps = {}) {
   // grace уже не действует (сервер — истина), но токен пригодится как
   // доказательство для поддержки. Хранилище чистится только покупкой.
   const ev = sm.evaluateTrial({
-    now, token: tokenInfo, lastSuccessfulCheckAt: stored.lastCheckAt,
+    now,
+    token: tokenInfo,
+    lastSuccessfulCheckAt: stored.lastCheckAt,
     lastServerTime: stored.lastServerTime,
     serverAnswer: { ok: false, reason: answer.reason },
   });
@@ -301,7 +358,11 @@ function getStatus(deps = {}) {
   const ev = sm.evaluateTrial({
     now,
     token: verified.valid
-      ? { validSignature: true, endsAt: verified.payload.endsAt, graceEndsAt: verified.payload.graceEndsAt }
+      ? {
+          validSignature: true,
+          endsAt: verified.payload.endsAt,
+          graceEndsAt: verified.payload.graceEndsAt,
+        }
       : null,
     lastSuccessfulCheckAt: stored.lastCheckAt,
     lastServerTime: stored.lastServerTime,

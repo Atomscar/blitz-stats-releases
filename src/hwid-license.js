@@ -53,17 +53,30 @@ let fingerprintPromise = null;
 async function refreshFingerprint(force) {
   if (cachedFingerprint && !force) return cachedFingerprint;
   if (fingerprintPromise && !force) return fingerprintPromise;
-  fingerprintPromise = fingerprint.getFingerprint()
-    .then((fp) => { cachedFingerprint = fp; return fp; })
+  fingerprintPromise = fingerprint
+    .getFingerprint()
+    .then((fp) => {
+      cachedFingerprint = fp;
+      return fp;
+    })
     .catch(() => {
-      const weak = { version: 'hwid-v1', fingerprint: '', components: {}, available: 0, weak: true, source: 'unavailable' };
+      const weak = {
+        version: 'hwid-v1',
+        fingerprint: '',
+        components: {},
+        available: 0,
+        weak: true,
+        source: 'unavailable',
+      };
       cachedFingerprint = weak;
       return weak;
     });
   return fingerprintPromise;
 }
 
-function getCachedFingerprint() { return cachedFingerprint; }
+function getCachedFingerprint() {
+  return cachedFingerprint;
+}
 
 /** Короткий ID ПК для логов/поддержки: первые 12 hex общего хэша. */
 function shortPcId(fp) {
@@ -151,7 +164,11 @@ function recordReset(resetLog, now) {
 function trialReuseDecision(storedTrialHwid, currentFp) {
   if (!storedTrialHwid || !storedTrialHwid.hash) return { decision: 'no-binding' };
   if (!currentFp || currentFp.available === 0) return { decision: 'unknown-keep' };
-  if (storedTrialHwid.hash && currentFp.fingerprint && storedTrialHwid.hash === currentFp.fingerprint) {
+  if (
+    storedTrialHwid.hash &&
+    currentFp.fingerprint &&
+    storedTrialHwid.hash === currentFp.fingerprint
+  ) {
     return { decision: 'same-pc' };
   }
   const r = fingerprint.matchFingerprints(
@@ -170,15 +187,24 @@ const FALLBACK_REASONS = new Set([
 ]);
 
 /** Этот отказ сервера — повод для локальной HWID-активации, а не ошибка. */
-function isFallbackReason(reason) { return FALLBACK_REASONS.has(reason); }
+function isFallbackReason(reason) {
+  return FALLBACK_REASONS.has(reason);
+}
 
 /** Жёсткие отказы сервера: fallback ЗАПРЕЩЁН, ключ не активируется. */
 const HARD_DENY_REASONS = new Set([
-  'unknown_key', 'revoked', 'bound_to_other_pc', 'rate_limited',
-  'trial_expired', 'email_verification_required', 'frozen',
+  'unknown_key',
+  'revoked',
+  'bound_to_other_pc',
+  'rate_limited',
+  'trial_expired',
+  'email_verification_required',
+  'frozen',
 ]);
 
-function isHardDenyReason(reason) { return HARD_DENY_REASONS.has(reason); }
+function isHardDenyReason(reason) {
+  return HARD_DENY_REASONS.has(reason);
+}
 
 // ---------- Офлайн-токен (Ed25519, grace 14 дней) ----------
 function offlineTokenStatus(token, publicKeyJwk) {

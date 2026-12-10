@@ -39,7 +39,8 @@ contextBridge.exposeInMainWorld('blitz', {
   searchPlayers: (q, region) => ipcRenderer.invoke('search-players', q, region),
   searchClans: (q, region) => ipcRenderer.invoke('search-clans', q, region),
   clanMembers: (clanId, region) => ipcRenderer.invoke('clan-members', clanId, region),
-  selectAccount: (id, nickname, region) => ipcRenderer.invoke('select-account', id, nickname, region),
+  selectAccount: (id, nickname, region) =>
+    ipcRenderer.invoke('select-account', id, nickname, region),
   clearAccount: () => ipcRenderer.invoke('clear-account'),
   activateLicense: (key) => ipcRenderer.invoke('activate-license', key),
   deactivateLicense: () => ipcRenderer.invoke('deactivate-license'),
@@ -73,7 +74,8 @@ contextBridge.exposeInMainWorld('blitz', {
   logRendererError: (data) => ipcRenderer.invoke('log-renderer-error', data),
   openErrorLog: () => ipcRenderer.invoke('open-error-log'),
   refreshTaskbarIcon: () => ipcRenderer.invoke('refresh-taskbar-icon'),
-  requestAiAnalysis: (battleId, force) => ipcRenderer.invoke('request-ai-analysis', battleId, force),
+  requestAiAnalysis: (battleId, force) =>
+    ipcRenderer.invoke('request-ai-analysis', battleId, force),
   requestAiSessionAnalysis: (force) => ipcRenderer.invoke('request-ai-session-analysis', force),
   requestAiAccountAnalysis: (force) => ipcRenderer.invoke('request-ai-account-analysis', force),
   openExternal: (url) => ipcRenderer.invoke('open-external', url),
@@ -110,5 +112,5 @@ contextBridge.exposeInMainWorld('blitz', {
   fetchWatchlistStats: () => ipcRenderer.invoke('fetch-watchlist-stats'),
   loadAverages: (force) => ipcRenderer.invoke('load-averages', force),
   setBetaChannel: (on) => ipcRenderer.invoke('set-beta-channel', on),
-  reportIssue: () => ipcRenderer.invoke('report-issue')
+  reportIssue: () => ipcRenderer.invoke('report-issue'),
 });

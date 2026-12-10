@@ -28,7 +28,9 @@
   var CELEBRATION_KINDS = ['win', 'streak', 'record', 'master', 'goal', 'achievement'];
   var MAX_CELEBRATED_KEYS = 300;
 
-  function eventKey(kind, key) { return kind + ':' + String(key); }
+  function eventKey(kind, key) {
+    return kind + ':' + String(key);
+  }
 
   function isCelebrated(celebrated, kind, key) {
     return !!(celebrated && celebrated[eventKey(kind, key)]);
@@ -44,7 +46,9 @@
     celebrated[k] = nowIso || new Date().toISOString();
     var keys = Object.keys(celebrated);
     if (keys.length > MAX_CELEBRATED_KEYS) {
-      keys.slice(0, keys.length - MAX_CELEBRATED_KEYS).forEach(function (x) { delete celebrated[x]; });
+      keys.slice(0, keys.length - MAX_CELEBRATED_KEYS).forEach(function (x) {
+        delete celebrated[x];
+      });
     }
     return true;
   }
@@ -62,7 +66,9 @@
     try {
       var mm = matchMediaFn || (typeof window !== 'undefined' && window.matchMedia);
       return !!(mm && mm('(prefers-reduced-motion: reduce)').matches);
-    } catch (e) { return false; }
+    } catch (e) {
+      return false;
+    }
   }
 
   // Залпы по видам событий. Цвета добавляет вызывающий код.
@@ -71,30 +77,30 @@
   // record — большой центральный + два боковых; master — золотая «звезда»;
   // goal — боковые пушки; achievement — компактный центральный.
   function burstsFor(kind) {
-    if (kind === 'win') return [
-      { particleCount: 80, spread: 90, origin: { y: 0.6 } }
-    ];
-    if (kind === 'streak') return [
-      { particleCount: 120, spread: 100, origin: { y: 0.6 } },
-      { particleCount: 60, angle: 60, spread: 60, origin: { x: 0, y: 0.7 } },
-      { particleCount: 60, angle: 120, spread: 60, origin: { x: 1, y: 0.7 } }
-    ];
-    if (kind === 'record') return [
-      { particleCount: 120, spread: 100, origin: { y: 0.6 } },
-      { particleCount: 60, angle: 60, spread: 60, origin: { x: 0, y: 0.7 } },
-      { particleCount: 60, angle: 120, spread: 60, origin: { x: 1, y: 0.7 } }
-    ];
-    if (kind === 'master') return [
-      { particleCount: 90, spread: 80, origin: { y: 0.5 }, shapes: ['star'], scalar: 1.1 },
-      { particleCount: 50, spread: 120, origin: { y: 0.5 }, shapes: ['star'], scalar: 0.8 }
-    ];
-    if (kind === 'goal') return [
-      { particleCount: 70, angle: 60, spread: 60, origin: { x: 0, y: 0.7 } },
-      { particleCount: 70, angle: 120, spread: 60, origin: { x: 1, y: 0.7 } }
-    ];
-    if (kind === 'achievement') return [
-      { particleCount: 80, spread: 90, origin: { y: 0.6 } }
-    ];
+    if (kind === 'win') return [{ particleCount: 80, spread: 90, origin: { y: 0.6 } }];
+    if (kind === 'streak')
+      return [
+        { particleCount: 120, spread: 100, origin: { y: 0.6 } },
+        { particleCount: 60, angle: 60, spread: 60, origin: { x: 0, y: 0.7 } },
+        { particleCount: 60, angle: 120, spread: 60, origin: { x: 1, y: 0.7 } },
+      ];
+    if (kind === 'record')
+      return [
+        { particleCount: 120, spread: 100, origin: { y: 0.6 } },
+        { particleCount: 60, angle: 60, spread: 60, origin: { x: 0, y: 0.7 } },
+        { particleCount: 60, angle: 120, spread: 60, origin: { x: 1, y: 0.7 } },
+      ];
+    if (kind === 'master')
+      return [
+        { particleCount: 90, spread: 80, origin: { y: 0.5 }, shapes: ['star'], scalar: 1.1 },
+        { particleCount: 50, spread: 120, origin: { y: 0.5 }, shapes: ['star'], scalar: 0.8 },
+      ];
+    if (kind === 'goal')
+      return [
+        { particleCount: 70, angle: 60, spread: 60, origin: { x: 0, y: 0.7 } },
+        { particleCount: 70, angle: 120, spread: 60, origin: { x: 1, y: 0.7 } },
+      ];
+    if (kind === 'achievement') return [{ particleCount: 80, spread: 90, origin: { y: 0.6 } }];
     return [{ particleCount: 60, spread: 70, origin: { y: 0.6 } }];
   }
 
@@ -104,8 +110,9 @@
     var out = [];
     (goals || []).forEach(function (g) {
       if (!g || !g.id || !(g.target > 0)) return;
-      var cur = (g.current != null ? Number(g.current) : Number(careerAvgDamage));
-      if (Number.isFinite(cur) && cur >= Number(g.target)) out.push({ id: g.id, title: g.title || 'Цель' });
+      var cur = g.current != null ? Number(g.current) : Number(careerAvgDamage);
+      if (Number.isFinite(cur) && cur >= Number(g.target))
+        out.push({ id: g.id, title: g.title || 'Цель' });
     });
     return out;
   }
@@ -121,7 +128,7 @@
       if (!Number.isFinite(id)) return;
       var prev = prevMasteryByTank && prevMasteryByTank[id];
       if (prev && Number(prev.m) > 0 && Number(prev.m) < 4) {
-        out.push({ tankId: id, name: r.name || ('Танк ' + id) });
+        out.push({ tankId: id, name: r.name || 'Танк ' + id });
       }
     });
     return out;
@@ -132,10 +139,13 @@
   function newAchievementEvents(prevItems, nextItems) {
     if (!prevItems || !prevItems.length) return [];
     var prev = {};
-    prevItems.forEach(function (x) { if (x && x.id != null) prev[String(x.id)] = true; });
+    prevItems.forEach(function (x) {
+      if (x && x.id != null) prev[String(x.id)] = true;
+    });
     var out = [];
     (nextItems || []).forEach(function (x) {
-      if (x && x.id != null && !prev[String(x.id)]) out.push({ id: x.id, name: x.name || String(x.id) });
+      if (x && x.id != null && !prev[String(x.id)])
+        out.push({ id: x.id, name: x.name || String(x.id) });
     });
     return out;
   }
@@ -175,34 +185,68 @@
     if (deps.enabled === false) return { ok: false, reason: 'disabled' };
     if (reducedMotionOn(deps.matchMediaFn)) {
       markCelebratedSilent(celebrated, kind, key, deps.nowIso);
-      if (typeof deps.save === 'function') { try { deps.save(); } catch (e) {} }
+      if (typeof deps.save === 'function') {
+        try {
+          deps.save();
+        } catch (e) {}
+      }
       return { ok: false, reason: 'reduced-motion' };
     }
     if (deps.isWidget) return { ok: false, reason: 'widget' };
     var hasLocal = typeof deps.confettiFn === 'function';
     var hasEmit = typeof deps.emit === 'function';
     if (!hasLocal && !hasEmit) return { ok: false, reason: 'no-lib' };
-    if (!claimCelebration(celebrated, kind, key, deps.nowIso)) return { ok: false, reason: 'duplicate' };
-    if (typeof deps.save === 'function') { try { deps.save(); } catch (e) {} }
+    if (!claimCelebration(celebrated, kind, key, deps.nowIso))
+      return { ok: false, reason: 'duplicate' };
+    if (typeof deps.save === 'function') {
+      try {
+        deps.save();
+      } catch (e) {}
+    }
     var bursts = burstsFor(kind);
-    var detail = { kind: kind, key: String(key), label: label || '', bursts: bursts, colors: BLITZ_CONFETTI_COLORS.slice() };
+    var detail = {
+      kind: kind,
+      key: String(key),
+      label: label || '',
+      bursts: bursts,
+      colors: BLITZ_CONFETTI_COLORS.slice(),
+    };
     if (hasLocal) {
       try {
         bursts.forEach(function (b, i) {
           setTimeout(function () {
             try {
-              var opts = { colors: BLITZ_CONFETTI_COLORS.slice(), disableForReducedMotion: true, zIndex: 99999 };
-              Object.keys(b).forEach(function (k) { opts[k] = b[k]; });
+              var opts = {
+                colors: BLITZ_CONFETTI_COLORS.slice(),
+                disableForReducedMotion: true,
+                zIndex: 99999,
+              };
+              Object.keys(b).forEach(function (k) {
+                opts[k] = b[k];
+              });
               deps.confettiFn(opts);
             } catch (e) {}
           }, i * 180);
         });
-      } catch (e) { return { ok: false, reason: 'error' }; }
+      } catch (e) {
+        return { ok: false, reason: 'error' };
+      }
     }
-    if (hasEmit) { try { deps.emit(detail); } catch (e) {} }
-    if (Array.isArray(deps.calls)) deps.calls.push({ kind: kind, key: String(key), at: deps.nowIso || new Date().toISOString() });
+    if (hasEmit) {
+      try {
+        deps.emit(detail);
+      } catch (e) {}
+    }
+    if (Array.isArray(deps.calls))
+      deps.calls.push({
+        kind: kind,
+        key: String(key),
+        at: deps.nowIso || new Date().toISOString(),
+      });
     if (typeof window !== 'undefined' && window.dispatchEvent) {
-      try { window.dispatchEvent(new CustomEvent('blitz-celebrate', { detail: detail })); } catch (e) {}
+      try {
+        window.dispatchEvent(new CustomEvent('blitz-celebrate', { detail: detail }));
+      } catch (e) {}
     }
     return { ok: true, reason: 'fired' };
   }
@@ -220,6 +264,6 @@
     goalCompletionEvents: goalCompletionEvents,
     newMasterEvents: newMasterEvents,
     newAchievementEvents: newAchievementEvents,
-    fireCelebration: fireCelebration
+    fireCelebration: fireCelebration,
   };
 });

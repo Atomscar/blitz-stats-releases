@@ -77,7 +77,12 @@ function evaluateTrial(input = {}) {
   const now = clockSkew ? lastServerTime : rawNow;
 
   const out = (state, daysLeft, warn, detail, proAllowed) => ({
-    state, daysLeft, warn, clockSkew, detail, proAllowed,
+    state,
+    daysLeft,
+    warn,
+    clockSkew,
+    detail,
+    proAllowed,
   });
 
   // 1. Явный ответ сервера — высший приоритет.
@@ -110,7 +115,13 @@ function evaluateTrial(input = {}) {
   if (ans && ans.ok === true) {
     const endsAt = ans.endsAt || (token && token.endsAt) || null;
     const daysLeft = endsAt === null ? null : Math.max(0, (endsAt - now) / DAY_MS);
-    return out('TRIAL_ACTIVE', daysLeft, daysLeft !== null && daysLeft <= WARN_AFTER_DAYS, 'check_ok', true);
+    return out(
+      'TRIAL_ACTIVE',
+      daysLeft,
+      daysLeft !== null && daysLeft <= WARN_AFTER_DAYS,
+      'check_ok',
+      true,
+    );
   }
 
   // 2. Нет ответа сервера — офлайн-ветка по подписанному токену.
@@ -120,7 +131,7 @@ function evaluateTrial(input = {}) {
     return out('NO_TRIAL', null, false, token ? 'token_invalid' : 'never_checked', false);
   }
   const endsAt = token.endsAt;
-  const graceEndsAt = token.graceEndsAt || (endsAt + TRIAL_OFFLINE_GRACE_DAYS * DAY_MS);
+  const graceEndsAt = token.graceEndsAt || endsAt + TRIAL_OFFLINE_GRACE_DAYS * DAY_MS;
   if (endsAt === null || endsAt === undefined) {
     return out('NO_TRIAL', null, false, 'token_no_expiry', false);
   }
@@ -143,17 +154,26 @@ function evaluateTrial(input = {}) {
 // Возвращает новый state; чистая функция, состояние хранит вызывающий код.
 function transition(state, event) {
   switch (event) {
-    case 'TRIAL_STARTED': return 'TRIAL_ACTIVE';
-    case 'CHECK_OK': return 'TRIAL_ACTIVE';
-    case 'CHECK_EXPIRED': return 'TRIAL_EXPIRED';
-    case 'CHECK_REVOKED': return 'TRIAL_REVOKED';
-    case 'CHECK_DUPLICATE': return 'TRIAL_DENIED_DUPLICATE';
-    case 'CHECK_NO_TRIAL': return 'NO_TRIAL';
+    case 'TRIAL_STARTED':
+      return 'TRIAL_ACTIVE';
+    case 'CHECK_OK':
+      return 'TRIAL_ACTIVE';
+    case 'CHECK_EXPIRED':
+      return 'TRIAL_EXPIRED';
+    case 'CHECK_REVOKED':
+      return 'TRIAL_REVOKED';
+    case 'CHECK_DUPLICATE':
+      return 'TRIAL_DENIED_DUPLICATE';
+    case 'CHECK_NO_TRIAL':
+      return 'NO_TRIAL';
     case 'CHECK_OFFLINE': // сеть пропала — итог решает evaluateTrial() по токену
       return state === 'TRIAL_ACTIVE' ? 'TRIAL_ACTIVE' : state;
-    case 'GRACE_EXPIRED': return 'TRIAL_EXPIRED';
-    case 'PURCHASED': return 'NO_TRIAL'; // триал закрыт покупкой Pro (дальше — лицензия)
-    default: return state;
+    case 'GRACE_EXPIRED':
+      return 'TRIAL_EXPIRED';
+    case 'PURCHASED':
+      return 'NO_TRIAL'; // триал закрыт покупкой Pro (дальше — лицензия)
+    default:
+      return state;
   }
 }
 

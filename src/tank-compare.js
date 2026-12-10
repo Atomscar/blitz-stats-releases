@@ -11,7 +11,8 @@
 // Атрибуция: «ТТХ: BlitzKit (файлы игры 11.22.0.1379); средние: BlitzKit».
 'use strict';
 
-const ATTRIBUTION = 'ТТХ: BlitzKit, файлы игры 11.22.0.1379 (базовые значения, без экипажа и оборудования). Средние по серверу: BlitzKit averages.';
+const ATTRIBUTION =
+  'ТТХ: BlitzKit, файлы игры 11.22.0.1379 (базовые значения, без экипажа и оборудования). Средние по серверу: BlitzKit averages.';
 
 // tank-specs.js: [здоровье, скорость, обзор, урон, пробитие, перезарядка,
 // ДПМ, тип цены, цена, тип орудия, уровень, тип танка]
@@ -42,21 +43,24 @@ function blitzkitAverage(averages, tankId) {
   if (!mu || !num(mu.b)) return null;
   return {
     avgDamage: Math.round(num(mu.d) / num(mu.b)),
-    winrate: +(100 * num(mu.w) / num(mu.b)).toFixed(1),
+    winrate: +((100 * num(mu.w)) / num(mu.b)).toFixed(1),
     avgFrags: +(num(mu.f) / num(mu.b)).toFixed(2),
     avgXp: Math.round(num(mu.x) / num(mu.b)),
     battles: Math.round(num(mu.b)),
   };
 }
 
-function num(v) { const n = Number(v); return Number.isFinite(n) ? n : 0; }
+function num(v) {
+  const n = Number(v);
+  return Number.isFinite(n) ? n : 0;
+}
 
 function playerStatsRow(stats) {
   if (!stats || !num(stats.battles)) return null;
   return {
     avgDamage: Math.round(num(stats.damage_dealt) / num(stats.battles)),
-    winrate: +(100 * num(stats.wins) / num(stats.battles)).toFixed(1),
-    survival: +(100 * num(stats.survived_battles) / num(stats.battles)).toFixed(1),
+    winrate: +((100 * num(stats.wins)) / num(stats.battles)).toFixed(1),
+    survival: +((100 * num(stats.survived_battles)) / num(stats.battles)).toFixed(1),
     battles: num(stats.battles),
   };
 }
@@ -72,34 +76,123 @@ function betterOf(a, b, better) {
 // names: {tankId: 'ИС-7'} — имена танков (из encyclopedia/vehicles или FALLBACK_TANK_META).
 function compareTanks(aId, bId, opts) {
   opts = opts || {};
-  const specA = specOf(opts.specs, aId), specB = specOf(opts.specs, bId);
-  const nameA = (opts.names && (opts.names[String(aId)] || opts.names[Number(aId)])) || ('Танк ' + aId);
-  const nameB = (opts.names && (opts.names[String(bId)] || opts.names[Number(bId)])) || ('Танк ' + bId);
+  const specA = specOf(opts.specs, aId),
+    specB = specOf(opts.specs, bId);
+  const nameA =
+    (opts.names && (opts.names[String(aId)] || opts.names[Number(aId)])) || 'Танк ' + aId;
+  const nameB =
+    (opts.names && (opts.names[String(bId)] || opts.names[Number(bId)])) || 'Танк ' + bId;
   const rows = [];
   SPEC_FIELDS.forEach(function (f) {
     const a = specA ? specA[f.idx] : null;
     const b = specB ? specB[f.idx] : null;
-    rows.push({ group: 'ТТХ', key: f.key, label: f.label, unit: f.unit, a: a, b: b, better: betterOf(a, b, f.better) });
+    rows.push({
+      group: 'ТТХ',
+      key: f.key,
+      label: f.label,
+      unit: f.unit,
+      a: a,
+      b: b,
+      better: betterOf(a, b, f.better),
+    });
   });
-  const psA = playerStatsRow(opts.statsA), psB = playerStatsRow(opts.statsB);
+  const psA = playerStatsRow(opts.statsA),
+    psB = playerStatsRow(opts.statsB);
   [
-    { key: 'myAvgDamage', label: 'Мой средний урон', unit: '', better: 'high', get: function (p) { return p && p.avgDamage; } },
-    { key: 'myWinrate', label: 'Мой винрейт', unit: '%', better: 'high', get: function (p) { return p && p.winrate; } },
-    { key: 'mySurvival', label: 'Моя выживаемость', unit: '%', better: 'high', get: function (p) { return p && p.survival; } },
-    { key: 'myBattles', label: 'Моих боёв', unit: '', better: 'high', get: function (p) { return p && p.battles; } },
+    {
+      key: 'myAvgDamage',
+      label: 'Мой средний урон',
+      unit: '',
+      better: 'high',
+      get: function (p) {
+        return p && p.avgDamage;
+      },
+    },
+    {
+      key: 'myWinrate',
+      label: 'Мой винрейт',
+      unit: '%',
+      better: 'high',
+      get: function (p) {
+        return p && p.winrate;
+      },
+    },
+    {
+      key: 'mySurvival',
+      label: 'Моя выживаемость',
+      unit: '%',
+      better: 'high',
+      get: function (p) {
+        return p && p.survival;
+      },
+    },
+    {
+      key: 'myBattles',
+      label: 'Моих боёв',
+      unit: '',
+      better: 'high',
+      get: function (p) {
+        return p && p.battles;
+      },
+    },
   ].forEach(function (f) {
-    const a = f.get(psA), b = f.get(psB);
-    rows.push({ group: 'Моя статистика', key: f.key, label: f.label, unit: f.unit, a: (a == null ? null : a), b: (b == null ? null : b), better: betterOf(a, b, f.better) });
+    const a = f.get(psA),
+      b = f.get(psB);
+    rows.push({
+      group: 'Моя статистика',
+      key: f.key,
+      label: f.label,
+      unit: f.unit,
+      a: a == null ? null : a,
+      b: b == null ? null : b,
+      better: betterOf(a, b, f.better),
+    });
   });
-  const avA = blitzkitAverage(opts.averages, aId), avB = blitzkitAverage(opts.averages, bId);
+  const avA = blitzkitAverage(opts.averages, aId),
+    avB = blitzkitAverage(opts.averages, bId);
   [
-    { key: 'srvAvgDamage', label: 'Средний урон (сервер)', unit: '', better: 'high', get: function (p) { return p && p.avgDamage; } },
-    { key: 'srvWinrate', label: 'Винрейт (сервер)', unit: '%', better: 'high', get: function (p) { return p && p.winrate; } },
+    {
+      key: 'srvAvgDamage',
+      label: 'Средний урон (сервер)',
+      unit: '',
+      better: 'high',
+      get: function (p) {
+        return p && p.avgDamage;
+      },
+    },
+    {
+      key: 'srvWinrate',
+      label: 'Винрейт (сервер)',
+      unit: '%',
+      better: 'high',
+      get: function (p) {
+        return p && p.winrate;
+      },
+    },
   ].forEach(function (f) {
-    const a = f.get(avA), b = f.get(avB);
-    rows.push({ group: 'Средние по серверу', key: f.key, label: f.label, unit: f.unit, a: (a == null ? null : a), b: (b == null ? null : b), better: betterOf(a, b, f.better) });
+    const a = f.get(avA),
+      b = f.get(avB);
+    rows.push({
+      group: 'Средние по серверу',
+      key: f.key,
+      label: f.label,
+      unit: f.unit,
+      a: a == null ? null : a,
+      b: b == null ? null : b,
+      better: betterOf(a, b, f.better),
+    });
   });
-  return { tankA: { id: aId, name: nameA, hasSpecs: !!specA }, tankB: { id: bId, name: nameB, hasSpecs: !!specB }, rows: rows, attribution: ATTRIBUTION };
+  return {
+    tankA: { id: aId, name: nameA, hasSpecs: !!specA },
+    tankB: { id: bId, name: nameB, hasSpecs: !!specB },
+    rows: rows,
+    attribution: ATTRIBUTION,
+  };
 }
 
-module.exports = { compareTanks: compareTanks, blitzkitAverage: blitzkitAverage, SPEC_FIELDS: SPEC_FIELDS, ATTRIBUTION: ATTRIBUTION };
+module.exports = {
+  compareTanks: compareTanks,
+  blitzkitAverage: blitzkitAverage,
+  SPEC_FIELDS: SPEC_FIELDS,
+  ATTRIBUTION: ATTRIBUTION,
+};

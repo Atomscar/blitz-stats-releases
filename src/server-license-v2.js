@@ -44,7 +44,8 @@ function verifyOfflineToken(token, publicKeyJwk) {
     const key = crypto.createPublicKey({ key: publicKeyJwk, format: 'jwk' });
     const valid = crypto.verify(null, Buffer.from(parts[0], 'utf8'), key, b64urlToBuffer(parts[1]));
     if (!valid) return { valid: false, reason: 'bad_signature' };
-    if (payload.exp && Date.now() > payload.exp) return { valid: false, reason: 'token_expired', payload };
+    if (payload.exp && Date.now() > payload.exp)
+      return { valid: false, reason: 'token_expired', payload };
     return { valid: true, payload };
   } catch (e) {
     return { valid: false, reason: 'bad_token' };
@@ -72,9 +73,17 @@ async function activateViaServer(deps, key, fingerprint) {
   if (!USE_SERVER_LICENSE) return { ok: false, reason: 'server_license_disabled' };
   let data;
   try {
-    data = await postJson(deps, '/license/activate', { key, fingerprint: fingerprint.fingerprint, components: fingerprint.components });
+    data = await postJson(deps, '/license/activate', {
+      key,
+      fingerprint: fingerprint.fingerprint,
+      components: fingerprint.components,
+    });
   } catch (e) {
-    return { ok: false, reason: 'server_unreachable', message: 'Сервер лицензий недоступен. Проверьте интернет и попробуйте ещё раз.' };
+    return {
+      ok: false,
+      reason: 'server_unreachable',
+      message: 'Сервер лицензий недоступен. Проверьте интернет и попробуйте ещё раз.',
+    };
   }
   if (!data.ok) {
     const messages = {
@@ -86,10 +95,19 @@ async function activateViaServer(deps, key, fingerprint) {
       email_verification_required: 'Нужна проверка email — напишите продавцу.',
       frozen: 'Ключ временно заморожен из-за подозрительной активности. Напишите продавцу.',
     };
-    return { ok: false, reason: data.reason || 'unknown', message: messages[data.reason] || 'Не удалось активировать ключ.' };
+    return {
+      ok: false,
+      reason: data.reason || 'unknown',
+      message: messages[data.reason] || 'Не удалось активировать ключ.',
+    };
   }
   const v = verifyOfflineToken(data.token, deps.publicKeyJwk || PUBLIC_KEY_JWK);
-  if (!v.valid) return { ok: false, reason: 'bad_server_token', message: 'Сервер вернул повреждённый токен. Попробуйте ещё раз.' };
+  if (!v.valid)
+    return {
+      ok: false,
+      reason: 'bad_server_token',
+      message: 'Сервер вернул повреждённый токен. Попробуйте ещё раз.',
+    };
   deps.safeStorage.set(OFFLINE_TOKEN_KEY, data.token);
   return { ok: true, token: data.token, plan: data.plan || 'pro' };
 }
@@ -107,7 +125,11 @@ async function checkLicenseAtStartup(deps, key, fingerprint) {
   }
   if (!key) return { source: 'none', pro: false };
   try {
-    const data = await postJson(deps, '/license/validate', { key, fingerprint: fingerprint.fingerprint, components: fingerprint.components });
+    const data = await postJson(deps, '/license/validate', {
+      key,
+      fingerprint: fingerprint.fingerprint,
+      components: fingerprint.components,
+    });
     if (data.ok && data.token) {
       deps.safeStorage.set(OFFLINE_TOKEN_KEY, data.token);
       return { source: 'server', pro: true, plan: data.plan };
@@ -123,7 +145,11 @@ async function checkLicenseAtStartup(deps, key, fingerprint) {
 async function deactivateViaServer(deps, key, fingerprint) {
   if (!USE_SERVER_LICENSE) return { ok: false, reason: 'server_license_disabled' };
   try {
-    const data = await postJson(deps, '/license/deactivate', { key, fingerprint: fingerprint.fingerprint, components: fingerprint.components });
+    const data = await postJson(deps, '/license/deactivate', {
+      key,
+      fingerprint: fingerprint.fingerprint,
+      components: fingerprint.components,
+    });
     if (data.ok) deps.safeStorage.remove(OFFLINE_TOKEN_KEY);
     return data;
   } catch (e) {
@@ -150,10 +176,15 @@ function importLicenseFile(deps, filePath) {
   const raw = deps.fs.readFileSync(filePath, 'utf8');
   const data = JSON.parse(raw);
   if (data.format !== 'blitz-license-v1' || !data.token) {
-    return { ok: false, reason: 'bad_file', message: 'Это не файл резервной копии лицензии Blitz Stats.' };
+    return {
+      ok: false,
+      reason: 'bad_file',
+      message: 'Это не файл резервной копии лицензии Blitz Stats.',
+    };
   }
   const v = verifyOfflineToken(data.token, deps.publicKeyJwk || PUBLIC_KEY_JWK);
-  if (!v.valid) return { ok: false, reason: v.reason, message: 'Токен в файле повреждён или просрочен.' };
+  if (!v.valid)
+    return { ok: false, reason: v.reason, message: 'Токен в файле повреждён или просрочен.' };
   deps.safeStorage.set(OFFLINE_TOKEN_KEY, data.token);
   return { ok: true, keyId: data.keyId, plan: v.payload.plan, expiresAt: v.payload.exp };
 }

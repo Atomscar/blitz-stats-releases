@@ -10093,7 +10093,7 @@ function exportRows() {
     [], ['Сессия', ''], ['Боёв за сессию', s.battles], ['Побед за сессию', s.wins], ['Винрейт сессии, %', s.winrate != null ? s.winrate : ''], ['Средний урон за сессию', s.avgDamage != null ? s.avgDamage : '']
   ];
   if (t) rows.push([], ['Отслеживание', ''], ['Боёв', t.battles], ['Побед', t.wins], ['Винрейт, %', t.winrate != null ? t.winrate : ''], ['Средний урон', t.avgDamage != null ? t.avgDamage : '']);
-  (store.topTanks || []).forEach((x) => rows.push(['Топ-танк: ' + x.name, (x.battles || 0) + ' боёв, ' + (x.winrate != null ? x.winrate + '%' : '—')]));
+  (store.topTanks || []).forEach((x) => { rows.push(['Топ-танк: ' + x.name, (x.battles || 0) + ' боёв, ' + (x.winrate != null ? x.winrate + '%' : '—')]); });
   return rows;
 }
 ipcMain.handle('export-stats', async (e, format) => {

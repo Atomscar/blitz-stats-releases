@@ -49,13 +49,14 @@
 const fs = require('fs');
 const path = require('path');
 
-let sdk = null;        // загруженный @sentry/electron (null — не загружен)
-let active = false;    // true — Sentry инициализирован и галочка включена
+let sdk = null; // загруженный @sentry/electron (null — не загружен)
+let active = false; // true — Sentry инициализирован и галочка включена
 let configured = false; // true — найден валидный DSN (для подсказки в настройках)
 let warnedNoSdk = false;
 
 // Ключи/значения, которые никогда не должны попасть в отчёт.
-const SECRET_KEY_RE = /apikey|api_key|aikey|application_id|access_token|license|password|secret|token|auth/i;
+const SECRET_KEY_RE =
+  /apikey|api_key|aikey|application_id|access_token|license|password|secret|token|auth/i;
 // Wargaming application_id — 32 hex-символа подряд (и похожие ключи).
 const HEX32_RE = /[0-9a-f]{32}/gi;
 
@@ -68,7 +69,9 @@ function readDsn() {
       const dsn = raw && typeof raw.dsn === 'string' ? raw.dsn.trim() : '';
       if (dsn) return dsn;
     }
-  } catch (e) { /* нет файла / битый JSON — пробуем env */ }
+  } catch (e) {
+    /* нет файла / битый JSON — пробуем env */
+  }
   // 2) env — только локальный запуск из исходников.
   if (process.env.SENTRY_DSN && typeof process.env.SENTRY_DSN === 'string') {
     return process.env.SENTRY_DSN.trim();
@@ -112,7 +115,9 @@ function beforeSend(event) {
       if (event.user) delete event.user; // никакого пользователя — даже анонимного id
       scrubValue(event, new Set());
     }
-  } catch (e) { /* чистка не должна ронять отправку */ }
+  } catch (e) {
+    /* чистка не должна ронять отправку */
+  }
   return event;
 }
 
@@ -128,7 +133,12 @@ function initSentry(opts) {
   try {
     sdk = require('@sentry/electron');
   } catch (e) {
-    if (!warnedNoSdk) { warnedNoSdk = true; try { console.log('[sentry] @sentry/electron не установлен — отчёты о сбоях выключены'); } catch (e2) {} }
+    if (!warnedNoSdk) {
+      warnedNoSdk = true;
+      try {
+        console.log('[sentry] @sentry/electron не установлен — отчёты о сбоях выключены');
+      } catch (e2) {}
+    }
     return { enabled: false, reason: 'no-sdk' };
   }
 
@@ -139,35 +149,54 @@ function initSentry(opts) {
       release: 'blitz-stats@' + (o.version || 'unknown'),
       environment: 'production',
       sendDefaultPii: false,
-      tracesSampleRate: 0,           // без трейсинга — экономим квоту
-      replaysSessionSampleRate: 0,   // без записи сессий
-      replaysOnErrorSampleRate: 0,   // без записи экрана при ошибке
+      tracesSampleRate: 0, // без трейсинга — экономим квоту
+      replaysSessionSampleRate: 0, // без записи сессий
+      replaysOnErrorSampleRate: 0, // без записи экрана при ошибке
       maxBreadcrumbs: 30,
       normalizeDepth: 6,
       beforeSend: beforeSend,
       beforeBreadcrumb: function (crumb) {
         if (!active) return null;
-        try { scrubValue(crumb, new Set()); } catch (e) { /* ignore */ }
+        try {
+          scrubValue(crumb, new Set());
+        } catch (e) {
+          /* ignore */
+        }
         return crumb;
-      }
+      },
     });
-    try { sdk.setTag('app.channel', 'stable'); } catch (e) { /* ignore */ }
+    try {
+      sdk.setTag('app.channel', 'stable');
+    } catch (e) {
+      /* ignore */
+    }
     // Хук для main.js: его обработчик uncaughtException зарегистрирован
     // раньше SDK и выйдет с кодом 1 — без этого хука событие не успело
     // бы уйти в Sentry. flush(1500) ждёт отправки максимум 1.5 с.
     try {
       global.__blitzFlushBeforeExit = function () {
-        try { return (sdk && typeof sdk.flush === 'function') ? sdk.flush(1500) : Promise.resolve(true); }
-        catch (e) { return Promise.resolve(false); }
+        try {
+          return sdk && typeof sdk.flush === 'function' ? sdk.flush(1500) : Promise.resolve(true);
+        } catch (e) {
+          return Promise.resolve(false);
+        }
       };
-    } catch (e) { /* ignore */ }
+    } catch (e) {
+      /* ignore */
+    }
     // Одно info-событие при включении — чтобы владелец увидел в Sentry,
     // что связка «галочка → DSN → дашборд» работает, не дожидаясь сбоя.
-    try { sdk.captureMessage('crash-reporting enabled (opt-in)', 'info'); } catch (e) { /* ignore */ }
+    try {
+      sdk.captureMessage('crash-reporting enabled (opt-in)', 'info');
+    } catch (e) {
+      /* ignore */
+    }
     return { enabled: true, reason: 'ok' };
   } catch (e) {
     active = false;
-    try { console.log('[sentry] init failed:', e && e.message); } catch (e2) {}
+    try {
+      console.log('[sentry] init failed:', e && e.message);
+    } catch (e2) {}
     return { enabled: false, reason: 'init-failed' };
   }
 }
@@ -176,15 +205,30 @@ function initSentry(opts) {
 function applyCrashReportingPref(enabled, version) {
   if (enabled === true) return initSentry({ version: version, enabled: true });
   active = false; // beforeSend сразу начнёт отбрасывать события
-  try { if (global.__blitzFlushBeforeExit) delete global.__blitzFlushBeforeExit; } catch (e) { /* ignore */ }
+  try {
+    if (global.__blitzFlushBeforeExit) delete global.__blitzFlushBeforeExit;
+  } catch (e) {
+    /* ignore */
+  }
   if (sdk) {
-    try { if (typeof sdk.close === 'function') sdk.close(); } catch (e) { /* ignore */ }
-    try { const c = (typeof sdk.getClient === 'function') ? sdk.getClient() : null; if (c && typeof c.close === 'function') c.close(); } catch (e) { /* ignore */ }
+    try {
+      if (typeof sdk.close === 'function') sdk.close();
+    } catch (e) {
+      /* ignore */
+    }
+    try {
+      const c = typeof sdk.getClient === 'function' ? sdk.getClient() : null;
+      if (c && typeof c.close === 'function') c.close();
+    } catch (e) {
+      /* ignore */
+    }
   }
   return { enabled: false, reason: 'opt-in-off' };
 }
 
-function isSentryActive() { return active; }
+function isSentryActive() {
+  return active;
+}
 
 // Отправка непойманного исключения из main.js: его обработчик
 // uncaughtException зарегистрирован раньше SDK, поэтому без явного
@@ -192,7 +236,11 @@ function isSentryActive() { return active; }
 // No-op, когда opt-in выключен или SDK не инициализирован.
 function captureException(err) {
   if (!active || !sdk) return;
-  try { sdk.captureException(err); } catch (e) { /* ignore */ }
+  try {
+    sdk.captureException(err);
+  } catch (e) {
+    /* ignore */
+  }
 }
 
 // Есть ли в сборке валидный DSN (для подсказки в настройках).
@@ -203,4 +251,10 @@ function isSentryConfigured() {
   return configured;
 }
 
-module.exports = { initSentry, applyCrashReportingPref, isSentryActive, isSentryConfigured, captureException };
+module.exports = {
+  initSentry,
+  applyCrashReportingPref,
+  isSentryActive,
+  isSentryConfigured,
+  captureException,
+};

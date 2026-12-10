@@ -13,14 +13,13 @@ const { execFile } = require('child_process');
 
 // Явные кандидаты (нижний регистр). Steam: wotblitz.exe; MS Store (UWP):
 // процесс тоже обычно называется wotblitz.exe, но встречаются варианты.
-const KNOWN_NAMES = [
-  'wotblitz.exe',
-  'blitz.exe',
-  'world of tanks blitz.exe',
-  'wotblitz_uwp.exe',
-];
+const KNOWN_NAMES = ['wotblitz.exe', 'blitz.exe', 'world of tanks blitz.exe', 'wotblitz_uwp.exe'];
 
-function normName(n) { return String(n || '').trim().toLowerCase(); }
+function normName(n) {
+  return String(n || '')
+    .trim()
+    .toLowerCase();
+}
 
 function looksLikeBlitz(processName) {
   const n = normName(processName);
@@ -33,28 +32,36 @@ function looksLikeBlitz(processName) {
 // "wotblitz.exe","1234","Console","1","123 456 K"
 function parseTasklistCsv(text) {
   const names = [];
-  String(text || '').split(/\r?\n/).forEach(function (line) {
-    const m = line.match(/^\s*"([^"]+)"/);
-    if (m) names.push(m[1]);
-  });
+  String(text || '')
+    .split(/\r?\n/)
+    .forEach(function (line) {
+      const m = line.match(/^\s*"([^"]+)"/);
+      if (m) names.push(m[1]);
+    });
   return names;
 }
 
 // Разбор вывода `ps -e -o comm=` (не-Windows, для тестов/разработки).
 function parsePsOutput(text) {
-  return String(text || '').split(/\r?\n/).map(function (s) { return s.trim(); }).filter(Boolean);
+  return String(text || '')
+    .split(/\r?\n/)
+    .map(function (s) {
+      return s.trim();
+    })
+    .filter(Boolean);
 }
 
 function detectFromList(processNames) {
   const list = (processNames || []).map(normName);
-  for (let i = 0; i < list.length; i++) if (looksLikeBlitz(list[i])) return { running: true, processName: list[i] };
+  for (let i = 0; i < list.length; i++)
+    if (looksLikeBlitz(list[i])) return { running: true, processName: list[i] };
   return { running: false, processName: null };
 }
 
 function listProcessesWindows() {
   return new Promise(function (resolve) {
     execFile('tasklist', ['/FO', 'CSV', '/NH'], { windowsHide: true }, function (err, stdout) {
-      if (err) return resolve({ ok: false, error: String(err && err.message || err) });
+      if (err) return resolve({ ok: false, error: String((err && err.message) || err) });
       resolve({ ok: true, names: parseTasklistCsv(stdout) });
     });
   });
@@ -74,27 +81,50 @@ function createGameWatcher(opts) {
 
   async function pollOnce() {
     let res;
-    try { res = await listProcesses(); } catch (e) { log('[game-detect] список процессов: ' + (e && e.message)); return; }
-    const names = res && res.ok === false ? [] : (res.names || res || []);
+    try {
+      res = await listProcesses();
+    } catch (e) {
+      log('[game-detect] список процессов: ' + (e && e.message));
+      return;
+    }
+    const names = res && res.ok === false ? [] : res.names || res || [];
     const det = detectFromList(names);
     if (det.running && !running) {
-      running = true; startedAt = Date.now(); lastSeenName = det.processName;
+      running = true;
+      startedAt = Date.now();
+      lastSeenName = det.processName;
       log('[game-detect] игра запущена: ' + det.processName);
       onLaunch({ processName: det.processName, at: new Date(startedAt).toISOString() });
     } else if (!det.running && running) {
       running = false;
       const durMs = Date.now() - (startedAt || Date.now());
       log('[game-detect] игра закрыта, длилась ' + Math.round(durMs / 60000) + ' мин');
-      onExit({ processName: lastSeenName, at: new Date().toISOString(), durationMs: durMs, durationMin: Math.round(durMs / 60000) });
+      onExit({
+        processName: lastSeenName,
+        at: new Date().toISOString(),
+        durationMs: durMs,
+        durationMin: Math.round(durMs / 60000),
+      });
       startedAt = null;
     }
   }
 
   return {
-    start: function () { if (timer) return; pollOnce(); timer = setInterval(pollOnce, pollMs); },
-    stop: function () { if (timer) { clearInterval(timer); timer = null; } },
+    start: function () {
+      if (timer) return;
+      pollOnce();
+      timer = setInterval(pollOnce, pollMs);
+    },
+    stop: function () {
+      if (timer) {
+        clearInterval(timer);
+        timer = null;
+      }
+    },
     pollOnce: pollOnce,
-    isRunning: function () { return running; },
+    isRunning: function () {
+      return running;
+    },
   };
 }
 
