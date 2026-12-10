@@ -131,7 +131,7 @@ jobs:
           node-version: '20'
 
       - name: Версия в одном месте
-        run: ./tools/check-version-sync.sh
+        run: bash tools/check-version-sync.sh
 
   # 3) Windows-проверка установки зависимостей и синтаксиса main-процесса.
   #    Полноценный запуск упакованного .exe — в windows-smoke-test.yml
@@ -169,4 +169,4 @@ jobs:
           node --check src/tools/minify-stage.js
 
       - name: Версия в одном месте (Windows)
-        run: ./tools/check-version-sync.sh
+        run: bash tools/check-version-sync.sh
