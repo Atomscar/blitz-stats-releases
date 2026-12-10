@@ -1,0 +1,380 @@
+// tools/win-smoke-test/electron-smoke.spec.js
+// Playwright _electron E2E против УСТАНОВЛЕННОГО .exe (Windows CI)
+// или dev-режима (Linux, xvfb — локальная проверка спека).
+//
+// Запуск в CI (см. workflows/windows-smoke-test.yml):
+//   npx playwright test electron-smoke.spec.js
+//   BLITZ_EXE — путь к установленному exe (обязательно в CI)
+//   BLITZ_EXPECTED_VERSION — версия для проверки (например 2.2.4)
+//   BLITZ_SMOKE_MODE — no-key (по умолчанию) | fake-key | offline
+// Локально (Linux):
+//   BLITZ_APP_DIR / BLITZ_ELECTRON_BIN — по умолчанию src-build рядом
+//   с репозиторием; запуск под xvfb-run.
+// Ключ Wargaming НЕ нужен и НЕ используется: «с ключом» здесь —
+// заведомо невалидный FAKEKEY, «API недоступен» — firewall-блок
+// (шаг workflow) или BLITZ_SMOKE_OFFLINE=1. Реальный ключ пользователя
+// агент не трогает и в тестах не появляется.
+//
+// Что проверяет:
+//   1) без ключа: приветствие, поиск по нику, нет вкладок статистики;
+//   2) с сидом аккаунта: вкладки Сессия / Статистика / Техника
+//      переключаются, цифры карьеры (официальные: 29209 боёв, 61,95%,
+//      1841 ср. урон) на месте;
+//   3) интервал автообновления 5 секунд реально ставится
+//      (запрос пользователя: «обновление каждые 5 секунд»);
+//   4) кнопка «Обновить» не роняет приложение (без ключа);
+//   5) настройки открываются и закрываются;
+//   6) виджет открывается плашкой и возвращается двойным кликом;
+//   7) fake-key: обновление с неверным ключом даёт честную ошибку
+//      (lastApiError), а не зависание и не падение;
+//   8) offline (только при BLITZ_SMOKE_OFFLINE=1): при недоступном API
+//      приложение не виснет — getState отвечает, ошибка показана;
+//   9) версия приложения == BLITZ_EXPECTED_VERSION (если задан).
+//
+// Таймауты — разумные, с диагностикой: firstWindow 30 с (ready-to-show),
+// ожидание ошибки API — до 60 с с поллингом, а не 180 с вслепую.
+'use strict';
+
+const fs = require('fs');
+const os = require('os');
+const path = require('path');
+const { test, expect, _electron: electron } = require('@playwright/test');
+
+const APP_DIR = path.resolve(
+  process.env.BLITZ_APP_DIR ||
+    path.join(__dirname, '..', '..', '..', '..', 'blitz-stats-exe-v2', 'src-build'),
+);
+const ELECTRON_BIN = path.resolve(
+  process.env.BLITZ_ELECTRON_BIN ||
+    path.join(APP_DIR, 'node_modules', 'electron', 'dist', 'electron'),
+);
+const PACKAGED_EXE = process.env.BLITZ_EXE || null;
+const EXPECTED_VERSION = process.env.BLITZ_EXPECTED_VERSION || '';
+const MODE = process.env.BLITZ_SMOKE_MODE || 'no-key';
+const OFFLINE = process.env.BLITZ_SMOKE_OFFLINE === '1';
+
+// Официальная карьера основного аккаунта (та же, что в e2e-хелперах).
+const SEEDED_CAREER = {
+  nickname: 'KoJlu6pu_B_qpoKyce_', accountId: 596244581,
+  totalBattles: 36102, regularBattles: 29209, ratedBattles: 6893,
+  ratedWins: 4000, ratedWinrate: 58.03, ratedAvgDamage: 1741,
+  ratedLosses: 2893, ratedDamageDealt: 12000000, ratedMmRating: 1234,
+  tournamentBattles: 2969, wins: 18095, losses: 11114, winrate: 61.95,
+  avgDamage: 1841, avgXp: 685, battleTime: null, avgBattleTime: null,
+  updatedAt: Date.now(), hitRate: 83.86, survival: 45.05, avgSpotted: 0.17,
+  damageDealt: 53770000, damageReceived: 40000000, damageRatio: 1.34,
+  destructionRatio: 1.87, frags: 30000, deaths: 16051,
+  survived: 13158, hits: 100632, shots: 120000, xp: 20000000,
+  fragsPerBattle: 1.03, recordDamage: null, recordFrags: null, recordXp: null,
+  wins365: null, battles365: null, winrate365: null,
+  sourceLabel: 'Живые данные Wargaming API',
+};
+
+function seededStore(over = {}) {
+  const base = {
+    settings: {
+      apiKey: '', nickname: '', region: 'eu', aiProvider: 'pollinations',
+      aiKey: '', aiEnabled: true, aiModel: '', refreshIntervalMs: 0, // 0 = вручную: автообновление не дёргает сеть
+      theme: 'battle', accent: 'orange', uiStyle: 'classic', colorScheme: 'dark',
+      bgFxVariant: 'off', animatedBg: false, widgetSize: 'medium',
+      widgetOpacity: 0.92, widgetStatsOpacity: 1,
+      widgetStats: { winrate: true, damage: true, battles: true, survival: false },
+      widgetFontSize: 'medium', widgetAccent: '', widgetBg: 'dark',
+      widgetShowSession: true, widgetShowTank: false, notifyAfterBattle: true,
+      battlePopups: false, soundTheme: 'off',
+    },
+    account: { account_id: 596244581, nickname: 'KoJlu6pu_B_qpoKyce_', region: 'eu' },
+    career: { ...SEEDED_CAREER },
+    topTanks: [], achievements: null, achMeta: null, achSections: null,
+    session: {
+      startedAt: new Date().toISOString(), baseBattles: 29209,
+      baseDamage: 53770000, baseWins: 18095, battles: 0, damage: 0, wins: 0,
+    },
+    sessionBattles: [], goals: [], widgetView: 'main', widgetPos: null,
+    mode: 'regular', period: 'all', muted: false, lastFetchAt: null,
+    lastUpdateCheckAt: new Date().toISOString(), // чтобы не дёргать канал обновлений при старте
+    lastUpdateCheckMessage: '', updateAvailable: null, updateInstallFailed: false,
+    taskbarIconRefreshedVersion: null, trialStartedAt: new Date().toISOString(),
+    license: null, tracking: null, battleHistory: [], lastBattle: null,
+    maxBattleDamage: 0, dailyGoals: { targetBattles: 0, targetWinrate: 0 },
+    dailyBase: null, updateNotifiedVersion: null, lastSeenVersion: '2.2.4',
+    snapshots: [], lastApiError: null, refreshRetryAt: null,
+    aiAnalysis: null, aiAnalysisError: null, aiSessionAnalysis: null,
+    aiSessionError: null, aiAccountAnalysis: null, aiAccountError: null,
+    aiLastAt: null, recentNicks: [], serverSnapshots: null,
+    lastServerSnapsFetchAt: null, cmpSnapshots: null,
+  };
+  if (over.settings) { base.settings = { ...base.settings, ...over.settings }; delete over.settings; }
+  return { ...base, ...over };
+}
+
+// userData приложения (main.js читает store.json один раз при старте):
+//   Linux:   $HOME/.config/blitz-stats
+//   Windows: %APPDATA%\Blitz Stats
+// Сидим store.json в ОБА места: в --user-data-dir (аргумент запуска)
+// и в HOME-derived каталог — какой бы механизм ни сработал, сид на месте.
+// Громкая проверка после запуска: если аккаунт не подхватился —
+// тест падает с понятной ошибкой, а не проверяет не тот экран.
+function userDataDirFor(home) {
+  if (process.platform === 'win32') return path.join(home, 'AppData', 'Roaming', 'Blitz Stats');
+  if (process.platform === 'darwin') return path.join(home, 'Library', 'Application Support', 'Blitz Stats');
+  return path.join(home, '.config', 'blitz-stats');
+}
+
+async function launchApp(opts = {}) {
+  const home = fs.mkdtempSync(path.join(os.tmpdir(), 'blitz-smoke-home-'));
+  const userDataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'blitz-smoke-userdata-'));
+  const executablePath = PACKAGED_EXE || ELECTRON_BIN;
+  if (!fs.existsSync(executablePath)) {
+    throw new Error(
+      'Electron/.exe не найден: ' + executablePath +
+      ' (BLITZ_ELECTRON_BIN / BLITZ_EXE или каталог src-build рядом)',
+    );
+  }
+  if (opts.seed !== null && opts.seed !== undefined) {
+    const storeJson = JSON.stringify(opts.seed, null, 2);
+    fs.mkdirSync(userDataDir, { recursive: true });
+    fs.writeFileSync(path.join(userDataDir, 'store.json'), storeJson);
+    const homeData = userDataDirFor(home);
+    fs.mkdirSync(homeData, { recursive: true });
+    fs.writeFileSync(path.join(homeData, 'store.json'), storeJson);
+  }
+  const args = PACKAGED_EXE
+    ? ['--user-data-dir=' + userDataDir]
+    : [APP_DIR, '--user-data-dir=' + userDataDir];
+  const app = await electron.launch({
+    executablePath,
+    args,
+    env: { ...process.env, HOME: home, ...(opts.extraEnv || {}) },
+    timeout: 30000,
+  });
+  const mainPage = await app.firstWindow({ timeout: 30000 });
+  await mainPage.waitForLoadState('domcontentloaded');
+  await dismissWhatsNew(mainPage);
+  if (opts.seed && opts.seed.account) {
+    const nick = await mainPage.evaluate(() =>
+      window.blitz.getState().then((s) => (s.account ? s.account.nickname : null)));
+    if (nick !== opts.seed.account.nickname) {
+      throw new Error(
+        'Сид не подхватился: getState().account = ' + nick +
+        ', ожидался ' + opts.seed.account.nickname +
+        ' (userData ' + userDataDir + ')',
+      );
+    }
+  }
+  return { app, home, userDataDir, mainPage };
+}
+
+async function closeApp(ctx) {
+  try { await ctx.app.close(); } catch (e) { /* уже закрыто */ }
+  try { fs.rmSync(ctx.home, { recursive: true, force: true }); } catch (e) { /* tmp */ }
+  try { fs.rmSync(ctx.userDataDir, { recursive: true, force: true }); } catch (e) { /* tmp */ }
+}
+
+async function dismissWhatsNew(page) {
+  const overlay = page.locator('#wnOverlayAuto');
+  try {
+    await overlay.waitFor({ state: 'visible', timeout: 8000 });
+  } catch (e) {
+    return false;
+  }
+  await page.locator('#btnWnClose').click();
+  await overlay.waitFor({ state: 'detached', timeout: 8000 });
+  return true;
+}
+
+test.describe('smoke установленного .exe: главное окно', () => {
+  test('без ключа: приветствие, поиск по нику, вкладок статистики нет', async () => {
+    const ctx = await launchApp({ seed: null });
+    try {
+      const page = ctx.mainPage;
+      await expect(page).toHaveTitle(/Blitz Stats/);
+      await expect(page.locator('#inNick')).toBeVisible();
+      await expect(page.locator('#btnSearchNick')).toBeVisible();
+      await expect(page.locator('#btnSettingsWelcome')).toBeVisible();
+      await expect(page.locator('#btnWidget')).toBeVisible();
+      await expect(page.locator('#tabMain')).toHaveCount(0);
+    } finally {
+      await closeApp(ctx);
+    }
+  });
+
+  test('с сидом аккаунта: вкладки переключаются, цифры карьеры на месте', async () => {
+    const ctx = await launchApp({ seed: seededStore() });
+    try {
+      const page = ctx.mainPage;
+      await expect(page.locator('#tabSession')).toBeVisible();
+      await expect(page.locator('#tabMain')).toBeVisible();
+      await expect(page.locator('#tabVehicles')).toBeVisible();
+      await expect(page.locator('#tabSession.on')).toBeVisible();
+      const state = await page.evaluate(() => window.blitz.getState());
+      expect(state.account.nickname).toBe('KoJlu6pu_B_qpoKyce_');
+      expect(state.career.regularBattles).toBe(29209);
+      expect(state.career.winrate).toBe(61.95);
+      expect(state.career.avgDamage).toBe(1841);
+      await page.locator('#tabMain').click();
+      await expect(page.locator('#tabMain.on')).toBeVisible();
+      await expect(page.locator('text=KoJlu6pu_B_qpoKyce_').first()).toBeVisible();
+      await expect(page.locator('text=61,95%').first()).toBeVisible();
+      await page.locator('#tabVehicles').click();
+      await expect(page.locator('#tabVehicles.on')).toBeVisible();
+      await page.locator('#tabSession').click();
+      await expect(page.locator('#tabSession.on')).toBeVisible();
+    } finally {
+      await closeApp(ctx);
+    }
+  });
+
+  test('интервал автообновления 5 секунд реально ставится', async () => {
+    const ctx = await launchApp({ seed: seededStore() });
+    try {
+      const page = ctx.mainPage;
+      await expect(page.locator('#tabSession')).toBeVisible();
+      const sel = page.locator('#inRefreshIntervalTop');
+      await expect(sel).toBeVisible();
+      await sel.selectOption('5000');
+      await expect
+        .poll(() => page.evaluate(() => window.blitz.getState().then((s) => s.settings.refreshIntervalMs)))
+        .toBe(5000);
+      // Вернуть «вручную», чтобы автообновление не дёргало сеть дальше.
+      await page.evaluate(() => window.blitz.saveSettings({ refreshIntervalMs: 0 }));
+      await expect
+        .poll(() => page.evaluate(() => window.blitz.getState().then((s) => s.settings.refreshIntervalMs)))
+        .toBe(0);
+    } finally {
+      await closeApp(ctx);
+    }
+  });
+
+  test('кнопка «Обновить» без ключа не роняет приложение', async () => {
+    const ctx = await launchApp({ seed: seededStore() });
+    try {
+      const page = ctx.mainPage;
+      await expect(page.locator('#btnRefresh')).toBeVisible();
+      await page.locator('#btnRefresh').click();
+      // Приложение живо: getState отвечает, окно на месте.
+      await page.waitForTimeout(3000);
+      const state = await page.evaluate(() => window.blitz.getState());
+      expect(state.account.nickname).toBe('KoJlu6pu_B_qpoKyce_');
+      expect(await ctx.app.windows()).toHaveLength(1);
+    } finally {
+      await closeApp(ctx);
+    }
+  });
+
+  test('настройки открываются и закрываются', async () => {
+    const ctx = await launchApp({ seed: null });
+    try {
+      const page = ctx.mainPage;
+      await page.locator('#btnSettingsWelcome').click();
+      await expect(page.locator('#stOverlay')).toBeVisible();
+      await expect(page.locator('#stOverlay h2')).toContainText('Настройки');
+      await expect(page.locator('#stOverlay button[data-settab="appearance"]')).toBeVisible();
+      await page.locator('#btnSetCloseX').click();
+      await expect(page.locator('#stOverlay')).toHaveCount(0);
+    } finally {
+      await closeApp(ctx);
+    }
+  });
+
+  test('виджет: кнопка открывает плашку, двойной клик возвращает окно', async () => {
+    const ctx = await launchApp({ seed: seededStore({ widgetView: 'session' }) });
+    try {
+      const page = ctx.mainPage;
+      await page.locator('#btnWidget').click();
+      const winStates = () =>
+        ctx.app.evaluate(async ({ BrowserWindow }) =>
+          BrowserWindow.getAllWindows().map((w) => ({
+            title: w.getTitle(),
+            visible: w.isVisible(),
+            bounds: w.getBounds(),
+          })));
+      await expect.poll(async () => (await winStates()).length).toBe(2);
+      await expect.poll(async () => (await winStates()).filter((w) => w.visible).length).toBe(1);
+      const wins = await ctx.app.windows();
+      const widget = wins.find((w) => w !== page) || wins[1];
+      await widget.waitForLoadState('domcontentloaded');
+      await expect(widget.locator('body.widget')).toBeVisible();
+      await expect(widget.locator('text=Ожидание боёв...').first()).toBeVisible();
+      await widget.locator('.w-strip').dblclick();
+      await expect
+        .poll(async () => {
+          const states = await winStates();
+          const main = states.find((w) => w.title === 'Blitz Stats');
+          return main ? main.visible : false;
+        })
+        .toBe(true);
+      await expect(page.locator('#tabSession')).toBeVisible();
+    } finally {
+      await closeApp(ctx);
+    }
+  });
+
+  test('версия приложения совпадает с ожидаемой', async () => {
+    test.skip(!EXPECTED_VERSION, 'BLITZ_EXPECTED_VERSION не задан — проверку версии пропустить');
+    const ctx = await launchApp({ seed: null });
+    try {
+      const ver = await ctx.app.evaluate(async ({ app }) => app.getVersion());
+      expect(ver).toBe(EXPECTED_VERSION);
+    } finally {
+      await closeApp(ctx);
+    }
+  });
+});
+
+test.describe('smoke установленного .exe: ключ и сеть', () => {
+  test('fake-key: неверный ключ даёт честную ошибку, а не зависание', async () => {
+    test.setTimeout(120_000);
+    const seed = seededStore();
+    seed.settings.apiKey = 'FAKEKEY-INVALID-0000'; // заведомо неверный, не реальный ключ
+    const ctx = await launchApp({ seed });
+    try {
+      const page = ctx.mainPage;
+      await expect(page.locator('#btnRefresh')).toBeVisible();
+      await page.locator('#btnRefresh').click();
+      // До 60 с поллинга: либо lastApiError, либо плашка ошибки в UI.
+      // Приложение при этом обязано оставаться живым (getState отвечает).
+      let sawError = false;
+      for (let i = 0; i < 30; i++) {
+        const s = await page.evaluate(() => window.blitz.getState());
+        if (s.lastApiError) { sawError = true; break; }
+        const notice = await page.locator('text=Последняя ошибка обновления').count();
+        if (notice > 0) { sawError = true; break; }
+        await page.waitForTimeout(2000);
+      }
+      expect(sawError).toBe(true);
+      const wins = await ctx.app.windows();
+      expect(wins.length).toBeGreaterThanOrEqual(1);
+    } finally {
+      await closeApp(ctx);
+    }
+  });
+
+  test('offline: при недоступном API приложение не виснет', async () => {
+    test.skip(!OFFLINE, 'только при BLITZ_SMOKE_OFFLINE=1 (workflow блокирует сеть firewall-правилом)');
+    test.setTimeout(120_000);
+    const seed = seededStore();
+    seed.settings.apiKey = 'FAKEKEY-INVALID-0000';
+    const ctx = await launchApp({ seed });
+    try {
+      const page = ctx.mainPage;
+      await expect(page.locator('#btnRefresh')).toBeVisible();
+      await page.locator('#btnRefresh').click();
+      // Главный критерий offline — отсутствие зависания: getState
+      // отвечает быстро на всём протяжении ожидания ошибки.
+      let responsive = true;
+      let sawError = false;
+      for (let i = 0; i < 30; i++) {
+        const t0 = Date.now();
+        const s = await page.evaluate(() => window.blitz.getState());
+        if (Date.now() - t0 > 10000) { responsive = false; break; }
+        if (s.lastApiError) { sawError = true; break; }
+        await page.waitForTimeout(2000);
+      }
+      expect(responsive).toBe(true);
+      expect(sawError).toBe(true);
+    } finally {
+      await closeApp(ctx);
+    }
+  });
+});
