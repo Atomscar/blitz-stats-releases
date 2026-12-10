@@ -30,8 +30,18 @@ tags = ["key", "wargaming"]
 [[rules]]
 id = "wargaming-application-id-bare"
 description = "Голый 32-hex (похож на ключ WG) вне тестовых файлов"
-regex = '''(?<![0-9a-f])[0-9a-f]{32}(?![0-9a-f])'''
-keywords = ["0123456789abcdef"]
+# RE2 (движок gitleaks) НЕ поддерживает lookaround (?<!...) / (?!...):
+# прежний regex с ними ронял весь скан panic'ой (gitleaks 8.30.1,
+# Security #50, 10 Dec 2026). Границы — через потребляемые символы:
+# (?:^|[^0-9a-f]) спереди и (?:[^0-9a-f]|$) сзади. Строка из 33+ hex
+# не сработает (любое окно из 32 окружено hex с обеих сторон), а
+# 32-hex в начале/конце строки — сработает. Совпадение включает один
+# граничный символ — это косметика, на allowlist/fingerprint не влияет.
+# keywords намеренно нет: у голого hex нет осмысленного ключевого слова,
+# а прежнее ["0123456789abcdef"] — буквальная строка, которая почти
+# никогда не встречается, то есть правило фактически не работало.
+# Без keywords gitleaks применяет regex к каждой строке.
+regex = '''(?:^|[^0-9a-f])[0-9a-f]{32}(?:[^0-9a-f]|$)'''
 tags = ["key", "wargaming"]
 # Ложные срабатывания: md5-хэши в lock-файлах и blockmap.
 # Они отсекаются allowlist.path ниже, а не отключением правила.
@@ -53,7 +63,15 @@ tags = ["key"]
 [allowlist]
 description = "Фиктивные ключи, хэши файлов и примеры из документации"
 # Фиктивный ключ Playwright-тестов (мок WG API, в сеть не уходит).
-secrets = ["playwright-test-key"]
+secrets = [
+  "playwright-test-key",
+  # 'FAKEKEY-INVALID-0000' — заведомо неверный ключ в smoke-тестах
+  # (tools/win-smoke-test/electron-smoke.spec.js:498,535), не реальный.
+  "FAKEKEY-INVALID-0000",
+  # Алфавит генерации лицензионных ключей (src/main.js:1152) — публичный
+  # набор символов, не секрет: по нему нельзя восстановить ни один ключ.
+  "ABCDEFGHJKLMNPQRSTUVWXYZ23456789",
+]
 paths = [
   '''\.git/''',
   '''package-lock\.json''',
@@ -65,4 +83,4 @@ paths = [
   '''.*\.test\.js''',
 ]
 # Стоп-слова в строке: если строка содержит одно из них — не секрет.
-stopwords = ["playwright-test-key", "EXAMPLE", "example", "xxxx", "00000000000000000000000000000000"]
+stopwords = ["playwright-test-key", "EXAMPLE", "example", "xxxx", "00000000000000000000000000000000", "FAKEKEY-INVALID-0000", "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"]

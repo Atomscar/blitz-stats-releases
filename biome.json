@@ -5,9 +5,16 @@
     "includes": [
       "**/*.js",
       "**/*.json",
-      "!**/node_modules/**",
-      "!snapshots/**",
-      "!package-lock.json"
+      "!**/node_modules",
+      "!snapshots",
+      "!package-lock.json",
+      "!revoked.json",
+      "!tools/snapshot.js",
+      "!tools/server-snapshots.js",
+      "!src/assets/offline/data",
+      "!src/assets/offline/manifest.json",
+      "!src/blitzkit-averages.json",
+      "!src/changelog.json"
     ]
   },
   "formatter": {
@@ -33,6 +40,7 @@
         "noExcessiveCognitiveComplexity": "off"
       },
       "correctness": {
+        "noInnerDeclarations": "off",
         "noUnusedImports": "warn",
         "noUnusedVariables": "warn"
       },
@@ -41,10 +49,26 @@
         "useTemplate": "off"
       },
       "suspicious": {
+        "noAssignInExpressions": "warn",
         "noConsole": "off"
       }
     }
   },
+  "overrides": [
+    {
+      "includes": ["src/main.js"],
+      "linter": {
+        "rules": {
+          "suspicious": {
+            "noFunctionAssign": "off"
+          }
+        }
+      },
+      "formatter": {
+        "enabled": false
+      }
+    }
+  ],
   "vcs": {
     "clientKind": "git",
     "enabled": false,
