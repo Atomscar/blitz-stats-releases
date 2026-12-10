@@ -46,7 +46,9 @@ function arg(name) {
 }
 
 if (arg('--help') !== null || process.argv.includes('-h')) {
-  console.log('usage: node tools/make-latest-yml.js --installer <BlitzStats-Setup-X.Y.Z.exe> --url <full release asset https URL> --out <latest.yml> [--version X.Y.Z]');
+  console.log(
+    'usage: node tools/make-latest-yml.js --installer <BlitzStats-Setup-X.Y.Z.exe> --url <full release asset https URL> --out <latest.yml> [--version X.Y.Z]',
+  );
   process.exit(0);
 }
 
@@ -59,7 +61,9 @@ if (!installerArg || !fileUrl || !outPath) {
 }
 if (!/^https:\/\//.test(fileUrl)) {
   // Урок 2.1.15: относительный URL здесь — это сломанная OTA.
-  console.error('ERROR: --url must be an absolute https:// URL of the release asset, got: ' + fileUrl);
+  console.error(
+    'ERROR: --url must be an absolute https:// URL of the release asset, got: ' + fileUrl,
+  );
   process.exit(1);
 }
 const installer = path.resolve(installerArg);
@@ -71,18 +75,32 @@ if (!fs.existsSync(installer)) {
 let version = arg('--version');
 if (!version) {
   const m = installerName.match(/^BlitzStats-Setup-(\d+\.\d+\.\d+)\.exe$/);
-  if (!m) { console.error('cannot derive version from installer name: ' + installerName + ' (use --version)'); process.exit(1); }
+  if (!m) {
+    console.error(
+      'cannot derive version from installer name: ' + installerName + ' (use --version)',
+    );
+    process.exit(1);
+  }
   version = m[1];
 }
 if (!fileUrl.includes('/v' + version + '/' + installerName)) {
-  console.error('ERROR: --url must point at v' + version + '/' + installerName + ', got: ' + fileUrl);
+  console.error(
+    'ERROR: --url must point at v' + version + '/' + installerName + ', got: ' + fileUrl,
+  );
   process.exit(1);
 }
 // 1) Differential-update blockmap (separate file, gzip JSON).
 const blockmap = installer + '.blockmap';
-const out = execFileSync(appBuilderPath, ['blockmap', '--input', installer, '--output', blockmap], { encoding: 'utf8' });
+const out = execFileSync(appBuilderPath, ['blockmap', '--input', installer, '--output', blockmap], {
+  encoding: 'utf8',
+});
 const info = JSON.parse(out);
-console.log('blockmap:', blockmap, '(' + fs.statSync(blockmap).size + ' bytes), app-builder info:', JSON.stringify(info));
+console.log(
+  'blockmap:',
+  blockmap,
+  '(' + fs.statSync(blockmap).size + ' bytes), app-builder info:',
+  JSON.stringify(info),
+);
 // 2) latest.yml from the final installer bytes.
 const buf = fs.readFileSync(installer);
 const sha512 = crypto.createHash('sha512').update(buf).digest('base64');
@@ -93,16 +111,32 @@ if (sha512 !== info.sha512 || buf.length !== info.size) {
 const size = buf.length;
 const releaseDate = new Date().toISOString();
 const yml =
-  'version: ' + version + '\n' +
+  'version: ' +
+  version +
+  '\n' +
   'files:\n' +
-  '  - url: ' + fileUrl + '\n' +
-  '    sha512: ' + sha512 + '\n' +
-  '    size: ' + size + '\n' +
-  'path: ' + installerName + '\n' +
-  'sha512: ' + sha512 + '\n' +
-  "releaseDate: '" + releaseDate + "'\n";
+  '  - url: ' +
+  fileUrl +
+  '\n' +
+  '    sha512: ' +
+  sha512 +
+  '\n' +
+  '    size: ' +
+  size +
+  '\n' +
+  'path: ' +
+  installerName +
+  '\n' +
+  'sha512: ' +
+  sha512 +
+  '\n' +
+  "releaseDate: '" +
+  releaseDate +
+  "'\n";
 fs.mkdirSync(path.dirname(path.resolve(outPath)), { recursive: true });
 fs.writeFileSync(outPath, yml);
 console.log('wrote ' + outPath + ' for version ' + version + ' (installer ' + size + ' bytes)');
 console.log(yml);
-console.log('Publish order (workflow does this): 1) Release with installer, 2) .blockmap as asset, 3) commit latest.yml to main.');
+console.log(
+  'Publish order (workflow does this): 1) Release with installer, 2) .blockmap as asset, 3) commit latest.yml to main.',
+);

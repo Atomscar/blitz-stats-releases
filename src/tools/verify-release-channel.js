@@ -38,7 +38,9 @@ const latestYmlPath = arg('--latest-yml');
 const version = arg('--version');
 const repo = arg('--repo') || 'Atomscar/blitz-stats-releases';
 if (!latestYmlPath || !version) {
-  console.error('usage: node verify-release-channel.js --latest-yml <latest.yml> --version <X.Y.Z> [--repo <owner/repo>]');
+  console.error(
+    'usage: node verify-release-channel.js --latest-yml <latest.yml> --version <X.Y.Z> [--repo <owner/repo>]',
+  );
   process.exit(2);
 }
 if (!/^\d+\.\d+\.\d+$/.test(version)) {
@@ -50,7 +52,10 @@ const installerName = `BlitzStats-Setup-${version}.exe`;
 const expectedUrl = `https://github.com/${repo}/releases/download/v${version}/${installerName}`;
 const failures = [];
 const ok = (msg) => console.log(`OK: ${msg}`);
-const fail = (msg) => { console.error(`FAIL: ${msg}`); failures.push(msg); };
+const fail = (msg) => {
+  console.error(`FAIL: ${msg}`);
+  failures.push(msg);
+};
 
 const yml = fs.readFileSync(latestYmlPath, 'utf8');
 
@@ -78,12 +83,14 @@ if (pathMatch && pathMatch[1] !== installerName) {
 const fileSha = shaMatches.length >= 1 ? shaMatches[0][2] : null;
 const topSha = shaMatches.length >= 2 ? shaMatches[1][2] : null;
 if (!fileSha || !topSha) fail('latest.yml: нет sha512 (нужны files[].sha512 и верхний sha512)');
-else if (fileSha !== topSha) fail(`latest.yml: files[].sha512 (${fileSha}) != верхний sha512 (${topSha})`);
+else if (fileSha !== topSha)
+  fail(`latest.yml: files[].sha512 (${fileSha}) != верхний sha512 (${topSha})`);
 else ok('sha512 в files[] и верхний совпадают');
 
 const expectedSize = sizeMatch ? Number(sizeMatch[1]) : null;
 if (!sizeMatch) fail('latest.yml: нет files[].size');
-else if (!(expectedSize > 50_000_000)) fail(`latest.yml: подозрительный размер установщика ${expectedSize} байт (ожидалось ~90 МБ)`);
+else if (!(expectedSize > 50_000_000))
+  fail(`latest.yml: подозрительный размер установщика ${expectedSize} байт (ожидалось ~90 МБ)`);
 else ok(`files[].size=${expectedSize} байт`);
 
 if (failures.length > 0) {
@@ -108,7 +115,9 @@ async function main() {
     process.exit(1);
   }
   if (status !== 200) {
-    fail(`HEAD ${expectedUrl} вернул HTTP ${status}, ожидалось 200 (ассет недоступен — OTA сломается)`);
+    fail(
+      `HEAD ${expectedUrl} вернул HTTP ${status}, ожидалось 200 (ассет недоступен — OTA сломается)`,
+    );
     process.exit(1);
   }
   ok(`HEAD ${expectedUrl} -> 200`);
@@ -139,7 +148,9 @@ async function main() {
   await done;
   const gotSha = hash.digest('base64');
   if (gotSha !== fileSha) {
-    fail(`sha512 скачанного установщика НЕ совпадает с latest.yml (скачано ${gotSha}, в канале ${fileSha})`);
+    fail(
+      `sha512 скачанного установщика НЕ совпадает с latest.yml (скачано ${gotSha}, в канале ${fileSha})`,
+    );
     process.exit(1);
   }
   ok(`sha512 скачанного установщика совпадает с latest.yml`);

@@ -24,7 +24,10 @@ const jsonPath = path.join(root, 'changelog.json');
 const pkgPath = path.join(root, 'package.json');
 const mainPath = path.join(root, 'main.js');
 
-function fail(msg) { console.error('sync-changelog-json: FAIL: ' + msg); process.exit(1); }
+function fail(msg) {
+  console.error('sync-changelog-json: FAIL: ' + msg);
+  process.exit(1);
+}
 function cmp(a, b) {
   const pa = a.split('.').map(Number);
   const pb = b.split('.').map(Number);
@@ -36,7 +39,11 @@ function cmp(a, b) {
 
 const raw = fs.readFileSync(jsonPath, 'utf8');
 let data;
-try { data = JSON.parse(raw); } catch (e) { fail('changelog.json не парсится: ' + e.message); }
+try {
+  data = JSON.parse(raw);
+} catch (e) {
+  fail('changelog.json не парсится: ' + e.message);
+}
 if (!Array.isArray(data) || !data.length) fail('changelog.json пуст или не массив');
 const seen = new Set();
 for (let i = 0; i < data.length; i++) {
@@ -47,7 +54,11 @@ for (let i = 0; i < data.length; i++) {
   if (seen.has(v.version)) fail('дубль версии ' + v.version);
   seen.add(v.version);
   if (typeof v.date !== 'string' || !v.date.trim()) fail('версия ' + v.version + ': нет date');
-  if (!Array.isArray(v.items) || !v.items.length || v.items.some((it) => typeof it !== 'string' || !it.trim())) {
+  if (
+    !Array.isArray(v.items) ||
+    !v.items.length ||
+    v.items.some((it) => typeof it !== 'string' || !it.trim())
+  ) {
     fail('версия ' + v.version + ': пустые items');
   }
   if (i > 0 && cmp(data[i - 1].version, v.version) <= 0) {
@@ -65,6 +76,12 @@ if (!fs.readFileSync(mainPath, 'utf8').includes('loadChangelog()')) {
   fail('в main.js нет loadChangelog() — ленивая загрузка потеряна');
 }
 fs.writeFileSync(jsonPath, JSON.stringify(data, null, 2) + '\n', 'utf8');
-console.log('sync-changelog-json: OK — версий ' + data.length +
-  ', пунктов ' + data.reduce((n, v) => n + v.items.length, 0) +
-  ', первая ' + data[0].version + ' == package.json');
+console.log(
+  'sync-changelog-json: OK — версий ' +
+    data.length +
+    ', пунктов ' +
+    data.reduce((n, v) => n + v.items.length, 0) +
+    ', первая ' +
+    data[0].version +
+    ' == package.json',
+);

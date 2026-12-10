@@ -51,7 +51,10 @@ async function afterPack(context) {
 
 if (require.main === module) {
   const target = process.argv[2];
-  setFuses(target).catch((e) => { console.error('[fuses] ОШИБКА:', e.message); process.exit(1); });
+  setFuses(target).catch((e) => {
+    console.error('[fuses] ОШИБКА:', e.message);
+    process.exit(1);
+  });
 }
 
 module.exports = afterPack;
