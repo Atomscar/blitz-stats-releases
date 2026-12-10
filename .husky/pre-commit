@@ -1,0 +1,29 @@
+#!/usr/bin/env sh
+# .husky/pre-commit — Husky + lint-staged + gitleaks + commitlint
+# Назначение: <repo>/.husky/pre-commit (ОБА репозитория).
+# Установка: npm i -D husky lint-staged @commitlint/cli @commitlint/config-conventional
+#   && npx husky init  (создаёт .husky/ и скрипт prepare)
+#   && cp configs/.husky/pre-commit .husky/pre-commit
+#   && cp configs/commitlint.config.js commitlint.config.js
+#   && cp configs/lint-staged.config.js lint-staged.config.js
+# Хуки — удобство, а не гарантия (--no-verify их обходит):
+# настоящий гейт — только CI (security.yml + test.yml).
+. "$(dirname -- "$0")/_/husky.sh"
+
+npx lint-staged
+npx --no-install commitlint --edit "$1" 2>/dev/null || npx commitlint --edit "$1"
+# gitleaks по staged-файлам (только если бинарь установлен локально;
+# в CI тот же скан — обязательно, см. security.yml).
+# gitleaks по staged-файлам; если бинаря нет — прокси-скан
+# tools/check-secrets-local.sh (grep по паттернам WG-ключа/токенов).
+# Прокси НЕ заменяет gitleaks (см. его шапку). Молчаливого пропуска
+# больше нет: либо скан, либо понятная ошибка.
+if command -v gitleaks >/dev/null 2>&1; then
+  gitleaks git --pre-commit --staged --redact --config .gitleaks.toml
+elif [ -x tools/check-secrets-local.sh ]; then
+  tools/check-secrets-local.sh --staged
+else
+  echo "ВНИМАНИЕ: gitleaks не установлен и tools/check-secrets-local.sh нет —"
+  echo "коммит идёт БЕЗ проверки секретов. Установите gitleaks:"
+  echo "  https://github.com/gitleaks/gitleaks#installing"
+fi
