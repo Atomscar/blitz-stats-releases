@@ -1,0 +1,29 @@
+# Build outputs / dependencies
+node_modules/
+dist/
+out/
+
+# Installer artefacts produced by makensis / blockmap step (they live only
+# as GitHub Release assets, never committed)
+BlitzStats-Setup-*.exe
+*.blockmap
+latest.yml.tmp
+
+# App runtime / test artefacts
+.shots/
+*.log
+
+# Secrets and local-only tooling — NEVER commit
+licenses.json
+dev-app-update.yml
+.env
+*.pem
+*.key
+
+# OS / editor noise
+.DS_Store
+Thumbs.db
+desktop.ini
+.idea/
+.vscode/*
+!.vscode/extensions.json

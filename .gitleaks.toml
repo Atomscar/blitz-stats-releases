@@ -1,0 +1,68 @@
+# Gitleaks — конфиг для Blitz Stats (оба репозитория).
+# Назначение: корень репозитория (.gitleaks.toml), рядом с security.yml.
+# Gitleaks 8.x, бесплатно, код никуда не отправляется.
+#
+# Что ловим сверх стандартных правил gitleaks:
+#   • Wargaming application_id — 32 hex-символа (он же ключ API);
+#   • Sentry DSN (https://<hex>@o<digits>.ingest.sentry.io/<id>);
+#   • строки вида application_id=... / apiKey: "..." в коде.
+#
+# Что НЕ ловим (allowlist — чтобы не было ложных падений):
+#   • 'playwright-test-key' — заведомо фиктивный ключ в тестах
+#     (tests/fixtures.js мокает WG API; ключ никуда в сеть не уходит);
+#   • 32-hex в тестах/снапшотах, если рядом стоит пометка test/fixture;
+#   • sha512-хэши в latest.yml / blockmap (это хэши файлов, не секреты);
+#   • example-ключи в документации (*.md с пометкой «пример» — см. ниже).
+# Если gitleaks упадёт на ложном срабатывании — добавлять сюда в allowlist
+# с комментарием, а не отключать правило целиком.
+title = "Blitz Stats gitleaks config"
+
+[extend]
+useDefault = true
+
+[[rules]]
+id = "wargaming-application-id"
+description = "Wargaming application_id (32 hex) — ключ API, в репо запрещён"
+regex = '''(?i)(application_id|api[_-]?key|apikey)\s*[:=]\s*['"]?[0-9a-f]{32}['"]?'''
+keywords = ["application_id", "api_key", "apikey"]
+tags = ["key", "wargaming"]
+
+[[rules]]
+id = "wargaming-application-id-bare"
+description = "Голый 32-hex (похож на ключ WG) вне тестовых файлов"
+regex = '''(?<![0-9a-f])[0-9a-f]{32}(?![0-9a-f])'''
+keywords = ["0123456789abcdef"]
+tags = ["key", "wargaming"]
+# Ложные срабатывания: md5-хэши в lock-файлах и blockmap.
+# Они отсекаются allowlist.path ниже, а не отключением правила.
+
+[[rules]]
+id = "sentry-dsn"
+description = "Sentry DSN — только через секрет Actions, никогда в репо"
+regex = '''https://[0-9a-f]{32}@o[0-9]+\.ingest[.-]sentry\.io/[0-9]+'''
+keywords = ["ingest.sentry.io", "ingest.us.sentry.io"]
+tags = ["key", "sentry"]
+
+[[rules]]
+id = "generic-api-key-assignment"
+description = "Присваивание вида apiKey/aiKey/access_token = <длинная строка>"
+regex = '''(?i)(api[_-]?key|ai[_-]?key|access_token)\s*[:=]\s*['"][A-Za-z0-9_\-]{16,}['"]'''
+keywords = ["api_key", "apikey", "aiKey", "access_token"]
+tags = ["key"]
+
+[allowlist]
+description = "Фиктивные ключи, хэши файлов и примеры из документации"
+# Фиктивный ключ Playwright-тестов (мок WG API, в сеть не уходит).
+secrets = ["playwright-test-key"]
+paths = [
+  '''\.git/''',
+  '''package-lock\.json''',
+  '''.*\.blockmap''',
+  '''latest\.yml''',
+  '''latest-linux\.yml''',
+  # Тесты и фикстуры: там только фиктивные значения.
+  '''tests/fixtures\.js''',
+  '''.*\.test\.js''',
+]
+# Стоп-слова в строке: если строка содержит одно из них — не секрет.
+stopwords = ["playwright-test-key", "EXAMPLE", "example", "xxxx", "00000000000000000000000000000000"]

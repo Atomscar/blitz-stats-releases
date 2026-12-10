@@ -1,0 +1,19 @@
+# .pre-commit-config.yaml — gitleaks в pre-commit (оба репозитория)
+# Назначение: корень каждого репозитория (.pre-commit-config.yaml).
+#
+# ПРОБЕЛ: gitleaks есть только в CI (bug-tools/workflows/*/security.yml
+# + configs/.gitleaks.toml). Локального pre-commit НЕТ нигде:
+# Husky/lint-staged/commitlint не настроены ни в одном пакете
+# (проверено grep по github-ops*, github-ops2, github-ops13, 10 Dec 2026).
+# CI ловит секрет после коммита; pre-commit — до коммита.
+# Установка (один раз на машину разработчика):
+#   pip install pre-commit && pre-commit install
+#   # или: brew install pre-commit
+# Альтернатива без Python — Husky-хук ниже (configs/.husky/pre-commit):
+# достаточно одного из двух, оба вместе не нужны.
+repos:
+  - repo: https://github.com/gitleaks/gitleaks
+    rev: v8.28.0
+    hooks:
+      - id: gitleaks
+        args: ['--redact', '--config', '.gitleaks.toml'] # ВАЖНО: логи не должны эхом показать сам секрет; явный --config — без него при отсутствии конфига скан молча идёт по дефолтным правилам
