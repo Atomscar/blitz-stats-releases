@@ -1,0 +1,66 @@
+# Workflow hardening — Blitz Stats web repo
+#
+# Пункт реестра 129: SHA-пины actions, минимальные permissions, zizmor + actionlint.
+# Отличие от releases-репо: приватный репозиторий — Code scanning (SARIF)
+# ПЛАТНЫЙ (Advanced Security), поэтому upload-sarif в zizmor ВЫКЛЮЧЕН:
+# находки — только в логе CI.
+# actionlint — БЛОКИРУЮЩИЙ; zizmor — ADVISORY (continue-on-error).
+# Про SHA-пины: пины ставятся вручную при публикации после сверки SHA
+# с официальным репозиторием action'а; этот workflow сам файлы не переписывает.
+name: Workflow hardening (actionlint + zizmor)
+
+on:
+  push:
+    branches: [main]
+    paths: [".github/workflows/**"]
+  pull_request:
+    branches: [main]
+    paths: [".github/workflows/**"]
+  schedule:
+    - cron: "0 7 * * 1"
+
+permissions:
+  contents: read
+
+jobs:
+  actionlint:
+    name: actionlint (blocking)
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - name: actionlint
+        uses: raven-actions/actionlint@v1
+
+  zizmor:
+    name: zizmor (advisory)
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    continue-on-error: true
+    steps:
+      - uses: actions/checkout@v4
+      - name: zizmor — аудит workflow
+        uses: zizmorcore/zizmor-action@v0.1.0
+        with:
+          min-severity: medium
+          min-confidence: medium
+          # upload-sarif: false — приватный репо, Code scanning платно.
+          upload-sarif: false
+
+  permissions-check:
+    name: "Каждый workflow — с явным permissions:"
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - name: "Проверка наличия top-level permissions:"
+        run: |
+          FAIL=0
+          for f in .github/workflows/*.yml; do
+            if ! grep -q '^permissions:' "$f"; then
+              echo "::error::$f — нет top-level блока permissions: (минимальные права обязательны, п.129)"
+              FAIL=1
+            fi
+          done
+          [ "$FAIL" = "0" ] || exit 1
+          echo "OK: во всех workflow есть явный permissions:"

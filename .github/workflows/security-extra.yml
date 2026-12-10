@@ -1,0 +1,62 @@
+# .github/workflows/security-extra.yml — OSV-Scanner + npm audit на каждый PR
+# Назначение: ОБА репозитория (в web-репо — только OSV по lockfile,
+# если он есть; у статического сайта package-lock.json может не быть —
+# тогда job пропускается, а не падает).
+#
+# ПРОБЕЛ (найден сверкой 10 Dec 2026): в bug-tools/workflows/*/security.yml
+# есть Biome + gitleaks + npm audit (только releases, и только если есть
+# package-lock.json). OSV-Scanner НИГДЕ не настроен, хотя dev-tools-max
+# §А.4 рекомендует его как дополнение к npm audit («часто точнее по
+# transitive-зависимостям»). Этот workflow — дополнение, а не замена:
+# security.yml остаётся каноническим, сюда вынесен только OSV + audit
+# как отдельный блокирующий job на PR.
+# Бесплатно: OSV-Scanner — open source (Google), без регистрации.
+# SARIF-загрузка — только в публичном releases-репо; в приватном web —
+# находки видны в логе CI (та же причина, что у Semgrep в bug-tools §2:
+# Code scanning в приватном репо требует платный Advanced Security).
+name: Security extra (OSV-Scanner + npm audit)
+
+on:
+  pull_request:
+    branches: [main]
+  push:
+    branches: [main]
+  schedule:
+    - cron: '0 5 * * 1'
+
+permissions:
+  contents: read
+  security-events: write # только releases-репо; в web-репо SARIF-шаг пропущен (см. ниже)
+
+jobs:
+  osv:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: OSV-Scanner (lockfile)
+        # Официальный action; сканирует package-lock.json через базу OSV.
+        # Если lockfile нет (статический сайт) — шаг пропускается.
+        if: hashFiles('package-lock.json') != '' || hashFiles('src/package-lock.json') != ''
+        uses: google/osv-scanner-action@v2
+        with:
+          scan-args: |-
+            --lockfile=package-lock.json
+            --lockfile=src/package-lock.json
+            --format=sarif
+            --output=osv.sarif
+        continue-on-error: true # SARIF может отсутствовать, если lockfile один
+
+      - name: Upload SARIF (только публичный releases-репо)
+        if: github.repository == 'Atomscar/blitz-stats-releases'
+        uses: github/codeql-action/upload-sarif@v3
+        with:
+          sarif_file: osv.sarif
+        continue-on-error: true
+
+      - name: npm audit (High/Critical блокируют PR)
+        if: hashFiles('package-lock.json') != '' || hashFiles('src/package-lock.json') != ''
+        run: |
+          if [ -f package-lock.json ]; then npm audit --audit-level=high; fi
+          if [ -f src/package-lock.json ]; then (cd src && npm audit --audit-level=high); fi

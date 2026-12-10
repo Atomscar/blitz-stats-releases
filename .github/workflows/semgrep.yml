@@ -1,0 +1,53 @@
+# Semgrep — статический анализ безопасности (бесплатный tier)
+#
+# Назначение в репозитории: Atomscar/blitz-stats-releases/.github/workflows/semgrep.yml
+# (публичный репозиторий .exe + OTA-канал)
+#
+# Semgrep OSS бесплатен без ограничений на число сканирований для
+# публичных и приватных репозиториев при запуске через официальный
+# GitHub Action (semgrep/semgrep-action@v1) с правилами из локального
+# файла. Никаких секретов/токенов для базового запуска не нужно:
+# правила берутся из репозитория, а не из Semgrep Cloud.
+# (Опционально: SEMGREP_APP_TOKEN для отправки результатов в облако —
+# НЕ используется, результаты только в логе CI и в SARIF.)
+#
+# Правила: .semgrep/blitz.yml в корне репозитория (см. configs/semgrep-blitz.yml).
+# Плюс авто-правила из набора p/javascript (секреты, XSS, eval и т.п.).
+# Результаты — в Security → Code scanning alerts (SARIF) и в логе.
+name: Semgrep
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+  schedule:
+    - cron: "30 5 * * 1"
+
+permissions:
+  contents: read
+  security-events: write
+
+jobs:
+  semgrep:
+    runs-on: ubuntu-latest
+    container:
+      # Официальный образ Semgrep: правила выполняются локально,
+      # код никуда не отправляется (без SEMGREP_APP_TOKEN).
+      image: semgrep/semgrep
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Semgrep scan (p/javascript + local blitz rules)
+        # `semgrep scan` (не `ci`): работает без SEMGREP_APP_TOKEN и без
+        # облака — код не покидает раннер. --error — падать при находках
+        # уровня error (warning — только в отчёт и в SARIF).
+        run: |
+          semgrep scan --config auto --config .semgrep/blitz.yml \
+            --sarif --output semgrep.sarif --error
+
+      - name: Upload SARIF to code scanning
+        if: always()
+        uses: github/codeql-action/upload-sarif@v3
+        with:
+          sarif_file: semgrep.sarif

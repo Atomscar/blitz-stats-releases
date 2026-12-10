@@ -1,0 +1,409 @@
+name: Build & release .exe
+
+# Автосборка Blitz Stats: по тегу v* собирает Windows-установщик (NSIS),
+# публикует GitHub Release и обновляет канал OTA (latest.yml в main).
+#
+# Порядок шагов — намеренно такой, и менять его нельзя без понимания OTA:
+#   1) проверка: версия тега == src/package.json == APP_VERSION в main.js
+#      (иначе приложение будет врать о своей версии в проверках обновлений);
+#   2) electron-builder --win --dir — распакованное приложение
+#      (на windows-раннере иконка/exe-ресурсы ставятся нативно, wine не нужен);
+#   3) tools/pack-asar.js — минификация + integrity.json + app-update.yml
+#      (та же процедура, что давала релизы 2.2.2/2.2.3 вручную);
+#   4) makensis installer.nsi — NSIS Setup (тот же скрипт, что и вручную:
+#      автоопределение прошлой папки, брендированные битмапы, ярлыки);
+#   5) blockmap + latest.yml — tools/make-latest-yml.js. ВНИМАНИЕ (урок 2.1.15):
+#      files[].url — ПОЛНЫЙ URL ассета релиза
+#      https://github.com/Atomscar/blitz-stats-releases/releases/download/v<V>/
+#      BlitzStats-Setup-<V>.exe, НЕ относительное имя файла: относительный URL
+#      резолвится против raw.githubusercontent.com и даёт 404 в electron-updater.
+#   6) GitHub Release с ассетами (installer + .blockmap);
+#   7) проверка: скачанный ассет релиза сверяется по sha512 с latest.yml;
+#   8) job verify-release: latest.yml содержит ПОЛНЫЙ URL ассета (урок
+#      2.1.15), files[].url открывается (HEAD 200), скачанный по нему
+#      установщик совпадает по sha512 (src/tools/verify-release-channel.js);
+#   9) job wait-smoke: ждёт windows-smoke-test.yml, запущенный событием
+#      release:published, и требует его зелёного завершения;
+#   10) ТОЛЬКО ПОСЛЕ зелёного smoke test — job publish-channel коммитит
+#       latest.yml (+ копия latest-linux.yml) в main. Если verify-release
+#       или smoke test красный — канал НЕ обновляется, а job
+#       mark-prerelease помечает релиз pre-release.
+#   Порядок намеренно такой: до шага 10 ни один пользователь не получит
+#   новую версию через OTA (electron-updater читает только latest.yml
+#   в main), даже если релиз уже опубликован на GitHub.
+#
+# GATE (план QA §5.2): job gate ПЕРВЫМ проверяет, что test.yml
+# позеленел на том же коммите (тег указывает на коммит, запушенный
+# в main; test.yml запускается и на push тега v*). Пока gate красный —
+# сборка не начинается вообще. Дополнительно рекомендуется включить
+# branch protection на main с обязательным статусом test.yml.
+#
+# Запуск: создать тег vX.Y.Z (или Actions -> Run workflow -> tag).
+# Ручной перезапуск того же тега безопасен: существующий релиз не
+# пересоздаётся, ассеты перезаливаются с --clobber, latest.yml
+# перезаписывается тем же содержимым.
+
+on:
+  push:
+    tags:
+      - 'v*'
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: 'Тег для сборки (например v2.2.4). Должен уже существовать.'
+        required: true
+        type: string
+
+permissions:
+  contents: write # Release + коммит latest.yml в main
+  actions: write  # запуск windows-smoke-test.yml
+
+env:
+  CSC_IDENTITY_AUTO_DISCOVERY: 'false' # подписи нет — не искать сертификат
+
+jobs:
+  # GATE (QA §5.2): релиз невозможен при красных тестах.
+  # Опрашивает API Actions до 15 минут: ждёт завершённого прогона
+  # test.yml на том же коммите (sha тега) и требует conclusion=success.
+  # Случаи провала:
+  #   - test.yml красный/отменён на этом коммите -> релиз не выходит,
+  #     чините тесты и переставляйте тег;
+  #   - прогона нет вообще (тег поставлен на коммит, который не проходил
+  #     через main / test.yml ещё не закоммичен) -> тоже провал: сначала
+  #     запушьте коммит в main и дождитесь зелёного test.yml.
+  gate:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - name: Derive tag + commit
+        id: ver
+        run: |
+          TAG="${{ inputs.tag || github.ref_name }}"
+          echo "tag=$TAG" >> "$GITHUB_OUTPUT"
+          echo "Тег: $TAG"
+
+      - name: Wait for green test.yml on this commit
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          TAG="${{ steps.ver.outputs.tag }}"
+          SHA="$(git ls-remote https://github.com/${{ github.repository }}.git "refs/tags/$TAG" | awk '{print $1}')"
+          [ -n "$SHA" ] || { echo "::error::тег $TAG не найден в репозитории"; exit 1; }
+          echo "Коммит тега $TAG: $SHA"
+          echo "Жду завершения test.yml на $SHA (до 15 мин)..."
+          for i in $(seq 1 30); do
+            RUN="$(gh api "repos/${{ github.repository }}/actions/workflows/test.yml/runs?head_sha=$SHA&per_page=5" --jq '.workflow_runs[0] // empty')"
+            if [ -z "$RUN" ]; then
+              echo "попытка $i/30: прогона test.yml на $SHA пока нет, жду 30 с..."
+            else
+              STATUS="$(echo "$RUN" | jq -r '.status')"
+              CONCLUSION="$(echo "$RUN" | jq -r '.conclusion')"
+              echo "попытка $i/30: test.yml status=$STATUS conclusion=$CONCLUSION (run $(echo "$RUN" | jq -r '.html_url'))"
+              if [ "$STATUS" = "completed" ]; then
+                if [ "$CONCLUSION" = "success" ]; then
+                  echo "OK: test.yml ЗЕЛЁНЫЙ на $SHA — релиз разрешён"
+                  exit 0
+                fi
+                echo "::error::test.yml на $SHA завершён с conclusion=$CONCLUSION — релиз ЗАПРЕЩЁН. Чините тесты и переставляйте тег."
+                exit 1
+              fi
+            fi
+            sleep 30
+          done
+          echo "::error::test.yml на $SHA не завершился за 15 минут (или прогона нет: тег на коммите вне main?). Релиз ЗАПРЕЩЁН."
+          exit 1
+
+  build-release:
+    needs: [gate]
+    runs-on: windows-latest
+    timeout-minutes: 45
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0 # нужен main для коммита latest.yml после релиза
+          ref: ${{ inputs.tag || github.ref }}
+
+      - name: Setup Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+          cache: npm
+          cache-dependency-path: src/package-lock.json
+
+      - name: Derive version from tag
+        id: ver
+        run: |
+          TAG="${{ inputs.tag || github.ref_name }}"
+          VERSION="${TAG#v}"
+          if ! [[ "$VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+            echo "::error::Тег '$TAG' — не semver vX.Y.Z (например v2.2.4)"
+            exit 1
+          fi
+          {
+            echo "version=$VERSION"
+            echo "tag=$TAG"
+            echo "installer=BlitzStats-Setup-$VERSION.exe"
+            echo "asset_url=https://github.com/Atomscar/blitz-stats-releases/releases/download/v$VERSION/BlitzStats-Setup-$VERSION.exe"
+          } >> "$GITHUB_OUTPUT"
+
+      - name: Guard — версии в исходниках совпадают с тегом
+        run: |
+          V="${{ steps.ver.outputs.version }}"
+          PKG_V="$(node -p "require('./src/package.json').version")"
+          [ "$PKG_V" = "$V" ] || { echo "::error::src/package.json version=$PKG_V, а тег v$V — поправьте версию в исходниках и переставьте тег"; exit 1; }
+          grep -Fq "const APP_VERSION = app.getVersion()" src/main.js && echo "OK: APP_VERSION читается из package.json (см. src/main.js.patch)" || \
+          grep -Fq "const APP_VERSION = '$V'" src/main.js || { echo "::error::src/main.js: APP_VERSION не равен '$V' (захардкоженная константа). Поправьте и переставьте тег, либо примените src/main.js.patch (app.getVersion())."; exit 1; }
+          grep -Fq "version: '$V'" src/main.js || { echo "::warning::В src/main.js нет записи CHANGELOG для $V — окно «Что нового» покажет пустоту. Не критично для сборки."; }
+          grep -Fq '!ifndef VERSION' installer.nsi || { echo "::error::installer.nsi должен принимать версию через makensis /DVERSION (блок !ifndef VERSION отсутствует)"; exit 1; }
+          echo "OK: package.json=$PKG_V, APP_VERSION=$V, tag=v$V"
+
+      - name: npm ci
+        working-directory: src
+        run: npm ci --no-audit --no-fund
+
+      - name: electron-builder — unpacked Windows app
+        working-directory: src
+        run: npx electron-builder --win --dir --x64
+
+      - name: pack-asar — минификация + integrity.json + app-update.yml
+        working-directory: src
+        run: node tools/pack-asar.js
+
+      - name: Verify unpacked app
+        run: |
+          test -f "dist/win-unpacked/Blitz Stats.exe" || { echo "::error::нет dist/win-unpacked/Blitz Stats.exe"; exit 1; }
+          test -f "dist/win-unpacked/resources/app.asar" || { echo "::error::нет app.asar"; exit 1; }
+          test -f "dist/win-unpacked/resources/integrity.json" || { echo "::error::нет integrity.json (pack-asar не отработал)"; exit 1; }
+          test -f "dist/win-unpacked/resources/app-update.yml" || { echo "::error::нет app-update.yml"; exit 1; }
+          cat "dist/win-unpacked/resources/app-update.yml"
+
+      - name: NSIS installer (makensis)
+        run: |
+          if ! command -v makensis >/dev/null 2>&1; then
+            echo "C:/Program Files (x86)/NSIS" >> "$GITHUB_PATH"
+            export PATH="$PATH:/c/Program Files (x86)/NSIS"
+          fi
+          makensis -VERSION
+          V="${{ steps.ver.outputs.version }}"
+          makensis "/DVERSION=$V" installer.nsi
+          test -f "BlitzStats-Setup-$V.exe" || { echo "::error::установщик не собран"; exit 1; }
+          ls -l "BlitzStats-Setup-$V.exe"
+          SIZE="$(stat -c%s "BlitzStats-Setup-$V.exe")"
+          [ "$SIZE" -gt 50000000 ] || { echo "::error::установщик подозрительно мал: $SIZE байт (ожидалось ~90 МБ)"; exit 1; }
+
+      - name: blockmap + latest.yml
+        run: |
+          V="${{ steps.ver.outputs.version }}"
+          node src/tools/make-latest-yml.js \
+            --installer "BlitzStats-Setup-$V.exe" \
+            --url "${{ steps.ver.outputs.asset_url }}" \
+            --out latest.yml
+          test -f "BlitzStats-Setup-$V.exe.blockmap" || { echo "::error::нет .blockmap"; exit 1; }
+          cat latest.yml
+
+      - name: Upload build artefacts (forensics)
+        uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: blitzstats-${{ steps.ver.outputs.version }}
+          retention-days: 14
+          path: |
+            BlitzStats-Setup-${{ steps.ver.outputs.version }}.exe
+            BlitzStats-Setup-${{ steps.ver.outputs.version }}.exe.blockmap
+            latest.yml
+
+      - name: Create / update GitHub Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          V="${{ steps.ver.outputs.version }}"
+          if gh release view "v$V" >/dev/null 2>&1; then
+            echo "Релиз v$V уже есть — перезаливаю ассеты (повторный прогон)"
+            gh release upload "v$V" "BlitzStats-Setup-$V.exe" "BlitzStats-Setup-$V.exe.blockmap" --clobber
+          else
+            gh release create "v$V" \
+              --title "Blitz Stats $V" \
+              --notes "Blitz Stats $V. Список изменений — в окне «Что нового» в приложении. Установщик: BlitzStats-Setup-$V.exe (Windows x64, NSIS)." \
+              "BlitzStats-Setup-$V.exe" "BlitzStats-Setup-$V.exe.blockmap"
+          fi
+
+      - name: Verify release asset == latest.yml (sha512)
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          V="${{ steps.ver.outputs.version }}"
+          gh release download "v$V" --pattern "BlitzStats-Setup-$V.exe" --dir verify-asset --clobber
+          node -e "
+            const fs=require('fs'),crypto=require('crypto');
+            const want=fs.readFileSync('latest.yml','utf8').match(/sha512: (\S+)/)[1];
+            const got=crypto.createHash('sha512').update(fs.readFileSync('verify-asset/BlitzStats-Setup-$V.exe')).digest('base64');
+            if(want!==got){console.error('SHA512 MISMATCH: latest.yml='+want+' release='+got);process.exit(1);}
+            console.log('OK sha512 matches:',got);
+          "
+
+      # Канал здесь НЕ обновляется: latest.yml коммитится в main только
+      # job publish-channel, после verify-release и зелёного smoke test.
+      # latest.yml и .blockmap уже лежат в артефактах (шаг выше) — оттуда
+      # их заберут следующие jobs.
+      - name: Summary
+        run: |
+          V="${{ steps.ver.outputs.version }}"
+          {
+            echo "## Blitz Stats $V — собрано и опубликовано (канал пока НЕ обновлён)"
+            echo ""
+            echo "- Релиз: https://github.com/Atomscar/blitz-stats-releases/releases/tag/v$V"
+            echo "- Установщик: BlitzStats-Setup-$V.exe ($(stat -c%s "BlitzStats-Setup-$V.exe") байт)"
+            echo "- Дальше: verify-release (sha512 + полный URL + HEAD 200) -> wait-smoke (windows-smoke-test.yml) -> только потом publish-channel обновит latest.yml в main"
+            echo "- Если verify-release или smoke test красный — канал НЕ обновится, релиз будет помечен pre-release"
+          } >> "$GITHUB_STEP_SUMMARY"
+
+  # Проверка перед публикацией канала (QA §5.4, урок 2.1.15):
+  # latest.yml — ПОЛНЫЙ URL ассета, files[].url открывается (HEAD 200),
+  # скачанный установщик совпадает по sha512. Красный результат —
+  # канал не обновляется (см. mark-prerelease).
+  verify-release:
+    needs: [build-release]
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Node 20
+        uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+
+      - name: Derive version from tag
+        id: ver
+        run: |
+          TAG="${{ inputs.tag || github.ref_name }}"
+          echo "version=${TAG#v}" >> "$GITHUB_OUTPUT"
+
+      - name: Download build artefacts (latest.yml)
+        uses: actions/download-artifact@v4
+        with:
+          name: blitzstats-${{ steps.ver.outputs.version }}
+          path: verify-channel
+
+      - name: Verify channel file (full URL + HEAD 200 + sha512)
+        run: |
+          node src/tools/verify-release-channel.js --latest-yml "verify-channel/latest.yml" --version "${{ steps.ver.outputs.version }}"
+
+  # Ждёт windows-smoke-test.yml, который автоматически запустился
+  # событием release:published при создании релиза, и требует его
+  # зелёного завершения (до 20 минут). Красный/таймаут — канал не
+  # обновляется, релиз помечается pre-release (job mark-prerelease).
+  # ВНИМАНИЕ: smoke test теперь тестирует версию из тега релиза, а не
+  # из latest.yml (см. патч windows-smoke-test.yml), потому что канал
+  # на этот момент ещё указывает на ПРЕДЫДУЩУЮ версию.
+  wait-smoke:
+    needs: [verify-release]
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - name: Wait for windows-smoke-test.yml (release event)
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          TAG="${{ inputs.tag || github.ref_name }}"
+          SHA="$(git ls-remote https://github.com/${{ github.repository }}.git "refs/tags/$TAG" | awk '{print $1}')"
+          [ -n "$SHA" ] || { echo "::error::тег $TAG не найден"; exit 1; }
+          echo "Жду windows-smoke-test.yml (event=release) на $SHA (до 20 мин)..."
+          for i in $(seq 1 40); do
+            RUN="$(gh api "repos/${{ github.repository }}/actions/workflows/windows-smoke-test.yml/runs?event=release&head_sha=$SHA&per_page=5" --jq '.workflow_runs[0] // empty')"
+            if [ -z "$RUN" ]; then
+              echo "попытка $i/40: прогона smoke test пока нет, жду 30 с..."
+            else
+              STATUS="$(echo "$RUN" | jq -r '.status')"
+              CONCLUSION="$(echo "$RUN" | jq -r '.conclusion')"
+              echo "попытка $i/40: smoke status=$STATUS conclusion=$CONCLUSION (run $(echo "$RUN" | jq -r '.html_url'))"
+              if [ "$STATUS" = "completed" ]; then
+                if [ "$CONCLUSION" = "success" ]; then
+                  echo "OK: windows smoke test ЗЕЛЁНЫЙ — канал можно обновлять"
+                  exit 0
+                fi
+                echo "::error::windows smoke test завершён с conclusion=$CONCLUSION — канал НЕ обновляется, релиз будет помечен pre-release"
+                exit 1
+              fi
+            fi
+            sleep 30
+          done
+          echo "::error::windows smoke test не завершился за 20 минут — канал НЕ обновляется"
+          exit 1
+
+  # ТОЛЬКО ПОСЛЕ зелёных verify-release и smoke test: коммит latest.yml
+  # (+ копия latest-linux.yml) в main. До этого шага electron-updater
+  # ни у кого не видит новую версию.
+  publish-channel:
+    needs: [wait-smoke]
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          ref: main
+
+      - name: Derive version from tag
+        id: ver
+        run: |
+          TAG="${{ inputs.tag || github.ref_name }}"
+          echo "version=${TAG#v}" >> "$GITHUB_OUTPUT"
+
+      - name: Download build artefacts (latest.yml)
+        uses: actions/download-artifact@v4
+        with:
+          name: blitzstats-${{ steps.ver.outputs.version }}
+          path: channel-artifact
+
+      - name: Commit latest.yml to main (update channel)
+        run: |
+          TAG="${{ inputs.tag || github.ref_name }}"
+          V="${TAG#v}"
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          # latest.yml — tracked-файл; скачанный из артефактов файл
+          # кладём поверх версии из main (канал не указывал в пустоту,
+          # потому что релиз уже существует — см. шаги выше).
+          cp "channel-artifact/latest.yml" latest.yml
+          cp latest.yml latest-linux.yml
+          git add latest.yml latest-linux.yml
+          if git diff --cached --quiet; then
+            echo "latest.yml не изменился — коммитить нечего (повторный прогон)"
+          else
+            git commit -m "chore: update channel to $V"
+            git push origin main
+          fi
+          {
+            echo "## Канал OTA обновлён до $V"
+            echo ""
+            echo "- latest.yml в main: version $V, files[].url — полный URL ассета"
+            echo "- Релиз: https://github.com/Atomscar/blitz-stats-releases/releases/tag/v$V"
+          } >> "$GITHUB_STEP_SUMMARY"
+
+  # Если verify-release или smoke test красный — канал НЕ обновлён
+  # (publish-channel не запустился), а релиз помечается pre-release,
+  # чтобы никто не поставил сырую версию вручную с GitHub.
+  mark-prerelease:
+    needs: [verify-release, wait-smoke]
+    if: always() && (needs.verify-release.result == 'failure' || needs.wait-smoke.result == 'failure')
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Mark release as pre-release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          TAG="${{ inputs.tag || github.ref_name }}"
+          gh release edit "$TAG" --prerelease
+          echo "::warning::Релиз $TAG помечен pre-release: проверка канала или windows smoke test провалилась. Канал latest.yml НЕ обновлён (осталась предыдущая версия). Чините причину и переставляйте тег."
+          {
+            echo "## Релиз $TAG помечен pre-release"
+            echo ""
+            echo "- Причина: verify-release или windows-smoke-test.yml красный (см. jobs выше)"
+            echo "- Канал latest.yml НЕ обновлён — пользователи остаются на предыдущей версии"
+          } >> "$GITHUB_STEP_SUMMARY"

@@ -1,0 +1,77 @@
+# .github/workflows/channel-verify.yml — регрессионный тест OTA-канала
+# Назначение: Atomscar/blitz-stats-releases/.github/workflows/channel-verify.yml
+# (публичный репозиторий .exe + OTA-канал).
+#
+# ЗАЧЕМ (баг 2.1.15, testing-max §4 №6): latest.yml с относительным URL
+# в files[].url даёт 404 в electron-updater. Этот workflow проверяет
+# ЖИВОЙ канал (raw.githubusercontent.com) перед каждым релизом и nightly:
+#   1) version парсится, files[].url — абсолютный https-URL;
+#   2) каждый URL отвечает 200 (HEAD, с редиректами);
+#   3) sha512 из latest.yml совпадает с sha512 скачанного ассета;
+#   4) size совпадает с размером ассета.
+# Тот же инвариант — в юнит-тесте tests/real-bugs/06-latest-yml.test.js
+# (на фикстуре); здесь — на живом канале.
+# Бесплатно: публичный репо, ubuntu-latest, ~1 мин. Секретов нет.
+name: Channel verify (OTA latest.yml)
+
+on:
+  push:
+    branches: [main]
+    paths: ['latest.yml', 'beta.yml']
+  pull_request:
+    branches: [main]
+    paths: ['latest.yml', 'beta.yml']
+  schedule:
+    - cron: '0 4 * * *' # nightly: канал проверяется и без релиза
+  workflow_dispatch:
+    inputs:
+      channel:
+        description: 'Канальный файл для проверки'
+        required: false
+        default: 'latest.yml'
+        type: choice
+        options: ['latest.yml', 'beta.yml']
+
+permissions:
+  contents: read
+
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Download channel file from raw.githubusercontent.com
+        run: |
+          CHANNEL="${{ inputs.channel || 'latest.yml' }}"
+          echo "channel=$CHANNEL" >> "$GITHUB_OUTPUT"
+          curl -fsSL "https://raw.githubusercontent.com/Atomscar/blitz-stats-releases/main/$CHANNEL" -o channel.yml
+          cat channel.yml
+        id: fetch
+
+      - name: Verify channel (absolute URLs, 200, sha512, size)
+        run: |
+          node -e "
+            const fs = require('fs');
+            const { execSync } = require('child_process');
+            const crypto = require('crypto');
+            const text = fs.readFileSync('channel.yml', 'utf8');
+            const ver = text.match(/^version:\s*['\"]?([0-9]+\.[0-9]+\.[0-9]+(?:-[0-9A-Za-z.-]+)?)['\"]?/m);
+            if (!ver) { console.error('FAIL: нет version в канале'); process.exit(1); }
+            const urls = [...text.matchAll(/^\s*-?\s*url:\s*(\S+)/gm)].map(m => m[1].replace(/['\"]/g, ''));
+            const sha = (text.match(/sha512:\s*(\S+)/) || [])[1];
+            const size = (text.match(/^\s+size:\s*(\d+)/m) || [])[1];
+            if (!urls.length) { console.error('FAIL: нет files[].url'); process.exit(1); }
+            for (const u of urls) {
+              if (!/^https:\/\//.test(u)) { console.error('FAIL: относительный URL в канале: ' + u); process.exit(1); }
+            }
+            console.log('version=' + ver[1] + ' urls=' + urls.join(','));
+            for (const u of urls) {
+              execSync('curl -fsSL -o asset.bin ' + JSON.stringify(u), { stdio: 'inherit' });
+              const got = crypto.createHash('sha512').update(fs.readFileSync('asset.bin')).digest('base64');
+              const gotSize = fs.statSync('asset.bin').size;
+              if (sha && got !== sha) { console.error('FAIL: sha512 mismatch: канал=' + sha + ' ассет=' + got); process.exit(1); }
+              if (size && String(gotSize) !== String(size)) { console.error('FAIL: size mismatch: канал=' + size + ' ассет=' + gotSize); process.exit(1); }
+              console.log('OK: ' + u + ' sha512 совпал, size=' + gotSize);
+            }
+            console.log('CHANNEL OK');
+          "

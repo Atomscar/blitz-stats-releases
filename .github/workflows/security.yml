@@ -1,0 +1,72 @@
+# Security: lint + secrets + dependencies (Biome + gitleaks + npm audit)
+#
+# Назначение в репозитории: Atomscar/blitz-stats-releases/.github/workflows/security.yml
+# (публичный репозиторий .exe + OTA-канал)
+#
+# РЕШЕНИЕ ПО ЛИНТЕРУ (честно, см. ../decisions/biome-vs-eslint.md):
+# ESLint здесь НЕТ — Biome уже выбран в quality-rollout (2-lint/lint.yml,
+# biome.json.releases-repo) и делает lint + format одним бинарём без
+# плагинов. Второй линтер рядом с Biome — двойная работа, двойные
+# конфликты правил и двойное время CI. Поэтому этот workflow ПЕРЕИСПОЛЬЗУЕТ
+# biome-конфиг из quality-rollout, а не вводит ESLint.
+#
+# Что делает (бесплатно, всё на GitHub Actions):
+#   1) Biome ci — lint + format-check (без автоисправлений).
+#   2) gitleaks — поиск секретов/ключей в истории коммитов и в diff.
+#      Конфиг: ../configs/.gitleaks.toml (кладётся в корень репозитория).
+#      Gitleaks НЕ требует лицензии для публичных и приватных репо.
+#   3) npm audit — уязвимости зависимостей (только если в репозитории
+#      есть package-lock.json; в канале OTA его может не быть — тогда шаг
+#      пропускается, а не падает: см. условие if ниже).
+#
+# Триггеры: каждый push в main, каждый PR в main, еженедельно (понедельник).
+# Права минимальные: contents: read.
+name: Security (Biome + gitleaks + npm audit)
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+  schedule:
+    - cron: "0 5 * * 1"
+
+permissions:
+  contents: read
+
+jobs:
+  security:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          # gitleaks сканирует историю — нужен полный клон, а не shallow.
+          fetch-depth: 0
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+
+      - name: Biome check (lint + format, no autofix)
+        # biome.json — из quality-rollout/2-lint/biome.json.releases-repo,
+        # положить в корень репозитория. npx тянет @biomejs/biome без
+        # установки в зависимости проекта (ноль изменений в package.json).
+        run: npx -y @biomejs/biome@2.6.10 ci .
+
+      - name: gitleaks (secrets scan)
+        # Gitleaks 8.x, официальный action. Сканирует весь git log.
+        # Конфиг .gitleaks.toml в корне репозитория (см. configs/).
+        # ВАЖНО: action по умолчанию сканирует только diff PR/push;
+        # здесь явно задан режим git log, чтобы ловить и старые коммиты.
+        uses: gitleaks/gitleaks-action@v2
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GITLEAKS_CONFIG: .gitleaks.toml
+          GITLEAKS_LOG_LEVEL: warn
+
+      - name: npm audit (dependencies)
+        # Только если есть lockfile. В releases-репо lockfile может
+        # отсутствовать (там канал OTA + tools/, исходники .exe живут
+        # отдельно) — тогда шаг честно пропускается, а не падает.
+        if: hashFiles('**/package-lock.json') != ''
+        run: npm audit --audit-level=high

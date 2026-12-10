@@ -1,0 +1,172 @@
+name: Test
+
+# CI-гейт .exe-репозитория Blitz Stats (план QA §5.2): юнит-тесты
+# shared-модуля (Vitest, 199 тестов) + tsc --noEmit +
+# единство версии + Windows-проверка установки. Запускается на каждый
+# push в main, каждый PR и каждый push тега v* (чтобы гейт релиза
+# мог дождаться именно этого прогона на коммите тега).
+#
+# Правило: build-release.yml (релиз) НЕ запускается, пока этот workflow
+# не позеленел на том же коммите (job gate в build-release.yml опрашивает
+# API Actions до 15 минут). Красный test.yml = релиза нет.
+#
+# Biome (линтер+формат) намеренно НЕ входит в гейт: проверено
+# 10 Dec 2026 на собранном дереве — `biome ci .` даёт 53 ошибки
+# (29 формата + 24 линтера), причём не только в старом коде
+# приложения, но и в новом shared/ и tools/. Если включить lint
+# в этот workflow, test.yml будет красным всегда и gate запретит
+# ВСЕ релизы. biome.json лежит в репозитории для локального запуска;
+# включить lint в гейт можно только после отдельного прохода
+# `biome check --write` + коммита (задача на будущее, не блокер).
+#
+# СБОРКА ЭТОГО ФАЙЛА (важно — два исходника не совпадали):
+#   - юнит-тесты shared/ — пакет qa-vitest
+#     (~/workspace/github-ops9/qa-vitest/): shared/blitz-core.js +
+#     shared/tests/*.test.js (199 тестов, локально зелёные 10 Dec 2026:
+#     `npm run check` в shared/ — exit 0, critical coverage 100%).
+#     Тот test.yml (ci/blitz-stats-releases) НЕ годится как есть:
+#     триггер только по путям shared/** — на push тега v* прогона
+#     вообще не было бы, и gate в build-release.yml вечно ждал бы
+#     15 минут и запрещал релиз.
+#   - version-sync + windows-install + guard + lint — пакет qa-gates
+#     (~/workspace/github-ops9/qa-gates/blitz-stats-releases/).
+#     Тот test.yml НЕ годится как есть: job unit требовал
+#     src/vitest.config.js + src/tests/ + скрипты test/typecheck
+#     в src/package.json — ничего этого в исходниках нет
+#     (тесты живут в shared/, а не в src/), guard падал бы всегда
+#     и блокировал бы все релизы. Поэтому unit заменён на
+#     shared-tests, а требования guard приведены к реальным файлам.
+# Playwright _electron здесь НЕТ — smoke установленной сборки живёт
+# в windows-smoke-test.yml (релизный процесс).
+# Секретов и ключей в тестах нет: WG API мокается фикстурами.
+
+on:
+  push:
+    branches: [main]
+    tags: ['v*']
+  pull_request:
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: test-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  # 0) Проверка, что тестовая инфраструктура на месте. Падает первой,
+  #    с явным списком недостающих файлов, вместо непонятных ошибок npm.
+  guard:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Guard — тестовая инфраструктура на месте
+        run: |
+          MISSING=""
+          for f in shared/package.json shared/package-lock.json shared/vitest.config.mjs shared/tsconfig.json shared/.npmrc src/package.json src/package-lock.json tools/check-version-sync.sh; do
+            [ -f "$f" ] || MISSING="$MISSING $f"
+          done
+          [ -d shared/tests ] || MISSING="$MISSING shared/tests/"
+          if [ -n "$MISSING" ]; then
+            echo "::error::В репозитории нет тестовой инфраструктуры:$MISSING"
+            echo "Откуда взять: shared/ — пакет qa-vitest (~/workspace/github-ops9/qa-vitest/shared/); tools/check-version-sync.sh — пакет qa-gates"
+            exit 1
+          fi
+          node -e "const p=require('./shared/package.json'); for (const s of ['test','test:coverage','typecheck','check:critical','test:node']) { if (!p.scripts || !p.scripts[s]) { console.error('shared/package.json: нет скрипта \"'+s+'\"'); process.exit(1); } }"
+          echo "OK: тестовая инфраструктура на месте"
+
+  # 1) Юнит-тесты shared-модуля (Vitest, 199 тестов) + типы + покрытие.
+  #    Критичные функции (mastery, periods, session, retries, flags,
+  #    last_battle_time) — 100% statements+branches.
+  shared-tests:
+    needs: guard
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Node 20
+        uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+          cache: npm
+          cache-dependency-path: shared/package-lock.json
+
+      - name: Зависимости (shared)
+        working-directory: shared
+        # shared/.npmrc включает legacy-peer-deps: npm 10.9.x падает на
+        # arborist ('edgesOut') при установке peer-зависимостей vitest 4
+        # без этого флага (проверено 10.12.2026).
+        run: npm ci --no-audit --no-fund
+
+      - name: Typecheck
+        working-directory: shared
+        run: npm run typecheck # tsc --noEmit
+
+      - name: Vitest + coverage
+        working-directory: shared
+        run: npm run test:coverage
+
+      - name: Critical coverage 100%
+        working-directory: shared
+        run: npm run check:critical
+
+      - name: Original Node test suite (ops6, без зависимостей)
+        working-directory: shared
+        run: npm run test:node
+
+  # 2) Единство версии: package.json == APP_VERSION == CHANGELOG[0] ==
+  #    package-lock.json, installer.nsi без хардкода версии.
+  version-sync:
+    needs: guard
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Node 20
+        uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+
+      - name: Версия в одном месте
+        run: ./tools/check-version-sync.sh
+
+  # 3) Windows-проверка установки зависимостей и синтаксиса main-процесса.
+  #    Полноценный запуск упакованного .exe — в windows-smoke-test.yml
+  #    (релизный процесс), здесь — только то, что ловит Windows-специфичные
+  #    падения npm ci / node --check до релиза.
+  windows-install:
+    needs: guard
+    runs-on: windows-latest
+    timeout-minutes: 15
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Node 20
+        uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+          cache: npm
+          cache-dependency-path: src/package-lock.json
+
+      - name: Зависимости (Windows)
+        working-directory: src
+        run: npm ci --no-audit --no-fund
+
+      - name: Синтаксис main-процесса
+        run: |
+          node --check src/main.js
+          node --check src/preload.js
+          node --check src/server-snapshots.js
+          node --check src/tools/make-latest-yml.js
+          node --check src/tools/verify-release-channel.js
+          node --check src/tools/pack-asar.js
+          node --check src/tools/minify-stage.js
+
+      - name: Версия в одном месте (Windows)
+        run: ./tools/check-version-sync.sh

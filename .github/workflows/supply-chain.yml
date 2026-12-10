@@ -1,0 +1,66 @@
+# Supply chain (non-blocking) — Blitz Stats web repo
+#
+# Пункты реестра: 355 (jscpd), 356 (dependency-cruiser/madge), 45 (Knip).
+# ВСЕ job — НЕБЛОКИРУЮЩИЕ (continue-on-error: true).
+# SBOM и Sigstore/cosign здесь НЕТ: у сайта нет публикуемых артефактов
+# (.exe подписывается в releases-репо, см. supply-chain.yml там);
+# SBOM для единственного lockfile (tests/e2e/) покрывается OSV-сканом
+# в security-extra.yml. Socket.dev здесь НЕТ: free-план — 1 репозиторий,
+# он занят releases-репо (п.48).
+name: Supply chain (duplicates, cycles, dead code)
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+  schedule:
+    - cron: "0 6 * * 1"
+
+permissions:
+  contents: read
+
+jobs:
+  duplicates-cycles:
+    name: jscpd + madge (дубли и циклы)
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    continue-on-error: true
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+      - name: jscpd — дубли кода (только отчёт, не гейт)
+        run: |
+          npx -y jscpd@4.0.2 --min-lines 10 --min-tokens 50 \
+            --reporters console,json --output jscpd-report \
+            --ignore "**/node_modules/**" --ignore "**/*.min.js" \
+            web-blitz.js server-snapshots.js tools/ || true
+      - name: madge — циклические импорты
+        run: |
+          npx -y madge@8.0.0 --circular web-blitz.js server-snapshots.js || true
+      - name: Загрузить отчёты
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: supply-chain-reports-web
+          path: jscpd-report/
+          retention-days: 14
+
+  dead-code:
+    name: Knip — мёртвый код (только отчёт, не гейт)
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    continue-on-error: true
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+      - name: Knip (entry points — knip.json)
+        # Отчёт Knip (dev-tools/knip-madge): на живом дереве — 0 неиспользуемых
+        # файлов/экспортов/зависимостей; 4 кандидата-функции (clickByText нет
+        # на сайте; compareVersions web-blitz.js:594, aiNum :2572,
+        # RELEASES_URL :46) — удалять только отдельным коммитом после ревью.
+        run: npx -y knip@5 --config knip.json || true

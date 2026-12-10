@@ -1,0 +1,39 @@
+# Gitleaks — сканирование секретов на каждый пуш
+# Репозиторий: Atomscar/blitz-stats-web (приватный)
+# Назначение в репо: .github/workflows/gitleaks.yml
+#
+# Использует gacts/gitleaks (форк gitleaks-action для GitHub Actions v4+,
+# без лицензионного ключа — бесплатный, работает на публичных и приватных репо).
+# Сканирует весь коммит-историю на каждом пуше и PR. При найденном секрете
+# сборка падает — секрет не попадёт в репозиторий незамеченным.
+#
+# ЛОЖНЫЕ СРАБАТЫВАНИЯ: gitleaks иногда ругается на тестовые строки,
+# примеры ключей в документации или длинные случайные хеши (например,
+# sha512 из latest.yml / integrity-файлов). Если сработало ложно:
+# 1) НЕ коммитьте секрет в .gitleaksignore вслепую — сначала убедитесь,
+#    что это не настоящий ключ;
+# 2) для подтверждённого ложного срабатывания добавьте правило в
+#    .gitleaks.toml (секция [allowlist]) или fingerprint в .gitleaksignore
+#    в корне репозитория;
+# 3) для файлов, которые заведомо не содержат секретов (например,
+#    integrity.json с хешами), можно добавить путь в allowlist paths.
+name: gitleaks
+
+on:
+  push:
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  scan:
+    name: gitleaks
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Gitleaks scan
+        uses: gacts/gitleaks@v1

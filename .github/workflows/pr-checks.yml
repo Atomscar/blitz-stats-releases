@@ -1,0 +1,48 @@
+# PR checks (advisory) — Blitz Stats web repo
+#
+# Пункты реестра: 38 (commitlint в CI), 39 (проверка conventional-заголовка PR).
+# ОБА шага — ADVISORY (continue-on-error: true), НЕ блокируют мерж.
+# Причина — та же, что в releases-репо (см. docs/DECISIONS-RELEASE-AUTOMATION.md):
+# коммиты свободные, на русском; блокирующий commitlint сегодня заблокировал бы
+# каждый PR. Условия перевода в гейт: conventional стабильно 3+ месяца +
+# ренумерация 1.0.0 завершена + явное решение владельца.
+name: PR checks (commitlint + semantic title, advisory)
+
+on:
+  pull_request:
+    branches: [main]
+
+permissions:
+  contents: read
+  pull-requests: read
+
+jobs:
+  commitlint:
+    name: commitlint (advisory)
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    continue-on-error: true
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+      - name: commitlint — коммиты PR (warning, не блокер)
+        run: |
+          npm install --no-save --no-audit --no-fund @commitlint/cli@20 @commitlint/config-conventional@20
+          npx commitlint --from "${{ github.event.pull_request.base.sha }}" --to "${{ github.event.pull_request.head.sha }}" --verbose || echo "ADVISORY: есть не-conventional коммиты — см. выше. Мерж НЕ заблокирован (п.38, решение в docs/DECISIONS-RELEASE-AUTOMATION.md)."
+
+  pr-title:
+    name: semantic PR title (advisory)
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    continue-on-error: true
+    steps:
+      - name: Проверка заголовка PR (advisory)
+        uses: amannn/action-semantic-pull-request@v5
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        with:
+          validateSingleCommit: false

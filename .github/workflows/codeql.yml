@@ -1,0 +1,39 @@
+# CodeQL — статический анализ безопасности кода
+# Репозиторий: Atomscar/blitz-stats-releases (публичный)
+# Назначение в репо: .github/workflows/codeql.yml
+#
+# Бесплатно для публичных репозиториев. Анализирует JavaScript/TypeScript
+# (язык приложения Blitz Stats — Electron/JS) на каждый пуш в main,
+# на каждый PR в main и раз в неделю по расписанию (понедельник, 06:30 UTC).
+# Результаты попадают во вкладку Security → Code scanning alerts.
+# Права минимальные: actions: read, contents: read, security-events: write.
+name: CodeQL
+
+on:
+  push:
+    branches: ["main"]
+  pull_request:
+    branches: ["main"]
+  schedule:
+    - cron: "30 6 * * 1"
+
+permissions:
+  actions: read
+  contents: read
+  security-events: write
+
+jobs:
+  analyze:
+    name: Analyze (javascript)
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+      - name: Initialize CodeQL
+        uses: github/codeql-action/init@v3
+        with:
+          languages: javascript
+      - name: Autobuild
+        uses: github/codeql-action/autobuild@v3
+      - name: Perform CodeQL Analysis
+        uses: github/codeql-action/analyze@v3
