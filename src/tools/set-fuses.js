@@ -1,0 +1,59 @@
+// set-fuses.js — Electron fuses (поток 3, п.105/122).
+//
+// Отключает опасные возможности упакованного .exe:
+//   RunAsNode=false — нельзя запустить exe как node (ELECTRON_RUN_AS_NODE)
+//   EnableNodeOptionsEnvironmentVariable=false — NODE_OPTIONS не подхватываются
+//   EnableNodeCliInspectArguments=false — нельзя прицепить инспектор через CLI
+//   EnableCookieEncryption=true — куки шифруются (DPAPI на Windows)
+//   OnlyLoadAppFromAsar=true — код приложения грузится только из app.asar
+// EnableEmbeddedAsarIntegrityValidation НЕ включён: pack-asar.js пакует
+// asar без встроенных заголовков целостности, а приложение уже сверяет
+// свой integrity.json при запуске (п.105) — это и есть проверка целостности.
+//
+// Интеграция: вызывается из tools/pack-asar.js ПОСЛЕ electron-builder
+// --win --dir (CI windows-latest), когда exe уже лежит в
+// dist/win-unpacked/Blitz Stats.exe. На Linux pack-asar пропускает шаг
+// (нет Windows-exe). Можно вызвать и вручную:
+//   node tools/set-fuses.js "C:\path\to\Blitz Stats.exe"
+// или как afterPack-хук electron-builder (module.exports = async (ctx) => ...).
+// flipFuses идемпотентен — повторный прогон безопасен.
+// Подпись кода — только после первых денег, НЕ делать сейчас.
+'use strict';
+const fs = require('fs');
+const path = require('path');
+const { flipFuses, FuseVersion, FuseV1Options } = require('@electron/fuses');
+
+const FUSES = {
+  [FuseV1Options.RunAsNode]: false,
+  [FuseV1Options.EnableCookieEncryption]: true,
+  [FuseV1Options.EnableNodeOptionsEnvironmentVariable]: false,
+  [FuseV1Options.EnableNodeCliInspectArguments]: false,
+  [FuseV1Options.OnlyLoadAppFromAsar]: true,
+  // EnableEmbeddedAsarIntegrityValidation — см. шапку: выключено сознательно.
+};
+
+async function setFuses(exePath) {
+  if (!exePath || !fs.existsSync(exePath)) {
+    console.log('[fuses] пропущено: нет exe:', exePath || '(пусто)');
+    return { skipped: true, reason: 'no-exe' };
+  }
+  await flipFuses(exePath, { version: FuseVersion.V1, ...FUSES });
+  console.log('[fuses] OK:', exePath);
+  return { skipped: false, exe: exePath };
+}
+
+// afterPack-хук electron-builder: context.appOutDir + имя exe из конфига.
+async function afterPack(context) {
+  const dir = (context && context.appOutDir) || '';
+  const exe = path.join(dir, 'Blitz Stats.exe');
+  return setFuses(exe);
+}
+
+if (require.main === module) {
+  const target = process.argv[2];
+  setFuses(target).catch((e) => { console.error('[fuses] ОШИБКА:', e.message); process.exit(1); });
+}
+
+module.exports = afterPack;
+module.exports.setFuses = setFuses;
+module.exports.FUSES = FUSES;
