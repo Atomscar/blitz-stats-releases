@@ -10,6 +10,14 @@ name: Build & release .exe
 #      (на windows-раннере иконка/exe-ресурсы ставятся нативно, wine не нужен);
 #   3) tools/pack-asar.js — минификация + integrity.json + app-update.yml
 #      (та же процедура, что давала релизы 2.2.2/2.2.3 вручную);
+#   3a) src/tools/set-fuses.js — Electron fuses в распакованном exe
+#      (2.2.5, п.105/122: RunAsNode=false, CookieEncryption=true,
+#      NodeOptions/Inspect=false, OnlyLoadAppFromAsar=true). Фьюзы —
+#      ДО makensis: установщик должен упаковать уже защищённый exe.
+#      Шаг строгий: нет exe — падение, а не молчаливый пропуск
+#      (сам set-fuses.js идемпотентен, повторный прогон безопасен).
+#      Запасной путь — вызов из pack-asar.js (в живом дереве есть,
+#      но non-fatal warn); явный шаг в CI — основной.
 #   4) makensis installer.nsi — NSIS Setup (тот же скрипт, что и вручную:
 #      автоопределение прошлой папки, брендированные битмапы, ярлыки);
 #   5) blockmap + latest.yml — tools/make-latest-yml.js. ВНИМАНИЕ (урок 2.1.15):
@@ -157,7 +165,7 @@ jobs:
           [ "$PKG_V" = "$V" ] || { echo "::error::src/package.json version=$PKG_V, а тег v$V — поправьте версию в исходниках и переставьте тег"; exit 1; }
           grep -Fq "const APP_VERSION = app.getVersion()" src/main.js && echo "OK: APP_VERSION читается из package.json (см. src/main.js.patch)" || \
           grep -Fq "const APP_VERSION = '$V'" src/main.js || { echo "::error::src/main.js: APP_VERSION не равен '$V' (захардкоженная константа). Поправьте и переставьте тег, либо примените src/main.js.patch (app.getVersion())."; exit 1; }
-          grep -Fq "version: '$V'" src/main.js || { echo "::warning::В src/main.js нет записи CHANGELOG для $V — окно «Что нового» покажет пустоту. Не критично для сборки."; }
+          node -p "JSON.parse(require('fs').readFileSync('src/changelog.json','utf8'))[0].version" | grep -qx "$V" || { echo "::warning::В src/changelog.json нет записи для $V — окно «Что нового» покажет пустоту. Не критично для сборки."; }
           grep -Fq '!ifndef VERSION' installer.nsi || { echo "::error::installer.nsi должен принимать версию через makensis /DVERSION (блок !ifndef VERSION отсутствует)"; exit 1; }
           echo "OK: package.json=$PKG_V, APP_VERSION=$V, tag=v$V"
 
@@ -180,6 +188,11 @@ jobs:
           test -f "dist/win-unpacked/resources/integrity.json" || { echo "::error::нет integrity.json (pack-asar не отработал)"; exit 1; }
           test -f "dist/win-unpacked/resources/app-update.yml" || { echo "::error::нет app-update.yml"; exit 1; }
           cat "dist/win-unpacked/resources/app-update.yml"
+
+      - name: Electron fuses (set-fuses.js, п.105/122)
+        run: |
+          test -f "dist/win-unpacked/Blitz Stats.exe" || { echo "::error::нет dist/win-unpacked/Blitz Stats.exe — фьюзы не на что ставить"; exit 1; }
+          node src/tools/set-fuses.js "dist/win-unpacked/Blitz Stats.exe"
 
       - name: NSIS installer (makensis)
         run: |
