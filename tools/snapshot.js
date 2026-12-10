@@ -25,10 +25,87 @@ const fs = require('fs');
 const path = require('path');
 const ServerSnapshots = require('./server-snapshots.js');
 
-const SNAPSHOT_FIELDS = 'nickname,statistics.all.battles,statistics.all.wins,statistics.all.damage_dealt,statistics.all.survived_battles,statistics.all.shots,statistics.all.hits,statistics.all.xp,statistics.all.frags';
+const SNAPSHOT_FIELDS = 'nickname,statistics.all.battles,statistics.all.wins,statistics.all.losses,statistics.all.damage_dealt,statistics.all.damage_received,statistics.all.survived_battles,statistics.all.shots,statistics.all.hits,statistics.all.xp,statistics.all.frags,statistics.all.spotted,statistics.rating.battles,statistics.rating.wins,statistics.rating.damage_dealt';
 
 function apiHost(region) {
   return region === 'na' ? 'api.wotblitz.com' : region === 'asia' ? 'api.wotblitz.asia' : 'api.wotblitz.eu';
+}
+
+// ---------- Блок career (2.1.10.18: просмотр без ключа) ----------
+// Файл снимков содержит не только снимки по дням (для периодов), но и
+// блок career — полную карьеру на дату снимка (обычные + рейтинговые
+// + турниры + рекорды за бой). Сайт без ключа API показывает статистику
+// именно из него: Wargaming API без ключа не отвечает вообще, а файл
+// снимков публичный и читается по raw.githubusercontent.com.
+//
+// Что откуда берётся (ничего не выдумывается):
+//   - обычные бои, победы, урон, выжившие, попадания/выстрелы, опыт,
+//     фраги, полученный урон, засвет, поражения — из statistics.all;
+//   - рейтинговые бои/победы/урон — из statistics.rating;
+//   - турниры (2 969 у основного аккаунта) и рекорды за бой (макс. урон
+//     7 160, макс. фраги 7, макс. опыт 2 821) API НЕ отдаёт вообще —
+//     они засеяны вручную по официальным скриншотам от 08.12.2026 и
+//     просто переносятся из прошлого файла при каждом обновлении;
+//     в коде их нет, и скрипт их никогда не перезаписывает.
+//   - проценты и средние (винрейт, ср. урон, выживаемость, точность,
+//     опыт, фраги, коэффициенты) — пересчитываются из счётчиков тем же
+//     округлением, что и buildCareer() на сайте, поэтому цифры совпадают.
+function numOrNull(x) { const n = Number(x); return (typeof n === 'number' && isFinite(n) && n >= 0) ? n : null; }
+function buildCareerBlock(all, rating, prevCareer, dateStr) {
+  if (!all || typeof all !== 'object') return null;
+  const b = numOrNull(all.battles);
+  const w = numOrNull(all.wins);
+  const dmg = numOrNull(all.damage_dealt);
+  if (b == null || w == null || dmg == null || w > b) return null;
+  const r = (rating && typeof rating === 'object') ? rating : {};
+  const rb = numOrNull(r.battles) || 0;
+  const rw = numOrNull(r.wins) || 0;
+  const rdmg = numOrNull(r.damage_dealt) || 0;
+  const prev = (prevCareer && typeof prevCareer === 'object') ? prevCareer : {};
+  const tournament = numOrNull(prev.tournamentBattles) || 0;
+  const survived = numOrNull(all.survived_battles);
+  const deaths = (survived != null) ? Math.max(0, b - survived) : null;
+  const frags = numOrNull(all.frags);
+  const dmgRecv = numOrNull(all.damage_received);
+  const hits = numOrNull(all.hits);
+  const shots = numOrNull(all.shots);
+  const xp = numOrNull(all.xp);
+  const spotted = numOrNull(all.spotted);
+  return {
+    date: dateStr,
+    source: 'wargaming api',
+    totalBattles: b + rb + tournament,
+    regularBattles: b,
+    wins: w,
+    losses: numOrNull(all.losses),
+    winrate: b ? +(100 * w / b).toFixed(2) : null,
+    avgDamage: b ? Math.round(dmg / b) : null,
+    damageDealt: dmg,
+    damageReceived: dmgRecv,
+    damageRatio: (dmgRecv ? +(dmg / dmgRecv).toFixed(2) : null),
+    survival: (survived != null && b) ? +(100 * survived / b).toFixed(2) : null,
+    survived: survived,
+    hitRate: (shots ? +(100 * (hits || 0) / shots).toFixed(2) : null),
+    hits: hits,
+    shots: shots,
+    avgXp: (xp != null && b) ? Math.round(xp / b) : null,
+    xp: xp,
+    avgSpotted: (spotted != null && b) ? +(spotted / b).toFixed(2) : null,
+    spotted: spotted,
+    frags: frags,
+    fragsPerBattle: (frags != null && b) ? +(frags / b).toFixed(2) : null,
+    deaths: deaths,
+    destructionRatio: (frags != null && deaths) ? +(frags / deaths).toFixed(2) : null,
+    ratedBattles: rb,
+    ratedWins: rw,
+    ratedWinrate: rb ? +(100 * rw / rb).toFixed(2) : null,
+    ratedAvgDamage: (rb && rdmg) ? Math.round(rdmg / rb) : null,
+    ratedDamageDealt: rdmg,
+    tournamentBattles: tournament,
+    recordDamage: numOrNull(prev.recordDamage),
+    recordFrags: numOrNull(prev.recordFrags),
+    recordXp: numOrNull(prev.recordXp)
+  };
 }
 
 function todayUtc() { return new Date().toISOString().slice(0, 10); }
@@ -102,10 +179,20 @@ async function run(opts) {
     }
     const filePath = path.join(rootDir, 'snapshots', String(id) + '.json');
     let file = null;
-    try { file = ServerSnapshots.normalizeServerFile(JSON.parse(fslib.readFileSync(filePath, 'utf8'))); } catch (e) { file = null; }
+    let prevCareer = null;
+    try {
+      const rawPrev = JSON.parse(fslib.readFileSync(filePath, 'utf8'));
+      file = ServerSnapshots.normalizeServerFile(rawPrev);
+      // 2.1.10.18: блок career из прошлого файла — normalizeServerFile
+      // его отбрасывает (там только снимки по дням), а нам нужны
+      // рекорды за бой и турниры, которые API не отдаёт: переносим их
+      // в новый блок career, остальное пересчитывается из свежего API.
+      prevCareer = (rawPrev && rawPrev.career) || null;
+    } catch (e) { file = null; prevCareer = null; }
     const snapshots = file ? file.snapshots : {};
     snapshots[dateStr] = entry;
     const pruned = ServerSnapshots.pruneSnapshots(snapshots, ServerSnapshots.KEEP_DAYS, dateStr);
+    const career = buildCareerBlock(all, rec.statistics && rec.statistics.rating, prevCareer, dateStr);
     const out = {
       format: 1,
       account_id: id,
@@ -114,6 +201,7 @@ async function run(opts) {
       updated_at: new Date().toISOString(),
       snapshots: pruned
     };
+    if (career) out.career = career;
     fslib.mkdirSync(path.dirname(filePath), { recursive: true });
     fslib.writeFileSync(filePath, JSON.stringify(out, null, 2) + '\n', 'utf8');
     log('OK: account ' + id + ' (' + (out.nickname || '?') + '): battles=' + entry.battles + ' wins=' + entry.wins +
@@ -128,4 +216,4 @@ if (require.main === module) {
   run({}).then((r) => { process.exit(r.ok ? 0 : 1); }).catch((e) => { console.log('ERROR: ' + e.message); process.exit(1); });
 }
 
-module.exports = { run: run, apiHost: apiHost, SNAPSHOT_FIELDS: SNAPSHOT_FIELDS };
+module.exports = { run: run, apiHost: apiHost, SNAPSHOT_FIELDS: SNAPSHOT_FIELDS, buildCareerBlock: buildCareerBlock };
