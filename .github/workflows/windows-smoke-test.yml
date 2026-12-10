@@ -1,0 +1,94 @@
+name: Windows smoke test
+
+# Реальный тест установленной Windows-сборки Blitz Stats на настоящей
+# Windows (GitHub Actions windows-latest — бесплатно для публичного репо).
+# Скачивает Setup из последнего релиза, ставит молча (/S), запускает
+# установленный .exe с хуком BLITZ_TEST_WIDGET_EMPTY=1 и проверяет
+# 18 комбинаций виджета (размер x шрифт x вид) на наложения.
+# Ключ Wargaming НЕ нужен, секретов нет.
+# Запуск: вручную (Actions -> Run workflow) или при публикации релиза.
+
+on:
+  workflow_dispatch:
+  release:
+    types: [published]
+
+jobs:
+  windows-smoke:
+    runs-on: windows-latest
+    timeout-minutes: 20
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Read version from channel
+        id: ver
+        shell: pwsh
+        run: |
+          $y = Get-Content latest.yml -Raw
+          $v = ($y | Select-String -Pattern '^version:\s*(\S+)' | ForEach-Object { $_.Matches.Groups[1].Value })
+          if (-not $v) { throw "version not found in latest.yml" }
+          "version=$v" | Out-File -FilePath $env:GITHUB_OUTPUT -Append -Encoding utf8
+          Write-Host "version=$v"
+
+      - name: Download Setup from release
+        shell: pwsh
+        run: |
+          $v = "${{ steps.ver.outputs.version }}"
+          $url = "https://github.com/Atomscar/blitz-stats-releases/releases/download/v$v/BlitzStats-Setup-$v.exe"
+          Write-Host "downloading $url"
+          Invoke-WebRequest -Uri $url -OutFile "BlitzStats-Setup-$v.exe"
+          (Get-Item "BlitzStats-Setup-$v.exe").Length
+
+      - name: Silent install
+        shell: pwsh
+        run: |
+          $v = "${{ steps.ver.outputs.version }}"
+          $proc = Start-Process -FilePath ".\BlitzStats-Setup-$v.exe" -ArgumentList "/S" -Wait -PassThru
+          Write-Host "installer exit=$($proc.ExitCode)"
+          if ($proc.ExitCode -ne 0) { throw "installer failed: $($proc.ExitCode)" }
+          Start-Sleep -Seconds 5
+          if (-not (Test-Path "C:\Program Files\Blitz Stats\Blitz Stats.exe")) {
+            throw "installed exe not found"
+          }
+          Stop-Process -Name "Blitz Stats" -Force -ErrorAction SilentlyContinue
+
+      - name: Setup Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+
+      - name: Install Playwright test runner
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force -Path tools\win-smoke-test\node_modules | Out-Null
+          npm install --no-save --prefix tools\win-smoke-test @playwright/test
+
+      - name: Widget empty-state test (18 combos, verdict)
+        shell: pwsh
+        env:
+          BLITZ_OUT: ${{ github.workspace }}\win-smoke-results
+        run: |
+          Stop-Process -Name "Blitz Stats" -Force -ErrorAction SilentlyContinue
+          node tools\win-smoke-test\test-widget.js
+
+      - name: Main-window screenshots (visual, no verdict)
+        shell: pwsh
+        continue-on-error: true
+        run: |
+          Stop-Process -Name "Blitz Stats" -Force -ErrorAction SilentlyContinue
+          $env:BLITZ_SHOTS = "1"
+          $p = Start-Process -FilePath "C:\Program Files\Blitz Stats\Blitz Stats.exe" -PassThru
+          # Хук BLITZ_SHOTS сам закрывает приложение после скриншотов (~90 c)
+          if (-not $p.WaitForExit(180000)) { Stop-Process -Id $p.Id -Force -ErrorAction SilentlyContinue }
+
+      - name: Upload results
+        uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: win-smoke-${{ steps.ver.outputs.version }}
+          retention-days: 14
+          path: |
+            win-smoke-results/
+            C:/tmp/widget-empty/
+            C:/home/hatch/workspace/blitz-stats-exe-v2/.shots/
