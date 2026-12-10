@@ -1,0 +1,167 @@
+; Blitz Stats — NSIS setup installer (built by GitHub Actions on windows-latest,
+; version via makensis /DVERSION=x.y.z; locally use the dev default with care)
+; Installs to Program Files, creates Desktop + Start Menu shortcuts, registers uninstall.
+; 2.1.7: reinstall auto-detects the previous install folder — if Blitz Stats
+; is already installed, the setup installs into the same folder WITHOUT
+; showing the directory page and WITHOUT asking. First install still shows
+; the folder page (default C:\Program Files\Blitz Stats).
+!define APPNAME "Blitz Stats"
+; VERSION прилетает из CI: makensis /DVERSION=x.y.z (см. build-release.yml).
+; Локально без параметра — dev-значение, такой установщик нельзя публиковать.
+!ifndef VERSION
+  !define VERSION "0.0.0-dev"
+!endif
+!define COMPANY "Blitz Stats"
+!define UNINST_KEY "Software\Microsoft\Windows\CurrentVersion\Uninstall\${APPNAME}"
+
+Name "${APPNAME} ${VERSION}"
+OutFile "BlitzStats-Setup-${VERSION}.exe"
+InstallDir "$PROGRAMFILES\${APPNAME}"
+Icon "src/assets/icon.ico"
+UninstallIcon "src/assets/icon.ico"
+RequestExecutionLevel admin
+; 2.1.11: non-solid LZMA — the /SOLID stream crashes makensis (SIGBUS/SIGSEGV)
+; on this low-memory Linux VM when it buffers the 201 MB app exe
+; (solid works up to ~100 MB, fails at 201 MB). Same LZMA algorithm,
+; per-file streams instead of one solid stream; installed app identical.
+SetCompressor lzma
+
+!include "MUI2.nsh"
+!include "LogicLib.nsh"
+!include "FileFunc.nsh"
+!include "x64.nsh"
+
+; 2.1.9 FIX — the branded icon: a plain `Icon` directive above is NOT
+; enough. MUI2 defines its own default MUI_ICON (the stock NSIS
+; modern-install.ico) and applies it AFTER the `Icon` line, so the finished
+; Setup used to carry the generic NSIS icon — which is exactly why 2.1.8
+; "fixed" it with fix-icon.js on the finished .exe and broke the NSIS
+; integrity check. Defining MUI_ICON / MUI_UNINSTALLICON here (before the
+; first MUI page macro) makes makensis embed the branded icon at compile
+; time — no post-processing of the finished installer, ever.
+!define MUI_ICON "src/assets/icon.ico"
+!define MUI_UNINSTALLICON "src/assets/icon.ico"
+; 2.1.14: installer look — NSIS cannot paint a full-window background, so
+; the maximum MUI2 allows is used: a tanks picture with the app logo on the
+; welcome/finish pages (side bitmap 164x314) and a tanks strip with the logo
+; in the top-right header of every inner page (header bitmap 150x57).
+!define MUI_WELCOMEFINISHPAGE_BITMAP "src/assets/install-welcome.bmp"
+!define MUI_HEADERIMAGE
+!define MUI_HEADERIMAGE_BITMAP "src/assets/install-header.bmp"
+!define MUI_HEADERIMAGE_BITMAP_NOSTRETCH
+
+Var PrevFound
+
+; Try one registry value as a previous install folder. $0 = candidate path.
+; Accepts it only if it is non-empty and the folder exists (Blitz Stats.exe
+; inside, or at least the folder itself). On success sets $INSTDIR and
+; $PrevFound=1. Leaves $PrevFound untouched on failure.
+Function TryPrevDir
+  ${If} $0 == ""
+    Return
+  ${EndIf}
+  ${If} $PrevFound == 1
+    Return
+  ${EndIf}
+  IfFileExists "$0\*.*" 0 +3
+    StrCpy $INSTDIR "$0"
+    StrCpy $PrevFound 1
+FunctionEnd
+
+Function .onInit
+  StrCpy $PrevFound 0
+  ; 1) InstallLocation, HKLM then HKCU (default registry view — the same
+  ;    view this installer writes to, so a previous install by this
+  ;    installer is found here first).
+  ReadRegStr $0 HKLM "${UNINST_KEY}" "InstallLocation"
+  Call TryPrevDir
+  ReadRegStr $0 HKCU "${UNINST_KEY}" "InstallLocation"
+  Call TryPrevDir
+  ; 2) Fallback: derive the folder from UninstallString
+  ;    ("<dir>\Uninstall.exe" -> "<dir>"), HKLM then HKCU.
+  ReadRegStr $0 HKLM "${UNINST_KEY}" "UninstallString"
+  ${If} $0 != ""
+    ${GetParent} "$0" $0
+    Call TryPrevDir
+  ${EndIf}
+  ReadRegStr $0 HKCU "${UNINST_KEY}" "UninstallString"
+  ${If} $0 != ""
+    ${GetParent} "$0" $0
+    Call TryPrevDir
+  ${EndIf}
+  ; 3) Same keys in the 64-bit registry view (covers an install written
+  ;    by a 64-bit-view writer, e.g. a future installer or a manual entry).
+  ${If} ${RunningX64}
+    SetRegView 64
+    ReadRegStr $0 HKLM "${UNINST_KEY}" "InstallLocation"
+    Call TryPrevDir
+    ReadRegStr $0 HKLM "${UNINST_KEY}" "UninstallString"
+    ${If} $0 != ""
+      ${GetParent} "$0" $0
+      Call TryPrevDir
+    ${EndIf}
+    SetRegView 32
+  ${EndIf}
+  ; If nothing was found, $INSTDIR stays at the default
+  ; ($PROGRAMFILES\Blitz Stats) and $PrevFound stays 0.
+FunctionEnd
+
+; Skip the directory page entirely on reinstall (Abort in the PRE function
+; makes MUI move on to the next page). First install shows it as before.
+Function SkipDirPage
+  ${If} $PrevFound == 1
+    Abort
+  ${EndIf}
+FunctionEnd
+
+!define MUI_FINISHPAGE_RUN "$INSTDIR\Blitz Stats.exe"
+!define MUI_FINISHPAGE_RUN_TEXT "Запустить Blitz Stats"
+!insertmacro MUI_PAGE_WELCOME
+!define MUI_PAGE_CUSTOMFUNCTION_PRE SkipDirPage
+!insertmacro MUI_PAGE_DIRECTORY
+!insertmacro MUI_PAGE_INSTFILES
+!insertmacro MUI_PAGE_FINISH
+!insertmacro MUI_LANGUAGE "Russian"
+
+Section "Install"
+  SetOutPath "$INSTDIR"
+  File /r "dist/win-unpacked/*"
+  ; Ship the single branded icon file and point every shortcut at it, so the
+  ; Desktop / Start Menu shortcuts always show the branded icon, never a
+  ; generic one — even if Windows caches the target exe's icon differently.
+  File "src/assets/icon.ico"
+  File "src/tools/refresh-taskbar-icon.ps1"
+  WriteUninstaller "$INSTDIR\Uninstall.exe"
+  CreateShortcut "$DESKTOP\${APPNAME}.lnk" "$INSTDIR\${APPNAME}.exe" "" "$INSTDIR\icon.ico" 0
+  CreateDirectory "$SMPROGRAMS\${APPNAME}"
+  CreateShortcut "$SMPROGRAMS\${APPNAME}\${APPNAME}.lnk" "$INSTDIR\${APPNAME}.exe" "" "$INSTDIR\icon.ico" 0
+  CreateShortcut "$SMPROGRAMS\${APPNAME}\Удалить ${APPNAME}.lnk" "$INSTDIR\Uninstall.exe"
+  WriteRegStr HKLM "${UNINST_KEY}" "DisplayName" "${APPNAME} ${VERSION}"
+  WriteRegStr HKLM "${UNINST_KEY}" "UninstallString" "$INSTDIR\Uninstall.exe"
+  ; InstallLocation is what the NEXT installer (2.1.9+) reads in .onInit to
+  ; find this folder again — without it, reinstall auto-detection cannot work.
+  WriteRegStr HKLM "${UNINST_KEY}" "InstallLocation" "$INSTDIR"
+  WriteRegStr HKLM "${UNINST_KEY}" "DisplayIcon" "$INSTDIR\icon.ico"
+  WriteRegStr HKLM "${UNINST_KEY}" "DisplayVersion" "${VERSION}"
+  WriteRegStr HKLM "${UNINST_KEY}" "Publisher" "${COMPANY}"
+  ; 2.2.1: taskbar icon — ie4uinit -show alone did not work: Windows keeps
+  ; the pinned shortcut's icon separately and cache rebuilds do not touch it.
+  ; So the installer (best-effort, never aborts the install) recreates the
+  ; pinned TaskBar shortcut with the new icon, then clears and rebuilds the
+  ; icon cache. The app itself does the same on first launch of 2.2.1 and via
+  ; the Settings button «Обновить значок на панели задач».
+  ExecWait 'powershell -NoProfile -NonInteractive -ExecutionPolicy Bypass -File "$INSTDIR\refresh-taskbar-icon.ps1" "$INSTDIR\${APPNAME}.exe"'
+  IfFileExists "$WINDIR\System32\ie4uinit.exe" 0 +3
+    Exec '"$WINDIR\System32\ie4uinit.exe" -ClearIconCache'
+    Exec '"$WINDIR\System32\ie4uinit.exe" -show'
+SectionEnd
+
+Section "Uninstall"
+  Delete "$INSTDIR\Uninstall.exe"
+  RMDir /r "$INSTDIR"
+  Delete "$DESKTOP\${APPNAME}.lnk"
+  Delete "$SMPROGRAMS\${APPNAME}\${APPNAME}.lnk"
+  Delete "$SMPROGRAMS\${APPNAME}\Удалить ${APPNAME}.lnk"
+  RMDir "$SMPROGRAMS\${APPNAME}"
+  DeleteRegKey HKLM "${UNINST_KEY}"
+SectionEnd
