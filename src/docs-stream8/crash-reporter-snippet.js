@@ -5,14 +5,16 @@ function initCrashReporter(app) {
   crashReporter.start({
     productName: 'Blitz Stats',
     companyName: 'Atomscar',
-    submitURL: '',          // пусто: ничего не уходит само
-    uploadToServer: false,  // отчёт — только по кнопке пользователя
+    submitURL: '', // пусто: ничего не уходит само
+    uploadToServer: false, // отчёт — только по кнопке пользователя
     compress: true,
     extra: { version: app.getVersion() },
   });
   // Нативный краш renderer-процесса — тоже в лог, а не молча.
   app.on('render-process-gone', (_e, webContents, details) => {
-    try { console.error('[crash] render-process-gone:', details.reason, 'exitCode:', details.exitCode); } catch (_) {}
+    try {
+      console.error('[crash] render-process-gone:', details.reason, 'exitCode:', details.exitCode);
+    } catch (_) {}
   });
 }
 module.exports = { initCrashReporter };
