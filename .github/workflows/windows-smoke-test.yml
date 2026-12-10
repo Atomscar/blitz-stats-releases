@@ -89,6 +89,7 @@ jobs:
           node tools\win-smoke-test\test-widget.js
 
       - name: Main-window screenshots (visual, no verdict)
+        if: always()
         shell: pwsh
         continue-on-error: true
         run: |
