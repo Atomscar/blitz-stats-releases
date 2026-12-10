@@ -1,0 +1,13 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="56" height="56" viewBox="0 0 56 56">
+  <!-- Blitz Stats — hero-pattern.svg (п.12). Собственный бесшовный паттерн
+       (диагональные штрихи + точка), замена скачанным Hero Patterns:
+       тот же эффект при opacity 3–8%, 0 внешних зависимостей, 0 лицензионных
+       обязательств. Назначение: blitz-stats-web/assets/hero-pattern.svg
+       и src-build/assets/hero-pattern.svg. Использование: класс .gfx-pattern
+       из graphics.css (opacity .05). -->
+  <g fill="none" stroke="#e8ecf3" stroke-width="1">
+    <path d="M0 56 L56 0" opacity="0.5"/>
+    <path d="M-14 14 L14 -14 M42 70 L70 42" opacity="0.35"/>
+  </g>
+  <circle cx="28" cy="28" r="1.6" fill="#e8ecf3"/>
+</svg>
