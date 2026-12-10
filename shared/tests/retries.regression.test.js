@@ -5,7 +5,7 @@
 // «нет сети» / «API Wargaming недоступен» / «ключ неверный или отозван»,
 // а не одно общее «не удалось обновить». После неудачного обновления —
 // баннер «Показаны данные от HH:MM» с причиной.
-import { describe, it, expect } from 'vitest';
+import { describe, expect, it } from 'vitest';
 import C from '../blitz-core.js';
 
 describe('БАГ ретраи: задержки 1/4/16 с', () => {
@@ -16,7 +16,17 @@ describe('БАГ ретраи: задержки 1/4/16 с', () => {
   it('успех с первой попытки — без ожиданий, один вызов', async () => {
     const waits = [];
     let calls = 0;
-    const r = await C.fetchJsonRetry(async () => { calls++; return '{"ok":1}'; }, 'https://x', 1000, async (ms) => { waits.push(ms); });
+    const r = await C.fetchJsonRetry(
+      async () => {
+        calls++;
+        return '{"ok":1}';
+      },
+      'https://x',
+      1000,
+      async (ms) => {
+        waits.push(ms);
+      },
+    );
     expect(r).toBe('{"ok":1}');
     expect(calls).toBe(1);
     expect(waits).toEqual([]);
@@ -25,11 +35,18 @@ describe('БАГ ретраи: задержки 1/4/16 с', () => {
   it('два сбоя сети, потом успех — ожидания [1000, 4000], три вызова', async () => {
     const waits = [];
     let calls = 0;
-    const r = await C.fetchJsonRetry(async () => {
-      calls++;
-      if (calls <= 2) throw new Error('Failed to fetch');
-      return 'ok';
-    }, 'https://x', 1000, async (ms) => { waits.push(ms); });
+    const r = await C.fetchJsonRetry(
+      async () => {
+        calls++;
+        if (calls <= 2) throw new Error('Failed to fetch');
+        return 'ok';
+      },
+      'https://x',
+      1000,
+      async (ms) => {
+        waits.push(ms);
+      },
+    );
     expect(r).toBe('ok');
     expect(calls).toBe(3);
     expect(waits).toEqual([1000, 4000]);
@@ -38,10 +55,19 @@ describe('БАГ ретраи: задержки 1/4/16 с', () => {
   it('сеть лежит всегда — 4 попытки, ожидания [1000, 4000, 16000], потом throw', async () => {
     const waits = [];
     let calls = 0;
-    await expect(C.fetchJsonRetry(async () => {
-      calls++;
-      throw new Error('Failed to fetch');
-    }, 'https://x', 1000, async (ms) => { waits.push(ms); })).rejects.toThrow('Failed to fetch');
+    await expect(
+      C.fetchJsonRetry(
+        async () => {
+          calls++;
+          throw new Error('Failed to fetch');
+        },
+        'https://x',
+        1000,
+        async (ms) => {
+          waits.push(ms);
+        },
+      ),
+    ).rejects.toThrow('Failed to fetch');
     expect(calls).toBe(4);
     expect(waits).toEqual([1000, 4000, 16000]);
   });
@@ -50,11 +76,18 @@ describe('БАГ ретраи: задержки 1/4/16 с', () => {
     for (const code of [500, 502, 503, 504]) {
       const waits = [];
       let calls = 0;
-      const r = await C.fetchJsonRetry(async () => {
-        calls++;
-        if (calls === 1) throw new Error('HTTP ' + code);
-        return 'ok';
-      }, 'https://x', 1000, async (ms) => { waits.push(ms); });
+      const r = await C.fetchJsonRetry(
+        async () => {
+          calls++;
+          if (calls === 1) throw new Error('HTTP ' + code);
+          return 'ok';
+        },
+        'https://x',
+        1000,
+        async (ms) => {
+          waits.push(ms);
+        },
+      );
       expect(r).toBe('ok');
       expect(calls).toBe(2);
       expect(waits).toEqual([1000]);
@@ -64,11 +97,22 @@ describe('БАГ ретраи: задержки 1/4/16 с', () => {
   it('таймаут (AbortError) — ретраится, как offline', async () => {
     const waits = [];
     let calls = 0;
-    const r = await C.fetchJsonRetry(async () => {
-      calls++;
-      if (calls === 1) { const e = new Error('The operation was aborted'); e.name = 'AbortError'; throw e; }
-      return 'ok';
-    }, 'https://x', 1000, async (ms) => { waits.push(ms); });
+    const r = await C.fetchJsonRetry(
+      async () => {
+        calls++;
+        if (calls === 1) {
+          const e = new Error('The operation was aborted');
+          e.name = 'AbortError';
+          throw e;
+        }
+        return 'ok';
+      },
+      'https://x',
+      1000,
+      async (ms) => {
+        waits.push(ms);
+      },
+    );
     expect(r).toBe('ok');
     expect(calls).toBe(2);
     expect(waits).toEqual([1000]);
@@ -79,10 +123,19 @@ describe('БАГ ретраи: неверный ключ и прочие оши�
   it('bad-key — один вызов, без ожиданий (ретраить бессмысленно)', async () => {
     const waits = [];
     let calls = 0;
-    await expect(C.fetchJsonRetry(async () => {
-      calls++;
-      throw new Error('Ключ Wargaming API неверный или отозван — проверьте ключ в настройках');
-    }, 'https://x', 1000, async (ms) => { waits.push(ms); })).rejects.toThrow('неверный или отозван');
+    await expect(
+      C.fetchJsonRetry(
+        async () => {
+          calls++;
+          throw new Error('Ключ Wargaming API неверный или отозван — проверьте ключ в настройках');
+        },
+        'https://x',
+        1000,
+        async (ms) => {
+          waits.push(ms);
+        },
+      ),
+    ).rejects.toThrow('неверный или отозван');
     expect(calls).toBe(1);
     expect(waits).toEqual([]);
   });
@@ -91,10 +144,19 @@ describe('БАГ ретраи: неверный ключ и прочие оши�
     for (const code of [404, 400, 401, 403]) {
       const waits = [];
       let calls = 0;
-      await expect(C.fetchJsonRetry(async () => {
-        calls++;
-        throw new Error('HTTP ' + code);
-      }, 'https://x', 1000, async (ms) => { waits.push(ms); })).rejects.toThrow('HTTP ' + code);
+      await expect(
+        C.fetchJsonRetry(
+          async () => {
+            calls++;
+            throw new Error('HTTP ' + code);
+          },
+          'https://x',
+          1000,
+          async (ms) => {
+            waits.push(ms);
+          },
+        ),
+      ).rejects.toThrow('HTTP ' + code);
       expect(calls).toBe(1);
       expect(waits).toEqual([]);
     }
@@ -117,7 +179,7 @@ describe('БАГ ретраи: различие причин ошибки', () =
     [new Error('ключ НЕВЕРНЫЙ ИЛИ ОТОЗВАН'), 'bad-key'],
     [null, 'offline'],
     [undefined, 'offline'],
-    [{}, 'offline']
+    [{}, 'offline'],
   ])('classifyFetchError(%s) → %s', (e, expected) => {
     expect(C.classifyFetchError(e)).toBe(expected);
   });
@@ -131,14 +193,19 @@ describe('БАГ ретраи: различие причин ошибки', () =
     expect(C.fetchErrorMessage('api-down')).toContain('Wargaming API временно недоступен');
     expect(C.fetchErrorMessage('bad-key')).toContain('неверный или отозван');
     expect(C.fetchErrorMessage('api-error')).toContain('Не удалось связаться');
-    expect(new Set(['offline', 'api-down', 'bad-key', 'api-error'].map((k) => C.fetchErrorMessage(k))).size).toBe(4);
+    expect(
+      new Set(['offline', 'api-down', 'bad-key', 'api-error'].map((k) => C.fetchErrorMessage(k)))
+        .size,
+    ).toBe(4);
   });
 
   it('staleDataBanner: «Показаны данные от HH:MM» после неудачного обновления', () => {
     expect(C.staleDataBanner(new Date(2026, 11, 10, 9, 5))).toBe('Показаны данные от 09:05');
     expect(C.staleDataBanner(new Date(2026, 11, 10, 0, 0))).toBe('Показаны данные от 00:00');
     expect(C.staleDataBanner(new Date(2026, 11, 10, 23, 59))).toBe('Показаны данные от 23:59');
-    expect(C.staleDataBanner('2026-12-10T09:05:00.000Z')).toMatch(/^Показаны данные от \d{2}:\d{2}$/);
+    expect(C.staleDataBanner('2026-12-10T09:05:00.000Z')).toMatch(
+      /^Показаны данные от \d{2}:\d{2}$/,
+    );
   });
 
   it('staleDataBanner: нет времени последнего обновления — пусто, а не «00:00»', () => {
