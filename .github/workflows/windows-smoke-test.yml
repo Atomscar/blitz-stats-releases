@@ -41,6 +41,7 @@ jobs:
           (Get-Item "BlitzStats-Setup-$v.exe").Length
 
       - name: Silent install
+        id: install
         shell: pwsh
         run: |
           $v = "${{ steps.ver.outputs.version }}"
@@ -48,9 +49,23 @@ jobs:
           Write-Host "installer exit=$($proc.ExitCode)"
           if ($proc.ExitCode -ne 0) { throw "installer failed: $($proc.ExitCode)" }
           Start-Sleep -Seconds 5
-          if (-not (Test-Path "C:\Program Files\Blitz Stats\Blitz Stats.exe")) {
-            throw "installed exe not found"
+          # Диагностика: куда реально поставил NSIS (32-битный установщик:
+          # $PROGRAMFILES на 64-битной Windows = "Program Files (x86)").
+          $candidates = @(
+            "C:\Program Files\Blitz Stats\Blitz Stats.exe",
+            "C:\Program Files (x86)\Blitz Stats\Blitz Stats.exe"
+          )
+          foreach ($d in @("C:\Program Files\Blitz Stats", "C:\Program Files (x86)\Blitz Stats")) {
+            if (Test-Path $d) { Write-Host "dir exists: $d"; Get-ChildItem $d | ForEach-Object { Write-Host "  $($_.Name)" } }
+            else { Write-Host "dir missing: $d" }
           }
+          $exe = $candidates | Where-Object { Test-Path $_ } | Select-Object -First 1
+          if (-not $exe) {
+            Write-Host "Desktop shortcut: $(Get-ChildItem "$env:PUBLIC\Desktop\Blitz Stats.lnk" -ErrorAction SilentlyContinue)"
+            throw "installed exe not found in: $($candidates -join ' ; ')"
+          }
+          Write-Host "installed exe: $exe"
+          "exe=$exe" | Out-File -FilePath $env:GITHUB_OUTPUT -Append -Encoding utf8
           Stop-Process -Name "Blitz Stats" -Force -ErrorAction SilentlyContinue
 
       - name: Setup Node
@@ -68,6 +83,7 @@ jobs:
         shell: pwsh
         env:
           BLITZ_OUT: ${{ github.workspace }}\win-smoke-results
+          BLITZ_EXE: ${{ steps.install.outputs.exe }}
         run: |
           Stop-Process -Name "Blitz Stats" -Force -ErrorAction SilentlyContinue
           node tools\win-smoke-test\test-widget.js
@@ -78,7 +94,7 @@ jobs:
         run: |
           Stop-Process -Name "Blitz Stats" -Force -ErrorAction SilentlyContinue
           $env:BLITZ_SHOTS = "1"
-          $p = Start-Process -FilePath "C:\Program Files\Blitz Stats\Blitz Stats.exe" -PassThru
+          $p = Start-Process -FilePath "${{ steps.install.outputs.exe }}" -PassThru
           # Хук BLITZ_SHOTS сам закрывает приложение после скриншотов (~90 c)
           if (-not $p.WaitForExit(180000)) { Stop-Process -Id $p.Id -Force -ErrorAction SilentlyContinue }
 
@@ -91,4 +107,3 @@ jobs:
           path: |
             win-smoke-results/
             C:/tmp/widget-empty/
-            C:/home/hatch/workspace/blitz-stats-exe-v2/.shots/
