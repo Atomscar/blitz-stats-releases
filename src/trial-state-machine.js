@@ -1,0 +1,168 @@
+// КОПИЯ 10.12.2026 из ~/workspace/github-ops13/trial-antiabuse/ (trial-state-machine.js).
+// В живом дереве — без правок логики; wiring — в hwid-license.js.
+// Blitz Stats — state-машина пробного периода (3 дня), чистая логика, без I/O.
+// Использование: main-процесс .exe вызывает evaluateTrial() при запуске,
+// после каждой онлайн-проверки и раз в сутки по таймеру. Renderer получает
+// только готовый статус и текст (см. trial-state-machine.md) — решения здесь.
+//
+// Числа (единый источник для триала; расходятся с платной лицензией
+// намеренно — см. trial-state-machine.md § «Почему grace триала — 2 дня,
+// а лицензии — 14»):
+//   TRIAL_DAYS = 3 — длина пробного периода (задание пользователя).
+//   TRIAL_OFFLINE_GRACE_DAYS = 2 — офлайн-льгота ПОСЛЕ конца триала:
+//     если последняя успешная проверка была до конца триала, а потом
+//     интернет пропал, Pro работает ещё до 2 дней. Это льгота для
+//     честного пользователя, у которого умер интернет на 3-й день, —
+//     НЕ продление триала: онлайн сервер заканчивает триал ровно в endsAt.
+//   WARN_AFTER_DAYS = 1 — предупреждение «триал скоро закончится»
+//     с последнего дня триала (когда остался <= 1 день).
+//   CLOCK_SKEW: часы переведены назад — триал не продлевается:
+//     эффективное now = max(now, lastServerTime), где lastServerTime —
+//     серверное время последней успешной проверки.
+//
+// Состояния:
+//   NO_TRIAL | TRIAL_ACTIVE | TRIAL_GRACE | TRIAL_EXPIRED |
+//   TRIAL_DENIED_DUPLICATE | TRIAL_REVOKED | NETWORK_ERROR
+//
+// Правила:
+//  - Ответ сервера — высший приоритет: expired / revoked / duplicate
+//    вступают в силу СРАЗУ при онлайн-ответе, grace их не покрывает.
+//  - Нет сети — НЕ блокировка до конца токена: подписанный Ed25519-токен
+//    с endsAt — доказательство триала без сервера; после endsAt —
+//    ещё до 2 дней grace (см. выше), потом TRIAL_EXPIRED (Free-режим,
+//    данные не теряются, Pro возвращается только покупкой).
+//  - Поддельный/просроченный токен офлайн — NO_TRIAL, а не grace:
+//    grace даётся только валидному токену, выданному сервером.
+//  - Триал нельзя «перезапустить» локально: удаление файлов/переустановка
+//    не создаёт новый триал — сервер помнит HWID и email (см. trial-server).
+'use strict';
+
+const TRIAL_DAYS = 3;
+const TRIAL_OFFLINE_GRACE_DAYS = 2;
+const WARN_AFTER_DAYS = 1;
+const DAY_MS = 24 * 60 * 60 * 1000;
+
+const STATES = Object.freeze([
+  'NO_TRIAL',
+  'TRIAL_ACTIVE',
+  'TRIAL_GRACE',
+  'TRIAL_EXPIRED',
+  'TRIAL_DENIED_DUPLICATE',
+  'TRIAL_REVOKED',
+  'NETWORK_ERROR',
+]);
+
+/**
+ * evaluateTrial({ now, token, lastSuccessfulCheckAt, lastServerTime, serverAnswer })
+ *   now — ms (системные часы); token — null | { validSignature, endsAt, graceEndsAt };
+ *   lastSuccessfulCheckAt — ms последней успешной онлайн-проверки (или null);
+ *   lastServerTime — серверное время, увиденное при последней проверке (или null);
+ *   serverAnswer — null (нет ответа) | { ok:true, endsAt } | { ok:false, reason }.
+ * reason сервера: 'expired' | 'revoked' | 'duplicate_hwid' | 'duplicate_email' |
+ *   'no_trial' | 'rate_limited' | 'weak_fingerprint'.
+ * Возвращает { state, daysLeft, warn, clockSkew, detail, proAllowed }.
+ * daysLeft — дней триала осталось (может быть дробным; null, когда неприменимо).
+ * proAllowed — разрешены ли Pro-функции в этом состоянии (единственное место,
+ * где это решается: UI только читает флаг).
+ */
+function evaluateTrial(input = {}) {
+  const rawNow = input.now || Date.now();
+  const lastServerTime = input.lastServerTime || null;
+  const token = input.token || null;
+  let ans = input.serverAnswer || null;
+
+  // Часы назад: эффективное время не может быть раньше последнего
+  // серверного времени — иначе перевод часов назад продлевал бы триал.
+  const clockSkew = lastServerTime !== null && rawNow < lastServerTime;
+  const now = clockSkew ? lastServerTime : rawNow;
+
+  const out = (state, daysLeft, warn, detail, proAllowed) => ({
+    state, daysLeft, warn, clockSkew, detail, proAllowed,
+  });
+
+  // 1. Явный ответ сервера — высший приоритет.
+  // Исключение: rate_limited — это не вердикт о триале, а «попробуй
+  // позже». При валидном токене падаем в офлайн-ветку по токену
+  // (пользователя не выкидывает из Pro на минуту из-за лимита);
+  // без токена — NETWORK_ERROR, а не NO_TRIAL.
+  if (ans && ans.ok === false && ans.reason === 'rate_limited') {
+    if (token && token.validSignature) ans = null;
+    else return out('NETWORK_ERROR', null, false, 'rate_limited', false);
+  }
+  if (ans && ans.ok === false) {
+    switch (ans.reason) {
+      case 'revoked':
+        return out('TRIAL_REVOKED', 0, false, 'revoked', false);
+      case 'expired':
+        return out('TRIAL_EXPIRED', 0, false, 'expired', false);
+      case 'duplicate_hwid':
+        return out('TRIAL_DENIED_DUPLICATE', 0, false, 'duplicate_hwid', false);
+      case 'duplicate_email':
+        return out('TRIAL_DENIED_DUPLICATE', 0, false, 'duplicate_email', false);
+      case 'no_trial':
+        return out('NO_TRIAL', null, false, 'no_trial', false);
+      case 'weak_fingerprint':
+        return out('NO_TRIAL', null, false, 'weak_fingerprint', false);
+      default:
+        return out('NETWORK_ERROR', null, false, 'unknown_reason', false);
+    }
+  }
+  if (ans && ans.ok === true) {
+    const endsAt = ans.endsAt || (token && token.endsAt) || null;
+    const daysLeft = endsAt === null ? null : Math.max(0, (endsAt - now) / DAY_MS);
+    return out('TRIAL_ACTIVE', daysLeft, daysLeft !== null && daysLeft <= WARN_AFTER_DAYS, 'check_ok', true);
+  }
+
+  // 2. Нет ответа сервера — офлайн-ветка по подписанному токену.
+  if (!token || !token.validSignature) {
+    // Токена нет или подпись не сошлась: grace не даём. Если когда-то
+    // была успешная проверка, но токен потерян/подделан — это не триал.
+    return out('NO_TRIAL', null, false, token ? 'token_invalid' : 'never_checked', false);
+  }
+  const endsAt = token.endsAt;
+  const graceEndsAt = token.graceEndsAt || (endsAt + TRIAL_OFFLINE_GRACE_DAYS * DAY_MS);
+  if (endsAt === null || endsAt === undefined) {
+    return out('NO_TRIAL', null, false, 'token_no_expiry', false);
+  }
+  if (now < endsAt) {
+    const daysLeft = (endsAt - now) / DAY_MS;
+    return out('TRIAL_ACTIVE', daysLeft, daysLeft <= WARN_AFTER_DAYS, 'offline_token_valid', true);
+  }
+  if (now < graceEndsAt) {
+    // Льгота: интернет пропал до конца триала, токен честный, сервер
+    // недоступен — Pro живёт до graceEndsAt, потом честно заканчивается.
+    // NB: grace НЕ продлевает триал онлайн — при первой же проверке
+    // сервер скажет expired, и это состояние закончится сразу.
+    const daysLeft = 0;
+    return out('TRIAL_GRACE', daysLeft, true, 'offline_grace_after_trial', true);
+  }
+  return out('TRIAL_EXPIRED', 0, false, 'trial_and_grace_over', false);
+}
+
+// Событийная обёртка для main-процесса: какой переход совершить по событию.
+// Возвращает новый state; чистая функция, состояние хранит вызывающий код.
+function transition(state, event) {
+  switch (event) {
+    case 'TRIAL_STARTED': return 'TRIAL_ACTIVE';
+    case 'CHECK_OK': return 'TRIAL_ACTIVE';
+    case 'CHECK_EXPIRED': return 'TRIAL_EXPIRED';
+    case 'CHECK_REVOKED': return 'TRIAL_REVOKED';
+    case 'CHECK_DUPLICATE': return 'TRIAL_DENIED_DUPLICATE';
+    case 'CHECK_NO_TRIAL': return 'NO_TRIAL';
+    case 'CHECK_OFFLINE': // сеть пропала — итог решает evaluateTrial() по токену
+      return state === 'TRIAL_ACTIVE' ? 'TRIAL_ACTIVE' : state;
+    case 'GRACE_EXPIRED': return 'TRIAL_EXPIRED';
+    case 'PURCHASED': return 'NO_TRIAL'; // триал закрыт покупкой Pro (дальше — лицензия)
+    default: return state;
+  }
+}
+
+module.exports = {
+  TRIAL_DAYS,
+  TRIAL_OFFLINE_GRACE_DAYS,
+  WARN_AFTER_DAYS,
+  DAY_MS,
+  STATES,
+  evaluateTrial,
+  transition,
+};

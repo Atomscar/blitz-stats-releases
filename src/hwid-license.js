@@ -1,0 +1,208 @@
+// Blitz Stats — привязка лицензий к железу (HWID), wiring 2.2.5.
+// НОВЫЙ файл (10.12.2026). Собирает готовые модули в полный цикл:
+//   fingerprint.js (hwid-v1, 2 из 3, только SHA-256) +
+//   server-license-v2.js (Worker + Ed25519, офлайн-токен 14 дней) +
+//   trial-client.js / trial-state-machine.js (триал 3 дня, 409 при повторе).
+// Только main-процесс. Renderer получает готовый статус через licenseState().
+//
+// РЕЖИМЫ (честно, без тихих подмен):
+//   Сервер настроен (SERVER_URL и публичный ключ Ed25519 вшиты, Worker
+//   задеплоен) — решение принимает сервер; локальная проверка — только
+//   офлайн-токен (grace 14 дней) до следующей онлайн-проверки.
+//   Сервер НЕ настроен (сейчас: плейсхолдеры __LICENSE_SERVER_URL__ и
+//   __ED25519_PUBLIC_KEY_JWK__) — активация идёт локально, но уже
+//   привязанной к HWID (2 из 3), а не к machineId с MAC/hostname.
+//   Локальный режим переживает переустановку приложения (store в userData),
+//   но НЕ переживает удаление userData — это закрывает только сервер
+//   (см. hwid-WIRING.md). Никаких сырых серийников, MAC, hostname,
+//   имени пользователя здесь нет и быть не должно: только SHA-256 хэши.
+//   Проверка — тестом tools/hwid-wiring.test.mjs (grep по исходникам).
+//
+// Сбросы привязки: 2 за скользящие 12 мес (схема hwid-binding).
+// Локально деактивация НЕ блокируется при исчерпанных сбросах (иначе
+// пользователя можно запереть без ключа вообще); лимит enforced
+// сервером при следующей активации, а счётчик здесь — для честного UI.
+'use strict';
+
+const fingerprint = require('./fingerprint.js');
+const serverLicense = require('./server-license-v2.js');
+
+const RESETS_PER_YEAR = 2;
+const RESET_WINDOW_MS = 365 * 24 * 60 * 60 * 1000;
+const GRACE_DAYS = 14; // офлайн-токен платной лицензии
+const TRIAL_GRACE_DAYS = 2; // офлайн-льгота триала после endsAt
+
+function isPlaceholder(s) {
+  return !s || typeof s !== 'string' || (s.startsWith('__') && s.endsWith('__'));
+}
+
+/** Сервер лицензий настроен (адрес + публичный ключ), а не плейсхолдеры. */
+function isServerConfigured() {
+  return !isPlaceholder(serverLicense.SERVER_URL) && !isPlaceholder(serverLicense.PUBLIC_KEY_JWK);
+}
+
+/** Сервер триала настроен (адрес Worker), а не плейсхолдер. */
+function isTrialServerConfigured(trialClient) {
+  return !!trialClient && !isPlaceholder(trialClient.TRIAL_WORKER_URL);
+}
+
+// ---------- Кэш отпечатка (считается один раз, переиспользуется) ----------
+let cachedFingerprint = null;
+let fingerprintPromise = null;
+
+async function refreshFingerprint(force) {
+  if (cachedFingerprint && !force) return cachedFingerprint;
+  if (fingerprintPromise && !force) return fingerprintPromise;
+  fingerprintPromise = fingerprint.getFingerprint()
+    .then((fp) => { cachedFingerprint = fp; return fp; })
+    .catch(() => {
+      const weak = { version: 'hwid-v1', fingerprint: '', components: {}, available: 0, weak: true, source: 'unavailable' };
+      cachedFingerprint = weak;
+      return weak;
+    });
+  return fingerprintPromise;
+}
+
+function getCachedFingerprint() { return cachedFingerprint; }
+
+/** Короткий ID ПК для логов/поддержки: первые 12 hex общего хэша. */
+function shortPcId(fp) {
+  const f = fp || cachedFingerprint;
+  return fingerprint.shortId(f ? f.fingerprint : '');
+}
+
+// ---------- Локальная запись лицензии, привязанная к HWID ----------
+function buildLocalLicenseRecord({ key, fingerprint: fp, now }) {
+  const at = new Date(now || Date.now());
+  return {
+    key,
+    status: 'active',
+    hwidComponents: fp.components,
+    hwidHash: fp.fingerprint,
+    hwidVersion: fp.version,
+    activatedAt: at.toISOString(),
+    onlineChecked: false,
+    revokedCheck: 'pending',
+    serverVerified: false,
+    source: 'local-hwid',
+  };
+}
+
+/**
+ * Совпадает ли сохранённая привязка с текущим ПК?
+ * { state: 'match' | 'mismatch' | 'pending' | 'no-binding' }
+ * pending — отпечаток ещё не посчитан (запуск): лицензию НЕ отключаем,
+ * UI помечает проверку как ожидающую, broadcast после кэша пересчитает.
+ */
+function checkLocalBinding(license, currentFp) {
+  if (!license || !license.hwidComponents) return { state: 'no-binding' };
+  if (!currentFp || !currentFp.components || currentFp.available === 0) return { state: 'pending' };
+  const r = fingerprint.matchFingerprints({ components: license.hwidComponents }, currentFp);
+  return r.match
+    ? { state: 'match', matchedCount: r.matchedCount, reason: r.reason }
+    : { state: 'mismatch', matchedCount: r.matchedCount, reason: r.reason };
+}
+
+/**
+ * Миграция старой привязки machineId → HWID. Вызывается на запуске,
+ * только если старый отпечаток совпал с текущим ПК (legacyMatches).
+ * Возвращает новую запись или null (не мигрировать). Поля machineId /
+ * machineIdStable в новой записи НЕТ — MAC/hostname больше не хранятся.
+ */
+function migrateLegacyLicense(license, currentFp, legacyMatches) {
+  if (!license || license.hwidComponents) return null;
+  if (!legacyMatches) return null;
+  if (!currentFp || currentFp.available === 0) return null;
+  const rec = buildLocalLicenseRecord({
+    key: license.key,
+    fingerprint: currentFp,
+    now: Date.parse(license.activatedAt || '') || undefined,
+  });
+  rec.migratedFrom = 'machineId';
+  rec.revokedCheck = license.revokedCheck || 'pending';
+  rec.onlineChecked = !!license.onlineChecked;
+  return rec;
+}
+
+// ---------- Сбросы привязки: 2 за скользящие 12 мес ----------
+function resetsLeft(resetLog, now) {
+  const t = now || Date.now();
+  const recent = (resetLog || []).filter((ts) => {
+    const ms = Date.parse(ts);
+    return Number.isFinite(ms) && t - ms < RESET_WINDOW_MS;
+  });
+  return Math.max(0, RESETS_PER_YEAR - recent.length);
+}
+
+/** Записать сброс (деактивацию). Локально не блокирует: лимит — на сервере. */
+function recordReset(resetLog, now) {
+  const t = now || Date.now();
+  const log = [...(resetLog || []), new Date(t).toISOString()];
+  return { left: resetsLeft(log, t), log };
+}
+
+// ---------- Триал: повторный запуск с того же железа ----------
+/**
+ * storedTrialHwid: { hash, components } из store.trialHwid.
+ * Возвращает решение; 'hardware-changed-keep' и 'same-pc' ОБА означают
+ * «новый триал НЕ начинать, действует исходный endsAt». Локально триал
+ * никогда не перезапускается: сервер (после деплоя) ответит 409.
+ */
+function trialReuseDecision(storedTrialHwid, currentFp) {
+  if (!storedTrialHwid || !storedTrialHwid.hash) return { decision: 'no-binding' };
+  if (!currentFp || currentFp.available === 0) return { decision: 'unknown-keep' };
+  if (storedTrialHwid.hash && currentFp.fingerprint && storedTrialHwid.hash === currentFp.fingerprint) {
+    return { decision: 'same-pc' };
+  }
+  const r = fingerprint.matchFingerprints(
+    { components: storedTrialHwid.components || {} },
+    currentFp,
+  );
+  return r.match ? { decision: 'same-pc' } : { decision: 'hardware-changed-keep' };
+}
+
+// ---------- Активация: когда серверный отказ — fallback на локальную ----------
+const FALLBACK_REASONS = new Set([
+  'server_unreachable', // нет сети / Worker недоступен
+  'server_license_disabled', // флаг выключен (не должно случаться при true)
+  'bad_server_token', // сервер вернул повреждённый токен
+  'not_configured', // SERVER_URL / ключ — плейсхолдеры
+]);
+
+/** Этот отказ сервера — повод для локальной HWID-активации, а не ошибка. */
+function isFallbackReason(reason) { return FALLBACK_REASONS.has(reason); }
+
+/** Жёсткие отказы сервера: fallback ЗАПРЕЩЁН, ключ не активируется. */
+const HARD_DENY_REASONS = new Set([
+  'unknown_key', 'revoked', 'bound_to_other_pc', 'rate_limited',
+  'trial_expired', 'email_verification_required', 'frozen',
+]);
+
+function isHardDenyReason(reason) { return HARD_DENY_REASONS.has(reason); }
+
+// ---------- Офлайн-токен (Ed25519, grace 14 дней) ----------
+function offlineTokenStatus(token, publicKeyJwk) {
+  return serverLicense.verifyOfflineToken(token, publicKeyJwk || serverLicense.PUBLIC_KEY_JWK);
+}
+
+module.exports = {
+  RESETS_PER_YEAR,
+  RESET_WINDOW_MS,
+  GRACE_DAYS,
+  TRIAL_GRACE_DAYS,
+  isPlaceholder,
+  isServerConfigured,
+  isTrialServerConfigured,
+  refreshFingerprint,
+  getCachedFingerprint,
+  shortPcId,
+  buildLocalLicenseRecord,
+  checkLocalBinding,
+  migrateLegacyLicense,
+  resetsLeft,
+  recordReset,
+  trialReuseDecision,
+  isFallbackReason,
+  isHardDenyReason,
+  offlineTokenStatus,
+};
