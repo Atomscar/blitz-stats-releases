@@ -102,9 +102,13 @@ rules:
           - pattern: console.log(...)
           - pattern: console.warn(...)
           - pattern: console.error(...)
-      - paths:
-          include:
-            - "main.js"
-            - "src-build/main.js"
+    # paths — ключ УРОВНЯ ПРАВИЛА, а не элемент patterns: (Semgrep
+    # RuleParseError ронял весь скан, Semgrep #50, 10 Dec 2026).
+    # "main.js" без слеша — basename, ловит и src/main.js в releases-репо,
+    # и src-build/main.js в живом дереве.
+    paths:
+      include:
+        - "main.js"
+        - "src-build/main.js"
     metadata:
       category: best-practice
