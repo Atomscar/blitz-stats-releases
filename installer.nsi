@@ -45,9 +45,14 @@ SetCompressor lzma
 ; the maximum MUI2 allows is used: a tanks picture with the app logo on the
 ; welcome/finish pages (side bitmap 164x314) and a tanks strip with the logo
 ; in the top-right header of every inner page (header bitmap 150x57).
-!define MUI_WELCOMEFINISHPAGE_BITMAP "src/assets/install-welcome.bmp"
+; 2.2.5 build #6: файлы ЕСТЬ в checkout (ls доказал), но Windows makensis
+; 3.13 (Chocolatey) всё равно говорит "no files found" для относительных
+; путей в макросе MUI. Поэтому все пути к файлам здесь — АБСОЛЮТНЫЕ через
+; ${__FILEDIR__} (каталог самого installer.nsi): они не зависят от того,
+; относительно чего makensis резолвит пути. Проверено на Linux makensis 3.11.
+!define MUI_WELCOMEFINISHPAGE_BITMAP "${__FILEDIR__}\src\assets\install-welcome.bmp"
 !define MUI_HEADERIMAGE
-!define MUI_HEADERIMAGE_BITMAP "src/assets/install-header.bmp"
+!define MUI_HEADERIMAGE_BITMAP "${__FILEDIR__}\src\assets\install-header.bmp"
 !define MUI_HEADERIMAGE_BITMAP_NOSTRETCH
 
 Var PrevFound
@@ -125,12 +130,12 @@ FunctionEnd
 
 Section "Install"
   SetOutPath "$INSTDIR"
-  File /r "dist/win-unpacked/*"
+  File /r "${__FILEDIR__}\dist\win-unpacked\*"
   ; Ship the single branded icon file and point every shortcut at it, so the
   ; Desktop / Start Menu shortcuts always show the branded icon, never a
   ; generic one — even if Windows caches the target exe's icon differently.
-  File "src/assets/icon.ico"
-  File "src/tools/refresh-taskbar-icon.ps1"
+  File "${__FILEDIR__}\src\assets\icon.ico"
+  File "${__FILEDIR__}\src\tools\refresh-taskbar-icon.ps1"
   WriteUninstaller "$INSTDIR\Uninstall.exe"
   CreateShortcut "$DESKTOP\${APPNAME}.lnk" "$INSTDIR\${APPNAME}.exe" "" "$INSTDIR\icon.ico" 0
   CreateDirectory "$SMPROGRAMS\${APPNAME}"
