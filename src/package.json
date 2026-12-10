@@ -10,7 +10,8 @@
     "discord-rpc": "^4.0.1",
     "electron-updater": "6.8.11",
     "node-machine-id": "^1.1.12",
-    "systeminformation": "^5.33.33"
+    "systeminformation": "^5.33.33",
+    "tesseract.js": "^7.0.0"
   },
   "devDependencies": {
     "@electron/asar": "^3.4.1",
@@ -32,7 +33,6 @@
       "preload.js",
       "server-snapshots.js",
       "blitzkit-averages.json",
-      "changelog.json",
       "celebrate.js",
       "discord-rpc.js",
       "farm.js",
@@ -74,6 +74,16 @@
       "node_modules/semver/**/*",
       "node_modules/tiny-typed-emitter/**/*",
       "node_modules/universalify/**/*",
+      "node_modules/tesseract.js/**/*",
+      "node_modules/tesseract.js-core/**/*",
+      "rus.traineddata",
+      "eng.traineddata",
+      "node_modules/regenerator-runtime/**/*",
+      "node_modules/is-url/**/*",
+      "node_modules/wasm-feature-detect/**/*",
+      "node_modules/bmp-js/**/*",
+      "node_modules/zlibjs/**/*",
+      "node_modules/node-fetch/**/*",
       "node_modules/@jridgewell/sourcemap-codec/**/*",
       "node_modules/@opentelemetry/api/**/*",
       "node_modules/@oxc-project/types/**/*",
@@ -106,7 +116,10 @@
       "node_modules/sentry/**/*",
       "node_modules/systeminformation/**/*",
       "node_modules/web-vitals/**/*",
-      "node_modules/wrappy/**/*"
+      "node_modules/wrappy/**/*",
+      "LICENSE",
+      "changelog.json",
+      "node_modules/discord-rpc/**/*"
     ],
     "productName": "Blitz Stats",
     "publish": {

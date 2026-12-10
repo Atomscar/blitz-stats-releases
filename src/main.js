@@ -12,7 +12,7 @@
 // a manual download instead. No API key is embedded in this code:
 // live Wargaming data needs a key the user enters once in Settings.
 'use strict';
-const { app, BrowserWindow, ipcMain, dialog, Tray, Menu, nativeImage, shell, screen, safeStorage, crashReporter, session } = require('electron'); // safeStorage — шифрование ключей (dev-security P0)
+const { app, BrowserWindow, ipcMain, dialog, globalShortcut, Tray, Menu, nativeImage, shell, screen, safeStorage, crashReporter, session } = require('electron'); // safeStorage — шифрование ключей (dev-security P0)
 const path = require('path');
 const fs = require('fs');
 const https = require('https');
@@ -21,6 +21,16 @@ const P1Features = require('./renderer/p1-features.js'); // п.304: WN8/проц
 const GameFeatures = require('./game-features.js'); // 2.2.5 (P1): streaks/tilt, карты/режимы из реплеев, hall of fame — общий модуль с сайтом
 const TankSpecs = require('./tank-specs.js'); // 2.2.5 (P1): базовые ТТХ 724 танков из файлов игры 11.22 — Tankopedia-лайт
 const ReplayParser = require('./replay-parser.js'); // 2.2.5 (P1, п.59–60): чистый парсер .wotbreplay (порт wotbreplay-parser, MIT) — карты/режимы/взвод/кредиты только из реплеев
+const DiscordRPC = require('./discord-rpc.js'); // 2.2.5 (№3): Discord Rich Presence — без Client ID честно отключён
+const Hotkeys = require('./hotkeys.js'); // 2.2.5 (№4): горячие клавиши виджета, по умолчанию Ctrl+Shift+B
+const GameDetect = require('./game-detect.js'); // 2.2.5 (№5): автодетект игры, только список процессов
+const OcrScout = require('./ocr-scout.js'); // 2.2.5 (№2): OCR-скаут, движок — tesseract.js (см. ocrEngine ниже)
+const Quests = require('./quests.js'); // 2.2.5 (№13): свои достижения/квесты
+const Trend = require('./trend.js'); // 2.2.5 (№14): тренд формы за 7 дней, минимум 20 боёв
+const TankCompare = require('./tank-compare.js'); // 2.2.5 (№15): сравнение танков лоб в лоб
+const Farm = require('./farm.js'); // 2.2.5 (№24): фарм по опыту; кредиты за бой API не отдаёт
+const TrialClient = require('./trial-client.js'); // 2.2.5: серверный триал (trial-state-machine.js внутри); сервер пока не настроен — честный отказ, локальный триал не тронут
+const BlitzkitAverages = require('./blitzkit-averages.json'); // 2.2.5 (№15): средние BlitzKit для сравнения
 const http = require('http');
 const crypto = require('crypto');
 const ServerSnapshots = require('./server-snapshots.js'); // 2.2.3: серверные снимки периодов (без ключа — только публичная статистика из канала)
@@ -169,7 +179,17 @@ const WG_ACH = 'https://api.worldoftanks.eu/static/2.77.0/wot/encyclopedia/achie
 // WG (проверено: 404), ни на вики, ни в BlitzKit — для них честная ★.
 // Внимание: wikia с этого VM отдаёт 403 даже с UA браузера (дек 2026),
 // поэтому первый адрес (статика WG, 200 почти для всех id) — главный.
-const ACH_IMG_FALLBACK = {
+// 2.2.5: офлайн-ассеты — ACH_IMG_FALLBACK_NET ниже (прежние сетевые
+// URL) превращается в локальный ACH_IMG_FALLBACK: для каждого id сначала
+// локальный файл из assets/offline/achievements/ (wikia -> wikia/<id>.webp,
+// WG -> wg/<имя>.png), сеть — только если локального файла нет.
+function localAchPath(kind, file) {
+  try {
+    const p = path.join(__dirname, 'assets', 'offline', 'achievements', kind, file);
+    return fs.existsSync(p) ? '../assets/offline/achievements/' + kind + '/' + file : null;
+  } catch (e) { return null; }
+}
+const ACH_IMG_FALLBACK_NET = {
   'markOfMastery': 'https://static.wikia.nocookie.net/wot-blitz5232/images/6/61/Ace_Tanker.png/revision/latest',
   'markOfMasteryI': 'https://static.wikia.nocookie.net/wot-blitz5232/images/b/ba/Class_I.png/revision/latest',
   'markOfMasteryII': 'https://static.wikia.nocookie.net/wot-blitz5232/images/d/d6/Class_II.png/revision/latest',
@@ -270,6 +290,17 @@ const ACH_IMG_FALLBACK = {
   'tankExpert7': WG_ACH + 'tankExpert7.png',
   'mechanicEngineer8': WG_ACH + 'mechanicEngineer8.png',
 };
+// 2.2.5: локальный ACH_IMG_FALLBACK из комплектных офлайн-ассетов.
+// Сетевой URL (ACH_IMG_FALLBACK_NET) остаётся вторым фолбэком —
+// renderer пробует его, только если локальный файл не загрузился
+// (data-fb3 -> fbNetImage).
+const ACH_IMG_FALLBACK = {};
+for (const [id, url] of Object.entries(ACH_IMG_FALLBACK_NET)) {
+  let local = null;
+  if (typeof url === 'string' && url.indexOf('static.wikia.nocookie.net') !== -1) local = localAchPath('wikia', id + '.webp');
+  else if (typeof url === 'string' && url.indexOf(WG_ACH) === 0) local = localAchPath('wg', url.slice(WG_ACH.length));
+  ACH_IMG_FALLBACK[id] = local || url;
+}
 // Канал обновлений — GitHub (DIRECT_UPDATE_BASE ниже). Muse-канал
 // удалён полностью (dev-security P0): страница Blitz Stats Updates
 // больше не используется.
@@ -479,7 +510,7 @@ function maybeResetSessionForGameDay() {
 }
 
 const storePath = path.join(app.getPath('userData'), 'store.json');
-let store = { schemaVersion: 1, settings: { apiKey: '', nickname: '', region: 'eu', aiProvider: 'pollinations', aiKey: '', geminiKey: '', ollama: false, betaChannel: false, aiEnabled: true, aiModel: '', refreshIntervalMs: 60000, theme: 'battle', accent: 'orange', uiStyle: 'classic', colorScheme: 'dark', colorblind: false, bgFxVariant: 'off', animatedBg: false, widgetSize: 'medium', widgetOpacity: 0.92, widgetStatsOpacity: 1, widgetStats: { winrate: true, damage: true, battles: true, survival: false }, widgetFontSize: 'medium', widgetAccent: '', widgetBg: 'dark', widgetShowSession: true, widgetShowTank: false, notifyAfterBattle: true, battlePopups: true, confetti: true, soundTheme: 'off', crashReporting: false,
+let store = { schemaVersion: 1, settings: { apiKey: '', nickname: '', region: 'eu', aiProvider: 'pollinations', aiKey: '', geminiKey: '', ollama: false, betaChannel: false, aiEnabled: true, aiModel: '', refreshIntervalMs: 60000, theme: 'battle', accent: 'orange', uiStyle: 'classic', colorScheme: 'dark', colorblind: false, bgFxVariant: 'off', animatedBg: false, widgetSize: 'medium', widgetOpacity: 0.92, widgetStatsOpacity: 1, widgetStats: { winrate: true, damage: true, battles: true, survival: false }, widgetFontSize: 'medium', widgetAccent: '', widgetBg: 'dark', widgetShowSession: true, widgetShowTank: false, notifyAfterBattle: true, battlePopups: true, discordEnabled: false, discordClientId: '', widgetHotkey: 'CommandOrControl+Shift+B', autoDetectGame: true, autoSessionOnGameLaunch: true, speechEnabled: false, speechRate: 1, questsUnlocked: {}, confetti: true, soundTheme: 'off', crashReporting: false,
     widgetScale: 1, widgetLocked: false, widgetRows: null, widgetIcons: false, widgetTiltFree: false, widgetOnboarded: false, widgetAutoPhase: false, widgetDisplay: '', widgetContentProtection: false, widgetDocked: false, autostart: false, closeBehavior: 'tray' }, account: null, career: null, topTanks: [], achievements: null, achMeta: null, achSections: null, session: null, sessionBattles: [], goals: [], widgetView: 'main', widgetPos: null, mode: 'regular', period: 'all', muted: false, lastFetchAt: null, lastUpdateCheckAt: null, lastUpdateCheckMessage: '', updateAvailable: null, updateInstallFailed: false, taskbarIconRefreshedVersion: null, trialStartedAt: null, license: null, tracking: null, battleHistory: [], lastBattle: null, maxBattleDamage: 0, celebrated: {}, masteryByTank: {}, dailyGoals: { targetBattles: 0, targetWinrate: 0 }, dailyBase: null, updateNotifiedVersion: null, lastSeenVersion: null, snapshots: [], lastApiError: null, refreshRetryAt: null, refreshRetryAttempt: 0, lastBattleTime: null, lastBattleTimeCheckedAt: null, lastRefreshSkipped: false, aiAnalysis: null, aiAnalysisError: null, aiSessionAnalysis: null, aiSessionError: null, aiAccountAnalysis: null, aiAccountError: null, aiLastAt: null, recentNicks: [], serverSnapshots: null, lastServerSnapsFetchAt: null, cmpSnapshots: null, customPeriod: null, recentN: 100, encycloInfo: null, averagesCache: null, averagesMeta: null, tankSnapshots: {}, masterySnapshots: {}, watchlist: [], clanStats: null, medalsFull: null, aiCoach: null, replayFeed: [] };
 let storeRestoredFromBak = false; // deep-gap §2.3.1: восстановлено из store.json.bak
 try {
@@ -516,6 +547,11 @@ function migrateStore(s) {
         const def = defaultWidgetRows();
         s.settings.widgetRows = def.map((r) => ({ id: r.id, on: (typeof st[r.id] === 'boolean') ? st[r.id] : r.on, sep: false }));
       }
+    }
+    // 2.2.5: дефолты новых настроек (только если ключа нет — выбор пользователя не затирается).
+    if (s.settings && typeof s.settings === 'object') {
+      const d = { discordEnabled: false, discordClientId: '', widgetHotkey: 'CommandOrControl+Shift+B', autoDetectGame: true, autoSessionOnGameLaunch: true, speechEnabled: false, speechRate: 1, questsUnlocked: {} };
+      for (const k of Object.keys(d)) if (s.settings[k] === undefined) s.settings[k] = d[k];
     }
     // Будущие миграции — сюда же, по порядку версий.
     s.schemaVersion = STORE_SCHEMA_VERSION;
@@ -1078,7 +1114,7 @@ function maybeRefreshTaskbarIconOnVersionChange() {
   } catch (e) { try { logUpdater('taskbar icon refresh on version change failed: ' + (e.message || e)); } catch (e2) { /* ignore */ } }
 }
 
-// ---------- Changelog (2.1.7; с 2.2.6 — отдельный changelog.json, п.99) ----------
+// ---------- Changelog (2.1.7; с 2.2.5 — отдельный changelog.json, п.99) ----------
 // CHANGELOG больше не встроен в main.js: 82+ КБ текста не тащатся в
 // память при каждом запуске, а грузятся лениво — только когда открывается
 // «Что нового» (тот же приём, что changelog.json на сайте, п.99).
@@ -1420,6 +1456,12 @@ const startHidden = process.argv.includes('--hidden');
 // user's 2.1.6 -> 2.1.7 symptom. Setting quitting here makes every quit
 // path (updater, tray, Alt+F4, OS) close the windows for real.
 app.on('before-quit', () => { quitting = true; });
+app.on('will-quit', () => { // 2.2.5: снять хоткеи, остановить вотчер игры и Discord, завершить OCR-движок
+  try { Hotkeys.unregisterAllHotkeys(globalShortcut); } catch (e) {}
+  try { if (gameWatcher) gameWatcher.stop(); } catch (e) {}
+  try { discordPresence.stop(); } catch (e) {}
+  try { if (ocrWorkerPromise) ocrWorkerPromise.then((w) => { try { w.terminate(); } catch (e2) {} }).catch(() => {}); } catch (e) {}
+});
 let lastApiFetch = 0, apiInFlight = false, updateDownloading = false;
 // ---------- How often stats are refreshed (2.1.7, выбор интервала — 2.1.10) ----------
 // Wargaming does NOT publish an exact refresh rate for account statistics
@@ -1955,6 +1997,214 @@ function historyChartData() {
   }
   return { hasData: days.length > 0, days: days.slice(-30), snapshots: list.length };
 }
+
+// ---------- 2.2.5: подключение идей (discord/hotkeys/game-detect/ocr/quests/trend/compare/farm/trial) ----------
+// Все модули — отдельные файлы в src-build/; здесь только wiring к store/IPC/UI.
+// Discord: без Client ID — честный отказ, без падения. OCR: движок tesseract.js
+// (локально, скриншот никуда не уходит). Game-detect: только список процессов.
+let hotkeyStatus = null; // {ok, accelerator} | {ok:false, reason, message} — для настроек
+let gameWatcher = null;
+let ocrWorkerPromise = null; // ленивый tesseract worker (rus+eng)
+
+function questData() {
+  return { career: store.career, topTanks: store.topTanks, sessionBattles: store.sessionBattles, maxBattleDamage: store.maxBattleDamage };
+}
+function checkQuestsAndNotify() {
+  try {
+    const unlocked = store.settings.questsUnlocked || {};
+    const fresh = Quests.newlyUnlocked(questData(), unlocked);
+    if (!fresh.length) return;
+    const all = Quests.evaluateQuests(questData(), unlocked);
+    fresh.forEach((id) => { store.settings.questsUnlocked[id] = new Date().toISOString(); });
+    saveStore();
+    console.log('[quests] unlocked: ' + fresh.join(', '));
+    if (store.settings.battlePopups !== false) {
+      try {
+        const titles = fresh.map((id) => { const q = all.find((x) => x.id === id); return q ? (q.icon + ' ' + q.title) : id; });
+        const { Notification } = require('electron');
+        if (Notification.isSupported()) new Notification({ title: '🏆 Новое достижение Blitz Stats', body: titles.join('\n') }).show();
+      } catch (e) { /* уведомления — best effort */ }
+    }
+  } catch (e) { console.log('[quests] check failed: ' + (e && e.message)); }
+}
+function currentSessionTankName() {
+  try {
+    const sb = store.sessionBattles || [];
+    for (let i = sb.length - 1; i >= 0; i--) if (sb[i] && sb[i].tank) return String(sb[i].tank);
+    if (store.lastBattle && store.lastBattle.tank) return String(store.lastBattle.tank);
+  } catch (e) {}
+  return '';
+}
+const discordPresence = DiscordRPC.createDiscordPresence({
+  log: (m) => { try { console.log(m); } catch (e) {} },
+  getEnabled: () => !!store.settings.discordEnabled,
+  getClientId: () => store.settings.discordClientId || '',
+});
+function updateDiscordPresence() {
+  if (!store.settings.discordEnabled) return;
+  try {
+    const ses = sessionStats();
+    discordPresence.update({ nickname: store.settings.nickname || (store.account && store.account.nickname) || '', tankName: currentSessionTankName(), session: ses, startedAt: store.session && store.session.startedAt });
+  } catch (e) { /* Discord — best effort, не роняет broadcast */ }
+}
+async function restartDiscordPresence() {
+  try { await discordPresence.stop(); } catch (e) {}
+  try { await discordPresence.start(); } catch (e) {}
+}
+function applyWidgetHotkey() {
+  try {
+    const res = Hotkeys.registerHotkeys(globalShortcut, Hotkeys.defaultHotkeyDefs(store.settings, { toggleWidget: () => setWidgetMode(!widgetMode) }));
+    hotkeyStatus = res['toggle-widget'] || null;
+    if (hotkeyStatus && !hotkeyStatus.ok) console.log('[hotkeys] ' + (hotkeyStatus.message || hotkeyStatus.reason));
+  } catch (e) { hotkeyStatus = { ok: false, reason: 'register-failed', message: String(e && e.message || e) }; }
+}
+function startGameWatcher() {
+  if (gameWatcher) return;
+  try {
+    gameWatcher = GameDetect.createGameWatcher({
+      pollMs: 5000,
+      onLaunch: (ev) => {
+        if (!store.settings.autoDetectGame) return;
+        console.log('[game-detect] игра запущена: ' + (ev && ev.processName));
+        if (store.settings.autoSessionOnGameLaunch) { try { const r = startTracking(); if (r && r.catch) r.catch(() => {}); } catch (e) {} }
+      },
+      onExit: (ev) => {
+        if (!store.settings.autoDetectGame) return;
+        try {
+          const ses = sessionStats();
+          console.log('[game-detect] игра закрыта, длилась ' + (ev && ev.durationMin) + ' мин; сессия: ' + ses.battles + ' боёв');
+          if (store.settings.battlePopups !== false) {
+            const { Notification } = require('electron');
+            if (Notification.isSupported()) new Notification({ title: 'Blitz Stats — итоги сессии', body: 'Игра закрыта (' + (ev && ev.durationMin) + ' мин). Сессия: ' + ses.battles + ' боёв, ' + (ses.winrate == null ? '—' : ses.winrate + '% WR') + ', ' + (ses.avgDamage == null ? '—' : ses.avgDamage + ' ср. урона') }).show();
+          }
+        } catch (e) {}
+      },
+      log: (m) => { try { console.log(m); } catch (e) {} },
+    });
+    gameWatcher.start();
+  } catch (e) { console.log('[game-detect] watcher не запустился: ' + (e && e.message)); }
+}
+// OCR-движок (№2): tesseract.js, локально. Один worker на приложение,
+// распознавание по ячейкам геометрии ростера (rectangle — без кропа картинки).
+// 2.2.5: traineddata (rus/eng) лежат РЯДОМ с main.js (в asar — корень app.asar),
+// поэтому langPath — локальный, без CDN, а cacheMethod 'none' — чтобы
+// tesseract не писал кэш traineddata в CWD и не читал его оттуда.
+// gzip:false — наши .traineddata обычные, не .gz (по умолчанию tesseract.js
+// v7 ищет именно .gz и падает с ENOENT). errorHandler — чтобы ошибка
+// загрузки OCR не роняла всё приложение через uncaughtException.
+async function ocrEngine(imagePath, geometry) {
+  const Tesseract = require('tesseract.js');
+  if (!ocrWorkerPromise) {
+    ocrWorkerPromise = (async () => { const w = await Tesseract.createWorker(['rus', 'eng'], undefined, { langPath: __dirname, cacheMethod: 'none', gzip: false, errorHandler: (e) => { try { console.error('[ocr] worker error:', e); } catch (err) {} } }); return w; })().catch((e) => { ocrWorkerPromise = null; throw e; });
+  }
+  const worker = await ocrWorkerPromise;
+  const names = [];
+  for (const row of geometry) {
+    for (const cell of [row.left, row.right]) {
+      const r = await worker.recognize(imagePath, { rectangle: { left: cell.x, top: cell.y, width: cell.w, height: cell.h } });
+      const line = String((r && r.data && r.data.text) || '').split('\n').map((s) => s.trim()).filter(Boolean)[0] || '';
+      names.push(line);
+    }
+  }
+  return { names };
+}
+function pngDimensions(filePath) {
+  try {
+    const buf = fs.readFileSync(filePath);
+    if (buf.length > 24 && buf[0] === 0x89 && buf[1] === 0x50 && buf[2] === 0x4E && buf[3] === 0x47) {
+      return { width: buf.readUInt32BE(16), height: buf.readUInt32BE(20) };
+    }
+  } catch (e) {}
+  return null;
+}
+async function exactNicknameLookup(nick) {
+  const k = requireApiKey(); if (!k.ok) return null;
+  try {
+    const body = await fetchJson('https://' + apiHost(store.settings.region || 'eu') + '/wotb/account/list/?application_id=' + encodeURIComponent(k.key) + '&search=' + encodeURIComponent(nick) + '&type=exact&limit=5', 10000);
+    const d = JSON.parse(body);
+    if (!d || d.status !== 'ok') return null;
+    const list = (d.data || []).filter((p) => String(p.nickname || '').toLowerCase() === String(nick).toLowerCase());
+    return list.length === 1 ? { account_id: list[0].account_id, nickname: list[0].nickname } : null;
+  } catch (e) { return null; }
+}
+async function fetchScoutStats(ids) {
+  const k = requireApiKey(); if (!k.ok) return {};
+  try {
+    const body = await fetchJson('https://' + apiHost(store.settings.region || 'eu') + '/wotb/account/info/?application_id=' + encodeURIComponent(k.key) + '&account_id=' + ids.join(','), 12000);
+    const d = JSON.parse(body);
+    if (!d || d.status !== 'ok' || !d.data) return {};
+    const out = {};
+    ids.forEach((id) => {
+      const info = d.data[id] || d.data[String(id)];
+      const all = info && info.statistics && info.statistics.all;
+      if (all && all.battles) out[id] = { battles: all.battles, winrate: +(100 * (all.wins || 0) / all.battles).toFixed(1), avgDamage: Math.round((all.damage_dealt || 0) / all.battles) };
+    });
+    return out;
+  } catch (e) { return {}; }
+}
+// Скаут боя (№2): OCR -> точные совпадения (account/list type=exact) ->
+// статистика доверенных (account/info). resolveNicknames модуля — синхронный,
+// поэтому карта точных совпадений строится заранее (асинхронно).
+async function scoutBattle(imagePath) {
+  if (!imagePath || typeof imagePath !== 'string') return { ok: false, reason: 'no-image', message: 'Выбери скриншот экрана загрузки боя (PNG/JPG).' };
+  const dims = pngDimensions(imagePath);
+  const width = (dims && dims.width) || 1920, height = (dims && dims.height) || 1080;
+  let ocrOut;
+  try { ocrOut = await ocrEngine(imagePath, OcrScout.rosterGeometry(width, height, false)); }
+  catch (e) { return { ok: false, reason: 'ocr-failed', message: 'OCR не смог прочитать скриншот: ' + (e && e.message || e) }; }
+  const names = (ocrOut && ocrOut.names) || [];
+  if (names.length < 14) return { ok: false, reason: 'bad-geometry', message: 'OCR вернул меньше 14 строк (' + names.length + ') — скриншот не похож на экран загрузки 7×7.' };
+  const byLower = new Map();
+  for (const raw of names) {
+    const clean = OcrScout.cleanNickname(raw);
+    if (!clean || byLower.has(clean.toLowerCase())) continue;
+    const found = await exactNicknameLookup(clean);
+    if (found) byLower.set(clean.toLowerCase(), found);
+  }
+  const resolved = OcrScout.resolveNicknames(names, (nick) => byLower.get(String(nick).toLowerCase()) || null);
+  const trustedIds = resolved.filter((r) => r.status === 'trusted').map((r) => r.accountId);
+  const statsById = trustedIds.length ? await fetchScoutStats(trustedIds) : {};
+  const players = resolved.map((r) => {
+    const st = (r.accountId != null && statsById[r.accountId]) || null;
+    return { team: r.team, row: r.row, nickname: r.nickname, status: r.status, reason: r.reason || null, winrate: st ? st.winrate : null, avgDamage: st ? st.avgDamage : null, battles: st ? st.battles : null };
+  });
+  return { ok: true, players, strength: OcrScout.teamStrength(resolved, statsById), trustedCount: trustedIds.length, totalRows: 14 };
+}
+function perTankStats(tankId) {
+  const t = (store.topTanks || []).find((x) => x && Number(x.tankId) === Number(tankId));
+  if (!t) return null;
+  return { battles: t.battles || 0, wins: t.wins || 0, damage_dealt: t.damageTotal || 0, survived_battles: t.survived || 0, xp: t.xp || 0 };
+}
+function tankNameMap() {
+  const names = {};
+  try { Object.keys(FALLBACK_TANK_META || {}).forEach((id) => { if (FALLBACK_TANK_META[id] && FALLBACK_TANK_META[id].name) names[id] = FALLBACK_TANK_META[id].name; }); } catch (e) {}
+  (store.topTanks || []).forEach((t) => { if (t && t.tankId && t.name) names[String(t.tankId)] = t.name; });
+  return names;
+}
+function farmState() {
+  const perTank = (store.topTanks || []).map((t) => ({ tank_id: t.tankId, battles: t.battles || 0, xp: t.xp || 0, wins: t.wins || 0, damage_dealt: t.damageTotal || 0 }));
+  return { note: Farm.FARM_NOTE, topByXp: Farm.rankFarmTanks(perTank, 20), credits: Farm.creditsPerBattle() };
+}
+function trialDeps() {
+  return {
+    getFingerprint: () => getServerFingerprint(),
+    fetchImpl: globalThis.fetch,
+    storage: {
+      get: (k, def) => (store[k] != null ? store[k] : (def != null ? def : null)),
+      set: (k, v) => { store[k] = v; saveStore(); },
+    },
+  };
+}
+function trialClientStatus() {
+  try {
+    const configured = hwidLicense.isTrialServerConfigured(TrialClient);
+    const st = TrialClient.getStatus(trialDeps());
+    return Object.assign({ configured }, st);
+  } catch (e) {
+    return { configured: false, state: 'NO_TRIAL', proAllowed: false, daysLeft: null, title: 'Пробный период не начат', subtitle: 'Начните бесплатный пробный период на 3 дня или купите Pro сразу.' };
+  }
+}
+
 function getState() {
   // 2.1.10: heal the daily base and take today's snapshot on load, even
   // without a fresh API call — otherwise «Сегодня» and the 7/30-day
@@ -1977,7 +2227,7 @@ function getState() {
   return {
     version: APP_VERSION, schemaVersion: store.schemaVersion || 1, account: store.account || null, career: careerStats(), session: sessionStats(),
     sessionBattles: store.sessionBattles.slice(-30), topTanks: store.topTanks || [], achievements: store.achievements || null, percentiles: computePercentileView(), averagesMeta: store.averagesMeta || null,
-    settings: { nickname: store.settings.nickname, region: store.settings.region, hasApiKey: !!store.settings.apiKey, keyStorage: (store.settings && store.settings.keyStorage) || 'plaintext', hasAiKey: !!((store.settings && store.settings.aiKey) || ''), keyDecryptFailed: !!keyDecryptFailed, theme: store.settings.theme || 'battle', refreshIntervalMs: refreshIntervalMs(), refreshIntervalLabel: refreshIntervalLabel(), accent: store.settings.accent || 'orange', uiStyle: store.settings.uiStyle || 'classic', colorScheme: store.settings.colorScheme || 'dark', colorblind: !!store.settings.colorblind, bgFxVariant: store.settings.bgFxVariant || 'off', animatedBg: !!store.settings.animatedBg, widgetSize: store.settings.widgetSize || 'medium', widgetOpacity: (typeof store.settings.widgetOpacity === 'number') ? store.settings.widgetOpacity : 0.92, widgetStatsOpacity: (typeof store.settings.widgetStatsOpacity === 'number') ? store.settings.widgetStatsOpacity : 1, widgetStats: (store.settings.widgetStats && typeof store.settings.widgetStats === 'object') ? store.settings.widgetStats : { winrate: true, damage: true, battles: true, survival: false }, widgetFontSize: store.settings.widgetFontSize || 'medium', widgetAccent: store.settings.widgetAccent || '', widgetBg: store.settings.widgetBg || 'dark', widgetShowSession: store.settings.widgetShowSession !== false, widgetShowTank: store.settings.widgetShowTank !== false, notifyAfterBattle: store.settings.notifyAfterBattle !== false, battlePopups: store.settings.battlePopups !== false, confetti: store.settings.confetti !== false, soundTheme: store.settings.soundTheme || 'off',
+    settings: { nickname: store.settings.nickname, region: store.settings.region, hasApiKey: !!store.settings.apiKey, keyStorage: (store.settings && store.settings.keyStorage) || 'plaintext', hasAiKey: !!((store.settings && store.settings.aiKey) || ''), keyDecryptFailed: !!keyDecryptFailed, theme: store.settings.theme || 'battle', refreshIntervalMs: refreshIntervalMs(), refreshIntervalLabel: refreshIntervalLabel(), accent: store.settings.accent || 'orange', uiStyle: store.settings.uiStyle || 'classic', colorScheme: store.settings.colorScheme || 'dark', colorblind: !!store.settings.colorblind, bgFxVariant: store.settings.bgFxVariant || 'off', animatedBg: !!store.settings.animatedBg, widgetSize: store.settings.widgetSize || 'medium', widgetOpacity: (typeof store.settings.widgetOpacity === 'number') ? store.settings.widgetOpacity : 0.92, widgetStatsOpacity: (typeof store.settings.widgetStatsOpacity === 'number') ? store.settings.widgetStatsOpacity : 1, widgetStats: (store.settings.widgetStats && typeof store.settings.widgetStats === 'object') ? store.settings.widgetStats : { winrate: true, damage: true, battles: true, survival: false }, widgetFontSize: store.settings.widgetFontSize || 'medium', widgetAccent: store.settings.widgetAccent || '', widgetBg: store.settings.widgetBg || 'dark', widgetShowSession: store.settings.widgetShowSession !== false, widgetShowTank: store.settings.widgetShowTank !== false, notifyAfterBattle: store.settings.notifyAfterBattle !== false, battlePopups: store.settings.battlePopups !== false, discordEnabled: !!store.settings.discordEnabled, discordClientId: store.settings.discordClientId || '', widgetHotkey: store.settings.widgetHotkey || 'CommandOrControl+Shift+B', autoDetectGame: store.settings.autoDetectGame !== false, autoSessionOnGameLaunch: store.settings.autoSessionOnGameLaunch !== false, speechEnabled: !!store.settings.speechEnabled, speechRate: (typeof store.settings.speechRate === 'number') ? store.settings.speechRate : 1, confetti: store.settings.confetti !== false, soundTheme: store.settings.soundTheme || 'off',
       widgetScale: clampWidgetScale(store.settings.widgetScale), widgetLocked: store.settings.widgetLocked === true, widgetRows: normalizeWidgetRows(store.settings.widgetRows), widgetIcons: store.settings.widgetIcons === true, widgetTiltFree: store.settings.widgetTiltFree === true, widgetOnboarded: store.settings.widgetOnboarded === true, widgetAutoPhase: store.settings.widgetAutoPhase === true, widgetDisplay: store.settings.widgetDisplay || '', widgetContentProtection: store.settings.widgetContentProtection === true, widgetDocked: store.settings.widgetDocked === true, autostart: store.settings.autostart === true, closeBehavior: store.settings.closeBehavior || 'tray',
       crashReporting: store.settings.crashReporting === true, crashReportingConfigured: SentryMod.isSentryConfigured(),
       widgetDisplays: (() => { try { return screen.getAllDisplays().map((d) => ({ id: String(d.id), label: d.label || ('Монитор ' + d.id), bounds: d.bounds, workArea: d.workArea })); } catch (e) { return []; } })() },
@@ -2052,11 +2302,17 @@ function getState() {
     streamerUrl: P1Features.streamerEmbedUrl('https://blitz-stats.pages.dev/', {}),
     slogan: P1Features.SLOGAN,
     lestaNote: P1Features.LESTA_NOTE,
-    widgetMode
+    widgetMode,
+    quests: Quests.evaluateQuests(questData(), store.settings.questsUnlocked || {}),
+    trend: Trend.computeTrend({ snapshots: store.snapshots, sessionBattles: store.sessionBattles }),
+    farm: farmState(),
+    trialClient: trialClientStatus(),
+    discord: discordPresence.status(),
+    hotkeyStatus: hotkeyStatus
   };
 }
 let broadcastCount = 0; // 2.2.3: счётчик рассылок состояния (диагностика производительности)
-function broadcast() { broadcastCount++; const s = getState(); if (mainWin && !mainWin.isDestroyed()) mainWin.webContents.send('state', s); if (widgetWin && !widgetWin.isDestroyed() && widgetWin.isVisible()) widgetWin.webContents.send('state', s); refreshTrayMenu(); }
+function broadcast() { broadcastCount++; const s = getState(); if (mainWin && !mainWin.isDestroyed()) mainWin.webContents.send('state', s); if (widgetWin && !widgetWin.isDestroyed() && widgetWin.isVisible()) widgetWin.webContents.send('state', s); refreshTrayMenu(); try { updateDiscordPresence(); } catch (e) {} try { checkQuestsAndNotify(); } catch (e) {} }
 
 // 2.1.11.1 (п.163): глобальный лимитер WG API — не больше 10 запросов
 // в любую секунду (rolling window, все регионы api.wotblitz.*).
@@ -2444,8 +2700,16 @@ function normalizeAchImage(u) {
   // рабочий (как на сайте): версия 2.77.0, путь wot, только big.
   // Энциклопедия отдаёт старую версию (2.1.0) и путь wotb — 404, из-за
   // чего медали показывались звёздочкой ★.
+  // 2.2.5: офлайн — если файл медали есть в комплекте
+  // (assets/offline/achievements/wg/<имя>.png), возвращаем локальный
+  // путь (renderer грузит его из asar без сети); сети — только если
+  // локального файла нет (новые медали из живой энциклопедии).
   const m = v.match(/^https?:\/\/[^/]+\/static\/[^/]+\/wotb?\/encyclopedia\/achievement\/(?:big|small)\/([^/?#]+)$/);
-  if (m) return WG_ACH + m[1];
+  if (m) {
+    const local = localAchPath('wg', m[1]);
+    if (local) return local;
+    return WG_ACH + m[1];
+  }
   if (v.startsWith('//')) return 'https:' + v;
   if (v.startsWith('http://')) return 'https://' + v.slice(7);
   if (v.startsWith('https://')) return v;
@@ -2496,6 +2760,8 @@ async function fetchAchievementsMeta(key, region) {
       if (ni !== m.image || nb !== m.imageBig) { m.image = ni; m.imageBig = nb; fixed = true; }
       const fb = ACH_IMG_FALLBACK[m.id] || null;
       if (m.fbImage !== fb) { m.fbImage = fb; fixed = true; }
+      const fbn = ACH_IMG_FALLBACK_NET[m.id] || null;
+      if (m.fbNetImage !== fbn) { m.fbNetImage = fbn; fixed = true; }
       if (typeof m.name === 'string') { const cn = cleanAchName(m.name); if (cn !== m.name) { m.name = cn; fixed = true; } }
     }
     if (fixed) saveStore();
@@ -2507,7 +2773,7 @@ async function fetchAchievementsMeta(key, region) {
   if (d.status !== 'ok' || !d.data) throw new Error(wgApiErrorMessage(d, 'энциклопедия наград'));
   const raw = Array.isArray(d.data) ? d.data : Object.values(d.data);
   const meta = {};
-  for (const a of raw) { if (a && a.achievement_id) meta[a.achievement_id] = { id: a.achievement_id, name: cleanAchName(a.name || a.achievement_id), description: a.description || '', condition: a.condition || '', image: normalizeAchImage(a.image), imageBig: normalizeAchImage(a.image_big), fbImage: ACH_IMG_FALLBACK[a.achievement_id] || null, section: a.section || 'other', order: (typeof a.order === 'number' ? a.order : 999) }; }
+  for (const a of raw) { if (a && a.achievement_id) meta[a.achievement_id] = { id: a.achievement_id, name: cleanAchName(a.name || a.achievement_id), description: a.description || '', condition: a.condition || '', image: normalizeAchImage(a.image), imageBig: normalizeAchImage(a.image_big), fbImage: ACH_IMG_FALLBACK[a.achievement_id] || null, fbNetImage: ACH_IMG_FALLBACK_NET[a.achievement_id] || null, section: a.section || 'other', order: (typeof a.order === 'number' ? a.order : 999) }; }
   store.achMeta = meta;
   await fetchAchSections(key, region); // 2.2.3: единый путь — было дублирование запроса разделов
   saveStore();
@@ -2534,7 +2800,7 @@ async function loadAchievements(force) {
     const prevAchIds = (store.achievements && Array.isArray(store.achievements.list)) ? store.achievements.list.map((a) => String(a.id)) : [];
     const list = Object.entries(earned).map(([id, count]) => {
       const m = meta[id] || { id, name: id, description: '', condition: '', image: null, imageBig: null, section: 'other', order: 999 };
-      return { id, name: m.name, description: m.description, condition: m.condition, image: m.image, imageBig: m.imageBig, fbImage: m.fbImage || ACH_IMG_FALLBACK[id] || null, section: m.section, order: m.order, count: parseInt(count, 10) || 0, maxSeries: (maxSeries[id] != null ? (parseInt(maxSeries[id], 10) || null) : null) };
+      return { id, name: m.name, description: m.description, condition: m.condition, image: m.image, imageBig: m.imageBig, fbImage: m.fbImage || ACH_IMG_FALLBACK[id] || null, fbNetImage: m.fbNetImage || ACH_IMG_FALLBACK_NET[id] || null, section: m.section, order: m.order, count: parseInt(count, 10) || 0, maxSeries: (maxSeries[id] != null ? (parseInt(maxSeries[id], 10) || null) : null) };
     }).filter((a) => a.count > 0);
     list.sort((a, b) => (secOrder(a.section) - secOrder(b.section)) || (a.order - b.order));
     store.achievements = { accountId: acc.account_id, list, total: list.reduce((sum, a) => sum + a.count, 0), kinds: list.length, sections: secs, fetchedAt: Date.now(), error: null };
@@ -3311,6 +3577,26 @@ async function fetchArrayBufferMain(url, timeoutMs) {
     return await r.arrayBuffer();
   } finally { clearTimeout(t); }
 }
+// 2.2.5: комплектный averages.pb из офлайн-ассетов
+// (assets/offline/data/averages.pb — BlitzKit, та же версия, что и живой
+// запрос). Возвращает averagesMem с from:'bundled' и кладёт расшифровку
+// в store.averagesCache (дальше работает обычный 7-дневный кэш),
+// либо null, если файла нет или он не декодируется.
+function loadBundledAverages(now) {
+  if (!P1Features || !P1Features.decodeAveragesPb) return null;
+  try {
+    const buf = fs.readFileSync(path.join(__dirname, 'assets', 'offline', 'data', 'averages.pb'));
+    const dec = P1Features.decodeAveragesPb(new Uint8Array(buf));
+    if (!dec || !dec.time || !Object.keys(dec.tanks || {}).length) return null;
+    const compact = averagesToCompact(dec);
+    const av = averagesFromCompact({ time: compact.time, data: compact.tanks });
+    averagesMem = { time: dec.time, tanks: (av && av.tanks) || dec.tanks, from: 'bundled', fetchedAt: now };
+    store.averagesCache = { time: compact.time, data: compact.tanks, fetchedAt: now };
+    store.averagesMeta = { time: new Date(dec.time).toISOString(), source: 'BlitzKit averages (bundled)', from: 'bundled', tanks: Object.keys(dec.tanks).length, fetchedAt: new Date(now).toISOString() };
+    saveStore(); broadcast();
+    return averagesMem;
+  } catch (e) { return null; }
+}
 async function loadAverages(force) {
   const now = Date.now();
   if (!force && averagesMem && (now - averagesMem.fetchedAt) < AVERAGES_TTL_MS) return averagesMem;
@@ -3323,6 +3609,16 @@ async function loadAverages(force) {
         const av = averagesFromCompact(raw);
         if (av) { averagesMem = { time: av.time, tanks: av.tanks, from: 'cache', fetchedAt: raw.fetchedAt || now }; return averagesMem; }
       }
+    }
+    // 1.5) комплектный averages.pb (2.2.5, офлайн-ассеты): первый запуск
+    // после установки уже показывает процентили/WN8 без сети. Файл лежит
+    // в asar (assets/offline/data/averages.pb); живой запрос всё равно
+    // обновит кэш при следующей загрузке, когда сеть есть.
+    // force=true — принудительное обновление: комплектный файл не
+    // подменяет живой запрос, он пробуется только после его падения (ниже).
+    if (!force) {
+      const bundled = loadBundledAverages(now);
+      if (bundled) return bundled;
     }
     // 2) живой averages.pb.
     try {
@@ -3338,6 +3634,11 @@ async function loadAverages(force) {
         return averagesMem;
       }
     } catch (e) { /* нет сети — запасной вариант ниже */ }
+    // 2.5) комплектный файл — после падения живого запроса (в т.ч.
+    // при force=true без сети): лучше комплектного эталона, чем
+    // протухшего кэша, нет ничего свежее.
+    const bundledAfterLive = loadBundledAverages(now);
+    if (bundledAfterLive) return bundledAfterLive;
     // 3) протухший кэш — лучше, чем ничего.
     const raw2 = store.averagesCache;
     if (raw2 && raw2.time && raw2.tanks) {
@@ -5420,6 +5721,12 @@ app.whenReady().then(() => {
   applyAutostart(); // widget-v2 p.13: re-assert the login item each launch
   buildAppMenu();
   createMainWindow();
+  // 2.2.5: wiring идей — горячие клавиши, автодетект игры, Discord, триал (фоном, ничего не блокирует запуск).
+  applyWidgetHotkey();
+  startGameWatcher();
+  restartDiscordPresence().catch(() => {});
+  if (hwidLicense.isTrialServerConfigured(TrialClient)) { TrialClient.checkTrial(trialDeps()).then(() => broadcast()).catch(() => {}); }
+  if (process.env.BLITZ_TEST_IDEAS) { runIdeasSelfTest(); }
   buildAppMenu(); // re-apply after the window exists (see buildAppMenu)
   if (process.env.BLITZ_TEST_MENU) {
     setTimeout(() => {
@@ -6021,9 +6328,9 @@ app.whenReady().then(() => {
   if (process.env.BLITZ_TEST_TANK_ICONS) {
     // TEST ONLY (2.1.9): no silhouettes anywhere. (a) a cached tankMeta
     // entry with a small.webp icon (from 2.1.8.7) is repaired to big.webp
-    // on load; (b) tankImg() returns a BlitzKit big URL for a row without
-    // an image but with a tankId; (c) the placeholder tile has no tank
-    // silhouette in it; (d) tankImgErr falls back WG -> big -> tile.
+    // on load; (b) tankImg() returns a LOCAL offline icon for a row without
+    // an image but with a tankId (2.2.5); (c) the placeholder tile has no tank
+    // silhouette in it; (d) tankImgErr falls back WG -> local -> big -> tile.
     setTimeout(async () => {
       const js = async (expr) => { try { return await mainWin.webContents.executeJavaScript(expr); } catch (e) { return 'ERR:' + (e.message || e); } };
       const realFetch = fetchJson;
@@ -6034,7 +6341,7 @@ app.whenReady().then(() => {
       fetchJson = realFetch;
       await js(`window.__errs=[]; window.addEventListener('error', function(e){ window.__errs.push(String(e.message||e.error||e)); }); 'ok'`);
       console.log('[TEST] icons tankImg=', await js(`JSON.stringify({noImg: tankImg({tankId:13185}), withImg: tankImg({tankId:609, image:'http://x/a.png'}), noIdIsTile: tankImg({})===TANK_PLACEHOLDER, placeholderHasTank: TANK_PLACEHOLDER.includes('circle cx'), placeholderHasQ: decodeURIComponent(TANK_PLACEHOLDER.split(',')[1]).includes('>?</text>')})`));
-      console.log('[TEST] icons imgErr=', await js(`(function(){var i=document.createElement('img'); i.dataset.tid='609'; tankImgErr(i); var first=i.src; tankImgErr(i); return JSON.stringify({firstIsBig: first.includes('/icons/big.webp'), secondIsTile: i.src===TANK_PLACEHOLDER});})()`));
+      console.log('[TEST] icons imgErr=', await js(`(function(){var i=document.createElement('img'); i.dataset.tid='609'; tankImgErr(i); var first=i.src; tankImgErr(i); var second=i.src; tankImgErr(i); return JSON.stringify({firstIsLocal: first.includes('assets/offline/tanks/big/609.webp'), secondIsBig: second.includes('/icons/big.webp'), thirdIsTile: i.src===TANK_PLACEHOLDER});})()`));
       console.log('[TEST] icons errs=', await js(`JSON.stringify(window.__errs)`));
       app.quit();
     }, 1500);
@@ -6664,6 +6971,102 @@ app.whenReady().then(() => {
       await sleep(900);
       console.log('[TEST] ach-icons norm=', await js(`JSON.stringify({proto: achImgUrl('//x.com/a.png'), http: achImgUrl('http://x.com/a.png'), abs: achImgUrl('/icons/a.png'), rel: achImgUrl('icons/a.png'), nul: achImgUrl(null), https: achImgUrl('https://x.com/a.png')})`));
       console.log('[TEST] ach-icons dom=', await js(`JSON.stringify((function(){var body=document.getElementById('achBody'); if(!body) return {found:0}; var html=body.innerHTML; var imgs=[...body.querySelectorAll('img')].map(function(i){return (i.getAttribute('src')||'').slice(0,30);}); return {found:1, imgs:imgs, hasFallback: html.includes('🏅') || html.includes('★'), hasWarrior: body.textContent.includes('Воин'), hasDataUri: html.includes('data:image')};})())`));
+      app.quit();
+    }, 2000);
+  }
+  if (process.env.BLITZ_TEST_OFFLINE_ASSETS) {
+    // TEST ONLY (2.2.5): офлайн-ассеты — танки, медали, знаки, фоны,
+    // комплектный averages.pb. Локальные файлы грузятся из asar без
+    // сети; jointVictory/avenger — честная ★; фолбэк-цепочки работают.
+    setTimeout(async () => {
+      const js = async (expr) => { try { return await mainWin.webContents.executeJavaScript(expr); } catch (e) { return 'ERR:' + (e.message || e); } };
+      const jparse = async (expr, fallback) => { const r = await js(expr); try { return JSON.parse(r); } catch (e) { return fallback; } };
+      const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+      const out = {};
+      try {
+      // main-процесс: нормализация и фолбэки.
+      out.main = {
+        normWarrior: normalizeAchImage('http://api.worldoftanks.eu/static/2.1.0/wotb/encyclopedia/achievement/big/warrior.png'),
+        normCamper: normalizeAchImage('https://api.worldoftanks.eu/static/2.77.0/wot/encyclopedia/achievement/big/camper.png'),
+        fbCamper: ACH_IMG_FALLBACK['camper'] || null,
+        fbMastery: ACH_IMG_FALLBACK['markOfMastery'] || null,
+        fbJoint: ACH_IMG_FALLBACK['jointVictory'] || null,
+        fbAvenger: ACH_IMG_FALLBACK['avenger'] || null,
+        localMissing: localAchPath('wg', 'jointVictory.png'),
+      };
+      console.log('[TEST] offline main=', JSON.stringify(out.main));
+      // averages: сбрасываем кэш и память — должен взяться bundled.
+      averagesMem = null; store.averagesCache = null;
+      const av = await loadAverages(false);
+      out.averages = { from: av && av.from, tanks: av ? Object.keys(av.tanks || {}).length : 0 };
+      console.log('[TEST] offline averages=', JSON.stringify(out.averages));
+      store.settings.apiKey = 'FAKEKEY';
+      store.account = { account_id: 596244581, nickname: 'Me', region: 'eu' };
+      store.career = { nickname: 'Me', accountId: 596244581, totalBattles: 100, regularBattles: 100, ratedBattles: 0, ratedWins: 0, tournamentBattles: 0, wins: 60, losses: 40, winrate: 60, avgDamage: 1500, avgXp: 500, hitRate: 80, survival: 45, avgSpotted: 1, damageDealt: 150000, damageReceived: 100000, damageRatio: 1.5, frags: 100, fragsPerBattle: 1, recordDamage: 3000, recordFrags: 5, recordXp: 1500 };
+      store.topTanks = [
+        { tankId: 7169, name: 'ИС-7', nation: 'ussr', tier: 10, type: 'heavyTank', battles: 50, wins: 35, winrate: 70, avgDamage: 2200, mastery: 4 },
+        { tankId: 1, name: 'Т-34', nation: 'ussr', tier: 5, type: 'mediumTank', battles: 40, wins: 22, winrate: 55, avgDamage: 900, mastery: 3 },
+        { tankId: 13185, name: 'Vz. 55', nation: 'czech', tier: 10, type: 'heavyTank', battles: 30, wins: 18, winrate: 60, avgDamage: 2000, mastery: 1 }
+      ];
+      store.achievements = { accountId: 596244581, list: [
+        { id: 'warrior', name: 'Воин', description: '', condition: '', image: normalizeAchImage('http://api.worldoftanks.eu/static/2.1.0/wotb/encyclopedia/achievement/big/warrior.png'), imageBig: normalizeAchImage('http://api.worldoftanks.eu/static/2.1.0/wotb/encyclopedia/achievement/big/warrior.png'), fbImage: ACH_IMG_FALLBACK['warrior'], fbNetImage: ACH_IMG_FALLBACK_NET['warrior'], section: 'battle', order: 1, count: 3, maxSeries: 5 },
+        { id: 'camper', name: 'Снайпер', description: '', condition: '', image: normalizeAchImage('https://api.worldoftanks.eu/static/2.77.0/wot/encyclopedia/achievement/big/camper.png'), imageBig: normalizeAchImage('https://api.worldoftanks.eu/static/2.77.0/wot/encyclopedia/achievement/big/camper.png'), fbImage: ACH_IMG_FALLBACK['camper'], fbNetImage: ACH_IMG_FALLBACK_NET['camper'], section: 'battle', order: 2, count: 1, maxSeries: null },
+        { id: 'jointVictory', name: 'Совместная победа', description: '', condition: '', image: null, imageBig: null, fbImage: null, fbNetImage: null, section: 'battle', order: 3, count: 2, maxSeries: null },
+        { id: 'avenger', name: 'Мститель', description: '', condition: '', image: null, imageBig: null, fbImage: null, fbNetImage: null, section: 'battle', order: 4, count: 1, maxSeries: null }
+      ], total: 7, kinds: 4, sections: { battle: { name: 'Боевые', order: 1 } }, fetchedAt: Date.now(), error: null };
+      store.lastSeenVersion = APP_VERSION;
+      broadcast(); await sleep(1500);
+      // Свежий профиль: авто-модалка «Что нового» блокирует перерисовку
+      // (interactiveUiOpen в renderer) — без её закрытия вид не
+      // переключится с welcome на full и tabMain не появится. На
+      // Windows-смоках профиль уже видел версию, модалки нет.
+      out.modal = await js(`(function(){var b=document.getElementById('btnWnClose')||document.getElementById('btnWnClose2'); if(b){b.click(); return 'closed';} return 'no-modal';})()`);
+      console.log('[TEST] offline modal=', out.modal);
+      await sleep(1500);
+      out.view = await jparse(`JSON.stringify({tabMain: !!document.getElementById('tabMain'), modal: !!document.querySelector('#wnModal .wn-overlay')})`, { tabMain: false, modal: null, err: true });
+      console.log('[TEST] offline view=', JSON.stringify(out.view));
+      await js(`document.getElementById('tabMain') && document.getElementById('tabMain').click();`);
+      await sleep(2500);
+      // Танки: локальные файлы грузятся из asar напрямую (tankImg после
+      // минификации недоступен снаружи — mangle.toplevel, как и другие
+      // топ-level функции; сам код приложения его видит) + картинки
+      // в таблице уже rendered с локальными src.
+      out.tanks = await jparse(`(async function(){
+        var ids=[7169,1,13185];
+        var out={paths:{}, loaded:{}, dom:{}};
+        for (var k=0;k<ids.length;k++){ var id=ids[k]; var p='../assets/offline/tanks/big/'+id+'.webp'; out.paths[id]=p;
+          out.loaded[id]=await new Promise(function(res){ var i=new Image(); i.onload=function(){res(i.naturalWidth>0 && (i.currentSrc||'').indexOf('assets/offline/tanks/big/'+id+'.webp')!==-1);}; i.onerror=function(){res(false);}; i.src=p; });
+        }
+        var domImgs=[...document.querySelectorAll('img[data-tid]')];
+        domImgs.forEach(function(im){ var tid=im.getAttribute('data-tid'); if(!tid) return; out.dom[tid]={src:(im.currentSrc||'').split('/').slice(-2).join('/'), ok: im.complete && im.naturalWidth>0}; });
+        return JSON.stringify(out); })()`, { paths: {}, loaded: {}, dom: {}, err: true });
+      console.log('[TEST] offline tanks=', JSON.stringify(out.tanks));
+      // Знаки классности: локальные иконки в таблице «Техника».
+      out.mastery = await jparse(`JSON.stringify({icons: [...document.querySelectorAll('img.mastery-ic')].map(function(i){return (i.currentSrc||'').split('/').slice(-1)[0];}), loaded: [...document.querySelectorAll('img.mastery-ic')].map(function(i){return i.complete && i.naturalWidth>0;})})`, { icons: [], loaded: [], err: true });
+      console.log('[TEST] offline mastery=', JSON.stringify(out.mastery));
+      // Награды: воин — локальная картинка WG; снайпер — сеть 404, затем
+      // локальная вики; совместная победа и мститель — честная ★.
+      out.ach = await jparse(`JSON.stringify((function(){var b=document.getElementById('achBody'); if(!b) return {found:0};
+        var items={};
+        b.querySelectorAll('.ach-item').forEach(function(el){ var id=el.getAttribute('data-ach-id'); var img=el.querySelector('img'); items[id]= img ? {src:(img.currentSrc||'').split('/').slice(-2).join('/'), ok: img.complete && img.naturalWidth>0} : {star: el.textContent.indexOf('★')!==-1}; });
+        return {found:1, items:items}; })())`, { found: 0, err: true });
+      console.log('[TEST] offline ach=', JSON.stringify(out.ach));
+      // Фоны: все 16 офлайн-тем применяются, CSS ссылается на локальный
+      // файл, и сам файл 4096×4096 реально грузится из asar.
+      const bgResults = {};
+      for (const th of ['metal_plate','rusty_metal','green_metal_rust','corrugated_iron','rusty_corrugated_iron','metal_grate_rusty','brown_mud_02','burned_ground_01','dry_ground_rocks','rocky_terrain','asphalt_01','cracked_concrete','snow_02','sand_01','road_damaged','dark_rock']) {
+        await js(`window.blitz.saveSettings({theme: '${th}'});`);
+        await sleep(350);
+        bgResults[th] = await js(`(async function(){ var p='../assets/offline/backgrounds/${th}_4k.jpg'; var ok=await new Promise(function(res){ var i=new Image(); i.onload=function(){res(i.naturalWidth===4096 && i.naturalHeight===4096);}; i.onerror=function(){res(false);}; i.src=p; }); return JSON.stringify({theme: document.body.dataset.theme, bgHasFile: getComputedStyle(document.body).backgroundImage.indexOf('assets/offline/backgrounds/${th}_4k.jpg') !== -1, img4096: ok}); })()`);
+      }
+      out.bgs = bgResults;
+      console.log('[TEST] offline bgs=', JSON.stringify(bgResults));
+      await js(`window.blitz.saveSettings({theme: 'battle'});`);
+      await sleep(300);
+      // Файл-отчёт: в упакованной сборке console.log вырезается
+      // минификатором (pure_funcs), поэтому результаты пишутся и в файл.
+      } catch (e) { out.error = String((e && e.message) || e); }
+      try { fs.writeFileSync(process.env.BLITZ_TEST_OFFLINE_OUT || '/tmp/blitz-offline-test.json', JSON.stringify(out, null, 2)); } catch (e) {}
       app.quit();
     }, 2000);
   }
@@ -9308,6 +9711,61 @@ ipcMain.handle = (channel, listener) => __origIpcHandle(channel, async (e, ...ar
 });
 function isPlainObj(v) { return !!v && typeof v === 'object' && !Array.isArray(v); }
 ipcMain.handle('get-state', () => getState());
+// 2.2.5: IPC идей — Discord, OCR-скаут, сравнение танков, триал, хоткеи.
+ipcMain.handle('discord-status', () => { const st = discordPresence.status(); return Object.assign({}, st, { setup: DiscordRPC.DISCORD_SETUP }); });
+ipcMain.handle('scout-battle', async (e, imagePath) => scoutBattle(imagePath));
+ipcMain.handle('scout-pick-image', async () => {
+  try {
+    const r = await dialog.showOpenDialog(mainWin, { properties: ['openFile'], filters: [{ name: 'Скриншоты', extensions: ['png', 'jpg', 'jpeg', 'webp'] }] });
+    return (r && !r.canceled && r.filePaths && r.filePaths[0]) ? r.filePaths[0] : null;
+  } catch (e) { return null; }
+});
+ipcMain.handle('compare-tanks', async (e, aId, bId) => {
+  try { return TankCompare.compareTanks(Number(aId), Number(bId), { specs: TankSpecs, averages: BlitzkitAverages, statsA: perTankStats(aId), statsB: perTankStats(bId), names: tankNameMap() }); }
+  catch (e) { return { tankA: { id: aId, name: 'Танк ' + aId, hasSpecs: false }, tankB: { id: bId, name: 'Танк ' + bId, hasSpecs: false }, rows: [], attribution: TankCompare.ATTRIBUTION, error: String(e && e.message || e) }; }
+});
+ipcMain.handle('hotkey-status', () => hotkeyStatus);
+ipcMain.handle('trial-status', () => trialClientStatus());
+ipcMain.handle('trial-check', async () => {
+  if (!hwidLicense.isTrialServerConfigured(TrialClient)) return { ok: false, reason: 'trial-server-not-configured', message: 'Сервер пробного периода пока не настроен — работает локальный пробный период (3 дня с первого запуска).', status: trialClientStatus() };
+  try { const r = await TrialClient.checkTrial(trialDeps()); broadcast(); return Object.assign({ ok: true }, r); }
+  catch (e) { return { ok: false, reason: 'check-failed', message: String(e && e.message || e), status: trialClientStatus() }; }
+});
+ipcMain.handle('trial-start', async (e, email) => {
+  if (!hwidLicense.isTrialServerConfigured(TrialClient)) return { ok: false, reason: 'trial-server-not-configured', message: 'Сервер пробного периода пока не настроен — работает локальный пробный период (3 дня с первого запуска).', status: trialClientStatus() };
+  const em = String(email || '').trim();
+  if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(em)) return { ok: false, reason: 'bad-email', message: 'Проверьте адрес почты.' };
+  try { const r = await TrialClient.startTrial(em, trialDeps()); broadcast(); return Object.assign({ ok: true }, r); }
+  catch (e) { return { ok: false, reason: 'start-failed', message: String(e && e.message || e), status: trialClientStatus() }; }
+});
+// TEST ONLY (2.2.5): BLITZ_TEST_IDEAS=1 — живой прогон wiring идей под xvfb:
+// статус каждого модуля из реального main-процесса, затем выход.
+// BLITZ_TEST_IDEAS_SHOT — путь к PNG 1920x1080 для сквозного OCR-теста.
+async function runIdeasSelfTest() {
+  const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+  const out = (k, v) => { try { console.log('[TEST] ideas ' + k + '=' + JSON.stringify(v)); } catch (e) { console.log('[TEST] ideas ' + k + '=unstringifiable'); } };
+  try {
+    await sleep(2000);
+    out('discord', discordPresence.status());
+    out('hotkey', hotkeyStatus);
+    out('gameWatcher', { started: !!gameWatcher });
+    const s = getState();
+    out('state', { quests: (s.quests || []).length, questsDone: (s.quests || []).filter((q) => q.done).length, trend: s.trend && s.trend.status, farmTop: (s.farm && s.farm.topByXp || []).length, farmCreditsOk: !!(s.farm && s.farm.credits && !s.farm.credits.ok), trialConfigured: !!(s.trialClient && s.trialClient.configured), trialState: s.trialClient && s.trialClient.state, discordConnected: !!(s.discord && s.discord.connected) });
+    const ids = Object.keys((TankSpecs && TankSpecs.tanks) || {}).slice(0, 2).map(Number);
+    if (ids.length === 2) {
+      const r = TankCompare.compareTanks(ids[0], ids[1], { specs: TankSpecs, averages: BlitzkitAverages, statsA: null, statsB: null, names: tankNameMap() });
+      out('compare', { rows: r.rows.length, a: r.tankA.name, b: r.tankB.name });
+    }
+    const shot = process.env.BLITZ_TEST_IDEAS_SHOT;
+    if (shot) {
+      const r = await scoutBattle(shot);
+      out('scout', { ok: r.ok, reason: r.reason || null, trusted: r.trustedCount, players: (r.players || []).length, names: (r.players || []).map((p) => p.nickname) });
+    } else { out('scout', { skipped: 'no-shot' }); }
+    out('done', true);
+  } catch (e) { console.log('[TEST] ideas error=' + (e && e.stack || e)); }
+  setTimeout(() => { try { app.quit(); } catch (e) { try { process.exit(0); } catch (e2) {} } }, 500);
+}
+
 ipcMain.handle('refresh', async (e, force) => refreshStats(!!force));
 ipcMain.handle('search-players', async (e, q, region) => searchPlayers(String(q || '').slice(0, 64), region || store.settings.region || 'eu'));
 ipcMain.handle('search-clans', async (e, q, region) => searchClans(String(q || '').slice(0, 64), region || store.settings.region || 'eu'));
@@ -9444,6 +9902,9 @@ ipcMain.handle('record-battle', (e, b) => {
   store.career.avgDamage = Math.round(store.career.damageDealt / store.career.regularBattles);
   saveStore(); broadcast(); checkGoalCelebrations(); return sessionStats();
 });
+// 2.2.5: офлайн-фоны — значения тем из OFFLINE_BGS в renderer
+// (assets/offline/backgrounds/*_4k.jpg, Poly Haven CC0).
+const OFFLINE_THEME_VALUES = ['metal_plate', 'rusty_metal', 'green_metal_rust', 'corrugated_iron', 'rusty_corrugated_iron', 'metal_grate_rusty', 'brown_mud_02', 'burned_ground_01', 'dry_ground_rocks', 'rocky_terrain', 'asphalt_01', 'cracked_concrete', 'snow_02', 'sand_01', 'road_damaged', 'dark_rock'];
 ipcMain.handle('save-settings', async (e, s) => {
   if (!isPlainObj(s)) return { hasApiKey: !!store.settings.apiKey };
   if (s && typeof s.apiKey === 'string') {
@@ -9468,7 +9929,9 @@ ipcMain.handle('save-settings', async (e, s) => {
   }
   if (s && s.nickname) store.settings.nickname = s.nickname;
   if (s && s.region) store.settings.region = s.region;
-  if (s && typeof s.theme === 'string' && ['battle', 'metal', 'sunset', 'classic'].includes(s.theme)) store.settings.theme = s.theme;
+  // 2.2.5: офлайн-фоны Poly Haven — значения тем из OFFLINE_BGS
+  // в renderer (assets/offline/backgrounds/*_4k.jpg).
+  if (s && typeof s.theme === 'string' && ['battle', 'metal', 'sunset', 'classic'].concat(OFFLINE_THEME_VALUES).includes(s.theme)) store.settings.theme = s.theme;
   if (s && typeof s.aiProvider === 'string' && AI_PROVIDERS[s.aiProvider]) store.settings.aiProvider = s.aiProvider;
   if (s && typeof s.aiKey === 'string') { const nak = s.aiKey.trim(); if (!nak) store.settings.aiKeyEnc = ''; store.settings.aiKey = nak; }
   // 2.2.5 (P1, п.68/178): Gemini-ключ, Ollama, бета-канал.
@@ -9478,6 +9941,14 @@ ipcMain.handle('save-settings', async (e, s) => {
   if (s && typeof s.aiEnabled === 'boolean') store.settings.aiEnabled = s.aiEnabled;
   if (s && typeof s.notifyAfterBattle === 'boolean') store.settings.notifyAfterBattle = s.notifyAfterBattle; // 2.2.3: уведомления после боя
   if (s && typeof s.battlePopups === 'boolean') store.settings.battlePopups = s.battlePopups; // 2.2.3: всплывающие окна после боя (по умолчанию вкл)
+  // 2.2.5: Discord, горячие клавиши, автодетект, озвучка.
+  if (s && typeof s.discordEnabled === 'boolean') store.settings.discordEnabled = s.discordEnabled;
+  if (s && typeof s.discordClientId === 'string') store.settings.discordClientId = s.discordClientId.trim().slice(0, 64);
+  if (s && typeof s.widgetHotkey === 'string' && Hotkeys.isValidAccelerator(s.widgetHotkey)) store.settings.widgetHotkey = Hotkeys.normalizeAccelerator(s.widgetHotkey);
+  if (s && typeof s.autoDetectGame === 'boolean') store.settings.autoDetectGame = s.autoDetectGame;
+  if (s && typeof s.autoSessionOnGameLaunch === 'boolean') store.settings.autoSessionOnGameLaunch = s.autoSessionOnGameLaunch;
+  if (s && typeof s.speechEnabled === 'boolean') store.settings.speechEnabled = s.speechEnabled;
+  if (s && typeof s.speechRate === 'number' && s.speechRate >= 0.5 && s.speechRate <= 2) store.settings.speechRate = s.speechRate;
   if (s && typeof s.confetti === 'boolean') store.settings.confetti = s.confetti; // 2.2.5: конфетти (по умолчанию вкл)
   if (s && typeof s.soundTheme === 'string' && ['off', 'classic', 'soft', 'arcade'].includes(s.soundTheme)) store.settings.soundTheme = s.soundTheme; // 2.2.3: тема звуков (по умолчанию выкл)
   if (s && typeof s.crashReporting === 'boolean') { store.settings.crashReporting = s.crashReporting; SentryMod.applyCrashReportingPref(s.crashReporting, APP_VERSION); } // Sentry: opt-in, по умолчанию выкл (см. sentry-init.js)
@@ -9519,7 +9990,7 @@ ipcMain.handle('save-settings', async (e, s) => {
   // Electron 45: шифрование ключей асинхронно — пересчитать кэш
   // шифртекстов ДО saveStore(), иначе на диск уйдёт старый blob.
   await refreshKeyEncs();
-  saveStore(); broadcast(); return { hasApiKey: !!store.settings.apiKey };
+  saveStore(); broadcast(); applyWidgetHotkey(); restartDiscordPresence().catch(() => {}); return { hasApiKey: !!store.settings.apiKey };
 });
 ipcMain.handle('request-ai-analysis', async (e, battleId, force) => requestAiAnalysis(battleId, !!force));
 ipcMain.handle('request-ai-session-analysis', async (e, force) => requestAiSessionAnalysis(!!force));
