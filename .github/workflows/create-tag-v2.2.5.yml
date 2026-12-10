@@ -1,0 +1,20 @@
+# One-off helper: create the v2.2.5 git tag (the draft-release form does NOT
+# create the tag until publish, and the build gate needs the tag to exist).
+# Delete this file right after the tag is verified — it is not part of 2.2.5.
+name: Create tag v2.2.5 (one-off)
+on:
+  workflow_dispatch:
+permissions:
+  contents: write
+jobs:
+  tag:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Create and push tag v2.2.5
+        run: |
+          git config user.name "Atomscar"
+          git config user.email "atomscar1@gmail.com"
+          git tag v2.2.5
+          git push origin v2.2.5
+          git ls-remote --tags origin | grep "refs/tags/v2.2.5"
