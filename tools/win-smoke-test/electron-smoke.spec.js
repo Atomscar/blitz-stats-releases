@@ -55,62 +55,141 @@ const OFFLINE = process.env.BLITZ_SMOKE_OFFLINE === '1';
 
 // Официальная карьера основного аккаунта (та же, что в e2e-хелперах).
 const SEEDED_CAREER = {
-  nickname: 'KoJlu6pu_B_qpoKyce_', accountId: 596244581,
-  totalBattles: 36102, regularBattles: 29209, ratedBattles: 6893,
-  ratedWins: 4000, ratedWinrate: 58.03, ratedAvgDamage: 1741,
-  ratedLosses: 2893, ratedDamageDealt: 12000000, ratedMmRating: 1234,
-  tournamentBattles: 2969, wins: 18095, losses: 11114, winrate: 61.95,
-  avgDamage: 1841, avgXp: 685, battleTime: null, avgBattleTime: null,
-  updatedAt: Date.now(), hitRate: 83.86, survival: 45.05, avgSpotted: 0.17,
-  damageDealt: 53770000, damageReceived: 40000000, damageRatio: 1.34,
-  destructionRatio: 1.87, frags: 30000, deaths: 16051,
-  survived: 13158, hits: 100632, shots: 120000, xp: 20000000,
-  fragsPerBattle: 1.03, recordDamage: null, recordFrags: null, recordXp: null,
-  wins365: null, battles365: null, winrate365: null,
+  nickname: 'KoJlu6pu_B_qpoKyce_',
+  accountId: 596244581,
+  totalBattles: 36102,
+  regularBattles: 29209,
+  ratedBattles: 6893,
+  ratedWins: 4000,
+  ratedWinrate: 58.03,
+  ratedAvgDamage: 1741,
+  ratedLosses: 2893,
+  ratedDamageDealt: 12000000,
+  ratedMmRating: 1234,
+  tournamentBattles: 2969,
+  wins: 18095,
+  losses: 11114,
+  winrate: 61.95,
+  avgDamage: 1841,
+  avgXp: 685,
+  battleTime: null,
+  avgBattleTime: null,
+  updatedAt: Date.now(),
+  hitRate: 83.86,
+  survival: 45.05,
+  avgSpotted: 0.17,
+  damageDealt: 53770000,
+  damageReceived: 40000000,
+  damageRatio: 1.34,
+  destructionRatio: 1.87,
+  frags: 30000,
+  deaths: 16051,
+  survived: 13158,
+  hits: 100632,
+  shots: 120000,
+  xp: 20000000,
+  fragsPerBattle: 1.03,
+  recordDamage: null,
+  recordFrags: null,
+  recordXp: null,
+  wins365: null,
+  battles365: null,
+  winrate365: null,
   sourceLabel: 'Живые данные Wargaming API',
 };
 
 function seededStore(over = {}) {
   const base = {
     settings: {
-      apiKey: '', nickname: '', region: 'eu', aiProvider: 'pollinations',
-      aiKey: '', aiEnabled: true, aiModel: '', refreshIntervalMs: 0, // 0 = вручную: автообновление не дёргает сеть
-      theme: 'battle', accent: 'orange', uiStyle: 'classic', colorScheme: 'dark',
-      bgFxVariant: 'off', animatedBg: false, widgetSize: 'medium',
-      widgetOpacity: 0.92, widgetStatsOpacity: 1,
+      apiKey: '',
+      nickname: '',
+      region: 'eu',
+      aiProvider: 'pollinations',
+      aiKey: '',
+      aiEnabled: true,
+      aiModel: '',
+      refreshIntervalMs: 0, // 0 = вручную: автообновление не дёргает сеть
+      theme: 'battle',
+      accent: 'orange',
+      uiStyle: 'classic',
+      colorScheme: 'dark',
+      bgFxVariant: 'off',
+      animatedBg: false,
+      widgetSize: 'medium',
+      widgetOpacity: 0.92,
+      widgetStatsOpacity: 1,
       widgetStats: { winrate: true, damage: true, battles: true, survival: false },
       widgetOnboarded: true, // E2E тестирует плашку, а не first-run wizard виджета
-      widgetFontSize: 'medium', widgetAccent: '', widgetBg: 'dark',
-      widgetShowSession: true, widgetShowTank: false, notifyAfterBattle: true,
-      battlePopups: false, soundTheme: 'off',
+      widgetFontSize: 'medium',
+      widgetAccent: '',
+      widgetBg: 'dark',
+      widgetShowSession: true,
+      widgetShowTank: false,
+      notifyAfterBattle: true,
+      battlePopups: false,
+      soundTheme: 'off',
     },
     account: { account_id: 596244581, nickname: 'KoJlu6pu_B_qpoKyce_', region: 'eu' },
     career: { ...SEEDED_CAREER },
-    topTanks: [], achievements: null, achMeta: null, achSections: null,
+    topTanks: [],
+    achievements: null,
+    achMeta: null,
+    achSections: null,
     session: {
-      startedAt: new Date().toISOString(), baseBattles: 29209,
-      baseDamage: 53770000, baseWins: 18095, battles: 0, damage: 0, wins: 0,
+      startedAt: new Date().toISOString(),
+      baseBattles: 29209,
+      baseDamage: 53770000,
+      baseWins: 18095,
+      battles: 0,
+      damage: 0,
+      wins: 0,
     },
-    sessionBattles: [], goals: [], widgetView: 'main', widgetPos: null,
-    mode: 'regular', period: 'all', muted: false, lastFetchAt: null,
+    sessionBattles: [],
+    goals: [],
+    widgetView: 'main',
+    widgetPos: null,
+    mode: 'regular',
+    period: 'all',
+    muted: false,
+    lastFetchAt: null,
     lastUpdateCheckAt: new Date().toISOString(), // чтобы не дёргать канал обновлений при старте
-    lastUpdateCheckMessage: '', updateAvailable: null, updateInstallFailed: false,
-    taskbarIconRefreshedVersion: null, trialStartedAt: new Date().toISOString(),
-    license: null, tracking: null, battleHistory: [], lastBattle: null,
-    maxBattleDamage: 0, dailyGoals: { targetBattles: 0, targetWinrate: 0 },
-    dailyBase: null, updateNotifiedVersion: null,
+    lastUpdateCheckMessage: '',
+    updateAvailable: null,
+    updateInstallFailed: false,
+    taskbarIconRefreshedVersion: null,
+    trialStartedAt: new Date().toISOString(),
+    license: null,
+    tracking: null,
+    battleHistory: [],
+    lastBattle: null,
+    maxBattleDamage: 0,
+    dailyGoals: { targetBattles: 0, targetWinrate: 0 },
+    dailyBase: null,
+    updateNotifiedVersion: null,
     // lastSeenVersion = тестируемая версия: иначе модалка «Что нового»
     // открывается при каждом запуске и перехватывает клики (падение
     // тестов вкладок и fake-key против dev-дерева 2.2.5 — в сиде было
     // захардкожено '2.2.4'). EXPECTED_VERSION задаётся окружением.
     lastSeenVersion: EXPECTED_VERSION || '2.2.4',
-    snapshots: [], lastApiError: null, refreshRetryAt: null,
-    aiAnalysis: null, aiAnalysisError: null, aiSessionAnalysis: null,
-    aiSessionError: null, aiAccountAnalysis: null, aiAccountError: null,
-    aiLastAt: null, recentNicks: [], serverSnapshots: null,
-    lastServerSnapsFetchAt: null, cmpSnapshots: null,
+    snapshots: [],
+    lastApiError: null,
+    refreshRetryAt: null,
+    aiAnalysis: null,
+    aiAnalysisError: null,
+    aiSessionAnalysis: null,
+    aiSessionError: null,
+    aiAccountAnalysis: null,
+    aiAccountError: null,
+    aiLastAt: null,
+    recentNicks: [],
+    serverSnapshots: null,
+    lastServerSnapsFetchAt: null,
+    cmpSnapshots: null,
   };
-  if (over.settings) { base.settings = { ...base.settings, ...over.settings }; delete over.settings; }
+  if (over.settings) {
+    base.settings = { ...base.settings, ...over.settings };
+    delete over.settings;
+  }
   return { ...base, ...over };
 }
 
@@ -123,7 +202,8 @@ function seededStore(over = {}) {
 // тест падает с понятной ошибкой, а не проверяет не тот экран.
 function userDataDirFor(home) {
   if (process.platform === 'win32') return path.join(home, 'AppData', 'Roaming', 'Blitz Stats');
-  if (process.platform === 'darwin') return path.join(home, 'Library', 'Application Support', 'Blitz Stats');
+  if (process.platform === 'darwin')
+    return path.join(home, 'Library', 'Application Support', 'Blitz Stats');
   return path.join(home, '.config', 'blitz-stats');
 }
 
@@ -133,8 +213,9 @@ async function launchApp(opts = {}) {
   const executablePath = PACKAGED_EXE || ELECTRON_BIN;
   if (!fs.existsSync(executablePath)) {
     throw new Error(
-      'Electron/.exe не найден: ' + executablePath +
-      ' (BLITZ_ELECTRON_BIN / BLITZ_EXE или каталог src-build рядом)',
+      'Electron/.exe не найден: ' +
+        executablePath +
+        ' (BLITZ_ELECTRON_BIN / BLITZ_EXE или каталог src-build рядом)',
     );
   }
   if (opts.seed !== null && opts.seed !== undefined) {
@@ -159,12 +240,17 @@ async function launchApp(opts = {}) {
   await dismissWhatsNew(mainPage);
   if (opts.seed && opts.seed.account) {
     const nick = await mainPage.evaluate(() =>
-      window.blitz.getState().then((s) => (s.account ? s.account.nickname : null)));
+      window.blitz.getState().then((s) => (s.account ? s.account.nickname : null)),
+    );
     if (nick !== opts.seed.account.nickname) {
       throw new Error(
-        'Сид не подхватился: getState().account = ' + nick +
-        ', ожидался ' + opts.seed.account.nickname +
-        ' (userData ' + userDataDir + ')',
+        'Сид не подхватился: getState().account = ' +
+          nick +
+          ', ожидался ' +
+          opts.seed.account.nickname +
+          ' (userData ' +
+          userDataDir +
+          ')',
       );
     }
   }
@@ -172,9 +258,21 @@ async function launchApp(opts = {}) {
 }
 
 async function closeApp(ctx) {
-  try { await ctx.app.close(); } catch (e) { /* уже закрыто */ }
-  try { fs.rmSync(ctx.home, { recursive: true, force: true }); } catch (e) { /* tmp */ }
-  try { fs.rmSync(ctx.userDataDir, { recursive: true, force: true }); } catch (e) { /* tmp */ }
+  try {
+    await ctx.app.close();
+  } catch (e) {
+    /* уже закрыто */
+  }
+  try {
+    fs.rmSync(ctx.home, { recursive: true, force: true });
+  } catch (e) {
+    /* tmp */
+  }
+  try {
+    fs.rmSync(ctx.userDataDir, { recursive: true, force: true });
+  } catch (e) {
+    /* tmp */
+  }
 }
 
 async function dismissWhatsNew(page) {
@@ -184,8 +282,13 @@ async function dismissWhatsNew(page) {
   // заканчивается до его появления (падение теста настроек на seed:null:
   // модалка появлялась после dismiss и перехватывала клики).
   try {
-    await page.locator('#tabSession, #inNick').first().waitFor({ state: 'visible', timeout: 30000 });
-  } catch (e) { /* рендер не дождались — пробуем дальше как есть */ }
+    await page
+      .locator('#tabSession, #inNick')
+      .first()
+      .waitFor({ state: 'visible', timeout: 30000 });
+  } catch (e) {
+    /* рендер не дождались — пробуем дальше как есть */
+  }
   // Проверять состояние (whatsNew.show) НЕЛЬЗЯ: при создании модалки
   // рендерер сразу вызывает markWhatsNewSeen(), и getState уже отдаёт
   // show=false, хотя модалка ещё открыта на экране. Только DOM: если
@@ -197,7 +300,9 @@ async function dismissWhatsNew(page) {
         await page.locator('#btnWnClose').click({ timeout: 3000 });
         await overlay.waitFor({ state: 'detached', timeout: 8000 });
         return true;
-      } catch (e) { /* повторная попытка на следующем круге */ }
+      } catch (e) {
+        /* повторная попытка на следующем круге */
+      }
     }
     await page.waitForTimeout(1000);
   }
@@ -255,12 +360,16 @@ test.describe('smoke установленного .exe: главное окно'
       await expect(sel).toBeVisible();
       await sel.selectOption('5000');
       await expect
-        .poll(() => page.evaluate(() => window.blitz.getState().then((s) => s.settings.refreshIntervalMs)))
+        .poll(() =>
+          page.evaluate(() => window.blitz.getState().then((s) => s.settings.refreshIntervalMs)),
+        )
         .toBe(5000);
       // Вернуть «вручную», чтобы автообновление не дёргало сеть дальше.
       await page.evaluate(() => window.blitz.saveSettings({ refreshIntervalMs: 0 }));
       await expect
-        .poll(() => page.evaluate(() => window.blitz.getState().then((s) => s.settings.refreshIntervalMs)))
+        .poll(() =>
+          page.evaluate(() => window.blitz.getState().then((s) => s.settings.refreshIntervalMs)),
+        )
         .toBe(0);
     } finally {
       await closeApp(ctx);
@@ -286,7 +395,8 @@ test.describe('smoke установленного .exe: главное окно'
       const mainWins = await ctx.app.evaluate(async ({ BrowserWindow }) =>
         BrowserWindow.getAllWindows()
           .filter((w) => w.getBounds().width >= 1000)
-          .map((w) => ({ visible: w.isVisible() })));
+          .map((w) => ({ visible: w.isVisible() })),
+      );
       expect(mainWins).toHaveLength(1);
       expect(mainWins[0].visible).toBe(true);
     } finally {
@@ -320,11 +430,14 @@ test.describe('smoke установленного .exe: главное окно'
             title: w.getTitle(),
             visible: w.isVisible(),
             bounds: w.getBounds(),
-          })));
+          })),
+        );
       await expect.poll(async () => (await winStates()).length).toBe(2);
       // Виджет появляется не мгновенно: на медленных раннерах Windows
       // окно создаётся дольше 5 с (таймаут по умолчанию) — 15 с.
-      await expect.poll(async () => (await winStates()).filter((w) => w.visible).length, { timeout: 15000 }).toBe(1);
+      await expect
+        .poll(async () => (await winStates()).filter((w) => w.visible).length, { timeout: 15000 })
+        .toBe(1);
       // Гонка: BrowserWindow уже существует (полл выше видит 2 окна),
       // а его CDP-цель ещё не подключена — app.windows() может вернуть
       // только главное окно, и widget окажется undefined (TypeError на
@@ -346,16 +459,19 @@ test.describe('smoke установленного .exe: главное окно'
       // (main.visible остаётся false). .w-item — всегда не-кнопка.
       await widget.locator('.w-item').first().dblclick();
       await expect
-        .poll(async () => {
-          const states = await winStates();
-          // Главное окно — по размеру (1120×780), НЕ по заголовку: после
-          // загрузки страницы <title> «Blitz Stats» стоит у обоих окон
-          // (в 2.2.5 виджет ставит свой заголовок, но на 2.2.4 его нет),
-          // а find по заголовку возвращает первое окно в списке, порядок
-          // которого зависит от платформы/фокуса — это и роняло тест.
-          const main = states.find((w) => w.bounds && w.bounds.width >= 1000);
-          return main ? main.visible : false;
-        }, { timeout: 15000 })
+        .poll(
+          async () => {
+            const states = await winStates();
+            // Главное окно — по размеру (1120×780), НЕ по заголовку: после
+            // загрузки страницы <title> «Blitz Stats» стоит у обоих окон
+            // (в 2.2.5 виджет ставит свой заголовок, но на 2.2.4 его нет),
+            // а find по заголовку возвращает первое окно в списке, порядок
+            // которого зависит от платформы/фокуса — это и роняло тест.
+            const main = states.find((w) => w.bounds && w.bounds.width >= 1000);
+            return main ? main.visible : false;
+          },
+          { timeout: 15000 },
+        )
         .toBe(true);
       await expect(page.locator('#tabSession')).toBeVisible();
     } finally {
@@ -390,9 +506,15 @@ test.describe('smoke установленного .exe: ключ и сеть', (
       let sawError = false;
       for (let i = 0; i < 30; i++) {
         const s = await page.evaluate(() => window.blitz.getState());
-        if (s.lastApiError) { sawError = true; break; }
+        if (s.lastApiError) {
+          sawError = true;
+          break;
+        }
         const notice = await page.locator('text=Последняя ошибка обновления').count();
-        if (notice > 0) { sawError = true; break; }
+        if (notice > 0) {
+          sawError = true;
+          break;
+        }
         await page.waitForTimeout(2000);
       }
       expect(sawError).toBe(true);
@@ -404,7 +526,10 @@ test.describe('smoke установленного .exe: ключ и сеть', (
   });
 
   test('offline: при недоступном API приложение не виснет', async () => {
-    test.skip(!OFFLINE, 'только при BLITZ_SMOKE_OFFLINE=1 (workflow блокирует сеть firewall-правилом)');
+    test.skip(
+      !OFFLINE,
+      'только при BLITZ_SMOKE_OFFLINE=1 (workflow блокирует сеть firewall-правилом)',
+    );
     test.setTimeout(120_000);
     const seed = seededStore();
     seed.settings.apiKey = 'FAKEKEY-INVALID-0000';
@@ -420,8 +545,14 @@ test.describe('smoke установленного .exe: ключ и сеть', (
       for (let i = 0; i < 30; i++) {
         const t0 = Date.now();
         const s = await page.evaluate(() => window.blitz.getState());
-        if (Date.now() - t0 > 10000) { responsive = false; break; }
-        if (s.lastApiError) { sawError = true; break; }
+        if (Date.now() - t0 > 10000) {
+          responsive = false;
+          break;
+        }
+        if (s.lastApiError) {
+          sawError = true;
+          break;
+        }
         await page.waitForTimeout(2000);
       }
       expect(responsive).toBe(true);

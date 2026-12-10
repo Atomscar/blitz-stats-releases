@@ -47,7 +47,11 @@ const T0 = Date.now();
 function step(msg) {
   const line = `[${((Date.now() - T0) / 1000).toFixed(1)}s] ${msg}`;
   console.log('[WIN-SMOKE] ' + line);
-  try { fs.appendFileSync(LOG_FILE, line + '\n'); } catch (e) { /* лог не критичен */ }
+  try {
+    fs.appendFileSync(LOG_FILE, line + '\n');
+  } catch (e) {
+    /* лог не критичен */
+  }
 }
 
 // Хук отрабатывает 18 комбинаций за ~40-60 с на Linux и дольше на
@@ -79,8 +83,15 @@ const TOTAL_WAIT_MS = Number(process.env.BLITZ_TOTAL_WAIT_MS || 180000);
       env: { ...process.env, BLITZ_TEST_WIDGET_EMPTY: '1' },
     });
     const child = app.process();
-    if (child && child.stdout) child.stdout.on('data', (d) => { buf += d.toString(); process.stdout.write(d); });
-    if (child && child.stderr) child.stderr.on('data', (d) => { process.stderr.write(d); });
+    if (child && child.stdout)
+      child.stdout.on('data', (d) => {
+        buf += d.toString();
+        process.stdout.write(d);
+      });
+    if (child && child.stderr)
+      child.stderr.on('data', (d) => {
+        process.stderr.write(d);
+      });
 
     // 1) Приложение реально стартовало? Первое окно должно появиться
     // (ready-to-show): 30 с, дальше — диагностика, а не молчание.
@@ -89,8 +100,15 @@ const TOTAL_WAIT_MS = Number(process.env.BLITZ_TOTAL_WAIT_MS || 180000);
       step('main window appeared (title=' + (await win.title().catch(() => '?')) + ')');
     } catch (e) {
       reason = 'no-window';
-      step('FAIL: no window in 30s (app did not start?): ' + (e && e.message || e));
-      try { fs.writeFileSync(path.join(OUT, 'widget-empty-results.json'), JSON.stringify({ exe: EXE, reason, combos: 0, expectedCombos: 18 }, null, 2)); } catch (e2) { /* ignore */ }
+      step('FAIL: no window in 30s (app did not start?): ' + ((e && e.message) || e));
+      try {
+        fs.writeFileSync(
+          path.join(OUT, 'widget-empty-results.json'),
+          JSON.stringify({ exe: EXE, reason, combos: 0, expectedCombos: 18 }, null, 2),
+        );
+      } catch (e2) {
+        /* ignore */
+      }
       process.exitCode = 1;
       return;
     }
@@ -101,7 +119,11 @@ const TOTAL_WAIT_MS = Number(process.env.BLITZ_TOTAL_WAIT_MS || 180000);
       for (const line of buf.split(/\r?\n/)) {
         const m = line.match(/\[EMPTY\] (\S+)\/(\S+)\/(\S+) (\{.*\})/);
         if (m) {
-          try { out.push({ size: m[1], font: m[2], view: m[3], ...JSON.parse(m[4]) }); } catch (e) { /* bad json */ }
+          try {
+            out.push({ size: m[1], font: m[2], view: m[3], ...JSON.parse(m[4]) });
+          } catch (e) {
+            /* bad json */
+          }
         }
       }
       return out;
@@ -120,18 +142,38 @@ const TOTAL_WAIT_MS = Number(process.env.BLITZ_TOTAL_WAIT_MS || 180000);
       if (results.length >= 18) break;
       if (!hookSeen && Date.now() - startedAt > HOOK_WAIT_MS) {
         reason = 'hook-missing';
-        step('FAIL: no [EMPTY] output in ' + Math.round((Date.now() - startedAt) / 1000) + 's — '
-          + 'hook BLITZ_TEST_WIDGET_EMPTY is NOT in this build (2.2.3 has no such hook; need 2.2.4+). '
-          + 'App is running normally and will never quit by itself.');
-        try { fs.writeFileSync(path.join(OUT, 'widget-empty-results.json'), JSON.stringify({ exe: EXE, reason, combos: results.length, expectedCombos: 18 }, null, 2)); } catch (e2) { /* ignore */ }
+        step(
+          'FAIL: no [EMPTY] output in ' +
+            Math.round((Date.now() - startedAt) / 1000) +
+            's — ' +
+            'hook BLITZ_TEST_WIDGET_EMPTY is NOT in this build (2.2.3 has no such hook; need 2.2.4+). ' +
+            'App is running normally and will never quit by itself.',
+        );
+        try {
+          fs.writeFileSync(
+            path.join(OUT, 'widget-empty-results.json'),
+            JSON.stringify(
+              { exe: EXE, reason, combos: results.length, expectedCombos: 18 },
+              null,
+              2,
+            ),
+          );
+        } catch (e2) {
+          /* ignore */
+        }
         process.exitCode = 1;
         return;
       }
       // Приложение закрылось само раньше времени — дальше ждать нечего.
       try {
-        const wins = await Promise.race([app.windows(), new Promise((r) => setTimeout(() => r(null), 1000))]);
+        const wins = await Promise.race([
+          app.windows(),
+          new Promise((r) => setTimeout(() => r(null), 1000)),
+        ]);
         if (wins && wins.length === 0) break;
-      } catch (e) { break; }
+      } catch (e) {
+        break;
+      }
     }
     results = parse();
     step('hook finished: combos=' + results.length + '/18 hookSeen=' + hookSeen);
@@ -141,7 +183,13 @@ const TOTAL_WAIT_MS = Number(process.env.BLITZ_TOTAL_WAIT_MS || 180000);
       // поэтому к этому месту процесс может быть УЖЕ закрыт — тогда
       // waitForEvent('close') никогда не сработает (гонка). Сначала
       // проверяем exitCode процесса, и только потом ждём событие.
-      const proc = (() => { try { return app.process(); } catch (e) { return null; } })();
+      const proc = (() => {
+        try {
+          return app.process();
+        } catch (e) {
+          return null;
+        }
+      })();
       if (proc === null) {
         // app.process() бросает исключение, когда приложение уже закрыто
         // (внутреннее соединение Playwright разорвано) — значит, оно
@@ -154,15 +202,23 @@ const TOTAL_WAIT_MS = Number(process.env.BLITZ_TOTAL_WAIT_MS || 180000);
       } else {
         try {
           await Promise.race([
-            app.waitForEvent('close', { timeout: 30000 }).then(() => { exited = true; }),
+            app.waitForEvent('close', { timeout: 30000 }).then(() => {
+              exited = true;
+            }),
             new Promise((r) => setTimeout(r, 30000)),
           ]);
-        } catch (e) { /* keep exited=false */ }
+        } catch (e) {
+          /* keep exited=false */
+        }
       }
       step('app self-exit: ' + exited);
     }
-    const bad = results.filter((r) => r.stripOverflow || (r.overlaps && r.overlaps.length)
-      || (r.items || []).some((i) => i.overflow));
+    const bad = results.filter(
+      (r) =>
+        r.stripOverflow ||
+        (r.overlaps && r.overlaps.length) ||
+        (r.items || []).some((i) => i.overflow),
+    );
     const report = {
       exe: EXE,
       reason: reason || undefined,
@@ -170,21 +226,40 @@ const TOTAL_WAIT_MS = Number(process.env.BLITZ_TOTAL_WAIT_MS || 180000);
       combos: results.length,
       expectedCombos: 18,
       bad,
-      all: results.map((r) => ({ size: r.size, font: r.font, view: r.view, stripOverflow: r.stripOverflow, overlaps: r.overlaps })),
+      all: results.map((r) => ({
+        size: r.size,
+        font: r.font,
+        view: r.view,
+        stripOverflow: r.stripOverflow,
+        overlaps: r.overlaps,
+      })),
     };
     fs.writeFileSync(path.join(OUT, 'widget-empty-results.json'), JSON.stringify(report, null, 2));
     step('verdict: combos=' + results.length + ' bad=' + bad.length + ' exited=' + exited);
-    if (!hookSeen) { step('FAIL: hook never produced output'); process.exitCode = 1; return; }
-    if (results.length !== 18 || bad.length) { step('FAIL: combos/bad mismatch'); process.exitCode = 1; return; }
+    if (!hookSeen) {
+      step('FAIL: hook never produced output');
+      process.exitCode = 1;
+      return;
+    }
+    if (results.length !== 18 || bad.length) {
+      step('FAIL: combos/bad mismatch');
+      process.exitCode = 1;
+      return;
+    }
     if (!exited) step('note: app did not quit by itself, closing it');
     step('PASS');
     process.exitCode = 0;
   } catch (e) {
     reason = reason || 'driver-error';
-    step('FAIL: driver error: ' + (e && e.stack || e));
+    step('FAIL: driver error: ' + ((e && e.stack) || e));
     try {
-      fs.writeFileSync(path.join(OUT, 'widget-empty-results.json'), JSON.stringify({ exe: EXE, reason, combos: results.length, expectedCombos: 18 }, null, 2));
-    } catch (e2) { /* ignore */ }
+      fs.writeFileSync(
+        path.join(OUT, 'widget-empty-results.json'),
+        JSON.stringify({ exe: EXE, reason, combos: results.length, expectedCombos: 18 }, null, 2),
+      );
+    } catch (e2) {
+      /* ignore */
+    }
     process.exitCode = 1;
   } finally {
     // Закрываем приложение, если оно само не вышло; app.close() тоже
@@ -193,11 +268,15 @@ const TOTAL_WAIT_MS = Number(process.env.BLITZ_TOTAL_WAIT_MS || 180000);
     if (app) {
       try {
         await Promise.race([app.close(), new Promise((r) => setTimeout(r, 15000))]);
-      } catch (e) { /* already closed */ }
+      } catch (e) {
+        /* already closed */
+      }
       try {
         const p = app.process();
         if (p && !p.killed && p.exitCode === null) p.kill();
-      } catch (e) { /* already gone */ }
+      } catch (e) {
+        /* already gone */
+      }
     }
     step('driver done, exit=' + (process.exitCode || 0));
     process.exit(process.exitCode || 0);
