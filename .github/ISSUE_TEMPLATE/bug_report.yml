@@ -1,0 +1,59 @@
+name: "🐛 Баг"
+description: "Сообщить о баге в Blitz Stats (.exe или сайт)"
+title: "[Баг] "
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Спасибо за репорт! Заполните поля — без версии и шагов чинить приходится по скриншоту без контекста.
+  - type: dropdown
+    id: product
+    attributes:
+      label: "Где баг?"
+      options: [".exe (Windows)", "Сайт (blitzstats-phi.vercel.app)", "Оба"]
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: "Версия"
+      description: ".exe — из окна «О программе»; сайт — версия внизу страницы (например 2.2.4 / 2.1.10.26)"
+      placeholder: "2.2.4"
+    validations:
+      required: true
+  - type: input
+    id: os
+    attributes:
+      label: "ОС и версия Windows / браузер"
+      placeholder: "Windows 11 24H2 / Chrome 140"
+    validations:
+      required: true
+  - type: input
+    id: tank
+    attributes:
+      label: "Танк (если баг про танк)"
+      placeholder: "ИС-7"
+    validations:
+      required: false
+  - type: textarea
+    id: steps
+    attributes:
+      label: "Шаги воспроизведения"
+      description: "Что нажали, в каком порядке, что ожидали и что получили"
+      placeholder: "1. Открыл вкладку «Техника»\n2. Нажал ...\n3. Увидел ..."
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: "Ожидаемое поведение"
+    validations:
+      required: false
+  - type: textarea
+    id: logs
+    attributes:
+      label: "Логи / скриншот"
+      description: "Скриншот прикрепите ниже. WG-ключ сюда НЕ вставлять — он не нужен для репорта и будет удалён."
+    validations:
+      required: false

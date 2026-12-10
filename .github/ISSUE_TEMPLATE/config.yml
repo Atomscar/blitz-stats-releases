@@ -1,0 +1,8 @@
+blank_issues_enabled: false
+contact_links:
+  - name: "Вопрос / обсуждение (не баг)"
+    url: "https://github.com/Atomscar/blitz-stats-releases/discussions"
+    about: "Вопросы, идеи и анонсы — в Discussions, чтобы Issues оставались задачами"
+  - name: "Сайт Blitz Stats"
+    url: "https://blitzstats-phi.vercel.app/"
+    about: "Живой сайт со статистикой"

@@ -1,0 +1,26 @@
+name: "💡 Идея / фича"
+description: "Предложить улучшение Blitz Stats"
+title: "[Идея] "
+labels: ["enhancement"]
+body:
+  - type: textarea
+    id: problem
+    attributes:
+      label: "Какая проблема решается?"
+      description: "Что неудобно сейчас, на каком экране"
+    validations:
+      required: true
+  - type: textarea
+    id: proposal
+    attributes:
+      label: "Предложение"
+      description: "Как должно работать"
+    validations:
+      required: true
+  - type: dropdown
+    id: product
+    attributes:
+      label: "Где?"
+      options: [".exe (Windows)", "Сайт", "Оба"]
+    validations:
+      required: false
