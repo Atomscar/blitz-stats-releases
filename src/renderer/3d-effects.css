@@ -1,0 +1,210 @@
+/* Blitz Stats — 3D-эффекты (3D-features, 10.12.2026).
+   Чистый CSS, без библиотек, без новых картинок, без WebGL.
+   Вес файла: см. README.md пакета. Все эффекты — только transform /
+   opacity (композитор, без перерисовки раскладки), поэтому на слабых
+   устройствах влияния на скорость практически нет.
+   Правила включения:
+   - tilt / glare / параллакс / hover-подъём — ТОЛЬКО при
+     (hover:hover) and (pointer:fine), т.е. десктоп с мышью;
+   - ВСЁ отключается при (prefers-reduced-motion: reduce);
+   - статичная 3D-глубина (кольцо винрейта, объём медалей) видна везде,
+     анимация в ней — только один переход .8s при отрисовке. */
+
+/* ---------- 1. 3D-tilt + блик: только карточки статистики ---------- */
+@media (hover: hover) and (pointer: fine) {
+  .cards .card.tilt-3d {
+    transform-style: preserve-3d;
+    will-change: transform;
+    /* --rx/--ry/--gx/--gy ставит 3d-effects.js; без JS — identity. */
+    transform: perspective(760px) rotateX(var(--rx, 0deg)) rotateY(var(--ry, 0deg));
+    transition: transform .18s ease-out, box-shadow .25s ease-out;
+  }
+  .cards .card.tilt-3d:hover {
+    box-shadow: 0 18px 34px rgba(0, 0, 0, .38), inset 0 1px 0 rgba(255, 255, 255, .08);
+  }
+  /* Блик следует за курсором (::before у .card уже занят акцентной линией). */
+  .cards .card.tilt-3d::after {
+    content: "";
+    position: absolute;
+    inset: 0;
+    border-radius: inherit;
+    pointer-events: none;
+    opacity: 0;
+    transition: opacity .2s ease-out;
+    background: radial-gradient(420px circle at var(--gx, 50%) var(--gy, 50%),
+      rgba(255, 255, 255, .14), transparent 62%);
+  }
+  .cards .card.tilt-3d:hover::after { opacity: 1; }
+  /* Слои внутри карточки приподняты над плоскостью (глубина). */
+  .cards .card.tilt-3d .lab,
+  .cards .card.tilt-3d .val,
+  .cards .card.tilt-3d .wr-ring { transform: translateZ(14px); }
+
+  /* ---------- 4a. Параллакс иконки танка в строке (без наклона строки) ---------- */
+  .tank .tank-cell img,
+  .tank .tank-cell > span {
+    transition: transform .15s ease-out;
+  }
+  .tank:hover .tank-cell img {
+    /* --px/--py (±4/±3px) ставит 3d-effects.js. */
+    transform: translate3d(var(--px, 0px), var(--py, 0px), 0) scale(1.08);
+  }
+  .tank:hover .tank-cell > span {
+    transform: translate3d(calc(var(--px, 0px) * -0.4), calc(var(--py, 0px) * -0.4), 0);
+  }
+
+  /* ---------- 4c. Медали: подъём при наведении ---------- */
+  .ach-item { transition: transform .18s ease-out, box-shadow .18s ease-out; }
+  .ach-item:hover { transform: translateY(-2px); }
+  .ach-item:hover img { transform: translateZ(12px); }
+}
+
+/* ---------- 2. 3D-логотип в шапке (существующий logo-3d.webp, без новых ассетов) ---------- */
+#logoHome.logo-3d { position: relative; transform-style: preserve-3d; }
+#logoHome.logo-3d img {
+  animation: blitzLogoSway 7s ease-in-out infinite;
+  transform-style: preserve-3d;
+}
+@keyframes blitzLogoSway {
+  0%, 100% { transform: perspective(420px) rotateY(-9deg) rotateX(3deg); }
+  50%      { transform: perspective(420px) rotateY(9deg) rotateX(-2deg); }
+}
+/* Блик по логотипу синхронно с покачиванием. */
+#logoHome.logo-3d::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  pointer-events: none;
+  background: linear-gradient(115deg, transparent 32%, rgba(255, 255, 255, .22) 48%, transparent 64%);
+  background-size: 250% 250%;
+  animation: blitzLogoGlare 7s ease-in-out infinite;
+}
+@keyframes blitzLogoGlare {
+  0%, 100% { background-position: 120% 0; opacity: 0; }
+  50%      { background-position: 0 0; opacity: 1; }
+}
+
+/* ---------- 2b. Сплэш .exe: 3D-появление логотипа (без таймеров, без min-длительности) ---------- */
+.splash-logo-wrap {
+  animation: splashLogoIn .7s cubic-bezier(.2, .7, .3, 1.15) both;
+  transform-style: preserve-3d;
+}
+@keyframes splashLogoIn {
+  from { opacity: 0; transform: perspective(600px) rotateY(-38deg) translateY(8px) scale(.92); }
+  to   { opacity: 1; transform: perspective(600px) rotateY(0deg) translateY(0) scale(1); }
+}
+.splash-logo-3d { animation: blitzLogoSway 7s ease-in-out .8s infinite; }
+
+/* ---------- 4b. 3D-кольцо винрейта (SVG + CSS, без библиотек) ---------- */
+.wr-ring {
+  position: relative;
+  width: 104px;
+  height: 104px;
+  margin: 6px auto 2px;
+  transform-style: preserve-3d;
+  transform: perspective(520px) rotateX(6deg);
+}
+.wr-ring svg {
+  width: 100%;
+  height: 100%;
+  display: block;
+  /* Старт дуги сверху (структурный поворот, не анимация). */
+  transform: rotate(-90deg);
+  filter: drop-shadow(0 6px 14px rgba(0, 0, 0, .45));
+}
+.wr-ring-track { fill: none; stroke: rgba(127, 140, 160, .28); stroke-width: 9; }
+.wr-ring-rim   { fill: none; stroke: rgba(127, 140, 160, .35); stroke-width: 2; }
+.wr-ring-val {
+  fill: none;
+  stroke-width: 9;
+  stroke-linecap: round;
+  /* pathLength="100" в разметке: --p = винрейт 0..100. */
+  stroke-dasharray: 100 100;
+  stroke-dashoffset: calc(100 - var(--p, 0));
+  transition: stroke-dashoffset .8s cubic-bezier(.2, .7, .3, 1);
+}
+.wr-ring-num {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 21px;
+  font-weight: 800;
+  font-variant-numeric: tabular-nums;
+  transform: translateZ(18px);
+}
+/* «Пол» под кольцом — тень, заземляющая 3D. */
+.wr-ring::after {
+  content: "";
+  position: absolute;
+  left: 12%;
+  right: 12%;
+  bottom: -8px;
+  height: 10px;
+  border-radius: 50%;
+  background: radial-gradient(ellipse at center, rgba(0, 0, 0, .5), transparent 70%);
+  pointer-events: none;
+}
+
+/* ---------- 4c. Объёмные бейджи медалей (CSS-градиенты/тени, без картинок) ---------- */
+.ach-item {
+  transform-style: preserve-3d;
+  background-image: linear-gradient(160deg, rgba(255, 255, 255, .07), rgba(255, 255, 255, 0) 42%);
+  box-shadow: 0 6px 14px rgba(0, 0, 0, .35),
+    inset 0 1px 0 rgba(255, 255, 255, .09),
+    inset 0 -8px 16px rgba(0, 0, 0, .25);
+}
+.ach-item img {
+  transform: translateZ(10px);
+  filter: drop-shadow(0 4px 6px rgba(0, 0, 0, .5));
+}
+.ach-item .ach-count {
+  display: inline-block;
+  margin-top: 4px;
+  padding: 1px 8px;
+  border-radius: 8px;
+  background-image: linear-gradient(180deg, rgba(255, 255, 255, .13), rgba(255, 255, 255, .03));
+  border: 1px solid rgba(255, 255, 255, .12);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, .12), 0 2px 5px rgba(0, 0, 0, .3);
+}
+
+/* ---------- Ссылка «3D ↗» на BlitzKit (в строках танков) ---------- */
+.tank-3d-link {
+  font-size: 11px;
+  font-weight: 700;
+  white-space: nowrap;
+  color: var(--accent-soft, #ffb347);
+  text-decoration: none;
+  border: 1px solid rgba(255, 255, 255, .18);
+  border-radius: 20px;
+  padding: 2px 8px;
+  margin-left: 6px;
+  vertical-align: middle;
+}
+.tank-3d-link:hover { text-decoration: underline; }
+
+/* ---------- reduced-motion: всё движение выключено ---------- */
+@media (prefers-reduced-motion: reduce) {
+  .cards .card.tilt-3d,
+  .cards .card.tilt-3d .lab,
+  .cards .card.tilt-3d .val,
+  .cards .card.tilt-3d .wr-ring,
+  .wr-ring,
+  .wr-ring-num,
+  #logoHome.logo-3d img,
+  .splash-logo-wrap,
+  .splash-logo-3d,
+  .tank .tank-cell img,
+  .tank .tank-cell > span,
+  .ach-item,
+  .ach-item img {
+    animation: none !important;
+    transition: none !important;
+    transform: none !important;
+  }
+  .cards .card.tilt-3d::after,
+  #logoHome.logo-3d::after { display: none !important; }
+  /* Кольцо и медали остаются видимыми как плоская статика. */
+}

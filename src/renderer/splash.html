@@ -1,0 +1,50 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<title>Blitz Stats — загрузка</title>
+<!-- Blitz Stats — сплэш .exe с 3D-логотипом (3D-features, 10.12.2026).
+     Чистый CSS, без библиотек, без новых ассетов: используется уже
+     имеющийся ../assets/logo-3d.webp (тот же файл, что в шапке).
+     ВНИМАНИЕ: в этом файле НЕТ таймеров и минимальной длительности —
+     окно закрывает main.js, как только главное окно готово
+     (плюс safety-таймер SPLASH_MAX_MS в main.js). Анимация только
+     визуальная и никого не задерживает. -->
+<link rel="stylesheet" href="3d-effects.css">
+<style>
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  html, body { width: 100%; height: 100%; overflow: hidden; }
+  body {
+    background: #10161f;
+    color: #e8eef7;
+    font-family: "Segoe UI", system-ui, sans-serif;
+    display: flex; flex-direction: column;
+    align-items: center; justify-content: center; gap: 18px;
+    -webkit-app-region: drag; user-select: none;
+  }
+  .splash-logo-wrap { width: 96px; height: 96px; }
+  .splash-logo-3d {
+    width: 100%; height: 100%; object-fit: contain;
+    filter: drop-shadow(0 4px 18px rgba(90,160,255,.35));
+  }
+  h1 { font-size: 26px; font-weight: 700; letter-spacing: .5px; }
+  h1 span { color: #5aa0ff; }
+  .spin {
+    width: 34px; height: 34px; border-radius: 50%;
+    border: 3px solid rgba(255,255,255,.15); border-top-color: #5aa0ff;
+    animation: spin 0.9s linear infinite;
+  }
+  @keyframes spin { to { transform: rotate(360deg); } }
+  .status { font-size: 13px; color: #8fa3bd; }
+  @media (prefers-reduced-motion: reduce) {
+    .spin, .splash-logo-wrap, .splash-logo-3d { animation: none; }
+  }
+</style>
+</head>
+<body>
+  <div class="splash-logo-wrap"><img class="splash-logo-3d" src="../assets/logo-3d.webp" alt="Blitz Stats"></div>
+  <h1>Blitz <span>Stats</span></h1>
+  <div class="spin" role="progressbar" aria-label="Загрузка"></div>
+  <div class="status">Загрузка…</div>
+</body>
+</html>

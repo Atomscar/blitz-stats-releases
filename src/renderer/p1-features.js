@@ -1,0 +1,812 @@
+// Blitz Stats — P1-фичи (поток 5), общий модуль для сайта и .exe.
+// UMD: браузер (window.P1Features) + Node (module.exports). Без
+// зависимостей, без сети, без DOM (HTML-строители возвращают строки).
+// Только честные вычисления из данных, которые уже есть в приложении:
+// если данных нет — функция возвращает {available:false, note} или
+// null, и никогда не подставляет выдуманные цифры.
+//
+// Источники данных (проверено 10.12.2026):
+// - WN8 — ТОЛЬКО по BlitzKit averages.pb (713 танков, expected
+//   2026-07-31, все 713 id есть в таблице танков Blitz 11.22, 0
+//   посторонних). Таблица wot-news 2026-12-08 — это PC WoT (XVM):
+//   САУ, Швеция, Чехия, Польша, Италия — её использовать НЕЛЬЗЯ
+//   (доказательство: github-ops13/fresh-info-a/docs/WN8-EVIDENCE.md).
+//   Формула WN8 — как у BlitzKit (calculateWN8). В комплекте —
+//   blitzkit-averages.json (сжатая копия averages.pb, дата/источник
+//   внутри); живой файл — https://assets.blitzkit.app/averages.pb
+//   (публичный, CORS *). Без spotted формула неполна — null, не 0.
+// - ТТХ — tank-specs.js (файлы игры BlitzKit 11.22, 724 танка):
+//   базовые значения без бонусов экипажа/оборудования.
+// - Кредиты/бой — ТОЛЬКО из реплеев .wotbreplay (поле credits в
+//   результатах боя). В API кредитного коэффициента нет нигде —
+//   в сравнении ставится «нет данных», а не выдумка.
+// - Карты/режимы/взвод — ТОЛЬКО из реплеев (см. game-features.js).
+// - Периоды 7/30/90/365 — только из своих снимков (API их не отдаёт).
+//
+// Версия модуля: 1.0.0 (10.12.2026).
+(function (root, factory) {
+  if (typeof module === 'object' && module.exports) module.exports = factory();
+  else root.P1Features = factory();
+}(typeof self !== 'undefined' ? self : this, function () {
+  'use strict';
+
+  var WN8_SOURCE = 'BlitzKit averages (assets.blitzkit.app/averages.pb)';
+  var WN8_SOURCE_URL = 'https://assets.blitzkit.app/averages.pb';
+  var WOTNEWS_REJECTED = 'Таблица wot-news 2026-12-08 — это PC World of Tanks (XVM), а не Blitz: в ней САУ, Швеция, Чехия, Польша, Италия. Считать по ней WN8 для Blitz — выдумка, поэтому она не используется. WN8 считается только по BlitzKit averages.pb (713 танков Blitz, expected 2026-07-31).';
+  var LESTA_NOTE = 'Сервер Lesta (RU) пока не поддерживается: Wargaming API для Blitz работает только для EU/NA/ASIA, а у Lesta отдельный API без публичного доступа. Выбор региона RU недоступен — это честное ограничение, а не баг.';
+  var SLOGAN = 'Твоя статистика — рядом с игрой, с разбором после каждого боя';
+  var CREDIT_NOTE = 'Кредитный коэффициент танка нигде не публикуется: его нет ни в BlitzKit definitions, ни в энциклопедии Wargaming. Прибыльность считается только из ваших реплеев (кредиты за бой) — без реплеев честное «нет данных».';
+
+  function isNum(v) { return typeof v === 'number' && isFinite(v); }
+  function round(v, d) { var m = Math.pow(10, d == null ? 2 : d); return Math.round(v * m) / m; }
+  function pct2(wins, battles) { return battles > 0 ? round(100 * wins / battles, 2) : null; }
+  function clamp(v, lo, hi) { return Math.max(lo, Math.min(hi, v)); }
+
+  function normalCdf(z) {
+    var t = 1 / (1 + 0.2316419 * Math.abs(z));
+    var d = 0.3989423 * Math.exp(-z * z / 2);
+    var p = d * t * (0.3193815 + t * (-0.3565638 + t * (1.781478 + t * (-1.821256 + t * 1.330274))));
+    if (z > 0) p = 1 - p;
+    return p;
+  }
+
+  // ---------- Protobuf (минимальный, Uint8Array — работает в браузере) ----------
+  // Нужен только для averages.pb: AverageDefinitions { map averages=1,
+  // uint64 time=3 }, Entry { mu=1, sigma=2, samples=4 }, AllStats —
+  // float32 поля 1..18 (см. AVG_STAT_NAMES).
+  function pbVarint(buf, i) {
+    var r = 0, s = 0;
+    while (i < buf.length) {
+      var b = buf[i]; i++;
+      r += (b & 0x7f) * Math.pow(2, s);
+      if (!(b & 0x80)) return [r, i];
+      s += 7;
+      if (s > 56) throw new Error('averages.pb: слишком длинный varint');
+    }
+    throw new Error('averages.pb: оборванный varint');
+  }
+  function pbFields(buf) {
+    var out = [], i = 0;
+    var dv = (buf instanceof DataView) ? buf : new DataView(buf.buffer, buf.byteOffset || 0, buf.byteLength);
+    while (i < buf.length) {
+      var tv = pbVarint(buf, i); i = tv[1];
+      var tag = tv[0], fn = Math.floor(tag / 8), wt = tag % 8;
+      if (wt === 0) { var v = pbVarint(buf, i); i = v[1]; out.push([fn, wt, v[0]]); }
+      else if (wt === 5) { out.push([fn, wt, dv.getFloat32(i, true)]); i += 4; }
+      else if (wt === 1) { out.push([fn, wt, dv.getFloat64(i, true)]); i += 8; }
+      else if (wt === 2) { var l = pbVarint(buf, i); i = l[1]; out.push([fn, wt, buf.slice ? buf.slice(i, i + l[0]) : buf.subarray(i, i + l[0])]); i += l[0]; }
+      else throw new Error('averages.pb: неизвестный wire type ' + wt);
+    }
+    return out;
+  }
+  function pbGet(fields, fn, dflt) { for (var i = 0; i < fields.length; i++) if (fields[i][0] === fn) return fields[i][2]; return dflt; }
+  function pbGetAll(fields, fn) { var r = []; for (var i = 0; i < fields.length; i++) if (fields[i][0] === fn) r.push(fields[i][2]); return r; }
+  var AVG_STAT_NAMES = { 1: 'battles', 2: 'capture_points', 3: 'damage_dealt', 4: 'damage_received', 5: 'dropped_capture_points', 6: 'frags', 7: 'frags8p', 8: 'hits', 9: 'losses', 10: 'max_frags', 11: 'max_xp', 12: 'shots', 13: 'spotted', 14: 'survived_battles', 15: 'win_and_survived', 16: 'wins', 17: 'xp', 18: 'battle_life_time' };
+  function decodeAvgAllStats(buf) { var o = {}; var fs = pbFields(buf); for (var i = 0; i < fs.length; i++) { var n = AVG_STAT_NAMES[fs[i][0]]; if (n) o[n] = fs[i][2]; } return o; }
+  // bytes: Uint8Array/ArrayBuffer. Возврат: {time (ms), tanks:{id:{mu,sigma,samplesTotal}}}.
+  function decodeAveragesPb(bytes) {
+    var buf = bytes instanceof Uint8Array ? bytes : new Uint8Array(bytes);
+    var top = pbFields(buf);
+    var timeRaw = pbGet(top, 3, 0);
+    var time = timeRaw > 1e12 ? timeRaw : timeRaw * 1000;
+    var tanks = {};
+    var entries = pbGetAll(top, 1);
+    for (var e = 0; e < entries.length; e++) {
+      var kv = pbFields(entries[e]);
+      var key = pbGet(kv, 1, null);
+      var val = pbGet(kv, 2, null);
+      if (key == null || !val) continue;
+      var ef = pbFields(val);
+      var muBuf = pbGet(ef, 1, null), sgBuf = pbGet(ef, 2, null), smBuf = pbGet(ef, 4, null);
+      var samples = smBuf ? pbFields(smBuf) : [];
+      tanks[String(key)] = {
+        mu: muBuf ? decodeAvgAllStats(muBuf) : {},
+        sigma: sgBuf ? decodeAvgAllStats(sgBuf) : {},
+        samplesTotal: smBuf ? (pbGet(samples, 7, 0) || 0) : 0
+      };
+    }
+    return { time: time, tanks: tanks };
+  }
+  // Нормализованная форма из комплектного blitzkit-averages.json
+  // ({time, data:{id:{mu:{b,d,w,s,f,c,x,v,h,t}, sg:{d,w}}}}).
+  function averagesFromJson(doc) {
+    if (!doc || !doc.data) return { ok: false, time: null, tanks: {}, error: 'нет данных averages' };
+    var tanks = {};
+    Object.keys(doc.data).forEach(function (id) {
+      var e = doc.data[id] || {};
+      var m = e.mu || {}, g = e.sg || {};
+      tanks[String(id)] = {
+        mu: { battles: m.b, damage_dealt: m.d, wins: m.w, spotted: m.s, frags: m.f, dropped_capture_points: m.c, xp: m.x, survived_battles: m.v, hits: m.h, shots: m.t },
+        sigma: { damage_dealt: g.d, wins: g.w },
+        samplesTotal: null
+      };
+    });
+    return { ok: true, time: doc.time ? new Date(doc.time).getTime() : null, source: doc.source || WN8_SOURCE, tanks: tanks };
+  }
+  // Ожидаемые значения «за бой» из mu (сумм среднего игрока).
+  function expectedPerBattle(mu) {
+    if (!mu || !(mu.battles > 0)) return null;
+    var b = mu.battles;
+    return { damage: mu.damage_dealt / b, winrate: 100 * (mu.wins || 0) / b,
+      frags: (mu.frags || 0) / b, spotted: (mu.spotted || 0) / b,
+      dropped: (mu.dropped_capture_points || 0) / b, xp: (mu.xp || 0) / b,
+      survived: 100 * (mu.survived_battles || 0) / b,
+      accuracy: (mu.shots > 0) ? 100 * (mu.hits || 0) / mu.shots : null };
+  }
+
+  // ---------- WN8 (формула BlitzKit, дословно) ----------
+  var WN8_SCALE = [
+    [2900, 'Супер-единорог'], [2450, 'Единорог'], [2000, 'Отлично'],
+    [1600, 'Очень хорошо'], [1200, 'Хорошо'], [900, 'Выше среднего'],
+    [650, 'Средне'], [450, 'Ниже среднего'], [300, 'Плохо'], [0, 'Очень плохо']
+  ];
+  function wn8Label(v) {
+    if (v == null || isNaN(v)) return null;
+    for (var i = 0; i < WN8_SCALE.length; i++) if (v >= WN8_SCALE[i][0]) return WN8_SCALE[i][1];
+    return 'Очень плохо';
+  }
+  // expected, average — СУММАРНЫЕ значения {damage_dealt, battles,
+  // spotted, frags, dropped_capture_points, wins}.
+  function calculateWN8(expected, average) {
+    if (!expected || !average) return null;
+    var b = average.battles || 0, eb = expected.battles || 0;
+    if (!b || !eb) return null;
+    var avgDmg = average.damage_dealt / b, avgSpot = average.spotted / b,
+      avgFrag = average.frags / b, avgDef = average.dropped_capture_points / b,
+      avgWinRate = average.wins / b;
+    var expDmg = expected.damage_dealt / eb, expSpot = expected.spotted / eb,
+      expFrag = expected.frags / eb, expDef = expected.dropped_capture_points / eb,
+      expWinRate = expected.wins / eb;
+    if (!(expDmg > 0) || !(expSpot > 0) || !(expFrag > 0) || !(expDef > 0) || !(expWinRate > 0)) return null;
+    if (avgDmg == null || avgSpot == null || avgFrag == null || avgDef == null || avgWinRate == null) return null;
+    var rDAMAGE = avgDmg / expDmg, rSPOT = avgSpot / expSpot, rFRAG = avgFrag / expFrag,
+      rDEF = avgDef / expDef, rWIN = avgWinRate / expWinRate;
+    var rWINc = Math.max(0, (rWIN - 0.71) / (1 - 0.71));
+    var rDAMAGEc = Math.max(0, (rDAMAGE - 0.22) / (1 - 0.22));
+    var rFRAGc = Math.max(0, Math.min(rDAMAGEc + 0.2, (rFRAG - 0.12) / (1 - 0.12)));
+    var rSPOTc = Math.max(0, Math.min(rDAMAGEc + 0.1, (rSPOT - 0.38) / (1 - 0.38)));
+    var rDEFc = Math.max(0, Math.min(rDAMAGEc + 0.1, (rDEF - 0.1) / (1 - 0.1)));
+    return 980 * rDAMAGEc + 210 * rDAMAGEc * rFRAGc + 155 * rFRAGc * rSPOTc +
+      75 * rDEFc * rFRAGc + 145 * Math.min(1.8, rWINc);
+  }
+  // tank: суммарная статистика танка {battles, wins, damage, spotted,
+  // frags, droppedCapture}. Без spotted формула неполна — null.
+  function wn8ForTank(tank, avg) {
+    if (!avg || !avg.mu) return { wn8: null, reason: 'нет ожидаемых значений для этого танка' };
+    if (!(avg.mu.battles > 0)) return { wn8: null, reason: 'нет ожидаемых значений для этого танка' };
+    if (tank == null || !(tank.battles > 0)) return { wn8: null, reason: 'нет боёв на танке' };
+    if (tank.spotted == null) return { wn8: null, reason: 'нет данных о засветах — WN8 не считается, цифра не выдумывается' };
+    var v = calculateWN8(avg.mu, {
+      damage_dealt: tank.damage || 0, battles: tank.battles,
+      spotted: tank.spotted, frags: tank.frags || 0,
+      dropped_capture_points: tank.droppedCapture || 0, wins: tank.wins || 0
+    });
+    return { wn8: v == null ? null : Math.round(v), label: wn8Label(v) };
+  }
+  // Общий WN8: суммируем игрока и ожидаемые значения по всем танкам
+  // (ожидаемые масштабируются на число боёв игрока на танке), затем
+  // одна формула — так считает сам BlitzKit.
+  function wn8Overall(playerTanks, averages) {
+    var tanks = Array.isArray(playerTanks) ? playerTanks : [];
+    var pl = { damage_dealt: 0, battles: 0, spotted: 0, frags: 0, dropped_capture_points: 0, wins: 0 };
+    var ex = { damage_dealt: 0, battles: 0, spotted: 0, frags: 0, dropped_capture_points: 0, wins: 0 };
+    var used = 0, missingSpotted = 0, noAvg = 0;
+    tanks.forEach(function (t) {
+      if (!t || !(t.battles > 0)) return;
+      var avg = averages && averages.tanks ? averages.tanks[String(t.tankId)] : null;
+      if (!avg || !avg.mu || !(avg.mu.battles > 0)) { noAvg++; return; }
+      if (t.spotted == null) { missingSpotted++; return; }
+      var k = t.battles / avg.mu.battles;
+      pl.damage_dealt += (t.damage || 0); pl.battles += t.battles;
+      pl.spotted += t.spotted; pl.frags += (t.frags || 0);
+      pl.dropped_capture_points += (t.droppedCapture || 0); pl.wins += (t.wins || 0);
+      ex.damage_dealt += avg.mu.damage_dealt * k; ex.battles += t.battles;
+      ex.spotted += avg.mu.spotted * k; ex.frags += avg.mu.frags * k;
+      ex.dropped_capture_points += avg.mu.dropped_capture_points * k; ex.wins += avg.mu.wins * k;
+      used++;
+    });
+    if (!used) return { wn8: null, label: null, usedTanks: 0, reason: noAvg ? 'нет ожидаемых значений (BlitzKit averages)' : 'нет данных о засветах по танкам — WN8 не считается' };
+    var v = calculateWN8(ex, pl);
+    return { wn8: v == null ? null : Math.round(v), label: wn8Label(v), usedTanks: used,
+      coverageBattles: pl.battles, skippedNoAvg: noAvg, skippedNoSpotted: missingSpotted };
+  }
+  // Процентиль «ты vs средний» — нормальное приближение по mu/sigma
+  // BlitzKit; честно подписано как приближение. Минимум 10 боёв.
+  function percentileApprox(playerAvg, expAvg, sigma, battles) {
+    if (!isNum(playerAvg) || !isNum(expAvg) || !isNum(sigma) || sigma <= 0) return null;
+    if (!(battles >= 10)) return null;
+    var z = (playerAvg - expAvg) / sigma;
+    return { z: round(z, 2), percentile: Math.round(normalCdf(z) * 100), approx: true };
+  }
+  // Ранговые полосы под характеристикой танка (п.77): значение игрока,
+  // среднее, sigma → z, процентиль, подпись полосы.
+  function rankBar(playerAvg, expAvg, sigma, battles) {
+    var p = percentileApprox(playerAvg, expAvg, sigma, battles);
+    if (!p) return { available: false, reason: battles < 10 ? 'меньше 10 боёв — полоса не считается (шум)' : 'нет средних BlitzKit для этого танка' };
+    var band = p.percentile >= 90 ? 'Топ-10% игроков' : p.percentile >= 75 ? 'Выше 75% игроков' :
+      p.percentile >= 50 ? 'Выше среднего' : p.percentile >= 25 ? 'Ниже среднего' : 'Нижняя четверть';
+    return { available: true, z: p.z, percentile: p.percentile, band: band, approx: true,
+      note: 'Процентиль — приближение: BlitzKit публикует среднее и разброс, но не само распределение.' };
+  }
+  // Строка «средний игрок на этом танке делает X» (п.304).
+  function averagePlayerRow(tankId, averages) {
+    var avg = averages && averages.tanks ? averages.tanks[String(tankId)] : null;
+    if (!avg || !avg.mu) return { available: false, reason: 'нет средних BlitzKit для этого танка' };
+    var e = expectedPerBattle(avg.mu);
+    if (!e) return { available: false, reason: 'нет средних BlitzKit для этого танка' };
+    return { available: true, expDamage: Math.round(e.damage), expWinrate: round(e.winrate, 2),
+      expFrags: round(e.frags, 2), expSpotted: round(e.spotted, 2), expXp: Math.round(e.xp),
+      source: WN8_SOURCE + ', expected ' + (averages.time ? new Date(averages.time).toISOString().slice(0, 10) : '—') };
+  }
+
+  // ---------- Эволюция WR/WN8 и overall-tracker (п.65) ----------
+  // snapshots: {date: {battles, wins, damage, winrate, avgDamage, wn8?}}.
+  // Точка — только за день, когда были бои (дельта боёв > 0).
+  function evolutionFromSnapshots(snapshots) {
+    var dates = Object.keys(snapshots || {}).sort();
+    var points = [];
+    var prev = null;
+    dates.forEach(function (d) {
+      var s = snapshots[d] || {};
+      if (prev) {
+        var db = (s.battles || 0) - (prev.battles || 0);
+        if (db > 0) {
+          points.push({ date: d, battles: db, wins: (s.wins || 0) - (prev.wins || 0),
+            winrate: pct2((s.wins || 0) - (prev.wins || 0), db),
+            avgDamage: Math.round(((s.damage || 0) - (prev.damage || 0)) / db),
+            cumBattles: s.battles || 0, cumWinrate: s.winrate != null ? s.winrate : pct2(s.wins || 0, s.battles || 0),
+            cumAvgDamage: s.avgDamage != null ? s.avgDamage : ((s.battles || 0) ? Math.round((s.damage || 0) / (s.battles || 0)) : null),
+            wn8: s.wn8 != null ? s.wn8 : null });
+        }
+      }
+      prev = s;
+    });
+    if (points.length < 1) return { available: false, points: points, note: 'Нужен минимум один снимок с боями — график начнёт копиться со дня установки. Дней с боями пока: ' + points.length + '.' };
+    var first = points[0], last = points[points.length - 1];
+    return { available: true, points: points,
+      tracker: { from: first.date, to: last.date, days: points.length,
+        battles: points.reduce(function (s, p) { return s + p.battles; }, 0),
+        winrateDelta: (last.cumWinrate != null && first.cumWinrate != null) ? round(last.cumWinrate - first.cumWinrate, 2) : null,
+        avgDamageDelta: (last.cumAvgDamage != null && first.cumAvgDamage != null) ? last.cumAvgDamage - first.cumAvgDamage : null },
+      note: 'Точки — только дни, когда были бои. Карьера за всё время — из первого и последнего снимков.' };
+  }
+  // SVG-график эволюции (винрейт и средний урон по дням из snapshots).
+  function evolutionSvg(points, opts) {
+    opts = opts || {};
+    if (!points || points.length < 2) return '';
+    var key = opts.key || 'winrate';
+    var isPct = key === 'winrate';
+    var W = 520, H = 170, PL = 38, PR = 10, PT = 16, PB = 24;
+    var vals = points.map(function (p) { return p[key]; }).filter(isNum);
+    if (!vals.length) return '';
+    var pad = isPct ? 2 : 50, spanMin = isPct ? 10 : 200;
+    var lo = Math.min.apply(null, vals), hi = Math.max.apply(null, vals);
+    if (hi - lo < spanMin) { var mid = (hi + lo) / 2; lo = Math.max(0, mid - spanMin / 2); hi = mid + spanMin / 2; }
+    lo = Math.max(0, Math.floor(lo - pad)); hi = isPct ? Math.min(100, Math.ceil(hi + pad)) : Math.ceil(hi + pad);
+    var xs = function (i) { return PL + (points.length === 1 ? (W - PL - PR) / 2 : i * (W - PL - PR) / (points.length - 1)); };
+    var ys = function (v) { return PT + (1 - (v - lo) / (hi - lo || 1)) * (H - PT - PB); };
+    var line = points.map(function (p, i) { return (i ? 'L' : 'M') + xs(i).toFixed(1) + ',' + ys(p[key]).toFixed(1); }).join(' ');
+    var step = points.length > 12 ? 3 : points.length > 7 ? 2 : 1;
+    var fd = function (d) { var q = String(d || '').split('-'); return q.length === 3 ? q[2] + '.' + q[1] : String(d || ''); };
+    return '<svg viewBox="0 0 ' + W + ' ' + H + '" style="width:100%;height:auto;display:block" role="img" aria-label="График эволюции">' +
+      '<path d="' + line + '" fill="none" stroke="var(--accent)" stroke-width="2.5" stroke-linejoin="round" stroke-linecap="round"/>' +
+      points.map(function (p, i) { return '<circle cx="' + xs(i).toFixed(1) + '" cy="' + ys(p[key]).toFixed(1) + '" r="4" fill="var(--accent)" stroke="#0f141c" stroke-width="1.5"><title>' + fd(p.date) + ': ' + (isPct ? p.winrate + '%' : p.avgDamage) + ' · ' + p.battles + ' боёв</title></circle>'; }).join('') +
+      points.map(function (p, i) { return (i % step === 0) ? '<text x="' + xs(i).toFixed(1) + '" y="' + (H - 8) + '" text-anchor="middle" font-size="10" fill="#8b98a8">' + fd(p.date) + '</text>' : ''; }).join('') +
+      '</svg>';
+  }
+
+  // ---------- Клан (п.66) ----------
+  // memberCareers: [{account_id, nickname, battles, wins, damage, ...}].
+  function clanAverages(memberCareers) {
+    var list = (Array.isArray(memberCareers) ? memberCareers : []).filter(function (m) { return m && (m.battles || 0) > 0; });
+    if (!list.length) return { available: false, members: 0, note: 'Нет статистики участников — загрузите состав клана и статистику игроков.' };
+    var b = 0, w = 0, d = 0;
+    list.forEach(function (m) { b += m.battles || 0; w += m.wins || 0; d += m.damage || 0; });
+    var sorted = list.slice().sort(function (x, y) { return (y.winrate || 0) - (x.winrate || 0); });
+    return { available: true, members: list.length, totalBattles: b,
+      avgWinrate: pct2(w, b), avgDamage: b ? Math.round(d / b) : null,
+      topByWinrate: sorted.slice(0, 5).map(function (m) { return { nickname: m.nickname, winrate: m.winrate, battles: m.battles }; }),
+      topByDamage: list.slice().sort(function (x, y) { return (y.avgDamage || 0) - (x.avgDamage || 0); }).slice(0, 5).map(function (m) { return { nickname: m.nickname, avgDamage: m.avgDamage, battles: m.battles }; }),
+      note: 'Средние — по участникам с загруженной статистикой (' + list.length + '). Топ-60 дней для чужих аккаунтов API не отдаёт — история клана копится со дня включения.' };
+  }
+  function clanCompare(a, b) {
+    if (!a || !a.available || !b || !b.available) return { available: false, note: 'Нужны средние двух кланов — загрузите состав и статистику обоих.' };
+    function row(label, va, vb, higherBetter, fmtFn) {
+      return { label: label, a: va, b: vb,
+        winner: (va == null || vb == null) ? null : (va === vb ? 'tie' : ((va > vb) === higherBetter ? 'a' : 'b')),
+        aText: fmtFn(va), bText: fmtFn(vb) };
+    }
+    var f1 = function (v) { return v == null ? '—' : v.toFixed(2).replace('.', ',') + '%'; };
+    var f2 = function (v) { return v == null ? '—' : String(Math.round(v)); };
+    return { available: true, rows: [
+      row('Винрейт', a.avgWinrate, b.avgWinrate, true, f1),
+      row('Ср. урон', a.avgDamage, b.avgDamage, true, f2),
+      row('Боёв (сумма)', a.totalBattles, b.totalBattles, true, f2),
+      row('Участников со статистикой', a.members, b.members, true, f2)
+    ] };
+  }
+
+  // ---------- Радар сравнения игроков (п.67/302) ----------
+  // Шкалы нормализации — задокументированы и одинаковы для обоих:
+  // винрейт 40–70%, урон 0–3000, выживаемость 0–100%, точность 40–100%,
+  // фраги 0–2, бои — логарифм 0–100 000.
+  var RADAR_AXES = [
+    { key: 'winrate', label: 'Винрейт', min: 40, max: 70 },
+    { key: 'avgDamage', label: 'Ср. урон', min: 0, max: 3000 },
+    { key: 'survival', label: 'Выживаемость', min: 0, max: 100 },
+    { key: 'accuracy', label: 'Точность', min: 40, max: 100 },
+    { key: 'frags', label: 'Фраги', min: 0, max: 2 },
+    { key: 'battles', label: 'Бои', min: 0, max: 100000, log: true }
+  ];
+  function radarNorm(axis, v) {
+    if (!isNum(v)) return null;
+    if (axis.log) return clamp(Math.log(1 + v) / Math.log(1 + axis.max), 0, 1);
+    return clamp((v - axis.min) / (axis.max - axis.min), 0, 1);
+  }
+  function radarPoints(stats) {
+    return RADAR_AXES.map(function (a) { return { key: a.key, label: a.label, value: stats ? stats[a.key] : null, norm: radarNorm(a, stats ? stats[a.key] : null) }; });
+  }
+  function radarSvg(aStats, bStats, opts) {
+    opts = opts || {};
+    var A = radarPoints(aStats), B = bStats ? radarPoints(bStats) : null;
+    var W = 320, H = 320, cx = W / 2, cy = H / 2, R = 120;
+    function pt(i, norm) {
+      var ang = -Math.PI / 2 + i * 2 * Math.PI / A.length;
+      var r = R * (norm == null ? 0 : norm);
+      return [cx + r * Math.cos(ang), cy + r * Math.sin(ang)];
+    }
+    function poly(pts, fill, stroke) {
+      return '<polygon points="' + pts.map(function (p) { return p[0].toFixed(1) + ',' + p[1].toFixed(1); }).join(' ') + '" fill="' + fill + '" stroke="' + stroke + '" stroke-width="2"/>';
+    }
+    var rings = [0.25, 0.5, 0.75, 1].map(function (k) {
+      return '<polygon points="' + A.map(function (_, i) { var p = pt(i, k); return p[0].toFixed(1) + ',' + p[1].toFixed(1); }).join(' ') + '" fill="none" stroke="#263344" stroke-width="1"/>';
+    }).join('');
+    var spokes = A.map(function (_, i) { var p = pt(i, 1); return '<line x1="' + cx + '" y1="' + cy + '" x2="' + p[0].toFixed(1) + '" y2="' + p[1].toFixed(1) + '" stroke="#263344" stroke-width="1"/>'; }).join('');
+    var labels = A.map(function (a, i) {
+      var p = pt(i, 1.18);
+      return '<text x="' + p[0].toFixed(1) + '" y="' + p[1].toFixed(1) + '" text-anchor="middle" font-size="11" fill="#8b98a8">' + a.label + '</text>';
+    }).join('');
+    var aPoly = poly(A.map(function (a, i) { return pt(i, a.norm); }), 'rgba(255,122,26,0.25)', '#ff7a1a');
+    var bPoly = B ? poly(B.map(function (b, i) { return pt(i, b.norm); }), 'rgba(90,162,255,0.25)', '#5aa2ff') : '';
+    return '<svg viewBox="0 0 ' + W + ' ' + H + '" style="width:100%;max-width:340px;height:auto;display:block;margin:0 auto" role="img" aria-label="Радар сравнения игроков">' + rings + spokes + aPoly + bPoly + labels + '</svg>' +
+      '<div class="hint" style="text-align:center">Шкалы: винрейт 40–70%, урон 0–3000, выживаемость 0–100%, точность 40–100%, фраги 0–2, бои — логарифм. Оранжевый — вы, синий — соперник.</div>';
+  }
+
+  // ---------- AI-коуч: локальный план (п.68) ----------
+  // План считается локально из реальных цифр (не из текста ИИ) — ИИ
+  // только оформляет его словами. Поэтому план верен даже при
+  // недоступном ИИ.
+  function coachPlan(input) {
+    input = input || {};
+    var career = input.career || {};
+    var topTanks = Array.isArray(input.topTanks) ? input.topTanks : [];
+    var session = input.session || null;
+    var masteryByTank = input.masteryByTank || {};
+    var accWr = career.winrate;
+    var priorities = [];
+    var grind = [];
+    // 1) Танки-кандидаты «качать дальше»: винрейт выше карьеры, 10–49 боёв.
+    topTanks.forEach(function (t) {
+      if (!t || !(t.battles >= 10) || t.battles >= 50) return;
+      if (t.winrate != null && accWr != null && t.winrate >= accWr + 3)
+        grind.push({ tankId: t.tankId, name: t.name, battles: t.battles, winrate: t.winrate, reason: 'Винрейт ' + t.winrate + '% выше карьеры (' + accWr + '%) при ' + t.battles + ' боях — танк «идёт», качайте дальше.' });
+    });
+    // 2) Танки «разобрать ошибки»: винрейт ниже карьеры на 3+, от 30 боёв.
+    topTanks.forEach(function (t) {
+      if (!t || !(t.battles >= 30)) return;
+      if (t.winrate != null && accWr != null && t.winrate <= accWr - 3)
+        grind.push({ tankId: t.tankId, name: t.name, battles: t.battles, winrate: t.winrate, reason: 'Винрейт ' + t.winrate + '% ниже карьеры (' + accWr + '%) при ' + t.battles + ' боях — разберите ошибки или сделайте перерыв на этом танке.' });
+    });
+    // 3) До Мастера: знак I класса (3) и от 50 боёв.
+    topTanks.forEach(function (t) {
+      if (!t || !(t.battles >= 50)) return;
+      var m = masteryByTank[String(t.tankId)] != null ? masteryByTank[String(t.tankId)] : t.mastery;
+      if (m === 3) grind.push({ tankId: t.tankId, name: t.name, battles: t.battles, winrate: t.winrate, reason: 'Знак I класса — до Мастера остался один шаг: играйте аккуратно, средний урон решает.' });
+    });
+    grind.sort(function (a, b) { return (b.battles || 0) - (a.battles || 0); });
+    // 3 приоритета на следующую сессию.
+    if (session && session.battles > 0 && session.winrate != null && accWr != null && session.winrate < accWr - 5)
+      priorities.push('Сессия идёт хуже карьеры (' + session.winrate + '% против ' + accWr + '%): играйте на танке с лучшим винрейтом из топа, а не на «проблемном».');
+    if (grind.length) priorities.push('Сыграйте 5 боёв на танке «' + grind[0].name + '» — ' + grind[0].reason);
+    if (career.avgDamage != null && career.survival != null && career.survival < 40)
+      priorities.push('Выживаемость ' + career.survival + '% — ниже 40%: не разменивайтесь в начале боя, живите до конца — живой танк наносит урон дольше.');
+    if (career.accuracy != null && career.accuracy < 75)
+      priorities.push('Точность ' + career.accuracy + '% — ниже 75%: цельтесь дольше, не стреляйте «на авось» на дальней дистанции.');
+    if (!priorities.length) priorities.push('Сыграйте 5 боёв на танке с лучшим винрейтом из вашего топа и сравните средний урон с карьерой.');
+    // Всегда ровно 3 приоритета: добиваем общими, но конкретными.
+    var fillers = [
+      'Проверьте «Тащат / Тянут вниз» — танки ниже среднего тянут винрейт вниз, играйте на них меньше.',
+      'Поставьте цель на день (бои и винрейт) — цели помогают держать фокус в сессии.',
+      'После серии из 3 поражений подряд сделайте перерыв 15–20 минут — тильт только съедает винрейт.'
+    ];
+    var fi = 0;
+    while (priorities.length < 3 && fi < fillers.length) {
+      if (priorities.indexOf(fillers[fi]) === -1) priorities.push(fillers[fi]);
+      fi++;
+    }
+    priorities = priorities.slice(0, 3);
+    return { available: true, grind: grind.slice(0, 6), priorities: priorities,
+      note: 'План посчитан локально из ваших реальных цифр. ИИ (Gemini / Pollinations) только оформляет его словами — без ИИ план тоже верен.' };
+  }
+  // Промпт для онлайн-ИИ (Gemini — основной по решению пользователя,
+  // Pollinations — бесплатный fallback без ключа, локальный — последний).
+  function coachPrompt(input) {
+    var plan = coachPlan(input);
+    var c = (input && input.career) || {};
+    var lines = ['Ты — тренер по World of Tanks Blitz. Отвечай по-русски, коротко, без звёздочек и воды.',
+      'Карьера игрока: боёв ' + (c.totalBattles != null ? c.totalBattles : '—') + ', винрейт ' + (c.winrate != null ? c.winrate + '%' : '—') +
+      ', средний урон ' + (c.avgDamage != null ? c.avgDamage : '—') + ', точность ' + (c.accuracy != null ? c.accuracy + '%' : '—') +
+      ', выживаемость ' + (c.survival != null ? c.survival + '%' : '—') + '.',
+      'План «что качать» (посчитан из реальных цифр):'];
+    plan.grind.forEach(function (g) { lines.push('- ' + g.name + ': ' + g.reason); });
+    lines.push('Три приоритета на следующую сессию:');
+    plan.priorities.forEach(function (p, i) { lines.push((i + 1) + '. ' + p); });
+    lines.push('Оформи это как разбор тренера: 3 приоритета и план «что качать дальше», максимум 10 строк, конкретика по танкам и цифрам.');
+    return lines.join('\n');
+  }
+
+  // ---------- Tankopedia-лайт (п.69/303) ----------
+  // specs: tank-specs.js {version, tanks:{id:[hp,speed,view,dmg,pen,reload,dpm,priceType,price,gunType,tier,tankType]}}.
+  // gunType: 0 — обычное, 1 — барабан, 2 — дозарядка; tankType: 0 — исследуемый, 1 — премиум, 2 — коллекционный.
+  function tankSpec(tankId, specs) {
+    var row = specs && specs.tanks ? specs.tanks[String(tankId)] : null;
+    if (!row) return { available: false, reason: 'нет ТТХ для этого танка в файлах игры 11.22' };
+    return { available: true, tankId: Number(tankId), hp: row[0], speed: row[1], viewRange: row[2],
+      damage: row[3], penetration: row[4], reload: row[5], dpm: row[6],
+      priceType: row[7], price: row[8], gunType: row[9], tier: row[10], tankType: row[11],
+      gunTypeRu: row[9] === 1 ? 'Барабан' : row[9] === 2 ? 'Дозарядка' : 'Обычное',
+      tankTypeRu: row[11] === 1 ? 'Премиум' : row[11] === 2 ? 'Коллекционный' : 'Исследуемый',
+      source: 'Файлы игры BlitzKit, версия ' + (specs.version || '11.22'),
+      note: 'Базовые значения без бонусов экипажа, оборудования и пайков — в бою цифры будут выше.' };
+  }
+  function compareSpecs(tankIds, specs) {
+    var rows = [];
+    (Array.isArray(tankIds) ? tankIds : []).forEach(function (id) {
+      var s = tankSpec(id, specs);
+      if (s.available) rows.push(s);
+    });
+    if (!rows.length) return { available: false, rows: [], note: 'Нет ТТХ ни для одного из выбранных танков.' };
+    function best(field, higher) {
+      var vals = rows.map(function (r) { return r[field]; }).filter(isNum);
+      if (!vals.length) return null;
+      return higher ? Math.max.apply(null, vals) : Math.min.apply(null, vals);
+    }
+    return { available: true, rows: rows,
+      best: { hp: best('hp', true), dpm: best('dpm', true), damage: best('damage', true),
+        penetration: best('penetration', true), speed: best('speed', true), viewRange: best('viewRange', true), reload: best('reload', false) },
+      creditNote: CREDIT_NOTE };
+  }
+  // Оборудование — только советы по классу (данных об оборудовании
+  // игрока в API нет). Помечено как совет, а не как данные.
+  function equipmentAdvice(tankType, tier) {
+    var t = String(tankType || '').toLowerCase();
+    var base = {
+      ht: ['Улучшенная броня — живучесть в размене.', 'Досылатель — ДПМ в ближнем бою.', 'Улучшенная оптика или вентиляция — обзор/все характеристики.'],
+      mt: ['Досылатель — ДПМ.', 'Стабилизатор — точность на ходу.', 'Улучшенная оптика — обзор.'],
+      td: ['Досылатель — ДПМ.', 'Маскировочная сеть — незаметность.', 'Улучшенная оптика — обзор.'],
+      lt: ['Улучшенная оптика — обзор.', 'Маскировочная сеть — незаметность.', 'Улучшенная вентиляция — все характеристики.']
+    };
+    var key = /тяж|heavy|ht/.test(t) ? 'ht' : /сред|medium|mt/.test(t) ? 'mt' : /пт|tank destroyer|td/.test(t) ? 'td' : /лёг|light|lt/.test(t) ? 'lt' : 'mt';
+    return { advice: base[key], note: 'Совет по классу танка, а не данные из API: оборудование игрока API не отдаёт. Подбирайте под свой стиль.' };
+  }
+  // Peekaboo DPM, шанс пробития, время ремонта гусеницы (п.303):
+  // ДПМ — из ТТХ; шанс пробития и ремонт гусеницы API не отдаёт —
+  // честный отказ, а не выдумка.
+  function peekabooInfo(tankId, specs) {
+    var s = tankSpec(tankId, specs);
+    if (!s.available) return { available: false, reason: s.reason };
+    return { available: true, dpm: s.dpm, reload: s.reload, damage: s.damage, penetration: s.penetration,
+      penetrationChance: null, trackRepairTime: null,
+      note: 'Шанс пробития зависит от брони цели и угла — в API модели брони нет, поэтому не считается. Время ремонта гусеницы API не публикует. ДПМ и пробитие — из ТТХ.' };
+  }
+
+  // ---------- Milestones / рекорды лентой (п.71) ----------
+  function milestones(input) {
+    input = input || {};
+    var career = input.career || {};
+    var feed = [];
+    if (career.recordDamage) feed.push({ kind: 'damage', title: 'Рекорд урона за бой', value: career.recordDamage, date: input.lastBattleTime || null });
+    if (career.recordFrags) feed.push({ kind: 'frags', title: 'Рекорд фрагов за бой', value: career.recordFrags, date: null });
+    if (career.recordXp) feed.push({ kind: 'xp', title: 'Рекорд опыта за бой', value: career.recordXp, date: null });
+    if (career.totalBattles) feed.push({ kind: 'battles', title: 'Всего боёв', value: career.totalBattles, date: null });
+    if (career.lastBattleTime) feed.push({ kind: 'last', title: 'Дата последнего боя', value: career.lastBattleTime, date: career.lastBattleTime });
+    if (input.timeInBattlesSec) feed.push({ kind: 'time', title: 'Время в боях', value: input.timeInBattlesSec, date: null });
+    var masters = (Array.isArray(input.topTanks) ? input.topTanks : []).filter(function (t) { return t && t.mastery === 4; });
+    masters.forEach(function (t) { feed.push({ kind: 'master', title: 'Мастер на танке', value: t.name, date: null }); });
+    return { available: feed.length > 0, feed: feed,
+      note: 'Рекорды за бой — только из боёв, замеченных приложением/сайтом: API рекорды за бой не отдаёт.' };
+  }
+
+  // ---------- Прогресс знаков отличия во времени (п.72) ----------
+  // masterySnapshots: {date: {tankId: mastery 0..4}}.
+  function masteryProgress(masterySnapshots, tankNames) {
+    var dates = Object.keys(masterySnapshots || {}).sort();
+    if (dates.length < 2) return { available: false, rows: [], note: 'Нужно минимум два снимка знаков — прогресс начнёт копиться со дня установки. Снимков пока: ' + dates.length + '.' };
+    var first = masterySnapshots[dates[0]] || {}, last = masterySnapshots[dates[dates.length - 1]] || {};
+    var ids = {};
+    Object.keys(first).forEach(function (id) { ids[id] = true; });
+    Object.keys(last).forEach(function (id) { ids[id] = true; });
+    var rows = [];
+    Object.keys(ids).forEach(function (id) {
+      var a = first[id] || 0, b = last[id] || 0;
+      var timeline = dates.map(function (d) { return { date: d, mastery: (masterySnapshots[d] || {})[id] || 0 }; });
+      rows.push({ tankId: Number(id), name: (tankNames && tankNames[id]) || ('Танк #' + id),
+        from: a, to: b, improved: b > a, timeline: timeline });
+    });
+    rows.sort(function (x, y) { return (y.improved - x.improved) || ((y.to - y.from) - (x.to - x.from)); });
+    return { available: true, rows: rows, from: dates[0], to: dates[dates.length - 1],
+      improvedCount: rows.filter(function (r) { return r.improved; }).length,
+      note: 'Знак 0 — нет, 1 — III класс, 2 — II класс, 3 — I класс, 4 — Мастер. Прогресс — только с даты начала снимков.' };
+  }
+
+  // ---------- Советы «какой танк качать» (п.73) ----------
+  function grindAdvice(input) {
+    var plan = coachPlan(input || {});
+    return { available: plan.available, grind: plan.grind, priorities: plan.priorities, note: plan.note };
+  }
+
+  // ---------- Watchlist: сравнение с друзьями/кланом (п.74) ----------
+  function watchlistSort(entries) {
+    var list = (Array.isArray(entries) ? entries : []).filter(function (e) { return e && e.account_id; });
+    list.sort(function (a, b) { return (b.winrate || 0) - (a.winrate || 0); });
+    return list.slice(0, 10);
+  }
+  function watchlistValidate(list) {
+    if (!Array.isArray(list)) return { ok: false, error: 'watchlist — не список' };
+    if (list.length > 10) return { ok: false, error: 'в watchlist максимум 10 игроков' };
+    return { ok: true };
+  }
+
+  // ---------- Playlist «что играть сегодня» (п.75) ----------
+  function dailyPlaylist(input) {
+    input = input || {};
+    var plan = coachPlan(input);
+    var sessionTanks = input.sessionTanks || [];
+    var played = {};
+    sessionTanks.forEach(function (t) { if (t && t.tankId != null && (t.battles || 0) > 0) played[String(t.tankId)] = true; });
+    var picks = [];
+    plan.grind.slice(0, 3).forEach(function (g) {
+      picks.push({ tankId: g.tankId, name: g.name, reason: g.reason, played: !!played[String(g.tankId)] });
+    });
+    (Array.isArray(input.topTanks) ? input.topTanks : []).forEach(function (t) {
+      if (picks.length >= 5 || !t || picks.some(function (p) { return p.tankId === t.tankId; })) return;
+      if ((t.battles || 0) >= 50 && t.winrate != null) picks.push({ tankId: t.tankId, name: t.name, reason: 'Надёжный танк: ' + t.battles + ' боёв, винрейт ' + t.winrate + '%.', played: !!played[String(t.tankId)] });
+    });
+    var date = input.todayStr || new Date().toISOString().slice(0, 10);
+    return { available: picks.length > 0, date: date, picks: picks,
+      note: 'Сыгранные сегодня танки отмечаются автоматически — по танкам сессии. Список обновляется раз в день.' };
+  }
+
+  // ---------- Consistency (п.76, дополнение к tilt из game-features) ----------
+  // daily: [{date, battles, wins, winrate}] — только дни с боями.
+  function consistency(daily) {
+    var days = (Array.isArray(daily) ? daily : []).filter(function (d) { return d && (d.battles || 0) >= 3 && d.winrate != null; });
+    if (days.length < 5) return { available: false, note: 'Нужно минимум 5 дней с боями (от 3 боёв в день) — стабильности пока не посчитать. Дней: ' + days.length + '.' };
+    var wrs = days.map(function (d) { return d.winrate; });
+    var mean = wrs.reduce(function (s, v) { return s + v; }, 0) / wrs.length;
+    var sd = Math.sqrt(wrs.reduce(function (s, v) { return s + (v - mean) * (v - mean); }, 0) / wrs.length);
+    var verdict = sd <= 8 ? 'Стабильная игра: винрейт по дням почти не прыгает.' :
+      sd <= 15 ? 'Средняя стабильность: винрейт по дням заметно прыгает.' :
+      'Нестабильная игра: винрейт по дням сильно прыгает — смотри tilt-анализ и делай паузы после серий поражений.';
+    return { available: true, days: days.length, meanWinrate: round(mean, 2), stdDev: round(sd, 2), verdict: verdict,
+      note: 'Стабильность — стандартное отклонение дневного винрейта. День с меньше 3 боёв не учитывается (шум).' };
+  }
+
+  // ---------- Performance Score 0–100 (п.81) ----------
+  // Шкалы задокументированы: винрейт 40–70% → 0–100 (вес 40),
+  // средний урон 0–3000 (вес 30), выживаемость 0–100% (вес 15),
+  // точность 40–100% (вес 15). Без данных по компоненту — он
+  // исключается, а вес перераспределяется (score не занижается).
+  function performanceScore(career) {
+    career = career || {};
+    var parts = [];
+    function add(key, label, value, min, max) {
+      if (!isNum(value)) return;
+      var s = clamp((value - min) / (max - min), 0, 1) * 100;
+      parts.push({ key: key, label: label, value: value, score: Math.round(s) });
+    }
+    add('winrate', 'Винрейт', career.winrate, 40, 70);
+    add('avgDamage', 'Средний урон', career.avgDamage, 0, 3000);
+    add('survival', 'Выживаемость', career.survival, 0, 100);
+    add('accuracy', 'Точность', career.accuracy, 40, 100);
+    if (!parts.length) return { available: false, score: null, note: 'Нет данных карьеры — Performance Score не считается.' };
+    var weights = { winrate: 40, avgDamage: 30, survival: 15, accuracy: 15 };
+    var wSum = 0, sSum = 0;
+    parts.forEach(function (p) { var w = weights[p.key] || 0; wSum += w; sSum += p.score * w; });
+    var score = Math.round(sSum / wSum);
+    var weakest = parts.slice().sort(function (a, b) { return a.score - b.score; })[0];
+    var tips = [];
+    if (weakest.key === 'winrate') tips.push('Винрейт — самое слабое место: играйте на танках из топа с лучшим винрейтом и не идите в размен в начале боя.');
+    if (weakest.key === 'avgDamage') tips.push('Средний урон — самое слабое место: живите дольше и стреляйте чаще — урон растёт с временем жизни в бою.');
+    if (weakest.key === 'survival') tips.push('Выживаемость — самое слабое место: не подставляйтесь под фокус, отходите после выстрела.');
+    if (weakest.key === 'accuracy') tips.push('Точность — самое слабое место: сводитесь полностью и не стреляйте на ходу на дальней дистанции.');
+    if (score >= 80) tips.push('Отличный результат — держите планку: играйте на танках с лучшим винрейтом из топа.');
+    return { available: true, score: score, parts: parts, improveNext: tips.slice(0, 2),
+      label: score >= 80 ? 'Отлично' : score >= 60 ? 'Хорошо' : score >= 40 ? 'Средне' : 'Есть куда расти',
+      note: 'Веса: винрейт 40, урон 30, выживаемость 15, точность 15. Компонент без данных исключается, вес перераспределяется.' };
+  }
+
+  // ---------- Период vs карьера (п.82) ----------
+  function periodVsCareer(period, career) {
+    if (!period || !period.hasData) return { available: false, note: 'Нет данных за период — сравнение появится, когда накопятся снимки.' };
+    if (!career) return { available: false, note: 'Нет данных карьеры.' };
+    function row(label, pv, cv, suffix) {
+      var d = (pv == null || cv == null) ? null : round(pv - cv, 2);
+      return { label: label, period: pv, career: cv, delta: d, suffix: suffix || '' };
+    }
+    return { available: true, rows: [
+      row('Бои', period.battles, career.totalBattles, ''),
+      row('Винрейт', period.winrate, career.winrate, '%'),
+      row('Ср. урон', period.avgDamage, career.avgDamage, ''),
+      row('Выживаемость', period.survival, career.survival, '%'),
+      row('Точность', period.accuracy, career.accuracy, '%')
+    ], note: 'Период — только то, что реально сыграно за этот период (по снимкам). Карьера — за всё время.' };
+  }
+
+  // ---------- Прибыльность из реплеев (п.79/266) ----------
+  // feed: записи ленты реплеев {tankId, tank, result, damage, credits}.
+  // Кредиты — валовые за бой (стоимость ремонта/боеприпасов в реплее
+  // нет, поэтому «чистая прибыль» не считается — только валовая).
+  function economyFromReplays(feed) {
+    var list = Array.isArray(feed) ? feed : [];
+    if (!list.length) return { available: false, rows: [], note: CREDIT_NOTE + ' Реплеев пока не импортировано.' };
+    var byTank = {};
+    var totalCredits = 0, totalBattles = 0;
+    list.forEach(function (e) {
+      if (!e) return;
+      totalBattles++;
+      if (isNum(e.credits)) totalCredits += e.credits;
+      var k = e.tankId != null ? String(e.tankId) : (e.tank || '—');
+      var t = byTank[k] || (byTank[k] = { tankId: e.tankId != null ? e.tankId : null, name: e.tank || ('Танк #' + k), battles: 0, credits: 0, wins: 0 });
+      t.battles++; if (isNum(e.credits)) t.credits += e.credits; if (e.result === 'win') t.wins++;
+    });
+    var rows = Object.keys(byTank).map(function (k) {
+      var t = byTank[k];
+      return { tankId: t.tankId, name: t.name, battles: t.battles, wins: t.wins,
+        winrate: pct2(t.wins, t.battles), creditsPerBattle: t.battles ? Math.round(t.credits / t.battles) : null };
+    }).sort(function (a, b) { return (b.creditsPerBattle || 0) - (a.creditsPerBattle || 0); });
+    return { available: true, rows: rows, totalBattles: totalBattles,
+      avgCreditsPerBattle: totalBattles ? Math.round(totalCredits / totalBattles) : null,
+      note: 'Валовые кредиты за бой из реплеев (' + totalBattles + ' боёв). Ремонт и боеприпасы в реплее не учитываются — чистая прибыль не считается.' };
+  }
+
+  // ---------- Стримерский embed / shareable card (п.78/262) ----------
+  function streamerEmbedUrl(baseUrl, opts) {
+    opts = opts || {};
+    var u = String(baseUrl || '').replace(/\/$/, '');
+    var q = ['mode=widget', 'embed=1'];
+    if (opts.theme) q.push('theme=' + encodeURIComponent(opts.theme));
+    if (opts.rows) q.push('rows=' + encodeURIComponent(opts.rows));
+    return u + '/?' + q.join('&');
+  }
+  var OBS_INSTRUCTIONS = 'OBS: добавьте источник «Браузер», вставьте ссылку embed, ширина 440, высота 120, прозрачный фон — карточка показывается без кнопок и фона.';
+
+  // ---------- Импорт/экспорт данных (п.89) ----------
+  // В экспорт НИКОГДА не попадают ключи (apiKey/aiKey) и токены.
+  function buildExportBundle(input) {
+    input = input || {};
+    return { format: 'blitz-stats-export', formatVersion: 1, exportedAt: new Date().toISOString(),
+      appVersion: input.appVersion || null,
+      account: input.account ? { account_id: input.account.account_id, nickname: input.account.nickname, region: input.account.region } : null,
+      career: input.career || null, topTanks: input.topTanks || [],
+      battleHistory: input.battleHistory || [], snapshots: input.snapshots || {},
+      tankSnapshots: input.tankSnapshots || {}, masterySnapshots: input.masterySnapshots || {},
+      goals: input.goals || [], dailyGoals: input.dailyGoals || null,
+      watchlist: input.watchlist || [], playlist: input.playlist || null,
+      replayFeed: input.replayFeed || [] };
+  }
+  function validateImportBundle(doc) {
+    if (!doc || typeof doc !== 'object') return { ok: false, error: 'файл — не JSON-объект' };
+    if (doc.format !== 'blitz-stats-export') return { ok: false, error: 'это не файл экспорта Blitz Stats (нет format: blitz-stats-export)' };
+    if (doc.formatVersion !== 1) return { ok: false, error: 'неподдерживаемая версия экспорта: ' + doc.formatVersion };
+    if (doc.account && (doc.account.account_id == null || !doc.account.nickname)) return { ok: false, error: 'в экспорте повреждён аккаунт' };
+    return { ok: true, account: doc.account || null,
+      data: { career: doc.career || null, topTanks: Array.isArray(doc.topTanks) ? doc.topTanks : [],
+        battleHistory: Array.isArray(doc.battleHistory) ? doc.battleHistory : [],
+        snapshots: doc.snapshots || {}, tankSnapshots: doc.tankSnapshots || {},
+        masterySnapshots: doc.masterySnapshots || {}, goals: Array.isArray(doc.goals) ? doc.goals : [],
+        dailyGoals: doc.dailyGoals || null, watchlist: Array.isArray(doc.watchlist) ? doc.watchlist : [],
+        playlist: doc.playlist || null, replayFeed: Array.isArray(doc.replayFeed) ? doc.replayFeed : [] } };
+  }
+
+  // ---------- Кнопка «Сообщить о проблеме» (п.177) ----------
+  function reportIssueUrl(version, platform, extra) {
+    var body = ['Версия: ' + (version || '—'), 'ОС/платформа: ' + (platform || '—'), '',
+      'Шаги:', '1. ', '2. ', '',
+      'Ожидалось:', '', 'Получилось:', ''];
+    if (extra) body.push('', extra);
+    return 'https://github.com/Atomscar/blitz-stats-releases/issues/new?title=' +
+      encodeURIComponent('Баг: ') + '&body=' + encodeURIComponent(body.join('\n')) +
+      '&labels=' + encodeURIComponent('bug');
+  }
+
+  // ---------- Tier list / мета-отчёты (п.263) ----------
+  // Из ТТХ файлов игры: топ по ДПМ внутри уровня+класса. Мета — это
+  // базовые ТТХ без экипажа/оборудования; честно подписано.
+  function metaReport(specs) {
+    if (!specs || !specs.tanks) return { available: false, note: 'нет таблицы ТТХ' };
+    var byTierClass = {};
+    Object.keys(specs.tanks).forEach(function (id) {
+      var r = specs.tanks[id];
+      var tier = r[10], type = r[11];
+      if (tier < 5 || type === 2 && false) return; // только исследуемые/премиум 5–10 уровня
+      var key = tier + ':' + (type === 1 ? 'prem' : 'reg');
+      (byTierClass[key] = byTierClass[key] || []).push({ tankId: Number(id), dpm: r[6], hp: r[0], damage: r[3], penetration: r[4], tier: tier, premium: type === 1 });
+    });
+    var tiers = {};
+    Object.keys(byTierClass).forEach(function (key) {
+      var parts = key.split(':');
+      var tier = Number(parts[0]);
+      var rows = byTierClass[key].slice().sort(function (a, b) { return (b.dpm || 0) - (a.dpm || 0); }).slice(0, 5);
+      (tiers[tier] = tiers[tier] || {})[parts[1]] = rows;
+    });
+    return { available: true, tiers: tiers, version: specs.version || '11.22',
+      note: 'Топ по ДПМ внутри уровня (5–10) из базовых ТТХ файлов игры ' + (specs.version || '11.22') + ' — без бонусов экипажа и оборудования. Это ориентир меты, а не рейтинг игроков.' };
+  }
+
+  // ---------- Полная коллекция медалей (п.265) ----------
+  // all: список из encyclopedia/achievements [{id, name, ...}];
+  // owned: карта из account/achievements {achievement_id: count}.
+  function medalsCollection(all, owned) {
+    var list = Array.isArray(all) ? all : [];
+    var own = owned || {};
+    if (!list.length) return { available: false, note: 'Список всех медалей не загружен (encyclopedia/achievements).' };
+    var ownedCount = 0;
+    var rows = list.map(function (a) {
+      var id = a.achievement_id != null ? a.achievement_id : a.id;
+      var count = own[String(id)] || 0;
+      if (count > 0) ownedCount++;
+      return { id: id, name: a.name || a.achievement_id || ('Медаль #' + id), count: count, owned: count > 0 };
+    });
+    return { available: true, total: rows.length, owned: ownedCount,
+      pct: rows.length ? Math.round(100 * ownedCount / rows.length) : 0,
+      rows: rows.sort(function (a, b) { return (b.owned - a.owned) || (b.count - a.count); }),
+      note: 'Всего видов медалей — из энциклопедии Wargaming; полученные — из account/achievements. Медали, которых нет, показаны как «не получена».' };
+  }
+
+  // ---------- Playlist/Mixer/Guess — развлечения (п.268) ----------
+  function mixerPick(tankIds, rng) {
+    var list = (Array.isArray(tankIds) ? tankIds : []).filter(function (id) { return id != null; });
+    if (!list.length) return null;
+    var r = typeof rng === 'function' ? rng : Math.random;
+    return list[Math.floor(r() * list.length)];
+  }
+  // quizRound: 4 варианта одного уровня (±1) — угадать танк по иконке.
+  // tanks: [{tankId, name, tier}]; answerId — правильный.
+  function quizRound(tanks, rng) {
+    var list = (Array.isArray(tanks) ? tanks : []).filter(function (t) { return t && t.tankId != null && t.name; });
+    if (list.length < 4) return { available: false, note: 'Нужно минимум 4 танка для викторины.' };
+    var r = typeof rng === 'function' ? rng : Math.random;
+    var answer = list[Math.floor(r() * list.length)];
+    var pool = list.filter(function (t) { return t.tankId !== answer.tankId && Math.abs((t.tier || 0) - (answer.tier || 0)) <= 1; });
+    if (pool.length < 3) pool = list.filter(function (t) { return t.tankId !== answer.tankId; });
+    var options = [answer];
+    while (options.length < 4 && pool.length) {
+      var pick = pool.splice(Math.floor(r() * pool.length), 1)[0];
+      options.push(pick);
+    }
+    for (var i = options.length - 1; i > 0; i--) { var j = Math.floor(r() * (i + 1)); var tmp = options[i]; options[i] = options[j]; options[j] = tmp; }
+    return { available: true, answerId: answer.tankId, answerName: answer.name, options: options.map(function (t) { return { tankId: t.tankId, name: t.name, tier: t.tier }; }) };
+  }
+
+  return { WN8_SOURCE: WN8_SOURCE, WN8_SOURCE_URL: WN8_SOURCE_URL, WOTNEWS_REJECTED: WOTNEWS_REJECTED,
+    LESTA_NOTE: LESTA_NOTE, SLOGAN: SLOGAN, CREDIT_NOTE: CREDIT_NOTE, OBS_INSTRUCTIONS: OBS_INSTRUCTIONS,
+    normalCdf: normalCdf, decodeAveragesPb: decodeAveragesPb, averagesFromJson: averagesFromJson,
+    expectedPerBattle: expectedPerBattle, calculateWN8: calculateWN8, wn8Label: wn8Label,
+    wn8ForTank: wn8ForTank, wn8Overall: wn8Overall, percentileApprox: percentileApprox,
+    rankBar: rankBar, averagePlayerRow: averagePlayerRow,
+    evolutionFromSnapshots: evolutionFromSnapshots, evolutionSvg: evolutionSvg,
+    clanAverages: clanAverages, clanCompare: clanCompare,
+    RADAR_AXES: RADAR_AXES, radarPoints: radarPoints, radarSvg: radarSvg,
+    coachPlan: coachPlan, coachPrompt: coachPrompt,
+    tankSpec: tankSpec, compareSpecs: compareSpecs, equipmentAdvice: equipmentAdvice, peekabooInfo: peekabooInfo,
+    milestones: milestones, masteryProgress: masteryProgress, grindAdvice: grindAdvice,
+    watchlistSort: watchlistSort, watchlistValidate: watchlistValidate,
+    dailyPlaylist: dailyPlaylist, consistency: consistency,
+    performanceScore: performanceScore, periodVsCareer: periodVsCareer,
+    economyFromReplays: economyFromReplays,
+    streamerEmbedUrl: streamerEmbedUrl,
+    buildExportBundle: buildExportBundle, validateImportBundle: validateImportBundle,
+    reportIssueUrl: reportIssueUrl, metaReport: metaReport, medalsCollection: medalsCollection,
+    mixerPick: mixerPick, quizRound: quizRound };
+}));

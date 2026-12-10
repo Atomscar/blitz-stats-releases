@@ -1,0 +1,105 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<title>Blitz Stats — бой окончен</title>
+<style>
+  /* 2.2.3: всплывающее окно после боя — компактное, в углу, поверх игры.
+     Плавное появление 0.25 с, затухание 0.3 с (как у модалок). Клик по
+     окну или ✕ — закрыть сразу; само закрывается через 6 с. */
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  html, body { background: transparent; overflow: hidden; }
+  body { font-family: 'Segoe UI', Arial, sans-serif; color: #e8edf3; }
+  #toast {
+    margin: 4px; border-radius: 14px; padding: 12px 14px 11px;
+    background: linear-gradient(135deg, #1c2836 0%, #121a26 100%);
+    border: 1px solid #2b3a4d; border-left: 5px solid #8b98a8;
+    box-shadow: 0 10px 32px rgba(0,0,0,.55);
+    animation: toastIn .25s ease both; cursor: pointer;
+    user-select: none; -webkit-user-select: none;
+  }
+  #toast.win { border-left-color: #2ea043; }
+  #toast.loss { border-left-color: #e5484d; }
+  #toast.closing { opacity: 0; transition: opacity .3s ease; }
+  @keyframes toastIn { from { opacity: 0; transform: translateY(10px) scale(.98); } to { opacity: 1; transform: none; } }
+  .row1 { display: flex; align-items: center; gap: 8px; }
+  .mark { font-size: 19px; line-height: 1; }
+  .win .mark { color: #3fce62; }
+  .loss .mark { color: #ff6b6b; }
+  .title { font-size: 16px; font-weight: 700; flex: 1; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .title .tank { font-weight: 400; color: #9aa7b5; font-size: 13px; }
+  #btnX { background: none; border: none; color: #8b98a8; font-size: 15px; cursor: pointer; padding: 2px 6px; line-height: 1; }
+  #btnX:hover { color: #fff; }
+  .row2 { display: flex; gap: 14px; margin-top: 8px; font-size: 13px; white-space: nowrap; overflow: hidden; }
+  .row2 b { color: #ffb347; font-weight: 700; }
+  .row2 .lbl { color: #9aa7b5; }
+  .row3 { margin-top: 7px; font-size: 12.5px; color: #c7d2de; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .row3 b { font-weight: 700; }
+  .row3 .up { color: #3fce62; }
+  .row3 .down { color: #ff6b6b; }
+  .record { color: #ffd166; font-weight: 700; }
+  @media (prefers-reduced-motion: reduce) { #toast { animation: none; } #toast.closing { transition: none; } }
+</style>
+</head>
+<body>
+  <div id="toast"><div style="padding:8px;color:#9aa7b5;font-size:13px">Загрузка…</div></div>
+<script>
+(function(){
+  var toast = document.getElementById('toast');
+  var timer = null;
+  function fmt(n){ if(n==null) return '—'; return Number(n).toLocaleString('ru-RU'); }
+  function pct(v){ if(v==null) return '—'; return v.toFixed(2).replace('.', ',') + '%'; }
+  function close(){
+    if (timer) { clearTimeout(timer); timer = null; }
+    toast.classList.add('closing');
+    setTimeout(function(){ try { window.blitz.closeBattleToast(); } catch(e){} }, 350);
+  }
+  function show(d){
+    if (timer) { clearTimeout(timer); timer = null; }
+    toast.classList.remove('closing');
+    var isWin = d.win === true, isLoss = d.win === false;
+    toast.className = isWin ? 'win' : (isLoss ? 'loss' : '');
+    toast.id = 'toast';
+    var title = d.battles > 1 ? (d.battles + ' боёв окончено') : (isWin ? 'Победа' : (isLoss ? 'Поражение' : 'Бой окончен'));
+    var mark = isWin ? '✓' : (isLoss ? '✗' : '•');
+    var tank = d.tank ? '<span class="tank"> · ' + esc(d.tank) + '</span>' : '';
+    var dmg = d.battles === 1 ? fmt(d.damage) : fmt(d.totalDamage);
+    var dmgLbl = d.battles === 1 ? 'Урон' : 'Всего урона';
+    var wr = '';
+    if (d.sesWinrateBefore != null && d.sesWinrateAfter != null) {
+      var delta = d.sesWinrateAfter - d.sesWinrateBefore;
+      var ds = (delta >= 0 ? '+' : '') + delta.toFixed(2).replace('.', ',') + '%';
+      var cls = delta > 0 ? 'up' : (delta < 0 ? 'down' : '');
+      wr = 'Винрейт сессии: <b>' + pct(d.sesWinrateBefore) + ' → ' + pct(d.sesWinrateAfter) + '</b> <span class="' + cls + '">(' + ds + ')</span>';
+    } else if (d.sesWinrateAfter != null) {
+      wr = 'Винрейт сессии: <b>' + pct(d.sesWinrateAfter) + '</b>';
+    }
+    var rec = d.record ? ' <span class="record">🏆 Рекорд урона!</span>' : '';
+    // 2.2.5: дельта ср. урона сессии — как у винрейта, но в очках урона
+    // (не в %: урон измеряется очками, пример пользователя «2 100 → 2 045 (−55)»).
+    var dmgDelta = '';
+    if (d.sesAvgDamageBefore != null && d.sesAvgDamageAfter != null) {
+      var dd = d.sesAvgDamageAfter - d.sesAvgDamageBefore;
+      var dds = (dd >= 0 ? '+' : '') + fmt(dd);
+      var dcls = dd > 0 ? 'up' : (dd < 0 ? 'down' : '');
+      dmgDelta = 'Ср. урон сессии: <b>' + fmt(d.sesAvgDamageBefore) + ' → ' + fmt(d.sesAvgDamageAfter) + '</b> <span class="' + dcls + '">(' + dds + ')</span>';
+    } else if (d.sesAvgDamageAfter != null) {
+      dmgDelta = 'Ср. урон сессии: <b>' + fmt(d.sesAvgDamageAfter) + '</b>';
+    }
+    toast.innerHTML =
+      '<div class="row1"><span class="mark">' + mark + '</span><span class="title">' + title + tank + '</span><button id="btnX" title="Закрыть">✕</button></div>' +
+      '<div class="row2"><span><span class="lbl">' + dmgLbl + ': </span><b>' + dmg + '</b></span><span><span class="lbl">Фраги: </span><b>' + fmt(d.frags) + '</b></span><span><span class="lbl">Опыт: </span><b>' + fmt(d.xp) + '</b></span></div>' +
+      (wr ? '<div class="row3">' + wr + rec + '</div>' : (rec ? '<div class="row3">' + rec + '</div>' : '')) +
+      (dmgDelta ? '<div class="row3">' + dmgDelta + '</div>' : '');
+    var x = document.getElementById('btnX');
+    if (x) x.addEventListener('click', function(e){ e.stopPropagation(); close(); });
+    timer = setTimeout(close, 6000);
+  }
+  function esc(s){ return String(s==null?'':s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;'); }
+  toast.addEventListener('click', close);
+  if (window.blitz && window.blitz.onBattleToast) window.blitz.onBattleToast(show);
+  // Тестовый крючок: BLITZ_TEST_TOAST проверяет окно через IPC, а не DOM.
+})();
+</script>
+</body>
+</html>

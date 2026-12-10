@@ -1,0 +1,138 @@
+/* Blitz Stats — graphics.css (графика, пункты 7–11, 17–18, 23).
+ * Назначение: blitz-stats-web/assets/graphics.css  И  src-build/renderer/graphics.css
+ * (один и тот же файл; в .exe пути к шрифтам — см. exe/fonts.css).
+ * НЕ трогает существующие классы .card/.btn и т.п. — только добавляет новые
+ * классы .gfx-* и токены. Стекло — только .gfx-glass (шапка/виджет/модалка),
+ * никогда на таблицах статистики. Анимации JS (скелетон/count-up/кольцо/
+ * конфетти) — у агента animations (~/workspace/github-ops13/animations/);
+ * здесь только CSS-классы, которые они могут использовать, без дублирования JS.
+ * Качество: только transform/opacity, всё ≤300 мс, reduced-motion — в конце.
+ * Поддержка: @property + oklch() — Chrome 111+/Electron 35 ✓; ниже — @supports
+ * откатывается на sRGB-токены из :root (строка --gfx-accent и др.). */
+
+/* ---------- 17. Базовая палитра (целевая; фактическая в приложении — #0f141c,
+ * см. README п.17: полный перевод — отдельным патчем, т.к. цвета зашиты
+ * в ~40 мест inline-стилей; здесь токены для НОВОГО кода) ---------- */
+:root{
+  --gfx-bg:#0b0d12; --gfx-card:#141820; --gfx-border:#232834;
+  --gfx-text:#e8ecf3; --gfx-muted:#a3adbf;
+  /* Один акцент — оранжевый, как сейчас (--accent:#ff7a1a); семафор — Okabe–Ito, п.18 */
+  --gfx-accent:#ff7a1a; --gfx-accent-2:#e85d04; --gfx-accent-soft:#ffb347;
+  --gfx-win:#009e73; --gfx-loss:#d55e00; --gfx-warn:#e69f00; --gfx-info:#56b4e9;
+  --gfx-gold:#ffd700; --gfx-silver:#c0c8d0; --gfx-bronze:#cd7f32;
+  --gfx-radius:14px;
+}
+/* ---------- 9. OKLCH + color-mix + @property: вся палитра из одного hue ---------- */
+@property --gfx-hue{ syntax:"<number>"; inherits:true; initial-value:28; }
+@property --gfx-glow{ syntax:"<number>"; inherits:true; initial-value:0; }
+:root{ --gfx-hue:28; }
+.gfx-accent-oklch{
+  /* Акцент из одного hue: меняешь --gfx-hue — меняется вся палитра, без JS. */
+  --gfx-accent:oklch(68% .16 var(--gfx-hue));
+  --gfx-accent-2:oklch(58% .16 var(--gfx-hue));
+  --gfx-accent-soft:oklch(82% .12 var(--gfx-hue));
+  --gfx-accent-glow:color-mix(in oklch, var(--gfx-accent) 45%, transparent);
+}
+@supports not (color: oklch(50% .1 20)){
+  .gfx-accent-oklch{ --gfx-accent:#ff7a1a; --gfx-accent-2:#e85d04; --gfx-accent-soft:#ffb347; }
+}
+/* Анимированный градиент без JS: hue ползёт, градиент «дышит» (только фон шапки). */
+@keyframes gfx-hue-drift{ from{ --gfx-hue:22; } to{ --gfx-hue:36; } }
+.gfx-hue-anim{ animation:gfx-hue-drift 24s ease-in-out infinite alternate; }
+
+/* ---------- 7. Mesh-градиент: 4 radial-пятна на тёмной базе (формула Stripe) ---------- */
+.gfx-mesh{
+  background-color:var(--gfx-bg);
+  background-image:
+    radial-gradient(at 20% 0%,  color-mix(in srgb, var(--gfx-accent) 22%, transparent) 0, transparent 55%),
+    radial-gradient(at 85% 10%,  color-mix(in srgb, #56b4e9 14%, transparent) 0, transparent 50%),
+    radial-gradient(at 75% 90%,  color-mix(in srgb, var(--gfx-accent-2) 16%, transparent) 0, transparent 55%),
+    radial-gradient(at 10% 85%,  color-mix(in srgb, #009e73 10%, transparent) 0, transparent 50%);
+  background-attachment:fixed;
+}
+/* ---------- 8. Шум feTurbulence поверх градиента: 0 запросов, убирает бандинг ---------- */
+.gfx-noise{ position:relative; }
+.gfx-noise::after{
+  content:""; position:fixed; inset:0; z-index:0; pointer-events:none;
+  background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='160' height='160'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.9' numOctaves='2' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='160' height='160' filter='url(%23n)' opacity='0.55'/%3E%3C/svg%3E");
+  opacity:.05; mix-blend-mode:overlay;
+}
+/* ---------- 12. Hero-паттерн: бесшовный SVG, 3–8% поверх карточек ---------- */
+.gfx-pattern{ position:relative; }
+.gfx-pattern::before{
+  content:""; position:absolute; inset:0; border-radius:inherit; pointer-events:none;
+  background-image:url("hero-pattern.svg"); background-size:56px 56px;
+  opacity:.05;
+}
+/* ---------- 10. Стекло — ТОЛЬКО шапка/виджет/модалки ---------- */
+.gfx-glass{
+  background:color-mix(in srgb, var(--gfx-card) 72%, transparent);
+  backdrop-filter:blur(14px) saturate(1.2);
+  -webkit-backdrop-filter:blur(14px) saturate(1.2);
+  border:1px solid color-mix(in srgb, var(--gfx-text) 12%, transparent);
+}
+/* ЗАПРЕТ: .gfx-glass НЕ ставится на .card, таблицы, .w-tank-row и т.п. */
+/* Неон/свечение — дозированно: только бейдж Мастера и рекорд. */
+.gfx-glow-master{ box-shadow:0 0 18px color-mix(in srgb, var(--gfx-gold) 55%, transparent), 0 0 42px color-mix(in srgb, var(--gfx-gold) 22%, transparent); }
+.gfx-glow-record{ box-shadow:0 0 14px color-mix(in srgb, var(--gfx-accent) 50%, transparent); }
+.gfx-shadow-stack{ box-shadow:0 1px 2px rgba(0,0,0,.35), 0 8px 24px rgba(0,0,0,.45), 0 24px 64px rgba(0,0,0,.35); }
+
+/* ---------- 11. Бейджи/медали на чистом CSS (шаблон знака классности) ----------
+ * Реальный игровой значок (MASTERY_ICONS из WG/вики) остаётся эталоном;
+ * CSS-версия — только фолбэк, когда картинка не загрузилась (см. masteryImgErr),
+ * и для заблокированных/неполученных знаков (серая locked). */
+.gfx-rosette{
+  --metal:var(--gfx-gold);
+  width:44px; height:44px; flex:none; display:grid; place-items:center;
+  color:#231a05; font-weight:800; font-size:15px; line-height:1;
+  background:radial-gradient(circle at 35% 30%, #fff8d6 0%, var(--metal) 45%, color-mix(in srgb, var(--metal) 55%, #000) 100%);
+  clip-path:polygon(50% 0%,61% 8%,75% 6%,82% 18%,96% 25%,93% 39%,100% 50%,93% 61%,96% 75%,82% 82%,75% 94%,61% 92%,50% 100%,39% 92%,25% 94%,18% 82%,4% 75%,7% 61%,0% 50%,7% 39%,4% 25%,18% 18%,25% 6%,39% 8%);
+}
+.gfx-rosette--gold{ --metal:var(--gfx-gold); }
+.gfx-rosette--silver{ --metal:var(--gfx-silver); color:#1c2126; }
+.gfx-rosette--bronze{ --metal:var(--gfx-bronze); color:#241207; }
+.gfx-rosette--locked{ --metal:#5a6b7d; color:#c7d2de; filter:saturate(.4); }
+.gfx-ribbon{ display:inline-flex; align-items:center; gap:6px; }
+.gfx-ribbon::after{
+  content:""; width:22px; height:12px; flex:none;
+  background:linear-gradient(180deg, var(--gfx-accent), var(--gfx-accent-2));
+  clip-path:polygon(0 0, 100% 0, 100% 100%, 50% 62%, 0 100%); /* V-вырез */
+}
+/* ---------- 18. Okabe–Ito + нецветовые cues ---------- */
+.gfx-win{ color:var(--gfx-win); } .gfx-loss{ color:var(--gfx-loss); }
+.gfx-warn{ color:var(--gfx-warn); } .gfx-info{ color:var(--gfx-info); }
+.gfx-delta-up::before{ content:"▲ "; } .gfx-delta-down::before{ content:"▼ "; }
+.gfx-mark-win::before{ content:"✓ "; } .gfx-mark-loss::before{ content:"✗ "; }
+/* ---------- 21. Табличные цифры везде, где числа ---------- */
+.gfx-nums, .gfx-nums *{ font-variant-numeric:tabular-nums; font-feature-settings:"tnum"; }
+/* ---------- 1. Иконки спрайта ---------- */
+.ic{ width:1.15em; height:1.15em; vertical-align:-.2em; flex:none; }
+.ic--lg{ width:22px; height:22px; }
+/* ---------- 23. Микроинтеракции: ≤300 мс, только transform/opacity ---------- */
+.gfx-hover{ transition:transform .18s ease, box-shadow .18s ease, opacity .18s ease, border-color .18s ease; }
+.gfx-hover:hover{ transform:translateY(-1px); }
+.gfx-press:active{ transform:scale(.97); }
+.gfx-appear{ animation:gfx-in .25s ease both; }
+@keyframes gfx-in{ from{ opacity:0; transform:translateY(8px); } to{ opacity:1; transform:none; } }
+/* Дельта-подсветка при автообновлении (класс вешается JS на 1.2 с и снимается). */
+.gfx-delta-flash{ animation:gfx-flash 1.2s ease both; }
+@keyframes gfx-flash{ 0%{ background:color-mix(in srgb, var(--gfx-accent) 26%, transparent); } 100%{ background:transparent; } }
+/* Тосты — паттерн Sonner (MIT): CSS-классы; JS тостов в приложении уже есть,
+ * новый JS не пишем. Позиция — правый нижний угол, стек вверх. */
+.gfx-toast-stack{ position:fixed; right:16px; bottom:16px; z-index:9990; display:flex; flex-direction:column; gap:8px; }
+.gfx-toast{ animation:gfx-in .25s ease both; }
+/* Скелетон/shimmer — CSS-класс для агента animations (JS-триггер — у него).
+ * Использовать вместо спиннеров при загрузке статистики. */
+.gfx-skeleton{ position:relative; overflow:hidden; background:color-mix(in srgb, var(--gfx-text) 8%, transparent); border-radius:8px; }
+.gfx-skeleton::after{
+  content:""; position:absolute; inset:0;
+  background:linear-gradient(90deg, transparent, color-mix(in srgb, var(--gfx-text) 10%, transparent), transparent);
+  animation:gfx-shimmer 1.4s infinite; transform:translateX(-100%);
+}
+@keyframes gfx-shimmer{ to{ transform:translateX(100%); } }
+/* ---------- 23. reduced-motion: всё выключается ---------- */
+@media (prefers-reduced-motion: reduce){
+  .gfx-hue-anim, .gfx-appear, .gfx-toast, .gfx-skeleton::after{ animation:none !important; }
+  .gfx-hover, .gfx-press, .gfx-delta-flash{ transition:none !important; animation:none !important; }
+  .gfx-hover:hover{ transform:none; }
+}
