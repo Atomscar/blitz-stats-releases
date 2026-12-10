@@ -197,11 +197,13 @@ jobs:
           node src/tools/set-fuses.js "dist/win-unpacked/Blitz Stats.exe"
 
       - name: NSIS installer (makensis)
-        # MSYS2_ARG_CONV_EXCL: Git Bash would otherwise rewrite the makensis
-        # flag /DVERSION=2.2.5 into a Windows path (C:/Program Files/Git/DVERSION=2.2.5)
-        # and makensis would fail with "Can't open script" (proven 2026-12-10, build run 3).
-        env:
-          MSYS2_ARG_CONV_EXCL: "/D*"
+        # NOTE: the version define MUST use the dash form -DVERSION, not /DVERSION.
+        # Git Bash (MSYS) rewrites a /D... argument into a Windows path
+        # (C:/Program Files/Git/DVERSION=2.2.5) and makensis then fails with
+        # "Can't open script" — proven in build runs 3 and 4. The step-level
+        # MSYS2_ARG_CONV_EXCL env did NOT stop it, so do not rely on it.
+        # makensis accepts -D exactly like /D, and a dash argument is never
+        # path-converted. NSIS itself is installed via Chocolatey if missing.
         run: |
           if ! command -v makensis >/dev/null 2>&1; then
             echo "C:/Program Files (x86)/NSIS" >> "$GITHUB_PATH"
@@ -217,7 +219,7 @@ jobs:
           fi
           makensis -VERSION
           V="${{ steps.ver.outputs.version }}"
-          makensis "/DVERSION=$V" installer.nsi
+          makensis "-DVERSION=$V" installer.nsi
           test -f "BlitzStats-Setup-$V.exe" || { echo "::error::установщик не собран"; exit 1; }
           ls -l "BlitzStats-Setup-$V.exe"
           SIZE="$(stat -c%s "BlitzStats-Setup-$V.exe")"
