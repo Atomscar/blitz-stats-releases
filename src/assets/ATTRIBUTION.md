@@ -27,12 +27,24 @@
 ## Собственное / Wargaming
 
 - Логотип `logo-3d.webp` — сгенерирован для проекта, свой.
-- Фоны тем `bg-battle.jpg/.webp`, `bg-metal.jpg/.webp`, `bg-sunset.jpg/.webp`
-  (+ `bg-battle-1600.webp`) и `og-image.jpg/.webp` — **сгенерированы для
-  проекта 10.12.2026 (Muse), свои**: обобщённые танки без логотипов,
-  флагов, знаков различия и читаемых маркировок; чужих фото/артов нет.
-  Старые файлы фонов с неподтверждённым происхождением заменены
-  10.12.2026 — в деревьях их больше нет.
+- Фоны тем `bg-battle.webp`, `bg-metal.webp`, `bg-sunset.webp`
+  (2.2.6: оставлены только webp — jpg-дубли и `bg-battle-1600.webp`
+  удалены, в коде ссылок на них нет) и `og-image.jpg/.webp` —
+  **сгенерированы для проекта 10.12.2026 (Muse), свои**: обобщённые
+  танки без логотипов, флагов, знаков различия и читаемых маркировок;
+  чужих фото/артов нет. Старые файлы фонов с неподтверждённым
+  происхождением заменены 10.12.2026 — в деревьях их больше нет.
+- Фоны тем `assets/offline/backgrounds/*_4k.jpg` (16 текстур, 2.2.6) —
+  **Poly Haven, CC0 1.0** (public domain), https://polyhaven.com:
+  атрибуция не обязательна, одна строка — в футере приложения.
+- Иконки танков `assets/offline/tanks/big/*.webp` и круглые флаги
+  `assets/offline/flags/*.webp` — **BlitzKit** (данные игры из файлов
+  игры, api.blitzkit.app): локальные копии, хотлинка нет.
+  Флаги наций в интерфейсе рисуются inline-SVG (свои); круглые
+  флаги BlitzKit лежат в комплекте как резерв.
+- Медали `assets/offline/achievements/wg/*.png` — **Wargaming**,
+  статика энциклопедии; `assets/offline/achievements/wikia/*.webp` —
+  **вики Blitz (Фэндом), CC BY-SA**.
 - Иконки танков и медали — **только из Wargaming API** (см. `tools/cache-wg-images.js`):
   энциклопедия `encyclopedia/vehicles` (image/contour_image) и `encyclopedia/achievements`
   (image_big). Кэшируются локально, хотлинка нет.
