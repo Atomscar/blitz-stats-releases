@@ -1,1 +1,15 @@
-{"description":"Blitz Stats — репозиторий .exe и OTA-канала (исходники приложения — в src/, shared-модуль — в shared/). Корневой package.json — ТОЛЬКО для инструментов репозитория (Biome, Knip, commitlint); сборка .exe идёт из src/ (см. .github/workflows/build-release.yml). Версия здесь — копия version.json (единый источник), сверяется tools/check-version-source.sh.","devDependencies":{"@biomejs/biome":"2.6.10","knip":"^5.0.0"},"name":"blitz-stats-releases","private":true,"scripts":{"dead-code":"knip --config knip.json","lint":"biome ci .","lint:fix":"biome check --write ."},"version":"2.2.5"}
+{
+  "description": "Blitz Stats — репозиторий .exe и OTA-канала (исходники приложения — в src/, shared-модуль — в shared/). Корневой package.json — ТОЛЬКО для инструментов репозитория (Biome, Knip, commitlint); сборка .exe идёт из src/ (см. .github/workflows/build-release.yml). Версия здесь — копия version.json (единый источник), сверяется tools/check-version-source.sh.",
+  "devDependencies": {
+    "@biomejs/biome": "2.6.10",
+    "knip": "^5.0.0"
+  },
+  "name": "blitz-stats-releases",
+  "private": true,
+  "scripts": {
+    "dead-code": "knip --config knip.json",
+    "lint": "biome ci .",
+    "lint:fix": "biome check --write ."
+  },
+  "version": "2.2.5"
+}
