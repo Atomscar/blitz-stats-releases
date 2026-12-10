@@ -219,6 +219,19 @@ jobs:
           fi
           makensis -VERSION
           V="${{ steps.ver.outputs.version }}"
+          # Diagnostics + self-heal (build run 5 failed here: makensis said
+          # src/assets/install-welcome.bmp "no files found" although the file
+          # IS in the tag tree — cause not yet proven, so prove it in the log).
+          echo "PWD: $(pwd)"
+          ls -la src/assets/install-welcome.bmp src/assets/install-header.bmp || true
+          for bmp in install-welcome.bmp install-header.bmp; do
+            if [ ! -f "src/assets/$bmp" ]; then
+              echo "Bitmap src/assets/$bmp missing in checkout — restoring from tag v$V"
+              curl -fsSL -o "src/assets/$bmp" "https://raw.githubusercontent.com/Atomscar/blitz-stats-releases/v$V/src/assets/$bmp"
+            fi
+          done
+          test -f src/assets/install-welcome.bmp || { echo "::error::install-welcome.bmp still missing after restore"; exit 1; }
+          test -f src/assets/install-header.bmp || { echo "::error::install-header.bmp still missing after restore"; exit 1; }
           makensis "-DVERSION=$V" installer.nsi
           test -f "BlitzStats-Setup-$V.exe" || { echo "::error::установщик не собран"; exit 1; }
           ls -l "BlitzStats-Setup-$V.exe"
