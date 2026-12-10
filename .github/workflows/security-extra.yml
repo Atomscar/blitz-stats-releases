@@ -42,7 +42,7 @@ jobs:
         # Security extra #50 падал на резолве action'а, 10 Dec 2026),
         # поэтому пин к конкретному релизу v2.7.0 (актуальный на Dec 2026).
         if: hashFiles('package-lock.json') != '' || hashFiles('src/package-lock.json') != ''
-        uses: google/osv-scanner-action@v2.7.0
+        uses: google/osv-scanner-action/osv-scanner-action@v2.7.0
         with:
           # Только src/package-lock.json: корневого lockfile в releases-репо
           # нет, а OSV падает на несуществующем --lockfile. В web-репо
