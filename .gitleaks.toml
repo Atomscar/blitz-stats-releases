@@ -23,7 +23,12 @@ useDefault = true
 [[rules]]
 id = "wargaming-application-id"
 description = "Wargaming application_id (32 hex) — ключ API, в репо запрещён"
-regex = '''(?i)(application_id|api[_-]?key|apikey)\s*[:=]\s*['"]?[0-9a-f]{32}['"]?'''
+# ВАЖНО (10 Dec 2026): захватывающая группа — ЗНАЧЕНИЕ ключа, а не имя
+# параметра. Gitleaks берёт «секретом» первую группу regex'а: пока группа
+# стояла на имени (application_id|api_key), секретом считалось само имя
+# и allowlist по значению не срабатывал. Имя — non-capturing (?:...),
+# значение — capturing ([0-9a-f]{32}).
+regex = '''(?i)(?:application_id|api[_-]?key|apikey)\s*[:=]\s*['"]?([0-9a-f]{32})['"]?'''
 keywords = ["application_id", "api_key", "apikey"]
 tags = ["key", "wargaming"]
 
@@ -56,7 +61,12 @@ tags = ["key", "sentry"]
 [[rules]]
 id = "generic-api-key-assignment"
 description = "Присваивание вида apiKey/aiKey/access_token = <длинная строка>"
-regex = '''(?i)(api[_-]?key|ai[_-]?key|access_token)\s*[:=]\s*['"][A-Za-z0-9_\-]{16,}['"]'''
+# ВАЖНО (10 Dec 2026): тот же фикс, что и у wargaming-application-id —
+# захватывающая группа — ЗНАЧЕНИЕ, иначе секретом считается имя apiKey
+# и allowlist/stopwords по значению не срабатывают (Security #83:
+# 'FAKEKEY-INVALID-0000' в smoke-тестах ловился именно поэтому, хотя
+# значение уже было в allowlist).
+regex = '''(?i)(?:api[_-]?key|ai[_-]?key|access_token)\s*[:=]\s*['"]([A-Za-z0-9_\-]{16,})['"]'''
 keywords = ["api_key", "apikey", "aiKey", "access_token"]
 tags = ["key"]
 

@@ -11,6 +11,7 @@
       "!revoked.json",
       "!tools/snapshot.js",
       "!tools/server-snapshots.js",
+      "!src/server-snapshots.js",
       "!src/assets/offline/data",
       "!src/assets/offline/manifest.json",
       "!src/blitzkit-averages.json",
