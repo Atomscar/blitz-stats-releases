@@ -41,10 +41,22 @@ fs.mkdirSync(OUT, { recursive: true });
   if (child && child.stderr) child.stderr.on('data', (d) => { process.stderr.write(d); });
 
   // Хук сам вызывает app.quit() после 18 комбинаций (~40-60 c).
-  const exited = await Promise.race([
-    app.waitForEvent('close').then(() => true),
-    new Promise((r) => setTimeout(() => r(false), 180000)),
-  ]);
+  // ВАЖНО: у Playwright waitForEvent по умолчанию таймаут 30 c, а хук
+  // на медленном раннере работает дольше — без явного таймаута
+  // waitForEvent бросает Timeout 30000ms и роняет скрипт ДО вердикта
+  // (это и случилось в прогоне №2). Поэтому: явный таймаут 180 c,
+  // а любой отказ ожидания ловим и всё равно парсим [EMPTY]-строки
+  // и выдаём вердикт, а не падаем.
+  let exited = false;
+  try {
+    exited = await Promise.race([
+      app.waitForEvent('close', { timeout: 180000 }).then(() => true),
+      new Promise((r) => setTimeout(() => r(false), 180000)),
+    ]);
+  } catch (e) {
+    console.log('[WIN-SMOKE] wait close failed: ' + (e && e.message || e));
+    exited = false;
+  }
 
   const results = [];
   for (const line of buf.split(/\r?\n/)) {
@@ -65,7 +77,16 @@ fs.mkdirSync(OUT, { recursive: true });
   };
   fs.writeFileSync(path.join(OUT, 'widget-empty-results.json'), JSON.stringify(report, null, 2));
   console.log('[WIN-SMOKE] combos=' + results.length + ' bad=' + bad.length + ' exited=' + exited);
-  try { await app.close(); } catch (e) { /* already closed */ }
+  // Закрываем приложение, если оно само не вышло; app.close() тоже
+  // может зависнуть — ограничиваем его 15 c и в крайнем случае
+  // убиваем процесс, чтобы Node точно завершился с вердиктом.
+  try {
+    await Promise.race([app.close(), new Promise((r) => setTimeout(r, 15000))]);
+  } catch (e) { /* already closed */ }
+  try {
+    const p = app.process();
+    if (p && !p.killed && p.exitCode === null) p.kill();
+  } catch (e) { /* already gone */ }
   if (!exited || results.length !== 18 || bad.length) {
     console.log('[WIN-SMOKE] FAIL');
     process.exit(1);
