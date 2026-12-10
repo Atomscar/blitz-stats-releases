@@ -38,11 +38,16 @@ jobs:
       - name: OSV-Scanner (lockfile)
         # Официальный action; сканирует package-lock.json через базу OSV.
         # Если lockfile нет (статический сайт) — шаг пропускается.
+        # Версия: @v2 НЕ существует (у акции нет мажорного тега v2 —
+        # Security extra #50 падал на резолве action'а, 10 Dec 2026),
+        # поэтому пин к конкретному релизу v2.7.0 (актуальный на Dec 2026).
         if: hashFiles('package-lock.json') != '' || hashFiles('src/package-lock.json') != ''
-        uses: google/osv-scanner-action@v2
+        uses: google/osv-scanner-action@v2.7.0
         with:
+          # Только src/package-lock.json: корневого lockfile в releases-репо
+          # нет, а OSV падает на несуществующем --lockfile. В web-репо
+          # этого файла тоже нет — там шаг пропускается по if выше.
           scan-args: |-
-            --lockfile=package-lock.json
             --lockfile=src/package-lock.json
             --format=sarif
             --output=osv.sarif

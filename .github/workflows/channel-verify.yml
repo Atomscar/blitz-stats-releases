@@ -41,8 +41,9 @@ jobs:
     timeout-minutes: 10
     steps:
       - name: Download channel file from raw.githubusercontent.com
+        env:
+          CHANNEL: ${{ inputs.channel || 'latest.yml' }}
         run: |
-          CHANNEL="${{ inputs.channel || 'latest.yml' }}"
           echo "channel=$CHANNEL" >> "$GITHUB_OUTPUT"
           curl -fsSL "https://raw.githubusercontent.com/Atomscar/blitz-stats-releases/main/$CHANNEL" -o channel.yml
           cat channel.yml

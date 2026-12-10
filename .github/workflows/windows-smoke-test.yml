@@ -79,11 +79,14 @@ jobs:
       - name: Read version (release tag > dispatch input > channel)
         id: ver
         shell: pwsh
+        env:
+          RELEASE_TAG: ${{ github.event.release.tag_name }}
+          INPUT_VERSION: ${{ inputs.version }}
         run: |
           # Гейт релиза: при запуске от публикации релиза канал ещё
           # указывает на СТАРУЮ версию, поэтому версия — из тега релиза.
-          $tag = "${{ github.event.release.tag_name }}"
-          $input = "${{ inputs.version }}"
+          $tag = $env:RELEASE_TAG
+          $input = $env:INPUT_VERSION
           if ($tag) { $v = $tag.TrimStart('v') }
           elseif ($input) { $v = $input.TrimStart('v') }
           else {

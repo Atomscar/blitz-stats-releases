@@ -21,6 +21,34 @@
 #
 # Триггеры: каждый push в main, каждый PR в main, еженедельно (понедельник).
 # Права минимальные: contents: read.
+#
+# НАСТРОЙКА BIOME (biome.json, 10 Dec 2026 — почему так, а не preset как есть):
+# Кодовая база написана в стиле ES5 (var в блоках, function expressions,
+# require без node:-префикса, ленивая инициализация вида x || (x = {...})).
+# Голый recommended-пресет даёт ~300 ошибок, из которых почти все — стиль,
+# а не баги, поэтому конфиг подогнан под код, а не код под конфиг:
+#   • correctness/noInnerDeclarations: off — var в блоках (133 места),
+#     hoisting осознанный, переписывание — churn без пользы;
+#   • suspicious/noAssignInExpressions: warn — ленивая инициализация
+#     x || (x = {...}) — идиома проекта (15 мест), не баг;
+#   • overrides src/main.js: noFunctionAssign off — self-test harness
+#     внутри main.js намеренно подменяет fetchJson/postForm/postJson/
+#     checkForUpdates/downloadAndInstallUpdate стабами и возвращает обратно;
+#   • overrides src/main.js: formatter off — main.js 10 500 строк,
+#     полный рефлоу ~19 800 строк diff непропорционален пользе; lint включён;
+#   • files.includes: исключены замороженные файлы (revoked.json,
+#     tools/snapshot.js, tools/server-snapshots.js — не трогать по указанию
+#     пользователя, скрипты снимков дублируются в 3 местах и обязаны
+#     совпадать) и сгенерированные данные (src/assets/offline/data/,
+#     manifest.json, blitzkit-averages.json, changelog.json — перегенерация
+#     вернула бы diff обратно).
+# Настоящие баги, которые Biome при этом нашёл и которые ПОЧИНЕНЫ в коде
+# (а не задавлены конфигом): typeof console !== undefined → 'undefined'
+# (renderer/confetti.js), дублирующий case 0x8C в pickle-парсере
+# (replay-parser.js: LONG — это 0x4C, а 0x8C — SHORT_BINUNICODE),
+# forEach с return внутри (main.js). Тесты shared/tests/*.test.js — ESM
+# import при type:commonjs в shared/package.json: лечится отдельным
+# shared/tests/package.json с type:module, а не переименованием файлов.
 name: Security (Biome + gitleaks + npm audit)
 
 on:

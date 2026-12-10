@@ -84,9 +84,10 @@ jobs:
     timeout-minutes: 20
     steps:
       - name: Derive tag + commit
+        env:
+          TAG: ${{ inputs.tag || github.ref_name }}
         id: ver
         run: |
-          TAG="${{ inputs.tag || github.ref_name }}"
           echo "tag=$TAG" >> "$GITHUB_OUTPUT"
           echo "Тег: $TAG"
 
@@ -143,9 +144,10 @@ jobs:
           cache-dependency-path: src/package-lock.json
 
       - name: Derive version from tag
+        env:
+          TAG: ${{ inputs.tag || github.ref_name }}
         id: ver
         run: |
-          TAG="${{ inputs.tag || github.ref_name }}"
           VERSION="${TAG#v}"
           if ! [[ "$VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
             echo "::error::Тег '$TAG' — не semver vX.Y.Z (например v2.2.4)"
@@ -291,9 +293,10 @@ jobs:
           node-version: '20'
 
       - name: Derive version from tag
+        env:
+          TAG: ${{ inputs.tag || github.ref_name }}
         id: ver
         run: |
-          TAG="${{ inputs.tag || github.ref_name }}"
           echo "version=${TAG#v}" >> "$GITHUB_OUTPUT"
 
       - name: Download build artefacts (latest.yml)
@@ -320,9 +323,9 @@ jobs:
     steps:
       - name: Wait for windows-smoke-test.yml (release event)
         env:
+          TAG: ${{ inputs.tag || github.ref_name }}
           GH_TOKEN: ${{ github.token }}
         run: |
-          TAG="${{ inputs.tag || github.ref_name }}"
           SHA="$(git ls-remote https://github.com/${{ github.repository }}.git "refs/tags/$TAG" | awk '{print $1}')"
           [ -n "$SHA" ] || { echo "::error::тег $TAG не найден"; exit 1; }
           echo "Жду windows-smoke-test.yml (event=release) на $SHA (до 20 мин)..."
@@ -362,9 +365,10 @@ jobs:
           ref: main
 
       - name: Derive version from tag
+        env:
+          TAG: ${{ inputs.tag || github.ref_name }}
         id: ver
         run: |
-          TAG="${{ inputs.tag || github.ref_name }}"
           echo "version=${TAG#v}" >> "$GITHUB_OUTPUT"
 
       - name: Download build artefacts (latest.yml)
@@ -374,8 +378,9 @@ jobs:
           path: channel-artifact
 
       - name: Commit latest.yml to main (update channel)
+        env:
+          TAG: ${{ inputs.tag || github.ref_name }}
         run: |
-          TAG="${{ inputs.tag || github.ref_name }}"
           V="${TAG#v}"
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
@@ -409,9 +414,9 @@ jobs:
     steps:
       - name: Mark release as pre-release
         env:
+          TAG: ${{ inputs.tag || github.ref_name }}
           GH_TOKEN: ${{ github.token }}
         run: |
-          TAG="${{ inputs.tag || github.ref_name }}"
           gh release edit "$TAG" --prerelease
           echo "::warning::Релиз $TAG помечен pre-release: проверка канала или windows smoke test провалилась. Канал latest.yml НЕ обновлён (осталась предыдущая версия). Чините причину и переставляйте тег."
           {

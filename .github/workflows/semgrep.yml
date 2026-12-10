@@ -40,11 +40,16 @@ jobs:
 
       - name: Semgrep scan (p/javascript + local blitz rules)
         # `semgrep scan` (не `ci`): работает без SEMGREP_APP_TOKEN и без
-        # облака — код не покидает раннер. --error — падать при находках
-        # уровня error (warning — только в отчёт и в SARIF).
+        # облака — код не покидает раннер. --error в Semgrep означает
+        # «падать при ЛЮБЫХ находках», поэтому --severity ERROR
+        # ограничивает гейт находками уровня error (например,
+        # run-shell-injection). Warning/medium в этом запуске не
+        # выводятся (видны при локальном запуске без --severity);
+        # известные warning: 45 незапиненных action-тегов и 8
+        # path-traversal (ложные срабатывания в build/test-скриптах).
         run: |
           semgrep scan --config auto --config .semgrep/blitz.yml \
-            --sarif --output semgrep.sarif --error
+            --sarif --output semgrep.sarif --error --severity ERROR
 
       - name: Upload SARIF to code scanning
         if: always()
