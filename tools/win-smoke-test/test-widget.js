@@ -14,7 +14,13 @@ const { _electron: electron } = require('@playwright/test');
 const fs = require('fs');
 const path = require('path');
 
-const EXE = process.env.BLITZ_EXE || 'C:\\Program Files\\Blitz Stats\\Blitz Stats.exe';
+const CANDIDATES = [
+  'C:\\Program Files\\Blitz Stats\\Blitz Stats.exe',
+  // 32-битный NSIS-установщик: $PROGRAMFILES на 64-битной Windows
+  // раскрывается в "Program Files (x86)" — реальное место установки.
+  'C:\\Program Files (x86)\\Blitz Stats\\Blitz Stats.exe',
+];
+const EXE = process.env.BLITZ_EXE || CANDIDATES.find((p) => fs.existsSync(p)) || CANDIDATES[0];
 const OUT = process.env.BLITZ_OUT || path.join(process.cwd(), 'win-smoke-results');
 fs.mkdirSync(OUT, { recursive: true });
 
