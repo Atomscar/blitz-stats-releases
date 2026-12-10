@@ -6,14 +6,18 @@
 (function () {
   'use strict';
 
-  var MAX_TILT = 7;      /* градусов, карточки статистики */
-  var MAX_PX = 4, MAX_PY = 3; /* px, параллакс иконки танка */
+  var MAX_TILT = 7; /* градусов, карточки статистики */
+  var MAX_PX = 4,
+    MAX_PY = 3; /* px, параллакс иконки танка */
 
-  var fine = false, reduced = false;
+  var fine = false,
+    reduced = false;
   try {
     fine = window.matchMedia('(hover: hover) and (pointer: fine)').matches;
     reduced = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
-  } catch (e) { /* matchMedia недоступен — эффекты выключены */ }
+  } catch (e) {
+    /* matchMedia недоступен — эффекты выключены */
+  }
   var enabled = fine && !reduced;
 
   /* Слаг страницы танка на BlitzKit: проверено по 8 примерам
@@ -24,14 +28,20 @@
     var s = String(name || '');
     if (!/[a-z]/i.test(s)) return ''; /* кириллица и т.п. — ссылки нет */
     s = s.normalize('NFD').replace(/[\u0300-\u036f]/g, '');
-    return s.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '');
+    return s
+      .toLowerCase()
+      .replace(/[^a-z0-9]+/g, '-')
+      .replace(/^-+|-+$/g, '');
   }
   function tank3dUrl(name) {
     var s = blitzkitSlug(name);
     return s ? 'https://blitzkit.app/tanks/' + s + '/' : '';
   }
 
-  var lastTilt = null, lastRow = null, rafId = 0, pendingEvent = null;
+  var lastTilt = null,
+    lastRow = null,
+    rafId = 0,
+    pendingEvent = null;
 
   function resetTilt(el) {
     if (!el) return;
@@ -46,11 +56,14 @@
 
   function applyEvent(e) {
     var t = e.target && e.target.closest ? e.target.closest('.tilt-3d') : null;
-    if (t !== lastTilt) { resetTilt(lastTilt); lastTilt = t; }
+    if (t !== lastTilt) {
+      resetTilt(lastTilt);
+      lastTilt = t;
+    }
     if (t) {
       var r = t.getBoundingClientRect();
       if (r.width > 0 && r.height > 0) {
-        var nx = (e.clientX - r.left) / r.width - 0.5;   /* -0.5 .. 0.5 */
+        var nx = (e.clientX - r.left) / r.width - 0.5; /* -0.5 .. 0.5 */
         var ny = (e.clientY - r.top) / r.height - 0.5;
         t.style.setProperty('--ry', (nx * 2 * MAX_TILT).toFixed(2) + 'deg');
         t.style.setProperty('--rx', (-ny * 2 * MAX_TILT).toFixed(2) + 'deg');
@@ -59,7 +72,10 @@
       }
     }
     var row = e.target && e.target.closest ? e.target.closest('.tank') : null;
-    if (row !== lastRow) { resetRow(lastRow); lastRow = row; }
+    if (row !== lastRow) {
+      resetRow(lastRow);
+      lastRow = row;
+    }
     if (row) {
       var rr = row.getBoundingClientRect();
       if (rr.width > 0) {
@@ -81,7 +97,12 @@
       pendingEvent = null;
     });
   }
-  function onLeave() { resetTilt(lastTilt); lastTilt = null; resetRow(lastRow); lastRow = null; }
+  function onLeave() {
+    resetTilt(lastTilt);
+    lastTilt = null;
+    resetRow(lastRow);
+    lastRow = null;
+  }
 
   function init() {
     if (!enabled || init.done) return;
@@ -93,10 +114,12 @@
   init.done = false;
 
   window.Blitz3D = {
-    get enabled() { return enabled; },
+    get enabled() {
+      return enabled;
+    },
     init: init,
     blitzkitSlug: blitzkitSlug,
-    tank3dUrl: tank3dUrl
+    tank3dUrl: tank3dUrl,
   };
 
   if (document.readyState === 'loading') {

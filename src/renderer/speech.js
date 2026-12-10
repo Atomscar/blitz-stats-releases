@@ -12,7 +12,7 @@
 (function (root, factory) {
   if (typeof module === 'object' && module.exports) module.exports = factory();
   else root.BlitzSpeech = factory();
-}(typeof self !== 'undefined' ? self : this, function () {
+})(typeof self !== 'undefined' ? self : this, function () {
   // Убрать markdown/звёздочки, заголовки, лишние пробелы — для голоса.
   function stripForSpeech(text) {
     return String(text || '')
@@ -23,21 +23,33 @@
   }
 
   function isSupported() {
-    return typeof window !== 'undefined' && !!window.speechSynthesis && typeof SpeechSynthesisUtterance !== 'undefined';
+    return (
+      typeof window !== 'undefined' &&
+      !!window.speechSynthesis &&
+      typeof SpeechSynthesisUtterance !== 'undefined'
+    );
   }
 
   function listVoices() {
     if (!isSupported()) return [];
-    try { return window.speechSynthesis.getVoices() || []; } catch (e) { return []; }
+    try {
+      return window.speechSynthesis.getVoices() || [];
+    } catch (e) {
+      return [];
+    }
   }
 
   function findRussianVoice(preferredName) {
     const voices = listVoices();
     if (preferredName) {
-      const byName = voices.filter(function (v) { return v.name === preferredName; });
+      const byName = voices.filter(function (v) {
+        return v.name === preferredName;
+      });
       if (byName.length) return byName[0];
     }
-    const ru = voices.filter(function (v) { return (v.lang || '').toLowerCase().indexOf('ru') === 0; });
+    const ru = voices.filter(function (v) {
+      return (v.lang || '').toLowerCase().indexOf('ru') === 0;
+    });
     return ru[0] || null;
   }
 
@@ -45,8 +57,14 @@
   function speak(text, opts) {
     opts = opts || {};
     const clean = stripForSpeech(text);
-    if (!clean) return { ok: false, reason: 'empty', message: 'Нечего озвучивать: текст разбора пуст.' };
-    if (!isSupported()) return { ok: false, reason: 'unsupported', message: 'В этом окне нет синтеза речи (Web Speech API недоступен).' };
+    if (!clean)
+      return { ok: false, reason: 'empty', message: 'Нечего озвучивать: текст разбора пуст.' };
+    if (!isSupported())
+      return {
+        ok: false,
+        reason: 'unsupported',
+        message: 'В этом окне нет синтеза речи (Web Speech API недоступен).',
+      };
     try {
       window.speechSynthesis.cancel();
       const u = new SpeechSynthesisUtterance(clean);
@@ -58,18 +76,34 @@
       if (typeof opts.onend === 'function') u.onend = opts.onend;
       if (typeof opts.onerror === 'function') u.onerror = opts.onerror;
       window.speechSynthesis.speak(u);
-      return { ok: true, voice: voice ? voice.name : null, russianVoice: !!voice, chars: clean.length };
-    } catch (e) { return { ok: false, reason: 'speak-failed', message: String(e && e.message || e) }; }
+      return {
+        ok: true,
+        voice: voice ? voice.name : null,
+        russianVoice: !!voice,
+        chars: clean.length,
+      };
+    } catch (e) {
+      return { ok: false, reason: 'speak-failed', message: String((e && e.message) || e) };
+    }
   }
 
   function stop() {
     if (!isSupported()) return { ok: false, reason: 'unsupported' };
-    try { window.speechSynthesis.cancel(); return { ok: true }; } catch (e) { return { ok: false, reason: 'stop-failed' }; }
+    try {
+      window.speechSynthesis.cancel();
+      return { ok: true };
+    } catch (e) {
+      return { ok: false, reason: 'stop-failed' };
+    }
   }
 
   function isSpeaking() {
     if (!isSupported()) return false;
-    try { return !!window.speechSynthesis.speaking; } catch (e) { return false; }
+    try {
+      return !!window.speechSynthesis.speaking;
+    } catch (e) {
+      return false;
+    }
   }
 
   return {
@@ -81,4 +115,4 @@
     stop: stop,
     isSpeaking: isSpeaking,
   };
-}));
+});
