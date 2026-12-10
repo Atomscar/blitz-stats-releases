@@ -14,5 +14,10 @@ updates:
       time: "09:00"
       timezone: "Europe/Berlin"
     open-pull-requests-limit: 5
+    # Cooldown: не предлагать пакеты моложе 7 дней (защита от
+    # вредоносных/нестабильных свежих релизов; требует Semgrep
+    # dependabot-missing-cooldown).
+    cooldown:
+      default-days: 7
     labels:
       - "dependencies"
