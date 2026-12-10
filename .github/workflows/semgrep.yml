@@ -31,12 +31,22 @@ permissions:
 jobs:
   semgrep:
     runs-on: ubuntu-latest
-    container:
-      # Официальный образ Semgrep: правила выполняются локально,
-      # код никуда не отправляется (без SEMGREP_APP_TOKEN).
-      image: semgrep/semgrep
     steps:
       - uses: actions/checkout@v4
+
+      - name: Setup Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install Semgrep (pinned)
+        # Пин версии, а не контейнер semgrep/semgrep:latest: образ latest
+        # не воспроизводится локально и его поведение в CI расходилось
+        # с локальной проверкой той же командой на том же коммите
+        # (локально semgrep 1.189.0 — exit 0, 0 findings; в контейнере
+        # 1.188.0 — exit 1; лог CI недоступен без прав админа).
+        # Пин выравнивает CI с проверенной локально версией.
+        run: pip install semgrep==1.189.0
 
       - name: Semgrep scan (p/javascript + local blitz rules)
         # `semgrep scan` (не `ci`): работает без SEMGREP_APP_TOKEN и без

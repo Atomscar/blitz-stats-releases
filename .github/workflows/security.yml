@@ -93,8 +93,12 @@ jobs:
           GITLEAKS_LOG_LEVEL: warn
 
       - name: npm audit (dependencies)
-        # Только если есть lockfile. В releases-репо lockfile может
-        # отсутствовать (там канал OTA + tools/, исходники .exe живут
-        # отдельно) — тогда шаг честно пропускается, а не падает.
-        if: hashFiles('**/package-lock.json') != ''
+        # Только если есть lockfile В КОРНЕ. В releases-репо корневого
+        # lockfile нет (зависимости — в src/ и shared/), а `npm audit`
+        # без него падает ENOLOCK («This command requires an existing
+        # lockfile») — прежнее условие hashFiles('**/package-lock.json')
+        # срабатывало на вложенных lockfile и шаг падал всегда.
+        # Аудит зависимостей src/ живёт в security-extra.yml (шаг npm audit)
+        # и в OSV-скане того же workflow.
+        if: hashFiles('package-lock.json') != ''
         run: npm audit --audit-level=high
