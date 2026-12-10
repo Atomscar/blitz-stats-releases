@@ -79,6 +79,7 @@ function seededStore(over = {}) {
       bgFxVariant: 'off', animatedBg: false, widgetSize: 'medium',
       widgetOpacity: 0.92, widgetStatsOpacity: 1,
       widgetStats: { winrate: true, damage: true, battles: true, survival: false },
+      widgetOnboarded: true, // E2E тестирует плашку, а не first-run wizard виджета
       widgetFontSize: 'medium', widgetAccent: '', widgetBg: 'dark',
       widgetShowSession: true, widgetShowTank: false, notifyAfterBattle: true,
       battlePopups: false, soundTheme: 'off',
@@ -97,7 +98,12 @@ function seededStore(over = {}) {
     taskbarIconRefreshedVersion: null, trialStartedAt: new Date().toISOString(),
     license: null, tracking: null, battleHistory: [], lastBattle: null,
     maxBattleDamage: 0, dailyGoals: { targetBattles: 0, targetWinrate: 0 },
-    dailyBase: null, updateNotifiedVersion: null, lastSeenVersion: '2.2.4',
+    dailyBase: null, updateNotifiedVersion: null,
+    // lastSeenVersion = тестируемая версия: иначе модалка «Что нового»
+    // открывается при каждом запуске и перехватывает клики (падение
+    // тестов вкладок и fake-key против dev-дерева 2.2.5 — в сиде было
+    // захардкожено '2.2.4'). EXPECTED_VERSION задаётся окружением.
+    lastSeenVersion: EXPECTED_VERSION || '2.2.4',
     snapshots: [], lastApiError: null, refreshRetryAt: null,
     aiAnalysis: null, aiAnalysisError: null, aiSessionAnalysis: null,
     aiSessionError: null, aiAccountAnalysis: null, aiAccountError: null,
@@ -172,15 +178,30 @@ async function closeApp(ctx) {
 }
 
 async function dismissWhatsNew(page) {
-  const overlay = page.locator('#wnOverlayAuto');
+  // Модалка «Что нового» рисуется при первом рендере вместе с основным
+  // UI (#tabSession у аккаунта / #inNick на экране входа). Сначала ждём
+  // сам рендер — иначе оверлей ещё не существует, а поллинг по нему
+  // заканчивается до его появления (падение теста настроек на seed:null:
+  // модалка появлялась после dismiss и перехватывала клики).
   try {
-    await overlay.waitFor({ state: 'visible', timeout: 8000 });
-  } catch (e) {
-    return false;
+    await page.locator('#tabSession, #inNick').first().waitFor({ state: 'visible', timeout: 30000 });
+  } catch (e) { /* рендер не дождались — пробуем дальше как есть */ }
+  // Проверять состояние (whatsNew.show) НЕЛЬЗЯ: при создании модалки
+  // рендерер сразу вызывает markWhatsNewSeen(), и getState уже отдаёт
+  // show=false, хотя модалка ещё открыта на экране. Только DOM: если
+  // #wnOverlayAuto есть — закрыть и дождаться исчезновения.
+  const overlay = page.locator('#wnOverlayAuto');
+  for (let i = 0; i < 15; i++) {
+    if (await overlay.count()) {
+      try {
+        await page.locator('#btnWnClose').click({ timeout: 3000 });
+        await overlay.waitFor({ state: 'detached', timeout: 8000 });
+        return true;
+      } catch (e) { /* повторная попытка на следующем круге */ }
+    }
+    await page.waitForTimeout(1000);
   }
-  await page.locator('#btnWnClose').click();
-  await overlay.waitFor({ state: 'detached', timeout: 8000 });
-  return true;
+  return false;
 }
 
 test.describe('smoke установленного .exe: главное окно', () => {
@@ -256,7 +277,18 @@ test.describe('smoke установленного .exe: главное окно'
       await page.waitForTimeout(3000);
       const state = await page.evaluate(() => window.blitz.getState());
       expect(state.account.nickname).toBe('KoJlu6pu_B_qpoKyce_');
-      expect(await ctx.app.windows()).toHaveLength(1);
+      // Считаем только главное окно (ширина >= 1000: главное 1120×780,
+      // виджет ≤ 440, скрытое окно discovery 900×650 — его в 2.2.4
+      // открывает авто-проверка обновлений на 8-й секунде, Muse-discovery
+      // удалён в 2.2.5). По заголовку считать НЕЛЬЗЯ: после загрузки
+      // страницы <title> «Blitz Stats» перетирает BrowserWindow title у
+      // обоих окон, а порядок getAllWindows() зависит от платформы.
+      const mainWins = await ctx.app.evaluate(async ({ BrowserWindow }) =>
+        BrowserWindow.getAllWindows()
+          .filter((w) => w.getBounds().width >= 1000)
+          .map((w) => ({ visible: w.isVisible() })));
+      expect(mainWins).toHaveLength(1);
+      expect(mainWins[0].visible).toBe(true);
     } finally {
       await closeApp(ctx);
     }
@@ -290,19 +322,40 @@ test.describe('smoke установленного .exe: главное окно'
             bounds: w.getBounds(),
           })));
       await expect.poll(async () => (await winStates()).length).toBe(2);
-      await expect.poll(async () => (await winStates()).filter((w) => w.visible).length).toBe(1);
-      const wins = await ctx.app.windows();
-      const widget = wins.find((w) => w !== page) || wins[1];
+      // Виджет появляется не мгновенно: на медленных раннерах Windows
+      // окно создаётся дольше 5 с (таймаут по умолчанию) — 15 с.
+      await expect.poll(async () => (await winStates()).filter((w) => w.visible).length, { timeout: 15000 }).toBe(1);
+      // Гонка: BrowserWindow уже существует (полл выше видит 2 окна),
+      // а его CDP-цель ещё не подключена — app.windows() может вернуть
+      // только главное окно, и widget окажется undefined (TypeError на
+      // waitForLoadState). Ждём, пока Playwright увидит обе страницы.
+      await expect.poll(async () => (await ctx.app.windows()).length, { timeout: 15000 }).toBe(2);
+      const wins2 = await ctx.app.windows();
+      const widget = wins2.find((w) => w !== page) || wins2[1];
       await widget.waitForLoadState('domcontentloaded');
       await expect(widget.locator('body.widget')).toBeVisible();
       await expect(widget.locator('text=Ожидание боёв...').first()).toBeVisible();
-      await widget.locator('.w-strip').dblclick();
+      // Двойной клик — по .w-item (текст сессии), а НЕ по центру .w-strip:
+      // центр плашки (x≈220 из 440) при наведении мыши попадает на кнопку
+      // вида ▦ (x=218..240) — кнопки плашки скрыты до :hover
+      // (pointer-events:none → auto), а обработчик dblclick на плашке
+      // игнорирует клики по кнопкам (closest('button')). Первый клик
+      // переключает вид (асинхронно, через IPC), и от того, успел ли
+      // перерендер до второго клика, зависит, куда попадёт dblclick —
+      // гонка: на Linux успевает (тест зелёный), на Windows CI — нет
+      // (main.visible остаётся false). .w-item — всегда не-кнопка.
+      await widget.locator('.w-item').first().dblclick();
       await expect
         .poll(async () => {
           const states = await winStates();
-          const main = states.find((w) => w.title === 'Blitz Stats');
+          // Главное окно — по размеру (1120×780), НЕ по заголовку: после
+          // загрузки страницы <title> «Blitz Stats» стоит у обоих окон
+          // (в 2.2.5 виджет ставит свой заголовок, но на 2.2.4 его нет),
+          // а find по заголовку возвращает первое окно в списке, порядок
+          // которого зависит от платформы/фокуса — это и роняло тест.
+          const main = states.find((w) => w.bounds && w.bounds.width >= 1000);
           return main ? main.visible : false;
-        })
+        }, { timeout: 15000 })
         .toBe(true);
       await expect(page.locator('#tabSession')).toBeVisible();
     } finally {
