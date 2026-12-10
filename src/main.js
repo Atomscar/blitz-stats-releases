@@ -1028,7 +1028,8 @@ function runCmdLogged(cmd, args, timeoutMs) {
     let settled = false;
     const finish = (ok, code) => { if (settled) return; settled = true; resolve({ ok, code }); };
     try {
-      const child = spawn(cmd, args, { detached: true, stdio: 'ignore', windowsHide: true });
+      // nosemgrep justification (detect-child-process): cmd is only 'ie4uinit.exe' from fixed production callers, or BLITZ_TEST_ICON_CMD — a local self-test env var set by the operator running the app. No user/remote input reaches the command; args are fixed literals.
+      const child = spawn(cmd, args, { detached: true, stdio: 'ignore', windowsHide: true }); // nosemgrep: javascript.lang.security.detect-child-process.detect-child-process
       const to = setTimeout(() => finish(false, 'timeout'), timeoutMs || 20000);
       child.on('error', (e) => { clearTimeout(to); finish(false, 'spawn-error: ' + (e.message || e)); });
       child.on('exit', (code) => { clearTimeout(to); finish(code === 0, code); });
@@ -5218,7 +5219,8 @@ async function launchInstallerExplicitly(installerPath) {
   // but with logging, and the caller verifies the result instead of
   // assuming it worked.
   try {
-    const child = spawn(installerPath, ['--updated', '--force-run'], { detached: true, stdio: 'ignore', windowsHide: false });
+    // nosemgrep justification (detect-child-process): installerPath is the updater-verified downloaded Setup file built by the app's own updater (or a temp file created by the built-in self-test); args are fixed literals. No user/remote input reaches the command.
+    const child = spawn(installerPath, ['--updated', '--force-run'], { detached: true, stdio: 'ignore', windowsHide: false }); // nosemgrep: javascript.lang.security.detect-child-process.detect-child-process
     const pid = await new Promise((resolve) => {
       let done = false;
       child.on('error', (e) => { if (!done) { done = true; logUpdater('spawn installer error: ' + (e.message || e)); resolve(null); } });
