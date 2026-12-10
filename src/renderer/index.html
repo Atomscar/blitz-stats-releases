@@ -400,9 +400,26 @@ body.widget .w-settings .w-btn-txt{opacity:1;pointer-events:auto}
 /* Cards keep their solid background, so text stays readable on any theme;
    the themed photo sits behind with a dark overlay. Classic = the old
    pure-CSS gradient, no photo. */
-body.full[data-theme="battle"]{background:linear-gradient(rgba(8,12,18,.62),rgba(8,12,18,.82)),url('../assets/bg-battle.jpg') center/cover fixed no-repeat,#0f141c}
-body.full[data-theme="metal"]{background:linear-gradient(rgba(8,12,18,.60),rgba(8,12,18,.80)),url('../assets/bg-metal.jpg') center/cover fixed no-repeat,#0f141c}
-body.full[data-theme="sunset"]{background:linear-gradient(rgba(10,10,16,.58),rgba(10,10,16,.80)),url('../assets/bg-sunset.jpg') center/cover fixed no-repeat,#0f141c}
+body.full[data-theme="battle"]{background:linear-gradient(rgba(8,12,18,.62),rgba(8,12,18,.82)),url('../assets/bg-battle.webp') center/cover fixed no-repeat,#0f141c}
+body.full[data-theme="metal"]{background:linear-gradient(rgba(8,12,18,.60),rgba(8,12,18,.80)),url('../assets/bg-metal.webp') center/cover fixed no-repeat,#0f141c}
+body.full[data-theme="sunset"]{background:linear-gradient(rgba(10,10,16,.58),rgba(10,10,16,.80)),url('../assets/bg-sunset.webp') center/cover fixed no-repeat,#0f141c}
+/* 2.2.5: офлайн-фоны Poly Haven (CC0), 4096×4096, из assets/offline/backgrounds/. Снег и песок — с более сильным затемнением, иначе цифры не читаются. */
+body.full[data-theme="metal_plate"]{background:linear-gradient(rgba(8,12,18,.62),rgba(8,12,18,.82)),url('../assets/offline/backgrounds/metal_plate_4k.jpg') center/cover fixed no-repeat,#0f141c}
+body.full[data-theme="rusty_metal"]{background:linear-gradient(rgba(8,12,18,.62),rgba(8,12,18,.82)),url('../assets/offline/backgrounds/rusty_metal_4k.jpg') center/cover fixed no-repeat,#0f141c}
+body.full[data-theme="green_metal_rust"]{background:linear-gradient(rgba(8,12,18,.62),rgba(8,12,18,.82)),url('../assets/offline/backgrounds/green_metal_rust_4k.jpg') center/cover fixed no-repeat,#0f141c}
+body.full[data-theme="corrugated_iron"]{background:linear-gradient(rgba(8,12,18,.62),rgba(8,12,18,.82)),url('../assets/offline/backgrounds/corrugated_iron_4k.jpg') center/cover fixed no-repeat,#0f141c}
+body.full[data-theme="rusty_corrugated_iron"]{background:linear-gradient(rgba(8,12,18,.62),rgba(8,12,18,.82)),url('../assets/offline/backgrounds/rusty_corrugated_iron_4k.jpg') center/cover fixed no-repeat,#0f141c}
+body.full[data-theme="metal_grate_rusty"]{background:linear-gradient(rgba(8,12,18,.62),rgba(8,12,18,.82)),url('../assets/offline/backgrounds/metal_grate_rusty_4k.jpg') center/cover fixed no-repeat,#0f141c}
+body.full[data-theme="brown_mud_02"]{background:linear-gradient(rgba(8,12,18,.62),rgba(8,12,18,.82)),url('../assets/offline/backgrounds/brown_mud_02_4k.jpg') center/cover fixed no-repeat,#0f141c}
+body.full[data-theme="burned_ground_01"]{background:linear-gradient(rgba(8,12,18,.62),rgba(8,12,18,.82)),url('../assets/offline/backgrounds/burned_ground_01_4k.jpg') center/cover fixed no-repeat,#0f141c}
+body.full[data-theme="dry_ground_rocks"]{background:linear-gradient(rgba(8,12,18,.62),rgba(8,12,18,.82)),url('../assets/offline/backgrounds/dry_ground_rocks_4k.jpg') center/cover fixed no-repeat,#0f141c}
+body.full[data-theme="rocky_terrain"]{background:linear-gradient(rgba(8,12,18,.62),rgba(8,12,18,.82)),url('../assets/offline/backgrounds/rocky_terrain_4k.jpg') center/cover fixed no-repeat,#0f141c}
+body.full[data-theme="asphalt_01"]{background:linear-gradient(rgba(8,12,18,.62),rgba(8,12,18,.82)),url('../assets/offline/backgrounds/asphalt_01_4k.jpg') center/cover fixed no-repeat,#0f141c}
+body.full[data-theme="cracked_concrete"]{background:linear-gradient(rgba(8,12,18,.62),rgba(8,12,18,.82)),url('../assets/offline/backgrounds/cracked_concrete_4k.jpg') center/cover fixed no-repeat,#0f141c}
+body.full[data-theme="snow_02"]{background:linear-gradient(rgba(8,12,18,.72),rgba(8,12,18,.88)),url('../assets/offline/backgrounds/snow_02_4k.jpg') center/cover fixed no-repeat,#0f141c}
+body.full[data-theme="sand_01"]{background:linear-gradient(rgba(8,12,18,.72),rgba(8,12,18,.88)),url('../assets/offline/backgrounds/sand_01_4k.jpg') center/cover fixed no-repeat,#0f141c}
+body.full[data-theme="road_damaged"]{background:linear-gradient(rgba(8,12,18,.62),rgba(8,12,18,.82)),url('../assets/offline/backgrounds/road_damaged_4k.jpg') center/cover fixed no-repeat,#0f141c}
+body.full[data-theme="dark_rock"]{background:linear-gradient(rgba(8,12,18,.62),rgba(8,12,18,.82)),url('../assets/offline/backgrounds/dark_rock_4k.jpg') center/cover fixed no-repeat,#0f141c}
 /* classic = mesh выше (п.23): отдельный фон больше не нужен. */
 /* ---- tooltips (2.1.7, как в XVM) ---- */
 /* One shared bubble: any element with data-tip shows it on hover. */
@@ -635,6 +652,7 @@ body[data-scheme="light"] .tabnav .btn.on,body[data-scheme="light"] .toggle butt
 <script src="p1-features.js"></script>
 <script src="game-features.js"></script>
 <script src="tank-specs.js"></script>
+<script src="speech.js"></script>
 <script src="3d-effects.js" defer></script>
 <script>
 // Локальный журнал ошибок окна: непойманные ошибки и unhandledrejection
@@ -669,6 +687,7 @@ const IS_WIDGET = MODE === 'widget';
 // платформы/фокуса). Заодно виджет отличим в Alt+Tab.
 if (IS_WIDGET) document.title = 'Blitz Stats — виджет';
 let S = null, updateMsg = '';
+let cmpTanksResult = null, scoutResult = null; // 2.2.5: сравнение танков, OCR-скаут
 // Transient main-screen UI state (survives re-renders, not persisted):
 // player-search results, comparison result, duo-search results.
 let cmpSearchResults = null, cmpResult = null, duoSearchResults = null;
@@ -906,17 +925,70 @@ function fmtDur(s){ if(s==null||isNaN(s)) return '—'; s=Math.round(s); const h
 // с первого раза. Плашка — только когда нет даже id танка.
 const TANK_PLACEHOLDER = 'data:image/svg+xml;utf8,' + encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" width="64" height="40" viewBox="0 0 64 40"><defs><linearGradient id="g" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#2b3a4d"/><stop offset="1" stop-color="#1b2634"/></linearGradient></defs><rect width="64" height="40" rx="6" fill="url(#g)"/><text x="32" y="26" font-family="sans-serif" font-size="16" font-weight="bold" fill="#7d90a5" text-anchor="middle">?</text></svg>');
 const BLITZ_ICON_BIG = (id)=>'https://api.blitzkit.app/tanks/'+id+'/icons/big.webp';
+// 2.2.5: офлайн-ассеты — иконки всех 742 танков лежат в комплекте
+// (assets/offline/tanks/big/<id>.webp, тот же big.webp BlitzKit).
+// Renderer грузится из asar (renderer/index.html), поэтому относительный
+// путь ../assets/offline/... резолвится в app.asar/assets/offline/...
+// без сети. Сеть — только фолбэк, если локального файла нет.
+const OFFLINE_TANK_ICON = (id)=>'../assets/offline/tanks/big/'+id+'.webp';
+const OFFLINE_ACH_WG = (name)=>'../assets/offline/achievements/wg/'+name;
+const OFFLINE_ACH_WIKIA = (id)=>'../assets/offline/achievements/wikia/'+id+'.webp';
+const OFFLINE_FLAG = (nation)=>'../assets/offline/flags/'+nation+'.webp';
+const OFFLINE_BG = (slug)=>'../assets/offline/backgrounds/'+slug+'_4k.jpg';
+// 2.2.5: офлайн-фоны — 16 текстур Poly Haven (CC0) 4096×4096.
+// 8K не нужны: 4K уже в 3,5 раза шире окна приложения (1180×780).
+// В выбор темы попадают как значения 'metal_plate' и т.д.; превью —
+// тот же файл (браузер уменьшает сам). Светлые текстуры (снег, песок)
+// идут с более сильным затемнением — см. CSS ниже и themePreviewBg.
+const OFFLINE_BGS = [
+  { v:'metal_plate', n:'Металлическая плита' },
+  { v:'rusty_metal', n:'Ржавый металл' },
+  { v:'green_metal_rust', n:'Зелёный ржавый металл' },
+  { v:'corrugated_iron', n:'Гофрированное железо' },
+  { v:'rusty_corrugated_iron', n:'Ржавое гофрированное железо' },
+  { v:'metal_grate_rusty', n:'Ржавая решётка' },
+  { v:'brown_mud_02', n:'Бурая грязь' },
+  { v:'burned_ground_01', n:'Выжженная земля' },
+  { v:'dry_ground_rocks', n:'Сухая земля с камнями' },
+  { v:'rocky_terrain', n:'Каменистая местность' },
+  { v:'asphalt_01', n:'Асфальт' },
+  { v:'cracked_concrete', n:'Треснувший бетон' },
+  { v:'snow_02', n:'Снег' },
+  { v:'sand_01', n:'Песок' },
+  { v:'road_damaged', n:'Разбитая дорога' },
+  { v:'dark_rock', n:'Тёмная скала' },
+].map(b=>({ v:b.v, n:b.n, img: OFFLINE_BG(b.v) }));
 function tankImg(r){
-  if(r && (r.image || r.imageLarge)) return r.image || r.imageLarge;
-  if(r && (r.tankId || r.tank_id)) return BLITZ_ICON_BIG(r.tankId || r.tank_id);
+  if(r && (r.image || r.imageLarge)){
+    const u = r.image || r.imageLarge;
+    // Картинка из энциклопедии WG (hd_thumbnail) — другой рендер,
+    // остаётся первой. А BlitzKit big.webp в комплекте лежит локально —
+    // тот же файл, грузим его из asar, а не из сети.
+    if((r.tankId || r.tank_id) && /api\.blitzkit\.app\/tanks\/\d+\/icons\//.test(u)) return OFFLINE_TANK_ICON(r.tankId || r.tank_id);
+    return u;
+  }
+  if(r && (r.tankId || r.tank_id)) return OFFLINE_TANK_ICON(r.tankId || r.tank_id);
   return TANK_PLACEHOLDER;
 }
-// 2.1.9: цепочка при ошибке загрузки картинки: WG -> BlitzKit big
-// (data-tid — id танка; data-fbk — защита от зацикливания), потом
-// нейтральная плашка. Силуэта в цепочке больше нет.
+// 2.1.9: цепочка при ошибке загрузки картинки: WG -> локальный файл
+// (2.2.5) -> BlitzKit big (сеть) -> нейтральная плашка. Силуэта в цепочке
+// больше нет. Стадии — в dataset.fbk: по текущему src нельзя понять,
+// что уже пробовалось (сетевой URL не говорит, была ли локалка).
 function tankImgErr(img){
-  if(img.dataset.tid && !img.dataset.fbk){ img.dataset.fbk='1'; img.src=BLITZ_ICON_BIG(img.dataset.tid); }
-  else img.src=TANK_PLACEHOLDER;
+  const tid = img.dataset.tid;
+  if(!tid){ img.src=TANK_PLACEHOLDER; return; }
+  const stage = img.dataset.fbk || '0';
+  const src = img.src || '';
+  if(stage === '0'){
+    img.dataset.fbk = '1';
+    if(src.indexOf('assets/offline/tanks/') === -1){ img.src=OFFLINE_TANK_ICON(tid); return; }
+    // src уже был локальным и упал — сразу к сети (ниже).
+  }
+  if(stage === '0' || stage === '1'){
+    img.dataset.fbk = '2';
+    if(src.indexOf('api.blitzkit.app') === -1){ img.src=BLITZ_ICON_BIG(tid); return; }
+  }
+  img.src=TANK_PLACEHOLDER;
 }
 // 2.1.9: nation + class icons in tank lists — not just text.
 // Nations: REAL flag images from BlitzKit — circular flags at
@@ -974,13 +1046,23 @@ function classIconSvg(type){
 // Картинки — из файлов игры (вики Blitz), проверено: отдают 200.
 // Показывается ОДИН раз — только в столбце «Знак» в «Технике»
 // (и в таблице «Сессия по танкам»); рядом с названием танка дубль убран.
+// 2.2.5: офлайн — знаки классности лежат в комплекте
+// (assets/offline/achievements/wikia/markOfMastery*.webp); сеть (вики) —
+// только фолбэк, если локальный файл не загрузился.
 const MASTERY_ICONS = {
+  4: '../assets/offline/achievements/wikia/markOfMastery.webp',
+  3: '../assets/offline/achievements/wikia/markOfMasteryI.webp',
+  2: '../assets/offline/achievements/wikia/markOfMasteryII.webp',
+  1: '../assets/offline/achievements/wikia/markOfMasteryIII.webp'
+};
+const MASTERY_ICONS_NET = {
   4: 'https://static.wikia.nocookie.net/wot-blitz5232/images/6/61/Ace_Tanker.png/revision/latest',
   3: 'https://static.wikia.nocookie.net/wot-blitz5232/images/b/ba/Class_I.png/revision/latest',
   2: 'https://static.wikia.nocookie.net/wot-blitz5232/images/d/d6/Class_II.png/revision/latest',
   1: 'https://static.wikia.nocookie.net/wot-blitz5232/images/6/67/Class_III.png/revision/latest'
 };
 function masteryImgErr(img, v){
+  if(!img.dataset.fbk && MASTERY_ICONS_NET[v]){ img.dataset.fbk='1'; img.src=MASTERY_ICONS_NET[v]; return; }
   const titles = { 4:'Знак классности «Мастер»', 3:'Знак классности 1-й степени', 2:'Знак классности 2-й степени', 1:'Знак классности 3-й степени' };
   const tx = { 4:'Мастер', 3:'I степень', 2:'II степень', 1:'III степень' };
   const s = document.createElement('span');
@@ -1972,7 +2054,7 @@ function render(){
   ${S.storeRestoredFromBak ? `<div class="notice" role="status" aria-live="polite">⚠ Данные восстановлены из резервной копии — файл store.json был повреждён. Проверьте, что ничего не пропало, и обновите статистику.</div>` : ''}
   ${S.storeSaveError ? `<div class="notice" style="opacity:.95;border-color:#e5484d">Не удалось сохранить данные на диск (${new Date(S.storeSaveError.at).toLocaleTimeString('ru-RU')}): ${escHtml(S.storeSaveError.message)} — проверьте свободное место на диске.</div>` : ''}
   <div class="cards">
-    <div class="card tilt-3d" data-tip="<b>Винрейт</b><br>${rated?'Процент побед в рейтинговых боях: победы / бои из statistics.rating API. Лигу и звание API не публикует — их здесь нет.':'Процент побед в обычных боях за всё время: победы / бои.'}"><div class="lab">Винрейт</div><div style="display:flex;align-items:center;gap:10px">${winrateRingHtml(careerWinrate)}<div class="val" data-cu="winrate" data-cu-val="${careerWinrate}" data-cu-fmt="pct" style="color:${winrateColor(careerWinrate)}">${pct(careerWinrate)}</div></div><div class="fillbar${viewChanged?' fill-anim':''}"><i style="width:${Math.max(0, Math.min(100, careerWinrate || 0))}%;background:linear-gradient(90deg,${winrateColor(careerWinrate)},var(--accent-soft))"></i></div><div class="hint">${disp.hint}</div></div>
+    <div class="card tilt-3d" data-tip="<b>Винрейт</b><br>${rated?'Процент побед в рейтинговых боях: победы / бои из statistics.rating API. Лигу и звание API не публикует — их здесь нет.':'Процент побед в обычных боях за всё время: победы / бои.'}"><div class="lab">Винрейт</div><div style="display:flex;align-items:center;gap:10px">${winrateRingHtml(careerWinrate)}<div class="val" data-cu="winrate" data-cu-val="${careerWinrate}" data-cu-fmt="pct" style="color:${winrateColor(careerWinrate)}">${pct(careerWinrate)}</div></div><div class="fillbar${viewChanged?' fill-anim':''}"><i style="width:${Math.max(0, Math.min(100, careerWinrate || 0))}%;background:linear-gradient(90deg,${winrateColor(careerWinrate)},var(--accent-soft))"></i></div><div class="hint">${disp.hint}</div>${S.trend ? `<div class="hint" style="margin-top:4px">${S.trend.status==='ok' ? ('<b style="color:' + (S.trend.arrow==='▲' ? '#2f9e44' : S.trend.arrow==='▼' ? '#e5484d' : '') + '">' + escHtml(S.trend.text) + '</b> · форма за 7 дней · ' + S.trend.battles + ' боёв') : escHtml(S.trend.message||'')}</div>` : ''}</div>
     <div class="card tilt-3d" data-tip="<b>Бои</b><br>Число боёв следует выбранному периоду: в «Сессии» — бои сессии, «Сегодня» — бои за день, «7/30 дней» — бои за период, «Всё время» — все бои: обычные + рейтинговые (турниры API не публикует). В режиме «Рейтинговые бои» показано число рейтинговых боёв."><div class="lab">Бои</div><div class="val" data-cu="battles" data-cu-val="${battlesCardValue}" data-cu-fmt="fmt" style="color:${battlesColor(battlesCardValue)}">${fmt(battlesCardValue)}</div><div class="hint">${battlesCardHint}</div></div>
     <div class="card tilt-3d" data-tip="<b>Средний урон</b><br>${rated?'Средний урон за рейтинговый бой: весь урон в рейтинге / число рейтинговых боёв (statistics.rating API).':'Средний урон за бой в обычных боях: весь нанесённый урон / число боёв. Главный показатель эффективности в Blitz. Цвет: 2200+ фиолетовый, 1800+ синий, 1400+ зелёный, 1000+ белый, ниже 1000 красный.'}"><div class="lab">Средний урон</div><div class="val" data-cu="avgDamage" data-cu-val="${careerDmg==null?'':careerDmg}" data-cu-fmt="fmt" style="color:${damageColor(careerDmg)}">${fmt(careerDmg)}</div><div class="hint">Средний опыт ${fmt(c.avgXp)} · Точность <span style="color:${accColor(c.hitRate)};font-weight:700">${pct(c.hitRate)}</span>${rated && c.ratedMmRating!=null ? ' · ММ-рейтинг ' + fmt(c.ratedMmRating) : ''}</div></div>
     <div class="card tilt-3d" data-tip="<b>Выживаемость</b><br>Процент боёв, в которых вы дожили до конца боя. Живые танки решают концовки — выживаемость 45%+ считается хорошей."><div class="lab">Выживаемость</div><div class="val" style="color:${survColor(c.survival)}">${pct(c.survival)}</div><div class="fillbar${viewChanged?' fill-anim':''}"><i style="width:${Math.max(0, Math.min(100, c.survival || 0))}%;background:linear-gradient(90deg,${survColor(c.survival)},var(--accent-soft))"></i></div><div class="hint">Фрагов за бой ${c.fragsPerBattle||'1,03'} · Коэф. урона ${c.damageRatio}</div></div>
@@ -2028,6 +2110,8 @@ function render(){
       <div class="hint cmp-foot" id="duoMsg"></div>
     </div></div>
   </div>
+  ${questsHtml()}
+  ${compareHtml()}
   ${achievementsHtml()}
   <div class="grid2">
     <div><h2>Винрейт и урон</h2><div class="card">
@@ -2081,6 +2165,7 @@ function render(){
         <option value="battle" ${pngBg==='battle'?'selected':''}>Танки в бою</option>
         <option value="metal" ${pngBg==='metal'?'selected':''}>Тёмный металл</option>
         <option value="sunset" ${pngBg==='sunset'?'selected':''}>Поле боя на закате</option>
+        ${OFFLINE_BGS.map(b=>`<option value="${b.v}" ${pngBg===b.v?'selected':''}>${b.n}</option>`).join('')}
       </select>
     </div>
     <div id="pngPreview" style="margin-top:10px">${pngPreviewHtml()}</div>
@@ -2091,7 +2176,7 @@ function render(){
     </div>
     <div class="hint" id="exportMsg" style="margin-top:8px"></div>
   </div></div>
-  `}</div><div class="app-foot">© 2026 Atomscar. Все права защищены.<br>Blitz Stats — неофициальный фан-проект, не связан с Wargaming. World of Tanks Blitz и Wargaming © Wargaming.net. Данные — из официального Wargaming API. Иконки: Lucide (ISC), Game Icons (CC BY 3.0) — см. ATTRIBUTION.md.</div>`;
+  `}</div><div class="app-foot">© 2026 Atomscar. Все права защищены.<br>Blitz Stats — неофициальный фан-проект, не связан с Wargaming. World of Tanks Blitz и Wargaming © Wargaming.net. Данные — из официального Wargaming API. Иконки: Lucide (ISC), Game Icons (CC BY 3.0) — см. ATTRIBUTION.md. Фоны: Poly Haven (CC0).</div>`;
   // 2.2.0: медали не мерцают. Если подпись данных наград совпала со
   // старой — переносим уже загруженные узлы из старого #achBody в новый:
   // appendChild ПЕРЕМЕЩАЕТ узлы, а не копирует, поэтому <img> остаются
@@ -2414,6 +2499,7 @@ function sessionHtml(c, ses){
       <button class="btn small" id="btnRecordLoss" data-tip="<b>Записать поражение</b><br>Добавить бой в сессию как поражение с указанным уроном.">✗ Поражение</button>
     </div>
     <div class="hint" style="margin-top:8px">Сессия с ${ses.startedAt?new Date(ses.startedAt).toLocaleString('ru-RU'):'—'}${ses.battles===0?' · Боёв пока нет — сыграйте бой.':''} · Всего урона: <b style="color:${damageColor(ses.avgDamage)}">${fmt(ses.damage)}</b> · «Сегодня» — с полуночи. Танк определяется сам.</div>
+    <div class="card" style="margin-top:14px"><div class="lab">🔍 Скаут состава боя (OCR)</div><div class="hint">Сделайте скриншот экрана загрузки боя 7×7 (лучше 1920×1080), выберите файл — приложение локально распознает ники (tesseract.js) и покажет статистику 14 игроков из API Wargaming. Только точные совпадения ников; скриншот никуда не отправляется.</div><div style="margin-top:10px;display:flex;gap:8px;flex-wrap:wrap"><button class="btn small primary" id="btnScoutBattle">Сканировать состав боя</button></div><div id="scoutOut" style="margin-top:10px">${scoutHtml()}</div></div>
     <div class="hint" id="tip"></div>
   </div>
   <div class="card" style="margin-top:14px">
@@ -2467,10 +2553,16 @@ function sessionHtml(c, ses){
 // API и ключ ИИ; «Остальное» — интервал обновления, «Что нового», выход из
 // Wargaming, значок панели задач; «Лицензия» — активация (.exe).
 function themePreviewBg(theme){
-  if(theme==='metal') return "background:linear-gradient(rgba(8,12,18,.60),rgba(8,12,18,.80)),url('../assets/bg-metal.jpg') center/cover,#0f141c";
-  if(theme==='sunset') return "background:linear-gradient(rgba(10,10,16,.58),rgba(10,10,16,.80)),url('../assets/bg-sunset.jpg') center/cover,#0f141c";
+  // 2.2.5: офлайн-фоны — тот же градиент, что в CSS (снег/песок темнее).
+  const ob = OFFLINE_BGS.find(b=>b.v===theme);
+  if(ob){
+    const strong = (theme==='snow_02' || theme==='sand_01');
+    return "background:linear-gradient(rgba(8,12,18,"+(strong?'.72':'.62')+"),rgba(8,12,18,"+(strong?'.88':'.82')+")),url('"+ob.img+"') center/cover,#0f141c";
+  }
+  if(theme==='metal') return "background:linear-gradient(rgba(8,12,18,.60),rgba(8,12,18,.80)),url('../assets/bg-metal.webp') center/cover,#0f141c";
+  if(theme==='sunset') return "background:linear-gradient(rgba(10,10,16,.58),rgba(10,10,16,.80)),url('../assets/bg-sunset.webp') center/cover,#0f141c";
   if(theme==='classic') return "background:radial-gradient(1000px 500px at 80% -10%,#1d2f45 0%,#0f141c 55%)";
-  return "background:linear-gradient(rgba(8,12,18,.62),rgba(8,12,18,.82)),url('../assets/bg-battle.jpg') center/cover,#0f141c";
+  return "background:linear-gradient(rgba(8,12,18,.62),rgba(8,12,18,.82)),url('../assets/bg-battle.webp') center/cover,#0f141c";
 }
 function themePreviewHtml(theme){
   return `<div class="style-preview" style="${themePreviewBg(theme)}">
@@ -2499,9 +2591,10 @@ function settingsHtml(){
     { v: 'strict', n: 'Строгий', d: 'Прямые углы, строгий шрифт без скруглений.' },
   ];
   const themes = [
-    { v: 'battle', n: 'Танки в бою', img: '../assets/bg-battle.jpg' },
-    { v: 'metal', n: 'Тёмный металл', img: '../assets/bg-metal.jpg' },
-    { v: 'sunset', n: 'Поле боя на закате', img: '../assets/bg-sunset.jpg' },
+    { v: 'battle', n: 'Танки в бою', img: '../assets/bg-battle.webp' },
+    { v: 'metal', n: 'Тёмный металл', img: '../assets/bg-metal.webp' },
+    { v: 'sunset', n: 'Поле боя на закате', img: '../assets/bg-sunset.webp' },
+    ...OFFLINE_BGS,
   ];
   const appearance = `
       <div class="lab">Схема</div>
@@ -2544,7 +2637,10 @@ function settingsHtml(){
       <input id="inWidgetOpacity" type="range" min="0" max="100" step="1" value="${Math.round((S.widgetOpacity==null?0.92:S.widgetOpacity)*100)}" data-tip="<b>Прозрачность виджета</b><br>Насколько прозрачен фон плашки виджета. 100% — непрозрачный фон, 0% — фона нет, видны только цифры.">
       <label class="hint" style="margin-top:12px">Прозрачность статистики виджета: <span id="wStatsOpVal">${Math.round((S.widgetStatsOpacity==null?1:S.widgetStatsOpacity)*100)}%</span></label>
       <input id="inWidgetStatsOpacity" type="range" min="0" max="100" step="1" value="${Math.round((S.widgetStatsOpacity==null?1:S.widgetStatsOpacity)*100)}" data-tip="<b>Прозрачность статистики виджета</b><br>Насколько прозрачны цифры и текст статистики на плашке виджета. 100% — цифры непрозрачные, 0% — цифры не видны. Независима от прозрачности фона: фон и цифры настраиваются отдельно.">
-      <div class="hint">Размер и прозрачность запоминаются. 0% фона — фон виджета полностью прозрачный, видны только цифры. 0% статистики — цифры не видны. Настройки виджета можно менять и прямо на самой плашке — шестерёнка ⚙ на виджете.</div>`;
+      <div class="hint">Размер и прозрачность запоминаются. 0% фона — фон виджета полностью прозрачный, видны только цифры. 0% статистики — цифры не видны. Настройки виджета можно менять и прямо на самой плашке — шестерёнка ⚙ на виджете.</div>
+      <label class="hint" style="margin-top:12px">Горячая клавиша виджета — показать/скрыть виджет даже поверх игры (по умолчанию Ctrl+Shift+B)</label>
+      <input id="inWidgetHotkey" style="margin-top:6px" value="${escHtml(S.settings.widgetHotkey||'CommandOrControl+Shift+B')}" data-tip="<b>Горячая клавиша виджета</b><br>Комбинация с модификатором (Ctrl/Shift/Alt + клавиша). Одна клавиша без модификатора запрещена — она перехватила бы игру.">
+      <div style="margin-top:6px"><button class="btn small primary" id="btnSaveHotkey">Сохранить клавишу</button> <span class="hint" id="hotkeyMsg">${S.hotkeyStatus ? (S.hotkeyStatus.ok ? '✓ Зарегистрирована: ' + escHtml(S.hotkeyStatus.accelerator||'') : '⚠ ' + escHtml(S.hotkeyStatus.message||S.hotkeyStatus.reason||'')) : ''}</span></div>`;
   const keys = `
       <label class="hint">Ключ Wargaming API (application_id) — для живых данных. Введите один раз, хранится только на вашем ПК.</label>
       <input id="inKeySet" type="password" placeholder="application_id" value="" data-tip="<b>Ключ Wargaming API</b><br>Ваш личный application_id из кабинета разработчика Wargaming. Нужен для поиска игроков и загрузки живой статистики. Хранится только на этом ПК и отправляется только на сервера Wargaming.">
@@ -2577,6 +2673,18 @@ function settingsHtml(){
       <div class="hint">Чаще раза в 5 секунд нет смысла: Wargaming обновляет данные после боя с задержкой. Тот же выбор есть и рядом с кнопкой «Обновить» на главном экране.</div>
       <label class="hint" style="display:block;margin-top:10px"><input type="checkbox" id="inNotifyAfterBattle" ${S.settings.notifyAfterBattle!==false?'checked':''}> Уведомления после боя — тихое уведомление ОС с результатом боя (победа/поражение, урон, рекорд), даже когда приложение в трее</label>
       <label class="hint" style="display:block;margin-top:10px"><input type="checkbox" id="inBattlePopups" ${S.settings.battlePopups!==false?'checked':''}> Всплывающие окна после боя — компактное окно поверх игры с результатом боя (победа/поражение, танк, урон, фраги, опыт, винрейт сессии), само закрывается через 6 секунд, не перехватывает фокус</label>
+      <label class="hint" style="display:block;margin-top:10px"><input type="checkbox" id="inAutoDetectGame" ${S.settings.autoDetectGame!==false?'checked':''}> Автодетект игры — начинать сессию автоматически, когда запущен World of Tanks Blitz (только список процессов, игра не трогается)</label>
+      <label class="hint" style="display:block;margin-top:10px"><input type="checkbox" id="inAutoSessionOnGameLaunch" ${S.settings.autoSessionOnGameLaunch!==false?'checked':''}> Начинать сессию при запуске игры (вместе с автодетектом)</label>
+      <div class="lab" style="margin-top:14px">Discord Rich Presence</div>
+      <label class="hint" style="display:block;margin-top:6px"><input type="checkbox" id="inDiscordEnabled" ${S.settings.discordEnabled?'checked':''}> Показывать статус в Discord (танк, винрейт сессии)</label>
+      <input id="inDiscordClientId" style="margin-top:6px" placeholder="Discord Client ID (Application ID)" value="${escHtml(S.settings.discordClientId||'')}">
+      <div style="margin-top:6px"><button class="btn small primary" id="btnSaveDiscord">Сохранить Discord</button> <span class="hint" id="discordMsg">${S.discord ? (S.discord.connected ? '✓ Discord подключён' : S.discord.hasClientId ? (S.discord.installed ? 'Client ID задан, Discord не подключён (запустите Discord)' : 'Библиотека discord-rpc не установлена') : 'Client ID не задан — статус не показывается') : ''}</span></div>
+      <div class="hint" style="margin-top:6px">Как получить Client ID: discord.com/developers/applications → New Application «Blitz Stats» → скопировать Application ID. Без Client ID статус честно отключён — приложение не падает.</div>
+      <div class="lab" style="margin-top:14px">Озвучка «Умного разбора»</div>
+      <label class="hint" style="display:block;margin-top:6px"><input type="checkbox" id="inSpeechEnabled" ${S.settings.speechEnabled?'checked':''}> Кнопка «Прослушать разбор» в окне «Умного разбора» (Web Speech API, бесплатно, без ключа)</label>
+      <label class="hint" style="margin-top:6px">Скорость речи: <span id="speechRateVal">${S.settings.speechRate||1}</span></label>
+      <input id="inSpeechRate" type="range" min="0.5" max="2" step="0.1" value="${S.settings.speechRate||1}">
+      <div class="hint">Если русского голоса в системе нет — разбор озвучивается системным голосом, об этом честно написано в окне разбора.</div>
       <label class="hint" style="display:block;margin-top:10px"><input type="checkbox" id="inConfetti" ${S.settings.confetti!==false?'checked':''}> Конфетти — салют при победе, серии побед (3/5/10), рекорде, новом Мастере, закрытой цели и новой медали. Выключенное конфетти не мешает статистике</label>
       <div style="margin-top:10px">
         <label class="hint">Звуки уведомлений</label>
@@ -2748,6 +2856,25 @@ function bindSettingsModal(){
         load();
         break;
       }
+      case 'btnSaveHotkey': {
+        const v = (document.getElementById('inWidgetHotkey')||{}).value||'';
+        const m = document.getElementById('hotkeyMsg');
+        await window.blitz.saveSettings({widgetHotkey:v});
+        const st = await window.blitz.hotkeyStatus();
+        if(m) m.textContent = st && st.ok ? '✓ Зарегистрирована: '+(st.accelerator||'') : '⚠ '+(st && (st.message||st.reason) || 'Неверная комбинация — нужна клавиша с модификатором, например Ctrl+Shift+B');
+        load();
+        break;
+      }
+      case 'btnSaveDiscord': {
+        const en = (document.getElementById('inDiscordEnabled')||{}).checked;
+        const id = (document.getElementById('inDiscordClientId')||{}).value||'';
+        const m = document.getElementById('discordMsg');
+        await window.blitz.saveSettings({discordEnabled:!!en, discordClientId:id});
+        const st = await window.blitz.discordStatus();
+        if(m) m.textContent = st.connected ? '✓ Discord подключён' : st.hasClientId ? (st.installed ? 'Client ID задан, Discord не подключён — запустите Discord на этом ПК' : 'Библиотека discord-rpc не установлена') : 'Client ID не задан — статус честно отключён';
+        load();
+        break;
+      }
       case 'btnReportSettingsExe': await window.blitz.reportIssue(); break;
       case 'btnRefreshTaskbarIcon': {
         const m = document.getElementById('taskbarIconMsg');
@@ -2810,6 +2937,11 @@ function bindSettingsModal(){
       case 'inConfetti': await window.blitz.saveSettings({confetti:t.checked}); break;
       case 'inSoundTheme': await window.blitz.saveSettings({soundTheme:t.value}); load(); break;
       case 'inCrashReporting': await window.blitz.saveSettings({crashReporting:t.checked}); break;
+      case 'inAutoDetectGame': await window.blitz.saveSettings({autoDetectGame:t.checked}); break;
+      case 'inAutoSessionOnGameLaunch': await window.blitz.saveSettings({autoSessionOnGameLaunch:t.checked}); break;
+      case 'inDiscordEnabled': await window.blitz.saveSettings({discordEnabled:t.checked}); break;
+      case 'inSpeechEnabled': await window.blitz.saveSettings({speechEnabled:t.checked}); break;
+      case 'inSpeechRate': await window.blitz.saveSettings({speechRate:Number(t.value)}); { const l=document.getElementById('speechRateVal'); if(l) l.textContent=t.value; } break;
     }
   });
   sm.addEventListener('input', (e)=>{
@@ -2979,6 +3111,10 @@ function bindFull(c, ses){
   if(bacc) bacc.onclick=async()=>{ bacc.disabled=true; bacc.textContent='Разбираю…'; const r=await window.blitz.requestAiAccountAnalysis(true); if(!r.ok) updateMsg = r.message || 'Разбор аккаунта не удался.'; load(); };
   const bses=document.getElementById('btnAiSession');
   if(bses) bses.onclick=async()=>{ bses.disabled=true; bses.textContent='Разбираю…'; const r=await window.blitz.requestAiSessionAnalysis(true); if(!r.ok) updateMsg = r.message || 'Разбор сессии не удался.'; load(); };
+  const bct=document.getElementById('btnCompareTanks');
+  if(bct) bct.onclick=async()=>{ const a=(document.getElementById('inCmpA')||{}).value; const b=(document.getElementById('inCmpB')||{}).value; if(!a||!b) return; bct.disabled=true; bct.textContent='Сравниваю…'; cmpTanksResult = await window.blitz.compareTanks(Number(a), Number(b)); load(); };
+  const bsc=document.getElementById('btnScoutBattle');
+  if(bsc) bsc.onclick=async()=>{ bsc.disabled=true; bsc.textContent='Сканирую…'; const p=await window.blitz.scoutPickImage(); if(!p){ load(); return; } scoutResult = await window.blitz.scoutBattle(p); load(); };
   const sg=document.getElementById('btnSaveGoals');
   if(sg) sg.onclick=async()=>{
     const b = document.getElementById('inGoalBattles').value;
@@ -3417,8 +3553,8 @@ function vehiclesHtml(){
   const v = S.vehicles;
   if(!v){
     if(!vehRequested){ vehRequested = true; window.blitz.getVehicles(false).then(()=>load()); }
-    if(S.vehiclesError) return `<div class="card" style="margin-top:14px"><div class="lab">Техника</div><div class="warn" style="margin-top:8px">Не удалось загрузить технику: ${S.vehiclesError}</div><div class="hint" style="margin-top:6px">Проверьте ключ API и соединение, затем попробуйте снова.</div><div style="margin-top:10px"><button class="btn small primary" id="btnLoadVehicles">↻ Попробовать снова</button></div></div>`;
-    return `<div class="card" style="margin-top:14px"><div class="lab">Техника</div><div class="hint" style="margin-top:8px">Загружаю статистику танков из Wargaming API…</div><div style="margin-top:10px"><button class="btn small primary" id="btnLoadVehicles">Загрузить технику</button></div></div>`;
+    if(S.vehiclesError) return farmHtmlExe() + `<div class="card" style="margin-top:14px"><div class="lab">Техника</div><div class="warn" style="margin-top:8px">Не удалось загрузить технику: ${S.vehiclesError}</div><div class="hint" style="margin-top:6px">Проверьте ключ API и соединение, затем попробуйте снова.</div><div style="margin-top:10px"><button class="btn small primary" id="btnLoadVehicles">↻ Попробовать снова</button></div></div>`;
+    return farmHtmlExe() + `<div class="card" style="margin-top:14px"><div class="lab">Техника</div><div class="hint" style="margin-top:8px">Загружаю статистику танков из Wargaming API…</div><div style="margin-top:10px"><button class="btn small primary" id="btnLoadVehicles">Загрузить технику</button></div></div>`;
   }
   const rows = v.rows || [];
   const nations = [...new Set(rows.map(r=>r.nation).filter(Boolean))].sort();
@@ -3437,7 +3573,7 @@ function vehiclesHtml(){
     return (av > bv ? 1 : av < bv ? -1 : 0) * vehSort.dir;
   });
   const sortTh = (k, label) => `<th class="sortable" data-sort="${k}" data-tip="<b>Сортировка</b><br>Нажмите, чтобы отсортировать танки по показателю «${label}».">${label}${vehSort.key===k ? (vehSort.dir===-1 ? ' ▼' : ' ▲') : ''}</th>`;
-  return `<div class="card" style="margin-top:14px">
+  return farmHtmlExe() + `<div class="card" style="margin-top:14px">
     <div class="lab">Техника · ${rows.length} танков</div>
     <div class="veh-filters">
       <select id="vehNation" data-tip="<b>Фильтр по нации</b><br>Показать только танки выбранной нации."><option value="">Все нации</option>${nations.map(n=>`<option value="${n}" ${vehFilter.nation===n?'selected':''}>${NATION_NAMES[n]||n}</option>`).join('')}</select>
@@ -3550,7 +3686,8 @@ const PNG_THEMES = {
 };
 // Фон картинки экспорта — сплошной по оформлению или картинка
 // (те же файлы, что у тем приложения). 'solid' — цвет темы.
-const PNG_BG_IMAGES = { battle:'../assets/bg-battle.jpg', metal:'../assets/bg-metal.jpg', sunset:'../assets/bg-sunset.jpg' };
+const PNG_BG_IMAGES = { battle:'../assets/bg-battle.webp', metal:'../assets/bg-metal.webp', sunset:'../assets/bg-sunset.webp' };
+OFFLINE_BGS.forEach(b=>{ PNG_BG_IMAGES[b.v]=b.img; });
 function refreshPngPreview(){ const pv=document.getElementById('pngPreview'); if(pv) pv.innerHTML=pngPreviewHtml(); }
 // Танки сессии для превью/картинки догружаются сами: галочка экспорта
 // не должна молча терять танки, если их ещё не открывали в таблице.
@@ -3974,6 +4111,9 @@ const escHtml = (x)=>String(x==null?'':x).replace(/&/g,'&amp;').replace(/</g,'&l
 function achImgUrl(u){
   if(!u || typeof u !== 'string') return null;
   let v = u.trim(); if(!v) return null;
+  // 2.2.5: офлайн — локальный путь из комплекта (main.js уже проверил
+  // наличие файла) пропускаем как есть; сеть — только фолбэк.
+  if(v.indexOf('../assets/offline/') === 0 || v.indexOf('assets/offline/') === 0) return v;
   // 2.2.1: адрес награды из статики WG — на рабочий (2.77.0/wot/big),
   // как в main.js (normalizeAchImage): энциклопедия отдаёт мёртвые адреса.
   const m = v.match(/^https?:\/\/[^/]+\/static\/[^/]+\/wotb?\/encyclopedia\/achievement\/(?:big|small)\/([^/?#]+)$/);
@@ -3986,10 +4126,22 @@ function achImgUrl(u){
   return 'https://glossary-eu-static.gcdn.co/' + v;
 }
 function achImgErr(img){
-  const fb = img.getAttribute('data-fb');
-  if(fb && img.src !== fb){ img.src = fb; return; }
-  const fb2 = img.getAttribute('data-fb2');
-  if(fb2 && img.src !== fb2){ img.src = fb2; return; }
+  const cur = img.src || '';
+  // Пробуем следующий фолбэк из data-fb/data-fb2/data-fb3. Сравниваем
+  // РЕЗОЛВЛЕННЫЕ URL: в атрибуте может лежать относительный локальный
+  // путь (../assets/offline/...), а img.src — абсолютный file://.
+  // Без резолва то же самое локальное значение ставилось бы по кругу.
+  const tryFb = (attr)=>{
+    const fb = img.getAttribute(attr);
+    if(!fb) return false;
+    let abs = fb;
+    try { abs = new URL(fb, document.baseURI).href; } catch (e) {}
+    if(cur === abs) return false;
+    img.src = fb; return true;
+  };
+  if(tryFb('data-fb')) return;
+  if(tryFb('data-fb2')) return;
+  if(tryFb('data-fb3')) return;
   const star = document.createElement('div');
   star.style.cssText = 'font-size:28px;line-height:48px';
   star.textContent = '★';
@@ -4016,6 +4168,41 @@ function achSig(a){
 function achDisplayName(n){
   return String(n || '').replace(/\s*\([A-Za-z0-9_]+\)\s*$/, '').trim();
 }
+
+// 2.2.5: квесты (№13), сравнение танков (№15), OCR-скаут (№2), фарм (№24).
+function questsHtml(){
+  const q = S.quests || [];
+  if (!q.length) return '';
+  const done = q.filter(x=>x.done).length;
+  return `<div class="card" style="margin-top:14px"><div class="lab">🏆 Квесты Blitz Stats</div><div class="hint">${done} из ${q.length} открыто · Свои значки за вехи внутри трекера — не знаки классности Wargaming.</div><div style="display:grid;grid-template-columns:repeat(auto-fill,minmax(200px,1fr));gap:8px;margin-top:10px">${q.map(x=>`<div style="border:1px solid var(--border);border-radius:8px;padding:8px;opacity:${x.done?1:0.65}"><div style="font-size:18px">${x.icon} <b>${escHtml(x.title)}</b></div><div class="hint">${escHtml(x.desc)}</div><div class="hint" style="margin-top:4px">${x.done ? '✓ Открыто' + (x.unlockedAt ? ' · ' + new Date(x.unlockedAt).toLocaleDateString('ru-RU') : '') : (fmt(x.progress) + ' / ' + fmt(x.target))}</div></div>`).join('')}</div></div>`;
+}
+function compareHtml(){
+  const tanks = (S.topTanks||[]).slice().sort((a,b)=>(b.battles||0)-(a.battles||0));
+  const opts = tanks.map(t=>`<option value="${t.tankId}">${escHtml(t.name||('Танк '+t.tankId))} (${fmt(t.battles)} боёв)</option>`).join('');
+  return `<div class="card" style="margin-top:14px"><div class="lab">⚖ Сравнение танков лоб в лоб</div><div class="hint">ТТХ — только из файлов игры (BlitzKit 11.22.0.1379), средние — BlitzKit, своя статистика — из ваших боёв. Нет данных — честно «—», а не ноль.</div>
+  <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:10px;align-items:center"><select id="inCmpA" style="margin:0;flex:1;min-width:160px">${opts}</select><span>vs</span><select id="inCmpB" style="margin:0;flex:1;min-width:160px">${opts}</select><button class="btn small primary" id="btnCompareTanks">Сравнить</button></div>
+  <div id="cmpTanksOut" style="margin-top:10px">${cmpTanksHtml()}</div></div>`;
+}
+function cmpTanksHtml(){
+  const r = cmpTanksResult;
+  if (!r) return '<div class="hint">Выберите два танка и нажмите «Сравнить».</div>';
+  if (r.error) return `<div class="warn">${escHtml(r.error)}</div>`;
+  const groups = ['ТТХ','Моя статистика','Средние по серверу'];
+  return `<div style="margin-top:6px"><b>${escHtml(r.tankA.name)}</b> vs <b>${escHtml(r.tankB.name)}</b></div>` + groups.map(g=>{ const rows = r.rows.filter(x=>x.group===g); if(!rows.length) return ''; return `<table class="trk" style="margin-top:8px"><thead><tr><th>${escHtml(g)}</th><th>${escHtml(r.tankA.name)}</th><th>${escHtml(r.tankB.name)}</th></tr></thead><tbody>${rows.map(x=>`<tr><td>${escHtml(x.label)}</td><td style="${x.better==='a'?'font-weight:700;color:#2f9e44':''}">${x.a==null?'—':fmt(x.a)+(x.unit||'')}</td><td style="${x.better==='b'?'font-weight:700;color:#2f9e44':''}">${x.b==null?'—':fmt(x.b)+(x.unit||'')}</td></tr>`).join('')}</tbody></table>`; }).join('') + `<div class="hint" style="margin-top:8px">${escHtml(r.attribution||'')}</div>`;
+}
+function scoutHtml(){
+  const r = scoutResult;
+  if (!r) return '';
+  if (!r.ok) return `<div class="warn">${escHtml(r.message||r.reason||'Не удалось распознать')}</div>`;
+  const rows = (r.players||[]).map(p=>`<tr><td>${p.team==='ally'?'Свои':'Противник'}</td><td>${escHtml(p.nickname||'—')}</td><td>${p.winrate==null?'—':pct(p.winrate)}</td><td>${p.avgDamage==null?'—':fmt(p.avgDamage)}</td><td>${p.status==='trusted'?'✓ доверено':escHtml(p.reason||p.status)}</td></tr>`).join('');
+  return `<div class="hint">${escHtml(r.strength?r.strength.verdict:'')} · доверено ников: ${r.trustedCount} из 14</div><table class="trk" style="margin-top:8px"><thead><tr><th>Команда</th><th>Ник</th><th>Винрейт</th><th>Ср. урон</th><th>Статус</th></tr></thead><tbody>${rows}</tbody></table>`;
+}
+function farmHtmlExe(){
+  const f = S.farm;
+  if (!f) return '';
+  const top = (f.topByXp||[]).slice(0,5);
+  return `<div class="card" style="margin-top:14px"><div class="lab">🌾 Фарм по опыту</div><div class="hint">${escHtml(f.note||'')}</div>${top.length ? `<table class="trk" style="margin-top:8px"><thead><tr><th>Танк</th><th>Боёв</th><th>Опыт за бой</th><th>Ср. урон</th></tr></thead><tbody>${top.map(r=>{ const t = tankCardRowFor(r.tankId); return `<tr><td>${escHtml(t?t.name:('Танк '+r.tankId))}</td><td>${fmt(r.battles)}</td><td>${fmt(r.xpPerBattle)}</td><td>${fmt(r.avgDamage)}</td></tr>`; }).join('')}</tbody></table>` : '<div class="hint" style="margin-top:6px">Пока нет танков с 20+ боями — фарм-топ появится после загрузки техники.</div>'}${f.credits && !f.credits.ok ? `<div class="hint" style="margin-top:6px">Кредиты за бой: ${escHtml(f.credits.message||'API не отдаёт кредиты за бой.')}</div>` : ''}</div>`;
+}
 function achievementsHtml(){
   // 2.2.3: статическая RU-карта разделов медалей — защита от сырого id
   // («battle · 3»): если encyclopedia/info не отдала названия, раздел
@@ -4026,7 +4213,7 @@ function achievementsHtml(){
   // sectionRu — из карты разделов main.js.
   const raw = S.achievements;
   const a = raw ? {
-    items: (raw.list || []).map(m=>({ id:m.id, name:m.name, description:m.description, condition:m.condition, image:achImgUrl(m.image), imageBig:achImgUrl(m.imageBig), fbImage:achImgUrl(m.fbImage)||'', count:m.count, maxSeries:m.maxSeries, sectionRu:(ACH_SECTION_RU[m.section] || (raw.sections && raw.sections[m.section] && raw.sections[m.section].name) || m.section || 'Прочие') })),
+    items: (raw.list || []).map(m=>({ id:m.id, name:m.name, description:m.description, condition:m.condition, image:achImgUrl(m.image), imageBig:achImgUrl(m.imageBig), fbImage:achImgUrl(m.fbImage)||'', fbNetImage:achImgUrl(m.fbNetImage)||'', count:m.count, maxSeries:m.maxSeries, sectionRu:(ACH_SECTION_RU[m.section] || (raw.sections && raw.sections[m.section] && raw.sections[m.section].name) || m.section || 'Прочие') })),
     total: raw.total || 0,
     updatedAt: raw.fetchedAt || null,
     error: raw.error || null
@@ -4042,7 +4229,7 @@ function achievementsHtml(){
   } else {
     const groups = {};
     a.items.forEach(it => { const k = it.sectionRu || 'Прочие'; (groups[k] = groups[k] || []).push(it); });
-    body = Object.keys(groups).map(sec => `<div class="ach-sec">${escHtml(sec)} · ${groups[sec].length}</div><div class="ach-grid">${groups[sec].map(it => `<div class="ach-item" data-ach-id="${escHtml(it.id)}" data-tip="<b>${escHtml(achDisplayName(it.name))}</b>${it.description ? '<br>' + escHtml(it.description) : ''}${it.condition ? '<br>Условие: ' + escHtml(it.condition) : ''}">${(it.imageBig || it.image || it.fbImage) ? `<img src="${it.imageBig || it.image || it.fbImage}" alt="" width="48" height="48" decoding="async" data-fb="${it.image || ''}" data-fb2="${it.fbImage || ''}" onerror="achImgErr(this)">` : '<div style="font-size:28px;line-height:48px">★</div>'}<div class="ach-name">${escHtml(achDisplayName(it.name))}</div><div class="ach-count">×${fmt(it.count)}${it.maxSeries != null ? ' · серия ' + fmt(it.maxSeries) : ''}</div></div>`).join('')}</div>`).join('');
+    body = Object.keys(groups).map(sec => `<div class="ach-sec">${escHtml(sec)} · ${groups[sec].length}</div><div class="ach-grid">${groups[sec].map(it => `<div class="ach-item" data-ach-id="${escHtml(it.id)}" data-tip="<b>${escHtml(achDisplayName(it.name))}</b>${it.description ? '<br>' + escHtml(it.description) : ''}${it.condition ? '<br>Условие: ' + escHtml(it.condition) : ''}">${(it.imageBig || it.image || it.fbImage) ? `<img src="${it.imageBig || it.image || it.fbImage}" alt="" width="48" height="48" decoding="async" data-fb="${it.image || ''}" data-fb2="${it.fbImage || ''}" data-fb3="${it.fbNetImage || ''}" onerror="achImgErr(this)">` : '<div style="font-size:28px;line-height:48px">★</div>'}<div class="ach-name">${escHtml(achDisplayName(it.name))}</div><div class="ach-count">×${fmt(it.count)}${it.maxSeries != null ? ' · серия ' + fmt(it.maxSeries) : ''}</div></div>`).join('')}</div>`).join('');
     body += `<div class="hint" style="margin-top:10px">Прогресс за 30/90/365 дней в публичном API отсутствует — медали показываются за всё время.</div>`;
     if (a.error) body += `<div class="warn" style="margin-top:10px">Обновление наград не удалось: ${escHtml(a.error)}</div><div style="margin-top:10px"><button class="btn small primary" id="btnRetryAchievements">↻ Попробовать снова</button></div>`;
   }
@@ -4229,6 +4416,7 @@ function smartModalContentHtml(){
     <div class="hint" style="margin-top:8px">Локальный разбор по правилам из ваших данных — не внешний ИИ: ничего не отправляется в интернет и не требует ключа.</div>
     ${ai ? `<div style="margin-top:10px"><div class="lab">🤖 Разбор внешнего ИИ · ${ai.provider}</div><div style="margin-top:6px">${renderAiMarkdown(ai.text)}</div><div class="hint" style="margin-top:4px">Разбор построен по всем данным: последний бой, сессия, танки сессии, карьера, топ танков и динамика. Отправлены только цифры статистики — без ID аккаунта и ключей.</div></div>` : ''}
     ${!ai && aiErr ? `<div class="hint" style="margin-top:8px;color:#ffb25e">Внешний ИИ: ${aiErr.message}</div>` : ''}
+    ${S.settings.speechEnabled ? `<div style="margin-top:10px;display:flex;gap:8px;flex-wrap:wrap;align-items:center"><button class="btn small" id="btnSpeakSmart">🔊 Прослушать разбор</button><button class="btn small" id="btnStopSpeak">⏹ Стоп</button><span class="hint" id="speakMsg"></span></div>` : ''}
     ${!ai ? `<div style="margin-top:10px"><button class="btn small primary" id="btnAiAnalyze" ${smartAiBusy ? 'disabled' : ''}>🤖 Разобрать с ИИ</button> <span class="hint">${S.aiSettings.enabled ? (S.aiSettings.provider==='pollinations' ? 'Бесплатно (Pollinations, без ключа)' : 'По вашему ключу (' + S.aiSettings.provider + ')') : 'Внешний ИИ выключен — включите в настройках'}</span></div>` : ''}`;
 }
 function smartModalSigNow(){
@@ -4249,6 +4437,10 @@ function bindSmartModal(){
   const b = document.getElementById('btnSmartClose'); if (b) b.onclick = () => closeSmartModal();
   const ov = document.getElementById('smartOverlay');
   if (ov) ov.onclick = (e) => { if (e.target === ov) closeSmartModal(); };
+  const bsp = document.getElementById('btnSpeakSmart');
+  if (bsp) bsp.onclick = () => { const m = document.getElementById('speakMsg'); const txt = localAnalysisText() + (S.aiAnalysis && S.aiAnalysis.text ? '\n' + S.aiAnalysis.text : ''); const r = (typeof BlitzSpeech !== 'undefined' && BlitzSpeech) ? BlitzSpeech.speak(txt, { rate: (S.settings && S.settings.speechRate) || 1 }) : { ok:false, message:'Озвучка не загружена (speech.js).' }; if (m) m.textContent = r.ok ? (r.russianVoice ? 'Озвучиваю русским голосом…' : 'Озвучено системным голосом (русского голоса в системе нет).') : (r.message || 'Озвучить не удалось.'); };
+  const bst = document.getElementById('btnStopSpeak');
+  if (bst) bst.onclick = () => { if (typeof BlitzSpeech !== 'undefined' && BlitzSpeech) BlitzSpeech.stop(); const m = document.getElementById('speakMsg'); if (m) m.textContent = ''; };
   const bai = document.getElementById('btnAiAnalyze');
   if (bai) bai.onclick = async () => {
     smartAiBusy = true; bai.disabled = true; bai.textContent = 'Разбираю…';
@@ -4372,7 +4564,7 @@ function applyWidgetBackground(op) {
   if (mode === 'transparent') bg = 'rgba(16,22,31,0)';
   else if (mode === 'tank') {
     const ov = Math.max(0.25, Math.min(1, 1 - v * 0.7)).toFixed(2);
-    bg = 'linear-gradient(rgba(8,12,18,' + ov + '),rgba(8,12,18,' + ov + ')),url(\'../assets/bg-battle.jpg\') center/cover no-repeat';
+    bg = 'linear-gradient(rgba(8,12,18,' + ov + '),rgba(8,12,18,' + ov + ')),url(\'../assets/bg-battle.webp\') center/cover no-repeat';
   // 2.2.3: плашка — ВСЕГДА тёмная rgba(16,22,31,v), независимо от
   // светлой схемы приложения: светлая ветка красила фон в почти белый
   // rgba(238,241,245,v) — «белая полоска» поверх игры, а тексты виджета
