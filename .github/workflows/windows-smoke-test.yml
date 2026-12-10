@@ -212,8 +212,12 @@ jobs:
         if: always()
         shell: pwsh
         run: |
+          # Правило может отсутствовать (шаг Block API пропущен при падении E2E):
+          # netsh возвращает ненулевой код, если правил с таким именем нет —
+          # это не ошибка, шаг не должен краснеть.
           netsh advfirewall firewall delete rule name="BlitzSmokeBlock" | Out-String
-          Write-Host "firewall block removed"
+          Write-Host "firewall block removed (or none existed)"
+          exit 0
 
       - name: OTA channel readiness (release assets + sha512)
         shell: pwsh
