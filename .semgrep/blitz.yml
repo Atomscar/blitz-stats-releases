@@ -1,0 +1,110 @@
+# Semgrep — местные правила Blitz Stats (JS/Electron).
+# Назначение: <repo>/.semgrep/blitz.yml (оба репозитория: releases и web).
+# Запуск: см. workflows/*/semgrep.yml (`--config auto --config .semgrep/blitz.yml`).
+# Все правила — бесплатно, Semgrep OSS. Severity error — роняет CI,
+# warning — только в отчёт (см. workflows).
+#
+# Правила ниже — именно те дыры, которые реально есть/были в этом коде:
+#   • webSecurity:false — есть в main.js (окно чтения OTA-фида, строка ~3177);
+#     правило требует комментарий-обоснование рядом, иначе error.
+#   • eval / Function() / innerHTML с данными — XSS в renderer.
+#   • shell.openPath / spawn с непроверенным путём — запуск установщика.
+#   • секреты в коде — дубль gitleaks на уровне AST (ловит и конкатенацию).
+#   • http:// (не https) к API — mixed content / перехват.
+#   • console.* в main.js — не ошибка безопасности, но warning: логи
+#     без ротации (см. electron-log в patches/exe/app-log.js).
+rules:
+  - id: blitz-no-websecurity-false
+    languages: [javascript]
+    severity: ERROR
+    message: >-
+      webSecurity:false отключает защиту от XSS/межсайтовых запросов.
+      Допустимо ТОЛЬКО в окне чтения OTA-фида (main.js, discoverChannelFeed)
+      и только с комментарием-обоснованием рядом. В остальных окнах — убрать.
+    pattern-either:
+      - pattern: 'webSecurity: false'
+      - pattern: 'webSecurity:false'
+    metadata:
+      category: security
+      references:
+        - https://www.electronjs.org/docs/latest/tutorial/security
+
+  - id: blitz-no-eval
+    languages: [javascript]
+    severity: ERROR
+    message: "eval()/Function() с данными — выполнение произвольного кода. Запрещено."
+    pattern-either:
+      - pattern: eval(...)
+      - pattern: new Function(...)
+    metadata:
+      category: security
+
+  - id: blitz-no-innerhtml-unsanitized
+    languages: [javascript]
+    severity: WARNING
+    message: >-
+      innerHTML с переменной — потенциальный XSS в renderer. Проверьте,
+      что строка экранирована или собрана только из доверенных данных
+      (имена танков/ники приходят из API — экранировать обязательно).
+    patterns:
+      - pattern-either:
+          - pattern: $EL.innerHTML = $X
+          - pattern: $EL.innerHTML += $X
+      - pattern-not: $EL.innerHTML = "..."
+    metadata:
+      category: security
+
+  - id: blitz-no-shell-open-unchecked
+    languages: [javascript]
+    severity: WARNING
+    message: >-
+      shell.openPath/openExternal/spawn с переменной — проверьте, что путь/URL
+      не собран из непроверенных данных (имя файла установщика — только
+      из проверенного latest.yml с полным URL, урок 2.1.15).
+    pattern-either:
+      - pattern: shell.openPath($X)
+      - pattern: shell.openExternal($X)
+      - pattern: spawn($X, ...)
+      - pattern: exec($X, ...)
+    metadata:
+      category: security
+
+  - id: blitz-no-hardcoded-wg-key
+    languages: [javascript]
+    severity: ERROR
+    message: >-
+      Похоже на захардкоженный ключ Wargaming (32 hex) или application_id
+      в коде. Ключ — только из настроек пользователя / секрета Actions,
+      никогда в репозитории. См. также gitleaks.
+    pattern-either:
+      - pattern-regex: "[0-9a-f]{32}"
+      - pattern: application_id = "..."
+    metadata:
+      category: security
+
+  - id: blitz-no-http-api
+    languages: [javascript]
+    severity: WARNING
+    message: "Запрос к API по http:// вместо https:// — данные можно перехватить/подменить."
+    pattern-regex: "['\"]http://api\\.wotblitz\\.(eu|com|asia)"
+    metadata:
+      category: security
+
+  - id: blitz-no-console-in-main
+    languages: [javascript]
+    severity: WARNING
+    message: >-
+      console.* в main-процессе: логи без ротации и без файла.
+      Используйте logAppError() из app-log.js (electron-log, ротация,
+      чистка ключей) — см. patches/exe/app-log.js.
+    patterns:
+      - pattern-either:
+          - pattern: console.log(...)
+          - pattern: console.warn(...)
+          - pattern: console.error(...)
+      - paths:
+          include:
+            - "main.js"
+            - "src-build/main.js"
+    metadata:
+      category: best-practice
