@@ -202,6 +202,14 @@ jobs:
             echo "C:/Program Files (x86)/NSIS" >> "$GITHUB_PATH"
             export PATH="$PATH:/c/Program Files (x86)/NSIS"
           fi
+          if ! command -v makensis >/dev/null 2>&1; then
+            # NSIS is not preinstalled on this runner image (proven 2026-12-10:
+            # build run 2 failed here with exit 127) — install it via Chocolatey.
+            echo "NSIS not preinstalled on this runner — installing via Chocolatey"
+            choco install nsis -y
+            echo "C:/Program Files (x86)/NSIS" >> "$GITHUB_PATH"
+            export PATH="$PATH:/c/Program Files (x86)/NSIS"
+          fi
           makensis -VERSION
           V="${{ steps.ver.outputs.version }}"
           makensis "/DVERSION=$V" installer.nsi
