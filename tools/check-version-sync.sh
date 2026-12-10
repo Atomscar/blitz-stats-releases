@@ -8,7 +8,7 @@
 #   2) src/main.js: APP_VERSION — либо литерал 'X.Y.Z' (должен совпадать),
 #      либо app.getVersion() (тогда версия всегда из package.json — OK);
 #   3) первая (самая свежая) запись CHANGELOG в src/changelog.json
-#      (с 2.2.6, п.99 — ленивая загрузка; встроенный массив в main.js
+#      (с 2.2.5, п.99 — ленивая загрузка; встроенный массив в main.js
 #      остался только как fallback для старых деревьев);
 #   4) src/package-lock.json: верхнеуровневая version и packages[""].version
 #      (npm ci падает при рассинхроне с package.json, поэтому проверяем здесь,
@@ -44,7 +44,7 @@ else
   say_bad "src/main.js: APP_VERSION не равен '$PKG_V' (найдено: ${ACTUAL:-не найдено}). Поправьте литерал или примените src/main.js.patch (app.getVersion())."
 fi
 
-# 3) Первая запись CHANGELOG — с 2.2.6 (п.99) в src/changelog.json
+# 3) Первая запись CHANGELOG — с 2.2.5 (п.99) в src/changelog.json
 #    (ленивая загрузка из main.js); старый встроенный массив в main.js
 #    — только fallback, если json ещё не создан.
 if [ -f src/changelog.json ]; then

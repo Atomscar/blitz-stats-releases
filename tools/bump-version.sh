@@ -9,7 +9,7 @@
 #      'X.Y.Z'; если применён патч app.getVersion(), версия уже берётся
 #      из package.json и этот шаг пропускается
 #   4) новая запись в начале CHANGELOG в src/changelog.json
-#      (с 2.2.6, п.99 — main.js грузит его лениво через loadChangelog())
+#      (с 2.2.5, п.99 — main.js грузит его лениво через loadChangelog())
 #   5) в конце — tools/check-version-sync.sh (тот же тест, что в CI).
 #
 # installer.nsi НЕ трогается: версия туда приходит только через
@@ -118,7 +118,7 @@ if (fs.existsSync(lockPath)) {
 }
 
 // 3) APP_VERSION в main.js (только литерал; app.getVersion() не трогаем).
-//    main.js пишется СРАЗУ здесь — раньше его сохранял шаг 4, но с 2.2.6
+//    main.js пишется СРАЗУ здесь — раньше его сохранял шаг 4, но с 2.2.5
 //    (п.99) шаг 4 пишет уже не main.js, а src/changelog.json.
 let main = fs.readFileSync('src/main.js', 'utf8');
 if (main.includes('const APP_VERSION = app.getVersion()')) {
@@ -132,7 +132,7 @@ if (main.includes('const APP_VERSION = app.getVersion()')) {
 }
 fs.writeFileSync('src/main.js', main);
 
-// 4) CHANGELOG в src/changelog.json (с 2.2.6, п.99): новая запись первой.
+// 4) CHANGELOG в src/changelog.json (с 2.2.5, п.99): новая запись первой.
 //    main.js её подхватит лениво через loadChangelog().
 const clPath = 'src/changelog.json';
 if (!fs.existsSync(clPath)) { console.error('ERROR: нет src/changelog.json — сначала примените вынос CHANGELOG (п.99)'); process.exit(1); }

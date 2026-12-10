@@ -9,17 +9,14 @@
 #      либо app.getVersion() (тогда версия всегда из package.json — OK);
 #   5) installer.nsi — версия ТОЛЬКО через makensis /DVERSION.
 #
-# ВНИМАНИЕ (честно, 10 Dec 2026): полный переход на version.json как
-# ЕДИНСТВЕННЫЙ источник требует выноса CHANGELOG из src/main.js в
-# отдельный src/changelog.json (п.99/294) — патчи из пакета
-# version-source построены под layout src-build/ и версию 2.2.4-дерева
-# с другим состоянием main.js, на живое дерево они не накатываются
-# без пересборки. Поэтому СЕЙЧАС:
+# Вынос CHANGELOG применён в 2.2.5 (п.99): список живёт в отдельном
+# src/changelog.json, main.js грузит его лениво через loadChangelog().
+# Поэтому СЕЙЧАС:
 #   • version.json — истина для package.json/lock/APP_VERSION/nsi;
-#   • CHANGELOG в main.js пока проверяется СТАРЫМ скриптом
-#     tools/check-version-sync.sh (он же — CI-гейт в test.yml);
-#   • этот скрипт — проверка нового источника, WARN (не FAIL) по
-#     отсутствующему src/changelog.json, пока вынос не применён.
+#   • CHANGELOG проверяется tools/check-version-sync.sh (он же — CI-гейт
+#     в test.yml) уже по src/changelog.json, а не по main.js;
+#   • этот скрипт сверяет первую запись src/changelog.json с version.json
+#     (FAIL при рассинхроне; WARN — только если файла вдруг нет).
 # Подъём версии — только через tools/bump-version.sh (он обновляет
 # version.json + все места + вызывает оба скрипта проверки).
 # Запуск: из корня репозитория  ./tools/check-version-source.sh
