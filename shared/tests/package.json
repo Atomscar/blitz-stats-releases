@@ -1,0 +1,6 @@
+{
+  "description": "Vitest-тесты shared-модуля (ESM import). Файл нужен Biome: без type:module Biome считает .js в shared/ CommonJS (см. shared/package.json) и падает parse-ошибкой на import. На запуск тестов не влияет — Vitest трансформирует файлы независимо от type.",
+  "name": "blitz-stats-shared-tests",
+  "private": true,
+  "type": "module"
+}
