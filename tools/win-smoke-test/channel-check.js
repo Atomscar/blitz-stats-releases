@@ -29,7 +29,16 @@ const crypto = require('crypto');
 const https = require('https');
 
 function parseArgs(argv) {
-  const o = { mode: 'release', expect: '', file: '', url: '', setup: '', out: '', noNetwork: false, sha512: '' };
+  const o = {
+    mode: 'release',
+    expect: '',
+    file: '',
+    url: '',
+    setup: '',
+    out: '',
+    noNetwork: false,
+    sha512: '',
+  };
   const take = (key, i) => {
     // Поддерживаются обе формы: --key value и --key=value.
     const eq = argv[i].indexOf('=');
@@ -38,15 +47,32 @@ function parseArgs(argv) {
   };
   for (let i = 0; i < argv.length; i++) {
     const a = argv[i].split('=')[0];
-    if (a === '--mode') { o.mode = take(0, i); if (argv[i].indexOf('=') === -1) i++; }
-    else if (a === '--expect') { o.expect = take(0, i); if (argv[i].indexOf('=') === -1) i++; }
-    else if (a === '--file') { o.file = take(0, i); if (argv[i].indexOf('=') === -1) i++; }
-    else if (a === '--url') { o.url = take(0, i); if (argv[i].indexOf('=') === -1) i++; }
-    else if (a === '--setup') { o.setup = take(0, i); if (argv[i].indexOf('=') === -1) i++; }
-    else if (a === '--sha512') { o.sha512 = take(0, i); if (argv[i].indexOf('=') === -1) i++; }
-    else if (a === '--out') { o.out = take(0, i); if (argv[i].indexOf('=') === -1) i++; }
-    else if (a === '--no-network') o.noNetwork = true;
-    else { console.error('unknown arg: ' + argv[i]); process.exit(2); }
+    if (a === '--mode') {
+      o.mode = take(0, i);
+      if (argv[i].indexOf('=') === -1) i++;
+    } else if (a === '--expect') {
+      o.expect = take(0, i);
+      if (argv[i].indexOf('=') === -1) i++;
+    } else if (a === '--file') {
+      o.file = take(0, i);
+      if (argv[i].indexOf('=') === -1) i++;
+    } else if (a === '--url') {
+      o.url = take(0, i);
+      if (argv[i].indexOf('=') === -1) i++;
+    } else if (a === '--setup') {
+      o.setup = take(0, i);
+      if (argv[i].indexOf('=') === -1) i++;
+    } else if (a === '--sha512') {
+      o.sha512 = take(0, i);
+      if (argv[i].indexOf('=') === -1) i++;
+    } else if (a === '--out') {
+      o.out = take(0, i);
+      if (argv[i].indexOf('=') === -1) i++;
+    } else if (a === '--no-network') o.noNetwork = true;
+    else {
+      console.error('unknown arg: ' + argv[i]);
+      process.exit(2);
+    }
   }
   return o;
 }
@@ -80,9 +106,16 @@ function head(url, redirects = 5) {
         resolve(head(res.headers.location, redirects - 1));
         return;
       }
-      resolve({ status: res.statusCode, length: res.headers['content-length'] || null, location: res.headers.location || null });
+      resolve({
+        status: res.statusCode,
+        length: res.headers['content-length'] || null,
+        location: res.headers.location || null,
+      });
     });
-    req.on('timeout', () => { req.destroy(); resolve({ status: 0, error: 'timeout' }); });
+    req.on('timeout', () => {
+      req.destroy();
+      resolve({ status: 0, error: 'timeout' });
+    });
     req.on('error', (e) => resolve({ status: 0, error: e.message }));
     req.end();
   });
@@ -90,15 +123,24 @@ function head(url, redirects = 5) {
 
 function getText(url, redirects = 5) {
   return new Promise((resolve) => {
-    https.get(url, { timeout: 15000 }, (res) => {
-      if (res.statusCode >= 300 && res.statusCode < 400 && res.headers.location && redirects > 0) {
-        resolve(getText(res.headers.location, redirects - 1));
-        return;
-      }
-      let data = '';
-      res.on('data', (c) => { data += c; });
-      res.on('end', () => resolve({ status: res.statusCode, body: data }));
-    }).on('error', (e) => resolve({ status: 0, body: '', error: e.message }));
+    https
+      .get(url, { timeout: 15000 }, (res) => {
+        if (
+          res.statusCode >= 300 &&
+          res.statusCode < 400 &&
+          res.headers.location &&
+          redirects > 0
+        ) {
+          resolve(getText(res.headers.location, redirects - 1));
+          return;
+        }
+        let data = '';
+        res.on('data', (c) => {
+          data += c;
+        });
+        res.on('end', () => resolve({ status: res.statusCode, body: data }));
+      })
+      .on('error', (e) => resolve({ status: 0, body: '', error: e.message }));
   });
 }
 
@@ -160,7 +202,9 @@ function sha512File(file) {
           const bm = JSON.parse(r.body);
           if (bm && Array.isArray(bm.files)) pass('blockmap', 'JSON ok, files=' + bm.files.length);
           else fail('blockmap', 'JSON без files[]');
-        } catch (e) { fail('blockmap', 'not JSON: ' + e.message); }
+        } catch (e) {
+          fail('blockmap', 'not JSON: ' + e.message);
+        }
       }
     }
   } else if (o.mode === 'channel') {
@@ -170,9 +214,11 @@ function sha512File(file) {
       if (!fs.existsSync(o.file)) fail('channel-file', 'not found: ' + o.file);
       else text = fs.readFileSync(o.file, 'utf8');
     } else {
-      const url = o.url || 'https://raw.githubusercontent.com/Atomscar/blitz-stats-releases/main/latest.yml';
-      if (o.noNetwork) { fail('channel-file', '--no-network без --file: нечего читать'); }
-      else {
+      const url =
+        o.url || 'https://raw.githubusercontent.com/Atomscar/blitz-stats-releases/main/latest.yml';
+      if (o.noNetwork) {
+        fail('channel-file', '--no-network без --file: нечего читать');
+      } else {
         const r = await getText(url);
         if (r.status !== 200) fail('channel-file', 'GET ' + r.status + ' ' + (r.error || ''));
         else text = r.body;
@@ -185,7 +231,8 @@ function sha512File(file) {
       const wantUrl = setupUrl;
       if (y.url === wantUrl) pass('channel-url-full', y.url);
       else fail('channel-url-full', 'url=' + y.url + ', ожидался полный URL ' + wantUrl);
-      if (y.sha512 && /^[A-Za-z0-9+/]{86}==$/.test(y.sha512)) pass('channel-sha512', 'present, base64 88 chars');
+      if (y.sha512 && /^[A-Za-z0-9+/]{86}==$/.test(y.sha512))
+        pass('channel-sha512', 'present, base64 88 chars');
       else fail('channel-sha512', 'missing or malformed: ' + y.sha512);
       if (y.size && Number(y.size) > 50000000) pass('channel-size', 'size=' + y.size);
       else fail('channel-size', 'size=' + y.size);
@@ -194,7 +241,8 @@ function sha512File(file) {
       if (o.setup && fs.existsSync(o.setup)) {
         const size = fs.statSync(o.setup).size;
         const sha = await sha512File(o.setup);
-        if (String(size) === String(y.size)) pass('channel-size-match', 'local size == latest.yml size');
+        if (String(size) === String(y.size))
+          pass('channel-size-match', 'local size == latest.yml size');
         else fail('channel-size-match', 'local=' + size + ' latest.yml=' + y.size);
         if (sha === y.sha512) pass('channel-sha512-match', 'local sha512 == latest.yml sha512');
         else fail('channel-sha512-match', 'local sha512 != latest.yml sha512');
@@ -216,9 +264,11 @@ function sha512File(file) {
   fs.mkdirSync(path.dirname(outPath), { recursive: true });
   fs.writeFileSync(outPath, JSON.stringify(report, null, 2));
   console.log(JSON.stringify(report, null, 2));
-  console.log('[CHANNEL-CHECK] ' + (ok ? 'PASS' : 'FAIL') + ' mode=' + o.mode + ' expect=' + o.expect);
+  console.log(
+    '[CHANNEL-CHECK] ' + (ok ? 'PASS' : 'FAIL') + ' mode=' + o.mode + ' expect=' + o.expect,
+  );
   process.exitCode = ok ? 0 : 1;
 })().catch((e) => {
-  console.error('[CHANNEL-CHECK] FAIL: ' + (e && e.stack || e));
+  console.error('[CHANNEL-CHECK] FAIL: ' + ((e && e.stack) || e));
   process.exitCode = 1;
 });
