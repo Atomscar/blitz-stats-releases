@@ -15,6 +15,9 @@
 // 2.2.6 (D-M1, R-PERF-02): отсчёт запуска — от загрузки модуля.
 const { performance } = require('node:perf_hooks');
 performance.mark('blitz-start');
+// 2.2.6 smoke #9 (11 Dec 2026): ранний лог запуска — если Playwright снова
+// зависнет на electron.launch, в логе будет видно, дошёл ли main.js до старта.
+try { console.log('[BOOT] Blitz Stats main.js start pid=' + process.pid + ' platform=' + process.platform); } catch (e) {}
 const { app, BrowserWindow, ipcMain, dialog, globalShortcut, Tray, Menu, nativeImage, shell, screen, safeStorage, crashReporter, session } = require('electron'); // safeStorage — шифрование ключей (dev-security P0)
 const path = require('path');
 const fs = require('fs');
@@ -132,7 +135,15 @@ const APP_VERSION = app.getVersion();
 // без него — 0). Приложение — только для Windows, а дымовые тесты
 // гоняются в Linux под root с --no-sandbox; per-window sandbox: true
 // при этом всё равно действует.
-if (process.platform === 'win32') { try { app.enableSandbox(); } catch (e) { /* старые версии Electron */ } }
+// 2.2.6 smoke #9 (11 Dec 2026): app.enableSandbox() ОТКЛЮЧЁН на Windows.
+// Причина: с ним Playwright electron.launch виснет 180 с на GitHub
+// Windows-раннерах (процесс стартует, debugger подключается, но окно так
+// и не появляется — 0/18 комбинаций); на Linux, где песочница не
+// включалась, тот же тест проходит 18/18. Прямой запуск на реальном ПК
+// работает и с песочницей, и без неё. Per-window sandbox: true в окнах
+// остаётся — изоляция рендереров сохраняется. Включить обратно — только
+// через BLITZ_ENABLE_SANDBOX=1, после зелёного дыма с песочницей.
+if (process.env.BLITZ_ENABLE_SANDBOX === '1' && process.platform === 'win32') { try { app.enableSandbox(); } catch (e) { /* старые версии Electron */ } }
 
 // ---------- error.log + непойманные ошибки (dev-security P0) ----------
 // Реализует пакет github-ops2/error-reports (exe-error-log-addendum.md,
