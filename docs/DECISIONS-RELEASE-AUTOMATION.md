@@ -29,7 +29,8 @@ speed-dev README §13, autobuild MIGRATION §8):
 авто-чейнджлог. До этого — не трогать, конфиг не готовится (мёртвый файл).
 
 **Что вместо release-please:** job `gate` в build-release.yml (релиз ждёт
-зелёный test.yml + security.yml + security-extra.yml на том же коммите)
+зелёный test.yml, security.yml, gitleaks.yml и semgrep.yml на том же коммите;
+security-extra.yml — информационный, в гейт не входит)
 + `tools/bump-version.sh` как единственный вход подъёма версии.
 
 ## semantic-release — ЗАПРЕЩЕНО (п.568, «Не делать»)
