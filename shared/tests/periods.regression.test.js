@@ -4,28 +4,15 @@
 // а в игре день ещё не сменился. С 2.1.10.23 везде gameDay(): игровой
 // день начинается в 05:00. Периоды считаются по снимкам (локальные +
 // серверные); нет снимка — честное «—», а не 0 и не вся карьера.
-import { describe, expect, it } from 'vitest';
+import { describe, it, expect } from 'vitest';
 import C from '../blitz-core.js';
 
 const INFO = {
-  nickname: 'KoJlu6pu_B_qpoKyce_',
-  updated_at: 1765400000,
+  nickname: 'KoJlu6pu_B_qpoKyce_', updated_at: 1765400000,
   statistics: {
-    all: {
-      battles: 29209,
-      wins: 18095,
-      losses: 11114,
-      damage_dealt: 29209 * 1841,
-      damage_received: 40000000,
-      frags: 35000,
-      spotted: 30000,
-      hits: 83860,
-      shots: 100000,
-      survived_battles: 13159,
-      xp: 29209 * 500,
-    },
-    rating: { battles: 6893, wins: 4200, losses: 2693, damage_dealt: 6893 * 1741, mm_rating: 1234 },
-  },
+    all: { battles: 29209, wins: 18095, losses: 11114, damage_dealt: 29209 * 1841, damage_received: 40000000, frags: 35000, spotted: 30000, hits: 83860, shots: 100000, survived_battles: 13159, xp: 29209 * 500 },
+    rating: { battles: 6893, wins: 4200, losses: 2693, damage_dealt: 6893 * 1741, mm_rating: 1234 }
+  }
 };
 const CAREER = C.buildCareer(596244581, INFO);
 const TODAY = '2026-12-10';
@@ -35,27 +22,9 @@ function snap(battles, wins, damage, extra) {
   return Object.assign({ battles, wins, damage, accountId: 596244581 }, extra || {});
 }
 const SNAPSHOTS = {
-  '2026-12-03': snap(29109, 18035, 53593769, {
-    survived: 13059,
-    hits: 83060,
-    shots: 99000,
-    xp: 14554500,
-    frags: 34900,
-  }), // 7 дн.: +100 боёв, +60 побед, +1800 ср. урон
-  '2026-11-10': snap(28909, 17895, 53203769, {
-    survived: 12859,
-    hits: 81860,
-    shots: 97000,
-    xp: 14354500,
-    frags: 34700,
-  }), // 30 дн.: +300 боёв, +200 побед
-  '2026-09-11': snap(28209, 17195, 52023769, {
-    survived: 12159,
-    hits: 78860,
-    shots: 94000,
-    xp: 13854500,
-    frags: 34000,
-  }), // 90 дн.: +1000 боёв, +900 побед
+  '2026-12-03': snap(29109, 18035, 53593769, { survived: 13059, hits: 83060, shots: 99000, xp: 14554500, frags: 34900 }), // 7 дн.: +100 боёв, +60 побед, +1800 ср. урон
+  '2026-11-10': snap(28909, 17895, 53203769, { survived: 12859, hits: 81860, shots: 97000, xp: 14354500, frags: 34700 }), // 30 дн.: +300 боёв, +200 побед
+  '2026-09-11': snap(28209, 17195, 52023769, { survived: 12159, hits: 78860, shots: 94000, xp: 13854500, frags: 34000 }) // 90 дн.: +1000 боёв, +900 побед
 };
 
 describe('БАГ периоды: игровой день 05:00 (локальное время)', () => {
@@ -101,9 +70,7 @@ describe('БАГ периоды: игровой день 05:00 Europe/Warsaw', (
   });
 
   it('невалидный пояс — откат к локальному gameDay, а не падение', () => {
-    expect(/^\d{4}-\d{2}-\d{2}$/.test(C.gameDayTz('2026-12-10T12:00:00Z', 'No/Such_Zone'))).toBe(
-      true,
-    );
+    expect(/^\d{4}-\d{2}-\d{2}$/.test(C.gameDayTz('2026-12-10T12:00:00Z', 'No/Such_Zone'))).toBe(true);
   });
 });
 
@@ -151,15 +118,7 @@ describe('БАГ периоды: дельты 7/30/90 дней из снимко
   });
 
   it('снимка на целевую дату нет — берётся самый ранний, exact:false и реальное число дней', () => {
-    const only = {
-      '2026-12-05': snap(29159, 18065, 53683769, {
-        survived: 13109,
-        hits: 83560,
-        shots: 99500,
-        xp: 14579500,
-        frags: 34950,
-      }),
-    };
+    const only = { '2026-12-05': snap(29159, 18065, 53683769, { survived: 13109, hits: 83560, shots: 99500, xp: 14579500, frags: 34950 }) };
     const d = C.periodDelta(CAREER, only, 7, TODAY); // цель 2026-12-03, снимка нет
     expect(d.hasData).toBe(true);
     expect(d.exact).toBe(false);
@@ -169,10 +128,7 @@ describe('БАГ периоды: дельты 7/30/90 дней из снимко
   });
 
   it('снимок раньше целевой даты, но не ровно на ней — берётся ближайший снизу, exact:true', () => {
-    const snaps = {
-      '2026-12-02': snap(29099, 18030, 53575769),
-      '2026-12-05': snap(29159, 18065, 53683769),
-    };
+    const snaps = { '2026-12-02': snap(29099, 18030, 53575769), '2026-12-05': snap(29159, 18065, 53683769) };
     const d = C.periodDelta(CAREER, snaps, 7, TODAY); // цель 2026-12-03
     expect(d.exact).toBe(true);
     expect(d.date).toBe('2026-12-02');
@@ -224,18 +180,7 @@ describe('БАГ периоды: «нет снимка» → «—», а не 0'
 
 describe('БАГ периоды: computePeriodDynamics — все периоды сразу', () => {
   it('today/week/month/days90/year посчитаны; today — по базе дня', () => {
-    const base = {
-      date: TODAY,
-      battles: 29199,
-      wins: 18090,
-      damage: 53755769,
-      survived: 13149,
-      hits: 83760,
-      shots: 99900,
-      xp: 14599500,
-      frags: 34990,
-      accountId: 596244581,
-    };
+    const base = { date: TODAY, battles: 29199, wins: 18090, damage: 53755769, survived: 13149, hits: 83760, shots: 99900, xp: 14599500, frags: 34990, accountId: 596244581 };
     const dyn = C.computePeriodDynamics(CAREER, SNAPSHOTS, base, TODAY, 596244581);
     expect(dyn.today.hasData).toBe(true);
     expect(dyn.today.battles).toBe(10);
@@ -268,13 +213,7 @@ describe('БАГ периоды: computePeriodDynamics — все периоды
   });
 
   it('битая база дня (вчерашняя) → today hasData:false, а не прирост за всю карьеру', () => {
-    const base = {
-      date: '2026-12-09',
-      battles: 100,
-      wins: 60,
-      damage: 100000,
-      accountId: 596244581,
-    };
+    const base = { date: '2026-12-09', battles: 100, wins: 60, damage: 100000, accountId: 596244581 };
     const dyn = C.computePeriodDynamics(CAREER, SNAPSHOTS, base, TODAY, 596244581);
     expect(dyn.today.hasData).toBe(false);
     expect(dyn.today.battles).toBeUndefined();

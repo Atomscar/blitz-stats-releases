@@ -7,7 +7,7 @@
 // только fallback, когда энциклопедия танк не знает (раньше резервная
 // база опрашивалась ДО энциклопедии и могла перебить её).
 // «other» — Сборная нация: тёмное поле, золотая сетка 3×3 и щит с молнией.
-import { describe, expect, it } from 'vitest';
+import { describe, it, expect } from 'vitest';
 import C from '../blitz-core.js';
 
 describe('БАГ флаги: СССР ≠ Китай', () => {

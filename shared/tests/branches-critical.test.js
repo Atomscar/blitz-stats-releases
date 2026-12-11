@@ -3,28 +3,15 @@
 // дефолты без аргументов, отсутствующие сырые счётчики, нулевые
 // дельты, мусор в снимках. Проверяется скриптом
 // scripts/check-critical-coverage.mjs.
-import { describe, expect, it } from 'vitest';
+import { describe, it, expect } from 'vitest';
 import C from '../blitz-core.js';
 
 const INFO = {
-  nickname: 'KoJlu6pu_B_qpoKyce_',
-  updated_at: 1765400000,
+  nickname: 'KoJlu6pu_B_qpoKyce_', updated_at: 1765400000,
   statistics: {
-    all: {
-      battles: 29209,
-      wins: 18095,
-      losses: 11114,
-      damage_dealt: 29209 * 1841,
-      damage_received: 40000000,
-      frags: 35000,
-      spotted: 30000,
-      hits: 83860,
-      shots: 100000,
-      survived_battles: 13159,
-      xp: 29209 * 500,
-    },
-    rating: { battles: 6893, wins: 4200, losses: 2693, damage_dealt: 6893 * 1741, mm_rating: 1234 },
-  },
+    all: { battles: 29209, wins: 18095, losses: 11114, damage_dealt: 29209 * 1841, damage_received: 40000000, frags: 35000, spotted: 30000, hits: 83860, shots: 100000, survived_battles: 13159, xp: 29209 * 500 },
+    rating: { battles: 6893, wins: 4200, losses: 2693, damage_dealt: 6893 * 1741, mm_rating: 1234 }
+  }
 };
 const CAREER = C.buildCareer(596244581, INFO);
 const TODAY = '2026-12-10';
@@ -44,12 +31,7 @@ describe('ветки: gameDay / gameDayTz без аргументов', () => {
 
 describe('ветки: periodDelta — отсутствующие счётчики и нулевые дельты', () => {
   it('career null → пустая карьера, дельты 0, winrate null', () => {
-    const d = C.periodDelta(
-      null,
-      { '2026-12-03': { battles: 100, wins: 60, damage: 180000 } },
-      7,
-      TODAY,
-    );
+    const d = C.periodDelta(null, { '2026-12-03': { battles: 100, wins: 60, damage: 180000 } }, 7, TODAY);
     expect(d.hasData).toBe(true);
     expect(d.battles).toBe(0);
     expect(d.winrate).toBeNull();
@@ -58,9 +40,7 @@ describe('ветки: periodDelta — отсутствующие счётчик�
 
   it('periodDelta без todayStr — считается от текущего игрового дня', () => {
     const today = C.gameDay();
-    const target = new Date(Date.parse(today + 'T00:00:00Z') - 7 * 864e5)
-      .toISOString()
-      .slice(0, 10);
+    const target = new Date(Date.parse(today + 'T00:00:00Z') - 7 * 864e5).toISOString().slice(0, 10);
     const snaps = { [target]: { battles: 29109, wins: 18035, damage: 53593769 } };
     const d = C.periodDelta(CAREER, snaps, 7);
     expect(d.hasData).toBe(true);
@@ -70,18 +50,7 @@ describe('ветки: periodDelta — отсутствующие счётчик�
 
   it('карьера без сырых счётчиков и винрейта → survival/accuracy/*VsCareer null', () => {
     const bare = { regularBattles: 29209, wins: 18095, damageDealt: 53773769 }; // без winrate/survived/hits/shots/xp/frags
-    const snaps = {
-      '2026-12-03': {
-        battles: 29109,
-        wins: 18035,
-        damage: 53593769,
-        survived: 13059,
-        hits: 83060,
-        shots: 99000,
-        xp: 14554500,
-        frags: 34900,
-      },
-    };
+    const snaps = { '2026-12-03': { battles: 29109, wins: 18035, damage: 53593769, survived: 13059, hits: 83060, shots: 99000, xp: 14554500, frags: 34900 } };
     const d = C.periodDelta(bare, snaps, 7, TODAY);
     expect(d.battles).toBe(100);
     expect(d.winrate).toBe(60);
@@ -97,18 +66,7 @@ describe('ветки: periodDelta — отсутствующие счётчик�
   });
 
   it('снимок равен карьере (0 боёв за период) → winrate/avgDamage null, accuracy null', () => {
-    const snaps = {
-      '2026-12-03': {
-        battles: 29209,
-        wins: 18095,
-        damage: 53773769,
-        survived: 13159,
-        hits: 83860,
-        shots: 100000,
-        xp: 14604500,
-        frags: 35000,
-      },
-    };
+    const snaps = { '2026-12-03': { battles: 29209, wins: 18095, damage: 53773769, survived: 13159, hits: 83860, shots: 100000, xp: 14604500, frags: 35000 } };
     const d = C.periodDelta(CAREER, snaps, 7, TODAY);
     expect(d.hasData).toBe(true);
     expect(d.battles).toBe(0);
@@ -123,33 +81,21 @@ describe('ветки: periodDelta — отсутствующие счётчик�
 describe('ветки: computePeriodDynamics — фильтр, today без сырых полей', () => {
   it('без todayStr — от текущего игрового дня', () => {
     const today = C.gameDay();
-    const target = new Date(Date.parse(today + 'T00:00:00Z') - 7 * 864e5)
-      .toISOString()
-      .slice(0, 10);
-    const snaps = {
-      [target]: { battles: 29109, wins: 18035, damage: 53593769, accountId: 596244581 },
-    };
+    const target = new Date(Date.parse(today + 'T00:00:00Z') - 7 * 864e5).toISOString().slice(0, 10);
+    const snaps = { [target]: { battles: 29109, wins: 18035, damage: 53593769, accountId: 596244581 } };
     const dyn = C.computePeriodDynamics(CAREER, snaps, null, undefined, 596244581);
     expect(dyn.week.battles).toBe(100);
     expect(dyn.today.hasData).toBe(false);
   });
 
   it('accountId не задан — чужие снимки НЕ фильтруются (myId null)', () => {
-    const snaps = {
-      '2026-12-03': { battles: 29109, wins: 18035, damage: 53593769, accountId: 111 },
-    };
+    const snaps = { '2026-12-03': { battles: 29109, wins: 18035, damage: 53593769, accountId: 111 } };
     const dyn = C.computePeriodDynamics(CAREER, snaps, null, TODAY);
     expect(dyn.week.battles).toBe(100);
   });
 
   it('snapshots null → все периоды без данных, today — по базе', () => {
-    const base = {
-      date: TODAY,
-      battles: 29199,
-      wins: 18090,
-      damage: 53755769,
-      accountId: 596244581,
-    };
+    const base = { date: TODAY, battles: 29199, wins: 18090, damage: 53755769, accountId: 596244581 };
     const dyn = C.computePeriodDynamics(CAREER, null, base, TODAY, 596244581);
     expect(dyn.today.hasData).toBe(true);
     expect(dyn.today.battles).toBe(10);
@@ -160,29 +106,15 @@ describe('ветки: computePeriodDynamics — фильтр, today без сы�
   });
 
   it('accountId строкой: today считается (dailyBaseValid без проверки id), а снимки фильтруются строго', () => {
-    const base = {
-      date: TODAY,
-      battles: 29199,
-      wins: 18090,
-      damage: 53755769,
-      accountId: 596244581,
-    };
-    const snaps = {
-      '2026-12-03': { battles: 29109, wins: 18035, damage: 53593769, accountId: 596244581 },
-    };
+    const base = { date: TODAY, battles: 29199, wins: 18090, damage: 53755769, accountId: 596244581 };
+    const snaps = { '2026-12-03': { battles: 29109, wins: 18035, damage: 53593769, accountId: 596244581 } };
     const dyn = C.computePeriodDynamics(CAREER, snaps, base, TODAY, '596244581');
     expect(dyn.today.hasData).toBe(true); // id не проверяется (typeof !== 'number')
     expect(dyn.week.hasData).toBe(false); // 596244581 !== '596244581' — строгое сравнение
   });
 
   it('today без сырых полей базы → survival/accuracy/avgXp/fragsPerBattle null', () => {
-    const base = {
-      date: TODAY,
-      battles: 29199,
-      wins: 18090,
-      damage: 53755769,
-      accountId: 596244581,
-    };
+    const base = { date: TODAY, battles: 29199, wins: 18090, damage: 53755769, accountId: 596244581 };
     const dyn = C.computePeriodDynamics(CAREER, {}, base, TODAY, 596244581);
     expect(dyn.today.hasData).toBe(true);
     expect(dyn.today.battles).toBe(10);
@@ -196,17 +128,7 @@ describe('ветки: computePeriodDynamics — фильтр, today без сы�
   });
 
   it('today: база без damage → avgDamage null, damage 0; выстрелов не было → accuracy null', () => {
-    const base = {
-      date: TODAY,
-      battles: 29199,
-      wins: 18090,
-      survived: 13149,
-      hits: 83000,
-      shots: 100000,
-      xp: 14599500,
-      frags: 34990,
-      accountId: 596244581,
-    };
+    const base = { date: TODAY, battles: 29199, wins: 18090, survived: 13149, hits: 83000, shots: 100000, xp: 14599500, frags: 34990, accountId: 596244581 };
     const dyn = C.computePeriodDynamics(CAREER, {}, base, TODAY, 596244581);
     expect(dyn.today.hasData).toBe(true);
     expect(dyn.today.avgDamage).toBeNull(); // db.damage нет
@@ -216,28 +138,8 @@ describe('ветки: computePeriodDynamics — фильтр, today без сы�
   });
 
   it('today: карьера без winrate/avgDamage → *VsCareer null', () => {
-    const bare = {
-      regularBattles: 29209,
-      wins: 18095,
-      damageDealt: 53773769,
-      survived: 13159,
-      hits: 83860,
-      shots: 100000,
-      xp: 14604500,
-      frags: 35000,
-    };
-    const base = {
-      date: TODAY,
-      battles: 29199,
-      wins: 18090,
-      damage: 53755769,
-      survived: 13149,
-      hits: 83760,
-      shots: 99900,
-      xp: 14599500,
-      frags: 34990,
-      accountId: 596244581,
-    };
+    const bare = { regularBattles: 29209, wins: 18095, damageDealt: 53773769, survived: 13159, hits: 83860, shots: 100000, xp: 14604500, frags: 35000 };
+    const base = { date: TODAY, battles: 29199, wins: 18090, damage: 53755769, survived: 13149, hits: 83760, shots: 99900, xp: 14599500, frags: 34990, accountId: 596244581 };
     const dyn = C.computePeriodDynamics(bare, {}, base, TODAY, 596244581);
     expect(dyn.today.winrate).toBe(50);
     expect(dyn.today.winrateVsCareer).toBeNull();
@@ -245,10 +147,7 @@ describe('ветки: computePeriodDynamics — фильтр, today без сы�
   });
 
   it('null-снимок пропускается, снимок без accountId — считается', () => {
-    const snaps = {
-      '2026-12-03': null,
-      '2026-12-04': { battles: 29109, wins: 18035, damage: 53593769 },
-    };
+    const snaps = { '2026-12-03': null, '2026-12-04': { battles: 29109, wins: 18035, damage: 53593769 } };
     const dyn = C.computePeriodDynamics(CAREER, snaps, null, TODAY, 596244581);
     expect(dyn.week.hasData).toBe(true);
     expect(dyn.week.exact).toBe(false);
@@ -259,10 +158,7 @@ describe('ветки: computePeriodDynamics — фильтр, today без сы�
 
 describe('ветки: sessionStats / computeDailyProgress / dailyBaseValid', () => {
   it('sessionStats(null, null) и ({}, {}) — нули и null, без падения', () => {
-    for (const args of [
-      [null, null],
-      [{}, {}],
-    ]) {
+    for (const args of [[null, null], [{}, {}]]) {
       const s = C.sessionStats(args[0], args[1]);
       expect(s.battles).toBe(0);
       expect(s.damage).toBe(0);
@@ -276,17 +172,8 @@ describe('ветки: sessionStats / computeDailyProgress / dailyBaseValid', () 
 
   it('sessionStats: новых боёв нет — damage остаётся из сессии, before считается', () => {
     const s = C.sessionStats(
-      {
-        battles: 5,
-        wins: 3,
-        damage: 9000,
-        baseBattles: 100,
-        baseWins: 60,
-        baseDamage: 100000,
-        startedAt: 't',
-      },
-      { regularBattles: 100, wins: 60, damageDealt: 100000 },
-    );
+      { battles: 5, wins: 3, damage: 9000, baseBattles: 100, baseWins: 60, baseDamage: 100000, startedAt: 't' },
+      { regularBattles: 100, wins: 60, damageDealt: 100000 });
     expect(s.battles).toBe(5);
     expect(s.damage).toBe(9000);
     expect(s.wins).toBe(3);
@@ -297,12 +184,7 @@ describe('ветки: sessionStats / computeDailyProgress / dailyBaseValid', () 
   });
 
   it('computeDailyProgress: базы нет → 0 боёв, damage null', () => {
-    const dp = C.computeDailyProgress(
-      { targetBattles: 10, targetWinrate: 60 },
-      null,
-      CAREER,
-      TODAY,
-    );
+    const dp = C.computeDailyProgress({ targetBattles: 10, targetWinrate: 60 }, null, CAREER, TODAY);
     expect(dp.battles).toBe(0);
     expect(dp.wins).toBe(0);
     expect(dp.winrate).toBeNull();
@@ -311,12 +193,7 @@ describe('ветки: sessionStats / computeDailyProgress / dailyBaseValid', () 
   });
 
   it('computeDailyProgress: карьера без damageDealt → damage null при ненулевых боях', () => {
-    const dp = C.computeDailyProgress(
-      null,
-      { date: TODAY, battles: 100, wins: 60, damage: 100000 },
-      { regularBattles: 105, wins: 63 },
-      TODAY,
-    );
+    const dp = C.computeDailyProgress(null, { date: TODAY, battles: 100, wins: 60, damage: 100000 }, { regularBattles: 105, wins: 63 }, TODAY);
     expect(dp.battles).toBe(5);
     expect(dp.winrate).toBe(60);
     expect(dp.damage).toBeNull();
@@ -325,25 +202,9 @@ describe('ветки: sessionStats / computeDailyProgress / dailyBaseValid', () 
   });
 
   it('dailyBaseValid: без accountId в базе / без accountId в вызове → проверка id пропускается', () => {
-    expect(C.dailyBaseValid({ date: TODAY, battles: 100 }, { regularBattles: 105 }, TODAY, 7)).toBe(
-      true,
-    );
-    expect(
-      C.dailyBaseValid(
-        { date: TODAY, battles: 100, accountId: 7 },
-        { regularBattles: 105 },
-        TODAY,
-        null,
-      ),
-    ).toBe(true);
-    expect(
-      C.dailyBaseValid(
-        { date: TODAY, battles: 100, accountId: 7 },
-        { regularBattles: 105 },
-        TODAY,
-        undefined,
-      ),
-    ).toBe(true);
+    expect(C.dailyBaseValid({ date: TODAY, battles: 100 }, { regularBattles: 105 }, TODAY, 7)).toBe(true);
+    expect(C.dailyBaseValid({ date: TODAY, battles: 100, accountId: 7 }, { regularBattles: 105 }, TODAY, null)).toBe(true);
+    expect(C.dailyBaseValid({ date: TODAY, battles: 100, accountId: 7 }, { regularBattles: 105 }, TODAY, undefined)).toBe(true);
   });
 });
 
@@ -358,30 +219,8 @@ describe('ветки: нулевые счётчики и отсутствующ�
   });
 
   it('periodDelta: все сырые счётчики 0 → дельты 0, а не null', () => {
-    const zero = {
-      regularBattles: 29209,
-      wins: 18095,
-      damageDealt: 53773769,
-      winrate: 61.95,
-      avgDamage: 1841,
-      survived: 0,
-      hits: 0,
-      shots: 0,
-      xp: 0,
-      frags: 0,
-    };
-    const snaps = {
-      '2026-12-03': {
-        battles: 29109,
-        wins: 18035,
-        damage: 53593769,
-        survived: 0,
-        hits: 0,
-        shots: 0,
-        xp: 0,
-        frags: 0,
-      },
-    };
+    const zero = { regularBattles: 29209, wins: 18095, damageDealt: 53773769, winrate: 61.95, avgDamage: 1841, survived: 0, hits: 0, shots: 0, xp: 0, frags: 0 };
+    const snaps = { '2026-12-03': { battles: 29109, wins: 18035, damage: 53593769, survived: 0, hits: 0, shots: 0, xp: 0, frags: 0 } };
     const d = C.periodDelta(zero, snaps, 7, TODAY);
     expect(d.battles).toBe(100);
     expect(d.survival).toBe(0);
@@ -391,13 +230,7 @@ describe('ветки: нулевые счётчики и отсутствующ�
   });
 
   it('computePeriodDynamics: карьера {} и база только с датой → today 0 боёв', () => {
-    const dyn = C.computePeriodDynamics(
-      {},
-      {},
-      { date: TODAY, accountId: 596244581 },
-      TODAY,
-      596244581,
-    );
+    const dyn = C.computePeriodDynamics({}, {}, { date: TODAY, accountId: 596244581 }, TODAY, 596244581);
     expect(dyn.today.hasData).toBe(true);
     expect(dyn.today.battles).toBe(0);
     expect(dyn.today.wins).toBe(0);
@@ -409,30 +242,8 @@ describe('ветки: нулевые счётчики и отсутствующ�
   });
 
   it('computePeriodDynamics: нулевые счётчики today → 0, а не null (кроме accuracy)', () => {
-    const zero = {
-      regularBattles: 29209,
-      wins: 18095,
-      damageDealt: 53773769,
-      winrate: 61.95,
-      avgDamage: 1841,
-      survived: 0,
-      hits: 0,
-      shots: 0,
-      xp: 0,
-      frags: 0,
-    };
-    const base = {
-      date: TODAY,
-      battles: 29199,
-      wins: 18090,
-      damage: 53755769,
-      survived: 0,
-      hits: 0,
-      shots: 0,
-      xp: 0,
-      frags: 0,
-      accountId: 596244581,
-    };
+    const zero = { regularBattles: 29209, wins: 18095, damageDealt: 53773769, winrate: 61.95, avgDamage: 1841, survived: 0, hits: 0, shots: 0, xp: 0, frags: 0 };
+    const base = { date: TODAY, battles: 29199, wins: 18090, damage: 53755769, survived: 0, hits: 0, shots: 0, xp: 0, frags: 0, accountId: 596244581 };
     const dyn = C.computePeriodDynamics(zero, {}, base, TODAY, 596244581);
     expect(dyn.today.battles).toBe(10);
     expect(dyn.today.survival).toBe(0);
@@ -442,27 +253,8 @@ describe('ветки: нулевые счётчики и отсутствующ�
   });
 
   it('computePeriodDynamics: карьера без damageDealt → tAvg null, damage 0', () => {
-    const bare = {
-      regularBattles: 29209,
-      wins: 18095,
-      survived: 13159,
-      hits: 83860,
-      shots: 100000,
-      xp: 14604500,
-      frags: 35000,
-    };
-    const base = {
-      date: TODAY,
-      battles: 29199,
-      wins: 18090,
-      damage: 53755769,
-      survived: 13149,
-      hits: 83760,
-      shots: 99900,
-      xp: 14599500,
-      frags: 34990,
-      accountId: 596244581,
-    };
+    const bare = { regularBattles: 29209, wins: 18095, survived: 13159, hits: 83860, shots: 100000, xp: 14604500, frags: 35000 };
+    const base = { date: TODAY, battles: 29199, wins: 18090, damage: 53755769, survived: 13149, hits: 83760, shots: 99900, xp: 14599500, frags: 34990, accountId: 596244581 };
     const dyn = C.computePeriodDynamics(bare, {}, base, TODAY, 596244581);
     expect(dyn.today.winrate).toBe(50);
     expect(dyn.today.avgDamage).toBeNull();
@@ -470,36 +262,23 @@ describe('ветки: нулевые счётчики и отсутствующ�
   });
 
   it('computeDailyProgress: карьера null; база без battles/wins', () => {
-    const dp = C.computeDailyProgress(
-      { targetBattles: 10, targetWinrate: 60 },
-      { date: TODAY, wins: 60, damage: 100000 },
-      null,
-      TODAY,
-    );
+    const dp = C.computeDailyProgress({ targetBattles: 10, targetWinrate: 60 }, { date: TODAY, wins: 60, damage: 100000 }, null, TODAY);
     expect(dp.battles).toBe(0);
     expect(dp.wins).toBe(0);
-    const dp2 = C.computeDailyProgress(
-      { targetBattles: 10, targetWinrate: 60 },
-      { date: TODAY, damage: 100000 },
-      CAREER,
-      TODAY,
-    );
+    const dp2 = C.computeDailyProgress({ targetBattles: 10, targetWinrate: 60 }, { date: TODAY, damage: 100000 }, CAREER, TODAY);
     expect(dp2.battles).toBe(29209); // нет battles в базе → 0
     expect(dp2.wins).toBe(18095);
   });
 
   it('dailyBaseValid: карьера null и база без battles → true', () => {
     expect(C.dailyBaseValid({ date: TODAY }, null, TODAY, 7)).toBe(true);
-    expect(C.dailyBaseValid({ date: TODAY, battles: 0 }, { regularBattles: 0 }, TODAY, 7)).toBe(
-      true,
-    );
+    expect(C.dailyBaseValid({ date: TODAY, battles: 0 }, { regularBattles: 0 }, TODAY, 7)).toBe(true);
   });
 
   it('sessionStats: нет ни damageDealt, ни avgDamage — damage 0, а не NaN', () => {
     const s = C.sessionStats(
       { battles: 0, baseBattles: 100, baseWins: 60, baseDamage: 100000, startedAt: 't' },
-      { regularBattles: 103, wins: 62 },
-    );
+      { regularBattles: 103, wins: 62 });
     expect(s.battles).toBe(3);
     expect(s.damage).toBe(0);
     expect(s.wins).toBe(2);
@@ -509,8 +288,7 @@ describe('ветки: нулевые счётчики и отсутствующ�
   it('sessionStats: сессия без baseDamage/wins при новых боях', () => {
     const s = C.sessionStats(
       { battles: 0, baseBattles: 100, baseWins: 60, startedAt: 't' },
-      { regularBattles: 103, wins: 62, damageDealt: 106000 },
-    );
+      { regularBattles: 103, wins: 62, damageDealt: 106000 });
     expect(s.battles).toBe(3);
     expect(s.damage).toBe(106000); // baseDamage нет → 0
     expect(s.wins).toBe(2);
@@ -524,11 +302,7 @@ describe('ветки: нулевые счётчики и отсутствующ�
 
   it('computeSessionTanksView: танк без battles/wins/damage → 0 и пропуск/нули', () => {
     const base = { startedAt: 't', tanks: {}, baseTotal: { battles: 0, wins: 0, damage: 0 } };
-    const v = C.computeSessionTanksView({ 1: { wins: 5 }, 2: { battles: 5 } }, base, {
-      regularBattles: 5,
-      wins: 3,
-      damageDealt: 9000,
-    });
+    const v = C.computeSessionTanksView({ 1: { wins: 5 }, 2: { battles: 5 } }, base, { regularBattles: 5, wins: 3, damageDealt: 9000 });
     expect(v.rows.map((r) => r.tankId)).toEqual([2]); // танк без battles пропущен
     expect(v.rows[0].wins).toBe(0);
     expect(v.rows[0].damage).toBe(0);
@@ -546,11 +320,7 @@ describe('ветки: resetSession / captureSessionTanksBase / playedTankIds / c
   });
 
   it('resetSession: карьера без damageDealt — baseDamage из avgDamage', () => {
-    const s = C.resetSession(
-      null,
-      { regularBattles: 100, wins: 60, avgDamage: 1500 },
-      new Date(2026, 11, 10, 5, 1),
-    );
+    const s = C.resetSession(null, { regularBattles: 100, wins: 60, avgDamage: 1500 }, new Date(2026, 11, 10, 5, 1));
     expect(s.baseDamage).toBe(150000);
   });
 
@@ -571,11 +341,7 @@ describe('ветки: resetSession / captureSessionTanksBase / playedTankIds / c
   });
 
   it('computeSessionTanksView: base null → база по умолчанию, total от карьеры', () => {
-    const v = C.computeSessionTanksView(
-      { 1: { battles: 5, wins: 3, damage: 9000, mastery: 0 } },
-      null,
-      { regularBattles: 10, wins: 6, damageDealt: 18000 },
-    );
+    const v = C.computeSessionTanksView({ 1: { battles: 5, wins: 3, damage: 9000, mastery: 0 } }, null, { regularBattles: 10, wins: 6, damageDealt: 18000 });
     expect(v.total.battles).toBe(10);
     expect(v.rows).toHaveLength(1);
     expect(v.rows[0].battles).toBe(5);
@@ -583,22 +349,14 @@ describe('ветки: resetSession / captureSessionTanksBase / playedTankIds / c
   });
 
   it('computeSessionTanksView: curTanks null → пустые строки, total считается', () => {
-    const v = C.computeSessionTanksView(
-      null,
-      { startedAt: 't', tanks: {}, baseTotal: { battles: 0, wins: 0, damage: 0 } },
-      { regularBattles: 5, wins: 3, damageDealt: 9000 },
-    );
+    const v = C.computeSessionTanksView(null, { startedAt: 't', tanks: {}, baseTotal: { battles: 0, wins: 0, damage: 0 } }, { regularBattles: 5, wins: 3, damageDealt: 9000 });
     expect(v.rows).toEqual([]);
     expect(v.total.battles).toBe(5);
     expect(v.hasBattles).toBe(true);
   });
 
   it('computeSessionTanksView: база без tanks, карьера null → total 0, winrate null', () => {
-    const v = C.computeSessionTanksView(
-      { 1: { battles: 5, wins: 3, damage: 9000 } },
-      { startedAt: 't', baseTotal: { battles: 100, wins: 60, damage: 180000 } },
-      null,
-    );
+    const v = C.computeSessionTanksView({ 1: { battles: 5, wins: 3, damage: 9000 } }, { startedAt: 't', baseTotal: { battles: 100, wins: 60, damage: 180000 } }, null);
     expect(v.total.battles).toBe(0);
     expect(v.total.winrate).toBeNull();
     expect(v.total.avgDamage).toBeNull();

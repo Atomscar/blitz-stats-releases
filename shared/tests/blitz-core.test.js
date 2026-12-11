@@ -8,28 +8,15 @@
 // Турниры (2 969) API в account/info не отдаёт — buildCareer их не
 // выдумывает (tournamentBattles: 0), поэтому totalBattles = 36 102,
 // а не 39 071 из профиля. Это честно и задокументировано.
-import { describe, expect, it } from 'vitest';
+import { describe, it, expect } from 'vitest';
 import C from '../blitz-core.js';
 
 const INFO = {
-  nickname: 'KoJlu6pu_B_qpoKyce_',
-  updated_at: 1765400000,
+  nickname: 'KoJlu6pu_B_qpoKyce_', updated_at: 1765400000,
   statistics: {
-    all: {
-      battles: 29209,
-      wins: 18095,
-      losses: 11114,
-      damage_dealt: 29209 * 1841,
-      damage_received: 40000000,
-      frags: 35000,
-      spotted: 30000,
-      hits: 83860,
-      shots: 100000,
-      survived_battles: 13159,
-      xp: 29209 * 500,
-    },
-    rating: { battles: 6893, wins: 4200, losses: 2693, damage_dealt: 6893 * 1741, mm_rating: 1234 },
-  },
+    all: { battles: 29209, wins: 18095, losses: 11114, damage_dealt: 29209 * 1841, damage_received: 40000000, frags: 35000, spotted: 30000, hits: 83860, shots: 100000, survived_battles: 13159, xp: 29209 * 500 },
+    rating: { battles: 6893, wins: 4200, losses: 2693, damage_dealt: 6893 * 1741, mm_rating: 1234 }
+  }
 };
 
 describe('blitz-core (порт исходного node-набора)', () => {
@@ -68,9 +55,7 @@ describe('blitz-core (порт исходного node-набора)', () => {
   });
 
   it('parseLatestYml: полный URL ассета', () => {
-    const y = C.parseLatestYml(
-      "version: '2.2.3'\nfiles:\n  - url: https://github.com/Atomscar/blitz-stats-releases/releases/download/v2.2.3/BlitzStats-Setup-2.2.3.exe\n    size: 92018910\nreleaseDate: '2026-12-10T00:41:00.000Z'\n",
-    );
+    const y = C.parseLatestYml("version: '2.2.3'\nfiles:\n  - url: https://github.com/Atomscar/blitz-stats-releases/releases/download/v2.2.3/BlitzStats-Setup-2.2.3.exe\n    size: 92018910\nreleaseDate: '2026-12-10T00:41:00.000Z'\n");
     expect(y.version).toBe('2.2.3');
     expect(y.size).toBe(92018910);
     expect(y.downloadUrl.startsWith('https://github.com/')).toBe(true);
@@ -86,10 +71,7 @@ describe('blitz-core (порт исходного node-набора)', () => {
   });
 
   it('tankStatsEntry: mastery строкой и null', () => {
-    const e = C.tankStatsEntry({
-      all: { battles: 10, wins: 6, damage_dealt: 20000 },
-      mark_of_mastery: '4',
-    });
+    const e = C.tankStatsEntry({ all: { battles: 10, wins: 6, damage_dealt: 20000 }, mark_of_mastery: '4' });
     expect(e.mastery).toBe(4);
     expect(e.battles).toBe(10);
     const e2 = C.tankStatsEntry({ all: {} });
@@ -106,30 +88,14 @@ describe('blitz-core (порт исходного node-набора)', () => {
   });
 
   it('masteryMapFromAchievementsEntry: три формы ответа', () => {
-    expect(
-      C.masteryMapFromAchievementsEntry([{ tank_id: 1, achievements: { markOfMastery: 3 } }]),
-    ).toEqual({ 1: 3 });
-    expect(
-      C.masteryMapFromAchievementsEntry({ 2: { achievements: { markOfMastery: 1 } } }),
-    ).toEqual({ 2: 1 });
-    expect(
-      C.masteryMapFromAchievementsEntry({ tank_id: 3, achievements: { markOfMastery: 4 } }),
-    ).toEqual({ 3: 4 });
+    expect(C.masteryMapFromAchievementsEntry([{ tank_id: 1, achievements: { markOfMastery: 3 } }])).toEqual({ 1: 3 });
+    expect(C.masteryMapFromAchievementsEntry({ 2: { achievements: { markOfMastery: 1 } } })).toEqual({ 2: 1 });
+    expect(C.masteryMapFromAchievementsEntry({ tank_id: 3, achievements: { markOfMastery: 4 } })).toEqual({ 3: 4 });
   });
 
   it('computeTrackingView: дельты, mastery — текущее, unknown-флаг', () => {
-    const tracking = {
-      startedAt: '2026-12-10T00:00:00.000Z',
-      nickname: 'x',
-      baseTotal: { battles: 100, wins: 60, damage: 180000 },
-      baseTanks: { 1: { battles: 10, wins: 6, damage: 18000, frags: 5 } },
-      meta: { 1: { name: 'IS-7', tier: 10, nation: 'ussr', type: 'heavyTank' } },
-      fieldsV2: true,
-    };
-    const cur = {
-      1: { battles: 15, wins: 10, damage: 28000, frags: 9, mastery: 3 },
-      2: { battles: 3, wins: 1, damage: 3000, mastery: 0 },
-    };
+    const tracking = { startedAt: '2026-12-10T00:00:00.000Z', nickname: 'x', baseTotal: { battles: 100, wins: 60, damage: 180000 }, baseTanks: { 1: { battles: 10, wins: 6, damage: 18000, frags: 5 } }, meta: { 1: { name: 'IS-7', tier: 10, nation: 'ussr', type: 'heavyTank' } }, fieldsV2: true };
+    const cur = { 1: { battles: 15, wins: 10, damage: 28000, frags: 9, mastery: 3 }, 2: { battles: 3, wins: 1, damage: 3000, mastery: 0 } };
     const career = { regularBattles: 105, wins: 64, damageDealt: 190000 };
     const v = C.computeTrackingView(tracking, cur, career);
     expect(v.total.battles).toBe(5);
@@ -145,132 +111,47 @@ describe('blitz-core (порт исходного node-набора)', () => {
   });
 
   it('computeDuoView/sessionStats/computeDailyProgress/dailyBaseValid', () => {
-    const duo = {
-      startedAt: 't',
-      partner: { nickname: 'p' },
-      baseMe: { battles: 100, wins: 60, damage: 100000 },
-      basePartner: { battles: 50, wins: 20, damage: 40000 },
-    };
-    const dv = C.computeDuoView(
-      duo,
-      { regularBattles: 110, wins: 66, damageDealt: 120000 },
-      { regularBattles: 55, wins: 25, damageDealt: 50000 },
-    );
+    const duo = { startedAt: 't', partner: { nickname: 'p' }, baseMe: { battles: 100, wins: 60, damage: 100000 }, basePartner: { battles: 50, wins: 20, damage: 40000 } };
+    const dv = C.computeDuoView(duo, { regularBattles: 110, wins: 66, damageDealt: 120000 }, { regularBattles: 55, wins: 25, damageDealt: 50000 });
     expect(dv.me.battles).toBe(10);
     expect(dv.partner.battles).toBe(5);
     expect(dv.total.battles).toBe(15);
     expect(dv.hasBattles).toBe(true);
-    const s = C.sessionStats(
-      {
-        battles: 3,
-        wins: 2,
-        damage: 5000,
-        baseBattles: 100,
-        baseWins: 60,
-        baseDamage: 100000,
-        startedAt: 't',
-      },
-      { regularBattles: 103, wins: 62, damageDealt: 106000, avgDamage: 1000 },
-    );
+    const s = C.sessionStats({ battles: 3, wins: 2, damage: 5000, baseBattles: 100, baseWins: 60, baseDamage: 100000, startedAt: 't' }, { regularBattles: 103, wins: 62, damageDealt: 106000, avgDamage: 1000 });
     expect(s.battles).toBe(3);
     expect(s.beforeWinrate).toBe(60);
     expect(s.beforeAvgDamage).toBe(1000);
-    const dp = C.computeDailyProgress(
-      { targetBattles: 10, targetWinrate: 60 },
-      { date: '2026-12-10', battles: 100, wins: 60, damage: 100000 },
-      { regularBattles: 105, wins: 63, damageDealt: 110000 },
-      '2026-12-10',
-    );
+    const dp = C.computeDailyProgress({ targetBattles: 10, targetWinrate: 60 }, { date: '2026-12-10', battles: 100, wins: 60, damage: 100000 }, { regularBattles: 105, wins: 63, damageDealt: 110000 }, '2026-12-10');
     expect(dp.battles).toBe(5);
     expect(dp.avgDamage).toBe(2000);
     expect(dp.damage).toBe(10000);
-    expect(
-      C.dailyBaseValid(
-        { date: '2026-12-10', battles: 100, accountId: 7 },
-        { regularBattles: 105 },
-        '2026-12-10',
-        7,
-      ),
-    ).toBe(true);
-    expect(
-      C.dailyBaseValid(
-        { date: '2026-12-10', battles: 0, accountId: 7 },
-        { regularBattles: 105 },
-        '2026-12-10',
-        7,
-      ),
-    ).toBe(false);
-    expect(
-      C.dailyBaseValid(
-        { date: '2026-12-10', battles: 100, accountId: 8 },
-        { regularBattles: 105 },
-        '2026-12-10',
-        7,
-      ),
-    ).toBe(false);
+    expect(C.dailyBaseValid({ date: '2026-12-10', battles: 100, accountId: 7 }, { regularBattles: 105 }, '2026-12-10', 7)).toBe(true);
+    expect(C.dailyBaseValid({ date: '2026-12-10', battles: 0, accountId: 7 }, { regularBattles: 105 }, '2026-12-10', 7)).toBe(false);
+    expect(C.dailyBaseValid({ date: '2026-12-10', battles: 100, accountId: 8 }, { regularBattles: 105 }, '2026-12-10', 7)).toBe(false);
   });
 
   it('blitzkitTankIcon/normalizeWgImgUrl/wgApiErrorMessage/isInvalidKeyError', () => {
-    expect(C.blitzkitTankIcon(7169, 'big')).toBe(
-      'https://api.blitzkit.app/tanks/7169/icons/big.webp?v=2',
-    );
-    expect(
-      C.normalizeWgImgUrl(
-        'http://api.worldoftanks.eu/static/2.1.0/wotb/encyclopedia/achievement/small/warrior.png',
-      ),
-    ).toBe(
-      'https://api.worldoftanks.eu/static/2.77.0/wot/encyclopedia/achievement/big/warrior.png',
-    );
+    expect(C.blitzkitTankIcon(7169, 'big')).toBe('https://api.blitzkit.app/tanks/7169/icons/big.webp?v=2');
+    expect(C.normalizeWgImgUrl('http://api.worldoftanks.eu/static/2.1.0/wotb/encyclopedia/achievement/small/warrior.png')).toBe('https://api.worldoftanks.eu/static/2.77.0/wot/encyclopedia/achievement/big/warrior.png');
     expect(C.normalizeWgImgUrl('http://x/y.png')).toBe('https://x/y.png');
     expect(C.normalizeWgImgUrl(null)).toBeNull();
-    expect(
-      C.wgApiErrorMessage(
-        { error: { message: 'INVALID_APPLICATION_ID', code: 407, field: 'application_id' } },
-        'x',
-      ),
-    ).toContain('неверный или отозван');
-    expect(
-      C.wgApiErrorMessage({ error: { message: 'INVALID_FIELDS', field: 'statistics.all' } }, 'x'),
-    ).toContain('неверные поля');
+    expect(C.wgApiErrorMessage({ error: { message: 'INVALID_APPLICATION_ID', code: 407, field: 'application_id' } }, 'x')).toContain('неверный или отозван');
+    expect(C.wgApiErrorMessage({ error: { message: 'INVALID_FIELDS', field: 'statistics.all' } }, 'x')).toContain('неверные поля');
     expect(C.isInvalidKeyError({ error: { message: 'INVALID_APPLICATION_ID' } })).toBe(true);
     expect(C.isInvalidKeyError({ error: { message: 'OTHER' } })).toBe(false);
   });
 
   it('validateServerCareer/buildCareerFromServerFile/keylessSnapshotDateLabel', () => {
     expect(C.validateServerCareer({ regularBattles: 0, wins: 0, date: '2026-12-10' })).toBeNull();
-    expect(
-      C.validateServerCareer({ regularBattles: 100, wins: 150, date: '2026-12-10' }),
-    ).toBeNull();
+    expect(C.validateServerCareer({ regularBattles: 100, wins: 150, date: '2026-12-10' })).toBeNull();
     expect(C.keylessSnapshotDateLabel('2026-12-10')).toBe('10.12.2026');
-    const raw = {
-      nickname: 'KoJlu6pu_B_qpoKyce_',
-      career: {
-        regularBattles: 29209,
-        wins: 18095,
-        damageDealt: 29209 * 1841,
-        survived: 13159,
-        frags: 35000,
-        hits: 83860,
-        shots: 100000,
-        xp: 29209 * 500,
-        ratedBattles: 6893,
-        ratedWins: 4200,
-        ratedDamageDealt: 6893 * 1741,
-        date: '2026-12-09',
-      },
-      updated_at: '2026-12-09T03:00:00Z',
-    };
+    const raw = { nickname: 'KoJlu6pu_B_qpoKyce_', career: { regularBattles: 29209, wins: 18095, damageDealt: 29209 * 1841, survived: 13159, frags: 35000, hits: 83860, shots: 100000, xp: 29209 * 500, ratedBattles: 6893, ratedWins: 4200, ratedDamageDealt: 6893 * 1741, date: '2026-12-09' }, updated_at: '2026-12-09T03:00:00Z' };
     const c = C.buildCareerFromServerFile(raw, 596244581);
     expect(c.winrate).toBe(61.95);
     expect(c.avgDamage).toBe(1841);
     expect(c.keyless).toBe(true);
     expect(c.snapshotDate).toBe('2026-12-09');
-    expect(
-      C.buildCareerFromServerFile(
-        { career: { regularBattles: 5, wins: 9, date: '2026-12-09' } },
-        1,
-      ),
-    ).toBeNull();
+    expect(C.buildCareerFromServerFile({ career: { regularBattles: 5, wins: 9, date: '2026-12-09' } }, 1)).toBeNull();
   });
 
   it('cleanAiText/aiNum/humanizeAchName', () => {
@@ -284,12 +165,9 @@ describe('blitz-core (порт исходного node-набора)', () => {
   it('createWgApi: searchPlayers с моком fetchJson + keyless', async () => {
     const calls = [];
     const api = C.createWgApi({
-      fetchJson: async (url) => {
-        calls.push(url);
-        return JSON.stringify({ status: 'ok', data: [{ account_id: 1, nickname: 'Test' }] });
-      },
+      fetchJson: async (url) => { calls.push(url); return JSON.stringify({ status: 'ok', data: [{ account_id: 1, nickname: 'Test' }] }); },
       requireApiKey: () => ({ ok: true, key: 'K' }),
-      keyless: { accountId: 596244581, nickname: 'KoJlu6pu_B_qpoKyce_' },
+      keyless: { accountId: 596244581, nickname: 'KoJlu6pu_B_qpoKyce_' }
     });
     const r = await api.searchPlayers('Te', 'eu');
     expect(r.ok).toBe(true);
@@ -300,11 +178,9 @@ describe('blitz-core (порт исходного node-набора)', () => {
 
   it('createWgApi: без ключа — keyless-ник находится, чужой — отказ', async () => {
     const api = C.createWgApi({
-      fetchJson: async () => {
-        throw new Error('must not be called');
-      },
+      fetchJson: async () => { throw new Error('must not be called'); },
       requireApiKey: () => ({ ok: false, reason: 'no-key', message: 'нет ключа' }),
-      keyless: { accountId: 596244581, nickname: 'KoJlu6pu_B_qpoKyce_' },
+      keyless: { accountId: 596244581, nickname: 'KoJlu6pu_B_qpoKyce_' }
     });
     const r1 = await api.searchPlayers('KoJlu', 'eu');
     expect(r1.ok).toBe(true);
@@ -316,7 +192,7 @@ describe('blitz-core (порт исходного node-набора)', () => {
   it('createWgApi: fetchPlayerCareer строит карьеру из buildCareer', async () => {
     const api = C.createWgApi({
       fetchJson: async () => JSON.stringify({ status: 'ok', data: { 596244581: INFO } }),
-      requireApiKey: () => ({ ok: true, key: 'K' }),
+      requireApiKey: () => ({ ok: true, key: 'K' })
     });
     const r = await api.fetchPlayerCareer(596244581, 'KoJlu6pu_B_qpoKyce_', 'eu', 'K');
     expect(r.ok).toBe(true);
@@ -327,14 +203,8 @@ describe('blitz-core (порт исходного node-набора)', () => {
   it('createWgApi: fetchTankMasteryMap — кэш только успеха', async () => {
     let n = 0;
     const api = C.createWgApi({
-      fetchJson: async () => {
-        n++;
-        return JSON.stringify({
-          status: 'ok',
-          data: { 7: [{ tank_id: 1, achievements: { markOfMastery: 2 } }] },
-        });
-      },
-      requireApiKey: () => ({ ok: true, key: 'K' }),
+      fetchJson: async () => { n++; return JSON.stringify({ status: 'ok', data: { 7: [{ tank_id: 1, achievements: { markOfMastery: 2 } }] } }); },
+      requireApiKey: () => ({ ok: true, key: 'K' })
     });
     const r1 = await api.fetchTankMasteryMap({ account_id: 7, region: 'eu' }, 'K', null);
     expect(r1.map).toEqual({ 1: 2 });
