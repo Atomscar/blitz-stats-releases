@@ -386,19 +386,19 @@ test.describe('smoke установленного .exe: главное окно'
       await page.waitForTimeout(3000);
       const state = await page.evaluate(() => window.blitz.getState());
       expect(state.account.nickname).toBe('KoJlu6pu_B_qpoKyce_');
-      // Считаем только главное окно (ширина >= 1000: главное 1120×780,
-      // виджет ≤ 440, скрытое окно discovery 900×650 — его в 2.2.4
-      // открывает авто-проверка обновлений на 8-й секунде, Muse-discovery
-      // удалён в 2.2.5). По заголовку считать НЕЛЬЗЯ: после загрузки
-      // страницы <title> «Blitz Stats» перетирает BrowserWindow title у
-      // обоих окон, а порядок getAllWindows() зависит от платформы.
-      const mainWins = await ctx.app.evaluate(async ({ BrowserWindow }) =>
-        BrowserWindow.getAllWindows()
-          .filter((w) => w.getBounds().width >= 1000)
-          .map((w) => ({ visible: w.isVisible() })),
+      // Считаем ВСЕ окна (2.2.5): ровно одно — главное. Фильтр по ширине
+      // (>= 1000) УБРАН намеренно: он пропускал скрытое окно 900×650 —
+      // именно такого размера было окно discovery в 2.2.4, и тест его
+      // НЕ ловил (дыра покрытия, анализ §2.3). Любое лишнее окно —
+      // виджет, тост, скрытое окно авто-проверки — теперь роняет тест.
+      // По заголовку считать НЕЛЬЗЯ: после загрузки страницы <title>
+      // «Blitz Stats» перетирает BrowserWindow title у обоих окон,
+      // а порядок getAllWindows() зависит от платформы.
+      const allWins = await ctx.app.evaluate(async ({ BrowserWindow }) =>
+        BrowserWindow.getAllWindows().map((w) => ({ visible: w.isVisible() })),
       );
-      expect(mainWins).toHaveLength(1);
-      expect(mainWins[0].visible).toBe(true);
+      expect(allWins).toHaveLength(1);
+      expect(allWins[0].visible).toBe(true);
     } finally {
       await closeApp(ctx);
     }
