@@ -22,11 +22,7 @@ const { minify } = require('terser');
 
 async function minifyJsFile(file) {
   const src = fs.readFileSync(file, 'utf8');
-  const out = await minify(src, {
-    compress: {},
-    mangle: { toplevel: true },
-    format: { comments: false },
-  });
+  const out = await minify(src, { compress: {}, mangle: { toplevel: true }, format: { comments: false } });
   if (out.error) throw new Error(file + ': ' + out.error);
   fs.writeFileSync(file, out.code);
   return { before: src.length, after: out.code.length };
@@ -35,24 +31,14 @@ async function minifyInlineScript(file) {
   const html = fs.readFileSync(file, 'utf8');
   const m = html.match(/(<script>)([\s\S]*?)(<\/script>)/);
   if (!m) return null;
-  const out = await minify(m[2], {
-    compress: {},
-    mangle: { toplevel: true },
-    format: { comments: false },
-  });
+  const out = await minify(m[2], { compress: {}, mangle: { toplevel: true }, format: { comments: false } });
   if (out.error) throw new Error(file + ': ' + out.error);
-  fs.writeFileSync(
-    file,
-    html.slice(0, m.index) + m[1] + out.code + m[3] + html.slice(m.index + m[0].length),
-  );
+  fs.writeFileSync(file, html.slice(0, m.index) + m[1] + out.code + m[3] + html.slice(m.index + m[0].length));
   return { before: m[2].length, after: out.code.length };
 }
 async function main() {
   const stage = process.argv[2];
-  if (!stage) {
-    console.error('usage: node tools/minify-stage.js <stage-dir>');
-    process.exit(1);
-  }
+  if (!stage) { console.error('usage: node tools/minify-stage.js <stage-dir>'); process.exit(1); }
   const report = {};
   for (const f of ['main.js', 'preload.js', 'server-snapshots.js']) {
     const p = path.join(stage, f);
@@ -65,17 +51,6 @@ async function main() {
   console.log('minify-stage:', JSON.stringify(report));
   const totalBefore = Object.values(report).reduce((s, r) => s + (r ? r.before : 0), 0);
   const totalAfter = Object.values(report).reduce((s, r) => s + (r ? r.after : 0), 0);
-  console.log(
-    'minify-stage: total ' +
-      totalBefore +
-      ' -> ' +
-      totalAfter +
-      ' bytes (' +
-      Math.round(100 * (1 - totalAfter / totalBefore)) +
-      '% smaller)',
-  );
+  console.log('minify-stage: total ' + totalBefore + ' -> ' + totalAfter + ' bytes (' + Math.round(100 * (1 - totalAfter / totalBefore)) + '% smaller)');
 }
-main().catch((e) => {
-  console.error(e);
-  process.exit(1);
-});
+main().catch((e) => { console.error(e); process.exit(1); });

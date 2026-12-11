@@ -1,4 +1,4 @@
-// tools/test-offline-assets.js — проверка офлайн-ассетов 2.2.5 (3 круга).
+// tools/test-offline-assets.js — проверка офлайн-ассетов 2.2.6 (3 круга).
 // Каждый круг: manifest (SHA-256 всех 932 файлов) + танки + награды +
 // флаги + фоны + данные + сверка с кодом (renderer/main.js).
 // Проверка asar — отдельным флагом: --asar <путь к app.asar>.
@@ -67,8 +67,8 @@ function runRound(n) {
     if (!fs.existsSync(p) || fs.statSync(p).size !== f.bytes || sha256(p) !== f.sha256) bad++;
   }
   res.manifest = check('manifest', '932 файла, размеры+SHA-256', bad === 0, bad + ' несовпадений');
-  res.manifestCount = manifest.files.length === 932 && manifest.totalBytes === 169400354;
-  check('manifest', 'счётчики manifest (932 файла, 169400354 Б)', res.manifestCount);
+  res.manifestCount = manifest.files.length === 932 && manifest.totalBytes === 18723813;
+  check('manifest', 'счётчики manifest (932 файла, 18723813 Б)', res.manifestCount);
 
   // 2) Танки: 742 webp, магические байты, id из tanks.json 1:1.
   const tankFiles = fs.readdirSync(path.join(OFF, 'tanks', 'big'));
@@ -123,24 +123,24 @@ function runRound(n) {
     'jointVictory/avenger отсутствуют (честная ★)',
     !/jointVictory|avenger/.test(allAchNames),
   );
-  // Каждый id из ACH_IMG_FALLBACK_NET в main.js закрыт локальным файлом.
+  // Каждый id из ACH_IMG_FALLBACK в main.js — локальный файл, и сам
+  // путь из карты указывает на существующий файл (сетевых адресов
+  // в карте больше нет — 11 дек 2026).
   const mainSrc = fs.readFileSync(path.join(ROOT, 'main.js'), 'utf8');
-  const netBlock = mainSrc.split('const ACH_IMG_FALLBACK_NET = {')[1].split('\n};')[0];
-  const keys = [...netBlock.matchAll(/'([A-Za-z0-9_]+)':/g)].map((m) => m[1]);
+  const mapBlock = mainSrc.split('const ACH_IMG_FALLBACK = {')[1].split('\n};')[0];
+  const pairs = [...mapBlock.matchAll(/'([A-Za-z0-9_]+)':\s*'([^']+)'/g)].map((m) => [m[1], m[2]]);
   const missing = [];
-  for (const id of keys) {
-    const wikiaP = path.join(OFF, 'achievements', 'wikia', id + '.webp');
-    if (fs.existsSync(wikiaP)) continue;
-    // WG-ключ: имя файла — из значения WG_ACH + '<file>' в том же блоке.
-    const valM = netBlock.match(new RegExp("'" + id + "':\\s*WG_ACH \\+ '([^']+)'"));
-    if (valM && fs.existsSync(path.join(OFF, 'achievements', 'wg', valM[1]))) continue;
-    missing.push(id);
+  const netUrls = [];
+  for (const [id, local] of pairs) {
+    if (/^https?:\/\//.test(local)) { netUrls.push(id); continue; }
+    const rel = local.replace(/^\.\.\//, '');
+    if (!fs.existsSync(path.join(ROOT, rel))) missing.push(id + ' -> ' + local);
   }
   res.achCoverage = check(
     'achievements',
-    'все id ACH_IMG_FALLBACK_NET (' + keys.length + ') закрыты локально',
-    missing.length === 0,
-    'нет: ' + missing.join(','),
+    'все id ACH_IMG_FALLBACK (' + pairs.length + ') — локальные существующие файлы',
+    missing.length === 0 && netUrls.length === 0,
+    'нет файлов: ' + missing.join(',') + (netUrls.length ? '; сетевые URL: ' + netUrls.join(',') : ''),
   );
   res.achWgCoverage = check(
     'achievements',
@@ -171,22 +171,23 @@ function runRound(n) {
     flagFiles.length === 9 && badFlag === 0 && wantFlags.every((f) => flagFiles.includes(f)),
   );
 
-  // 5) Фоны: 16 JPEG 4096×4096.
+  // 5) Фоны: 16 JPEG 1920×1920 (downscale 11 Dec 2026, D-R2; оригиналы
+  // 4096×4096 — в архиве ~/workspace/blitz-stats-media-originals-4k-2026-12-11/).
   const bgFiles = fs.readdirSync(path.join(OFF, 'backgrounds'));
   let badBg = 0;
   const badSizes = [];
   for (const f of bgFiles) {
     const s = jpegSize(fs.readFileSync(path.join(OFF, 'backgrounds', f)));
-    if (!s || s.w !== 4096 || s.h !== 4096) {
+    if (!s || s.w !== 1920 || s.h !== 1920) {
       badBg++;
       badSizes.push(f);
     }
   }
   res.bgs = check(
     'backgrounds',
-    '16 JPEG 4096×4096',
+    '16 JPEG 1920×1920',
     bgFiles.length === 16 && badBg === 0,
-    bgFiles.length + ' файлов, ' + badBg + ' не 4K: ' + badSizes.join(','),
+    bgFiles.length + ' файлов, ' + badBg + ' не 1920: ' + badSizes.join(','),
   );
   // Темы в renderer 1:1 с файлами.
   const rendSrc = fs.readFileSync(path.join(ROOT, 'renderer', 'index.html'), 'utf8');

@@ -1,4 +1,4 @@
-// sync-changelog-json.js — проверка + нормализация changelog.json (2.2.5, п.99).
+// sync-changelog-json.js — проверка + нормализация changelog.json (2.2.6, п.99).
 //
 // Образец — tools/sync-changelog-json.js в blitz-stats-web (там источник
 // правды CHANGELOG.md, а здесь источник правды — сам changelog.json:

@@ -3,7 +3,19 @@
 // Отключает опасные возможности упакованного .exe:
 //   RunAsNode=false — нельзя запустить exe как node (ELECTRON_RUN_AS_NODE)
 //   EnableNodeOptionsEnvironmentVariable=false — NODE_OPTIONS не подхватываются
-//   EnableNodeCliInspectArguments=false — нельзя прицепить инспектор через CLI
+//   EnableNodeCliInspectArguments=true — !!! НЕ false: Playwright _electron.launch()
+//     подключается к main-процессу через Node-инспектор (--inspect); при false
+//     launch вечно висит в таймауте ("Process failed to launch!"), хотя само
+//     приложение исправно (диагноз 2.2.5, 11 Dec 2026, поток H; Playwright docs,
+//     класс Electron, "Known issues": fuse nodeCliInspect НЕ должен быть false).
+//     Цена true: к main-процессу можно прицепить дебаггер через CLI —
+//     практический риск для stats-приложения низкий. Вернуть false —
+//     только после опции B (перевод smoke на spawn +
+//     --remote-debugging-port + connectOverCDP), и то НЕ полностью:
+//     app.evaluate в CDP нет, поэтому часть проверок smoke (перечисление
+//     BrowserWindow, app.getVersion()) придётся переписать через
+//     preload-мост / window.blitz или убрать. См. заметку об опции B:
+//     ~/workspace/blitz-stats-option-b-notes.md.
 //   EnableCookieEncryption=true — куки шифруются (DPAPI на Windows)
 //   OnlyLoadAppFromAsar=true — код приложения грузится только из app.asar
 // EnableEmbeddedAsarIntegrityValidation НЕ включён: pack-asar.js пакует
@@ -27,7 +39,7 @@ const FUSES = {
   [FuseV1Options.RunAsNode]: false,
   [FuseV1Options.EnableCookieEncryption]: true,
   [FuseV1Options.EnableNodeOptionsEnvironmentVariable]: false,
-  [FuseV1Options.EnableNodeCliInspectArguments]: false,
+  [FuseV1Options.EnableNodeCliInspectArguments]: true,
   [FuseV1Options.OnlyLoadAppFromAsar]: true,
   // EnableEmbeddedAsarIntegrityValidation — см. шапку: выключено сознательно.
 };

@@ -49,17 +49,11 @@ async function main() {
     if (pattern.endsWith('/**/*')) {
       const dir = pattern.slice(0, -5);
       const src = path.join(ROOT, dir);
-      if (!fs.existsSync(src)) {
-        console.warn('missing dir for pattern', pattern);
-        continue;
-      }
+      if (!fs.existsSync(src)) { console.warn('missing dir for pattern', pattern); continue; }
       copyRecursive(src, path.join(STAGE, dir));
     } else {
       const src = path.join(ROOT, pattern);
-      if (!fs.existsSync(src)) {
-        console.warn('missing file', pattern);
-        continue;
-      }
+      if (!fs.existsSync(src)) { console.warn('missing file', pattern); continue; }
       copyRecursive(src, path.join(STAGE, pattern));
     }
   }
@@ -70,31 +64,18 @@ async function main() {
   execSync('node ' + path.join(__dirname, 'minify-stage.js') + ' ' + STAGE, { stdio: 'inherit' });
   // 2.2.3: integrity.json — sha256 ключевых файлов СБОРКИ (после
   // минификации), рядом с app.asar. Приложение сверяет его при запуске.
-  const integrityFiles = [
-    'main.js',
-    'preload.js',
-    'server-snapshots.js',
-    'sentry-init.js',
-    'renderer/index.html',
-    'renderer/toast.html',
-    'package.json',
-  ];
+  const integrityFiles = ['main.js', 'preload.js', 'server-snapshots.js', 'sentry-init.js', 'renderer/index.html', 'renderer/toast.html', 'package.json'];
   const manifest = { version: pkg.version, generatedAt: new Date().toISOString(), files: {} };
   for (const f of integrityFiles) {
     const p = path.join(STAGE, f);
-    if (fs.existsSync(p))
-      manifest.files[f] = crypto.createHash('sha256').update(fs.readFileSync(p)).digest('hex');
+    if (fs.existsSync(p)) manifest.files[f] = crypto.createHash('sha256').update(fs.readFileSync(p)).digest('hex');
   }
   fs.writeFileSync(path.join(OUT_DIR, 'integrity.json'), JSON.stringify(manifest, null, 2));
   console.log('integrity.json written:', Object.keys(manifest.files).length, 'files');
   const asarPath = path.join(OUT_DIR, 'app.asar');
   await asar.createPackage(STAGE, asarPath);
   const files = asar.listPackage(asarPath);
-  console.log(
-    'asar written:',
-    asarPath,
-    '(' + files.length + ' entries, ' + fs.statSync(asarPath).size + ' bytes)',
-  );
+  console.log('asar written:', asarPath, '(' + files.length + ' entries, ' + fs.statSync(asarPath).size + ' bytes)');
   // app-update.yml — what electron-builder embeds for the generic provider.
   const pub = pkg.build.publish || {};
   const yml = 'provider: generic\nurl: ' + pub.url + '\nupdaterCacheDirName: blitz-stats\n';
@@ -102,7 +83,4 @@ async function main() {
   console.log('app-update.yml written:\n' + yml);
   fs.rmSync(STAGE, { recursive: true, force: true });
 }
-main().catch((e) => {
-  console.error(e);
-  process.exit(1);
-});
+main().catch((e) => { console.error(e); process.exit(1); });
