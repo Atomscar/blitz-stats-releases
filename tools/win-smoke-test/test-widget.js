@@ -83,7 +83,11 @@ const TOTAL_WAIT_MS = Number(process.env.BLITZ_TOTAL_WAIT_MS || 180000);
       // виснет при инициализации (DevTools так и не поднимается);
       // то же самое Playwright делает сам на Linux (--no-sandbox).
       // Только для дыма — shipped приложение не меняется.
-      args: ['--no-sandbox', '--disable-gpu', ...(process.env.BLITZ_ARGS ? process.env.BLITZ_ARGS.split(' ').filter(Boolean) : [])],
+      args: [
+        '--no-sandbox',
+        '--disable-gpu',
+        ...(process.env.BLITZ_ARGS ? process.env.BLITZ_ARGS.split(' ').filter(Boolean) : []),
+      ],
       env: { ...process.env, BLITZ_TEST_WIDGET_EMPTY: '1', ELECTRON_ENABLE_LOGGING: '1' },
     });
     const child = app.process();

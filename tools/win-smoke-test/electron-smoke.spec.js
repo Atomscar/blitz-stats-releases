@@ -33,7 +33,6 @@
 //
 // Таймауты — разумные, с диагностикой: firstWindow 30 с (ready-to-show),
 // ожидание ошибки API — до 60 с с поллингом, а не 180 с вслепую.
-'use strict';
 
 const fs = require('fs');
 const os = require('os');
