@@ -10938,18 +10938,33 @@ app.whenReady().then(() => {
         setWidgetMode(true); await sleep(1500);
         // Показать скрытые до наведения кнопки, как при наведении мыши.
         await wjs(`(function(){var s=document.createElement('style'); s.textContent='body.widget .w-btns,body.widget .w-btn-txt{opacity:1!important;pointer-events:auto!important}'; document.head.appendChild(s); return 1;})()`);
+        // 2.2.6 (дым №13): измерение наложений — ДВУХМЕРНОЕ (было
+        // только по X: кнопки второй строки ложно считались наложением
+        // на элементы первой). Плюс число строк полоски, высота окна и
+        // workArea — двухрядная полоска остаётся видна в результатах.
+        let waJson = '{}';
+        try { waJson = JSON.stringify(screen.getPrimaryDisplay().workArea); } catch (e) { /* no display */ }
         const measure = `(() => {
           const strip = document.querySelector('.w-strip');
           if (!strip) return 'NO-STRIP';
           const kids = Array.from(strip.children).filter(el => el.offsetParent !== null || getComputedStyle(el).display !== 'none');
-          const rects = kids.map(el => { const r = el.getBoundingClientRect(); return { tag: el.tagName, cls: el.className && el.className.baseVal !== undefined ? '' : String(el.className), id: el.id || '', x: Math.round(r.x), w: Math.round(r.width), txt: (el.textContent || '').trim().slice(0, 28) }; });
+          const rects = kids.map(el => { const r = el.getBoundingClientRect(); return { tag: el.tagName, cls: el.className && el.className.baseVal !== undefined ? '' : String(el.className), id: el.id || '', x: Math.round(r.x), w: Math.round(r.width), top: Math.round(r.top), bottom: Math.round(r.bottom), txt: (el.textContent || '').trim().slice(0, 28) }; });
           const overlaps = [];
           for (let i = 0; i < kids.length; i++) for (let j = i + 1; j < kids.length; j++) {
             const a = kids[i].getBoundingClientRect(), b = kids[j].getBoundingClientRect();
-            if (a.width && b.width && a.left < b.right - 0.5 && b.left < a.right - 0.5) overlaps.push(kids[i].id || kids[i].className + ':' + (kids[i].textContent || '').trim().slice(0, 12) + ' <> ' + (kids[j].id || kids[j].className) + ':' + (kids[j].textContent || '').trim().slice(0, 12));
+            const xOver = a.width && b.width && a.left < b.right - 0.5 && b.left < a.right - 0.5;
+            const yOver = a.height && b.height && a.top < b.bottom - 0.5 && b.top < a.bottom - 0.5;
+            if (xOver && yOver) overlaps.push(kids[i].id || kids[i].className + ':' + (kids[i].textContent || '').trim().slice(0, 12) + ' <> ' + (kids[j].id || kids[j].className) + ':' + (kids[j].textContent || '').trim().slice(0, 12));
           }
+          // Строки — по вертикальным ЦЕНТРАМ (align-items:center
+          // выравнивает центры в одной строке; top различаются из-за
+          // разной высоты элементов и давали ложные 3–4 «строки»).
+          const centers = kids.map(el => { const r = el.getBoundingClientRect(); return Math.round(r.top + r.height / 2); }).sort((p, q) => p - q);
+          let stripRows = 0;
+          let lastC = null;
+          for (const c of centers) { if (lastC === null || Math.abs(c - lastC) > 3) { stripRows++; lastC = c; } }
           const items = Array.from(strip.querySelectorAll('.w-item')).map(el => ({ lab: (el.querySelector('.lab') || {}).textContent || '', sw: el.scrollWidth, cw: el.clientWidth, overflow: el.scrollWidth > el.clientWidth + 1 }));
-          return JSON.stringify({ winW: Math.round(window.innerWidth), stripSW: strip.scrollWidth, stripCW: strip.clientWidth, stripOverflow: strip.scrollWidth > strip.clientWidth + 1, overlaps, items, rects });
+          return JSON.stringify({ winW: Math.round(window.innerWidth), winH: Math.round(window.innerHeight), workArea: ${waJson}, stripSW: strip.scrollWidth, stripCW: strip.clientWidth, stripOverflow: strip.scrollWidth > strip.clientWidth + 1, stripRows, stripH: Math.round(strip.getBoundingClientRect().height), overlaps, items, rects });
         })()`;
         for (const size of ['compact', 'medium', 'wide']) {
           for (const font of ['small', 'medium', 'large']) {
@@ -11616,7 +11631,14 @@ ipcMain.handle('widget-width', (e, w) => {
     const cssW = Math.max(320, Math.min(1200, Math.round(w) || 440));
     lastWidgetCssW = cssW;
     const sc = clampWidgetScale(store.settings && store.settings.widgetScale);
-    const width = Math.max(320, Math.min(maxW, Math.round(cssW * sc)));
+    // 2.2.6 (дым №13): окно не уже пресета размера. Ширина w
+    // считается только по ВИДИМЫМ элементам (кнопки ↔/⤢/ручка
+    // скрыты до наведения), поэтому без пола окно сжималось до 320px,
+    // а средний/широкий при 320px не влезают в один ряд математически
+    // — полоска заворачивалась на вторую строку. В доке пол не действует.
+    const docked = !!(store.settings && store.settings.widgetDocked);
+    const floorW = docked ? 320 : Math.max(320, Math.round(widgetWidth() * sc));
+    const width = Math.max(floorW, Math.min(maxW, Math.round(cssW * sc)));
     const [curW, h] = widgetWin.getSize();
     if (Math.abs(curW - width) < 1) return true;
     widgetWin.setResizable(true);
