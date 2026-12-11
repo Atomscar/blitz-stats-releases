@@ -34,7 +34,8 @@ const crypto = require('node:crypto');
 const sm = require('./trial-state-machine');
 
 const TRIAL_WORKER_URL = 'https://blitz-stats-trial.atomscar1.workers.dev/trial'; // живой Worker триала (с путём /trial!)
-const PUBLIC_KEY_JWK = '{"kty":"OKP","crv":"Ed25519","x":"jL1r68UXkGGMEADY2uGxpSoNP35H3N4FuqsOD5zCqM0"}'; // публичный ключ (JSON-СТРОКА, не секрет)
+const PUBLIC_KEY_JWK =
+  '{"kty":"OKP","crv":"Ed25519","x":"jL1r68UXkGGMEADY2uGxpSoNP35H3N4FuqsOD5zCqM0"}'; // публичный ключ (JSON-СТРОКА, не секрет)
 
 // --- тексты UI (русский, точные формулировки) ------------------------------
 const TRIAL_UI_TEXTS = Object.freeze({

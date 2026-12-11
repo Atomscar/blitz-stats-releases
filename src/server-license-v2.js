@@ -21,7 +21,11 @@ const crypto = require('node:crypto');
 
 const USE_SERVER_LICENSE = true; // 2.2.5: включён; fallback — локальная HWID-привязка (hwid-license.js).
 const SERVER_URL = 'https://blitz-stats-licenses.atomscar1.workers.dev'; // живой Worker лицензий
-const PUBLIC_KEY_JWK = {"kty":"OKP","crv":"Ed25519","x":"jL1r68UXkGGMEADY2uGxpSoNP35H3N4FuqsOD5zCqM0"}; // публичный ключ (JWK-ОБЪЕКТ, не секрет)
+const PUBLIC_KEY_JWK = {
+  kty: 'OKP',
+  crv: 'Ed25519',
+  x: 'jL1r68UXkGGMEADY2uGxpSoNP35H3N4FuqsOD5zCqM0',
+}; // публичный ключ (JWK-ОБЪЕКТ, не секрет)
 const GRACE_MS = 14 * 24 * 60 * 60 * 1000;
 const OFFLINE_TOKEN_KEY = 'blitz-stats-license-token-v2';
 

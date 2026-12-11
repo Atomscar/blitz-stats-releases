@@ -13,7 +13,7 @@
 // live Wargaming data needs a key the user enters once in Settings.
 'use strict';
 // 2.2.6 (D-M1, R-PERF-02): отсчёт запуска — от загрузки модуля.
-const { performance } = require('perf_hooks');
+const { performance } = require('node:perf_hooks');
 performance.mark('blitz-start');
 const { app, BrowserWindow, ipcMain, dialog, globalShortcut, Tray, Menu, nativeImage, shell, screen, safeStorage, crashReporter, session } = require('electron'); // safeStorage — шифрование ключей (dev-security P0)
 const path = require('path');

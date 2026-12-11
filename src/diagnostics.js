@@ -36,7 +36,8 @@ const CHECK_DEFS = [
 //   - UUID (сырые machine id / SMBIOS UUID) — скрыты;
 //   - ключи лицензии XXXX-XXXX-XXXX-XXXX и BS-… — скрыты;
 //   - буквальные значения живых секретов из liveSecrets — скрыты.
-const SECRET_VALUE_RE = /(application_id|apiKey|api_key|access_token|aiKey|geminiKey|licenseKey)\s*[:=]\s*['"]?[^\s'"&,;]+/gi;
+const SECRET_VALUE_RE =
+  /(application_id|apiKey|api_key|access_token|aiKey|geminiKey|licenseKey)\s*[:=]\s*['"]?[^\s'"&,;]+/gi;
 const HEX32_RE = /[0-9a-f]{32}/gi;
 const UUID_RE = /[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/gi;
 const BEARER_RE = /(Bearer\s+)[^\s]+/gi;
@@ -54,7 +55,9 @@ function scrubText(text, liveSecrets) {
       const s = String(v || '');
       if (s && s.length >= 8) out = out.split(s).join('[скрыто: ключ]');
     }
-  } catch (e) { /* чистка не должна ронять запись */ }
+  } catch (e) {
+    /* чистка не должна ронять запись */
+  }
   out = out.replace(SECRET_VALUE_RE, '$1=[скрыто]');
   out = out.replace(BEARER_RE, '$1[скрыто]');
   out = out.replace(LICENSE_KEY_RE, '[скрыто: ключ лицензии]');
@@ -68,7 +71,10 @@ function scrubText(text, liveSecrets) {
 }
 
 function sha256Hex(str) {
-  return crypto.createHash('sha256').update(String(str == null ? '' : str), 'utf8').digest('hex');
+  return crypto
+    .createHash('sha256')
+    .update(String(str == null ? '' : str), 'utf8')
+    .digest('hex');
 }
 
 // Худший статус набора проверок: fail > warn > ok; skip не считается.
@@ -80,7 +86,9 @@ function worstStatus(checks) {
   return 'unknown';
 }
 
-function isValidStatus(s) { return CHECK_STATUSES.includes(s); }
+function isValidStatus(s) {
+  return CHECK_STATUSES.includes(s);
+}
 
 // ---------- Проверки ----------
 // deps:
@@ -102,11 +110,18 @@ async function runDiagnostics(deps) {
   const checks = [];
   const push = (id, status, detail) => {
     const def = CHECK_DEFS.find((x) => x.id === id) || { title: id };
-    checks.push({ id, title: def.title, status: isValidStatus(status) ? status : 'fail', detail: String(detail || ''), checkedAt: ranAt });
+    checks.push({
+      id,
+      title: def.title,
+      status: isValidStatus(status) ? status : 'fail',
+      detail: String(detail || ''),
+      checkedAt: ranAt,
+    });
   };
-  const fetchText = typeof d.fetchText === 'function'
-    ? d.fetchText
-    : async () => ({ ok: false, status: 0, text: '' });
+  const fetchText =
+    typeof d.fetchText === 'function'
+      ? d.fetchText
+      : async () => ({ ok: false, status: 0, text: '' });
 
   // 1. Wargaming API: ключ + доступность. Свежий успешный refresh
   // (< 10 мин) засчитывается без лишнего запроса к WG.
@@ -116,7 +131,13 @@ async function runDiagnostics(deps) {
     } else if (d.lastRefresh && d.lastRefresh.ok && d.lastRefresh.at) {
       const ageMs = now().getTime() - new Date(d.lastRefresh.at).getTime();
       if (Number.isFinite(ageMs) && ageMs >= 0 && ageMs < 10 * 60 * 1000) {
-        push('wg-api', 'ok', 'Wargaming отвечает — последнее обновление ' + new Date(d.lastRefresh.at).toLocaleTimeString('ru-RU') + '.');
+        push(
+          'wg-api',
+          'ok',
+          'Wargaming отвечает — последнее обновление ' +
+            new Date(d.lastRefresh.at).toLocaleTimeString('ru-RU') +
+            '.',
+        );
       } else {
         const kc = await checkKey(d);
         push('wg-api', kc.status, kc.detail);
@@ -125,7 +146,9 @@ async function runDiagnostics(deps) {
       const kc = await checkKey(d);
       push('wg-api', kc.status, kc.detail);
     }
-  } catch (e) { push('wg-api', 'fail', 'Проверка не выполнилась: ' + (e && e.message ? e.message : 'ошибка')); }
+  } catch (e) {
+    push('wg-api', 'fail', 'Проверка не выполнилась: ' + (e && e.message ? e.message : 'ошибка'));
+  }
 
   // 2. Снимки статистики (периоды 7/30 дней).
   try {
@@ -134,29 +157,68 @@ async function runDiagnostics(deps) {
     } else if (!d.snapshotBaseUrl) {
       push('snapshots', 'skip', 'Адрес снимков не настроен.');
     } else {
-      const r = await fetchText(String(d.snapshotBaseUrl).replace(/\/?$/, '/') + d.accountId + '.json', 8000);
+      const r = await fetchText(
+        String(d.snapshotBaseUrl).replace(/\/?$/, '/') + d.accountId + '.json',
+        8000,
+      );
       if (!r.ok) {
-        push('snapshots', 'warn', 'Не удалось загрузить снимок с сервера — периоды считаются по локальным данным.');
+        push(
+          'snapshots',
+          'warn',
+          'Не удалось загрузить снимок с сервера — периоды считаются по локальным данным.',
+        );
       } else {
         let updatedAt = null;
-        try { const j = JSON.parse(r.text); updatedAt = j.updated_at || j.updatedAt || null; } catch (e) { /* не JSON */ }
+        try {
+          const j = JSON.parse(r.text);
+          updatedAt = j.updated_at || j.updatedAt || null;
+        } catch (e) {
+          /* не JSON */
+        }
         if (!updatedAt) {
           push('snapshots', 'warn', 'Снимок загружен, но без даты обновления.');
         } else {
           const ageH = (now().getTime() - new Date(updatedAt).getTime()) / 3600000;
-          if (Number.isFinite(ageH) && ageH >= 0 && ageH < 48) push('snapshots', 'ok', 'Снимок свежий — от ' + new Date(updatedAt).toLocaleString('ru-RU') + '.');
-          else push('snapshots', 'warn', 'Снимок устарел — от ' + new Date(updatedAt).toLocaleString('ru-RU') + '. Периоды 7/30 дней считаются по старым данным.');
+          if (Number.isFinite(ageH) && ageH >= 0 && ageH < 48)
+            push(
+              'snapshots',
+              'ok',
+              'Снимок свежий — от ' + new Date(updatedAt).toLocaleString('ru-RU') + '.',
+            );
+          else
+            push(
+              'snapshots',
+              'warn',
+              'Снимок устарел — от ' +
+                new Date(updatedAt).toLocaleString('ru-RU') +
+                '. Периоды 7/30 дней считаются по старым данным.',
+            );
         }
       }
     }
-  } catch (e) { push('snapshots', 'fail', 'Проверка не выполнилась: ' + (e && e.message ? e.message : 'ошибка')); }
+  } catch (e) {
+    push(
+      'snapshots',
+      'fail',
+      'Проверка не выполнилась: ' + (e && e.message ? e.message : 'ошибка'),
+    );
+  }
 
   // 3. Локальный кэш (store.json).
   try {
     const st = typeof d.cacheStat === 'function' ? d.cacheStat() : { exists: false, mtimeMs: null };
-    if (!st || !st.exists) push('cache', 'warn', 'Локальный кэш не найден — данные загрузятся заново.');
-    else push('cache', 'ok', 'Локальный кэш на месте' + (st.mtimeMs ? ' — обновлён ' + new Date(st.mtimeMs).toLocaleString('ru-RU') + '.' : '.'));
-  } catch (e) { push('cache', 'fail', 'Проверка не выполнилась: ' + (e && e.message ? e.message : 'ошибка')); }
+    if (!st || !st.exists)
+      push('cache', 'warn', 'Локальный кэш не найден — данные загрузятся заново.');
+    else
+      push(
+        'cache',
+        'ok',
+        'Локальный кэш на месте' +
+          (st.mtimeMs ? ' — обновлён ' + new Date(st.mtimeMs).toLocaleString('ru-RU') + '.' : '.'),
+      );
+  } catch (e) {
+    push('cache', 'fail', 'Проверка не выполнилась: ' + (e && e.message ? e.message : 'ошибка'));
+  }
 
   // 4. Канал обновлений (latest.yml + подпись).
   try {
@@ -166,23 +228,48 @@ async function runDiagnostics(deps) {
       const base = String(d.updateBaseUrl).replace(/\/$/, '');
       const yml = await fetchText(base + '/latest.yml', 8000);
       if (!yml.ok || typeof yml.text !== 'string' || yml.text.indexOf('version:') === -1) {
-        push('update-channel', 'fail', 'Канал обновлений недоступен — проверка новых версий не пройдёт.');
+        push(
+          'update-channel',
+          'fail',
+          'Канал обновлений недоступен — проверка новых версий не пройдёт.',
+        );
       } else {
         const sig = await fetchText(base + '/latest.yml.sig', 8000);
         if (sig.ok) push('update-channel', 'ok', 'Канал обновлений доступен, подпись есть.');
-        else push('update-channel', 'warn', 'Канал обновлений доступен, но подпись latest.yml.sig отсутствует — обновление может не пройти проверку.');
+        else
+          push(
+            'update-channel',
+            'warn',
+            'Канал обновлений доступен, но подпись latest.yml.sig отсутствует — обновление может не пройти проверку.',
+          );
       }
     }
-  } catch (e) { push('update-channel', 'fail', 'Проверка не выполнилась: ' + (e && e.message ? e.message : 'ошибка')); }
+  } catch (e) {
+    push(
+      'update-channel',
+      'fail',
+      'Проверка не выполнилась: ' + (e && e.message ? e.message : 'ошибка'),
+    );
+  }
 
   // 5. Лицензия и пробный период.
   try {
     const lic = typeof d.licenseState === 'function' ? d.licenseState() : null;
     if (!lic) push('licence', 'skip', 'Состояние лицензии неизвестно.');
     else if (lic.activated) push('licence', 'ok', 'PRO активен на этом ПК.');
-    else if (lic.trialExpired) push('licence', 'fail', 'Пробный период закончился — активируйте приложение ключом.');
-    else push('licence', 'ok', 'Пробный режим — осталось ' + (lic.trialDaysLeft != null ? lic.trialDaysLeft : '—') + ' дн. полного доступа.');
-  } catch (e) { push('licence', 'fail', 'Проверка не выполнилась: ' + (e && e.message ? e.message : 'ошибка')); }
+    else if (lic.trialExpired)
+      push('licence', 'fail', 'Пробный период закончился — активируйте приложение ключом.');
+    else
+      push(
+        'licence',
+        'ok',
+        'Пробный режим — осталось ' +
+          (lic.trialDaysLeft != null ? lic.trialDaysLeft : '—') +
+          ' дн. полного доступа.',
+      );
+  } catch (e) {
+    push('licence', 'fail', 'Проверка не выполнилась: ' + (e && e.message ? e.message : 'ошибка'));
+  }
 
   // 6. Офлайн-файлы (иконки, данные, фоны — без них приложение слепнет).
   try {
@@ -192,28 +279,44 @@ async function runDiagnostics(deps) {
       push('offline-assets', 'skip', 'Список офлайн-файлов не задан.');
     } else {
       const missing = files.filter((f) => !existsSync(f.path)).map((f) => f.label);
-      if (!missing.length) push('offline-assets', 'ok', 'Офлайн-файлы на месте (' + files.length + ').');
-      else if (missing.length === files.length) push('offline-assets', 'fail', 'Офлайн-файлы не найдены: ' + missing.join(', ') + '.');
+      if (!missing.length)
+        push('offline-assets', 'ok', 'Офлайн-файлы на месте (' + files.length + ').');
+      else if (missing.length === files.length)
+        push('offline-assets', 'fail', 'Офлайн-файлы не найдены: ' + missing.join(', ') + '.');
       else push('offline-assets', 'warn', 'Не хватает офлайн-файлов: ' + missing.join(', ') + '.');
     }
-  } catch (e) { push('offline-assets', 'fail', 'Проверка не выполнилась: ' + (e && e.message ? e.message : 'ошибка')); }
+  } catch (e) {
+    push(
+      'offline-assets',
+      'fail',
+      'Проверка не выполнилась: ' + (e && e.message ? e.message : 'ошибка'),
+    );
+  }
 
   // 7. Виджет.
   try {
     const w = typeof d.widgetState === 'function' ? d.widgetState() : null;
     if (!w || !w.enabled) push('widget', 'skip', 'Виджет не включён.');
     else if (w.alive) push('widget', 'ok', 'Окно виджета живо.');
-    else push('widget', 'warn', 'Окно виджета не отвечает — попробуйте свернуть и развернуть виджет.');
-  } catch (e) { push('widget', 'fail', 'Проверка не выполнилась: ' + (e && e.message ? e.message : 'ошибка')); }
+    else
+      push('widget', 'warn', 'Окно виджета не отвечает — попробуйте свернуть и развернуть виджет.');
+  } catch (e) {
+    push('widget', 'fail', 'Проверка не выполнилась: ' + (e && e.message ? e.message : 'ошибка'));
+  }
 
   return { ranAt, checks, worst: worstStatus(checks) };
 }
 
 async function checkKey(d) {
   // Возвращает {status, detail}: 'ok' — ключ принят, 'fail' — нет.
-  if (typeof d.checkApiKey !== 'function') return { status: 'warn', detail: 'Проверка ключа недоступна.' };
+  if (typeof d.checkApiKey !== 'function')
+    return { status: 'warn', detail: 'Проверка ключа недоступна.' };
   const r = await d.checkApiKey();
-  if (r && r.ok) return { status: 'ok', detail: r.message || 'Ключ действителен — Wargaming принял application_id.' };
+  if (r && r.ok)
+    return {
+      status: 'ok',
+      detail: r.message || 'Ключ действителен — Wargaming принял application_id.',
+    };
   return { status: 'fail', detail: (r && r.message) || 'Ключ неверный или Wargaming не отвечает.' };
 }
 
@@ -229,18 +332,27 @@ function validateReport(report) {
   if (r.app !== 'blitz-stats') problems.push('app');
   if (typeof r.version !== 'string' || !r.version) problems.push('version');
   if (typeof r.platform !== 'string' || !r.platform) problems.push('platform');
-  if (typeof r.installId !== 'string' || !/^[0-9a-f]{64}$/.test(r.installId)) problems.push('installId');
+  if (typeof r.installId !== 'string' || !/^[0-9a-f]{64}$/.test(r.installId))
+    problems.push('installId');
   if (typeof r.sentAt !== 'string' || Number.isNaN(Date.parse(r.sentAt))) problems.push('sentAt');
   if (!Array.isArray(r.diagnostics)) problems.push('diagnostics');
   else {
     for (const c of r.diagnostics) {
-      if (!c || typeof c.id !== 'string' || !isValidStatus(c.status)) { problems.push('diagnostics[].status'); break; }
+      if (!c || typeof c.id !== 'string' || !isValidStatus(c.status)) {
+        problems.push('diagnostics[].status');
+        break;
+      }
     }
   }
   if (!r.counters || typeof r.counters !== 'object') problems.push('counters');
   // masteryDiag — необязательное поле: диагностика знаков классности
   // (сырая форма ответа WG). Если есть — только объект, иначе мусор.
-  if (r.masteryDiag !== undefined && r.masteryDiag !== null && (typeof r.masteryDiag !== 'object' || Array.isArray(r.masteryDiag))) problems.push('masteryDiag');
+  if (
+    r.masteryDiag !== undefined &&
+    r.masteryDiag !== null &&
+    (typeof r.masteryDiag !== 'object' || Array.isArray(r.masteryDiag))
+  )
+    problems.push('masteryDiag');
   if (r.kind === 'error') {
     if (!r.error || typeof r.error.message !== 'string') problems.push('error');
     if (r.logTail !== undefined && !Array.isArray(r.logTail)) problems.push('logTail');
@@ -291,12 +403,20 @@ function buildReport(opts) {
   // сначала выбрасываются batches, потом shape, потом всё поле целиком.
   if (o.masteryDiag && typeof o.masteryDiag === 'object' && !Array.isArray(o.masteryDiag)) {
     let md = null;
-    try { md = JSON.parse(scrub(JSON.stringify(o.masteryDiag))); } catch (e) { md = null; }
+    try {
+      md = JSON.parse(scrub(JSON.stringify(o.masteryDiag)));
+    } catch (e) {
+      md = null;
+    }
     if (md && typeof md === 'object') {
       if (Buffer.byteLength(JSON.stringify(md), 'utf8') > MAX_MASTERY_DIAG_BYTES) {
-        try { delete md.batches; } catch (e) {}
+        try {
+          delete md.batches;
+        } catch (e) {}
         if (Buffer.byteLength(JSON.stringify(md), 'utf8') > MAX_MASTERY_DIAG_BYTES) {
-          try { delete md.shape; } catch (e) {}
+          try {
+            delete md.shape;
+          } catch (e) {}
         }
         if (Buffer.byteLength(JSON.stringify(md), 'utf8') > MAX_MASTERY_DIAG_BYTES) md = null;
       }
@@ -336,9 +456,12 @@ class ReportQueue {
       if (this.filePath && this.fs.existsSync(this.filePath)) {
         const raw = this.fs.readFileSync(this.filePath, 'utf8');
         const parsed = JSON.parse(raw);
-        if (Array.isArray(parsed)) this.items = parsed.filter((x) => x && typeof x === 'object').slice(-this.max);
+        if (Array.isArray(parsed))
+          this.items = parsed.filter((x) => x && typeof x === 'object').slice(-this.max);
       }
-    } catch (e) { this.items = []; }
+    } catch (e) {
+      this.items = [];
+    }
     return this.items;
   }
   saveSync() {
@@ -347,9 +470,14 @@ class ReportQueue {
       this.fs.mkdirSync(require('node:path').dirname(this.filePath), { recursive: true });
       this.fs.writeFileSync(this.filePath, JSON.stringify(this.items), 'utf8');
       return true;
-    } catch (e) { return false; }
+    } catch (e) {
+      return false;
+    }
   }
-  size() { this.load(); return this.items.length; }
+  size() {
+    this.load();
+    return this.items.length;
+  }
   enqueue(report) {
     this.load();
     if (!report || typeof report !== 'object') return false;
@@ -371,7 +499,11 @@ class ReportQueue {
     const kept = [];
     for (const item of this.items) {
       let ok = false;
-      try { ok = await sendFn(item); } catch (e) { ok = false; }
+      try {
+        ok = await sendFn(item);
+      } catch (e) {
+        ok = false;
+      }
       if (ok) sent += 1;
       else kept.push(item);
     }
