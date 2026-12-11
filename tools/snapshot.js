@@ -42,6 +42,7 @@ function apiHost(region) {
 //   - обычные бои, победы, урон, выжившие, попадания/выстрелы, опыт,
 //     фраги, полученный урон, засвет, поражения — из statistics.all;
 //   - рейтинговые бои/победы/урон — из statistics.rating;
+//     Rated is a high-water mark: max of API, previous file and the 08.12.2026 baseline, so a season reset cannot drop the total.
 //   - турниры (2 969 у основного аккаунта) и рекорды за бой (макс. урон
 //     7 160, макс. фраги 7, макс. опыт 2 821) API НЕ отдаёт вообще —
 //     они засеяны вручную по официальным скриншотам от 08.12.2026 и
@@ -51,16 +52,19 @@ function apiHost(region) {
 //     опыт, фраги, коэффициенты) — пересчитываются из счётчиков тем же
 //     округлением, что и buildCareer() на сайте, поэтому цифры совпадают.
 function numOrNull(x) { const n = Number(x); return (typeof n === 'number' && isFinite(n) && n >= 0) ? n : null; }
-function buildCareerBlock(all, rating, prevCareer, dateStr) {
+// Rated: high-water mark - max of API, previous file and 08.12.2026 baseline.
+function ratedBaseline(id) { return id === '596244581' ? { battles: 6893, wins: 4200, damageDealt: 12000713 } : { battles: 0, wins: 0, damageDealt: 0 }; }
+
+function buildCareerBlock(all, rating, prevCareer, dateStr, accountId) {
   if (!all || typeof all !== 'object') return null;
   const b = numOrNull(all.battles);
   const w = numOrNull(all.wins);
   const dmg = numOrNull(all.damage_dealt);
   if (b == null || w == null || dmg == null || w > b) return null;
-  const r = (rating && typeof rating === 'object') ? rating : {};
-  const rb = numOrNull(r.battles) || 0;
-  const rw = numOrNull(r.wins) || 0;
-  const rdmg = numOrNull(r.damage_dealt) || 0;
+      const r = (rating && typeof rating === 'object') ? rating : {};
+    const rb = Math.max(numOrNull(r.battles) || 0, numOrNull(prevCareer && prevCareer.ratedBattles) || 0, ratedBaseline(accountId).battles);
+    const rw = Math.max(numOrNull(r.wins) || 0, numOrNull(prevCareer && prevCareer.ratedWins) || 0, ratedBaseline(accountId).wins);
+    const rdmg = Math.max(numOrNull(r.damage_dealt) || 0, numOrNull(prevCareer && prevCareer.ratedDamageDealt) || 0, ratedBaseline(accountId).damageDealt);
   const prev = (prevCareer && typeof prevCareer === 'object') ? prevCareer : {};
   const tournament = numOrNull(prev.tournamentBattles) || 0;
   const survived = numOrNull(all.survived_battles);
@@ -192,7 +196,7 @@ async function run(opts) {
     const snapshots = file ? file.snapshots : {};
     snapshots[dateStr] = entry;
     const pruned = ServerSnapshots.pruneSnapshots(snapshots, ServerSnapshots.KEEP_DAYS, dateStr);
-    const career = buildCareerBlock(all, rec.statistics && rec.statistics.rating, prevCareer, dateStr);
+    const career = buildCareerBlock(all, rec.statistics && rec.statistics.rating, prevCareer, dateStr, id);
     const out = {
       format: 1,
       account_id: id,
