@@ -53,7 +53,7 @@ function apiHost(region) {
 //     округлением, что и buildCareer() на сайте, поэтому цифры совпадают.
 function numOrNull(x) { const n = Number(x); return (typeof n === 'number' && isFinite(n) && n >= 0) ? n : null; }
 // Rated: high-water mark - max of API, previous file and 08.12.2026 baseline.
-function ratedBaseline(id) { return id === '596244581' ? { battles: 6893, wins: 4200, damageDealt: 12000713 } : { battles: 0, wins: 0, damageDealt: 0 }; }
+function ratedBaseline(id) { return String(id) === '596244581' ? { battles: 6893, wins: 4200, damageDealt: 12000713 } : { battles: 0, wins: 0, damageDealt: 0 }; }
 
 function buildCareerBlock(all, rating, prevCareer, dateStr, accountId) {
   if (!all || typeof all !== 'object') return null;
