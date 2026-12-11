@@ -33,6 +33,7 @@
       "server-snapshots.js",
       "blitzkit-averages.json",
       "celebrate.js",
+      "diagnostics.js",
       "discord-rpc.js",
       "farm.js",
       "fingerprint.js",
