@@ -43,12 +43,47 @@
 </head>
 <body>
   <div id="toast"><div style="padding:8px;color:#9aa7b5;font-size:13px">Загрузка…</div></div>
+<script src="confetti.js"></script>
 <script>
 (function(){
   var toast = document.getElementById('toast');
   var timer = null;
+  // 2.2.6: салют при победе — и в окне после боя, а не только в главном окне
+  // (раньше confetti стреляло в невидимое главное окно за игрой).
+  // Настройка «Конфетти» — из main (getState → settings.confetti,
+  // по умолчанию вкл: main.js — store.settings.confetti, по умолчанию
+  // true; в getState — settings.confetti = store.settings.confetti !== false).
+  // A3 (P2-7, B2): строгая проверка — стреляем ТОЛЬКО если
+  // s.settings.confetti === true. Мёртвая ветка d.confetti===false
+  // удалена: main.js никогда не кладёт confetti в данные тоста
+  // (showBattleToast: win/battles/damage/totalDamage/tank/record/frags/xp/
+  // sesWinrateBefore/After, sesAvgDamageBefore/After — без confetti).
+  // Если getState не прочитался или настройки нет — НЕ стрелять
+  // (fail closed), а не стрелять «по умолчанию».
+  function maybeConfetti(d){
+    if (!d || d.win !== true) return; // салют — только победа
+    if (window.matchMedia && matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+    if (typeof window.confetti !== 'function') return;
+    if (!window.blitz || !window.blitz.getState) return; // настройка неизвестна — не стрелять
+    window.blitz.getState().then(function(s){
+      if (!s || !s.settings || s.settings.confetti !== true) return;
+      if (!toast.isConnected) return;
+      try {
+        var colors = ['#ffb347', '#ff7a1a', '#ffd700', '#f5f8fc', '#e85d04'];
+        window.confetti({ particleCount: 70, spread: 75, origin: { y: 0.6 }, colors: colors, disableForReducedMotion: true, zIndex: 99999 });
+        setTimeout(function(){ try { window.confetti({ particleCount: 40, spread: 100, origin: { y: 0.7 }, colors: colors, disableForReducedMotion: true, zIndex: 99999 }); } catch (e) {} }, 200);
+      } catch (e) {}
+    }).catch(function(){ /* настройку не прочитали — молчим, не стреляем */ });
+  }
   function fmt(n){ if(n==null) return '—'; return Number(n).toLocaleString('ru-RU'); }
   function pct(v){ if(v==null) return '—'; return v.toFixed(2).replace('.', ',') + '%'; }
+  // Правильные формы множественного числа: 1 бой, 2–4 боя, 5–20 боёв,
+  // 21 бой, 22–24 боя, 25–30 боёв… — и согласование глагола: глагол
+  // в единственном числе, когда форма существительного единственная
+  // («бой»: 1, 21, 31, 101, 121… — «окончился»); иначе «окончились»
+  // («боя»/«боёв»). 1 бой отдельно: «Бой окончен» / «Победа» / «Поражение».
+  // (было: «2 боёв окончено» — неверны и существительное, и глагол).
+  function plural(n, one, few, many){ n = Math.abs(Math.round(Number(n) || 0)); var a = n % 100, b = a % 10; if (a > 10 && a < 20) return many; if (b > 1 && b < 5) return few; if (b === 1) return one; return many; }
   function close(){
     if (timer) { clearTimeout(timer); timer = null; }
     toast.classList.add('closing');
@@ -60,7 +95,7 @@
     var isWin = d.win === true, isLoss = d.win === false;
     toast.className = isWin ? 'win' : (isLoss ? 'loss' : '');
     toast.id = 'toast';
-    var title = d.battles > 1 ? (d.battles + ' боёв окончено') : (isWin ? 'Победа' : (isLoss ? 'Поражение' : 'Бой окончен'));
+    var title = d.battles > 1 ? (d.battles + ' ' + plural(d.battles, 'бой', 'боя', 'боёв') + (plural(d.battles, 'бой', 'боя', 'боёв') === 'бой' ? ' окончился' : ' окончились')) : (isWin ? 'Победа' : (isLoss ? 'Поражение' : 'Бой окончен'));
     var mark = isWin ? '✓' : (isLoss ? '✗' : '•');
     var tank = d.tank ? '<span class="tank"> · ' + esc(d.tank) + '</span>' : '';
     var dmg = d.battles === 1 ? fmt(d.damage) : fmt(d.totalDamage);
@@ -93,6 +128,7 @@
       (dmgDelta ? '<div class="row3">' + dmgDelta + '</div>' : '');
     var x = document.getElementById('btnX');
     if (x) x.addEventListener('click', function(e){ e.stopPropagation(); close(); });
+    maybeConfetti(d);
     timer = setTimeout(close, 6000);
   }
   function esc(s){ return String(s==null?'':s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;'); }

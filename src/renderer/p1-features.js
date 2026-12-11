@@ -13,7 +13,7 @@
 //   (доказательство: github-ops13/fresh-info-a/docs/WN8-EVIDENCE.md).
 //   Формула WN8 — как у BlitzKit (calculateWN8). В комплекте —
 //   blitzkit-averages.json (сжатая копия averages.pb, дата/источник
-//   внутри); живой файл — https://assets.blitzkit.app/averages.pb
+//   внутри); живой файл — https://blitz-stats.pages.dev/assets/averages.pb
 //   (публичный, CORS *). Без spotted формула неполна — null, не 0.
 // - ТТХ — tank-specs.js (файлы игры BlitzKit 11.22, 724 танка):
 //   базовые значения без бонусов экипажа/оборудования.
@@ -30,8 +30,8 @@
 })(typeof self !== 'undefined' ? self : this, function () {
   'use strict';
 
-  var WN8_SOURCE = 'BlitzKit averages (assets.blitzkit.app/averages.pb)';
-  var WN8_SOURCE_URL = 'https://assets.blitzkit.app/averages.pb';
+  var WN8_SOURCE = 'BlitzKit averages (blitz-stats.pages.dev/assets/averages.pb)';
+  var WN8_SOURCE_URL = 'https://blitz-stats.pages.dev/assets/averages.pb';
   var WOTNEWS_REJECTED =
     'Таблица wot-news 2026-12-08 — это PC World of Tanks (XVM), а не Blitz: в ней САУ, Швеция, Чехия, Польша, Италия. Считать по ней WN8 для Blitz — выдумка, поэтому она не используется. WN8 считается только по BlitzKit averages.pb (713 танков Blitz, expected 2026-07-31).';
   var LESTA_NOTE =
@@ -450,12 +450,17 @@
       if (prev) {
         var db = (s.battles || 0) - (prev.battles || 0);
         if (db > 0) {
+          // 2.2.6: победы дня — не больше боёв дня, урон — не меньше 0
+          // (устаревший снимок давал винрейт дня 990% — тот же класс,
+          // что snapshotDelta/historyChartData).
+          var dw = Math.min(Math.max(0, (s.wins || 0) - (prev.wins || 0)), db);
+          var dd = Math.max(0, (s.damage || 0) - (prev.damage || 0));
           points.push({
             date: d,
             battles: db,
-            wins: (s.wins || 0) - (prev.wins || 0),
-            winrate: pct2((s.wins || 0) - (prev.wins || 0), db),
-            avgDamage: Math.round(((s.damage || 0) - (prev.damage || 0)) / db),
+            wins: dw,
+            winrate: pct2(dw, db),
+            avgDamage: Math.round(dd / db),
             cumBattles: s.battles || 0,
             cumWinrate: s.winrate != null ? s.winrate : pct2(s.wins || 0, s.battles || 0),
             cumAvgDamage:
@@ -1504,32 +1509,6 @@
     };
   }
 
-  // ---------- Кнопка «Сообщить о проблеме» (п.177) ----------
-  function reportIssueUrl(version, platform, extra) {
-    var body = [
-      'Версия: ' + (version || '—'),
-      'ОС/платформа: ' + (platform || '—'),
-      '',
-      'Шаги:',
-      '1. ',
-      '2. ',
-      '',
-      'Ожидалось:',
-      '',
-      'Получилось:',
-      '',
-    ];
-    if (extra) body.push('', extra);
-    return (
-      'https://github.com/Atomscar/blitz-stats-releases/issues/new?title=' +
-      encodeURIComponent('Баг: ') +
-      '&body=' +
-      encodeURIComponent(body.join('\n')) +
-      '&labels=' +
-      encodeURIComponent('bug')
-    );
-  }
-
   // ---------- Tier list / мета-отчёты (п.263) ----------
   // Из ТТХ файлов игры: топ по ДПМ внутри уровня+класса. Мета — это
   // базовые ТТХ без экипажа/оборудования; честно подписано.
@@ -1701,7 +1680,6 @@
     streamerEmbedUrl: streamerEmbedUrl,
     buildExportBundle: buildExportBundle,
     validateImportBundle: validateImportBundle,
-    reportIssueUrl: reportIssueUrl,
     metaReport: metaReport,
     medalsCollection: medalsCollection,
     mixerPick: mixerPick,

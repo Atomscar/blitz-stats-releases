@@ -1,4 +1,4 @@
-// Blitz Stats — Premium Look 1.0.0 (пункты 25–30).
+// Blitz Stats — Premium Look 1.0.1 (пункты 25–30).
 // Общий модуль сайта (blitz-stats-web/premium-look.js) и .exe
 // (blitz-stats-exe-v2/src-build/renderer/premium-look.js). Файлы должны
 // оставаться БАЙТ-В-БАЙТ одинаковыми; правки — здесь, затем пересборка
@@ -22,7 +22,7 @@
 // Секретов в файле нет.
 (function (global) {
   'use strict';
-  var VERSION = '1.0.0';
+  var VERSION = '1.0.1';
 
   // ---- 25. Палитра Okabe–Ito (Okabe & Ito 2008) ----
   // Канонические hex — точные, сверены с публикацией:
@@ -334,9 +334,15 @@
         fn();
         return false;
       }
-      document.startViewTransition(function () {
+      // 2.1.11.3 (web) / 2.2.6 (exe): ready/finished без catch — при новой
+      // анимации раньше окончания предыдущей AbortError «Transition was
+      // skipped» падал как unhandled rejection в консоль (шум, не ломает
+      // контролы). В exe та же ошибка: смена периода дважды подряд.
+      var vt = document.startViewTransition(function () {
         fn();
       });
+      if (vt && vt.ready) vt.ready.catch(function () {});
+      if (vt && vt.finished) vt.finished.catch(function () {});
       return true;
     } catch (e) {
       try {

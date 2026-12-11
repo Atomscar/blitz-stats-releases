@@ -136,3 +136,6 @@
   .gfx-hover, .gfx-press, .gfx-delta-flash{ transition:none !important; animation:none !important; }
   .gfx-hover:hover{ transform:none; }
 }
+/* D-R1a Q33: пауза бесконечных анимаций, когда окно скрыто или не в фокусе
+ * (класс anim-paused на body ставит JS в index.html). */
+body.anim-paused .gfx-hue-anim{ animation-play-state:paused !important; }
