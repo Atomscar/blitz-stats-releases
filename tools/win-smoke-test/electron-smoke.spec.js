@@ -231,8 +231,12 @@ async function launchApp(opts = {}) {
     : [APP_DIR, '--user-data-dir=' + userDataDir];
   const app = await electron.launch({
     executablePath,
-    args,
-    env: { ...process.env, HOME: home, ...(opts.extraEnv || {}) },
+    // 2.2.6 smoke #11: на Windows-раннерах Chromium без этих флагов
+    // виснет при инициализации (DevTools так и не поднимается);
+    // то же самое Playwright делает сам на Linux (--no-sandbox).
+    // Только для дыма — shipped приложение не меняется.
+    args: ['--no-sandbox', '--disable-gpu', ...args],
+    env: { ...process.env, HOME: home, ELECTRON_ENABLE_LOGGING: '1', ...(opts.extraEnv || {}) },
     timeout: 30000,
   });
   const mainPage = await app.firstWindow({ timeout: 30000 });
