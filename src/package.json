@@ -4,9 +4,8 @@
   "license": "SEE LICENSE IN LICENSE",
   "main": "main.js",
   "name": "blitz-stats",
-  "version": "2.2.5",
+  "version": "2.2.6",
   "dependencies": {
-    "@sentry/electron": "8.5.0",
     "discord-rpc": "^4.0.1",
     "electron-updater": "6.8.11",
     "node-machine-id": "^1.1.12",

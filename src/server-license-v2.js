@@ -1,13 +1,9 @@
 // Blitz Stats — клиент серверных лицензий v2 для .exe (main-процесс).
-// СТАТУС 2.2.5: флаг USE_SERVER_LICENSE=true, НО сервер пока НЕ настроен
-// (SERVER_URL и PUBLIC_KEY_JWK ниже — плейсхолдеры, Worker не задеплоен).
-// Поэтому main.js при отказе сервера (server_unreachable) НЕ роняет
-// активацию, а делает локальную привязку к HWID через hwid-license.js
-// (см. hwid-WIRING.md). После деплоя Worker и вшивания реальных значений
-// сервер становится источником истины: PRO — только после успешной
-// проверки на сервере (п.24, п.252), локальный fallback — только при
-// недоступности сети, а жёсткие отказы (revoked, bound_to_other_pc)
-// fallback НЕ получают.
+// СТАТУС: сервер настроен (Worker задеплоен, см. DEPLOY.md пакета
+// blitz-stats-license-server). Сервер — источник истины: PRO — только
+// после успешной проверки на сервере; локальный fallback — только при
+// недоступности сети (server_unreachable), а жёсткие отказы (revoked,
+// bound_to_other_pc) fallback НЕ получают.
 //
 // Что делает модуль:
 //   - POST /license/activate|validate|deactivate на Worker;
@@ -24,8 +20,8 @@
 const crypto = require('node:crypto');
 
 const USE_SERVER_LICENSE = true; // 2.2.5: включён; fallback — локальная HWID-привязка (hwid-license.js).
-const SERVER_URL = '__LICENSE_SERVER_URL__'; // напр. https://licenses.blitz-stats.example
-const PUBLIC_KEY_JWK = '__ED25519_PUBLIC_KEY_JWK__'; // публичный ключ, не секрет
+const SERVER_URL = 'https://blitz-stats-licenses.atomscar1.workers.dev'; // живой Worker лицензий
+const PUBLIC_KEY_JWK = {"kty":"OKP","crv":"Ed25519","x":"jL1r68UXkGGMEADY2uGxpSoNP35H3N4FuqsOD5zCqM0"}; // публичный ключ (JWK-ОБЪЕКТ, не секрет)
 const GRACE_MS = 14 * 24 * 60 * 60 * 1000;
 const OFFLINE_TOKEN_KEY = 'blitz-stats-license-token-v2';
 

@@ -190,8 +190,11 @@
           prev = base[id] || { b: 0, w: 0, d: 0 };
         var db = (cur.b || 0) - (prev.b || 0);
         if (db < minBattles) continue; // мало боёв за период — шум, не показываем
-        var dw = (cur.w || 0) - (prev.w || 0);
-        var dd = (cur.d || 0) - (prev.d || 0);
+        // 2.2.6: победы — не больше боёв периода, урон — не меньше 0
+        // (устаревший потанковый снимок давал винрейт 300% и урон −1000 —
+        // тот же класс, что tankJournalDays).
+        var dw = Math.min(Math.max(0, (cur.w || 0) - (prev.w || 0)), db);
+        var dd = Math.max(0, (cur.d || 0) - (prev.d || 0));
         var wrNow = pct2(cur.w || 0, cur.b || 0),
           wrBefore = pct2(prev.w || 0, prev.b || 0);
         rows.push({
@@ -702,6 +705,11 @@
       .sort()
       .map(function (d) {
         var day = daysMap[d];
+        // 2.2.6: победы дня — не больше боёв дня, урон — не меньше 0
+        // (старая запись журнала с k=1, w=2 давала винрейт дня 200% —
+        // запись чинится с 05:47, но старые записи в хранилище остались).
+        day.wins = Math.min(Math.max(0, day.wins || 0), day.battles || 0);
+        day.damage = Math.max(0, day.damage || 0);
         day.winrate = day.battles ? pct2(day.wins, day.battles) : null;
         day.avgDamage = day.battles ? Math.round(day.damage / day.battles) : null;
         return day;

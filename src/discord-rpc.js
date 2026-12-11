@@ -11,7 +11,7 @@ const DEFAULT_CLIENT_ID = ''; // вставить Client ID своего Discord
 
 // Пошаговая инструкция для владельца (показывается и в настройках):
 const DISCORD_SETUP = [
-  '1. Открой https://discord.com/developers/applications и нажми «New Application».',
+  '1. Открой сайт Discord для разработчиков и нажми «New Application».',
   '2. Имя — «Blitz Stats». Сохрани, скопируй Application ID (это Client ID).',
   '3. Слева «Rich Presence» → «Art Assets»: загрузи картинку-логотип (ключ: blitz_logo, до 300 ассетов бесплатно).',
   '4. Вставь Client ID в настройки Blitz Stats (поле «Discord Client ID») и включи Rich Presence.',
