@@ -145,6 +145,10 @@ const fingerprint = crypto
   .update(publicKey.export({ type: 'spki', format: 'der' }))
   .digest('hex');
 console.log(`OK: подписан ${latestYmlPath} (${data.length} байт) -> ${outPath}`);
-console.log(`OK: самопроверка подписи прошла (Ed25519, sha256 fingerprint публичного ключа: ${fingerprint})`);
-console.log('Публичный ключ (сверьте с эталоном; он же — для LATEST_YML_PUBLIC_KEY_PEM в приложении):');
+console.log(
+  `OK: самопроверка подписи прошла (Ed25519, sha256 fingerprint публичного ключа: ${fingerprint})`,
+);
+console.log(
+  'Публичный ключ (сверьте с эталоном; он же — для LATEST_YML_PUBLIC_KEY_PEM в приложении):',
+);
 console.log(publicPem);

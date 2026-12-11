@@ -132,7 +132,10 @@ function runRound(n) {
   const missing = [];
   const netUrls = [];
   for (const [id, local] of pairs) {
-    if (/^https?:\/\//.test(local)) { netUrls.push(id); continue; }
+    if (/^https?:\/\//.test(local)) {
+      netUrls.push(id);
+      continue;
+    }
     const rel = local.replace(/^\.\.\//, '');
     if (!fs.existsSync(path.join(ROOT, rel))) missing.push(id + ' -> ' + local);
   }
@@ -140,7 +143,9 @@ function runRound(n) {
     'achievements',
     'все id ACH_IMG_FALLBACK (' + pairs.length + ') — локальные существующие файлы',
     missing.length === 0 && netUrls.length === 0,
-    'нет файлов: ' + missing.join(',') + (netUrls.length ? '; сетевые URL: ' + netUrls.join(',') : ''),
+    'нет файлов: ' +
+      missing.join(',') +
+      (netUrls.length ? '; сетевые URL: ' + netUrls.join(',') : ''),
   );
   res.achWgCoverage = check(
     'achievements',
