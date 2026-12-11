@@ -101,7 +101,18 @@ let anyWindowCreated = false;
 // try/catch внутри обработчика проглотит ошибку, и окно всё равно
 // создастся обычным путём при app.whenReady.
 const gotSingleInstanceLock = app.requestSingleInstanceLock();
-if (!gotSingleInstanceLock) { app.quit(); } else {
+if (!gotSingleInstanceLock) {
+  // 2.2.6 smoke #11 (11 Dec 2026): второй экземпляр обязан выйти
+  // МГНОВЕННО и детерминированно. app.quit() до 'ready' ненадёжен:
+  // выход может отложиться до ready, а зависший второй экземпляр
+  // выглядит в дыме ровно как зависший первый: процесс жив, inspector
+  // подключён, окна нет, DevTools молчит. process.exit(0) — сразу.
+  // Проверка на Linux/xvfb: второй экземпляр и так выходит за ~3 с,
+  // но на Windows-раннере это надо гарантировать, а не надеяться.
+  try { console.log('[BOOT] second instance, exiting (lock held by another instance)'); } catch (e) {}
+  process.exit(0);
+} else {
+  try { console.log('[BOOT] single-instance lock acquired'); } catch (e) {}
   app.on('second-instance', () => {
     try {
       if (widgetMode) setWidgetMode(false);
@@ -6874,7 +6885,15 @@ async function runWidgetV2SelfTest() {
   app.quit();
 }
 
+// 2.2.6 smoke #11 (11 Dec 2026): этапные логи запуска. Если следующий
+// дым снова зависнет на electron.launch, последняя строка [BOOT] покажет,
+// где именно встало: нет 'module evaluated' — зависло выполнение модуля
+// (require / crashReporter / lock); есть 'module evaluated', нет 'ready' —
+// нативная инициализация Chromium (DevTools так и не поднялся);
+// есть 'ready', нет 'window created' — создание окна / рендерер / GPU.
+try { console.log('[BOOT] module evaluated, waiting for app ready'); } catch (e) {}
 app.whenReady().then(() => {
+  try { console.log('[BOOT] app ready'); } catch (e) {}
   try { performance.mark('blitz-ready'); } catch (e) {} // 2.2.6 (D-M1, R-PERF-02): замер запуска
   // Права (п.289): deny-all. Приложению не нужны камера/микрофон/
   // геолокация/уведомления браузера (уведомления — main-процесс).
@@ -6906,6 +6925,7 @@ app.whenReady().then(() => {
   applyAutostart(); // widget-v2 p.13: re-assert the login item each launch
   buildAppMenu();
   createMainWindow();
+  try { console.log('[BOOT] main window created'); } catch (e) {}
   // 2.2.6: wiring идей — горячие клавиши, автодетект игры, Discord, триал (фоном, ничего не блокирует запуск).
   applyWidgetHotkey();
   startGameWatcher();
