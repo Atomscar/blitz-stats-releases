@@ -8,6 +8,9 @@
 //     * sha512 скачанного Setup считается и пишется в отчёт
 //       (сверка с latest.yml — на шаге publish-channel);
 //     * blockmap-ассет существует и парсится как JSON.
+//       Blockmap electron-builder — gzip-сжатый JSON (магические байты
+//       1f 8b); проверка распаковывает его перед JSON.parse, обычный
+//       JSON парсится как есть.
 //   --mode=channel: проверяет корневой latest.yml (файл --file или
 //     URL --url, по умолчанию канал main):
 //     * version == --expect;
@@ -27,6 +30,7 @@ const fs = require('fs');
 const path = require('path');
 const crypto = require('crypto');
 const https = require('https');
+const zlib = require('zlib');
 
 function parseArgs(argv) {
   const o = {
@@ -144,6 +148,29 @@ function getText(url, redirects = 5) {
   });
 }
 
+function getBuffer(url, redirects = 5) {
+  return new Promise((resolve) => {
+    https
+      .get(url, { timeout: 15000 }, (res) => {
+        if (
+          res.statusCode >= 300 &&
+          res.statusCode < 400 &&
+          res.headers.location &&
+          redirects > 0
+        ) {
+          resolve(getBuffer(res.headers.location, redirects - 1));
+          return;
+        }
+        const chunks = [];
+        res.on('data', (c) => {
+          chunks.push(c);
+        });
+        res.on('end', () => resolve({ status: res.statusCode, body: Buffer.concat(chunks) }));
+      })
+      .on('error', (e) => resolve({ status: 0, body: Buffer.alloc(0), error: e.message }));
+  });
+}
+
 function sha512File(file) {
   return new Promise((resolve, reject) => {
     const h = crypto.createHash('sha512');
@@ -195,13 +222,19 @@ function sha512File(file) {
     if (o.noNetwork) {
       pass('blockmap', 'skipped (--no-network)');
     } else {
-      const r = await getText(blockmapUrl);
+      const r = await getBuffer(blockmapUrl);
       if (r.status !== 200) fail('blockmap', 'GET ' + r.status + ' ' + (r.error || ''));
       else {
         try {
-          const bm = JSON.parse(r.body);
-          if (bm && Array.isArray(bm.files)) pass('blockmap', 'JSON ok, files=' + bm.files.length);
-          else fail('blockmap', 'JSON без files[]');
+          // Blockmap electron-builder — gzip (1f 8b); getText здесь
+          // нельзя: конкатенация строк портит бинарные байты.
+          const raw = r.body;
+          const gzipped = raw.length >= 2 && raw[0] === 0x1f && raw[1] === 0x8b;
+          const text = gzipped ? zlib.gunzipSync(raw).toString('utf8') : raw.toString('utf8');
+          const bm = JSON.parse(text);
+          if (bm && Array.isArray(bm.files)) {
+            pass('blockmap', (gzipped ? 'gzip ' : '') + 'JSON ok, files=' + bm.files.length);
+          } else fail('blockmap', 'JSON без files[]');
         } catch (e) {
           fail('blockmap', 'not JSON: ' + e.message);
         }
