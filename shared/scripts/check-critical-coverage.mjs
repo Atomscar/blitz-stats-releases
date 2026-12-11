@@ -8,7 +8,7 @@
 // npm run test:coverage — отчёт должен быть свежим).
 //
 // Документированные исключения (непокрываемо из node-тестов):
-//   fetchJsonRetry, строка 1042 — финальный `throw lastErr` после цикла:
+//   fetchJsonRetry, строка 1513 — финальный `throw lastErr` после цикла:
 //   цикл всегда либо возвращает, либо бросает сам; строка недостижима.
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
@@ -29,17 +29,17 @@ const CRITICAL = {
 };
 
 // fnName -> [номера строк statements, которые разрешено не покрывать]
-const STATEMENT_EXCEPTIONS = { fetchJsonRetry: [1044] };
+const STATEMENT_EXCEPTIONS = { fetchJsonRetry: [1513] };
 
 // fnName -> [номера строк branch-локаций, которые разрешено не покрывать]
 // (доказательство недостижимости — в комментарии):
-//   sessionStats:288 — `(c.regularBattles || 0)` внутри `if (apiBattles > 0)`:
+//   sessionStats:419 — `(c.regularBattles || 0)` внутри `if (apiBattles > 0)`:
 //   apiBattles = max(0, (c.regularBattles||0) - (s.baseBattles||0)) > 0
 //   влечёт (c.regularBattles||0) > (s.baseBattles||0) >= 0, то есть
 //   левая часть `||` всегда истинна и fallback `0` не вычисляется
 //   никогда. Ветка `(c.avgDamage || 0)` на той же строке — достижима
 //   и покрыта тестом (нет ни damageDealt, ни avgDamage → damage 0).
-const BRANCH_EXCEPTIONS = { sessionStats: [288] };
+const BRANCH_EXCEPTIONS = { sessionStats: [419] };
 
 function main() {
   let data;
