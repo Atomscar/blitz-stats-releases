@@ -5,14 +5,14 @@
 // Канон: значение markOfMastery 1–4 = СТЕПЕНЬ, >4 = счётчик Мастера.
 // ID танков — из TANK_META_TABLE (web-blitz.js): IS-7 = 7169,
 // E 75 = 9745, Object 268 = 13569.
-import { describe, it, expect } from 'vitest';
+import { describe, expect, it } from 'vitest';
 import C from '../blitz-core.js';
 
 // Реальный ответ tanks/achievements для трёх танков из регрессии.
 const ACH_ENTRY = [
   { tank_id: 7169, achievements: { markOfMastery: 4 } }, // IS-7 — Мастер
   { tank_id: 9745, achievements: { markOfMastery: 4 } }, // E 75 — Мастер
-  { tank_id: 13569, achievements: { markOfMastery: 2 } } // Object 268 — II степень, НЕ Мастер
+  { tank_id: 13569, achievements: { markOfMastery: 2 } }, // Object 268 — II степень, НЕ Мастер
 ];
 
 describe('БАГ mastery: IS-7 = 4 Мастер, E 75 = 4 Мастер, Object 268 ≠ 4', () => {
@@ -34,9 +34,9 @@ describe('БАГ mastery: IS-7 = 4 Мастер, E 75 = 4 Мастер, Object 2
 
   it('Object 268 через ключи I/II/III: markOfMasteryII → 2', () => {
     expect(C.masteryFromAchievements({ markOfMasteryII: 1 })).toBe(2);
-    expect(C.masteryMapFromAchievementsEntry([
-      { tank_id: 13569, achievements: { markOfMasteryII: 5 } }
-    ])).toEqual({ 13569: 2 });
+    expect(
+      C.masteryMapFromAchievementsEntry([{ tank_id: 13569, achievements: { markOfMasteryII: 5 } }]),
+    ).toEqual({ 13569: 2 });
   });
 });
 
@@ -45,7 +45,7 @@ describe('БАГ mastery: значение 1–4 = степень, >4 = счёт
     [1, 1], // III степень
     [2, 2], // II степень
     [3, 3], // I степень
-    [4, 4] // Мастер
+    [4, 4], // Мастер
   ])('markOfMastery %s → степень %s', (v, expected) => {
     expect(C.masteryFromAchievements({ markOfMastery: v })).toBe(expected);
   });
@@ -67,7 +67,9 @@ describe('БАГ mastery: значение 1–4 = степень, >4 = счёт
     expect(C.masteryFromAchievements({ markOfMasteryII: 1 })).toBe(2);
     expect(C.masteryFromAchievements({ markOfMasteryIII: 1 })).toBe(1);
     expect(C.masteryFromAchievements({ markOfMasteryII: 1, markOfMasteryIII: 1 })).toBe(2);
-    expect(C.masteryFromAchievements({ markOfMasteryI: 1, markOfMasteryII: 1, markOfMasteryIII: 1 })).toBe(3);
+    expect(
+      C.masteryFromAchievements({ markOfMasteryI: 1, markOfMasteryII: 1, markOfMasteryIII: 1 }),
+    ).toBe(3);
   });
 
   it('markOfMastery главнее ключей I/II/III', () => {
@@ -96,28 +98,36 @@ describe('БАГ mastery: все формы ответа WG (tanks/achievements)
   });
 
   it('объект по tank_id', () => {
-    expect(C.masteryMapFromAchievementsEntry({
-      7169: { achievements: { markOfMastery: 4 } },
-      13569: { achievements: { markOfMastery: 2 } }
-    })).toEqual({ 7169: 4, 13569: 2 });
+    expect(
+      C.masteryMapFromAchievementsEntry({
+        7169: { achievements: { markOfMastery: 4 } },
+        13569: { achievements: { markOfMastery: 2 } },
+      }),
+    ).toEqual({ 7169: 4, 13569: 2 });
   });
 
   it('объект по tank_id со своим tank_id внутри записи', () => {
-    expect(C.masteryMapFromAchievementsEntry({
-      7169: { tank_id: 7169, achievements: { markOfMastery: 4 } }
-    })).toEqual({ 7169: 4 });
+    expect(
+      C.masteryMapFromAchievementsEntry({
+        7169: { tank_id: 7169, achievements: { markOfMastery: 4 } },
+      }),
+    ).toEqual({ 7169: 4 });
   });
 
   it('одиночный объект с tank_id', () => {
-    expect(C.masteryMapFromAchievementsEntry({ tank_id: 9745, achievements: { markOfMastery: 4 } })).toEqual({ 9745: 4 });
+    expect(
+      C.masteryMapFromAchievementsEntry({ tank_id: 9745, achievements: { markOfMastery: 4 } }),
+    ).toEqual({ 9745: 4 });
   });
 
   it('танк без знака (0) в карту не попадает — иначе «—» превратился бы в 0', () => {
-    expect(C.masteryMapFromAchievementsEntry([
-      { tank_id: 1, achievements: { markOfMastery: 0 } },
-      { tank_id: 2, achievements: {} },
-      { tank_id: 3 }
-    ])).toEqual({});
+    expect(
+      C.masteryMapFromAchievementsEntry([
+        { tank_id: 1, achievements: { markOfMastery: 0 } },
+        { tank_id: 2, achievements: {} },
+        { tank_id: 3 },
+      ]),
+    ).toEqual({});
   });
 
   it('пустые/битые входы → пустая карта, а не падение', () => {
@@ -131,14 +141,19 @@ describe('БАГ mastery: все формы ответа WG (tanks/achievements)
 
 describe('БАГ mastery: сбой запроса не кэширует пустую карту', () => {
   const ACC = { account_id: 7, region: 'eu' };
-  const okBody = JSON.stringify({ status: 'ok', data: { 7: [{ tank_id: 7169, achievements: { markOfMastery: 4 } }] } });
+  const okBody = JSON.stringify({
+    status: 'ok',
+    data: { 7: [{ tank_id: 7169, achievements: { markOfMastery: 4 } }] },
+  });
 
   function apiWith(fetchJson) {
     return C.createWgApi({ fetchJson, requireApiKey: () => ({ ok: true, key: 'K' }) });
   }
 
   it('сбой без кэша → пустая карта, а кэш остаётся null (следующий заход попробует снова)', async () => {
-    const api = apiWith(async () => { throw new Error('Failed to fetch'); });
+    const api = apiWith(async () => {
+      throw new Error('Failed to fetch');
+    });
     const r = await api.fetchTankMasteryMap(ACC, 'K', null);
     expect(r.map).toEqual({});
     expect(r.cache).toBeNull();
@@ -160,7 +175,9 @@ describe('БАГ mastery: сбой запроса не кэширует пуст
   });
 
   it('статус не-ok → тоже не кэшируется', async () => {
-    const api = apiWith(async () => JSON.stringify({ status: 'error', error: { message: 'INVALID_APPLICATION_ID', code: 407 } }));
+    const api = apiWith(async () =>
+      JSON.stringify({ status: 'error', error: { message: 'INVALID_APPLICATION_ID', code: 407 } }),
+    );
     const r = await api.fetchTankMasteryMap(ACC, 'K', null);
     expect(r.map).toEqual({});
     expect(r.cache).toBeNull();
@@ -175,7 +192,10 @@ describe('БАГ mastery: сбой запроса не кэширует пуст
 
   it('протухший кэш (>1 ч) → повторный запрос, свежий кэш', async () => {
     let n = 0;
-    const api = apiWith(async () => { n++; return okBody; });
+    const api = apiWith(async () => {
+      n++;
+      return okBody;
+    });
     const old = { accountId: 7, at: Date.now() - 3600001, map: { 7169: 4 } };
     const r = await api.fetchTankMasteryMap(ACC, 'K', old);
     expect(n).toBe(1);
@@ -185,8 +205,15 @@ describe('БАГ mastery: сбой запроса не кэширует пуст
 
   it('чужой аккаунт в кэше → запрос заново, а не чужие знаки', async () => {
     let n = 0;
-    const api = apiWith(async () => { n++; return okBody; });
-    const r = await api.fetchTankMasteryMap(ACC, 'K', { accountId: 999, at: Date.now(), map: { 1: 1 } });
+    const api = apiWith(async () => {
+      n++;
+      return okBody;
+    });
+    const r = await api.fetchTankMasteryMap(ACC, 'K', {
+      accountId: 999,
+      at: Date.now(),
+      map: { 1: 1 },
+    });
     expect(n).toBe(1);
     expect(r.map).toEqual({ 7169: 4 });
   });

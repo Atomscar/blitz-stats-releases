@@ -4,7 +4,7 @@
 // история боёв НЕ стирается). Танк сессии определяется сам — из прироста
 // боёв по tanks/stats против базы сессии; ручного выбора танка нет.
 // «Сессия + отслеживание» — один источник: одна база, одни дельты.
-import { describe, it, expect } from 'vitest';
+import { describe, expect, it } from 'vitest';
 import C from '../blitz-core.js';
 
 const CAREER = { regularBattles: 29209, wins: 18095, damageDealt: 29209 * 1841, avgDamage: 1841 };
@@ -13,22 +13,38 @@ const CAREER = { regularBattles: 29209, wins: 18095, damageDealt: 29209 * 1841, 
 // не влияет на логику (игровой день считается от локального времени).
 describe('БАГ сессия: автосброс при смене игрового дня (05:00)', () => {
   it('сессия начата в 04:59, сейчас 05:01 — сброс нужен', () => {
-    const s = { startedAt: new Date(2026, 11, 10, 4, 59).toISOString(), baseBattles: 29200, battles: 5 };
+    const s = {
+      startedAt: new Date(2026, 11, 10, 4, 59).toISOString(),
+      baseBattles: 29200,
+      battles: 5,
+    };
     expect(C.sessionNeedsReset(s, new Date(2026, 11, 10, 5, 1))).toBe(true);
   });
 
   it('сессия начата в 05:00, сейчас 23:00 того же дня — сброса нет', () => {
-    const s = { startedAt: new Date(2026, 11, 10, 5, 0).toISOString(), baseBattles: 29200, battles: 5 };
+    const s = {
+      startedAt: new Date(2026, 11, 10, 5, 0).toISOString(),
+      baseBattles: 29200,
+      battles: 5,
+    };
     expect(C.sessionNeedsReset(s, new Date(2026, 11, 10, 23, 0))).toBe(false);
   });
 
   it('сессия начата вчера в 23:00, сейчас 04:00 — тот же игровой день, сброса нет', () => {
-    const s = { startedAt: new Date(2026, 11, 9, 23, 0).toISOString(), baseBattles: 29200, battles: 5 };
+    const s = {
+      startedAt: new Date(2026, 11, 9, 23, 0).toISOString(),
+      baseBattles: 29200,
+      battles: 5,
+    };
     expect(C.sessionNeedsReset(s, new Date(2026, 11, 10, 4, 0))).toBe(false);
   });
 
   it('сессия начата вчера в 23:00, сейчас 05:00 — новый игровой день, сброс нужен', () => {
-    const s = { startedAt: new Date(2026, 11, 9, 23, 0).toISOString(), baseBattles: 29200, battles: 5 };
+    const s = {
+      startedAt: new Date(2026, 11, 9, 23, 0).toISOString(),
+      baseBattles: 29200,
+      battles: 5,
+    };
     expect(C.sessionNeedsReset(s, new Date(2026, 11, 10, 5, 0))).toBe(true);
   });
 
@@ -40,7 +56,11 @@ describe('БАГ сессия: автосброс при смене игрово
 
   it('resetSession: счётчики в 0, база — от текущей карьеры, старт — сейчас', () => {
     const now = new Date(2026, 11, 10, 5, 1);
-    const s = C.resetSession({ startedAt: '2026-12-09T23:00:00.000Z', battles: 9, wins: 5, damage: 15000 }, CAREER, now);
+    const s = C.resetSession(
+      { startedAt: '2026-12-09T23:00:00.000Z', battles: 9, wins: 5, damage: 15000 },
+      CAREER,
+      now,
+    );
     expect(s.battles).toBe(0);
     expect(s.wins).toBe(0);
     expect(s.damage).toBe(0);
@@ -69,13 +89,13 @@ describe('БАГ сессия: автоопределение танка (без
   const BASE_TANKS = {
     7169: { battles: 100, wins: 60, damage: 180000, mastery: 4 }, // IS-7
     9745: { battles: 50, wins: 30, damage: 90000, mastery: 4 }, // E 75
-    13569: { battles: 20, wins: 10, damage: 30000, mastery: 2 } // Object 268
+    13569: { battles: 20, wins: 10, damage: 30000, mastery: 2 }, // Object 268
   };
   const CUR_TANKS = {
     7169: { battles: 103, wins: 62, damage: 185400, mastery: 4 },
     9745: { battles: 50, wins: 30, damage: 90000, mastery: 4 }, // не играли
     13569: { battles: 21, wins: 11, damage: 31800, mastery: 2 },
-    9999: { battles: 2, wins: 1, damage: 3000, mastery: 0 } // новый танк, в базе его не было
+    9999: { battles: 2, wins: 1, damage: 3000, mastery: 0 }, // новый танк, в базе его не было
   };
   const BASE = {
     startedAt: '2026-12-10T05:00:00.000Z',
@@ -83,10 +103,14 @@ describe('БАГ сессия: автоопределение танка (без
     baseTotal: { battles: 29200, wins: 18090, damage: 53750000 },
     meta: {
       7169: { name: 'IS-7', tier: 10, nation: 'ussr', type: 'heavyTank' },
-      13569: { name: 'Object 268', tier: 10, nation: 'ussr', type: 'AT-SPG' }
-    }
+      13569: { name: 'Object 268', tier: 10, nation: 'ussr', type: 'AT-SPG' },
+    },
   };
-  const CUR_CAREER = { regularBattles: 29206, wins: 18094, damageDealt: 53750000 + 5400 + 1800 + 3000 };
+  const CUR_CAREER = {
+    regularBattles: 29206,
+    wins: 18094,
+    damageDealt: 53750000 + 5400 + 1800 + 3000,
+  };
 
   it('playedTankIds: сыграны IS-7, Object 268 и новый танк; E 75 — нет', () => {
     expect(C.playedTankIds(CUR_TANKS, BASE_TANKS)).toEqual([7169, 9999, 13569]);
@@ -133,27 +157,39 @@ describe('БАГ сессия: «сессия + отслеживание» — �
   it('computeSessionTanksView и computeTrackingView дают одинаковые дельты по танкам', () => {
     const baseTanks = {
       7169: { battles: 100, wins: 60, damage: 180000 },
-      13569: { battles: 20, wins: 10, damage: 30000 }
+      13569: { battles: 20, wins: 10, damage: 30000 },
     };
     const curTanks = {
       7169: { battles: 103, wins: 62, damage: 185400, mastery: 4 },
-      13569: { battles: 21, wins: 11, damage: 31800, mastery: 2 }
+      13569: { battles: 21, wins: 11, damage: 31800, mastery: 2 },
     };
     const career = { regularBattles: 29204, wins: 18093, damageDealt: 53750000 + 7200 };
     const tracking = {
-      startedAt: '2026-12-10T05:00:00.000Z', nickname: 'x',
+      startedAt: '2026-12-10T05:00:00.000Z',
+      nickname: 'x',
       baseTotal: { battles: 29200, wins: 18090, damage: 53750000 },
       baseTanks,
-      meta: { 7169: { name: 'IS-7', tier: 10, nation: 'ussr', type: 'heavyTank' }, 13569: { name: 'Object 268', tier: 10, nation: 'ussr', type: 'AT-SPG' } },
-      fieldsV2: true
+      meta: {
+        7169: { name: 'IS-7', tier: 10, nation: 'ussr', type: 'heavyTank' },
+        13569: { name: 'Object 268', tier: 10, nation: 'ussr', type: 'AT-SPG' },
+      },
+      fieldsV2: true,
     };
-    const sessionBase = { startedAt: '2026-12-10T05:00:00.000Z', tanks: baseTanks, baseTotal: tracking.baseTotal, meta: tracking.meta };
+    const sessionBase = {
+      startedAt: '2026-12-10T05:00:00.000Z',
+      tanks: baseTanks,
+      baseTotal: tracking.baseTotal,
+      meta: tracking.meta,
+    };
     const tv = C.computeTrackingView(tracking, curTanks, career);
     const sv = C.computeSessionTanksView(curTanks, sessionBase, career);
     expect(tv.total.battles).toBe(sv.total.battles);
     expect(tv.total.wins).toBe(sv.total.wins);
     expect(tv.total.damage).toBe(sv.total.damage);
-    const byId = (rows) => Object.fromEntries(rows.map((r) => [r.tankId, { battles: r.battles, wins: r.wins, damage: r.damage }]));
+    const byId = (rows) =>
+      Object.fromEntries(
+        rows.map((r) => [r.tankId, { battles: r.battles, wins: r.wins, damage: r.damage }]),
+      );
     expect(byId(tv.rows)).toEqual(byId(sv.rows));
   });
 });

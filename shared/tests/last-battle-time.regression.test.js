@@ -5,31 +5,43 @@
 // («новых боёв нет»), изменилось или неизвестно — идёт полный.
 // Fail-open: неизвестное значение с любой стороны — НЕ пропуск, лучше
 // лишний полный запрос, чем пропущенный бой.
-import { describe, it, expect } from 'vitest';
+import { describe, expect, it } from 'vitest';
 import C from '../blitz-core.js';
 
 describe('БАГ last_battle_time: не изменился → тяжёлый запрос пропускается', () => {
   it('совпал → skip', () => {
     expect(C.shouldSkipHeavyRefresh(1700000000, 1700000000)).toBe(true);
-    expect(C.refreshDecision(1700000000, 1700000000)).toEqual({ action: 'skip', reason: 'no-new-battles' });
+    expect(C.refreshDecision(1700000000, 1700000000)).toEqual({
+      action: 'skip',
+      reason: 'no-new-battles',
+    });
   });
 
   it('изменился (сыгран новый бой) → full', () => {
     expect(C.shouldSkipHeavyRefresh(1700000000, 1700000100)).toBe(false);
-    expect(C.refreshDecision(1700000000, 1700000100)).toEqual({ action: 'full', reason: 'new-battle' });
+    expect(C.refreshDecision(1700000000, 1700000100)).toEqual({
+      action: 'full',
+      reason: 'new-battle',
+    });
   });
 
   it('первый заход (сохранённого значения нет) → full', () => {
     expect(C.shouldSkipHeavyRefresh(null, 1700000000)).toBe(false);
     expect(C.shouldSkipHeavyRefresh(undefined, 1700000000)).toBe(false);
     expect(C.refreshDecision(null, 1700000000)).toEqual({ action: 'full', reason: 'first-run' });
-    expect(C.refreshDecision(undefined, 1700000000)).toEqual({ action: 'full', reason: 'first-run' });
+    expect(C.refreshDecision(undefined, 1700000000)).toEqual({
+      action: 'full',
+      reason: 'first-run',
+    });
   });
 
   it('лёгкий запрос не удался (null) → full, а не skip (fail-open)', () => {
     expect(C.shouldSkipHeavyRefresh(1700000000, null)).toBe(false);
     expect(C.shouldSkipHeavyRefresh(1700000000, undefined)).toBe(false);
-    expect(C.refreshDecision(1700000000, null)).toEqual({ action: 'full', reason: 'light-check-failed' });
+    expect(C.refreshDecision(1700000000, null)).toEqual({
+      action: 'full',
+      reason: 'light-check-failed',
+    });
   });
 
   it('нулевые/отрицательные значения — не пропуск', () => {
@@ -39,8 +51,18 @@ describe('БАГ last_battle_time: не изменился → тяжёлый з
   });
 
   it('строковые значения приводятся к числу', () => {
-    expect(C.shouldSkipHeavyRefresh(/** @type {any} */ ('1700000000'), /** @type {any} */ ('1700000000'))).toBe(true);
-    expect(C.shouldSkipHeavyRefresh(/** @type {any} */ ('1700000000'), /** @type {any} */ ('1700000100'))).toBe(false);
+    expect(
+      C.shouldSkipHeavyRefresh(
+        /** @type {any} */ ('1700000000'),
+        /** @type {any} */ ('1700000000'),
+      ),
+    ).toBe(true);
+    expect(
+      C.shouldSkipHeavyRefresh(
+        /** @type {any} */ ('1700000000'),
+        /** @type {any} */ ('1700000100'),
+      ),
+    ).toBe(false);
   });
 });
 
