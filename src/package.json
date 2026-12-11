@@ -44,7 +44,6 @@
       "p1-features.js",
       "quests.js",
       "replay-parser.js",
-      "sentry-init.js",
       "server-license-v2.js",
       "speech.js",
       "tank-compare.js",
