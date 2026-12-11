@@ -165,6 +165,7 @@ jobs:
           node --check src/server-snapshots.js
           node --check src/tools/make-latest-yml.js
           node --check src/tools/verify-release-channel.js
+          node --check src/tools/sign-latest-yml.js
           node --check src/tools/pack-asar.js
           node --check src/tools/minify-stage.js
 

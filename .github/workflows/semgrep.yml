@@ -19,6 +19,9 @@ name: Semgrep
 on:
   push:
     branches: [main]
+    # Теги v*: gate релиза (build-release.yml) ждёт этот workflow
+    # на коммите тега (C1).
+    tags: ['v*']
   pull_request:
     branches: [main]
   schedule:

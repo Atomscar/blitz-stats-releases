@@ -19,7 +19,10 @@
 #      есть package-lock.json; в канале OTA его может не быть — тогда шаг
 #      пропускается, а не падает: см. условие if ниже).
 #
-# Триггеры: каждый push в main, каждый PR в main, еженедельно (понедельник).
+# Триггеры: каждый push в main, каждый PR в main, еженедельно (понедельник),
+# плюс каждый push тега v* — чтобы gate релиза (build-release.yml) мог
+# дождаться именно этого прогона на коммите тега (C1: раньше security
+# на тегах не запускался вообще, и gate его не ждал).
 # Права минимальные: contents: read.
 #
 # НАСТРОЙКА BIOME (biome.json, 10 Dec 2026 — почему так, а не preset как есть):
@@ -54,6 +57,7 @@ name: Security (Biome + gitleaks + npm audit)
 on:
   push:
     branches: [main]
+    tags: ['v*']
   pull_request:
     branches: [main]
   schedule:

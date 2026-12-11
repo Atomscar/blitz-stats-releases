@@ -14,6 +14,13 @@
 # SARIF-загрузка — только в публичном releases-репо; в приватном web —
 # находки видны в логе CI (та же причина, что у Semgrep в bug-tools §2:
 # Code scanning в приватном репо требует платный Advanced Security).
+#
+# P2 (b) (11.12.2026, честно): этот workflow — ИНФОРМАЦИОННЫЙ, а не
+# гейт релиза: все его содержательные шаги стоят на continue-on-error
+# (см. ниже, node-tar), поэтому job зеленеет всегда и в gate
+# build-release.yml он НЕ входит (там ждут только test.yml,
+# security.yml, gitleaks.yml и semgrep.yml). Вернуть его в гейт можно
+# только когда шаги станут строгими (см. комментарий у npm audit).
 name: Security extra (OSV-Scanner + npm audit)
 
 on:
@@ -21,6 +28,12 @@ on:
     branches: [main]
   push:
     branches: [main]
+    # Теги v*: workflow также запускается на тегах, чтобы его
+    # результаты были видны на коммите релиза. Gate релиза
+    # (build-release.yml) этот workflow НЕ ждёт — он информационный
+    # (P2 (b): все шаги continue-on-error), поэтому tag-триггер здесь
+    # оставлен для видимости прогона, а не как условие релиза.
+    tags: ['v*']
   schedule:
     - cron: '0 5 * * 1'
 
@@ -35,26 +48,73 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
+      - name: Pick lockfile for OSV-Scanner
+        # P2 (e): раньше `if` шага OSV срабатывал и при корневом-only
+        # lockfile, а scan-args жёстко указывал --lockfile=
+        # src/package-lock.json — OSV падал на несуществующем файле
+        # (а continue-on-error молча это скрывал). Теперь путь lockfile
+        # вычисляется явно: сначала src/, иначе корневой; нет ни одного —
+        # шаг OSV пропускается по if ниже. Приоритет src/ — потому что
+        # зависимости приложения живут там.
+        id: lockfile
+        run: |
+          # C5 (11.12.2026): удаляем возможный устаревший osv.sarif до
+          # скана — иначе при ошибке сканера upload ниже мог бы
+          # загрузить SARIF от прошлого состояния checkout'а.
+          rm -f osv.sarif
+          if [ -f src/package-lock.json ]; then
+            LOCKFILE="src/package-lock.json"
+          elif [ -f package-lock.json ]; then
+            LOCKFILE="package-lock.json"
+          else
+            LOCKFILE=""
+          fi
+          echo "path=$LOCKFILE" >> "$GITHUB_OUTPUT"
+          echo "lockfile for OSV: ${LOCKFILE:-(нет)}"
+
       - name: OSV-Scanner (lockfile)
         # Официальный action; сканирует package-lock.json через базу OSV.
         # Если lockfile нет (статический сайт) — шаг пропускается.
         # Версия: @v2 НЕ существует (у акции нет мажорного тега v2 —
         # Security extra #50 падал на резолве action'а, 10 Dec 2026),
         # поэтому пин к конкретному релизу v2.7.0 (актуальный на Dec 2026).
-        if: hashFiles('package-lock.json') != '' || hashFiles('src/package-lock.json') != ''
+        # C5 (11.12.2026): id: osv удалён — после отказа от гейта по
+        # steps.osv.outcome (см. Upload SARIF ниже) на него больше
+        # никто не ссылается; мёртвый id не оставляем.
+        if: steps.lockfile.outputs.path != ''
         uses: google/osv-scanner-action/osv-scanner-action@v2.7.0
         with:
-          # Только src/package-lock.json: корневого lockfile в releases-репо
-          # нет, а OSV падает на несуществующем --lockfile. В web-репо
-          # этого файла тоже нет — там шаг пропускается по if выше.
+          # Путь lockfile — из шага выше (P2 (e)): он совпадает с тем,
+          # что реально есть в репозитории, а не захардкожен в src/.
           scan-args: |-
-            --lockfile=src/package-lock.json
+            --lockfile=${{ steps.lockfile.outputs.path }}
             --format=sarif
             --output=osv.sarif
         continue-on-error: true # SARIF может отсутствовать, если lockfile один
 
       - name: Upload SARIF (только публичный releases-репо)
-        if: github.repository == 'Atomscar/blitz-stats-releases'
+        # C3 P2: без условия по lockfile шаг пытался загрузить
+        # несуществующий osv.sarif, когда lockfile нет (OSV-шаг выше
+        # пропущен по if) — upload падал, а continue-on-error это
+        # молча скрывал. Теперь: нет lockfile — нет и загрузки.
+        # C4 (11.12.2026) — ОТМЕНЕНО C5 (11.12.2026): C4 добавил
+        # steps.osv.outcome == 'success' против загрузки при упавшем
+        # сканере, но это была регрессия. OSV-Scanner возвращает 1,
+        # когда находки ЕСТЬ (0 = чисто, 1 = найдены, 127 = ошибка,
+        # 128 = нет пакетов), и google/osv-scanner-action пробрасывает
+        # этот код — outcome шага становится 'failure', хотя osv.sarif
+        # с находками ЗАПИСАН (стандартное --format=sarif --output=
+        # поведение). Гейт по outcome пропускал загрузку ровно в том
+        # случае, ради которого она существует: находки есть — SARIF
+        # не доходит до Code Scanning. В src/ заведомо есть HIGH
+        # (node-tar 7.5.24, см. npm audit ниже) — случай с находками
+        # здесь НОРМАЛЬНЫЙ, а не крайний.
+        # Теперь дискриминатор — только существование файла
+        # (hashFiles != ''): файл есть (чистый скан или с находками) —
+        # загружаем; файла нет (сканер упал до записи, lockfile нет) —
+        # шаг visibly skipped, а не молчаливый провал. Защита от
+        # устаревшего файла — rm -f osv.sarif в шаге lockfile выше.
+        if: github.repository == 'Atomscar/blitz-stats-releases' && steps.lockfile.outputs.path != '' && hashFiles('osv.sarif') != ''
         uses: github/codeql-action/upload-sarif@v3
         with:
           sarif_file: osv.sarif

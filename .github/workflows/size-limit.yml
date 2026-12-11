@@ -1,4 +1,4 @@
-# Размер Setup .exe — GitHub Actions (2.2.5, п.99/153/158 реестра)
+# Размер Setup .exe — GitHub Actions (2.2.6, п.99/153/158 реестра)
 #
 # Назначение: Atomscar/blitz-stats-releases/.github/workflows/size-limit.yml
 #
@@ -9,7 +9,7 @@
 #
 # Лимит: 500 MiB (524288000 байт) — потолок владельца (установщик
 # 200–500 МБ: офлайн-ассеты внутри). Установщик 2.2.4 — 92 025 187 байт
-# (87.76 MiB); 2.2.5 ожидается ~270–355 МБ. Случайный двойной бандл
+# (87.76 MiB); 2.2.5 — 309 537 020 байт (295,2 MiB); 2.2.6 ожидается того же порядка. Случайный двойной бандл
 # node_modules или забытый видео/аудио-файл в asar сразу будет виден.
 # Если лимит придётся поднять осознанно (например, мажорный Electron) —
 # менять число EXE_LIMIT_BYTES ниже и фиксировать причину в коммите.
@@ -48,6 +48,13 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
+      # B30 (11.12.2026): checkout ОБЯЗАТЕЛЕН — без него `gh release
+      # download` не знает, из какого репозитория качать, и падает
+      # «fatal: not a git repository» (та же причина роняла
+      # mark-prerelease в сборках #7/#8). gh определяет репозиторий
+      # по git remote из checkout.
+      - uses: actions/checkout@v4
+
       - name: Download Setup exe from the release
         env:
           GH_TOKEN: ${{ github.token }}
@@ -65,7 +72,22 @@ jobs:
 
       - name: Check size <= 500 MiB
         run: |
-          EXE=$(ls /tmp/exe-size/BlitzStats-Setup-*.exe | head -n 1)
+          # P2 (d): `ls ... | head -n 1` молча брал первый exe по алфавиту,
+          # когда их несколько, а при нуле файлов давал невнятную ошибку
+          # от stat. Теперь оба случая — явные ошибки с понятным текстом.
+          shopt -s nullglob
+          EXES=(/tmp/exe-size/BlitzStats-Setup-*.exe)
+          if [ "${#EXES[@]}" -eq 0 ]; then
+            echo "::error::В /tmp/exe-size нет ни одного BlitzStats-Setup-*.exe — шаг скачивания ничего не скачал (неверный тег? релиз без ассетов?). Проверять нечего."
+            exit 1
+          fi
+          if [ "${#EXES[@]}" -gt 1 ]; then
+            echo "::error::Скачалось несколько Setup .exe (${#EXES[@]}), непонятно какой проверять:"
+            printf '  - %s\n' "${EXES[@]}"
+            echo "Укажите точный тег через workflow_dispatch (input tag) или проверьте релиз — в нём должен быть один BlitzStats-Setup-*.exe."
+            exit 1
+          fi
+          EXE="${EXES[0]}"
           SIZE=$(stat -c%s "$EXE")
           LIMIT=524288000
           echo "Setup exe: $(basename "$EXE") — $SIZE bytes ($(python3 -c "print(round($SIZE/1048576, 2))") MiB), limit 500 MiB"

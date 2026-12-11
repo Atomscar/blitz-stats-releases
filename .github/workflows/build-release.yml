@@ -11,7 +11,7 @@ name: Build & release .exe
 #   3) tools/pack-asar.js — минификация + integrity.json + app-update.yml
 #      (та же процедура, что давала релизы 2.2.2/2.2.3 вручную);
 #   3a) src/tools/set-fuses.js — Electron fuses в распакованном exe
-#      (2.2.5, п.105/122: RunAsNode=false, CookieEncryption=true,
+#      (2.2.6, п.105/122: RunAsNode=false, CookieEncryption=true,
 #      NodeOptions/Inspect=false, OnlyLoadAppFromAsar=true). Фьюзы —
 #      ДО makensis: установщик должен упаковать уже защищённый exe.
 #      Шаг строгий: нет exe — падение, а не молчаливый пропуск
@@ -25,26 +25,86 @@ name: Build & release .exe
 #      https://github.com/Atomscar/blitz-stats-releases/releases/download/v<V>/
 #      BlitzStats-Setup-<V>.exe, НЕ относительное имя файла: относительный URL
 #      резолвится против raw.githubusercontent.com и даёт 404 в electron-updater.
+#   5a) подпись канала Ed25519 — src/tools/sign-latest-yml.js пишет
+#      <файл>.sig (base64) для КАЖДОГО канального файла, который
+#      публикуется: latest.yml, latest-linux.yml (байт-копия latest.yml —
+#      её читает electron-updater на Linux), а также beta.yml /
+#      beta-linux.yml / beta-mac.yml / latest-mac.yml, если сборка
+#      их произвела (сегодня не производит — подписываются только
+#      существующие файлы). Приватный ключ — ТОЛЬКО секрет репозитория
+#      BLITZ_CHANNEL_SIGNING_KEY; секрет не настроен — шаг пропускается
+#      с WARNING, сборка НЕ падает (подписи появятся, когда владелец
+#      добавит секрет). Все .sig публикуются в main вместе с yml
+#      (job publish-channel). Без latest-linux.yml.sig приложение
+#      2.2.6+ на Linux блокирует OTA fail-closed — подписывать только
+#      latest.yml НЕДОСТАТОЧНО (дыра найдена глубоким анализом 11.12.2026).
 #   6) GitHub Release с ассетами (installer + .blockmap);
 #   7) проверка: скачанный ассет релиза сверяется по sha512 с latest.yml;
 #   8) job verify-release: latest.yml содержит ПОЛНЫЙ URL ассета (урок
-#      2.1.15), files[].url открывается (HEAD 200), скачанный по нему
-#      установщик совпадает по sha512 (src/tools/verify-release-channel.js);
+#      2.1.15); если релиз ОПУБЛИКОВАН — files[].url открывается (HEAD 200),
+#      скачанный по нему установщик совпадает по sha512
+#      (src/tools/verify-release-channel.js). Если релиз ещё ЧЕРНОВИК —
+#      verify-release ПАДАЕТ СРАЗУ (fail fast, P1 #1, 11.12.2026): PASS
+#      на черновике был тупиком — wait-smoke после этого 20 минут ждал
+#      события release:published, которое для черновика не наступит
+#      никогда. Оператор публикует черновик в GitHub UI и перезапускает
+#      workflow; автоматическая публикация черновика из CI НЕ делается
+#      намеренно — это решение владельца (альтернатива: шаг
+#      `gh release edit "$TAG" --draft=false` в build-release после
+#      успешной проверки локального артефакта — только с явного
+#      разрешения владельца, т.к. публикация необратимо открывает
+#      релиз пользователям до зелёного smoke test).
+#      Единственный источник правды — src/tools/verify-release-channel.js;
+#      старый дубликат tools/verify-release-channel.js УДАЛЁН 11.12.2026
+#      (P1 #4: ничто на него не ссылалось, он давал ложный 404 на черновике).
 #   9) job wait-smoke: ждёт windows-smoke-test.yml, запущенный событием
-#      release:published, и требует его зелёного завершения;
+#      release:published ИЛИ ручным workflow_dispatch, и требует его
+#      зелёного завершения; берётся СВЕЖЕЙШИЙ прогон по created_at
+#      (runs[0] ломался при повторных прогонах — видел старый прогон).
+#      P1 #2 (11.12.2026): дополнительно проверяется, что созданный
+#      smoke-прогон НОВЕЕ, чем последнее обновление ассетов релиза
+#      (created_at прогона > max(updated_at ассетов) через GitHub API):
+#      при перезаливке ассетов `gh release upload --clobber` без нового
+#      события release старый зелёный прогон тестировал СТАРЫЕ ассеты
+#      и больше не засчитывается — wait-smoke ждёт свежего прогона
+#      до таймаута. Альтернатива (ручная): после любой перезаливки
+#      ассетов запустить windows-smoke-test.yml через workflow_dispatch
+#      до перезапуска этого workflow.
 #   10) ТОЛЬКО ПОСЛЕ зелёного smoke test — job publish-channel коммитит
-#       latest.yml (+ копия latest-linux.yml) в main. Если verify-release
-#       или smoke test красный — канал НЕ обновляется, а job
-#       mark-prerelease помечает релиз pre-release.
+#       latest.yml, latest-linux.yml и все .sig подписанных канальных
+#       файлов (latest.yml.sig, latest-linux.yml.sig, beta*.sig —
+#       если есть) в main. Если verify-release или smoke test красный — канал НЕ
+#       обновляется, а job mark-prerelease помечает релиз pre-release.
+#       P1 #3 (11.12.2026): mark-prerelease срабатывает также при падении
+#       build-release ПОСЛЕ создания релиза (например, шаг проверки sha512)
+#       и при падении publish-channel (например, гонка git push) — раньше
+#       в этих случаях опубликованный релиз оставался помеченным Latest
+#       без пометки. Защита от несуществующего релиза: в самом шаге
+#       `gh release view "$TAG" || exit 0` (нет релиза — нечего помечать).
 #   Порядок намеренно такой: до шага 10 ни один пользователь не получит
 #   новую версию через OTA (electron-updater читает только latest.yml
 #   в main), даже если релиз уже опубликован на GitHub.
 #
-# GATE (план QA §5.2): job gate ПЕРВЫМ проверяет, что test.yml
-# позеленел на том же коммите (тег указывает на коммит, запушенный
-# в main; test.yml запускается и на push тега v*). Пока gate красный —
-# сборка не начинается вообще. Дополнительно рекомендуется включить
-# branch protection на main с обязательным статусом test.yml.
+# GATE (план QA §5.2): job gate ПЕРВЫМ проверяет, что test.yml И
+# security-workflows (security.yml, gitleaks.yml, semgrep.yml)
+# позеленели на том же коммите (тег указывает на коммит,
+# запушенный в main; все запускаются и на push тега v*). Пока gate
+# красный — сборка не начинается вообще. Опрос — до 15 минут, общий
+# бюджет на все workflows, а не на каждый: гейт никогда не ждёт вечно.
+# P2 (b) (11.12.2026, честно): security-extra.yml в гейт НЕ входит —
+# он намеренно НЕ блокирующий, а информационный: все его содержательные
+# шаги стоят на continue-on-error (решение 10 Dec 2026: единственный
+# HIGH — node-tar, фикс требует breaking tar 8, который ломает сборку;
+# см. комментарий в самом security-extra.yml). Включать в гейт workflow,
+# который зеленеет всегда, — значит делать вид, что он что-то проверяет.
+# security-extra по-прежнему запускается на тегах и виден в Actions;
+# вернуть его в гейт можно только когда его шаги станут строгими.
+# C6: conclusion=cancelled — НЕ автоматический запрет: свежий прогон
+# мог быть вытеснен более новым (concurrency cancel-in-progress);
+# gate ждёт до 5 минут появления преемника на том же SHA и только
+# потом, без преемника, запрещает релиз с явным сообщением.
+# Дополнительно рекомендуется включить branch protection на main
+# с обязательным статусом test.yml.
 #
 # Запуск: создать тег vX.Y.Z (или Actions -> Run workflow -> tag).
 # Ручной перезапуск того же тега безопасен: существующий релиз не
@@ -61,6 +121,11 @@ on:
         description: 'Тег для сборки (например v2.2.4). Должен уже существовать.'
         required: true
         type: string
+      allow_rollback:
+        description: 'R-OTA-03: разрешить публикацию latest.yml с версией НИЖЕ текущей в канале (только для аварийного отката по docs/ROLLBACK.md). По умолчанию — запрещено, guard в publish-channel падает.'
+        required: false
+        default: false
+        type: boolean
 
 permissions:
   contents: write # Release + коммит latest.yml в main
@@ -70,18 +135,37 @@ env:
   CSC_IDENTITY_AUTO_DISCOVERY: 'false' # подписи нет — не искать сертификат
 
 jobs:
-  # GATE (QA §5.2): релиз невозможен при красных тестах.
-  # Опрашивает API Actions до 15 минут: ждёт завершённого прогона
-  # test.yml на том же коммите (sha тега) и требует conclusion=success.
+  # GATE (QA §5.2): релиз невозможен при красных тестах/проверках.
+  # Опрашивает API Actions до 15 минут ОБЩИМ бюджетом на все workflows:
+  # ждёт завершённых прогонов test.yml, security.yml, gitleaks.yml
+  # и semgrep.yml на том же коммите (sha тега) и требует
+  # conclusion=success у каждого. security-extra.yml в гейт НЕ входит
+  # (P2 (b): он информационный — все шаги continue-on-error).
+  # Гейт никогда не ждёт вечно: по истечении 15 минут — явная ошибка
+  # со списком незавершённых workflows.
+  # P2 (a): timeout-minutes 25, а не 20 — цикл: 30 попыток x 30 с сна =
+  # 15 минут чистого ожидания, ПЛЮС overhead API (4 workflows x
+  # gh api + jq на каждой попытке, ~5–15 с/попытку): при 20 минутах
+  # раннер мог быть убит раньше, чем шаг успел напечатать итоговую
+  # ошибку. 25 минут дают запасу overhead, а цикл по-прежнему
+  # ограничен 30 попытками и сам печатает ошибку по таймауту.
   # Случаи провала:
-  #   - test.yml красный/отменён на этом коммите -> релиз не выходит,
-  #     чините тесты и переставляйте тег;
+  #   - любой из workflows красный на этом коммите -> релиз не выходит,
+  #     чините workflow и переставляйте тег;
   #   - прогона нет вообще (тег поставлен на коммит, который не проходил
-  #     через main / test.yml ещё не закоммичен) -> тоже провал: сначала
-  #     запушьте коммит в main и дождитесь зелёного test.yml.
+  #     через main / workflow ещё не запустился) -> тоже провал: сначала
+  #     запушьте коммит в main и дождитесь зелёных прогонов.
+  #   - C6: conclusion=cancelled — НЕ автоматический запрет. Свежий прогон
+  #     мог быть вытеснен более новым (test.yml: concurrency
+  #     cancel-in-progress): gate ждёт до 5 минут появления преемника
+  #     на том же SHA. Преемник появился — ждём уже его; не появился —
+  #     провал с явным сообщением (отмена вручную или тег переставлен
+  #     на другой коммит — перезапустите workflow на этом коммите).
+  #   Всегда берётся СВЕЖЕЙШИЙ прогон по created_at: старый отменённый
+  #   прогон не должен блокировать релиз, если есть более новый.
   gate:
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    timeout-minutes: 25
     steps:
       - name: Derive tag + commit
         env:
@@ -91,7 +175,7 @@ jobs:
           echo "tag=$TAG" >> "$GITHUB_OUTPUT"
           echo "Тег: $TAG"
 
-      - name: Wait for green test.yml on this commit
+      - name: Wait for green CI on this commit (test + security)
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
@@ -99,27 +183,78 @@ jobs:
           SHA="$(git ls-remote https://github.com/${{ github.repository }}.git "refs/tags/$TAG" | awk '{print $1}')"
           [ -n "$SHA" ] || { echo "::error::тег $TAG не найден в репозитории"; exit 1; }
           echo "Коммит тега $TAG: $SHA"
-          echo "Жду завершения test.yml на $SHA (до 15 мин)..."
+          echo "Жду зелёных прогонов на $SHA (до 15 мин): test.yml, security.yml, gitleaks.yml, semgrep.yml (security-extra.yml — информационный, в гейт не входит, P2 (b))"
+          WORKFLOWS="test.yml security.yml gitleaks.yml semgrep.yml"
+          DONE=""
+          # C6: cancelled — не всегда провал (см. комментарий job gate).
+          # Файл /tmp/blitz-gate/cancelled-<workflow> хранит ID прогона
+          # и номер попытки, когда отмена замечена впервые; преемника
+          # нет 5 мин — провал. ID прогона обязателен (C3 P2, паттерн
+          # wait-smoke): без него отменённый прогон B, пришедший на
+          # смену отменённому A между двумя опросами, унаследовал бы
+          # таймер A и мог провалить релиз раньше 5 минут.
+          mkdir -p /tmp/blitz-gate
           for i in $(seq 1 30); do
-            RUN="$(gh api "repos/${{ github.repository }}/actions/workflows/test.yml/runs?head_sha=$SHA&per_page=5" --jq '.workflow_runs[0] // empty')"
-            if [ -z "$RUN" ]; then
-              echo "попытка $i/30: прогона test.yml на $SHA пока нет, жду 30 с..."
-            else
+            PENDING=""
+            for WF in $WORKFLOWS; do
+              case " $DONE " in *" $WF "*) continue;; esac
+              # Свежайший прогон по created_at (API по умолчанию тоже
+              # отдаёт новые первыми, но явная сортировка надёжнее runs[0]).
+              # || true: сбой самого API — не мгновенный крах шага, а
+              # «прогона пока нет» до общего таймаута 15 минут.
+              RUN="$(gh api "repos/${{ github.repository }}/actions/workflows/$WF/runs?head_sha=$SHA&per_page=10" --jq '.workflow_runs | sort_by(.created_at) | reverse | .[0] // empty' || true)"
+              if [ -z "$RUN" ]; then
+                PENDING="$PENDING $WF(нет прогона)"
+                continue
+              fi
               STATUS="$(echo "$RUN" | jq -r '.status')"
               CONCLUSION="$(echo "$RUN" | jq -r '.conclusion')"
-              echo "попытка $i/30: test.yml status=$STATUS conclusion=$CONCLUSION (run $(echo "$RUN" | jq -r '.html_url'))"
+              URL="$(echo "$RUN" | jq -r '.html_url')"
+              RUN_ID="$(echo "$RUN" | jq -r '.id')"
+              echo "попытка $i/30: $WF status=$STATUS conclusion=$CONCLUSION ($URL)"
               if [ "$STATUS" = "completed" ]; then
                 if [ "$CONCLUSION" = "success" ]; then
-                  echo "OK: test.yml ЗЕЛЁНЫЙ на $SHA — релиз разрешён"
-                  exit 0
+                  echo "OK: $WF ЗЕЛЁНЫЙ на $SHA"
+                  rm -f "/tmp/blitz-gate/cancelled-$WF"
+                  DONE="$DONE $WF"
+                elif [ "$CONCLUSION" = "cancelled" ]; then
+                  SEEN_FILE="/tmp/blitz-gate/cancelled-$WF"
+                  # C3 P2: таймер привязан к ID прогона — новый
+                  # отменённый прогон (другой run id) сбрасывает
+                  # отсчёт, а не наследует таймер предшественника.
+                  SEEN_ID=""; SEEN_I=""
+                  if [ -f "$SEEN_FILE" ]; then
+                    read -r SEEN_ID SEEN_I < "$SEEN_FILE"
+                  fi
+                  SEEN_I="${SEEN_I:-$i}"
+                  if [ "$SEEN_ID" != "$RUN_ID" ]; then
+                    echo "$RUN_ID $i" > "$SEEN_FILE"
+                    echo "ВНИМАНИЕ: $WF отменён (cancelled, run $RUN_ID) — возможно, вытеснен более свежим прогоном; жду преемника до 5 мин, а не валю релиз сразу (C6)"
+                  elif [ "$((i - SEEN_I))" -ge 10 ]; then
+                    echo "::error::$WF на $SHA завершён как cancelled, и за 5 минут не появилось более свежего прогона. Это НЕ провал тестов: прогон отменили (вручную или вытеснением). Проверьте Actions ($URL): если тег переставили на другой коммит — перезапустите этот workflow; если отмена ручная — перезапустите $WF на этом коммите. Релиз ЗАПРЕЩЁН до зелёного прогона."
+                    exit 1
+                  fi
+                  PENDING="$PENDING $WF(cancelled, жду преемника)"
+                else
+                  echo "::error::$WF на $SHA завершён с conclusion=$CONCLUSION — релиз ЗАПРЕЩЁН. Чините $WF ($URL) и переставляйте тег."
+                  exit 1
                 fi
-                echo "::error::test.yml на $SHA завершён с conclusion=$CONCLUSION — релиз ЗАПРЕЩЁН. Чините тесты и переставляйте тег."
-                exit 1
+              else
+                # Прогон снова в работе (в т.ч. преемник после отмены) —
+                # сбрасываем отсчёт 5-минутной отсрочки для этого workflow.
+                rm -f "/tmp/blitz-gate/cancelled-$WF"
+                PENDING="$PENDING $WF($STATUS)"
               fi
+            done
+            N_DONE="$(echo "$DONE" | wc -w)"
+            if [ "$N_DONE" -eq 4 ]; then
+              echo "OK: все гейт-workflows ЗЕЛЁНЫЕ на $SHA — релиз разрешён"
+              exit 0
             fi
+            echo "попытка $i/30: ещё не готовы:$PENDING — жду 30 с..."
             sleep 30
           done
-          echo "::error::test.yml на $SHA не завершился за 15 минут (или прогона нет: тег на коммите вне main?). Релиз ЗАПРЕЩЁН."
+          echo "::error::За 15 минут не все гейт-workflows позеленели на $SHA (остались:$PENDING). Релиз ЗАПРЕЩЁН. Причины: «нет прогона» — тег стоит на коммите, который не проходил через main, или workflow ещё не запустился (запушьте коммит в main, дождитесь прогонов); «cancelled без преемника» — см. сообщение выше."
           exit 1
 
   build-release:
@@ -248,16 +383,100 @@ jobs:
           test -f "BlitzStats-Setup-$V.exe.blockmap" || { echo "::error::нет .blockmap"; exit 1; }
           cat latest.yml
 
+      # R-OTA-04 (11.12.2026, паттерн KiroCrew): КАЖДЫЙ Setup .exe обязан
+      # иметь рядом .blockmap — без него differential update невозможен,
+      # а electron-updater молча качает полный файл или падает. Проверка
+      # жёсткая (fail-hard): отсутствие blockmap у ЛЮБОГО .exe в рабочей
+      # папке роняет сборку здесь, а не на пользователе. Шаг стоит
+      # ОТДЕЛЬНО от генерации (выше), чтобы его нельзя было «потерять»
+      # при правке шага генерации: генератор может измениться, а
+      # инвариант «exe без blockmap не проходит» — нет.
+      - name: Guard — every Setup exe has a sibling .blockmap (R-OTA-04)
+        run: |
+          MISSING=0
+          for EXE in BlitzStats-Setup-*.exe; do
+            [ -e "$EXE" ] || continue
+            if [ -f "$EXE.blockmap" ]; then
+              echo "OK: $EXE -> $EXE.blockmap ($(stat -c%s "$EXE.blockmap") байт)"
+            else
+              echo "::error::Установщик $EXE без .blockmap — differential update невозможен. Проверьте шаг 'blockmap + latest.yml' (src/tools/make-latest-yml.js)."
+              MISSING=1
+            fi
+          done
+          [ "$MISSING" -eq 0 ] || exit 1
+          echo "OK: все Setup .exe имеют .blockmap"
+
+      - name: Sign channel files (Ed25519, optional)
+        # Подпись OTA-канала (анализ O1 + глубокий анализ 11.12.2026):
+        # src/tools/sign-latest-yml.js пишет <файл>.sig — base64-подпись
+        # Ed25519 от байтов канального yml. Подписывается КАЖДЫЙ
+        # канальный файл, который публикуется, а не только latest.yml:
+        # приложение 2.2.6+ fail-closed запрашивает <yml>.sig именно
+        # того файла, который читает electron-updater (verifyChannelSignature
+        # в src/main.js): на Linux это latest-linux.yml.sig, на бета-канале —
+        # beta.yml.sig / beta-linux.yml.sig. Подпись только latest.yml
+        # оставляла Linux-stable и всех бета-пользователей без OTA.
+        # latest-linux.yml — байт-копия latest.yml (создаётся здесь же,
+        # всегда — не только при подписи); её подпись побайтово равна
+        # подписи latest.yml, но лежит отдельным файлом
+        # latest-linux.yml.sig — так требует приложение.
+        # beta.yml / beta-linux.yml / beta-mac.yml / latest-mac.yml
+        # подписываются, только если сборка их произвела (сегодня —
+        # нет: make-latest-yml.js пишет только latest.yml).
+        # Приватный ключ — ТОЛЬКО секрет репозитория BLITZ_CHANNEL_SIGNING_KEY
+        # (Settings → Secrets and variables → Actions → New repository secret,
+        # значение — PEM приватного ключа Ed25519; сгенерировать:
+        # openssl genpkey -algorithm ed25519 -out channel-signing-key.pem).
+        # Ключ никогда не кладётся в репозиторий и не печатается в лог
+        # (GitHub маскирует секреты; скрипт печатает только публичный ключ).
+        # Секрет пока НЕ настроен — шаг пропускается с явным WARNING,
+        # сборка НЕ падает: подписи появятся в канале, когда владелец
+        # добавит секрет. Публичный ключ пары вшивается в приложение
+        # отдельно (LATEST_YML_PUBLIC_KEY_PEM в src/main.js).
+        env:
+          BLITZ_CHANNEL_SIGNING_KEY: ${{ secrets.BLITZ_CHANNEL_SIGNING_KEY }}
+        run: |
+          # latest-linux.yml — байт-копия latest.yml (её читает updater на Linux);
+          # создаётся всегда, чтобы артефакт был полным и без подписи.
+          cp latest.yml latest-linux.yml
+          if [ -z "$BLITZ_CHANNEL_SIGNING_KEY" ]; then
+            echo "::warning::Секрет BLITZ_CHANNEL_SIGNING_KEY не настроен — канал публикуется БЕЗ подписей Ed25519. Добавьте секрет в Settings → Secrets and variables → Actions (имя BLITZ_CHANNEL_SIGNING_KEY, значение — PEM приватного ключа Ed25519). Сборка продолжается."
+            exit 0
+          fi
+          for YML in latest.yml latest-linux.yml beta.yml beta-linux.yml beta-mac.yml latest-mac.yml; do
+            [ -f "$YML" ] || continue
+            node src/tools/sign-latest-yml.js --latest-yml "$YML" --out "$YML.sig"
+            ls -l "$YML.sig"
+          done
+
       - name: Upload build artefacts (forensics)
         uses: actions/upload-artifact@v4
         if: always()
         with:
           name: blitzstats-${{ steps.ver.outputs.version }}
           retention-days: 14
+          # .sig-файлы есть только если настроен секрет подписи
+          # (шаг выше); beta*.yml / latest-mac.yml — только если
+          # сборка их произвела (сегодня — нет). if-no-files-found: warn —
+          # чтобы отсутствие подписи НЕ роняло загрузку артефактов.
+          # Наличие установщика, blockmap и latest.yml уже жёстко
+          # проверено шагами выше.
+          if-no-files-found: warn
           path: |
             BlitzStats-Setup-${{ steps.ver.outputs.version }}.exe
             BlitzStats-Setup-${{ steps.ver.outputs.version }}.exe.blockmap
             latest.yml
+            latest.yml.sig
+            latest-linux.yml
+            latest-linux.yml.sig
+            beta.yml
+            beta.yml.sig
+            beta-linux.yml
+            beta-linux.yml.sig
+            beta-mac.yml
+            beta-mac.yml.sig
+            latest-mac.yml
+            latest-mac.yml.sig
 
       - name: Create / update GitHub Release
         env:
@@ -300,7 +519,10 @@ jobs:
             echo ""
             echo "- Релиз: https://github.com/Atomscar/blitz-stats-releases/releases/tag/v$V"
             echo "- Установщик: BlitzStats-Setup-$V.exe ($(stat -c%s "BlitzStats-Setup-$V.exe") байт)"
-            echo "- Дальше: verify-release (sha512 + полный URL + HEAD 200) -> wait-smoke (windows-smoke-test.yml) -> только потом publish-channel обновит latest.yml в main"
+            SIGNED=0
+            for SIG in latest.yml.sig latest-linux.yml.sig beta.yml.sig beta-linux.yml.sig beta-mac.yml.sig latest-mac.yml.sig; do if [ -f "$SIG" ]; then echo "- Подпись канала: $SIG создана (Ed25519)"; SIGNED=1; fi; done
+            if [ "$SIGNED" -eq 0 ]; then echo "- Подпись канала: НЕТ (секрет BLITZ_CHANNEL_SIGNING_KEY не настроен — см. warning шага подписи)"; fi
+            echo "- Дальше: verify-release (черновик = FAIL FAST: опубликуйте релиз и перезапустите workflow; опубликованный = HEAD 200 + sha512) -> wait-smoke (windows-smoke-test.yml, свежайший прогон, новее ассетов релиза) -> только потом publish-channel обновит latest.yml в main"
             echo "- Если verify-release или smoke test красный — канал НЕ обновится, релиз будет помечен pre-release"
           } >> "$GITHUB_STEP_SUMMARY"
 
@@ -308,6 +530,20 @@ jobs:
   # latest.yml — ПОЛНЫЙ URL ассета, files[].url открывается (HEAD 200),
   # скачанный установщик совпадает по sha512. Красный результат —
   # канал не обновляется (см. mark-prerelease).
+  # DRAFT-AWARE (урок build #7, 11.12.2026): если релиз ещё ЧЕРНОВИК,
+  # публичный URL вернёт 404 — это НЕ дефект. P1 #1 (fix pass 11.12.2026):
+  # черновик — FAIL FAST, а не PASS по локальному артефакту: прежний PASS
+  # вёл в тупик — wait-smoke 20 минут ждал release:published, которое
+  # для черновика не наступит никогда. Скрипт сверяет локальный
+  # установщик только как диагностику, а затем падает с явным
+  # указанием: опубликуйте черновик в GitHub UI и перезапустите workflow.
+  # АЛЬТЕРНАТИВА (только с явного решения владельца — НЕ внедрена):
+  # автоматическая публикация черновика из CI
+  # (`gh release edit "$TAG" --draft=false`) после успешной локальной
+  # проверки — она необратимо открывает релиз пользователям ДО зелёного
+  # smoke test, поэтому делается только по решению владельца, а не
+  # молча в workflow. Опубликованный релиз проверяется по-прежнему:
+  # HEAD 200 + скачивание + sha512/размер.
   verify-release:
     needs: [build-release]
     runs-on: ubuntu-latest
@@ -333,55 +569,142 @@ jobs:
           name: blitzstats-${{ steps.ver.outputs.version }}
           path: verify-channel
 
-      - name: Verify channel file (full URL + HEAD 200 + sha512)
+      - name: 'Verify channel file (draft = FAIL FAST: publish draft first, then re-run; published = HEAD 200 + sha512)'
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: |
-          node src/tools/verify-release-channel.js --latest-yml "verify-channel/latest.yml" --version "${{ steps.ver.outputs.version }}"
+          node src/tools/verify-release-channel.js --latest-yml "verify-channel/latest.yml" --version "${{ steps.ver.outputs.version }}" --local-installer "verify-channel/BlitzStats-Setup-${{ steps.ver.outputs.version }}.exe"
 
   # Ждёт windows-smoke-test.yml, который автоматически запустился
-  # событием release:published при создании релиза, и требует его
-  # зелёного завершения (до 20 минут). Красный/таймаут — канал не
-  # обновляется, релиз помечается pre-release (job mark-prerelease).
+  # событием release:published при создании релиза (или ручным
+  # workflow_dispatch — ручные перезапуски smoke тоже засчитываются),
+  # и требует его зелёного завершения (до 20 минут). Красный/таймаут —
+  # канал не обновляется, релиз помечается pre-release (job mark-prerelease).
+  # Берётся СВЕЖЕЙШИЙ прогон по created_at среди событий release и
+  # workflow_dispatch (C2): runs[0] с фильтром event=release при
+  # повторном прогоне видел СТАРЫЙ прогон — красный старый блокировал
+  # канал навсегда, зелёный старый пропускал непроверенные ассеты.
+  # P1 #2 (11.12.2026): «свежайший прогон» — ещё не значит «тестировал
+  # ТЕКУЩИЕ ассеты». При повторном прогоне build-release ассеты
+  # перезаливаются `gh release upload --clobber`, а нового события
+  # release и нового прогона smoke при этом НЕТ — старый зелёный
+  # прогон тестировал СТАРЫЕ ассеты. Поэтому зелёный прогон
+  # засчитывается ТОЛЬКО если его created_at НОВЕЕ, чем max(updated_at)
+  # ассетов релиза (GitHub API, releases/tags/<tag>). Устаревший
+  # зелёный прогон НЕ принимается: wait-smoke продолжает ждать
+  # свежего прогона до таймаута (а не падает сразу — оператор может
+  # успеть запустить smoke вручную через workflow_dispatch).
+  # Альтернатива (ручная, для оператора): после любой перезаливки
+  # ассетов запустить windows-smoke-test.yml через workflow_dispatch
+  # и только потом перезапускать этот workflow.
+  # P2 (f): conclusion=cancelled — НЕ мгновенный провал, как в gate
+  # (C6): свежий прогон мог быть вытеснен более новым; ждём до 5 минут
+  # появления преемника на том же SHA, и только без преемника — провал.
   # ВНИМАНИЕ: smoke test теперь тестирует версию из тега релиза, а не
   # из latest.yml (см. патч windows-smoke-test.yml), потому что канал
   # на этот момент ещё указывает на ПРЕДЫДУЩУЮ версию.
   wait-smoke:
     needs: [verify-release]
     runs-on: ubuntu-latest
-    timeout-minutes: 25
+    # C3 P2: timeout-minutes 30, а не 25 — цикл: 40 попыток x 30 с сна =
+    # 20 минут чистого ожидания, ПЛЮС overhead API на каждой попытке
+    # (gh api + jq, а при зелёном прогоне — ещё и releases/tags для
+    # сверки updated_at ассетов): при медленном API суммарное время
+    # могло превысить 25 минут, и раннер был бы убит раньше, чем цикл
+    # успел напечатать итоговую ошибку (тот же класс риска, что C2
+    # исправил для gate, P2 (a)). Срезать число попыток — хуже:
+    # это сократило бы реальный бюджет ожидания медленного, но
+    # здорового smoke-прогона; цикл по-прежнему ограничен 40
+    # попытками и сам печатает ошибку по таймауту.
+    timeout-minutes: 30
     steps:
-      - name: Wait for windows-smoke-test.yml (release event)
+      - name: Wait for windows-smoke-test.yml (release or dispatch event)
         env:
           TAG: ${{ inputs.tag || github.ref_name }}
           GH_TOKEN: ${{ github.token }}
         run: |
           SHA="$(git ls-remote https://github.com/${{ github.repository }}.git "refs/tags/$TAG" | awk '{print $1}')"
           [ -n "$SHA" ] || { echo "::error::тег $TAG не найден"; exit 1; }
-          echo "Жду windows-smoke-test.yml (event=release) на $SHA (до 20 мин)..."
+          echo "Жду windows-smoke-test.yml (event=release или workflow_dispatch) на $SHA (до 20 мин)..."
+          # P2 (f): cancelled — ждём преемника до 5 мин (10 попыток x 30 с),
+          # как в gate (C6). Переменные живут внутри этого же shell-шага.
+          CANCELLED_RUN_ID=""
+          CANCELLED_SEEN_I=""
           for i in $(seq 1 40); do
-            RUN="$(gh api "repos/${{ github.repository }}/actions/workflows/windows-smoke-test.yml/runs?event=release&head_sha=$SHA&per_page=5" --jq '.workflow_runs[0] // empty')"
+            # Свежайший прогон по created_at среди release/dispatch.
+            # || true: сбой API — не мгновенный крах, а «прогона нет»
+            # до общего таймаута 20 минут.
+            RUN="$(gh api "repos/${{ github.repository }}/actions/workflows/windows-smoke-test.yml/runs?head_sha=$SHA&per_page=10" --jq '.workflow_runs | map(select(.event == "release" or .event == "workflow_dispatch")) | sort_by(.created_at) | reverse | .[0] // empty' || true)"
             if [ -z "$RUN" ]; then
               echo "попытка $i/40: прогона smoke test пока нет, жду 30 с..."
             else
               STATUS="$(echo "$RUN" | jq -r '.status')"
               CONCLUSION="$(echo "$RUN" | jq -r '.conclusion')"
-              echo "попытка $i/40: smoke status=$STATUS conclusion=$CONCLUSION (run $(echo "$RUN" | jq -r '.html_url'))"
+              EVENT="$(echo "$RUN" | jq -r '.event')"
+              RUN_ID="$(echo "$RUN" | jq -r '.id')"
+              RUN_CREATED="$(echo "$RUN" | jq -r '.created_at')"
+              echo "попытка $i/40: smoke status=$STATUS conclusion=$CONCLUSION event=$EVENT created_at=$RUN_CREATED (run $(echo "$RUN" | jq -r '.html_url'))"
               if [ "$STATUS" = "completed" ]; then
                 if [ "$CONCLUSION" = "success" ]; then
-                  echo "OK: windows smoke test ЗЕЛЁНЫЙ — канал можно обновлять"
-                  exit 0
+                  # P1 #2: зелёный прогон засчитывается ТОЛЬКО если он
+                  # создан ПОСЛЕ последнего обновления ассетов релиза.
+                  # Иначе это старый прогон, тестировавший старые ассеты
+                  # (перезаливка --clobber без нового события release).
+                  if ASSETS_UPDATED="$(gh api "repos/${{ github.repository }}/releases/tags/$TAG" --jq '[.assets[].updated_at] | max // empty' 2>/dev/null)"; then
+                    if [ -z "$ASSETS_UPDATED" ]; then
+                      echo "::error::у релиза $TAG нет ассетов (GitHub API вернул пустой список) — smoke test не мог проверить установщик. Проверьте релиз: https://github.com/${{ github.repository }}/releases/tag/$TAG"
+                      exit 1
+                    fi
+                    RUN_EPOCH="$(date -d "$RUN_CREATED" +%s 2>/dev/null || echo "")"
+                    ASSET_EPOCH="$(date -d "$ASSETS_UPDATED" +%s 2>/dev/null || echo "")"
+                    if [ -z "$RUN_EPOCH" ] || [ -z "$ASSET_EPOCH" ]; then
+                      echo "::warning::не удалось сравнить метки времени (smoke created_at=$RUN_CREATED, ассеты updated_at=$ASSETS_UPDATED) — из осторожности НЕ принимаю этот прогон, жду свежего"
+                    elif [ "$RUN_EPOCH" -gt "$ASSET_EPOCH" ]; then
+                      echo "OK: windows smoke test ЗЕЛЁНЫЙ и свежее ассетов релиза (smoke $RUN_CREATED > ассеты $ASSETS_UPDATED) — канал можно обновлять"
+                      exit 0
+                    else
+                      echo "попытка $i/40: зелёный прогон УСТАРЕЛ — создан $RUN_CREATED, а ассеты релиза обновлены позже ($ASSETS_UPDATED): он тестировал СТАРЫЕ ассеты. Жду свежего прогона (запустите windows-smoke-test.yml через workflow_dispatch, если ещё не запущен)..."
+                    fi
+                  else
+                    echo "::warning::GitHub API не отдал updated_at ассетов релиза $TAG (сбой API) — из осторожности НЕ принимаю этот прогон, жду и попробую снова"
+                  fi
+                elif [ "$CONCLUSION" = "cancelled" ]; then
+                  # P2 (f), как C6 в gate: отмена — не мгновенный провал.
+                  if [ "$CANCELLED_RUN_ID" != "$RUN_ID" ]; then
+                    CANCELLED_RUN_ID="$RUN_ID"
+                    CANCELLED_SEEN_I="$i"
+                    echo "ВНИМАНИЕ: smoke test отменён (cancelled) — возможно, вытеснен более свежим прогоном; жду преемника до 5 мин, а не валю релиз сразу (C6)"
+                  elif [ "$((i - CANCELLED_SEEN_I))" -ge 10 ]; then
+                    echo "::error::windows smoke test завершён как cancelled, и за 5 минут не появилось более свежего прогона. Это НЕ провал тестов: прогон отменили (вручную или вытеснением). Проверьте Actions и перезапустите windows-smoke-test.yml (workflow_dispatch) на этом теге. Канал НЕ обновляется, релиз будет помечен pre-release."
+                    exit 1
+                  else
+                    echo "попытка $i/40: smoke cancelled, жду преемника..."
+                  fi
+                else
+                  echo "::error::windows smoke test завершён с conclusion=$CONCLUSION — канал НЕ обновляется, релиз будет помечен pre-release"
+                  exit 1
                 fi
-                echo "::error::windows smoke test завершён с conclusion=$CONCLUSION — канал НЕ обновляется, релиз будет помечен pre-release"
-                exit 1
+              else
+                # Прогон снова в работе (в т.ч. преемник после отмены) —
+                # сбрасываем отсчёт 5-минутной отсрочки для cancelled.
+                CANCELLED_RUN_ID=""
+                CANCELLED_SEEN_I=""
               fi
             fi
             sleep 30
           done
-          echo "::error::windows smoke test не завершился за 20 минут — канал НЕ обновляется"
+          echo "::error::windows smoke test не завершился за 20 минут — канал НЕ обновляется. Возможные причины: прогон так и не запустился; единственный зелёный прогон УСТАРЕЛ (ассеты перезалиты --clobber после него — запустите windows-smoke-test.yml через workflow_dispatch и перезапустите этот workflow); прогон отменён без преемника."
           exit 1
 
-  # ТОЛЬКО ПОСЛЕ зелёных verify-release и smoke test: коммит latest.yml
-  # (+ копия latest-linux.yml) в main. До этого шага electron-updater
-  # ни у кого не видит новую версию.
+  # ТОЛЬКО ПОСЛЕ зелёных verify-release и smoke test: коммит latest.yml,
+  # latest-linux.yml и всех .sig подписанных канальных файлов
+  # (latest.yml.sig, latest-linux.yml.sig, beta*.sig — если есть)
+  # в main. До этого шага electron-updater ни у кого не видит новую версию.
+  # Если подписи в артефактах нет (секрет BLITZ_CHANNEL_SIGNING_KEY
+  # не настроен), а в main лежит СТАРАЯ .sig — она УДАЛЯЕТСЯ для
+  # КАЖДОГО канального файла: подпись от предыдущей версии рядом с
+  # новым yml хуже, чем её отсутствие (приложение с проверкой
+  # отвергло бы канал целиком).
   publish-channel:
     needs: [wait-smoke]
     runs-on: ubuntu-latest
@@ -405,6 +728,66 @@ jobs:
           name: blitzstats-${{ steps.ver.outputs.version }}
           path: channel-artifact
 
+      # R-OTA-03 (11.12.2026): архив предыдущего канала + guard против
+      # даунгрейда версии. Порядок намеренный: сначала архив и проверка,
+      # и только потом коммит нового latest.yml.
+      #   1) Текущий latest.yml из main (если есть) копируется в
+      #      channel-archive/latest-<старая версия>.yml — это источник
+      #      для аварийного отката (см. docs/ROLLBACK.md). Архив
+      #      коммитится вместе с новым каналом, в том же коммите.
+      #   2) Guard: новая версия НИЖЕ текущей в канале — job ПАДАЕТ,
+      #      канал не публикуется. Обход — только явный флаг
+      #      workflow_dispatch allow_rollback=true (аварийный откат
+      #      по runbook). Для запусков по тегу флаг всегда false.
+      #      Сравнение — числовое по компонентам semver, а не
+      #      лексикографическое ("2.2.10" > "2.2.9" численно).
+      - name: Archive previous channel + guard against version downgrade (R-OTA-03)
+        env:
+          ALLOW_ROLLBACK: ${{ inputs.allow_rollback || false }}
+        run: |
+          V="${{ steps.ver.outputs.version }}"
+          NEW_YML="channel-artifact/latest.yml"
+          test -f "$NEW_YML" || { echo "::error::нет $NEW_YML — нечего публиковать"; exit 1; }
+          NEW_V="$(grep -m1 '^version:' "$NEW_YML" | awk '{print $2}')"
+          [ "$NEW_V" = "$V" ] || { echo "::error::версия в $NEW_YML ($NEW_V) не совпадает с версией тега ($V)"; exit 1; }
+          if [ -f latest.yml ]; then
+            OLD_V="$(grep -m1 '^version:' latest.yml | awk '{print $2}')"
+            if [ -n "$OLD_V" ] && [ "$OLD_V" != "$NEW_V" ]; then
+              mkdir -p channel-archive
+              cp latest.yml "channel-archive/latest-$OLD_V.yml"
+              echo "Архив: предыдущий канал $OLD_V -> channel-archive/latest-$OLD_V.yml"
+              git add "channel-archive/latest-$OLD_V.yml"
+            fi
+            # Guard: сравнение версий численно по компонентам.
+            # Пустая OLD_V (latest.yml без строки version:) — сравнение
+            # невозможно: предупреждаем и пропускаем guard, а не падаем
+            # на NaN; такой latest.yml — уже битый канал, чинить вручную.
+            if [ -z "$OLD_V" ]; then
+              echo "::warning::В текущем latest.yml нет строки version: — guard R-OTA-03 не может сравнить версии. Проверьте канал в main вручную."
+            else
+            node -e "
+              const cmp = (a, b) => {
+                const pa = a.split('.').map(Number), pb = b.split('.').map(Number);
+                for (let i = 0; i < 3; i++) { if (pa[i] !== pb[i]) return pa[i] - pb[i]; }
+                return 0;
+              };
+              const oldV = process.argv[1], newV = process.argv[2], allow = process.argv[3] === 'true';
+              if (cmp(newV, oldV) < 0) {
+                if (allow) {
+                  console.log('WARNING: публикация канала с ПОНИЖЕНИЕМ версии ' + oldV + ' -> ' + newV + ' (allow_rollback=true, аварийный откат по docs/ROLLBACK.md)');
+                } else {
+                  console.error('::error::Отказ: новая версия канала ' + newV + ' НИЖЕ текущей ' + oldV + '. Версии никогда не понижаются (fix-forward, см. docs/ROLLBACK.md). Для аварийного отката запустите workflow вручную с allow_rollback=true.');
+                  process.exit(1);
+                }
+              } else {
+                console.log('OK: версия канала ' + oldV + ' -> ' + newV + ' (не ниже текущей)');
+              }
+            " "$OLD_V" "$NEW_V" "$ALLOW_ROLLBACK"
+            fi
+          else
+            echo "В main нет latest.yml — это первая публикация канала, guard нечего сравнивать"
+          fi
+
       - name: Commit latest.yml to main (update channel)
         env:
           TAG: ${{ inputs.tag || github.ref_name }}
@@ -416,8 +799,45 @@ jobs:
           # кладём поверх версии из main (канал не указывал в пустоту,
           # потому что релиз уже существует — см. шаги выше).
           cp "channel-artifact/latest.yml" latest.yml
-          cp latest.yml latest-linux.yml
+          # latest-linux.yml — из артефакта, если сборка его произвела
+          # (и подписала); иначе копия latest.yml, как раньше.
+          # Байты в обоих случаях идентичны.
+          if [ -f "channel-artifact/latest-linux.yml" ]; then
+            cp "channel-artifact/latest-linux.yml" latest-linux.yml
+          else
+            cp latest.yml latest-linux.yml
+          fi
           git add latest.yml latest-linux.yml
+          # Остальные канальные файлы (бета/мак) — только если сборка
+          # их произвела (сегодня их нет): публикуются вместе с подписями.
+          for YML in beta.yml beta-linux.yml beta-mac.yml latest-mac.yml; do
+            if [ -f "channel-artifact/$YML" ]; then
+              cp "channel-artifact/$YML" "$YML"
+              git add "$YML"
+              echo "Канальный файл $YML тоже публикуется"
+            fi
+          done
+          # Подписи: для КАЖДОГО канального файла — свой .sig рядом.
+          # Новая .sig в артефакте — публикуется; новой нет, а в main
+          # лежит старая — удаляется (подпись от прошлой версии рядом
+          # с новым yml хуже отсутствия: приложение 2.2.6+ fail-closed
+          # отвергло бы канал целиком — на Linux это latest-linux.yml.sig,
+          # на бета-канале — beta*.sig).
+          SIGNED=0
+          for YML in latest.yml latest-linux.yml beta.yml beta-linux.yml beta-mac.yml latest-mac.yml; do
+            if [ -f "channel-artifact/$YML.sig" ]; then
+              cp "channel-artifact/$YML.sig" "$YML.sig"
+              git add "$YML.sig"
+              echo "Подпись канала $YML.sig тоже публикуется"
+              SIGNED=1
+            elif git ls-files --error-unmatch "$YML.sig" >/dev/null 2>&1; then
+              echo "::warning::Новой подписи $YML.sig нет, а в main лежит старая — удаляю её, чтобы подпись от прошлой версии не сопровождала новый $YML"
+              git rm -q "$YML.sig"
+            fi
+          done
+          if [ "$SIGNED" -eq 0 ]; then
+            echo "Подписей канала нет (секрет BLITZ_CHANNEL_SIGNING_KEY не настроен) — публикуются только yml-файлы"
+          fi
           if git diff --cached --quiet; then
             echo "latest.yml не изменился — коммитить нечего (повторный прогон)"
           else
@@ -428,28 +848,65 @@ jobs:
             echo "## Канал OTA обновлён до $V"
             echo ""
             echo "- latest.yml в main: version $V, files[].url — полный URL ассета"
+            echo "- Канальные файлы: latest.yml, latest-linux.yml"
+            for SIG in latest.yml.sig latest-linux.yml.sig beta.yml.sig beta-linux.yml.sig beta-mac.yml.sig latest-mac.yml.sig; do if [ -f "$SIG" ]; then echo "- Подпись: $SIG"; fi; done
             echo "- Релиз: https://github.com/Atomscar/blitz-stats-releases/releases/tag/v$V"
           } >> "$GITHUB_STEP_SUMMARY"
 
   # Если verify-release или smoke test красный — канал НЕ обновлён
   # (publish-channel не запустился), а релиз помечается pre-release,
   # чтобы никто не поставил сырую версию вручную с GitHub.
+  # P1 #3 (11.12.2026): покрытие расширено — job срабатывает также при
+  # падении build-release ПОСЛЕ `gh release create` (например, шаг
+  # проверки sha512 после создания релиза) и при падении publish-channel
+  # (например, гонка git push в main): раньше в этих случаях
+  # опубликованный релиз оставался помеченным Latest без пометки.
+  # needs включает все четыре job'а; if: always() — чтобы job не
+  # пропускался из-за failed/skipped needs. Защита: если релиз ещё
+  # не создан (build-release упал ДО `gh release create`), `gh release
+  # view` падает — тогда `|| exit 0`: нечего помечать, это не ошибка.
   mark-prerelease:
-    needs: [verify-release, wait-smoke]
-    if: always() && (needs.verify-release.result == 'failure' || needs.wait-smoke.result == 'failure')
+    needs: [build-release, verify-release, wait-smoke, publish-channel]
+    if: always() && (needs.build-release.result == 'failure' || needs.build-release.result == 'cancelled' || needs.verify-release.result == 'failure' || needs.verify-release.result == 'cancelled' || needs.wait-smoke.result == 'failure' || needs.wait-smoke.result == 'cancelled' || needs.publish-channel.result == 'failure' || needs.publish-channel.result == 'cancelled')
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
+      # B30 (11.12.2026): checkout ОБЯЗАТЕЛЕН — без него `gh release edit`
+      # не знает, в каком репозитории работать, и падает
+      # «fatal: not a git repository» (так было в сборках #7 и #8:
+      # битый релиз 2.2.5 остался помеченным Latest, помечать
+      # pre-release пришлось вручную). gh определяет репозиторий
+      # по git remote из checkout.
+      - uses: actions/checkout@v4
+
       - name: Mark release as pre-release
         env:
           TAG: ${{ inputs.tag || github.ref_name }}
           GH_TOKEN: ${{ github.token }}
         run: |
+          # P1 #3: нет релиза — нечего помечать (build-release упал до
+          # его создания). Это нормальный исход, а не ошибка job'а.
+          # C3 P2: `gh release view` падает и по другим причинам
+          # (сбой API, просроченный токен) — их НЕЛЬЗЯ молча глотать
+          # `|| exit 0`, иначе job зеленеет, а битый релиз остаётся
+          # помеченным Latest. Различаем: 404 / not found — релиза
+          # нет, выходим 0; любая другая ошибка — падаем громко.
+          if ! gh release view "$TAG" >/dev/null 2>gh-view.err; then
+            if grep -qiE '404|not found' gh-view.err; then
+              echo "Релиз $TAG ещё не создан — нечего помечать, это не ошибка"
+              rm -f gh-view.err
+              exit 0
+            fi
+            echo "::error::gh release view $TAG упал НЕ из-за отсутствия релиза — не могу проверить, есть ли релиз, и помечать pre-release вслепую нельзя. Причина ниже; чините API/токен и перезапустите workflow."
+            cat gh-view.err
+            exit 1
+          fi
+          echo "Результаты jobs: build-release=${{ needs.build-release.result }} verify-release=${{ needs.verify-release.result }} wait-smoke=${{ needs.wait-smoke.result }} publish-channel=${{ needs.publish-channel.result }}"
           gh release edit "$TAG" --prerelease
-          echo "::warning::Релиз $TAG помечен pre-release: проверка канала или windows smoke test провалилась. Канал latest.yml НЕ обновлён (осталась предыдущая версия). Чините причину и переставляйте тег."
+          echo "::warning::Релиз $TAG помечен pre-release: проверка канала, windows smoke test, сборка после создания релиза или публикация канала провалилась (см. результаты jobs выше). Канал latest.yml мог НЕ обновиться: если упал ДО push — осталась предыдущая версия, если ПОСЛЕ — проверьте latest.yml в main вручную. Чините причину и переставляйте тег."
           {
             echo "## Релиз $TAG помечен pre-release"
             echo ""
-            echo "- Причина: verify-release или windows-smoke-test.yml красный (см. jobs выше)"
-            echo "- Канал latest.yml НЕ обновлён — пользователи остаются на предыдущей версии"
+            echo "- Причина: build-release=${{ needs.build-release.result }}, verify-release=${{ needs.verify-release.result }}, wait-smoke=${{ needs.wait-smoke.result }}, publish-channel=${{ needs.publish-channel.result }} (см. jobs выше)"
+            echo "- Канал latest.yml мог НЕ обновиться — если publish-channel упал ДО push, пользователи остаются на предыдущей версии; если ПОСЛЕ — проверьте latest.yml в main вручную"
           } >> "$GITHUB_STEP_SUMMARY"
