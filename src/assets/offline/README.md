@@ -4,8 +4,8 @@
 данные танков/эталонов и фоны тем. Всё скачано 10 Dec 2026 из открытых
 источников, проверено (`file`, размер, код ответа источника; фоны —
 сверка MD5 с API Poly Haven). Пустых файлов нет, дублей нет.
-Полная опись с SHA-256 — `manifest.json` (932 файла, 169 400 354 байт
-= 161,6 МиБ = 169,4 МБ).
+Полная опись с SHA-256 — `manifest.json` (932 файла, 18 723 813 байт
+= 17,86 МиБ (= 18,7 МБ)).
 
 ## Состав
 
@@ -16,7 +16,7 @@
 | `achievements/wikia/` | 65 | ~1,2 МБ | Фолбэк-иконки из вики Blitz (static.wikia.nocookie.net/wot-blitz5232) — те же 65 URL, что уже прописаны в `ACH_IMG_FALLBACK` в main.js. Файлы переименованы в `.webp`: вики отдаёт WebP несмотря на `.png` в URL. Включает `camper.webp` (Снайпер) и `markOfMastery*.webp` (Мастер, I/II/III степень) — на статике WG их нет (404). |
 | `flags/` | 9 | 4 788 Б | Круглые флаги наций с `api.blitzkit.app/flags/circle/<нация>.webp`: ussr, germany, usa, france, uk, china, japan, european, other. |
 | `data/` | 4 | 1 279 507 Б | `tanks.json` (742 танка: id, имя, уровень, нация, класс — из `FALLBACK_TANKS` в main.js), `tanks.pb` (BlitzKit definitions, 896 576 Б), `averages.pb` (BlitzKit expected values, 210 631 Б), `averages.json` (расшифрованные эталоны, 713 танков, копия из веб-репо). |
-| `backgrounds/` | 16 | 161 168 613 Б (153,7 МиБ) | Фоны тем 4096×4096 JPG, Poly Haven (CC0): metal_plate, rusty_metal, green_metal_rust, corrugated_iron, rusty_corrugated_iron, metal_grate_rusty, brown_mud_02, burned_ground_01, dry_ground_rocks, rocky_terrain, asphalt_01, cracked_concrete, snow_02, sand_01, road_damaged, dark_rock. |
+| `backgrounds/` | 16 | 10 492 072 Б (10,01 МиБ) | Фоны тем 1920×1920 JPG (downscale 11 Dec 2026, D-R2; оригиналы 4096×4096 — в архиве `~/workspace/blitz-stats-media-originals-4k-2026-12-11/`), Poly Haven (CC0): metal_plate, rusty_metal, green_metal_rust, corrugated_iron, rusty_corrugated_iron, metal_grate_rusty, brown_mud_02, burned_ground_01, dry_ground_rocks, rocky_terrain, asphalt_01, cracked_concrete, snow_02, sand_01, road_damaged, dark_rock. |
 
 ## Что НЕ вошло и почему
 
@@ -40,8 +40,8 @@
   ~1 МБ звуков для размера установщика нет. Если координатор решит,
   что файловые звуки нужны, — скачать zip вручную с
   https://kenney.nl/assets/ui-audio и положить в `sounds/`.
-- **Фоны 8K** — не брали: 4K уже в 3,5 раза шире окна приложения
-  (1180×780); 8K — тот же файл в 3 раза тяжелее без видимой пользы.
+- **Фоны 8K** — не брали: файлы 1920px уже в ~1,6 раза шире окна приложения
+  (1180×780); 8K — тот же файл в разы тяжелее без видимой пользы.
 - **small-иконки танков, карты, 3D-модели** — не используются
   приложением сейчас; не тащить ради объёма.
 

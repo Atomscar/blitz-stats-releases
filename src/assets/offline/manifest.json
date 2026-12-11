@@ -1,10 +1,10 @@
 {
  "name": "Blitz Stats offline assets",
- "version": "2.2.5",
- "generatedAt": "2026-12-10T15:35:00+01:00",
+ "version": "2.2.6",
+ "generatedAt": "2026-12-11T02:10:00+00:00",
  "totalFiles": 932,
- "totalBytes": 169400354,
- "totalMiB": 161.6,
+ "totalBytes": 18723813,
+ "totalMiB": 17.86,
  "groups": {
   "achievements": {
    "files": 161,
@@ -13,8 +13,8 @@
   },
   "backgrounds": {
    "files": 16,
-   "bytes": 161168613,
-   "MiB": 153.7
+   "bytes": 10492072,
+   "MiB": 10.01
   },
   "data": {
    "files": 4,
@@ -840,83 +840,83 @@
   },
   {
    "path": "backgrounds/asphalt_01_4k.jpg",
-   "bytes": 12674373,
-   "sha256": "802216690827192e5418ce194622f671f08c476ea48856cadb88804f7d83e42f"
+   "bytes": 576042,
+   "sha256": "9d9eceb54be24154b62f5f917cd295ff58fb76e844f13e98bd4a914bf61bbfea"
   },
   {
    "path": "backgrounds/brown_mud_02_4k.jpg",
-   "bytes": 8266671,
-   "sha256": "9477cb889f26c131c411a771cf057319738f857c6b7288747430122779106da5"
+   "bytes": 814597,
+   "sha256": "fd94ba8b198340119c2f80ab678b42432d79bbb1a7d14859f7acdc1973665834"
   },
   {
    "path": "backgrounds/burned_ground_01_4k.jpg",
-   "bytes": 14267581,
-   "sha256": "d5cde28f8a7ad34ab3dcea8dc0f4ed836c16688e96c40695c760dfb052b46e89"
+   "bytes": 1412120,
+   "sha256": "044c1069941afe7b5c5d3d4a1967b625283a81a6a969b2b81f85af380636e59e"
   },
   {
    "path": "backgrounds/corrugated_iron_4k.jpg",
-   "bytes": 8533000,
-   "sha256": "b8dca8b8e47765e76cca42a4b5d46f3132f447a974eec011e2c377e63f6da963"
+   "bytes": 535823,
+   "sha256": "82ccd733d5c36da5a9825efeaa7f4dac29074187379dd5322ce4da66f1ca6581"
   },
   {
    "path": "backgrounds/cracked_concrete_4k.jpg",
-   "bytes": 13204346,
-   "sha256": "dcd6130e5d467b7d92f05b4e57a98d7e815e8c82e5d4d34d3100bb204a261507"
+   "bytes": 706297,
+   "sha256": "645c7d23dc2839445c86a27fdfc0bc9baa802e4ee95565c9330b623c1119703a"
   },
   {
    "path": "backgrounds/dark_rock_4k.jpg",
-   "bytes": 8451552,
-   "sha256": "abbda0b032a08d1f551a9cca61be38ba2f19d34d77487408710cd6664ca58174"
+   "bytes": 315919,
+   "sha256": "c248064664847661570a5df1c9161922b613a7bcfd906f566287404511ae28e0"
   },
   {
    "path": "backgrounds/dry_ground_rocks_4k.jpg",
-   "bytes": 13984328,
-   "sha256": "7ccce8cb4c88df6762e9059295f4895a6f55d089ebefb518a077deae30afe2d5"
+   "bytes": 1269186,
+   "sha256": "2122145fcc8e31f5edc15f033add6b251ae51222bf00da53e0490e72ebe2dfb2"
   },
   {
    "path": "backgrounds/green_metal_rust_4k.jpg",
-   "bytes": 3160711,
-   "sha256": "80eb6161c146e2d440bcda84cb2949458580498680955474298d5ddf0d85bbbd"
+   "bytes": 193407,
+   "sha256": "0cb1905ddb2d9f80197317bec3e4e9bb1481f127d78da47b02b744b68c0fa7a5"
   },
   {
    "path": "backgrounds/metal_grate_rusty_4k.jpg",
-   "bytes": 13965915,
-   "sha256": "349cd904a370661570f493f7d6519e8a9b4d3d4b1a9921f9a7b419c75d32ae69"
+   "bytes": 732680,
+   "sha256": "49b1be2b4633be2d1192bd2198814cf45654ca195e3b8c017e81203958d66562"
   },
   {
    "path": "backgrounds/metal_plate_4k.jpg",
-   "bytes": 9734135,
-   "sha256": "400ca39b8a01084ad23b2a0754e7efe84cad24bf415f25f318f450298e54bd4b"
+   "bytes": 456072,
+   "sha256": "ef88e8574b0eecc6bbe7225bf3db267764dd3c55d153d9b49cc1d6cb7605834c"
   },
   {
    "path": "backgrounds/road_damaged_4k.jpg",
-   "bytes": 13820980,
-   "sha256": "68a683c30c27b9fbb2d82f544671ad5a26690081ff33362a4a7673aa2e6a6a1f"
+   "bytes": 649652,
+   "sha256": "680ee9c73023ea601f38f682f96461ecb9632126c16413e8316621861b5b6484"
   },
   {
    "path": "backgrounds/rocky_terrain_4k.jpg",
-   "bytes": 10752336,
-   "sha256": "3f6d7a32e0ee6d4bd3d395db88b477a5bad31c6e3961cba21d4efba56362d460"
+   "bytes": 676930,
+   "sha256": "4cce92a276a550727a5650a21020519f324c2bbe2574029eb085472be9bde892"
   },
   {
    "path": "backgrounds/rusty_corrugated_iron_4k.jpg",
-   "bytes": 10548869,
-   "sha256": "92a32f75ae7fd8088589beab55cd87986bf571c52f887e9fbb3884c5fd42c19a"
+   "bytes": 409099,
+   "sha256": "b43d5238ea5d0a5b515f3713bfca082352da46f3b8a1d1f17ab27c7b594c0551"
   },
   {
    "path": "backgrounds/rusty_metal_4k.jpg",
-   "bytes": 7875131,
-   "sha256": "50e74ccee181e9686ffad3bc3c4534c2bc8041d86610295c366e513b998a151d"
+   "bytes": 611156,
+   "sha256": "545fe1a467c841f26a8438984ab182040abe848d119a2e173cb0906203185ee1"
   },
   {
    "path": "backgrounds/sand_01_4k.jpg",
-   "bytes": 7391665,
-   "sha256": "882e10aec3a0dd2eae3bc5c726f2dbb5c1aa8748211ec19d90728430d3253795"
+   "bytes": 714089,
+   "sha256": "7ac00a5a7d7203eafc80f5efac7f1b4328393d2c22a5de65d24a675de2c42040"
   },
   {
    "path": "backgrounds/snow_02_4k.jpg",
-   "bytes": 4537020,
-   "sha256": "c4cc87be8833cb73ab154b32da60228e11ae20f91b5057f146d1ffe001b2edc4"
+   "bytes": 419003,
+   "sha256": "288cea4cbafec1287d7c76b3238442fdb2e24eb425c8b0c8c1b16ecf4c7cf160"
   },
   {
    "path": "data/averages.json",
