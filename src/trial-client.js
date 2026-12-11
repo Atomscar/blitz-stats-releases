@@ -22,8 +22,8 @@
 //     на сервер уходят только SHA-256-хэши компонентов и SHA-256 email.
 //     Сам email в запросе есть (иначе сервер не посчитает его хэш),
 //     но сервер его НЕ хранит — только хэш (см. privacy-trial.md).
-//   - НЕ хранит приватных ключей: публичный ключ Ed25519 — плейсхолдер
-//     __ED25519_PUBLIC_KEY_JWK__, заменяется при сборке релиза.
+//   - НЕ хранит приватных ключей: публичный ключ Ed25519 вшит ниже
+//     (живой продакшен-JWK, не секрет).
 //
 // Зависимости инжектятся для тестов (deps): getFingerprint, fetchImpl,
 // storage { get, set }, publicKeyJwk, now(). Без deps модуль пытается
@@ -33,8 +33,8 @@
 const crypto = require('node:crypto');
 const sm = require('./trial-state-machine');
 
-const TRIAL_WORKER_URL = '__TRIAL_WORKER_URL__'; // заменить при сборке релиза
-const PUBLIC_KEY_JWK = '__ED25519_PUBLIC_KEY_JWK__'; // плейсхолдер, не секрет
+const TRIAL_WORKER_URL = 'https://blitz-stats-trial.atomscar1.workers.dev/trial'; // живой Worker триала (с путём /trial!)
+const PUBLIC_KEY_JWK = '{"kty":"OKP","crv":"Ed25519","x":"jL1r68UXkGGMEADY2uGxpSoNP35H3N4FuqsOD5zCqM0"}'; // публичный ключ (JSON-СТРОКА, не секрет)
 
 // --- тексты UI (русский, точные формулировки) ------------------------------
 const TRIAL_UI_TEXTS = Object.freeze({
