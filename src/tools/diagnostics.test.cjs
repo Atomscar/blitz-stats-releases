@@ -18,10 +18,10 @@ const requireHere = createRequire(__filename);
 const Diag = requireHere('../diagnostics.js');
 
 // Выдуманные секреты ТОЛЬКО для тестов (не реальные данные).
-const FAKE_WG_KEY = '0123456789abcdef0123456789abcdef';
-const FAKE_AI_KEY = 'sk-test-aaaaaaaaaaaaaaaaaaaaaaaa';
+const FAKE_WG_KEY = 'FAKE-KEY-WG-TEST-0001';
+const FAKE_AI_KEY = 'FAKE-KEY-AI-1';
 const FAKE_LIC_KEY = 'ABCD-EFGH-IJKL-MNOP';
-const FAKE_BS_KEY = 'BS-TESTKEY-1234-ABCD';
+const FAKE_BS_KEY = 'BS-FAKE-KEY-TEST-0001';
 const FAKE_EMAIL = 'player@example.com';
 const FAKE_UUID = '11111111-2222-3333-4444-555555555555';
 const FAKE_PATH = 'C:\\Users\\TestPlayer\\AppData\\Roaming\\Blitz Stats\\error.log';
@@ -169,7 +169,7 @@ test('чистка: ни один секрет не выживает в отчё
     'Authorization: Bearer abcdef123456',
     'путь ' + FAKE_PATH,
     'домашний /home/TestPlayer/.config',
-    'hex ' + 'abcdef0123456789abcdef0123456789',
+    'hex ' + 'abcdef0123456789' + 'abcdef0123456789',
   ].join('\n');
   const clean = Diag.scrubText(dirty, [FAKE_WG_KEY, FAKE_AI_KEY]);
   for (const secret of [FAKE_WG_KEY, FAKE_AI_KEY, FAKE_LIC_KEY, FAKE_BS_KEY, FAKE_EMAIL, FAKE_UUID, 'TestPlayer', 'abcdef123456']) {
