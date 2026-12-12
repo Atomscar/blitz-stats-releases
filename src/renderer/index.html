@@ -36,6 +36,9 @@ h1,h2,h3{font-family:'Russo One','Manrope','Inter','Segoe UI',Arial,sans-serif;f
 .chart-line.chart-done{animation:none;stroke-dashoffset:0}
 @keyframes chartDraw{to{stroke-dashoffset:0}}
 @media (prefers-reduced-motion: reduce){.chart-line{animation:none;stroke-dashoffset:0}}
+/* Reduced-motion честно и целиком: никаких бесконечных анимаций и переходов,
+   кнопки не «танцуют» (доступность + стабильность UI). */
+@media (prefers-reduced-motion: reduce){*,*::before,*::after{animation:none!important;transition:none!important;scroll-behavior:auto!important}}
 html,body{background:#0f141c;color:#e8edf3;font-family:'Inter','Segoe UI',Arial,sans-serif;overflow-x:hidden}
 /* 2.2.0: цвет акцента — одна переменная, её меняют кружки на вкладке «Оформление» (как на сайте). */
 :root{--accent:#ff7a1a;--accent2:#e85d04;--accent-soft:#ffb347;--chart-lab:#a9b8c9;--chart-val:#e8edf3}

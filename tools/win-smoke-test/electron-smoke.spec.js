@@ -239,6 +239,15 @@ async function launchApp(opts = {}) {
     timeout: 30000,
   });
   const mainPage = await app.firstWindow({ timeout: 30000 });
+  // Дым честно включает reduced-motion существующим механизмом приложения
+  // (prefers-reduced-motion): бесконечные анимации не делают кнопки
+  // «не stable» для Playwright. Видимость и кликабельность проверяются
+  // как обычно, без force click.
+  await mainPage.emulateMedia({ reducedMotion: 'reduce' });
+  const rmOn = await mainPage.evaluate(
+    () => window.matchMedia('(prefers-reduced-motion: reduce)').matches,
+  );
+  if (!rmOn) throw new Error('reduced-motion не включился в дыме');
   await mainPage.waitForLoadState('domcontentloaded');
   await dismissWhatsNew(mainPage);
   if (opts.seed && opts.seed.account) {
