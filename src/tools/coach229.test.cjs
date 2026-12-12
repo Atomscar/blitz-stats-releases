@@ -286,3 +286,12 @@ test('ПКОУЧ: антиспам cooldown для tilt, кэш без колл�
   );
   assert.ok(!trend.events.some((e) => e.type === 'trend'));
 });
+
+test('палитры применимые: paletteCssVars', () => {
+  assert.equal(C.paletteCssVars(''), null);
+  assert.equal(C.paletteCssVars('мусор'), null);
+  const v = C.paletteCssVars('neon');
+  assert.equal(v['--w-pal-bg-rgb'], '11,15,30');
+  assert.equal(v['--w-pal-accent'], C.PALETTES.neon.accent);
+  for (const k of Object.keys(C.PALETTES)) assert.ok(C.paletteCssVars(k), k);
+});

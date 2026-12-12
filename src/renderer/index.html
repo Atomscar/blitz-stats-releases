@@ -261,6 +261,8 @@ body.widget .wrap{max-width:none;padding:0;margin:0}
 body.widget:not(.widget-settings) #app{height:100vh;display:flex;flex-direction:column;overflow:hidden}
 body.widget .w-strip{flex-wrap:wrap;flex:none;gap:4px;padding-left:8px;overflow:visible;min-height:58px;box-sizing:border-box;align-content:center} /* ПВ п.6 + ПН: min-height фиксирует Y кнопок шапки между видами; wrap — все включённые строки конструктора видны (перенос, не исчезновение), геометрия окна константна */
 .w-strip,.w-sub,.w-tanks,.w-advice,.w-tilt,.w-stale{background:var(--w-plate-bg,rgba(16,22,31,.92))}
+body.widget[data-wpalette] .w-item .lab{color:var(--w-pal-accent)}body.widget[data-wpalette] .w-sub,body.widget[data-wpalette] .w-sub b{color:var(--w-pal-text)}body.widget[data-wpalette] .w-delta-pill.w-delta-up{background:var(--w-pal-good);border-color:var(--w-pal-good)}body.widget[data-wpalette] .w-delta-pill.w-delta-down{background:var(--w-pal-bad);border-color:var(--w-pal-bad)} /* 2.2.9 палитры применимые: цифры пороговых цветов не трогаем */
+body.full .card{content-visibility:auto;contain-intrinsic-size:auto 240px} /* п.149: длинные экраны не рендерят карточки вне вьюпорта */
 .w-tanks{flex:1 1 auto;min-height:0;max-height:100%;overflow-y:auto} /* buyer-audit229: прокручиваемый контейнер ограничен высотой окна */
 .w-sub,.w-advice,.w-tilt,.w-stale{flex:none}
 .w-item .lab,.w-item .val{max-width:100%;overflow:hidden;text-overflow:ellipsis}
@@ -1109,7 +1111,7 @@ body[data-scheme="light"] .tabnav .btn.on,body[data-scheme="light"] .toggle butt
 <script src="premium-look.js"></script> <!-- ПВ п.1: без defer — иначе первый рендер виджета до загрузки давал пустые кнопки шапки, а stripSig их не перерисовывал -->
 <script src="charts228.js" defer></script>
 <script src="pt228.js" defer></script>
-<script src="tank-filter229.js" defer></script><script src="tank-lab229.js" defer></script><script src="coach229.js" defer></script><script src="replay-analytics229.js" defer></script> <!-- 2.2.9 ПФТ: фильтр танков/знаки/gun-marks --> <!-- ПТ: таблица техники — колонки/пилюли/честные тоталы -->
+<script src="tank-filter229.js" defer></script><script src="tank-lab229.js" defer></script><script src="coach229.js" defer></script><script src="../analytics229.js" defer></script><script src="replay-analytics229.js" defer></script> <!-- 2.2.9 ПФТ: фильтр танков/знаки/gun-marks --> <!-- ПТ: таблица техники — колонки/пилюли/честные тоталы -->
 <script src="pe228.js" defer></script> <!-- ПЭ: покрытие ТТХ Tankopedia -->
 <script src="pek228.js" defer></script> <!-- ПЭК: экономика аккаунта -->
 <script src="pd228.js" defer></script> <!-- ПД: подтверждения разрушительных действий + сброс виджета -->
@@ -1865,9 +1867,33 @@ function coach229Html(){
     for(const e of ev.events){const n=C.shouldNotify(st,e,Date.now());if(n.show){freshKey=e.key;localStorage.setItem('blitzCoachNotify229',JSON.stringify(n.nextState));break;}}
   }catch(e){/* антиспам не роняет карточку */}
   const events=ev.events.length?ev.events.slice(0,4).map(e=>`<div class="p1-mut">• ${escHtml(e.text)}${e.key===freshKey?' <b>новое</b>':''}</div>`).join(''):`<div class="hint">${escHtml(ev.note||'Событий сессии пока нет — тренер молчит, а не спамит.')}</div>`;
-  const palettes=Object.entries(C.PALETTES).map(([k,p])=>{const v=C.validatePalette(p);return `<span class="hint" style="display:inline-flex;gap:4px;align-items:center;margin:2px 8px 2px 0"><i style="width:14px;height:14px;border-radius:4px;background:${p.bg};border:2px solid ${p.accent};display:inline-block"></i>${escHtml(p.label)} · контраст ${String(v.contrast).replace('.',',')}:1</span>`;}).join('');
+  const curPal=(S.settings&&S.settings.widgetPalette)||'';
+  const palettes=`<button class="btn small${curPal===''?' primary':''}" data-widget-palette229="">Как было</button> `+Object.entries(C.PALETTES).map(([k,p])=>{const v=C.validatePalette(p);return `<button class="btn small${curPal===k?' primary':''}" data-widget-palette229="${k}" title="Применить палитру к виджету, контраст ${String(v.contrast).replace('.',',')}:1"><i style="width:12px;height:12px;border-radius:3px;background:${p.bg};border:2px solid ${p.accent};display:inline-block;vertical-align:-2px"></i> ${escHtml(p.label)}</button>`;}).join(' ');
+  // Аналитика п.66-68 в UI: байес-усадка сессии к карьере + CUSUM сдвига.
+  // Glicko-2 честно не показываем: рейтингов соперников в ленте нет.
+  let analytics='';
+  try{
+    const A=window.Analytics229;
+    if(A){
+      const known=(ses.length?ses:results).filter(r=>typeof r.win==='boolean');
+      const wins=known.filter(r=>r.win).length;
+      const prior=(S.career&&typeof S.career.winrate==='number')?S.career.winrate/100:(S.career&&S.career.wins!=null&&(S.career.regularBattles||S.career.battles))?S.career.wins/(S.career.regularBattles||S.career.battles):0.5;
+      const bayes=known.length?A.bayesShrinkRate(wins,known.length,{priorRate:prior,priorWeight:30}):null;
+      const cusum=known.length?A.cusumWinShift(known.map(r=>r.win),{baseline:prior}):null;
+      // п.15: рекомендация танка по своим реплеям (усадка, от 5 боёв).
+      const byTank={};
+      for(const r of results){if(typeof r.win!=='boolean'||!r.tank)continue;const t=byTank[r.tank]||(byTank[r.tank]={w:0,b:0});t.b++;if(r.win)t.w++;}
+      const rec=Object.entries(byTank).filter(([,t])=>t.b>=5).map(([name,t])=>({name,b:t.b,rate:A.bayesShrinkRate(t.w,t.b,{priorRate:prior,priorWeight:30}).ratePct})).sort((a,b)=>b.rate-a.rate)[0];
+      const mmc=S.replay&&S.replay.analytics&&S.replay.analytics.mapsModesClasses;
+      analytics=`<div class="lab" style="margin-top:10px">Аналитика формы</div>`+
+        (bayes?`<div class="p1-mut">Винрейт сессии с усадкой к карьере: <b>${String(bayes.ratePct.toFixed(1)).replace('.',',')}%</b> (сырой ${wins}/${known.length} — малая выборка не «100%»)</div>`:'<div class="hint">Аналитика появится после боёв сессии или импорта реплеев.</div>')+
+        (cusum&&cusum.alarm?`<div class="p1-mut">CUSUM: устойчивый сдвиг формы ${cusum.direction==='up'?'вверх ▲':'вниз ▼'} против карьерного уровня.</div>`:'')+
+        (rec?`<div class="p1-mut">Танк по форме (оценка по своим реплеям): <b>${escHtml(rec.name)}</b> · ${String(rec.rate.toFixed(1)).replace('.',',')}% с усадкой, ${rec.b} боёв.</div>`:'')+
+        (mmc&&mmc.bestMap?`<div class="p1-mut">Лучшая карта по своим боям: ${escHtml(mmc.bestMap.key)}.</div>`:'');
+    }
+  }catch(e){analytics='';}
   const presets=Object.entries(C.WIDGET_PRESETS).map(([k,p])=>`<button class="btn small" data-widget-preset229="${k}">${escHtml(p.label)}</button>`).join(' ');
-  return `<div class="card"><h2 style="margin-top:0">🧠 ИИ-тренер сессии и прогноз</h2>${events}${forecast}<div class="lab" style="margin-top:10px">Палитры виджета (контраст всех цветов проверен)</div><div>${palettes}</div><div class="lab" style="margin-top:8px">Пресеты виджета</div><div style="display:flex;gap:6px;flex-wrap:wrap">${presets}</div><div class="hint" style="margin-top:6px">Пресет меняет только перечисленные настройки виджета и снимает сквозной режим, кроме «Призрака». DIP-якорь монитора — в настройках виджета; попап после боя — своя схематичная 3D-модель без внешних библиотек.</div></div>`;
+  return `<div class="card"><h2 style="margin-top:0">🧠 ИИ-тренер сессии и прогноз</h2>${events}${forecast}${analytics}<div class="lab" style="margin-top:10px">Палитра виджета (применяется сразу)</div><div style="display:flex;gap:6px;flex-wrap:wrap">${palettes}</div><div class="lab" style="margin-top:8px">Пресеты виджета</div><div style="display:flex;gap:6px;flex-wrap:wrap">${presets}</div><div class="hint" style="margin-top:6px">Пресет меняет только перечисленные настройки виджета и снимает сквозной режим, кроме «Призрака». DIP-якорь монитора — в настройках виджета; попап после боя — своя схематичная 3D-модель без внешних библиотек.</div></div>`;
 }
 function gunMarksHtml(){
   const rows = (S && S.replay && Array.isArray(S.replay.gunMarks)) ? S.replay.gunMarks : [];
@@ -1889,6 +1915,8 @@ document.addEventListener('click', (ev) => {
 });
 
 document.addEventListener('click', async (ev) => {
+  const pb = ev.target.closest && ev.target.closest('[data-widget-palette229]');
+  if (pb) { await window.blitz.saveSettings({ widgetPalette: pb.dataset.widgetPalette229 }); load(); return; }
   const b = ev.target.closest && ev.target.closest('[data-widget-preset229]');
   if (!b || typeof Coach229 === 'undefined') return;
   const applied = Coach229.applyPreset((S && S.settings) || {}, b.dataset.widgetPreset229);
@@ -6662,6 +6690,12 @@ function widgetBgMode() {
   const b = S && S.settings && S.settings.widgetBg;
   return b === 'tank' ? b : 'dark'; // ПЧ: старый 'transparent' миграция сворачивает в dark+0%
 }
+function applyWidgetPalette229(){
+  const key=(S&&S.settings&&S.settings.widgetPalette)||'';
+  const vars=(typeof Coach229!=='undefined'&&key)?Coach229.paletteCssVars(key):null;
+  if(vars){document.body.dataset.wpalette=key;for(const [k,v] of Object.entries(vars))document.documentElement.style.setProperty(k,v);}
+  else{delete document.body.dataset.wpalette;}
+}
 function applyWidgetBackground(op) {
   const v = (op == null || isNaN(op)) ? 0.92 : Math.max(0, Math.min(1, op));
   const mode = widgetBgMode();
@@ -6676,7 +6710,7 @@ function applyWidgetBackground(op) {
   // действует только на главное окно; виджет — тёмная полоска поверх
   // игры, её фон — только режим (тёмный / прозрачный / с картинкой)
   // и слайдер прозрачности.
-  } else bg = 'rgba(16,22,31,' + v + ')';
+  } else { const palRgb=document.body.dataset.wpalette?getComputedStyle(document.documentElement).getPropertyValue('--w-pal-bg-rgb').trim():''; bg = 'rgba(' + (palRgb||'16,22,31') + ',' + v + ')'; }
   // 2.2.2: фон — ТОЛЬКО на documentElement (фон канваса = всё окно).
   // Раньше фон ставился сразу на html + body + плашку + танки +
   // подстроку, и слои складывались: при 50% плашка была на самом деле
@@ -7275,6 +7309,7 @@ function renderWidget(c, ses, rated, careerBattles, careerWinrate, careerDmg){
   document.body.dataset.scheme = ((S.settings && S.settings.uiTheme) === 'light') ? 'light' : ((S.settings && S.settings.uiTheme && S.settings.uiTheme !== 'premium') ? 'dark' : ((S.settings && S.settings.colorScheme) || 'dark')); // buyer-audit229
   // 2.2.1: акцент виджета — свой из шестерёнки или как в приложении.
   document.body.dataset.accent = (S.settings && (S.settings.widgetAccent || S.settings.accent)) || 'orange';
+  applyWidgetPalette229();
   // ПВ п.7: плотность раскладки производна от масштаба (авто-компакт
   // при игре — S.widgetSize='compact' от main перекрывает).
   const wScaleNow = (S.settings && S.settings.widgetScale) || 1;

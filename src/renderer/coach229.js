@@ -683,6 +683,19 @@
         : '',
     };
   }
+  // Палитра применимая: CSS-переменные виджета; ''/мусор — null (как было).
+  function paletteCssVars(key) {
+    const p = PALETTES[key];
+    if (!p || !validatePalette(p).ok) return null;
+    const rgb = hexRgb(p.bg);
+    return {
+      '--w-pal-bg-rgb': rgb.join(','),
+      '--w-pal-text': p.text,
+      '--w-pal-accent': p.accent,
+      '--w-pal-good': p.good,
+      '--w-pal-bad': p.bad,
+    };
+  }
   const WIDGET_PRESETS = {
     compact: {
       label: 'Компактный',
@@ -789,6 +802,7 @@
     PALETTES,
     contrastRatio,
     validatePalette,
+    paletteCssVars,
     WIDGET_PRESETS,
     applyPreset,
     popupModelPlan,
