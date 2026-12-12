@@ -23,7 +23,7 @@
     const priorRate = o.priorRate == null ? 0.5 : strictNum(o.priorRate);
     const priorWeight = o.priorWeight == null ? 30 : strictNum(o.priorWeight);
     if (w == null || b == null || priorRate == null || priorWeight == null) return null;
-    if (b < 0 || w < 0 || w > b || priorRate < 0 || priorRate > 1 || priorWeight < 0) return null;
+    if (b <= 0 || w < 0 || w > b || !Number.isInteger(w) || !Number.isInteger(b) || priorRate < 0 || priorRate > 1 || priorWeight < 0) return null;
     if (b + priorWeight === 0) return null;
     const rate = (w + priorRate * priorWeight) / (b + priorWeight);
     return {
@@ -61,7 +61,7 @@
     }
     if (!clean.length) {
       const phiNew = Math.sqrt(phi * phi + vol * vol);
-      return { rating: rating, rd: phiNew * SCALE, vol: vol, games: 0 };
+      return { rating: rating, rd: Math.min(350, phiNew * SCALE), vol: vol, games: 0 };
     }
     const gPhi = (ph) => 1 / Math.sqrt(1 + (3 * ph * ph) / (Math.PI * Math.PI));
     let vInv = 0;
@@ -120,42 +120,37 @@
     const drift = o.drift == null ? 0.1 : strictNum(o.drift);
     const threshold = o.threshold == null ? 2 : strictNum(o.threshold);
     if (baseline == null || drift == null || threshold == null) return null;
-    if (baseline < 0 || baseline > 1 || drift < 0 || threshold <= 0) return null;
-    let sPlus = 0;
-    let sMinus = 0;
-    let counted = 0;
-    let skipped = 0;
-    for (let i = 0; i < results.length; i += 1) {
-      const r = results[i];
-      const x = r === true || r === 1 ? 1 : r === false || r === 0 ? 0 : null;
-      if (x == null) {
-        skipped += 1;
-        continue;
+    if (baseline <= 0 || baseline >= 1 || drift < 0 || drift >= 0.5 || threshold <= 0) return null;
+    // Объекты с ts сортируем хронологически: порядок импорта/ленты
+    // (newest-first) не должен переворачивать вывод.
+    const rows = results.map((r, i) => {
+      let x = null; let ts = null;
+      if (r && typeof r === 'object') {
+        const w = r.win != null ? r.win : r.result;
+        x = w === true || w === 1 || w === 'win' || w === 'victory' ? 1 : w === false || w === 0 || w === 'loss' || w === 'defeat' ? 0 : null;
+        ts = strictNum(r.ts != null ? r.ts : r.at);
+      } else {
+        x = r === true || r === 1 || r === 'win' || r === 'victory' ? 1 : r === false || r === 0 || r === 'loss' || r === 'defeat' ? 0 : null;
       }
+      return { x: x, ts: ts, i: i };
+    });
+    if (rows.some((r) => r.ts != null)) rows.sort((a, b) => (a.ts == null ? Infinity : a.ts) - (b.ts == null ? Infinity : b.ts) || a.i - b.i);
+    let sPlus = 0; let sMinus = 0; let counted = 0; let skipped = 0; let lastAlarm = null;
+    for (const row of rows) {
+      if (row.x == null) { skipped += 1; continue; }
       counted += 1;
-      sPlus = Math.max(0, sPlus + (x - baseline - drift));
-      sMinus = Math.min(0, sMinus + (x - baseline + drift));
+      sPlus = Math.max(0, sPlus + (row.x - baseline - drift));
+      sMinus = Math.min(0, sMinus + (row.x - baseline + drift));
       if (sPlus >= threshold || sMinus <= -threshold) {
-        return {
-          alarm: true,
-          direction: sPlus >= threshold ? 'up' : 'down',
-          index: i,
-          counted: counted,
-          skipped: skipped,
-          sPlus: sPlus,
-          sMinus: sMinus,
-        };
+        // Restart после сигнала: древний alarm не выдаём за текущий,
+        // возвращаем последний и его возраст в боях.
+        lastAlarm = { alarm: true, direction: sPlus >= threshold ? 'up' : 'down', index: counted - 1, countedAtAlarm: counted, sPlus: sPlus, sMinus: sMinus };
+        sPlus = 0; sMinus = 0;
       }
     }
-    return {
-      alarm: false,
-      direction: null,
-      index: null,
-      counted: counted,
-      skipped: skipped,
-      sPlus: sPlus,
-      sMinus: sMinus,
-    };
+    if (!counted) return null;
+    if (lastAlarm) return { alarm: true, direction: lastAlarm.direction, index: lastAlarm.index, ageBattles: counted - lastAlarm.countedAtAlarm, counted: counted, skipped: skipped, sPlus: lastAlarm.sPlus, sMinus: lastAlarm.sMinus };
+    return { alarm: false, direction: null, index: null, ageBattles: null, counted: counted, skipped: skipped, sPlus: sPlus, sMinus: sMinus };
   }
 
   // 2.2.9 ПАН1/ПР1/ПСД1: честная аналитика без внешних библиотек.
@@ -186,15 +181,16 @@
     const r = cleanNums(residuals);
     const pr = strictNum(pred);
     const al = alpha == null ? 0.1 : strictNum(alpha);
-    if (!r || !r.length || pr == null || al == null || al <= 0 || al >= 1) return null;
+    if (!r || r.length < 10 || pr == null || al == null || al <= 0 || al >= 1) return null;
     const s = r.map(Math.abs).sort((a, b) => a - b);
-    const rank = Math.min(s.length, Math.ceil((s.length + 1) * (1 - al)));
+    const rank = Math.ceil((s.length + 1) * (1 - al));
+    if (rank > s.length) return null; // запрошенное покрытие недостижимо при этом n
     const half = s[rank - 1];
-    return { lo: pr - half, hi: pr + half, half: half, n: r.length, alpha: al };
+    return { lo: pr - half, hi: pr + half, half: half, n: r.length, alpha: al, coverage: rank / (s.length + 1) };
   }
   function mannKendallTheilSen(series) {
     const x = cleanNums(series);
-    if (!x || x.length < 3) return null;
+    if (!x || x.length < 3 || x.length > 1000) return null;
     let s = 0;
     const slopes = [];
     for (let i = 0; i < x.length; i++)
@@ -206,13 +202,16 @@
     const m = slopes.length;
     const slope = m % 2 ? slopes[(m - 1) / 2] : (slopes[m / 2 - 1] + slopes[m / 2]) / 2;
     const n = x.length;
-    const varS = (n * (n - 1) * (2 * n + 5)) / 18;
+    const tieCounts = {};
+    for (const v of x) tieCounts[v] = (tieCounts[v] || 0) + 1;
+    const tieTerm = Object.values(tieCounts).reduce((acc, t) => acc + t * (t - 1) * (2 * t + 5), 0);
+    const varS = (n * (n - 1) * (2 * n + 5) - tieTerm) / 18;
     const z = s === 0 ? 0 : (s - Math.sign(s)) / Math.sqrt(varS);
     return {
       s: s,
       z: z,
       slope: slope,
-      direction: slope > 0 ? 'up' : slope < 0 ? 'down' : 'flat',
+      direction: slope > 0 || (slope === 0 && s > 0) ? 'up' : slope < 0 || (slope === 0 && s < 0) ? 'down' : 'flat',
       n: n,
     };
   }
@@ -278,10 +277,11 @@
     };
     const median = med(x);
     const mad = med(x.map((v) => Math.abs(v - median)));
-    if (mad === 0) return { median: median, mad: 0, anomalies: [] };
+    const scale = mad === 0 ? x.reduce((acc, v) => acc + Math.abs(v - median), 0) / x.length : mad;
+    if (scale === 0) return { median: median, mad: 0, anomalies: [] };
     const anomalies = [];
     x.forEach((v, i) => {
-      const z = (0.6745 * (v - median)) / mad;
+      const z = (0.6745 * (v - median)) / scale;
       if (Math.abs(z) > th) anomalies.push({ index: i, value: v, z: z });
     });
     return { median: median, mad: mad, anomalies: anomalies };
@@ -324,6 +324,7 @@
     if (!Array.isArray(rows)) return null;
     const esc = (v) =>
       String(v == null ? '' : v)
+        .replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f]/g, '')
         .replace(/&/g, '&amp;')
         .replace(/</g, '&lt;')
         .replace(/>/g, '&gt;');
@@ -350,19 +351,21 @@
   }
   function jsonRepairLite(text) {
     if (typeof text !== 'string') return null;
-    try {
-      return JSON.parse(text);
-    } catch (e) {}
-    let t = text.trim().replace(/,\s*([}\]])/g, '$1');
-    const opens = (t.match(/[{[]/g) || []).length;
-    const closes = (t.match(/[}\]]/g) || []).length;
-    for (let i = 0; i < opens - closes; i++)
-      t += t.lastIndexOf('[') > t.lastIndexOf('{') ? ']' : '}';
-    try {
-      return JSON.parse(t);
-    } catch (e) {
-      return null;
+    try { return JSON.parse(text); } catch (e) {}
+    // Сканируем вне строк: скобки/запятые внутри строк не трогаем.
+    let out = ''; const stack = []; let inStr = false; let esc = false;
+    for (let i = 0; i < text.length; i++) {
+      const c = text[i];
+      if (inStr) { out += c; if (esc) esc = false; else if (c === '\\') esc = true; else if (c === '"') inStr = false; continue; }
+      if (c === '"') { inStr = true; out += c; continue; }
+      if (c === '{' || c === '[') stack.push(c);
+      if (c === '}' || c === ']') stack.pop();
+      if (c === ',') { let j = i + 1; while (j < text.length && /\s/.test(text[j])) j++; if (text[j] === '}' || text[j] === ']') continue; }
+      out += c;
     }
+    let t = out.trim();
+    while (stack.length) t += stack.pop() === '[' ? ']' : '}';
+    try { return JSON.parse(t); } catch (e) { return null; }
   }
 
   return {

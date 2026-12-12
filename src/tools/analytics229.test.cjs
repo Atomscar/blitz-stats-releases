@@ -50,7 +50,8 @@ test('п.68 CUSUM: серия побед/поражений — тревога, 
 
 test('2.2.9 аналитика: BH/conformal/MK/KM/SPRT/MAD известные значения', () => {
   assert.deepEqual(T.bhFdr([0.001,0.02,0.5]).reject,[true,true,false]);
-  const ci=T.conformalInterval([1,-2,3,-4,5],100,0.2); assert.equal(ci.half,5); assert.deepEqual([ci.lo,ci.hi],[95,105]);
+  assert.equal(T.conformalInterval([1,-2,3,-4,5],100,0.2),null); // n<10 честный отказ
+  const ci=T.conformalInterval([1,-2,3,-4,5,1,-2,3,-4,5],100,0.2); assert.equal(ci.half,5); assert.deepEqual([ci.lo,ci.hi],[95,105]);
   const mk=T.mannKendallTheilSen([1,2,3,4]); assert.equal(mk.slope,1); assert.equal(mk.direction,'up');
   const km=T.kaplanMeier([{t:1,died:true},{t:2,died:false},{t:3,died:true}]); assert.ok(Math.abs(km.curve[0].survival-2/3)<1e-9); assert.equal(km.median,3);
   assert.equal(T.sprtTilt([0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0]).decision,'tilt');
