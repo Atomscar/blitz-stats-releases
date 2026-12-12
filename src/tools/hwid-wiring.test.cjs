@@ -194,8 +194,16 @@ test('12. офлайн-токен: живой — валиден, истёкши
   const vExp = serverLicense.verifyOfflineToken(expired, jwk);
   assert.equal(vExp.valid, false);
   assert.equal(vExp.reason, 'token_expired');
-  const tampered = live.slice(0, -2) + 'AA';
-  assert.equal(serverLicense.verifyOfflineToken(tampered, jwk).valid, false);
+  // Подделка детерминированно: переворот байта подписи. Замена хвоста на
+  // 'AA' флаки: подпись случайно оканчивается на 'AA' (~1/256) — no-op.
+  const [livePayload, liveSig] = live.split('.');
+  const sigBytes = Buffer.from(liveSig, 'base64url');
+  sigBytes[0] ^= 0xff;
+  const tampered = `${livePayload}.${sigBytes.toString('base64url')}`;
+  assert.notEqual(tampered, live);
+  const vTampered = serverLicense.verifyOfflineToken(tampered, jwk);
+  assert.equal(vTampered.valid, false);
+  assert.equal(vTampered.reason, 'bad_signature');
   assert.equal(serverLicense.verifyOfflineToken('мусор', jwk).valid, false);
   // Тот же вердикт через wiring-обёртку.
   assert.equal(hwid.offlineTokenStatus(expired, jwk).reason, 'token_expired');
