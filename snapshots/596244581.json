@@ -3,7 +3,7 @@
   "account_id": 596244581,
   "region": "eu",
   "nickname": "KoJlu6pu_B_qpoKyce_",
-  "updated_at": "2026-12-11T20:15:18.520Z",
+  "updated_at": "2026-12-12T17:41:26.042Z",
   "snapshots": {
     "2026-12-08": {
       "battles": 29209,
@@ -30,10 +30,23 @@
       "xp": 22718406,
       "frags": 30196,
       "accountId": 596244581
+    },
+    "2026-12-12": {
+      "battles": 29209,
+      "wins": 18095,
+      "damage": 53751136,
+      "winrate": 61.95,
+      "avgDamage": 1840,
+      "survived": 13158,
+      "hits": 195549,
+      "shots": 233183,
+      "xp": 22718406,
+      "frags": 30196,
+      "accountId": 596244581
     }
   },
   "career": {
-    "date": "2026-12-11",
+    "date": "2026-12-12",
     "source": "wargaming api",
     "totalBattles": 39071,
     "regularBattles": 29209,
