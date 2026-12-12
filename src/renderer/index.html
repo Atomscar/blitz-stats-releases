@@ -809,6 +809,16 @@ body.widget .to-top{display:none}
 body[data-scheme="light"] .veh-scroll,body[data-scheme="light"] .veh-cols{border-color:#e2e8ef}
 body[data-scheme="light"] .veh-table thead th,body[data-scheme="light"] .veh-table th:first-child,body[data-scheme="light"] .veh-table td:first-child{background:#fff}
 .veh-filters select{flex:1;min-width:130px;margin:0}
+/* 2.2.9 ПФТ: фильтр танков кнопками как в игре */
+.tf-bar{display:flex;flex-direction:column;gap:6px;margin-top:10px}
+.tf-row{display:flex;gap:5px;flex-wrap:wrap;align-items:center}
+.tf-lab{flex:0 0 74px;font-size:12px;opacity:.75}
+.tf-btn{display:inline-flex;align-items:center;gap:4px;padding:4px 9px;border-radius:999px;border:1px solid #2b3a4d;background:rgba(255,255,255,.04);color:inherit;cursor:pointer;font-size:13px;line-height:1.2}
+.tf-btn:hover{border-color:#ffb347}
+.tf-btn[aria-pressed="true"]{background:#ffb347;color:#1a1206;border-color:#ffb347;font-weight:700}
+.tf-btn .mastery-ic{width:18px;height:18px}
+body[data-scheme="light"] .tf-btn{border-color:#c9d4e2;background:#fff}
+body[data-scheme="light"] .tf-btn[aria-pressed="true"]{background:#ffb347}
 .veh-ic{width:64px;height:40px;object-fit:contain;flex:none}
 th.sortable{cursor:pointer}
 th.sortable:hover{color:#ffb347}
@@ -1098,7 +1108,8 @@ body[data-scheme="light"] .tabnav .btn.on,body[data-scheme="light"] .toggle butt
 <script src="confetti.js" defer></script>
 <script src="premium-look.js"></script> <!-- ПВ п.1: без defer — иначе первый рендер виджета до загрузки давал пустые кнопки шапки, а stripSig их не перерисовывал -->
 <script src="charts228.js" defer></script>
-<script src="pt228.js" defer></script> <!-- ПТ: таблица техники — колонки/пилюли/честные тоталы -->
+<script src="pt228.js" defer></script>
+<script src="tank-filter229.js" defer></script> <!-- 2.2.9 ПФТ: фильтр танков/знаки/gun-marks --> <!-- ПТ: таблица техники — колонки/пилюли/честные тоталы -->
 <script src="pe228.js" defer></script> <!-- ПЭ: покрытие ТТХ Tankopedia -->
 <script src="pek228.js" defer></script> <!-- ПЭК: экономика аккаунта -->
 <script src="pd228.js" defer></script> <!-- ПД: подтверждения разрушительных действий + сброс виджета -->
@@ -1171,13 +1182,17 @@ function tankDirectoryOpts(selectedId) {
     tankDirectoryLoadRequested = true;
     ensureTankDirectory().then(() => { if (tankDirectory) load(); });
   }
-  const played = (S.topTanks || []).slice().sort((a, b) => (b.battles || 0) - (a.battles || 0));
-  const playedIds = new Set(played.map((t) => String(t.tankId)));
+  const playedAll = (S.topTanks || []).slice().sort((a, b) => (b.battles || 0) - (a.battles || 0));
+  const playedIds = new Set(playedAll.map((t) => String(t.tankId)));
   const sel = (id) => (selectedId != null && String(selectedId) === String(id)) ? ' selected' : '';
+  // 2.2.9 ПФТ: общий фильтр; выбранный танк остаётся всегда.
+  const tf = (typeof TankFilter229 !== 'undefined') ? TankFilter229 : null;
+  const played = tf ? tf.keepSelected(playedAll, vehFilter, selectedId, tfSpecOf, tfMasteryOf) : playedAll;
   const playedOpts = played.map((t) => `<option value="${t.tankId}"${sel(t.tankId)}>${escHtml(t.name || ('Танк ' + t.tankId))} (${fmt(t.battles)} ${plural(t.battles, 'бой', 'боя', 'боёв')})</option>`).join('');
   if (!tankDirectory) return playedOpts;
-  const rest = tankDirectory.filter((t) => !playedIds.has(String(t.tankId)));
-  const restOpts = rest.map((t) => `<option value="${t.tankId}"${sel(t.tankId)}>${escHtml(t.name)}${t.tier ? ' · ' + (ROMAN[t.tier] || t.tier) + ' ур.' : ''}</option>`).join('');
+  let rest = tankDirectory.filter((t) => !playedIds.has(String(t.tankId)));
+  if (tf) rest = tf.keepSelected(rest, vehFilter, selectedId, tfSpecOf, tfMasteryOf).filter((t) => !played.some((p) => String(p.tankId) === String(t.tankId != null ? t.tankId : t.id)));
+  const restOpts = rest.map((t) => { const id = t.tankId != null ? t.tankId : t.id; return `<option value="${id}"${sel(id)}>${escHtml(t.name)}${t.tier ? ' · ' + (ROMAN[t.tier] || t.tier) + ' ур.' : ''}${t.nation ? ' · ' + escHtml(NATION_NAMES[t.nation] || t.nation) : ''}${t.type ? ' · ' + escHtml(TYPE_NAMES[t.type] || t.type) : ''}</option>`; }).join('');
   return playedOpts + restOpts;
 }
 // Transient main-screen UI state (survives re-renders, not persisted):
@@ -1784,7 +1799,52 @@ function fmtTrackMetric(key, v){
 }
 // ---- vehicles tab state (transient, survives re-renders) ----
 let mainTab = 'main'; // 2.2.7: первая вкладка — «Статистика» (заказ пользователя 11.12.2026)
-let vehFilter = { nation: '', tier: '', type: '' };
+let vehFilter = (() => { try { return JSON.parse(localStorage.getItem('blitzTankFilter229') || 'null') || { tiers: [], nations: [], types: [], roles: [], mastery: [] }; } catch (e) { return { tiers: [], nations: [], types: [], roles: [], mastery: [] }; } })(); // 2.2.9 ПФТ: общий фильтр техника/сравнение/Tankopedia, переживает обновление и перезапуск
+function tfNorm(){ return (typeof TankFilter229 !== 'undefined') ? TankFilter229.normalizeFilter(vehFilter) : vehFilter; }
+function tfSpecOf(r){ const t = (typeof window !== 'undefined' && window.TankSpecs && window.TankSpecs.tanks) || null; const id = r && (r.tankId != null ? r.tankId : r.id); return (t && id != null && t[String(id)]) || null; }
+function tfMasteryOf(r){ if (r && r.mastery != null) return r.mastery; const played = ((S && S.topTanks) || []).find((t) => String(t.tankId) === String(r && (r.tankId != null ? r.tankId : r.id))); return played ? played.mastery : null; }
+function tankFilterBarHtml(scope){
+  if (typeof TankFilter229 === 'undefined') return '';
+  const f = tfNorm();
+  const btn = (group, value, inner, title) => `<button type="button" class="tf-btn" data-tf-group="${group}" data-tf-value="${escHtml(String(value))}" aria-pressed="${f[group].map(String).includes(String(value))}" title="${escHtml(title)}">${inner}</button>`;
+  const tiers = TankFilter229.TIERS.map((t) => btn('tiers', t, ROMAN[t], 'Уровень ' + ROMAN[t])).join('');
+  const nations = TankFilter229.NATIONS.map((n) => btn('nations', n, nationFlagSvg(n) + escHtml(NATION_NAMES[n] || n), 'Нация: ' + (NATION_NAMES[n] || n))).join('');
+  const types = TankFilter229.TYPES.map((t) => btn('types', t, classIconSvg(t) + escHtml(TYPE_NAMES[t] || t), 'Класс: ' + (TYPE_NAMES[t] || t))).join('');
+  const roles = TankFilter229.ROLES.map((r) => btn('roles', r.key, escHtml(r.label), 'Роль по ТТХ (оценка): ' + r.label)).join('');
+  const marks = [4, 3, 2, 1, 0].map((m) => btn('mastery', m, m ? masteryBadgeHtml(m) : 'Без знака', m ? TankFilter229.masteryInfo(m).label : 'Танки без знака классности')).join('');
+  const active = TankFilter229.isActive(f);
+  return `<div class="tf-bar" data-tf-scope="${escHtml(scope || '')}" aria-label="Фильтр танков">
+    <div class="tf-row"><span class="tf-lab">Уровень</span>${tiers}</div>
+    <div class="tf-row"><span class="tf-lab">Нация</span>${nations}</div>
+    <div class="tf-row"><span class="tf-lab">Класс</span>${types}</div>
+    <div class="tf-row"><span class="tf-lab">Роль*</span>${roles}</div>
+    <div class="tf-row"><span class="tf-lab">Знак</span>${marks}${active ? '<button type="button" class="tf-btn" data-tf-reset="1" title="Сбросить все фильтры танков">✕ Сбросить фильтр</button>' : ''}</div>
+    <div class="hint">* Роль — наша оценка по классу и базовым ТТХ, не официальная роль игры. Фильтр общий для техники, сравнения и Tankopedia; выбранные танки не сбрасываются.</div>
+  </div>`;
+}
+function masterySummaryHtml(rows){
+  const counts = { 4: 0, 3: 0, 2: 0, 1: 0, 0: 0 };
+  (rows || []).forEach((r) => { const v = Number(r && r.mastery); if (Number.isInteger(v) && v >= 0 && v <= 4) counts[v] += 1; });
+  return `<div class="hint" style="margin-top:6px">Знаки классности по всем танкам: ${[4, 3, 2, 1].map((m) => masteryBadgeHtml(m) + ' ' + counts[m]).join(' · ')} · без знака ${counts[0]}</div>`;
+}
+function gunMarksHtml(){
+  const rows = (S && S.replay && Array.isArray(S.replay.gunMarks)) ? S.replay.gunMarks : [];
+  if (!rows.length) return `<div class="card" style="margin-top:14px"><div class="lab">Отметки на стволе — трекер окна 50</div><div class="hint" style="margin-top:6px">Импортируйте реплеи .wotbreplay — здесь появится средний боевой XP за последние 50 боёв на каждом танке, выпадающий бой и нужный XP следующего боя. Официальный процент отметок игра не отдаёт.</div></div>`;
+  const body = rows.slice(0, 12).map((r) => `<tr><td>${escHtml(r.tankName || ('Танк ' + r.tankId))}</td><td>${r.battles}/${r.windowSize}</td><td><b>${r.avgXp == null ? '—' : fmt(r.avgXp)}</b></td><td>${r.droppingXp == null ? 'окно не полное' : fmt(r.droppingXp)}</td><td>${r.neededNextXp == null ? '—' : fmt(r.neededNextXp)}</td><td>${r.lastXp == null ? '—' : fmt(r.lastXp)}</td></tr>`).join('');
+  return `<div class="card" style="margin-top:14px"><div class="lab">Отметки на стволе — трекер окна 50</div>
+  <div class="veh-scroll" style="max-height:320px"><table class="trk"><thead><tr><th>Танк</th><th>Боёв в окне</th><th>Средний боевой XP</th><th>Выпадающий бой</th><th>Нужный XP след. боя</th><th>Последний бой</th></tr></thead><tbody>${body}</tbody></table></div>
+  <div class="hint" style="margin-top:6px">${escHtml(rows[0].note || '')} Нужный XP — чтобы средний окна не упал после выпадения самого старого боя.</div></div>`;
+}
+document.addEventListener('click', (ev) => {
+  const reset = ev.target.closest && ev.target.closest('[data-tf-reset]');
+  const b = ev.target.closest && ev.target.closest('[data-tf-group]');
+  if (!reset && !b) return;
+  if (typeof TankFilter229 === 'undefined') return;
+  vehFilter = reset ? TankFilter229.emptyFilter() : TankFilter229.toggleFilter(vehFilter, b.dataset.tfGroup, b.dataset.tfValue);
+  vehPage = 1;
+  try { localStorage.setItem('blitzTankFilter229', JSON.stringify(vehFilter)); } catch (e) { /* фильтр просто не переживёт перезапуск */ }
+  ensureTankSpecs().then(() => load());
+});
 let vehPage = 1; const VEH_PAGE_SIZE = 50; let vehPagerRestore = null; // D-R1a #96: пагинация «Техники»
 let topTanksLoadTimer = null; // D-R1a Q32/Q35: топ танков (in-flight guard)
 // 2.2.6 (defect 4): признак попытки загрузки топа — отдельный флаг из main
@@ -1876,7 +1936,7 @@ window.BlitzAnimFx = { vehFlipSnapshot: vehFlipSnapshot, vehFlipPlay: vehFlipPla
 let vehRequested = false;
 const NATION_NAMES = { ussr:'СССР', germany:'Германия', usa:'США', france:'Франция', uk:'Великобритания', china:'Китай', japan:'Япония', czech:'Чехия', sweden:'Швеция', poland:'Польша', italy:'Италия', european:'Европа', other:'Сборная' };
 const TYPE_NAMES = { heavyTank:'ТТ', mediumTank:'СТ', 'AT-SPG':'ПТ', lightTank:'ЛТ', SPG:'САУ' };
-const ROMAN = { 1:'I', 2:'II', 3:'III', 4:'IV', 5:'V', 6:'VI', 7:'VII', 8:'VIII', 9:'IX', 10:'X' };
+const ROMAN = { 1:'I', 2:'II', 3:'III', 4:'IV', 5:'V', 6:'VI', 7:'VII', 8:'VIII', 9:'IX', 10:'X', 11:'XI' };
 const ACCENT_COLORS = { orange:'#ff7a1a', blue:'#2f8cff', green:'#2fbf71', purple:'#8b5cf6', red:'#ef4444' };
 const BGFX_VARIANTS = ['off','sparks','fire','smoke','snow','rain'];
 const INTERVAL_OPTIONS = [5000,30000,60000,120000,300000,0];
@@ -3279,7 +3339,7 @@ function progressHtmlExe(){
       <div class="card"><h2 style="margin-top:0">📊 Средний игрок</h2>${pctRows}<div class="p1-mut" style="margin-top:6px">Перцентили — приближение (среднее ± σ), а не точный ранг среди всех игроков.</div></div>
       <div class="card"><h2 style="margin-top:0">🕸 Радар</h2>${radarSvg || '<div class="hint">Радар появится после загрузки карьеры.</div>'}</div>
       <div class="card"><h2 style="margin-top:0">🤖 AI-коуч</h2>${coachHtml}<div style="margin-top:10px;display:flex;gap:8px;flex-wrap:wrap"><button class="btn small primary" id="btnAiCoachExe">Оформить словами ИИ</button><span class="hint">${S.hasGeminiKey ? 'Gemini: ключ задан' : 'Gemini: без ключа — через Pollinations'}${S.ollama ? ' · Ollama включён' : ''}</span></div>${aiHtml}</div>
-      <div class="card"><h2 style="margin-top:0">📖 Tankopedia-лайт</h2><div class="hint">Базовые ТТХ — из файлов игры (без экипажа/оборудования/пайка). Живые детали (DPM, пробитие, УВН) — из официальных данных.</div><div style="display:flex;gap:8px;margin-top:8px;flex-wrap:wrap"><select id="inTankopediaExe" style="flex:1;min-width:180px;margin:0">${tankDirectoryOpts(tankopediaTankId) || '<option value="">— нет танков —</option>'}</select><button class="btn small primary" id="btnTankopediaExe">Показать</button></div><div id="tankopediaBoxExe" style="margin-top:8px">${tankopediaBoxHtml}</div></div>
+      <div class="card"><h2 style="margin-top:0">📖 Tankopedia-лайт</h2><div class="hint">Базовые ТТХ — из файлов игры (без экипажа/оборудования/пайка). Живые детали (DPM, пробитие, УВН) — из официальных данных.</div>${tankFilterBarHtml('tankopedia')}<div style="display:flex;gap:8px;margin-top:8px;flex-wrap:wrap"><select id="inTankopediaExe" style="flex:1;min-width:180px;margin:0">${tankDirectoryOpts(tankopediaTankId) || '<option value="">— нет танков —</option>'}</select><button class="btn small primary" id="btnTankopediaExe">Показать</button></div><div id="tankopediaBoxExe" style="margin-top:8px">${tankopediaBoxHtml}</div></div>
       <div class="card"><h2 style="margin-top:0">🏆 Вехи и рекорды</h2>${ms}</div>
       <div class="card"><h2 style="margin-top:0">🎖 Прогресс знаков классности</h2>${mp}</div>
       <div class="card"><h2 style="margin-top:0">🎮 Что играть сегодня</h2>${playlist}</div>
@@ -4304,7 +4364,10 @@ window.__blitzLayoutProbe = function (scope) {
         disabled: !!el.disabled,
         scrollWidth: el.scrollWidth || 0,
         clientWidth: el.clientWidth || 0,
+        scrollHeight: el.scrollHeight || 0,
+        clientHeight: el.clientHeight || 0,
         overflowX: cs.overflowX || '',
+        overflowY: cs.overflowY || '',
         whiteSpace: cs.whiteSpace || '',
         textOverflow: cs.textOverflow || '',
         color: cs.color || '',
@@ -4410,12 +4473,7 @@ function bindFull(c, ses){
     // NOT exist here — touching them (null .onclick) used to throw and
     // kill every binding after it, including the tabs themselves, so the
     // app got stuck on the Техника tab with dead filters/sorting.
-    const vn=document.getElementById('vehNation');
-    if(vn) vn.onchange=()=>{ vehFilter.nation = vn.value; vehPage = 1; load(); };
-    const vt=document.getElementById('vehTier');
-    if(vt) vt.onchange=()=>{ vehFilter.tier = vt.value; vehPage = 1; load(); };
-    const vy=document.getElementById('vehType');
-    if(vy) vy.onchange=()=>{ vehFilter.type = vy.value; vehPage = 1; load(); };
+    // 2.2.9 ПФТ: кнопки фильтра обрабатывает делегированный обработчик.
     document.querySelectorAll('th.sortable[data-sort]').forEach(thEl=>thEl.onclick=()=>{
       const k = thEl.dataset.sort; vehPage = 1;
       if(vehSort.key === k) vehSort.dir = -vehSort.dir;
@@ -4972,10 +5030,9 @@ function vehCompute(){
   const nations = [...new Set(rows.map(r=>r.nation).filter(Boolean))].sort();
   const tiers = [...new Set(rows.map(r=>r.tier).filter(Boolean))].sort((a,b)=>a-b);
   const types = [...new Set(rows.map(r=>r.type).filter(Boolean))].sort();
-  let filtered = rows.filter(r =>
-    (!vehFilter.nation || r.nation === vehFilter.nation) &&
-    (!vehFilter.tier || String(r.tier) === String(vehFilter.tier)) &&
-    (!vehFilter.type || r.type === vehFilter.type));
+  let filtered = (typeof TankFilter229 !== 'undefined')
+    ? TankFilter229.applyFilter(rows, vehFilter, tfSpecOf, tfMasteryOf)
+    : rows;
   const key = vehSort.key;
   const sortVal = (r) => {
     if (key === 'mastery') return r.mastery;
@@ -4996,7 +5053,7 @@ function vehCompute(){
   const cols = vehColumns();
   const sesById = {};
   ((S.sessionTanks && S.sessionTanks.rows) || []).forEach((r) => { if (r && r.tankId != null) sesById[Number(r.tankId)] = r; });
-  const structKey = [cols.join(','), vehFilter.nation, vehFilter.tier, vehFilter.type, vehSort.key, vehSort.dir, vehPage, filtered.length].join('|');
+  const structKey = [cols.join(','), JSON.stringify(tfNorm()), vehSort.key, vehSort.dir, vehPage, filtered.length].join('|');
   return { v, rows, nations, tiers, types, filtered, pageRows, totalPages, cols, sesById, structKey };
 }
 function vehPillHtml(col, row, ses){
@@ -5044,7 +5101,7 @@ function vehiclesHtml(){
     return farmHtmlExe() + `<div class="card" style="margin-top:14px"><div class="lab">Техника</div><div class="hint" style="margin-top:8px">Загружаю статистику танков…</div><div style="margin-top:10px"><button class="btn small primary" id="btnLoadVehicles">Загрузить технику</button></div></div>`;
   }
   const view = vehCompute();
-  const { nations, tiers, types, filtered, pageRows, totalPages, cols } = view;
+  const { rows, nations, tiers, types, filtered, pageRows, totalPages, cols } = view;
   const vehFrom = filtered.length ? (vehPage - 1) * VEH_PAGE_SIZE + 1 : 0;
   const vehTo = Math.min(filtered.length, vehPage * VEH_PAGE_SIZE);
   const vehPagerHtml = (() => {
@@ -5064,10 +5121,9 @@ function vehiclesHtml(){
   return farmHtmlExe() + `<div class="card" style="margin-top:14px">
     <div class="lab" id="vehCount">Техника · ${filtered.length} танков</div>
     <div class="hint" style="margin-top:6px">Пилюли — изменение с начала сессии: у счётчиков прирост, у средних и процентов — сдвиг значения. Танк в сессии не играл или базы нет — пилюли нет.</div>
+    ${masterySummaryHtml(rows)}
+    ${tankFilterBarHtml('vehicles')}
     <div class="veh-filters">
-      <select id="vehNation" data-tip="<b>Фильтр по нации</b><br>Показать только танки выбранной нации."><option value="">Все нации</option>${nations.map(n=>`<option value="${n}" ${vehFilter.nation===n?'selected':''}>${NATION_NAMES[n]||n}</option>`).join('')}</select>
-      <select id="vehTier" data-tip="<b>Фильтр по уровню</b><br>Показать только танки выбранного уровня (I–X)."><option value="">Все уровни</option>${tiers.map(t=>`<option value="${t}" ${String(vehFilter.tier)===String(t)?'selected':''}>${ROMAN[t]||t} уровень</option>`).join('')}</select>
-      <select id="vehType" data-tip="<b>Фильтр по классу</b><br>ТТ — тяжёлые, СТ — средние, ПТ — ПТ-САУ, ЛТ — лёгкие, САУ — артиллерия."><option value="">Все классы</option>${types.map(t=>`<option value="${t}" ${vehFilter.type===t?'selected':''}>${TYPE_NAMES[t]||t}</option>`).join('')}</select>
       <button class="btn small" id="btnVehCols" aria-expanded="${vehColsOpen}" title="Выбрать, какие параметры показывать колонками таблицы; выбор сохраняется">⚙ Колонки</button>
       <button class="btn small primary" id="btnLoadVehicles">↻ Обновить</button>
     </div>
@@ -5079,7 +5135,7 @@ function vehiclesHtml(){
     ${detailHint}
     ${percentileHtmlExe()}
     <div class="hint" style="margin-top:8px" id="vehUpdated">Обновлено: ${v.updatedAt?new Date(v.updatedAt).toLocaleString('ru-RU'):'—'}</div>
-  </div>`;
+  </div>` + gunMarksHtml();
 }
 // п.304 (.exe): «средний игрок на этом танке» — данные считает main
 // (computePercentileView, BlitzKit averages) и отдаёт в S.percentiles.
@@ -5829,7 +5885,7 @@ function compareHtml(){
   if (!cmpTankB && played[1]) cmpTankB = String(played[1].tankId);
   const optsA = tankDirectoryOpts(cmpTankA);
   const optsB = tankDirectoryOpts(cmpTankB);
-  return `<div class="card" style="margin-top:14px"><div class="lab">⚖ ${escHtml(tr('card.compare','Сравнение танков лоб в лоб'))}</div><div class="hint">ТТХ — базовые значения из файлов игры, средние — эталонные значения, своя статистика — из ваших боёв. Нет данных — честно «—», а не ноль.</div>
+  return `<div class="card" style="margin-top:14px"><div class="lab">⚖ ${escHtml(tr('card.compare','Сравнение танков лоб в лоб'))}</div><div class="hint">ТТХ — базовые значения из файлов игры, средние — эталонные значения, своя статистика — из ваших боёв. Нет данных — честно «—», а не ноль.</div>${tankFilterBarHtml('compare')}
   <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:10px;align-items:center"><select id="inCmpA" style="margin:0;flex:1;min-width:160px">${optsA}</select><span>vs</span><select id="inCmpB" style="margin:0;flex:1;min-width:160px">${optsB}</select><button class="btn small primary" id="btnCompareTanks">Сравнить</button></div>
   <div id="cmpTanksOut" style="margin-top:10px">${cmpTanksHtml()}</div></div>`;
 }

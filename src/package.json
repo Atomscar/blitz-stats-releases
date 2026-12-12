@@ -94,6 +94,7 @@
       "ps228.js",
       "dedupe228.js",
       "renderer/pt228.js",
+      "renderer/tank-filter229.js",
       "renderer/pe228.js",
       "renderer/pek228.js",
       "renderer/pd228.js",

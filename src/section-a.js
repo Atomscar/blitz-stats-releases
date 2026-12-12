@@ -287,10 +287,12 @@ function trendSparkline(snapshots, opts) {
   for (let i = days - 1; i >= 0; i--) {
     const date = dayKey(-i);
     const d = byDate[date];
+    // 2.2.9 wiring: winsKnown=false — победы дня неизвестны, точка
+    // честно отсутствует, а не рисует 0% по подставленному нулю.
     points.push({
       date: date,
       battles: d ? d.battles : 0,
-      winrate: d && d.battles ? +((100 * d.wins) / d.battles).toFixed(1) : null,
+      winrate: d && d.battles && d.winsKnown !== false ? +((100 * d.wins) / d.battles).toFixed(1) : null,
     });
   }
   const present = points.filter((p) => p.winrate != null);

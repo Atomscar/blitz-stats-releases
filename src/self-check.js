@@ -1544,7 +1544,7 @@ function sanitizeTrend(raw) {
     ciLowPp: ci ? ci.lowPp : null,
     ciHighPp: ci ? ci.highPp : null,
     significant: cls.significant,
-    avgDamageDelta: isNum(src.avgDamageDelta) ? Math.round(src.avgDamageDelta) : 0,
+    avgDamageDelta: (() => { const raw = typeof src.avgDamageDelta === 'string' ? Number(src.avgDamageDelta.replace(',', '.')) : src.avgDamageDelta; return isNum(raw) ? Math.round(raw) : null; })(), // 2.2.9: запятая читается, null — честный null
     arrow: cls.arrow,
     label: cls.label,
     text: cls.arrow + ' ' + (wrDelta >= 0 ? '+' : '') + wrDelta + '% — ' + cls.label,

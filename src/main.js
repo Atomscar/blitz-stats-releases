@@ -85,7 +85,7 @@ const NetFetch = require('./net-fetch.js');
 const LogRotate = require('./log-rotate.js');
 const Stability = require('./stability.js');
 const Automation = require('./automation.js'); // ПА 2.2.8: сигнатура/триаж/rollout/флаги/безопасный режим (чистый модуль) // 2.2.8 (А2): краш-лестница/rollout/флаги/checksum/лог (чистый модуль)
-const AutoRefresh = require('./auto-refresh.js');
+const AutoRefresh = require('./auto-refresh.js'); const TankFilter229 = require('./renderer/tank-filter229.js'); // 2.2.9 ПФТ/gun-marks
 const Autostart = require('./autostart.js'); // 2.2.7 пакет 6д: автозапуск — portable-путь, уважение отключения в Windows (чистый модуль) // 2.2.7 пакет 6г: расписание автообновления дедлайном в main (чистый модуль) // 2.2.7 (пакет 6): ротация error.log/updater.log + чистка Crashpad-дампов // 2.2.7 (пакет 5а): fetchJson/postForm с общим дедлайном — обрыв посреди тела больше не вешает промис навсегда
 const WidgetAdvice = require('./widget-advice.js'); const Dedupe228 = require('./dedupe228.js'); // ПЧ 2.2.8: чистка дублей, миграция с guard
 const WidgetExtras = require('./widget-extras.js');
@@ -2434,6 +2434,7 @@ async function runIntegrityCheck(mode, reason) {
         manifestBytes: loaded.bytes,
         signatureB64: loaded.signatureB64,
         publicKeyPem: integrityPublicKeyPem(),
+        appVersion: integrityTestRoot() ? (loaded.manifest.version || APP_VERSION) : APP_VERSION, lastSeenSequence: Number.isInteger(store.integrityManifestSequence) ? store.integrityManifestSequence : null, // 2.2.9 TUF-свежесть
         mode,
         onProgress: (p) => {
           integrityRuntime.progress = p;
@@ -2442,6 +2443,7 @@ async function runIntegrityCheck(mode, reason) {
         },
       });
       result.reason = reason || '';
+      if (Number.isInteger(loaded.manifest.sequence) && (!Number.isInteger(store.integrityManifestSequence) || loaded.manifest.sequence > store.integrityManifestSequence)) { store.integrityManifestSequence = loaded.manifest.sequence; saveStore(); }
       if (loaded.manifest.version && loaded.manifest.version !== APP_VERSION && !integrityTestRoot()) {
         result.versionMismatch = loaded.manifest.version;
       }
@@ -2496,16 +2498,13 @@ async function integrityCheckForDiagnostics(forceFresh) {
   }
   return detail;
 }
-// Автопроверка при запуске: ключевые файлы первыми, полная — следом в
-// фоне (порядок/приоритет, покрытие не сокращается). Первый запуск
-// после обновления отличается только поводом в логе/отчёте.
+// Автопроверка при запуске: ключевые файлы первыми, полная — следом в фоне (покрытие не сокращается).
 function startIntegrityChecks() {
   try {
-    // Подготовленный ремонт мог пережить перезапуск/отказ UAC:
-    // возвращаем кнопку применения до первых проверок.
+    try { const rec = Integrity.recoverRepairJournal(path.join(repairStagingDir(), 'repair-journal.json')); if (rec && rec.recovered) logUpdater('integrity repair journal rolled back at launch: ' + (rec.restored || []).length + ' файлов'); } catch (e) { logUpdater('integrity journal recover error: ' + (e && e.message ? e.message : e)); } // 2.2.9: оборванный ремонт откатывается по журналу
+    // Подготовленный ремонт мог пережить перезапуск/отказ UAC: возвращаем кнопку применения.
     restoreStagedRepairState();
-    const afterUpdate = !!(store.previousAppVersion && store.previousAppVersion !== APP_VERSION) ||
-      (store.lastSeenVersion && store.lastSeenVersion !== APP_VERSION);
+    const afterUpdate = !!(store.previousAppVersion && store.previousAppVersion !== APP_VERSION) || (store.lastSeenVersion && store.lastSeenVersion !== APP_VERSION);
     const reason = afterUpdate ? 'first-launch-after-update' : 'launch';
     setTimeout(() => {
       runIntegrityCheck('key', reason).then((keyResult) => {
@@ -3511,6 +3510,7 @@ function sendAutoRefreshDeadline() {
   try { if (widgetSettingsWin && !widgetSettingsWin.isDestroyed() && widgetSettingsWin.isVisible()) widgetSettingsWin.webContents.send('auto-refresh-deadline', payload); } catch (e) { /* см. выше */ }
 }
 const autoRefreshScheduler = AutoRefresh.createScheduler({
+  onError: (err, where) => { try { diagRuntime.counters.errors += 1; } catch (e) { /* счётчик не роняет цикл */ } console.log('[auto-refresh] ' + where + ': ' + (err && err.message ? err.message : err)); }, // 2.2.9: бросок планировщика виден диагностике
   onDeadline: (d) => { nextAutoRefreshAt = d; refreshTimer = autoRefreshScheduler.timer(); sendAutoRefreshDeadline(); },
   onTick: () => {
     // Пауза после лимита WG могла включиться уже после планирования
@@ -6614,7 +6614,7 @@ function replayView() {
         gameDayFn: (ms) => gameDayStr(ms), todayStr: gameDayStr() });
     } catch (e) { game = null; }
   }
-  return { feed: feed.slice(0, 50), total: feed.length, economy, maps: game && game.mapsModes ? game.mapsModes.maps : null, modes: game && game.mapsModes ? game.mapsModes.modes : null, platoon: game && game.platoon ? game.platoon : null,
+  return { feed: feed.slice(0, 50), total: feed.length, gunMarks: TankFilter229.gunMarksByTank(feed, 50), economy, maps: game && game.mapsModes ? game.mapsModes.maps : null, modes: game && game.mapsModes ? game.mapsModes.modes : null, platoon: game && game.platoon ? game.platoon : null,
     note: 'Карты, режимы, взвод и кредиты — только из импортированных реплеев .wotbreplay. Сервер их не отдаёт.' };
 }
 // ---------- Бета-канал (п.178) и подпись latest.yml Ed25519 (п.288) ----------
@@ -9678,10 +9678,10 @@ app.whenReady().then(() => {
       await js(`document.getElementById('tabVehicles').click();`);
       await sleep(1500);
       console.log('[TEST] ui vehicles=', await js(`JSON.stringify({rows: document.querySelectorAll('.trk tbody tr').length, concept: document.body.innerText.includes('Concept 1B'), iconOk: (function(){var imgs=[...document.querySelectorAll('.veh-ic')]; return imgs.map(function(i){return i.complete && i.naturalWidth>0;});})()})`));
-      await js(`(function(){var s=document.getElementById('vehNation'); s.value='usa'; s.dispatchEvent(new Event('change',{bubbles:true}));})()`);
+      await js(`document.querySelector('[data-tf-group="nations"][data-tf-value="usa"]').click()`);
       await sleep(1200);
       console.log('[TEST] ui vehicles filter usa=', await js(`JSON.stringify({rows: document.querySelectorAll('.trk tbody tr').length, text: document.body.innerText.includes('Concept 1B')})`));
-      await js(`(function(){var s=document.getElementById('vehNation'); s.value=''; s.dispatchEvent(new Event('change',{bubbles:true}));})()`);
+      await js(`document.querySelector('[data-tf-reset]').click()`);
       await sleep(1200);
       await js(`document.querySelector('th.sortable[data-sort="avgDamage"]').click();`);
       await sleep(1200);
@@ -9815,7 +9815,7 @@ app.whenReady().then(() => {
       await js(`document.getElementById('tabVehicles').click();`);
       await sleep(1500);
       await state('vehicles');
-      await js(`(function(){var s=document.getElementById('vehNation'); s.value='usa'; s.dispatchEvent(new Event('change',{bubbles:true}));})()`);
+      await js(`document.querySelector('[data-tf-group="nations"][data-tf-value="usa"]').click()`);
       await sleep(1200);
       await state('vehicles-filter-usa');
       await js(`document.querySelector('th.sortable[data-sort="avgDamage"]').click();`);
