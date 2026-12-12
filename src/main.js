@@ -85,7 +85,7 @@ const NetFetch = require('./net-fetch.js');
 const LogRotate = require('./log-rotate.js');
 const Stability = require('./stability.js');
 const Automation = require('./automation.js'); // ПА 2.2.8: сигнатура/триаж/rollout/флаги/безопасный режим (чистый модуль) // 2.2.8 (А2): краш-лестница/rollout/флаги/checksum/лог (чистый модуль)
-const AutoRefresh = require('./auto-refresh.js'); const TankFilter229 = require('./renderer/tank-filter229.js'); // 2.2.9 ПФТ/gun-marks
+const AutoRefresh = require('./auto-refresh.js'); const TankFilter229 = require('./renderer/tank-filter229.js'); const ReplayAnalytics229 = require('./renderer/replay-analytics229.js'); // 2.2.9 ПФТ/gun-marks
 const Autostart = require('./autostart.js'); // 2.2.7 пакет 6д: автозапуск — portable-путь, уважение отключения в Windows (чистый модуль) // 2.2.7 пакет 6г: расписание автообновления дедлайном в main (чистый модуль) // 2.2.7 (пакет 6): ротация error.log/updater.log + чистка Crashpad-дампов // 2.2.7 (пакет 5а): fetchJson/postForm с общим дедлайном — обрыв посреди тела больше не вешает промис навсегда
 const WidgetAdvice = require('./widget-advice.js'); const Dedupe228 = require('./dedupe228.js'); // ПЧ 2.2.8: чистка дублей, миграция с guard
 const WidgetExtras = require('./widget-extras.js');
@@ -6580,7 +6580,7 @@ async function importReplays(buffers) {
     try {
       // parseReplay — async, возвращает запись боя напрямую (map/mode/
       // result/damage/credits/...); при битом файле — reject.
-      const b = await ReplayParser.parseReplay(item.buffer, item.name);
+      const b = await ReplayParser.parseReplay(item.buffer, item.name, ReplayAnalytics229.parseStream);
       if (!b || b.id == null) { failed++; failedNames.push(item.name); continue; }
       const date = b.ts ? new Date(b.ts).toISOString() : new Date().toISOString();
       const key = WgAccuracy.replayDedupKey({ arenaId: b.id || null, timestampSecs: b.ts ? Math.floor(b.ts / 1000) : null, tankId: b.tankId });
@@ -6590,7 +6590,7 @@ async function importReplays(buffers) {
       const entry = { arenaId: b.id || null, date,
         map: b.map || null, mode: b.mode || b.roomType || null, result: b.result || null,
         tankId: b.tankId || null, tankName: b.tankName || null, damage: b.damage || 0, frags: b.frags || 0,
-        credits: b.credits != null ? b.credits : null, xp: b.xp || 0, freeXp: b.freeXp != null ? b.freeXp : null, platoon: me && me.platoonId != null ? me.platoonId : null, ts: b.ts || null, accountId: b.accountId || null, assisted: b.assisted != null ? b.assisted : null, blocked: b.blocked != null ? b.blocked : null, shots: b.shots != null ? b.shots : null, hits: b.hits != null ? b.hits : null, penetrations: b.penetrations != null ? b.penetrations : null, durationSecs: b.durationSecs != null ? b.durationSecs : null, survived: typeof b.survived === 'boolean' ? b.survived : null, roomType: b.roomType || null,
+        credits: b.credits != null ? b.credits : null, xp: b.xp || 0, freeXp: b.freeXp != null ? b.freeXp : null, platoon: me && me.platoonId != null ? me.platoonId : null, ts: b.ts || null, accountId: b.accountId || null, assisted: b.assisted != null ? b.assisted : null, blocked: b.blocked != null ? b.blocked : null, shots: b.shots != null ? b.shots : null, hits: b.hits != null ? b.hits : null, penetrations: b.penetrations != null ? b.penetrations : null, durationSecs: b.durationSecs != null ? b.durationSecs : null, survived: typeof b.survived === 'boolean' ? b.survived : null, roomType: b.roomType || null, stream: b.stream || null, tankType: ((store.topTanks || []).find((x) => String(x.tankId) === String(b.tankId)) || {}).type || null,
         players: Array.isArray(b.players) ? b.players.map((p) => ({ accountId: p.accountId, name: p.nickname, nickname: p.nickname, clanTag: p.clanTag || null, tankId: p.tankId, platoonId: p.platoonId, damage: p.damage, assisted: p.assisted, blocked: p.blocked, xp: p.xp, credits: p.credits, shots: p.shots, hits: p.hits, frags: p.frags, team: p.team })) : [] };
       feed.unshift(entry);
       added++;
@@ -6614,7 +6614,7 @@ function replayView() {
         gameDayFn: (ms) => gameDayStr(ms), todayStr: gameDayStr() });
     } catch (e) { game = null; }
   }
-  return { feed: feed.slice(0, 50), total: feed.length, gunMarks: TankFilter229.gunMarksByTank(feed, 50), economy, maps: game && game.mapsModes ? game.mapsModes.maps : null, modes: game && game.mapsModes ? game.mapsModes.modes : null, platoon: game && game.platoon ? game.platoon : null,
+  return { feed: feed.slice(0, 50), total: feed.length, gunMarks: TankFilter229.gunMarksByTank(feed, 50), analytics: ReplayAnalytics229.analytics(feed, { career: store.career || null, typeByTank: Object.fromEntries((store.topTanks || []).map((x) => [x.tankId, x.type])) }), economy, maps: game && game.mapsModes ? game.mapsModes.maps : null, modes: game && game.mapsModes ? game.mapsModes.modes : null, platoon: game && game.platoon ? game.platoon : null,
     note: 'Карты, режимы, взвод и кредиты — только из импортированных реплеев .wotbreplay. Сервер их не отдаёт.' };
 }
 // ---------- Бета-канал (п.178) и подпись latest.yml Ed25519 (п.288) ----------

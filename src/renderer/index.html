@@ -1109,7 +1109,7 @@ body[data-scheme="light"] .tabnav .btn.on,body[data-scheme="light"] .toggle butt
 <script src="premium-look.js"></script> <!-- ПВ п.1: без defer — иначе первый рендер виджета до загрузки давал пустые кнопки шапки, а stripSig их не перерисовывал -->
 <script src="charts228.js" defer></script>
 <script src="pt228.js" defer></script>
-<script src="tank-filter229.js" defer></script> <!-- 2.2.9 ПФТ: фильтр танков/знаки/gun-marks --> <!-- ПТ: таблица техники — колонки/пилюли/честные тоталы -->
+<script src="tank-filter229.js" defer></script><script src="replay-analytics229.js" defer></script> <!-- 2.2.9 ПФТ: фильтр танков/знаки/gun-marks --> <!-- ПТ: таблица техники — колонки/пилюли/честные тоталы -->
 <script src="pe228.js" defer></script> <!-- ПЭ: покрытие ТТХ Tankopedia -->
 <script src="pek228.js" defer></script> <!-- ПЭК: экономика аккаунта -->
 <script src="pd228.js" defer></script> <!-- ПД: подтверждения разрушительных действий + сброс виджета -->
@@ -3287,6 +3287,55 @@ function renderClanMembersWelcome(){
 // сессия по танкам, история боёв и цели на день. Танк определяется сам
 // (ручной выбор #inTank убран), одна короткая подсказка, кнопки
 // «Новая сессия» и «Сбросить сессию» (двойной шаг, 5 с).
+
+// 2.2.9 реплеи максимум: история/карточка/таймлайн/хитлог/тепловая
+// карта/карты×режимы×классы/архив сессий/стиль-тильт. Данные —
+// S.replay.analytics из main (чистый ReplayAnalytics229), поиск —
+// локально по ленте без перерендера всего экрана (фокус не теряется).
+let replayQuery229 = '';
+function replayRowHtml229(r){
+  const res = r.result === 'win' ? 'Победа' : r.result === 'loss' ? 'Поражение' : 'Ничья';
+  const when = r.ts ? new Date(r.ts).toLocaleString('ru-RU') : (r.date || '');
+  return `<div class="p1-kv"><span>${escHtml(when)} · ${escHtml(r.map || '—')} · ${escHtml(r.mode || '—')} · ${escHtml(r.tankName || '')}</span><b>${res} · ${fmt(r.damage)} урона · ${fmt(r.frags)} фрагов${r.credits != null ? ' · ' + fmt(r.credits) + ' кр.' : ''}</b></div>`;
+}
+function replayHeatHtml229(hm){
+  if (!hm || !hm.grids || !hm.grids.mine) return '<div class="hint">Тепловая карта появится после импорта реплея с потоком боя.</div>';
+  const size = hm.size || 16; const mine = hm.grids.mine; const obs = hm.grids.observed || [];
+  const maxMine = Math.max(1, ...mine); const maxObs = Math.max(1, ...obs);
+  let cells = '';
+  for (let i = 0; i < size * size; i++) {
+    const m = mine[i] / maxMine; const o = (obs[i] || 0) / maxObs;
+    const bg = m > 0 ? `rgba(46,230,107,${(0.15 + 0.85 * m).toFixed(2)})` : (o > 0 ? `rgba(90,162,255,${(0.08 + 0.4 * o).toFixed(2)})` : 'rgba(255,255,255,0.04)');
+    cells += `<i style="display:block;aspect-ratio:1;background:${bg};border-radius:2px" title="Мои позиции: ${mine[i]} · наблюдаемые: ${obs[i] || 0}"></i>`;
+  }
+  return `<div style="display:grid;grid-template-columns:repeat(${size},1fr);gap:2px;max-width:340px" role="img" aria-label="Тепловая карта позиций: зелёное — мои, синее — наблюдаемые">${cells}</div><div class="p1-mut" style="margin-top:6px">Зелёное — мои позиции, синее — наблюдаемые позиции остальных. Враги видны только в засвете, карта честно не полная.</div>`;
+}
+function replayAnalyticsHtml229(rp){
+  const a = rp.analytics || null;
+  if (!a || !a.total) return '';
+  const card = a.latestCard || {};
+  const hit = card.hitlog || {};
+  const tl = (card.timeline || []).slice(0, 60).map(e=>`<div class="p1-kv"><span>${fmtTime(e.t)}</span><b>${escHtml(e.label || e.kind || '')}</b></div>`).join('');
+  const mmc = a.mapsModesClasses || {};
+  const comboRows = (mmc.combos || []).slice(0, 8).map(r=>`<div class="p1-kv"><span>${escHtml(r.key)}</span><b>${r.battles} боёв · ${r.winrate != null ? pct(r.winrate) : '—'} · ${fmt(r.avgDamage)} урона</b></div>`).join('');
+  const classRows = (mmc.classes || []).map(r=>`<div class="p1-kv"><span>Класс ${escHtml(r.key)}</span><b>${r.battles} боёв · ${r.winrate != null ? pct(r.winrate) : '—'} · ${fmt(r.avgDamage)} урона</b></div>`).join('');
+  const periodRows = (a.periods || []).map(r=>`<div class="p1-kv"><span>${escHtml(r.label)} (${r.battles} боёв)</span><b>${r.winrate != null ? pct(r.winrate) : '—'}${r.winrateDelta != null ? ' ' + deltaPillHtml(r.winrateDelta, 'pct', 'Период против карьеры') : ''} · ${fmt(r.avgDamage)} урона${r.avgDamageDelta != null ? ' ' + deltaPillHtml(r.avgDamageDelta, 'int', 'Средний урон периода против карьеры') : ''}${r.enough ? '' : ' · мало боёв'}</b></div>`).join('');
+  const archRows = (a.archive || []).slice(0, 8).map(r=>`<div class="p1-kv"><span>${new Date(r.startedAt).toLocaleString('ru-RU')} · ${escHtml((r.tanks || []).join(', '))}</span><b>${r.battles} боёв · ${r.winrate != null ? pct(r.winrate) : '—'} · ${fmt(r.avgDamage)} урона · рекорд ${fmt(r.bestDamage)}</b></div>`).join('');
+  const st = a.styleTilt || {};
+  const styleHtml = st.enough
+    ? `<div class="p1-kv"><span>Стиль</span><b>${escHtml(st.style || '—')}</b></div><div class="p1-kv"><span>Риск тильта</span><b>${st.tiltRisk}/100${st.tiltReasons && st.tiltReasons.length ? ' · ' + escHtml(st.tiltReasons.join('; ')) : ''}</b></div><div class="p1-mut">${escHtml(st.advice || '')}</div><div class="p1-kv"><span>После поражения / после победы</span><b>${st.afterLoss && st.afterLoss.winrate != null ? pct(st.afterLoss.winrate) : '—'} / ${st.afterWin && st.afterWin.winrate != null ? pct(st.afterWin.winrate) : '—'}</b></div><div class="p1-kv"><span>Серии побед / поражений (лучшие)</span><b>${st.streaks ? st.streaks.bestWin + ' / ' + st.streaks.bestLoss : '—'}</b></div>`
+    : `<div class="hint">${escHtml(st.note || 'Профиль стиля появится после импорта реплеев.')}</div>`;
+  const histRows = (a.history && a.history.rows ? a.history.rows : []).slice(0, 20).map(replayRowHtml229).join('');
+  return `
+      <div class="card"><h2 style="margin-top:0">🎞 История боёв из реплеев</h2><input id="inReplaySearch229" placeholder="Поиск: карта, режим, танк, ник соперника" value="${escHtml(replayQuery229)}" style="width:100%;margin:0 0 8px"><div id="replayHistory229" style="max-height:320px;overflow-y:auto">${histRows || '<div class="hint">Ничего не найдено.</div>'}</div><div class="p1-mut" style="margin-top:6px">Всего реплеев: ${a.total}. Поиск — по последним ${Math.min(50, a.total)} в ленте.</div></div>
+      <div class="card"><h2 style="margin-top:0">🃏 Карточка последнего боя</h2>${card.entry ? replayRowHtml229(card.entry) : '<div class="hint">Нет боёв.</div>'}<div class="p1-kv"><span>Хитлог: выстрелы / попадания / пробития</span><b>${fmt(hit.shots)} / ${fmt(hit.hits)} / ${fmt(hit.penetrations)} · точность ${hit.accuracy != null ? pct(hit.accuracy) : '—'} · пробитий ${hit.penRate != null ? pct(hit.penRate) : '—'}</b></div><div class="p1-kv"><span>Урон за пробитие · блок · ассист</span><b>${fmt(hit.damagePerPen)} · ${fmt(hit.blocked)} · ${fmt(hit.assisted)}</b></div><div class="p1-kv"><span>Урон против среднего на этом танке</span><b>${card.damageDelta != null ? deltaPillHtml(card.damageDelta, 'int', 'Урон боя против среднего на танке по реплеям') : '—'}</b></div></div>
+      <div class="card"><h2 style="margin-top:0">⏱ Таймлайн боя</h2><div style="max-height:300px;overflow-y:auto">${tl || '<div class="hint">Таймлайн появится после импорта реплея с потоком боя.</div>'}</div><div class="p1-mut" style="margin-top:6px">${escHtml(card.streamNote || '')}</div></div>
+      <div class="card"><h2 style="margin-top:0">🔥 Тепловая карта позиций</h2>${replayHeatHtml229(card.heatmap)}</div>
+      <div class="card"><h2 style="margin-top:0">🧭 Мои карты × режимы × классы</h2>${classRows}${comboRows || '<div class="hint">Комбинации появятся после нескольких реплеев на одной карте и режиме.</div>'}${mmc.bestMap ? `<div class="p1-mut" style="margin-top:6px">Лучшая карта (от 5 боёв): ${escHtml(mmc.bestMap.key)} ${pct(mmc.bestMap.winrate)} · худшая: ${mmc.worstMap ? escHtml(mmc.worstMap.key) + ' ' + pct(mmc.worstMap.winrate) : '—'}</div>` : ''}</div>
+      <div class="card"><h2 style="margin-top:0">🗂 Архив сессий и период vs карьера</h2>${periodRows}<div style="margin-top:8px;max-height:280px;overflow-y:auto">${archRows}</div></div>
+      <div class="card"><h2 style="margin-top:0">🧠 Стиль и тильт</h2>${styleHtml}</div>`;
+}
+
 // 2.2.5 (P1 «Прогресс»): зеркало веба, адаптированное под .exe —
 // плюс раздел реплеев (карты/режимы/взвод/кредиты — только из .wotbreplay).
 function progressHtmlExe(){
@@ -3345,6 +3394,7 @@ function progressHtmlExe(){
       <div class="card"><h2 style="margin-top:0">🎮 Что играть сегодня</h2>${playlist}</div>
       <div class="card"><h2 style="margin-top:0">🎬 Реплеи — лента боёв</h2>${rpFeed}<div style="display:flex;gap:8px;margin-top:10px;flex-wrap:wrap"><button class="btn small primary" id="btnImportReplays">Импорт .wotbreplay</button><button class="btn small" id="btnClearReplays">Очистить ленту</button></div><div class="p1-mut" style="margin-top:6px">${esc(rp.note || 'Карты, режимы, взвод и кредиты — только из импортированных реплеев .wotbreplay. Сервер их не отдаёт.')}</div></div>
       <div class="card"><h2 style="margin-top:0">🗺 Карты и режимы (из реплеев)</h2>${rpMaps || '<div class="hint">Нет данных — импортируйте реплеи.</div>'}${rpModes}${rpPlatoon}</div>
+      ${replayAnalyticsHtml229(rp)}
       <div class="card"><h2 style="margin-top:0">👥 Клан</h2>${clanHtml}<div style="display:flex;gap:8px;margin-top:10px;flex-wrap:wrap"><input id="inClanP1Exe" placeholder="Тег клана" style="flex:1;min-width:120px;margin:0"><button class="btn small primary" id="btnClanP1Exe">Загрузить клан</button></div><div class="hint" id="clanMsgExe" style="margin-top:6px"></div></div>
       <div class="card"><h2 style="margin-top:0">👀 Вотчлист (до 10)</h2>${wlHtml}<div style="display:flex;gap:8px;margin-top:10px;flex-wrap:wrap"><input id="inWatchP1Exe" placeholder="Ник игрока" style="flex:1;min-width:120px;margin:0"><button class="btn small primary" id="btnWatchAddExe">Добавить</button><button class="btn small" id="btnWatchRefreshExe">↻ Обновить</button></div><div class="hint" id="watchMsgExe" style="margin-top:6px"></div></div>
       <div class="card"><h2 style="margin-top:0">🥇 Коллекция медалей</h2>${medals}<div style="margin-top:10px"><button class="btn small" id="btnMedalsFullExe">Загрузить медали</button></div></div>
@@ -3398,6 +3448,8 @@ function bindProgressExe(){
   const bImp = $('btnImportReplays');
   if (bImp) bImp.onclick = async () => { const r = await window.blitz.importReplays(); if (r && r.ok) load(); };
   const bClr = $('btnClearReplays');
+  const inpRep229 = $('inReplaySearch229');
+  if (inpRep229) inpRep229.oninput = () => { replayQuery229 = inpRep229.value; const box = $('replayHistory229'); if (box && typeof ReplayAnalytics229 !== 'undefined') { const found = ReplayAnalytics229.searchHistory((S.replay && S.replay.feed) || [], replayQuery229, { limit: 20 }); box.innerHTML = found.rows.length ? found.rows.map(replayRowHtml229).join('') : '<div class="hint">Ничего не найдено.</div>'; } };
   if (bClr) bClr.onclick = async () => { if (!await askDestructive('clear-replays')) return; await window.blitz.clearReplays(); load(); }; // ПД
   const bClan = $('btnClanP1Exe');
   if (bClan) bClan.onclick = async () => {

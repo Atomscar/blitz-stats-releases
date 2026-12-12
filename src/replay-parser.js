@@ -28,12 +28,10 @@
  * - Поле mm_rating → отображаемый рейтинг = 3000 + mm_rating * 10.
  * - data.wotreplay (пакеты, таймлайн боя) не парсится.
  */
-(function (root, factory) {
+((root, factory) => {
   if (typeof module !== 'undefined' && module.exports) module.exports = factory();
   else root.BlitzReplayParser = factory();
-})(typeof self !== 'undefined' ? self : this, function () {
-  'use strict';
-
+})(typeof self !== 'undefined' ? self : this, () => {
   // ---------- справочники (из опубликованной модели парсера) ----------
   var MAPS = {
     2: 'Desert Sands',
@@ -99,7 +97,7 @@
   }
 
   // ---------- CRC32 (нужен для проверки ZIP) ----------
-  var CRC_TABLE = (function () {
+  var CRC_TABLE = (() => {
     var t = new Uint32Array(256);
     for (var n = 0; n < 256; n++) {
       var c = n;
@@ -608,7 +606,7 @@
         team: asNum(first(a, 102)),
       };
     }
-    (m[201] || []).forEach(function (raw) {
+    (m[201] || []).forEach((raw) => {
       var p = decodeMessage(raw);
       var infoRaw = first(p, 2);
       var info = infoRaw ? decodeMessage(infoRaw) : {};
@@ -621,7 +619,7 @@
         rank: asNum(first(info, 9)),
       });
     });
-    (m[301] || []).forEach(function (raw) {
+    (m[301] || []).forEach((raw) => {
       var pr = decodeMessage(raw);
       var infoRaw = first(pr, 2);
       var info = infoRaw ? decodeMessage(infoRaw) : {};
@@ -676,10 +674,10 @@
     // Соединяем игроков и их результаты ПО account_id (порядки массивов
     // players и player_results в реплее НЕ совпадают — это важно).
     var byAccount = {};
-    br.playerResults.forEach(function (r) {
+    br.playerResults.forEach((r) => {
       byAccount[r.accountId] = r;
     });
-    var players = br.players.map(function (p) {
+    var players = br.players.map((p) => {
       var r = byAccount[p.accountId] || {};
       return {
         accountId: p.accountId,
@@ -700,7 +698,7 @@
       };
     });
     var me = null;
-    players.forEach(function (p) {
+    players.forEach((p) => {
       if (p.accountId === br.author.accountId) me = p;
     });
     var authorStats = me || {
@@ -714,7 +712,7 @@
 
     // Время боя: доверяем только правдоподобному (Blitz с 2014 г.,
     // не дальше суток в будущее); мусор/2100 год — не дата боя.
-    var saneTs = function (secs) {
+    var saneTs = (secs) => {
       var ms = Number(secs) * 1000;
       return Number.isFinite(ms) && ms >= Date.UTC(2014, 0, 1) && ms <= Date.now() + 86400000
         ? ms
@@ -756,20 +754,8 @@
       hitpointsLeft: br.author.hitpointsLeft,
       players: players,
       teamScore: {
-        1: players
-          .filter(function (p) {
-            return p.team === 1;
-          })
-          .reduce(function (s, p) {
-            return s + p.damage;
-          }, 0),
-        2: players
-          .filter(function (p) {
-            return p.team === 2;
-          })
-          .reduce(function (s, p) {
-            return s + p.damage;
-          }, 0),
+        1: players.filter((p) => p.team === 1).reduce((s, p) => s + p.damage, 0),
+        2: players.filter((p) => p.team === 2).reduce((s, p) => s + p.damage, 0),
       },
       fileName: fileName || null,
       parsedAt: Date.now(),
@@ -778,7 +764,7 @@
   }
 
   // ---------- главная точка входа ----------
-  async function parseReplay(input, fileName) {
+  async function parseReplay(input, fileName, streamParser) {
     var buf;
     if (input instanceof ArrayBuffer) buf = new Uint8Array(input);
     else if (input instanceof Uint8Array) buf = input;
@@ -810,7 +796,15 @@
       throw new Error('bad-pickle: второй элемент кортежа — не байты');
     var br = decodeBattleResults(pb);
     if (meta) meta.arenaUniqueId = meta.arenaUniqueId || String(arenaId);
-    return buildEntry(br, meta, fileName, arenaId);
+    var entry = buildEntry(br, meta, fileName, arenaId);
+    if (streamParser && files.has('data.wotreplay')) {
+      try {
+        entry.stream = streamParser(files.get('data.wotreplay'), entry.players, entry.playerName);
+      } catch (e) {
+        entry.stream = null;
+      }
+    }
+    return entry; // 2.2.9: таймлайн/тепловая карта из потока, сбой потока не роняет импорт
   }
 
   // Утилита для страницы: короткая подпись результата.
