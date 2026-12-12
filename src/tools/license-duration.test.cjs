@@ -17,8 +17,10 @@ const serverLicense = requireHere('../server-license-v2.js');
 const hwid = requireHere('../hwid-license.js');
 
 const DAY_MS = 24 * 60 * 60 * 1000;
-// Фиксированное «сейчас» для детерминированных границ: 11 Dec 2026 12:00 UTC.
-const NOW = Date.UTC(2026, 11, 11, 12, 0, 0);
+// «Сейчас» — реальное время загрузки теста: activateViaServer/
+// checkLicenseAtStartup считают daysLeft от Date.now(), фиксированная
+// дата превращается в бомбу времени (30 → 29 на следующий день).
+const NOW = Date.now();
 const FAKE_KEY = 'BS-FAKE-KEY-TEST-0001'; // заведомо фейковый плейсхолдер, не секрет
 
 // --- Эфемерная Ed25519-пара (как у Worker): подпись токенов в тесте --------
@@ -140,7 +142,11 @@ test('4. verifyOfflineToken: expiresAt читается, истёкший — to
   assert.equal(v2.reason, 'token_expired');
 
   const parts = tok.split('.');
-  const tampered = parts[0] + '.' + 'A' + parts[1].slice(1); // подпись повреждена
+  // Детерминированная подделка: переворот байта подписи ('A'+slice(1) —
+  // no-op, если подпись случайно начинается с 'A', ~1/64).
+  const sigBytes = Buffer.from(parts[1], 'base64url');
+  sigBytes[0] ^= 0xff;
+  const tampered = parts[0] + '.' + sigBytes.toString('base64url');
   const v3 = serverLicense.verifyOfflineToken(tampered, pubJwk, NOW);
   assert.equal(v3.valid, false);
   assert.equal(v3.reason, 'bad_signature');

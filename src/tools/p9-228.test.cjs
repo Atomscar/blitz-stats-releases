@@ -43,7 +43,12 @@ test('ПЛИЦ офлайн-токен: валидный принимается,
   const expired = mk({ plan: 'pro', exp: now - 1000 });
   const ev = srv.verifyOfflineToken(expired, jwk, now);
   assert.equal(ev.valid, false); assert.equal(ev.reason, 'token_expired');
-  const tampered = good.slice(0, -4) + 'AAAA';
+  // Детерминированная подделка: переворот байта подписи (хвост 'AAAA'
+  // случайно совпадает с настоящей подписью — флаки).
+  const [goodPayload, goodSig] = good.split('.');
+  const goodSigBytes = Buffer.from(goodSig, 'base64url');
+  goodSigBytes[0] ^= 0xff;
+  const tampered = `${goodPayload}.${goodSigBytes.toString('base64url')}`;
   assert.equal(srv.verifyOfflineToken(tampered, jwk, now).valid, false);
   assert.equal(srv.verifyOfflineToken('junk', jwk, now).valid, false);
   assert.equal(srv.verifyOfflineToken(good, undefined, now).valid, false);
