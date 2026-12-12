@@ -7196,7 +7196,7 @@ function renderWidget(c, ses, rated, careerBattles, careerWinrate, careerDmg){
     // и одновременно вызывали setWidgetMode(false) (возврат) И
     // toggleWidgetDock() (док) — два противоположных действия за один
     // двойной клик.
-    if (strip) strip.addEventListener('dblclick', (e)=>{ if (e.target.closest('button') || e.target.closest('.w-grip') || e.target.closest('[data-goto]')) return; window.blitz.setWidgetMode(false); });
+    if (strip) strip.addEventListener('dblclick', (e)=>{ if (e.target.closest('button') || e.target.closest('.w-grip')) return; window.blitz.setWidgetMode(false); }); // двойной клик по цифре тоже возвращает окно
     // 2.2.5: резервный двойной клик вручную — на Windows dblclick может не
     // сработать на -webkit-app-region: drag (плашка), и тогда виджет не
     // возвращает главное окно. Два клика <400 мс по не-кнопке = то же действие.
@@ -7211,7 +7211,9 @@ function renderWidget(c, ses, rated, careerBattles, careerWinrate, careerDmg){
       if (gotoEl) {
         const down = window.__wDown || { x: e.clientX, y: e.clientY, t: Date.now() };
         if (Math.hypot(e.clientX - down.x, e.clientY - down.y) > 5 || Date.now() - down.t > 600) return;
-        window.__wStripLastClick = 0;
+        const nowG = Date.now(); const prevG = window.__wStripLastClick || 0;
+        if (prevG && nowG - prevG < 400) { window.__wStripLastClick = 0; window.blitz.setWidgetMode(false); return; }
+        window.__wStripLastClick = nowG;
         const target = gotoEl.dataset.goto;
         S.widgetView = target; renderDirect();
         window.blitz.setWidgetView(target);
