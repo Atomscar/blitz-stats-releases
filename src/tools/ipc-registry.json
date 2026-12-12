@@ -117,10 +117,7 @@
     "wg-login",
     "wg-logout"
   ],
-  "ai": [
-    "request-ai-analysis",
-    "request-ai-coach"
-  ],
+  "ai": ["request-ai-analysis", "request-ai-coach"],
   "update": [
     "check-updates",
     "download-update",

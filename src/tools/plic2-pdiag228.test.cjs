@@ -78,6 +78,7 @@ test('ПДИАГ scrub: JSON, голые ключи, заголовки, пут�
     ['{"access_token":"FAKEtokenValue123"}', 'FAKEtokenValue123'],
     ['x-goog-api-key: AIzaSyFAKEFAKEFAKEFAKEFAKEFAKEFAKE12', 'AIzaSyFAKE'],
     ['key sk-or-v1-FAKEFAKEFAKEFAKEFAKEFAKEFAKE end', 'sk-or-v1-FAKE'],
+    // nosemgrep: detected-jwt-token -- фиктивный JWT для теста scrub
     ['tok eyJhbGciOiJFZERTQSJ9.eyJwbGFuIjoicHJvIn0.FAKEsignatureFAKE', 'eyJhbGci'],
     ['Authorization: Token FAKEtokenValue123', 'FAKEtokenValue123'],
     ['Cookie: a=FAKEone111; session=FAKEtwo222', 'FAKEtwo222'],

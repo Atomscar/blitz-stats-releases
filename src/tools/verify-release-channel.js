@@ -97,7 +97,8 @@ else ok('sha512 в files[] и верхний совпадают');
 const stagingMatch = yml.match(/^stagingPercentage:\s*(\S+)\s*$/m);
 if (stagingMatch) {
   const pct = Number(stagingMatch[1]);
-  if (!Number.isInteger(pct) || pct < 0 || pct > 100) fail('latest.yml: stagingPercentage=' + stagingMatch[1] + ' — нужно целое 0..100');
+  if (!Number.isInteger(pct) || pct < 0 || pct > 100)
+    fail('latest.yml: stagingPercentage=' + stagingMatch[1] + ' — нужно целое 0..100');
   else ok('stagingPercentage=' + pct + ' (поэтапный rollout)');
 }
 const blockMapSizeMatch = yml.match(/^\s+blockMapSize:\s*(\d+)\s*$/m);

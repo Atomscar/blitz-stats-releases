@@ -42,7 +42,7 @@ test('п.43 staged: все модули грузятся, экспорты те 
       totalBefore += report[f].before;
       totalAfter += report[f].after;
       const code = fs.readFileSync(path.join(stage, f), 'utf8');
-      assert.doesNotThrow(() => new Function('require', 'module', 'exports', code), f);
+      assert.doesNotThrow(() => new Function('require', 'module', 'exports', code), f); // nosemgrep: blitz-no-eval -- тест: только проверка синтаксиса
       if (ELECTRON_ONLY.has(f) || f.startsWith('renderer/')) continue;
       const staged = requireHere(path.join(stage, f));
       assert.deepEqual(Object.keys(staged).sort(), before[f], 'экспорты ' + f);

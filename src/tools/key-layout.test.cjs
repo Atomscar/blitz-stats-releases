@@ -54,7 +54,7 @@ test('мусор с кириллицей — отказ с подсказкой,
 });
 
 test('ключ WG API: раскладка исправляется, мусор отклоняется с подсказкой', () => {
-  const fakeHex = '0123456789abcdef0123456789abcdef';
+  const fakeHex = '0123456789abcdef0123456789abcdef'; // nosemgrep: blitz-no-hardcoded-wg-key -- фиктивный тестовый hex
   const typedRu = toRu(fakeHex.toUpperCase()).toLowerCase();
   const fixed = KL.fixApiKey(typedRu);
   assert.equal(fixed.rejected, false);

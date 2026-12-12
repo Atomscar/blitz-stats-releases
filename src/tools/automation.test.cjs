@@ -280,7 +280,7 @@ test('ПА-3: wgBase обычный режим — настоящий URL без
     for (const k of Object.keys(process.env)) {
       if (k.startsWith('BLITZ_TEST')) delete process.env[k];
     }
-    const wgBase = new Function(src + '\n; return wgBase;')();
+    const wgBase = new Function(src + '\n; return wgBase;')(); // nosemgrep: blitz-no-eval -- тест: извлечение функции из исходника main.js
     assert.equal(wgBase('eu'), 'https://api.wotblitz.eu');
     assert.equal(wgBase('na'), 'https://api.wotblitz.com');
     assert.equal(wgBase('asia'), 'https://api.wotblitz.asia');

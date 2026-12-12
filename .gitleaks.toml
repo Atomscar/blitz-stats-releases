@@ -91,6 +91,7 @@ paths = [
   # Тесты и фикстуры: там только фиктивные значения.
   '''tests/fixtures\.js''',
   '''.*\.test\.js''',
+  '''.*\.test\.cjs''',
 ]
 # Стоп-слова в строке: если строка содержит одно из них — не секрет.
 stopwords = ["playwright-test-key", "EXAMPLE", "example", "xxxx", "00000000000000000000000000000000", "FAKEKEY-INVALID-0000", "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"]
