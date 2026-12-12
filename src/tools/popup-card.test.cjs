@@ -11,8 +11,8 @@ const requireHere = createRequire(__filename);
 const PC = requireHere('../popup-card.js');
 
 test('normalize: свежий store — always/bottom-right/6с; старый battlePopups=false — off', () => {
-  assert.deepEqual(PC.normalizePopupSettings({}), { template: 'always', position: 'bottom-right', durationSec: 6 });
-  assert.deepEqual(PC.normalizePopupSettings(null), { template: 'always', position: 'bottom-right', durationSec: 6 });
+  assert.deepEqual(PC.normalizePopupSettings({}), { template: 'always', position: 'bottom-right', durationSec: 6, model: true, advice: true });
+  assert.deepEqual(PC.normalizePopupSettings(null), { template: 'always', position: 'bottom-right', durationSec: 6, model: true, advice: true });
   assert.equal(PC.normalizePopupSettings({ battlePopups: false }).template, 'off');
   assert.equal(PC.normalizePopupSettings({ battlePopups: false, popupTemplate: 'win' }).template, 'off');
   assert.equal(PC.normalizePopupSettings({ popupTemplate: 'мусор' }).template, 'always');
@@ -136,4 +136,78 @@ test('SVG карточки: цифры сида, дата/время, лучши
     generatedAt: '2026-12-12T02:30:00',
   }));
   assert.ok(noTank.includes('не определён'));
+});
+
+test('2.2.8 длительность: 0 = не закрывать сам; старые значения сохраняются; модель/совет по умолчанию вкл', () => {
+  assert.equal(PC.normalizePopupSettings({ popupDurationSec: 0 }).durationSec, 0);
+  assert.equal(PC.normalizePopupSettings({ popupDurationSec: 5 }).durationSec, 5);
+  assert.equal(PC.normalizePopupSettings({ popupDurationSec: 12 }).durationSec, 12);
+  assert.equal(PC.normalizePopupSettings({}).model, true);
+  assert.equal(PC.normalizePopupSettings({ popupModel: false }).model, false);
+  assert.equal(PC.normalizePopupSettings({ popupAdvice: false }).advice, false);
+  assert.deepEqual(PC.POPUP_DURATION_CHOICES, [3, 5, 8, 12, 0]);
+});
+
+test('2.2.8 identifyBattleTank: один кандидат +1 бой; Мастер за бой vs уже Мастер vs нет данных', () => {
+  const prev = { '7169': { battles: 50, mastery: 3 }, '881': { battles: 40, mastery: 2 } };
+  const gained = PC.identifyBattleTank(prev, { '7169': { battles: 51, mastery: 4 }, '881': { battles: 40, mastery: 2 } });
+  assert.deepEqual(gained, { tankId: 7169, masteryBefore: 3, masteryAfter: 4, masteryGained: true });
+  const already = PC.identifyBattleTank(
+    { '7169': { battles: 50, mastery: 4 } },
+    { '7169': { battles: 51, mastery: 4 } },
+  );
+  assert.equal(already.masteryAfter, 4);
+  assert.equal(already.masteryGained, false);
+  const zero = PC.identifyBattleTank(
+    { '9745': { battles: 60, mastery: 0 } },
+    { '9745': { battles: 61, mastery: 0 } },
+  );
+  assert.equal(zero.masteryAfter, 0); // API дал 0 — знака не рисуем
+  assert.equal(PC.identifyBattleTank(null, { '1': { battles: 1 } }), null);
+  assert.equal(PC.identifyBattleTank(prev, { '7169': { battles: 51, mastery: 4 }, '881': { battles: 41, mastery: 2 } }), null);
+  assert.equal(PC.identifyBattleTank(prev, { '7169': { battles: 53, mastery: 4 } }), null);
+  assert.equal(PC.identifyBattleTank(prev, { '7169': { battles: 50, mastery: 4 } }), null);
+  const fresh = PC.identifyBattleTank({}, { '5': { battles: 1, mastery: 1 } });
+  assert.equal(fresh.tankId, 5);
+  assert.equal(fresh.masteryGained, true);
+});
+
+test('2.2.8 medalsGained: только прирост счётчиков, без знаков классности, без прошлого снимка — пусто', () => {
+  const prev = [{ id: 'warrior', count: 10 }, { id: 'markOfMastery', count: 3 }];
+  const cur = [
+    { id: 'warrior', name: 'Воин', count: 11, image: 'w.png' },
+    { id: 'sniper', name: 'Снайпер', count: 1, imageBig: 's.png' },
+    { id: 'markOfMastery', count: 4 },
+  ];
+  const got = PC.medalsGained(prev, cur);
+  assert.equal(got.length, 2);
+  assert.equal(got[0].name, 'Воин');
+  assert.equal(got[1].image, 's.png');
+  assert.deepEqual(PC.medalsGained([], cur), []);
+  assert.deepEqual(PC.medalsGained(prev, prev), []);
+});
+
+test('2.2.8 battleStreak/dailyGoalProgress/vsAveragePills: честные null без данных', () => {
+  const h = [{ battles: 1, wins: 0 }, { battles: 1, wins: 1 }, { battles: 1, wins: 1 }, { battles: 1, wins: 1 }];
+  assert.deepEqual(PC.battleStreak(h), { win: true, n: 3 });
+  assert.equal(PC.battleStreak([{ battles: 1, wins: 1 }]), null);
+  assert.equal(PC.battleStreak([{ battles: 1, wins: 1 }, { battles: 3, wins: 2 }]), null);
+  assert.deepEqual(
+    PC.dailyGoalProgress({ battles: 7 }, { targetBattles: 10 }),
+    { kind: 'battles', cur: 7, target: 10, pct: 70, done: false },
+  );
+  assert.equal(PC.dailyGoalProgress({ battles: 7 }, {}), null);
+  assert.equal(PC.dailyGoalProgress({ winrate: null }, { targetWinrate: 60 }), null);
+  assert.deepEqual(PC.vsAveragePills({ damage: 2500, frags: 2, xp: 900 }, { damage: 1800, frags: 1.1, xp: 750 }), { damage: 700, frags: 0.9, xp: 150 });
+  assert.deepEqual(PC.vsAveragePills({ damage: 2500 }, null), {});
+  assert.deepEqual(PC.vsAveragePills({}, { damage: 1800 }), {});
+});
+
+test('ПН-4 попап не уезжает за экран на маленьком workArea', () => {
+  const wa = { x: 1920, y: 0, width: 800, height: 600 };
+  assert.deepEqual(PC.popupPosition('bottom-right', wa, 452, 276, 16), { x: 1920 + 800 - 452 - 16, y: 600 - 276 - 16 });
+  const tiny = { x: 0, y: 0, width: 400, height: 300 };
+  const pos = PC.popupPosition('bottom-right', tiny, 452, 276, 16);
+  assert.ok(pos.x >= 0 && pos.y >= 0, 'кламп внутрь: ' + JSON.stringify(pos));
+  assert.deepEqual(PC.popupPosition('top-left', wa, 452, 276, 16), { x: 1936, y: 16 });
 });

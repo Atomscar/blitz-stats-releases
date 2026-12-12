@@ -64,7 +64,7 @@ function rowsWith(onIds, order) {
     .filter((id) => !seen.has(id));
   return ids.concat(rest).map((id, i, arr) => ({
     id: id,
-    on: id === 'damage' ? true : on.has(id),
+    on: on.has(id) /* ПВ п.8а: средний урон отключаем */,
     sep: on.has(id) && arr.slice(i + 1).some((x) => on.has(x)),
   }));
 }
@@ -108,18 +108,17 @@ const LAYOUT_KEYS = Object.keys(defaultLayout());
 const PRESETS = [
   {
     id: 'standard',
-    label: 'Обычный',
+    label: 'Обычный набор',
     hint: 'Как при установке: бои, ср. урон, винрейт',
     layout: defaultLayout(),
   },
   {
     id: 'compact',
-    label: 'Компакт',
-    hint: 'Минимум места: винрейт и ср. урон, мелкий шрифт',
+    label: 'Компактный набор',
+    hint: 'Минимум места: винрейт и ср. урон, масштаб 80%',
     layout: Object.assign(defaultLayout(), {
       view: 'mini',
-      widgetSize: 'compact',
-      widgetFontSize: 'small',
+      widgetScale: 0.8,
       widgetRows: rowsWith(['damage', 'winrate']),
       widgetShowSession: false,
       widgetGoalShow: false,
@@ -128,7 +127,7 @@ const PRESETS = [
   },
   {
     id: 'session',
-    label: 'Сессия',
+    label: 'Сессионный набор',
     hint: 'Текущая сессия: бои, урон, винрейт, серия, тренд и цель дня',
     layout: Object.assign(defaultLayout(), {
       view: 'session',
@@ -137,13 +136,11 @@ const PRESETS = [
   },
   {
     id: 'stream',
-    label: 'Стрим',
-    hint: 'Крупно и читаемо на записи: широкий, большой шрифт, непрозрачный фон',
+    label: 'Набор для стрима',
+    hint: 'Крупно и читаемо на записи: масштаб 130%, непрозрачный фон',
     layout: Object.assign(defaultLayout(), {
       view: 'main',
-      widgetSize: 'wide',
-      widgetFontSize: 'large',
-      widgetTextScale: 1.1,
+      widgetScale: 1.3,
       widgetFontFamily: 'manrope',
       widgetOpacity: 1,
       widgetAccent: 'blue',
@@ -152,12 +149,11 @@ const PRESETS = [
   },
   {
     id: 'minimum',
-    label: 'Минимум',
-    hint: 'Только винрейт и ср. урон иконками, приглушение без наведения',
+    label: 'Минимальный набор',
+    hint: 'Только винрейт и ср. урон иконками',
     layout: Object.assign(defaultLayout(), {
       view: 'mini',
-      widgetSize: 'compact',
-      widgetFontSize: 'small',
+      widgetScale: 0.75,
       widgetIcons: true,
       widgetRows: rowsWith(['damage', 'winrate']),
       widgetShowSession: false,
@@ -168,6 +164,44 @@ const PRESETS = [
     }),
   },
 ];
+// ПВ п.6+п.7: геометрия окна константна (480x256 CSS-px), размер
+// меняет ТОЛЬКО масштаб пользователя (zoom в main): смена вида и цифр
+// окно не дёргает, список танков скроллится внутри фиксированной
+// высоты. Аргументы оставлены для совместимости вызовов.
+const WIDGET_GEOMETRY = { w: 480, h: 256 };
+function widgetGeometry() {
+  return { w: WIDGET_GEOMETRY.w, h: WIDGET_GEOMETRY.h };
+}
+// ПВ п.7: одно управление размером. Старые четыре (пресет размера,
+// размер шрифта, масштаб цифр, масштаб виджета) сворачиваются в
+// масштаб с сохранением видимого размера цифр:
+//   размер: 360/440, 440/440, 560/440; шрифт цифр 16/22, 22/22, 26/22;
+//   масштаб цифр как есть. Одноразово, guard-флаг в settings.
+const SIZE_FACTOR = { compact: 360 / 440, medium: 1, wide: 560 / 440 };
+const FONT_FACTOR = { small: 16 / 22, medium: 1, large: 26 / 22 };
+function foldSizeControls(scale, size, fontSize, textScale) {
+  const ts = Number.isFinite(Number(textScale))
+    ? Math.min(1.25, Math.max(0.9, Number(textScale)))
+    : 1;
+  const factor = (SIZE_FACTOR[size] || 1) * (FONT_FACTOR[fontSize] || 1) * ts;
+  const base = Number.isFinite(Number(scale)) ? Number(scale) : 1;
+  return Math.min(2, Math.max(0.5, Math.round(base * factor * 100) / 100));
+}
+function migrateSizeControls(settings) {
+  const s = Object.assign({}, settings || {});
+  if (s.widgetSizeControlsMigratedPv228 === true) return { migrated: false, settings: s };
+  s.widgetScale = foldSizeControls(
+    s.widgetScale,
+    s.widgetSize,
+    s.widgetFontSize,
+    s.widgetTextScale,
+  );
+  s.widgetSize = 'medium';
+  s.widgetFontSize = 'medium';
+  s.widgetTextScale = 1;
+  s.widgetSizeControlsMigratedPv228 = true;
+  return { migrated: true, settings: s };
+}
 function presetById(id) {
   return PRESETS.find((p) => p.id === id) || null;
 }
@@ -188,7 +222,7 @@ function normalizeRowsStrict(rows) {
     if (!isPlainObj(r) || ROW_IDS.indexOf(r.id) < 0 || seen.has(r.id)) return null;
     if (typeof r.on !== 'boolean' || typeof r.sep !== 'boolean') return null;
     seen.add(r.id);
-    out.push({ id: r.id, on: r.id === 'damage' ? true : r.on, sep: r.sep });
+    out.push({ id: r.id, on: r.on, sep: r.sep });
   }
   for (const d of defaultRows()) if (!seen.has(d.id)) out.push(d);
   return out;
@@ -200,14 +234,14 @@ function normalizeRowsLoose(rows) {
   for (const r of list) {
     if (!isPlainObj(r) || ROW_IDS.indexOf(r.id) < 0 || seen.has(r.id)) continue;
     seen.add(r.id);
-    out.push({ id: r.id, on: r.id === 'damage' ? true : r.on !== false, sep: r.sep === true });
+    out.push({ id: r.id, on: r.on !== false, sep: r.sep === true });
   }
   for (const d of defaultRows()) if (!seen.has(d.id)) out.push(d);
   return out;
 }
 function normalizeViewsLoose(v) {
   const out = {};
-  for (const id of VIEWS) out[id] = id === 'main' ? true : !(isPlainObj(v) && v[id] === false);
+  for (const id of VIEWS) out[id] = !(isPlainObj(v) && v[id] === false); // ПВ п.8б: «Основной» отключаем
   return out;
 }
 
@@ -297,6 +331,16 @@ function normalizeLayout(input, strict) {
   for (const k of LAYOUT_KEYS) {
     if (out[k] === null || out[k] === undefined) return fail('Битое значение: ' + k);
   }
+  // ПВ п.7: размер/шрифт/масштаб цифр старой раскладки — в масштаб.
+  out.widgetScale = foldSizeControls(
+    out.widgetScale,
+    out.widgetSize,
+    out.widgetFontSize,
+    out.widgetTextScale,
+  );
+  out.widgetSize = 'medium';
+  out.widgetFontSize = 'medium';
+  out.widgetTextScale = 1;
   // Порядок ключей — канонический (как defaultLayout): равенство и
   // экспорт детерминированы.
   const ordered = {};
@@ -506,6 +550,10 @@ module.exports = {
   MAX_PROFILES: MAX_PROFILES,
   PRESETS: PRESETS,
   presetById: presetById,
+  WIDGET_GEOMETRY: WIDGET_GEOMETRY,
+  widgetGeometry: widgetGeometry,
+  foldSizeControls: foldSizeControls,
+  migrateSizeControls: migrateSizeControls,
   defaultLayout: defaultLayout,
   normalizeLayout: normalizeLayout,
   layoutFromSettings: layoutFromSettings,

@@ -1,0 +1,13 @@
+# Пример конфигурации приёмника краш-дампов (п.31). НЕ деплоить без
+# решения владельца: нужен R2 bucket + KV namespace в его аккаунте.
+name = "blitz-stats-crash-reports"
+main = "worker.js"
+compatibility_date = "2026-12-01"
+
+[[r2_buckets]]
+binding = "CRASH_BUCKET"
+bucket_name = "blitz-crash-dumps"
+
+[[kv_namespaces]]
+binding = "RATE_KV"
+id = "<KV namespace id>"

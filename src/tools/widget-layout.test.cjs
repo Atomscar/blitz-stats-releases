@@ -31,7 +31,7 @@ for (const p of L.PRESETS) {
   ok(!('widgetColorThresholds' in p.layout), 'пресет ' + p.id + ' не трогает пороги цветов');
   eq(L.matchPreset(p.layout), p.id, 'пресет ' + p.id + ' распознаётся как активный');
 }
-eq(L.presetById('stream').layout.widgetSize, 'wide', 'стрим — широкий');
+eq(L.presetById('stream').layout.widgetScale, 1.3, 'стрим — масштаб 130% (ПВ п.7)');
 eq(L.presetById('compact').layout.view, 'mini', 'компакт — вид «Минимум»');
 eq(L.presetById('нет-такого'), null, 'неизвестный пресет — null');
 // Ручная правка после пресета: пресет больше не «активен», ничего не ломается.
@@ -119,11 +119,11 @@ ok(
 const partial = L.importLayoutString(forge({ v: 1, layout: { view: 'session' } }));
 ok(partial.ok && partial.layout.view === 'session', 'частичная раскладка добирается дефолтами');
 eq(partial.layout.widgetRows.filter((r) => r.on).length, 3, 'дефолтные 3 колонки при импорте');
-// Ср. урон в импорте выключить нельзя — принудительно включён.
+// ПВ п.8а: ср. урон в импорте отключается, как остальные.
 const dmgOff = L.importLayoutString(
   forge({ v: 1, layout: { widgetRows: [{ id: 'damage', on: false, sep: false }] } }),
 );
-ok(dmgOff.ok && dmgOff.layout.widgetRows.find((r) => r.id === 'damage').on, 'ср. урон не выключается');
+ok(dmgOff.ok && !dmgOff.layout.widgetRows.find((r) => r.id === 'damage').on, 'ср. урон выключается (ПВ п.8а)');
 
 // --- профили: сохранение, переключение, переименование, удаление ---
 let profiles = [];
@@ -165,7 +165,7 @@ eq(
   'только встроенные OFL-шрифты',
 );
 eq(L.TEXT_SCALES, [0.9, 1, 1.1, 1.25], 'масштаб цифр — фиксированные шаги');
-eq(L.normalizeLayout({ widgetTextScale: 1.13 }, false).layout.widgetTextScale, 1.1, 'масштаб округляется к шагу');
+eq(L.normalizeLayout({ widgetTextScale: 1.13 }, false).layout.widgetScale, 1.1, 'масштаб цифр сворачивается в масштаб плашки (ПВ п.7)');
 ok(!L.normalizeLayout({ widgetTextScale: 2 }, true).ok, 'строгий импорт: масштаб 200% цифр — отказ');
 
 // --- CountUp: финальное значение точное, промежуточные внутри отрезка ---

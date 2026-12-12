@@ -193,8 +193,10 @@ test('санитизация: quests/farm/trend не показывают нев
     { id: 'c', target: NaN, progress: Infinity, done: true },
   ]);
   assert.equal(q[0].progress, 0);
-  assert.equal(q[0].done, false);
-  assert.equal(q[0].unlockedAt, null);
+  // 2.2.8 (П4б): полученное достижение санитизация не отзывает даже
+  // при упавшем/битом прогрессе, дата получения сохраняется.
+  assert.equal(q[0].done, true);
+  assert.equal(q[0].unlockedAt, '2026-01-01');
   assert.equal(q[1].done, true);
   assert.equal(q[2].progress, 0);
 

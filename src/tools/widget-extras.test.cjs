@@ -28,12 +28,12 @@ eq(X.nextWidgetView('post', {}), 'main', 'цикл замыкается');
 eq(X.nextWidgetView('main', { widgetShowSession: false }), 'career', 'сессия выключена галочкой — пропускается');
 eq(X.nextWidgetView('mini', { widgetShowTank: false }), 'pre', 'танки выключены галочкой — пропускаются');
 eq(X.nextWidgetView('main', { widgetViewsEnabled: { session: false, career: false, mini: false, tanks: false, pre: false, post: false } }), 'main', 'все кроме основного выключены');
-eq(X.normalizeViewsEnabled({ main: false }).main, true, 'основной выключить нельзя');
+eq(X.normalizeViewsEnabled({ main: false }).main, false, 'основной отключается (ПВ п.8б)');
 eq(X.nextWidgetView('unknown', {}), 'main', 'неизвестный текущий — с начала');
 
 // --- п.15 приглушение ---
 eq(X.hoverDimOpacity({}, {}), 1, 'дефолт выкл — полная яркость');
-eq(X.hoverDimOpacity({ widgetHoverDim: true }, {}), 0.6, 'в покое приглушена');
+eq(X.hoverDimOpacity({ widgetHoverDim: true, widgetHoverDimLevel: 0.45 }, {}), 1, 'ПЧ: приглушение убрано, старое значение игнорируется');
 eq(X.hoverDimOpacity({ widgetHoverDim: true }, { hover: true }), 1, 'наведение — полная');
 eq(X.hoverDimOpacity({ widgetHoverDim: true }, { menuOpen: true }), 1, 'меню открыто — полная');
 eq(X.hoverDimOpacity({ widgetHoverDim: true, widgetClickThrough: true }, {}), 1, 'сквозной режим — не дёргается');
@@ -50,7 +50,7 @@ eq(X.dailyGoalView({ winrate: null }, { targetWinrate: 55 }).label, '—/55%', '
 ok(X.dailyGoalView({ winrate: 60 }, { targetWinrate: 55 }).done, 'цель по винрейту выполнена');
 
 // --- п.19 спарклайн ---
-eq(X.sparklineData([{ win: true }, { win: false }]), null, 'мало боёв — не рисуется');
+eq(X.sparklineData([{ win: true }, { win: false }]).winrate, 50, 'ПГ: 2 боя — уже линия, не молчание');
 eq(X.sparklineData([]), null, 'нет боёв — не рисуется');
 const five = X.sparklineData([true, true, false, true, false].map((win) => ({ win: win })));
 eq(five.points.map((p) => p.winrate), [100, 100, 66.67, 75, 60], 'накопленный винрейт по боям');
@@ -58,7 +58,7 @@ const many = X.sparklineData(Array.from({ length: 40 }, (_, i) => ({ win: i % 2 
 eq(many.points.length, 30, 'последние 30 точек');
 eq(many.points[29].n, 40, 'значения — от всей сессии, не от окна');
 ok(X.sparklineSvg([true, false, true, false, true].map((win) => ({ win: win }))).svg.includes('polyline'), 'svg строится');
-eq(X.sparklineSvg([{ win: true }]), null, 'svg мало боёв — null');
+ok(X.sparklineSvg([{ win: true }]).svg.includes('<circle'), 'ПГ: 1 бой — точка без линии');
 
 // --- п.20 клик по цифре ---
 eq(X.gotoViewFor('winrate', 'main', {}), 'session', 'винрейт → сессия');

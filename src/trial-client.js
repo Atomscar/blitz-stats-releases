@@ -28,7 +28,6 @@
 // Зависимости инжектятся для тестов (deps): getFingerprint, fetchImpl,
 // storage { get, set }, publicKeyJwk, now(). Без deps модуль пытается
 // require('./fingerprint.js') и использует глобальный fetch.
-'use strict';
 
 const crypto = require('node:crypto');
 const sm = require('./trial-state-machine');
@@ -85,7 +84,10 @@ const TRIAL_UI_TEXTS = Object.freeze({
 });
 
 function formatDaysLeft(daysLeft) {
-  if (daysLeft === null || daysLeft === undefined) return 'несколько дней';
+  if (daysLeft === null || daysLeft === undefined || !Number.isFinite(daysLeft)) {
+    return 'несколько дней';
+  }
+  if (daysLeft <= 0) return '0 дней';
   if (daysLeft >= 1) {
     const d = Math.ceil(daysLeft);
     if (d === 1) return '1 день';
@@ -145,7 +147,20 @@ function verifyTrialToken(token, publicKeyJwk) {
     const key = crypto.createPublicKey({ key: JSON.parse(publicKeyJwk), format: 'jwk' });
     const ok = crypto.verify(null, Buffer.from(parts[0], 'utf8'), key, b64urlToBuffer(parts[1]));
     if (!ok) return { valid: false, payload: null };
-    if (typeof payload.endsAt !== 'number' || typeof payload.graceEndsAt !== 'number') {
+    // Санитарные границы дат: подпись защищает от подделки, но битый ответ
+    // сервера не должен давать вечный триал или мёртвый grace.
+    const { issuedAt, endsAt, graceEndsAt } = payload;
+    if (![issuedAt, endsAt, graceEndsAt].every(Number.isFinite)) {
+      return { valid: false, payload: null };
+    }
+    const SKEW_MS = 12 * 60 * 60 * 1000;
+    if (endsAt <= issuedAt || endsAt - issuedAt > sm.TRIAL_DAYS * sm.DAY_MS + SKEW_MS) {
+      return { valid: false, payload: null };
+    }
+    if (
+      graceEndsAt < endsAt ||
+      graceEndsAt - endsAt > sm.TRIAL_OFFLINE_GRACE_DAYS * sm.DAY_MS + SKEW_MS
+    ) {
       return { valid: false, payload: null };
     }
     return { valid: true, payload };
@@ -169,25 +184,82 @@ function defaultFingerprint(deps) {
 async function postTrial(deps, body) {
   const fetchImpl = deps.fetchImpl || fetch;
   const url = deps.workerUrl || TRIAL_WORKER_URL;
-  const res = await fetchImpl(url, {
-    method: 'POST',
-    headers: { 'content-type': 'application/json' },
-    body: JSON.stringify(body),
+  const timeoutMs = Number.isFinite(deps.timeoutMs) && deps.timeoutMs > 0 ? deps.timeoutMs : 10000;
+  const controller = typeof AbortController === 'function' ? new AbortController() : null;
+  let timer = null;
+  const timeout = new Promise((_, reject) => {
+    timer = setTimeout(() => {
+      if (controller) controller.abort();
+      reject(new Error('trial_timeout'));
+    }, timeoutMs);
   });
-  return res.json();
+  try {
+    const res = await Promise.race([
+      fetchImpl(url, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify(body),
+        signal: controller ? controller.signal : undefined,
+      }),
+      timeout,
+    ]);
+    return await res.json();
+  } finally {
+    if (timer) clearTimeout(timer);
+  }
 }
 
 function loadStored(deps) {
   const s = deps.storage || {};
+  const get = (k) => (typeof s.get === 'function' ? s.get(k, null) : s[k] || null);
+  const num = (v) => (Number.isFinite(v) ? v : null);
   return {
-    token: typeof s.get === 'function' ? s.get('trialToken', null) : s.trialToken || null,
-    lastCheckAt:
-      typeof s.get === 'function' ? s.get('trialLastCheckAt', null) : s.trialLastCheckAt || null,
-    lastServerTime:
-      typeof s.get === 'function'
-        ? s.get('trialLastServerTime', null)
-        : s.trialLastServerTime || null,
+    token: get('trialToken'),
+    lastCheckAt: num(get('trialLastCheckAt')),
+    lastServerTime: num(get('trialLastServerTime')),
+    anchorLocalAt: num(get('trialAnchorLocalAt')),
   };
+}
+
+// Якорь времени — подписанное серверное issuedAt, никогда локальные часы
+// и никогда назад (high-water mark): откат часов ПК триал не растягивает.
+function serverAnchor(stored, payload) {
+  const prev = Number.isFinite(stored?.lastServerTime) ? stored.lastServerTime : 0;
+  return Math.max(prev, payload.issuedAt);
+}
+function tokenInfoOf(verified) {
+  return verified?.valid
+    ? {
+        validSignature: true,
+        endsAt: verified.payload.endsAt,
+        graceEndsAt: verified.payload.graceEndsAt,
+      }
+    : null;
+}
+// Битый ok:true (нет валидного подписанного токена): старый токен не затираем,
+// Pro — только по ранее сохранённому валидному токену, иначе NETWORK_ERROR.
+function badOkAnswer(deps, now, stored) {
+  const t = verifyTrialToken(stored.token, deps.publicKeyJwk || PUBLIC_KEY_JWK);
+  if (!t.valid) {
+    return {
+      state: 'NETWORK_ERROR',
+      daysLeft: null,
+      warn: false,
+      clockSkew: false,
+      detail: 'bad_server_answer',
+      proAllowed: false,
+      ...statusText('NETWORK_ERROR', null),
+    };
+  }
+  const ev = sm.evaluateTrial({
+    now,
+    token: tokenInfoOf(t),
+    lastSuccessfulCheckAt: stored.lastCheckAt,
+    lastServerTime: stored.lastServerTime,
+    anchorLocalAt: stored.anchorLocalAt,
+    serverAnswer: null,
+  });
+  return { ...ev, ...statusText(ev.state, ev.daysLeft), detail: 'bad_server_answer' };
 }
 function saveStored(deps, patch) {
   const s = deps.storage || {};
@@ -229,22 +301,30 @@ async function startTrial(email, deps = {}) {
         : null,
       lastSuccessfulCheckAt: stored.lastCheckAt,
       lastServerTime: stored.lastServerTime,
+      anchorLocalAt: stored.anchorLocalAt,
       serverAnswer: null,
     });
     const text = statusText(ev.state, ev.daysLeft);
     return { ...ev, ...text, detail: 'network_error_start' };
   }
   if (answer.ok) {
-    saveStored(deps, { trialToken: answer.token, trialLastCheckAt: now, trialLastServerTime: now });
+    // Сначала подпись и форма, только потом сохранение: битый ok:true
+    // не затирает хороший токен и не даёт Pro.
     const t = verifyTrialToken(answer.token, deps.publicKeyJwk || PUBLIC_KEY_JWK);
+    if (!t.valid) return badOkAnswer(deps, now, loadStored(deps));
+    const anchor = serverAnchor(loadStored(deps), t.payload);
+    saveStored(deps, {
+      trialToken: answer.token,
+      trialLastCheckAt: now,
+      trialLastServerTime: anchor,
+      trialAnchorLocalAt: now,
+    });
     const ev = sm.evaluateTrial({
       now,
-      token: t.valid
-        ? { validSignature: true, endsAt: t.payload.endsAt, graceEndsAt: t.payload.graceEndsAt }
-        : null,
+      token: tokenInfoOf(t),
       lastSuccessfulCheckAt: now,
-      lastServerTime: now,
-      serverAnswer: { ok: true, endsAt: answer.trial.endsAt },
+      lastServerTime: anchor,
+      serverAnswer: { ok: true, endsAt: t.payload.endsAt },
     });
     const text = statusText(ev.state, ev.daysLeft);
     return { ...ev, ...text };
@@ -258,11 +338,13 @@ async function startTrial(email, deps = {}) {
     weak_fingerprint: 'weak_fingerprint',
     rate_limited: 'rate_limited',
   };
+  const storedRefusal = loadStored(deps);
   const ev = sm.evaluateTrial({
     now,
-    token: null,
-    lastSuccessfulCheckAt: null,
-    lastServerTime: null,
+    token: tokenInfoOf(verifyTrialToken(storedRefusal.token, deps.publicKeyJwk || PUBLIC_KEY_JWK)),
+    lastSuccessfulCheckAt: storedRefusal.lastCheckAt,
+    lastServerTime: storedRefusal.lastServerTime,
+    anchorLocalAt: storedRefusal.anchorLocalAt,
     serverAnswer: { ok: false, reason: reasonMap[answer.reason] || 'unknown' },
   });
   // bad_email — это не «нет триала», а ошибка ввода: честно называем её.
@@ -316,22 +398,28 @@ async function checkTrial(deps = {}) {
       token: tokenInfo,
       lastSuccessfulCheckAt: stored.lastCheckAt,
       lastServerTime: stored.lastServerTime,
+      anchorLocalAt: stored.anchorLocalAt,
       serverAnswer: null,
     });
     const text = statusText(ev.state, ev.daysLeft);
     return { ...ev, ...text, offline: true };
   }
   if (answer.ok) {
-    saveStored(deps, { trialToken: answer.token, trialLastCheckAt: now, trialLastServerTime: now });
     const t = verifyTrialToken(answer.token, deps.publicKeyJwk || PUBLIC_KEY_JWK);
+    if (!t.valid) return { ...badOkAnswer(deps, now, stored), offline: false };
+    const anchor = serverAnchor(stored, t.payload);
+    saveStored(deps, {
+      trialToken: answer.token,
+      trialLastCheckAt: now,
+      trialLastServerTime: anchor,
+      trialAnchorLocalAt: now,
+    });
     const ev = sm.evaluateTrial({
       now,
-      token: t.valid
-        ? { validSignature: true, endsAt: t.payload.endsAt, graceEndsAt: t.payload.graceEndsAt }
-        : tokenInfo,
+      token: tokenInfoOf(t),
       lastSuccessfulCheckAt: now,
-      lastServerTime: now,
-      serverAnswer: { ok: true, endsAt: answer.endsAt },
+      lastServerTime: anchor,
+      serverAnswer: { ok: true, endsAt: t.payload.endsAt },
     });
     const text = statusText(ev.state, ev.daysLeft);
     return { ...ev, ...text, offline: false };
@@ -355,6 +443,17 @@ async function checkTrial(deps = {}) {
 function getStatus(deps = {}) {
   const now = (deps.now || Date.now)();
   const stored = loadStored(deps);
+  // High-water ratchet: якорь продвигается за реально прошедшим временем
+  // (не чаще раза в 5 минут записи), чтобы перевод часов вперёд-назад
+  // не возвращал уже прошедшее время триала.
+  if (stored.lastServerTime !== null && stored.anchorLocalAt !== null) {
+    const eff = stored.lastServerTime + Math.max(0, now - stored.anchorLocalAt);
+    if (eff - stored.lastServerTime > 5 * 60 * 1000) {
+      saveStored(deps, { trialLastServerTime: eff, trialAnchorLocalAt: now });
+      stored.lastServerTime = eff;
+      stored.anchorLocalAt = now;
+    }
+  }
   const verified = verifyTrialToken(stored.token, deps.publicKeyJwk || PUBLIC_KEY_JWK);
   const ev = sm.evaluateTrial({
     now,

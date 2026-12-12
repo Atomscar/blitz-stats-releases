@@ -66,15 +66,36 @@ const STATES = Object.freeze([
  * где это решается: UI только читает флаг).
  */
 function evaluateTrial(input = {}) {
-  const rawNow = input.now || Date.now();
-  const lastServerTime = input.lastServerTime || null;
+  // Битое время (NaN/Infinity/строка из повреждённого store) — никогда не Pro:
+  // невозможное честно называем сетевой ошибкой, а не активным триалом.
+  if (input.now !== undefined && input.now !== null && !Number.isFinite(input.now)) {
+    return {
+      state: 'NETWORK_ERROR',
+      daysLeft: null,
+      warn: false,
+      clockSkew: false,
+      detail: 'bad_now',
+      proAllowed: false,
+    };
+  }
+  const rawNow = Number.isFinite(input.now) ? input.now : Date.now();
+  const lastServerTime = Number.isFinite(input.lastServerTime) ? input.lastServerTime : null;
   const token = input.token || null;
   let ans = input.serverAnswer || null;
 
   // Часы назад: эффективное время не может быть раньше последнего
   // серверного времени — иначе перевод часов назад продлевал бы триал.
   const clockSkew = lastServerTime !== null && rawNow < lastServerTime;
-  const now = clockSkew ? lastServerTime : rawNow;
+  // Эффективное время: не раньше серверного якоря и с учётом реально
+  // прошедшего времени от локального момента якоря — иначе откат часов
+  // замораживал бы триал на issuedAt и растягивал его офлайн.
+  let now = rawNow;
+  if (lastServerTime !== null) {
+    now = Math.max(now, lastServerTime);
+    if (Number.isFinite(input.anchorLocalAt)) {
+      now = Math.max(now, lastServerTime + Math.max(0, rawNow - input.anchorLocalAt));
+    }
+  }
 
   const out = (state, daysLeft, warn, detail, proAllowed) => ({
     state,
@@ -113,15 +134,17 @@ function evaluateTrial(input = {}) {
     }
   }
   if (ans && ans.ok === true) {
-    const endsAt = ans.endsAt || (token && token.endsAt) || null;
-    const daysLeft = endsAt === null ? null : Math.max(0, (endsAt - now) / DAY_MS);
-    return out(
-      'TRIAL_ACTIVE',
-      daysLeft,
-      daysLeft !== null && daysLeft <= WARN_AFTER_DAYS,
-      'check_ok',
-      true,
-    );
+    // ok:true без конечного endsAt в будущем — не доказательство триала:
+    // битый/подменённый ответ не даёт Pro (подписанный токен проверяет клиент).
+    const endsAt = Number.isFinite(ans.endsAt)
+      ? ans.endsAt
+      : token && Number.isFinite(token.endsAt)
+        ? token.endsAt
+        : null;
+    if (endsAt === null) return out('NETWORK_ERROR', null, false, 'ok_without_ends', false);
+    if (endsAt <= now) return out('TRIAL_EXPIRED', 0, false, 'check_ok_past_ends', false);
+    const daysLeft = (endsAt - now) / DAY_MS;
+    return out('TRIAL_ACTIVE', daysLeft, daysLeft <= WARN_AFTER_DAYS, 'check_ok', true);
   }
 
   // 2. Нет ответа сервера — офлайн-ветка по подписанному токену.
@@ -131,9 +154,14 @@ function evaluateTrial(input = {}) {
     return out('NO_TRIAL', null, false, token ? 'token_invalid' : 'never_checked', false);
   }
   const endsAt = token.endsAt;
-  const graceEndsAt = token.graceEndsAt || endsAt + TRIAL_OFFLINE_GRACE_DAYS * DAY_MS;
-  if (endsAt === null || endsAt === undefined) {
+  if (!Number.isFinite(endsAt)) {
     return out('NO_TRIAL', null, false, 'token_no_expiry', false);
+  }
+  const graceEndsAt = Number.isFinite(token.graceEndsAt)
+    ? token.graceEndsAt
+    : endsAt + TRIAL_OFFLINE_GRACE_DAYS * DAY_MS;
+  if (graceEndsAt < endsAt) {
+    return out('NO_TRIAL', null, false, 'token_bad_grace', false);
   }
   if (now < endsAt) {
     const daysLeft = (endsAt - now) / DAY_MS;

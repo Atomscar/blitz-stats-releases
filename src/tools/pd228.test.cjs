@@ -1,0 +1,244 @@
+// ПД 2.2.8: подтверждения разрушительных действий + сброс настроек
+// виджета. Фаза 1 — свежий store с дефолтами (переключатели перед
+// проверкой не включаем). Фаза 2 — существующий профиль.
+// Жалоба 12 Dec 2026 08:27 CET: «Сбросить сессию» в виджете без
+// подтверждения; приказ 08:32: кнопка «Сбросить настройки виджета».
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const path = require('node:path');
+const Pd = require('../renderer/pd228.js');
+const vm = require('node:vm');
+
+const root = path.join(__dirname, '..');
+const html = fs.readFileSync(path.join(root, 'renderer', 'index.html'), 'utf8');
+const main = fs.readFileSync(path.join(root, 'main.js'), 'utf8');
+const preload = fs.readFileSync(path.join(root, 'preload.js'), 'utf8');
+const a4ui = fs.readFileSync(path.join(root, 'renderer', 'section-a4-ui.js'), 'utf8');
+const pkg = JSON.parse(fs.readFileSync(path.join(root, 'package.json'), 'utf8'));
+const registry = JSON.parse(fs.readFileSync(path.join(__dirname, 'ipc-registry.json'), 'utf8'));
+
+const ACTION_IDS = Object.keys(Pd.CONFIRMATIONS);
+
+function freshStore() {
+  return {
+    settings: { ...Pd.widgetDefaults(), apiKey: '', nickname: '', theme: 'emblem', accent: 'orange' },
+    ...Pd.widgetStoreDefaults(),
+    account: null, session: null, sessionBattles: [], license: null, goals: [], replayFeed: [],
+  };
+}
+function existingStore() {
+  return {
+    settings: {
+      apiKey: 'TESTKEY', apiKeyEnc: 'enc', nickname: 'Player', region: 'eu', theme: 'ice', accent: 'blue',
+      refreshIntervalMs: 5000, closeBehavior: 'tray', autostart: true, errorReporting: false,
+      dedupeMigrated228: true, widgetAutoPhaseMigrated228: true, widgetSizeControlsMigratedPv228: true,
+      widgetSize: 'wide', widgetOpacity: 0, widgetStatsOpacity: 0.5,
+      widgetStats: { winrate: false, damage: false, battles: false, survival: true },
+      widgetFontSize: 'large', widgetAccent: 'red', widgetBg: 'tank',
+      widgetShowSession: false, widgetShowTank: false, widgetHotkey: 'CommandOrControl+Alt+B',
+      widgetScale: 1.5, widgetLocked: true, widgetRows: [{ id: 'damage', on: false }],
+      widgetIcons: true, widgetTiltFree: true, widgetOnboarded: true, widgetAutoPhase: true,
+      widgetDisplay: '42', widgetContentProtection: true, widgetDocked: true, widgetClickThrough: true,
+      widgetAutoShow: false, widgetAutoHide: false, widgetPulse: false, widgetAiAdvice: false,
+      widgetTiltWarning: false, widgetAutoCompact: false, widgetHoverDim: true, widgetHoverDimLevel: 0.3,
+      widgetSnapEdges: false, widgetViewHotkey: '', widgetViewsEnabled: { main: false },
+      widgetGoalShow: false, widgetSparkline: false, widgetFontFamily: 'manrope', widgetTextScale: 1.25,
+      widgetCountUp: false, widgetProfiles: [{ id: 'p1', name: 'Мой набор' }],
+      widgetColorThresholds: { winrate: [1, 2, 3, 4], damage: [5, 6, 7, 8] },
+    },
+    widgetView: 'tanks', widgetPos: { x: 10, y: 20 }, widgetPosByDisplay: { 42: { x: 10, y: 20 } },
+    account: { account_id: 123, nickname: 'Player' }, career: { regularBattles: 100, wins: 60 },
+    session: { battles: 4, wins: 3, damage: 12000 }, sessionBattles: [{ damage: 3000 }],
+    license: { key: 'LIC', activated: true }, trialStartedAt: '2026-12-01T00:00:00Z',
+    goals: [{ id: 'g1', title: 'Винрейт 65%' }], replayFeed: [{ id: 'r1' }], snapshots: [{ day: '2026-12-11' }],
+    tracking: { startedAt: 'x' }, duo: { partner: 'Mate' }, wgAuth: { nickname: 'Player' },
+  };
+}
+
+test('ПД фаза 1 свежий store: дефолты виджета — вид, размер, прозрачности, акцент, позиция', () => {
+  const d = Pd.widgetDefaults();
+  assert.equal(Pd.widgetStoreDefaults().widgetView, 'main');
+  assert.equal(Pd.widgetStoreDefaults().widgetPos, null);
+  assert.deepEqual(Pd.widgetStoreDefaults().widgetPosByDisplay, {});
+  assert.equal(d.widgetScale, 1);
+  assert.equal(d.widgetOpacity, 0.92);
+  assert.equal(d.widgetStatsOpacity, 1);
+  assert.equal(d.widgetAccent, '');
+  assert.equal(d.widgetBg, 'dark');
+  assert.equal(d.widgetRows, null);
+  assert.equal(d.widgetViewsEnabled, null);
+  assert.equal(d.widgetAutoPhase, false);
+  assert.equal(d.widgetPulse, true);
+  assert.deepEqual(d.widgetProfiles, []);
+  // Сброс свежего store ничего не меняет (дефолты = свежий store).
+  const fresh = freshStore();
+  assert.deepEqual(Pd.resetWidgetSettings(fresh).store, fresh);
+});
+
+test('ПД фаза 1: каждое разрушительное действие названо потерей и нетронутым', () => {
+  assert.ok(ACTION_IDS.length >= 20, 'аудит нашёл все действия: ' + ACTION_IDS.length);
+  for (const id of ACTION_IDS) {
+    const c = Pd.confirmation(id);
+    assert.ok(c.title.endsWith('?'), id + ': заголовок-вопрос');
+    assert.ok(c.loss.length >= 30, id + ': текст потери');
+    assert.ok(c.kept.startsWith('Не тронуты:'), id + ': что не тронуто');
+    assert.ok(c.confirm.length >= 5 && !['Да', 'ОК', 'Ok'].includes(c.confirm), id + ': опасная кнопка называет действие');
+    assert.equal(c.cancel, 'Отмена', id);
+    assert.equal(c.defaultFocus, 'cancel', id + ': Enter по умолчанию = отмена');
+  }
+  assert.equal(Pd.confirmation('no-such-action'), null);
+  assert.ok(Pd.confirmation('delete-goal', 'Винрейт 65%').title.includes('Винрейт 65%'));
+});
+
+test('ПД фаза 1: отмена сохраняет данные, подтверждение выполняет только своё действие', () => {
+  for (const id of ACTION_IDS) {
+    const data = { session: 4, license: true, replays: 3, widget: 'custom' };
+    const gate = Pd.createConfirmGate();
+    const run = (approved) => {
+      const r = gate.resolve(gate.ask(id), approved);
+      if (r.ok && r.approved) data[id] = 'done';
+      return r;
+    };
+    assert.equal(run(false).approved, false, id + ': отмена');
+    assert.equal(data[id], undefined, id + ': отмена ничего не выполнила');
+    assert.deepEqual(data, { session: 4, license: true, replays: 3, widget: 'custom' }, id + ': данные целы после отмены');
+    assert.equal(run(true).approved, true, id + ': подтверждение');
+    assert.equal(data[id], 'done', id + ': выполнено только своё');
+    assert.equal(data.session, 4, id + ': чужие данные целы');
+  }
+});
+
+test('ПД фаза 1: подтверждение не запоминается молча, токен одноразовый', () => {
+  const gate = Pd.createConfirmGate();
+  const t1 = gate.ask('reset-session');
+  assert.equal(gate.resolve(t1, true).approved, true);
+  assert.equal(gate.resolve(t1, true).ok, false, 'повторный ответ по токену игнорируется');
+  const t2 = gate.ask('reset-session');
+  assert.notEqual(t2, t1);
+  assert.equal(gate.pendingCount(), 1, 'второе действие снова требует ответа');
+  assert.equal(gate.resolve(t2, false).approved, false, 'прошлое «да» не действует');
+  assert.equal(gate.ask('no-such-action'), null);
+});
+
+test('ПД фаза 2 существующий профиль: сброс виджета — все виджетные к дефолтам', () => {
+  const before = existingStore();
+  const { store, resetKeys } = Pd.resetWidgetSettings(before);
+  for (const k of resetKeys) assert.deepEqual(store.settings[k], Pd.widgetDefaults()[k], k);
+  assert.equal(store.widgetView, 'main');
+  assert.equal(store.widgetPos, null);
+  assert.deepEqual(store.widgetPosByDisplay, {});
+  assert.deepEqual(store.settings.widgetProfiles, [], 'мои наборы удалены — названо в тексте потери');
+  assert.equal(store.settings.widgetHotkey, 'CommandOrControl+Shift+B');
+  assert.equal(store.settings.widgetViewHotkey, 'CommandOrControl+Alt+V');
+  // Входной store не мутирован.
+  assert.equal(before.settings.widgetScale, 1.5);
+  assert.equal(before.widgetView, 'tanks');
+});
+
+test('ПД фаза 2: сброс виджета не трогает чужие данные поименно', () => {
+  const before = existingStore();
+  const { store } = Pd.resetWidgetSettings(before);
+  assert.deepEqual(store.account, before.account, 'аккаунт цел');
+  assert.deepEqual(store.career, before.career, 'карьера цела');
+  assert.deepEqual(store.session, before.session, 'сессия цела');
+  assert.deepEqual(store.sessionBattles, before.sessionBattles, 'бои сессии целы');
+  assert.deepEqual(store.license, before.license, 'лицензия цела');
+  assert.equal(store.trialStartedAt, before.trialStartedAt, 'триал цел');
+  assert.deepEqual(store.goals, before.goals, 'цели целы');
+  assert.deepEqual(store.replayFeed, before.replayFeed, 'реплеи целы');
+  assert.deepEqual(store.snapshots, before.snapshots, 'снимки целы');
+  assert.deepEqual(store.tracking, before.tracking, 'отслеживание цело');
+  assert.deepEqual(store.duo, before.duo, 'парная сессия цела');
+  assert.deepEqual(store.wgAuth, before.wgAuth, 'вход цел');
+  for (const k of ['apiKey', 'apiKeyEnc', 'nickname', 'region', 'theme', 'accent', 'refreshIntervalMs', 'closeBehavior', 'autostart', 'errorReporting']) {
+    assert.deepEqual(store.settings[k], before.settings[k], 'настройка приложения ' + k + ' цела');
+  }
+  for (const k of ['dedupeMigrated228', 'widgetAutoPhaseMigrated228', 'widgetSizeControlsMigratedPv228']) {
+    assert.equal(store.settings[k], true, 'guard миграции ' + k + ' сохранён — дефолты не откатятся');
+  }
+});
+
+test('ПД UI: все пути сброса сессии через подтверждение (вкладка, меню виджета, Ctrl+K)', () => {
+  assert.ok(html.includes("askDestructive('reset-session')"), 'вкладка сессии');
+  assert.ok(html.includes('id="wMenuReset"'), 'меню виджета на месте');
+  assert.ok(!html.includes('wMenuResetArmed'), 'двухшаговое меню убрано');
+  assert.ok(!html.includes('resetSesArmed'), 'двухшаговая кнопка вкладки убрана');
+  assert.ok(!html.includes('Точно сбросить?'), 'подтверждение без текста потери убрано');
+  assert.ok(html.includes("id==='new-session'") && html.includes("askDestructive('reset-session')"), 'Ctrl+K через подтверждение');
+  // Трей сброса сессии не содержит — подтверждать там нечего.
+  const tray = main.slice(main.indexOf('function buildTrayMenu()'), main.indexOf('function refreshTrayMenu()'));
+  assert.ok(!/reset-session|Сбросить сессию/.test(tray), 'в трее сброса сессии нет');
+});
+
+test('ПД UI: каждое действие из реестра подключено к подтверждению', () => {
+  const wired = {
+    'reset-session': html, 'reset-widget-settings': html, 'reset-widget-position': html,
+    'clear-account': html, 'switch-account': html, 'change-api-key': html,
+    'deactivate-license': html, 'wg-logout': html, 'clear-replays': html, 'delete-goal': html,
+    'duo-reset': html, 'duo-stop': html, 'apply-widget-preset': html, 'apply-widget-profile': html,
+    'update-widget-profile': html, 'delete-widget-profile': html, 'import-widget-layout': html,
+    'import-settings': a4ui, 'import-stats': html, 'import-license': html,
+    'repair-integrity': html, 'apply-staged-repair': html, 'install-update': html,
+  };
+  for (const id of ACTION_IDS) {
+    assert.ok(wired[id], id + ': есть место подключения');
+    assert.ok(wired[id].includes("askDestructive('" + id + "'"), id + ': подтверждение перед действием');
+  }
+  assert.ok(!html.includes('deleteArmedId'), 'двухшаговое удаление профиля убрано');
+  assert.ok(!html.includes('Точно удалить?'), 'удаление без текста потери убрано');
+});
+
+test('ПД UI: диалог — фокус на «Отмена», Esc и клик мимо = отмена, без «запомнить»', () => {
+  assert.ok(html.includes("document.getElementById('pdConfirmCancel').focus()"), 'фокус на отмене: Enter не опасен');
+  assert.ok(html.includes("e.key === 'Escape'"), 'Esc = отмена');
+  assert.ok(html.includes("e.target.id === 'pdBackdrop'"), 'клик мимо = отмена');
+  assert.ok(html.includes('role="alertdialog"'), 'доступный диалог');
+  const dlg = html.slice(html.indexOf('function askDestructive'), html.indexOf('window.askDestructive'));
+  assert.ok(!/checkbox|Запомнить|remember/i.test(dlg), 'подтверждение не запоминается');
+  assert.ok(html.includes('id="pdConfirmRoot"'), 'диалог вне #app — перерисовка его не сносит');
+});
+
+test('ПД UI: кнопка «Сбросить настройки виджета» в настройках виджета + IPC + упаковка', () => {
+  assert.ok(html.includes('id="wSetResetWidget"'), 'кнопка в панели виджета');
+  assert.ok(html.includes('>Сбросить настройки виджета</button>'), 'подпись называет действие');
+  assert.ok(html.includes('window.blitz.resetWidgetSettings()'), 'кнопка зовёт IPC');
+  assert.ok(preload.includes("resetWidgetSettings: () => ipcRenderer.invoke('reset-widget-settings')"), 'preload');
+  assert.ok(main.includes("ipcMain.handle('reset-widget-settings'"), 'main IPC');
+  assert.ok(main.includes('Pd228.resetWidgetSettings(store)'), 'main использует чистый сброс');
+  assert.ok(main.includes('normalizeWidgetSettings(); clearWidgetAutoView();'), 'после сброса вид/строки нормализованы, автовид снят');
+  assert.ok(main.includes('applyWidgetSettings(); applyWidgetHotkey();'), 'виджет и хоткеи сразу дефолтные');
+  assert.ok(pkg.build.files.includes('renderer/pd228.js'), 'новый require в build.files');
+  assert.ok(registry.widget.includes('reset-widget-settings'), 'IPC в реестре');
+  assert.ok(html.includes('<script src="pd228.js" defer></script>'), 'модуль в рендерере');
+});
+
+test('ПД: дефолты виджета — один источник (свежий store собирается из Pd228)', () => {
+  assert.ok(main.includes('...Pd228.widgetDefaults()'), 'начальный store из тех же дефолтов');
+  assert.ok(main.includes('...Pd228.widgetStoreDefaults()'), 'вид/позиция из тех же дефолтов');
+  const init = main.slice(main.indexOf('let store = { schemaVersion: 1,'), main.indexOf('}; // ПТ:'));
+  assert.ok(!init.includes('widgetOpacity: 0.92'), 'второго списка дефолтов в store нет');
+  assert.ok(!init.includes('widgetScale: 1,'), 'второго списка дефолтов в store нет');
+});
+
+test('ПД: контраст диалога ≥ 4.5:1', () => {
+  const lum = (hex) => {
+    const c = [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16) / 255)
+      .map((v) => (v <= 0.03928 ? v / 12.92 : Math.pow((v + 0.055) / 1.055, 2.4)));
+    return 0.2126 * c[0] + 0.7152 * c[1] + 0.0722 * c[2];
+  };
+  const ratio = (a, b) => (Math.max(lum(a), lum(b)) + 0.05) / (Math.min(lum(a), lum(b)) + 0.05);
+  assert.ok(ratio('#ffb3b3', '#141c28') >= 4.5, 'текст потери');
+  assert.ok(ratio('#b9f0cd', '#141c28') >= 4.5, 'текст нетронутого');
+  assert.ok(ratio('#ffffff', '#141c28') >= 4.5, 'заголовок');
+  assert.ok(ratio('#e8edf3', '#243145') >= 4.5, 'кнопка отмены');
+  assert.ok(ratio('#ffffff', '#b42318') >= 4.5, 'опасная кнопка');
+  assert.ok(html.includes('.pd-loss{') && html.includes('#ffb3b3'), 'цвета в CSS те же');
+});
+
+test('ПД регрессия: инлайн-скрипт рендерера парсится (комментарий не съел код)', () => {
+  const m = html.match(/<script>([\s\S]*?)<\/script>/);
+  assert.ok(m, 'инлайн-скрипт найден');
+  assert.doesNotThrow(() => new vm.Script(m[1]), 'синтаксис целого рендерера');
+  assert.ok(!/; \/\/ ПД[^\n]*;/.test(html), 'нет // ПД посреди строки с кодом после');
+});

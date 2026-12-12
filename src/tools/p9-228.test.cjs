@@ -1,0 +1,107 @@
+// p9-228.test.cjs — П9+ПЛИЦ 2.2.8: финальный аудит, хвосты, лицензия/HWID.
+'use strict';
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const path = require('node:path');
+const crypto = require('node:crypto');
+const ROOT = path.join(__dirname, '..');
+const hwid = require(path.join(ROOT, 'hwid-license.js'));
+const fp = require(path.join(ROOT, 'fingerprint.js'));
+const srv = require(path.join(ROOT, 'server-license-v2.js'));
+const H = (c) => c.repeat(64);
+
+// --- ПЛИЦ: сервер настроен, жёсткие отказы никогда не падают в локальную ---
+test('ПЛИЦ сервер настроен: JWK экспортируется и не плейсхолдер', () => {
+  assert.equal(hwid.isServerConfigured(), true);
+  assert.equal(srv.PUBLIC_KEY_JWK.kty, 'OKP');
+  assert.equal(hwid.isPlaceholder(srv.PUBLIC_KEY_JWK), false);
+  assert.equal(hwid.isPlaceholder({ kty: 'OKP', crv: 'Ed25519', x: '__KEY__' }), true);
+  assert.equal(hwid.isPlaceholder(null), true);
+});
+test('ПЛИЦ revoked/bound/expired/unknown — hard deny, не fallback', () => {
+  for (const r of ['revoked', 'bound_to_other_pc', 'expired', 'unknown_key', 'frozen', 'rate_limited']) {
+    assert.equal(hwid.isHardDenyReason(r), true, r);
+    assert.equal(hwid.isFallbackReason(r), false, r);
+  }
+  // main.js: fallback-условие явно закрыто hard-deny (регрессия обхода отзыва)
+  const main = fs.readFileSync(path.join(ROOT, 'main.js'), 'utf8');
+  assert.match(main, /!hwidLicense\.isHardDenyReason\(r\.reason\) && \(r\.reason === 'timeout'/);
+});
+test('ПЛИЦ офлайн-токен: валидный принимается, битый и истёкший — нет', () => {
+  const { publicKey, privateKey } = crypto.generateKeyPairSync('ed25519');
+  const jwk = publicKey.export({ format: 'jwk' });
+  const mk = (payload) => {
+    const body = Buffer.from(JSON.stringify(payload)).toString('base64url');
+    const sig = crypto.sign(null, Buffer.from(body, 'utf8'), privateKey).toString('base64url');
+    return body + '.' + sig;
+  };
+  const now = Date.now();
+  const good = mk({ plan: 'pro', iat: now, exp: now + 14 * 864e5 });
+  assert.equal(srv.verifyOfflineToken(good, jwk, now).valid, true);
+  assert.equal(hwid.offlineTokenStatus(good, jwk).valid, true);
+  const expired = mk({ plan: 'pro', exp: now - 1000 });
+  const ev = srv.verifyOfflineToken(expired, jwk, now);
+  assert.equal(ev.valid, false); assert.equal(ev.reason, 'token_expired');
+  const tampered = good.slice(0, -4) + 'AAAA';
+  assert.equal(srv.verifyOfflineToken(tampered, jwk, now).valid, false);
+  assert.equal(srv.verifyOfflineToken('junk', jwk, now).valid, false);
+  assert.equal(srv.verifyOfflineToken(good, undefined, now).valid, false);
+  // с экспортированным публичным ключом main-путь больше не bad_token по форме:
+  assert.notEqual(srv.verifyOfflineToken(good, srv.PUBLIC_KEY_JWK, now).reason, 'bad_token');
+});
+test('ПЛИЦ degraded тот же ПК, чужой ПК не проходит', () => {
+  assert.equal(fp.matchFingerprints({ components: { board: H('a'), fallback: H('f') } },
+    { components: { board: H('a'), disk: H('b'), uuid: H('c') } }).match, true);
+  assert.equal(fp.matchFingerprints({ components: { board: H('a'), disk: H('b'), uuid: H('c') } },
+    { components: { board: H('x'), disk: H('y'), uuid: H('z') } }).match, false);
+  // одно совпадение + противоречия = чужой ПК
+  assert.equal(fp.matchFingerprints({ components: { board: H('a'), disk: H('b'), uuid: H('c') } },
+    { components: { board: H('a'), disk: H('y'), uuid: H('z') } }).match, false);
+  // замена одного компонента (2-of-3) — тот же ПК
+  assert.equal(fp.matchFingerprints({ components: { board: H('a'), disk: H('b'), uuid: H('c') } },
+    { components: { board: H('a'), disk: H('b'), uuid: H('z') } }).match, true);
+});
+test('ПЛИЦ placeholder/USB/нулевой отпечаток не привязывают', async () => {
+  for (const s of ['To  be filled by O.E.M.', '00000000000000000000', 'FFFFFFFFFFFFFFFF', '123456789', 'N/A']) {
+    assert.equal(fp._normalizeComponent(s), null, s);
+  }
+  assert.equal(fp._pickSystemDisk([{ type: 'SSD', interfaceType: 'USB', serialNum: 'USB123456' }]), null);
+  const zero = await fp.getFingerprint({
+    si: { baseboard: async () => ({}), system: async () => ({}), diskLayout: async () => [] },
+    machineIdSync: () => { throw new Error('no'); },
+  });
+  assert.equal(zero.available, 0); assert.equal(zero.fingerprint, '');
+  assert.equal(hwid.buildLocalLicenseRecord({ key: 'K', fingerprint: zero }), null);
+  assert.equal(hwid.checkLocalBinding({ hwidComponents: { board: H('a') } }, zero).state, 'pending');
+});
+
+// --- П9 хвосты ---
+test('П9 delta-update распилина: модули ≤600, экспорты целы', () => {
+  for (const f of ['delta-update.js', 'delta-blockmap.js', 'delta-net.js', 'delta-cache.js']) {
+    const n = fs.readFileSync(path.join(ROOT, f), 'utf8').split('\n').length;
+    assert.ok(n <= 600, f + ' ' + n);
+  }
+  const d = require(path.join(ROOT, 'delta-update.js'));
+  assert.equal(Object.keys(d).length, 25);
+  assert.equal(d.formatBytes(1536), '2 КБ');
+  assert.equal(d.isSafeVersion('2.2.8'), true);
+  const pkg = JSON.parse(fs.readFileSync(path.join(ROOT, 'package.json'), 'utf8'));
+  for (const f of ['delta-blockmap.js', 'delta-net.js', 'delta-cache.js']) {
+    assert.ok(pkg.build.files.includes(f), f + ' в build.files');
+  }
+});
+test('П9 getState: поля виджета не съедены // -комментарием', () => {
+  const main = fs.readFileSync(path.join(ROOT, 'main.js'), 'utf8');
+  const line = main.split('\n').find((l) => l.includes('widgetHoverDimLevel'));
+  assert.ok(line && !line.includes('//'), 'в строке getState нет // до полей');
+  for (const f of ['widgetSnapEdges', 'widgetViewHotkey', 'autostart', 'closeBehavior']) {
+    assert.ok(line.includes(f + ':'), f);
+  }
+});
+test('П9 UI: нет undefined коэффициента, контраст w-expand через on-accent', () => {
+  const html = fs.readFileSync(path.join(ROOT, 'renderer/index.html'), 'utf8');
+  assert.ok(!html.includes('Коэф. урона ${c.damageRatio}'));
+  assert.match(html, /\.w-expand\{[^}]*color:var\(--on-accent/);
+  assert.ok(fs.readFileSync(path.join(ROOT, 'main.js'), 'utf8').includes('Menu.setApplicationMenu(null)'));
+});

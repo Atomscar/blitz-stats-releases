@@ -92,6 +92,14 @@ else ok('sha512 в files[] и верхний совпадают');
 
 // 2.2.7 пакет 7: blockMapSize обязателен — клиент сверяет по нему
 // скачанный blockmap собственной дельты с подписанным каналом.
+// 2.2.8 (А2 п.22): stagingPercentage, если есть, — целое 0..100 и
+// внутри подписанного файла (проверка подписи ниже покрывает и его).
+const stagingMatch = yml.match(/^stagingPercentage:\s*(\S+)\s*$/m);
+if (stagingMatch) {
+  const pct = Number(stagingMatch[1]);
+  if (!Number.isInteger(pct) || pct < 0 || pct > 100) fail('latest.yml: stagingPercentage=' + stagingMatch[1] + ' — нужно целое 0..100');
+  else ok('stagingPercentage=' + pct + ' (поэтапный rollout)');
+}
 const blockMapSizeMatch = yml.match(/^\s+blockMapSize:\s*(\d+)\s*$/m);
 if (!blockMapSizeMatch) fail('latest.yml: нет files[].blockMapSize (дельта-обновления)');
 else if (!(Number(blockMapSizeMatch[1]) > 0)) fail('latest.yml: blockMapSize не положительный');

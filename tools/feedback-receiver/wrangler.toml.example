@@ -1,0 +1,8 @@
+# Скелет: деплой — решение владельца (п.73).
+name = "blitz-feedback"
+main = "worker.js"
+compatibility_date = "2026-12-01"
+# [[d1_databases]]
+# binding = "DB"
+# database_name = "blitz-feedback"
+# database_id = "<заполнит владелец при деплое>"

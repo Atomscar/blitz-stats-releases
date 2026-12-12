@@ -2,7 +2,6 @@
 // виджета — snap к краям, цикл включённых видов, цель дня, спарклайн,
 // клик по цифре, текст статистики для копирования, приглушение.
 // Без Electron и сети: всё юнит-тестируется (tools/widget-extras.test.cjs).
-'use strict';
 
 // ---------- п.16: snap к краям/углам workArea ----------
 // Порог и отступ совпадают с существующей сеткой 9 точек (28px порог
@@ -54,19 +53,19 @@ const WIDGET_VIEWS = [
 ];
 function normalizeViewsEnabled(v) {
   const out = {};
-  for (const [id] of WIDGET_VIEWS)
-    out[id] = id === 'main' ? true : !(v && typeof v === 'object' && v[id] === false);
+  for (const [id] of WIDGET_VIEWS) out[id] = !(v && typeof v === 'object' && v[id] === false); // ПВ п.8б
   return out;
 }
 function enabledWidgetViews(settings) {
   const s = settings || {};
   const en = normalizeViewsEnabled(s.widgetViewsEnabled);
-  return WIDGET_VIEWS.filter(([id]) => {
+  const list = WIDGET_VIEWS.filter(([id]) => {
     if (!en[id]) return false;
     if (id === 'session' && s.widgetShowSession === false) return false;
     if (id === 'tanks' && s.widgetShowTank === false) return false;
     return true;
   }).map(([id]) => id);
+  return list.length ? list : ['main']; // ПВ п.8б: все выключены — честный фолбэк, не ноль видов
 }
 function nextWidgetView(current, settings) {
   const views = enabledWidgetViews(settings);
@@ -75,10 +74,11 @@ function nextWidgetView(current, settings) {
   return views[(i + 1) % views.length];
 }
 
-// ---------- п.15: приглушение в покое ----------
-// Дефолт ВЫКЛ (существующий пользователь не видит изменений). Уровень —
-// яркость в покое 45–90%: ниже 45% цифры на светлой игре перестают
-// читаться честно, выше 90% эффекта почти нет.
+// ---------- ПЧ: приглушение убрано ----------
+// Приказ 12 Dec 08:44: приглушение плашки с ползунком яркости
+// удалено. Яркость всегда полная, сохранённые старые значения
+// игнорируются. Функции оставлены как честный no-op для старых
+// вызовов/импортов: opacity всегда 1.
 const HOVER_DIM_MIN = 0.45;
 const HOVER_DIM_MAX = 0.9;
 const HOVER_DIM_DEFAULT = 0.6;
@@ -87,17 +87,8 @@ function clampHoverDimLevel(v) {
   if (!Number.isFinite(n)) return HOVER_DIM_DEFAULT;
   return Math.min(HOVER_DIM_MAX, Math.max(HOVER_DIM_MIN, Math.round(n * 100) / 100));
 }
-// Яркость плашки прямо сейчас: 1 = полная. Приглушение снимается при
-// наведении, открытой панели/меню и перетаскивании. Сквозной режим:
-// мышь проходит сквозь плашку, hover дёргал бы яркость при каждом
-// пролёте курсора — приглушение честно приостановлено (полная яркость).
-function hoverDimOpacity(settings, state) {
-  const s = settings || {};
-  const st = state || {};
-  if (s.widgetHoverDim !== true) return 1;
-  if (s.widgetClickThrough === true) return 1;
-  if (st.hover || st.panelOpen || st.menuOpen || st.dragging) return 1;
-  return clampHoverDimLevel(s.widgetHoverDimLevel);
+function hoverDimOpacity() {
+  return 1;
 }
 
 // ---------- п.18: прогресс дневной цели ----------
@@ -154,10 +145,12 @@ function dailyGoalView(progress, goals) {
 
 // ---------- п.19: спарклайн винрейта сессии ----------
 // Точки — накопленный винрейт сессии после каждого реального боя из
-// журнала (sessionBattles, win:boolean). Меньше 5 боёв — null: линия из
-// 2–3 точек врёт о тренде. Показываем последние 30 боёв, но значения —
-// честный накопленный винрейт всей сессии на момент того боя.
-const SPARK_MIN_BATTLES = 5;
+// журнала (sessionBattles, win:boolean). ПГ: точка с первого боя,
+// линия со второго (раньше до 5 боёв спарклайн молча отсутствовал —
+// «нету графиков»); 0 боёв — null, выдуманной точки нет. Показываем
+// последние 30 боёв, но значения — честный накопленный винрейт всей
+// сессии на момент того боя.
+const SPARK_MIN_BATTLES = 1;
 const SPARK_MAX_POINTS = 30;
 function sparklineData(battles) {
   const list = (Array.isArray(battles) ? battles : []).filter(
@@ -186,6 +179,12 @@ function sparklineSvg(battles, width, height) {
   });
   const line = xy.map((c) => c[0] + ',' + c[1]).join(' ');
   const last = xy[xy.length - 1];
+  const poly =
+    xy.length >= 2
+      ? '<polyline points="' +
+        line +
+        '" fill="none" stroke="#7fb2e5" stroke-width="1.6" stroke-linejoin="round" stroke-linecap="round"/>'
+      : '';
   return {
     data: data,
     svg:
@@ -207,9 +206,7 @@ function sparklineSvg(battles, width, height) {
       '" y2="' +
       h / 2 +
       '" stroke="rgba(154,167,181,.35)" stroke-width="1" stroke-dasharray="2 2"/>' +
-      '<polyline points="' +
-      line +
-      '" fill="none" stroke="#7fb2e5" stroke-width="1.6" stroke-linejoin="round" stroke-linecap="round"/>' +
+      poly +
       '<circle cx="' +
       last[0] +
       '" cy="' +

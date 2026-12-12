@@ -1,0 +1,10 @@
+{
+  "//": "2.2.8 (А2 п.33): мутационное тестирование чистого модуля. Запуск: npx -y @stryker-mutator/core@10.1.1 run --configFile tools/stryker.config.json (из src/). Dev-only, в установщик не попадает.",
+  "mutate": ["stability.js"],
+  "testRunner": "command",
+  "commandRunner": { "command": "node --test tools/stability.test.cjs" },
+  "reporters": ["clear-text", "progress"],
+  "coverageAnalysis": "off",
+  "timeoutMS": 30000,
+  "concurrency": 2
+}

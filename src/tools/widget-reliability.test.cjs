@@ -1,0 +1,112 @@
+'use strict';
+// ПН (2.2.8): кнопки виджета всегда реагируют, строки конструктора видны.
+// Запуск: node --test tools/widget-reliability.test.cjs
+const test = require('node:test');
+const assert = require('node:assert');
+const R = require('../widget-reliability.js');
+
+test('ПН строки: каждая из 14 видна в универсальных видах', () => {
+  assert.equal(R.ROW_IDS.length, 14);
+  for (const id of R.ROW_IDS) {
+    for (const v of ['main', 'session', 'career', 'tanks']) {
+      assert.equal(R.rowVisibleInView(id, v), true, id + ' в ' + v);
+    }
+  }
+});
+
+test('ПН строки: фиксированные виды честно не показывают конструктор', () => {
+  for (const id of R.ROW_IDS) {
+    assert.equal(R.rowVisibleInView(id, 'pre'), false, id + ' pre');
+    assert.equal(R.rowVisibleInView(id, 'post'), false, id + ' post');
+  }
+  assert.equal(R.rowVisibleInView('winrate', 'mini'), true);
+  assert.equal(R.rowVisibleInView('damage', 'mini'), true);
+  assert.equal(R.rowVisibleInView('accuracy', 'mini'), false);
+  assert.equal(R.rowVisibleInView('нет-такой', 'main'), false);
+  assert.match(R.constructorHint(), /Минимум/);
+  assert.match(R.constructorHint(), /—/);
+});
+
+test('ПН превью: включение строки переключает вид туда, где она видна', () => {
+  assert.equal(R.previewViewForRow('accuracy', 'main'), 'main');
+  assert.equal(R.previewViewForRow('accuracy', 'tanks'), 'tanks');
+  assert.equal(R.previewViewForRow('accuracy', 'mini'), 'main');
+  assert.equal(R.previewViewForRow('accuracy', 'post'), 'main');
+  assert.equal(R.previewViewForRow('battleDamage', 'pre'), 'session');
+  assert.equal(R.previewViewForRow('battleBlocked', 'mini'), 'session');
+  assert.equal(R.previewViewForRow('winrate', 'mini'), 'mini');
+});
+
+test('ПН клик: перерендер между down/up — сторож восстанавливает действие', () => {
+  const rect = { left: 316, right: 340, top: 113, bottom: 137 };
+  const intent = R.createIntent('wGear', 328, 125, 1000);
+  assert.equal(R.decideMouseUp(intent, { x: 328, y: 125, at: 1150, button: 0, rect }), 'fire-recovered');
+});
+
+test('ПН клик: обычный click уже сработал — дубля нет', () => {
+  const intent = R.createIntent('wGear', 328, 125, 1000);
+  intent.clickFired = true;
+  const rect = { left: 316, right: 340, top: 113, bottom: 137 };
+  assert.equal(R.decideMouseUp(intent, { x: 328, y: 125, at: 1100, button: 0, rect }), 'already');
+});
+
+test('ПН клик: увёл курсор, долгая пауза, чужая кнопка — отмена', () => {
+  const rect = { left: 316, right: 340, top: 113, bottom: 137 };
+  const intent = R.createIntent('wGear', 328, 125, 1000);
+  assert.equal(R.decideMouseUp(intent, { x: 100, y: 125, at: 1100, button: 0, rect }), 'cancel');
+  assert.equal(R.decideMouseUp(intent, { x: 328, y: 125, at: 1000 + R.INTENT_MAX_MS + 1, button: 0, rect }), 'cancel');
+  assert.equal(R.decideMouseUp(intent, { x: 328, y: 125, at: 1100, button: 2, rect }), 'cancel');
+  assert.equal(R.createIntent('wNope', 1, 1, 1), null);
+  assert.equal(R.createIntent('wGear', NaN, 1, 1), null);
+});
+
+test('ПН hover: blur при курсоре внутри не прячет кнопки', () => {
+  assert.equal(R.hoverAfter('blur', true), true);
+  assert.equal(R.hoverAfter('blur', false), false);
+  assert.equal(R.hoverAfter('mouseleave', true), false);
+  assert.equal(R.hoverAfter('mouseout-null', true), false);
+  assert.equal(R.hoverAfter('hidden', true), false);
+  assert.equal(R.hoverAfter('mousemove', false), true);
+  assert.equal(R.hoverAfter('mousedown', false), true);
+});
+
+test('ПН диагностика: спасённые и потерянные клики считаются честно', () => {
+  const s = R.emptyClickStats();
+  assert.equal(R.clickDiagText(s), '');
+  R.noteClickEvent(s, { kind: 'recovered', buttonId: 'wGear', reason: 'rerender', at: 5 });
+  R.noteClickEvent(s, { kind: 'lost', buttonId: 'wUpd', reason: 'no-click', at: 6 });
+  R.noteClickEvent(s, { kind: 'мусор', buttonId: 'wGear' });
+  assert.equal(s.recovered, 1);
+  assert.equal(s.lost, 1);
+  assert.equal(s.lastButton, 'wUpd');
+  assert.match(R.clickDiagText(s), /спасено самовосстановлением: 1/);
+  assert.match(R.clickDiagText(s), /без реакции: 1/);
+});
+
+test('ПН-3 свежий store: бой не меняет вид, автопереключение выключено', () => {
+  assert.equal(R.autoSwitchAllowed({}), false);
+  assert.equal(R.autoSwitchAllowed({ widgetAutoPhase: false }), false);
+  assert.equal(R.effectiveWidgetView('tanks', 'post', {}), 'tanks');
+  assert.equal(R.effectiveWidgetView('tanks', 'post', { widgetAutoPhase: false }), 'tanks');
+});
+
+test('ПН-3 опция включена явно: автовид поверх ручного, ручной сохранён', () => {
+  const on = { widgetAutoPhase: true };
+  assert.equal(R.effectiveWidgetView('tanks', 'post', on), 'post');
+  assert.equal(R.effectiveWidgetView('tanks', null, on), 'tanks'); // возврат после 45 с
+  assert.equal(R.AUTO_VIEW_MS, 45000);
+});
+
+test('ПН-3 миграция существующего профиля: один раз выкл, вид не трогаем', () => {
+  const before = { widgetAutoPhase: true, widgetScale: 1.25 };
+  const m = R.migrateAutoPhase(before);
+  assert.equal(m.migrated, true);
+  assert.equal(m.wasOn, true);
+  assert.equal(m.settings.widgetAutoPhase, false);
+  assert.equal(m.settings.widgetScale, 1.25);
+  const again = R.migrateAutoPhase(m.settings);
+  assert.equal(again.migrated, false);
+  // после миграции пользователь включил сам — повторно не выключаем
+  const userOn = Object.assign({}, m.settings, { widgetAutoPhase: true });
+  assert.equal(R.migrateAutoPhase(userOn).settings.widgetAutoPhase, true);
+});

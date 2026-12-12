@@ -1,0 +1,83 @@
+// ptrial228.test.cjs — ПТРИАЛ 2.2.8: якорь триала на подписанном server
+// issuedAt, битый ok:true не даёт Pro и не затирает токен, таймаут fetch,
+// санитарные границы дат, formatDaysLeft без NaN/Infinity.
+'use strict';
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const crypto = require('node:crypto');
+const path = require('node:path');
+const ROOT = path.join(__dirname, '..');
+const tc = require(path.join(ROOT, 'trial-client.js'));
+const sm = require(path.join(ROOT, 'trial-state-machine.js'));
+const DAY = 86400000;
+const { publicKey, privateKey } = crypto.generateKeyPairSync('ed25519');
+const jwk = JSON.stringify(publicKey.export({ format: 'jwk' }));
+const sign = (payload) => {
+  const p = Buffer.from(JSON.stringify(payload)).toString('base64url');
+  return p + '.' + crypto.sign(null, Buffer.from(p, 'utf8'), privateKey).toString('base64url');
+};
+const storage = (init) => {
+  const m = Object.assign({}, init);
+  return { m, get: (k, d) => (k in m ? m[k] : d), set: (k, v) => { m[k] = v; } };
+};
+const fp = async () => ({ fingerprint: 'f'.repeat(64), components: {}, available: 3 });
+const NOW = 1800000000000;
+
+test('ПТРИАЛ откат часов до старта не растягивает триал офлайн', async () => {
+  const token = sign({ issuedAt: NOW, endsAt: NOW + 3 * DAY, graceEndsAt: NOW + 5 * DAY });
+  const st = storage();
+  await tc.startTrial('a@b.co', {
+    getFingerprint: fp, storage: st, publicKeyJwk: jwk, now: () => NOW - 10 * DAY,
+    fetchImpl: async () => ({ json: async () => ({ ok: true, trial: { endsAt: NOW + 3 * DAY }, token }) }),
+  });
+  assert.equal(st.m.trialLastServerTime, NOW);
+  const off = tc.getStatus({ storage: st, publicKeyJwk: jwk, now: () => NOW - 6 * DAY });
+  assert.notEqual(off.state, 'TRIAL_ACTIVE');
+});
+
+test('ПТРИАЛ битый ok:true не затирает хороший токен', async () => {
+  const good = sign({ issuedAt: NOW - DAY, endsAt: NOW + 2 * DAY, graceEndsAt: NOW + 4 * DAY });
+  const st = storage({ trialToken: good, trialLastServerTime: NOW - DAY, trialAnchorLocalAt: NOW - DAY });
+  await tc.checkTrial({
+    getFingerprint: fp, storage: st, publicKeyJwk: jwk, now: () => NOW,
+    fetchImpl: async () => ({ json: async () => ({ ok: true, endsAt: NOW + 2 * DAY, token: 'bad.bad' }) }),
+  });
+  assert.equal(st.m.trialToken, good);
+  const r = await tc.startTrial('a@b.co', {
+    getFingerprint: fp, storage: storage(), publicKeyJwk: jwk, now: () => NOW,
+    fetchImpl: async () => ({ json: async () => ({ ok: true, token: 'garbage' }) }),
+  });
+  assert.equal(r.proAllowed, false);
+});
+
+test('ПТРИАЛ evaluate: ok без будущего endsAt и NaN now не дают Pro', () => {
+  assert.equal(sm.evaluateTrial({ now: NOW, token: null, serverAnswer: { ok: true, endsAt: NOW - DAY } }).proAllowed, false);
+  assert.equal(sm.evaluateTrial({ now: NOW, token: null, serverAnswer: { ok: true, endsAt: null } }).proAllowed, false);
+  assert.equal(sm.evaluateTrial({ now: NaN, token: { validSignature: true, endsAt: NOW + DAY, graceEndsAt: NOW + 3 * DAY }, lastServerTime: 'junk' }).proAllowed, false);
+});
+
+test('ПТРИАЛ токен: инверсия grace и 10-летний триал отклоняются', () => {
+  assert.equal(tc.verifyTrialToken(sign({ issuedAt: NOW, endsAt: NOW + 3 * DAY, graceEndsAt: NOW + DAY }), jwk).valid, false);
+  assert.equal(tc.verifyTrialToken(sign({ issuedAt: NOW, endsAt: NOW + 3650 * DAY, graceEndsAt: NOW + 3652 * DAY }), jwk).valid, false);
+});
+
+test('ПТРИАЛ formatDaysLeft честен на мусоре', () => {
+  assert.doesNotMatch(tc.formatDaysLeft(NaN), /NaN/);
+  assert.doesNotMatch(tc.formatDaysLeft(Infinity), /Infinity/);
+  assert.notEqual(tc.formatDaysLeft(-2), '1 час');
+});
+
+test('ПТРИАЛ rate_limited при валидном токене сохраняет Pro, fetch с таймаутом', async () => {
+  const good = sign({ issuedAt: NOW - DAY, endsAt: NOW + 2 * DAY, graceEndsAt: NOW + 4 * DAY });
+  const st = storage({ trialToken: good, trialLastServerTime: NOW - DAY, trialAnchorLocalAt: NOW - DAY });
+  const r = await tc.startTrial('a@b.co', {
+    getFingerprint: fp, storage: st, publicKeyJwk: jwk, now: () => NOW,
+    fetchImpl: async () => ({ json: async () => ({ ok: false, reason: 'rate_limited' }) }),
+  });
+  assert.equal(r.proAllowed, true);
+  const hung = await Promise.race([
+    tc.checkTrial({ getFingerprint: fp, storage: storage(), publicKeyJwk: jwk, now: () => NOW, timeoutMs: 150, fetchImpl: () => new Promise(() => {}) }).then(() => 'resolved'),
+    new Promise((res) => setTimeout(() => res('hung'), 3000)),
+  ]);
+  assert.equal(hung, 'resolved');
+});
