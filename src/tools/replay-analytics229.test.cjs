@@ -90,7 +90,7 @@ test('стиль/тильт: мало боёв — честно, серия по
   const tilted = Array.from({ length: 15 }, (_, i) =>
     battle(15 - i, { result: i >= 11 ? 'loss' : 'win', ts: now - (15 - i) * 600000 }),
   );
-  const st = RA.styleTilt(tilted);
+  const st = RA.styleTilt(tilted, now);
   assert.equal(st.enough, true);
   assert.ok(st.tiltRisk >= 35);
   assert.ok(st.advice.length > 0);
@@ -178,5 +178,26 @@ test('analytics бандл и wiring в обоих деревьях провер
   assert.ok(html.includes('replayAnalyticsHtml229'));
   assert.ok(html.includes('inReplaySearch229'));
   assert.ok(main.includes('ReplayAnalytics229.analytics'));
+  assert.ok(/(^|; )const ReplayAnalytics229 = require/m.test(main), 'require не должен быть внутри комментария');
   assert.ok(pkg.build.files.includes('renderer/replay-analytics229.js'));
+});
+
+test('ПРЕПЛ2: неизвестный исход/null/дубли/периоды/карты/тильт честные', () => {
+  const a = RA.aggregate([
+    battle(0, { result: 'win', damage: 2000, credits: 10000, durationSecs: 60 }),
+    battle(1, { result: undefined, damage: null, credits: null, durationSecs: null }),
+    battle(2, { result: '???', damage: null, credits: null, durationSecs: null }),
+  ]);
+  assert.equal(a.losses, 0);
+  assert.equal(a.winrate, 100);
+  assert.equal(a.avgDamage, 2000);
+  assert.equal(a.avgCredits, 10000);
+  assert.equal(a.damagePerMin, 2000);
+  const dup = battle(0, { arenaId: 'A1' });
+  assert.equal(RA.sessionArchive([dup, Object.assign({}, dup)])[0].battles, 1);
+  assert.equal(RA.periodVsCareer([battle(0, { ts: now + 30 * DAY })], { winrate: 150, avgDamage: -5 }, now)[0].battles, 0);
+  assert.equal(RA.periodVsCareer([battle(0)], { winrate: 150, avgDamage: -5 }, now)[3].winrateDelta, null);
+  assert.equal(RA.searchHistory([battle(0, { result: 'win' }), battle(1, { result: 'loss' })], 'победа').total, 1);
+  const one = battle(0, { damage: 3000 });
+  assert.equal(RA.battleCard(one, [one]).damageDelta, null);
 });

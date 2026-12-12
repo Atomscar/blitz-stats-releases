@@ -85,7 +85,7 @@ const NetFetch = require('./net-fetch.js');
 const LogRotate = require('./log-rotate.js');
 const Stability = require('./stability.js');
 const Automation = require('./automation.js'); // ПА 2.2.8: сигнатура/триаж/rollout/флаги/безопасный режим (чистый модуль) // 2.2.8 (А2): краш-лестница/rollout/флаги/checksum/лог (чистый модуль)
-const AutoRefresh = require('./auto-refresh.js'); const TankFilter229 = require('./renderer/tank-filter229.js'); const Coach229 = require('./renderer/coach229.js'); // 2.2.9: exact-кэш ИИ + shape виджета (renderer/coach229.js в build.files) const ReplayAnalytics229 = require('./renderer/replay-analytics229.js'); // 2.2.9 ПФТ/gun-marks
+const AutoRefresh = require('./auto-refresh.js'); const TankFilter229 = require('./renderer/tank-filter229.js'); const Coach229 = require('./renderer/coach229.js'); const ReplayAnalytics229 = require('./renderer/replay-analytics229.js'); // 2.2.9: exact-кэш ИИ/shape + аналитика реплеев (оба модуля в build.files)
 const Autostart = require('./autostart.js'); // 2.2.7 пакет 6д: автозапуск — portable-путь, уважение отключения в Windows (чистый модуль) // 2.2.7 пакет 6г: расписание автообновления дедлайном в main (чистый модуль) // 2.2.7 (пакет 6): ротация error.log/updater.log + чистка Crashpad-дампов // 2.2.7 (пакет 5а): fetchJson/postForm с общим дедлайном — обрыв посреди тела больше не вешает промис навсегда
 const WidgetAdvice = require('./widget-advice.js'); const Dedupe228 = require('./dedupe228.js'); // ПЧ 2.2.8: чистка дублей, миграция с guard
 const WidgetExtras = require('./widget-extras.js');

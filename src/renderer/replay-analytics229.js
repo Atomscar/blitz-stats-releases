@@ -20,17 +20,34 @@
     SPG: 'САУ',
   };
   function num(v) {
-    const n = Number(v);
-    return Number.isFinite(n) ? n : null;
+    if (typeof v === 'number') return Number.isFinite(v) ? v : null;
+    if (typeof v === 'string' && v.trim() !== '') {
+      const n = Number(v.replace(',', '.'));
+      return Number.isFinite(n) ? n : null;
+    }
+    return null;
   }
   function tsOf(r) {
-    const t = num(r && r.ts) || (r && r.date ? Date.parse(r.date) : NaN);
-    return Number.isFinite(t) && t > 0 ? t : null;
+    let t = num(r && r.ts);
+    if (t == null && r && r.date) t = Date.parse(r.date);
+    if (!Number.isFinite(t) || t <= 0) return null;
+    // Unix-секунды (1.7e9) не должны молча становиться 1970 годом.
+    if (t < 100000000000) t *= 1000;
+    return t;
+  }
+  function dedupeRows(rows) {
+    const seen = new Set();
+    return (Array.isArray(rows) ? rows : []).filter((r) => {
+      if (!r || typeof r !== 'object') return false;
+      const id = r.arenaId == null || r.arenaId === '' ? null : String(r.arenaId);
+      if (!id) return true;
+      if (seen.has(id)) return false;
+      seen.add(id);
+      return true;
+    });
   }
   function cleanFeed(feed) {
-    return (Array.isArray(feed) ? feed : []).filter(
-      (r) => r && typeof r === 'object' && tsOf(r) != null,
-    );
+    return dedupeRows(feed).filter((r) => tsOf(r) != null);
   }
   function sorted(feed, desc) {
     return cleanFeed(feed)
@@ -41,56 +58,72 @@
     return v == null ? null : Math.round(v * 10) / 10;
   }
   function aggregate(rows) {
-    const list = Array.isArray(rows) ? rows : [];
+    const list = dedupeRows(rows);
     let wins = 0;
+    let losses = 0;
     let draws = 0;
-    let damage = 0;
-    let frags = 0;
-    let xp = 0;
-    let credits = 0;
-    let creditsN = 0;
+    const sums = { damage: 0, frags: 0, xp: 0, credits: 0 };
+    const counts = { damage: 0, frags: 0, xp: 0, credits: 0 };
     let shots = 0;
     let hits = 0;
     let survived = 0;
     let survivedN = 0;
     let duration = 0;
+    let durationDamage = 0;
     let durationN = 0;
     for (const r of list) {
       if (r.result === 'win') wins++;
+      else if (r.result === 'loss') losses++;
       else if (r.result === 'draw') draws++;
-      damage += num(r.damage) || 0;
-      frags += num(r.frags) || 0;
-      xp += num(r.xp) || 0;
-      if (num(r.credits) != null) {
-        credits += num(r.credits);
-        creditsN++;
+      for (const key of ['damage', 'frags', 'xp', 'credits']) {
+        const v = num(r[key]);
+        if (v != null && (key === 'credits' || v >= 0)) {
+          sums[key] += v;
+          counts[key]++;
+        }
       }
-      shots += num(r.shots) || 0;
-      hits += Math.min(num(r.hits) || 0, num(r.shots) || 0);
+      const sh = num(r.shots);
+      const hi = num(r.hits);
+      if (sh != null && sh >= 0) {
+        shots += sh;
+        if (hi != null && hi >= 0) hits += Math.min(hi, sh);
+      }
       if (typeof r.survived === 'boolean') {
         survivedN++;
         if (r.survived) survived++;
       }
-      if (num(r.durationSecs) > 0) {
-        duration += num(r.durationSecs);
+      const dur = num(r.durationSecs);
+      const dmg = num(r.damage);
+      if (dur != null && dur > 0 && dmg != null && dmg >= 0) {
+        duration += dur;
+        durationDamage += dmg;
         durationN++;
       }
     }
     const b = list.length;
+    const known = wins + losses + draws;
+    const avg = (key, digits) =>
+      counts[key]
+        ? digits
+          ? round1(sums[key] / counts[key])
+          : Math.round(sums[key] / counts[key])
+        : null;
     return {
       battles: b,
       wins,
+      losses,
       draws,
-      losses: b - wins - draws,
-      winrate: b ? round1((100 * wins) / b) : null,
-      avgDamage: b ? Math.round(damage / b) : null,
-      avgFrags: b ? round1(frags / b) : null,
-      avgXp: b ? Math.round(xp / b) : null,
-      avgCredits: creditsN ? Math.round(credits / creditsN) : null,
+      unknownResults: b - known,
+      knownResults: known,
+      winrate: known ? round1((100 * wins) / known) : null,
+      avgDamage: avg('damage'),
+      avgFrags: avg('frags', 1),
+      avgXp: avg('xp'),
+      avgCredits: avg('credits'),
       accuracy: shots ? round1((100 * hits) / shots) : null,
       survival: survivedN ? round1((100 * survived) / survivedN) : null,
       avgDurationSecs: durationN ? Math.round(duration / durationN) : null,
-      damagePerMin: durationN && duration > 0 ? Math.round((damage / duration) * 60) : null,
+      damagePerMin: durationN && duration > 0 ? Math.round((durationDamage / duration) * 60) : null,
     };
   }
   function searchHistory(feed, query, opts) {
@@ -105,14 +138,23 @@
       if (o.result && r.result !== o.result) return false;
       if (o.tankId != null && String(r.tankId) !== String(o.tankId)) return false;
       if (!tokens.length) return true;
-      const hay = [r.map, r.mode, r.roomType, r.tankName, r.result]
+      const resultRu =
+        { win: 'победа выиграл', loss: 'поражение проиграл', draw: 'ничья' }[r.result] || '';
+      const hay = [r.map, r.mode, r.roomType, r.tankName, r.result, resultRu]
         .concat((Array.isArray(r.players) ? r.players : []).map((p) => p && (p.nickname || p.name)))
         .join(' ')
         .toLowerCase();
       return tokens.every((t) => hay.includes(t));
     });
     const key = { damage: 'damage', xp: 'xp', credits: 'credits', frags: 'frags' }[o.sort];
-    if (key) rows = rows.slice().sort((a, b) => (num(b[key]) || 0) - (num(a[key]) || 0));
+    if (key)
+      rows = rows
+        .slice()
+        .sort(
+          (a, b) =>
+            (num(b[key]) == null ? -Infinity : num(b[key])) -
+            (num(a[key]) == null ? -Infinity : num(a[key])),
+        );
     const limit = Math.max(1, Math.min(200, Number(o.limit) || 50));
     return { rows: rows.slice(0, limit), total: rows.length, summary: aggregate(rows) };
   }
@@ -140,6 +182,15 @@
           : null,
       2,
     ).slice(0, 12);
+    // Усадка к 50% (приор 20 боёв): 5/5 не бьёт 90/100 сырым винрейтом.
+    const rankedMaps = groupStats(feed, (r) => r.map, 5)
+      .filter((m) => m.knownResults >= 5)
+      .map((m) =>
+        Object.assign({}, m, {
+          winrateShrunk: round1((100 * (m.wins + 10)) / (m.knownResults + 20)),
+        }),
+      )
+      .sort((a, b) => b.winrateShrunk - a.winrateShrunk || b.knownResults - a.knownResults);
     return {
       maps: groupStats(feed, (r) => r.map).slice(0, 12),
       modes: groupStats(feed, (r) => r.mode).slice(0, 12),
@@ -148,23 +199,26 @@
         return t ? TYPE_LABELS[t] || t : null;
       }),
       combos,
-      bestMap:
-        groupStats(feed, (r) => r.map, 5)
-          .slice()
-          .sort((a, b) => (b.winrate || 0) - (a.winrate || 0))[0] || null,
+      bestMap: rankedMaps[0] || null,
       worstMap:
-        groupStats(feed, (r) => r.map, 5)
-          .slice()
-          .sort((a, b) => (a.winrate || 0) - (b.winrate || 0))[0] || null,
+        rankedMaps.length > 1
+          ? rankedMaps
+              .slice()
+              .reverse()
+              .find((m) => m.key !== rankedMaps[0].key) || null
+          : null,
     };
   }
   function periodVsCareer(feed, career, now) {
     const t = Number(now) || Date.now();
     const rows = cleanFeed(feed);
-    const careerWr = career ? num(career.winrate) : null;
-    const careerDmg = career ? num(career.avgDamage) : null;
+    const rawWr = career ? num(career.winrate) : null;
+    const careerWr = rawWr != null && rawWr >= 0 && rawWr <= 100 ? rawWr : null;
+    const rawDmg = career ? num(career.avgDamage) : null;
+    const careerDmg = rawDmg != null && rawDmg >= 0 ? rawDmg : null;
     return [7, 30, 90, 0].map((days) => {
-      const part = days ? rows.filter((r) => tsOf(r) >= t - days * 86400000) : rows;
+      const past = rows.filter((r) => tsOf(r) <= t + 300000);
+      const part = days ? past.filter((r) => tsOf(r) >= t - days * 86400000) : past;
       const s = aggregate(part);
       return Object.assign(
         {
@@ -198,7 +252,10 @@
             startedAt: tsOf(rows[0]),
             endedAt: tsOf(rows[rows.length - 1]),
             tanks: [...new Set(rows.map((r) => r.tankName).filter(Boolean))].slice(0, 6),
-            bestDamage: Math.max(...rows.map((r) => num(r.damage) || 0)),
+            bestDamage: (() => {
+              const v = rows.map((r) => num(r.damage)).filter((x) => x != null && x >= 0);
+              return v.length ? Math.max(...v) : null;
+            })(),
           },
           aggregate(rows),
         ),
@@ -219,7 +276,7 @@
     }
     return { bestWin, bestLoss, currentWin: curWin, currentLoss: curLoss };
   }
-  function styleTilt(feed) {
+  function styleTilt(feed, nowMs) {
     const asc = sorted(feed, false);
     const s = aggregate(asc);
     if (asc.length < 10) {
@@ -246,12 +303,20 @@
       (idx >= 10 ? late : early).push(asc[i]);
       idx++;
     }
-    const support =
-      asc.reduce((a, r) => a + (num(r.assisted) || 0) + (num(r.blocked) || 0), 0) /
-      Math.max(
-        1,
-        asc.reduce((a, r) => a + (num(r.damage) || 0), 0),
-      );
+    let supportSum = 0;
+    let supportDamage = 0;
+    let supportN = 0;
+    for (const r of asc) {
+      const dmg = num(r.damage);
+      const assisted = num(r.assisted);
+      const blocked = num(r.blocked);
+      if (dmg != null && dmg >= 0 && (assisted != null || blocked != null)) {
+        supportDamage += dmg;
+        supportSum += Math.max(0, assisted || 0) + Math.max(0, blocked || 0);
+        supportN++;
+      }
+    }
+    const support = supportN && supportDamage > 0 ? Math.min(10, supportSum / supportDamage) : null;
     const st = streaks(asc);
     const al = aggregate(afterLoss);
     const aw = aggregate(afterWin);
@@ -259,26 +324,42 @@
     const earlyS = aggregate(early);
     let tilt = 0;
     const reasons = [];
-    if (st.currentLoss >= 3) {
+    const now = num(nowMs) != null ? num(nowMs) : Date.now();
+    const stale = now - tsOf(asc[asc.length - 1]) > 24 * 3600000;
+    if (!stale && st.currentLoss >= 3) {
       tilt += 35;
       reasons.push('серия поражений: ' + st.currentLoss);
     }
-    if (al.winrate != null && aw.winrate != null && aw.winrate - al.winrate >= 10) {
+    if (
+      !stale &&
+      al.knownResults >= 5 &&
+      aw.knownResults >= 5 &&
+      al.winrate != null &&
+      aw.winrate != null &&
+      aw.winrate - al.winrate >= 10
+    ) {
       tilt += 25;
       reasons.push('после поражения винрейт ниже на ' + round1(aw.winrate - al.winrate) + '%');
     }
-    if (lateS.winrate != null && earlyS.winrate != null && earlyS.winrate - lateS.winrate >= 8) {
+    if (
+      !stale &&
+      lateS.knownResults >= 5 &&
+      earlyS.knownResults >= 5 &&
+      lateS.winrate != null &&
+      earlyS.winrate != null &&
+      earlyS.winrate - lateS.winrate >= 8
+    ) {
       tilt += 25;
       reasons.push('поздние бои сессии слабее ранних');
     }
-    if (sessions[0] && sessions[0].battles >= 25) {
+    if (!stale && sessions[0] && sessions[0].battles >= 25) {
       tilt += 15;
       reasons.push('длинная текущая сессия: ' + sessions[0].battles + ' боёв');
     }
     const style =
       s.damagePerMin != null && s.damagePerMin >= 900
         ? 'Агрессивный темп'
-        : support >= 0.35
+        : support != null && support >= 0.35
           ? 'Командная поддержка'
           : s.survival != null && s.survival >= 50
             ? 'Осторожный, доживает до конца'
@@ -288,7 +369,7 @@
       battles: asc.length,
       summary: s,
       style,
-      supportRatio: round1(support * 100),
+      supportRatio: support == null ? null : round1(support * 100),
       streaks: st,
       afterLoss: al,
       afterWin: aw,
@@ -296,8 +377,10 @@
       earlySession: earlyS,
       tiltRisk: Math.min(100, tilt),
       tiltReasons: reasons,
-      advice:
-        tilt >= 50
+      stale,
+      advice: stale
+        ? 'Последний реплей старше суток: текущий тильт по старой серии не считаем.'
+        : tilt >= 50
           ? 'Риск тильта высокий: перерыв 15–20 минут честнее следующего боя.'
           : tilt >= 25
             ? 'Есть признаки тильта: проверь последние бои перед продолжением.'
@@ -305,13 +388,23 @@
     };
   }
   function findNick(payload, names) {
+    // Точная граница 05 <len> <ник UTF-8>: подстрока внутри чужого ника
+    // (Play внутри PlayerX) владельцем не считается.
     for (const name of names) {
       if (!name) continue;
-      const bytes = [];
-      for (let i = 0; i < name.length; i++) bytes.push(name.charCodeAt(i) & 0xff);
-      outer: for (let i = 0; i + bytes.length <= payload.length; i++) {
+      let bytes;
+      try {
+        bytes = Array.from(new TextEncoder().encode(name));
+      } catch {
+        bytes = [];
+        const encoded = unescape(encodeURIComponent(name));
+        for (let i = 0; i < encoded.length; i++) bytes.push(encoded.charCodeAt(i) & 0xff);
+      }
+      if (!bytes.length || bytes.length > 255) continue;
+      outer: for (let i = 0; i + 2 + bytes.length <= payload.length; i++) {
+        if (payload[i] !== 5 || payload[i + 1] !== bytes.length) continue;
         for (let j = 0; j < bytes.length; j++) {
-          if (payload[i + j] !== bytes[j]) continue outer;
+          if (payload[i + 2 + j] !== bytes[j]) continue outer;
         }
         return name;
       }
@@ -461,20 +554,31 @@
     const shots = num(entry.shots);
     const hits = num(entry.hits);
     const pens = num(entry.penetrations);
-    const mine = aggregate(
-      cleanFeed(feed).filter((r) => String(r.tankId) === String(entry.tankId)),
+    const sameTank = cleanFeed(feed).filter((r) => String(r.tankId) === String(entry.tankId));
+    const selfIdx = sameTank.findIndex(
+      (r) =>
+        r === entry ||
+        (entry.arenaId != null &&
+          entry.arenaId !== '' &&
+          String(r.arenaId) === String(entry.arenaId)) ||
+        (tsOf(r) === tsOf(entry) &&
+          num(r.damage) === num(entry.damage) &&
+          r.result === entry.result),
     );
+    if (selfIdx >= 0) sameTank.splice(selfIdx, 1);
+    const mine = aggregate(sameTank);
     return {
       entry,
       hitlog: {
         shots,
         hits,
         penetrations: pens,
-        frags: num(entry.frags) || 0,
-        damage: num(entry.damage) || 0,
+        frags: num(entry.frags),
+        damage: num(entry.damage),
         accuracy: shots ? round1((100 * Math.min(hits || 0, shots)) / shots) : null,
         penRate: hits ? round1((100 * Math.min(pens || 0, hits)) / hits) : null,
-        damagePerPen: pens ? Math.round((num(entry.damage) || 0) / pens) : null,
+        damagePerPen:
+          pens && num(entry.damage) != null ? Math.round(num(entry.damage) / pens) : null,
         blocked: num(entry.blocked),
         assisted: num(entry.assisted),
       },
@@ -484,13 +588,20 @@
         ? entry.stream.note
         : 'Поток боя появится после повторного импорта реплея.',
       tankAverage: mine,
-      damageDelta: mine.avgDamage != null ? (num(entry.damage) || 0) - mine.avgDamage : null,
+      damageDelta:
+        mine.avgDamage != null && num(entry.damage) != null
+          ? num(entry.damage) - mine.avgDamage
+          : null,
       teams: [1, 2].map((team) => ({
         team,
         players: (Array.isArray(entry.players) ? entry.players : [])
           .filter((p) => p.team === team)
           .slice()
-          .sort((a, b) => (num(b.damage) || 0) - (num(a.damage) || 0)),
+          .sort(
+            (a, b) =>
+              (num(b.damage) == null ? -Infinity : num(b.damage)) -
+              (num(a.damage) == null ? -Infinity : num(a.damage)),
+          ),
       })),
     };
   }
@@ -504,7 +615,7 @@
       mapsModesClasses: mapsModesClasses(rows, o.typeByTank),
       periods: periodVsCareer(rows, o.career, o.now),
       archive: sessionArchive(rows),
-      styleTilt: styleTilt(rows),
+      styleTilt: styleTilt(rows, o.now),
       latestCard: rows.length ? battleCard(rows[0], rows) : null,
     };
   }
