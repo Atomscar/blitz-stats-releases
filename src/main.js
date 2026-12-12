@@ -2001,7 +2001,7 @@ function startDiagnostics() {
 // дальше честная ошибка + отчёт. Настройки/данные не трогаются.
 const integrityRuntime = {
   lastFull: null, lastFullAt: 0, lastKey: null, running: null,
-  progress: null, repairRunning: false, lastRepair: null, reportedSig: '',
+  progress: null, repairRunning: false, applyRunning: false, lastRepair: null, reportedSig: '',
   manifestMissing: false,
 };
 function integrityTestRoot() {
@@ -2145,6 +2145,9 @@ async function integrityCheckForDiagnostics(forceFresh) {
 // после обновления отличается только поводом в логе/отчёте.
 function startIntegrityChecks() {
   try {
+    // Подготовленный ремонт мог пережить перезапуск/отказ UAC:
+    // возвращаем кнопку применения до первых проверок.
+    restoreStagedRepairState();
     const afterUpdate = !!(store.previousAppVersion && store.previousAppVersion !== APP_VERSION) ||
       (store.lastSeenVersion && store.lastSeenVersion !== APP_VERSION);
     const reason = afterUpdate ? 'first-launch-after-update' : 'launch';
@@ -2165,6 +2168,40 @@ function integrityRepairAttempts() {
   }
   return store.integrityRepair;
 }
+function repairStagingDir() {
+  return path.join(app.getPath('userData'), 'repair-staging');
+}
+// Восстановление подготовленного ремонта после перезапуска/отказа UAC:
+// план и staged-файлы лежат в userData, а lastRepair — только в памяти.
+// План текущей версии со всеми файлами на месте возвращает кнопку
+// «Перезапустить и применить» без повторного сжигания целевой попытки;
+// план чужой версии/битый чистится, чтобы не лежал мёртвым грузом.
+function restoreStagedRepairState() {
+  try {
+    const stagingDir = repairStagingDir();
+    const scan = Integrity.scanStagedRepairPlan(stagingDir, APP_VERSION);
+    if (scan.state === 'ready') {
+      if (!integrityRuntime.lastRepair || !integrityRuntime.lastRepair.needsRestart) {
+        integrityRuntime.lastRepair = {
+          at: scan.plan.createdAt || new Date().toISOString(),
+          downloaded: [], downloadedBytes: 0,
+          applied: Array.isArray(scan.plan.appliedNow) ? scan.plan.appliedNow : [],
+          stagedCount: scan.plan.files.length, needsRestart: true, restored: true,
+        };
+      }
+    } else if (scan.state === 'stale' || scan.state === 'broken') {
+      fs.rmSync(stagingDir, { recursive: true, force: true });
+      if (integrityRuntime.lastRepair && integrityRuntime.lastRepair.restored) {
+        integrityRuntime.lastRepair = null;
+      }
+      logUpdater('integrity staged repair plan discarded: ' + scan.state +
+        (scan.reason ? ' (' + scan.reason + ')' : ''));
+    }
+    return scan;
+  } catch (e) {
+    return { state: 'none' };
+  }
+}
 function repairZipUrl() {
   if (isTestMode() && process.env.BLITZ_TEST_REPAIR_ZIP_URL) return process.env.BLITZ_TEST_REPAIR_ZIP_URL;
   return 'https://github.com/Atomscar/blitz-stats-releases/releases/download/v' + APP_VERSION +
@@ -2172,6 +2209,17 @@ function repairZipUrl() {
 }
 async function repairIntegrity() {
   if (integrityRuntime.repairRunning) return { ok: false, message: 'Восстановление уже идёт.' };
+  // Уже подготовленный ремонт (пережил перезапуск/отказ UAC) не качаем
+  // заново и целевую попытку второй раз не сжигаем: файлы скачаны и
+  // сверены с подписанным манифестом, осталось применить при перезапуске.
+  const stagedScan = restoreStagedRepairState();
+  if (stagedScan.state === 'ready') {
+    broadcast();
+    return {
+      ok: true, needsRestart: true,
+      message: 'Восстановление уже подготовлено и проверено — нажмите «Перезапустить и применить» (Windows один раз спросит разрешение администратора).',
+    };
+  }
   integrityRuntime.repairRunning = true;
   broadcast();
   try {
@@ -2185,7 +2233,7 @@ async function repairIntegrity() {
       attempts.targeted += 1; saveStore();
       try {
         const loaded = await loadIntegrityManifest();
-        const stagingDir = path.join(app.getPath('userData'), 'repair-staging');
+        const stagingDir = repairStagingDir();
         fs.rmSync(stagingDir, { recursive: true, force: true });
         fs.mkdirSync(stagingDir, { recursive: true });
         const paths = result.bad.map((b) => b.path);
@@ -2258,10 +2306,18 @@ async function repairIntegrity() {
 // (Program Files требует администратора), чистит staging и запускает
 // приложение обратно без повышения.
 async function applyStagedRepairAndRestart() {
-  const stagingDir = path.join(app.getPath('userData'), 'repair-staging');
-  const planPath = path.join(stagingDir, 'repair-plan.json');
-  if (!fs.existsSync(planPath)) return { ok: false, message: 'Нет подготовленного восстановления.' };
-  const plan = JSON.parse(fs.readFileSync(planPath, 'utf8'));
+  if (integrityRuntime.applyRunning) {
+    return { ok: false, message: 'Применение восстановления уже запущено — подтвердите запрос Windows.' };
+  }
+  const stagingDir = repairStagingDir();
+  const scan = Integrity.scanStagedRepairPlan(stagingDir, APP_VERSION);
+  if (scan.state === 'none') return { ok: false, message: 'Нет подготовленного восстановления.' };
+  if (scan.state !== 'ready') {
+    restoreStagedRepairState(); // чужой/битый план чистится, кнопка честно гаснет
+    broadcast();
+    return { ok: false, message: 'Подготовленное восстановление устарело или повреждено и было очищено. Нажмите «Восстановить повреждённые файлы» ещё раз.' };
+  }
+  const plan = scan.plan;
   if (process.platform !== 'win32' || integrityTestRoot()) {
     Integrity.applyStagedPlan(plan);
     fs.rmSync(stagingDir, { recursive: true, force: true });
@@ -2274,17 +2330,63 @@ async function applyStagedRepairAndRestart() {
   fs.writeFileSync(scriptPath, Integrity.buildSwapScript(plan, {
     pid: process.pid, stagingDir, exePath: process.execPath,
   }));
-  // nosemgrep justification (detect-child-process): фиксированная команда
-  // powershell, путь скрипта строит само приложение в своём userData;
-  // пользовательского/удалённого ввода в команде нет.
-  const child = spawn('powershell.exe', [ // nosemgrep: javascript.lang.security.detect-child-process.detect-child-process
-    '-NoProfile', '-ExecutionPolicy', 'Bypass', '-Command',
-    "Start-Process powershell.exe -Verb RunAs -ArgumentList '-NoProfile','-ExecutionPolicy','Bypass','-File','" + scriptPath.replace(/'/g, "''") + "'",
-  ], { detached: true, stdio: 'ignore', windowsHide: true });
-  child.unref();
-  quitting = true;
-  setTimeout(() => { try { app.quit(); } catch (e) { /* ignore */ } }, 800);
-  return { ok: true, message: 'Приложение перезапускается для применения восстановления…' };
+  integrityRuntime.applyRunning = true;
+  // Выходим из приложения ТОЛЬКО после подтверждения, что повышенный
+  // помощник стартовал: Start-Process -Verb RunAs при отказе UAC кидает
+  // ошибку и powershell завершается ненулевым кодом. Раньше приложение
+  // выходило безусловно, и при «Нет» в UAC ремонт сиротел.
+  return new Promise((resolve) => {
+    let settled = false;
+    const finish = (result) => {
+      if (settled) return;
+      settled = true;
+      integrityRuntime.applyRunning = false;
+      resolve(result);
+    };
+    const fail = (message) => {
+      integrityRuntime.lastRepair = Object.assign({}, integrityRuntime.lastRepair, {
+        needsRestart: true, applyError: message,
+      });
+      broadcast();
+      finish({ ok: false, message });
+    };
+    // nosemgrep justification (detect-child-process): фиксированная команда
+    // powershell, путь скрипта строит само приложение в своём userData;
+    // пользовательского/удалённого ввода в команде нет.
+    const child = spawn('powershell.exe', [ // nosemgrep: javascript.lang.security.detect-child-process.detect-child-process
+      '-NoProfile', '-ExecutionPolicy', 'Bypass', '-Command',
+      "Start-Process powershell.exe -Verb RunAs -ArgumentList '-NoProfile','-ExecutionPolicy','Bypass','-File','" + scriptPath.replace(/'/g, "''") + "'",
+    ], { stdio: ['ignore', 'ignore', 'pipe'], windowsHide: true });
+    let stderr = '';
+    if (child.stderr) {
+      child.stderr.on('data', (c) => {
+        stderr += c;
+        if (stderr.length > 4000) stderr = stderr.slice(-4000);
+      });
+    }
+    const timer = setTimeout(() => {
+      try { child.kill(); } catch (e) { /* ignore */ }
+      fail('Windows долго не подтверждает запрос разрешения администратора — приложение не закрыто, подготовленное восстановление сохранено. Нажмите «Перезапустить и применить» ещё раз и подтвердите запрос.');
+    }, 180000);
+    child.on('error', (e) => {
+      clearTimeout(timer);
+      logUpdater('integrity apply helper spawn FAILED: ' + (e && e.message ? e.message : e));
+      fail('Не удалось запустить помощник восстановления — приложение не закрыто, подготовленное восстановление сохранено. Нажмите «Перезапустить и применить» ещё раз.');
+    });
+    child.on('exit', (code) => {
+      clearTimeout(timer);
+      if (settled) return;
+      if (code === 0) {
+        quitting = true;
+        setTimeout(() => { try { app.quit(); } catch (e) { /* ignore */ } }, 800);
+        finish({ ok: true, message: 'Приложение перезапускается для применения восстановления…' });
+      } else {
+        logUpdater('integrity apply helper declined/failed: exit=' + code +
+          (stderr ? ' ' + stderr.trim().slice(0, 300) : ''));
+        fail('Windows отклонила запрос разрешения администратора — приложение не закрыто, подготовленное восстановление сохранено. Нажмите «Перезапустить и применить» ещё раз и подтвердите запрос.');
+      }
+    });
+  });
 }
 // Полная переустановка поверх через канал: установщик версии из
 // подписанного latest.yml (если она не ниже текущей) со сверкой sha512,

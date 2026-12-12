@@ -724,6 +724,7 @@ function parseZipEntries(cdBuf, expectedCount) {
 // каждый кусок — отдельный запрос с одним Range. Ответ 200 вместо
 // 206 = range недоступен: честный отказ, дальше — полная переустановка.
 function defaultFetchRange(url, start, end) {
+  const expected = end - start + 1;
   return new Promise((resolve, reject) => {
     const attempt = (currentUrl, redirectsLeft) => {
       const lib = currentUrl.startsWith('https:') ? https : http;
@@ -741,10 +742,44 @@ function defaultFetchRange(url, start, end) {
             attempt(new URL(res.headers.location, currentUrl).toString(), redirectsLeft - 1);
             return;
           }
+          if (res.statusCode !== 206) {
+            // Не 206 — тело не качаем: сервер, игнорирующий Range,
+            // отдал бы весь ремонтный zip (~сотни МБ) в память до отказа.
+            // Статус честно уходит наверх, отказ — в fetchRangeChecked.
+            res.destroy();
+            resolve({ status: res.statusCode, buffer: Buffer.alloc(0), total: null });
+            return;
+          }
           const chunks = [];
-          res.on('data', (c) => chunks.push(c));
-          res.on('error', reject);
+          let received = 0;
+          let settled = false;
+          res.on('data', (c) => {
+            received += c.length;
+            if (received > expected) {
+              // Ответ больше запрошенного диапазона: обрываем, а не
+              // копим в RAM до конца загрузки.
+              if (!settled) {
+                settled = true;
+                const err = new Error(
+                  'Range-ответ больше запрошенного: уже ' + received + ' из ' + expected + ' байт',
+                );
+                err.code = 'range-too-large';
+                reject(err);
+              }
+              req.destroy();
+              return;
+            }
+            chunks.push(c);
+          });
+          res.on('error', (e) => {
+            if (!settled) {
+              settled = true;
+              reject(e);
+            }
+          });
           res.on('end', () => {
+            if (settled) return;
+            settled = true;
             const range = String(res.headers['content-range'] || '');
             const m = range.match(/bytes\s+\d+-\d+\/(\d+)/);
             resolve({
@@ -824,6 +859,17 @@ async function downloadRepairFiles(opts) {
     if (entry.uncompressed !== want.size) {
       throw new Error('repair-zip: размер записи ' + rel + ' не совпадает с манифестом');
     }
+    // Сжатое тело легитимной записи не бывает заметно больше исходного
+    // файла (deflate несжимаемого добавляет лишь служебные байты):
+    // запись, заявляющая гигабайты сжатого тела для маленького файла,
+    // — подмена, качать её нельзя.
+    const maxCompressed = want.size + Math.max(65536, Math.ceil(want.size / 100));
+    if (entry.compressed > maxCompressed) {
+      const err = new Error('докачанный файл ' + rel + ' не совпал с подписанным манифестом');
+      err.code = 'repair-hash-mismatch';
+      err.path = rel;
+      throw err;
+    }
     const head = await fetchRangeChecked(
       fetchRange,
       url,
@@ -845,13 +891,25 @@ async function downloadRepairFiles(opts) {
         dataStart + entry.compressed - 1,
       );
       downloadedBytes += body.buffer.length;
-      data =
-        entry.method === 8
-          ? zlib.inflateRawSync(body.buffer)
-          : entry.method === 0
-            ? body.buffer
-            : null;
-      if (!data) throw new Error('repair-zip: неподдерживаемое сжатие записи ' + rel);
+      if (entry.method === 8) {
+        try {
+          // Лимит от подписанного манифеста: deflate-бомба (заявлено
+          // мало, тело раздувается в сотни МБ) отклоняется на границе
+          // размера файла, а не после выделения всей памяти (OOM).
+          data = zlib.inflateRawSync(body.buffer, {
+            maxOutputLength: Math.max(want.size, 1),
+          });
+        } catch (e) {
+          const err = new Error('докачанный файл ' + rel + ' не совпал с подписанным манифестом');
+          err.code = 'repair-hash-mismatch';
+          err.path = rel;
+          throw err;
+        }
+      } else if (entry.method === 0) {
+        data = body.buffer;
+      } else {
+        throw new Error('repair-zip: неподдерживаемое сжатие записи ' + rel);
+      }
     }
     if (data.length !== want.size || sha256Buffer(data) !== want.sha256) {
       const err = new Error('докачанный файл ' + rel + ' не совпал с подписанным манифестом');
@@ -1009,6 +1067,38 @@ async function verifyStagedAsar(applyRoot, manifest) {
   const extraAsar = result.extra.filter(isAsarEntryPath);
   return { ok: bad.length === 0 && extraAsar.length === 0, bad, extra: extraAsar };
 }
+// Сканирование подготовленного ремонта при старте: план и staged-файлы
+// живут в userData и переживают перезапуск/отказ UAC, а состояние в
+// памяти — нет. Без этого скана подготовленный ремонт сиротел: кнопка
+// «Перезапустить и применить» исчезала, скачанные проверенные файлы
+// лежали мёртвым грузом, а целевая попытка уже была сожжена.
+//   ready  — план текущей версии, все staged-файлы на месте: кнопку
+//            восстанавливаем, попытку заново не сжигаем;
+//   stale  — план чужой версии (приложение обновилось): чистить;
+//   broken — план не читается/пуст/нет staged-файла: чистить;
+//   none   — плана нет.
+function scanStagedRepairPlan(stagingDir, appVersion) {
+  const planPath = path.join(stagingDir, 'repair-plan.json');
+  if (!fs.existsSync(planPath)) return { state: 'none' };
+  let plan;
+  try {
+    plan = JSON.parse(fs.readFileSync(planPath, 'utf8'));
+  } catch (e) {
+    return { state: 'broken', reason: 'план восстановления не читается' };
+  }
+  if (!plan || !Array.isArray(plan.files) || !plan.files.length) {
+    return { state: 'broken', reason: 'план восстановления пуст' };
+  }
+  if (String(plan.version || '') !== String(appVersion || '')) {
+    return { state: 'stale', plan };
+  }
+  for (const f of plan.files) {
+    if (!f || typeof f.from !== 'string' || typeof f.to !== 'string' || !fs.existsSync(f.from)) {
+      return { state: 'broken', plan, reason: 'нет подготовленного файла восстановления' };
+    }
+  }
+  return { state: 'ready', plan };
+}
 // Применение staged-плана (тот же код, что выполняет повышенный
 // помощник на Windows; здесь — для тестов и не-Windows путей).
 function applyStagedPlan(plan) {
@@ -1035,23 +1125,42 @@ function buildSwapScript(plan, opts) {
     '$ErrorActionPreference = "Stop"',
     '$pidToWait = ' + Number(o.pid || 0),
     'for ($i = 0; $i -lt 120; $i++) { if (-not (Get-Process -Id $pidToWait -ErrorAction SilentlyContinue)) { break }; Start-Sleep -Milliseconds 500 }',
+    // Приложение так и не вышло за 60 с: НЕ копируем поверх работающего
+    // exe (микс версий + смерть на первом залоченном файле). Staging и
+    // план остаются — при следующем запуске кнопка применения вернётся.
+    'if (Get-Process -Id $pidToWait -ErrorAction SilentlyContinue) { exit 1 }',
+    'try {',
   ];
   for (const f of (plan && plan.files) || []) {
     lines.push(
-      'New-Item -ItemType Directory -Force -Path ' + psQuote(path.dirname(f.to)) + ' | Out-Null',
+      '  New-Item -ItemType Directory -Force -Path ' + psQuote(path.dirname(f.to)) + ' | Out-Null',
     );
     lines.push(
-      'Copy-Item -Force -LiteralPath ' + psQuote(f.from) + ' -Destination ' + psQuote(f.to),
+      '  Copy-Item -Force -LiteralPath ' + psQuote(f.from) + ' -Destination ' + psQuote(f.to),
     );
   }
   if (o.stagingDir) {
     lines.push(
-      'Remove-Item -Recurse -Force -LiteralPath ' +
+      '  Remove-Item -Recurse -Force -LiteralPath ' +
         psQuote(o.stagingDir) +
         ' -ErrorAction SilentlyContinue',
     );
   }
-  if (o.exePath) lines.push('Start-Process explorer.exe -ArgumentList ' + psQuote(o.exePath));
+  lines.push('} catch {');
+  if (o.stagingDir) {
+    // Ошибка копирования: staging не чистим (план восстановится при
+    // запуске, применение можно повторить), причину пишем рядом.
+    lines.push(
+      '  try { Set-Content -LiteralPath ' +
+        psQuote(path.join(o.stagingDir, 'repair-result.txt')) +
+        ' -Value $_.Exception.Message } catch {}',
+    );
+  }
+  lines.push('} finally {');
+  if (o.exePath) {
+    lines.push('  Start-Process explorer.exe -ArgumentList ' + psQuote(o.exePath));
+  }
+  lines.push('}');
   return lines.join('\r\n') + '\r\n';
 }
 // Стабильный текст для отчёта ассистенту: что бито, что докачано, итог.
@@ -1118,6 +1227,7 @@ module.exports = {
   downloadRepairFiles,
   applyRepair,
   verifyStagedAsar,
+  scanStagedRepairPlan,
   applyStagedPlan,
   buildSwapScript,
   repairReportText,
