@@ -219,5 +219,5 @@ test('ПЭ-2: wiring — нет мёртвых TankSpecs.get/p.profile, pe228 в
   assert.ok(main.includes('Pe228.localProfile(id,'));
   assert.ok(!main.includes('tankProfileCache[id] = p;'), 'отрицательный кэш убран');
   assert.ok(pkg.build.files.includes('renderer/pe228.js'), 'pe228.js в build.files');
-  assert.equal(pkg.version, '2.2.8');
+  assert.equal(pkg.version, '2.2.9');
 });

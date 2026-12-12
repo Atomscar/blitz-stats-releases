@@ -139,6 +139,7 @@ FunctionEnd
 !define MUI_FINISHPAGE_RUN "$INSTDIR\Blitz Stats.exe"
 !define MUI_FINISHPAGE_RUN_TEXT "Запустить Blitz Stats"
 !insertmacro MUI_PAGE_WELCOME
+!insertmacro MUI_PAGE_LICENSE "src\LICENSE"
 !define MUI_PAGE_CUSTOMFUNCTION_PRE SkipDirPage
 !insertmacro MUI_PAGE_DIRECTORY
 !insertmacro MUI_PAGE_INSTFILES

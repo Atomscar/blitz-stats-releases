@@ -7323,7 +7323,7 @@ async function startWgLogin(region) {
       const url = testMode ? redirectUri + 'mock-login' : wgAuthLoginUrl(reg, redirectUri);
       wgAuthWindow = new BrowserWindow({
         width: 900, height: 700, show: true, title: 'Вход через Wargaming',
-        webPreferences: { nodeIntegration: false, contextIsolation: true, sandbox: true }
+        webPreferences: { nodeIntegration: false, contextIsolation: true, sandbox: true, spellcheck: false }
       });
       wgAuthWindow.loadURL(url);
       hardenWebContents(wgAuthWindow.webContents, 'wg-auth');
@@ -8547,7 +8547,7 @@ function createMainWindow() {
     // Поток 3, п.115: sandbox: true — preload.js использует только
     // contextBridge + ipcRenderer и в песочнице работает (см. шапку
     // preload.js). Раньше было sandbox: false — убрано.
-    webPreferences: { preload: path.join(__dirname, 'preload.js'), contextIsolation: true, nodeIntegration: false, sandbox: true }
+    webPreferences: { preload: path.join(__dirname, 'preload.js'), contextIsolation: true, nodeIntegration: false, sandbox: true, spellcheck: false }
   });
   anyWindowCreated = true; removeAppMenu(mainWin); // ПР п.3 + 2.2.6 (D-M1, Q02)
   try { performance.mark('blitz-window-created'); } catch (e) {} // 2.2.6 (D-M1, R-PERF-02): замер запуска
@@ -8904,7 +8904,7 @@ function createWidgetWindow() {
     // таймеры перекрытого окна вплоть до ~1/мин. Главному окну и
     // настройкам throttling наоборот полезен (CPU/батарея в трее):
     // их отсчёт считается от дедлайна main и не врёт при редких тиках.
-    webPreferences: { preload: path.join(__dirname, 'preload.js'), contextIsolation: true, nodeIntegration: false, sandbox: true, backgroundThrottling: false }
+    webPreferences: { preload: path.join(__dirname, 'preload.js'), contextIsolation: true, nodeIntegration: false, sandbox: true, spellcheck: false, backgroundThrottling: false }
   });
   anyWindowCreated = true; // 2.2.6 (D-M1, Q02): окно есть — диалог «не запустилось» больше не нужен
   widgetWin.setAlwaysOnTop(true, 'screen-saver');
@@ -9008,7 +9008,7 @@ function createWidgetSettingsWindow() {
     width: 640, height: 700, minWidth: 560, minHeight: 480,
     title: 'Настройки виджета — Blitz Stats',
     autoHideMenuBar: true, show: false,
-    webPreferences: { preload: path.join(__dirname, 'preload.js'), contextIsolation: true, nodeIntegration: false, sandbox: true }, // пакет 5б: как остальные окна (preload sandbox-безопасен)
+    webPreferences: { preload: path.join(__dirname, 'preload.js'), contextIsolation: true, nodeIntegration: false, sandbox: true, spellcheck: false }, // пакет 5б: как остальные окна (preload sandbox-безопасен)
   });
   removeAppMenu(widgetSettingsWin); hardenWebContents(widgetSettingsWin.webContents, 'local'); // пакет 5б: навигация/новые окна запрещены, как у остальных локальных окон
   widgetSettingsWin.webContents.on('did-fail-load', (_e, code, desc, _url, isMainFrame) => {
@@ -9058,7 +9058,7 @@ function createToastWindow() {
     alwaysOnTop: true, skipTaskbar: true, show: false, focusable: false,
     title: 'Blitz Stats — бой окончен', icon: path.join(__dirname, 'assets', 'icon.ico'),
     // Поток 3, п.115: sandbox: true (см. главное окно).
-    webPreferences: { preload: path.join(__dirname, 'preload.js'), contextIsolation: true, nodeIntegration: false, sandbox: true }
+    webPreferences: { preload: path.join(__dirname, 'preload.js'), contextIsolation: true, nodeIntegration: false, sandbox: true, spellcheck: false }
   });
   toastWin.setAlwaysOnTop(true, 'screen-saver');
   try { toastWin.setVisibleOnAllWorkspaces(true, { visibleOnFullScreen: true }); } catch (e) { /* old Electron */ }

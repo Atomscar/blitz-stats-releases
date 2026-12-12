@@ -47,3 +47,21 @@ test('п.68 CUSUM: серия побед/поражений — тревога, 
   assert.equal(T.cusumWinShift('не массив'), null);
   assert.equal(T.cusumWinShift([1], { baseline: 2 }), null);
 });
+
+test('2.2.9 аналитика: BH/conformal/MK/KM/SPRT/MAD известные значения', () => {
+  assert.deepEqual(T.bhFdr([0.001,0.02,0.5]).reject,[true,true,false]);
+  const ci=T.conformalInterval([1,-2,3,-4,5],100,0.2); assert.equal(ci.half,5); assert.deepEqual([ci.lo,ci.hi],[95,105]);
+  const mk=T.mannKendallTheilSen([1,2,3,4]); assert.equal(mk.slope,1); assert.equal(mk.direction,'up');
+  const km=T.kaplanMeier([{t:1,died:true},{t:2,died:false},{t:3,died:true}]); assert.ok(Math.abs(km.curve[0].survival-2/3)<1e-9); assert.equal(km.median,3);
+  assert.equal(T.sprtTilt([0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0]).decision,'tilt');
+  assert.equal(T.madAnomalies([10,11,10,12,11,10,100]).anomalies.length,1);
+  assert.equal(T.bhFdr([2]),null); assert.equal(T.kaplanMeier([{t:1}]),null);
+});
+
+test('2.2.9 радар/hexbin/XLSX-XML/json-repair', () => {
+  assert.ok(Math.abs(T.radarPercentiles({dmg:2000},{dmg:[1000,2000,3000]}).dmg-200/3)<1e-9);
+  assert.equal(T.hexbinCounts([{x:0,y:0},{x:0.1,y:0.1}],1)[0].count,2);
+  assert.ok(T.spreadsheetXml([['a<b',5]]).includes('a&lt;b'));
+  assert.deepEqual(T.jsonRepairLite('{"a":1,}'),{a:1});
+  assert.equal(T.jsonRepairLite('мусор'),null);
+});

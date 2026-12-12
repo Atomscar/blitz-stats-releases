@@ -14,7 +14,7 @@
 // числу дельт. Нет честной базы — «недостаточно данных» с честным N.
 // Запасной путь — sessionBattles (бои сегодняшней сессии пополам);
 // он честно помечен source:'session', а не «форма за 7 дней».
-'use strict';
+
 const Analytics229 = require('./analytics229.js'); // п.66–68
 
 const MIN_BATTLES = 20;
@@ -115,7 +115,7 @@ function cleanSnapshot(s, date) {
 // между соседями не теряются из-за дырки в один день.
 function snapshotDeltasInternal(snapshots) {
   const byDate = {};
-  (snapshots || []).forEach(function (s) {
+  (snapshots || []).forEach((s) => {
     if (!s) return;
     const date = dayKey(s.date);
     if (!date) return;
@@ -137,7 +137,7 @@ function snapshotDeltasInternal(snapshots) {
   const out = [];
   let prev = null;
   let pendingRollback = false;
-  dates.forEach(function (date) {
+  dates.forEach((date) => {
     const cur = byDate[date];
     if (prev && cur.battles < prev.battles) {
       pendingRollback = true; // откат счётчика — не база
@@ -195,19 +195,17 @@ function snapshotDeltasInternal(snapshots) {
 // флаги winsKnown/damageKnown, чтобы потребитель не принял
 // «неизвестно» за честный ноль. computeTrend ходит во внутреннюю.
 function snapshotDeltas(snapshots) {
-  return snapshotDeltasInternal(snapshots).map(function (d) {
-    return {
-      fromDate: d.fromDate,
-      date: d.date,
-      gapDays: d.gapDays,
-      battles: d.battles,
-      wins: d.wins == null ? 0 : d.wins,
-      damage: d.damage == null ? 0 : d.damage,
-      winsKnown: d.wins != null,
-      damageKnown: d.damage != null,
-      rollbackGap: d.rollbackGap,
-    };
-  });
+  return snapshotDeltasInternal(snapshots).map((d) => ({
+    fromDate: d.fromDate,
+    date: d.date,
+    gapDays: d.gapDays,
+    battles: d.battles,
+    wins: d.wins == null ? 0 : d.wins,
+    damage: d.damage == null ? 0 : d.damage,
+    winsKnown: d.wins != null,
+    damageKnown: d.damage != null,
+    rollbackGap: d.rollbackGap,
+  }));
 }
 
 function aggregate(days) {
@@ -215,7 +213,7 @@ function aggregate(days) {
   let w = 0;
   let dmg = 0;
   let dmgComplete = days.length > 0;
-  days.forEach(function (d) {
+  days.forEach((d) => {
     b += d.battles;
     w += d.wins || 0;
     if (d.damage == null) dmgComplete = false;
@@ -254,7 +252,7 @@ function newcombeWilsonPp(firstWins, firstBattles, secondWins, secondBattles) {
   const high = diff + Math.sqrt((b.high - b.p) ** 2 + (a.p - a.low) ** 2);
   // Классификация — по неокруглённым границам: округление до 0,1
   // съедало значимый интервал с low=+0,04 в «не значимо» (2.2.9).
-  const round4 = function (x) {
+  const round4 = (x) => {
     const r = Math.round(x * 10000) / 10000;
     return r === 0 ? 0 : r;
   };
@@ -365,7 +363,7 @@ function computeTrend(input) {
   let counted = 0;
   let skippedGapBattles = 0;
   let skippedUnknownWins = 0;
-  snapshotDeltasInternal(input.snapshots).forEach(function (d) {
+  snapshotDeltasInternal(input.snapshots).forEach((d) => {
     if (d.date < windowStart || d.date > today) return; // вне окна, включая 8-ю дату и будущее
     if (d.fromDate < baseCutoff || (d.gapDays > 1 && !(d.rollbackGap && d.gapDays <= 2))) {
       // Разрыв >36 ч (несоседние даты) или база старше окна: когда именно
@@ -392,13 +390,7 @@ function computeTrend(input) {
   if (counted >= minBattles && a1.battles > 0 && a2.battles > 0) {
     return finish(a1, a2, 'snapshots', days, minBattles);
   }
-  if (
-    counted >= minBattles &&
-    used.length >= 2 &&
-    used.some(function (d) {
-      return d.rollbackGap;
-    })
-  ) {
+  if (counted >= minBattles && used.length >= 2 && used.some((d) => d.rollbackGap)) {
     // Откат снимка сдвинул все восстановленные бои в одну половину
     // окна: сравниваем хронологические половины самих боёв (как
     // сессионный путь), а не теряем их в «недостаточно данных».
@@ -421,12 +413,10 @@ function computeTrend(input) {
 
   // Запасной путь: бои сегодняшней сессии пополам. Это не «форма за
   // 7 дней» — source честно говорит 'session', UI подписывает так же.
-  const sb = (input.sessionBattles || []).filter(function (b) {
-    return b && typeof b.win === 'boolean';
-  });
+  const sb = (input.sessionBattles || []).filter((b) => b && typeof b.win === 'boolean');
   if (sb.length >= minBattles) {
     const half = Math.floor(sb.length / 2);
-    const toDelta = function (b) {
+    const toDelta = (b) => {
       const dmg = counter(b.damage);
       return {
         battles: 1,
@@ -467,6 +457,16 @@ module.exports = {
   newcombeWilsonPp: newcombeWilsonPp,
   classifyDelta: classifyDelta,
   bayesShrinkRate: Analytics229.bayesShrinkRate,
+  bhFdr: Analytics229.bhFdr,
+  conformalInterval: Analytics229.conformalInterval,
+  mannKendallTheilSen: Analytics229.mannKendallTheilSen,
+  kaplanMeier: Analytics229.kaplanMeier,
+  sprtTilt: Analytics229.sprtTilt,
+  madAnomalies: Analytics229.madAnomalies,
+  radarPercentiles: Analytics229.radarPercentiles,
+  hexbinCounts: Analytics229.hexbinCounts,
+  spreadsheetXml: Analytics229.spreadsheetXml,
+  jsonRepairLite: Analytics229.jsonRepairLite,
   glicko2: Analytics229.glicko2,
   cusumWinShift: Analytics229.cusumWinShift,
   MIN_BATTLES: MIN_BATTLES,
