@@ -8,11 +8,11 @@
 // Средние по серверу — из blitzkit-averages.json (mu: суммарные значения
 // среднего игрока; за бой = значение / mu.b). Статистика игрока —
 // из tanks/stats (battles/wins/damage_dealt/survived_battles).
-// Атрибуция: «ТТХ: BlitzKit (файлы игры 11.22.0.1379); средние: BlitzKit».
+// Атрибуция: «ТТХ: базовые значения из файлов игры; средние: эталонные значения».
 'use strict';
 
 const ATTRIBUTION =
-  'ТТХ: BlitzKit, файлы игры 11.22.0.1379 (базовые значения, без экипажа и оборудования). Средние по серверу: BlitzKit averages.';
+  'ТТХ: базовые значения из файлов игры (без экипажа и оборудования). Средние по серверу: эталонные значения.';
 
 // tank-specs.js: [здоровье, скорость, обзор, урон, пробитие, перезарядка,
 // ДПМ, тип цены, цена, тип орудия, уровень, тип танка]
@@ -23,8 +23,99 @@ const SPEC_FIELDS = [
   { key: 'damage', label: 'Разовый урон', idx: 3, unit: '', better: 'high' },
   { key: 'penetration', label: 'Пробитие', idx: 4, unit: ' мм', better: 'high' },
   { key: 'reload', label: 'Перезарядка', idx: 5, unit: ' с', better: 'low' },
+  // 2.2.7 (баг 7): у автозарядки перезарядки нет (null → честное «—»),
+  // поэтому рядом — строка «Тип орудия»: она объясняет, почему «—».
+  // format переводит код типа орудия в текст; better: null.
+  { key: 'gunType', label: 'Тип орудия', idx: 9, unit: '', better: null, format: gunTypeRu },
   { key: 'dpm', label: 'ДПМ', idx: 6, unit: '', better: 'high' },
   { key: 'tier', label: 'Уровень', idx: 10, unit: '', better: 'high' },
+  // 2.2.7: тип танка (idx 11): 0 — исследуемый, 1 — премиум,
+  // 2 — коллекционный. Код → текст, как gunTypeRu у типа орудия;
+  // better: null (у типа нет «лучше/хуже»).
+  { key: 'tankType', label: 'Тип танка', idx: 11, unit: '', better: null, format: tankTypeRu },
+  // 2.2.7: класс танка (idx 12): НЕ из tank-specs.js (там только idx 0–11),
+  // а из assets/offline/data/tanks.json (поле type) — main.js передаёт
+  // opts.classes {tankId: type}. better: null (у класса нет «лучше/хуже»).
+  {
+    key: 'tankClass',
+    label: 'Класс',
+    idx: 12,
+    unit: '',
+    better: null,
+    format: tankClassRu,
+    source: 'classes',
+  },
+  // 2.2.7: броня и УВН (idx 13–15): НЕ из tank-specs.js — из энциклопедии
+  // через fetchTankProfile (main.js): armorHull/armorTurret {front,side,rear},
+  // depression/elevation. main.js передаёт opts.profiles {a, b}; нет профиля
+  // (без ключа/офлайн) — null → честное «—». better — по числу: броня по
+  // лобовой плите (high), УВН по модулю depression (low: −8 лучше −5).
+  {
+    key: 'armorHull',
+    label: 'Броня корпуса',
+    idx: 13,
+    unit: '',
+    better: 'high',
+    format: armorRu,
+    source: 'profiles',
+    pick: function (p) {
+      return (p && p.armorHull) || null;
+    },
+    num: function (v) {
+      return v && v.front != null ? Number(v.front) : null;
+    },
+  },
+  {
+    key: 'armorTurret',
+    label: 'Броня башни',
+    idx: 14,
+    unit: '',
+    better: 'high',
+    format: armorRu,
+    source: 'profiles',
+    pick: function (p) {
+      return (p && p.armorTurret) || null;
+    },
+    num: function (v) {
+      return v && v.front != null ? Number(v.front) : null;
+    },
+  },
+  {
+    key: 'gunDepression',
+    label: 'УВН',
+    idx: 15,
+    unit: '',
+    better: 'low',
+    format: gunDepressionRu,
+    source: 'profiles',
+    pick: function (p) {
+      return p
+        ? {
+            depression: p.depression != null ? p.depression : null,
+            elevation: p.elevation != null ? p.elevation : null,
+          }
+        : null;
+    },
+    num: function (v) {
+      return v && v.depression != null ? -Math.abs(Number(v.depression)) : null;
+    },
+  },
+  // 2.2.7: маскировка (idx 16): НЕ из WG API (он коэффициент не публикует)
+  // и НЕ из tank-specs.js — из assets/offline/data/camo.json (742 танка,
+  // [неподвижно, в движении, при выстреле], %): эффективные значения из
+  // файлов игры (tools/gen-camo.js), сверены с эталоном 10/10. main.js
+  // передаёт opts.camo {tankId: [still, moving, shooting]}; нет танка в
+  // файле — null → честное «—». better — по still (high).
+  {
+    key: 'camo',
+    label: 'Маскировка',
+    idx: 16,
+    unit: '',
+    better: 'high',
+    format: camoRu,
+    source: 'camo',
+    num: (v) => (v && v[0] != null ? Number(v[0]) : null),
+  },
 ];
 
 function specOf(specs, tankId) {
@@ -65,7 +156,69 @@ function playerStatsRow(stats) {
   };
 }
 
+// 2.2.7 (баг 7): у типа орудия нет «лучше/хуже» — better: null, и
+// betterOf с better=null возвращает null, а не «a > b».
+function gunTypeRu(v) {
+  if (v == null) return null;
+  if (v === 1) return 'Барабан';
+  if (v === 2) return 'Дозарядка';
+  return 'Обычное';
+}
+function tankTypeRu(v) {
+  if (v == null) return null;
+  if (v === 0) return 'Исследуемый';
+  if (v === 1) return 'Премиум';
+  if (v === 2) return 'Коллекционный';
+  return null;
+}
+function classOf(classes, tankId) {
+  if (!classes) return null;
+  const v = classes[String(tankId)] || classes[Number(tankId)];
+  return v == null ? null : v;
+}
+function camoOf(camo, tankId) {
+  if (!camo) return null;
+  const v = camo[String(tankId)] || camo[Number(tankId)];
+  return Array.isArray(v) ? v : null;
+}
+// Маскировка [неподвижно, в движении, при выстреле] → «27.8 / 17.2 / 7.2»
+// (1 знак после запятой, % подразумеваются подписью строки). Нет значения —
+// «—» (null). Частичные данные — «—» на месте отсутствующего.
+function camoRu(v) {
+  if (!v || !Array.isArray(v)) return null;
+  const f = (x) =>
+    x == null || !Number.isFinite(Number(x)) ? '—' : (Math.round(Number(x) * 10) / 10).toFixed(1);
+  if (v[0] == null && v[1] == null && v[2] == null) return null;
+  return f(v[0]) + ' / ' + f(v[1]) + ' / ' + f(v[2]);
+}
+function tankClassRu(v) {
+  if (v == null) return null;
+  if (v === 'heavyTank') return 'Тяжёлый танк';
+  if (v === 'mediumTank') return 'Средний танк';
+  if (v === 'lightTank') return 'Лёгкий танк';
+  if (v === 'AT-SPG') return 'ПТ-САУ';
+  return null;
+}
+function armorRu(v) {
+  if (!v) return null;
+  const f = v.front,
+    s = v.side,
+    r = v.rear;
+  if (f == null && s == null && r == null) return null;
+  const c = (x) => (x == null ? '—' : Math.round(x));
+  return c(f) + ' / ' + c(s) + ' / ' + c(r) + ' мм';
+}
+function gunDepressionRu(v) {
+  if (!v) return null;
+  const d = v.depression,
+    e = v.elevation;
+  if (d == null && e == null) return null;
+  const ds = d == null ? '—' : '−' + Math.abs(Math.round(d)) + '°';
+  const es = e == null ? '—' : '+' + Math.abs(Math.round(e)) + '°';
+  return ds + ' / ' + es;
+}
 function betterOf(a, b, better) {
+  if (!better) return null;
   if (a == null || b == null) return null;
   if (a === b) return 'tie';
   if (better === 'low') return a < b ? 'a' : 'b';
@@ -83,9 +236,35 @@ function compareTanks(aId, bId, opts) {
   const nameB =
     (opts.names && (opts.names[String(bId)] || opts.names[Number(bId)])) || 'Танк ' + bId;
   const rows = [];
+  const profA = (opts.profiles && opts.profiles.a) || null;
+  const profB = (opts.profiles && opts.profiles.b) || null;
   SPEC_FIELDS.forEach(function (f) {
-    const a = specA ? specA[f.idx] : null;
-    const b = specB ? specB[f.idx] : null;
+    const a0 =
+      f.source === 'classes'
+        ? classOf(opts.classes, aId)
+        : f.source === 'camo'
+          ? camoOf(opts.camo, aId)
+          : f.source === 'profiles'
+            ? f.pick
+              ? f.pick(profA)
+              : null
+            : specA
+              ? specA[f.idx]
+              : null;
+    const b0 =
+      f.source === 'classes'
+        ? classOf(opts.classes, bId)
+        : f.source === 'camo'
+          ? camoOf(opts.camo, bId)
+          : f.source === 'profiles'
+            ? f.pick
+              ? f.pick(profB)
+              : null
+            : specB
+              ? specB[f.idx]
+              : null;
+    const a = f.format ? f.format(a0) : a0;
+    const b = f.format ? f.format(b0) : b0;
     rows.push({
       group: 'ТТХ',
       key: f.key,
@@ -93,7 +272,7 @@ function compareTanks(aId, bId, opts) {
       unit: f.unit,
       a: a,
       b: b,
-      better: betterOf(a, b, f.better),
+      better: f.num ? betterOf(f.num(a0), f.num(b0), f.better) : betterOf(a, b, f.better),
     });
   });
   const psA = playerStatsRow(opts.statsA),
@@ -193,6 +372,10 @@ function compareTanks(aId, bId, opts) {
 module.exports = {
   compareTanks: compareTanks,
   blitzkitAverage: blitzkitAverage,
+  tankClassRu: tankClassRu,
+  armorRu: armorRu,
+  gunDepressionRu: gunDepressionRu,
+  camoRu: camoRu,
   SPEC_FIELDS: SPEC_FIELDS,
   ATTRIBUTION: ATTRIBUTION,
 };

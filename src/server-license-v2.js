@@ -18,6 +18,7 @@
 'use strict';
 
 const crypto = require('node:crypto');
+const AtomicWrite = require('./atomic-write.js'); // 2.2.7 (пакет 5а): экспорт лицензии пишется атомарно
 
 const USE_SERVER_LICENSE = true; // 2.2.5: включён; fallback — локальная HWID-привязка (hwid-license.js).
 const SERVER_URL = 'https://blitz-stats-licenses.atomscar1.workers.dev'; // живой Worker лицензий
@@ -28,6 +29,54 @@ const PUBLIC_KEY_JWK = {
 }; // публичный ключ (JWK-ОБЪЕКТ, не секрет)
 const GRACE_MS = 14 * 24 * 60 * 60 * 1000;
 const OFFLINE_TOKEN_KEY = 'blitz-stats-license-token-v2';
+const DAY_MS = 24 * 60 * 60 * 1000;
+
+// --- 2.2.7: срок ключа ---------------------------------------------------------
+// Остаток дней до expiresAt: ceil (через 5 часов — «1 день», через 25 часов —
+// «2 дня», в прошлом — 0; null — бессрочный). Та же семантика, что на сервере.
+function daysLeftUntil(expiresAtMs, nowMs) {
+  if (expiresAtMs === null || expiresAtMs === undefined) return null;
+  const now = nowMs || Date.now();
+  return Math.max(0, Math.ceil((expiresAtMs - now) / DAY_MS));
+}
+// Готовое состояние остатка для UI:
+//   { kind: 'perpetual' } — бессрочный ключ (expiresAt null);
+//   { kind: 'active', daysLeft, expiresAt, dateText } — действует;
+//   { kind: 'expires_today', daysLeft, expiresAt, dateText } — истекает сегодня;
+//   { kind: 'expired', daysLeft: 0, expiresAt, dateText } — срок вышел.
+// dateText — 'дд.мм.гггг' (ru-RU). nowMs инжектится для тестов.
+function formatLicenseRemaining(expiresAtMs, nowMs) {
+  const now = nowMs || Date.now();
+  if (expiresAtMs === null || expiresAtMs === undefined) {
+    return { kind: 'perpetual', daysLeft: null, expiresAt: null, dateText: null };
+  }
+  const expiresAt = Number(expiresAtMs);
+  if (!Number.isFinite(expiresAt)) {
+    return { kind: 'perpetual', daysLeft: null, expiresAt: null, dateText: null };
+  }
+  const dateText = new Date(expiresAt).toLocaleDateString('ru-RU');
+  if (now > expiresAt) return { kind: 'expired', daysLeft: 0, expiresAt, dateText };
+  const daysLeft = daysLeftUntil(expiresAt, now);
+  const sameDay = new Date(expiresAt).toDateString() === new Date(now).toDateString();
+  if (sameDay) return { kind: 'expires_today', daysLeft, expiresAt, dateText };
+  return { kind: 'active', daysLeft, expiresAt, dateText };
+}
+// Эффективный срок ключа из всех источников (чистая функция, для тестов):
+// приоритет — подписанный токен (сервер), запас — сохранённый expiresAt.
+// nowMs — эффективное время (max(системные часы, последнее серверное время),
+// чтобы перевод часов назад не продлевал ключ — см. trial-state-machine).
+// Возвращает { keyExpiresAt, expired }.
+function resolveKeyExpiry({ tokenValid, tokenExpiresAt, storedExpiresAt, nowMs }) {
+  const now = nowMs || Date.now();
+  const keyExpiresAt =
+    tokenValid && tokenExpiresAt !== null && tokenExpiresAt !== undefined
+      ? Number(tokenExpiresAt)
+      : storedExpiresAt !== null && storedExpiresAt !== undefined
+        ? Number(storedExpiresAt)
+        : null;
+  const expired = keyExpiresAt !== null && Number.isFinite(keyExpiresAt) && now > keyExpiresAt;
+  return { keyExpiresAt: Number.isFinite(keyExpiresAt) ? keyExpiresAt : null, expired };
+}
 
 function b64urlToBuffer(s) {
   s = s.replace(/-/g, '+').replace(/_/g, '/');
@@ -35,8 +84,11 @@ function b64urlToBuffer(s) {
   return Buffer.from(s, 'base64');
 }
 
-/** Проверка подписи офлайн-токена публичным ключом Ed25519. */
-function verifyOfflineToken(token, publicKeyJwk) {
+/** Проверка подписи офлайн-токена публичным ключом Ed25519.
+ * nowMs — эффективное время (по умолчанию Date.now()); main-процесс
+ * передаёт max(системные часы, последнее серверное время), чтобы перевод
+ * часов назад не продлевал токен — см. trial-state-machine CLOCK_SKEW. */
+function verifyOfflineToken(token, publicKeyJwk, nowMs) {
   try {
     const parts = String(token || '').split('.');
     if (parts.length !== 2) return { valid: false, reason: 'bad_token' };
@@ -44,8 +96,8 @@ function verifyOfflineToken(token, publicKeyJwk) {
     const key = crypto.createPublicKey({ key: publicKeyJwk, format: 'jwk' });
     const valid = crypto.verify(null, Buffer.from(parts[0], 'utf8'), key, b64urlToBuffer(parts[1]));
     if (!valid) return { valid: false, reason: 'bad_signature' };
-    if (payload.exp && Date.now() > payload.exp)
-      return { valid: false, reason: 'token_expired', payload };
+    const now = nowMs || Date.now();
+    if (payload.exp && now > payload.exp) return { valid: false, reason: 'token_expired', payload };
     return { valid: true, payload };
   } catch (e) {
     return { valid: false, reason: 'bad_token' };
@@ -92,6 +144,7 @@ async function activateViaServer(deps, key, fingerprint) {
       bound_to_other_pc: 'Этот ключ уже активирован на другом ПК. Для переноса напишите продавцу.',
       rate_limited: 'Слишком много попыток. Подождите 10 минут.',
       trial_expired: 'Пробный период закончился.',
+      expired: 'Срок действия ключа истёк. Купите новый ключ или продлите текущий у продавца.',
       email_verification_required: 'Нужна проверка email — напишите продавцу.',
       frozen: 'Ключ временно заморожен из-за подозрительной активности. Напишите продавцу.',
     };
@@ -99,6 +152,7 @@ async function activateViaServer(deps, key, fingerprint) {
       ok: false,
       reason: data.reason || 'unknown',
       message: messages[data.reason] || 'Не удалось активировать ключ.',
+      keyExpiresAt: data.expiresAt || null,
     };
   }
   const v = verifyOfflineToken(data.token, deps.publicKeyJwk || PUBLIC_KEY_JWK);
@@ -109,10 +163,27 @@ async function activateViaServer(deps, key, fingerprint) {
       message: 'Сервер вернул повреждённый токен. Попробуйте ещё раз.',
     };
   deps.safeStorage.set(OFFLINE_TOKEN_KEY, data.token);
-  return { ok: true, token: data.token, plan: data.plan || 'pro' };
+  // 2.2.7: срок ключа — из ответа сервера (или из подписанного токена).
+  const keyExpiresAt =
+    data.expiresAt !== undefined && data.expiresAt !== null
+      ? data.expiresAt
+      : v.payload.expiresAt !== undefined && v.payload.expiresAt !== null
+        ? v.payload.expiresAt
+        : null;
+  return {
+    ok: true,
+    token: data.token,
+    plan: data.plan || 'pro',
+    keyExpiresAt,
+    daysLeft: daysLeftUntil(keyExpiresAt, Date.now()),
+    serverTime: data.serverTime || null,
+  };
 }
 
-/** Проверка при запуске: сначала офлайн-токен, потом онлайн-валидация. */
+/** Проверка при запуске: сначала офлайн-токен, потом онлайн-валидация.
+ * ВАЖНО: expiresAt токена (payload.exp) — это конец 14-дневного офлайн-grace,
+ * а НЕ срок ключа. Срок ключа — keyExpiresAt (payload.expiresAt / ответ
+ * сервера); для бессрочных ключей — null. */
 async function checkLicenseAtStartup(deps, key, fingerprint) {
   if (!USE_SERVER_LICENSE) return { source: 'local', pro: null }; // локальный режим — решает main.js
   const stored = deps.safeStorage.get(OFFLINE_TOKEN_KEY);
@@ -120,7 +191,18 @@ async function checkLicenseAtStartup(deps, key, fingerprint) {
     const v = verifyOfflineToken(stored, deps.publicKeyJwk || PUBLIC_KEY_JWK);
     if (v.valid) {
       // Токен живой — PRO сразу, онлайн-проверка фоном (не блокирует запуск).
-      return { source: 'offline_token', pro: true, plan: v.payload.plan, expiresAt: v.payload.exp };
+      const keyExpiresAt =
+        v.payload.expiresAt !== undefined && v.payload.expiresAt !== null
+          ? v.payload.expiresAt
+          : null;
+      return {
+        source: 'offline_token',
+        pro: true,
+        plan: v.payload.plan,
+        tokenExpiresAt: v.payload.exp || null,
+        keyExpiresAt,
+        daysLeft: daysLeftUntil(keyExpiresAt, Date.now()),
+      };
     }
   }
   if (!key) return { source: 'none', pro: false };
@@ -132,9 +214,26 @@ async function checkLicenseAtStartup(deps, key, fingerprint) {
     });
     if (data.ok && data.token) {
       deps.safeStorage.set(OFFLINE_TOKEN_KEY, data.token);
-      return { source: 'server', pro: true, plan: data.plan };
+      const keyExpiresAt =
+        data.expiresAt !== undefined && data.expiresAt !== null ? data.expiresAt : null;
+      return {
+        source: 'server',
+        pro: true,
+        plan: data.plan,
+        keyExpiresAt,
+        daysLeft:
+          data.daysLeft !== undefined && data.daysLeft !== null
+            ? data.daysLeft
+            : daysLeftUntil(keyExpiresAt, Date.now()),
+        serverTime: data.serverTime || null,
+      };
     }
-    return { source: 'server', pro: false, reason: data.reason || 'unknown' };
+    return {
+      source: 'server',
+      pro: false,
+      reason: data.reason || 'unknown',
+      keyExpiresAt: data.expiresAt || null,
+    };
   } catch (e) {
     // Нет сети и нет живого токена — PRO недоступен, Free-режим, данные целы.
     return { source: 'offline_no_token', pro: false, reason: 'server_unreachable' };
@@ -167,7 +266,9 @@ function exportLicenseFile(deps, filePath, keyId, token) {
     exportedAt: new Date().toISOString(),
     note: 'Резервная копия лицензии. Сам ключ здесь НЕ хранится — при потере ключа запросите повторную отправку на email покупки (страница «Не пришёл ключ»).',
   };
-  deps.fs.writeFileSync(filePath, JSON.stringify(payload, null, 2), 'utf8');
+  // 2.2.7 (пакет 5а): атомарно (tmp+fsync+rename) — обрезанный файл
+  // резервной лицензии при падении посреди записи невозможен.
+  AtomicWrite.writeAtomicSync(deps.fs, filePath, JSON.stringify(payload, null, 2));
   return { ok: true, filePath };
 }
 
@@ -186,14 +287,27 @@ function importLicenseFile(deps, filePath) {
   if (!v.valid)
     return { ok: false, reason: v.reason, message: 'Токен в файле повреждён или просрочен.' };
   deps.safeStorage.set(OFFLINE_TOKEN_KEY, data.token);
-  return { ok: true, keyId: data.keyId, plan: v.payload.plan, expiresAt: v.payload.exp };
+  const keyExpiresAt =
+    v.payload.expiresAt !== undefined && v.payload.expiresAt !== null ? v.payload.expiresAt : null;
+  return {
+    ok: true,
+    keyId: data.keyId,
+    plan: v.payload.plan,
+    expiresAt: v.payload.exp,
+    keyExpiresAt,
+    daysLeft: daysLeftUntil(keyExpiresAt, Date.now()),
+  };
 }
 
 module.exports = {
   USE_SERVER_LICENSE,
   SERVER_URL,
   GRACE_MS,
+  DAY_MS,
   OFFLINE_TOKEN_KEY,
+  daysLeftUntil,
+  formatLicenseRemaining,
+  resolveKeyExpiry,
   verifyOfflineToken,
   activateViaServer,
   checkLicenseAtStartup,

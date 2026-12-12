@@ -8,6 +8,9 @@
 'use strict';
 
 const DEFAULT_ACCELERATOR = 'CommandOrControl+Shift+B';
+// Пакет 4б (п.17): смена вида виджета без мыши. Ctrl+Alt+V — не
+// пересекается с Ctrl+Shift+B и редко занята игрой/оверлеями.
+const DEFAULT_VIEW_ACCELERATOR = 'CommandOrControl+Alt+V';
 
 // Допустимые модификаторы и клавиши Electron (упрощённый белый список).
 const MODIFIERS = [
@@ -30,11 +33,9 @@ function normalizeAccelerator(acc) {
   if (typeof acc !== 'string') return '';
   return acc
     .split('+')
-    .map(function (p) {
-      return p.trim();
-    })
+    .map((p) => p.trim())
     .filter(Boolean)
-    .map(function (p) {
+    .map((p) => {
       if (/^ctrl$/i.test(p)) return 'CommandOrControl';
       if (/^cmd$/i.test(p)) return 'CommandOrControl';
       if (/^alt$/i.test(p)) return 'Alt';
@@ -51,6 +52,29 @@ function normalizeAccelerator(acc) {
     .join('+');
 }
 
+// Человекочитаемый вид комбинации для UI: 'CommandOrControl+Shift+B'
+// -> 'Ctrl + Shift + B'. На Windows CommandOrControl — это Ctrl.
+const DISPLAY_MODIFIERS = {
+  CommandOrControl: 'Ctrl',
+  CmdOrCtrl: 'Ctrl',
+  Command: 'Ctrl',
+  Cmd: 'Ctrl',
+  Control: 'Ctrl',
+  Ctrl: 'Ctrl',
+  Alt: 'Alt',
+  Shift: 'Shift',
+  Meta: 'Win',
+  Super: 'Win',
+};
+function formatAccelerator(acc) {
+  const n = normalizeAccelerator(acc);
+  if (!n) return '';
+  return n
+    .split('+')
+    .map((p) => DISPLAY_MODIFIERS[p] || p)
+    .join(' + ');
+}
+
 function isValidAccelerator(acc) {
   const n = normalizeAccelerator(acc);
   if (!n) return false;
@@ -63,21 +87,65 @@ function isValidAccelerator(acc) {
 
 // defs: [{id, accelerator, action}] — action вызывается при нажатии.
 // globalShortcut — electron.globalShortcut (или мок для тестов).
-function registerHotkeys(globalShortcut, defs) {
+// opts.owned — акселераторы, которые сейчас зарегистрированы НАМИ:
+// своя регистрация — не конфликт (см. ниже).
+function registerHotkeys(globalShortcut, defs, opts) {
   const results = {};
-  (defs || []).forEach(function (d) {
+  // 2.2.7: свои регистрации, которых нет в новых defs, снимаем сразу
+  // (смена клавиши: старая не должна оставаться зарегистрированной).
+  const owned = opts && Array.isArray(opts.owned) ? opts.owned.map(normalizeAccelerator) : [];
+  const newAccs = (defs || []).map((d) => normalizeAccelerator(d.accelerator || ''));
+  owned.forEach((acc) => {
+    if (acc && newAccs.indexOf(acc) === -1) {
+      try {
+        globalShortcut.unregister(acc);
+      } catch (e) {
+        /* ignore */
+      }
+    }
+  });
+  const seenHere = new Set();
+  (defs || []).forEach((d) => {
     const acc = normalizeAccelerator(d.accelerator || '');
+    // Пакет 4б (п.17): две наши клавиши на одной комбинации — честный
+    // внутренний конфликт. Вторую НЕ регистрируем и НЕ снимаем первую
+    // (раньше owned-логика сняла бы регистрацию первой клавиши).
+    if (acc && seenHere.has(acc)) {
+      results[d.id] = {
+        ok: false,
+        reason: 'conflict-internal',
+        accelerator: acc,
+        message:
+          'Комбинация ' +
+          formatAccelerator(acc) +
+          ' уже назначена другой горячей клавише Blitz Stats — выберите другую',
+      };
+      return;
+    }
+    if (acc) seenHere.add(acc);
     if (!isValidAccelerator(acc)) {
       results[d.id] = { ok: false, reason: 'invalid', accelerator: acc };
       return;
     }
+    // 2.2.7: своя регистрация — не конфликт. Без этого пересохранение
+    // той же комбинации всегда отвечало «уже занята» — её же и держит
+    // само приложение (applyWidgetHotkey зовётся после каждого
+    // saveSettings). Снимаем свою регистрацию перед проверкой: если
+    // после этого комбинация всё ещё занята — её держит другой.
     try {
+      if (owned.indexOf(acc) !== -1) {
+        try {
+          globalShortcut.unregister(acc);
+        } catch (e) {
+          /* ignore */
+        }
+      }
       if (globalShortcut.isRegistered(acc)) {
         results[d.id] = {
           ok: false,
           reason: 'conflict',
           accelerator: acc,
-          message: 'Комбинация ' + acc + ' уже занята другим приложением или самой Blitz Stats',
+          message: 'Комбинация ' + formatAccelerator(acc) + ' уже занята другим приложением',
         };
         return;
       }
@@ -88,7 +156,8 @@ function registerHotkeys(globalShortcut, defs) {
             ok: false,
             reason: 'register-failed',
             accelerator: acc,
-            message: 'Electron не смог зарегистрировать ' + acc + ' (занята системой)',
+            message:
+              'Electron не смог зарегистрировать ' + formatAccelerator(acc) + ' (занята системой)',
           };
     } catch (e) {
       results[d.id] = {
@@ -103,7 +172,7 @@ function registerHotkeys(globalShortcut, defs) {
 }
 
 function unregisterHotkeys(globalShortcut, accelerators) {
-  (accelerators || []).forEach(function (acc) {
+  (accelerators || []).forEach((acc) => {
     try {
       globalShortcut.unregister(normalizeAccelerator(acc));
     } catch (e) {
@@ -120,16 +189,29 @@ function unregisterAllHotkeys(globalShortcut) {
   }
 }
 
-// Стандартный набор для Blitz Stats: показать/скрыть виджет.
+// Стандартный набор для Blitz Stats: показать/скрыть виджет и (пакет 4б,
+// п.17) листать виды виджета. Пустая widgetViewHotkey — клавиша вида
+// выключена пользователем; отсутствующая — дефолт Ctrl+Alt+V.
 function defaultHotkeyDefs(settings, actions) {
   settings = settings || {};
+  actions = actions || {};
   const acc = settings.widgetHotkey || DEFAULT_ACCELERATOR;
-  return [{ id: 'toggle-widget', accelerator: acc, action: actions.toggleWidget }];
+  const defs = [{ id: 'toggle-widget', accelerator: acc, action: actions.toggleWidget }];
+  const viewAcc =
+    settings.widgetViewHotkey === undefined || settings.widgetViewHotkey === null
+      ? DEFAULT_VIEW_ACCELERATOR
+      : settings.widgetViewHotkey;
+  if (viewAcc && actions.cycleWidgetView) {
+    defs.push({ id: 'cycle-widget-view', accelerator: viewAcc, action: actions.cycleWidgetView });
+  }
+  return defs;
 }
 
 module.exports = {
   DEFAULT_ACCELERATOR: DEFAULT_ACCELERATOR,
+  DEFAULT_VIEW_ACCELERATOR: DEFAULT_VIEW_ACCELERATOR,
   normalizeAccelerator: normalizeAccelerator,
+  formatAccelerator: formatAccelerator,
   isValidAccelerator: isValidAccelerator,
   registerHotkeys: registerHotkeys,
   unregisterHotkeys: unregisterHotkeys,

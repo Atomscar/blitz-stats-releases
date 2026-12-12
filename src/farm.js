@@ -14,8 +14,9 @@
 'use strict';
 
 function num(v) {
+  // Пакет 5б: отрицательный/NaN счётчик — не данные, а мусор store.
   const n = Number(v);
-  return Number.isFinite(n) ? n : 0;
+  return Number.isFinite(n) && n > 0 ? n : 0;
 }
 
 // Средний опыт за бой по одному танку (tanks/stats.all: {battles, xp}).
@@ -40,7 +41,7 @@ function rankFarmTanks(perTank, minBattles) {
       battles: b,
       xpPerBattle: xp,
       avgDamage: Math.round(num(t.damage_dealt) / b),
-      winrate: b ? +((100 * num(t.wins)) / b).toFixed(1) : null,
+      winrate: b ? +((100 * Math.min(num(t.wins), b)) / b).toFixed(1) : null,
     });
   });
   rows.sort(function (a, b) {
@@ -55,7 +56,7 @@ function creditsPerBattle() {
     ok: false,
     reason: 'no-credits-field',
     message:
-      'Кредиты за бой API Wargaming не отдаёт: в tanks/stats и account/info есть только опыт (xp). private.credits — текущий баланс, а не заработок. Кредиты за бой — только из реплеев (.wotbreplay), если они включены в игре.',
+      'Кредиты за бой сервер не отдаёт: в tanks/stats и account/info есть только опыт (xp). private.credits — текущий баланс, а не заработок. Кредиты за бой — только из реплеев (.wotbreplay), если они включены в игре.',
   };
 }
 

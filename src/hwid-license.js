@@ -198,6 +198,7 @@ const HARD_DENY_REASONS = new Set([
   'bound_to_other_pc',
   'rate_limited',
   'trial_expired',
+  'expired', // 2.2.7: срок ключа вышел — локальная привязка не продлевает ключ
   'email_verification_required',
   'frozen',
 ]);

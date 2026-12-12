@@ -7,13 +7,49 @@
 'use strict';
 
 function num(v) {
+  // Пакет 5б: счётчик не может быть отрицательным/NaN — невозможное
+  // значение из сырого store не должно давать прогресс квеста.
   const n = Number(v);
-  return Number.isFinite(n) ? n : 0;
+  return Number.isFinite(n) && n > 0 ? n : 0;
+}
+function pct(v) {
+  const n = Number(v);
+  return Number.isFinite(n) ? Math.min(100, Math.max(0, n)) : null;
 }
 
 function careerAll(data) {
   const c = (data && data.career) || {};
-  return c.all || c; // main хранит career как {all:{...}} или плоский объект
+  const a = c.all || c; // main хранит career как {all:{...}} или плоский объект
+  // 2.2.7: buildCareer НЕ даёт полей `battles` / `max_damage` / `max_frags` /
+  // `survived_battles` / `shots` / `hits` — у карьеры есть totalBattles,
+  // recordDamage / recordFrags, survival и hitRate (уже в процентах).
+  // Нормализуем здесь, чтобы прогресс квестов считался из карьерного
+  // итога, а не из несуществующих полей (иначе все квесты на бои — 0).
+  const battles = num(
+    a.totalBattles != null
+      ? a.totalBattles
+      : a.regularBattles != null
+        ? a.regularBattles
+        : a.battles,
+  );
+  const survived =
+    a.survived_battles != null
+      ? num(a.survived_battles)
+      : a.survival != null
+        ? Math.min(battles, Math.round((battles * pct(a.survival)) / 100))
+        : 0;
+  return {
+    battles: battles,
+    wins: num(a.wins),
+    max_damage: num(a.recordDamage != null ? a.recordDamage : a.max_damage),
+    max_frags: num(a.recordFrags != null ? a.recordFrags : a.max_frags),
+    survived_battles: survived,
+    shots: num(a.shots),
+    hits: num(a.hits),
+    survivalPct: a.survival != null ? pct(a.survival) : null,
+    hitRatePct: a.hitRate != null ? pct(a.hitRate) : null,
+    lastBattleTime: a.lastBattleTime,
+  };
 }
 
 function winStreak(battles) {
@@ -185,6 +221,7 @@ const QUESTS = [
     progress: function (d) {
       const a = careerAll(d);
       if (num(a.battles) < 1000) return 0;
+      if (a.survivalPct != null) return Math.round(a.survivalPct * 10) / 10; // карьера уже даёт выживаемость в %
       return num(a.battles) ? Math.round((100 * num(a.survived_battles)) / num(a.battles)) : 0;
     },
   },
@@ -196,8 +233,13 @@ const QUESTS = [
     target: 85,
     progress: function (d) {
       const a = careerAll(d);
-      if (num(a.battles) < 1000 || !num(a.shots)) return 0;
-      return Math.round((1000 * num(a.hits)) / num(a.shots)) / 10;
+      if (num(a.battles) < 1000) return 0;
+      if (a.hitRatePct != null) return Math.round(a.hitRatePct * 10) / 10; // карьера уже даёт точность в %
+      if (!num(a.shots)) return 0;
+      return Math.min(
+        100,
+        Math.round((1000 * Math.min(num(a.hits), num(a.shots))) / num(a.shots)) / 10,
+      );
     },
   },
 ];
@@ -211,6 +253,7 @@ function evaluateQuests(data, unlocked) {
     } catch (e) {
       p = 0;
     }
+    if (!Number.isFinite(p) || p < 0) p = 0; // пакет 5б
     const done = p >= q.target;
     return {
       id: q.id,

@@ -1,0 +1,1256 @@
+// self-check.js — детерминированная самопроверка Blitz Stats (2.2.7).
+// Правила первыми, LLM последней: этот модуль НЕ ходит в сеть и не
+// зависит от Electron. Он проверяет цифры перед показом, ищет аномалии
+// в снимках робастной статистикой, анализирует геометрию DOM, которую
+// собрал рендерер, и готовит очищенный пакет для кнопки
+// «Объясни диагноз». Сетевой вызов шлюза живёт только в main.js.
+
+const crypto = require('node:crypto');
+// Пакет 6е: стрелка тренда пересчитывается тем же интервалом
+// Ньюкомба–Уилсона, что в trend.js, а не порогом ±0,5 п.п. — иначе
+// санитизация воскрешала бы стрелку на шуме малой выборки.
+const Trend = require('./trend.js');
+
+function isNum(v) {
+  return typeof v === 'number' && Number.isFinite(v);
+}
+
+function cloneObj(v) {
+  return v && typeof v === 'object' && !Array.isArray(v) ? Object.assign({}, v) : v;
+}
+
+function roundTo(v, decimals) {
+  const p = 10 ** (decimals || 0);
+  return Math.round(v * p) / p;
+}
+
+function median(values) {
+  const a = values
+    .filter(isNum)
+    .slice()
+    .sort((x, y) => x - y);
+  if (!a.length) return null;
+  const mid = Math.floor(a.length / 2);
+  return a.length % 2 ? a[mid] : (a[mid - 1] + a[mid]) / 2;
+}
+
+function mad(values, med) {
+  if (!values.length || med == null) return null;
+  return median(values.map((v) => Math.abs(v - med)));
+}
+
+// ---------- 1. Проверка данных ----------
+function validateStats(input) {
+  const src = input || {};
+  const violations = [];
+  const seen = new Set();
+  const add = (code, path, message) => {
+    const key = code + '|' + path;
+    if (seen.has(key)) return;
+    seen.add(key);
+    violations.push({ code, path, message });
+  };
+
+  const count = (obj, path, field, integer) => {
+    if (!obj || obj[field] == null) return null;
+    const v = obj[field];
+    if (!isNum(v) || v < 0 || (integer && !Number.isInteger(v))) {
+      add('bad-count', path + '.' + field, path + '.' + field + ': невозможный счётчик');
+      obj[field] = null;
+      return null;
+    }
+    return v;
+  };
+  const percent = (obj, path, field) => {
+    if (!obj || obj[field] == null) return null;
+    const v = obj[field];
+    if (!isNum(v) || v < 0 || v > 100) {
+      add('bad-percent', path + '.' + field, path + '.' + field + ': процент вне 0–100');
+      obj[field] = null;
+      return null;
+    }
+    return v;
+  };
+  const nonNegative = (obj, path, field) => {
+    if (!obj || obj[field] == null) return null;
+    const v = obj[field];
+    if (!isNum(v) || v < 0) {
+      add('bad-value', path + '.' + field, path + '.' + field + ': отрицательное значение');
+      obj[field] = null;
+      return null;
+    }
+    return v;
+  };
+  const pair = (obj, path, part, whole, derived) => {
+    if (!obj || !isNum(obj[part]) || !isNum(obj[whole])) return;
+    if (obj[part] > obj[whole]) {
+      add(
+        'part-over-whole',
+        path + '.' + part,
+        path + '.' + part + ' больше, чем ' + path + '.' + whole,
+      );
+      obj[part] = null;
+      if (derived) obj[derived] = null;
+    }
+  };
+  const derived = (obj, path, field, expected, tolerance, decimals) => {
+    if (!obj) return;
+    if (expected == null) {
+      if (obj[field] != null) {
+        add(
+          'derived-without-base',
+          path + '.' + field,
+          path + '.' + field + ': значение без исходных данных',
+        );
+        obj[field] = null;
+      }
+      return;
+    }
+    const want = roundTo(expected, decimals || 0);
+    if (obj[field] == null) {
+      obj[field] = want;
+      return;
+    }
+    if (!isNum(obj[field]) || Math.abs(obj[field] - want) > tolerance) {
+      add(
+        'derived-mismatch',
+        path + '.' + field,
+        path + '.' + field + ': не сходится с пересчётом из исходных счётчиков',
+      );
+      obj[field] = want;
+    }
+  };
+  const ratioPct = (part, whole) =>
+    isNum(part) && isNum(whole) && whole > 0 ? (100 * part) / whole : null;
+  const perBattle = (total, battles) =>
+    isNum(total) && isNum(battles) && battles > 0 ? total / battles : null;
+
+  const career = cloneObj(src.career || null);
+  if (career) {
+    for (const f of [
+      'totalBattles',
+      'regularBattles',
+      'ratedBattles',
+      'ratedWins',
+      'ratedLosses',
+      'tournamentBattles',
+      'wins',
+      'losses',
+      'deaths',
+      'hits',
+      'shots',
+      'frags',
+      'spotted',
+      'xp',
+      'recordFrags',
+      'wins365',
+      'battles365',
+    ]) {
+      count(career, 'career', f, true);
+    }
+    for (const f of [
+      'damageDealt',
+      'damageReceived',
+      'ratedDamageDealt',
+      'avgDamage',
+      'ratedAvgDamage',
+      'avgXp',
+      'avgSpotted',
+      'fragsPerBattle',
+      'damageRatio',
+      'destructionRatio',
+      'recordDamage',
+      'recordXp',
+      'battleTime',
+      'avgBattleTime',
+    ]) {
+      nonNegative(career, 'career', f);
+    }
+    for (const f of ['winrate', 'ratedWinrate', 'hitRate', 'accuracy', 'survival', 'winrate365']) {
+      percent(career, 'career', f);
+    }
+    pair(career, 'career', 'wins', 'regularBattles', 'winrate');
+    pair(career, 'career', 'losses', 'regularBattles', null);
+    pair(career, 'career', 'deaths', 'regularBattles', 'survival');
+    pair(career, 'career', 'ratedWins', 'ratedBattles', 'ratedWinrate');
+    pair(career, 'career', 'ratedLosses', 'ratedBattles', null);
+    pair(career, 'career', 'hits', 'shots', 'hitRate');
+    pair(career, 'career', 'wins365', 'battles365', 'winrate365');
+    if (
+      isNum(career.wins) &&
+      isNum(career.losses) &&
+      isNum(career.regularBattles) &&
+      career.wins + career.losses > career.regularBattles
+    ) {
+      add('wins-losses-over-battles', 'career', 'career: победы + поражения больше боёв');
+      career.losses = null;
+    }
+    if (
+      isNum(career.totalBattles) &&
+      ((isNum(career.regularBattles) && career.totalBattles < career.regularBattles) ||
+        (isNum(career.ratedBattles) && career.totalBattles < career.ratedBattles))
+    ) {
+      add('total-under-part', 'career.totalBattles', 'career.totalBattles меньше своей части');
+      career.totalBattles = null;
+    }
+    derived(career, 'career', 'winrate', ratioPct(career.wins, career.regularBattles), 0.011, 2);
+    derived(
+      career,
+      'career',
+      'ratedWinrate',
+      ratioPct(career.ratedWins, career.ratedBattles),
+      0.011,
+      2,
+    );
+    derived(
+      career,
+      'career',
+      'avgDamage',
+      perBattle(career.damageDealt, career.regularBattles),
+      0.51,
+      0,
+    );
+    derived(
+      career,
+      'career',
+      'ratedAvgDamage',
+      perBattle(career.ratedDamageDealt, career.ratedBattles),
+      0.51,
+      0,
+    );
+    derived(career, 'career', 'avgXp', perBattle(career.xp, career.regularBattles), 0.51, 0);
+    derived(career, 'career', 'hitRate', ratioPct(career.hits, career.shots), 0.011, 2);
+    if (career.accuracy != null && career.hitRate != null) {
+      derived(career, 'career', 'accuracy', career.hitRate, 0.011, 2);
+    }
+    if (isNum(career.deaths) && isNum(career.regularBattles) && career.regularBattles > 0) {
+      derived(
+        career,
+        'career',
+        'survival',
+        (100 * (career.regularBattles - career.deaths)) / career.regularBattles,
+        0.011,
+        2,
+      );
+    }
+    derived(
+      career,
+      'career',
+      'fragsPerBattle',
+      perBattle(career.frags, career.regularBattles),
+      0.011,
+      2,
+    );
+    derived(
+      career,
+      'career',
+      'avgSpotted',
+      perBattle(career.spotted, career.regularBattles),
+      0.011,
+      2,
+    );
+    if (isNum(career.damageDealt) && isNum(career.damageReceived) && career.damageReceived > 0) {
+      derived(
+        career,
+        'career',
+        'damageRatio',
+        career.damageDealt / career.damageReceived,
+        0.011,
+        2,
+      );
+    }
+    if (isNum(career.frags) && isNum(career.deaths) && career.deaths > 0) {
+      derived(career, 'career', 'destructionRatio', career.frags / career.deaths, 0.011, 2);
+    }
+    derived(career, 'career', 'winrate365', ratioPct(career.wins365, career.battles365), 0.011, 2);
+  }
+
+  const validateBattleBlock = (raw, path) => {
+    const obj = cloneObj(raw || null);
+    if (!obj) return null;
+    count(obj, path, 'battles', true);
+    count(obj, path, 'wins', true);
+    count(obj, path, 'losses', true);
+    nonNegative(obj, path, 'damage');
+    nonNegative(obj, path, 'avgDamage');
+    percent(obj, path, 'winrate');
+    pair(obj, path, 'wins', 'battles', 'winrate');
+    pair(obj, path, 'losses', 'battles', null);
+    derived(obj, path, 'winrate', ratioPct(obj.wins, obj.battles), 0.011, 2);
+    if (obj.damage != null || obj.avgDamage != null) {
+      derived(obj, path, 'avgDamage', perBattle(obj.damage, obj.battles), 0.51, 0);
+    }
+    return obj;
+  };
+
+  const session = validateBattleBlock(src.session, 'session');
+  if (session) {
+    percent(session, 'session', 'accuracy');
+    for (const f of ['avgFrags', 'avgXp', 'avgSpotted']) nonNegative(session, 'session', f);
+    count(session, 'session', 'baseBattles', true);
+    count(session, 'session', 'baseWins', true);
+    nonNegative(session, 'session', 'baseDamage');
+    percent(session, 'session', 'beforeWinrate');
+    nonNegative(session, 'session', 'beforeAvgDamage');
+    pair(session, 'session', 'baseWins', 'baseBattles', 'beforeWinrate');
+    derived(
+      session,
+      'session',
+      'beforeWinrate',
+      ratioPct(session.baseWins, session.baseBattles),
+      0.011,
+      2,
+    );
+    derived(
+      session,
+      'session',
+      'beforeAvgDamage',
+      perBattle(session.baseDamage, session.baseBattles),
+      0.51,
+      0,
+    );
+  }
+
+  const daily = validateBattleBlock(src.daily, 'daily');
+  if (daily) {
+    percent(daily, 'daily', 'battlesPct');
+    percent(daily, 'daily', 'targetWinrate');
+    count(daily, 'daily', 'targetBattles', true);
+  }
+
+  const recentPerf = validateBattleBlock(src.recentPerf, 'recentPerf');
+
+  const validatePeriod = (raw, path) => {
+    const obj = validateBattleBlock(raw, path);
+    if (!obj) return null;
+    percent(obj, path, 'periodWinrate');
+    nonNegative(obj, path, 'periodAvgDamage');
+    if (obj.periodWinrate != null && obj.winrate != null) {
+      derived(obj, path, 'periodWinrate', obj.winrate, 0.011, 2);
+    }
+    if (obj.periodAvgDamage != null && obj.avgDamage != null) {
+      derived(obj, path, 'periodAvgDamage', obj.avgDamage, 0.51, 0);
+    }
+    if (career) {
+      if (obj.winrateDelta != null) {
+        const want =
+          isNum(obj.winrate) && isNum(career.winrate) ? obj.winrate - career.winrate : null;
+        derived(obj, path, 'winrateDelta', want, 0.011, 2);
+      }
+      if (obj.avgDamageDelta != null) {
+        const want =
+          isNum(obj.avgDamage) && isNum(career.avgDamage) ? obj.avgDamage - career.avgDamage : null;
+        derived(obj, path, 'avgDamageDelta', want, 0.51, 0);
+      }
+    }
+    return obj;
+  };
+
+  let dynamics = null;
+  if (src.dynamics && typeof src.dynamics === 'object') {
+    dynamics = Object.assign({}, src.dynamics);
+    if (Array.isArray(dynamics.periods)) {
+      dynamics.periods = dynamics.periods.map((p, i) =>
+        p && p.available === false
+          ? Object.assign({}, p)
+          : validatePeriod(p, 'dynamics.periods.' + i),
+      );
+    }
+    for (const key of ['today', 'week', 'month', 'days60', 'days90', 'year', 'custom']) {
+      if (dynamics[key] && dynamics[key].hasData !== false) {
+        dynamics[key] = validatePeriod(dynamics[key], 'dynamics.' + key);
+      }
+    }
+  }
+
+  const validateTankRow = (raw, path) => {
+    const row = cloneObj(raw || null);
+    if (!row) return row;
+    count(row, path, 'battles', true);
+    count(row, path, 'wins', true);
+    count(row, path, 'losses', true);
+    nonNegative(row, path, 'damage');
+    nonNegative(row, path, 'damageTotal');
+    nonNegative(row, path, 'avgDamage');
+    percent(row, path, 'winrate');
+    pair(row, path, 'wins', 'battles', 'winrate');
+    pair(row, path, 'losses', 'battles', null);
+    derived(row, path, 'winrate', ratioPct(row.wins, row.battles), 0.011, 2);
+    const totalDamage = row.damageTotal != null ? row.damageTotal : row.damage;
+    if (totalDamage != null || row.avgDamage != null) {
+      derived(row, path, 'avgDamage', perBattle(totalDamage, row.battles), 0.51, 0);
+    }
+    if (
+      row.mastery != null &&
+      (!Number.isInteger(row.mastery) || row.mastery < 0 || row.mastery > 4)
+    ) {
+      add('bad-mastery', path + '.mastery', path + '.mastery: знак классности вне 0–4');
+      row.mastery = null;
+    }
+    if (row.stats && typeof row.stats === 'object') {
+      row.stats = Object.assign({}, row.stats);
+      for (const f of ['battles', 'wins', 'losses', 'survived', 'winSurvived', 'shots', 'hits']) {
+        count(row.stats, path + '.stats', f, true);
+      }
+      nonNegative(row.stats, path + '.stats', 'damage');
+      pair(row.stats, path + '.stats', 'wins', 'battles', null);
+      pair(row.stats, path + '.stats', 'losses', 'battles', null);
+      pair(row.stats, path + '.stats', 'survived', 'battles', null);
+      pair(row.stats, path + '.stats', 'winSurvived', 'survived', null);
+      pair(row.stats, path + '.stats', 'hits', 'shots', null);
+    }
+    return row;
+  };
+
+  const topTanks = Array.isArray(src.topTanks)
+    ? src.topTanks.map((r, i) => validateTankRow(r, 'topTanks.' + i))
+    : src.topTanks;
+
+  const validateTankBlock = (raw, path) => {
+    if (!raw || typeof raw !== 'object') return raw || null;
+    const obj = Object.assign({}, raw);
+    if (Array.isArray(obj.rows)) {
+      obj.rows = obj.rows.map((r, i) => validateTankRow(r, path + '.rows.' + i));
+    }
+    if (obj.total && typeof obj.total === 'object') {
+      obj.total = validateBattleBlock(obj.total, path + '.total');
+      if (raw.total && raw.total.stats && typeof raw.total.stats === 'object') {
+        obj.total.stats = Object.assign({}, raw.total.stats);
+        for (const f of ['battles', 'wins', 'losses', 'survived', 'winSurvived', 'shots', 'hits']) {
+          count(obj.total.stats, path + '.total.stats', f, true);
+        }
+        nonNegative(obj.total.stats, path + '.total.stats', 'damage');
+        pair(obj.total.stats, path + '.total.stats', 'wins', 'battles', null);
+        pair(obj.total.stats, path + '.total.stats', 'hits', 'shots', null);
+      }
+    }
+    if (Array.isArray(obj.rows) && obj.total) {
+      const sums = { battles: 0, wins: 0, damage: 0 };
+      let complete = true;
+      for (const row of obj.rows) {
+        if (!row || !isNum(row.battles) || !isNum(row.wins) || !isNum(row.damage)) {
+          complete = false;
+          break;
+        }
+        sums.battles += row.battles;
+        sums.wins += row.wins;
+        sums.damage += row.damage;
+      }
+      if (complete) {
+        for (const f of ['battles', 'wins', 'damage']) {
+          if (isNum(obj.total[f]) && sums[f] > obj.total[f]) {
+            add(
+              'rows-over-total',
+              path + '.rows.' + f,
+              path + ': сумма по танкам больше итога (' + f + ')',
+            );
+          }
+        }
+      }
+    }
+    return obj;
+  };
+
+  const tracking = validateTankBlock(src.tracking, 'tracking');
+  const sessionTanks = validateTankBlock(src.sessionTanks, 'sessionTanks');
+  const vehicles = validateTankBlock(src.vehicles, 'vehicles');
+  let duo = null;
+  if (src.duo && typeof src.duo === 'object') {
+    duo = Object.assign({}, src.duo);
+    for (const key of ['me', 'partner', 'total']) {
+      if (duo[key]) duo[key] = validateBattleBlock(duo[key], 'duo.' + key);
+    }
+  }
+  const clanCareers = Array.isArray(src.clanCareers)
+    ? src.clanCareers.map((r, i) => validateTankRow(r, 'clanCareers.' + i))
+    : src.clanCareers;
+  const watchlistEntries = Array.isArray(src.watchlistEntries)
+    ? src.watchlistEntries.map((r, i) => validateTankRow(r, 'watchlistEntries.' + i))
+    : src.watchlistEntries;
+
+  // Накопительные счётчики снимков не убывают; последний снимок не может
+  // быть выше текущей карьеры.
+  const snapshots = Array.isArray(src.snapshots) ? src.snapshots : [];
+  let prev = null;
+  for (const snap of snapshots) {
+    if (!snap || typeof snap !== 'object') continue;
+    const cur = {
+      regularBattles: snap.regularBattles != null ? snap.regularBattles : snap.battles,
+      wins: snap.wins,
+      damageDealt: snap.damageDealt != null ? snap.damageDealt : snap.damage,
+    };
+    for (const f of ['regularBattles', 'wins', 'damageDealt']) {
+      if (cur[f] != null && (!isNum(cur[f]) || cur[f] < 0)) {
+        add('bad-snapshot-count', 'snapshots.' + f, 'snapshots.' + f + ': невозможный счётчик');
+      } else if (prev && isNum(cur[f]) && isNum(prev[f]) && cur[f] < prev[f]) {
+        add(
+          'counter-decreased',
+          'snapshots.' + f,
+          'snapshots.' + f + ': накопительный счётчик уменьшился',
+        );
+      }
+    }
+    if (isNum(cur.regularBattles) && isNum(cur.wins) && cur.wins > cur.regularBattles) {
+      add('snapshot-wins-over-battles', 'snapshots.wins', 'snapshots: побед больше боёв');
+    }
+    prev = cur;
+  }
+  if (career && prev) {
+    const pairs = [
+      ['regularBattles', career.regularBattles],
+      ['wins', career.wins],
+      ['damageDealt', career.damageDealt],
+    ];
+    for (const [field, careerValue] of pairs) {
+      if (isNum(prev[field]) && isNum(careerValue) && prev[field] > careerValue) {
+        add(
+          'snapshot-over-career',
+          'snapshots.' + field,
+          'snapshots.' + field + ': снимок выше текущей карьеры',
+        );
+      }
+    }
+  }
+
+  // Сверка между экранами: сессия/день/периоды — часть карьеры.
+  if (career) {
+    const blocks = [
+      ['session', session],
+      ['daily', daily],
+      ['recentPerf', recentPerf],
+    ];
+    if (dynamics) {
+      for (const key of ['today', 'week', 'month', 'days60', 'days90', 'year', 'custom']) {
+        if (dynamics[key] && dynamics[key].hasData !== false) {
+          blocks.push(['dynamics.' + key, dynamics[key]]);
+        }
+      }
+      if (Array.isArray(dynamics.periods)) {
+        dynamics.periods.forEach((p, i) => {
+          if (p && p.available !== false) blocks.push(['dynamics.periods.' + i, p]);
+        });
+      }
+    }
+    for (const [path, block] of blocks) {
+      if (!block) continue;
+      if (
+        isNum(block.battles) &&
+        isNum(career.regularBattles) &&
+        block.battles > career.regularBattles
+      ) {
+        add('block-over-career', path + '.battles', path + ': боёв больше, чем в карьере');
+        block.battles = null;
+        block.winrate = null;
+        block.avgDamage = null;
+      }
+      if (isNum(block.wins) && isNum(career.wins) && block.wins > career.wins) {
+        add('block-over-career', path + '.wins', path + ': побед больше, чем в карьере');
+        block.wins = null;
+        block.winrate = null;
+      }
+      if (isNum(block.damage) && isNum(career.damageDealt) && block.damage > career.damageDealt) {
+        add('block-over-career', path + '.damage', path + ': урона больше, чем в карьере');
+        block.damage = null;
+        block.avgDamage = null;
+      }
+    }
+  }
+
+  return {
+    ok: violations.length === 0,
+    violations,
+    sanitized: {
+      career,
+      session,
+      daily,
+      recentPerf,
+      dynamics,
+      topTanks,
+      tracking,
+      sessionTanks,
+      vehicles,
+      duo,
+      clanCareers,
+      watchlistEntries,
+    },
+  };
+}
+
+// ---------- 3. Аномалии в цифрах (медиана/MAD) ----------
+function snapshotDayMs(date) {
+  const ms = Date.parse(String(date || '') + 'T00:00:00Z');
+  return Number.isFinite(ms) ? ms : null;
+}
+
+function detectAnomalies(snapshots, options) {
+  const opts = options || {};
+  const windowDays = isNum(opts.windowDays) ? opts.windowDays : 28;
+  const threshold = isNum(opts.threshold) ? opts.threshold : 3.5;
+  const minPoints = isNum(opts.minPoints) ? opts.minPoints : 10;
+  const list = (Array.isArray(snapshots) ? snapshots : [])
+    .filter((s) => s && snapshotDayMs(s.date) != null)
+    .slice()
+    .sort((a, b) => snapshotDayMs(a.date) - snapshotDayMs(b.date));
+  const anomalies = [];
+  if (list.length < 2) return { ok: true, anomalies, points: 0 };
+
+  const increments = [];
+  for (let i = 1; i < list.length; i += 1) {
+    const prev = list[i - 1];
+    const cur = list[i];
+    const days = Math.max(
+      1,
+      Math.round((snapshotDayMs(cur.date) - snapshotDayMs(prev.date)) / 86400000),
+    );
+    const prevBattles = prev.regularBattles != null ? prev.regularBattles : prev.battles;
+    const curBattles = cur.regularBattles != null ? cur.regularBattles : cur.battles;
+    const prevDamage = prev.damageDealt != null ? prev.damageDealt : prev.damage;
+    const curDamage = cur.damageDealt != null ? cur.damageDealt : cur.damage;
+    // Невозможный ноль накопительного счётчика после положительных
+    // значений — пропуск данных, а не «игрок откатился к нулю».
+    const impossibleZero =
+      (prevBattles > 0 && curBattles === 0) ||
+      (prev.wins > 0 && cur.wins === 0) ||
+      (prevDamage > 0 && curDamage === 0);
+    if (impossibleZero) {
+      anomalies.push({
+        code: 'impossible-zero',
+        date: cur.date,
+        metric: 'snapshots',
+        message:
+          'Снимок ' + cur.date + ': накопительный счётчик стал нулём — похоже на пропуск данных',
+      });
+      continue;
+    }
+    const dBattles = isNum(curBattles) && isNum(prevBattles) ? curBattles - prevBattles : null;
+    const dWins = isNum(cur.wins) && isNum(prev.wins) ? cur.wins - prev.wins : null;
+    const dDamage = isNum(curDamage) && isNum(prevDamage) ? curDamage - prevDamage : null;
+    if (
+      (dBattles != null && dBattles < 0) ||
+      (dWins != null && dWins < 0) ||
+      (dDamage != null && dDamage < 0)
+    ) {
+      anomalies.push({
+        code: 'counter-reset',
+        date: cur.date,
+        metric: 'snapshots',
+        message: 'Снимок ' + cur.date + ': накопительный счётчик уменьшился',
+      });
+      continue;
+    }
+    increments.push({
+      date: cur.date,
+      at: snapshotDayMs(cur.date),
+      weekday: new Date(snapshotDayMs(cur.date)).getUTCDay(),
+      battlesPerDay: dBattles == null ? null : dBattles / days,
+      winrate: dBattles > 0 && dWins != null ? (100 * dWins) / dBattles : null,
+      avgDamage: dBattles > 0 && dDamage != null ? dDamage / dBattles : null,
+      battles: dBattles,
+    });
+  }
+
+  // Плоская линия: счётчик не двигался минимум 14 дней подряд при
+  // регулярных снимках — возможен зависший кэш (но может быть и отпуск,
+  // поэтому это предупреждение, а не провал).
+  let flatStart = null;
+  for (let i = 1; i < list.length; i += 1) {
+    const prevBattles =
+      list[i - 1].regularBattles != null ? list[i - 1].regularBattles : list[i - 1].battles;
+    const curBattles = list[i].regularBattles != null ? list[i].regularBattles : list[i].battles;
+    if (isNum(prevBattles) && prevBattles > 0 && curBattles === prevBattles) {
+      if (!flatStart) flatStart = list[i - 1].date;
+      const spanDays = Math.round(
+        (snapshotDayMs(list[i].date) - snapshotDayMs(flatStart)) / 86400000,
+      );
+      if (spanDays >= 14 && i === list.length - 1) {
+        anomalies.push({
+          code: 'flatline',
+          date: list[i].date,
+          metric: 'battles',
+          message: 'Бои не менялись ' + spanDays + ' дн. — проверьте, не завис ли кэш статистики',
+        });
+      }
+    } else {
+      flatStart = null;
+    }
+  }
+
+  if (!increments.length) return { ok: anomalies.length === 0, anomalies, points: 0 };
+  const last = increments[increments.length - 1];
+  const metrics = [
+    { key: 'battlesPerDay', label: 'боёв в день', minScale: 1, minBattles: 0 },
+    { key: 'winrate', label: 'винрейт за день', minScale: 1, minBattles: 10 },
+    { key: 'avgDamage', label: 'средний урон за день', minScale: 25, minBattles: 10 },
+  ];
+  for (const metric of metrics) {
+    const value = last[metric.key];
+    if (!isNum(value) || (last.battles || 0) < metric.minBattles) continue;
+    const baselineAll = increments
+      .slice(0, -1)
+      .filter(
+        (p) =>
+          isNum(p[metric.key]) &&
+          (p.battles || 0) >= metric.minBattles &&
+          last.at - p.at <= windowDays * 86400000,
+      );
+    if (baselineAll.length < minPoints) continue;
+    // День недели: если тех же дней недели хватает, центр берём по ним
+    // (выходные у Blitz тяжелее будней), масштаб — по всему окну.
+    const sameWeekday = baselineAll.filter((p) => p.weekday === last.weekday);
+    const centerPool = sameWeekday.length >= 3 ? sameWeekday : baselineAll;
+    const center = median(centerPool.map((p) => p[metric.key]));
+    const allMedian = median(baselineAll.map((p) => p[metric.key]));
+    let scale = mad(
+      baselineAll.map((p) => p[metric.key]),
+      allMedian,
+    );
+    if (!isNum(scale) || scale < metric.minScale) scale = metric.minScale;
+    const z = (0.6745 * (value - center)) / scale;
+    if (Math.abs(z) >= threshold) {
+      anomalies.push({
+        code: 'robust-outlier',
+        date: last.date,
+        metric: metric.key,
+        value: roundTo(value, 2),
+        median: roundTo(center, 2),
+        z: roundTo(z, 2),
+        message:
+          'Аномалия: ' +
+          metric.label +
+          ' = ' +
+          roundTo(value, 2) +
+          ' при обычной медиане ' +
+          roundTo(center, 2) +
+          ' (z=' +
+          roundTo(z, 2) +
+          ')',
+      });
+    }
+  }
+  return { ok: anomalies.length === 0, anomalies, points: increments.length };
+}
+
+// ---------- 4. DOM-пробник раскладки ----------
+function parseRgb(text) {
+  const m = String(text || '').match(/rgba?\(([^)]+)\)/i);
+  if (!m) return null;
+  const parts = m[1].split(',').map((p) => Number.parseFloat(p));
+  if (parts.length < 3 || parts.slice(0, 3).some((v) => !Number.isFinite(v))) return null;
+  return { r: parts[0], g: parts[1], b: parts[2], a: parts.length > 3 ? parts[3] : 1 };
+}
+
+function luminance(rgb) {
+  const channel = (v) => {
+    const s = v / 255;
+    return s <= 0.03928 ? s / 12.92 : ((s + 0.055) / 1.055) ** 2.4;
+  };
+  return 0.2126 * channel(rgb.r) + 0.7152 * channel(rgb.g) + 0.0722 * channel(rgb.b);
+}
+
+function contrastRatio(fgText, bgText) {
+  const fg = parseRgb(fgText);
+  const bg = parseRgb(bgText);
+  if (!fg || !bg || fg.a === 0 || bg.a === 0) return null;
+  const l1 = luminance(fg);
+  const l2 = luminance(bg);
+  return (Math.max(l1, l2) + 0.05) / (Math.min(l1, l2) + 0.05);
+}
+
+function analyzeLayout(probes) {
+  const issues = [];
+  const counts = { overlaps: 0, clipped: 0, clippedSevere: 0, smallTargets: 0, lowContrast: 0 };
+  const list = Array.isArray(probes) ? probes : [];
+  for (const probe of list) {
+    if (!probe || !Array.isArray(probe.elements)) continue;
+    const scope = String(probe.scope || 'main');
+    const elements = probe.elements.filter(
+      (e) => e && isNum(e.x) && isNum(e.y) && e.width > 0 && e.height > 0,
+    );
+    const pushIssue = (kind, label, detail) => {
+      if (issues.length < 40) issues.push({ scope, kind, label: String(label || ''), detail });
+    };
+
+    // Наложения: только соседи одного родителя в обычном потоке.
+    // Абсолютные плашки/бейджи поверх карточек — дизайн, не баг.
+    const byParent = new Map();
+    for (const el of elements) {
+      if (!['static', 'relative', 'sticky', ''].includes(String(el.position || ''))) continue;
+      const key = String(el.parentKey == null ? '' : el.parentKey);
+      if (!byParent.has(key)) byParent.set(key, []);
+      byParent.get(key).push(el);
+    }
+    for (const siblings of byParent.values()) {
+      for (let i = 0; i < siblings.length; i += 1) {
+        for (let j = i + 1; j < siblings.length; j += 1) {
+          const a = siblings[i];
+          const b = siblings[j];
+          const overlapW = Math.min(a.x + a.width, b.x + b.width) - Math.max(a.x, b.x);
+          const overlapH = Math.min(a.y + a.height, b.y + b.height) - Math.max(a.y, b.y);
+          if (overlapW <= 2 || overlapH <= 2) continue;
+          const area = overlapW * overlapH;
+          const smaller = Math.min(a.width * a.height, b.width * b.height);
+          if (area < Math.max(16, smaller * 0.1)) continue;
+          counts.overlaps += 1;
+          pushIssue(
+            'overlap',
+            a.label + ' × ' + b.label,
+            'наложение ' + Math.round(overlapW) + '×' + Math.round(overlapH) + ' px',
+          );
+        }
+      }
+    }
+
+    for (const el of elements) {
+      const label = String(el.label || el.tag || 'element');
+      if (
+        isNum(el.scrollWidth) &&
+        isNum(el.clientWidth) &&
+        el.clientWidth > 0 &&
+        el.scrollWidth > el.clientWidth + 2 &&
+        el.hasText &&
+        !['input', 'textarea', 'select'].includes(String(el.tag || '').toLowerCase())
+      ) {
+        const clippedByCss =
+          ['hidden', 'clip'].includes(String(el.overflowX || '')) ||
+          String(el.whiteSpace || '') === 'nowrap';
+        if (clippedByCss) {
+          counts.clipped += 1;
+          const severe =
+            String(el.textOverflow || '') !== 'ellipsis' ||
+            /(^|[.#\s])(val|w-val|btn|button|lab|w-item)/i.test(label);
+          if (severe) counts.clippedSevere += 1;
+          pushIssue(
+            'clipped',
+            label,
+            'текст обрезан: ' +
+              Math.round(el.scrollWidth) +
+              ' > ' +
+              Math.round(el.clientWidth) +
+              ' px',
+          );
+        }
+      }
+      if (el.interactive && !el.disabled && (el.width < 24 || el.height < 24)) {
+        counts.smallTargets += 1;
+        pushIssue(
+          'small-target',
+          label,
+          'цель клика ' + Math.round(el.width) + '×' + Math.round(el.height) + ' px (<24×24)',
+        );
+      }
+      if (el.hasText && el.color && el.background) {
+        const ratio = contrastRatio(el.color, el.background);
+        const largeText =
+          (el.fontSize || 0) >= 24 || ((el.fontSize || 0) >= 18.66 && (el.fontWeight || 0) >= 700);
+        const need = largeText ? 3 : 4.5;
+        if (ratio != null && ratio < need) {
+          counts.lowContrast += 1;
+          pushIssue(
+            'low-contrast',
+            label,
+            'контраст ' + roundTo(ratio, 2) + ':1 (< ' + need + ':1)',
+          );
+        }
+      }
+    }
+  }
+  const severeOverlaps = issues.filter((i) => i.kind === 'overlap').length;
+  const status =
+    severeOverlaps > 0 || counts.clippedSevere > 0
+      ? 'fail'
+      : counts.overlaps + counts.clipped + counts.smallTargets + counts.lowContrast > 0
+        ? 'warn'
+        : 'ok';
+  return { status, counts, issues };
+}
+
+// ---------- 2. «Объясни диагноз» ----------
+function compactDetail(text, scrubText) {
+  let out = typeof scrubText === 'function' ? scrubText(String(text || '')) : String(text || '');
+  // Никаких сырых логов: максимум 12 строк, без таймстемпов и UUID.
+  out = out
+    .replace(
+      /\b\d{4}-\d{2}-\d{2}[T ]\d{2}:\d{2}(:\d{2})?(\.\d+)?(Z|[+-]\d{2}:?\d{2})?\b/g,
+      '[время]',
+    )
+    .replace(/\b\d{2}\.\d{2}\.\d{4}[, ]+\d{2}:\d{2}(:\d{2})?\b/g, '[время]')
+    .replace(/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/gi, '[id]')
+    .split('\n')
+    .slice(0, 12)
+    .join(' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+  return out.slice(0, 500);
+}
+
+function buildDiagnosticPackage(opts) {
+  const o = opts || {};
+  const scrubText = typeof o.scrubText === 'function' ? o.scrubText : null;
+  const checks = (Array.isArray(o.checks) ? o.checks : []).map((c) => ({
+    id: String((c && c.id) || ''),
+    title: compactDetail((c && c.title) || '', scrubText).slice(0, 80),
+    status: String((c && c.status) || 'fail'),
+    detail: compactDetail((c && c.detail) || '', scrubText),
+  }));
+  const problems = checks.filter((c) => c.status === 'fail' || c.status === 'warn');
+  return {
+    app: 'blitz-stats',
+    version: String(o.version || ''),
+    platform: String(o.platform || ''),
+    arch: String(o.arch || ''),
+    checksTotal: checks.length,
+    problemsTotal: problems.length,
+    checks,
+  };
+}
+
+function diagnosticSignature(pkg) {
+  const stable = {
+    version: pkg && pkg.version,
+    platform: pkg && pkg.platform,
+    arch: pkg && pkg.arch,
+    checks: ((pkg && pkg.checks) || []).map((c) => [c.id, c.status, c.detail]),
+  };
+  return crypto.createHash('sha256').update(JSON.stringify(stable), 'utf8').digest('hex');
+}
+
+const LOCAL_FIXES = {
+  'wg-api': [
+    'Проверьте ключ Wargaming в настройках и нажмите «Проверить ключ».',
+    'Проверьте интернет и нажмите «Обновить».',
+  ],
+  internet: [
+    'Проверьте интернет-соединение.',
+    'Отчёты копятся на этом ПК и уйдут сами, когда сеть вернётся.',
+  ],
+  snapshots: [
+    'Нажмите «Обновить» — периоды пересчитаются по свежим данным.',
+    'Если снимок устарел, подождите: серверный снимок обновляется раз в сутки.',
+  ],
+  cache: ['Перезапустите приложение — кэш пересоздастся при следующем обновлении статистики.'],
+  'update-channel': [
+    'Проверьте интернет и нажмите «Проверить обновления».',
+    'Если канал недоступен долго, скачайте установщик вручную с сайта приложения.',
+  ],
+  licence: ['Откройте настройки → «Лицензия» и введите ключ ещё раз.'],
+  'offline-assets': [
+    'Переустановите приложение поверх текущей версии — офлайн-файлы восстановятся.',
+  ],
+  widget: ['Сверните и снова разверните виджет кнопкой в шапке или Ctrl+Shift+B.'],
+  ui: [
+    'Перезапустите приложение. Если кнопок всё ещё нет — отправьте отчёт разработчику из этой вкладки.',
+  ],
+  layout: [
+    'Измените размер окна приложения или виджета — раскладка пересчитается.',
+    'Если наложение осталось, отправьте отчёт разработчику из этой вкладки.',
+  ],
+  data: [
+    'Нажмите «Обновить» — цифры пересчитаются из свежих данных сервера.',
+    'Невозможные значения приложение уже скрыло вместо показа неверной цифры.',
+  ],
+  anomalies: [
+    'Сверьте статистику в игре: аномалия может быть честным всплеском активности.',
+    'Если цифры в игре другие, нажмите «Обновить» и проверьте диагностику ещё раз.',
+  ],
+};
+
+function localExplanation(pkg) {
+  const checks = (pkg && pkg.checks) || [];
+  const problems = checks.filter((c) => c.status === 'fail' || c.status === 'warn');
+  if (!problems.length) {
+    return {
+      summary:
+        'Диагностика не нашла проблем: ' +
+        checks.length +
+        ' проверок, провалов и предупреждений нет.',
+      likelyCauses: ['Приложение работает штатно по всем выполненным проверкам.'],
+      steps: [
+        'Ничего делать не нужно. Если что-то всё равно не работает — опишите это в форме отчёта ниже.',
+      ],
+      severity: 'info',
+    };
+  }
+  const failed = problems.filter((c) => c.status === 'fail');
+  const names = problems.map((c) => c.title || c.id).join(', ');
+  const steps = [];
+  for (const c of problems) {
+    for (const step of LOCAL_FIXES[c.id] || []) {
+      if (!steps.includes(step)) steps.push(step);
+    }
+  }
+  if (!steps.length)
+    steps.push(
+      'Нажмите «Проверить сейчас» ещё раз; если проблема осталась — отправьте отчёт разработчику.',
+    );
+  return {
+    summary:
+      'Найдено проблем: ' +
+      problems.length +
+      ' из ' +
+      checks.length +
+      ' проверок (' +
+      names +
+      '). ' +
+      problems
+        .map((c) => c.detail)
+        .filter(Boolean)
+        .join(' '),
+    likelyCauses: problems.map(
+      (c) => (c.title || c.id) + ': ' + (c.detail || 'проверка не пройдена'),
+    ),
+    steps: steps.slice(0, 5),
+    severity: failed.length ? 'critical' : 'warn',
+  };
+}
+
+function cleanExplanationText(text, scrubText, maxLen) {
+  let out = String(text || '')
+    .replace(/\*/g, '')
+    .replace(/\s+/g, ' ')
+    .trim();
+  if (typeof scrubText === 'function') out = scrubText(out);
+  return out.slice(0, maxLen || 500);
+}
+
+function validateExplanation(value, scrubText) {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) {
+    return { ok: false, reason: 'not-object' };
+  }
+  const summary = cleanExplanationText(value.summary, scrubText, 600);
+  const causes = Array.isArray(value.likelyCauses)
+    ? value.likelyCauses.map((s) => cleanExplanationText(s, scrubText, 300)).filter(Boolean)
+    : [];
+  const steps = Array.isArray(value.steps)
+    ? value.steps.map((s) => cleanExplanationText(s, scrubText, 300)).filter(Boolean)
+    : [];
+  const severity = ['info', 'warn', 'critical'].includes(value.severity) ? value.severity : null;
+  if (
+    summary.length < 10 ||
+    !causes.length ||
+    causes.length > 4 ||
+    !steps.length ||
+    steps.length > 5 ||
+    !severity
+  ) {
+    return { ok: false, reason: 'bad-schema' };
+  }
+  const joined = [summary].concat(causes, steps).join(' ');
+  // ИИ только объясняет: никаких инструкций удалять/править файлы,
+  // запускать команды, отключать защиту или сообщать ключи.
+  if (
+    /(удал(и|ите|ять)|сотр(и|ите)|format|regedit|реестр|командн(ая|ой) строк|powershell|cmd\.exe|отключ(и|ите)[^.]{0,40}(антивирус|защит)|сообщ(и|ите)[^.]{0,40}ключ|пришл(и|ите)[^.]{0,40}ключ)/i.test(
+      joined,
+    )
+  ) {
+    return { ok: false, reason: 'unsafe-step' };
+  }
+  if (/https?:\/\//i.test(joined)) return { ok: false, reason: 'external-link' };
+  return { ok: true, explanation: { summary, likelyCauses: causes, steps, severity } };
+}
+
+function parseExplanation(text, scrubText) {
+  let raw = String(text || '').trim();
+  raw = raw
+    .replace(/^```(?:json)?\s*/i, '')
+    .replace(/\s*```$/i, '')
+    .trim();
+  const start = raw.indexOf('{');
+  const end = raw.lastIndexOf('}');
+  if (start === -1 || end <= start) return { ok: false, reason: 'no-json' };
+  let parsed;
+  try {
+    parsed = JSON.parse(raw.slice(start, end + 1));
+  } catch (e) {
+    return { ok: false, reason: 'bad-json' };
+  }
+  return validateExplanation(parsed, scrubText);
+}
+
+function explainPrompt(pkg) {
+  const system =
+    'Ты объясняешь результат самодиагностики приложения Blitz Stats простым русским языком. ' +
+    'Используй только факты из пакета: не выдумывай причины, которых там нет. ' +
+    'Ответь только компактным JSON без markdown, короче 1000 символов, по схеме: ' +
+    '{"summary":"...","likelyCauses":["..."],"steps":["..."],"severity":"info|warn|critical"}. ' +
+    'В summary обязательно назови число проблемных проверок цифрой. ' +
+    'Шаги — только безопасные действия пользователя в интерфейсе: никаких удалений файлов, команд, реестра и ключей.';
+  return [
+    { role: 'system', content: system },
+    { role: 'user', content: JSON.stringify(pkg).slice(0, 3500) },
+  ];
+}
+
+// ---------- 1б. Санитизация производных представлений (пакет 5б) ----------
+// history chart / quests / farm / trend раньше читали сырые производные
+// данные в обход validateStats: невозможное значение (винрейт 200%,
+// отрицательный прогресс, NaN) могло дойти до экрана. Эти функции —
+// последний рубеж перед UI: невозможное отбрасывается или становится
+// null («—»), а не ложной цифрой. Источники (quests/farm/trend/main)
+// дополнительно клампят свои входы.
+function cleanCount(v) {
+  return isNum(v) && v >= 0 ? v : null;
+}
+function sanitizeHistoryChart(raw) {
+  const src = raw && typeof raw === 'object' ? raw : {};
+  const days = (Array.isArray(src.days) ? src.days : [])
+    .filter((d) => d && typeof d === 'object')
+    .map((d) => {
+      const battles = cleanCount(d.battles);
+      if (!battles || !Number.isInteger(battles)) return null;
+      const wins = cleanCount(d.wins);
+      if (wins == null || wins > battles) return null;
+      const avgDamage = d.avgDamage == null ? null : cleanCount(d.avgDamage);
+      if (d.avgDamage != null && avgDamage == null) return null;
+      return {
+        date: typeof d.date === 'string' ? d.date : '',
+        battles,
+        wins,
+        winrate: roundTo((100 * wins) / battles, 2),
+        avgDamage: avgDamage == null ? null : Math.round(avgDamage),
+      };
+    })
+    .filter(Boolean)
+    .slice(-30);
+  return {
+    hasData: days.length > 0,
+    days,
+    snapshots: cleanCount(src.snapshots) || 0,
+  };
+}
+function sanitizeQuests(raw) {
+  return (Array.isArray(raw) ? raw : [])
+    .filter((q) => q && typeof q === 'object')
+    .map((q) => {
+      const target = cleanCount(q.target);
+      const progress = cleanCount(q.progress);
+      const out = Object.assign({}, q, {
+        target: target == null ? 0 : target,
+        progress: progress == null ? 0 : progress,
+      });
+      out.done = out.target > 0 && out.progress >= out.target;
+      if (!out.done) out.unlockedAt = null;
+      return out;
+    });
+}
+function sanitizeFarm(raw) {
+  const src = raw && typeof raw === 'object' ? raw : {};
+  const topByXp = (Array.isArray(src.topByXp) ? src.topByXp : [])
+    .filter((r) => r && typeof r === 'object')
+    .map((r) => {
+      const battles = cleanCount(r.battles);
+      const xpPerBattle = cleanCount(r.xpPerBattle);
+      if (!battles || xpPerBattle == null) return null;
+      const avgDamage = r.avgDamage == null ? null : cleanCount(r.avgDamage);
+      const winrate =
+        r.winrate == null
+          ? null
+          : isNum(r.winrate) && r.winrate >= 0 && r.winrate <= 100
+            ? r.winrate
+            : null;
+      return Object.assign({}, r, {
+        battles,
+        xpPerBattle: Math.round(xpPerBattle),
+        avgDamage: avgDamage == null ? null : Math.round(avgDamage),
+        winrate,
+      });
+    })
+    .filter(Boolean)
+    .sort((a, b) => b.xpPerBattle - a.xpPerBattle);
+  return Object.assign({}, src, { topByXp });
+}
+function sanitizeTrend(raw) {
+  const src = raw && typeof raw === 'object' ? raw : null;
+  if (!src) return src;
+  const source = src.source === 'session' ? 'session' : 'snapshots';
+  const minBattles = cleanCount(src.minBattles) || 20;
+  const windowDays = cleanCount(src.windowDays) || 7;
+  if (src.status !== 'ok') {
+    return {
+      status: 'insufficient',
+      source,
+      battles: cleanCount(src.battles) || 0,
+      minBattles,
+      windowDays,
+      message:
+        typeof src.message === 'string' && src.message
+          ? src.message
+          : 'Недостаточно данных: тренд формы появится, когда накопится достаточно боёв',
+    };
+  }
+  const pctOrNull = (v) => (isNum(v) && v >= 0 && v <= 100 ? v : null);
+  const from = pctOrNull(src.winrateFrom);
+  const to = pctOrNull(src.winrateTo);
+  const battles = cleanCount(src.battles);
+  const intCount = (v) => {
+    const n = cleanCount(v);
+    return n != null && Number.isInteger(n) ? n : null;
+  };
+  const firstBattles = intCount(src.firstBattles);
+  const firstWins = intCount(src.firstWins);
+  const secondBattles = intCount(src.secondBattles);
+  const secondWins = intCount(src.secondWins);
+  // Половины обязаны сходиться с итогом и винрейтами: без этого стрелку
+  // честно не пересчитать, а доверять готовой нельзя (пакет 6е).
+  const halvesOk =
+    firstBattles > 0 &&
+    secondBattles > 0 &&
+    firstWins != null &&
+    secondWins != null &&
+    firstWins <= firstBattles &&
+    secondWins <= secondBattles &&
+    battles === firstBattles + secondBattles &&
+    from != null &&
+    to != null &&
+    Math.abs(from - (100 * firstWins) / firstBattles) <= 0.11 &&
+    Math.abs(to - (100 * secondWins) / secondBattles) <= 0.11;
+  if (!halvesOk || battles < minBattles) {
+    return {
+      status: 'insufficient',
+      source,
+      battles: battles || 0,
+      minBattles,
+      windowDays,
+      message: 'Недостаточно данных: тренд формы появится, когда накопится достаточно боёв',
+    };
+  }
+  const wrDelta = roundTo(to - from, 1);
+  const ci = Trend.newcombeWilsonPp(firstWins, firstBattles, secondWins, secondBattles);
+  const cls = Trend.classifyDelta(wrDelta, ci);
+  return Object.assign({}, src, {
+    source,
+    battles,
+    firstBattles,
+    firstWins,
+    secondBattles,
+    secondWins,
+    minBattles,
+    windowDays,
+    winrateFrom: roundTo(from, 1),
+    winrateTo: roundTo(to, 1),
+    winrateDeltaPp: wrDelta,
+    ciLowPp: ci ? ci.lowPp : null,
+    ciHighPp: ci ? ci.highPp : null,
+    significant: cls.significant,
+    avgDamageDelta: isNum(src.avgDamageDelta) ? Math.round(src.avgDamageDelta) : 0,
+    arrow: cls.arrow,
+    label: cls.label,
+    text: cls.arrow + ' ' + (wrDelta >= 0 ? '+' : '') + wrDelta + '% — ' + cls.label,
+  });
+}
+
+module.exports = {
+  validateStats,
+  detectAnomalies,
+  analyzeLayout,
+  contrastRatio,
+  buildDiagnosticPackage,
+  diagnosticSignature,
+  localExplanation,
+  validateExplanation,
+  parseExplanation,
+  explainPrompt,
+  sanitizeHistoryChart,
+  sanitizeQuests,
+  sanitizeFarm,
+  sanitizeTrend,
+};

@@ -25,8 +25,12 @@ contextBridge.exposeInMainWorld('blitz', {
   scoutBattle: (p) => ipcRenderer.invoke('scout-battle', p),
   scoutPickImage: () => ipcRenderer.invoke('scout-pick-image'),
   compareTanks: (a, b) => ipcRenderer.invoke('compare-tanks', a, b),
+  getTankDirectory: () => ipcRenderer.invoke('get-tank-directory'), // 2.2.7 (баг 5): полный справочник танков
   discordStatus: () => ipcRenderer.invoke('discord-status'),
   hotkeyStatus: () => ipcRenderer.invoke('hotkey-status'),
+  viewHotkeyStatus: () => ipcRenderer.invoke('view-hotkey-status'), // пакет 4б (п.17)
+  copyWidgetStats: () => ipcRenderer.invoke('copy-widget-stats'), // пакет 4б (п.21)
+  widgetLayout: (payload) => ipcRenderer.invoke('widget-layout', payload), // пакет 5 (п.11): пресеты/профили/экспорт-импорт
   trialStart: (email) => ipcRenderer.invoke('trial-start', email),
   trialStatus: () => ipcRenderer.invoke('trial-status'),
   trialCheck: () => ipcRenderer.invoke('trial-check'),
@@ -80,15 +84,26 @@ contextBridge.exposeInMainWorld('blitz', {
   widgetDragEnd: () => ipcRenderer.invoke('widget-drag-end'),
   moveWidgetNextDisplay: () => ipcRenderer.invoke('move-widget-next-display'),
   toggleWidgetDock: () => ipcRenderer.invoke('toggle-widget-dock'),
+  // 2.2.7 (п.4/п.9): отдельное окно настроек виджета + клик по танку в виджете.
+  openWidgetSettings: () => ipcRenderer.invoke('open-widget-settings'),
+  closeWidgetSettings: () => ipcRenderer.invoke('close-widget-settings'),
+  openTankCard: (tankId) => ipcRenderer.invoke('open-tank-card', tankId),
+  onOpenTankCard: (cb) => ipcRenderer.on('open-tank-card', (_e, id) => cb(id)),
   setWidgetDisplay: (id) => ipcRenderer.invoke('set-widget-display', id),
   snapWidgetToGrid: (cell) => ipcRenderer.invoke('snap-widget-to-grid', cell),
+  // 2.2.7 (пакет 1): heartbeat виджета — main шлёт ping, рендерер отвечает pong.
+  onWidgetPing: (cb) => ipcRenderer.on('widget-ping', (_e, seq) => cb(seq)),
+  widgetPong: (seq) => ipcRenderer.invoke('widget-pong', seq),
   onWidgetSleep: (cb) => ipcRenderer.on('widget-sleep', () => cb()),
   onWidgetWake: (cb) => ipcRenderer.on('widget-wake', () => cb()),
   onState: (cb) => ipcRenderer.on('state', (_e, s) => cb(s)),
+  onAutoRefreshDeadline: (cb) => ipcRenderer.on('auto-refresh-deadline', (_e, d) => cb(d)), // пакет 6г: дедлайн следующего автоцикла из main
   onUpdateProgress: (cb) => ipcRenderer.on('update-progress', (_e, p) => cb(p)),
   onBattleToast: (cb) => ipcRenderer.on('battle-toast', (_e, d) => cb(d)),
   onCelebrate: (cb) => ipcRenderer.on('blitz-celebrate', (_e, d) => cb(d)), // конфетти: залп из main-процесса
   closeBattleToast: () => ipcRenderer.invoke('close-battle-toast'),
+  testBattlePopup: () => ipcRenderer.invoke('test-battle-popup'), // пакет 4: тестовый показ попапа
+  sessionCardPng: (opts) => ipcRenderer.invoke('session-card-png', opts), // пакет 4: карточка сессии PNG (copy/save)
   // P1 (2.2.5): реплеи, импорт/экспорт пакета, AI-коуч, клан, вотчлист, медали, бета, PDF, отчёт.
   importReplays: () => ipcRenderer.invoke('import-replays'),
   clearReplays: () => ipcRenderer.invoke('clear-replays'),
@@ -106,4 +121,8 @@ contextBridge.exposeInMainWorld('blitz', {
   // 2.2.6: постоянная самодиагностика + автоотчёты.
   getDiagnostics: () => ipcRenderer.invoke('get-diagnostics'),
   runDiagnostics: () => ipcRenderer.invoke('run-diagnostics'),
+  explainDiagnostics: () => ipcRenderer.invoke('explain-diagnostics'), // 2.2.7: «Объясни диагноз»
+  checkIntegrity: () => ipcRenderer.invoke('check-integrity'), // пакет 6в: ручная проверка целостности
+  repairIntegrity: () => ipcRenderer.invoke('repair-integrity'), // пакет 6в: целевой ремонт
+  applyStagedRepair: () => ipcRenderer.invoke('apply-staged-repair'),
 });

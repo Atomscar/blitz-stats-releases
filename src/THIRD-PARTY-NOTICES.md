@@ -97,3 +97,16 @@ SOFTWARE.
   `eigenein/wotbreplay-parser` (MIT License, © eigenein). Только
   чтение: строгий pickle-whitelist (GLOBAL/REDUCE/BUILD запрещены).
   Полный текст MIT — как в разделе 1 (Feather).
+
+## 4. ИСПОЛЬЗУЕТСЯ: встроенные шрифты (SIL OFL 1.1)
+
+Шрифты виджета и интерфейса — локальные woff2 в `assets/fonts/`
+(`renderer/fonts.css`), без внешних CDN. Все — SIL Open Font License 1.1:
+
+- **Onest** — © The Onest Project Authors (текст лицензии: `assets/OFL.txt`).
+- **Manrope** — © The Manrope Project Authors, SIL OFL 1.1.
+- **Inter** — © The Inter Project Authors, SIL OFL 1.1.
+- **JetBrains Mono** — © The JetBrains Mono Project Authors, SIL OFL 1.1.
+- **Russo One** — © The Russo One Project Authors, SIL OFL 1.1.
+
+Пакет 5 (2.2.7): выбор шрифта цифр виджета — только из этого списка.
