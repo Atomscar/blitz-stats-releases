@@ -10,22 +10,35 @@
 //      (мёртвые sentry-init.js и т.п.);
 //   3) дубле модуля корень↔renderer (один и тот же .js в корне и в
 //      renderer/ — класс дрейфа p1-features/game-features/speech);
-//   4) расхождении build.files/версии с дополнительным package.json
-//      (живое дерево: корневой blitz-stats-exe-v2/package.json —
-//      зеркало; источник истины — src-build/package.json).
+//   4) расхождении с дополнительным package.json (живое дерево:
+//      корневой blitz-stats-exe-v2/package.json — зеркало, сравнение
+//      полное: scripts/dependencies/overrides/build; источник истины —
+//      src-build/package.json);
+//   5) ссылке HTML/CSS (renderer/index.html, *.css) на отсутствующий
+//      или исключённый из build.files файл (AX7, favicon logo.png);
+//   6) транзитивной prod-зависимости из package-lock.json без покрытия
+//      build.files (AX7, register-scheme);
+//   7) отсутствующем build.afterPack / win.icon / asar.ordering или
+//      asarUnpack без покрытия build.files (AX7).
 // node_modules-паттерны по существованию не проверяются: в чистом
-// checkout стейджинга node_modules ещё нет (npm ci в CI), а список
-// транзитивных зависимостей сверяет сама сборка electron-builder.
+// checkout стейджинга node_modules ещё нет (npm ci в CI).
 // Запуск: node tools/pack-completeness.js [корень приложения] [зеркало package.json]
 
 const fs = require('fs');
 const path = require('path');
 
 function globToRegExp(glob) {
+  // AX1 (2.3.0): паритет с pack-asar globToRegExp — '**/' = ноль или
+  // больше каталогов, '**' без слэша = всё вглубь, '*' не пересекает '/'.
   const esc = glob.replace(/[.+^${}()|[\]\\]/g, '\\$&');
   const re = esc
     .split('**/')
-    .map((part) => part.replace(/\*/g, '[^/]*'))
+    .map((part) =>
+      part
+        .split('**')
+        .map((seg) => seg.replace(/\*/g, '[^/]*').replace(/\?/g, '[^/]'))
+        .join('.*'),
+    )
     .join('(?:.*/)?');
   return new RegExp('^' + re + '$');
 }
@@ -209,6 +222,95 @@ function checkPackCompleteness(rootDir, mirrorPkgPath) {
     }
   }
 
+  // 3б) AX7 (2.3.0): ссылки HTML/CSS (src=/href= в renderer/*.html,
+  // url() в renderer/*.css) обязаны существовать и быть покрыты
+  // build.files — так ускользнул favicon на исключённый assets/logo.png.
+  // Только простые относительные пути с расширением: динамические
+  // JS-строки ('../assets/...' + id) и внешние URL не статические ссылки.
+  if (fs.existsSync(rendererDir)) {
+    const plainRef = /^(?:\.\.?\/)?[\w\-./]+\.(?:js|css|png|webp|svg|jpg|jpeg|ico|woff2|json)$/;
+    for (const f of fs.readdirSync(rendererDir)) {
+      if (!f.endsWith('.html') && !f.endsWith('.css')) continue;
+      const text = fs.readFileSync(path.join(rendererDir, f), 'utf8');
+      const refs = new Set();
+      for (const m of text.matchAll(/(?:src|href)="([^"]+)"|url\(([^)]+)\)/g)) {
+        const ref = (m[1] || m[2] || '').trim().replace(/^['"]|['"]$/g, '');
+        if (plainRef.test(ref)) refs.add(ref);
+      }
+      for (const ref of refs) {
+        const resolved = path.resolve(rendererDir, ref);
+        const rel = path.relative(rootDir, resolved).split(path.sep).join('/');
+        checked += 1;
+        if (rel.startsWith('../') || !fs.existsSync(resolved)) {
+          errors.push('renderer/' + f + ': ссылка ' + ref + ' -> ' + rel + ' нет на диске');
+        } else if (!coveredByFiles(rel, patterns)) {
+          errors.push(
+            'renderer/' + f + ': ссылка ' + ref + ' -> ' + rel + ' НЕ покрыт build.files',
+          );
+        }
+      }
+    }
+  }
+
+  // 3в) AX7: транзитивные prod-зависимости из package-lock.json обязаны
+  // быть покрыты build.files (bare-require выше видит только прямые;
+  // так ускользнул register-scheme — optional dep discord-rpc).
+  // dev:true пакеты в поставку не едут и не проверяются; вложенные
+  // node_modules/a/node_modules/b покрывает паттерн родителя.
+  const lockPath = path.join(rootDir, 'package-lock.json');
+  if (fs.existsSync(lockPath)) {
+    const lock = JSON.parse(fs.readFileSync(lockPath, 'utf8'));
+    for (const [key, info] of Object.entries(lock.packages || {})) {
+      if (!key.startsWith('node_modules/') || info?.dev) continue;
+      checked += 1;
+      if (!coveredByFiles(key + '/package.json', patterns)) {
+        errors.push(
+          'package-lock: транзитивная prod-зависимость ' + key + ' НЕ покрыта build.files',
+        );
+      }
+    }
+  }
+
+  // 3г) AX7: build-конфиг, на который ссылается упаковка, существует:
+  // afterPack, win.icon, asar.ordering (+ его записи), asarUnpack.
+  const build = pkg.build || {};
+  if (build.afterPack && !fs.existsSync(path.join(rootDir, build.afterPack))) {
+    errors.push('build.afterPack нет на диске: ' + build.afterPack);
+  }
+  const winIcon = build.win?.icon;
+  if (winIcon && !fs.existsSync(path.join(rootDir, winIcon))) {
+    errors.push('build.win.icon нет на диске: ' + winIcon);
+  }
+  const ordering = build.asar?.ordering;
+  if (ordering) {
+    const orderingPath = path.join(rootDir, ordering);
+    if (!fs.existsSync(orderingPath)) {
+      errors.push('build.asar.ordering нет на диске: ' + ordering);
+    } else {
+      for (const entry of fs.readFileSync(orderingPath, 'utf8').split(/\r?\n/)) {
+        const rel = entry.trim();
+        if (rel && !fs.existsSync(path.join(rootDir, rel))) {
+          errors.push('asar ordering: записи нет на диске: ' + rel);
+        }
+      }
+    }
+  }
+  for (const pattern of build.asarUnpack || []) {
+    if (pattern.endsWith('/**/*')) {
+      const dir = pattern.slice(0, -5);
+      if (!coveredByFiles(dir + '/package.json', patterns)) {
+        errors.push('build.asarUnpack не покрыт build.files: ' + pattern);
+      }
+    } else if (pattern.startsWith('*.')) {
+      const ext = pattern.slice(1);
+      if (!patterns.some((pat) => pat.endsWith(ext))) {
+        errors.push('build.asarUnpack без поставляемых файлов: ' + pattern);
+      }
+    } else if (!coveredByFiles(pattern, patterns)) {
+      errors.push('build.asarUnpack не покрыт build.files: ' + pattern);
+    }
+  }
+
   // 4) зеркало (корневой package.json живого дерева) не расходится.
   if (mirrorPkgPath) {
     const mirror = JSON.parse(fs.readFileSync(mirrorPkgPath, 'utf8'));
@@ -230,6 +332,27 @@ function checkPackCompleteness(rootDir, mirrorPkgPath) {
     }
     if (mirror.version !== pkg.version) {
       errors.push('версия зеркала ' + mirror.version + ' != версии источника ' + pkg.version);
+    }
+    // AX7: полное сравнение, когда зеркало — то же приложение (живое
+    // дерево: имя совпадает). Раньше проверялись только files+версия, и
+    // дрейф scripts/dependencies/overrides/publish/protocols/asar/
+    // electronLanguages оставался невидимым. Корень репозитория релизов
+    // (другое имя, инструменты репозитория) полным зеркалом не является —
+    // для него по-прежнему только build.files+версия выше.
+    if (mirror.name === pkg.name) {
+      for (const key of [
+        'main',
+        'scripts',
+        'dependencies',
+        'devDependencies',
+        'overrides',
+        'engines',
+        'build',
+      ]) {
+        if (JSON.stringify(mirror[key] ?? null) !== JSON.stringify(pkg[key] ?? null)) {
+          errors.push('зеркало расходится с источником по ' + key + ' (' + mirrorPkgPath + ')');
+        }
+      }
     }
   }
 
@@ -254,4 +377,4 @@ if (require.main === module) {
   );
 }
 
-module.exports = { checkPackCompleteness, coveredByFiles };
+module.exports = { checkPackCompleteness, coveredByFiles, globToRegExp };

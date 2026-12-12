@@ -262,10 +262,6 @@
       return convert(options && isOk(options[name]) ? options[name] : defaults[name], transform);
     }
 
-    function onlyPositiveInt(number) {
-      return number < 0 ? 0 : Math.floor(number);
-    }
-
     function randomInt(min, max) {
       // [min, max)
       return Math.floor(Math.random() * (max - min)) + min;
@@ -282,8 +278,13 @@
     function hexToRgb(str) {
       var val = String(str).replace(/[^0-9a-f]/gi, '');
 
-      if (val.length < 6) {
+      // ПАW4-230: неполный/битый hex ('#12') — дефолтный цвет, не rgba(NaN).
+      if (val.length === 3) {
         val = val[0] + val[0] + val[1] + val[1] + val[2] + val[2];
+      } else if (val.length > 6) {
+        val = val.substring(0, 6);
+      } else if (val.length !== 6) {
+        return { r: 38, g: 204, b: 255 };
       }
 
       return {
@@ -293,12 +294,20 @@
       };
     }
 
+    // ПАW4-230: числовые опции клампятся в конечные диапазоны —
+    // NaN/Infinity не попадают в координаты канваса.
+    function finiteOpt(val, def, min, max) {
+      var n = Number(val);
+      if (!Number.isFinite(n)) return def;
+      return Math.max(min, Math.min(max, n));
+    }
+
     function getOrigin(options) {
       var origin = prop(options, 'origin', Object);
-      origin.x = prop(origin, 'x', Number);
-      origin.y = prop(origin, 'y', Number);
-
-      return origin;
+      return {
+        x: finiteOpt(origin && origin.x, defaults.x, -0.5, 1.5),
+        y: finiteOpt(origin && origin.y, defaults.y, -0.5, 1.5),
+      };
     }
 
     function setCanvasWindowSize(canvas) {
@@ -524,10 +533,17 @@
       var destroy;
 
       var prom = promise((resolve) => {
+        var doneCalled = false;
         function onDone() {
+          if (doneCalled) return;
+          doneCalled = true;
           animationFrame = destroy = null;
 
-          context.clearRect(0, 0, size.width, size.height);
+          try {
+            context.clearRect(0, 0, size.width, size.height);
+          } catch (_e) {
+            /* канвас уже убран — завершение всё равно обязано случиться */
+          }
           bitmapMapper.clear();
 
           done();
@@ -535,20 +551,36 @@
         }
 
         function update() {
-          if (isWorker && !(size.width === workerSize.width && size.height === workerSize.height)) {
-            size.width = canvas.width = workerSize.width;
-            size.height = canvas.height = workerSize.height;
+          // ПАW4-230: бросок в кадре не оставляет канвас в DOM и
+          // неразрешённый promise — анимация честно завершается.
+          try {
+            if (
+              isWorker &&
+              !(size.width === workerSize.width && size.height === workerSize.height)
+            ) {
+              size.width = canvas.width = workerSize.width;
+              size.height = canvas.height = workerSize.height;
+            }
+
+            if (!size.width && !size.height) {
+              resizer(canvas);
+              size.width = canvas.width;
+              size.height = canvas.height;
+            }
+
+            context.clearRect(0, 0, size.width, size.height);
+
+            animatingFettis = animatingFettis.filter((fetti) => {
+              try {
+                return updateFetti(context, fetti);
+              } catch (_e) {
+                return false; // битая частица dropped, остальные живут
+              }
+            });
+          } catch (_e) {
+            onDone();
+            return;
           }
-
-          if (!size.width && !size.height) {
-            resizer(canvas);
-            size.width = canvas.width;
-            size.height = canvas.height;
-          }
-
-          context.clearRect(0, 0, size.width, size.height);
-
-          animatingFettis = animatingFettis.filter((fetti) => updateFetti(context, fetti));
 
           if (animatingFettis.length) {
             animationFrame = raf.frame(update);
@@ -593,17 +625,39 @@
       var animationObj;
 
       function fireLocal(options, size, done) {
-        var particleCount = prop(options, 'particleCount', onlyPositiveInt);
-        var angle = prop(options, 'angle', Number);
-        var spread = prop(options, 'spread', Number);
-        var startVelocity = prop(options, 'startVelocity', Number);
-        var decay = prop(options, 'decay', Number);
-        var gravity = prop(options, 'gravity', Number);
-        var drift = prop(options, 'drift', Number);
-        var colors = prop(options, 'colors', colorsToRgb);
-        var ticks = prop(options, 'ticks', Number);
-        var shapes = prop(options, 'shapes');
-        var scalar = prop(options, 'scalar');
+        // ПАW4-230: капы и санитизация — пустые colors/shapes дают
+        // дефолты, particleCount <= 2000, ticks конечен (Infinity/NaN —
+        // дефолт), остальные числа клампятся в конечные диапазоны.
+        var particleCount = Math.floor(
+          finiteOpt(prop(options, 'particleCount', Number), defaults.particleCount, 0, 2000),
+        );
+        var angle = finiteOpt(prop(options, 'angle', Number), defaults.angle, -360, 720);
+        var spread = finiteOpt(prop(options, 'spread', Number), defaults.spread, 0, 360);
+        var startVelocity = finiteOpt(
+          prop(options, 'startVelocity', Number),
+          defaults.startVelocity,
+          0,
+          200,
+        );
+        var decay = finiteOpt(prop(options, 'decay', Number), defaults.decay, 0, 1);
+        var gravity = finiteOpt(prop(options, 'gravity', Number), defaults.gravity, -10, 10);
+        var drift = finiteOpt(prop(options, 'drift', Number), defaults.drift, -10, 10);
+        var rawColors = options && isOk(options.colors) ? options.colors : defaults.colors;
+        var colors = colorsToRgb(
+          Array.isArray(rawColors) && rawColors.length ? rawColors : defaults.colors,
+        );
+        var ticks = Math.floor(finiteOpt(prop(options, 'ticks', Number), defaults.ticks, 1, 1000));
+        var rawShapes = options && isOk(options.shapes) ? options.shapes : defaults.shapes;
+        var shapes = (
+          Array.isArray(rawShapes) && rawShapes.length ? rawShapes : defaults.shapes
+        ).map((sh) =>
+          sh === 'square' || sh === 'circle' || sh === 'star'
+            ? sh
+            : sh && typeof sh === 'object' && (sh.type === 'path' || sh.type === 'bitmap')
+              ? sh
+              : 'square',
+        );
+        var scalar = finiteOpt(prop(options, 'scalar', Number), defaults.scalar, 0.1, 10);
         var flat = !!prop(options, 'flat');
         var origin = getOrigin(options);
 
@@ -647,7 +701,7 @@
       function fire(options) {
         var disableForReducedMotion =
           globalDisableForReducedMotion || prop(options, 'disableForReducedMotion', Boolean);
-        var zIndex = prop(options, 'zIndex', Number);
+        var zIndex = finiteOpt(prop(options, 'zIndex', Number), defaults.zIndex, -1000, 100000);
 
         // ПРЕНД-C9: reduced-motion проверяется на каждый fire, а не
         // кэшируется при создании пушки — смена ОС-настройки подхватывается.

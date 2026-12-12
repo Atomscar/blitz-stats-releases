@@ -37,11 +37,23 @@ const STAGE = (() => {
 })();
 
 function globToRegExp(glob) {
-  const escaped = glob
-    .replace(/[.+^${}()|[\]\\]/g, '\\$&')
-    .replace(/\*/g, '[^/]*')
-    .replace(/\?/g, '[^/]');
-  return new RegExp('^' + escaped + '$');
+  // AX1 (2.3.0): та же семантика **, что в pack-completeness (один glob
+  // на checker и packer, иначе зелёный checker не доказывает содержимое
+  // asar): '**/' = ноль или больше каталогов, '**' в конце = всё вглубь,
+  // одиночная '*' не пересекает '/'. Раньше каждое '*' становилось
+  // [^/]*, и '!**/*.map' матчил ровно один уровень — .map из глубины
+  // node_modules уезжали в поставку.
+  const escaped = glob.replace(/[.+^${}()|[\]\\]/g, '\\$&');
+  const re = escaped
+    .split('**/')
+    .map((part) =>
+      part
+        .split('**')
+        .map((seg) => seg.replace(/\*/g, '[^/]*').replace(/\?/g, '[^/]'))
+        .join('.*'),
+    )
+    .join('(?:.*/)?');
+  return new RegExp('^' + re + '$');
 }
 
 function copyRecursive(src, dest, rel, exclusions) {
@@ -51,7 +63,18 @@ function copyRecursive(src, dest, rel, exclusions) {
   if (relPath && (exclusions || []).some((re) => re.test(relPath))) return;
   const lst = fs.lstatSync(src);
   if (lst.isSymbolicLink()) {
-    throw new Error('pack-asar: симлинк в поставляемом дереве запрещён: ' + src);
+    // AX4 (2.3.0): единственный законный симлинк поставки —
+    // node_modules/register-scheme -> tools/vendor/register-scheme
+    // (npm link из file:-override). Разыменовываем ТОЛЬКО симлинк,
+    // чья цель внутри дерева приложения; наружу — по-прежнему запрет
+    // (в asar уехала бы чужая файловая система сборщика).
+    const real = fs.realpathSync(src);
+    const rootReal = fs.realpathSync(ROOT);
+    if (real !== rootReal && !real.startsWith(rootReal + path.sep)) {
+      throw new Error('pack-asar: симлинк в поставляемом дереве запрещён: ' + src);
+    }
+    copyRecursive(real, dest, rel, exclusions);
+    return;
   }
   const st = lst;
   if (st.isDirectory()) {
@@ -182,14 +205,29 @@ async function packAsar(pkg) {
   try {
     const stagedPkgPath = path.join(STAGE, 'package.json');
     const stagedPkg = JSON.parse(fs.readFileSync(stagedPkgPath, 'utf8'));
+    // AX9 (2.3.0): в поставку не едут dev-метаданные целиком —
+    // devDependencies, scripts (lint/build с npx) и overrides
+    // (file:-путь на vendor существует только в исходном дереве).
+    let stripped = false;
     if (stagedPkg.devDependencies) {
       delete stagedPkg.devDependencies;
+      stripped = true;
+    }
+    if (stagedPkg.scripts) {
+      delete stagedPkg.scripts;
+      stripped = true;
+    }
+    if (stagedPkg.overrides) {
+      delete stagedPkg.overrides;
+      stripped = true;
+    }
+    if (stripped) {
       fs.writeFileSync(stagedPkgPath, JSON.stringify(stagedPkg, null, 2) + '\n');
-      console.log('stripped devDependencies from staged package.json');
+      console.log('stripped devDependencies/scripts/overrides from staged package.json');
     }
   } catch (e) {
     throw new Error(
-      'pack-asar: не удалось вычистить devDependencies из staged package.json: ' + e.message,
+      'pack-asar: не удалось вычистить dev-метаданные из staged package.json: ' + e.message,
     );
   }
   // 2.2.3: защита — минификация/обфускация кода приложения в staged-

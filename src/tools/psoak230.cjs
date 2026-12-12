@@ -37,6 +37,37 @@ function activeHandles() {
     : null;
 }
 
+// ПБК8-230: GDI/USER/HandleCount реального процесса (лимит ~10000:
+// Tray/nativeImage/окна без destroy через часы перестают рисоваться).
+// Только Windows: GetGuiResources через P/Invoke в PowerShell по
+// абсолютному пути; вне Windows — честный null («—»), не 0.
+function sampleGuiResources(pid) {
+  if (process.platform !== 'win32' || !Number.isInteger(pid) || pid <= 0) return null;
+  const psExe =
+    (process.env.SystemRoot || 'C:\\Windows') +
+    '\\System32\\WindowsPowerShell\\v1.0\\powershell.exe';
+  const script = [
+    "$ErrorActionPreference='Stop';",
+    'Add-Type -Namespace BlitzSoak -Name Gui -MemberDefinition \'[DllImport("user32.dll")] public static extern uint GetGuiResources(IntPtr hProcess, uint uiFlags);\';',
+    '$p = Get-Process -Id ' + pid + ';',
+    '$gdi = [BlitzSoak.Gui]::GetGuiResources($p.Handle, 0);',
+    '$user = [BlitzSoak.Gui]::GetGuiResources($p.Handle, 1);',
+    "Write-Output ($gdi.ToString() + ' ' + $user.ToString() + ' ' + $p.HandleCount.ToString());",
+  ].join(' ');
+  const r = spawnSync(psExe, ['-NoProfile', '-NonInteractive', '-Command', script], {
+    encoding: 'utf8',
+    timeout: 15000,
+    windowsHide: true,
+  });
+  if (r.error || r.status !== 0) return null;
+  const parts = String(r.stdout || '')
+    .trim()
+    .split(/\s+/)
+    .map(Number);
+  if (parts.length !== 3 || parts.some((x) => !Number.isFinite(x))) return null;
+  return { gdi: parts[0], user: parts[1], handleCount: parts[2] };
+}
+
 function heapUsed() {
   if (typeof global.gc === 'function') global.gc();
   return process.memoryUsage().heapUsed;
@@ -60,6 +91,7 @@ function runSoak(opts) {
   let marker = null;
   const heapBefore = heapUsed();
   const handlesBefore = activeHandles();
+  const guiBefore = sampleGuiResources(process.pid);
   const t0 = Date.now();
   const baseTime = 1700000000000;
   let summary = null;
@@ -100,6 +132,7 @@ function runSoak(opts) {
   const storeJson = JSON.stringify({ career, snapshots, marker, summaryBattles: battles });
   const heapAfter = heapUsed();
   const handlesAfter = activeHandles();
+  const guiAfter = sampleGuiResources(process.pid);
   return {
     battles,
     seed,
@@ -110,6 +143,18 @@ function runSoak(opts) {
     snapshots: snapshots.length,
     activeHandlesGrowth:
       handlesBefore == null || handlesAfter == null ? null : handlesAfter - handlesBefore,
+    // ПБК8-230: рост GDI/USER/HandleCount за прогон; null вне Windows.
+    guiResources:
+      guiBefore == null || guiAfter == null
+        ? null
+        : {
+            gdiGrowth: guiAfter.gdi - guiBefore.gdi,
+            userGrowth: guiAfter.user - guiBefore.user,
+            handleCountGrowth: guiAfter.handleCount - guiBefore.handleCount,
+            gdi: guiAfter.gdi,
+            user: guiAfter.user,
+            handleCount: guiAfter.handleCount,
+          },
     finalWinrate:
       summary && summary.winrate != null
         ? summary.winrate
@@ -128,6 +173,13 @@ function verdict(metrics, thresholds) {
   ok = check('ms', metrics.ms, thresholds.maxMs) && ok;
   ok = check('heapGrowthBytes', metrics.heapGrowthBytes, thresholds.maxHeapGrowthBytes) && ok;
   ok = check('storeBytes', metrics.storeBytes, thresholds.maxStoreBytes) && ok;
+  if (metrics.guiResources != null) {
+    const maxGui =
+      typeof thresholds.maxGuiResourcesGrowth === 'number' ? thresholds.maxGuiResourcesGrowth : 50;
+    ok = check('gdiGrowth', metrics.guiResources.gdiGrowth, maxGui) && ok;
+    ok = check('userGrowth', metrics.guiResources.userGrowth, maxGui) && ok;
+    ok = check('handleCountGrowth', metrics.guiResources.handleCountGrowth, maxGui) && ok;
+  }
   if (metrics.activeHandlesGrowth != null) {
     ok =
       check(
@@ -200,6 +252,15 @@ function main() {
         metrics.storeBytes +
         ' handlesGrowth=' +
         metrics.activeHandlesGrowth +
+        ' gui=' +
+        (metrics.guiResources == null
+          ? '—(не Windows)'
+          : 'GDI+' +
+            metrics.guiResources.gdiGrowth +
+            '/USER+' +
+            metrics.guiResources.userGrowth +
+            '/HandleCount+' +
+            metrics.guiResources.handleCountGrowth) +
         ' winrate=' +
         metrics.finalWinrate +
         (metrics.heapGcExposed ? ' (gc exposed)' : ' (без --expose-gc, heap шумный)'),
@@ -214,4 +275,4 @@ function main() {
 
 if (require.main === module) main();
 
-module.exports = { seededRng, runSoak, verdict, detectMemLab, loadThresholds };
+module.exports = { seededRng, runSoak, verdict, detectMemLab, loadThresholds, sampleGuiResources };

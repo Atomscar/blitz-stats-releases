@@ -26,8 +26,12 @@
   function scrubUrl(u) {
     const s = String(u == null ? '' : u).trim();
     if (!s) return '';
-    const cut = s.search(/[?#]/);
-    return (cut === -1 ? s : s.slice(0, cut)).slice(0, 160);
+    // ПАW2-230: data:-URL целиком не идёт в диагностику (может нести
+    // содержимое), userinfo (user:pass@) вырезается — это секрет.
+    if (/^data:/i.test(s)) return '';
+    const noCreds = s.replace(/^([a-z][a-z0-9+.-]*:\/\/)[^/@]*@/i, '$1');
+    const cut = noCreds.search(/[?#]/);
+    return (cut === -1 ? noCreds : noCreds.slice(0, cut)).slice(0, 160);
   }
   function baseName(u) {
     const s = scrubUrl(u);
@@ -58,43 +62,62 @@
   function yieldToMain(env, priority) {
     const e = envOf(env);
     const sched = e.scheduler;
+    // ПАW1-230: fallback и при асинхронном отказе scheduler.yield/
+    // postTask, не только при синхронном броске — «никогда не бросает».
+    const fallback = () =>
+      e.setTimeout ? new Promise((resolve) => e.setTimeout(resolve, 0)) : Promise.resolve();
     try {
       if (sched && typeof sched.yield === 'function') {
-        return Promise.resolve(sched.yield());
+        return Promise.resolve(sched.yield()).catch(fallback);
       }
       if (sched && typeof sched.postTask === 'function') {
         return Promise.resolve(
           sched.postTask(() => undefined, { priority: normPriority(priority) }),
-        );
+        ).catch(fallback);
       }
-    } catch (err) {
-      // падаем в setTimeout ниже; err не глотаем молча — он в fallback-причине
-      if (!e.setTimeout) return Promise.reject(err);
+    } catch (_err) {
+      return fallback();
     }
-    if (!e.setTimeout) return Promise.resolve();
-    return new Promise((resolve) => e.setTimeout(resolve, 0));
+    return fallback();
   }
+  const MAX_TIMEOUT_MS = 2147483647; // 2^31-1: больше setTimeout переполняется в 1 мс
   function postTask(fn, opts) {
     const o = opts || {};
     const e = envOf(o.env);
     const priority = normPriority(o.priority);
     const delay = Math.max(0, num(o.delay) || 0);
     const sched = e.scheduler;
-    if (sched && typeof sched.postTask === 'function') {
+    // ПАW1-230: delay > 2^31-1 режется на чанки через setTimeout,
+    // а не переполняется в немедленное выполнение.
+    if (sched && typeof sched.postTask === 'function' && delay <= MAX_TIMEOUT_MS) {
       const init = { priority: priority };
       if (delay > 0) init.delay = delay;
       if (o.signal) init.signal = o.signal;
-      return Promise.resolve(sched.postTask(fn, init));
+      try {
+        return Promise.resolve(sched.postTask(fn, init));
+      } catch (_err) {
+        // синхронный бросок планировщика — честный fallback ниже
+      }
     }
     if (!e.setTimeout) return Promise.resolve().then(fn);
     return new Promise((resolve, reject) => {
-      e.setTimeout(() => {
-        try {
-          resolve(fn());
-        } catch (err) {
-          reject(err);
-        }
-      }, delay);
+      const schedule = (remaining) => {
+        e.setTimeout(
+          () => {
+            if (remaining > MAX_TIMEOUT_MS) {
+              schedule(remaining - MAX_TIMEOUT_MS);
+              return;
+            }
+            try {
+              resolve(fn());
+            } catch (err) {
+              reject(err);
+            }
+          },
+          Math.min(remaining, MAX_TIMEOUT_MS),
+        );
+      };
+      schedule(delay);
     });
   }
   function shouldYield(sliceStart, budgetMs, nowMs) {
@@ -116,7 +139,11 @@
     let inSlice = 0;
     let sliceStart = now();
     for (let i = 0; i < list.length; i++) {
-      if (inSlice > 0 && shouldYield(sliceStart, budgetMs, now())) {
+      // ПАW1-230: битые часы (now()=NaN) не должны держать поток вечно —
+      // тогда отдаём поток по счётчику элементов среза.
+      const tNow = now();
+      const clockBad = !Number.isFinite(tNow) || !Number.isFinite(sliceStart);
+      if (inSlice > 0 && (clockBad ? inSlice >= 50 : shouldYield(sliceStart, budgetMs, tNow))) {
         slices.push(inSlice);
         inSlice = 0;
         await yieldFn();
@@ -158,7 +185,9 @@
       .filter((v) => v != null)
       .sort((a, b) => a - b);
     if (!sorted.length) return null;
-    const rank = Math.ceil((Math.min(100, Math.max(0, p)) / 100) * sorted.length);
+    const pp = num(p);
+    if (pp == null) return null; // ПАW2-230: p=NaN — неизвестно, не undefined
+    const rank = Math.ceil((Math.min(100, Math.max(0, pp)) / 100) * sorted.length);
     return sorted[Math.min(sorted.length, Math.max(1, rank)) - 1];
   }
   // Виновник кадра: скрипт с максимальной длительностью внутри LoAF.
@@ -168,7 +197,7 @@
     for (const s of Array.isArray(scripts) ? scripts : []) {
       if (!s || typeof s !== 'object') continue;
       const dur = num(s.duration);
-      if (dur == null) continue;
+      if (dur == null || dur < 0) continue; // ПАW2-230: отрицательная длительность — не виновник
       if (!best || dur > best.durationMs) {
         best = {
           name: String(
@@ -273,20 +302,36 @@
             blockingKnown++;
           }
         }
+        // ПАW2-230: max циклом (Math.max.apply на 200k — RangeError),
+        // worst/vitals — копии: мутация снаружи не коррумпирует коллектор.
+        let maxOpenMs = null;
+        for (const v of openSamples) {
+          if (maxOpenMs == null || v > maxOpenMs) maxOpenMs = v;
+        }
+        const vitalsCopy = {};
+        for (const k of Object.keys(vitals)) {
+          vitalsCopy[k] = Object.assign({}, vitals[k], {
+            attribution: Object.assign({}, vitals[k].attribution),
+          });
+        }
         return {
           open: {
             count: openSamples.length,
             p50Ms: round1(percentile(openSamples, 50)),
             p75Ms: round1(percentile(openSamples, 75)),
             p95Ms: round1(percentile(openSamples, 95)),
-            maxMs: openSamples.length ? round1(Math.max.apply(null, openSamples)) : null,
+            maxMs: round1(maxOpenMs),
           },
           loaf: {
             count: loaf.length,
             totalBlockingMs: blockingKnown ? round1(totalBlocking) : null,
-            worst: worst,
+            worst: worst
+              ? Object.assign({}, worst, {
+                  culprit: worst.culprit ? Object.assign({}, worst.culprit) : null,
+                })
+              : null,
           },
-          vitals: Object.assign({}, vitals),
+          vitals: vitalsCopy,
         };
       },
     };
@@ -300,7 +345,20 @@
     }
     try {
       const po = new PerformanceObserverCtor((list) => {
-        for (const entry of list.getEntries()) collector.recordLoaf(entry);
+        // ПАW2-230: один битый entry не теряет остальные из callback'а.
+        let entries = [];
+        try {
+          entries = list.getEntries() || [];
+        } catch (_err) {
+          return;
+        }
+        for (const entry of entries) {
+          try {
+            collector.recordLoaf(entry);
+          } catch (_err) {
+            /* битый entry пропущен, остальные записаны */
+          }
+        }
       });
       po.observe({ type: 'long-animation-frame', buffered: true });
       return {
@@ -320,9 +378,20 @@
   }
   // web-vitals инжектится (attribution-сборка даёт metric.attribution);
   // модуль сам ничего не require'ит — в renderer нет Node.
+  const wiredVitalsPairs = new WeakMap(); // collector -> WeakMap(webVitals -> wired[])
   function wireWebVitals(webVitals, collector) {
     const wired = [];
     if (!webVitals || !collector) return { ok: false, wired: wired };
+    // ПАW2-230: повторная подписка той же пары не дублирует callback'и.
+    const canTrack =
+      (typeof collector === 'object' || typeof collector === 'function') &&
+      (typeof webVitals === 'object' || typeof webVitals === 'function');
+    if (canTrack) {
+      const byCollector = wiredVitalsPairs.get(collector);
+      if (byCollector && byCollector.has(webVitals)) {
+        return { ok: true, wired: byCollector.get(webVitals).slice(), already: true };
+      }
+    }
     const map = { onLCP: 'LCP', onINP: 'INP', onCLS: 'CLS', onFCP: 'FCP', onTTFB: 'TTFB' };
     for (const fnName of Object.keys(map)) {
       if (typeof webVitals[fnName] !== 'function') continue;
@@ -333,6 +402,14 @@
         // одна метрика не уронила остальные; отсутствие видно по wired
       }
     }
+    if (canTrack && wired.length) {
+      let byCollector = wiredVitalsPairs.get(collector);
+      if (!byCollector) {
+        byCollector = new WeakMap();
+        wiredVitalsPairs.set(collector, byCollector);
+      }
+      byCollector.set(webVitals, wired.slice());
+    }
     return { ok: wired.length > 0, wired: wired };
   }
   // Компактная строка для diagnostics detail (buildReport режет до 1000).
@@ -340,25 +417,26 @@
     const s = summary || {};
     const open = s.open || {};
     const loaf = s.loaf || {};
+    // ПАW2-230: неизвестное — «—», не null/undefined в тексте диагностики.
+    const ms = (v) => (num(v) == null ? '—' : num(v) + 'мс');
     const parts = [];
     parts.push(
       open.count
-        ? 'открытие p75=' + open.p75Ms + 'мс (n=' + open.count + ', max=' + open.maxMs + 'мс)'
+        ? 'открытие p75=' + ms(open.p75Ms) + ' (n=' + open.count + ', max=' + ms(open.maxMs) + ')'
         : 'открытие не измерено',
     );
     if (loaf.count) {
       const worst = loaf.worst || {};
       const culprit = worst.culprit
-        ? ', виновник ' + worst.culprit.name + ' ' + worst.culprit.durationMs + 'мс'
+        ? ', виновник ' + (worst.culprit.name || '—') + ' ' + ms(worst.culprit.durationMs)
         : '';
       parts.push(
         'LoAF: ' +
           loaf.count +
           ', blocking ' +
-          (loaf.totalBlockingMs == null ? '—' : loaf.totalBlockingMs + 'мс') +
+          ms(loaf.totalBlockingMs) +
           ', худший кадр ' +
-          worst.durationMs +
-          'мс' +
+          ms(worst.durationMs) +
           culprit,
       );
     } else {
@@ -366,7 +444,11 @@
     }
     const vitals = s.vitals || {};
     const vParts = VITAL_NAMES.filter((n) => vitals[n]).map(
-      (n) => n + '=' + vitals[n].value + (vitals[n].rating ? '(' + vitals[n].rating + ')' : ''),
+      (n) =>
+        n +
+        '=' +
+        (num(vitals[n].value) == null ? '—' : vitals[n].value) +
+        (vitals[n].rating ? '(' + vitals[n].rating + ')' : ''),
     );
     if (vParts.length) parts.push(vParts.join(' '));
     return parts.join('; ').slice(0, 1000);
@@ -376,8 +458,11 @@
   // tools/budgets.json startupMedianMs=3000). Нет замеров — skip, не ok.
   function diagnosticsCheck(summary, opts) {
     const o = opts || {};
-    const warnMs = num(o.warnMs) == null ? 1500 : num(o.warnMs);
-    const failMs = num(o.failMs) == null ? 3000 : num(o.failMs);
+    // ПАW2-230: перевёрнутые пороги нормализуются (warn — меньший).
+    const warnRaw = num(o.warnMs) == null ? 1500 : num(o.warnMs);
+    const failRaw = num(o.failMs) == null ? 3000 : num(o.failMs);
+    const warnMs = Math.min(warnRaw, failRaw);
+    const failMs = Math.max(warnRaw, failRaw);
     const open = (summary && summary.open) || {};
     let status = 'skip';
     if (open.count && open.p75Ms != null) {
@@ -414,7 +499,7 @@
   // Дедуп по url: побеждает высший приоритет, порядок внутри — стабильный.
   function planIconPipeline(icons, opts) {
     const o = opts || {};
-    const idleBatch = Math.max(1, num(o.idleBatch) || 8);
+    const idleBatch = Math.max(1, Math.floor(num(o.idleBatch) || 8)); // ПАW3-230: пакеты не больше floor(batch)
     const byUrl = new Map();
     for (const icon of Array.isArray(icons) ? icons : []) {
       if (!icon || !icon.url) continue;
@@ -444,24 +529,32 @@
     }
     return { decodeNow: decodeNow, idleBatches: idleBatches, total: sorted.length };
   }
-  function decodeOne(url, ImageCtor) {
+  function decodeOne(url, ImageCtor, timeoutMs, setTimeoutFn) {
     return new Promise((resolve) => {
+      let settled = false;
+      const done = (ok) => {
+        if (settled) return;
+        settled = true;
+        resolve(ok);
+      };
+      // ПАW3-230: decode без разрешения не вешает пайплайн — таймаут.
+      if (setTimeoutFn) setTimeoutFn(() => done(false), timeoutMs);
       let img;
       try {
         img = new ImageCtor();
-      } catch {
-        resolve(false);
-        return;
-      }
-      img.src = url;
-      if (typeof img.decode === 'function') {
-        img.decode().then(
-          () => resolve(true),
-          () => resolve(false),
-        );
-      } else {
-        img.onload = () => resolve(true);
-        img.onerror = () => resolve(false);
+        img.src = url;
+        if (typeof img.decode === 'function') {
+          // синхронный бросок decode() — failed одной иконки, не reject всего
+          Promise.resolve(img.decode()).then(
+            () => done(true),
+            () => done(false),
+          );
+        } else {
+          img.onload = () => done(true);
+          img.onerror = () => done(false);
+        }
+      } catch (_err) {
+        done(false);
       }
     });
   }
@@ -478,12 +571,21 @@
     const st = o.setTimeout || (typeof setTimeout === 'function' ? setTimeout : null);
     let decoded = 0;
     let failed = 0;
+    // ПАW3-230: кап параллельных decode (<=16) + таймаут одной иконки.
+    const concurrency = Math.max(1, Math.min(16, Math.floor(num(o.concurrency) || 16)));
+    const decodeTimeoutMs = Math.max(1, Math.min(1000, Math.floor(num(o.decodeTimeoutMs) || 1000)));
     const runBatch = async (batch) => {
-      const results = await Promise.all(batch.map((icon) => decodeOne(icon.url, ImageCtor)));
-      for (const ok of results) {
-        if (ok) decoded++;
-        else failed++;
-      }
+      const list = Array.isArray(batch) ? batch : [];
+      let next = 0;
+      const worker = async () => {
+        while (next < list.length) {
+          const icon = list[next++];
+          const ok = await decodeOne(icon && icon.url, ImageCtor, decodeTimeoutMs, st);
+          if (ok) decoded++;
+          else failed++;
+        }
+      };
+      await Promise.all(Array.from({ length: Math.min(concurrency, list.length) }, () => worker()));
     };
     await runBatch(plan.decodeNow || []);
     const batches = plan.idleBatches || [];

@@ -41,13 +41,17 @@
   // Честный «танк неизвестен, исход известен» — tank: null.
   // Порядок — по ts/at, а не по порядку импорта, если время есть.
   function resultTs(r) {
+    // ПBB-230: unix-секунды (1.7e9) нормализуем в мс, как tsOf
+    // реплеев; иначе победа в секундах сортировалась раньше
+    // поражений в миллисекундах и тренер врал про серию.
+    const normTs = (t) => (t != null && t > 0 && t < 100000000000 ? t * 1000 : t);
     const ts = num(r.ts);
-    if (ts != null) return ts;
+    if (ts != null) return normTs(ts);
     if (typeof r.at === 'string') {
       const parsed = Date.parse(r.at);
       if (Number.isFinite(parsed)) return parsed;
     }
-    return num(r.at);
+    return normTs(num(r.at));
   }
   function normResults(results) {
     if (!Array.isArray(results)) return [];
@@ -144,6 +148,7 @@
       const d = a.map((r) => r.damage).filter((x) => x != null);
       return d.length ? d.reduce((s, x) => s + x, 0) / d.length : null;
     };
+    const dmgKnown = (a) => a.filter((r) => r.damage != null).length;
     if (rs.length >= 10) {
       const last5 = rs.slice(-5),
         prev5 = rs.slice(-10, -5);
@@ -160,17 +165,32 @@
         });
       const dLast = dmgSlice(last5),
         dPrev = dmgSlice(prev5);
-      if (dLast != null && dPrev != null && dPrev > 0 && Math.abs(dLast - dPrev) / dPrev >= 0.3)
+      // ПBB-230: тренд урона — минимум 3 известных урона в каждом
+      // срезе; 1 известный против 5 — не тренд, а дыра в данных.
+      if (
+        dLast != null &&
+        dPrev != null &&
+        dPrev > 0 &&
+        dmgKnown(last5) >= 3 &&
+        dmgKnown(prev5) >= 3 &&
+        Math.abs(dLast - dPrev) / dPrev >= 0.3
+      )
         events.push({
           key: 'dmgtrend-' + rs.length,
           type: 'damage',
           priority: 60,
-          text: `Средний урон ${dLast > dPrev ? 'вырос' : 'просел'}: ${Math.round(dLast)} за последние 5 боёв против ${Math.round(dPrev)} раньше.`,
+          text: `Средний урон ${dLast > dPrev ? 'вырос' : 'просел'}: ${Math.round(dLast)} за последние 5 боёв против ${Math.round(dPrev)} раньше${dmgKnown(last5) < 5 || dmgKnown(prev5) < 5 ? ` (урон известен в ${dmgKnown(last5)} и ${dmgKnown(prev5)} боях из пяти)` : ''}.`,
         });
     }
     const careerDmg = career ? num(career.avgDamage) : null;
     const sesDmg = dmgSlice(rs);
-    if (careerDmg != null && careerDmg > 0 && sesDmg != null && rs.length >= 5) {
+    if (
+      careerDmg != null &&
+      careerDmg > 0 &&
+      sesDmg != null &&
+      rs.length >= 5 &&
+      dmgKnown(rs) >= 3
+    ) {
       const pct = ((sesDmg - careerDmg) / careerDmg) * 100;
       if (Math.abs(pct) >= 15)
         events.push({
@@ -182,11 +202,12 @@
     }
     const last = rs[rs.length - 1];
     if (last.damage != null && rs.length >= 3) {
-      const prevDmg = rs
-        .slice(0, -1)
-        .map((r) => r.damage)
-        .filter((x) => x != null);
-      const prevMax = prevDmg.length ? Math.max(...prevDmg) : null;
+      // ПBB-230: максимум циклом; Math.max(...300k) — RangeError.
+      let prevMax = null;
+      for (let i = 0; i < rs.length - 1; i++) {
+        const d = rs[i].damage;
+        if (d != null && (prevMax == null || d > prevMax)) prevMax = d;
+      }
       if (prevMax != null && last.damage > prevMax && prevMax > 0)
         events.push({
           key: 'record-' + rs.length,
@@ -254,17 +275,53 @@
     }
     if (v instanceof Date)
       return '"#Date:' + (Number.isNaN(v.getTime()) ? 'invalid' : v.toISOString()) + '"';
+    // ПBB-230: Map/Set/RegExp/typed arrays раньше сериализовались
+    // как {} и exact-кэш мог отдать чужой ответ. Теги без кавычек
+    // не сталкиваются ни с {}, ни со строкой того же текста.
+    if (v instanceof RegExp) return '#RegExp:' + JSON.stringify(v.source) + '/' + v.flags;
     const stack = seen || new Set();
     if (stack.has(v)) return '"#cycle"';
     stack.add(v);
-    const out = Array.isArray(v)
-      ? '[' + v.map((x) => stableStringify(x, stack)).join(',') + ']'
-      : '{' +
+    let out;
+    if (v instanceof Map) {
+      out =
+        '#Map[' +
+        Array.from(v.entries())
+          .map((e) => stableStringify(e[0], stack) + '=>' + stableStringify(e[1], stack))
+          .join(',') +
+        ']';
+    } else if (v instanceof Set) {
+      out =
+        '#Set[' +
+        Array.from(v.values())
+          .map((x) => stableStringify(x, stack))
+          .join(',') +
+        ']';
+    } else if (ArrayBuffer.isView(v)) {
+      const bytes =
+        v instanceof DataView ? new Uint8Array(v.buffer, v.byteOffset, v.byteLength) : v;
+      out =
+        '#' +
+        v.constructor.name +
+        '[' +
+        Array.from(bytes)
+          .map((x) => stableStringify(x, stack))
+          .join(',') +
+        ']';
+    } else if (Array.isArray(v)) {
+      out = '[' + v.map((x) => stableStringify(x, stack)).join(',') + ']';
+    } else {
+      const proto = Object.getPrototypeOf(v);
+      const plain = proto === Object.prototype || proto === null;
+      const body =
+        '{' +
         Object.keys(v)
           .sort()
           .map((k) => JSON.stringify(k) + ':' + stableStringify(v[k], stack))
           .join(',') +
         '}';
+      out = plain ? body : '#Class:' + (v.constructor?.name || 'Object') + body;
+    }
     stack.delete(v);
     return out;
   }
@@ -470,8 +527,17 @@
   }
 
   // ---------- виджет: DIP, click-through shape, палитры, пресеты ----------
-  const dipToPhysical = (v, sf) => (num(v) == null || !(num(sf) > 0) ? null : Math.round(v * sf));
-  const physicalToDip = (v, sf) => (num(v) == null || !(num(sf) > 0) ? null : Math.round(v / sf));
+  // ПBB-230: переполнение (1e308 x 10) — null, а не Infinity-координата.
+  const dipToPhysical = (v, sf) => {
+    if (num(v) == null || !(num(sf) > 0)) return null;
+    const out = Math.round(v * sf);
+    return Number.isFinite(out) ? out : null;
+  };
+  const physicalToDip = (v, sf) => {
+    if (num(v) == null || !(num(sf) > 0)) return null;
+    const out = Math.round(v / sf);
+    return Number.isFinite(out) ? out : null;
+  };
   // Якорь: доля позиции в workArea сохраняется при смене монитора/DPI.
   // Результат всегда внутри toArea: с размером виджета (size) целиком,
   // без размера — хотя бы точка внутри, не на границе за экраном.
@@ -506,11 +572,18 @@
     return rects
       .map((r) => {
         if (!r) return null;
-        const x = clamp(Math.round(num(r.x) || 0), 0, win.width);
-        const y = clamp(Math.round(num(r.y) || 0), 0, win.height);
-        const right = clamp(Math.round((num(r.x) || 0) + (num(r.width) || 0)), 0, win.width);
+        // ПBB-230: NaN/мусор в геометрии — rect отбрасывается, а не
+        // превращается в выдуманную кликабельную позицию x=0.
+        const rx = num(r.x),
+          ry = num(r.y),
+          rw = num(r.width),
+          rh = num(r.height);
+        if (rx == null || ry == null || rw == null || rh == null) return null;
+        const x = clamp(Math.round(rx), 0, win.width);
+        const y = clamp(Math.round(ry), 0, win.height);
+        const right = clamp(Math.round(rx + rw), 0, win.width);
         const width = Math.max(0, right - x);
-        const bottom = clamp(Math.round((num(r.y) || 0) + (num(r.height) || 0)), 0, win.height);
+        const bottom = clamp(Math.round(ry + rh), 0, win.height);
         const height = Math.max(0, bottom - y);
         return width > 0 && height > 0 ? { x, y, width, height } : null;
       })
@@ -533,12 +606,12 @@
     const scale = num(o.scale) > 0 ? o.scale : 1;
     const pad = 2 * scale;
     const scaled = (Array.isArray(o.rects) ? o.rects : []).map((r) =>
-      r && num(r.width) > 0 && num(r.height) > 0
+      r && num(r.x) != null && num(r.y) != null && num(r.width) > 0 && num(r.height) > 0
         ? {
-            x: (num(r.x) || 0) * scale - pad,
-            y: (num(r.y) || 0) * scale - pad,
-            width: (num(r.width) || 0) * scale + pad * 2,
-            height: (num(r.height) || 0) * scale + pad * 2,
+            x: num(r.x) * scale - pad,
+            y: num(r.y) * scale - pad,
+            width: num(r.width) * scale + pad * 2,
+            height: num(r.height) * scale + pad * 2,
           }
         : null,
     );
@@ -603,7 +676,16 @@
     };
     return applier;
   }
-  const PALETTES = {
+  // ПBB-230: экспортируемые палитры/пресеты заморожены глубоко:
+  // внешняя мутация не должна ломать палитру всего рендерера.
+  const deepFreeze = (o) => {
+    if (o && typeof o === 'object' && !Object.isFrozen(o)) {
+      Object.freeze(o);
+      for (const k of Object.keys(o)) deepFreeze(o[k]);
+    }
+    return o;
+  };
+  const PALETTES = deepFreeze({
     premium: {
       label: 'Премиум тёмная',
       bg: '#101827',
@@ -664,7 +746,7 @@
       pillUp: '#052b12',
       pillDown: '#2b0505',
     },
-  };
+  });
   function hexRgb(hex) {
     const m = /^#([0-9a-f]{6})$/i.exec(String(hex || ''));
     return m ? [0, 2, 4].map((i) => parseInt(m[1].slice(i, i + 2), 16)) : null;
@@ -744,7 +826,7 @@
       '--w-pal-pill-down': p.pillDown,
     };
   }
-  const WIDGET_PRESETS = {
+  const WIDGET_PRESETS = deepFreeze({
     compact: {
       label: 'Компактный',
       // clickThrough задаётся явно в каждом пресете: после «Призрака»
@@ -779,7 +861,7 @@
         widgetGoalShow: true,
       },
     },
-  };
+  });
   const PRESET_KEYS = [
     'widgetScale',
     'widgetOpacity',

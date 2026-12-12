@@ -24,8 +24,17 @@
   function isNum(v) {
     return typeof v === 'number' && Number.isFinite(v);
   }
-  function numOrNull(v) {
-    return isNum(v) ? v : null;
+  // ПBA-230: тоталы API — целые неотрицательные счётчики; отрицательное/
+  // дробное/не-число = битые данные, честный null («—»), не цифра.
+  function countOrNull(v) {
+    return isNum(v) && v >= 0 && Number.isInteger(v) ? v : null;
+  }
+  function deepFreeze(v) {
+    if (v && typeof v === 'object') {
+      for (const k of Object.keys(v)) deepFreeze(v[k]);
+      Object.freeze(v);
+    }
+    return v;
   }
 
   // type: count — тотал, пилюля = прирост за сессию;
@@ -171,7 +180,7 @@
       round: true,
     },
   ];
-  const BY_KEY = {};
+  const BY_KEY = Object.create(null); // ПBA-230: 'toString'/'__proto__' не колонки
   for (const c of COLUMNS) BY_KEY[c.key] = c;
   const DEFAULT_COLUMNS = COLUMNS.filter((c) => c.def).map((c) => c.key);
 
@@ -212,16 +221,16 @@
     'battleTime',
   ];
   function honestTotals(s) {
-    const src = s || {};
-    const battles = isNum(src.battles) ? src.battles : 0;
-    const detailMissing = battles > 0 && !(isNum(src.xp) && src.xp > 0);
+    const src = s && typeof s === 'object' ? s : {};
+    const battles = countOrNull(src.battles) || 0;
+    const detailMissing = battles > 0 && !(countOrNull(src.xp) > 0);
     const out = {
       battles,
-      wins: isNum(src.wins) ? src.wins : null,
-      damage: detailMissing ? null : numOrNull(src.damage),
+      wins: countOrNull(src.wins),
+      damage: detailMissing ? null : countOrNull(src.damage),
       detailMissing,
     };
-    for (const k of DETAIL_KEYS) out[k] = detailMissing ? null : numOrNull(src[k]);
+    for (const k of DETAIL_KEYS) out[k] = detailMissing ? null : countOrNull(src[k]);
     return out;
   }
 
@@ -229,54 +238,67 @@
     if (!ses || !path) return null;
     if (path.startsWith('stats.')) {
       const st = ses.stats || {};
-      return numOrNull(st[path.slice(6)]);
+      return countOrNull(st[path.slice(6)]);
     }
-    return numOrNull(ses[path]);
+    return countOrNull(ses[path]);
   }
 
-  // Значение колонки по тоталам; null = честное «—».
-  function columnValue(col, t) {
-    if (!col || !t) return null;
-    const b = t.battles;
+  // Значение колонки по тоталам; null = честное «—». ПBA-230:
+  // противоречивые тоталы (wins>battles, hits>shots, survived>battles,
+  // отрицательные) — null, а не 120%/150%/отрицательные смерти.
+  // raw — без округления (для дельт), columnValue округляет к показу.
+  function rawColumnValue(col, t) {
+    if (!col || !t || typeof t !== 'object') return null;
+    const b = countOrNull(t.battles);
     switch (col.type) {
       case 'mastery':
         return null; // знак рисует renderer иконкой
       case 'count':
-        return numOrNull(t[col.total]);
+        return countOrNull(t[col.total]);
       case 'avg': {
-        const total = numOrNull(t[col.total]);
+        const total = countOrNull(t[col.total]);
         if (total == null || !b) return null;
-        const v = total / b;
-        return col.round ? Math.round(v) : Math.round(v * 100) / 100;
+        return total / b;
       }
       case 'pct': {
-        const total = numOrNull(t[col.total]);
-        if (total == null || !b) return null;
-        return Math.round(((100 * total) / b) * 100) / 100;
+        const total = countOrNull(t[col.total]);
+        if (total == null || !b || total > b) return null;
+        return (100 * total) / b;
       }
       case 'accuracy': {
-        if (!isNum(t.shots) || t.shots <= 0 || !isNum(t.hits)) return null;
-        return Math.round(((100 * t.hits) / t.shots) * 100) / 100;
+        const shots = countOrNull(t.shots);
+        const hits = countOrNull(t.hits);
+        if (!shots || hits == null || hits > shots) return null;
+        return (100 * hits) / shots;
       }
       case 'ratio': {
-        const n = numOrNull(t[col.num]);
-        const d = numOrNull(t[col.den]);
-        if (n == null || d == null || d <= 0) return null;
-        return Math.round((n / d) * 100) / 100;
+        const n = countOrNull(t[col.num]);
+        const d = countOrNull(t[col.den]);
+        if (n == null || !d) return null;
+        return n / d;
       }
       case 'deaths': {
-        if (!isNum(t.survived) || !b) return null;
-        return b - t.survived;
+        const survived = countOrNull(t.survived);
+        if (survived == null || !b || survived > b) return null;
+        return b - survived;
       }
       case 'kd': {
-        if (!isNum(t.frags) || !isNum(t.survived) || !b) return null;
-        const deaths = b - t.survived;
+        const frags = countOrNull(t.frags);
+        const survived = countOrNull(t.survived);
+        if (frags == null || survived == null || !b || survived > b) return null;
+        const deaths = b - survived;
         if (deaths <= 0) return null;
-        return Math.round((t.frags / deaths) * 100) / 100;
+        return frags / deaths;
       }
       default:
         return null;
     }
+  }
+  function columnValue(col, t) {
+    const v = rawColumnValue(col, t);
+    if (v == null) return null;
+    if (col.type === 'count' || col.type === 'deaths') return v;
+    return col.round ? Math.round(v) : Math.round(v * 100) / 100;
   }
 
   // Дельта колонки за сессию. ses — строка sessionTanks танка
@@ -286,7 +308,8 @@
   // сессии, база пересчитана из тоталов минус сессионный прирост —
   // сверяется с базой тестом на известных значениях.
   function columnDelta(col, t, ses) {
-    if (!col || !t || !ses || !isNum(ses.battles) || ses.battles <= 0) return null;
+    if (!col || !t || !ses || !countOrNull(ses.battles)) return null;
+    if (countOrNull(t.battles) == null) return null;
     const baseB = t.battles - ses.battles;
     if (baseB < 0) return null; // сессия больше карьеры — противоречие, не выдумываем
     const kind = col.kind || 'int';
@@ -294,39 +317,51 @@
     if (col.type === 'mastery') return null;
     if (col.type === 'count') {
       const d = sesVal(ses, col.ses);
-      if (d == null || d < 0) return null;
-      if (numOrNull(t[col.total]) == null && col.total !== 'battles') return null;
+      if (d == null) return null;
+      const total = countOrNull(t[col.total]);
+      // ПBA-230: прирост сессии не может превышать карьерный тотал.
+      if (total == null || d > total) return null;
       return done(d);
     }
     if (baseB <= 0) return null; // новый танк: базы средних до сессии не было
     if (col.type === 'deaths') {
       const sesSurvived = sesVal(ses, 'stats.survived');
-      if (sesSurvived == null || !isNum(t.survived)) return null;
-      return done(ses.battles - sesSurvived);
+      const survived = countOrNull(t.survived);
+      if (sesSurvived == null || survived == null) return null;
+      if (sesSurvived > ses.battles || survived > t.battles || sesSurvived > survived) return null;
+      const sesDeaths = ses.battles - sesSurvived;
+      if (sesDeaths > t.battles - survived) return null;
+      return done(sesDeaths);
     }
     // База тоталов на начало сессии.
     const base = { battles: baseB };
     const sub = (totalKey, sesPath) => {
-      const cur = numOrNull(t[totalKey]);
+      const cur = countOrNull(t[totalKey]);
       const d = sesVal(ses, sesPath);
-      if (cur == null || d == null || d < 0 || cur - d < 0) return false;
+      if (cur == null || d == null || cur - d < 0) return false;
       base[totalKey] = cur - d;
       return true;
     };
     if (col.type === 'avg' || col.type === 'pct') {
       if (!sub(col.total, col.ses)) return null;
+      // ПBA-230: сессионный под-счётчик не больше боёв сессии (11 побед / 10 боёв).
+      if (col.type === 'pct' && sesVal(ses, col.ses) > ses.battles) return null;
     } else if (col.type === 'accuracy') {
       if (!sub('shots', 'stats.shots') || !sub('hits', 'stats.hits')) return null;
       if (base.shots <= 0) return null;
+      if (sesVal(ses, 'stats.hits') > sesVal(ses, 'stats.shots')) return null;
     } else if (col.type === 'ratio') {
       if (!sub(col.num, col.sesNum) || !sub(col.den, col.sesDen)) return null;
       if (base[col.den] <= 0) return null;
     } else if (col.type === 'kd') {
       if (!sub('frags', 'stats.frags') || !sub('survived', 'stats.survived')) return null;
+      if (sesVal(ses, 'stats.survived') > ses.battles) return null;
       if (baseB - base.survived <= 0) return null;
     } else return null;
-    const cur = columnValue(col, t);
-    const before = columnValue(col, base);
+    // ПBA-230: дельта из сырых тоталов, округление только к показу
+    // (истинные +0,02 ср. урона не превращаются в пилюлю +1).
+    const cur = rawColumnValue(col, t);
+    const before = rawColumnValue(col, base);
     if (cur == null || before == null) return null;
     return done(Math.round((cur - before) * 100) / 100);
   }
@@ -340,6 +375,18 @@
     const a = Array.isArray(oldRows) ? oldRows : [];
     const b = Array.isArray(newRows) ? newRows : [];
     if (a.length !== b.length) return { structural: true, changed: [] };
+    // ПBA-230: null-строка / без id / дубль id — полный рендер, не crash
+    // и не патч не той строки.
+    const seen = new Set();
+    for (const rows of [a, b]) {
+      seen.clear();
+      for (const r of rows) {
+        if (!r || typeof r !== 'object' || r.id == null || seen.has(String(r.id))) {
+          return { structural: true, changed: [] };
+        }
+        seen.add(String(r.id));
+      }
+    }
     const changed = [];
     for (let i = 0; i < a.length; i++) {
       if (String(a[i].id) !== String(b[i].id)) return { structural: true, changed: [] };
@@ -355,13 +402,21 @@
   // адресуются надёжно.
   function shouldPreserveField(desc) {
     if (!desc?.id) return false;
-    const tag = String(desc.tag || '').toUpperCase();
+    const tag = String(desc.tag || '')
+      .trim()
+      .toUpperCase();
     if (tag === 'SELECT' || tag === 'TEXTAREA') return true;
     if (tag !== 'INPUT') return false;
-    const type = String(desc.type || 'text').toLowerCase();
+    const type = String(desc.type || 'text')
+      .trim()
+      .toLowerCase();
     return !['password', 'file', 'hidden', 'submit', 'button', 'image', 'reset'].includes(type);
   }
 
+  deepFreeze(COLUMNS);
+  deepFreeze(BY_KEY);
+  deepFreeze(DEFAULT_COLUMNS);
+  deepFreeze(DETAIL_KEYS);
   return {
     COLUMNS,
     BY_KEY,

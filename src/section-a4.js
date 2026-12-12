@@ -639,10 +639,14 @@ function accountCardData(input) {
   };
   const regular = count(c.regularBattles);
   const total = count(c.totalBattles);
-  // Явный regular=0 не подменяется total: винрейт рядом — обычный, а не
-  // суммарный с рейтинговыми/турнирными (AT10). Total — только если
-  // regular вообще нет.
-  const battles = regular != null ? regular : total;
+  // ПРЕЗ-230 (H17 vs AT10): строка называется «Боёв», а не «Обычных
+  // боёв». При regular>0 показываем regular — знаменатель винрейта/
+  // урона рядом (total с регулярным WR не смешиваем, суть AT10).
+  // При regular=0 и total>0 (игрок только в рейтинге/турнирах или
+  // regular не загрузился) «Боёв 0» — прямая ложь и пустая карточка:
+  // показываем total, а регулярные метрики ниже честно «—» (noRegular),
+  // смешивать не с чем. regular=0 и total нет/0 — честный 0 новичка.
+  const battles = regular != null && regular > 0 ? regular : total != null ? total : regular;
   const noRegular = regular === 0;
   const rows = [
     ['Боёв', battles],

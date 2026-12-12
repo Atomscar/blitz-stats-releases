@@ -543,7 +543,9 @@
     if (typeof text !== 'string') return null;
     try {
       return sanitizeJsonValue(JSON.parse(text), 0);
-    } catch (_e) {}
+    } catch (_e) {
+      /* битый JSON — честный null ниже, не выдумка */
+    }
     // Сканируем вне строк: скобки/запятые внутри строк не трогаем.
     let out = '';
     const stack = [];
@@ -580,7 +582,6 @@
       return null;
     }
   }
-
   return {
     bayesShrinkRate,
     glicko2,

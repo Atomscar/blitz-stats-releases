@@ -21,13 +21,28 @@ function isObj(v) {
 }
 function cleanText(v, max) {
   if (typeof v !== 'string') return '';
+  // ПAZ230 (AZ11): max валидируем — явный 0/NaN раньше через `max||80`
+  // давал 80 символов, отрицательный резал с конца. Дефолт 80 — только
+  // при undefined; битый max — честный 0.
+  const limit =
+    max === undefined
+      ? 80
+      : typeof max === 'number' && Number.isFinite(max) && max > 0
+        ? Math.floor(max)
+        : 0;
+  if (limit === 0) return '';
   let out = '';
   for (const ch of v) {
     const code = ch.codePointAt(0);
     // Bidi/zero-width (подделка ника на стриме), XML-невалидные
-    // U+FFFE/U+FFFF и одиночные суррогаты вырезаем.
+    // U+FFFE/U+FFFF и одиночные суррогаты вырезаем. ПAZ230 (AZ12):
+    // + невидимки/заполнители U+034F, U+115F/U+1160, U+17B4/U+17B5,
+    // U+2800 (braille blank), U+3164, U+FFA0 — невидимый суффикс ника.
     if (
-      /[\u00ad\u061c\u180e\u200b-\u200f\u202a-\u202e\u2060-\u2064\u2066-\u2069\ufeff\ufff9-\ufffb\ufffe\uffff\ud800-\udfff]/.test(
+      code === 0x034f ||
+      code === 0x17b4 ||
+      code === 0x17b5 ||
+      /[\u00ad\u061c\u115f\u1160\u180e\u200b-\u200f\u202a-\u202e\u2060-\u2064\u2066-\u2069\u2800\u3164\ufeff\uffa0\ufff9-\ufffb\ufffe\uffff\ud800-\udfff]/.test(
         ch,
       )
     )
@@ -36,7 +51,7 @@ function cleanText(v, max) {
   }
   // Режем по кодовым точкам, не по UTF-16 единицам: slice мог разрезать
   // суррогатную пару эмодзи в нике пополам.
-  return [...out.replace(/\s+/g, ' ').trim()].slice(0, max || 80).join('');
+  return [...out.replace(/\s+/g, ' ').trim()].slice(0, limit).join('');
 }
 function escXml(s) {
   return cleanText(s == null ? '' : String(s), 200)
@@ -47,10 +62,12 @@ function escXml(s) {
     .replace(/'/g, '&apos;');
 }
 function fmtInt(n) {
-  const v = nonNeg(n);
+  // ПAZ230 (AZ10): дробное — невозможное для целого счётчика:
+  // fmtInt(0.4) округлял в выдуманный «0» вместо «—».
+  const v = countOrNull(n);
   // AF12: абсурд не печатаем как факт и не как 1e+308.
   if (v == null || v > 1e12) return '—';
-  return String(Math.round(v)).replace(/\B(?=(\d{3})+(?!\d))/g, ' ');
+  return String(v).replace(/\B(?=(\d{3})+(?!\d))/g, ' ');
 }
 // AF12: разумные потолки боевых чисел; выше — невозможное, честный null.
 function capped(v, cap) {
@@ -111,17 +128,24 @@ function battleCardData(battle, opts) {
     tank: firstCleanText([b.tankName, b.tank], 40) || null,
     map: cleanText(b.map || '', 40) || null,
     mode: firstCleanText([b.mode, b.roomType], 40) || null,
-    damage: capped(b.damage, 50000),
+    // ПAZ230 (AZ10): боевые числа целые — дробные невозможны, null,
+    // а не округление (capped остаётся для средних в obs-overlay).
+    damage: cappedCount(b.damage, 50000),
     frags: cappedCount(b.frags, 20),
-    assisted: capped(b.assisted, 50000),
-    blocked: capped(b.blocked, 50000),
-    xp: capped(b.xp, 100000),
-    credits: capped(b.credits, 10000000),
+    assisted: cappedCount(b.assisted, 50000),
+    blocked: cappedCount(b.blocked, 50000),
+    xp: cappedCount(b.xp, 100000),
+    credits: cappedCount(b.credits, 10000000),
     survived: typeof b.survived === 'boolean' ? b.survived : null,
     // Знак — только целое 0..4 (2.5 печатал «undefined» в SVG).
     mastery: masteryRaw != null && masteryRaw <= 4 ? masteryRaw : null,
-    generatedAt: isoOrNull(o.generatedAt) || new Date().toISOString(),
+    // ПAZ230 (AZ13): битый generatedAt — честный null, не выдуманное
+    // «сейчас»; момент формирования ставит вызывающий явно.
+    generatedAt: isoOrNull(o.generatedAt),
   };
+  // ПAZ230 (AZ09): empty — только когда пусты ВСЕ показываемые поля,
+  // включая survived/map/mode (бой только с survived раньше считался
+  // «Боя пока нет», остаток ПAR5 по map/mode закрыт здесь же).
   if (
     data.damage == null &&
     data.frags == null &&
@@ -131,6 +155,9 @@ function battleCardData(battle, opts) {
     data.credits == null &&
     !(data.mastery >= 1) &&
     !data.tank &&
+    !data.map &&
+    !data.mode &&
+    data.survived == null &&
     win == null &&
     !draw
   ) {
@@ -175,7 +202,9 @@ function renderBattleCardSvg(data) {
     '" font-size="26" fill="#9aa7b5">Карточка боя' +
     (cleanText(d.nickname, 40) ? ' · ' + escXml(cleanText(d.nickname, 40)) : '') +
     '</text>';
-  if (d.empty) {
+  // ПAZ230 (AZ14): empty строго boolean — строка 'false' из
+  // импорта/синка прятала реальные данные за «Боя пока нет».
+  if (d.empty === true) {
     return (
       head +
       '<text x="64" y="330" font-family="' +
@@ -191,20 +220,43 @@ function renderBattleCardSvg(data) {
     .map((v) => cleanText(v, 40))
     .filter(Boolean)
     .join(' · ');
-  const resultText = cleanText(d.result, 40) || 'Бой';
+  // ПAZ230 (AZ15): текст результата выводим из win/draw, а не доверяем
+  // строке result — {result:'Победа',win:false} печатал «Победа»
+  // красным акцентом поражения. Конфликт/неизвестное — честный «Бой».
+  const resultText =
+    d.win === true ? 'Победа' : d.win === false ? 'Поражение' : d.draw === true ? 'Ничья' : 'Бой';
   // AF13: длинная строка сжимается textLength'ом в ширину карточки,
-  // а не уезжает за правый край.
+  // а не уезжает за правый край. ПAZ230 (AZ16): ширина по классам
+  // глифов — CJK/emoji ~1.0em, оценка 0.55 недооценивала вдвое и
+  // строка уезжала за край без textLength.
+  const glyphEm = (ch) => {
+    const c = ch.codePointAt(0);
+    if (c >= 0x0300 && c <= 0x036f) return 0; // combining marks
+    if (
+      (c >= 0x1100 && c <= 0x115f) ||
+      (c >= 0x2e80 && c <= 0xa4cf) ||
+      (c >= 0xac00 && c <= 0xd7a3) ||
+      (c >= 0xf900 && c <= 0xfaff) ||
+      (c >= 0xfe30 && c <= 0xfe4f) ||
+      (c >= 0xff00 && c <= 0xff60) ||
+      (c >= 0xffe0 && c <= 0xffe6) ||
+      (c >= 0x1f300 && c <= 0x1faff) ||
+      (c >= 0x20000 && c <= 0x3fffd)
+    )
+      return 1;
+    return 0.55;
+  };
   const fitAttrs = (text, fontSize, maxWidth) =>
-    [...String(text)].length * fontSize * 0.55 > maxWidth
+    [...String(text)].reduce((sum, ch) => sum + glyphEm(ch), 0) * fontSize > maxWidth
       ? ' textLength="' + maxWidth + '" lengthAdjust="spacingAndGlyphs"'
       : '';
   // ПAR230: render применяет те же потолки, что battleCardData, даже
   // если данные пришли в обход неё.
   const stats = [
-    ['Урон', fmtInt(capped(d.damage, 50000))],
+    ['Урон', fmtInt(cappedCount(d.damage, 50000))],
     ['Фраги', fmtInt(cappedCount(d.frags, 20))],
-    ['Ассист', fmtInt(capped(d.assisted, 50000))],
-    ['Блок', fmtInt(capped(d.blocked, 50000))],
+    ['Ассист', fmtInt(cappedCount(d.assisted, 50000))],
+    ['Блок', fmtInt(cappedCount(d.blocked, 50000))],
   ];
   let blocks = '';
   stats.forEach((st, i) => {
@@ -229,9 +281,9 @@ function renderBattleCardSvg(data) {
       '</text>';
   });
   const extra = [];
-  if (capped(d.xp, 100000) != null) extra.push('Опыт: ' + fmtInt(capped(d.xp, 100000)));
-  if (capped(d.credits, 10000000) != null)
-    extra.push('Кредиты: ' + fmtInt(capped(d.credits, 10000000)));
+  if (cappedCount(d.xp, 100000) != null) extra.push('Опыт: ' + fmtInt(cappedCount(d.xp, 100000)));
+  if (cappedCount(d.credits, 10000000) != null)
+    extra.push('Кредиты: ' + fmtInt(cappedCount(d.credits, 10000000)));
   if (typeof d.survived === 'boolean') extra.push(d.survived ? 'Выжил' : 'Погиб в бою');
   if (Number.isInteger(d.mastery) && d.mastery >= 1 && d.mastery <= 4) {
     extra.push('Знак классности: ' + ['—', 'III', 'II', 'I', 'Мастер'][d.mastery]);

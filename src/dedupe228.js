@@ -21,22 +21,16 @@ const GUARD = 'dedupeMigrated228';
 // Мёртвые ключи дублей: удаляются, иначе воскресают через импорт.
 const DEAD_KEYS = ['widgetHoverDimLevel', 'popupPreset'];
 
-function migrateDedupe(settings) {
-  const s = settings && typeof settings === 'object' && !Array.isArray(settings) ? settings : {};
-  // ПДЕДУП230: guard мог приехать строкой 'true'/1 из импорта/синка —
-  // это выполненная миграция, а не повод повторить её и сбросить
-  // widgetOpacity 0.8 -> 0 (урок 2.2.6: миграции только одноразовые).
-  const guardDone = s[GUARD] === true || s[GUARD] === 'true' || s[GUARD] === 1;
-  if (guardDone) {
-    // Настройки не трогаем; чистим только мёртвые ключи, если импорт
-    // их вернул уже после миграции.
-    if (!DEAD_KEYS.some((k) => k in s)) return { migrated: false, settings: s };
-    const cleaned = { ...s };
-    for (const k of DEAD_KEYS) delete cleaned[k];
-    cleaned[GUARD] = true;
-    return { migrated: true, settings: cleaned };
-  }
-  const out = { ...s };
+// ПAZ230 (AZ17): единый migrationDone — guard мог приехать из
+// импорта/синка как true/1/'true'/'TRUE'/'1' (регистр/пробелы не
+// важны); всё это выполненная миграция, а не повод повторить её и
+// сбросить widgetOpacity 0.8 -> 0 (урок 2.2.6: только одноразовые).
+function migrationDone(v) {
+  if (v === true || v === 1) return true;
+  return typeof v === 'string' && ['true', '1'].includes(v.trim().toLowerCase());
+}
+const hasOwn = (o, k) => Object.hasOwn(o, k);
+function foldDuplicates(out) {
   for (const k of DEAD_KEYS) delete out[k];
   out.widgetHoverDim = false;
   if (typeof out.widgetBg === 'string' && out.widgetBg.trim().toLowerCase() === 'transparent') {
@@ -44,7 +38,25 @@ function migrateDedupe(settings) {
     out.widgetOpacity = 0;
   }
   out[GUARD] = true;
-  return { migrated: true, settings: out };
+  return out;
+}
+
+function migrateDedupe(settings) {
+  const s = settings && typeof settings === 'object' && !Array.isArray(settings) ? settings : {};
+  if (migrationDone(s[GUARD])) {
+    // ПAZ230 (AZ18/AZ19): импорт после миграции мог воскресить дубли
+    // (мёртвые ключи и/или widgetHoverDim) — сворачиваем их так же, как
+    // миграция, включая transparent -> dark+0. Но только собственные
+    // ключи: унаследованные из прототипа — не миграция (AZ19), а
+    // transparent сам по себе при выполненном guard — осознанный выбор
+    // непрозрачности, его не сбрасываем (защита AZP4/AZ17).
+    const resurrected =
+      DEAD_KEYS.some((k) => hasOwn(s, k)) ||
+      (hasOwn(s, 'widgetHoverDim') && s.widgetHoverDim !== false);
+    if (!resurrected) return { migrated: false, settings: s };
+    return { migrated: true, settings: foldDuplicates({ ...s }) };
+  }
+  return { migrated: true, settings: foldDuplicates({ ...s }) };
 }
 
 // Яркость плашки после ПЧ: приглушения нет, всегда полная — даже если

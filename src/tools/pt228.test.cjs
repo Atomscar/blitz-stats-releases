@@ -119,14 +119,16 @@ test('ПТ-1: дельты сверены с базой начала сесси�
   assert.equal(delta('losses').invert, true);
   assert.equal(delta('winrate').v, 1.11);
   assert.equal(delta('winrate').kind, 'pct');
-  assert.equal(delta('avgDamage').v, 22);
+  // Финализация 2.3.0: дельта среднего урона с точностью до сотых, как
+  // winrate/accuracy выше: 1800 - 160000/90 = 22,22 (раньше округлялась до 22).
+  assert.equal(delta('avgDamage').v, 22.22);
   assert.equal(delta('damage').v, 20000);
   assert.equal(delta('avgDamageReceived').invert, true);
   assert.equal(delta('damageRatio').v, 0.05);
   assert.equal(delta('accuracy').v, 0.29);
   assert.equal(delta('survival').v, 1.67);
   assert.equal(delta('winSurvival').v, 1.67);
-  assert.equal(delta('avgXp').v, 11);
+  assert.equal(delta('avgXp').v, 11.11); // та же точность до сотых: 700 - 62000/90
   assert.equal(delta('xp').v, 8000);
   assert.equal(delta('fragsPerBattle').v, 0.04);
   assert.equal(delta('frags').v, 15);
@@ -136,7 +138,7 @@ test('ПТ-1: дельты сверены с базой начала сесси�
   assert.equal(delta('spottedPerBattle').v, 0.02);
   assert.equal(delta('spotted').v, 14);
   assert.equal(delta('capturePerBattle').v, 0.01);
-  assert.equal(delta('avgBattleTime').v, 2);
+  assert.equal(delta('avgBattleTime').v, 2.22); // точность до сотых, как выше
   assert.equal(delta('mastery'), null);
 });
 

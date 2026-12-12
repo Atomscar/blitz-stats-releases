@@ -8,10 +8,10 @@
   var MAX_PX = 4,
     MAX_PY = 3; /* px, параллакс иконки танка */
 
-  var fine = false;
+  var fineMq = null;
   var reducedMq = null;
   try {
-    fine = window.matchMedia('(hover: hover) and (pointer: fine)').matches;
+    fineMq = window.matchMedia('(hover: hover) and (pointer: fine)');
     reducedMq = window.matchMedia('(prefers-reduced-motion: reduce)');
   } catch (_e) {
     /* matchMedia недоступен — эффекты выключены */
@@ -19,8 +19,12 @@
   // 2.2.9: reduced-motion — живьём, не снимок при загрузке: включили
   // после старта (ОС/эмуляция дыма) — tilt сразу гаснет и сбрасывается,
   // элементы перестают двигаться под курсором.
+  // ПАW7-230: pointer:fine тоже живьём — мышь/дock после старта включают эффекты.
   function isEnabled() {
-    return fine && !(reducedMq && reducedMq.matches);
+    return !!(fineMq && fineMq.matches) && !(reducedMq && reducedMq.matches);
+  }
+  function clamp05(v) {
+    return Math.max(-0.5, Math.min(0.5, v));
   }
 
   var lastTilt = null,
@@ -32,6 +36,9 @@
     if (!el) return;
     el.style.setProperty('--rx', '0deg');
     el.style.setProperty('--ry', '0deg');
+    // ПАW7-230: glow тоже в центр, не остаётся в старом месте.
+    el.style.setProperty('--gx', '50%');
+    el.style.setProperty('--gy', '50%');
   }
   function resetRow(el) {
     if (!el) return;
@@ -47,9 +54,10 @@
     }
     if (t) {
       var r = t.getBoundingClientRect();
-      if (r.width > 0 && r.height > 0) {
-        var nx = (e.clientX - r.left) / r.width - 0.5; /* -0.5 .. 0.5 */
-        var ny = (e.clientY - r.top) / r.height - 0.5;
+      if (r.width > 0 && r.height > 0 && Number.isFinite(e.clientX) && Number.isFinite(e.clientY)) {
+        // ПАW7-230: кламп к rect и NaN-защита — tilt не больше MAX_TILT.
+        var nx = clamp05((e.clientX - r.left) / r.width - 0.5); /* -0.5 .. 0.5 */
+        var ny = clamp05((e.clientY - r.top) / r.height - 0.5);
         t.style.setProperty('--ry', (nx * 2 * MAX_TILT).toFixed(2) + 'deg');
         t.style.setProperty('--rx', (-ny * 2 * MAX_TILT).toFixed(2) + 'deg');
         t.style.setProperty('--gx', ((nx + 0.5) * 100).toFixed(1) + '%');
@@ -63,10 +71,10 @@
     }
     if (row) {
       var rr = row.getBoundingClientRect();
-      if (rr.width > 0) {
-        var px = ((e.clientX - rr.left) / rr.width - 0.5) * 2 * MAX_PX;
+      if (rr.width > 0 && Number.isFinite(e.clientX) && Number.isFinite(e.clientY)) {
+        var px = clamp05((e.clientX - rr.left) / rr.width - 0.5) * 2 * MAX_PX;
         var py = 0;
-        if (rr.height > 0) py = ((e.clientY - rr.top) / rr.height - 0.5) * 2 * MAX_PY;
+        if (rr.height > 0) py = clamp05((e.clientY - rr.top) / rr.height - 0.5) * 2 * MAX_PY;
         row.style.setProperty('--px', px.toFixed(1) + 'px');
         row.style.setProperty('--py', py.toFixed(1) + 'px');
       }
@@ -84,6 +92,11 @@
     });
   }
   function onLeave() {
+    // ПАW7-230: pending rAF отменяется — старый pointermove не
+    // воскрешает tilt после ухода курсора / включения reduced-motion.
+    pendingEvent = null;
+    if (rafId && typeof cancelAnimationFrame === 'function') cancelAnimationFrame(rafId);
+    rafId = 0;
     resetTilt(lastTilt);
     lastTilt = null;
     resetRow(lastRow);
@@ -103,6 +116,9 @@
     if (reducedMq && reducedMq.addEventListener) {
       reducedMq.addEventListener('change', onReducedChange);
     }
+    if (fineMq && fineMq.addEventListener) {
+      fineMq.addEventListener('change', onReducedChange);
+    }
   }
   init.done = false;
 
@@ -115,6 +131,9 @@
     document.removeEventListener('DOMContentLoaded', init);
     if (reducedMq && reducedMq.removeEventListener) {
       reducedMq.removeEventListener('change', onReducedChange);
+    }
+    if (fineMq && fineMq.removeEventListener) {
+      fineMq.removeEventListener('change', onReducedChange);
     }
     if (rafId && typeof cancelAnimationFrame === 'function') cancelAnimationFrame(rafId);
     rafId = 0;

@@ -269,7 +269,9 @@
       if (typeof deps.save === 'function') {
         try {
           deps.save();
-        } catch (_e) {}
+        } catch (_e) {
+          /* сохранение праздника best-effort: сбой записи не ломает показ */
+        }
       }
       return { ok: false, reason: 'reduced-motion' };
     }
@@ -310,7 +312,9 @@
             setTimeout(() => {
               try {
                 fire();
-              } catch (_e) {}
+              } catch (_e) {
+                /* отложенный показ best-effort */
+              }
             }, i * 180);
         });
       } else {
@@ -323,7 +327,9 @@
     if (typeof deps.save === 'function') {
       try {
         deps.save();
-      } catch (_e) {}
+      } catch (_e) {
+        /* сохранение праздника best-effort: сбой записи не ломает показ */
+      }
     }
     if (Array.isArray(deps.calls))
       deps.calls.push({
@@ -334,7 +340,9 @@
     if (typeof window !== 'undefined' && window.dispatchEvent) {
       try {
         window.dispatchEvent(new CustomEvent('blitz-celebrate', { detail: detail }));
-      } catch (_e) {}
+      } catch (_e) {
+        /* событие праздника best-effort: нет слушателя — не ошибка */
+      }
     }
     return { ok: true, reason: 'fired' };
   }

@@ -184,11 +184,27 @@ function applyCareerFloor(career, opts) {
   // (живые rated ниже пола). Производные — из итоговых значений.
   const liveRated = liveNum('ratedBattles') || 0;
   const floorRated = floorNum('ratedBattles') || 0;
-  if (floorRated > liveRated) {
+  // ПРЕЗ-230 (AG-C05 vs unit C4): равные бои, но победы/поражения/урон
+  // пола ВЫШЕ живых — живые счётчики регрессировали при том же числе
+  // боёв (wins внутри сезона не убывают: 90→10 при 100 боях — глюк
+  // API или новый сезон, догнавший пол по боям). Философия модуля —
+  // счётчики только растут (для regular пол побеждает всегда);
+  // оставлять живое при равном battles значило: карьера показывает
+  // 10, пол навсегда держит 90 и воскрешает их при следующем сбросе.
+  // Поэтому группа целиком с пола и в этом случае. Равные бои и живые
+  // счётчики не ниже пола — живой сезон, rated остаётся живым.
+  // Триггер — именно победы: поражения при росте побед закономерно
+  // падают (равные бои), это коррекция вверх, а не регрессия.
+  const floorRatedWins = floorNum('ratedWins');
+  const liveRatedWins = liveNum('ratedWins');
+  const ratedRegressed =
+    floorRated === liveRated &&
+    floorRated > 0 &&
+    floorRatedWins != null &&
+    (liveRatedWins == null || floorRatedWins > liveRatedWins);
+  if (floorRated > liveRated || ratedRegressed) {
     // Группа целиком с пола: нет побед/урона пола — null, а не цифры
     // живого нового сезона поверх старых боёв (смешанный сезон).
-    // Равные бои — живой сезон не сброшен: rated остаётся живым
-    // целиком (максимум по полям давал wins+losses>battles и null).
     c.ratedBattles = floorRated;
     const ratedField = (k) => {
       return floorNum(k);

@@ -6,5 +6,6 @@
   "maxMs": 30000,
   "maxStoreBytes": 262144,
   "seed": 20261212,
-  "snapshotEveryBattles": 10
+  "snapshotEveryBattles": 10,
+  "maxGuiResourcesGrowth": 50
 }

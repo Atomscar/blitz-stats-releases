@@ -74,7 +74,8 @@ function detectFromList(processNames) {
 function listProcessesWindows() {
   return new Promise((resolve) => {
     execFile(
-      'tasklist',
+      // ПБК3-230: абсолютный путь System32 — голое имя ищется по PATH/CWD (hijack).
+      (process.env.SystemRoot || 'C:\\Windows') + '\\System32\\tasklist.exe',
       ['/FO', 'CSV', '/NH'],
       // timeout: зависший tasklist не должен плодить процессы каждые 5 с;
       // maxBuffer: полный список процессов на загруженной машине.

@@ -39,7 +39,7 @@
 
 const fs = require('fs');
 const path = require('path');
-const { flipFuses, FuseVersion, FuseV1Options } = require('@electron/fuses');
+const { flipFuses, getCurrentFuseWire, FuseVersion, FuseV1Options } = require('@electron/fuses');
 
 const FUSES = {
   [FuseV1Options.RunAsNode]: false,
@@ -56,15 +56,41 @@ async function setFuses(exePath) {
     return { skipped: true, reason: 'no-exe' };
   }
   await flipFuses(exePath, { version: FuseVersion.V1, ...FUSES });
-  console.log('[fuses] OK:', exePath);
-  return { skipped: false, exe: exePath };
+  // ПБК7-230: read-back — flipFuses без проверки мог молча не применить
+  // (чужой exe, обрезанный файл); сверяем провод обратно и падаем громко,
+  // иначе CI зелёный, а RunAsNode/OnlyLoadAppFromAsar в релизе не те.
+  const wire = await getCurrentFuseWire(exePath);
+  const mismatches = [];
+  for (const [option, expected] of Object.entries(FUSES)) {
+    const actual = wire[option];
+    // FuseState: 0x31 '1' = enable, 0x30 '0' = disable (см. @electron/fuses).
+    const actualBool = actual === 0x31 ? true : actual === 0x30 ? false : null;
+    if (actualBool !== expected) mismatches.push(option + '=' + String(actual));
+  }
+  if (mismatches.length) {
+    throw new Error('[fuses] read-back не совпал: ' + mismatches.join(', '));
+  }
+  console.log('[fuses] OK (read-back подтверждён):', exePath);
+  return { skipped: false, exe: exePath, readBack: true };
 }
 
 // afterPack-хук electron-builder: context.appOutDir + имя exe из конфига.
+// AX11 (2.3.0): FAIL-HARD, как pack-asar-путь. afterPack вызывается
+// electron-builder'ом только когда exe уже собран, поэтому отсутствие
+// exe здесь — не «Linux-сборка», а переименованный/пропавший артефакт:
+// молчаливый skipped отправлял бы exe без fuse (RunAsNode и т.д.) при
+// зелёном логе. Ручной CLI-вызов setFuses() сохраняет мягкий skip.
 async function afterPack(context) {
   const dir = (context && context.appOutDir) || '';
   const exe = path.join(dir, 'Blitz Stats.exe');
-  return setFuses(exe);
+  if (!dir || !fs.existsSync(exe)) {
+    throw new Error('[fuses] afterPack: exe не найден, fuse не применены: ' + exe);
+  }
+  const res = await setFuses(exe);
+  if (res?.skipped) {
+    throw new Error('[fuses] afterPack: setFuses пропустил существующий exe: ' + exe);
+  }
+  return res;
 }
 
 if (require.main === module) {

@@ -556,34 +556,23 @@ function checksumOf(value) {
 // v2 использует нативный JSON.stringify. Старые файлы (checksum без
 // префикса v2:) проверяются прежним путём — verifyChecksum ниже.
 function checksumV2(copy) {
-  // AM19: BigInt не бросает, NaN != null, RegExp/Map/Set/Date/undefined/
-  // -0/Infinity различимы: такие значения уводят на stableStringify,
-  // обычные JSON-данные идут быстрым путём байт-в-байт как раньше.
-  let weird = false;
+  // ПРЕЗ-230: без replacer-функции. Replacer вызывался на каждый узел
+  // store и отключал быстрый путь JSON.stringify (U02: сериализация
+  // сохранения). Различение «weird» значений (NaN/-0/Date/Map/
+  // undefined) для checksum ФАЙЛА не нужно и вредно: на диск они всё
+  // равно пишутся трансформированными (NaN->null, Date->ISO), а
+  // verifyChecksum работает по распарсенному файлу — checksum обязана
+  // считаться от той же JSON-формы, что ляжет на диск, иначе целый
+  // файл выглядел бы битым. Для обычных JSON-данных строка байт-в-байт
+  // та же, что с replacer: существующие v2-файлы проверяются как раньше.
+  // Цикл/BigInt: JSON.stringify бросает — канонический stableStringify.
   let json = null;
   try {
-    json = JSON.stringify(copy, function (key, value) {
-      const orig = this[key];
-      if (
-        orig === undefined ||
-        typeof orig === 'bigint' ||
-        typeof orig === 'function' ||
-        typeof orig === 'symbol' ||
-        (typeof orig === 'number' && (!Number.isFinite(orig) || Object.is(orig, -0))) ||
-        orig instanceof Date ||
-        orig instanceof RegExp ||
-        orig instanceof Map ||
-        orig instanceof Set
-      ) {
-        weird = true;
-        return null;
-      }
-      return value;
-    });
+    json = JSON.stringify(copy);
   } catch {
-    weird = true; // цикл и т.п. — канонический путь ниже
+    json = null;
   }
-  const text = weird || json == null ? stableStringify(copy) : json;
+  const text = json == null ? stableStringify(copy) : json;
   return 'v2:' + crypto.createHash('sha256').update(text, 'utf8').digest('hex');
 }
 function withChecksum(obj) {
@@ -591,6 +580,28 @@ function withChecksum(obj) {
   delete copy._checksum;
   copy._checksum = checksumV2(copy);
   return copy;
+}
+
+// ПРЕЗ-230: сериализация с checksum ОДНИМ проходом JSON.stringify.
+// Раньше main делал stringify внутри withChecksum + второй stringify
+// результата — двойная цена на каждое сохранение store. Здесь хэш
+// считается от компактного JSON без _checksum, а сам _checksum
+// вставляется последним ключом: verifyChecksum после JSON.parse
+// удаляет его и воспроизводит исходную строку байт-в-байт.
+function serializeWithChecksum(obj) {
+  const copy = Object.assign({}, obj);
+  delete copy._checksum;
+  let json = null;
+  try {
+    json = JSON.stringify(copy);
+  } catch {
+    json = null;
+  }
+  if (json == null || json[0] !== '{') return JSON.stringify(withChecksum(obj));
+  const checksum = 'v2:' + crypto.createHash('sha256').update(json, 'utf8').digest('hex');
+  return json === '{}'
+    ? '{"_checksum":"' + checksum + '"}'
+    : json.slice(0, -1) + ',"_checksum":"' + checksum + '"}';
 }
 
 function verifyChecksum(obj) {
@@ -722,6 +733,7 @@ module.exports = {
   stableStringify,
   checksumOf,
   withChecksum,
+  serializeWithChecksum,
   verifyChecksum,
   CRASH_DUMP_MAX_BYTES,
   crashUploadDecision,

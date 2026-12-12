@@ -43,6 +43,13 @@
     }
     return null;
   }
+  // ПBC4-230: проценты модификаторов ограничены в модуле, а не только
+  // атрибутом input: -150% давало HP -500, +1e9% — скорость 500 млн км/ч.
+  // Нижняя граница -90 (не -100): ноль/минус у HP и перезарядки невозможны.
+  function clampPct(v) {
+    const n = num(v);
+    return n == null ? 0 : Math.max(-90, Math.min(100, n));
+  }
   function specRow(specs, tankId) {
     const tanks = specs && (specs.tanks || specs);
     if (!tanks) return null;
@@ -54,8 +61,9 @@
     if (!Array.isArray(spec)) return null;
     const m = mods && typeof mods === 'object' ? mods : {};
     const rows = FIELDS.map((f) => {
-      const base = num(spec[f.idx]);
-      const pct = num(m[f.key]) || 0;
+      const rawBase = num(spec[f.idx]);
+      const base = rawBase != null && rawBase > 0 ? rawBase : null;
+      const pct = clampPct(m[f.key]);
       const value = base == null ? null : base * (1 + pct / 100);
       return {
         key: f.key,
@@ -72,7 +80,15 @@
     const dmg = rows.find((r) => r.key === 'damage');
     const rel = rows.find((r) => r.key === 'reload');
     const dpm = rows.find((r) => r.key === 'dpm');
-    if (dpm && dmg && rel && dmg.value && rel.value && spec[9] === 0 && (m.reload || m.damage)) {
+    if (
+      dpm &&
+      dmg &&
+      rel &&
+      dmg.value &&
+      rel.value &&
+      spec[9] === 0 &&
+      (rel.deltaPct || dmg.deltaPct)
+    ) {
       dpm.value = Math.round((dmg.value * 60) / rel.value);
       dpm.delta = dpm.base == null ? null : dpm.value - dpm.base;
       dpm.deltaPct = dpm.base ? Math.round(((dpm.value - dpm.base) / dpm.base) * 1000) / 10 : 0;
@@ -84,11 +100,14 @@
   }
   function modsFromPresets(keys, overrides) {
     const out = {};
+    // keys только массив: строка 'xrammerx'.includes('rammer') включала пресет.
+    const selected = Array.isArray(keys) ? keys : [];
+    const ov = overrides && typeof overrides === 'object' ? overrides : {};
     for (const mod of MODIFIERS) {
-      if (!(keys || []).includes(mod.key)) continue;
+      if (!selected.includes(mod.key)) continue;
       for (const [field, pct] of Object.entries(mod.effects)) {
-        const o = overrides && overrides[mod.key + ':' + field];
-        out[field] = (out[field] || 0) + (num(o) != null ? num(o) : pct);
+        const o = ov[mod.key + ':' + field];
+        out[field] = (out[field] || 0) + (num(o) != null ? clampPct(o) : pct);
       }
     }
     return out;
@@ -122,20 +141,23 @@
   }
   function armorScheme(profile, angleDeg) {
     // profile: {armorHull:{front,side,rear}, armorTurret:{...}}
-    if (!profile) return null;
+    if (!profile || typeof profile !== 'object') return null;
+    const angle = num(angleDeg);
     const part = (p) =>
-      p
+      p && typeof p === 'object'
         ? {
             front: effectiveArmor(p.front, angleDeg),
             side: effectiveArmor(p.side, angleDeg),
             rear: effectiveArmor(p.rear, angleDeg),
-            nominal: p,
+            // Копия, не общая ссылка: мутация результата вход не меняет.
+            nominal: Object.assign({}, p),
           }
         : null;
     return {
       hull: part(profile.armorHull),
       turret: part(profile.armorTurret),
-      angleDeg: num(angleDeg) || 0,
+      // Битый/невозможный угол — null («—»), не замаскированный 0.
+      angleDeg: angle == null || Math.abs(angle) >= 90 ? null : angle,
     };
   }
   // Ранги ТТХ среди танков того же уровня: ранг и перцентиль (лучше X%).
@@ -143,11 +165,17 @@
     const tanks = specs && (specs.tanks || specs);
     const me = specRow(specs, tankId);
     if (!tanks || !me) return null;
-    const tier = me[10];
-    const peers = Object.values(tanks).filter((r) => Array.isArray(r) && r[10] === tier);
+    // Уровень числовой: '10' и 10 — один уровень пиров.
+    const tier = num(me[10]);
+    const peers =
+      tier == null
+        ? [me]
+        : Object.values(tanks).filter((r) => Array.isArray(r) && num(r[10]) === tier);
     const rows = FIELDS.map((f) => {
-      const mine = num(me[f.idx]);
-      const vals = peers.map((r) => num(r[f.idx])).filter((v) => v != null);
+      const rawMine = num(me[f.idx]);
+      const mine = rawMine != null && rawMine > 0 ? rawMine : null;
+      // ТТХ строго положительные: отрицательная перезарядка пира не выигрывает.
+      const vals = peers.map((r) => num(r[f.idx])).filter((v) => v != null && v > 0);
       if (mine == null || !vals.length)
         return {
           key: f.key,
@@ -167,7 +195,8 @@
         value: mine,
         rank: better + 1,
         total: vals.length,
-        percentile: Math.round((worse / vals.length) * 100),
+        // Единственный танк уровня: «лучше 0%» — ложь, перцентиль неизвестен.
+        percentile: vals.length > 1 ? Math.round((worse / vals.length) * 100) : null,
       };
     });
     return {
@@ -188,7 +217,10 @@
     const rows = FIELDS.concat([
       { key: 'tier', label: 'Уровень', idx: 10, unit: '', better: null },
     ]).map((f) => {
-      const values = tanks.map((t) => (t.spec ? num(t.spec[f.idx]) : null));
+      const values = tanks.map((t) => {
+        const v = t.spec ? num(t.spec[f.idx]) : null;
+        return f.better && v != null && v <= 0 ? null : v;
+      });
       let best = [];
       if (f.better) {
         const known = values.filter((v) => v != null);
@@ -211,10 +243,24 @@
   function containerCalc(input) {
     const i = input || {};
     const price = num(i.price);
-    const count = Math.floor(num(i.count) || 0);
+    // Количество целое: 10.9 не режется молча до 10 — честный отказ (null).
+    const count = num(i.count);
     const chancePct = num(i.chancePct);
-    const guaranteedEvery = Math.floor(num(i.guaranteedEvery) || 0);
-    if (count <= 0 || chancePct == null || chancePct < 0 || chancePct > 100) return null;
+    const guaranteedRaw =
+      i.guaranteedEvery == null || i.guaranteedEvery === '' ? 0 : num(i.guaranteedEvery);
+    if (
+      count == null ||
+      !Number.isInteger(count) ||
+      count <= 0 ||
+      chancePct == null ||
+      chancePct < 0 ||
+      chancePct > 100 ||
+      guaranteedRaw == null ||
+      !Number.isInteger(guaranteedRaw) ||
+      guaranteedRaw < 0
+    )
+      return null;
+    const guaranteedEvery = guaranteedRaw;
     const p = chancePct / 100;
     const q = 1 - p;
     const guaranteed = guaranteedEvery > 0 ? Math.floor(count / guaranteedEvery) : 0;
@@ -248,11 +294,17 @@
       probAtLeastOne = p >= 1 ? 1 : 1 - q ** count;
     }
     const totalCost = price != null && price >= 0 ? price * count : null;
+    // Маленький шанс не округляется в 0%/0: если грубое округление даёт 0
+    // при ненулевом значении — 3 значащие цифры вместо нуля.
+    const roundKeep = (v, factor) => {
+      const r = Math.round(v * factor) / factor;
+      return r === 0 && v > 0 ? Number(v.toPrecision(3)) : r;
+    };
     return {
       count,
       chancePct,
-      expected: Math.round(expected * 1000) / 1000,
-      probAtLeastOnePct: Math.round(probAtLeastOne * 1000) / 10,
+      expected: roundKeep(expected, 1000),
+      probAtLeastOnePct: roundKeep(probAtLeastOne * 100, 10),
       guaranteed,
       totalCost,
       costPerExpected:

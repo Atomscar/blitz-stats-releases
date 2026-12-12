@@ -5,7 +5,7 @@
 <link rel="preload" href="../assets/fonts/inter-latin.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="preload" href="../assets/fonts/manrope-cyrillic-wght-normal.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="preload" href="../assets/fonts/onest-cyrillic-wght-normal.woff2" as="font" type="font/woff2" crossorigin>
-<link rel="icon" type="image/png" href="../assets/logo.png">
+<link rel="icon" type="image/png" href="../assets/icon.png">
 <link rel="preload" href="../assets/logo-3d.webp" as="image" fetchpriority="high">
 <link rel="preload" href="../assets/title-blitz-stats.png" as="image" fetchpriority="high">
 <link rel="stylesheet" href="fonts.css">
@@ -1148,6 +1148,7 @@ body[data-scheme="light"] .tabnav .btn.on,body[data-scheme="light"] .toggle butt
 <script src="section-p6.js" defer></script>
 <script src="section-p6-ui.js" defer></script><script src="section-a12-ui.js" defer></script>
   <script src="tank3d-model.js" defer></script>
+<script src="perf230.js"></script> <!-- ПАW1-230: без defer — коллектор LoAF стартует до основного скрипта -->
 <script>
 // ПКАТЧ230: пустой catch запрещён — проглоченные ошибки считаются
 // (window.__swallowedErrors), лог — первая и каждая сотая, только имя
@@ -1162,6 +1163,21 @@ function noteSwallowedError(err) {
   try { console.warn('[swallowed] count=' + window.__swallowedErrors + ' last=' + (name || 'unknown')); } catch (e) { noteSwallowedError(e); /* лог не роняет окно */ }
   __swallowedLogging = false;
 }
+// ПАW1-230 (п.150/152): perf230 подключён — коллектор открытия и LoAF
+// живёт весь сеанс окна, проверка Perf230.diagnosticsCheck показывается
+// во вкладке «Диагностика». web-vitals подключается, только если сборка
+// attribution реально загружена в окно (иначе честно ничего).
+let __perf230 = null;
+try {
+  if (typeof Perf230 !== 'undefined' && Perf230.createPerfCollector) {
+    __perf230 = Perf230.createPerfCollector();
+    Perf230.observeLoaf(window.PerformanceObserver, __perf230);
+    if (window.webVitalsAttribution) Perf230.wireWebVitals(window.webVitalsAttribution, __perf230);
+    const __perfRecordOpen = () => { try { __perf230.recordOpen(performance.now()); } catch (e) { noteSwallowedError(e); } };
+    if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', __perfRecordOpen, { once: true });
+    else __perfRecordOpen();
+  }
+} catch (e) { noteSwallowedError(e); __perf230 = null; }
 // Локальный журнал ошибок окна: непойманные ошибки и unhandledrejection
 // пишутся в error.log на ПК (через main). Никуда сами не отправляются.
 // Ошибки загрузки картинок сюда НЕ попадают: у них нет message.
@@ -1258,7 +1274,7 @@ function tankDirectoryOpts(selectedId) {
 // player-search results, comparison result, duo-search results.
 let cmpSearchResults = null, cmpResult = null, duoSearchResults = null;
 let medalFilterP6 = 'all'; // П6 №123
-function p6Ctx(){ return { fmt, pct, plural, esc: escHtml, deltaPillHtml, winrateColor, achImgUrl }; }
+function p6Ctx(){ return { fmt, pct, plural, esc: escHtml, deltaPillHtml, winrateColor, damageColor, achImgUrl }; }
 // 2.2.0: «я» в сравнении — всегда текущий аккаунт (смену убрали, как на сайте).
 let updateDismissedVersion = null; // 2.1.9: баннер обновления скрыт для этой версии (на эту сессию)
 let updateDownloadInFlight = false; // двойной клик/перерисовка не запускают вторую загрузку
@@ -1312,7 +1328,7 @@ function schemeSettingsFor(sc){
 // D-R1a Q14a: tank-specs.js (742 танка) грузится лениво — при первом
 // открытии «Техники» или карточки танка, а не до первой отрисовки.
 let tankSpecsPromise = null;
-function ensureTankSpecs(){ if (typeof window !== 'undefined' && window.TankSpecs) return Promise.resolve(true); if (tankSpecsPromise) return tankSpecsPromise; tankSpecsPromise = new Promise((res) => { try { const sc = document.createElement('script'); sc.src = 'tank-specs.js'; sc.onload = () => res(true); sc.onerror = () => res(false); document.head.appendChild(sc); } catch (e) { res(false); } }); return tankSpecsPromise; }
+function ensureTankSpecs(){ if (typeof window !== 'undefined' && window.TankSpecs) return Promise.resolve(true); if (tankSpecsPromise) return tankSpecsPromise; tankSpecsPromise = new Promise((res) => { try { const sc = document.createElement('script'); sc.src = 'tank-specs.js'; sc.onload = () => res(!!window.TankSpecs); sc.onerror = () => res(false); document.head.appendChild(sc); } catch (e) { res(false); } }); const p = tankSpecsPromise; p.then((ok) => { if (!ok && tankSpecsPromise === p) tankSpecsPromise = null; }); return p; }
 // D-R1a Q31: единая форма интервала автообновления везде — «раз в …»,
 // считается из refreshIntervalMs (S.settings.refreshIntervalLabel из
 // main не используется: его форма «каждые 5 секунд» расходилась с «1 минута» в селектах).
@@ -2255,7 +2271,7 @@ window.BlitzAnimFx = { vehFlipSnapshot: vehFlipSnapshot, vehFlipPlay: vehFlipPla
 let vehRequested = false;
 const NATION_NAMES = { ussr:'СССР', germany:'Германия', usa:'США', france:'Франция', uk:'Великобритания', china:'Китай', japan:'Япония', czech:'Чехия', sweden:'Швеция', poland:'Польша', italy:'Италия', european:'Европа', other:'Сборная' };
 const TYPE_NAMES = { heavyTank:'ТТ', mediumTank:'СТ', 'AT-SPG':'ПТ', lightTank:'ЛТ', SPG:'САУ' };
-const ROMAN = { 1:'I', 2:'II', 3:'III', 4:'IV', 5:'V', 6:'VI', 7:'VII', 8:'VIII', 9:'IX', 10:'X', 11:'XI' };
+const ROMAN = { 1:'I', 2:'II', 3:'III', 4:'IV', 5:'V', 6:'VI', 7:'VII', 8:'VIII', 9:'IX', 10:'X', 11:'XI', 12:'XII', 13:'XIII', 14:'XIV', 15:'XV' };
 const ACCENT_COLORS = { orange:'#ff7a1a', blue:'#4da3ff', green:'#2fbf71', purple:'#a78bfa', red:'#f87171' };
 const BGFX_VARIANTS = ['off','sparks','fire','smoke','snow','rain','aurora']; // buyer-audit229: кнопка «Аврора» была, варианта в списке не было — выбор молча сбрасывался
 const INTERVAL_OPTIONS = [5000,30000,60000,120000,300000,0];
@@ -2316,8 +2332,19 @@ function askDestructive(id, name) {
     const c = C.confirmation(id, name);
     const root = document.getElementById('pdConfirmRoot');
     root.innerHTML = '<div class="pd-backdrop" id="pdBackdrop"><div class="pd-dialog" id="pdConfirm" role="alertdialog" aria-modal="true" aria-labelledby="pdConfirmTitle" aria-describedby="pdConfirmLoss pdConfirmKept"><h2 id="pdConfirmTitle">' + escHtml(c.title) + '</h2><p class="pd-loss" id="pdConfirmLoss">' + escHtml(c.loss) + '</p><p class="pd-kept" id="pdConfirmKept">' + escHtml(c.kept) + '</p><div class="pd-actions"><button class="pd-cancel" id="pdConfirmCancel">' + escHtml(c.cancel) + '</button><button class="pd-ok" id="pdConfirmOk">' + escHtml(c.confirm) + '</button></div></div></div>';
-    const done = (ok) => { const r = pdGate.resolve(token, ok); root.innerHTML = ''; document.removeEventListener('keydown', onKey, true); syncModalInertExe(); resolve(!!(r.ok && r.approved)); };
-    const onKey = (e) => { if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); done(false); } };
+    const previousActive = document.activeElement; // ПBA-230: возврат фокуса вызывающему
+    const done = (ok) => { const r = pdGate.resolve(token, ok); root.innerHTML = ''; document.removeEventListener('keydown', onKey, true); syncModalInertExe(); if (previousActive && document.contains(previousActive) && previousActive.focus) previousActive.focus(); resolve(!!(r.ok && r.approved)); };
+    const onKey = (e) => {
+      if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); done(false); return; }
+      if (e.key === 'Tab') { // ПBA-230: ловушка Tab внутри alertdialog
+        const btns = [document.getElementById('pdConfirmCancel'), document.getElementById('pdConfirmOk')].filter(Boolean);
+        if (!btns.length) return;
+        e.preventDefault(); e.stopPropagation();
+        const i = btns.indexOf(document.activeElement);
+        const next = e.shiftKey ? btns[(i <= 0 ? btns.length : i) - 1] : btns[(i + 1) % btns.length];
+        next.focus();
+      }
+    };
     document.addEventListener('keydown', onKey, true);
     document.getElementById('pdConfirmCancel').onclick = () => done(false);
     document.getElementById('pdConfirmOk').onclick = () => done(true);
@@ -2880,7 +2907,7 @@ function fireCelebrationBursts(d){
     if (window.matchMedia && matchMedia('(prefers-reduced-motion: reduce)').matches) return;
     if (typeof window.confetti !== 'function') return;
     (d.bursts || [{ particleCount: 60, spread: 70, origin: { y: 0.6 } }]).forEach((b, i) => {
-      setTimeout(() => { try { const opts = { colors: d.colors || ['#ffb347', '#ff7a1a', '#ffd700', '#f5f8fc', '#e85d04'], disableForReducedMotion: true, zIndex: 1099 }; Object.keys(b).forEach((k) => { opts[k] = b[k]; }); window.confetti(opts); } catch (e) { noteSwallowedError(e);} }, i * 180);
+      setTimeout(() => { try { const opts = { colors: d.colors || ['#ffb347', '#ff7a1a', '#ffd700', '#f5f8fc', '#e85d04'], disableForReducedMotion: true, zIndex: 1099 }; /* ПАW4-230: whitelist ключей залпа — disableForReducedMotion/zIndex/цвета залп не перезаписывает */ if (b && typeof b === 'object') ['particleCount', 'angle', 'spread', 'startVelocity', 'decay', 'gravity', 'drift', 'ticks', 'origin', 'shapes', 'scalar', 'flat'].forEach((k) => { if (b[k] !== undefined) opts[k] = b[k]; }); window.confetti(opts); } catch (e) { noteSwallowedError(e);} }, i * 180);
     });
   } catch (e) { noteSwallowedError(e);}
 }
@@ -3035,9 +3062,17 @@ function vehBaseSig(state){
   return stateSig(c);
 }
 function vehRowHash(html){
-  let h = 5381;
-  for (let i = 0; i < html.length; i++) h = ((h << 5) + h + html.charCodeAt(i)) | 0;
-  return String(h);
+  // ПBA-230: два независимых 32-битных хэша + длина — коллизия одного
+  // djb2 ('<td>aa</td>' vs '<td>b@</td>') больше не прячет изменение строки.
+  const s = String(html == null ? '' : html);
+  let h1 = 5381;
+  let h2 = 2166136261;
+  for (let i = 0; i < s.length; i++) {
+    const c = s.charCodeAt(i);
+    h1 = ((h1 << 5) + h1 + c) | 0;
+    h2 = Math.imul(h2 ^ c, 16777619);
+  }
+  return s.length + ':' + (h1 >>> 0).toString(36) + ':' + (h2 >>> 0).toString(36);
 }
 function tryPatchVehiclesTick(sig){
   try {
@@ -3780,7 +3815,7 @@ function bindProgressExe(){
   if (bCoach) bCoach.onclick = async () => { bCoach.textContent = 'Думаю…'; try { await window.blitz.requestAiCoach(true); } catch (e) { noteSwallowedError(e);} load(); };
   const labSel=$('inLabTank'); if(labSel) labSel.onchange=()=>{labTankId=labSel.value;};
   document.querySelectorAll('[data-lab-mod]').forEach(c=>c.onchange=()=>{labMods=[...document.querySelectorAll('[data-lab-mod]:checked')].map(x=>x.dataset.labMod);}); document.querySelectorAll('[data-lab-mod-pct]').forEach(c=>c.oninput=()=>{labModOverrides[c.dataset.labModPct]=c.value;}); const bSub=$('btnSubCalc'); if(bSub) bSub.onclick=()=>{ const L=window.TankLab229; labSub={price:($('inSubPrice')||{}).value,days:($('inSubDays')||{}).value,battles:($('inSubBattles')||{}).value}; const r=L.subscriptionCalc({price:labSub.price,days:labSub.days,battlesPerDay:labSub.battles}); const box=$('labSubBox'); if(box) box.textContent=r?('Цена за день: '+fmt(r.perDay)+(r.perBattle!=null?' · за бой: '+fmt(r.perBattle):'')+'. '+r.note):'Введите цену и дни.'; };
-  const bLab=$('btnLabBuild'); if(bLab) bLab.onclick=async()=>{ const L=window.TankLab229; const box=$('labBox'); if(!L||!box) return; labTankId=($('inLabTank')||{}).value||labTankId; if(!labTankId){box.innerHTML='<div class="hint">Выберите танк.</div>';return;} await ensureTankSpecs(); const spec=window.TankSpecs&&window.TankSpecs.tanks?window.TankSpecs.tanks[String(labTankId)]:null; if(!spec){box.innerHTML='<div class="hint">Нет базовых ТТХ этого танка в таблице.</div>';return;} document.querySelectorAll('[data-lab-mod-pct]').forEach(c=>{labModOverrides[c.dataset.labModPct]=c.value;}); const build=L.applyBuild(spec,L.modsFromPresets(labMods, labModOverrides)); const ranks=L.specRanks(window.TankSpecs,Number(labTankId)); const rankBy={}; (ranks?ranks.rows:[]).forEach(r=>rankBy[r.key]=r); labBox=`<div class="veh-scroll" style="max-height:320px"><table class="trk"><thead><tr><th>Параметр</th><th>База</th><th>Сборка</th><th>Дельта</th><th>Ранг на уровне</th></tr></thead><tbody>${build.rows.map(r=>{const rk=rankBy[r.key];return `<tr><td>${escHtml(r.label)}</td><td>${r.base==null?'—':fmt(r.base)+escHtml(r.unit)}</td><td><b>${r.value==null?'—':fmt(r.value)+escHtml(r.unit)}</b></td><td>${r.delta==null||!r.delta?'—':(r.delta>0?'+':'')+fmt(r.delta)+' ('+(r.deltaPct>0?'+':'')+r.deltaPct+'%)'}</td><td>${rk&&rk.rank?rk.rank+' из '+rk.total+' · лучше '+rk.percentile+'%':'—'}</td></tr>`;}).join('')}</tbody></table></div><div class="hint" style="margin-top:6px">${escHtml(build.note)} ${ranks?escHtml(ranks.note):''}</div>`; box.innerHTML=labBox; };
+  const bLab=$('btnLabBuild'); if(bLab) bLab.onclick=async()=>{ const L=window.TankLab229; const box=$('labBox'); if(!L||!box) return; labTankId=($('inLabTank')||{}).value||labTankId; if(!labTankId){box.innerHTML='<div class="hint">Выберите танк.</div>';return;} await ensureTankSpecs(); const spec=window.TankSpecs&&window.TankSpecs.tanks?window.TankSpecs.tanks[String(labTankId)]:null; if(!spec){box.innerHTML='<div class="hint">Нет базовых ТТХ этого танка в таблице.</div>';return;} document.querySelectorAll('[data-lab-mod-pct]').forEach(c=>{labModOverrides[c.dataset.labModPct]=c.value;}); const build=L.applyBuild(spec,L.modsFromPresets(labMods, labModOverrides)); const ranks=L.specRanks(window.TankSpecs,Number(labTankId)); const rankBy={}; (ranks?ranks.rows:[]).forEach(r=>rankBy[r.key]=r); labBox=`<div class="veh-scroll" style="max-height:320px"><table class="trk"><thead><tr><th>Параметр</th><th>База</th><th>Сборка</th><th>Дельта</th><th>Ранг на уровне</th></tr></thead><tbody>${build.rows.map(r=>{const rk=rankBy[r.key];return `<tr><td>${escHtml(r.label)}</td><td>${r.base==null?'—':fmt(r.base)+escHtml(r.unit)}</td><td><b>${r.value==null?'—':fmt(r.value)+escHtml(r.unit)}</b></td><td>${r.delta==null||!r.delta?'—':(r.delta>0?'+':'')+fmt(r.delta)+' ('+(r.deltaPct>0?'+':'')+r.deltaPct+'%)'}</td><td>${rk&&rk.rank?rk.rank+' из '+rk.total+(rk.percentile!=null?' · лучше '+rk.percentile+'%':''):'—'}</td></tr>`;}).join('')}</tbody></table></div><div class="hint" style="margin-top:6px">${escHtml(build.note)} ${ranks?escHtml(ranks.note):''}</div>`; box.innerHTML=labBox; };
   const bArm=$('btnLabArmor'); if(bArm) bArm.onclick=()=>{ const L=window.TankLab229; labArmor=($('inLabArmor')||{}).value; labAngle=($('inLabAngle')||{}).value; labPen=($('inLabPen')||{}).value; const eff=L.effectiveArmor(labArmor,labAngle); const ch=L.penChance(labPen,eff,labAngle); const out=$('labArmorOut'); if(out) out.textContent=eff==null||!ch?'Введите броню, угол и пробитие.':('Приведённая броня '+fmt(eff)+' мм · шанс пробития '+ch.chancePct+'%'+(ch.ricochet?' (рикошет по модели)':'')+'. '+ch.note); };
   const bCmp8=$('btnLabCmp'); if(bCmp8) bCmp8.onclick=async()=>{ const L=window.TankLab229; const sel=$('inLabCmp'); const box=$('labCmpBox'); if(!L||!sel||!box) return; labCmpIds=[...sel.selectedOptions].map(o=>o.value).slice(0,8); if(labCmpIds.length<2){box.innerHTML='<div class="hint">Выберите от 2 до 8 танков (Ctrl+клик).</div>';return;} await ensureTankSpecs(); const names={}; (tankDirectory||[]).forEach(t=>names[t.tankId]=t.name); const cmp=L.compareMany(window.TankSpecs,labCmpIds.map(Number),names); labCmpBox=`<table class="trk cmp-table"><thead><tr><th></th>${cmp.tanks.map(t=>`<th>${escHtml(t.name)}</th>`).join('')}</tr></thead><tbody>${cmp.rows.map(r=>`<tr><td>${escHtml(r.label)}</td>${r.values.map((v,i)=>`<td class="${r.best.includes(i)?'cmp-best':''}">${v==null?'—':fmt(v)+escHtml(r.unit)}</td>`).join('')}</tr>`).join('')}</tbody></table><div class="hint" style="margin-top:6px">${escHtml(cmp.note)}</div>`; box.innerHTML=labCmpBox; };
   const bCont=$('btnContCalc'); if(bCont) bCont.onclick=()=>{ const L=window.TankLab229; labCont={price:($('inContPrice')||{}).value,count:($('inContCount')||{}).value,chance:($('inContChance')||{}).value,guaranteed:($('inContGuar')||{}).value}; const r=L.containerCalc({price:labCont.price,count:labCont.count,chancePct:labCont.chance,guaranteedEvery:labCont.guaranteed}); labContBox=r?('Ожидаемо предметов: '+r.expected+' · шанс хотя бы одного: '+r.probAtLeastOnePct+'%'+(r.guaranteed?' · гарантированных: '+r.guaranteed:'')+(r.totalCost!=null?' · всего: '+fmt(r.totalCost):'')+(r.costPerExpected!=null?' · цена за ожидаемый: '+fmt(r.costPerExpected):'')+'. '+r.note):'Введите количество и шанс 0–100%.'; const box=$('labContBox'); if(box) box.textContent=labContBox; };
@@ -3879,7 +3914,13 @@ function bindProgressExe(){
     if (!window.P1Features) { box.textContent = 'Викторина недоступна — модуль викторины не загрузился.'; return; }
     if (!S.topTanks || !S.topTanks.length) { box.textContent = 'Сначала загрузите топ танков — викторина играет по вашим танкам.'; return; }
     const r = window.P1Features.quizRound(S.topTanks.map(t => ({ tankId: t.tankId, name: t.name, tier: t.tier, type: t.type, damage: t.avgDamage, winrate: t.winrate })));
-    box.textContent = r && r.question ? r.question : 'Недостаточно данных для викторины.';
+    // AV01: рендерим options кнопками, ответ по клику (раньше handler
+    // ждал несуществующее поле и викторина была мёртвой).
+    if (!r || !r.available || !Array.isArray(r.options) || !r.options.length) { box.textContent = 'Недостаточно данных для викторины.'; return; }
+    const answer = r.options.find(o => String(o.tankId) === String(r.answerId));
+    const tierTxt = answer && answer.tier ? ' уровня ' + escHtml(answer.tier) : '';
+    box.innerHTML = 'Угадай танк' + tierTxt + ' из твоего топа: ' + r.options.map(o => '<button class="btn small" data-quiz-id="' + escHtml(o.tankId) + '">' + escHtml(o.name) + '</button>').join(' ');
+    box.querySelectorAll('[data-quiz-id]').forEach(btn => { btn.onclick = () => { box.textContent = String(btn.dataset.quizId) === String(r.answerId) ? 'Верно: ' + r.answerName + '!' : 'Мимо. Правильный ответ: ' + r.answerName + '.'; }; });
   };
   const bMix = $('btnMixerExe');
   if (bMix) bMix.onclick = () => {
@@ -4290,7 +4331,9 @@ function integrityHtml(d){
 // ---- Диагностика (2.2.6): постоянная самодиагностика + автоотчёты ----
 function diagnosticsHtml(){
   const d = S.diagnostics || {};
-  const checks = Array.isArray(d.checks) ? d.checks : [];
+  const checks = Array.isArray(d.checks) ? d.checks.slice() : [];
+  // ПАW1-230: локальная проверка скорости открытия (perf230) — в общий список.
+  try { if (__perf230 && typeof Perf230 !== 'undefined') checks.push(Perf230.diagnosticsCheck(__perf230.summary())); } catch (e) { noteSwallowedError(e); }
   const dot = (s) => s==='ok' ? '🟢' : s==='warn' ? '🟡' : s==='fail' ? '🔴' : '⚪';
   const rows = checks.length ? checks.map(c=>`<div style="display:flex;gap:8px;align-items:baseline;padding:6px 0;border-bottom:1px solid rgba(128,128,128,.25)"><span style="font-size:16px">${dot(c.status)}</span><div style="flex:1"><b>${escHtml(c.title||c.id)}</b><div class="hint" style="margin-top:2px">${escHtml(c.detail||'')}</div></div></div>`).join('') : '<div class="hint">Проверка ещё не выполнялась — нажмите «Проверить сейчас».</div>';
   const hist = (Array.isArray(d.history)?d.history:[]).map(h=>`<div class="hint">• ${new Date(h.ranAt).toLocaleString('ru-RU')} — ${h.worst==='ok'?'всё хорошо':h.worst==='warn'?'предупреждения':h.worst==='fail'?'есть проблемы':'неизвестно'}${(h.failed||[]).length?' ('+h.failed.map(escHtml).join(', ')+')':''}</div>`).join('');
@@ -5634,7 +5677,9 @@ function vehCellHtml(col, row, ses){
 function vehRowCellsHtml(row, view){
   const ses = view.sesById[Number(row.tankId || row.tank_id)] || null;
   return `<td>${tankCellHtml(row,'veh-ic')}</td>` + view.cols.map((k) => {
-    const col = Pt228.BY_KEY[k];
+    // ПBA-230: pt228.js не загрузился — строка рендерится по сырым полям,
+    // а не роняет всю вкладку «Техника».
+    const col = (typeof Pt228 !== 'undefined' && Pt228.BY_KEY[k]) ? Pt228.BY_KEY[k] : { key: k, label: k, type: 'count' };
     return `<td>${vehCellHtml(col, row, ses)}</td>`;
   }).join('');
 }
@@ -5674,7 +5719,7 @@ function vehiclesHtml(){
     </div>
     ${colsPicker}
     ${!filtered.length ? `<div class="hint" style="margin-top:10px">По выбранным фильтрам танков нет — измените фильтр.</div>` : `
-    <div class="veh-scroll"><table class="trk veh-table" id="vehTable" data-struct="${escHtml(view.structKey)}"><colgroup><col style="width:176px">${cols.map((k) => `<col style="width:${VEH_COL_WIDTH[k] || 160}px">`).join('')}</colgroup><thead><tr><th>Танк</th>${cols.map((k) => sortTh(Pt228.BY_KEY[k])).join('')}</tr></thead><tbody>
+    <div class="veh-scroll"><table class="trk veh-table" id="vehTable" data-struct="${escHtml(view.structKey)}"><colgroup><col style="width:176px">${cols.map((k) => `<col style="width:${VEH_COL_WIDTH[k] || 160}px">`).join('')}</colgroup><thead><tr><th>Танк</th>${cols.map((k) => sortTh((typeof Pt228 !== 'undefined' && Pt228.BY_KEY[k]) ? Pt228.BY_KEY[k] : { key: k, label: ({mastery:'Знак',battles:'Бои',wins:'Победы',winrate:'Винрейт',avgDamage:'Ср. урон',accuracy:'Точность',survival:'Выживаемость',avgXp:'Ср. опыт'})[k] || k })).join('')}</tr></thead><tbody>
       ${pageRows.map(r=>{ const cells = vehRowCellsHtml(r, view); return `<tr data-tid="${r.tankId||r.tank_id||''}" data-sig="${vehRowHash(cells)}">${cells}</tr>`; }).join('')}
     </tbody></table></div>${vehPagerHtml}`}
     ${detailHint}
@@ -5908,7 +5953,7 @@ async function openTank3d(tankId){
     if(p && p.hasData) { tank3dRender(p, row, id); modalOpenedExe(); }
   } catch(e) { noteSwallowedError(e); /* остаёмся на рендере без ТТХ */ }
 }
-function closeTank3d(){ tank3dOpenId = null; const root = document.getElementById('tank3dRoot'); if(root) root.innerHTML = ''; if(__modalFocusDone === 'tank3dRoot') __modalFocusDone = null; syncModalInertExe(); }
+function closeTank3d(){ tank3dOpenId = null; tank3dModel = null; /* ПАW5-230: модель и её _fit не живут после закрытия */ const root = document.getElementById('tank3dRoot'); if(root) root.innerHTML = ''; if(__modalFocusDone === 'tank3dRoot') __modalFocusDone = null; syncModalInertExe(); }
 window.__openTank3d = openTank3d;
 // ---- Export to PNG (2.2.0, как на сайте) ----
 // 2.1.10.2: акцент картинки экспорта следует выбранному цвету акцента.

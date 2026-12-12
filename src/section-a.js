@@ -38,109 +38,93 @@ function wilson(wins, battles) {
   return { low: Math.max(0, centre - half), high: Math.min(1, centre + half) };
 }
 
-// Свежая форма танка из потанковых снимков {date:{tankId:{b,w,d}}}:
+// Свежая форма танков из потанковых снимков {date:{tankId:{b,w,d}}}:
 // дельта между базой на начало окна (последний снимок танка на/до
 // cutoff — carry-forward, снимки теперь delta: день содержит только
 // изменившиеся танки) и самым поздним снимком танка.
-// ПСКАЛ3-230: даты сортируются ОДИН раз и строится индекс по танкам
-// (было: Object.keys().sort() 400 дат на каждый из 700 танков в
-// каждом getState). Индекс кэшируется по идентичности объекта
-// снимков + сигнатуре (число дат, последняя дата, записи/сумма боёв
-// последнего дня): recordTankSnapshots пишет только сегодняшний день,
-// prune/импорт заменяют объект целиком — кэш не врёт.
-const tankFormIndexCache = new WeakMap();
-function tankFormIndex(tankSnapshots) {
-  if (!tankSnapshots || typeof tankSnapshots !== 'object') return null;
+// ПРЕЗ-230 (U03): БЕЗ полного индекса и БЕЗ кэша с сигнатурой по всем
+// строкам. Прежняя сигнатура AO04 сканировала все 700×400 записей на
+// каждый getState (~100 мс на песочнице) — кэш стоил дороже расчёта.
+// Вместо этого обратный скан только нужного: от сегодня назад, пока
+// каждый запрошенный танк не найдёт базу на/до cutoff (обычно ~31
+// день окна, не 400). Правка снимка на месте видна сразу (AO04),
+// устареть нечему. Delta-дни малы — идём по записям дня, full-дни —
+// по запрошенным id, что дешевле в конкретный день.
+function recentTankForms(tankSnapshots, tankIds, todayStr, windowDays) {
+  const forms = new Map();
+  if (!tankSnapshots || typeof tankSnapshots !== 'object') return forms;
+  const ids = [...new Set(tankIds)];
+  if (!ids.length) return forms;
   const dates = Object.keys(tankSnapshots).filter(validDateStr).sort();
-  if (dates.length < 2) return null;
-  // AO04: сигнатура по ВСЕМ строкам (хеш id+b+w по всем датам):
-  // правка старого снимка на месте не должна отдавать устаревшую форму.
-  let hash = 2166136261;
-  const mix = (n) => {
-    hash ^= n & 0xffffffff;
-    hash = Math.imul(hash, 16777619);
-  };
-  for (const d of dates) {
-    const day = tankSnapshots[d];
-    if (!day || typeof day !== 'object') continue;
-    for (const id of Object.keys(day)) {
-      const row = day[id];
-      if (!row || typeof row !== 'object') continue;
-      for (let i = 0; i < id.length; i++) mix(id.charCodeAt(i));
-      mix(typeof row.b === 'number' ? row.b : -1);
-      mix(typeof row.w === 'number' ? row.w : -1);
-    }
-  }
-  const sig = dates.length + '|' + dates[0] + '|' + dates[dates.length - 1] + '|' + (hash >>> 0);
-  const hit = tankFormIndexCache.get(tankSnapshots);
-  if (hit && hit.sig === sig) return hit;
-  const byTank = new Map();
-  for (const d of dates) {
-    const day = tankSnapshots[d];
-    if (!day || typeof day !== 'object') continue;
-    for (const id of Object.keys(day)) {
-      const row = day[id];
-      if (!row || typeof row !== 'object') continue;
-      const b = strictCount(row.b);
-      const w = validWins(row.w, row.b);
-      if (b == null || w == null) continue;
-      let series = byTank.get(id);
-      if (!series) {
-        series = [];
-        byTank.set(id, series);
-      }
-      series.push({ date: d, b: b, w: w });
-    }
-  }
-  const index = { sig: sig, dates: dates, byTank: byTank };
-  tankFormIndexCache.set(tankSnapshots, index);
-  return index;
-}
-function recentTankFormFromIndex(index, tankId, todayStr, windowDays) {
-  if (!index) return null;
-  const id = normalizeId(tankId);
-  if (id == null) return null;
-  const dates = index.dates;
+  if (dates.length < 2) return forms;
   // Битый todayStr — честный null, не RangeError и не сдвиг окна.
   const today =
     todayStr == null ? dates[dates.length - 1] : validDateStr(todayStr) ? todayStr : null;
-  if (!today) return null;
+  if (!today) return forms;
   const win = strictInt(windowDays);
   const cutoff = new Date(
     Date.parse(today + 'T00:00:00Z') - (win != null && win > 0 ? win : 30) * 86400000,
   )
     .toISOString()
     .slice(0, 10);
-  const series = index.byTank.get(String(id));
-  if (!series || series.length < 2) return null;
-  // ПСКАЛ3-230: обратный скан — last и baseline у конца серии,
-  // не вся серия на каждый танк (700×400 на getState).
-  let first = null;
-  let last = null;
-  for (let i = series.length - 1; i >= 0; i--) {
-    const point = series[i];
-    if (point.date > today) continue;
-    if (!last) last = point;
-    if (point.date <= cutoff) {
-      first = point;
-      break;
+  const states = new Map();
+  const pending = new Set(ids);
+  for (const id of ids) states.set(id, { last: null, base: null, earliestAfter: null });
+  const visit = (id, row, date) => {
+    if (!row || typeof row !== 'object') return false;
+    const b = strictCount(row.b);
+    const w = validWins(row.w, row.b);
+    if (b == null || w == null) return false;
+    const st = states.get(id);
+    const point = { date: date, b: b, w: w };
+    if (!st.last) st.last = point;
+    if (date <= cutoff) {
+      st.base = point;
+      return true; // база найдена — танк закрыт
     }
-    first = point;
-  }
-  if (!first || !last || first.date === last.date) return null;
-  const battles = last.b - first.b;
-  const wins = last.w - first.w;
-  if (!(battles > 0) || wins < 0 || wins > battles) return null;
-  return {
-    battles: battles,
-    wins: wins,
-    winrate: (100 * wins) / battles,
-    from: first.date,
-    to: last.date,
+    st.earliestAfter = point;
+    return false;
   };
+  for (let di = dates.length - 1; di >= 0 && pending.size; di--) {
+    const date = dates[di];
+    if (date > today) continue;
+    const day = tankSnapshots[date];
+    if (!day || typeof day !== 'object') continue;
+    const done = [];
+    const dayKeys = Object.keys(day);
+    if (dayKeys.length < pending.size) {
+      for (const id of dayKeys) {
+        if (pending.has(id) && visit(id, day[id], date)) done.push(id);
+      }
+    } else {
+      for (const id of pending) {
+        if (visit(id, day[id], date)) done.push(id);
+      }
+    }
+    for (const id of done) pending.delete(id);
+  }
+  for (const id of ids) {
+    const st = states.get(id);
+    const first = st.base || st.earliestAfter;
+    const last = st.last;
+    if (!first || !last || first.date === last.date) continue;
+    const battles = last.b - first.b;
+    const wins = last.w - first.w;
+    if (!(battles > 0) || wins < 0 || wins > battles) continue;
+    forms.set(id, {
+      battles: battles,
+      wins: wins,
+      winrate: (100 * wins) / battles,
+      from: first.date,
+      to: last.date,
+    });
+  }
+  return forms;
 }
 function recentTankForm(tankSnapshots, tankId, todayStr, windowDays) {
-  return recentTankFormFromIndex(tankFormIndex(tankSnapshots), tankId, todayStr, windowDays);
+  const id = normalizeId(tankId);
+  if (id == null) return null;
+  return recentTankForms(tankSnapshots, [String(id)], todayStr, windowDays).get(String(id)) || null;
 }
 
 function forecastTopTanks(rows, opts) {
@@ -153,7 +137,7 @@ function forecastTopTanks(rows, opts) {
   const careerWr = careerPct != null ? careerPct / 100 : null;
   const out = [];
   const seenTanks = new Set();
-  const formIndex = tankFormIndex(opts.tankSnapshots); // ПСКАЛ3-230: один индекс на все танки
+  const eligible = [];
   (Array.isArray(rows) ? rows : []).forEach((t) => {
     if (!t || typeof t !== 'object') return;
     const tankId = normalizeId(t.tankId);
@@ -163,10 +147,20 @@ function forecastTopTanks(rows, opts) {
     const wins = validWins(t.wins, battles);
     if (wins == null) return;
     seenTanks.add(tankId);
+    eligible.push({ t: t, tankId: tankId, battles: battles, wins: wins });
+  });
+  // ПРЕЗ-230: один обратный скан окна на все eligible-танки.
+  const forms = recentTankForms(
+    opts.tankSnapshots,
+    eligible.map((e) => String(e.tankId)),
+    opts.todayStr,
+    30,
+  );
+  eligible.forEach(({ t, tankId, battles, wins }) => {
     const rawWr = wins / battles;
     const prior = careerWr != null ? careerWr : rawWr;
     const shrunk = (wins + prior * FORECAST_PRIOR_BATTLES) / (battles + FORECAST_PRIOR_BATTLES);
-    const recent = recentTankFormFromIndex(formIndex, tankId, opts.todayStr, 30);
+    const recent = forms.get(String(tankId)) || null;
     let forecast = shrunk;
     let basis = 'career-tank';
     if (recent && recent.battles >= 20) {

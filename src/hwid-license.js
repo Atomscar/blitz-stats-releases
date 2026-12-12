@@ -142,6 +142,13 @@ function buildLocalLicenseRecord({ key, fingerprint: fp, now } = {}) {
     else if (isHash(src[n])) components[n] = src[n].toLowerCase();
     else return null;
   }
+  // ПРЕЗ-230: diskAlt (хэши всех фиксированных дисков) сохраняется в
+  // привязке: добавление диска не ломает локальный match. Мусор в
+  // diskAlt — не повод ронять привязку, просто отбрасывается.
+  if (Array.isArray(src.diskAlt)) {
+    const alt = [...new Set(src.diskAlt.filter(isHash).map((h) => h.toLowerCase()))].slice(0, 8);
+    if (alt.length > 1) components.diskAlt = alt;
+  }
   const core = ['board', 'disk', 'uuid'].filter((n) => components[n]).length;
   if (core < 2) return null;
   const at = new Date(now || Date.now());

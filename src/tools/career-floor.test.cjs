@@ -291,9 +291,14 @@ test('ПМУТ230 C2/C6: винрейт 100% и нулевые счётчики 
   assert.equal(c.wins, 0);
 });
 
-test('ПМУТ230 C4: rated при равенстве боёв не подменяется полом', () => {
-  // Живой сезон не сброшен (ratedBattles равны) — ratedWins живой,
-  // пол с другими победами при том же числе боёв не применяется.
+test('ПМУТ230 C4: rated при равенстве боёв и регрессии счётчиков — группа с пола', () => {
+  // ПРЕЗ-230: прежняя семантика C4 («равные бои — живой rated») была
+  // неверна (конфликт с AG-C05). Победы внутри сезона не убывают:
+  // 90→10 при тех же 100 боях — регрессия живого API (или новый сезон,
+  // догнавший пол по боям), а не «живой сезон». Философия модуля —
+  // счётчики только растут; иначе карьера показывает 10, пол навсегда
+  // держит 90 и воскрешает их при следующем сбросе сезона. Группа
+  // берётся целиком с пола (не максимум по полям: wins+losses>battles).
   const live = {
     accountId: 1,
     regularBattles: 1000,
@@ -314,8 +319,15 @@ test('ПМУТ230 C4: rated при равенстве боёв не подмен
   };
   const r = CareerFloor.applyCareerFloor(live, { floor, accountId: 1 });
   assert.equal(r.career.ratedBattles, 100);
-  assert.equal(r.career.ratedWins, 10, 'равенство боёв — живой rated, не пол');
-  assert.equal(r.career.ratedDamageDealt, 100000);
+  assert.equal(r.career.ratedWins, 90, 'регрессия wins при равных боях — пол');
+  assert.equal(r.career.ratedLosses, 10, 'группа целиком, не Frankenstein');
+  assert.equal(r.career.ratedDamageDealt, 900000);
+  // Равные бои и живые счётчики не ниже пола — живой сезон не трогаем.
+  const alive = CareerFloor.applyCareerFloor(
+    { ...live, ratedWins: 90, ratedLosses: 10, ratedDamageDealt: 950000 },
+    { floor, accountId: 1 },
+  );
+  assert.equal(alive.career.ratedDamageDealt, 950000, 'живой сезон свежее пола');
 });
 
 test('ПФАЗ230: мусорный вход не эхоится NaN/Infinity наружу', () => {

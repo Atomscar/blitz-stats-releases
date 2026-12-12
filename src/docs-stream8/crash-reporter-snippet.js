@@ -14,7 +14,9 @@ function initCrashReporter(app) {
   app.on('render-process-gone', (_e, webContents, details) => {
     try {
       console.error('[crash] render-process-gone:', details.reason, 'exitCode:', details.exitCode);
-    } catch (_) {}
+    } catch (_) {
+      /* лог краша best-effort: сам обработчик падать не должен */
+    }
   });
 }
 module.exports = { initCrashReporter };

@@ -123,13 +123,15 @@
   // {faces, meta:{type,tier,barrelFrom,barrelTo,wheels}} или null.
   function buildModel(type, tier, opts) {
     var t = String(type || '');
-    if (!TYPES[t]) return null;
+    if (!Object.hasOwn(TYPES, t)) return null; // ПАW5-230: 'constructor'/'__proto__' — не класс танка
     var o = opts && typeof opts === 'object' ? opts : {};
     // ПРЕНД-C9: tier честный — вне 1..10 геометрия клампится, но meta
     // показывает исходный уровень и флаг, а не молчаливые 10.
     var tierRaw = Number(tier);
     var tierKnown = Number.isFinite(tierRaw) && tierRaw > 0;
-    var tr = Math.max(1, Math.min(10, tierKnown ? tierRaw : 8));
+    // ПАW5-230: уровень целочисленный; 8.5 округляется и помечается clamped.
+    var tierInt = tierKnown ? Math.round(tierRaw) : 8;
+    var tr = Math.max(1, Math.min(10, tierInt));
     var k = 0.88 + tr * 0.025; // ур.1 -> 0.905, ур.10 -> 1.13
     var isHT = t === 'heavyTank';
     var isLT = t === 'lightTank';
@@ -344,7 +346,7 @@
       faces: faces,
       meta: {
         type: t,
-        tier: tierKnown ? tierRaw : tr,
+        tier: tierKnown ? tierInt : tr,
         tierClamped: tierKnown && tierRaw !== tr,
         wheels: wheels,
         barrelFrom: barrelFrom,
@@ -363,33 +365,41 @@
     return [x1, y2, z2];
   }
   function shade(col, b) {
-    var f = Math.max(0.32, Math.min(1.18, b));
-    return (
-      'rgb(' +
-      Math.round(col[0] * f) +
-      ',' +
-      Math.round(col[1] * f) +
-      ',' +
-      Math.round(col[2] * f) +
-      ')'
-    );
+    var f = Number.isFinite(b) ? Math.max(0.32, Math.min(1.18, b)) : 1;
+    // ПАW5-230: каналы клампятся в 0..255.
+    var ch = (v) => (Number.isFinite(v) ? Math.max(0, Math.min(255, Math.round(v * f))) : 0);
+    return 'rgb(' + ch(col[0]) + ',' + ch(col[1]) + ',' + ch(col[2]) + ')';
   }
 
   function faceValid(fc) {
+    // ПАW5-230: col ровно [r,g,b], точка ровно [x,y,z] — иначе NaN в кадре.
     return (
       fc &&
       Array.isArray(fc.pts) &&
       fc.pts.length >= 3 &&
       Array.isArray(fc.col) &&
+      fc.col.length === 3 &&
       fc.col.every((v) => Number.isFinite(v)) &&
-      fc.pts.every((pt) => Array.isArray(pt) && pt.every((v) => Number.isFinite(v)))
+      fc.pts.every(
+        (pt) => Array.isArray(pt) && pt.length === 3 && pt.every((v) => Number.isFinite(v)),
+      )
     );
   }
   // ПРЕНД-C9: масштаб ФИКСИРОВАННЫЙ для модели+канваса — максимум
   // проекции по всем углам поворота, посчитанный один раз. Раньше
   // масштаб по bbox каждого кадра заставлял модель «дышать».
   function fitScale(model, faces, W, H, radX) {
-    var key = W + 'x' + H + ':' + radX.toFixed(3) + ':' + faces.length;
+    // ПАW5-230: ключ включает отпечаток геометрии — та же численность
+    // граней при других координатах не даёт stale-масштаб.
+    var hash = 0;
+    faces.forEach((fc) => {
+      fc.pts.forEach((pt) => {
+        for (var i = 0; i < 3; i++) {
+          hash = (Math.imul(hash, 31) + Math.round(pt[i] * 1000)) | 0;
+        }
+      });
+    });
+    var key = W + 'x' + H + ':' + radX.toFixed(3) + ':' + faces.length + ':' + hash;
     if (model._fit && model._fit.key === key) return model._fit;
     var cosX = Math.cos(radX);
     var sinX = Math.sin(radX);
@@ -426,7 +436,7 @@
   // Масштаб фиксированный (fitScale): модель не обрезается ни на
   // одном угле и не «дышит» при вращении.
   function drawModel(canvas, model, rotX, rotY) {
-    if (!canvas || !model?.faces?.length) return 0;
+    if (!canvas || !model || !Array.isArray(model.faces) || !model.faces.length) return 0; // ПАW5-230: faces не массив — 0, не бросок
     // ПAA6-230: rot=Infinity давал NaN-стены, засчитанные как
     // нарисованные; отрицательный canvas тоже рисовался.
     if (rotX != null && !(typeof rotX === 'number' && Number.isFinite(rotX))) return 0;
@@ -435,12 +445,17 @@
     var H = canvas.height == null ? 340 : canvas.height;
     if (!(typeof W === 'number' && Number.isFinite(W) && W > 0 && W <= 10000)) return 0;
     if (!(typeof H === 'number' && Number.isFinite(H) && H > 0 && H <= 10000)) return 0;
-    var ctx = canvas.getContext ? canvas.getContext('2d') : null;
+    var ctx = null;
+    try {
+      ctx = canvas.getContext ? canvas.getContext('2d') : null;
+    } catch (_e) {
+      return 0; // ПАW5-230: бросающий getContext не роняет pointermove
+    }
     if (!ctx) return 0;
     var radY = (((rotY || 0) + 58) * Math.PI) / 180;
     var radX = (((rotX || 0) + 4) * Math.PI) / 180;
     // ПРЕНД-C9: NaN/битая геометрия не рисуется и не считается нарисованной.
-    var faces = model.faces.filter(faceValid);
+    var faces = model.faces.filter(faceValid).slice(0, 20000); // ПАW5-230: кап граней
     if (!faces.length) return 0;
     var cosY = Math.cos(radY);
     var sinY = Math.sin(radY);

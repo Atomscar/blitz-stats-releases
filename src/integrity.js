@@ -2215,13 +2215,13 @@ function buildSwapScript(plan, opts) {
   // восстановится при запуске, применение можно повторить).
   lines.push('  if ($done.Count -gt 1) { [array]::Reverse($done) }');
   lines.push(
-    '  foreach ($d in $done) { try { if ($d.Existed) { Move-Item -Force -LiteralPath $d.Bak -Destination $d.To } else { Remove-Item -Force -LiteralPath $d.To -ErrorAction SilentlyContinue } } catch {} }',
+    '  foreach ($d in $done) { try { if ($d.Existed) { Move-Item -Force -LiteralPath $d.Bak -Destination $d.To } else { Remove-Item -Force -LiteralPath $d.To -ErrorAction SilentlyContinue } } catch { <# откат best-effort: исходная ошибка важнее #> } }',
   );
   if (stagingTrusted) {
     lines.push(
       '  try { Set-Content -LiteralPath ' +
         psQuote(path.join(o.stagingDir, 'repair-result.txt')) +
-        ' -Value $_.Exception.Message } catch {}',
+        ' -Value $_.Exception.Message } catch { <# запись результата best-effort #> }',
     );
   }
   lines.push('} finally {');

@@ -148,6 +148,7 @@
       "LICENSE",
       "changelog.json",
       "node_modules/discord-rpc/**/*",
+      "node_modules/register-scheme/**/*",
       "THIRD-PARTY-NOTICES.md",
       "node_modules/ws/**/*",
       "node_modules/whatwg-url/**/*",

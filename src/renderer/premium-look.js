@@ -60,11 +60,19 @@
       neutral: '#1a2430',
     },
   };
+  // ПАW6-230: палитра заморожена — внешняя мутация CB не меняет цвета глобально.
+  Object.freeze(CB.dark);
+  Object.freeze(CB.light);
+  Object.freeze(CB);
+  Object.freeze(OKABE);
   function cbColors(scheme) {
     return scheme === 'light' ? CB.light : CB.dark;
   }
   function colorblindOn(settings) {
-    return !!(settings && settings.colorblind);
+    // ПАW6-230: строка 'false' из хранилища — выключено, не true.
+    if (!settings) return false;
+    var v = settings.colorblind;
+    return v === true || v === 1 || v === 'true' || v === '1';
   }
 
   function luminance(hex) {
@@ -72,6 +80,9 @@
       .replace('#', '')
       .trim();
     // ПРЕНД-C8: короткий #rgb расширяется; невалидный hex — null, не NaN.
+    // ПАW6-230: #rgba / #RRGGBBAA — альфа отбрасывается, яркость по RGB.
+    if (/^[0-9a-fA-F]{4}$/.test(h)) h = h.slice(0, 3);
+    if (/^[0-9a-fA-F]{8}$/.test(h)) h = h.slice(0, 6);
     if (/^[0-9a-fA-F]{3}$/.test(h)) h = h[0] + h[0] + h[1] + h[1] + h[2] + h[2];
     if (!/^[0-9a-fA-F]{6}$/.test(h)) return null;
     var r = parseInt(h.slice(0, 2), 16) / 255;
@@ -98,10 +109,18 @@
   function cbBand(v, bands, low, scheme) {
     var c = cbColors(scheme);
     if (v == null || isNaN(v)) return c.neutral;
-    for (var i = 0; i < bands.length; i++) {
-      if (v >= bands[i][0]) return scheme === 'light' ? bands[i][2] : bands[i][1];
+    // ПАW6-230: bands/low могут быть null/битыми — нейтральный цвет, не бросок.
+    var list = Array.isArray(bands) ? bands : [];
+    for (var i = 0; i < list.length; i++) {
+      var b = list[i];
+      if (!Array.isArray(b) || typeof b[0] !== 'number' || !isFinite(b[0])) continue;
+      if (v >= b[0]) {
+        var col = scheme === 'light' ? b[2] : b[1];
+        return typeof col === 'string' && col ? col : c.neutral;
+      }
     }
-    return scheme === 'light' ? low[1] : low[0];
+    var lowCol = Array.isArray(low) ? (scheme === 'light' ? low[1] : low[0]) : null;
+    return typeof lowCol === 'string' && lowCol ? lowCol : c.neutral;
   }
   // Шкала винрейта/метрик в режиме для дальтоников.
   // high, win, mid, neutral (4-й порог — своя шкала у каждой метрики), loss.
@@ -120,6 +139,11 @@
       thresholds.slice(0, 4).some((t) => typeof t !== 'number' || !isFinite(t))
     )
       thresholds = [70, 60, 50, 40];
+    // ПАW6-230: пороги нормализуются по убыванию — [40,50,60,70] та же шкала.
+    thresholds = thresholds
+      .slice(0, 4)
+      .slice()
+      .sort((a, b) => b - a);
     var c = cbColors(scheme);
     var bands = [
       [thresholds[0], CB_BANDS[0][1], CB_BANDS[0][2]],
@@ -306,12 +330,27 @@
     'ключ сохранён',
     'ключ изменён',
   ];
+  // ПАW6-230: частичный успех и побочный эффект показываются пользователю.
+  var SIDE_EFFECT_MARKERS = [
+    'частично',
+    'потерян',
+    'потеряна',
+    'потеряно',
+    'предупрежден',
+    'однако',
+    'не всё',
+    'не все',
+  ];
   function isSilentSuccess(msg) {
     if (!msg || typeof msg !== 'string') return false;
     var m = msg.toLowerCase();
     for (var i = 0; i < ERROR_MARKERS.length; i++) {
       if (m.indexOf(ERROR_MARKERS[i]) !== -1) return false;
     }
+    for (var k = 0; k < SIDE_EFFECT_MARKERS.length; k++) {
+      if (m.indexOf(SIDE_EFFECT_MARKERS[k]) !== -1) return false;
+    }
+    if (/(^|[\s,;])но\s/.test(m)) return false; // «обновлено, но сессия сброшена»
     for (var j = 0; j < SUCCESS_MARKERS.length; j++) {
       if (m.indexOf(SUCCESS_MARKERS[j]) !== -1) return true;
     }
@@ -354,7 +393,7 @@
       // ПРЕНД-C8: сравнение по ключу элемента, а не по позиции —
       // вставка в начало не мигает всем. Без ключей — мультисет текстов:
       // неизменённые значения не мигают, мигает только новое/изменённое.
-      var prevByKey = {};
+      var prevByKey = Object.create(null);
       var prevTexts = [];
       prev.forEach((entry) => {
         if (entry && typeof entry === 'object') {
@@ -363,21 +402,27 @@
         } else prevTexts.push(entry);
       });
       for (var i = 0; i < nodes.length; i++) {
-        var key = valKey(nodes[i]);
-        var text = nodes[i].textContent;
-        var changed = false;
-        if (key && Object.hasOwn(prevByKey, key)) {
-          changed = prevByKey[key] !== text;
-        } else if (key && Object.keys(prevByKey).length && !prevTexts.length) {
-          changed = false; // новый элемент с ключом — не «изменившееся значение»
-        } else {
-          var idx = prevTexts.indexOf(text);
-          if (idx === -1) changed = true;
-          else prevTexts.splice(idx, 1);
-        }
-        if (changed) {
-          nodes[i].classList.add('delta-flash');
-          n++;
+        // ПАW6-230: один битый узел не блокирует подсветку остальных.
+        try {
+          var key = valKey(nodes[i]);
+          var text = nodes[i].textContent;
+          var changed = false;
+          if (key && Object.hasOwn(prevByKey, key)) {
+            changed = prevByKey[key] !== text;
+          } else if (key && Object.keys(prevByKey).length) {
+            // новый ключевой элемент не мигает, даже если prev смешанный
+            changed = false;
+          } else {
+            var idx = prevTexts.indexOf(text);
+            if (idx === -1) changed = true;
+            else prevTexts.splice(idx, 1);
+          }
+          if (changed) {
+            nodes[i].classList.add('delta-flash');
+            n++;
+          }
+        } catch (_e2) {
+          /* узел пропущен, остальные подсвечиваются */
         }
       }
     } catch (_e) {
@@ -399,19 +444,24 @@
       called = true;
       fn();
     }
+    // ПАW6-230: без VT / при reduced-motion ошибка fn пробрасывается,
+    // а не глотается — load() не падает по-тихому.
+    var hasVt = false;
+    var reduced = false;
     try {
-      if (typeof document === 'undefined' || !document.startViewTransition) {
-        run();
-        return false;
-      }
-      if (
+      hasVt = typeof document !== 'undefined' && !!document.startViewTransition;
+      reduced =
         typeof window !== 'undefined' &&
-        window.matchMedia &&
-        window.matchMedia('(prefers-reduced-motion: reduce)').matches
-      ) {
-        run();
-        return false;
-      }
+        !!window.matchMedia &&
+        window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    } catch (_e0) {
+      hasVt = false;
+    }
+    if (!hasVt || reduced) {
+      run();
+      return false;
+    }
+    try {
       // 2.1.11.3 (web) / 2.2.6 (exe): ready/finished без catch — при новой
       // анимации раньше окончания предыдущей AbortError «Transition was
       // skipped» падал как unhandled rejection в консоль (шум, не ломает
@@ -419,26 +469,22 @@
       var vt = document.startViewTransition(() => {
         run();
       });
-      if (vt && vt.ready)
-        vt.ready.catch((e) => {
-          if (typeof window !== 'undefined' && window.__swallowedErrors != null)
-            window.__swallowedErrors += 1;
-        });
-      if (vt && vt.finished)
-        vt.finished.catch((e) => {
-          if (typeof window !== 'undefined' && window.__swallowedErrors != null)
-            window.__swallowedErrors += 1;
-        });
+      // ПАW6-230: catch на всех трёх промисах VT, включая
+      // updateCallbackDone — иначе unhandled rejection.
+      ['ready', 'finished', 'updateCallbackDone'].forEach((name) => {
+        if (vt && vt[name] && typeof vt[name].catch === 'function')
+          vt[name].catch(() => {
+            if (typeof window !== 'undefined' && window.__swallowedErrors != null)
+              window.__swallowedErrors += 1;
+          });
+      });
       return true;
     } catch (_e) {
       if (!called) {
-        try {
-          run();
-        } catch (_e2) {
-          /* ошибка fn уже случилась один раз — не повторяем */
-        }
+        run(); // VT не стартовал — обычный вызов, ошибка fn видна
+        return false;
       }
-      return false;
+      throw _e; // fn уже бросала синхронно — не глотаем
     }
   }
 
@@ -479,10 +525,15 @@
     // ПРЕНД-C8: q любого типа не крашит; поиск также по id команды.
     // Мёртвое поле keys убрано: реальных хоткеев у команд нет, палитра
     // открывается Ctrl+K — выдумывать сочетания нельзя.
-    var query = String(q == null ? '' : q)
-      .toLowerCase()
-      .replace(/ё/g, 'е')
-      .trim();
+    var query = '';
+    try {
+      query = String(q == null ? '' : q)
+        .toLowerCase()
+        .replace(/ё/g, 'е')
+        .trim();
+    } catch (_e) {
+      query = ''; // ПАW6-230: бросающий toString у q — пустой запрос, не краш
+    }
     return COMMANDS.filter((c) => {
       if (c.needs === 'account' && !hasAccount) return false;
       if (!query) return true;

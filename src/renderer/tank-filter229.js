@@ -69,44 +69,66 @@
     const v = Number(m);
     return Number.isInteger(v) && MASTERY[v] ? Object.assign({ value: v }, MASTERY[v]) : null;
   }
+  // ПBC3-230: строгая цифра — null/''/true/'x' не числа (Number(null)=0 и
+  // Number(true)=1 выдумывали роль/уровень). Числовая строка из store — ок.
+  function strictNum(v) {
+    if (typeof v === 'number') return Number.isFinite(v) ? v : null;
+    if (typeof v === 'string' && v.trim() !== '') {
+      const n = Number(v);
+      return Number.isFinite(n) ? n : null;
+    }
+    return null;
+  }
+  function strictTier(v) {
+    const n = strictNum(v);
+    return Number.isInteger(n) && n >= 1 && n <= 15 ? n : null;
+  }
   // specs: строка tank-specs [hp, speed, view, alpha, pen, reload, dpm, ...]
   function roleOf(row, spec) {
-    const type = row && row.type;
-    const speed = Array.isArray(spec) ? Number(spec[1]) : NaN;
-    const alpha = Array.isArray(spec) ? Number(spec[3]) : NaN;
+    const type = row?.type;
+    const speed = Array.isArray(spec) ? strictNum(spec[1]) : null;
+    const alpha = Array.isArray(spec) ? strictNum(spec[3]) : null;
     if (type === 'lightTank') return 'scout';
     if (type === 'SPG') return 'support';
     if (!Array.isArray(spec)) return null; // без ТТХ роль не выдумываем
-    const tierRaw = Number((row && row.tier) || spec[10]);
-    const tier = Number.isInteger(tierRaw) && tierRaw >= 1 && tierRaw <= 15 ? tierRaw : null;
+    const tier = strictTier(row?.tier) ?? strictTier(spec[10]);
     if (type === 'AT-SPG') {
-      // Без уровня порог альфы неизвестен — роль не угадываем по tier=10.
-      if (tier == null || !Number.isFinite(alpha)) return null;
+      // Без уровня/альфы порог неизвестен — роль не угадываем.
+      if (tier == null || alpha == null || alpha <= 0) return null;
       return alpha >= 50 * tier ? 'destroyer' : 'sniper';
     }
-    if (type === 'heavyTank')
-      return Number.isFinite(speed) && speed < 40 ? 'positional' : 'assault';
-    if (type === 'mediumTank')
-      return Number.isFinite(speed) && speed >= 55 ? 'cavalry' : 'universal';
+    // Без известной скорости ТТ/СТ роль не выдумываем (не positional/universal).
+    if (type === 'heavyTank') {
+      if (speed == null || speed <= 0) return null;
+      return speed < 40 ? 'positional' : 'assault';
+    }
+    if (type === 'mediumTank') {
+      if (speed == null || speed <= 0) return null;
+      return speed >= 55 ? 'cavalry' : 'universal';
+    }
     return null;
   }
   function emptyFilter() {
     return { tiers: [], nations: [], types: [], roles: [], mastery: [] };
   }
-  function cleanList(v, allowed) {
+  function cleanList(v, allowed, strictAllowed) {
     if (!Array.isArray(v)) return [];
     const out = [];
     for (const x of v) {
       if (typeof x === 'boolean' || x == null || x === '') continue;
-      const k = allowed === TIERS || allowed === 'mastery' ? Number(x) : String(x);
+      const k = allowed === TIERS || allowed === 'mastery' ? strictNum(x) : String(x);
       // Новое в игре (нация/тип/уровень XII+) фильтруется, а не молча
       // отбрасывается: токен — безопасный идентификатор, уровень 1..15.
+      // Роли — наши, список закрытый: 'bogus' из битого localStorage дал бы
+      // активный фильтр без кнопки выключения (фильтр-призрак), поэтому строго.
       const ok =
         allowed === 'mastery'
           ? [0, 1, 2, 3, 4].includes(k)
           : allowed === TIERS
             ? Number.isInteger(k) && k >= 1 && k <= 15
-            : /^[A-Za-z0-9_-]{1,32}$/.test(k);
+            : strictAllowed
+              ? allowed.includes(k)
+              : /^[A-Za-z0-9_-]{1,32}$/.test(k);
       if (ok && !out.includes(k)) out.push(k);
     }
     return out;
@@ -127,6 +149,7 @@
       roles: cleanList(
         f.roles,
         ROLES.map((r) => r.key),
+        true,
       ),
       mastery: cleanList(f.mastery, 'mastery'),
     };
@@ -134,7 +157,7 @@
   function toggleFilter(filter, group, value) {
     const f = normalizeFilter(filter);
     if (!Object.hasOwn(f, group)) return f;
-    const v = group === 'tiers' || group === 'mastery' ? Number(value) : String(value);
+    const v = group === 'tiers' || group === 'mastery' ? strictNum(value) : String(value);
     const i = f[group].indexOf(v);
     if (i >= 0) f[group].splice(i, 1);
     else f[group].push(v);
@@ -150,7 +173,7 @@
   function matches(row, filter, specOf, masteryOf) {
     if (!row) return false;
     const f = normalizeFilter(filter);
-    if (f.tiers.length && !f.tiers.includes(Number(row.tier))) return false;
+    if (f.tiers.length && !f.tiers.includes(strictTier(row.tier))) return false;
     if (f.nations.length && !f.nations.includes(String(row.nation || ''))) return false;
     if (f.types.length && !f.types.includes(String(row.type || ''))) return false;
     if (f.roles.length) {
@@ -196,10 +219,13 @@
   }
   // Отметки считаются только по случайным соло-боям: roomTypeId=1 и без взвода.
   function gunMarkEligibleBattle(b) {
-    if (!b) return false;
-    if (b.roomTypeId != null && Number(b.roomTypeId) !== 1) return false;
-    if (b.platoon != null && b.platoon !== 0 && b.platoon !== false) return false;
-    if (Number(b.platoonSize) > 1) return false;
+    if (!b || typeof b !== 'object') return false;
+    // ПBC2-230: roomTypeId=true — не random (Number(true)=1 врал);
+    // platoon='0' из store/JSON — соло, бой не исключаем.
+    if (b.roomTypeId != null && strictNum(b.roomTypeId) !== 1) return false;
+    if (b.platoon != null && b.platoon !== false && strictNum(b.platoon) !== 0) return false;
+    const platoonSize = strictNum(b.platoonSize);
+    if (platoonSize != null && platoonSize > 1) return false;
     return true;
   }
   function gunMarksWindow(battles, windowSize) {
@@ -217,7 +243,7 @@
           if (seen.has(aid)) return null;
           seen.add(aid);
         }
-        const ts = b.ts != null ? Number(b.ts) : Date.parse(b.date || '');
+        const ts = b.ts != null ? strictNum(b.ts) : Date.parse(b.date || '');
         return { xp, ts: Number.isFinite(ts) ? ts : 0 };
       })
       .filter(Boolean)
@@ -245,16 +271,36 @@
     };
   }
   // Retention ленты: окно 50 на танк не должно резаться глобальным капом.
+  // ПBC2-230: раньше глобальный cap резал по порядку ленты и целиком
+  // голодал танк, чьи бои шли после первых cap записей. Теперь сначала
+  // каждому танку гарантируется окно min(perTank, 50) (порядок ленты —
+  // свежие первыми у вызывающего), глобальный cap режет только записи
+  // сверх этого окна. Если сумма гарантированных окон больше cap,
+  // лента честно превышает cap: окно важнее капа (иначе танк теряет
+  // все бои для отметок), а лишнее сверх окна не хранится.
   function retainReplayFeed(feed, perTank, globalCap) {
     const per = Number.isInteger(perTank) && perTank > 0 ? perTank : 60;
     const cap = Number.isInteger(globalCap) && globalCap > 0 ? globalCap : 600;
+    const floor = Math.min(per, 50);
     const counts = {};
-    const out = [];
+    const candidates = [];
     for (const r of Array.isArray(feed) ? feed : []) {
-      const id = r && r.tankId != null ? String(r.tankId) : '?';
+      const rawId = r && typeof r === 'object' ? strictNum(r.tankId) : null;
+      const id = rawId != null ? String(rawId) : '?';
       counts[id] = (counts[id] || 0) + 1;
-      if (counts[id] <= per) out.push(r);
-      if (out.length >= cap) break;
+      if (counts[id] <= per) candidates.push({ r, rank: counts[id] });
+    }
+    if (candidates.length <= cap) return candidates.map((c) => c.r);
+    const guaranteed = candidates.filter((c) => c.rank <= floor);
+    const extraBudget = Math.max(0, cap - guaranteed.length);
+    let extraLeft = extraBudget;
+    const out = [];
+    for (const c of candidates) {
+      if (c.rank <= floor) out.push(c.r);
+      else if (extraLeft > 0) {
+        out.push(c.r);
+        extraLeft -= 1;
+      }
     }
     return out;
   }
@@ -264,31 +310,70 @@
   function gunMarksByTank(feed, windowSize) {
     let cacheKey = null;
     if (gunMarksCache && Array.isArray(feed) && feed.length) {
-      let sumXp = 0;
-      let sumTs = 0;
+      // ПBC2-230: сигнатура по всем полям, влияющим на результат
+      // (baseXp/roomTypeId/platoon/tier/arenaId/...), а не только
+      // length+sum(xp)+sum(ts): правка записи в той же ленте видна.
+      // Результат отдаётся копией: мутация потребителя кэш не отравляет.
+      // ПРЕЗ-230 (U06): хэш-микс вместо JSON.stringify каждой записи
+      // (600 сериализаций на каждый getState). Тип различается тегом:
+      // true/1 и '0'/0 не сливаются, как и с JSON.
+      let h1 = 2166136261;
+      let h2 = 5381;
+      const mixCode = (c) => {
+        h1 = Math.imul(h1 ^ c, 16777619);
+        h2 = Math.imul(h2, 33) ^ c;
+      };
+      const mixVal = (v) => {
+        if (v == null) return mixCode(0);
+        if (typeof v === 'number') {
+          mixCode(1);
+          mixCode(v | 0);
+          mixCode(Math.floor(v / 4294967296) | 0);
+          if (!Number.isInteger(v)) mixCode(Math.round((v - Math.floor(v)) * 1e9));
+          return;
+        }
+        const str = typeof v === 'string' ? v : String(v);
+        mixCode(typeof v === 'string' ? 2 : 7);
+        for (let i = 0; i < str.length; i++) mixCode(str.charCodeAt(i));
+        mixCode(3);
+      };
+      mixVal(windowSize || null);
       for (const r of feed) {
         if (r && typeof r === 'object') {
-          sumXp += Number(r.xp) || 0;
-          sumTs += Number(r.ts) || 0;
-        }
+          mixVal(r.tankId);
+          mixVal(r.tankName);
+          mixVal(r.tier);
+          mixVal(r.tankTier);
+          mixVal(r.xp);
+          mixVal(r.baseXp);
+          mixVal(r.ts);
+          mixVal(r.date);
+          mixVal(r.roomTypeId);
+          mixVal(r.platoon);
+          mixVal(r.platoonSize);
+          mixVal(r.arenaId);
+          mixVal(r.id);
+        } else mixCode(4);
+        mixCode(6);
       }
-      cacheKey = [feed.length, sumXp, sumTs, windowSize || ''].join('|');
+      cacheKey = feed.length + '|' + (h1 >>> 0) + '|' + (h2 >>> 0);
       const hit = gunMarksCache.get(feed);
-      if (hit && hit.key === cacheKey) return hit.result;
+      if (hit && hit.key === cacheKey) return hit.result.map((row) => Object.assign({}, row));
     }
     const byTank = {};
     for (const r of Array.isArray(feed) ? feed : []) {
-      if (!r || r.tankId == null) continue;
-      const id = String(r.tankId);
-      if (!byTank[id])
-        byTank[id] = {
-          tankId: Number(r.tankId),
-          tankName: r.tankName || null,
-          tier: r.tier != null ? Number(r.tier) : r.tankTier != null ? Number(r.tankTier) : null,
-          battles: [],
-        };
+      if (!r || typeof r !== 'object') continue;
+      // Идентичность танка числовая: '001' и 1 — один танк, не два.
+      const tankId = strictNum(r.tankId);
+      if (!Number.isInteger(tankId) || tankId <= 0) continue;
+      const id = String(tankId);
+      if (!byTank[id]) byTank[id] = { tankId, tankName: null, tier: null, battles: [] };
       byTank[id].battles.push(r);
-      if (!byTank[id].tankName && r.tankName) byTank[id].tankName = r.tankName;
+      if (!byTank[id].tankName && typeof r.tankName === 'string' && r.tankName)
+        byTank[id].tankName = r.tankName;
+      // Уровень до-заполняется из поздней записи, как имя: первая запись
+      // без tier не делает eligible=null навсегда.
+      if (byTank[id].tier == null) byTank[id].tier = strictTier(r.tier) ?? strictTier(r.tankTier);
     }
     const result = Object.values(byTank)
       .map((t) =>
@@ -303,7 +388,11 @@
         ),
       )
       .sort((a, b) => b.battles - a.battles || (b.avgXp || 0) - (a.avgXp || 0));
-    if (cacheKey) gunMarksCache.set(feed, { key: cacheKey, result: result });
+    if (cacheKey)
+      gunMarksCache.set(feed, {
+        key: cacheKey,
+        result: result.map((row) => Object.assign({}, row)),
+      });
     return result;
   }
   return {

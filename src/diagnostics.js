@@ -1030,11 +1030,15 @@ function buildReport(opts) {
       if (Buffer.byteLength(JSON.stringify(md), 'utf8') > MAX_MASTERY_DIAG_BYTES) {
         try {
           delete md.batches;
-        } catch (_e) {}
+        } catch (_e) {
+          /* frozen-объект: урезать не вышло — размер проверится ниже честно */
+        }
         if (Buffer.byteLength(JSON.stringify(md), 'utf8') > MAX_MASTERY_DIAG_BYTES) {
           try {
             delete md.shape;
-          } catch (_e) {}
+          } catch (_e) {
+            /* frozen-объект: урезать не вышло — размер проверится ниже честно */
+          }
         }
         if (Buffer.byteLength(JSON.stringify(md), 'utf8') > MAX_MASTERY_DIAG_BYTES) md = null;
       }

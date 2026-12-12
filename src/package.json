@@ -11,6 +11,7 @@
     "gen:package": "node tools/gen-package.cjs",
     "build": "electron-builder --win --dir --x64 && node tools/pack-asar.js",
     "test": "node --test \"tools/*.test.cjs\"",
+    "test:e2e": "node tests/tank-3d-exe.cjs",
     "lint": "npx -y @biomejs/biome@2.6.10 check ."
   },
   "dependencies": {
@@ -174,6 +175,7 @@
       "LICENSE",
       "changelog.json",
       "node_modules/discord-rpc/**/*",
+      "node_modules/register-scheme/**/*",
       "THIRD-PARTY-NOTICES.md",
       "node_modules/ws/**/*",
       "node_modules/whatwg-url/**/*",
@@ -224,7 +226,7 @@
   "packageManager": "npm@10.9.4",
   "overrides": {
     "discord-rpc": {
-      "register-scheme": "file:../../tools/vendor/register-scheme"
+      "register-scheme": "file:./tools/vendor/register-scheme"
     }
   }
 }

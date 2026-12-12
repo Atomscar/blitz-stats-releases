@@ -2,7 +2,8 @@
 // Запуск: npm run gates   (или node tools/gates.cjs)
 // Шаги: biome -> unit (node --test tools/*.test.cjs, включая ratchet С4
 // и catch-ratchet ПКАТЧ230: пустые catch только вниз)
-// и пакет П7 p7-*.test.cjs) -> pack-completeness -> asar-scan (П7 п.100)
+// и пакет П7 p7-*.test.cjs) -> e2e-tests (tests/tank-3d-exe.cjs)
+// -> pack-completeness -> asar-scan (П7 п.100)
 // -> actionlint -> gitleaks. Полный go/no-go: node tools/p7-go-no-go.cjs --full
 // Отсутствующий инструмент НЕ маскируется под успех: шаг печатается как
 // SKIP с причиной и ВАЛИТ прогон (exit 1) — SKIP не равен зелёному гейту.
@@ -15,13 +16,23 @@ const path = require('node:path');
 const { spawnSync } = require('node:child_process');
 
 const APP_ROOT = path.join(__dirname, '..');
-// Корень репозитория: там, где лежит biome.json (зеркало: src/.. ;
-// живое дерево: сам src-build). Нет biome.json ни там, ни там — biome SKIP.
-const REPO_ROOT = fs.existsSync(path.join(APP_ROOT, 'biome.json'))
-  ? APP_ROOT
-  : fs.existsSync(path.join(APP_ROOT, '..', 'biome.json'))
-    ? path.join(APP_ROOT, '..')
-    : null;
+// AX8 (2.3.0): корень репозитория — каталог с .github/workflows
+// (зеркало: src/.. ; живое дерево: src-build/..), а НЕ каталог с
+// biome.json: src-build/biome.json уводил REPO_ROOT в src-build, где
+// workflows нет (actionlint молча пропускал проверку, gitleaks сканировал
+// только поддерево), а локальный gates и CI линтовали разной конфигурацией.
+// biome.json теперь один — в корне репозитория. Fallback на biome.json
+// родителя/приложения — только если workflows нигде нет.
+const PARENT_ROOT = path.join(APP_ROOT, '..');
+const REPO_ROOT = fs.existsSync(path.join(PARENT_ROOT, '.github', 'workflows'))
+  ? PARENT_ROOT
+  : fs.existsSync(path.join(APP_ROOT, '.github', 'workflows'))
+    ? APP_ROOT
+    : fs.existsSync(path.join(PARENT_ROOT, 'biome.json'))
+      ? PARENT_ROOT
+      : fs.existsSync(path.join(APP_ROOT, 'biome.json'))
+        ? APP_ROOT
+        : null;
 
 function onPath(name) {
   const exts = process.platform === 'win32' ? ['.exe', '.cmd', '.bat', ''] : [''];
@@ -52,6 +63,18 @@ function findBiome() {
   return onPath('biome');
 }
 
+// Родитель — зеркало приложения (живое дерево) или корень репозитория
+// инструментов (зеркало релизов)? Различаем по имени пакета, как pack-asar.
+function isAppMirrorRoot() {
+  try {
+    const app = JSON.parse(fs.readFileSync(path.join(APP_ROOT, 'package.json'), 'utf8'));
+    const parent = JSON.parse(fs.readFileSync(path.join(PARENT_ROOT, 'package.json'), 'utf8'));
+    return Boolean(parent.name && parent.name === app.name && parent.build);
+  } catch (_e) {
+    return false;
+  }
+}
+
 function biomeStep() {
   if (!REPO_ROOT) {
     return { skip: 'biome.json не найден ни в корне приложения, ни уровнем выше' };
@@ -67,6 +90,13 @@ function biomeStep() {
   let targets;
   if (REPO_ROOT === APP_ROOT) {
     targets = ['.'];
+  } else if (isAppMirrorRoot()) {
+    // Живое дерево: родительский package.json — зеркало приложения
+    // (то же имя), а файлы корня — устаревшие дубли до-src-build эпохи
+    // (main.js 2.1.7 и т.п.), не поставляемые и не исходники. Линтуем
+    // приложение корневым biome.json; actionlint/gitleaks при этом
+    // работают от REPO_ROOT и видят workflows и всё дерево.
+    targets = [path.relative(REPO_ROOT, APP_ROOT)];
   } else {
     // Исходники репозитория поименно, а не «biome ci .»: сгенерированные
     // артефакты (test-results/.last-run.json и т.п.) не исходники и в чистом
@@ -90,6 +120,19 @@ function unitStep() {
     .map((name) => path.join('tools', name));
   if (!tests.length) return { skip: 'tools/*.test.cjs не найдены' };
   return { cmd: process.execPath, args: ['--test', ...tests], cwd: APP_ROOT };
+}
+
+// AX10 (2.3.0): tests/ раньше не запускался никем (ни npm test, ни
+// gates) — мёртвый тест давал ложное чувство покрытия. tank-3d-exe.cjs —
+// Playwright-проверка рендерера (blitz-stub.cjs — её фикстура, не тест),
+// поэтому отдельный шаг gates, а не node --test: в unit-сьют она не
+// вписывается (браузер, не node:test).
+function e2eStep() {
+  const entry = path.join('tests', 'tank-3d-exe.cjs');
+  if (!fs.existsSync(path.join(APP_ROOT, entry))) {
+    return { skip: 'tests/tank-3d-exe.cjs не найден' };
+  }
+  return { cmd: process.execPath, args: [entry], cwd: APP_ROOT };
 }
 
 function packStep() {
@@ -137,6 +180,7 @@ function gitleaksStep() {
 const STEPS = [
   ['biome', biomeStep],
   ['unit', unitStep],
+  ['e2e-tests', e2eStep],
   ['pack-completeness', packStep],
   ['asar-scan', asarScanStep],
   ['actionlint', actionlintStep],
@@ -190,4 +234,13 @@ function main() {
 
 if (require.main === module) main();
 
-module.exports = { onPath, findBiome, biomeStep, unitStep, APP_ROOT, REPO_ROOT };
+module.exports = {
+  onPath,
+  findBiome,
+  biomeStep,
+  unitStep,
+  e2eStep,
+  isAppMirrorRoot,
+  APP_ROOT,
+  REPO_ROOT,
+};

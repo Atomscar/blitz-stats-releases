@@ -390,6 +390,12 @@
   // rows: бои/парсинги с unknownTags: [tag,...] и gameVersion.
   // Парсер пока теги не эмитит — счётчик готов к wiring и честно
   // показывает 0/пустоту, а не выдумывает дрейф.
+  // ПРЕЗ-230 (AI22 vs unit п.78): тег реплея — ЧИСЛОВОЙ protobuf
+  // field number (battle_results: теги 1,2,3,…,137,150,181… по
+  // корпусу реплеев), поэтому 123 — реальный ID тега, а не мусор.
+  // Мусор — null/undefined/объекты/дроби и числа вне диапазона
+  // protobuf field number 1..2^29-1 (0 и отрицательные невозможны).
+  // Строковые теги тоже принимаем (именованные теги будущего парсера).
   function unknownTagStats(rows) {
     const list = (Array.isArray(rows) ? rows : []).filter((r) => isObj(r));
     const byTag = new Map();
@@ -400,7 +406,9 @@
       const tagsRaw = safeGet(r, 'unknownTags');
       if (!Array.isArray(tagsRaw)) continue;
       const tags = tagsRaw
-        .map((t) => (typeof t === 'number' && Number.isSafeInteger(t) ? String(t) : t))
+        .map((t) =>
+          typeof t === 'number' && Number.isInteger(t) && t >= 1 && t <= 536870911 ? String(t) : t,
+        )
         .filter((t) => typeof t === 'string' && t.length > 0);
       if (!tags.length) continue;
       withUnknown++;

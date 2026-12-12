@@ -27,6 +27,17 @@ RequestExecutionLevel admin
 ; ПИ 2.2.8: установщик DPI-aware — иначе при масштабе Windows 125/150%
 ; DWM растягивает окно установщика битмапом и текст/эмблема мыльные.
 ManifestDPIAware true
+; ПБК5-230: VersionInfo установщика (AV/SmartScreen смотрят метаданные;
+; пустой VersionInfo у Setup.exe — лишний повод для эвристики).
+!if "${VERSION}" != "0.0.0-dev"
+  VIProductVersion "${VERSION}.0"
+  VIAddVersionKey /LANG=1049 "ProductName" "${APPNAME}"
+  VIAddVersionKey /LANG=1049 "CompanyName" "${COMPANY}"
+  VIAddVersionKey /LANG=1049 "FileDescription" "${APPNAME} Setup"
+  VIAddVersionKey /LANG=1049 "FileVersion" "${VERSION}.0"
+  VIAddVersionKey /LANG=1049 "ProductVersion" "${VERSION}.0"
+  VIAddVersionKey /LANG=1049 "LegalCopyright" "${COMPANY}"
+!endif
 ; 2.1.11: non-solid LZMA — the /SOLID stream crashes makensis (SIGBUS/SIGSEGV)
 ; on this low-memory Linux VM when it buffers the 201 MB app exe
 ; (solid works up to ~100 MB, fails at 201 MB). Same LZMA algorithm,
@@ -202,11 +213,27 @@ Function .onInit
   ;    ("<dir>\Uninstall.exe" -> "<dir>"), HKLM then HKCU.
   ReadRegStr $0 HKLM "${UNINST_KEY}" "UninstallString"
   ${If} $0 != ""
+    ; ПБК4-230: UninstallString теперь в кавычках — снять их перед GetParent.
+    StrCpy $1 $0 1
+    ${If} $1 == '"'
+      StrCpy $0 $0 "" 1
+      StrLen $1 $0
+      IntOp $1 $1 - 1
+      StrCpy $0 $0 $1
+    ${EndIf}
     ${GetParent} "$0" $0
     Call TryPrevDir
   ${EndIf}
   ReadRegStr $0 HKCU "${UNINST_KEY}" "UninstallString"
   ${If} $0 != ""
+    ; ПБК4-230: UninstallString теперь в кавычках — снять их перед GetParent.
+    StrCpy $1 $0 1
+    ${If} $1 == '"'
+      StrCpy $0 $0 "" 1
+      StrLen $1 $0
+      IntOp $1 $1 - 1
+      StrCpy $0 $0 $1
+    ${EndIf}
     ${GetParent} "$0" $0
     Call TryPrevDir
   ${EndIf}
@@ -218,7 +245,15 @@ Function .onInit
     Call TryPrevDir
     ReadRegStr $0 HKLM "${UNINST_KEY}" "UninstallString"
     ${If} $0 != ""
-      ${GetParent} "$0" $0
+      ; ПБК4-230: UninstallString теперь в кавычках — снять их перед GetParent.
+    StrCpy $1 $0 1
+    ${If} $1 == '"'
+      StrCpy $0 $0 "" 1
+      StrLen $1 $0
+      IntOp $1 $1 - 1
+      StrCpy $0 $0 $1
+    ${EndIf}
+    ${GetParent} "$0" $0
       Call TryPrevDir
     ${EndIf}
     SetRegView 32
@@ -235,8 +270,15 @@ Function SkipDirPage
   ${EndIf}
 FunctionEnd
 
-!define MUI_FINISHPAGE_RUN "$INSTDIR\Blitz Stats.exe"
+; ПБК6-230: первый запуск НЕ elevated: установщик admin, и прямой RUN
+; запустил бы приложение с правами админа (userData с чужим ACL, хоткеи
+; и вотчер в другом integrity level). Запуск через explorer.exe — процесс
+; получает токен пользователя, как в integrity repair (main.js).
+!define MUI_FINISHPAGE_RUN_FUNCTION LaunchAppRunAsUser
 !define MUI_FINISHPAGE_RUN_TEXT "Запустить Blitz Stats"
+Function LaunchAppRunAsUser
+  Exec '"$WINDIR\explorer.exe" "$INSTDIR\${APPNAME}.exe"'
+FunctionEnd
 !insertmacro MUI_PAGE_WELCOME
 !insertmacro MUI_PAGE_LICENSE "src\LICENSE"
 !define MUI_PAGE_CUSTOMFUNCTION_PRE SkipDirPage
@@ -305,20 +347,29 @@ Section "Install"
   CreateShortcut "$SMPROGRAMS\${APPNAME}\Удалить ${APPNAME}.lnk" "$INSTDIR\Uninstall.exe" "" "$INSTDIR\icon.ico" 0
   System::Call "shell32::SHChangeNotify(i 0x8000000, i 0, i 0, i 0)"
   WriteRegStr HKLM "${UNINST_KEY}" "DisplayName" "${APPNAME} ${VERSION}"
-  WriteRegStr HKLM "${UNINST_KEY}" "UninstallString" "$INSTDIR\Uninstall.exe"
+  ; ПБК4-230: кавычки обязательны — путь с пробелами (Program Files)
+  ; без них Windows/ARP режет команду по первому пробелу.
+  WriteRegStr HKLM "${UNINST_KEY}" "UninstallString" "$\"$INSTDIR\Uninstall.exe$\""
+  WriteRegStr HKLM "${UNINST_KEY}" "QuietUninstallString" "$\"$INSTDIR\Uninstall.exe$\" /S"
   ; InstallLocation is what the NEXT installer (2.1.9+) reads in .onInit to
   ; find this folder again — without it, reinstall auto-detection cannot work.
   WriteRegStr HKLM "${UNINST_KEY}" "InstallLocation" "$INSTDIR"
   WriteRegStr HKLM "${UNINST_KEY}" "DisplayIcon" "$INSTDIR\icon.ico"
   WriteRegStr HKLM "${UNINST_KEY}" "DisplayVersion" "${VERSION}"
   WriteRegStr HKLM "${UNINST_KEY}" "Publisher" "${COMPANY}"
+  ; ПБК4-230: EstimatedSize (КБ) для ARP — реальный размер папки после
+  ; установки, а не константа, которая врёт после каждой версии.
+  ${GetSize} "$INSTDIR" "/S=0K" $0 $1 $2
+  WriteRegDWORD HKLM "${UNINST_KEY}" "EstimatedSize" $0
   ; 2.2.1: taskbar icon — ie4uinit -show alone did not work: Windows keeps
   ; the pinned shortcut's icon separately and cache rebuilds do not touch it.
   ; So the installer (best-effort, never aborts the install) recreates the
   ; pinned TaskBar shortcut with the new icon, then clears and rebuilds the
   ; icon cache. The app itself does the same on first launch of 2.2.1 and via
   ; the Settings button «Обновить значок на панели задач».
-  ExecWait 'powershell -NoProfile -NonInteractive -ExecutionPolicy Bypass -File "$INSTDIR\refresh-taskbar-icon.ps1" "$INSTDIR\${APPNAME}.exe"'
+  ; ПБК3/5-230: PowerShell абсолютным путём System32 (не PATH/CWD) и без
+  ; Bypass-политики: локальный скрипт без Mark-of-the-Web идёт RemoteSigned.
+  ExecWait '"$WINDIR\System32\WindowsPowerShell\v1.0\powershell.exe" -NoProfile -NonInteractive -ExecutionPolicy RemoteSigned -File "$INSTDIR\refresh-taskbar-icon.ps1" "$INSTDIR\${APPNAME}.exe"'
   IfFileExists "$WINDIR\System32\ie4uinit.exe" 0 +3
     Exec '"$WINDIR\System32\ie4uinit.exe" -ClearIconCache'
     Exec '"$WINDIR\System32\ie4uinit.exe" -show'
@@ -339,6 +390,15 @@ Section "Uninstall"
     MessageBox MB_OK|MB_ICONSTOP "В папке $INSTDIR нет маркера установки Blitz Stats — удаление отменено."
     Abort
   un_marker_ok:
+  ; ПБК4-230: запущенное приложение не удаляем — залоченные файлы
+  ; остались бы residue при уже снесённой записи в реестре. Тихая
+  ; деинсталляция при запущенном приложении честно прерывается.
+  un_check_running:
+  FindWindow $0 "" "Blitz Stats"
+  ${If} $0 != 0
+    MessageBox MB_RETRYCANCEL|MB_ICONEXCLAMATION "Blitz Stats запущен. Закройте приложение и нажмите «Повторить»." /SD IDCANCEL IDRETRY un_check_running
+    Abort
+  ${EndIf}
   ; 2.2.7 пакет 6д: автозапуск не переживает удаление приложения.
   ; Electron пишет значение electron.app.<app name> в HKCU Run;
   ; Windows при отключении в Параметрах добавляет деактивацию в
@@ -394,6 +454,10 @@ Section "Uninstall"
     DeleteRegValue HKU "$UninstHive\Software\Microsoft\Windows\CurrentVersion\Explorer\StartupApproved\Run" "electron.app.blitz-stats"
     DeleteRegValue HKU "$UninstHive\Software\Microsoft\Windows\CurrentVersion\Explorer\StartupApproved\Run" "${APPNAME}"
     DeleteRegValue HKU "$UninstHive\Software\Microsoft\Windows\CurrentVersion\Explorer\StartupApproved\Run" "blitz-stats"
+    ; ПБК4-230: протокол blitz-stats:// регистрируется приложением
+    ; (setAsDefaultProtocolClient) в Classes — без чистки ссылка после
+    ; удаления ведёт в несуществующий exe.
+    DeleteRegKey HKU "$UninstHive\Software\Classes\blitz-stats"
     IntOp $UninstHiveIdx $UninstHiveIdx + 1
   ${Loop}
   ; ПИНСТ230: удаляем только известные файлы/подкаталоги приложения,
@@ -427,4 +491,18 @@ Section "Uninstall"
   Delete "$SMPROGRAMS\${APPNAME}\Удалить ${APPNAME}.lnk"
   RMDir "$SMPROGRAMS\${APPNAME}"
   DeleteRegKey HKLM "${UNINST_KEY}"
+  DeleteRegKey HKCU "Software\Classes\blitz-stats"
+  ; Y10: папка данных (%APPDATA%\Blitz Stats: настройки, ключи, лицензия,
+  ; история, логи, очереди, Crashpad) не удаляется молча и не остаётся
+  ; молча — спрашиваем. Тихая деинсталляция (/S) данные сохраняет (/SD IDNO).
+  SetShellVarContext current
+  ; ПБК4-230: закреплённый ярлык панели задач/меню «Пуск» текущего
+  ; пользователя не переживает удаление (иначе битый ярлык на панели).
+  Delete "$APPDATA\Microsoft\Internet Explorer\Quick Launch\User Pinned\TaskBar\${APPNAME}.lnk"
+  Delete "$APPDATA\Microsoft\Internet Explorer\Quick Launch\User Pinned\StartMenu\${APPNAME}.lnk"
+  MessageBox MB_YESNO|MB_ICONQUESTION "Удалить также данные приложения (настройки, ключи, лицензия, история и логи) из папки $APPDATA\${APPNAME}? Это действие нельзя отменить." /SD IDNO IDYES un_wipe_data IDNO un_keep_data
+  un_wipe_data:
+    RMDir /r "$APPDATA\${APPNAME}"
+  un_keep_data:
+  SetShellVarContext all
 SectionEnd

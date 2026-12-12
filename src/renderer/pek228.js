@@ -60,10 +60,10 @@
   function isNum(v) {
     return typeof v === 'number' && Number.isFinite(v);
   }
-  function numOrNull(v) {
-    if (v == null || v === '') return null;
-    const n = Number(v);
-    return Number.isFinite(n) ? n : null;
+  // ПBA-230: одна строгая валидация цифр для реплеев и журнала —
+  // только конечное неотрицательное число (не bool/[]/строка/минус).
+  function strictNum(v) {
+    return isNum(v) && v >= 0 ? v : null;
   }
   function tsOf(e) {
     if (isNum(e.ts) && e.ts > 0) return e.ts;
@@ -75,12 +75,17 @@
   // null — запись не экономика (тренировка/мусор без цифр).
   function replayEntry(r) {
     if (!r || typeof r !== 'object') return null;
-    const room = String(r.roomType || '');
-    if (room.indexOf('Тренировоч') === 0) return null;
-    const credits = numOrNull(r.credits);
-    const xp = numOrNull(r.xp);
+    // ПBA-230: тренировка опознаётся и по roomType, и по mode (trim/case).
+    const isTraining = (v) =>
+      String(v || '')
+        .trim()
+        .toLowerCase()
+        .indexOf('тренировоч') === 0;
+    if (isTraining(r.roomType) || isTraining(r.mode)) return null;
+    const credits = strictNum(r.credits);
+    const xp = strictNum(r.xp);
     if (credits == null && xp == null) return null;
-    const dur = numOrNull(r.durationSecs);
+    const dur = strictNum(r.durationSecs);
     return {
       ts: tsOf(r),
       tankId: r.tankId != null ? r.tankId : null,
@@ -89,7 +94,7 @@
       result: r.result || null,
       credits: credits,
       xp: xp,
-      freeXp: numOrNull(r.freeXp),
+      freeXp: strictNum(r.freeXp),
       durationMin: dur != null && dur > 0 ? dur / 60 : null,
       source: 'replay',
     };
@@ -103,7 +108,7 @@
     const list = (Array.isArray(entries) ? entries : []).filter(
       (e) => e && typeof e === 'object' && !Array.isArray(e),
     );
-    const strict = (v) => (isNum(v) && v >= 0 ? v : null);
+    const strict = strictNum;
     let credits = 0;
     let creditsN = 0;
     let xp = 0;
@@ -156,14 +161,15 @@
   }
 
   function groupRows(entries, keyOf, labelOf) {
-    const by = {};
+    // ПBA-230: Map — ключи 'constructor'/'__proto__' не роняют карточку.
+    const by = new Map();
     for (const e of entries) {
       const k = keyOf(e);
-      if (!by[k]) by[k] = { label: labelOf(e), list: [] };
-      by[k].list.push(e);
+      if (!by.has(k)) by.set(k, { label: labelOf(e), list: [] });
+      by.get(k).list.push(e);
     }
-    return Object.keys(by)
-      .map((k) => Object.assign({ label: by[k].label }, aggregate(by[k].list)))
+    return [...by.values()]
+      .map((g) => Object.assign({ label: g.label }, aggregate(g.list)))
       .sort(
         (a, b) => (b.creditsPerBattle || 0) - (a.creditsPerBattle || 0) || b.battles - a.battles,
       );
@@ -172,24 +178,37 @@
   // Опыт по снимкам: дельта xp между снимком на/перед датой fromDate
   // и текущей карьерой. Снимок без xp (старый формат) или карьера без
   // xp — честный null; отрицательная дельта — противоречие, не clamp.
+  function validDateStr(v) {
+    // ПBA-230: реальная календарная дата, не '2026-13-40'.
+    if (typeof v !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(v)) return false;
+    const d = new Date(v + 'T00:00:00Z');
+    return !Number.isNaN(d.getTime()) && d.toISOString().slice(0, 10) === v;
+  }
   function snapshotXp(snapshots, career, fromDate) {
     const list = (Array.isArray(snapshots) ? snapshots : [])
-      .filter((s) => s && typeof s.date === 'string' && numOrNull(s.xp) != null)
+      .filter((s) => s && validDateStr(s.date) && strictNum(s.xp) != null)
       .sort((a, b) => (a.date < b.date ? -1 : 1));
-    const curXp = career ? numOrNull(career.xp) : null;
-    const curBattles = career ? numOrNull(career.regularBattles) : null;
+    const curXp = career ? strictNum(career.xp) : null;
+    const curBattles = career ? strictNum(career.regularBattles) : null;
     if (!list.length || curXp == null || curBattles == null) return null;
+    const from = validDateStr(fromDate) ? fromDate : null;
     let base = null;
-    for (const s of list) if (!fromDate || s.date <= fromDate) base = s;
+    for (const s of list) if (!from || s.date <= from) base = s;
     if (!base) return null;
-    const xpDelta = curXp - Number(base.xp);
-    const battlesDelta = curBattles - (numOrNull(base.regularBattles) || 0);
-    if (xpDelta < 0 || battlesDelta < 0) return { contradiction: true, fromDate: base.date };
+    const xpDelta = curXp - base.xp;
+    // ПBA-230: снимок без regularBattles — база боёв неизвестна (null),
+    // xpPerBattle не считается от всей карьеры под видом периода.
+    const baseBattles = strictNum(base.regularBattles);
+    const battlesDelta = baseBattles == null ? null : curBattles - baseBattles;
+    if (xpDelta < 0 || (battlesDelta != null && battlesDelta < 0)) {
+      return { contradiction: true, fromDate: base.date };
+    }
     return {
       fromDate: base.date,
       battles: battlesDelta,
       xp: xpDelta,
-      xpPerBattle: battlesDelta > 0 ? Math.round(xpDelta / battlesDelta) : null,
+      xpPerBattle:
+        battlesDelta != null && battlesDelta > 0 ? Math.round(xpDelta / battlesDelta) : null,
     };
   }
 
@@ -203,21 +222,29 @@
       .filter(Boolean)
       .sort((a, b) => (a.ts || 0) - (b.ts || 0));
     const journal = Array.isArray(o.journal) ? o.journal : [];
-    const journalBySource = {};
+    // ПBA-230: null-прототип — source '__proto__'/'constructor' считается
+    // обычной записью; цифры журнала строгие, как у реплеев.
+    const journalBySource = Object.create(null);
     let journalCredits = 0;
     let journalCreditsN = 0;
     for (const e of journal) {
-      if (!e || (numOrNull(e.credits) == null && numOrNull(e.xp) == null)) continue;
-      const src = e.source || 'manual-entry';
+      if (!e || typeof e !== 'object' || Array.isArray(e)) continue;
+      const jc = strictNum(e.credits);
+      if (jc == null && strictNum(e.xp) == null) continue;
+      const src = typeof e.source === 'string' && e.source ? e.source : 'manual-entry';
       journalBySource[src] = (journalBySource[src] || 0) + 1;
-      if (numOrNull(e.credits) != null) {
-        journalCredits += Number(e.credits);
+      if (jc != null) {
+        journalCredits += jc;
         journalCreditsN++;
       }
     }
     const sessionFrom = isNum(o.sessionStartedAt) ? o.sessionStartedAt : null;
+    // ПBA-230: реплей из будущего (часы/копия) в текущую сессию не входит.
+    const nowMs = isNum(o.now) ? o.now : Date.now();
     const sessionEntries =
-      sessionFrom == null ? [] : entries.filter((e) => e.ts != null && e.ts >= sessionFrom);
+      sessionFrom == null
+        ? []
+        : entries.filter((e) => e.ts != null && e.ts >= sessionFrom && e.ts <= nowMs);
     const dayEntries =
       o.today && typeof o.gameDayFn === 'function'
         ? entries.filter((e) => e.ts != null && o.gameDayFn(e.ts) === o.today)
@@ -286,7 +313,7 @@
     return parts.join(' · ');
   }
   function rowsTable(ctx, title, rows) {
-    if (!rows.length) return '';
+    if (!Array.isArray(rows) || !rows.length) return '';
     const body = rows
       .slice(0, 12)
       .map(
@@ -315,7 +342,13 @@
       ctx.esc(title === 'По танкам (реплеи)' ? 'Танк' : 'Режим') +
       '</th><th>Боёв</th><th>Кредиты</th><th>Кр./бой</th><th>Кр./мин</th><th>Опыт/бой</th></tr></thead><tbody>' +
       body +
-      '</tbody></table></div>'
+      '</tbody></table></div>' +
+      // ПBA-230: обрезка до 12 строк честно подписана.
+      (rows.length > 12
+        ? '<div class="hint" style="margin-top:4px">Показано 12 из ' +
+          rows.length +
+          ' — остальные ниже по кредитам за бой.</div>'
+        : '')
     );
   }
 
@@ -344,7 +377,7 @@
         journal
       );
     }
-    const journalLine = m.journal.battles
+    const journalLine = m.journal?.battles
       ? kv(
           ctx,
           'Журнал отдельно (не суммируется с реплеями)',
@@ -377,12 +410,15 @@
       '<div class="hint" style="margin-top:8px">' +
       ctx.esc(GROSS_NOTE) +
       ' ' +
-      ctx.esc(m.journal.note) +
+      ctx.esc(m.journal?.note || '') +
       '</div>' +
       journal
     );
   }
 
+  for (const f of API_FIELDS) Object.freeze(f);
+  Object.freeze(API_FIELDS);
+  Object.freeze(SOURCE_LABELS);
   return {
     API_FIELDS: API_FIELDS,
     BALANCE_NOTE: BALANCE_NOTE,

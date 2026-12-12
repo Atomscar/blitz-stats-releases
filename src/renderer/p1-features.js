@@ -76,6 +76,21 @@
   function numOr0(v) {
     return isNum(v) ? v : 0;
   }
+  // AV-230: невозможное/неизвестное — null («—»), не 0 и не clamp.
+  function numIn(v, lo, hi) {
+    return isNum(v) && v >= lo && v <= hi ? v : null;
+  }
+  function pctOrNull(v) {
+    return numIn(v, 0, 100);
+  }
+  function isValidDateStr(d) {
+    if (typeof d !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(d)) return false;
+    var dt = new Date(d + 'T12:00:00Z');
+    return isFinite(dt.getTime()) && dt.toISOString().slice(0, 10) === d;
+  }
+  function own(obj, key) {
+    return obj != null && Object.hasOwn(obj, key) ? obj[key] : undefined;
+  }
 
   function normalCdf(z) {
     var t = 1 / (1 + 0.2316419 * Math.abs(z));
@@ -204,11 +219,11 @@
   // Нормализованная форма из комплектного blitzkit-averages.json
   // ({time, data:{id:{mu:{b,d,w,s,f,c,x,v,h,t}, sg:{d,w}}}}).
   function averagesFromJson(doc) {
-    if (!doc || !doc.data)
+    if (!doc || !doc.data || typeof doc.data !== 'object' || Array.isArray(doc.data))
       return { ok: false, time: null, tanks: {}, error: 'нет данных averages' };
     var tanks = {};
     Object.keys(doc.data).forEach((id) => {
-      var e = doc.data[id] || {};
+      var e = doc.data[id] && typeof doc.data[id] === 'object' ? doc.data[id] : {};
       var m = e.mu || {},
         g = e.sg || {};
       tanks[String(id)] = {
@@ -228,9 +243,10 @@
         samplesTotal: null,
       };
     });
+    var timeMs = doc.time != null ? new Date(doc.time).getTime() : NaN;
     return {
       ok: true,
-      time: doc.time ? new Date(doc.time).getTime() : null,
+      time: isFinite(timeMs) ? timeMs : null,
       source: doc.source || WN8_SOURCE,
       tanks: tanks,
     };
@@ -241,10 +257,10 @@
     var b = mu.battles;
     // ПРЕНД-C4: отсутствующее/NaN поле — null, а не NaN и не выдуманный 0.
     function per(v) {
-      return isNum(v) ? v / b : null;
+      return isNum(v) && v >= 0 ? v / b : null;
     }
     function perPct(v) {
-      return isNum(v) ? (100 * v) / b : null;
+      return isNum(v) && v >= 0 && v <= b ? (100 * v) / b : null;
     }
     return {
       damage: per(mu.damage_dealt),
@@ -255,7 +271,9 @@
       xp: per(mu.xp),
       survived: perPct(mu.survived_battles),
       accuracy:
-        isNum(mu.shots) && mu.shots > 0 && isNum(mu.hits) ? (100 * mu.hits) / mu.shots : null,
+        isNum(mu.shots) && mu.shots > 0 && isNum(mu.hits) && mu.hits >= 0 && mu.hits <= mu.shots
+          ? (100 * mu.hits) / mu.shots
+          : null,
     };
   }
 
@@ -289,6 +307,23 @@
     var b = average.battles,
       eb = expected.battles;
     if (!(b > 0) || !(eb > 0)) return null;
+    // AV23: wins>battles / отрицательные суммы — невозможные данные,
+    // честный null, а не завышенный WN8.
+    if (
+      expected.wins < 0 ||
+      expected.wins > eb ||
+      average.wins < 0 ||
+      average.wins > b ||
+      expected.damage_dealt < 0 ||
+      average.damage_dealt < 0 ||
+      expected.spotted < 0 ||
+      average.spotted < 0 ||
+      expected.frags < 0 ||
+      average.frags < 0 ||
+      expected.dropped_capture_points < 0 ||
+      average.dropped_capture_points < 0
+    )
+      return null;
     var avgDmg = average.damage_dealt / b,
       avgSpot = average.spotted / b,
       avgFrag = average.frags / b,
@@ -378,7 +413,21 @@
         noAvg++;
         return;
       }
-      if (!isNum(t.spotted) || !isNum(t.damage)) {
+      // AV24: неполный эталон (нет полей mu) — танк без эталона, а не
+      // NaN-суммы и тихое wn8=null при coverage 100%.
+      var muFields = ['damage_dealt', 'spotted', 'frags', 'dropped_capture_points', 'wins'];
+      var muOk = muFields.every((f) => isNum(avg.mu[f]) && avg.mu[f] >= 0);
+      if (!muOk || avg.mu.wins > avg.mu.battles) {
+        noAvg++;
+        return;
+      }
+      if (
+        !isNum(t.spotted) ||
+        t.spotted < 0 ||
+        !isNum(t.damage) ||
+        t.damage < 0 ||
+        (isNum(t.wins) && (t.wins < 0 || t.wins > t.battles))
+      ) {
         missingSpotted++;
         return;
       }
@@ -415,6 +464,7 @@
     var v = calculateWN8(ex, pl);
     return {
       wn8: v == null ? null : Math.round(v),
+      reason: v == null ? 'неполные или невозможные эталонные значения — WN8 не считается' : null,
       label: wn8Label(v),
       usedTanks: used,
       coverageBattles: pl.battles,
@@ -491,7 +541,9 @@
       source:
         WN8_SOURCE +
         ', expected ' +
-        (averages.time ? new Date(averages.time).toISOString().slice(0, 10) : '—'),
+        (isNum(averages.time) && isFinite(new Date(averages.time).getTime())
+          ? new Date(averages.time).toISOString().slice(0, 10)
+          : '—'),
     };
   }
 
@@ -499,11 +551,15 @@
   // snapshots: {date: {battles, wins, damage, winrate, avgDamage, wn8?}}.
   // Точка — только за день, когда были бои (дельта боёв > 0).
   function evolutionFromSnapshots(snapshots) {
-    var dates = Object.keys(snapshots || {}).sort();
+    var dates = Object.keys(snapshots || {})
+      .filter(isValidDateStr)
+      .sort();
     var points = [];
     var prev = null;
     dates.forEach((d) => {
-      var s = snapshots[d] || {};
+      var s = snapshots[d];
+      if (!s || typeof s !== 'object' || Array.isArray(s)) return;
+      if (!isNum(s.battles) || s.battles < 0) return;
       if (prev) {
         var db = (s.battles || 0) - (prev.battles || 0);
         if (db > 0) {
@@ -519,14 +575,17 @@
             winrate: pct2(dw, db),
             avgDamage: Math.round(dd / db),
             cumBattles: s.battles || 0,
-            cumWinrate: s.winrate != null ? s.winrate : pct2(s.wins || 0, s.battles || 0),
+            cumWinrate:
+              pctOrNull(s.winrate) != null
+                ? s.winrate
+                : pct2(isNum(s.wins) ? s.wins : null, s.battles || 0),
             cumAvgDamage:
-              s.avgDamage != null
+              numIn(s.avgDamage, 0, 20000) != null
                 ? s.avgDamage
-                : s.battles || 0
-                  ? Math.round((s.damage || 0) / (s.battles || 0))
+                : s.battles > 0 && isNum(s.damage) && s.damage >= 0
+                  ? numIn(Math.round(s.damage / s.battles), 0, 20000)
                   : null,
-            wn8: s.wn8 != null ? s.wn8 : null,
+            wn8: numIn(s.wn8, 0, 10000),
           });
         }
       }
@@ -573,6 +632,7 @@
         return '<div class="hint" style="margin-top:6px">Нет данных — история копится.</div>';
       points = points.points;
     }
+    if (!Array.isArray(points)) points = [];
     // ПГ: единый график динамики — Charts228 (0/1/2 точки, разрывы,
     // ось/сетка). В .exe модуль загружен перед p1-features; без него
     // (сайт/Node) — честный компактный текст вместо пустого поля.
@@ -678,7 +738,7 @@
         .join('') +
       points
         .map((p, i) =>
-          i % step === 0
+          i % step === 0 && p
             ? '<text x="' +
               xs(i).toFixed(1) +
               '" y="' +
@@ -696,9 +756,23 @@
   // ---------- Клан (п.66) ----------
   // memberCareers: [{account_id, nickname, battles, wins, damage, ...}].
   function clanAverages(memberCareers) {
-    var list = (Array.isArray(memberCareers) ? memberCareers : []).filter(
-      (m) => m && (m.battles || 0) > 0,
-    );
+    var seenMembers = new Set();
+    var list = (Array.isArray(memberCareers) ? memberCareers : []).filter((m) => {
+      if (!m || !isNum(m.battles) || m.battles <= 0 || m.battles > 1000000) return false;
+      var key =
+        m.account_id != null
+          ? 'id:' + m.account_id
+          : m.accountId != null
+            ? 'id:' + m.accountId
+            : m.nickname != null
+              ? 'nick:' + m.nickname
+              : null;
+      if (key != null) {
+        if (seenMembers.has(key)) return false;
+        seenMembers.add(key);
+      }
+      return true;
+    });
     if (!list.length)
       return {
         available: false,
@@ -707,13 +781,19 @@
       };
     var b = 0,
       w = 0,
-      d = 0;
+      d = 0,
+      dBattles = 0;
     list.forEach((m) => {
       b += numOr0(m.battles);
       // ПРЕНД-C6: победы участника не больше его боёв (битые данные
       // давали avgWinrate 200%).
       w += Math.min(Math.max(0, numOr0(m.wins)), numOr0(m.battles));
-      d += Math.max(0, numOr0(m.damage));
+      // AV25: урон >20000/бой — невозможные данные, не среднее 999999;
+      // такой участник не разбавляет знаменатель урона.
+      if (isNum(m.damage) && m.damage >= 0 && m.damage / m.battles <= 20000) {
+        d += m.damage;
+        dBattles += m.battles;
+      }
     });
     // Винрейт/урон участника — из wins/battles, если готовое поле битое.
     function memberWr(m) {
@@ -721,8 +801,10 @@
       return pct2(Math.min(numOr0(m.wins), numOr0(m.battles)), numOr0(m.battles));
     }
     function memberDmg(m) {
-      if (isNum(m.avgDamage) && m.avgDamage >= 0) return m.avgDamage;
-      return m.battles > 0 && isNum(m.damage) ? Math.round(m.damage / m.battles) : null;
+      if (numIn(m.avgDamage, 0, 20000) != null) return m.avgDamage;
+      return m.battles > 0 && isNum(m.damage) && m.damage >= 0 && m.damage / m.battles <= 20000
+        ? Math.round(m.damage / m.battles)
+        : null;
     }
     // Топы — только от 50 боёв: 1 бой 100% — шум, а не лучший игрок клана.
     var MIN_TOP_BATTLES = 50;
@@ -732,7 +814,7 @@
       members: list.length,
       totalBattles: b,
       avgWinrate: pct2(w, b),
-      avgDamage: b ? Math.round(d / b) : null,
+      avgDamage: dBattles ? Math.round(d / dBattles) : null,
       topByWinrate: eligible
         .slice()
         .sort((x, y) => (memberWr(y) || 0) - (memberWr(x) || 0))
@@ -935,7 +1017,7 @@
     var topTanks = Array.isArray(input.topTanks) ? input.topTanks : [];
     var session = input.session || null;
     var masteryByTank = input.masteryByTank || {};
-    var accWr = isNum(career.winrate) ? career.winrate : null;
+    var accWr = pctOrNull(career.winrate);
     var priorities = [];
     var grind = [];
     // ПРЕНД-C6: один танк — одна запись grind; причины объединяются,
@@ -951,7 +1033,7 @@
     // 1) Танки-кандидаты «качать дальше»: винрейт выше карьеры, 10–49 боёв.
     topTanks.forEach((t) => {
       if (!t || !(t.battles >= 10) || t.battles >= 50) return;
-      if (t.winrate != null && accWr != null && t.winrate >= accWr + 3)
+      if (pctOrNull(t.winrate) != null && accWr != null && t.winrate >= accWr + 3)
         addGrind({
           tankId: t.tankId,
           name: t.name,
@@ -970,7 +1052,7 @@
     // 2) Танки «разобрать ошибки»: винрейт ниже карьеры на 3+, от 30 боёв.
     topTanks.forEach((t) => {
       if (!t || !(t.battles >= 30)) return;
-      if (t.winrate != null && accWr != null && t.winrate <= accWr - 3)
+      if (pctOrNull(t.winrate) != null && accWr != null && t.winrate <= accWr - 3)
         addGrind({
           tankId: t.tankId,
           name: t.name,
@@ -989,7 +1071,10 @@
     // 3) До Мастера: знак I класса (3) и от 50 боёв.
     topTanks.forEach((t) => {
       if (!t || !(t.battles >= 50)) return;
-      var m = masteryByTank[String(t.tankId)] != null ? masteryByTank[String(t.tankId)] : t.mastery;
+      var m =
+        own(masteryByTank, String(t.tankId)) != null
+          ? own(masteryByTank, String(t.tankId))
+          : t.mastery;
       if (m === 3)
         addGrind({
           tankId: t.tankId,
@@ -1005,7 +1090,7 @@
     if (
       session &&
       session.battles > 0 &&
-      session.winrate != null &&
+      pctOrNull(session.winrate) != null &&
       accWr != null &&
       session.winrate < accWr - 5
     )
@@ -1018,13 +1103,17 @@
       );
     if (grind.length)
       priorities.push('Сыграйте 5 боёв на танке «' + grind[0].name + '» — ' + grind[0].reason);
-    if (career.avgDamage != null && career.survival != null && career.survival < 40)
+    if (
+      numIn(career.avgDamage, 0, 20000) != null &&
+      pctOrNull(career.survival) != null &&
+      career.survival < 40
+    )
       priorities.push(
         'Выживаемость ' +
           career.survival +
           '% — ниже 40%: не разменивайтесь в начале боя, живите до конца — живой танк наносит урон дольше.',
       );
-    if (career.accuracy != null && career.accuracy < 75)
+    if (pctOrNull(career.accuracy) != null && career.accuracy < 75)
       priorities.push(
         'Точность ' +
           career.accuracy +
@@ -1034,12 +1123,12 @@
     // выдавать за план «из реальных цифр».
     var hasData =
       accWr != null ||
-      isNum(career.avgDamage) ||
-      isNum(career.survival) ||
-      isNum(career.accuracy) ||
+      numIn(career.avgDamage, 0, 20000) != null ||
+      pctOrNull(career.survival) != null ||
+      pctOrNull(career.accuracy) != null ||
       grind.length > 0 ||
       (session && session.battles > 0) ||
-      topTanks.some((t) => t && t.battles > 0 && isNum(t.winrate));
+      topTanks.some((t) => t && t.battles > 0 && pctOrNull(t.winrate) != null);
     if (!hasData)
       return {
         available: false,
@@ -1092,24 +1181,28 @@
   }
   function coachPrompt(input) {
     var safeInput = Object.assign({}, input || {}, {
-      topTanks: ((input && input.topTanks) || []).map((t) =>
-        Object.assign({}, t, { name: cleanTankNameForPrompt(t && t.name) }),
-      ),
+      topTanks: (Array.isArray(input && input.topTanks) ? input.topTanks : [])
+        .filter((t) => t && typeof t === 'object')
+        .map((t) => Object.assign({}, t, { name: cleanTankNameForPrompt(t.name) })),
     });
     var plan = coachPlan(safeInput);
     var c = (input && input.career) || {};
+    // AV05: «числовые» поля — только проверенные числа в диапазоне,
+    // иначе «—»: строка с переводом строки не вставляет свои инструкции в промпт.
+    var fmtNum = (v, lo, hi, suffix) =>
+      numIn(v, lo, hi) != null ? String(v) + (suffix || '') : '—';
     var lines = [
       'Ты — тренер по World of Tanks Blitz. Отвечай по-русски, коротко, без звёздочек и воды.',
       'Карьера игрока: боёв ' +
-        (c.totalBattles != null ? c.totalBattles : '—') +
+        fmtNum(c.totalBattles, 0, 1000000) +
         ', винрейт ' +
-        (c.winrate != null ? c.winrate + '%' : '—') +
+        fmtNum(c.winrate, 0, 100, '%') +
         ', средний урон ' +
-        (c.avgDamage != null ? c.avgDamage : '—') +
+        fmtNum(c.avgDamage, 0, 20000) +
         ', точность ' +
-        (c.accuracy != null ? c.accuracy + '%' : '—') +
+        fmtNum(c.accuracy, 0, 100, '%') +
         ', выживаемость ' +
-        (c.survival != null ? c.survival + '%' : '—') +
+        fmtNum(c.survival, 0, 100, '%') +
         '.',
       'План «что качать» (посчитан из реальных цифр):',
     ];
@@ -1138,24 +1231,38 @@
   // specs: tank-specs.js {version, tanks:{id:[hp,speed,view,dmg,pen,reload,dpm,priceType,price,gunType,tier,tankType]}}.
   // gunType: 0 — обычное, 1 — барабан, 2 — дозарядка; tankType: 0 — исследуемый, 1 — премиум, 2 — коллекционный.
   function tankSpec(tankId, specs) {
-    var row = specs && specs.tanks ? specs.tanks[String(tankId)] : null;
+    var row =
+      specs && specs.tanks && typeof specs.tanks === 'object'
+        ? own(specs.tanks, String(tankId))
+        : null;
     if (!Array.isArray(row) || row.length < 12)
       return { available: false, reason: 'нет ТТХ для этого танка в файлах игры 11.22' };
+    // AV15/AV16: hp/tier — ядро строки: мусор (hp<=0, tier вне 1..10)
+    // значит ТТХ нет. Остальные невозможные значения — null («—»),
+    // а не «лучшая перезарядка -1» в сравнении.
+    if (
+      numIn(row[0], 1, 10000) == null ||
+      !Number.isInteger(row[10]) ||
+      row[10] < 1 ||
+      row[10] > 10
+    )
+      return { available: false, reason: 'нет ТТХ для этого танка в файлах игры 11.22' };
+    var code = (v) => (Number.isInteger(v) && v >= 0 && v <= 2 ? v : null);
     return {
       available: true,
       tankId: Number(tankId),
       hp: row[0],
-      speed: row[1],
-      viewRange: row[2],
-      damage: row[3],
-      penetration: row[4],
-      reload: row[5],
-      dpm: row[6],
-      priceType: row[7],
-      price: row[8],
-      gunType: row[9],
+      speed: numIn(row[1], 0, 150),
+      viewRange: numIn(row[2], 0, 1000),
+      damage: numIn(row[3], 0, 3000),
+      penetration: numIn(row[4], 0, 1000),
+      reload: row[5] == null ? null : numIn(row[5], 0.01, 120),
+      dpm: numIn(row[6], 0, 20000),
+      priceType: code(row[7]),
+      price: row[8] == null ? null : numIn(row[8], 0, 1000000000),
+      gunType: code(row[9]),
       tier: row[10],
-      tankType: row[11],
+      tankType: code(row[11]),
       // ПРЕНД-C6: неизвестный код — «—», а не выдуманное «Обычное».
       gunTypeRu:
         row[9] === 0 ? 'Обычное' : row[9] === 1 ? 'Барабан' : row[9] === 2 ? 'Дозарядка' : '—',
@@ -1173,7 +1280,10 @@
   }
   function compareSpecs(tankIds, specs) {
     var rows = [];
+    var seenIds = new Set();
     (Array.isArray(tankIds) ? tankIds : []).forEach((id) => {
+      if (seenIds.has(String(id))) return;
+      seenIds.add(String(id));
       var s = tankSpec(id, specs);
       if (s.available) rows.push(s);
     });
@@ -1221,15 +1331,19 @@
     // иначе лёгкий танк получал совет тяжёлого.
     // ПРЕНД-C6: SPG/неизвестный класс — честный отказ, а не совет СТ
     // молча (САУ в Blitz нет); уровень влияет на совет.
-    var key = /лёг|light|^lt$/.test(t)
-      ? 'lt'
-      : /тяж|heavy|^ht$/.test(t)
-        ? 'ht'
-        : /пт|at-spg|tank destroyer|^td$/.test(t)
-          ? 'td'
-          : /сред|medium|^mt$/.test(t)
-            ? 'mt'
-            : null;
+    // AV26: границы слов — «highlight» не лёгкий танк, «lightTank»
+    // (слитно, как в API) — лёгкий.
+    var word = (re) => new RegExp('(^|[^a-zа-яё])(' + re + ')([^a-zа-яё]|$)').test(t);
+    var key =
+      t === 'lt' || word('лёгк[a-zа-яё]*|light\\s*tank|lighttank|light')
+        ? 'lt'
+        : t === 'ht' || word('тяжёл[a-zа-яё]*|тяжел[a-zа-яё]*|heavy\\s*tank|heavytank|heavy')
+          ? 'ht'
+          : t === 'td' || word('пт-сау|пт|at-spg|tank\\s*destroyer|tankdestroyer')
+            ? 'td'
+            : t === 'mt' || word('средн[a-zа-яё]*|medium\\s*tank|mediumtank|medium')
+              ? 'mt'
+              : null;
     if (!key)
       return {
         advice: [],
@@ -1273,7 +1387,9 @@
     input = input || {};
     var career = input.career || {};
     var feed = [];
-    if (career.recordDamage)
+    // AV20: рекорды — только физически возможные числа; строка/минус
+    // в ленту не попадают.
+    if (numIn(career.recordDamage, 1, 20000) != null)
       feed.push({
         kind: 'damage',
         title: 'Рекорд урона за бой',
@@ -1281,29 +1397,38 @@
         // ПРЕНД-C6: дата рекорда неизвестна — lastBattleTime ею не является.
         date: null,
       });
-    if (career.recordFrags)
+    if (Number.isInteger(career.recordFrags) && career.recordFrags >= 1 && career.recordFrags <= 7)
       feed.push({
         kind: 'frags',
         title: 'Рекорд фрагов за бой',
         value: career.recordFrags,
         date: null,
       });
-    if (career.recordXp)
+    if (numIn(career.recordXp, 1, 10000) != null)
       feed.push({ kind: 'xp', title: 'Рекорд опыта за бой', value: career.recordXp, date: null });
-    if (career.totalBattles)
+    if (numIn(career.totalBattles, 1, 1000000) != null)
       feed.push({ kind: 'battles', title: 'Всего боёв', value: career.totalBattles, date: null });
-    if (career.lastBattleTime)
+    if (
+      career.lastBattleTime != null &&
+      isFinite(new Date(career.lastBattleTime).getTime()) &&
+      new Date(career.lastBattleTime).getTime() > 0
+    )
       feed.push({
         kind: 'last',
         title: 'Дата последнего боя',
         value: career.lastBattleTime,
         date: career.lastBattleTime,
       });
-    if (input.timeInBattlesSec)
+    if (numIn(input.timeInBattlesSec, 1, 1000000000) != null)
       feed.push({ kind: 'time', title: 'Время в боях', value: input.timeInBattlesSec, date: null });
-    var masters = (Array.isArray(input.topTanks) ? input.topTanks : []).filter(
-      (t) => t && t.mastery === 4,
-    );
+    var seenMasters = new Set();
+    var masters = (Array.isArray(input.topTanks) ? input.topTanks : []).filter((t) => {
+      if (!t || t.mastery !== 4) return false;
+      var key = t.tankId != null ? 'id:' + t.tankId : 'name:' + String(t.name || '');
+      if (seenMasters.has(key)) return false;
+      seenMasters.add(key);
+      return true;
+    });
     masters.forEach((t) => {
       feed.push({ kind: 'master', title: 'Мастер на танке', value: t.name, date: null });
     });
@@ -1332,25 +1457,29 @@
     // известное значение по всем датам (carry-forward), а timeline —
     // только точки изменения, не 400 точек на каждый из 700 танков
     // (payload getState был 9,1 МБ при показе slice(0,6)).
-    var byTank = {};
+    // AV07: Map — ключи constructor/__proto__ из импорта не бросают
+    // TypeError и не теряются. AV08: знак — только целое 0..4.
+    var byTank = new Map();
     dates.forEach((d) => {
-      var day = masterySnapshots[d] || {};
+      var day =
+        masterySnapshots[d] && typeof masterySnapshots[d] === 'object' ? masterySnapshots[d] : {};
       Object.keys(day).forEach((id) => {
         var v = day[id];
-        // ПРЕНД-C6: пропуск дня/танка в снимке — нет данных, а не 0
-        // «знак пропал»: нечисловые значения в ряд не попадают.
-        if (!isNum(v)) return;
-        var rec = byTank[id] || (byTank[id] = { first: v, last: v, timeline: [] });
+        if (!Number.isInteger(v) || v < 0 || v > 4) return;
+        var rec = byTank.get(id);
+        if (!rec) {
+          rec = { first: v, last: v, timeline: [] };
+          byTank.set(id, rec);
+        }
         if (!rec.timeline.length || rec.last !== v) rec.timeline.push({ date: d, mastery: v });
         rec.last = v;
       });
     });
     var rows = [];
-    Object.keys(byTank).forEach((id) => {
-      var rec = byTank[id];
+    byTank.forEach((rec, id) => {
       rows.push({
-        tankId: Number(id),
-        name: (tankNames && tankNames[id]) || 'Танк #' + id,
+        tankId: /^\d+$/.test(id) ? Number(id) : id,
+        name: own(tankNames, id) || 'Танк #' + id,
         from: rec.first,
         to: rec.last,
         improved: rec.last > rec.first,
@@ -1363,7 +1492,7 @@
       return y.improved - x.improved || dy - dx;
     });
     return {
-      available: true,
+      available: rows.length > 0,
       rows: rows,
       from: dates[0],
       to: dates[dates.length - 1],
@@ -1385,13 +1514,25 @@
 
   // ---------- Watchlist: сравнение с друзьями/кланом (п.74) ----------
   function watchlistSort(entries) {
-    var list = (Array.isArray(entries) ? entries : []).filter((e) => e && e.account_id);
-    list.sort((a, b) => (b.winrate || 0) - (a.winrate || 0));
+    var seen = new Set();
+    var list = (Array.isArray(entries) ? entries : [])
+      .filter((e) => {
+        if (!e || typeof e !== 'object') return false;
+        var id = e.account_id != null ? e.account_id : e.accountId;
+        if (!Number.isSafeInteger(id) || id <= 0 || seen.has(id)) return false;
+        seen.add(id);
+        return true;
+      })
+      .map((e) => Object.assign({}, e, { winrate: pctOrNull(e.winrate) }));
+    list.sort(
+      (a, b) => (b.winrate == null ? -1 : b.winrate) - (a.winrate == null ? -1 : a.winrate),
+    );
     return list.slice(0, 10);
   }
   function watchlistValidate(list) {
     if (!Array.isArray(list)) return { ok: false, error: 'watchlist — не список' };
     if (list.length > 10) return { ok: false, error: 'в watchlist максимум 10 игроков' };
+    var seenIds = new Set();
     for (var i = 0; i < list.length; i++) {
       var e = list[i];
       if (!e || typeof e !== 'object' || Array.isArray(e)) {
@@ -1402,6 +1543,8 @@
       if (typeof idNum !== 'number' || !Number.isSafeInteger(idNum) || idNum <= 0) {
         return { ok: false, error: 'account_id watchlist должен быть положительным целым' };
       }
+      if (seenIds.has(idNum)) return { ok: false, error: 'дубли account_id в watchlist' };
+      seenIds.add(idNum);
       var name = e.name != null ? e.name : e.nickname;
       if (typeof name !== 'string' || !name.trim() || name.length > 64) {
         return { ok: false, error: 'ник watchlist должен быть непустой строкой до 64 символов' };
@@ -1417,10 +1560,10 @@
   function dailyPlaylist(input) {
     input = input || {};
     var plan = coachPlan(input);
-    var sessionTanks = input.sessionTanks || [];
-    var played = {};
+    var sessionTanks = Array.isArray(input.sessionTanks) ? input.sessionTanks : [];
+    var played = new Set();
     sessionTanks.forEach((t) => {
-      if (t && t.tankId != null && (t.battles || 0) > 0) played[String(t.tankId)] = true;
+      if (t && t.tankId != null && (t.battles || 0) > 0) played.add(String(t.tankId));
     });
     var picks = [];
     plan.grind.slice(0, 3).forEach((g) => {
@@ -1429,17 +1572,17 @@
         tankId: g.tankId,
         name: g.name,
         reason: g.reason,
-        played: !!played[String(g.tankId)],
+        played: played.has(String(g.tankId)),
       });
     });
     (Array.isArray(input.topTanks) ? input.topTanks : []).forEach((t) => {
       if (picks.length >= 5 || !t || picks.some((p) => p.tankId === t.tankId)) return;
-      if ((t.battles || 0) >= 50 && t.winrate != null)
+      if ((t.battles || 0) >= 50 && pctOrNull(t.winrate) != null)
         picks.push({
           tankId: t.tankId,
           name: t.name,
           reason: 'Надёжный танк: ' + t.battles + ' боёв, винрейт ' + t.winrate + '%.',
-          played: !!played[String(t.tankId)],
+          played: played.has(String(t.tankId)),
         });
     });
     var date = input.todayStr || new Date().toISOString().slice(0, 10);
@@ -1455,7 +1598,7 @@
   // daily: [{date, battles, wins, winrate}] — только дни с боями.
   function consistency(daily) {
     var days = (Array.isArray(daily) ? daily : []).filter(
-      (d) => d && isNum(d.battles) && d.battles >= 3 && isNum(d.winrate),
+      (d) => d && isNum(d.battles) && d.battles >= 3 && pctOrNull(d.winrate) != null,
     );
     if (days.length < 5)
       return {
@@ -1569,12 +1712,14 @@
         note: 'Нет данных за период — сравнение появится, когда накопятся снимки.',
       };
     if (!career) return { available: false, note: 'Нет данных карьеры.' };
-    function row(label, pv, cv, suffix, noDelta) {
-      var d = noDelta || !isNum(pv) || !isNum(cv) ? null : round(pv - cv, 2);
+    function row(label, pv, cv, suffix, noDelta, hi) {
+      var p = numIn(pv, 0, hi);
+      var c = numIn(cv, 0, hi);
+      var d = noDelta || p == null || c == null ? null : round(p - c, 2);
       return {
         label: label,
-        period: isNum(pv) ? pv : null,
-        career: isNum(cv) ? cv : null,
+        period: p,
+        career: c,
         delta: d,
         suffix: suffix || '',
       };
@@ -1584,11 +1729,11 @@
       rows: [
         // Бои периода и карьеры несравнимы как delta (период − вся
         // карьера = бессмысленный минус) — строка справочная.
-        row('Бои', period.battles, career.totalBattles, '', true),
-        row('Винрейт', period.winrate, career.winrate, '%'),
-        row('Ср. урон', period.avgDamage, career.avgDamage, ''),
-        row('Выживаемость', period.survival, career.survival, '%'),
-        row('Точность', period.accuracy, career.accuracy, '%'),
+        row('Бои', period.battles, career.totalBattles, '', true, 1000000),
+        row('Винрейт', period.winrate, career.winrate, '%', false, 100),
+        row('Ср. урон', period.avgDamage, career.avgDamage, '', false, 20000),
+        row('Выживаемость', period.survival, career.survival, '%', false, 100),
+        row('Точность', period.accuracy, career.accuracy, '%', false, 100),
       ],
       note: 'Период — только то, что реально сыграно за этот период (по снимкам). Карьера — за всё время.',
     };
@@ -1602,40 +1747,43 @@
     var list = Array.isArray(feed) ? feed : [];
     if (!list.length)
       return { available: false, rows: [], note: CREDIT_NOTE + ' Реплеев пока не импортировано.' };
-    var byTank = {};
+    // AV09: Map — танк constructor/__proto__ не теряется из строк.
+    var byTank = new Map();
     var totalCredits = 0,
       totalBattles = 0,
       creditsBattles = 0;
+    // AV10: кредиты за бой — только 0..1e6; отрицательные/абсурдные
+    // считаются неизвестными, а не средним -499949.
+    var creditsOk = (v) => numIn(v, 0, 1000000) != null;
     list.forEach((e) => {
-      if (!e) return;
+      if (!e || typeof e !== 'object' || Array.isArray(e)) return;
       totalBattles++;
-      // ПРЕНД-C6: бой без credits не разбавляет среднее нулём —
-      // знаменатель только бои с известными кредитами.
-      if (isNum(e.credits)) {
+      if (creditsOk(e.credits)) {
         totalCredits += e.credits;
         creditsBattles++;
       }
       var k = e.tankId != null ? String(e.tankId) : e.tank || '—';
-      var t =
-        byTank[k] ||
-        (byTank[k] = {
+      var t = byTank.get(k);
+      if (!t) {
+        t = {
           tankId: e.tankId != null ? e.tankId : null,
           name: e.tank || 'Танк #' + k,
           battles: 0,
           credits: 0,
           creditsBattles: 0,
           wins: 0,
-        });
+        };
+        byTank.set(k, t);
+      }
       t.battles++;
-      if (isNum(e.credits)) {
+      if (creditsOk(e.credits)) {
         t.credits += e.credits;
         t.creditsBattles++;
       }
       if (e.result === 'win') t.wins++;
     });
-    var rows = Object.keys(byTank)
-      .map((k) => {
-        var t = byTank[k];
+    var rows = Array.from(byTank.values())
+      .map((t) => {
         return {
           tankId: t.tankId,
           name: t.name,
@@ -1646,7 +1794,11 @@
           creditsPerBattle: t.creditsBattles ? Math.round(t.credits / t.creditsBattles) : null,
         };
       })
-      .sort((a, b) => (b.creditsPerBattle || 0) - (a.creditsPerBattle || 0));
+      .sort(
+        (a, b) =>
+          (b.creditsPerBattle == null ? -1 : b.creditsPerBattle) -
+          (a.creditsPerBattle == null ? -1 : a.creditsPerBattle),
+      );
     return {
       available: true,
       rows: rows,
@@ -1665,11 +1817,21 @@
   // ---------- Стримерский embed / shareable card (п.78/262) ----------
   function streamerEmbedUrl(baseUrl, opts) {
     opts = opts || {};
-    var u = String(baseUrl || '').replace(/\/$/, '');
-    var q = ['mode=widget', 'embed=1'];
-    if (opts.theme) q.push('theme=' + encodeURIComponent(opts.theme));
-    if (opts.rows) q.push('rows=' + encodeURIComponent(opts.rows));
-    return u + '/?' + q.join('&');
+    // AV17: только http(s); существующие query сохраняются, fragment
+    // не ломает URL вида ...#frag/?mode=widget. Мусор — пустая строка.
+    var url;
+    try {
+      url = new URL(String(baseUrl || ''));
+    } catch (_e) {
+      return '';
+    }
+    if (url.protocol !== 'http:' && url.protocol !== 'https:') return '';
+    url.hash = '';
+    url.searchParams.set('mode', 'widget');
+    url.searchParams.set('embed', '1');
+    if (opts.theme) url.searchParams.set('theme', String(opts.theme));
+    if (opts.rows) url.searchParams.set('rows', String(opts.rows));
+    return url.toString();
   }
   var OBS_INSTRUCTIONS =
     'OBS: добавьте источник «Браузер», вставьте ссылку embed, ширина 440, высота 120, прозрачный фон — карточка показывается без кнопок и фона.';
@@ -1686,18 +1848,37 @@
   function isBundleSecretKey(k) {
     return !BUNDLE_SECRET_ALLOW_RE.test(k) && BUNDLE_SECRET_RE.test(k);
   }
-  function stripBundleSecrets(value, depth, maxArray) {
+  function stripBundleSecrets(value, depth, maxArray, state) {
     if (depth > 32) return null;
     var limit = maxArray || 5000;
-    if (Array.isArray(value))
-      return value.slice(0, limit).map((v) => stripBundleSecrets(v, depth + 1, limit));
+    // AV28: BigInt/Date не ломают JSON.stringify экспорта; memo по
+    // идентичности — общая ссылка (DAG) не разворачивается
+    // экспоненциально, цикл честно становится null.
+    if (typeof value === 'bigint')
+      return value >= -9007199254740991n && value <= 9007199254740991n
+        ? Number(value)
+        : String(value);
+    if (value instanceof Date) return isFinite(value.getTime()) ? value.toISOString() : null;
+    if (typeof value === 'function' || typeof value === 'symbol' || value === undefined)
+      return null;
     if (value && typeof value === 'object') {
-      var out = {};
-      Object.keys(value).forEach((k) => {
-        if (k === '__proto__' || k === 'constructor' || k === 'prototype') return;
-        if (isBundleSecretKey(k)) return;
-        out[k] = stripBundleSecrets(value[k], depth + 1, limit);
-      });
+      var st = state || { memo: new Map(), active: new Set() };
+      if (st.active.has(value)) return null;
+      if (st.memo.has(value)) return st.memo.get(value);
+      st.active.add(value);
+      var out;
+      if (Array.isArray(value)) {
+        out = value.slice(0, limit).map((v) => stripBundleSecrets(v, depth + 1, limit, st));
+      } else {
+        out = {};
+        Object.keys(value).forEach((k) => {
+          if (k === '__proto__' || k === 'constructor' || k === 'prototype') return;
+          if (isBundleSecretKey(k)) return;
+          out[k] = stripBundleSecrets(value[k], depth + 1, limit, st);
+        });
+      }
+      st.active.delete(value);
+      st.memo.set(value, out);
       return out;
     }
     return value;
@@ -1831,6 +2012,10 @@
     }
     // Содержимое, а не только типы контейнеров: невозможные цифры в store
     // не попадают (wins>battles, winrate=500, отрицательные бои танка).
+    // AV27: остатки ПВАЛ2-230 — accuracy/avgDamage/losses, история,
+    // снимки, mastery, дубли watchlist/goals и капы целей.
+    var capped = (v, hi) => v == null || numIn(v, 0, hi) != null;
+    var intIn = (v, lo, hi) => v == null || (Number.isInteger(v) && v >= lo && v <= hi);
     if (isPlainObject(doc.career)) {
       var c = doc.career;
       var careerNums = [
@@ -1841,7 +2026,6 @@
         'totalBattles',
         'ratedBattles',
         'ratedWins',
-        'avgDamage',
         'damageDealt',
         'frags',
         'xp',
@@ -1850,7 +2034,10 @@
         var cf = careerNums[ci];
         if (c[cf] != null && !bundleNumOk(c[cf])) return bad('career.' + cf);
       }
-      var pctFields = ['winrate', 'ratedWinrate', 'hitRate', 'survival'];
+      if (!capped(c.avgDamage, 20000)) return bad('career.avgDamage');
+      if (!capped(c.battles, 1000000) || !capped(c.totalBattles, 1000000))
+        return bad('career.battles');
+      var pctFields = ['winrate', 'ratedWinrate', 'hitRate', 'survival', 'accuracy'];
       for (var pi = 0; pi < pctFields.length; pi++) {
         var pf = pctFields[pi];
         if (c[pf] != null && (!bundleNumOk(c[pf]) || c[pf] > 100)) return bad('career.' + pf);
@@ -1858,27 +2045,154 @@
       var careerBattles = c.battles != null ? c.battles : c.regularBattles;
       if (careerBattles != null && c.wins != null && c.wins > careerBattles)
         return bad('career.wins');
+      if (careerBattles != null && c.losses != null && c.losses > careerBattles)
+        return bad('career.losses');
+      if (
+        careerBattles != null &&
+        c.wins != null &&
+        c.losses != null &&
+        c.wins + c.losses > careerBattles
+      )
+        return bad('career.losses');
+      if (c.ratedBattles != null && c.ratedWins != null && c.ratedWins > c.ratedBattles)
+        return bad('career.ratedWins');
+      if (careerBattles != null && c.frags != null && c.frags > 7 * careerBattles)
+        return bad('career.frags');
+      if (careerBattles != null && c.damageDealt != null && c.damageDealt > 20000 * careerBattles)
+        return bad('career.damageDealt');
     }
     var topTanks = Array.isArray(doc.topTanks) ? doc.topTanks : [];
+    var seenTankIds = new Set();
     for (var ti = 0; ti < topTanks.length; ti++) {
       var tt = topTanks[ti];
-      if (tt.battles != null && !bundleNumOk(tt.battles))
+      if (tt.tankId != null) {
+        var tankIdNum =
+          typeof tt.tankId === 'string' && /^\d+$/.test(tt.tankId) ? Number(tt.tankId) : tt.tankId;
+        if (!Number.isSafeInteger(tankIdNum) || tankIdNum <= 0)
+          return bad('topTanks[' + ti + '].tankId');
+        if (seenTankIds.has(tankIdNum)) return bad('topTanks[' + ti + '].tankId');
+        seenTankIds.add(tankIdNum);
+      }
+      if (!capped(tt.battles, 1000000) || !capped(tt.wins, 1000000))
         return bad('topTanks[' + ti + '].battles');
       if (tt.winrate != null && (!bundleNumOk(tt.winrate) || tt.winrate > 100))
         return bad('topTanks[' + ti + '].winrate');
       if (tt.wins != null && tt.battles != null && tt.wins > tt.battles)
         return bad('topTanks[' + ti + '].wins');
+      if (!capped(tt.avgDamage, 20000)) return bad('topTanks[' + ti + '].avgDamage');
+      if (!intIn(tt.mastery, 0, 4)) return bad('topTanks[' + ti + '].mastery');
+      if (tt.name != null && (typeof tt.name !== 'string' || tt.name.length > 128))
+        return bad('topTanks[' + ti + '].name');
+    }
+    var history = Array.isArray(doc.battleHistory) ? doc.battleHistory : [];
+    for (var hi2 = 0; hi2 < history.length; hi2++) {
+      var h = history[hi2];
+      if (!intIn(h.battles, 0, 100000) || !intIn(h.wins, 0, 100000))
+        return bad('battleHistory[' + hi2 + ']');
+      if (h.wins != null && h.battles != null && h.wins > h.battles)
+        return bad('battleHistory[' + hi2 + '].wins');
+      if (h.damage != null && (!bundleNumOk(h.damage) || h.damage > 20000 * (h.battles || 1)))
+        return bad('battleHistory[' + hi2 + '].damage');
+      if (!intIn(h.frags, 0, 7 * (h.battles || 1))) return bad('battleHistory[' + hi2 + '].frags');
+      if (h.at != null && !isFinite(new Date(h.at).getTime()))
+        return bad('battleHistory[' + hi2 + '].at');
+      if (h.tank != null && (typeof h.tank !== 'string' || h.tank.length > 128))
+        return bad('battleHistory[' + hi2 + '].tank');
+    }
+    var snapshots = isPlainObject(doc.snapshots) ? doc.snapshots : {};
+    var snapDates = Object.keys(snapshots);
+    if (snapDates.length > 5000) return bad('snapshots');
+    for (var si = 0; si < snapDates.length; si++) {
+      var snap = snapshots[snapDates[si]];
+      if (!isValidDateStr(snapDates[si]) || !isPlainObject(snap)) return bad('snapshots');
+      if (!capped(snap.battles, 1000000) || !capped(snap.wins, 1000000))
+        return bad('snapshots.' + snapDates[si]);
+      if (snap.wins != null && snap.battles != null && snap.wins > snap.battles)
+        return bad('snapshots.' + snapDates[si] + '.wins');
+      if (snap.winrate != null && pctOrNull(snap.winrate) == null)
+        return bad('snapshots.' + snapDates[si] + '.winrate');
+      if (!capped(snap.avgDamage, 20000)) return bad('snapshots.' + snapDates[si] + '.avgDamage');
+      if (
+        snap.damage != null &&
+        (!bundleNumOk(snap.damage) || (snap.battles != null && snap.damage > 20000 * snap.battles))
+      )
+        return bad('snapshots.' + snapDates[si] + '.damage');
+    }
+    var masterySnaps = isPlainObject(doc.masterySnapshots) ? doc.masterySnapshots : {};
+    var masteryDates = Object.keys(masterySnaps);
+    if (masteryDates.length > 5000) return bad('masterySnapshots');
+    for (var mi = 0; mi < masteryDates.length; mi++) {
+      var mday = masterySnaps[masteryDates[mi]];
+      if (!isValidDateStr(masteryDates[mi]) || !isPlainObject(mday)) return bad('masterySnapshots');
+      var mids = Object.keys(mday);
+      for (var mj = 0; mj < mids.length; mj++) {
+        if (!intIn(mday[mids[mj]], 0, 4) || mday[mids[mj]] == null)
+          return bad('masterySnapshots.' + masteryDates[mi]);
+      }
+    }
+    var tankSnaps = isPlainObject(doc.tankSnapshots) ? doc.tankSnapshots : {};
+    var tankSnapDates = Object.keys(tankSnaps);
+    if (tankSnapDates.length > 5000) return bad('tankSnapshots');
+    for (var tsi = 0; tsi < tankSnapDates.length; tsi++) {
+      var tday = tankSnaps[tankSnapDates[tsi]];
+      if (!isValidDateStr(tankSnapDates[tsi]) || !isPlainObject(tday)) return bad('tankSnapshots');
+      var tids = Object.keys(tday);
+      for (var tsj = 0; tsj < tids.length; tsj++) {
+        var trow = tday[tids[tsj]];
+        if (!isPlainObject(trow)) return bad('tankSnapshots.' + tankSnapDates[tsi]);
+        if (
+          !capped(trow.b, 1000000) ||
+          !capped(trow.w, 1000000) ||
+          !bundleNumOk(trow.d == null ? 0 : trow.d)
+        )
+          return bad('tankSnapshots.' + tankSnapDates[tsi]);
+        if (trow.w != null && trow.b != null && trow.w > trow.b)
+          return bad('tankSnapshots.' + tankSnapDates[tsi] + '.w');
+        if (trow.d != null && trow.b != null && trow.d > 20000 * trow.b)
+          return bad('tankSnapshots.' + tankSnapDates[tsi] + '.d');
+      }
     }
     var goals = Array.isArray(doc.goals) ? doc.goals : [];
+    var seenGoalIds = new Set();
     for (var gi = 0; gi < goals.length; gi++) {
-      if (typeof goals[gi].id !== 'string' || !bundleNumOk(goals[gi].target))
+      var goal = goals[gi];
+      if (
+        typeof goal.id !== 'string' ||
+        !goal.id ||
+        goal.id.length > 64 ||
+        seenGoalIds.has(goal.id) ||
+        numIn(goal.target, 0, 1000000000) == null ||
+        goal.target <= 0
+      )
         return bad('goals[' + gi + ']');
+      seenGoalIds.add(goal.id);
     }
     var watchlist = Array.isArray(doc.watchlist) ? doc.watchlist : [];
+    var seenWatchIds = new Set();
     for (var wi = 0; wi < watchlist.length; wi++) {
       var w = watchlist[wi];
-      if (typeof w.nickname !== 'string' && !bundleNumOk(w.accountId) && !bundleNumOk(w.account_id))
-        return bad('watchlist[' + wi + ']');
+      var wid = w.account_id != null ? w.account_id : w.accountId;
+      if (wid != null) {
+        if (!Number.isSafeInteger(wid) || wid <= 0 || seenWatchIds.has(wid))
+          return bad('watchlist[' + wi + ']');
+        seenWatchIds.add(wid);
+      }
+      if (
+        w.nickname != null &&
+        (typeof w.nickname !== 'string' || !w.nickname.trim() || w.nickname.length > 64)
+      )
+        return bad('watchlist[' + wi + '].nickname');
+      if (wid == null && w.nickname == null) return bad('watchlist[' + wi + ']');
+      if (w.winrate != null && pctOrNull(w.winrate) == null)
+        return bad('watchlist[' + wi + '].winrate');
+    }
+    var replayFeed = Array.isArray(doc.replayFeed) ? doc.replayFeed : [];
+    for (var ri = 0; ri < replayFeed.length; ri++) {
+      var rf = replayFeed[ri];
+      if (!capped(rf.damage, 20000) || !capped(rf.credits, 1000000))
+        return bad('replayFeed[' + ri + ']');
+      if (rf.result != null && ['win', 'loss', 'draw'].indexOf(rf.result) === -1)
+        return bad('replayFeed[' + ri + '].result');
     }
     // Импорт — второй рубеж: секреты из чужого/старого файла вырезаются
     // по всему бандлу до попадания в хранилище.
@@ -1919,15 +2233,19 @@
       (specs && specs.version ? specs.version : '11.22') +
       ' — без бонусов экипажа и оборудования. Это ориентир меты, а не рейтинг игроков.';
     if (!specs || !specs.tanks)
-      return { available: false, note: 'нет таблицы ТТХ', summary: 'нет таблицы ТТХ' };
+      return { available: false, tiers: [], note: 'нет таблицы ТТХ', summary: 'нет таблицы ТТХ' };
+    if (!specs.tanks || typeof specs.tanks !== 'object' || Array.isArray(specs.tanks))
+      return { available: false, tiers: [], note: 'нет таблицы ТТХ', summary: 'нет таблицы ТТХ' };
     var byTier = {};
     Object.keys(specs.tanks).forEach((id) => {
       var r = specs.tanks[id];
+      if (!Array.isArray(r) || r.length < 12) return;
       var tier = r[10];
-      if (tier < 5 || tier > 10) return;
-      var nm = (names && (names[String(id)] || names[Number(id)])) || null;
-      if (!nm) return; // без имени танк в мета-отчёт не попадает — никаких «Танк 123»
-      (byTier[tier] = byTier[tier] || []).push({ name: nm, dpm: r[6] || 0 });
+      if (!Number.isInteger(tier) || tier < 5 || tier > 10) return;
+      if (numIn(r[6], 0, 20000) == null) return;
+      var nm = own(names, String(id)) || own(names, Number(id)) || null;
+      if (!nm || typeof nm !== 'string') return; // без имени танк в мета-отчёт не попадает
+      (byTier[tier] = byTier[tier] || []).push({ name: nm, dpm: r[6] });
     });
     var tiers = Object.keys(byTier)
       .map((t) => Number(t))
@@ -1955,21 +2273,22 @@
   // owned: карта из account/achievements {achievement_id: count}.
   function medalsCollection(all, owned) {
     var list = Array.isArray(all) ? all : [];
-    var own = owned || {};
+    var ownedMap = owned && typeof owned === 'object' ? owned : {};
     if (!list.length)
       return {
         available: false,
         note: 'Список всех медалей не загружен (encyclopedia/achievements).',
       };
     var ownedCount = 0;
-    var seenIds = {};
+    var seenIds = new Set();
     var rows = [];
     list.forEach((a) => {
       if (!a || typeof a !== 'object') return;
       var id = a.achievement_id != null ? a.achievement_id : a.id;
-      if (id == null || seenIds[String(id)]) return; // дубли id не двоят owned/total
-      seenIds[String(id)] = true;
-      var count = numOr0(own[String(id)]);
+      if (id == null || seenIds.has(String(id))) return; // дубли id не двоят owned/total
+      seenIds.add(String(id));
+      var rawCount = own(ownedMap, String(id));
+      var count = Number.isInteger(rawCount) && rawCount > 0 ? Math.min(rawCount, 1000000) : 0;
       if (count > 0) ownedCount++;
       rows.push({
         id: id,
@@ -2009,7 +2328,12 @@
   // quizRound: 4 варианта одного уровня (±1) — угадать танк по иконке.
   // tanks: [{tankId, name, tier}]; answerId — правильный.
   function quizRound(tanks, rng) {
-    var list = (Array.isArray(tanks) ? tanks : []).filter((t) => t && t.tankId != null && t.name);
+    var seenQuizIds = new Set();
+    var list = (Array.isArray(tanks) ? tanks : []).filter((t) => {
+      if (!t || t.tankId == null || !t.name || seenQuizIds.has(String(t.tankId))) return false;
+      seenQuizIds.add(String(t.tankId));
+      return true;
+    });
     if (list.length < 4) return { available: false, note: 'Нужно минимум 4 танка для викторины.' };
     var r = typeof rng === 'function' ? rng : Math.random;
     var answer = list[rngIndex(r, list.length)];
@@ -2028,11 +2352,20 @@
       options[i] = options[j];
       options[j] = tmp;
     }
+    var optionRows = options.map((t) => ({ tankId: t.tankId, name: t.name, tier: t.tier }));
     return {
       available: true,
+      // AV01: текстовый вопрос для потребителей без рендера кнопок;
+      // desktop рендерит options кнопками.
+      question:
+        'Угадай танк' +
+        (answer.tier ? ' уровня ' + answer.tier : '') +
+        '. Варианты: ' +
+        optionRows.map((o) => o.name).join(', ') +
+        '.',
       answerId: answer.tankId,
       answerName: answer.name,
-      options: options.map((t) => ({ tankId: t.tankId, name: t.name, tier: t.tier })),
+      options: optionRows,
     };
   }
 

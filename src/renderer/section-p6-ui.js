@@ -6,7 +6,8 @@
     return ctx.esc(v == null ? '' : v);
   }
   function calendarHtml(ctx, cal) {
-    if (!cal?.available) {
+    // ПBA-230: available без cells — hint, не crash всей секции.
+    if (!cal?.available || !Array.isArray(cal.cells) || !cal.cells.length) {
       return '<div class="hint" style="margin-top:6px">Нет данных — история копится: календарь появится после первого дня с боями и снимком.</div>';
     }
     // ПГ: пустые недели до первого сыгранного дня не растягивают
@@ -20,6 +21,7 @@
     }
     const shownCells = cal.cells.slice(firstWeek);
     const cells = shownCells
+      .filter((cell) => cell && typeof cell.date === 'string' && cell.date.length >= 10)
       .map((cell) => {
         const day = Number(cell.date.slice(8, 10));
         const label = cell.date.slice(8, 10) + '.' + cell.date.slice(5, 7);
@@ -33,16 +35,22 @@
           );
         }
         const d = cell.data;
+        // ПBA-230: winrate null/вне 0..100 — нейтральная ячейка, не красная
+        // как <40% при подписи «винрейт —».
+        const wr =
+          typeof d.winrate === 'number' && d.winrate >= 0 && d.winrate <= 100 ? d.winrate : null;
         // ПГ: оттенки затемнены до контраста белого текста ≥4.5:1.
         const col =
-          d.winrate >= 60
-            ? '#1e7a34'
-            : d.winrate >= 50
-              ? '#2563eb'
-              : d.winrate >= 40
-                ? '#c7d2de'
-                : '#c92a2a';
-        const fg = d.winrate >= 40 && d.winrate < 50 ? '#0f141c' : '#fff';
+          wr == null
+            ? '#1a2230'
+            : wr >= 60
+              ? '#1e7a34'
+              : wr >= 50
+                ? '#2563eb'
+                : wr >= 40
+                  ? '#c7d2de'
+                  : '#c92a2a';
+        const fg = wr == null ? '#9fb0c3' : wr >= 40 && wr < 50 ? '#0f141c' : '#fff';
         const title =
           label +
           ': ' +
@@ -91,7 +99,7 @@
       '<div class="hint" style="margin-top:4px">Показано дней: ' +
       shownCells.length +
       ' из ' +
-      cal.spanDays +
+      (cal.spanDays != null ? cal.spanDays : shownCells.length) +
       ' дней · сыграно дней: ' +
       cal.playedDays +
       ' · боёв: ' +
@@ -141,9 +149,13 @@
     if (!m?.available) {
       return '<div class="hint">Коллекция медалей загружается — нажмите «Загрузить медали».</div>';
     }
-    const f = filter || m.filter || 'all';
-    const rows = (m.allRows || m.rows || []).filter((r) =>
-      f === 'all' ? true : f === 'owned' ? r.owned : !r.owned,
+    // ПBA-230: неизвестный фильтр = 'all', а не молча 'missing'.
+    const rawFilter = filter || m.filter || 'all';
+    const f = ['all', 'owned', 'missing'].includes(rawFilter) ? rawFilter : 'all';
+    const allRows = Array.isArray(m.allRows) ? m.allRows : Array.isArray(m.rows) ? m.rows : [];
+    const rows = allRows.filter(
+      (r) =>
+        r && typeof r === 'object' && (f === 'all' ? true : f === 'owned' ? r.owned : !r.owned),
     );
     const btn = (id, label) =>
       '<button class="btn small' +
@@ -153,28 +165,35 @@
       '">' +
       label +
       '</button>';
-    const goal = m.nextGoal
+    // ПBA-230: nextGoal без row — без блока цели и без ложного «все получены».
+    const goalRow = m.nextGoal?.row && typeof m.nextGoal.row === 'object' ? m.nextGoal.row : null;
+    const goal = goalRow
       ? '<div class="p1-mut" style="margin-top:6px">' +
         (m.nextGoal.kind === 'progress'
           ? 'Ближайшая цель: '
           : 'Следующая по списку (прогресс сервер не отдаёт): ') +
         '<b>' +
-        esc(ctx, m.nextGoal.row.name) +
+        esc(ctx, goalRow.name) +
         '</b>' +
-        (m.nextGoal.row.progress
+        (goalRow.progress
           ? ' · осталось ' +
-            ctx.fmt(m.nextGoal.row.progress.remaining) +
+            ctx.fmt(goalRow.progress.remaining) +
             ' из ' +
-            ctx.fmt(m.nextGoal.row.progress.target)
+            ctx.fmt(goalRow.progress.target)
           : '') +
-        (m.nextGoal.row.condition ? ' · ' + esc(ctx, m.nextGoal.row.condition) : '') +
+        (goalRow.condition ? ' · ' + esc(ctx, goalRow.condition) : '') +
         '</div>'
-      : '<div class="p1-mut" style="margin-top:6px">Все медали из списка получены.</div>';
+      : m.nextGoal
+        ? ''
+        : '<div class="p1-mut" style="margin-top:6px">Все медали из списка получены.</div>';
     const list = rows
       .map((r) => {
-        const img = r.image
+        // ПBA-230: achImgUrl вернул null (вне whitelist) — картинки нет,
+        // а не <img src=""> с onerror.
+        const imgUrl = r.image ? (ctx.achImgUrl ? ctx.achImgUrl(r.image) : r.image) : null;
+        const img = imgUrl
           ? '<img src="' +
-            esc(ctx, ctx.achImgUrl ? ctx.achImgUrl(r.image) || '' : r.image) +
+            esc(ctx, imgUrl) +
             '" alt="" width="36" height="36" style="object-fit:contain;opacity:' +
             (r.owned ? '1' : '.35') +
             '" onerror="achImgErr(this)">'
@@ -225,9 +244,11 @@
       '<input id="inOcrDuration" placeholder="Минут боя" inputmode="decimal" style="width:100px;margin:0">' +
       '<button class="btn small primary" id="btnOcrEconomyAdd">Записать бой в журнал экономики</button></div>' +
       '<div class="hint" id="ocrEconomyMsg" style="margin-top:6px"></div>';
-    if (!e?.available)
+    // ПBA-230: available без rows — hint, не crash.
+    if (!e?.available || !Array.isArray(e.rows))
       return head + '<div class="hint" style="margin-top:8px">Записей пока нет.</div>';
     const rows = e.rows
+      .filter((r) => r && typeof r === 'object')
       .map(
         (r) =>
           '<tr><td>' +
@@ -260,8 +281,12 @@
     );
   }
   function compareHtml(ctx, model, topMe, topOpp) {
-    if (!model) return '';
+    // ПBA-230: модель без rows/me/opp — hint, не crash секции.
+    if (!model || !Array.isArray(model.rows) || !model.me || !model.opp) {
+      return '<div class="hint">Сравнение недоступно — нет данных.</div>';
+    }
     const rows = model.rows
+      .filter((r) => r && typeof r === 'object')
       .map((r) => {
         const f = r.kind === 'pct' ? ctx.pct : ctx.fmt;
         const cell = (side, v) => {

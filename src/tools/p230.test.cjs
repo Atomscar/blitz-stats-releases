@@ -289,6 +289,15 @@ test('п.78 неизвестные теги: счётчик, топ, верси�
   assert.deepEqual(st.top[0], { tag: '42', count: 3 });
   assert.equal(st.byVersion['11.0'], 1);
   assert.equal(H.unknownTagStats([]).rate, null);
+  // ПРЕЗ-230 (AI22): числовой тег — реальный protobuf field number;
+  // мусор (null/undefined/объект/0/отрицательный/дробь) отбрасывается.
+  const garbage = H.unknownTagStats([
+    { gameVersion: '11.2', unknownTags: [123, null, undefined, {}, 0, -1, 1.5] },
+    null,
+  ]);
+  assert.equal(garbage.replays, 1);
+  assert.equal(garbage.totalTags, 1);
+  assert.deepEqual(garbage.top, [{ tag: '123', count: 1 }]);
 });
 
 test('ПМУТ230 K3/K5: границы coach ровно на пороге', () => {

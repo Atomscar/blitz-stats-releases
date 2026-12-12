@@ -627,10 +627,24 @@
         });
     }
   }, 1500);
-  // Deep-link вкладок (п.80): main шлёт {action:'tab',tab}.
+  // Deep-link (п.80): main шлёт {action:'tab',tab}; ПBC5-230 — renderer
+  // честно обрабатывает и tank/widget (parseDeepLink их производит, HELP
+  // обещает blitz-stats://tank/123), а не молча игнорирует.
+  function deepLinkToast(text) {
+    var old = document.getElementById('a4DeepLinkToast');
+    if (old) old.remove();
+    var bar = el('div', 'card', text);
+    bar.id = 'a4DeepLinkToast';
+    bar.setAttribute('role', 'status');
+    bar.style.cssText =
+      'position:fixed;left:50%;transform:translateX(-50%);bottom:72px;' +
+      'z-index:var(--z-float,890);max-width:560px;width:92%;padding:12px 16px';
+    document.body.appendChild(bar);
+    setTimeout(() => bar.remove(), 6000);
+  }
   if (window.blitz?.onDeepLink) {
     window.blitz.onDeepLink((link) => {
-      if (!link) return;
+      if (!link || typeof link !== 'object') return;
       var ids = {
         main: 'tabMain',
         session: 'tabSession',
@@ -640,6 +654,29 @@
       if (link.action === 'tab' && ids[link.tab]) {
         var b = document.getElementById(ids[link.tab]);
         if (b) b.click();
+        else deepLinkToast('Ссылка blitz-stats://: вкладка недоступна на этом экране.');
+      } else if (link.action === 'tank') {
+        var tankId =
+          typeof link.tankId === 'number' ||
+          (typeof link.tankId === 'string' && link.tankId.trim() !== '')
+            ? Number(link.tankId)
+            : NaN;
+        if (!Number.isInteger(tankId) || tankId <= 0) {
+          deepLinkToast('Ссылка blitz-stats://tank/: некорректный ID танка.');
+        } else if (typeof window.openTankCard === 'function') {
+          window.openTankCard(tankId);
+        } else if (window.blitz.openTankCard) {
+          window.blitz.openTankCard(tankId);
+        } else {
+          deepLinkToast('Карточка танка недоступна на этом экране.');
+        }
+      } else if (link.action === 'widget') {
+        if (window.blitz.setWidgetMode) window.blitz.setWidgetMode(true);
+        else {
+          var w = document.getElementById('btnWidget');
+          if (w) w.click();
+          else deepLinkToast('Виджет недоступен на этом экране.');
+        }
       } else if (link.tab === 'diagnostics') {
         // Диагностика — своя кнопка шапки (Настройки → Диагностика).
         var d = document.getElementById('btnDiagDot');
@@ -649,6 +686,8 @@
         var s =
           document.getElementById('btnSettings') || document.getElementById('btnSettingsWelcome');
         if (s) s.click();
+      } else {
+        deepLinkToast('Ссылка blitz-stats:// не распознана.');
       }
     });
   }

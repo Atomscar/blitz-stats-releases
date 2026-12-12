@@ -104,6 +104,22 @@ test('п.62 карточка аккаунта: свои цифры, пустая
   assert.ok(!svg.includes('<script>'));
   assert.ok(svg.includes('60%'));
   assert.equal(A4.accountCardData({}).empty, true);
+  // ПРЕЗ-230 (H17 vs AT10): regular=0 при total>0 — «Боёв» показывает
+  // total (не ложный 0), регулярные метрики честно «—» без смешения
+  // знаменателей; regular>0 — regular как знаменатель WR рядом.
+  const ratedOnly = A4.accountCardData({
+    nickname: 'N',
+    career: { regularBattles: 0, totalBattles: 150, winrate: 61.95, avgDamage: 1800 },
+  });
+  assert.equal(ratedOnly.rows[0].value, '150');
+  assert.equal(ratedOnly.rows[1].value, '—');
+  assert.equal(ratedOnly.empty, false);
+  const mixed = A4.accountCardData({
+    nickname: 'N',
+    career: { regularBattles: 100, totalBattles: 150, winrate: 60, avgDamage: 1800 },
+  });
+  assert.equal(mixed.rows[0].value, '100');
+  assert.equal(mixed.rows[1].value, '60%');
 });
 
 test('п.67 OCR-клиент: ответ, падение воркера, фолбэк', async () => {

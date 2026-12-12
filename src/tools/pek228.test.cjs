@@ -204,7 +204,10 @@ test('ПЭК-2: журнал помечен источником, не сумм�
   const m = model();
   assert.equal(JSON.stringify({ REPLAYS, JOURNAL }), before, 'вход не мутирован');
   assert.equal(m.journal.battles, 2);
-  assert.deepEqual(m.journal.bySource, { 'manual-entry': 1, 'ocr-screenshot': 1 });
+  // Финализация 2.3.0: bySource — null-prototype объект (proto-safe счётчик,
+  // ключи constructor/__proto__ не ломают); deepStrictEqual сверяет прототип,
+  // поэтому сравниваем plain-копию, значения те же.
+  assert.deepEqual({ ...m.journal.bySource }, { 'manual-entry': 1, 'ocr-screenshot': 1 });
   assert.equal(m.journal.credits, 49000);
   assert.equal(m.all.credits, 100000, 'журнал в итог реплеев не добавлен');
   const out = Pek.economyHtml(ctx, m, '<div id="j">форма журнала</div>');

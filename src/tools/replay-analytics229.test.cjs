@@ -44,7 +44,9 @@ test('агрегат честный: ничья не победа, точнос�
   ]);
   assert.equal(s.draws, 1);
   assert.equal(s.winrate, 50);
-  assert.equal(s.accuracy, 86.7); // (5+8)/(5+10), кап попаданий по бою
+  // ПРЕЗ-230: hits>shots в бое — битые данные, точность честно null
+  // (BB10), а не кап попаданий до выстрелов с выдуманными 86.7%.
+  assert.equal(s.accuracy, null);
   assert.equal(RA.aggregate([]).winrate, null);
 });
 

@@ -3,7 +3,8 @@
 //
 // Что собирается (только это, ничего больше):
 //   board — серийный номер материнской платы  (systeminformation: baseboard().serial)
-//   disk  — серийный номер системного диска   (systeminformation: diskLayout()[*].serialNum)
+//   disk  — наименьший серийник фиксированных дисков (diskLayout()[*].serialNum);
+//           diskAlt — хэши всех фиксированных дисков при >1 (match по пересечению)
 //   uuid  — SMBIOS UUID                       (systeminformation: system().uuid)
 //
 // Что НЕ собирается никогда: MAC-адрес, hostname, имя пользователя, MachineGuid
@@ -118,32 +119,40 @@ function combinedHash(componentHashes) {
     .digest('hex');
 }
 
-// Выбор диска: первый НЕсъёмный физический диск в детерминированном порядке
-// (сортировка по имени устройства), чтобы добавление второго диска/USB-флешки
-// не меняло отпечаток. Съёмные диски (USB) игнорируются полностью.
-function pickSystemDisk(diskLayout) {
-  if (!Array.isArray(diskLayout) || diskLayout.length === 0) return null;
+// Выбор диска: НЕсъёмные физические диски, съёмные (USB) игнорируются
+// полностью. Какой из фиксированных дисков «системный», diskLayout не
+// говорит (нет признака загрузки), поэтому компонент — стабильный
+// якорь железа, а не претензия на системный диск.
+// ПРЕЗ-230: primary — НАИМЕНЬШИЙ серийник среди фиксированных дисков,
+// без приоритета типа и без номера устройства: добавление диска с
+// большим серийником (любого типа, с любым PHYSICALDRIVE) primary не
+// меняет. Прежний выбор (приоритет типа + наибольший серийник)
+// перехватывался именно таким добавлением. Добавление диска с меньшим
+// серийником primary всё же сменит — это закрывает diskAlt ниже:
+// хэши ВСЕХ фиксированных дисков, match засчитывает пересечение
+// множеств (см. matchFingerprints). Заодно diskAlt — совместимость
+// со старыми отпечатками: сохранённый primary по старому правилу
+// (max-serial) входит в текущий diskAlt, пока сам диск на месте.
+const DISK_ALT_CAP = 8;
+function fixedDiskSerials(diskLayout) {
+  if (!Array.isArray(diskLayout) || diskLayout.length === 0) return [];
   // ПAN1-230: тип диска регистронезависим ('nvme'), SATA/ATA — тоже
   // фиксированный диск, а не «неизвестный тип» мимо выбора.
   const typeOf = (d) => String((d && d.type) || '').toUpperCase();
-  const fixed = diskLayout
-    .filter((d) => d && (['HD', 'SSD', 'NVME', 'SATA', 'ATA'].includes(typeOf(d)) || !d.type))
-    .filter((d) => {
-      const iface = String(d.interfaceType || '').toUpperCase();
-      // ПЛИЦ: USB и removable игнорируются полностью, без fallback-пула.
-      return iface !== 'USB' && d.removable !== true;
-    });
-  // ПХВИД230: выбор НЕ по номеру устройства (добавление диска с меньшим
-  // PHYSICALDRIVE меняло отпечаток): приоритет типа, затем серийник —
-  // детерминированно и независимо от нумерации устройств.
-  // ПAN1-230: наибольший серийник, а не наименьший: добавление второго
-  // диска данных не должно перехватывать компонент системного диска.
-  const rank = (d) => (typeOf(d) === 'NVME' ? 0 : typeOf(d) === 'SSD' ? 1 : typeOf(d) ? 2 : 3);
-  const candidates = fixed
-    .map((d) => ({ rank: rank(d), serial: normalizeComponent(d.serialNum) }))
-    .filter((c) => c.serial)
-    .sort((a, b) => a.rank - b.rank || b.serial.localeCompare(a.serial));
-  return candidates.length ? candidates[0].serial : null;
+  const serials = new Set();
+  for (const d of diskLayout) {
+    if (!d || !(['HD', 'SSD', 'NVME', 'SATA', 'ATA'].includes(typeOf(d)) || !d.type)) continue;
+    const iface = String(d.interfaceType || '').toUpperCase();
+    // ПЛИЦ: USB и removable игнорируются полностью, без fallback-пула.
+    if (iface === 'USB' || d.removable === true) continue;
+    const serial = normalizeComponent(d.serialNum);
+    if (serial) serials.add(serial);
+  }
+  return [...serials].sort();
+}
+function pickSystemDisk(diskLayout) {
+  const serials = fixedDiskSerials(diskLayout);
+  return serials.length ? serials[0] : null;
 }
 
 /**
@@ -214,9 +223,19 @@ async function getFingerprint(depsArg) {
       ]);
       const board = normalizeComponent(baseboard && baseboard.serial);
       const uuid = normalizeComponent(system && system.uuid);
-      const disk = pickSystemDisk(disks);
+      const diskSerials = fixedDiskSerials(disks);
       if (board) components.board = hashComponent('board', board);
-      if (disk) components.disk = hashComponent('disk', disk);
+      if (diskSerials.length) {
+        components.disk = hashComponent('disk', diskSerials[0]);
+        // ПРЕЗ-230: хэши всех фиксированных дисков (только при >1:
+        // у однодисковых ПК форма компонентов прежняя). Сервер лишнее
+        // поле игнорирует (cleanComponents), локальный match — нет.
+        if (diskSerials.length > 1) {
+          components.diskAlt = diskSerials
+            .slice(0, DISK_ALT_CAP)
+            .map((s) => hashComponent('disk', s));
+        }
+      }
       if (uuid) components.uuid = hashComponent('uuid', uuid);
       source = 'systeminformation';
     } catch {
@@ -242,7 +261,8 @@ async function getFingerprint(depsArg) {
     }
   }
 
-  const available = Object.values(components).filter(Boolean).length;
+  // diskAlt — не отдельный компонент, в available/weak не считается.
+  const available = ['board', 'disk', 'uuid', 'fallback'].filter((n) => components[n]).length;
   const weak = available < 2;
   return {
     version: SCHEMA_VERSION,
@@ -252,6 +272,25 @@ async function getFingerprint(depsArg) {
     weak,
     source,
   };
+}
+
+// ПРЕЗ-230: множество хэшей диска одной стороны: primary + diskAlt.
+function diskHashSet(c) {
+  const set = new Set();
+  if (c && typeof c.disk === 'string' && c.disk) set.add(c.disk.toLowerCase());
+  if (c && Array.isArray(c.diskAlt)) {
+    for (const h of c.diskAlt.slice(0, DISK_ALT_CAP)) {
+      if (typeof h === 'string' && h) set.add(h.toLowerCase());
+    }
+  }
+  return set;
+}
+function diskSetsIntersect(ca, cb) {
+  const a = diskHashSet(ca);
+  const b = diskHashSet(cb);
+  if (!a.size || !b.size) return null; // несравнимо
+  for (const h of a) if (b.has(h)) return true;
+  return false;
 }
 
 /**
@@ -272,11 +311,21 @@ function matchFingerprints(a, b) {
   let comparable = 0;
   // ПAN1-230: хэши сравниваем без регистра — 'AA…' и 'aa…' один компонент.
   const eq = (x, y) => String(x).toLowerCase() === String(y).toLowerCase();
-  for (const n of ['board', 'disk', 'uuid']) {
+  for (const n of ['board', 'uuid']) {
     if (ca[n] && cb[n]) {
       comparable += 1;
       if (eq(ca[n], cb[n])) matched += 1;
     }
+  }
+  // ПРЕЗ-230: диск — пересечение множеств {primary} ∪ diskAlt с обеих
+  // сторон. Добавление/удаление НЕсистемного диска и смена правила
+  // выбора primary (старый max-serial в сохранённой привязке) не
+  // ломают компонент, пока хоть один прежний диск на месте. Голос
+  // по-прежнему один из трёх: нужен ещё board или uuid.
+  const diskMatch = diskSetsIntersect(ca, cb);
+  if (diskMatch !== null) {
+    comparable += 1;
+    if (diskMatch) matched += 1;
   }
   if (comparable === 0) {
     // Ядра нет ни с одной стороны: fallback-совпадение — деградированный
@@ -297,7 +346,9 @@ function matchFingerprints(a, b) {
   // ПAN1-230: 1 совпавший из 3 известных — не полный match: скрытые
   // компоненты могли быть чужими. Деградированный match — только когда
   // ОБЕ стороны знают <2 ядерных компонентов и противоречий нет.
-  const coreOf = (c) => ['board', 'disk', 'uuid'].filter((n) => c[n]).length;
+  const coreOf = (c) =>
+    ['board', 'uuid'].filter((n) => c[n]).length +
+    (c.disk || (Array.isArray(c.diskAlt) && c.diskAlt.length) ? 1 : 0);
   const ok =
     matched === comparable &&
     matched >= 1 &&
@@ -416,6 +467,17 @@ function weightedDrift(baseline, current, history, nowMs) {
   const changed = [];
   const missing = [];
   for (const n of DRIFT_NAMES) {
+    if (n === 'disk') {
+      // ПРЕЗ-230: диск сравнивается пересечением множеств (diskAlt):
+      // добавление диска — не дрейф железа.
+      const diskMatch = diskSetsIntersect(a, b);
+      if (diskMatch !== null) {
+        comparableWeight += DRIFT_WEIGHTS.disk;
+        if (diskMatch) matchedWeight += DRIFT_WEIGHTS.disk;
+        else changed.push('disk');
+      } else if (diskHashSet(a).size || diskHashSet(b).size) missing.push('disk');
+      continue;
+    }
     if (a[n] && b[n]) {
       comparableWeight += DRIFT_WEIGHTS[n];
       if (String(a[n]).toLowerCase() === String(b[n]).toLowerCase())
@@ -430,7 +492,8 @@ function weightedDrift(baseline, current, history, nowMs) {
   if (score != null) {
     // ПХВИД230: без сравнимого ядра (только fallback) или с пропавшим
     // ядром — не stable, как бы ни совпадал слабый сигнал.
-    const coreComparable = ['board', 'disk', 'uuid'].some((n) => a[n] && b[n]);
+    const coreComparable =
+      ['board', 'uuid'].some((n) => a[n] && b[n]) || diskSetsIntersect(a, b) !== null;
     const coreMissing = missing.some((n) => n !== 'fallback');
     level =
       score >= 0.999 && !velocity.rapid && coreComparable && !coreMissing
@@ -469,5 +532,6 @@ module.exports = {
   _normalizeComponent: normalizeComponent,
   _hashComponent: hashComponent,
   _pickSystemDisk: pickSystemDisk,
+  _fixedDiskSerials: fixedDiskSerials,
   _combinedHash: combinedHash,
 };

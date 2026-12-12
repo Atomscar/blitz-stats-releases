@@ -16,9 +16,22 @@
   function num(v) {
     return typeof v === 'number' && Number.isFinite(v) && v >= 0 ? v : null;
   }
+  // ПBB-230: счётчики (бои/победы/тоталы) целые; 100,6 боя не бывает.
+  function intNum(v) {
+    return typeof v === 'number' && Number.isInteger(v) && v >= 0 ? v : null;
+  }
+  // WN8 бывает отрицательным — это честная цифра, а не «—».
+  function wn8Num(v) {
+    return typeof v === 'number' && Number.isFinite(v) ? v : null;
+  }
+  // Обрезка по кодовым точкам: slice по code units оставлял
+  // одинокий high surrogate на конце имени с эмодзи.
+  function trunc(v, n) {
+    return [...String(v)].slice(0, n).join('');
+  }
   function pctOf(part, whole) {
-    const p = num(part);
-    const w = num(whole);
+    const p = intNum(part);
+    const w = intNum(whole);
     if (p == null || !w || p > w) return null;
     return Math.round((10000 * p) / w) / 100;
   }
@@ -33,18 +46,19 @@
   // ---------- №119: сравнение игроков ----------
   function careerSide(c, nickname) {
     const x = c || {};
-    const battles = num(x.regularBattles);
+    const battles = intNum(x.regularBattles);
     return {
       // ПЛОК2-230: обрезка ника по кодовым точкам (lone surrogate).
-      nickname: [...String(nickname || x.nickname || 'Игрок')].slice(0, 32).join(''),
+      nickname: trunc(nickname || x.nickname || 'Игрок', 32),
       battles: battles,
-      wins: num(x.wins),
+      wins: intNum(x.wins),
       winrate: pctOf(x.wins, battles),
-      avgDamage: battles && num(x.damageDealt) != null ? Math.round(x.damageDealt / battles) : null,
-      wn8: num(x.wn8),
+      avgDamage:
+        battles && intNum(x.damageDealt) != null ? Math.round(x.damageDealt / battles) : null,
+      wn8: wn8Num(x.wn8),
       survival: pctOf(x.survived, battles),
       accuracy: pctOf(x.hits, x.shots),
-      avgXp: battles && num(x.xp) != null ? Math.round(x.xp / battles) : null,
+      avgXp: battles && intNum(x.xp) != null ? Math.round(x.xp / battles) : null,
     };
   }
   const COMPARE_ROWS = [
@@ -86,19 +100,26 @@
   }
   function topTanksModel(rows, limit) {
     const list = (Array.isArray(rows) ? rows : [])
-      .filter((t) => t && num(t.battles) > 0)
+      .filter((t) => t && intNum(t.battles) > 0)
       .map((t) => ({
         tankId: t.tankId != null ? t.tankId : t.tank_id,
-        name: String(t.name || 'Танк ' + (t.tankId != null ? t.tankId : t.tank_id)).slice(0, 48),
+        name: trunc(t.name || 'Танк ' + (t.tankId != null ? t.tankId : t.tank_id), 48),
         battles: t.battles,
         winrate: pctOf(t.wins, t.battles),
         avgDamage:
-          num(t.damageTotal != null ? t.damageTotal : t.damage) != null
+          intNum(t.damageTotal != null ? t.damageTotal : t.damage) != null
             ? Math.round((t.damageTotal != null ? t.damageTotal : t.damage) / t.battles)
             : num(t.avgDamage),
       }))
       .sort((x, y) => y.battles - x.battles);
-    return list.slice(0, limit || 5);
+    // ПBB-230: limit=-1 не режет последний, limit=0 — пусто, а не 5.
+    const lim =
+      limit == null
+        ? 5
+        : Number.isFinite(Number(limit))
+          ? Math.max(0, Math.floor(Number(limit)))
+          : 0;
+    return list.slice(0, lim);
   }
   // ---------- №120: календарь / тепловая карта ----------
   const WEEKDAYS_RU = [
@@ -152,7 +173,7 @@
           wins: w,
           winrate: pctOf(w, b),
           avgDamage: num(d.avgDamage),
-          wn8: num(d.wn8),
+          wn8: wn8Num(d.wn8),
         };
         return;
       }
@@ -162,7 +183,7 @@
       const weighted = (a, c) =>
         a != null && c != null ? Math.round((a * prev.battles + c * b) / totalB) : null;
       prev.avgDamage = weighted(prev.avgDamage, num(d.avgDamage));
-      prev.wn8 = weighted(prev.wn8, num(d.wn8));
+      prev.wn8 = weighted(prev.wn8, wn8Num(d.wn8));
       prev.battles = totalB;
       prev.wins += w;
       prev.winrate = pctOf(prev.wins, prev.battles);
@@ -227,7 +248,7 @@
   function recapModel(input) {
     const i = input || {};
     const c = i.career || {};
-    const battles = num(c.regularBattles);
+    const battles = intNum(c.regularBattles);
     const created = num(i.createdAt != null ? i.createdAt : c.createdAt);
     const now = num(i.now) || Date.now();
     let years = null;
@@ -241,26 +262,27 @@
     const bestBattle = hist.length ? hist.reduce((m, e) => (e.damage > m.damage ? e : m)) : null;
     const medals = i.medals && typeof i.medals === 'object' ? i.medals : null;
     return {
-      nickname: String(i.nickname || c.nickname || 'Игрок').slice(0, 32),
-      periodLabel: String(i.periodLabel || 'за всё время (официальные данные)').slice(0, 80),
+      nickname: trunc(i.nickname || c.nickname || 'Игрок', 32),
+      periodLabel: trunc(i.periodLabel || 'за всё время (официальные данные)', 80),
       empty: !battles,
       yearsInGame: years,
       battles: battles,
       winrate: pctOf(c.wins, battles),
-      totalDamage: num(c.damageDealt),
-      avgDamage: battles && num(c.damageDealt) != null ? Math.round(c.damageDealt / battles) : null,
-      frags: num(c.frags),
-      medalsOwned: medals ? num(medals.owned != null ? medals.owned : medals.got) : null,
-      medalsTotal: medals ? num(medals.total) : null,
+      totalDamage: intNum(c.damageDealt),
+      avgDamage:
+        battles && intNum(c.damageDealt) != null ? Math.round(c.damageDealt / battles) : null,
+      frags: intNum(c.frags),
+      medalsOwned: medals ? intNum(medals.owned != null ? medals.owned : medals.got) : null,
+      medalsTotal: medals ? intNum(medals.total) : null,
       bestTank: top,
       bestBattle: bestBattle
         ? {
             damage: bestBattle.damage,
-            tank: String(bestBattle.tank || '').slice(0, 48) || null,
+            tank: trunc(bestBattle.tank || '', 48) || null,
             at: bestBattle.at || null,
           }
         : null,
-      recordDamage: num(c.recordDamage),
+      recordDamage: intNum(c.recordDamage),
       note:
         years == null
           ? 'Дата создания аккаунта сервером не отдана в текущих данных — «лет в игре» честно «—».'
@@ -272,20 +294,34 @@
     const list = Array.isArray(all) ? all : [];
     const own = owned && typeof owned === 'object' ? owned : {};
     if (!list.length) return { available: false, note: 'Список всех медалей не загружен.' };
+    // ПBB-230: дубль id — одна медаль, а не две; count целый >=1.
+    const seenIds = new Set();
     const rows = list
-      .filter((a) => a && (a.achievement_id != null || a.id != null))
+      .filter((a) => {
+        if (!a || (a.achievement_id == null && a.id == null)) return false;
+        const id = String(a.achievement_id != null ? a.achievement_id : a.id);
+        if (seenIds.has(id)) return false;
+        seenIds.add(id);
+        return true;
+      })
       .map((a) => {
         const id = String(a.achievement_id != null ? a.achievement_id : a.id);
-        const count = num(own[id]) || 0;
+        const count = intNum(own[id]) || 0;
         const cur = num(a.progressCurrent);
         const target = num(a.progressTarget);
         return {
           id: id,
-          name: String(a.name || id).slice(0, 80),
-          description: String(a.description || '').slice(0, 300),
-          condition: String(a.condition || '').slice(0, 300),
+          name: trunc(a.name || id, 80),
+          description: trunc(a.description || '', 300),
+          condition: trunc(a.condition || '', 300),
           section: String(a.section || 'other'),
-          image: typeof a.image === 'string' ? a.image : null,
+          // ПBB-230: только https:/data:image; javascript: в src не идёт.
+          image:
+            typeof a.image === 'string' &&
+            (/^https:\/\/[^\s"'<>]+$/i.test(a.image.trim()) ||
+              /^data:image\/(png|jpe?g|gif|webp);[^\s"'<>]+$/i.test(a.image.trim()))
+              ? a.image.trim()
+              : null,
           order: typeof a.order === 'number' && Number.isFinite(a.order) ? a.order : 999,
           count: count,
           owned: count > 0,
@@ -341,14 +377,21 @@
           'Не распознаны кредиты и опыт — вставьте текст экрана результатов или введите цифры вручную.',
       };
     }
-    if (credits != null && credits > 1000000)
+    if (credits != null && (!Number.isInteger(credits) || credits > 1000000))
       return {
         ok: false,
         reason: 'credits-range',
         message: 'Кредиты вне разумного диапазона (0–1 000 000).',
       };
-    if (xp != null && xp > 10000)
+    if (xp != null && (!Number.isInteger(xp) || xp > 10000))
       return { ok: false, reason: 'xp-range', message: 'Опыт вне разумного диапазона (0–10 000).' };
+    // ПBB-230: урон боя тоже в разумном диапазоне, а не 999 999 999.
+    if (p.damage != null && !(Number.isInteger(p.damage) && p.damage >= 0 && p.damage <= 20000))
+      return {
+        ok: false,
+        reason: 'damage-range',
+        message: 'Урон вне разумного диапазона (0–20 000).',
+      };
     const durationMin = num(i.durationMin);
     if (durationMin != null && (durationMin <= 0 || durationMin > 60)) {
       return {
@@ -362,13 +405,10 @@
       ok: true,
       entry: {
         at: nowIso || new Date().toISOString(),
-        tank:
-          String(i.tank || '')
-            .trim()
-            .slice(0, 48) || null,
+        tank: trunc(String(i.tank || '').trim(), 48) || null,
         credits: credits,
         xp: xp,
-        damage: num(p.damage),
+        damage: intNum(p.damage),
         win: typeof p.win === 'boolean' ? p.win : null,
         durationMin: durationMin,
         source: fromText ? 'ocr-screenshot' : 'manual-entry',
@@ -380,7 +420,8 @@
     const list = (Array.isArray(entries) ? entries : []).filter(
       (e) => e && (num(e.credits) != null || num(e.xp) != null),
     );
-    const byTank = {};
+    // ПBB-230: танк '__proto__'/'constructor' не загрязняет прототип.
+    const byTank = Object.create(null);
     let creditsSum = 0;
     let creditsN = 0;
     let xpSum = 0;
@@ -434,9 +475,11 @@
       }))
       .sort((x, y) => (y.creditsPerBattle || 0) - (x.creditsPerBattle || 0));
     // Честный числитель кредитов/минуту: только бои с длительностью.
-    const cpm = {};
+    const cpm = Object.create(null);
     list.forEach((e) => {
-      if (num(e.credits) != null && num(e.durationMin) > 0) {
+      // ПBB-230: длительность короче 30 секунд — не бой; кредиты/
+      // минуту из 0,001 минуты не выдумываем.
+      if (num(e.credits) != null && num(e.durationMin) >= 0.5 && e.durationMin <= 60) {
         const key = e.tank || 'Без танка';
         cpm[key] = cpm[key] || { credits: 0, minutes: 0 };
         cpm[key].credits += e.credits;
@@ -445,7 +488,8 @@
     });
     rows.forEach((r) => {
       const c = cpm[r.tank];
-      r.creditsPerMinute = c && c.minutes > 0 ? Math.round(c.credits / c.minutes) : null;
+      const cpmValue = c && c.minutes > 0 ? Math.round(c.credits / c.minutes) : null;
+      r.creditsPerMinute = cpmValue != null && cpmValue <= 1000000 ? cpmValue : null;
       delete r._creditsWithMinutes;
       delete r._minutes;
     });
@@ -529,9 +573,18 @@
   function validateRussianAdvice(text, promptText) {
     const t = String(text || '').trim();
     if (t.length < 20 || t.length > 2000) return { ok: false, reason: 'length' };
-    if (t.indexOf('*') >= 0 || t.indexOf('#') >= 0) return { ok: false, reason: 'markup' };
+    if (t.indexOf('*') >= 0 || t.indexOf('#') >= 0 || t.indexOf('`') >= 0)
+      return { ok: false, reason: 'markup' };
+    // ПBB-230: _курсив_ и ~~зачёркнуто~~ — тоже разметка.
+    if (/_[^_\s][^_]*_|~~[^~]+~~/.test(t)) return { ok: false, reason: 'markup' };
     // ПАИК230: URL/домены/HTML в совете — выдумка, не совет.
-    if (/https?:\/\/|www\.|\b[a-z0-9-]+\.(?:com|net|org|ru|example|io|dev|gg)\b/i.test(t))
+    // ПBB-230: 'example . com' с пробелами — тот же домен.
+    const squeezed = t.replace(/\s*\.\s*/g, '.').replace(/\s*:\s*\/\s*\//g, '://');
+    if (
+      /https?:\/\/|www\.|\b[a-z0-9-]+\.(?:com|net|org|ru|example|io|dev|gg|xyz|site|online|info|biz|me|tv)\b/i.test(
+        squeezed,
+      )
+    )
       return { ok: false, reason: 'url' };
     if (/<\/?[a-z][^>]*>/i.test(t)) return { ok: false, reason: 'html' };
     const letters = t.replace(/[^A-Za-zА-Яа-яЁё]/g, '');
@@ -578,7 +631,9 @@
   }
   // ---------- PNG-карточки (SVG, рендер существующим путём П4) ----------
   function cardSvg(title, subtitle, lines) {
-    const rows = lines
+    // ПBB-230: битые строки (null/не-массив) пропускаем, а не падаем.
+    const rows = (Array.isArray(lines) ? lines : [])
+      .filter((l) => Array.isArray(l))
       .slice(0, 8)
       .map((l, idx) => {
         const y = 168 + idx * 34;
@@ -611,19 +666,27 @@
     );
   }
   function compareSvg(model) {
-    const m = model || compareModel({}, {});
+    const m = model && typeof model === 'object' ? model : compareModel({}, {});
+    const me = m.me && typeof m.me === 'object' ? m.me : {};
+    const opp = m.opp && typeof m.opp === 'object' ? m.opp : {};
+    const fmtSigned = (v) =>
+      typeof v === 'number' && Number.isFinite(v) ? Math.round(v).toLocaleString('ru-RU') : '—';
     return cardSvg(
-      m.me.nickname + ' vs ' + m.opp.nickname,
+      (me.nickname || 'Игрок') + ' vs ' + (opp.nickname || 'Игрок'),
       'Сравнение игроков · официальные данные',
-      m.rows.slice(0, 7).map((r) => {
-        const f = r.kind === 'pct' ? fmtPct : fmtInt;
-        return [r.label, f(r.me) + '  ·  ' + f(r.opp)];
-      }),
+      (Array.isArray(m.rows) ? m.rows : [])
+        .filter((r) => r && typeof r === 'object')
+        .slice(0, 7)
+        .map((r) => {
+          // WN8 отрицательный печатается честно, fmtInt его резал в «—».
+          const f = r.kind === 'pct' ? fmtPct : r.key === 'wn8' ? fmtSigned : fmtInt;
+          return [r.label, f(r.me) + '  ·  ' + f(r.opp)];
+        }),
     );
   }
   function recapSvg(model) {
-    const m = model || recapModel({});
-    return cardSvg('Мой путь · ' + m.nickname, m.periodLabel, [
+    const m = model && typeof model === 'object' ? model : recapModel({});
+    return cardSvg('Мой путь · ' + (m.nickname || 'Игрок'), m.periodLabel || '', [
       ['Лет в игре', m.yearsInGame == null ? '—' : String(m.yearsInGame).replace('.', ',')],
       ['Боёв', fmtInt(m.battles)],
       ['Винрейт', fmtPct(m.winrate)],
@@ -637,7 +700,9 @@
       ],
       [
         'Лучший танк',
-        m.bestTank ? m.bestTank.name + ' · ' + fmtInt(m.bestTank.battles) + ' боёв' : '—',
+        m.bestTank
+          ? (m.bestTank.name || 'Танк') + ' · ' + fmtInt(m.bestTank.battles) + ' боёв'
+          : '—',
       ],
       ['Лучший бой (урон)', m.bestBattle ? fmtInt(m.bestBattle.damage) : fmtInt(m.recordDamage)],
     ]);

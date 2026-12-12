@@ -55,6 +55,10 @@ const SESSION_INSTANT_CONFIDENCE = 0.9;
 const SESSION_MIN_CONFIDENCE = 0.5;
 const SESSION_UNKNOWN_CONFIRMATIONS = 3;
 const SESSION_TRANSITIONS_CAP = 50;
+// ПAZ230 (AZ03): наблюдение дальше +5 мин от настенных часов — битое
+// (сбой часов/OCR): принятое, оно ставило lastAt в будущее и все
+// реальные наблюдения дальше отбрасывались как stale навсегда.
+const SESSION_FUTURE_WINDOW_MS = 5 * 60 * 1000;
 
 function createSessionState(nowMs) {
   return {
@@ -65,6 +69,8 @@ function createSessionState(nowMs) {
     unknownCount: 0,
     lastAt: null,
     battleStartedAt: null,
+    battleEndedAt: null,
+    lastBattleDurationMs: null,
     transitions: [],
   };
 }
@@ -85,23 +91,55 @@ function stepSession(prev, observation) {
   const s = isObj(prev) && SESSION_STATES.includes(prev.state) ? prev : createSessionState();
   const o = isObj(observation) ? observation : {};
   const at = num(o.at);
-  const base = Object.assign({}, s, {
-    transitions: Array.isArray(s.transitions) ? s.transitions.slice() : [],
-    // Битый store не воскрешает счётчики строкой/NaN и время строкой.
+  const futureLimit = Date.now() + SESSION_FUTURE_WINDOW_MS;
+  // Время из далёкого будущего в prev (отравленный store) — не факт:
+  // иначе автомат навсегда в stale. Честный null, не выдуманное время.
+  const saneTime = (v) => {
+    const n = num(v);
+    return n != null && n <= futureLimit ? n : null;
+  };
+  // ПAZ230 (AZ05): base — белый список полей автомата, а не spread
+  // prev: произвольные поля битого/старого store (в т.ч. секреты) не
+  // протекают в новое состояние, которое wiring персистит.
+  const base = {
+    state: s.state,
+    since: saneTime(s.since),
     candidate: SESSION_STATES.includes(s.candidate) ? s.candidate : null,
+    // Битый store не воскрешает счётчики строкой/NaN.
     candidateCount: countOrZero(s.candidateCount, SESSION_CONFIRMATIONS + 1),
     unknownCount: countOrZero(s.unknownCount, SESSION_UNKNOWN_CONFIRMATIONS - 1),
-    since: num(s.since),
-    lastAt: num(s.lastAt),
-    battleStartedAt: num(s.battleStartedAt),
-  });
-  if (at != null && base.lastAt != null && at <= base.lastAt) {
+    lastAt: saneTime(s.lastAt),
+    battleStartedAt: saneTime(s.battleStartedAt),
+    battleEndedAt: saneTime(s.battleEndedAt),
+    lastBattleDurationMs:
+      num(s.lastBattleDurationMs) != null && s.lastBattleDurationMs >= 0
+        ? s.lastBattleDurationMs
+        : null,
+    transitions: (Array.isArray(s.transitions) ? s.transitions : [])
+      .filter(isObj)
+      .map((t) => ({
+        from: SESSION_STATES.includes(t.from) ? t.from : 'unknown',
+        to: SESSION_STATES.includes(t.to) ? t.to : 'unknown',
+        at: saneTime(t.at),
+        reason: typeof t.reason === 'string' ? t.reason : null,
+      }))
+      .slice(-SESSION_TRANSITIONS_CAP),
+  };
+  // ПAZ230 (AZ04): без конечного at наблюдение не засчитывается:
+  // дубль одного кадра (повтор IPC/ретрай) иначе давал 2 подтверждения
+  // гистерезиса и переход с since:null.
+  if (at == null) {
+    return Object.assign(base, { ignored: 'no-timestamp' });
+  }
+  // ПAZ230 (AZ03): будущее наблюдение игнорируем целиком, lastAt не
+  // отравляем.
+  if (at > futureLimit) {
+    return Object.assign(base, { ignored: 'future-observation' });
+  }
+  if (base.lastAt != null && at <= base.lastAt) {
     return Object.assign(base, { ignored: 'stale-observation' });
   }
-  // ПСЕС230: принятое наблюдение сбрасывает прошлый ignored — флаг
-  // stale не протекает в следующее успешное наблюдение.
-  delete base.ignored;
-  if (at != null) base.lastAt = at;
+  base.lastAt = at;
   const screen = SESSION_STATES.includes(o.screen) ? o.screen : 'unknown';
   const confidence = num(o.confidence) == null ? 0 : clamp01(num(o.confidence));
   if (screen === 'unknown' || confidence < SESSION_MIN_CONFIDENCE) {
@@ -142,6 +180,18 @@ function commitTransition(base, to, at, reason) {
   base.candidateCount = 0;
   base.unknownCount = 0;
   if (to === 'battle' && from !== 'dead') base.battleStartedAt = at;
+  // ПAZ230 (AZ07): на results бой окончен — старт прошлого боя не
+  // висит «растущей длительностью» на экране результатов; длительность
+  // сохраняется отдельным полем. На dead старт сохраняем: бой ещё идёт
+  // (режим с возрождением вернётся в battle тем же боем), на countdown
+  // прошлый бой точно окончен, новый поставит свой старт.
+  if (to === 'results' || to === 'countdown') {
+    if (base.battleStartedAt != null && at != null && at >= base.battleStartedAt) {
+      base.lastBattleDurationMs = at - base.battleStartedAt;
+      base.battleEndedAt = at;
+    }
+    base.battleStartedAt = null;
+  }
   if (to === 'hangar' || to === 'loading' || to === 'unknown') base.battleStartedAt = null;
   base.transitions = base.transitions
     .concat([{ from: from, to: to, at: at, reason: reason }])
@@ -246,8 +296,11 @@ function redactionPlan(frame, rects, opts) {
     previewWidth = Math.max(1, Math.floor((previewWidth * 4096) / previewHeight));
     previewHeight = 4096;
   }
-  return {
-    ok: true,
+  // ПAZ230 (AZ01, приватность): ноль принятых rects — не ok: план с
+  // нулём чёрного вызывающий сохранил бы как «редакция применена» с
+  // открытым ником. Форма плана та же, ok:false + причина.
+  const plan = {
+    ok: rel.length > 0,
     fill: REDACTION_FILL,
     style: 'black-rect',
     frame: { width: width, height: height },
@@ -265,6 +318,8 @@ function redactionPlan(frame, rects, opts) {
       rectsPx: rel.map((r) => rectToPixels(r, previewWidth, previewHeight)),
     },
   };
+  if (rel.length === 0) plan.reason = 'no-rects';
+  return plan;
 }
 
 // Применение к RGBA-буферу (Uint8ClampedArray/Buffer): копия, вход не
@@ -273,10 +328,19 @@ function applyBlackRectsToRgba(data, width, height, rectsPx) {
   const w = Math.floor(num(width) || 0);
   const h = Math.floor(num(height) || 0);
   // ПAR230: строка/объект с length — не пиксели: раньше давали пустой
-  // массив вместо честного null.
-  const isPixels = Array.isArray(data) || ArrayBuffer.isView(data);
+  // массив вместо честного null. ПAZ230 (AZ02): ArrayBuffer.isView
+  // пропускал DataView (нет slice/subarray — throw) и BigInt-массивы
+  // (копия в Uint8ClampedArray бросает): принимаем только байтовые
+  // массивы (Buffer — подкласс Uint8Array) и plain Array чисел.
+  const isPixels =
+    Array.isArray(data) || data instanceof Uint8Array || data instanceof Uint8ClampedArray;
   if (!isPixels || w <= 0 || h <= 0 || data.length < w * h * 4) {
     return null;
+  }
+  if (Array.isArray(data)) {
+    for (let i = 0; i < w * h * 4; i++) {
+      if (typeof data[i] !== 'number') return null;
+    }
   }
   // ПСЕС230: не-массив rects (кроме null/undefined = «прямоугольников
   // нет») — отказ null, а не молчаливая незакрытая копия кадра.
@@ -347,17 +411,18 @@ function fileTimeMs(f) {
 
 // ПФАЗ230: план не эхоит битый вход как есть (sizeBytes -Infinity,
 // at 1e308): копия файла с честными полями, имя/путь сохранены для
-// удаления, невозможные числа — null.
+// удаления, невозможные числа — null. ПAZ230 (AZ08): белый список
+// полей — вложенные объекты не уезжают в план по ссылке (мутация
+// плана мутировала вход, произвольные поля попадали в логи).
 function cleanScreenshotFile(f) {
   const out = {};
-  for (const k of Object.keys(f)) {
-    if (k === '__proto__' || k === 'constructor' || k === 'prototype') continue;
-    const v = f[k];
-    out[k] = typeof v === 'number' && !Number.isFinite(v) ? null : v;
-  }
-  if ('at' in out) out.at = fileTimeMs(f);
+  if (typeof f.name === 'string') out.name = f.name;
+  if (typeof f.path === 'string') out.path = f.path;
+  out.at = fileTimeMs(f);
+  if (typeof f.atIso === 'string') out.atIso = f.atIso;
   const size = num(f.sizeBytes);
   out.sizeBytes = size != null && size >= 0 && size <= 1e12 ? Math.floor(size) : null;
+  if (typeof f.pinned === 'boolean') out.pinned = f.pinned;
   return out;
 }
 function screenshotSize(f) {
@@ -389,14 +454,34 @@ function screenshotRotationPlan(files, nowMs, opts) {
       : SCREENSHOT_MAX_BYTES;
   // ПСЕС230: дубли одного файла (тот же объект/путь/имя) — одна
   // запись: иначе файл одновременно в keep и remove, план удалит
-  // сохранённый.
-  const seen = new Set();
-  const list = (Array.isArray(files) ? files : []).filter(isObj).filter((f) => {
+  // сохранённый. ПAZ230 (AZ06): записи сливаются, а не first-wins —
+  // pinned второй записи того же path раньше молча выбрасывался и
+  // закреплённый файл уходил в remove как expired. База — самая
+  // свежая запись, pinned — если закреплена хоть одна.
+  const byKey = new Map();
+  for (const f of (Array.isArray(files) ? files : []).filter(isObj)) {
     const key = f.path || f.name || f;
-    if (seen.has(key)) return false;
-    seen.add(key);
-    return true;
-  });
+    const prevRec = byKey.get(key);
+    if (!prevRec) {
+      byKey.set(key, f);
+      continue;
+    }
+    const tPrev = fileTimeMs(prevRec);
+    const tCur = fileTimeMs(f);
+    const baseRec =
+      tCur != null && (tPrev == null || tCur > tPrev)
+        ? f
+        : tPrev == null && tCur == null && f.pinned === true
+          ? f
+          : prevRec;
+    byKey.set(
+      key,
+      Object.assign({}, baseRec, {
+        pinned: prevRec.pinned === true || f.pinned === true ? true : baseRec.pinned,
+      }),
+    );
+  }
+  const list = Array.from(byKey.values());
   // Новые первыми; будущее время (часы/копия) и неизвестный возраст —
   // после свежих: будущий файл не занимает кап и не вытесняет свежий.
   const sorted = list.slice().sort((a, b) => {

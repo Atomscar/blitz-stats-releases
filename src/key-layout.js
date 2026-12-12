@@ -33,6 +33,17 @@ const GREEK_HOMOGLYPHS = {
   Χ: 'X',
   ο: 'o',
   ν: 'v',
+  // ПAZ230 (AZ23): строчные греческие омоглифы (α выглядит как a и т.д.).
+  α: 'a',
+  ε: 'e',
+  ι: 'i',
+  κ: 'k',
+  μ: 'u',
+  ρ: 'p',
+  τ: 't',
+  υ: 'u',
+  χ: 'x',
+  ω: 'w',
 };
 // Полноширинная латиница/цифры из вставки (ａ) — NFKC; греческие
 // омоглифы — картой выше. Возвращает строку как есть, если менять нечего.
@@ -67,21 +78,35 @@ const HOMOGLYPHS = {
   м: 'm',
   н: 'h',
   т: 't',
+  // ПAZ230 (AZ23): сербская ѕ как s, ј как j, һ как h.
+  ѕ: 's',
+  Ѕ: 'S',
+  ј: 'j',
+  Ј: 'J',
+  һ: 'h',
+  Һ: 'H',
 };
 
 const LAYOUT_HINT = 'Похоже, ключ набран в русской раскладке — исправили автоматически.';
 const LAYOUT_HINT_REJECT =
   'Похоже, включена русская раскладка — переключите на английскую и введите ключ ещё раз.';
+// ПAZ230 (AZ21): fullwidth/греческий фикс вставки — не русская
+// раскладка; подпись называет то, что произошло (урок 2.2.6 №4).
+const PASTE_HINT = 'Исправили похожие символы в ключе автоматически.';
 
 function hasCyrillic(s) {
   return /[Ѐ-ӿ]/.test(String(s || ''));
 }
 
+// ПAZ230 (AZ20): заглавная пунктуация — Shift-ряд той же клавиши,
+// а не нижний ряд (en.toUpperCase() для пунктуации — та же клавиша).
+const SHIFT_PUNCT = { Х: '{', Ъ: '}', Ж: ':', Э: '"', Б: '<', Ю: '>', Ё: '~' };
 function convertLayout(s) {
   return String(s || '')
     .split('')
     .map((c) => {
       if (UA_KEYS[c]) return UA_KEYS[c];
+      if (SHIFT_PUNCT[c]) return SHIFT_PUNCT[c];
       const i = RU_KEYS.indexOf(c.toLowerCase());
       if (i < 0) return c;
       const en = EN_KEYS[i];
@@ -150,10 +175,20 @@ function checkNormalized(n) {
 // принять с честной подсказкой. Кириллица и не прошла — отказ с
 // подсказкой про раскладку, а не голое «Ключ неверный».
 function validateLicenseKey(input) {
+  // ПAZ230 (AZ24): ключ — только строка; массив из двух половин раньше
+  // склеивался запятой через String(input) и проходил checksum.
+  if (typeof input !== 'string') {
+    return {
+      ok: false,
+      key: '',
+      layoutFixed: false,
+      message: 'Ключ неверный, проверьте и попробуйте ещё раз',
+    };
+  }
   const pasted = normalizePaste(input);
   const direct = checkNormalized(normalizeKey(pasted));
-  if (direct && pasted !== String(input || '')) {
-    return { ok: true, key: direct, layoutFixed: true, message: LAYOUT_HINT };
+  if (direct && pasted !== input) {
+    return { ok: true, key: direct, layoutFixed: true, message: PASTE_HINT };
   }
   if (direct) return { ok: true, key: direct, layoutFixed: false, message: '' };
   if (hasCyrillic(pasted)) {
@@ -180,17 +215,41 @@ function validateLicenseKey(input) {
 // Вмешиваемся только при кириллице: без неё поведение прежнее.
 // -> {value, layoutFixed, rejected, message}
 function fixApiKey(input) {
-  const raw = String(input || '').trim();
+  // ПAZ230 (AZ24): не-строка — отказ, а не String(input) склейка.
+  if (typeof input !== 'string') {
+    return {
+      value: '',
+      layoutFixed: false,
+      rejected: true,
+      message: 'Ключ не сохранён: ключ должен быть текстом — введите application_id ещё раз.',
+    };
+  }
+  const raw = input.trim();
   const pasted = normalizePaste(raw);
   if (pasted !== raw && /^[0-9a-fA-F]{32}$/.test(pasted)) {
-    return { value: pasted, layoutFixed: true, rejected: false, message: LAYOUT_HINT };
+    return { value: pasted, layoutFixed: true, rejected: false, message: PASTE_HINT };
   }
   if (!hasCyrillic(raw)) return { value: raw, layoutFixed: false, rejected: false, message: '' };
-  for (const v of layoutVariants(pasted)) {
-    const cand = v.trim();
-    if (/^[0-9a-fA-F]{32}$/.test(cand)) {
-      return { value: cand, layoutFixed: true, rejected: false, message: LAYOUT_HINT };
-    }
+  const valid = layoutVariants(pasted)
+    .map((v) => v.trim())
+    .filter((cand) => /^[0-9a-fA-F]{32}$/.test(cand));
+  // ПAZ230 (AZ22): смешанный ввод (латиница + кириллица), где варианты
+  // раскладки и омоглифов оба валидны как hex и различаются (в = d по
+  // клавише, b омоглифом), — неоднозначен: арбитра нет, угадайка
+  // записала бы чужой application_id. Чистая кириллица — набор в
+  // русской раскладке, вариант раскладки первый (защита AZP5).
+  if (/[A-Za-z]/.test(pasted) && new Set(valid).size > 1) {
+    return {
+      value: raw,
+      layoutFixed: false,
+      rejected: true,
+      message:
+        'Ключ не сохранён: ввод неоднозначен (смешаны латиница и кириллица) — ' +
+        'переключите на английскую раскладку и введите ключ ещё раз.',
+    };
+  }
+  if (valid.length > 0) {
+    return { value: valid[0], layoutFixed: true, rejected: false, message: LAYOUT_HINT };
   }
   return {
     value: raw,
@@ -206,13 +265,16 @@ function fixApiKey(input) {
 // вариант не валиден — возвращаем исходный как есть.
 // -> {value, layoutFixed, message}
 function fixNickname(input) {
-  const raw = String(input || '').trim();
+  // ПAZ230 (AZ24): не-строка — пустой ник, а не String(input) склейка.
+  if (typeof input !== 'string') return { value: '', layoutFixed: false, message: '' };
+  const raw = input.trim();
   const pasted = normalizePaste(raw);
   if (pasted !== raw && /^[A-Za-z0-9_]{2,64}$/.test(pasted)) {
     return {
       value: pasted,
       layoutFixed: true,
-      message: 'Похоже, ник набран в русской раскладке — ищем как «' + pasted + '».',
+      // ПAZ230 (AZ21): fullwidth/греческий фикс — не русская раскладка.
+      message: 'Исправили похожие символы — ищем как «' + pasted + '».',
     };
   }
   if (!hasCyrillic(raw)) return { value: raw, layoutFixed: false, message: '' };
@@ -242,4 +304,5 @@ module.exports = {
   fixNickname,
   LAYOUT_HINT,
   LAYOUT_HINT_REJECT,
+  PASTE_HINT,
 };

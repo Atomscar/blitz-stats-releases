@@ -182,7 +182,10 @@
           : isNum(d.winrate) && d.winrate >= 0 && d.winrate <= 100
             ? d.winrate
             : null;
-      const avgDamage = isNum(d.avgDamage) && d.avgDamage >= 0 ? d.avgDamage : null;
+      // ПBB-230: средний урон боя выше 20000 невозможен (тот же
+      // потолок, что в game-features); 1e308 не утекает в Infinity.
+      const avgDamage =
+        isNum(d.avgDamage) && d.avgDamage >= 0 && d.avgDamage <= 20000 ? d.avgDamage : null;
       // spanDays капим годом: 36500 растягивал график до 2126 года.
       const spanDays =
         Number.isInteger(d.spanDays) && d.spanDays >= 1 ? Math.min(366, d.spanDays) : 1;
@@ -218,7 +221,10 @@
             : null;
       prev.avgDamage =
         prev.avgDamage != null && avgDamage != null
-          ? Math.round((prev.avgDamage * prev.battles + avgDamage * battles) / mergedBattles)
+          ? Math.round(
+              prev.avgDamage * (prev.battles / mergedBattles) +
+                avgDamage * (battles / mergedBattles),
+            )
           : null;
       prev.battles = mergedBattles;
       prev.wins = mergedWins;
@@ -286,12 +292,17 @@
     );
     // Перекрывающиеся спаны: центр раннего спана правее следующей
     // точки — x обязан расти по порядку точек и влезать в поле.
-    for (let i = 1; i < placed.length; i++) {
-      if (placed[i].x <= placed[i - 1].x) placed[i].x = placed[i - 1].x + 1;
-    }
-    for (let i = placed.length - 1; i >= 0; i--) {
-      const cap = W - PR - (placed.length - 1 - i);
-      if (placed[i].x > cap) placed[i].x = cap;
+    // ПBB-230: шаг +1 возможен, только пока точек не больше ширины
+    // поля; при 2000 днях он уводил первую точку в x=-1033. Длинная
+    // история честно делит x (точки сливаются), но не выходит за поле.
+    if (placed.length - 1 <= W - PR - PL) {
+      for (let i = 1; i < placed.length; i++) {
+        if (placed[i].x <= placed[i - 1].x) placed[i].x = placed[i - 1].x + 1;
+      }
+      for (let i = placed.length - 1; i >= 0; i--) {
+        const cap = W - PR - (placed.length - 1 - i);
+        if (placed[i].x > cap) placed[i].x = cap;
+      }
     }
     const segments = [];
     let gaps = 0;
@@ -485,7 +496,7 @@
         pts.length +
         ' ' +
         plural(pts.length, 'день', 'дня', 'дней') +
-        (o.snapshots ? ', снимков: ' + o.snapshots : '') +
+        (Number.isInteger(o.snapshots) && o.snapshots > 0 ? ', снимков: ' + o.snapshots : '') +
         '). Наведите на точку — бои и значения за день.';
     }
     if (metric === 'winrate' && lay.domain && (lay.domain.lo > 0 || lay.domain.hi < 100)) {
@@ -542,7 +553,15 @@
     });
     const points = [];
     for (let i = total - 1; i >= 0; i--) {
-      const date = shift(todayStr, -i);
+      // ПBB-230: чужой shiftDay может вернуть мусор — дата точки
+      // обязана быть валидной, иначе считаем своим shiftDate.
+      let date = null;
+      try {
+        date = shift(todayStr, -i);
+      } catch {
+        date = null;
+      }
+      if (!validDate(date)) date = shiftDate(todayStr, -i);
       const p = byDate[date];
       points.push({
         date: date,
@@ -672,7 +691,7 @@
     let wins = 0;
     let winsBattles = 0;
     let damageBattles = 0;
-    let damage = 0;
+    let damageAvg = null;
     let coveredUntil = -Infinity;
     let to = pts[0].endDate;
     let countedDays = 0;
@@ -699,8 +718,15 @@
         winsBattles += p.battles;
       }
       if (p.avgDamage != null) {
-        damageBattles += p.battles;
-        damage += p.avgDamage * p.battles;
+        // Взвешенное среднее долями: произведение avgDamage*battles
+        // переполнялось в Infinity на крайних значениях.
+        const nextDamageBattles = damageBattles + p.battles;
+        damageAvg =
+          damageAvg == null
+            ? p.avgDamage
+            : damageAvg * (damageBattles / nextDamageBattles) +
+              p.avgDamage * (p.battles / nextDamageBattles);
+        damageBattles = nextDamageBattles;
       }
     });
     return {
@@ -712,8 +738,12 @@
         days: countedDays,
         battles: battles,
         wins: wins,
+        // ПBB-230: знаменатели рядом с wins/battles, иначе потребитель
+        // делит wins на все бои и получает другой винрейт.
+        winsBattles: winsBattles,
+        damageBattles: damageBattles,
         winrate: winsBattles ? Math.round((10000 * wins) / winsBattles) / 100 : null,
-        avgDamage: damageBattles ? Math.round(damage / damageBattles) : null,
+        avgDamage: damageBattles && damageAvg != null ? Math.round(damageAvg) : null,
       },
       note:
         (pts.length === 1

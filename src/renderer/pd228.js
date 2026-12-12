@@ -84,8 +84,8 @@
     },
     'wg-logout': {
       title: 'Выйти из входа через Wargaming?',
-      loss: 'Токен входа будет удалён с этого ПК и на сервере, текущий аккаунт отключится, отслеживание и парная сессия сбросятся.',
-      kept: 'Не тронуты: ключ, лицензия и настройки. История, сессия, снимки и цели прежнего аккаунта будут очищены.',
+      loss: 'Токен входа будет удалён с этого ПК и на сервере, текущий аккаунт отключится, отслеживание и парная сессия сбросятся. История, сессия, снимки и цели прежнего аккаунта будут очищены.',
+      kept: 'Не тронуты: ключ, лицензия и настройки.',
       confirm: 'Выйти',
     },
     'clear-replays': {
@@ -181,8 +181,8 @@
   };
 
   function confirmation(id, name) {
+    if (!Object.hasOwn(CONFIRMATIONS, id)) return null;
     const base = CONFIRMATIONS[id];
-    if (!base) return null;
     const out = {
       id: id,
       title: base.title,
@@ -192,30 +192,47 @@
       cancel: CANCEL_LABEL,
       defaultFocus: DEFAULT_FOCUS,
     };
-    if (name) out.title = base.title.replace(/\?$/, ' «' + String(name).slice(0, 60) + '»?');
+    // ПBA-230: trim и обрезка по code point — пара суrogатов emoji не режется,
+    // имя из одних пробелов не даёт пустых «   ».
+    const cleanName = name == null ? '' : [...String(name).trim()].slice(0, 60).join('');
+    if (cleanName) out.title = base.title.replace(/\?$/, ' «' + cleanName + '»?');
     return out;
   }
 
   // Одноразовые токены: подтверждение не запоминается молча и не
   // действует на следующее действие. Отмена ничего не выполняет.
+  const CONFIRM_TOKEN_TTL_MS = 60 * 60 * 1000; // ПBA-230: брошенный диалог не живёт вечно
   function createConfirmGate() {
     let seq = 0;
     const pending = new Map();
+    const prune = (now) => {
+      for (const [token, rec] of pending) {
+        if (now - rec.at > CONFIRM_TOKEN_TTL_MS) pending.delete(token);
+      }
+    };
     return {
       ask: (id) => {
-        if (!CONFIRMATIONS[id]) return null;
+        if (!Object.hasOwn(CONFIRMATIONS, id)) return null;
+        prune(Date.now());
+        // ПBA-230: новый ask того же id гасит прежний токен — два живых
+        // подтверждения одного действия (двойное выполнение) невозможны.
+        for (const [token, rec] of pending) if (rec.id === id) pending.delete(token);
         seq += 1;
         const token = 'pd-' + seq;
-        pending.set(token, id);
+        pending.set(token, { id: id, at: Date.now() });
         return token;
       },
       resolve: (token, approved) => {
+        prune(Date.now());
         if (!pending.has(token)) return { ok: false, approved: false, id: null };
-        const id = pending.get(token);
+        const id = pending.get(token).id;
         pending.delete(token);
         return { ok: true, approved: approved === true, id: id };
       },
-      pendingCount: () => pending.size,
+      pendingCount: () => {
+        prune(Date.now());
+        return pending.size;
+      },
     };
   }
 
@@ -229,6 +246,7 @@
     widgetStats: { winrate: true, damage: true, battles: true, survival: false },
     widgetFontSize: 'medium',
     widgetAccent: '',
+    widgetPalette: '', // ПBA-230: реальная настройка палитры, сброс обязан её сбрасывать
     widgetBg: 'dark',
     widgetShowSession: true,
     widgetShowTank: true,
@@ -280,8 +298,10 @@
   // (dedupeMigrated228 и т.п.) не являются настройками пользователя и
   // сохраняются, чтобы одноразовые миграции не откатили дефолты.
   function resetWidgetSettings(store) {
-    const next = clone(store && typeof store === 'object' ? store : {});
-    if (!next.settings || typeof next.settings !== 'object') next.settings = {};
+    const next = clone(store && typeof store === 'object' && !Array.isArray(store) ? store : {});
+    if (!next.settings || typeof next.settings !== 'object' || Array.isArray(next.settings)) {
+      next.settings = {};
+    }
     const defaults = widgetDefaults();
     const resetKeys = Object.keys(defaults);
     for (const k of resetKeys) next.settings[k] = defaults[k];
@@ -290,6 +310,17 @@
     return { store: next, resetKeys: resetKeys, resetStoreKeys: Object.keys(storeDefaults) };
   }
 
+  // ПBA-230: экспорты заморожены — внешняя мутация не меняет будущие сбросы.
+  const deepFreeze = (v) => {
+    if (v && typeof v === 'object') {
+      for (const k of Object.keys(v)) deepFreeze(v[k]);
+      Object.freeze(v);
+    }
+    return v;
+  };
+  deepFreeze(CONFIRMATIONS);
+  deepFreeze(WIDGET_DEFAULTS);
+  deepFreeze(WIDGET_STORE_DEFAULTS);
   return {
     CONFIRMATIONS: CONFIRMATIONS,
     confirmation: confirmation,

@@ -923,6 +923,13 @@ function clampWidgetPosNearest(p, w, h, displays) {
 // не больше 3 за 5 минут, задержки 1/3/9 с (backoff). После лимита —
 // честный отказ (запись в диагностику делает вызывающий), а не цикл.
 // Чистая функция: attempts — массив epoch-ms прошлых перезапусков.
+// ПБК3/6-230: системные exe — только абсолютным путём System32 (голое имя
+// ищется по PATH/CWD: подмена рядом с exe). DAY_MS — длительность 24 ч,
+// НЕ календарные сутки: границы дня и сдвиги дат — gameDayStr/gameDayShift
+// через локальный календарь (setDate), иначе DST-сутки 23/25 ч ломают даты.
+const SYSTEM32_DIR = path.join(process.env.SystemRoot || 'C:\\Windows', 'System32');
+const POWERSHELL_EXE = path.join(SYSTEM32_DIR, 'WindowsPowerShell', 'v1.0', 'powershell.exe');
+const DAY_MS = 24 * 60 * 60 * 1000;
 const WIDGET_RESTART_LIMIT = 3;
 const WIDGET_RESTART_WINDOW_MS = 5 * 60 * 1000;
 const WIDGET_RESTART_DELAYS_MS = [1000, 3000, 9000];
@@ -1110,7 +1117,7 @@ try {
       storeRestoredFromBak = true;
       noteRecovery('store-bak');
       try { fs.renameSync(storePath, storePath + '.corrupt-' + new Date().toISOString().replace(/[:.]/g, '-')); } catch (e2) { noteSwallowedError(e2);}
-      try { AtomicWrite.writeAtomicSync(fs, storePath, JSON.stringify(Stability.withChecksum(store))); } catch (e2) { noteSwallowedError(e2);} // 2.2.7 (пакет 5а): восстановление из .bak — тоже атомарно
+      try { AtomicWrite.writeAtomicSync(fs, storePath, Stability.serializeWithChecksum(store)); } catch (e2) { noteSwallowedError(e2);} // 2.2.7 (пакет 5а): восстановление из .bak — тоже атомарно
     }
   } catch (e2) {
     // ПА 2.2.8: биты и store, и .bak — раньше битый файл молча
@@ -1339,8 +1346,9 @@ function serializeStoreForDisk() {
     // время сериализации); prune — ДО сериализации, если прошлая
     // запись уже подходила к лимиту, а не второй stringify после.
     if (lastStoreJsonBytes > STORE_SIZE_LIMIT_BYTES * 0.9) pruneStoreForSize();
-    let json = JSON.stringify(Stability.withChecksum(store));
-    if (Buffer.byteLength(json, 'utf8') > STORE_SIZE_LIMIT_BYTES) { pruneStoreForSize(); json = JSON.stringify(Stability.withChecksum(store)); }
+    // ПРЕЗ-230: один проход stringify (serializeWithChecksum), не два.
+    let json = Stability.serializeWithChecksum(store);
+    if (Buffer.byteLength(json, 'utf8') > STORE_SIZE_LIMIT_BYTES) { pruneStoreForSize(); json = Stability.serializeWithChecksum(store); }
     lastStoreJsonBytes = Buffer.byteLength(json, 'utf8');
     wrote = true;
     return json;
@@ -2959,7 +2967,9 @@ async function applyStagedRepairAndRestart() {
     return { ok: true, message: 'Восстановление применено.' };
   }
   const scriptPath = path.join(stagingDir, 'apply-repair.ps1');
-  fs.writeFileSync(scriptPath, Integrity.buildSwapScript(plan, {
+  // ПБК3-230: BOM обязателен — PS5.1 без BOM читает .ps1 как ANSI и
+  // кириллический профиль в путях скрипта превращается в кракозябры.
+  fs.writeFileSync(scriptPath, '\uFEFF' + Integrity.buildSwapScript(plan, {
     pid: process.pid, stagingDir, exePath: process.execPath,
   }));
   integrityRuntime.applyRunning = true;
@@ -2985,9 +2995,12 @@ async function applyStagedRepairAndRestart() {
     // nosemgrep justification (detect-child-process): фиксированная команда
     // powershell, путь скрипта строит само приложение в своём userData;
     // пользовательского/удалённого ввода в команде нет.
-    const child = spawn('powershell.exe', [ // nosemgrep: javascript.lang.security.detect-child-process.detect-child-process
-      '-NoProfile', '-ExecutionPolicy', 'Bypass', '-Command',
-      "Start-Process powershell.exe -Verb RunAs -ArgumentList '-NoProfile','-ExecutionPolicy','Bypass','-File','" + scriptPath.replace(/'/g, "''") + "'",
+    // ПБК5-230: без Bypass-политики выполнения (AV-эвристика): -Command политика
+    // не ограничивает, а локальный скрипт без Mark-of-the-Web запускается
+    // при RemoteSigned. PowerShell — абсолютным путём (ПБК3).
+    const child = spawn(POWERSHELL_EXE, [ // nosemgrep: javascript.lang.security.detect-child-process.detect-child-process
+      '-NoProfile', '-Command',
+      "Start-Process '" + POWERSHELL_EXE.replace(/'/g, "''") + "' -Verb RunAs -ArgumentList '-NoProfile','-ExecutionPolicy','RemoteSigned','-File','" + scriptPath.replace(/'/g, "''") + "'",
     ], { stdio: ['ignore', 'ignore', 'pipe'], windowsHide: true });
     let stderr = '';
     if (child.stderr) {
@@ -3107,7 +3120,7 @@ function runCmdLogged(cmd, args, timeoutMs) {
     let settled = false;
     const finish = (ok, code) => { if (settled) return; settled = true; resolve({ ok, code }); };
     try {
-      // nosemgrep justification (detect-child-process): cmd is only 'ie4uinit.exe' from fixed production callers, or BLITZ_TEST_ICON_CMD — a local self-test env var set by the operator running the app. No user/remote input reaches the command; args are fixed literals.
+      // nosemgrep justification (detect-child-process): cmd is only the absolute System32 ie4uinit.exe path from fixed production callers, or BLITZ_TEST_ICON_CMD — a local self-test env var set by the operator running the app. No user/remote input reaches the command; args are fixed literals.
       const child = spawn(cmd, args, { detached: true, stdio: 'ignore', windowsHide: true }); // nosemgrep: javascript.lang.security.detect-child-process.detect-child-process
       const to = setTimeout(() => finish(false, 'timeout'), timeoutMs || 20000);
       child.on('error', (e) => { clearTimeout(to); finish(false, 'spawn-error: ' + (e.message || e)); });
@@ -3140,8 +3153,8 @@ function refreshTaskbarIcon(reason) {
         const r = await runCmdLogged(testCmd, []);
         return done({ ok: r.ok, reason: r.ok ? 'test-cmd-ok' : 'test-cmd-failed', shortcut: 'skipped-test', message: r.ok ? 'Кэш значков Windows обновлён (тестовый вызов). ' + TASKBAR_ICON_HINT : 'Не удалось обновить кэш значков Windows (тестовый вызов, код ' + r.code + '). ' + TASKBAR_ICON_HINT });
       }
-      const clear = await runCmdLogged('ie4uinit.exe', ['-ClearIconCache']);
-      const show = await runCmdLogged('ie4uinit.exe', ['-show']);
+      const clear = await runCmdLogged(path.join(SYSTEM32_DIR, 'ie4uinit.exe'), ['-ClearIconCache']);
+      const show = await runCmdLogged(path.join(SYSTEM32_DIR, 'ie4uinit.exe'), ['-show']);
       let shortcut = 'not-found';
       try {
         const exe = app.getPath('exe').replace(/'/g, "''");
@@ -3162,7 +3175,7 @@ function refreshTaskbarIcon(reason) {
         ].join(' ');
         const out = await new Promise((resolve) => {
           try {
-            const child = spawn('powershell.exe', ['-NoProfile', '-ExecutionPolicy', 'Bypass', '-Command', ps], { windowsHide: true });
+            const child = spawn(POWERSHELL_EXE, ['-NoProfile', '-Command', ps], { windowsHide: true }); // ПБК3/5-230: абсолютный путь, -Command без Bypass-политики
             let buf = '';
             if (child.stdout) child.stdout.on('data', (d) => { buf += String(d); });
             let settled = false;
@@ -3490,8 +3503,8 @@ function licenseState() {
   const trialNowEff = Math.max(Date.now(), serverLicense.sanitizeServerTime(store.trialLastServerTime) || 0, serverLicense.sanitizeServerTime(store.licenseLastServerTime) || 0);
   const trialStart = store.trialStartedAt ? new Date(store.trialStartedAt).getTime() : NaN;
   const trialStartValid = Number.isFinite(trialStart) && trialStart <= trialNowEff + 12 * 3600000;
-  const localTrialDaysLeft = trialStartValid ? Math.min(TRIAL_DAYS, Math.max(0, TRIAL_DAYS - Math.floor((trialNowEff - trialStart) / 86400000))) : 0;
-  const localTrialExpired = !trialStartValid || (trialNowEff - trialStart) > TRIAL_DAYS * 86400000;
+  const localTrialDaysLeft = trialStartValid ? Math.min(TRIAL_DAYS, Math.max(0, TRIAL_DAYS - Math.floor((trialNowEff - trialStart) / DAY_MS))) : 0;
+  const localTrialExpired = !trialStartValid || (trialNowEff - trialStart) > TRIAL_DAYS * DAY_MS;
   let serverTrial = null;
   try {
     if (typeof TrialClient !== 'undefined' && typeof trialDeps === 'function' && hwidLicense && typeof hwidLicense.isTrialServerConfigured === 'function' && hwidLicense.isTrialServerConfigured(TrialClient)) serverTrial = TrialClient.getStatus(trialDeps());
@@ -6848,11 +6861,11 @@ function tankJournalDays() {
   const dates = Object.keys(snaps).sort();
   const lastDate = dates.length ? dates[dates.length - 1] : '';
   const lastDay = lastDate ? (snaps[lastDate] || {}) : {};
-  let lastSig = 0;
-  Object.keys(lastDay).forEach((id) => { lastSig += (lastDay[id] && lastDay[id].b) || 0; });
-  const sig = dates.length + '|' + lastDate + '|' + Object.keys(lastDay).length + '|' + lastSig + '|' + ((store.topTanks || []).length);
+  // ПРЕЗ-230: сигнатура кэша — идентичность последнего дня (recordTank-
+  // Snapshots заменяет объект дня целиком), без суммы по всем танкам.
+  const sig = dates.length + '|' + lastDate + '|' + ((store.topTanks || []).length);
   const cache = tankJournalDays._cache;
-  if (cache && cache.snaps === snaps && cache.sig === sig) return cache.out;
+  if (cache && cache.snaps === snaps && cache.lastDay === lastDay && cache.sig === sig) return cache.out;
   const out = {};
   const names = {};
   (Array.isArray(store.topTanks) ? store.topTanks : []).forEach((t) => { if (t) names[String(t.tankId)] = t.name; });
@@ -6883,26 +6896,33 @@ function tankJournalDays() {
     if (keepFrom && d < keepFrom) return;
     const cur = snaps[d] || {};
     if (seenAny) {
-      const rows = [];
-      Object.keys(cur).forEach((id) => {
-        const c = cur[id] || {};
+      // ПРЕЗ-230: сначала кандидаты по db (лёгкие пары), deltaView и
+      // объекты строк — только для топ-30 дня, не для всех танков.
+      const cand = [];
+      for (const id in cur) {
         const p = prev[id];
-        if (!p) return; // первое появление — baseline, не бои дня
-        const db = (c.b || 0) - (p.b || 0);
-        if (db <= 0) return;
-        // 2.2.6 (06:06): победы — не больше боёв дня, урон — не меньше 0
-        // (устаревший потанковый снимок давал винрейт 120% и урон −10000).
-        const jv = Pm228.deltaView({ battles: c.b || 0, wins: c.w || 0, damage: c.d || 0 }, { battles: p.b || 0, wins: p.w || 0, damage: p.d || 0 }); // ПМ clamp
-        rows.push({ tankId: Number(id), name: names[id] || ('Танк #' + id), battles: db, wins: jv.wins,
-          winrate: jv.winrate, contradiction: jv.contradiction,
-          damage: jv.damage, avgDamage: jv.avgDamage });
-      });
-      if (rows.length) out[d] = rows.sort((a, b) => b.battles - a.battles).slice(0, 30);
+        if (!p) continue; // первое появление — baseline, не бои дня
+        const db = ((cur[id] && cur[id].b) || 0) - (p.b || 0);
+        if (db > 0) cand.push([db, id]);
+      }
+      if (cand.length) {
+        cand.sort((a, b) => b[0] - a[0]);
+        out[d] = cand.slice(0, 30).map(([db, id]) => {
+          const c = cur[id] || {};
+          const p = prev[id];
+          // 2.2.6 (06:06): победы — не больше боёв дня, урон — не меньше 0
+          // (устаревший потанковый снимок давал винрейт 120% и урон −10000).
+          const jv = Pm228.deltaView({ battles: c.b || 0, wins: c.w || 0, damage: c.d || 0 }, { battles: p.b || 0, wins: p.w || 0, damage: p.d || 0 }); // ПМ clamp
+          return { tankId: Number(id), name: names[id] || ('Танк #' + id), battles: db, wins: jv.wins,
+            winrate: jv.winrate, contradiction: jv.contradiction,
+            damage: jv.damage, avgDamage: jv.avgDamage };
+        });
+      }
     }
     for (const id in cur) prev[id] = cur[id];
     seenAny = true;
   });
-  tankJournalDays._cache = { snaps, sig, out };
+  tankJournalDays._cache = { snaps, lastDay, sig, out };
   return out;
 }
 // Снимки в форме веба {date: {battles, wins, damage}} — для evolutionFromSnapshots.
@@ -11123,7 +11143,7 @@ app.whenReady().then(() => {
     setTimeout(async () => {
       const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
       const js = async (expr) => { try { return await mainWin.webContents.executeJavaScript(expr); } catch (e) { return 'ERR:' + (e.message || e); } };
-      const day = 86400000;
+      const day = DAY_MS;
       const dstr = (agoMs) => gameDayStr(Date.now() - agoMs);
       store.settings.apiKey = 'FAKEKEY';
       store.account = { account_id: 596244581, nickname: 'Me', region: 'eu' };
@@ -11430,7 +11450,7 @@ app.whenReady().then(() => {
     setTimeout(async () => {
       const js = async (expr) => { try { return await mainWin.webContents.executeJavaScript(expr); } catch (e) { return 'ERR:' + (e.message || e); } };
       const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
-      const day = 86400000;
+      const day = DAY_MS;
       const dstr = (agoMs) => gameDayStr(Date.now() - agoMs);
       store.settings.apiKey = 'FAKEKEY';
       store.account = { account_id: 596244581, nickname: 'Me', region: 'eu' };
@@ -11475,7 +11495,7 @@ app.whenReady().then(() => {
     setTimeout(async () => {
       const js = async (expr) => { try { return await mainWin.webContents.executeJavaScript(expr); } catch (e) { return 'ERR:' + (e.message || e); } };
       const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
-      const day = 86400000;
+      const day = DAY_MS;
       const dstr = (agoMs) => gameDayStr(Date.now() - agoMs);
       const realPost = postJson;
       let captured = null;
@@ -11933,7 +11953,7 @@ app.whenReady().then(() => {
     // delta math: 30d and 90d available, 365d available from the 400d
     // snapshot; a fresh account (no snapshots) reports no periods.
     setTimeout(() => {
-      const day = 86400000;
+      const day = DAY_MS;
       const dstr = (agoMs) => gameDayStr(Date.now() - agoMs);
       store.career = { regularBattles: 29216, wins: 18097, winrate: 61.94, avgDamage: 1840, damageDealt: 53780000 };
       store.snapshots = [
@@ -12523,7 +12543,7 @@ app.whenReady().then(() => {
     setTimeout(async () => {
       const js = async (expr) => { try { return await mainWin.webContents.executeJavaScript(expr); } catch (e) { return 'ERR:' + (e.message || e); } };
       const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
-      const day = 86400000;
+      const day = DAY_MS;
       const dstr = (agoMs) => gameDayStr(Date.now() - agoMs);
       const todayStr = dstr(0);
       const startedAt = new Date(Date.now() - 3600000).toISOString();
@@ -12591,7 +12611,7 @@ app.whenReady().then(() => {
       const js = async (expr) => { try { return await mainWin.webContents.executeJavaScript(expr); } catch (e) { return 'ERR:' + (e.message || e); } };
       const wjs = async (expr) => { try { return await widgetWin.webContents.executeJavaScript(expr); } catch (e) { return 'ERR:' + (e.message || e); } };
       const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
-      const day = 86400000;
+      const day = DAY_MS;
       const dstr = (agoMs) => gameDayStr(Date.now() - agoMs);
       const todayStr = dstr(0);
       const goodSvg = 'data:image/svg+xml;utf8,' + encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" width="40" height="40"><rect width="40" height="40" fill="#ffd166"/></svg>');
@@ -13248,7 +13268,7 @@ app.whenReady().then(() => {
           const d6 = new Date(); d6.setHours(6, 0, 0, 0);
           const loc = (d) => d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0');
           const yest = new Date(d4); yest.setDate(yest.getDate() - 1);
-          return { at4: gameDayStr(d4.getTime()), exp4: loc(yest), at6: gameDayStr(d6.getTime()), exp6: loc(d6), now: gameDayStr(), shift: gameDayShift(gameDayStr(), -7) === gameDayStr(Date.now() - 7 * 86400000) };
+          return { at4: gameDayStr(d4.getTime()), exp4: loc(yest), at6: gameDayStr(d6.getTime()), exp6: loc(d6), now: gameDayStr(), shift: gameDayShift(gameDayStr(), -7) === gameDayStr(Date.now() - 7 * DAY_MS) };
         })();
         const gdOk = gd.at4 === gd.exp4 && gd.at6 === gd.exp6 && gd.shift === true;
         console.log('[TEST] 2.2.4 gameday=', JSON.stringify(gd), 'ok=', JSON.stringify(gdOk));
@@ -13351,7 +13371,7 @@ app.whenReady().then(() => {
         store.snapshots = [];
         for (let i = 0; i < 410; i++) store.snapshots.push({ date: gameDayShift(todayGd, -i), regularBattles: 29209 - i, wins: 18095 - i, damageDealt: 53770000 - i * 1800, accountId: 596244581 });
         store.snapshots.push({ date: gameDayShift(todayGd, -500), regularBattles: 29000, wins: 17900, damageDealt: 53000000, accountId: 596244581 });
-        store.battleHistory.push({ at: new Date(Date.now() - 130 * 86400000).toISOString(), battles: 1, damage: 1000, wins: 1 });
+        store.battleHistory.push({ at: new Date(Date.now() - 130 * DAY_MS).toISOString(), battles: 1, damage: 1000, wins: 1 });
         const pruned = pruneOldData();
         const pruneOk = pruned === true && store.snapshots.length <= 400 && !store.snapshots.some((x) => x.date < gameDayShift(todayGd, -400)) && !store.battleHistory.some((e) => e && e.at && gameDayStr(new Date(e.at).getTime()) < gameDayShift(todayGd, -120));
         const saveOk = saveStore() === true;
@@ -13390,7 +13410,7 @@ app.whenReady().then(() => {
         store.serverSnapshots = null;
         const todayStr = gameDayStr();
         const dstr = (agoMs) => gameDayStr(Date.now() - agoMs);
-        const day = 86400000;
+        const day = DAY_MS;
         // Карьера — через buildCareer из сырого account/info.
         const info = { nickname: 'Me', statistics: { all: { battles: 29209, wins: 18095, damage_dealt: 53770000, damage_received: 33000000, xp: 22700000, shots: 100000, hits: 84000, survived_battles: 13150, frags: 30000, spotted: 33300 }, rating: { battles: 6893, wins: 4200, damage_dealt: 12000000, losses: 2693, mm_rating: 2345.5 } } };
         store.career = buildCareer(596244581, info);
@@ -16144,7 +16164,13 @@ app.whenReady().then(() => {
       powerMonitor.on('on-ac', () => { try { broadcast(); } catch (e) { noteSwallowedError(e);} });
       powerMonitor.on('resume', onPowerWake);
       powerMonitor.on('unlock-screen', onPowerWake);
+      let lastWakeAt = 0;
       function onPowerWake() {
+        // ПБК6-230: resume и unlock-screen приходят парой — один wake,
+        // иначе двойной refresh/broadcast и пачка таймеров после сна.
+        const wakeNow = Date.now();
+        if (wakeNow - lastWakeAt < 10000) return;
+        lastWakeAt = wakeNow;
         try { widgetRecovery.pendingPingAt = 0; widgetRecovery.misses = 0; } catch (e) { noteSwallowedError(e);}
         try { ensureWidgetVisible('resume'); } catch (e) { noteSwallowedError(e);} // монитор могли отключить во сне
         try { scheduleAutoRefresh(); } catch (e) { noteSwallowedError(e);} // пакет 6г: после сна дедлайн — полный интервал от пробуждения, не просроченный досонный
