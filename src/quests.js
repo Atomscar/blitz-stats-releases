@@ -6,14 +6,15 @@
 // Хранение прогресса — в store (см. WIRING): {questId: ISO-дата открытия}.
 
 function num(v) {
-  // Пакет 5б: счётчик не может быть отрицательным/NaN — невозможное
-  // значение из сырого store не должно давать прогресс квеста.
-  const n = Number(v);
-  return Number.isFinite(n) && n > 0 ? n : 0;
+  // ПСР229: строгий целый счётчик >= 0; строка/bool/дробь — 0 прогресса.
+  return typeof v === 'number' && Number.isInteger(v) && v >= 0 ? v : 0;
 }
 function pct(v) {
-  const n = Number(v);
-  return Number.isFinite(n) ? Math.min(100, Math.max(0, n)) : null;
+  // >100 — невозможное, не кламп-в-открытие.
+  return typeof v === 'number' && Number.isFinite(v) && v >= 0 && v <= 100 ? v : null;
+}
+function sessionList(d) {
+  return Array.isArray(d && d.sessionBattles) ? d.sessionBattles : [];
 }
 
 function careerAll(data) {
@@ -33,9 +34,9 @@ function careerAll(data) {
   );
   const survived =
     a.survived_battles != null
-      ? num(a.survived_battles)
-      : a.survival != null
-        ? Math.min(battles, Math.round((battles * pct(a.survival)) / 100))
+      ? Math.min(num(a.survived_battles), battles)
+      : pct(a.survival) != null
+        ? Math.round((battles * pct(a.survival)) / 100)
         : 0;
   return {
     battles: battles,
@@ -55,7 +56,7 @@ function winStreak(battles) {
   let best = 0,
     cur = 0;
   (battles || []).forEach((b) => {
-    if (b && b.win) {
+    if (b && b.win === true) {
       cur++;
       if (cur > best) best = cur;
     } else cur = 0;
@@ -114,7 +115,7 @@ const QUESTS = [
     progress: (d) => {
       let m = 0;
       (d.topTanks || d.perTank || []).forEach((t) => {
-        const v = num(t.battles);
+        const v = num(t && t.battles);
         if (v > m) m = v;
       });
       return m;
@@ -129,7 +130,7 @@ const QUESTS = [
     progress: (d) => {
       let m = 0;
       (d.topTanks || d.perTank || []).forEach((t) => {
-        const v = num(t.battles);
+        const v = num(t && t.battles);
         if (v > m) m = v;
       });
       return m;
@@ -144,7 +145,7 @@ const QUESTS = [
     progress: (d) => {
       let m = 0;
       (d.topTanks || d.perTank || []).forEach((t) => {
-        const v = num(t.battles);
+        const v = num(t && t.battles);
         if (v > m) m = v;
       });
       return m;
@@ -159,7 +160,7 @@ const QUESTS = [
     progress: (d) => {
       const a = careerAll(d);
       // Победы не могут превышать бои (битый store не даёт квест даром).
-      return Math.min(num(a.wins), num(a.battles) || num(a.wins));
+      return Math.min(num(a.wins), num(a.battles));
     },
   },
   {
@@ -168,7 +169,7 @@ const QUESTS = [
     title: 'Двойной марафон',
     desc: '50 боёв за одну сессию',
     target: 50,
-    progress: (d) => (d.sessionBattles || []).length,
+    progress: (d) => sessionList(d).length,
   },
   {
     id: 'battles-50000',
@@ -184,7 +185,7 @@ const QUESTS = [
     title: 'На подъёме',
     desc: 'Серия 5 побед подряд (в сессии)',
     target: 5,
-    progress: (d) => winStreak(d.sessionBattles),
+    progress: (d) => winStreak(sessionList(d)),
   },
   {
     id: 'streak-10',
@@ -192,7 +193,7 @@ const QUESTS = [
     title: 'Не остановить',
     desc: 'Серия 10 побед подряд (в сессии)',
     target: 10,
-    progress: (d) => winStreak(d.sessionBattles),
+    progress: (d) => winStreak(sessionList(d)),
   },
   {
     id: 'damage-5000',
@@ -204,7 +205,7 @@ const QUESTS = [
       Math.max(
         num(careerAll(d).max_damage),
         num(d.maxBattleDamage),
-        maxField(d.sessionBattles, 'damage'),
+        maxField(sessionList(d), 'damage'),
       ),
   },
   {
@@ -217,7 +218,7 @@ const QUESTS = [
       Math.max(
         num(careerAll(d).max_damage),
         num(d.maxBattleDamage),
-        maxField(d.sessionBattles, 'damage'),
+        maxField(sessionList(d), 'damage'),
       ),
   },
   {
@@ -226,7 +227,7 @@ const QUESTS = [
     title: 'Один против всех',
     desc: '7 фрагов за бой',
     target: 7,
-    progress: (d) => Math.max(num(careerAll(d).max_frags), maxField(d.sessionBattles, 'frags')),
+    progress: (d) => Math.max(num(careerAll(d).max_frags), maxField(sessionList(d), 'frags')),
   },
   {
     id: 'session-30',
@@ -234,7 +235,7 @@ const QUESTS = [
     title: 'Марафон',
     desc: '30 боёв за одну сессию',
     target: 30,
-    progress: (d) => (d.sessionBattles || []).length,
+    progress: (d) => sessionList(d).length,
   },
   {
     id: 'survival-60',
@@ -282,8 +283,8 @@ function recordedAt(unlocked, id) {
   // Валидная ISO-дата — дата получения. Всё остальное truthy (метка
   // baseline или битая запись из store) — достижение получено, но дата
   // неизвестна: не отзываем и дату не выдумываем.
-  const at =
-    typeof v === 'string' && v !== BASELINE_MARK && Number.isFinite(Date.parse(v)) ? v : null;
+  const ts = typeof v === 'string' && v !== BASELINE_MARK ? Date.parse(v) : NaN;
+  const at = Number.isFinite(ts) && ts <= Date.now() ? v : null;
   return { recorded: true, at: at, baseline: !at };
 }
 

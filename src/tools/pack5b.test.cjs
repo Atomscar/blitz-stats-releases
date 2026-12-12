@@ -259,9 +259,8 @@ test('санитизация источников: quests/farm/trend кламп�
     [{ tank_id: 1, battles: 100, xp: -5000, wins: 250, damage_dealt: -100 }],
     20,
   );
-  assert.equal(farm[0].xpPerBattle, 0);
-  assert.equal(farm[0].winrate, 100);
-  assert.equal(farm[0].avgDamage, 0);
+  // ПКФ229: отрицательный xp — не данные, строка не ранжируется как 0.
+  assert.equal(farm.length, 0);
   const deltas = Trend.snapshotDeltas([
     { date: '2026-12-10', regularBattles: 100, wins: 50, damageDealt: 100000 },
     { date: '2026-12-11', regularBattles: 110, wins: 90, damageDealt: 50000 },

@@ -4789,7 +4789,7 @@ function guardCareer(career) {
   try {
     if (!career || typeof career !== 'object') return career;
     const myId = store.account ? String(store.account.account_id) : null;
-    const own = (o, id) => (o && (!id || String(id) === myId) ? o : null); // ПМ п.2: чужие prev/server не сливаются в пол
+    const own = (o, id) => (o && id != null && myId != null && String(id) === myId ? Object.assign({}, o, { accountId: id }) : null); // ПКФ229: неизвестный владелец != свой
     const r = CareerFloor.applyCareerFloor(career, {
       prev: own(store.career, store.career && store.career.accountId),
       floor: store.careerFloor || null,

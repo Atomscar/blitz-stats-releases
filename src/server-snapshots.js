@@ -82,13 +82,14 @@
   // публикует, поэтому totalBattles из API всегда меньше настоящего;
   // серверный снимок — единственный источник tournamentBattles.
   // Мусор (отрицательные, wins > regular) — null целиком.
-  function cleanCareer(c) {
+  function cleanCareer(c, accountId) {
     if (!isObj(c)) return null;
     var regular = nonNeg(c.regularBattles);
     if (regular == null) return null;
     var wins = nonNeg(c.wins);
     if (wins != null && wins > regular) return null;
     return {
+      accountId: accountId != null ? accountId : c.accountId != null ? c.accountId : null,
       date: (typeof c.date === 'string' && DATE_RE.test(c.date)) ? c.date : null,
       totalBattles: nonNeg(c.totalBattles),
       regularBattles: regular,
@@ -144,7 +145,7 @@
       nickname: (typeof data.nickname === 'string' ? data.nickname : null),
       updatedAt: (typeof data.updated_at === 'string' ? data.updated_at : (typeof data.updatedAt === 'string' ? data.updatedAt : null)),
       snapshots: out,
-      career: cleanCareer(data.career)
+      career: cleanCareer(data.career, accountId)
     };
   }
 

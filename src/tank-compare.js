@@ -9,7 +9,6 @@
 // среднего игрока; за бой = значение / mu.b). Статистика игрока —
 // из tanks/stats (battles/wins/damage_dealt/survived_battles).
 // Атрибуция: «ТТХ: базовые значения из файлов игры; средние: эталонные значения».
-'use strict';
 
 const ATTRIBUTION =
   'ТТХ: базовые значения из файлов игры (без экипажа и оборудования). Средние по серверу: эталонные значения.';
@@ -58,12 +57,8 @@ const SPEC_FIELDS = [
     better: 'high',
     format: armorRu,
     source: 'profiles',
-    pick: function (p) {
-      return (p && p.armorHull) || null;
-    },
-    num: function (v) {
-      return v && v.front != null ? Number(v.front) : null;
-    },
+    pick: (p) => (p && p.armorHull) || null,
+    num: (v) => (v && v.front != null ? Number(v.front) : null),
   },
   {
     key: 'armorTurret',
@@ -73,12 +68,8 @@ const SPEC_FIELDS = [
     better: 'high',
     format: armorRu,
     source: 'profiles',
-    pick: function (p) {
-      return (p && p.armorTurret) || null;
-    },
-    num: function (v) {
-      return v && v.front != null ? Number(v.front) : null;
-    },
+    pick: (p) => (p && p.armorTurret) || null,
+    num: (v) => (v && v.front != null ? Number(v.front) : null),
   },
   {
     key: 'gunDepression',
@@ -88,17 +79,14 @@ const SPEC_FIELDS = [
     better: 'low',
     format: gunDepressionRu,
     source: 'profiles',
-    pick: function (p) {
-      return p
+    pick: (p) =>
+      p
         ? {
             depression: p.depression != null ? p.depression : null,
             elevation: p.elevation != null ? p.elevation : null,
           }
-        : null;
-    },
-    num: function (v) {
-      return v && v.depression != null ? -Math.abs(Number(v.depression)) : null;
-    },
+        : null,
+    num: (v) => (v && v.depression != null ? -Math.abs(Number(v.depression)) : null),
   },
   // 2.2.7: маскировка (idx 16): НЕ из WG API (он коэффициент не публикует)
   // и НЕ из tank-specs.js — из assets/offline/data/camo.json (742 танка,
@@ -131,33 +119,45 @@ function blitzkitAverage(averages, tankId) {
   if (!data) return null;
   const e = data[String(tankId)] || data[Number(tankId)];
   const mu = e && e.mu;
-  if (!mu || !num(mu.b)) return null;
+  const b = num(mu && mu.b);
+  if (!mu || !b) return null;
+  // ПСР229: битый тип счётчика — вся строка null; отсутствующий
+  // числитель — null; wins>battles — null, не 150%.
+  for (const k of ['d', 'w', 's', 'f', 'x']) {
+    if (mu[k] != null && num(mu[k]) == null) return null;
+  }
+  const w = num(mu.w);
   return {
-    avgDamage: Math.round(num(mu.d) / num(mu.b)),
-    winrate: +((100 * num(mu.w)) / num(mu.b)).toFixed(1),
-    avgFrags: +(num(mu.f) / num(mu.b)).toFixed(2),
-    avgXp: Math.round(num(mu.x) / num(mu.b)),
-    battles: Math.round(num(mu.b)),
+    avgDamage: num(mu.d) == null ? null : Math.round(num(mu.d) / b),
+    winrate: w == null || w > b ? null : +((100 * w) / b).toFixed(1),
+    avgFrags: num(mu.f) == null ? null : +(num(mu.f) / b).toFixed(2),
+    avgXp: num(mu.x) == null ? null : Math.round(num(mu.x) / b),
+    battles: b,
   };
 }
 
 function num(v) {
-  const n = Number(v);
-  return Number.isFinite(n) && n > 0 ? n : 0;
+  // ПСР229: строгий целый счётчик >= 0; строка/bool/дробь — null.
+  return typeof v === 'number' && Number.isInteger(v) && v >= 0 ? v : null;
+}
+function specNum(v) {
+  return typeof v === 'number' && Number.isFinite(v) && v >= 0 ? v : null;
 }
 
 function playerStatsRow(stats) {
-  if (!stats || !(num(stats.battles) > 0)) return null;
-  const battles = num(stats.battles);
-  // 2.2.8 (П1, №14): победы/выживание клампятся боями — битые данные не
-  // дают винрейт 120% в сравнении; опыт за бой — из того же tanks/stats.
-  const wins = Math.min(Math.max(0, num(stats.wins)), battles);
-  const survived = Math.min(Math.max(0, num(stats.survived_battles)), battles);
+  const battles = num(stats && stats.battles);
+  if (!battles) return null;
+  // ПСР229: отсутствующий числитель — null; wins>battles клампится
+  // к 100 (сохранённое поведение), битый тип — null.
+  const wins = num(stats.wins);
+  const survived = num(stats.survived_battles);
+  const dmg = num(stats.damage_dealt);
+  const xp = num(stats.xp);
   return {
-    avgDamage: Math.round(Math.max(0, num(stats.damage_dealt)) / battles),
-    winrate: +((100 * wins) / battles).toFixed(1),
-    survival: +((100 * survived) / battles).toFixed(1),
-    avgXp: stats.xp != null ? Math.round(Math.max(0, num(stats.xp)) / battles) : null,
+    avgDamage: dmg == null ? null : Math.round(dmg / battles),
+    winrate: wins == null ? null : +((100 * Math.min(wins, battles)) / battles).toFixed(1),
+    survival: survived == null ? null : +((100 * Math.min(survived, battles)) / battles).toFixed(1),
+    avgXp: xp == null ? null : Math.round(xp / battles),
     battles: battles,
   };
 }
@@ -165,10 +165,10 @@ function playerStatsRow(stats) {
 // 2.2.7 (баг 7): у типа орудия нет «лучше/хуже» — better: null, и
 // betterOf с better=null возвращает null, а не «a > b».
 function gunTypeRu(v) {
-  if (v == null) return null;
+  if (v === 0) return 'Обычное';
   if (v === 1) return 'Барабан';
   if (v === 2) return 'Дозарядка';
-  return 'Обычное';
+  return null;
 }
 function tankTypeRu(v) {
   if (v == null) return null;
@@ -192,9 +192,9 @@ function camoOf(camo, tankId) {
 // «—» (null). Частичные данные — «—» на месте отсутствующего.
 function camoRu(v) {
   if (!v || !Array.isArray(v)) return null;
-  const f = (x) =>
-    x == null || !Number.isFinite(Number(x)) ? '—' : (Math.round(Number(x) * 10) / 10).toFixed(1);
-  if (v[0] == null && v[1] == null && v[2] == null) return null;
+  const ok = (x) => typeof x === 'number' && Number.isFinite(x) && x >= 0 && x <= 100;
+  if (!ok(v[0])) return null;
+  const f = (x) => (ok(x) ? (Math.round(x * 10) / 10).toFixed(1) : '—');
   return f(v[0]) + ' / ' + f(v[1]) + ' / ' + f(v[2]);
 }
 function tankClassRu(v) {
@@ -207,20 +207,26 @@ function tankClassRu(v) {
 }
 function armorRu(v) {
   if (!v) return null;
-  const f = v.front,
-    s = v.side,
-    r = v.rear;
-  if (f == null && s == null && r == null) return null;
-  const c = (x) => (x == null ? '—' : Math.round(x));
-  return c(f) + ' / ' + c(s) + ' / ' + c(r) + ' мм';
+  const ok = (x) => typeof x === 'number' && Number.isFinite(x) && x >= 0;
+  if (!ok(v.front) && !ok(v.side) && !ok(v.rear)) return null;
+  const c = (x) => (ok(x) ? Math.round(x) : '—');
+  return c(v.front) + ' / ' + c(v.side) + ' / ' + c(v.rear) + ' мм';
 }
 function gunDepressionRu(v) {
   if (!v) return null;
-  const d = v.depression,
-    e = v.elevation;
+  // ПСР229: depression <= 0, elevation >= 0; знак не переворачиваем.
+  const d =
+    typeof v.depression === 'number' && Number.isFinite(v.depression) && v.depression <= 0
+      ? v.depression
+      : null;
+  const e =
+    typeof v.elevation === 'number' && Number.isFinite(v.elevation) && v.elevation >= 0
+      ? v.elevation
+      : null;
   if (d == null && e == null) return null;
+  if (v.depression != null && d == null) return null;
   const ds = d == null ? '—' : '−' + Math.abs(Math.round(d)) + '°';
-  const es = e == null ? '—' : '+' + Math.abs(Math.round(e)) + '°';
+  const es = e == null ? '—' : '+' + Math.round(e) + '°';
   return ds + ' / ' + es;
 }
 function betterOf(a, b, better) {
@@ -244,7 +250,7 @@ function compareTanks(aId, bId, opts) {
   const rows = [];
   const profA = (opts.profiles && opts.profiles.a) || null;
   const profB = (opts.profiles && opts.profiles.b) || null;
-  SPEC_FIELDS.forEach(function (f) {
+  SPEC_FIELDS.forEach((f) => {
     const a0 =
       f.source === 'classes'
         ? classOf(opts.classes, aId)
@@ -269,8 +275,8 @@ function compareTanks(aId, bId, opts) {
             : specB
               ? specB[f.idx]
               : null;
-    const a = f.format ? f.format(a0) : a0;
-    const b = f.format ? f.format(b0) : b0;
+    const a = f.format ? f.format(a0) : specNum(a0);
+    const b = f.format ? f.format(b0) : specNum(b0);
     rows.push({
       group: 'ТТХ',
       key: f.key,
@@ -278,7 +284,29 @@ function compareTanks(aId, bId, opts) {
       unit: f.unit,
       a: a,
       b: b,
-      better: f.num ? betterOf(f.num(a0), f.num(b0), f.better) : betterOf(a, b, f.better),
+      better: f.num
+        ? betterOf(
+            f.key === 'camo'
+              ? camoRu(a0) == null
+                ? null
+                : f.num(a0)
+              : f.key === 'gunDepression'
+                ? gunDepressionRu(a0) == null
+                  ? null
+                  : f.num(a0)
+                : specNum(f.num(a0)),
+            f.key === 'camo'
+              ? camoRu(b0) == null
+                ? null
+                : f.num(b0)
+              : f.key === 'gunDepression'
+                ? gunDepressionRu(b0) == null
+                  ? null
+                  : f.num(b0)
+                : specNum(f.num(b0)),
+            f.better,
+          )
+        : betterOf(a, b, f.better),
     });
   });
   const psA = playerStatsRow(opts.statsA),
@@ -289,47 +317,37 @@ function compareTanks(aId, bId, opts) {
       label: 'Мой средний урон',
       unit: '',
       better: 'high',
-      get: function (p) {
-        return p && p.avgDamage;
-      },
+      get: (p) => p && p.avgDamage,
     },
     {
       key: 'myWinrate',
       label: 'Мой винрейт',
       unit: '%',
       better: 'high',
-      get: function (p) {
-        return p && p.winrate;
-      },
+      get: (p) => p && p.winrate,
     },
     {
       key: 'mySurvival',
       label: 'Моя выживаемость',
       unit: '%',
       better: 'high',
-      get: function (p) {
-        return p && p.survival;
-      },
+      get: (p) => p && p.survival,
     },
     {
       key: 'myAvgXp',
       label: 'Мой опыт за бой',
       unit: '',
       better: 'high',
-      get: function (p) {
-        return p && p.avgXp;
-      },
+      get: (p) => p && p.avgXp,
     },
     {
       key: 'myBattles',
       label: 'Моих боёв',
       unit: '',
       better: 'high',
-      get: function (p) {
-        return p && p.battles;
-      },
+      get: (p) => p && p.battles,
     },
-  ].forEach(function (f) {
+  ].forEach((f) => {
     const a = f.get(psA),
       b = f.get(psB);
     rows.push({
@@ -350,20 +368,16 @@ function compareTanks(aId, bId, opts) {
       label: 'Средний урон (сервер)',
       unit: '',
       better: 'high',
-      get: function (p) {
-        return p && p.avgDamage;
-      },
+      get: (p) => p && p.avgDamage,
     },
     {
       key: 'srvWinrate',
       label: 'Винрейт (сервер)',
       unit: '%',
       better: 'high',
-      get: function (p) {
-        return p && p.winrate;
-      },
+      get: (p) => p && p.winrate,
     },
-  ].forEach(function (f) {
+  ].forEach((f) => {
     const a = f.get(avA),
       b = f.get(avB);
     rows.push({
@@ -387,7 +401,7 @@ function compareTanks(aId, bId, opts) {
 // Сравнение до 8 танков по базовым ТТХ (ПКОН3); best — индексы лучших.
 function compareMany(ids, opts) {
   opts = opts || {};
-  const list = (Array.isArray(ids) ? ids : []).slice(0, 8);
+  const list = [...new Set(Array.isArray(ids) ? ids : [])].slice(0, 8);
   const tanks = list.map((id) => ({
     id,
     name: (opts.names && (opts.names[String(id)] || opts.names[Number(id)])) || 'Танк ' + id,
@@ -395,10 +409,10 @@ function compareMany(ids, opts) {
   }));
   const rows = SPEC_FIELDS.filter((f) => !f.source).map((f) => {
     const raw = tanks.map((t) => (t.spec ? t.spec[f.idx] : null));
-    const values = raw.map((v) => (f.format ? f.format(v) : v));
+    const values = raw.map((v) => (f.format ? f.format(v) : specNum(v)));
     let best = [];
     if (f.better) {
-      const nums = raw.map((v) => (v == null || typeof v === 'boolean' ? null : Number(v)));
+      const nums = raw.map((v) => specNum(v));
       const known = nums.filter((v) => v != null && Number.isFinite(v));
       if (known.length) {
         const target = f.better === 'low' ? Math.min(...known) : Math.max(...known);

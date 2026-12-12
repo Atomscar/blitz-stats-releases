@@ -11,49 +11,53 @@
 // battle_results.dat содержит credits за конкретный бой (уже парсится
 // replay-parser.js). Если реплеи включены — фарм по кредитам считается
 // из них, а не из API. Этот модуль считает только API-часть (опыт).
-'use strict';
 
 function num(v) {
-  // Пакет 5б: отрицательный/NaN счётчик — не данные, а мусор store.
-  const n = Number(v);
-  return Number.isFinite(n) && n > 0 ? n : 0;
+  // ПКФ229: строгий целый счётчик >= 0; строка/bool/дробь/null — null.
+  return typeof v === 'number' && Number.isInteger(v) && v >= 0 ? v : null;
 }
 
 // Средний опыт за бой по одному танку (tanks/stats.all: {battles, xp}).
 function xpPerBattle(tankStats) {
   const b = num(tankStats && tankStats.battles);
-  if (b <= 0) return null;
-  return Math.round(num(tankStats.xp) / b);
+  const xp = num(tankStats && tankStats.xp);
+  if (!b || xp == null) return null;
+  return Math.round(xp / b);
 }
 
 // Ранжирование танков по фарму опыта. perTank: [{tank_id, battles, xp, wins, damage_dealt}].
 // minBattles — отсечь танки с 1–2 боями (шум). Возвращает сортированный список.
 function rankFarmTanks(perTank, minBattles) {
-  minBattles = Number(minBattles) || 20;
+  minBattles =
+    typeof minBattles === 'number' && Number.isInteger(minBattles) && minBattles >= 0
+      ? minBattles
+      : 20;
   const rows = [];
-  (perTank || []).forEach(function (t) {
-    // buyer-audit229: без валидного id строка дала бы «Танк undefined» в UI.
+  const seen = new Set();
+  (Array.isArray(perTank) ? perTank : []).forEach((t) => {
     const tankId = t && (t.tank_id != null ? t.tank_id : t.tankId);
-    if (!Number.isFinite(Number(tankId)) || Number(tankId) <= 0) return;
+    if (typeof tankId !== 'number' || !Number.isInteger(tankId) || tankId <= 0) return;
+    if (seen.has(tankId)) return;
+    seen.add(tankId);
     const b = num(t.battles);
-    if (b < minBattles) return;
+    if (b == null || b < minBattles || b === 0) return;
     const xp = xpPerBattle(t);
     if (xp == null) return;
+    const dmg = num(t.damage_dealt);
+    const wins = num(t.wins);
     rows.push({
-      tankId: Number(tankId),
+      tankId: tankId,
       tankName:
         typeof (t.tankName || t.name) === 'string' && (t.tankName || t.name).trim()
           ? (t.tankName || t.name).trim()
           : null,
       battles: b,
       xpPerBattle: xp,
-      avgDamage: Math.round(num(t.damage_dealt) / b),
-      winrate: b ? +((100 * Math.min(num(t.wins), b)) / b).toFixed(1) : null,
+      avgDamage: dmg == null ? null : Math.round(dmg / b),
+      winrate: wins == null || wins > b ? null : +((100 * wins) / b).toFixed(1),
     });
   });
-  rows.sort(function (a, b) {
-    return b.xpPerBattle - a.xpPerBattle;
-  });
+  rows.sort((a, b) => b.xpPerBattle - a.xpPerBattle);
   return rows;
 }
 
