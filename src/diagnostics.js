@@ -53,6 +53,10 @@ const CHECK_DEFS = [
   { id: 'data', title: 'Правильность цифр' },
   { id: 'anomalies', title: 'Аномалии в статистике' },
   { id: 'wg-fields', title: 'Поля ответов игрового API' },
+  // ПJ-ЗДОР230: словарь диагностики и лестницы самовосстановления один —
+  // ai/store реально эмитит диагностика, ветки aiDead/storeBroken живы.
+  { id: 'ai', title: 'ИИ-анализ' },
+  { id: 'store', title: 'Файл настроек и данных' },
 ];
 
 // ---------- Чистка секретов ----------
@@ -67,7 +71,9 @@ const SECRET_NAME_SRC =
   '[A-Za-z0-9_-]*(?:api[-_]?key|access[-_]?token|auth[-_]?token|token|secret|password|passwd|cookie|session|jwt|credential|private[-_]?key)[A-Za-z0-9_-]*' +
   '|application_id|apiKey|aiKey|geminiKey|licenseKey|analyticsKey|discordClientId';
 const SECRET_VALUE_RE = new RegExp(
-  '["\']?(' + SECRET_NAME_SRC + ')["\']?\\s*[:=]\\s*("[^"]*"|\'[^\']*\'|[^\\s"\',;&]+)',
+  '["\']?(' +
+    SECRET_NAME_SRC +
+    ')["\']?\\s*[:=]\\s*(?!\\[скрыто)("[^"]*"|\'[^\']*\'|[^\\s"\',;&]+)',
   'gi',
 );
 const SECRET_ENCODED_RE = /(token|secret|password|api[-_]?key|access[-_]?token)%3D[^\s&]+/gi;
@@ -93,6 +99,11 @@ const BARE_SECRET_RES = [
 const WIN_USER_RE = /([\\/]Users[\\/])[^\\/\r\n"']+/g;
 const HOME_USER_RE = /(\/home\/)[^/\r\n"':]+/g;
 const SECRET_KEY_NAME_RE = new RegExp('^(?:' + SECRET_NAME_SRC + ')$', 'i');
+// ПСЕКР230: голые key/auth в query и serial/machineId/hwid в объектах.
+const BARE_QUERY_SECRET_RE = /([?&](?:key|auth|api[-_]?key|access[-_]?token)=)[^&\s"']+/gi;
+const BARE_NAME_SECRET_RE = /\b(key|auth)\s*[:=]\s*(?!\[скрыто)("[^"]*"|'[^']*'|[^\s"',;&]+)/gi;
+const DEVICE_KEY_NAME_RE =
+  /^(?:serial|serialNum|serialNumber|machineId|machine_id|hwid|hwidHash|uuid|boardSerial|diskSerial)$/i;
 
 function scrubText(text, liveSecrets) {
   let out = String(text == null ? '' : text);
@@ -115,7 +126,9 @@ function scrubText(text, liveSecrets) {
     /* чистка не должна ронять запись */
   }
   out = out.replace(HEADER_SECRET_RE, '$1: [скрыто]');
+  out = out.replace(BARE_QUERY_SECRET_RE, '$1[скрыто]');
   out = out.replace(SECRET_VALUE_RE, '$1=[скрыто]');
+  out = out.replace(BARE_NAME_SECRET_RE, '$1=[скрыто]');
   out = out.replace(SECRET_ENCODED_RE, '$1%3D[скрыто]');
   out = out.replace(BEARER_RE, '$1[скрыто]');
   out = out.replace(/(Basic\s+)[A-Za-z0-9+/=]+/g, '$1[скрыто]');
@@ -142,7 +155,17 @@ function scrubObject(value, liveSecrets, depth) {
   if (value && typeof value === 'object') {
     const out = {};
     for (const [k, v] of Object.entries(value)) {
-      out[k] = SECRET_KEY_NAME_RE.test(k) ? '[скрыто]' : scrubObject(v, liveSecrets, d + 1);
+      // ПСЕКР230: секрет в самом имени ключа тоже скрывается.
+      const keyIsSecret =
+        SECRET_KEY_NAME_RE.test(k) ||
+        DEVICE_KEY_NAME_RE.test(k) ||
+        /(?:secret|token|password|passwd|credential)/i.test(k) ||
+        scrubText(k, liveSecrets) !== k;
+      const keyNameIsValue =
+        scrubText(k, liveSecrets) !== k ||
+        (/^[A-Za-z0-9_-]{12,}$/.test(k) && /\d/.test(k) && /(?:secret|token|password)/i.test(k));
+      const safeKey = keyNameIsValue ? '[скрыто]' : k;
+      out[safeKey] = keyIsSecret ? '[скрыто]' : scrubObject(v, liveSecrets, d + 1);
     }
     return out;
   }
@@ -224,6 +247,8 @@ function worstStatus(checks) {
   const list = Array.isArray(checks) ? checks : [];
   if (list.some((c) => c && c.status === 'fail')) return 'fail';
   if (list.some((c) => c && c.status === 'warn')) return 'warn';
+  // ПОЧЕР230: неизвестный/битый статус рядом с ok — не ok.
+  if (list.some((c) => !c || !isValidStatus(c.status))) return 'unknown';
   if (list.some((c) => c && c.status === 'ok')) return 'ok';
   return 'unknown';
 }
@@ -797,6 +822,35 @@ async function runDiagnostics(deps) {
     );
   }
 
+  // 14. ИИ: выключен — skip (локальный разбор работает); последняя
+  // ошибка внешнего ИИ — warn, не fail: лестница ai-local-fallback
+  // нужна, когда ИИ мёртв целиком (deps.aiState решает по факту).
+  try {
+    if (typeof d.aiState !== 'function') {
+      push('ai', 'skip', 'Состояние ИИ неизвестно.');
+    } else {
+      const r = d.aiState();
+      if (!r || typeof r !== 'object') push('ai', 'skip', 'Состояние ИИ неизвестно.');
+      else push('ai', r.status, r.detail || '');
+    }
+  } catch (e) {
+    push('ai', 'fail', 'Проверка не выполнилась: ' + (e && e.message ? e.message : 'ошибка'));
+  }
+
+  // 15. Store: форма файла настроек/данных (settings — объект, схема —
+  // целое число). Битый store — fail: лестница store-restore-backup.
+  try {
+    if (typeof d.storeState !== 'function') {
+      push('store', 'skip', 'Состояние файла данных неизвестно.');
+    } else {
+      const r = d.storeState();
+      if (!r || typeof r !== 'object') push('store', 'skip', 'Состояние файла данных неизвестно.');
+      else push('store', r.status, r.detail || '');
+    }
+  } catch (e) {
+    push('store', 'fail', 'Проверка не выполнилась: ' + (e && e.message ? e.message : 'ошибка'));
+  }
+
   return { ranAt, checks, worst: worstStatus(checks) };
 }
 
@@ -821,6 +875,47 @@ async function checkKey(d) {
 function validateReport(report) {
   const problems = [];
   const r = report || {};
+  // ПСЕКР230: строгая схема — лишние поля (с секретами) запрещены.
+  const allowedTop = [
+    'kind',
+    'app',
+    'version',
+    'platform',
+    'arch',
+    'installId',
+    'sentAt',
+    'diagnostics',
+    'counters',
+    'error',
+    'logTail',
+    'masteryDiag',
+  ];
+  for (const k of Object.keys(r)) {
+    if (!allowedTop.includes(k)) problems.push('extra:' + k);
+  }
+  if (r.error && typeof r.error === 'object') {
+    for (const k of Object.keys(r.error)) {
+      if (!['name', 'message', 'stack'].includes(k)) problems.push('extra:error.' + k);
+    }
+  }
+  if (Array.isArray(r.diagnostics)) {
+    for (const c of r.diagnostics) {
+      if (c && typeof c === 'object') {
+        for (const k of Object.keys(c)) {
+          if (!['id', 'title', 'status', 'detail', 'checkedAt'].includes(k)) {
+            problems.push('extra:diagnostics.' + k);
+          }
+        }
+      }
+    }
+  }
+  if (r.counters && typeof r.counters === 'object' && !Array.isArray(r.counters)) {
+    for (const k of Object.keys(r.counters)) {
+      if (!['battlesSeen', 'refreshes', 'errors', 'uptimeSec'].includes(k)) {
+        problems.push('extra:counters.' + k);
+      }
+    }
+  }
   if (r.kind !== 'error' && r.kind !== 'work') problems.push('kind');
   if (r.app !== 'blitz-stats') problems.push('app');
   if (typeof r.version !== 'string' || !r.version) problems.push('version');
@@ -871,19 +966,20 @@ function buildReport(opts) {
   const liveSecrets = Array.isArray(o.liveSecrets) ? o.liveSecrets : [];
   const scrub = (t) => scrubText(t, liveSecrets);
   const diagnostics = (Array.isArray(o.diagnostics) ? o.diagnostics : []).slice(0, 50).map((c) => ({
-    id: String((c && c.id) || ''),
+    id: scrub((c && c.id) || '').slice(0, 64),
     title: scrub((c && c.title) || '').slice(0, 200),
     status: isValidStatus(c && c.status) ? c.status : 'fail',
     detail: scrub((c && c.detail) || '').slice(0, 1000),
-    checkedAt: String((c && c.checkedAt) || ''),
+    checkedAt: scrub((c && c.checkedAt) || '').slice(0, 64),
   }));
   const report = {
     kind: o.kind === 'work' ? 'work' : 'error',
     app: 'blitz-stats',
-    version: String(o.version || ''),
-    platform: String(o.platform || ''),
-    arch: String(o.arch || ''),
-    installId: String(o.installId || ''),
+    // ПСЕКР230: чистятся ВСЕ поля, не только error/detail.
+    version: scrub(o.version || '').slice(0, 64),
+    platform: scrub(o.platform || '').slice(0, 64),
+    arch: scrub(o.arch || '').slice(0, 64),
+    installId: /^[0-9a-f]{64}$/.test(String(o.installId || '')) ? String(o.installId) : '',
     sentAt: new Date().toISOString(),
     diagnostics,
     counters: {
@@ -1037,7 +1133,13 @@ class ErrorReportDeduper {
         suppressedTotal: this.suppressedTotal,
       };
     }
-    if (!o.fatal && this.sentAt.length >= this.maxPerHour) {
+    // ПОЧЕР230: откаченный отчёт резервирует свой слот капа до повтора —
+    // чужая ошибка его место не занимает.
+    let reserved = 0;
+    for (const [fp, e] of this.entries) {
+      if (fp !== fingerprint && e.rollbackPending) reserved += 1;
+    }
+    if (!o.fatal && this.sentAt.length + reserved >= this.maxPerHour) {
       this.suppressedTotal += 1;
       return {
         send: false,
@@ -1050,6 +1152,8 @@ class ErrorReportDeduper {
     const repeats = entry.unreported - 1;
     entry.unreported = 0;
     entry.lastSentAt = nowMs;
+    entry.sentSlot = nowMs;
+    entry.rollbackPending = false;
     this.sentAt.push(nowMs);
     return {
       send: true,
@@ -1066,8 +1170,14 @@ class ErrorReportDeduper {
     if (entry) {
       entry.lastSentAt = null;
       entry.unreported += 1;
+      entry.rollbackPending = true;
+      // ПОЧЕР230: снимаем СВОЙ слот капа, а не последний чужой.
+      if (entry.sentSlot != null) {
+        const idx = this.sentAt.indexOf(entry.sentSlot);
+        if (idx !== -1) this.sentAt.splice(idx, 1);
+        entry.sentSlot = null;
+      }
     }
-    if (this.sentAt.length) this.sentAt.pop();
   }
   stats() {
     const nowMs = this.now();
@@ -1203,6 +1313,7 @@ class ReportQueue {
     this.onCorrupt = typeof o.onCorrupt === 'function' ? o.onCorrupt : null;
     this.items = [];
     this.loaded = false;
+    this._generation = 0;
   }
   load() {
     if (this.loaded) return this.items;
@@ -1282,6 +1393,8 @@ class ReportQueue {
     return this.saveSync();
   }
   clear() {
+    // ПОЧЕР230: поколение — flush, идущий параллельно, очищенное не вернёт.
+    this._generation += 1;
     this.items = [];
     this.loaded = true;
     return this.saveSync();
@@ -1321,8 +1434,10 @@ class ReportQueue {
     let retryAfterMs = 0;
     const kept = [];
     let stopped = false;
+    const generation = this._generation;
     const snapshot = [...this.items];
     for (const item of snapshot) {
+      if (this._generation !== generation) break; // clear во время flush
       if (stopped) {
         kept.push(item);
         continue;
@@ -1352,8 +1467,13 @@ class ReportQueue {
       stopped = true;
     }
     // Добавленное во время flush не теряется при замене списка.
+    // ПОЧЕР230: после clear() во время flush kept не воскресает —
+    // остаются только добавленные после очистки.
     const added = this.items.filter((x) => !snapshot.includes(x));
-    this.items = [...kept, ...added].slice(-this.max);
+    this.items =
+      this._generation !== generation
+        ? added.slice(-this.max)
+        : [...kept, ...added].slice(-this.max);
     this.saveSync();
     return { sent, kept: this.items.length, dropped, failed, lastStatus, retryAfterMs };
   }

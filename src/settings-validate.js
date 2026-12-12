@@ -10,6 +10,41 @@
 const REGIONS = ['eu', 'na', 'asia'];
 const NICKNAME_MAX = 64;
 
+// ПСЕС230: невидимые/подделывающие отображение символы — управляющие,
+// bidi-override/isolate (U+202A–202E, U+2066–206F, U+061C), zero-width
+// и format (U+200B–200F, U+2060–2064, U+FEFF, U+00AD, U+180E). Ник с
+// U+202E визуально подделывается; в коротком тексте \n/\r инжектят
+// строки в логи/конфиги. Такой ввод — мусор (null), прежнее значение
+// вызывающий сохраняет.
+function hasForbiddenChar(text) {
+  for (let i = 0; i < text.length; i += 1) {
+    const code = text.charCodeAt(i);
+    if (
+      code < 0x20 ||
+      (code >= 0x7f && code <= 0x9f) ||
+      code === 0x00ad ||
+      code === 0x061c ||
+      code === 0x180e ||
+      (code >= 0x200b && code <= 0x200f) ||
+      (code >= 0x202a && code <= 0x202e) ||
+      (code >= 0x2060 && code <= 0x2064) ||
+      (code >= 0x2066 && code <= 0x206f) ||
+      code === 0xfeff
+    ) {
+      return true;
+    }
+    // Непарный суррогат — битая строка, не текст.
+    if (code >= 0xd800 && code <= 0xdbff) {
+      const next = text.charCodeAt(i + 1);
+      if (!(next >= 0xdc00 && next <= 0xdfff)) return true;
+      i += 1;
+    } else if (code >= 0xdc00 && code <= 0xdfff) {
+      return true;
+    }
+  }
+  return false;
+}
+
 // Никнейм игрока: строка, без управляющих символов, разумной длины.
 // Charset не ограничиваем: валидные ники Wargaming не ломаем, а поиск
 // по части ника из UI тоже проходит. Пустая строка — null (прежнее
@@ -18,11 +53,7 @@ function validateNickname(value) {
   if (typeof value !== 'string') return null;
   const trimmed = value.trim();
   if (!trimmed || trimmed.length > NICKNAME_MAX) return null;
-  // Управляющие символы (включая \n/\t внутри) — мусор, не ник.
-  for (let i = 0; i < trimmed.length; i += 1) {
-    const code = trimmed.charCodeAt(i);
-    if (code < 0x20 || code === 0x7f) return null;
-  }
+  if (hasForbiddenChar(trimmed)) return null;
   return trimmed;
 }
 
@@ -40,8 +71,14 @@ function validateRegion(value) {
 // null, вызывающий сохраняет прежнее значение.
 function validateShortText(value, maxLength) {
   if (typeof value !== 'string') return null;
+  const trimmed = value.trim();
+  if (hasForbiddenChar(trimmed)) return null;
   const max = Number.isInteger(maxLength) && maxLength > 0 ? maxLength : 128;
-  return value.trim().slice(0, max);
+  let out = trimmed.slice(0, max);
+  // ПСЕС230: обрезка не режет суррогатную пару пополам.
+  const last = out.charCodeAt(out.length - 1);
+  if (last >= 0xd800 && last <= 0xdbff) out = out.slice(0, -1);
+  return out;
 }
 
 module.exports = {
