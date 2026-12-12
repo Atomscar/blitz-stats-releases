@@ -1,0 +1,7 @@
+# SonarQube Cloud Free (п.83) — скелет. Блокер: аккаунт/организация
+# владельца и проверка приватного репозитория на free-плане.
+sonar.projectKey=blitz-stats
+sonar.organization=<заполнит владелец>
+sonar.sources=src
+sonar.exclusions=src/node_modules/**,src/renderer/*.min.js
+sonar.javascript.lcov.reportPaths=

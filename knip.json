@@ -1,5 +1,29 @@
 {
   "$schema": "https://knip.dev/schema.json",
-  "entry": ["main.js", "preload.js", "server-snapshots.js", "tools/*.js"],
-  "project": ["main.js", "preload.js", "server-snapshots.js", "tools/*.js"]
+  "workspaces": {
+    ".": {
+      "entry": ["tools/**/*.js"],
+      "project": ["tools/**/*.js"],
+      "ignoreDependencies": ["@playwright/test"],
+      "ignoreBinaries": ["commitlint", "playwright"]
+    },
+    "src": {
+      "entry": [
+        "preload.js",
+        "ocr-utility.js",
+        "farm.js",
+        "quests.js",
+        "replay-parser.js",
+        "tank-compare.js",
+        "trial-client.js",
+        "trial-state-machine.js",
+        "tools/*.cjs"
+      ],
+      "project": ["*.js", "tools/*.cjs"],
+      "ignoreDependencies": ["original-fs", "javascript-obfuscator", "resedit", "terser"]
+    }
+  },
+  "ignoreIssues": {
+    "src/*.js": ["exports"]
+  }
 }

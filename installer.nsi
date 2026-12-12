@@ -15,7 +15,7 @@
 !ifndef VERSION
   !define VERSION "0.0.0-dev"
 !endif
-!define COMPANY "Blitz Stats"
+!define COMPANY "Atomscar"
 !define UNINST_KEY "Software\Microsoft\Windows\CurrentVersion\Uninstall\${APPNAME}"
 
 Name "${APPNAME} ${VERSION}"
@@ -24,6 +24,9 @@ InstallDir "$PROGRAMFILES\${APPNAME}"
 Icon "${__FILEDIR__}\src\assets\icon.ico"
 UninstallIcon "${__FILEDIR__}\src\assets\icon.ico"
 RequestExecutionLevel admin
+; ПИ 2.2.8: установщик DPI-aware — иначе при масштабе Windows 125/150%
+; DWM растягивает окно установщика битмапом и текст/эмблема мыльные.
+ManifestDPIAware true
 ; 2.1.11: non-solid LZMA — the /SOLID stream crashes makensis (SIGBUS/SIGSEGV)
 ; on this low-memory Linux VM when it buffers the 201 MB app exe
 ; (solid works up to ~100 MB, fails at 201 MB). Same LZMA algorithm,
@@ -45,10 +48,12 @@ SetCompressor lzma
 ; time — no post-processing of the finished installer, ever.
 !define MUI_ICON "${__FILEDIR__}\src\assets\icon.ico"
 !define MUI_UNINSTALLICON "${__FILEDIR__}\src\assets\icon.ico"
-; 2.1.14: installer look — NSIS cannot paint a full-window background, so
-; the maximum MUI2 allows is used: a tanks picture with the app logo on the
-; welcome/finish pages (side bitmap 164x314) and a tanks strip with the logo
-; in the top-right header of every inner page (header bitmap 150x57).
+; ПИ 2.2.8: весь установщик в фирменном дизайне EMBERCHARGE (приказ
+; пользователя 12 Dec 07:50 «смени на наш логотип и фон»): sidebar
+; 164x314 с эмблемой на emblem background — приветствие/завершение и
+; деинсталлятор; header 150x57 с медальоном — все внутренние страницы
+; (путь, установка, подтверждение удаления). Старый оранжевый танк
+; «BLITZ» и фон поля боя убраны. Ассеты: tools/make-installer-assets.py.
 ; 2.2.5 build #6: файлы ЕСТЬ в checkout (ls доказал), но Windows makensis
 ; 3.13 (Chocolatey) всё равно говорит "no files found" для относительных
 ; путей в макросе MUI. Поэтому все пути к файлам здесь — АБСОЛЮТНЫЕ через
@@ -59,7 +64,11 @@ SetCompressor lzma
 !define MUI_WELCOMEFINISHPAGE_BITMAP "${__FILEDIR__}\src\assets\install-welcome.bmp"
 !define MUI_HEADERIMAGE
 !define MUI_HEADERIMAGE_BITMAP "${__FILEDIR__}\src\assets\install-header.bmp"
-!define MUI_HEADERIMAGE_BITMAP_NOSTRETCH
+; ПИ 2.2.8: NOSTRETCH у header-битмапа убран — дока MUI прямо
+; запрещает его для битмапа точного размера: при кастомном DPI поле
+; заголовка другого размера и картинка не встанет по полю.
+!define MUI_UNWELCOMEFINISHPAGE_BITMAP "${__FILEDIR__}\src\assets\install-welcome.bmp"
+!define MUI_HEADERIMAGE_UNBITMAP "${__FILEDIR__}\src\assets\install-header.bmp"
 
 Var PrevFound
 Var UninstHive
@@ -134,10 +143,24 @@ FunctionEnd
 !insertmacro MUI_PAGE_DIRECTORY
 !insertmacro MUI_PAGE_INSTFILES
 !insertmacro MUI_PAGE_FINISH
+; ПИ 2.2.8: деинсталлятор — те же эмблема/фон, что у установщика
+; (раньше страниц MUI у него не было вовсе — голый диалог NSIS).
+!insertmacro MUI_UNPAGE_CONFIRM
+!insertmacro MUI_UNPAGE_INSTFILES
+!insertmacro MUI_UNPAGE_FINISH
 !insertmacro MUI_LANGUAGE "Russian"
 
 Section "Install"
   SetOutPath "$INSTDIR"
+  ; ПР 2.2.8 п.9: остатки прошлых версий не должны переживать установку
+  ; поверх (целостность честно желтела на «лишних» файлах). Удаляем
+  ; известные legacy-файлы ДО копирования: если текущий состав их
+  ; содержит (GPU-библиотеки Electron), File /r ниже вернёт свежие.
+  Delete "$INSTDIR\resources\integrity.json"
+  Delete "$INSTDIR\resources\elevate.exe"
+  Delete "$INSTDIR\libEGL.dll"
+  Delete "$INSTDIR\libGLESv2.dll"
+  RMDir /r "$INSTDIR\resources\app.asar.unpacked\node_modules\@oxc-parser"
   File /r "${__FILEDIR__}\dist\win-unpacked\*"
   ; Ship the single branded icon file and point every shortcut at it, so the
   ; Desktop / Start Menu shortcuts always show the branded icon, never a
@@ -145,10 +168,21 @@ Section "Install"
   File "${__FILEDIR__}\src\assets\icon.ico"
   File "${__FILEDIR__}\src\tools\refresh-taskbar-icon.ps1"
   WriteUninstaller "$INSTDIR\Uninstall.exe"
+  ; ПИ 2.2.8: ярлыки пересоздаются с нуля (Delete + Create), а не
+  ; перезаписываются поверх: Windows кэширует иконку ярлыка по пути
+  ; icon.ico, и старая иконка может держаться кэшем после обновления.
+  ; Пересоздание + SHChangeNotify ниже + ie4uinit — всё, что установщик
+  ; может сделать сам; закреплённый ярлык панели задач пересоздаёт
+  ; refresh-taskbar-icon.ps1. Полный сброс кэша иконок Windows
+  ; установщику недоступен (нужен перезапуск Explorer/перелогин).
+  Delete "$DESKTOP\${APPNAME}.lnk"
   CreateShortcut "$DESKTOP\${APPNAME}.lnk" "$INSTDIR\${APPNAME}.exe" "" "$INSTDIR\icon.ico" 0
   CreateDirectory "$SMPROGRAMS\${APPNAME}"
+  Delete "$SMPROGRAMS\${APPNAME}\${APPNAME}.lnk"
   CreateShortcut "$SMPROGRAMS\${APPNAME}\${APPNAME}.lnk" "$INSTDIR\${APPNAME}.exe" "" "$INSTDIR\icon.ico" 0
-  CreateShortcut "$SMPROGRAMS\${APPNAME}\Удалить ${APPNAME}.lnk" "$INSTDIR\Uninstall.exe"
+  Delete "$SMPROGRAMS\${APPNAME}\Удалить ${APPNAME}.lnk"
+  CreateShortcut "$SMPROGRAMS\${APPNAME}\Удалить ${APPNAME}.lnk" "$INSTDIR\Uninstall.exe" "" "$INSTDIR\icon.ico" 0
+  System::Call "shell32::SHChangeNotify(i 0x8000000, i 0, i 0, i 0)"
   WriteRegStr HKLM "${UNINST_KEY}" "DisplayName" "${APPNAME} ${VERSION}"
   WriteRegStr HKLM "${UNINST_KEY}" "UninstallString" "$INSTDIR\Uninstall.exe"
   ; InstallLocation is what the NEXT installer (2.1.9+) reads in .onInit to

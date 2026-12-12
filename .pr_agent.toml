@@ -1,0 +1,8 @@
+# PR-Agent (п.65) — СКЕЛЕТ, не включён. Включение требует ключа модели
+# в GitHub Secrets (решение владельца) и workflow; до этого файл инертен.
+# /help_docs отключён сознательно (риск из списка А4).
+[pr_reviewer]
+extra_instructions = "Review in Russian. Focus on Electron main/renderer IPC, OTA channel safety, and not breaking the widget. Never suggest embedding API keys."
+enable_help_docs = false
+[config]
+model = "openrouter/free"
