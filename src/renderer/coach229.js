@@ -699,7 +699,11 @@
     const composite = (under) =>
       '#' +
       hexRgb(p.bg)
-        .map((v) => Math.round(v * 0.92 + under * 0.08).toString(16).padStart(2, '0'))
+        .map((v) =>
+          Math.round(v * 0.92 + under * 0.08)
+            .toString(16)
+            .padStart(2, '0'),
+        )
         .join('');
     contrasts.textAlpha = Math.min(
       contrastRatio(p.text, composite(0)),

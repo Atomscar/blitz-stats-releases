@@ -57,9 +57,15 @@ test('сравнение до 8: кап, лучшие, нет данных не 
 });
 test('контейнеры: математика и честность', () => {
   const r = Lab.containerCalc({ price: 100, count: 10, chancePct: 5, guaranteedEvery: 10 });
-  assert.equal(r.expected, 0.5);
-  assert.equal(r.probAtLeastOnePct, 40.1);
-  assert.equal(r.guaranteed, 1); assert.equal(r.totalCost, 1000); assert.equal(r.costPerExpected, 2000);
+  // Hard pity: гарантия достигнута -> шанс 100%, ожидание >= гарантированных.
+  assert.equal(r.expected, 1.099);
+  assert.equal(r.probAtLeastOnePct, 100);
+  assert.equal(r.guaranteed, 1); assert.equal(r.totalCost, 1000); assert.equal(r.costPerExpected, 910.14);
+  assert.equal(Lab.containerCalc({ price: 100, count: 10, chancePct: 10 }).probAtLeastOnePct, 65.1);
+  assert.ok(Lab.containerCalc({ price: 100, count: 100, chancePct: 1, guaranteedEvery: 50 }).expected >= 2);
+  assert.ok(Lab.containerCalc({ price: 100, count: 50, chancePct: 0, guaranteedEvery: 50 }).costPerExpected != null);
+  assert.equal(Lab.containerCalc({ price: '', count: 10, chancePct: 10 }).totalCost, null);
+  assert.equal(Lab.subscriptionCalc({ price: '', days: 30 }), null);
   assert.match(r.note, /не подтверждает/);
   assert.equal(Lab.containerCalc({ count: 0, chancePct: 5 }), null);
   assert.equal(Lab.containerCalc({ count: 5, chancePct: 101 }), null);
@@ -96,4 +102,20 @@ test('wiring: main baseXp/retention, parser null, UI lab, build.files', () => {
   assert.doesNotMatch(parser, /saneTs\(meta && meta\.battleStartTime\) \|\| Date\.now\(\)/);
   assert.match(html, /tankLabHtml/); assert.match(html, /tank-lab229\.js/);
   assert.match(pkg, /renderer\/tank-lab229\.js/);
+});
+
+test('ПЛАБ229: null-ТТХ, угол>=90, тип снаряда, gunType неизвестен', () => {
+  const drum = Lab.applyBuild([2000, 50, 260, 400, 250, null, 2000, 0, 1, 2, 10, 0], {});
+  const rel = drum.rows.find((r) => r.key === 'reload');
+  assert.equal(rel.base, null); assert.equal(rel.value, null);
+  const specs = { tanks: { 1: [2000, 50, 260, 400, 250, null, 2000, 0, 1, 2, 10, 0], 2: IS7 } };
+  assert.equal(Lab.specRanks(specs, 2).rows.find((r) => r.key === 'reload').total, 1);
+  const cmp = Lab.compareMany(specs, [1, 2], {});
+  const cmpRel = cmp.rows.find((r) => r.key === 'reload');
+  assert.equal(cmpRel.values[0], null); assert.ok(!cmpRel.best.includes(0));
+  assert.equal(Lab.effectiveArmor(100, 90), null);
+  assert.equal(Lab.effectiveArmor(100, 120), null);
+  assert.match(Lab.penChance(300, 50, 70).note, /типа снаряда/);
+  const unk = Lab.applyBuild([1000, 50, 250, 300, 200, 10, 9999, 0, 0, null, 10, 0], { reload: -7 });
+  assert.equal(unk.rows.find((r) => r.key === 'dpm').value, 9999);
 });

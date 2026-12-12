@@ -300,7 +300,15 @@ function normalizeLayout(input, strict) {
   out.widgetOpacity = pickNum('widgetOpacity', 0, 1, 100);
   out.widgetStatsOpacity = pickNum('widgetStatsOpacity', 0, 1, 100);
   out.widgetAccent = pickEnum('widgetAccent', ['', 'orange', 'blue', 'green', 'purple', 'red']);
-  out.widgetPalette = pickEnum('widgetPalette', ['', 'premium', 'military', 'neon', 'light', 'emerald', 'ice']);
+  out.widgetPalette = pickEnum('widgetPalette', [
+    '',
+    'premium',
+    'military',
+    'neon',
+    'light',
+    'emerald',
+    'ice',
+  ]);
   out.widgetBg = pickEnum('widgetBg', ['dark', 'transparent', 'tank']);
   for (const k of [
     'widgetIcons',

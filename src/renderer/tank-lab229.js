@@ -34,9 +34,15 @@
     { key: 'engine', label: 'Форсированный двигатель', effects: { speed: 5 } },
     { key: 'provision', label: 'Провизия (паёк)', effects: { viewRange: 3, reload: -3 } },
   ];
+  // Строгий num: null/''/true/объекты — не цифры (Number(null)=0 врал:
+  // перезарядка барабана показывалась «0 с» и была «лучшей»).
   function num(v) {
-    const n = Number(v);
-    return Number.isFinite(n) ? n : null;
+    if (typeof v === 'number') return Number.isFinite(v) ? v : null;
+    if (typeof v === 'string' && v.trim() !== '') {
+      const n = Number(v);
+      return Number.isFinite(n) ? n : null;
+    }
+    return null;
   }
   function specRow(specs, tankId) {
     const tanks = specs && (specs.tanks || specs);
@@ -67,15 +73,7 @@
     const dmg = rows.find((r) => r.key === 'damage');
     const rel = rows.find((r) => r.key === 'reload');
     const dpm = rows.find((r) => r.key === 'dpm');
-    if (
-      dpm &&
-      dmg &&
-      rel &&
-      dmg.value &&
-      rel.value &&
-      (spec[9] === 0 || spec[9] == null) &&
-      (m.reload || m.damage)
-    ) {
+    if (dpm && dmg && rel && dmg.value && rel.value && spec[9] === 0 && (m.reload || m.damage)) {
       dpm.value = Math.round((dmg.value * 60) / rel.value);
       dpm.delta = dpm.base == null ? null : dpm.value - dpm.base;
       dpm.deltaPct = dpm.base ? Math.round(((dpm.value - dpm.base) / dpm.base) * 1000) / 10 : 0;
@@ -99,9 +97,8 @@
   function effectiveArmor(nominalMm, angleDeg) {
     const n = num(nominalMm);
     const a = num(angleDeg);
-    if (n == null || n < 0 || a == null) return null;
-    const clamped = Math.min(89, Math.max(0, Math.abs(a)));
-    return Math.round((n / Math.cos((clamped * Math.PI) / 180)) * 10) / 10;
+    if (n == null || n < 0 || a == null || Math.abs(a) >= 90) return null;
+    return Math.round((n / Math.cos((Math.abs(a) * Math.PI) / 180)) * 10) / 10;
   }
   // Модель: пробитие снаряда равномерно в [pen*0.75, pen*1.25].
   function penChance(penMm, effArmorMm, angleDeg) {
@@ -113,7 +110,7 @@
       return {
         chancePct: 0,
         ricochet: true,
-        note: 'Угол >= 70°: по модели — рикошет (оценка, у снарядов и брони есть исключения).',
+        note: 'Угол >= 70°: по модели ББ без нормализации — рикошет (оценка). Реальный рикошет и нормализация зависят от типа снаряда: подкалиберный, кумулятивный (HEAT) и ОФ ведут себя иначе.',
       };
     const lo = pen * 0.75;
     const hi = pen * 1.25;
@@ -121,7 +118,7 @@
     return {
       chancePct: Math.round(chance * 1000) / 10,
       ricochet: false,
-      note: 'Модель равномерного разброса пробития ±25% и приведённой брони nominal/cos(угол) — оценка, не официальный расчёт игры.',
+      note: 'Модель ББ без нормализации: равномерный разброс пробития ±25%, приведённая броня nominal/cos(угол). Тип снаряда (подкалиберный/кумулятивный/ОФ) и нормализация меняют результат — оценка, не официальный расчёт игры.',
     };
   }
   function armorScheme(profile, angleDeg) {
@@ -210,6 +207,8 @@
     };
   }
   // Контейнеры/розыгрыши: шанс вводит пользователь (официальный не выдумываем).
+  // Гарантия — hard pity: счётчик сбрасывается при выпадении, на
+  // guaranteedEvery-й попытке без выпадений предмет гарантирован.
   function containerCalc(input) {
     const i = input || {};
     const price = num(i.price);
@@ -218,9 +217,37 @@
     const guaranteedEvery = Math.floor(num(i.guaranteedEvery) || 0);
     if (count <= 0 || chancePct == null || chancePct < 0 || chancePct > 100) return null;
     const p = chancePct / 100;
-    const expected = count * p;
-    const probAtLeastOne = p >= 1 ? 1 : 1 - Math.pow(1 - p, count);
+    const q = 1 - p;
     const guaranteed = guaranteedEvery > 0 ? Math.floor(count / guaranteedEvery) : 0;
+    let expected;
+    let probAtLeastOne;
+    if (guaranteedEvery > 0) {
+      probAtLeastOne = count >= guaranteedEvery ? 1 : 1 - Math.pow(q, count);
+      if (count * guaranteedEvery <= 2000000) {
+        // Точный DP по счётчику попыток без выпадений.
+        let dist = new Array(guaranteedEvery).fill(0);
+        dist[0] = 1;
+        expected = 0;
+        for (let pull = 0; pull < count; pull++) {
+          const pityMass = dist[guaranteedEvery - 1];
+          const success = pityMass + p * (1 - pityMass);
+          expected += success;
+          const next = new Array(guaranteedEvery).fill(0);
+          next[0] = success;
+          for (let c = 0; c < guaranteedEvery - 1; c++) next[c + 1] = dist[c] * q;
+          dist = next;
+        }
+      } else {
+        // Большая выборка: ожидание по средней длине цикла усечённой
+        // геометрии E[L]=(1-q^G)/p (при p=0 цикл ровно G).
+        const cycle = p > 0 ? (1 - Math.pow(q, guaranteedEvery)) / p : guaranteedEvery;
+        expected = count / cycle;
+      }
+      expected = Math.max(expected, guaranteed);
+    } else {
+      expected = count * p;
+      probAtLeastOne = p >= 1 ? 1 : 1 - Math.pow(q, count);
+    }
     const totalCost = price != null && price >= 0 ? price * count : null;
     return {
       count,
@@ -231,7 +258,12 @@
       totalCost,
       costPerExpected:
         totalCost != null && expected > 0 ? Math.round((totalCost / expected) * 100) / 100 : null,
-      note: 'Математика по введённому шансу: ожидание = N×p, шанс хотя бы одного = 1−(1−p)^N (без учёта гарантии). Официальный шанс конкретного контейнера игра здесь не подтверждает — сверяйтесь с описанием в игре.',
+      note:
+        guaranteedEvery > 0
+          ? 'Математика по введённому шансу с hard-pity гарантией: счётчик сбрасывается при выпадении, предмет гарантирован не позже каждой ' +
+            guaranteedEvery +
+            '-й попытки без выпадений. Если гарантия в игре устроена иначе — сверяйтесь с описанием контейнера; официальный шанс игра здесь не подтверждает.'
+          : 'Математика по введённому шансу: ожидание = N×p, шанс хотя бы одного = 1−(1−p)^N. Официальный шанс конкретного контейнера игра здесь не подтверждает — сверяйтесь с описанием в игре.',
     };
   }
   function subscriptionCalc(input) {
