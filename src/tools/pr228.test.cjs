@@ -34,8 +34,16 @@ test('ПР1: точный ник первым, автоподмена похож
 });
 
 test('ПР1: недавние хранят ID, оба варианта ника сосуществуют', () => {
-  let list = Pr.recordRecent([], { account_id: 596244800, nickname: 'KoJlu6pu_B_qpoKyce', region: 'eu' });
-  list = Pr.recordRecent(list, { account_id: 596244581, nickname: 'KoJlu6pu_B_qpoKyce_', region: 'eu' });
+  let list = Pr.recordRecent([], {
+    account_id: 596244800,
+    nickname: 'KoJlu6pu_B_qpoKyce',
+    region: 'eu',
+  });
+  list = Pr.recordRecent(list, {
+    account_id: 596244581,
+    nickname: 'KoJlu6pu_B_qpoKyce_',
+    region: 'eu',
+  });
   assert.equal(list.length, 2);
   assert.equal(list[0].account_id, 596244581);
   assert.equal(list[0].nickname, 'KoJlu6pu_B_qpoKyce_');
@@ -62,7 +70,11 @@ test('ПР2: persisted installing + установленная версия сб
   assert.equal(store.lastUpdateCheckMessage, '');
   assert.equal(store.updateInstallFailed, false);
   // Будущая версия и idle не трогаются; transient при будущей — сброс шага.
-  const s2 = { updateAvailable: { version: '2.2.8' }, updateStep: 'downloading', updateStepDetail: '50%' };
+  const s2 = {
+    updateAvailable: { version: '2.2.8' },
+    updateStep: 'downloading',
+    updateStepDetail: '50%',
+  };
   Pr.clearStaleUpdateState(s2, '2.2.7', cmpVer);
   assert.equal(s2.updateAvailable.version, '2.2.8');
   assert.equal(s2.updateStep, 'idle');
@@ -106,8 +118,12 @@ test('ПР11: recentPerf с суммой урона; без базы avgDamage n
   assert.equal(r.avgDamage, 2000);
   assert.equal(r.winrate, 50);
   const unknown = Pr.recentPerfFromHistory(
-    [{ battles: 1, wins: 1, damage: null }, { battles: 1, wins: 1, damage: 2000 }],
-    100, null,
+    [
+      { battles: 1, wins: 1, damage: null },
+      { battles: 1, wins: 1, damage: 2000 },
+    ],
+    100,
+    null,
   );
   assert.equal(unknown.damage, null);
   assert.equal(unknown.avgDamage, null);
@@ -142,8 +158,11 @@ test('ПР9: манифест покрывает libEGL/elevate/integrity.json/@
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'pr228-integrity-'));
   try {
     const files = [
-      'Blitz Stats.exe', 'libEGL.dll', 'libGLESv2.dll',
-      'resources/elevate.exe', 'resources/integrity.json',
+      'Blitz Stats.exe',
+      'libEGL.dll',
+      'libGLESv2.dll',
+      'resources/elevate.exe',
+      'resources/integrity.json',
       'resources/app.asar.unpacked/node_modules/@oxc-parser/binding-win32-x64-msvc/package.json',
       'resources/app.asar.unpacked/node_modules/@oxc-parser/binding-win32-x64-msvc/parser.win32-x64-msvc.node',
     ];
@@ -156,7 +175,9 @@ test('ПР9: манифест покрывает libEGL/elevate/integrity.json/@
     const manifest = Integrity.buildManifest('2.2.8', shipped);
     for (const rel of files) assert.ok(manifest.files[rel], 'нет в манифесте: ' + rel);
     const check = await Integrity.verifyInstall({
-      appDir: dir, manifest, mode: 'full',
+      appDir: dir,
+      manifest,
+      mode: 'full',
     });
     assert.deepEqual(check.extra, []);
     assert.deepEqual(check.bad, []);
@@ -166,7 +187,10 @@ test('ПР9: манифест покрывает libEGL/elevate/integrity.json/@
   assert.equal(Pr.isKnownLegacyExtra('resources/integrity.json'), true);
   assert.equal(Pr.isKnownLegacyExtra('resources/elevate.exe'), true);
   assert.equal(Pr.isKnownLegacyExtra('libEGL.dll'), true);
-  assert.equal(Pr.isKnownLegacyExtra('resources/app.asar/node_modules/@oxc-parser/x/package.json'), true);
+  assert.equal(
+    Pr.isKnownLegacyExtra('resources/app.asar/node_modules/@oxc-parser/x/package.json'),
+    true,
+  );
   assert.equal(Pr.isKnownLegacyExtra('resources/app.asar/main.js'), false);
 });
 
@@ -193,8 +217,12 @@ test('ПР7/8/12/13: health, снимки 404, вкладки, ожидание 
     licenseState: () => ({ activated: true }),
     offlineFiles: [],
     widgetState: () => ({
-      enabled: false, alive: false, autoShow: true, autoDetect: true,
-      gameRunning: false, gameProcessNames: ['wotblitz.exe'],
+      enabled: false,
+      alive: false,
+      autoShow: true,
+      autoDetect: true,
+      gameRunning: false,
+      gameProcessNames: ['wotblitz.exe'],
     }),
     uiSelfCheck: async () => ({ buttons: 40, tabs: 6, disabled: [], missing: [] }),
     layoutProbe: async () => ({ status: 'ok', counts: {}, issues: [] }),
@@ -202,7 +230,10 @@ test('ПР7/8/12/13: health, снимки 404, вкладки, ожидание 
     anomalyDetection: () => ({ ok: true, anomalies: [], points: 3 }),
   });
   const byId = Object.fromEntries(result.checks.map((c) => [c.id, c]));
-  assert.ok(seen.some((u) => u.endsWith('/health')), 'health не запрашивался: ' + seen.join(','));
+  assert.ok(
+    seen.some((u) => u.endsWith('/health')),
+    'health не запрашивался: ' + seen.join(','),
+  );
   assert.ok(!seen.some((u) => u.endsWith('/report')), 'GET /report запрещён');
   assert.equal(byId.internet.status, 'ok');
   assert.equal(byId.snapshots.status, 'warn');
@@ -216,10 +247,22 @@ test('ПР7/8/12/13: health, снимки 404, вкладки, ожидание 
 // 14. Объяснение: конкретно по проблемам, честно про обновление.
 test('ПР14: локальное объяснение конкретно и без generic-советов', () => {
   const pkg = SelfCheck.buildDiagnosticPackage({
-    version: '2.2.7', platform: 'win32', arch: 'x64',
+    version: '2.2.7',
+    platform: 'win32',
+    arch: 'x64',
     checks: [
-      { id: 'integrity', title: 'Целостность файлов', status: 'warn', detail: 'Лишние файлы: libEGL.dll' },
-      { id: 'layout', title: 'Раскладка интерфейса', status: 'warn', detail: 'низкий контраст btnDiagDot 3.9:1' },
+      {
+        id: 'integrity',
+        title: 'Целостность файлов',
+        status: 'warn',
+        detail: 'Лишние файлы: libEGL.dll',
+      },
+      {
+        id: 'layout',
+        title: 'Раскладка интерфейса',
+        status: 'warn',
+        detail: 'низкий контраст btnDiagDot 3.9:1',
+      },
       { id: 'snapshots', title: 'Снимки статистики', status: 'warn', detail: 'HTTP 404' },
     ],
   });
@@ -229,7 +272,9 @@ test('ПР14: локальное объяснение конкретно и бе
   assert.ok(!/проверьте интернет/i.test(joined), joined);
   assert.ok(!/перезапустите приложение/i.test(joined), joined);
   assert.match(joined, /аккаунт/);
-  const prompt = SelfCheck.explainPrompt(pkg).map((m) => m.content).join(' ');
+  const prompt = SelfCheck.explainPrompt(pkg)
+    .map((m) => m.content)
+    .join(' ');
   assert.match(prompt, /обновлением приложения/);
   assert.match(prompt, /не советуй проверять интернет/i);
 });
@@ -243,25 +288,37 @@ test('ПР18: revoked и bound_to_other_pc снимают PRO немедленн
   assert.equal(r1.license.status, 'revoked');
   assert.match(r1.message, /Ключ отозван/);
   assert.equal(Pr.isLicenseRevoked(r1.license), true);
-  const r2 = Pr.applyLicenseValidation(lic,
-    Pr.licenseOutcomeFromChecks(false, { pro: false, reason: 'bound_to_other_pc' }), 2000);
+  const r2 = Pr.applyLicenseValidation(
+    lic,
+    Pr.licenseOutcomeFromChecks(false, { pro: false, reason: 'bound_to_other_pc' }),
+    2000,
+  );
   assert.equal(r2.pro, false);
   assert.match(r2.message, /другому ПК/);
 });
 
 test('ПР18: офлайн — grace сохраняется, сеть вернулась и revoked — PRO снят', () => {
   const lic = { key: 'X', status: 'active', revokedCheck: 'ok', lastOnlineCheckAt: 't0' };
-  const off = Pr.applyLicenseValidation(lic,
-    Pr.licenseOutcomeFromChecks(null, { pro: null, reason: 'server_unreachable' }), 3000);
+  const off = Pr.applyLicenseValidation(
+    lic,
+    Pr.licenseOutcomeFromChecks(null, { pro: null, reason: 'server_unreachable' }),
+    3000,
+  );
   assert.equal(off.pro, true);
   assert.equal(off.license.status, 'active');
   assert.equal(off.license.revokedCheck, 'unavailable');
-  const back = Pr.applyLicenseValidation(off.license,
-    Pr.licenseOutcomeFromChecks(null, { pro: false, reason: 'revoked' }), 4000);
+  const back = Pr.applyLicenseValidation(
+    off.license,
+    Pr.licenseOutcomeFromChecks(null, { pro: false, reason: 'revoked' }),
+    4000,
+  );
   assert.equal(back.pro, false);
   assert.equal(back.license.status, 'revoked');
-  const ok = Pr.applyLicenseValidation(lic,
-    Pr.licenseOutcomeFromChecks(false, { pro: true }), 5000);
+  const ok = Pr.applyLicenseValidation(
+    lic,
+    Pr.licenseOutcomeFromChecks(false, { pro: true }),
+    5000,
+  );
   assert.equal(ok.pro, true);
   assert.equal(ok.license.revokedCheck, 'ok');
   assert.ok(ok.license.lastOnlineCheckAt);
@@ -273,7 +330,11 @@ test('ПР3: меню-бар убран в коде (null, без buildFromTempl
   assert.match(main, /Menu\.setApplicationMenu\(null\)/);
   assert.match(main, /win\.setMenu\(null\)/);
   assert.ok(!/setApplicationMenu\((?!null)/.test(main), 'application menu не null');
-  assert.equal((main.match(/Menu\.buildFromTemplate/g) || []).length, 1, 'buildFromTemplate только для трея');
+  assert.equal(
+    (main.match(/Menu\.buildFromTemplate/g) || []).length,
+    1,
+    'buildFromTemplate только для трея',
+  );
   assert.ok(!/buildAppMenu\(\)/.test(main.replace(/\/\/.*$/gm, '')), 'вызов buildAppMenu остался');
 });
 
@@ -281,12 +342,19 @@ test('ПР3: меню-бар убран в коде (null, без buildFromTempl
 test('ПР17: 6 тем — 6 фонов, файлы существуют', () => {
   const html = fs.readFileSync(path.join(__dirname, '..', 'renderer', 'index.html'), 'utf8');
   const themes = {
-    premium: 'emblem_4k.jpg', military: 'steppe_4k.jpg', neon: 'night_city_ruins_4k.jpg',
-    light: 'city_day_4k.jpg', emerald: 'forest_fog_4k.jpg', ice: 'snow_mountains_4k.jpg',
+    premium: 'emblem_4k.jpg',
+    military: 'steppe_4k.jpg',
+    neon: 'night_city_ruins_4k.jpg',
+    light: 'city_day_4k.jpg',
+    emerald: 'forest_fog_4k.jpg',
+    ice: 'snow_mountains_4k.jpg',
   };
   for (const [theme, img] of Object.entries(themes)) {
     assert.ok(html.includes(`data-ui-theme="${theme}"`) && html.includes(img), theme);
-    assert.ok(fs.existsSync(path.join(__dirname, '..', 'assets', 'offline', 'backgrounds', img)), img);
+    assert.ok(
+      fs.existsSync(path.join(__dirname, '..', 'assets', 'offline', 'backgrounds', img)),
+      img,
+    );
   }
 });
 
@@ -305,11 +373,21 @@ test('ПР20: левый клик трея — toggle, меню только п�
   assert.equal(Pr.trayClickAction({ widgetMode: false, mainVisible: false }), 'show-main');
   assert.equal(Pr.trayClickAction({ widgetMode: false, mainVisible: true }), 'hide-main');
   assert.equal(Pr.trayClickAction({ widgetMode: true, mainVisible: false }), 'show-main');
-  assert.equal(Pr.trayClickAction({ widgetMode: false, mainVisible: true, mainMinimized: true }), 'show-main'); // свёрнуто в панель задач
+  assert.equal(
+    Pr.trayClickAction({ widgetMode: false, mainVisible: true, mainMinimized: true }),
+    'show-main',
+  ); // свёрнуто в панель задач
   const main = fs.readFileSync(path.join(__dirname, '..', 'main.js'), 'utf8');
   assert.ok(!/tray\.setContextMenu/.test(main), 'setContextMenu съедает левый клик на Windows');
   assert.match(main, /tray\.on\('right-click'[\s\S]{0,120}popUpContextMenu/);
-  assert.match(main, /tray\.on\('double-click', showMain\)/);
-  assert.match(main, /isMinimized\(\)\) mainWin\.restore\(\); mainWin\.show\(\); mainWin\.focus\(\)/);
-  assert.ok(!/mainWin\.on\('minimize'/.test(main), 'минимизация не прячет в трей');
+  assert.match(main, /tray\.on\('double-click', \(\) => \{[\s\S]{0,120}showMain\(\)/);
+  assert.match(
+    main,
+    /isMinimized\(\)\) mainWin\.restore\(\); mainWin\.show\(\); mainWin\.focus\(\)/,
+  );
+  assert.match(
+    main,
+    /mainWin\.on\('minimize'[\s\S]{0,120}minimizeToTray === true/,
+    'минимизация прячет в трей только по opt-in настройке',
+  );
 });

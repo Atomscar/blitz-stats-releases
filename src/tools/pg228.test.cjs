@@ -143,7 +143,9 @@ test('ПГ крайние значения не ломают масштаб', ()
   ];
   const layBig = Charts.layoutSeries(big, 'avgDamage');
   assert.ok(layBig.domain.hi >= 12000);
-  assert.ok(layBig.points.every((p) => p.y >= layBig.padTop && p.y <= layBig.height - layBig.padBottom));
+  assert.ok(
+    layBig.points.every((p) => p.y >= layBig.padTop && p.y <= layBig.height - layBig.padBottom),
+  );
   // Невозможный винрейт не рисуется, а не clamp-ится в 100.
   const bad = [{ date: '2026-12-11', battles: 5, wins: 9, winrate: 180, avgDamage: 1000 }];
   assert.match(Charts.seriesChartHtml(bad, { metric: 'winrate' }), /data-chart-points="0"/);
@@ -176,7 +178,10 @@ test('ПГ спарклайн тренда из дневного ряда: вч�
   const sp2 = Charts.trendSparkFromDays(TWO_DAYS, TODAY);
   assert.match(Charts.trendSparkHtml(sp2), /<polyline/);
   // Разрыв: день без боёв между точками рвёт сегменты.
-  const gapDays = [TWO_DAYS[0], { date: '2026-12-12', battles: 4, wins: 2, winrate: 50, avgDamage: 1500, spanDays: 1 }];
+  const gapDays = [
+    TWO_DAYS[0],
+    { date: '2026-12-12', battles: 4, wins: 2, winrate: 50, avgDamage: 1500, spanDays: 1 },
+  ];
   assert.equal(Charts.trendSparkFromDays(gapDays, TODAY).segments.length, 2);
 });
 
@@ -231,7 +236,11 @@ test('ПГ контраст подписей графиков и календа�
 });
 
 test('ПГ календарь: 1 день не растягивает 12 недель пустых ячеек', () => {
-  const cal = SectionP6.calendarModel(ONE_DAY.map((d) => ({ ...d, wins: 7 })), TODAY, 84);
+  const cal = SectionP6.calendarModel(
+    ONE_DAY.map((d) => ({ ...d, wins: 7 })),
+    TODAY,
+    84,
+  );
   assert.equal(cal.available, true);
   assert.equal(cal.cells.length, 84);
   const ctx = {
@@ -295,14 +304,27 @@ test('ПГ дневной ряд ПС питает графики: фиксту�
 });
 
 test('ПГРАФ229 остатки charts228: честные цифры, дубли, ось, спарклайн', () => {
-  const d = (date, o) => Object.assign({ date, battles: 10, wins: 6, winrate: 60, avgDamage: 1500 }, o || {});
+  const d = (date, o) =>
+    Object.assign({ date, battles: 10, wins: 6, winrate: 60, avgDamage: 1500 }, o || {});
   // Неизвестные победы — не поражения; wins>battles и минус-урон не проходят.
-  assert.equal(Charts.evolutionFromDays([d('2026-12-01'), d('2026-12-02', { wins: null, winrate: null })]).tracker.winrate, 60);
-  assert.ok(Charts.evolutionFromDays([d('2026-12-01', { wins: 15, winrate: 150 })]).tracker.winrate <= 100);
-  assert.equal(Charts.evolutionFromDays([d('2026-12-01', { avgDamage: -500 })]).tracker.avgDamage, null);
+  assert.equal(
+    Charts.evolutionFromDays([d('2026-12-01'), d('2026-12-02', { wins: null, winrate: null })])
+      .tracker.winrate,
+    60,
+  );
+  assert.ok(
+    Charts.evolutionFromDays([d('2026-12-01', { wins: 15, winrate: 150 })]).tracker.winrate <= 100,
+  );
+  assert.equal(
+    Charts.evolutionFromDays([d('2026-12-01', { avgDamage: -500 })]).tracker.avgDamage,
+    null,
+  );
   // Точный дубль не двоит бои; разные строки даты мержатся в спарклайне.
   assert.equal(Charts.evolutionFromDays([d('2026-12-01'), d('2026-12-01')]).tracker.battles, 10);
-  const spDup = Charts.trendSparkFromDays([d('2026-12-12', { wins: 1, winrate: 10 }), d('2026-12-12', { wins: 9, winrate: 90 })], '2026-12-12');
+  const spDup = Charts.trendSparkFromDays(
+    [d('2026-12-12', { wins: 1, winrate: 10 }), d('2026-12-12', { wins: 9, winrate: 90 })],
+    '2026-12-12',
+  );
   assert.equal(spDup.points[6].battles, 20);
   assert.equal(spDup.points[6].winrate, 50);
   // Перекрывающийся спан: to покрывает длинный спан, бои не двоятся.
@@ -310,18 +332,38 @@ test('ПГРАФ229 остатки charts228: честные цифры, дуб�
   assert.ok(ov.to >= '2026-12-10');
   assert.equal(ov.battles, 10);
   // Одна правда: график согласен с wins/battles; polyline не склеивает разрыв.
-  assert.equal(Charts.normalizePoints([d('2026-12-01', { wins: 0, winrate: 60 })], 'winrate')[0].value, 0);
-  assert.equal(Charts.trendSparkFromDays([d('2026-12-10'), d('2026-12-12')], '2026-12-12').polyline, '');
-  const badHtml = Charts.trendSparkHtml({ points: [{ date: '2026-12-12', winrate: 150, battles: undefined }] });
+  assert.equal(
+    Charts.normalizePoints([d('2026-12-01', { wins: 0, winrate: 60 })], 'winrate')[0].value,
+    0,
+  );
+  assert.equal(
+    Charts.trendSparkFromDays([d('2026-12-10'), d('2026-12-12')], '2026-12-12').polyline,
+    '',
+  );
+  const badHtml = Charts.trendSparkHtml({
+    points: [{ date: '2026-12-12', winrate: 150, battles: undefined }],
+  });
   assert.ok(!badHtml.includes('150') && !badHtml.includes('undefined'));
-  assert.notEqual(Charts.seriesSig([d('2026-12-01')], 'winrate'), Charts.seriesSig([d('2026-12-01', { wins: 9, avgDamage: 9999 })], 'winrate'));
+  assert.notEqual(
+    Charts.seriesSig([d('2026-12-01')], 'winrate'),
+    Charts.seriesSig([d('2026-12-01', { wins: 9, avgDamage: 9999 })], 'winrate'),
+  );
   assert.ok(Charts.ticksFor({ lo: 0, hi: 200000 }, 'avgDamage').length <= 8);
   const dom = Charts.domainFor([10000, 10100], 'avgDamage');
   assert.ok(dom.hi - dom.lo <= 1000);
   const days = Array.from({ length: 365 }, (_, i) => d(Charts.shiftDate('2026-01-01', i)));
   const aria = Charts.seriesChartHtml(days, {}).match(/aria-label="([^"]*)"/)[1];
   assert.ok(aria.length < 1000);
-  assert.equal(Charts.normalizePoints([d('2026-12-01', { battles: 10.6, wins: 6.6 })], 'winrate').length, 0);
-  assert.ok(Charts.normalizePoints([d('2026-12-01', { spanDays: 36500 })], 'winrate')[0].endDate < '2028-01-01');
-  assert.match(Charts.seriesChartHtml([d('2026-12-01'), d('2026-12-02', { wins: 6, winrate: 62 })], {}), /Ось винрейта усечена/);
+  assert.equal(
+    Charts.normalizePoints([d('2026-12-01', { battles: 10.6, wins: 6.6 })], 'winrate').length,
+    0,
+  );
+  assert.ok(
+    Charts.normalizePoints([d('2026-12-01', { spanDays: 36500 })], 'winrate')[0].endDate <
+      '2028-01-01',
+  );
+  assert.match(
+    Charts.seriesChartHtml([d('2026-12-01'), d('2026-12-02', { wins: 6, winrate: 62 })], {}),
+    /Ось винрейта усечена/,
+  );
 });

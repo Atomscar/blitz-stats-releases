@@ -58,20 +58,22 @@ function cleanNickname(raw) {
   const noTag = raw.replace(/\[[^\]]*\]/g, ' ').trim();
   // Ник — один токен; ll/II внутри ника НЕ режутся (Hillbilly цел).
   const token = noTag.split(/\s+/).filter(Boolean)[0] || '';
-  const cleaned = token
-    .replace(/^[^A-Za-z0-9\u0400-\u04FF]+/, '')
-    .replace(/[^A-Za-z0-9_\-.\u0400-\u04FF]/g, '');
+  // ПAP-230: повреждённый OCR не склеиваем в чужой ник: любой символ
+  // вне контракта ника (латиница/цифры/_/-) в токене — «не распознано»
+  // (Ni@ck не становится Nick, обрывок тега [ABC не становится ABC).
   // Усечения до 24 нет: длинный мусор остаётся длинным и честно
   // признаётся не-ником, а не правдоподобным ником.
-  return cleaned;
+  return /^[A-Za-z0-9_-]+$/.test(token) ? token : '';
 }
 
 function isPlausibleNickname(s) {
   if (typeof s !== 'string' || s.length < 3 || s.length > 24) return false;
-  if (!/^[A-Za-z0-9_\-.\u0400-\u04FF]+$/.test(s)) return false;
-  const alnum = s.replace(/[^A-Za-z0-9\u0400-\u04FF]/g, '');
+  // ПAP-230: контракт ника Blitz — латиница/цифры/_/-; точка и
+  // кириллица правдоподобным ником не являются.
+  if (!/^[A-Za-z0-9_-]+$/.test(s)) return false;
+  const alnum = s.replace(/[^A-Za-z0-9]/g, '');
   // ---/___ не ник: нужны буквы/цифры, минимум одна буква.
-  return alnum.length >= 2 && /[A-Za-z\u0400-\u04FF]/.test(s);
+  return alnum.length >= 2 && /[A-Za-z]/.test(s);
 }
 
 // Точное сопоставление: lookup(nickname) -> {account_id, nickname} | null.
@@ -108,7 +110,7 @@ function resolveNicknames(rawNames, lookup) {
     let found = null;
     try {
       found = typeof lookup === 'function' ? lookup(name) : null;
-    } catch (e) {
+    } catch (_e) {
       found = null;
     }
     // Trusted — только точное совпадение ника (без учёта регистра) и
@@ -172,25 +174,32 @@ function teamStrength(resolved, statsById) {
       return v != null && v >= 0 ? v : null;
     });
     return {
-      trusted: list.length,
-      avgWinrate: wr.avg != null ? +wr.avg.toFixed(1) : null,
-      avgDamage: dmg.avg != null ? Math.round(dmg.avg) : null,
-      winrateKnown: wr.known,
-      damageKnown: dmg.known,
+      pub: {
+        trusted: list.length,
+        avgWinrate: wr.avg != null ? +wr.avg.toFixed(1) : null,
+        avgDamage: dmg.avg != null ? Math.round(dmg.avg) : null,
+        winrateKnown: wr.known,
+        damageKnown: dmg.known,
+      },
+      rawWinrate: wr.avg,
     };
   }
-  const ally = agg('ally');
-  const enemy = agg('enemy');
+  const allyAgg = agg('ally');
+  const enemyAgg = agg('enemy');
+  const ally = allyAgg.pub;
+  const enemy = enemyAgg.pub;
   let verdict = 'недостаточно данных';
   // Вердикт — только при покрытии обеих команд (>=4 из 7 с известным
   // винрейтом); 1 против 7 силы не доказывает, null не считается 0.
   if (
     ally.winrateKnown >= 4 &&
     enemy.winrateKnown >= 4 &&
-    ally.avgWinrate != null &&
-    enemy.avgWinrate != null
+    allyAgg.rawWinrate != null &&
+    enemyAgg.rawWinrate != null
   ) {
-    const d = ally.avgWinrate - enemy.avgWinrate;
+    // ПAP-230: вердикт — по сырым средним, не по округлённым для
+    // показа (52,06 против 50,14 — разница 1,92, а не 2,0).
+    const d = allyAgg.rawWinrate - enemyAgg.rawWinrate;
     verdict =
       d >= 2
         ? 'своя команда сильнее'
@@ -239,9 +248,11 @@ async function scanBattleScreenshot(opts) {
       message: 'OCR не смог прочитать скриншот: ' + ((e && e.message) || e),
     };
   }
+  // ПAP-230: ростер 7×7 — ровно 14 строк; лишние имена OCR не
+  // принимаются (totalRows обязан называть правду).
   const names =
     ocrOut && Array.isArray(ocrOut.names)
-      ? ocrOut.names.map((n) => (typeof n === 'string' ? n : ''))
+      ? ocrOut.names.slice(0, 14).map((n) => (typeof n === 'string' ? n : ''))
       : [];
   if (names.length < 14)
     return {
@@ -258,21 +269,26 @@ async function scanBattleScreenshot(opts) {
   if (trustedIds.length && typeof opts.fetchStats === 'function') {
     try {
       statsById = (await opts.fetchStats(trustedIds)) || {};
-    } catch (e) {
+    } catch (_e) {
       statsById = {};
     }
   }
   const players = resolved.map((r) => {
-    const st = (r.accountId != null && statsById[r.accountId]) || null;
+    // ПAP-230: не-объект в статистике (число/строка) — нет данных,
+    // а не undefined-поля; числа санитизируются, мусор — null.
+    const rawSt = r.accountId != null ? statsById[r.accountId] : null;
+    const st = rawSt && typeof rawSt === 'object' && !Array.isArray(rawSt) ? rawSt : null;
+    const dmg = st ? strictNum(st.avgDamage) : null;
+    const bat = st ? strictNum(st.battles) : null;
     return {
       team: r.team,
       row: r.row,
       nickname: r.nickname,
       status: r.status,
       reason: r.reason || null,
-      winrate: st ? st.winrate : null,
-      avgDamage: st ? st.avgDamage : null,
-      battles: st ? st.battles : null,
+      winrate: st ? strictPct(st.winrate) : null,
+      avgDamage: dmg != null && dmg >= 0 ? dmg : null,
+      battles: bat != null && Number.isInteger(bat) && bat >= 0 ? bat : null,
     };
   });
   return {
@@ -403,7 +419,12 @@ function validateFrameAspect(frameWidth, frameHeight, opts) {
   const aspect = W / H;
   const content = contentRect(W, H, expected);
   const within = Math.abs(aspect - expected) / expected <= tolerance;
-  const plausible = aspect >= 4 / 3 - ROI_EPS && aspect <= 21 / 9 + 0.05;
+  // ПAP-230: ожидаемый aspect вне правдоподобного диапазона окна игры
+  // или вырожденная картинка (h=0 при aspect=10000) — не ok.
+  const expectedPlausible = expected >= 4 / 3 - ROI_EPS && expected <= 21 / 9 + 0.05;
+  const contentOk = !!content && content.w > 0 && content.h > 0;
+  const plausible =
+    aspect >= 4 / 3 - ROI_EPS && aspect <= 21 / 9 + 0.05 && expectedPlausible && contentOk;
   return {
     ok: plausible,
     aspect: +aspect.toFixed(6),
@@ -427,14 +448,16 @@ function roiToPixels(roi, frameWidth, frameHeight, opts) {
   if (!v.ok) return null;
   const o = opts || {};
   const content = contentRect(frameWidth, frameHeight, o.targetAspect);
-  if (!content) return null;
+  if (!content || content.w <= 0 || content.h <= 0) return null;
   const r = v.roi;
-  return {
-    x: content.x + Math.round(r.x * content.w),
-    y: content.y + Math.round(r.y * content.h),
-    w: Math.round(r.w * content.w),
-    h: Math.round(r.h * content.h),
-  };
+  // ПAP-230: округление не выводит ROI за кадр и не даёт 0×0:
+  // размер ужимается до остатка картинки, вырожденный ROI — null.
+  const x = Math.min(content.x + Math.round(r.x * content.w), content.x + content.w);
+  const y = Math.min(content.y + Math.round(r.y * content.h), content.y + content.h);
+  const w = Math.min(Math.round(r.w * content.w), content.x + content.w - x);
+  const h = Math.min(Math.round(r.h * content.h), content.y + content.h - y);
+  if (w <= 0 || h <= 0) return null;
+  return { x, y, w, h };
 }
 
 // Ростер в относительных координатах — единственный источник

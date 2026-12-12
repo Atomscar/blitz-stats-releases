@@ -86,6 +86,9 @@ function normalizeWinPath(value, lower) {
   }
   const drive = /^[A-Za-z]:/.test(p) ? p.slice(0, 2) : null;
   const rest = drive ? p.slice(2) : p;
+  // ПAP-230: укоренённость — часть пути: C:foo (drive-relative),
+  // \foo (root-relative) и foo (relative) — разные пути, не C:\foo.
+  const rooted = drive ? rest.startsWith('\\') : p.startsWith('\\');
   const parts = [];
   for (const raw of rest.split('\\')) {
     if (raw === '' || raw === '.') continue;
@@ -99,7 +102,13 @@ function normalizeWinPath(value, lower) {
     if (comp) parts.push(lower ? comp.toLowerCase() : comp);
   }
   if (!drive && !unc && parts.length === 0) return null;
-  const head = drive ? (lower ? drive.toLowerCase() : drive) + '\\' : unc ? '\\\\' : '';
+  const head = drive
+    ? (lower ? drive.toLowerCase() : drive) + (rooted ? '\\' : '')
+    : unc
+      ? '\\\\'
+      : rooted
+        ? '\\'
+        : '';
   const joined = head + parts.join('\\');
   return joined || null;
 }
@@ -151,10 +160,18 @@ function samePath(a, b) {
   const na = normalizeWinPath(a, true);
   const nb = normalizeWinPath(b, true);
   if (!na || !nb) return false;
-  const pa = na.split('\\').filter(Boolean);
-  const pb = nb.split('\\').filter(Boolean);
-  if (pa.length !== pb.length) return false;
-  return pa.every((comp, i) => componentEquals(comp, pb[i]));
+  // ПAP-230: префикс (диск/UNC/укоренённость) сравнивается отдельно:
+  // split+filter терял ведущий слеш и равнял relative с absolute.
+  const splitPrefix = (n) => {
+    const m = /^([a-z]:\\|[a-z]:|\\\\|\\)/.exec(n);
+    const prefix = m ? m[1] : '';
+    return { prefix, parts: n.slice(prefix.length).split('\\').filter(Boolean) };
+  };
+  const sa = splitPrefix(na);
+  const sb = splitPrefix(nb);
+  if (sa.prefix !== sb.prefix) return false;
+  if (sa.parts.length !== sb.parts.length) return false;
+  return sa.parts.every((comp, i) => componentEquals(comp, sb.parts[i]));
 }
 
 function baseName(p) {
@@ -229,7 +246,16 @@ function isTempUnpackPath(execPath, env, tempDirs) {
   if (env) dirs.push(env.TEMP, env.TMP);
   for (const dir of dirs) {
     const nd = normalizeWinPath(dir, true);
-    if (nd && (n === nd || n.startsWith(nd.replace(/\\$/, '') + '\\'))) return true;
+    if (!nd) continue;
+    // ПAP-230: широкий TEMP (корень диска, C:\Program Files) не
+    // делает установленное приложение portable-распаковкой: temp-
+    // каталог обязан быть глубоким или называться temp/tmp.
+    const dirParts = nd.split('\\').filter(Boolean);
+    const dirBase = dirParts[dirParts.length - 1] || '';
+    const plausibleTemp =
+      dirParts.length >= 3 || (dirParts.length === 2 && /^(temp|tmp)$/.test(dirBase));
+    if (!plausibleTemp) continue;
+    if (n === nd || n.startsWith(nd.replace(/\\$/, '') + '\\')) return true;
   }
   if (n.includes('\\appdata\\local\\temp\\')) return true;
   if (n.includes('\\windows\\temp\\')) return true;
@@ -303,13 +329,28 @@ function ourLaunchItems(launchItems, exePath, recordedPath) {
 // (пользователь/установщик их задал) сохраняются, иначе --hidden.
 function argsForWrite(os, exePath, recordedPath) {
   const items = ourLaunchItems(os?.launchItems, exePath, recordedPath);
-  const withArgs = items.find((it) => Array.isArray(it.args));
-  if (!withArgs) return AUTOSTART_ARGS.slice();
-  const args = withArgs.args.filter(
-    (a) => typeof a === 'string' && a.length <= 512 && ![...a].some((ch) => ch.charCodeAt(0) < 32),
-  );
-  // ПАВТО230: пустой args[] не теряет --hidden.
-  return args.length ? args.slice(0, 16) : AUTOSTART_ARGS.slice();
+  // ПAP-230: аргументы берём от записи текущего exe, а не от первой
+  // попавшейся устаревшей по старому пути.
+  const priority = (it) =>
+    exePath && samePath(it.path, exePath)
+      ? 0
+      : recordedPath && samePath(it.path, recordedPath)
+        ? 1
+        : 2;
+  const ordered = items.slice().sort((a, b) => priority(a) - priority(b));
+  for (const it of ordered) {
+    if (!Array.isArray(it.args)) continue;
+    const args = it.args.filter(
+      (a) =>
+        typeof a === 'string' &&
+        a.trim() !== '' &&
+        a.length <= 512 &&
+        ![...a].some((ch) => ch.charCodeAt(0) < 32),
+    );
+    // ПАВТО230 + ПAP-230: пустые/пробельные args не теряют --hidden.
+    if (args.length) return args.slice(0, 16);
+  }
+  return AUTOSTART_ARGS.slice();
 }
 
 // Как значение Run обязано выглядеть: абсолютный путь в кавычках
@@ -462,7 +503,10 @@ function verifyAutostart(opts) {
   const plan = planReconcile(o);
   if (!o.os) return { ok: false, state: 'unknown', reason: 'os-unknown' };
   if (desired) {
-    if (plan.state === 'on') return { ok: true, state: 'on', reason: plan.reason };
+    // ПAP-230: ok — только если ОС реально запустит exe при входе;
+    // план write-on (переезд пути) сам по себе включённым не считается.
+    if (o.os.executableWillLaunchAtLogin === true)
+      return { ok: true, state: 'on', reason: plan.reason };
     if (plan.state === 'disabled-in-windows') {
       return { ok: false, state: 'disabled-in-windows', reason: plan.reason };
     }

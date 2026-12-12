@@ -34,14 +34,25 @@ function fakeWindows() {
         openAtLogin: !!(same && JSON.stringify(reg.run.args) === JSON.stringify(A.AUTOSTART_ARGS)),
         executableWillLaunchAtLogin: !!(same && !reg.deactivated),
         launchItems: reg.run
-          ? [{ name: 'electron.app.Blitz Stats', path: reg.run.path, args: reg.run.args, scope: 'user', enabled: !reg.deactivated }]
+          ? [
+              {
+                name: 'electron.app.Blitz Stats',
+                path: reg.run.path,
+                args: reg.run.args,
+                scope: 'user',
+                enabled: !reg.deactivated,
+              },
+            ]
           : [],
       };
     },
     set(opts) {
       reg.setCalls.push(opts);
       if (opts.openAtLogin) reg.run = { path: opts.path, args: opts.args };
-      else { reg.run = null; reg.deactivated = false; }
+      else {
+        reg.run = null;
+        reg.deactivated = false;
+      }
     },
   };
 }
@@ -243,7 +254,12 @@ test('явный тогл после отключения в Windows: пишем
   win.reg.deactivated = true;
   // Пользователь сам поставил галочку в приложении — это согласие.
   win.set({ openAtLogin: true, path: INSTALLED, args: A.AUTOSTART_ARGS });
-  const plan = A.planReconcile({ desired: true, os: win.get(INSTALLED), exePath: INSTALLED, recordedPath: INSTALLED });
+  const plan = A.planReconcile({
+    desired: true,
+    os: win.get(INSTALLED),
+    exePath: INSTALLED,
+    recordedPath: INSTALLED,
+  });
   // Windows держит деактивацию — показываем «отключено в Windows»,
   // а не врём галочкой.
   assert.equal(plan.state, 'disabled-in-windows');
@@ -280,7 +296,8 @@ test('installer.nsi: Uninstall удаляет Run и StartupApproved для вс
   for (const name of A.RUN_VALUE_NAMES) {
     const nsiName = name.replace('Blitz Stats', '${APPNAME}');
     for (const key of ['CurrentVersion\\Run', 'CurrentVersion\\Explorer\\StartupApproved\\Run']) {
-      const needle = 'DeleteRegValue HKCU "Software\\Microsoft\\Windows\\' + key + '" "' + nsiName + '"';
+      const needle =
+        'DeleteRegValue HKCU "Software\\Microsoft\\Windows\\' + key + '" "' + nsiName + '"';
       assert.ok(uninstall.includes(needle), 'нет в Uninstall: ' + needle);
     }
   }
@@ -306,7 +323,10 @@ test('main.js: нет слепого re-assert, есть reconcile и честн
   const renderer = fs.readFileSync(path.join(ROOT, 'renderer', 'index.html'), 'utf8');
   assert.ok(renderer.includes('disabled-in-windows'), 'рендерер показывает отключение в Windows');
   assert.ok(renderer.includes('Автозапуск отключён в Windows'), 'честная подсказка пользователю');
-  assert.ok(main.includes('portable-missing'), 'пропавший portable-файл — честное состояние, не галочка');
+  assert.ok(
+    main.includes('portable-missing'),
+    'пропавший portable-файл — честное состояние, не галочка',
+  );
   assert.ok(main.includes('autostartExplicitOffAt'), 'ПАВ: tombstone явного выключения');
   assert.ok(main.includes('verifyAutostart'), 'ПАВ: верификация после записи в Run');
   assert.ok(main.includes('argsForWrite'), 'ПАВ: аргументы записи сохраняются');
@@ -429,10 +449,7 @@ test('ПАВ: cleanExePath — только абсолютный локальн�
     assert.equal(A.cleanExePath(bad), null, bad);
   }
   assert.equal(A.cleanExePath('C:/Apps/./Blitz Stats.exe'), 'C:\\Apps\\Blitz Stats.exe');
-  assert.equal(
-    A.cleanExePath('\\\\?\\C:\\Program Files\\Blitz Stats\\Blitz Stats.exe'),
-    INSTALLED,
-  );
+  assert.equal(A.cleanExePath('\\\\?\\C:\\Program Files\\Blitz Stats\\Blitz Stats.exe'), INSTALLED);
 });
 
 test('ПАВ: значение Run — абсолютный закавыченный путь именно этого exe', () => {

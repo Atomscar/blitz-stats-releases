@@ -95,18 +95,34 @@
     for (var i = 0; i < x.length; i++) {
       var code = x.charCodeAt(i);
       if (code < 32 || code === 127) continue;
+      if (code === 0x061c) continue; // AL35: bidi mark
       if (code >= 0x200b && code <= 0x200f) continue;
       if (code >= 0x202a && code <= 0x202e) continue;
       if (code >= 0x2066 && code <= 0x2069) continue;
       if (code === 0xfeff || code === 0xfffe || code === 0xffff) continue;
+      // AL35: суррогатная пара целиком; lone surrogate выбрасывается.
+      if (code >= 0xd800 && code <= 0xdbff) {
+        var next = i + 1 < x.length ? x.charCodeAt(i + 1) : 0;
+        if (next >= 0xdc00 && next <= 0xdfff) { out += x[i] + x[i + 1]; i++; }
+        continue;
+      }
+      if (code >= 0xdc00 && code <= 0xdfff) continue;
       out += x[i];
     }
     out = out.replace(/[<>&"']/g, '').trim();
-    return out ? out.slice(0, max) : null;
+    if (!out) return null;
+    out = out.slice(0, max);
+    // Срез посреди суррогатной пары — хвост-полупара не остаётся.
+    var last = out.charCodeAt(out.length - 1);
+    if (last >= 0xd800 && last <= 0xdbff) out = out.slice(0, -1);
+    return out || null;
   }
 
   function urlFor(accountId) {
-    return BASE_URL + encodeURIComponent(String(accountId)) + '.json';
+    // AL34: невалидный id — null, а не snapshots/null.json или ../
+    var id = accountIdOf(accountId);
+    if (id == null) return null;
+    return BASE_URL + encodeURIComponent(String(id)) + '.json';
   }
 
   // Приводит один снимок к каноническому виду; мусор — null.
@@ -126,11 +142,19 @@
     var damage = count(e.damage);
     if (battles == null || wins == null || damage == null) return null;
     if (wins > battles) return null;
+    // AL33: абсурд на бой — мусор, а не avgDamage=999999999999.
+    // Потолки с запасом: урон/бой, фраги/бой (врагов 7), опыт/бой.
+    if (damage > battles * 25000) return null;
     var survived = count(e.survived);
     if (survived != null && survived > battles) survived = null;
     var hits = count(e.hits);
     var shots = count(e.shots);
     if (hits != null && shots != null && hits > shots) hits = null;
+    if (shots != null && shots > battles * 1000) { shots = null; hits = null; }
+    var xp = count(e.xp);
+    if (xp != null && xp > battles * 20000) xp = null;
+    var frags = count(e.frags);
+    if (frags != null && frags > battles * 20) frags = null;
     return {
       battles: battles,
       wins: wins,
@@ -140,8 +164,8 @@
       survived: survived,
       hits: hits,
       shots: shots,
-      xp: count(e.xp),
-      frags: count(e.frags),
+      xp: xp,
+      frags: frags,
       accountId: wantId != null ? wantId : ownId
     };
   }
@@ -185,7 +209,8 @@
     }
     var out = {
       accountId: wantId != null ? wantId : ownId,
-      date: isCalendarDate(c.date) ? c.date : null,
+      // AL32: дата из далёкого будущего — не дата снимка.
+      date: isCalendarDate(c.date) && c.date <= datePlusDays(todayUtc(), 1) ? c.date : null,
       totalBattles: cnt(c.totalBattles),
       regularBattles: regular,
       wins: cnt(c.wins),
@@ -228,6 +253,18 @@
     if (out.ratedWins != null && out.ratedBattles == null) return null;
     var modesSum = regular + (out.ratedBattles || 0) + (out.tournamentBattles || 0);
     if (out.totalBattles != null && out.totalBattles < modesSum) return null;
+    // AL33: абсурдный урон/фраги на бой в карьере — мусор целиком.
+    if (out.damageDealt != null && out.damageDealt > regular * 25000) return null;
+    if (out.ratedDamageDealt != null && out.ratedBattles != null &&
+        out.ratedDamageDealt > out.ratedBattles * 25000) return null;
+    if (out.frags != null && out.frags > regular * 20) out.frags = null;
+    if (out.xp != null && out.xp > regular * 20000) out.xp = null;
+    // AL32: при 0 боёв процентов/средних не существует.
+    if (regular === 0) {
+      out.winrate = null; out.avgDamage = null; out.survival = null;
+      out.avgXp = null; out.fragsPerBattle = null; out.avgSpotted = null;
+    }
+    if (!out.ratedBattles) { out.ratedWinrate = null; out.ratedAvgDamage = null; }
     // Пересчёт из сырых счётчиков там, где они есть.
     if (out.wins != null) out.winrate = regular ? round2((100 * out.wins) / regular) : null;
     if (out.survived != null) out.survival = regular ? round2((100 * out.survived) / regular) : null;
@@ -262,15 +299,24 @@
       if (e) out[d] = e;
     }
     if (!Object.keys(out).length) return null;
+    // AL36: число снимков ограничено KEEP_DAYS новейших — wiring пишет
+    // результат в localStorage целиком, тысячи дат его переполнят.
+    var keptDates = Object.keys(out).sort().slice(-KEEP_DAYS);
+    if (keptDates.length < Object.keys(out).length) {
+      var capped = {};
+      keptDates.forEach(function (d) { capped[d] = out[d]; });
+      out = capped;
+    }
     var region = cleanLabel(data.region, 16);
     var updatedRaw = typeof data.updated_at === 'string' ? data.updated_at
       : (typeof data.updatedAt === 'string' ? data.updatedAt : null);
+    var updatedMs = updatedRaw && updatedRaw.length <= 40 ? Date.parse(updatedRaw) : NaN;
     return {
       accountId: accountId,
       region: region && /^[a-z]{2,16}$/.test(region) ? region : null,
       nickname: cleanLabel(data.nickname, 64),
-      updatedAt: updatedRaw && updatedRaw.length <= 40 && isFinite(Date.parse(updatedRaw))
-        ? updatedRaw : null,
+      // AL32: updated_at из далёкого будущего не принимается.
+      updatedAt: isFinite(updatedMs) && updatedMs <= Date.now() + 864e5 ? updatedRaw : null,
       snapshots: out,
       career: cleanCareer(data.career, accountId)
     };
@@ -293,17 +339,24 @@
       }
       return null;
     }
-    var accountId = firstAccount(s);
-    if (accountId == null) accountId = firstAccount(l);
+    var serverAccount = firstAccount(s);
+    var localAccount = firstAccount(l);
+    var accountId = serverAccount != null ? serverAccount : localAccount;
+    // AL29: далёкое будущее в merge не принимается, как в normalize/prune.
+    var maxDate = datePlusDays(todayUtc(), 1);
     var out = {};
     var d, e;
     for (d in s) {
-      if (!isCalendarDate(d)) continue;
+      if (!isCalendarDate(d) || d > maxDate) continue;
+      // AL30: безымянный серверный снимок не переклеивается на локальный
+      // аккаунт — неизвестно, чей он; при известном локальном аккаунте
+      // такая запись отбрасывается, а не показывается как своя.
+      if (isObj(s[d]) && s[d].accountId == null && serverAccount == null && localAccount != null) continue;
       e = cleanEntry(s[d], accountId);
       if (e) out[d] = e;
     }
     for (d in l) {
-      if (!isCalendarDate(d)) continue;
+      if (!isCalendarDate(d) || d > maxDate) continue;
       e = cleanEntry(l[d], accountId);
       if (e) out[d] = e;
     }
@@ -342,13 +395,11 @@
     for (var d in m) {
       if (!isCalendarDate(d) || d < cutoff || d > maxDate) continue;
       var v = m[d];
-      if (isObj(v)) {
-        var copy = {};
-        for (var k in v) copy[k] = v[k];
-        out[d] = copy;
-      } else {
-        out[d] = v;
-      }
+      // AL31: не-объектные записи не пропускаются дальше.
+      if (!isObj(v)) continue;
+      var copy = {};
+      for (var k in v) copy[k] = v[k];
+      out[d] = copy;
     }
     return out;
   }
@@ -394,6 +445,7 @@
     BASE_URL: BASE_URL,
     KEEP_DAYS: KEEP_DAYS,
     urlFor: urlFor,
+    cleanLabel: cleanLabel,
     cleanEntry: cleanEntry,
     cleanCareer: cleanCareer,
     normalizeServerFile: normalizeServerFile,

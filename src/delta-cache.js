@@ -68,6 +68,73 @@ function isCacheDownloadUrl(value) {
   );
 }
 
+// AE1c: в meta не пишем credentials/query/hash URL загрузки: токен из
+// подписанного URL раньше жил plaintext в delta-cache.json.
+function sanitizeCacheDownloadUrl(value) {
+  if (!isCacheDownloadUrl(value)) return null;
+  try {
+    const u = new URL(value);
+    u.username = '';
+    u.password = '';
+    u.search = '';
+    u.hash = '';
+    return u.toString();
+  } catch {
+    return null;
+  }
+}
+function sha512Buffer(buf) {
+  return crypto.createHash('sha512').update(buf).digest('base64');
+}
+// AE1b: отпечаток установщика — не один mtime (restore/rsync -a его
+// сохраняет): размер+mtime+ctime+dev+ino. ctime нельзя выставить
+// utimes, ino меняется при замене файла.
+function installerFingerprint(stat) {
+  return {
+    size: stat.size,
+    mtimeMs: stat.mtimeMs,
+    ctimeMs: stat.ctimeMs,
+    dev: stat.dev,
+    ino: stat.ino,
+  };
+}
+function fingerprintMatches(fp, stat) {
+  return (
+    !!fp &&
+    fp.size === stat.size &&
+    fp.mtimeMs === stat.mtimeMs &&
+    fp.ctimeMs === stat.ctimeMs &&
+    fp.dev === stat.dev &&
+    fp.ino === stat.ino
+  );
+}
+function parseFingerprint(raw) {
+  if (!raw || typeof raw !== 'object') return null;
+  const fp = {
+    size: raw.size,
+    mtimeMs: raw.mtimeMs,
+    ctimeMs: raw.ctimeMs,
+    dev: raw.dev,
+    ino: raw.ino,
+  };
+  return Object.values(fp).every((v) => typeof v === 'number' && Number.isFinite(v)) ? fp : null;
+}
+// Сравнение safe-версий x.y.z[-pre]: prerelease ниже релиза.
+function compareSafeVersions(a, b) {
+  const parse = (v) => {
+    const m = String(v).match(/^(\d+)\.(\d+)\.(\d+)(?:-(.+))?$/);
+    return m ? { n: [Number(m[1]), Number(m[2]), Number(m[3])], pre: m[4] || null } : null;
+  };
+  const pa = parse(a);
+  const pb = parse(b);
+  if (!pa || !pb) return 0;
+  for (let i = 0; i < 3; i++) if (pa.n[i] !== pb.n[i]) return pa.n[i] > pb.n[i] ? 1 : -1;
+  if (pa.pre === pb.pre) return 0;
+  if (pa.pre == null) return 1;
+  if (pb.pre == null) return -1;
+  return pa.pre > pb.pre ? 1 : -1;
+}
+
 function fsyncFile(filePath) {
   const fd = fs.openSync(filePath, 'r');
   try {
@@ -80,11 +147,11 @@ function fsyncFile(filePath) {
 function renameOver(tmp, dest) {
   try {
     fs.renameSync(tmp, dest);
-  } catch (e) {
+  } catch (_e) {
     // Windows: rename поверх существующего может отказать.
     try {
       fs.unlinkSync(dest);
-    } catch (e2) {
+    } catch (_e2) {
       /* не было */
     }
     fs.renameSync(tmp, dest);
@@ -129,7 +196,7 @@ function readCache(cacheDir) {
       version: raw.version,
       sha512: raw.sha512,
       size,
-      downloadUrl: raw.downloadUrl || null,
+      downloadUrl: sanitizeCacheDownloadUrl(raw.downloadUrl),
       cachedAt: typeof raw.cachedAt === 'string' ? raw.cachedAt : null,
       // Отпечаток установщика на момент записи (размер+mtime): позволяет
       // cacheFilesPresent не хэшировать 760 МБ на каждом старте, но
@@ -138,13 +205,17 @@ function readCache(cacheDir) {
         typeof raw.installerMtimeMs === 'number' && Number.isFinite(raw.installerMtimeMs)
           ? raw.installerMtimeMs
           : null,
+      // AE1a: хэш blockmap в meta — подмена валидного blockmap того же
+      // размера/суммы раньше не ловилась ничем, дельта умирала навсегда.
+      blockMapSha512: isSha512(raw.blockMapSha512) ? raw.blockMapSha512 : null,
+      installerFingerprint: parseFingerprint(raw.installerFingerprint),
     };
     return {
       meta,
       installerPath: path.join(cacheDir, cacheInstallerName(meta.version)),
       blockMapPath: path.join(cacheDir, cacheBlockMapName(meta.version)),
     };
-  } catch (e) {
+  } catch (_e) {
     return null; // нет файла / битый JSON — честный «нет кэша»
   }
 }
@@ -165,21 +236,32 @@ function cacheFilesPresent(cache) {
     const blockMapStat = fs.statSync(cache.blockMapPath);
     if (!blockMapStat.isFile() || blockMapStat.size === 0) return false;
     if (blockMapStat.size > MAX_BLOCKMAP_BYTES) return false;
-    const blockMap = parseBlockMap(fs.readFileSync(cache.blockMapPath));
+    const blockMapBuffer = fs.readFileSync(cache.blockMapPath);
+    const blockMap = parseBlockMap(blockMapBuffer);
     if (blockMap.totalSize !== cache.meta.size) return false;
-    if (cache.meta.installerMtimeMs != null && installer.mtimeMs === cache.meta.installerMtimeMs) {
-      return true;
+    // AE1a: без хэша blockmap в meta (легаси) целостность не доказана —
+    // честный false, populate/loadDeltaCache перепишут кэш с хэшем.
+    if (!cache.meta.blockMapSha512 || sha512Buffer(blockMapBuffer) !== cache.meta.blockMapSha512) {
+      return false;
     }
+    // AE1b: один mtime ничего не доказывает — только полный отпечаток.
+    if (fingerprintMatches(cache.meta.installerFingerprint, installer)) return true;
     if (sha512FileSync(cache.installerPath) !== cache.meta.sha512) return false;
-    // Содержимое целое, mtime просто другой — обновить отпечаток.
+    // Содержимое целое, отпечаток просто другой — обновить его.
     try {
       const cacheDir = path.dirname(cache.installerPath);
-      const meta = { ...cache.meta, installerMtimeMs: installer.mtimeMs };
+      const meta = {
+        ...cache.meta,
+        downloadUrl: sanitizeCacheDownloadUrl(cache.meta.downloadUrl),
+        installerMtimeMs: installer.mtimeMs,
+        installerFingerprint: installerFingerprint(installer),
+      };
       const tmp = path.join(cacheDir, 'tmp-meta-' + process.pid + '-' + Date.now() + '.json');
       fs.writeFileSync(tmp, JSON.stringify(meta, null, 2) + '\n');
       renameOver(tmp, path.join(cacheDir, CACHE_META_NAME));
       cache.meta.installerMtimeMs = installer.mtimeMs;
-    } catch (e) {
+      cache.meta.installerFingerprint = meta.installerFingerprint;
+    } catch (_e) {
       /* отпечаток не обновился — в следующий раз хэшируем снова */
     }
     return true;
@@ -200,7 +282,7 @@ function pruneCache(cacheDir, keepVersion) {
   let names = [];
   try {
     names = fs.readdirSync(cacheDir);
-  } catch (e) {
+  } catch (_e) {
     return removed;
   }
   for (const name of names) {
@@ -212,17 +294,25 @@ function pruneCache(cacheDir, keepVersion) {
     try {
       fs.unlinkSync(path.join(cacheDir, name));
       removed.push(name);
-    } catch (e) {
+    } catch (_e) {
       /* занят — попробуем в следующий раз */
     }
   }
 
   const pendingDir = path.join(cacheDir, 'pending');
+  // AE2a: pending-symlink наружу не ведёт: рекурсия по нему сносила
+  // чужие *.delta-tmp/Setup вне кэша.
+  try {
+    const pendingStat = fs.lstatSync(pendingDir);
+    if (pendingStat.isSymbolicLink() || !pendingStat.isDirectory()) return removed;
+  } catch (_e) {
+    return removed;
+  }
   const prunePending = (dir) => {
     let entries = [];
     try {
       entries = fs.readdirSync(dir, { withFileTypes: true });
-    } catch (e) {
+    } catch (_e) {
       return;
     }
     for (const entry of entries) {
@@ -235,12 +325,17 @@ function pruneCache(cacheDir, keepVersion) {
       const isDeltaTmp = entry.name.endsWith('.delta-tmp');
       const m = entry.name.match(/^BlitzStats-Setup-(.+)\.exe$/);
       const isSetup = !!(m && isSafeVersion(m[1]));
-      if (!isDeltaTmp && !isSetup) continue;
+      // AE5e resume: .part/.part.json сборки чужой версии — мусор,
+      // своей (keepVersion) — оставляем для докачки в этой сессии.
+      const pm = entry.name.match(/^BlitzStats-Setup-(.+)\.exe\.delta-tmp\.part(\.json)?$/);
+      const isPart = !!(pm && isSafeVersion(pm[1]));
+      if (!isDeltaTmp && !isSetup && !isPart) continue;
       if (isSetup && keepVersion && m[1] === keepVersion) continue;
+      if (isPart && keepVersion && pm[1] === keepVersion) continue;
       try {
         fs.unlinkSync(full);
         removed.push(path.relative(cacheDir, full));
-      } catch (e) {
+      } catch (_e) {
         /* занят — попробуем в следующий раз */
       }
     }
@@ -290,6 +385,20 @@ function storeCache(opts) {
     );
   }
   fs.mkdirSync(o.cacheDir, { recursive: true });
+  // AE1d: целый кэш новее не затираем старым (downgrade молча убивал
+  // дельту до следующей версии). Битый/неполный кэш переписать можно —
+  // это самолечение, а не downgrade.
+  const existing = readCache(o.cacheDir);
+  if (
+    existing &&
+    compareSafeVersions(existing.meta.version, o.version) > 0 &&
+    cacheFilesPresent(existing)
+  ) {
+    throw deltaError(
+      'cache-downgrade',
+      'в кэше уже целая версия ' + existing.meta.version + ', старую ' + o.version + ' не пишем',
+    );
+  }
   const stamp = process.pid + '-' + Date.now();
   const installerDest = path.join(o.cacheDir, cacheInstallerName(o.version));
   const blockMapDest = path.join(o.cacheDir, cacheBlockMapName(o.version));
@@ -321,7 +430,7 @@ function storeCache(opts) {
     if (hash.digest('base64') !== o.sha512) {
       try {
         fs.unlinkSync(tmp);
-      } catch (e) {
+      } catch (_e) {
         /* уже нет */
       }
       throw deltaError('bad-cache', 'sha512 установщика не сошёлся с заявленным');
@@ -337,10 +446,13 @@ function storeCache(opts) {
     version: o.version,
     sha512: o.sha512,
     size: cacheSize,
-    // Невалидный URL не роняет целый кэш, но и в meta не пишется.
-    downloadUrl: isCacheDownloadUrl(o.downloadUrl) ? o.downloadUrl : null,
+    // Невалидный URL не роняет целый кэш, но и в meta не пишется;
+    // AE1c: credentials/query из валидного URL срезаются.
+    downloadUrl: sanitizeCacheDownloadUrl(o.downloadUrl),
     cachedAt: new Date().toISOString(),
     installerMtimeMs: destStat.mtimeMs,
+    blockMapSha512: sha512Buffer(o.blockMapBuffer),
+    installerFingerprint: installerFingerprint(destStat),
   };
   const metaTmp = path.join(o.cacheDir, 'tmp-meta-' + stamp + '.json');
   fs.writeFileSync(metaTmp, JSON.stringify(meta, null, 2) + '\n');
@@ -372,6 +484,10 @@ async function validateCache(cacheDir, opts) {
     if (blockMap.totalSize !== cache.meta.size) {
       return { ok: false, reason: 'cache-blockmap-mismatch', cache };
     }
+    // AE1a: валидный, но чужой blockmap той же суммы — mismatch.
+    if (!cache.meta.blockMapSha512 || sha512Buffer(blockMapBuffer) !== cache.meta.blockMapSha512) {
+      return { ok: false, reason: 'cache-blockmap-mismatch', cache };
+    }
     if (o.verifySha512 !== false) {
       const got = await sha512File(cache.installerPath);
       if (got !== cache.meta.sha512) return { ok: false, reason: 'cache-sha512-mismatch', cache };
@@ -391,6 +507,8 @@ async function validateCache(cacheDir, opts) {
 
 module.exports = {
   sha512File,
+  compareSafeVersions,
+  sanitizeCacheDownloadUrl,
   isSafeVersion,
   isSha512,
   cacheInstallerName,

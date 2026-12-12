@@ -137,7 +137,11 @@ function finiteNumOr(v, fallback) {
 }
 function foldSizeControls(scale, size, fontSize, textScale) {
   const ts = Math.min(1.25, Math.max(0.9, finiteNumOr(textScale, 1)));
-  const factor = (SIZE_FACTOR[size] || 1) * (FONT_FACTOR[fontSize] || 1) * ts;
+  // AF21: 'constructor'/'__proto__' из битого store — не факторы:
+  // SIZE_FACTOR['constructor'] это функция, масштаб становился NaN.
+  const sizeFactor = Object.hasOwn(SIZE_FACTOR, size) ? SIZE_FACTOR[size] : 1;
+  const fontFactor = Object.hasOwn(FONT_FACTOR, fontSize) ? FONT_FACTOR[fontSize] : 1;
+  const factor = sizeFactor * fontFactor * ts;
   const base = finiteNumOr(scale, 1);
   return Math.min(2, Math.max(0.5, Math.round(base * factor * 100) / 100));
 }
@@ -262,10 +266,20 @@ function normalizeLayout(input, strict) {
   };
   const pickNum = (key, lo, hi, round) => {
     if (s[key] === undefined) return d[key];
-    const n = Number(s[key]);
-    if (typeof s[key] !== 'number' || !Number.isFinite(n) || n < lo || n > hi) {
-      return strict ? null : clampNum(s[key], lo, hi, d[key]);
+    // AF22: null/bool/'' — не 0 (Number(null)=0 делал виджет невидимым);
+    // число вне диапазона в loose клампим, мусор — дефолт.
+    let n = null;
+    if (typeof s[key] === 'number' && Number.isFinite(s[key])) n = s[key];
+    else if (
+      typeof s[key] === 'string' &&
+      s[key].trim() !== '' &&
+      Number.isFinite(Number(s[key]))
+    ) {
+      n = Number(s[key]);
+      if (strict) return null;
     }
+    if (n == null) return strict ? null : d[key];
+    if (n < lo || n > hi) return strict ? null : clampNum(n, lo, hi, d[key]);
     return round ? Math.round(n * round) / round : n;
   };
   const out = {};
@@ -333,6 +347,16 @@ function normalizeLayout(input, strict) {
   } else out.widgetViewsEnabled = normalizeViewsLoose(s.widgetViewsEnabled);
   for (const k of LAYOUT_KEYS) {
     if (out[k] === null || out[k] === undefined) return fail('Битое значение: ' + k);
+  }
+  // AF24: вид, выключенный в viewsEnabled, не может быть текущим:
+  // strict — отказ, loose — первый включённый вид (main в приоритете).
+  if (out.widgetViewsEnabled[out.view] === false) {
+    if (strict) return fail('Вид виджета выключен в списке видов: ' + out.view);
+    out.view =
+      VIEWS.find((v) => v === 'main' && out.widgetViewsEnabled[v]) ||
+      VIEWS.find((v) => out.widgetViewsEnabled[v]) ||
+      'main';
+    if (out.widgetViewsEnabled[out.view] === false) out.widgetViewsEnabled[out.view] = true;
   }
   // ПВ п.7: размер/шрифт/масштаб цифр старой раскладки — в масштаб.
   out.widgetScale = foldSizeControls(
@@ -430,7 +454,10 @@ function importLayoutString(str) {
 function cleanProfileName(name) {
   if (typeof name !== 'string') return null;
   const n = name.replace(/\s+/g, ' ').trim();
-  if (!n || n.length > MAX_PROFILE_NAME) return null;
+  // AF23: лимит — в кодовых точках (17 emoji = 17 символов, не 34), а
+  // lone surrogate — битое имя, отказ.
+  if (!n || [...n].length > MAX_PROFILE_NAME) return null;
+  if (/[\ud800-\udbff](?![\udc00-\udfff])|(?<![\ud800-\udbff])[\udc00-\udfff]/.test(n)) return null;
   // ПВИД2-229: bidi-override/isolate, zero-width и управляющие символы
   // подделывают имя профиля (визуально то же, байты другие) — отказ.
   // biome-ignore lint/suspicious/noControlCharactersInRegex: управляющие и bidi-символы в имени профиля запрещены намеренно

@@ -33,6 +33,17 @@ function validArg(spec) {
       return 'eu';
     case 'object':
       return {};
+    case 'recordBattle':
+      // ПAP-230: исход боя обязателен, {} не записывает ложное поражение.
+      return { win: true };
+    case 'watchlist':
+      return [];
+    case 'saveGoal':
+      return { id: 'g1', target: 10, metric: 'battles' };
+    case 'dailyGoals':
+      return { targetBattles: 10 };
+    case 'scoutPath':
+      return 'C:\\shots\\battle.png';
     case 'array':
       return [];
     case 'number': {
@@ -283,6 +294,7 @@ const PRELOAD_KEYS = [
   'compareTanks',
   'copyWidgetStats',
   'deactivateLicense',
+  'deleteAllData',
   'deleteGoal',
   'discordStatus',
   'dismissWhatsNew',
@@ -390,6 +402,7 @@ const PRELOAD_KEYS = [
   'widgetDragStart',
   'widgetHeight',
   'widgetLayout',
+  'widgetMenuFocus',
   'widgetPong',
   'widgetShape',
   'widgetWidth',

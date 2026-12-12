@@ -11,9 +11,11 @@
 function num(v) {
   return typeof v === 'number' && Number.isFinite(v) ? v : null;
 }
-function countOrZero(v) {
+function countOrZero(v, max) {
   const n = num(v);
-  return n != null && Number.isInteger(n) && n > 0 ? n : 0;
+  // ПAR230: счётчик выше легитимного максимума (999 из битого store) —
+  // коррупция, не «уже подтверждено»: сброс в 0, а не мгновенный прыжок.
+  return n != null && Number.isInteger(n) && n > 0 && (max == null || n <= max) ? n : 0;
 }
 function isObj(v) {
   return !!v && typeof v === 'object' && !Array.isArray(v);
@@ -40,7 +42,7 @@ const SESSION_STATES = Object.freeze([
 // (например hangar -> dead) не запрещён навсегда, но требует на 2
 // подтверждения больше: реальный экран мог быть пропущен опросом.
 const SESSION_EDGES = Object.freeze({
-  hangar: Object.freeze(['loading', 'battle', 'results']), // ПJ-СЕС230: loading/countdown транзиентны, опрос мог их пропустить
+  hangar: Object.freeze(['loading', 'countdown', 'battle', 'results']), // ПJ-СЕС230: loading/countdown транзиентны, опрос мог их пропустить
   loading: Object.freeze(['countdown', 'battle', 'hangar']),
   countdown: Object.freeze(['battle', 'hangar']),
   battle: Object.freeze(['dead', 'results', 'hangar']),
@@ -87,8 +89,8 @@ function stepSession(prev, observation) {
     transitions: Array.isArray(s.transitions) ? s.transitions.slice() : [],
     // Битый store не воскрешает счётчики строкой/NaN и время строкой.
     candidate: SESSION_STATES.includes(s.candidate) ? s.candidate : null,
-    candidateCount: countOrZero(s.candidateCount),
-    unknownCount: countOrZero(s.unknownCount),
+    candidateCount: countOrZero(s.candidateCount, SESSION_CONFIRMATIONS + 1),
+    unknownCount: countOrZero(s.unknownCount, SESSION_UNKNOWN_CONFIRMATIONS - 1),
     since: num(s.since),
     lastAt: num(s.lastAt),
     battleStartedAt: num(s.battleStartedAt),
@@ -270,13 +272,18 @@ function redactionPlan(frame, rects, opts) {
 function applyBlackRectsToRgba(data, width, height, rectsPx) {
   const w = Math.floor(num(width) || 0);
   const h = Math.floor(num(height) || 0);
-  if (!data || typeof data.length !== 'number' || w <= 0 || h <= 0 || data.length < w * h * 4) {
+  // ПAR230: строка/объект с length — не пиксели: раньше давали пустой
+  // массив вместо честного null.
+  const isPixels = Array.isArray(data) || ArrayBuffer.isView(data);
+  if (!isPixels || w <= 0 || h <= 0 || data.length < w * h * 4) {
     return null;
   }
   // ПСЕС230: не-массив rects (кроме null/undefined = «прямоугольников
   // нет») — отказ null, а не молчаливая незакрытая копия кадра.
   if (rectsPx != null && !Array.isArray(rectsPx)) return null;
-  const out = new Uint8ClampedArray(data.subarray ? data.subarray(0, w * h * 4) : data);
+  const out = new Uint8ClampedArray(
+    data.subarray ? data.subarray(0, w * h * 4) : data.slice(0, w * h * 4),
+  );
   for (const r of Array.isArray(rectsPx) ? rectsPx : []) {
     if (!isObj(r)) continue;
     let rx = num(r.x);
@@ -324,7 +331,17 @@ const DAY_MS = 24 * 60 * 60 * 1000;
 function fileTimeMs(f) {
   if (!isObj(f)) return null;
   if (num(f.at) != null) return num(f.at);
-  const t = f.atIso ? Date.parse(f.atIso) : NaN;
+  // ПAR230: atIso — только ISO-строка с реальной датой: число 2026
+  // Date.parse превращал в 1 января 2026 и файл удалялся как expired.
+  if (typeof f.atIso !== 'string') return null;
+  const m = /^(\d{4})-(\d{2})-(\d{2})/.exec(f.atIso);
+  if (!m) return null;
+  const d = new Date(Date.UTC(2000, +m[2] - 1, +m[3]));
+  d.setUTCFullYear(+m[1]);
+  if (d.getUTCFullYear() !== +m[1] || d.getUTCMonth() !== +m[2] - 1 || d.getUTCDate() !== +m[3]) {
+    return null;
+  }
+  const t = Date.parse(f.atIso);
   return Number.isFinite(t) ? t : null;
 }
 
@@ -445,13 +462,9 @@ function screenshotRotationPlan(files, nowMs, opts) {
 // (подтверждение пользователя), иначе план пустой и ok:false.
 function screenshotDeleteAllPlan(files, opts) {
   const o = isObj(opts) ? opts : {};
-  const seen = new Set();
-  const list = (Array.isArray(files) ? files : []).filter(isObj).filter((f) => {
-    const key = f.path || f.name || f;
-    if (seen.has(key)) return false;
-    seen.add(key);
-    return true;
-  });
+  // ПAR230: без дедупа по имени — две записи с одним именем это два
+  // файла в плане «удалить все», а не один.
+  const list = (Array.isArray(files) ? files : []).filter(isObj);
   if (o.confirmed !== true) {
     return { ok: false, reason: 'confirmation-required', remove: [], count: 0 };
   }

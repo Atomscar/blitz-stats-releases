@@ -133,7 +133,10 @@ test('п.150 bindPointerDown: pointerdown+passive, отписка, честны�
     ['add', 'pointerdown', { passive: true, once: false }],
     ['remove', 'pointerdown', { passive: true, once: false }],
   ]);
-  assert.equal(P.bindPointerDown(null, () => {}), null);
+  assert.equal(
+    P.bindPointerDown(null, () => {}),
+    null,
+  );
   assert.equal(P.bindPointerDown(el, null), null);
 });
 
@@ -369,10 +372,7 @@ test('п.155 compile cache: статусы, env-отключение, непод
   });
   assert.equal(disabled.statusName, 'DISABLED');
   assert.equal(called, false);
-  assert.equal(
-    S.enableNodeCompileCache({ nodeModule: {}, env: {} }).reason,
-    'unsupported-node',
-  );
+  assert.equal(S.enableNodeCompileCache({ nodeModule: {}, env: {} }).reason, 'unsupported-node');
   const thrown = S.enableNodeCompileCache({
     nodeModule: {
       enableCompileCache: () => {
@@ -423,7 +423,11 @@ test('п.156 asar.ordering: конфиг, файл и список синхро�
   });
   assert.equal(bad.ok, false);
   assert.equal(bad.errors.length, 3);
-  assert.deepEqual(S.parseAsarOrdering(': a.js\nx:b.js\nc.js\n'), ['a.js', 'b.js', 'c.js']);
+  assert.deepEqual(S.parseAsarOrdering(': a.js\n# comment\nrenderer\\index.html\nc.js\n'), [
+    'a.js',
+    'renderer/index.html',
+    'c.js',
+  ]); // AD30: C:/ADS не срезаются, комментарий и backslash нормализуются
 });
 
 test('п.156 упакованный asar: ordering реально кладёт горячие файлы первыми', async (t) => {

@@ -20,10 +20,15 @@ test('ПВ1: одна кнопка «открыть полное окно», д�
   assert.equal((controls.match(/id="wFull"/g) || []).length, 1);
   assert.ok(controls.includes('Открыть полное окно'), 'подпись называет действие');
   // Каждая кнопка шапки — с title, называющим действие.
-  for (const id of ['wCycle', 'wGear', 'wUpd', 'wCard', 'wFull']) { // ПЧ: wSizeCycle убрана
+  for (const id of ['wCycle', 'wGear', 'wUpd', 'wCard', 'wFull']) {
+    // ПЧ: wSizeCycle убрана
     const btn = controls.match(new RegExp('id="' + id + '"[^>]*>'));
     assert.ok(btn, id + ' есть в шапке');
-    assert.ok(/title="[^"]{8,}"/.test(controls.slice(0, controls.indexOf('id="' + id + '"')) + btn[0]) || /title=/.test(btn[0]), id + ' с тултипом');
+    assert.ok(
+      /title="[^"]{8,}"/.test(controls.slice(0, controls.indexOf('id="' + id + '"')) + btn[0]) ||
+        /title=/.test(btn[0]),
+      id + ' с тултипом',
+    );
   }
   // Эмодзи-картинка заменена иконкой в едином стиле.
   assert.ok(!controls.includes('🖼'), 'нет эмодзи в шапке');
@@ -31,12 +36,23 @@ test('ПВ1: одна кнопка «открыть полное окно», д�
 
 // --- ПВ2: вид vs пресеты — без дублей названий, настройки не слетают ---
 test('ПВ2: названия пресетов не дублируют названия видов', () => {
-  const viewLabels = ['Основной', 'Сессия', 'Карьера', 'Минимум', 'Сессия по танкам', 'До боя', 'После боя'];
+  const viewLabels = [
+    'Основной',
+    'Сессия',
+    'Карьера',
+    'Минимум',
+    'Сессия по танкам',
+    'До боя',
+    'После боя',
+  ];
   for (const p of L.PRESETS) {
     assert.ok(!viewLabels.includes(p.label), 'пресет «' + p.label + '» не дублирует вид');
   }
   // id пресетов неизменны — сохранённый активный пресет/профиль жив.
-  assert.deepEqual(L.PRESETS.map((p) => p.id), ['standard', 'compact', 'session', 'stream', 'minimum']);
+  assert.deepEqual(
+    L.PRESETS.map((p) => p.id),
+    ['standard', 'compact', 'session', 'stream', 'minimum'],
+  );
   // Панель объясняет разницу одной строкой и не зовёт пресеты видом.
   assert.ok(html.includes('Готовые наборы настроек'), 'ряд пресетов переименован');
   assert.ok(html.includes('Что показывает виджет'), 'ряд вида переименован понятно');
@@ -56,7 +72,11 @@ test('ПВ2 фаза2: существующий профиль (вид session +
     widgetStatsOpacity: 0.8,
     widgetScale: 1.25,
     widgetSize: 'wide',
-    widgetRows: L.defaultLayout().widgetRows.map((r) => ({ id: r.id, on: ['damage', 'winrate', 'streak'].includes(r.id), sep: r.sep })),
+    widgetRows: L.defaultLayout().widgetRows.map((r) => ({
+      id: r.id,
+      on: ['damage', 'winrate', 'streak'].includes(r.id),
+      sep: r.sep,
+    })),
   });
   const norm = L.normalizeLayout(saved, false);
   assert.equal(norm.ok, true);
@@ -83,7 +103,9 @@ test('ПВ3: в окне настроек фон применяется толь
   assert.ok(fn.includes('IS_WIDGET_SETTINGS'), 'есть ветка окна настроек');
   assert.ok(/#app|getElementById\('app'\)/.test(fn), 'фон ставится на превью #app');
   // Документ окна настроек принудительно непрозрачен.
-  assert.ok(/IS_WIDGET_SETTINGS[\s\S]{0,400}documentElement\.style\.background = '#0f141c'/.test(fn));
+  assert.ok(
+    /IS_WIDGET_SETTINGS[\s\S]{0,400}documentElement\.style\.background = '#0f141c'/.test(fn),
+  );
 });
 
 test('ПВ3: прозрачность цифр скоуплена плашкой, панель не трогается', () => {
@@ -105,21 +127,40 @@ test('ПВ3: масштаб меняет только окно виджета, �
 
 // --- ПВ4: кнопки шапки гаснут без курсора ---
 test('ПВ4: показ кнопок — JS-класс наведения, не :hover/:focus-within', () => {
-  assert.ok(!/body\.widget:hover \.w-controls/.test(html), 'нет :hover-показа (залипает в Electron)');
-  assert.ok(!/body\.widget:focus-within \.w-controls/.test(html), 'нет :focus-within (фокус после клика держал кнопки)');
+  assert.ok(
+    !/body\.widget:hover \.w-controls/.test(html),
+    'нет :hover-показа (залипает в Electron)',
+  );
+  assert.ok(
+    !/body\.widget:focus-within \.w-controls/.test(html),
+    'нет :focus-within (фокус после клика держал кнопки)',
+  );
   assert.ok(html.includes('html.w-hover'), 'показ по классу w-hover');
 });
 
 test('ПВ4: уход курсора, потеря фокуса и уход в игру скрывают кнопки', () => {
   assert.ok(/mouseleave[\s\S]{0,120}setWidgetHover\(false\)/.test(html), 'mouseleave скрывает');
-  assert.ok(/addEventListener\('blur'[\s\S]{0,200}setWidgetHover\(false\)/.test(html), 'blur окна скрывает');
-  assert.ok(/mouseout[\s\S]{0,200}relatedTarget/.test(html), 'mouseout в никуда (другой монитор/игра) скрывает');
+  assert.ok(
+    /addEventListener\('blur'[\s\S]{0,200}setWidgetHover\(false\)/.test(html),
+    'blur окна скрывает',
+  );
+  assert.ok(
+    /mouseout[\s\S]{0,200}relatedTarget/.test(html),
+    'mouseout в никуда (другой монитор/игра) скрывает',
+  );
   assert.ok(/mouseenter[\s\S]{0,120}setWidgetHover\(true\)/.test(html), 'mouseenter показывает');
 });
 
 test('ПВ4: затухание плавное, при reduced-motion — мгновенное', () => {
-  assert.ok(/\.w-controls\{[^}]*transition:opacity/.test(html) || /body\.widget \.w-controls\{opacity:0;pointer-events:none;transition:opacity/.test(html));
-  assert.ok(/prefers-reduced-motion: reduce\)\{body\.widget \.w-controls,[^}]*\{transition:none\}/.test(html));
+  assert.ok(
+    /\.w-controls\{[^}]*transition:opacity/.test(html) ||
+      /body\.widget \.w-controls\{opacity:0;pointer-events:none;transition:opacity/.test(html),
+  );
+  assert.ok(
+    /prefers-reduced-motion: reduce\)\{body\.widget \.w-controls,[^}]*\{transition:none\}/.test(
+      html,
+    ),
+  );
 });
 
 // --- ПВ5: подписи метрик называют то, что показано ---
@@ -128,7 +169,10 @@ test('ПВ5: суммарный урон не подписывается «за 
   // подписать сумму как сумму за N боёв, а не «Урон за бой».
   assert.ok(main.includes('damage: k === 1 ? d : null, totalDamage: d'));
   assert.ok(!html.includes("item('damage','Урон за бой', lbDmg"), 'старой подписи суммы нет');
-  assert.ok(/lbBattles > 1 \? 'Урон за ' \+ lbBattles/.test(html), 'сумма подписана «Урон за N боёв»');
+  assert.ok(
+    /lbBattles > 1 \? 'Урон за ' \+ lbBattles/.test(html),
+    'сумма подписана «Урон за N боёв»',
+  );
   assert.ok(html.includes("'Урон за бой'"), 'один бой — честно «Урон за бой»');
   const avg = Math.round(13171 / 4);
   assert.equal(avg, 3293);
@@ -159,15 +203,29 @@ test('ПВ6: рендерер сообщает фиксированную гео
   const rh = html.match(/function reportWidgetHeight\(\) \{[\s\S]*?\n\}/)[0];
   assert.ok(rh.includes('wFixedGeometry()'), 'высота — фиксированная');
   // Колонки сжимаются с ellipsis: крайние цифры не растягивают плашку.
-  assert.ok(/\.w-item\{[^}]*flex:1 1 62px;min-width:0/.test(html), 'ПН: basis 62px — строки переносятся, не исчезают');
-  assert.ok(/body\.widget \.w-strip\{[^}]*flex-wrap:wrap/.test(html), 'ПН: плашка переносит включённые строки');
-  assert.ok(/\.w-tanks\{[^}]*overflow-y:auto/.test(html), 'список танков скроллится внутри фиксированной высоты');
+  assert.ok(
+    /\.w-item\{[^}]*flex:1 1 62px;min-width:0/.test(html),
+    'ПН: basis 62px — строки переносятся, не исчезают',
+  );
+  assert.ok(
+    /body\.widget \.w-strip\{[^}]*flex-wrap:wrap/.test(html),
+    'ПН: плашка переносит включённые строки',
+  );
+  assert.ok(
+    /\.w-tanks\{[^}]*overflow-y:auto/.test(html),
+    'список танков скроллится внутри фиксированной высоты',
+  );
 });
 
 // --- ПВ7: один ползунок размера вместо четырёх управлений ---
 test('ПВ7: миграция сворачивает размер/шрифт/масштаб цифр в масштаб, с guard', () => {
   // Существующий профиль: широкий + крупный шрифт + цифры 125% + масштаб 100%
-  const before = { widgetSize: 'wide', widgetFontSize: 'large', widgetTextScale: 1.25, widgetScale: 1 };
+  const before = {
+    widgetSize: 'wide',
+    widgetFontSize: 'large',
+    widgetTextScale: 1.25,
+    widgetScale: 1,
+  };
   const m = L.migrateSizeControls(before);
   assert.equal(m.migrated, true);
   // 560/440 * 26/22 * 1.25 = 1.88 — видимый размер цифр сохранён
@@ -180,13 +238,28 @@ test('ПВ7: миграция сворачивает размер/шрифт/м�
   assert.equal(again.migrated, false);
   assert.equal(again.settings.widgetScale, 1.88);
   // Дефолты свежего store: масштаб 100% не уезжает
-  const fresh = L.migrateSizeControls({ widgetSize: 'medium', widgetFontSize: 'medium', widgetTextScale: 1, widgetScale: 1 });
+  const fresh = L.migrateSizeControls({
+    widgetSize: 'medium',
+    widgetFontSize: 'medium',
+    widgetTextScale: 1,
+    widgetScale: 1,
+  });
   assert.equal(fresh.settings.widgetScale, 1);
   // Компактный + мелкий шрифт + масштаб 150%: 0.818*0.727*1.5=0.89
-  const c = L.migrateSizeControls({ widgetSize: 'compact', widgetFontSize: 'small', widgetTextScale: 1, widgetScale: 1.5 });
+  const c = L.migrateSizeControls({
+    widgetSize: 'compact',
+    widgetFontSize: 'small',
+    widgetTextScale: 1,
+    widgetScale: 1.5,
+  });
   assert.equal(c.settings.widgetScale, 0.89);
   // Кламп сверху
-  const big = L.migrateSizeControls({ widgetSize: 'wide', widgetFontSize: 'large', widgetTextScale: 1.25, widgetScale: 2 });
+  const big = L.migrateSizeControls({
+    widgetSize: 'wide',
+    widgetFontSize: 'large',
+    widgetTextScale: 1.25,
+    widgetScale: 2,
+  });
   assert.equal(big.settings.widgetScale, 2);
 });
 
@@ -213,7 +286,10 @@ test('ПВ7: пресеты раскладки задают размер тол�
 // --- ПВ8: ничего не закреплено насильно ---
 const X = require('../widget-extras.js');
 test('ПВ8а: средний урон отключается и переживает нормализацию (перезапуск)', () => {
-  const rows = L.defaultLayout().widgetRows.map((r) => ({ ...r, on: r.id === 'damage' ? false : r.on }));
+  const rows = L.defaultLayout().widgetRows.map((r) => ({
+    ...r,
+    on: r.id === 'damage' ? false : r.on,
+  }));
   const norm = L.normalizeLayout({ widgetRows: rows }, false);
   assert.equal(norm.layout.widgetRows.find((r) => r.id === 'damage').on, false);
   // Дефолт свежего store — включён
@@ -224,7 +300,15 @@ test('ПВ8а: средний урон отключается и пережив�
 });
 
 test('ПВ8б: вид «Основной» отключается, листание только по включённым', () => {
-  const en = X.normalizeViewsEnabled({ main: false, session: true, career: false, mini: false, tanks: false, pre: false, post: false });
+  const en = X.normalizeViewsEnabled({
+    main: false,
+    session: true,
+    career: false,
+    mini: false,
+    tanks: false,
+    pre: false,
+    post: false,
+  });
   assert.equal(en.main, false);
   assert.deepEqual(X.enabledWidgetViews({ widgetViewsEnabled: en }), ['session']);
   assert.equal(X.nextWidgetView('session', { widgetViewsEnabled: en }), 'session');
@@ -232,7 +316,15 @@ test('ПВ8б: вид «Основной» отключается, листан�
 });
 
 test('ПВ8б: все виды выключены — честный фолбэк, не ноль видов', () => {
-  const allOff = { main: false, session: false, career: false, mini: false, tanks: false, pre: false, post: false };
+  const allOff = {
+    main: false,
+    session: false,
+    career: false,
+    mini: false,
+    tanks: false,
+    pre: false,
+    post: false,
+  };
   const views = X.enabledWidgetViews({ widgetViewsEnabled: allOff });
   assert.deepEqual(views, ['main'], 'фолбэк — один вид, виджет не пустой');
   // В панели последний включённый вид нельзя выключить без подсказки

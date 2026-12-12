@@ -22,11 +22,13 @@ function exactNickMatch(a, b) {
 // Точное совпадение (полный ник, включая завершающее _) — первым,
 // остальные в исходном порядке. Каждый результат помечен exact.
 function sortPlayersByExact(players, query) {
-  const list = (Array.isArray(players) ? players : []).map((p) => ({
-    account_id: p?.account_id,
-    nickname: p?.nickname,
-    exact: !!(p && exactNickMatch(p.nickname, query)),
-  }));
+  const list = (Array.isArray(players) ? players : []).map((p) =>
+    Object.assign({}, p && typeof p === 'object' ? p : {}, {
+      account_id: p?.account_id,
+      nickname: p?.nickname,
+      exact: !!(p && exactNickMatch(p.nickname, query)),
+    }),
+  );
   return list
     .map((p, i) => [p, i])
     .sort((x, y) => y[0].exact - x[0].exact || x[1] - y[1])
@@ -47,6 +49,12 @@ function pickExactPlayer(players, nick) {
 // заново искал startswith — похожий аккаунт мог подмениться.
 // Теперь запись несёт account_id+region, клик выбирает по ID.
 // Старые строковые записи читаются как {nickname, account_id:null}.
+const KNOWN_REGIONS = ['eu', 'na', 'asia'];
+function normalizeRegion(v) {
+  if (typeof v !== 'string') return null;
+  const r = v.trim().toLowerCase();
+  return KNOWN_REGIONS.includes(r) ? r : null;
+}
 function normalizeRecent(list) {
   const out = [];
   const seen = new Set();
@@ -58,7 +66,7 @@ function normalizeRecent(list) {
       entry = {
         nickname: String(item.nickname).trim(),
         account_id: normalizeId(item.account_id),
-        region: typeof item.region === 'string' && item.region ? item.region : null,
+        region: normalizeRegion(item.region),
       };
     }
     if (!entry) continue;
@@ -79,7 +87,7 @@ function recordRecent(list, acc) {
   const entry = {
     nickname: String(acc.nickname).trim(),
     account_id: normalizeId(acc.account_id),
-    region: typeof acc.region === 'string' && acc.region ? acc.region : null,
+    region: normalizeRegion(acc.region),
   };
   const rest = normalizeRecent(list).filter((e) => {
     if (entry.account_id && e.account_id) return e.account_id !== entry.account_id;
@@ -107,7 +115,7 @@ function clearStaleUpdateState(store, currentVersion, compareVersions) {
   if (avail && typeof currentVersion === 'string' && typeof compareVersions === 'function') {
     try {
       installed = compareVersions(avail, currentVersion) <= 0;
-    } catch (e) {
+    } catch (_e) {
       installed = false; // битый компаратор/версия — состояние не трогаем
     }
   }
@@ -142,7 +150,7 @@ function clearStaleUpdateState(store, currentVersion, compareVersions) {
 function receiverHealthUrl(reportUrl) {
   const url = String(reportUrl || '');
   if (!url) return '';
-  return url.replace(/\/report\/?$/, '/health');
+  return url.replace(/\/report\/?(?=[?#]|$)/i, '/health');
 }
 
 // Вердикт проверки приёмника по ответу GET /health.
@@ -162,8 +170,8 @@ function receiverVerdict(status, text) {
   if (code === 200) {
     let parsed = null;
     try {
-      parsed = typeof text === 'string' && text ? JSON.parse(text) : null;
-    } catch (e) {
+      parsed = typeof text === 'string' && text ? JSON.parse(text.replace(/^\ufeff/, '')) : null;
+    } catch (_e) {
       parsed = null;
     }
     if (parsed && parsed.ok === true) {
@@ -277,6 +285,9 @@ function diagShouldRun(reason, lastRunAtMs, nowMs, minIntervalMs) {
   if (last == null || last <= 0) return true;
   const now = strictNum(nowMs);
   if (now == null) return false;
+  // ПО-230: lastRunAt в будущем (часы откатили назад) — не «свежий
+  // прогон»: иначе диагностика блокируется на всё время отката.
+  if (last > now) return true;
   const gapIn = strictNum(minIntervalMs);
   const gap = gapIn != null && gapIn > 0 ? gapIn : DIAG_MIN_INTERVAL_MS;
   return now - last >= gap;
@@ -288,23 +299,22 @@ function diagHistoryPush(history, entry, limit) {
   const list = (Array.isArray(history) ? history : []).filter((e) => e && typeof e === 'object');
   if (!entry || typeof entry !== 'object') return list;
   const sig = (e) =>
-    (typeof e.worst === 'string' ? e.worst : '?') +
-    '|' +
-    (Array.isArray(e.failed) ? e.failed.filter((x) => typeof x === 'string') : [])
-      .slice()
-      .sort()
-      .join(',');
+    JSON.stringify([
+      typeof e.worst === 'string' ? e.worst : '?',
+      (Array.isArray(e.failed) ? e.failed.filter((x) => typeof x === 'string') : []).slice().sort(),
+    ]);
+  const lim = strictCount(limit);
+  const cap = lim != null && lim > 0 ? lim : 10;
   const head = list[0];
   if (head && sig(head) === sig(entry)) {
     list[0] = Object.assign({}, head, {
       ranAt: entry.ranAt,
       repeats: (strictCount(head.repeats) || 1) + 1,
     });
-    return list;
+    return list.slice(0, cap);
   }
   list.unshift(Object.assign({ repeats: 1 }, entry));
-  const lim = strictCount(limit);
-  return list.slice(0, lim != null && lim > 0 ? lim : 10);
+  return list.slice(0, cap);
 }
 
 // ---------- 9. Целостность: остатки прошлых версий ----------
@@ -323,8 +333,13 @@ const KNOWN_LEGACY_EXTRAS = [
 ];
 
 function isKnownLegacyExtra(rel) {
-  const p = String(rel || '').replace(/\\/g, '/');
-  if (KNOWN_LEGACY_EXTRAS.includes(p)) return true;
+  // Windows-варианты того же пути: регистр, ./, двойные слэши.
+  const p = String(rel || '')
+    .replace(/\\/g, '/')
+    .replace(/\/{2,}/g, '/')
+    .replace(/^(\.\/)+/, '')
+    .toLowerCase();
+  if (KNOWN_LEGACY_EXTRAS.some((k) => k.toLowerCase() === p)) return true;
   return /(^|\/)node_modules\/@oxc-parser\//.test(p);
 }
 
@@ -340,7 +355,9 @@ function applyLicenseValidation(license, outcome, nowMs) {
   const lic = Object.assign({}, license || {});
   const o = outcome || {};
   const atMs = strictNum(nowMs);
-  const at = new Date(atMs != null && atMs > 0 ? atMs : Date.now()).toISOString();
+  const at = new Date(
+    atMs != null && atMs > 0 && atMs <= 8640000000000000 ? atMs : Date.now(),
+  ).toISOString();
   if (o.kind === 'revoked' || LICENSE_HARD_REASONS.includes(o.reason)) {
     lic.status = 'revoked';
     lic.revokedCheck = 'revoked';
@@ -350,7 +367,7 @@ function applyLicenseValidation(license, outcome, nowMs) {
       license: lic,
       pro: false,
       revoked: true,
-      message: o.message || LICENSE_REVOKE_MESSAGE,
+      message: typeof o.message === 'string' && o.message ? o.message : LICENSE_REVOKE_MESSAGE,
     };
   }
   if (o.kind === 'ok') {
@@ -421,6 +438,9 @@ function closeDialogOutcome(response, checkboxChecked) {
 function trayClickAction(state) {
   const st = state || {};
   if (st.widgetMode || st.mainMinimized) return 'show-main';
+  // Видимое, но неактивное окно (за игрой) клик по трею призывает,
+  // а не прячет: прячем только активное окно (toggle).
+  if (st.mainVisible && st.mainFocused === false) return 'show-main';
   return st.mainVisible ? 'hide-main' : 'show-main';
 }
 

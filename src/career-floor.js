@@ -108,6 +108,17 @@ function sanitizeCounters(out) {
     out.ratedWins = null;
     out.ratedLosses = null;
   }
+  // ПАГ4-230: капы на бой — Frankenstein-пол из другой эпохи
+  // (damage/xp/frags при малом числе боёв) не даёт avgDamage=1e6.
+  const capPerBattle = (k, base, cap) => {
+    if (out[k] == null || out[base] == null) return;
+    if (out[base] === 0 ? out[k] > 0 : out[k] / out[base] > cap) out[k] = null;
+  };
+  capPerBattle('damageDealt', 'regularBattles', 20000);
+  capPerBattle('damageReceived', 'regularBattles', 20000);
+  capPerBattle('xp', 'regularBattles', 10000);
+  capPerBattle('frags', 'regularBattles', 7);
+  capPerBattle('ratedDamageDealt', 'ratedBattles', 20000);
   return out;
 }
 function careerCounters(c) {
@@ -176,10 +187,15 @@ function applyCareerFloor(career, opts) {
   if (floorRated > liveRated) {
     // Группа целиком с пола: нет побед/урона пола — null, а не цифры
     // живого нового сезона поверх старых боёв (смешанный сезон).
+    // Равные бои — живой сезон не сброшен: rated остаётся живым
+    // целиком (максимум по полям давал wins+losses>battles и null).
     c.ratedBattles = floorRated;
-    c.ratedWins = floorNum('ratedWins');
-    c.ratedLosses = floorNum('ratedLosses');
-    c.ratedDamageDealt = floorNum('ratedDamageDealt');
+    const ratedField = (k) => {
+      return floorNum(k);
+    };
+    c.ratedWins = ratedField('ratedWins');
+    c.ratedLosses = ratedField('ratedLosses');
+    c.ratedDamageDealt = ratedField('ratedDamageDealt');
     c.ratedWinrate =
       c.ratedBattles && c.ratedWins != null && c.ratedWins <= c.ratedBattles
         ? +((100 * c.ratedWins) / c.ratedBattles).toFixed(2)
@@ -201,6 +217,9 @@ function applyCareerFloor(career, opts) {
     'damageReceived',
     'xp',
     'frags',
+    // ПАГ4-230: survived тоже с пола — иначе survived/survival/deaths
+    // говорят три разные вещи после подъёма боёв.
+    'survived',
   ]) {
     const fv = floorNum(k);
     if (fv != null && (liveNum(k) || 0) < fv) {
@@ -243,7 +262,11 @@ function applyCareerFloor(career, opts) {
     const floorDeaths = floorNum('regularBattles') - floorNum('survived');
     deaths = deaths == null ? floorDeaths : Math.max(deaths, floorDeaths);
   }
-  if (deaths != null && b != null && deaths > b) deaths = null;
+  // ПАГ4-230: deaths>battles невозможно; при известном survived
+  // deaths пересчитывается, а не теряется в null.
+  if (deaths != null && b != null && deaths > b) {
+    deaths = survivedLive != null && survivedLive <= b ? b - survivedLive : null;
+  }
   c.deaths = deaths;
   c.destructionRatio =
     deaths != null && deaths > 0 && frags != null ? +(frags / deaths).toFixed(2) : null;
@@ -251,6 +274,14 @@ function applyCareerFloor(career, opts) {
   // (иначе живое значение свежее серверного).
   if (regFloored && floorNum('survived') != null && b) {
     c.survival = floorNum('survived') <= b ? +((100 * floorNum('survived')) / b).toFixed(2) : null;
+  }
+  // ПАГ4-230: процентные passthrough-поля валидируются: survival=150
+  // и hitRate=200 — не данные, а null (винрейт пересчитывается выше).
+  for (const k of ['survival', 'hitRate']) {
+    if (k in c) {
+      c[k] =
+        typeof c[k] === 'number' && Number.isFinite(c[k]) && c[k] >= 0 && c[k] <= 100 ? c[k] : null;
+    }
   }
 
   // Турниры: максимум из пола, прошлой карьеры и живой (живая всегда
@@ -268,19 +299,28 @@ function applyCareerFloor(career, opts) {
   const regTotal = liveNum('regularBattles');
   const ratedTotal = liveNum('ratedBattles');
   const tourTotal = liveNum('tournamentBattles');
-  c.totalBattles =
-    regTotal == null && (ratedTotal != null || tourTotal != null)
-      ? null
-      : (regTotal || 0) + (ratedTotal || 0) + (tourTotal || 0);
+  // ПАГ4-230: все составляющие неизвестны — total null, а не 0 боёв.
+  c.totalBattles = regTotal == null ? null : regTotal + (ratedTotal || 0) + (tourTotal || 0);
 
   const newFloor = mergeCareerFloor(floor, careerCounters(c));
-  // Чужой/неизвестный пол не переписываем и владельца не теряем
-  // (но мусорные NaN/Infinity из битого store наружу не эхоим).
-  if (storedRaw && !stored) return { career: c, floor: cleanEcho(storedRaw, 0) };
-  return {
-    career: c,
-    floor: newFloor && accountId != null ? Object.assign({ accountId: accountId }, newFloor) : null,
-  };
+  const ownFloor =
+    newFloor && accountId != null ? Object.assign({ accountId: accountId }, newFloor) : null;
+  // ПАГ4-230: чужой пол не применяется и НЕ возвращается как текущий
+  // (guardCareer записал бы его обратно и собственный пол нового
+  // аккаунта никогда не возник бы). Чужой возвращается отдельно
+  // (foreignFloor) — wiring хранит полы по аккаунтам. Владелец
+  // текущего аккаунта неизвестен — чужой пол сохраняем как есть.
+  if (storedRaw && !stored) {
+    if (accountId != null) {
+      return {
+        career: c,
+        floor: ownFloor || { accountId: accountId },
+        foreignFloor: cleanEcho(storedRaw, 0),
+      };
+    }
+    return { career: c, floor: cleanEcho(storedRaw, 0) };
+  }
+  return { career: c, floor: ownFloor };
 }
 
 module.exports = {

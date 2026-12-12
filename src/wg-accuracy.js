@@ -4,10 +4,9 @@ const Extra = require('./wg-accuracy-extra.js'); // ПТОЧ: чистое яд�
 const SESSION_IDLE_MS = Extra.SESSION_IDLE_MS;
 const WG_ID_BATCH = Extra.WG_ID_BATCH;
 const WG_LIMIT_PER_SEC = 10; // лимит WG: 10 запросов/сек на ключ/IP
-const num = Extra.num;
-const counter = Extra.counter;
-const chunkIds = Extra.chunkIds;
-const tankBattleDiff = Extra.tankBattleDiff;
+// Ядро в extra: модуль ≤600 строк.
+const { num, counter, chunkIds, tankBattleDiff, streakKind, hasWgCode } = Extra;
+const { WG_AUTH_CODES, replayDedupKey, dataAgeBadge } = Extra;
 function pct2(wins, battles) {
   const w = counter(wins);
   const b = counter(battles);
@@ -24,19 +23,26 @@ function identifyBattleTankByTime(prev, cur) {
   const rows = tankBattleDiff(prev, cur);
   if (!rows.length) return { tankId: null, reason: 'no-change', candidates: [] };
   const total = rows.reduce((s, r) => s + r.battles, 0);
-  // Танк вне baseline с >1 боем — неполный baseline, не «пропущенные бои».
   if (rows.some((r) => r.baselineMissing && r.battles > 1)) {
     return { tankId: null, reason: 'baseline-missing', candidates: rows, total };
   }
   if (rows.length > 1) return { tankId: null, reason: 'ambiguous', candidates: rows, total };
   if (total !== 1) return { tankId: null, reason: 'aggregate', candidates: rows, total };
   const r = rows[0];
-  // Подтверждение: время выросло; для нового танка (+1, не было в baseline)
-  // само время боя — подтверждение. Нет роста/нет времени — танк не утверждаем.
+  // Нет роста времени/нет времени — танк не утверждаем.
+  // Новый танк: время новее любого baseline, иначе старый бой.
+  const baselineMaxTime = Math.max(
+    0,
+    ...Object.values(prev).map((t) =>
+      t && typeof t === 'object' && counter(t.lastBattleTime) ? counter(t.lastBattleTime) : 0,
+    ),
+  );
   const timeConfirmed =
     r.lastBattleTime != null &&
-    (r.baselineMissing ||
-      (r.prevLastBattleTime != null && r.lastBattleTime > r.prevLastBattleTime));
+    r.lastBattleTime > 0 && // 0 — «времени нет», не подтверждение боя
+    (r.baselineMissing
+      ? baselineMaxTime === 0 || r.lastBattleTime > baselineMaxTime
+      : r.prevLastBattleTime != null && r.lastBattleTime > r.prevLastBattleTime);
   if (!timeConfirmed) {
     return {
       tankId: null,
@@ -84,16 +90,22 @@ function accountInfoFields(opts) {
 }
 function requestBudget(opts) {
   const o = opts || {};
-  const intervalMs = Math.max(100, num(o.intervalMs) || 1000);
-  const perCycle = Math.max(0, num(o.requestsPerCycle) == null ? 1 : num(o.requestsPerCycle));
-  const perSec = +((perCycle * 1000) / intervalMs).toFixed(3);
+  // Невозможный интервал (0/-5) — одна замена 1000; 2.5 запроса — дефолт 1.
+  const intervalIn = num(o.intervalMs);
+  const intervalMs = intervalIn != null && intervalIn > 0 ? Math.max(100, intervalIn) : 1000;
+  // Дробные запросы округляем вверх: 10.0004/цикл — это 11 запросов
+  // в бюджете, округление вниз прятало превышение лимита (AJ22).
+  const perCycleIn = num(o.requestsPerCycle);
+  const perCycle = perCycleIn != null && perCycleIn > 0 ? Math.ceil(perCycleIn) : 1;
+  const rawPerSec = (perCycle * 1000) / intervalMs;
+  const perSec = +rawPerSec.toFixed(3);
   return {
     intervalMs: intervalMs,
     requestsPerCycle: perCycle,
     perSec: perSec,
     limitPerSec: WG_LIMIT_PER_SEC,
-    pctOfLimit: +((100 * perSec) / WG_LIMIT_PER_SEC).toFixed(1),
-    withinLimit: perSec <= WG_LIMIT_PER_SEC,
+    pctOfLimit: +((100 * rawPerSec) / WG_LIMIT_PER_SEC).toFixed(1),
+    withinLimit: rawPerSec <= WG_LIMIT_PER_SEC,
   };
 }
 const MASTERY_LABELS = ['нет знака', 'III класс', 'II класс', 'I класс', 'Мастер'];
@@ -134,11 +146,24 @@ function masteryVerdict(input) {
 }
 function battleEntryKey(e) {
   if (!e || typeof e !== 'object') return null;
-  if (e.careerBattles != null) return 'career|' + (e.battles || 1) + '|' + e.careerBattles;
+  const battles = e.battles == null ? 1 : counter(e.battles);
+  if (battles == null || battles <= 0) return null;
+  if (e.careerBattles != null) {
+    const career = counter(e.careerBattles);
+    return career != null && career > 0 ? 'career|' + battles + '|' + career : null;
+  }
   const tank = e.tankId != null ? e.tankId : e.tank || '';
   const stamp = e.lastBattleTime != null ? e.lastBattleTime : e.at;
   if (stamp == null) return null;
-  return [tank, e.battles || 1, stamp].join('|');
+  // NaN/Infinity-штамп раньше давал ключ '1|1|NaN' и ложный дубликат.
+  const stampNum = num(stamp);
+  if (stampNum != null) {
+    return stampNum > 0 ? [tank, battles, stampNum].join('|') : null;
+  }
+  if (typeof stamp === 'string' && stamp.trim() && Number.isFinite(Date.parse(stamp))) {
+    return [tank, battles, stamp.trim()].join('|');
+  }
+  return null;
 }
 function isDuplicateBattle(history, entry) {
   const key = battleEntryKey(entry);
@@ -155,16 +180,18 @@ function missedBattlesAggregate(history) {
   let contradiction = null;
   for (const e of Array.isArray(history) ? history : []) {
     const b = e ? counter(e.battles) : null; // старый store: battles "3" — число
-    if (b == null || b <= 1) continue;
+    // >10 млн боёв в записи невозможно; сумма — только safe.
+    if (b == null || b <= 1 || b > 10000000 || !Number.isSafeInteger(battles + b)) continue;
     entries += 1;
     battles += b;
     const w = counter(e.wins);
     if (w == null || w > b) {
       winsKnown = false;
       if (w != null && w > b) contradiction = 'wins>battles';
-    } else wins += w;
+    } else if (Number.isSafeInteger(wins + w)) wins += w;
+    else winsKnown = false;
     const d = num(e.damage);
-    if (d == null || d < 0) damageKnown = false;
+    if (d == null || d < 0 || !Number.isSafeInteger(damage + d)) damageKnown = false;
     else damage += d;
   }
   return {
@@ -177,16 +204,6 @@ function missedBattlesAggregate(history) {
     contradiction: contradiction,
     label: 'пропущенные бои (записи по несколько боёв)',
   };
-}
-function streakKind(e) {
-  if (!e || counter(e.battles) !== 1) return null; // агрегат/битая запись рвёт серию
-  if (e.result === 'draw' || counter(e.draws) > 0) return 'draw';
-  const w = counter(e.wins);
-  if (w === 1) return 'win';
-  if (w === 0) return counter(e.losses) === 0 && e.losses != null ? 'draw' : 'loss';
-  if (e.win === true) return 'win';
-  if (e.win === false) return 'loss';
-  return null; // результат неизвестен — серия не утверждается
 }
 function sessionStreak(history) {
   const list = Array.isArray(history) ? history : [];
@@ -202,7 +219,9 @@ function sessionStreak(history) {
       brokenBy = 'unknown';
       break;
     }
-    if (mode != null && list[i].mode != null && list[i].mode !== mode) {
+    // Известный режим против mode=null серию не склеивает; все без
+    // режима — однородная история, серия как раньше.
+    if ((list[i].mode == null) !== (mode == null) || list[i].mode !== mode) {
       brokenBy = 'mode-change';
       break;
     }
@@ -213,37 +232,6 @@ function sessionStreak(history) {
     count += 1;
   }
   return { kind: kind, count: count, brokenBy: brokenBy };
-}
-function dataAgeBadge(updatedAtMs, nowMs) {
-  const at = num(updatedAtMs);
-  if (at == null || at <= 0) {
-    return { ageMs: null, stale: false, clockSkew: false, label: 'дата данных сервера неизвестна' };
-  }
-  const now = num(nowMs) || Date.now();
-  const diff = now - at;
-  if (diff < 0) {
-    // Метка из будущего: малый сдвиг часов (≤60 с) — «только что» с флагом,
-    // большой — честно неизвестно, не выдуманная свежесть и не минус.
-    if (diff >= -60000) {
-      return { ageMs: 0, stale: false, clockSkew: true, label: 'данные сервера: только что' };
-    }
-    return {
-      ageMs: null,
-      stale: true,
-      clockSkew: true,
-      label: 'данные сервера: время из будущего — проверьте часы',
-    };
-  }
-  const min = Math.floor(diff / 60000);
-  const label =
-    min < 1
-      ? 'данные сервера: только что'
-      : min < 60
-        ? 'данные сервера: ' + min + ' мин назад'
-        : min < 48 * 60
-          ? 'данные сервера: ' + Math.floor(min / 60) + ' ч назад'
-          : 'данные сервера: ' + Math.floor(min / (24 * 60)) + ' дн назад';
-  return { ageMs: diff, stale: diff > 30 * 60000, clockSkew: false, label: label };
 }
 function recordPick(api, hist) {
   const a = counter(api);
@@ -268,10 +256,20 @@ function recordsView(input) {
       histFrags = histFrags == null ? counter(e.frags) : Math.max(histFrags, counter(e.frags));
     }
   }
-  const series = (Array.isArray(o.achievements) ? o.achievements : [])
-    .filter((a) => a && counter(a.maxSeries) != null)
-    .map((a) => ({ id: a.id, name: a.name || a.id, maxSeries: counter(a.maxSeries) }))
-    .sort((a, b) => b.maxSeries - a.maxSeries);
+  // Дубли id — одна серия (максимум), name только строка.
+  const seriesById = new Map();
+  for (const a of Array.isArray(o.achievements) ? o.achievements : []) {
+    if (!a || a.id == null || counter(a.maxSeries) == null) continue;
+    const id = String(a.id);
+    const row = {
+      id: a.id,
+      name: typeof a.name === 'string' && a.name ? a.name : id,
+      maxSeries: counter(a.maxSeries),
+    };
+    const prevRow = seriesById.get(id);
+    if (!prevRow || row.maxSeries > prevRow.maxSeries) seriesById.set(id, row);
+  }
+  const series = Array.from(seriesById.values()).sort((a, b) => b.maxSeries - a.maxSeries);
   const xp = recordPick(o.apiMaxXp, histXp);
   const frags = recordPick(o.apiMaxFrags, histFrags);
   return {
@@ -313,7 +311,8 @@ function clanStatsView(info) {
 function ratedLeague(mm, calibrationBattlesLeft) {
   const v = num(mm);
   const left = num(calibrationBattlesLeft);
-  if (v == null || v <= 0) return null; // 0/минус — не «Бронза»
+  // ММ-рейтинг выше 20000 невозможен: 1e21 — не «Алмаз».
+  if (v == null || v <= 0 || v > 20000) return null; // 0/минус — не «Бронза»
   if (left != null && left !== 0) return null; // калибровка не завершена/битая
   if (v < 2000) return 'Бронза';
   if (v < 3000) return 'Серебро';
@@ -324,12 +323,17 @@ function ratedLeague(mm, calibrationBattlesLeft) {
 function ratingView(rating) {
   const r = rating && typeof rating === 'object' ? rating : {};
   const mm = num(r.mm_rating);
-  const season = r.current_season;
+  const seasonRaw =
+    r.current_season && typeof r.current_season === 'object'
+      ? r.current_season.id
+      : r.current_season;
+  const season = counter(seasonRaw);
   const left = num(r.calibration_battles_left);
-  const calibrating = left != null && left > 0;
+  // Дробная калибровка (0.5) — битые данные, не «калибровка».
+  const calibrating = left != null && Number.isInteger(left) && left > 0;
   const league = ratedLeague(mm, left);
   return {
-    mmRating: mm,
+    mmRating: mm != null && mm >= 0 && mm <= 20000 ? mm : null,
     league: league, // только вычисляемая из mm_rating после калибровки
     leagueComputed: league != null,
     leagueLabel: calibrating ? 'калибровка' : league,
@@ -338,41 +342,43 @@ function ratingView(rating) {
       (mm != null && mm < 0) || (left != null && (left < 0 || !Number.isInteger(left)))
         ? 'rating-out-of-range'
         : null,
-    currentSeason:
-      season == null
-        ? null
-        : typeof season === 'object'
-          ? num(season.id) != null
-            ? num(season.id)
-            : null
-          : num(season),
+    currentSeason: season != null && season > 0 ? season : null,
     calibrationBattlesLeft: left,
-    isRecalibration: r.is_recalibration == null ? null : !!r.is_recalibration,
+    // Только настоящий boolean: строка 'false' раньше читалась как true.
+    isRecalibration: typeof r.is_recalibration === 'boolean' ? r.is_recalibration : null,
     position: null, // позиций в API нет — не выдумываем
     positionLabel: 'позиция в рейтинге API не публикует',
   };
 }
-const WG_AUTH_RE =
-  /INVALID_APPLICATION_ID|APPLICATION_ID_NOT_SPECIFIED|INVALID_ACCESS_TOKEN|ACCESS_TOKEN_(EXPIRED|INVALID)|AUTHENTICATION|UNAUTHORIZED/i;
 function wgErrorKind(error) {
+  // Строка-код — тоже вход: 'REQUEST_LIMIT_EXCEEDED' распознаётся.
   const e = error && typeof error === 'object' ? error : {};
-  const msg = String(e.message || '');
-  if (WG_AUTH_RE.test(msg)) return 'auth';
-  if (/REQUEST_LIMIT_EXCEEDED|LIMIT_EXCEEDED/i.test(msg)) return 'rate-limit';
-  if (/MAINTENANCE|TECHNICAL_WORKS|SERVER_UNAVAILABLE/i.test(msg)) return 'maintenance';
-  if (/METHOD_NOT_FOUND|INVALID_FIELDS|INVALID_FIELD/i.test(msg)) return 'api-error';
+  const msg = typeof error === 'string' ? error : String(e.message || e.code || '');
+  if (hasWgCode(msg, WG_AUTH_CODES)) return 'auth';
+  if (hasWgCode(msg, ['REQUEST_LIMIT_EXCEEDED'])) return 'rate-limit';
+  if (hasWgCode(msg, ['MAINTENANCE', 'TECHNICAL_WORKS', 'SERVER_UNAVAILABLE'])) {
+    return 'maintenance';
+  }
+  if (hasWgCode(msg, ['METHOD_NOT_FOUND', 'INVALID_FIELDS', 'INVALID_FIELD'])) return 'api-error';
   return 'unknown';
 }
 function isMaintenanceSignal(input) {
   const o = input || {};
   const msg = String(o.message || '');
-  if (WG_AUTH_RE.test(msg)) return false; // битый ключ — не техработы
-  if (/MAINTENANCE|TECHNICAL_WORKS|SERVER_UNAVAILABLE/i.test(msg)) return true;
+  if (hasWgCode(msg, WG_AUTH_CODES)) return false; // битый ключ — не техработы
+  if (hasWgCode(msg, ['MAINTENANCE', 'TECHNICAL_WORKS', 'SERVER_UNAVAILABLE'])) return true;
   return num(o.httpStatus) === 503;
 }
 function probeVerdict(input) {
   const o = input || {};
-  if (o.probeOk) {
+  if (o.probeOk === true) {
+    // строка 'false' — не «API отвечает»
+    // Пробник отвечает, но основной запрос упёрся в лимит — это не api-ok.
+    if (o.mainKind === 'rate-limit')
+      return {
+        verdict: 'rate-limit',
+        label: 'API временно ограничило запросы — подождите минуту, ключ не виноват',
+      };
     return o.mainKind === 'auth'
       ? { verdict: 'bad-key', label: 'ключ неверный или отозван (пробник API отвечает)' }
       : { verdict: 'api-ok', label: 'API отвечает, ошибка была временной' };
@@ -403,37 +409,43 @@ function probeVerdict(input) {
 const MAINTENANCE_BACKOFF_MS = [1000, 2000, 5000];
 function retryPlan(kind, attempt) {
   if (kind === 'auth' || kind === 'bad-key') return { retry: false, delayMs: null };
-  const i = Math.max(0, (num(attempt) || 1) - 1);
+  // attempt — только целое >=1; 1.5/NaN/строка не дают delayMs undefined.
+  const att = Number.isInteger(attempt) && attempt >= 1 ? attempt : 1;
+  const i = att - 1;
   const delays =
     kind === 'maintenance'
       ? MAINTENANCE_BACKOFF_MS
       : kind === 'rate-limit'
         ? [2000, 8000, 30000]
-        : kind === 'network' || kind === 'timeout' || kind === 'server'
-          ? [1000, 4000, 16000]
+        : kind === 'network' || kind === 'timeout' || kind === 'server' || kind === 'parse'
+          ? [1000, 4000, 16000] // parse (HTML/partial) — переходный, retry есть
           : null;
   if (!delays) return { retry: false, delayMs: null };
   return i < delays.length ? { retry: true, delayMs: delays[i] } : { retry: false, delayMs: null };
 }
 function aggregateExpected(samples, opts) {
-  const minBattles = Math.max(1, num(opts && opts.minBattlesPerTank) || 100);
+  // Явный minBattlesPerTank=0 не заменяется молча на 100; мусор — 100.
+  const minIn = counter(opts && opts.minBattlesPerTank);
+  const minBattles = minIn != null ? minIn : 100;
   // Дедуп как ПА13: один (accountId,tankId) — один сэмпл, побеждает
   // больший по боям (при равенстве — последний); без accountId — один
   // анонимный на танк, отдельных игроков не выдумываем.
   const deduped = new Map();
   for (const s of Array.isArray(samples) ? samples : []) {
-    if (!s || s.tankId == null || !counter(s.battles)) continue;
-    const key = (s.accountId != null ? String(s.accountId) : 'anon') + '|' + String(s.tankId);
+    const tankId = s ? counter(s.tankId) : null;
+    if (!s || tankId == null || tankId <= 0 || !counter(s.battles)) continue;
+    const key = (s.accountId != null ? String(s.accountId) : 'anon') + '|' + tankId;
     const prev = deduped.get(key);
     if (!prev || counter(s.battles) >= counter(prev.battles)) deduped.set(key, s);
   }
   const byTank = {};
   for (const s of deduped.values()) {
     const b = counter(s.battles);
+    const tankId = counter(s.tankId);
     const t =
-      byTank[s.tankId] ||
-      (byTank[s.tankId] = {
-        tankId: Number(s.tankId),
+      byTank[tankId] ||
+      (byTank[tankId] = {
+        tankId: tankId,
         battles: 0,
         players: 0,
         wins: 0,
@@ -464,7 +476,12 @@ function aggregateExpected(samples, opts) {
       tankId: t.tankId,
       players: t.players,
       battles: t.battles,
-      enough: t.battles >= minBattles,
+      // enough: каждая метрика набрала порог по своему знаменателю.
+      enough:
+        t.battles >= minBattles &&
+        t.winsBattles >= minBattles &&
+        t.damageBattles >= minBattles &&
+        t.fragsBattles >= minBattles,
       // Знаменатель каждой метрики — только бои, где поле реально есть.
       expectedDamage:
         t.damageBattles >= minBattles ? +(t.damage / t.damageBattles).toFixed(1) : null,
@@ -472,21 +489,6 @@ function aggregateExpected(samples, opts) {
       expectedWinrate: t.winsBattles >= minBattles ? pct2(t.wins, t.winsBattles) : null,
     }))
     .sort((a, b) => a.tankId - b.tankId);
-}
-function replayDedupKey(replay) {
-  if (!replay || typeof replay !== 'object') return null;
-  const arena =
-    replay.arenaId != null
-      ? replay.arenaId
-      : replay.arena_id != null
-        ? replay.arena_id
-        : replay.arenaUniqueId != null
-          ? replay.arenaUniqueId
-          : null;
-  if (arena != null && String(arena) !== '') return 'arena|' + String(arena);
-  const ts = num(replay.timestampSecs != null ? replay.timestampSecs : replay.timestamp_secs);
-  if (ts == null) return null;
-  return [ts, replay.tankId != null ? replay.tankId : ''].join('|');
 }
 function reconcileReplay(replay, apiEntry) {
   if (!replay || !apiEntry) return { ok: false, reason: 'no-data' };
@@ -503,7 +505,9 @@ function createMaintenanceProber(deps) {
   let inFlight = false;
   return async function probe(mainKind) {
     const now = Date.now();
-    if (inFlight || now - lastAt < (num(d.throttleMs) || 60000)) return null;
+    const throttleIn = num(d.throttleMs);
+    const throttleMs = throttleIn != null && throttleIn > 0 ? throttleIn : 60000;
+    if (inFlight || now - lastAt < throttleMs) return null;
     inFlight = true;
     lastAt = now;
     let verdict;
@@ -528,11 +532,24 @@ function createMaintenanceProber(deps) {
     } finally {
       inFlight = false;
     }
-    if (d.onVerdict) {
+    if (typeof d.onVerdict === 'function') {
       try {
-        d.onVerdict(verdict);
+        const r = d.onVerdict(verdict);
+        if (r && typeof r.catch === 'function') {
+          r.catch((e) => {
+            try {
+              if (typeof d.onVerdictError === 'function') d.onVerdictError(e);
+            } catch {
+              /* обработчик ошибок тоже ушёл — пробник не падает */
+            }
+          });
+        }
       } catch (e) {
-        if (d.onVerdictError) d.onVerdictError(e); // UI ушёл — пробник не падает
+        try {
+          if (typeof d.onVerdictError === 'function') d.onVerdictError(e);
+        } catch {
+          /* UI ушёл — пробник не падает даже если обработчик бросает */
+        }
       }
     }
     return verdict;

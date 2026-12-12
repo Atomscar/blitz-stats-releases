@@ -13,7 +13,6 @@
     // и Number([5]) маскировали битый store под данные); невозможное — null.
     return typeof v === 'number' && Number.isFinite(v) ? v : null;
   }
-
   // п.66: усадка винрейта к априорному уровню — 3/3 побед не «100%»,
   // а оценка, притянутая к prior пропорционально весу priorWeight боёв.
   function bayesShrinkRate(wins, battles, opts) {
@@ -27,11 +26,15 @@
       b <= 0 ||
       w < 0 ||
       w > b ||
-      !Number.isInteger(w) ||
-      !Number.isInteger(b) ||
+      // ПАГ6-230: счётчики — safe-integer в разумном пределе:
+      // battles=1e308 не даёт rate=100%.
+      !Number.isSafeInteger(w) ||
+      !Number.isSafeInteger(b) ||
+      b > 1e9 ||
       priorRate < 0 ||
       priorRate > 1 ||
-      priorWeight < 0
+      priorWeight < 0 ||
+      priorWeight > 1e6
     )
       return null;
     if (b + priorWeight === 0) return null;
@@ -45,7 +48,6 @@
       priorWeight: priorWeight,
     };
   }
-
   // п.67: Glicko-2 (Glickman), один рейтинговый период.
   // player/games: {rating, rd, vol?}; score 1/0.5/0. Нет игр — RD растёт.
   function glicko2(player, games, tau) {
@@ -142,7 +144,6 @@
     if (!Number.isFinite(outRating) || !Number.isFinite(outRd)) return null;
     return { rating: outRating, rd: outRd, vol: volNew, games: clean.length };
   }
-
   // п.68: двухсторонний CUSUM сдвига винрейта от baseline.
   // drift k — допустимый шум на бой, threshold h — порог тревоги.
   function cusumWinShift(results, opts) {
@@ -166,7 +167,13 @@
             : w === false || w === 0 || w === 'loss' || w === 'defeat'
               ? 0
               : null;
-        ts = strictNum(r.ts != null ? r.ts : r.at);
+        const tRaw = r.ts != null ? r.ts : r.at;
+        ts =
+          strictNum(tRaw) != null
+            ? strictNum(tRaw)
+            : typeof tRaw === 'string' && Number.isFinite(Date.parse(tRaw))
+              ? Date.parse(tRaw)
+              : null;
       } else {
         x =
           r === true || r === 1 || r === 'win' || r === 'victory'
@@ -177,10 +184,12 @@
       }
       return { x: x, ts: ts, i: i };
     });
-    if (rows.some((r) => r.ts != null))
-      rows.sort(
-        (a, b) => (a.ts == null ? Infinity : a.ts) - (b.ts == null ? Infinity : b.ts) || a.i - b.i,
-      );
+    // ПАГ6-230: сортируем только когда метка есть у всех учтённых
+    // боёв: смешанные ts/no-ts не переставляют порядок (no-ts не
+    // уезжают в конец через Infinity).
+    const countedRows = rows.filter((r) => r.x != null);
+    if (countedRows.length && countedRows.every((r) => r.ts != null))
+      rows.sort((a, b) => (a.ts == null ? 0 : a.ts) - (b.ts == null ? 0 : b.ts) || a.i - b.i);
     let sPlus = 0;
     let sMinus = 0;
     let counted = 0;
@@ -218,8 +227,12 @@
         ageBattles: counted - lastAlarm.countedAtAlarm,
         counted: counted,
         skipped: skipped,
-        sPlus: lastAlarm.sPlus,
-        sMinus: lastAlarm.sMinus,
+        // ПАГ6-230: sPlus/sMinus — текущее состояние после alarm,
+        // значения в момент alarm — отдельно (AtAlarm).
+        sPlus: sPlus,
+        sMinus: sMinus,
+        sPlusAtAlarm: lastAlarm.sPlus,
+        sMinusAtAlarm: lastAlarm.sMinus,
       };
     return {
       alarm: false,
@@ -371,20 +384,47 @@
     const p1 = o.p1 == null ? 0.4 : strictNum(o.p1);
     const alpha = o.alpha == null ? 0.05 : strictNum(o.alpha);
     const beta = o.beta == null ? 0.1 : strictNum(o.beta);
-    if ([p0, p1, alpha, beta].some((v) => v == null || v <= 0 || v >= 1) || p1 >= p0) return null;
+    // ПАГ6-230: alpha+beta>=1 — вырожденные границы (upper<0):
+    // первый бой любого исхода давал 'tilt'. Отклоняем.
+    if (
+      [p0, p1, alpha, beta].some((v) => v == null || v <= 0 || v >= 1) ||
+      p1 >= p0 ||
+      alpha + beta >= 1
+    )
+      return null;
     const upper = Math.log((1 - beta) / alpha);
     const lower = Math.log(beta / (1 - alpha));
     let llr = 0;
     let n = 0;
+    let decided = null;
     for (let i = 0; i < results.length; i++) {
       const r = results[i];
-      const x = r === true || r === 1 ? 1 : r === false || r === 0 ? 0 : null;
+      // ПАГ6-230: объектная форма {win}/{result} — как в cusum/quests;
+      // ничья пропускается, а не считается поражением.
+      const w = r && typeof r === 'object' ? (r.win != null ? r.win : r.result) : r;
+      const x =
+        w === true || w === 1 || w === 'win' || w === 'victory'
+          ? 1
+          : w === false || w === 0 || w === 'loss' || w === 'defeat'
+            ? 0
+            : null;
       if (x == null) continue;
       n++;
       llr += x ? Math.log(p1 / p0) : Math.log((1 - p1) / (1 - p0));
-      if (llr >= upper) return { decision: 'tilt', index: i, n: n, llr: llr };
-      if (llr <= lower) return { decision: 'ok', index: i, n: n, llr: llr };
+      // ПАГ6-230: первое пересечение границы — решение и его индекс,
+      // но n считает все учтённые бои серии (потребитель видит объём
+      // данных, а не точку остановки).
+      if (!decided && llr >= upper) decided = { decision: 'tilt', index: i, llr: llr };
+      else if (!decided && llr <= lower) decided = { decision: 'ok', index: i, llr: llr };
     }
+    if (decided)
+      return {
+        decision: decided.decision,
+        index: decided.index,
+        n: n,
+        llr: llr,
+        llrAtDecision: decided.llr,
+      };
     return { decision: 'continue', index: null, n: n, llr: llr };
   }
   function madAnomalies(series, threshold) {
@@ -402,9 +442,16 @@
     if (!Number.isFinite(scale) || !Number.isFinite(median)) return null;
     if (scale === 0) return { median: median, mad: 0, anomalies: [] };
     const anomalies = [];
+    // ПАГ6-230: при mad=0 fallback meanAD маскирует одиночный выброс
+    // на постоянном фоне при малом n (max z = 0,6745*n < 3,5 при
+    // n<=5 при любом выбросе). Порог зависит от n, плюс отклонение
+    // обязано быть существенным относительно медианы — 101 на фоне
+    // сотен аномалией не становится.
+    const thEff = mad === 0 ? Math.min(th, 0.6745 * x.length * 0.9) : th;
     x.forEach((v, i) => {
       const z = (0.6745 * (v - median)) / scale;
-      if (Math.abs(z) > th) anomalies.push({ index: i, value: v, z: z });
+      const material = mad !== 0 || median === 0 || Math.abs(v - median) >= 0.5 * Math.abs(median);
+      if (material && Math.abs(z) > thEff) anomalies.push({ index: i, value: v, z: z });
     });
     return { median: median, mad: mad, anomalies: anomalies };
   }
@@ -496,7 +543,7 @@
     if (typeof text !== 'string') return null;
     try {
       return sanitizeJsonValue(JSON.parse(text), 0);
-    } catch (e) {}
+    } catch (_e) {}
     // Сканируем вне строк: скобки/запятые внутри строк не трогаем.
     let out = '';
     const stack = [];
@@ -529,7 +576,7 @@
     while (stack.length) t += stack.pop() === '[' ? ']' : '}';
     try {
       return sanitizeJsonValue(JSON.parse(t), 0);
-    } catch (e) {
+    } catch (_e) {
       return null;
     }
   }

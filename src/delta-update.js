@@ -66,100 +66,42 @@ const {
   validateCache,
 } = require('./delta-cache.js');
 
-function writeAll(fd, buffer, position) {
-  return new Promise((resolve, reject) => {
-    let written = 0;
-    const step = () => {
-      if (written >= buffer.length) {
-        resolve();
-        return;
-      }
-      fs.write(fd, buffer, written, buffer.length - written, position + written, (err, n) => {
-        if (err) {
-          reject(err);
-          return;
-        }
-        if (!n) {
-          reject(deltaError('write-stalled', 'запись в файл не продвигается'));
-          return;
-        }
-        written += n;
-        step();
-      });
-    };
-    step();
-  });
-}
-
-function readExact(fd, length, position) {
-  return new Promise((resolve, reject) => {
-    const buffer = Buffer.alloc(length);
-    let read = 0;
-    const step = () => {
-      if (read >= length) {
-        resolve(buffer);
-        return;
-      }
-      fs.read(fd, buffer, read, length - read, position + read, (err, n) => {
-        if (err) {
-          reject(err);
-          return;
-        }
-        if (!n) {
-          reject(deltaError('old-file-short', 'старый установщик короче, чем обещает blockmap'));
-          return;
-        }
-        read += n;
-        step();
-      });
-    };
-    step();
-  });
-}
-
-const sleepDefault = (ms) => new Promise((r) => setTimeout(r, ms));
-
-// Один и тот же файл под двумя именами: путь (на Windows без учёта
-// регистра и хвостовых точек/пробелов — ОС их срезает) или dev+ino
-// (hardlink кэша). destPath == oldInstallerPath раньше усекал старый
-// установщик openSync('w+'), а catch его удалял — кэш уничтожался.
-function sameFilePath(a, b) {
-  const norm = (value) => {
-    let resolved = path.resolve(String(value));
-    if (process.platform === 'win32') {
-      resolved = resolved
-        .split(path.sep)
-        .map((part) => part.replace(/[. ]+$/, ''))
-        .join(path.sep)
-        .toLowerCase();
-    }
-    return resolved;
-  };
-  if (norm(a) === norm(b)) return true;
-  try {
-    const statA = fs.statSync(a);
-    const statB = fs.statSync(b);
-    return statA.ino !== 0 && statA.dev === statB.dev && statA.ino === statB.ino;
-  } catch {
-    return false; // одного из файлов нет — это не один файл
-  }
-}
-
-// Сборка нового установщика дельтой. destPath — временный файл; при
-// успехе он целый и сверен по sha512, при любой ошибке удалён.
-// opts: {oldInstallerPath, oldBlockMap, newBlockMap, newUrl, destPath,
-//   expectedSize, expectedSha512, concurrency, chunkBytes, mergeGapBytes,
-//   retries, retryDelayMs, sleep, fetchRange, allowHttp, rangeTimeoutMs,
-//   deadlineMs, maxDownloadRatio, onProgress}
-// onProgress({phase, downloadedBytes, downloadTotal, networkBytes,
+const { writeAll, readExact, sleepDefault, sameFilePath } = require('./delta-io.js');
 //   copiedBytes, copyTotal, percent}) — percent от реально качаемых байт.
 async function downloadDelta(opts) {
   const o = opts || {};
   if (typeof o.expectedSha512 !== 'string' || !o.expectedSha512) {
     throw deltaError('no-sha512', 'дельта без sha512 из подписанного канала запрещена');
   }
+  // AE5a: формат sha512 проверяем до сети, а не после скачивания всего.
+  if (!/^[A-Za-z0-9+/]{86}==$/.test(o.expectedSha512)) {
+    throw deltaError('bad-sha512', 'expectedSha512 должен быть sha512 base64 (88 символов)');
+  }
   if (!o.oldInstallerPath || !o.destPath || !o.newUrl) {
     throw deltaError('bad-option', 'дельте нужны oldInstallerPath, destPath и newUrl');
+  }
+  // AE5c: newUrl валидируем всегда, даже при downloadBytes=0 (file://
+  // раньше не проверялся, когда качать было нечего).
+  {
+    let u = null;
+    try {
+      u = new URL(String(o.newUrl));
+    } catch {
+      u = null;
+    }
+    const loopbackHttp =
+      u &&
+      u.protocol === 'http:' &&
+      o.allowHttp === true &&
+      (u.hostname === '127.0.0.1' || u.hostname === 'localhost' || u.hostname === '[::1]');
+    if (!u || (u.protocol !== 'https:' && !loopbackHttp)) {
+      throw deltaError('bad-url', 'нужен https URL установщика');
+    }
+  }
+  // AE5b: maxDownloadRatio — только число; true/'' раньше приводились
+  // Number() к 1/0 и молча меняли порог дельты.
+  if (o.maxDownloadRatio != null && typeof o.maxDownloadRatio !== 'number') {
+    throw deltaError('bad-option', 'maxDownloadRatio должен быть числом 0..1');
   }
   if (sameFilePath(o.destPath, o.oldInstallerPath)) {
     throw deltaError(
@@ -204,6 +146,19 @@ async function downloadDelta(opts) {
     err.plan = plan;
     throw err;
   }
+  // AE5c: без expectedSize из подписанного канала повторный блок не
+  // должен раздувать файл на порядки (copy-амплификация): рост больше
+  // чем вдвое + 64 МБ без якоря размера — отказ, полная загрузка честнее.
+  if (expectedSize == null && plan.newSize > plan.oldSize * 2 + 64 * 1024 * 1024) {
+    throw deltaError(
+      'expected-size-required',
+      'без expectedSize дельта не раздувает установщик с ' +
+        plan.oldSize +
+        ' до ' +
+        plan.newSize +
+        ' байт',
+    );
+  }
   const ranges = splitRanges(plan.ops, o.chunkBytes);
   const fetchRange = o.fetchRange || defaultFetchRange;
   const sleep = o.sleep || sleepDefault;
@@ -227,7 +182,7 @@ async function downloadDelta(opts) {
     const percent =
       plan.downloadBytes === 0
         ? 100
-        : Math.min(100, Math.floor((received / plan.downloadBytes) * 100));
+        : Math.max(0, Math.min(100, Math.floor((received / plan.downloadBytes) * 100)));
     try {
       onProgress({
         phase,
@@ -238,18 +193,97 @@ async function downloadDelta(opts) {
         copyTotal: plan.copyBytes,
         percent,
       });
-    } catch (e) {
+    } catch (_e) {
       /* прогресс не роняет загрузку */
     }
   };
 
   fs.mkdirSync(path.dirname(o.destPath), { recursive: true });
+  // AE2b/AE5e: собираем в destPath+'.part', destPath трогаем только
+  // rename'ом после сверки sha512. Symlink по destPath раньше урезал/
+  // перезаписывал чужой файл; частичная сборка в .part переживает
+  // сетевой сбой и второй вызов докачивает только недостающие диапазоны.
+  const partPath = o.destPath + '.part';
+  const partStatePath = o.destPath + '.part.json';
+  if (
+    sameFilePath(partPath, o.oldInstallerPath) ||
+    sameFilePath(partStatePath, o.oldInstallerPath)
+  ) {
+    throw deltaError(
+      'dest-is-old-installer',
+      'временный файл дельты совпадает со старым установщиком',
+    );
+  }
+  try {
+    if (fs.lstatSync(o.destPath).isDirectory()) {
+      throw deltaError('bad-option', 'destPath — каталог, а не файл');
+    }
+  } catch (e) {
+    if (e && e.code === 'bad-option') throw e;
+    /* destPath ещё нет — нормально */
+  }
+  const completedRanges = new Set();
+  {
+    // Resume только по целому состоянию: тот же sha512/размер/диапазоны,
+    // .part — обычный файл ровно нового размера. Symlink'и сносим, не
+    // следуем за ними.
+    let resume = false;
+    try {
+      const partStat = fs.lstatSync(partPath);
+      const stateStat = fs.lstatSync(partStatePath);
+      if (partStat.isSymbolicLink()) fs.unlinkSync(partPath);
+      if (stateStat.isSymbolicLink()) fs.unlinkSync(partStatePath);
+      if (
+        partStat.isFile() &&
+        stateStat.isFile() &&
+        partStat.size === plan.newSize &&
+        stateStat.size <= 1024 * 1024
+      ) {
+        const st = JSON.parse(fs.readFileSync(partStatePath, 'utf8'));
+        const rangesKey = JSON.stringify(ranges.map((r) => [r.start, r.end]));
+        if (
+          st &&
+          st.expectedSha512 === o.expectedSha512 &&
+          st.expectedSize === plan.newSize &&
+          JSON.stringify(st.ranges) === rangesKey &&
+          Array.isArray(st.completed)
+        ) {
+          for (const idx of st.completed) {
+            if (Number.isSafeInteger(idx) && idx >= 0 && idx < ranges.length) {
+              completedRanges.add(idx);
+            }
+          }
+          resume = completedRanges.size > 0;
+        }
+      }
+    } catch (_e) {
+      completedRanges.clear();
+      resume = false;
+    }
+    if (!resume) completedRanges.clear();
+    completedBytes = 0;
+    for (const idx of completedRanges) completedBytes += ranges[idx].end - ranges[idx].start;
+  }
+  const writePartState = () => {
+    try {
+      fs.writeFileSync(
+        partStatePath,
+        JSON.stringify({
+          v: 1,
+          expectedSha512: o.expectedSha512,
+          expectedSize: plan.newSize,
+          ranges: ranges.map((r) => [r.start, r.end]),
+          completed: [...completedRanges].sort((a, b) => a - b),
+        }),
+      );
+    } catch (_e) {
+      /* состояние resume не записалось — следующий вызов начнёт сначала */
+    }
+  };
   let destFd = null;
-  let destOpened = false;
   let oldFd = null;
   try {
-    destFd = fs.openSync(o.destPath, 'w+');
-    destOpened = true;
+    destFd = fs.openSync(partPath, completedRanges.size > 0 ? 'r+' : 'w+');
     fs.ftruncateSync(destFd, plan.newSize);
     oldFd = fs.openSync(o.oldInstallerPath, 'r');
     // 1) Копия неизменённых блоков из кэша.
@@ -280,6 +314,7 @@ async function downloadDelta(opts) {
         const index = nextRange;
         nextRange += 1;
         if (index >= ranges.length) return;
+        if (completedRanges.has(index)) continue; // AE5e: уже скачан в прошлый раз
         const range = ranges[index];
         let attempt = 0;
         for (;;) {
@@ -306,8 +341,12 @@ async function downloadDelta(opts) {
                 timeoutMs: Math.min(rangeTimeoutMs, remainingMs),
                 expectedTotal: plan.newSize,
                 onChunk: (delta) => {
-                  networkBytes += delta;
-                  inFlight.set(index, (inFlight.get(index) || 0) + delta);
+                  // AE5b: отрицательный/мусорный delta не уводит прогресс
+                  // ниже нуля.
+                  const d =
+                    typeof delta === 'number' && Number.isFinite(delta) && delta > 0 ? delta : 0;
+                  networkBytes += d;
+                  inFlight.set(index, (inFlight.get(index) || 0) + d);
                   emitProgress('download');
                 },
               },
@@ -324,6 +363,8 @@ async function downloadDelta(opts) {
             ]);
             await writeAll(destFd, r.buffer, range.start);
             inFlight.delete(index);
+            completedRanges.add(index);
+            writePartState();
             completedBytes += range.end - range.start;
             emitProgress('download');
             break;
@@ -371,19 +412,37 @@ async function downloadDelta(opts) {
 
     fs.fsyncSync(destFd);
     fs.closeSync(destFd);
+    destFd = null;
     // 3) Якорь: sha512 из подписанного latest.yml.
     emitProgress('verify');
-    const stat = fs.statSync(o.destPath);
+    const stat = fs.statSync(partPath);
     if (stat.size !== plan.newSize) {
       throw deltaError('size-mismatch', 'собранный установщик ' + stat.size + ' байт');
     }
-    const gotSha512 = await sha512File(o.destPath);
+    const gotSha512 = await sha512File(partPath);
     if (gotSha512 !== o.expectedSha512) {
       throw deltaError(
         'sha512-mismatch',
         'собранный установщик не сошёлся по sha512 с подписанным каналом',
       );
     }
+    // Целый и сверен: атомарно ставим на destPath. Существующий файл/
+    // symlink по destPath заменяем самим rename'ом после unlink ссылки,
+    // цель symlink'а не трогаем (AE2b).
+    try {
+      fs.unlinkSync(partStatePath);
+    } catch (_e) {
+      /* состояния не было */
+    }
+    try {
+      const destStat = fs.lstatSync(o.destPath);
+      if (destStat.isDirectory()) throw deltaError('bad-option', 'destPath — каталог, а не файл');
+      fs.unlinkSync(o.destPath);
+    } catch (e) {
+      if (e && e.code === 'bad-option') throw e;
+      /* destPath ещё нет */
+    }
+    fs.renameSync(partPath, o.destPath);
     return {
       ok: true,
       destPath: o.destPath,
@@ -400,24 +459,30 @@ async function downloadDelta(opts) {
     if (destFd != null) {
       try {
         fs.closeSync(destFd);
-      } catch (e2) {
+      } catch (_e2) {
         /* уже закрыт */
       }
     }
     if (oldFd != null) {
       try {
         fs.closeSync(oldFd);
-      } catch (e2) {
+      } catch (_e2) {
         /* ignore */
       }
     }
-    // Удаляем только свой временный файл: если openSync не удался,
-    // по destPath мог лежать чужой файл — его не трогаем.
-    if (destOpened) {
-      try {
-        fs.unlinkSync(o.destPath);
-      } catch (e2) {
-        /* временного файла уже нет */
+    // destPath при ошибке не трогаем вообще (там мог лежать чужой файл
+    // или symlink). .part: битый по sha512/размеру или пустой — удаляем;
+    // частично скачанный при сетевом сбое — оставляем для resume (AE5e),
+    // финальный sha512 всё равно решает, запускать файл или нет.
+    const keepPart =
+      completedRanges.size > 0 && e.code !== 'sha512-mismatch' && e.code !== 'size-mismatch';
+    if (!keepPart) {
+      for (const f of [partPath, partStatePath]) {
+        try {
+          fs.unlinkSync(f);
+        } catch (_e2) {
+          /* временного файла уже нет */
+        }
       }
     }
     throw e;
@@ -438,6 +503,15 @@ async function fetchBlockMap(url, opts) {
     allowHttp: o.allowHttp,
     maxBytes: MAX_BLOCKMAP_BYTES,
   });
+  // AE5d: null/мусор от fetchBuffer — deltaError с code, не TypeError.
+  if (
+    !r ||
+    typeof r !== 'object' ||
+    !Number.isSafeInteger(r.status) ||
+    !Buffer.isBuffer(r.buffer)
+  ) {
+    throw deltaError('blockmap-bad-response', 'fetchBuffer вернул не ответ со статусом и телом');
+  }
   if (r.status !== 200) {
     throw deltaError('blockmap-http-' + r.status, 'blockmap не скачался: HTTP ' + r.status);
   }

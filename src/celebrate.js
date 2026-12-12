@@ -18,22 +18,27 @@
 //   - цвета — золото + фирменные цвета Blitz Stats;
 //   - библиотека canvas-confetti — ноль зависимостей, ISC (не MIT!),
 //     dist/confetti.browser.js — 24 906 байт, вендорно, без CDN.
-(function (root, factory) {
+((root, factory) => {
   if (typeof module !== 'undefined' && module.exports) module.exports = factory();
   else root.BlitzCelebrate = factory();
-})(typeof self !== 'undefined' ? self : this, function () {
-  'use strict';
-
+})(typeof self !== 'undefined' ? self : this, () => {
   var BLITZ_CONFETTI_COLORS = ['#ffb347', '#ff7a1a', '#ffd700', '#f5f8fc', '#e85d04'];
   var CELEBRATION_KINDS = ['win', 'streak', 'record', 'master', 'goal', 'achievement'];
   var MAX_CELEBRATED_KEYS = 300;
 
+  // AF18: ключ события обязан существовать: null/undefined/'' раньше
+  // claim'или 'win:null' и стреляли залпом без идентичности боя.
+  function validEventKey(kind, key) {
+    if (CELEBRATION_KINDS.indexOf(kind) < 0) return false;
+    if (typeof key === 'number') return Number.isFinite(key);
+    return typeof key === 'string' && key.trim().length > 0 && key.length <= 256;
+  }
   function eventKey(kind, key) {
     return kind + ':' + String(key);
   }
 
   function isCelebrated(celebrated, kind, key) {
-    return !!(celebrated && celebrated[eventKey(kind, key)]);
+    return !!(validEventKey(kind, key) && celebrated && celebrated[eventKey(kind, key)]);
   }
 
   // Вехи (цель/Мастер/медаль) не вытесняются: цели перепроверяются
@@ -41,13 +46,22 @@
   // же цель после 300 побед (ПДЕДУП230). Вытесняются только частые
   // win/record/streak, старые первыми.
   var MILESTONE_KINDS = { goal: true, master: true, achievement: true };
-  function trimCelebrated(celebrated) {
+  function trimCelebrated(celebrated, protectKey) {
+    // AF16: кап жёсткий и для вех (400 goal росли без предела), но
+    // только что записанный ключ не вытесняем сам собой: сначала старые
+    // частые, затем старые вехи, protectKey — никогда.
     var keys = Object.keys(celebrated);
     var excess = keys.length - MAX_CELEBRATED_KEYS;
     if (excess <= 0) return;
-    for (var i = 0; i < keys.length && excess > 0; i++) {
-      var kind = keys[i].split(':')[0];
-      if (MILESTONE_KINDS[kind]) continue;
+    var i;
+    for (i = 0; i < keys.length && excess > 0; i++) {
+      if (keys[i] === protectKey) continue;
+      if (MILESTONE_KINDS[keys[i].split(':')[0]]) continue;
+      delete celebrated[keys[i]];
+      excess--;
+    }
+    for (i = 0; i < keys.length && excess > 0; i++) {
+      if (keys[i] === protectKey || !(keys[i] in celebrated)) continue;
       delete celebrated[keys[i]];
       excess--;
     }
@@ -57,66 +71,65 @@
   // (его надо отпраздновать), false — если уже было. Обрезка — не больше
   // MAX_CELEBRATED_KEYS ключей, старые не копятся.
   function claimCelebration(celebrated, kind, key, nowIso) {
-    if (!celebrated || typeof celebrated !== 'object') return false;
+    if (!celebrated || typeof celebrated !== 'object' || !validEventKey(kind, key)) return false;
     var k = eventKey(kind, key);
     if (celebrated[k]) return false;
     celebrated[k] = nowIso || new Date().toISOString();
-    trimCelebrated(celebrated);
-    return true;
+    trimCelebrated(celebrated, k);
+    return celebrated[k] ? true : false;
   }
 
   // Молча пометить событие (без залпа): уже наступивший момент, который
   // праздновать поздно/не нужно — например, цель была закрыта ещё до
   // создания, или у пользователя reduced-motion.
   function markCelebratedSilent(celebrated, kind, key, nowIso) {
-    if (!celebrated || typeof celebrated !== 'object') return;
+    if (!celebrated || typeof celebrated !== 'object' || !validEventKey(kind, key)) return;
     var k = eventKey(kind, key);
     if (!celebrated[k]) celebrated[k] = nowIso || new Date().toISOString();
-    // ПДЕДУП230: та же обрезка, что в claim, — silent-пометки
-    // (reduced-motion, цели при создании) росли без предела.
-    trimCelebrated(celebrated);
+    trimCelebrated(celebrated, k);
   }
 
   function reducedMotionOn(matchMediaFn) {
     try {
       var mm = matchMediaFn || (typeof window !== 'undefined' && window.matchMedia);
       return !!(mm && mm('(prefers-reduced-motion: reduce)').matches);
-    } catch (e) {
+    } catch (_e) {
       return false;
     }
   }
 
-  // Залпы по видам событий. Цвета добавляет вызывающий код.
+  // Залпы по видам событий (AF18: суммарно win+record+streak+goal за
+  // один бой <= 300 частиц). Цвета добавляет вызывающий код.
   // win — компактный центральный (победа бывает часто, не перегружаем);
   // streak — большой центральный + два боковых (редкая веха 3/5/10);
   // record — большой центральный + два боковых; master — золотая «звезда»;
   // goal — боковые пушки; achievement — компактный центральный.
   function burstsFor(kind) {
-    if (kind === 'win') return [{ particleCount: 80, spread: 90, origin: { y: 0.6 } }];
+    if (kind === 'win') return [{ particleCount: 50, spread: 90, origin: { y: 0.6 } }];
     if (kind === 'streak')
       return [
-        { particleCount: 120, spread: 100, origin: { y: 0.6 } },
-        { particleCount: 60, angle: 60, spread: 60, origin: { x: 0, y: 0.7 } },
-        { particleCount: 60, angle: 120, spread: 60, origin: { x: 1, y: 0.7 } },
+        { particleCount: 60, spread: 100, origin: { y: 0.6 } },
+        { particleCount: 20, angle: 60, spread: 60, origin: { x: 0, y: 0.7 } },
+        { particleCount: 20, angle: 120, spread: 60, origin: { x: 1, y: 0.7 } },
       ];
     if (kind === 'record')
       return [
-        { particleCount: 120, spread: 100, origin: { y: 0.6 } },
-        { particleCount: 60, angle: 60, spread: 60, origin: { x: 0, y: 0.7 } },
-        { particleCount: 60, angle: 120, spread: 60, origin: { x: 1, y: 0.7 } },
+        { particleCount: 60, spread: 100, origin: { y: 0.6 } },
+        { particleCount: 20, angle: 60, spread: 60, origin: { x: 0, y: 0.7 } },
+        { particleCount: 20, angle: 120, spread: 60, origin: { x: 1, y: 0.7 } },
       ];
     if (kind === 'master')
       return [
-        { particleCount: 90, spread: 80, origin: { y: 0.5 }, shapes: ['star'], scalar: 1.1 },
-        { particleCount: 50, spread: 120, origin: { y: 0.5 }, shapes: ['star'], scalar: 0.8 },
+        { particleCount: 60, spread: 80, origin: { y: 0.5 }, shapes: ['star'], scalar: 1.1 },
+        { particleCount: 30, spread: 120, origin: { y: 0.5 }, shapes: ['star'], scalar: 0.8 },
       ];
     if (kind === 'goal')
       return [
-        { particleCount: 70, angle: 60, spread: 60, origin: { x: 0, y: 0.7 } },
-        { particleCount: 70, angle: 120, spread: 60, origin: { x: 1, y: 0.7 } },
+        { particleCount: 25, angle: 60, spread: 60, origin: { x: 0, y: 0.7 } },
+        { particleCount: 25, angle: 120, spread: 60, origin: { x: 1, y: 0.7 } },
       ];
-    if (kind === 'achievement') return [{ particleCount: 80, spread: 90, origin: { y: 0.6 } }];
-    return [{ particleCount: 60, spread: 70, origin: { y: 0.6 } }];
+    if (kind === 'achievement') return [{ particleCount: 50, spread: 90, origin: { y: 0.6 } }];
+    return [{ particleCount: 40, spread: 70, origin: { y: 0.6 } }];
   }
 
   // Чистая проверка целей: какие цели закрыты прямо сейчас.
@@ -134,8 +147,10 @@
   }
   function goalCompletionEvents(goals, career) {
     var out = [];
-    (Array.isArray(goals) ? goals : []).forEach(function (g) {
-      if (!g || !g.id) return;
+    var seenGoal = {};
+    (Array.isArray(goals) ? goals : []).forEach((g) => {
+      if (!g || !g.id || seenGoal[String(g.id)]) return;
+      seenGoal[String(g.id)] = true;
       var target = strictGoalNum(g.target);
       if (target == null || target <= 0) return;
       var cur = g.current != null ? strictGoalNum(g.current) : null;
@@ -165,10 +180,12 @@
   // (prev нет), НЕ считается новым: неизвестно, когда знак получен.
   function newMasterEvents(prevMasteryByTank, rows) {
     var out = [];
-    (Array.isArray(rows) ? rows : []).forEach(function (r) {
+    var seenTank = {};
+    (Array.isArray(rows) ? rows : []).forEach((r) => {
       if (!r || r.mastery !== 4) return;
       var id = strictGoalNum(r.tankId != null ? r.tankId : r.tank_id);
-      if (id == null || !Number.isInteger(id) || id <= 0) return;
+      if (id == null || !Number.isInteger(id) || id <= 0 || seenTank[id]) return;
+      seenTank[id] = true;
       var prev = prevMasteryByTank && prevMasteryByTank[id];
       if (prev == null) return;
       var prevM = strictGoalNum(typeof prev === 'object' ? prev.m : prev);
@@ -187,13 +204,17 @@
     // снимок неотличим от «медалей не было», честно молчим.
     if (!Array.isArray(prevItems) || !prevItems.length) return [];
     var prev = {};
-    prevItems.forEach(function (x) {
+    prevItems.forEach((x) => {
       if (x && x.id != null) prev[String(x.id)] = true;
     });
     var out = [];
-    (Array.isArray(nextItems) ? nextItems : []).forEach(function (x) {
-      if (x && x.id != null && !prev[String(x.id)])
+    var seenNext = {};
+    (Array.isArray(nextItems) ? nextItems : []).forEach((x) => {
+      // AF17: дубли во входе — одно событие, не два залпа.
+      if (x && x.id != null && !prev[String(x.id)] && !seenNext[String(x.id)]) {
+        seenNext[String(x.id)] = true;
         out.push({ id: x.id, name: x.name || String(x.id) });
+      }
     });
     return out;
   }
@@ -211,7 +232,9 @@
     var seen = {};
     for (var i = history.length - 1; i >= 0; i--) {
       var e = history[i];
-      if (!e || e.battles !== 1 || e.wins !== 1) break;
+      // AF17: result=loss/draw при wins=1 — конфликт, серия не считается.
+      if (!e || e.battles !== 1 || e.wins !== 1 || e.result === 'loss' || e.result === 'draw')
+        break;
       var identity = e.id != null ? 'id:' + e.id : e.at != null ? 'at:' + e.at : null;
       if (identity) {
         if (seen[identity]) continue;
@@ -236,6 +259,7 @@
     deps = deps || {};
     var celebrated = deps.celebrated;
     if (CELEBRATION_KINDS.indexOf(kind) < 0) return { ok: false, reason: 'bad-kind' };
+    if (!validEventKey(kind, key)) return { ok: false, reason: 'bad-key' };
     if (!celebrated || typeof celebrated !== 'object') return { ok: false, reason: 'no-store' };
     // 2.2.5: настройка «Конфетти» (по умолчанию вкл). Выключенное конфетти
     // не мешает статистике: событие не claim'ится, тост/уведомление — как обычно.
@@ -245,7 +269,7 @@
       if (typeof deps.save === 'function') {
         try {
           deps.save();
-        } catch (e) {}
+        } catch (_e) {}
       }
       return { ok: false, reason: 'reduced-motion' };
     }
@@ -267,14 +291,14 @@
     // confetti раньше claim'ил событие и рапортил fired без залпа.
     try {
       if (hasLocal) {
-        bursts.forEach(function (b, i) {
-          var fire = function () {
+        bursts.forEach((b, i) => {
+          var fire = () => {
             var opts = {
               colors: BLITZ_CONFETTI_COLORS.slice(),
               disableForReducedMotion: true,
               zIndex: 99999,
             };
-            Object.keys(b).forEach(function (k) {
+            Object.keys(b).forEach((k) => {
               opts[k] = b[k];
             });
             deps.confettiFn(opts);
@@ -283,23 +307,23 @@
           // claim; остальные разнесены по времени, как раньше.
           if (i === 0) fire();
           else
-            setTimeout(function () {
+            setTimeout(() => {
               try {
                 fire();
-              } catch (e) {}
+              } catch (_e) {}
             }, i * 180);
         });
       } else {
         deps.emit(detail);
       }
-    } catch (e) {
+    } catch (_e) {
       return { ok: false, reason: 'error' };
     }
     claimCelebration(celebrated, kind, key, deps.nowIso);
     if (typeof deps.save === 'function') {
       try {
         deps.save();
-      } catch (e) {}
+      } catch (_e) {}
     }
     if (Array.isArray(deps.calls))
       deps.calls.push({
@@ -310,7 +334,7 @@
     if (typeof window !== 'undefined' && window.dispatchEvent) {
       try {
         window.dispatchEvent(new CustomEvent('blitz-celebrate', { detail: detail }));
-      } catch (e) {}
+      } catch (_e) {}
     }
     return { ok: true, reason: 'fired' };
   }

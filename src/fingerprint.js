@@ -69,19 +69,31 @@ function normalizeComponent(raw) {
   const v = collapsed.toUpperCase().replace(/\s+/g, '');
   if (!v || v.length < 4) return null;
   if (PLACEHOLDERS.has(v) || PLACEHOLDERS.has(v.toLowerCase())) return null;
+  // ПAN1-230: заглушки прячутся за разделителями и хвостами:
+  // '0000-0000-…', 'FFFF-…-FFF1', 'N.A.', 'None.', 'Unknown1',
+  // 'TO-BE-FILLED-BY-OEM' — проверяем форму без пунктуации.
+  const bare = v.replace(/[^A-Z0-9]/g, '');
+  if (bare.length < 4) return null;
+  if (
+    /^(UNKNOWN|NONE|NA|NOTAVAILABLE|NOTAPPLICABLE|NOTSPECIFIED|DEFAULTSTRING|TOBEFILLEDBYOEM|OEM|SYSTEMSERIALNUMBER)\d*$/.test(
+      bare,
+    )
+  )
+    return null;
   // Все-нули/все-F/один повторяющийся символ и числовые последовательности
   // ('00000000000000000000', 'FFFFFFFFFFFFFFFF', '123456789') — заглушки.
-  if (/^(.)\1+$/.test(v)) return null;
+  if (/^(.)\1+$/.test(bare)) return null;
   // ПХВИД230 placeholder-класс: 00000001, FFFFFFF1, AAAAAB и т.п. —
   // почти один повторяющийся символ с хвостом, не серийник.
-  if (/^(.)\1{3,}.?$/.test(v)) return null;
-  if (/^0+[0-9A-F]$/.test(v)) return null;
-  if (/^\d{6,}$/.test(v)) {
+  if (/^(.)\1{3,}.?$/.test(bare)) return null;
+  if (/^0+[0-9A-F]$/.test(bare)) return null;
+  if (/^\d{4,}$/.test(bare)) {
     let asc = true;
     let desc = true;
-    for (let i = 1; i < v.length; i += 1) {
-      if (+v[i] !== +v[i - 1] + 1) asc = false;
-      if (+v[i] !== +v[i - 1] - 1) desc = false;
+    for (let i = 1; i < bare.length; i += 1) {
+      // Циклическая последовательность: '1234567890' — та же заглушка.
+      if (+bare[i] !== (+bare[i - 1] + 1) % 10) asc = false;
+      if (+bare[i] !== (+bare[i - 1] + 9) % 10) desc = false;
     }
     if (asc || desc) return null;
   }
@@ -111,21 +123,26 @@ function combinedHash(componentHashes) {
 // не меняло отпечаток. Съёмные диски (USB) игнорируются полностью.
 function pickSystemDisk(diskLayout) {
   if (!Array.isArray(diskLayout) || diskLayout.length === 0) return null;
+  // ПAN1-230: тип диска регистронезависим ('nvme'), SATA/ATA — тоже
+  // фиксированный диск, а не «неизвестный тип» мимо выбора.
+  const typeOf = (d) => String((d && d.type) || '').toUpperCase();
   const fixed = diskLayout
-    .filter((d) => d && (d.type === 'HD' || d.type === 'SSD' || d.type === 'NVMe' || !d.type))
+    .filter((d) => d && (['HD', 'SSD', 'NVME', 'SATA', 'ATA'].includes(typeOf(d)) || !d.type))
     .filter((d) => {
       const iface = String(d.interfaceType || '').toUpperCase();
       // ПЛИЦ: USB и removable игнорируются полностью, без fallback-пула.
       return iface !== 'USB' && d.removable !== true;
     });
   // ПХВИД230: выбор НЕ по номеру устройства (добавление диска с меньшим
-  // PHYSICALDRIVE меняло отпечаток): приоритет типа, затем наименьший
-  // серийник — детерминированно и независимо от нумерации устройств.
-  const rank = (d) => (d.type === 'NVMe' ? 0 : d.type === 'SSD' ? 1 : d.type === 'HD' ? 2 : 3);
+  // PHYSICALDRIVE меняло отпечаток): приоритет типа, затем серийник —
+  // детерминированно и независимо от нумерации устройств.
+  // ПAN1-230: наибольший серийник, а не наименьший: добавление второго
+  // диска данных не должно перехватывать компонент системного диска.
+  const rank = (d) => (typeOf(d) === 'NVME' ? 0 : typeOf(d) === 'SSD' ? 1 : typeOf(d) ? 2 : 3);
   const candidates = fixed
     .map((d) => ({ rank: rank(d), serial: normalizeComponent(d.serialNum) }))
     .filter((c) => c.serial)
-    .sort((a, b) => a.rank - b.rank || a.serial.localeCompare(b.serial));
+    .sort((a, b) => a.rank - b.rank || b.serial.localeCompare(a.serial));
   return candidates.length ? candidates[0].serial : null;
 }
 
@@ -145,7 +162,15 @@ function pickSystemDisk(diskLayout) {
  *   available: 0..4, weak: bool, source: 'systeminformation'|'fallback'|'partial'|'unavailable'
  * }
  */
-async function getFingerprint(deps = {}) {
+async function getFingerprint(depsArg) {
+  // ПAN1-230: getFingerprint(null) — weak-отпечаток, а не TypeError:
+  // явный null/мусор изолирует от реального железа, как {} с пустыми deps.
+  const deps =
+    depsArg === undefined
+      ? {}
+      : depsArg && typeof depsArg === 'object'
+        ? depsArg
+        : { si: null, machineIdSync: null };
   // ПЛИЦ: явно переданный deps (даже null) изолирует тесты от реального железа.
   let si = 'si' in deps ? deps.si : null;
   let machineIdSync = 'machineIdSync' in deps ? deps.machineIdSync : null;
@@ -245,17 +270,19 @@ function matchFingerprints(a, b) {
   // disk+uuid — другой ПК, а не совпадение.
   let matched = 0;
   let comparable = 0;
+  // ПAN1-230: хэши сравниваем без регистра — 'AA…' и 'aa…' один компонент.
+  const eq = (x, y) => String(x).toLowerCase() === String(y).toLowerCase();
   for (const n of ['board', 'disk', 'uuid']) {
     if (ca[n] && cb[n]) {
       comparable += 1;
-      if (ca[n] === cb[n]) matched += 1;
+      if (eq(ca[n], cb[n])) matched += 1;
     }
   }
   if (comparable === 0) {
     // Ядра нет ни с одной стороны: fallback-совпадение — деградированный
     // сигнал (weak), противоречие fallback — mismatch.
     if (ca.fallback && cb.fallback) {
-      const ok = ca.fallback === cb.fallback;
+      const ok = eq(ca.fallback, cb.fallback);
       return {
         match: ok,
         matchedCount: ok ? 1 : 0,
@@ -267,10 +294,15 @@ function matchFingerprints(a, b) {
   if (matched >= MATCH_THRESHOLD) {
     return { match: true, matchedCount: matched, reason: 'threshold-met' };
   }
-  // Нет противоречий по ядру (все сравнимые совпали) — тот же ПК, даже
-  // если часть компонентов WMI не отдал. Есть противоречие и <2
-  // совпавших — не тот ПК, fallback это не перекрывает.
-  const ok = matched === comparable && matched >= 1;
+  // ПAN1-230: 1 совпавший из 3 известных — не полный match: скрытые
+  // компоненты могли быть чужими. Деградированный match — только когда
+  // ОБЕ стороны знают <2 ядерных компонентов и противоречий нет.
+  const coreOf = (c) => ['board', 'disk', 'uuid'].filter((n) => c[n]).length;
+  const ok =
+    matched === comparable &&
+    matched >= 1 &&
+    coreOf(ca) < MATCH_THRESHOLD &&
+    coreOf(cb) < MATCH_THRESHOLD;
   return {
     match: ok,
     matchedCount: matched,
@@ -306,11 +338,19 @@ function componentsOf(fp) {
 function appendFingerprintHistory(history, fingerprint, atMs) {
   // ПХВИД230: в истории только SHA-256 хэши (64 hex), сырые серийники
   // отбрасываются; записи из будущего не принимаются.
-  const hashOrNull = (v) => (typeof v === 'string' && /^[0-9a-f]{64}$/i.test(v) ? v : null);
+  // ПAN1-230: хэши в истории нормализуем в нижний регистр — смена
+  // регистра не «смена железа» и не новая запись истории.
+  const hashOrNull = (v) =>
+    typeof v === 'string' && /^[0-9a-f]{64}$/i.test(v) ? v.toLowerCase() : null;
   const nowMs = Date.now();
   const list = (Array.isArray(history) ? history : [])
     .filter(
-      (e) => e && typeof e === 'object' && Number.isFinite(e.at) && e.at <= nowMs + 5 * 60 * 1000,
+      (e) =>
+        e &&
+        typeof e === 'object' &&
+        Number.isFinite(e.at) &&
+        e.at > 0 &&
+        e.at <= nowMs + 5 * 60 * 1000,
     )
     .map((e) => {
       const c = {};
@@ -320,7 +360,8 @@ function appendFingerprintHistory(history, fingerprint, atMs) {
   const comps = {};
   for (const n of DRIFT_NAMES) comps[n] = hashOrNull(componentsOf(fingerprint)[n]);
   const at = Number.isFinite(atMs) ? atMs : nowMs;
-  if (at > nowMs + 5 * 60 * 1000) return list.slice(-DRIFT_HISTORY_CAP);
+  // ПAN1-230: время <=0 (epoch/отрицательное) — битая запись, не история.
+  if (at <= 0 || at > nowMs + 5 * 60 * 1000) return list.slice(-DRIFT_HISTORY_CAP);
   const last = list[list.length - 1];
   const same =
     last &&
@@ -346,7 +387,7 @@ function driftVelocity(history, nowMs, windowDays) {
     for (const n of DRIFT_NAMES) {
       const a = (list[i - 1].components || {})[n];
       const b = (list[i].components || {})[n];
-      if (a && b && a !== b) {
+      if (a && b && String(a).toLowerCase() !== String(b).toLowerCase()) {
         events += 1;
         perComponent[n] += 1;
       }
@@ -377,7 +418,8 @@ function weightedDrift(baseline, current, history, nowMs) {
   for (const n of DRIFT_NAMES) {
     if (a[n] && b[n]) {
       comparableWeight += DRIFT_WEIGHTS[n];
-      if (a[n] === b[n]) matchedWeight += DRIFT_WEIGHTS[n];
+      if (String(a[n]).toLowerCase() === String(b[n]).toLowerCase())
+        matchedWeight += DRIFT_WEIGHTS[n];
       else changed.push(n);
     } else if (a[n] || b[n]) missing.push(n);
   }
@@ -427,4 +469,5 @@ module.exports = {
   _normalizeComponent: normalizeComponent,
   _hashComponent: hashComponent,
   _pickSystemDisk: pickSystemDisk,
+  _combinedHash: combinedHash,
 };

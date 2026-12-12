@@ -81,7 +81,7 @@ function gameDayKey(nowMs) {
   const d = new Date(Number.isFinite(nowMs) ? nowMs : Date.now());
   d.setHours(d.getHours() - GAME_DAY_HOUR);
   return (
-    d.getFullYear() +
+    String(d.getFullYear()).padStart(4, '0') +
     '-' +
     String(d.getMonth() + 1).padStart(2, '0') +
     '-' +
@@ -124,15 +124,23 @@ function snapshotDeltasInternal(snapshots) {
     const cur = cleanSnapshot(s, date);
     if (!cur) return;
     const old = byDate[date];
-    if (
-      !old ||
-      cur.battles > old.battles ||
-      (cur.battles === old.battles &&
-        ((cur.wins == null ? -1 : cur.wins) > (old.wins == null ? -1 : old.wins) ||
-          (cur.wins === old.wins &&
-            (cur.damage == null ? -1 : cur.damage) > (old.damage == null ? -1 : old.damage))))
-    ) {
+    if (!old) {
       byDate[date] = cur;
+    } else {
+      // ПАГ3-230: дубль даты сливает известные поля (максимум
+      // счётчиков): снимок с max боёв без wins не касует wins,
+      // известные из соседнего снимка той же даты.
+      const battles = Math.max(old.battles, cur.battles);
+      const winsKnown = [old.wins, cur.wins].filter((v) => v != null && v <= battles);
+      const dmgKnown = [old.damage, cur.damage].filter(
+        (v) => v != null && (battles === 0 ? v === 0 : v / battles <= MAX_AVG_DAMAGE),
+      );
+      byDate[date] = {
+        date: date,
+        battles: battles,
+        wins: winsKnown.length ? Math.max.apply(null, winsKnown) : null,
+        damage: dmgKnown.length ? Math.max.apply(null, dmgKnown) : null,
+      };
     }
   });
   const dates = Object.keys(byDate).sort();
@@ -164,13 +172,19 @@ function snapshotDeltasInternal(snapshots) {
               ? prev.damage
               : Math.max(prev.damage, cur.damage),
       };
+      // ПАГ3-230: день равных боёв закрывает откат — исключение
+      // rollbackGap не переживает его на несвязанный разрыв.
+      pendingRollback = false;
       return;
     }
     if (prev) {
       const b = cur.battles - prev.battles;
       let wins = null;
       if (prev.wins != null && cur.wins != null && cur.wins >= prev.wins) {
-        wins = Math.min(cur.wins - prev.wins, b);
+        // ПАГ3-230: дельта побед больше дельты боёв — счётчики
+        // несогласованы: wins неизвестны, а не clamp до 100%.
+        const dw = cur.wins - prev.wins;
+        wins = dw <= b ? dw : null;
       }
       let damage = null;
       if (prev.damage != null && cur.damage != null && cur.damage >= prev.damage) {
@@ -332,7 +346,11 @@ function finish(first, second, source, days, minBattles) {
       'учтено ' + total + ' боёв, форму сравнить не с чем',
     );
   }
-  let wrDelta = +(second.winrate - first.winrate).toFixed(1);
+  // ПАГ3-230: классификация — по неокруглённой дельте (CI целиком
+  // >0 при дельте 0,04 п.п. — значимый рост, а не «мало данных»);
+  // округляется только показываемая цифра.
+  const wrDeltaRaw = second.winrate - first.winrate;
+  let wrDelta = +wrDeltaRaw.toFixed(1);
   if (wrDelta === 0) wrDelta = 0; // не -0
   // Урон неизвестен хоть в одной половине — дельта null, а не
   // разница с нулём; выброс за разумный предел тоже null.
@@ -340,7 +358,7 @@ function finish(first, second, source, days, minBattles) {
     first.avgDamage == null || second.avgDamage == null ? null : second.avgDamage - first.avgDamage;
   if (dmgDelta != null && Math.abs(dmgDelta) > 10000) dmgDelta = null;
   const ci = newcombeWilsonPp(first.wins, first.battles, second.wins, second.battles);
-  const cls = classifyDelta(wrDelta, ci);
+  const cls = classifyDelta(wrDeltaRaw, ci);
   return {
     status: 'ok',
     source: source,
@@ -360,12 +378,17 @@ function finish(first, second, source, days, minBattles) {
     avgDamageDelta: dmgDelta,
     arrow: cls.arrow,
     label: cls.label,
-    // Русская десятичная запятая: «+1,2%», не «+1.2%».
+    // Русская десятичная запятая: «+1,2%», не «+1.2%». Дельта,
+    // округляющаяся в 0,0, показывается точнее, а не «+0%».
     text:
       cls.arrow +
       ' ' +
-      (wrDelta >= 0 ? '+' : '-') +
-      String(Math.abs(wrDelta)).replace('.', ',') +
+      (wrDeltaRaw >= 0 ? '+' : '-') +
+      String(
+        Math.abs(wrDelta) >= 0.05 || wrDeltaRaw === 0
+          ? Math.abs(wrDelta)
+          : +Math.abs(wrDeltaRaw).toFixed(2),
+      ).replace('.', ',') +
       '% — ' +
       cls.label,
   };
@@ -449,9 +472,35 @@ function computeTrend(input) {
 
   // Запасной путь: бои сегодняшней сессии пополам. Это не «форма за
   // 7 дней» — source честно говорит 'session', UI подписывает так же.
-  const sb = (Array.isArray(input.sessionBattles) ? input.sessionBattles : []).filter(
-    (b) => b && typeof b === 'object' && typeof b.win === 'boolean',
-  );
+  // ПАГ3-230: ничья — не поражение и не победа: из винрейта формы
+  // исключается; result-форма ('win'/'loss') считается наравне с
+  // win:boolean. Хронология — по at/ts, когда метка есть у всех
+  // боёв (порядок импорта newest-first вывод не переворачивает);
+  // смешанные метки порядок не переставляют.
+  const sb = (Array.isArray(input.sessionBattles) ? input.sessionBattles : [])
+    .map((b, i) => {
+      if (!b || typeof b !== 'object') return null;
+      if (b.result === 'draw') return null;
+      const win =
+        b.result === 'win' || b.result === 'victory'
+          ? true
+          : b.result === 'loss' || b.result === 'defeat'
+            ? false
+            : typeof b.win === 'boolean'
+              ? b.win
+              : null;
+      if (win == null) return null;
+      const tRaw = b.ts != null ? b.ts : b.at;
+      const t =
+        typeof tRaw === 'number' && Number.isFinite(tRaw)
+          ? tRaw
+          : typeof tRaw === 'string'
+            ? Date.parse(tRaw)
+            : NaN;
+      return { win: win, damage: b.damage, t: Number.isFinite(t) ? t : null, i: i };
+    })
+    .filter(Boolean);
+  if (sb.length && sb.every((b) => b.t != null)) sb.sort((a, b) => a.t - b.t || a.i - b.i);
   if (sb.length >= minBattles) {
     const half = Math.floor(sb.length / 2);
     const toDelta = (b) => {

@@ -30,7 +30,7 @@ test('ПА фаза 1: свежий store — widgetShowTank по умолчан
   // ПД: дефолты виджета — один источник renderer/pd228.js, свежий store собирается из него.
   assert.equal(require('../renderer/pd228.js').widgetDefaults().widgetShowTank, true);
   assert.ok(main.includes('...Pd228.widgetDefaults()'));
-  assert.match(main, /errorReporting: true/);
+  assert.match(main, /errorReporting: false/); // opt-in: свежий профиль не шлёт отчёты без согласия
 });
 
 // --- 1. Сигнатура ---
@@ -78,10 +78,7 @@ test('ПА-1: суффикс сигнатуры уезжает в отчёт и 
     /\[повторов подавлено: 3\] \[сигнатура: [0-9a-f]{16}; класс: crash\]$/,
   );
   // Отпечаток очереди одинаков с суффиксом и без.
-  assert.equal(
-    Diagnostics.errorFingerprint(built.report.error),
-    Diagnostics.errorFingerprint(err),
-  );
+  assert.equal(Diagnostics.errorFingerprint(built.report.error), Diagnostics.errorFingerprint(err));
   // Мусорный суффикс не уезжает.
   const bad = Diagnostics.buildReport({
     kind: 'error',
@@ -141,7 +138,15 @@ test('ПА-2: triageDiagnostics — fail раньше warn, дубли клас�
 // --- 4. Rollout ---
 test('ПА-4: rolloutDecision — ступени 1→10→50→100, hold и stop', () => {
   assert.deepEqual(A.ROLLOUT_STAGES, [1, 10, 50, 100]);
-  const ready = { hoursAtStage: 25, reportingInstalls: 80 };
+  // AM02: advance требует телеметрии — без данных краш-кластера и
+  // обновлений rollout не растёт (отсутствие данных не здоровье).
+  const ready = {
+    hoursAtStage: 25,
+    reportingInstalls: 80,
+    newCrashClusterInstalls: 0,
+    updateAttempts: 80,
+    updateErrors: 0,
+  };
   assert.equal(A.rolloutDecision({ currentPct: 1, ...ready }).nextPct, 10);
   assert.equal(A.rolloutDecision({ currentPct: 10, ...ready }).nextPct, 50);
   assert.equal(A.rolloutDecision({ currentPct: 50, ...ready }).nextPct, 100);
@@ -256,7 +261,10 @@ test('ПА-3: миграция widgetShowTank одноразовая, безус
   // Единственное присваивание false — в selftest миграции, не в проде.
   const assigns = main.match(/settings\.widgetShowTank = false/g) || [];
   assert.equal(assigns.length, 1);
-  const migBody = main.slice(main.indexOf('function migrateStore222()'), main.indexOf('migrateStore222();'));
+  const migBody = main.slice(
+    main.indexOf('function migrateStore222()'),
+    main.indexOf('migrateStore222();'),
+  );
   assert.doesNotMatch(migBody, /widgetShowTank = false/);
 });
 

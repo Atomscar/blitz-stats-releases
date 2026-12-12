@@ -141,7 +141,9 @@ test('аномалии: норма не флажится, синтетическ
     snapshotSeries(35, (i) => (i === 34 ? 400 : 18 + (i % 5))),
   );
   assert.equal(spike.ok, false);
-  assert.ok(spike.anomalies.some((a) => a.code === 'robust-outlier' && a.metric === 'battlesPerDay'));
+  assert.ok(
+    spike.anomalies.some((a) => a.code === 'robust-outlier' && a.metric === 'battlesPerDay'),
+  );
 });
 
 test('аномалии: невозможный ноль — пропуск, а не данные', () => {
@@ -289,7 +291,13 @@ test('объяснение: пакет очищен, без времени/UUID/
     ],
   });
   const text = JSON.stringify(pkg);
-  for (const secret of ['FAKE-KEY-123456', 'TestPlayer', '11111111-2222', 'player@example.com', 'checkedAt']) {
+  for (const secret of [
+    'FAKE-KEY-123456',
+    'TestPlayer',
+    '11111111-2222',
+    'player@example.com',
+    'checkedAt',
+  ]) {
     assert.ok(!text.includes(secret), 'утёк секрет: ' + secret);
   }
   assert.equal(pkg.problemsTotal, 1);
@@ -336,40 +344,74 @@ test('объяснение: локальный fallback честный, схем
 test('2.2.9 ПСЕЛФ: residual — производные без базы и невозможные блоки', () => {
   let r = SelfCheck.validateStats({
     career: {
-      regularBattles: 0, deaths: 0, survival: 99, damageDealt: 100, damageReceived: 0,
-      damageRatio: 999, frags: 10, destructionRatio: 777, shots: 0, hits: 0, accuracy: 88,
+      regularBattles: 0,
+      deaths: 0,
+      survival: 99,
+      damageDealt: 100,
+      damageReceived: 0,
+      damageRatio: 999,
+      frags: 10,
+      destructionRatio: 777,
+      shots: 0,
+      hits: 0,
+      accuracy: 88,
     },
   });
   assert.equal(r.sanitized.career.survival, null);
   assert.equal(r.sanitized.career.damageRatio, null);
   assert.equal(r.sanitized.career.destructionRatio, null);
   assert.equal(r.sanitized.career.accuracy, null);
-  assert.equal(SelfCheck.validateStats({ session: { battles: 10, wins: 8, losses: 8, winrate: 80 } }).ok, false);
-  assert.equal(SelfCheck.validateStats({ topTanks: [{ battles: 10, wins: 8, losses: 8, winrate: 80 }] }).ok, false);
-  assert.equal(SelfCheck.validateStats({ career: { totalBattles: 120, regularBattles: 100, ratedBattles: 50, tournamentBattles: 10 } }).ok, false);
-  assert.equal(SelfCheck.validateStats({ career: { regularBattles: 100, wins: 60, battles365: 500, wins365: 400, winrate365: 80 } }).ok, false);
+  assert.equal(
+    SelfCheck.validateStats({ session: { battles: 10, wins: 8, losses: 8, winrate: 80 } }).ok,
+    false,
+  );
+  assert.equal(
+    SelfCheck.validateStats({ topTanks: [{ battles: 10, wins: 8, losses: 8, winrate: 80 }] }).ok,
+    false,
+  );
+  assert.equal(
+    SelfCheck.validateStats({
+      career: { totalBattles: 120, regularBattles: 100, ratedBattles: 50, tournamentBattles: 10 },
+    }).ok,
+    false,
+  );
+  assert.equal(
+    SelfCheck.validateStats({
+      career: { regularBattles: 100, wins: 60, battles365: 500, wins365: 400, winrate365: 80 },
+    }).ok,
+    false,
+  );
   const arrCareer = [];
   r = SelfCheck.validateStats({ career: arrCareer });
   assert.equal(r.sanitized.career, null);
   assert.equal(Object.keys(arrCareer).length, 0);
   assert.equal(SelfCheck.validateStats({ career: 'мусор' }).sanitized.career, null);
   assert.equal(SelfCheck.validateStats({ topTanks: { winrate: 200 } }).sanitized.topTanks, null);
-  r = SelfCheck.validateStats({ dynamics: { week: { battles: 0, wins: 0, periodWinrate: 95, winrateDelta: 50 } } });
+  r = SelfCheck.validateStats({
+    dynamics: { week: { battles: 0, wins: 0, periodWinrate: 95, winrateDelta: 50 } },
+  });
   assert.equal(r.sanitized.dynamics.week.periodWinrate, null);
   assert.equal(r.sanitized.dynamics.week.winrateDelta, null);
-  r = SelfCheck.validateStats({ dynamics: { periods: [{ available: false, battles: 10, wins: 20, winrate: 200 }] } });
+  r = SelfCheck.validateStats({
+    dynamics: { periods: [{ available: false, battles: 10, wins: 20, winrate: 200 }] },
+  });
   assert.equal(r.sanitized.dynamics.periods[0].winrate, null);
 });
 
 test('2.2.9 ПСЕЛФ: residual — снимки и аномалии без ложного зелёного', () => {
-  let r = SelfCheck.validateStats({
+  const r = SelfCheck.validateStats({
     snapshots: [
       { regularBattles: 200, wins: 120, damageDealt: 300000 },
       { regularBattles: 100, wins: 60, damageDealt: 150000 },
     ],
   });
   assert.equal(r.ok, true, JSON.stringify(r.violations));
-  assert.equal(SelfCheck.validateStats({ snapshots: [{ regularBattles: 100.5, wins: 60.5, damageDealt: 1.5 }] }).ok, false);
+  assert.equal(
+    SelfCheck.validateStats({
+      snapshots: [{ regularBattles: 100.5, wins: 60.5, damageDealt: 1.5 }],
+    }).ok,
+    false,
+  );
   let a = SelfCheck.detectAnomalies([
     { date: '2026-12-01', regularBattles: 100, wins: 60, damageDealt: 180000 },
     { date: '2026-12-02', regularBattles: 110, wins: 80, damageDealt: 198000 },
@@ -384,10 +426,15 @@ test('2.2.9 ПСЕЛФ: residual — снимки и аномалии без л�
   for (let i = 0; i < 15; i++) {
     many.push({
       date: '2026-11-' + String(i + 1).padStart(2, '0'),
-      regularBattles: 100 + i * 10, wins: 60 + i * 6, damageDealt: 180000 + i * 18000,
+      regularBattles: 100 + i * 10,
+      wins: 60 + i * 6,
+      damageDealt: 180000 + i * 18000,
     });
   }
-  assert.equal(SelfCheck.detectAnomalies(many, { threshold: 0, minPoints: 0, windowDays: -5 }).ok, true);
+  assert.equal(
+    SelfCheck.detectAnomalies(many, { threshold: 0, minPoints: 0, windowDays: -5 }).ok,
+    true,
+  );
 });
 
 test('2.2.9 ПСЕЛФ: residual — layout overlap за капом, обрезка, контраст', () => {
@@ -402,15 +449,42 @@ test('2.2.9 ПСЕЛФ: residual — layout overlap за капом, обрез�
     },
   ];
   for (let i = 0; i < 45; i++) {
-    probes[0].elements.push({ label: 'b' + i, x: i * 30, y: 0, width: 10, height: 10, interactive: true, position: 'absolute', parentKey: 'q' });
+    probes[0].elements.push({
+      label: 'b' + i,
+      x: i * 30,
+      y: 0,
+      width: 10,
+      height: 10,
+      interactive: true,
+      position: 'absolute',
+      parentKey: 'q',
+    });
   }
   assert.equal(SelfCheck.analyzeLayout(probes).status, 'fail');
-  const lay = SelfCheck.analyzeLayout([{
-    scope: 'main',
-    elements: [{ label: 'panel', x: 0, y: 0, width: 200, height: 100, scrollHeight: 600, clientHeight: 100, scrollWidth: 200, clientWidth: 200, hasText: true, overflowY: 'hidden' }],
-  }]);
+  const lay = SelfCheck.analyzeLayout([
+    {
+      scope: 'main',
+      elements: [
+        {
+          label: 'panel',
+          x: 0,
+          y: 0,
+          width: 200,
+          height: 100,
+          scrollHeight: 600,
+          clientHeight: 100,
+          scrollWidth: 200,
+          clientWidth: 200,
+          hasText: true,
+          overflowY: 'hidden',
+        },
+      ],
+    },
+  ]);
   assert.ok(lay.counts.clipped > 0);
-  assert.ok(Math.abs(SelfCheck.contrastRatio('rgb(100%, 0%, 0%)', 'rgb(255,255,255)') - 4.0) < 0.05);
+  assert.ok(
+    Math.abs(SelfCheck.contrastRatio('rgb(100%, 0%, 0%)', 'rgb(255,255,255)') - 4.0) < 0.05,
+  );
   assert.equal(SelfCheck.contrastRatio('rgb(999, -5, 0)', 'rgb(255,255,255)'), null);
 });
 
@@ -424,20 +498,35 @@ test('2.2.9 ПСЕЛФ: residual — пакет, AI-фильтр, история
   assert.ok(!JSON.stringify(pkg).includes('SECRET'));
   assert.equal(pkg.problemsTotal, 1);
   pkg = SelfCheck.buildDiagnosticPackage({
-    checks: Array.from({ length: 500 }, (_, i) => ({ id: 'c' + i, title: 't', status: 'fail', detail: 'x'.repeat(400) })),
+    checks: Array.from({ length: 500 }, (_, i) => ({
+      id: 'c' + i,
+      title: 't',
+      status: 'fail',
+      detail: 'x'.repeat(400),
+    })),
   });
   assert.ok(JSON.stringify(pkg).length < 20000);
   assert.equal(pkg.checksTotal, 500);
-  assert.doesNotThrow(() => JSON.parse(SelfCheck.explainPrompt(pkg)[1].content));
-  const expl = (step) => SelfCheck.validateExplanation({
-    summary: 'Найдено проблем: 1 из 10 проверок приложения.',
-    likelyCauses: ['причина одна'], steps: [step], severity: 'warn',
-  });
+  assert.doesNotThrow(() =>
+    JSON.parse(SelfCheck.explainPrompt(pkg)[0].content.split(':\n').slice(1).join(':\n')),
+  );
+  const expl = (step) =>
+    SelfCheck.validateExplanation({
+      summary: 'Найдено проблем: 1 из 10 проверок приложения.',
+      likelyCauses: ['причина одна'],
+      steps: [step],
+      severity: 'warn',
+    });
   assert.equal(expl('Нужно удалить файлы приложения вручную.').ok, false);
   assert.equal(expl('Delete the app files and reinstall.').ok, false);
   assert.equal(expl('Отправьте ключ разработчику для проверки.').ok, false);
   assert.equal(expl('Скачайте фикс с evil-fix.example прямо сейчас.').ok, false);
-  assert.equal(SelfCheck.sanitizeHistoryChart({ days: [{ date: 'не-дата', battles: 10, wins: 5.5, avgDamage: 1000 }] }).days.length, 0);
+  assert.equal(
+    SelfCheck.sanitizeHistoryChart({
+      days: [{ date: 'не-дата', battles: 10, wins: 5.5, avgDamage: 1000 }],
+    }).days.length,
+    0,
+  );
   let q = SelfCheck.sanitizeQuests([{ target: 10, progress: 50, percent: 500 }]);
   assert.ok(q[0].progress <= q[0].target && q[0].percent <= 100);
   q = SelfCheck.sanitizeQuests([{ target: 10, progress: 0, unlockedAt: '2999-01-01' }]);

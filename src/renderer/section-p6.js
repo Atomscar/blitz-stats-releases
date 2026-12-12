@@ -35,7 +35,8 @@
     const x = c || {};
     const battles = num(x.regularBattles);
     return {
-      nickname: String(nickname || x.nickname || 'Игрок').slice(0, 32),
+      // ПЛОК2-230: обрезка ника по кодовым точкам (lone surrogate).
+      nickname: [...String(nickname || x.nickname || 'Игрок')].slice(0, 32).join(''),
       battles: battles,
       wins: num(x.wins),
       winrate: pctOf(x.wins, battles),
@@ -136,20 +137,35 @@
     let invalidDays = 0;
     (Array.isArray(days) ? days : []).forEach((d) => {
       if (!d || !dayKeyValid(d.date)) return;
-      const b = num(d.battles);
-      const w = num(d.wins);
+      // ПAA7-230: дробные бои/победы — битые данные, не округляем.
+      const b = Number.isInteger(d.battles) && d.battles > 0 ? d.battles : null;
+      const w = Number.isInteger(d.wins) && d.wins >= 0 ? d.wins : null;
       if (!b || w == null || w > b) {
         invalidDays++;
         return;
       }
-      byDate[d.date] = {
-        date: d.date,
-        battles: b,
-        wins: w,
-        winrate: pctOf(w, b),
-        avgDamage: num(d.avgDamage),
-        wn8: num(d.wn8),
-      };
+      const prev = byDate[d.date];
+      if (!prev) {
+        byDate[d.date] = {
+          date: d.date,
+          battles: b,
+          wins: w,
+          winrate: pctOf(w, b),
+          avgDamage: num(d.avgDamage),
+          wn8: num(d.wn8),
+        };
+        return;
+      }
+      // ПAA7-230: дубль даты суммируется, а не затирает бои дня;
+      // средние — взвешенно, неизвестное у одной части — null.
+      const totalB = prev.battles + b;
+      const weighted = (a, c) =>
+        a != null && c != null ? Math.round((a * prev.battles + c * b) / totalB) : null;
+      prev.avgDamage = weighted(prev.avgDamage, num(d.avgDamage));
+      prev.wn8 = weighted(prev.wn8, num(d.wn8));
+      prev.battles = totalB;
+      prev.wins += w;
+      prev.winrate = pctOf(prev.wins, prev.battles);
     });
     const cells = [];
     const weekday = WEEKDAYS_RU.map((name, i) => ({
@@ -446,6 +462,12 @@
   }
   // ---------- №133: свой спарклайн временного ряда ----------
   function sparklineModel(values, width, height) {
+    // ПAA5-230: явно заданные битые размеры — недоступно, а не
+    // сегменты с отрицательными координатами.
+    const badSize = (v) =>
+      v != null && !(typeof v === 'number' && Number.isFinite(v) && v > 6 && v <= 10000);
+    if (badSize(width) || badSize(height))
+      return { available: false, segments: [], min: null, max: null };
     const w = width || 220;
     const h = height || 44;
     const pad = 3;
@@ -456,12 +478,12 @@
     // ПГ: одна точка — доступна как точка (сегмент из одной пары),
     // а не «нет графика»; 0 точек — честно недоступна.
     if (present.length < 1) return { available: false, segments: [], min: null, max: null };
-    let min = Math.min.apply(null, present);
-    let max = Math.max.apply(null, present);
-    if (min === max) {
-      min -= 1;
-      max += 1;
-    }
+    const min = Math.min.apply(null, present);
+    const max = Math.max.apply(null, present);
+    // ПAA5-230: плоская серия 1e308 и диапазон [-1e308,1e308]
+    // переполняли (v-min)/(max-min) в NaN; считаем в половинках,
+    // плоская — честный центр.
+    const ratio = (v) => (min === max ? 0.5 : (v / 2 - min / 2) / (max / 2 - min / 2));
     const segments = [];
     let cur = [];
     vals.forEach((v, idx) => {
@@ -471,7 +493,7 @@
         return;
       }
       const x = vals.length === 1 ? w / 2 : pad + ((w - pad * 2) * idx) / (vals.length - 1);
-      const y = pad + (h - pad * 2) * (1 - (v - min) / (max - min));
+      const y = pad + (h - pad * 2) * (1 - ratio(v));
       cur.push(Math.round(x * 10) / 10 + ',' + Math.round(y * 10) / 10);
     });
     if (cur.length) segments.push(cur);
@@ -504,14 +526,54 @@
     return items;
   }
   // ---------- №132: валидация русского совета шлюза ----------
-  function validateRussianAdvice(text) {
+  function validateRussianAdvice(text, promptText) {
     const t = String(text || '').trim();
     if (t.length < 20 || t.length > 2000) return { ok: false, reason: 'length' };
     if (t.indexOf('*') >= 0 || t.indexOf('#') >= 0) return { ok: false, reason: 'markup' };
+    // ПАИК230: URL/домены/HTML в совете — выдумка, не совет.
+    if (/https?:\/\/|www\.|\b[a-z0-9-]+\.(?:com|net|org|ru|example|io|dev|gg)\b/i.test(t))
+      return { ok: false, reason: 'url' };
+    if (/<\/?[a-z][^>]*>/i.test(t)) return { ok: false, reason: 'html' };
     const letters = t.replace(/[^A-Za-zА-Яа-яЁё]/g, '');
     if (!letters.length) return { ok: false, reason: 'no-letters' };
     const cyr = (t.match(/[А-Яа-яЁё]/g) || []).length;
     if (cyr / letters.length < 0.6) return { ok: false, reason: 'not-russian' };
+    // Числа сверяются с промптом, когда он передан (коуч шлюза):
+    // выдуманные 9999/99% не проходят. Формат тысяч «1 841» — одно
+    // число. Малые целые 0–10 — счёт пунктов/боёв. Без промпта —
+    // хотя бы неправдоподобный винрейт выше 75% отклоняется.
+    var numRe = /-?\d{1,3}(?:[  ]\d{3})+(?:[.,]\d+)?|-?\d+(?:[.,]\d+)?/g;
+    var nums = [];
+    var m;
+    while ((m = numRe.exec(t))) {
+      nums.push({
+        raw: m[0],
+        value: Number(m[0].replace(/[  ]/g, '').replace(',', '.')),
+        pct: t.charAt(m.index + m[0].length) === '%',
+      });
+    }
+    if (typeof promptText === 'string' && promptText) {
+      var allowed = {};
+      var pm;
+      var promptRe = /-?\d{1,3}(?:[  ]\d{3})+(?:[.,]\d+)?|-?\d+(?:[.,]\d+)?/g;
+      while ((pm = promptRe.exec(promptText))) {
+        var pv = Number(pm[0].replace(/[  ]/g, '').replace(',', '.'));
+        allowed[pv] = true;
+        allowed[Math.round(pv)] = true;
+        if (pv >= 0 && pv <= 100) allowed[+(100 - pv).toFixed(2)] = true;
+      }
+      for (var i = 0; i < nums.length; i++) {
+        var v = nums[i].value;
+        if (Number.isInteger(v) && v >= 0 && v <= 10) continue;
+        if (allowed[v]) continue;
+        return { ok: false, reason: 'invented-number:' + nums[i].raw };
+      }
+    } else {
+      for (var j = 0; j < nums.length; j++) {
+        if (nums[j].pct && nums[j].value > 75)
+          return { ok: false, reason: 'implausible-percent:' + nums[j].raw };
+      }
+    }
     return { ok: true, text: t };
   }
   // ---------- PNG-карточки (SVG, рендер существующим путём П4) ----------

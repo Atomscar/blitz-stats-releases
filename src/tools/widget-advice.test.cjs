@@ -12,17 +12,38 @@ const WA = requireHere('../widget-advice.js');
 
 const T0 = Date.parse('2026-12-12T01:00:00.000Z');
 const at = (min) => new Date(T0 + min * 60000).toISOString();
-const hist = (spec) => spec.map((s, i) => ({
-  at: at(i + 1), battles: 1, damage: s[1], wins: s[0] ? 1 : 0, source: 'api',
-}));
+const hist = (spec) =>
+  spec.map((s, i) => ({
+    at: at(i + 1),
+    battles: 1,
+    damage: s[1],
+    wins: s[0] ? 1 : 0,
+    source: 'api',
+  }));
 
 test('sessionResults: история сессии, агрегаты и бои до сессии отрезаны', () => {
-  const h = hist([[true, 2000], [false, 900], [false, 800]]);
+  const h = hist([
+    [true, 2000],
+    [false, 900],
+    [false, 800],
+  ]);
   h.push({ at: at(9), battles: 3, damage: 5000, wins: 2, source: 'api' });
-  h.unshift({ at: new Date(T0 - 3600000).toISOString(), battles: 1, damage: 3000, wins: 0, source: 'api' });
+  h.unshift({
+    at: new Date(T0 - 3600000).toISOString(),
+    battles: 1,
+    damage: 3000,
+    wins: 0,
+    source: 'api',
+  });
   const r = WA.sessionResults([], h, new Date(T0).toISOString());
-  assert.deepEqual(r.map((x) => x.win), [true, false, false]);
-  assert.deepEqual(r.map((x) => x.damage), [2000, 900, 800]);
+  assert.deepEqual(
+    r.map((x) => x.win),
+    [true, false, false],
+  );
+  assert.deepEqual(
+    r.map((x) => x.damage),
+    [2000, 900, 800],
+  );
 });
 
 test('sessionResults: sessionBattles только fallback, без удвоения ручной записи', () => {
@@ -35,40 +56,117 @@ test('sessionResults: sessionBattles только fallback, без удвоен�
 });
 
 test('тильт: порог 3 поражения подряд, победа сбрасывает', () => {
-  const two = WA.sessionResults([], hist([[true, 1], [false, 1], [false, 1]]), null);
+  const two = WA.sessionResults(
+    [],
+    hist([
+      [true, 1],
+      [false, 1],
+      [false, 1],
+    ]),
+    null,
+  );
   assert.equal(WA.tiltState(two).active, false);
-  const three = WA.sessionResults([], hist([[true, 1], [false, 1], [false, 1], [false, 1]]), null);
+  const three = WA.sessionResults(
+    [],
+    hist([
+      [true, 1],
+      [false, 1],
+      [false, 1],
+      [false, 1],
+    ]),
+    null,
+  );
   const t = WA.tiltState(three);
   assert.equal(t.active, true);
   assert.equal(t.losses, 3);
-  const reset = WA.sessionResults([], hist([[false, 1], [false, 1], [false, 1], [true, 1]]), null);
+  const reset = WA.sessionResults(
+    [],
+    hist([
+      [false, 1],
+      [false, 1],
+      [false, 1],
+      [true, 1],
+    ]),
+    null,
+  );
   assert.equal(WA.tiltState(reset).active, false);
   assert.equal(WA.tiltState([]).active, false);
 });
 
 test('событие совета: рекорд > тильт > бой; агрегат события не рождает', () => {
-  const results = WA.sessionResults([], hist([[true, 2000], [true, 2100], [true, 3200]]), null);
-  const ev = WA.adviceEvent({ lastBattle: { id: 3, battles: 1, win: true, damage: 3200 }, results });
+  const results = WA.sessionResults(
+    [],
+    hist([
+      [true, 2000],
+      [true, 2100],
+      [true, 3200],
+    ]),
+    null,
+  );
+  const ev = WA.adviceEvent({
+    lastBattle: { id: 3, battles: 1, win: true, damage: 3200 },
+    results,
+  });
   assert.equal(ev.kind, 'record');
   assert.equal(ev.prevRecord, 2100);
-  const tiltResults = WA.sessionResults([], hist([[false, 500], [false, 600], [false, 700]]), null);
-  assert.equal(WA.adviceEvent({ lastBattle: { id: 4, battles: 1, win: false, damage: 700 }, results: tiltResults }).kind, 'tilt');
-  assert.equal(WA.adviceEvent({ lastBattle: { id: 5, battles: 3, win: null, damage: null }, results }), null);
+  const tiltResults = WA.sessionResults(
+    [],
+    hist([
+      [false, 500],
+      [false, 600],
+      [false, 700],
+    ]),
+    null,
+  );
+  assert.equal(
+    WA.adviceEvent({
+      lastBattle: { id: 4, battles: 1, win: false, damage: 700 },
+      results: tiltResults,
+    }).kind,
+    'tilt',
+  );
+  assert.equal(
+    WA.adviceEvent({ lastBattle: { id: 5, battles: 3, win: null, damage: null }, results }),
+    null,
+  );
   // Первый бой сессии — не «рекорд».
   const first = WA.sessionResults([], hist([[true, 5000]]), null);
-  assert.equal(WA.adviceEvent({ lastBattle: { id: 6, battles: 1, win: true, damage: 5000 }, results: first }).kind, 'battle');
+  assert.equal(
+    WA.adviceEvent({ lastBattle: { id: 6, battles: 1, win: true, damage: 5000 }, results: first })
+      .kind,
+    'battle',
+  );
 });
 
 function factsFor(kind) {
-  const results = kind === 'tilt'
-    ? WA.sessionResults([], hist([[false, 500], [false, 600], [false, 700]]), null)
-    : WA.sessionResults([], hist([[true, 2000], [false, 900], [true, 2500]]), null);
-  const lb = kind === 'tilt'
-    ? { id: 1, battles: 1, win: false, damage: 700 }
-    : { id: 2, battles: 1, win: true, damage: 2500 };
+  const results =
+    kind === 'tilt'
+      ? WA.sessionResults(
+          [],
+          hist([
+            [false, 500],
+            [false, 600],
+            [false, 700],
+          ]),
+          null,
+        )
+      : WA.sessionResults(
+          [],
+          hist([
+            [true, 2000],
+            [false, 900],
+            [true, 2500],
+          ]),
+          null,
+        );
+  const lb =
+    kind === 'tilt'
+      ? { id: 1, battles: 1, win: false, damage: 700 }
+      : { id: 2, battles: 1, win: true, damage: 2500 };
   const ev = WA.adviceEvent({ lastBattle: lb, results });
   return WA.adviceFacts({
-    event: ev, lastBattle: lb,
+    event: ev,
+    lastBattle: lb,
     session: { battles: 12, wins: 8, winrate: 66.67, avgDamage: 2500 },
     career: { winrate: 61.95, avgDamage: 1841 },
   });
@@ -88,9 +186,15 @@ test('локальный совет: одна строка, реальные ц�
 
 test('валидация совета шлюза: валидный проходит, выдуманные цифры отклоняются', () => {
   const facts = factsFor('battle');
-  const good = WA.validateAdvice('Победа с 2 500 урона при среднем 1841 — держи темп, цель не ниже 2650.', facts); // ПИИ: цель выше темпа 2500, не среднее карьеры
+  const good = WA.validateAdvice(
+    'Победа с 2 500 урона при среднем 1841 — держи темп, цель не ниже 2650.',
+    facts,
+  ); // ПИИ: цель выше темпа 2500, не среднее карьеры
   assert.equal(good.ok, true, JSON.stringify(good));
-  const pct = WA.validateAdvice('Винрейт сессии 66,67% выше карьеры 61,95% — продолжай так же.', facts);
+  const pct = WA.validateAdvice(
+    'Винрейт сессии 66,67% выше карьеры 61,95% — продолжай так же.',
+    facts,
+  );
   assert.equal(pct.ok, true, JSON.stringify(pct));
   const invented = WA.validateAdvice('Ты нанёс 9999 урона, отличный бой!', facts);
   assert.equal(invented.ok, false);
@@ -153,14 +257,15 @@ test('авто-компакт: переключатель во время игр
 function piiFacts(over) {
   return WA.adviceFacts(Object.assign({ event: { kind: 'battle' } }, over));
 }
-const STRONG = () => piiFacts({
-  lastBattle: { win: true, damage: 3252 },
-  session: { battles: 2, wins: 2, winrate: 100, avgDamage: 2821 },
-  career: { winrate: 61.95, avgDamage: 1538 },
-  tank: { name: 'Charlemagne', tier: 8, type: 'heavyTank', avgDamage: null },
-  results: [{ win: true }, { win: true }],
-  knownTankNames: ['Charlemagne', 'ИС-7'],
-});
+const STRONG = () =>
+  piiFacts({
+    lastBattle: { win: true, damage: 3252 },
+    session: { battles: 2, wins: 2, winrate: 100, avgDamage: 2821 },
+    career: { winrate: 61.95, avgDamage: 1538 },
+    tank: { name: 'Charlemagne', tier: 8, type: 'heavyTank', avgDamage: null },
+    results: [{ win: true }, { win: true }],
+    knownTankNames: ['Charlemagne', 'ИС-7'],
+  });
 
 test('ПИИ сильная сессия 2/2821/100% Charlemagne VIII: цель выше темпа, не 1538', () => {
   const f = STRONG();
@@ -182,7 +287,10 @@ test('ПИИ валидатор ловит плохой совет «не мен
   assert.equal(bad.ok, false);
   assert.match(bad.reason, /target-below-pace:1538/);
   assert.equal(WA.validateAdvice('Цель на бой — 1538 урона, так держать.', f).ok, false);
-  const good = WA.validateAdvice('Сильный старт на Charlemagne (VIII): ср. урон 2821, цель — не ниже 2950.', f);
+  const good = WA.validateAdvice(
+    'Сильный старт на Charlemagne (VIII): ср. урон 2821, цель — не ниже 2950.',
+    f,
+  );
   assert.equal(good.ok, true, JSON.stringify(good));
   // Выдуманный танк и generic без цифр тоже отклоняются.
   assert.equal(WA.validateAdvice('Играй на ИС-7, цель 2950.', f).ok, false);
@@ -201,7 +309,10 @@ test('ПИИ слабая сессия: честно, конкретное де�
   assert.equal(f.baselineKind, 'tank');
   assert.equal(f.targetDamage, 1300); // 900 + 40% разрыва до 1900 = 1300
   const text = WA.localAdvice(f);
-  assert.match(text, /Сессия проседает на Charlemagne \(VIII\): ср\. урон 900, среднее на танке 1900/);
+  assert.match(
+    text,
+    /Сессия проседает на Charlemagne \(VIII\): ср\. урон 900, среднее на танке 1900/,
+  );
   assert.match(text, /Не выезжай первым \(выживаемость 20%\)/);
   assert.match(text, /Цель — 1300/);
   assert.ok(text.length <= WA.ADVICE_MAX_CHARS, text);
@@ -240,7 +351,10 @@ test('ПИИ мало боёв и нет сессии: оговорка выбо
     career: { avgDamage: 1841 },
     tank: { name: 'ИС-7', tier: 10, type: 'heavyTank' },
   });
-  assert.match(WA.localAdvice(none), /Сессии пока нет\. Цель на первый бой — не ниже 1850 урона на ИС-7 \(X\)/);
+  assert.match(
+    WA.localAdvice(none),
+    /Сессии пока нет\. Цель на первый бой — не ниже 1850 урона на ИС-7 \(X\)/,
+  );
   const empty = piiFacts({ lastBattle: {}, session: { battles: 0 }, career: {} });
   assert.equal(empty.targetDamage, null);
   assert.ok(!/\d/.test(WA.localAdvice(empty)), WA.localAdvice(empty));
@@ -252,25 +366,48 @@ test('ПИИ промпт шлюза/ключей: сессия, танк, ур�
   assert.match(text, /Сессия: боёв 2, побед 2, винрейт 100%, средний урон 2821/);
   assert.match(text, /СИЛЬНАЯ сессия/);
   assert.match(text, /цель ниже темпа 2821 ЗАПРЕЩЕНА/);
-  assert.match(text, /Выборка мала \(2 боёв\)/);
+  assert.match(text, /Выборка мала \(2 боя\)/);
   assert.match(text, /Цель по урону на следующий бой: 2950/);
   assert.match(text, /Побед подряд: 2/);
 });
 
 test('ПИИ resolveTankContext: единственный танк сессии, несколько — честно неизвестно', () => {
-  const rows = [{ name: 'Charlemagne', tankId: 59537, battles: 2, avgDamage: 2821, tier: 8, type: 'heavyTank' }];
-  const top = [{ tankId: 59537, name: 'Charlemagne', tier: 8, type: 'heavyTank', avgDamage: 1900, battles: 94, winrate: 55 }];
-  const one = WA.resolveTankContext({ lastBattle: { win: true }, sessionRows: rows, topTanks: top, metaOf: () => null });
+  const rows = [
+    { name: 'Charlemagne', tankId: 59537, battles: 2, avgDamage: 2821, tier: 8, type: 'heavyTank' },
+  ];
+  const top = [
+    {
+      tankId: 59537,
+      name: 'Charlemagne',
+      tier: 8,
+      type: 'heavyTank',
+      avgDamage: 1900,
+      battles: 94,
+      winrate: 55,
+    },
+  ];
+  const one = WA.resolveTankContext({
+    lastBattle: { win: true },
+    sessionRows: rows,
+    topTanks: top,
+    metaOf: () => null,
+  });
   assert.equal(one.name, 'Charlemagne');
   assert.equal(one.avgDamage, 1900);
   assert.equal(one.tier, 8);
   const many = WA.resolveTankContext({
     lastBattle: { win: true },
     sessionRows: rows.concat([{ name: 'ИС-7', tankId: 7169, battles: 3 }]),
-    topTanks: top, metaOf: () => null,
+    topTanks: top,
+    metaOf: () => null,
   });
   assert.equal(many, null);
-  const explicit = WA.resolveTankContext({ lastBattle: { tank: 'ИС-7', tankId: 7169 }, sessionRows: rows, topTanks: top, metaOf: () => ({ name: 'ИС-7', tier: 10, type: 'heavyTank' }) });
+  const explicit = WA.resolveTankContext({
+    lastBattle: { tank: 'ИС-7', tankId: 7169 },
+    sessionRows: rows,
+    topTanks: top,
+    metaOf: () => ({ name: 'ИС-7', tier: 10, type: 'heavyTank' }),
+  });
   assert.equal(explicit.name, 'ИС-7');
   assert.equal(explicit.avgDamage, null); // нет в topTanks — не выдумываем
 });

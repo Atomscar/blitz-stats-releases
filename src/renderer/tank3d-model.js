@@ -427,10 +427,16 @@
   // одном угле и не «дышит» при вращении.
   function drawModel(canvas, model, rotX, rotY) {
     if (!canvas || !model?.faces?.length) return 0;
+    // ПAA6-230: rot=Infinity давал NaN-стены, засчитанные как
+    // нарисованные; отрицательный canvas тоже рисовался.
+    if (rotX != null && !(typeof rotX === 'number' && Number.isFinite(rotX))) return 0;
+    if (rotY != null && !(typeof rotY === 'number' && Number.isFinite(rotY))) return 0;
+    var W = canvas.width == null ? 640 : canvas.width;
+    var H = canvas.height == null ? 340 : canvas.height;
+    if (!(typeof W === 'number' && Number.isFinite(W) && W > 0 && W <= 10000)) return 0;
+    if (!(typeof H === 'number' && Number.isFinite(H) && H > 0 && H <= 10000)) return 0;
     var ctx = canvas.getContext ? canvas.getContext('2d') : null;
     if (!ctx) return 0;
-    var W = canvas.width || 640;
-    var H = canvas.height || 340;
     var radY = (((rotY || 0) + 58) * Math.PI) / 180;
     var radX = (((rotX || 0) + 4) * Math.PI) / 180;
     // ПРЕНД-C9: NaN/битая геометрия не рисуется и не считается нарисованной.

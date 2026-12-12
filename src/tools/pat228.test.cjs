@@ -32,7 +32,7 @@ const validJsonObject = (raw) => {
   try {
     const p = JSON.parse(raw);
     return !!p && typeof p === 'object' && !Array.isArray(p);
-  } catch (e) {
+  } catch (_e) {
     return false;
   }
 };
@@ -259,11 +259,9 @@ test('ПАТ-4 стартовая чистка: tmp всех писателей 
     // onlyOwn: экспорт в папку пользователя — только tmp своего файла.
     fs.writeFileSync(path.join(d, 'license.blitz-license.tmp-222-1'), 'x');
     fs.writeFileSync(path.join(d, 'reports-queue.json.tmp-222-2'), 'x');
-    const own = AtomicWrite.pruneStaleTmpSync(
-      fs,
-      path.join(d, 'license.blitz-license'),
-      { onlyOwn: true },
-    );
+    const own = AtomicWrite.pruneStaleTmpSync(fs, path.join(d, 'license.blitz-license'), {
+      onlyOwn: true,
+    });
     assert.equal(own, 1);
     assert.ok(fs.existsSync(path.join(d, 'reports-queue.json.tmp-222-2')), 'чужой tmp не тронут');
   } finally {
@@ -302,7 +300,11 @@ test('ПАТ-5 свежий лог: огромная кириллическая 
     const m = text.match(/строка обрезана, ещё (\d+) байт/);
     assert.ok(m, 'маркер обрезки на месте');
     const headBytes = Buffer.byteLength(text.slice(0, text.indexOf(' …[')), 'utf8');
-    assert.equal(headBytes + Number(m[1]), Buffer.byteLength(line, 'utf8'), 'число в маркере точное');
+    assert.equal(
+      headBytes + Number(m[1]),
+      Buffer.byteLength(line, 'utf8'),
+      'число в маркере точное',
+    );
     assert.equal(Number(m[1]), r.truncatedBytes);
   } finally {
     cleanup(d);
@@ -313,7 +315,7 @@ test('ПАТ-5 существующий лог чуть ниже порога + 
   const d = tmpdir();
   try {
     const p = path.join(d, 'error.log');
-    fs.writeFileSync(p, ('старая строка\n').repeat(7000)); // 182000 байт, ниже порога 200 КБ
+    fs.writeFileSync(p, 'старая строка\n'.repeat(7000)); // 182000 байт, ниже порога 200 КБ
     const before = fs.statSync(p).size;
     assert.ok(before < 200 * 1024, 'исходный размер ' + before);
     const line = 'a'.repeat(50000) + 'КОНЕЦ';
@@ -321,7 +323,10 @@ test('ПАТ-5 существующий лог чуть ниже порога + 
     assert.equal(r.ok, true);
     assert.equal(r.trimmed, true, 'пост-ротация сработала');
     assert.ok(fs.statSync(p).size <= 200 * 1024, 'лог не вырос сверх порога');
-    assert.ok(fs.readFileSync(p, 'utf8').endsWith('КОНЕЦ\n'), 'свежая строка сохранена целиком в хвосте');
+    assert.ok(
+      fs.readFileSync(p, 'utf8').endsWith('КОНЕЦ\n'),
+      'свежая строка сохранена целиком в хвосте',
+    );
   } finally {
     cleanup(d);
   }
@@ -336,7 +341,10 @@ test('ПАТ-6 trim без \\n: UTF-8 цел при любой чётности 
       assert.equal(LogRotate.trimLogFile(p, 200 * 1024, keep), true);
       const raw = fs.readFileSync(p);
       assert.ok(raw.length <= keep, 'хвост ' + raw.length + ' <= ' + keep);
-      assert.ok(Buffer.from(raw.toString('utf8'), 'utf8').equals(raw), 'keep=' + keep + ': UTF-8 валиден');
+      assert.ok(
+        Buffer.from(raw.toString('utf8'), 'utf8').equals(raw),
+        'keep=' + keep + ': UTF-8 валиден',
+      );
       assert.ok(!raw.toString('utf8').includes('�'), 'нет replacement-символов');
     }
   } finally {

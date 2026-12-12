@@ -268,10 +268,7 @@ test('grep-гейты: дедлайн в main/state, декремента в р�
   // visibilitychange и страховка >2 интервалов.
   assert.ok(!renderer.includes('countdown--'), 'нет countdown--');
   assert.ok(!renderer.includes('countdown -='), 'нет countdown -=');
-  assert.ok(
-    renderer.includes('Math.ceil((deadline -'),
-    'отсчёт рендерера считается от дедлайна',
-  );
+  assert.ok(renderer.includes('Math.ceil((deadline -'), 'отсчёт рендерера считается от дедлайна');
   // Потолок countdown (интервал+30 с паузы) синхронен в обеих копиях.
   assert.ok(
     renderer.includes('Math.min(Math.ceil(ivMs/1000)+30'),
@@ -279,7 +276,9 @@ test('grep-гейты: дедлайн в main/state, декремента в р�
   );
   assert.ok(renderer.includes('now - deadline > 2*ivMs'), 'страховка >2 интервалов');
   assert.ok(
-    renderer.includes("document.addEventListener('visibilitychange', ()=>{ if(!document.hidden) paintCountdown(); })"),
+    renderer.includes(
+      "document.addEventListener('visibilitychange', ()=>{ if(!document.hidden) paintCountdown(); })",
+    ),
     'visibilitychange перекрашивает отсчёт',
   );
   // Рендерер-триггер по истечении счётчика убран: refresh(false) в
@@ -293,8 +292,10 @@ test('grep-гейты: дедлайн в main/state, декремента в р�
   const widgetStart = main.indexOf('function createWidgetWindow()');
   const settingsStart = main.indexOf('function createWidgetSettingsWindow()');
   const btAt = main.indexOf('backgroundThrottling: false');
-  assert.ok(widgetStart >= 0 && btAt > widgetStart && btAt < settingsStart,
-    'backgroundThrottling:false внутри createWidgetWindow');
+  assert.ok(
+    widgetStart >= 0 && btAt > widgetStart && btAt < settingsStart,
+    'backgroundThrottling:false внутри createWidgetWindow',
+  );
 });
 
 // --- ПАР 2.2.9: остаточные дефекты deep-analysis 12 Dec 12:06 ---

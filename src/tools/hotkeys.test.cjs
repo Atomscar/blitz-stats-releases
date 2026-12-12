@@ -97,11 +97,20 @@ test('сброс к умолчанию: Ctrl + Shift + B валиден и ре�
 
 test('неверные комбинации отклоняются', () => {
   const gs = mockShortcut();
-  assert.equal(Hotkeys.registerHotkeys(gs, defs('B'))['toggle-widget'].reason, 'weak-modifier', 'одна клавиша без модификатора (2.2.8: причина точнее invalid)');
+  assert.equal(
+    Hotkeys.registerHotkeys(gs, defs('B'))['toggle-widget'].reason,
+    'weak-modifier',
+    'одна клавиша без модификатора (2.2.8: причина точнее invalid)',
+  );
   assert.equal(Hotkeys.registerHotkeys(gs, defs(''))['toggle-widget'].reason, 'invalid');
-  assert.equal(Hotkeys.registerHotkeys(gs, defs('Ctrl+Shift+Foo'))['toggle-widget'].reason, 'invalid');
+  assert.equal(
+    Hotkeys.registerHotkeys(gs, defs('Ctrl+Shift+Foo'))['toggle-widget'].reason,
+    'invalid',
+  );
   assert.equal(Hotkeys.isValidAccelerator('CommandOrControl+Shift+F12'), true);
-  assert.equal(Hotkeys.isValidAccelerator('CommandOrControl+Space'), true);
+  // AU01: Ctrl+Space зарезервирован (редактор/IME), Ctrl+Shift+Space — нет.
+  assert.equal(Hotkeys.isValidAccelerator('CommandOrControl+Space'), false);
+  assert.equal(Hotkeys.isValidAccelerator('CommandOrControl+Shift+Space'), true);
 });
 
 // --- 2.2.8 пакет П0: баги глубокого анализа 12 Dec 2026 ---
@@ -134,7 +143,11 @@ test('русская раскладка: e.code=KeyB при e.key=«И» даё�
 });
 
 test('пунктуация: Ctrl+,/.// — литеральные символы Electron, имена канонизируются', () => {
-  for (const [code, ch] of [['Comma', ','], ['Period', '.'], ['Slash', '/']]) {
+  // AU01: Ctrl+, зарезервирован (настройки в браузерах/IDE) — отказ ниже.
+  for (const [code, ch] of [
+    ['Period', '.'],
+    ['Slash', '/'],
+  ]) {
     const r = Hotkeys.acceleratorFromKeyEvent({ code, key: ch, ctrlKey: true });
     assert.equal(r.ok, true, code + ' ' + JSON.stringify(r));
     assert.equal(r.accelerator, 'CommandOrControl+' + ch);
@@ -142,7 +155,12 @@ test('пунктуация: Ctrl+,/.// — литеральные символы
   }
   assert.equal(Hotkeys.normalizeAccelerator('Ctrl+Comma'), 'CommandOrControl+,');
   assert.equal(Hotkeys.normalizeAccelerator('Ctrl+Period'), 'CommandOrControl+.');
-  assert.equal(Hotkeys.isValidAccelerator('CommandOrControl+,'), true);
+  assert.equal(Hotkeys.isValidAccelerator('CommandOrControl+,'), false);
+  assert.equal(
+    Hotkeys.acceleratorFromKeyEvent({ code: 'Comma', key: ',', ctrlKey: true }).ok,
+    false,
+    'Ctrl+, reserved (AU01)',
+  );
 });
 
 test('Shift+B и Alt+B без Ctrl — отказ с причиной, не глобальный перехват ввода', () => {
@@ -343,10 +361,13 @@ test('ПХОТ229: пустая главная клавиша = выкл; toggle
   );
   assert.equal(Hotkeys.defaultHotkeyDefs({}, {}).length, 0);
   assert.equal(
-    Hotkeys.defaultHotkeyDefs({ widgetHotkey: '', widgetViewHotkey: '' }, {
-      toggleWidget: () => {},
-      cycleWidgetView: () => {},
-    }).length,
+    Hotkeys.defaultHotkeyDefs(
+      { widgetHotkey: '', widgetViewHotkey: '' },
+      {
+        toggleWidget: () => {},
+        cycleWidgetView: () => {},
+      },
+    ).length,
     0,
   );
 });

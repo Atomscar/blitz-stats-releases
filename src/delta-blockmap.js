@@ -56,10 +56,21 @@ function formatBytes(n) {
   // ПДБЛОК230: невозможное (отрицательное/Infinity/NaN/не-число) —
   // «—», а не честный на вид «0 Б»: 0 байт и мусор входа — разные вещи.
   if (typeof n !== 'number' || !Number.isFinite(n) || n < 0) return '—';
-  if (n < 1024) return Math.round(n) + ' Б';
-  // 1048575 раньше показывал «1024 КБ» — округлилось вверх, промоция в МБ.
-  if (n < 1024 * 1024 && Math.round(n / 1024) < 1024) return Math.round(n / 1024) + ' КБ';
-  return (n / (1024 * 1024)).toFixed(1).replace('.', ',') + ' МБ';
+  // ПЛОК3-230: промоция на каждой ступени (1023,6 Б — «1 КБ», не
+  // «1024 Б») и ГБ вместо «1048576,0 МБ».
+  const units = ['Б', 'КБ', 'МБ', 'ГБ'];
+  let value = n;
+  let unit = 0;
+  while (value >= 1024 && unit < units.length - 1) {
+    value /= 1024;
+    unit++;
+  }
+  const rounded = unit < 2 ? Math.round(value) : Math.round(value * 10) / 10;
+  if (rounded >= 1024 && unit < units.length - 1) {
+    unit++;
+    return (unit < 2 ? '1' : '1,0') + ' ' + units[unit];
+  }
+  return (unit < 2 ? String(rounded) : rounded.toFixed(1).replace('.', ',')) + ' ' + units[unit];
 }
 
 // ---------- Blockmap ----------
@@ -145,7 +156,10 @@ function parseBlockMap(input) {
     if (
       typeof file.checksums[i] !== 'string' ||
       !file.checksums[i] ||
-      file.checksums[i].length > MAX_CHECKSUM_CHARS
+      file.checksums[i].length > MAX_CHECKSUM_CHARS ||
+      // AE4b: checksum — base64-алфавит app-builder; мусор вида '!!!'
+      // раньше проходил и молча превращал copy-блоки в download.
+      !/^[A-Za-z0-9+/=_-]+$/.test(file.checksums[i])
     ) {
       throw deltaError('blockmap-parse', 'blockmap: битый checksum блока #' + i);
     }
@@ -179,9 +193,38 @@ function computePlan(oldMap, newMap, opts) {
       !map ||
       !Array.isArray(map.checksums) ||
       !Array.isArray(map.sizes) ||
-      map.checksums.length !== map.sizes.length
+      map.checksums.length !== map.sizes.length ||
+      map.checksums.length === 0 ||
+      map.checksums.length > MAX_BLOCKMAP_BLOCKS
     ) {
       throw deltaError('blockmap-parse', 'computePlan: карта без checksums/sizes одной длины');
+    }
+    // AE4a: карта «из руки» обязана пройти те же проверки, что
+    // parseBlockMap: дробные/отрицательные размеры и мусорные checksum
+    // раньше давали дробный план и невалидные Range.
+    let sum = 0;
+    for (let i = 0; i < map.sizes.length; i++) {
+      if (!Number.isSafeInteger(map.sizes[i]) || map.sizes[i] <= 0) {
+        throw deltaError('blockmap-parse', 'computePlan: битый размер блока #' + i);
+      }
+      if (
+        typeof map.checksums[i] !== 'string' ||
+        !map.checksums[i] ||
+        map.checksums[i].length > MAX_CHECKSUM_CHARS ||
+        !/^[A-Za-z0-9+/=_-]+$/.test(map.checksums[i])
+      ) {
+        throw deltaError('blockmap-parse', 'computePlan: битый checksum блока #' + i);
+      }
+      sum += map.sizes[i];
+      if (!Number.isSafeInteger(sum)) {
+        throw deltaError('blockmap-parse', 'computePlan: суммарный размер вне безопасного целого');
+      }
+    }
+    if (map.totalSize !== sum) {
+      throw deltaError('blockmap-parse', 'computePlan: totalSize не равен сумме блоков');
+    }
+    if (map.blockCount != null && map.blockCount !== map.sizes.length) {
+      throw deltaError('blockmap-parse', 'computePlan: blockCount не равен числу блоков');
     }
   }
   if (oldMap.version !== 2 || newMap.version !== 2) {
@@ -324,7 +367,9 @@ function blockMapUrlFor(installerUrl) {
   try {
     u = new URL(String(installerUrl));
   } catch {
-    throw deltaError('bad-url', 'некорректный URL установщика: ' + installerUrl);
+    // AE4b: сырой URL в ошибку не кладём — в нём могут быть credentials,
+    // а ошибки попадают в логи/отчёты.
+    throw deltaError('bad-url', 'некорректный URL установщика');
   }
   // ПДБЛОК230: только https (http — лишь loopback тестового фида,
   // сеть всё равно отрежет http без allowHttp); file:// и прочие
@@ -334,7 +379,12 @@ function blockMapUrlFor(installerUrl) {
     u.protocol === 'http:' &&
     (u.hostname === '127.0.0.1' || u.hostname === 'localhost' || u.hostname === '[::1]');
   if (u.protocol !== 'https:' && !loopback) {
-    throw deltaError('bad-url', 'нужен https URL установщика: ' + installerUrl);
+    throw deltaError('bad-url', 'нужен https URL установщика');
+  }
+  // AE4c: blockmap выводится только из .exe установщика; корень сайта
+  // раньше давал 'https://example.com/.blockmap'.
+  if (!/\.exe$/i.test(u.pathname)) {
+    throw deltaError('bad-url', 'URL установщика должен оканчиваться на .exe');
   }
   u.username = '';
   u.password = '';
@@ -368,6 +418,22 @@ function unquoteYaml(value) {
 // и парсер молча брал ВТОРОЙ файл); дубли top-level ключей — первый
 // побеждает, не последний; size через coerceSize (0/мусор -> null),
 // sha512 — только правдоподобный base64, иначе null.
+function stripYamlComment(line) {
+  // AE3b: YAML-комментарий — '#' в начале или после пробела, вне кавычек.
+  // '#' внутри URL (fragment) комментарием не является.
+  let quote = null;
+  for (let i = 0; i < line.length; i++) {
+    const ch = line[i];
+    if (quote) {
+      if (ch === quote) quote = null;
+    } else if (ch === "'" || ch === '"') quote = ch;
+    else if (ch === '#' && (i === 0 || line[i - 1] === ' ' || line[i - 1] === '\t')) {
+      return line.slice(0, i).replace(/\s+$/, '');
+    }
+  }
+  return line;
+}
+
 function parseLatestYml(text) {
   const raw = String(text || '').replace(/^\uFEFF/, '');
   const lines = raw.split(/\r?\n/);
@@ -381,24 +447,37 @@ function parseLatestYml(text) {
     path: null,
   };
   let inFiles = false;
+  let filesSeen = false;
   let entry = null; // текущая запись files[]
   let firstEntry = null; // используется только первая запись
   let entryCount = 0;
+  const topSeen = new Set();
   const applyField = (key, value) => {
     if (!entry || entryCount > 1) return;
-    if (key === 'url' && entry.url == null) entry.url = unquoteYaml(value);
-    else if (key === 'sha512' && entry.sha512 == null) {
+    // AE3c: первое вхождение поля побеждает, даже если оно битое:
+    // дубль sha512 (битый + валидный) раньше молча брал второй.
+    if (entry.seen.has(key)) return;
+    entry.seen.add(key);
+    if (key === 'url') entry.url = unquoteYaml(value);
+    else if (key === 'sha512') {
       const v = unquoteYaml(value);
       entry.sha512 = isPlausibleSha512(v) ? v : null;
-      entry.sha512Seen = true;
-    } else if (key === 'size' && entry.size == null) entry.size = coerceSize(unquoteYaml(value));
-    else if (key === 'blockMapSize' && entry.blockMapSize == null) {
-      entry.blockMapSize = coerceSize(unquoteYaml(value));
-    }
+    } else if (key === 'size') entry.size = coerceSize(unquoteYaml(value));
+    else if (key === 'blockMapSize') entry.blockMapSize = coerceSize(unquoteYaml(value));
   };
-  for (const line of lines) {
+  const startEntry = () => {
+    entryCount += 1;
+    entry = { url: null, sha512: null, size: null, blockMapSize: null, seen: new Set() };
+    if (entryCount === 1) firstEntry = entry;
+  };
+  for (const rawLine of lines) {
+    const line = stripYamlComment(rawLine);
+    if (!line.trim()) continue;
     if (/^files:\s*$/.test(line)) {
-      inFiles = true;
+      // Дубликат секции files: — первая побеждает, вторая игнорируется.
+      inFiles = !filesSeen;
+      filesSeen = true;
+      entry = null;
       continue;
     }
     if (inFiles && /^\S/.test(line)) {
@@ -406,43 +485,62 @@ function parseLatestYml(text) {
       entry = null;
     }
     if (inFiles) {
-      let m = line.match(/^\s*-\s+([A-Za-z][A-Za-z0-9]*):\s*(\S+)\s*$/);
+      // AE3a: голый '-' — начало новой записи; её поля не доклеиваются
+      // к предыдущей (Franken-запись из двух файлов).
+      if (/^\s*-\s*$/.test(line)) {
+        startEntry();
+        continue;
+      }
+      let m = line.match(/^\s*-\s+([A-Za-z][A-Za-z0-9]*):\s*(.+?)\s*$/);
       if (m) {
-        entryCount += 1;
-        entry = { url: null, sha512: null, size: null, blockMapSize: null };
-        if (entryCount === 1) firstEntry = entry;
+        startEntry();
         applyField(m[1], m[2]);
         continue;
       }
-      m = line.match(/^\s+([A-Za-z][A-Za-z0-9]*):\s*(\S+)\s*$/);
+      m = line.match(/^\s+([A-Za-z][A-Za-z0-9]*):\s*(.+?)\s*$/);
       if (m) applyField(m[1], m[2]);
       continue;
     }
-    let m = line.match(/^version:\s*(\S+)\s*$/);
-    if (m && out.version == null) out.version = unquoteYaml(m[1]);
-    m = line.match(/^stagingPercentage:\s*['"]?(\d+(?:\.\d+)?)['"]?\s*$/);
-    if (m && out.stagingPercentage == null) {
-      const pct = Number(m[1]);
+    let m = line.match(/^version:\s*(.+?)\s*$/);
+    if (m && !topSeen.has('version')) {
+      topSeen.add('version');
+      out.version = unquoteYaml(m[1]);
+    }
+    m = line.match(/^stagingPercentage:\s*(.+?)\s*$/);
+    if (m && !topSeen.has('stagingPercentage')) {
+      topSeen.add('stagingPercentage');
+      const v = unquoteYaml(m[1]);
+      const pct = /^\d+(?:\.\d+)?$/.test(v) ? Number(v) : NaN;
       out.stagingPercentage = pct >= 0 && pct <= 100 ? pct : null;
     }
-    m = line.match(/^path:\s*(\S+)\s*$/);
-    if (m && out.path == null) out.path = unquoteYaml(m[1]);
+    m = line.match(/^path:\s*(.+?)\s*$/);
+    if (m && !topSeen.has('path')) {
+      topSeen.add('path');
+      out.path = unquoteYaml(m[1]);
+    }
   }
+  let entryShaSeen = false;
   if (firstEntry) {
     out.url = firstEntry.url;
     out.sha512 = firstEntry.sha512;
     out.size = firstEntry.size;
     out.blockMapSize = firstEntry.blockMapSize;
+    entryShaSeen = firstEntry.seen.has('sha512');
   }
-  return finishLatestYml(out, raw);
+  return finishLatestYml(out, raw, entryShaSeen);
 }
 
-function finishLatestYml(out, raw) {
-  if (!out.sha512) {
-    const m = raw.match(/^sha512:\s*(\S+)\s*$/m);
-    if (m) {
-      const v = unquoteYaml(m[1]);
-      out.sha512 = isPlausibleSha512(v) ? v : null;
+function finishLatestYml(out, raw, entryShaSeen) {
+  // Top-level sha512 — только legacy-форма без sha512 в записи files[];
+  // битый sha512 записи не «лечится» чужим значением из другой секции.
+  if (!out.sha512 && !entryShaSeen) {
+    for (const rawLine of raw.split(/\r?\n/)) {
+      const m = stripYamlComment(rawLine).match(/^sha512:\s*(.+?)\s*$/);
+      if (m) {
+        const v = unquoteYaml(m[1]);
+        out.sha512 = isPlausibleSha512(v) ? v : null;
+        break;
+      }
     }
   }
   return out;

@@ -403,8 +403,10 @@ test('ПОТА2: краши старше окна и из будущего лу�
   r = Stability.recordCrash(r.marker, now);
   assert.equal(r.loop, false, 'давние краши вне окна не считаются');
   assert.equal(r.recentCount, 1);
+  // AM22: одна миллисекунда — одно сообщение о краше, не два: край
+  // окна проверяем разными метками, обе внутри окна включительно.
   let edge = Stability.recordCrash(null, now - w);
-  edge = Stability.recordCrash(edge.marker, now - w);
+  edge = Stability.recordCrash(edge.marker, now - w + 1);
   edge = Stability.recordCrash(edge.marker, now);
   assert.equal(edge.loop, true, 'краш ровно на границе окна ещё в окне');
   const future = Stability.recordCrash({ crashes: [now + 999999, now + 999999] }, now);

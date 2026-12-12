@@ -14,8 +14,6 @@
   if (typeof module === 'object' && module.exports) module.exports = factory();
   else root.Perf230 = factory();
 })(typeof self !== 'undefined' ? self : this, () => {
-  'use strict';
-
   function num(v) {
     if (v == null || v === '' || typeof v === 'boolean') return null;
     const n = Number(v);
@@ -398,7 +396,7 @@
   const ICON_PRIORITY_RANK = { critical: 0, high: 1, normal: 2, low: 3 };
   function iconRank(icon) {
     const p = icon && icon.priority;
-    return Object.prototype.hasOwnProperty.call(ICON_PRIORITY_RANK, p) ? ICON_PRIORITY_RANK[p] : 2;
+    return Object.hasOwn(ICON_PRIORITY_RANK, p) ? ICON_PRIORITY_RANK[p] : 2;
   }
   // Атрибуты <img> по приоритету: главная иконка — high/eager, видимые —
   // eager, остальные lazy+low, чтобы не спорить с первым экраном за IO.

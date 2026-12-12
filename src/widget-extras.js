@@ -6,8 +6,9 @@
 // ПВИД229: строгие цифры. Счётчик — целое неотрицательное, процент —
 // 0–100, урон — неотрицательный; невозможное = null («—»/пропуск),
 // не кламп и не выдуманный ноль. Строка/bool — не цифра.
+const COUNT_MAX = 1000000000; // ПАQ230: счётчик больше миллиарда — не счётчик
 function strictCount(v) {
-  return typeof v === 'number' && Number.isInteger(v) && v >= 0 ? v : null;
+  return typeof v === 'number' && Number.isInteger(v) && v >= 0 && v <= COUNT_MAX ? v : null;
 }
 function strictPct(v) {
   return typeof v === 'number' && Number.isFinite(v) && v >= 0 && v <= 100 ? v : null;
@@ -48,17 +49,21 @@ function snapToWorkAreaEdges(pos, size, wa, threshold) {
   let snappedX = false;
   let snappedY = false;
   // Ближайший край выигрывает; при равной близости — левый/верхний.
-  if (Math.abs(x - left) <= t && Math.abs(x - left) <= Math.abs(x - right)) {
+  // ПАQ230: окно шире/выше workArea — правый/нижний край уводит плашку
+  // почти целиком за экран, к нему не прилипаем (левый/верхний можно).
+  const canRight = right >= left;
+  const canBottom = bottom >= top;
+  if (Math.abs(x - left) <= t && (!canRight || Math.abs(x - left) <= Math.abs(x - right))) {
     x = left;
     snappedX = true;
-  } else if (Math.abs(x - right) <= t) {
+  } else if (canRight && Math.abs(x - right) <= t) {
     x = right;
     snappedX = true;
   }
-  if (Math.abs(y - top) <= t && Math.abs(y - top) <= Math.abs(y - bottom)) {
+  if (Math.abs(y - top) <= t && (!canBottom || Math.abs(y - top) <= Math.abs(y - bottom))) {
     y = top;
     snappedY = true;
-  } else if (Math.abs(y - bottom) <= t) {
+  } else if (canBottom && Math.abs(y - bottom) <= t) {
     y = bottom;
     snappedY = true;
   }
@@ -79,20 +84,47 @@ const WIDGET_VIEWS = [
   ['pre', 'До боя'],
   ['post', 'После боя'],
 ];
+// ПАQ230: значение из синка строкой/числом ('false'/0) — выключено, а
+// не «не false, значит включено»; массив/строка — список включённых
+// видов; мусорное присутствующее значение вид не воскрешает. Нет
+// значения вовсе (свежий профиль) — вид включён по умолчанию.
+function viewEnabledValue(v) {
+  if (v === true || v === 1) return true;
+  if (typeof v === 'string' && ['true', '1'].includes(v.trim().toLowerCase())) return true;
+  return false;
+}
 function normalizeViewsEnabled(v) {
   const out = {};
-  for (const [id] of WIDGET_VIEWS) out[id] = !(v && typeof v === 'object' && v[id] === false); // ПВ п.8б
+  if (v == null) {
+    for (const [id] of WIDGET_VIEWS) out[id] = true;
+    return out;
+  }
+  if (Array.isArray(v) || typeof v === 'string') {
+    const list = Array.isArray(v) ? v : [v];
+    for (const [id] of WIDGET_VIEWS) out[id] = list.includes(id);
+    return out;
+  }
+  if (typeof v !== 'object') {
+    for (const [id] of WIDGET_VIEWS) out[id] = false;
+    return out;
+  }
+  for (const [id] of WIDGET_VIEWS) {
+    out[id] = Object.hasOwn(v, id) ? viewEnabledValue(v[id]) : true; // ПВ п.8б
+  }
   return out;
 }
-function enabledWidgetViews(settings) {
+function realEnabledViews(settings) {
   const s = settings || {};
   const en = normalizeViewsEnabled(s.widgetViewsEnabled);
-  const list = WIDGET_VIEWS.filter(([id]) => {
+  return WIDGET_VIEWS.filter(([id]) => {
     if (!en[id]) return false;
     if (id === 'session' && s.widgetShowSession === false) return false;
     if (id === 'tanks' && s.widgetShowTank === false) return false;
     return true;
   }).map(([id]) => id);
+}
+function enabledWidgetViews(settings) {
+  const list = realEnabledViews(settings);
   return list.length ? list : ['main']; // ПВ п.8б: все выключены — честный фолбэк, не ноль видов
 }
 function nextWidgetView(current, settings) {
@@ -111,7 +143,9 @@ const HOVER_DIM_MIN = 0.45;
 const HOVER_DIM_MAX = 0.9;
 const HOVER_DIM_DEFAULT = 0.6;
 function clampHoverDimLevel(v) {
-  const n = Number(v);
+  // ПАQ230: null/''/true/[] — мусор, а не 0/1: Number() превращал их
+  // в минимум/максимум вместо дефолта.
+  const n = typeof v === 'number' ? v : typeof v === 'string' && v.trim() !== '' ? Number(v) : NaN;
   if (!Number.isFinite(n)) return HOVER_DIM_DEFAULT;
   return Math.min(HOVER_DIM_MAX, Math.max(HOVER_DIM_MIN, Math.round(n * 100) / 100));
 }
@@ -132,6 +166,19 @@ function dailyGoalView(progress, goals) {
   const targetBattles = strictCount(g.targetBattles);
   const targetWinrate = strictPct(g.targetWinrate);
   if (targetBattles != null && targetBattles > 0) {
+    // ПАQ230: невозможный прогресс (2,5 боя) — неизвестен, не выдуманный 0.
+    if (p.battles !== undefined && strictCount(p.battles) == null) {
+      return {
+        kind: 'battles',
+        battles: null,
+        target: targetBattles,
+        pct: null,
+        done: false,
+        label: '—/' + targetBattles,
+        title:
+          'Цель дня: — из ' + targetBattles + ' ' + pluralRu(targetBattles, 'боя', 'боёв', 'боёв'),
+      };
+    }
     const battles = strictCount(p.battles) || 0;
     const pct = Math.min(100, Math.round((100 * battles) / targetBattles));
     return {
@@ -146,7 +193,9 @@ function dailyGoalView(progress, goals) {
         battles +
         ' из ' +
         targetBattles +
-        ' боёв (' +
+        ' ' +
+        pluralRu(targetBattles, 'боя', 'боёв', 'боёв') +
+        ' (' +
         pct +
         '%)' +
         (battles >= targetBattles ? ' — выполнена ✓' : ''),
@@ -162,12 +211,12 @@ function dailyGoalView(progress, goals) {
       target: targetWinrate,
       pct: pct,
       done: wr != null && wr >= targetWinrate,
-      label: (wr == null ? '—' : String(wr).replace('.', ',')) + '/' + targetWinrate + '%',
+      label: (wr == null ? '—' : fmtPctNum(wr)) + '/' + fmtPctNum(targetWinrate) + '%',
       title:
         'Цель дня по винрейту: ' +
         (wr == null
           ? 'сегодня боёв ещё не было'
-          : String(wr).replace('.', ',') + '% из ' + targetWinrate + '%') +
+          : fmtPctNum(wr) + '% из ' + fmtPctNum(targetWinrate) + '%') +
         (wr != null && wr >= targetWinrate ? ' — выполнена ✓' : ''),
     };
   }
@@ -202,14 +251,16 @@ function sparklineSvg(battles, width, height) {
   // ПВИД229: явно заданные битые размеры — null, не SVG с минусами.
   // ПФАЗ230: размер выше 10000px невозможен для спарклайна; 1e308
   // переполнял координаты точек в Infinity внутри SVG-строки.
+  // ПAA5-230: 5x5 — точка r=2 упиралась в край viewBox; слишком
+  // маленький спарклайн честно не рисуем.
   if (
     width != null &&
-    !(typeof width === 'number' && Number.isFinite(width) && width > 4 && width <= 10000)
+    !(typeof width === 'number' && Number.isFinite(width) && width >= 12 && width <= 10000)
   )
     return null;
   if (
     height != null &&
-    !(typeof height === 'number' && Number.isFinite(height) && height > 4 && height <= 10000)
+    !(typeof height === 'number' && Number.isFinite(height) && height >= 10 && height <= 10000)
   )
     return null;
   const w = width || 56;
@@ -276,7 +327,10 @@ function gotoViewFor(key, current, settings) {
   // наследуются от Object.prototype и роняли for..of.
   const chain = typeof key === 'string' && Object.hasOwn(GOTO_MAP, key) ? GOTO_MAP[key] : null;
   if (!chain) return null;
-  const enabled = enabledWidgetViews(settings);
+  // ПАQ230: все виды выключены — клик никуда не прыгает, а не в
+  // фолбэк-main только для цепочек, где main есть.
+  const enabled = realEnabledViews(settings);
+  if (!enabled.length) return null;
   for (const v of chain) {
     if (v !== current && enabled.indexOf(v) >= 0) return v;
   }
@@ -301,26 +355,59 @@ function isClickGesture(down, up) {
 // нулём. Формат — plain text для Discord/Telegram/форума.
 function fmtNum(v) {
   const n = strictNonNeg(v);
-  return n != null ? String(Math.round(n)).replace(/\B(?=(\d{3})+(?!\d))/g, ' ') : null;
+  // ПАQ230: средний урон 1e21 — невозможное, опускается, не «1e+21».
+  if (n == null || n > 10000000) return null;
+  return String(Math.round(n)).replace(/\B(?=(\d{3})+(?!\d))/g, ' ');
 }
 function fmtCount(v) {
   const n = strictCount(v);
   return n != null ? String(n).replace(/\B(?=(\d{3})+(?!\d))/g, ' ') : null;
 }
-function fmtPct(v) {
+function fmtPctNum(v) {
   const n = strictPct(v);
-  return n != null ? String(Math.round(n * 100) / 100).replace('.', ',') + '%' : null;
+  if (n == null) return null;
+  // ПЛОК1-230: 99,999% не округляется в «100%» — сотня только при ровно 100.
+  // ПАQ230: ненулевой процент не округляется в «0» — честное «<0,01».
+  const r = Math.round(n * 100) / 100;
+  if (n > 0 && r === 0) return '<0,01';
+  return String(r >= 100 && n < 100 ? 99.99 : r).replace('.', ',');
+}
+function fmtPct(v) {
+  const s = fmtPctNum(v);
+  return s == null ? null : s + '%';
 }
 // ПВИД229: ник одной строкой — перевод строки в нике не подделывает
 // строки статистики в копируемом тексте.
-function cleanNick(v) {
+function cleanTextLine(v, maxChars) {
   if (typeof v !== 'string') return '';
   let stripped = '';
   for (const ch of v) {
     const code = ch.codePointAt(0);
-    stripped += code < 32 || code === 127 ? ' ' : ch;
+    // ПЛОК1-230: bidi/zero-width (U+202E, U+200B и родня) не уезжают
+    // в буфер обмена — они переворачивают/прячут текст статистики.
+    // ПАQ230: + C1, soft hyphen, U+2028/2029, U+206A–206F, U+180E.
+    const invisible =
+      (code >= 0x200b && code <= 0x200f) ||
+      (code >= 0x202a && code <= 0x202e) ||
+      (code >= 0x2060 && code <= 0x2064) ||
+      (code >= 0x2066 && code <= 0x206f) ||
+      code === 0x00ad ||
+      code === 0x180e ||
+      code === 0xfeff ||
+      code === 0x061c;
+    const lineBreak =
+      code < 32 ||
+      code === 127 ||
+      (code >= 0x80 && code <= 0x9f) ||
+      code === 0x2028 ||
+      code === 0x2029;
+    stripped += lineBreak ? ' ' : invisible ? '' : ch;
   }
-  return stripped.replace(/\s+/g, ' ').trim().slice(0, 64);
+  // Обрезка по кодовым точкам: slice по UTF-16 резал суррогатную пару.
+  return [...stripped.replace(/\s+/g, ' ').trim()].slice(0, maxChars).join('');
+}
+function cleanNick(v) {
+  return cleanTextLine(v, 64);
 }
 function buildStatsText(input) {
   const d = input || {};
@@ -330,8 +417,11 @@ function buildStatsText(input) {
   const c = d.career || null;
   if (c) {
     const parts = [];
-    const b = fmtCount(c.totalBattles != null ? c.totalBattles : c.regularBattles);
-    if (b) parts.push(b + ' боёв');
+    // ПАQ230: битый totalBattles не прячет валидный regularBattles.
+    const totalCount = strictCount(c.totalBattles);
+    const bCount = totalCount != null ? totalCount : strictCount(c.regularBattles);
+    const b = fmtCount(bCount);
+    if (b) parts.push(b + ' ' + pluralRu(bCount || 0, 'бой', 'боя', 'боёв'));
     const wr = fmtPct(c.winrate);
     if (wr) parts.push('винрейт ' + wr);
     const dmg = fmtNum(c.avgDamage);
@@ -342,10 +432,11 @@ function buildStatsText(input) {
   const sBattles = s ? strictCount(s.battles) : null;
   if (sBattles != null) {
     if (sBattles > 0) {
-      const parts = [sBattles + ' ' + pluralRu(sBattles, 'бой', 'боя', 'боёв')];
+      const parts = [fmtCount(sBattles) + ' ' + pluralRu(sBattles, 'бой', 'боя', 'боёв')];
       const sWins = strictCount(s.wins);
       // Побед больше боёв не бывает: битый счётчик опускается.
-      if (sWins != null && sWins <= sBattles) parts.push(sWins + ' побед');
+      if (sWins != null && sWins <= sBattles)
+        parts.push(sWins + ' ' + pluralRu(sWins, 'выигрыш', 'выигрыша', 'выигрышей'));
       const wr = fmtPct(s.winrate);
       if (wr) parts.push('винрейт ' + wr);
       const dmg = fmtNum(s.avgDamage);
@@ -358,15 +449,24 @@ function buildStatsText(input) {
   const streakN = d.streak ? strictCount(d.streak.n) : null;
   if (streakN != null && streakN > 0 && (d.streak.kind === 'W' || d.streak.kind === 'L')) {
     lines.push(
-      'Серия: ' + streakN + ' ' + (d.streak.kind === 'W' ? 'побед' : 'поражений') + ' подряд',
+      'Серия: ' +
+        fmtCount(streakN) +
+        ' ' +
+        (d.streak.kind === 'W'
+          ? pluralRu(streakN, 'выигрыш', 'выигрыша', 'выигрышей')
+          : pluralRu(streakN, 'поражение', 'поражения', 'поражений')) +
+        ' подряд',
     );
   }
-  if (d.goal && typeof d.goal.label === 'string' && !/[\r\n]/.test(d.goal.label)) {
-    const pct = strictPct(d.goal.pct);
+  // ПАQ230: подпись цели чистится как ник и режется по длине — bidi/
+  // управляющие символы и простыня в буфер обмена не уезжают.
+  const goalLabel = d.goal ? cleanTextLine(d.goal.label, 64) : '';
+  if (goalLabel) {
+    const pct = fmtPct(d.goal.pct);
     lines.push(
       'Цель дня: ' +
-        d.goal.label +
-        (d.goal.done ? ' — выполнена ✓' : pct != null ? ' (' + pct + '%)' : ''),
+        goalLabel +
+        (d.goal.done ? ' — выполнена ✓' : pct != null ? ' (' + pct + ')' : ''),
     );
   }
   return lines.join('\n');

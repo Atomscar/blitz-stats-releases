@@ -22,7 +22,6 @@
 // тела; ядовитый отчёт не блокирует очередь навсегда (постоянный отказ
 // 400/401/403/404/410/413/422, кап попыток и TTL с dropped-счётчиком);
 // canonical не бросает на BigInt/цикле — enqueue честно отказывает.
-'use strict';
 
 const crypto = require('node:crypto');
 const path = require('node:path');
@@ -87,7 +86,7 @@ function idempotencyKey(report) {
     const body = canonical(report || {}, true);
     if (body == null) return null;
     return crypto.createHash('sha256').update(body).digest('hex');
-  } catch (e) {
+  } catch (_e) {
     return null;
   }
 }
@@ -126,7 +125,7 @@ class ReportOutbox {
   _validReport(r) {
     try {
       return isObj(r) && Diagnostics.validateReport(r).length === 0;
-    } catch (e) {
+    } catch (_e) {
       return false;
     }
   }
@@ -150,7 +149,7 @@ class ReportOutbox {
     if (this.onCorrupt) {
       try {
         this.onCorrupt(err);
-      } catch (e2) {
+      } catch (_e2) {
         /* уведомление не должно ронять очередь */
       }
     }
@@ -165,7 +164,7 @@ class ReportOutbox {
       let target = this.filePath + '.corrupt';
       if (this.fs.existsSync(target)) target += '-' + this.now();
       this.fs.renameSync(this.filePath, target);
-    } catch (e) {
+    } catch (_e) {
       this._saveBlocked = true;
     }
   }
@@ -177,12 +176,12 @@ class ReportOutbox {
         AtomicWrite.recoverStaleTmpSync(this.fs, this.filePath, (raw) => {
           try {
             return Array.isArray(JSON.parse(raw));
-          } catch (e) {
+          } catch (_e) {
             return false;
           }
         });
         AtomicWrite.pruneStaleTmpSync(this.fs, this.filePath, { onlyOwn: true });
-      } catch (e) {
+      } catch (_e) {
         /* восстановление tmp не должно ронять загрузку очереди */
       }
     }
@@ -251,7 +250,7 @@ class ReportOutbox {
       AtomicWrite.writeAtomicSync(this.fs, this.filePath, JSON.stringify(this.entries));
       this._dirty = false;
       return true;
-    } catch (e) {
+    } catch (_e) {
       this._dirty = true;
       return false;
     }
@@ -277,6 +276,14 @@ class ReportOutbox {
       const dup = this.entries.findIndex((e) => e.id === entry.id);
       if (dup !== -1) return this._dirty ? this.saveSync() : true;
       if (report.kind === 'work') {
+        // ПAR230: замена сохраняет attempts/backoff, иначе свежий work
+        // каждый раз обходил MAX_ATTEMPTS и долбил приёмник без паузы.
+        const prevWork = [...this.entries].reverse().find((e) => e.report.kind === 'work');
+        if (prevWork) {
+          entry.attempts = prevWork.attempts;
+          entry.nextRetryAt = prevWork.nextRetryAt;
+          entry.enqueuedAt = prevWork.enqueuedAt;
+        }
         this.entries = this.entries.filter((e) => e.report.kind !== 'work');
       } else if (report.kind === 'error' && report.error) {
         const fp = Diagnostics.errorFingerprint(report.error);
@@ -287,7 +294,11 @@ class ReportOutbox {
             Diagnostics.errorFingerprint(e.report.error) === fp,
         );
         if (idx !== -1) {
+          // ПAR230: attempts/nextRetryAt переживают замену по отпечатку —
+          // повторяющаяся ошибка не сбрасывает кап попыток и backoff.
           entry.enqueuedAt = this.entries[idx].enqueuedAt;
+          entry.attempts = this.entries[idx].attempts;
+          entry.nextRetryAt = this.entries[idx].nextRetryAt;
           this.entries[idx] = entry;
           return this.saveSync();
         }
@@ -295,7 +306,7 @@ class ReportOutbox {
       this.entries.push(entry);
       if (this.entries.length > this.max) this.entries = this.entries.slice(-this.max);
       return this.saveSync();
-    } catch (e) {
+    } catch (_e) {
       return false; // enqueue никогда не бросает в вызывающий код
     }
   }
@@ -360,6 +371,8 @@ class ReportOutbox {
       failed: false,
       lastStatus: 0,
       retryAfterMs: 0,
+      dirty: this._dirty,
+      saveFailed: false,
     };
     if (typeof sendFn !== 'function') return empty;
     let sent = 0;
@@ -390,7 +403,7 @@ class ReportOutbox {
           idempotencyKey: entry.id,
           attempts: entry.attempts,
         });
-      } catch (e) {
+      } catch (_e) {
         res = null;
       }
       const ok = res === true || !!(res && res.ok);
@@ -419,8 +432,19 @@ class ReportOutbox {
     // выброшенное убираем по идентичности объекта, не по id (тот же
     // отчёт, поставленный заново после clear, не трогаем).
     this.entries = this.entries.filter((e) => !remove.has(e)).slice(-this.max);
-    this.saveSync();
-    return { sent, kept: this.entries.length, dropped, failed, lastStatus, retryAfterMs };
+    const saved = this.saveSync();
+    // ПAR230: провал записи на диск виден в результате flush, а не
+    // прячется за sent>0 (память разошлась с диском — dirty).
+    return {
+      sent,
+      kept: this.entries.length,
+      dropped,
+      failed,
+      lastStatus,
+      retryAfterMs,
+      dirty: this._dirty,
+      saveFailed: !saved,
+    };
   }
 }
 
@@ -431,14 +455,14 @@ class ReportOutbox {
 // забыл scrub при сборке) и обрезается; берём только белый список полей,
 // installId в предпросмотр не попадает.
 function counterOrNull(v) {
-  const n = strictNum(v);
-  return n == null || n < 0 ? null : n;
+  // ПAR230: счётчик — безопасное целое >= 0: 1e308 и 2.5 не счётчики.
+  return Number.isSafeInteger(v) && v >= 0 ? v : null;
 }
 function scrubSlice(v, max) {
   if (typeof v !== 'string') return '';
   try {
     return Diagnostics.scrubText(v).slice(0, max);
-  } catch (e) {
+  } catch (_e) {
     return v.slice(0, max);
   }
 }
@@ -450,21 +474,25 @@ function reportPreview(report) {
   try {
     const json = JSON.stringify(report);
     bytes = typeof json === 'string' ? Buffer.byteLength(json, 'utf8') : null;
-  } catch (e) {
+  } catch (_e) {
     bytes = null;
   }
   const isError = report.kind === 'error';
   const fields = {
-    version: !!report.version,
-    platform: !!report.platform,
-    arch: !!report.arch,
+    version: typeof report.version === 'string' && !!report.version,
+    platform: typeof report.platform === 'string' && !!report.platform,
+    arch: typeof report.arch === 'string' && !!report.arch,
     installIdHash: /^[0-9a-f]{64}$/.test(String(report.installId || '')),
     diagnostics: checks.length > 0,
     counters: Object.keys(counters).length > 0,
   };
   // error/logTail — полнота только error-отчёта; work ими не раздуваем.
   if (isError) {
-    fields.error = !!(report.error && report.error.message);
+    fields.error = !!(
+      report.error &&
+      typeof report.error.message === 'string' &&
+      report.error.message
+    );
     fields.logTail = Array.isArray(report.logTail);
   }
   const present = Object.values(fields).filter(Boolean).length;
@@ -472,7 +500,7 @@ function reportPreview(report) {
   let valid = false;
   try {
     valid = Diagnostics.validateReport(report).length === 0;
-  } catch (e) {
+  } catch (_e) {
     valid = false;
   }
   return {

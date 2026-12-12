@@ -111,7 +111,8 @@ function evaluateTrial(input = {}) {
   // (пользователя не выкидывает из Pro на минуту из-за лимита);
   // без токена — NETWORK_ERROR, а не NO_TRIAL.
   if (ans && ans.ok === false && ans.reason === 'rate_limited') {
-    if (token && token.validSignature) ans = null;
+    // ПAN4-230: validSignature — строго boolean true, строка 'false' не Pro.
+    if (token && token.validSignature === true) ans = null;
     else return out('NETWORK_ERROR', null, false, 'rate_limited', false);
   }
   if (ans && ans.ok === false) {
@@ -135,7 +136,7 @@ function evaluateTrial(input = {}) {
   if (ans && ans.ok === true) {
     // ПТРИАЛ230: ok:true без валидного подписанного токена — не доказательство
     // триала: неподписанный endsAt из ответа Pro не даёт.
-    if (!token || !token.validSignature) {
+    if (!token || token.validSignature !== true) {
       return out('NETWORK_ERROR', null, false, 'ok_without_valid_token', false);
     }
     const endsAt = cappedEndsAt(token);
@@ -146,7 +147,7 @@ function evaluateTrial(input = {}) {
   }
 
   // 2. Нет ответа сервера — офлайн-ветка по подписанному токену.
-  if (!token || !token.validSignature) {
+  if (!token || token.validSignature !== true) {
     // Токена нет или подпись не сошлась: grace не даём. Если когда-то
     // была успешная проверка, но токен потерян/подделан — это не триал.
     return out('NO_TRIAL', null, false, token ? 'token_invalid' : 'never_checked', false);
@@ -187,11 +188,12 @@ function evaluateTrial(input = {}) {
 // Кап endsAt по issuedAt: триал длиннее TRIAL_DAYS (+12ч skew) невозможен.
 function cappedEndsAt(token) {
   if (!token || !Number.isFinite(token.endsAt)) return null;
-  if (Number.isFinite(token.issuedAt)) {
-    const cap = token.issuedAt + TRIAL_DAYS * DAY_MS + 12 * 60 * 60 * 1000;
-    if (token.endsAt > cap) return null;
-    if (token.endsAt <= token.issuedAt) return null;
-  }
+  // ПAN4-230: без issuedAt длину триала не проверить — endsAt через
+  // 10 лет без даты выдачи Pro не даёт.
+  if (!Number.isFinite(token.issuedAt)) return null;
+  const cap = token.issuedAt + TRIAL_DAYS * DAY_MS + 12 * 60 * 60 * 1000;
+  if (token.endsAt > cap) return null;
+  if (token.endsAt <= token.issuedAt) return null;
   return token.endsAt;
 }
 
@@ -199,8 +201,14 @@ function transition(state, event) {
   // ПТРИАЛ230: отозванный/дубликат — терминальные: CHECK_OK/TRIAL_STARTED
   // их не воскрешают (новый триал возможен только новым серверным токеном
   // через evaluateTrial, а не локальным переходом).
+  // ПAN4-230: терминальность полная — и PURCHASED не переводит revoked
+  // в NO_TRIAL с последующим локальным TRIAL_STARTED в активный триал;
+  // истёкший триал CHECK_OK/TRIAL_STARTED тоже не воскрешают.
+  if (state === 'TRIAL_REVOKED' || state === 'TRIAL_DENIED_DUPLICATE') {
+    return state;
+  }
   if (
-    (state === 'TRIAL_REVOKED' || state === 'TRIAL_DENIED_DUPLICATE') &&
+    state === 'TRIAL_EXPIRED' &&
     (event === 'CHECK_OK' || event === 'TRIAL_STARTED' || event === 'CHECK_OFFLINE')
   ) {
     return state;
@@ -275,16 +283,20 @@ const TRIAL_TO_ACCESS = Object.freeze({
 // лицензия Pro не даёт и триал не перекрывает.
 function buildAccessContract(input) {
   const inp = input && typeof input === 'object' ? input : {};
-  const now = Number.isFinite(inp.now) ? inp.now : Date.now();
+  // ПAN4-230: now вне диапазона Date (9e15) — не RangeError в toISOString.
+  const now = Number.isFinite(inp.now) && Math.abs(inp.now) <= 8.64e15 ? inp.now : Date.now();
   const lic = inp.license && typeof inp.license === 'object' ? inp.license : null;
   const trial = inp.trial && typeof inp.trial === 'object' ? inp.trial : null;
-  const make = (state, certainty, reason, daysLeft) => ({
+  const make = (state, certainty, reason, daysLeft, proGate) => ({
     version: ACCESS_CONTRACT_VERSION,
     state: state,
     // ПТРИАЛ230: отрицательные дни — срок вышел, Pro нет, как ни назови состояние.
+    // ПAN4-230: явный proAllowed:false источника (триала) не перекрывается
+    // самим названием состояния.
     proAllowed:
       ACCESS_PRO_STATES.includes(state) &&
       certainty !== 'uncertain' &&
+      proGate !== false &&
       !(Number.isFinite(daysLeft) && daysLeft < 0),
     certainty: certainty,
     reason: reason || null,
@@ -306,7 +318,7 @@ function buildAccessContract(input) {
       trial.detail === 'offline_token_valid' || trial.detail === 'offline_grace_after_trial'
         ? 'offline'
         : 'confirmed';
-    return make(state, certainty, trial.detail, trial.daysLeft);
+    return make(state, certainty, trial.detail, trial.daysLeft, trial.proAllowed === true);
   }
   if (lic) return make('unknown', 'uncertain', lic.reason || 'license-uncertain', null);
   return make('free', 'confirmed', 'no-trial-no-license', null);
@@ -339,8 +351,14 @@ function validateAccessContract(contract) {
     'checkedAt',
   ];
   for (const k of Object.keys(c)) if (!allowed.includes(k)) errors.push('extra-field:' + k);
+  // ПAN4-230: reason — только строка/null (объект мог нести секреты),
+  // checkedAt — не из далёкого будущего.
+  if (c.reason !== null && c.reason !== undefined && typeof c.reason !== 'string')
+    errors.push('bad-reason');
   if (typeof c.checkedAt !== 'string' || !Number.isFinite(Date.parse(c.checkedAt)))
     errors.push('bad-checkedAt');
+  else if (Date.parse(c.checkedAt) > Date.now() + 24 * 60 * 60 * 1000)
+    errors.push('checkedAt-in-future');
   try {
     const round = JSON.parse(JSON.stringify(c));
     if (round.state !== c.state || round.proAllowed !== c.proAllowed)

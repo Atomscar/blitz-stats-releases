@@ -36,7 +36,6 @@
 // затем pruneStaleTmpSync() чистит все stale tmp атомарных писателей
 // в папке (store, .bak, очередь диагностики и т.п.; single-instance
 // lock гарантирует, что живых писателей в этот момент нет).
-'use strict';
 
 const path = require('node:path');
 const crypto = require('node:crypto');
@@ -116,24 +115,53 @@ function fsyncDirSync(fsImpl, filePath) {
   try {
     fd = fsImpl.openSync(path.dirname(filePath), 'r');
     fsImpl.fsyncSync(fd);
-  } catch (e) {
+  } catch (_e) {
     // Best-effort: не все ФС/платформы позволяют fsync папки.
   } finally {
     if (fd != null) {
       try {
         fsImpl.closeSync(fd);
-      } catch (e) {
+      } catch (_e) {
         // Закрытие папки после best-effort fsync — ошибка не важна.
       }
     }
   }
 }
 
+// ПAP-230: fallback не пишет через симлинк-цель (жертва по ссылке не
+// перезаписывается); существующий обычный файл — можно, отсутствующий
+// создастся с mode вызывающего, а не 0644 по умолчанию.
+function assertFallbackTargetSync(fsImpl, filePath) {
+  let st = null;
+  try {
+    st = fsImpl.lstatSync ? fsImpl.lstatSync(filePath) : null;
+  } catch (_e) {
+    st = null; // цели ещё нет — fallback её создаст
+  }
+  if (st?.isSymbolicLink()) {
+    const e = new Error('atomic-write: целевой файл — симлинк, прямая запись запрещена');
+    e.code = 'ELOOP';
+    throw e;
+  }
+}
+async function assertFallbackTargetAsync(fsPromises, filePath) {
+  let st = null;
+  try {
+    st = fsPromises.lstat ? await fsPromises.lstat(filePath) : null;
+  } catch (_e) {
+    st = null;
+  }
+  if (st?.isSymbolicLink()) {
+    const e = new Error('atomic-write: целевой файл — симлинк, прямая запись запрещена');
+    e.code = 'ELOOP';
+    throw e;
+  }
+}
 function unlinkQuietSync(fsImpl, p) {
   try {
     fsImpl.unlinkSync(p);
     return true;
-  } catch (e) {
+  } catch (_e) {
     // Файла уже нет или он занят — следующая стартовая чистка доберёт.
     return false;
   }
@@ -151,11 +179,13 @@ function writeAtomicSync(fsImpl, filePath, data, opts) {
   const buf = toBuffer(data);
   let tmp = tmpPathFor(filePath);
   let fd = null;
+  let tmpCreated = false;
   try {
     // 'wx' = O_CREAT|O_EXCL: существующий файл/симлинк не открываем.
     for (let i = 0; ; i++) {
       try {
         fd = fsImpl.openSync(tmp, 'wx', o.mode == null ? 0o600 : o.mode);
+        tmpCreated = true;
         break;
       } catch (e) {
         if (e && e.code === 'EEXIST' && i < 5) {
@@ -173,18 +203,22 @@ function writeAtomicSync(fsImpl, filePath, data, opts) {
     if (fd != null) {
       try {
         fsImpl.closeSync(fd);
-      } catch (e2) {
+      } catch (_e2) {
         // Первичная ошибка записи важнее ошибки закрытия.
       }
     }
     // Запись tmp не завершилась — tmp заведомо неполный, целевой файл
     // не тронут; неполный tmp удаляем, чтобы не принять его за целый.
-    unlinkQuietSync(fsImpl, tmp);
+    // ПAP-230: удаляем только tmp, созданный нами: при EEXIST по
+    // подсаженному имени чужой файл не трогаем.
+    if (tmpCreated) unlinkQuietSync(fsImpl, tmp);
     throw e;
   }
   let lastErr = null;
+  let renameAttempts = 0;
   for (let attempt = 0; attempt <= retries; attempt++) {
     try {
+      renameAttempts += 1;
       fsImpl.renameSync(tmp, filePath);
       fsyncDirSync(fsImpl, filePath);
       return { atomic: true, attempts: attempt + 1 };
@@ -201,11 +235,12 @@ function writeAtomicSync(fsImpl, filePath, data, opts) {
   if (typeof o.onFallback === 'function') {
     try {
       o.onFallback(lastErr);
-    } catch (e) {
+    } catch (_e) {
       // Уведомление не должно ломать саму запись.
     }
   }
-  fsImpl.writeFileSync(filePath, buf);
+  assertFallbackTargetSync(fsImpl, filePath);
+  fsImpl.writeFileSync(filePath, buf, { mode: o.mode == null ? 0o600 : o.mode });
   // Данные должны реально лечь на диск, прежде чем tmp перестанет
   // быть единственной целой копией.
   let targetFd = null;
@@ -216,14 +251,16 @@ function writeAtomicSync(fsImpl, filePath, data, opts) {
     if (targetFd != null) {
       try {
         fsImpl.closeSync(targetFd);
-      } catch (e) {
+      } catch (_e) {
         // fsync уже сделан; ошибка закрытия данные не теряет.
       }
     }
   }
   unlinkQuietSync(fsImpl, tmp);
   fsyncDirSync(fsImpl, filePath);
-  return { atomic: false, attempts: retries + 1, fallbackError: lastErr };
+  // ПAP-230: attempts — фактическое число rename, не retries+1 при
+  // не-retryable ошибке (EXDEV останавливается на первой попытке).
+  return { atomic: false, attempts: renameAttempts, fallbackError: lastErr };
 }
 
 // Асинхронная версия: fsPromises — fs.promises (или совместимый инжект).
@@ -231,14 +268,19 @@ function writeAtomicSync(fsImpl, filePath, data, opts) {
 async function writeAtomicAsync(fsPromises, filePath, data, opts) {
   const o = opts || {};
   const retries = sanitizeRetries(o.retries);
-  const retryDelayMs = Number.isFinite(o.retryDelayMs) && o.retryDelayMs >= 0 ? o.retryDelayMs : 50;
+  // ПAP-230: пауза ретрая ограничена сверху — retryDelayMs=60000 не
+  // вешает асинхронную запись на минуту.
+  const retryDelayMs =
+    Number.isFinite(o.retryDelayMs) && o.retryDelayMs >= 0 ? Math.min(o.retryDelayMs, 1000) : 50;
   const buf = toBuffer(data);
   let tmp = tmpPathFor(filePath);
   let handle = null;
+  let tmpCreated = false;
   try {
     for (let i = 0; ; i++) {
       try {
         handle = await fsPromises.open(tmp, 'wx', o.mode == null ? 0o600 : o.mode);
+        tmpCreated = true;
         break;
       } catch (e) {
         if (e && e.code === 'EEXIST' && i < 5) {
@@ -256,21 +298,28 @@ async function writeAtomicAsync(fsPromises, filePath, data, opts) {
     if (handle) {
       try {
         await handle.close();
-      } catch (e2) {
+      } catch (_e2) {
         // Первичная ошибка записи важнее ошибки закрытия.
       }
     }
-    try {
-      await fsPromises.unlink(tmp);
-    } catch (e2) {
-      // Неполный tmp доберёт стартовая чистка.
+    // ПAP-230: как в sync — чужой файл по EEXIST-имени не удаляем.
+    if (tmpCreated) {
+      try {
+        await fsPromises.unlink(tmp);
+      } catch (_e2) {
+        // Неполный tmp доберёт стартовая чистка.
+      }
     }
     throw e;
   }
   let lastErr = null;
+  let renameAttempts = 0;
   for (let attempt = 0; attempt <= retries; attempt++) {
     try {
+      renameAttempts += 1;
       await fsPromises.rename(tmp, filePath);
+      // ПAP-230: паритет со sync — fsync папки после rename.
+      await fsyncDirAsync(fsPromises, filePath);
       return { atomic: true, attempts: attempt + 1 };
     } catch (e) {
       lastErr = e;
@@ -281,12 +330,13 @@ async function writeAtomicAsync(fsPromises, filePath, data, opts) {
   if (typeof o.onFallback === 'function') {
     try {
       o.onFallback(lastErr);
-    } catch (e) {
+    } catch (_e) {
       // Уведомление не должно ломать саму запись.
     }
   }
   // Как и в sync: tmp живёт до успешной прямой записи + fsync (ПАТ №2).
-  await fsPromises.writeFile(filePath, buf);
+  await assertFallbackTargetAsync(fsPromises, filePath);
+  await fsPromises.writeFile(filePath, buf, { mode: o.mode == null ? 0o600 : o.mode });
   let targetHandle = null;
   try {
     targetHandle = await fsPromises.open(filePath, 'r+');
@@ -295,17 +345,38 @@ async function writeAtomicAsync(fsPromises, filePath, data, opts) {
     if (targetHandle) {
       try {
         await targetHandle.close();
-      } catch (e) {
+      } catch (_e) {
         // fsync уже сделан; ошибка закрытия данные не теряет.
       }
     }
   }
   try {
     await fsPromises.unlink(tmp);
-  } catch (e) {
+  } catch (_e) {
     // Целый tmp после успешного fallback безвреден: стартовая чистка.
   }
-  return { atomic: false, attempts: retries + 1, fallbackError: lastErr };
+  await fsyncDirAsync(fsPromises, filePath);
+  return { atomic: false, attempts: renameAttempts, fallbackError: lastErr };
+}
+
+// Best-effort fsync папки, асинхронный паритет fsyncDirSync.
+async function fsyncDirAsync(fsPromises, filePath) {
+  if (process.platform === 'win32') return;
+  let handle = null;
+  try {
+    handle = await fsPromises.open(path.dirname(filePath), 'r');
+    await handle.sync();
+  } catch (_e) {
+    // Best-effort: не все ФС/платформы позволяют fsync папки.
+  } finally {
+    if (handle) {
+      try {
+        await handle.close();
+      } catch (_e) {
+        // Закрытие папки после best-effort fsync — ошибка не важна.
+      }
+    }
+  }
 }
 
 // Чистка карантина битых store: <file>.corrupt-<дата> раньше копились
@@ -324,7 +395,7 @@ function pruneQuarantineSync(fsImpl, filePath, opts) {
   let names;
   try {
     names = fsImpl.readdirSync(dir);
-  } catch (e) {
+  } catch (_e) {
     return 0;
   }
   const entries = [];
@@ -333,8 +404,12 @@ function pruneQuarantineSync(fsImpl, filePath, opts) {
     const full = path.join(dir, name);
     let mtime = 0;
     try {
-      mtime = fsImpl.statSync(full).mtimeMs;
-    } catch (e) {
+      // ПAP-230: каталог/симлинк .corrupt-* не занимает слот keep —
+      // карантин хранит файлы, остальное не считаем и не удаляем.
+      const st = fsImpl.lstatSync ? fsImpl.lstatSync(full) : fsImpl.statSync(full);
+      if (!st.isFile() || st.isSymbolicLink()) continue;
+      mtime = st.mtimeMs;
+    } catch (_e) {
       continue;
     }
     entries.push({ full, mtime });
@@ -358,7 +433,7 @@ function listTmpSync(fsImpl, filePath, onlyOwn) {
   let names;
   try {
     names = fsImpl.readdirSync(dir);
-  } catch (e) {
+  } catch (_e) {
     return [];
   }
   const out = [];
@@ -377,11 +452,26 @@ function listTmpSync(fsImpl, filePath, onlyOwn) {
 // Возвращает true, если восстановление произошло. Никогда не бросает.
 function recoverStaleTmpSync(fsImpl, filePath, isValidContent) {
   try {
-    const valid = typeof isValidContent === 'function' ? isValidContent : () => true;
+    const validRaw = typeof isValidContent === 'function' ? isValidContent : () => true;
+    // ПAP-230: бросающий валидатор на одном кандидате не отменяет
+    // восстановление из остальных — такой кандидат просто не валиден.
+    const valid = (s) => {
+      try {
+        return !!validRaw(s);
+      } catch (_e) {
+        return false;
+      }
+    };
+    let targetMtimeMs = null;
+    try {
+      targetMtimeMs = fsImpl.statSync(filePath).mtimeMs;
+    } catch (_e) {
+      targetMtimeMs = null;
+    }
     try {
       const current = fsImpl.readFileSync(filePath, 'utf8');
       if (valid(current)) return false;
-    } catch (e) {
+    } catch (_e) {
       // Целевого файла нет или он нечитаем — пробуем tmp ниже.
     }
     const candidates = listTmpSync(fsImpl, filePath, true)
@@ -389,7 +479,7 @@ function recoverStaleTmpSync(fsImpl, filePath, isValidContent) {
         let mtimeMs = 0;
         try {
           mtimeMs = fsImpl.statSync(full).mtimeMs;
-        } catch (e) {
+        } catch (_e) {
           // Без mtime кандидат уйдёт в конец очереди.
         }
         return { full, mtimeMs };
@@ -400,27 +490,32 @@ function recoverStaleTmpSync(fsImpl, filePath, isValidContent) {
       try {
         const lst = fsImpl.lstatSync ? fsImpl.lstatSync(cand.full) : null;
         if (lst && (lst.isSymbolicLink() || !lst.isFile())) continue;
-      } catch (e) {
+      } catch (_e) {
         continue;
       }
+      // ПAP-230: tmp намного старше целевого файла — остаток давней
+      // сессии, а не прерванной записи: его установка откатила бы
+      // данные. Tmp прерванного fallback лежит рядом по времени с
+      // порчей цели (краш-окно), поэтому окно — сутки, не секунды.
+      if (targetMtimeMs != null && cand.mtimeMs < targetMtimeMs - 24 * 60 * 60 * 1000) continue;
       let content;
       try {
         content = fsImpl.readFileSync(cand.full, 'utf8');
-      } catch (e) {
+      } catch (_e) {
         continue;
       }
       if (!valid(content)) continue;
       try {
         fsImpl.renameSync(cand.full, filePath);
         return true;
-      } catch (e) {
+      } catch (_e) {
         // Rename не прошёл — tmp остаётся, чистка его не тронет раньше
         // следующего старта; вызывающий продолжит с тем, что есть.
         return false;
       }
     }
     return false;
-  } catch (e) {
+  } catch (_e) {
     return false;
   }
 }

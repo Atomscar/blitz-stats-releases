@@ -36,11 +36,13 @@ function isPlaceholder(s) {
   // а не строка: прежняя проверка отвергала его всегда, isServerConfigured()
   // был вечно false и жёсткие отказы сервера падали в локальную активацию.
   if (s && typeof s === 'object') {
+    // ПAN2-230: x — ровно 32 байта Ed25519 в base64url (43 символа,
+    // допустим паддинг '='); мусорная длина/алфавит — не ключ.
     return !(
       s.kty === 'OKP' &&
       s.crv === 'Ed25519' &&
       typeof s.x === 'string' &&
-      s.x.length >= 32 &&
+      /^[A-Za-z0-9_-]{43}={0,1}$/.test(s.x) &&
       !s.x.startsWith('__')
     );
   }
@@ -49,6 +51,14 @@ function isPlaceholder(s) {
   // ПЛИЦ2-230: сервер лицензий/триала — только https. http://-URL
   // настроенным не считается (токены/ключи по открытому каналу не ходят).
   if (s.includes('://') && !s.startsWith('https://')) return true;
+  // ПAN2-230: 'https://' без хоста — не настроенный сервер.
+  if (s.startsWith('https://')) {
+    try {
+      if (!new URL(s).hostname) return true;
+    } catch {
+      return true;
+    }
+  }
   return false;
 }
 
@@ -114,19 +124,32 @@ function shortPcId(fp) {
 }
 
 // ---------- Локальная запись лицензии, привязанная к HWID ----------
-function buildLocalLicenseRecord({ key, fingerprint: fp, now }) {
+function buildLocalLicenseRecord({ key, fingerprint: fp, now } = {}) {
   // ПЛИЦ: нулевой отпечаток не привязывает и не активирует.
   // ПЛИЦ2-230: weak-привязка запрещена — нужно >=2 ядерных компонента
   // (board/disk/uuid); один компонент или board+fallback не привязывают.
-  if (!fp || !fp.fingerprint || !fp.available) return null;
-  const core = ['board', 'disk', 'uuid'].filter((n) => fp.components && fp.components[n]).length;
+  // ПAN2-230: ключ обязателен, отпечаток и компоненты — только SHA-256
+  // хэши (64 hex): сырые серийники в запись лицензии не попадают никогда,
+  // компоненты копируются, а не делятся по ссылке с вызывающим.
+  if (!key || typeof key !== 'string' || !key.trim()) return null;
+  if (!fp || !fp.available) return null;
+  const isHash = (v) => typeof v === 'string' && /^[0-9a-f]{64}$/i.test(v);
+  if (!isHash(fp.fingerprint)) return null;
+  const src = fp.components && typeof fp.components === 'object' ? fp.components : {};
+  const components = {};
+  for (const n of ['board', 'disk', 'uuid', 'fallback']) {
+    if (src[n] == null) components[n] = null;
+    else if (isHash(src[n])) components[n] = src[n].toLowerCase();
+    else return null;
+  }
+  const core = ['board', 'disk', 'uuid'].filter((n) => components[n]).length;
   if (core < 2) return null;
   const at = new Date(now || Date.now());
   return {
     key,
     status: 'active',
-    hwidComponents: fp.components,
-    hwidHash: fp.fingerprint,
+    hwidComponents: components,
+    hwidHash: fp.fingerprint.toLowerCase(),
     hwidVersion: fp.version,
     activatedAt: at.toISOString(),
     onlineChecked: false,
@@ -165,6 +188,9 @@ function checkLocalBinding(license, currentFp) {
  */
 function migrateLegacyLicense(license, currentFp, legacyMatches) {
   if (!license || license.hwidComponents) return null;
+  // ПAN2-230: мигрирует только активная запись — revoked/expired
+  // не воскресают как active через смену формата привязки.
+  if (license.status !== 'active') return null;
   if (!legacyMatches) return null;
   if (!currentFp || currentFp.available === 0) return null;
   const rec = buildLocalLicenseRecord({
@@ -173,6 +199,9 @@ function migrateLegacyLicense(license, currentFp, legacyMatches) {
     now: Date.parse(license.activatedAt || '') || undefined,
   });
   if (!rec) return null; // ПЛИЦ2-230: weak/пустой отпечаток — не бросаем
+  // ПAN2-230: срок ключа переживает миграцию — истёкший ключ не
+  // становится бессрочным от смены формата записи.
+  if (license.expiresAt !== undefined) rec.expiresAt = license.expiresAt;
   rec.migratedFrom = 'machineId';
   rec.revokedCheck = license.revokedCheck || 'pending';
   rec.onlineChecked = !!license.onlineChecked;
@@ -194,7 +223,13 @@ function resetsLeft(resetLog, now) {
 /** Записать сброс (деактивацию). Локально не блокирует: лимит — на сервере. */
 function recordReset(resetLog, now) {
   const t = now || Date.now();
-  const log = [...(Array.isArray(resetLog) ? resetLog : []), new Date(t).toISOString()];
+  // ПAN2-230: лог не растёт вечно — записи вне окна сбросов и мусор
+  // отбрасываются, длина капится (квота считается по окну, не по логу).
+  const kept = (Array.isArray(resetLog) ? resetLog : []).filter((ts) => {
+    const ms = Date.parse(ts);
+    return Number.isFinite(ms) && ms <= t && t - ms < RESET_WINDOW_MS;
+  });
+  const log = [...kept.slice(-99), new Date(t).toISOString()];
   return { left: resetsLeft(log, t), log };
 }
 
@@ -253,8 +288,15 @@ function isHardDenyReason(reason) {
 }
 
 // ---------- Офлайн-токен (Ed25519, grace 14 дней) ----------
-function offlineTokenStatus(token, publicKeyJwk) {
-  return serverLicense.verifyOfflineToken(token, publicKeyJwk || serverLicense.PUBLIC_KEY_JWK);
+function offlineTokenStatus(token, publicKeyJwk, fingerprint) {
+  // ПAN2-230: подпись без привязки к этому ПК — не Pro: токен чужого
+  // ПК (копия .blitz-license) здесь не проходит, без отпечатка — тоже.
+  const v = serverLicense.verifyOfflineToken(token, publicKeyJwk || serverLicense.PUBLIC_KEY_JWK);
+  if (!v.valid) return v;
+  if (!fingerprint || !serverLicense.tokenMatchesPc(v.payload, fingerprint)) {
+    return { valid: false, reason: 'bound_to_other_pc', payload: v.payload };
+  }
+  return v;
 }
 
 module.exports = {

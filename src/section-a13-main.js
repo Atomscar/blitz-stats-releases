@@ -69,7 +69,8 @@ function createA13(deps) {
   // Один цикл: решение → захват → OCR → детект → предварительная запись
   // + попап. Ошибка любого шага — честный статус, main не падает.
   async function captureOnce(nowMs) {
-    const now = nowMs || Date.now();
+    const now =
+      typeof nowMs === 'number' && Number.isFinite(nowMs) && nowMs > 0 ? nowMs : Date.now();
     const decision = A13.captureDecision(
       {
         enabled: enabled(),
@@ -125,9 +126,10 @@ function createA13(deps) {
         status.message = 'Мгновенный попап по экрану результатов выключен.';
         return { ok: false, reason: 'disabled-during-ocr' };
       }
-      // Подпись фиксируем только после успешного OCR: сбой распознавания
-      // того же экрана результатов повторится на следующем опросе.
-      lastFrameSignature = sig;
+      // Подпись фиксируем только после содержательного OCR: пустой
+      // результат (AO51) не блокирует retry того же экрана.
+      if (ocr && typeof ocr.text === 'string' && ocr.text.trim().length >= 10)
+        lastFrameSignature = sig;
       const parsed = A13.parseResultScreen(ocr && ocr.text, {
         knownTankNames: knownTankNames(),
       });
@@ -145,14 +147,17 @@ function createA13(deps) {
       const prevList = Array.isArray(store.preliminaryBattles) ? store.preliminaryBattles : [];
       const prev = prevList.length ? prevList[prevList.length - 1] : null;
       const prevAt = prev?.at ? Date.parse(prev.at) : NaN;
+      // AO52: экран результатов может висеть дольше TTL; точный
+      // fingerprint (с кредитами до единицы) — тот же бой и через 31 мин.
+      const dupWindowMs = 12 * 60 * 60 * 1000;
       const sameAsPrev =
         fp != null &&
-        ((fp === lastFingerprint && now - lastSuccessAt < A13.PRELIMINARY_TTL_MS) ||
+        ((fp === lastFingerprint && now - lastSuccessAt < dupWindowMs) ||
           (prev &&
             prev.fingerprint === fp &&
             Number.isFinite(prevAt) &&
             now - prevAt >= 0 &&
-            now - prevAt < A13.PRELIMINARY_TTL_MS));
+            now - prevAt < dupWindowMs));
       if (sameAsPrev) {
         status.message = 'Тот же экран результатов — повторно не записываем.';
         return { ok: false, reason: 'duplicate' };
@@ -181,18 +186,22 @@ function createA13(deps) {
       d.saveStore();
       d.broadcast();
       if (typeof d.showBattleToast === 'function') {
-        d.showBattleToast({
-          win: entry.win,
-          battles: 1,
-          damage: entry.damage,
-          frags: entry.frags,
-          xp: entry.xp,
-          credits: entry.credits,
-          tank: entry.tank || '',
-          medals: entry.medals.map((name) => ({ name: name })),
-          preliminary: true,
-          advice: null,
-        });
+        try {
+          d.showBattleToast({
+            win: entry.win,
+            battles: 1,
+            damage: entry.damage,
+            frags: entry.frags,
+            xp: entry.xp,
+            credits: entry.credits,
+            tank: entry.tank || '',
+            medals: entry.medals.map((name) => ({ name: name })),
+            preliminary: true,
+            advice: null,
+          });
+        } catch (e) {
+          log('[a13] toast: ' + e?.message); // AO56: успех не становится capture-failed
+        }
       }
       return { ok: true, entry: entry };
     } catch (e) {
@@ -217,9 +226,36 @@ function createA13(deps) {
     const store = d.getStore();
     const list = Array.isArray(store.preliminaryBattles) ? store.preliminaryBattles : [];
     if (!apiEntry) return null;
-    // Сначала срок годности: старая запись expired, а не пара чужому бою.
+    // AO53: срок годности — от времени боя (lastBattleTime), а не от
+    // момента обнаружения API: поздний опрос не хоронит свою пару.
     const apiAt = apiEntry.at ? Date.parse(apiEntry.at) : NaN;
-    const expired = A13.expirePreliminary(list, Number.isFinite(apiAt) ? apiAt : Date.now());
+    const lbt = typeof apiEntry.lastBattleTime === 'number' ? apiEntry.lastBattleTime * 1000 : NaN;
+    const battleAt = Number.isFinite(lbt) && lbt > 0 ? lbt : apiAt;
+    const expired = A13.expirePreliminary(list, Number.isFinite(battleAt) ? battleAt : Date.now());
+    // AO54: агрегат k>1 закрывает ВСЕ записи OCR внутри агрегата, иначе
+    // вторая запись потом «подтвердится» следующим боем.
+    const kBattles = typeof apiEntry.battles === 'number' ? apiEntry.battles : null;
+    if (kBattles != null && kBattles > 1 && Number.isFinite(battleAt)) {
+      let closed = 0;
+      for (let i = 0; i < list.length; i++) {
+        const e = list[i];
+        if (!e || e.status !== 'preliminary') continue;
+        const at = e.at ? Date.parse(e.at) : NaN;
+        if (!Number.isFinite(at) || at > battleAt + 5 * 60 * 1000) continue;
+        list[i] = Object.assign({}, e, {
+          status: 'expired',
+          preliminary: false,
+          expiredReason: 'между опросами прошло несколько боёв — сверка по одному невозможна',
+        });
+        closed += 1;
+      }
+      if (closed) {
+        store.preliminaryBattles = list;
+        status.message = 'Предварительные бои закрыты: API пришёл агрегатом из нескольких боёв.';
+        d.saveStore();
+        return { ok: true, status: 'expired', diffs: [] };
+      }
+    }
     const pick = A13.pickPreliminaryForApi(list, apiEntry);
     if (!pick) {
       if (expired) {
@@ -337,7 +373,15 @@ function createA13(deps) {
   function wn8View(rows) {
     const store = d.getStore();
     const table = A13.buildExpectedTable(A13.samplesFromStore(store));
-    const list = Array.isArray(rows) ? rows : [];
+    // AO57/AO58: дубли танков и null-строки не удваивают/не роняют WN8.
+    const seenTanks = new Set();
+    const list = (Array.isArray(rows) ? rows : []).filter((t) => {
+      if (!t || typeof t !== 'object' || t.tankId == null) return false;
+      const key = String(t.tankId);
+      if (seenTanks.has(key)) return false;
+      seenTanks.add(key);
+      return true;
+    });
     const perTank = list.slice(0, 6).map((t) => {
       const r = A13.wn8ForTankOwn(
         {

@@ -66,7 +66,11 @@ test('152: сверка с API — API побеждает, расхождени�
   assert.strictEqual(bad.status, 'mismatch');
   assert.strictEqual(bad.final.damage, 3100); // итог — API, не OCR
   assert.strictEqual(bad.final.ocr.damage, 3200);
-  assert.deepStrictEqual(bad.diffs, [{ field: 'damage', ocr: 3200, api: 3100 }]);
+  // AO55: неподтверждённые API кредиты помечены в diffs (api: null).
+  assert.deepStrictEqual(bad.diffs, [
+    { field: 'damage', ocr: 3200, api: 3100 },
+    { field: 'credits', ocr: 45000, api: null },
+  ]);
 });
 
 test('152: сервис — попап сразу, дедуп, кулдаун, кадр удалён', async () => {
@@ -113,7 +117,11 @@ test('152: сервис — попап сразу, дедуп, кулдаун, �
   assert.strictEqual(store.preliminaryBattles.length, 1);
   const rec = svc.reconcileApiBattle({
     at: new Date(1060000).toISOString(),
-    win: true, damage: 3200, frags: 3, xp: 1100, battles: 1,
+    win: true,
+    damage: 3200,
+    frags: 3,
+    xp: 1100,
+    battles: 1,
   });
   assert.strictEqual(rec.status, 'confirmed');
   assert.strictEqual(store.preliminaryBattles[0].status, 'confirmed');
@@ -167,7 +175,7 @@ test('154: бэкап — раскладка виджета в экспорте,
     settings: { apiKey: 'SECRET-KEY', widgetRows: [{ id: 'winrate', on: true }] },
     widgetView: 'session',
     widgetPos: { x: 10, y: 20 },
-    widgetPosByDisplay: { '1': { x: 1, y: 2 } },
+    widgetPosByDisplay: { 1: { x: 1, y: 2 } },
   };
   const backup = SectionA4.buildSettingsBackup(store, '2.2.8');
   assert.strictEqual(JSON.stringify(backup).includes('SECRET-KEY'), false);
@@ -181,7 +189,11 @@ test('154: бэкап — раскладка виджета в экспорте,
   assert.ok(applied.applied.includes('widgetLayout'));
   // Старый файл без widgetLayout и битый файл настройки не ломают.
   const old = SectionA4.parseSettingsBackup(
-    JSON.stringify({ kind: 'blitz-stats-settings-backup', version: 1, settings: { theme: 'emblem' } }),
+    JSON.stringify({
+      kind: 'blitz-stats-settings-backup',
+      version: 1,
+      settings: { theme: 'emblem' },
+    }),
   );
   assert.strictEqual(old.ok, true);
   assert.strictEqual(old.doc.widgetLayout, null);
@@ -200,13 +212,30 @@ test('155: WN8 на известных значениях — равные ср�
 
 test('155: своя таблица — мала выборка: приблизительный и WN8 «—»', () => {
   const one = A13.buildExpectedTable([
-    { tankId: 1, accountId: 42, battles: 500, wins: 300, damage: 900000, frags: 500, spotted: 500, droppedCapture: 250 },
+    {
+      tankId: 1,
+      accountId: 42,
+      battles: 500,
+      wins: 300,
+      damage: 900000,
+      frags: 500,
+      spotted: 500,
+      droppedCapture: 250,
+    },
   ]);
   assert.strictEqual(one.totalPlayers, 1);
   assert.strictEqual(one.approximate, true);
   assert.strictEqual(one.usable, false);
   const r = A13.wn8ForTankOwn(
-    { tankId: 1, battles: 500, wins: 300, damage: 900000, frags: 500, spotted: 500, droppedCapture: 250 },
+    {
+      tankId: 1,
+      battles: 500,
+      wins: 300,
+      damage: 900000,
+      frags: 500,
+      spotted: 500,
+      droppedCapture: 250,
+    },
     one,
   );
   assert.strictEqual(r.wn8, null); // WN8 по себе не показываем
@@ -217,8 +246,14 @@ test('155: своя таблица — достаточная выборка с�
   const samples = [];
   for (let i = 0; i < 40; i++)
     samples.push({
-      tankId: 1, accountId: i, battles: 100, wins: 55, damage: 150000,
-      frags: 100, spotted: 100, droppedCapture: 50,
+      tankId: 1,
+      accountId: i,
+      battles: 100,
+      wins: 55,
+      damage: 150000,
+      frags: 100,
+      spotted: 100,
+      droppedCapture: 50,
     });
   const table = A13.buildExpectedTable(samples);
   assert.strictEqual(table.usable, true);
@@ -226,19 +261,33 @@ test('155: своя таблица — достаточная выборка с�
   assert.strictEqual(table.tanks['1'].expected.damage, 1500);
   assert.strictEqual(table.tanks['1'].expected.winrate, 55);
   const r = A13.wn8ForTankOwn(
-    { tankId: 1, battles: 100, wins: 55, damage: 150000, frags: 100, spotted: 100, droppedCapture: 50 },
+    {
+      tankId: 1,
+      battles: 100,
+      wins: 55,
+      damage: 150000,
+      frags: 100,
+      spotted: 100,
+      droppedCapture: 50,
+    },
     table,
   );
   assert.strictEqual(r.wn8, 1565);
   const missing = A13.wn8ForTankOwn(
-    { tankId: 999, battles: 100, wins: 55, damage: 150000, frags: 100, spotted: 100, droppedCapture: 50 },
+    {
+      tankId: 999,
+      battles: 100,
+      wins: 55,
+      damage: 150000,
+      frags: 100,
+      spotted: 100,
+      droppedCapture: 50,
+    },
     table,
   );
   assert.strictEqual(missing.wn8, null);
   // Мало боёв на танк в выборке — expected нет.
-  const small = A13.buildExpectedTable(
-    samples.map((s) => ({ ...s, tankId: 2, battles: 2 })),
-  );
+  const small = A13.buildExpectedTable(samples.map((s) => ({ ...s, tankId: 2, battles: 2 })));
   assert.strictEqual(small.tanks['2'].expected, null);
 });
 
@@ -286,8 +335,16 @@ function prelimStore(atIso, extra) {
   store.preliminaryBattles = [
     Object.assign(
       {
-        at: atIso, status: 'preliminary', preliminary: true, win: true,
-        damage: 2000, frags: 2, xp: 1000, credits: 50000, tank: 'IS-7', medals: [],
+        at: atIso,
+        status: 'preliminary',
+        preliminary: true,
+        win: true,
+        damage: 2000,
+        frags: 2,
+        xp: 1000,
+        credits: 50000,
+        tank: 'IS-7',
+        medals: [],
       },
       extra || {},
     ),
@@ -295,24 +352,49 @@ function prelimStore(atIso, extra) {
   return store;
 }
 function svcFor(store) {
-  return createA13({ getStore: () => store, saveStore: () => {}, broadcast: () => {}, log: () => {} });
+  return createA13({
+    getStore: () => store,
+    saveStore: () => {},
+    broadcast: () => {},
+    log: () => {},
+  });
 }
 
 test('ПА13 п.2: старая запись expired, очередь не смещается', () => {
   const now = Date.now();
   const store = prelimStore(new Date(now - 7 * 24 * 3600 * 1000).toISOString());
   const r = svcFor(store).reconcileApiBattle({
-    at: new Date(now).toISOString(), battles: 1, damage: 500, wins: 0, frags: 0, xp: 300, tank: '',
+    at: new Date(now).toISOString(),
+    battles: 1,
+    damage: 500,
+    wins: 0,
+    frags: 0,
+    xp: 300,
+    tank: '',
   });
   assert.strictEqual(r, null);
   assert.strictEqual(store.preliminaryBattles[0].status, 'expired');
   // Следующий свежий бой сверяется со своей записью, а не со старой.
   store.preliminaryBattles.push({
-    at: new Date(now).toISOString(), status: 'preliminary', preliminary: true,
-    win: false, damage: 500, frags: 0, xp: 300, credits: null, tank: null, medals: [],
+    at: new Date(now).toISOString(),
+    status: 'preliminary',
+    preliminary: true,
+    win: false,
+    damage: 500,
+    frags: 0,
+    xp: 300,
+    credits: null,
+    tank: null,
+    medals: [],
   });
   const r2 = svcFor(store).reconcileApiBattle({
-    at: new Date(now + 60000).toISOString(), battles: 1, damage: 500, wins: 0, frags: 0, xp: 300, tank: '',
+    at: new Date(now + 60000).toISOString(),
+    battles: 1,
+    damage: 500,
+    wins: 0,
+    frags: 0,
+    xp: 300,
+    tank: '',
   });
   assert.strictEqual(r2.status, 'confirmed');
   assert.strictEqual(store.preliminaryBattles[1].status, 'confirmed');
@@ -322,7 +404,13 @@ test('ПА13 п.2: k>1 закрывает запись expired без ложно
   const now = Date.now();
   const store = prelimStore(new Date(now - 5 * 60000).toISOString());
   const r = svcFor(store).reconcileApiBattle({
-    at: new Date(now).toISOString(), battles: 3, damage: 6000, wins: 2, frags: 6, xp: 3000, tank: '',
+    at: new Date(now).toISOString(),
+    battles: 3,
+    damage: 6000,
+    wins: 2,
+    frags: 6,
+    xp: 3000,
+    tank: '',
   });
   assert.strictEqual(r.status, 'expired');
   assert.deepStrictEqual(r.diffs, []);
@@ -333,7 +421,13 @@ test('ПА13 п.2: пара по танку — чужой танк не све�
   const now = Date.now();
   const store = prelimStore(new Date(now - 60000).toISOString());
   const r = svcFor(store).reconcileApiBattle({
-    at: new Date(now).toISOString(), battles: 1, damage: 2000, wins: 1, frags: 2, xp: 1000, tank: 'E 75',
+    at: new Date(now).toISOString(),
+    battles: 1,
+    damage: 2000,
+    wins: 1,
+    frags: 2,
+    xp: 1000,
+    tank: 'E 75',
   });
   assert.strictEqual(r, null);
   assert.strictEqual(store.preliminaryBattles[0].status, 'preliminary'); // ждёт свой бой до TTL
@@ -342,7 +436,13 @@ test('ПА13 п.2: пара по танку — чужой танк не све�
 test('ПА13 п.3: win из wins, кредиты и танк в diffs', () => {
   const entry = { win: true, damage: 2000, frags: 2, xp: 1000, credits: 50000, tank: 'IS-7' };
   const r = A13.reconcilePreliminary(entry, {
-    battles: 1, wins: 0, damage: 2000, frags: 2, xp: 1000, credits: 40000, tank: 'E 75',
+    battles: 1,
+    wins: 0,
+    damage: 2000,
+    frags: 2,
+    xp: 1000,
+    credits: 40000,
+    tank: 'E 75',
   });
   const fields = r.diffs.map((d) => d.field).sort();
   assert.deepStrictEqual(fields, ['credits', 'tank', 'win']);
@@ -356,14 +456,42 @@ test('ПА13 п.3: win из wins, кредиты и танк в diffs', () => {
 test('ПА13 п.4: spotted — знаменатель только бои с полем, покрытие ≥80%', () => {
   // Покрытие 90%: 900 боёв с полем (1,0/бой) + 100 без поля → 1,0, не 0,9.
   // Минимум 5 игроков: 900 боёв с полем — пятью сэмплами по 180.
-  const okRows = [0, 1, 2, 3, 4].map((i) => ({ tankId: 1, accountId: 1001 + i, battles: 180, wins: 90, damage: 180000, frags: 180, spotted: 180, droppedCapture: 90 }));
+  const okRows = [0, 1, 2, 3, 4].map((i) => ({
+    tankId: 1,
+    accountId: 1001 + i,
+    battles: 180,
+    wins: 90,
+    damage: 180000,
+    frags: 180,
+    spotted: 180,
+    droppedCapture: 90,
+  }));
   okRows.push({ tankId: 1, accountId: 1006, battles: 100, wins: 50, damage: 100000, frags: 100 });
   const ok = A13.buildExpectedTable(okRows);
   assert.strictEqual(ok.tanks['1'].expected.spotted, 1);
   assert.strictEqual(ok.tanks['1'].expected.droppedCapture, 0.5);
   // Покрытие 10% — expected не публикуется («—»), а не 0,1.
-  const badRows = [{ tankId: 1, accountId: 1001, battles: 100, wins: 50, damage: 100000, frags: 100, spotted: 100, droppedCapture: 50 }];
-  for (let i = 0; i < 5; i++) badRows.push({ tankId: 1, accountId: 1002 + i, battles: 180, wins: 90, damage: 180000, frags: 180 });
+  const badRows = [
+    {
+      tankId: 1,
+      accountId: 1001,
+      battles: 100,
+      wins: 50,
+      damage: 100000,
+      frags: 100,
+      spotted: 100,
+      droppedCapture: 50,
+    },
+  ];
+  for (let i = 0; i < 5; i++)
+    badRows.push({
+      tankId: 1,
+      accountId: 1002 + i,
+      battles: 180,
+      wins: 90,
+      damage: 180000,
+      frags: 180,
+    });
   const bad = A13.buildExpectedTable(badRows);
   assert.strictEqual(bad.tanks['1'].expected, null);
   assert.match(bad.tanks['1'].reason, /не по всем боям/);
@@ -373,7 +501,16 @@ test('ПА13 п.5: дедуп сэмплов по (accountId,tankId), max бои
   const dup = [];
   for (let p = 0; p < 5; p++)
     for (let i = 0; i < 3; i++)
-      dup.push({ tankId: 2, accountId: 2000 + p, battles: 10, wins: 5, damage: 10000, frags: 10, spotted: 10, droppedCapture: 5 });
+      dup.push({
+        tankId: 2,
+        accountId: 2000 + p,
+        battles: 10,
+        wins: 5,
+        damage: 10000,
+        frags: 10,
+        spotted: 10,
+        droppedCapture: 5,
+      });
   const table = A13.buildExpectedTable(dup);
   assert.strictEqual(table.tanks['2'].battles, 50);
   assert.strictEqual(table.tanks['2'].expected, null);
@@ -400,8 +537,14 @@ test('ПА13 п.6: источник захвата по display_id, чужой �
   assert.strictEqual(A13.pickCaptureSource(sources, '9'), null);
   assert.strictEqual(A13.pickCaptureSource(sources, null), null);
   assert.strictEqual(A13.pickCaptureSource([mk('1')], null).display_id, '1');
-  assert.strictEqual(A13.frameSignature(Buffer.from([1, 2, 3])), A13.frameSignature(Buffer.from([1, 2, 3])));
-  assert.notStrictEqual(A13.frameSignature(Buffer.from([1, 2, 3])), A13.frameSignature(Buffer.from([1, 2, 4])));
+  assert.strictEqual(
+    A13.frameSignature(Buffer.from([1, 2, 3])),
+    A13.frameSignature(Buffer.from([1, 2, 3])),
+  );
+  assert.notStrictEqual(
+    A13.frameSignature(Buffer.from([1, 2, 3])),
+    A13.frameSignature(Buffer.from([1, 2, 4])),
+  );
 });
 
 test('ПА13 п.6: неизменный кадр пропускает OCR, tmp после краша чистится', async () => {
@@ -426,8 +569,22 @@ test('ПА13 п.6: неизменный кадр пропускает OCR, tmp �
     },
     desktopCapturer: {
       getSources: async () => [
-        { display_id: '1', thumbnail: { isEmpty: () => false, toPNG: () => Buffer.from('a'), toBitmap: () => Buffer.from([9]) } },
-        { display_id: '2', thumbnail: { isEmpty: () => false, toPNG: () => Buffer.from('b'), toBitmap: () => Buffer.from([1, 2, 3]) } },
+        {
+          display_id: '1',
+          thumbnail: {
+            isEmpty: () => false,
+            toPNG: () => Buffer.from('a'),
+            toBitmap: () => Buffer.from([9]),
+          },
+        },
+        {
+          display_id: '2',
+          thumbnail: {
+            isEmpty: () => false,
+            toPNG: () => Buffer.from('b'),
+            toBitmap: () => Buffer.from([1, 2, 3]),
+          },
+        },
       ],
     },
     ocrRecognizeText: async () => {

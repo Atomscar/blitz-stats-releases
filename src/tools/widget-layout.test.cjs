@@ -112,7 +112,15 @@ ok(
 ok(!L.importLayoutString(forge({ v: 2, layout: {} })).ok, 'чужая версия — отказ');
 ok(
   !L.importLayoutString(
-    forge({ v: 1, layout: { widgetRows: [{ id: 'damage', on: true, sep: false }, { id: 'damage', on: true, sep: false }] } }),
+    forge({
+      v: 1,
+      layout: {
+        widgetRows: [
+          { id: 'damage', on: true, sep: false },
+          { id: 'damage', on: true, sep: false },
+        ],
+      },
+    }),
   ).ok,
   'дубль строки — отказ',
 );
@@ -127,7 +135,10 @@ dmgOffLayout.widgetRows = dmgOffLayout.widgetRows.map((r) =>
   r.id === 'damage' ? { id: r.id, on: false, sep: false } : r,
 );
 const dmgOff = L.importLayoutString(forge({ v: 1, layout: dmgOffLayout }));
-ok(dmgOff.ok && !dmgOff.layout.widgetRows.find((r) => r.id === 'damage').on, 'ср. урон выключается (ПВ п.8а)');
+ok(
+  dmgOff.ok && !dmgOff.layout.widgetRows.find((r) => r.id === 'damage').on,
+  'ср. урон выключается (ПВ п.8а)',
+);
 
 // --- профили: сохранение, переключение, переименование, удаление ---
 let profiles = [];
@@ -141,8 +152,16 @@ ok(!L.addProfile(profiles, 'x'.repeat(33), {}, 'id2').ok, 'длинное имя
 r = L.addProfile(profiles, 'Сессия', L.presetById('session').layout, 'id2');
 ok(r.ok, 'второй профиль создан');
 profiles = r.profiles;
-eq(L.matchProfile(profiles, L.presetById('stream').layout), 'id1', 'активный профиль по совпадению');
-eq(L.matchProfile(profiles, L.presetById('compact').layout), null, 'чужая раскладка — нет активного');
+eq(
+  L.matchProfile(profiles, L.presetById('stream').layout),
+  'id1',
+  'активный профиль по совпадению',
+);
+eq(
+  L.matchProfile(profiles, L.presetById('compact').layout),
+  null,
+  'чужая раскладка — нет активного',
+);
 r = L.renameProfile(profiles, 'id2', 'Вечерняя сессия');
 ok(r.ok && r.profiles[1].name === 'Вечерняя сессия', 'переименование работает');
 profiles = r.profiles;
@@ -158,7 +177,11 @@ profiles = r.profiles;
 ok(!L.removeProfile(profiles, 'id1').ok, 'повторное удаление — честный отказ');
 // Мусор в store чинится, а не роняет: битые профили отбрасываются.
 eq(L.normalizeProfiles('мусор'), [], 'не-массив профилей — пусто');
-eq(L.normalizeProfiles([{ id: 'a', name: 'A', layout: {} }, { name: 'без id' }, null]).length, 1, 'битые профили отброшены');
+eq(
+  L.normalizeProfiles([{ id: 'a', name: 'A', layout: {} }, { name: 'без id' }, null]).length,
+  1,
+  'битые профили отброшены',
+);
 const many = Array.from({ length: 20 }, (_, i) => ({ id: 'p' + i, name: 'P' + i, layout: {} }));
 eq(L.normalizeProfiles(many).length, L.MAX_PROFILES, 'потолок профилей');
 
@@ -169,8 +192,15 @@ eq(
   'только встроенные OFL-шрифты',
 );
 eq(L.TEXT_SCALES, [0.9, 1, 1.1, 1.25], 'масштаб цифр — фиксированные шаги');
-eq(L.normalizeLayout({ widgetTextScale: 1.13 }, false).layout.widgetScale, 1.1, 'масштаб цифр сворачивается в масштаб плашки (ПВ п.7)');
-ok(!L.normalizeLayout({ widgetTextScale: 2 }, true).ok, 'строгий импорт: масштаб 200% цифр — отказ');
+eq(
+  L.normalizeLayout({ widgetTextScale: 1.13 }, false).layout.widgetScale,
+  1.1,
+  'масштаб цифр сворачивается в масштаб плашки (ПВ п.7)',
+);
+ok(
+  !L.normalizeLayout({ widgetTextScale: 2 }, true).ok,
+  'строгий импорт: масштаб 200% цифр — отказ',
+);
 
 // --- CountUp: финальное значение точное, промежуточные внутри отрезка ---
 eq(L.countUpText('61,95%', '62,04%', 1), '62,04%', 'финал — точная строка');
@@ -186,7 +216,10 @@ for (const t of [0.1, 0.3, 0.5, 0.7, 0.9]) {
   ok(midDown.value >= 61.95 && midDown.value <= 62.04, 'вниз — тоже внутри отрезка t=' + t);
 }
 ok(L.shouldCountUp({ enabled: true, fromText: '61,95%', toText: '62,04%' }), 'CountUp разрешён');
-ok(!L.shouldCountUp({ enabled: false, fromText: '61,95%', toText: '62,04%' }), 'выключатель работает');
+ok(
+  !L.shouldCountUp({ enabled: false, fromText: '61,95%', toText: '62,04%' }),
+  'выключатель работает',
+);
 ok(
   !L.shouldCountUp({ enabled: true, reducedMotion: true, fromText: '61,95%', toText: '62,04%' }),
   'reduced-motion отключает',
@@ -195,13 +228,25 @@ ok(
   !L.shouldCountUp({ enabled: true, settingsPreview: true, fromText: '61,95%', toText: '62,04%' }),
   'превью настроек не анимируется',
 );
-ok(!L.shouldCountUp({ enabled: true, fromText: '61,95%', toText: '61,95%' }), 'без изменения — нет анимации');
+ok(
+  !L.shouldCountUp({ enabled: true, fromText: '61,95%', toText: '61,95%' }),
+  'без изменения — нет анимации',
+);
 eq(L.formatCountValue(39071, 0, ''), '39 071', 'группировка тысяч пробелом');
 
 // --- skeleton: только честная загрузка, не пустая сессия ---
-ok(L.shouldShowSkeleton({ hasAccount: true, hasCareer: false, loading: true }), 'загрузка без карьеры — skeleton');
 ok(
-  L.shouldShowSkeleton({ hasAccount: true, hasCareer: false, loading: false, hasGoodData: false, hasError: false }),
+  L.shouldShowSkeleton({ hasAccount: true, hasCareer: false, loading: true }),
+  'загрузка без карьеры — skeleton',
+);
+ok(
+  L.shouldShowSkeleton({
+    hasAccount: true,
+    hasCareer: false,
+    loading: false,
+    hasGoodData: false,
+    hasError: false,
+  }),
   'первый запуск без данных и ошибки — skeleton',
 );
 ok(
@@ -212,7 +257,10 @@ ok(
   !L.shouldShowSkeleton({ hasAccount: true, hasCareer: false, loading: false, hasError: true }),
   'ошибка загрузки — не skeleton, а честное состояние',
 );
-ok(!L.shouldShowSkeleton({ hasAccount: false, hasCareer: false, loading: true }), 'нет аккаунта — не skeleton');
+ok(
+  !L.shouldShowSkeleton({ hasAccount: false, hasCareer: false, loading: true }),
+  'нет аккаунта — не skeleton',
+);
 
 // --- ПВИД2-229: боевые строки, честный strict, мусор не «стандарт» ---
 eq(L.ROW_IDS.length, 14, 'единый список строк — 14, с боевыми');

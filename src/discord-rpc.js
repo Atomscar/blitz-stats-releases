@@ -34,7 +34,25 @@ const DISCORD_SETUP = [
 
 function clampStr(s, n) {
   s = String(s == null ? '' : s);
-  return s.length > n ? s.slice(0, n) : s;
+  // ПЛОК1-230: обрезка по кодовым точкам (lone surrogate в Discord).
+  const points = [...s];
+  return points.length > n ? points.slice(0, n).join('') : s;
+}
+// AF05: bidi/zero-width/control/newline в нике/танке не уходят в Discord
+// (подделка ника, ломание presence), как cleanText в OBS.
+function cleanDiscordText(s) {
+  return String(s == null ? '' : s)
+    .replace(/[\u200b-\u200f\u202a-\u202e\u2060-\u2064\u2066-\u2069\ufeff\ud800-\udfff]/g, '')
+    .replace(/[\p{Cc}]+/gu, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+function pluralRu(n, one, few, many) {
+  const m10 = n % 10;
+  const m100 = n % 100;
+  if (m10 === 1 && m100 !== 11) return one;
+  if (m10 >= 2 && m10 <= 4 && (m100 < 12 || m100 > 14)) return few;
+  return many;
 }
 
 function finiteNonNeg(v) {
@@ -47,16 +65,25 @@ function buildActivity(state) {
   // ПДИС230: строгие числа — NaN/Infinity/отрицательные и wins>battles не
   // печатаются в Discord как «NaN% WR»/«300% WR»/«-50 ср. урона».
   const s = (state && state.session) || {};
-  const battlesRaw = finiteNonNeg(s.battles);
-  const battles = battlesRaw == null ? 0 : Math.floor(battlesRaw);
-  const winsRaw = finiteNonNeg(s.wins);
+  // AF04: абсурдные числа сессии (battles=1e15, avgDamage=1e15) — не
+  // факты для Discord; счётчики только целые и в разумных пределах.
+  const countCap = (v, cap) => {
+    const n = finiteNonNeg(v);
+    return n == null || !Number.isInteger(n) || n > cap ? null : n;
+  };
+  const battles = countCap(s.battles, 100000);
+  const winsRaw = countCap(s.wins, 100000);
   // wins>battles — невозможные данные: WR не выдумываем (не 100% и не 300%).
-  const wins = winsRaw == null || Math.floor(winsRaw) > battles ? null : Math.floor(winsRaw);
+  const wins = winsRaw == null || (battles != null && winsRaw > battles) ? null : winsRaw;
   let winrate = finiteNonNeg(s.winrate);
   if (winrate != null && winrate > 100) winrate = null;
-  if (winrate == null && battles > 0 && wins != null) winrate = (100 * wins) / battles;
-  const avgDamage = finiteNonNeg(s.avgDamage);
-  const tank = state && state.tankName ? String(state.tankName) : null;
+  // AF04: счётчики главнее присланного процента (0/10 + winrate=100
+  // раньше печатало «100% WR»).
+  if (battles != null && battles > 0 && wins != null) winrate = (100 * wins) / battles;
+  else if (battles === 0) winrate = null;
+  const avgRaw = finiteNonNeg(s.avgDamage);
+  const avgDamage = avgRaw == null || avgRaw > 30000 ? null : avgRaw;
+  const tank = state && state.tankName ? cleanDiscordText(state.tankName) || null : null;
   // inBattle=false честно не врёт «В бою»; undefined — прежний вызов из main
   // (танк текущей сессии), текст сохраняется.
   const details = tank
@@ -65,9 +92,20 @@ function buildActivity(state) {
       : 'В бою на ' + tank
     : 'World of Tanks Blitz';
   const bits = [];
-  if (winrate != null) bits.push('сессия ' + winrate.toFixed(0) + '% WR');
-  if (avgDamage != null) bits.push(Math.round(avgDamage) + ' ср. урона');
-  if (battles > 0) bits.push(battles + ' боёв');
+  if (winrate != null) {
+    // ПЛОК1-230: 99,6% — не «100% WR»: вблизи сотни показываем десятые.
+    const wrText =
+      winrate < 100 && Math.round(winrate) >= 100
+        ? winrate.toFixed(1).replace('.', ',')
+        : winrate.toFixed(0);
+    bits.push('сессия ' + wrText + '% WR');
+  }
+  if (avgDamage != null)
+    bits.push(
+      String(Math.round(avgDamage)).replace(/\B(?=(\d{3})+(?!\d))/g, '\u00a0') + ' ср. урона',
+    );
+  if (battles != null && battles > 0)
+    bits.push(battles + ' ' + pluralRu(battles, 'бой', 'боя', 'боёв'));
   let startTimestamp;
   const startedAt = state && state.startedAt;
   if (typeof startedAt === 'number' && Number.isFinite(startedAt) && startedAt > 0) {
@@ -77,14 +115,17 @@ function buildActivity(state) {
   } else if (typeof startedAt === 'string' && startedAt) {
     startTimestamp = Date.parse(startedAt) || undefined;
   }
+  // AF03: startTimestamp вне int32-секунд (2040+) библиотека бросает
+  // RangeError на каждый broadcast; будущее/абсурд клампим к «сейчас».
+  if (startTimestamp != null) {
+    startTimestamp = Math.max(0, Math.min(startTimestamp, Date.now(), 2147483647000));
+  }
+  const nickname = state && state.nickname ? cleanDiscordText(state.nickname) : '';
   return {
     details: clampStr(details, 128),
     state: clampStr(bits.length ? bits.join(' · ') : 'Blitz Stats', 128),
     largeImageKey: 'blitz_logo',
-    largeImageText: clampStr(
-      state && state.nickname ? 'Игрок ' + state.nickname : 'Blitz Stats',
-      128,
-    ),
+    largeImageText: clampStr(nickname ? 'Игрок ' + nickname : 'Blitz Stats', 128),
     smallImageKey: undefined,
     startTimestamp: startTimestamp,
     instance: false,
@@ -95,7 +136,9 @@ function buildActivity(state) {
 // мусор с переводами строк/мегабайты в login не уходит.
 function validClientId(v) {
   const id = String(v == null ? '' : v).trim();
-  return /^\d{1,32}$/.test(id) ? id : '';
+  // AF06: Discord snowflake — 17-20 цифр; '1'/'12345' раньше давали
+  // вечный retry login каждые 60 с.
+  return /^\d{17,20}$/.test(id) ? id : '';
 }
 
 // Фабрика: rpc — необязательный модуль discord-rpc (передаётся снаружи для тестов).
@@ -131,13 +174,16 @@ function createDiscordPresence(opts) {
   let generation = 0; // события старых клиентов игнорируются
   let lastActivity = null;
   let lastSentJson = null;
+  let activityInFlight = false; // AF01: не больше одного висящего setActivity
+  let activityTimer = null;
+  let queuedActivity = null;
 
   function loadLib() {
     if (rpcLib || rpcTried) return rpcLib;
     rpcTried = true;
     try {
       rpcLib = require('discord-rpc');
-    } catch (e) {
+    } catch (_e) {
       rpcLib = null;
       log('[discord] discord-rpc не установлен: npm install discord-rpc');
     }
@@ -148,8 +194,8 @@ function createDiscordPresence(opts) {
     if (retryTimer != null) {
       try {
         clearTimeoutFn(retryTimer);
-      } catch (e) {
-        /* ignore */
+      } catch (_e) {
+        log('[discord] ' + ((_e && _e.message) || _e));
       }
       retryTimer = null;
     }
@@ -167,17 +213,46 @@ function createDiscordPresence(opts) {
     if (retryTimer && typeof retryTimer.unref === 'function') retryTimer.unref();
   }
 
+  function destroyClient(c) {
+    if (!c) return;
+    try {
+      const d = c.destroy && c.destroy();
+      if (d && typeof d.catch === 'function') d.catch(() => {});
+    } catch (_err) {
+      log('[discord] ' + ((_err && _err.message) || _err));
+    }
+  }
   function dropClient(c) {
     if (client === c) client = null;
     ready = false;
     connecting = false;
     lastSentJson = null;
+    activityInFlight = false;
+    queuedActivity = null;
+    if (activityTimer != null) {
+      try {
+        clearTimeoutFn(activityTimer);
+      } catch (_e) {
+        log('[discord] ' + ((_e && _e.message) || _e));
+      }
+      activityTimer = null;
+    }
   }
 
   function onDisconnected(c, gen) {
     if (gen !== generation || client !== c) return;
     log('[discord] соединение закрыто, переподключение запланировано');
     dropClient(c);
+    destroyClient(c); // AF07: полуоткрытый сокет/слушатели не оставляем
+    scheduleRetry();
+  }
+  function onClientError(c, gen, e) {
+    log('[discord] ошибка: ' + (e && e.message));
+    if (gen !== generation || client !== c) return;
+    // AF02: 'error' без 'disconnected' (сломанный pipe) — соединение
+    // мертво: честный статус и reconnect, а не вечный connected=true.
+    dropClient(c);
+    destroyClient(c);
     scheduleRetry();
   }
 
@@ -254,7 +329,7 @@ function createDiscordPresence(opts) {
         onDisconnected(c, gen);
       });
       c.on('error', (e) => {
-        log('[discord] ошибка: ' + (e && e.message));
+        onClientError(c, gen, e);
       });
       await loginWithTimeout(c, clientId);
       // ПДИС230: disconnected во время login — resolve после него не врёт ok.
@@ -271,8 +346,8 @@ function createDiscordPresence(opts) {
           try {
             const d = c.destroy && c.destroy();
             if (d && typeof d.catch === 'function') d.catch(() => {});
-          } catch (err) {
-            /* ignore */
+          } catch (_err) {
+            log('[discord] ' + ((_err && _err.message) || _err));
           }
         }
         scheduleRetry();
@@ -329,31 +404,74 @@ function createDiscordPresence(opts) {
     const activity = buildActivity(state);
     const json = JSON.stringify(activity);
     if (json === lastSentJson) return { ok: true, deduped: true };
+    // AF01: предыдущий setActivity ещё не ответил — не плодим висящие
+    // запросы, последнюю активность отправим после ответа/watchdog.
+    if (activityInFlight) {
+      queuedActivity = state;
+      return { ok: true, queued: true };
+    }
     lastSentJson = json;
     const c = client;
     const gen = generation;
+    activityInFlight = true;
+    const settleActivity = () => {
+      if (activityTimer != null) {
+        try {
+          clearTimeoutFn(activityTimer);
+        } catch (_e) {
+          log('[discord] ' + ((_e && _e.message) || _e));
+        }
+        activityTimer = null;
+      }
+      activityInFlight = false;
+      if (queuedActivity && gen === generation && client === c && ready) {
+        const next = queuedActivity;
+        queuedActivity = null;
+        update(next);
+      } else {
+        queuedActivity = null;
+      }
+    };
+    // AF01 watchdog: зависший Discord (setActivity без ответа) —
+    // соединение мертво, reconnect свежим клиентом.
+    activityTimer = setTimeoutFn(() => {
+      activityTimer = null;
+      if (gen !== generation || client !== c) return;
+      log('[discord] setActivity timeout, переподключение');
+      dropClient(c);
+      destroyClient(c);
+      scheduleRetry();
+    }, loginTimeoutMs);
+    if (activityTimer && typeof activityTimer.unref === 'function') activityTimer.unref();
     try {
       const p = c.setActivity(activity);
-      if (p && typeof p.catch === 'function') {
-        p.catch((e) => {
-          // Discord закрылся раньше события disconnected: соединение
-          // мертво — честный статус и reconnect, без спама отклонений.
+      if (p && typeof p.then === 'function') {
+        p.then(settleActivity, (e) => {
           log('[discord] setActivity: ' + (e && e.message));
           if (gen === generation && client === c) {
             dropClient(c);
-            try {
-              const d = c.destroy && c.destroy();
-              if (d && typeof d.catch === 'function') d.catch(() => {});
-            } catch (err) {
-              /* ignore */
-            }
+            destroyClient(c);
             scheduleRetry();
           }
         });
+      } else {
+        settleActivity();
       }
       return { ok: true };
     } catch (e) {
-      lastSentJson = null;
+      // AF03: синхронный бросок библиотеки не повторяем на каждый
+      // broadcast с той же активностью: lastSentJson уже записан,
+      // повтор того же json дедуплицируется, другой — попробуем.
+      if (activityTimer != null) {
+        try {
+          clearTimeoutFn(activityTimer);
+        } catch (_err) {
+          log('[discord] ' + ((_err && _err.message) || _err));
+        }
+        activityTimer = null;
+      }
+      activityInFlight = false;
+      queuedActivity = null;
       return { ok: false, reason: 'set-failed', message: String((e && e.message) || e) };
     }
   }
@@ -369,6 +487,16 @@ function createDiscordPresence(opts) {
     client = null;
     ready = false;
     connecting = false;
+    activityInFlight = false;
+    queuedActivity = null;
+    if (activityTimer != null) {
+      try {
+        clearTimeoutFn(activityTimer);
+      } catch (_e) {
+        log('[discord] ' + ((_e && _e.message) || _e));
+      }
+      activityTimer = null;
+    }
     if (!c) return { ok: true, already: true };
     try {
       // ПДИС230: дожидаемся clearActivity перед destroy (иначе presence

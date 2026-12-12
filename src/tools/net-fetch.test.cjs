@@ -168,11 +168,17 @@ test('postForm: норма, обрыв посреди тела, drip', async () 
     });
   });
   try {
-    assert.equal(await postForm(srv.base + '/ok', { a: '1', b: 'два' }, 2000), 'echo:a=1&b=%D0%B4%D0%B2%D0%B0');
+    assert.equal(
+      await postForm(srv.base + '/ok', { a: '1', b: 'два' }, 2000),
+      'echo:a=1&b=%D0%B4%D0%B2%D0%B0',
+    );
     const r1 = await timed(postForm(srv.base + '/abort', { a: '1' }, 5000));
     assert.ok(r1.error && r1.ms < 4000, 'postForm abort: reject быстро (' + r1.ms + ' мс)');
     const r2 = await timed(postForm(srv.base + '/drip', { a: '1' }, 500));
-    assert.ok(r2.error && r2.error.message === 'timeout' && r2.ms < 4000, 'postForm drip: дедлайн (' + r2.ms + ' мс)');
+    assert.ok(
+      r2.error && r2.error.message === 'timeout' && r2.ms < 4000,
+      'postForm drip: дедлайн (' + r2.ms + ' мс)',
+    );
   } finally {
     await srv.close();
   }
@@ -206,7 +212,10 @@ test('после обрыва флаг сбрасывается, ошибка ч
       return { ok: true, body };
     } catch (e) {
       // Как recordApiError: ошибка пишется в состояние и видна в UI.
-      state.lastError = { message: e.message, retryable: /socket hang up|timeout/i.test(e.message) };
+      state.lastError = {
+        message: e.message,
+        retryable: /socket hang up|timeout/i.test(e.message),
+      };
       return { ok: false, reason: 'api-error', message: 'Не удалось обновить: ' + e.message };
     } finally {
       state.inFlight = false;
@@ -216,7 +225,10 @@ test('после обрыва флаг сбрасывается, ошибка ч
     const r1 = await refreshCycle();
     assert.equal(r1.ok, false);
     assert.equal(state.inFlight, false, 'apiInFlight сброшен после обрыва');
-    assert.ok(state.lastError && state.lastError.retryable, 'честная retryable-ошибка для UI: ' + JSON.stringify(state.lastError));
+    assert.ok(
+      state.lastError && state.lastError.retryable,
+      'честная retryable-ошибка для UI: ' + JSON.stringify(state.lastError),
+    );
     mode = 'ok'; // сеть вернулась — автообновление продолжает работать
     const r2 = await refreshCycle();
     assert.equal(r2.ok, true, 'следующий цикл автообновления не мёртв');
@@ -227,13 +239,24 @@ test('после обрыва флаг сбрасывается, ошибка ч
   }
   // Статическая привязка к реальному main.js этого дерева.
   const main = fs.readFileSync(path.join(__dirname, '..', 'main.js'), 'utf8');
-  assert.match(main, /finally \{ apiInFlight = false; \}/, 'refreshStats finally сбрасывает apiInFlight');
-  assert.match(main, /recordApiError\('account\/info', null, e\)/, 'ошибка пишется через recordApiError (UI)');
+  assert.match(
+    main,
+    /finally \{ apiInFlight = false; \}/,
+    'refreshStats finally сбрасывает apiInFlight',
+  );
+  assert.match(
+    main,
+    /recordApiError\('account\/info', null, e\)/,
+    'ошибка пишется через recordApiError (UI)',
+  );
   assert.match(main, /scheduleStatsRetry\(\)/, 'retry планируется');
   assert.match(main, /require\('\.\/net-fetch\.js'\)/, 'main требует net-fetch');
   const pkg = JSON.parse(fs.readFileSync(path.join(__dirname, '..', 'package.json'), 'utf8'));
   assert.ok(pkg.build.files.includes('net-fetch.js'), 'net-fetch.js в build.files (урок 2.2.6)');
-  assert.ok(pkg.build.files.includes('atomic-write.js'), 'atomic-write.js в build.files (урок 2.2.6)');
+  assert.ok(
+    pkg.build.files.includes('atomic-write.js'),
+    'atomic-write.js в build.files (урок 2.2.6)',
+  );
 });
 
 // ---------- ПНЕТ (2.2.8): остаточные дыры анализа 09:26 CET ----------
@@ -246,12 +269,33 @@ const netFetchModule = require('../net-fetch.js');
 
 test('ПНЕТ редиректы: cross-origin отклонён, чужой сервер не тронут, same-origin абсолютный жив', async () => {
   let otherHits = 0;
-  const other = await startServer((req, res) => { otherHits++; res.end('{"from":"other"}'); });
+  const other = await startServer((req, res) => {
+    otherHits++;
+    res.end('{"from":"other"}');
+  });
   const srv = await startServer((req, res) => {
-    if (req.url.startsWith('/cross')) { res.writeHead(302, { location: other.base + '/steal?application_id=FAKEKEY123' }); res.end(); return; }
-    if (req.url === '/same-abs') { res.writeHead(302, { location: srv.base + '/ok' }); res.end(); return; }
-    if (req.url === '/ftp') { res.writeHead(302, { location: 'ftp://127.0.0.1/file?application_id=FAKEKEY123' }); res.end(); return; }
-    if (req.url === '/creds') { res.writeHead(302, { location: 'http://user:FAKEKEY123@127.0.0.1:' + new URL(srv.base).port + '/ok' }); res.end(); return; }
+    if (req.url.startsWith('/cross')) {
+      res.writeHead(302, { location: other.base + '/steal?application_id=FAKEKEY123' });
+      res.end();
+      return;
+    }
+    if (req.url === '/same-abs') {
+      res.writeHead(302, { location: srv.base + '/ok' });
+      res.end();
+      return;
+    }
+    if (req.url === '/ftp') {
+      res.writeHead(302, { location: 'ftp://127.0.0.1/file?application_id=FAKEKEY123' });
+      res.end();
+      return;
+    }
+    if (req.url === '/creds') {
+      res.writeHead(302, {
+        location: 'http://user:FAKEKEY123@127.0.0.1:' + new URL(srv.base).port + '/ok',
+      });
+      res.end();
+      return;
+    }
     res.end('{"status":"ok"}');
   });
   try {
@@ -266,7 +310,10 @@ test('ПНЕТ редиректы: cross-origin отклонён, чужой с�
     const r3 = await timed(fetchJson(srv.base + '/creds', 3000));
     assert.match(r3.error.message, /redirect refused: url credentials/);
     assert.ok(!/FAKEKEY123/.test(r3.error.message));
-  } finally { await srv.close(); await other.close(); }
+  } finally {
+    await srv.close();
+    await other.close();
+  }
 });
 
 test('ПНЕТ редиректы: downgrade https→http отклонён (фейковый https), лимит 5 хопов честный', async () => {
@@ -281,19 +328,32 @@ test('ПНЕТ редиректы: downgrade https→http отклонён (фе
   req.destroy = () => {};
   const nf = netFetchModule.createNetFetch({
     userAgent: 'test',
-    https: { get: (url, opts, cb) => { process.nextTick(() => cb(res)); return req; } },
+    https: {
+      get: (url, opts, cb) => {
+        process.nextTick(() => cb(res));
+        return req;
+      },
+    },
   });
-  const r = await timed(nf.fetchJson('https://api.example.test/wotb/?application_id=FAKEKEY123', 3000));
+  const r = await timed(
+    nf.fetchJson('https://api.example.test/wotb/?application_id=FAKEKEY123', 3000),
+  );
   assert.match(r.error.message, /redirect refused: https downgrade/);
   assert.ok(!/FAKEKEY123/.test(r.error.message));
 
   let hits = 0;
-  const srv = await startServer((req2, res2) => { hits++; res2.writeHead(302, { location: '/loop' }); res2.end(); });
+  const srv = await startServer((req2, res2) => {
+    hits++;
+    res2.writeHead(302, { location: '/loop' });
+    res2.end();
+  });
   try {
     const r2 = await timed(fetchJson(srv.base + '/loop', 5000));
     assert.match(r2.error.message, /too many redirects \(>5\)/);
     assert.equal(hits, 6, 'первый запрос + 5 хопов, дальше стоп: hits=' + hits);
-  } finally { await srv.close(); }
+  } finally {
+    await srv.close();
+  }
 });
 
 test('ПНЕТ Retry-After: потолок 5 мин, секунды и HTTP-дата, мусор — null', async () => {
@@ -305,7 +365,11 @@ test('ПНЕТ Retry-After: потолок 5 мин, секунды и HTTP-да
   assert.equal(parse('999999999999999999999999'), 300000, 'астрономическое значение — потолок');
   const now = Date.parse('Wed, 01 Jan 2025 00:00:00 GMT');
   assert.equal(parse('Wed, 01 Jan 2025 00:02:00 GMT', now), 120000, 'HTTP-дата в будущем');
-  assert.equal(parse('Tue, 31 Dec 2024 23:00:00 GMT', now), 0, 'HTTP-дата в прошлом — повтор сразу');
+  assert.equal(
+    parse('Tue, 31 Dec 2024 23:00:00 GMT', now),
+    1000,
+    'HTTP-дата в прошлом — пол 1 с, не мгновенный retry в лимит',
+  );
   assert.equal(parse('Wed, 01 Jan 2035 00:00:00 GMT', now), 300000, 'дата через 10 лет — потолок');
   assert.equal(parse('soon'), null);
   assert.equal(parse('-5'), null);
@@ -319,8 +383,13 @@ test('ПНЕТ Retry-After: потолок 5 мин, секунды и HTTP-да
   try {
     const r = await timed(fetchJson(srv.base + '/', 3000));
     assert.equal(r.error.statusCode, 429);
-    assert.ok(r.error.retryAfterMs > 110000 && r.error.retryAfterMs <= 120000, 'дата учтена: ' + r.error.retryAfterMs);
-  } finally { await srv.close(); }
+    assert.ok(
+      r.error.retryAfterMs > 110000 && r.error.retryAfterMs <= 120000,
+      'дата учтена: ' + r.error.retryAfterMs,
+    );
+  } finally {
+    await srv.close();
+  }
 });
 
 test('ПНЕТ gzip/deflate/br распаковываются, битое тело и чужая кодировка — честная ошибка', async () => {
@@ -328,13 +397,42 @@ test('ПНЕТ gzip/deflate/br распаковываются, битое тел
   let seenAccept = null;
   const srv = await startServer((req, res) => {
     seenAccept = req.headers['accept-encoding'];
-    if (req.url === '/gzip') { res.writeHead(200, { 'content-encoding': 'gzip' }); res.end(zlib.gzipSync(payload)); return; }
-    if (req.url === '/deflate') { res.writeHead(200, { 'content-encoding': 'deflate' }); res.end(zlib.deflateSync(payload)); return; }
-    if (req.url === '/br') { res.writeHead(200, { 'content-encoding': 'br' }); res.end(zlib.brotliCompressSync(payload)); return; }
-    if (req.url === '/double') { res.writeHead(200, { 'content-encoding': 'gzip, gzip' }); res.end(zlib.gzipSync(zlib.gzipSync(payload))); return; }
-    if (req.url === '/bad-gzip') { res.writeHead(200, { 'content-encoding': 'gzip' }); res.end(Buffer.from('not a gzip body at all')); return; }
-    if (req.url === '/trunc-gzip') { const gz = zlib.gzipSync(payload); res.writeHead(200, { 'content-encoding': 'gzip' }); res.end(gz.subarray(0, Math.floor(gz.length / 2))); return; }
-    if (req.url === '/zstd') { res.writeHead(200, { 'content-encoding': 'zstd' }); res.end(payload); return; }
+    if (req.url === '/gzip') {
+      res.writeHead(200, { 'content-encoding': 'gzip' });
+      res.end(zlib.gzipSync(payload));
+      return;
+    }
+    if (req.url === '/deflate') {
+      res.writeHead(200, { 'content-encoding': 'deflate' });
+      res.end(zlib.deflateSync(payload));
+      return;
+    }
+    if (req.url === '/br') {
+      res.writeHead(200, { 'content-encoding': 'br' });
+      res.end(zlib.brotliCompressSync(payload));
+      return;
+    }
+    if (req.url === '/double') {
+      res.writeHead(200, { 'content-encoding': 'gzip, gzip' });
+      res.end(zlib.gzipSync(zlib.gzipSync(payload)));
+      return;
+    }
+    if (req.url === '/bad-gzip') {
+      res.writeHead(200, { 'content-encoding': 'gzip' });
+      res.end(Buffer.from('not a gzip body at all'));
+      return;
+    }
+    if (req.url === '/trunc-gzip') {
+      const gz = zlib.gzipSync(payload);
+      res.writeHead(200, { 'content-encoding': 'gzip' });
+      res.end(gz.subarray(0, Math.floor(gz.length / 2)));
+      return;
+    }
+    if (req.url === '/zstd') {
+      res.writeHead(200, { 'content-encoding': 'zstd' });
+      res.end(payload);
+      return;
+    }
     res.end(payload);
   });
   try {
@@ -348,15 +446,27 @@ test('ПНЕТ gzip/deflate/br распаковываются, битое тел
     assert.ok(r2.error, 'обрезанный gzip — ошибка, не частичный JSON');
     const r3 = await timed(fetchJson(srv.base + '/zstd', 3000));
     assert.match(r3.error.message, /unsupported content-encoding/);
-  } finally { await srv.close(); }
+  } finally {
+    await srv.close();
+  }
 });
 
 test('ПНЕТ лимит тела в байтах распакованного: ровно лимит жив, +1 байт и zip-бомба отрезаны', async () => {
   const bomb = zlib.gzipSync(Buffer.alloc(6 * 1024 * 1024, 0)); // сжато ~6 КБ, распаковано 6 МБ > 5 МБ
   const srv = await startServer((req, res) => {
-    if (req.url === '/exact') { res.end('я'.repeat(2621440)); return; } // 5 242 880 байт ровно
-    if (req.url === '/over') { res.end('я'.repeat(2621441)); return; } // +2 байта
-    if (req.url === '/bomb') { res.writeHead(200, { 'content-encoding': 'gzip' }); res.end(bomb); return; }
+    if (req.url === '/exact') {
+      res.end('я'.repeat(2621440));
+      return;
+    } // 5 242 880 байт ровно
+    if (req.url === '/over') {
+      res.end('я'.repeat(2621441));
+      return;
+    } // +2 байта
+    if (req.url === '/bomb') {
+      res.writeHead(200, { 'content-encoding': 'gzip' });
+      res.end(bomb);
+      return;
+    }
     if (req.url === '/endless') {
       const chunk = Buffer.alloc(1024 * 1024, 120);
       const iv = setInterval(() => res.write(chunk), 30);
@@ -374,8 +484,13 @@ test('ПНЕТ лимит тела в байтах распакованного:
     assert.match(r2.error.message, /too large/, 'zip-бомба отрезана по распакованному размеру');
     const r3 = await timed(fetchJson(srv.base + '/endless', 10000));
     assert.match(r3.error.message, /too large/);
-    assert.ok(r3.ms < 3000, 'бесконечный поток оборван на лимите, не по дедлайну: ' + r3.ms + ' мс');
-  } finally { await srv.close(); }
+    assert.ok(
+      r3.ms < 3000,
+      'бесконечный поток оборван на лимите, не по дедлайну: ' + r3.ms + ' мс',
+    );
+  } finally {
+    await srv.close();
+  }
 });
 
 test('ПНЕТ postForm: гейт, undefined/null пропущены, пустой токен и объект отклонены до запроса', async () => {
@@ -385,34 +500,69 @@ test('ПНЕТ postForm: гейт, undefined/null пропущены, пусто
   let postBody = null;
   const nf = netFetchModule.createNetFetch({
     userAgent: 'test',
-    rateGate: async (url, deadlineAt) => { gateCalls++; gateDeadline = deadlineAt; },
+    rateGate: async (url, deadlineAt) => {
+      gateCalls++;
+      gateDeadline = deadlineAt;
+    },
     isRateLimited: () => true,
   });
   const srv = await startServer((req, res) => {
     hits++;
     let s = '';
-    req.on('data', (ch) => { s += ch; });
-    req.on('end', () => { postBody = s; res.end('{"status":"ok"}'); });
+    req.on('data', (ch) => {
+      s += ch;
+    });
+    req.on('end', () => {
+      postBody = s;
+      res.end('{"status":"ok"}');
+    });
   });
   try {
     const before = Date.now();
-    const body = await nf.postForm(srv.base + '/wot/auth/prolongate/', {
-      application_id: 'FAKE', access_token: 'tok en', expires_at: 123, skip_me: undefined, also_skip: null, note: 'два слова',
-    }, 3000);
+    const body = await nf.postForm(
+      srv.base + '/wot/auth/prolongate/',
+      {
+        application_id: 'FAKE',
+        access_token: 'tok en',
+        expires_at: 123,
+        skip_me: undefined,
+        also_skip: null,
+        note: 'два слова',
+      },
+      3000,
+    );
     assert.equal(body, '{"status":"ok"}');
     assert.equal(gateCalls, 1, 'postForm через rateGate');
-    assert.ok(gateDeadline > before && gateDeadline <= before + 3000, 'гейту передан дедлайн внутри timeoutMs');
+    assert.ok(
+      gateDeadline > before && gateDeadline <= before + 3000,
+      'гейту передан дедлайн внутри timeoutMs',
+    );
     assert.ok(!/undefined|null/.test(postBody), 'undefined/null не отправлены: ' + postBody);
     assert.match(postBody, /access_token=tok\+en/, 'пробел закодирован формой');
     assert.match(postBody, /expires_at=123/);
-    assert.match(postBody, /note=%D0%B4%D0%B2%D0%B0\+%D1%81%D0%BB%D0%BE%D0%B2%D0%B0/, 'кириллица закодирована');
+    assert.match(
+      postBody,
+      /note=%D0%B4%D0%B2%D0%B0\+%D1%81%D0%BB%D0%BE%D0%B2%D0%B0/,
+      'кириллица закодирована',
+    );
     const hitsBefore = hits;
-    await assert.rejects(() => nf.postForm(srv.base + '/', { application_id: 'FAKE', access_token: '' }, 3000), /access_token.*empty/);
-    await assert.rejects(() => nf.postForm(srv.base + '/', { application_id: '', access_token: 'x' }, 3000), /application_id.*empty/);
-    await assert.rejects(() => nf.postForm(srv.base + '/', { application_id: { nested: 1 } }, 3000), /must be a string/);
+    await assert.rejects(
+      () => nf.postForm(srv.base + '/', { application_id: 'FAKE', access_token: '' }, 3000),
+      /access_token.*empty/,
+    );
+    await assert.rejects(
+      () => nf.postForm(srv.base + '/', { application_id: '', access_token: 'x' }, 3000),
+      /application_id.*empty/,
+    );
+    await assert.rejects(
+      () => nf.postForm(srv.base + '/', { application_id: { nested: 1 } }, 3000),
+      /must be a string/,
+    );
     await assert.rejects(() => nf.postForm(srv.base + '/', null, 3000), /params must be an object/);
     assert.equal(hits, hitsBefore, 'отклонённые формы до сервера не дошли');
-  } finally { await srv.close(); }
+  } finally {
+    await srv.close();
+  }
 });
 
 test('ПНЕТ ошибки без утечек: битый URL, чужая схема, credentials, плохой Location', async () => {
@@ -434,19 +584,26 @@ test('ПНЕТ ошибки без утечек: битый URL, чужая сх
       assert.ok(!/FAKEKEY123/.test(r.error.message), 'секрет не в ошибке: ' + r.error.message);
       assert.ok(!/location:|passwd/.test(r.error.message), 'внутренностей нет: ' + r.error.message);
     }
-  } finally { await srv.close(); }
+  } finally {
+    await srv.close();
+  }
 });
 
 test('ПНЕТ timeoutMs — общий бюджет: медленный гейт не растягивает fetchJson и postForm', async () => {
   let gateDeadline = 0;
   const nf = netFetchModule.createNetFetch({
     userAgent: 'test',
-    rateGate: (url, deadlineAt) => { gateDeadline = deadlineAt; return new Promise((r) => setTimeout(r, 1500)); },
+    rateGate: (url, deadlineAt) => {
+      gateDeadline = deadlineAt;
+      return new Promise((r) => setTimeout(r, 1500));
+    },
     isRateLimited: () => true,
   });
   const srv = await startServer((req, res) => {
-    let s = '';
-    req.on('data', (ch) => { s += ch; });
+    let _s = '';
+    req.on('data', (ch) => {
+      _s += ch;
+    });
     req.on('end', () => res.end('{"status":"ok"}'));
     if (req.method === 'GET') res.end('{"status":"ok"}');
   });
@@ -457,13 +614,20 @@ test('ПНЕТ timeoutMs — общий бюджет: медленный гей�
     assert.ok(ms < 3000, 'fetchJson уложился в бюджет при гейте 1500 мс: ' + ms + ' мс');
     assert.ok(gateDeadline <= t0 + 300, 'дедлайн гейта внутри timeoutMs');
     const t1 = Date.now();
-    assert.equal(await nf.postForm(srv.base + '/', { application_id: 'FAKE' }, 300), '{"status":"ok"}');
+    assert.equal(
+      await nf.postForm(srv.base + '/', { application_id: 'FAKE' }, 300),
+      '{"status":"ok"}',
+    );
     assert.ok(Date.now() - t1 < 3000, 'postForm уложился в бюджет');
-  } finally { await srv.close(); }
+  } finally {
+    await srv.close();
+  }
   // Ошибка гейта не глотается.
   const nfBad = netFetchModule.createNetFetch({
     userAgent: 'test',
-    rateGate: async () => { throw new Error('gate exploded'); },
+    rateGate: async () => {
+      throw new Error('gate exploded');
+    },
     isRateLimited: () => true,
   });
   await assert.rejects(() => nfBad.fetchJson('http://127.0.0.1:1/', 3000), /gate exploded/);
@@ -471,10 +635,30 @@ test('ПНЕТ timeoutMs — общий бюджет: медленный гей�
 
 test('ПНЕТ вызывающие в main.js: auth-хост в гейте, дедлайн гейта, общий потолок Retry-After', () => {
   const main = fs.readFileSync(path.join(__dirname, '..', 'main.js'), 'utf8');
-  assert.match(main, /\(wotblitz\|worldoftanks\)/, 'isWgUrl покрывает api.worldoftanks.* (auth prolongate/logout)');
-  assert.match(main, /new URL\(String\(url\)\)\.hostname/, 'isWgUrl по hostname, не подстрокой в пути');
+  assert.match(
+    main,
+    /\(wotblitz\|worldoftanks\)/,
+    'isWgUrl покрывает api.worldoftanks.* (auth prolongate/logout)',
+  );
+  assert.match(
+    main,
+    /new URL\(String\(url\)\)\.hostname/,
+    'isWgUrl по hostname, не подстрокой в пути',
+  );
   assert.match(main, /wgRateGate\(gateDeadlineAt\)/, 'дедлайн гейта проброшен в wgRateGate');
-  assert.match(main, /Date\.now\(\) >= gateDeadlineAt\) return false/, 'просроченный гейт не тратит слот');
-  assert.match(main, /NetFetch\.parseRetryAfterMs\(ra\)/, 'приёмник отчётов — общий parseRetryAfterMs с потолком');
-  assert.match(main, /Math\.min\(\(store\.lastApiError && store\.lastApiError\.retryAfterMs\)[^)]*NetFetch\.RETRY_AFTER_CAP_MS\)/, 'scheduleStatsRetry режет и старое сохранённое значение');
+  assert.match(
+    main,
+    /Date\.now\(\) >= gateDeadlineAt\) return false/,
+    'просроченный гейт не тратит слот',
+  );
+  assert.match(
+    main,
+    /NetFetch\.parseRetryAfterMs\(ra\)/,
+    'приёмник отчётов — общий parseRetryAfterMs с потолком',
+  );
+  assert.match(
+    main,
+    /Math\.min\(\(store\.lastApiError && store\.lastApiError\.retryAfterMs\)[^)]*NetFetch\.RETRY_AFTER_CAP_MS\)/,
+    'scheduleStatsRetry режет и старое сохранённое значение',
+  );
 });

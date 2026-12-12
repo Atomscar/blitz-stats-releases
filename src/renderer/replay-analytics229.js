@@ -605,10 +605,52 @@
       })),
     };
   }
+  // ПСКАЛ3-230: аналитика ленты кэшируется по идентичности ленты +
+  // сигнатуре (длина/суммы/крайние бои) и опциям: getState считает её
+  // каждый broadcast, лента меняется только при импорте. now
+  // округляется до минуты (периоды/тильт не зависят от секунд).
+  const analyticsCache = typeof WeakMap === 'function' ? new WeakMap() : null;
+  function feedSig(feed) {
+    let sumDamage = 0;
+    let sumTs = 0;
+    for (const r of feed) {
+      if (r && typeof r === 'object') {
+        sumDamage += Number(r.damage) || 0;
+        sumTs += Number(r.ts) || 0;
+      }
+    }
+    const first = feed[0] || {};
+    const last = feed[feed.length - 1] || {};
+    return [feed.length, sumDamage, sumTs, first.arenaId || '', last.arenaId || ''].join('|');
+  }
   function analytics(feed, opts) {
     const o = opts || {};
+    let cacheKey = null;
+    if (analyticsCache && Array.isArray(feed) && feed.length) {
+      cacheKey =
+        feedSig(feed) +
+        '|' +
+        (o.query || '') +
+        '|' +
+        (o.career ? [o.career.regularBattles, o.career.wins, o.career.damageDealt].join(',') : '') +
+        '|' +
+        (o.typeByTank
+          ? Object.entries(o.typeByTank).reduce(
+              (s, e) =>
+                s +
+                String(e[0]).length +
+                String(e[1]).length * 31 +
+                (String(e[1]).charCodeAt(0) || 0),
+              0,
+            )
+          : 0) +
+        '|' +
+        Math.floor((o.now || Date.now()) / 60000);
+      const hit = analyticsCache.get(feed);
+      if (hit && hit.key === cacheKey) return hit.result;
+    }
     const rows = sorted(feed, true);
-    return {
+    const result = {
       total: rows.length,
       summary: aggregate(rows),
       history: searchHistory(rows, o.query || '', { limit: 50 }),
@@ -618,6 +660,8 @@
       styleTilt: styleTilt(rows, o.now),
       latestCard: rows.length ? battleCard(rows[0], rows) : null,
     };
+    if (cacheKey) analyticsCache.set(feed, { key: cacheKey, result: result });
+    return result;
   }
   return {
     aggregate,
