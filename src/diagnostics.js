@@ -10,7 +10,8 @@
 // правила, что redactSecrets в main.js, плюс UUID и ключи лицензии.
 
 const crypto = require('node:crypto');
-const AtomicWrite = require('./atomic-write.js'); // 2.2.7 (пакет 5а): очередь отчётов пишется атомарно
+const AtomicWrite = require('./atomic-write.js');
+const Pr228 = require('./pr228.js'); // ПР 2.2.8: health приёмника, снимки, ожидание игры // 2.2.7 (пакет 5а): очередь отчётов пишется атомарно
 
 const ERROR_REPORT_URL_PLACEHOLDER = '__ERROR_REPORT_URL__';
 const MAX_QUEUE = 20; // максимум отчётов в локальной очереди
@@ -51,6 +52,7 @@ const CHECK_DEFS = [
   { id: 'layout', title: 'Раскладка интерфейса' },
   { id: 'data', title: 'Правильность цифр' },
   { id: 'anomalies', title: 'Аномалии в статистике' },
+  { id: 'wg-fields', title: 'Поля ответов игрового API' },
 ];
 
 // ---------- Чистка секретов ----------
@@ -58,30 +60,66 @@ const CHECK_DEFS = [
 //   - UUID (сырые machine id / SMBIOS UUID) — скрыты;
 //   - ключи лицензии XXXX-XXXX-XXXX-XXXX и BS-… — скрыты;
 //   - буквальные значения живых секретов из liveSecrets — скрыты.
-const SECRET_VALUE_RE =
-  /(application_id|apiKey|api_key|access_token|aiKey|geminiKey|licenseKey)\s*[:=]\s*['"]?[^\s'"&,;]+/gi;
+// Имя секрета — подстрокой (паттерн Sentry): auth/token/secret/password/
+// cookie/session/jwt/credential/api-key в любом составном имени, включая
+// JSON-форму "имя": "значение" и заголовки x-*-api-key.
+const SECRET_NAME_SRC =
+  '[A-Za-z0-9_-]*(?:api[-_]?key|access[-_]?token|auth[-_]?token|token|secret|password|passwd|cookie|session|jwt|credential|private[-_]?key)[A-Za-z0-9_-]*' +
+  '|application_id|apiKey|aiKey|geminiKey|licenseKey|analyticsKey|discordClientId';
+const SECRET_VALUE_RE = new RegExp(
+  '["\']?(' + SECRET_NAME_SRC + ')["\']?\\s*[:=]\\s*("[^"]*"|\'[^\']*\'|[^\\s"\',;&]+)',
+  'gi',
+);
+const SECRET_ENCODED_RE = /(token|secret|password|api[-_]?key|access[-_]?token)%3D[^\s&]+/gi;
+const HEADER_SECRET_RE = /\b(cookie|authorization|set-cookie)\s*[:=]\s*[^\r\n]+/gi;
 const HEX32_RE = /[0-9a-f]{32}/gi;
 const UUID_RE = /[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/gi;
 const BEARER_RE = /(Bearer\s+)[^\s]+/gi;
 const EMAIL_RE = /[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}/g;
 const LICENSE_KEY_RE = /\b[A-Z0-9]{4}-[A-Z0-9]{4}-[A-Z0-9]{4}-[A-Z0-9]{4}\b/g;
 const BS_KEY_RE = /\bBS-[A-Za-z0-9-]{8,}\b/g;
-const WIN_USER_RE = /([\\/]Users[\\/])[^\\/:\s"']+/g;
-const HOME_USER_RE = /(\/home\/)[^/\s"':]+/g;
+// Голые ключи без подписи (класс форматов gitleaks, свой код): старый/
+// ротированный ключ, токен из стектрейса, webhook с токеном в пути.
+const BARE_SECRET_RES = [
+  /AIza[0-9A-Za-z_-]{30,}/g,
+  /\bsk-(?:or-v1-)?[A-Za-z0-9_-]{16,}/g,
+  /\beyJ[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+/g,
+  /\bghp_[A-Za-z0-9]{20,}/g,
+  /\bgithub_pat_[A-Za-z0-9_]{20,}/g,
+  /https:\/\/discord(?:app)?\.com\/api\/webhooks\/\d+\/[A-Za-z0-9_-]+/g,
+  /\b(?:[0-9A-Fa-f]{2}[:-]){5}[0-9A-Fa-f]{2}\b/g, // MAC — класс сырых серийников
+];
+// Имя пользователя — весь сегмент пути, включая пробелы внутри.
+const WIN_USER_RE = /([\\/]Users[\\/])[^\\/\r\n"']+/g;
+const HOME_USER_RE = /(\/home\/)[^/\r\n"':]+/g;
+const SECRET_KEY_NAME_RE = new RegExp('^(?:' + SECRET_NAME_SRC + ')$', 'i');
 
 function scrubText(text, liveSecrets) {
   let out = String(text == null ? '' : text);
   try {
     const live = Array.isArray(liveSecrets) ? liveSecrets : [];
     for (const v of live) {
-      const s = String(v || '');
-      if (s && s.length >= 8) out = out.split(s).join('[скрыто: ключ]');
+      const sec = String(v || '');
+      if (sec && sec.length >= 8) {
+        out = out.split(sec).join('[скрыто: ключ]');
+        // Percent-encoded форма того же секрета в URL/логе.
+        try {
+          const enc = encodeURIComponent(sec);
+          if (enc !== sec) out = out.split(enc).join('[скрыто: ключ]');
+        } catch (e) {
+          /* не критично */
+        }
+      }
     }
   } catch (e) {
     /* чистка не должна ронять запись */
   }
+  out = out.replace(HEADER_SECRET_RE, '$1: [скрыто]');
   out = out.replace(SECRET_VALUE_RE, '$1=[скрыто]');
+  out = out.replace(SECRET_ENCODED_RE, '$1%3D[скрыто]');
   out = out.replace(BEARER_RE, '$1[скрыто]');
+  out = out.replace(/(Basic\s+)[A-Za-z0-9+/=]+/g, '$1[скрыто]');
+  for (const re of BARE_SECRET_RES) out = out.replace(re, '[скрыто: ключ]');
   out = out.replace(LICENSE_KEY_RE, '[скрыто: ключ лицензии]');
   out = out.replace(BS_KEY_RE, '[скрыто: ключ лицензии]');
   out = out.replace(UUID_RE, '[скрыто: id устройства]');
@@ -90,6 +128,25 @@ function scrubText(text, liveSecrets) {
   out = out.replace(WIN_USER_RE, '$1[пользователь]');
   out = out.replace(HOME_USER_RE, '$1[пользователь]');
   return out;
+}
+
+// Структурная чистка объекта (masteryDiag и т.п.): секретные ключи
+// вырезаются по имени на любой глубине, строки — scrubText. Regex по
+// JSON-строке вложенный access_token не ловил.
+function scrubObject(value, liveSecrets, depth) {
+  const d = depth || 0;
+  if (d > 8) return '[скрыто: глубина]';
+  if (typeof value === 'string') return scrubText(value, liveSecrets);
+  if (Array.isArray(value))
+    return value.slice(0, 200).map((v) => scrubObject(v, liveSecrets, d + 1));
+  if (value && typeof value === 'object') {
+    const out = {};
+    for (const [k, v] of Object.entries(value)) {
+      out[k] = SECRET_KEY_NAME_RE.test(k) ? '[скрыто]' : scrubObject(v, liveSecrets, d + 1);
+    }
+    return out;
+  }
+  return value;
 }
 
 function sha256Hex(str) {
@@ -113,6 +170,10 @@ function normalizeErrorMessage(message, liveSecrets) {
   let out = scrubText(String(message == null ? '' : message).slice(0, 4000), liveSecrets);
   // Суффикс счётчика повторов из buildReport — не часть сути ошибки:
   // иначе очередь не узнала бы дубль отчёта со счётчиком.
+  // ПА 2.2.8: суффикс сигнатуры/класса из buildReport — не часть сути
+  // ошибки, иначе отпечаток зависел бы от версии и экрана. Он последний
+  // в message, поэтому снимается первым, счётчик повторов — вторым.
+  out = out.replace(/\s*\[сигнатура: [0-9a-f]{16}; класс: [a-z]+\]\s*$/, '');
   out = out.replace(/\s*\[повторов подавлено: \d+\]\s*$/, '');
   // Разные маски секретов ([скрыто: ключ] / [скрыто]) — одна форма,
   // иначе отпечаток зависел бы от того, был ли секрет в liveSecrets.
@@ -214,10 +275,26 @@ async function runDiagnostics(deps) {
       checkedAt: ranAt,
     });
   };
-  const fetchText =
+  const fetchTextRaw =
     typeof d.fetchText === 'function'
       ? d.fetchText
       : async () => ({ ok: false, status: 0, text: '' });
+  // ПМ п.8: per-check timeout + общий дедлайн — зависшая проверка не
+  // держит диагностику (и runInFlight в main) вечно.
+  const deadlineAt = Date.now() + (d.deadlineMs || 180000);
+  const timed = (promise, ms, label) => {
+    const left = deadlineAt - Date.now();
+    if (left <= 0) return Promise.reject(new Error('общий дедлайн диагностики исчерпан'));
+    let t = null;
+    return Promise.race([
+      Promise.resolve(promise),
+      new Promise((_, reject) => {
+        t = setTimeout(() => reject(new Error(label + ': таймаут проверки')), Math.min(ms, left));
+        if (t.unref) t.unref();
+      }),
+    ]).finally(() => clearTimeout(t));
+  };
+  const fetchText = (url, ms) => timed(fetchTextRaw(url, ms), (ms || 8000) + 2000, 'сеть');
 
   // 1. Wargaming API: ключ + доступность. Свежий успешный refresh
   // (< 10 мин) засчитывается без лишнего запроса к WG.
@@ -235,81 +312,115 @@ async function runDiagnostics(deps) {
             '.',
         );
       } else {
-        const kc = await checkKey(d);
+        const kc = await timed(checkKey(d), 12000, 'ключ');
         push('wg-api', kc.status, kc.detail);
       }
     } else {
-      const kc = await checkKey(d);
+      const kc = await timed(checkKey(d), 12000, 'ключ');
       push('wg-api', kc.status, kc.detail);
     }
   } catch (e) {
     push('wg-api', 'fail', 'Проверка не выполнилась: ' + (e && e.message ? e.message : 'ошибка'));
   }
 
-  // Интернет и приёмник отчётов: любой HTTP-ответ (даже 405 на GET
-  // /report) доказывает, что интернет есть и приёмник отвечает; status 0
-  // (fetch бросил исключение) — сети нет. WG API и канал обновлений
-  // проверяются отдельно — эта строка именно про отчёты.
+  // Интернет и приёмник отчётов (ПР п.7): здоровье доказывает
+  // GET /health, а не GET /report (приёмник принимает только
+  // POST /report, GET честно даёт 404 — раньше это показывалось
+  // зелёным «отчёты доходят»). Зелёный — только 200/204 + ok!=false.
   try {
     if (!d.reportUrl) {
       push('internet', 'skip', 'Адрес приёмника отчётов не настроен.');
     } else {
-      const r = await fetchText(d.reportUrl, 8000);
-      if (r.status && r.status > 0)
-        push(
-          'internet',
-          'ok',
-          'Приёмник отчётов отвечает (HTTP ' + r.status + ') — интернет есть, отчёты доходят.',
-        );
-      else
-        push(
-          'internet',
-          'fail',
-          'Нет интернета — приёмник отчётов недоступен, отчёты копятся на этом ПК.',
-        );
+      const r = await fetchText(Pr228.receiverHealthUrl(d.reportUrl), 8000);
+      const v = Pr228.receiverVerdict(r.status, r.text);
+      push('internet', v.status, v.detail);
     }
   } catch (e) {
     push('internet', 'fail', 'Проверка не выполнилась: ' + (e && e.message ? e.message : 'ошибка'));
   }
 
-  // 2. Снимки статистики (периоды 7/30 дней).
+  // 2. Снимки статистики (периоды 7/30/90/365 дней). ПС: статус
+  // честный по всей истории (сколько снимков, даты, локальные/
+  // серверные, последний) — deps.snapshotInfo() из ps228.js; живая
+  // проверка серверного файла дополняет, а не заменяет её. 404
+  // серверных при живой локальной истории — не жёлтый: серверная
+  // история ведётся не для всех аккаунтов.
   try {
+    const info = typeof d.snapshotInfo === 'function' ? d.snapshotInfo() : null;
     if (!d.accountId) {
       push('snapshots', 'skip', 'Аккаунт не выбран — снимок не к чему привязать.');
     } else if (!d.snapshotBaseUrl) {
-      push('snapshots', 'skip', 'Адрес снимков не настроен.');
+      push(
+        'snapshots',
+        info ? info.status : 'skip',
+        info ? info.detail : 'Адрес снимков не настроен.',
+      );
     } else {
       const r = await fetchText(
         String(d.snapshotBaseUrl).replace(/\/?$/, '/') + d.accountId + '.json',
         8000,
       );
       if (!r.ok) {
-        push(
-          'snapshots',
-          'warn',
+        const reason =
+          Pr228.snapshotFailDetail(r.status, d.accountId) ||
           'Не удалось загрузить снимок с сервера (' +
             fetchFailReason(r) +
-            ') — периоды считаются по локальным данным.',
-        );
+            ') — периоды считаются по локальным данным.';
+        if (info && info.status === 'ok') {
+          push('snapshots', 'ok', info.detail + ' ' + reason);
+        } else {
+          push('snapshots', 'warn', (info ? info.detail + ' ' : '') + reason);
+        }
       } else {
         let updatedAt = null;
+        let fileAccountId = null;
         try {
           const j = JSON.parse(r.text);
           updatedAt = j.updated_at || j.updatedAt || null;
+          fileAccountId = j.account_id != null ? j.account_id : j.accountId;
         } catch (e) {
-          /* не JSON */
+          /* не JSON — честно ниже */
         }
-        if (!updatedAt) {
-          push('snapshots', 'warn', 'Снимок загружен, но без даты обновления.');
+        if (fileAccountId != null && Number(fileAccountId) !== Number(d.accountId)) {
+          push(
+            'snapshots',
+            'warn',
+            (info ? info.detail + ' ' : '') +
+              'Серверный снимок принадлежит другому аккаунту (ID ' +
+              fileAccountId +
+              ' вместо ' +
+              d.accountId +
+              ') — не используется, периоды по локальным данным.',
+          );
+        } else if (!updatedAt) {
+          push(
+            'snapshots',
+            info && info.status === 'ok' ? 'ok' : 'warn',
+            (info ? info.detail + ' ' : '') + 'Серверный снимок загружен, но без даты обновления.',
+          );
         } else {
           const ageH = (now().getTime() - new Date(updatedAt).getTime()) / 3600000;
-          if (Number.isFinite(ageH) && ageH >= 0 && ageH < 48)
+          const fresh = Number.isFinite(ageH) && ageH >= 0 && ageH < 48;
+          if (info) {
+            push(
+              'snapshots',
+              info.status,
+              info.detail +
+                (fresh
+                  ? ' Серверный снимок свежий — от ' +
+                    new Date(updatedAt).toLocaleString('ru-RU') +
+                    '.'
+                  : ' Серверный снимок устарел — от ' +
+                    new Date(updatedAt).toLocaleString('ru-RU') +
+                    '; периоды опираются на локальную историю.'),
+            );
+          } else if (fresh) {
             push(
               'snapshots',
               'ok',
               'Снимок свежий — от ' + new Date(updatedAt).toLocaleString('ru-RU') + '.',
             );
-          else
+          } else {
             push(
               'snapshots',
               'warn',
@@ -317,6 +428,7 @@ async function runDiagnostics(deps) {
                 new Date(updatedAt).toLocaleString('ru-RU') +
                 '. Периоды 7/30 дней считаются по старым данным.',
             );
+          }
         }
       }
     }
@@ -382,8 +494,27 @@ async function runDiagnostics(deps) {
   try {
     const lic = typeof d.licenseState === 'function' ? d.licenseState() : null;
     if (!lic) push('licence', 'skip', 'Состояние лицензии неизвестно.');
-    else if (lic.activated) push('licence', 'ok', 'PRO активен на этом ПК.');
-    else if (lic.trialExpired)
+    else if (lic.revoked)
+      push('licence', 'fail', 'Ключ отозван — PRO отключён. Обратитесь к продавцу.');
+    else if (lic.activated) {
+      // ПР п.18: время последней онлайн-проверки и остаток офлайн-grace.
+      const checked = lic.lastOnlineCheckAt
+        ? ' Последняя онлайн-проверка ключа: ' +
+          new Date(lic.lastOnlineCheckAt).toLocaleString('ru-RU') +
+          ' (проверка каждые 5 минут).'
+        : ' Онлайн-проверка ключа ещё не выполнялась.';
+      const grace =
+        lic.offlineGraceUntil && lic.revokedCheck === 'unavailable'
+          ? ' Сети нет: PRO держит офлайн-доступ до ' +
+            new Date(lic.offlineGraceUntil).toLocaleString('ru-RU') +
+            '.'
+          : '';
+      push(
+        'licence',
+        lic.revokedCheck === 'unavailable' ? 'warn' : 'ok',
+        'PRO активен на этом ПК.' + checked + grace,
+      );
+    } else if (lic.trialExpired)
       push('licence', 'fail', 'Пробный период закончился — активируйте приложение ключом.');
     else
       push(
@@ -428,7 +559,7 @@ async function runDiagnostics(deps) {
     if (typeof d.integrityCheck !== 'function') {
       push('integrity', 'skip', 'Проверка целостности недоступна.');
     } else {
-      const r = await d.integrityCheck();
+      const r = await timed(d.integrityCheck(), 150000, 'целостность');
       if (!r || typeof r !== 'object') {
         push('integrity', 'skip', 'Проверка целостности ещё не выполнялась.');
       } else {
@@ -446,7 +577,24 @@ async function runDiagnostics(deps) {
   // 7. Виджет.
   try {
     const w = typeof d.widgetState === 'function' ? d.widgetState() : null;
-    if (!w || !w.enabled) push('widget', 'skip', 'Виджет не включён.');
+    if (!w) push('widget', 'skip', 'Состояние виджета неизвестно.');
+    else if (!w.enabled && w.autoShow && w.autoDetect && !w.gameRunning)
+      // ПР п.13: авто-виджет включён, просто игра ещё не запущена —
+      // честно называем, какой процесс ждём, а не «не включён».
+      push(
+        'widget',
+        'skip',
+        'Виджет включится сам при запуске игры: ждём процесс ' +
+          (w.gameProcessNames || ['wotblitz.exe']).join(' / ') +
+          '. Сейчас игра не запущена.',
+      );
+    else if (!w.enabled && w.autoShow && !w.autoDetect)
+      push(
+        'widget',
+        'warn',
+        'Авто-показ виджета включён, но автодетект игры выключен — виджет сам при игре не включится. Включите автодетект в настройках виджета.',
+      );
+    else if (!w.enabled) push('widget', 'skip', 'Виджет не включён.');
     else if (w.gaveUp)
       // 2.2.7 (пакет 1): лимит автоматических перезапусков исчерпан —
       // честное предупреждение с причиной, а не молчание.
@@ -459,11 +607,24 @@ async function runDiagnostics(deps) {
           (w.restarts || 0) +
           ' попыток — сверните и разверните виджет.',
       );
+    else if (w.alive && w.clicks && w.clicks.lost > 0)
+      push(
+        'widget',
+        'warn',
+        'Окно виджета живо, но кликов по кнопкам без реакции: ' +
+          w.clicks.lost +
+          (w.clicks.recovered ? '; спасено самовосстановлением: ' + w.clicks.recovered : '') +
+          '. Если кнопки не реагируют снова — пришлите отчёт из этой вкладки.',
+      );
     else if (w.alive)
       push(
         'widget',
         'ok',
-        'Окно виджета живо.' + (w.restarts ? ' Перезапусков после сбоев: ' + w.restarts + '.' : ''),
+        'Окно виджета живо.' +
+          (w.restarts ? ' Перезапусков после сбоев: ' + w.restarts + '.' : '') +
+          (w.clicks && w.clicks.recovered
+            ? ' Кликов кнопок спасено самовосстановлением: ' + w.clicks.recovered + '.'
+            : ''),
       );
     else
       push('widget', 'warn', 'Окно виджета не отвечает — попробуйте свернуть и развернуть виджет.');
@@ -479,22 +640,25 @@ async function runDiagnostics(deps) {
     if (typeof d.uiSelfCheck !== 'function') {
       push('ui', 'skip', 'Самопроверка интерфейса недоступна.');
     } else {
-      const u = await d.uiSelfCheck();
+      const u = await timed(d.uiSelfCheck(), 10000, 'интерфейс');
       if (!u || typeof u !== 'object') {
         push('ui', 'skip', 'Самопроверка интерфейса недоступна — окно ещё не готово.');
       } else if (Array.isArray(u.missing) && u.missing.length) {
         push('ui', 'fail', 'В интерфейсе не найдены элементы: ' + u.missing.join(', ') + '.');
       } else if (Array.isArray(u.disabled) && u.disabled.length) {
         push('ui', 'warn', 'Отключены кнопки: ' + u.disabled.join(', ') + '.');
+      } else if (u.tabs == null) {
+        // ПР п.12: непроверенные вкладки — не зелёный.
+        push(
+          'ui',
+          'warn',
+          'Кнопок: ' + (u.buttons || 0) + ', но вкладки настроек проверить не удалось.',
+        );
       } else {
         push(
           'ui',
           'ok',
-          'Кнопок: ' +
-            (u.buttons || 0) +
-            (u.tabs == null
-              ? ' — вкладки настроек не проверялись (настройки закрыты).'
-              : ', вкладок настроек: ' + u.tabs + ' — мёртвых нет.'),
+          'Кнопок: ' + (u.buttons || 0) + ', вкладок настроек: ' + u.tabs + ' — мёртвых нет.',
         );
       }
     }
@@ -508,7 +672,7 @@ async function runDiagnostics(deps) {
     if (typeof d.layoutProbe !== 'function') {
       push('layout', 'skip', 'Пробник раскладки недоступен.');
     } else {
-      const layout = await d.layoutProbe();
+      const layout = await timed(d.layoutProbe(), 10000, 'раскладка');
       if (!layout || typeof layout !== 'object') {
         push('layout', 'skip', 'Пробник раскладки недоступен — окно ещё не готово.');
       } else {
@@ -606,6 +770,33 @@ async function runDiagnostics(deps) {
     );
   }
 
+  // 13. Сторож полей WG API (2.2.8 п.50): main проверяет каждый живой
+  // ответ account/info и tanks/stats через section-a3.checkWgPayload и
+  // отдаёт сюда сводку; пропажа критичного поля = fail, необязательного
+  // = warn, сигнатура стабильна для дедупа отчётов.
+  try {
+    if (typeof d.wgFieldWatch !== 'function') {
+      push('wg-fields', 'skip', 'Сторож полей игрового API недоступен.');
+    } else {
+      const summary = d.wgFieldWatch();
+      if (!summary) {
+        push('wg-fields', 'skip', 'Ответов игрового API ещё не было — проверять нечего.');
+      } else {
+        push(
+          'wg-fields',
+          summary.status,
+          summary.detail + (summary.signature ? ' [' + summary.signature + ']' : ''),
+        );
+      }
+    }
+  } catch (e) {
+    push(
+      'wg-fields',
+      'fail',
+      'Проверка не выполнилась: ' + (e && e.message ? e.message : 'ошибка'),
+    );
+  }
+
   return { ranAt, checks, worst: worstStatus(checks) };
 }
 
@@ -646,7 +837,12 @@ function validateReport(report) {
       }
     }
   }
-  if (!r.counters || typeof r.counters !== 'object') problems.push('counters');
+  if (!r.counters || typeof r.counters !== 'object' || Array.isArray(r.counters)) {
+    problems.push('counters');
+  } else if (Object.values(r.counters).some((n) => !Number.isFinite(n))) {
+    problems.push('counters.values');
+  }
+  if (r.arch !== undefined && typeof r.arch !== 'string') problems.push('arch');
   // masteryDiag — необязательное поле: диагностика знаков классности
   // (сырая форма ответа WG). Если есть — только объект, иначе мусор.
   if (
@@ -657,21 +853,29 @@ function validateReport(report) {
     problems.push('masteryDiag');
   if (r.kind === 'error') {
     if (!r.error || typeof r.error.message !== 'string') problems.push('error');
-    if (r.logTail !== undefined && !Array.isArray(r.logTail)) problems.push('logTail');
+    if (
+      r.logTail !== undefined &&
+      (!Array.isArray(r.logTail) || r.logTail.some((l) => typeof l !== 'string'))
+    )
+      problems.push('logTail');
   }
   return problems;
 }
 
+function saneCounter(v) {
+  const n = Number(v);
+  return Number.isFinite(n) && n > 0 ? Math.floor(n) : 0;
+}
 function buildReport(opts) {
   const o = opts || {};
   const liveSecrets = Array.isArray(o.liveSecrets) ? o.liveSecrets : [];
   const scrub = (t) => scrubText(t, liveSecrets);
-  const diagnostics = (Array.isArray(o.diagnostics) ? o.diagnostics : []).map((c) => ({
-    id: String(c.id || ''),
-    title: String(c.title || ''),
-    status: isValidStatus(c.status) ? c.status : 'fail',
-    detail: scrub(c.detail || ''),
-    checkedAt: String(c.checkedAt || ''),
+  const diagnostics = (Array.isArray(o.diagnostics) ? o.diagnostics : []).slice(0, 50).map((c) => ({
+    id: String((c && c.id) || ''),
+    title: scrub((c && c.title) || '').slice(0, 200),
+    status: isValidStatus(c && c.status) ? c.status : 'fail',
+    detail: scrub((c && c.detail) || '').slice(0, 1000),
+    checkedAt: String((c && c.checkedAt) || ''),
   }));
   const report = {
     kind: o.kind === 'work' ? 'work' : 'error',
@@ -683,10 +887,10 @@ function buildReport(opts) {
     sentAt: new Date().toISOString(),
     diagnostics,
     counters: {
-      battlesSeen: Number(o.counters && o.counters.battlesSeen) || 0,
-      refreshes: Number(o.counters && o.counters.refreshes) || 0,
-      errors: Number(o.counters && o.counters.errors) || 0,
-      uptimeSec: Number(o.counters && o.counters.uptimeSec) || 0,
+      battlesSeen: saneCounter(o.counters && o.counters.battlesSeen),
+      refreshes: saneCounter(o.counters && o.counters.refreshes),
+      errors: saneCounter(o.counters && o.counters.errors),
+      uptimeSec: saneCounter(o.counters && o.counters.uptimeSec),
     },
   };
   if (report.kind === 'error') {
@@ -695,8 +899,18 @@ function buildReport(opts) {
     // message (приёмник отклоняет неизвестные поля, строгая схема;
     // сигнатура work-дедупа приёмника от этого не зависит).
     const repeats = Number.isInteger(o.errorRepeats) && o.errorRepeats > 0 ? o.errorRepeats : 0;
-    let message = scrub(e.message || 'неизвестная ошибка').slice(0, repeats ? 1900 : 2000);
+    // ПА 2.2.8: сигнатура+класс суффиксом в message (automation.js
+    // signatureSuffix): старый приёмник хранит текстом, новый парсит и
+    // кластеризует. Формат валидируется здесь же — мусор не уезжает.
+    const sigSuffix =
+      typeof o.errorSignatureSuffix === 'string' &&
+      /^ \[сигнатура: [0-9a-f]{16}; класс: [a-z]+\]$/.test(o.errorSignatureSuffix)
+        ? o.errorSignatureSuffix
+        : '';
+    const suffixLen = (repeats ? 40 : 0) + sigSuffix.length;
+    let message = scrub(e.message || 'неизвестная ошибка').slice(0, 2000 - suffixLen);
     if (repeats) message += ' [повторов подавлено: ' + repeats + ']';
+    message += sigSuffix;
     report.error = {
       name: scrub(e.name || 'Error').slice(0, 120),
       message,
@@ -712,7 +926,7 @@ function buildReport(opts) {
   if (o.masteryDiag && typeof o.masteryDiag === 'object' && !Array.isArray(o.masteryDiag)) {
     let md = null;
     try {
-      md = JSON.parse(scrub(JSON.stringify(o.masteryDiag)));
+      md = scrubObject(o.masteryDiag, liveSecrets);
     } catch (e) {
       md = null;
     }
@@ -733,15 +947,25 @@ function buildReport(opts) {
   }
   const problems = validateReport(report);
   if (problems.length) return { ok: false, problems };
-  const bytes = Buffer.byteLength(JSON.stringify(report), 'utf8');
-  if (bytes > MAX_REPORT_BYTES) {
-    // Урезаем хвост лога и стек до лимита, затем перепроверяем.
+  // Отчёт не теряется из-за размера: урезаем прогрессивно — хвост лога,
+  // стек, detail/число проверок, masteryDiag — пока не влезет в лимит.
+  const size = () => Buffer.byteLength(JSON.stringify(report), 'utf8');
+  if (size() > MAX_REPORT_BYTES) {
     if (report.logTail) report.logTail = report.logTail.slice(-10);
     if (report.error) report.error.stack = (report.error.stack || '').slice(0, 2000);
-    if (Buffer.byteLength(JSON.stringify(report), 'utf8') > MAX_REPORT_BYTES) {
-      return { ok: false, problems: ['too-big'] };
-    }
   }
+  if (size() > MAX_REPORT_BYTES) {
+    for (const c of report.diagnostics) c.detail = c.detail.slice(0, 200);
+  }
+  if (size() > MAX_REPORT_BYTES) report.diagnostics = report.diagnostics.slice(0, 20);
+  if (size() > MAX_REPORT_BYTES) {
+    for (const c of report.diagnostics) c.detail = c.detail.slice(0, 60);
+    if (report.logTail) report.logTail = [];
+    if (report.error) report.error.stack = '';
+  }
+  if (size() > MAX_REPORT_BYTES) delete report.masteryDiag;
+  if (size() > MAX_REPORT_BYTES) report.diagnostics = report.diagnostics.slice(0, 5);
+  if (size() > MAX_REPORT_BYTES) return { ok: false, problems: ['too-big'] };
   return { ok: true, report };
 }
 
@@ -834,6 +1058,16 @@ class ErrorReportDeduper {
       repeats,
       suppressedTotal: this.suppressedTotal,
     };
+  }
+  // Откат решения send, если отчёт не удалось даже поставить в очередь:
+  // ошибка не считается отправленной и не подавляется на час.
+  rollback(fingerprint) {
+    const entry = this.entries.get(fingerprint);
+    if (entry) {
+      entry.lastSentAt = null;
+      entry.unreported += 1;
+    }
+    if (this.sentAt.length) this.sentAt.pop();
   }
   stats() {
     const nowMs = this.now();
@@ -966,21 +1200,44 @@ class ReportQueue {
     this.filePath = o.filePath || '';
     this.fs = o.fs || require('node:fs');
     this.max = o.max || MAX_QUEUE;
+    this.onCorrupt = typeof o.onCorrupt === 'function' ? o.onCorrupt : null;
     this.items = [];
     this.loaded = false;
   }
   load() {
     if (this.loaded) return this.items;
     this.loaded = true;
+    // ПАТ 2.2.8: целый tmp прерванной записи восстанавливает очередь,
+    // если основной файл потерян/бит; остальные stale tmp очереди
+    // чистятся здесь же (чужие файлы папки не трогаем — onlyOwn).
+    if (this.filePath) {
+      AtomicWrite.recoverStaleTmpSync(this.fs, this.filePath, (raw) => {
+        try {
+          return Array.isArray(JSON.parse(raw));
+        } catch (e) {
+          return false;
+        }
+      });
+      AtomicWrite.pruneStaleTmpSync(this.fs, this.filePath, { onlyOwn: true });
+    }
     try {
       if (this.filePath && this.fs.existsSync(this.filePath)) {
         const raw = this.fs.readFileSync(this.filePath, 'utf8');
         const parsed = JSON.parse(raw);
         if (Array.isArray(parsed))
-          this.items = parsed.filter((x) => x && typeof x === 'object').slice(-this.max);
+          this.items = parsed.filter((x) => validateReport(x).length === 0).slice(-this.max);
       }
     } catch (e) {
+      // ПА 2.2.8: битая очередь — не тишина: вызывающий записывает
+      // честное уведомление о самовосстановлении в диагностику.
       this.items = [];
+      if (this.onCorrupt) {
+        try {
+          this.onCorrupt(e);
+        } catch (e2) {
+          /* уведомление не должно ронять очередь */
+        }
+      }
     }
     return this.items;
   }
@@ -1038,6 +1295,15 @@ class ReportQueue {
   // отчёт и не блокирует очередь навсегда.
   // Возвращает {sent, kept, dropped, failed, lastStatus, retryAfterMs}.
   async flush(sendFn) {
+    // Один flush за раз: параллельный вызов ждёт тот же проход, а не
+    // шлёт те же отчёты второй раз.
+    if (this._flushPromise) return this._flushPromise;
+    this._flushPromise = this._flushOnce(sendFn).finally(() => {
+      this._flushPromise = null;
+    });
+    return this._flushPromise;
+  }
+  async _flushOnce(sendFn) {
     this.load();
     const empty = {
       sent: 0,
@@ -1055,7 +1321,8 @@ class ReportQueue {
     let retryAfterMs = 0;
     const kept = [];
     let stopped = false;
-    for (const item of this.items) {
+    const snapshot = [...this.items];
+    for (const item of snapshot) {
       if (stopped) {
         kept.push(item);
         continue;
@@ -1084,7 +1351,9 @@ class ReportQueue {
       kept.push(item);
       stopped = true;
     }
-    this.items = kept.slice(-this.max);
+    // Добавленное во время flush не теряется при замене списка.
+    const added = this.items.filter((x) => !snapshot.includes(x));
+    this.items = [...kept, ...added].slice(-this.max);
     this.saveSync();
     return { sent, kept: this.items.length, dropped, failed, lastStatus, retryAfterMs };
   }
@@ -1172,8 +1441,14 @@ function createErrorReportPipeline(opts) {
     } catch (e) {
       report = null;
     }
-    if (!report) return { ok: false, reason: 'build-failed', fingerprint: decision.fingerprint };
-    queue.enqueue(report);
+    if (!report) {
+      deduper.rollback(decision.fingerprint);
+      return { ok: false, reason: 'build-failed', fingerprint: decision.fingerprint };
+    }
+    if (!queue.enqueue(report)) {
+      deduper.rollback(decision.fingerprint);
+      return { ok: false, reason: 'enqueue-failed', fingerprint: decision.fingerprint };
+    }
     // Фатальная ошибка пытается уйти сразу, даже если гейт закрыт
     // недавней неудачей: одна попытка, flush остановится на первой
     // неудаче — шторма из этого не выйдет.
@@ -1203,6 +1478,7 @@ module.exports = {
   CHECK_DEFS,
   CHECK_STATUSES,
   scrubText,
+  scrubObject,
   sha256Hex,
   normalizeErrorMessage,
   topStackFrame,

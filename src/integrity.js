@@ -31,7 +31,6 @@
 // порчи, а не от владельца ПК (он может заменить и приложение, и
 // манифест, и публичный ключ в exe).
 
-'use strict';
 // В Electron обычный fs перехватывает пути *.asar (читает архив как
 // каталог): хэширование самого app.asar и его записей по срезам через
 // него невозможно. original-fs — настоящий fs без перехвата; в обычном
@@ -542,6 +541,28 @@ function integrityDetail(result) {
     };
   }
   if (result.extra && result.extra.length) {
+    // ПР п.9: известные остатки прошлых версий (установщик поверх
+    // не чистил каталог) называются честно и отдельно от чужих
+    // файлов; установщик 2.2.8 удаляет их перед копированием.
+    let legacy = [];
+    try {
+      const Pr228 = require('./pr228.js');
+      legacy = result.extra.filter((rel) => Pr228.isKnownLegacyExtra(rel));
+    } catch (e) {
+      /* классификация best-effort */
+    }
+    if (legacy.length === result.extra.length) {
+      return {
+        status: 'warn',
+        detail:
+          'Все ' +
+          result.total +
+          ' файлов приложения совпадают с манифестом. ' +
+          'В каталоге остались файлы прошлых версий: ' +
+          legacy.join(', ') +
+          ' — они не используются и уберутся при следующем обновлении приложения.',
+      };
+    }
     return {
       status: 'warn',
       detail:
@@ -1009,7 +1030,13 @@ async function applyRepair(opts) {
           ')',
       );
     }
-    staged.push({ from: stagedAsar, to: asarPath });
+    staged.push({
+      from: stagedAsar,
+      to: asarPath,
+      rel: ASAR_REL,
+      sha256: sha256Buffer(fs.readFileSync(stagedAsar)),
+      size: fs.statSync(stagedAsar).size,
+    }); // ПМ п.7
   }
   for (const rel of outsidePaths) {
     const from = path.join(stagingDir, rel);
@@ -1022,7 +1049,13 @@ async function applyRepair(opts) {
       const stagedFile = path.join(stagingDir, 'apply', rel);
       fs.mkdirSync(path.dirname(stagedFile), { recursive: true });
       fs.copyFileSync(from, stagedFile);
-      staged.push({ from: stagedFile, to });
+      staged.push({
+        from: stagedFile,
+        to,
+        rel,
+        sha256: manifest.files[rel].sha256,
+        size: manifest.files[rel].size,
+      }); // ПМ п.7
       continue;
     }
     try {
@@ -1036,7 +1069,13 @@ async function applyRepair(opts) {
       const stagedFile = path.join(stagingDir, 'apply', rel);
       fs.mkdirSync(path.dirname(stagedFile), { recursive: true });
       fs.copyFileSync(from, stagedFile);
-      staged.push({ from: stagedFile, to });
+      staged.push({
+        from: stagedFile,
+        to,
+        rel,
+        sha256: manifest.files[rel].sha256,
+        size: manifest.files[rel].size,
+      }); // ПМ п.7
     }
   }
   const plan = {
@@ -1098,6 +1137,81 @@ function scanStagedRepairPlan(stagingDir, appVersion) {
     }
   }
   return { state: 'ready', plan };
+}
+// ПМ п.7: реверификация staged-ремонта ПЕРЕД UAC. План в userData не
+// подписан, поэтому доверяем не плану, а подписанному манифесту:
+// подпись манифеста, границы путей from (staging/apply) и to (appDir/rel),
+// хэши staged-файлов и сверка с манифестом (asar — по записям).
+async function verifyStagedRepairPlan(stagingDir, opts) {
+  const o = opts || {};
+  const scan = scanStagedRepairPlan(stagingDir, o.appVersion);
+  if (scan.state !== 'ready')
+    return { ok: false, state: scan.state, reason: scan.reason || 'план не готов' };
+  const sig = verifyManifestSignature(o.manifestBytes, o.signatureB64, o.publicKeyPem);
+  if (!sig.ok)
+    return {
+      ok: false,
+      state: 'broken',
+      reason: 'подпись манифеста не сходится (' + sig.reason + ')',
+    };
+  const manifest = o.manifest || { files: {} };
+  const applyRoot = path.resolve(stagingDir, 'apply');
+  const appDir = path.resolve(o.appDir || '');
+  const inside = (root, target) => {
+    const rel = path.relative(root, path.resolve(target));
+    return rel && !rel.startsWith('..') && !path.isAbsolute(rel);
+  };
+  for (const f of scan.plan.files) {
+    if (!isSafeRelPath(f.rel) || !/^[0-9a-f]{64}$/.test(String(f.sha256 || ''))) {
+      return {
+        ok: false,
+        state: 'broken',
+        reason: 'план без rel/sha256 — ремонт надо подготовить заново',
+      };
+    }
+    if (!inside(applyRoot, f.from))
+      return { ok: false, state: 'broken', reason: 'staged-файл вне staging: ' + f.rel };
+    const wantTo = path.join(appDir, f.rel);
+    const sameTo =
+      process.platform === 'win32'
+        ? path.resolve(f.to).toLowerCase() === wantTo.toLowerCase()
+        : path.resolve(f.to) === wantTo;
+    if (!sameTo)
+      return { ok: false, state: 'broken', reason: 'цель вне каталога установки: ' + f.rel };
+    let data;
+    try {
+      data = fs.readFileSync(f.from);
+    } catch (e) {
+      return { ok: false, state: 'broken', reason: 'staged-файл не читается: ' + f.rel };
+    }
+    if (data.length !== f.size || sha256Buffer(data) !== f.sha256) {
+      return {
+        ok: false,
+        state: 'broken',
+        reason: 'staged-файл изменён после подготовки: ' + f.rel,
+      };
+    }
+    if (f.rel !== ASAR_REL) {
+      const want = manifest.files[f.rel];
+      if (!want || want.sha256 !== f.sha256 || want.size !== f.size) {
+        return {
+          ok: false,
+          state: 'broken',
+          reason: 'staged-файл не совпал с манифестом: ' + f.rel,
+        };
+      }
+    }
+  }
+  if (scan.plan.files.some((f) => f.rel === ASAR_REL)) {
+    const asarCheck = await verifyStagedAsar(applyRoot, manifest);
+    if (!asarCheck.ok)
+      return {
+        ok: false,
+        state: 'broken',
+        reason: 'пересобранный app.asar не сошёлся с манифестом',
+      };
+  }
+  return { ok: true, state: 'ready', plan: scan.plan };
 }
 // Применение staged-плана (тот же код, что выполняет повышенный
 // помощник на Windows; здесь — для тестов и не-Windows путей).
@@ -1228,6 +1342,7 @@ module.exports = {
   applyRepair,
   verifyStagedAsar,
   scanStagedRepairPlan,
+  verifyStagedRepairPlan,
   applyStagedPlan,
   buildSwapScript,
   repairReportText,

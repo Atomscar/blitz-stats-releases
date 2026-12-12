@@ -28,7 +28,6 @@
 //   npm install systeminformation node-machine-id
 //   systeminformation — MIT, 0 зависимостей. node-machine-id — MIT.
 // В тестах обе зависимости подменяются моками — реальное железо не нужно.
-'use strict';
 
 const crypto = require('node:crypto');
 
@@ -47,6 +46,12 @@ const PLACEHOLDERS = new Set([
   'to be filled by o.e.m.',
   'to be filled by oem',
   'o.e.m.',
+  'o.e.m',
+  'oem',
+  'not specified',
+  'system serial number',
+  'n/a',
+  'na',
   '00000000',
   '00000000-0000-0000-0000-000000000000',
   'ffffffff-ffff-ffff-ffff-ffffffffffff',
@@ -54,14 +59,28 @@ const PLACEHOLDERS = new Set([
 ]);
 
 function normalizeComponent(raw) {
-  if (raw === null || raw === undefined) return null;
-  const trimmed = String(raw).trim();
-  if (!trimmed) return null;
-  // Заглушку проверяем ДО удаления пробелов: 'To be filled by O.E.M.'
-  // и 'Default string' содержат пробелы, а нормализованное значение — нет.
-  if (PLACEHOLDERS.has(trimmed.toLowerCase())) return null;
-  const v = trimmed.toUpperCase().replace(/\s+/g, '');
-  if (!v || PLACEHOLDERS.has(v) || PLACEHOLDERS.has(v.toLowerCase())) return null;
+  // ПЛИЦ: только строки; 0/true — мусор, не компонент.
+  if (typeof raw !== 'string') return null;
+  // Пробелы схлопываем ДО проверки заглушек: 'To  be filled by O.E.M.'
+  // с двойным пробелом — та же заглушка миллионов ПК.
+  const collapsed = raw.trim().replace(/\s+/g, ' ');
+  if (!collapsed) return null;
+  if (PLACEHOLDERS.has(collapsed.toLowerCase())) return null;
+  const v = collapsed.toUpperCase().replace(/\s+/g, '');
+  if (!v || v.length < 4) return null;
+  if (PLACEHOLDERS.has(v) || PLACEHOLDERS.has(v.toLowerCase())) return null;
+  // Все-нули/все-F/один повторяющийся символ и числовые последовательности
+  // ('00000000000000000000', 'FFFFFFFFFFFFFFFF', '123456789') — заглушки.
+  if (/^(.)\1+$/.test(v)) return null;
+  if (/^\d{6,}$/.test(v)) {
+    let asc = true;
+    let desc = true;
+    for (let i = 1; i < v.length; i += 1) {
+      if (+v[i] !== +v[i - 1] + 1) asc = false;
+      if (+v[i] !== +v[i - 1] - 1) desc = false;
+    }
+    if (asc || desc) return null;
+  }
   return v;
 }
 
@@ -92,12 +111,13 @@ function pickSystemDisk(diskLayout) {
     .filter((d) => d && (d.type === 'HD' || d.type === 'SSD' || d.type === 'NVMe' || !d.type))
     .filter((d) => {
       const iface = String(d.interfaceType || '').toUpperCase();
-      return iface !== 'USB';
+      // ПЛИЦ: USB и removable игнорируются полностью, без fallback-пула.
+      return iface !== 'USB' && d.removable !== true;
     })
     .sort((a, b) =>
       String(a.device || a.name || '').localeCompare(String(b.device || b.name || '')),
     );
-  const pool = fixed.length > 0 ? fixed : diskLayout;
+  const pool = fixed; // ПЛИЦ: нет фиксированных — нет компонента, флешка не становится HWID
   for (const d of pool) {
     const serial = normalizeComponent(d.serialNum);
     if (serial) return serial;
@@ -122,16 +142,17 @@ function pickSystemDisk(diskLayout) {
  * }
  */
 async function getFingerprint(deps = {}) {
-  let si = deps.si || null;
-  let machineIdSync = deps.machineIdSync || null;
-  if (!si) {
+  // ПЛИЦ: явно переданный deps (даже null) изолирует тесты от реального железа.
+  let si = 'si' in deps ? deps.si : null;
+  let machineIdSync = 'machineIdSync' in deps ? deps.machineIdSync : null;
+  if (!('si' in deps) && !si) {
     try {
       si = require('systeminformation');
     } catch {
       si = null;
     }
   }
-  if (!machineIdSync) {
+  if (!('machineIdSync' in deps) && !machineIdSync) {
     try {
       machineIdSync = require('node-machine-id').machineIdSync;
     } catch {
@@ -144,10 +165,23 @@ async function getFingerprint(deps = {}) {
 
   if (si) {
     try {
+      // ПЛИЦ: синхронный throw/не-promise одного метода не убивает остальные;
+      // таймаут 10 с — зависший WMI не держит pending навсегда.
+      const call = (fn) => {
+        let timer = null;
+        return Promise.race([
+          Promise.resolve()
+            .then(fn)
+            .catch(() => null),
+          new Promise((resolve) => {
+            timer = setTimeout(() => resolve(null), 10000);
+          }),
+        ]).finally(() => clearTimeout(timer));
+      };
       const [baseboard, system, disks] = await Promise.all([
-        si.baseboard().catch(() => null),
-        si.system().catch(() => null),
-        si.diskLayout().catch(() => null),
+        call(() => si.baseboard()),
+        call(() => si.system()),
+        call(() => si.diskLayout()),
       ]);
       const board = normalizeComponent(baseboard && baseboard.serial);
       const uuid = normalizeComponent(system && system.uuid);
@@ -183,7 +217,7 @@ async function getFingerprint(deps = {}) {
   const weak = available < 2;
   return {
     version: SCHEMA_VERSION,
-    fingerprint: combinedHash(components),
+    fingerprint: available === 0 ? '' : combinedHash(components), // ПЛИЦ: нулевой отпечаток — не константа всех ПК
     components,
     available,
     weak,
@@ -213,24 +247,25 @@ function matchFingerprints(a, b) {
   }
   if (comparable === 0)
     return { match: false, matchedCount: 0, reason: 'no-comparable-components' };
-  const availA = Object.values(ca).filter(Boolean).length;
-  const availB = Object.values(cb).filter(Boolean).length;
-  if (availA < 2 || availB < 2) {
-    // Деградированный режим: все сравнимые компоненты должны совпасть.
-    const ok = matched === comparable && matched >= 1;
-    return {
-      match: ok,
-      matchedCount: matched,
-      reason: ok ? 'degraded-full-match' : 'degraded-mismatch',
-    };
+  // ПЛИЦ: деградация считается по comparable, не по available с fallback.
+  // Нет противоречий (все сравнимые совпали) — тот же ПК, даже если часть
+  // компонентов в один из дней WMI не отдал. Есть противоречие — нужно
+  // >=2 совпавших (2-of-3); чужой ПК с 1 совпадением и противоречиями не проходит.
+  // Мусорные ключи availability не раздувают: считаем только известные имена.
+  if (matched >= MATCH_THRESHOLD) {
+    return { match: true, matchedCount: matched, reason: 'threshold-met' };
   }
-  const ok = matched >= MATCH_THRESHOLD;
-  return { match: ok, matchedCount: matched, reason: ok ? 'threshold-met' : 'threshold-missed' };
+  const ok = matched === comparable && matched >= 1;
+  return {
+    match: ok,
+    matchedCount: matched,
+    reason: ok ? 'degraded-full-match' : 'degraded-mismatch',
+  };
 }
 
 /** Короткий id ПК для логов/поддержки: первые 12 hex общего хэша. Не обратим. */
 function shortId(fingerprint) {
-  const fp = typeof fingerprint === 'string' ? fingerprint : fingerprint.fingerprint;
+  const fp = typeof fingerprint === 'string' ? fingerprint : fingerprint && fingerprint.fingerprint;
   return String(fp || '').slice(0, 12);
 }
 

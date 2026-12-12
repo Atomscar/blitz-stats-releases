@@ -22,7 +22,6 @@
 // Локально деактивация НЕ блокируется при исчерпанных сбросах (иначе
 // пользователя можно запереть без ключа вообще); лимит enforced
 // сервером при следующей активации, а счётчик здесь — для честного UI.
-'use strict';
 
 const fingerprint = require('./fingerprint.js');
 const serverLicense = require('./server-license-v2.js');
@@ -33,6 +32,18 @@ const GRACE_DAYS = 14; // офлайн-токен платной лицензи�
 const TRIAL_GRACE_DAYS = 2; // офлайн-льгота триала после endsAt
 
 function isPlaceholder(s) {
+  // ПЛИЦ: публичный ключ — JWK-ОБЪЕКТ {kty:'OKP',crv:'Ed25519',x:'...'},
+  // а не строка: прежняя проверка отвергала его всегда, isServerConfigured()
+  // был вечно false и жёсткие отказы сервера падали в локальную активацию.
+  if (s && typeof s === 'object') {
+    return !(
+      s.kty === 'OKP' &&
+      s.crv === 'Ed25519' &&
+      typeof s.x === 'string' &&
+      s.x.length >= 32 &&
+      !s.x.startsWith('__')
+    );
+  }
   return !s || typeof s !== 'string' || (s.startsWith('__') && s.endsWith('__'));
 }
 
@@ -49,14 +60,24 @@ function isTrialServerConfigured(trialClient) {
 // ---------- Кэш отпечатка (считается один раз, переиспользуется) ----------
 let cachedFingerprint = null;
 let fingerprintPromise = null;
+let fingerprintGen = 0;
+let weakCachedAt = 0;
 
 async function refreshFingerprint(force) {
-  if (cachedFingerprint && !force) return cachedFingerprint;
-  if (fingerprintPromise && !force) return fingerprintPromise;
+  // ПЛИЦ: weak-кэш не живёт всю сессию — повторная попытка не чаще раза в
+  // минуту (WMI мог ожить); здоровый кэш по-прежнему один на сессию.
+  const weakStale =
+    cachedFingerprint && cachedFingerprint.available < 2 && Date.now() - weakCachedAt > 60000;
+  if (cachedFingerprint && !force && !weakStale) return cachedFingerprint;
+  if (fingerprintPromise && !force && !weakStale) return fingerprintPromise;
+  const gen = ++fingerprintGen;
   fingerprintPromise = fingerprint
     .getFingerprint()
     .then((fp) => {
-      cachedFingerprint = fp;
+      if (gen === fingerprintGen) {
+        cachedFingerprint = fp;
+        if (fp.available < 2) weakCachedAt = Date.now();
+      }
       return fp;
     })
     .catch(() => {
@@ -68,7 +89,10 @@ async function refreshFingerprint(force) {
         weak: true,
         source: 'unavailable',
       };
-      cachedFingerprint = weak;
+      if (gen === fingerprintGen) {
+        cachedFingerprint = weak;
+        weakCachedAt = Date.now();
+      }
       return weak;
     });
   return fingerprintPromise;
@@ -86,6 +110,8 @@ function shortPcId(fp) {
 
 // ---------- Локальная запись лицензии, привязанная к HWID ----------
 function buildLocalLicenseRecord({ key, fingerprint: fp, now }) {
+  // ПЛИЦ: нулевой отпечаток не привязывает и не активирует.
+  if (!fp || !fp.fingerprint || !fp.available) return null;
   const at = new Date(now || Date.now());
   return {
     key,
@@ -109,7 +135,13 @@ function buildLocalLicenseRecord({ key, fingerprint: fp, now }) {
  */
 function checkLocalBinding(license, currentFp) {
   if (!license || !license.hwidComponents) return { state: 'no-binding' };
-  if (!currentFp || !currentFp.components || currentFp.available === 0) return { state: 'pending' };
+  if (
+    !currentFp ||
+    !currentFp.components ||
+    currentFp.available === 0 ||
+    !Object.values(currentFp.components).some(Boolean)
+  )
+    return { state: 'pending' }; // ПЛИЦ: available>0 при пустых components — несогласованный кэш, не mismatch
   const r = fingerprint.matchFingerprints({ components: license.hwidComponents }, currentFp);
   return r.match
     ? { state: 'match', matchedCount: r.matchedCount, reason: r.reason }
@@ -140,9 +172,11 @@ function migrateLegacyLicense(license, currentFp, legacyMatches) {
 // ---------- Сбросы привязки: 2 за скользящие 12 мес ----------
 function resetsLeft(resetLog, now) {
   const t = now || Date.now();
-  const recent = (resetLog || []).filter((ts) => {
+  const log = Array.isArray(resetLog) ? resetLog : []; // ПЛИЦ: битый store не роняет
+  const recent = log.filter((ts) => {
     const ms = Date.parse(ts);
-    return Number.isFinite(ms) && t - ms < RESET_WINDOW_MS;
+    // Будущие timestamp (битые часы/store) квоту не едят.
+    return Number.isFinite(ms) && ms <= t && t - ms < RESET_WINDOW_MS;
   });
   return Math.max(0, RESETS_PER_YEAR - recent.length);
 }
@@ -150,7 +184,7 @@ function resetsLeft(resetLog, now) {
 /** Записать сброс (деактивацию). Локально не блокирует: лимит — на сервере. */
 function recordReset(resetLog, now) {
   const t = now || Date.now();
-  const log = [...(resetLog || []), new Date(t).toISOString()];
+  const log = [...(Array.isArray(resetLog) ? resetLog : []), new Date(t).toISOString()];
   return { left: resetsLeft(log, t), log };
 }
 
