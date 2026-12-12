@@ -2,10 +2,11 @@
 
 Локальные ассеты приложения: иконки танков и наград, флаги наций,
 данные танков/эталонов и фоны тем. Всё скачано 10 Dec 2026 из открытых
-источников, проверено (`file`, размер, код ответа источника; фоны —
-сверка MD5 с API Poly Haven). Пустых файлов нет, дублей нет.
-Полная опись с SHA-256 — `manifest.json` (932 файла, 18 723 813 байт
-= 17,86 МиБ (= 18,7 МБ)).
+источников, проверено (`file`, размер, код ответа источника).
+20 новых фонов сгенерированы для проекта 11 Dec 2026. Пустых файлов нет,
+дублей нет.
+Полная опись с SHA-256 — `manifest.json` (937 файлов, 13 598 548 байт
+= 12,97 МиБ).
 
 ## Состав
 
@@ -16,7 +17,7 @@
 | `achievements/wikia/` | 65 | ~1,2 МБ | Фолбэк-иконки из вики Blitz (static.wikia.nocookie.net/wot-blitz5232) — те же 65 URL, что уже прописаны в `ACH_IMG_FALLBACK` в main.js. Файлы переименованы в `.webp`: вики отдаёт WebP несмотря на `.png` в URL. Включает `camper.webp` (Снайпер) и `markOfMastery*.webp` (Мастер, I/II/III степень) — на статике WG их нет (404). |
 | `flags/` | 9 | 4 788 Б | Круглые флаги наций с `api.blitzkit.app/flags/circle/<нация>.webp`: ussr, germany, usa, france, uk, china, japan, european, other. |
 | `data/` | 4 | 1 279 507 Б | `tanks.json` (742 танка: id, имя, уровень, нация, класс — из `FALLBACK_TANKS` в main.js), `tanks.pb` (BlitzKit definitions, 896 576 Б), `averages.pb` (BlitzKit expected values, 210 631 Б), `averages.json` (расшифрованные эталоны, 713 танков, копия из веб-репо). |
-| `backgrounds/` | 16 | 10 492 072 Б (10,01 МиБ) | Фоны тем 1920×1920 JPG (downscale 11 Dec 2026, D-R2; оригиналы 4096×4096 — в архиве `~/workspace/blitz-stats-media-originals-4k-2026-12-11/`), Poly Haven (CC0): metal_plate, rusty_metal, green_metal_rust, corrugated_iron, rusty_corrugated_iron, metal_grate_rusty, brown_mud_02, burned_ground_01, dry_ground_rocks, rocky_terrain, asphalt_01, cracked_concrete, snow_02, sand_01, road_damaged, dark_rock. |
+| `backgrounds/` | 21 | 5 366 807 Б (5,12 МиБ) | 21 фон тем 1920×1080 JPG (сгенерированы для проекта 11 Dec 2026): эмблема Blitz Stats + dawn_battle, winter_battle, desert_battle, night_city_ruins, hangar, forest_fog, night_explosions, coast_battle, thunderstorm, mountain_sunset, city_day, autumn_forest, swamp_fog, steppe, industrial, river_bridge, snow_mountains, airfield, castle_ruins, aurora. |
 
 ## Что НЕ вошло и почему
 
@@ -60,12 +61,11 @@
   вики-сообщества, лицензия CC BY-SA (как у всего контента Фэндома).
   Атрибуция: «Иконки наград — Wiki World of Tanks Blitz
   (wot-blitz.fandom.com), CC BY-SA».
-- **Poly Haven** (`backgrounds/`): все 16 текстур — **CC0 1.0**
-  (public domain), атрибуция не требуется. Источник:
-  https://polyhaven.com (проверено по API: размер и MD5 каждого
-  файла совпали с заявленными).
+- **Новые фоны** (`backgrounds/`): 20 фонов 1920×1080, сгенерированы
+  для проекта 11 Dec 2026 (свои, атрибуция не требуется). 16 старых
+  текстур Poly Haven удалены из комплекта в 2.2.7.
 - **BlitzKit averages.json**: данные BlitzKit (см. выше).
 
 Существующий файл `src-build/assets/ATTRIBUTION.md` стоит дополнить
-этими четырьмя строками (вики CC BY-SA, Poly Haven CC0, локальный
+этими строками (вики CC BY-SA, локальный
 кэш BlitzKit/WG) — делает координатор при подключении.

@@ -1,10 +1,10 @@
 {
  "name": "Blitz Stats offline assets",
- "version": "2.2.6",
- "generatedAt": "2026-12-11T02:10:00+00:00",
- "totalFiles": 932,
- "totalBytes": 18723813,
- "totalMiB": 17.86,
+ "version": "2.2.7",
+ "generatedAt": "2026-12-11T21:07:38+00:00",
+ "totalFiles": 937,
+ "totalBytes": 13598548,
+ "totalMiB": 12.97,
  "groups": {
   "achievements": {
    "files": 161,
@@ -12,9 +12,9 @@
    "MiB": 2.79
   },
   "backgrounds": {
-   "files": 16,
-   "bytes": 10492072,
-   "MiB": 10.01
+   "files": 21,
+   "bytes": 5366807,
+   "MiB": 5.12
   },
   "data": {
    "files": 4,
@@ -839,84 +839,109 @@
    "sha256": "813b297a73bb665edba910c553ac3a42b86ff57762d09e077dd1885095a29e7b"
   },
   {
-   "path": "backgrounds/asphalt_01_4k.jpg",
-   "bytes": 576042,
-   "sha256": "9d9eceb54be24154b62f5f917cd295ff58fb76e844f13e98bd4a914bf61bbfea"
+   "path": "backgrounds/emblem_4k.jpg",
+   "bytes": 280796,
+   "sha256": "2c3519c9683152095ab63ade348ee1116ce4ced1ee959f5201c279fa78e40fa3"
   },
   {
-   "path": "backgrounds/brown_mud_02_4k.jpg",
-   "bytes": 814597,
-   "sha256": "fd94ba8b198340119c2f80ab678b42432d79bbb1a7d14859f7acdc1973665834"
+   "path": "backgrounds/airfield_4k.jpg",
+   "bytes": 163766,
+   "sha256": "494c73e92bcfad6d2e27a5ed2ab8e96528d86f646d0e2cdd806f1c28eac4ce3a"
   },
   {
-   "path": "backgrounds/burned_ground_01_4k.jpg",
-   "bytes": 1412120,
-   "sha256": "044c1069941afe7b5c5d3d4a1967b625283a81a6a969b2b81f85af380636e59e"
+   "path": "backgrounds/aurora_4k.jpg",
+   "bytes": 178359,
+   "sha256": "c3aa21bbbccdcf389041d0adb3c79eaa796779730c8d05e376ca9a418f695340"
   },
   {
-   "path": "backgrounds/corrugated_iron_4k.jpg",
-   "bytes": 535823,
-   "sha256": "82ccd733d5c36da5a9825efeaa7f4dac29074187379dd5322ce4da66f1ca6581"
+   "path": "backgrounds/autumn_forest_4k.jpg",
+   "bytes": 329467,
+   "sha256": "58ea7748ae146c7391b76cab30471dee2e0376f20b0198ea1f818702578954e1"
   },
   {
-   "path": "backgrounds/cracked_concrete_4k.jpg",
-   "bytes": 706297,
-   "sha256": "645c7d23dc2839445c86a27fdfc0bc9baa802e4ee95565c9330b623c1119703a"
+   "path": "backgrounds/castle_ruins_4k.jpg",
+   "bytes": 224803,
+   "sha256": "db377b02c07ecf556c9069b8574d7bb91671e1a40fee29c7f7a287725f6763da"
   },
   {
-   "path": "backgrounds/dark_rock_4k.jpg",
-   "bytes": 315919,
-   "sha256": "c248064664847661570a5df1c9161922b613a7bcfd906f566287404511ae28e0"
+   "path": "backgrounds/city_day_4k.jpg",
+   "bytes": 244251,
+   "sha256": "7ed5a6d25ad29429f4cb0a70d3f3b5a51a0fec7feb59f6aca99b04bdf9f054e3"
   },
   {
-   "path": "backgrounds/dry_ground_rocks_4k.jpg",
-   "bytes": 1269186,
-   "sha256": "2122145fcc8e31f5edc15f033add6b251ae51222bf00da53e0490e72ebe2dfb2"
+   "path": "backgrounds/coast_battle_4k.jpg",
+   "bytes": 316855,
+   "sha256": "27fb4fa9d7593b5d802a20a62005ea38b4316b40ef4b8aa20f34e32e46f54e91"
   },
   {
-   "path": "backgrounds/green_metal_rust_4k.jpg",
-   "bytes": 193407,
-   "sha256": "0cb1905ddb2d9f80197317bec3e4e9bb1481f127d78da47b02b744b68c0fa7a5"
+   "path": "backgrounds/dawn_battle_4k.jpg",
+   "bytes": 194673,
+   "sha256": "61944b28101a30300f83d636a9575ed480d01047b9504b7b805939eb7df70c7f"
   },
   {
-   "path": "backgrounds/metal_grate_rusty_4k.jpg",
-   "bytes": 732680,
-   "sha256": "49b1be2b4633be2d1192bd2198814cf45654ca195e3b8c017e81203958d66562"
+   "path": "backgrounds/desert_battle_4k.jpg",
+   "bytes": 204849,
+   "sha256": "89a9d569da9a79f2ad88dda9b0118d300e0718f1eb805a8c4ab62c469326c2e6"
   },
   {
-   "path": "backgrounds/metal_plate_4k.jpg",
-   "bytes": 456072,
-   "sha256": "ef88e8574b0eecc6bbe7225bf3db267764dd3c55d153d9b49cc1d6cb7605834c"
+   "path": "backgrounds/forest_fog_4k.jpg",
+   "bytes": 336363,
+   "sha256": "6f0e2b8452161570bce4c3b07887512f0a3638bb122de7186670b5c8011f0547"
   },
   {
-   "path": "backgrounds/road_damaged_4k.jpg",
-   "bytes": 649652,
-   "sha256": "680ee9c73023ea601f38f682f96461ecb9632126c16413e8316621861b5b6484"
+   "path": "backgrounds/hangar_4k.jpg",
+   "bytes": 327258,
+   "sha256": "5a06f9e9c29c98971bbdac78c26a33b81c407125804e64d350947b5519741199"
   },
   {
-   "path": "backgrounds/rocky_terrain_4k.jpg",
-   "bytes": 676930,
-   "sha256": "4cce92a276a550727a5650a21020519f324c2bbe2574029eb085472be9bde892"
+   "path": "backgrounds/industrial_4k.jpg",
+   "bytes": 301601,
+   "sha256": "d8a964c4c2384e0fb4ba6206e1e4009044be8abbc0b816d8f106adbd399c77e7"
   },
   {
-   "path": "backgrounds/rusty_corrugated_iron_4k.jpg",
-   "bytes": 409099,
-   "sha256": "b43d5238ea5d0a5b515f3713bfca082352da46f3b8a1d1f17ab27c7b594c0551"
+   "path": "backgrounds/mountain_sunset_4k.jpg",
+   "bytes": 208897,
+   "sha256": "7517d653dafec1ca7012b10589c5ed193b116c2ff594aa12dad089533de55ecd"
   },
   {
-   "path": "backgrounds/rusty_metal_4k.jpg",
-   "bytes": 611156,
-   "sha256": "545fe1a467c841f26a8438984ab182040abe848d119a2e173cb0906203185ee1"
+   "path": "backgrounds/night_city_ruins_4k.jpg",
+   "bytes": 202597,
+   "sha256": "b765c5767e21dedd3d3c9eab10b476740478c7c4286a35085973354119f8bb33"
   },
   {
-   "path": "backgrounds/sand_01_4k.jpg",
-   "bytes": 714089,
-   "sha256": "7ac00a5a7d7203eafc80f5efac7f1b4328393d2c22a5de65d24a675de2c42040"
+   "path": "backgrounds/night_explosions_4k.jpg",
+   "bytes": 151583,
+   "sha256": "eb7332f3ea9e6147299b62514429afa7ff97111bec40e99bc4ba7d353e7c1f46"
   },
   {
-   "path": "backgrounds/snow_02_4k.jpg",
-   "bytes": 419003,
-   "sha256": "288cea4cbafec1287d7c76b3238442fdb2e24eb425c8b0c8c1b16ecf4c7cf160"
+   "path": "backgrounds/river_bridge_4k.jpg",
+   "bytes": 209882,
+   "sha256": "3f7f23c1c52d58e58a72ef5a7e8cd2273383ab2ed8186f2f8bed6835500573eb"
+  },
+  {
+   "path": "backgrounds/snow_mountains_4k.jpg",
+   "bytes": 300083,
+   "sha256": "b19e70e25d2182ed65c640b2f851dd45e354bb8be76da0c3f473acd84e978c80"
+  },
+  {
+   "path": "backgrounds/steppe_4k.jpg",
+   "bytes": 449654,
+   "sha256": "9a5b34be2ea5cb9e640712459dd4f1ab99c2a557cd7a66bd0834ac535417a144"
+  },
+  {
+   "path": "backgrounds/swamp_fog_4k.jpg",
+   "bytes": 192594,
+   "sha256": "5482d95a9d4e61d6b7e38dcc64e6a31d8267e1e9acc1612bd187346eb5510b60"
+  },
+  {
+   "path": "backgrounds/thunderstorm_4k.jpg",
+   "bytes": 175487,
+   "sha256": "07ef0ded3a35990fdbe957141eeca20c79a8f28e5a63c7b3fc738c86c9fac860"
+  },
+  {
+   "path": "backgrounds/winter_battle_4k.jpg",
+   "bytes": 372989,
+   "sha256": "b97fa2f2d86763fbeb739124c0196305cb030409df562912cc7b76b5e4ed9141"
   },
   {
    "path": "data/averages.json",
