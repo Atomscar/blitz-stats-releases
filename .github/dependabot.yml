@@ -1,23 +1,33 @@
-# Dependabot — еженедельные обновления npm-зависимостей
-# Репозиторий: Atomscar/blitz-stats-releases (публичный)
-# Назначение в репо: .github/dependabot.yml
-# Как работает: Dependabot раз в неделю (по понедельникам, 09:00 Europe/Berlin)
-# создаёт PR с обновлениями зависимостей из package.json / package-lock.json.
-# Лимит: не более 5 открытых PR одновременно.
+# Dependabot (п.56): группировка + cooldown, все lockfile репозитория.
 version: 2
 updates:
   - package-ecosystem: "npm"
-    directory: "/"
+    directories: ["/", "/src", "/shared"]
     schedule:
       interval: "weekly"
       day: "monday"
       time: "09:00"
       timezone: "Europe/Berlin"
     open-pull-requests-limit: 5
-    # Cooldown: не предлагать пакеты моложе 7 дней (защита от
-    # вредоносных/нестабильных свежих релизов; требует Semgrep
-    # dependabot-missing-cooldown).
     cooldown:
       default-days: 7
-    labels:
-      - "dependencies"
+    groups:
+      dev-dependencies:
+        dependency-type: "development"
+      production-dependencies:
+        dependency-type: "production"
+    labels: ["dependencies"]
+  - package-ecosystem: "github-actions"
+    directory: "/"
+    schedule:
+      interval: "weekly"
+      day: "monday"
+      time: "09:30"
+      timezone: "Europe/Berlin"
+    open-pull-requests-limit: 3
+    cooldown:
+      default-days: 7
+    groups:
+      actions:
+        patterns: ["*"]
+    labels: ["dependencies", "ci"]
