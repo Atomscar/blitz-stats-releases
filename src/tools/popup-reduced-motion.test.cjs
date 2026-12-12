@@ -35,3 +35,20 @@ test('попап: смена настройки при живом окне ос�
   assert.ok(toast.includes('if (reduced) stopRot();'));
   assert.ok(toast.includes('reduced ? 0 : 350'));
 });
+
+test('главное окно: reduced-motion живьём, шапка не двигает #btnSettings', () => {
+  const index = fs.readFileSync(path.join(__dirname, '..', 'renderer', 'index.html'), 'utf8');
+  const fx = fs.readFileSync(path.join(__dirname, '..', 'renderer', '3d-effects.js'), 'utf8');
+  // Не снимок при загрузке: функция читает mq.matches при каждом вызове.
+  assert.ok(index.includes('function w2ReducedMotion(){ return !!(w2ReducedMq && w2ReducedMq.matches); }'));
+  assert.ok(!index.includes('const w2ReducedMotion ='));
+  assert.ok(fx.includes("reducedMq.addEventListener('change'"));
+  assert.ok(fx.includes('if (!isEnabled()) return;'));
+  // Огонь «Наверх» проверяет mq в каждом кадре, не только при инициализации.
+  assert.ok(index.includes('if(fireMq.matches){'));
+  // Стабильная шапка: кнопки не сжимаются, отсчёт фиксированной ширины.
+  assert.ok(index.includes('header .btn{flex:none}'));
+  assert.ok(index.includes('#cd{display:inline-block;min-width:52px'));
+  // Глобальное CSS-правило reduced-motion на месте.
+  assert.ok(index.includes('@media (prefers-reduced-motion: reduce){*,*::before,*::after{animation:none!important;transition:none!important'));
+});

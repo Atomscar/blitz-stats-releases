@@ -95,7 +95,12 @@
       if (hi - lo < 10) hi = Math.min(100, lo + 10);
       if (hi - lo < 10) lo = Math.max(0, hi - 10);
     } else {
-      const span = Math.max(400, hi - lo + Math.max(100, (hi - lo) * 0.3), hi * 0.4);
+      // ПГРАФ229: окно 40% значения — только одна точка; для многих
+      // оно сплющивало динамику (10000–10100 → ось 8000–12100).
+      const span =
+        vals.length === 1
+          ? Math.max(400, hi * 0.4)
+          : Math.max(400, hi - lo + Math.max(100, (hi - lo) * 0.3));
       const mid = (lo + hi) / 2;
       lo = mid - span / 2;
       hi = mid + span / 2;
@@ -124,6 +129,9 @@
         break;
       }
     }
+    // ПГРАФ229: домен шире таблицы шагов (урон 0–200000) — шаг
+    // удваиваем, иначе 41 подпись вместо читаемых ≤8.
+    while (span / step > 5) step *= 2;
     const ticks = [];
     const first = Math.ceil(domain.lo / step) * step;
     for (let v = first; v <= domain.hi + 1e-9; v += step) ticks.push(Math.round(v * 100) / 100);
@@ -138,31 +146,70 @@
   // значение метрики может быть null (урон дня неизвестен) — такая
   // точка не рисуется и рвёт линию, а не становится нулём.
   function normalizePoints(days, metric) {
-    const out = [];
+    const byKey = new Map();
+    const seenExact = new Set();
     (Array.isArray(days) ? days : []).forEach((d) => {
       if (!d || !validDate(d.date)) return;
-      const battles = isNum(d.battles) ? Math.round(d.battles) : 0;
-      if (battles <= 0) return;
-      const wins = isNum(d.wins) ? Math.round(d.wins) : null;
-      let value = metric === 'avgDamage' ? d.avgDamage : d.winrate;
-      if (!isNum(value) && metric === 'winrate' && wins != null && wins >= 0 && wins <= battles) {
-        value = Math.round((10000 * wins) / battles) / 100;
+      // ПГРАФ229: дробные бои/победы — битые данные, не округляем
+      // их в существование (10,6 боёв не бывает).
+      if (!Number.isInteger(d.battles) || d.battles <= 0) return;
+      const battles = d.battles;
+      const wins = Number.isInteger(d.wins) && d.wins >= 0 && d.wins <= battles ? d.wins : null;
+      // Одна правда о винрейте: победы известны — пересчитываем из
+      // них (поле winrate может противоречить wins/battles); нет —
+      // берём поле, только если оно само валидно (0..100).
+      const winrate =
+        wins != null
+          ? Math.round((10000 * wins) / battles) / 100
+          : isNum(d.winrate) && d.winrate >= 0 && d.winrate <= 100
+            ? d.winrate
+            : null;
+      const avgDamage = isNum(d.avgDamage) && d.avgDamage >= 0 ? d.avgDamage : null;
+      // spanDays капим годом: 36500 растягивал график до 2126 года.
+      const spanDays =
+        Number.isInteger(d.spanDays) && d.spanDays >= 1 ? Math.min(366, d.spanDays) : 1;
+      // Точный дубль строки — та же запись, не вторые бои; разные
+      // строки одной даты мержатся суммой боёв/побед ниже.
+      const exact =
+        d.date + '|' + spanDays + '|' + battles + '|' + wins + '|' + winrate + '|' + avgDamage;
+      if (seenExact.has(exact)) return;
+      seenExact.add(exact);
+      const key = d.date + '|' + spanDays;
+      const prev = byKey.get(key);
+      if (!prev) {
+        byKey.set(key, {
+          date: d.date,
+          endDate: shiftDate(d.date, spanDays - 1),
+          spanDays: spanDays,
+          battles: battles,
+          wins: wins,
+          winrate: winrate,
+          avgDamage: avgDamage,
+        });
+        return;
       }
-      if (isNum(value) && metric === 'winrate' && (value < 0 || value > 100)) value = null;
-      if (isNum(value) && metric === 'avgDamage' && value < 0) value = null;
-      const spanDays = isNum(d.spanDays) && d.spanDays >= 1 ? Math.round(d.spanDays) : 1;
-      out.push({
-        date: d.date,
-        endDate: shiftDate(d.date, spanDays - 1),
-        spanDays: spanDays,
-        battles: battles,
-        wins: wins,
-        winrate: isNum(d.winrate) ? d.winrate : null,
-        avgDamage: isNum(d.avgDamage) ? d.avgDamage : null,
-        value: isNum(value) ? value : null,
-      });
+      const mergedBattles = prev.battles + battles;
+      const mergedWins = prev.wins != null && wins != null ? prev.wins + wins : null;
+      prev.winrate =
+        mergedWins != null
+          ? Math.round((10000 * mergedWins) / mergedBattles) / 100
+          : prev.winrate != null && winrate != null
+            ? Math.round(
+                ((prev.winrate * prev.battles + winrate * battles) / mergedBattles) * 100,
+              ) / 100
+            : null;
+      prev.avgDamage =
+        prev.avgDamage != null && avgDamage != null
+          ? Math.round((prev.avgDamage * prev.battles + avgDamage * battles) / mergedBattles)
+          : null;
+      prev.battles = mergedBattles;
+      prev.wins = mergedWins;
     });
-    out.sort((a, b) => (a.date < b.date ? -1 : a.date > b.date ? 1 : 0));
+    const out = Array.from(byKey.values()).map((p) => {
+      const value = metric === 'avgDamage' ? p.avgDamage : p.winrate;
+      return Object.assign({}, p, { value: isNum(value) ? value : null });
+    });
+    out.sort((a, b) => (a.date < b.date ? -1 : a.date > b.date ? 1 : a.spanDays - b.spanDays));
     return out;
   }
 
@@ -334,12 +381,39 @@
         return `<text x="${pt.x.toFixed(1)}" y="${H - 7}" text-anchor="${anchor}" font-size="11" fill="var(--chart-lab,#a9b8c9)">${esc(dateLabel(pt))}</text>`;
       })
       .join('');
-    const summary = pts.map((pt) => dateLabel(pt) + ' — ' + valueLabel(pt, metric)).join(', ');
+    // ПГРАФ229: aria на 365 точках была 5863 символа — кап: первая,
+    // последняя, min, max и число точек.
+    const summary =
+      pts.length <= 12
+        ? pts.map((pt) => dateLabel(pt) + ' — ' + valueLabel(pt, metric)).join(', ')
+        : dateLabel(pts[0]) +
+          ' — ' +
+          valueLabel(pts[0], metric) +
+          ', ' +
+          dateLabel(pts[pts.length - 1]) +
+          ' — ' +
+          valueLabel(pts[pts.length - 1], metric) +
+          ', минимум ' +
+          valueLabel(
+            pts.reduce((a, b) => (b.value < a.value ? b : a)),
+            metric,
+          ) +
+          ', максимум ' +
+          valueLabel(
+            pts.reduce((a, b) => (b.value > a.value ? b : a)),
+            metric,
+          ) +
+          ', всего точек: ' +
+          pts.length;
     const maxH = pts.length <= 1 ? 132 : pts.length === 2 ? 156 : 196;
     const svg =
       `<svg viewBox="0 0 ${W} ${H}" style="width:100%;height:auto;max-height:${maxH}px;display:block;margin-top:8px" role="img" data-chart-points="${pts.length}" aria-label="${esc(title + ': ' + summary)}">` +
       grid +
       axis +
+      // ПГРАФ229: бенчмарк 50% пунктиром, когда он внутри оси.
+      (metric === 'winrate' && lay.domain && lay.domain.lo <= 50 && lay.domain.hi >= 50
+        ? `<line x1="${lay.padLeft}" y1="${lay.yFor(50).toFixed(1)}" x2="${W - lay.padRight}" y2="${lay.yFor(50).toFixed(1)}" stroke="var(--chart-lab,#a9b8c9)" stroke-dasharray="5 4" opacity="0.7"><title>50% — средний уровень</title></line>`
+        : '') +
       paths +
       dots +
       valueLabels +
@@ -370,6 +444,14 @@
         (o.snapshots ? ', снимков: ' + o.snapshots : '') +
         '). Наведите на точку — бои и значения за день.';
     }
+    if (metric === 'winrate' && lay.domain && (lay.domain.lo > 0 || lay.domain.hi < 100)) {
+      note +=
+        ' Ось винрейта усечена: показана область ' +
+        Math.round(lay.domain.lo) +
+        '–' +
+        Math.round(lay.domain.hi) +
+        '%, а не 0–100%; пунктир — 50%, средний уровень.';
+    }
     if (lay.gaps > 0) {
       note +=
         ' Разрывы линии — дни без боёв или без снимка: через них линия не рисуется, а не идёт через 0%.';
@@ -383,7 +465,22 @@
   // Подпись данных графика: перерисовка/анимация только при её смене.
   function seriesSig(days, metric) {
     return normalizePoints(days, metric)
-      .map((p) => p.date + ':' + p.spanDays + ':' + p.battles + ':' + p.value)
+      .map(
+        (p) =>
+          p.date +
+          ':' +
+          p.spanDays +
+          ':' +
+          p.battles +
+          ':' +
+          p.value +
+          ':' +
+          p.wins +
+          ':' +
+          p.winrate +
+          ':' +
+          p.avgDamage,
+      )
       .join('|');
   }
 
@@ -426,7 +523,9 @@
     return {
       points: points,
       segments: segments.map((s) => s.join(' ')),
-      polyline: present >= 2 ? segments.map((s) => s.join(' ')).join(' ') : '',
+      // ПГРАФ229: одна polyline через разрыв рисовала линию через
+      // день без боёв — отдаём её только для единого сегмента.
+      polyline: present >= 2 && segments.length === 1 ? segments[0].join(' ') : '',
       days: total,
       present: present,
     };
@@ -435,7 +534,13 @@
   // HTML спарклайна тренда: ось 0/50/100 подписана, масштаб честный
   // фиксированный; 0/1 точка — компактно с подписью.
   function trendSparkHtml(sp) {
-    const points = sp && Array.isArray(sp.points) ? sp.points : [];
+    // ПГРАФ229: сырьё в HTML не печатаем — 150% и undefined боёв
+    // становятся честным отсутствием точки.
+    const points = (sp && Array.isArray(sp.points) ? sp.points : []).map((pt) => ({
+      date: pt && validDate(pt.date) ? pt.date : null,
+      battles: pt && Number.isInteger(pt.battles) && pt.battles >= 0 ? pt.battles : null,
+      winrate: pt && isNum(pt.winrate) && pt.winrate >= 0 && pt.winrate <= 100 ? pt.winrate : null,
+    }));
     const present = points.filter((pt) => pt && pt.winrate != null);
     if (!present.length) {
       return '<div class="hint" style="margin-top:6px">Винрейт по дням за 7 дней: нет данных — история копится.</div>';
@@ -477,7 +582,7 @@
       .map((pt, i) =>
         !pt || pt.winrate == null
           ? ''
-          : `<circle cx="${xFor(i).toFixed(1)}" cy="${yFor(pt.winrate).toFixed(1)}" r="2.6" fill="var(--accent)"><title>${esc(fmtDateFull(pt.date) + ': ' + fmtPct(pt.winrate) + ' (' + pt.battles + ' ' + plural(pt.battles, 'бой', 'боя', 'боёв') + ')')}</title></circle>`,
+          : `<circle cx="${xFor(i).toFixed(1)}" cy="${yFor(pt.winrate).toFixed(1)}" r="2.6" fill="var(--accent)"><title>${esc(fmtDateFull(pt.date) + ': ' + fmtPct(pt.winrate) + (pt.battles != null ? ' (' + pt.battles + ' ' + plural(pt.battles, 'бой', 'боя', 'боёв') + ')' : ''))}</title></circle>`,
       )
       .join('');
     const label =
@@ -512,11 +617,24 @@
     }
     let battles = 0;
     let wins = 0;
+    let winsBattles = 0;
     let damageBattles = 0;
     let damage = 0;
+    let coveredUntil = -Infinity;
+    let to = pts[0].endDate;
     pts.forEach((p) => {
+      if (p.endDate > to) to = p.endDate;
+      // ПГРАФ229: точка внутри уже покрытого спана — подмножество
+      // его боёв, второй раз не считаем.
+      if (dayOrdinal(p.date) <= coveredUntil) return;
+      coveredUntil = Math.max(coveredUntil, dayOrdinal(p.endDate));
       battles += p.battles;
-      if (p.wins != null) wins += p.wins;
+      // Неизвестные победы — не поражения: знаменатель винрейта
+      // только бои дней с известными wins (как уже для урона).
+      if (p.wins != null) {
+        wins += p.wins;
+        winsBattles += p.battles;
+      }
       if (p.avgDamage != null) {
         damageBattles += p.battles;
         damage += p.avgDamage * p.battles;
@@ -527,11 +645,11 @@
       points: pts,
       tracker: {
         from: pts[0].date,
-        to: pts[pts.length - 1].endDate,
+        to: to,
         days: pts.length,
         battles: battles,
         wins: wins,
-        winrate: battles ? Math.round((10000 * wins) / battles) / 100 : null,
+        winrate: winsBattles ? Math.round((10000 * wins) / winsBattles) / 100 : null,
         avgDamage: damageBattles ? Math.round(damage / damageBattles) : null,
       },
       note:

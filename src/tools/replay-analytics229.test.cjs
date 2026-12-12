@@ -178,6 +178,8 @@ test('analytics бандл и wiring в обоих деревьях провер
   assert.ok(html.includes('replayAnalyticsHtml229'));
   assert.ok(html.includes('inReplaySearch229'));
   assert.ok(main.includes('ReplayAnalytics229.analytics'));
+  // require стоит после '; ' в той же строке — это код, не комментарий;
+  // страж ниже ловит именно закомментированный вариант.
   assert.ok(/(^|; )const ReplayAnalytics229 = require/m.test(main), 'require не должен быть внутри комментария');
   assert.ok(pkg.build.files.includes('renderer/replay-analytics229.js'));
 });

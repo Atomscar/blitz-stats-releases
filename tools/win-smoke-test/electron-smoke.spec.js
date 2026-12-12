@@ -244,6 +244,11 @@ async function launchApp(opts = {}) {
   // «не stable» для Playwright. Видимость и кликабельность проверяются
   // как обычно, без force click.
   await mainPage.emulateMedia({ reducedMotion: 'reduce' });
+  // 2.2.9: эмуляция после загрузки не гасит JS-анимации, захватившие
+  // reduced-motion при старте, — кнопки оставались «не stable»
+  // (#btnSettings). Перезагрузка = честный старт приложения с уже
+  // включённым в ОС reduced-motion; состояние живёт в main/store.
+  await mainPage.reload({ waitUntil: 'domcontentloaded' });
   const rmOn = await mainPage.evaluate(
     () => window.matchMedia('(prefers-reduced-motion: reduce)').matches,
   );

@@ -115,6 +115,11 @@ a{color:var(--accent)}
 button{font-family:inherit;cursor:pointer}
 .wrap{max-width:1060px;margin:0 auto;padding:18px 20px 40px;position:relative;z-index:1}
 header{display:flex;align-items:center;gap:14px;flex-wrap:wrap}
+/* 2.2.9: шапка не «дышит» — кнопки не сжимаются, обратный отсчёт
+   фиксированной ширины: смена «10 с»→«9 с» не двигает #btnSettings
+   и не перекидывает ряд (нестабильность кнопки в дыме). */
+header .btn{flex:none}
+#cd{display:inline-block;min-width:52px;text-align:left;font-variant-numeric:tabular-nums}
 .logo{width:52px;height:52px;border-radius:14px;background:linear-gradient(135deg,var(--accent),var(--accent2));display:flex;align-items:center;justify-content:center;overflow:hidden;box-shadow:0 6px 18px color-mix(in srgb,var(--accent) 45%,transparent)}
 .logo img{width:100%;height:100%;object-fit:cover;display:block}
 h1{font-size:26px;letter-spacing:.5px}
@@ -6669,7 +6674,11 @@ function widgetStaleInfo() {
   const mm = String(d.getMinutes()).padStart(2, '0');
   return { label: 'данные на ' + hh + ':' + mm + (offline ? ' · нет связи' : ''), at: lg };
 }
-const w2ReducedMotion = (typeof matchMedia === 'function') && matchMedia('(prefers-reduced-motion: reduce)').matches;
+// 2.2.9: reduced-motion читаем ЖИВЬЁМ, не один раз при загрузке:
+// включение в ОС/эмуляции после старта обязано гасить анимации сразу,
+// иначе кнопки остаются «не stable» (дым #btnSettings).
+const w2ReducedMq = (typeof matchMedia === 'function') ? matchMedia('(prefers-reduced-motion: reduce)') : null;
+function w2ReducedMotion(){ return !!(w2ReducedMq && w2ReducedMq.matches); }
 // p.10: auto-phase — a fresh lastBattle switches the widget to «После боя»
 // for 45 s, then returns to the previous view. Opt-in, default OFF.
 function widgetAutoPhaseTick() {
@@ -7283,7 +7292,7 @@ function wCountUpText(fromText, toText, t) {
   return wFormatCountValue(from.value + (to.value - from.value) * eased, to.decimals, to.suffix);
 }
 function wShouldCountUp(fromText, toText) {
-  if (IS_WIDGET_SETTINGS || w2ReducedMotion) return false;
+  if (IS_WIDGET_SETTINGS || w2ReducedMotion()) return false;
   if (S && S.settings && S.settings.widgetCountUp === false) return false;
   if (!fromText || fromText === toText) return false;
   const from = wParseCountValue(fromText);
@@ -7477,7 +7486,7 @@ function renderWidget(c, ses, rated, careerBattles, careerWinrate, careerDmg){
     }
     // widget-v2 p.15: auto-opacity on hover — faint strip goes fully opaque
     // while the mouse is over it (only when the panel is closed).
-    if (strip && wOp > 0 && wOp < 1 && !widgetSettingsOpen && !w2ReducedMotion && !(S.settings && S.settings.widgetClickThrough)) { // пакет 4б (п.15): сквозной режим яркость не дёргает
+    if (strip && wOp > 0 && wOp < 1 && !widgetSettingsOpen && !w2ReducedMotion() && !(S.settings && S.settings.widgetClickThrough)) { // пакет 4б (п.15): сквозной режим яркость не дёргает
       strip.addEventListener('mouseenter', () => { applyWidgetBackground(1); });
       strip.addEventListener('mouseleave', () => { applyWidgetBackground(S.widgetOpacity == null ? 0.92 : S.widgetOpacity); });
     }
@@ -7878,10 +7887,11 @@ load();
       const spawnSpark=()=>{ const n=hover?3:1; for(let i=0;i<n;i++) sparks.push({x:CX+(Math.random()-0.5)*R*1.1, y:CY+R*0.7-Math.random()*8, vy:-(0.5+Math.random()*0.9), vx:(Math.random()-0.5)*0.4, r:1+Math.random()*2, life:1, decay:0.01+Math.random()*0.014, g:120+Math.round(Math.random()*60)}); };
       const drawSparks=()=>{ sparks=sparks.filter((pt)=>pt.life>0 && pt.y>-4); for(const pt of sparks){ pt.x+=pt.vx; pt.y+=pt.vy; pt.vy-=0.005; pt.life-=pt.decay; const a=Math.max(0,pt.life); ctx.beginPath(); ctx.arc(pt.x,pt.y,pt.r,0,6.2832); ctx.fillStyle='rgba(255,'+pt.g+',40,'+a.toFixed(2)+')'; ctx.fill(); } };
       const drawStatic=()=>{ ctx.clearRect(0,0,W,H); ctx.save(); ctx.beginPath(); ctx.arc(CX,CY,R,0,6.2832); ctx.clip(); ctx.drawImage(img, CX-R, TOP, 2*R, IMG_H); ctx.restore(); };
-      if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
+      const fireMq = window.matchMedia('(prefers-reduced-motion: reduce)');
+      if (fireMq.matches) {
         if (img.complete) drawStatic(); else img.onload=drawStatic;
       } else {
-        const tick=(t)=>{ requestAnimationFrame(tick); if(!b.classList.contains('show')){ if(sparks.length || tick.drew){ sparks=[]; ctx.clearRect(0,0,W,H); tick.drew=false; } return; } ctx.clearRect(0,0,W,H); if(img.complete && img.naturalWidth){ drawWarp(t); tick.drew=true; } if(t-lastSpawn>90){ lastSpawn=t; spawnSpark(); } drawSparks(); };
+        const tick=(t)=>{ requestAnimationFrame(tick); if(fireMq.matches){ if(img.complete && img.naturalWidth) drawStatic(); return; } if(!b.classList.contains('show')){ if(sparks.length || tick.drew){ sparks=[]; ctx.clearRect(0,0,W,H); tick.drew=false; } return; } ctx.clearRect(0,0,W,H); if(img.complete && img.naturalWidth){ drawWarp(t); tick.drew=true; } if(t-lastSpawn>90){ lastSpawn=t; spawnSpark(); } drawSparks(); };
         requestAnimationFrame(tick);
       }
     }

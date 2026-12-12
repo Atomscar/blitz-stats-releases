@@ -10,15 +10,20 @@
   var MAX_PX = 4,
     MAX_PY = 3; /* px, параллакс иконки танка */
 
-  var fine = false,
-    reduced = false;
+  var fine = false;
+  var reducedMq = null;
   try {
     fine = window.matchMedia('(hover: hover) and (pointer: fine)').matches;
-    reduced = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    reducedMq = window.matchMedia('(prefers-reduced-motion: reduce)');
   } catch (e) {
     /* matchMedia недоступен — эффекты выключены */
   }
-  var enabled = fine && !reduced;
+  // 2.2.9: reduced-motion — живьём, не снимок при загрузке: включили
+  // после старта (ОС/эмуляция дыма) — tilt сразу гаснет и сбрасывается,
+  // элементы перестают двигаться под курсором.
+  function isEnabled() {
+    return fine && !(reducedMq && reducedMq.matches);
+  }
 
   var lastTilt = null,
     lastRow = null,
@@ -71,6 +76,7 @@
   }
 
   function onMove(e) {
+    if (!isEnabled()) return;
     pendingEvent = e;
     if (rafId) return;
     rafId = requestAnimationFrame(function () {
@@ -87,17 +93,22 @@
   }
 
   function init() {
-    if (!enabled || init.done) return;
+    if (init.done) return;
     init.done = true;
     document.addEventListener('pointermove', onMove, { passive: true });
     document.addEventListener('pointerleave', onLeave, { passive: true });
     document.addEventListener('blur', onLeave);
+    if (reducedMq && reducedMq.addEventListener) {
+      reducedMq.addEventListener('change', function () {
+        if (!isEnabled()) onLeave();
+      });
+    }
   }
   init.done = false;
 
   window.Blitz3D = {
     get enabled() {
-      return enabled;
+      return isEnabled();
     },
     init: init,
   };
