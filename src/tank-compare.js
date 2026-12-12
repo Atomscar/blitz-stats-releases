@@ -384,7 +384,26 @@ function compareTanks(aId, bId, opts) {
   };
 }
 
+// Сравнение до 8 танков по базовым ТТХ (ПКОН3); best — индексы лучших.
+function compareMany(ids, opts) {
+  opts = opts || {};
+  const list = (Array.isArray(ids) ? ids : []).slice(0, 8);
+  const tanks = list.map((id) => ({ id, name: (opts.names && (opts.names[String(id)] || opts.names[Number(id)])) || 'Танк ' + id, spec: specOf(opts.specs, id) }));
+  const rows = SPEC_FIELDS.filter((f) => !f.source).map((f) => {
+    const raw = tanks.map((t) => (t.spec ? t.spec[f.idx] : null));
+    const values = raw.map((v) => (f.format ? f.format(v) : v));
+    let best = [];
+    if (f.better) {
+      const nums = raw.map((v) => (v == null || typeof v === 'boolean' ? null : Number(v)));
+      const known = nums.filter((v) => v != null && Number.isFinite(v));
+      if (known.length) { const target = f.better === 'low' ? Math.min(...known) : Math.max(...known); best = nums.map((v, i) => (v === target ? i : -1)).filter((i) => i >= 0); }
+    }
+    return { key: f.key, label: f.label, unit: f.unit, values, best };
+  });
+  return { tanks: tanks.map((t) => ({ id: t.id, name: t.name, hasSpecs: !!t.spec })), rows, attribution: ATTRIBUTION };
+}
 module.exports = {
+  compareMany: compareMany,
   compareTanks: compareTanks,
   blitzkitAverage: blitzkitAverage,
   tankClassRu: tankClassRu,

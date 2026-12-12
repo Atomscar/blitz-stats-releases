@@ -1,0 +1,99 @@
+// ПКОН3/ПКОН4 + ПФТ2: конфигуратор, броня, ранги, сравнение-8,
+// контейнеры, gun-marks random solo dedup. Свежие данные, без сети.
+'use strict';
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const path = require('node:path');
+const Lab = require('../renderer/tank-lab229.js');
+const TF = require('../renderer/tank-filter229.js');
+const Compare = require('../tank-compare.js');
+const SRC = path.join(__dirname, '..');
+// [hp,speed,view,alpha,pen,reload,dpm,priceType,price,gunType,tier,tankType]
+const IS7 = [2550, 50, 260, 490, 260, 13, 2262, 0, 6100000, 0, 10, 0];
+const SPECS = { tanks: { 1: IS7, 2: [2400, 55, 270, 400, 250, 10, 2400, 0, 1, 0, 10, 0], 3: [2000, 60, 280, 320, 220, 8, 2400, 0, 1, 0, 9, 0] } };
+
+test('конфигуратор: дельты ТТХ и пересчёт ДПМ', () => {
+  const b = Lab.applyBuild(IS7, Lab.modsFromPresets(['calibrated', 'rammer']));
+  const pen = b.rows.find((r) => r.key === 'penetration');
+  assert.equal(pen.base, 260); assert.equal(pen.value, 273); assert.equal(pen.delta, 13);
+  const rel = b.rows.find((r) => r.key === 'reload');
+  assert.equal(rel.value, 12.09);
+  const dpm = b.rows.find((r) => r.key === 'dpm');
+  assert.equal(dpm.value, Math.round((490 * 60) / 12.09));
+  assert.match(b.note, /оценка/);
+});
+test('конфигуратор без модов = база, барабан ДПМ не пересчитывает', () => {
+  const b = Lab.applyBuild(IS7, {});
+  assert.ok(b.rows.every((r) => !r.delta));
+  const drum = Lab.applyBuild([2000, 50, 260, 400, 250, 20, 2000, 0, 1, 1, 10, 0], { reload: -10 });
+  assert.equal(drum.rows.find((r) => r.key === 'dpm').value, 2000);
+});
+test('броня: приведённая и шанс пробития честная модель', () => {
+  assert.equal(Lab.effectiveArmor(100, 60), 200);
+  assert.equal(Lab.effectiveArmor(100, 0), 100);
+  assert.equal(Lab.penChance(300, 200, 30).chancePct, 100);
+  assert.equal(Lab.penChance(100, 200, 30).chancePct, 0);
+  assert.equal(Lab.penChance(200, 200, 30).chancePct, 50);
+  assert.equal(Lab.penChance(400, 100, 75).ricochet, true);
+  assert.equal(Lab.penChance(0, 100, 0), null);
+});
+test('ранги ТТХ среди уровня', () => {
+  const r = Lab.specRanks(SPECS, 1);
+  assert.equal(r.peers, 2);
+  assert.equal(r.rows.find((x) => x.key === 'hp').rank, 1);
+  assert.equal(r.rows.find((x) => x.key === 'reload').rank, 2);
+  assert.equal(Lab.specRanks(SPECS, 999), null);
+});
+test('сравнение до 8: кап, лучшие, нет данных не ноль', () => {
+  const cmp = Lab.compareMany(SPECS, [1, 2, 3, 4, 5, 6, 7, 8, 9], { 1: 'ИС-7' });
+  assert.equal(cmp.tanks.length, 8);
+  assert.equal(cmp.tanks[0].name, 'ИС-7');
+  const hp = cmp.rows.find((r) => r.key === 'hp');
+  assert.deepEqual(hp.best, [0]); assert.equal(hp.values[3], null);
+  const cmp2 = Compare.compareMany([1, 2], { specs: SPECS, names: { 1: 'ИС-7', 2: 'Объект' } });
+  assert.equal(cmp2.tanks.length, 2);
+  assert.ok(cmp2.rows.find((r) => r.key === 'hp').best.includes(0));
+});
+test('контейнеры: математика и честность', () => {
+  const r = Lab.containerCalc({ price: 100, count: 10, chancePct: 5, guaranteedEvery: 10 });
+  assert.equal(r.expected, 0.5);
+  assert.equal(r.probAtLeastOnePct, 40.1);
+  assert.equal(r.guaranteed, 1); assert.equal(r.totalCost, 1000); assert.equal(r.costPerExpected, 2000);
+  assert.match(r.note, /не подтверждает/);
+  assert.equal(Lab.containerCalc({ count: 0, chancePct: 5 }), null);
+  assert.equal(Lab.containerCalc({ count: 5, chancePct: 101 }), null);
+  assert.equal(Lab.subscriptionCalc({ price: 300, days: 30, battlesPerDay: 10 }).perBattle, 1);
+});
+test('ПФТ2 gun-marks: random solo, baseXp, dedup, кап, eligibility', () => {
+  const feed = [];
+  for (let i = 0; i < 50; i++) feed.push({ tankId: 1, tankName: 'ИС-7', tier: 10, baseXp: 800, xp: 1600, ts: i, roomTypeId: 1, platoon: null, arenaId: 'a' + i });
+  feed.push({ tankId: 1, tier: 10, baseXp: 2000, ts: 99, roomTypeId: 7, platoon: null, arenaId: 'rated' });
+  feed.push({ tankId: 1, tier: 10, baseXp: 2000, ts: 98, roomTypeId: 1, platoon: 42, arenaId: 'platoon' });
+  feed.push({ tankId: 1, tier: 10, baseXp: 800, ts: 0, roomTypeId: 1, platoon: null, arenaId: 'a0' });
+  const gm = TF.gunMarksByTank(feed, 50)[0];
+  assert.equal(gm.avgXp, 800); assert.equal(gm.battles, 50); assert.equal(gm.eligible, true);
+  assert.match(gm.note, /взвешенное/); assert.match(gm.note, /IX–X/);
+  const low = TF.gunMarksByTank([{ tankId: 9, tier: 5, baseXp: 900, ts: 1, roomTypeId: 1 }], 50)[0];
+  assert.equal(low.eligible, false);
+  assert.equal(TF.gunMarksWindow([{ baseXp: 800000, ts: 1 }]).battles, 0);
+  assert.equal(TF.retainReplayFeed(Array.from({ length: 100 }, (_, i) => ({ tankId: 1, ts: i })), 60, 600).length, 60);
+});
+test('ПФТ2 фильтр: unknown mastery, роль без ТТХ, boolean-мусор', () => {
+  for (const m of [null, '', false]) assert.equal(TF.matches({ tier: 10, mastery: m }, { mastery: [0] }), false);
+  assert.equal(TF.roleOf({ type: 'heavyTank' }, null), null);
+  assert.equal(TF.roleOf({ type: 'AT-SPG', tier: 5 }, [1000, 40, 300, 300, 200, 8, 2000, 0, 1, 0, 5, 0]), 'destroyer');
+  assert.deepEqual(TF.normalizeFilter({ tiers: [true], mastery: [true] }), TF.emptyFilter());
+  assert.equal(TF.masteryInfo(true), null);
+});
+test('wiring: main baseXp/retention, parser null, UI lab, build.files', () => {
+  const main = fs.readFileSync(path.join(SRC, 'main.js'), 'utf8');
+  const parser = fs.readFileSync(path.join(SRC, 'replay-parser.js'), 'utf8');
+  const html = fs.readFileSync(path.join(SRC, 'renderer/index.html'), 'utf8');
+  const pkg = fs.readFileSync(path.join(SRC, 'package.json'), 'utf8');
+  assert.match(main, /baseXp: b\.baseXp/);
+  assert.match(main, /retainReplayFeed\(feed, 60, 600\)/);
+  assert.doesNotMatch(parser, /saneTs\(meta && meta\.battleStartTime\) \|\| Date\.now\(\)/);
+  assert.match(html, /tankLabHtml/); assert.match(html, /tank-lab229\.js/);
+  assert.match(pkg, /renderer\/tank-lab229\.js/);
+});

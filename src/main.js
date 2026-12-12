@@ -6582,7 +6582,7 @@ async function importReplays(buffers) {
       // result/damage/credits/...); при битом файле — reject.
       const b = await ReplayParser.parseReplay(item.buffer, item.name, ReplayAnalytics229.parseStream);
       if (!b || b.id == null) { failed++; failedNames.push(item.name); continue; }
-      const date = b.ts ? new Date(b.ts).toISOString() : new Date().toISOString();
+      const date = b.ts ? new Date(b.ts).toISOString() : null;
       const key = WgAccuracy.replayDedupKey({ arenaId: b.id || null, timestampSecs: b.ts ? Math.floor(b.ts / 1000) : null, tankId: b.tankId });
       if (key && seen.has(key)) { skipped++; continue; }
       seen.add(key);
@@ -6590,13 +6590,13 @@ async function importReplays(buffers) {
       const entry = { arenaId: b.id || null, date,
         map: b.map || null, mode: b.mode || b.roomType || null, result: b.result || null,
         tankId: b.tankId || null, tankName: b.tankName || null, damage: b.damage || 0, frags: b.frags || 0,
-        credits: b.credits != null ? b.credits : null, xp: b.xp || 0, freeXp: b.freeXp != null ? b.freeXp : null, platoon: me && me.platoonId != null ? me.platoonId : null, ts: b.ts || null, accountId: b.accountId || null, assisted: b.assisted != null ? b.assisted : null, blocked: b.blocked != null ? b.blocked : null, shots: b.shots != null ? b.shots : null, hits: b.hits != null ? b.hits : null, penetrations: b.penetrations != null ? b.penetrations : null, durationSecs: b.durationSecs != null ? b.durationSecs : null, survived: typeof b.survived === 'boolean' ? b.survived : null, roomType: b.roomType || null, stream: b.stream || null, tankType: ((store.topTanks || []).find((x) => String(x.tankId) === String(b.tankId)) || {}).type || null,
+        credits: b.credits != null ? b.credits : null, xp: b.xp || 0, baseXp: b.baseXp != null ? b.baseXp : null, roomTypeId: b.roomTypeId != null ? b.roomTypeId : null, tier: ((store.topTanks || []).find((x) => String(x.tankId) === String(b.tankId)) || {}).tier || null, platoonSize: me && me.platoonId != null && Array.isArray(b.players) ? b.players.filter((p) => p.platoonId != null && String(p.platoonId) === String(me.platoonId)).length : 1, freeXp: b.freeXp != null ? b.freeXp : null, platoon: me && me.platoonId != null ? me.platoonId : null, ts: b.ts || null, accountId: b.accountId || null, assisted: b.assisted != null ? b.assisted : null, blocked: b.blocked != null ? b.blocked : null, shots: b.shots != null ? b.shots : null, hits: b.hits != null ? b.hits : null, penetrations: b.penetrations != null ? b.penetrations : null, durationSecs: b.durationSecs != null ? b.durationSecs : null, survived: typeof b.survived === 'boolean' ? b.survived : null, roomType: b.roomType || null, stream: b.stream || null, tankType: ((store.topTanks || []).find((x) => String(x.tankId) === String(b.tankId)) || {}).type || null,
         players: Array.isArray(b.players) ? b.players.map((p) => ({ accountId: p.accountId, name: p.nickname, nickname: p.nickname, clanTag: p.clanTag || null, tankId: p.tankId, platoonId: p.platoonId, damage: p.damage, assisted: p.assisted, blocked: p.blocked, xp: p.xp, credits: p.credits, shots: p.shots, hits: p.hits, frags: p.frags, team: p.team })) : [] };
       feed.unshift(entry);
       added++;
     } catch (e) { failed++; failedNames.push(item.name); console.log('[replay] parse failed ' + item.name + ': ' + (e && e.message)); }
   }
-  store.replayFeed = feed.slice(0, 200);
+  store.replayFeed = TankFilter229.retainReplayFeed(feed, 60, 600); // ПФТ2: окно 50 на танк не режется глобальным капом
   saveStore(); broadcast();
   return { ok: true, added, skipped, failed, failedNames, total: store.replayFeed.length };
 }

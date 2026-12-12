@@ -36,6 +36,7 @@
     4: { label: 'Знак классности «Мастер»', short: 'Мастер', icon: 'markOfMastery.webp' },
   };
   function masteryInfo(m) {
+    if (typeof m === 'boolean' || m == null || m === '') return null;
     const v = Number(m);
     return Number.isInteger(v) && MASTERY[v] ? Object.assign({ value: v }, MASTERY[v]) : null;
   }
@@ -46,7 +47,9 @@
     const alpha = Array.isArray(spec) ? Number(spec[3]) : NaN;
     if (type === 'lightTank') return 'scout';
     if (type === 'SPG') return 'support';
-    if (type === 'AT-SPG') return alpha >= 500 ? 'destroyer' : 'sniper';
+    if (!Array.isArray(spec)) return null; // без ТТХ роль не выдумываем
+    const tier = Number((row && row.tier) || spec[10]) || 10;
+    if (type === 'AT-SPG') return Number.isFinite(alpha) && alpha >= 50 * tier ? 'destroyer' : 'sniper';
     if (type === 'heavyTank') return Number.isFinite(speed) && speed < 40 ? 'positional' : 'assault';
     if (type === 'mediumTank') return Number.isFinite(speed) && speed >= 55 ? 'cavalry' : 'universal';
     return null;
@@ -56,6 +59,7 @@
     if (!Array.isArray(v)) return [];
     const out = [];
     for (const x of v) {
+      if (typeof x === 'boolean' || x == null || x === '') continue;
       const k = allowed === TIERS || allowed === 'mastery' ? Number(x) : String(x);
       const ok = allowed === 'mastery' ? [0, 1, 2, 3, 4].includes(k) : allowed.includes(k);
       if (ok && !out.includes(k)) out.push(k);
@@ -102,6 +106,7 @@
     }
     if (f.mastery.length) {
       const m = typeof masteryOf === 'function' ? masteryOf(row) : row.mastery;
+      if (typeof m === 'boolean' || m == null || m === '') return false; // неизвестно != без знака
       const v = Number(m);
       if (!Number.isInteger(v) || v < 0 || v > 4 || !f.mastery.includes(v)) return false;
     }
@@ -125,13 +130,27 @@
   // в любом порядке. Окно — последние 50 боёв с известным боевым XP.
   // neededNextXp: XP следующего боя, чтобы средний окна не упал после
   // выпадения самого старого боя окна (null — окно ещё не полное).
+  function pluralBattles(n) { const d = n % 10, h = n % 100; return d === 1 && h !== 11 ? 'боя' : (d >= 2 && d <= 4 && (h < 12 || h > 14) ? 'боёв' : 'боёв'); }
+  // Отметки считаются только по случайным соло-боям: roomTypeId=1 и без взвода.
+  function gunMarkEligibleBattle(b) {
+    if (!b) return false;
+    if (b.roomTypeId != null && Number(b.roomTypeId) !== 1) return false;
+    if (b.platoon != null && b.platoon !== 0 && b.platoon !== false) return false;
+    if (Number(b.platoonSize) > 1) return false;
+    return true;
+  }
   function gunMarksWindow(battles, windowSize) {
     const size = Number.isInteger(windowSize) && windowSize > 0 ? windowSize : 50;
+    const seen = new Set();
     const rows = (Array.isArray(battles) ? battles : [])
+      .filter(gunMarkEligibleBattle)
       .map((b) => {
-        if (!b) return null;
-        const xp = b.baseXp != null ? Number(b.baseXp) : (b.xp != null ? Number(b.xp) : NaN);
-        if (!Number.isFinite(xp) || xp < 0) return null;
+        const raw = b.baseXp != null ? b.baseXp : b.xp;
+        if (typeof raw === 'boolean' || raw == null || raw === '') return null;
+        const xp = Number(raw);
+        if (!Number.isFinite(xp) || xp < 0 || xp > 5000) return null; // выброс/опечатка не травит среднее
+        const aid = b.arenaId != null ? String(b.arenaId) : (b.id != null ? String(b.id) : null);
+        if (aid) { if (seen.has(aid)) return null; seen.add(aid); }
         const ts = b.ts != null ? Number(b.ts) : Date.parse(b.date || '');
         return { xp, ts: Number.isFinite(ts) ? ts : 0 };
       })
@@ -143,34 +162,44 @@
     const avgXp = n ? sum / n : null;
     const dropping = n === size ? win[0] : null;
     return {
-      windowSize: size,
-      battles: n,
-      totalBattles: rows.length,
-      full: n === size,
+      windowSize: size, battles: n, totalBattles: rows.length, full: n === size,
       avgXp: avgXp == null ? null : Math.round(avgXp * 10) / 10,
       droppingXp: dropping ? dropping.xp : null,
       neededNextXp: dropping ? dropping.xp : null,
       lastXp: n ? win[n - 1].xp : null,
-      note: 'Средний боевой XP за последние ' + n + ' боёв из реплеев. Официальный процент отметок игра не отдаёт: пороги WG по танку меняются ежедневно и в реплее отсутствуют.',
+      note: 'Простое среднее боевого XP за последние ' + n + ' ' + pluralBattles(n) + ' (случайные соло-бои из реплеев). Игра считает взвешенное среднее (свежие бои важнее), поэтому цифра — ориентир, не официальный процент: пороги WG меняются ежедневно и в реплее отсутствуют. Отметки доступны на танках IX–X уровня при 5000+ боёв на аккаунте.',
     };
+  }
+  // Retention ленты: окно 50 на танк не должно резаться глобальным капом.
+  function retainReplayFeed(feed, perTank, globalCap) {
+    const per = Number.isInteger(perTank) && perTank > 0 ? perTank : 60;
+    const cap = Number.isInteger(globalCap) && globalCap > 0 ? globalCap : 600;
+    const counts = {}; const out = [];
+    for (const r of Array.isArray(feed) ? feed : []) {
+      const id = r && r.tankId != null ? String(r.tankId) : '?';
+      counts[id] = (counts[id] || 0) + 1;
+      if (counts[id] <= per) out.push(r);
+      if (out.length >= cap) break;
+    }
+    return out;
   }
   function gunMarksByTank(feed, windowSize) {
     const byTank = {};
     for (const r of Array.isArray(feed) ? feed : []) {
       if (!r || r.tankId == null) continue;
       const id = String(r.tankId);
-      if (!byTank[id]) byTank[id] = { tankId: Number(r.tankId), tankName: r.tankName || null, battles: [] };
+      if (!byTank[id]) byTank[id] = { tankId: Number(r.tankId), tankName: r.tankName || null, tier: r.tier != null ? Number(r.tier) : (r.tankTier != null ? Number(r.tankTier) : null), battles: [] };
       byTank[id].battles.push(r);
       if (!byTank[id].tankName && r.tankName) byTank[id].tankName = r.tankName;
     }
     return Object.values(byTank)
-      .map((t) => Object.assign({ tankId: t.tankId, tankName: t.tankName }, gunMarksWindow(t.battles, windowSize)))
+      .map((t) => Object.assign({ tankId: t.tankId, tankName: t.tankName, tier: t.tier, eligible: t.tier == null ? null : (t.tier >= 9 && t.tier <= 10) }, gunMarksWindow(t.battles, windowSize)))
       .sort((a, b) => b.battles - a.battles || (b.avgXp || 0) - (a.avgXp || 0));
   }
   return {
     ROMAN, TIERS, NATIONS, TYPES, ROLES, MASTERY,
     masteryInfo, roleOf, emptyFilter, normalizeFilter, toggleFilter,
     isActive, matches, applyFilter, keepSelected,
-    gunMarksWindow, gunMarksByTank,
+    gunMarksWindow, gunMarksByTank, gunMarkEligibleBattle, retainReplayFeed,
   };
 });

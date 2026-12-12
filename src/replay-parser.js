@@ -627,7 +627,7 @@
       br.playerResults.push({
         resultId: asNum(first(pr, 1)),
         credits: asNum(first(info, 2)) || 0,
-        baseXp: asNum(first(info, 3)) || 0,
+        baseXp: first(info, 3) == null ? null : asNum(first(info, 3)),
         nShots: asNum(first(info, 4)) || 0,
         nHitsDealt: asNum(first(info, 5)) || 0,
         nPenetrationsDealt: asNum(first(info, 7)) || 0,
@@ -688,7 +688,7 @@
         tankId: r.tankId || null,
         damage: r.damageDealt || 0,
         frags: r.nEnemiesDestroyed || 0,
-        xp: r.baseXp || 0,
+        xp: r.baseXp != null ? r.baseXp : null,
         credits: r.credits || 0,
         shots: r.nShots || 0,
         hits: r.nHitsDealt || 0,
@@ -721,7 +721,7 @@
     return {
       // Id дедупа — arena id из pickle, даже без meta.json.
       id: String(meta && meta.arenaUniqueId ? meta.arenaUniqueId : arenaId != null ? arenaId : ''),
-      ts: saneTs(br.timestampSecs) || saneTs(meta && meta.battleStartTime) || Date.now(),
+      ts: saneTs(br.timestampSecs) || saneTs(meta && meta.battleStartTime) || null,
       result: result,
       roomType: ROOM_TYPES[br.roomType] || 'Тип ' + br.roomType,
       roomTypeId: br.roomType,
@@ -738,7 +738,7 @@
       damage: br.author.damageDealt,
       frags: authorStats.frags || 0,
       xp: br.author.totalXp,
-      baseXp: authorStats.xp || 0,
+      baseXp: authorStats.xp != null ? authorStats.xp : null,
       credits: br.author.totalCredits,
       freeXp: br.freeXp,
       shots: br.author.nShots,
