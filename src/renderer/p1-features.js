@@ -30,15 +30,15 @@
 })(typeof self !== 'undefined' ? self : this, function () {
   'use strict';
 
-  var WN8_SOURCE = 'BlitzKit averages (blitz-stats.pages.dev/assets/averages.pb)';
+  var WN8_SOURCE = 'Эталонные значения (средние по серверу)';
   var WN8_SOURCE_URL = 'https://blitz-stats.pages.dev/assets/averages.pb';
   var WOTNEWS_REJECTED =
-    'Таблица wot-news 2026-12-08 — это PC World of Tanks (XVM), а не Blitz: в ней САУ, Швеция, Чехия, Польша, Италия. Считать по ней WN8 для Blitz — выдумка, поэтому она не используется. WN8 считается только по BlitzKit averages.pb (713 танков Blitz, expected 2026-07-31).';
+    'Таблица wot-news 2026-12-08 — это PC-версия игры, а не Blitz: в ней САУ, Швеция, Чехия, Польша, Италия. Считать по ней WN8 для Blitz — выдумка, поэтому она не используется. WN8 считается только по эталонным значениям (713 танков Blitz, expected 2026-07-31).';
   var LESTA_NOTE =
-    'Сервер Lesta (RU) пока не поддерживается: Wargaming API для Blitz работает только для EU/NA/ASIA, а у Lesta отдельный API без публичного доступа. Выбор региона RU недоступен — это честное ограничение, а не баг.';
+    'Регион RU пока не поддерживается: официальный API работает только для EU/NA/ASIA, а для RU нет публичного доступа. Выбор региона RU недоступен — это честное ограничение, а не баг.';
   var SLOGAN = 'Твоя статистика — рядом с игрой, с разбором после каждого боя';
   var CREDIT_NOTE =
-    'Кредитный коэффициент танка нигде не публикуется: его нет ни в BlitzKit definitions, ни в энциклопедии Wargaming. Прибыльность считается только из ваших реплеев (кредиты за бой) — без реплеев честное «нет данных».';
+    'Кредитный коэффициент танка нигде не публикуется. Прибыльность считается только из ваших реплеев (кредиты за бой) — без реплеев честное «нет данных».';
 
   function isNum(v) {
     return typeof v === 'number' && isFinite(v);
@@ -365,7 +365,7 @@
         label: null,
         usedTanks: 0,
         reason: noAvg
-          ? 'нет ожидаемых значений (BlitzKit averages)'
+          ? 'нет эталонных значений'
           : 'нет данных о засветах по танкам — WN8 не считается',
       };
     var v = calculateWN8(ex, pl);
@@ -396,7 +396,7 @@
         reason:
           battles < 10
             ? 'меньше 10 боёв — полоса не считается (шум)'
-            : 'нет средних BlitzKit для этого танка',
+            : 'нет эталонных значений для этого танка',
       };
     var band =
       p.percentile >= 90
@@ -414,16 +414,16 @@
       percentile: p.percentile,
       band: band,
       approx: true,
-      note: 'Процентиль — приближение: BlitzKit публикует среднее и разброс, но не само распределение.',
+      note: 'Процентиль — приближение: публикуется среднее и разброс, но не само распределение.',
     };
   }
   // Строка «средний игрок на этом танке делает X» (п.304).
   function averagePlayerRow(tankId, averages) {
     var avg = averages && averages.tanks ? averages.tanks[String(tankId)] : null;
     if (!avg || !avg.mu)
-      return { available: false, reason: 'нет средних BlitzKit для этого танка' };
+      return { available: false, reason: 'нет эталонных значений для этого танка' };
     var e = expectedPerBattle(avg.mu);
-    if (!e) return { available: false, reason: 'нет средних BlitzKit для этого танка' };
+    if (!e) return { available: false, reason: 'нет эталонных значений для этого танка' };
     return {
       available: true,
       expDamage: Math.round(e.damage),
@@ -987,7 +987,7 @@
       tankType: row[11],
       gunTypeRu: row[9] === 1 ? 'Барабан' : row[9] === 2 ? 'Дозарядка' : 'Обычное',
       tankTypeRu: row[11] === 1 ? 'Премиум' : row[11] === 2 ? 'Коллекционный' : 'Исследуемый',
-      source: 'Файлы игры BlitzKit, версия ' + (specs.version || '11.22'),
+      source: 'Файлы игры, версия ' + (specs.version || '11.22'),
       note: 'Базовые значения без бонусов экипажа, оборудования и пайков — в бою цифры будут выше.',
     };
   }
@@ -1512,45 +1512,57 @@
   // ---------- Tier list / мета-отчёты (п.263) ----------
   // Из ТТХ файлов игры: топ по ДПМ внутри уровня+класса. Мета — это
   // базовые ТТХ без экипажа/оборудования; честно подписано.
-  function metaReport(specs) {
-    if (!specs || !specs.tanks) return { available: false, note: 'нет таблицы ТТХ' };
-    var byTierClass = {};
+  // 2.2.7 (баг 1): рендерер ждёт tiers МАССИВОМ [{tier, tanks: [имена]}]
+  // (index.html: meta-блок делает .slice().map(t => t.tier, t.tanks)) —
+  // раньше builder возвращал ОБЪЕКТ {tier: {prem, reg}} и «Прогресс»
+  // падал с «(e.meta.tiers || []).slice is not a function». Топ-3 по ДПМ
+  // внутри уровня 5–10 (прем+обычные вместе), только имена танков —
+  // никаких tankId и [object Object]. summary — то же, что note:
+  // рендерер читает pr.meta.summary.
+  function metaReport(specs, names) {
+    var noteText =
+      'Топ по ДПМ внутри уровня (5–10) из базовых ТТХ файлов игры ' +
+      (specs && specs.version ? specs.version : '11.22') +
+      ' — без бонусов экипажа и оборудования. Это ориентир меты, а не рейтинг игроков.';
+    if (!specs || !specs.tanks)
+      return { available: false, note: 'нет таблицы ТТХ', summary: 'нет таблицы ТТХ' };
+    var byTier = {};
     Object.keys(specs.tanks).forEach(function (id) {
       var r = specs.tanks[id];
-      var tier = r[10],
-        type = r[11];
-      if (tier < 5 || (type === 2 && false)) return; // только исследуемые/премиум 5–10 уровня
-      var key = tier + ':' + (type === 1 ? 'prem' : 'reg');
-      (byTierClass[key] = byTierClass[key] || []).push({
-        tankId: Number(id),
-        dpm: r[6],
-        hp: r[0],
-        damage: r[3],
-        penetration: r[4],
-        tier: tier,
-        premium: type === 1,
+      var tier = r[10];
+      if (tier < 5 || tier > 10) return;
+      var nm = (names && (names[String(id)] || names[Number(id)])) || null;
+      if (!nm) return; // без имени танк в мета-отчёт не попадает — никаких «Танк 123»
+      (byTier[tier] = byTier[tier] || []).push({ name: nm, dpm: r[6] || 0 });
+    });
+    var tiers = Object.keys(byTier)
+      .map(function (t) {
+        return Number(t);
+      })
+      .sort(function (a, b) {
+        return b - a;
+      })
+      .map(function (tier) {
+        var top = byTier[tier]
+          .slice()
+          .sort(function (a, b) {
+            return b.dpm - a.dpm;
+          })
+          .slice(0, 3)
+          .map(function (x) {
+            return x.name;
+          });
+        return { tier: tier, tanks: top };
+      })
+      .filter(function (t) {
+        return t.tanks.length > 0;
       });
-    });
-    var tiers = {};
-    Object.keys(byTierClass).forEach(function (key) {
-      var parts = key.split(':');
-      var tier = Number(parts[0]);
-      var rows = byTierClass[key]
-        .slice()
-        .sort(function (a, b) {
-          return (b.dpm || 0) - (a.dpm || 0);
-        })
-        .slice(0, 5);
-      (tiers[tier] = tiers[tier] || {})[parts[1]] = rows;
-    });
     return {
       available: true,
       tiers: tiers,
       version: specs.version || '11.22',
-      note:
-        'Топ по ДПМ внутри уровня (5–10) из базовых ТТХ файлов игры ' +
-        (specs.version || '11.22') +
-        ' — без бонусов экипажа и оборудования. Это ориентир меты, а не рейтинг игроков.',
+      note: noteText,
+      summary: noteText,
     };
   }
 
@@ -1585,7 +1597,7 @@
       rows: rows.sort(function (a, b) {
         return b.owned - a.owned || b.count - a.count;
       }),
-      note: 'Всего видов медалей — из энциклопедии Wargaming; полученные — из account/achievements. Медали, которых нет, показаны как «не получена».',
+      note: 'Всего видов медалей — по официальным данным. Медали, которых нет, показаны как «не получена».',
     };
   }
 

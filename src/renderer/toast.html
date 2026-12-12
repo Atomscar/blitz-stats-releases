@@ -2,6 +2,7 @@
 <html lang="ru">
 <head>
 <meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self' data:; connect-src 'none'; media-src 'self' data: blob:; worker-src 'self' blob:; object-src 'none'; base-uri 'none'; form-action 'none'; frame-src 'none'">
 <title>Blitz Stats — бой окончен</title>
 <style>
   /* 2.2.3: всплывающее окно после боя — компактное, в углу, поверх игры.
@@ -28,7 +29,7 @@
   .loss .mark { color: #ff6b6b; }
   .title { font-size: 16px; font-weight: 700; flex: 1; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   .title .tank { font-weight: 400; color: #9aa7b5; font-size: 13px; }
-  #btnX { background: none; border: none; color: #8b98a8; font-size: 15px; cursor: pointer; padding: 2px 6px; line-height: 1; }
+  #btnX { background: none; border: none; color: #8b98a8; font-size: 15px; cursor: pointer; padding: 2px 6px; line-height: 1; min-width: 24px; min-height: 24px; }
   #btnX:hover { color: #fff; }
   .row2 { display: flex; gap: 14px; margin-top: 8px; font-size: 13px; white-space: nowrap; overflow: hidden; }
   .row2 b { color: #ffb347; font-weight: 700; }
@@ -36,6 +37,10 @@
   .row3 { margin-top: 7px; font-size: 12.5px; color: #c7d2de; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   .row3 b { font-weight: 700; }
   .row3 .up { color: #3fce62; }
+  /* 2.2.7: дельта-пилюля — единый стиль с виджетом и главным окном. */
+  .delta-pill { display: inline-block; margin-left: 6px; padding: 0 8px; border-radius: 20px; font-size: 12px; font-weight: 800; white-space: nowrap; vertical-align: middle; }
+  .delta-pill.up { color: #3fce62; background: rgba(63,206,98,.16); border: 1px solid rgba(63,206,98,.45); }
+  .delta-pill.down { color: #ff9d9d; background: rgba(255,107,107,.14); border: 1px solid rgba(255,107,107,.4); }
   .row3 .down { color: #ff6b6b; }
   .record { color: #ffd166; font-weight: 700; }
   @media (prefers-reduced-motion: reduce) { #toast { animation: none; } #toast.closing { transition: none; } }
@@ -61,7 +66,7 @@
   // Если getState не прочитался или настройки нет — НЕ стрелять
   // (fail closed), а не стрелять «по умолчанию».
   function maybeConfetti(d){
-    if (!d || d.win !== true) return; // салют — только победа
+    if (!d || d.win !== true || d.test === true) return; // салют — только настоящая победа, не тест
     if (window.matchMedia && matchMedia('(prefers-reduced-motion: reduce)').matches) return;
     if (typeof window.confetti !== 'function') return;
     if (!window.blitz || !window.blitz.getState) return; // настройка неизвестна — не стрелять
@@ -77,6 +82,15 @@
   }
   function fmt(n){ if(n==null) return '—'; return Number(n).toLocaleString('ru-RU'); }
   function pct(v){ if(v==null) return '—'; return v.toFixed(2).replace('.', ',') + '%'; }
+  // 2.2.7: дельта-пилюля «+0,02% ↗» / «−15 ↘»; ноль после округления — нет пилюли.
+  function deltaPill(v, kind){
+    if (v == null || !isFinite(v)) return '';
+    var r = kind === 'pct' ? Math.round(v * 100) / 100 : Math.round(v);
+    if (!r) return '';
+    var up = r > 0;
+    var num = kind === 'pct' ? Math.abs(r).toFixed(2).replace('.', ',') + '%' : fmt(Math.abs(r));
+    return ' <span class="delta-pill ' + (up ? 'up' : 'down') + '">' + (up ? '+' : '−') + num + ' ' + (up ? '↗' : '↘') + '</span>';
+  }
   // Правильные формы множественного числа: 1 бой, 2–4 боя, 5–20 боёв,
   // 21 бой, 22–24 боя, 25–30 боёв… — и согласование глагола: глагол
   // в единственном числе, когда форма существительного единственная
@@ -102,36 +116,34 @@
     var dmgLbl = d.battles === 1 ? 'Урон' : 'Всего урона';
     var wr = '';
     if (d.sesWinrateBefore != null && d.sesWinrateAfter != null) {
-      var delta = d.sesWinrateAfter - d.sesWinrateBefore;
-      var ds = (delta >= 0 ? '+' : '') + delta.toFixed(2).replace('.', ',') + '%';
-      var cls = delta > 0 ? 'up' : (delta < 0 ? 'down' : '');
-      wr = 'Винрейт сессии: <b>' + pct(d.sesWinrateBefore) + ' → ' + pct(d.sesWinrateAfter) + '</b> <span class="' + cls + '">(' + ds + ')</span>';
+      wr = 'Винрейт сессии: <b>' + pct(d.sesWinrateBefore) + ' → ' + pct(d.sesWinrateAfter) + '</b>' + deltaPill(d.sesWinrateAfter - d.sesWinrateBefore, 'pct');
     } else if (d.sesWinrateAfter != null) {
       wr = 'Винрейт сессии: <b>' + pct(d.sesWinrateAfter) + '</b>';
     }
-    var rec = d.record ? ' <span class="record">🏆 Рекорд урона!</span>' : '';
+    // Пакет 4: честное имя рекорда — API карьерный максимум не отдаёт,
+    // рекорд считается по наблюдениям приложения / журналу сессии.
+    var rec = d.record ? ' <span class="record">🏆 Рекорд урона за всё время наблюдений!</span>' : (d.sessionRecord ? ' <span class="record">🏆 Рекорд урона этой сессии!</span>' : '');
     // 2.2.5: дельта ср. урона сессии — как у винрейта, но в очках урона
     // (не в %: урон измеряется очками, пример пользователя «2 100 → 2 045 (−55)»).
     var dmgDelta = '';
     if (d.sesAvgDamageBefore != null && d.sesAvgDamageAfter != null) {
-      var dd = d.sesAvgDamageAfter - d.sesAvgDamageBefore;
-      var dds = (dd >= 0 ? '+' : '') + fmt(dd);
-      var dcls = dd > 0 ? 'up' : (dd < 0 ? 'down' : '');
-      dmgDelta = 'Ср. урон сессии: <b>' + fmt(d.sesAvgDamageBefore) + ' → ' + fmt(d.sesAvgDamageAfter) + '</b> <span class="' + dcls + '">(' + dds + ')</span>';
+      dmgDelta = 'Ср. урон сессии: <b>' + fmt(d.sesAvgDamageBefore) + ' → ' + fmt(d.sesAvgDamageAfter) + '</b>' + deltaPill(d.sesAvgDamageAfter - d.sesAvgDamageBefore, 'int');
     } else if (d.sesAvgDamageAfter != null) {
       dmgDelta = 'Ср. урон сессии: <b>' + fmt(d.sesAvgDamageAfter) + '</b>';
     }
     toast.innerHTML =
+      (d.test ? '<div class="row3" style="color:#ffd166;font-weight:700;margin:0 0 6px">ТЕСТ — не настоящий бой, цифры примерные</div>' : '') +
       '<div class="row1"><span class="mark">' + mark + '</span><span class="title">' + title + tank + '</span><button id="btnX" title="Закрыть">✕</button></div>' +
       '<div class="row2"><span><span class="lbl">' + dmgLbl + ': </span><b>' + dmg + '</b></span><span><span class="lbl">Фраги: </span><b>' + fmt(d.frags) + '</b></span><span><span class="lbl">Опыт: </span><b>' + fmt(d.xp) + '</b></span></div>' +
       (wr ? '<div class="row3">' + wr + rec + '</div>' : (rec ? '<div class="row3">' + rec + '</div>' : '')) +
       (dmgDelta ? '<div class="row3">' + dmgDelta + '</div>' : '');
     var x = document.getElementById('btnX');
     if (x) x.addEventListener('click', function(e){ e.stopPropagation(); close(); });
+    if (d.test && window.confetti && window.confetti.reset) { try { window.confetti.reset(); } catch (e) {} } // тест без салюта и без остатков прошлого
     maybeConfetti(d);
-    timer = setTimeout(close, 6000);
+    timer = setTimeout(close, (d.durationMs >= 3000 && d.durationMs <= 15000) ? d.durationMs : 6000); // пакет 4: длительность из настроек
   }
-  function esc(s){ return String(s==null?'':s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;'); }
+  function esc(s){ return String(s==null?'':s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;').replace(/'/g,'&#39;'); }
   toast.addEventListener('click', close);
   if (window.blitz && window.blitz.onBattleToast) window.blitz.onBattleToast(show);
   // Тестовый крючок: BLITZ_TEST_TOAST проверяет окно через IPC, а не DOM.

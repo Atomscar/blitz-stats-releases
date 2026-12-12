@@ -2,7 +2,7 @@
    Vanilla JS, без зависимостей, без setInterval, один пассивный
    pointermove на document + один rAF. Без мыши/при reduced-motion —
    скрипт ничего не делает (enabled === false).
-   Экспорт: window.Blitz3D { enabled, init, blitzkitSlug, tank3dUrl }. */
+   Экспорт: window.Blitz3D { enabled, init }. */
 (function () {
   'use strict';
 
@@ -19,24 +19,6 @@
     /* matchMedia недоступен — эффекты выключены */
   }
   var enabled = fine && !reduced;
-
-  /* Слаг страницы танка на BlitzKit: проверено по 8 примерам
-     (is-7, is-2-shielded, object-452k, 50tp-prototyp, shptk-tvp-100,
-     concept-1b, vk-72-01-k, skoda-t-56 — см. README пакета).
-     Кириллица/пустое имя -> '' (ссылка не рисуется). */
-  function blitzkitSlug(name) {
-    var s = String(name || '');
-    if (!/[a-z]/i.test(s)) return ''; /* кириллица и т.п. — ссылки нет */
-    s = s.normalize('NFD').replace(/[\u0300-\u036f]/g, '');
-    return s
-      .toLowerCase()
-      .replace(/[^a-z0-9]+/g, '-')
-      .replace(/^-+|-+$/g, '');
-  }
-  function tank3dUrl(name) {
-    var s = blitzkitSlug(name);
-    return s ? 'https://blitzkit.app/tanks/' + s + '/' : '';
-  }
 
   var lastTilt = null,
     lastRow = null,
@@ -118,8 +100,6 @@
       return enabled;
     },
     init: init,
-    blitzkitSlug: blitzkitSlug,
-    tank3dUrl: tank3dUrl,
   };
 
   if (document.readyState === 'loading') {
