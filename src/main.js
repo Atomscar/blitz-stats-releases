@@ -28,7 +28,7 @@ function noteSwallowedError(err) {
   swallowedLogging = false;
 }
 // 2.2.6 (D-M1, R-PERF-02): отсчёт запуска — от загрузки модуля.
-const { performance } = require('node:perf_hooks');
+const Startup230 = require('./startup230.js'); try { Startup230.enableNodeCompileCache({ dir: require('path').join(require('electron').app.getPath('userData'), 'compile-cache') }); } catch (e) { noteSwallowedError(e); } const { performance } = require('node:perf_hooks'); // 2.3.0 п.155: compile cache до остальных локальных require
 performance.mark('blitz-start');
 // 2.2.6 smoke #9 (11 Dec 2026): ранний лог запуска — если Playwright снова
 // зависнет на electron.launch, в логе будет видно, дошёл ли main.js до старта.
@@ -82,8 +82,23 @@ const SectionA4 = require('./section-a4.js'); const A12Main = require('./section
 const SectionP6 = require('./renderer/section-p6.js'); const Charts228 = require('./renderer/charts228.js'); const Pt228 = require('./renderer/pt228.js'); const Pe228 = require('./renderer/pe228.js'); const Pek228 = require('./renderer/pek228.js'); const Pd228 = require('./renderer/pd228.js'); // ПД: подтверждения разрушительных действий + сброс виджета (renderer/pd228.js в build.files) // ПЭК экономика аккаунта (renderer/pek228.js в build.files) // ПЭ покрытие ТТХ (renderer/pe228.js в build.files) // ПТ таблица техники: колонки/пилюли/честные тоталы (renderer/pt228.js в build.files) // П6 №119-123,132-134; ПГ графики (renderer/**/* в build.files)
 const P6Main = require('./section-p6-main.js'); const A13Main = require('./section-a13-main.js'); // П8 А13 п.152-156: OCR-попап/онбординг/own-WN8, main не растёт
 let p6svcCache = null;
-function p6svc() { if (!p6svcCache) p6svcCache = P6Main.createP6({ getStore: () => store, saveStore, broadcast, computeWn8View, fetchTankStats, tankNameMap, getAverages: () => averagesMem, P1Features, SectionP6, SectionA, postJson, diagInstallId, gatewayUrl: () => process.env.BLITZ_TEST_AI_GATEWAY_URL || AI_GATEWAY_URL, sha256Hex: Diagnostics.sha256Hex, historyChartData, gameDayStr, ipcMain, dialog, clipboard, ClipboardItem, nativeImage, Menu, BrowserWindow, getMainWin: () => mainWin, renderSvgImage, fs, app, isPlainObj, log: (m) => { try { console.log(m); } catch (e) { noteSwallowedError(e); /* лог не роняет */ } } }); return p6svcCache; } // 2.2.8 (П4): схемы WG/бета/настройки/deep-link/справка (чистый модуль) // 2.2.8 (П3): полосы ТТХ/пробитие/среднее по уровню/сторож полей WG/аналитика opt-in // 2.2.8 (П1): прогноз топ-танков, архив сезонов, спарклайн формы, i18n
-const TankCompare = lazyRequire('./tank-compare.js'); let wiring230Cache = null; function wiring230() { if (!wiring230Cache) wiring230Cache = Wiring230.createWiring230({ getStore: () => store, saveStore, sessionStats, gameRunning: () => !!(typeof widgetAutoCompact !== 'undefined' && widgetAutoCompact && widgetAutoCompact.gameRunning), freeDiskBytes: () => { try { const st = fs.statfsSync(app.getPath('userData')); return st.bavail * st.bsize; } catch (e) { return null; } }, outboxSummary: () => diagQueue().summary(), outboxReports: () => diagQueue().items, log: (m) => { try { console.log(m); } catch (e) { noteSwallowedError(e); /* лог не роняет */ } } }); return wiring230Cache; } // 2.3.0 wiring session230/coach230/health230/session-state+OBS let a12svcCache = null; function a12svc() { if (!a12svcCache) a12svcCache = A12Main.createA12({ getStore: () => store, saveStore, broadcast, sessionStats, fs, path, importReplays, resetSession: () => { const c = store.career || {}; store.session = { startedAt: new Date().toISOString(), gameDay: gameDayStr(), baseBattles: c.regularBattles || 0, baseDamage: (c.damageDealt != null ? c.damageDealt : (c.avgDamage || 0) * (c.regularBattles || 0)), baseWins: c.wins || 0, ...sessionMetricBase(c), battles: 0, damage: 0, wins: 0 }; store.sessionBattles = []; store.lastBattle = null; }, log: (m) => { try { console.log(m); } catch (e) { /* лог не роняет */ } } }); return a12svcCache; } let a13svcCache = null; function a13svc() { if (!a13svcCache) a13svcCache = A13Main.createA13({ getStore: () => store, saveStore, broadcast, desktopCapturer, fs, showBattleToast: (data) => showBattleToast(data), ocrRecognizeText: (imagePath) => ocrUtilityClient.recognizeText(imagePath), isGameRunning: () => !!(widgetAutoCompact && widgetAutoCompact.gameRunning), knownTankNames: () => (store.topTanks || []).map((t) => t && t.name).filter(Boolean), gameDisplayId: () => { try { if (store.settings && store.settings.widgetDisplay) return store.settings.widgetDisplay; if (widgetWin && !widgetWin.isDestroyed()) return screen.getDisplayMatching(widgetWin.getBounds()).id; return screen.getPrimaryDisplay().id; } catch (e) { console.log('[a13] display: ' + (e && e.message)); return null; } }, thumbnailSize: () => { const d = screen.getAllDisplays().find((x) => String(x.id) === String(store.settings && store.settings.widgetDisplay)) || screen.getPrimaryDisplay(); const sf = d.scaleFactor || 1; return { width: Math.min(1600, Math.round(d.size.width * sf)), height: Math.min(1000, Math.round(d.size.height * sf)) }; }, tmpDir: () => app.getPath('userData'), tmpImagePath: () => path.join(app.getPath('userData'), 'ocr-result-screen-' + process.pid + '-' + Math.random().toString(36).slice(2, 10) + '.png'), addEconomyEntry: (entry) => { const v = SectionP6.validateEconomyEntry({ tank: entry.tank, credits: entry.credits, xp: entry.xp }, entry); if (v.ok) { if (!Array.isArray(store.ocrEconomy)) store.ocrEconomy = []; store.ocrEconomy = store.ocrEconomy.concat([Object.assign({}, v.entry, { source: 'ocr-auto-preliminary' })]).slice(-500); } }, log: (m) => { try { console.log(m); } catch (e) { /* лог не роняет */ } } }); return a13svcCache; } // 2.2.6 (№15): сравнение танков лоб в лоб
+function p6svc() { if (!p6svcCache) p6svcCache = P6Main.createP6({ getStore: () => store, saveStore, broadcast, computeWn8View, fetchTankStats, tankNameMap, getAverages: () => averagesMem, P1Features, SectionP6, SectionA, postJson, aiInstallId, gatewayUrl: () => process.env.BLITZ_TEST_AI_GATEWAY_URL || AI_GATEWAY_URL, sha256Hex: Diagnostics.sha256Hex, historyChartData, gameDayStr, ipcMain, dialog, dialogGuard: guardedDialog, clipboard, ClipboardItem, nativeImage, Menu, BrowserWindow, getMainWin: () => mainWin, renderSvgImage, fs, app, isPlainObj, log: (m) => { try { console.log(m); } catch (e) { noteSwallowedError(e); /* лог не роняет */ } } }); return p6svcCache; } // 2.2.8 (П4): схемы WG/бета/настройки/deep-link/справка (чистый модуль) // 2.2.8 (П3): полосы ТТХ/пробитие/среднее по уровню/сторож полей WG/аналитика opt-in // 2.2.8 (П1): прогноз топ-танков, архив сезонов, спарклайн формы, i18n
+const TankCompare = lazyRequire('./tank-compare.js'); let wiring230Cache = null; function wiring230() { if (!wiring230Cache) wiring230Cache = Wiring230.createWiring230({ getStore: () => store, saveStore, sessionStats, gameRunning: () => !!(typeof widgetAutoCompact !== 'undefined' && widgetAutoCompact && widgetAutoCompact.gameRunning), freeDiskBytes: () => { try { const st = fs.statfsSync(app.getPath('userData')); return st.bavail * st.bsize; } catch (e) { return null; } }, outboxSummary: () => diagQueue().summary(), outboxReports: () => diagQueue().items, selfHealActions: {
+    'rebuild-cache': () => { averagesMem = null; store.averagesCache = null; store.diagExplainCache = {}; store.featureFlagsCache = null; store.lastMasteryDiagCache = null; return true; },
+    'widget-recreate': () => { if (!widgetMode) return false; widgetRecovery.gaveUp = false; widgetRecovery.attempts = []; restartWidgetWindow('self-heal'); return true; },
+    'store-restore-backup': () => {
+      const shapeOk = (o) => !!(o && typeof o === 'object' && !Array.isArray(o) && o.settings && typeof o.settings === 'object' && Number.isInteger(o.schemaVersion));
+      if (shapeOk(store)) return false;
+      const bak = JSON.parse(fs.readFileSync(storePath + '.bak', 'utf8'));
+      if (!shapeOk(bak)) return false;
+      const attempts = store.selfHealAttempts;
+      for (const k of Object.keys(store)) delete store[k];
+      Object.assign(store, bak);
+      store.selfHealAttempts = attempts;
+      saveStore(); broadcast();
+      return true;
+    },
+  }, log: (m) => { try { console.log(m); } catch (e) { noteSwallowedError(e); /* лог не роняет */ } } }); return wiring230Cache; } // 2.3.0 wiring session230/coach230/health230/session-state+OBS let a12svcCache = null; function a12svc() { if (!a12svcCache) a12svcCache = A12Main.createA12({ getStore: () => store, saveStore, broadcast, sessionStats, fs, path, importReplays, resetSession: () => { sessionGen += 1; const c = store.career || {}; store.session = { startedAt: new Date().toISOString(), gameDay: gameDayStr(), baseBattles: c.regularBattles || 0, baseDamage: (c.damageDealt != null ? c.damageDealt : (c.avgDamage || 0) * (c.regularBattles || 0)), baseWins: c.wins || 0, ...sessionMetricBase(c), battles: 0, damage: 0, wins: 0 }; store.sessionBattles = []; store.lastBattle = null; }, log: (m) => { try { console.log(m); } catch (e) { noteSwallowedError(e); } } }); return a12svcCache; } let a13svcCache = null; function a13svc() { if (!a13svcCache) a13svcCache = A13Main.createA13({ getStore: () => store, saveStore, broadcast, desktopCapturer, fs, showBattleToast: (data) => showBattleToast(data), ocrRecognizeText: (imagePath) => ocrUtilityClient.recognizeText(imagePath), isGameRunning: () => !!(widgetAutoCompact && widgetAutoCompact.gameRunning), knownTankNames: () => (store.topTanks || []).map((t) => t && t.name).filter(Boolean), gameDisplayId: () => { try { if (store.settings && store.settings.widgetDisplay) return store.settings.widgetDisplay; if (widgetWin && !widgetWin.isDestroyed()) return screen.getDisplayMatching(widgetWin.getBounds()).id; return screen.getPrimaryDisplay().id; } catch (e) { console.log('[a13] display: ' + (e && e.message)); return null; } }, thumbnailSize: () => { const d = screen.getAllDisplays().find((x) => String(x.id) === String(store.settings && store.settings.widgetDisplay)) || screen.getPrimaryDisplay(); const sf = d.scaleFactor || 1; return { width: Math.min(1600, Math.round(d.size.width * sf)), height: Math.min(1000, Math.round(d.size.height * sf)) }; }, tmpDir: () => app.getPath('userData'), tmpImagePath: () => path.join(app.getPath('userData'), 'ocr-result-screen-' + process.pid + '-' + Math.random().toString(36).slice(2, 10) + '.png'), addEconomyEntry: (entry) => { const v = SectionP6.validateEconomyEntry({ tank: entry.tank, credits: entry.credits, xp: entry.xp }, entry); if (v.ok) { if (!Array.isArray(store.ocrEconomy)) store.ocrEconomy = []; store.ocrEconomy = store.ocrEconomy.concat([Object.assign({}, v.entry, { source: 'ocr-auto-preliminary' })]).slice(-500); } }, log: (m) => { try { console.log(m); } catch (e) { noteSwallowedError(e); } } }); return a13svcCache; } // 2.2.6 (№15): сравнение танков лоб в лоб
 const Farm = lazyRequire('./farm.js'); // 2.2.6 (№24): фарм по опыту; кредиты за бой API не отдаёт
 const TrialClient = lazyRequire('./trial-client.js'); // 2.2.6: серверный триал (trial-state-machine.js внутри); сервер пока не настроен — честный отказ, локальный триал не тронут
 const BlitzkitAverages = lazyRequire('./blitzkit-averages.json'); // 2.2.8 (п.45): 107 КБ JSON парсится при первом сравнении, не на старте
@@ -172,10 +187,22 @@ if (!gotSingleInstanceLock) {
   process.exit(0);
 } else {
   try { console.log('[BOOT] single-instance lock acquired'); } catch (e) { noteSwallowedError(e);}
-  app.on('second-instance', (_event, argv) => {
-    try { const link = SectionA4.deepLinkFromArgv(argv); if (link) setTimeout(() => handleDeepLink(link), 300); } catch (e) { noteSwallowedError(e);}
+  app.on('second-instance', (_event, argv, workingDirectory, additionalData) => {
     try {
-      if (Array.isArray(argv) && argv.includes('--hidden')) return; if (widgetMode) setWidgetMode(false); // ПАВ: --hidden окно не всплывает
+      // --hidden (автозапуск-дубль) подавляет и deep-link: скрытый
+      // старт не крадёт фокус у пользователя/игры.
+      if (Array.isArray(argv) && argv.includes('--hidden')) return;
+      const link = SectionA4.deepLinkFromArgv(argv);
+      // workingDirectory/additionalData — только в лог (диагностика
+      // автозапуска): значения не исполняются и им не доверяем.
+      try { console.log('[BOOT] second-instance cwd=' + String(workingDirectory || '') + ' additionalData=' + (additionalData && typeof additionalData === 'object' ? Object.keys(additionalData).join(',') : typeof additionalData)); } catch (e) { noteSwallowedError(e);}
+      if (link) {
+        // widget-ссылка не проходит через полное окно (вспышка+фокус):
+        // обработчик ссылки для widget сразу включает виджет.
+        setTimeout(() => handleDeepLink(link), link.action === 'widget' ? 50 : 300);
+        return;
+      }
+      if (widgetMode) setWidgetMode(false);
       // 2.2.6 (S1): если главное окно уничтожено, а виджет жив (или
       // виджета нет вовсе), — пересоздать главное окно вместо того,
       // чтобы молча завершить второй экземпляр, ничего не показав.
@@ -198,8 +225,21 @@ const APP_VERSION = app.getVersion();
 // список вкладок, tankId только цифры), чужое молча игнорируется.
 let pendingDeepLink = SectionA4.deepLinkFromArgv(process.argv);
 try {
-  if (process.defaultApp && process.argv.length >= 2) app.setAsDefaultProtocolClient('blitz-stats', process.execPath, [path.resolve(process.argv[1])]);
-  else app.setAsDefaultProtocolClient('blitz-stats');
+  const protoArgs = process.defaultApp && process.argv.length >= 2 ? [path.resolve(process.argv[1])] : undefined;
+  if (process.argv.includes('--unregister-protocol')) {
+    // Вызывается деинсталлятором: мёртвой записи протокола в реестре
+    // после удаления приложения оставаться не должно.
+    try { if (protoArgs) app.removeAsDefaultProtocolClient('blitz-stats', process.execPath, protoArgs); else app.removeAsDefaultProtocolClient('blitz-stats'); } catch (e) { noteSwallowedError(e);}
+    process.exit(0);
+  }
+  // Не перехватываем ассоциацию на каждом старте (две копии приложения
+  // воевали за протокол): регистрируемся, только если ещё не мы.
+  // В установщике протокол также прописан через build.protocols.
+  const isDefaultProto = protoArgs ? app.isDefaultProtocolClient('blitz-stats', process.execPath, protoArgs) : app.isDefaultProtocolClient('blitz-stats');
+  if (!isDefaultProto) {
+    if (protoArgs) app.setAsDefaultProtocolClient('blitz-stats', process.execPath, protoArgs);
+    else app.setAsDefaultProtocolClient('blitz-stats');
+  }
 } catch (e) { noteSwallowedError(e); /* регистрация протокола — best effort */ }
 app.on('open-url', (event, url) => {
   try { event.preventDefault(); const link = SectionA4.parseDeepLink(url); if (link) handleDeepLink(link); } catch (e) { noteSwallowedError(e);}
@@ -207,31 +247,42 @@ app.on('open-url', (event, url) => {
 function handleDeepLink(link) {
   try {
     if (!link) return;
-    if (widgetMode && link.action !== 'widget') setWidgetMode(false);
+    // widget-ссылка: сразу виджет, без показа/фокуса полного окна.
+    if (link.action === 'widget') { setWidgetMode(true); return; }
+    if (widgetMode) setWidgetMode(false);
     if (!mainWin || mainWin.isDestroyed()) { pendingDeepLink = link; createMainWindow(); return; }
     if (mainWin.isMinimized()) mainWin.restore();
     mainWin.show(); mainWin.focus();
-    if (link.action === 'tank') mainWin.webContents.send('open-tank-card', link.tankId);
-    else if (link.action === 'widget') setWidgetMode(true);
-    else mainWin.webContents.send('deep-link', link);
+    const sendWhenReady = (channel, payload) => {
+      // Рендерер в reload/загрузке: send до did-finish-load терялся,
+      // ссылка молча пропадала. Ждём готовности, потом шлём.
+      if (mainWin.webContents.isLoading()) {
+        mainWin.webContents.once('did-finish-load', () => { try { if (mainWin && !mainWin.isDestroyed()) mainWin.webContents.send(channel, payload); } catch (e) { noteSwallowedError(e);} });
+      } else mainWin.webContents.send(channel, payload);
+    };
+    if (link.action === 'tank') sendWhenReady('open-tank-card', link.tankId);
+    else sendWhenReady('deep-link', link);
   } catch (e) { noteSwallowedError(e); /* deep-link не роняет приложение */ }
 }
 // 2.2.8 (п.69): клик по OS-уведомлению фокусирует главное окно и
 // открывает релевантную вкладку (deep-link механизм п.80).
 function focusMainWindow(tab) {
   try {
+    if (tab) { handleDeepLink({ action: 'tab', tab: tab }); return; }
     if (widgetMode) setWidgetMode(false);
-    if (!mainWin || mainWin.isDestroyed()) { if (tab) pendingDeepLink = { action: 'tab', tab: tab }; createMainWindow(); return; }
+    if (!mainWin || mainWin.isDestroyed()) { createMainWindow(); return; }
     if (mainWin.isMinimized()) mainWin.restore();
     mainWin.show();
     try { mainWin.moveTop(); } catch (e) { noteSwallowedError(e); /* old Electron */ }
     mainWin.focus();
-    if (tab) mainWin.webContents.send('deep-link', { action: 'tab', tab: tab });
   } catch (e) { noteSwallowedError(e); /* фокус — best effort */ }
 }
 function osNotify(opts, tab) {
   const { Notification } = require('electron');
-  return SectionA4.createNotifier({ Notification: Notification, onClick: focusMainWindow })(opts, tab);
+  // Иконка по умолчанию у каждого OS-уведомления (тост без иконки
+  // выглядел чужим); явный icon вызывающего уважается.
+  const withIcon = Object.assign({}, opts || {}, { icon: (opts && opts.icon) || path.join(__dirname, 'assets', 'icon.png') });
+  return SectionA4.createNotifier({ Notification: Notification, onClick: focusMainWindow })(withIcon, tab);
 }
 // 2.2.8 (п.45): лимит дискового кэша Chromium 64 МБ — иконки/фоны не
 // должны раздувать userData без границы. До app.ready, как и GPU-флаги.
@@ -269,11 +320,16 @@ function writeCrashMarker(marker) {
 }
 let hwAccelerationDisabled = false;
 let gpuSafeModeAuto = false;
+let gpuSafeModeJustEnabled = false; // AM10: диалог — только на переходе
 try {
   // Находка #115: boot-маркер + постоянный gpuSafeMode читаются ДО ready.
   const boot = Stability.bootDecision(Stability.pruneCrashMarker(readCrashMarker(), Date.now()), Date.now());
   const consumed = Stability.consumeHwDisable(boot.marker, Date.now());
-  gpuSafeModeAuto = boot.autoSafeMode;
+  // AM10: авто-safe-mode живёт, пока жив gpuSafeMode+gpuSafeModeAuto в
+  // маркере, а не только в буте перехода: иначе со 2-го бута сырые фичи
+  // снова включены при программном рендере.
+  gpuSafeModeAuto = boot.marker.gpuSafeMode === true && boot.marker.gpuSafeModeAuto === true;
+  gpuSafeModeJustEnabled = boot.autoSafeMode;
   if (boot.disableHw || consumed.disable) {
     app.disableHardwareAcceleration();
     hwAccelerationDisabled = true;
@@ -501,8 +557,9 @@ app.on('child-process-gone', (_e, details) => {
 function isAllowedAuthNavigation(url) {
   try {
     const u = new URL(String(url));
+    if (u.username || u.password) return false;
     if (u.protocol === 'http:' && (u.hostname === '127.0.0.1' || u.hostname === 'localhost')) return true; // локальный callback входа
-    if (u.protocol !== 'https:') return false;
+    if (u.protocol !== 'https:' || u.port) return false;
     const h = u.hostname.toLowerCase();
     return h === 'api.worldoftanks.eu' || h === 'api.worldoftanks.com' || h === 'api.worldoftanks.asia' ||
       h.endsWith('.worldoftanks.eu') || h.endsWith('.worldoftanks.com') || h.endsWith('.worldoftanks.asia') ||
@@ -512,11 +569,14 @@ function isAllowedAuthNavigation(url) {
 function hardenWebContents(wc, kind) {
   if (!wc || typeof wc.on !== 'function') return;
   try {
-    wc.on('will-navigate', (e, url) => {
+    const guardNavigation = (e, url) => {
       if (kind === 'wg-auth' && isAllowedAuthNavigation(url)) return;
       e.preventDefault();
-      try { logAppError('ERROR', 'will-navigate заблокирован (' + kind + '): ' + String(url).slice(0, 160)); } catch (e2) { noteSwallowedError(e2);}
-    });
+      try { logAppError('ERROR', 'навигация заблокирована (' + kind + '): ' + String(url).slice(0, 160)); } catch (e2) { noteSwallowedError(e2);}
+    };
+    wc.on('will-navigate', guardNavigation);
+    // Серверный редирект не должен обходить allowlist навигации.
+    wc.on('will-redirect', guardNavigation);
     wc.setWindowOpenHandler(() => ({ action: 'deny' }));
   } catch (e) { noteSwallowedError(e); /* защита окон не должна ронять создание окна */ }
 }
@@ -526,16 +586,43 @@ function hardenWebContents(wc, kind) {
 function isAllowedDownloadUrl(url) {
   try {
     const u = new URL(String(url));
-    if (u.protocol !== 'https:') return false;
+    if (u.protocol !== 'https:' || u.username || u.password || u.port) return false;
     if (u.hostname === 'raw.githubusercontent.com' && u.pathname.startsWith('/Atomscar/blitz-stats-releases/')) return true;
     if (u.hostname === 'github.com' && u.pathname.startsWith('/Atomscar/blitz-stats-releases/releases/')) return true;
     return false;
   } catch (e) { return false; }
 }
 function openDownloadUrl(url) {
-  if (isAllowedDownloadUrl(url)) { shell.openExternal(url); return true; }
+  // Наружу — только нормализованный href распарсенного URL, не сырая
+  // строка из канала обновлений.
+  if (isAllowedDownloadUrl(url)) { shell.openExternal(new URL(String(url)).href); return true; }
   try { logAppError('ERROR', 'openExternal отклонён (не GitHub-канал): ' + String(url).slice(0, 120)); } catch (e) { noteSwallowedError(e);}
   return false;
+}
+
+// AC7: один файловый диалог за раз на всё приложение (IPC-стек
+// диалогов поверх друг друга запрещён); второй вызов честно
+// возвращается как отменённый.
+let dialogInFlight = false;
+async function guardedDialog(open) {
+  if (dialogInFlight) return { canceled: true, filePaths: [], reason: 'dialog-in-flight' };
+  dialogInFlight = true;
+  try { return await open(); } finally { dialogInFlight = false; }
+}
+// AC7c: ник в имени файла экспорта — только безопасные символы.
+function safeFilePart(v, fallback) {
+  const cleaned = String(v == null ? '' : v)
+    .replace(/[^A-Za-z0-9_-]+/g, '-')
+    .replace(/^-+|-+$/g, '')
+    .slice(0, 64)
+    .replace(/^-+|-+$/g, '');
+  return cleaned || fallback;
+}
+// AC6c: текст в HTML локального callback — только экранированный.
+function escapeHtmlText(v) {
+  return String(v == null ? '' : v)
+    .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;').replace(/'/g, '&#39;');
 }
 
 // 2.2.6 (D-M1, п.16): русское склонение — тот же алгоритм, что
@@ -780,8 +867,12 @@ function visibleWidgetRows(rows, tiltFree) {
 function widgetGridPos(wa, w, h, cell) {
   const c = Math.max(0, Math.min(8, cell | 0));
   const col = c % 3, row = Math.floor(c / 3), m = 12;
-  const x = col === 0 ? wa.x + m : col === 1 ? wa.x + Math.round((wa.width - w) / 2) : wa.x + wa.width - w - m;
-  const y = row === 0 ? wa.y + m : row === 1 ? wa.y + Math.round((wa.height - h) / 2) : wa.y + wa.height - h - m;
+  let x = col === 0 ? wa.x + m : col === 1 ? wa.x + Math.round((wa.width - w) / 2) : wa.x + wa.width - w - m;
+  let y = row === 0 ? wa.y + m : row === 1 ? wa.y + Math.round((wa.height - h) / 2) : wa.y + wa.height - h - m;
+  // Окно шире/выше workArea: позиция не уходит в минус за экран —
+  // левый/верхний край остаётся достижимым.
+  x = Math.max(wa.x, Math.min(wa.x + Math.max(0, wa.width - w), x));
+  y = Math.max(wa.y, Math.min(wa.y + Math.max(0, wa.height - h), y));
   return { x, y };
 }
 function nearestGridCell(wa, w, h, x, y, threshold) {
@@ -821,8 +912,11 @@ function clampWidgetPosNearest(p, w, h, displays) {
   }
   if (!best) return null;
   return {
-    x: Math.round(Math.max(best.x, Math.min(best.x + Math.max(0, best.width - w), p.x))),
-    y: Math.round(Math.max(best.y, Math.min(best.y + Math.max(0, best.height - h), p.y))),
+    // Окно шире/выше workArea целиком не влезает: прижимаем дальний
+    // (правый/нижний) край внутрь видимой области, а не левый край
+    // с уехавшим за экран правым.
+    x: Math.round(w >= best.width ? best.x + best.width - w : Math.max(best.x, Math.min(best.x + best.width - w, p.x))),
+    y: Math.round(h >= best.height ? best.y + best.height - h : Math.max(best.y, Math.min(best.y + best.height - h, p.y))),
   };
 }
 // 2.2.7 (пакет 1, краш-восстановление): лимит перезапусков окна виджета —
@@ -949,13 +1043,23 @@ const GAME_DAY_HOUR = 5;
 function gameDayStr(ms) {
   const d = new Date(ms == null ? Date.now() : ms);
   d.setHours(d.getHours() - GAME_DAY_HOUR);
-  return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0');
+  // ПЧАС2-230: год всегда 4 цифры — иначе лексикографические
+  // сравнения дат ('999-06-15' > '2026-...') сыплются.
+  return String(d.getFullYear()).padStart(4, '0') + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0');
 }
 function gameDayShift(dateStr, days) {
-  const p = String(dateStr || '').split('-');
-  const d = new Date(+p[0] || 1970, (+p[1] || 1) - 1, +p[2] || 1);
-  d.setDate(d.getDate() + days);
-  return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0');
+  // ПЧАС2-230: валидация входа — '2026-02-31' не превращается молча
+  // в март, год 0099 не становится 1999 (конструктор Date 0–99),
+  // days=NaN не даёт 'NaN-NaN-NaN'.
+  const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(String(dateStr || ''));
+  if (!m) return '';
+  const d = new Date(0);
+  d.setHours(12, 0, 0, 0);
+  d.setFullYear(+m[1], +m[2] - 1, +m[3]);
+  if (d.getFullYear() !== +m[1] || d.getMonth() !== +m[2] - 1 || d.getDate() !== +m[3]) return '';
+  const shift = Number.isFinite(days) ? Math.trunc(days) : 0;
+  d.setDate(d.getDate() + shift);
+  return String(d.getFullYear()).padStart(4, '0') + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0');
 }
 // 2.2.4: сессия живёт один игровой день. При смене игрового дня
 // (например, приложение открыто с вечера, а игрок сел играть после
@@ -977,7 +1081,7 @@ function maybeResetSessionForGameDay() {
 
 const storePath = path.join(app.getPath('userData'), 'store.json');
 try { const __validStoreJson = (raw) => { try { const p = JSON.parse(raw); return !!p && typeof p === 'object' && !Array.isArray(p); } catch (e) { return false; } }; AtomicWrite.recoverStaleTmpSync(fs, storePath, __validStoreJson); AtomicWrite.recoverStaleTmpSync(fs, storePath + '.bak', __validStoreJson); } catch (e) { noteSwallowedError(e); /* ПАТ: восстановление из tmp после прерванного fallback — best-effort, дальше обычная загрузка с .bak/карантином */ }
-let store = { schemaVersion: 1, settings: { ...Pd228.widgetDefaults(), apiKey: '', nickname: '', region: 'eu', aiProvider: 'pollinations', aiKey: '', geminiKey: '', ollama: false, betaChannel: false, betaChannelChoice: null, tourDone: false, aiEnabled: true, aiModel: '', refreshIntervalMs: 1000, theme: 'emblem', uiTheme: 'premium', accent: 'orange', uiStyle: 'classic', colorScheme: 'dark', colorblind: false, bgFxVariant: 'off', animatedBg: false, notifyAfterBattle: true, battlePopups: true, popupTemplate: 'always', popupPosition: 'bottom-right', popupDurationSec: 6, popupModel: true, popupAdvice: true, discordEnabled: false, discordClientId: '', language: 'ru', autoDetectGame: true, autoSessionOnGameLaunch: true, speechEnabled: false, speechRate: 1, questsUnlocked: {}, confetti: true, soundTheme: 'off', errorReporting: true, analyticsOptIn: false, analyticsKey: '', analyticsId: null, gpuSafeMode: false,
+let store = { schemaVersion: 1, settings: { ...Pd228.widgetDefaults(), apiKey: '', nickname: '', region: 'eu', aiProvider: 'pollinations', aiKey: '', geminiKey: '', ollama: false, betaChannel: false, betaChannelChoice: null, tourDone: false, aiEnabled: false, aiModel: '', refreshIntervalMs: 1000, theme: 'emblem', uiTheme: 'premium', accent: 'orange', uiStyle: 'classic', colorScheme: 'dark', colorblind: false, bgFxVariant: 'off', animatedBg: false, notifyAfterBattle: true, battlePopups: true, popupTemplate: 'always', popupPosition: 'bottom-right', popupDurationSec: 6, popupModel: true, popupAdvice: true, discordEnabled: false, discordClientId: '', language: 'ru', autoDetectGame: true, autoSessionOnGameLaunch: true, speechEnabled: false, speechRate: 1, questsUnlocked: {}, confetti: true, soundTheme: 'off', soundVolume: 100, errorReporting: false, crashDumpConsent: false, analyticsOptIn: false, analyticsKey: '', analyticsId: null, gpuSafeMode: false,
     autostart: false, autostartPath: null, autostartExplicitOffAt: null, closeBehavior: 'exit', replayDir: '', replayWatch: false, sessionAutoResetHour: 6, sessionModes: 'all', popupPreset: 'standard', ocrResultPopup: false, onboardingDone: false }, account: null, career: null, topTanks: [], achievements: null, achMeta: null, achSections: null, session: null, sessionBattles: [], goals: [], ...Pd228.widgetStoreDefaults(), mode: 'regular', period: 'all', muted: false, lastFetchAt: null, lastUpdateCheckAt: null, lastUpdateCheckMessage: '', updateAvailable: null, updateInstallFailed: false, taskbarIconRefreshedVersion: null, trialStartedAt: null, license: null, tracking: null, battleHistory: [], lastBattle: null, maxBattleDamage: 0, celebrated: {}, masteryByTank: {}, dailyGoals: { targetBattles: 0, targetWinrate: 0 }, dailyBase: null, updateNotifiedVersion: null, lastSeenVersion: null, previousAppVersion: null, snapshots: [], snapshotsByAccount: {}, serverSnapsStatus: null, lastApiError: null, refreshRetryAt: null, refreshRetryAttempt: 0, lastBattleTime: null, lastBattleTimeCheckedAt: null, lastRefreshSkipped: false, lastGoodDataAt: null, aiAnalysis: null, aiAnalysisError: null, aiSessionAnalysis: null, aiSessionError: null, aiAccountAnalysis: null, aiAccountError: null, aiLastAt: null, recentNicks: [], serverSnapshots: null, lastServerSnapsFetchAt: null, careerFloor: null, cmpSnapshots: null, customPeriod: null, recentN: 100, encycloInfo: null, averagesCache: null, averagesMeta: null, tankSnapshots: {}, masterySnapshots: {}, watchlist: [], clanStats: null, medalsFull: null, aiCoach: null, replayFeed: [], seasonArchive: [], sessionArchive: [], featureFlagsCache: null, crashDumpsSentAt: {}, wgFieldWatch: {}, preliminaryBattles: [], expectedSamples: [], vehiclesColumns: null }; // ПТ: выбор колонок таблицы техники (null = дефолт Pt228, существующий профиль не трогаем)
 let storeRestoredFromBak = false; // deep-gap §2.3.1: восстановлено из store.json.bak
 try {
@@ -1006,7 +1110,7 @@ try {
       storeRestoredFromBak = true;
       noteRecovery('store-bak');
       try { fs.renameSync(storePath, storePath + '.corrupt-' + new Date().toISOString().replace(/[:.]/g, '-')); } catch (e2) { noteSwallowedError(e2);}
-      try { AtomicWrite.writeAtomicSync(fs, storePath, JSON.stringify(Stability.withChecksum(store), null, 2)); } catch (e2) { noteSwallowedError(e2);} // 2.2.7 (пакет 5а): восстановление из .bak — тоже атомарно
+      try { AtomicWrite.writeAtomicSync(fs, storePath, JSON.stringify(Stability.withChecksum(store))); } catch (e2) { noteSwallowedError(e2);} // 2.2.7 (пакет 5а): восстановление из .bak — тоже атомарно
     }
   } catch (e2) {
     // ПА 2.2.8: биты и store, и .bak — раньше битый файл молча
@@ -1088,19 +1192,32 @@ store = migrateStore(store);
 // сохранённое значение не удалось (другой пользователь Windows,
 // сброшено хранилище ОС) — ключ НЕ стирается с диска: blob остаётся,
 // ставится флаг keyDecryptFailed, а в UI показывается «введите ключ
-// заново». Лицензионный ключ здесь НЕ шифруется (он проверяется
-// локально по контрольной сумме, это отдельный механизм) и wgAuth
-// access_token — тоже: он живёт максимум 14 дней и продлевается,
-// его шифрование — следующим шагом, не в этом патче.
+// заново». Y16: тем же safeStorage шифруются ВСЕ секреты на диске —
+// geminiKey, analyticsKey, лицензионный ключ и wgAuth access_token
+// (geminiKeyEnc/analyticsKeyEnc/license.keyEnc/access_tokenEnc).
 const KEY_ENC_PREFIX = 'enc:v1:';
 let keyDecryptFailed = false;
 let keyEncFailed = false; // шифрование ключа отказало при рабочем хранилище (см. saveStore)
 let vaultAvailable = null; // null — проба ещё не завершена, true/false — её итог
 let vaultProbePromise = null;
-let cachedApiEnc = ''; // шифртекст для текущего apiKey (память, не диск)
-let cachedApiEncKey = null; // открытый ключ, для которого посчитан cachedApiEnc
-let cachedAiEnc = '';
-let cachedAiEncKey = null;
+const cachedSecretEncs = {}; // id -> {plain, enc} (память, не диск)
+let secretRefreshScheduled = false;
+function secretSlots() {
+  const s = store.settings || {};
+  return [
+    { id: 'api', label: 'ключ WG API', get: () => s.apiKey || '', set: (v) => { s.apiKey = v; }, encGet: () => s.apiKeyEnc || '', encSet: (v) => { s.apiKeyEnc = v; } },
+    { id: 'ai', label: 'ключ ИИ', get: () => s.aiKey || '', set: (v) => { s.aiKey = v; }, encGet: () => s.aiKeyEnc || '', encSet: (v) => { s.aiKeyEnc = v; } },
+    { id: 'gemini', label: 'ключ Gemini', get: () => s.geminiKey || '', set: (v) => { s.geminiKey = v; }, encGet: () => s.geminiKeyEnc || '', encSet: (v) => { s.geminiKeyEnc = v; } },
+    { id: 'analytics', label: 'ключ аналитики', get: () => s.analyticsKey || '', set: (v) => { s.analyticsKey = v; }, encGet: () => s.analyticsKeyEnc || '', encSet: (v) => { s.analyticsKeyEnc = v; } },
+    { id: 'license', label: 'лицензионный ключ', get: () => (store.license && store.license.key) || '', set: (v) => { if (store.license) store.license.key = v; }, encGet: () => (store.license && store.license.keyEnc) || '', encSet: (v) => { if (store.license) store.license.keyEnc = v; } },
+    { id: 'wgAuth', label: 'токен Wargaming', get: () => (store.wgAuth && store.wgAuth.access_token) || '', set: (v) => { if (store.wgAuth) store.wgAuth.access_token = v; }, encGet: () => (store.wgAuth && store.wgAuth.access_tokenEnc) || '', encSet: (v) => { if (store.wgAuth) store.wgAuth.access_tokenEnc = v; } },
+  ];
+}
+function scheduleSecretRefresh() {
+  if (secretRefreshScheduled) return;
+  secretRefreshScheduled = true;
+  refreshKeyEncs().then(() => { secretRefreshScheduled = false; saveStore(); }).catch(() => { secretRefreshScheduled = false; });
+}
 function probeKeyVault() {
   // Доступность хранилища — одной пробной асинхронной операцией при
   // старте. Синхронная проверка доступности здесь намеренно не
@@ -1133,30 +1250,22 @@ async function decryptKeyValue(stored) {
   } catch (e) { return null; }
 }
 async function refreshKeyEncs() {
-  // Пересчитать кэш шифртекстов под текущие ключи в памяти. Зовётся
-  // при старте и ДО saveStore() везде, где ключи меняются (save-settings).
+  // Пересчитать кэш шифртекстов всех секретов (Y16). Зовётся при старте,
+  // в save-settings и автоматически при смене секрета вне настроек.
   try {
-    const s = store.settings || {};
+    if (!store.settings || typeof store.settings !== 'object') store.settings = {};
     const vault = await probeKeyVault();
-    if (vault) {
-      if (s.apiKey) {
-        const enc = await encryptKeyValue(s.apiKey);
-        if (enc) { cachedApiEnc = enc; cachedApiEncKey = s.apiKey; keyEncFailed = false; }
-        else { keyEncFailed = true; }
-      } else if (!keyDecryptFailed) { cachedApiEnc = ''; cachedApiEncKey = ''; }
-      if (s.aiKey) {
-        const enc = await encryptKeyValue(s.aiKey);
-        if (enc) { cachedAiEnc = enc; cachedAiEncKey = s.aiKey; keyEncFailed = false; }
-        else { keyEncFailed = true; }
-      } else if (!keyDecryptFailed) { cachedAiEnc = ''; cachedAiEncKey = ''; }
-    }
-    if (store.settings) {
-      // Битый blob при keyDecryptFailed НЕ затираем: пока ключ не введён
-      // заново, сохранённый шифртекст остаётся на диске (та же гарантия,
-      // что была в синхронной версии, — иначе миграция молча стирала бы
-      // blob ещё до первого saveStore()).
-      if (!(keyDecryptFailed && !s.apiKey)) store.settings.apiKeyEnc = cachedApiEnc;
-      if (!(keyDecryptFailed && !s.aiKey)) store.settings.aiKeyEnc = cachedAiEnc;
+    for (const slot of secretSlots()) {
+      const plain = slot.get();
+      if (vault) {
+        if (plain) {
+          const enc = await encryptKeyValue(plain);
+          if (enc) { cachedSecretEncs[slot.id] = { plain, enc }; keyEncFailed = false; }
+          else keyEncFailed = true;
+        } else if (!keyDecryptFailed) cachedSecretEncs[slot.id] = { plain: '', enc: '' };
+      }
+      // Битый blob при keyDecryptFailed не затираем до ввода заново.
+      if (!(keyDecryptFailed && !plain)) slot.encSet((cachedSecretEncs[slot.id] || {}).enc || '');
     }
   } catch (e) { noteSwallowedError(e); /* шифрование никогда не роняет работу */ }
 }
@@ -1165,15 +1274,13 @@ const keysReadyPromise = (async function migrateStoredKeys() {
     if (!store.settings || typeof store.settings !== 'object') store.settings = {};
     const s = store.settings;
     const vault = await probeKeyVault();
-    if (typeof s.apiKeyEnc === 'string' && s.apiKeyEnc.indexOf(KEY_ENC_PREFIX) === 0) {
-      const dec = vault ? await decryptKeyValue(s.apiKeyEnc) : null;
-      if (dec != null && dec !== '') { s.apiKey = dec; }
-      else { keyDecryptFailed = true; s.apiKey = ''; try { logAppError('ERROR', 'safeStorage: не удалось расшифровать ключ WG API (другой пользователь Windows / сброшено хранилище ОС). Ключ нужно ввести заново.'); } catch (e) { noteSwallowedError(e);} }
-    }
-    if (typeof s.aiKeyEnc === 'string' && s.aiKeyEnc.indexOf(KEY_ENC_PREFIX) === 0) {
-      const dec = vault ? await decryptKeyValue(s.aiKeyEnc) : null;
-      if (dec != null && dec !== '') { s.aiKey = dec; }
-      else { keyDecryptFailed = true; s.aiKey = ''; try { logAppError('ERROR', 'safeStorage: не удалось расшифровать ключ ИИ. Ключ нужно ввести заново.'); } catch (e) { noteSwallowedError(e);} }
+    for (const slot of secretSlots()) {
+      const stored = slot.encGet();
+      if (typeof stored === 'string' && stored.indexOf(KEY_ENC_PREFIX) === 0) {
+        const dec = vault ? await decryptKeyValue(stored) : null;
+        if (dec != null && dec !== '') slot.set(dec);
+        else { keyDecryptFailed = true; slot.set(''); try { logAppError('ERROR', 'safeStorage: не удалось расшифровать ' + slot.label + ' (другой пользователь Windows / сброшено хранилище ОС). Введите заново.'); } catch (e) { noteSwallowedError(e); } }
+      }
     }
     // Ключи из старого plaintext store.json уже в памяти — шифруем их
     // в кэш сейчас, чтобы первый же saveStore() записал шифртексты.
@@ -1188,6 +1295,7 @@ const keysReadyPromise = (async function migrateStoredKeys() {
 // getState -> баннер в UI), а не глотается молча, как раньше.
 const STORE_SIZE_LIMIT_BYTES = 8 * 1024 * 1024;
 let lastSaveError = null; // {at, message} — последняя ошибка сохранения store.json
+let lastStoreJsonBytes = 0; // ПСКАЛ2-230: размер прошлой сериализации — prune до, а не после
 // 2.2.6 (D-M1-fix, п.280): сериализация store в JSON для диска —
 // отдельно от планирования записи. Тот же код, что был в saveStore():
 // ключи на диск — только зашифрованными (safeStorage, dev-security P0),
@@ -1197,92 +1305,67 @@ let lastSaveError = null; // {at, message} — последняя ошибка �
 // pendingSaveJson (которого может не быть, если saveStore() не
 // вызывался после последнего изменения).
 function serializeStoreForDisk() {
-  // dev-security P0: на диск ключи уходят только зашифрованными (см. блок
-  // safeStorage выше). В памяти — открытый текст, как раньше. Шифртексты
-  // берутся из кэша (refreshKeyEncs) — сериализация синхронна и никогда
-  // не ждёт асинхронного шифрования.
-  const s = store.settings || {};
-  const memApiKey = s.apiKey || '';
-  const memAiKey = s.aiKey || '';
-  let diskApiEnc = s.apiKeyEnc || '';
-  let diskAiEnc = s.aiKeyEnc || '';
+  // Y16: на диск все секреты уходят только зашифрованными (safeStorage),
+  // в памяти — открытый текст. Шифртексты из кэша refreshKeyEncs;
+  // сериализация синхронна и не ждёт шифрования. Секрет сменился вне
+  // save-settings (лицензия/токен) — старый blob не воскрешаем и новый
+  // открытым не пишем: поле пустое в этом снимке, refresh+saveStore
+  // следом записывают шифртекст (debounce записи это перекрывает).
+  if (!store.settings || typeof store.settings !== 'object') store.settings = {};
+  const slots = secretSlots();
+  const plains = slots.map((slot) => slot.get());
+  const encs = slots.map((slot) => slot.encGet());
   let wrote = false;
   try {
-    if (store.settings) {
-      if (vaultAvailable === true) {
-        store.settings.keyStorage = 'safeStorage';
-        // Свежий кэш — только для того ключа, для которого он посчитан.
-        // Ключ сменился, а refresh ещё не отработал: пишем СТАРЫЙ blob
-        // (он расшифруется в старый ключ), а не открытый текст нового —
-        // следующий saveStore после refresh запишет свежий шифртекст.
-        // Шифрование отказало при рабочем хранилище (keyEncFailed):
-        // как и раньше — лучше открытый текст на диске, чем потеря
-        // ключа; режим честно фиксируется как plaintext.
-        if (memApiKey && cachedApiEncKey === memApiKey && cachedApiEnc) diskApiEnc = cachedApiEnc;
-        else if (memApiKey && keyEncFailed) { store.settings.keyStorage = 'plaintext'; diskApiEnc = ''; diskAiEnc = ''; }
-        else if (!memApiKey) diskApiEnc = (keyDecryptFailed && diskApiEnc) ? diskApiEnc : '';
-        if (memAiKey && cachedAiEncKey === memAiKey && cachedAiEnc) diskAiEnc = cachedAiEnc;
-        else if (memAiKey && keyEncFailed) { store.settings.keyStorage = 'plaintext'; diskApiEnc = ''; diskAiEnc = ''; }
-        else if (!memAiKey) diskAiEnc = (keyDecryptFailed && diskAiEnc) ? diskAiEnc : '';
-        if (store.settings.keyStorage === 'plaintext') {
-          store.settings.apiKeyEnc = '';
-          store.settings.aiKeyEnc = '';
-        } else {
-          store.settings.apiKeyEnc = diskApiEnc;
-          store.settings.aiKeyEnc = diskAiEnc;
-          store.settings.apiKey = '';
-          store.settings.aiKey = '';
-        }
-      } else if (vaultAvailable === false) {
-        // safeStorage недоступен (Linux без связки ключей и т.п.):
-        // честный fallback — открытый текст + флаг keyStorage=plaintext.
-        store.settings.keyStorage = 'plaintext';
-        store.settings.apiKeyEnc = '';
-        store.settings.aiKeyEnc = '';
-        diskApiEnc = '';
-        diskAiEnc = '';
-      } else {
-        // Проба хранилища ещё не завершена (самый ранний saveStore при
-        // старте): не гадаем — ключи в JSON стираются, старые blob'ы
-        // сохраняются, keyStorage не трогаем. Следующий saveStore после
-        // пробы запишет свежие шифртексты.
-        store.settings.apiKeyEnc = diskApiEnc;
-        store.settings.aiKeyEnc = diskAiEnc;
-        store.settings.apiKey = '';
-        store.settings.aiKey = '';
-      }
+    if (vaultAvailable === true && !keyEncFailed) {
+      store.settings.keyStorage = 'safeStorage';
+      slots.forEach((slot, i) => {
+        const plain = plains[i];
+        const cached = cachedSecretEncs[slot.id];
+        if (plain && cached && cached.plain === plain && cached.enc) slot.encSet(cached.enc);
+        else if (plain) { slot.encSet(encs[i] || ''); scheduleSecretRefresh(); }
+        else slot.encSet((keyDecryptFailed && encs[i]) ? encs[i] : '');
+        slot.set('');
+      });
+    } else if (vaultAvailable === false || keyEncFailed) {
+      // safeStorage недоступен/отказал: честный plaintext + флаг режима.
+      store.settings.keyStorage = 'plaintext';
+      slots.forEach((slot) => slot.encSet(''));
+    } else {
+      // Проба хранилища не завершена: секреты в JSON стираем, blob'ы целы.
+      slots.forEach((slot) => slot.set(''));
     }
-    // 2.2.8 (А2 п.37): на диск — с checksum (в памяти store без неё).
-    let json = JSON.stringify(Stability.withChecksum(store), null, 2);
-    if (Buffer.byteLength(json, 'utf8') > STORE_SIZE_LIMIT_BYTES) { pruneStoreForSize(); json = JSON.stringify(Stability.withChecksum(store), null, 2); }
+    // ПСКАЛ2-230: на диск — компактный JSON (pretty удваивал размер и
+    // время сериализации); prune — ДО сериализации, если прошлая
+    // запись уже подходила к лимиту, а не второй stringify после.
+    if (lastStoreJsonBytes > STORE_SIZE_LIMIT_BYTES * 0.9) pruneStoreForSize();
+    let json = JSON.stringify(Stability.withChecksum(store));
+    if (Buffer.byteLength(json, 'utf8') > STORE_SIZE_LIMIT_BYTES) { pruneStoreForSize(); json = JSON.stringify(Stability.withChecksum(store)); }
+    lastStoreJsonBytes = Buffer.byteLength(json, 'utf8');
     wrote = true;
     return json;
-  } catch (e) { console.error('save store failed', e); lastSaveError = { at: new Date().toISOString(), message: String((e && e.message) || e) }; return null; }
+  } catch (e) { console.error('save store failed', e); lastSaveError = { at: new Date().toISOString(), message: String((e && e.message) || e), code: (e && e.code) || null }; return null; }
   finally {
-    if (store.settings) {
-      store.settings.apiKey = memApiKey;
-      store.settings.aiKey = memAiKey;
-      if (wrote) { store.settings.apiKeyEnc = diskApiEnc; store.settings.aiKeyEnc = diskAiEnc; }
-    }
+    slots.forEach((slot, i) => { slot.set(plains[i]); if (wrote && vaultAvailable === true && !keyEncFailed) { /* encSet уже применён */ } else if (wrote) slot.encSet(encs[i]); });
   }
 }
 function saveStore() {
-  // 2.2.6 (D-M1, п.280): JSON готовится синхронно здесь же (как
-  // раньше), а на диск уходит с debounce 500 мс (trailing) и
-  // АСИНХРОННО — частые saveStore() (каждый broadcast, каждый тик)
-  // больше не дёргают диск синхронно и не тормозят UI. На диск
-  // всегда уходит ПОСЛЕДНЯЯ версия (pendingSaveJson перезатирается).
-  // Возврат true — «ЗАПЛАНИРОВАНО», а не «записано» (тест 2.2.4:
-  // saveStore() === true). Честный компромисс: при падении процесса
-  // или потере питания в окне до ~500 мс (+ очередь записи) последнее
-  // изменение теряется; при старте битый store.json восстанавливается
-  // из .bak (см. загрузку store выше). Перед выходом — синхронный
-  // сброс flushSaveStoreSync() (before-quit / падение). Сохранения,
-  // которые НЕЛЬЗЯ терять (активация/деактивация лицензии), делают
-  // flushSaveStoreSync() сразу после saveStore().
-  const json = serializeStoreForDisk();
-  if (json == null) return false;
-  pendingSaveJson = json;
+  // 2.2.6 (D-M1, п.280): запись на диск — debounce 500 мс (trailing)
+  // и АСИНХРОННО. ПСКАЛ2-230: сериализация тоже переехала в таймер
+  // debounce — раньше каждый saveStore() (каждый broadcast/тик)
+  // синхронно stringify-ил весь store в main-потоке (~1 с при
+  // большом store), хотя на диск уходила только последняя версия.
+  // Теперь saveStore только помечает dirty; JSON готовится один раз
+  // перед записью из свежего состояния. Возврат true —
+  // «ЗАПЛАНИРОВАНО», а не «записано» (тест 2.2.4: saveStore() === true);
+  // ошибка сериализации честно ляжет в lastSaveError в таймере.
+  // Честный компромисс: при падении процесса или потере питания в
+  // окне до ~500 мс (+ очередь записи) последнее изменение теряется;
+  // при старте битый store.json восстанавливается из .bak. Перед
+  // выходом — flushSaveStoreSync()/Async (before-quit / падение).
+  // Сохранения, которые НЕЛЬЗЯ терять (активация/деактивация
+  // лицензии), делают flushSaveStoreSync() сразу после saveStore().
+  saveStoreDirty = true;
   scheduleStoreWrite();
   return true;
 }
@@ -1294,8 +1377,26 @@ function saveStore() {
 const STORE_WRITE_DEBOUNCE_MS = 500;
 let saveStoreTimer = null;
 let pendingSaveJson = null;
+let saveStoreDirty = false; // ПСКАЛ2-230: есть несохранённые изменения, JSON ещё не готовился
 let saveStoreChain = Promise.resolve();
+// ПО-230 (O1): счётчик активных записей вместо общей флаги: finally
+// каждого звена цепочки сбрасывал флаг, хотя вторая запись ещё стояла
+// в очереди — before-quit уходил без flush и терял последний снимок.
+let saveStoreWritesActive = 0;
 let saveStoreWritePending = false;
+function enqueueStoreWrite(json) {
+  const seq = ++storeWriteSeq;
+  saveStoreWritesActive += 1;
+  saveStoreWritePending = saveStoreWritesActive > 0;
+  saveStoreChain = saveStoreChain.then(async () => {
+    try { await writeStoreFileAsync(json, seq); lastSaveError = null; }
+    catch (e) { console.error('save store failed', e); lastSaveError = { at: new Date().toISOString(), message: String((e && e.message) || e), code: (e && e.code) || null }; }
+  }).catch((e) => { noteSwallowedError(e); }).finally(() => {
+    saveStoreWritesActive -= 1;
+    saveStoreWritePending = saveStoreWritesActive > 0;
+  });
+  return saveStoreChain;
+}
 // 2.2.6 (D-M1-fix, п.280): порядковый номер записей store.json.
 // Каждая запланированная запись получает свой seq; синхронный сброс
 // (flushSaveStoreSync) тоже двигает счётчик. Асинхронная запись с
@@ -1345,15 +1446,15 @@ function scheduleStoreWrite() {
   if (saveStoreTimer) return; // trailing debounce: таймер уже идёт, свежая версия уйдёт с ним
   saveStoreTimer = setTimeout(() => {
     saveStoreTimer = null;
-    const json = pendingSaveJson; pendingSaveJson = null;
+    if (!saveStoreDirty && pendingSaveJson == null) return;
+    saveStoreDirty = false;
+    // Сериализация — здесь, один раз на пачку saveStore() (ПСКАЛ2-230).
+    const json = serializeStoreForDisk() || pendingSaveJson;
+    pendingSaveJson = null;
     if (json == null) return;
-    const seq = ++storeWriteSeq;
-    saveStoreWritePending = true;
-    saveStoreChain = saveStoreChain.then(async () => {
-      try { await writeStoreFileAsync(json, seq); lastSaveError = null; }
-      catch (e) { console.error('save store failed', e); lastSaveError = { at: new Date().toISOString(), message: String((e && e.message) || e) }; }
-    }).catch((e) => { noteSwallowedError(e); }).finally(() => { saveStoreWritePending = false; });
+    enqueueStoreWrite(json);
   }, STORE_WRITE_DEBOUNCE_MS);
+  if (saveStoreTimer.unref) saveStoreTimer.unref();
 }
 // Синхронный сброс отложенной записи — для before-quit и падений
 // (uncaughtException): процесс завершается, ждать event loop нельзя.
@@ -1371,38 +1472,138 @@ function scheduleStoreWrite() {
 function flushSaveStoreSync() {
   try {
     if (saveStoreTimer) { clearTimeout(saveStoreTimer); saveStoreTimer = null; }
+    saveStoreDirty = false;
     storeWriteSeq++; // инвалидировать in-flight асинхронную запись (см. выше)
     let json = serializeStoreForDisk(); // всегда свежее из памяти
     if (json == null) json = pendingSaveJson; // fallback: последний снимок
     pendingSaveJson = null;
     if (json == null) return;
     try { writeStoreFileSync(json); lastSaveError = null; }
-    catch (e) { console.error('save store failed', e); lastSaveError = { at: new Date().toISOString(), message: String((e && e.message) || e) }; }
+    catch (e) { console.error('save store failed', e); lastSaveError = { at: new Date().toISOString(), message: String((e && e.message) || e), code: (e && e.code) || null }; }
   } catch (e) { noteSwallowedError(e); /* сброс не должен ронять выход */ }
 }
 // Асинхронный сброс — ждёт и отложенную, и уже идущую запись.
 async function flushSaveStoreAsync() {
   try {
     if (saveStoreTimer) { clearTimeout(saveStoreTimer); saveStoreTimer = null; }
-    if (pendingSaveJson != null) {
-      const json = pendingSaveJson; pendingSaveJson = null;
-      const seq = ++storeWriteSeq;
-      saveStoreWritePending = true;
-      saveStoreChain = saveStoreChain.then(async () => {
-        try { await writeStoreFileAsync(json, seq); lastSaveError = null; }
-        catch (e) { console.error('save store failed', e); lastSaveError = { at: new Date().toISOString(), message: String((e && e.message) || e) }; }
-      }).catch((e) => { noteSwallowedError(e); }).finally(() => { saveStoreWritePending = false; });
+    if (saveStoreDirty || pendingSaveJson != null) {
+      saveStoreDirty = false;
+      const json = serializeStoreForDisk() || pendingSaveJson;
+      pendingSaveJson = null;
+      if (json != null) enqueueStoreWrite(json);
     }
     await saveStoreChain;
   } catch (e) { noteSwallowedError(e); /* сброс не должен ронять выход */ }
 }
 function pruneStoreForSize() {
+  // ПСКАЛ1/2-230: главный вес store — потанковые снимки (700 танков ×
+  // 400 дней полным копированием = 26 МБ pretty при лимите 8 МБ).
+  // Лечение — delta-компакция: день хранит только танки, изменившиеся
+  // с прошлого известного значения (потребители читают carry-forward:
+  // journal/momentum/forecast/masteryProgress). Плюс единые капы:
+  // battleHistory 120 дн/2000 (как pruneOldData, не 90/500),
+  // snapshotsByAccount — 5 аккаунтов, sessionArchive — battlesList
+  // только у последней сессии, replayFeed — 600.
   try {
-    const cutoff400 = gameDayShift(gameDayStr(), -400);
-    const cutoff90 = gameDayShift(gameDayStr(), -90);
-    if (Array.isArray(store.snapshots)) store.snapshots = store.snapshots.filter((x) => x && x.date >= cutoff400).slice(-400);
-    if (Array.isArray(store.battleHistory)) store.battleHistory = store.battleHistory.filter((e) => e && e.at && gameDayStr(new Date(e.at).getTime()) >= cutoff90).slice(-500);
+    const today = gameDayStr();
+    const cutoff400 = gameDayShift(today, -400);
+    const cutoff120 = gameDayShift(today, -120);
+    const tomorrow = gameDayShift(today, 1);
+    if (Array.isArray(store.snapshots)) store.snapshots = store.snapshots.filter((x) => x && x.date >= cutoff400 && x.date <= tomorrow).slice(-400);
+    if (Array.isArray(store.battleHistory)) store.battleHistory = store.battleHistory.filter((e) => e && e.at && gameDayStr(new Date(e.at).getTime()) >= cutoff120).slice(-2000);
     if (Array.isArray(store.sessionBattles)) store.sessionBattles = store.sessionBattles.slice(-100);
+    if (Array.isArray(store.replayFeed) && store.replayFeed.length > 600) store.replayFeed = store.replayFeed.slice(0, 600);
+    if (Array.isArray(store.sessionArchive)) {
+      store.sessionArchive = store.sessionArchive.slice(-60).map((entry, i, arr) =>
+        entry && i < arr.length - 1 && Array.isArray(entry.battlesList) && entry.battlesList.length
+          ? Object.assign({}, entry, { battlesList: [] })
+          : entry);
+    }
+    if (store.snapshotsByAccount && typeof store.snapshotsByAccount === 'object') {
+      const keys = Object.keys(store.snapshotsByAccount);
+      keys.forEach((k) => {
+        const entry = store.snapshotsByAccount[k];
+        if (entry && Array.isArray(entry.snapshots) && entry.snapshots.length > 400)
+          entry.snapshots = entry.snapshots.slice(-400);
+      });
+      if (keys.length > 5) {
+        const stamp = (k) => {
+          const entry = store.snapshotsByAccount[k] || {};
+          if (typeof entry.archivedAt === 'number') return entry.archivedAt;
+          const list = Array.isArray(entry.snapshots) ? entry.snapshots : [];
+          const last = list.length ? list[list.length - 1] : null;
+          const t = last && last.date ? Date.parse(last.date) : 0;
+          return Number.isFinite(t) ? t : 0;
+        };
+        keys.sort((a, b) => stamp(a) - stamp(b)).slice(0, keys.length - 5)
+          .forEach((k) => { delete store.snapshotsByAccount[k]; });
+      }
+    }
+    const deltaCompact = (snaps) => {
+      if (!snaps || typeof snaps !== 'object') return snaps;
+      const allDates = Object.keys(snaps).filter((d) => d <= tomorrow).sort();
+      const dates = allDates.filter((d) => d >= cutoff400).slice(-400);
+      if (!dates.length) return {};
+      const out = {};
+      const lastSeen = {};
+      // Состояние до окна накапливаем для re-baseline: первый день
+      // окна хранит ПОЛНОЕ состояние на эту дату, иначе танки без
+      // изменений в первый день потеряли бы базу carry-forward.
+      allDates.forEach((d) => {
+        if (d >= dates[0]) return;
+        const day = snaps[d] && typeof snaps[d] === 'object' ? snaps[d] : {};
+        Object.keys(day).forEach((id) => { lastSeen[id] = day[id]; });
+      });
+      dates.forEach((d, idx) => {
+        const day = snaps[d] && typeof snaps[d] === 'object' ? snaps[d] : {};
+        const kept = {};
+        Object.keys(day).forEach((id) => {
+          const v = day[id];
+          const prev = lastSeen[id];
+          const changed = prev === undefined ||
+            (v && typeof v === 'object'
+              ? !prev || prev.b !== v.b || prev.w !== v.w || prev.d !== v.d
+              : prev !== v);
+          if (changed) kept[id] = v;
+          lastSeen[id] = v;
+        });
+        if (idx === 0) {
+          // Re-baseline: полное состояние на первый день окна.
+          Object.keys(lastSeen).forEach((id) => { kept[id] = lastSeen[id]; });
+        }
+        // Первый и последний дни сохраняем всегда (диапазон from/to),
+        // пустые промежуточные дни не нужны carry-forward читателям.
+        if (Object.keys(kept).length || idx === 0 || idx === dates.length - 1) out[d] = kept;
+      });
+      return out;
+    };
+    store.tankSnapshots = deltaCompact(store.tankSnapshots || {});
+    store.masterySnapshots = deltaCompact(store.masterySnapshots || {});
+    // Аварийный бюджет: если даже delta не влезает (играли сотнями
+    // танков ежедневно) — режем самые старые дни снимков, а не
+    // историю боёв; минимум 60 дней сохраняем всегда.
+    let guard = 0;
+    while (guard++ < 20) {
+      let size = 0;
+      try { size = JSON.stringify(store).length; } catch (e) { break; }
+      if (size <= 7 * 1024 * 1024) break;
+      const tankDates = Object.keys(store.tankSnapshots || {}).sort();
+      const masteryDates = Object.keys(store.masterySnapshots || {}).sort();
+      if (tankDates.length <= 60 && masteryDates.length <= 60) break;
+      const dropWithBaseline = (snaps, dates) => {
+        const drop = dates.slice(0, Math.max(1, Math.floor(dates.length / 10)));
+        const state = {};
+        drop.forEach((d) => {
+          const day = snaps[d] || {};
+          Object.keys(day).forEach((id) => { state[id] = day[id]; });
+          delete snaps[d];
+        });
+        const next = Object.keys(snaps).sort()[0];
+        if (next) snaps[next] = Object.assign({}, state, snaps[next]);
+      };
+      if (tankDates.length > 60) dropWithBaseline(store.tankSnapshots, tankDates);
+      if (masteryDates.length > 60) dropWithBaseline(store.masterySnapshots, masteryDates);
+    }
   } catch (e) { noteSwallowedError(e); /* обрезка никогда не роняет сохранение */ }
 }
 // 2.2.5: обрезка старых данных — снимки старше 400 дней и история
@@ -1608,7 +1809,8 @@ migrateStore224();
 // No built-in account: a fresh install starts empty. Upgrades from 2.0.0
 // drop the old built-in baseline too — the user picks an account by search.
 if (!store.account) { store.career = null; store.topTanks = []; }
-if (!store.trialStartedAt) { store.trialStartedAt = new Date().toISOString(); saveStore(); }
+// ПТ-СТАРТ230: часы триала НЕ стартуют при установке — trialStartedAt
+// ставится только при явном старте пробного периода (trial-start).
 // 2.2.5: триал привязывается к HWID при запуске (startup-блок ниже:
 // refreshHwidFingerprint → bindTrialToHwid); повторный триал с того же
 // железа сервер отклонит 409 (см. hwid-WIRING.md).
@@ -1683,16 +1885,26 @@ function licenseStateForLog() {
 // Если приёмник недоступен — отчёты копятся локально (максимум 20)
 // и уходят при следующем прогоне диагностики.
 // Галочка «Отправлять отчёты об ошибках разработчику»
-// (store.settings.errorReporting, по умолчанию вкл): когда ВЫКЛ —
+// (store.settings.errorReporting, по умолчанию ВЫКЛ — opt-in): когда ВЫКЛ —
 // не отправляется и не копится вообще ничего, очередь очищается.
 const ERROR_REPORT_URL = 'https://blitz-stats-error-reports.atomscar1.workers.dev/report';
 const AI_GATEWAY_URL = 'https://blitz-stats-ai.atomscar1.workers.dev/ai/advise'; // 2.2.7: ключ только на Worker, в приложение не зашивается const aiExact = Coach229.createAiExact({ sha256Hex: Diagnostics.sha256Hex, now: Date.now }); // 2.2.9: exact-match кэш ИИ, только память; попадание минует сеть и кулдаун Pollinations
 // ---------- 2.2.8 (А2 п.22/28/31): rollout, kill-switch флаги, краш-дампы ----------
-// Seed установки — хэш userData (тот же фолбэк, что diagInstallId):
-// детерминированный бакет rollout без личных данных.
-function installSeed() {
-  try { return Diagnostics.sha256Hex(app.getPath('userData')); } catch (e) { return Diagnostics.sha256Hex('blitz-stats-install'); }
+// Y01/Y02: идентификаторы по контекстам — отдельные случайные значения
+// для отчётов, AI и rollout. HWID/отпечаток железа используется только
+// лицензией и триалом; хэш пути userData не используется вообще
+// (обращается словарём по имени пользователя Windows).
+function contextInstallId(field) {
+  try {
+    const cur = store[field];
+    if (typeof cur === 'string' && /^[0-9a-f]{64}$/.test(cur)) return cur;
+    const id = crypto.randomBytes(32).toString('hex');
+    store[field] = id;
+    try { saveStore(); } catch (e) { noteSwallowedError(e); }
+    return id;
+  } catch (e) { return Diagnostics.sha256Hex(crypto.randomBytes(32).toString('hex')); }
 }
+function installSeed() { return contextInstallId('rolloutSeedId'); }
 // electron-updater гейтит stagingPercentage по UUID из .updaterId.
 // Засеваем его производным от установки: бакет детерминирован, двойного
 // гейта (наш процент поверх процента updater) нет.
@@ -1766,18 +1978,23 @@ async function uploadCrashDumps() {
     };
     walk(dumpsDir, 0);
     let sent = 0;
+    let firstBlockReason = null;
     for (const d of found.sort((a, b) => b.mtimeMs - a.mtimeMs).slice(0, 3)) {
       if (sentAt[d.name]) continue;
-      const decision = Stability.crashUploadDecision({ reportingEnabled: diagReportingEnabled(), flagEnabled: flagEnabled('crashDumpUpload'), endpoint: CRASH_UPLOAD_URL, size: d.size });
-      if (!decision.upload) return { sent, reason: decision.reason };
+      const decision = Stability.crashUploadDecision({ reportingEnabled: diagReportingEnabled(), flagEnabled: flagEnabled('crashDumpUpload') && !!(store.settings && store.settings.crashDumpConsent === true), endpoint: CRASH_UPLOAD_URL, size: d.size }); // Y14: удалённый флаг без отдельного согласия пользователя дамп не отправляет
+      // AM20: слишком большой новейший дамп не блокирует старшие.
+      if (!decision.upload) { if (!firstBlockReason) firstBlockReason = decision.reason; continue; }
       const meta = Stability.crashReportMeta({ version: APP_VERSION, platform: process.platform, arch: process.arch, reason: 'crashpad-dump', size: d.size });
       const res = await fetch(CRASH_UPLOAD_URL, { method: 'POST', headers: { 'Content-Type': 'application/octet-stream', 'X-Blitz-Crash-Meta': JSON.stringify(meta) }, body: fs.readFileSync(d.path), signal: AbortSignal.timeout(30000) });
       if (!res.ok) return { sent, reason: 'http-' + res.status };
       sentAt[d.name] = new Date().toISOString();
       sent++;
     }
-    if (sent) { store.crashDumpsSentAt = sentAt; saveStore(); }
-    return { sent, reason: null };
+    // Y14: журнал отправленных дампов ограничен (90 дней, максимум 30).
+    const sentKeys = Object.keys(sentAt).filter((k) => Date.parse(sentAt[k]) > Date.now() - 90 * 24 * 60 * 60 * 1000).sort((a, b) => Date.parse(sentAt[b]) - Date.parse(sentAt[a])).slice(0, 30);
+    store.crashDumpsSentAt = Object.fromEntries(sentKeys.map((k) => [k, sentAt[k]]));
+    if (sent || sentKeys.length !== Object.keys(sentAt).length) saveStore();
+    return { sent, reason: sent ? null : firstBlockReason };
   } catch (e) { return { sent: 0, reason: String((e && e.message) || e) }; }
 }
 const DIAG_INTERVAL_MS = 5 * 60 * 1000; // самодиагностика каждые 5 минут
@@ -1799,7 +2016,7 @@ const diagRuntime = {
   lastDataViolationSig: '',
 };
 function diagEndpointSet() { return typeof ERROR_REPORT_URL === 'string' && !!ERROR_REPORT_URL && ERROR_REPORT_URL !== Diagnostics.ERROR_REPORT_URL_PLACEHOLDER && ERROR_REPORT_URL.indexOf('http') === 0; }
-function diagReportingEnabled() { return !!(store && store.settings && store.settings.errorReporting !== false); }
+function diagReportingEnabled() { return !!(store && store.settings && store.settings.errorReporting === true); }
 function diagQueue() {
   if (!diagRuntime.queue) {
     diagRuntime.queue = new ReportOutbox.ReportOutbox({ filePath: path.join(app.getPath('userData'), 'reports-queue.json'), onCorrupt: () => noteRecovery('queue-reset') }); // п.111: outbox с idempotency, legacy-формат мигрирует
@@ -1848,15 +2065,13 @@ function diagLiveSecrets() {
   return out;
 }
 async function diagInstallId() {
-  // Только SHA-256-хэш отпечатка — сырые серийники/HWID никогда не покидают ПК.
-  if (diagRuntime.installId) return diagRuntime.installId;
-  try {
-    const fp = require('./fingerprint.js');
-    const r = await fp.getFingerprint();
-    if (r && typeof r.fingerprint === 'string' && /^[0-9a-f]{64}$/.test(r.fingerprint)) { diagRuntime.installId = r.fingerprint; return r.fingerprint; }
-  } catch (e) { noteSwallowedError(e); /* отпечаток недоступен — fallback ниже */ }
-  try { diagRuntime.installId = Diagnostics.sha256Hex(app.getPath('userData')); } catch (e) { diagRuntime.installId = Diagnostics.sha256Hex('blitz-stats-install'); }
+  // Y01: случайный ID только для отчётов — не HWID и не ID других контекстов.
+  if (!diagRuntime.installId) diagRuntime.installId = contextInstallId('diagInstallId');
   return diagRuntime.installId;
+}
+async function aiInstallId() {
+  // Y01: отдельный случайный ID для AI-шлюза (лимиты), не HWID и не отчёты.
+  return contextInstallId('aiInstallId');
 }
 async function diagFetchText(url, timeoutMs) {
   const ctrl = new AbortController();
@@ -1896,7 +2111,8 @@ function diagOfflineBase() {
 // проверки цифр/аномалий/раскладки работают офлайн всегда.
 function aiNetworkEnabled() {
   // ПА 2.2.8: kill-switch aiAdvice — сетевой ИИ можно убить флагом без релиза.
-  return !!(store && store.settings && store.settings.aiEnabled !== false) && flagEnabled('aiAdvice');
+  return !!(store && store.settings && store.settings.aiEnabled === true) && flagEnabled('aiAdvice') &&
+    !(store.aiLocalFallbackUntil && store.aiLocalFallbackUntil > Date.now()); // self-heal: пауза сетевого ИИ
 }
 function currentStatsValidation() {
   const result = SelfCheck.validateStats({
@@ -1994,14 +2210,17 @@ async function explainDiagnostics() {
       return { ok: true, source: 'local', explanation: local, note: diagRuntime.lastExplanation.note };
     }
     try {
+      if (Date.now() < aiGatewayRetryUntil) throw new Error('gateway-retry-after'); // ПАИК230
       const url = process.env.BLITZ_TEST_AI_GATEWAY_URL || AI_GATEWAY_URL;
       const r = await postJson(url, {
-        hwidHash: await diagInstallId(),
+        hwidHash: await aiInstallId(),
+        type: 'T2',
         snapshotHash: signature,
         modelHint: 'quality',
         messages: SelfCheck.explainPrompt(pkg),
       }, { 'Content-Type': 'application/json' }, 30000);
       const body = JSON.parse(r.body || '{}');
+      if (r.status === 429) noteGatewayRetry(body);
       if (r.status !== 200 || !body || !body.advice) {
         throw new Error('gateway-unavailable');
       }
@@ -2052,16 +2271,26 @@ function noteWgPayload(endpoint, payload, accountId) {
     const r = SectionA3.checkWgPayload(endpoint, payload, accountId);
     // 2.2.8 (п.53): схемы типов/значений поверх сторожа полей п.50.
     const schemaKind = endpoint === 'account/info' ? 'accountInfo' : endpoint === 'tanks/stats' ? 'tanksStats' : null;
-    if (schemaKind && payload && payload.status === 'ok') {
-      const v = SectionA4.validateWgResponse(schemaKind, payload);
+    let verdict = null;
+    const noteSchema = (v) => {
       if (!v.ok) console.log('[wg-schema] ' + endpoint + ': ' + v.errors.slice(0, 5).map((e) => e.path + ' ' + e.message).join('; '));
       if (!store.wgFieldWatch || typeof store.wgFieldWatch !== 'object') store.wgFieldWatch = {};
-      store.wgFieldWatch[endpoint + ':schema'] = { at: new Date().toISOString(), status: v.ok ? 'ok' : 'warn', errors: v.errors.slice(0, 10) };
+      store.wgFieldWatch[endpoint + ':schema'] = { at: new Date().toISOString(), status: v.ok ? ((v.warnings || []).length ? 'warn' : 'ok') : 'fail', errors: v.errors.slice(0, 10), warnings: (v.warnings || []).slice(0, 10) };
+    };
+    if (schemaKind && payload && payload.status === 'ok') {
+      const v = SectionA4.validateWgResponse(schemaKind, payload);
+      verdict = v;
+      // Критичная ошибка схемы гейтит приём карьеры (последние хорошие
+      // данные сохраняются, замер отклоняется вызывающим).
+      if (!v.ok && endpoint === 'account/info') { noteSchema(v); return { ok: false, errors: v.errors }; }
+      noteSchema(v);
     }
-    if (!r || r.status === 'skip') return;
-    if (!store.wgFieldWatch || typeof store.wgFieldWatch !== 'object') store.wgFieldWatch = {};
-    store.wgFieldWatch[endpoint] = Object.assign({ at: new Date().toISOString() }, r);
-  } catch (e) { noteSwallowedError(e); /* сторож не должен ломать загрузку статистики */ }
+    if (r && r.status !== 'skip') {
+      if (!store.wgFieldWatch || typeof store.wgFieldWatch !== 'object') store.wgFieldWatch = {};
+      store.wgFieldWatch[endpoint] = Object.assign({ at: new Date().toISOString() }, r);
+    }
+    return verdict;
+  } catch (e) { noteSwallowedError(e); return null; }
 }
 // 2.2.8 (п.44): анонимная аналитика. По умолчанию ВЫКЛ; без ключа
 // проекта — полное молчание; анонимный локальный UUID создаётся только
@@ -2158,7 +2387,12 @@ function diagDeps(reason) {
   };
 }
 async function runDiagnosticsNow(reason) {
-  if (diagRuntime.runInFlight) return diagRuntime.lastRun;
+  if (diagRuntime.runInFlight && diagRuntime.runPromise) return diagRuntime.runPromise; // ПО-230: тот же прогон, не stale lastRun
+  const promise = runDiagnosticsInner(reason);
+  diagRuntime.runPromise = promise;
+  try { return await promise; } finally { if (diagRuntime.runPromise === promise) diagRuntime.runPromise = null; }
+}
+async function runDiagnosticsInner(reason) {
   // ПР п.15: after-refresh не крутит диагностику в цикле обновления
   // (было каждые ~6 с при автообновлении раз в 1 с). Реальный
   // интервал — 5 минут; ручной запуск/старт — всегда.
@@ -2335,7 +2569,7 @@ function enqueueErrorReportSync(err) {
       const decision = diagPipeline().deduper.consider(err, { fatal: true, liveSecrets: diagLiveSecrets() });
       repeats = decision.repeats || 0;
     } catch (e2) { noteSwallowedError(e2); /* дедупер недоступен — краш-отчёт важнее */ }
-    const installId = diagRuntime.installId || Diagnostics.sha256Hex(app.getPath('userData'));
+    const installId = diagRuntime.installId || contextInstallId('diagInstallId');
     const built = Diagnostics.buildReport({
       kind: 'error', version: APP_VERSION, platform: process.platform, arch: process.arch,
       installId,
@@ -2483,7 +2717,8 @@ async function runIntegrityCheck(mode, reason) {
         },
       });
       result.reason = reason || '';
-      if (Number.isInteger(loaded.manifest.sequence) && (!Number.isInteger(store.integrityManifestSequence) || loaded.manifest.sequence > store.integrityManifestSequence)) { store.integrityManifestSequence = loaded.manifest.sequence; saveStore(); }
+      // ПAP-230: sequence запоминаем только от манифеста с сошедшейся подписью.
+      if (result.signature && result.signature.ok && Number.isInteger(loaded.manifest.sequence) && (!Number.isInteger(store.integrityManifestSequence) || loaded.manifest.sequence > store.integrityManifestSequence)) { store.integrityManifestSequence = loaded.manifest.sequence; saveStore(); }
       if (loaded.manifest.version && loaded.manifest.version !== APP_VERSION && !integrityTestRoot()) {
         result.versionMismatch = loaded.manifest.version;
       }
@@ -3145,11 +3380,19 @@ async function activateLicenseLocalHwid(keyInput, fp, layoutNote) {
       return { ok: false, message: 'Этот ключ уже активирован на другом ПК. Для переноса на новый ПК напишите продавцу — он аннулирует старый ключ и выдаст новый.' };
     }
   }
-  store.license = hwidLicense.buildLocalLicenseRecord({ key: v.key, fingerprint: cur });
+  // ПAN6-230: null от buildLocalLicenseRecord (weak/невалидный отпечаток) —
+  // не ok:true и не запись null в store.license.
+  const localRec = hwidLicense.buildLocalLicenseRecord({ key: v.key, fingerprint: cur });
+  if (!localRec) {
+    store.activationMsg = { text: 'Не удалось определить отпечаток этого ПК — активация невозможна. Перезапустите приложение и попробуйте ещё раз.', kind: 'error', at: new Date().toISOString() };
+    saveStore(); broadcast();
+    return { ok: false, message: 'Не удалось определить отпечаток этого ПК.' };
+  }
+  store.license = localRec;
   store.activationMsg = { text: (hwidLicense.isServerConfigured()
     ? 'Ключ активирован на этом ПК (сервер лицензий временно недоступен — привязка по железу, онлайн-проверка повторится позже)'
     : 'Ключ активирован на этом ПК (привязка по железу)') + (layoutNote ? ' ' + layoutNote : ''), kind: 'ok', at: new Date().toISOString() };
-  saveStore(); flushSaveStoreSync(); // 2.2.6 (D-M1-fix, п.280): активация — на диск СРАЗУ, а не через debounce: падение в окне 500 мс не должно терять ключ
+  await refreshKeyEncs(); saveStore(); flushSaveStoreSync(); // Y16: шифртекст лицензии до синхронной записи // 2.2.6 (D-M1-fix, п.280): активация — на диск СРАЗУ, а не через debounce: падение в окне 500 мс не должно терять ключ
   broadcast();
   checkRevokedInBackground(v.key);
   return { ok: true, message: 'Активация успешна! Полный доступ открыт бессрочно на этом ПК.' + (layoutNote ? ' ' + layoutNote : '') };
@@ -3200,7 +3443,7 @@ async function activateLicenseViaServer(keyInput, layoutNote) {
       ? `Активация успешна! Полный доступ открыт на этом ПК. Ключ истекает сегодня (${rem.dateText}).`
       : `Активация успешна! Полный доступ открыт на этом ПК. Осталось: ${rem.daysLeft} дн. (до ${rem.dateText}).`;
   store.activationMsg = { text: 'Ключ активирован (проверено на сервере)' + (layoutNote ? ' ' + layoutNote : ''), kind: 'ok', at: new Date().toISOString() };
-  saveStore(); flushSaveStoreSync(); // 2.2.6 (D-M1-fix, п.280): активация — на диск СРАЗУ (см. локальный путь выше)
+  await refreshKeyEncs(); saveStore(); flushSaveStoreSync(); // Y16: шифртекст лицензии до синхронной записи // 2.2.6 (D-M1-fix, п.280): активация — на диск СРАЗУ (см. локальный путь выше)
   broadcast();
   return { ok: true, message: okMsg + (layoutNote ? ' ' + layoutNote : '') };
 }
@@ -3234,7 +3477,7 @@ async function healServerLicenseInBackground() {
     try { baseRec = fp && fp.components ? hwidLicense.buildLocalLicenseRecord({ key: lic.key, fingerprint: fp }) : null; } catch (e) { baseRec = null; }
     if (baseRec) store.license = Object.assign(baseRec, { serverVerified: true, onlineChecked: true, revokedCheck: 'ok', source: 'server', activatedAt: lic.activatedAt || baseRec.activatedAt, expiresAt: (r.keyExpiresAt !== undefined && r.keyExpiresAt !== null) ? r.keyExpiresAt : (typeof lic.expiresAt === 'number' ? lic.expiresAt : null) });
     if (serverLicense.sanitizeServerTime(r.serverTime)) store.licenseLastServerTime = Math.max(store.licenseLastServerTime || 0, r.serverTime);
-    saveStore(); flushSaveStoreSync();
+    await refreshKeyEncs(); saveStore(); flushSaveStoreSync(); // Y16: шифртекст лицензии до синхронной записи
     broadcast();
   } catch (e) { noteSwallowedError(e); /* best-effort: запись не трогаем */ }
 }
@@ -3275,7 +3518,8 @@ function licenseState() {
     // Токен другого ПК не даёт Pro (копия .blitz-license — не bearer);
     // отпечаток ещё не посчитан (pending) — не отключаем до проверки.
     const cachedFp = getCachedHwidFingerprint();
-    tokenValid = v.valid && (!cachedFp || serverLicense.tokenMatchesPc(v.payload, cachedFp));
+    // ПAN6-230: сам токен без активной записи лицензии (status/key) — не Pro.
+    tokenValid = v.valid && !!(lic && lic.key && lic.status === 'active') && (!cachedFp || serverLicense.tokenMatchesPc(v.payload, cachedFp));
     if (v.valid) {
       tokenExpiresAt = (v.payload.expiresAt !== undefined && v.payload.expiresAt !== null) ? v.payload.expiresAt : null;
       tokenGraceUntil = v.payload.exp || null; // конец офлайн-grace (14 дн), виден в UI
@@ -3304,9 +3548,9 @@ function licenseState() {
   // только для записей до миграции. 'pending' (отпечаток ещё считается) —
   // лицензию НЕ отключаем.
   if (lic && lic.key && lic.status === 'active' && lic.hwidComponents) {
-    const verdict = hwidLicense.checkLocalBinding(lic, getCachedHwidFingerprint());
-    if (verdict.state === 'match' || verdict.state === 'pending') {
-      return { activated: true, key: lic.key, trialDaysLeft, trialExpired: false, revokedCheck: lic.revokedCheck || 'unavailable', activatedAt: lic.activatedAt || null, onlineChecked: !!lic.onlineChecked, serverEnabled: serverLicense.USE_SERVER_LICENSE, hwidShortId, resetsLeft, hwidBound: true, hwidPending: verdict.state === 'pending', ...graceFields, ...keyFields, ...trialFields, proAllowed: true };
+    const bindingVerdict = hwidLicense.checkLocalBinding(lic, getCachedHwidFingerprint());
+    if (bindingVerdict.state === 'match' || bindingVerdict.state === 'pending') {
+      return { activated: true, key: lic.key, trialDaysLeft, trialExpired: false, revokedCheck: lic.revokedCheck || 'unavailable', activatedAt: lic.activatedAt || null, onlineChecked: !!lic.onlineChecked, serverEnabled: serverLicense.USE_SERVER_LICENSE, hwidShortId, resetsLeft, hwidBound: true, hwidPending: bindingVerdict.state === 'pending', ...graceFields, ...keyFields, ...trialFields, proAllowed: true };
     }
   }
   if (lic && lic.key && lic.status === 'active' && (lic.machineId === machineId() || (lic.machineIdStable && lic.machineIdStable === machineIdStable()))) {
@@ -3314,7 +3558,17 @@ function licenseState() {
   }
   return { activated: false, key: '', trialDaysLeft, trialExpired, revokedCheck: (lic && lic.revokedCheck) || null, activatedAt: null, onlineChecked: false, serverEnabled: serverLicense.USE_SERVER_LICENSE, hwidShortId, resetsLeft, hwidBound: false, ...keyFields, ...trialFields };
 }
+// ПО-230: активация/деактивация — одна за раз (двойной клик = две
+// активации/seat race и два списания сброса); licenseGen — поколение
+// активации: validate/revoked-check старого поколения не применяют
+// вердикт к повторно активированному тому же ключу.
+let licenseChangeInFlight = false;
+let licenseGen = 0;
 async function activateLicense(keyInput) {
+  if (licenseChangeInFlight) return { ok: false, reason: 'already-in-flight', message: 'Активация или деактивация уже идёт — подождите секунду.' };
+  licenseChangeInFlight = true;
+  licenseGen += 1; // новое поколение — старые validate/revoked вердикты недействительны
+  try {
   // 2.2.8 (П4б): формат/checksum проверяем локально до сервера —
   // ключ в русской раскладке исправляется здесь, мусор отклоняется с
   // подсказкой про раскладку, а не уходит на сервер как «неверный».
@@ -3329,7 +3583,7 @@ async function activateLicense(keyInput) {
     return { ok: false, message: fmt.message };
   }
   const layoutNote = fmt.ok && fmt.layoutFixed ? fmt.message : '';
-  if (serverLicense.USE_SERVER_LICENSE) return activateLicenseViaServer(fmt.ok ? fmt.key : keyInput, layoutNote);
+  if (serverLicense.USE_SERVER_LICENSE) return await activateLicenseViaServer(fmt.ok ? fmt.key : keyInput, layoutNote);
   // 2.1.7: activation is FAST and never hangs. The old flow awaited the
   // online revoked-keys check (раньше — через Muse-discovery: plain GET +
   // скрытый Chromium-рендер до 25 с; удалено, теперь только прямой GET
@@ -3347,9 +3601,11 @@ async function activateLicense(keyInput) {
   //      (on the next update check, which already re-checks revocation).
   // 2.2.5: локальная активация — только с привязкой к HWID
   // (activateLicenseLocalHwid); machineId с MAC/hostname больше не пишется.
-  return activateLicenseLocalHwid(fmt.ok ? fmt.key : keyInput, null, layoutNote);
+  return await activateLicenseLocalHwid(fmt.ok ? fmt.key : keyInput, null, layoutNote);
+  } finally { licenseChangeInFlight = false; }
 }
 async function checkRevokedInBackground(key) {
+  const gen = licenseGen; // ПО-230: вердикт только своему поколению активации
   // Best-effort, 5 s: a slow channel must never block the UI again.
   // TEST ONLY: BLITZ_TEST_REVOKED=1 forces the revoked outcome without
   // any network (verifies the background deactivation path under xvfb).
@@ -3364,7 +3620,7 @@ async function checkRevokedInBackground(key) {
         new Promise((resolve) => setTimeout(() => resolve(null), 8000))
       ]);
     }
-    if (!store.license || store.license.key !== key) return; // key changed meanwhile
+    if (!store.license || store.license.key !== key || gen !== licenseGen) return; // key/generation changed meanwhile
     if (revoked === true) {
       store.license.status = 'revoked';
       store.license.revokedCheck = 'revoked';
@@ -3379,7 +3635,7 @@ async function checkRevokedInBackground(key) {
   } catch (e) {
     // Any failure here must never touch the activation: the key stays
     // active, the check just stays 'pending' and retries later.
-    try { if (store.license && store.license.key === key && store.license.revokedCheck === 'pending') { store.license.revokedCheck = 'unavailable'; saveStore(); broadcast(); } } catch (e2) { noteSwallowedError(e2); /* ignore */ }
+    try { if (store.license && store.license.key === key && gen === licenseGen && store.license.revokedCheck === 'pending') { store.license.revokedCheck = 'unavailable'; saveStore(); broadcast(); } } catch (e2) { noteSwallowedError(e2); /* ignore */ }
   }
 }
 // ПР п.18: постоянная проверка ключа — запуск + каждые 5 мин + диагностика; дедуп, не чаще раза в минуту.
@@ -3395,6 +3651,7 @@ async function validateLicenseOnline(reason) {
   if (reason !== 'startup' && licenseValidateLastAt && now - licenseValidateLastAt < 60 * 1000) return null;
   licenseValidateLastAt = now;
   const key = lic.key;
+  const gen = licenseGen; // ПО-230: поколение активации, не только ключ
   licenseValidateInFlight = (async () => {
     try {
       const revoked = await Promise.race([isKeyRevoked(key), new Promise((resolve) => setTimeout(() => resolve(null), 8000))]);
@@ -3408,7 +3665,7 @@ async function validateLicenseOnline(reason) {
         }
       }
       const outcome = Pr228.licenseOutcomeFromChecks(revoked, server);
-      if (!store.license || store.license.key !== key) return null; // ключ сменили
+      if (!store.license || store.license.key !== key || gen !== licenseGen) return null; // ключ/поколение сменили
       const applied = Pr228.applyLicenseValidation(store.license, outcome, Date.now());
       store.license = applied.license;
       if (applied.revoked) {
@@ -3433,6 +3690,10 @@ function startLicenseValidation() {
 }
 function stopLicenseValidation() { if (licenseValidateTimer) { clearInterval(licenseValidateTimer); licenseValidateTimer = null; } }
 async function deactivateLicense() {
+  if (licenseChangeInFlight) return { ok: false, reason: 'already-in-flight' };
+  licenseChangeInFlight = true;
+  licenseGen += 1;
+  try {
   // Серверные лицензии v2 (поток 7): при включённом флаге сначала
   // отвязка на сервере (тратит 1 из 2 сбросов в год), потом локальная очистка.
   if (serverLicense.USE_SERVER_LICENSE && store.license && store.license.key) {
@@ -3456,10 +3717,13 @@ async function deactivateLicense() {
     try { store.licenseResets = hwidLicense.recordReset(store.licenseResets || [], Date.now()).log; } catch (e) { noteSwallowedError(e); /* счётчик не блокирует деактивацию */ }
   }
   store.license = null;
+  // ПAN6-230: токен чистим всегда, даже если записи лицензии уже не было.
+  await persistServerLicenseToken(null);
   store.activationMsg = { text: 'Лицензия деактивирована. Приложение вернулось в пробный режим.', kind: 'info', at: new Date().toISOString() };
-  saveStore(); flushSaveStoreSync(); // 2.2.6 (D-M1-fix, п.280): деактивация — на диск СРАЗУ, как активация
+  await refreshKeyEncs(); saveStore(); flushSaveStoreSync(); // Y16: шифртекст лицензии до синхронной записи // 2.2.6 (D-M1-fix, п.280): деактивация — на диск СРАЗУ, как активация
   broadcast();
   return { ok: true };
+  } finally { licenseChangeInFlight = false; }
 }
 if (!store.session) store.session = { startedAt: new Date().toISOString(), gameDay: gameDayStr(), baseBattles: 0, baseDamage: 0, baseWins: 0, ...sessionMetricBase(null), battles: 0, damage: 0, wins: 0 };
 
@@ -3489,25 +3753,49 @@ const startHidden = process.argv.includes('--hidden');
 // user's 2.1.6 -> 2.1.7 symptom. Setting quitting here makes every quit
 // path (updater, tray, Alt+F4, OS) close the windows for real.
 let saveFlushOnQuitDone = false;
+let quitFlushCompleted = false;
 app.on('before-quit', (e) => {
-  try { writeCrashMarker(Stability.markCleanExit(readCrashMarker())); } catch (e2) { noteSwallowedError(e2);} // находка #115: чистый выход для boot-маркера
   quitting = true;
   // 2.2.6 (D-M1, п.280): перед выходом — дождаться отложенной записи
-  // store.json, иначе последние изменения потеряются. Один раз:
-  // повторный before-quit после preventDefault проходит сразу.
-  // Страховка 3 с — зависший сброс не должен вешать выход.
-  if (saveFlushOnQuitDone) return;
-  if (pendingSaveJson != null || saveStoreWritePending) {
-    e.preventDefault();
+  // store.json, иначе последние изменения потеряются.
+  // Повторный before-quit после нашего preventDefault+flush проходит
+  // сразу; каждый НОВЫЙ quit заново проверяет flush: отменённый
+  // shutdown не должен съедать сброс следующего выхода.
+  // Маркер чистого выхода пишется ПОСЛЕ flush, а не до него.
+  // ПО-230: страховка 15 с (медленный диск/антивирус), а не 3 с;
+  // даже если она сработает, will-quit делает синхронный flush —
+  // запись в полёте не теряется и не обрезает store.json.
+  if (quitFlushCompleted) {
+    quitFlushCompleted = false;
     saveFlushOnQuitDone = true;
-    Promise.race([flushSaveStoreAsync(), new Promise((r) => setTimeout(r, 3000))]).then(() => { app.quit(); }).catch(() => { try { app.quit(); } catch (e2) { noteSwallowedError(e2);} });
+    writeCleanExitMarker();
+    return;
+  }
+  saveFlushOnQuitDone = false;
+  if (saveStoreDirty || pendingSaveJson != null || saveStoreWritePending) {
+    e.preventDefault();
+    Promise.race([flushSaveStoreAsync(), new Promise((r) => setTimeout(r, 15000))])
+      .then(() => { saveFlushOnQuitDone = true; quitFlushCompleted = true; app.quit(); })
+      .catch(() => { saveFlushOnQuitDone = true; quitFlushCompleted = true; try { app.quit(); } catch (e2) { noteSwallowedError(e2);} });
+    return;
+  }
+  saveFlushOnQuitDone = true;
+  writeCleanExitMarker();
+  function writeCleanExitMarker() {
+    try { writeCrashMarker(Stability.markCleanExit(readCrashMarker())); } catch (e2) { noteSwallowedError(e2);} // находка #115: чистый выход для boot-маркера
   }
 });
 app.on('will-quit', () => { // 2.2.6: снять хоткеи, остановить вотчер игры и Discord, завершить OCR-движок
+  // ПО-230: последний синхронный сброс store свежим состоянием —
+  // страховка от зависшей асинхронной записи в before-quit.
+  try { flushSaveStoreSync(); } catch (e) { noteSwallowedError(e); }
+  try { if (widgetRecovery.heartbeatTimer) { clearInterval(widgetRecovery.heartbeatTimer); widgetRecovery.heartbeatTimer = null; } } catch (e) { noteSwallowedError(e); }
+  try { if (tray) { tray.destroy(); tray = null; } } catch (e) { noteSwallowedError(e);} // без destroy — призрак иконки в трее до наведения мыши
   try { Hotkeys.unregisterAllHotkeys(globalShortcut); } catch (e) { noteSwallowedError(e);}
   try { if (gameWatcher) gameWatcher.stop(); } catch (e) { noteSwallowedError(e);} try { a12svc().stopWatcher(); } catch (e) { noteSwallowedError(e);} try { a13svc().stop(); } catch (e) { console.log('[a13] stop: ' + (e && e.message)); }
   try { discordPresence.stop(); } catch (e) { noteSwallowedError(e);}
   try { if (ocrWorkerPromise) ocrWorkerPromise.then((w) => { try { w.terminate(); } catch (e2) { noteSwallowedError(e2);} }).catch((e) => { noteSwallowedError(e); }); } catch (e) { noteSwallowedError(e);}
+  try { ocrUtilityClient.stop(); } catch (e) { noteSwallowedError(e);} // utility OCR не остаётся зомби после выхода
 });
 let lastApiFetch = 0, apiInFlight = false, updateDownloading = false;
 // ---------- How often stats are refreshed (2.1.7, выбор интервала — 2.1.10) ----------
@@ -3687,9 +3975,9 @@ function applyAutostart() {
     }
     if (store.settings && exe.path) store.settings.autostartPath = exe.path; // ПАВ: путь при выкл не затираем
     const after = autostartPlan();
-    const verdict = Autostart.verifyAutostart({ desired, explicitOff: !desired, os: after.os, exePath: exe.path || exe.hint, recordedPath: store.settings && store.settings.autostartPath });
-    if (!verdict.ok && autostartOsCache) autostartOsCache.state = verdict.state; // ПАВ: расхождение с реестром — честная ошибка UI
-    return verdict.ok;
+    const autostartVerdict = Autostart.verifyAutostart({ desired, explicitOff: !desired, os: after.os, exePath: exe.path || exe.hint, recordedPath: store.settings && store.settings.autostartPath });
+    if (!autostartVerdict.ok && autostartOsCache) autostartOsCache.state = autostartVerdict.state; // ПАВ: расхождение с реестром — честная ошибка UI
+    return autostartVerdict.ok;
   } catch (e) {
     try { autostartPlan(); } catch (e2) { console.log('[autostart] apply failed: ' + (e && e.message)); }
     return false;
@@ -3715,8 +4003,8 @@ function reconcileAutostart() {
       saveStore();
     }
     const after = autostartPlan(); // ПАВ: верификация — перечитанный реестр обязан совпасть с планом
-    const verdict = Autostart.verifyAutostart({ desired: plan.action === 'write-on', explicitOff: !!(store.settings && store.settings.autostartExplicitOffAt), os: after.os, exePath: exe.path || exe.hint, recordedPath: store.settings && store.settings.autostartPath });
-    if (!verdict.ok && autostartOsCache) autostartOsCache.state = verdict.state;
+    const autostartVerdict = Autostart.verifyAutostart({ desired: plan.action === 'write-on', explicitOff: !!(store.settings && store.settings.autostartExplicitOffAt), os: after.os, exePath: exe.path || exe.hint, recordedPath: store.settings && store.settings.autostartPath });
+    if (!autostartVerdict.ok && autostartOsCache) autostartOsCache.state = autostartVerdict.state;
     return plan;
   } catch (e) {
     try { autostartPlan(); } catch (e2) { noteSwallowedError(e2); /* UI покажет прежнее состояние */ }
@@ -3731,7 +4019,10 @@ function cycleWidgetView() {
   // Пакет 4б (п.17): листаем только включённые виды (галочки сессии/
   // танков + выбор видов в панели) — раньше трей/хоткей заходили и в
   // выключенные виды, а рендерер тут же откатывал на «Основной».
-  const next = WidgetExtras.nextWidgetView(store.widgetView || 'main', store.settings);
+  // ПАQ230: листаем от видимого (effective) вида, как рендерер wCycle, —
+  // во время автовида «После боя» следующий вид тот же, что по кнопке.
+  const cur = WidgetReliability.effectiveWidgetView(store.widgetView, widgetAutoView, store.settings);
+  const next = WidgetExtras.nextWidgetView(cur, store.settings);
   clearWidgetAutoView(); store.widgetView = next; saveStore(); broadcast(); return next; // ПН-3: ручное листание отменяет автовид
 }
 function moveWidgetToNextDisplay() {
@@ -3739,7 +4030,10 @@ function moveWidgetToNextDisplay() {
     const displays = screen.getAllDisplays();
     if (displays.length < 2 || !widgetWin || widgetWin.isDestroyed()) return false;
     const cur = widgetWin.getBounds();
-    let idx = displays.findIndex((d) => cur.x >= d.bounds.x && cur.x < d.bounds.x + d.bounds.width);
+    // Текущий монитор — по центру окна (x И y): вертикальный стек
+    // мониторов по одному x классифицировался неверно.
+    const cx = cur.x + cur.width / 2, cy = cur.y + cur.height / 2;
+    let idx = displays.findIndex((d) => cx >= d.bounds.x && cx < d.bounds.x + d.bounds.width && cy >= d.bounds.y && cy < d.bounds.y + d.bounds.height);
     if (idx < 0) idx = 0;
     const next = displays[(idx + 1) % displays.length];
     const sz = widgetWin.getSize();
@@ -3753,7 +4047,7 @@ function moveWidgetToNextDisplay() {
 function buildTrayMenu() {
   const s = store.settings || {};
   return Menu.buildFromTemplate([
-    { label: 'Показать Blitz Stats', click: () => { setWidgetMode(false); if (mainWin) { mainWin.show(); mainWin.focus(); } } },
+    { label: 'Показать Blitz Stats', click: () => { if (widgetMode) setWidgetMode(false); if (!mainWin || mainWin.isDestroyed()) createMainWindow(); if (mainWin && !mainWin.isDestroyed()) { if (mainWin.isMinimized()) mainWin.restore(); mainWin.show(); mainWin.focus(); } } },
     { label: widgetMode ? 'Скрыть виджет' : 'Виджет', click: () => setWidgetMode(!widgetMode) },
     { type: 'separator' },
     { label: 'Обновить данные', click: () => { scheduleAutoRefresh(); refreshStats(true); } }, // пакет 6г: ручное обновление сбрасывает дедлайн на полный интервал
@@ -3772,21 +4066,55 @@ function buildTrayMenu() {
     { label: 'Выйти', click: () => { quitting = true; app.quit(); } }
   ]);
 }
+function trayTooltipText() {
+  if (!store.account) return 'Blitz Stats — аккаунт не выбран';
+  // career есть, а winrate ещё null: не «null% побед», а честное ожидание.
+  if (store.settings && store.settings.widgetTiltFree === true) return 'Blitz Stats — ' + store.account.nickname; // AB31: tilt-free скрывает винрейт и в трее
+  const wr = store.career && typeof store.career.winrate === 'number' && Number.isFinite(store.career.winrate) ? store.career.winrate : null;
+  return 'Blitz Stats — ' + store.account.nickname + ' · ' + (wr != null ? wr + '% побед' : 'статистика загружается');
+}
 function refreshTrayMenu() {
+  // AB31: подсказка строится trayTooltipText(), которая при widgetTiltFree
+  // скрывает винрейт и в трее.
   if (!tray) return;
   // ПР п.20: контекст-меню трея не ставим — на Windows оно съедает
   // левый клик. Меню собирается свежим по right-click в createTray.
-  try { tray.setToolTip(store.account ? ('Blitz Stats — ' + store.account.nickname + ' · ' + (store.career ? store.career.winrate + '% побед' : 'статистика загружается')) : 'Blitz Stats — аккаунт не выбран'); } catch (e) { noteSwallowedError(e); /* ignore */ }
+  try { tray.setToolTip(trayTooltipText()); } catch (e) { noteSwallowedError(e); /* ignore */ }
 }
+let trayClickTimer = null;
+let trayCreateAttempts = 0;
 function createTray() {
   if (tray) return;
-  const iconPath = path.join(__dirname, 'assets', 'tray-icon.png'); // ПИ 2.2.8: медальон 32px с прозрачностью, лента в трее нечитаема
-  const trayIcon = fs.existsSync(iconPath) ? nativeImage.createFromPath(iconPath) : nativeImage.createEmpty();
-  tray = new Tray(trayIcon);
-  tray.setToolTip(store.account ? ('Blitz Stats — ' + store.account.nickname + ' · ' + (store.career ? store.career.winrate + '% побед' : 'статистика загружается')) : 'Blitz Stats — аккаунт не выбран');
-  const showMain = () => { if (widgetMode) setWidgetMode(false); if (mainWin && !mainWin.isDestroyed()) { if (mainWin.isMinimized()) mainWin.restore(); mainWin.show(); mainWin.focus(); } };
-  tray.on('click', () => { const act = Pr228.trayClickAction({ widgetMode, mainVisible: !!(mainWin && !mainWin.isDestroyed() && mainWin.isVisible()), mainMinimized: !!(mainWin && !mainWin.isDestroyed() && mainWin.isMinimized()) }); if (act === 'hide-main') mainWin.hide(); else showMain(); }); // левый клик: toggle
-  tray.on('double-click', showMain);
+  try {
+    const iconPath = path.join(__dirname, 'assets', 'tray-icon.png'); // ПИ 2.2.8: медальон 32px с прозрачностью, лента в трее нечитаема
+    let trayIcon = fs.existsSync(iconPath) ? nativeImage.createFromPath(iconPath) : nativeImage.createEmpty();
+    if (!trayIcon || trayIcon.isEmpty()) {
+      const fallbackIcon = path.join(__dirname, 'assets', 'icon.png');
+      if (fs.existsSync(fallbackIcon)) trayIcon = nativeImage.createFromPath(fallbackIcon);
+    }
+    tray = new Tray(trayIcon);
+  } catch (e) {
+    // Shell Explorer ещё не готов (автозапуск) или иконка битая: трей
+    // не роняет старт и создание главного окна — повторяем позже.
+    tray = null;
+    noteSwallowedError(e);
+    if (++trayCreateAttempts <= 3) setTimeout(() => { try { createTray(); } catch (e2) { noteSwallowedError(e2);} }, 5000);
+    return;
+  }
+  tray.setToolTip(trayTooltipText());
+  const showMain = () => { if (widgetMode) setWidgetMode(false); if (!mainWin || mainWin.isDestroyed()) createMainWindow(); if (mainWin && !mainWin.isDestroyed()) { if (mainWin.isMinimized()) mainWin.restore(); mainWin.show(); mainWin.focus(); } };
+  // Debounce левого клика: double-click на Windows приходит как
+  // click+click+double-click — без задержки toggle мигал hide->show.
+  // Второй клик в окне 260 мс = показать; одиночный = toggle.
+  tray.on('click', () => {
+    if (trayClickTimer) { clearTimeout(trayClickTimer); trayClickTimer = null; showMain(); return; }
+    trayClickTimer = setTimeout(() => {
+      trayClickTimer = null;
+      const act = Pr228.trayClickAction({ widgetMode, mainVisible: !!(mainWin && !mainWin.isDestroyed() && mainWin.isVisible()), mainMinimized: !!(mainWin && !mainWin.isDestroyed() && mainWin.isMinimized()), mainFocused: !!(mainWin && !mainWin.isDestroyed() && mainWin.isFocused()) });
+      if (act === 'hide-main') mainWin.hide(); else showMain();
+    }, 260);
+  });
+  tray.on('double-click', () => { if (trayClickTimer) { clearTimeout(trayClickTimer); trayClickTimer = null; } showMain(); });
   tray.on('right-click', () => { try { tray.popUpContextMenu(buildTrayMenu()); } catch (e) { noteSwallowedError(e); /* меню трея не критично */ } });
 }
 
@@ -3962,7 +4290,13 @@ function ensureDailyBase(fresh) {
 function snapshotDelta(days) {
   const cur = store.career;
   if (!cur) return { hasData: false, days };
-  return Ps228.periodDelta(mySnapshots(), Object.assign({}, cur, { accountId: store.account ? store.account.account_id : null }), days, gameDayStr());
+  const snaps = mySnapshots();
+  // ПАИ2: границы периода — тем же честным ядром (exact/fromDate), а не
+  // мёртвым экспортом; periodDelta считает сами дельты.
+  return Object.assign(
+    Ps228.periodDelta(snaps, Object.assign({}, cur, { accountId: store.account ? store.account.account_id : null }), days, gameDayStr()),
+    { bounds: WgAccuracy.periodBounds(snaps, days, gameDayStr()) },
+  );
 }
 function computeSnapshotGap() {
   const list = mySnapshots();
@@ -4167,10 +4501,12 @@ function checkQuestsAndNotify() {
     if (plan.baseline.length) console.log('[quests] baseline: ' + plan.baseline.length + ' достижений отмечено без фанфар');
     if (!plan.fresh.length) return;
     console.log('[quests] unlocked: ' + plan.fresh.join(', '));
-    if (store.settings.battlePopups !== false) {
+    // OS-уведомление гейтится настройкой OS-уведомлений, не попапами
+    // после боя; silent — без второго звука поверх конфетти.
+    if (store.settings.notifyAfterBattle !== false) {
       try {
         const titles = plan.fresh.map((id) => { const q = all.find((x) => x.id === id); return q ? (q.icon + ' ' + q.title) : id; });
-        osNotify({ title: '🏆 Новое достижение Blitz Stats', body: titles.join('\n') }, 'main');
+        osNotify({ title: '🏆 Новое достижение Blitz Stats', body: titles.join('\n'), silent: true, icon: path.join(__dirname, 'assets', 'icon.png') }, 'main');
       } catch (e) { noteSwallowedError(e); /* уведомления — best effort */ }
     }
   } catch (e) { console.log('[quests] check failed: ' + (e && e.message)); }
@@ -4224,7 +4560,10 @@ function startGameWatcher() {
         console.log('[game-detect] игра запущена: ' + (ev && ev.processName)); try { wiring230().observe('hangar', 0.95); } catch (e) { noteSwallowedError(e); /* автомат сессии */ }
         if (store.settings.autoSessionOnGameLaunch) { try { const r = startTracking(); if (r && r.catch) r.catch((e) => { noteSwallowedError(e); }); } catch (e) { noteSwallowedError(e);} }
         // 2.2.7 (п.1): авто-показ виджета при запуске игры (без кражи фокуса — setWidgetMode использует showInactive).
-        if (store.settings.widgetAutoShow !== false && !widgetMode) { try { widgetAutoShown = true; setWidgetMode(true); } catch (e) { noteSwallowedError(e);} }
+        // Активное главное окно не прячем из-под пользователя: авто-
+        // виджет только когда окно не в фокусе.
+        const mainFocused = !!(mainWin && !mainWin.isDestroyed() && mainWin.isFocused());
+        if (store.settings.widgetAutoShow !== false && !widgetMode && !mainFocused) { try { widgetAutoShown = true; setWidgetMode(true); } catch (e) { noteSwallowedError(e);} }
         // 2.2.7 (пакет 3, п.8): авто-компакт при запуске игры.
         try { WidgetAdvice.autoCompactOnLaunch(widgetAutoCompact, { enabled: store.settings.widgetAutoCompact !== false, userSize: derivedWidgetSizeName() }); applyWidgetSettings(); broadcast(); } catch (e) { noteSwallowedError(e);}
       },
@@ -4235,16 +4574,17 @@ function startGameWatcher() {
           // ПJ-АПД230: игра закрыта — отложенное обновление отпускается.
           try { const rel = wiring230().releaseDeferredUpdate(); if (rel) { notifyUpdateAvailable(rel); broadcast(); } } catch (e) { noteSwallowedError(e); }
           console.log('[game-detect] игра закрыта, длилась ' + (ev && ev.durationMin) + ' мин; сессия: ' + ses.battles + ' боёв');
-          if (store.settings.battlePopups !== false) {
-            const { Notification } = require('electron');
-            osNotify({ title: 'Blitz Stats — итоги сессии', body: 'Игра закрыта (' + (ev && ev.durationMin) + ' мин). Сессия: ' + ses.battles + ' боёв, ' + (ses.winrate == null ? '—' : ses.winrate + '% WR') + ', ' + (ses.avgDamage == null ? '—' : ses.avgDamage + ' ср. урона') }, 'session');
+          if (store.settings.notifyAfterBattle !== false) {
+            osNotify({ title: 'Blitz Stats — итоги сессии', body: 'Игра закрыта (' + (ev && ev.durationMin) + ' мин). Сессия: ' + ses.battles + ' боёв, ' + (ses.winrate == null ? '—' : ses.winrate + '% WR') + ', ' + (ses.avgDamage == null ? '—' : ses.avgDamage + ' ср. урона'), silent: true, icon: path.join(__dirname, 'assets', 'icon.png') }, 'session');
           }
           // 2.2.7 (п.1): авто-скрытие виджета при выходе из игры (только если его показал авто-показ).
           // 2.2.7 (пакет 3, п.8): игра закрыта — возврат к обычному
           // размеру (ручной выбор во время игры не перебивается:
           // эффективный размер и так пользовательский при override).
           try { WidgetAdvice.autoCompactOnExit(widgetAutoCompact); applyWidgetSettings(); } catch (e) { noteSwallowedError(e);}
-          if (widgetAutoShown && store.settings.widgetAutoHide !== false) { try { setWidgetMode(false); } catch (e) { noteSwallowedError(e);} }
+          // Возврат из виджета после игры — тихо: без focus/center/resize
+          // поверх того, чем пользователь занят после закрытия игры.
+          if (widgetAutoShown && store.settings.widgetAutoHide !== false) { try { setWidgetMode(false, { quiet: true }); } catch (e) { noteSwallowedError(e);} }
           try { broadcast(); } catch (e) { noteSwallowedError(e);}
         } catch (e) { noteSwallowedError(e);}
       },
@@ -4261,12 +4601,21 @@ function startGameWatcher() {
 // gzip:false — наши .traineddata обычные, не .gz (по умолчанию tesseract.js
 // v7 ищет именно .gz и падает с ENOENT). errorHandler — чтобы ошибка
 // загрузки OCR не роняла всё приложение через uncaughtException.
-async function ocrEngineInProcess(imagePath, geometry) {
+async function ocrEngineInProcess(imagePath, geometry, type) {
   const Tesseract = require('tesseract.js');
   if (!ocrWorkerPromise) {
     ocrWorkerPromise = (async () => { const w = await Tesseract.createWorker(['rus', 'eng'], undefined, { langPath: __dirname, cacheMethod: 'none', gzip: false, errorHandler: (e) => { try { console.error('[ocr] worker error:', e); } catch (err) { noteSwallowedError(err);} } }); return w; })().catch((e) => { ocrWorkerPromise = null; throw e; });
   }
   const worker = await ocrWorkerPromise;
+  // 2.3.0 (AT-остаток): прод-фолбэк умел только имена; recognize-text
+  // (экран результатов) падал на geometry=null. Та же ветка, что в
+  // ocr-utility.js recognizeText: без whitelist ников, обрезка помечена.
+  if (type === 'recognize-text') {
+    try { if (worker.setParameters) await worker.setParameters({ tessedit_pageseg_mode: '6', tessedit_char_whitelist: '', preserve_interword_spaces: '1' }); } catch (e) { noteSwallowedError(e);}
+    const r = await worker.recognize(imagePath);
+    const full = String((r && r.data && r.data.text) || '');
+    return { text: full.slice(0, 20000), truncated: full.length > 20000 };
+  }
   // 2.2.8 (П1, №2/№8): предобработка параметрами — одна строка ника,
   // белый список символов ника; сбой setParameters не роняет OCR.
   try { if (worker.setParameters) await worker.setParameters(OcrScout.OCR_PARAMS); } catch (e) { noteSwallowedError(e);}
@@ -4274,10 +4623,15 @@ async function ocrEngineInProcess(imagePath, geometry) {
   const rightNames = [];
   for (const row of geometry) {
     for (const side of ['left', 'right']) {
-      const cell = row[side];
-      const r = await worker.recognize(imagePath, { rectangle: { left: cell.x, top: cell.y, width: cell.w, height: cell.h } });
-      const line = String((r && r.data && r.data.text) || '').split('\n').map((s) => s.trim()).filter(Boolean)[0] || '';
-      (side === 'left' ? leftNames : rightNames).push(line);
+      const cell = row && row[side];
+      if (!cell) { (side === 'left' ? leftNames : rightNames).push(''); continue; }
+      try {
+        const r = await worker.recognize(imagePath, { rectangle: { left: cell.x, top: cell.y, width: cell.w, height: cell.h } });
+        const line = String((r && r.data && r.data.text) || '').split('\n').map((s) => s.trim()).filter(Boolean)[0] || '';
+        (side === 'left' ? leftNames : rightNames).push(line);
+      } catch (_e) {
+        (side === 'left' ? leftNames : rightNames).push('');
+      }
     }
   }
   // Порядок контракта resolveNicknames: 7 своих, потом 7 чужих (раньше
@@ -4286,22 +4640,48 @@ async function ocrEngineInProcess(imagePath, geometry) {
 }
 // 2.2.8 (п.67): OCR в utilityProcess; падение/таймаут воркера —
 // фолбэк на прежний in-process путь, main не падает.
+let lastOcrStderrLogAt = 0;
 const ocrUtilityClient = SectionA4.createOcrClient({
-  fork: (scriptPath) => utilityProcess.fork(scriptPath, [], { serviceName: 'Blitz Stats OCR' }),
+  fork: (scriptPath) => {
+    // stdio pipe: stderr воркера уходит в диагностику main, а не
+    // наследуется в консоль/никуда.
+    const child = utilityProcess.fork(scriptPath, [], { serviceName: 'Blitz Stats OCR', stdio: 'pipe' });
+    try {
+      if (child.stderr) child.stderr.on('data', (chunk) => {
+        const now = Date.now();
+        if (now - lastOcrStderrLogAt < 1000) return;
+        lastOcrStderrLogAt = now;
+        try { logAppError('ERROR', '[ocr-utility] ' + String(chunk).slice(0, 500)); } catch (e) { noteSwallowedError(e); }
+      });
+    } catch (e) { noteSwallowedError(e); }
+    return child;
+  },
   scriptPath: path.join(__dirname, 'ocr-utility.js'),
   langPath: __dirname,
-  fallback: (imagePath, geometry) => ocrEngineInProcess(imagePath, geometry),
+  log: (m) => { try { logAppError('ERROR', m); } catch (e) { noteSwallowedError(e); } },
+  fallback: (imagePath, geometry, type) => ocrEngineInProcess(imagePath, geometry, type),
+  fallbackText: (imagePath) => ocrEngineInProcess(imagePath, null, 'recognize-text'),
 });
 async function ocrEngine(imagePath, geometry) {
   return ocrUtilityClient.recognize(imagePath, geometry);
 }
 function pngDimensions(filePath) {
+  // Только 24 байта заголовка PNG: файл любого размера не читается
+  // целиком синхронно в main.
+  let fd = null;
   try {
-    const buf = fs.readFileSync(filePath);
-    if (buf.length > 24 && buf[0] === 0x89 && buf[1] === 0x50 && buf[2] === 0x4E && buf[3] === 0x47) {
-      return { width: buf.readUInt32BE(16), height: buf.readUInt32BE(20) };
+    const st = fs.statSync(filePath);
+    if (!st.isFile() || st.size < 24 || st.size > 64 * 1024 * 1024) return null;
+    fd = fs.openSync(filePath, 'r');
+    const buf = Buffer.alloc(24);
+    const read = fs.readSync(fd, buf, 0, 24, 0);
+    if (read === 24 && buf[0] === 0x89 && buf[1] === 0x50 && buf[2] === 0x4E && buf[3] === 0x47) {
+      const width = buf.readUInt32BE(16);
+      const height = buf.readUInt32BE(20);
+      if (width > 0 && width <= 16384 && height > 0 && height <= 16384) return { width, height };
     }
   } catch (e) { noteSwallowedError(e);}
+  finally { if (fd != null) { try { fs.closeSync(fd); } catch (e) { noteSwallowedError(e);} } }
   return null;
 }
 async function exactNicknameLookup(nick) {
@@ -4361,7 +4741,9 @@ async function scoutBattle(imagePath) {
 function perTankStats(tankId) {
   const t = (store.topTanks || []).find((x) => x && Number(x.tankId) === Number(tankId));
   if (!t) return null;
-  return { battles: t.battles || 0, wins: t.wins || 0, damage_dealt: t.damageTotal || 0, survived_battles: t.survived || 0, xp: t.xp || 0 };
+  // ПАГ5-230: отсутствующий числитель — null («неизвестно»), а не 0:
+  // || 0 откатывал фикс ПСР229 на границе wiring (0% винрейта из ничего).
+  return { battles: t.battles != null ? t.battles : null, wins: t.wins != null ? t.wins : null, damage_dealt: t.damageTotal != null ? t.damageTotal : null, survived_battles: t.survived != null ? t.survived : null, xp: t.xp != null ? t.xp : null };
 }
 function tankNameMap() {
   const names = {};
@@ -4375,12 +4757,16 @@ function farmState(sanitized) {
   const rawById = {};
   (store.topTanks || []).forEach((t) => { if (t && t.tankId != null) rawById[t.tankId] = t; });
   const rows = sanitized && Array.isArray(sanitized.topTanks) ? sanitized.topTanks : (store.topTanks || []);
-  const perTank = rows.filter(Boolean).map((t) => ({ tank_id: t.tankId, name: t.name || null, battles: t.battles || 0, xp: (rawById[t.tankId] || t).xp || 0, wins: t.wins || 0, damage_dealt: t.damageTotal || 0 }));
+  // ПАГ2-230: tier передаётся в фарм (xp/бой между уровнями не
+  // сравним без него); отсутствующие счётчики — null, не 0.
+  const perTank = rows.filter(Boolean).map((t) => { const raw = rawById[t.tankId] || t; return { tank_id: t.tankId, name: t.name || null, tier: t.tier != null ? t.tier : (raw.tier != null ? raw.tier : null), battles: t.battles != null ? t.battles : null, xp: raw.xp != null ? raw.xp : null, wins: t.wins != null ? t.wins : null, damage_dealt: t.damageTotal != null ? t.damageTotal : null }; });
   return SelfCheck.sanitizeFarm({ note: Farm.FARM_NOTE, topByXp: Farm.rankFarmTanks(perTank, 20), credits: Farm.creditsPerBattle() });
 }
 function trialDeps() {
   return {
     getFingerprint: () => getServerFingerprint(),
+    // ПAN6-230: getStatus сверяет токен с текущим ПК, не с сохранённым.
+    expectedFingerprint: (getCachedHwidFingerprint() || {}).fingerprint || null,
     fetchImpl: globalThis.fetch,
     storage: {
       get: (k, def) => (store[k] != null ? store[k] : (def != null ? def : null)),
@@ -4548,12 +4934,19 @@ function getState() {
   const duoState = store.duo ? (coreStats.duo || { startedAt: store.duo.startedAt, partnerInfo: store.duo.partner, me: { battles: 0, wins: 0, damage: 0, winrate: null, avgDamage: null }, partner: { battles: 0, wins: 0, damage: 0, winrate: null, avgDamage: null }, total: { battles: 0, wins: 0, damage: 0, winrate: null, avgDamage: null }, hasBattles: false, updatedAt: null }) : null;
   const clanState = store.clanStats ? Object.assign({}, store.clanStats, { careers: coreStats.clanCareers || [] }) : null;
   const watchlistState = { entries: coreStats.watchlistEntries || [], updatedAt: watchlistView ? watchlistView.updatedAt : null };
+  // ПСКАЛ17-230: vehicles.rows и topTanks — одни и те же танки дважды
+  // в каждом broadcast. Когда vehicles загружены, topTanks не шлём:
+  // рендерер выводит его из vehicles.rows (deriveTopTanks).
+  const hasVehicles = !!(coreStats.vehicles && Array.isArray(coreStats.vehicles.rows) && coreStats.vehicles.rows.length);
+  const topTanksForUi = hasVehicles ? [] : (coreStats.topTanks || []);
+  const progressView = computeProgressView(coreStats);
+  const replayState = replayView();
   return {
     version: APP_VERSION, schemaVersion: store.schemaVersion || 1, account: store.account || null, career: coreStats.career, session: coreStats.session, dataIssues: checkedStats.violations,
-    sessionBattles: store.sessionBattles.slice(-30), topTanks: coreStats.topTanks || [], achievements: store.achievements || null, percentiles: computePercentileView(coreStats), averagesMeta: store.averagesMeta || null,
-    settings: { nickname: store.settings.nickname, region: store.settings.region, hasApiKey: !!store.settings.apiKey, keyStorage: (store.settings && store.settings.keyStorage) || 'plaintext', hasAiKey: !!((store.settings && store.settings.aiKey) || ''), keyDecryptFailed: !!keyDecryptFailed, theme: store.settings.theme || 'emblem', uiTheme: store.settings.uiTheme || 'premium', refreshIntervalMs: refreshIntervalMs(), refreshIntervalLabel: refreshIntervalLabel(), accent: store.settings.accent || 'orange', uiStyle: store.settings.uiStyle || 'classic', colorScheme: store.settings.colorScheme || 'dark', colorblind: !!store.settings.colorblind, bgFxVariant: store.settings.bgFxVariant || 'off', animatedBg: !!store.settings.animatedBg, widgetSize: store.settings.widgetSize || 'medium', widgetOpacity: (typeof store.settings.widgetOpacity === 'number') ? store.settings.widgetOpacity : 0.92, widgetStatsOpacity: (typeof store.settings.widgetStatsOpacity === 'number') ? store.settings.widgetStatsOpacity : 1, widgetStats: (store.settings.widgetStats && typeof store.settings.widgetStats === 'object') ? store.settings.widgetStats : { winrate: true, damage: true, battles: true, survival: false }, widgetFontSize: store.settings.widgetFontSize || 'medium', widgetAccent: store.settings.widgetAccent || '', widgetPalette: store.settings.widgetPalette || '', widgetBg: store.settings.widgetBg || 'dark', widgetShowSession: store.settings.widgetShowSession !== false, widgetShowTank: store.settings.widgetShowTank !== false, notifyAfterBattle: store.settings.notifyAfterBattle !== false, battlePopups: store.settings.battlePopups !== false, popupTemplate: PopupCard.normalizePopupSettings(store.settings).template, popupPosition: PopupCard.normalizePopupSettings(store.settings).position, popupDurationSec: PopupCard.normalizePopupSettings(store.settings).durationSec, popupModel: PopupCard.normalizePopupSettings(store.settings).model, popupAdvice: PopupCard.normalizePopupSettings(store.settings).advice, ocrResultPopup: store.settings.ocrResultPopup === true, onboardingDone: store.settings.onboardingDone === true, discordEnabled: !!store.settings.discordEnabled, discordClientId: store.settings.discordClientId || '', language: SectionA.normalizeLang(store.settings.language), widgetHotkey: typeof store.settings.widgetHotkey === 'string' ? store.settings.widgetHotkey : 'CommandOrControl+Shift+B', autoDetectGame: store.settings.autoDetectGame !== false, autoSessionOnGameLaunch: store.settings.autoSessionOnGameLaunch !== false, speechEnabled: !!store.settings.speechEnabled, speechRate: (typeof store.settings.speechRate === 'number') ? store.settings.speechRate : 1, confetti: store.settings.confetti !== false, soundTheme: store.settings.soundTheme || 'off',
+    sessionBattles: store.sessionBattles.slice(-30), topTanks: topTanksForUi, achievements: store.achievements || null, percentiles: computePercentileView(coreStats), averagesMeta: store.averagesMeta || null,
+    settings: { nickname: store.settings.nickname, region: store.settings.region, hasApiKey: !!store.settings.apiKey, keyStorage: (store.settings && store.settings.keyStorage) || 'plaintext', hasAiKey: !!((store.settings && store.settings.aiKey) || ''), keyDecryptFailed: !!keyDecryptFailed, theme: store.settings.theme || 'emblem', uiTheme: store.settings.uiTheme || 'premium', refreshIntervalMs: refreshIntervalMs(), refreshIntervalLabel: refreshIntervalLabel(), accent: store.settings.accent || 'orange', uiStyle: store.settings.uiStyle || 'classic', colorScheme: store.settings.colorScheme || 'dark', colorblind: !!store.settings.colorblind, bgFxVariant: store.settings.bgFxVariant || 'off', animatedBg: !!store.settings.animatedBg, widgetSize: store.settings.widgetSize || 'medium', widgetOpacity: (typeof store.settings.widgetOpacity === 'number') ? store.settings.widgetOpacity : 0.92, widgetStatsOpacity: (typeof store.settings.widgetStatsOpacity === 'number') ? store.settings.widgetStatsOpacity : 1, widgetStats: (store.settings.widgetStats && typeof store.settings.widgetStats === 'object') ? store.settings.widgetStats : { winrate: true, damage: true, battles: true, survival: false }, widgetFontSize: store.settings.widgetFontSize || 'medium', widgetAccent: store.settings.widgetAccent || '', widgetPalette: store.settings.widgetPalette || '', widgetBg: store.settings.widgetBg || 'dark', widgetShowSession: store.settings.widgetShowSession !== false, widgetShowTank: store.settings.widgetShowTank !== false, notifyAfterBattle: store.settings.notifyAfterBattle !== false, battlePopups: store.settings.battlePopups !== false, popupTemplate: PopupCard.normalizePopupSettings(store.settings).template, popupPosition: PopupCard.normalizePopupSettings(store.settings).position, popupDurationSec: PopupCard.normalizePopupSettings(store.settings).durationSec, popupModel: PopupCard.normalizePopupSettings(store.settings).model, popupAdvice: PopupCard.normalizePopupSettings(store.settings).advice, ocrResultPopup: store.settings.ocrResultPopup === true, onboardingDone: store.settings.onboardingDone === true, discordEnabled: !!store.settings.discordEnabled, discordClientId: store.settings.discordClientId || '', language: SectionA.normalizeLang(store.settings.language), widgetHotkey: typeof store.settings.widgetHotkey === 'string' ? store.settings.widgetHotkey : 'CommandOrControl+Shift+B', autoDetectGame: store.settings.autoDetectGame !== false, autoSessionOnGameLaunch: store.settings.autoSessionOnGameLaunch !== false, speechEnabled: !!store.settings.speechEnabled, speechRate: (typeof store.settings.speechRate === 'number') ? store.settings.speechRate : 1, confetti: store.settings.confetti !== false, soundTheme: store.settings.soundTheme || 'off', soundVolume: (typeof store.settings.soundVolume === 'number' ? store.settings.soundVolume : 100), crashDumpConsent: store.settings.crashDumpConsent === true,
       widgetScale: clampWidgetScale(store.settings.widgetScale), widgetLocked: store.settings.widgetLocked === true, widgetRows: normalizeWidgetRows(store.settings.widgetRows), widgetIcons: store.settings.widgetIcons === true, widgetTiltFree: store.settings.widgetTiltFree === true, widgetOnboarded: store.settings.widgetOnboarded === true, widgetAutoPhase: store.settings.widgetAutoPhase === true, widgetDisplay: store.settings.widgetDisplay || '', widgetContentProtection: store.settings.widgetContentProtection === true, widgetDocked: store.settings.widgetDocked === true, widgetClickThrough: store.settings.widgetClickThrough === true, widgetAutoShow: store.settings.widgetAutoShow !== false, widgetAutoHide: store.settings.widgetAutoHide !== false, widgetPulse: store.settings.widgetPulse !== false, widgetAiAdvice: store.settings.widgetAiAdvice !== false, widgetTiltWarning: store.settings.widgetTiltWarning !== false, widgetAutoCompact: store.settings.widgetAutoCompact !== false, widgetHoverDim: false, widgetHoverDimLevel: 0.6, widgetSnapEdges: store.settings.widgetSnapEdges !== false, widgetViewHotkey: typeof store.settings.widgetViewHotkey === 'string' ? store.settings.widgetViewHotkey : 'CommandOrControl+Alt+V', widgetViewsEnabled: WidgetExtras.normalizeViewsEnabled(store.settings.widgetViewsEnabled), widgetGoalShow: store.settings.widgetGoalShow !== false, widgetSparkline: store.settings.widgetSparkline !== false, widgetFontFamily: store.settings.widgetFontFamily || 'default', widgetTextScale: (typeof store.settings.widgetTextScale === 'number') ? store.settings.widgetTextScale : 1, widgetCountUp: store.settings.widgetCountUp !== false, widgetProfiles: WidgetLayout.normalizeProfiles(store.settings.widgetProfiles), widgetLayoutUi: widgetLayoutUi(), widgetAutoCompactActive: !!(widgetAutoCompact.active && !widgetAutoCompact.override), widgetGameRunning: !!widgetAutoCompact.gameRunning, widgetColorThresholds: store.settings.widgetColorThresholds || null, autostart: autostartEffectiveOn(), autostartState: autostartUiState(), autostartDesired: store.settings.autostart === true, closeBehavior: store.settings.closeBehavior || 'exit',
-      errorReporting: store.settings.errorReporting !== false, obsOverlayEnabled: store.settings.obsOverlayEnabled === true, updateDeferDuringGame: store.settings.updateDeferDuringGame !== false, updateMeteredConnection: store.settings.updateMeteredConnection === true, analyticsOptIn: store.settings.analyticsOptIn === true, hasAnalyticsKey: !!String(store.settings.analyticsKey || '').trim(),
+      errorReporting: store.settings.errorReporting === true, obsOverlayEnabled: store.settings.obsOverlayEnabled === true, updateDeferDuringGame: store.settings.updateDeferDuringGame !== false, updateMeteredConnection: store.settings.updateMeteredConnection === true, analyticsOptIn: store.settings.analyticsOptIn === true, hasAnalyticsKey: !!String(store.settings.analyticsKey || '').trim(),
       widgetDisplays: (() => { try { return screen.getAllDisplays().map((d) => ({ id: String(d.id), label: d.label || ('Монитор ' + d.id), bounds: d.bounds, workArea: d.workArea })); } catch (e) { return []; } })() },
     mode: store.mode, period: store.period, widgetView: WidgetReliability.effectiveWidgetView(store.widgetView, widgetAutoView, store.settings), widgetManualView: store.widgetView, muted: store.muted, // ПН-3
     lastFetchAt: store.lastFetchAt, lastUpdateCheckAt: store.lastUpdateCheckAt || null,
@@ -4614,7 +5007,7 @@ function getState() {
     aiSessionError: store.aiSessionError || null,
     aiAccountAnalysis: store.aiAccountAnalysis || null,
     aiAccountError: store.aiAccountError || null,
-    aiSettings: { provider: (store.settings && store.settings.aiProvider) || 'pollinations', hasKey: !!((store.settings && store.settings.aiKey) || ''), enabled: (store.settings && store.settings.aiEnabled) !== false, hasGeminiKey: !!((store.settings && store.settings.geminiKey) || ''), ollama: !!(store.settings && store.settings.ollama), betaChannel: !!(store.settings && store.settings.betaChannel) },
+    aiSettings: { provider: (store.settings && store.settings.aiProvider) || 'pollinations', hasKey: !!((store.settings && store.settings.aiKey) || ''), enabled: (store.settings && store.settings.aiEnabled) === true, hasGeminiKey: !!((store.settings && store.settings.geminiKey) || ''), ollama: !!(store.settings && store.settings.ollama), betaChannel: !!(store.settings && store.settings.betaChannel) },
     widgetSize: effectiveWidgetSizeName(), // пакет 3: эффективный размер (авто-компакт при игре); пользовательский — settings.widgetSize
     widgetAdvice: widgetAdviceForUi(), // пакет 3 (п.6): совет одной строкой или null
     widgetTilt: widgetTiltInfo(),
@@ -4639,14 +5032,14 @@ function getState() {
     recentNicks: Pr228.normalizeRecent(store.recentNicks), // ПР п.1: {nickname, account_id, region}
     whatsNew: whatsNewState(),
     // 2.2.5 (P1): вкладка «Прогресс», вотчлист, клан, медали, AI-коуч, реплеи.
-    progress: computeProgressView(coreStats),
+    progress: progressView,
     watchlist: Array.isArray(store.watchlist) ? store.watchlist : [],
     watchlistView: watchlistState,
     clan: clanState,
     medalsFull: store.medalsFull || null,
     p6: p6svc().p6State(coreStats), // П6 №120-123
     aiCoach: store.aiCoach || null,
-    replay: replayView(),
+    replay: replayState,
     hasGeminiKey: !!((store.settings && store.settings.geminiKey) || ''),
     ollama: !!(store.settings && store.settings.ollama),
     betaChannel: SectionA4.effectiveBetaChannel(store.settings, APP_VERSION),
@@ -4733,7 +5126,7 @@ async function searchPlayers(nickname, region) {
   const doSearch = async (query) => {
     const body = await fetchJson(wgBase(region) + '/wotb/account/list/?application_id=' + encodeURIComponent(k.key) + '&search=' + encodeURIComponent(query) + '&type=startswith&limit=20', 10000);
     const d = JSON.parse(body);
-    if (d.status !== 'ok') return { ok: false, reason: 'api-error', message: 'Ошибка API: ' + (d.error ? d.error.message : 'неизвестная ошибка') };
+    if (d.status !== 'ok') return { ok: false, reason: 'api-error', message: wgApiErrorMessage(d, 'поиск игрока') };
     return { ok: true, players: Pr228.sortPlayersByExact(d.data || [], query) }; // ПР п.1: точный ник (с _) первым
   };
   try {
@@ -4757,7 +5150,7 @@ async function searchClans(query, region) {
   try {
     const body = await fetchJson(wgBase(region) + '/wotb/clans/list/?application_id=' + encodeURIComponent(k.key) + '&search=' + encodeURIComponent(q) + '&fields=clan_id,name,tag,members_count&limit=20', 10000);
     const d = JSON.parse(body);
-    if (d.status !== 'ok') return { ok: false, reason: 'api-error', message: 'Ошибка API: ' + (d.error ? d.error.message : 'неизвестная ошибка') };
+    if (d.status !== 'ok') return { ok: false, reason: 'api-error', message: wgApiErrorMessage(d, 'поиск клана') }; // ПТ-КОММУН230: код WG переводится, не сырой INVALID_APPLICATION_ID
     return { ok: true, clans: (d.data || []).map((cl) => ({ clan_id: cl.clan_id, name: cl.name, tag: cl.tag, members_count: cl.members_count })) };
   } catch (e) { return { ok: false, reason: 'api-error', message: 'Не удалось выполнить поиск клана: ' + (e.message || 'ошибка сети') }; }
 }
@@ -4774,7 +5167,7 @@ async function clanMembers(clanId, region) {
     const members = d.data[clanId].members;
     if (members == null) return { ok: false, reason: 'api-error', message: 'Клан не вернул состав — попробуйте ещё раз.' };
     const arr = Array.isArray(members) ? members : Object.values(members);
-    const list = arr.map((m) => ({ account_id: m.account_id, nickname: m.account_name, role: m.role })).sort((a, b) => (a.nickname || '').localeCompare(b.nickname || ''));
+    const list = arr.map((m) => ({ account_id: m.account_id, nickname: m.account_name, role: m.role })).sort((a, b) => (a.nickname || '').localeCompare(b.nickname || '', 'ru', { numeric: true }));
     return { ok: true, members: list };
   } catch (e) { return { ok: false, reason: 'api-error', message: 'Не удалось загрузить игроков клана: ' + (e.message || 'ошибка сети') }; }
 }
@@ -4788,53 +5181,71 @@ function ratedLeague(mm, calibrationBattlesLeft) {
 }
 const RATED_LEAGUE_RU = { Bronze: 'Бронза', Silver: 'Серебро', Gold: 'Золото', Platinum: 'Платина', Diamond: 'Алмаз' };
 function buildCareer(id, info) {
+  info = info && typeof info === 'object' ? info : {};
   const all = (info.statistics && info.statistics.all) || {};
   const rating = (info.statistics && info.statistics.rating) || {};
-  const b = all.battles || 0;
+  // Строгий счётчик: целое >=0 (чистая числовая строка допустима), иначе
+  // null — отсутствие/мусор не превращается в 0 и не склеивается строкой.
+  const cnt = (v) => {
+    if (typeof v === 'string' && /^\d+$/.test(v.trim())) v = Number(v.trim());
+    return Number.isInteger(v) && v >= 0 && v <= Number.MAX_SAFE_INTEGER ? v : null;
+  };
+  const pct = (numV, denV) => {
+    const n = cnt(numV);
+    const d = cnt(denV);
+    return n == null || !d || n > d ? null : +((100 * n) / d).toFixed(2);
+  };
+  const avg = (totalV, denV) => {
+    const t = cnt(totalV);
+    const d = cnt(denV);
+    return t == null || !d ? null : Math.round(t / d);
+  };
+  const timeMs = (v) => {
+    const n = cnt(v);
+    const maxSec = Math.floor(Date.now() / 1000) + 86400;
+    return n == null || n <= 0 || n > maxSec ? null : n * 1000;
+  };
+  const b = cnt(all.battles);
+  const rb = cnt(rating.battles);
+  const wins = cnt(all.wins);
+  const survived = cnt(all.survived_battles);
+  const battleTimeRaw =
+    info.private && info.private.battle_life_time != null
+      ? info.private.battle_life_time
+      : info.battle_life_time;
+  const battleTime = cnt(battleTimeRaw);
+  const deaths = b != null && survived != null && survived <= b ? b - survived : null;
   return {
     nickname: info.nickname, accountId: id,
-    totalBattles: b + (rating.battles || 0), regularBattles: b,
-    ratedBattles: rating.battles || 0, ratedWins: rating.wins || 0, tournamentBattles: null, // 2.2.4: турниры API не публикует — честно null («не публикуется»), а не 0
-    // Rated winrate / avg damage ARE published by the API (statistics.rating
-    // has wins, battles AND damage_dealt) — 2.1.7 wrongly showed dashes.
-    // mm_rating is the matchmaking rating number; league/division names are
-    // NOT published, so they are never shown.
-    ratedWinrate: rating.battles ? +(100 * (rating.wins || 0) / rating.battles).toFixed(2) : null,
-    ratedAvgDamage: (rating.battles && rating.damage_dealt) ? Math.round(rating.damage_dealt / rating.battles) : null,
-    ratedLosses: rating.losses || 0, ratedDamageDealt: rating.damage_dealt || 0,
-    ratedMmRating: (rating.mm_rating == null ? null : rating.mm_rating),
+    totalBattles: b == null ? null : b + (rb || 0), regularBattles: b,
+    ratedBattles: rb, ratedWins: cnt(rating.wins), tournamentBattles: null,
+    ratedWinrate: pct(rating.wins, rating.battles),
+    ratedAvgDamage: avg(rating.damage_dealt, rating.battles),
+    ratedLosses: cnt(rating.losses), ratedDamageDealt: cnt(rating.damage_dealt),
+    ratedMmRating: (typeof rating.mm_rating === 'number' && Number.isFinite(rating.mm_rating) && rating.mm_rating >= 0 ? rating.mm_rating : null),
     ratedLeague: ratedLeague(rating.mm_rating, rating.calibration_battles_left), ratingView: WgAccuracy.ratingView(rating), clanStats: WgAccuracy.clanStatsView(info),
-    wins: all.wins || 0, losses: all.losses || 0,
-    winrate: b ? +(100 * (all.wins || 0) / b).toFixed(2) : null,
-    avgDamage: b ? Math.round((all.damage_dealt || 0) / b) : null,
-    avgXp: b ? Math.round((all.xp || 0) / b) : null,
-    // Total battle lifetime (seconds) lives in the PRIVATE section
-    // (private.battle_life_time, needs access_token — WG OpenID path only).
-    // It is NOT a top-level account/info field: requesting it in `fields`
-    // broke all of 2.1.7 (INVALID_FIELDS). Read it defensively wherever WG
-    // puts it; null when absent (the UI shows '—').
-    battleTime: (info.private && info.private.battle_life_time) || info.battle_life_time || null,
-    avgBattleTime: (((info.private && info.private.battle_life_time) || info.battle_life_time) && b) ? Math.round(((info.private && info.private.battle_life_time) || info.battle_life_time) / b) : null,
-    // updated_at (unix seconds) is when WG last refreshed this account's
-    // data on its side — the honest "freshness" signal for the UI. Null
-    // when the API does not return it.
-    updatedAt: info.updated_at ? info.updated_at * 1000 : null,
-    lastBattleTime: info.last_battle_time ? info.last_battle_time * 1000 : null, // 2.2.4: время последнего боя — для лёгкого предзапроса в refreshStats
-    hitRate: all.shots ? +(100 * (all.hits || 0) / all.shots).toFixed(2) : null,
-    // 2.2.7: сырые тоталы попаданий/выстрелов/засвета — база для
-    // сессионных дельт точности и засвета в виджете (sessionStats).
-    hits: all.hits || 0, shots: all.shots || 0, spotted: all.spotted || 0, droppedCapture: all.dropped_capture_points != null ? all.dropped_capture_points : null,
-    survival: all.survived_battles ? +(100 * all.survived_battles / b).toFixed(2) : null,
-    survived: all.survived_battles || 0, // 2.2.8: тотал выживаний — база дельты выживаемости сессии
-    avgSpotted: b ? +((all.spotted || 0) / b).toFixed(2) : null,
-    damageDealt: all.damage_dealt || 0, damageReceived: all.damage_received || 0,
-    damageRatio: all.damage_received ? +((all.damage_dealt || 0) / all.damage_received).toFixed(2) : null,
-    destructionRatio: (b - (all.survived_battles || 0)) > 0 ? +((all.frags || 0) / (b - (all.survived_battles || 0))).toFixed(2) : null, frags: all.frags || 0, deaths: b - (all.survived_battles || 0),
-    xp: all.xp || 0, // 2.2.3: суммарный опыт — для дельты опыта во всплывающем окне после боя
-    fragsPerBattle: b ? +((all.frags || 0) / b).toFixed(2) : null,
-    recordDamage: null, recordFrags: (all.max_frags != null ? Number(all.max_frags) : null), recordXp: (all.max_xp != null ? Number(all.max_xp) : null), apiMaxFrags: (all.max_frags != null ? Number(all.max_frags) : null), apiMaxXp: (all.max_xp != null ? Number(all.max_xp) : null), // 2.2.4: API рекорды за бой не публикует — реальные значения ставит applyBattleRecords() из истории боёв
+    wins: wins, losses: cnt(all.losses),
+    winrate: pct(all.wins, all.battles),
+    avgDamage: avg(all.damage_dealt, all.battles),
+    avgXp: avg(all.xp, all.battles),
+    battleTime: battleTime,
+    avgBattleTime: battleTime != null && b ? Math.round(battleTime / b) : null,
+    updatedAt: timeMs(info.updated_at),
+    lastBattleTime: timeMs(info.last_battle_time),
+    hitRate: pct(all.hits, all.shots),
+    hits: cnt(all.hits), shots: cnt(all.shots), spotted: cnt(all.spotted), droppedCapture: cnt(all.dropped_capture_points),
+    // survived=0 — честные 0%, а не null; survived>battles — null.
+    survival: pct(all.survived_battles, all.battles),
+    survived: survived,
+    avgSpotted: cnt(all.spotted) == null || !b ? null : +(cnt(all.spotted) / b).toFixed(2),
+    damageDealt: cnt(all.damage_dealt), damageReceived: cnt(all.damage_received),
+    damageRatio: cnt(all.damage_dealt) == null || !cnt(all.damage_received) ? null : +(cnt(all.damage_dealt) / cnt(all.damage_received)).toFixed(2),
+    destructionRatio: deaths && cnt(all.frags) != null ? +(cnt(all.frags) / deaths).toFixed(2) : null, frags: cnt(all.frags), deaths: deaths,
+    xp: cnt(all.xp),
+    fragsPerBattle: cnt(all.frags) == null || !b ? null : +(cnt(all.frags) / b).toFixed(2),
+    recordDamage: null, recordFrags: cnt(all.max_frags), recordXp: cnt(all.max_xp), apiMaxFrags: cnt(all.max_frags), apiMaxXp: cnt(all.max_xp),
     wins365: null, battles365: null, winrate365: null,
-    createdAt: (typeof info.created_at === 'number' && info.created_at > 0) ? info.created_at : null, // П6 №121: только чтение
+    createdAt: timeMs(info.created_at) == null ? null : cnt(info.created_at),
     sourceLabel: 'Живые данные сервера'
   };
 }
@@ -4849,13 +5260,21 @@ function guardCareer(career) {
     if (!career || typeof career !== 'object') return career;
     const myId = store.account ? String(store.account.account_id) : null;
     const own = (o, id) => (o && id != null && myId != null && String(id) === myId ? Object.assign({}, o, { accountId: id }) : null); // ПКФ229: неизвестный владелец != свой
+    // ПАГ4-230: полы хранятся по аккаунтам: чужой пол не блокирует
+    // собственный пол нового аккаунта и не теряется при возврате.
+    if (!store.careerFloorByAccount || typeof store.careerFloorByAccount !== 'object') store.careerFloorByAccount = {};
+    const storedFloor = (myId != null && store.careerFloorByAccount[myId]) || store.careerFloor || null;
     const r = CareerFloor.applyCareerFloor(career, {
       prev: own(store.career, store.career && store.career.accountId),
-      floor: store.careerFloor || null,
+      floor: storedFloor,
       serverCareer: own(store.serverSnapshots && store.serverSnapshots.career, store.serverSnapshots && store.serverSnapshots.accountId),
       accountId: store.account ? store.account.account_id : null,
     });
-    if (r.floor) store.careerFloor = r.floor;
+    if (r.foreignFloor && r.foreignFloor.accountId != null) store.careerFloorByAccount[String(r.foreignFloor.accountId)] = r.foreignFloor;
+    if (r.floor) {
+      store.careerFloor = r.floor;
+      if (r.floor.accountId != null) store.careerFloorByAccount[String(r.floor.accountId)] = r.floor;
+    }
     return r.career;
   } catch (e) { return career; }
 }
@@ -5006,7 +5425,7 @@ async function fetchTopTanks(account, key, genOpt) {
     // по своему поколению тоже отбросит результат.
     if (gen !== topTanksGen) return [];
     const isOwnAccount = store.account && Number(account.account_id) === Number(store.account.account_id);
-    return top.map((x) => { const st = (x.all || x.statistics) || {}; const m = names[String(x.tank_id)] || {}; const mastery = WgAccuracy.masteryVerdict({ statsMark: x.mark_of_mastery != null ? Number(x.mark_of_mastery) : null, achMark: masteryMap[x.tank_id] || 0, achKnown: lastMasteryFetchOk }).mark || 0; if (isOwnAccount) noteMastery(x.tank_id, mastery, m.name || 'Неизвестный танк'); return { tankId: Number(x.tank_id), name: m.name || 'Неизвестный танк', unknown: !m.name, tier: m.tier || '', nation: m.nation || '', type: m.type || '', image: m.image || '', imageLarge: m.imageLarge || '', battles: st.battles || 0, winrate: st.battles ? +(100 * (st.wins || 0) / st.battles).toFixed(2) : null, avgDamage: st.battles && st.damage_dealt ? Math.round(st.damage_dealt / st.battles) : null, mastery, masteryState: WgAccuracy.masteryVerdict({ statsMark: x.mark_of_mastery != null ? Number(x.mark_of_mastery) : null, achMark: masteryMap[x.tank_id] || 0, achKnown: lastMasteryFetchOk }).state, masteryRaw: WgAccuracy.masteryVerdict({ statsMark: x.mark_of_mastery != null ? Number(x.mark_of_mastery) : null, achMark: masteryMap[x.tank_id] || 0, achKnown: lastMasteryFetchOk }).raw, masteryVer: APP_VERSION, damageTotal: st.damage_dealt || 0, wins: st.wins || 0, spotted: st.spotted || 0, frags: st.frags || 0, droppedCapture: st.dropped_capture_points || 0, survived: st.survived_battles || 0, xp: st.xp || 0, shots: st.shots || 0, hits: st.hits || 0, accuracy: st.shots ? +(100 * (st.hits || 0) / st.shots).toFixed(2) : null, survival: (st.battles && st.survived_battles != null && st.xp) ? +(100 * st.survived_battles / st.battles).toFixed(2) : null, avgXp: (st.battles && st.xp) ? Math.round(st.xp / st.battles) : null }; }); // ПТ: производные топа честно (нет детали = null, не 0,00%)
+    return top.map((x) => { const st = (x.all || x.statistics) || {}; const m = names[String(x.tank_id)] || {}; const mv = WgAccuracy.masteryVerdict({ statsMark: x.mark_of_mastery != null ? Number(x.mark_of_mastery) : null, achMark: masteryMap[x.tank_id] || 0, achKnown: lastMasteryFetchOk }); const mastery = mv.mark; if (isOwnAccount && mastery != null) noteMastery(x.tank_id, mastery, m.name || 'Неизвестный танк'); /* ПАИ3: unknown (mark=null) не схлопывается в 0 и в кэш не пишется */ return { tankId: Number(x.tank_id), name: m.name || 'Неизвестный танк', unknown: !m.name, tier: m.tier || '', nation: m.nation || '', type: m.type || '', image: m.image || '', imageLarge: m.imageLarge || '', battles: st.battles || 0, winrate: (st.battles && (st.wins || 0) >= 0 && (st.wins || 0) <= st.battles) ? +(100 * (st.wins || 0) / st.battles).toFixed(2) : null, /* ПАИ4: wins>battles — null, не 120% */ avgDamage: st.battles && st.damage_dealt ? Math.round(st.damage_dealt / st.battles) : null, mastery, masteryState: mv.state, masteryRaw: mv.raw, masteryVer: APP_VERSION, damageTotal: st.damage_dealt || 0, wins: st.wins || 0, spotted: st.spotted || 0, frags: st.frags || 0, droppedCapture: st.dropped_capture_points || 0, survived: st.survived_battles || 0, xp: st.xp || 0, shots: st.shots || 0, hits: st.hits || 0, accuracy: (st.shots && (st.hits || 0) >= 0 && (st.hits || 0) <= st.shots) ? +(100 * (st.hits || 0) / st.shots).toFixed(2) : null, survival: (st.battles && st.survived_battles != null && st.survived_battles >= 0 && st.survived_battles <= st.battles && st.xp) ? +(100 * st.survived_battles / st.battles).toFixed(2) : null, avgXp: (st.battles && st.xp) ? Math.round(st.xp / st.battles) : null }; }); // ПТ: производные топа честно (нет детали = null, не 0,00%)
   } catch (e) { if (gen === topTanksGen) topTanksLastError = e.message || 'ошибка сети'; return []; }
 }
 // 2.2.0: перезагрузка топ танков из UI (кнопка «↻» в пустом состоянии /
@@ -5018,6 +5437,7 @@ let topTanksLastError = null; // 2.2.6: ошибка ПОСЛЕДНЕЙ загр
 let topTanksAttempted = false; // 2.2.6: fetchTopTanks вызывался хоть раз (ручная или auto-загрузка)
 let topTanksGen = 0; // 2.2.6 RACE: поколение загрузки топа — результат применяет только новейший вызов, устаревшие отбрасываются (см. fetchTopTanks)
 let accountGen = 0; // 2.2.6 RACE: поколение выбора аккаунта — карьеру/сессию пишет только новейший selectAccount/linkWgAccount; устаревшие отбрасываются (см. selectAccount)
+let sessionGen = 0; // ПО-230: поколение сессии — reset во время refreshStats не воскрешает pre-reset бой
 async function reloadTopTanks() {
   if (!store.account) return { ok: false, reason: 'no-account', message: 'Сначала выберите аккаунт.' };
   const k = requireApiKey(); if (!k.ok) return k;
@@ -5052,10 +5472,11 @@ async function fetchAccountInfo(acc, key, tokenOverride) {
       const body2 = await fetchJson(base, 12000);
       const d2 = JSON.parse(body2);
       const info2 = d2.data && d2.data[acc.account_id];
-      if (d2.status === 'ok' && info2 && info2.statistics && info2.statistics.all) { noteWgPayload('account/info', d2, acc.account_id); return d2; }
+      if (d2.status === 'ok' && info2 && info2.statistics && info2.statistics.all) { const schemaVerdict2 = noteWgPayload('account/info', d2, acc.account_id); if (schemaVerdict2 && !schemaVerdict2.ok) throw new Error('API вернуло непонятный ответ (схема данных изменилась) — показаны последние хорошие данные.'); return d2; }
     } catch (e) { noteSwallowedError(e); /* keep the first answer — partial data beats a crash */ }
   }
-  noteWgPayload('account/info', d, acc.account_id); // 2.2.8 (п.50)
+  const schemaVerdict = noteWgPayload('account/info', d, acc.account_id); // схема гейтит карьеру
+  if (schemaVerdict && !schemaVerdict.ok) throw new Error('API вернуло непонятный ответ (схема данных изменилась) — показаны последние хорошие данные.');
   return d;
 }
 // 2.1.9: search history — up to 5 last nicknames, most recent first.
@@ -5070,7 +5491,7 @@ function recordRecentNick(acc) {
 async function selectAccount(accountId, nickname, region) {
   const k = requireApiKey(); if (!k.ok) return k;
   const acc = { account_id: Number(accountId), nickname: nickname || '', region: region || 'eu' };
-  if (!acc.account_id) return { ok: false, reason: 'bad-id', message: 'Неверный ID аккаунта.' };
+  if (!Number.isInteger(acc.account_id) || acc.account_id < 1) return { ok: false, reason: 'bad-id', message: 'Неверный ID аккаунта: нужно целое положительное число.' }; // ПТ-КОММУН230
   // 2.2.6 RACE: два быстрых выбора аккаунта подряд — побеждает только
   // последний вызванный; медленный ответ первого не пишет карьеру/сессию
   // поверх уже выбранного второго (см. проверку gen ниже).
@@ -5084,6 +5505,16 @@ async function selectAccount(accountId, nickname, region) {
     if (d.status !== 'ok' || !d.data || !d.data[acc.account_id]) { recordApiError('account/info', d, null); return { ok: false, reason: 'api-error', message: wgApiErrorMessage(d, 'статистика аккаунта') }; }
     const info = d.data[acc.account_id];
     acc.nickname = info.nickname || acc.nickname;
+    // ПО-230: топ и tracking готовятся ДО мутации store; параллельный
+    // select не архивирует полуприменённое состояние, а проигравший
+    // вообще ничего не трогает. Финальный gen-check — перед применением.
+    const careerNext = guardCareer(buildCareer(acc.account_id, info));
+    const topGen = ++topTanksGen;
+    const [topTanks, trackingData] = await Promise.all([
+      fetchTopTanks(acc, k.key, topGen),
+      startTracking({ account: acc, career: careerNext, gen, apply: false }).catch((e) => { noteSwallowedError(e); return null; })
+    ]);
+    if (gen !== accountGen) return { ok: true, stale: true };
     // 2.2.8 (П4б): топ танков прошлого аккаунта не должен засевать
     // baseline достижений нового (tank-100/500/1000 по чужим танкам).
     if (!store.account || Number(store.account.account_id) !== acc.account_id) store.topTanks = [];
@@ -5104,37 +5535,27 @@ async function selectAccount(accountId, nickname, region) {
     store.settings.region = acc.region;
     store.settings.nickname = acc.nickname;
     recordRecentNick(acc);
-    store.career = guardCareer(buildCareer(acc.account_id, info));
+    store.career = careerNext;
     if (store.career.lastBattleTime) store.lastBattleTime = store.career.lastBattleTime;
     store.lastRefreshSkipped = false;
     recordSnapshot(true); ensureDailyBase(true); maybeFetchServerSnapshots();
+    sessionGen += 1;
     store.session = { startedAt: new Date().toISOString(), gameDay: gameDayStr(), baseBattles: store.career.regularBattles, baseDamage: (store.career.damageDealt != null ? store.career.damageDealt : (store.career.avgDamage || 0) * store.career.regularBattles), baseWins: store.career.wins, ...sessionMetricBase(store.career), battles: 0, damage: 0, wins: 0 };
     store.sessionBattles = [];
     store.lastFetchAt = new Date().toISOString(); lastApiFetch = Date.now();
-    // 2.2.6 (D-M1, п.101): топ танков и старт отслеживания — независимые
-    // WG-запросы, идут параллельно (rate gate всё равно разводит их).
-    // 2.2.6 RACE: топ привязан к поколению — если до ответа стартовала
-    // более новая загрузка (повторная смена аккаунта / ручная «↻»), этот
-    // результат устарел и не пишется в store (иначе танки прошлого
-    // аккаунта встали бы поверх новых).
-    const topGen = ++topTanksGen;
-    const [topTanks] = await Promise.all([
-      fetchTopTanks(acc, k.key, topGen),
-      (async () => { try { await startTracking(); } catch (e) { noteSwallowedError(e); /* session tab offers a manual start */ } })()
-    ]);
     if (topGen === topTanksGen) {
       store.topTanks = topTanks;
       // 2.2.6: ошибка загрузки топа — в topTanksError, чтобы UI показал
       // честное «не удалось загрузить» вместо «боёв на танках нет».
       if (topTanksLastError) topTanksError = topTanksLastError;
     }
-    // 2.1.10: the per-tank session table IS the tracking — one base, one
-    // table (see sessionHtml). Start it right here, from the same live
-    // data as the session itself, so «Сессия по танкам» never lags the
-    // session and can never disagree with it. Best-effort: if the
-    // tanks/stats call fails, tracking stays null and the Session tab
-    // offers a manual start instead of a stale table.
-    if (gen !== accountGen) return { ok: true, stale: true }; // 2.2.6 RACE: пока грузили топ, выбрали другой аккаунт — не сохраняем и не транслируем чужое состояние
+    // Tracking подготовлен до мутаций; best-effort: при сбое tanks/stats
+    // tracking остаётся null и вкладка сессии предложит ручной старт.
+    if (trackingData && trackingData.ok && trackingData.tracking) {
+      store.tracking = trackingData.tracking;
+      trackingView = computeTrackingView(trackingData.tanks, careerNext);
+      lastTrackingFetch = Date.now();
+    }
     loadAchievements(false).catch((e) => { noteSwallowedError(e); });
     saveStore(); broadcast();
     return { ok: true, account: acc };
@@ -5252,7 +5673,7 @@ async function loadAchievements(force) {
   if (!acc) return { ok: false, reason: 'no-account' };
   const k = requireApiKey(); if (!k.ok) return k;
   const cur = store.achievements;
-  if (!force && cur && cur.accountId === acc.account_id && cur.fetchedAt && Date.now() - cur.fetchedAt < 30 * 60 * 1000) return { ok: true, cached: true };
+  if (!force && cur && cur.accountId === acc.account_id && cur.fetchedAt && cur.fetchedAt <= Date.now() && Date.now() - cur.fetchedAt < 30 * 60 * 1000) // ПО-230: fetchedAt из будущего — не свежий return { ok: true, cached: true };
   try {
     const meta = await fetchAchievementsMeta(k.key, acc.region);
     const body = await fetchJson(wgBase(acc.region) + '/wotb/account/achievements/?application_id=' + encodeURIComponent(k.key) + '&account_id=' + encodeURIComponent(acc.account_id), 12000);
@@ -5309,13 +5730,17 @@ async function refreshStats(force) {
   const lic = licenseState();
   if (!lic.activated && !lic.trialProAllowed) return { ok: false, reason: 'trial-expired', message: 'Пробный период недоступен или закончился. Начните пробный период на вкладке «Лицензия» или активируйте приложение ключом, чтобы снова включить живое обновление и сессию.' }; // ПJ-ТРИАЛ230: гейт — серверный вердикт
   if (!store.account) return { ok: false, reason: 'no-account', message: 'Аккаунт не выбран — найдите игрока по нику или клану.' };
-  if (apiInFlight) return { ok: false, reason: 'already-fetching' };
+  if (apiInFlight) return { ok: false, reason: 'already-fetching', message: 'Обновление уже идёт — подождите секунду.' };
   if (!force && now - lastApiFetch < currentRefreshMs()) return { ok: false, reason: 'throttled', message: 'Данные свежие — следующая проверка через ' + Math.max(1, Math.ceil((currentRefreshMs() - (now - lastApiFetch)) / 1000)) + ' с.' };
   const k = requireApiKey(); if (!k.ok) return k;
   apiInFlight = true;
+  // ПО-230: acc/accGen/sesGen захвачены ДО try — catch видит поколение
+  // и не пишет ошибку/retry старого аккаунта поверх нового; sesGen —
+  // сброс сессии во время fetch не дописывает pre-reset бой.
+  const acc = store.account;
+  const accGen = accountGen;
+  const sesGen = sessionGen;
   try {
-    const acc = store.account;
-    const accGen = accountGen; // 2.2.6 RACE: смена аккаунта во время обновления — карьера старого аккаунта не пишется поверх нового (см. проверки ниже)
     // Keep the OpenID token alive (prolongate when < 24 h left) and send
     // it with the refresh, so private.* fields come back too.
     // 2.2.6 (D-M1, п.101): лёгкий предзапрос НЕ зависит от токена —
@@ -5337,11 +5762,11 @@ async function refreshStats(force) {
       const lbt = (light && light.status === 'ok' && light.data && light.data[acc.account_id]) ? light.data[acc.account_id].last_battle_time : null;
       if (lbt != null) {
         const lbtMs = lbt * 1000;
-        store.lastBattleTimeCheckedAt = Date.now();
         if (accGen !== accountGen || !store.account || store.account.account_id !== acc.account_id) return { ok: true, stale: true }; // 2.2.6 RACE: аккаунт сменился, пока ждали лёгкий ответ — чужие метки «нет новых боёв» не пишем
+        store.lastBattleTimeCheckedAt = Date.now();
         if (store.career && store.lastBattleTime != null && lbtMs === store.lastBattleTime) {
           const tick = Pm228.emptyTickAction({ wasSkipped: store.lastRefreshSkipped, hadError: !!store.lastApiError, wasOffline: wgOffline, lastBroadcastAt: lastEmptyTickBroadcastAt }, Date.now()); // ПМ п.4
-          store.lastFetchAt = new Date().toISOString(); lastApiFetch = now;
+          store.lastFetchAt = new Date().toISOString(); lastApiFetch = Date.now(); // ПО-230: троттл от завершения, не от старта
           store.lastRefreshSkipped = true;
           store.lastGoodDataAt = Date.now(); wgOffline = false; // 2.2.6 (D-M1, п.102/103): WG ответил — данные свежи, офлайн снят
           store.lastApiError = null; clearStatsRetry();
@@ -5356,8 +5781,10 @@ async function refreshStats(force) {
     // same self-healing as selectAccount, so a refresh can never leave
     // the career with null winrate/avg damage while battles load.
     let data;
-    try { data = await fetchAccountInfo(acc, k.key); } catch (e) { if (e instanceof SyntaxError) { recordApiError('account/info', null, new Error('API вернуло непонятный ответ (не JSON)')); throw new Error('API вернуло непонятный ответ (не JSON) — попробуйте ещё раз.'); } throw e; }
+    try { data = await fetchAccountInfo(acc, k.key); } catch (e) { if (e instanceof SyntaxError) { if (accGen === accountGen) recordApiError('account/info', null, new Error('API вернуло непонятный ответ (не JSON)')); throw new Error('API вернуло непонятный ответ (не JSON) — попробуйте ещё раз.'); } throw e; }
     if (data.status !== 'ok' || !data.data || !data.data[acc.account_id]) {
+      // ПО-230: ошибка старого аккаунта не пишется поверх нового.
+      if (accGen !== accountGen || !store.account || store.account.account_id !== acc.account_id) return { ok: true, stale: true };
       // 2.1.8: never a generic phrase — the real WG code/message is logged
       // (store.lastApiError) and shown in the UI.
       recordApiError('account/info', data, null);
@@ -5378,7 +5805,7 @@ async function refreshStats(force) {
     // when k > 1 it is an aggregate entry ("k боёв"). No data is
     // invented: the tank is unknown for auto-detected battles ('—');
     // manual records (record-battle) may carry a tank name.
-    if (prev && prev.regularBattles != null) {
+    if (prev && prev.regularBattles != null && sesGen === sessionGen) { // ПО-230: сессию сбросили во время fetch — pre-reset бой не воскресает
       const k = (store.career.regularBattles || 0) - (prev.regularBattles || 0);
       if (k > 0 && !WgAccuracy.isDuplicateBattle(store.battleHistory, { battles: k, careerBattles: store.career.regularBattles })) {
         const bv = Pm228.deltaView({ battles: store.career.regularBattles || 0, wins: store.career.wins || 0, damage: store.career.damageDealt }, { battles: prev.regularBattles || 0, wins: prev.wins || 0, damage: prev.damageDealt }); // ПМ clamp
@@ -5442,7 +5869,7 @@ async function refreshStats(force) {
     ensureDailyBase(true); // ПС: база дня + heal вчерашних боёв из «сегодня»
     if (store.career.lastBattleTime) store.lastBattleTime = store.career.lastBattleTime;
     store.lastRefreshSkipped = false;
-    store.lastFetchAt = new Date().toISOString(); lastApiFetch = now;
+    store.lastFetchAt = new Date().toISOString(); lastApiFetch = Date.now(); // ПО-230: троттл от завершения fetch
     store.lastGoodDataAt = Date.now(); wgOffline = false; // 2.2.6 (D-M1, п.102/103): успешный замер — свежие данные, офлайн снят
     // Success clears the last error and any pending retry.
     store.lastApiError = null; clearStatsRetry();
@@ -5460,6 +5887,8 @@ async function refreshStats(force) {
     // попадёт в recordApiError и, как неизвестная ошибка, даст kind
     // 'server' → офлайн; честно отделить его от сетевой ошибки здесь
     // нельзя без перестройки try-блока.
+    // ПО-230: stale-ошибка старого аккаунта не затирает новое состояние.
+    if (accGen !== accountGen || !store.account || store.account.account_id !== acc.account_id) return { ok: true, stale: true };
     // Network-level failure (fetchJson threw): record it too, with the
     // real message, and retry once automatically when it looks transient.
     if (!store.lastApiError || (store.lastApiError && Date.now() - new Date(store.lastApiError.at).getTime() > 5000)) recordApiError('account/info', null, e);
@@ -5498,7 +5927,10 @@ function wgApiErrorMessage(d, what) {
   const code = e.code != null ? String(e.code) : '';
   const msg = String(e.message || '');
   const field = String(e.field || '');
-  if (msg === 'REQUEST_LIMIT_EXCEEDED' || /LIMIT/i.test(msg)) return 'Wargaming API временно ограничило запросы — подождите минуту и попробуйте снова.';
+  if (msg === 'REQUEST_LIMIT_EXCEEDED') return 'Wargaming API временно ограничило запросы — подождите минуту и попробуйте снова.';
+  if (msg === 'APPLICATION_ID_NOT_SPECIFIED') return 'Ключ Wargaming API не задан — проверьте ключ в настройках (кабинет разработчика Wargaming).';
+  if (msg === 'INVALID_ACCESS_TOKEN' || /ACCESS_TOKEN/.test(msg)) return 'Токен входа Wargaming недействителен — проверьте ключ и войдите заново в настройках.';
+  if (msg === 'ACCOUNT_ID_LIST_LIMIT_EXCEEDED') return 'Слишком длинный список аккаунтов в запросе — список нужно сократить.';
   if (msg === 'INVALID_APPLICATION_ID' || (code === '407' && field === 'application_id')) return 'Ключ Wargaming API неверный или отозван — проверьте ключ в настройках (кабинет разработчика Wargaming).';
   if (msg === 'INVALID_ACCOUNT_ID' || code === '402') return 'Аккаунт не найден в Wargaming API — выберите аккаунт заново через поиск по нику.';
   if (msg === 'METHOD_NOT_FOUND' || code === '404') return 'API не поддержало запрос (' + (what || 'статистика') + ') — обновите приложение до последней версии.';
@@ -5517,8 +5949,8 @@ function classifyApiError(err, data) {
   const e = (data && data.error) || {};
   const msg = String(e.message || '');
   const code = String(e.code || '');
-  if (msg === 'INVALID_APPLICATION_ID' || (code === '407' && String(e.field || '') === 'application_id')) return 'bad-key';
-  if (msg === 'REQUEST_LIMIT_EXCEEDED' || /LIMIT/i.test(msg)) return 'rate-limit';
+  if (msg === 'INVALID_APPLICATION_ID' || msg === 'APPLICATION_ID_NOT_SPECIFIED' || msg === 'INVALID_ACCESS_TOKEN' || /ACCESS_TOKEN/.test(msg) || (code === '407' && String(e.field || '') === 'application_id')) return 'bad-key';
+  if (msg === 'REQUEST_LIMIT_EXCEEDED') return 'rate-limit';
   // 2.2.6 (D-M1-fix, п.102): HTTP-статус — явно, а не catch-all.
   // fetchJson кладёт статус в err.statusCode и в текст 'HTTP NNN'.
   // Раньше 429 шёл в api-down, а 404/401 и любая неизвестная ошибка —
@@ -5535,7 +5967,7 @@ function classifyApiError(err, data) {
   if (err) return 'api-error'; // неизвестная ошибка — НЕ «нет сети», а ошибка API
   return 'api-error';
 }
-const API_ERROR_KIND_TEXT = { 'no-network': 'Нет сети — проверьте интернет', 'api-down': 'Сервер Wargaming временно недоступен', 'bad-key': 'Ключ Wargaming API неверный или отозван', 'rate-limit': 'Wargaming API временно ограничило запросы', 'api-error': 'Ошибка Wargaming API' };
+const API_ERROR_KIND_TEXT = { 'no-network': 'Нет сети — проверьте интернет', 'api-down': 'Сервер Wargaming временно недоступен — попробуйте позже', 'bad-key': 'Ключ Wargaming API неверный или отозван — проверьте ключ в настройках (кабинет разработчика Wargaming)', 'rate-limit': 'Wargaming API временно ограничило запросы — подождите минуту, повторю сам', 'api-error': 'Ошибка Wargaming API' };
 // 2.2.6 (D-M1, п.102; переписано D-M1-fix): ЕДИНЫЙ классификатор
 // ошибок WG/сети для UI: {kind, messageRu}. kind: network (нет сети) /
 // timeout (таймаут) / auth (ключ неверный/отозван) / rate-limit
@@ -5552,6 +5984,7 @@ function classifyError(err, data) {
   if (err instanceof SyntaxError || /не JSON|непонятный ответ|Unexpected token|is not valid JSON/i.test(m)) return { kind: 'parse', messageRu: 'API вернуло непонятный ответ (не JSON) — попробуйте ещё раз.' };
   const httpStatus = (err && typeof err.statusCode === 'number') ? err.statusCode : (function () { const mm = /HTTP (\d{3})/i.exec(m); return mm ? parseInt(mm[1], 10) : 0; })();
   if (httpStatus === 429) return { kind: 'rate-limit', messageRu: API_ERROR_KIND_TEXT['rate-limit'] };
+  if (httpStatus === 408) return { kind: 'timeout', messageRu: 'Wargaming API не ответил вовремя — проверьте интернет и попробуйте ещё раз.' };
   if (httpStatus === 401 || httpStatus === 403) return { kind: 'auth', messageRu: API_ERROR_KIND_TEXT['bad-key'] };
   if (httpStatus === 404) return { kind: 'not-found', messageRu: 'API не поддержало запрос (статистика) — обновите приложение до последней версии.' };
   if (WgAccuracy.isMaintenanceSignal({ message: m, httpStatus: httpStatus })) return { kind: 'maintenance', messageRu: 'Сервер статистики недоступен (возможно, технические работы) — ключ не виноват, повторю сам.' };
@@ -5560,8 +5993,8 @@ function classifyError(err, data) {
   const e = (data && data.error) || {};
   const wmsg = String(e.message || '');
   const wcode = String(e.code || '');
-  if (wmsg === 'INVALID_APPLICATION_ID' || (wcode === '407' && String(e.field || '') === 'application_id')) return { kind: 'auth', messageRu: API_ERROR_KIND_TEXT['bad-key'] };
-  if (wmsg === 'REQUEST_LIMIT_EXCEEDED' || /LIMIT/i.test(wmsg)) return { kind: 'rate-limit', messageRu: API_ERROR_KIND_TEXT['rate-limit'] };
+  if (wmsg === 'INVALID_APPLICATION_ID' || wmsg === 'APPLICATION_ID_NOT_SPECIFIED' || wmsg === 'INVALID_ACCESS_TOKEN' || /ACCESS_TOKEN/.test(wmsg) || (wcode === '407' && String(e.field || '') === 'application_id')) return { kind: 'auth', messageRu: wgApiErrorMessage(data, 'статистика') };
+  if (wmsg === 'REQUEST_LIMIT_EXCEEDED') return { kind: 'rate-limit', messageRu: API_ERROR_KIND_TEXT['rate-limit'] };
   if (WgAccuracy.isMaintenanceSignal({ message: wmsg })) return { kind: 'maintenance', messageRu: 'Сервер статистики недоступен (возможно, технические работы) — ключ не виноват, повторю сам.' };
   if (wmsg === 'METHOD_NOT_FOUND' || wcode === '404') return { kind: 'not-found', messageRu: 'API не поддержало запрос (статистика) — обновите приложение до последней версии.' };
   if (/timeout|ETIMEDOUT/i.test(m)) return { kind: 'timeout', messageRu: 'Wargaming API не ответил вовремя — проверьте интернет и попробуйте ещё раз.' };
@@ -5595,7 +6028,7 @@ function recordApiError(method, data, err) {
   const kind = classifyApiError(err, data);
   const ce = classifyError(err, data); // 2.2.6 (D-M1-fix, п.102): ЕДИНЫЙ классификатор — kind/messageRu для UI берутся отсюда
   const msg = data ? wgApiErrorMessage(data, 'статистика') : (API_ERROR_KIND_TEXT[kind] + ': ' + (err && err.message ? err.message : 'ошибка сети'));
-  const retryable = (ce.kind === 'network' || ce.kind === 'timeout' || ce.kind === 'server' || ce.kind === 'rate-limit' || ce.kind === 'maintenance');
+  const retryable = (ce.kind === 'network' || ce.kind === 'timeout' || ce.kind === 'server' || ce.kind === 'rate-limit' || ce.kind === 'maintenance' || ce.kind === 'parse');
   store.lastApiError = { at: new Date().toISOString(), method, kind, newKind: ce.kind, code: (e.code != null ? String(e.code) : (err && err.code ? String(err.code) : '')), message: msg, messageRu: ce.messageRu, retryable, retryAfterMs: (err && err.retryAfterMs) || null }; // 2.2.6 (D-M1, R-WG-02): Retry-After от WG — для scheduleStatsRetry
   // 2.2.6 (D-M1, п.103; исправлено D-M1-fix): офлайн — ТОЛЬКО когда
   // WG реально недоступен (нет сети / таймаут / сервер). Плохой ключ,
@@ -5618,16 +6051,26 @@ const WG_RATE_LIMIT_DELAYS_MS = [2000, 8000, 30000]; // п.281: только д�
 // (толпа клиентов после сбоя иначе ложится на API одной волной).
 function jitteredDelay(ms) { return Math.max(100, Math.round(ms * (0.7 + Math.random() * 0.6))); }
 let refreshRetryTimer = null;
-function scheduleStatsRetry() {
+function scheduleStatsRetry(delayOverrideMs) {
   if (refreshRetryTimer) return;
   // п.281: при лимите WG — задержки 2→8→30 с; при сети/сбое сервера — 1→4→16 с.
   // 2.2.6 (D-M1, R-WG-02): Retry-After от WG важнее расписания (мин. 1 с);
   // итоговая задержка — с джиттером ±30%.
-  const errKind = store.lastApiError ? apiErrorNewKind(store.lastApiError) : null; const delays = errKind === 'maintenance' ? [1000, 2000, 5000] : errKind === 'rate-limit' ? WG_RATE_LIMIT_DELAYS_MS : STATS_RETRY_DELAYS_MS; // П5 п.97: maintenance 1→2→5 с, auth сюда не попадает (retryable=false)
-  const attempt = (store.refreshRetryAttempt || 0) + 1;
-  if (attempt > delays.length) { store.refreshRetryAttempt = 0; store.refreshRetryAt = null; saveStore(); broadcast(); return; }
-  const baseDelay = Math.min((store.lastApiError && store.lastApiError.retryAfterMs) || delays[attempt - 1], NetFetch.RETRY_AFTER_CAP_MS); // ПНЕТ: и старое сохранённое значение не переполняет setTimeout
-  const delay = jitteredDelay(baseDelay);
+  const errKind = store.lastApiError ? apiErrorNewKind(store.lastApiError) : null; // ПАИ2: расписание повторов — retryPlan ядра (maintenance 1→2→5, rate-limit 2→8→30, сеть 1→4→16; auth не повторяется)
+  // Восстановление после рестарта: persisted refreshRetryAt в будущем и
+  // попытка уже посчитана — остаток ожидания, без инкремента попытки.
+  const persistedRemainMs = store.refreshRetryAt ? new Date(store.refreshRetryAt).getTime() - Date.now() : NaN;
+  const restoring = (Number.isFinite(delayOverrideMs) && delayOverrideMs >= 0) || (delayOverrideMs === undefined && Number.isFinite(persistedRemainMs) && (store.refreshRetryAttempt || 0) > 0);
+  if (restoring && delayOverrideMs === undefined) delayOverrideMs = Math.max(1000, persistedRemainMs);
+  const attempt = restoring ? Math.max(1, store.refreshRetryAttempt || 1) : (store.refreshRetryAttempt || 0) + 1;
+  const plan = WgAccuracy.retryPlan(errKind, attempt);
+  // Неизвестный kind при retryable=true — прежнее сетевое расписание.
+  const planDelay = plan.retry ? plan.delayMs : (attempt <= STATS_RETRY_DELAYS_MS.length && errKind !== 'auth' && errKind !== 'bad-key' ? STATS_RETRY_DELAYS_MS[attempt - 1] : null);
+  if (planDelay == null && !restoring) { store.refreshRetryAttempt = 0; store.refreshRetryAt = null; saveStore(); broadcast(); return; }
+  const retryAfter = Math.min((store.lastApiError && store.lastApiError.retryAfterMs) || 0, NetFetch.RETRY_AFTER_CAP_MS);
+  const baseDelay = restoring ? Math.min(delayOverrideMs, NetFetch.RETRY_AFTER_CAP_MS) : (retryAfter || planDelay);
+  // Джиттер никогда не уводит повтор раньше конца окна Retry-After.
+  const delay = restoring ? Math.max(100, baseDelay) : Math.max(retryAfter, jitteredDelay(baseDelay));
   store.refreshRetryAttempt = attempt;
   store.refreshRetryAt = new Date(Date.now() + delay).toISOString();
   saveStore(); broadcast();
@@ -5635,6 +6078,16 @@ function scheduleStatsRetry() {
     refreshRetryTimer = null; store.refreshRetryAt = null;
     try { await refreshStats(true); } catch (e) { noteSwallowedError(e); /* refreshStats reports itself */ }
   }, delay);
+}
+// Восстановление таймера повтора после рестарта: persisted
+// refreshRetryAt/refreshRetryAttempt без живого таймера — UI не
+// должна обещать попытку, которой никто не сделает. Вызывается
+// один раз из app.whenReady; scheduleStatsRetry сам считает
+// остаток ожидания по persisted refreshRetryAt.
+function restoreStatsRetryAfterRestart() {
+  if (store.lastApiError && store.lastApiError.retryable && (store.refreshRetryAt || store.refreshRetryAttempt)) {
+    scheduleStatsRetry();
+  }
 }
 function clearStatsRetry() {
   if (refreshRetryTimer) { clearTimeout(refreshRetryTimer); refreshRetryTimer = null; }
@@ -5687,6 +6140,8 @@ async function fetchTankStats(account, key, opts) {
   // НЕ зависит от tanks/stats — запускаем его ПАРАЛЛЕЛЬНО, а не после
   // разбора ответа. .catch — чтобы зависший промис не стал
   // unhandledRejection при ошибке основного запроса.
+  const gen0 = accountGen; // ПО-230: side effects — только текущему аккаунту
+  const isCurrentAccount = () => gen0 === accountGen && store.account && store.account.account_id === account.account_id;
   const masteryPromise = fetchTankMasteryMap(account, key, opts).catch(() => ({})); // 2.2.8: opts.freshMastery — знак за бой без часового кэша
   let fields = TANK_STATS_FIELDS_FULL;
   for (let attempt = 0; attempt < 4; attempt++) {
@@ -5728,14 +6183,14 @@ async function fetchTankStats(account, key, opts) {
     const masteryMap = await masteryPromise;
     // 2.2.6: e75stats — mark_of_mastery E 75 из tanks/stats (ДО слияния
     // со вторым источником), в диагностику знаков.
-    try { if (store.lastMasteryDiag) store.lastMasteryDiag.e75stats = (out[9745] ? (Number(out[9745].mastery) || 0) : null); } catch (e) { noteSwallowedError(e); /* ignore */ } for (const e of Object.values(out)) e.masteryStats = e.mastery;
+    try { if (isCurrentAccount() && store.lastMasteryDiag) store.lastMasteryDiag.e75stats = (out[9745] ? (Number(out[9745].mastery) || 0) : null); } catch (e) { noteSwallowedError(e); /* ignore */ } for (const e of Object.values(out)) e.masteryStats = e.mastery;
     for (const [id, m] of Object.entries(masteryMap)) if (out[id] && m > (Number(out[id].mastery) || 0)) out[id].mastery = m;
-    const contradictions = []; for (const [id, e] of Object.entries(out)) { const v = WgAccuracy.masteryVerdict({ statsMark: e.masteryStats, achMark: masteryMap[id] || 0, achKnown: lastMasteryFetchOk }); e.mastery = v.mark || 0; e.masteryState = v.state; e.masteryRaw = v.raw; if (v.state === 'contradiction') contradictions.push({ tankId: Number(id), mark: v.mark, raw: v.raw }); } store.masteryContradictions = contradictions.slice(0, 20); // П5 п.90: сырые значения — в Диагностику
+    const contradictions = []; for (const [id, e] of Object.entries(out)) { const v = WgAccuracy.masteryVerdict({ statsMark: e.masteryStats, achMark: masteryMap[id] || 0, achKnown: lastMasteryFetchOk }); e.mastery = v.mark; e.masteryState = v.state; /* ПАИ3: unknown остаётся null */ e.masteryRaw = v.raw; if (v.state === 'contradiction') contradictions.push({ tankId: Number(id), mark: v.mark, raw: v.raw }); } if (isCurrentAccount()) store.masteryContradictions = contradictions.slice(0, 20); // П5 п.90: сырые значения — в Диагностику
     // 2.2.8: снимок для попапа после боя (только бои+знак, лёгкий).
     try {
       const snap = {};
-      for (const [id, e] of Object.entries(out)) snap[id] = { battles: e.battles || 0, mastery: e.mastery || 0, lastBattleTime: e.lastBattleTime != null ? e.lastBattleTime : null };
-      lastTankStatsSnapshot = { accountId: account.account_id, at: Date.now(), tanks: snap };
+      for (const [id, e] of Object.entries(out)) snap[id] = { battles: e.battles || 0, mastery: e.mastery != null ? e.mastery : null, lastBattleTime: e.lastBattleTime != null ? e.lastBattleTime : null };
+      if (isCurrentAccount()) lastTankStatsSnapshot = { accountId: account.account_id, at: Date.now(), tanks: snap };
     } catch (e) { noteSwallowedError(e); /* снимок не должен ронять загрузку танков */ }
     return out;
   }
@@ -6052,18 +6507,32 @@ function computeTrackingView(curTanks, career) {
   // versions lack them — the renderer shows '—' for those columns.
   return { startedAt: t.startedAt, nickname: t.nickname, rows, total, hasBattles: total.battles > 0, contradiction: tv.contradiction || rows.some((r) => r.contradiction), updatedAt: new Date().toISOString(), fieldsV2: !!t.fieldsV2 };
 }
-async function startTracking() {
-  if (!store.account) return { ok: false, message: 'Сначала выберите аккаунт — найдите игрока по нику или клану.' };
+let startTrackingInFlightAccount = null; // ПО-230: двойной клик — один старт
+async function startTracking(opts) {
+  // opts {account, career, gen, apply:false} — selectAccount/linkWgAccount
+  // готовят tracking ДО мутации store и применяют после финального gen-check.
+  const account = (opts && opts.account) || store.account;
+  if (!account) return { ok: false, message: 'Сначала выберите аккаунт — найдите игрока по нику или клану.' };
   const k = requireApiKey(); if (!k.ok) return k;
+  if (startTrackingInFlightAccount === account.account_id) return { ok: false, reason: 'already-fetching', message: 'Отслеживание уже запускается — подождите секунду.' };
+  const gen = (opts && opts.gen != null) ? opts.gen : accountGen;
+  const career = (opts && opts.career) || store.career || {};
+  startTrackingInFlightAccount = account.account_id;
   try {
-    const tanks = await fetchTankStats(store.account, k.key);
-    const career = store.career || {};
-    store.tracking = { startedAt: new Date().toISOString(), accountId: store.account.account_id, nickname: store.account.nickname, baseTotal: trackingTotals(career), baseTanks: tanks, meta: await fetchTankMeta(store.account, k.key, Object.keys(tanks)), fieldsV2: true };
+    const tanks = await fetchTankStats(account, k.key);
+    if (gen !== accountGen) return { ok: true, stale: true };
+    const meta = await fetchTankMeta(account, k.key, Object.keys(tanks));
+    if (gen !== accountGen) return { ok: true, stale: true };
+    const tracking = { startedAt: new Date().toISOString(), accountId: account.account_id, nickname: account.nickname, baseTotal: trackingTotals(career), baseTanks: tanks, meta, fieldsV2: true };
+    if (opts && opts.apply === false) return { ok: true, tracking, tanks, career };
+    if (!store.account || store.account.account_id !== account.account_id) return { ok: true, stale: true };
+    store.tracking = tracking;
     trackingView = computeTrackingView(tanks, career);
     lastTrackingFetch = Date.now();
     saveStore(); broadcast();
     return { ok: true };
   } catch (e) { return { ok: false, message: 'Не удалось начать отслеживание: ' + (e.message || 'ошибка сети') }; }
+  finally { if (startTrackingInFlightAccount === account.account_id) startTrackingInFlightAccount = null; }
 }
 async function refreshTracking(force) {
   // 2.2.1: кнопка «Обновить» в «Сессии по танкам» ничего не делала, когда
@@ -6079,24 +6548,35 @@ async function refreshTracking(force) {
     if (!st.ok) return { ok: false, reason: 'no-tracking', message: st.message || 'Не удалось начать отслеживание сессии по танкам.' };
     return { ok: true, view: trackingView, started: true };
   }
-  if (trackingInFlight) return { ok: false, reason: 'already-fetching' };
+  if (trackingInFlight) return { ok: false, reason: 'already-fetching', message: 'Обновление уже идёт — подождите секунду.' };
   const now = Date.now();
   if (!force && !trackingDirty && now - lastTrackingFetch < Math.max(currentRefreshMs(), 30000)) return { ok: true, view: trackingView }; // ПМ п.4
   if (!store.account || store.account.account_id !== store.tracking.accountId) { sessionTanksError = 'Аккаунт сменился — начните отслеживание заново.'; return { ok: false, reason: 'account-changed', message: sessionTanksError }; }
   const k = requireApiKey(); if (!k.ok) return k;
   trackingInFlight = true;
+  // ПО-230: поколение+аккаунт+identity tracking до await; stale-ответ
+  // не пишет view/error/lastFetch поверх нового аккаунта/сессии.
+  const gen = accountGen;
+  const account = store.account;
+  const trackingRef = store.tracking;
+  const staleTracking = () => gen !== accountGen || !store.account || store.account.account_id !== account.account_id || store.tracking !== trackingRef;
   try {
-    const tanks = await fetchTankStats(store.account, k.key);
-    const missing = Object.keys(tanks).filter((id) => !(store.tracking.meta && store.tracking.meta[id]) && ((tanks[id].battles || 0) > ((store.tracking.baseTanks[id] || {}).battles || 0)));
-    if (missing.length) Object.assign(store.tracking.meta, await fetchTankMeta(store.account, k.key, missing));
+    const tanks = await fetchTankStats(account, k.key);
+    if (staleTracking()) return { ok: true, stale: true, view: trackingView };
+    const missing = Object.keys(tanks).filter((id) => !(trackingRef.meta && trackingRef.meta[id]) && ((tanks[id].battles || 0) > ((trackingRef.baseTanks[id] || {}).battles || 0)));
+    if (missing.length) {
+      const meta = await fetchTankMeta(account, k.key, missing);
+      if (staleTracking()) return { ok: true, stale: true, view: trackingView };
+      Object.assign(trackingRef.meta, meta);
+    }
     const nextView = computeTrackingView(tanks, store.career || {});
     const sig = (v) => (v ? JSON.stringify([v.total, v.rows.map((r) => [r.tankId, r.battles, r.wins, r.damage])]) : '');
     const changed = sig(nextView) !== sig(trackingView) || sessionTanksError !== null;
     trackingView = nextView; trackingDirty = false;
     sessionTanksError = null;
-    lastTrackingFetch = now; if (changed) { saveStore(); broadcast(); } // ПМ п.4: неизменный вид не пишет/не транслирует
+    lastTrackingFetch = Date.now(); if (changed) { saveStore(); broadcast(); } // ПМ п.4: неизменный вид не пишет/не транслирует
     return { ok: true, view: trackingView };
-  } catch (e) { sessionTanksError = 'Не удалось обновить отслеживание: ' + (e.message || 'ошибка сети'); return { ok: false, reason: 'api-error', message: sessionTanksError }; }
+  } catch (e) { if (staleTracking()) return { ok: true, stale: true, view: trackingView }; sessionTanksError = 'Не удалось обновить отслеживание: ' + (e.message || 'ошибка сети'); return { ok: false, reason: 'api-error', message: sessionTanksError }; }
   finally { trackingInFlight = false; }
 }
 
@@ -6110,25 +6590,26 @@ let vehiclesError = null; // last fetchVehicles failure (shown in the tab)
 let lastVehiclesFetch = 0, vehiclesInFlight = false;
 async function fetchVehicles(force) {
   if (!store.account) return { ok: false, reason: 'no-account', message: 'Сначала выберите аккаунт.' };
-  if (vehiclesInFlight) return { ok: false, reason: 'already-fetching' };
+  if (vehiclesInFlight) return { ok: false, reason: 'already-fetching', message: 'Обновление уже идёт — подождите секунду.' };
   const now = Date.now();
   if (!force && vehiclesView && now - lastVehiclesFetch < currentRefreshMs()) return { ok: true, view: vehiclesView };
   const k = requireApiKey(); if (!k.ok) return k;
   vehiclesInFlight = true;
+  // ПО-230: поколение+аккаунт до await; дедлайн 90 с проверяется МЕЖДУ
+  // стадиями, а не гонкой таймаута: гонка бросала load в фоне, его side
+  // effects приземлялись позже поверх нового аккаунта, а флаг
+  // vehiclesInFlight сбрасывался при живой загрузке.
+  const gen = accountGen;
+  const account = store.account;
+  const staleVehicles = () => gen !== accountGen || !store.account || store.account.account_id !== account.account_id;
   try {
-    // 2.1.8: one overall 90 s timeout. Before, tanks/stats retries
-    // (~66 s) + sequential meta batches (~60 s) could hang the tab for
-    // ~2 minutes with no progress and no error — the «вечная загрузка».
-    const load = (async () => {
-      const tanks = await fetchTankStats(store.account, k.key);
-      const ids = Object.keys(tanks);
-      const meta = await fetchTankMeta(store.account, k.key, ids);
-      return { tanks, meta, ids };
-    })();
-    const { tanks, meta, ids } = await Promise.race([
-      load,
-      new Promise((_, reject) => setTimeout(() => reject(new Error('Превышено время ожидания (90 сек) — Wargaming API не ответил вовремя. Проверьте сеть и нажмите «Загрузить технику» ещё раз.')), 90000))
-    ]);
+    const deadline = Date.now() + 90000;
+    const tanks = await fetchTankStats(account, k.key);
+    if (staleVehicles()) return { ok: true, stale: true, view: vehiclesView };
+    if (Date.now() > deadline) throw new Error('Превышено время ожидания (90 сек) — Wargaming API не ответил вовремя. Проверьте сеть и нажмите «Загрузить технику» ещё раз.');
+    const ids = Object.keys(tanks);
+    const meta = await fetchTankMeta(account, k.key, ids);
+    if (staleVehicles()) return { ok: true, stale: true, view: vehiclesView };
     const rows = ids.map((id) => {
       const s = tanks[id];
       const m = meta[id] || {};
@@ -6149,9 +6630,9 @@ async function fetchVehicles(force) {
     }).sort((a, b) => b.battles - a.battles);
     vehiclesView = { rows, detailMissing: rows.filter((r) => r.detailMissing).length, updatedAt: new Date().toISOString() }; // ПТ: честный счёт танков без детальных счётчиков
     vehiclesError = null;
-    lastVehiclesFetch = now; saveStore(); broadcast();
+    lastVehiclesFetch = Date.now(); saveStore(); broadcast();
     return { ok: true, view: vehiclesView };
-  } catch (e) { vehiclesError = e.message || 'ошибка сети'; saveStore(); broadcast(); return { ok: false, reason: 'api-error', message: 'Не удалось загрузить технику: ' + vehiclesError }; }
+  } catch (e) { if (staleVehicles()) return { ok: true, stale: true, view: vehiclesView }; vehiclesError = e.message || 'ошибка сети'; saveStore(); broadcast(); return { ok: false, reason: 'api-error', message: 'Не удалось загрузить технику: ' + vehiclesError }; }
   finally { vehiclesInFlight = false; }
 }
 
@@ -6213,7 +6694,7 @@ function loadBundledAverages(now) {
 }
 async function loadAverages(force) {
   const now = Date.now();
-  if (!force && averagesMem && (now - averagesMem.fetchedAt) < (averagesMem.from === 'bundled' ? Pm228.AVERAGES_BUNDLED_TTL_MS : AVERAGES_TTL_MS)) return averagesMem; // ПМ п.3
+  if (!force && averagesMem && averagesMem.fetchedAt <= now && (now - averagesMem.fetchedAt) < (averagesMem.from === 'bundled' ? Pm228.AVERAGES_BUNDLED_TTL_MS : AVERAGES_TTL_MS)) return averagesMem; // ПМ п.3
   if (averagesLoading) return averagesLoading;
   averagesLoading = (async () => {
     // 1) свежий кэш в store.
@@ -6300,8 +6781,18 @@ function pruneTankSnapshots(snaps) {
   if (!snaps || typeof snaps !== 'object') return {};
   const keys = Object.keys(snaps).sort();
   if (keys.length <= 400) return snaps;
+  // ПСКАЛ1-230: снимки delta-формата; при обрезке первый оставшийся
+  // день становится полным baseline (состояние на эту дату), иначе
+  // carry-forward читатели теряют танки без изменений в этот день.
+  const keep = keys.slice(-400);
+  const state = {};
+  keys.forEach((k) => {
+    if (k > keep[0]) return;
+    const day = snaps[k] || {};
+    Object.keys(day).forEach((id) => { state[id] = day[id]; });
+  });
   const out = {};
-  keys.slice(-400).forEach((k) => { out[k] = snaps[k]; });
+  keep.forEach((k, i) => { out[k] = i === 0 ? Object.assign({}, state, snaps[k]) : snaps[k]; });
   return out;
 }
 function recordTankSnapshots() {
@@ -6312,33 +6803,91 @@ function recordTankSnapshots() {
     if (!rows.length) return;
     store.tankSnapshots = pruneTankSnapshots(store.tankSnapshots || {});
     store.masterySnapshots = pruneTankSnapshots(store.masterySnapshots || {});
-    const day = {};
-    const mday = {};
+    // ПСКАЛ1-230: delta-запись — в сегодняшний день попадают только
+    // танки/знаки, изменившиеся с последнего известного состояния
+    // (carry-forward по дням до сегодня). Полная копия всех танков
+    // каждый день раздувала store до десятков МБ.
+    const stateBefore = (snaps) => {
+      const state = {};
+      Object.keys(snaps).sort().forEach((date) => {
+        if (date >= d) return;
+        const dayObj = snaps[date] || {};
+        Object.keys(dayObj).forEach((id) => { state[id] = dayObj[id]; });
+      });
+      return state;
+    };
+    const prevTanks = stateBefore(store.tankSnapshots);
+    const prevMastery = stateBefore(store.masterySnapshots);
+    const day = Object.assign({}, store.tankSnapshots[d] || {});
+    const mday = Object.assign({}, store.masterySnapshots[d] || {});
+    let anyTank = false;
     rows.forEach((t) => {
       if (!t || t.tankId == null || !(t.battles > 0)) return;
-      day[String(t.tankId)] = { b: t.battles || 0, w: t.wins || 0, d: t.damageTotal != null ? t.damageTotal : (t.damage || 0) };
-      const m = (store.masteryByTank && store.masteryByTank[String(t.tankId)] != null)
-        ? store.masteryByTank[String(t.tankId)] : (t.mastery || 0);
-      mday[String(t.tankId)] = m;
+      anyTank = true;
+      const id = String(t.tankId);
+      const cur = { b: t.battles || 0, w: t.wins || 0, d: t.damageTotal != null ? t.damageTotal : (t.damage || 0) };
+      const prev = prevTanks[id];
+      if (!prev || prev.b !== cur.b || prev.w !== cur.w || prev.d !== cur.d) day[id] = cur;
+      else if (day[id] && (day[id].b !== cur.b || day[id].w !== cur.w || day[id].d !== cur.d)) delete day[id];
+      const m = (store.masteryByTank && store.masteryByTank[id] != null)
+        ? store.masteryByTank[id] : (t.mastery || 0);
+      if (prevMastery[id] !== m) mday[id] = m;
+      else if (mday[id] != null && mday[id] !== m) delete mday[id];
     });
-    if (Object.keys(day).length) store.tankSnapshots[d] = day;
-    if (Object.keys(mday).length) store.masterySnapshots[d] = mday;
+    // День сохраняем даже пустым: диапазон дат для journal/momentum.
+    if (anyTank) { store.tankSnapshots[d] = day; store.masterySnapshots[d] = mday; }
   } catch (e) { noteSwallowedError(e); /* снимки не должны ронять обновление */ }
 }
 function tankJournalDays() {
+  // ПСКАЛ1/5-230: снимки delta-формата — prev это накопленное
+  // carry-forward состояние, а не предыдущий день целиком. Вывод —
+  // последние 90 дней, топ-30 танков дня по боям (dailyLog показывает
+  // 30 дней; полный журнал 400×700 был мегабайтами на каждый getState).
+  // Кэш на самой функции по сигнатуре снимков.
   const snaps = store.tankSnapshots || {};
   const dates = Object.keys(snaps).sort();
+  const lastDate = dates.length ? dates[dates.length - 1] : '';
+  const lastDay = lastDate ? (snaps[lastDate] || {}) : {};
+  let lastSig = 0;
+  Object.keys(lastDay).forEach((id) => { lastSig += (lastDay[id] && lastDay[id].b) || 0; });
+  const sig = dates.length + '|' + lastDate + '|' + Object.keys(lastDay).length + '|' + lastSig + '|' + ((store.topTanks || []).length);
+  const cache = tankJournalDays._cache;
+  if (cache && cache.snaps === snaps && cache.sig === sig) return cache.out;
   const out = {};
   const names = {};
   (Array.isArray(store.topTanks) ? store.topTanks : []).forEach((t) => { if (t) names[String(t.tankId)] = t.name; });
   if (vehiclesView && Array.isArray(vehiclesView.rows)) vehiclesView.rows.forEach((t) => { if (t) names[String(t.tankId)] = t.name; });
-  let prev = null;
+  const keepFrom = dates.length > 90 ? dates[dates.length - 90] : '';
+  // prev на начало окна — обратным сбором: последний известный вход
+  // каждого танка; полный день (все собранные id на месте) — стоп,
+  // дальше состояние не меняется. Delta-дни малы, legacy-full — 1 день.
+  const prev = {};
+  let prevCount = 0;
+  for (let i = keepFrom ? dates.length - 1 : -1; i >= 0; i--) {
+    if (dates[i] >= keepFrom) continue;
+    const dayObj = snaps[dates[i]] || {};
+    let dayCount = 0;
+    for (const id in dayObj) dayCount += 1;
+    if (prevCount > 0 && dayCount >= prevCount) {
+      let allPresent = true;
+      for (const id in prev) if (!(id in dayObj)) { allPresent = false; break; }
+      if (allPresent) {
+        for (const id in dayObj) if (!(id in prev)) prev[id] = dayObj[id];
+        break;
+      }
+    }
+    for (const id in dayObj) if (!(id in prev)) { prev[id] = dayObj[id]; prevCount += 1; }
+  }
+  let seenAny = dates.length > 0 && !!keepFrom;
   dates.forEach((d) => {
+    if (keepFrom && d < keepFrom) return;
     const cur = snaps[d] || {};
-    if (prev) {
+    if (seenAny) {
       const rows = [];
       Object.keys(cur).forEach((id) => {
-        const c = cur[id] || {}, p = prev[id] || { b: 0, w: 0, d: 0 };
+        const c = cur[id] || {};
+        const p = prev[id];
+        if (!p) return; // первое появление — baseline, не бои дня
         const db = (c.b || 0) - (p.b || 0);
         if (db <= 0) return;
         // 2.2.6 (06:06): победы — не больше боёв дня, урон — не меньше 0
@@ -6348,10 +6897,12 @@ function tankJournalDays() {
           winrate: jv.winrate, contradiction: jv.contradiction,
           damage: jv.damage, avgDamage: jv.avgDamage });
       });
-      if (rows.length) out[d] = rows;
+      if (rows.length) out[d] = rows.sort((a, b) => b.battles - a.battles).slice(0, 30);
     }
-    prev = cur;
+    for (const id in cur) prev[id] = cur[id];
+    seenAny = true;
   });
+  tankJournalDays._cache = { snaps, sig, out };
   return out;
 }
 // Снимки в форме веба {date: {battles, wins, damage}} — для evolutionFromSnapshots.
@@ -6430,7 +6981,7 @@ let clanStatsInFlight = false;
 async function fetchClanStats(clanId, region) {
   const id = Number(clanId);
   if (!isFinite(id)) return { ok: false, message: 'Неверный id клана.' };
-  if (clanStatsInFlight) return { ok: false, reason: 'already-fetching' };
+  if (clanStatsInFlight) return { ok: false, reason: 'already-fetching', message: 'Обновление уже идёт — подождите секунду.' };
   const k = requireApiKey(); if (!k.ok) return k;
   clanStatsInFlight = true;
   try {
@@ -6438,8 +6989,8 @@ async function fetchClanStats(clanId, region) {
     if (!mem.ok) return mem;
     const ids = mem.members.map((m) => m.account_id);
     const careers = [];
-    for (let i = 0; i < ids.length; i += 100) {
-      const chunk = ids.slice(i, i + 100);
+    // ПАИ2: план батчей — samplingPlan (валидные id без дублей, ≤100).
+    for (const chunk of WgAccuracy.samplingPlan({ accountIds: ids }).batches) {
       const body = await fetchJson(wgBase(region || store.settings.region || 'eu') + '/wotb/account/info/?application_id=' + encodeURIComponent(k.key) + '&account_id=' + chunk.join(',') + '&fields=nickname,statistics.all.battles,statistics.all.wins,statistics.all.damage_dealt,statistics.all.survived_battles,statistics.all.shots,statistics.all.hits', 15000);
       const d = JSON.parse(body);
       if (d.status !== 'ok') throw new Error(wgApiErrorMessage(d, 'статистика участников клана'));
@@ -6449,10 +7000,10 @@ async function fetchClanStats(clanId, region) {
         const all = (info.statistics && info.statistics.all) || {};
         const b = all.battles || 0;
         careers.push({ account_id: Number(aid), nickname: info.nickname, battles: b, wins: all.wins || 0, damage: all.damage_dealt || 0,
-          winrate: b ? +(100 * (all.wins || 0) / b).toFixed(2) : null,
+          winrate: (b && (all.wins || 0) >= 0 && (all.wins || 0) <= b) ? +(100 * (all.wins || 0) / b).toFixed(2) : null,
           avgDamage: b ? Math.round((all.damage_dealt || 0) / b) : null,
-          survival: b && all.survived_battles != null ? +(100 * all.survived_battles / b).toFixed(2) : null,
-          accuracy: all.shots ? +(100 * (all.hits || 0) / all.shots).toFixed(2) : null });
+          survival: (b && all.survived_battles != null && all.survived_battles >= 0 && all.survived_battles <= b) ? +(100 * all.survived_battles / b).toFixed(2) : null,
+          accuracy: (all.shots && (all.hits || 0) >= 0 && (all.hits || 0) <= all.shots) ? +(100 * (all.hits || 0) / all.shots).toFixed(2) : null });
       });
     }
     const avg = P1Features.clanAverages(careers);
@@ -6465,7 +7016,7 @@ async function fetchClanStats(clanId, region) {
 // ---------- Полная коллекция медалей (п.265) ----------
 let medalsInFlight = false;
 async function fetchMedalsFull() {
-  if (medalsInFlight) return { ok: false, reason: 'already-fetching' };
+  if (medalsInFlight) return { ok: false, reason: 'already-fetching', message: 'Обновление уже идёт — подождите секунду.' };
   const k = requireApiKey(); if (!k.ok) return k;
   if (!store.account) return { ok: false, reason: 'no-account', message: 'Сначала выберите аккаунт.' };
   medalsInFlight = true;
@@ -6493,16 +7044,17 @@ async function fetchMedalsFull() {
 let watchlistView = null;
 let watchlistInFlight = false;
 function saveWatchlist(list) {
-  const v = P1Features.watchlistValidate((list || []).map((e) => ({ accountId: e.account_id != null ? e.account_id : e.accountId, name: e.nickname || e.name, region: e.region })));
+  const rows = Array.isArray(list) ? list : [];
+  const v = P1Features.watchlistValidate(rows.map((e) => ({ accountId: e && e.account_id != null ? e.account_id : e && e.accountId, name: e && (e.nickname || e.name), region: e && e.region })));
   if (!v.ok) return { ok: false, message: v.error };
-  store.watchlist = (Array.isArray(list) ? list : []).slice(0, 10).map((e) => ({ account_id: Number(e.account_id != null ? e.account_id : e.accountId), nickname: String(e.nickname || e.name || ''), region: e.region || store.settings.region || 'eu' })).filter((e) => isFinite(e.account_id) && e.nickname);
+  store.watchlist = rows.slice(0, 10).map((e) => ({ account_id: Number(e.account_id != null ? e.account_id : e.accountId), nickname: String(e.nickname || e.name || ''), region: e.region || store.settings.region || 'eu' })).filter((e) => isFinite(e.account_id) && e.account_id > 0 && e.nickname);
   saveStore(); broadcast();
   return { ok: true, watchlist: store.watchlist };
 }
 async function fetchWatchlistStats() {
   const list = Array.isArray(store.watchlist) ? store.watchlist : [];
   if (!list.length) { watchlistView = { entries: [], updatedAt: null }; return { ok: true, view: watchlistView }; }
-  if (watchlistInFlight) return { ok: false, reason: 'already-fetching' };
+  if (watchlistInFlight) return { ok: false, reason: 'already-fetching', message: 'Обновление уже идёт — подождите секунду.' };
   const k = requireApiKey(); if (!k.ok) return k;
   watchlistInFlight = true;
   try {
@@ -6521,7 +7073,7 @@ async function fetchWatchlistStats() {
         const b = all.battles || 0;
         const base = list.find((e) => String(e.account_id) === String(aid)) || {};
         entries.push({ account_id: Number(aid), nickname: info.nickname, region: base.region || region, battles: b,
-          wins: all.wins || 0, winrate: b ? +(100 * (all.wins || 0) / b).toFixed(2) : null,
+          wins: all.wins || 0, winrate: (b && (all.wins || 0) >= 0 && (all.wins || 0) <= b) ? +(100 * (all.wins || 0) / b).toFixed(2) : null,
           avgDamage: b ? Math.round((all.damage_dealt || 0) / b) : null });
       });
       }
@@ -6548,43 +7100,46 @@ function importStatsText(text) {
     return { ok: false, message: 'Файл экспорта — другого аккаунта (' + v.account.nickname + '). Импорт чужого аккаунта запрещён, чтобы не смешать статистику.' };
   const d = v.data;
   if (d.career) store.career = d.career;
-  if (d.topTanks.length) store.topTanks = d.topTanks;
-  if (d.battleHistory.length) store.battleHistory = d.battleHistory;
+  // Пустые коллекции в файле очищают старые (round-trip восстановления).
+  store.topTanks = d.topTanks;
+  store.battleHistory = d.battleHistory;
   if (d.snapshots) {
     // ПС: импорт сливается с историей, а не перезаписывает её.
     store.snapshots = Ps228.mergeImported(store.snapshots, d.snapshots,
       (store.account ? store.account.account_id : (v.account ? v.account.account_id : null)));
   }
-  if (d.tankSnapshots && Object.keys(d.tankSnapshots).length) store.tankSnapshots = d.tankSnapshots;
-  if (d.masterySnapshots && Object.keys(d.masterySnapshots).length) store.masterySnapshots = d.masterySnapshots;
-  if (d.goals.length) store.goals = d.goals;
-  if (d.dailyGoals) store.dailyGoals = d.dailyGoals;
-  if (d.watchlist.length) store.watchlist = d.watchlist;
-  if (d.replayFeed && d.replayFeed.length) store.replayFeed = d.replayFeed;
+  store.tankSnapshots = d.tankSnapshots || {};
+  store.masterySnapshots = d.masterySnapshots || {};
+  store.goals = d.goals;
+  store.dailyGoals = d.dailyGoals || { targetBattles: 0, targetWinrate: 0 };
+  store.watchlist = d.watchlist;
+  store.replayFeed = Array.isArray(d.replayFeed) ? d.replayFeed : [];
   if (v.account && !store.account) store.account = v.account;
   // п.29: настройки из пакета — тем же санитайзером, что импорт настроек;
   // секреты текущего ПК сохраняются, consent-переключатели файл не включает.
   let settingsApplied = false;
   if (d.settingsBackup) {
-    const applied = SectionA4.applySettingsBackup(store, { ok: true, doc: { settings: d.settingsBackup.settings, session: null, sessionBattles: [], goals: [], dailyGoals: null, watchlist: [], widgetLayout: d.settingsBackup.widgetLayout || null } });
-    if (applied.ok) { store = applied.store; settingsApplied = true; }
+    // Только настройки+раскладка: коллекции пакета не затираем пустыми.
+    const keep = { session: store.session, sessionBattles: store.sessionBattles, goals: store.goals, dailyGoals: store.dailyGoals, watchlist: store.watchlist };
+    const applied = SectionA4.applySettingsBackup(store, { ok: true, doc: { settings: d.settingsBackup.settings, widgetLayout: d.settingsBackup.widgetLayout || null } });
+    if (applied.ok) { store = Object.assign(applied.store, keep); settingsApplied = true; }
   }
   saveStore(); broadcast(); try { wiring230().syncObs().catch((e) => { noteSwallowedError(e); }); } catch (e) { noteSwallowedError(e); /* OBS по импортированной настройке */ }
-  return { ok: true, account: v.account, settingsApplied };
+  return { ok: true, account: v.account, battles: d.battleHistory.length, settingsApplied };
 }
 // ---------- AI-коуч (п.68): Gemini → DeepSeek → Pollinations → Ollama → локально ----------
-async function askGeminiCoach(prompt, key) {
+async function askGeminiCoach(prompt, key, timeoutMs) {
   try {
-    const r = await postJson('https://generativelanguage.googleapis.com/v1beta/models/gemini-2.0-flash:generateContent?key=' + encodeURIComponent(key), { contents: [{ parts: [{ text: prompt }] }], generationConfig: { maxOutputTokens: 600 } }, { 'Content-Type': 'application/json' }, 25000);
+    const r = await postJson('https://generativelanguage.googleapis.com/v1beta/models/gemini-2.0-flash:generateContent', { contents: [{ parts: [{ text: prompt }] }], generationConfig: { maxOutputTokens: 600 } }, { 'Content-Type': 'application/json', 'x-goog-api-key': key }, Math.min(25000, timeoutMs || 25000)); // ПАИК230: ключ в заголовке, не в URL
     if (r.status !== 200) return null;
     const d = JSON.parse(r.body);
     const text = d && d.candidates && d.candidates[0] && d.candidates[0].content && d.candidates[0].content.parts && d.candidates[0].content.parts[0] && d.candidates[0].content.parts[0].text;
     return text ? String(text).trim() : null;
   } catch (e) { return null; }
 }
-async function askOllamaCoach(prompt) {
+async function askOllamaCoach(prompt, timeoutMs) {
   try {
-    const r = await postJson('http://localhost:11434/api/generate', { model: 'qwen3:4b', prompt, stream: false, options: { num_predict: 600 } }, { 'Content-Type': 'application/json' }, 60000);
+    const r = await postJson('http://localhost:11434/api/generate', { model: 'qwen3:4b', prompt, stream: false, options: { num_predict: 600 } }, { 'Content-Type': 'application/json' }, Math.min(60000, timeoutMs || 60000));
     if (r.status !== 200) return null;
     const d = JSON.parse(r.body);
     return d && d.response ? String(d.response).trim() : null;
@@ -6592,34 +7147,46 @@ async function askOllamaCoach(prompt) {
 }
 async function askOnlineAiCoach(prompt) {
   if (!aiNetworkEnabled()) return null;
+  // ПАИК230: глобальный deadline цепочки 90 сек (раньше сумма
+  // таймаутов до ~3,5 мин висела в UI), каждый шаг получает остаток.
+  const deadline = Date.now() + 90000;
+  const left = () => deadline - Date.now();
   const gk = (store.settings.geminiKey || '').trim();
-  if (gk) { const t = await askGeminiCoach(prompt, gk); if (t) return { text: t, via: 'gemini' }; }
+  if (gk && left() > 3000) { const t = await askGeminiCoach(prompt, gk, left()); if (t) return { text: t, via: 'gemini' }; }
   const dk = (store.settings.aiKey || '').trim();
-  if (dk) {
+  if (dk && left() > 3000) {
     try {
-      const r = await postJson(AI_PROVIDERS.deepseek.base, { model: AI_PROVIDERS.deepseek.model, messages: [{ role: 'user', content: prompt }], max_tokens: 600 }, { 'Content-Type': 'application/json', 'Authorization': 'Bearer ' + dk }, 30000);
+      const r = await postJson(AI_PROVIDERS.deepseek.base, { model: AI_PROVIDERS.deepseek.model, messages: [{ role: 'user', content: prompt }], max_tokens: 600 }, { 'Content-Type': 'application/json', 'Authorization': 'Bearer ' + dk }, Math.min(30000, left()));
       if (r.status === 200) { const d = JSON.parse(r.body); const t = d && d.choices && d.choices[0] && d.choices[0].message && d.choices[0].message.content; if (t) return { text: String(t).trim(), via: 'deepseek' }; }
     } catch (e) { noteSwallowedError(e); /* дальше по цепочке */ }
   }
-  const gw = await p6svc().askGatewayCoach(prompt); if (gw) return { text: gw, via: 'gateway' }; // П6 №132
-  try {
-    const r = await postJson(AI_PROVIDERS.pollinations.base, { model: AI_PROVIDERS.pollinations.model, messages: [{ role: 'user', content: prompt }], max_tokens: 600 }, { 'Content-Type': 'application/json' }, 60000);
-    if (r.status === 200) { const d = JSON.parse(r.body); const t = d && d.choices && d.choices[0] && d.choices[0].message && d.choices[0].message.content; if (t) return { text: String(t).trim(), via: 'pollinations' }; }
-  } catch (e) { noteSwallowedError(e); /* дальше по цепочке */ }
-  if (store.settings.ollama) { const t3 = await askOllamaCoach(prompt); if (t3) return { text: t3, via: 'ollama' }; }
+  if (left() > 3000) { const gw = await p6svc().askGatewayCoach(prompt); if (gw) return { text: gw, via: 'gateway' }; } // П6 №132
+  // ПАИК230: Pollinations direct — общий cooldown 45 сек с длинными
+  // разборами (aiLastRequestAt/aiLastAt), иначе коуч съедает лимит
+  // IP и разбор после него получает 402.
+  const lastPollAt = Math.max(aiLastRequestAt, store.aiLastAt ? new Date(store.aiLastAt).getTime() : 0);
+  if (left() > 3000 && Date.now() - lastPollAt >= 45000) {
+    try {
+      aiLastRequestAt = Date.now(); store.aiLastAt = new Date().toISOString();
+      const r = await postJson(AI_PROVIDERS.pollinations.base, { model: AI_PROVIDERS.pollinations.model, messages: [{ role: 'user', content: prompt }], max_tokens: 600 }, { 'Content-Type': 'application/json' }, Math.min(60000, left()));
+      if (r.status === 200) { const d = JSON.parse(r.body); const t = d && d.choices && d.choices[0] && d.choices[0].message && d.choices[0].message.content; if (t) return { text: String(t).trim(), via: 'pollinations' }; }
+    } catch (e) { noteSwallowedError(e); /* дальше по цепочке */ }
+  }
+  if (store.settings.ollama && left() > 3000) { const t3 = await askOllamaCoach(prompt, left()); if (t3) return { text: t3, via: 'ollama' }; }
   return null;
 }
 async function getAiCoach(force) {
   const c = store.career || {};
   const plan = P1Features.coachPlan({ career: { winrate: c.winrate, avgDamage: c.avgDamage, survival: c.survival, accuracy: c.hitRate != null ? c.hitRate : c.accuracy },
     topTanks: store.topTanks || [], masteryByTank: store.masteryByTank || {}, session: (typeof sessionStats === 'function') ? sessionStats() : null });
-  if (!force && store.aiCoach && Date.now() - new Date(store.aiCoach.at).getTime() < 5 * 60 * 1000) return { ok: true, plan, ai: store.aiCoach.ai || null, provider: store.aiCoach.provider || 'Локальный план (без ИИ)' };
+  const careerSig = (store.account ? String(store.account.account_id || '') : '') + ':' + (c.regularBattles || c.totalBattles || 0) + ':' + (c.damageDealt || 0);
+  if (!force && store.aiCoach && Date.now() - new Date(store.aiCoach.at).getTime() < 5 * 60 * 1000 && store.aiCoach.careerSig === careerSig) return { ok: true, plan, ai: store.aiCoach.ai || null, provider: store.aiCoach.provider || 'Локальный план (без ИИ)' }; // ПАИК230: кэш ключом аккаунта/данных, не только временем
   const prompt = P1Features.coachPrompt({ career: { winrate: c.winrate, avgDamage: c.avgDamage, survival: c.survival, accuracy: c.hitRate != null ? c.hitRate : c.accuracy, totalBattles: c.totalBattles },
     topTanks: store.topTanks || [], masteryByTank: store.masteryByTank || {}, session: (typeof sessionStats === 'function') ? sessionStats() : null });
   const online = aiNetworkEnabled() ? await askOnlineAiCoach(prompt) : null;
   const aiRaw = online ? cleanAiText(online.text) : null; const ai = aiRaw && aiTextValid(aiRaw, prompt) ? aiRaw : null; // ПМ п.5
-  const provider = online ? (online.via === 'gemini' ? 'Gemini (свой бесплатный ключ)' : online.via === 'deepseek' ? 'DeepSeek (свой ключ)' : online.via === 'gateway' ? 'Облачный ИИ (бесплатно, без ключа)' : online.via === 'pollinations' ? 'Pollinations (бесплатно, без ключа)' : 'Ollama (локально)') : (aiNetworkEnabled() ? 'Локальный план (онлайн-ИИ недоступен)' : 'Локальный план (ИИ выключен)');
-  store.aiCoach = { plan, ai, provider, at: new Date().toISOString() };
+  const provider = ai ? (online.via === 'gemini' ? 'Gemini (свой бесплатный ключ)' : online.via === 'deepseek' ? 'DeepSeek (свой ключ)' : online.via === 'gateway' ? 'Облачный ИИ (бесплатно, без ключа)' : online.via === 'pollinations' ? 'Pollinations (бесплатно, без ключа)' : 'Ollama (локально)') : (aiNetworkEnabled() ? 'Локальный план (онлайн-ИИ недоступен)' : 'Локальный план (ИИ выключен)'); // ПАИК230: подпись — по принятому тексту, не по факту ответа
+  store.aiCoach = { plan, ai, provider, careerSig, at: new Date().toISOString() };
   saveStore(); broadcast();
   return { ok: true, plan, ai, provider };
 }
@@ -6628,10 +7195,21 @@ async function getAiCoach(force) {
 // Парсер — чистый порт wotbreplay-parser (MIT, строгий pickle-whitelist:
 // GLOBAL/REDUCE/BUILD запрещены — чужой реплей не исполняет код).
 async function importReplays(buffers) {
-  const feed = Array.isArray(store.replayFeed) ? store.replayFeed : [];
+  // ПСКАЛ7-230: buffers — массив, iterable или async iterable (файлы
+  // читаются по одному, не все в RAM); новые записи копятся отдельно
+  // и сливаются сортировкой, а не feed.unshift O(n²); retain — каждые
+  // 500 добавленных и в конце, а не только в конце.
+  let feed = Array.isArray(store.replayFeed) ? store.replayFeed : [];
   const seen = new Set(feed.map((r) => WgAccuracy.replayDedupKey({ arenaId: r.arenaId || r.id || null, timestampSecs: r.ts ? Math.floor(r.ts / 1000) : null, tankId: r.tankId }))); // ПТОЧ: arenaId первичен
-  let added = 0, skipped = 0, failed = 0; const failedNames = []; // ПМ 07:46
-  for (const item of (buffers || [])) {
+  const topById = new Map((store.topTanks || []).map((x) => [String(x.tankId), x]));
+  let added = 0, skipped = 0, failed = 0; const failedNames = []; let newestFresh = null; // ПМ 07:46
+  let fresh = [];
+  const mergeFresh = () => {
+    if (!fresh.length) return;
+    feed = TankFilter229.retainReplayFeed(feed.concat(fresh).sort((a, b) => (b.ts || 0) - (a.ts || 0)), 60, 600);
+    fresh = [];
+  };
+  for await (const item of (buffers || [])) {
     try {
       // parseReplay — async, возвращает запись боя напрямую (map/mode/
       // result/damage/credits/...); при битом файле — reject.
@@ -6645,19 +7223,37 @@ async function importReplays(buffers) {
       const entry = { arenaId: b.id || null, date,
         map: b.map || null, mode: b.mode || b.roomType || null, result: b.result || null,
         tankId: b.tankId || null, tankName: b.tankName || null, damage: b.damage || 0, frags: b.frags || 0,
-        credits: b.credits != null ? b.credits : null, xp: b.xp || 0, baseXp: b.baseXp != null ? b.baseXp : null, roomTypeId: b.roomTypeId != null ? b.roomTypeId : null, tier: ((store.topTanks || []).find((x) => String(x.tankId) === String(b.tankId)) || {}).tier || null, platoonSize: me && me.platoonId != null && Array.isArray(b.players) ? b.players.filter((p) => p.platoonId != null && String(p.platoonId) === String(me.platoonId)).length : 1, freeXp: b.freeXp != null ? b.freeXp : null, platoon: me && me.platoonId != null ? me.platoonId : null, ts: b.ts || null, accountId: b.accountId || null, assisted: b.assisted != null ? b.assisted : null, blocked: b.blocked != null ? b.blocked : null, shots: b.shots != null ? b.shots : null, hits: b.hits != null ? b.hits : null, penetrations: b.penetrations != null ? b.penetrations : null, durationSecs: b.durationSecs != null ? b.durationSecs : null, survived: typeof b.survived === 'boolean' ? b.survived : null, roomType: b.roomType || null, stream: b.stream || null, tankType: ((store.topTanks || []).find((x) => String(x.tankId) === String(b.tankId)) || {}).type || null,
+        credits: b.credits != null ? b.credits : null, xp: b.xp || 0, baseXp: b.baseXp != null ? b.baseXp : null, roomTypeId: b.roomTypeId != null ? b.roomTypeId : null, tier: (topById.get(String(b.tankId)) || {}).tier || null, platoonSize: me && me.platoonId != null && Array.isArray(b.players) ? b.players.filter((p) => p.platoonId != null && String(p.platoonId) === String(me.platoonId)).length : 1, freeXp: b.freeXp != null ? b.freeXp : null, platoon: me && me.platoonId != null ? me.platoonId : null, ts: b.ts || null, accountId: b.accountId || null, assisted: b.assisted != null ? b.assisted : null, blocked: b.blocked != null ? b.blocked : null, shots: b.shots != null ? b.shots : null, hits: b.hits != null ? b.hits : null, penetrations: b.penetrations != null ? b.penetrations : null, durationSecs: b.durationSecs != null ? b.durationSecs : null, survived: typeof b.survived === 'boolean' ? b.survived : null, roomType: b.roomType || null, stream: b.stream || null, tankType: (topById.get(String(b.tankId)) || {}).type || null,
         players: Array.isArray(b.players) ? b.players.map((p) => ({ accountId: p.accountId, name: p.nickname, nickname: p.nickname, clanTag: p.clanTag || null, tankId: p.tankId, platoonId: p.platoonId, damage: p.damage, assisted: p.assisted, blocked: p.blocked, xp: p.xp, credits: p.credits, shots: p.shots, hits: p.hits, frags: p.frags, team: p.team })) : [] };
-      feed.unshift(entry);
+      fresh.push(entry);
+      if (!newestFresh || (entry.ts || 0) > (newestFresh.ts || 0)) newestFresh = entry;
       added++;
+      if (fresh.length >= 500) mergeFresh();
     } catch (e) { failed++; failedNames.push(item.name); console.log('[replay] parse failed ' + item.name + ': ' + (e && e.message)); }
   }
+  mergeFresh();
   store.replayFeed = TankFilter229.retainReplayFeed(feed, 60, 600); // ПФТ2: окно 50 на танк не режется глобальным капом
+  // ПАИ2: сверка свежего реплея с API-боем журнала (один бой, окно
+  // 30 мин после старта реплея) — итог честно пишется в запись боя.
+  try {
+    if (newestFresh && newestFresh.ts) {
+      const hist = Array.isArray(store.battleHistory) ? store.battleHistory : [];
+      const apiEntry = hist.filter((h) => h && h.battles === 1 && h.at && Date.parse(h.at) >= newestFresh.ts && Date.parse(h.at) - newestFresh.ts <= 30 * 60000).sort((x, y) => Date.parse(x.at) - Date.parse(y.at))[0];
+      if (apiEntry && apiEntry.replayArenaId !== newestFresh.arenaId) {
+        apiEntry.replayReconcile = WgAccuracy.reconcileReplay(newestFresh, apiEntry);
+        apiEntry.replayArenaId = newestFresh.arenaId || null;
+      }
+    }
+  } catch (e) { noteSwallowedError(e); /* сверка не роняет импорт */ }
   saveStore(); broadcast();
   return { ok: true, added, skipped, failed, failedNames, total: store.replayFeed.length };
 }
 function clearReplays() { store.replayFeed = []; saveStore(); broadcast(); return { ok: true }; }
+let replayViewCache = null; // ПСКАЛ6-230: economy/game не пересчитываются каждый broadcast
 function replayView() {
   const feed = Array.isArray(store.replayFeed) ? store.replayFeed : [];
+  const sig = feed.length + '|' + (feed[0] ? (feed[0].arenaId || feed[0].ts || '') : '') + '|' + (store.session && store.session.startedAt || '') + '|' + gameDayStr() + '|' + ((store.career && store.career.avgDamage) || 0) + '|' + (store.ocrEconomy || []).length + '|' + (store.topTanks || []).length;
+  if (replayViewCache && replayViewCache.feed === feed && replayViewCache.sig === sig) return replayViewCache.view;
   const economy = Pek228.economyModel({ replays: feed, journal: store.ocrEconomy || [], sessionStartedAt: store.session && store.session.startedAt ? Date.parse(store.session.startedAt) : null, today: gameDayStr(), gameDayFn: gameDayStr, snapshots: store.snapshots || [], career: store.career || null, weekFromDate: gameDayShift(gameDayStr(), -7) }); // ПЭК: сессия/день/танк/режим/фарм-рейт, баланс честно не выдумывается
   let game = null;
   if (GameFeatures) {
@@ -6669,8 +7265,10 @@ function replayView() {
         gameDayFn: (ms) => gameDayStr(ms), todayStr: gameDayStr() });
     } catch (e) { game = null; }
   }
-  return { feed: feed.slice(0, 50), total: feed.length, gunMarks: TankFilter229.gunMarksByTank(feed, 50), analytics: ReplayAnalytics229.analytics(feed, { career: store.career || null, typeByTank: Object.fromEntries((store.topTanks || []).map((x) => [x.tankId, x.type])) }), economy, maps: game && game.mapsModes ? game.mapsModes.maps : null, modes: game && game.mapsModes ? game.mapsModes.modes : null, platoon: game && game.platoon ? game.platoon : null,
+  const view = { feed: feed.slice(0, 50), total: feed.length, gunMarks: TankFilter229.gunMarksByTank(feed, 50), analytics: ReplayAnalytics229.analytics(feed, { career: store.career || null, typeByTank: Object.fromEntries((store.topTanks || []).map((x) => [x.tankId, x.type])) }), economy, maps: game && game.mapsModes ? game.mapsModes.maps : null, modes: game && game.mapsModes ? game.mapsModes.modes : null, platoon: game && game.platoon ? game.platoon : null,
     note: 'Карты, режимы, взвод и кредиты — только из импортированных реплеев .wotbreplay. Сервер их не отдаёт.' };
+  replayViewCache = { feed, sig, view };
+  return view;
 }
 // ---------- Бета-канал (п.178) и подпись latest.yml Ed25519 (п.288) ----------
 // Бета-канал: autoUpdater.channel = 'beta', и electron-updater 6.8.11
@@ -6789,6 +7387,42 @@ function postJson(url, obj, headers, timeoutMs) { // ПМ п.5: общий де�
 function aiTextValid(text, prompt) { const v = Pm228.validateAiLongText(text, prompt); if (!v.ok) console.log('[ai] разбор отклонён валидатором: ' + v.reasons.join('; ')); return v.ok; } // ПМ п.5
 let aiInFlight = false;
 let aiLastRequestAt = 0;
+// ПАИК230: срок из 429 шлюза (retryAfterSec) — клиент его уважает,
+// а не долбит шлюз на следующем событии.
+let aiGatewayRetryUntil = 0;
+function noteGatewayRetry(body) {
+  const sec = body && Number(body.retryAfterSec);
+  if (Number.isFinite(sec) && sec > 0) aiGatewayRetryUntil = Date.now() + sec * 1000;
+}
+// ПАИК230: имя танка в промпт — только как данные (санитайзер
+// advice-quality: инъекция через имя обрезается).
+function cleanTankNameForPrompt(v) {
+  return (WidgetAdvice.cleanTankName && WidgetAdvice.cleanTankName(v)) || null;
+}
+// ПАИК230: длинный разбор через AI-шлюз (failover, когда Pollinations
+// direct в cooldown/402/429): только user, промпт обрезан под лимит
+// content шлюза 4000, тип задачи задаёт серверный профиль шлюза.
+async function askGatewayLong(prompt, type) {
+  if (!aiNetworkEnabled()) return null;
+  if (Date.now() < aiGatewayRetryUntil) return null;
+  if (process.env.BLITZ_TEST_AI_URL && !process.env.BLITZ_TEST_AI_GATEWAY_URL) return null;
+  try {
+    const url = process.env.BLITZ_TEST_AI_GATEWAY_URL || AI_GATEWAY_URL;
+    let content = String(prompt || '');
+    if (content.length > 3900) content = content.slice(0, 3900).replace(/\s+\S*$/, '');
+    const r = await postJson(url, {
+      hwidHash: await aiInstallId(),
+      type: type || 'T4',
+      snapshotHash: Diagnostics.sha256Hex(content),
+      modelHint: 'quality',
+      messages: [{ role: 'user', content }],
+    }, { 'Content-Type': 'application/json' }, 30000);
+    const body = JSON.parse(r.body || '{}');
+    if (r.status === 429) { noteGatewayRetry(body); return null; }
+    if (r.status !== 200 || !body || !body.advice) return null;
+    return String(body.advice);
+  } catch (e) { noteSwallowedError(e); return null; }
+}
 // Full dossier for the AI (2.1.9): everything the model may cite —
 // career, session, session tanks, best/worst tank, 30/90/365 dynamics,
 // last battles, medals. The prompts demand that every conclusion and
@@ -6829,7 +7463,7 @@ function aiContextText(){
   parts.push('Сессия vs карьера: ' + sessionVsCareerText());
   const tr = trackingView;
   if (tr && tr.rows && tr.rows.length) {
-    const top = tr.rows.slice(0, 5).map((r) => (r.name || 'Танк') + ': ' + r.battles + ' боёв, винрейт ' + (r.winrate != null ? r.winrate.toFixed(1) + '%' : '—') + ', урон ' + (r.damage || 0)).join('; ');
+    const top = tr.rows.slice(0, 5).map((r) => (cleanTankNameForPrompt(r.name) || 'Танк') + ': ' + r.battles + ' боёв, винрейт ' + (r.winrate != null ? r.winrate.toFixed(1) + '%' : '—') + ', урон ' + (r.damage || 0)).join('; ');
     parts.push('Танки сессии: ' + top + '.');
   }
   const tt = store.topTanks || [];
@@ -6837,8 +7471,8 @@ function aiContextText(){
     const played = tt.filter((t) => (t.battles || 0) >= 5);
     const best = played.slice().sort((a, b) => (b.winrate || 0) - (a.winrate || 0))[0];
     const worst = played.slice().sort((a, b) => (a.winrate || 0) - (b.winrate || 0))[0];
-    if (best) parts.push('Лучший танк (от 5 боёв): ' + best.name + ' — винрейт ' + (best.winrate != null ? best.winrate.toFixed(1) + '%' : '—') + ', средний урон ' + (best.avgDamage || '—') + ', боёв ' + best.battles + '.');
-    if (worst && worst !== best) parts.push('Худший танк (от 5 боёв): ' + worst.name + ' — винрейт ' + (worst.winrate != null ? worst.winrate.toFixed(1) + '%' : '—') + ', средний урон ' + (worst.avgDamage || '—') + ', боёв ' + worst.battles + '.');
+    if (best) parts.push('Лучший танк (от 5 боёв): ' + (cleanTankNameForPrompt(best.name) || 'Танк') + ' — винрейт ' + (best.winrate != null ? best.winrate.toFixed(1) + '%' : '—') + ', средний урон ' + (best.avgDamage || '—') + ', боёв ' + best.battles + '.');
+    if (worst && worst !== best) parts.push('Худший танк (от 5 боёв): ' + (cleanTankNameForPrompt(worst.name) || 'Танк') + ' — винрейт ' + (worst.winrate != null ? worst.winrate.toFixed(1) + '%' : '—') + ', средний урон ' + (worst.avgDamage || '—') + ', боёв ' + worst.battles + '.');
   }
   const dyn = computeDynamics();
   if (dyn && dyn.periods) {
@@ -6875,7 +7509,7 @@ async function requestAiAnalysis(battleId, force) {
   if (!lb || (battleId && lb.id !== battleId)) return { ok: false, reason: 'no-battle', message: 'Нет боя для разбора.' };
   if (!force && store.aiAnalysis && store.aiAnalysis.battleId === lb.id) return { ok: true, cached: true };
   const settings = store.settings || {};
-  if (settings.aiEnabled === false) return { ok: false, reason: 'disabled', message: 'Внешний ИИ выключен в настройках — работает локальный разбор.' };
+  if (settings.aiEnabled !== true) return { ok: false, reason: 'disabled', message: 'Внешний ИИ выключен в настройках — работает локальный разбор.' };
   const providerKey = settings.aiProvider || 'pollinations';
   const provider = AI_PROVIDERS[providerKey] || AI_PROVIDERS.pollinations;
   const apiKey = (settings.aiKey || '').trim();
@@ -6883,14 +7517,19 @@ async function requestAiAnalysis(battleId, force) {
   // Pollinations free tier: 1 request per 45 s per IP.
   const c = store.career || {};
   const ses = sessionStats();
+  const effectiveApiKey = providerKey === 'pollinations' ? '' : apiKey; // ПАИК230: чужой ключ в Pollinations не шлём (402)
   const prompt = 'Ты — тренер по World of Tanks Blitz. Разбери последний бой и сессию игрока СТРОГО по цифрам ниже. Каждый вывод и каждый совет обязан опираться на конкретную цифру из данных и называть её. Запрещены общие фразы без цифр: «играйте аккуратнее», «старайтесь выживать», «тренируйтесь», «нужно играть лучше», «выводов нет». Если данных мало — скажи, каких именно цифр не хватает, и разбери то, что есть. Отвечай по-русски, простым текстом БЕЗ символов markdown (без **, без #, без звёздочек). Структура ответа: 1) Разбор последнего боя — 2-3 предложения с цифрами. 2) Сессия — что происходит сейчас, с цифрами. 3) Сильные стороны — с цифрами. 4) Слабые места — с цифрами. 5) Что делать в следующих 3-5 боях — 3 конкретных действия, каждое с цифрой-целью (например, «держать средний урон не ниже X»). 6) Сессия vs карьера — что сессия добавила к общей статистике: используй готовые цифры «Сессия vs карьера» из данных ниже, не считай сам; укажи, как изменились винрейт и средний урон карьеры. Не выдумывай карту, фраги и танк противника — их нет в данных. Данные. Последний бой: ' +
     'результат: ' + (lb.win === true ? 'победа' : lb.win === false ? 'поражение' : 'неизвестно') + ', ' +
     'боёв зафиксировано: ' + (lb.battles || 1) + ', урон за бой: ' + (lb.damage != null ? lb.damage : 'неизвестен') + ', ' +
-    'танк: ' + (lb.tank || 'неизвестен') + '. ' + aiContextText();
+    'танк: ' + (cleanTankNameForPrompt(lb.tank) || 'неизвестен') + '. ' + aiContextText();
+  const askGatewayFallback = async () => { const t = await askGatewayLong(prompt, 'T4'); const ct = t ? cleanAiText(t) : null; return ct && aiTextValid(ct, prompt) ? ct : null; }; // ПАИК230: failover длинного разбора на шлюз
   const model = (providerKey === 'openrouter' && (settings.aiModel || '').trim()) ? settings.aiModel.trim() : provider.model; const exact = aiExact.lookup('battle', providerKey, model, prompt, force); if (exact.text) { store.aiAnalysis = { battleId: lb.id, text: exact.text, provider: provider.label, at: new Date().toISOString() }; store.aiAnalysisError = null; saveStore(); broadcast(); return { ok: true, cached: true, exactCache: true }; }
   const now = Date.now();
   const lastAt = Math.max(aiLastRequestAt, store.aiLastAt ? new Date(store.aiLastAt).getTime() : 0);
-  if (providerKey === 'pollinations' && !apiKey && now - lastAt < 45000) {
+  if (providerKey === 'pollinations' && now - lastAt < 45000) {
+    aiInFlight = true;
+    try { const gwText = await askGatewayFallback(); if (gwText) { store.aiAnalysis = { battleId: lb.id, text: gwText, provider: 'Облачный ИИ (бесплатно, без ключа)', at: new Date().toISOString() }; store.aiAnalysisError = null; saveStore(); broadcast(); return { ok: true, viaGateway: true }; } }
+    finally { aiInFlight = false; }
     const wait = Math.ceil((45000 - (now - lastAt)) / 1000);
     return { ok: false, reason: 'cooldown', message: 'Бесплатный ИИ (Pollinations): подождите ' + wait + ' сек между запросами (лимит — 1 запрос в 45 сек). Локальный разбор уже показан.' };
   }
@@ -6898,7 +7537,7 @@ async function requestAiAnalysis(battleId, force) {
   try {
     const base = process.env.BLITZ_TEST_AI_URL || provider.base;
     const headers = {};
-    if (apiKey) headers.Authorization = 'Bearer ' + apiKey;
+    if (effectiveApiKey) headers.Authorization = 'Bearer ' + effectiveApiKey; // ПАИК230: в Pollinations Authorization не уходит
     if (providerKey === 'openrouter') headers['HTTP-Referer'] = 'https://blitz-stats.pages.dev';
     const r = await postJson(base, { model, messages: [{ role: 'system', content: 'Ты — тренер по World of Tanks Blitz. Отвечай по-русски, коротко и по делу. Без символов markdown (без **, без #, без звёздочек).' }, { role: 'user', content: prompt }], temperature: 0.7, max_tokens: 900 }, headers, 60000);
     aiLastRequestAt = Date.now(); store.aiLastAt = new Date().toISOString();
@@ -6912,6 +7551,7 @@ async function requestAiAnalysis(battleId, force) {
       text = String(r.body || '').trim();
     }
     if (r.status === 402) {
+      const gwText = await askGatewayFallback(); if (gwText) { store.aiAnalysis = { battleId: lb.id, text: gwText, provider: 'Облачный ИИ (бесплатно, без ключа)', at: new Date().toISOString() }; store.aiAnalysisError = null; saveStore(); broadcast(); return { ok: true, viaGateway: true }; }
       const msg = 'Бесплатный дневной лимит ИИ исчерпан (Pollinations: 100 разборов в день с одного IP) — попробуйте завтра или введите свой ключ DeepSeek/OpenRouter в настройках. Локальный разбор работает.';
       store.aiAnalysisError = { battleId: lb.id, message: msg, at: new Date().toISOString() }; trackAnalytics('ai_error', {});
       saveStore(); broadcast();
@@ -6924,6 +7564,7 @@ async function requestAiAnalysis(battleId, force) {
       return { ok: false, reason: 'bad-key', message: msg };
     }
     if (r.status === 429) {
+      const gwText = await askGatewayFallback(); if (gwText) { store.aiAnalysis = { battleId: lb.id, text: gwText, provider: 'Облачный ИИ (бесплатно, без ключа)', at: new Date().toISOString() }; store.aiAnalysisError = null; saveStore(); broadcast(); return { ok: true, viaGateway: true }; }
       const msg = 'ИИ временно ограничил запросы (429) — попробуйте ещё раз через минуту. Локальный разбор работает.';
       store.aiAnalysisError = { battleId: lb.id, message: msg, at: new Date().toISOString() }; trackAnalytics('ai_error', {});
       saveStore(); broadcast();
@@ -6951,18 +7592,24 @@ async function requestAiSessionAnalysis(force) {
   if (aiInFlight) return { ok: false, reason: 'busy', message: 'Разбор ИИ уже идёт — подождите.' };
   const ses = sessionStats();
   if (!ses.battles && !(store.career && store.career.regularBattles)) return { ok: false, reason: 'no-data', message: 'Нет данных для разбора сессии — сыграйте бой или выберите аккаунт.' };
-  if (!force && store.aiSessionAnalysis && store.aiSessionAnalysis.sessionStartedAt === (store.session && store.session.startedAt)) return { ok: true, cached: true };
+  const sessionSig = ((store.session && store.session.startedAt) || '') + ':' + (ses.battles || 0) + ':' + (ses.wins || 0) + ':' + (ses.damage || 0);
+  if (!force && store.aiSessionAnalysis && store.aiSessionAnalysis.sessionSig === sessionSig) return { ok: true, cached: true }; // ПАИК230: новые бои сессии — свежий разбор, не кэш по старту
   const settings = store.settings || {};
-  if (settings.aiEnabled === false) return { ok: false, reason: 'disabled', message: 'Внешний ИИ выключен в настройках — работает локальный разбор.' };
+  if (settings.aiEnabled !== true) return { ok: false, reason: 'disabled', message: 'Внешний ИИ выключен в настройках — работает локальный разбор.' };
   const providerKey = settings.aiProvider || 'pollinations';
   const provider = AI_PROVIDERS[providerKey] || AI_PROVIDERS.pollinations;
   const apiKey = (settings.aiKey || '').trim();
   if (provider.needsKey && !apiKey) return { ok: false, reason: 'no-key', message: 'Для ' + provider.label + ' нужен ваш ключ — введите его в настройках. Локальный разбор работает без ключа.' };
+  const effectiveApiKey = providerKey === 'pollinations' ? '' : apiKey;
   const prompt = 'Ты — тренер по World of Tanks Blitz. Разбери СЕССИЮ игрока СТРОГО по цифрам ниже. Каждый вывод и каждый совет обязан опираться на конкретную цифру из данных и называть её. Запрещены общие фразы без цифр: «играйте аккуратнее», «старайтесь выживать», «тренируйтесь», «нужно играть лучше», «выводов нет». Если данных мало — скажи, каких именно цифр не хватает, и разбери то, что есть. Отвечай по-русски, простым текстом БЕЗ символов markdown (без **, без #, без звёздочек). Структура ответа: 1) Сессия сейчас — 2-3 предложения с цифрами. 2) Сильные стороны сессии — с цифрами. 3) Слабые места сессии — с цифрами. 4) Какие танки тащат, а какие тянут вниз — с цифрами по танкам. 5) Что делать в следующих 3-5 боях — 3 конкретных действия, каждое с цифрой-целью. 6) Сессия vs карьера — что сессия добавила к общей статистике: используй готовые цифры «Сессия vs карьера» из данных ниже, не считай сам; укажи, как изменились винрейт и средний урон карьеры. Не выдумывай карту, фраги и танк противника — их нет в данных. Данные: ' + aiContextText();
-  const model = (providerKey === 'openrouter' && (settings.aiModel || '').trim()) ? settings.aiModel.trim() : provider.model; const exact = aiExact.lookup('session', providerKey, model, prompt, force); if (exact.text) { store.aiSessionAnalysis = { text: exact.text, provider: provider.label, at: new Date().toISOString(), sessionStartedAt: (store.session && store.session.startedAt) || null }; store.aiSessionError = null; saveStore(); broadcast(); return { ok: true, cached: true, exactCache: true }; }
+  const askGatewayFallback = async () => { const t = await askGatewayLong(prompt, 'T5'); const ct = t ? cleanAiText(t) : null; return ct && aiTextValid(ct, prompt) ? ct : null; };
+  const model = (providerKey === 'openrouter' && (settings.aiModel || '').trim()) ? settings.aiModel.trim() : provider.model; const exact = aiExact.lookup('session', providerKey, model, prompt, force); if (exact.text) { store.aiSessionAnalysis = { text: exact.text, provider: provider.label, at: new Date().toISOString(), sessionStartedAt: (store.session && store.session.startedAt) || null, sessionSig }; store.aiSessionError = null; saveStore(); broadcast(); return { ok: true, cached: true, exactCache: true }; }
   const now = Date.now();
   const lastAt = Math.max(aiLastRequestAt, store.aiLastAt ? new Date(store.aiLastAt).getTime() : 0);
-  if (providerKey === 'pollinations' && !apiKey && now - lastAt < 45000) {
+  if (providerKey === 'pollinations' && now - lastAt < 45000) {
+    aiInFlight = true;
+    try { const gwText = await askGatewayFallback(); if (gwText) { store.aiSessionAnalysis = { text: gwText, provider: 'Облачный ИИ (бесплатно, без ключа)', at: new Date().toISOString(), sessionStartedAt: (store.session && store.session.startedAt) || null, sessionSig }; store.aiSessionError = null; saveStore(); broadcast(); return { ok: true, viaGateway: true }; } }
+    finally { aiInFlight = false; }
     const wait = Math.ceil((45000 - (now - lastAt)) / 1000);
     return { ok: false, reason: 'cooldown', message: 'Бесплатный ИИ (Pollinations): подождите ' + wait + ' сек между запросами (лимит — 1 запрос в 45 сек).' };
   }
@@ -6970,7 +7617,7 @@ async function requestAiSessionAnalysis(force) {
   try {
     const base = process.env.BLITZ_TEST_AI_URL || provider.base;
     const headers = {};
-    if (apiKey) headers.Authorization = 'Bearer ' + apiKey;
+    if (effectiveApiKey) headers.Authorization = 'Bearer ' + effectiveApiKey; // ПАИК230: в Pollinations Authorization не уходит
     if (providerKey === 'openrouter') headers['HTTP-Referer'] = 'https://blitz-stats.pages.dev';
     const r = await postJson(base, { model, messages: [{ role: 'system', content: 'Ты — тренер по World of Tanks Blitz. Отвечай по-русски, коротко и по делу. Без символов markdown (без **, без #, без звёздочек). Каждый совет — с конкретной цифрой из данных.' }, { role: 'user', content: prompt }], temperature: 0.7, max_tokens: 900 }, headers, 60000);
     aiLastRequestAt = Date.now(); store.aiLastAt = new Date().toISOString();
@@ -6984,11 +7631,12 @@ async function requestAiSessionAnalysis(force) {
       text = String(r.body || '').trim();
     }
     const fail = (reason, msg) => { store.aiSessionError = { message: msg, at: new Date().toISOString() }; saveStore(); broadcast(); return { ok: false, reason, message: msg }; };
+    if (r.status === 402 || r.status === 429) { const gwText = await askGatewayFallback(); if (gwText) { store.aiSessionAnalysis = { text: gwText, provider: 'Облачный ИИ (бесплатно, без ключа)', at: new Date().toISOString(), sessionStartedAt: (store.session && store.session.startedAt) || null, sessionSig }; store.aiSessionError = null; saveStore(); broadcast(); return { ok: true, viaGateway: true }; } }
     if (r.status === 402) return fail('limit', 'Бесплатный дневной лимит ИИ исчерпан (Pollinations: 100 разборов в день с одного IP) — попробуйте завтра или введите свой ключ DeepSeek/OpenRouter в настройках.');
     if (r.status === 401 || r.status === 403) return fail('bad-key', 'Ключ ИИ отклонён провайдером (' + provider.label + ', HTTP ' + r.status + ') — проверьте ключ в настройках.');
     if (r.status === 429) return fail('rate-limit', 'ИИ временно ограничил запросы (429) — попробуйте ещё раз через минуту.');
     if (r.status < 200 || r.status >= 300 || !text) return fail('api-error', 'Внешний ИИ не ответил (HTTP ' + (r.status || '—') + ') — показан локальный разбор.');
-    const cleanText = cleanAiText(text); if (!aiTextValid(cleanText, prompt)) return fail('invalid-numbers', 'Внешний ИИ прислал цифры не из ваших данных — разбор отклонён, показан локальный.'); aiExact.store(exact.key, cleanText); store.aiSessionAnalysis = { text: cleanText, provider: provider.label, at: new Date().toISOString(), sessionStartedAt: (store.session && store.session.startedAt) || null };
+    const cleanText = cleanAiText(text); if (!aiTextValid(cleanText, prompt)) return fail('invalid-numbers', 'Внешний ИИ прислал цифры не из ваших данных — разбор отклонён, показан локальный.'); aiExact.store(exact.key, cleanText); store.aiSessionAnalysis = { text: cleanText, provider: provider.label, at: new Date().toISOString(), sessionStartedAt: (store.session && store.session.startedAt) || null, sessionSig };
     store.aiSessionError = null;
     saveStore(); broadcast();
     return { ok: true };
@@ -7009,19 +7657,24 @@ async function requestAiAccountAnalysis(force) {
   if (aiInFlight) return { ok: false, reason: 'busy', message: 'Разбор ИИ уже идёт — подождите.' };
   const c = store.career || {};
   if (!c.regularBattles) return { ok: false, reason: 'no-data', message: 'Нет данных для разбора аккаунта — выберите аккаунт и обновите статистику.' };
-  const sig = (c.regularBattles || 0) + ':' + (c.damageDealt || 0);
+  const sig = (store.account ? String(store.account.account_id || '') : '') + ':' + (c.regularBattles || 0) + ':' + (c.damageDealt || 0);
   if (!force && store.aiAccountAnalysis && store.aiAccountAnalysis.careerSig === sig) return { ok: true, cached: true };
   const settings = store.settings || {};
-  if (settings.aiEnabled === false) return { ok: false, reason: 'disabled', message: 'Внешний ИИ выключен в настройках — работает локальный разбор.' };
+  if (settings.aiEnabled !== true) return { ok: false, reason: 'disabled', message: 'Внешний ИИ выключен в настройках — работает локальный разбор.' };
   const providerKey = settings.aiProvider || 'pollinations';
   const provider = AI_PROVIDERS[providerKey] || AI_PROVIDERS.pollinations;
   const apiKey = (settings.aiKey || '').trim();
   if (provider.needsKey && !apiKey) return { ok: false, reason: 'no-key', message: 'Для ' + provider.label + ' нужен ваш ключ — введите его в настройках. Локальный разбор работает без ключа.' };
+  const effectiveApiKey = providerKey === 'pollinations' ? '' : apiKey;
   const prompt = 'Ты — тренер по World of Tanks Blitz. Разбери АККАУНТ игрока СТРОГО по цифрам ниже. Каждый вывод и каждый совет обязан опираться на конкретную цифру из данных и называть её. Запрещены общие фразы без цифр: «играйте аккуратнее», «старайтесь выживать», «тренируйтесь», «нужно играть лучше», «выводов нет». Если данных мало — скажи, каких именно цифр не хватает, и разбери то, что есть. Отвечай по-русски, простым текстом БЕЗ символов markdown (без звёздочек, без решёток, без жирного). Структура ответа: 1) Карьера в целом — 2-3 предложения с цифрами. 2) Сильные стороны — с цифрами. 3) Слабые места — с цифрами. 4) Какие танки тащат, а какие тянут вниз — с цифрами по танкам. 5) Динамика за 7/30/90 дней — с цифрами, если есть. 6) Что делать в следующих 10 боях — 3 конкретных действия, каждое с цифрой-целью. Не выдумывай карту, фраги за бой и танк противника — их нет в данных. Данные: ' + aiContextText();
+  const askGatewayFallback = async () => { const t = await askGatewayLong(prompt, 'T6'); const ct = t ? cleanAiText(t) : null; return ct && aiTextValid(ct, prompt) ? ct : null; };
   const model = (providerKey === 'openrouter' && (settings.aiModel || '').trim()) ? settings.aiModel.trim() : provider.model; const exact = aiExact.lookup('account', providerKey, model, prompt, force); if (exact.text) { store.aiAccountAnalysis = { text: exact.text, provider: provider.label, at: new Date().toISOString(), careerSig: sig }; store.aiAccountError = null; saveStore(); broadcast(); return { ok: true, cached: true, exactCache: true }; }
   const now = Date.now();
   const lastAt = Math.max(aiLastRequestAt, store.aiLastAt ? new Date(store.aiLastAt).getTime() : 0);
-  if (providerKey === 'pollinations' && !apiKey && now - lastAt < 45000) {
+  if (providerKey === 'pollinations' && now - lastAt < 45000) {
+    aiInFlight = true;
+    try { const gwText = await askGatewayFallback(); if (gwText) { store.aiAccountAnalysis = { text: gwText, provider: 'Облачный ИИ (бесплатно, без ключа)', at: new Date().toISOString(), careerSig: sig }; store.aiAccountError = null; saveStore(); broadcast(); return { ok: true, viaGateway: true }; } }
+    finally { aiInFlight = false; }
     const wait = Math.ceil((45000 - (now - lastAt)) / 1000);
     return { ok: false, reason: 'cooldown', message: 'Бесплатный ИИ (Pollinations): подождите ' + wait + ' сек между запросами (лимит — 1 запрос в 45 сек).' };
   }
@@ -7029,7 +7682,7 @@ async function requestAiAccountAnalysis(force) {
   try {
     const base = process.env.BLITZ_TEST_AI_URL || provider.base;
     const headers = {};
-    if (apiKey) headers.Authorization = 'Bearer ' + apiKey;
+    if (effectiveApiKey) headers.Authorization = 'Bearer ' + effectiveApiKey; // ПАИК230: в Pollinations Authorization не уходит
     if (providerKey === 'openrouter') headers['HTTP-Referer'] = 'https://blitz-stats.pages.dev';
     const r = await postJson(base, { model, messages: [{ role: 'system', content: 'Ты — тренер по World of Tanks Blitz. Отвечай по-русски, коротко и по делу. Без символов markdown (без звёздочек, без решёток). Каждый совет — с конкретной цифрой из данных.' }, { role: 'user', content: prompt }], temperature: 0.7, max_tokens: 1000 }, headers, 60000);
     aiLastRequestAt = Date.now(); store.aiLastAt = new Date().toISOString();
@@ -7043,6 +7696,7 @@ async function requestAiAccountAnalysis(force) {
       text = String(r.body || '').trim();
     }
     const fail = (reason, msg) => { store.aiAccountError = { message: msg, at: new Date().toISOString() }; saveStore(); broadcast(); return { ok: false, reason, message: msg }; };
+    if (r.status === 402 || r.status === 429) { const gwText = await askGatewayFallback(); if (gwText) { store.aiAccountAnalysis = { text: gwText, provider: 'Облачный ИИ (бесплатно, без ключа)', at: new Date().toISOString(), careerSig: sig }; store.aiAccountError = null; saveStore(); broadcast(); return { ok: true, viaGateway: true }; } }
     if (r.status === 402) return fail('limit', 'Бесплатный дневной лимит ИИ исчерпан (Pollinations: 100 разборов в день с одного IP) — попробуйте завтра или введите свой ключ DeepSeek/OpenRouter в настройках.');
     if (r.status === 401 || r.status === 403) return fail('bad-key', 'Ключ ИИ отклонён провайдером (' + provider.label + ', HTTP ' + r.status + ') — проверьте ключ в настройках.');
     if (r.status === 429) return fail('rate-limit', 'ИИ временно ограничил запросы (429) — попробуйте ещё раз через минуту.');
@@ -7058,13 +7712,29 @@ async function requestAiAccountAnalysis(force) {
     return { ok: false, reason: 'network', message: msg };
   } finally { aiInFlight = false; }
 }
+let aiAnalyzeQueue = null; // ПО-230: новейший бой, ждущий освобождения ИИ
+let aiAnalyzeRetryTimer = null;
 function maybeAiAnalyze(lastBattle) {
   // Auto-request once per fresh single battle, in the background. The
   // local analysis is already on screen; this only adds the external one.
   try {
     if (!lastBattle || !lastBattle.id) return;
     if (store.aiAnalysis && store.aiAnalysis.battleId === lastBattle.id) return;
-    if ((store.settings || {}).aiEnabled === false) return;
+    if ((store.settings || {}).aiEnabled !== true) return; // Y15: авто-ИИ только после opt-in
+    if (aiInFlight) {
+      // ПО-230: busy не теряет анализ нового боя — очередь из одного
+      // новейшего + retry, пока ИИ не освободится.
+      aiAnalyzeQueue = lastBattle;
+      if (!aiAnalyzeRetryTimer) {
+        aiAnalyzeRetryTimer = setTimeout(() => {
+          aiAnalyzeRetryTimer = null;
+          const queued = aiAnalyzeQueue; aiAnalyzeQueue = null;
+          if (queued) maybeAiAnalyze(queued);
+        }, 5000);
+        if (aiAnalyzeRetryTimer.unref) aiAnalyzeRetryTimer.unref();
+      }
+      return;
+    }
     requestAiAnalysis(lastBattle.id, false).catch((e) => { noteSwallowedError(e); });
   } catch (e) { noteSwallowedError(e); /* never break the refresh path */ }
 }
@@ -7082,6 +7752,13 @@ let widgetAdvice = null; // {text, source:'local'|'gateway', event, battleId, at
 let widgetAdviceLastBattleId = null;
 let widgetAdviceGatewayAt = 0;
 let widgetAdviceInFlight = false;
+let widgetAdvicePending = null; // newest battle queued while gateway in flight
+function widgetAdviceBinding() {
+  return {
+    accountId: store.account ? (store.account.account_id != null ? store.account.account_id : store.account.nickname || null) : null,
+    sessionStartedAt: store.session ? store.session.startedAt || null : null,
+  };
+}
 function widgetSessionResults() {
   return WidgetAdvice.sessionResults(
     store.sessionBattles, store.battleHistory,
@@ -7100,17 +7777,27 @@ function widgetAdviceForUi() {
   if (!widgetAdvice) return null;
   if (store.settings && store.settings.widgetAiAdvice === false) return null;
   if (Date.now() > widgetAdvice.expiresAt) return null;
+  // Совет привязан к бою/сессии/аккаунту, для которых посчитан: сброс
+  // сессии или смена аккаунта не показывают чужой совет до конца TTL.
+  const lastBattle = store.lastBattle || null;
+  if (!lastBattle || String(lastBattle.id) !== String(widgetAdvice.battleId)) return null;
+  const sessionStartedAt = store.session ? store.session.startedAt || null : null;
+  if ((widgetAdvice.sessionStartedAt || null) !== sessionStartedAt) return null;
+  const accountId = store.account
+    ? (store.account.account_id != null ? store.account.account_id : store.account.nickname || null)
+    : null;
+  if (String(widgetAdvice.accountId != null ? widgetAdvice.accountId : '') !== String(accountId != null ? accountId : '')) return null;
   return widgetAdvice;
 }
-async function maybeWidgetAdvice(lastBattle) {
+async function maybeWidgetAdvice(lastBattle, opts) {
+  const queuedRetry = !!(opts && opts.queued);
   try {
     if (!lastBattle || lastBattle.id == null) return;
-    if (lastBattle.id === widgetAdviceLastBattleId) return;
+    if (!queuedRetry && lastBattle.id === widgetAdviceLastBattleId) return;
     if (store.settings && store.settings.widgetAiAdvice === false) return;
     const results = widgetSessionResults();
     const ev = WidgetAdvice.adviceEvent({ lastBattle, results });
     if (!ev) return;
-    widgetAdviceLastBattleId = lastBattle.id;
     // Тильт-строка (п.7) уже говорит «сделай паузу» — совет по тому же
     // событию дублировал бы её второй строкой. Совет при тильте нужен
     // только когда предупреждение о тильте выключено, а совет включён.
@@ -7121,27 +7808,39 @@ async function maybeWidgetAdvice(lastBattle) {
     // совет после поражения не показываем, победы и рекорды можно.
     if (store.settings && store.settings.widgetTiltFree === true &&
         (ev.kind === 'tilt' || lastBattle.win !== true)) return;
+    // Подавление тильта id не потребляет: выключили предупреждение —
+    // тот же бой ещё может получить совет при повторном вызове.
+    widgetAdviceLastBattleId = lastBattle.id;
+    if (widgetAdvicePending && widgetAdvicePending.id !== lastBattle.id) widgetAdvicePending = null;
     const facts = adviceFactsFor(lastBattle, ev);
+    const binding = widgetAdviceBinding();
     widgetAdvice = {
       text: WidgetAdvice.localAdvice(facts), source: 'local', event: ev.kind,
-      battleId: lastBattle.id, at: Date.now(),
+      battleId: lastBattle.id, accountId: binding.accountId,
+      sessionStartedAt: binding.sessionStartedAt, at: Date.now(),
       expiresAt: Date.now() + WidgetAdvice.ADVICE_TTL_MS,
     };
     broadcast();
-    if (!aiNetworkEnabled()) return; // главный переключатель ИИ: сети нет const snapshotHash = Diagnostics.sha256Hex(JSON.stringify(facts)); const exactAdvice = aiExact.getRaw('widget-advice:' + snapshotHash); if (exactAdvice) { widgetAdvice = { text: exactAdvice, source: 'gateway', event: ev.kind, battleId: lastBattle.id, at: Date.now(), expiresAt: Date.now() + WidgetAdvice.ADVICE_TTL_MS }; broadcast(); return; } // 2.2.9: exact-кэш совета, попадание минует сеть и кулдаун
-    if (widgetAdviceInFlight) return;
-    if (Date.now() - widgetAdviceGatewayAt < WidgetAdvice.ADVICE_GATEWAY_COOLDOWN_MS) return;
+    if (!aiNetworkEnabled()) return; // главный переключатель ИИ: сети нет
+    const snapshotHash = Diagnostics.sha256Hex(JSON.stringify(facts));
+    const exactAdvice = aiExact.getRaw('widget-advice:' + snapshotHash);
+    if (exactAdvice) { widgetAdvice = { text: exactAdvice, source: 'gateway', event: ev.kind, battleId: lastBattle.id, accountId: binding.accountId, sessionStartedAt: binding.sessionStartedAt, at: Date.now(), expiresAt: Date.now() + WidgetAdvice.ADVICE_TTL_MS }; broadcast(); return; } // 2.2.9: exact-кэш совета, попадание минует сеть и кулдаун
+    if (widgetAdviceInFlight) { widgetAdvicePending = lastBattle; return; } // очередь: новейший бой не теряет апгрейд шлюза
+    if (Date.now() < aiGatewayRetryUntil) return; // ПАИК230: срок 429 шлюза
+    if (!queuedRetry && Date.now() - widgetAdviceGatewayAt < WidgetAdvice.ADVICE_GATEWAY_COOLDOWN_MS) return;
     widgetAdviceInFlight = true;
     widgetAdviceGatewayAt = Date.now();
     try {
       const url = process.env.BLITZ_TEST_AI_GATEWAY_URL || AI_GATEWAY_URL;
       const r = await postJson(url, {
-        hwidHash: await diagInstallId(),
+        hwidHash: await aiInstallId(),
+        type: 'T1',
         snapshotHash,
         modelHint: 'quality',
         messages: WidgetAdvice.advicePrompt(facts),
-      }, { 'Content-Type': 'application/json' }, 15000);
+      }, { 'Content-Type': 'application/json' }, 30000); // ПАИК230: не короче deadline шлюза 25 сек
       const body = JSON.parse(r.body || '{}');
+      if (r.status === 429) noteGatewayRetry(body);
       if (r.status !== 200 || !body || !body.advice) return; // локальный уже показан
       const checked = WidgetAdvice.validateAdvice(
         typeof body.advice === 'string' ? body.advice : '', facts, diagScrub);
@@ -7152,7 +7851,8 @@ async function maybeWidgetAdvice(lastBattle) {
       if (widgetAdvice && widgetAdvice.battleId === lastBattle.id) {
         widgetAdvice = {
           text: checked.text, source: 'gateway', event: ev.kind,
-          battleId: lastBattle.id, at: Date.now(),
+          battleId: lastBattle.id, accountId: binding.accountId,
+          sessionStartedAt: binding.sessionStartedAt, at: Date.now(),
           expiresAt: Date.now() + WidgetAdvice.ADVICE_TTL_MS,
         };
         broadcast();
@@ -7163,7 +7863,13 @@ async function maybeWidgetAdvice(lastBattle) {
         } catch (e) { noteSwallowedError(e); /* попап мог закрыться */ }
       }
     } catch (e) { noteSwallowedError(e); /* шлюз недоступен — локальный совет уже на плашке */ }
-    finally { widgetAdviceInFlight = false; }
+    finally {
+      widgetAdviceInFlight = false;
+      const pendingBattle = widgetAdvicePending;
+      widgetAdvicePending = null;
+      if (pendingBattle && pendingBattle.id !== lastBattle.id)
+        maybeWidgetAdvice(pendingBattle, { queued: true }).catch((e) => { noteSwallowedError(e); });
+    }
   } catch (e) { noteSwallowedError(e); /* совет никогда не роняет обновление статистики */ }
 }
 
@@ -7200,6 +7906,8 @@ async function maybeProlongateToken() {
     const expiresAt = Math.floor(Date.now() / 1000) + 14 * 24 * 3600;
     const body = await postForm('https://' + wotApiHost(a.region || 'eu') + '/wot/auth/prolongate/', { application_id: appId, access_token: a.access_token, expires_at: String(expiresAt) }, 10000);
     const d = JSON.parse(body);
+    // ПО-230: logout/смена аккаунта во время prolongate не воскрешаются.
+    if (!(store.wgAuth === a)) return;
     if (d.status === 'ok' && d.data && d.data.access_token) {
       store.wgAuth = { access_token: d.data.access_token, account_id: d.data.account_id || a.account_id, nickname: a.nickname, expires_at: d.data.expires_at || expiresAt, region: a.region };
       saveStore(); broadcast();
@@ -7248,11 +7956,16 @@ const WG_AUTH_APP_ID = '';
 function wgAuthAppId() { return (WG_AUTH_APP_ID || '').trim() || (store.settings.apiKey || '').trim() || null; }
 // Хост методов авторизации WG по региону (НЕ Blitz-хост api.wotblitz.*).
 function wotApiHost(region) { return region === 'na' ? 'api.worldoftanks.com' : region === 'asia' ? 'api.worldoftanks.asia' : 'api.worldoftanks.eu'; }
-let wgAuthServer = null, wgAuthWindow = null, wgAuthPort = 0;
-function wgAuthLoginUrl(region, redirectUri) {
+let wgAuthServer = null, wgAuthWindow = null, wgAuthPort = 0, wgAuthNonce = null;
+function wgAuthLoginUrl(region, redirectUri, nonce) {
   const appId = wgAuthAppId();
   const expiresAt = Math.floor(Date.now() / 1000) + 14 * 24 * 3600; // максимум по документации WG: 2 недели
-  return 'https://' + wotApiHost(region || 'eu') + '/wot/auth/login/?application_id=' + encodeURIComponent(appId) + '&redirect_uri=' + encodeURIComponent(redirectUri) + '&expires_at=' + expiresAt + '&display=popup';
+  // state=nonce в redirect_uri: callback без него — не наш вход
+  // (локальный процесс, угадавший порт, токен не подмешает).
+  const redirect = nonce
+    ? redirectUri + (redirectUri.includes('?') ? '&' : '?') + 'state=' + encodeURIComponent(nonce)
+    : redirectUri;
+  return 'https://' + wotApiHost(region || 'eu') + '/wot/auth/login/?application_id=' + encodeURIComponent(appId) + '&redirect_uri=' + encodeURIComponent(redirect) + '&expires_at=' + expiresAt + '&display=popup';
 }
 function stopWgAuthServer() {
   try { if (wgAuthServer) wgAuthServer.close(); } catch (e) { noteSwallowedError(e); /* already closed */ }
@@ -7274,33 +7987,38 @@ async function linkWgAccount(auth, region) {
     if (d.status !== 'ok' || !d.data || !d.data[acc.account_id]) return { ok: false, reason: 'api-error', message: 'API не вернул статистику этого аккаунта.' };
     const info = d.data[acc.account_id];
     acc.nickname = info.nickname || acc.nickname;
+    // ПО-230: топ готовится до мутаций; финальный gen-check — перед
+    // применением, wgAuth пишется только победителем гонки.
+    const careerNext = guardCareer(buildCareer(acc.account_id, info));
+    const topGen = ++topTanksGen;
+    const linkTop = await fetchTopTanks(acc, appId, topGen);
+    if (gen !== accountGen) return { ok: true, stale: true };
     // 2.2.8 (П4б): топ танков прошлого аккаунта не должен засевать
     // baseline достижений нового (tank-100/500/1000 по чужим танкам).
     if (!store.account || Number(store.account.account_id) !== acc.account_id) store.topTanks = [];
+    Ps228.archiveAccount(store, store.accountScopedOwnerId != null ? store.accountScopedOwnerId : (store.account ? store.account.account_id : null));
     Pm228.resetAccountScoped(store, acc.account_id); // ПМ п.2: чужая история/пол/mastery не переезжают
+    Ps228.restoreAccount(store, acc.account_id);
     store.account = acc;
     topTanksError = null; // новый аккаунт — старая ошибка топа прошлого аккаунта не показывается (ошибка новой загрузки — в topTanksLastError ниже)
     store.settings.region = acc.region;
     store.settings.nickname = acc.nickname;
     recordRecentNick(acc); // ПР п.1: недавние с ID и при входе через WG
-    store.career = guardCareer(buildCareer(acc.account_id, info));
+    store.career = careerNext;
     if (store.career.lastBattleTime) store.lastBattleTime = store.career.lastBattleTime;
     store.lastRefreshSkipped = false;
+    recordSnapshot(true); ensureDailyBase(true);
+    sessionGen += 1;
     store.session = { startedAt: new Date().toISOString(), gameDay: gameDayStr(), baseBattles: store.career.regularBattles, baseDamage: (store.career.damageDealt != null ? store.career.damageDealt : (store.career.avgDamage || 0) * store.career.regularBattles), baseWins: store.career.wins, ...sessionMetricBase(store.career), battles: 0, damage: 0, wins: 0 };
     store.sessionBattles = [];
     store.duo = null; duoView = null;
     store.wgAuth = { access_token: auth.access_token, account_id: acc.account_id, nickname: acc.nickname, expires_at: auth.expires_at || null, region: acc.region };
     store.lastFetchAt = new Date().toISOString(); lastApiFetch = Date.now();
-    // 2.2.6 RACE: топ привязан к поколению (см. selectAccount) — устаревший
-    // ответ прошлой загрузки не пишется в store.topTanks.
-    const topGen = ++topTanksGen;
-    const linkTop = await fetchTopTanks(acc, appId, topGen);
     if (topGen === topTanksGen) {
       store.topTanks = linkTop;
       // 2.2.6: ошибка загрузки топа — в topTanksError (см. selectAccount).
       if (topTanksLastError) topTanksError = topTanksLastError;
     }
-    if (gen !== accountGen) return { ok: true, stale: true }; // 2.2.6 RACE: пока грузили топ, выбрали другой аккаунт
     loadAchievements(false).catch((e) => { noteSwallowedError(e); });
     saveStore(); broadcast();
     return { ok: true, account: acc };
@@ -7316,12 +8034,25 @@ function handleWgAuthCallback(query) {
     const reason = (query && query.status === 'error') ? ('Wargaming отклонил вход' + (query.message ? ': ' + query.message : '. Попробуйте ещё раз.')) : 'Вход не завершён: Wargaming не вернул токен.';
     return Promise.resolve({ ok: false, reason: 'wg-error', message: reason });
   }
+  // Callback валидируется до linkWgAccount: регион из списка,
+  // account_id положительное целое, expires_at в окне токена WG,
+  // ник/токен ограниченной длины.
   const region = (query.region || store.settings.region || 'eu');
+  const accountIdNum = Number(query.account_id);
+  const expiresNum = query.expires_at ? Number(query.expires_at) : null;
+  const nowSec = Math.floor(Date.now() / 1000);
+  if (!['eu', 'na', 'asia', 'ru', 'com'].includes(region) ||
+      !Number.isSafeInteger(accountIdNum) || accountIdNum <= 0 ||
+      typeof query.access_token !== 'string' || query.access_token.length > 512 ||
+      (query.nickname != null && String(query.nickname).length > 64) ||
+      (expiresNum != null && (!Number.isFinite(expiresNum) || expiresNum < nowSec - 60 || expiresNum > nowSec + 15 * 24 * 3600))) {
+    return Promise.resolve({ ok: false, reason: 'bad-callback', message: 'Wargaming вернул некорректные данные входа. Попробуйте ещё раз.' });
+  }
   return linkWgAccount({ access_token: query.access_token, account_id: query.account_id, nickname: query.nickname || '', expires_at: query.expires_at ? Number(query.expires_at) : null }, region);
 }
 async function startWgLogin(region) {
   const appId = wgAuthAppId();
-  if (!appId) return { ok: false, reason: 'no-app-id', message: 'Для входа через Wargaming нужен application_id: введите свой ключ Wargaming API в настройках (он же — application_id), либо попросите разработчика вшить application_id приложения. Старый вход по ключу и поиску по нику работает как раньше.' };
+  if (!appId) return { ok: false, reason: 'no-app-id', message: 'Для входа через Wargaming нужен сохранённый ключ API: введите application_id в поле «Вариант 2» на этом же экране и нажмите «Сохранить ключ», затем повторите вход.' };
   if (wgAuthServer) return { ok: false, reason: 'already-running', message: 'Окно входа уже открыто — завершите вход в нём.' };
   const http = require('http');
   const reg = region || store.settings.region || 'eu';
@@ -7330,6 +8061,8 @@ async function startWgLogin(region) {
   // fake token; 'error' = WG error redirect; 'cancel' = a page that never
   // redirects, so the test can close the window (cancel path).
   const testMode = String(process.env.BLITZ_TEST_WG_AUTH || '');
+  const nonce = crypto.randomBytes(16).toString('hex');
+  wgAuthNonce = nonce;
   return new Promise((resolve) => {
     let settled = false;
     let timeoutId = null;
@@ -7338,6 +8071,7 @@ async function startWgLogin(region) {
       if (timeoutId) clearTimeout(timeoutId);
       try { if (wgAuthWindow && !wgAuthWindow.isDestroyed()) wgAuthWindow.close(); } catch (e) { noteSwallowedError(e); /* already closed */ }
       wgAuthWindow = null;
+      wgAuthNonce = null;
       setTimeout(stopWgAuthServer, 1500);
       resolve(r);
     };
@@ -7351,18 +8085,25 @@ async function startWgLogin(region) {
             return;
           }
           const cb = testMode === 'error'
-            ? 'http://127.0.0.1:' + wgAuthPort + '/?status=error&message=AUTH_CANCELLED&region=' + reg
-            : 'http://127.0.0.1:' + wgAuthPort + '/?status=ok&access_token=<redacted>&account_id=596244581&nickname=TestPlayer&expires_at=' + (Math.floor(Date.now() / 1000) + 3600) + '&region=' + reg;
+            ? 'http://127.0.0.1:' + wgAuthPort + '/?status=error&message=AUTH_CANCELLED&region=' + reg + '&state=' + nonce
+            : 'http://127.0.0.1:' + wgAuthPort + '/?status=ok&access_token=<redacted>&account_id=596244581&nickname=TestPlayer&expires_at=' + (Math.floor(Date.now() / 1000) + 3600) + '&region=' + reg + '&state=' + nonce;
           res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' });
           res.end('<html><body><h1>Mock WG login</h1><a id="login" href="' + cb + '">Login as TestPlayer</a><script>document.getElementById("login").click();</script></body></html>');
           return;
         }
         const q = Object.fromEntries(u.searchParams.entries());
+        if (!nonce || q.state !== nonce) {
+          // Чужой/подмешанный callback: отказ, но настоящий вход
+          // продолжается (не finish).
+          res.writeHead(400, { 'Content-Type': 'text/html; charset=utf-8' });
+          res.end('<html><body><h1>Некорректный ответ входа</h1></body></html>');
+          return;
+        }
         const r = await handleWgAuthCallback(q);
         res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' });
         res.end(r.ok
-          ? '<html><body><h1>Вход выполнен: ' + (store.account ? store.account.nickname : '') + '</h1><p>Можно закрыть это окно и вернуться в Blitz Stats.</p><script>window.close();</script></body></html>'
-          : '<html><body><h1>Не удалось войти</h1><p>' + (r.message || '') + '</p></body></html>');
+          ? '<html><body><h1>Вход выполнен: ' + escapeHtmlText(store.account ? store.account.nickname : '') + '</h1><p>Можно закрыть это окно и вернуться в Blitz Stats.</p><script>window.close();</script></body></html>'
+          : '<html><body><h1>Не удалось войти</h1><p>' + escapeHtmlText(r.message || '') + '</p></body></html>');
         finish(r);
       } catch (e) {
         try { res.writeHead(500); res.end('error'); } catch (e2) { noteSwallowedError(e2); /* ignore */ }
@@ -7374,7 +8115,7 @@ async function startWgLogin(region) {
       wgAuthServer = server;
       wgAuthPort = server.address().port;
       const redirectUri = 'http://127.0.0.1:' + wgAuthPort + '/';
-      const url = testMode ? redirectUri + 'mock-login' : wgAuthLoginUrl(reg, redirectUri);
+      const url = testMode ? redirectUri + 'mock-login' : wgAuthLoginUrl(reg, redirectUri, nonce);
       wgAuthWindow = new BrowserWindow({
         width: 900, height: 700, show: true, title: 'Вход через Wargaming',
         webPreferences: { nodeIntegration: false, contextIsolation: true, sandbox: true, spellcheck: false }
@@ -7401,6 +8142,12 @@ async function wgLogout() {
   } catch (e) { noteSwallowedError(e); /* logout is best-effort */ }
   store.wgAuth = null;
   store.account = null; store.career = null; store.topTanks = []; topTanksAttempted = false; topTanksError = null; store.achievements = null; store.tracking = null; trackingView = null; store.duo = null; duoView = null; vehiclesView = null;
+  // Y11: данные прежнего аккаунта не остаются следующему пользователю ПК.
+  store.session = null; store.sessionBattles = []; store.battleHistory = []; store.lastBattle = null;
+  store.snapshots = []; store.snapshotsByAccount = {}; store.tankSnapshots = {}; store.masterySnapshots = {};
+  store.watchlist = []; store.replayFeed = []; store.goals = []; store.dailyBase = null;
+  store.aiAnalysis = null; store.aiSessionAnalysis = null; store.aiAccountAnalysis = null;
+  store.settings.nickname = '';
   saveStore(); broadcast();
   return { ok: true };
 }
@@ -7416,7 +8163,7 @@ function wgAuthState() {
 const ACCOUNT_INFO_FIELDS = WgAccuracy.ACCOUNT_INFO_FIELDS_BASE; // 2.2.8 (П5 п.89): расширенный набор — WgAccuracy.accountInfoFields
 async function fetchPlayerCareer(accountId, nickname, region, key) {
   const acc = { account_id: Number(accountId), nickname: nickname || '', region: region || 'eu' };
-  if (!acc.account_id) return { ok: false, reason: 'bad-id', message: 'Неверный ID аккаунта.' };
+  if (!Number.isInteger(acc.account_id) || acc.account_id < 1) return { ok: false, reason: 'bad-id', message: 'Неверный ID аккаунта: нужно целое положительное число.' }; // ПТ-КОММУН230
   try {
     const body = await fetchJson(wgBase(acc.region) + '/wotb/account/info/?application_id=' + encodeURIComponent(key) + '&account_id=' + acc.account_id + '&extra=statistics.rating&fields=' + WgAccuracy.accountInfoFields({ reduced: !!store.wgFieldsReduced }), 12000);
     const d = JSON.parse(body);
@@ -7484,12 +8231,13 @@ function computeDuoView(partnerCareer) {
 async function startDuoSession(partnerId, partnerNick, region) {
   if (!store.account) return { ok: false, reason: 'no-account', message: 'Сначала выберите свой аккаунт — найдите себя по нику или клану.' };
   const k = requireApiKey(); if (!k.ok) return k;
+  const gen = accountGen; const account = store.account; const me = store.career || {};
   const r = await fetchPlayerCareer(partnerId, partnerNick, region || store.settings.region || 'eu', k.key);
+  if (gen !== accountGen || !store.account || store.account.account_id !== account.account_id) return { ok: true, stale: true };
   if (!r.ok) return r;
-  const me = store.career || {};
   store.duo = {
     startedAt: new Date().toISOString(),
-    accountId: store.account.account_id,
+    accountId: account.account_id,
     partner: { account_id: r.player.account_id, nickname: r.player.nickname, region: r.player.region },
     baseMe: trackingTotals(me), basePartner: trackingTotals(r.player.career)
   };
@@ -7500,19 +8248,22 @@ async function startDuoSession(partnerId, partnerNick, region) {
 }
 async function refreshDuo(force) {
   if (!store.duo) { duoView = null; return { ok: false, reason: 'no-duo' }; }
-  if (duoInFlight) return { ok: false, reason: 'already-fetching' };
+  if (duoInFlight) return { ok: false, reason: 'already-fetching', message: 'Обновление уже идёт — подождите секунду.' };
   const now = Date.now();
   if (!force && now - lastDuoFetch < Math.max(currentRefreshMs(), 30000)) return { ok: true, view: duoView }; // ПМ п.4
   if (!store.account || store.account.account_id !== (store.duo.accountId || store.account.account_id)) return { ok: false, reason: 'account-changed', message: 'Аккаунт сменился — начните парную сессию заново.' };
   const k = requireApiKey(); if (!k.ok) return k;
   duoInFlight = true;
+  const duoRef = store.duo; const duoStartedAt = duoRef.startedAt; const gen = accountGen;
   try {
-    const r = await fetchPlayerCareer(store.duo.partner.account_id, store.duo.partner.nickname, store.duo.partner.region, k.key);
+    const r = await fetchPlayerCareer(duoRef.partner.account_id, duoRef.partner.nickname, duoRef.partner.region, k.key);
+    // ПО-230: stop/reset/смена аккаунта во время fetch не воскресают.
+    if (!store.duo || store.duo !== duoRef || store.duo.startedAt !== duoStartedAt || gen !== accountGen) return { ok: true, stale: true, view: duoView };
     if (!r.ok) return { ok: false, reason: 'api-error', message: 'Не удалось обновить парную сессию: ' + (r.message || 'ошибка сети') };
     const nextDuo = computeDuoView(r.player.career);
     const duoChanged = JSON.stringify(nextDuo && [nextDuo.me, nextDuo.partner]) !== JSON.stringify(duoView && [duoView.me, duoView.partner]);
     duoView = nextDuo;
-    lastDuoFetch = now; if (duoChanged) { saveStore(); broadcast(); } // ПМ п.4
+    lastDuoFetch = Date.now(); if (duoChanged) { saveStore(); broadcast(); } // ПМ п.4
     return { ok: true, view: duoView };
   } finally { duoInFlight = false; }
 }
@@ -7606,6 +8357,7 @@ let updateDownloaded = false;
 let pendingInstall = false;
 let updateInstallInFlight = false; // синхронный guard от двойного «Обновить» до первого await
 let deltaInstallerPath = null; // 2.2.7 пакет 7: собранный дельтой установщик (pending в update-cache)
+let deltaInstallerVersion = null; // AE8: версия, для которой собран deltaInstallerPath
 // 2.1.13: SINGLE-LAUNCH GUARD. Why it exists (proven on real Windows,
 // OTA 2.1.11 -> 2.1.12): the update installed fine, but the installer
 // window opened TWICE. Root cause, in code: downloadAndInstallUpdate()
@@ -7696,16 +8448,29 @@ setTimeout(() => { adoptPendingInstallerCache().catch((e) => { noteSwallowedErro
 // OS notification — once per version, never again until a newer version
 // shows up. No modal, no forced restart, no sound.
 const { Notification } = require('electron');
+function flashTaskbar() {
+  // AB35: мигание панели задач + бейдж, когда окно не в фокусе.
+  try {
+    if (typeof app.setBadgeCount === 'function') app.setBadgeCount(1);
+    if (mainWin && !mainWin.isDestroyed() && !mainWin.isFocused()) {
+      mainWin.flashFrame(true);
+      mainWin.once('focus', () => { try { mainWin.flashFrame(false); if (typeof app.setBadgeCount === 'function') app.setBadgeCount(0); } catch (e) { noteSwallowedError(e); } });
+    }
+  } catch (e) { noteSwallowedError(e); /* бейдж — best effort */ }
+}
 function notifyUpdateAvailable(upd) {
   if (!upd || !upd.version) return;
   if (store.updateNotifiedVersion === upd.version) return; // already told once
-  store.updateNotifiedVersion = upd.version; saveStore();
   try {
-    osNotify({
+    // AB33: версия отмечается уведомлённой только после успешной отправки;
+    // нет поддержки Notification — следующая проверка повторит попытку.
+    const shown = osNotify({
       title: 'Blitz Stats — доступна новая версия ' + upd.version,
       body: 'Нажмите «Обновить и перезапустить» в приложении, когда будет удобно.',
+      icon: path.join(__dirname, 'assets', 'icon.png'),
       silent: true
     }, 'settings');
+    if (shown) { store.updateNotifiedVersion = upd.version; saveStore(); flashTaskbar(); }
   } catch (e) { noteSwallowedError(e); /* notifications are best-effort */ }
   if (process.env.BLITZ_TEST_AUTOUPDATE) console.log('[TEST] notifyUpdateAvailable version=', upd.version);
 }
@@ -7722,6 +8487,10 @@ function notifyAfterBattle(b) {
   // всплывающее окно включено — оно появляется поверх игры. Иначе —
   // дубль: после боя приходили и окно, и тост Windows.
   try { if (widgetWin && !widgetWin.isDestroyed() && widgetWin.isVisible()) return; } catch (e) { noteSwallowedError(e);}
+  // AB32: главное окно видимо и в фокусе — карточка боя уже перед глазами,
+  // OS-тост был бы дублем. Не в фокусе — мигаем панелью задач (AB35).
+  try { if (mainWin && !mainWin.isDestroyed() && mainWin.isVisible() && mainWin.isFocused()) return; } catch (e) { noteSwallowedError(e);}
+  flashTaskbar();
   // Пакет 4: попап включён (любой шаблон, кроме «выключено») — OS-тост
   // был бы дублем, а при фильтрующем шаблоне ещё и обходом фильтра:
   // пользователь выбрал «только при победе» — поражение не должно
@@ -7744,6 +8513,8 @@ function sendUpdateProgress(pct, detail) {
   // 2.2.7 пакет 7: detail — честные байты («1,2 МБ из 3,1 МБ»), а не
   // только проценты; без detail — прежний числовой формат.
   const payload = detail ? { percent: pct, detail } : pct;
+  // Прогресс загрузки OTA на панели задач Windows (-1 = убрать).
+  try { if (mainWin && !mainWin.isDestroyed()) mainWin.setProgressBar(typeof pct === 'number' && pct >= 0 && pct < 100 ? pct / 100 : -1); } catch (e) { noteSwallowedError(e); }
   if (mainWin && !mainWin.isDestroyed()) mainWin.webContents.send('update-progress', payload);
   if (widgetWin && !widgetWin.isDestroyed()) widgetWin.webContents.send('update-progress', payload);
 }
@@ -7873,11 +8644,21 @@ function setUpdateStep(step, detail) {
   // дополнительно зовут broadcast() явно, чтобы UI увидел шаг сразу.
 }
 async function checkForUpdates(manual) {
+  if (updateDownloading) return { ok: false, reason: 'downloading', message: 'Обновление уже скачивается — проверка подождёт.' }; // ПО-230
   if (updateCheckInFlight) return updateCheckInFlight;
   updateCheckInFlight = (async () => {
     try {
       // 2.2.6 (D-M1, п.283): автопроверка после неудачи — не раньше
       // чем через 15 мин (backoff). Ручная «проверить сейчас» — всегда.
+      if (!manual && store.updateRetryAfter && store.updateRetryAfter > Date.now()) {
+        // self-heal channel-retry-later: канал мёртв, авто-проверка позже.
+        updateCheckState = { state: 'failed', detail: 'Канал обновлений недоступен — следующая автоматическая проверка позже (или нажмите «Проверить обновления»).', checkedAt: new Date().toISOString() };
+        if (!updateCheckRetryTimer) {
+          const waitMs = Math.max(1000, store.updateRetryAfter - Date.now());
+          updateCheckRetryTimer = setTimeout(() => { updateCheckRetryTimer = null; checkForUpdates(false); }, waitMs);
+        }
+        return { ok: false, reason: 'channel-retry-later', message: 'Проверка обновлений отложена: канал недоступен.' };
+      }
       if (!manual && updateCheckFailedAt && Date.now() - updateCheckFailedAt < 15 * 60 * 1000) {
         // 2.2.6 (D-M1-fix, п.283): эта ветка тоже ставит зеркало
         // updateCheckState (раньше оно оставалось от прошлого терми-
@@ -8036,7 +8817,10 @@ async function checkForUpdates(manual) {
 function downloadedInstallerCandidates() {
   const list = [];
   // 2.2.7 пакет 7: установщик, собранный дельтой и сверенный по sha512.
-  if (deltaInstallerPath) list.push(deltaInstallerPath);
+  // AE8: только если он собран для актуальной версии обновления; чужой
+  // (прошлая версия после новой проверки) сбрасываем, а не ставим первым.
+  if (deltaInstallerPath && deltaInstallerVersion && store.updateAvailable && store.updateAvailable.version && deltaInstallerVersion !== store.updateAvailable.version) { deltaInstallerPath = null; deltaInstallerVersion = null; }
+  if (deltaInstallerPath && (!deltaInstallerVersion || !store.updateAvailable || !store.updateAvailable.version || deltaInstallerVersion === store.updateAvailable.version)) list.push(deltaInstallerPath);
   // TEST ONLY: BLITZ_TEST_INSTALLER_PATH points the resolver at a fake file.
   if (process.env.BLITZ_TEST_INSTALLER_PATH) list.push(process.env.BLITZ_TEST_INSTALLER_PATH);
   try { const p = autoUpdater.installerPath; if (p) list.push(p); } catch (e) { noteSwallowedError(e); /* helper not ready yet */ }
@@ -8334,7 +9118,9 @@ async function verifyChannelSignature() {
 // а со следующего работает дельта. Любой сбой дельты — честный лог и
 // откат на полную загрузку electron-updater в downloadAndInstallUpdate.
 function deltaCacheDir() { return path.join(app.getPath('userData'), 'update-cache'); }
-function deltaAllowHttp() { return !!process.env.BLITZ_TEST_FEED_URL; }
+function deltaAllowHttp() { // AE8b: http только для loopback тестового фида; '0'/'false'/чужой хост http не включают
+  try { const u = new URL(process.env.BLITZ_TEST_FEED_URL || ''); return u.protocol === 'http:' && (u.hostname === '127.0.0.1' || u.hostname === 'localhost' || u.hostname === '[::1]'); } catch (e) { return false; }
+}
 // Кэш для дельты: валидный локальный; если blockmap в кэше нет, но есть
 // установщик и его URL — blockmap докачивается из релиза старой версии
 // (installer URL + .blockmap) и кэш чинится на месте.
@@ -8362,6 +9148,7 @@ async function loadDeltaCache(upd) {
 // downloadBytes} или {ok:false, reason}; исключений наружу не бросает —
 // вызывающий откатывается на полную загрузку.
 async function tryDeltaDownload(upd, signed) {
+  deltaInstallerPath = null; deltaInstallerVersion = null; // AE8: прошлая дельта не переживает новую попытку/версию
   try {
     const url = (signed && signed.url) || upd.downloadUrl;
     const sha512 = (signed && signed.sha512) || upd.sha512;
@@ -8402,7 +9189,7 @@ async function tryDeltaDownload(upd, signed) {
       },
     });
     try { fs.renameSync(tmpDest, dest); } catch (e) { try { fs.unlinkSync(dest); } catch (e2) { noteSwallowedError(e2);} fs.renameSync(tmpDest, dest); }
-    deltaInstallerPath = dest;
+    deltaInstallerPath = dest; deltaInstallerVersion = upd.version;
     logUpdater('delta download OK: ' + result.downloadBytes + ' байт по сети (диапазонов ' + result.ranges + '), установщик собран и сверен по sha512: ' + dest);
     return { ok: true, installerPath: dest, blockMapBuffer: bm.buffer, downloadBytes: result.downloadBytes };
   } catch (e) {
@@ -8605,8 +9392,19 @@ function createMainWindow() {
   // его же ещё раз. Присваивание mainWin синхронно (ниже, без await
   // до него), поэтому повторный вызов в том же тике видит окно.
   if (mainWin && !mainWin.isDestroyed()) { logUpdater('createMainWindow: main window already exists, reusing'); return mainWin; }
+  // Геометрия: сохранённые mainWinBounds + clamp в workArea дисплея.
+  // 1120x780 при 1080p@150% (workArea h=672) и minHeight 600 при
+  // 1366x768@125% (h=574) уезжали за экран вместе с низом окна.
+  const savedBounds = store.mainWinBounds && typeof store.mainWinBounds === 'object' ? store.mainWinBounds : null;
+  let mainWa = null;
+  try { mainWa = (savedBounds && typeof savedBounds.x === 'number' ? screen.getDisplayMatching(savedBounds) : screen.getPrimaryDisplay()).workArea; } catch (e) { noteSwallowedError(e); }
+  const initW = mainWa ? Math.max(320, Math.min(savedBounds && savedBounds.width ? savedBounds.width : FULL_W, mainWa.width)) : FULL_W;
+  const initH = mainWa ? Math.max(320, Math.min(savedBounds && savedBounds.height ? savedBounds.height : FULL_H, mainWa.height)) : FULL_H;
+  const initX = mainWa ? Math.max(mainWa.x, Math.min(mainWa.x + Math.max(0, mainWa.width - initW), savedBounds && typeof savedBounds.x === 'number' ? savedBounds.x : mainWa.x + Math.round((mainWa.width - initW) / 2))) : undefined;
+  const initY = mainWa ? Math.max(mainWa.y, Math.min(mainWa.y + Math.max(0, mainWa.height - initH), savedBounds && typeof savedBounds.y === 'number' ? savedBounds.y : mainWa.y + Math.round((mainWa.height - initH) / 2))) : undefined;
   mainWin = new BrowserWindow({
-    width: FULL_W, height: FULL_H, minWidth: 900, minHeight: 600,
+    width: initW, height: initH, x: initX, y: initY,
+    minWidth: mainWa ? Math.min(900, mainWa.width) : 900, minHeight: mainWa ? Math.min(600, mainWa.height) : 600,
     frame: true, resizable: true, show: false, autoHideMenuBar: true, backgroundColor: '#0f141c', // тёмный фон до paint — без белой вспышки
     title: 'Blitz Stats', icon: path.join(__dirname, 'assets', 'icon.ico'),
     // Поток 3, п.115: sandbox: true — preload.js использует только
@@ -8615,6 +9413,27 @@ function createMainWindow() {
     webPreferences: { preload: path.join(__dirname, 'preload.js'), contextIsolation: true, nodeIntegration: false, sandbox: true, spellcheck: false }
   });
   anyWindowCreated = true; removeAppMenu(mainWin); // ПР п.3 + 2.2.6 (D-M1, Q02)
+  if (savedBounds && savedBounds.maximized) { try { mainWin.maximize(); } catch (e) { noteSwallowedError(e);} }
+  // Персистентность геометрии главного окна (normal bounds + maximized).
+  let boundsSaveTimer = null;
+  const persistMainWinBounds = () => {
+    if (boundsSaveTimer) clearTimeout(boundsSaveTimer);
+    boundsSaveTimer = setTimeout(() => {
+      boundsSaveTimer = null;
+      try {
+        if (!mainWin || mainWin.isDestroyed()) return;
+        const nb = mainWin.getNormalBounds();
+        store.mainWinBounds = { x: nb.x, y: nb.y, width: nb.width, height: nb.height, maximized: mainWin.isMaximized() };
+        saveStore();
+      } catch (e) { noteSwallowedError(e); /* геометрия — best effort */ }
+    }, 400);
+  };
+  mainWin.on('resize', persistMainWinBounds);
+  mainWin.on('move', persistMainWinBounds);
+  mainWin.on('maximize', persistMainWinBounds);
+  mainWin.on('unmaximize', persistMainWinBounds);
+  // Minimize-to-tray (opt-in настройка, по умолчанию выкл).
+  mainWin.on('minimize', () => { try { if (store.settings && store.settings.minimizeToTray === true && tray) mainWin.hide(); } catch (e) { noteSwallowedError(e);} });
   try { performance.mark('blitz-window-created'); } catch (e) { noteSwallowedError(e);} // 2.2.6 (D-M1, R-PERF-02): замер запуска
   // 2.2.6 (H1): честная ошибка вместо мёртвого скрытого окна — если
   // renderer/index.html не загрузился, ready-to-show не сработает, и
@@ -8791,8 +9610,11 @@ function widgetHeartbeatTick() {
   if (!widgetWin.isVisible()) return;
   const wc = widgetWin.webContents;
   if (!wc || wc.isDestroyed() || wc.isLoading()) return;
-  const now = Date.now();
-  if (now - widgetRecovery.createdAt < 20000) return;
+  // ПО-230: монотонные часы — скачок системного времени не даёт
+  // ложных промахов и не вешает pending ping навсегда.
+  const now = performance.now();
+  if (!widgetRecovery.createdAtMono) widgetRecovery.createdAtMono = now;
+  if (now - widgetRecovery.createdAtMono < 20000) return;
   if (widgetRecovery.pendingPingAt) {
     if (now - widgetRecovery.pendingPingAt <= 6000) return;
     widgetRecovery.pendingPingAt = 0;
@@ -8812,8 +9634,13 @@ function widgetHeartbeatTick() {
 function startWidgetHeartbeat() {
   if (widgetRecovery.heartbeatTimer) return;
   widgetRecovery.heartbeatTimer = setInterval(widgetHeartbeatTick, 5000);
+  if (widgetRecovery.heartbeatTimer.unref) widgetRecovery.heartbeatTimer.unref(); // ПО-230: не держит процесс
+}
+function stopWidgetHeartbeat() {
+  if (widgetRecovery.heartbeatTimer) { clearInterval(widgetRecovery.heartbeatTimer); widgetRecovery.heartbeatTimer = null; }
 }
 ipcMain.handle('widget-pong', (e, seq) => { // зарегистрирован до обёртки IPC — sender+payload проверяем здесь (п.54)
+  if (!widgetWin || widgetWin.isDestroyed() || !e || e.sender !== widgetWin.webContents) return false;
   const u = (e && e.senderFrame && e.senderFrame.url) || ''; if ((u && !u.startsWith('file://')) || !IpcValidate.validateIpcPayload('widget-pong', [seq]).ok) return false;
   if (seq === widgetRecovery.pendingPingSeq) {
     widgetRecovery.pendingPingAt = 0;
@@ -8916,6 +9743,26 @@ function ensureWidgetVisible(reason) {
   }
   return false;
 }
+function ensureAllWindowsVisible(reason) {
+  try { applyWidgetSettings(); } catch (e) { noteSwallowedError(e); }
+  ensureWidgetVisible(reason);
+  // Отключение монитора спасает не только виджет: главное окно, окно
+  // настроек виджета и тост тоже возвращаются в видимую область.
+  try {
+    const displays = screen.getAllDisplays();
+    const clampWin = (win) => {
+      if (!win || win.isDestroyed() || win.isMinimized() || win.isMaximized()) return;
+      const b = win.getBounds();
+      const wa = screen.getDisplayMatching(b).workArea;
+      const w = Math.min(b.width, wa.width), h = Math.min(b.height, wa.height);
+      const c = clampWidgetPosNearest({ x: b.x, y: b.y }, w, h, displays);
+      if (c && (c.x !== b.x || c.y !== b.y || w !== b.width || h !== b.height)) win.setBounds({ x: c.x, y: c.y, width: w, height: h });
+    };
+    clampWin(mainWin);
+    clampWin(widgetSettingsWin);
+    if (typeof toastWin !== 'undefined' && toastWin && !toastWin.isDestroyed()) { const p = toastPos(); toastWin.setPosition(p.x, p.y); }
+  } catch (e) { noteSwallowedError(e); /* спасение окон — best effort */ }
+}
 function registerWidgetDisplayListeners() {
   if (widgetDisplayListenersReady) return;
   widgetDisplayListenersReady = true;
@@ -8924,7 +9771,7 @@ function registerWidgetDisplayListeners() {
     if (t) clearTimeout(t);
     // пакет 2 (HiDPI): смена масштаба Windows/монитора меняет workArea в
     // DIP — переприменяем размер (кламп в workArea) и только потом позицию.
-    t = setTimeout(() => { t = null; try { applyWidgetSettings(); if (ensureWidgetVisible(reason)) broadcast(); } catch (e) { noteSwallowedError(e); /* ignore */ } }, 300);
+    t = setTimeout(() => { t = null; try { ensureAllWindowsVisible(reason); broadcast(); } catch (e) { noteSwallowedError(e); /* ignore */ } }, 300);
   };
   try {
     screen.on('display-added', kick('display-added'));
@@ -8961,7 +9808,7 @@ function createWidgetWindow() {
     // and visibleOnAllWorkspaces keeps it when switching desktops.
     // It never minimises with the main window — it is a separate window
     // and the main window's minimise handler only hides the main window.
-    alwaysOnTop: true, skipTaskbar: true, show: false, focusable: false, // 2.2.7 (п.152): виджет НЕ перехватывает фокус — игра не сворачивается и не теряет ввод (как у окна-тоста)
+    alwaysOnTop: true, skipTaskbar: true, show: false, // 2.2.7 (п.152): виджет НЕ перехватывает фокус — setFocusable(false) сразу после создания ниже; фокусируемым становится только на время открытого меню (ПZ6-230, стрелки/Escape)
     title: 'Blitz Stats — виджет', icon: path.join(__dirname, 'assets', 'icon.ico'),
     // Поток 3, п.115: sandbox: true (см. главное окно).
     // Пакет 6г: backgroundThrottling:false ТОЛЬКО виджету. Стрип обязан
@@ -8973,6 +9820,7 @@ function createWidgetWindow() {
     webPreferences: { preload: path.join(__dirname, 'preload.js'), contextIsolation: true, nodeIntegration: false, sandbox: true, spellcheck: false, backgroundThrottling: false }
   });
   anyWindowCreated = true; // 2.2.6 (D-M1, Q02): окно есть — диалог «не запустилось» больше не нужен
+  try { widgetWin.setFocusable(false); } catch (e) { noteSwallowedError(e); } // ПZ6-230: обычно фокус у игры, меню временно включает
   widgetWin.setAlwaysOnTop(true, 'screen-saver');
   // widget-v2 p.19: content protection for streamers (opt-in, off by default).
   try { widgetWin.setContentProtection(!!(store.settings && store.settings.widgetContentProtection)); } catch (e) { noteSwallowedError(e); /* old Electron */ }
@@ -8994,7 +9842,7 @@ function createWidgetWindow() {
   });
   widgetWin.loadFile(path.join(__dirname, 'renderer', 'index.html'), { query: { mode: 'widget' } });
   // 2.2.7 (пакет 1): сторожевой heartbeat, зависание окна, мониторы.
-  widgetRecovery.createdAt = Date.now();
+  widgetRecovery.createdAt = Date.now(); widgetRecovery.createdAtMono = performance.now(); widgetRecovery.pendingPingAt = 0; widgetRecovery.misses = 0;
   widgetRecovery.stableSince = 0;
   startWidgetHeartbeat();
   registerWidgetDisplayListeners();
@@ -9070,8 +9918,19 @@ function createWidgetWindow() {
 function createWidgetSettingsWindow() {
   if (widgetSettingsWin && !widgetSettingsWin.isDestroyed()) { try { widgetSettingsWin.focus(); } catch (e) { noteSwallowedError(e);} return widgetSettingsWin; }
   const { BrowserWindow } = require('electron');
+  // 640x700 при 1080p@150% (workArea h=672) не влезало в экран:
+  // размер/минимумы/позиция клампятся в workArea, parent — видимое
+  // главное окно (скрытый parent на Windows прячет и ребёнка).
+  let settingsWa = null;
+  try { settingsWa = (mainWin && !mainWin.isDestroyed() ? screen.getDisplayMatching(mainWin.getBounds()) : screen.getPrimaryDisplay()).workArea; } catch (e) { noteSwallowedError(e); }
+  const settingsW = settingsWa ? Math.min(640, settingsWa.width) : 640;
+  const settingsH = settingsWa ? Math.min(700, settingsWa.height) : 700;
   widgetSettingsWin = new BrowserWindow({
-    width: 640, height: 700, minWidth: 560, minHeight: 480,
+    width: settingsW, height: settingsH,
+    x: settingsWa ? settingsWa.x + Math.max(0, Math.round((settingsWa.width - settingsW) / 2)) : undefined,
+    y: settingsWa ? settingsWa.y + Math.max(0, Math.round((settingsWa.height - settingsH) / 2)) : undefined,
+    minWidth: settingsWa ? Math.min(560, settingsWa.width) : 560, minHeight: settingsWa ? Math.min(480, settingsWa.height) : 480,
+    parent: mainWin && !mainWin.isDestroyed() && mainWin.isVisible() ? mainWin : undefined,
     title: 'Настройки виджета — Blitz Stats',
     autoHideMenuBar: true, show: false,
     webPreferences: { preload: path.join(__dirname, 'preload.js'), contextIsolation: true, nodeIntegration: false, sandbox: true, spellcheck: false }, // пакет 5б: как остальные окна (preload sandbox-безопасен)
@@ -9121,11 +9980,12 @@ function createToastWindow() {
     width: TOAST_W, height: TOAST_H, minWidth: TOAST_W, minHeight: TOAST_H,
     x: pos.x, y: pos.y,
     frame: false, resizable: false, transparent: true, backgroundColor: '#00000000',
-    alwaysOnTop: true, skipTaskbar: true, show: false, focusable: false,
+    alwaysOnTop: true, skipTaskbar: true, show: false,
     title: 'Blitz Stats — бой окончен', icon: path.join(__dirname, 'assets', 'icon.ico'),
     // Поток 3, п.115: sandbox: true (см. главное окно).
     webPreferences: { preload: path.join(__dirname, 'preload.js'), contextIsolation: true, nodeIntegration: false, sandbox: true, spellcheck: false }
   });
+  try { toastWin.setFocusable(false); } catch (e) { noteSwallowedError(e); } // попап никогда не крадёт фокус у игры (ПZ6-230)
   toastWin.setAlwaysOnTop(true, 'screen-saver');
   try { toastWin.setVisibleOnAllWorkspaces(true, { visibleOnFullScreen: true }); } catch (e) { noteSwallowedError(e); /* old Electron */ }
   // 2.2.6 (H1): тост не загрузился — только запись в лог, без диалога:
@@ -9231,7 +10091,7 @@ async function enrichBattleToast(data) {
       loadAchievements(true).catch(() => null),
     ]);
     const upd = { battleId };
-    const byTime = tanks ? WgAccuracy.identifyBattleTankByTime(prevTanks, tanks) : null; const ident = (byTime && byTime.tankId) ? { tankId: byTime.tankId, masteryAfter: (tanks[byTime.tankId] && tanks[byTime.tankId].mastery) || 0, masteryGained: false, timeConfirmed: byTime.timeConfirmed } : (tanks && byTime && byTime.reason === 'no-baseline' ? PopupCard.identifyBattleTank(prevTanks, tanks) : null); // ПТОЧ: без подтверждения времени танк не утверждаем и fallback'ом не обходим
+    const byTime = tanks ? WgAccuracy.identifyBattleTankByTime(prevTanks, tanks) : null; const ident = (byTime && byTime.tankId) ? { tankId: byTime.tankId, masteryAfter: (tanks[byTime.tankId] && tanks[byTime.tankId].mastery != null) ? tanks[byTime.tankId].mastery : null, masteryGained: false, timeConfirmed: byTime.timeConfirmed } : (tanks && byTime && byTime.reason === 'no-baseline' ? PopupCard.identifyBattleTank(prevTanks, tanks) : null); // ПТОЧ: без подтверждения времени танк не утверждаем и fallback'ом не обходим
     if (ident) {
       const meta = popupTankMeta(ident.tankId, null);
       upd.tankId = ident.tankId;
@@ -9296,6 +10156,8 @@ function showBattleToast(data) {
     // 2.2.7: первое окно ещё грузится — IPC до регистрации слушателя терялся (попап «Загрузка…»).
     if (toastWin.webContents.isLoading()) { const tw = toastWin; tw.webContents.once('did-finish-load', () => { try { if (!tw.isDestroyed()) tw.webContents.send('battle-toast', data); } catch (e) { noteSwallowedError(e); /* ignore */ } }); }
     else toastWin.webContents.send('battle-toast', data);
+    // ПZ6-230: зеркало в главное окно — SR объявит результат, фокус у игры не крадётся.
+    try { if (mainWin && !mainWin.isDestroyed()) mainWin.webContents.send('battle-toast', data); } catch (e) { noteSwallowedError(e); }
     // Страховка: если рендерер окна почему-то не закрылся сам через 6 с,
     // скрываем окно из главного процесса через 8 с.
     if (toastSafetyTimer) clearTimeout(toastSafetyTimer);
@@ -9308,17 +10170,19 @@ function showBattleToast(data) {
   } catch (e) { /* toast must never break the refresh path */ return false; }
 }
 function setWidgetMode(on) {  widgetMode = !!on;
+  const opts = arguments[1] || {}; // {quiet:true} — возврат без кражи фокуса (выход из игры)
   if (!on) widgetAutoShown = false; // 2.2.7 (п.1): ручное скрытие сбрасывает флаг авто-показа.
   if (on) {
+    // Окно настроек виджета не остаётся focusable поверх игры.
+    if (widgetSettingsWin && !widgetSettingsWin.isDestroyed() && widgetSettingsWin.isVisible()) widgetSettingsWin.hide();
     if (!widgetWin || widgetWin.isDestroyed()) createWidgetWindow();
     else { ensureWidgetVisible('show'); widgetWin.setAlwaysOnTop(true, 'screen-saver'); widgetWin.showInactive(); } // 2.2.7 (п.152): без focus() — фокус остаётся у игры; пакет 1: ensureWidgetVisible — не показать за краем экрана
     if (mainWin && !mainWin.isDestroyed()) mainWin.hide();
   } else {
-    // Full version: ALWAYS restore a real framed window at full size.
     if (!mainWin || mainWin.isDestroyed()) createMainWindow();
     else {
-      mainWin.setSize(FULL_W, FULL_H);
-      mainWin.center();
+      // Геометрию пользователя не сбрасываем: размер/позиция/
+      // максимизация сохраняются (раньше всегда полный размер+центр).
       // 2.2.5: на Windows show() одного недостаточно, если окно было
       // свёрнуто/спрятано, пока сверху висела плашка виджета уровня
       // 'screen-saver': restore() снимает свёрнутое состояние, а
@@ -9326,9 +10190,14 @@ function setWidgetMode(on) {  widgetMode = !!on;
       // окно остаётся невидимым, хотя формально показано (падение
       // smoke-теста 2.2.4: dblclick по виджету, main.visible=false).
       try { if (mainWin.isMinimized()) mainWin.restore(); } catch (e) { noteSwallowedError(e); /* ignore */ }
-      mainWin.show();
-      try { mainWin.moveTop(); } catch (e) { noteSwallowedError(e); /* old Electron */ }
-      mainWin.focus(); mainWin.setAlwaysOnTop(false);
+      if (opts.quiet) {
+        mainWin.showInactive(); // без focus/moveTop: фокус не крадём
+      } else {
+        mainWin.show();
+        try { mainWin.moveTop(); } catch (e) { noteSwallowedError(e); /* old Electron */ }
+        mainWin.focus();
+      }
+      mainWin.setAlwaysOnTop(false);
     }
     if (widgetWin && !widgetWin.isDestroyed()) { saveWidgetPos(); widgetWin.hide(); }
   }
@@ -9422,6 +10291,9 @@ function flushDeferredAfterShow() {
 try { console.log('[BOOT] module evaluated, waiting for app ready'); } catch (e) { noteSwallowedError(e);}
 app.whenReady().then(() => {
   try { console.log('[BOOT] app ready'); } catch (e) { noteSwallowedError(e);}
+  // Persisted refreshRetryAt после рестарта: таймер восстанавливаем,
+  // UI не обещает попытку в прошлом.
+  try { restoreStatsRetryAfterRestart(); } catch (e) { noteSwallowedError(e); }
   try { performance.mark('blitz-ready'); } catch (e) { noteSwallowedError(e);} // 2.2.6 (D-M1, R-PERF-02): замер запуска
   // Права (п.289): deny-all. Приложению не нужны камера/микрофон/
   // геолокация/уведомления браузера (уведомления — main-процесс).
@@ -9448,15 +10320,25 @@ app.whenReady().then(() => {
     startLicenseValidation(); // ПР п.18: запуск + каждые 5 минут
   } catch (e) { noteSwallowedError(e); /* never block startup */ }
   deferAfterShow(() => startIntegrityChecks()); // пакет 6в + п.45: после показа окна
-  createTray();
   deferAfterShow(() => maybeLoadAverages()); // п.304 + п.45
   reconcileAutostart(); // пакет 6д: уважаем отключение в Windows, чиним только переезд пути
   removeAppMenu(null);
-  createMainWindow();
+  createMainWindow(); // главное окно раньше трея: сбой трея не блокирует старт
+  try { createTray(); } catch (e) { noteSwallowedError(e); /* трей — best effort */ }
+  registerWidgetDisplayListeners(); // мониторы: все окна и до первого открытия виджета
+  // Jump List панели задач (Windows): быстрые действия через deep-link.
+  try {
+    if (process.platform === 'win32' && app.setJumpList) app.setJumpList([
+      { type: 'tasks', items: [
+        { type: 'task', program: process.execPath, args: 'blitz-stats://tab/session', title: 'Сессия', description: 'Открыть сессию Blitz Stats', iconPath: process.execPath, iconIndex: 0 },
+        { type: 'task', program: process.execPath, args: 'blitz-stats://widget', title: 'Виджет', description: 'Показать виджет Blitz Stats', iconPath: process.execPath, iconIndex: 0 },
+      ] },
+    ]);
+  } catch (e) { noteSwallowedError(e); /* jump list — best effort */ }
   try { console.log('[BOOT] main window created'); } catch (e) { noteSwallowedError(e);}
   // ПА 2.2.8: краш-луп после обновления — честный экран вместо тишины:
   // что случилось и что приложение уже сделало само.
-  if (gpuSafeModeAuto && !isTestMode()) {
+  if (gpuSafeModeJustEnabled && !isTestMode()) {
     setTimeout(() => {
       try {
         const plan = Automation.safeModePlan({ autoSafeMode: true });
@@ -13434,7 +14316,7 @@ app.whenReady().then(() => {
         await new Promise((res2) => srv.listen(0, '127.0.0.1', res2));
         process.env.BLITZ_TEST_AI_URL = 'http://127.0.0.1:' + srv.address().port + '/openai';
         aiLastRequestAt = 0; store.aiLastAt = null; store.aiAccountAnalysis = null; store.aiSessionAnalysis = null; store.aiAccountError = null; store.aiSessionError = null;
-        await js(`window.blitz.saveSettings({ aiEnabled: true, aiProvider: 'pollinations', aiKey: '' });`);
+        await js('window.blitz.saveSettings(' + JSON.stringify({ aiEnabled: Boolean(1), aiProvider: 'pollinations', aiKey: '' }) + ');');
         const rAcc = await requestAiAccountAnalysis(true);
         const accTxt = (store.aiAccountAnalysis && store.aiAccountAnalysis.text) || '';
         const accOk = rAcc && rAcc.ok === true && accTxt.indexOf('Сильная сторона') >= 0 && accTxt.indexOf('*') < 0 && accTxt.indexOf('#') < 0 && store.aiAccountAnalysis.provider && store.aiAccountAnalysis.provider.indexOf('Pollinations') >= 0;
@@ -13455,7 +14337,7 @@ app.whenReady().then(() => {
         const rDis = await requestAiAccountAnalysis(true);
         const disOk = rDis && rDis.ok === false && rDis.reason === 'disabled' && hits === hitsBefore;
         console.log('[TEST] ai disabled=', JSON.stringify(rDis), 'hits=', JSON.stringify(hits), 'ok=', JSON.stringify(disOk));
-        await js(`window.blitz.saveSettings({ aiEnabled: true });`);
+        await js('window.blitz.saveSettings(' + JSON.stringify({ aiEnabled: Boolean(1) }) + ');');
         // 5) Локальные блоки на вкладке «Сессия» — заголовки и текст без *.
         await js(`document.getElementById('tabSession').click();`); await sleep(900);
         const blocks = await js(`JSON.stringify({ hasAcc: document.body.innerText.toLowerCase().includes('разбор аккаунта'), hasSes: document.body.innerText.toLowerCase().includes('разбор сессии'), hasStar: document.body.innerText.includes('**') })`);
@@ -14504,8 +15386,8 @@ app.whenReady().then(() => {
       try {
         await sleep(700);
         rec('defaults', {
-          aiEnabled: store.settings.aiEnabled !== false,
-          errorReporting: store.settings.errorReporting !== false,
+          aiEnabled: store.settings.aiEnabled === true,
+          errorReporting: store.settings.errorReporting === true,
           career: !!store.career,
           account: !!store.account,
         });
@@ -14599,7 +15481,7 @@ app.whenReady().then(() => {
         const byId = {};
         checks.forEach((c) => { byId[c.id] = c.status; });
         const v = {
-          defaults: res.defaults.aiEnabled === true && res.defaults.errorReporting === true && res.defaults.career === false,
+          defaults: res.defaults.aiEnabled === false && res.defaults.errorReporting === false && res.defaults.career === false, // Y07/Y15: свежий профиль — opt-in
           checks12: checks.length === 12 && !!byId.layout && !!byId.data && !!byId.anomalies,
           layoutPresent: byId.layout !== 'skip',
           dataOk: byId.data === 'ok',
@@ -14646,7 +15528,7 @@ app.whenReady().then(() => {
       };
       try {
         await sleep(700);
-        rec('defaults', { errorReporting: store.settings.errorReporting !== false, career: !!store.career });
+        rec('defaults', { errorReporting: store.settings.errorReporting === true, career: !!store.career });
         store.settings.errorReporting = false;
         store.lastSeenVersion = APP_VERSION;
         saveStore(); broadcast();
@@ -15234,7 +16116,7 @@ app.whenReady().then(() => {
     // последняя УСПЕШНАЯ проверка была больше 6 ч назад (или её не
     // было). Ручная «проверить сейчас» — всегда (checkForUpdates(true)).
     const last = store.lastUpdateCheckAt ? Date.parse(store.lastUpdateCheckAt) : 0;
-    if (last && Date.now() - last < 6 * 60 * 60 * 1000) { logUpdater('auto update check on launch skipped: last successful check ' + store.lastUpdateCheckAt); return; }
+    if (last && last <= Date.now() && Date.now() - last < 6 * 60 * 60 * 1000) // ПО-230: метка из будущего не блокирует проверку { logUpdater('auto update check on launch skipped: last successful check ' + store.lastUpdateCheckAt); return; }
     logUpdater('auto update check on launch'); checkForUpdates(false);
   }, 8000);
   const UPDATE_CHECK_MS = process.env.BLITZ_TEST_AUTOUPDATE_MS ? (parseInt(process.env.BLITZ_TEST_AUTOUPDATE_MS, 10) || 5000) : 6 * 60 * 60 * 1000;
@@ -15255,13 +16137,22 @@ app.whenReady().then(() => {
   // broadcast. refreshStats(false) сам соблюдёт троттлинг/паузу лимита.
   try {
     if (powerMonitor && powerMonitor.on) {
-      powerMonitor.on('suspend', () => { try { flushSaveStoreSync(); } catch (e) { noteSwallowedError(e);} });
-      powerMonitor.on('resume', () => {
+      powerMonitor.on('suspend', () => { try { widgetRecovery.pendingPingAt = 0; widgetRecovery.misses = 0; } catch (e) { noteSwallowedError(e);} try { flushSaveStoreSync(); } catch (e) { noteSwallowedError(e);} });
+      powerMonitor.on('lock-screen', () => { try { flushSaveStoreSync(); } catch (e) { noteSwallowedError(e);} });
+      powerMonitor.on('shutdown', () => { try { flushSaveStoreSync(); } catch (e) { noteSwallowedError(e);} });
+      powerMonitor.on('on-battery', () => { try { broadcast(); } catch (e) { noteSwallowedError(e);} });
+      powerMonitor.on('on-ac', () => { try { broadcast(); } catch (e) { noteSwallowedError(e);} });
+      powerMonitor.on('resume', onPowerWake);
+      powerMonitor.on('unlock-screen', onPowerWake);
+      function onPowerWake() {
         try { widgetRecovery.pendingPingAt = 0; widgetRecovery.misses = 0; } catch (e) { noteSwallowedError(e);}
+        try { ensureWidgetVisible('resume'); } catch (e) { noteSwallowedError(e);} // монитор могли отключить во сне
         try { scheduleAutoRefresh(); } catch (e) { noteSwallowedError(e);} // пакет 6г: после сна дедлайн — полный интервал от пробуждения, не просроченный досонный
-        try { refreshStats(false).catch((e) => { noteSwallowedError(e); }); } catch (e) { noteSwallowedError(e);}
+        // Wi-Fi после сна поднимается не мгновенно: refresh с задержкой,
+        // а не сразу в ещё мёртвую сеть.
+        setTimeout(() => { try { refreshStats(false).catch((e) => { noteSwallowedError(e); }); } catch (e) { noteSwallowedError(e);} }, 3000);
         try { broadcast(); } catch (e) { noteSwallowedError(e);}
-      });
+      }
     }
   } catch (e) { noteSwallowedError(e); /* powerMonitor недоступен — автообновление по таймеру остаётся */ }
   app.on('activate', () => { if (!mainWin && !widgetWin) createMainWindow(); });
@@ -15272,26 +16163,86 @@ app.whenReady().then(() => {
   try { flushSaveStoreSync(); } catch (e2) { noteSwallowedError(e2);}
   try { if (!anyWindowCreated && !isTestMode()) dialog.showErrorBox('Blitz Stats', 'Приложение не запустилось, подробности в error.log'); } catch (e2) { noteSwallowedError(e2);}
 });
-app.on('window-all-closed', () => { if (process.platform !== 'darwin') app.quit(); });
+app.on('window-all-closed', () => {
+  if (process.platform === 'darwin') return;
+  // Режим трея / скрытый автозапуск: процесс живёт в трее, окно
+  // пересоздаётся из трея или second-instance; выход — только явный.
+  // Без живого трея возвращаться некуда — выходим честно.
+  const trayMode = (store.settings && store.settings.closeBehavior === 'tray') || startHidden;
+  if (!quitting && trayMode && tray) return;
+  app.quit();
+});
 
 // ---------- Проверка отправителя IPC + валидация аргументов (п.116) ----------
-// Все окна грузят только локальные файлы (loadFile), поэтому легитимный
-// отправитель — всегда file://. Известный нелокальный отправитель —
-// отклоняется; неизвестный (senderFrame недоступен) — пропускается, чтобы
-// не сломать легитимные вызовы при смене API Electron.
+// AC1: авторизация по окну, а не только file://. Один preload стоит в
+// главном окне, виджете, настройках виджета и тосте, но каналы у них
+// разные: тост — только свои кнопки, виджет/настройки — виджетные и
+// читающие каналы, лицензия/обновления/аккаунт/экспорт — только
+// главное окно. Неизвестный отправитель отклоняется.
+const TOAST_CHANNELS = new Set([
+  'get-state', 'close-battle-toast', 'battle-toast-hover',
+  'open-tank-card', 'open-session-tab', 'log-renderer-error',
+]);
+const WIDGET_CHANNELS = new Set([
+  'get-state', 'refresh', 'set-mode', 'set-period', 'set-custom-period',
+  'set-recent-n', 'get-tank-profile', 'set-widget-view', 'set-muted',
+  'set-widget-mode', 'reset-widget-position', 'reset-widget-settings',
+  'reset-session', 'analytics-event', 'get-tank-directory',
+  'discord-status', 'hotkey-status', 'view-hotkey-status',
+  'copy-widget-stats', 'widget-layout', 'trial-status', 'trial-check',
+  'save-settings', 'get-session-tanks', 'reload-top-tanks',
+  'reload-achievements', 'mark-whats-new-seen', 'dismiss-whats-new',
+  'start-tracking', 'get-vehicles', 'widget-height', 'widget-width',
+  'widget-shape', 'widget-drag-start', 'widget-drag-end', 'widget-menu-focus',
+  'move-widget-next-display', 'toggle-widget-dock',
+  'open-widget-settings', 'widget-click-diag', 'close-widget-settings',
+  'open-tank-card', 'set-widget-display', 'snap-widget-to-grid',
+  'widget-pong', 'battle-toast-hover', 'close-battle-toast',
+  'open-session-tab', 'test-battle-popup', 'session-card-png',
+  'battle-card-png', 'log-renderer-error', 'request-ai-analysis',
+  'request-ai-session-analysis', 'request-ai-coach', 'compare-tanks',
+  'get-tournaments', 'get-vehicle-profile', 'search-players',
+  'search-clans', 'clan-members', 'compare-player', 'preview-player',
+  'duo-refresh', 'fetch-clan-stats', 'fetch-watchlist-stats',
+  'fetch-medals-full', 'load-averages', 'get-diagnostics',
+]);
+// AC8: каналы с boolean-ответом получают boolean и при отказе
+// валидатора/авторизации, а не truthy {ok:false}.
+const BOOLEAN_CHANNELS = new Set([
+  'set-mode', 'set-period', 'set-widget-view', 'set-muted',
+  'set-widget-mode', 'toggle-widget-dock', 'widget-drag-start', 'widget-menu-focus',
+  'widget-drag-end', 'battle-toast-hover', 'close-battle-toast',
+  'open-session-tab', 'widget-pong', 'set-recent-n', 'save-goal',
+  'delete-goal', 'mark-whats-new-seen', 'dismiss-whats-new',
+]);
+function senderWindowKind(e) {
+  try {
+    if (!e || !e.sender) return null;
+    if (mainWin && !mainWin.isDestroyed() && e.sender === mainWin.webContents) return 'main';
+    if (widgetWin && !widgetWin.isDestroyed() && e.sender === widgetWin.webContents) return 'widget';
+    if (widgetSettingsWin && !widgetSettingsWin.isDestroyed() && e.sender === widgetSettingsWin.webContents) return 'widget-settings';
+    if (toastWin && !toastWin.isDestroyed() && e.sender === toastWin.webContents) return 'toast';
+  } catch (err) { noteSwallowedError(err); }
+  return null;
+}
+function channelAllowedForWindow(channel, kind) {
+  if (kind === 'main') return true;
+  if (kind === 'toast') return TOAST_CHANNELS.has(channel);
+  if (kind === 'widget' || kind === 'widget-settings') return WIDGET_CHANNELS.has(channel);
+  return false;
+}
 const __origIpcHandle = ipcMain.handle.bind(ipcMain);
 ipcMain.handle = (channel, listener) => __origIpcHandle(channel, async (e, ...args) => {
-  try {
-    const u = (e && e.senderFrame && e.senderFrame.url) || (e && e.sender && typeof e.sender.getURL === 'function' ? e.sender.getURL() : '') || '';
-    if (u && !u.startsWith('file://')) {
-      try { logAppError('ERROR', 'IPC отклонён: ' + channel + ' от ' + u.slice(0, 160)); } catch (e2) { noteSwallowedError(e2);}
-      throw new Error('IPC отклонён: недоверенный отправитель');
-    }
-  } catch (err) {
-    if (err && /недоверенный отправитель/.test(String(err && err.message))) throw err;
-    /* проверка недоступна — пропускаем, как раньше */
+  const u = (e && e.senderFrame && e.senderFrame.url) ||
+    (e && e.sender && typeof e.sender.getURL === 'function' ? e.sender.getURL() : '') || '';
+  const kind = senderWindowKind(e);
+  if ((u && !u.startsWith('file://')) || !channelAllowedForWindow(channel, kind)) {
+    try { logAppError('ERROR', 'IPC отклонён: ' + channel + ' от окна ' + (kind || 'unknown') + ' ' + u.slice(0, 120)); } catch (e2) { noteSwallowedError(e2);}
+    if (BOOLEAN_CHANNELS.has(channel)) return false;
+    return { ok: false, reason: 'forbidden-window', message: 'Канал недоступен из этого окна.' };
   }
   const verdict = IpcValidate.validateIpcPayload(channel, args); // п.54: payload по реестру
+  if (!verdict.ok && BOOLEAN_CHANNELS.has(channel)) return false;
   if (!verdict.ok) { try { logAppError('ERROR', 'IPC отклонён: ' + verdict.message); } catch (e2) { noteSwallowedError(e2);} return { ok: false, reason: verdict.reason, message: verdict.message }; }
   return listener(e, ...args);
 });
@@ -15311,11 +16262,25 @@ ipcMain.handle('repair-integrity', async () => repairIntegrity());
 ipcMain.handle('apply-staged-repair', async () => applyStagedRepairAndRestart());
 // 2.2.6: IPC идей — Discord, OCR-скаут, сравнение танков, триал, хоткеи.
 ipcMain.handle('discord-status', () => { const st = discordPresence.status(); return Object.assign({}, st, { setup: DiscordRPC.DISCORD_SETUP }); });
-ipcMain.handle('scout-battle', async (e, imagePath) => scoutBattle(imagePath));
+// AC2: scout-battle принимает только путь, который сам main только что
+// отдал из файлового пикера (provenance), а не произвольный путь из IPC.
+const pickedScoutPaths = new Map();
+ipcMain.handle('scout-battle', async (e, imagePath) => {
+  const pickedAt = typeof imagePath === 'string' ? pickedScoutPaths.get(imagePath) : null;
+  if (!pickedAt || Date.now() - pickedAt > 10 * 60 * 1000) {
+    return { ok: false, reason: 'not-picked', message: 'Выбери скриншот через кнопку выбора файла.' };
+  }
+  return scoutBattle(imagePath);
+});
 ipcMain.handle('scout-pick-image', async () => {
   try {
-    const r = await dialog.showOpenDialog(mainWin, { properties: ['openFile'], filters: [{ name: 'Скриншоты', extensions: ['png', 'jpg', 'jpeg', 'webp'] }] });
-    return (r && !r.canceled && r.filePaths && r.filePaths[0]) ? r.filePaths[0] : null;
+    const r = await guardedDialog(() => dialog.showOpenDialog(mainWin, { properties: ['openFile'], filters: [{ name: 'Скриншоты', extensions: ['png', 'jpg', 'jpeg', 'webp'] }] }));
+    const picked = (r && !r.canceled && r.filePaths && r.filePaths[0]) ? r.filePaths[0] : null;
+    if (picked) {
+      pickedScoutPaths.set(picked, Date.now());
+      while (pickedScoutPaths.size > 8) pickedScoutPaths.delete(pickedScoutPaths.keys().next().value);
+    }
+    return picked;
   } catch (e) { return null; }
 });
 // 2.2.7: класс танка для сравнения — из assets/offline/data/tanks.json
@@ -15411,14 +16376,22 @@ ipcMain.handle('copy-widget-stats', async () => {
 });
 ipcMain.handle('trial-status', () => trialClientStatus());
 ipcMain.handle('trial-check', async () => {
-  if (!hwidLicense.isTrialServerConfigured(TrialClient)) return { ok: false, reason: 'trial-server-not-configured', message: 'Сервер пробного периода пока не настроен — работает локальный пробный период (3 дня с первого запуска).', status: trialClientStatus() };
+  if (!hwidLicense.isTrialServerConfigured(TrialClient)) return { ok: false, reason: 'trial-server-not-configured', message: 'Сервер пробного периода недоступен. Начните пробный период на вкладке «Лицензия» — он включится локально на 3 дня с момента старта.', status: trialClientStatus() };
   try { const r = await TrialClient.checkTrial(trialDeps()); broadcast(); return Object.assign({ ok: true }, r); }
   catch (e) { return { ok: false, reason: 'check-failed', message: String(e && e.message || e), status: trialClientStatus() }; }
 });
 ipcMain.handle('trial-start', async (e, email) => {
-  if (!hwidLicense.isTrialServerConfigured(TrialClient)) return { ok: false, reason: 'trial-server-not-configured', message: 'Сервер пробного периода пока не настроен — работает локальный пробный период (3 дня с первого запуска).', status: trialClientStatus() };
   const em = String(email || '').trim();
-  if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(em)) return { ok: false, reason: 'bad-email', message: 'Проверьте адрес почты.' };
+  if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(em)) return { ok: false, reason: 'bad-email', message: 'Проверьте адрес почты — она нужна для пробного периода.' };
+  if (!hwidLicense.isTrialServerConfigured(TrialClient)) {
+    // ПТ-СТАРТ230: сервер не настроен — честно включаем локальный триал:
+    // флаг + часы с момента явного старта (не с установки). Повторный
+    // старт уже идущего/истёкшего локального триала срок не продлевает.
+    if (store.trialLocalFallback !== true) { store.trialLocalFallback = true; store.trialStartedAt = new Date().toISOString(); }
+    saveStore(); broadcast();
+    const lic = licenseState();
+    return { ok: lic.trialProAllowed === true, reason: lic.trialProAllowed ? 'local-trial-started' : 'local-trial-expired', message: lic.trialProAllowed ? 'Пробный период включён локально: 3 дня полного доступа с этого момента.' : 'Локальный пробный период уже закончился. Активируйте приложение ключом.', status: trialClientStatus(), license: lic };
+  }
   try { const r = await TrialClient.startTrial(em, trialDeps()); broadcast(); return Object.assign({ ok: true }, r); }
   catch (e) { return { ok: false, reason: 'start-failed', message: String(e && e.message || e), status: trialClientStatus() }; }
 });
@@ -15480,6 +16453,14 @@ ipcMain.handle('widget-layout', (e, payload) => widgetLayoutAction(payload)); //
 ipcMain.handle('reset-widget-position', () => { const p = defaultWidgetPos(); store.widgetPos = p; widgetDisplacedFromDisplay = ''; try { rememberWidgetPosForDisplay(screen.getPrimaryDisplay().id, p); } catch (e) { noteSwallowedError(e); /* ignore */ } saveStore(); if (widgetWin && !widgetWin.isDestroyed()) { try { widgetWin.setPosition(p.x, p.y); } catch (e) { noteSwallowedError(e); /* ignore */ } } broadcast(); return { ok: true, x: p.x, y: p.y }; }); ipcMain.handle('reset-widget-settings', () => { const r = Pd228.resetWidgetSettings(store); store = r.store; normalizeWidgetSettings(); clearWidgetAutoView(); const p = defaultWidgetPos(); store.widgetPos = p; widgetDisplacedFromDisplay = ''; try { rememberWidgetPosForDisplay(screen.getPrimaryDisplay().id, p); } catch (e) { console.log('[pd228] reset pos: ' + (e && e.message)); } if (widgetWin && !widgetWin.isDestroyed()) { try { widgetWin.setPosition(p.x, p.y); } catch (e) { console.log('[pd228] reset move: ' + (e && e.message)); } } applyWidgetSettings(); applyWidgetHotkey(); saveStore(); broadcast(); return { ok: true, resetKeys: r.resetKeys }; }); // ПД: только виджет к дефолтам свежего store; аккаунт/сессия/лицензия/ключ не тронуты
 // widget-v2 IPC: drag-grip (p.16), view cycle + next display (p.12/15),
 // edge-dock (p.19), explicit display choice (p.15), grid snap (p.15).
+ipcMain.handle('widget-menu-focus', (e, on) => { // ПZ6-230: меню виджета с клавиатуры
+  try {
+    if (!widgetWin || widgetWin.isDestroyed() || e.sender !== widgetWin.webContents) return false;
+    widgetWin.setFocusable(!!on);
+    if (on) widgetWin.focus();
+    return true;
+  } catch (err) { noteSwallowedError(err); return false; }
+});
 ipcMain.handle('widget-drag-start', () => { try { if (widgetWin && !widgetWin.isDestroyed()) widgetWin.setIgnoreMouseEvents(false); } catch (e) { noteSwallowedError(e); /* click-through not enabled */ } return true; });
 ipcMain.handle('widget-drag-end', () => { try { if (widgetWin && !widgetWin.isDestroyed() && store.settings && store.settings.widgetClickThrough) widgetWin.setIgnoreMouseEvents(true, { forward: true }); } catch (e) { noteSwallowedError(e); /* ignore */ } return true; });
 ipcMain.handle('move-widget-next-display', () => moveWidgetToNextDisplay());
@@ -15526,6 +16507,7 @@ ipcMain.handle('open-tank-card', (e, tankId) => { try { if (widgetMode) setWidge
 // API недоступно и отслеживание не перезапустилось — старое отслеживание
 // остаётся как есть, а в сообщении честно сказано, что танки не сброшены.
 ipcMain.handle('reset-session', async () => {
+  sessionGen += 1; // ПО-230: in-flight refreshStats не допишет pre-reset бой
   const c = store.career || {};
   store.session = { startedAt: new Date().toISOString(), gameDay: gameDayStr(), baseBattles: c.regularBattles || 0, baseDamage: (c.damageDealt != null ? c.damageDealt : (c.avgDamage || 0) * (c.regularBattles || 0)), baseWins: c.wins || 0, ...sessionMetricBase(c), battles: 0, damage: 0, wins: 0 };
   store.sessionBattles = []; store.battleHistory = []; store.lastBattle = null;
@@ -15545,7 +16527,7 @@ ipcMain.handle('deactivate-license', () => deactivateLicense());
 // честный отказ до деплоя Worker.
 ipcMain.handle('export-license', async () => {
   if (!serverLicense.USE_SERVER_LICENSE || !serverLicenseToken) return { ok: false, reason: 'server_license_disabled', message: 'Сервер лицензий пока не настроен — экспорт станет доступен после подключения сервера.' };
-  const r = await dialog.showSaveDialog({ defaultPath: 'blitz-stats-license.blitz-license', filters: [{ name: 'Blitz Stats license', extensions: ['blitz-license'] }] });
+  const r = await guardedDialog(() => dialog.showSaveDialog({ defaultPath: 'blitz-stats-license.blitz-license', filters: [{ name: 'Blitz Stats license', extensions: ['blitz-license'] }] }));
   if (r.canceled || !r.filePath) return { ok: false, reason: 'cancelled' };
   const v = serverLicense.verifyOfflineToken(serverLicenseToken, serverLicense.PUBLIC_KEY_JWK);
   const out = serverLicense.exportLicenseFile(serverLicenseDeps(), r.filePath, v.valid ? v.payload.keyId : null, serverLicenseToken);
@@ -15553,12 +16535,13 @@ ipcMain.handle('export-license', async () => {
 });
 ipcMain.handle('import-license', async () => {
   if (!serverLicense.USE_SERVER_LICENSE) return { ok: false, reason: 'server_license_disabled', message: 'Сервер лицензий пока не настроен — импорт станет доступен после подключения сервера.' };
-  const r = await dialog.showOpenDialog({ properties: ['openFile'], filters: [{ name: 'Blitz Stats license', extensions: ['blitz-license'] }] });
+  const r = await guardedDialog(() => dialog.showOpenDialog({ properties: ['openFile'], filters: [{ name: 'Blitz Stats license', extensions: ['blitz-license'] }] }));
   if (r.canceled || !r.filePaths || !r.filePaths[0]) return { ok: false, reason: 'cancelled' };
   try {
     const fp = await getServerFingerprint();
     const out = serverLicense.importLicenseFile({ ...serverLicenseDeps(), fingerprint: fp }, r.filePaths[0]);
     if (out.ok) {
+      licenseGen += 1; // ПО-230: импорт — новое поколение активации
       store.license = { key: '', status: 'active', serverVerified: true, serverImported: true, activatedAt: new Date().toISOString(), onlineChecked: true, revokedCheck: 'ok', expiresAt: (out.keyExpiresAt !== undefined && out.keyExpiresAt !== null) ? out.keyExpiresAt : null };
       store.activationMsg = { text: 'Лицензия восстановлена из резервной копии.', kind: 'ok', at: new Date().toISOString() };
       saveStore(); broadcast();
@@ -15573,16 +16556,21 @@ ipcMain.handle('record-battle', (e, b) => {
   if (!store.career) return { ok: false, reason: 'no-account', message: 'Сначала выберите аккаунт.' };
   const lic = licenseState();
   if (!lic.activated && !lic.trialProAllowed) return { ok: false, reason: 'trial-expired', message: 'Пробный период недоступен или закончился — начните его на вкладке «Лицензия» или активируйте приложение ключом.' }; // ПJ-ТРИАЛ230
-  const dmg = Math.max(0, parseInt(b.damage, 10) || 0);
+  // ПО-230: идемпотентность по recordId — повторный клик/ретрай не
+  // записывает тот же бой второй раз.
+  const recordId = (b.recordId && String(b.recordId).slice(0, 64)) || null;
+  if (recordId && ((store.sessionBattles || []).some((x) => x && x.recordId === recordId) || (store.battleHistory || []).some((x) => x && x.recordId === recordId)))
+    return { ok: true, duplicate: true, message: 'Бой уже записан.' };
+  const dmg = Math.max(0, Math.min(30000, parseInt(b.damage, 10) || 0)); // AC4: потолок урона боя
   const win = !!b.win;
   const tankName = (b.tank && String(b.tank).slice(0, 60)) || '';
   const beforeSes = sessionStats(); // 2.2.3: винрейт сессии ДО боя — для всплывающего окна
   store.session.battles += 1; store.session.damage += dmg; if (win) store.session.wins += 1;
-  store.sessionBattles.push({ at: new Date().toISOString(), damage: dmg, win, tank: tankName });
+  store.sessionBattles.push({ at: new Date().toISOString(), damage: dmg, win, tank: tankName, recordId });
   // Manual records also feed the battle history + post-battle notice
   // (same shape as auto-detected battles; tank name included when the
   // user picked one in the record form).
-  const entry = { at: new Date().toISOString(), battles: 1, damage: dmg, wins: win ? 1 : 0, source: 'manual', tank: tankName, frags: null, xp: null };
+  const entry = { at: new Date().toISOString(), battles: 1, damage: dmg, wins: win ? 1 : 0, source: 'manual', tank: tankName, frags: null, xp: null, recordId };
   store.battleHistory = (store.battleHistory || []).concat([entry]);
   pruneOldData();
   let record = false;
@@ -15617,6 +16605,7 @@ ipcMain.handle('save-settings', async (e, s) => {
   let hotkeyRejected = null;
   let viewHotkeyRejected = null;
   let apiKeyLayout = null; // 2.2.8 (П4б): подсказка про русскую раскладку в UI
+  let keyChanged = false; // ПТ-КЛЮЧ230: UI честно сообщает о смене ключа
   // Находка #115: тоггл аппаратного ускорения — маркер + перезапуск
   // (disableHardwareAcceleration работает только до ready).
   if (typeof s.gpuSafeMode === 'boolean' && s.gpuSafeMode !== !!store.settings.gpuSafeMode) {
@@ -15641,14 +16630,20 @@ ipcMain.handle('save-settings', async (e, s) => {
       // account and everything that belongs to it; the user picks an
       // account again with the new key. The WG OpenID token was issued
       // for the old application_id, so it goes too.
+      keyChanged = true;
+      // ПТ-КЛЮЧ230: историю/снимки прежнего аккаунта архивируем по его ID,
+      // а не уничтожаем: возврат того же аккаунта вернёт периоды и историю
+      // (selectAccount сделает archive/reset/restore). Активный аккаунт и
+      // карьеру сбрасываем, чтобы чужие цифры не показывались под новым ключом.
+      try { Ps228.archiveAccount(store, store.accountScopedOwnerId != null ? store.accountScopedOwnerId : (store.account ? store.account.account_id : null)); } catch (e) { noteSwallowedError(e); }
       store.settings.apiKey = nk;
       if (!nk) store.settings.apiKeyEnc = '';
       store.account = null; store.career = null; store.topTanks = []; topTanksAttempted = false; topTanksError = null;
       store.tracking = null; trackingView = null; store.duo = null; duoView = null;
       vehiclesView = null; vehiclesError = null;
       store.session = { startedAt: new Date().toISOString(), gameDay: gameDayStr(), baseBattles: 0, baseDamage: 0, baseWins: 0, ...sessionMetricBase(null), battles: 0, damage: 0, wins: 0 };
-      store.sessionBattles = []; store.battleHistory = []; store.lastBattle = null;
-      store.snapshots = []; store.dailyBase = null; store.aiAnalysis = null; store.aiAnalysisError = null;
+      store.sessionBattles = []; store.lastBattle = null; // battleHistory/snapshots сохранены (архив выше), не стёрты
+      store.dailyBase = null; store.aiAnalysis = null; store.aiAnalysisError = null;
       store.settings.nickname = ''; store.wgAuth = null;
       store.lastFetchAt = null; store.lastApiError = null; store.refreshRetryAt = null;
     }
@@ -15668,7 +16663,7 @@ ipcMain.handle('save-settings', async (e, s) => {
   if (s && typeof s.ollama === 'boolean') store.settings.ollama = s.ollama; try { a12svc().applySettings(s); } catch (e) { console.log('[a12] settings: ' + (e && e.message)); }
   if (s && typeof s.betaChannel === 'boolean') { store.settings.betaChannel = s.betaChannel; store.settings.betaChannelChoice = s.betaChannel ? 'beta' : 'stable'; try { autoUpdater.channel = betaChannelName(SectionA4.effectiveBetaChannel(store.settings, APP_VERSION)); } catch (e) { noteSwallowedError(e);} }
   if (s && typeof s.tourDone === 'boolean') store.settings.tourDone = s.tourDone; try { a13svc().applySettings(s); } catch (e) { console.log('[a13] settings: ' + (e && e.message)); } // п.63 + П8
-  if (s && typeof s.aiEnabled === 'boolean') store.settings.aiEnabled = s.aiEnabled;
+  if (s && typeof s.aiEnabled === 'boolean') { store.settings.aiEnabled = s.aiEnabled; if (!s.aiEnabled) store.aiInstallId = null; } // Y15/Y01: отзыв ИИ стирает его ID
   if (s && typeof s.notifyAfterBattle === 'boolean') store.settings.notifyAfterBattle = s.notifyAfterBattle; // 2.2.3: уведомления после боя
   // Пакет 4 (п.9): шаблон/позиция/длительность попапа; battlePopups и
   // popupTemplate синхронизированы в обе стороны (старая галочка и
@@ -15695,13 +16690,15 @@ ipcMain.handle('save-settings', async (e, s) => {
   if (s && typeof s.speechRate === 'number' && s.speechRate >= 0.5 && s.speechRate <= 2) store.settings.speechRate = s.speechRate;
   if (s && typeof s.confetti === 'boolean') store.settings.confetti = s.confetti; // 2.2.5: конфетти (по умолчанию вкл)
   if (s && typeof s.soundTheme === 'string' && ['off', 'classic', 'soft', 'arcade'].includes(s.soundTheme)) store.settings.soundTheme = s.soundTheme; // 2.2.3: тема звуков (по умолчанию выкл)
+  if (s && typeof s.soundVolume === 'number' && Number.isFinite(s.soundVolume)) store.settings.soundVolume = Math.max(0, Math.min(100, Math.round(s.soundVolume))); // AB24
+  if (s && typeof s.crashDumpConsent === 'boolean') store.settings.crashDumpConsent = s.crashDumpConsent; // Y14: отдельное согласие на дампы
 
   // 2.2.6: автоотчёты об ошибках — галочка «Отправлять отчёты об ошибках
   // разработчику» (по умолчанию вкл). ВЫКЛ — полностью отключает отправку:
   // очередь очищается, новых попыток не будет.
-  if (s && typeof s.errorReporting === 'boolean') { store.settings.errorReporting = s.errorReporting; if (!s.errorReporting) { try { diagQueue().clear(); } catch (e) { noteSwallowedError(e);} try { if (diagRuntime.pipeline) { diagRuntime.pipeline.deduper.reset(); diagRuntime.pipeline.gate.reset(); } if (diagRuntime.flushTimer) { clearTimeout(diagRuntime.flushTimer); diagRuntime.flushTimer = null; } } catch (e) { noteSwallowedError(e);} } } // пакет 6б: выкл — очередь и дедуп сброшены, повторное вкл не глушит ошибки старым окном
+  if (s && typeof s.errorReporting === 'boolean') { store.settings.errorReporting = s.errorReporting; if (!s.errorReporting) { try { diagQueue().clear(); } catch (e) { noteSwallowedError(e);} try { if (diagRuntime.pipeline) { diagRuntime.pipeline.deduper.reset(); diagRuntime.pipeline.gate.reset(); } if (diagRuntime.flushTimer) { clearTimeout(diagRuntime.flushTimer); diagRuntime.flushTimer = null; } } catch (e) { noteSwallowedError(e);} store.diagInstallId = null; diagRuntime.installId = null; diagRuntime.history = []; store.diagHistory = []; } } // Y08: отзыв стирает ID и историю диагностики // пакет 6б: выкл — очередь и дедуп сброшены, повторное вкл не глушит ошибки старым окном
   // 2.2.8 (п.44): аналитика opt-in; выкл — очередь очищается сразу.
-  try { wiring230().applySettings(s); } catch (e) { console.log('[v230] settings: ' + (e && e.message)); } if (s && typeof s.analyticsOptIn === 'boolean') { store.settings.analyticsOptIn = s.analyticsOptIn; if (!s.analyticsOptIn) { try { analyticsClient().clear(); } catch (e) { noteSwallowedError(e);} } }
+  try { wiring230().applySettings(s); } catch (e) { console.log('[v230] settings: ' + (e && e.message)); } if (s && typeof s.analyticsOptIn === 'boolean') { store.settings.analyticsOptIn = s.analyticsOptIn; if (!s.analyticsOptIn) { try { analyticsClient().clear(); } catch (e) { noteSwallowedError(e);} store.settings.analyticsId = null; } } // Y04: ID аналитики не переживает отзыв согласия
   if (s && typeof s.analyticsKey === 'string' && s.analyticsKey.length <= 256) store.settings.analyticsKey = s.analyticsKey.trim();
   if (s && typeof s.aiModel === 'string') { const v = SettingsValidate.validateShortText(s.aiModel, 128); if (v != null) store.settings.aiModel = v; } // пакет 6б+ПСЕС230: мусор не затирает прежнее
   if (s && typeof s.widgetSize === 'string' && WIDGET_SIZES[s.widgetSize]) { WidgetAdvice.autoCompactManualSize(widgetAutoCompact, { enabled: store.settings.widgetAutoCompact !== false }); store.settings.widgetScale = WidgetLayout.foldSizeControls(1, s.widgetSize, 'medium', 1); store.settings.widgetSize = 'medium'; applyWidgetSettings(); } // ПВ п.7: legacy размер — в масштаб // пакет 3 (п.8): ручной размер во время игры — override авто-компакта
@@ -15767,7 +16764,7 @@ ipcMain.handle('save-settings', async (e, s) => {
   if (viewHotkeyRejected) viewHotkeyStatus = { ok: false, reason: viewHotkeyRejected.reason, message: viewHotkeyRejected.message, accelerator: viewHotkeyRejected.accelerator, activeAccelerator: registeredViewHotkey || '', rolledBack: !!registeredViewHotkey };
   if (prevDiscordEnabled !== !!store.settings.discordEnabled || prevDiscordClientId !== (store.settings.discordClientId || '')) restartDiscordPresence().catch((e) => { noteSwallowedError(e); });
   else if (store.settings.discordEnabled) discordPresence.start().catch((e) => { noteSwallowedError(e); }); // reconnect-цикл жив, соединение не рвём
-  return { hasApiKey: !!store.settings.apiKey, hotkeyRejected: hotkeyRejected, viewHotkeyRejected: viewHotkeyRejected, apiKeyLayout: apiKeyLayout };
+  return { hasApiKey: !!store.settings.apiKey, hotkeyRejected: hotkeyRejected, viewHotkeyRejected: viewHotkeyRejected, apiKeyLayout: apiKeyLayout, keyChanged: keyChanged };
 });
 ipcMain.handle('request-ai-analysis', async (e, battleId, force) => requestAiAnalysis(battleId, !!force));
 ipcMain.handle('request-ai-session-analysis', async (e, force) => requestAiSessionAnalysis(!!force));
@@ -15783,6 +16780,8 @@ ipcMain.handle('open-updater-log', () => {
   try { return shell.openPath(updaterLogPath).then((err) => { if (err) shell.showItemInFolder(updaterLogPath); return true; }); }
   catch (e) { try { shell.showItemInFolder(updaterLogPath); } catch (e2) { noteSwallowedError(e2); /* ignore */ } return false; }
 });
+let lastLogRendererErrorAt = 0;
+const recentRendererErrors = new Map();
 ipcMain.handle('log-renderer-error', (e, data) => {
   // Renderer сообщает о непойманной ошибке окна. Только запись в лог.
   try {
@@ -15792,6 +16791,14 @@ ipcMain.handle('log-renderer-error', (e, data) => {
     // граница доверия: без лимитов шторм ошибок раздувал error.log).
     const mode = ['full', 'widget', 'widget-settings'].includes(d.mode) ? d.mode : 'unknown';
     const message = String(d.message || 'неизвестная ошибка').slice(0, 500);
+    // AC11 throttle: шторм одинаковых ошибок не пишет в error.log и
+    // не плодит автоотчёты на каждый invoke.
+    const nowMs = Date.now();
+    const dedupeKey = mode + '|' + message;
+    if (nowMs - lastLogRendererErrorAt < 100 || nowMs - (recentRendererErrors.get(dedupeKey) || 0) < 10000) return true;
+    lastLogRendererErrorAt = nowMs;
+    recentRendererErrors.set(dedupeKey, nowMs);
+    if (recentRendererErrors.size > 50) recentRendererErrors.delete(recentRendererErrors.keys().next().value);
     const stack = d.stack ? String(d.stack).slice(0, 2000) : '';
     const parts = [(mode !== 'unknown' && mode !== 'full' ? '[' + mode + '] ' : '') + message];
     if (stack) parts.push(stack.split('\n').slice(0, 8).join('\n'));
@@ -15815,7 +16822,11 @@ ipcMain.handle('open-error-log', () => {
 // non-Windows system it reports «skipped» instead of failing.
 ipcMain.handle('refresh-taskbar-icon', async () => refreshTaskbarIcon('settings-button'));
 ipcMain.handle('save-goal', (e, g) => {
-  store.goals = (store.goals || []).filter((x) => x.id !== g.id);
+  const MAX_GOALS = 50;
+  const existing = (store.goals || []).filter((x) => x && x.id !== g.id);
+  const isNewGoal = !(store.goals || []).some((x) => x && x.id === g.id);
+  if (isNewGoal && existing.length >= MAX_GOALS) return false;
+  store.goals = existing.slice(0, MAX_GOALS - 1);
   store.goals.push(g); if (g && g.id && g.target > 0 && store.career) { const cur = goalCurrentValue(g, store.career); if (Number.isFinite(cur) && cur >= Number(g.target)) { if (!store.celebrated || typeof store.celebrated !== 'object') store.celebrated = {}; Celebrate.markCelebratedSilent(store.celebrated, 'goal', 'goal:' + g.id); } } saveStore(); broadcast(); return true;
 });
 ipcMain.handle('delete-goal', (e, id) => { // 2.2.3: удаление цели из UI
@@ -15841,6 +16852,22 @@ ipcMain.handle('get-vehicles', async (e, force) => fetchVehicles(!!force));
 ipcMain.handle('set-vehicles-columns', (e, cols) => { store.vehiclesColumns = Pt228.normalizeColumns(cols); saveStore(); broadcast(); return { ok: true, columns: store.vehiclesColumns }; }); // ПТ: выбор колонок переживает перезапуск/обновление
 ipcMain.handle('wg-login', async (e, region) => startWgLogin(region || store.settings.region || 'eu'));
 ipcMain.handle('wg-logout', async () => wgLogout());
+ipcMain.handle('delete-all-data', async () => {
+  // Y10: полное удаление данных приложения (store/.bak/карантин, логи,
+  // очереди, Crashpad, .updaterId, кэши Chromium) и выход. Renderer
+  // спрашивает подтверждение до вызова; здесь — только userData.
+  try {
+    const dir = app.getPath('userData');
+    if (!dir || path.basename(dir).toLowerCase().indexOf('blitz') === -1) return { ok: false, message: 'Папка данных не распознана — удаление отменено.' };
+    quitting = true;
+    try { if (diagRuntime.flushTimer) clearTimeout(diagRuntime.flushTimer); } catch (e) { noteSwallowedError(e); }
+    for (const name of fs.readdirSync(dir)) {
+      try { fs.rmSync(path.join(dir, name), { recursive: true, force: true }); } catch (e) { noteSwallowedError(e); }
+    }
+    setTimeout(() => { try { app.exit(0); } catch (e) { noteSwallowedError(e); } }, 100);
+    return { ok: true };
+  } catch (e) { return { ok: false, message: String((e && e.message) || e) }; }
+});
 ipcMain.handle('set-daily-goals', (e, g) => {
   store.dailyGoals = { targetBattles: Math.max(0, parseInt(g && g.targetBattles, 10) || 0), targetWinrate: Math.max(0, Math.min(100, parseFloat(g && g.targetWinrate) || 0)) };
   saveStore(); broadcast(); return { ok: true, goals: store.dailyGoals };
@@ -15869,9 +16896,9 @@ function exportRows() {
 }
 ipcMain.handle('export-stats', async (e, format) => {
   const fmt = format === 'csv' ? 'csv' : 'json';
-  const win = BrowserWindow.getFocusedWindow() || mainWin;
-  const defName = 'blitz-stats-' + (store.account ? store.account.nickname : 'export') + '.' + fmt;
-  const r = await dialog.showSaveDialog(win, { title: 'Сохранить статистику', defaultPath: defName, filters: fmt === 'csv' ? [{ name: 'CSV', extensions: ['csv'] }] : [{ name: 'JSON', extensions: ['json'] }] });
+  const win = mainWin && !mainWin.isDestroyed() ? mainWin : null;
+  const defName = 'blitz-stats-' + safeFilePart(store.account ? store.account.nickname : 'export', 'export') + '.' + fmt;
+  const r = await guardedDialog(() => dialog.showSaveDialog(win, { title: 'Сохранить статистику', defaultPath: defName, filters: fmt === 'csv' ? [{ name: 'CSV', extensions: ['csv'] }] : [{ name: 'JSON', extensions: ['json'] }] }));
   if (r.canceled || !r.filePath) return { ok: false, reason: 'cancelled' };
   try {
     let content;
@@ -15885,36 +16912,47 @@ ipcMain.handle('export-stats', async (e, format) => {
   } catch (err) { return { ok: false, reason: 'write-failed', message: 'Не удалось сохранить файл: ' + (err.message || err) }; }
 });
 ipcMain.handle('export-png', async (e, dataUrl) => {
-  if (typeof dataUrl !== 'string' || !dataUrl.startsWith('data:image/png;base64,')) return { ok: false, reason: 'bad-data', message: 'Не удалось подготовить картинку.' };
-  const win = BrowserWindow.getFocusedWindow() || mainWin;
-  const r = await dialog.showSaveDialog(win, { title: 'Сохранить картинку со статистикой', defaultPath: 'blitz-stats-' + (store.account ? store.account.nickname : 'export') + '.png', filters: [{ name: 'PNG', extensions: ['png'] }] });
+  if (typeof dataUrl !== 'string' || !dataUrl.startsWith('data:image/png;base64,') || dataUrl.length > 20 * 1024 * 1024) return { ok: false, reason: 'bad-data', message: 'Не удалось подготовить картинку.' };
+  const pngBuf = Buffer.from(dataUrl.slice('data:image/png;base64,'.length), 'base64');
+  if (pngBuf.length < 8 || pngBuf.toString('hex', 0, 4) !== '89504e47') return { ok: false, reason: 'bad-data', message: 'Не удалось подготовить картинку.' };
+  const win = mainWin && !mainWin.isDestroyed() ? mainWin : null;
+  const r = await guardedDialog(() => dialog.showSaveDialog(win, { title: 'Сохранить картинку со статистикой', defaultPath: 'blitz-stats-' + safeFilePart(store.account ? store.account.nickname : 'export', 'export') + '.png', filters: [{ name: 'PNG', extensions: ['png'] }] }));
   if (r.canceled || !r.filePath) return { ok: false, reason: 'cancelled' };
-  try { fs.writeFileSync(r.filePath, Buffer.from(dataUrl.slice('data:image/png;base64,'.length), 'base64')); return { ok: true, path: r.filePath }; }
+  try { fs.writeFileSync(r.filePath, pngBuf); return { ok: true, path: r.filePath }; }
   catch (err) { return { ok: false, reason: 'write-failed', message: 'Не удалось сохранить файл: ' + (err.message || err) }; }
 });
 // ---------- P1 (2.2.5): реплеи, импорт/экспорт пакета, AI-коуч, клан, вотчлист, медали, бета, PDF ----------
 ipcMain.handle('import-replays', async () => {
-  const win = BrowserWindow.getFocusedWindow() || mainWin;
-  const r = await dialog.showOpenDialog(win, { title: 'Импорт реплеев .wotbreplay', filters: [{ name: 'Реплеи World of Tanks Blitz', extensions: ['wotbreplay'] }], properties: ['openFile', 'multiSelections'] });
+  const win = mainWin && !mainWin.isDestroyed() ? mainWin : null;
+  const r = await guardedDialog(() => dialog.showOpenDialog(win, { title: 'Импорт реплеев .wotbreplay', filters: [{ name: 'Реплеи World of Tanks Blitz', extensions: ['wotbreplay'] }], properties: ['openFile', 'multiSelections'] }));
   if (r.canceled || !r.filePaths || !r.filePaths.length) return { ok: false, reason: 'cancelled' };
-  const buffers = [];
-  for (const p of r.filePaths) {
-    try { buffers.push({ buffer: fs.readFileSync(p), name: path.basename(p) }); } catch (e) { noteSwallowedError(e); /* битый файл — посчитается в failed */ }
+  const unreadable = []; // ПТ-РЕПЛЕЙ230: нечитаемый файл — честный failed с именем, не тишина
+  // ПСКАЛ7-230: файлы читаются по одному генератором, не все в RAM.
+  async function* replayFiles() {
+    for (const p of r.filePaths) {
+      try { yield { buffer: fs.readFileSync(p), name: path.basename(p) }; }
+      catch (e) { noteSwallowedError(e); unreadable.push(path.basename(p)); }
+    }
   }
-  return importReplays(buffers);
+  const res = await importReplays(replayFiles());
+  if (unreadable.length) { res.failed = (res.failed || 0) + unreadable.length; res.failedNames = (res.failedNames || []).concat(unreadable); }
+  return res;
 });
 ipcMain.handle('clear-replays', () => clearReplays());
 ipcMain.handle('import-stats', async () => {
-  const win = BrowserWindow.getFocusedWindow() || mainWin;
-  const r = await dialog.showOpenDialog(win, { title: 'Импорт пакета Blitz Stats', filters: [{ name: 'JSON', extensions: ['json'] }], properties: ['openFile'] });
+  const win = mainWin && !mainWin.isDestroyed() ? mainWin : null;
+  const r = await guardedDialog(() => dialog.showOpenDialog(win, { title: 'Импорт пакета Blitz Stats', filters: [{ name: 'JSON', extensions: ['json'] }], properties: ['openFile'] }));
   if (r.canceled || !r.filePaths || !r.filePaths.length) return { ok: false, reason: 'cancelled' };
-  try { const text = fs.readFileSync(r.filePaths[0], 'utf8'); return importStatsText(text); }
+  try {
+    if (fs.statSync(r.filePaths[0]).size > 32 * 1024 * 1024) return { ok: false, message: 'Файл слишком большой (больше 32 МБ).' };
+    const text = fs.readFileSync(r.filePaths[0], 'utf8'); return importStatsText(text);
+  }
   catch (err) { return { ok: false, message: 'Не удалось прочитать файл: ' + (err.message || err) }; }
 });
 ipcMain.handle('export-bundle', async () => {
-  const win = BrowserWindow.getFocusedWindow() || mainWin;
-  const defName = 'blitz-stats-' + (store.account ? store.account.nickname : 'export') + '-bundle.json';
-  const r = await dialog.showSaveDialog(win, { title: 'Экспорт данных (JSON, без ключей)', defaultPath: defName, filters: [{ name: 'JSON', extensions: ['json'] }] });
+  const win = mainWin && !mainWin.isDestroyed() ? mainWin : null;
+  const defName = 'blitz-stats-' + safeFilePart(store.account ? store.account.nickname : 'export', 'export') + '-bundle.json';
+  const r = await guardedDialog(() => dialog.showSaveDialog(win, { title: 'Экспорт данных (JSON, без ключей)', defaultPath: defName, filters: [{ name: 'JSON', extensions: ['json'] }] }));
   if (r.canceled || !r.filePath) return { ok: false, reason: 'cancelled' };
   try { fs.writeFileSync(r.filePath, JSON.stringify(buildExportBundleDoc(), null, 2), 'utf8'); return { ok: true, path: r.filePath }; }
   catch (err) { return { ok: false, reason: 'write-failed', message: 'Не удалось сохранить файл: ' + (err.message || err) }; }
@@ -15922,9 +16960,11 @@ ipcMain.handle('export-bundle', async () => {
 ipcMain.handle('export-card-pdf', async () => {
   // п.321: экспорт карточки статистики в PDF — из main-процесса
   // (webContents.printToPDF); рендерер присылает готовый HTML карточки.
-  const win = BrowserWindow.getFocusedWindow() || mainWin;
-  if (!win) return { ok: false, message: 'Нет окна для печати.' };
-  const r = await dialog.showSaveDialog(win, { title: 'Сохранить карточку как PDF', defaultPath: 'blitz-stats-card.pdf', filters: [{ name: 'PDF', extensions: ['pdf'] }] });
+  // AC7b: печатается карточка главного окна, а не сфокусированный
+  // виджет/тост.
+  const win = mainWin && !mainWin.isDestroyed() ? mainWin : null;
+  if (!win) return { ok: false, message: 'Нет главного окна для печати.' };
+  const r = await guardedDialog(() => dialog.showSaveDialog(win, { title: 'Сохранить карточку как PDF', defaultPath: 'blitz-stats-card.pdf', filters: [{ name: 'PDF', extensions: ['pdf'] }] }));
   if (r.canceled || !r.filePath) return { ok: false, reason: 'cancelled' };
   try {
     const data = await win.webContents.printToPDF({ printBackground: true, pageSize: 'A4', margins: { top: 0.4, bottom: 0.4, left: 0.4, right: 0.4 } });
@@ -16014,8 +17054,8 @@ ipcMain.handle('test-battle-popup', () => {
 });
 // ---------- 2.2.8 (П4): настройки/карточка/обратная связь ----------
 ipcMain.handle('export-settings', async () => {
-  const win = BrowserWindow.getFocusedWindow() || mainWin;
-  const r = await dialog.showSaveDialog(win, { title: 'Экспорт настроек (без ключей)', defaultPath: 'blitz-stats-settings.json', filters: [{ name: 'JSON', extensions: ['json'] }] });
+  const win = mainWin && !mainWin.isDestroyed() ? mainWin : null;
+  const r = await guardedDialog(() => dialog.showSaveDialog(win, { title: 'Экспорт настроек (без ключей)', defaultPath: 'blitz-stats-settings.json', filters: [{ name: 'JSON', extensions: ['json'] }] }));
   if (r.canceled || !r.filePath) return { ok: false, reason: 'cancelled' };
   try {
     fs.writeFileSync(r.filePath, JSON.stringify(SectionA4.buildSettingsBackup(store, APP_VERSION), null, 2), 'utf8');
@@ -16023,11 +17063,12 @@ ipcMain.handle('export-settings', async () => {
   } catch (err) { return { ok: false, message: 'Не удалось сохранить файл: ' + (err.message || err) }; }
 });
 ipcMain.handle('import-settings', async () => {
-  const win = BrowserWindow.getFocusedWindow() || mainWin;
-  const r = await dialog.showOpenDialog(win, { title: 'Импорт настроек Blitz Stats', filters: [{ name: 'JSON', extensions: ['json'] }], properties: ['openFile'] });
+  const win = mainWin && !mainWin.isDestroyed() ? mainWin : null;
+  const r = await guardedDialog(() => dialog.showOpenDialog(win, { title: 'Импорт настроек Blitz Stats', filters: [{ name: 'JSON', extensions: ['json'] }], properties: ['openFile'] }));
   if (r.canceled || !r.filePaths || !r.filePaths.length) return { ok: false, reason: 'cancelled' };
   const before = JSON.stringify(store); // откат при любом сбое применения
   try {
+    if (fs.statSync(r.filePaths[0]).size > 5 * 1024 * 1024) return { ok: false, message: 'Файл слишком большой (больше 5 МБ).' };
     const parsed = SectionA4.parseSettingsBackup(fs.readFileSync(r.filePaths[0], 'utf8'));
     if (!parsed.ok) return { ok: false, message: parsed.message };
     const applied = SectionA4.applySettingsBackup(store, parsed);
@@ -16051,7 +17092,7 @@ async function renderSvgImage(svg, width, height) {
     return await win.webContents.capturePage({ x: 0, y: 0, width: width, height: height });
   } finally { try { win.destroy(); } catch (e) { noteSwallowedError(e); /* ignore */ } }
 }
-wiring230().registerCardIpc({ ipcMain, dialog, clipboard, ClipboardItem, fs, BrowserWindow, getMainWin: () => mainWin, renderSvgImage, sessionCardData: currentSessionCardData, renderSessionCardImage, accountCardData: () => SectionA4.accountCardData({ career: store.career, session: sessionStats(), nickname: (store.account && store.account.nickname) || store.settings.nickname || '' }), renderAccountCardSvg: SectionA4.renderAccountCardSvg, testSavePath: (opts) => (process.env.BLITZ_TEST_POPUP4 && opts && typeof opts.path === 'string' && opts.path ? opts.path : null) }); // карточки сессии/аккаунта/боя (п.49) — wiring230
+wiring230().registerCardIpc({ ipcMain, dialog, dialogGuard: guardedDialog, clipboard, ClipboardItem, fs, BrowserWindow, getMainWin: () => mainWin, renderSvgImage, sessionCardData: currentSessionCardData, renderSessionCardImage, accountCardData: () => SectionA4.accountCardData({ career: store.career, session: sessionStats(), nickname: (store.account && store.account.nickname) || store.settings.nickname || '' }), renderAccountCardSvg: SectionA4.renderAccountCardSvg, testSavePath: (opts) => (process.env.BLITZ_TEST_POPUP4 && opts && typeof opts.path === 'string' && opts.path ? opts.path : null) }); // карточки сессии/аккаунта/боя (п.49) — wiring230
 p6svc().registerIpc(); // П6 №119/121/122
 ipcMain.handle('send-feedback', async (e, input) => {
   const v = SectionA4.validateFeedback(input);
