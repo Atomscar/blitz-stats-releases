@@ -62,12 +62,22 @@ else
   say_bad "$CL_WHERE: первая запись CHANGELOG — $CL_V, а package.json — $PKG_V. «Что нового» покажет старую версию: добавьте запись через tools/bump-version.sh."
 fi
 
+# 3a) «Что нового» не должно быть TODO/пустым: иначе bump без пунктов
+# проходил все гейты и пользователь видел заглушку.
+if [ -f src/changelog.json ]; then
+  if node -e "const c=JSON.parse(require('fs').readFileSync('./src/changelog.json','utf8'))[0]; process.exit(c && Array.isArray(c.items) && c.items.length && c.items.every((x)=>String(x).trim() && !/^TODO\b/i.test(String(x).trim())) ? 0 : 1)"; then
+    say_ok "src/changelog.json: пункты «Что нового» заполнены"
+  else
+    say_bad "src/changelog.json: пункты «Что нового» пустые или содержат TODO"
+  fi
+fi
+
 # 4) package-lock.json
 if [ -f src/package-lock.json ]; then
   LOCK_V="$(node -p "require('./src/package-lock.json').version")"
   LOCK_ROOT_V="$(node -p "(require('./src/package-lock.json').packages||{})[''] ? require('./src/package-lock.json').packages[''].version : ''")"
   if [ "$LOCK_V" = "$PKG_V" ]; then say_ok "src/package-lock.json version=$LOCK_V"; else say_bad "src/package-lock.json version=$LOCK_V, а package.json — $PKG_V (обновите lock: npm install --package-lock-only в src/)"; fi
-  if [ -n "$LOCK_ROOT_V" ] && [ "$LOCK_ROOT_V" != "$PKG_V" ]; then say_bad "src/package-lock.json packages[''].version=$LOCK_ROOT_V, а package.json — $PKG_V"; fi
+  if [ "$LOCK_ROOT_V" != "$PKG_V" ]; then say_bad "src/package-lock.json packages[''].version=$LOCK_ROOT_V, а package.json — $PKG_V"; fi
 else
   say_bad "нет src/package-lock.json — npm ci в CI упадёт"
 fi

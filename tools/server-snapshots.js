@@ -17,7 +17,12 @@
 //     "snapshots": { "2026-12-10": { "battles": 29216, "wins": 18097,
 //       "damage": 53700000, "winrate": 61.94, "avgDamage": 1840,
 //       "survived": 13158, "hits": 0, "shots": 0, "xp": 0, "frags": 0,
-//       "accountId": 596244581 } } }
+//       "accountId": 596244581 } },
+//     "career": { "totalBattles": 39071, "regularBattles": 29209,
+//       "ratedBattles": 6893, "tournamentBattles": 2969, ... } }
+// Раздел career (2.2.7, баг K) — полные итоги: WG API турниры не
+// публикует, поэтому без него totalBattles в приложении был бы 36 102
+// вместо 39 071. normalizeServerFile сохраняет его как norm.career.
 // Ключ Wargaming (application_id) здесь НИГДЕ не используется и не
 // хранится — он живёт только в секретах GitHub Actions, а файл снимков
 // публичный и безопасный.
@@ -32,7 +37,7 @@
   'use strict';
 
   var BASE_URL = 'https://raw.githubusercontent.com/Atomscar/blitz-stats-releases/main/snapshots/';
-  var KEEP_DAYS = 120; // история снимков: минимум 90 дней + запас
+  var KEEP_DAYS = 400; // история снимков: 365 дней + запас (п.188; единое значение во всех трёх копиях, пакет 6)
   var DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
 
   function isObj(x) { return !!x && typeof x === 'object' && !Array.isArray(x); }
@@ -72,6 +77,53 @@
     };
   }
 
+  // Проверяет раздел career серверного файла (2.2.7, баг K): полные
+  // итоги аккаунта — обычные + рейтинг + турниры. WG API турниры не
+  // публикует, поэтому totalBattles из API всегда меньше настоящего;
+  // серверный снимок — единственный источник tournamentBattles.
+  // Мусор (отрицательные, wins > regular) — null целиком.
+  function cleanCareer(c) {
+    if (!isObj(c)) return null;
+    var regular = nonNeg(c.regularBattles);
+    if (regular == null) return null;
+    var wins = nonNeg(c.wins);
+    if (wins != null && wins > regular) return null;
+    return {
+      date: (typeof c.date === 'string' && DATE_RE.test(c.date)) ? c.date : null,
+      totalBattles: nonNeg(c.totalBattles),
+      regularBattles: regular,
+      wins: wins,
+      losses: nonNeg(c.losses),
+      winrate: nonNeg(c.winrate),
+      avgDamage: nonNeg(c.avgDamage),
+      damageDealt: nonNeg(c.damageDealt),
+      damageReceived: nonNeg(c.damageReceived),
+      damageRatio: nonNeg(c.damageRatio),
+      survival: nonNeg(c.survival),
+      survived: nonNeg(c.survived),
+      hitRate: nonNeg(c.hitRate),
+      hits: nonNeg(c.hits),
+      shots: nonNeg(c.shots),
+      avgXp: nonNeg(c.avgXp),
+      xp: nonNeg(c.xp),
+      avgSpotted: nonNeg(c.avgSpotted),
+      spotted: nonNeg(c.spotted),
+      frags: nonNeg(c.frags),
+      fragsPerBattle: nonNeg(c.fragsPerBattle),
+      deaths: nonNeg(c.deaths),
+      destructionRatio: nonNeg(c.destructionRatio),
+      ratedBattles: nonNeg(c.ratedBattles),
+      ratedWins: nonNeg(c.ratedWins),
+      ratedWinrate: nonNeg(c.ratedWinrate),
+      ratedAvgDamage: nonNeg(c.ratedAvgDamage),
+      ratedDamageDealt: nonNeg(c.ratedDamageDealt),
+      tournamentBattles: nonNeg(c.tournamentBattles),
+      recordDamage: nonNeg(c.recordDamage),
+      recordFrags: nonNeg(c.recordFrags),
+      recordXp: nonNeg(c.recordXp)
+    };
+  }
+
   // Проверяет файл серверных снимков целиком; мусор — null.
   function normalizeServerFile(data) {
     if (!isObj(data) || !isObj(data.snapshots)) return null;
@@ -91,7 +143,8 @@
       region: (typeof data.region === 'string' ? data.region : null),
       nickname: (typeof data.nickname === 'string' ? data.nickname : null),
       updatedAt: (typeof data.updated_at === 'string' ? data.updated_at : (typeof data.updatedAt === 'string' ? data.updatedAt : null)),
-      snapshots: out
+      snapshots: out,
+      career: cleanCareer(data.career)
     };
   }
 
@@ -168,6 +221,7 @@
     KEEP_DAYS: KEEP_DAYS,
     urlFor: urlFor,
     cleanEntry: cleanEntry,
+    cleanCareer: cleanCareer,
     normalizeServerFile: normalizeServerFile,
     mergeSnapshots: mergeSnapshots,
     buildEntry: buildEntry,

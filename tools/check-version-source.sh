@@ -44,7 +44,9 @@ fi
 
 if [ -f src/package-lock.json ]; then
   LOCK_V="$(node -p "require('./src/package-lock.json').version")"
+  LOCK_ROOT_V="$(node -p "(require('./src/package-lock.json').packages||{})[''] ? require('./src/package-lock.json').packages[''].version : ''")"
   [ "$LOCK_V" = "$VER" ] && say_ok "src/package-lock.json version=$LOCK_V" || say_bad "src/package-lock.json version=$LOCK_V, а version.json — $VER"
+  [ "$LOCK_ROOT_V" = "$VER" ] && say_ok "src/package-lock.json packages[''].version=$LOCK_ROOT_V" || say_bad "src/package-lock.json packages[''].version=$LOCK_ROOT_V, а version.json — $VER"
 fi
 
 if grep -Fq "const APP_VERSION = app.getVersion()" src/main.js; then
