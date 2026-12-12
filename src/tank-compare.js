@@ -143,16 +143,22 @@ function blitzkitAverage(averages, tankId) {
 
 function num(v) {
   const n = Number(v);
-  return Number.isFinite(n) ? n : 0;
+  return Number.isFinite(n) && n > 0 ? n : 0;
 }
 
 function playerStatsRow(stats) {
-  if (!stats || !num(stats.battles)) return null;
+  if (!stats || !(num(stats.battles) > 0)) return null;
+  const battles = num(stats.battles);
+  // 2.2.8 (П1, №14): победы/выживание клампятся боями — битые данные не
+  // дают винрейт 120% в сравнении; опыт за бой — из того же tanks/stats.
+  const wins = Math.min(Math.max(0, num(stats.wins)), battles);
+  const survived = Math.min(Math.max(0, num(stats.survived_battles)), battles);
   return {
-    avgDamage: Math.round(num(stats.damage_dealt) / num(stats.battles)),
-    winrate: +((100 * num(stats.wins)) / num(stats.battles)).toFixed(1),
-    survival: +((100 * num(stats.survived_battles)) / num(stats.battles)).toFixed(1),
-    battles: num(stats.battles),
+    avgDamage: Math.round(Math.max(0, num(stats.damage_dealt)) / battles),
+    winrate: +((100 * wins) / battles).toFixed(1),
+    survival: +((100 * survived) / battles).toFixed(1),
+    avgXp: stats.xp != null ? Math.round(Math.max(0, num(stats.xp)) / battles) : null,
+    battles: battles,
   };
 }
 
@@ -303,6 +309,15 @@ function compareTanks(aId, bId, opts) {
       better: 'high',
       get: function (p) {
         return p && p.survival;
+      },
+    },
+    {
+      key: 'myAvgXp',
+      label: 'Мой опыт за бой',
+      unit: '',
+      better: 'high',
+      get: function (p) {
+        return p && p.avgXp;
       },
     },
     {

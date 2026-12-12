@@ -47,10 +47,15 @@ function fakeWindows() {
 }
 
 // Реплика reconcileAutostart() из main.js поверх мока.
-function reconcile(win, desired, exePath, recordedPath) {
-  const plan = A.planReconcile({ desired, os: win.get(exePath), exePath, recordedPath });
+function reconcile(win, desired, exePath, recordedPath, explicitOff) {
+  const os = win.get(exePath);
+  const plan = A.planReconcile({ desired, explicitOff, os, exePath, recordedPath });
   if (plan.action !== 'none') {
-    win.set({ openAtLogin: plan.action === 'write-on', path: exePath, args: A.AUTOSTART_ARGS });
+    win.set({
+      openAtLogin: plan.action === 'write-on',
+      path: exePath,
+      args: A.argsForWrite(os, exePath, recordedPath),
+    });
   }
   return plan;
 }
@@ -130,11 +135,12 @@ test('отключено в Windows: запуск НЕ переписывает 
   assert.equal(win.reg.deactivated, true, 'выбор пользователя в Windows не тронут');
 });
 
-test('запись удалена извне, путь тот же: не воскресаем', () => {
+test('запись удалена извне, путь тот же: не воскресаем, честное off', () => {
   const win = fakeWindows(); // записи нет, а мы её раньше писали по этому пути
   const plan = reconcile(win, true, INSTALLED, INSTALLED);
   assert.equal(plan.action, 'none');
-  assert.equal(plan.state, 'disabled-in-windows');
+  // ПАВ: не «отключено в Windows» (деактивации нет), а честное off.
+  assert.equal(plan.state, 'off');
   assert.equal(plan.reason, 'entry-removed-externally');
   assert.equal(win.reg.setCalls.length, 0);
 });
@@ -190,13 +196,18 @@ test('legacy с отключением в Windows: assert не перекрыв�
   assert.equal(win.reg.setCalls.length, 0);
 });
 
-test('активная запись с чужими аргументами: нормализуем в --hidden', () => {
+test('ПАВ: активная запись с чужими аргументами не переписывается каждый запуск', () => {
   const win = fakeWindows();
-  win.set({ openAtLogin: true, path: INSTALLED, args: [] });
-  const plan = reconcile(win, true, INSTALLED, INSTALLED);
-  assert.equal(plan.action, 'write-on');
-  assert.equal(plan.reason, 'args-differ');
-  assert.deepEqual(win.reg.run.args, ['--hidden']);
+  win.set({ openAtLogin: true, path: INSTALLED, args: ['--my-flag'] });
+  win.reg.setCalls.length = 0;
+  for (let launch = 0; launch < 3; launch++) {
+    const plan = reconcile(win, true, INSTALLED, INSTALLED);
+    assert.equal(plan.action, 'none');
+    assert.equal(plan.state, 'on');
+    assert.equal(plan.reason, 'args-preserved');
+  }
+  assert.equal(win.reg.setCalls.length, 0, 'реестр каждый старт не трогаем');
+  assert.deepEqual(win.reg.run.args, ['--my-flag'], 'аргументы пользователя сохранены');
 });
 
 test('настройка выключена, деактивированный остаток: уборка одной записью', () => {
@@ -210,15 +221,20 @@ test('настройка выключена, деактивированный о
   assert.equal(win.reg.run, null);
 });
 
-test('включено в Windows при выключенной настройке: UI и store подтягиваются', () => {
+test('ПАВ: включено в Windows при выключенной настройке: не воскресает, запись убирается', () => {
   const win = fakeWindows();
   win.set({ openAtLogin: true, path: INSTALLED, args: A.AUTOSTART_ARGS });
   win.reg.setCalls.length = 0;
   const plan = reconcile(win, false, INSTALLED, null);
-  assert.equal(plan.action, 'none');
-  assert.equal(plan.state, 'on');
-  assert.equal(plan.syncDesired, true);
-  assert.equal(win.reg.setCalls.length, 0);
+  assert.equal(plan.action, 'write-off');
+  assert.equal(plan.state, 'off');
+  assert.equal(plan.syncDesired, null, 'настройка молча не включается обратно');
+  assert.equal(win.reg.run, null, 'нашей записи не осталось');
+  // Следующий запуск: тихо, записи нет и сама не появляется.
+  const again = reconcile(win, false, INSTALLED, INSTALLED, true);
+  assert.equal(again.action, 'none');
+  assert.equal(again.state, 'off');
+  assert.equal(win.reg.run, null);
 });
 
 test('явный тогл после отключения в Windows: пишем, состояние честно перечитано', () => {
@@ -291,10 +307,243 @@ test('main.js: нет слепого re-assert, есть reconcile и честн
   assert.ok(renderer.includes('disabled-in-windows'), 'рендерер показывает отключение в Windows');
   assert.ok(renderer.includes('Автозапуск отключён в Windows'), 'честная подсказка пользователю');
   assert.ok(main.includes('portable-missing'), 'пропавший portable-файл — честное состояние, не галочка');
+  assert.ok(main.includes('autostartExplicitOffAt'), 'ПАВ: tombstone явного выключения');
+  assert.ok(main.includes('verifyAutostart'), 'ПАВ: верификация после записи в Run');
+  assert.ok(main.includes('argsForWrite'), 'ПАВ: аргументы записи сохраняются');
+  assert.ok(!main.includes('autostartPath = desired ?'), 'ПАВ: путь при выкл не затирается в null');
+  assert.ok(renderer.includes('write-failed'), 'ПАВ: честная ошибка записи в UI');
   assert.ok(renderer.includes('portable-missing'), 'подсказка про пропавший portable-файл');
 });
 
 test('package.json: autostart.js в build.files (урок 2.2.6 №1)', () => {
   const pkg = JSON.parse(fs.readFileSync(path.join(ROOT, 'package.json'), 'utf8'));
   assert.ok(pkg.build.files.includes('autostart.js'));
+});
+
+// --- ПАВ 2.2.8: остаточные дыры анализа 08:46 CET ---
+// Свежий store/дефолты первой фазой выше; здесь существующий профиль:
+// явное выкл, чужие записи, формы пути, подсказки, аргументы.
+
+test('ПАВ: явное выкл + оставшаяся активная запись — уборка, не воскрешение', () => {
+  const win = fakeWindows();
+  win.set({ openAtLogin: true, path: INSTALLED, args: A.AUTOSTART_ARGS });
+  win.reg.setCalls.length = 0;
+  // Выключение в приложении молча не применилось в реестре.
+  const plan = reconcile(win, false, INSTALLED, INSTALLED, true);
+  assert.equal(plan.action, 'write-off');
+  assert.equal(plan.reason, 'explicit-off-leftover');
+  assert.equal(plan.syncDesired, null);
+  assert.equal(win.reg.run, null);
+  for (let launch = 0; launch < 3; launch++) {
+    assert.equal(reconcile(win, false, INSTALLED, INSTALLED, true).action, 'none');
+  }
+  assert.equal(win.reg.run, null, 'после перезапусков запись сама не появляется');
+});
+
+test('ПАВ: tombstone старше desired=true из битого/импортированного store', () => {
+  const win = fakeWindows();
+  win.set({ openAtLogin: true, path: INSTALLED, args: A.AUTOSTART_ARGS });
+  const plan = reconcile(win, true, INSTALLED, INSTALLED, true);
+  assert.equal(plan.action, 'write-off');
+  assert.equal(win.reg.run, null);
+});
+
+test('ПАВ: чужая app.exe не блокирует и не воскрешает (коллизия basename)', () => {
+  const exe = 'D:\\Games\\app.exe';
+  for (const enabled of [false, true]) {
+    const plan = A.planReconcile({
+      desired: true,
+      recordedPath: exe,
+      exePath: exe,
+      os: {
+        openAtLogin: false,
+        executableWillLaunchAtLogin: false,
+        launchItems: [{ name: 'OtherApp', path: 'C:\\Other\\app.exe', enabled }],
+      },
+    });
+    assert.equal(plan.action, 'none');
+    assert.equal(plan.state, 'off', 'enabled=' + enabled);
+    assert.equal(plan.reason, 'entry-removed-externally');
+  }
+  const ours = A.ourLaunchItems(
+    [
+      { name: 'OtherApp', path: 'C:\\Other\\app.exe', enabled: true },
+      { name: 'MyShortcut', path: exe, enabled: true },
+      { name: 'electron.app.Blitz Stats', path: 'E:\\Old\\Blitz Stats.exe', enabled: true },
+    ],
+    exe,
+    exe,
+  );
+  assert.equal(ours.length, 2, 'полный путь и наше имя — наши, basename — нет');
+});
+
+test('ПАВ: чужая запись при выключенной настройке не трогается', () => {
+  const plan = A.planReconcile({
+    desired: false,
+    explicitOff: true,
+    recordedPath: INSTALLED,
+    exePath: INSTALLED,
+    os: {
+      openAtLogin: false,
+      executableWillLaunchAtLogin: false,
+      launchItems: [{ name: 'OtherApp', path: 'C:\\Other\\Blitz Stats.exe', enabled: true }],
+    },
+  });
+  assert.equal(plan.action, 'none');
+  assert.equal(plan.state, 'off');
+});
+
+test('ПАВ: samePath знает формы одного пути Windows', () => {
+  for (const variant of [
+    'C:\\\\Program Files\\\\Blitz Stats\\\\Blitz Stats.exe',
+    'C:\\Program Files\\Blitz Stats\\.\\Blitz Stats.exe',
+    '\\\\?\\C:\\Program Files\\Blitz Stats\\Blitz Stats.exe',
+    'C:\\Program Files\\Blitz Stats.\\Blitz Stats.exe',
+    'C:\\PROGRA~1\\BLITZS~1\\BLITZS~1.EXE',
+    'c:/program files/blitz stats/blitz stats.exe',
+    '"C:\\Program Files\\Blitz Stats\\Blitz Stats.exe"',
+    'C:\\Program Files\\Other\\..\\Blitz Stats\\Blitz Stats.exe',
+    'C:\\Program Files \\Blitz Stats\\Blitz Stats.exe ',
+  ]) {
+    assert.equal(A.samePath(variant, INSTALLED), true, variant);
+  }
+  assert.equal(A.samePath('C:\\PROGRA~2\\Blitz Stats\\Blitz Stats.exe', INSTALLED), false);
+  assert.equal(A.samePath('D:\\Program Files\\Blitz Stats\\Blitz Stats.exe', INSTALLED), false);
+  assert.equal(A.samePath('C:\\Program Files\\Blitz Stats\\Other.exe', INSTALLED), false);
+});
+
+test('ПАВ: cleanExePath — только абсолютный локальный путь', () => {
+  for (const bad of [
+    'Blitz Stats.exe',
+    '.\\Blitz Stats.exe',
+    'C:Blitz Stats.exe',
+    '\\Blitz Stats.exe',
+    '\\\\server\\share\\Blitz Stats.exe',
+    '\\\\?\\UNC\\server\\share\\Blitz Stats.exe',
+    '%TEMP%\\Blitz Stats.exe',
+    'C:\\Apps\\*.exe',
+    'C:\\Apps\\Blitz Stats.exe:ads',
+    'C:\\Apps\\CON.exe',
+    'C:\\Apps\\Blitz Stats.dll',
+  ]) {
+    assert.equal(A.cleanExePath(bad), null, bad);
+  }
+  assert.equal(A.cleanExePath('C:/Apps/./Blitz Stats.exe'), 'C:\\Apps\\Blitz Stats.exe');
+  assert.equal(
+    A.cleanExePath('\\\\?\\C:\\Program Files\\Blitz Stats\\Blitz Stats.exe'),
+    INSTALLED,
+  );
+});
+
+test('ПАВ: значение Run — абсолютный закавыченный путь именно этого exe', () => {
+  assert.equal(
+    A.quoteRunValue(INSTALLED, ['--hidden']),
+    '"C:\\Program Files\\Blitz Stats\\Blitz Stats.exe" --hidden',
+  );
+  assert.equal(A.quoteRunValue('Blitz Stats.exe', []), null);
+  assert.equal(A.quoteRunValue('\\\\server\\share\\Blitz Stats.exe', []), null);
+});
+
+test('ПАВ: чужая portable-подсказка не уводит установленное приложение', () => {
+  for (const hintPath of ['C:\\Tools\\anything.exe', 'D:\\Games\\Blitz Stats.exe']) {
+    const r = A.resolveExePath({
+      env: { PORTABLE_EXECUTABLE_FILE: hintPath },
+      argv: [],
+      execPath: INSTALLED,
+      exists: () => true,
+    });
+    assert.equal(r.path, INSTALLED, hintPath);
+    assert.equal(r.source, 'exec');
+  }
+  // Та же подсказка при временной распаковке — легитимный portable.
+  const ok = A.resolveExePath({
+    env: { PORTABLE_EXECUTABLE_FILE: 'D:\\Games\\app.exe' },
+    argv: [],
+    execPath: TEMP_EXE,
+    exists: () => true,
+  });
+  assert.equal(ok.path, 'D:\\Games\\app.exe', 'переименованный portable из temp');
+});
+
+test('ПАВ: невалидная подсказка и portable без подсказки не пишут мусор', () => {
+  const rel = A.resolveExePath({
+    env: { PORTABLE_EXECUTABLE_FILE: 'Blitz Stats.exe' },
+    argv: [],
+    execPath: INSTALLED,
+    exists: () => true,
+  });
+  assert.equal(rel.path, INSTALLED);
+  const relTemp = A.resolveExePath({
+    env: { PORTABLE_EXECUTABLE_FILE: '\\\\server\\share\\Blitz Stats.exe' },
+    argv: [],
+    execPath: TEMP_EXE,
+    exists: () => true,
+  });
+  assert.equal(relTemp.path, null);
+  assert.equal(relTemp.source, 'portable-invalid');
+  const noHint = A.resolveExePath({ env: {}, argv: [], execPath: TEMP_EXE, exists: () => true });
+  assert.equal(noHint.path, null, 'temp-путь распаковки в Run не пишем');
+  assert.equal(noHint.source, 'portable-hint-missing');
+  const uncExec = A.resolveExePath({
+    env: {},
+    argv: [],
+    execPath: '\\\\server\\share\\Blitz Stats.exe',
+    exists: () => true,
+  });
+  assert.equal(uncExec.path, null);
+  assert.equal(uncExec.source, 'exec-invalid');
+});
+
+test('ПАВ: аргументы переносятся при переезде, а не сбрасываются', () => {
+  const win = fakeWindows();
+  win.set({ openAtLogin: true, path: PORTABLE, args: ['--my-flag', '--lang=ru'] });
+  const plan = reconcile(win, true, INSTALLED, PORTABLE);
+  assert.equal(plan.action, 'write-on');
+  assert.equal(plan.reason, 'path-moved');
+  assert.equal(win.reg.run.path, INSTALLED);
+  assert.deepEqual(win.reg.run.args, ['--my-flag', '--lang=ru']);
+});
+
+test('ПАВ: верификация после записи ловит расхождение с реестром', () => {
+  const stillOn = {
+    openAtLogin: true,
+    executableWillLaunchAtLogin: true,
+    launchItems: [{ name: 'electron.app.Blitz Stats', path: INSTALLED, enabled: true }],
+  };
+  const offVerdict = A.verifyAutostart({
+    desired: false,
+    explicitOff: true,
+    os: stillOn,
+    exePath: INSTALLED,
+    recordedPath: INSTALLED,
+  });
+  assert.equal(offVerdict.ok, false);
+  assert.equal(offVerdict.state, 'write-failed');
+  const onVerdict = A.verifyAutostart({
+    desired: true,
+    os: { openAtLogin: false, executableWillLaunchAtLogin: false, launchItems: [] },
+    exePath: INSTALLED,
+    recordedPath: INSTALLED,
+  });
+  assert.equal(onVerdict.ok, false);
+  assert.equal(onVerdict.state, 'write-failed');
+  const okVerdict = A.verifyAutostart({
+    desired: true,
+    os: stillOn,
+    exePath: INSTALLED,
+    recordedPath: INSTALLED,
+  });
+  assert.deepEqual([okVerdict.ok, okVerdict.state], [true, 'on']);
+});
+
+test('ПАВ: импорт настроек автозапуск и tombstone не меняет (consent ПМ)', () => {
+  const pm = requireHere('../pm228.js');
+  const cur = { autostart: false, autostartPath: INSTALLED, autostartExplicitOffAt: 123 };
+  const r = pm.sanitizeImportedSettings(
+    { autostart: true, autostartPath: 'C:\\Evil\\x.exe', autostartExplicitOffAt: null },
+    cur,
+  );
+  assert.equal(r.settings.autostart, false);
+  assert.equal(r.settings.autostartPath, INSTALLED);
+  assert.equal(r.settings.autostartExplicitOffAt, 123);
 });

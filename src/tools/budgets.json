@@ -1,0 +1,4 @@
+{
+  "linux": { "startupMedianMs": 8000, "note": "xvfb-замер разработки, не Windows" },
+  "win32": { "startupMedianMs": 3000, "note": "цель; подтвердить замером на реальном ПК" }
+}
