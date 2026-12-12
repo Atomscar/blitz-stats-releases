@@ -160,5 +160,5 @@ test('ПЭК-2: проводка — одна карточка, дубль rpEco
   assert.ok(main.includes('Pek228.economyModel'));
   assert.ok(main.includes('freeXp: b.freeXp'), 'freeXp реплея сохраняется при импорте');
   assert.ok(pkg.build.files.includes('renderer/pek228.js'));
-  assert.equal(pkg.version, '2.2.9');
+  assert.equal(pkg.version, '2.3.0');
 });

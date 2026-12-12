@@ -115,6 +115,7 @@ contextBridge.exposeInMainWorld('blitz', {
   closeBattleToast: () => ipcRenderer.invoke('close-battle-toast'),
   testBattlePopup: () => ipcRenderer.invoke('test-battle-popup'), // пакет 4: тестовый показ попапа
   sessionCardPng: (opts) => ipcRenderer.invoke('session-card-png', opts), // пакет 4: карточка сессии PNG (copy/save)
+  battleCardPng: (opts) => ipcRenderer.invoke('battle-card-png', opts), // 2.3.0 п.49: карточка боя PNG из реплея
   exportSettings: () => ipcRenderer.invoke('export-settings'), // 2.2.8 п.68
   importSettings: () => ipcRenderer.invoke('import-settings'),
   accountCardPng: (opts) => ipcRenderer.invoke('account-card-png', opts), // п.62

@@ -1,7 +1,8 @@
 // gates.cjs — С1 (2.2.9): все локальные гейты одной командой до пуша.
 // Запуск: npm run gates   (или node tools/gates.cjs)
-// Шаги: biome -> unit (node --test tools/*.test.cjs, включая ratchet С4)
-// -> pack-completeness -> actionlint -> gitleaks.
+// Шаги: biome -> unit (node --test tools/*.test.cjs, включая ratchet С4
+// и пакет П7 p7-*.test.cjs) -> pack-completeness -> asar-scan (П7 п.100)
+// -> actionlint -> gitleaks. Полный go/no-go: node tools/p7-go-no-go.cjs --full
 // Отсутствующий инструмент НЕ маскируется под успех: шаг печатается как
 // SKIP с причиной, итог честно показывает, что не проверялось.
 // Красный шаг не останавливает остальные: видна вся картина за один прогон,
@@ -94,6 +95,14 @@ function packStep() {
   };
 }
 
+function asarScanStep() {
+  return {
+    cmd: process.execPath,
+    args: [path.join('tools', 'p7-asar-scan.cjs')],
+    cwd: APP_ROOT,
+  };
+}
+
 function actionlintStep() {
   const bin = onPath('actionlint');
   if (!bin) return { skip: 'actionlint не установлен на этой машине (PATH)' };
@@ -118,6 +127,7 @@ const STEPS = [
   ['biome', biomeStep],
   ['unit', unitStep],
   ['pack-completeness', packStep],
+  ['asar-scan', asarScanStep],
   ['actionlint', actionlintStep],
   ['gitleaks', gitleaksStep],
 ];

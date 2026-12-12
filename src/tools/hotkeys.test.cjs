@@ -229,3 +229,157 @@ test('успешная смена снимает старую только по�
   assert.equal(gs.isRegistered('CommandOrControl+Shift+B'), false);
   assert.equal(gs.isRegistered('CommandOrControl+Shift+K'), true);
 });
+
+// --- ПХОТ229: остатки deep-analysis 19:06 CET ---
+function mockMapShortcut(external) {
+  const reg = new Map(Object.entries(external || {}));
+  return {
+    reg,
+    isRegistered: (a) => reg.has(a),
+    register: (a, fn) => (reg.has(a) ? false : (reg.set(a, fn), true)),
+    unregister: (a) => reg.delete(a),
+    unregisterAll: () => reg.clear(),
+  };
+}
+
+test('ПХОТ229: Command/Cmd на Windows/Linux — платформенный отказ, на macOS валиден', () => {
+  for (const plat of ['win32', 'linux']) {
+    assert.equal(Hotkeys.validateAccelerator('Command+B', plat).ok, false, plat);
+    assert.equal(Hotkeys.validateAccelerator('Command+B', plat).reason, 'unsupported-platform');
+    assert.equal(Hotkeys.validateAccelerator('Cmd+Shift+B', plat).ok, false, plat);
+    assert.ok(Hotkeys.validateAccelerator('Cmd+Shift+B', plat).message.includes('Ctrl'));
+  }
+  assert.equal(Hotkeys.isValidAccelerator('Command+B', 'darwin'), true);
+  assert.equal(Hotkeys.isValidAccelerator('CommandOrControl+Shift+B', 'win32'), true);
+});
+
+test('ПХОТ229: перекрёстная смена — откат не указывает на чужую регистрацию (оба порядка)', () => {
+  const fnA = () => 'A';
+  const fnB = () => 'B';
+  // a забирает прежнюю b, новая b занята: b без отката на клавишу a.
+  let gs = mockMapShortcut({
+    'CommandOrControl+Alt+V': fnB,
+    'CommandOrControl+Shift+B': fnA,
+    'CommandOrControl+Shift+X': 'other',
+  });
+  let r = Hotkeys.registerHotkeys(
+    gs,
+    [
+      { id: 'a', accelerator: 'Ctrl+Alt+V', action: fnA },
+      { id: 'b', accelerator: 'Ctrl+Shift+X', action: fnB },
+    ],
+    {
+      owned: ['CommandOrControl+Shift+B', 'CommandOrControl+Alt+V'],
+      previousById: { a: 'CommandOrControl+Shift+B', b: 'CommandOrControl+Alt+V' },
+    },
+  );
+  assert.equal(r.a.ok, true);
+  assert.equal(r.b.ok, false);
+  assert.equal(r.b.rolledBack, false, JSON.stringify(r.b));
+  assert.equal(r.b.activeAccelerator, '');
+  assert.equal(gs.reg.get('CommandOrControl+Alt+V'), fnA);
+  // a падает с откатом, потом b забирает прежнюю a: откат a честно снят.
+  gs = mockMapShortcut({
+    'CommandOrControl+Shift+B': fnA,
+    'CommandOrControl+Alt+V': fnB,
+    'CommandOrControl+Shift+X': 'other',
+  });
+  r = Hotkeys.registerHotkeys(
+    gs,
+    [
+      { id: 'a', accelerator: 'Ctrl+Shift+X', action: fnA },
+      { id: 'b', accelerator: 'Ctrl+Shift+B', action: fnB },
+    ],
+    {
+      owned: ['CommandOrControl+Shift+B', 'CommandOrControl+Alt+V'],
+      previousById: { a: 'CommandOrControl+Shift+B', b: 'CommandOrControl+Alt+V' },
+    },
+  );
+  assert.equal(r.b.ok, true);
+  assert.equal(r.a.rolledBack, false, JSON.stringify(r.a));
+  assert.equal(r.a.activeAccelerator, '');
+  assert.equal(gs.reg.get('CommandOrControl+Shift+B'), fnB);
+  // Честный обмен местами обеими клавишами по-прежнему работает.
+  gs = mockMapShortcut({ 'CommandOrControl+Shift+B': fnA, 'CommandOrControl+Alt+V': fnB });
+  r = Hotkeys.registerHotkeys(
+    gs,
+    [
+      { id: 'a', accelerator: 'Ctrl+Alt+V', action: fnA },
+      { id: 'b', accelerator: 'Ctrl+Shift+B', action: fnB },
+    ],
+    {
+      owned: ['CommandOrControl+Shift+B', 'CommandOrControl+Alt+V'],
+      previousById: { a: 'CommandOrControl+Shift+B', b: 'CommandOrControl+Alt+V' },
+    },
+  );
+  assert.equal(r.a.ok, true);
+  assert.equal(r.b.ok, true);
+});
+
+test('ПХОТ229: дубль id, def без action, мусорные формы не бросают и не теряют регистрацию', () => {
+  const gs = mockMapShortcut();
+  const r = Hotkeys.registerHotkeys(gs, [
+    { id: 'a', accelerator: 'Ctrl+Shift+B', action: () => {} },
+    { id: 'a', accelerator: 'Ctrl+Shift+C', action: () => {} },
+  ]);
+  assert.equal(gs.reg.size, 1);
+  assert.equal(r.a.accelerator, 'CommandOrControl+Shift+B');
+  assert.equal(r.a.duplicateIgnored, true);
+  const noAction = Hotkeys.registerHotkeys(mockMapShortcut(), [
+    { id: 'a', accelerator: 'Ctrl+Shift+B' },
+  ]);
+  assert.equal(noAction.a.ok, false);
+  assert.equal(noAction.a.reason, 'invalid-action');
+  assert.doesNotThrow(() => Hotkeys.registerHotkeys(mockMapShortcut(), { id: 'a' }));
+  assert.doesNotThrow(() => Hotkeys.registerHotkeys(mockMapShortcut(), null));
+  assert.doesNotThrow(() => Hotkeys.unregisterHotkeys(mockMapShortcut(), 'Ctrl+B'));
+  assert.doesNotThrow(() => Hotkeys.unregisterHotkeys(null, 42));
+});
+
+test('ПХОТ229: пустая главная клавиша = выкл; toggle без action не создаётся', () => {
+  assert.equal(
+    Hotkeys.defaultHotkeyDefs({ widgetHotkey: '' }, { toggleWidget: () => {} }).length,
+    0,
+  );
+  assert.equal(Hotkeys.defaultHotkeyDefs({}, {}).length, 0);
+  assert.equal(
+    Hotkeys.defaultHotkeyDefs({ widgetHotkey: '', widgetViewHotkey: '' }, {
+      toggleWidget: () => {},
+      cycleWidgetView: () => {},
+    }).length,
+    0,
+  );
+});
+
+test('ПХОТ229: NumLock/медиа/громкость валидны и захватываются по code; AltGr сильный', () => {
+  for (const acc of [
+    'Ctrl+NumLock',
+    'Ctrl+MediaPlayPause',
+    'Ctrl+MediaNextTrack',
+    'Ctrl+MediaPreviousTrack',
+    'Ctrl+MediaStop',
+    'Ctrl+VolumeUp',
+    'Ctrl+VolumeDown',
+    'Ctrl+VolumeMute',
+  ]) {
+    assert.equal(Hotkeys.isValidAccelerator(acc), true, acc);
+  }
+  for (const [code, acc] of [
+    ['NumLock', 'CommandOrControl+NumLock'],
+    ['MediaPlayPause', 'CommandOrControl+MediaPlayPause'],
+    ['MediaTrackNext', 'CommandOrControl+MediaNextTrack'],
+    ['MediaTrackPrevious', 'CommandOrControl+MediaPreviousTrack'],
+    ['MediaStop', 'CommandOrControl+MediaStop'],
+    ['VolumeUp', 'CommandOrControl+VolumeUp'],
+    ['AudioVolumeDown', 'CommandOrControl+VolumeDown'],
+    ['VolumeMute', 'CommandOrControl+VolumeMute'],
+  ]) {
+    const cap = Hotkeys.acceleratorFromKeyEvent({ code, ctrlKey: true });
+    assert.equal(cap.ok, true, code + ' ' + JSON.stringify(cap));
+    assert.equal(cap.accelerator, acc, code);
+  }
+  const altGr = Hotkeys.acceleratorFromKeyEvent({ code: 'KeyB', altGraph: true });
+  assert.equal(altGr.ok, true, JSON.stringify(altGr));
+  assert.equal(Hotkeys.isValidAccelerator('AltGr+B'), true);
+  assert.equal(Hotkeys.formatAccelerator('Ctrl+Plus'), 'Ctrl + +');
+});

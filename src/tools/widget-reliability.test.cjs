@@ -110,3 +110,47 @@ test('ПН-3 миграция существующего профиля: оди�
   const userOn = Object.assign({}, m.settings, { widgetAutoPhase: true });
   assert.equal(R.migrateAutoPhase(userOn).settings.widgetAutoPhase, true);
 });
+
+test('ПВИД2-229 клик: mouseup раньше mousedown и rect=Infinity — отмена', () => {
+  const rect = { left: 0, top: 0, right: 50, bottom: 50 };
+  const intent = R.createIntent('wGear', 10, 10, 5000);
+  assert.equal(R.decideMouseUp(intent, { x: 10, y: 10, at: 1000, button: 0, rect }), 'cancel');
+  const intent2 = R.createIntent('wGear', 10, 10, 1000);
+  assert.equal(
+    R.decideMouseUp(intent2, {
+      x: 9999, y: 9999, at: 1100, button: 0,
+      rect: { left: -Infinity, top: -Infinity, right: Infinity, bottom: Infinity },
+    }),
+    'cancel',
+  );
+  assert.equal(R.pointInRect(10, 10, { left: 0, top: 0, right: 0, bottom: 50 }), false);
+});
+
+test('ПВИД2-229 диагностика: счётчики числа, без отрицательных', () => {
+  const s = R.noteClickEvent(
+    { recovered: '5', lost: -3, lastButton: '', lastReason: '', lastAt: 0 },
+    { kind: 'recovered', buttonId: 'wGear', reason: 'x', at: -100 },
+  );
+  assert.equal(s.recovered, 6);
+  assert.equal(s.lost, 0);
+  assert.ok(s.lastAt >= 0);
+  assert.ok(!R.clickDiagText({ recovered: 0, lost: -3 }).includes('-3'));
+  assert.equal(R.clickDiagText({ recovered: '2', lost: 0 }).includes('2'), true);
+});
+
+test('ПВИД2-229 вид: мусорный авто/ручной не проходит насквозь', () => {
+  assert.equal(R.effectiveWidgetView('session', 'xxx', { widgetAutoPhase: true }), 'session');
+  assert.equal(R.effectiveWidgetView('xxx', null, {}), 'main');
+  assert.equal(R.effectiveWidgetView('xxx', 'post', { widgetAutoPhase: true }), 'post');
+});
+
+test('ПВИД2-229 миграция: guard-строка true не выключает повторно', () => {
+  const r = R.migrateAutoPhase({ widgetAutoPhase: true, widgetAutoPhaseMigrated228: 'true' });
+  assert.equal(r.migrated, false);
+  assert.equal(r.settings.widgetAutoPhase, true);
+});
+
+test('ПВИД2-229 hover: mouseout скрывает кнопки при stale pointerInside', () => {
+  assert.equal(R.hoverAfter('mouseout', true), false);
+  assert.equal(R.hoverAfter('blur', true), true);
+});

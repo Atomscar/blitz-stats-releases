@@ -17,7 +17,8 @@
 // Зависимости инжектятся (fetch, safeStorage, fs) — для тестов без Electron.
 
 const crypto = require('node:crypto');
-const AtomicWrite = require('./atomic-write.js'); // 2.2.7 (пакет 5а): экспорт лицензии пишется атомарно
+const AtomicWrite = require('./atomic-write.js');
+const TrialSM = require('./trial-state-machine.js'); // П11 п.145: контракт доступа // 2.2.7 (пакет 5а): экспорт лицензии пишется атомарно
 
 const USE_SERVER_LICENSE = true; // 2.2.5: включён; fallback — локальная HWID-привязка (hwid-license.js).
 const SERVER_URL = 'https://blitz-stats-licenses.atomscar1.workers.dev'; // живой Worker лицензий
@@ -456,6 +457,54 @@ function importLicenseFile(deps, filePath) {
   };
 }
 
+// П11 п.145: результат проверки лицензии -> вход JSON-контракта
+// доступа. Неопределённость (server_unreachable без токена, битый
+// токен, неизвестная причина) — certainty 'uncertain', Pro не даёт;
+// живой офлайн-токен — 'offline', ответ сервера — 'confirmed'.
+function licenseAccessInput(check) {
+  const c = check && typeof check === 'object' ? check : {};
+  const reason = c.reason || null;
+  if (c.pro === true) {
+    return {
+      state: c.source === 'offline_token' ? 'license_offline_grace' : 'license_active',
+      certainty: c.source === 'offline_token' ? 'offline' : 'confirmed',
+      reason: reason,
+      daysLeft: Number.isFinite(c.daysLeft) ? c.daysLeft : null,
+    };
+  }
+  if (c.pro === false) {
+    if (reason === 'expired')
+      return { state: 'license_expired', certainty: 'confirmed', reason: reason, daysLeft: 0 };
+    if (reason === 'revoked' || reason === 'frozen')
+      return { state: 'license_revoked', certainty: 'confirmed', reason: reason, daysLeft: null };
+    if (reason === 'bound_to_other_pc')
+      return {
+        state: 'license_bound_other_pc',
+        certainty: 'confirmed',
+        reason: reason,
+        daysLeft: null,
+      };
+    if (reason === 'none' || c.source === 'none')
+      return { state: 'free', certainty: 'confirmed', reason: reason, daysLeft: null };
+  }
+  return {
+    state: 'unknown',
+    certainty: 'uncertain',
+    reason: reason || 'license-uncertain',
+    daysLeft: null,
+  };
+}
+
+// Готовый контракт из проверки лицензии (+ необязательный триал).
+function accessContractFromLicense(check, trial, nowMs) {
+  const lic = licenseAccessInput(check);
+  return TrialSM.buildAccessContract({
+    license: lic.state === 'free' ? null : lic, // unknown сохраняет неопределённость
+    trial: trial || null,
+    now: nowMs,
+  });
+}
+
 module.exports = {
   USE_SERVER_LICENSE,
   SERVER_URL,
@@ -475,4 +524,6 @@ module.exports = {
   deactivateViaServer,
   exportLicenseFile,
   importLicenseFile,
+  licenseAccessInput,
+  accessContractFromLicense,
 };

@@ -85,8 +85,16 @@ function createIntent(buttonId, x, y, at) {
 }
 
 function pointInRect(x, y, rect) {
-  if (!rect) return false;
-  return x >= rect.left && x <= rect.right && y >= rect.top && y <= rect.bottom;
+  // ПВИД2-229: rect с Infinity/NaN или нулевой/перевёрнутый — не кнопка:
+  // иначе любое отпускание засчитывалось «в кнопке».
+  if (!rect || typeof rect !== 'object') return false;
+  if (!Number.isFinite(x) || !Number.isFinite(y)) return false;
+  const { left, top, right, bottom } = rect;
+  if (![left, top, right, bottom].every((v) => typeof v === 'number' && Number.isFinite(v))) {
+    return false;
+  }
+  if (!(right > left) || !(bottom > top)) return false;
+  return x >= left && x <= right && y >= top && y <= bottom;
 }
 
 // Решение на mouseup. rect — текущая геометрия той же кнопки (после
@@ -98,7 +106,11 @@ function decideMouseUp(intent, up) {
   if (!intent || !up) return 'cancel';
   if (intent.clickFired) return 'already';
   if (!Number.isFinite(up.x) || !Number.isFinite(up.y) || !Number.isFinite(up.at)) return 'cancel';
-  if (up.at - intent.at > INTENT_MAX_MS) return 'cancel';
+  if (!Number.isFinite(intent.at) || !HEADER_BUTTON_IDS.includes(intent.buttonId)) return 'cancel';
+  const heldMs = up.at - intent.at;
+  // ПВИД2-229: mouseup раньше mousedown (отрицательная длительность) —
+  // не клик, а битые часы/мусорное событие.
+  if (heldMs < 0 || heldMs > INTENT_MAX_MS) return 'cancel';
   if (up.button !== undefined && up.button !== 0) return 'cancel';
   if (!pointInRect(up.x, up.y, up.rect)) return 'cancel';
   return 'fire-recovered';
@@ -111,7 +123,10 @@ function decideMouseUp(intent, up) {
 // Скрывают только реальный уход курсора и скрытие окна.
 function hoverAfter(event, pointerInside) {
   if (event === 'mouseenter' || event === 'mousemove' || event === 'mousedown') return true;
-  if (event === 'mouseleave' || event === 'mouseout-null' || event === 'hidden') return false;
+  // 'mouseout' сюда приходит только как уход в никуда (relatedTarget
+  // == null, рендерер фильтрует переходы между детьми окна); при stale
+  // pointerInside кнопки обязаны скрыться (ПВИД2-229).
+  if (['mouseleave', 'mouseout', 'mouseout-null', 'hidden'].includes(event)) return false;
   if (event === 'blur') return !!pointerInside;
   return !!pointerInside;
 }
@@ -124,23 +139,34 @@ function emptyClickStats() {
   return { recovered: 0, lost: 0, lastButton: '', lastReason: '', lastAt: 0 };
 }
 
+// ПВИД2-229: счётчик из битого store — число, а не строка («5»+1="51")
+// и не отрицательное; мусор = 0.
+function cleanCount(v) {
+  const n = typeof v === 'number' ? v : typeof v === 'string' && v.trim() !== '' ? Number(v) : NaN;
+  return Number.isFinite(n) && n > 0 ? Math.floor(n) : 0;
+}
+
 function noteClickEvent(stats, ev) {
   const s = stats && typeof stats === 'object' ? stats : emptyClickStats();
   if (!ev || typeof ev !== 'object') return s;
-  if (ev.kind === 'recovered') s.recovered = (s.recovered || 0) + 1;
-  else if (ev.kind === 'lost') s.lost = (s.lost || 0) + 1;
-  else return s;
+  if (ev.kind !== 'recovered' && ev.kind !== 'lost') return s;
+  s.recovered = cleanCount(s.recovered);
+  s.lost = cleanCount(s.lost);
+  s[ev.kind] += 1;
   s.lastButton = HEADER_BUTTON_IDS.includes(ev.buttonId) ? ev.buttonId : '';
   s.lastReason = typeof ev.reason === 'string' ? ev.reason.slice(0, 80) : '';
-  s.lastAt = Number.isFinite(ev.at) ? ev.at : Date.now();
+  s.lastAt = Number.isFinite(ev.at) && ev.at >= 0 ? ev.at : Date.now();
   return s;
 }
 
 function clickDiagText(stats) {
-  if (!stats || (!stats.recovered && !stats.lost)) return '';
+  if (!stats || typeof stats !== 'object') return '';
+  const recovered = cleanCount(stats.recovered);
+  const lost = cleanCount(stats.lost);
+  if (!recovered && !lost) return '';
   const parts = [];
-  if (stats.recovered) parts.push('кликов кнопок спасено самовосстановлением: ' + stats.recovered);
-  if (stats.lost) parts.push('кликов без реакции: ' + stats.lost);
+  if (recovered) parts.push('кликов кнопок спасено самовосстановлением: ' + recovered);
+  if (lost) parts.push('кликов без реакции: ' + lost);
   return parts.join('; ') + '.';
 }
 
@@ -156,9 +182,14 @@ function autoSwitchAllowed(settings) {
   return !!(settings && settings.widgetAutoPhase === true);
 }
 
+const WIDGET_VIEWS = ['main', 'session', 'career', 'mini', 'tanks', 'pre', 'post'];
+
 function effectiveWidgetView(manualView, autoView, settings) {
-  if (autoView && autoSwitchAllowed(settings)) return autoView;
-  return manualView || 'main';
+  // ПВИД2-229: мусорный вид не проходит насквозь — авто игнорируется,
+  // ручной падает в «Основной».
+  const manual = WIDGET_VIEWS.includes(manualView) ? manualView : 'main';
+  if (WIDGET_VIEWS.includes(autoView) && autoSwitchAllowed(settings)) return autoView;
+  return manual;
 }
 
 // Одноразовая миграция существующего профиля: автопереключение вида
@@ -167,7 +198,15 @@ function effectiveWidgetView(manualView, autoView, settings) {
 // подписью «Сам переключать вид до/после боя».
 function migrateAutoPhase(settings) {
   const s = settings && typeof settings === 'object' ? settings : {};
-  if (s.widgetAutoPhaseMigrated228 === true) return { settings: s, migrated: false };
+  // Guard строкой 'true' = уже мигрировано: повтор не выключает
+  // включённое пользователем (урок 2.2.6, ПВИД2-229).
+  if (
+    s.widgetAutoPhaseMigrated228 === true ||
+    (typeof s.widgetAutoPhaseMigrated228 === 'string' &&
+      s.widgetAutoPhaseMigrated228.trim().toLowerCase() === 'true')
+  ) {
+    return { settings: s, migrated: false };
+  }
   const out = Object.assign({}, s, {
     widgetAutoPhase: false,
     widgetAutoPhaseMigrated228: true,
@@ -194,6 +233,7 @@ module.exports = {
   noteClickEvent,
   clickDiagText,
   AUTO_VIEW_MS,
+  WIDGET_VIEWS,
   autoSwitchAllowed,
   effectiveWidgetView,
   migrateAutoPhase,

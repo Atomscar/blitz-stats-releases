@@ -269,11 +269,128 @@ function shortId(fingerprint) {
   return String(fp || '').slice(0, 12);
 }
 
+// ---------- 2.3.0 (П11, п.140): weighted drift с историей ----------
+// Советующая (advisory) оценка дрейфа железа поверх matchFingerprints:
+// решение о том же ПК по-прежнему принимает 2-of-3, drift ничего не
+// разрешает и не запрещает сам — он объясняет и предупреждает.
+// Веса: плата стабильнее диска, UUID меняется при перепрошивке BIOS,
+// fallback (MachineGuid) — самый слабый сигнал.
+const DRIFT_WEIGHTS = Object.freeze({ board: 0.4, disk: 0.35, uuid: 0.25, fallback: 0.1 });
+const DRIFT_NAMES = Object.freeze(['board', 'disk', 'uuid', 'fallback']);
+const DRIFT_HISTORY_CAP = 24;
+const DRIFT_DAY_MS = 24 * 60 * 60 * 1000;
+
+function componentsOf(fp) {
+  return fp && typeof fp === 'object' && fp.components && typeof fp.components === 'object'
+    ? fp.components
+    : {};
+}
+
+// История отпечатков [{at, components}]: одинаковый подряд не
+// дублируется, кап по длине, сырых серийников здесь нет — только хэши.
+function appendFingerprintHistory(history, fingerprint, atMs) {
+  const list = (Array.isArray(history) ? history : []).filter(
+    (e) => e && typeof e === 'object' && Number.isFinite(e.at),
+  );
+  const comps = {};
+  for (const n of DRIFT_NAMES) comps[n] = componentsOf(fingerprint)[n] || null;
+  const at = Number.isFinite(atMs) ? atMs : Date.now();
+  const last = list[list.length - 1];
+  const same =
+    last &&
+    DRIFT_NAMES.every(
+      (n) => (last.components || {})[n] === comps[n] || (!last.components?.[n] && !comps[n]),
+    );
+  if (same) return list.slice(-DRIFT_HISTORY_CAP);
+  return list.concat([{ at: at, components: comps }]).slice(-DRIFT_HISTORY_CAP);
+}
+
+// Скорость изменений по истории: события смены компонента (оба
+// значения известны и различны) за окно; норма — на 30 дней.
+function driftVelocity(history, nowMs, windowDays) {
+  const now = Number.isFinite(nowMs) ? nowMs : Date.now();
+  const win = (Number(windowDays) > 0 ? Number(windowDays) : 90) * DRIFT_DAY_MS;
+  const list = (Array.isArray(history) ? history : [])
+    .filter((e) => e && Number.isFinite(e.at) && now - e.at <= win && e.at <= now)
+    .slice()
+    .sort((a, b) => a.at - b.at);
+  let events = 0;
+  const perComponent = { board: 0, disk: 0, uuid: 0, fallback: 0 };
+  for (let i = 1; i < list.length; i++) {
+    for (const n of DRIFT_NAMES) {
+      const a = (list[i - 1].components || {})[n];
+      const b = (list[i].components || {})[n];
+      if (a && b && a !== b) {
+        events += 1;
+        perComponent[n] += 1;
+      }
+    }
+  }
+  const spanDays =
+    list.length > 1 ? Math.max(1, (list[list.length - 1].at - list[0].at) / DRIFT_DAY_MS) : null;
+  return {
+    events: events,
+    perComponent: perComponent,
+    windowDays: win / DRIFT_DAY_MS,
+    // Нет истории — скорость неизвестна (null), а не ноль.
+    changesPer30Days: spanDays == null ? null : +((events / spanDays) * 30).toFixed(3),
+    rapid: spanDays != null && events >= 3 && (events / spanDays) * 30 >= 3,
+  };
+}
+
+// baseline/current — объекты отпечатка; history — прошлые снимки
+// (включая, возможно, baseline). score 0..1: доля веса совпавших
+// сравнимых компонентов; drift = 1 - score.
+function weightedDrift(baseline, current, history, nowMs) {
+  const a = componentsOf(baseline);
+  const b = componentsOf(current);
+  let matchedWeight = 0;
+  let comparableWeight = 0;
+  const changed = [];
+  const missing = [];
+  for (const n of DRIFT_NAMES) {
+    if (a[n] && b[n]) {
+      comparableWeight += DRIFT_WEIGHTS[n];
+      if (a[n] === b[n]) matchedWeight += DRIFT_WEIGHTS[n];
+      else changed.push(n);
+    } else if (a[n] || b[n]) missing.push(n);
+  }
+  const score = comparableWeight > 0 ? matchedWeight / comparableWeight : null;
+  const velocity = driftVelocity(history, nowMs);
+  const match = matchFingerprints(baseline, current);
+  let level = 'unknown';
+  if (score != null) {
+    level =
+      score >= 0.999 && !velocity.rapid
+        ? 'stable'
+        : score >= 0.6 && !velocity.rapid
+          ? 'watch'
+          : 'rebind-likely';
+  }
+  return {
+    score: score == null ? null : +score.toFixed(6),
+    drift: score == null ? null : +(1 - score).toFixed(6),
+    changed: changed,
+    missing: missing,
+    comparableWeight: +comparableWeight.toFixed(6),
+    velocity: velocity,
+    level: level,
+    // Итоговое «тот же ПК» — только правило 2-of-3, не drift.
+    match: match.match,
+    matchReason: match.reason,
+    advisory: true,
+  };
+}
+
 module.exports = {
   SCHEMA_VERSION,
   MATCH_THRESHOLD,
   getFingerprint,
   matchFingerprints,
+  DRIFT_WEIGHTS,
+  weightedDrift,
+  driftVelocity,
+  appendFingerprintHistory,
   shortId,
   // Экспорт для тестов:
   _normalizeComponent: normalizeComponent,

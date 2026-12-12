@@ -22,6 +22,12 @@ const ROW_IDS = [
   'lifetime',
   'xp',
   'spotted',
+  // ПВИД2-229: боевые строки последнего боя — тот же список, что в
+  // main.js/renderer/widget-reliability.js (14). Раньше layout знал 11
+  // и пресет/профиль/экспорт молча выключали включённые боевые строки.
+  'battleDamage',
+  'battleAssist',
+  'battleBlocked',
 ];
 const VIEWS = ['main', 'session', 'career', 'mini', 'tanks', 'pre', 'post'];
 // Шрифты — только встроенные OFL из assets/fonts (fonts.css), локально,
@@ -53,6 +59,9 @@ function defaultRows() {
     { id: 'lifetime', on: false, sep: false },
     { id: 'xp', on: false, sep: false },
     { id: 'spotted', on: false, sep: false },
+    { id: 'battleDamage', on: false, sep: false },
+    { id: 'battleAssist', on: false, sep: false },
+    { id: 'battleBlocked', on: false, sep: false },
   ];
 }
 function rowsWith(onIds, order) {
@@ -101,70 +110,8 @@ function defaultLayout() {
 }
 const LAYOUT_KEYS = Object.keys(defaultLayout());
 
-// Пресеты — готовые раскладки одной кнопкой. Применяются сразу; ручные
-// настройки после пресета — обычные настройки, пресет ничего не держит
-// (активный пресет определяется точным совпадением, см. matchPreset).
-// «Стрим» НЕ скрывает виджет от захвата экрана — это отдельная галочка
-// в настройках, пресет её честно не трогает.
-const PRESETS = [
-  {
-    id: 'standard',
-    label: 'Обычный набор',
-    hint: 'Как при установке: бои, ср. урон, винрейт',
-    layout: defaultLayout(),
-  },
-  {
-    id: 'compact',
-    label: 'Компактный набор',
-    hint: 'Минимум места: винрейт и ср. урон, масштаб 80%',
-    layout: Object.assign(defaultLayout(), {
-      view: 'mini',
-      widgetScale: 0.8,
-      widgetRows: rowsWith(['damage', 'winrate']),
-      widgetShowSession: false,
-      widgetGoalShow: false,
-      widgetSparkline: false,
-    }),
-  },
-  {
-    id: 'session',
-    label: 'Сессионный набор',
-    hint: 'Текущая сессия: бои, урон, винрейт, серия, тренд и цель дня',
-    layout: Object.assign(defaultLayout(), {
-      view: 'session',
-      widgetRows: rowsWith(['battles', 'damage', 'winrate', 'streak']),
-    }),
-  },
-  {
-    id: 'stream',
-    label: 'Набор для стрима',
-    hint: 'Крупно и читаемо на записи: масштаб 130%, непрозрачный фон',
-    layout: Object.assign(defaultLayout(), {
-      view: 'main',
-      widgetScale: 1.3,
-      widgetFontFamily: 'manrope',
-      widgetOpacity: 1,
-      widgetAccent: 'blue',
-      widgetRows: rowsWith(['battles', 'damage', 'winrate', 'survival', 'accuracy', 'frags']),
-    }),
-  },
-  {
-    id: 'minimum',
-    label: 'Минимальный набор',
-    hint: 'Только винрейт и ср. урон иконками',
-    layout: Object.assign(defaultLayout(), {
-      view: 'mini',
-      widgetScale: 0.75,
-      widgetIcons: true,
-      widgetRows: rowsWith(['damage', 'winrate']),
-      widgetShowSession: false,
-      widgetGoalShow: false,
-      widgetSparkline: false,
-      widgetHoverDim: true,
-      widgetHoverDimLevel: 0.6,
-    }),
-  },
-];
+const WidgetCountup = require('./widget-countup.js'); // пресеты+CountUp вынесены (ratchet)
+const PRESETS = WidgetCountup.buildPresets(defaultLayout, rowsWith);
 // ПВ п.6+п.7: геометрия окна константна (480x256 CSS-px), размер
 // меняет ТОЛЬКО масштаб пользователя (zoom в main): смена вида и цифр
 // окно не дёргает, список танков скроллится внутри фиксированной
@@ -180,17 +127,29 @@ function widgetGeometry() {
 //   масштаб цифр как есть. Одноразово, guard-флаг в settings.
 const SIZE_FACTOR = { compact: 360 / 440, medium: 1, wide: 560 / 440 };
 const FONT_FACTOR = { small: 16 / 22, medium: 1, large: 26 / 22 };
+// ПВИД2-229: Number(null)=0 и Number('')=0 сжимали виджет вдвое/на 10%
+// от битого store. Отсутствующее/мусорное значение = нейтральный 1;
+// числовая строка из legacy-store по-прежнему принимается.
+function finiteNumOr(v, fallback) {
+  if (typeof v === 'number' && Number.isFinite(v)) return v;
+  if (typeof v === 'string' && v.trim() !== '' && Number.isFinite(Number(v))) return Number(v);
+  return fallback;
+}
 function foldSizeControls(scale, size, fontSize, textScale) {
-  const ts = Number.isFinite(Number(textScale))
-    ? Math.min(1.25, Math.max(0.9, Number(textScale)))
-    : 1;
+  const ts = Math.min(1.25, Math.max(0.9, finiteNumOr(textScale, 1)));
   const factor = (SIZE_FACTOR[size] || 1) * (FONT_FACTOR[fontSize] || 1) * ts;
-  const base = Number.isFinite(Number(scale)) ? Number(scale) : 1;
+  const base = finiteNumOr(scale, 1);
   return Math.min(2, Math.max(0.5, Math.round(base * factor * 100) / 100));
+}
+// Guard одноразовой миграции: true и строка 'true' (сериализация в
+// store) одинаково означают «уже сделано» — повторная миграция не
+// должна сбрасывать включённое пользователем (урок 2.2.6, ПВИД2-229).
+function migrationDone(v) {
+  return v === true || (typeof v === 'string' && v.trim().toLowerCase() === 'true');
 }
 function migrateSizeControls(settings) {
   const s = Object.assign({}, settings || {});
-  if (s.widgetSizeControlsMigratedPv228 === true) return { migrated: false, settings: s };
+  if (migrationDone(s.widgetSizeControlsMigratedPv228)) return { migrated: false, settings: s };
   s.widgetScale = foldSizeControls(
     s.widgetScale,
     s.widgetSize,
@@ -204,7 +163,11 @@ function migrateSizeControls(settings) {
   return { migrated: true, settings: s };
 }
 function presetById(id) {
-  return PRESETS.find((p) => p.id === id) || null;
+  const p = PRESETS.find((x) => x.id === id);
+  if (!p) return null;
+  // ПВИД2-229: копия, а не ссылка — правка возвращённого layout не
+  // должна портить сам пресет на всю сессию.
+  return { id: p.id, label: p.label, hint: p.hint, layout: JSON.parse(JSON.stringify(p.layout)) };
 }
 
 function isPlainObj(v) {
@@ -215,29 +178,48 @@ function clampNum(v, lo, hi, fallback) {
   if (!Number.isFinite(n)) return fallback;
   return Math.min(hi, Math.max(lo, n));
 }
+const BATTLE_ROW_IDS = ['battleDamage', 'battleAssist', 'battleBlocked'];
 function normalizeRowsStrict(rows) {
   if (!Array.isArray(rows)) return null;
   const seen = new Set();
   const out = [];
   for (const r of rows) {
     if (!isPlainObj(r) || ROW_IDS.indexOf(r.id) < 0 || seen.has(r.id)) return null;
+    if (Object.keys(r).some((k) => k !== 'id' && k !== 'on' && k !== 'sep')) return null;
     if (typeof r.on !== 'boolean' || typeof r.sep !== 'boolean') return null;
     seen.add(r.id);
     out.push({ id: r.id, on: r.on, sep: r.sep });
   }
-  for (const d of defaultRows()) if (!seen.has(d.id)) out.push(d);
+  for (const d of defaultRows()) {
+    if (seen.has(d.id)) continue;
+    // Частичный список строк в strict — отказ (молчаливый сброс чужих
+    // настроек в дефолт), кроме боевых строк: их не было в экспортах
+    // до ПВИД2-229, legacy-строка добирается выключенными.
+    if (BATTLE_ROW_IDS.indexOf(d.id) < 0) return null;
+    out.push(d);
+  }
   return out;
 }
 function normalizeRowsLoose(rows) {
   const list = Array.isArray(rows) ? rows : [];
-  const seen = new Set();
+  const byId = new Map();
   const out = [];
   for (const r of list) {
-    if (!isPlainObj(r) || ROW_IDS.indexOf(r.id) < 0 || seen.has(r.id)) continue;
-    seen.add(r.id);
-    out.push({ id: r.id, on: r.on !== false, sep: r.sep === true });
+    if (!isPlainObj(r) || ROW_IDS.indexOf(r.id) < 0) continue;
+    const prev = byId.get(r.id);
+    if (prev) {
+      // ПВИД2-229: дубль в loose-store — последнее явное значение
+      // побеждает (как повторная запись настройки), позиция — первая.
+      // В strict-импорте дубль по-прежнему отказ целиком.
+      prev.on = r.on !== false;
+      prev.sep = r.sep === true;
+      continue;
+    }
+    const row = { id: r.id, on: r.on !== false, sep: r.sep === true };
+    byId.set(r.id, row);
+    out.push(row);
   }
-  for (const d of defaultRows()) if (!seen.has(d.id)) out.push(d);
+  for (const d of defaultRows()) if (!byId.has(d.id)) out.push(d);
   return out;
 }
 function normalizeViewsLoose(v) {
@@ -256,6 +238,13 @@ function normalizeLayout(input, strict) {
   if (strict) {
     for (const k of Object.keys(input)) {
       if (LAYOUT_KEYS.indexOf(k) < 0) return fail('Неизвестный ключ раскладки: ' + k);
+    }
+    // ПВИД2-229: частичная раскладка в strict — отказ целиком, а не
+    // молчаливый сброс отсутствующих ключей в дефолт поверх чужих
+    // настроек. Легитимные источники (экспорт, пресет, профиль) всегда
+    // несут все ключи.
+    for (const k of LAYOUT_KEYS) {
+      if (input[k] === undefined) return fail('Неполная раскладка: нет ключа ' + k);
     }
   }
   const d = defaultLayout();
@@ -288,11 +277,11 @@ function normalizeLayout(input, strict) {
     FONT_FAMILIES.map((f) => f[0]),
   );
   if (s.widgetTextScale === undefined) out.widgetTextScale = d.widgetTextScale;
-  else if (TEXT_SCALES.indexOf(Number(s.widgetTextScale)) >= 0) {
-    out.widgetTextScale = Number(s.widgetTextScale);
+  else if (typeof s.widgetTextScale === 'number' && TEXT_SCALES.indexOf(s.widgetTextScale) >= 0) {
+    out.widgetTextScale = s.widgetTextScale;
   } else if (strict) return fail('Масштаб цифр вне списка: ' + s.widgetTextScale);
   else {
-    const n = clampNum(s.widgetTextScale, 0.9, 1.25, 1);
+    const n = Math.min(1.25, Math.max(0.9, finiteNumOr(s.widgetTextScale, 1)));
     out.widgetTextScale = TEXT_SCALES.reduce((best, x) =>
       Math.abs(x - n) < Math.abs(best - n) ? x : best,
     );
@@ -336,6 +325,9 @@ function normalizeLayout(input, strict) {
         return fail('Битый список видов виджета');
       }
     }
+    for (const k of VIEWS) {
+      if (s.widgetViewsEnabled[k] === undefined) return fail('Неполный список видов виджета');
+    }
     out.widgetViewsEnabled = normalizeViewsLoose(s.widgetViewsEnabled);
   } else out.widgetViewsEnabled = normalizeViewsLoose(s.widgetViewsEnabled);
   for (const k of LAYOUT_KEYS) {
@@ -368,9 +360,14 @@ function layoutFromSettings(settings, view) {
   return normalizeLayout(raw, false).layout;
 }
 function layoutsEqual(a, b) {
-  const na = normalizeLayout(a || {}, false).layout;
-  const nb = normalizeLayout(b || {}, false).layout;
-  return JSON.stringify(na) === JSON.stringify(nb);
+  // ПВИД2-229: равенство — только двух полных валидных раскладок.
+  // Раньше null/мусор нормализовался в дефолт и совпадал со
+  // «стандартом» — подсветка активного пресета/профиля врала.
+  if (!isPlainObj(a) || !isPlainObj(b)) return false;
+  const na = normalizeLayout(a, true);
+  const nb = normalizeLayout(b, true);
+  if (!na.ok || !nb.ok) return false;
+  return JSON.stringify(na.layout) === JSON.stringify(nb.layout);
 }
 function matchPreset(layout) {
   for (const p of PRESETS) if (layoutsEqual(layout, p.layout)) return p.id;
@@ -433,6 +430,12 @@ function cleanProfileName(name) {
   if (typeof name !== 'string') return null;
   const n = name.replace(/\s+/g, ' ').trim();
   if (!n || n.length > MAX_PROFILE_NAME) return null;
+  // ПВИД2-229: bidi-override/isolate, zero-width и управляющие символы
+  // подделывают имя профиля (визуально то же, байты другие) — отказ.
+  // biome-ignore lint/suspicious/noControlCharactersInRegex: управляющие и bidi-символы в имени профиля запрещены намеренно
+  if (/[\u0000-\u001F\u007F-\u009F\u200B-\u200F\u202A-\u202E\u2060\u2066-\u2069\uFEFF]/.test(n)) {
+    return null;
+  }
   return n;
 }
 function normalizeProfiles(list) {
@@ -461,7 +464,20 @@ function addProfile(list, name, layout, id) {
   if (profiles.some((p) => p.name.toLowerCase() === clean.toLowerCase())) {
     return { ok: false, error: 'Профиль «' + clean + '» уже есть' };
   }
-  const pid = typeof id === 'string' && id ? id : 'p' + Date.now().toString(36);
+  // ПВИД2-229: явный id обязан сохраняться при чтении профилей
+  // (normalizeProfiles: строка 1–64, без дублей) — иначе «сохранён»
+  // врёт и профиль исчезает. Пустой id генерируем сами, без дубля.
+  let pid = id;
+  if (pid === undefined || pid === null || pid === '') {
+    pid = 'p' + Date.now().toString(36);
+    while (profiles.some((p) => p.id === pid)) {
+      pid = 'p' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
+    }
+  } else if (typeof pid !== 'string' || pid.length > 64) {
+    return { ok: false, error: 'Битый идентификатор профиля' };
+  } else if (profiles.some((p) => p.id === pid)) {
+    return { ok: false, error: 'Профиль с таким идентификатором уже есть' };
+  }
   profiles.push({ id: pid, name: clean, layout: normalizeLayout(layout || {}, false).layout });
   return { ok: true, error: null, profiles: profiles, id: pid };
 }
@@ -497,60 +513,8 @@ function matchProfile(list, layout) {
   return null;
 }
 
-// ---------- CountUp (зеркало в рендерере) ----------
-// Анимируем только чисто числовые значения вида «61,95%», «1 841»,
-// «1,23». Серия «В3», время «2:34», «—» не анимируются. Финальное
-// значение — всегда точная исходная строка, промежуточные — только
-// по пути от старого значения к новому, без выдуманных цифр за
-// пределами отрезка.
-function parseCountValue(text) {
-  if (typeof text !== 'string') return null;
-  const m = text.match(/^(\d{1,3}(?:[  ]\d{3})+|\d+)(?:,(\d+))?(%)?$/);
-  if (!m) return null;
-  const intPart = m[1].replace(/[  ]/g, '');
-  const decimals = m[2] ? m[2].length : 0;
-  const value = Number(intPart + (m[2] ? '.' + m[2] : ''));
-  if (!Number.isFinite(value)) return null;
-  return { value: value, decimals: decimals, suffix: m[3] || '' };
-}
-function formatCountValue(value, decimals, suffix) {
-  const fixed = Number(value).toFixed(decimals);
-  const parts = fixed.split('.');
-  const grouped = parts[0].replace(/\B(?=(\d{3})+(?!\d))/g, ' ');
-  return grouped + (decimals ? ',' + parts[1] : '') + (suffix || '');
-}
-// t: 0..1. При t>=1 возвращает ТОЧНУЮ финальную строку finalText.
-function countUpText(fromText, toText, t) {
-  const from = parseCountValue(fromText);
-  const to = parseCountValue(toText);
-  if (!from || !to || from.suffix !== to.suffix || from.decimals !== to.decimals) return toText;
-  if (!(t < 1)) return toText;
-  if (t <= 0) return fromText;
-  const eased = 1 - (1 - t) ** 3;
-  const value = from.value + (to.value - from.value) * eased;
-  return formatCountValue(value, to.decimals, to.suffix);
-}
-function shouldCountUp(opts) {
-  const o = opts || {};
-  if (o.enabled === false) return false;
-  if (o.reducedMotion) return false;
-  if (o.settingsPreview) return false;
-  if (!o.fromText || o.fromText === o.toText) return false;
-  const from = parseCountValue(o.fromText);
-  const to = parseCountValue(o.toText);
-  return !!from && !!to && from.suffix === to.suffix && from.decimals === to.decimals;
-}
-
-// Skeleton — только честная загрузка: аккаунт выбран, карьеры ещё нет,
-// идёт запрос (или ещё не было ни успешных данных, ни ошибки). Пустая
-// сессия «Ожидание боёв...» skeleton-ом НЕ заменяется: там данные уже
-// есть, боёв просто не было.
-function shouldShowSkeleton(opts) {
-  const o = opts || {};
-  if (!o.hasAccount || o.hasCareer) return false;
-  if (o.loading) return true;
-  return !o.hasGoodData && !o.hasError;
-}
+const { parseCountValue, formatCountValue, countUpText, shouldCountUp, shouldShowSkeleton } =
+  WidgetCountup; // CountUp/skeleton — widget-countup.js
 
 module.exports = {
   ROW_IDS: ROW_IDS,

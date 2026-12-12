@@ -7,6 +7,7 @@
 // мутирует официальную статистику и не включает consent-переключатели.
 
 const SettingsValidate = require('./settings-validate.js');
+const Hotkeys = require('./hotkeys.js'); // ПХОТ229: импорт валидируется тем же validateAccelerator
 
 // ---------- п.2: account-scoped reset ----------
 // Поля, принадлежащие аккаунту: при смене владельца очищаются целиком,
@@ -429,9 +430,17 @@ function sanitizeImportedSettings(input, current) {
         applied.push(field);
       } else skip(field, 'интервал вне списка (ручной режим — только в UI)');
     } else if (field === 'widgetHotkey' || field === 'widgetViewHotkey') {
-      if (typeof v === 'string' && v.length <= 64 && /^[A-Za-z0-9+ ]*$/.test(v)) {
-        out[field] = v;
+      // ПХОТ229: тот же validateAccelerator, что в настройках: валидная
+      // Ctrl+Shift+, проходит, Shift+B/Cmd+B/мусор — нет. Пустая = выкл.
+      if (v === '') {
+        out[field] = '';
         applied.push(field);
+      } else if (typeof v === 'string' && v.length <= 64) {
+        const hv = Hotkeys.validateAccelerator(v);
+        if (hv.ok) {
+          out[field] = hv.accelerator;
+          applied.push(field);
+        } else skip(field, 'невалидная горячая клавиша: ' + hv.message);
       } else skip(field, 'невалидная горячая клавиша');
     } else if (field === 'widgetStats') {
       if (v && typeof v === 'object' && !Array.isArray(v)) {

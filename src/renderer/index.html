@@ -3506,8 +3506,8 @@ function progressHtmlExe(){
       <div class="card"><h2 style="margin-top:0">💰 Экономика аккаунта</h2>${(typeof Pek228 !== 'undefined') ? Pek228.economyHtml(p6Ctx(), rp.economy, (typeof SectionP6Ui !== 'undefined' && S.p6) ? SectionP6Ui.economyHtml(p6Ctx(), S.p6.economy) : '<div class="hint">Журнал экономики недоступен.</div>') : '<div class="hint">Экономика недоступна — модуль не загрузился.</div>'}</div>
       <div class="card"><h2 style="margin-top:0">📋 Мета-отчёт</h2>${meta}</div>
       <div class="card"><h2 style="margin-top:0">🎲 Викторина и миксер</h2><div style="margin-top:8px"><button class="btn small" id="btnQuizExe">🎲 Угадай танк</button> <button class="btn small" id="btnMixerExe">🔀 Случайный танк</button> <span class="hint" id="quizBoxExe"></span></div><div class="p1-mut" style="margin-top:6px">Угадай танк по ТТХ; миксер — случайный танк на сегодня. Данные — из файлов игры.</div></div>
-      <div class="card"><h2 style="margin-top:0">📤 Импорт / экспорт</h2><div class="hint">Экспорт — JSON-пакет со статистикой (без ключей, включая реплеи). Импорт — только свой аккаунт, чужой отклоняется.</div><div style="display:flex;gap:8px;margin-top:10px;flex-wrap:wrap"><button class="btn small primary" id="btnExportBundleExe">Экспорт пакета</button><button class="btn small" id="btnImportBundleExe">Импорт пакета</button><button class="btn small" id="btnExportPdfExe">Карточка в PDF</button></div><div class="hint" id="bundleMsgExe" style="margin-top:6px"></div></div>
-      <div class="card"><h2 style="margin-top:0">📺 Для стрима</h2><div class="hint">Ссылка для OBS (виджет сайта без кнопок): <span style="word-break:break-all">${esc(S.streamerUrl || '')}</span></div><div style="margin-top:10px"><button class="btn small" id="btnCopyStreamerExe">Скопировать ссылку OBS</button></div></div>
+      <div class="card"><h2 style="margin-top:0">📤 Импорт / экспорт</h2><div class="hint">Экспорт — JSON-пакет профиля одной кнопкой: статистика, реплеи и настройки (без ключей). Импорт — только свой аккаунт, чужой отклоняется; настройки применятся, ключи этого ПК сохранятся.</div><div style="display:flex;gap:8px;margin-top:10px;flex-wrap:wrap"><button class="btn small primary" id="btnExportBundleExe">Экспорт пакета</button><button class="btn small" id="btnImportBundleExe">Импорт пакета</button><button class="btn small" id="btnExportPdfExe">Карточка в PDF</button></div><div class="hint" id="bundleMsgExe" style="margin-top:6px"></div></div>
+      <div class="card"><h2 style="margin-top:0">📺 Для стрима</h2><div class="hint">Ссылка для OBS (виджет сайта без кнопок): <span style="word-break:break-all">${esc(S.streamerUrl || '')}</span></div><div style="margin-top:10px"><button class="btn small" id="btnCopyStreamerExe">Скопировать ссылку OBS</button></div>${(()=>{const o=(S.v230&&S.v230.obs)||{};const al=(S.v230&&S.v230.alerts)||[];return '<div class="hint" style="margin-top:12px">Локальный OBS-оверлей приложения (только этот ПК, 127.0.0.1, с токеном): '+(o.enabled?(o.running?'включён, ссылка для OBS Browser Source: <span style="word-break:break-all">'+escHtml(o.url||'')+'</span>':'включён, но не запустился'+(o.error?' ('+escHtml(o.error)+')':'')):'выключен')+'</div><div style="margin-top:8px;display:flex;gap:8px;flex-wrap:wrap"><button class="btn small" id="btnObsToggleExe">'+(o.enabled?'Выключить локальный оверлей':'Включить локальный оверлей')+'</button>'+(o.running?'<button class="btn small" id="btnCopyObsLocalExe">Скопировать ссылку оверлея</button>':'')+'</div>'+(al.length?'<div class="hint" style="margin-top:8px">Алерты стрима: '+al.map(a=>escHtml(a.title)).join(' · ')+'</div>':'');})()}</div>
       <div class="card"><h2 style="margin-top:0">🛠 Прочее</h2><div class="p1-mut">Бета-канал — галочка в Настройках → Ключи. Сообщить о проблеме — форма в Настройках → Диагностика. RU-сервер (Lesta): ${esc(S.lestaNote || 'пока не поддерживается')}.</div></div>
     </div>
   </div>`;
@@ -3608,6 +3608,8 @@ function bindProgressExe(){
   if (bPdf) bPdf.onclick = async () => { const r = await window.blitz.exportCardPdf(); const msg = $('bundleMsgExe'); if (msg) msg.textContent = r && r.ok ? 'PDF сохранён: ' + (r.path || '') : 'PDF не сделан: ' + ((r && r.message) || ''); };
   const bStr = $('btnCopyStreamerExe');
   if (bStr) bStr.onclick = async () => { try { await navigator.clipboard.writeText(S.streamerUrl || ''); bStr.textContent = '✓ Скопировано'; setTimeout(() => { bStr.textContent = 'Скопировать ссылку OBS'; }, 2000); } catch (e) { bStr.textContent = 'Не удалось скопировать'; } };
+  const bObsT = $('btnObsToggleExe'); if (bObsT) bObsT.onclick = async () => { await window.blitz.saveSettings({obsOverlayEnabled: !(S.settings && S.settings.obsOverlayEnabled)}); load(); };
+  const bObsC = $('btnCopyObsLocalExe'); if (bObsC) bObsC.onclick = async () => { try { await navigator.clipboard.writeText((S.v230 && S.v230.obs && S.v230.obs.url) || ''); bObsC.textContent = '✓ Скопировано'; } catch (e) { bObsC.textContent = 'Не удалось скопировать'; } };
   const bQuiz = $('btnQuizExe');
   if (bQuiz) bQuiz.onclick = () => {
     const box = $('quizBoxExe'); if (!box) return;
@@ -3664,6 +3666,8 @@ function sessionHtml(c, ses){
     <div style="margin-top:10px;display:flex;gap:8px;flex-wrap:wrap;align-items:center">
       <button class="btn small" id="btnSessionCardCopy" data-tip="<b>Карточка сессии</b><br>Картинка PNG с цифрами сессии: бои, винрейт, средний урон, лучший танк. Скопировать — вставить в Discord/Telegram через Ctrl+V.">🖼 Карточка сессии — скопировать</button>
       <button class="btn small" id="btnSessionCardSave" data-tip="<b>Сохранить карточку</b><br>Та же картинка PNG файлом на диск.">💾 Сохранить карточку PNG</button>
+      <button class="btn small" id="btnBattleCardCopy" data-tip="<b>Карточка боя</b><br>Картинка PNG последнего боя из реплея: результат, танк, карта, урон, фраги, ассист, блок. Скопировать — вставить в Discord/Telegram через Ctrl+V.">🖼 Карточка боя — скопировать</button>
+      <button class="btn small" id="btnBattleCardSave" data-tip="<b>Сохранить карточку боя</b><br>Та же картинка PNG файлом на диск.">💾 Карточка боя PNG</button>
       <span class="hint" id="sessionCardMsg"></span>
     </div>
     <div class="hint" style="margin-top:8px">Сессия с ${ses.startedAt?new Date(ses.startedAt).toLocaleString('ru-RU'):'—'}${ses.battles===0?' · Боёв пока нет — сыграйте бой.':''} · Всего урона: <b style="color:${damageColor(ses.avgDamage)}">${fmt(ses.damage)}</b> · «Сегодня» — с полуночи. Танк определяется сам.</div>
@@ -3810,8 +3814,8 @@ function settingsHtml(){
   const widget = `
       <div class="hint" style="margin-top:0">Размер плашки, непрозрачность фона и цифр настраиваются в настройках самого виджета (кнопка «Виджет» вверху → шестерёнка на плашке) — там живое превью. Здесь только горячие клавиши виджета.</div>
       <label class="hint" style="margin-top:12px">Горячая клавиша виджета — показать/скрыть виджет даже поверх игры (по умолчанию Ctrl+Shift+B)</label>
-      <input id="inWidgetHotkey" style="margin-top:6px" readonly placeholder="Нажмите комбинацию…" value="${fmtHotkey(S.settings.widgetHotkey||'CommandOrControl+Shift+B')}" data-raw="${escHtml(S.settings.widgetHotkey||'CommandOrControl+Shift+B')}" data-tip="<b>Горячая клавиша виджета</b><br>Нажмите клавиши — комбинация запишется сама. Нужен Ctrl (или Win) + клавиша; Shift/Alt — только добавка, без Ctrl они перехватывали бы ввод в игре.">
-      <div style="margin-top:6px"><button class="btn small primary" id="btnSaveHotkey">Сохранить клавишу</button> <button class="btn small" id="btnResetHotkey">Сбросить</button> <span class="hint" id="hotkeyMsg">${S.hotkeyStatus ? (S.hotkeyStatus.ok ? '✓ Зарегистрирована: ' + fmtHotkey(S.hotkeyStatus.accelerator||'') : '⚠ ' + escHtml(S.hotkeyStatus.message||S.hotkeyStatus.reason||'')) : ''}</span></div>
+      <input id="inWidgetHotkey" style="margin-top:6px" readonly placeholder="Нажмите комбинацию…" value="${fmtHotkey(S.settings.widgetHotkey===undefined?'CommandOrControl+Shift+B':S.settings.widgetHotkey)}" data-raw="${escHtml(S.settings.widgetHotkey===undefined?'CommandOrControl+Shift+B':S.settings.widgetHotkey)}" data-tip="<b>Горячая клавиша виджета</b><br>Нажмите клавиши — комбинация запишется сама. Нужен Ctrl (или Win) + клавиша; Shift/Alt — только добавка, без Ctrl они перехватывали бы ввод в игре.">
+      <div style="margin-top:6px"><button class="btn small primary" id="btnSaveHotkey">Сохранить клавишу</button> <button class="btn small" id="btnResetHotkey">Сбросить</button> <button class="btn small" id="btnClearHotkey">Выключить</button> <span class="hint" id="hotkeyMsg">${S.hotkeyStatus ? (S.hotkeyStatus.disabled ? 'Выключена' : S.hotkeyStatus.ok ? '✓ Зарегистрирована: ' + fmtHotkey(S.hotkeyStatus.accelerator||'') : '⚠ ' + escHtml(S.hotkeyStatus.message||S.hotkeyStatus.reason||'')) : ''}</span></div>
       <label class="hint" style="margin-top:12px">Горячая клавиша смены вида виджета — листать включённые виды без мыши, даже поверх игры (по умолчанию Ctrl+Alt+V)</label>
       <input id="inWidgetViewHotkey" style="margin-top:6px" readonly placeholder="Нажмите комбинацию…" value="${fmtHotkey(S.settings.widgetViewHotkey||'')}" data-raw="${escHtml(S.settings.widgetViewHotkey||'')}" data-tip="<b>Смена вида виджета</b><br>Нажмите клавиши — комбинация запишется сама. Нужен Ctrl (или Win) + клавиша; Shift/Alt — только добавка. Та же комбинация, что у показа виджета, не сработает — приложение честно скажет о конфликте.">
       <div style="margin-top:6px"><button class="btn small primary" id="btnSaveViewHotkey">Сохранить клавишу вида</button> <button class="btn small" id="btnResetViewHotkey">Сбросить</button> <button class="btn small" id="btnClearViewHotkey">Выключить</button> <span class="hint" id="viewHotkeyMsg">${S.viewHotkeyStatus ? (S.viewHotkeyStatus.disabled ? 'Выключена' : S.viewHotkeyStatus.ok ? '✓ Зарегистрирована: ' + fmtHotkey(S.viewHotkeyStatus.accelerator||'') : '⚠ ' + escHtml(S.viewHotkeyStatus.message||S.viewHotkeyStatus.reason||'')) : ''}</span></div>`;
@@ -3910,6 +3914,8 @@ function settingsHtml(){
       <div class="lab" style="margin-top:14px">Диагностика и ошибки</div>
       <label class="hint" style="display:block;margin-top:10px"><input type="checkbox" id="inErrorReporting" ${S.settings.errorReporting!==false?'checked':''}> Отправлять отчёты об ошибках разработчику — автоматические отчёты о сбоях и работе приложения</label>
       <label class="hint" style="display:block;margin-top:10px"><input type="checkbox" id="inAnalyticsOptIn" ${S.settings.analyticsOptIn?'checked':''}> Отправлять анонимную статистику использования — какие вкладки открывают, без ника, ключей и личных данных. По умолчанию выключено</label>
+      <label class="hint" style="display:block;margin-top:10px"><input type="checkbox" id="inUpdateDeferGame" ${S.settings.updateDeferDuringGame!==false?'checked':''}> Откладывать скачивание обновления, пока идёт игра (проверка обновлений не откладывается; кнопка «Обновить» работает всегда)</label>
+      <label class="hint" style="display:block;margin-top:10px"><input type="checkbox" id="inUpdateMetered" ${S.settings.updateMeteredConnection?'checked':''}> Это подключение лимитное — не скачивать обновление автоматически</label>
       <label class="hint" style="display:block;margin-top:10px"><input type="checkbox" id="inGpuSafeMode" ${S.settings.gpuSafeMode?'checked':''}> Отключить аппаратное ускорение (если окно белое или мерцает) — применится после перезапуска</label>
       <div class="hint">Отправляются только технические данные. Ключи, почта и данные компьютера НЕ отправляются — только хэш этого ПК. Подробнее — во вкладке «Диагностика».</div>
       <div class="hint" style="margin-top:6px">Сообщить о проблеме — форма во вкладке «Диагностика». Ник и ключи в отчёт не попадают.</div>`;
@@ -3994,7 +4000,7 @@ function diagnosticsHtml(){
     ${explHtml}
     <div class="hint" style="margin-top:6px">Графика: <b>${d.graphics && d.graphics.hwAccelerationDisabled ? 'программный рендер (аппаратное ускорение отключено' + (d.graphics.autoSafeMode ? ' автоматически после серии падений' : '') + ')' : 'аппаратное ускорение включено'}</b>. Переключатель — в Настройки → Остальное.</div>
     <div class="lab" style="margin-top:14px">Отчёты разработчику</div>
-    <div class="hint" style="margin-top:6px">Отправка отчётов: <b>${(S.settings.errorReporting!==false)?'включена':'выключена'}</b> (галочка — во вкладке «Остальное»). ${d.endpointSet ? 'Приёмник отчётов настроен — отчёты уходят разработчику.' : 'Приёмник отчётов пока не настроен — отчёты копятся на этом ПК и уйдут после настройки.'} В очереди сейчас: <b>${d.queued||0}</b>. Отправляются только технические данные: текст ошибки, версия приложения, Windows, результаты самодиагностики и последние строки лога. Ключ API, лицензионный ключ, почта и данные компьютера НЕ отправляются — только хэш этого ПК.</div>
+    <div class="hint" style="margin-top:6px">Отправка отчётов: <b>${(S.settings.errorReporting!==false)?'включена':'выключена'}</b> (галочка — во вкладке «Остальное»). ${d.endpointSet ? 'Приёмник отчётов настроен — отчёты уходят разработчику.' : 'Приёмник отчётов пока не настроен — отчёты копятся на этом ПК и уйдут после настройки.'} В очереди сейчас: <b>${d.queued||0}</b>.${(()=>{const v=d.v230||{};const ob=v.outbox;const pv=v.reportPreview;const q=v.reportQuality;let h='';if(ob)h+=' Outbox: ошибок '+ob.errors+', рабочих '+ob.work+', попыток максимум '+ob.maxAttempts+'.';if(pv)h+=' Предпросмотр последнего отчёта в очереди: '+(pv.kind==='work'?'рабочий':'ошибка')+', версия '+escHtml(pv.version||'—')+', проверок '+pv.checksTotal+' (провалено '+pv.checksFailed+'), полнота контекста '+pv.completeness+'%'+(pv.missing&&pv.missing.length?' (не хватает: '+pv.missing.map(escHtml).join(', ')+')':'')+', размер '+pv.bytes+' байт.';if(q)h+=' Качество отчётов в очереди: средняя полнота '+q.avgCompleteness+'%, валидных '+q.validShare+'%.';const ht=v.health230&&v.health230.historyTrend;if(ht)h+=' История здоровья: '+ht.days+' дн., подряд ok: '+ht.streakOkDays+'.';const ut=v.health230&&v.health230.unknownTags;if(ut&&ut.withUnknown)h+=' Неизвестных тегов реплеев: '+ut.totalTags+' в '+ut.withUnknown+' боях.';return h;})()} Отправляются только технические данные: текст ошибки, версия приложения, Windows, результаты самодиагностики и последние строки лога. Ключ API, лицензионный ключ, почта и данные компьютера НЕ отправляются — только хэш этого ПК.</div>
     <div class="lab" style="margin-top:14px">Сообщить о проблеме</div>
     <div class="hint" style="margin-top:6px">Нашли ошибку или что-то не работает? Опишите её здесь — отчёт уйдёт разработчику напрямую, без GitHub. Ник и ключи в отчёт не попадают — не вставляйте свой ключ Wargaming в текст.</div>
     <div style="margin-top:8px"><textarea id="inDiagReport" rows="3" placeholder="Что делали, что ожидали, что получилось…" style="width:100%;box-sizing:border-box"></textarea></div>
@@ -4179,7 +4185,7 @@ function bindSettingsModal(){
         const m = document.getElementById('hotkeyMsg');
         const r = await window.blitz.saveSettings({widgetHotkey:v});
         const st = await window.blitz.hotkeyStatus();
-        if(m) m.textContent = r && r.hotkeyRejected ? '⚠ Не удалось: '+r.hotkeyRejected.message : st && st.ok ? '✓ Зарегистрирована: '+fmtHotkey(st.accelerator||'') : '⚠ '+(st && (st.message||st.reason) || 'Неверная комбинация — нужен Ctrl + клавиша, например Ctrl+Shift+B');
+        if(m) m.textContent = r && r.hotkeyRejected ? '⚠ Не удалось: '+r.hotkeyRejected.message : st && st.disabled ? 'Выключена' : st && st.ok ? '✓ Зарегистрирована: '+fmtHotkey(st.accelerator||'') : '⚠ '+(st && (st.message||st.reason) || 'Неверная комбинация — нужен Ctrl + клавиша, например Ctrl+Shift+B');
         load();
         break;
       }
@@ -4188,6 +4194,13 @@ function bindSettingsModal(){
         const st = await window.blitz.hotkeyStatus();
         const m = document.getElementById('hotkeyMsg');
         if(m) m.textContent = st && st.ok ? '✓ Зарегистрирована: Ctrl + Shift + B' : '⚠ '+(st && (st.message||st.reason) || 'Сброс не удался');
+        load();
+        break;
+      }
+      case 'btnClearHotkey': {
+        await window.blitz.saveSettings({widgetHotkey:''});
+        const m = document.getElementById('hotkeyMsg');
+        if(m) m.textContent = 'Выключена';
         load();
         break;
       }
@@ -4339,6 +4352,8 @@ function bindSettingsModal(){
       case 'inConfetti': await window.blitz.saveSettings({confetti:t.checked}); break;
       case 'inSoundTheme': await window.blitz.saveSettings({soundTheme:t.value}); load(); break;
       case 'inErrorReporting': await window.blitz.saveSettings({errorReporting:t.checked}); load(); break;
+      case 'inUpdateDeferGame': await window.blitz.saveSettings({updateDeferDuringGame:t.checked}); break;
+      case 'inUpdateMetered': await window.blitz.saveSettings({updateMeteredConnection:t.checked}); break;
       case 'inAnalyticsOptIn': await window.blitz.saveSettings({analyticsOptIn:t.checked}); load(); break;
       case 'inGpuSafeMode': await window.blitz.saveSettings({gpuSafeMode:t.checked}); load(); break;
       case 'inAutoDetectGame': await window.blitz.saveSettings({autoDetectGame:t.checked}); break;
@@ -4370,7 +4385,7 @@ function bindSettingsModal(){
       t.value = parts.length ? fmtHotkey(parts.join('+')) + ' + …' : 'Нажмите комбинацию…';
       return;
     }
-    const codeKeys = {Space:'Space',Escape:'Escape',Enter:'Enter',NumpadEnter:'Enter',Tab:'Tab',Backspace:'Backspace',Delete:'Delete',Insert:'Insert',Home:'Home',End:'End',PageUp:'PageUp',PageDown:'PageDown',ArrowUp:'Up',ArrowDown:'Down',ArrowLeft:'Left',ArrowRight:'Right',Comma:',',Period:'.',Slash:'/',Semicolon:';',Quote:"'",BracketLeft:'[',BracketRight:']',Backquote:'`',Minus:'-',Equal:'=',Backslash:'\\',IntlBackslash:'\\',CapsLock:'CapsLock',PrintScreen:'PrintScreen',ScrollLock:'ScrollLock',Pause:'Pause',NumpadAdd:'numadd',NumpadSubtract:'numsub',NumpadMultiply:'nummult',NumpadDivide:'numdiv',NumpadDecimal:'numdec'};
+    const codeKeys = {Space:'Space',Escape:'Escape',Enter:'Enter',NumpadEnter:'Enter',Tab:'Tab',Backspace:'Backspace',Delete:'Delete',Insert:'Insert',Home:'Home',End:'End',PageUp:'PageUp',PageDown:'PageDown',ArrowUp:'Up',ArrowDown:'Down',ArrowLeft:'Left',ArrowRight:'Right',Comma:',',Period:'.',Slash:'/',Semicolon:';',Quote:"'",BracketLeft:'[',BracketRight:']',Backquote:'`',Minus:'-',Equal:'=',Backslash:'\\',IntlBackslash:'\\',CapsLock:'CapsLock',PrintScreen:'PrintScreen',ScrollLock:'ScrollLock',Pause:'Pause',NumLock:'NumLock',MediaPlayPause:'MediaPlayPause',MediaTrackNext:'MediaNextTrack',MediaTrackPrevious:'MediaPreviousTrack',MediaStop:'MediaStop',AudioVolumeUp:'VolumeUp',AudioVolumeDown:'VolumeDown',AudioVolumeMute:'VolumeMute',NumpadAdd:'numadd',NumpadSubtract:'numsub',NumpadMultiply:'nummult',NumpadDivide:'numdiv',NumpadDecimal:'numdec'};
     let key = codeKeys[code] || '';
     const km = /^Key([A-Z])$/.exec(code); if(km) key = km[1];
     const dm = /^(Digit|Numpad)([0-9])$/.exec(code); if(dm) key = dm[1]==='Numpad' ? 'num'+dm[2] : dm[2];
@@ -4381,7 +4396,7 @@ function bindSettingsModal(){
     let sym = '';
     try { sym = hotkeyLayoutMap && hotkeyLayoutMap.get(code) || ''; } catch(err) { sym=''; }
     t.value = fmtHotkey(raw) + (sym && sym.length===1 && sym.toUpperCase()!==key ? ' (клавиша '+sym.toUpperCase()+')' : '');
-    const strong = parts.includes('CommandOrControl') || parts.includes('Super');
+    const strong = parts.includes('CommandOrControl') || parts.includes('Super') || parts.includes('AltGr'); // AltGr = Ctrl+Alt, сильный (зеркало hotkeys.js)
     if(msg) msg.textContent = strong ? '' : '⚠ Без Ctrl комбинация перехватывала бы ввод в игре и меню — добавьте Ctrl или Win';
   });
 }
@@ -4394,7 +4409,7 @@ function ensureHotkeyLayoutMap(){
 }
 function fmtHotkey(acc){
   if(!acc) return '';
-  const map={CommandOrControl:'Ctrl',CmdOrCtrl:'Ctrl',Command:'Cmd',Cmd:'Cmd',Control:'Ctrl',Ctrl:'Ctrl',Alt:'Alt',AltGr:'AltGr',Shift:'Shift',Meta:'Win',Super:'Win',numadd:'Num +',numsub:'Num -',nummult:'Num *',numdiv:'Num /',numdec:'Num .'};
+  const map={CommandOrControl:'Ctrl',CmdOrCtrl:'Ctrl',Command:'Cmd',Cmd:'Cmd',Control:'Ctrl',Ctrl:'Ctrl',Alt:'Alt',AltGr:'AltGr',Shift:'Shift',Meta:'Win',Super:'Win',Plus:'+',numadd:'Num +',numsub:'Num -',nummult:'Num *',numdiv:'Num /',numdec:'Num .'}; // Plus — как formatAccelerator в hotkeys.js
   return String(acc).split('+').map(function(p){ const q=p.trim(); return map[q]||q.replace(/^num([0-9])$/,'Num $1'); }).join(' + ');
 }
 // 2.2.7: самопроверка интерфейса для диагностики (main-процесс зовёт
@@ -4687,6 +4702,10 @@ function bindFull(c, ses){
   if(scc) scc.onclick=async()=>{ cardMsg('Готовлю карточку…'); const r=await window.blitz.sessionCardPng({mode:'copy'}); cardMsg(r&&r.ok?'✓ Карточка скопирована — вставьте через Ctrl+V.':((r&&r.message)||'Не удалось сделать карточку.')); };
   const scs=document.getElementById('btnSessionCardSave');
   if(scs) scs.onclick=async()=>{ cardMsg('Готовлю карточку…'); const r=await window.blitz.sessionCardPng({mode:'save'}); cardMsg(r&&r.ok?('✓ Карточка сохранена: '+r.path):(r&&r.reason==='cancelled'?'Отменено.':((r&&r.message)||'Не удалось сохранить карточку.'))); };
+  const btcc=document.getElementById('btnBattleCardCopy');
+  if(btcc) btcc.onclick=async()=>{ cardMsg('Готовлю карточку боя…'); const r=await window.blitz.battleCardPng({mode:'copy'}); cardMsg(r&&r.ok?'✓ Карточка боя скопирована — вставьте через Ctrl+V.':((r&&r.message)||'Не удалось сделать карточку боя.')); };
+  const btcs=document.getElementById('btnBattleCardSave');
+  if(btcs) btcs.onclick=async()=>{ cardMsg('Готовлю карточку боя…'); const r=await window.blitz.battleCardPng({mode:'save'}); cardMsg(r&&r.ok?('✓ Карточка боя сохранена: '+r.path):(r&&r.reason==='cancelled'?'Отменено.':((r&&r.message)||'Не удалось сохранить карточку боя.'))); };
   const sst=document.getElementById('btnShowSessionTanks');
   if(sst) sst.onclick=async()=>{
     if(sessionTanksHidden){ sessionTanksHidden=false; load(); return; }
@@ -4942,7 +4961,7 @@ function renderWelcome(){
     <button class="btn" id="btnSettingsWelcome" title="Настройки — ключ API, ИИ-разбор, виджет, тема, лицензия">${(typeof PremiumLook!=='undefined' ? PremiumLook.lucide('settings',16) : '⚙')} Настройки</button>
     <button class="btn" id="btnWidget">${(typeof PremiumLook!=='undefined' ? PremiumLook.lucide('layout-grid',16) : '▦')} Виджет</button>
   </header>
-  ${S.updateAvailable && S.updateChecked && updateDismissedVersion !== S.updateAvailable.version ? `<div class="upd"><button class="btn small" id="btnUpdDismiss" style="float:right" title="Скрыть до следующей версии">✕</button><b>Доступна новая версия ${escHtml(S.updateAvailable.version)}!</b> ${escHtml(S.updateAvailable.releaseNotes||'')}<br><button class="btn primary small" id="btnInstallUpd" style="margin-top:8px"${updateDownloadInFlight?' disabled':''}>${S.updateAvailable.portable?'⬇ Скачать установщик':'⬇ Обновить и перезапустить'}</button> <span id="updPct"></span><div class="progress hidden" id="updProg"><i id="updBar" style="width:0%"></i></div></div>` : ''}
+  ${S.updateAvailable && S.updateChecked && updateDismissedVersion !== S.updateAvailable.version ? `<div class="upd"><button class="btn small" id="btnUpdDismiss" style="float:right" title="Скрыть до следующей версии">✕</button><b>Доступна новая версия ${escHtml(S.updateAvailable.version)}!</b> ${escHtml(S.updateAvailable.releaseNotes||'')}${(S.v230&&S.v230.updatePlan&&S.v230.updatePlan.action!=='download')?'<br>'+escHtml(S.v230.updatePlan.message):''}<br><button class="btn primary small" id="btnInstallUpd" style="margin-top:8px"${updateDownloadInFlight?' disabled':''}>${S.updateAvailable.portable?'⬇ Скачать установщик':'⬇ Обновить и перезапустить'}</button> <span id="updPct"></span><div class="progress hidden" id="updProg"><i id="updBar" style="width:0%"></i></div></div>` : ''}
   <div class="card" style="margin-top:16px">
     <div class="lab">👤 Вариант 1 — Войти через Wargaming</div>
     <div class="hint" style="margin-top:6px">Войдите через сайт Wargaming (WG ID) — аккаунт привяжется сам, без поиска по нику. ${S.settings.hasApiKey?'Ключ API уже сохранён. Токен действует 14 дней и продлевается сам.':'Для входа нужен сохранённый ключ API ниже.'}</div>
@@ -6509,8 +6528,8 @@ document.addEventListener('mouseup', (e) => {
     const el = document.getElementById(intent.buttonId);
     if (!el) { wClickDiag('lost', intent.buttonId, 'button-gone'); return; }
     const r = el.getBoundingClientRect();
-    const inRect = upX >= r.left && upX <= r.right && upY >= r.top && upY <= r.bottom;
-    if (!inRect || upAt - intent.at > 1500) return; // увёл курсор / удержание — отмена, не потеря
+    const inRect = [r.left, r.top, r.right, r.bottom].every((v) => Number.isFinite(v)) && r.right > r.left && r.bottom > r.top && upX >= r.left && upX <= r.right && upY >= r.top && upY <= r.bottom;
+    if (!inRect || upAt - intent.at < 0 || upAt - intent.at > 1500) return; // увёл курсор / удержание / битые часы — отмена, не потеря (ПВИД2-229)
     const reason = el !== intent.el ? 'rerender-between-down-up' : 'click-swallowed';
     Promise.resolve(wHeaderAction(intent.buttonId))
       .then(() => wClickDiag('recovered', intent.buttonId, reason))
@@ -6633,12 +6652,15 @@ function w2DefaultRows() {
 }
 function w2NormalizeRows(rows) {
   const list = Array.isArray(rows) ? rows : [];
-  const seen = new Set(); const out = [];
+  const byId = new Map(); const out = [];
   for (const r of list) {
-    if (!r || !W2_ROW_IDS.includes(r.id) || seen.has(r.id)) continue;
-    seen.add(r.id); out.push({ id: r.id, on: r.on !== false, sep: r.sep === true }); // 2.2.7 (п.8): средний урон нельзя отключить
+    if (!r || !W2_ROW_IDS.includes(r.id)) continue;
+    const prev = byId.get(r.id);
+    if (prev) { prev.on = r.on !== false; prev.sep = r.sep === true; continue; } // ПВИД2-229: дубль — последнее значение, как в widget-layout
+    const row = { id: r.id, on: r.on !== false, sep: r.sep === true };
+    byId.set(r.id, row); out.push(row);
   }
-  for (const d of w2DefaultRows()) if (!seen.has(d.id)) out.push(d);
+  for (const d of w2DefaultRows()) if (!byId.has(d.id)) out.push(d);
   return out;
 }
 function w2VisibleRowsAll() { return w2NormalizeRows(S && S.settings && S.settings.widgetRows); }

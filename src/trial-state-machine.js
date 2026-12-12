@@ -35,7 +35,6 @@
 //    grace даётся только валидному токену, выданному сервером.
 //  - Триал нельзя «перезапустить» локально: удаление файлов/переустановка
 //    не создаёт новый триал — сервер помнит HWID и email (см. trial-server).
-'use strict';
 
 const TRIAL_DAYS = 3;
 const TRIAL_OFFLINE_GRACE_DAYS = 2;
@@ -205,6 +204,111 @@ function transition(state, event) {
   }
 }
 
+// ---------- 2.3.0 (П11, п.145): JSON-контракт состояний доступа ----------
+// Единый сериализуемый контракт для UI/IPC/диагностики: триал и
+// лицензия сводятся к одному состоянию. Главный инвариант: неопределён-
+// ность (нет сети без валидного токена, битый вход, неизвестный ответ)
+// НИКОГДА не даёт Pro — proAllowed:true только при подтверждённом
+// сервере либо валидном офлайн-токене в сроке/grace.
+const ACCESS_CONTRACT_VERSION = 1;
+const ACCESS_STATES = Object.freeze([
+  'free',
+  'trial_active',
+  'trial_grace',
+  'trial_expired',
+  'trial_duplicate',
+  'trial_revoked',
+  'license_active',
+  'license_offline_grace',
+  'license_expired',
+  'license_revoked',
+  'license_bound_other_pc',
+  'unknown',
+]);
+const ACCESS_PRO_STATES = Object.freeze([
+  'trial_active',
+  'trial_grace',
+  'license_active',
+  'license_offline_grace',
+]);
+const TRIAL_TO_ACCESS = Object.freeze({
+  NO_TRIAL: 'free',
+  TRIAL_ACTIVE: 'trial_active',
+  TRIAL_GRACE: 'trial_grace',
+  TRIAL_EXPIRED: 'trial_expired',
+  TRIAL_DENIED_DUPLICATE: 'trial_duplicate',
+  TRIAL_REVOKED: 'trial_revoked',
+  NETWORK_ERROR: 'unknown',
+});
+
+// input: { trial: evaluateTrial()-результат|null,
+//          license: {state, certainty, daysLeft, reason}|null, now }
+// license.state — из ACCESS_STATES (license_*), certainty —
+// 'confirmed' (ответ сервера/подписанный токен) | 'offline' |
+// 'uncertain'. Приоритет: подтверждённый вердикт лицензии (включая
+// жёсткий отказ) > триал > неопределённость. Неподтверждённая
+// лицензия Pro не даёт и триал не перекрывает.
+function buildAccessContract(input) {
+  const inp = input && typeof input === 'object' ? input : {};
+  const now = Number.isFinite(inp.now) ? inp.now : Date.now();
+  const lic = inp.license && typeof inp.license === 'object' ? inp.license : null;
+  const trial = inp.trial && typeof inp.trial === 'object' ? inp.trial : null;
+  const make = (state, certainty, reason, daysLeft) => ({
+    version: ACCESS_CONTRACT_VERSION,
+    state: state,
+    proAllowed: ACCESS_PRO_STATES.includes(state) && certainty !== 'uncertain',
+    certainty: certainty,
+    reason: reason || null,
+    daysLeft: Number.isFinite(daysLeft) ? daysLeft : null,
+    checkedAt: new Date(now).toISOString(),
+  });
+  if (lic && ACCESS_STATES.includes(lic.state) && lic.state.startsWith('license_')) {
+    if (lic.certainty === 'confirmed' || lic.certainty === 'offline') {
+      return make(lic.state, lic.certainty, lic.reason, lic.daysLeft);
+    }
+    if (!trial) return make('unknown', 'uncertain', lic.reason || 'license-uncertain', null);
+  }
+  if (trial && TRIAL_TO_ACCESS[trial.state]) {
+    const state = TRIAL_TO_ACCESS[trial.state];
+    if (state === 'unknown') return make('unknown', 'uncertain', trial.detail, null);
+    // proAllowed триала перепроверяем по состоянию: битый объект с
+    // proAllowed:true при истёкшем триале контракт не пропустит.
+    const certainty =
+      trial.detail === 'offline_token_valid' || trial.detail === 'offline_grace_after_trial'
+        ? 'offline'
+        : 'confirmed';
+    return make(state, certainty, trial.detail, trial.daysLeft);
+  }
+  if (lic) return make('unknown', 'uncertain', lic.reason || 'license-uncertain', null);
+  return make('free', 'confirmed', 'no-trial-no-license', null);
+}
+
+// Валидация контракта (IPC/диагностика): схема, типы, согласованность
+// proAllowed с состоянием и JSON-сериализуемость без потерь.
+function validateAccessContract(contract) {
+  const errors = [];
+  const c = contract;
+  if (!c || typeof c !== 'object' || Array.isArray(c)) return { ok: false, errors: ['not-object'] };
+  if (c.version !== ACCESS_CONTRACT_VERSION) errors.push('bad-version');
+  if (!ACCESS_STATES.includes(c.state)) errors.push('bad-state');
+  if (typeof c.proAllowed !== 'boolean') errors.push('bad-proAllowed');
+  if (!['confirmed', 'offline', 'uncertain'].includes(c.certainty)) errors.push('bad-certainty');
+  if (c.proAllowed === true && !ACCESS_PRO_STATES.includes(c.state))
+    errors.push('pro-without-pro-state');
+  if (c.proAllowed === true && c.certainty === 'uncertain') errors.push('pro-from-uncertainty');
+  if (c.daysLeft !== null && !Number.isFinite(c.daysLeft)) errors.push('bad-daysLeft');
+  if (typeof c.checkedAt !== 'string' || !Number.isFinite(Date.parse(c.checkedAt)))
+    errors.push('bad-checkedAt');
+  try {
+    const round = JSON.parse(JSON.stringify(c));
+    if (round.state !== c.state || round.proAllowed !== c.proAllowed)
+      errors.push('json-roundtrip-loss');
+  } catch {
+    errors.push('not-json-serializable');
+  }
+  return { ok: errors.length === 0, errors: errors };
+}
+
 module.exports = {
   TRIAL_DAYS,
   TRIAL_OFFLINE_GRACE_DAYS,
@@ -213,4 +317,9 @@ module.exports = {
   STATES,
   evaluateTrial,
   transition,
+  ACCESS_CONTRACT_VERSION,
+  ACCESS_STATES,
+  ACCESS_PRO_STATES,
+  buildAccessContract,
+  validateAccessContract,
 };

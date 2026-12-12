@@ -177,7 +177,18 @@ async function packAsar(pkg) {
   // set-fuses (exe финален) и ДО makensis, вместе с ремонтным zip.
   // Старый неподписанный integrity.json на 6 файлов удалён.
   const asarPath = path.join(OUT_DIR, 'app.asar');
-  await asar.createPackage(STAGE, asarPath);
+  // П9 п.156 (2.3.0): asar.ordering — горячие файлы старта в начало
+  // архива. electron-builder читает build.asar.ordering сам, ручная
+  // упаковка обязана делать то же, иначе порядок в поставке другой.
+  const orderingRel = pkg.build.asar?.ordering;
+  const orderingPath = orderingRel ? path.join(ROOT, orderingRel) : null;
+  if (orderingPath && fs.existsSync(orderingPath)) {
+    await asar.createPackageWithOptions(STAGE, asarPath, { ordering: orderingPath });
+    console.log('asar ordering applied:', orderingRel);
+  } else {
+    if (orderingRel) console.warn('asar ordering file missing, packing unordered:', orderingRel);
+    await asar.createPackage(STAGE, asarPath);
+  }
   const files = asar.listPackage(asarPath);
   console.log(
     'asar written:',

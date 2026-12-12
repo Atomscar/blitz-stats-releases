@@ -1,0 +1,20 @@
+{
+  "note": "п.91: per-file пороги line% для ядер; встроенное покрытие node, без c8-зависимости. Пороги — храповик: поднимать по мере тестов, не опускать молча.",
+  "tests": [
+    "tools/property-math.test.cjs",
+    "tools/settings-validate.test.cjs",
+    "tools/trend.test.cjs",
+    "tools/stability.test.cjs",
+    "tools/p7-property.test.cjs",
+    "tools/p7-license-time.test.cjs",
+    "tools/p7-fuzz.test.cjs"
+  ],
+  "thresholds": {
+    "settings-validate.js": 90,
+    "trend.js": 80,
+    "stability.js": 85,
+    "trial-state-machine.js": 55,
+    "server-license-v2.js": 25,
+    "replay-parser.js": 25
+  }
+}

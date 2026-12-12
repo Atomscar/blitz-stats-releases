@@ -4,7 +4,7 @@
   "license": "SEE LICENSE IN LICENSE",
   "main": "main.js",
   "name": "blitz-stats",
-  "version": "2.2.9",
+  "version": "2.3.0",
   "scripts": {
     "gates": "node tools/gates.cjs",
     "test:watch": "node tools/watch-tests.cjs",
@@ -30,6 +30,9 @@
   },
   "build": {
     "appId": "com.blitzstats.app",
+    "asar": {
+      "ordering": "asar-ordering.txt"
+    },
     "electronLanguages": [
       "ru",
       "en"
@@ -40,6 +43,7 @@
     },
     "files": [
       "main.js",
+      "startup230.js",
       "preload.js",
       "server-snapshots.js",
       "blitzkit-averages.json",
@@ -80,6 +84,9 @@
       "tank-compare.js",
       "trend.js",
       "analytics229.js",
+      "health230.js",
+      "coach230.js",
+      "session230.js",
       "section-a.js",
       "section-a3.js",
       "ocr-utility.js",
@@ -89,6 +96,13 @@
       "section-a12-watch.js",
       "section-a12.js",
       "section-a13.js",
+      "session-state.js",
+      "widget-countup.js",
+      "wiring230.js",
+      "update-plan.js",
+      "ipc-validate.js",
+      "report-outbox.js",
+      "obs-overlay.js",
       "section-a13-main.js",
       "wg-accuracy.js",
       "wg-accuracy-extra.js",
@@ -106,6 +120,7 @@
       "renderer/pe228.js",
       "renderer/pek228.js",
       "renderer/pd228.js",
+      "renderer/perf230.js",
       "renderer/**/*",
       "assets/**/*",
       "package.json",

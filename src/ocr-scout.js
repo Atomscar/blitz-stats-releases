@@ -16,7 +16,6 @@
 // внешний tesseract.exe. Модуль принимает ocr-функцию снаружи, поэтому
 // движок подключается одной строкой, когда появится зависимость.
 // Скриншот игры не читается из памяти/файлов игры — только файл, выбранный игроком.
-'use strict';
 
 // Геометрия стандартного ростера 7×7 в долях ширины/высоты скриншота.
 // Левая команда x 0.02–0.46, правая 0.54–0.98; строки — в средней полосе
@@ -69,11 +68,11 @@ function isPlausibleNickname(s) {
 function resolveNicknames(rawNames, lookup) {
   const seen = new Map(); // lower -> count
   const cleaned = rawNames.map(cleanNickname);
-  cleaned.forEach(function (n) {
+  cleaned.forEach((n) => {
     const k = n.toLowerCase();
     if (k) seen.set(k, (seen.get(k) || 0) + 1);
   });
-  return cleaned.map(function (name, i) {
+  return cleaned.map((name, i) => {
     const team = i < 7 ? 'ally' : 'enemy';
     const row = i % 7;
     if (!isPlausibleNickname(name))
@@ -123,13 +122,13 @@ function resolveNicknames(rawNames, lookup) {
 // Агрегаты команд по доверенным игрокам. statsById: account_id -> {winrate, avgDamage, battles}.
 function teamStrength(resolved, statsById) {
   function agg(team) {
-    const list = resolved.filter(function (r) {
-      return r.team === team && r.status === 'trusted' && statsById[r.accountId];
-    });
+    const list = resolved.filter(
+      (r) => r.team === team && r.status === 'trusted' && statsById[r.accountId],
+    );
     if (!list.length) return { trusted: 0, avgWinrate: null, avgDamage: null };
     let wr = 0,
       dmg = 0;
-    list.forEach(function (r) {
+    list.forEach((r) => {
       wr += Number(statsById[r.accountId].winrate) || 0;
       dmg += Number(statsById[r.accountId].avgDamage) || 0;
     });
@@ -198,20 +197,8 @@ async function scanBattleScreenshot(opts) {
         names.length +
         ') — скриншот не похож на экран загрузки 7×7.',
     };
-  const resolved = resolveNicknames(
-    names,
-    opts.lookup ||
-      function () {
-        return null;
-      },
-  );
-  const trustedIds = resolved
-    .filter(function (r) {
-      return r.status === 'trusted';
-    })
-    .map(function (r) {
-      return r.accountId;
-    });
+  const resolved = resolveNicknames(names, opts.lookup || (() => null));
+  const trustedIds = resolved.filter((r) => r.status === 'trusted').map((r) => r.accountId);
   let statsById = {};
   if (trustedIds.length && typeof opts.fetchStats === 'function') {
     try {
@@ -220,7 +207,7 @@ async function scanBattleScreenshot(opts) {
       statsById = {};
     }
   }
-  const players = resolved.map(function (r) {
+  const players = resolved.map((r) => {
     const st = (r.accountId != null && statsById[r.accountId]) || null;
     return {
       team: r.team,
@@ -262,7 +249,7 @@ function parseRosterLines(text) {
   const out = [];
   String(text || '')
     .split(/\r?\n/)
-    .forEach(function (line) {
+    .forEach((line) => {
       if (out.length >= 14) return;
       const clean = cleanNickname(line);
       // Ник в Blitz — латиница/цифры/_/-: кириллический мусор OCR не ник.
@@ -281,8 +268,139 @@ const OCR_PARAMS = {
   preserve_interword_spaces: '0',
 };
 
+// ---------- 2.3.0 (П10, п.161): ROI только относительные 0–1 ----------
+// ROI задаётся долями кадра окна игры, никогда пикселями: смена
+// разрешения не сдвигает области. Letterbox (чёрные полосы при
+// несовпадении aspect) учитывается явно: относительные координаты
+// отсчитываются от игровой картинки внутри кадра, а не от полос.
+const ROI_EPS = 1e-9;
+const ROI_MIN_REL = 0.005;
+
+function validateRelativeRoi(roi) {
+  if (!roi || typeof roi !== 'object' || Array.isArray(roi))
+    return { ok: false, reason: 'roi-not-object' };
+  const vals = [roi.x, roi.y, roi.w, roi.h].map(Number);
+  if (vals.some((v) => !Number.isFinite(v))) return { ok: false, reason: 'roi-not-finite' };
+  const [x, y, w, h] = vals;
+  if (x < -ROI_EPS || y < -ROI_EPS || x > 1 || y > 1)
+    return { ok: false, reason: 'roi-origin-outside-frame' };
+  if (w < ROI_MIN_REL || h < ROI_MIN_REL) return { ok: false, reason: 'roi-too-small' };
+  if (x + w > 1 + ROI_EPS || y + h > 1 + ROI_EPS)
+    return { ok: false, reason: 'roi-overflows-frame' };
+  return {
+    ok: true,
+    roi: {
+      x: Math.min(1, Math.max(0, x)),
+      y: Math.min(1, Math.max(0, y)),
+      w: Math.min(1, w),
+      h: Math.min(1, h),
+    },
+  };
+}
+
+// Игровая картинка внутри кадра при целевом aspect (по умолчанию
+// 16/9): полосы сверху/снизу (pillarbox — по бокам) не входят в ROI.
+function contentRect(frameWidth, frameHeight, targetAspect) {
+  const W = Math.floor(Number(frameWidth) || 0);
+  const H = Math.floor(Number(frameHeight) || 0);
+  const aspect = Number(targetAspect) > 0 ? Number(targetAspect) : 16 / 9;
+  if (W <= 0 || H <= 0) return null;
+  const frameAspect = W / H;
+  if (Math.abs(frameAspect - aspect) < 1e-9)
+    return { x: 0, y: 0, w: W, h: H, letterbox: 'none', barPx: 0 };
+  if (frameAspect > aspect) {
+    const w = Math.floor(H * aspect);
+    return {
+      x: Math.floor((W - w) / 2),
+      y: 0,
+      w: w,
+      h: H,
+      letterbox: 'pillarbox',
+      barPx: Math.floor((W - w) / 2),
+    };
+  }
+  const h = Math.floor(W / aspect);
+  return {
+    x: 0,
+    y: Math.floor((H - h) / 2),
+    w: W,
+    h: h,
+    letterbox: 'letterbox',
+    barPx: Math.floor((H - h) / 2),
+  };
+}
+
+// Проверка кадра: aspect в допуске от ожидаемого либо честный
+// letterbox-план; кадр уже 4:3/выше 21:9 для ростера не годится.
+function validateFrameAspect(frameWidth, frameHeight, opts) {
+  const o = opts || {};
+  const W = Number(frameWidth);
+  const H = Number(frameHeight);
+  if (!(W > 0) || !(H > 0)) return { ok: false, reason: 'bad-frame-size' };
+  const expected = Number(o.expectedAspect) > 0 ? Number(o.expectedAspect) : 16 / 9;
+  const tolerance = Number(o.tolerance) >= 0 ? Number(o.tolerance) : 0.02;
+  const aspect = W / H;
+  const content = contentRect(W, H, expected);
+  const within = Math.abs(aspect - expected) / expected <= tolerance;
+  const plausible = aspect >= 4 / 3 - ROI_EPS && aspect <= 21 / 9 + 0.05;
+  return {
+    ok: plausible,
+    aspect: +aspect.toFixed(6),
+    expectedAspect: +expected.toFixed(6),
+    matchesExpected: within,
+    letterbox: within ? 'none' : content.letterbox,
+    barPx: within ? 0 : content.barPx,
+    content: content,
+    reason: plausible
+      ? within
+        ? 'aspect совпадает с ожидаемым'
+        : 'кадр с полосами: ROI отсчитывается от игровой картинки'
+      : 'aspect кадра вне правдоподобного диапазона окна игры',
+  };
+}
+
+// Относительный ROI -> пиксели внутри contentRect (letterbox-aware).
+// Невалидный ROI/кадр — null, пиксели не выдумываются.
+function roiToPixels(roi, frameWidth, frameHeight, opts) {
+  const v = validateRelativeRoi(roi);
+  if (!v.ok) return null;
+  const o = opts || {};
+  const content = contentRect(frameWidth, frameHeight, o.targetAspect);
+  if (!content) return null;
+  const r = v.roi;
+  return {
+    x: content.x + Math.round(r.x * content.w),
+    y: content.y + Math.round(r.y * content.h),
+    w: Math.round(r.w * content.w),
+    h: Math.round(r.h * content.h),
+  };
+}
+
+// Ростер в относительных координатах — единственный источник
+// геометрии; rosterGeometry ниже только масштабирует её в пиксели.
+function rosterGeometryRelative(compact) {
+  const rows = [];
+  const top = compact ? 0.22 : 0.18;
+  const bottom = compact ? 0.78 : 0.82;
+  for (let i = 0; i < 7; i++) {
+    const y = top + ((bottom - top) * i) / 7;
+    const h = (bottom - top) / 7;
+    rows.push({
+      index: i,
+      left: { x: 0.02, y: y, w: 0.44, h: h },
+      right: { x: 0.54, y: y, w: 0.44, h: h },
+    });
+  }
+  return rows;
+}
+
 module.exports = {
   rosterGeometry: rosterGeometry,
+  rosterGeometryRelative: rosterGeometryRelative,
+  validateRelativeRoi: validateRelativeRoi,
+  contentRect: contentRect,
+  validateFrameAspect: validateFrameAspect,
+  roiToPixels: roiToPixels,
   orderRosterNames: orderRosterNames,
   parseRosterLines: parseRosterLines,
   OCR_PARAMS: OCR_PARAMS,

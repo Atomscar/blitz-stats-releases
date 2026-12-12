@@ -1496,6 +1496,46 @@
 
   // ---------- Импорт/экспорт данных (п.89) ----------
   // В экспорт НИКОГДА не попадают ключи (apiKey/aiKey) и токены.
+  // 2.3.0 п.29: профиль одной кнопкой — в пакет входит settingsBackup
+  // (настройки+раскладка виджета, уже очищенные main-процессом);
+  // здесь второй рубеж: секреты вырезаются по имени на любой глубине
+  // и при сборке, и при валидации импорта.
+  var BUNDLE_SECRET_RE =
+    /(apiKey|aiKey|geminiKey|analyticsKey|license|hwid|token|password|secret|wgAuth|discordClientId)/i;
+  function stripBundleSecrets(value, depth) {
+    if (depth > 8) return null;
+    if (Array.isArray(value))
+      return value.slice(0, 5000).map(function (v) {
+        return stripBundleSecrets(v, depth + 1);
+      });
+    if (value && typeof value === 'object') {
+      var out = {};
+      Object.keys(value).forEach(function (k) {
+        if (BUNDLE_SECRET_RE.test(k)) return;
+        out[k] = stripBundleSecrets(value[k], depth + 1);
+      });
+      return out;
+    }
+    return value;
+  }
+  function cleanSettingsBackup(doc) {
+    if (!doc || typeof doc !== 'object' || Array.isArray(doc)) return null;
+    if (doc.kind !== 'blitz-stats-settings-backup' || doc.version !== 1) return null;
+    if (!doc.settings || typeof doc.settings !== 'object' || Array.isArray(doc.settings))
+      return null;
+    return stripBundleSecrets(
+      {
+        kind: doc.kind,
+        version: 1,
+        appVersion: typeof doc.appVersion === 'string' ? doc.appVersion.slice(0, 32) : '',
+        exportedAt: typeof doc.exportedAt === 'string' ? doc.exportedAt.slice(0, 40) : '',
+        settings: doc.settings,
+        widgetLayout:
+          doc.widgetLayout && typeof doc.widgetLayout === 'object' ? doc.widgetLayout : null,
+      },
+      0,
+    );
+  }
   function buildExportBundle(input) {
     input = input || {};
     return {
@@ -1521,6 +1561,7 @@
       watchlist: input.watchlist || [],
       playlist: input.playlist || null,
       replayFeed: input.replayFeed || [],
+      settingsBackup: cleanSettingsBackup(input.settingsBackup),
     };
   }
   function validateImportBundle(doc) {
@@ -1549,6 +1590,8 @@
         watchlist: Array.isArray(doc.watchlist) ? doc.watchlist : [],
         playlist: doc.playlist || null,
         replayFeed: Array.isArray(doc.replayFeed) ? doc.replayFeed : [],
+        // Старые пакеты без настроек импортируются как раньше (null).
+        settingsBackup: cleanSettingsBackup(doc.settingsBackup),
       },
     };
   }

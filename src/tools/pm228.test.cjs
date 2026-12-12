@@ -237,3 +237,21 @@ test('07:46 watcher: очередь, начальный скан, стабиль
   w2.stop();
   fs.rmSync(dir, { recursive: true, force: true });
 });
+
+test('ПХОТ229: импорт горячих клавиш валидируется тем же validateAccelerator', () => {
+  const comma = Pm.sanitizeImportedSettings({ widgetHotkey: 'Ctrl+Shift+,' }, {});
+  assert.deepStrictEqual(comma.applied, ['widgetHotkey']);
+  assert.strictEqual(comma.settings.widgetHotkey, 'CommandOrControl+Shift+,');
+  for (const bad of ['Shift+B', 'Cmd+Shift+B', 'Foo+Bar', 'Ctrl+Shift+Foo']) {
+    const r = Pm.sanitizeImportedSettings({ widgetHotkey: bad }, {});
+    assert.deepStrictEqual(r.applied, [], bad);
+    assert.strictEqual(r.skipped.length, 1, bad);
+    assert.strictEqual(r.settings.widgetHotkey, undefined, bad);
+  }
+  const off = Pm.sanitizeImportedSettings(
+    { widgetHotkey: '' },
+    { widgetHotkey: 'CommandOrControl+Shift+B' },
+  );
+  assert.deepStrictEqual(off.applied, ['widgetHotkey']);
+  assert.strictEqual(off.settings.widgetHotkey, '');
+});

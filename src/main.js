@@ -68,7 +68,7 @@ const SectionP6 = require('./renderer/section-p6.js'); const Charts228 = require
 const P6Main = require('./section-p6-main.js'); const A13Main = require('./section-a13-main.js'); // П8 А13 п.152-156: OCR-попап/онбординг/own-WN8, main не растёт
 let p6svcCache = null;
 function p6svc() { if (!p6svcCache) p6svcCache = P6Main.createP6({ getStore: () => store, saveStore, broadcast, computeWn8View, fetchTankStats, tankNameMap, getAverages: () => averagesMem, P1Features, SectionP6, SectionA, postJson, diagInstallId, gatewayUrl: () => process.env.BLITZ_TEST_AI_GATEWAY_URL || AI_GATEWAY_URL, sha256Hex: Diagnostics.sha256Hex, historyChartData, gameDayStr, ipcMain, dialog, clipboard, ClipboardItem, nativeImage, Menu, BrowserWindow, getMainWin: () => mainWin, renderSvgImage, fs, app, isPlainObj, log: (m) => { try { console.log(m); } catch (e) { /* лог не роняет */ } } }); return p6svcCache; } // 2.2.8 (П4): схемы WG/бета/настройки/deep-link/справка (чистый модуль) // 2.2.8 (П3): полосы ТТХ/пробитие/среднее по уровню/сторож полей WG/аналитика opt-in // 2.2.8 (П1): прогноз топ-танков, архив сезонов, спарклайн формы, i18n
-const TankCompare = lazyRequire('./tank-compare.js'); let a12svcCache = null; function a12svc() { if (!a12svcCache) a12svcCache = A12Main.createA12({ getStore: () => store, saveStore, broadcast, sessionStats, fs, path, importReplays, resetSession: () => { const c = store.career || {}; store.session = { startedAt: new Date().toISOString(), gameDay: gameDayStr(), baseBattles: c.regularBattles || 0, baseDamage: (c.damageDealt != null ? c.damageDealt : (c.avgDamage || 0) * (c.regularBattles || 0)), baseWins: c.wins || 0, ...sessionMetricBase(c), battles: 0, damage: 0, wins: 0 }; store.sessionBattles = []; store.lastBattle = null; }, log: (m) => { try { console.log(m); } catch (e) { /* лог не роняет */ } } }); return a12svcCache; } let a13svcCache = null; function a13svc() { if (!a13svcCache) a13svcCache = A13Main.createA13({ getStore: () => store, saveStore, broadcast, desktopCapturer, fs, showBattleToast: (data) => showBattleToast(data), ocrRecognizeText: (imagePath) => ocrUtilityClient.recognizeText(imagePath), isGameRunning: () => !!(widgetAutoCompact && widgetAutoCompact.gameRunning), knownTankNames: () => (store.topTanks || []).map((t) => t && t.name).filter(Boolean), gameDisplayId: () => { try { if (store.settings && store.settings.widgetDisplay) return store.settings.widgetDisplay; if (widgetWin && !widgetWin.isDestroyed()) return screen.getDisplayMatching(widgetWin.getBounds()).id; return screen.getPrimaryDisplay().id; } catch (e) { console.log('[a13] display: ' + (e && e.message)); return null; } }, thumbnailSize: () => { const d = screen.getAllDisplays().find((x) => String(x.id) === String(store.settings && store.settings.widgetDisplay)) || screen.getPrimaryDisplay(); const sf = d.scaleFactor || 1; return { width: Math.min(1600, Math.round(d.size.width * sf)), height: Math.min(1000, Math.round(d.size.height * sf)) }; }, tmpDir: () => app.getPath('userData'), tmpImagePath: () => path.join(app.getPath('userData'), 'ocr-result-screen-' + process.pid + '-' + Math.random().toString(36).slice(2, 10) + '.png'), addEconomyEntry: (entry) => { const v = SectionP6.validateEconomyEntry({ tank: entry.tank, credits: entry.credits, xp: entry.xp }, entry); if (v.ok) { if (!Array.isArray(store.ocrEconomy)) store.ocrEconomy = []; store.ocrEconomy = store.ocrEconomy.concat([Object.assign({}, v.entry, { source: 'ocr-auto-preliminary' })]).slice(-500); } }, log: (m) => { try { console.log(m); } catch (e) { /* лог не роняет */ } } }); return a13svcCache; } // 2.2.6 (№15): сравнение танков лоб в лоб
+const TankCompare = lazyRequire('./tank-compare.js'); let wiring230Cache = null; function wiring230() { if (!wiring230Cache) wiring230Cache = Wiring230.createWiring230({ getStore: () => store, saveStore, sessionStats, gameRunning: () => !!(typeof widgetAutoCompact !== 'undefined' && widgetAutoCompact && widgetAutoCompact.gameRunning), freeDiskBytes: () => { try { const st = fs.statfsSync(app.getPath('userData')); return st.bavail * st.bsize; } catch (e) { return null; } }, outboxSummary: () => diagQueue().summary(), outboxReports: () => diagQueue().items, log: (m) => { try { console.log(m); } catch (e) { /* лог не роняет */ } } }); return wiring230Cache; } // 2.3.0 wiring session230/coach230/health230/session-state+OBS let a12svcCache = null; function a12svc() { if (!a12svcCache) a12svcCache = A12Main.createA12({ getStore: () => store, saveStore, broadcast, sessionStats, fs, path, importReplays, resetSession: () => { const c = store.career || {}; store.session = { startedAt: new Date().toISOString(), gameDay: gameDayStr(), baseBattles: c.regularBattles || 0, baseDamage: (c.damageDealt != null ? c.damageDealt : (c.avgDamage || 0) * (c.regularBattles || 0)), baseWins: c.wins || 0, ...sessionMetricBase(c), battles: 0, damage: 0, wins: 0 }; store.sessionBattles = []; store.lastBattle = null; }, log: (m) => { try { console.log(m); } catch (e) { /* лог не роняет */ } } }); return a12svcCache; } let a13svcCache = null; function a13svc() { if (!a13svcCache) a13svcCache = A13Main.createA13({ getStore: () => store, saveStore, broadcast, desktopCapturer, fs, showBattleToast: (data) => showBattleToast(data), ocrRecognizeText: (imagePath) => ocrUtilityClient.recognizeText(imagePath), isGameRunning: () => !!(widgetAutoCompact && widgetAutoCompact.gameRunning), knownTankNames: () => (store.topTanks || []).map((t) => t && t.name).filter(Boolean), gameDisplayId: () => { try { if (store.settings && store.settings.widgetDisplay) return store.settings.widgetDisplay; if (widgetWin && !widgetWin.isDestroyed()) return screen.getDisplayMatching(widgetWin.getBounds()).id; return screen.getPrimaryDisplay().id; } catch (e) { console.log('[a13] display: ' + (e && e.message)); return null; } }, thumbnailSize: () => { const d = screen.getAllDisplays().find((x) => String(x.id) === String(store.settings && store.settings.widgetDisplay)) || screen.getPrimaryDisplay(); const sf = d.scaleFactor || 1; return { width: Math.min(1600, Math.round(d.size.width * sf)), height: Math.min(1000, Math.round(d.size.height * sf)) }; }, tmpDir: () => app.getPath('userData'), tmpImagePath: () => path.join(app.getPath('userData'), 'ocr-result-screen-' + process.pid + '-' + Math.random().toString(36).slice(2, 10) + '.png'), addEconomyEntry: (entry) => { const v = SectionP6.validateEconomyEntry({ tank: entry.tank, credits: entry.credits, xp: entry.xp }, entry); if (v.ok) { if (!Array.isArray(store.ocrEconomy)) store.ocrEconomy = []; store.ocrEconomy = store.ocrEconomy.concat([Object.assign({}, v.entry, { source: 'ocr-auto-preliminary' })]).slice(-500); } }, log: (m) => { try { console.log(m); } catch (e) { /* лог не роняет */ } } }); return a13svcCache; } // 2.2.6 (№15): сравнение танков лоб в лоб
 const Farm = lazyRequire('./farm.js'); // 2.2.6 (№24): фарм по опыту; кредиты за бой API не отдаёт
 const TrialClient = lazyRequire('./trial-client.js'); // 2.2.6: серверный триал (trial-state-machine.js внутри); сервер пока не настроен — честный отказ, локальный триал не тронут
 const BlitzkitAverages = lazyRequire('./blitzkit-averages.json'); // 2.2.8 (п.45): 107 КБ JSON парсится при первом сравнении, не на старте
@@ -84,7 +84,7 @@ const AtomicWrite = require('./atomic-write.js'); // 2.2.7 (пакет 5а): а�
 const NetFetch = require('./net-fetch.js');
 const LogRotate = require('./log-rotate.js');
 const Stability = require('./stability.js');
-const Automation = require('./automation.js'); // ПА 2.2.8: сигнатура/триаж/rollout/флаги/безопасный режим (чистый модуль) // 2.2.8 (А2): краш-лестница/rollout/флаги/checksum/лог (чистый модуль)
+const Automation = require('./automation.js'); const Wiring230 = require('./wiring230.js'); const IpcValidate = require('./ipc-validate.js'); const ReportOutbox = require('./report-outbox.js'); // 2.3.0 П4/П5/П8/П13+wiring (модули в build.files) // ПА 2.2.8: сигнатура/триаж/rollout/флаги/безопасный режим (чистый модуль) // 2.2.8 (А2): краш-лестница/rollout/флаги/checksum/лог (чистый модуль)
 const AutoRefresh = require('./auto-refresh.js'); const TankFilter229 = require('./renderer/tank-filter229.js'); const Coach229 = require('./renderer/coach229.js'); const ReplayAnalytics229 = require('./renderer/replay-analytics229.js'); // 2.2.9: exact-кэш ИИ/shape + аналитика реплеев (оба модуля в build.files)
 const Autostart = require('./autostart.js'); // 2.2.7 пакет 6д: автозапуск — portable-путь, уважение отключения в Windows (чистый модуль) // 2.2.7 пакет 6г: расписание автообновления дедлайном в main (чистый модуль) // 2.2.7 (пакет 6): ротация error.log/updater.log + чистка Crashpad-дампов // 2.2.7 (пакет 5а): fetchJson/postForm с общим дедлайном — обрыв посреди тела больше не вешает промис навсегда
 const WidgetAdvice = require('./widget-advice.js'); const Dedupe228 = require('./dedupe228.js'); // ПЧ 2.2.8: чистка дублей, миграция с guard
@@ -702,7 +702,8 @@ function widgetWidth() { return WidgetLayout.widgetGeometry().w; } // ПВ п.6/
 // p.19: session streak from the last battles (W/L order, newest last).
 const WIDGET_SCALE_MIN = 0.5, WIDGET_SCALE_MAX = 2.0;
 function clampWidgetScale(v) {
-  const n = Number(v);
+  // ПВИД2-229: null/''/bool — не 0 (Number(null)=0 сжимал виджет до 0.5).
+  const n = typeof v === 'number' ? v : typeof v === 'string' && v.trim() !== '' ? Number(v) : NaN;
   if (!isFinite(n)) return 1;
   return Math.min(WIDGET_SCALE_MAX, Math.max(WIDGET_SCALE_MIN, Math.round(n * 20) / 20));
 }
@@ -743,14 +744,17 @@ function defaultWidgetRows() {
 }
 function normalizeWidgetRows(rows) {
   const list = Array.isArray(rows) ? rows : [];
-  const seen = new Set();
+  const byId = new Map();
   const out = [];
   for (const r of list) {
-    if (!r || typeof r.id !== 'string' || !WIDGET_ROW_IDS.includes(r.id) || seen.has(r.id)) continue;
-    seen.add(r.id);
-    out.push({ id: r.id, on: r.on !== false, sep: r.sep === true }); // 2.2.7 (п.8): средний урон нельзя отключить
+    if (!r || typeof r.id !== 'string' || !WIDGET_ROW_IDS.includes(r.id)) continue;
+    const prev = byId.get(r.id);
+    if (prev) { prev.on = r.on !== false; prev.sep = r.sep === true; continue; } // ПВИД2-229: дубль — последнее значение, как в widget-layout
+    const row = { id: r.id, on: r.on !== false, sep: r.sep === true };
+    byId.set(r.id, row);
+    out.push(row);
   }
-  for (const d of defaultWidgetRows()) if (!seen.has(d.id)) out.push(d);
+  for (const d of defaultWidgetRows()) if (!byId.has(d.id)) out.push(d);
   return out;
 }
 function visibleWidgetRows(rows, tiltFree) {
@@ -1767,7 +1771,7 @@ function diagEndpointSet() { return typeof ERROR_REPORT_URL === 'string' && !!ER
 function diagReportingEnabled() { return !!(store && store.settings && store.settings.errorReporting !== false); }
 function diagQueue() {
   if (!diagRuntime.queue) {
-    diagRuntime.queue = new Diagnostics.ReportQueue({ filePath: path.join(app.getPath('userData'), 'reports-queue.json'), onCorrupt: () => noteRecovery('queue-reset') });
+    diagRuntime.queue = new ReportOutbox.ReportOutbox({ filePath: path.join(app.getPath('userData'), 'reports-queue.json'), onCorrupt: () => noteRecovery('queue-reset') }); // п.111: outbox с idempotency, legacy-формат мигрирует
   }
   return diagRuntime.queue;
 }
@@ -1783,7 +1787,7 @@ function diagPipeline() {
       isEnabled: () => diagReportingEnabled(),
       canFlush: () => diagReportingEnabled() && diagEndpointSet(),
       buildReport: (err, o) => buildErrorReport(err, o),
-      sendReport: (report) => diagSendReport(report),
+      sendReport: (report, meta) => diagSendReport(report, meta),
       onErrorCount: () => { try { diagRuntime.counters.errors += 1; } catch (e) {} },
       scheduleFlush: (delayMs) => {
         try {
@@ -2132,7 +2136,7 @@ async function runDiagnosticsNow(reason) {
     diagRuntime.lastRun = result; diagRuntime.lastRunAtMs = Date.now();
     try { console.log('[diagnostics] run reason=' + (reason || '') + ' worst=' + result.worst + ' checks=' + result.checks.map((c) => c.id + ':' + c.status).join(',')); } catch (e) { /* ignore */ }
     diagRuntime.history = Pr228.diagHistoryPush(diagRuntime.history, { ranAt: result.ranAt, worst: result.worst, failed: result.checks.filter((c) => c.status === 'fail').map((c) => c.id) }, 10); // ПР п.15: дедуп одинаковых
-    try { store.diagHistory = diagRuntime.history; } catch (e) { /* ignore */ }
+    try { store.diagHistory = diagRuntime.history; } catch (e) { /* ignore */ } try { wiring230().noteDiagnostics(result); } catch (e) { /* история здоровья не роняет диагностику */ }
     broadcast();
     // Рабочий отчёт — на каждом прогоне диагностики (раз в 5 мин + запуск),
     // чтобы ассистент видел и здоровые приложения, а не только падения.
@@ -2161,10 +2165,10 @@ function diagCounters() {
 // Пакет 6б: результат со статусом — очередь отличает постоянный
 // отказ приёмника (400/413: отчёт выбрасывается) от временного
 // (сеть/429/5xx: flush останавливается и уходит в backoff).
-async function diagSendReport(report) {
+async function diagSendReport(report, meta) { // meta.idempotencyKey — заголовок, не поле тела (строгая схема приёмника)
   if (!diagReportingEnabled() || !diagEndpointSet()) return { ok: false, status: 0 };
   try {
-    const res = await fetch(ERROR_REPORT_URL, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(report), signal: AbortSignal.timeout(10000) });
+    const headers = { 'Content-Type': 'application/json' }; const idem = (meta && meta.idempotencyKey) || ReportOutbox.idempotencyKey(report); if (/^[0-9a-f]{64}$/.test(idem || '')) headers['X-Idempotency-Key'] = idem; const res = await fetch(ERROR_REPORT_URL, { method: 'POST', headers, body: JSON.stringify(report), signal: AbortSignal.timeout(10000) });
     let retryAfterMs = 0;
     try {
       const ra = res.headers && res.headers.get ? res.headers.get('retry-after') : null;
@@ -2328,7 +2332,7 @@ function diagStateForUi() {
     // безопасного режима — экран диагностики показывает их, а не сырьё.
     triage: Automation.triageDiagnostics(last ? last.checks : []),
     recoveryNotices: recoveryNotices.slice(),
-    safeMode: Automation.safeModePlan({ autoSafeMode: gpuSafeModeAuto }),
+    safeMode: Automation.safeModePlan({ autoSafeMode: gpuSafeModeAuto }), v230: (() => { try { return wiring230().diagExtra(last ? last.checks : []); } catch (e) { return null; } })(), // 2.3.0: health230/outbox/предпросмотр/OBS/план обновления
   };
 }
 function startDiagnostics() {
@@ -4148,7 +4152,7 @@ function applyWidgetHotkey() {
     // 2.2.8 (П0): previousById — откат: смена на занятую/невалидную
     // комбинацию не снимает прежнюю регистрацию (см. hotkeys.js).
     const res = Hotkeys.registerHotkeys(globalShortcut, Hotkeys.defaultHotkeyDefs(store.settings, { toggleWidget: () => setWidgetMode(!widgetMode), cycleWidgetView: () => { if (widgetMode) cycleWidgetView(); } }), { owned: owned, previousById: { 'toggle-widget': registeredWidgetHotkey || '', 'cycle-widget-view': registeredViewHotkey || '' } });
-    hotkeyStatus = res['toggle-widget'] || null;
+    hotkeyStatus = res['toggle-widget'] || (store.settings && store.settings.widgetHotkey === '' ? { ok: true, disabled: true, accelerator: '' } : null); // ПХОТ229: пустая главная = выкл
     registeredWidgetHotkey = hotkeyStatus && hotkeyStatus.activeAccelerator ? hotkeyStatus.activeAccelerator : null;
     viewHotkeyStatus = res['cycle-widget-view'] || (store.settings && store.settings.widgetViewHotkey === '' ? { ok: true, disabled: true, accelerator: '' } : null);
     registeredViewHotkey = viewHotkeyStatus && viewHotkeyStatus.activeAccelerator ? viewHotkeyStatus.activeAccelerator : null;
@@ -4164,7 +4168,7 @@ function startGameWatcher() {
       listProcesses: () => (typeof global.__blitzGameWatcherStub === 'function' ? global.__blitzGameWatcherStub() : GameDetect.listProcessesWindows()), // TEST ONLY: стаб процессов для harness 2.2.7 (в проде не задаётся)
       onLaunch: (ev) => {
         if (!store.settings.autoDetectGame) return;
-        console.log('[game-detect] игра запущена: ' + (ev && ev.processName));
+        console.log('[game-detect] игра запущена: ' + (ev && ev.processName)); try { wiring230().observe('hangar', 0.95); } catch (e) { /* автомат сессии */ }
         if (store.settings.autoSessionOnGameLaunch) { try { const r = startTracking(); if (r && r.catch) r.catch(() => {}); } catch (e) {} }
         // 2.2.7 (п.1): авто-показ виджета при запуске игры (без кражи фокуса — setWidgetMode использует showInactive).
         if (store.settings.widgetAutoShow !== false && !widgetMode) { try { widgetAutoShown = true; setWidgetMode(true); } catch (e) {} }
@@ -4174,7 +4178,7 @@ function startGameWatcher() {
       onExit: (ev) => {
         if (!store.settings.autoDetectGame) return;
         try {
-          const ses = sessionStats();
+          const ses = sessionStats(); try { wiring230().observe('unknown', 0.95); } catch (e) { /* автомат сессии */ }
           console.log('[game-detect] игра закрыта, длилась ' + (ev && ev.durationMin) + ' мин; сессия: ' + ses.battles + ' боёв');
           if (store.settings.battlePopups !== false) {
             const { Notification } = require('electron');
@@ -4492,9 +4496,9 @@ function getState() {
   return {
     version: APP_VERSION, schemaVersion: store.schemaVersion || 1, account: store.account || null, career: coreStats.career, session: coreStats.session, dataIssues: checkedStats.violations,
     sessionBattles: store.sessionBattles.slice(-30), topTanks: coreStats.topTanks || [], achievements: store.achievements || null, percentiles: computePercentileView(coreStats), averagesMeta: store.averagesMeta || null,
-    settings: { nickname: store.settings.nickname, region: store.settings.region, hasApiKey: !!store.settings.apiKey, keyStorage: (store.settings && store.settings.keyStorage) || 'plaintext', hasAiKey: !!((store.settings && store.settings.aiKey) || ''), keyDecryptFailed: !!keyDecryptFailed, theme: store.settings.theme || 'emblem', uiTheme: store.settings.uiTheme || 'premium', refreshIntervalMs: refreshIntervalMs(), refreshIntervalLabel: refreshIntervalLabel(), accent: store.settings.accent || 'orange', uiStyle: store.settings.uiStyle || 'classic', colorScheme: store.settings.colorScheme || 'dark', colorblind: !!store.settings.colorblind, bgFxVariant: store.settings.bgFxVariant || 'off', animatedBg: !!store.settings.animatedBg, widgetSize: store.settings.widgetSize || 'medium', widgetOpacity: (typeof store.settings.widgetOpacity === 'number') ? store.settings.widgetOpacity : 0.92, widgetStatsOpacity: (typeof store.settings.widgetStatsOpacity === 'number') ? store.settings.widgetStatsOpacity : 1, widgetStats: (store.settings.widgetStats && typeof store.settings.widgetStats === 'object') ? store.settings.widgetStats : { winrate: true, damage: true, battles: true, survival: false }, widgetFontSize: store.settings.widgetFontSize || 'medium', widgetAccent: store.settings.widgetAccent || '', widgetPalette: store.settings.widgetPalette || '', widgetBg: store.settings.widgetBg || 'dark', widgetShowSession: store.settings.widgetShowSession !== false, widgetShowTank: store.settings.widgetShowTank !== false, notifyAfterBattle: store.settings.notifyAfterBattle !== false, battlePopups: store.settings.battlePopups !== false, popupTemplate: PopupCard.normalizePopupSettings(store.settings).template, popupPosition: PopupCard.normalizePopupSettings(store.settings).position, popupDurationSec: PopupCard.normalizePopupSettings(store.settings).durationSec, popupModel: PopupCard.normalizePopupSettings(store.settings).model, popupAdvice: PopupCard.normalizePopupSettings(store.settings).advice, ocrResultPopup: store.settings.ocrResultPopup === true, onboardingDone: store.settings.onboardingDone === true, discordEnabled: !!store.settings.discordEnabled, discordClientId: store.settings.discordClientId || '', language: SectionA.normalizeLang(store.settings.language), widgetHotkey: store.settings.widgetHotkey || 'CommandOrControl+Shift+B', autoDetectGame: store.settings.autoDetectGame !== false, autoSessionOnGameLaunch: store.settings.autoSessionOnGameLaunch !== false, speechEnabled: !!store.settings.speechEnabled, speechRate: (typeof store.settings.speechRate === 'number') ? store.settings.speechRate : 1, confetti: store.settings.confetti !== false, soundTheme: store.settings.soundTheme || 'off',
+    settings: { nickname: store.settings.nickname, region: store.settings.region, hasApiKey: !!store.settings.apiKey, keyStorage: (store.settings && store.settings.keyStorage) || 'plaintext', hasAiKey: !!((store.settings && store.settings.aiKey) || ''), keyDecryptFailed: !!keyDecryptFailed, theme: store.settings.theme || 'emblem', uiTheme: store.settings.uiTheme || 'premium', refreshIntervalMs: refreshIntervalMs(), refreshIntervalLabel: refreshIntervalLabel(), accent: store.settings.accent || 'orange', uiStyle: store.settings.uiStyle || 'classic', colorScheme: store.settings.colorScheme || 'dark', colorblind: !!store.settings.colorblind, bgFxVariant: store.settings.bgFxVariant || 'off', animatedBg: !!store.settings.animatedBg, widgetSize: store.settings.widgetSize || 'medium', widgetOpacity: (typeof store.settings.widgetOpacity === 'number') ? store.settings.widgetOpacity : 0.92, widgetStatsOpacity: (typeof store.settings.widgetStatsOpacity === 'number') ? store.settings.widgetStatsOpacity : 1, widgetStats: (store.settings.widgetStats && typeof store.settings.widgetStats === 'object') ? store.settings.widgetStats : { winrate: true, damage: true, battles: true, survival: false }, widgetFontSize: store.settings.widgetFontSize || 'medium', widgetAccent: store.settings.widgetAccent || '', widgetPalette: store.settings.widgetPalette || '', widgetBg: store.settings.widgetBg || 'dark', widgetShowSession: store.settings.widgetShowSession !== false, widgetShowTank: store.settings.widgetShowTank !== false, notifyAfterBattle: store.settings.notifyAfterBattle !== false, battlePopups: store.settings.battlePopups !== false, popupTemplate: PopupCard.normalizePopupSettings(store.settings).template, popupPosition: PopupCard.normalizePopupSettings(store.settings).position, popupDurationSec: PopupCard.normalizePopupSettings(store.settings).durationSec, popupModel: PopupCard.normalizePopupSettings(store.settings).model, popupAdvice: PopupCard.normalizePopupSettings(store.settings).advice, ocrResultPopup: store.settings.ocrResultPopup === true, onboardingDone: store.settings.onboardingDone === true, discordEnabled: !!store.settings.discordEnabled, discordClientId: store.settings.discordClientId || '', language: SectionA.normalizeLang(store.settings.language), widgetHotkey: typeof store.settings.widgetHotkey === 'string' ? store.settings.widgetHotkey : 'CommandOrControl+Shift+B', autoDetectGame: store.settings.autoDetectGame !== false, autoSessionOnGameLaunch: store.settings.autoSessionOnGameLaunch !== false, speechEnabled: !!store.settings.speechEnabled, speechRate: (typeof store.settings.speechRate === 'number') ? store.settings.speechRate : 1, confetti: store.settings.confetti !== false, soundTheme: store.settings.soundTheme || 'off',
       widgetScale: clampWidgetScale(store.settings.widgetScale), widgetLocked: store.settings.widgetLocked === true, widgetRows: normalizeWidgetRows(store.settings.widgetRows), widgetIcons: store.settings.widgetIcons === true, widgetTiltFree: store.settings.widgetTiltFree === true, widgetOnboarded: store.settings.widgetOnboarded === true, widgetAutoPhase: store.settings.widgetAutoPhase === true, widgetDisplay: store.settings.widgetDisplay || '', widgetContentProtection: store.settings.widgetContentProtection === true, widgetDocked: store.settings.widgetDocked === true, widgetClickThrough: store.settings.widgetClickThrough === true, widgetAutoShow: store.settings.widgetAutoShow !== false, widgetAutoHide: store.settings.widgetAutoHide !== false, widgetPulse: store.settings.widgetPulse !== false, widgetAiAdvice: store.settings.widgetAiAdvice !== false, widgetTiltWarning: store.settings.widgetTiltWarning !== false, widgetAutoCompact: store.settings.widgetAutoCompact !== false, widgetHoverDim: false, widgetHoverDimLevel: 0.6, widgetSnapEdges: store.settings.widgetSnapEdges !== false, widgetViewHotkey: typeof store.settings.widgetViewHotkey === 'string' ? store.settings.widgetViewHotkey : 'CommandOrControl+Alt+V', widgetViewsEnabled: WidgetExtras.normalizeViewsEnabled(store.settings.widgetViewsEnabled), widgetGoalShow: store.settings.widgetGoalShow !== false, widgetSparkline: store.settings.widgetSparkline !== false, widgetFontFamily: store.settings.widgetFontFamily || 'default', widgetTextScale: (typeof store.settings.widgetTextScale === 'number') ? store.settings.widgetTextScale : 1, widgetCountUp: store.settings.widgetCountUp !== false, widgetProfiles: WidgetLayout.normalizeProfiles(store.settings.widgetProfiles), widgetLayoutUi: widgetLayoutUi(), widgetAutoCompactActive: !!(widgetAutoCompact.active && !widgetAutoCompact.override), widgetGameRunning: !!widgetAutoCompact.gameRunning, widgetColorThresholds: store.settings.widgetColorThresholds || null, autostart: autostartEffectiveOn(), autostartState: autostartUiState(), autostartDesired: store.settings.autostart === true, closeBehavior: store.settings.closeBehavior || 'exit',
-      errorReporting: store.settings.errorReporting !== false, analyticsOptIn: store.settings.analyticsOptIn === true, hasAnalyticsKey: !!String(store.settings.analyticsKey || '').trim(),
+      errorReporting: store.settings.errorReporting !== false, obsOverlayEnabled: store.settings.obsOverlayEnabled === true, updateDeferDuringGame: store.settings.updateDeferDuringGame !== false, updateMeteredConnection: store.settings.updateMeteredConnection === true, analyticsOptIn: store.settings.analyticsOptIn === true, hasAnalyticsKey: !!String(store.settings.analyticsKey || '').trim(),
       widgetDisplays: (() => { try { return screen.getAllDisplays().map((d) => ({ id: String(d.id), label: d.label || ('Монитор ' + d.id), bounds: d.bounds, workArea: d.workArea })); } catch (e) { return []; } })() },
     mode: store.mode, period: store.period, widgetView: WidgetReliability.effectiveWidgetView(store.widgetView, widgetAutoView, store.settings), widgetManualView: store.widgetView, muted: store.muted, // ПН-3
     lastFetchAt: store.lastFetchAt, lastUpdateCheckAt: store.lastUpdateCheckAt || null,
@@ -4612,7 +4616,7 @@ function getState() {
     trialClient: trialClientStatus(),
     discord: discordPresence.status(),
     hotkeyStatus: hotkeyStatus,
-    a12: (() => { try { return a12svc().state(coreStats); } catch (e) { console.log('[a12] state: ' + (e && e.message)); return null; } })(), wgAccuracy: { dataAge: WgAccuracy.dataAgeBadge(coreStats.career ? coreStats.career.updatedAt : null, Date.now()), sessionIdle: WgAccuracy.sessionIdleState(store.session, store.lastBattleTime, Date.now()), sessionVsCareer: WgAccuracy.sessionVsCareer(coreStats.session, coreStats.career), streak: WgAccuracy.sessionStreak(store.battleHistory), missed: WgAccuracy.missedBattlesAggregate(store.battleHistory), records: WgAccuracy.recordsView({ apiMaxXp: coreStats.career ? coreStats.career.apiMaxXp : null, apiMaxFrags: coreStats.career ? coreStats.career.apiMaxFrags : null, history: store.battleHistory, achievements: store.achievements ? store.achievements.list : [] }), clanStats: coreStats.career ? (coreStats.career.clanStats || null) : null, rating: coreStats.career ? (coreStats.career.ratingView || null) : null, battleLife: WgAccuracy.battleLifeTimeView({ hasToken: !!wgValidToken(), careerBattleTime: coreStats.career ? coreStats.career.battleTime : null, careerBattles: coreStats.career ? coreStats.career.regularBattles : null, sessionAvgBattleTime: coreStats.session ? coreStats.session.avgBattleTime : null }), tournaments: store.tournaments || null, masteryContradictions: store.masteryContradictions || [], sessionGuard: WgAccuracy.sessionCounterGuard(store.sessionSnapshot, coreStats.career), budget: WgAccuracy.requestBudget({ intervalMs: refreshIntervalMs(), requestsPerCycle: 1 }) } // П5 А5: честные производные для UI/Диагностики
+    a12: (() => { try { return a12svc().state(coreStats); } catch (e) { console.log('[a12] state: ' + (e && e.message)); return null; } })(), wgAccuracy: { dataAge: WgAccuracy.dataAgeBadge(coreStats.career ? coreStats.career.updatedAt : null, Date.now()), sessionIdle: WgAccuracy.sessionIdleState(store.session, store.lastBattleTime, Date.now()), sessionVsCareer: WgAccuracy.sessionVsCareer(coreStats.session, coreStats.career), streak: WgAccuracy.sessionStreak(store.battleHistory), missed: WgAccuracy.missedBattlesAggregate(store.battleHistory), records: WgAccuracy.recordsView({ apiMaxXp: coreStats.career ? coreStats.career.apiMaxXp : null, apiMaxFrags: coreStats.career ? coreStats.career.apiMaxFrags : null, history: store.battleHistory, achievements: store.achievements ? store.achievements.list : [] }), clanStats: coreStats.career ? (coreStats.career.clanStats || null) : null, rating: coreStats.career ? (coreStats.career.ratingView || null) : null, battleLife: WgAccuracy.battleLifeTimeView({ hasToken: !!wgValidToken(), careerBattleTime: coreStats.career ? coreStats.career.battleTime : null, careerBattles: coreStats.career ? coreStats.career.regularBattles : null, sessionAvgBattleTime: coreStats.session ? coreStats.session.avgBattleTime : null }), tournaments: store.tournaments || null, masteryContradictions: store.masteryContradictions || [], sessionGuard: WgAccuracy.sessionCounterGuard(store.sessionSnapshot, coreStats.career), budget: WgAccuracy.requestBudget({ intervalMs: refreshIntervalMs(), requestsPerCycle: 1 }) }, v230: (() => { try { return wiring230().payload(diagRuntime.lastRun ? diagRuntime.lastRun.checks : []); } catch (e) { console.log('[v230] payload: ' + (e && e.message)); return null; } })() // 2.3.0 wiring: session230/coach230/health230/автомат/OBS/алерты/план обновления
   };
 }
 let broadcastCount = 0; // 2.2.3: счётчик рассылок состояния (диагностика производительности)
@@ -6490,7 +6494,7 @@ function buildExportBundleDoc() {
   return P1Features.buildExportBundle({ appVersion: APP_VERSION, account: store.account, career: store.career,
     topTanks: store.topTanks, battleHistory: store.battleHistory, snapshots: snapshotsAsWebObject(),
     tankSnapshots: store.tankSnapshots, masterySnapshots: store.masterySnapshots,
-    goals: store.goals, dailyGoals: store.dailyGoals, watchlist: store.watchlist, playlist: null, replayFeed: store.replayFeed || [] });
+    goals: store.goals, dailyGoals: store.dailyGoals, watchlist: store.watchlist, playlist: null, replayFeed: store.replayFeed || [], settingsBackup: SectionA4.buildSettingsBackup(store, APP_VERSION) }); // п.29: профиль одной кнопкой (настройки без ключей)
 }
 function importStatsText(text) {
   let doc;
@@ -6515,8 +6519,15 @@ function importStatsText(text) {
   if (d.watchlist.length) store.watchlist = d.watchlist;
   if (d.replayFeed && d.replayFeed.length) store.replayFeed = d.replayFeed;
   if (v.account && !store.account) store.account = v.account;
-  saveStore(); broadcast();
-  return { ok: true, account: v.account };
+  // п.29: настройки из пакета — тем же санитайзером, что импорт настроек;
+  // секреты текущего ПК сохраняются, consent-переключатели файл не включает.
+  let settingsApplied = false;
+  if (d.settingsBackup) {
+    const applied = SectionA4.applySettingsBackup(store, { ok: true, doc: { settings: d.settingsBackup.settings, session: null, sessionBattles: [], goals: [], dailyGoals: null, watchlist: [], widgetLayout: d.settingsBackup.widgetLayout || null } });
+    if (applied.ok) { store = applied.store; settingsApplied = true; }
+  }
+  saveStore(); broadcast(); try { wiring230().syncObs().catch(() => {}); } catch (e) { /* OBS по импортированной настройке */ }
+  return { ok: true, account: v.account, settingsApplied };
 }
 // ---------- AI-коуч (п.68): Gemini → DeepSeek → Pollinations → Ollama → локально ----------
 async function askGeminiCoach(prompt, key) {
@@ -8433,6 +8444,7 @@ async function downloadAndInstallUpdateInner() {
   // абсолютного https-адреса (checkForUpdates бросает на urlError),
   // но если дошёл — не скачиваем, а честно отказываемся.
   if (!upd.downloadUrl || !/^https:\/\//i.test(String(upd.downloadUrl))) return { ok: false, message: 'Канал обновлений вернул обновление без адреса установщика — скачивание остановлено для безопасности.' };
+  const updPlan = wiring230().updatePlan(true); if (updPlan.action === 'blocked') { setUpdateStep('failed', updPlan.message); store.lastUpdaterError = updPlan.message; saveStore(); broadcast(); return { ok: false, reason: updPlan.reason, message: updPlan.message }; } // п.104: место на диске до скачивания (ручное действие игра/лимит не блокируют)
   // 2.2.5 (п.288) + 2.2.6: подпись канала Ed25519 — fail closed при
   // настроенном ключе (см. verifyChannelSignature выше).
   const sigCheck = await verifyChannelSignature();
@@ -8748,7 +8760,8 @@ function startWidgetHeartbeat() {
   if (widgetRecovery.heartbeatTimer) return;
   widgetRecovery.heartbeatTimer = setInterval(widgetHeartbeatTick, 5000);
 }
-ipcMain.handle('widget-pong', (e, seq) => {
+ipcMain.handle('widget-pong', (e, seq) => { // зарегистрирован до обёртки IPC — sender+payload проверяем здесь (п.54)
+  const u = (e && e.senderFrame && e.senderFrame.url) || ''; if ((u && !u.startsWith('file://')) || !IpcValidate.validateIpcPayload('widget-pong', [seq]).ok) return false;
   if (seq === widgetRecovery.pendingPingSeq) {
     widgetRecovery.pendingPingAt = 0;
     widgetRecovery.misses = 0;
@@ -9207,6 +9220,7 @@ async function enrichBattleToast(data) {
 }
 function showBattleToast(data) {
   if (!data) return false;
+  if (!data.test) { try { wiring230().observe('results', 0.95); } catch (e) { /* автомат сессии: экран результатов */ } }
   // Пакет 4 (п.9): шаблон попапа. Тестовый показ (data.test) проходит
   // всегда — это явная проверка кнопкой; настоящий бой фильтруется.
   if (!PopupCard.shouldShowPopup(store.settings, data)) return false;
@@ -9402,7 +9416,7 @@ app.whenReady().then(() => {
   startGameWatcher(); try { a13svc().syncTimer(); } catch (e) { console.log('[a13] timer: ' + (e && e.message)); } try { a12svc().syncWatcher(); } catch (e) { console.log('[a12] watcher: ' + (e && e.message)); }
   deferAfterShow(() => restartDiscordPresence().catch(() => {})); // п.45
   deferAfterShow(() => { if (hwidLicense.isTrialServerConfigured(TrialClient)) { TrialClient.checkTrial(trialDeps()).then(() => broadcast()).catch(() => {}); } }); // п.45
-  deferAfterShow(() => startDiagnostics()); // 2.2.6 + п.45: первый прогон всё равно через 15 с
+  deferAfterShow(() => { startDiagnostics(); wiring230().syncObs().catch(() => {}); }); // 2.2.6 + п.45: первый прогон всё равно через 15 с
   // 2.2.8 (А2 п.28/31): флаги из канала фоном; дампы — только за флагом.
   deferAfterShow(() => refreshFeatureFlags().then(() => { applyWidgetShape(); return uploadCrashDumps(); }).catch(() => {})); // п.45; флаг widgetShape из канала применяется без перезапуска
   setTimeout(flushDeferredAfterShow, 5000); // страховка скрытого старта (п.45)
@@ -15224,6 +15238,8 @@ ipcMain.handle = (channel, listener) => __origIpcHandle(channel, async (e, ...ar
     if (err && /недоверенный отправитель/.test(String(err && err.message))) throw err;
     /* проверка недоступна — пропускаем, как раньше */
   }
+  const verdict = IpcValidate.validateIpcPayload(channel, args); // п.54: payload по реестру
+  if (!verdict.ok) { try { logAppError('ERROR', 'IPC отклонён: ' + verdict.message); } catch (e2) {} return { ok: false, reason: verdict.reason, message: verdict.message }; }
   return listener(e, ...args);
 });
 function isPlainObj(v) { return !!v && typeof v === 'object' && !Array.isArray(v); }
@@ -15620,7 +15636,7 @@ ipcMain.handle('save-settings', async (e, s) => {
   if (s && typeof s.discordEnabled === 'boolean') store.settings.discordEnabled = s.discordEnabled;
   if (s && typeof s.discordClientId === 'string') store.settings.discordClientId = s.discordClientId.trim().slice(0, 64);
   if (s && typeof s.language === 'string' && SectionA.LANGS.includes(s.language)) store.settings.language = s.language; // 2.2.8 (П1, №17): RU по умолчанию
-  if (s && typeof s.widgetHotkey === 'string') { const v = Hotkeys.validateAccelerator(s.widgetHotkey); if (v.ok) store.settings.widgetHotkey = v.accelerator; else hotkeyRejected = { field: 'widgetHotkey', reason: v.reason, message: v.message, accelerator: v.accelerator }; }
+  if (s && typeof s.widgetHotkey === 'string') { if (s.widgetHotkey === '') store.settings.widgetHotkey = ''; else { const v = Hotkeys.validateAccelerator(s.widgetHotkey); if (v.ok) store.settings.widgetHotkey = v.accelerator; else hotkeyRejected = { field: 'widgetHotkey', reason: v.reason, message: v.message, accelerator: v.accelerator }; } } // ПХОТ229: '' — главная клавиша выключена
   // Пакет 4б (п.17): клавиша смены вида; '' — выключена. Совпадение с
   // клавишей виджета не запрещаем молча: регистрация честно вернёт
   // conflict-internal и настройки покажут причину.
@@ -15637,7 +15653,7 @@ ipcMain.handle('save-settings', async (e, s) => {
   // очередь очищается, новых попыток не будет.
   if (s && typeof s.errorReporting === 'boolean') { store.settings.errorReporting = s.errorReporting; if (!s.errorReporting) { try { diagQueue().clear(); } catch (e) {} try { if (diagRuntime.pipeline) { diagRuntime.pipeline.deduper.reset(); diagRuntime.pipeline.gate.reset(); } if (diagRuntime.flushTimer) { clearTimeout(diagRuntime.flushTimer); diagRuntime.flushTimer = null; } } catch (e) {} } } // пакет 6б: выкл — очередь и дедуп сброшены, повторное вкл не глушит ошибки старым окном
   // 2.2.8 (п.44): аналитика opt-in; выкл — очередь очищается сразу.
-  if (s && typeof s.analyticsOptIn === 'boolean') { store.settings.analyticsOptIn = s.analyticsOptIn; if (!s.analyticsOptIn) { try { analyticsClient().clear(); } catch (e) {} } }
+  try { wiring230().applySettings(s); } catch (e) { console.log('[v230] settings: ' + (e && e.message)); } if (s && typeof s.analyticsOptIn === 'boolean') { store.settings.analyticsOptIn = s.analyticsOptIn; if (!s.analyticsOptIn) { try { analyticsClient().clear(); } catch (e) {} } }
   if (s && typeof s.analyticsKey === 'string' && s.analyticsKey.length <= 256) store.settings.analyticsKey = s.analyticsKey.trim();
   if (s && typeof s.aiModel === 'string') store.settings.aiModel = SettingsValidate.validateShortText(s.aiModel, 128); // пакет 6б: лимит длины
   if (s && typeof s.widgetSize === 'string' && WIDGET_SIZES[s.widgetSize]) { WidgetAdvice.autoCompactManualSize(widgetAutoCompact, { enabled: store.settings.widgetAutoCompact !== false }); store.settings.widgetScale = WidgetLayout.foldSizeControls(1, s.widgetSize, 'medium', 1); store.settings.widgetSize = 'medium'; applyWidgetSettings(); } // ПВ п.7: legacy размер — в масштаб // пакет 3 (п.8): ручной размер во время игры — override авто-компакта
@@ -15697,7 +15713,7 @@ ipcMain.handle('save-settings', async (e, s) => {
   saveStore(); broadcast(); applyWidgetHotkey();
   // 2.2.8 (П0): занятая комбинация — настройка откатывается к прежней
   // активной, отказ возвращается в UI с причиной (не ✓ старой клавиши).
-  if (!hotkeyRejected && typeof s.widgetHotkey === 'string' && hotkeyStatus && !hotkeyStatus.ok) { hotkeyRejected = { field: 'widgetHotkey', reason: hotkeyStatus.reason, message: hotkeyStatus.message || hotkeyStatus.reason, accelerator: hotkeyStatus.accelerator }; if (hotkeyStatus.rolledBack && hotkeyStatus.activeAccelerator) { store.settings.widgetHotkey = hotkeyStatus.activeAccelerator; saveStore(); } }
+  if (!hotkeyRejected && typeof s.widgetHotkey === 'string' && s.widgetHotkey !== '' && hotkeyStatus && !hotkeyStatus.ok) { hotkeyRejected = { field: 'widgetHotkey', reason: hotkeyStatus.reason, message: hotkeyStatus.message || hotkeyStatus.reason, accelerator: hotkeyStatus.accelerator }; if (hotkeyStatus.rolledBack && hotkeyStatus.activeAccelerator) { store.settings.widgetHotkey = hotkeyStatus.activeAccelerator; saveStore(); } }
   if (!viewHotkeyRejected && typeof s.widgetViewHotkey === 'string' && s.widgetViewHotkey !== '' && viewHotkeyStatus && !viewHotkeyStatus.ok) { viewHotkeyRejected = { field: 'widgetViewHotkey', reason: viewHotkeyStatus.reason, message: viewHotkeyStatus.message || viewHotkeyStatus.reason, accelerator: viewHotkeyStatus.accelerator }; if (viewHotkeyStatus.rolledBack && viewHotkeyStatus.activeAccelerator) { store.settings.widgetViewHotkey = viewHotkeyStatus.activeAccelerator; saveStore(); } }
   if (hotkeyRejected) hotkeyStatus = { ok: false, reason: hotkeyRejected.reason, message: hotkeyRejected.message, accelerator: hotkeyRejected.accelerator, activeAccelerator: registeredWidgetHotkey || '', rolledBack: !!registeredWidgetHotkey };
   if (viewHotkeyRejected) viewHotkeyStatus = { ok: false, reason: viewHotkeyRejected.reason, message: viewHotkeyRejected.message, accelerator: viewHotkeyRejected.accelerator, activeAccelerator: registeredViewHotkey || '', rolledBack: !!registeredViewHotkey };
@@ -15959,42 +15975,6 @@ ipcMain.handle('test-battle-popup', () => {
   });
   return { ok: shown === true };
 });
-// Пакет 4 (п.10): карточка сессии PNG — скопировать в буфер обмена
-// или сохранить файлом. Пустая сессия — честный отказ, не карточка
-// с нулями.
-ipcMain.handle('session-card-png', async (e, opts) => {
-  const mode = opts && opts.mode === 'save' ? 'save' : 'copy';
-  const data = currentSessionCardData();
-  if (data.empty) return { ok: false, reason: 'empty-session', message: 'В сессии пока нет боёв — карточка появится после первого боя.' };
-  try {
-    const img = await renderSessionCardImage(data);
-    const size = img.getSize();
-    if (mode === 'save') {
-      let filePath = null;
-      // TEST ONLY: прямой путь только в тестовом режиме пакета 4 —
-      // в проде путь выбирает пользователь в диалоге сохранения.
-      if (process.env.BLITZ_TEST_POPUP4 && opts && typeof opts.path === 'string' && opts.path) filePath = opts.path;
-      else {
-        const win = BrowserWindow.getFocusedWindow() || mainWin;
-        const r = await dialog.showSaveDialog(win, { title: 'Сохранить карточку сессии', defaultPath: 'blitz-stats-session-' + (data.nickname || 'session') + '.png', filters: [{ name: 'PNG', extensions: ['png'] }] });
-        if (r.canceled || !r.filePath) return { ok: false, reason: 'cancelled' };
-        filePath = r.filePath;
-      }
-      const buf = img.toPNG();
-      fs.writeFileSync(filePath, buf);
-      return { ok: true, mode, path: filePath, bytes: buf.length, width: size.width, height: size.height };
-    }
-    // Electron 45: clipboard.writeImage удалён — новый API
-    // clipboard.write([new ClipboardItem({'image/png': Blob})]).
-    // Старый путь оставлен для совместимости, если API вернётся.
-    if (typeof clipboard.writeImage === 'function') clipboard.writeImage(img);
-    else await clipboard.write([new ClipboardItem({ 'image/png': new Blob([img.toPNG()], { type: 'image/png' }) })]);
-    return { ok: true, mode, width: size.width, height: size.height };
-  } catch (err) {
-    return { ok: false, reason: 'render-failed', message: 'Не удалось сделать карточку: ' + (err && err.message ? err.message : 'ошибка') };
-  }
-});
-
 // ---------- 2.2.8 (П4): настройки/карточка/обратная связь ----------
 ipcMain.handle('export-settings', async () => {
   const win = BrowserWindow.getFocusedWindow() || mainWin;
@@ -16034,24 +16014,7 @@ async function renderSvgImage(svg, width, height) {
     return await win.webContents.capturePage({ x: 0, y: 0, width: width, height: height });
   } finally { try { win.destroy(); } catch (e) { /* ignore */ } }
 }
-ipcMain.handle('account-card-png', async (e, opts) => {
-  const mode = opts && opts.mode === 'save' ? 'save' : 'copy';
-  const data = SectionA4.accountCardData({ career: store.career, session: sessionStats(), nickname: (store.account && store.account.nickname) || store.settings.nickname || '' });
-  if (data.empty) return { ok: false, reason: 'empty', message: 'Пока нет статистики для карточки.' };
-  try {
-    const img = await renderSvgImage(SectionA4.renderAccountCardSvg(data), 800, 450);
-    if (mode === 'save') {
-      const win = BrowserWindow.getFocusedWindow() || mainWin;
-      const r = await dialog.showSaveDialog(win, { title: 'Сохранить карточку аккаунта', defaultPath: 'blitz-stats-card.png', filters: [{ name: 'PNG', extensions: ['png'] }] });
-      if (r.canceled || !r.filePath) return { ok: false, reason: 'cancelled' };
-      fs.writeFileSync(r.filePath, img.toPNG());
-      return { ok: true, mode: mode, path: r.filePath };
-    }
-    if (typeof clipboard.writeImage === 'function') clipboard.writeImage(img);
-    else await clipboard.write([new ClipboardItem({ 'image/png': new Blob([img.toPNG()], { type: 'image/png' }) })]);
-    return { ok: true, mode: mode, width: 800, height: 450 };
-  } catch (err) { return { ok: false, message: 'Не удалось сделать карточку: ' + (err && err.message ? err.message : 'ошибка') }; }
-});
+wiring230().registerCardIpc({ ipcMain, dialog, clipboard, ClipboardItem, fs, BrowserWindow, getMainWin: () => mainWin, renderSvgImage, sessionCardData: currentSessionCardData, renderSessionCardImage, accountCardData: () => SectionA4.accountCardData({ career: store.career, session: sessionStats(), nickname: (store.account && store.account.nickname) || store.settings.nickname || '' }), renderAccountCardSvg: SectionA4.renderAccountCardSvg, testSavePath: (opts) => (process.env.BLITZ_TEST_POPUP4 && opts && typeof opts.path === 'string' && opts.path ? opts.path : null) }); // карточки сессии/аккаунта/боя (п.49) — wiring230
 p6svc().registerIpc(); // П6 №119/121/122
 ipcMain.handle('send-feedback', async (e, input) => {
   const v = SectionA4.validateFeedback(input);

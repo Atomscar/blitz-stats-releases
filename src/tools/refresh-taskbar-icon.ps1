@@ -25,7 +25,10 @@ try {
         Remove-Item $_.FullName -Force -ErrorAction Stop
         $new = $shell.CreateShortcut((Join-Path $taskbarDir $name))
         $new.TargetPath = $ExePath
-        $new.IconLocation = "$ExePath,0"
+        # ПИ 2.2.8: иконка из icon.ico рядом с exe (как у ярлыков рабочего
+        # стола), а не из ресурса exe — один источник, кэш не держит старую.
+        $icoPath = Join-Path (Split-Path $ExePath -Parent) 'icon.ico'
+        if (Test-Path $icoPath) { $new.IconLocation = "$icoPath,0" } else { $new.IconLocation = "$ExePath,0" }
         $new.Save()
       }
     } catch { }

@@ -1,24 +1,15 @@
-// Blitz Stats — горячие клавиши виджета (идея №4).
-// Electron globalShortcut: системная комбинация показывает/прячет виджет,
-// даже когда игра на весь экран. По умолчанию Ctrl+Shift+B (редкая,
-// с игрой и оверлеями почти не пересекается). Переназначается в настройках.
-// Конфликт с занятой комбинацией показывается честно, а не молча:
-// register() возвращает {ok:false, reason:'conflict'|'invalid'|'register-failed'}.
-// Модуль ничего не знает про окна — ему передают globalShortcut и колбэки.
-//
-// 2.2.8 (пакет П0, глубокий анализ 12 Dec 2026):
-// - захват клавиши по e.code (физическая клавиша), а не e.key: на русской
-//   раскладке физическая B даёт e.key='И' и комбинация молча не сохранялась;
-// - пунктуация — литеральными символами Electron (',', '.', '/'), имена
-//   Comma/Period/... канонизируются в символы;
-// - Shift/Alt без Ctrl/Win запрещены: Shift+B перехватывал бы заглавную
-//   букву в чате игры, Alt+B — меню-акселераторы чужих программ;
-// - модификаторы канонизируются регистронезависимо (CmdOrCtrl, control,
-//   Option, Meta...) и дедуплицируются, порядок фиксирован — внутренний
-//   конфликт больше не отчитывается как «занята другим приложением»;
-// - Win (Meta) не превращается молча в Ctrl: это Super;
-// - смена на занятую комбинацию не убивает старую регистрацию: новая
-//   пробуется первой, при провале прежняя остаётся активной (откат).
+// Blitz Stats — горячие клавиши виджета (Electron globalShortcut,
+// по умолчанию Ctrl+Shift+B, переназначается в настройках). Конфликт
+// показывается честно с причиной, а не молча. Модуль не знает про окна.
+// Захват по e.code (физическая клавиша, не e.key русской раскладки);
+// пунктуация — литеральными символами Electron; Shift/Alt без Ctrl/Win
+// запрещены (перехват ввода/меню); модификаторы канонизируются
+// регистронезависимо и дедуплицируются; Win — Super, не молча Ctrl;
+// смена на занятую комбинацию не убивает прежнюю (откат после всех defs,
+// rolledBack не указывает на чужую регистрацию при перекрёстной смене).
+// ПХОТ229: Command на Windows/Linux — платформенный отказ; дубль id и
+// def без action не регистрируются; пустая главная клавиша = выкл;
+// NumLock/медиа/громкость в валидаторе и захвате; AltGr сильный (=Ctrl+Alt).
 
 const DEFAULT_ACCELERATOR = 'CommandOrControl+Shift+B';
 // Пакет 4б (п.17): смена вида виджета без мыши. Ctrl+Alt+V — не
@@ -46,30 +37,20 @@ const MODIFIER_ALIASES = {
 // Фиксированный порядок модификаторов в канонической форме.
 const MODIFIER_ORDER = ['CommandOrControl', 'Command', 'Alt', 'AltGr', 'Shift', 'Super'];
 // Без одного из этих комбинация перехватывает обычный ввод/меню глобально.
-const STRONG_MODIFIERS = ['CommandOrControl', 'Command', 'Super'];
+// Command силён только на macOS (на Windows/Linux — платформенный отказ
+// в validateAccelerator). AltGr на Windows = Ctrl+Alt, поэтому сильный.
+const STRONG_MODIFIERS = ['CommandOrControl', 'Command', 'Super', 'AltGr'];
 
 // Именованные клавиши: синоним (нижний регистр) -> каноническая форма
 // Electron. Пунктуация у Electron — символами, а не именами Comma/Period;
 // цифровой блок — num0..num9/numdec/numadd/numsub/nummult/numdiv.
+const NAMED_KEYS =
+  'Space Tab Enter Escape Backspace Delete Insert Home End PageUp PageDown Up Down Left Right Plus PrintScreen ScrollLock Pause CapsLock NumLock MediaPlayPause MediaNextTrack MediaPreviousTrack MediaStop VolumeUp VolumeDown VolumeMute'.split(
+    ' ',
+  );
 const KEY_ALIASES = {
-  space: 'Space',
-  tab: 'Tab',
-  enter: 'Enter',
   return: 'Enter',
-  escape: 'Escape',
   esc: 'Escape',
-  backspace: 'Backspace',
-  delete: 'Delete',
-  insert: 'Insert',
-  home: 'Home',
-  end: 'End',
-  pageup: 'PageUp',
-  pagedown: 'PageDown',
-  up: 'Up',
-  down: 'Down',
-  left: 'Left',
-  right: 'Right',
-  plus: 'Plus',
   comma: ',',
   period: '.',
   slash: '/',
@@ -81,10 +62,8 @@ const KEY_ALIASES = {
   minus: '-',
   equal: '=',
   backslash: '\\',
-  printscreen: 'PrintScreen',
-  scrolllock: 'ScrollLock',
-  pause: 'Pause',
-  capslock: 'CapsLock',
+  medianext: 'MediaNextTrack',
+  mediaprevious: 'MediaPreviousTrack',
   numadd: 'numadd',
   numsubtract: 'numsub',
   numsub: 'numsub',
@@ -95,6 +74,9 @@ const KEY_ALIASES = {
   numdecimal: 'numdec',
   numdec: 'numdec',
 };
+NAMED_KEYS.forEach((k) => {
+  KEY_ALIASES[k.toLowerCase()] = k;
+});
 const PUNCTUATION_KEYS = [',', '.', '/', ';', "'", '[', ']', '`', '-', '=', '\\'];
 
 function canonicalKey(part) {
@@ -142,6 +124,7 @@ const DISPLAY_MODIFIERS = {
   Super: 'Win',
 };
 const DISPLAY_KEYS = {
+  Plus: '+',
   numadd: 'Num +',
   numsub: 'Num -',
   nummult: 'Num *',
@@ -157,8 +140,18 @@ function formatAccelerator(acc) {
     .join(' + ');
 }
 
+function platformOf(platform) {
+  if (typeof platform === 'string' && platform) return platform;
+  if (platform && typeof platform === 'object' && typeof platform.platform === 'string') {
+    return platform.platform;
+  }
+  return typeof process !== 'undefined' && process.platform ? process.platform : '';
+}
+
 // Честная валидация с причиной для UI (не молчаливый отказ).
-function validateAccelerator(acc) {
+// platform: 'win32'|'linux'|'darwin' (по умолчанию текущая) — Command
+// работает только на macOS, на Windows/Linux Electron его игнорирует.
+function validateAccelerator(acc, platform) {
   const n = normalizeAccelerator(acc);
   if (!n) {
     return {
@@ -183,6 +176,21 @@ function validateAccelerator(acc) {
         ' не поддерживается — нужна клавиша с Ctrl, например Ctrl+Shift+B',
     };
   }
+  const plat = platformOf(platform);
+  if (mods.indexOf('Command') !== -1 && plat !== 'darwin') {
+    const label = plat === 'win32' ? 'Windows' : plat === 'linux' ? 'Linux' : 'этой платформе';
+    return {
+      ok: false,
+      accelerator: n,
+      reason: 'unsupported-platform',
+      message:
+        'Комбинация ' +
+        formatAccelerator(n) +
+        ': клавиша Command (Cmd) на ' +
+        label +
+        ' не работает — используйте Ctrl, например Ctrl+Shift+B',
+    };
+  }
   if (!mods.some((m) => STRONG_MODIFIERS.indexOf(m) !== -1)) {
     return {
       ok: false,
@@ -197,30 +205,16 @@ function validateAccelerator(acc) {
   return { ok: true, accelerator: n };
 }
 
-function isValidAccelerator(acc) {
-  return validateAccelerator(acc).ok;
+function isValidAccelerator(acc, platform) {
+  return validateAccelerator(acc, platform).ok;
 }
 
-// Захват из KeyboardEvent по e.code (физическая клавиша, не зависит от
-// раскладки). ev: {code, key, ctrlKey, altKey, shiftKey, metaKey, altGraph}.
-// layoutMap — Map или объект code->символ текущей раскладки
-// (navigator.keyboard.getLayoutMap() в рендерере): только для подписи,
-// в акселератор идёт физическая клавиша. Возврат:
-// {ok, accelerator, display, layoutSymbol} | {ok:false, pending:true, display}
-// (нажаты только модификаторы) | {ok:false, reason, message, accelerator}.
+// Захват из KeyboardEvent по e.code. ev: {code, key, ctrlKey, altKey,
+// shiftKey, metaKey, altGraph}; layoutMap — только для подписи символа
+// раскладки. Возврат: {ok, accelerator, display, layoutSymbol} |
+// {ok:false, pending:true, display} | {ok:false, reason, message, ...}.
 const CODE_KEYS = {
-  Space: 'Space',
-  Escape: 'Escape',
-  Enter: 'Enter',
   NumpadEnter: 'Enter',
-  Tab: 'Tab',
-  Backspace: 'Backspace',
-  Delete: 'Delete',
-  Insert: 'Insert',
-  Home: 'Home',
-  End: 'End',
-  PageUp: 'PageUp',
-  PageDown: 'PageDown',
   ArrowUp: 'Up',
   ArrowDown: 'Down',
   ArrowLeft: 'Left',
@@ -237,26 +231,24 @@ const CODE_KEYS = {
   Equal: '=',
   Backslash: '\\',
   IntlBackslash: '\\',
-  CapsLock: 'CapsLock',
-  PrintScreen: 'PrintScreen',
-  ScrollLock: 'ScrollLock',
-  Pause: 'Pause',
+  MediaTrackNext: 'MediaNextTrack',
+  MediaTrackPrevious: 'MediaPreviousTrack',
+  AudioVolumeUp: 'VolumeUp',
+  AudioVolumeDown: 'VolumeDown',
+  AudioVolumeMute: 'VolumeMute',
   NumpadAdd: 'numadd',
   NumpadSubtract: 'numsub',
   NumpadMultiply: 'nummult',
   NumpadDivide: 'numdiv',
   NumpadDecimal: 'numdec',
 };
-const MODIFIER_CODES = [
-  'ControlLeft',
-  'ControlRight',
-  'AltLeft',
-  'AltRight',
-  'ShiftLeft',
-  'ShiftRight',
-  'MetaLeft',
-  'MetaRight',
-];
+'Space Escape Enter Tab Backspace Delete Insert Home End PageUp PageDown CapsLock PrintScreen ScrollLock Pause NumLock MediaPlayPause MediaNextTrack MediaPreviousTrack MediaStop VolumeUp VolumeDown VolumeMute'
+  .split(' ')
+  .forEach((k) => {
+    CODE_KEYS[k] = k;
+  });
+const MODIFIER_CODES =
+  'ControlLeft ControlRight AltLeft AltRight ShiftLeft ShiftRight MetaLeft MetaRight'.split(' ');
 
 function keyFromCode(code) {
   if (!code) return null;
@@ -274,10 +266,10 @@ function layoutSymbolFor(code, layoutMap) {
   return typeof v === 'string' ? v : '';
 }
 
-function acceleratorFromKeyEvent(ev, layoutMap) {
+function acceleratorFromKeyEvent(ev, layoutMap, platform) {
   ev = ev || {};
   const mods = [];
-  // AltGr на Windows репортится как Ctrl+Alt: не превращать его в Ctrl.
+  // AltGr на Windows = Ctrl+Alt: сильный модификатор, не отклонять сам себя.
   if (ev.altGraph) {
     mods.push('AltGr');
   } else {
@@ -304,7 +296,7 @@ function acceleratorFromKeyEvent(ev, layoutMap) {
     };
   }
   const acc = normalizeAccelerator(mods.concat([key]).join('+'));
-  const v = validateAccelerator(acc);
+  const v = validateAccelerator(acc, platform);
   const symbol = layoutSymbolFor(ev.code, layoutMap);
   const layoutSymbol =
     symbol && symbol.length === 1 && symbol.toUpperCase() !== key ? symbol.toUpperCase() : '';
@@ -327,56 +319,80 @@ function acceleratorFromKeyEvent(ev, layoutMap) {
 // opts.owned — акселераторы, которые сейчас зарегистрированы НАМИ.
 // opts.previousById — {id: акселератор, активный сейчас для этого id}:
 // при провале новой комбинации прежняя остаётся зарегистрированной
-// (откат), результат несёт rolledBack/activeAccelerator.
+// (откат), результат несёт rolledBack/activeAccelerator. Откат
+// reconciliтся ПОСЛЕ всех defs (ПХОТ229): если прежнюю комбинацию
+// успешно забрала другая клавиша, rolledBack честно снимается, а не
+// указывает на чужую регистрацию. opts.platform — для валидации.
 function registerHotkeys(globalShortcut, defs, opts) {
   const results = {};
-  const owned = opts && Array.isArray(opts.owned) ? opts.owned.map(normalizeAccelerator) : [];
+  // Мусорные формы не бросают: один def-объект — как список из одного,
+  // всё остальное не-массив — пустой список (ничего не регистрируем).
+  const list = Array.isArray(defs) ? defs : defs && typeof defs === 'object' ? [defs] : [];
+  const o = opts && typeof opts === 'object' ? opts : {};
+  const ownedRaw = Array.isArray(o.owned) ? o.owned : typeof o.owned === 'string' ? [o.owned] : [];
+  const owned = ownedRaw.map(normalizeAccelerator).filter(Boolean);
   const previousById = {};
-  if (opts && opts.previousById) {
-    Object.keys(opts.previousById).forEach((id) => {
-      const acc = normalizeAccelerator(opts.previousById[id] || '');
+  if (o.previousById && typeof o.previousById === 'object') {
+    Object.keys(o.previousById).forEach((id) => {
+      const acc = normalizeAccelerator(o.previousById[id] || '');
       if (acc) previousById[id] = acc;
     });
   }
   const retained = new Set(); // регистрации, которые должны остаться жить
   const seenHere = new Set();
+  const seenIds = new Set();
+  const duplicateIds = new Set();
+  const claimedSuccess = new Map(); // acc -> id успешной регистрации
+  const removedOwned = new Set(); // наши регистрации, снятые при попытке
+  const pendingRollbacks = []; // {id, prev, baseMessage, action}
 
-  function failWithRollback(d, acc, reason, message) {
-    const prev = previousById[d.id] || '';
-    // Прежняя регистрация не снималась до успеха новой, поэтому откат —
-    // просто оставить её. Если её всё же нет (сняли как свою при
-    // пересохранении той же комбинации) — попробовать вернуть.
-    let active = '';
-    if (prev && prev !== acc && owned.indexOf(prev) !== -1) {
-      active = prev;
-    } else if (prev && prev === acc) {
-      try {
-        if (!globalShortcut.isRegistered(prev) && globalShortcut.register(prev, d.action)) {
-          active = prev;
-        } else if (globalShortcut.isRegistered(prev)) {
-          active = prev;
-        }
-      } catch (e) {
-        /* прежнюю вернуть не удалось — честно active='' */
-      }
+  function gsCall(method, acc, action) {
+    try {
+      const fn = globalShortcut?.[method];
+      return typeof fn === 'function' ? fn.call(globalShortcut, acc, action) : undefined;
+    } catch {
+      return undefined; // сбой globalShortcut — честный провал ниже, не бросок
     }
-    if (active) retained.add(active);
-    results[d.id] = {
+  }
+  const isReg = (acc) => !!gsCall('isRegistered', acc);
+  const unreg = (acc) => gsCall('unregister', acc);
+  const reg = (acc, action) => !!gsCall('register', acc, action);
+
+  function failWithRollback(id, d, acc, reason, message) {
+    const prev = previousById[id] || '';
+    // Кандидат на откат — только наша прежняя регистрация (owned) или
+    // та же комбинация; чужую зарегистрированную не присваиваем себе.
+    const candidate = prev && (owned.indexOf(prev) !== -1 || prev === acc) ? prev : '';
+    results[id] = {
       ok: false,
-      reason: reason,
+      reason,
       accelerator: acc,
-      activeAccelerator: active,
-      rolledBack: !!active,
-      message: active ? message + ' — оставлена прежняя ' + formatAccelerator(active) : message,
+      activeAccelerator: '',
+      rolledBack: false,
+      message,
     };
+    if (candidate) {
+      pendingRollbacks.push({ id: id, prev: candidate, baseMessage: message, action: d.action });
+    }
   }
 
-  (defs || []).forEach((d) => {
+  list.forEach((d) => {
+    if (!d || typeof d !== 'object') return;
+    if (typeof d.id !== 'string' && typeof d.id !== 'number') return;
+    const id = String(d.id);
+    if (!id) return;
+    // Дубль id: второй def не регистрируется и не затирает первый
+    // результат (регистрация не висит без владельца в results).
+    if (seenIds.has(id)) {
+      duplicateIds.add(id);
+      return;
+    }
+    seenIds.add(id);
     const acc = normalizeAccelerator(d.accelerator || '');
-    // Две наши клавиши на одной комбинации (после канонизации!) —
-    // честный внутренний конфликт, а не «занята другим приложением».
+    // Две наши клавиши на одной комбинации — честный внутренний конфликт.
     if (acc && seenHere.has(acc)) {
       failWithRollback(
+        id,
         d,
         acc,
         'conflict-internal',
@@ -387,68 +403,121 @@ function registerHotkeys(globalShortcut, defs, opts) {
       return;
     }
     if (acc) seenHere.add(acc);
-    const v = validateAccelerator(acc);
-    if (!v.ok) {
-      failWithRollback(d, acc, v.reason, v.message);
+    if (typeof d.action !== 'function') {
+      failWithRollback(
+        id,
+        d,
+        acc,
+        'invalid-action',
+        'Для горячей клавиши ' +
+          (acc ? formatAccelerator(acc) : '(пустая)') +
+          ' не задано действие — регистрация не выполнена',
+      );
       return;
     }
-    try {
-      // Своя регистрация той же комбинации — не конфликт: снимаем её
-      // перед проверкой. Чужую/прежнюю другую комбинацию НЕ снимаем,
-      // пока новая не встанет (откат при конфликте).
-      if (owned.indexOf(acc) !== -1) {
-        try {
-          globalShortcut.unregister(acc);
-        } catch (e) {
-          /* ignore */
-        }
-      }
-      if (globalShortcut.isRegistered(acc)) {
-        failWithRollback(
-          d,
-          acc,
-          'conflict',
-          'Комбинация ' + formatAccelerator(acc) + ' уже занята другим приложением',
-        );
-        return;
-      }
-      const ok = globalShortcut.register(acc, d.action);
-      if (ok) {
-        retained.add(acc);
-        results[d.id] = { ok: true, accelerator: acc, activeAccelerator: acc };
-      } else {
-        failWithRollback(
-          d,
-          acc,
-          'register-failed',
-          'Не удалось зарегистрировать ' + formatAccelerator(acc) + ' (занята системой)',
-        );
-      }
-    } catch (e) {
-      failWithRollback(d, acc, 'register-failed', String((e && e.message) || e));
+    const v = validateAccelerator(acc, o.platform);
+    if (!v.ok) {
+      failWithRollback(id, d, acc, v.reason, v.message);
+      return;
+    }
+    // Свою регистрацию той же комбинации снимаем перед проверкой;
+    // прежнюю другую не снимаем, пока новая не встанет (откат).
+    if (owned.indexOf(acc) !== -1) {
+      unreg(acc);
+      removedOwned.add(acc);
+    }
+    if (isReg(acc)) {
+      failWithRollback(
+        id,
+        d,
+        acc,
+        'conflict',
+        'Комбинация ' + formatAccelerator(acc) + ' уже занята другим приложением',
+      );
+      return;
+    }
+    if (reg(acc, d.action)) {
+      retained.add(acc);
+      claimedSuccess.set(acc, id);
+      results[id] = { ok: true, accelerator: acc, activeAccelerator: acc };
+    } else {
+      failWithRollback(
+        id,
+        d,
+        acc,
+        'register-failed',
+        'Не удалось зарегистрировать ' + formatAccelerator(acc) + ' (занята системой)',
+      );
     }
   });
 
-  // Свои регистрации, которые не нужны ни одной клавише и не удержаны
-  // откатом, снимаем (смена клавиши, выключение клавиши вида).
-  owned.forEach((acc) => {
-    if (acc && !retained.has(acc)) {
-      try {
-        globalShortcut.unregister(acc);
-      } catch (e) {
-        /* ignore */
-      }
+  // Откат — только после всех defs: прежнюю комбинацию могла успешно
+  // забрать другая клавиша; rolledBack на чужую регистрацию не указывает.
+  const rollbackClaimed = new Set();
+  pendingRollbacks.forEach((p) => {
+    const res = results[p.id];
+    if (!res || res.ok) return;
+    const prev = p.prev;
+    const takenBy =
+      claimedSuccess.has(prev) && claimedSuccess.get(prev) !== p.id
+        ? 'теперь назначена другой горячей клавише Blitz Stats'
+        : rollbackClaimed.has(prev)
+          ? 'уже оставлена другой горячей клавише'
+          : '';
+    if (takenBy) {
+      res.message =
+        p.baseMessage +
+        ' — прежняя ' +
+        formatAccelerator(prev) +
+        ' ' +
+        takenBy +
+        ', откат к ней невозможен';
+      return;
     }
+    let active = '';
+    if (isReg(prev) && !removedOwned.has(prev)) {
+      active = prev; // прежняя регистрация не снималась — она жива
+    } else if (!isReg(prev) && typeof p.action === 'function' && reg(prev, p.action)) {
+      active = prev; // сняли при перекрёстной попытке — вернули свою
+    }
+    if (active) {
+      res.activeAccelerator = active;
+      res.rolledBack = true;
+      res.message = p.baseMessage + ' — оставлена прежняя ' + formatAccelerator(active);
+      retained.add(active);
+      rollbackClaimed.add(active);
+    } else {
+      res.message =
+        p.baseMessage + ' — прежнюю ' + formatAccelerator(prev) + ' восстановить не удалось';
+    }
+  });
+  duplicateIds.forEach((id) => {
+    if (results[id]) results[id].duplicateIgnored = true;
+  });
+
+  // Свои ненужные регистрации снимаем; если нашу уже сняли при попытке,
+  // а комбинация снова занята — текущий владелец не мы, чужую не трогаем.
+  owned.forEach((acc) => {
+    if (!acc || retained.has(acc)) return;
+    if (removedOwned.has(acc) && isReg(acc)) return;
+    unreg(acc);
   });
   return results;
 }
 
 function unregisterHotkeys(globalShortcut, accelerators) {
-  (accelerators || []).forEach((acc) => {
+  const list = Array.isArray(accelerators)
+    ? accelerators
+    : typeof accelerators === 'string'
+      ? [accelerators]
+      : [];
+  list.forEach((acc) => {
     try {
-      globalShortcut.unregister(normalizeAccelerator(acc));
-    } catch (e) {
-      /* ignore */
+      if (globalShortcut && typeof globalShortcut.unregister === 'function') {
+        globalShortcut.unregister(normalizeAccelerator(acc));
+      }
+    } catch {
+      /* ignore: снятие не должно бросать */
     }
   });
 }
@@ -456,24 +525,31 @@ function unregisterHotkeys(globalShortcut, accelerators) {
 function unregisterAllHotkeys(globalShortcut) {
   try {
     globalShortcut.unregisterAll();
-  } catch (e) {
-    /* ignore */
+  } catch {
+    /* ignore: снятие всех не должно бросать */
   }
 }
 
 // Стандартный набор для Blitz Stats: показать/скрыть виджет и (пакет 4б,
-// п.17) листать виды виджета. Пустая widgetViewHotkey — клавиша вида
-// выключена пользователем; отсутствующая — дефолт Ctrl+Alt+V.
+// п.17) листать виды виджета. Пустая widgetHotkey/widgetViewHotkey —
+// клавиша выключена пользователем; отсутствующая — дефолт. Def без
+// action не создаётся (toggle без action не регистрируется).
 function defaultHotkeyDefs(settings, actions) {
-  settings = settings || {};
-  actions = actions || {};
-  const acc = settings.widgetHotkey || DEFAULT_ACCELERATOR;
-  const defs = [{ id: 'toggle-widget', accelerator: acc, action: actions.toggleWidget }];
+  settings = settings && typeof settings === 'object' ? settings : {};
+  actions = actions && typeof actions === 'object' ? actions : {};
+  const defs = [];
+  const acc =
+    settings.widgetHotkey === undefined || settings.widgetHotkey === null
+      ? DEFAULT_ACCELERATOR
+      : settings.widgetHotkey;
+  if (typeof acc === 'string' && acc && typeof actions.toggleWidget === 'function') {
+    defs.push({ id: 'toggle-widget', accelerator: acc, action: actions.toggleWidget });
+  }
   const viewAcc =
     settings.widgetViewHotkey === undefined || settings.widgetViewHotkey === null
       ? DEFAULT_VIEW_ACCELERATOR
       : settings.widgetViewHotkey;
-  if (viewAcc && actions.cycleWidgetView) {
+  if (typeof viewAcc === 'string' && viewAcc && typeof actions.cycleWidgetView === 'function') {
     defs.push({ id: 'cycle-widget-view', accelerator: viewAcc, action: actions.cycleWidgetView });
   }
   return defs;

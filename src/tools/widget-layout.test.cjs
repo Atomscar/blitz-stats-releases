@@ -116,13 +116,17 @@ ok(
   ).ok,
   'дубль строки — отказ',
 );
+// ПВИД2-229: частичная раскладка в strict-импорте — отказ целиком,
+// а не молчаливый сброс остальных ключей в дефолт.
 const partial = L.importLayoutString(forge({ v: 1, layout: { view: 'session' } }));
-ok(partial.ok && partial.layout.view === 'session', 'частичная раскладка добирается дефолтами');
-eq(partial.layout.widgetRows.filter((r) => r.on).length, 3, 'дефолтные 3 колонки при импорте');
-// ПВ п.8а: ср. урон в импорте отключается, как остальные.
-const dmgOff = L.importLayoutString(
-  forge({ v: 1, layout: { widgetRows: [{ id: 'damage', on: false, sep: false }] } }),
+ok(!partial.ok && partial.layout === null, 'частичная раскладка — отказ (ПВИД2-229)');
+ok(!L.normalizeLayout({ view: 'mini' }, true).ok, 'strict без всех ключей — отказ');
+// ПВ п.8а: ср. урон в импорте отключается, как остальные (полная раскладка).
+const dmgOffLayout = L.defaultLayout();
+dmgOffLayout.widgetRows = dmgOffLayout.widgetRows.map((r) =>
+  r.id === 'damage' ? { id: r.id, on: false, sep: false } : r,
 );
+const dmgOff = L.importLayoutString(forge({ v: 1, layout: dmgOffLayout }));
 ok(dmgOff.ok && !dmgOff.layout.widgetRows.find((r) => r.id === 'damage').on, 'ср. урон выключается (ПВ п.8а)');
 
 // --- профили: сохранение, переключение, переименование, удаление ---
@@ -209,5 +213,73 @@ ok(
   'ошибка загрузки — не skeleton, а честное состояние',
 );
 ok(!L.shouldShowSkeleton({ hasAccount: false, hasCareer: false, loading: true }), 'нет аккаунта — не skeleton');
+
+// --- ПВИД2-229: боевые строки, честный strict, мусор не «стандарт» ---
+eq(L.ROW_IDS.length, 14, 'единый список строк — 14, с боевыми');
+eq(L.defaultLayout().widgetRows.length, 14, 'дефолтные строки — 14');
+const battleOn = L.defaultLayout();
+battleOn.widgetRows = battleOn.widgetRows.map((r) =>
+  r.id === 'battleDamage' || r.id === 'battleAssist' ? { id: r.id, on: true, sep: true } : r,
+);
+const battleRound = L.importLayoutString(L.exportLayoutString(battleOn));
+ok(
+  battleRound.ok &&
+    battleRound.layout.widgetRows.some((r) => r.id === 'battleDamage' && r.on) &&
+    battleRound.layout.widgetRows.some((r) => r.id === 'battleAssist' && r.on),
+  'экспорт/импорт не теряет включённые боевые строки',
+);
+ok(
+  L.layoutFromSettings({ widgetRows: battleOn.widgetRows }, 'main').widgetRows.some(
+    (r) => r.id === 'battleDamage' && r.on,
+  ),
+  'layoutFromSettings сохраняет боевые строки',
+);
+// Legacy-экспорт до ПВИД2-229: 11 строк без боевых — принимается,
+// боевые добираются выключенными; частичные обычные строки — отказ.
+const legacyLayout = L.defaultLayout();
+legacyLayout.widgetRows = legacyLayout.widgetRows.filter(
+  (r) => ['battleDamage', 'battleAssist', 'battleBlocked'].indexOf(r.id) < 0,
+);
+const legacy = L.importLayoutString(forge({ v: 1, layout: legacyLayout }));
+ok(legacy.ok && legacy.layout.widgetRows.length === 14, 'legacy-экспорт 11 строк принимается');
+const partialRows = L.defaultLayout();
+partialRows.widgetRows = [{ id: 'damage', on: true, sep: false }];
+ok(!L.normalizeLayout(partialRows, true).ok, 'strict частичные строки — отказ');
+eq(L.matchPreset(null), null, 'matchPreset(null) не стандарт');
+eq(L.matchPreset({ widgetScale: 'x' }), null, 'matchPreset(мусор) не стандарт');
+eq(
+  L.matchProfile([{ id: 'p1', name: 'A', layout: {} }], null),
+  null,
+  'matchProfile(null) не совпадает',
+);
+ok(
+  !L.addProfile([{ id: 'p1', name: 'A', layout: {} }], 'B', {}, 'p1').ok,
+  'addProfile дубль id — отказ',
+);
+ok(!L.addProfile([], 'B', {}, 'x'.repeat(65)).ok, 'addProfile id>64 — отказ');
+ok(L.addProfile([], 'B', {}, 'x'.repeat(64)).ok, 'addProfile id=64 — можно');
+eq(L.foldSizeControls(null, 'medium', 'medium', 1), 1, 'fold scale=null -> 1');
+eq(L.foldSizeControls('', 'medium', 'medium', 1), 1, 'fold scale="" -> 1');
+eq(L.foldSizeControls(1, 'medium', 'medium', null), 1, 'fold textScale=null не сжимает');
+ok(
+  !L.normalizeLayout(Object.assign(L.defaultLayout(), { widgetTextScale: '1.1' }), true).ok,
+  'strict textScale строкой — отказ',
+);
+const presetCopy = L.presetById('compact');
+presetCopy.layout.widgetScale = 1.99;
+presetCopy.layout.widgetRows[0].on = false;
+eq(L.presetById('compact').layout.widgetScale, 0.8, 'presetById отдаёт копию, пресет цел');
+eq(L.cleanProfileName('A\u202EB'), null, 'имя профиля с bidi-override — отказ');
+eq(L.cleanProfileName('A\u200BB'), null, 'имя профиля с zero-width — отказ');
+eq(L.formatCountValue(NaN, 2, '%'), '—', 'formatCountValue NaN — честное «—»');
+ok(!L.formatCountValue(1, 101, '').includes('NaN'), 'formatCountValue decimals>100 без throw');
+const migGuard = L.migrateSizeControls({
+  widgetScale: 1.3,
+  widgetSizeControlsMigratedPv228: 'true',
+});
+ok(
+  migGuard.migrated === false && migGuard.settings.widgetScale === 1.3,
+  'guard-строка миграции не повторяется',
+);
 
 console.log('widget-layout: ' + n + '/' + n + ' PASS');

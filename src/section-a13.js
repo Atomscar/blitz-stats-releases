@@ -1,11 +1,9 @@
-// Blitz Stats — раздел А13 (2.2.8, п.152–156), чистое ядро без Electron.
-// 152: OCR-экран результатов, предварительная запись и сверка с API
-// (API — истина, OCR статистику не мутирует). 153: онбординг (3 шага).
-// 155: собственная таблица expected WN8; нет выборки — null («—»).
+// Blitz Stats — раздел А13 (п.152–156, 159/162 реэкспорт), чистое ядро без Electron.
 
 const SectionA = require('./section-a.js');
 const KeyLayout = require('./key-layout.js');
 const WgAccuracy = require('./wg-accuracy.js');
+const SessionState = require('./session-state.js'); // П10 п.159/162/176
 
 function num(v) {
   const n = Number(v);
@@ -569,6 +567,7 @@ function samplesFromStore(store) {
 }
 
 module.exports = {
+  ...SessionState, // П10 п.159/162/176: редакция, ротация, автомат сессии
   detectResultScreen: detectResultScreen,
   parseResultScreen: parseResultScreen,
   parseMedals: parseMedals,

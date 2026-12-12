@@ -52,8 +52,9 @@ test('п.55 IPC-контракт: каждый handle в реестре, каж�
   const root = path.join(__dirname, '..');
   const main = fs.readFileSync(path.join(root, 'main.js'), 'utf8');
   const p6main = fs.readFileSync(path.join(root, 'section-p6-main.js'), 'utf8'); // П6: handle в модуле проводки
+  const w230 = fs.readFileSync(path.join(root, 'wiring230.js'), 'utf8'); // 2.3.0: карточки PNG в wiring
   const preload = fs.readFileSync(path.join(root, 'preload.js'), 'utf8');
-  const handles = [...(main + p6main).matchAll(/ipcMain\.(?:handle|on)\('([^']+)'/g)].map((m) => m[1]);
+  const handles = [...(main + p6main + w230).matchAll(/ipcMain\.(?:handle|on)\('([^']+)'/g)].map((m) => m[1]);
   const invokes = [...preload.matchAll(/ipcRenderer\.invoke\('([^']+)'/g)].map((m) => m[1]);
   assert.ok(handles.length >= 110, 'каналов: ' + handles.length);
   const registry = A4.buildIpcRegistry(handles);
