@@ -14,6 +14,7 @@ const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
 const http = require('node:http');
+const zlib = require('node:zlib');
 const crypto = require('node:crypto');
 const { execFileSync } = require('node:child_process');
 const { createRequire } = require('node:module');
@@ -452,4 +453,169 @@ test('пересборка официального asar байт-в-байт (�
     await Integrity.sha256FileRange(rebuilt),
     await Integrity.sha256FileRange(official),
   );
+});
+
+// Собирает zip с одной записью вручную: заявленные размеры в каталоге
+// можно подделать независимо от реального тела (кейс deflate-бомбы).
+function craftZip(name, body, claimed) {
+  const nameBuf = Buffer.from(name);
+  const local = Buffer.alloc(30);
+  local.writeUInt32LE(0x04034b50, 0);
+  local.writeUInt16LE(8, 8); // method deflate
+  local.writeUInt32LE(claimed.compressed, 18);
+  local.writeUInt32LE(claimed.uncompressed, 22);
+  local.writeUInt16LE(nameBuf.length, 26);
+  const cdOffset = 30 + nameBuf.length + body.length;
+  const cd = Buffer.alloc(46);
+  cd.writeUInt32LE(0x02014b50, 0);
+  cd.writeUInt16LE(8, 10);
+  cd.writeUInt32LE(claimed.compressed, 20);
+  cd.writeUInt32LE(claimed.uncompressed, 24);
+  cd.writeUInt16LE(nameBuf.length, 28);
+  const eocd = Buffer.alloc(22);
+  eocd.writeUInt32LE(0x06054b50, 0);
+  eocd.writeUInt16LE(1, 8);
+  eocd.writeUInt16LE(1, 10);
+  eocd.writeUInt32LE(46 + nameBuf.length, 12);
+  eocd.writeUInt32LE(cdOffset, 16);
+  return Buffer.concat([local, nameBuf, body, cd, nameBuf, eocd]);
+}
+
+test('deflate-бомба в ремонтном zip отклонена без раздувания памяти', async () => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'blitz-integrity-'));
+  // Заявлено 10 байт, тело — deflate 64 МБ нулей (~64 КБ).
+  const bomb = zlib.deflateRawSync(Buffer.alloc(64 * 1024 * 1024));
+  const zip = craftZip('a.txt', bomb, { compressed: bomb.length, uncompressed: 10 });
+  const manifest = { version: '2.2.7', files: { 'a.txt': { size: 10, sha256: '0'.repeat(64) } } };
+  const stagingDir = path.join(root, 'staging');
+  const fetchRange = async (url, start, end) => ({
+    status: 206,
+    buffer: zip.subarray(start, end + 1),
+    total: zip.length,
+  });
+  const rss0 = process.memoryUsage().rss;
+  await assert.rejects(
+    Integrity.downloadRepairFiles({
+      url: 'https://example.invalid/repair.zip',
+      paths: ['a.txt'],
+      manifest,
+      stagingDir,
+      fetchRange,
+    }),
+    (e) => e.code === 'repair-hash-mismatch',
+  );
+  const rssDelta = process.memoryUsage().rss - rss0;
+  assert.ok(
+    rssDelta < 32 * 1024 * 1024,
+    'память не раздулась на бомбе: +' + Math.round(rssDelta / 1048576) + ' МБ',
+  );
+  assert.equal(fs.existsSync(path.join(stagingDir, 'a.txt')), false, 'файл бомбы не записан');
+});
+
+test('запись с гигантским заявленным сжатым телом отклонена до скачивания тела', async () => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'blitz-integrity-'));
+  const body = zlib.deflateRawSync(Buffer.alloc(10, 65));
+  const zip = craftZip('a.txt', body, { compressed: 500 * 1024 * 1024, uncompressed: 10 });
+  const manifest = { version: '2.2.7', files: { 'a.txt': { size: 10, sha256: '0'.repeat(64) } } };
+  let bodyRequested = false;
+  const fetchRange = async (url, start, end) => {
+    if (start >= 30 + 'a.txt'.length) bodyRequested = true;
+    return { status: 206, buffer: zip.subarray(start, end + 1), total: zip.length };
+  };
+  await assert.rejects(
+    Integrity.downloadRepairFiles({
+      url: 'https://example.invalid/repair.zip',
+      paths: ['a.txt'],
+      manifest,
+      stagingDir: path.join(root, 'staging'),
+      fetchRange,
+    }),
+    (e) => e.code === 'repair-hash-mismatch',
+  );
+  assert.equal(bodyRequested, false, 'тело записи не запрашивалось');
+});
+
+test('Range-ответ больше запрошенного обрывается, а не копится в память', async () => {
+  const server = http.createServer((req, res) => {
+    res.writeHead(206, { 'Content-Range': 'bytes 0-0/999999999' });
+    const chunk = Buffer.alloc(1024 * 1024, 7);
+    let sent = 0;
+    const timer = setInterval(() => {
+      sent += chunk.length;
+      if (sent > 64 * 1024 * 1024 || res.destroyed) {
+        clearInterval(timer);
+        try { res.end(); } catch (e) { /* клиент уже оборвал */ }
+        return;
+      }
+      res.write(chunk);
+    }, 5);
+    req.on('close', () => clearInterval(timer));
+    res.on('error', () => clearInterval(timer));
+  });
+  await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
+  try {
+    const url = 'http://127.0.0.1:' + server.address().port + '/repair.zip';
+    await assert.rejects(
+      Integrity.defaultFetchRange(url, 0, 0),
+      (e) => e.code === 'range-too-large',
+    );
+  } finally {
+    server.close();
+  }
+});
+
+test('подготовленный ремонт переживает перезапуск: план сканируется при старте', async () => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'blitz-integrity-'));
+  const appDir = await buildInstall(root);
+  const signed = await signInstall(appDir);
+  const zipPath = path.join(root, 'repair.zip');
+  await Integrity.writeRepairZip(zipPath, signed.shipped);
+  fs.writeFileSync(path.join(appDir, 'ffmpeg.dll'), Buffer.alloc(2048, 0x11));
+  const { server, url } = await serveFile(zipPath);
+  try {
+    const stagingDir = path.join(root, 'staging');
+    await Integrity.downloadRepairFiles({
+      url,
+      paths: ['ffmpeg.dll'],
+      manifest: signed.manifest,
+      stagingDir,
+    });
+    const applied = await Integrity.applyRepair({
+      appDir,
+      stagingDir,
+      manifest: signed.manifest,
+      paths: ['ffmpeg.dll'],
+    });
+    assert.equal(applied.staged.length, 1);
+    // «Перезапуск»: состояние в памяти потеряно, план на диске цел.
+    const ready = Integrity.scanStagedRepairPlan(stagingDir, '2.2.7');
+    assert.equal(ready.state, 'ready');
+    assert.equal(ready.plan.files.length, 1);
+    // План чужой версии — stale (чистится, кнопка не воскресает).
+    assert.equal(Integrity.scanStagedRepairPlan(stagingDir, '2.2.8').state, 'stale');
+    // Пропал staged-файл — broken.
+    fs.rmSync(applied.staged[0].from);
+    assert.equal(Integrity.scanStagedRepairPlan(stagingDir, '2.2.7').state, 'broken');
+    // Битый JSON плана — broken, отсутствие плана — none.
+    fs.writeFileSync(path.join(stagingDir, 'repair-plan.json'), '{не json');
+    assert.equal(Integrity.scanStagedRepairPlan(stagingDir, '2.2.7').state, 'broken');
+    fs.rmSync(path.join(stagingDir, 'repair-plan.json'));
+    assert.equal(Integrity.scanStagedRepairPlan(stagingDir, '2.2.7').state, 'none');
+  } finally {
+    server.close();
+  }
+});
+
+test('скрипт применения: не копирует поверх живого приложения, перезапуск в finally', () => {
+  const script = Integrity.buildSwapScript(
+    { files: [{ from: 'C:\\staging\\apply\\ffmpeg.dll', to: 'C:\\Program Files\\Blitz Stats\\ffmpeg.dll' }] },
+    { pid: 4242, stagingDir: 'C:\\staging', exePath: 'C:\\Program Files\\Blitz Stats\\Blitz Stats.exe' },
+  );
+  const exitAt = script.indexOf('exit 1');
+  const copyAt = script.indexOf('Copy-Item');
+  assert.ok(exitAt !== -1 && copyAt !== -1 && exitAt < copyAt, 'guard живого процесса до копирования');
+  assert.match(script, /try \{/);
+  assert.match(script, /\} catch \{/);
+  assert.match(script, /repair-result\.txt/);
+  assert.match(script, /\} finally \{\r\n  Start-Process explorer\.exe/);
 });
