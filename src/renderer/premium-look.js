@@ -20,8 +20,7 @@
 //   canvas-рендером P2 (см. README, п. 29).
 // - Hover-звук НЕ делается — запрет зафиксирован (см. README, п. 27/28).
 // Секретов в файле нет.
-(function (global) {
-  'use strict';
+((global) => {
   var VERSION = '1.0.1';
 
   // ---- 25. Палитра Okabe–Ito (Okabe & Ito 2008) ----
@@ -78,9 +77,7 @@
     var r = parseInt(h.slice(0, 2), 16) / 255;
     var g = parseInt(h.slice(2, 4), 16) / 255;
     var b = parseInt(h.slice(4, 6), 16) / 255;
-    var f = function (c) {
-      return c <= 0.03928 ? c / 12.92 : Math.pow((c + 0.055) / 1.055, 2.4);
-    };
+    var f = (c) => (c <= 0.03928 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4);
     r = f(r);
     g = f(g);
     b = f(b);
@@ -120,9 +117,7 @@
     if (
       !Array.isArray(thresholds) ||
       thresholds.length < 4 ||
-      thresholds.slice(0, 4).some(function (t) {
-        return typeof t !== 'number' || !isFinite(t);
-      })
+      thresholds.slice(0, 4).some((t) => typeof t !== 'number' || !isFinite(t))
     )
       thresholds = [70, 60, 50, 40];
     var c = cbColors(scheme);
@@ -201,7 +196,7 @@
   function lucide(name, size) {
     // ПРЕНД-C8: только собственные иконки ('constructor' — не иконка),
     // размер — только число (attribute breakout невозможен).
-    if (!Object.prototype.hasOwnProperty.call(LUCIDE, name)) return '';
+    if (!Object.hasOwn(LUCIDE, name)) return '';
     var inner = LUCIDE[name];
     var num = Number(size);
     var s = isFinite(num) && num > 0 ? Math.min(64, Math.max(8, Math.round(num))) : 16;
@@ -238,7 +233,7 @@
     click: { web: null, exe: null },
   };
   function cueKind(cue, platform) {
-    var c = Object.prototype.hasOwnProperty.call(SEMANTIC_CUES, cue) ? SEMANTIC_CUES[cue] : null;
+    var c = Object.hasOwn(SEMANTIC_CUES, cue) ? SEMANTIC_CUES[cue] : null;
     if (!c) return null;
     return platform === 'exe' ? c.exe : c.web;
   }
@@ -335,7 +330,7 @@
         if (k) return k;
       }
       if (el && el.id) return '#' + el.id;
-    } catch (e) {
+    } catch (_e) {
       /* нет DOM */
     }
     return null;
@@ -346,7 +341,7 @@
       var nodes = doc.querySelectorAll('.val');
       for (var i = 0; i < nodes.length; i++)
         out.push({ k: valKey(nodes[i]), t: nodes[i].textContent });
-    } catch (e) {
+    } catch (_e) {
       /* нет DOM — тесты/Node */
     }
     return out;
@@ -361,7 +356,7 @@
       // неизменённые значения не мигают, мигает только новое/изменённое.
       var prevByKey = {};
       var prevTexts = [];
-      prev.forEach(function (entry) {
+      prev.forEach((entry) => {
         if (entry && typeof entry === 'object') {
           if (entry.k) prevByKey[entry.k] = entry.t;
           else prevTexts.push(entry.t);
@@ -371,7 +366,7 @@
         var key = valKey(nodes[i]);
         var text = nodes[i].textContent;
         var changed = false;
-        if (key && Object.prototype.hasOwnProperty.call(prevByKey, key)) {
+        if (key && Object.hasOwn(prevByKey, key)) {
           changed = prevByKey[key] !== text;
         } else if (key && Object.keys(prevByKey).length && !prevTexts.length) {
           changed = false; // новый элемент с ключом — не «изменившееся значение»
@@ -385,7 +380,7 @@
           n++;
         }
       }
-    } catch (e) {
+    } catch (_e) {
       /* нет DOM */
     }
     return n;
@@ -421,17 +416,25 @@
       // анимации раньше окончания предыдущей AbortError «Transition was
       // skipped» падал как unhandled rejection в консоль (шум, не ломает
       // контролы). В exe та же ошибка: смена периода дважды подряд.
-      var vt = document.startViewTransition(function () {
+      var vt = document.startViewTransition(() => {
         run();
       });
-      if (vt && vt.ready) vt.ready.catch(function () {});
-      if (vt && vt.finished) vt.finished.catch(function () {});
+      if (vt && vt.ready)
+        vt.ready.catch((e) => {
+          if (typeof window !== 'undefined' && window.__swallowedErrors != null)
+            window.__swallowedErrors += 1;
+        });
+      if (vt && vt.finished)
+        vt.finished.catch((e) => {
+          if (typeof window !== 'undefined' && window.__swallowedErrors != null)
+            window.__swallowedErrors += 1;
+        });
       return true;
-    } catch (e) {
+    } catch (_e) {
       if (!called) {
         try {
           run();
-        } catch (e2) {
+        } catch (_e2) {
           /* ошибка fn уже случилась один раз — не повторяем */
         }
       }
@@ -480,13 +483,11 @@
       .toLowerCase()
       .replace(/ё/g, 'е')
       .trim();
-    return COMMANDS.filter(function (c) {
+    return COMMANDS.filter((c) => {
       if (c.needs === 'account' && !hasAccount) return false;
       if (!query) return true;
       var hay = (c.id + ' ' + c.title + ' ' + c.hint).toLowerCase().replace(/ё/g, 'е');
-      return query.split(/\s+/).every(function (w) {
-        return hay.indexOf(w) !== -1;
-      });
+      return query.split(/\s+/).every((w) => hay.indexOf(w) !== -1);
     });
   }
 

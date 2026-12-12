@@ -50,6 +50,14 @@ function ownerMatches(entryAccountId, accountId) {
   return String(entryAccountId) === String(accountId);
 }
 
+// Метка времени из будущего (скачок часов/правка) не факт: null,
+// иначе она отравляет first/last слияния навсегда.
+function cleanInstant(v) {
+  if (typeof v !== 'string') return null;
+  const t = Date.parse(v);
+  if (!Number.isFinite(t) || t > Date.now() + 5 * 60 * 1000) return null;
+  return v;
+}
 function cleanEntry(e, accountId, source) {
   if (!e || typeof e !== 'object' || Array.isArray(e)) return null;
   if (!validDate(e.date)) return null;
@@ -72,6 +80,9 @@ function cleanEntry(e, accountId, source) {
   let endWins = counter(e.endWins);
   let endDamage = counter(e.endDamage);
   if (endBattles == null) {
+    // Частичный end* без endBattles не выбрасываем молча и не
+    // выдумываем бои конца дня — запись противоречива целиком.
+    if (endWins != null || endDamage != null) return null;
     endBattles = battles;
     endWins = wins;
     endDamage = damage;
@@ -91,9 +102,8 @@ function cleanEntry(e, accountId, source) {
     accountId: accountId != null ? accountId : e.accountId != null ? e.accountId : null,
     source: source || e.source || 'local',
     kind: e.kind === 'start' ? 'start' : 'legacy',
-    firstAt:
-      typeof e.firstAt === 'string' && Number.isFinite(Date.parse(e.firstAt)) ? e.firstAt : null,
-    lastAt: typeof e.lastAt === 'string' && Number.isFinite(Date.parse(e.lastAt)) ? e.lastAt : null,
+    firstAt: cleanInstant(e.firstAt),
+    lastAt: cleanInstant(e.lastAt),
     endBattles: endBattles,
     endWins: endWins,
     endDamage: endDamage,
@@ -112,6 +122,22 @@ function mergeDay(a, b) {
       ? b
       : a;
   const endSrc = b.endBattles > a.endBattles ? b : a;
+  // Конец дня — максимум наблюдавшихся счётчиков: start одной записи
+  // может быть выше end другой (wins/damage/xp), и пара start+endSrc
+  // тогда не проходит собственный cleanEntry. Счётчики только растут.
+  const maxOf = (...vals) => {
+    const nums = vals.filter((v) => typeof v === 'number' && Number.isFinite(v));
+    return nums.length ? Math.max(...nums) : null;
+  };
+  const minOf = (...vals) => {
+    const nums = vals.filter((v) => typeof v === 'number' && Number.isFinite(v));
+    return nums.length ? Math.min(...nums) : null;
+  };
+  const byInstant = (vals, pickLast) =>
+    vals
+      .filter(Boolean)
+      .sort((x, y) => Date.parse(x) - Date.parse(y))
+      .slice(pickLast ? -1 : 0, pickLast ? undefined : 1)[0] || null;
   const sources = new Set([a.source, b.source].filter(Boolean));
   return {
     date: a.date,
@@ -123,13 +149,13 @@ function mergeDay(a, b) {
     accountId: start.accountId != null ? start.accountId : endSrc.accountId,
     source: sources.has('local') && sources.has('server') ? 'local+server' : start.source,
     kind: start.kind === 'start' || endSrc.kind === 'start' ? 'start' : 'legacy',
-    firstAt: [a.firstAt, b.firstAt].filter(Boolean).sort()[0] || null,
-    lastAt: [a.lastAt, b.lastAt].filter(Boolean).sort().slice(-1)[0] || null,
-    endBattles: endSrc.endBattles,
-    endWins: endSrc.endWins,
-    endDamage: endSrc.endDamage,
-    xp: start.xp != null ? start.xp : null,
-    endXp: endSrc.endXp != null ? endSrc.endXp : start.endXp != null ? start.endXp : null,
+    firstAt: byInstant([a.firstAt, b.firstAt], false),
+    lastAt: byInstant([a.lastAt, b.lastAt], true),
+    endBattles: maxOf(a.endBattles, b.endBattles, start.regularBattles),
+    endWins: maxOf(a.endWins, b.endWins, start.wins),
+    endDamage: maxOf(a.endDamage, b.endDamage, start.damageDealt),
+    xp: minOf(a.xp, b.xp),
+    endXp: maxOf(a.endXp, b.endXp, a.xp, b.xp),
   };
 }
 
@@ -165,7 +191,8 @@ function mergeHistory(opts) {
     Object.keys(srv)
       .sort()
       .forEach((d) => {
-        const e = srv[d] && typeof srv[d] === 'object' ? Object.assign({ date: d }, srv[d]) : null;
+        const e =
+          srv[d] && typeof srv[d] === 'object' ? Object.assign({}, srv[d], { date: d }) : null;
         if (e) add(e, 'server');
       });
   }
@@ -179,7 +206,12 @@ function mergeHistory(opts) {
       next &&
       (e.regularBattles > next.regularBattles ||
         e.wins > next.wins ||
-        e.damageDealt > next.damageDealt)
+        e.damageDealt > next.damageDealt ||
+        e.endBattles > next.regularBattles ||
+        e.endWins > next.wins ||
+        e.endDamage > next.damageDealt ||
+        (e.xp != null && next.xp != null && e.xp > next.xp) ||
+        (e.endXp != null && next.xp != null && e.endXp > next.xp))
     ) {
       dropped++;
       continue;
@@ -203,7 +235,9 @@ function pruneList(list, today, keepDays) {
   const keep = keepIn != null && keepIn > 0 ? keepIn : KEEP_DAYS;
   if (!validDate(today)) return (list || []).slice(-keep);
   const cutoff = shiftDate(today, -(keep - 1));
-  return (list || []).filter((e) => e && e.date >= cutoff).slice(-keep);
+  // ПЧАС3-230: будущее (скачок часов вперёд и назад) вырезаем, как
+  // mergeHistory, иначе slice(-keep) вытесняет настоящие дни.
+  return (list || []).filter((e) => e && e.date >= cutoff && e.date <= today).slice(-keep);
 }
 
 // Запись наблюдения за день `date`: начало дня сохраняется, конец
@@ -224,7 +258,13 @@ function recordDay(list, career, date, accountId, opts) {
     lastAt: o.nowIso || null,
   };
   const entry = cleanEntry(cur, accountId, 'local');
-  const base = mergeHistory({ local: list, accountId: accountId, today: date }).list;
+  // Backfill прошлой даты не удаляет более поздние снимки: граница
+  // «сегодня» для слияния/обрезки — самая поздняя известная дата.
+  const latestKnown = (Array.isArray(list) ? list : []).reduce(
+    (m, e) => (e && validDate(e.date) && e.date > m ? e.date : m),
+    validDate(date) ? date : '',
+  );
+  const base = mergeHistory({ local: list, accountId: accountId, today: latestKnown }).list;
   if (!entry) return base;
   const i = base.findIndex((e) => e.date === date);
   if (i < 0) {
@@ -260,7 +300,7 @@ function recordDay(list, career, date, accountId, opts) {
   }
   return pruneList(
     base.sort((a, b) => (a.date < b.date ? -1 : 1)),
-    date,
+    latestKnown,
     o.keepDays,
   );
 }
@@ -271,6 +311,7 @@ function ensureDailyBase(base, career, today, accountId, opts) {
     return { base: base || null, changed: false };
   const cb = counter(career.regularBattles);
   const cw = counter(career.wins);
+  const cd = counter(career.damageDealt);
   if (cb == null || cw == null || cw > cb) return { base: base || null, changed: false };
   const baseBattles = base ? counter(base.battles) : null;
   const baseWins = base ? counter(base.wins) : null;
@@ -283,14 +324,23 @@ function ensureDailyBase(base, career, today, accountId, opts) {
     baseWins <= baseBattles &&
     baseBattles <= cb &&
     !(baseBattles === 0 && cb > 0);
-  if (valid && !(o.heal && baseBattles < cb)) return { base: base, changed: false };
+  const baseDamage = base ? counter(base.damage) : null;
+  // Равные бои при других победах/уроне — устаревшая база: свежий
+  // ответ лечит и её, а не только базу ниже карьеры.
+  const staleAtEqual =
+    o.heal &&
+    o.fresh &&
+    baseBattles === cb &&
+    (baseWins !== cw || (cd != null && baseDamage != null && baseDamage !== cd));
+  if (valid && !(o.heal && baseBattles < cb) && !staleAtEqual)
+    return { base: base, changed: false };
   return {
     base: {
       date: today,
       accountId: accountId,
       battles: cb,
       wins: cw,
-      damage: counter(career.damageDealt),
+      damage: cd,
       provisional: !o.fresh,
       seededAt: o.nowIso || null,
     },
@@ -476,7 +526,11 @@ function explicitOwner(value) {
 function archiveAccount(store, ownerId) {
   const owner = normalizeId(ownerId);
   if (!store || typeof store !== 'object' || owner == null) return false;
-  if (!store.snapshotsByAccount || typeof store.snapshotsByAccount !== 'object')
+  if (
+    !store.snapshotsByAccount ||
+    typeof store.snapshotsByAccount !== 'object' ||
+    Array.isArray(store.snapshotsByAccount)
+  )
     store.snapshotsByAccount = {};
   const key = String(owner);
   const prev =
@@ -504,18 +558,44 @@ function archiveAccount(store, ownerId) {
         ? prev.dailyBase
         : null;
   store.snapshotsByAccount[key] = {
-    snapshots: merged,
+    snapshots: merged.slice(-400),
     serverSnapshots: serverSnapshots,
     dailyBase: dailyBase,
     lastServerSnapsFetchAt: store.lastServerSnapsFetchAt || prev.lastServerSnapsFetchAt || null,
+    archivedAt: Date.now(),
   };
+  // ПСКАЛ5-230: cap числа аккаунтов в архиве (LRU по archivedAt,
+  // старые записи без метки — по последней дате снимка): переключение
+  // аккаунтов (семья/тесты) не растит store без конца (50 аккаунтов ×
+  // 400 снимков = 5,2 МБ). Текущий владелец не вытесняется никогда.
+  const MAX_ARCHIVED_ACCOUNTS = 5;
+  const keys = Object.keys(store.snapshotsByAccount);
+  if (keys.length > MAX_ARCHIVED_ACCOUNTS) {
+    const stamp = (k) => {
+      const entry = store.snapshotsByAccount[k] || {};
+      if (typeof entry.archivedAt === 'number') return entry.archivedAt;
+      const list = Array.isArray(entry.snapshots) ? entry.snapshots : [];
+      const last = list.length ? list[list.length - 1] : null;
+      const t = last && last.date ? Date.parse(last.date) : 0;
+      return Number.isFinite(t) ? t : 0;
+    };
+    keys
+      .filter((k) => k !== key)
+      .sort((a, b) => stamp(a) - stamp(b))
+      .slice(0, keys.length - MAX_ARCHIVED_ACCOUNTS)
+      .forEach((k) => {
+        delete store.snapshotsByAccount[k];
+      });
+  }
   return true;
 }
 function restoreAccount(store, accountId) {
   const owner = normalizeId(accountId);
   if (!store || typeof store !== 'object' || owner == null) return false;
   const arch =
-    store.snapshotsByAccount && typeof store.snapshotsByAccount === 'object'
+    store.snapshotsByAccount &&
+    typeof store.snapshotsByAccount === 'object' &&
+    !Array.isArray(store.snapshotsByAccount)
       ? store.snapshotsByAccount[String(owner)]
       : null;
   if (!arch || typeof arch !== 'object') return false;
@@ -543,7 +623,11 @@ function mergeImported(existing, imported, accountId) {
     : imported && typeof imported === 'object'
       ? Object.keys(imported)
           .sort()
-          .map((d) => Object.assign({ date: d }, imported[d]))
+          .map((d) =>
+            imported[d] && typeof imported[d] === 'object'
+              ? Object.assign({}, imported[d], { date: d })
+              : imported[d],
+          )
       : [];
   return mergeHistory({ local: (existing || []).concat(list), accountId: accountId }).list;
 }

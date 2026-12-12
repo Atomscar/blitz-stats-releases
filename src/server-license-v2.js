@@ -18,6 +18,7 @@
 
 const crypto = require('node:crypto');
 const AtomicWrite = require('./atomic-write.js');
+const Fingerprint = require('./fingerprint.js'); // ПAN3-230: token 2-of-3
 const TrialSM = require('./trial-state-machine.js'); // П11 п.145: контракт доступа // 2.2.7 (пакет 5а): экспорт лицензии пишется атомарно
 
 const USE_SERVER_LICENSE = true; // 2.2.5: включён; fallback — локальная HWID-привязка (hwid-license.js).
@@ -45,7 +46,12 @@ function daysLeftUntil(expiresAtMs, nowMs) {
 // иначе якорь превращается в NaN и сроки «не истекают» (fail-open).
 function sanitizeServerTime(v) {
   if (!Number.isFinite(v)) return null;
-  if (v < Date.UTC(2020, 0, 1) || v > Date.now() + DAY_MS) return null;
+  // ПЧАС5-230: сохранённый якорь монотонный — после отката часов
+  // назад он «из будущего» относительно локального Date.now(), и
+  // отбрасывать его нельзя (иначе trial/ключ продлеваются откатом).
+  // Верхняя граница абсолютная (2100), а не «now+сутки»: мусор
+  // вида 9e15 по-прежнему отбрасывается.
+  if (v < Date.UTC(2020, 0, 1) || v > Date.UTC(2100, 0, 1)) return null;
   return v;
 }
 function saneExpiresAt(v) {
@@ -65,6 +71,11 @@ function formatLicenseRemaining(expiresAtMs, nowMs) {
   const expiresAt = Number(expiresAtMs);
   if (!Number.isFinite(expiresAt)) {
     // Мусорный срок — честное «неизвестно», а не обещание бессрочности.
+    return { kind: 'unknown', daysLeft: null, expiresAt: null, dateText: '—' };
+  }
+  // ПЛОК4-230: конечный, но вне диапазона Date срок (9e15) — не
+  // «Invalid Date» в UI, а честное «неизвестно».
+  if (Math.abs(expiresAt) > 8.64e15) {
     return { kind: 'unknown', daysLeft: null, expiresAt: null, dateText: '—' };
   }
   const dateText = new Date(expiresAt).toLocaleDateString('ru-RU');
@@ -144,25 +155,60 @@ function verifyOfflineToken(token, publicKeyJwk, nowMs) {
     const now = Number.isFinite(nowMs) ? nowMs : Date.now();
     if (now > payload.exp) return { valid: false, reason: 'token_expired', payload };
     return { valid: true, payload };
-  } catch (e) {
+  } catch (_e) {
     return { valid: false, reason: 'bad_token' };
   }
 }
 
 async function postJson(deps, path, body, timeoutMs) {
   const ctrl = new AbortController();
-  const t = setTimeout(() => ctrl.abort(), timeoutMs || 8000);
+  const ms =
+    Number.isFinite(timeoutMs) && timeoutMs > 0
+      ? timeoutMs
+      : Number.isFinite(deps && deps.timeoutMs) && deps.timeoutMs > 0
+        ? deps.timeoutMs
+        : 8000;
+  let timer = null;
+  // ПAN3-230: таймаут покрывает и res.json() — captive-portal, отдавший
+  // заголовки и зависший на теле, не вешает валидацию навсегда.
+  const timeout = new Promise((_, reject) => {
+    timer = setTimeout(() => {
+      ctrl.abort();
+      reject(new Error('license_timeout'));
+    }, ms);
+  });
   try {
-    const res = await deps.fetch(SERVER_URL + path, {
-      method: 'POST',
-      headers: { 'content-type': 'application/json' },
-      body: JSON.stringify(body),
-      signal: ctrl.signal,
-    });
-    const data = await res.json();
-    return { httpStatus: res.status || 200, data }; // мок без статуса = 200, реальный fetch статус даёт всегда
+    return await Promise.race([
+      (async () => {
+        const res = await deps.fetch(SERVER_URL + path, {
+          method: 'POST',
+          headers: { 'content-type': 'application/json' },
+          body: JSON.stringify(body),
+          signal: ctrl.signal,
+        });
+        const data = await res.json();
+        return { httpStatus: res.status || 200, data }; // мок без статуса = 200, реальный fetch статус даёт всегда
+      })(),
+      timeout,
+    ]);
   } finally {
-    clearTimeout(t);
+    clearTimeout(timer);
+  }
+}
+// ПAN3-230: сбой хранилища токена (диск полон) не роняет активацию/
+// валидацию исключением — токен просто не сохранится офлайн.
+function safeStoreSet(deps, token) {
+  try {
+    deps.safeStorage.set(OFFLINE_TOKEN_KEY, token);
+  } catch {
+    /* best-effort: онлайн-вердикт уже получен */
+  }
+}
+function safeStoreRemove(deps) {
+  try {
+    deps.safeStorage.remove(OFFLINE_TOKEN_KEY);
+  } catch {
+    /* best-effort */
   }
 }
 // Ответ сервера доверяем только как plain object; ok:true — только на 2xx.
@@ -175,6 +221,11 @@ function serverAnswer(r) {
   // 5xx) — не вердикт: {ok:false,reason:'revoked'} от прокси ключ не отзывает.
   if (![200, 201, 400, 429].includes(r.httpStatus)) return null;
   if (data.ok === true && !(r.httpStatus >= 200 && r.httpStatus < 300)) return null;
+  // ПAN3-230: reason доверяем только с его статуса: 400 — bad_request,
+  // не вердикт о ключе (revoked с 400 ключ не отзывает); 429 — всегда
+  // rate_limited, какой бы reason ни прислал прокси.
+  if (r.httpStatus === 400) return null;
+  if (r.httpStatus === 429) return { ok: false, reason: 'rate_limited' };
   return data;
 }
 // Токен привязан к ПК: fingerprint в подписанном payload сверяется с текущим.
@@ -182,10 +233,23 @@ function tokenMatchesPc(payload, fingerprint) {
   const want = payload && payload.fingerprint;
   // ПЛИЦ2-230: fingerprint в токене обязателен — токен без привязки
   // чужому ПК не подходит (импорт чужой резервной копии закрыт).
-  if (!want) return false;
+  if (!want || typeof want !== 'string') return false;
   const have =
     typeof fingerprint === 'string' ? fingerprint : fingerprint && fingerprint.fingerprint;
-  return !!have && have === want;
+  if (have && String(have).toLowerCase() === want.toLowerCase()) return true;
+  // ПAN3-230: замена одного компонента (диск/плата) не убивает токен:
+  // если в подписанном payload есть компоненты, действует правило 2-of-3,
+  // а не только точное равенство общего хэша.
+  const wantComps = payload && payload.components;
+  const haveComps = fingerprint && typeof fingerprint === 'object' && fingerprint.components;
+  if (wantComps && haveComps) {
+    return Fingerprint.matchFingerprints({ components: wantComps }, { components: haveComps })
+      .match;
+  }
+  if (!have && haveComps) {
+    return Fingerprint._combinedHash(haveComps).toLowerCase() === want.toLowerCase();
+  }
+  return false;
 }
 
 /** Активация PRO через сервер. Возвращает { ok, token?, message? }. */
@@ -200,7 +264,7 @@ async function activateViaServer(deps, key, fingerprint) {
         components: fingerprint.components,
       }),
     );
-  } catch (e) {
+  } catch (_e) {
     data = null;
   }
   if (!data) {
@@ -235,7 +299,6 @@ async function activateViaServer(deps, key, fingerprint) {
       reason: 'bad_server_token',
       message: 'Сервер вернул повреждённый токен. Попробуйте ещё раз.',
     };
-  deps.safeStorage.set(OFFLINE_TOKEN_KEY, data.token);
   // Срок ключа — из подписанного токена; ответ сервера только запасной
   // и только конечный (мусор не превращается в бессрочность).
   const fromData = saneExpiresAt(data.expiresAt);
@@ -245,10 +308,24 @@ async function activateViaServer(deps, key, fingerprint) {
       : fromData === undefined
         ? null
         : fromData;
+  // ПAN3-230: живой grace токена не продлевает истёкший ключ, план —
+  // из подписанного токена, не из неподписанного поля ответа.
+  const plan = v.payload.plan || 'pro';
+  if (keyExpiresAt !== null && Date.now() > keyExpiresAt) {
+    return {
+      ok: false,
+      reason: 'expired',
+      message: 'Срок действия ключа истёк. Купите новый ключ или продлите текущий у продавца.',
+      keyExpiresAt,
+      daysLeft: 0,
+      plan,
+    };
+  }
+  safeStoreSet(deps, data.token);
   return {
     ok: true,
     token: data.token,
-    plan: data.plan || 'pro',
+    plan,
     keyExpiresAt,
     daysLeft: daysLeftUntil(keyExpiresAt, Date.now()),
     serverTime: sanitizeServerTime(data.serverTime),
@@ -307,7 +384,6 @@ async function checkLicenseAtStartup(deps, key, fingerprint) {
       if (!v.valid || !tokenMatchesPc(v.payload, fingerprint)) {
         return { source: 'server', pro: false, reason: 'bad_server_token' };
       }
-      deps.safeStorage.set(OFFLINE_TOKEN_KEY, data.token);
       const fromData = saneExpiresAt(data.expiresAt);
       const keyExpiresAt =
         v.payload.expiresAt !== undefined && v.payload.expiresAt !== null
@@ -318,10 +394,11 @@ async function checkLicenseAtStartup(deps, key, fingerprint) {
       if (keyExpiresAt !== null && Date.now() > keyExpiresAt) {
         return { source: 'server', pro: false, reason: 'expired', keyExpiresAt, daysLeft: 0 };
       }
+      safeStoreSet(deps, data.token);
       return {
         source: 'server',
         pro: true,
-        plan: data.plan,
+        plan: v.payload.plan || 'pro',
         keyExpiresAt,
         daysLeft: daysLeftUntil(keyExpiresAt, Date.now()),
         serverTime: sanitizeServerTime(data.serverTime),
@@ -333,7 +410,7 @@ async function checkLicenseAtStartup(deps, key, fingerprint) {
       reason: data.reason || 'unknown',
       keyExpiresAt: data.expiresAt || null,
     };
-  } catch (e) {
+  } catch (_e) {
     // Нет сети и нет живого токена — PRO недоступен, Free-режим, данные целы.
     return { source: 'offline_no_token', pro: false, reason: 'server_unreachable' };
   }
@@ -361,22 +438,28 @@ async function validateLicenseOnline(deps, key, fingerprint) {
       if (!v.valid || !tokenMatchesPc(v.payload, fingerprint)) {
         return { pro: null, reason: 'bad_server_token' };
       }
-      deps.safeStorage.set(OFFLINE_TOKEN_KEY, data.token);
       const fromData = saneExpiresAt(data.expiresAt);
+      const keyExpiresAt =
+        v.payload.expiresAt !== undefined && v.payload.expiresAt !== null
+          ? v.payload.expiresAt
+          : fromData === undefined
+            ? null
+            : fromData;
+      // ПAN3-230: истёкший ключ не даёт Pro даже при живом grace токена.
+      if (keyExpiresAt !== null && Date.now() > keyExpiresAt) {
+        return { pro: false, reason: 'expired', keyExpiresAt, daysLeft: 0 };
+      }
+      safeStoreSet(deps, data.token);
       return {
         pro: true,
         token: data.token,
-        keyExpiresAt:
-          v.payload.expiresAt !== undefined && v.payload.expiresAt !== null
-            ? v.payload.expiresAt
-            : fromData === undefined
-              ? null
-              : fromData,
+        plan: v.payload.plan || 'pro',
+        keyExpiresAt,
         serverTime: sanitizeServerTime(data.serverTime),
       };
     }
     return { pro: false, reason: data.reason || 'unknown', keyExpiresAt: data.expiresAt || null };
-  } catch (e) {
+  } catch (_e) {
     return { pro: null, reason: 'server_unreachable' };
   }
 }
@@ -393,9 +476,9 @@ async function deactivateViaServer(deps, key, fingerprint) {
       }),
     );
     if (!data) return { ok: false, reason: 'server_unreachable' };
-    if (data.ok === true) deps.safeStorage.remove(OFFLINE_TOKEN_KEY);
+    if (data.ok === true) safeStoreRemove(deps);
     return data;
-  } catch (e) {
+  } catch (_e) {
     return { ok: false, reason: 'server_unreachable' };
   }
 }
@@ -404,6 +487,31 @@ async function deactivateViaServer(deps, key, fingerprint) {
 function exportLicenseFile(deps, filePath, keyId, token) {
   if (!token || typeof token !== 'string') {
     return { ok: false, reason: 'no_token', message: 'Нет токена лицензии для экспорта.' };
+  }
+  // ПAN3-230: мусор вместо токена не экспортируем как «резервную копию»:
+  // с ключом в deps — полная проверка подписи, без него — хотя бы форма
+  // (payload-объект с exp/fingerprint и подпись Ed25519 64 байта).
+  if (deps && deps.publicKeyJwk) {
+    if (!verifyOfflineToken(token, deps.publicKeyJwk).valid) {
+      return { ok: false, reason: 'bad_token', message: 'Токен лицензии повреждён или просрочен.' };
+    }
+  } else {
+    const parts = token.split('.');
+    let payload = null;
+    try {
+      payload = parts.length === 2 ? JSON.parse(b64urlToBuffer(parts[0]).toString('utf8')) : null;
+    } catch {
+      payload = null;
+    }
+    if (
+      !payload ||
+      typeof payload !== 'object' ||
+      !Number.isFinite(payload.exp) ||
+      !payload.fingerprint ||
+      !/^[A-Za-z0-9_-]{86,88}={0,2}$/.test(parts[1] || '')
+    ) {
+      return { ok: false, reason: 'bad_token', message: 'Токен лицензии повреждён или просрочен.' };
+    }
   }
   const payload = {
     format: 'blitz-license-v1',
@@ -421,7 +529,7 @@ function exportLicenseFile(deps, filePath, keyId, token) {
   // резервной лицензии при падении посреди записи невозможен.
   try {
     AtomicWrite.writeAtomicSync(deps.fs, filePath, JSON.stringify(payload, null, 2));
-  } catch (e) {
+  } catch (_e) {
     return {
       ok: false,
       reason: 'write_failed',
@@ -436,7 +544,7 @@ function importLicenseFile(deps, filePath) {
   let data;
   try {
     data = JSON.parse(deps.fs.readFileSync(filePath, 'utf8'));
-  } catch (e) {
+  } catch (_e) {
     return { ok: false, reason: 'bad_file', message: 'Не удалось прочитать файл резервной копии.' };
   }
   if (!data || typeof data !== 'object' || data.format !== 'blitz-license-v1' || !data.token) {
@@ -467,10 +575,11 @@ function importLicenseFile(deps, filePath) {
       message: 'Срок действия ключа из резервной копии истёк.',
     };
   }
-  deps.safeStorage.set(OFFLINE_TOKEN_KEY, data.token);
+  safeStoreSet(deps, data.token);
   return {
     ok: true,
-    keyId: data.keyId,
+    // ПAN3-230: keyId — из подписанного токена, не из поля файла.
+    keyId: v.payload.keyId || null,
     plan: v.payload.plan,
     expiresAt: v.payload.exp,
     keyExpiresAt,

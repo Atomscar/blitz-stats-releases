@@ -63,16 +63,22 @@ function emptyScoped(field) {
   return Array.isArray(empty) ? [] : empty && typeof empty === 'object' ? {} : empty;
 }
 function scopedOwners(value, out) {
-  if (!value || typeof value !== 'object') return out;
-  const own = ownerOf(value);
-  if (own) out.add(own);
-  if (Array.isArray(value)) {
-    for (const item of value) scopedOwners(item, out);
-  } else {
-    for (const item of Object.values(value)) {
-      if (item && typeof item === 'object') {
-        const o = ownerOf(item);
-        if (o) out.add(o);
+  // Полный обход в глубину (чужая метка может лежать глубоко в
+  // history), итеративно: глубокий массив не роняет стек, циклы не
+  // зацикливают.
+  const seen = new Set();
+  const stack = [value];
+  while (stack.length) {
+    const cur = stack.pop();
+    if (!cur || typeof cur !== 'object' || seen.has(cur)) continue;
+    seen.add(cur);
+    const own = ownerOf(cur);
+    if (own) out.add(own);
+    if (Array.isArray(cur)) {
+      for (const item of cur) if (item && typeof item === 'object') stack.push(item);
+    } else {
+      for (const item of Object.values(cur)) {
+        if (item && typeof item === 'object') stack.push(item);
       }
     }
   }
@@ -174,16 +180,23 @@ function averagesCacheFresh(raw, now) {
   const nowMs = strictNum(now);
   if (!c || nowMs == null) return null;
   const ttl = c.from === 'bundled' ? AVERAGES_BUNDLED_TTL_MS : AVERAGES_LIVE_TTL_MS;
+  // ПО-230: fetchedAt в будущем (скачок часов назад после записи) —
+  // кэш НЕ свежий на TTL+skew, а протухший: перечитаем эталон.
+  if (c.fetchedAt > nowMs) return null;
   return nowMs - c.fetchedAt < ttl ? c : null;
 }
 function writeAveragesCache(compact, fetchedAt, from) {
   const c = compact && typeof compact === 'object' ? compact : {};
-  return {
+  const out = {
     time: c.time,
     data: c.tanks,
     fetchedAt: strictNum(fetchedAt) != null && fetchedAt >= 0 ? fetchedAt : 0,
     from: from === 'bundled' ? 'bundled' : 'live',
   };
+  // Битый compact не штампуем свежим: мусор с fetchedAt=now выглядел
+  // бы живым кэшем весь TTL.
+  if (!normalizeAveragesCache(out)) out.fetchedAt = 0;
+  return out;
 }
 // Bundled не вытесняет живой кэш с тем же или более свежим эталоном.
 function bundledMayReplace(raw, bundledTime) {
@@ -206,7 +219,11 @@ function emptyTickAction(state, now) {
   const last = strictNum(s.lastBroadcastAt);
   const nowMs = strictNum(now);
   const stale =
-    last == null || last <= 0 || nowMs == null || nowMs - last >= EMPTY_TICK_BROADCAST_MS;
+    last == null ||
+    last <= 0 ||
+    nowMs == null ||
+    last > nowMs ||
+    nowMs - last >= EMPTY_TICK_BROADCAST_MS;
   return { save: material || stale, broadcast: material || stale, material: material };
 }
 
@@ -229,12 +246,24 @@ function deltaView(cur, base) {
   const dmg = honestDelta(cur && cur.damage, base && base.damage);
   let contradiction = b.contradiction || w.contradiction || dmg.contradiction;
   let wins = w.value;
+  let damage = dmg.value;
   if (wins != null && b.value != null && wins > b.value) {
     contradiction = true;
     wins = null;
   }
+  // 0 боёв при уроне/победах — противоречие, а не тихий 0.
+  if (b.value === 0 && ((wins != null && wins > 0) || (damage != null && damage > 0))) {
+    contradiction = true;
+    wins = wins === 0 ? wins : null;
+    damage = damage === 0 ? damage : null;
+  }
+  // Боёв дельта невозможна — зависимые победы/урон тоже скрыты, а не
+  // показаны частично поверх противоречия.
+  if (b.contradiction) {
+    wins = null;
+    damage = null;
+  }
   const battles = b.value;
-  const damage = dmg.value;
   return {
     battles: battles,
     wins: wins,
@@ -254,7 +283,7 @@ function honestPct(part, whole) {
   if (p == null || w == null || w < 0) return { value: null, contradiction: true };
   if (w === 0) return { value: null, contradiction: p !== 0 };
   if (p < 0 || p > w) return { value: null, contradiction: true };
-  return { value: +((100 * p) / w).toFixed(2), contradiction: false };
+  return { value: +((p / w) * 100).toFixed(2), contradiction: false };
 }
 
 // ---------- п.5: валидатор цифр длинных ИИ-разборов ----------
@@ -264,11 +293,18 @@ function honestPct(part, whole) {
 // разбор не показывается и не кэшируется, остаётся локальный.
 function extractNumbers(text) {
   const out = [];
-  const re = /-?\d+(?:[.,]\d+)?/g;
-  let m = re.exec(String(text || ''));
+  // ПАИК230: русский формат тысяч «1 841» / «29 209» (пробел/NBSP) —
+  // одно число, а не «1» и выдуманное «841».
+  const re = /-?\d{1,3}(?:[  ]\d{3})+(?:[.,]\d+)?|-?\d+(?:[.,]\d+)?(?:[eE][+-]?\d+)?/g;
+  const src = String(text || '');
+  let m = re.exec(src);
   while (m) {
-    out.push({ raw: m[0], value: Number(m[0].replace(',', '.')) });
-    m = re.exec(String(text || ''));
+    out.push({
+      raw: m[0],
+      index: m.index,
+      value: Number(m[0].replace(/[  ]/g, '').replace(',', '.')),
+    });
+    m = re.exec(src);
   }
   return out;
 }
@@ -281,30 +317,71 @@ function allowedNumberSet(promptText) {
     allowed.add(Math.round(v * 100) / 100);
     if (v >= 0 && v <= 100) allowed.add(+(100 - v).toFixed(2));
   }
-  // Суммы пар НЕ разрешены: 100 боёв + 50 побед не дают факт «150
-  // боёв», а допуск 0.51 не пропускает 62,4 при данных 62,0. Разность
-  // двух чисел из данных («урон выше на 109») — честный вывод.
+  return allowed;
+}
+// ПАИК230: разность пары чисел — честный вывод только когда текст
+// явно называет её разностью («выше на 109», «разница 109»). Без
+// обозначения та же разность — выдуманный факт (бои−победы=11114
+// как «средний урон» больше не проходит).
+function differenceNumberSet(promptText) {
+  const base = extractNumbers(promptText).map((n) => n.value);
+  const diffs = new Set();
   const uniq = Array.from(new Set(base)).slice(0, 120);
   for (const a of uniq) {
     for (const b of uniq) {
-      allowed.add(+(a - b).toFixed(2));
-      allowed.add(Math.round(a - b));
+      diffs.add(+(a - b).toFixed(2));
+      diffs.add(Math.round(a - b));
     }
   }
-  return allowed;
+  return diffs;
 }
 function validateAiLongText(text, promptText) {
   const t = String(text || '').trim();
+  const prompt = String(promptText || '');
   const reasons = [];
   if (!t) reasons.push('пустой ответ');
-  if (/https?:\/\/|www\./i.test(t)) reasons.push('URL в ответе');
+  // Длинный разбор не бывает «Ок.»: минимум длины, цифра и русский.
+  if (t && t.length < 80) reasons.push('слишком короткий разбор');
+  if (t && !/\d/.test(t)) reasons.push('нет цифр из данных');
+  const letters = t.match(/[A-Za-zА-Яа-яЁё]/g) || [];
+  const cyr = t.match(/[А-Яа-яЁё]/g) || [];
+  if (letters.length > 0 && cyr.length / letters.length < 0.5) reasons.push('не русский текст');
+  if (/https?:\/\/|www\.|\b[a-z0-9-]+\.(?:com|net|org|ru|example|io|dev|gg)\b/i.test(t))
+    reasons.push('URL в ответе');
+  if (/<\/?[a-z][^>]*>/i.test(t)) reasons.push('HTML в ответе');
   if (/\*\*|__|^#{1,6}\s/m.test(t)) reasons.push('markdown в ответе');
-  const allowed = allowedNumberSet(promptText);
+  // Сущности, которых нет в данных, не выдумываются даже без чисел:
+  // карта/фраги/кредиты/медали/захват в ответе при отсутствии в
+  // промпте — выдумка (в реальном промпте запрет их упоминает, и
+  // тогда основа есть в промпте и проверка не срабатывает ложно).
+  const lowerText = t.toLowerCase();
+  const lowerPrompt = prompt.toLowerCase();
+  for (const stem of ['карт', 'фраг', 'кредит', 'медал', 'захват баз', 'противник']) {
+    if (lowerText.includes(stem) && !lowerPrompt.includes(stem))
+      reasons.push('выдуманная сущность: ' + stem);
+  }
+  // Числа прописью крупного порядка («сто тысяч») — та же выдуманная
+  // цифра, что и 100000: в данных их нет — разбор отклоняется.
+  const spelled =
+    /(?<![A-Za-zА-Яа-яЁё])(сто|двести|триста|четыреста|пятьсот|шестьсот|семьсот|восемьсот|девятьсот|тысяча|тысячи|тысяч|миллион[а-яё]*|миллиард[а-яё]*)(?![A-Za-zА-Яа-яЁё])/iu;
+  const spelledMatch = t.match(spelled);
+  if (spelledMatch && !lowerPrompt.includes(spelledMatch[1].toLowerCase()))
+    reasons.push('число прописью не из данных: ' + spelledMatch[1]);
+  const allowed = allowedNumberSet(prompt);
+  const diffs = differenceNumberSet(prompt);
   const bad = [];
   for (const n of extractNumbers(t)) {
     const v = n.value;
     if (Number.isInteger(v) && v >= 0 && v <= 10) continue;
     if (allowed.has(v)) continue;
+    const before = t.slice(Math.max(0, n.index - 40), n.index).toLowerCase();
+    if (
+      diffs.has(v) &&
+      /(выше|ниже|больше|меньше|разниц|прирост|отста|опережа|добавил|потерял|на\s*$|\+$|-$)/.test(
+        before,
+      )
+    )
+      continue;
     // Округление модели разрешено только в сторону меньшей точности:
     // целое от разрешённого или 1 знак от разрешённого с 2+ знаками.
     // 62,4 при данных 62,0 округлением не является.
@@ -323,17 +400,38 @@ function validateAiLongText(text, promptText) {
 // ---------- 07:26 (б): CSV для Excel RU ----------
 // BOM (кириллица не кракозябры), разделитель ';', десятичная запятая
 // у чисел, нейтрализация формульных префиксов текстовых ячеек (OWASP).
+// 1e-21 -> 0.000...001 точной развёрткой экспоненты, а не toFixed(20),
+// который превращал малое число в ложный 0.
+function expandExponential(s) {
+  const m = /^(-?)(\d+)(?:\.(\d+))?[eE]([+-]?\d+)$/.exec(s);
+  if (!m) return s;
+  const digits = m[2] + (m[3] || '');
+  const point = m[2].length + Number(m[4]);
+  let out;
+  if (point <= 0) out = '0.' + '0'.repeat(-point) + digits;
+  else if (point >= digits.length) out = digits + '0'.repeat(point - digits.length);
+  else out = digits.slice(0, point) + '.' + digits.slice(point);
+  return m[1] + out;
+}
 function csvCell(value) {
   if (value == null) return '""';
+  if (typeof value === 'number' && !Number.isFinite(value)) return '""'; // NaN/Infinity — пусто
   if (typeof value === 'number' && Number.isFinite(value)) {
-    return '"' + String(value).replace('.', ',') + '"';
+    // ПЛОК3-230: фиксированная запись без e-нотации (1e21/1e-7) —
+    // Excel RU иначе не применяет десятичную запятую.
+    let s = String(value);
+    if (/e/i.test(s)) s = expandExponential(s);
+    return '"' + s.replace('.', ',') + '"';
   }
-  let s = String(value);
+  // Формула после BOM/ZWSP — та же формула: невидимый префикс срезаем.
+  let s = String(value).replace(/^[\ufeff\u200b-\u200f\u202a-\u202e\u2060\u2066-\u2069]+/, '');
   if (/^\s*[=+\-@\t\r|]/.test(s)) s = "'" + s;
   return '"' + s.replace(/"/g, '""') + '"';
 }
 function buildCsv(rows) {
-  const lines = (rows || []).map((row) => (row || []).map(csvCell).join(';'));
+  const lines = (Array.isArray(rows) ? rows : []).map((row) =>
+    (Array.isArray(row) ? row : row == null ? [] : [row]).map(csvCell).join(';'),
+  );
   return '\ufeff' + lines.join('\r\n') + '\r\n';
 }
 
@@ -472,12 +570,12 @@ function sanitizeImportedSettings(input, current) {
         out[field] = v;
         applied.push(field);
       } else skip(field, 'нужен boolean');
-    } else if (ENUM_FIELDS[field]) {
+    } else if (Object.hasOwn(ENUM_FIELDS, field)) {
       if (typeof v === 'string' && ENUM_FIELDS[field].includes(v)) {
         out[field] = v;
         applied.push(field);
       } else skip(field, 'значение вне списка');
-    } else if (RANGE_FIELDS[field]) {
+    } else if (Object.hasOwn(RANGE_FIELDS, field)) {
       const r = RANGE_FIELDS[field];
       if (
         typeof v === 'number' &&
@@ -489,7 +587,7 @@ function sanitizeImportedSettings(input, current) {
         out[field] = v;
         applied.push(field);
       } else skip(field, 'число вне диапазона ' + r[0] + '–' + r[1]);
-    } else if (TEXT_FIELDS[field]) {
+    } else if (Object.hasOwn(TEXT_FIELDS, field)) {
       const t = SettingsValidate.validateShortText(v, TEXT_FIELDS[field]);
       if (t != null) {
         out[field] = t;

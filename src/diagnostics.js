@@ -117,12 +117,12 @@ function scrubText(text, liveSecrets) {
         try {
           const enc = encodeURIComponent(sec);
           if (enc !== sec) out = out.split(enc).join('[скрыто: ключ]');
-        } catch (e) {
+        } catch (_e) {
           /* не критично */
         }
       }
     }
-  } catch (e) {
+  } catch (_e) {
     /* чистка не должна ронять запись */
   }
   out = out.replace(HEADER_SECRET_RE, '$1: [скрыто]');
@@ -403,7 +403,7 @@ async function runDiagnostics(deps) {
           const j = JSON.parse(r.text);
           updatedAt = j.updated_at || j.updatedAt || null;
           fileAccountId = j.account_id != null ? j.account_id : j.accountId;
-        } catch (e) {
+        } catch (_e) {
           /* не JSON — честно ниже */
         }
         if (fileAccountId != null && Number(fileAccountId) !== Number(d.accountId)) {
@@ -1023,18 +1023,18 @@ function buildReport(opts) {
     let md = null;
     try {
       md = scrubObject(o.masteryDiag, liveSecrets);
-    } catch (e) {
+    } catch (_e) {
       md = null;
     }
     if (md && typeof md === 'object') {
       if (Buffer.byteLength(JSON.stringify(md), 'utf8') > MAX_MASTERY_DIAG_BYTES) {
         try {
           delete md.batches;
-        } catch (e) {}
+        } catch (_e) {}
         if (Buffer.byteLength(JSON.stringify(md), 'utf8') > MAX_MASTERY_DIAG_BYTES) {
           try {
             delete md.shape;
-          } catch (e) {}
+          } catch (_e) {}
         }
         if (Buffer.byteLength(JSON.stringify(md), 'utf8') > MAX_MASTERY_DIAG_BYTES) md = null;
       }
@@ -1325,7 +1325,7 @@ class ReportQueue {
       AtomicWrite.recoverStaleTmpSync(this.fs, this.filePath, (raw) => {
         try {
           return Array.isArray(JSON.parse(raw));
-        } catch (e) {
+        } catch (_e) {
           return false;
         }
       });
@@ -1345,7 +1345,7 @@ class ReportQueue {
       if (this.onCorrupt) {
         try {
           this.onCorrupt(e);
-        } catch (e2) {
+        } catch (_e2) {
           /* уведомление не должно ронять очередь */
         }
       }
@@ -1360,7 +1360,7 @@ class ReportQueue {
       // записи не оставляет обрезанную очередь; fs инжектится как раньше.
       AtomicWrite.writeAtomicSync(this.fs, this.filePath, JSON.stringify(this.items));
       return true;
-    } catch (e) {
+    } catch (_e) {
       return false;
     }
   }
@@ -1445,7 +1445,7 @@ class ReportQueue {
       let res = null;
       try {
         res = await sendFn(item);
-      } catch (e) {
+      } catch (_e) {
         res = null;
       }
       const ok = res === true || !!(res && res.ok);
@@ -1558,7 +1558,7 @@ function createErrorReportPipeline(opts) {
     let report = null;
     try {
       report = await buildReportFn(err, { repeats: decision.repeats });
-    } catch (e) {
+    } catch (_e) {
       report = null;
     }
     if (!report) {

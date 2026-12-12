@@ -25,7 +25,7 @@
 /** @typedef {{ ok: true, key: string } | { ok: false, reason: string, message: string }} ApiKeyCheck */
 /** @typedef {(url: string, timeoutMs?: number) => Promise<string>} FetchJsonFn */
 
-(function () {
+(() => {
   'use strict';
 
   /** Ключи дельт по танкам в отслеживании/сессии (одинаковы в обоих приложениях). */
@@ -867,7 +867,7 @@
           const d2 = JSON.parse(body2);
           const info2 = d2.data && d2.data[acc.account_id];
           if (d2.status === 'ok' && info2 && info2.statistics && info2.statistics.all) return d2;
-        } catch (e) {
+        } catch (_e) {
           /* оставляем первый ответ — лучше частичные данные, чем падение */
         }
       }
@@ -1088,7 +1088,7 @@
           ok = true;
           map = masteryMapFromAchievementsEntry(d.data[account.account_id]);
         }
-      } catch (e) {
+      } catch (_e) {
         /* второй источник недоступен — остаёмся на mark_of_mastery */
       }
       const nextCache = ok ? { accountId: account.account_id, at: now, map } : cache;
@@ -1155,7 +1155,7 @@
         month: '2-digit',
         day: '2-digit',
       }).format(x);
-    } catch (e) {
+    } catch (_e) {
       return gameDay(d);
     }
   }

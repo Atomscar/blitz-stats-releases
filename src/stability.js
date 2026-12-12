@@ -2,9 +2,7 @@
 // п.18/19/22/24/28/31/37/41). Без Electron: время, id и данные приходят
 // аргументами, всё тестируется обычным node (tools/stability.test.cjs).
 // Секреты сюда не попадают: модуль работает с хэшами, флагами и метаданными.
-
 const crypto = require('node:crypto');
-
 // ---------- п.18/19: краш-лестница рендерера/GPU ----------
 // Маркер renderer-crash-loop.json в userData: { crashes: [ms...],
 // hwDisablePending: bool, hwDisableUsedAt: ms|null }.
@@ -16,24 +14,30 @@ const CRASH_WINDOW_MS = 10 * 60 * 1000;
 const CRASH_LOOP_THRESHOLD = 3;
 const RECOVERY_MAX_ATTEMPTS = 3;
 const RECOVERY_BACKOFF_MS = [1000, 3000, 8000];
-
 // 2.2.9 (ПСТАБ): NaN/Infinity/строка вместо времени — не время. Раньше
 // NaN проходил typeof-проверку и стирал историю крашей фильтром окна.
 function validNow(nowMs) {
   return typeof nowMs === 'number' && Number.isFinite(nowMs) && nowMs > 0 ? nowMs : Date.now();
 }
-
 function normalizeCrashMarker(raw) {
   const m = raw && typeof raw === 'object' && !Array.isArray(raw) ? raw : {};
-  const crashes = (Array.isArray(m.crashes) ? m.crashes : [])
-    .filter((t) => typeof t === 'number' && Number.isFinite(t) && t > 0)
+  // AM22: одна и та же миллисекунда — одно сообщение о краше, не три.
+  const crashes = [
+    ...new Set(
+      (Array.isArray(m.crashes) ? m.crashes : []).filter(
+        (t) => typeof t === 'number' && Number.isFinite(t) && t > 0,
+      ),
+    ),
+  ]
     .sort((a, b) => a - b)
     .slice(-20);
   return {
     crashes,
     hwDisablePending: m.hwDisablePending === true,
     hwDisableUsedAt:
-      typeof m.hwDisableUsedAt === 'number' && Number.isFinite(m.hwDisableUsedAt)
+      typeof m.hwDisableUsedAt === 'number' &&
+      Number.isFinite(m.hwDisableUsedAt) &&
+      m.hwDisableUsedAt > 0
         ? m.hwDisableUsedAt
         : null,
     // Находка #115 (12 Dec 2026): постоянный безопасный режим графики +
@@ -54,8 +58,11 @@ function normalizeCrashMarker(raw) {
       m.stableSafeBoots > 0
         ? Math.floor(m.stableSafeBoots)
         : 0,
+    // AM09: отрицательный/нулевой lastBootAt — не время прошлого бута.
     lastBootAt:
-      typeof m.lastBootAt === 'number' && Number.isFinite(m.lastBootAt) ? m.lastBootAt : null,
+      typeof m.lastBootAt === 'number' && Number.isFinite(m.lastBootAt) && m.lastBootAt > 0
+        ? m.lastBootAt
+        : null,
     // 2.2.9 (ПСТАБ): отсутствие cleanExit при известном lastBootAt — это
     // «неизвестно», а не «чисто»: раньше битый/старый маркер маскировал
     // нестабильный запуск и лестница не срабатывала.
@@ -67,7 +74,6 @@ function normalizeCrashMarker(raw) {
         : 0,
   };
 }
-
 // Старт приложения: нужно ли в ЭТОМ запуске отключить ускорение.
 // Одноразовость: pending потребляется здесь же (usedAt), следующий
 // запуск снова с ускорением, пока новые краши не выставят pending опять.
@@ -75,17 +81,24 @@ function consumeHwDisable(rawMarker, nowMs) {
   const marker = normalizeCrashMarker(rawMarker);
   const now = validNow(nowMs);
   if (!marker.hwDisablePending) return { disable: false, marker };
+  // AM23: pending без свежего краша в окне протух (давний/битый маркер) —
+  // ускорение не отключаем по археологии.
+  const fresh = marker.crashes.some((t) => t <= now && now - t <= CRASH_WINDOW_MS);
+  if (!fresh) {
+    marker.hwDisablePending = false;
+    return { disable: false, marker };
+  }
   marker.hwDisablePending = false;
   marker.hwDisableUsedAt = now;
   return { disable: true, marker };
 }
-
 // Записать краш. Возвращает { marker, recentCount, loop } — loop=true,
 // когда порог достигнут и следующий запуск пойдёт без ускорения.
 function recordCrash(rawMarker, nowMs) {
   const marker = normalizeCrashMarker(rawMarker);
   const now = validNow(nowMs);
-  marker.crashes.push(now);
+  // AM22: повторное сообщение той же миллисекунды не второй краш.
+  if (!marker.crashes.includes(now)) marker.crashes.push(now);
   // Краши из будущего (часы уехали назад) не держим: они вечно попадали
   // бы в окно и навсегда включали безопасный режим.
   marker.crashes = marker.crashes.filter((t) => t <= now && now - t <= CRASH_WINDOW_MS).slice(-20);
@@ -93,17 +106,14 @@ function recordCrash(rawMarker, nowMs) {
   if (loop) marker.hwDisablePending = true;
   return { marker, recentCount: marker.crashes.length, loop };
 }
-
 const BOOT_STABLE_MS = 2 * 60 * 1000;
 const BOOT_LOOP_THRESHOLD = 3;
-
 // Старт приложения (находка #115): предыдущий запуск не завершился
 // чисто и не прожил 2 мин стабильно — нестабильный бут. Три подряд —
 // приложение САМО переходит в программный рендер (gpuSafeMode), а не
 // показывает белое окно вечно. Возвращает маркер для записи: текущий
 // бут помечен cleanExit=false/stableBoot=false до отметок ниже.
 const SAFE_MODE_RETRY_STABLE_BOOTS = 3;
-
 function bootDecision(rawMarker, nowMs) {
   const marker = normalizeCrashMarker(rawMarker);
   const now = validNow(nowMs);
@@ -116,6 +126,10 @@ function bootDecision(rawMarker, nowMs) {
   // этот запуск пробует аппаратное ускорение снова. Если снова упадёт,
   // лестница включит режим обратно. Ручной режим не трогаем.
   let safeModeRetried = false;
+  // AM09: stableSafeBoots >= порога в маркере невозможен при живой лестнице
+  // (она бы уже попробовала HW и сбросила счётчик) — битый счётчик в ноль,
+  // а не мгновенный retry по 999.
+  if (marker.stableSafeBoots >= SAFE_MODE_RETRY_STABLE_BOOTS) marker.stableSafeBoots = 0;
   if (marker.gpuSafeMode && marker.gpuSafeModeAuto) {
     if (prevKnown && marker.stableBoot && !prevUnstable) {
       marker.stableSafeBoots += 1;
@@ -149,7 +163,6 @@ function bootDecision(rawMarker, nowMs) {
     disableHw: marker.gpuSafeMode,
   };
 }
-
 // Прожили 2 мин без краша — бут стабилен, счётчик нестабильных сброшен.
 function markStableBoot(rawMarker) {
   const marker = normalizeCrashMarker(rawMarker);
@@ -257,14 +270,23 @@ function rolloutBucketPercent(installSeed) {
 function isInRollout(installSeed, stagingPercentage) {
   if (stagingPercentage == null) return true;
   // 2.2.9 (ПСТАБ): пустая строка — «процент не задан», а не 0%: Number('')
-  // равен 0 и молча останавливал обновления всем. Булевы/объекты — тоже
-  // не процент.
+  // равен 0 и молча останавливал обновления всем.
   if (typeof stagingPercentage === 'string' && stagingPercentage.trim() === '') return true;
+  // AM08: булев/объект/массив — битый процент, fail closed, не «всем».
   if (typeof stagingPercentage !== 'number' && typeof stagingPercentage !== 'string') {
-    return true;
+    return false;
+  }
+  if (typeof stagingPercentage === 'string') {
+    const t = stagingPercentage.trim();
+    // AM08: '50abc' — битый процент (fail closed); чистый нечисловой
+    // мусор без цифр — прежняя семантика updater (процент не задан).
+    if (!/^[+-]?(\d+(\.\d+)?|\.\d+)([eE][+-]?\d+)?$/.test(t)) {
+      return !/^[+-]?[\d.]/.test(t);
+    }
   }
   const pct = Number(stagingPercentage);
-  if (!Number.isFinite(pct)) return true;
+  if (Number.isNaN(pct)) return false;
+  if (!Number.isFinite(pct)) return pct > 0;
   if (pct >= 100) return true;
   if (pct <= 0) return false;
   return rolloutBucketPercent(installSeed) < pct;
@@ -276,14 +298,19 @@ function parseStagingPercentage(ymlText) {
   // матчилась, процент считался незаданным и обновление уходило всем.
   // ПСЕТЬ230: дублирующийся ключ — последний побеждает (семантика YAML),
   // а не первый (0 перед 100 не останавливает rollout молча).
+  // AM07: BOM и отступ — валидный YAML, стоп обязан читаться.
+  const text = String(ymlText || '').replace(/^\ufeff/, '');
   const all = [
-    ...String(ymlText || '').matchAll(
-      /^stagingPercentage:\s*['"]?(-?\d+(?:\.\d+)?)['"]?\s*(?:#.*)?$/gm,
-    ),
+    ...text.matchAll(/^[ \t]*stagingPercentage:\s*['"]?(-?\d+(?:\.\d+)?)['"]?\s*(?:#.*)?$/gm),
   ];
-  if (!all.length) return null;
-  const pct = Number(all[all.length - 1][1]);
-  return Number.isFinite(pct) && pct >= 0 && pct <= 100 ? pct : null;
+  // AM06: битый дубль (101) не касует прежний валидный стоп; побеждает
+  // последний валидный процент, ни одного валидного — null.
+  let pct = null;
+  for (const m of all) {
+    const v = Number(m[1]);
+    if (Number.isFinite(v) && v >= 0 && v <= 100) pct = v;
+  }
+  return pct;
 }
 
 // ---------- п.28: kill-switch флаги ----------
@@ -343,7 +370,14 @@ function parseFeatureFlags(raw) {
   if (!obj || typeof obj !== 'object' || Array.isArray(obj)) return null;
   // 2.2.9 (ПСТАБ): будущая/чужая схема флагов не применяется молча:
   // её семантика неизвестна, честный фолбэк — кэш/defaults вызывающего.
-  if (obj.version != null && Number(obj.version) !== FLAG_SCHEMA_VERSION) return null;
+  // AM21: version [1]/true — не схема v1 (Number() их пропускал).
+  if (
+    obj.version != null &&
+    obj.version !== FLAG_SCHEMA_VERSION &&
+    obj.version !== String(FLAG_SCHEMA_VERSION)
+  ) {
+    return null;
+  }
   const src =
     obj.flags && typeof obj.flags === 'object' && !Array.isArray(obj.flags) ? obj.flags : null;
   if (!src) return null;
@@ -409,6 +443,11 @@ function sanitizeLogText(text, maxLen) {
       code < 32 ||
       (code >= 127 && code <= 159) ||
       code === 0x061c ||
+      // AM24: невидимки ZWSP/BOM/soft-hyphen/word-joiner не проходят.
+      code === 0x00ad ||
+      code === 0x200b ||
+      code === 0xfeff ||
+      (code >= 0x2060 && code <= 0x2064) ||
       code === 0x200e ||
       code === 0x200f ||
       (code >= 0x202a && code <= 0x202e) ||
@@ -458,6 +497,8 @@ function stableStringify(value) {
     if (typeof v === 'symbol') return 'symbol';
     if (v === null || typeof v !== 'object') return JSON.stringify(v);
     if (v instanceof Date) return 'Date(' + v.getTime() + ')';
+    // AM19: RegExp не равен {}.
+    if (v instanceof RegExp) return 'RegExp(' + v.source + '/' + v.flags + ')';
     if (ancestors.has(v)) return 'Circular';
     // ПСЕТЬ230: Map/Set не равны {} — кодируем содержимое с типом.
     if (v instanceof Map) {
@@ -507,10 +548,48 @@ function checksumOf(value) {
 }
 
 // Возвращает копию объекта с _checksum (исходный не трогает).
+// ПСКАЛ2-230: checksum v2 — SHA-256 от компактного JSON в порядке
+// ключей записи (порядок ключей JSON.parse сохраняет, _checksum
+// пишется последним и при проверке удаляется — строка воспроизводится
+// байт-в-байт). Рекурсивная сортировка ключей stableStringify по
+// всему store на каждое сохранение стоила ~секунду при большом store;
+// v2 использует нативный JSON.stringify. Старые файлы (checksum без
+// префикса v2:) проверяются прежним путём — verifyChecksum ниже.
+function checksumV2(copy) {
+  // AM19: BigInt не бросает, NaN != null, RegExp/Map/Set/Date/undefined/
+  // -0/Infinity различимы: такие значения уводят на stableStringify,
+  // обычные JSON-данные идут быстрым путём байт-в-байт как раньше.
+  let weird = false;
+  let json = null;
+  try {
+    json = JSON.stringify(copy, function (key, value) {
+      const orig = this[key];
+      if (
+        orig === undefined ||
+        typeof orig === 'bigint' ||
+        typeof orig === 'function' ||
+        typeof orig === 'symbol' ||
+        (typeof orig === 'number' && (!Number.isFinite(orig) || Object.is(orig, -0))) ||
+        orig instanceof Date ||
+        orig instanceof RegExp ||
+        orig instanceof Map ||
+        orig instanceof Set
+      ) {
+        weird = true;
+        return null;
+      }
+      return value;
+    });
+  } catch {
+    weird = true; // цикл и т.п. — канонический путь ниже
+  }
+  const text = weird || json == null ? stableStringify(copy) : json;
+  return 'v2:' + crypto.createHash('sha256').update(text, 'utf8').digest('hex');
+}
 function withChecksum(obj) {
   const copy = Object.assign({}, obj);
   delete copy._checksum;
-  copy._checksum = checksumOf(copy);
+  copy._checksum = checksumV2(copy);
   return copy;
 }
 
@@ -523,7 +602,7 @@ function verifyChecksum(obj) {
   delete copy._checksum;
   let actual = null;
   try {
-    actual = checksumOf(copy);
+    actual = expected.startsWith('v2:') ? checksumV2(copy) : checksumOf(copy);
   } catch {
     actual = null; // циклический/битый объект — mismatch, а не падение
   }
@@ -572,9 +651,13 @@ function crashReportMeta(opts) {
     // ПСЕКР230: reason без путей (C:\Users\<имя>) и секретов.
     reason: sanitizeLogText(
       String(o.reason || '')
-        .replace(/[A-Za-z]:\\[^\s]*/g, '<path>')
+        // AM11: путь с пробелами (C:\Users\John Doe\x) режется целиком
+        // до конца строки, секрет после двоеточия — как после '='.
+        .replace(/[A-Za-z]:\\.*$/g, '<path>')
+        .replace(/\\\\[^\s\\]+\\.*$/g, '<path>')
         .replace(/\/(?:home|Users)\/[^\s]*/g, '<path>')
-        .replace(/\b(token|key|password|secret|auth|api[_-]?key)=\S+/gi, '$1=<redacted>')
+        .replace(/\b(token|key|password|secret|auth|api[_-]?key)\s*[:=]\s*\S+/gi, '$1=<redacted>')
+        .replace(/\bbearer\s+\S+/gi, 'bearer <redacted>')
         .replace(/\b[A-Za-z0-9_-]{32,}\b/g, '<redacted>'),
       64,
     ),
@@ -605,7 +688,8 @@ function dipWindowSize(contentW, contentH, scale, workArea) {
   if (workArea && Number.isFinite(workArea.height) && workArea.height > 0) {
     h = Math.min(h, Math.max(28, Math.floor(workArea.height) - 8));
   }
-  return { width: w, height: h };
+  // AM18: без workArea окно тоже имеет потолок (16384 — предел текстуры).
+  return { width: Math.min(w, 16384), height: Math.min(h, 16384) };
 }
 
 module.exports = {

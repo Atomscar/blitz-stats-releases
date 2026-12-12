@@ -1,5 +1,5 @@
 // canvas-confetti v1.9.3 built on 2024-04-30T22:19:17.794Z
-!(function (window, module) {
+!((window, module) => {
   // source content
   /* globals Map */
 
@@ -17,7 +17,7 @@
     );
 
     var canUsePaths = typeof Path2D === 'function' && typeof DOMMatrix === 'function';
-    var canDrawBitmap = (function () {
+    var canDrawBitmap = (() => {
       // this mostly supports ssr
       if (!global.OffscreenCanvas) {
         return false;
@@ -30,7 +30,7 @@
 
       try {
         ctx.createPattern(bitmap, 'no-repeat');
-      } catch (e) {
+      } catch (_e) {
         return false;
       }
 
@@ -54,14 +54,14 @@
       return null;
     }
 
-    var bitmapMapper = (function (skipTransform, map) {
+    var bitmapMapper = ((skipTransform, map) => {
       // see https://github.com/catdad/canvas-confetti/issues/209
       // creating canvases is actually pretty expensive, so we should create a
       // 1:1 map for bitmap:canvas, so that we can animate the confetti in
       // a performant manner, but also not store them forever so that we don't
       // have a memory leak
       return {
-        transform: function (bitmap) {
+        transform: (bitmap) => {
           if (skipTransform) {
             return bitmap;
           }
@@ -78,13 +78,13 @@
 
           return canvas;
         },
-        clear: function () {
+        clear: () => {
           map.clear();
         },
       };
     })(canDrawBitmap, new Map());
 
-    var raf = (function () {
+    var raf = (() => {
       var TIME = Math.floor(1000 / 60);
       var frame, cancel;
       var frames = {};
@@ -94,7 +94,7 @@
         typeof requestAnimationFrame === 'function' &&
         typeof cancelAnimationFrame === 'function'
       ) {
-        frame = function (cb) {
+        frame = (cb) => {
           var id = Math.random();
 
           frames[id] = requestAnimationFrame(function onFrame(time) {
@@ -110,24 +110,20 @@
 
           return id;
         };
-        cancel = function (id) {
+        cancel = (id) => {
           if (frames[id]) {
             cancelAnimationFrame(frames[id]);
           }
         };
       } else {
-        frame = function (cb) {
-          return setTimeout(cb, TIME);
-        };
-        cancel = function (timer) {
-          return clearTimeout(timer);
-        };
+        frame = (cb) => setTimeout(cb, TIME);
+        cancel = (timer) => clearTimeout(timer);
       }
 
       return { frame: frame, cancel: cancel };
     })();
 
-    var getWorker = (function () {
+    var getWorker = (() => {
       var worker;
       var prom;
       var resolves = {};
@@ -149,7 +145,7 @@
 
           var id = Math.random().toString(36).slice(2);
 
-          prom = promise(function (resolve) {
+          prom = promise((resolve) => {
             function workerDone(msg) {
               if (msg.data.callback !== id) {
                 return;
@@ -185,7 +181,7 @@
         };
       }
 
-      return function () {
+      return () => {
         if (worker) {
           return worker;
         }
@@ -527,7 +523,7 @@
       var animationFrame;
       var destroy;
 
-      var prom = promise(function (resolve) {
+      var prom = promise((resolve) => {
         function onDone() {
           animationFrame = destroy = null;
 
@@ -552,9 +548,7 @@
 
           context.clearRect(0, 0, size.width, size.height);
 
-          animatingFettis = animatingFettis.filter(function (fetti) {
-            return updateFetti(context, fetti);
-          });
+          animatingFettis = animatingFettis.filter((fetti) => updateFetti(context, fetti));
 
           if (animatingFettis.length) {
             animationFrame = raf.frame(update);
@@ -568,14 +562,14 @@
       });
 
       return {
-        addFettis: function (fettis) {
+        addFettis: (fettis) => {
           animatingFettis = animatingFettis.concat(fettis);
 
           return prom;
         },
         canvas: canvas,
         promise: prom,
-        reset: function () {
+        reset: () => {
           if (animationFrame) {
             raf.cancel(animationFrame);
           }
@@ -662,7 +656,7 @@
           typeof matchMedia === 'function' &&
           matchMedia('(prefers-reduced-motion)').matches
         ) {
-          return promise(function (resolve) {
+          return promise((resolve) => {
             resolve();
           });
         }
@@ -700,7 +694,7 @@
           if (worker) {
             // TODO this really shouldn't be immediate, because it is expensive
             var obj = {
-              getBoundingClientRect: function () {
+              getBoundingClientRect: () => {
                 if (!isLibCanvas) {
                   return canvas.getBoundingClientRect();
                 }
@@ -752,7 +746,7 @@
         return fireLocal(options, size, done);
       }
 
-      fire.reset = function () {
+      fire.reset = () => {
         if (worker) {
           worker.reset();
         }
@@ -916,7 +910,7 @@
     module.exports = function () {
       return getDefaultFire().apply(this, arguments);
     };
-    module.exports.reset = function () {
+    module.exports.reset = () => {
       getDefaultFire().reset();
     };
     module.exports.create = confettiCannon;

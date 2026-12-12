@@ -39,7 +39,6 @@
 //     редиректов внутри дедлайна. Гейт получает бюджет «остаток
 //     минус резерв на сам запрос» и дедлайн вторым аргументом:
 //     просроченный гейт не тратит слот лимитера на мёртвый запрос.
-'use strict';
 
 const zlib = require('node:zlib');
 
@@ -73,7 +72,9 @@ function abortedError() {
 // иначе огромное значение переполняет setTimeout вызывающего
 // (Node при переполнении ставит 1 мс: мгновенный повтор вместо паузы).
 function parseRetryAfterMs(value, nowMs) {
-  if (value == null) return null;
+  // Заголовок — строка (или число у вызывающих); массив/объект не
+  // приводим к строке молча: ['5'] раньше давал честные 5000.
+  if (typeof value !== 'string' && typeof value !== 'number') return null;
   const text = String(value).trim();
   if (!text) return null;
   let ms = null;
@@ -86,14 +87,27 @@ function parseRetryAfterMs(value, nowMs) {
     if (Number.isFinite(at)) ms = at - (nowMs == null ? Date.now() : nowMs);
   }
   if (ms == null || Number.isNaN(ms)) return null;
-  // ПСЕТЬ230: Retry-After: 0 — повтор сразу, а не через секунду.
-  if (ms <= 0) return 0;
+  // Явный «0» секунд — повтор сразу (ПСЕТЬ230); дата в прошлом — не 0:
+  // мгновенный retry в лимитированный сервер запрещён, пол 1 с ниже.
+  if (ms <= 0) return /^\d+(\.\d+)?$/.test(text) ? 0 : RETRY_AFTER_MIN_MS;
   return Math.min(RETRY_AFTER_CAP_MS, Math.max(RETRY_AFTER_MIN_MS, ms));
 }
 
-function httpError(res) {
-  const err = new Error('HTTP ' + res.statusCode);
+function httpError(res, bodyText) {
+  // Код WG из тела ошибки (REQUEST_LIMIT_EXCEEDED и т.п.) не выбрасываем:
+  // классификатор по нему отличает лимит от голого HTTP-статуса.
+  let wgCode = '';
+  try {
+    const parsed = JSON.parse(String(bodyText || '').replace(/^\ufeff/, ''));
+    if (parsed && parsed.error && typeof parsed.error.message === 'string') {
+      wgCode = parsed.error.message.replace(/[^A-Za-z0-9_]/g, '').slice(0, 64);
+    }
+  } catch (_e) {
+    /* тело не JSON — остаётся голый HTTP-статус */
+  }
+  const err = new Error('HTTP ' + res.statusCode + (wgCode ? ' ' + wgCode : ''));
   err.statusCode = res.statusCode;
+  if (wgCode) err.wgErrorMessage = wgCode;
   const retryAfterMs = parseRetryAfterMs(res.headers && res.headers['retry-after']);
   if (retryAfterMs != null) err.retryAfterMs = retryAfterMs;
   return err;
@@ -106,7 +120,7 @@ function parseHttpUrl(raw) {
   let url;
   try {
     url = new URL(String(raw));
-  } catch (e) {
+  } catch (_e) {
     throw new Error('invalid url');
   }
   if (url.protocol !== 'http:' && url.protocol !== 'https:') {
@@ -124,7 +138,7 @@ function redirectTarget(current, location) {
   let next;
   try {
     next = new URL(location, current);
-  } catch (e) {
+  } catch (_e) {
     const err = new Error('bad redirect location');
     err.code = 'EREDIRECT';
     throw err;
@@ -228,18 +242,18 @@ function createNetFetch(deps) {
         for (const s of decoders) {
           try {
             s.destroy();
-          } catch (e) {
+          } catch (_e) {
             /* декодер уже уничтожен */
           }
         }
         try {
           if (resRef) resRef.destroy();
-        } catch (e) {
+        } catch (_e) {
           /* ответ уже уничтожен */
         }
         try {
           if (req) req.destroy();
-        } catch (e) {
+        } catch (_e) {
           /* запрос уже уничтожен */
         }
       }
@@ -300,8 +314,63 @@ function createNetFetch(deps) {
           }
           // ПСЕТЬ230: весь 2xx — успех (201 Created не ошибка).
           if (!(res.statusCode >= 200 && res.statusCode < 300)) {
-            // Тело ошибки не ждём: статус и Retry-After уже известны.
-            fail(httpError(res));
+            // Тело ошибки читаем ограниченно и РАСПАКОВЫВАЕМ как успешное:
+            // gzip-429 раньше терял код WG (REQUEST_LIMIT_EXCEEDED) и
+            // классификатор видел голый 'HTTP 429'.
+            let errDecoders = [];
+            try {
+              errDecoders = decodersFor(res.headers['content-encoding']);
+            } catch (_e) {
+              errDecoders = []; // битая кодировка — статус/Retry-After важнее тела
+            }
+            decoders = errDecoders;
+            const errChunks = [];
+            let errBytes = 0;
+            let errCompressedBytes = 0;
+            // Статус и Retry-After уже известны из заголовков: тело
+            // ошибки — только бонус (код WG). Сервер, держащий тело
+            // открытым (429 slow-drip), не должен прятать статус за
+            // общим дедлайном: 750 мс тишины — отдаём httpError.
+            let errIdle = null;
+            const armErrIdle = () => {
+              if (errIdle) clearTimeout(errIdle);
+              errIdle = setTimeout(
+                () => fail(httpError(res, Buffer.concat(errChunks).toString('utf8'))),
+                750,
+              );
+              if (errIdle.unref) errIdle.unref();
+            };
+            armErrIdle();
+            res.on('data', (chunk) => {
+              armErrIdle();
+              errCompressedBytes += chunk.length;
+              if (errCompressedBytes > 1024 * 1024) {
+                fail(httpError(res, Buffer.concat(errChunks).toString('utf8')));
+              }
+            });
+            let errSource = res;
+            for (const decoder of errDecoders) {
+              decoder.on('error', () =>
+                fail(httpError(res, Buffer.concat(errChunks).toString('utf8'))),
+              );
+              errSource.pipe(decoder);
+              errSource = decoder;
+            }
+            errSource.on('data', (chunk) => {
+              errBytes += chunk.length;
+              if (errBytes <= 65536) errChunks.push(chunk);
+            });
+            errSource.on('end', () => {
+              if (errIdle) clearTimeout(errIdle);
+              fail(httpError(res, Buffer.concat(errChunks).toString('utf8')));
+            });
+            return;
+          }
+          // 200 text/html (логин/капча прокси) и пустой 204 — не JSON:
+          // честная parse-ошибка, а не мусор в JSON.parse вызывающего.
+          const ctype = String((res.headers && res.headers['content-type']) || '').toLowerCase();
+          if (res.statusCode === 204 || (ctype && ctype.indexOf('text/html') !== -1)) {
+            fail(new Error('API вернуло непонятный ответ (не JSON) — попробуйте ещё раз.'));
             return;
           }
           try {
@@ -341,7 +410,14 @@ function createNetFetch(deps) {
             }
             chunks.push(chunk);
           });
-          source.on('end', () => succeed({ body: Buffer.concat(chunks).toString('utf8') }));
+          source.on('end', () => {
+            const body = Buffer.concat(chunks).toString('utf8');
+            if (!body.trim()) {
+              fail(new Error('API вернуло непонятный ответ (пустой ответ) — попробуйте ещё раз.'));
+              return;
+            }
+            succeed({ body: body.replace(/^\ufeff/, '') });
+          });
         };
         if (opts.method === 'POST') {
           req = lib.request(opts.urlObj, { method: 'POST', headers }, onResponse);
@@ -356,7 +432,7 @@ function createNetFetch(deps) {
       // общего таймера, если сервер вообще ничего не прислал.
       try {
         req.setTimeout(Math.max(1, deadlineAt - Date.now()), () => fail(timeoutError()));
-      } catch (e) {
+      } catch (_e) {
         /* сокет уже закрыт — общий таймер всё равно сработает */
       }
       req.on('error', (e) => fail(e));
@@ -417,6 +493,9 @@ function createNetFetch(deps) {
       if (typeof value !== 'string' && typeof value !== 'number' && typeof value !== 'boolean') {
         throw new Error('postForm param "' + key + '" must be a string');
       }
+      if (typeof value === 'number' && !Number.isFinite(value)) {
+        throw new Error('postForm param "' + key + '" must be a finite number');
+      }
       const text = String(value);
       // ПСЕТЬ230: application_id из одних пробелов — пустой, отклоняем до запроса.
       if (!text.trim() && (key === 'application_id' || key === 'access_token')) {
@@ -471,10 +550,23 @@ function humanizeNetError(raw) {
   ) {
     return 'соединение с сервером обновлений оборвалось — проверьте интернет и попробуйте ещё раз';
   }
-  if (/HTTP\s*5\d\d|status code 5\d\d/i.test(m)) {
+  if (/HTTP\s*429(?!\d)|REQUEST_LIMIT_EXCEEDED/i.test(m)) {
+    return 'сервер временно ограничил запросы — подождите минуту и попробуйте ещё раз';
+  }
+  if (
+    /HTTP\s*40[13](?!\d)|INVALID_APPLICATION_ID|APPLICATION_ID_NOT_SPECIFIED|INVALID_ACCESS_TOKEN/i.test(
+      m,
+    )
+  ) {
+    return 'ключ отклонён — проверьте ключ в настройках и попробуйте ещё раз';
+  }
+  if (/HTTP\s*408(?!\d)/i.test(m)) {
+    return 'сервер не ответил вовремя — проверьте интернет и попробуйте ещё раз';
+  }
+  if (/HTTP\s*5\d\d(?!\d)|status code 5\d\d(?!\d)/i.test(m)) {
     return 'сервер обновлений временно недоступен — попробуйте позже';
   }
-  if (/HTTP\s*4\d\d|status code 4\d\d/i.test(m)) {
+  if (/HTTP\s*4\d\d(?!\d)|status code 4\d\d(?!\d)/i.test(m)) {
     return 'сервер обновлений отклонил запрос — попробуйте позже';
   }
   // ПСЕКР230: русский текст как есть — только без секретов/путей/URL:

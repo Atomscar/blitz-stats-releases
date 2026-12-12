@@ -19,14 +19,11 @@ function isObj(v) {
   return !!v && typeof v === 'object' && !Array.isArray(v);
 }
 const { strictNum: num, strictCount } = require('./strict-num230.js');
-function sanitizeFilePart(v, fallback) {
-  const s = String(v == null ? '' : v)
-    .replace(/[^A-Za-z0-9_-]+/g, '-')
-    .replace(/^-+|-+$/g, '')
-    .slice(0, 64)
-    .replace(/^-+|-+$/g, '');
-  return s || fallback;
-}
+const {
+  sanitizeFilePart,
+  diagAiStoreStateOf,
+  rolloutStateFromFlagsRaw,
+} = require('./wiring-diag230.js');
 
 function createWiring230(deps) {
   const d = deps || {};
@@ -34,6 +31,9 @@ function createWiring230(deps) {
   let automaton = SessionState.createSessionState(Date.now());
   let obs = null;
   let obsStarting = null;
+  let obsStartingGen = -1;
+  let obsGen = 0; // AF08: поколение запуска; opt-out/ротация его инвалидируют
+  let cardIpcRegistered = false; // AU27: повторная регистрация — no-op
 
   function store() {
     return d.getStore() || {};
@@ -45,9 +45,19 @@ function createWiring230(deps) {
     const s = store();
     // Бои сессии для тренера/алертов: sessionBattles ({win,damage,tank,at});
     // если их нет, а реплеи есть — реплеи текущей сессии по времени старта.
-    const rows = Array.isArray(s.sessionBattles) ? s.sessionBattles.filter(isObj) : [];
-    if (rows.length) return rows;
     const started = s.session && s.session.startedAt ? Date.parse(s.session.startedAt) : null;
+    const hasStart = started != null && Number.isFinite(started);
+    // AU24: бои до старта текущей сессии (устаревший sessionBattles
+    // после сброса/перезапуска) — не тренерская сессия. Строка без
+    // времени не доказана устаревшей и остаётся.
+    const rows = (Array.isArray(s.sessionBattles) ? s.sessionBattles.filter(isObj) : []).filter(
+      (r) => {
+        if (!hasStart) return true;
+        const at = r.at != null ? Date.parse(r.at) : num(r.ts);
+        return at == null || !Number.isFinite(at) || at >= started;
+      },
+    );
+    if (rows.length) return rows;
     // ПJ-СЕС230: нет сессии — нет тренерской «сессии» из старых реплеев.
     if (started == null || !Number.isFinite(started)) return [];
     const feed = Array.isArray(s.replayFeed) ? s.replayFeed.filter(isObj) : [];
@@ -57,9 +67,15 @@ function createWiring230(deps) {
       .reverse();
   }
   function alerts() {
-    const career = store().career || {};
+    const s = store();
+    const career = s.career || {};
     return ObsOverlay.streamAlerts(sessionRows(), {
       careerAvgDamage: num(career.avgDamage),
+      // AF11: идентичность сессии/аккаунта в ключах алертов.
+      sessionKey:
+        ((s.account && (s.account.account_id || s.account.nickname)) || '') +
+        '|' +
+        ((s.session && s.session.startedAt) || ''),
     });
   }
   function obsState() {
@@ -76,6 +92,21 @@ function createWiring230(deps) {
       },
       lastBattle: s.lastBattle || null,
       alerts: alerts(),
+      // AF10: возраст данных от источника, страница помечает stale.
+      updatedAt: (() => {
+        const raw = s.lastGoodDataAt || s.lastFetchAt || (s.career && s.career.updatedAt) || null;
+        const ms = typeof raw === 'number' ? raw : raw ? Date.parse(raw) : NaN;
+        return Number.isFinite(ms) && ms > 0 ? new Date(ms).toISOString() : null;
+      })(),
+      stale: (() => {
+        const raw = s.lastGoodDataAt || s.lastFetchAt || (s.career && s.career.updatedAt) || null;
+        const ms = typeof raw === 'number' ? raw : raw ? Date.parse(raw) : NaN;
+        // AU33: updatedAt из будущего (скачок часов) — тоже stale,
+        // а не «свежие данные навсегда».
+        return (
+          !Number.isFinite(ms) || ms <= 0 || ms > Date.now() + 300000 || Date.now() - ms > 600000
+        );
+      })(),
     };
   }
   function obsStatus() {
@@ -85,6 +116,7 @@ function createWiring230(deps) {
   async function syncObs() {
     const s = settings();
     if (s.obsOverlayEnabled !== true) {
+      obsGen += 1; // AF08: идущий старт после await сам себя погасит
       if (obs) {
         const o = obs;
         obs = null;
@@ -93,23 +125,49 @@ function createWiring230(deps) {
       return obsStatus();
     }
     if (obs && obs.status().running) return obsStatus();
-    if (obsStarting) return obsStarting;
+    if (obsStarting) {
+      // Старт прошлого поколения сам погасится — после него стартуем заново.
+      if (obsStartingGen !== obsGen) return obsStarting.then(() => syncObs());
+      return obsStarting;
+    }
+    const gen = obsGen;
+    obsStartingGen = gen;
+    const stillWanted = () => gen === obsGen && settings().obsOverlayEnabled === true;
     obsStarting = (async () => {
       // Токен живёт в настройках (в экспорт настроек не попадает:
       // stripSecrets режет *token*), порт по умолчанию фиксированный —
       // URL в OBS не меняется между запусками; занят — свободный порт.
-      if (typeof s.obsToken !== 'string' || s.obsToken.length < 16) {
+      // AF09: слабый/старый токен перевыпускаем, а не живём с ним вечно.
+      if (!ObsOverlay.isStrongToken(s.obsToken)) {
         s.obsToken = ObsOverlay.generateToken();
         if (typeof d.saveStore === 'function') d.saveStore();
       }
       const wantPort =
         Number.isInteger(s.obsPort) && s.obsPort > 0 && s.obsPort <= 65535 ? s.obsPort : 17321;
-      obs = ObsOverlay.createObsOverlay({ getState: obsState, token: s.obsToken, port: wantPort });
-      let st = await obs.start();
+      let mine = ObsOverlay.createObsOverlay({
+        getState: obsState,
+        token: s.obsToken,
+        port: wantPort,
+      });
+      obs = mine;
+      let st = await mine.start();
+      // AF08: opt-out во время старта (в т.ч. на занятом порте) не
+      // воскрешает сервер fallback'ом на свободном порту.
+      if (!stillWanted()) {
+        if (obs === mine) obs = null;
+        await mine.stop();
+        return obsStatus();
+      }
       if (!st.running) {
         log('[obs] порт ' + wantPort + ' занят (' + (st.error || '?') + '), беру свободный');
-        obs = ObsOverlay.createObsOverlay({ getState: obsState, token: s.obsToken, port: 0 });
-        st = await obs.start();
+        mine = ObsOverlay.createObsOverlay({ getState: obsState, token: s.obsToken, port: 0 });
+        obs = mine;
+        st = await mine.start();
+        if (!stillWanted()) {
+          if (obs === mine) obs = null;
+          await mine.stop();
+          return obsStatus();
+        }
       }
       if (st.running) log('[obs] оверлей на 127.0.0.1:' + st.port);
       else log('[obs] оверлей не запустился: ' + (st.error || 'неизвестная ошибка'));
@@ -119,34 +177,84 @@ function createWiring230(deps) {
     });
     return obsStarting;
   }
+  // AF09: ротация токена — старый URL сразу перестаёт работать.
+  async function rotateToken() {
+    const s = settings();
+    obsGen += 1;
+    s.obsToken = ObsOverlay.generateToken();
+    if (typeof d.saveStore === 'function') d.saveStore();
+    if (obs) {
+      const o = obs;
+      obs = null;
+      await o.stop();
+    }
+    if (obsStarting)
+      await obsStarting.catch((e) => {
+        log('[wiring] ' + ((e && e.message) || e));
+      });
+    if (s.obsOverlayEnabled === true) return syncObs();
+    return obsStatus();
+  }
+
   function applySettings(s) {
-    if (!isObj(s)) return;
+    // AU31: отказ виден вызывающему ({ok:false, rejected:[...]}),
+    // а не молча проглатывается.
+    if (!isObj(s)) return { ok: false, rejected: ['settings'] };
     const cur = settings();
-    if (typeof s.obsOverlayEnabled === 'boolean') cur.obsOverlayEnabled = s.obsOverlayEnabled;
+    const rejected = [];
+    // AU23: ротация токена не отбрасывает остальные настройки того
+    // же payload — сначала применяем всё, ротируем в конце.
+    if (s.obsOverlayEnabled !== undefined && typeof s.obsOverlayEnabled !== 'boolean') {
+      rejected.push('obsOverlayEnabled');
+    } else if (typeof s.obsOverlayEnabled === 'boolean') {
+      cur.obsOverlayEnabled = s.obsOverlayEnabled;
+      if (!s.obsOverlayEnabled) obsGen += 1; // AF08
+    }
     // ПJ-ЗДОР230: рендерер шлёт весь объект настроек — OBS перезапускаем
     // только при реальной смене порта, не на каждое сохранение.
     if (
+      s.obsPort !== undefined &&
+      !(Number.isInteger(s.obsPort) && s.obsPort > 0 && s.obsPort <= 65535)
+    ) {
+      rejected.push('obsPort');
+    } else if (
       Number.isInteger(s.obsPort) &&
       s.obsPort > 0 &&
       s.obsPort <= 65535 &&
       s.obsPort !== cur.obsPort
     ) {
       cur.obsPort = s.obsPort;
+      obsGen += 1;
       if (obs) {
         const o = obs;
         obs = null;
         o.stop()
           .then(() => syncObs())
-          .catch(() => {});
+          .catch((e) => {
+            log('[wiring] ' + ((e && e.message) || e));
+          });
       }
     }
-    if (typeof s.updateDeferDuringGame === 'boolean') {
+    if (s.updateDeferDuringGame !== undefined && typeof s.updateDeferDuringGame !== 'boolean') {
+      rejected.push('updateDeferDuringGame');
+    } else if (typeof s.updateDeferDuringGame === 'boolean') {
       cur.updateDeferDuringGame = s.updateDeferDuringGame;
     }
-    if (typeof s.updateMeteredConnection === 'boolean') {
+    if (s.updateMeteredConnection !== undefined && typeof s.updateMeteredConnection !== 'boolean') {
+      rejected.push('updateMeteredConnection');
+    } else if (typeof s.updateMeteredConnection === 'boolean') {
       cur.updateMeteredConnection = s.updateMeteredConnection;
     }
-    if (typeof s.obsOverlayEnabled === 'boolean') syncObs().catch(() => {});
+    if (s.obsTokenRotate === true) {
+      rotateToken().catch((e) => {
+        log('[wiring] ' + ((e && e.message) || e));
+      });
+    } else if (typeof s.obsOverlayEnabled === 'boolean') {
+      syncObs().catch((e) => {
+        log('[wiring] ' + ((e && e.message) || e));
+      });
+    }
+    return { ok: rejected.length === 0, rejected };
   }
   function observe(screenName, confidence, atMs) {
     automaton = SessionState.stepSession(automaton, {
@@ -160,9 +268,13 @@ function createWiring230(deps) {
     const s = store();
     const checks = Array.isArray(diagChecks) ? diagChecks : [];
     const byId = Object.create(null);
+    const rank = { ok: 0, warn: 1, fail: 2 };
     for (const c of checks) {
-      if (c && typeof c.id === 'string' && ['ok', 'warn', 'fail'].includes(c.status))
-        byId[c.id] = c.status;
+      // AU30: дубль id — побеждает худший статус, поздний ok не
+      // маскирует ранний fail.
+      if (c && typeof c.id === 'string' && Object.hasOwn(rank, c.status)) {
+        if (byId[c.id] === undefined || rank[c.status] > rank[byId[c.id]]) byId[c.id] = c.status;
+      }
     }
     const heal = Health230.selfHealNext({
       cacheBroken: byId.cache === 'fail',
@@ -190,18 +302,24 @@ function createWiring230(deps) {
     if (!result || !Array.isArray(result.checks)) return false;
     const s = store();
     const now = new Date();
+    // ПЧАС4-230: игровой день 05:00, как везде, не календарный.
+    now.setHours(now.getHours() - 5);
     const day =
-      now.getFullYear() +
+      String(now.getFullYear()).padStart(4, '0') +
       '-' +
       String(now.getMonth() + 1).padStart(2, '0') +
       '-' +
       String(now.getDate()).padStart(2, '0');
     const checks = Object.create(null);
     const rank = { ok: 0, warn: 1, fail: 2 };
-    let worst = ['ok', 'warn', 'fail'].includes(result.worst) ? result.worst : null;
+    // AU32: worst считается из самих проверок; заявленный worst=fail
+    // при всех ok не пишет ложный fail в историю.
+    let worst = null;
     for (const c of result.checks) {
       if (c && typeof c.id === 'string' && c.id && Object.hasOwn(rank, c.status)) {
-        checks[c.id] = c.status;
+        if (checks[c.id] === undefined || rank[c.status] > rank[checks[c.id]]) {
+          checks[c.id] = c.status;
+        }
         if (worst == null || rank[c.status] > rank[worst]) worst = c.status;
       }
     }
@@ -272,7 +390,7 @@ function createWiring230(deps) {
           { replayMastery: isObj(s.replayMasteryByTank) ? s.replayMasteryByTank : null },
         );
       })(),
-      coachPlan: Coach230.sessionPlan(rows, goals, {}),
+      coachPlan: Coach230.sessionPlan(rows, goals, { nowMs: Date.now() }),
       battleClusters: Coach230.clusterBattles(rows, num(career.avgDamage)),
       alerts: alerts(),
       health: healthView(diagChecks),
@@ -309,6 +427,9 @@ function createWiring230(deps) {
   //  BrowserWindow, renderSvgImage, sessionCardData, renderSessionCardImage,
   //  accountCardData, renderAccountCardSvg, testSavePath}
   function registerCardIpc(c) {
+    // AU27: ipcMain.handle на тот же канал второй раз бросает —
+    // повторный вызов идемпотентен, обработчики остаются первые.
+    if (cardIpcRegistered) return false;
     async function deliver(opts, data, render, fileBase, emptyMsg, emptyReason) {
       const mode = opts && opts.mode === 'save' ? 'save' : 'copy';
       if (!data || data.empty)
@@ -322,11 +443,16 @@ function createWiring230(deps) {
           if (testPath) filePath = testPath;
           else {
             const win = c.BrowserWindow.getFocusedWindow() || c.getMainWin();
-            const r = await c.dialog.showSaveDialog(win, {
-              title: 'Сохранить карточку',
-              defaultPath: fileBase + '.png',
-              filters: [{ name: 'PNG', extensions: ['png'] }],
-            });
+            const openDialog = () =>
+              c.dialog.showSaveDialog(win, {
+                title: 'Сохранить карточку',
+                defaultPath: fileBase + '.png',
+                filters: [{ name: 'PNG', extensions: ['png'] }],
+              });
+            const r =
+              typeof c.dialogGuard === 'function'
+                ? await c.dialogGuard(openDialog)
+                : await openDialog();
             if (r.canceled || !r.filePath) return { ok: false, reason: 'cancelled' };
             filePath = r.filePath;
           }
@@ -398,13 +524,21 @@ function createWiring230(deps) {
         'Боя пока нет — карточка появится после первого боя или импорта реплея.',
       );
     });
+    cardIpcRegistered = true;
+    return true;
   }
   // ПJ-АПД230: авто-путь обновления потребляет updatePlan(false):
   // defer (игра/лимит/rollout) откладывает уведомление и скачивание.
   function autoUpdateGate(upd, manual) {
     const s = store();
+    // AU25: отложенное состояние персистится сразу, а не живёт только
+    // в памяти до следующего случайного saveStore.
+    const persist = () => {
+      if (typeof d.saveStore === 'function') d.saveStore();
+    };
     if (manual) {
       s.updateDeferred = null;
+      persist();
       return { deferred: false };
     }
     const plan = updatePlan(false);
@@ -416,20 +550,59 @@ function createWiring230(deps) {
         at: new Date().toISOString(),
       };
       log('[update] auto deferred: ' + plan.reason + ' version=' + (upd && upd.version));
+      persist();
       return { deferred: true, reason: plan.reason, message: plan.message };
     }
     s.updateDeferred = null;
+    persist();
     return { deferred: false };
   }
   // Игра закрыта: отложенное обновление отпускается, если план разрешает.
   function releaseDeferredUpdate() {
     const s = store();
     if (!s.updateDeferred || !s.updateAvailable) return null;
+    // AU26: отпускается только та версия, что была отложена; новая
+    // доступная версия проходит свой гейт, а не чужой.
+    if (
+      s.updateDeferred.version == null ||
+      String(s.updateDeferred.version) !== String(s.updateAvailable.version)
+    ) {
+      return null;
+    }
     if (updatePlan(false).action !== 'download') return null;
     s.updateDeferred = null;
     s.lastUpdateCheckMessage = 'Найдена версия ' + s.updateAvailable.version + '!';
     if (typeof d.saveStore === 'function') d.saveStore();
     return s.updateAvailable;
+  }
+  // Исполнители лестницы: шаг не только считается, но и выполняется.
+  // Main может переопределить любой шаг через deps.selfHealActions
+  // (widget-recreate/store-restore-backup живут в main: окна и файлы);
+  // остальные выполняются здесь над store.
+  function executeSelfHeal(action) {
+    const s = store();
+    const custom = isObj(d.selfHealActions) ? d.selfHealActions[action] : null;
+    if (typeof custom === 'function') return custom();
+    if (action === 'rebuild-cache') {
+      s.averagesCache = null;
+      s.diagExplainCache = {};
+      s.featureFlagsCache = null;
+      s.lastMasteryDiagCache = null;
+      return true;
+    }
+    if (action === 'ai-local-fallback') {
+      // Сетевой ИИ мёртв: на 30 минут только локальный разбор, потом
+      // диагностика снова проверит сеть (aiNetworkEnabled в main).
+      s.aiLocalFallbackUntil = Date.now() + 30 * 60 * 1000;
+      return true;
+    }
+    if (action === 'channel-retry-later') {
+      s.updateRetryAfter = Date.now() + 60 * 60 * 1000;
+      return true;
+    }
+    // widget-recreate / store-restore-backup без main-исполнителя не
+    // выдумываем: честный false в selfHealLast, лестница идёт дальше.
+    return false;
   }
   // ПJ-ЗДОР230: попытки лестницы продвигаются по прогону диагностики,
   // give-up достижим; здоровье сбрасывает счётчики. Возвращает attempts.
@@ -441,50 +614,45 @@ function createWiring230(deps) {
     else if (heal.action !== 'give-up') {
       const cur = s.selfHealAttempts[heal.action];
       s.selfHealAttempts[heal.action] = (typeof cur === 'number' ? cur : 0) + 1;
+      let ok = false;
+      let error = null;
+      try {
+        ok = executeSelfHeal(heal.action) !== false;
+      } catch (e) {
+        error = String((e && e.message) || e);
+      }
+      // Исполнитель мог восстановить store из бэкапа и затереть
+      // счётчики — пишем результат в актуальный store заново.
+      const after = store();
+      if (!isObj(after.selfHealAttempts)) after.selfHealAttempts = s.selfHealAttempts;
+      after.selfHealLast = { action: heal.action, at: new Date().toISOString(), ok, error };
+      log(
+        '[self-heal] ' +
+          heal.action +
+          ' attempt ' +
+          after.selfHealAttempts[heal.action] +
+          ' ok=' +
+          ok +
+          (error ? ' error=' + error : ''),
+      );
+      if (typeof d.saveStore === 'function') d.saveStore();
+      return after.selfHealAttempts;
+    }
+    if (heal.action === 'give-up') {
+      // AU29: лестница исчерпана — selfHealLast честно give-up, а не
+      // устаревший ok от давней попытки.
+      s.selfHealLast = {
+        action: 'give-up',
+        at: new Date().toISOString(),
+        ok: false,
+        error: heal.label || 'лестница исчерпана — нужна диагностика',
+      };
     }
     if (typeof d.saveStore === 'function') d.saveStore();
     return s.selfHealAttempts;
   }
-  // ПJ-ЗДОР230: реальные ai/store проверки для диагностики (лестница).
   function diagAiStoreState(aiEnabled) {
-    const s = store();
-    const err = s.aiAnalysisError || s.aiSessionError || s.aiAccountError;
-    const ai = !aiEnabled
-      ? { status: 'skip', detail: 'Внешний ИИ выключен — работает локальный разбор.' }
-      : err && !s.aiLastAt
-        ? {
-            status: 'fail',
-            detail:
-              'Внешний ИИ недоступен: ' +
-              (err.message || 'ошибка') +
-              ' — работает локальный разбор.',
-          }
-        : err
-          ? {
-              status: 'warn',
-              detail:
-                'Последний внешний ИИ-разбор не удался: ' +
-                (err.message || 'ошибка') +
-                ' — показан локальный.',
-            }
-          : { status: 'ok', detail: 'ИИ-анализ доступен.' };
-    const shapeOk =
-      isObj(s.settings) && typeof s.schemaVersion === 'number' && Number.isInteger(s.schemaVersion);
-    const storeCheck = !shapeOk
-      ? { status: 'fail', detail: 'Файл данных повреждён: settings или версия схемы не той формы.' }
-      : s.schemaVersion > 1
-        ? {
-            status: 'warn',
-            detail:
-              'Данные записаны более новой версией приложения (схема ' +
-              s.schemaVersion +
-              ') — настройки не понижаются.',
-          }
-        : {
-            status: 'ok',
-            detail: 'Файл настроек и данных в порядке (схема ' + s.schemaVersion + ').',
-          };
-    return { ai, store: storeCheck };
+    return diagAiStoreStateOf(store(), aiEnabled);
   }
   return {
     autoUpdateGate,
@@ -495,6 +663,7 @@ function createWiring230(deps) {
     registerCardIpc,
     diagExtra,
     applySettings,
+    rotateToken,
     syncObs,
     obsStatus,
     observe,
@@ -506,16 +675,6 @@ function createWiring230(deps) {
         nickname: (store().account && store().account.nickname) || settings().nickname || '',
       }),
   };
-}
-
-// ПJ-АПД230: состояние канарейки из flags.json канала (поле rollout).
-function rolloutStateFromFlagsRaw(raw) {
-  try {
-    const obj = typeof raw === 'string' ? JSON.parse(raw) : raw;
-    return obj && typeof obj === 'object' && isObj(obj.rollout) ? obj.rollout : null;
-  } catch {
-    return null;
-  }
 }
 
 module.exports = { createWiring230, rolloutStateFromFlagsRaw };

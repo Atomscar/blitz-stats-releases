@@ -39,13 +39,68 @@ function wilson(wins, battles) {
 }
 
 // Свежая форма танка из потанковых снимков {date:{tankId:{b,w,d}}}:
-// дельта между самым ранним снимком в окне 30 дней и самым поздним.
-function recentTankForm(tankSnapshots, tankId, todayStr, windowDays) {
+// дельта между базой на начало окна (последний снимок танка на/до
+// cutoff — carry-forward, снимки теперь delta: день содержит только
+// изменившиеся танки) и самым поздним снимком танка.
+// ПСКАЛ3-230: даты сортируются ОДИН раз и строится индекс по танкам
+// (было: Object.keys().sort() 400 дат на каждый из 700 танков в
+// каждом getState). Индекс кэшируется по идентичности объекта
+// снимков + сигнатуре (число дат, последняя дата, записи/сумма боёв
+// последнего дня): recordTankSnapshots пишет только сегодняшний день,
+// prune/импорт заменяют объект целиком — кэш не врёт.
+const tankFormIndexCache = new WeakMap();
+function tankFormIndex(tankSnapshots) {
   if (!tankSnapshots || typeof tankSnapshots !== 'object') return null;
-  const id = normalizeId(tankId);
-  if (id == null) return null;
   const dates = Object.keys(tankSnapshots).filter(validDateStr).sort();
   if (dates.length < 2) return null;
+  // AO04: сигнатура по ВСЕМ строкам (хеш id+b+w по всем датам):
+  // правка старого снимка на месте не должна отдавать устаревшую форму.
+  let hash = 2166136261;
+  const mix = (n) => {
+    hash ^= n & 0xffffffff;
+    hash = Math.imul(hash, 16777619);
+  };
+  for (const d of dates) {
+    const day = tankSnapshots[d];
+    if (!day || typeof day !== 'object') continue;
+    for (const id of Object.keys(day)) {
+      const row = day[id];
+      if (!row || typeof row !== 'object') continue;
+      for (let i = 0; i < id.length; i++) mix(id.charCodeAt(i));
+      mix(typeof row.b === 'number' ? row.b : -1);
+      mix(typeof row.w === 'number' ? row.w : -1);
+    }
+  }
+  const sig = dates.length + '|' + dates[0] + '|' + dates[dates.length - 1] + '|' + (hash >>> 0);
+  const hit = tankFormIndexCache.get(tankSnapshots);
+  if (hit && hit.sig === sig) return hit;
+  const byTank = new Map();
+  for (const d of dates) {
+    const day = tankSnapshots[d];
+    if (!day || typeof day !== 'object') continue;
+    for (const id of Object.keys(day)) {
+      const row = day[id];
+      if (!row || typeof row !== 'object') continue;
+      const b = strictCount(row.b);
+      const w = validWins(row.w, row.b);
+      if (b == null || w == null) continue;
+      let series = byTank.get(id);
+      if (!series) {
+        series = [];
+        byTank.set(id, series);
+      }
+      series.push({ date: d, b: b, w: w });
+    }
+  }
+  const index = { sig: sig, dates: dates, byTank: byTank };
+  tankFormIndexCache.set(tankSnapshots, index);
+  return index;
+}
+function recentTankFormFromIndex(index, tankId, todayStr, windowDays) {
+  if (!index) return null;
+  const id = normalizeId(tankId);
+  if (id == null) return null;
+  const dates = index.dates;
   // Битый todayStr — честный null, не RangeError и не сдвиг окна.
   const today =
     todayStr == null ? dates[dates.length - 1] : validDateStr(todayStr) ? todayStr : null;
@@ -56,17 +111,21 @@ function recentTankForm(tankSnapshots, tankId, todayStr, windowDays) {
   )
     .toISOString()
     .slice(0, 10);
+  const series = index.byTank.get(String(id));
+  if (!series || series.length < 2) return null;
+  // ПСКАЛ3-230: обратный скан — last и baseline у конца серии,
+  // не вся серия на каждый танк (700×400 на getState).
   let first = null;
   let last = null;
-  for (const d of dates) {
-    if (d > today) continue;
-    const row = tankSnapshots[d] && tankSnapshots[d][String(id)];
-    if (!row || typeof row !== 'object') continue;
-    const b = strictCount(row.b);
-    const w = validWins(row.w, row.b);
-    if (b == null || w == null) continue;
-    if (!first && d >= cutoff) first = { date: d, b: b, w: w };
-    last = { date: d, b: b, w: w };
+  for (let i = series.length - 1; i >= 0; i--) {
+    const point = series[i];
+    if (point.date > today) continue;
+    if (!last) last = point;
+    if (point.date <= cutoff) {
+      first = point;
+      break;
+    }
+    first = point;
   }
   if (!first || !last || first.date === last.date) return null;
   const battles = last.b - first.b;
@@ -80,6 +139,9 @@ function recentTankForm(tankSnapshots, tankId, todayStr, windowDays) {
     to: last.date,
   };
 }
+function recentTankForm(tankSnapshots, tankId, todayStr, windowDays) {
+  return recentTankFormFromIndex(tankFormIndex(tankSnapshots), tankId, todayStr, windowDays);
+}
 
 function forecastTopTanks(rows, opts) {
   opts = opts || {};
@@ -91,6 +153,7 @@ function forecastTopTanks(rows, opts) {
   const careerWr = careerPct != null ? careerPct / 100 : null;
   const out = [];
   const seenTanks = new Set();
+  const formIndex = tankFormIndex(opts.tankSnapshots); // ПСКАЛ3-230: один индекс на все танки
   (Array.isArray(rows) ? rows : []).forEach((t) => {
     if (!t || typeof t !== 'object') return;
     const tankId = normalizeId(t.tankId);
@@ -103,7 +166,7 @@ function forecastTopTanks(rows, opts) {
     const rawWr = wins / battles;
     const prior = careerWr != null ? careerWr : rawWr;
     const shrunk = (wins + prior * FORECAST_PRIOR_BATTLES) / (battles + FORECAST_PRIOR_BATTLES);
-    const recent = recentTankForm(opts.tankSnapshots, tankId, opts.todayStr, 30);
+    const recent = recentTankFormFromIndex(formIndex, tankId, opts.todayStr, 30);
     let forecast = shrunk;
     let basis = 'career-tank';
     if (recent && recent.battles >= 20) {
@@ -115,15 +178,12 @@ function forecastTopTanks(rows, opts) {
     const ci = wilson(wins, battles);
     const avgIn = strictNum(t.avgDamage);
     const totalIn = strictCount(t.damageTotal != null ? t.damageTotal : t.damage);
-    const avgDamage =
-      avgIn != null && avgIn >= 0
-        ? Math.round(avgIn)
-        : totalIn != null
-          ? Math.round(totalIn / battles)
-          : null;
+    const avgRaw = avgIn != null && avgIn >= 0 ? avgIn : totalIn != null ? totalIn / battles : null;
+    // AO05: средний урон выше физически возможного — честный null.
+    const avgDamage = avgRaw != null && avgRaw <= 30000 ? Math.round(avgRaw) : null;
     out.push({
       tankId: tankId,
-      name: typeof t.name === 'string' && t.name ? t.name : 'Танк ' + tankId,
+      name: typeof t.name === 'string' && t.name ? t.name.slice(0, 128) : 'Танк ' + tankId,
       battles: battles,
       winrate: +(100 * rawWr).toFixed(1),
       forecastWinrate: +(100 * forecast).toFixed(1),
@@ -200,15 +260,20 @@ function updateSeasonArchive(archive, career, accountId, nowIso) {
   const opens = list.filter((e) => normalizeId(e.accountId) === id && !e.endedAt);
   const open = opens[0] || null;
   let changed = false;
+  // AO03: битый nowIso не открывает/не закрывает сезон (endedAt=undefined
+  // навсегда ломал архив); обновления пика без метки времени допустимы.
+  const nowValid = typeof nowIso === 'string' && !Number.isNaN(Date.parse(nowIso));
   // Дубли открытых сезонов одного аккаунта (123 vs "123") схлопываем.
-  for (const dup of opens.slice(1)) {
-    dup.endedAt = nowIso;
-    changed = true;
+  if (nowValid) {
+    for (const dup of opens.slice(1)) {
+      dup.endedAt = nowIso;
+      changed = true;
+    }
   }
   const rb = strictCount(career.ratedBattles);
   const rw = rb != null ? validWins(career.ratedWins, rb) : null;
   if (mm != null) {
-    if (!open) {
+    if (!open && nowValid) {
       list.push({
         accountId: id,
         startedAt: nowIso,
@@ -221,7 +286,7 @@ function updateSeasonArchive(archive, career, accountId, nowIso) {
         ratedWinsEnd: rw,
       });
       changed = true;
-    } else {
+    } else if (open) {
       const peak = strictNum(open.peakMm);
       if (peak == null || peak <= 0 || mm > peak) {
         open.peakMm = mm;
@@ -240,12 +305,19 @@ function updateSeasonArchive(archive, career, accountId, nowIso) {
         changed = true;
       }
     }
-  } else if (open) {
+  } else if (open && nowValid) {
     open.endedAt = nowIso;
     changed = true;
   }
-  // Архив не растёт бесконечно: последние 24 сезона всех аккаунтов.
-  const trimmed = list.slice(-24);
+  // Архив не растёт бесконечно: последние 24 сезона, но AO02 — открытый
+  // сезон обрезка не выбрасывает (иначе следующий апдейт откроет дубль).
+  let trimmed = list;
+  if (list.length > 24) {
+    const openEntries = list.filter((e) => !e.endedAt);
+    const closed = list.filter((e) => e.endedAt);
+    const keepClosed = new Set(closed.slice(-Math.max(0, 24 - openEntries.length)));
+    trimmed = list.filter((e) => !e.endedAt || keepClosed.has(e));
+  }
   return { archive: trimmed, changed: changed || trimmed.length !== list.length };
 }
 
@@ -254,9 +326,7 @@ function seasonView(career, archive, accountId) {
   const mm = mmIn != null && mmIn > 0 ? mmIn : null;
   const id = normalizeId(accountId);
   const mine = (Array.isArray(archive) ? archive : [])
-    .filter(
-      (e) => e && typeof e === 'object' && (accountId == null || normalizeId(e.accountId) === id),
-    )
+    .filter((e) => e && typeof e === 'object' && id != null && normalizeId(e.accountId) === id)
     .slice()
     .reverse()
     .map((e) => {
@@ -393,8 +463,20 @@ function parseBattleResultText(text) {
     }
     return !poisoned && found.size === 1 ? Array.from(found)[0] : null;
   }
-  const damage = field(['урон', 'damage'], 30000);
-  const frags = field(['фраги', 'фраг', 'frags', 'kills', 'уничтожено'], 7);
+  const damage = field(['урон', 'damage dealt', 'damage'], 30000);
+  const frags = field(
+    [
+      'фраги',
+      'фраг',
+      'frags',
+      'kills',
+      'уничтожено техники',
+      'уничтожено',
+      'vehicles destroyed',
+      'destroyed',
+    ],
+    7,
+  );
   const xp = field(['опыт', 'experience', 'xp'], 10000);
   const credits = field(['кредиты', 'credits'], 1000000);
   const known = [win, damage, frags, xp].filter((v) => v != null).length;

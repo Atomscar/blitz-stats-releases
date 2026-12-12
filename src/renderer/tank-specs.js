@@ -1,11 +1,10 @@
 // Blitz Stats — ТТХ танков (BlitzKit game files 11.22.0.1379).
 // UMD-обёртка поверх github-ops5/premium-p1-exe/tank-specs.js.
 // Источник и честность — см. шапку исходника внутри.
-(function (root, factory) {
+((root, factory) => {
   if (typeof module === 'object' && module.exports) module.exports = factory();
   else root.TankSpecs = factory();
-})(typeof self !== 'undefined' ? self : this, function () {
-  'use strict';
+})(typeof self !== 'undefined' ? self : this, () => {
   // ТТХ танков для сравнения (PREMIUM P1, 10 Dec 2026).
   //
   // Источник: публичные определения танков BlitzKit — файлы игры
@@ -798,6 +797,31 @@
       65329: [1150, 63.0, 260, 200, 145, 5.7, 2105, 0, 2200000, 0, 7, 1],
       65377: [720, 45.0, 240, 160, 124, 8.0, 1200, 0, 840000, 0, 5, 1],
     },
+  };
+
+  // AS-230: Tankopedia спрашивает TankSpecs.get(id) объектом ТТХ —
+  // метода не было, spec всегда был null и ветка совета мертва.
+  // Строка таблицы [hp,speed,view,damage,pen,reload,dpm,priceType,
+  // price,gunType,tier,tankType] разворачивается в именованные поля.
+  TANK_SPECS_DATA.get = (id) => {
+    const row = TANK_SPECS_DATA.tanks[String(id)];
+    if (!Array.isArray(row) || row.length < 12) return null;
+    return {
+      tankId: Number(id),
+      hp: row[0],
+      speed: row[1],
+      view: row[2],
+      viewRange: row[2],
+      damage: row[3],
+      penetration: row[4],
+      reload: row[5],
+      dpm: row[6],
+      priceType: row[7],
+      price: row[8],
+      gunType: row[9],
+      tier: row[10],
+      tankType: row[11],
+    };
   };
 
   return TANK_SPECS_DATA;

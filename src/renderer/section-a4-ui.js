@@ -113,7 +113,10 @@
   function saveSettingsSafe(patch) {
     try {
       var r = window.blitz?.saveSettings?.(patch);
-      if (r && typeof r.catch === 'function') r.catch(() => {});
+      if (r && typeof r.catch === 'function')
+        r.catch((e) => {
+          if (typeof noteSwallowedError === 'function') noteSwallowedError(e);
+        });
     } catch (_e) {
       /* фоновая отметка «готово» не должна ронять интерфейс */
     }
@@ -336,16 +339,26 @@
       ]);
       input.focus();
     } else if (step === 'stats') {
-      body.appendChild(el('h3', '', 'Шаг 2 из 3 — статистика'));
+      body.appendChild(el('h3', '', 'Шаг 2 из 3 — ключ API и аккаунт'));
       body.appendChild(
         el(
           'p',
           '',
-          'Живые цифры тянет официальный API по вашему бесплатному ключу (настройки → ключ). Без ключа статистика не выдумывается — будут честные «—». Короткий тур покажет вкладки.',
+          'Живые цифры тянет официальный API по вашему бесплатному ключу API (application_id из кабинета разработчика Wargaming). Порядок такой: 1) введите ключ API на экране входа в «Варианте 2» и нажмите «Сохранить ключ» — ключ сначала проверяется; 2) найдите свой аккаунт по нику и выберите его. Без ключа и выбранного аккаунта статистики нет: приложение открывается пустым экраном входа, чужие данные не подставляются.',
         ),
       );
       row([
         btn('Пропустить', false, done),
+        btn('Ввести ключ API', true, () => {
+          done();
+          setTimeout(() => {
+            var inp = document.getElementById('inKeyLogin');
+            if (inp) {
+              inp.scrollIntoView({ block: 'center' });
+              inp.focus();
+            }
+          }, 50);
+        }),
         btn('Показать тур по интерфейсу', false, () => {
           saveSettingsSafe({ onboardingDone: true });
           showTour();
@@ -358,7 +371,7 @@
         el(
           'p',
           '',
-          'Компактная плашка с винрейтом и уроном сессии рядом с игрой. Включается и выключается горячей клавишей из настроек.',
+          'Компактная плашка с винрейтом и уроном сессии рядом с игрой. Цифры появятся после ввода ключа API и выбора аккаунта; до этого в виджете честные «—». Включается и выключается горячей клавишей из настроек.',
         ),
       );
       row([
@@ -367,7 +380,10 @@
           done();
           try {
             var r = window.blitz?.setWidgetMode?.(true);
-            if (r && typeof r.catch === 'function') r.catch(() => {});
+            if (r && typeof r.catch === 'function')
+              r.catch((e) => {
+                if (typeof noteSwallowedError === 'function') noteSwallowedError(e);
+              });
           } catch (_e) {
             /* виджет включается и из настроек */
           }
@@ -615,7 +631,12 @@
   if (window.blitz?.onDeepLink) {
     window.blitz.onDeepLink((link) => {
       if (!link) return;
-      var ids = { main: 'tabMain', session: 'tabSession', vehicles: 'tabVehicles' };
+      var ids = {
+        main: 'tabMain',
+        session: 'tabSession',
+        vehicles: 'tabVehicles',
+        progress: 'tabProgress',
+      };
       if (link.action === 'tab' && ids[link.tab]) {
         var b = document.getElementById(ids[link.tab]);
         if (b) b.click();

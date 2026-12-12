@@ -10,7 +10,8 @@
 // blitzkit-averages.json (эталонные средние, дата внутри файла).
 // Нет данных — честный null, цифры не выдумываются.
 
-const { strictNum, strictInt, strictCount } = require('./strict-num230.js');
+const { strictNum, strictInt, strictCount, normalizeId, validDateStr } =
+  require('./strict-num230.js');
 
 // ПЧИС230: только настоящее конечное число; null/''/true/'5' — null.
 function num(v) {
@@ -34,15 +35,24 @@ function round(v, digits) {
 // уровня из той же таблицы: min..max, квартили p25/p50/p75, маркер
 // танка и процентиль «лучше, чем X% танков уровня» (для перезарядки
 // меньше = лучше, процентиль считается в обратную сторону).
-const BAND_FIELDS = [
-  { key: 'hp', label: 'Прочность', idx: 0, unit: ' HP', better: 'high' },
-  { key: 'speed', label: 'Скорость', idx: 1, unit: ' км/ч', better: 'high' },
-  { key: 'viewRange', label: 'Обзор', idx: 2, unit: ' м', better: 'high' },
-  { key: 'damage', label: 'Разовый урон', idx: 3, unit: '', better: 'high' },
-  { key: 'penetration', label: 'Пробитие', idx: 4, unit: ' мм', better: 'high' },
-  { key: 'reload', label: 'Перезарядка', idx: 5, unit: ' с', better: 'low' },
-  { key: 'dpm', label: 'ДПМ', idx: 6, unit: '', better: 'high' },
-];
+function readonlyViewA3(obj) {
+  return new Proxy(obj, {
+    set: () => true,
+    deleteProperty: () => true,
+    defineProperty: () => true,
+  });
+}
+const BAND_FIELDS = readonlyViewA3(
+  [
+    { key: 'hp', label: 'Прочность', idx: 0, unit: ' HP', better: 'high' },
+    { key: 'speed', label: 'Скорость', idx: 1, unit: ' км/ч', better: 'high' },
+    { key: 'viewRange', label: 'Обзор', idx: 2, unit: ' м', better: 'high' },
+    { key: 'damage', label: 'Разовый урон', idx: 3, unit: '', better: 'high' },
+    { key: 'penetration', label: 'Пробитие', idx: 4, unit: ' мм', better: 'high' },
+    { key: 'reload', label: 'Перезарядка', idx: 5, unit: ' с', better: 'low' },
+    { key: 'dpm', label: 'ДПМ', idx: 6, unit: '', better: 'high' },
+  ].map(readonlyViewA3),
+);
 const BAND_MIN_PEERS = 8; // меньше танков уровня — полоса врёт, не рисуем
 
 function quantile(sorted, q) {
@@ -56,7 +66,9 @@ function quantile(sorted, q) {
 
 function specRow(specs, tankId) {
   if (!specs || !specs.tanks) return null;
-  const row = specs.tanks[String(tankId)] || specs.tanks[Number(tankId)];
+  const id = normalizeId(tankId);
+  if (id == null) return null;
+  const row = specs.tanks[String(id)];
   return Array.isArray(row) ? row : null;
 }
 
@@ -108,7 +120,7 @@ function distributionBands(specs, tankId) {
     });
   }
   return {
-    tankId: strictInt(tankId),
+    tankId: normalizeId(tankId),
     tier: tier,
     peersTotal: peers.length,
     bands: bands,
@@ -194,6 +206,9 @@ function peekaboo(opts) {
   const computedDpm = damage && reload ? (damage * 60) / reload : null;
   const dpm = computedDpm != null ? computedDpm : pos(o.dpm);
   if (damage == null && dpm == null) return null;
+  // AO14: физически невозможные ТТХ (reload 0.001 -> DPM 6 млн) — null.
+  if (dpm != null && dpm > 20000) return null;
+  if (damage != null && damage > 30000) return null;
   if (o.windowSec != null && pos(o.windowSec) == null) return null;
   const windowSec = pos(o.windowSec) || 10;
   let shotsInWindow = null;
@@ -244,24 +259,27 @@ function gunVsArmor(specs, tankId, targetArmorFront) {
 // честно «данные на <дата файла>», а не «за 3 месяца».
 function tankAverage(averages, tankId) {
   const data = averages && (averages.data || averages.tanks);
-  const e = data && (data[String(tankId)] || data[Number(tankId)]);
+  const id = normalizeId(tankId);
+  const e = data && id != null ? data[String(id)] : null;
   const mu = e && e.mu;
   // mu эталонных средних — взвешенные дробные агрегаты (b=195.32),
   // не счётчики: строгое конечное число >= 0, но не целое.
   const b = mu ? strictNum(mu.b) : null;
   if (b == null || !(b > 0)) return null;
-  const per = (v) => {
+  const per = (v, max) => {
     const n = strictNum(v);
-    return n != null && n >= 0 ? n / b : null;
+    if (n == null || n < 0) return null;
+    const avg = n / b;
+    return avg <= max ? avg : null; // AO12: невозможная средняя — null
   };
   const wins = strictNum(mu.w);
   const survived = strictNum(mu.s);
   return {
     battles: b,
-    avgDamage: per(mu.d),
+    avgDamage: per(mu.d, 30000),
     winrate: wins != null && wins >= 0 && wins <= b ? (100 * wins) / b : null,
-    avgFrags: per(mu.f),
-    avgXp: per(mu.x),
+    avgFrags: per(mu.f, 7),
+    avgXp: per(mu.x, 10000),
     survival: survived != null && survived >= 0 && survived <= b ? (100 * survived) / b : null,
   };
 }
@@ -323,8 +341,8 @@ function tierAverage(specs, averages, tankId) {
     ),
   };
   const delta = (a, b, d) => (a != null && b != null ? round(a - b, d) : null);
-  const date =
-    typeof averages.time === 'string' && averages.time ? averages.time.slice(0, 10) : null;
+  const dateRaw = typeof averages.time === 'string' ? averages.time.slice(0, 10) : null;
+  const date = dateRaw && validDateStr(dateRaw) ? dateRaw : null;
   return {
     tier: tier,
     tanks: rows.length,
@@ -372,6 +390,11 @@ const WG_FIELD_SCHEMAS = {
       ['statistics.all.shots', 'number'],
       ['statistics.all.hits', 'number'],
       ['statistics.all.frags', 'number'],
+      // Дрейф rating/времени сторож тоже видит, а не только all.
+      ['statistics.rating.battles', 'number'],
+      ['statistics.rating.wins', 'number'],
+      ['updated_at', 'number'],
+      ['last_battle_time', 'number'],
     ],
   },
   'tanks/stats': {
@@ -437,7 +460,7 @@ function fnv1a(str) {
 // account/info и tanks/stats (data[accountId]). Ответ-ошибка WG
 // (status !== 'ok') сторож не судит: это не пропажа полей.
 function checkWgPayload(endpoint, payload, accountId) {
-  const schema = WG_FIELD_SCHEMAS[endpoint];
+  const schema = Object.hasOwn(WG_FIELD_SCHEMAS, endpoint) ? WG_FIELD_SCHEMAS[endpoint] : null;
   if (!schema) return null;
   if (!payload || payload.status !== 'ok' || !payload.data) {
     return { endpoint: endpoint, status: 'skip', issues: [], signature: null };
@@ -448,15 +471,29 @@ function checkWgPayload(endpoint, payload, accountId) {
     if (acc) samples = [acc];
   } else if (schema.root === 'tankList') {
     const list = payload.data[String(accountId)] || payload.data[Number(accountId)];
-    if (Array.isArray(list)) samples = list.filter((x) => x && typeof x === 'object').slice(0, 5);
+    // Все образцы, не первые 5: битый 6-й танк — тоже слом ответа.
+    if (Array.isArray(list)) samples = list.filter((x) => x && typeof x === 'object');
+    // Пустой список танков при присутствующем аккаунте — не слом:
+    // судить не по чему (skip), в отличие от отсутствующего аккаунта.
+    if (Array.isArray(list) && list.length === 0)
+      return { endpoint: endpoint, status: 'skip', issues: [], signature: null };
   } else if (schema.root === 'vehicleMap') {
-    samples = Object.values(payload.data)
-      .filter((x) => x && typeof x === 'object')
-      .slice(0, 5);
+    samples = Object.values(payload.data).filter((x) => x && typeof x === 'object');
   } else {
     samples = [payload.data];
   }
   if (!samples.length) {
+    // Запрошенный аккаунт отсутствует в ok-ответе — это fail, а не skip:
+    // summary skip фильтрует, и partial исчезал из диагностики.
+    if ((schema.root === 'account' || schema.root === 'tankList') && accountId != null) {
+      const issues = [{ path: 'data.<account>', kind: 'missing', severity: 'critical' }];
+      return {
+        endpoint: endpoint,
+        status: 'fail',
+        issues: issues,
+        signature: 'wg-fields:' + endpoint + ':' + fnv1a(endpoint + '|data.<account>:missing'),
+      };
+    }
     return { endpoint: endpoint, status: 'skip', issues: [], signature: null };
   }
   const issues = [];
@@ -495,7 +532,9 @@ function checkWgPayload(endpoint, payload, accountId) {
         issues.push({ path: path, kind: 'semantic', severity: 'critical' });
     }
   }
-  const pair = (winsPath, battlesPath) => {
+  // AO08: семантика необязательных полей (hits/survived) — warn, не fail:
+  // критичность следует за схемой поля, а не за фактом невозможности.
+  const pair = (winsPath, battlesPath, severity) => {
     if (
       samples.some((sm) => {
         const w = strictCount(getPath(sm, winsPath));
@@ -504,14 +543,14 @@ function checkWgPayload(endpoint, payload, accountId) {
       }) &&
       !issues.some((i) => i.path === winsPath)
     )
-      issues.push({ path: winsPath, kind: 'semantic', severity: 'critical' });
+      issues.push({ path: winsPath, kind: 'semantic', severity: severity });
   };
-  pair('statistics.all.wins', 'statistics.all.battles');
-  pair('all.wins', 'all.battles');
-  pair('statistics.all.hits', 'statistics.all.shots');
-  pair('all.hits', 'all.shots');
-  pair('statistics.all.survived_battles', 'statistics.all.battles');
-  pair('all.survived_battles', 'all.battles');
+  pair('statistics.all.wins', 'statistics.all.battles', 'critical');
+  pair('all.wins', 'all.battles', 'critical');
+  pair('statistics.all.hits', 'statistics.all.shots', 'optional');
+  pair('all.hits', 'all.shots', 'optional');
+  pair('statistics.all.survived_battles', 'statistics.all.battles', 'optional');
+  pair('all.survived_battles', 'all.battles', 'optional');
   issues.sort((a, b) => (a.path < b.path ? -1 : 1));
   const status = issues.some((i) => i.severity === 'critical')
     ? 'fail'
@@ -585,6 +624,7 @@ const ANALYTICS_EVENTS = [
   'download_clicked',
 ];
 const ANALYTICS_QUEUE_MAX = 200;
+const ANALYTICS_TTL_MS = 30 * 24 * 60 * 60 * 1000; // Y04: очередь аналитики живёт 30 дней, как outbox отчётов
 const ANALYTICS_BATCH_MAX = 50;
 const ANALYTICS_DEFAULT_HOST = 'https://eu.i.posthog.com';
 // ПТЕЛ230: белый список свойств и форматов. Свободный текст (label,
@@ -612,25 +652,42 @@ function sanitizeAnalyticsProps(props) {
   return out;
 }
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+// AO45: версия целиком по формату, суффикс-injection не проходит.
+function cleanAppVersion(v) {
+  return typeof v === 'string' && /^\d+\.\d+\.\d+(?:[-.][0-9A-Za-z]+)?$/.test(v) ? v : '';
+}
+// AO48: битый/бросающий now() не роняет track.
+function safeNowMs(nowFn) {
+  try {
+    const v = nowFn ? nowFn() : Date.now();
+    return typeof v === 'number' && Number.isFinite(v) ? v : Date.now();
+  } catch (_e) {
+    return Date.now();
+  }
+}
 function anonymousId(v) {
   return typeof v === 'string' && UUID_RE.test(v) ? v : 'anonymous';
 }
 // Очередь из storage пересобирается той же валидацией, что track:
 // отравленная запись (чужое событие/ник в distinct_id/properties)
 // не уходит наружу.
-function sanitizeQueuedEvent(raw, appVersion) {
+function sanitizeQueuedEvent(raw, appVersion, nowMs) {
   if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return null;
   if (!ANALYTICS_EVENTS.includes(raw.event)) return null;
   const ts = typeof raw.timestamp === 'string' ? Date.parse(raw.timestamp) : NaN;
   if (!Number.isFinite(ts)) return null;
+  // Y04: протухшее событие из очереди не отправляется после повторного
+  // включения согласия спустя месяцы.
+  const now = typeof nowMs === 'number' && Number.isFinite(nowMs) ? nowMs : Date.now();
+  if (ts < now - ANALYTICS_TTL_MS) return null;
+  if (ts > now + 5 * 60 * 1000) return null; // AO46: событие из будущего
   return {
     event: raw.event,
     distinct_id: anonymousId(raw.distinct_id),
     timestamp: new Date(ts).toISOString(),
     properties: Object.assign(sanitizeAnalyticsProps(raw.properties), {
       $lib: 'blitz-stats',
-      app_version:
-        typeof appVersion === 'string' && /^\d+\.\d+\.\d+/.test(appVersion) ? appVersion : '',
+      app_version: cleanAppVersion(appVersion),
     }),
   };
 }
@@ -639,41 +696,52 @@ function sanitizeQueuedEvent(raw, appVersion) {
 //        storage:{load,save}, now} — send(url, bodyObj) -> Promise<bool>.
 // storage хранит очередь офлайн (main пишет в userData); без storage —
 // очередь только в памяти.
+// Y03: поколение согласия общее для всех клиентов процесса. main создаёт
+// новый клиент на каждое событие, поэтому clear() одного экземпляра обязан
+// останавливать in-flight flush другого — иначе отзыв согласия не работает.
+let analyticsConsentGen = 0;
+// AO47: flush сериализуется на весь процесс (main создаёт новый клиент
+// и новый storage-объект на каждое событие, файл очереди один) и очередь
+// перечитывается: одна офлайн-пачка не уходит дважды из двух экземпляров.
+let analyticsFlushChain = Promise.resolve();
 function createAnalyticsClient(opts) {
   const o = opts || {};
+  const consentGen = analyticsConsentGen;
+  let revoked = false;
   const host = String(o.host || ANALYTICS_DEFAULT_HOST).replace(/\/+$/, '');
   let queue = [];
   try {
     const saved = o.storage && o.storage.load ? o.storage.load() : null;
     if (Array.isArray(saved))
       queue = saved
-        .map((raw) => sanitizeQueuedEvent(raw, o.appVersion))
+        .map((raw) => sanitizeQueuedEvent(raw, o.appVersion, safeNowMs(o.now)))
         .filter(Boolean)
         .slice(-ANALYTICS_QUEUE_MAX);
-  } catch (e) {
+  } catch (_e) {
     queue = [];
   }
   const persist = () => {
     try {
       if (o.storage && o.storage.save) o.storage.save(queue);
-    } catch (e) {
+    } catch (_e) {
       /* очередь в памяти важнее падения */
     }
   };
-  const active = () => o.enabled === true && !!String(o.projectKey || '').trim();
+  const active = () =>
+    !revoked &&
+    consentGen === analyticsConsentGen &&
+    o.enabled === true &&
+    !!String(o.projectKey || '').trim();
   function track(event, props) {
     if (!active()) return false;
     if (!ANALYTICS_EVENTS.includes(event)) return false;
     queue.push({
       event: event,
       distinct_id: anonymousId(o.distinctId),
-      timestamp: new Date(o.now ? o.now() : Date.now()).toISOString(),
+      timestamp: new Date(safeNowMs(o.now)).toISOString(),
       properties: Object.assign(sanitizeAnalyticsProps(props), {
         $lib: 'blitz-stats',
-        app_version:
-          typeof o.appVersion === 'string' && /^\d+\.\d+\.\d+/.test(o.appVersion)
-            ? o.appVersion
-            : '',
+        app_version: cleanAppVersion(o.appVersion),
       }),
     });
     if (queue.length > ANALYTICS_QUEUE_MAX) queue = queue.slice(-ANALYTICS_QUEUE_MAX);
@@ -681,38 +749,68 @@ function createAnalyticsClient(opts) {
     return true;
   }
   let flushInFlight = null;
+  async function doFlush() {
+    // Y03: согласие перепроверяется непосредственно перед отправкой,
+    // а не только в момент вызова flush(): отзыв в том же тике
+    // останавливает пакет до сетевого вызова.
+    await Promise.resolve();
+    if (!active()) {
+      queue = [];
+      persist();
+      return { sent: 0, queued: 0 };
+    }
+    // AO47: очередь могла уже отправить другой клиент с тем же storage.
+    if (o.storage?.load) {
+      try {
+        const saved = o.storage.load();
+        if (Array.isArray(saved))
+          queue = saved
+            .map((raw) => sanitizeQueuedEvent(raw, o.appVersion, safeNowMs(o.now)))
+            .filter(Boolean)
+            .slice(-ANALYTICS_QUEUE_MAX);
+      } catch (_e) {
+        /* память важнее */
+      }
+    }
+    if (!queue.length || typeof o.send !== 'function') {
+      return { sent: 0, queued: queue.length };
+    }
+    let sent = 0;
+    while (queue.length) {
+      if (!active()) {
+        queue = [];
+        persist();
+        break;
+      }
+      const batch = queue.slice(0, ANALYTICS_BATCH_MAX);
+      let ok = false;
+      try {
+        ok = await o.send(host + '/batch/', {
+          api_key: String(o.projectKey).trim(),
+          batch: batch,
+        });
+      } catch (_e) {
+        ok = false;
+      }
+      if (!ok) break; // офлайн: очередь ждёт следующего сброса
+      queue = queue.slice(batch.length);
+      sent += batch.length;
+      persist();
+    }
+    return { sent: sent, queued: queue.length };
+  }
   function flush() {
     // Мьютекс: параллельный flush ждёт тот же прогон, одна пачка не
     // уходит дважды.
     if (flushInFlight) return flushInFlight;
-    flushInFlight = (async () => {
-      try {
-        if (!active() || !queue.length || typeof o.send !== 'function') {
-          return { sent: 0, queued: queue.length };
-        }
-        let sent = 0;
-        while (queue.length) {
-          const batch = queue.slice(0, ANALYTICS_BATCH_MAX);
-          let ok = false;
-          try {
-            ok = await o.send(host + '/batch/', {
-              api_key: String(o.projectKey).trim(),
-              batch: batch,
-            });
-          } catch (e) {
-            ok = false;
-          }
-          if (!ok) break; // офлайн: очередь ждёт следующего сброса
-          queue = queue.slice(batch.length);
-          sent += batch.length;
-          persist();
-        }
-        return { sent: sent, queued: queue.length };
-      } finally {
-        flushInFlight = null;
-      }
-    })();
-    return flushInFlight;
+    const run = analyticsFlushChain.then(doFlush, doFlush);
+    analyticsFlushChain = run.catch(() => {});
+    flushInFlight = run;
+    const clearFlight = () => {
+      if (flushInFlight === run) flushInFlight = null;
+    };
+    run.then(clearFlight, clearFlight);
+    return run;
   }
   return {
     track: track,
@@ -720,13 +818,16 @@ function createAnalyticsClient(opts) {
     active: active,
     queued: () => queue.length,
     clear: () => {
+      revoked = true;
+      analyticsConsentGen += 1; // останавливает flush всех прежних клиентов
       queue = [];
       persist();
     },
   };
 }
 
-Object.freeze(BAND_FIELDS);
+// AO11: BAND_FIELDS нельзя переписать снаружи (proxy-ignore, не freeze:
+// freeze бросал бы в strict-mode у вызывающего).
 Object.freeze(SHELL_NORM_DEG);
 Object.freeze(ANALYTICS_EVENTS);
 module.exports = {
@@ -745,6 +846,7 @@ module.exports = {
   wgFieldCheckSummary,
   ANALYTICS_EVENTS,
   ANALYTICS_QUEUE_MAX,
+  ANALYTICS_TTL_MS,
   ANALYTICS_DEFAULT_HOST,
   sanitizeAnalyticsProps,
   createAnalyticsClient,

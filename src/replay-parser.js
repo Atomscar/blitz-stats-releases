@@ -76,6 +76,22 @@
     26: 'Огненные игры',
   };
   var TEAM_NAMES = { 1: 'Команда 1', 2: 'Команда 2' };
+  // Справочники неизменяемы: потребитель не должен отравлять парсер
+  // глобально (экспортируются копии, см. return внизу).
+  Object.freeze(MAPS);
+  Object.freeze(ROOM_TYPES);
+  Object.freeze(TEAM_NAMES);
+
+  // Санитизация строк из реплея (ник/клан/имя файла): управляющие и
+  // bidi-символы вырезаются (log/UI injection), обрезка — по кодовым
+  // точкам, чтобы не разрезать суррогатную пару.
+  function cleanStr(s, max) {
+    if (typeof s !== 'string') return null;
+    var t = s.replace(/[\p{Cc}\u200e\u200f\u202a-\u202e\u2066-\u2069\ufeff]/gu, '').trim();
+    if (!t) return null;
+    var cps = Array.from(t);
+    return cps.length > max ? cps.slice(0, max).join('') : t;
+  }
 
   function mapName(mapId, metaMapName) {
     if (mapId != null && MAPS[mapId]) return MAPS[mapId];
@@ -83,17 +99,20 @@
     return mapId != null ? 'Карта #' + mapId : null;
   }
   function prettifyName(s) {
-    if (typeof s !== 'string' || !s.trim()) return null;
-    return s.replace(/_/g, ' ').trim() || null;
+    // AU17: bidi/control вырезаются и здесь, не только в cleanStr-пути.
+    var clean = cleanStr(s, 128);
+    if (!clean) return null;
+    return clean.replace(/_/g, ' ').trim() || null;
   }
   // playerVehicleName вида "A140_ASTRON_REX_105" -> "ASTRON REX 105".
   function prettifyVehicleName(s) {
-    if (typeof s !== 'string' || !s.trim()) return null;
-    var t = s
+    var clean = cleanStr(s, 128);
+    if (!clean) return null;
+    var t = clean
       .replace(/^[A-Za-z]+\d+_/, '')
       .replace(/_/g, ' ')
       .trim();
-    return t || s;
+    return t || null;
   }
 
   // ---------- CRC32 (нужен для проверки ZIP) ----------
@@ -134,9 +153,16 @@
     if (typeof require === 'function' && typeof Buffer !== 'undefined') {
       var zlib = require('zlib');
       try {
-        return new Uint8Array(
-          zlib.inflateRawSync(Buffer.from(data), { maxOutputLength: limit + 1 }),
-        );
+        var inflated = zlib.inflateRawSync(Buffer.from(data), {
+          maxOutputLength: limit + 1,
+          info: true,
+        });
+        // AU14: мусор после конца deflate-потока внутри compSize —
+        // подмена, а не валидный файл: потреблено должно быть всё.
+        if (inflated.engine && inflated.engine.bytesWritten !== data.length) {
+          throw new Error('bad-zip: лишние байты после deflate-потока');
+        }
+        return new Uint8Array(inflated.buffer);
       } catch (e) {
         if (
           e &&
@@ -162,7 +188,7 @@
         if (totalLen > limit) {
           try {
             await reader.cancel();
-          } catch (e) {
+          } catch (_e) {
             /* cap уже сработал */
           }
           throw new Error(
@@ -189,26 +215,50 @@
   var ZIP_MAX_TOTAL_BYTES = 256 * 1024 * 1024;
 
   // Возвращает Map: имя файла -> Uint8Array (сжатые данные распаковываются).
-  async function readZip(buf) {
+  // opts.only (массив/Set имён): распаковывать и CRC-проверять только эти
+  // записи; остальные лишь валидируются по заголовкам. Ненужный
+  // data.wotreplay на 100 МБ не должен стоить секунду CPU и RAM, а битый
+  // deflate в посторонней записи — убивать импорт battle_results.dat.
+  async function readZip(buf, opts) {
+    // AU15: only строкой — одно имя, а не Set её символов.
+    var only =
+      opts && opts.only != null
+        ? new Set(typeof opts.only === 'string' ? [opts.only] : opts.only)
+        : null;
     var d = buf instanceof Uint8Array ? buf : new Uint8Array(buf);
     if (d.length < 22 || d[0] !== 0x50 || d[1] !== 0x4b) {
       throw new Error('not-a-replay: файл не является ZIP-архивом (.wotbreplay — это ZIP)');
     }
     // Ищем End Of Central Directory (сигнатура 0x06054b50), сканируя с конца.
+    // Кандидат валиден, только если комментарий ровно доводит до EOF
+    // (мусор после EOCD — отказ) и cdOffset+cdSize ровно упирается в сам
+    // EOCD (сигнатура внутри комментария и врущий cdSize не побеждают).
     var eocd = -1;
+    var sawCandidate = false;
     for (var i = d.length - 22; i >= 0 && i >= d.length - 22 - 65557; i--) {
       if (d[i] === 0x50 && d[i + 1] === 0x4b && d[i + 2] === 0x05 && d[i + 3] === 0x06) {
+        if (i + 22 + u16le(d, i + 20) !== d.length) continue; // не конец файла
+        sawCandidate = true;
+        if (u16le(d, i + 4) !== 0 || u16le(d, i + 6) !== 0) continue; // multi-disk
+        if (u16le(d, i + 8) !== u16le(d, i + 10)) continue;
+        if (u32le(d, i + 16) + u32le(d, i + 12) !== i) continue; // CD не сходится
         eocd = i;
         break;
       }
     }
-    if (eocd < 0) throw new Error('bad-zip: не найден End Of Central Directory');
+    if (eocd < 0)
+      throw new Error(
+        sawCandidate
+          ? 'bad-zip: EOCD не сходится с central directory (cdSize/cdOffset врут)'
+          : 'bad-zip: не найден End Of Central Directory в конце файла (мусор после EOCD?)',
+      );
     var total = u16le(d, eocd + 10);
     var cdOffset = u32le(d, eocd + 16);
     if (total > ZIP_MAX_ENTRIES)
       throw new Error('bad-zip: слишком много файлов в архиве (' + total + ')');
     if (cdOffset > d.length) throw new Error('bad-zip: central directory вне файла');
     var files = new Map();
+    var seenNames = new Set();
     var totalBytes = 0;
     var p = cdOffset;
     for (var n = 0; n < total; n++) {
@@ -225,9 +275,14 @@
       if (p + 46 + nameLen + extraLen + commentLen > d.length)
         throw new Error('bad-zip: повреждена central directory');
       var name = decodeUtf8(d.subarray(p + 46, p + 46 + nameLen));
+      // Зашифрованная запись (флаг 0x0001) с открытым текстом — подмена:
+      // настоящий шифрованный реплей мы читать не умеем, такой — тем более.
+      if (u16le(d, p + 8) & 0x0001)
+        throw new Error('bad-zip: зашифрованная запись не поддерживается: ' + name);
       // Дубли имён не «побеждают молча»: второй battle_results.dat —
       // подмена результата боя, такой архив отклоняется целиком.
-      if (files.has(name)) throw new Error('bad-zip: дублирующийся файл в архиве: ' + name);
+      if (seenNames.has(name)) throw new Error('bad-zip: дублирующийся файл в архиве: ' + name);
+      seenNames.add(name);
       if (uncompSize > ZIP_MAX_ENTRY_BYTES || compSize > ZIP_MAX_ENTRY_BYTES)
         throw new Error('bad-zip: файл слишком большой: ' + name);
       totalBytes += uncompSize;
@@ -245,6 +300,8 @@
       var lhMethod = u16le(d, localOff + 8);
       if (lhMethod !== method) throw new Error('bad-zip: local/central метод не совпал: ' + name);
       var lhFlags = u16le(d, localOff + 6);
+      if (lhFlags & 0x0001)
+        throw new Error('bad-zip: зашифрованная запись не поддерживается: ' + name);
       if (!(lhFlags & 0x08)) {
         if (
           u32le(d, localOff + 14) !== crc ||
@@ -256,6 +313,14 @@
       var dataStart = localOff + 30 + lhNameLen + lhExtraLen;
       if (dataStart + compSize > d.length)
         throw new Error('bad-zip: данные файла вне архива: ' + name);
+      if (dataStart + compSize > cdOffset)
+        throw new Error('bad-zip: данные файла перекрывают central directory: ' + name);
+      // Посторонние записи не распаковываем: заголовки уже проверены,
+      // а inflate+CRC ненужного data.wotreplay — чистая трата и риск.
+      if (only && !only.has(name)) {
+        p += 46 + nameLen + extraLen + commentLen;
+        continue;
+      }
       var raw = d.subarray(dataStart, dataStart + compSize);
       var data;
       if (method === 0) data = raw.slice();
@@ -269,6 +334,7 @@
       files.set(name, data);
       p += 46 + nameLen + extraLen + commentLen;
     }
+    if (p !== eocd) throw new Error('bad-zip: central directory не заканчивается у EOCD');
     return files;
   }
 
@@ -284,20 +350,37 @@
     var pos = 0;
     var stack = [];
     var memo = {};
+    var memoCount = 0;
+    function memoSet(k, v) {
+      if (!(k in memo)) {
+        memoCount++;
+        if (memoCount > 100000) throw new Error('bad-pickle: memo слишком большое');
+      }
+      memo[k] = v;
+    }
     var marks = []; // стек MARK: вложенные кортежи (1,(2,3))
     var frameEnd = null;
-    function tupleDepth(v) {
+    // Глубина кортежа с мемоизацией по идентичности: разделяемые через
+    // BINGET под-кортежи (x=(x,x), x=(x,x)…) без visited-set дают
+    // экспоненциальный обход 2^глубина на файле в ~170 байт.
+    var depthCache = new WeakMap();
+    function tupleDepth(v, visiting) {
       if (!Array.isArray(v)) return 0;
-      var work = [[v, 1]];
-      var max = 0;
-      while (work.length) {
-        var cur = work.pop();
-        if (cur[1] > max) max = cur[1];
-        if (max > 50) return max;
-        for (var i = 0; i < cur[0].length; i++) {
-          if (Array.isArray(cur[0][i])) work.push([cur[0][i], cur[1] + 1]);
+      var cached = depthCache.get(v);
+      if (cached != null) return cached;
+      visiting = visiting || new Set();
+      if (visiting.has(v)) return 51; // цикл — глубже капа
+      visiting.add(v);
+      var max = 1;
+      for (var i = 0; i < v.length; i++) {
+        if (Array.isArray(v[i])) {
+          var sub = tupleDepth(v[i], visiting) + 1;
+          if (sub > max) max = sub;
+          if (max > 50) break;
         }
       }
+      visiting.delete(v);
+      depthCache.set(v, max);
       return max;
     }
     function pushTuple(v) {
@@ -348,12 +431,17 @@
       return Number(v);
     }
 
+    var opCount = 0;
     for (;;) {
       if (stack.length > 10000) throw new Error('bad-pickle: стек слишком глубокий');
       if (pos >= d.length) throw new Error('bad-pickle: нет STOP в battle_results.dat');
       var op = u8();
+      opCount++;
+      if (opCount > 1000000) throw new Error('bad-pickle: слишком много опкодов');
       switch (op) {
         case 0x80: {
+          // PROTO валиден только первым опкодом потока.
+          if (opCount !== 1) throw new Error('bad-pickle: PROTO не в начале потока');
           var proto = u8();
           if (proto > 5) throw new Error('bad-pickle: protocol ' + proto);
           break;
@@ -404,7 +492,12 @@
             if (si.length > 20) throw new Error('bad-pickle: INT слишком длинный');
           }
           if (!/^-?\d+$/.test(si)) throw new Error('bad-pickle: INT не число');
-          stack.push(parseInt(si, 10));
+          // AU12: за пределами safe integer — точный BigInt, не
+          // округлённый double (1e20 вместо исходного числа).
+          var intVal = BigInt(si);
+          stack.push(
+            intVal >= -9007199254740991n && intVal <= 9007199254740991n ? Number(intVal) : intVal,
+          );
           break;
         }
         case 0x54: {
@@ -456,11 +549,13 @@
           stack.push([]);
           break; // EMPTY_TUPLE
         case 0x94: {
-          // MEMOIZE: запомнить вершину стека под следующим номером
+          // MEMOIZE: запомнить вершину стека под следующим СВОБОДНЫМ
+          // номером (AU11: явный LONG_BINPUT мог занять memoCount —
+          // перезапись чужой записи ломает последующие BINGET).
           if (!stack.length) throw new Error('bad-pickle: MEMOIZE на пустом стеке');
-          var idx = 0;
-          for (var k in memo) idx++;
-          memo[idx] = stack[stack.length - 1];
+          var memoIdx = memoCount;
+          while (memoIdx in memo) memoIdx++;
+          memoSet(memoIdx, stack[stack.length - 1]);
           break;
         }
         case 0x95: {
@@ -483,6 +578,7 @@
           stack.push(true);
           break; // NEWTRUE
         case 0x28:
+          if (marks.length >= 1024) throw new Error('bad-pickle: слишком много MARK');
           marks.push(stack.length);
           break; // MARK
         case 0x85: {
@@ -518,13 +614,13 @@
         }
         case 0x71: {
           if (!stack.length) throw new Error('bad-pickle: BINPUT на пустом стеке');
-          memo[u8()] = stack[stack.length - 1];
+          memoSet(u8(), stack[stack.length - 1]);
           break;
         } // BINPUT
         case 0x72: {
           if (!stack.length) throw new Error('bad-pickle: LONG_BINPUT на пустом стеке');
           var lb = u32leB();
-          memo[lb] = stack[stack.length - 1];
+          memoSet(lb, stack[stack.length - 1]);
           break;
         } // LONG_BINPUT (4 байта LE)
         case 0x68: {
@@ -573,39 +669,31 @@
     }
     throw new Error('bad-protobuf: слишком длинный varint');
   }
-  function skipField(d, pos, wire) {
-    if (wire === 0) return readVarint(d, pos).pos;
-    if (wire === 1) {
-      if (pos + 8 > d.length) throw new Error('bad-protobuf: обрезан fixed64');
-      return pos + 8;
-    }
-    if (wire === 5) {
-      if (pos + 4 > d.length) throw new Error('bad-protobuf: обрезан fixed32');
-      return pos + 4;
-    }
-    if (wire === 2) {
-      var r = readVarint(d, pos);
-      if (r.value > BigInt(d.length - r.pos)) throw new Error('bad-protobuf: обрезан LEN');
-      return r.pos + Number(r.value);
-    }
-    throw new Error('bad-protobuf: неизвестный wire type ' + wire);
-  }
   // Декодирует сообщение в плоский объект {tag: [значения]}.
   // varint -> BigInt, LEN -> Uint8Array, fixed32 -> Uint8Array(4), fixed64 -> Uint8Array(8).
-  function decodeMessage(d) {
+  function decodeMessage(d, maxFields) {
     // Wire-тип не совпал со схемой (вместо LEN пришёл varint и т.п.) —
     // не падаем сырой ошибкой, а честно считаем сообщение пустым.
     if (!(d instanceof Uint8Array)) return {};
     var out = {};
     var pos = 0;
+    var fieldCount = 0;
+    // AU13: кап полей по уровню сообщения. Верхний BattleResults —
+    // до 64 игроков + 64 результатов + скаляры; подсообщение игрока/
+    // результата — десятки полей. 60 000 неизвестных varint в каждом
+    // из 32 игроков — флуд на секунду CPU, а не бой.
+    var cap = typeof maxFields === 'number' && maxFields > 0 ? maxFields : 4096;
     while (pos < d.length) {
+      if (++fieldCount > cap) throw new Error('bad-protobuf: слишком много полей в сообщении');
       var kr = readVarint(d, pos);
       pos = kr.pos;
-      var key = Number(kr.value);
-      var field = key >> 3,
-        wire = key & 7;
-      if (field <= 0 || field > 536870911)
-        throw new Error('bad-protobuf: недопустимый номер поля ' + field);
+      // Тег разбираем на BigInt: Number+>>3 — это ToInt32, тег 2^32+66
+      // алиасился в поле 8 (author), а валидное поле 2^28 отклонялось.
+      var wire = Number(kr.value & 7n);
+      var fieldBig = kr.value >> 3n;
+      if (fieldBig <= 0n || fieldBig > 536870911n)
+        throw new Error('bad-protobuf: недопустимый номер поля ' + String(fieldBig));
+      var field = Number(fieldBig);
       var val;
       if (wire === 0) {
         var vr = readVarint(d, pos);
@@ -653,9 +741,6 @@
   function asCount(v) {
     return asIntRange(v, 0, 100000000);
   }
-  function asNum(v) {
-    return asIntRange(v, -100000000, 100000000);
-  }
   function asId(v) {
     // account_id точнее 2^53 не округляем молча (коллизия join):
     // безопасный диапазон — числом, дальше — точной строкой.
@@ -665,8 +750,7 @@
   }
   function asStr(v) {
     if (!(v instanceof Uint8Array)) return null;
-    var s = decodeUtf8(v).trim();
-    return s ? s.slice(0, 128) : null;
+    return cleanStr(decodeUtf8(v), 128);
   }
   function asF32(v) {
     if (!(v instanceof Uint8Array) || v.length < 4) return null;
@@ -679,39 +763,83 @@
     return Number(BigInt.asIntN(32, n));
   }
 
+  // Реалистичные капы одного боя: урон 1e8 / HP 100000 — не факт боя,
+  // а мусор/подмена; такое значение становится null + аномалия.
+  var CAP_DAMAGE = 100000;
+  var CAP_CREDITS = 10000000;
+  var CAP_XP = 1000000;
+  var CAP_SHOTS = 10000;
+  var CAP_HP = 10000;
+  var MAX_PLAYERS = 64;
+
   function decodeBattleResults(pb) {
+    var anomalies = [];
+    var capped = (v, cap, label) => {
+      var n = asIntRange(v, 0, cap);
+      if (n == null && v != null) {
+        var raw = asSigned(v);
+        if (raw != null && raw > BigInt(cap)) anomalies.push('counter-over-cap:' + label);
+      }
+      return n;
+    };
     var m = decodeMessage(pb);
     var br = {
       modeMapId: asIntRange(first(m, 1), 0, 4294967295),
       timestampSecs: asIntRange(first(m, 2), 0, 4102444800),
       winnerTeam: asIntRange(first(m, 3), 0, 2),
       roomType: asIntRange(first(m, 9), 0, 1000),
-      freeXp: asCount(first(m, 137)),
+      freeXp: capped(first(m, 137), CAP_XP, 'freeXp'),
       author: null,
       players: [],
       playerResults: [],
+      anomalies: anomalies,
     };
     var am = first(m, 8);
     if (am instanceof Uint8Array) {
-      var a = decodeMessage(am);
-      var hp = asI32(first(a, 1));
-      br.author = {
-        hitpointsLeft: hp != null && hp >= 0 && hp <= 100000 ? hp : null,
-        totalCredits: asCount(first(a, 2)),
-        totalXp: asCount(first(a, 3)),
-        nShots: asCount(first(a, 4)),
-        nHits: asCount(first(a, 5)),
-        nSplashes: asCount(first(a, 6)),
-        nPenetrations: asCount(first(a, 7)),
-        damageDealt: asCount(first(a, 8)),
-        accountId: asId(first(a, 101)),
-        team: asIntRange(first(a, 102), 1, 2),
-      };
+      var a;
+      try {
+        a = decodeMessage(am, 1024);
+      } catch (_e) {
+        anomalies.push('author-unreadable');
+        a = null;
+      }
+      if (a) {
+        var hp = asI32(first(a, 1));
+        if (hp != null && hp > CAP_HP) anomalies.push('counter-over-cap:hitpointsLeft');
+        br.author = {
+          hitpointsLeft: hp != null && hp >= 0 && hp <= CAP_HP ? hp : null,
+          totalCredits: capped(first(a, 2), CAP_CREDITS, 'credits'),
+          totalXp: capped(first(a, 3), CAP_XP, 'xp'),
+          nShots: capped(first(a, 4), CAP_SHOTS, 'shots'),
+          nHits: capped(first(a, 5), CAP_SHOTS, 'hits'),
+          nSplashes: capped(first(a, 6), CAP_SHOTS, 'splashes'),
+          nPenetrations: capped(first(a, 7), CAP_SHOTS, 'penetrations'),
+          damageDealt: capped(first(a, 8), CAP_DAMAGE, 'damage'),
+          accountId: asId(first(a, 101)),
+          team: asIntRange(first(a, 102), 1, 2),
+        };
+      }
     }
-    (m[201] || []).forEach((raw) => {
-      var p = decodeMessage(raw);
-      var infoRaw = first(p, 2);
-      var info = infoRaw instanceof Uint8Array ? decodeMessage(infoRaw) : {};
+    var rawPlayers = (m[201] || []).filter((raw) => {
+      // Неверный wire-type (varint вместо LEN) — не игрок-призрак.
+      if (raw instanceof Uint8Array) return true;
+      anomalies.push('player-wrong-wire-type');
+      return false;
+    });
+    if (rawPlayers.length > MAX_PLAYERS) anomalies.push('players-truncated');
+    rawPlayers.slice(0, MAX_PLAYERS).forEach((raw) => {
+      var p;
+      var info = {};
+      try {
+        p = decodeMessage(raw, 1024);
+        var infoRaw = first(p, 2);
+        if (infoRaw instanceof Uint8Array) info = decodeMessage(infoRaw, 1024);
+      } catch (_e) {
+        // AU13: флуд/мусор в одном игроке не роняет весь бой и не
+        // стоит секунду CPU — игрок пропускается с аномалией.
+        anomalies.push('player-unreadable');
+        return;
+      }
       var accountId = asId(first(p, 1));
       br.players.push({
         accountId: accountId,
@@ -722,33 +850,50 @@
         rank: asIntRange(first(info, 9), 0, 100),
       });
     });
-    (m[301] || []).forEach((raw) => {
-      var pr = decodeMessage(raw);
-      var infoRaw = first(pr, 2);
-      var info = infoRaw instanceof Uint8Array ? decodeMessage(infoRaw) : {};
-      var mm = asF32(first(info, 107));
+    var rawResults = (m[301] || []).filter((raw) => {
+      if (raw instanceof Uint8Array) return true;
+      anomalies.push('result-wrong-wire-type');
+      return false;
+    });
+    if (rawResults.length > MAX_PLAYERS) anomalies.push('results-truncated');
+    rawResults.slice(0, MAX_PLAYERS).forEach((raw) => {
+      var pr;
+      var info = {};
+      try {
+        pr = decodeMessage(raw, 1024);
+        var infoRaw = first(pr, 2);
+        if (infoRaw instanceof Uint8Array) info = decodeMessage(infoRaw, 1024);
+      } catch (_e) {
+        anomalies.push('result-unreadable');
+        return;
+      }
+      var mmRaw = asF32(first(info, 107));
+      // mmRating вне правдоподобного диапазона (рейтинг 3000+mm*10
+      // уходил в -7000) — неизвестно, а не отрицательный рейтинг.
+      var mm = mmRaw != null && mmRaw >= -300 && mmRaw <= 1000 ? mmRaw : null;
+      if (mmRaw != null && mm == null) anomalies.push('mm-rating-out-of-range');
       br.playerResults.push({
         resultId: asCount(first(pr, 1)),
-        credits: asCount(first(info, 2)),
-        baseXp: asCount(first(info, 3)),
-        nShots: asCount(first(info, 4)),
-        nHitsDealt: asCount(first(info, 5)),
-        nPenetrationsDealt: asCount(first(info, 7)),
-        damageDealt: asCount(first(info, 8)),
-        damageAssisted1: asCount(first(info, 9)),
-        damageAssisted2: asCount(first(info, 10)),
-        nHitsReceived: asCount(first(info, 12)),
-        nNonPenReceived: asCount(first(info, 13)),
-        nPenReceived: asCount(first(info, 15)),
-        nEnemiesDamaged: asCount(first(info, 17)),
-        nEnemiesDestroyed: asCount(first(info, 18)),
+        credits: capped(first(info, 2), CAP_CREDITS, 'result-credits'),
+        baseXp: capped(first(info, 3), CAP_XP, 'result-xp'),
+        nShots: capped(first(info, 4), CAP_SHOTS, 'result-shots'),
+        nHitsDealt: capped(first(info, 5), CAP_SHOTS, 'result-hits'),
+        nPenetrationsDealt: capped(first(info, 7), CAP_SHOTS, 'result-penetrations'),
+        damageDealt: capped(first(info, 8), CAP_DAMAGE, 'result-damage'),
+        damageAssisted1: capped(first(info, 9), CAP_DAMAGE, 'assisted1'),
+        damageAssisted2: capped(first(info, 10), CAP_DAMAGE, 'assisted2'),
+        nHitsReceived: capped(first(info, 12), CAP_SHOTS, 'hits-received'),
+        nNonPenReceived: capped(first(info, 13), CAP_SHOTS, 'nonpen-received'),
+        nPenReceived: capped(first(info, 15), CAP_SHOTS, 'pen-received'),
+        nEnemiesDamaged: capped(first(info, 17), 1000, 'enemies-damaged'),
+        nEnemiesDestroyed: capped(first(info, 18), 1000, 'frags'),
         victoryPointsEarned: asCount(first(info, 32)),
         victoryPointsSeized: asCount(first(info, 33)),
         accountId: asId(first(info, 101)),
         tankId: asIntRange(first(info, 103), 1, 100000000),
         mmRating: mm,
         displayRating: mm == null ? null : Math.round(3000 + mm * 10),
-        damageBlocked: asCount(first(info, 117)),
+        damageBlocked: capped(first(info, 117), CAP_DAMAGE, 'blocked'),
       });
     });
     return br;
@@ -761,8 +906,7 @@
   }
   function sanitizeMeta(raw) {
     if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return null;
-    var str = (v, max) =>
-      typeof v === 'string' && v.trim() ? v.trim().slice(0, max || 128) : null;
+    var str = (v, max) => cleanStr(v, max || 128);
     var intIn = (v, min, max) =>
       typeof v === 'number' && Number.isInteger(v) && v >= min && v <= max ? v : null;
     var arena = raw.arenaUniqueId;
@@ -791,18 +935,28 @@
   // ---------- сборка записи ленты ----------
   function buildEntry(br, meta, fileName, arenaId) {
     if (!br.author) throw new Error('bad-results: в реплее нет данных автора боя');
-    var mapId = br.modeMapId != null ? br.modeMapId & 0xffff : meta ? meta.mapId : null;
+    var anomalies = (br.anomalies || []).slice();
+    // modeMapId: младшие 16 бит — карта, следующий байт — режим.
+    // map=0 — «карты нет», а не «Карта #0»: берём meta; мусор в
+    // старшем байте не должен перекрывать карту из meta.
+    var mapLow = br.modeMapId != null ? br.modeMapId & 0xffff : null;
+    if (br.modeMapId != null && br.modeMapId >>> 24 !== 0) anomalies.push('mode-map-high-byte');
+    var metaMapId = meta && meta.mapId ? meta.mapId : null;
+    var mapId = mapLow ? mapLow : metaMapId;
     var modeByte = br.modeMapId != null ? (br.modeMapId >> 16) & 0xff : 0;
     var mode =
       modeByte === 1 ? 'Превосходство' : modeByte === 0 ? 'Встречный бой' : 'Режим ' + modeByte;
-    // Победа/поражение — только при валидных командах 1/2.
-    // winnerTeam 0 (ничья) или мусор (99) — ничья, а не поражение.
-    var result = 'draw';
+    // Победа/поражение — только при валидных командах 1/2; явный
+    // winnerTeam=0 — ничья. Отсутствующий победитель/команда автора —
+    // unknown, а не выдуманная ничья в статистике сессии.
+    var result = 'unknown';
     if (
       (br.winnerTeam === 1 || br.winnerTeam === 2) &&
       (br.author.team === 1 || br.author.team === 2)
     ) {
       result = br.winnerTeam === br.author.team ? 'win' : 'loss';
+    } else if (br.winnerTeam === 0) {
+      result = 'draw';
     }
 
     // Соединяем игроков и их результаты ПО account_id (порядки массивов
@@ -818,9 +972,30 @@
       else byAccount.set(key, r);
     });
     dupResults.forEach((key) => {
+      // AU20: дубль результата — аномалия записи, а не молчаливая
+      // потеря join (игрок останется без цифр, и это видно).
+      anomalies.push('duplicate-player-result');
       byAccount.delete(key);
     });
-    var players = br.players.map((p) => {
+    // Дедуп игроков по accountId: дубль в своей команде удваивал
+    // teamScore, один аккаунт в обеих командах считался в обеих.
+    var seenPlayers = new Map();
+    var uniquePlayers = [];
+    br.players.forEach((p) => {
+      if (p.accountId == null) {
+        uniquePlayers.push(p);
+        return;
+      }
+      var key = String(p.accountId);
+      var prev = seenPlayers.get(key);
+      if (prev) {
+        anomalies.push(prev.team !== p.team ? 'player-on-both-teams' : 'duplicate-player');
+        return;
+      }
+      seenPlayers.set(key, p);
+      uniquePlayers.push(p);
+    });
+    var players = uniquePlayers.map((p) => {
       var r = p.accountId != null ? byAccount.get(String(p.accountId)) : null;
       return {
         accountId: p.accountId,
@@ -828,6 +1003,10 @@
         clanTag: p.clanTag || null,
         team: p.team,
         platoonId: p.platoonId != null ? p.platoonId : null,
+        // AU19: декодированные rank/очки победы не теряются на join.
+        rank: p.rank != null ? p.rank : null,
+        victoryPointsEarned: r ? r.victoryPointsEarned : null,
+        victoryPointsSeized: r ? r.victoryPointsSeized : null,
         tankId: r ? r.tankId : null,
         damage: r ? r.damageDealt : null,
         frags: r ? r.nEnemiesDestroyed : null,
@@ -857,17 +1036,81 @@
       hits: br.author.nHits,
     };
 
+    // Кросс-инварианты author <-> собственный playerResult и экономики:
+    // противоречие не прячется, а помечается аномалией записи.
+    if (
+      me &&
+      me.damage != null &&
+      br.author.damageDealt != null &&
+      me.damage !== br.author.damageDealt
+    )
+      anomalies.push('author-damage-mismatch');
+    // AU22: команда автора против команды его же player-записи —
+    // противоречие помечается, результат боя по author.team честен.
+    if (me && br.author.team != null && me.team != null && br.author.team !== me.team)
+      anomalies.push('author-team-mismatch');
+    if (
+      me &&
+      me.credits != null &&
+      br.author.totalCredits != null &&
+      br.author.totalCredits < me.credits
+    )
+      anomalies.push('credits-total-below-base');
+    if (me && me.xp != null && br.author.totalXp != null && br.author.totalXp < me.xp)
+      anomalies.push('xp-total-below-base');
+    if (br.freeXp != null && br.author.totalXp != null && br.freeXp > br.author.totalXp)
+      anomalies.push('free-xp-above-total-xp');
+    var penetrations = br.author.nPenetrations;
+    if (penetrations != null && br.author.nHits != null && penetrations > br.author.nHits) {
+      anomalies.push('penetrations-above-hits');
+      penetrations = null;
+    }
+    var authorTeam = br.author.team != null ? br.author.team : me ? me.team : null;
+    var enemyCount =
+      authorTeam != null
+        ? players.filter((p) => p.team != null && p.team !== authorTeam).length
+        : 0;
+    if (enemyCount > 0 && authorStats.frags != null && authorStats.frags > enemyCount)
+      anomalies.push('frags-above-enemy-count');
+    // Meta не побеждает pickle: id дедупа и личность — из результатов;
+    // расхождение meta помечается, а не подменяет бой.
+    if (
+      meta &&
+      meta.arenaUniqueId &&
+      arenaId != null &&
+      String(meta.arenaUniqueId) !== String(arenaId)
+    )
+      anomalies.push('meta-arena-id-mismatch');
+    if (meta && meta.playerName && me && meta.playerName !== me.nickname)
+      anomalies.push('meta-player-name-mismatch');
+    if (
+      meta &&
+      meta.tankId != null &&
+      authorStats.tankId != null &&
+      meta.tankId !== authorStats.tankId
+    )
+      anomalies.push('meta-tank-id-mismatch');
+    var entryId =
+      arenaId != null ? String(arenaId) : meta && meta.arenaUniqueId ? meta.arenaUniqueId : '';
+    var entryPlayerName = me ? me.nickname : meta ? meta.playerName : null;
+    var safeFileName = null;
+    if (typeof fileName === 'string' && fileName) {
+      var base = fileName.split(/[\\/]/).pop();
+      safeFileName = cleanStr(base, 255);
+    }
+
     // Время боя: доверяем только правдоподобному (Blitz с 2014 г.,
-    // не дальше суток в будущее); мусор/2100 год — не дата боя.
-    var saneTs = (secs) => {
-      var ms = Number(secs) * 1000;
-      return Number.isFinite(ms) && ms >= Date.UTC(2014, 0, 1) && ms <= Date.now() + 86400000
-        ? ms
-        : null;
+    // не дальше 5 минут в будущее — иначе бой из «завтра» ломает
+    // порядок сессии); meta battleStartTime бывает в мс — нормализуем.
+    var saneTs = (v) => {
+      var n = Number(v);
+      if (!Number.isFinite(n) || n <= 0) return null;
+      var ms = n > 1e11 ? n : n * 1000;
+      return ms >= Date.UTC(2014, 0, 1) && ms <= Date.now() + 300000 ? ms : null;
     };
-    return {
+    var entry = {
       // Id дедупа — arena id из pickle, даже без meta.json.
-      id: meta && meta.arenaUniqueId ? meta.arenaUniqueId : arenaId != null ? String(arenaId) : '',
+      id: entryId,
       ts: saneTs(br.timestampSecs) || saneTs(meta && meta.battleStartTime) || null,
       result: result,
       roomType: br.roomType != null ? ROOM_TYPES[br.roomType] || 'Тип ' + br.roomType : null,
@@ -876,7 +1119,7 @@
       mapId: mapId,
       map: mapName(mapId, meta ? meta.mapName : null),
       durationSecs: meta ? meta.battleDuration : null,
-      playerName: meta ? meta.playerName || (me ? me.nickname : '') : me ? me.nickname : null,
+      playerName: entryPlayerName,
       accountId: br.author.accountId,
       tankId: authorStats.tankId != null ? authorStats.tankId : meta ? meta.tankId : null,
       tankName: meta ? prettifyVehicleName(meta.playerVehicleName) : null,
@@ -890,7 +1133,11 @@
       freeXp: br.freeXp,
       shots: br.author.nShots,
       hits: br.author.nHits,
-      penetrations: br.author.nPenetrations,
+      // AU19: сплеши автора и очки победы из результата — в запись.
+      splashes: br.author.nSplashes,
+      victoryPointsEarned: me ? me.victoryPointsEarned : null,
+      victoryPointsSeized: me ? me.victoryPointsSeized : null,
+      penetrations: penetrations,
       blocked: me ? me.blocked : 0,
       assisted: me ? me.assisted : 0,
       // Точность только при известных выстрелах/попаданиях и
@@ -905,14 +1152,22 @@
       survived: br.author.hitpointsLeft != null ? br.author.hitpointsLeft > 0 : null,
       hitpointsLeft: br.author.hitpointsLeft,
       players: players,
-      teamScore: {
-        1: teamDamage(players, 1),
-        2: teamDamage(players, 2),
-      },
-      fileName: fileName || null,
+      // AU21: список игроков/результатов обрезан капом — командный
+      // урон неизвестен, частичная сумма не выдаётся за факт.
+      teamScore:
+        anomalies.indexOf('players-truncated') !== -1 ||
+        anomalies.indexOf('results-truncated') !== -1
+          ? { 1: null, 2: null }
+          : {
+              1: teamDamage(players, 1),
+              2: teamDamage(players, 2),
+            },
+      fileName: safeFileName,
       parsedAt: Date.now(),
       parser: 'blitz-replay-js/1.0',
     };
+    if (anomalies.length) entry.anomalies = anomalies;
+    return entry;
   }
 
   // ---------- главная точка входа ----------
@@ -923,19 +1178,32 @@
     else if (input && typeof input.arrayBuffer === 'function')
       buf = new Uint8Array(await input.arrayBuffer());
     else throw new Error('parseReplay: нужен ArrayBuffer, Uint8Array или File/Blob');
-    var files = await readZip(buf);
+    // Распаковываем только нужное: data.wotreplay без streamParser не
+    // трогаем вовсе (100 МБ inflate+CRC ради ничего), meta читаем
+    // отдельно — её битый deflate/JSON не убивает импорт боя, но и не
+    // молчит: предупреждение попадает в запись.
+    var warnings = [];
+    var files = await readZip(buf, { only: ['battle_results.dat'] });
     if (!files.has('battle_results.dat')) {
       throw new Error(
         'bad-replay: в архиве нет battle_results.dat — это не реплей Blitz или файл повреждён',
       );
     }
     var meta = null;
-    if (files.has('meta.json')) {
-      try {
-        meta = sanitizeMeta(JSON.parse(decodeUtf8(files.get('meta.json'))));
-      } catch (e) {
-        meta = null; /* meta необязательна: бой соберётся из результатов */
+    try {
+      var metaFiles = await readZip(buf, { only: ['meta.json'] });
+      if (metaFiles.has('meta.json')) {
+        // AU18: настоящая meta — килобайты; мегабайты не парсим молча.
+        if (metaFiles.get('meta.json').length > 1024 * 1024) {
+          warnings.push('meta-too-large');
+        } else {
+          meta = sanitizeMeta(JSON.parse(decodeUtf8(metaFiles.get('meta.json'))));
+          if (!meta) warnings.push('meta-invalid');
+        }
       }
+    } catch (_e) {
+      meta = null;
+      warnings.push('meta-unreadable');
     }
     var dat = files.get('battle_results.dat');
     var tuple = parsePickleTuple(dat);
@@ -958,19 +1226,46 @@
     var br = decodeBattleResults(pb);
     if (meta && !meta.arenaUniqueId) meta.arenaUniqueId = arenaId;
     var entry = buildEntry(br, meta, fileName, arenaId);
-    if (streamParser && files.has('data.wotreplay')) {
+    if (streamParser) {
       try {
-        entry.stream = streamParser(files.get('data.wotreplay'), entry.players, entry.playerName);
-      } catch (e) {
+        var streamFiles = await readZip(buf, { only: ['data.wotreplay'] });
+        if (streamFiles.has('data.wotreplay')) {
+          // AU16: парсер потока получает копии игроков (мутация не
+          // отравляет запись), а результат капается по размеру —
+          // мегабайтный/циклический stream в запись не попадает.
+          var streamResult = streamParser(
+            streamFiles.get('data.wotreplay'),
+            entry.players.map((p) => Object.assign({}, p)),
+            entry.playerName,
+          );
+          var streamJson = streamResult == null ? '' : JSON.stringify(streamResult);
+          if (streamJson && streamJson.length > 65536) {
+            entry.stream = null;
+            warnings.push('stream-too-large');
+          } else {
+            entry.stream = streamResult;
+          }
+        }
+      } catch (_e) {
+        // Сбой потока не роняет импорт, но и не молчит: без предупреждения
+        // исчезновение знаков классности из потока неотличимо от их отсутствия.
         entry.stream = null;
+        warnings.push('stream-parse-failed');
       }
     }
+    if (warnings.length) entry.warnings = warnings;
     return entry; // 2.2.9: таймлайн/тепловая карта из потока, сбой потока не роняет импорт
   }
 
   // Утилита для страницы: короткая подпись результата.
   function resultRu(r) {
-    return r === 'win' ? 'Победа' : r === 'loss' ? 'Поражение' : 'Ничья';
+    return r === 'win'
+      ? 'Победа'
+      : r === 'loss'
+        ? 'Поражение'
+        : r === 'draw'
+          ? 'Ничья'
+          : 'Неизвестно';
   }
 
   return {
@@ -979,8 +1274,9 @@
     decodeBattleResults: decodeBattleResults,
     readZip: readZip,
     resultRu: resultRu,
-    MAPS: MAPS,
-    ROOM_TYPES: ROOM_TYPES,
+    // Копии: мутация экспорта потребителем не отравляет парсер.
+    MAPS: Object.assign({}, MAPS),
+    ROOM_TYPES: Object.assign({}, ROOM_TYPES),
     prettifyVehicleName: prettifyVehicleName,
   };
 });

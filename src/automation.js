@@ -3,21 +3,17 @@
 // триаж инцидента, канареечный rollout, kill-switch флаги, безопасный
 // режим, честные тексты самовосстановления. Тесты: tools/automation.test.cjs.
 // Секреты сюда не попадают (scrub — diagnostics.js).
-
 const Diagnostics = require('./diagnostics.js');
-
 // ---------- 1. Сигнатура ошибки (кластеризация) ----------
 // Тип + нормализованное сообщение + верхний фрейм + версия + экран
 // (экран только из allowlist, никаких ников/путей в сигнатуре).
 const SIGNATURE_SCREENS = ['main', 'widget', 'popup', 'settings', 'diagnostics', 'unknown'];
-
 function normalizeScreen(screen) {
   const s = String(screen || 'unknown')
     .trim()
     .toLowerCase();
   return SIGNATURE_SCREENS.includes(s) ? s : 'unknown';
 }
-
 function errorSignature(err, opts) {
   const o = opts || {};
   const e = err || {};
@@ -26,10 +22,10 @@ function errorSignature(err, opts) {
   const frame = Diagnostics.topStackFrame(e.stack || '', o.liveSecrets);
   const version = String(o.version || '').slice(0, 32);
   const screen = normalizeScreen(o.screen);
-  const raw = [name, message, frame, version, screen].join('|');
+  // AM13: JSON-массив вместо join('|'): 'a|b'+'c' и 'a'+'b|c' не склеиваются.
+  const raw = JSON.stringify([name, message, frame, version, screen]);
   return Diagnostics.sha256Hex(raw).slice(0, 16);
 }
-
 // Сигнатура и класс уезжают суффиксом в существующее поле message:
 // схема приёмника строгая, а старый (уже задеплоенный) приёмник новый
 // суффикс просто хранит текстом — отчёты не теряются до деплоя нового.
@@ -40,7 +36,6 @@ function signatureSuffix(signature, incidentClass) {
   const cls = INCIDENT_CLASSES.includes(incidentClass) ? incidentClass : 'unknown';
   return ' [сигнатура: ' + sig + '; класс: ' + cls + ']';
 }
-
 // ---------- 2. Триаж: класс инцидента + причина + следующий шаг ----------
 // Порядок правил важен: целостность и краш раньше сети, ключ раньше API.
 const INCIDENT_CLASSES = [
@@ -53,7 +48,6 @@ const INCIDENT_CLASSES = [
   'licence',
   'unknown',
 ];
-
 const INCIDENT_TEXT = {
   network: {
     title: 'Нет связи',
@@ -104,15 +98,18 @@ const INCIDENT_TEXT = {
     autoAction: 'отчёт разработчику (если отправка включена), приложение продолжает работу',
   },
 };
-
 function classifyIncident(input) {
   const i = input || {};
   const kind = String(i.kind || '')
     .trim()
     .toLowerCase();
+  // AM12: текст режется до регулярок — 80k символов с [\s\S]* давали
+  // квадратичный зависон; маркеры ошибки живут в начале сообщения.
   const text = [i.name, i.message, i.code, i.detail, i.reason]
     .filter(Boolean)
+    .map((v) => String(v).slice(0, 2048))
     .join(' ')
+    .slice(0, 4096)
     .toLowerCase();
   const status = Number(i.statusCode || i.status || 0) || 0;
   // Сетевой маркер — до слабого правила обновления (ПА2).
@@ -189,7 +186,6 @@ function classifyIncident(input) {
     userText: t.title + '. ' + t.nextStep,
   };
 }
-
 // Проверка диагностики -> класс инцидента. wg-api уточняется по detail
 // (ключ против сети против API), остальные — по id проверки.
 const CHECK_CLASS = {
@@ -207,7 +203,6 @@ const CHECK_CLASS = {
   anomalies: 'api',
   'wg-fields': 'api',
 };
-
 // Тяжесть класса для headline (ПА2): порядок проверок не решает.
 const CLASS_SEVERITY = {
   integrity: 0,
@@ -235,7 +230,8 @@ function triageDiagnostics(checks) {
   }
   const byClass = new Map();
   for (const c of byId.values()) {
-    let cls = CHECK_CLASS[c.id];
+    // AM05: id='toString'/'constructor' — не класс из прототипа Object.
+    let cls = Object.hasOwn(CHECK_CLASS, c.id) ? CHECK_CLASS[c.id] : undefined;
     // wg-api и unknown-проверки уточняются по detail.
     if (!cls || cls === 'unknown' || c.id === 'wg-api') {
       cls = classifyIncident({ message: c.detail || '' }).class;
@@ -280,6 +276,10 @@ const ROLLOUT_UPDATE_MIN_ATTEMPTS = 20; // процент ошибок счит�
 // Счётчик приёмника: только конечное неотрицательное число, мусор —
 // не ноль (№243: hold при нет/битых данных).
 function validCount(v) {
+  // AM03: счётчики установок/попыток целые; 50.5 — битые данные, не выборка.
+  return typeof v === 'number' && Number.isInteger(v) && v >= 0;
+}
+function validHours(v) {
   return typeof v === 'number' && Number.isFinite(v) && v >= 0;
 }
 
@@ -309,12 +309,19 @@ function rolloutDecision(input) {
   const nextPct = idx < ROLLOUT_STAGES.length - 1 ? ROLLOUT_STAGES[idx + 1] : 100;
   // Битые данные = hold: по мусору нельзя ни расти, ни откатывать.
   const junk = [];
-  if (i.newCrashClusterInstalls != null && !validCount(i.newCrashClusterInstalls)) {
+  // AM02: нет данных краш/обновлений — hold, не advance: отсутствие
+  // телеметрии не доказательство здоровья ступени. На 100% решение уже
+  // принято (done ниже), отсутствие данных скачивание не гейтит.
+  if (i.newCrashClusterInstalls == null) {
+    if (current < 100) junk.push('нет данных краш-кластера');
+  } else if (!validCount(i.newCrashClusterInstalls)) {
     junk.push('битые данные краш-кластера');
   }
   const hasAttempts = i.updateAttempts != null;
   const hasErrors = i.updateErrors != null;
-  if (hasAttempts !== hasErrors) {
+  if (!hasAttempts && !hasErrors && current < 100) {
+    junk.push('нет данных обновлений: попытки и ошибки нужны парой');
+  } else if (hasAttempts !== hasErrors) {
     junk.push('неполные данные обновлений: попытки и ошибки нужны парой');
   } else if (hasAttempts) {
     if (!validCount(i.updateAttempts) || !validCount(i.updateErrors)) {
@@ -325,7 +332,7 @@ function rolloutDecision(input) {
       );
     }
   }
-  if (!validCount(i.hoursAtStage)) junk.push('битые данные времени на ступени');
+  if (!validHours(i.hoursAtStage)) junk.push('битые данные времени на ступени');
   if (!validCount(i.reportingInstalls)) junk.push('битые данные отчитавшихся установок');
   if (junk.length) {
     return { action: 'hold', currentPct: current, nextPct: current, reasons: junk };
@@ -473,7 +480,8 @@ const RECOVERY_TEXT = {
 };
 
 function recoveryNotice(code) {
-  return RECOVERY_TEXT[code] || '';
+  // AM04: 'toString'/'constructor' — не текст из прототипа Object.
+  return typeof code === 'string' && Object.hasOwn(RECOVERY_TEXT, code) ? RECOVERY_TEXT[code] : '';
 }
 
 // Авто-ответ при известной проблеме с данными: статус + свежесть, а не
@@ -484,11 +492,21 @@ function dataStatusText(input) {
   const given = i.incident && typeof i.incident === 'object' ? i.incident : null;
   const cls = given && INCIDENT_CLASSES.includes(given.class) ? given.class : null;
   const base = cls ? INCIDENT_TEXT[cls] : classifyIncident(i);
+  // AM14: чужой title/nextStep не вносит перевод строки (подделка второй
+  // строки статуса) и не раздувает текст без предела.
+  const oneLine = (v) =>
+    v
+      .replace(/[\p{Cc}\u2028\u2029]+/gu, ' ')
+      .replace(/\s+/g, ' ')
+      .trim()
+      .slice(0, 200);
   const title =
-    given && typeof given.title === 'string' && given.title.trim() ? given.title : base.title;
+    given && typeof given.title === 'string' && given.title.trim()
+      ? oneLine(given.title)
+      : base.title;
   const nextStep =
     given && typeof given.nextStep === 'string' && given.nextStep.trim()
-      ? given.nextStep
+      ? oneLine(given.nextStep)
       : base.nextStep;
   let freshness = 'сохранённых данных пока нет';
   const lastGoodAt =
@@ -502,11 +520,20 @@ function dataStatusText(input) {
       freshness = 'время сохранённых данных некорректно (в будущем), свежесть неизвестна';
     } else {
       const d = new Date(lastGoodAt);
+      const timeText =
+        String(d.getHours()).padStart(2, '0') + ':' + String(d.getMinutes()).padStart(2, '0');
+      // ПЛОК4-230: данные не сегодняшние — с датой, иначе «данные на
+      // 16:58» 26-часовой давности выглядит как сегодня.
+      const sameDay = d.toDateString() === new Date(now).toDateString();
       freshness =
         'данные на ' +
-        String(d.getHours()).padStart(2, '0') +
-        ':' +
-        String(d.getMinutes()).padStart(2, '0');
+        (sameDay
+          ? timeText
+          : String(d.getDate()).padStart(2, '0') +
+            '.' +
+            String(d.getMonth() + 1).padStart(2, '0') +
+            ' ' +
+            timeText);
     }
   }
   return title + ' — ' + freshness + '. ' + nextStep;

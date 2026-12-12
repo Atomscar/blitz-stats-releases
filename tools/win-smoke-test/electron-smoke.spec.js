@@ -49,7 +49,7 @@ const ELECTRON_BIN = path.resolve(
 );
 const PACKAGED_EXE = process.env.BLITZ_EXE || null;
 const EXPECTED_VERSION = process.env.BLITZ_EXPECTED_VERSION || '';
-const MODE = process.env.BLITZ_SMOKE_MODE || 'no-key';
+const _MODE = process.env.BLITZ_SMOKE_MODE || 'no-key';
 const OFFLINE = process.env.BLITZ_SMOKE_OFFLINE === '1';
 
 // Официальная карьера основного аккаунта (та же, что в e2e-хелперах).
@@ -277,17 +277,17 @@ async function launchApp(opts = {}) {
 async function closeApp(ctx) {
   try {
     await ctx.app.close();
-  } catch (e) {
+  } catch (_e) {
     /* уже закрыто */
   }
   try {
     fs.rmSync(ctx.home, { recursive: true, force: true });
-  } catch (e) {
+  } catch (_e) {
     /* tmp */
   }
   try {
     fs.rmSync(ctx.userDataDir, { recursive: true, force: true });
-  } catch (e) {
+  } catch (_e) {
     /* tmp */
   }
 }
@@ -303,7 +303,7 @@ async function dismissWhatsNew(page) {
       .locator('#tabSession, #inNick')
       .first()
       .waitFor({ state: 'visible', timeout: 30000 });
-  } catch (e) {
+  } catch (_e) {
     /* рендер не дождались — пробуем дальше как есть */
   }
   // Проверять состояние (whatsNew.show) НЕЛЬЗЯ: при создании модалки
@@ -317,7 +317,7 @@ async function dismissWhatsNew(page) {
         await page.locator('#btnWnClose').click({ timeout: 3000 });
         await overlay.waitFor({ state: 'detached', timeout: 8000 });
         return true;
-      } catch (e) {
+      } catch (_e) {
         /* повторная попытка на следующем круге */
       }
     }

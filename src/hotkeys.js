@@ -191,6 +191,74 @@ function validateAccelerator(acc, platform) {
         ' не работает — используйте Ctrl, например Ctrl+Shift+B',
     };
   }
+  // ПZ7-230: глобальная клавиша не крадёт системные/редакторские сочетания:
+  // Ctrl+C/V/K и т.п. перестали бы работать во всех программах.
+  const onlyCtrl = mods.length === 1 && mods[0] === 'CommandOrControl';
+  const onlySuper = mods.length === 1 && mods[0] === 'Super';
+  // AU01/AU02: Ctrl+Tab/Space/цифры/запятая/Backspace/Delete/стрелки/
+  // PageUp/PageDown/-/ = — переключение вкладок, редактор и браузер;
+  // глобальная регистрация сломала бы их во всех программах.
+  const reservedCtrl = 'ACDFHKLNOPRSTVWXYZ0123456789'
+    .split('')
+    .concat([
+      'Tab',
+      'Space',
+      ',',
+      'Backspace',
+      'Delete',
+      'Left',
+      'Right',
+      'PageUp',
+      'PageDown',
+      '-',
+      '=',
+    ]);
+  const reservedSuper = ['L', 'D', 'E', 'R', 'I', 'S', 'Tab', 'Space'];
+  const altSystem = mods.length === 1 && mods[0] === 'Alt' && (key === 'Tab' || key === 'F4');
+  const ctrlAltDel =
+    ((mods.includes('CommandOrControl') && mods.includes('Alt')) || mods.includes('AltGr')) &&
+    key === 'Delete';
+  // AU03: системные сочетания не перестают быть системными от лишнего
+  // модификатора: диспетчер задач, браузерные Ctrl+Shift+T/N,
+  // скриншот/блокировка Win+Shift+S/L, переключатель окон Ctrl+Alt+Tab
+  // (AltGr+Tab — та же физическая комбинация на Windows).
+  const ctrlShift = mods.length === 2 && mods[0] === 'CommandOrControl' && mods[1] === 'Shift';
+  const superShift = mods.length === 2 && mods[0] === 'Shift' && mods[1] === 'Super';
+  const ctrlAltTab =
+    ((mods.length === 2 && mods[0] === 'CommandOrControl' && mods[1] === 'Alt') ||
+      (mods.length === 1 && mods[0] === 'AltGr')) &&
+    key === 'Tab';
+  if (
+    (onlyCtrl && reservedCtrl.includes(key)) ||
+    (onlySuper && reservedSuper.includes(key)) ||
+    altSystem ||
+    ctrlAltDel ||
+    (ctrlShift && ['Escape', 'T', 'N'].includes(key)) ||
+    (superShift && ['S', 'L'].includes(key)) ||
+    ctrlAltTab
+  ) {
+    return {
+      ok: false,
+      accelerator: n,
+      reason: 'reserved',
+      message:
+        'Комбинация ' +
+        formatAccelerator(n) +
+        ' зарезервирована системой и другими программами (копирование, вставка, блокировка экрана и т.п.) — глобальная клавиша сломала бы её везде. Добавьте Shift или Alt, например Ctrl+Shift+B',
+    };
+  }
+  // AU04: медиа/громкость без модификаторов не перехватывают ввод и
+  // меню — это отдельные физические клавиши, им Ctrl не нужен.
+  const mediaKeys = [
+    'MediaPlayPause',
+    'MediaNextTrack',
+    'MediaPreviousTrack',
+    'MediaStop',
+    'VolumeUp',
+    'VolumeDown',
+    'VolumeMute',
+  ];
+  if (!mods.length && mediaKeys.includes(key)) return { ok: true, accelerator: n };
   if (!mods.some((m) => STRONG_MODIFIERS.indexOf(m) !== -1)) {
     return {
       ok: false,
@@ -277,7 +345,8 @@ function acceleratorFromKeyEvent(ev, layoutMap, platform) {
     if (ev.altKey) mods.push('Alt');
   }
   if (ev.shiftKey) mods.push('Shift');
-  if (ev.metaKey) mods.push('Super');
+  // AU05: на macOS meta — это Cmd (Command), а не Super/Win.
+  if (ev.metaKey) mods.push(platformOf(platform) === 'darwin' ? 'Command' : 'Super');
   if (!ev.code || MODIFIER_CODES.indexOf(ev.code) !== -1) {
     return {
       ok: false,
@@ -324,14 +393,16 @@ function acceleratorFromKeyEvent(ev, layoutMap, platform) {
 // успешно забрала другая клавиша, rolledBack честно снимается, а не
 // указывает на чужую регистрацию. opts.platform — для валидации.
 function registerHotkeys(globalShortcut, defs, opts) {
-  const results = {};
+  // AU07: id '__proto__' обязан быть собственным свойством результата,
+  // а не молча менять прототип объекта.
+  const results = Object.create(null);
   // Мусорные формы не бросают: один def-объект — как список из одного,
   // всё остальное не-массив — пустой список (ничего не регистрируем).
   const list = Array.isArray(defs) ? defs : defs && typeof defs === 'object' ? [defs] : [];
   const o = opts && typeof opts === 'object' ? opts : {};
   const ownedRaw = Array.isArray(o.owned) ? o.owned : typeof o.owned === 'string' ? [o.owned] : [];
   const owned = ownedRaw.map(normalizeAccelerator).filter(Boolean);
-  const previousById = {};
+  const previousById = Object.create(null);
   if (o.previousById && typeof o.previousById === 'object') {
     Object.keys(o.previousById).forEach((id) => {
       const acc = normalizeAccelerator(o.previousById[id] || '');
@@ -389,20 +460,8 @@ function registerHotkeys(globalShortcut, defs, opts) {
     }
     seenIds.add(id);
     const acc = normalizeAccelerator(d.accelerator || '');
-    // Две наши клавиши на одной комбинации — честный внутренний конфликт.
-    if (acc && seenHere.has(acc)) {
-      failWithRollback(
-        id,
-        d,
-        acc,
-        'conflict-internal',
-        'Комбинация ' +
-          formatAccelerator(acc) +
-          ' уже назначена другой горячей клавише Blitz Stats — выберите другую',
-      );
-      return;
-    }
-    if (acc) seenHere.add(acc);
+    // AU08: def без action не занимает комбинацию — валидный второй
+    // def на той же комбинации обязан зарегистрироваться.
     if (typeof d.action !== 'function') {
       failWithRollback(
         id,
@@ -415,6 +474,25 @@ function registerHotkeys(globalShortcut, defs, opts) {
       );
       return;
     }
+    // Две наши клавиши на одной комбинации — честный внутренний конфликт.
+    // AU06: AltGr на Windows физически = Ctrl+Alt, поэтому ключ
+    // конфликта канонизирует AltGr в CommandOrControl+Alt.
+    const conflictKey = acc
+      ? normalizeAccelerator(acc.replace(/(^|\+)AltGr(?=\+)/, '$1CommandOrControl+Alt'))
+      : '';
+    if (acc && seenHere.has(conflictKey)) {
+      failWithRollback(
+        id,
+        d,
+        acc,
+        'conflict-internal',
+        'Комбинация ' +
+          formatAccelerator(acc) +
+          ' уже назначена другой горячей клавише Blitz Stats — выберите другую',
+      );
+      return;
+    }
+    if (acc) seenHere.add(conflictKey);
     const v = validateAccelerator(acc, o.platform);
     if (!v.ok) {
       failWithRollback(id, d, acc, v.reason, v.message);
@@ -512,12 +590,16 @@ function unregisterHotkeys(globalShortcut, accelerators) {
       ? [accelerators]
       : [];
   list.forEach((acc) => {
+    // AU10: пустая/null комбинация — нечего снимать, unregister('')
+    // не зовём.
+    const normalized = typeof acc === 'string' ? normalizeAccelerator(acc) : '';
+    if (!normalized) return;
     try {
       if (globalShortcut && typeof globalShortcut.unregister === 'function') {
-        globalShortcut.unregister(normalizeAccelerator(acc));
+        globalShortcut.unregister(normalized);
       }
-    } catch {
-      /* ignore: снятие не должно бросать */
+    } catch (e) {
+      console.warn('[hotkeys] unregister: ' + ((e && e.message) || e));
     }
   });
 }
@@ -542,15 +624,23 @@ function defaultHotkeyDefs(settings, actions) {
     settings.widgetHotkey === undefined || settings.widgetHotkey === null
       ? DEFAULT_ACCELERATOR
       : settings.widgetHotkey;
-  if (typeof acc === 'string' && acc && typeof actions.toggleWidget === 'function') {
-    defs.push({ id: 'toggle-widget', accelerator: acc, action: actions.toggleWidget });
+  if (typeof acc === 'string' && acc.trim() && typeof actions.toggleWidget === 'function') {
+    defs.push({ id: 'toggle-widget', accelerator: acc.trim(), action: actions.toggleWidget });
   }
   const viewAcc =
     settings.widgetViewHotkey === undefined || settings.widgetViewHotkey === null
       ? DEFAULT_VIEW_ACCELERATOR
       : settings.widgetViewHotkey;
-  if (typeof viewAcc === 'string' && viewAcc && typeof actions.cycleWidgetView === 'function') {
-    defs.push({ id: 'cycle-widget-view', accelerator: viewAcc, action: actions.cycleWidgetView });
+  if (
+    typeof viewAcc === 'string' &&
+    viewAcc.trim() &&
+    typeof actions.cycleWidgetView === 'function'
+  ) {
+    defs.push({
+      id: 'cycle-widget-view',
+      accelerator: viewAcc.trim(),
+      action: actions.cycleWidgetView,
+    });
   }
   return defs;
 }

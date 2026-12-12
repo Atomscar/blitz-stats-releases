@@ -17,12 +17,12 @@ function medalRe(phrase) {
   // Склонения названий («медаль Воина/Колобанова») — та же медаль,
   // но «мастерская/воинственный» окончаниями не являются.
   return new RegExp(
-    '(?<![\\p{L}\\p{N}])' + escapeRe(phrase) + '(?:а|у|е|ом|ов|ы)?(?![\\p{L}\\p{N}])',
+    '(?<![\\p{L}\\p{N}-])' + escapeRe(phrase) + '(?:а|у|е|ом|ов|ы)?(?![\\p{L}\\p{N}-])',
     'iu',
   );
 }
 function wordRe(phrase) {
-  return new RegExp('(?<![\\p{L}\\p{N}])' + escapeRe(phrase) + '(?![\\p{L}\\p{N}])', 'iu');
+  return new RegExp('(?<![\\p{L}\\p{N}-])' + escapeRe(phrase) + '(?![\\p{L}\\p{N}-])', 'iu');
 }
 function isObj(v) {
   return !!v && typeof v === 'object' && !Array.isArray(v);
@@ -207,6 +207,13 @@ function reconcilePreliminary(entry, apiEntry) {
   cmp('frags', entry.frags, apiEntry.frags);
   cmp('xp', entry.xp, apiEntry.xp);
   cmp('credits', entry.credits, apiEntry.credits);
+  // AO55: кредиты OCR, которых API не подтвердил, не «confirmed» молча.
+  if (
+    strictCount(entry.credits) != null &&
+    strictCount(apiEntry.credits) == null &&
+    !diffs.some((d) => d.field === 'credits')
+  )
+    diffs.push({ field: 'credits', ocr: entry.credits, api: null });
   const win = apiWin(apiEntry);
   if (entry.win != null && win != null && !!entry.win !== win)
     diffs.push({ field: 'win', ocr: entry.win, api: win });
@@ -219,9 +226,12 @@ function reconcilePreliminary(entry, apiEntry) {
     .toLowerCase();
   if (ocrTank && apiTank && ocrTank !== apiTank)
     diffs.push({ field: 'tank', ocr: entry.tank, api: apiEntry.tank });
+  // Неподтверждённые кредиты (api=null) — отметка в diffs, но не
+  // mismatch сами по себе, если всё подтверждённое сошлось.
+  const realDiffs = diffs.filter((d) => !(d.field === 'credits' && d.api === null));
   return {
     ok: true,
-    status: diffs.length ? 'mismatch' : 'confirmed',
+    status: realDiffs.length ? 'mismatch' : 'confirmed',
     diffs: diffs,
     // Итоговая запись — официальная; OCR-значения остаются рядом для аудита.
     final: Object.assign({}, apiEntry, {
@@ -235,7 +245,7 @@ function reconcilePreliminary(entry, apiEntry) {
         tank: entry.tank,
         medals: entry.medals,
       },
-      ocrMismatch: diffs.length ? diffs : null,
+      ocrMismatch: realDiffs.length ? diffs : null,
     }),
   };
 }
@@ -289,7 +299,9 @@ function pickPreliminaryForApi(list, apiEntry) {
     if (!e || e.status !== 'preliminary') continue;
     const at = entryTimeMs(e);
     if (at == null) continue;
-    if (Math.abs(at - apiAt) > PRELIMINARY_TTL_MS) continue;
+    // AO35: запись OCR делается ПОСЛЕ боя; запись заметно раньше боя
+    // API — другой бой, не пара (допуск на расхождение часов 2 мин).
+    if (at < apiAt - 2 * 60 * 1000 || at - apiAt > PRELIMINARY_TTL_MS) continue;
     if (k > 1) return { index: i, action: 'expire-aggregate' };
     const ot = String(e.tank || '')
       .trim()
@@ -319,14 +331,24 @@ function pickCaptureSource(sources, gameDisplayId) {
 }
 // Дешёвая подпись кадра: неизменный экран не гоняется через OCR.
 function frameSignature(bitmap) {
-  if (!bitmap || !bitmap.length) return null;
+  if (!bitmap?.length) return null;
+  // AO43: хеш по ВСЕМ байтам кадра — сэмпл пропускал малые изменения
+  // (курсор/анимация считались тем же экраном и наоборот).
   let h = 2166136261;
-  const step = Math.max(1, Math.floor(bitmap.length / 4096));
-  for (let i = 0; i < bitmap.length; i += step) {
-    h ^= bitmap[i];
-    h = Math.imul(h, 16777619);
+  const len = bitmap.length;
+  if (bitmap.byteOffset != null && bitmap.byteOffset % 4 === 0 && len % 4 === 0) {
+    const words = new Uint32Array(bitmap.buffer, bitmap.byteOffset, len / 4);
+    for (let i = 0; i < words.length; i++) {
+      h ^= words[i];
+      h = Math.imul(h, 16777619);
+    }
+  } else {
+    for (let i = 0; i < len; i++) {
+      h ^= bitmap[i];
+      h = Math.imul(h, 16777619);
+    }
   }
-  return bitmap.length + ':' + (h >>> 0).toString(16);
+  return len + ':' + (h >>> 0).toString(16);
 }
 
 // Решение о захвате: тоггл + игра запущена + кулдаун + не тот же экран.
@@ -367,8 +389,8 @@ function onboardingState(settings, account, profile) {
   const hasData =
     hasAccount ||
     (isObj(p.career) && strictCount(p.career.regularBattles) > 0) ||
-    (Array.isArray(p.battleHistory) && p.battleHistory.length > 0) ||
-    (Array.isArray(p.topTanks) && p.topTanks.length > 0);
+    (Array.isArray(p.battleHistory) && p.battleHistory.some((b) => isObj(b))) ||
+    (Array.isArray(p.topTanks) && p.topTanks.some((t) => isObj(t) && strictId(t.tankId) != null));
   if (s.onboardingDone === true)
     return { show: false, step: 'done', reason: 'онбординг завершён или пропущен' };
   if (hasData && s.onboardingStarted !== true)
@@ -395,6 +417,9 @@ function normalizeOnboardingNickname(input) {
   if (raw.length < 2) return { ok: false, message: 'Введите ник — минимум 2 символа, как в игре.' };
   if (raw.length > 64) return { ok: false, message: 'Ник слишком длинный.' };
   const fixed = KeyLayout.fixNickname(raw);
+  // AO40: ник — буквы/цифры/_/./- без пробелов и символов.
+  if (!/^[\p{L}\p{N}_.-]+$/u.test(String(fixed.value || '')))
+    return { ok: false, message: 'Ник содержит недопустимые символы — введите ник как в игре.' };
   return {
     ok: true,
     nickname: fixed.value,
@@ -447,7 +472,14 @@ function dedupeSamples(samples) {
     if (acc == null) continue;
     const key = acc + '|' + strictId(s.tankId);
     const prev = byKey.get(key);
-    if (!prev || s.battles >= prev.battles) byKey.set(key, s);
+    // AO37: битый сэмпл не вытесняет валидный; AO38: при равенстве боёв
+    // побеждает первый (свежий собственный танк идёт раньше сохранённого).
+    if (
+      !prev ||
+      (validSample(s) && !validSample(prev)) ||
+      (validSample(s) === validSample(prev) && s.battles > prev.battles)
+    )
+      byKey.set(key, s);
   }
   return Array.from(byKey.values());
 }
@@ -490,7 +522,10 @@ function buildExpectedTable(samples, opts) {
     const spotCoverage = ex.battles > 0 ? ex.spotBattles / ex.battles : 0;
     const defCoverage = ex.battles > 0 ? ex.defBattles / ex.battles : 0;
     const fieldsOk =
-      spotCoverage >= EXPECTED_FIELD_COVERAGE && defCoverage >= EXPECTED_FIELD_COVERAGE;
+      spotCoverage >= EXPECTED_FIELD_COVERAGE &&
+      defCoverage >= EXPECTED_FIELD_COVERAGE &&
+      ex.spotted > 0 &&
+      ex.droppedCapture > 0; // AO36: expected 0 — не usable, WN8 по нему не считается
     // Эталон танка публикуется по игрокам ЭТОГО танка, не по глобальной
     // выборке: 5 игроков на 5 разных танков — не эталон ни для одного.
     const playersOk = players >= EXPECTED_MIN_PLAYERS_ANY;
@@ -549,16 +584,22 @@ function buildExpectedTable(samples, opts) {
   const totalPlayers = new Set(
     list.filter((s) => s.accountId != null).map((s) => String(normalizeId(s.accountId))),
   ).size;
+  // AO44: приблизительность таблицы — по танкам с expected, а не по
+  // глобальному числу игроков (30 игроков на чужих танках не делают
+  // танк с 5 игроками точным).
+  const usableTanks = Object.values(tanks).filter((t) => t.expected != null);
+  const approximate = usableTanks.length
+    ? usableTanks.some((t) => t.approximate)
+    : totalPlayers < EXPECTED_MIN_PLAYERS;
   return {
     tanks: tanks,
     totalPlayers: totalPlayers,
-    approximate: totalPlayers < EXPECTED_MIN_PLAYERS,
-    usable: Object.values(tanks).some((t) => t.expected != null),
+    approximate: approximate,
+    usable: usableTanks.length > 0,
     source: 'собственные снапшоты Blitz Stats',
-    label:
-      totalPlayers >= EXPECTED_MIN_PLAYERS
-        ? 'WN8 по собственной таблице expected'
-        : 'WN8 приблизительный: выборка мала (' + totalPlayers + ' игроков)',
+    label: approximate
+      ? 'WN8 приблизительный: выборка мала (' + totalPlayers + ' игроков)'
+      : 'WN8 по собственной таблице expected',
   };
 }
 
