@@ -85,3 +85,37 @@ test('P2: сырая net-ошибка — человеческим тексто�
   assert.match(main, /humanizeNetError\(e\.message/);
   assert.match(index, /class="warn" role="status">⚠ Не удалось обновить данные/);
 });
+
+test('остатки этапа 6: SETTINGS_TABS не сгнил, ALLBUTTONS делегированные не мёртвые', () => {
+  const settabs = main.slice(main.indexOf('BLITZ_TEST_SETTINGS_TABS'), main.indexOf('BLITZ_TEST_PNG_EXPORT'));
+  assert.match(settabs, /await js\(`load\(\)`\); \/\/ buyer-audit229/);
+  assert.ok(!settabs.includes('inWidgetSize'), 'удалённого inWidgetSize в тесте нет');
+  assert.match(settabs, /inWidgetHotkey/);
+  assert.ok(!/getElementById\('tabMain'\)\.click/.test(settabs), 'нет клика по возможному null');
+  // Каждый DELEGATED-id ALLBUTTONS обязан иметь case в bindSettingsModal,
+  // иначе allowlist маскировал бы мёртвую кнопку.
+  const delegated = [
+    'btnSaveHotkey', 'btnResetHotkey', 'btnSaveViewHotkey', 'btnResetViewHotkey',
+    'btnClearViewHotkey', 'btnCheckKey', 'btnSaveAi', 'btnSaveGemini',
+    'btnTestPopup', 'btnSaveDiscord', 'btnTestSound', 'btnRefreshTaskbarIcon',
+    'btnLicActivate', 'btnLoadTournaments', 'btnDiagSendReport',
+  ];
+  for (const id of delegated) {
+    assert.ok(main.includes("'" + id + "'"), id + ' в DELEGATED ALLBUTTONS');
+    assert.ok(index.includes("case '" + id + "':"), id + ' имеет делегированный обработчик');
+  }
+  assert.match(index, /id === 'wCycle'/);
+  assert.match(index, /id === 'wGear'/);
+});
+
+test('остатки этапа 6: двойной оверлей, max-height, electronLanguages', () => {
+  const a4 = fs.readFileSync(path.join(root, 'renderer', 'section-a4-ui.js'), 'utf8');
+  assert.match(a4, /querySelector\('\.wn-overlay'\)/);
+  assert.match(a4, /a4InviteAction/);
+  assert.match(a4, /a4InviteLater/);
+  assert.match(a4, /a4InviteDismiss/);
+  assert.match(index, /\.w-tanks\{[^}]*max-height:100%;overflow-y:auto\}/);
+  assert.match(index, /body\.widget-settings\{height:100vh;max-height:100vh;overflow-y:auto\}/);
+  const pkg = JSON.parse(fs.readFileSync(path.join(root, 'package.json'), 'utf8'));
+  assert.deepEqual(pkg.build.electronLanguages, ['ru', 'en']);
+});

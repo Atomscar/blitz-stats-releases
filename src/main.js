@@ -10447,27 +10447,27 @@ app.whenReady().then(() => {
       // при периоде «Сессия» вкладка «Статистика» тоже показывает
       // сессию, а не сравнение. Тест проверяет именно форму поиска.
       store.duo = null; store.period = 'all';
-      broadcast();
+      broadcast(); await js(`load()`); // buyer-audit229: broadcast не переключает экран входа на главный — без load() тест кликал null
       await sleep(1200);
       // Compare/duo cards live on the Statistics tab in 2.2.0.
-      await js(`document.getElementById('tabMain').click();`);
+      await js(`document.getElementById('tabMain')?.click();`);
       await sleep(900);
-      console.log('[TEST] settabs align=', await js(`JSON.stringify((function(){var g=document.querySelector('.grid2.cmp-duo'); if(!g) return {grid:false}; var cards=g.querySelectorAll(':scope > div > .card'); var cmp=document.getElementById('inCmpNick'), duo=document.getElementById('inDuoNick'), cm=document.getElementById('cmpMsg'), dm=document.getElementById('duoMsg'); var rc=function(el){var r=el.getBoundingClientRect(); return {top:Math.round(r.top), bottom:Math.round(r.bottom), height:Math.round(r.height)};}; return {grid:true, cardHeights:[rc(cards[0]).height, rc(cards[1]).height], searchTops:[rc(cmp).top, rc(duo).top], msgBottoms:[rc(cm).bottom, rc(dm).bottom]};})())`));
-      await js(`document.getElementById('btnSettings').click();`);
+      console.log('[TEST] settabs align=', await js(`JSON.stringify((function(){var g=document.querySelector('.grid2.cmp-duo'); if(!g) return {grid:false}; var cards=g.querySelectorAll(':scope > div > .card'); var cmp=document.getElementById('inCmpNick'), duo=document.getElementById('inDuoNick'), cm=document.getElementById('cmpMsg'), dm=document.getElementById('duoMsg'); var rc=function(el){if(!el) return {top:null,bottom:null,height:null}; var r=el.getBoundingClientRect(); return {top:Math.round(r.top), bottom:Math.round(r.bottom), height:Math.round(r.height)};}; return {grid:true, cardHeights:[rc(cards[0]).height, rc(cards[1]).height], searchTops:[rc(cmp).top, rc(duo).top], msgBottoms:[rc(cm).bottom, rc(dm).bottom]};})())`));
+      await js(`document.getElementById('btnSettings')?.click();`);
       await sleep(900);
-      console.log('[TEST] settabs default=', await js(`JSON.stringify({tabs: [...document.querySelectorAll('#setModal [data-settab]')].map(b=>b.dataset.settab), themeVisible: !!document.querySelector('#setModal [data-theme-tile]') && document.getElementById('setPaneAppearance').style.display!=='none', widgetHidden: document.getElementById('setPaneWidget').style.display==='none', keysHidden: document.getElementById('setPaneKeys').style.display==='none', otherHidden: document.getElementById('setPaneOther').style.display==='none'})`));
-      await js(`document.querySelector('#setModal [data-settab="widget"]').click();`);
+      console.log('[TEST] settabs default=', await js(`JSON.stringify({tabs: [...document.querySelectorAll('#setModal [data-settab]')].map(b=>b.dataset.settab), themeVisible: !!document.querySelector('#setModal [data-ui-theme-btn]') && document.getElementById('setPaneAppearance')?.style.display!=='none', widgetHidden: document.getElementById('setPaneWidget')?.style.display==='none', keysHidden: document.getElementById('setPaneKeys')?.style.display==='none', otherHidden: document.getElementById('setPaneOther')?.style.display==='none', licenseHidden: document.getElementById('setPaneLicense')?.style.display==='none', diagnosticsHidden: document.getElementById('setPaneDiagnostics')?.style.display==='none'})`));
+      await js(`document.querySelector('#setModal [data-settab="widget"]')?.click();`);
       await sleep(600);
-      console.log('[TEST] settabs widget=', await js(`JSON.stringify({widgetVisible: document.getElementById('setPaneWidget').style.display!=='none', appearanceHidden: document.getElementById('setPaneAppearance').style.display==='none', hasSize: !!document.getElementById('inWidgetSize')})`));
-      await js(`document.querySelector('#setModal [data-settab="keys"]').click();`);
+      console.log('[TEST] settabs widget=', await js(`JSON.stringify({widgetVisible: document.getElementById('setPaneWidget')?.style.display!=='none', appearanceHidden: document.getElementById('setPaneAppearance')?.style.display==='none', hasHotkey: !!document.getElementById('inWidgetHotkey')})`));
+      await js(`document.querySelector('#setModal [data-settab="keys"]')?.click();`);
       await sleep(600);
-      await js(`document.getElementById('inKeySet').value='TESTKEY123';`);
-      await js(`document.querySelector('#setModal [data-settab="other"]').click();`);
+      await js(`(function(){var i=document.getElementById('inKeySet'); if(i) i.value='TESTKEY123'; return !!i;})()`);
+      await js(`document.querySelector('#setModal [data-settab="other"]')?.click();`);
       await sleep(600);
-      console.log('[TEST] settabs other=', await js(`JSON.stringify({otherVisible: document.getElementById('setPaneOther').style.display!=='none', hasWhatsNewDup: !!document.getElementById('btnWhatsNew')})`));
-      await js(`document.querySelector('#setModal [data-settab="keys"]').click();`);
+      console.log('[TEST] settabs other=', await js(`JSON.stringify({otherVisible: document.getElementById('setPaneOther')?.style.display!=='none', hasWhatsNewDup: !!document.getElementById('btnWhatsNew')})`));
+      await js(`document.querySelector('#setModal [data-settab="keys"]')?.click();`);
       await sleep(600);
-      console.log('[TEST] settabs keys-back=', await js(`JSON.stringify({keyKept: document.getElementById('inKeySet').value==='TESTKEY123', hasLic: !!document.getElementById('btnLicActivate') || !!document.getElementById('btnLicDeactivate')})`));
+      console.log('[TEST] settabs keys-back=', await js(`JSON.stringify({keyKept: document.getElementById('inKeySet')?.value==='TESTKEY123', hasLic: !!document.getElementById('btnLicActivate') || !!document.getElementById('btnLicDeactivate')})`));
       console.log('[TEST] settabs errs=', await js(`JSON.stringify(window.__errs)`));
       app.quit();
     }, 2000);
@@ -12713,6 +12713,7 @@ app.whenReady().then(() => {
         const sig = async () => await js(`JSON.stringify({tab: (document.querySelector('.tabnav .on')||{}).id||null, modal: !!document.querySelector('.wn-overlay'), len: document.body.innerText.length})`);
         const clicked = [], skipped = [], dead = [], suspects = [], errors = [];
         const SKIP = { btnWgLogin: 'opens external WG browser window', btnExportJson: 'opens native save dialog', btnExportCsv: 'opens native save dialog', btnExportPng: 'opens native save dialog', btnWidget: 'switches to widget mode (separate widget pass)', btnLicDeactivate: 'ПД: подтверждение, отдельный шаг', btnSaveKey: 'ПД: подтверждение смены ключа', btnWgLogout: 'ПД: подтверждение выхода', btnLicImport: 'ПД: подтверждение + нативный диалог', btnIntegrityRepair: 'ПД: подтверждение восстановления', btnIntegrityApply: 'ПД: подтверждение перезапуска', btnClearReplays: 'ПД: подтверждение очистки', btnImportBundleExe: 'ПД: подтверждение + нативный диалог', btnDuoReset: 'ПД: подтверждение сброса', btnDuoStop: 'ПД: подтверждение остановки', btnDuoChange: 'ПД: подтверждение остановки', btnInstallUpd: 'ПД: подтверждение обновления' };
+        const DELEGATED = new Set(['btnSaveHotkey','btnResetHotkey','btnSaveViewHotkey','btnResetViewHotkey','btnClearViewHotkey','btnCheckKey','btnSaveAi','btnSaveGemini','btnTestPopup','btnSaveDiscord','btnTestSound','btnRefreshTaskbarIcon','btnLicActivate','btnLoadTournaments','btnDiagSendReport']); // buyer-audit229: обработчик — делегированный switch в bindSettingsModal, onclick нет по дизайну
         // Клик по id: свежий запрос элемента, 250 мс на эффект, учёт ошибок.
         const clickId = async (id, note) => {
           const before = (await errs()).length;
@@ -12726,7 +12727,7 @@ app.whenReady().then(() => {
           clicked.push(id + (note ? ' [' + note + ']' : ''));
           if (after > before) errors.push(id + ': ' + JSON.stringify((await errs()).slice(before)));
           const hasOnclick = await js(`(function(){var b=document.getElementById('${id}'); return b ? (typeof b.onclick === 'function') : null;})()`);
-          if (hasOnclick === false && s0 === s1) suspects.push(id + ': no onclick and no visible effect');
+          if (hasOnclick === false && s0 === s1 && !DELEGATED.has(id)) suspects.push(id + ': no onclick and no visible effect');
           return 'clicked';
         };
         // Клик по кнопке без id (по тексту): эффект — изменение состояния.
@@ -12944,7 +12945,7 @@ app.whenReady().then(() => {
             clicked.push('widget:' + b.id);
             wSeen[b.id] = true;
             if (after > before) errors.push('widget:' + b.id + ': ' + JSON.stringify(JSON.parse(await wjs(`JSON.stringify(window.__errs)`)).slice(before)));
-            if (!b.hasOnclick) suspects.push('widget:' + b.id + ': no onclick');
+            if (!b.hasOnclick && b.id !== 'wCycle' && b.id !== 'wGear') suspects.push('widget:' + b.id + ': no onclick'); // wCycle/wGear — делегированный обработчик шапки виджета
             if (b.id === 'wGear') { // панель настроек виджета — ещё кнопки внутри
               await sleep(400);
               const inner = JSON.parse(await wjs(`JSON.stringify([...document.querySelectorAll('button')].map(function(x){ return x.id || null; }))`));

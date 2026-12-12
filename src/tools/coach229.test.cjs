@@ -59,7 +59,12 @@ test('виджет: DIP, якорь, shape, палитры контраст, п�
   const applied = C.applyPreset({ widgetScale: 9, custom: 1 }, 'ghost');
   assert.equal(applied.settings.widgetClickThrough, true);
   assert.equal(applied.settings.custom, 1);
-  assert.ok(applied.settings.widgetScale <= 1.6);
+  // Пресет не трогает настройки вне своего списка (включая кламп):
+  // диапазоны — забота слоя настроек main.
+  assert.equal(applied.settings.widgetScale, 9);
+  // После «Призрака» любой другой пресет снимает click-through явно.
+  assert.equal(C.applyPreset(applied.settings, 'compact').settings.widgetClickThrough, false);
+  assert.equal(C.applyPreset(applied.settings, 'streamer').settings.widgetClickThrough, false);
   assert.equal(C.applyPreset({}, 'nope'), null);
 });
 
@@ -172,4 +177,112 @@ test('createShapeApplier: флаг выкл не трогает окно, вкл
   applier.apply();
   assert.deepEqual(calls[1], [{ x: 0, y: 0, width: 480, height: 256 }]);
   assert.equal(applier.isActive(), false);
+});
+
+test('ПКОУЧ: ничья/неизвестный исход не поражение, порядок по ts', () => {
+  const draw = C.sessionEvents(
+    [
+      { result: 'loss', damage: 900, tank: null },
+      { result: 'loss', damage: 800, tank: null },
+      { result: 'draw', damage: 1500, tank: null },
+    ],
+    {},
+  );
+  assert.equal(draw.battles, 2);
+  assert.ok(!draw.events.some((e) => e.type === 'tilt'));
+  assert.equal(C.sessionEvents([{ damage: 1000, tank: null }], {}).battles, 0);
+  // Лента не по порядку импорта: серия считается по ts.
+  const shuffled = C.sessionEvents(
+    [
+      { win: false, damage: 1, ts: 3000 },
+      { win: true, damage: 1, ts: 1000 },
+      { win: false, damage: 1, ts: 4000 },
+      { win: false, damage: 1, ts: 2000 },
+      { win: false, damage: 1, ts: 5000 },
+    ],
+    {},
+  );
+  assert.equal(shuffled.streak.length, 4);
+  assert.ok(shuffled.events.some((e) => e.type === 'tilt'));
+  // Ключ эпизода стабилен при росте серии.
+  const k4 = shuffled.events.find((e) => e.type === 'tilt').key;
+  const k5 = C.sessionEvents(
+    [true, false, false, false, false, false].map((win) => R(win, 1)),
+    {},
+  ).events.find((e) => e.type === 'tilt').key;
+  assert.equal(k4, k5);
+});
+
+test('ПКОУЧ: прогноз не инвертируется, потолок 5-95, Brier out-of-sample', () => {
+  let seed = 42;
+  const rnd = () => {
+    seed = (seed * 1103515245 + 12345) % 2147483648;
+    return seed / 2147483648;
+  };
+  const rs = Array.from({ length: 50 }, () => R(rnd() < 0.62, 1800));
+  const fit = C.fitPlatt(C.walkForwardPairs(rs));
+  assert.equal(fit.ok, true);
+  assert.ok(fit.a > 0);
+  assert.ok(fit.predictPct(0.95) >= 40 && fit.predictPct(0.05) <= 60);
+  assert.equal(fit.predictPct(null), null);
+  assert.equal(fit.predictPct(''), null);
+  assert.ok(fit.brierOos != null && fit.oos === true && fit.holdoutN > 0);
+  assert.equal(fit.brier, fit.brierOos);
+  const sep = [];
+  for (let i = 0; i < 20; i++) {
+    sep.push({ score: 0.9, outcome: 1 });
+    sep.push({ score: 0.1, outcome: 0 });
+  }
+  const fSep = C.fitPlatt(sep);
+  assert.ok(fSep.predictPct(0.9) <= 95 && fSep.predictPct(0.1) >= 5);
+  // currentScore — та же величина, что обучающий score.
+  assert.equal(C.currentScore([R(true, 1), R(false, 1)]), 6 / 12);
+  assert.equal(C.currentScore([]), null);
+});
+
+test('ПКОУЧ: антиспам cooldown для tilt, кэш без коллизий, якорь, палитры, попап', () => {
+  assert.equal(
+    C.shouldNotify({ seenKeys: ['lossstreak-3'], lastAt: 100000 }, { key: 'lossstreak-4', priority: 90 }, 100100, 300000).show,
+    false,
+  );
+  const noTime = C.shouldNotify({ seenKeys: [], lastAt: null }, { key: 'x', priority: 50 }, null, 300000);
+  assert.ok(noTime.nextState.lastAt > 0);
+  const circ = { a: 1 };
+  circ.self = circ;
+  assert.equal(typeof C.cacheKey(circ), 'string');
+  assert.notEqual(C.cacheKey({ x: NaN }), C.cacheKey({ x: null }));
+  assert.notEqual(C.cacheKey({ d: new Date(0) }), C.cacheKey({ d: new Date(86400000) }));
+  const cache = C.createExactCache({ max: 10, ttlMs: 60000 });
+  cache.set('k', 'v');
+  assert.equal(cache.get('k', Date.now()), 'v');
+  const off = C.createExactCache({ max: 0 });
+  assert.equal(off.set('a', '1', 0), false);
+  assert.equal(off.stats().size, 0);
+  const anch = C.anchorPosition(
+    { x: 1920, y: 1080 },
+    { x: 0, y: 0, width: 1920, height: 1080 },
+    { x: 0, y: 0, width: 1280, height: 720 },
+    { width: 440, height: 120 },
+  );
+  assert.deepEqual(anch, { x: 840, y: 600 });
+  assert.equal(
+    C.anchorPosition({ x: 10, y: 10 }, { x: 0, y: 0, width: 100, height: 100 }, { x: 0, y: 0, width: NaN, height: 100 }),
+    null,
+  );
+  assert.equal(
+    C.validatePalette({ bg: '#ffffff', text: '#17202e', accent: '#ffffff', good: '#15803d', bad: '#dc2626' }).ok,
+    false,
+  );
+  assert.ok(C.contrastRatio(C.PALETTES.light.accent, C.PALETTES.light.bg) >= 4.5);
+  assert.deepEqual(C.popupModelPlan({ tankType: 'heavyTank' }).effects, []);
+  // Мусорный урон не тянет средний, тренд-шум не событие.
+  assert.equal(
+    C.sessionEvents([R(true, ''), R(true, -5), R(true, true), R(true, 2000)], {}).avgDamage,
+    2000,
+  );
+  const trend = C.sessionEvents(
+    [true, false, true, false, false, true, true, false, true, true].map((win) => R(win, 1000)),
+    {},
+  );
+  assert.ok(!trend.events.some((e) => e.type === 'trend'));
 });

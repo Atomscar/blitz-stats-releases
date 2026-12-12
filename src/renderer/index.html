@@ -261,7 +261,7 @@ body.widget .wrap{max-width:none;padding:0;margin:0}
 body.widget:not(.widget-settings) #app{height:100vh;display:flex;flex-direction:column;overflow:hidden}
 body.widget .w-strip{flex-wrap:wrap;flex:none;gap:4px;padding-left:8px;overflow:visible;min-height:58px;box-sizing:border-box;align-content:center} /* ПВ п.6 + ПН: min-height фиксирует Y кнопок шапки между видами; wrap — все включённые строки конструктора видны (перенос, не исчезновение), геометрия окна константна */
 .w-strip,.w-sub,.w-tanks,.w-advice,.w-tilt,.w-stale{background:var(--w-plate-bg,rgba(16,22,31,.92))}
-.w-tanks{flex:1 1 auto;min-height:0;overflow-y:auto}
+.w-tanks{flex:1 1 auto;min-height:0;max-height:100%;overflow-y:auto} /* buyer-audit229: прокручиваемый контейнер ограничен высотой окна */
 .w-sub,.w-advice,.w-tilt,.w-stale{flex:none}
 .w-item .lab,.w-item .val{max-width:100%;overflow:hidden;text-overflow:ellipsis}
 /* Пакет 4б (п.15–21): приглушение, клик по цифре, цель, спарклайн, меню. */
@@ -497,7 +497,7 @@ body[data-scheme="light"] .w-settings .hint{color:#aab8c8}
 
 /* 2.2.7 (п.4): окно настроек виджета — превью сверху, панель статично
    под ним; окно скроллится целиком, панель не fixed и не обрезается. */
-body.widget-settings{overflow-y:auto}
+body.widget-settings{height:100vh;max-height:100vh;overflow-y:auto} /* buyer-audit229: окно настроек влезает в экран и скроллится внутри, а не уходит за него */
 body.widget-settings #app{-webkit-app-region:no-drag}
 body.widget-settings .w-strip{padding-right:12px;cursor:default}
 body.widget-settings .w-controls{display:none}
@@ -1843,16 +1843,31 @@ function tankLabHtml(){
 function coach229Html(){
   const C=window.Coach229; if(!C) return '';
   const feed=(S.replay&&S.replay.feed)||[];
-  const results=feed.slice().reverse().map(r=>({win:r.result==='win',damage:r.damage,tank:r.tankName}));
-  const ses=(S.sessionBattles||[]).map(r=>({win:!!(r.win??r.victory),damage:r.damage,tank:r.tankName||r.tank}));
+  // Ничья и неизвестный результат — не поражение: win только true/false
+  // по факту, иначе undefined и модуль бой исключает. Порядок — по ts
+  // внутри модуля, не по порядку импорта. tank:null = танк неизвестен,
+  // исход известен (tank:undefined модуль считает неполной записью).
+  const results=feed.map(r=>({win:r.result==='win'?true:r.result==='loss'?false:undefined,result:r.result,damage:r.damage,tank:r.tankName||null,ts:r.ts}));
+  const ses=(S.sessionBattles||[]).map(r=>{const w=r.win??r.victory;return {win:typeof w==='boolean'?w:undefined,damage:r.damage,tank:r.tankName||r.tank||null,ts:r.at?Date.parse(r.at):r.ts};});
   const ev=C.sessionEvents(ses.length?ses:results,S.career||{});
-  const fit=C.fitPlatt(C.walkForwardPairs(results.length?results:ses));
-  const cur=ev.winrate==null?0.5:Math.max(0.05,Math.min(0.95,ev.winrate/100));
-  const forecast=fit.ok?`<div class="p1-kv"><span>Прогноз следующего боя (оценка)</span><b>${fit.predictPct(cur)}%</b></div><div class="p1-mut">Platt по ${fit.n} своим боям · Brier ${String(fit.brier).replace('.',',')} против базового ${String(fit.brierBase).replace('.',',')}. ${escHtml(fit.note)}</div>`:`<div class="hint">${escHtml(fit.reason)}</div>`;
-  const events=ev.events.length?ev.events.slice(0,4).map(e=>`<div class="p1-mut">• ${escHtml(e.text)}</div>`).join(''):`<div class="hint">${escHtml(ev.note||'Событий сессии пока нет — тренер молчит, а не спамит.')}</div>`;
+  const trainSeries=results.length?results:ses;
+  const fit=C.fitPlatt(C.walkForwardPairs(trainSeries));
+  // cur — та же величина, что обучающий score (сжатый винрейт), а не
+  // сырой винрейт сессии: иначе train/serve skew и инверсия прогноза.
+  const cur=C.currentScore(trainSeries);
+  const pct=fit.ok?fit.predictPct(cur):null;
+  const forecast=fit.ok?`<div class="p1-kv"><span>Прогноз следующего боя (оценка)</span><b>${pct==null?'—':pct+'%'}</b></div><div class="p1-mut">Platt по ${fit.n} своим боям · Brier out-of-sample ${fit.brier==null?'—':String(fit.brier).replace('.',',')} против базового ${fit.brierBase==null?'—':String(fit.brierBase).replace('.',',')}. ${escHtml(fit.note)}</div>`:`<div class="hint">${escHtml(fit.reason)}</div>`;
+  // Антиспам тренера: бейдж «новое» только если shouldNotify разрешил
+  // (один показ на эпизод + cooldown); список событий не прячем.
+  let freshKey=null;
+  try{
+    const st=JSON.parse(localStorage.getItem('blitzCoachNotify229')||'{}');
+    for(const e of ev.events){const n=C.shouldNotify(st,e,Date.now());if(n.show){freshKey=e.key;localStorage.setItem('blitzCoachNotify229',JSON.stringify(n.nextState));break;}}
+  }catch(e){/* антиспам не роняет карточку */}
+  const events=ev.events.length?ev.events.slice(0,4).map(e=>`<div class="p1-mut">• ${escHtml(e.text)}${e.key===freshKey?' <b>новое</b>':''}</div>`).join(''):`<div class="hint">${escHtml(ev.note||'Событий сессии пока нет — тренер молчит, а не спамит.')}</div>`;
   const palettes=Object.entries(C.PALETTES).map(([k,p])=>{const v=C.validatePalette(p);return `<span class="hint" style="display:inline-flex;gap:4px;align-items:center;margin:2px 8px 2px 0"><i style="width:14px;height:14px;border-radius:4px;background:${p.bg};border:2px solid ${p.accent};display:inline-block"></i>${escHtml(p.label)} · контраст ${String(v.contrast).replace('.',',')}:1</span>`;}).join('');
   const presets=Object.entries(C.WIDGET_PRESETS).map(([k,p])=>`<button class="btn small" data-widget-preset229="${k}">${escHtml(p.label)}</button>`).join(' ');
-  return `<div class="card"><h2 style="margin-top:0">🧠 ИИ-тренер сессии и прогноз</h2>${events}${forecast}<div class="lab" style="margin-top:10px">Палитры виджета (контраст проверен)</div><div>${palettes}</div><div class="lab" style="margin-top:8px">Пресеты виджета</div><div style="display:flex;gap:6px;flex-wrap:wrap">${presets}</div><div class="hint" style="margin-top:6px">Пресет меняет только настройки виджета. Сквозной режим и DIP-якорь монитора — в настройках виджета; попап после боя — своя схематичная 3D-модель без внешних библиотек.</div></div>`;
+  return `<div class="card"><h2 style="margin-top:0">🧠 ИИ-тренер сессии и прогноз</h2>${events}${forecast}<div class="lab" style="margin-top:10px">Палитры виджета (контраст всех цветов проверен)</div><div>${palettes}</div><div class="lab" style="margin-top:8px">Пресеты виджета</div><div style="display:flex;gap:6px;flex-wrap:wrap">${presets}</div><div class="hint" style="margin-top:6px">Пресет меняет только перечисленные настройки виджета и снимает сквозной режим, кроме «Призрака». DIP-якорь монитора — в настройках виджета; попап после боя — своя схематичная 3D-модель без внешних библиотек.</div></div>`;
 }
 function gunMarksHtml(){
   const rows = (S && S.replay && Array.isArray(S.replay.gunMarks)) ? S.replay.gunMarks : [];

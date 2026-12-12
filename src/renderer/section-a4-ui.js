@@ -132,7 +132,17 @@
   // Первый запуск НЕ блокирует приложение модалкой: покупатель сразу
   // видит интерфейс и настройки, а онбординг/тур предлагает
   // необязательная плашка снизу. Модалка открывается только по клику.
-  function showInvite(text, actionLabel, onAction, onDismiss) {
+  function showInvite(text, actionLabel, onAction, onDismiss, tries) {
+    // buyer-audit229: не второй оверлей поверх «Что нового»/модалки —
+    // ждём закрытия (до ~10 мин), плашка не помечена пройденной.
+    if (document.querySelector('.wn-overlay') || document.getElementById('a4Modal')) {
+      if ((tries || 0) < 600)
+        setTimeout(
+          () => showInvite(text, actionLabel, onAction, onDismiss, (tries || 0) + 1),
+          1000,
+        );
+      return;
+    }
     var old = document.getElementById('a4Invite');
     if (old) old.remove();
     var bar = el('div', 'card');
@@ -148,6 +158,7 @@
     var label = el('span', '', text);
     label.style.cssText = 'flex:1;min-width:180px';
     var action = el('button', 'btn small primary', actionLabel);
+    action.id = 'a4InviteAction';
     action.style.cssText = 'pointer-events:auto';
     action.onclick = () => {
       bar.remove();
@@ -156,12 +167,14 @@
     // «Позже» прячет плашку только на эту сессию: онбординг/тур НЕ
     // помечается пройденным и предложится при следующем запуске.
     var later = el('button', 'btn small', 'Позже');
+    later.id = 'a4InviteLater';
     later.style.cssText = 'pointer-events:auto';
     later.setAttribute('aria-label', 'Скрыть напоминание до следующего запуска');
     later.onclick = () => {
       bar.remove();
     };
     var dismiss = el('button', 'btn small', 'Пропустить');
+    dismiss.id = 'a4InviteDismiss';
     dismiss.style.cssText = 'pointer-events:auto';
     dismiss.onclick = () => {
       bar.remove();

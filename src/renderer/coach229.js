@@ -9,37 +9,120 @@
   if (typeof module === 'object' && module.exports) module.exports = factory();
   else root.Coach229 = factory();
 })(typeof self !== 'undefined' ? self : this, () => {
+  // Строгая цифра: null/''/true/[] — не ноль и не единица, а «нет данных».
+  // Числовая строка из настроек ('1.5') цифрой остаётся.
   const num = (v) => {
-    const n = Number(v);
-    return Number.isFinite(n) ? n : null;
+    if (typeof v === 'number') return Number.isFinite(v) ? v : null;
+    if (typeof v === 'string' && v.trim() !== '') {
+      const n = Number(v);
+      return Number.isFinite(n) ? n : null;
+    }
+    return null;
   };
   const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
   const r2 = (v) => Math.round(v * 100) / 100;
 
   // ---------- события сессии ----------
-  // results: [{win:bool, damage, survived?, tank?}] хронологически.
+  // results: [{win:bool|result:'win'|'loss', damage, survived?, tank?, ts?}].
+  // Ничья (result:'draw'), неизвестный результат и запись без исхода —
+  // НЕ поражение: такие бои исключаются, а не считаются в минус.
+  // Запись ленты, у которой поле tank прочитано из источника и отсутствует
+  // (tank: undefined при наличии ключа), — неполная: исход не выдумываем.
+  // Честный «танк неизвестен, исход известен» — tank: null.
+  // Порядок — по ts/at, а не по порядку импорта, если время есть.
+  function resultTs(r) {
+    const ts = num(r.ts);
+    if (ts != null) return ts;
+    if (typeof r.at === 'string') {
+      const parsed = Date.parse(r.at);
+      if (Number.isFinite(parsed)) return parsed;
+    }
+    return num(r.at);
+  }
   function normResults(results) {
     if (!Array.isArray(results)) return [];
-    return results
-      .filter((r) => r && typeof r.win === 'boolean')
-      .map((r) => ({
-        win: r.win,
-        damage: num(r.damage),
+    const out = [];
+    results.forEach((r, idx) => {
+      if (!r || typeof r !== 'object') return;
+      if ('tank' in r && r.tank === undefined) return;
+      let win = null;
+      if (r.result === 'win') win = true;
+      else if (r.result === 'loss') win = false;
+      else if (r.result != null)
+        return; // draw / мусор — не поражение
+      else if (typeof r.win === 'boolean') win = r.win;
+      else return; // исход неизвестен
+      const dmg = num(r.damage);
+      out.push({
+        win,
+        damage: dmg != null && dmg >= 0 ? dmg : null,
         survived: typeof r.survived === 'boolean' ? r.survived : null,
-        tank: r.tank || null,
-      }));
+        tank: typeof r.tank === 'string' && r.tank ? r.tank : null,
+        ts: resultTs(r),
+        _i: idx,
+      });
+    });
+    if (out.some((r) => r.ts != null))
+      out.sort(
+        (a, b) =>
+          (a.ts == null ? Infinity : a.ts) - (b.ts == null ? Infinity : b.ts) || a._i - b._i,
+      );
+    return out.map((r) => ({
+      win: r.win,
+      damage: r.damage,
+      survived: r.survived,
+      tank: r.tank,
+      ts: r.ts,
+    }));
+  }
+  // Текущий score той же величины, что обучающие пары walkForwardPairs:
+  // сжатый к 50% винрейт (wins+5)/(battles+10). UI обязан подавать в
+  // predictPct именно его, а не сырой винрейт сессии (train/serve skew).
+  function currentScore(results) {
+    const rs = normResults(results);
+    if (!rs.length) return null;
+    return (rs.filter((r) => r.win).length + 5) / (rs.length + 10);
+  }
+  // Точный тест Фишера (двусторонний) для таблицы 2x2: тренд 5v5 без
+  // значимости — шум, а не событие.
+  function fisherP(a, b, c, d) {
+    const logChoose = (n, k) => {
+      if (k < 0 || k > n) return -Infinity;
+      let s = 0;
+      for (let i = 1; i <= k; i++) s += Math.log(n - k + i) - Math.log(i);
+      return s;
+    };
+    const row1 = a + b,
+      col1 = a + c,
+      n = a + b + c + d;
+    const prob = (x) =>
+      Math.exp(logChoose(col1, x) + logChoose(n - col1, row1 - x) - logChoose(n, row1));
+    const pObs = prob(a);
+    let p = 0;
+    for (let x = Math.max(0, row1 - (n - col1)); x <= Math.min(row1, col1); x++)
+      if (prob(x) <= pObs * (1 + 1e-9)) p += prob(x);
+    return Math.min(1, p);
   }
   function sessionEvents(results, career) {
     const rs = normResults(results);
     const events = [];
     if (!rs.length)
-      return { events, battles: 0, note: 'События появятся после первого боя сессии.' };
+      return {
+        events,
+        battles: 0,
+        streak: null,
+        winrate: null,
+        avgDamage: null,
+        note: 'События появятся после первого боя сессии.',
+      };
     let streak = 1;
     for (let i = rs.length - 2; i >= 0 && rs[i].win === rs[rs.length - 1].win; i--) streak++;
     const lastWin = rs[rs.length - 1].win;
     if (streak >= 3)
       events.push({
-        key: (lastWin ? 'winstreak-' : 'lossstreak-') + streak,
+        // Ключ эпизода стабилен внутри серии (индекс её начала), а не
+        // растёт каждый бой: один показ на эпизод, новый эпизод — новый ключ.
+        key: (lastWin ? 'winstreak@' : 'lossstreak@') + (rs.length - streak),
         type: lastWin ? 'winstreak' : 'tilt',
         priority: lastWin ? 40 : 90,
         text: lastWin
@@ -55,7 +138,10 @@
       const last5 = rs.slice(-5),
         prev5 = rs.slice(-10, -5);
       const dw = winSlice(last5) - winSlice(prev5);
-      if (Math.abs(dw) >= 40)
+      const winsLast = last5.filter((r) => r.win).length;
+      const winsPrev = prev5.filter((r) => r.win).length;
+      // 80% vs 40% на 5v5 — Fisher p~0,52: шум не объявляем трендом.
+      if (Math.abs(dw) >= 40 && fisherP(winsLast, 5 - winsLast, winsPrev, 5 - winsPrev) < 0.05)
         events.push({
           key: 'trend-' + rs.length + '-' + Math.round(dw),
           type: 'trend',
@@ -74,7 +160,7 @@
     }
     const careerDmg = career ? num(career.avgDamage) : null;
     const sesDmg = dmgSlice(rs);
-    if (careerDmg && sesDmg != null && rs.length >= 5) {
+    if (careerDmg != null && careerDmg > 0 && sesDmg != null && rs.length >= 5) {
       const pct = ((sesDmg - careerDmg) / careerDmg) * 100;
       if (Math.abs(pct) >= 15)
         events.push({
@@ -86,8 +172,12 @@
     }
     const last = rs[rs.length - 1];
     if (last.damage != null && rs.length >= 3) {
-      const prevMax = Math.max(...rs.slice(0, -1).map((r) => r.damage || 0));
-      if (last.damage > prevMax && prevMax > 0)
+      const prevDmg = rs
+        .slice(0, -1)
+        .map((r) => r.damage)
+        .filter((x) => x != null);
+      const prevMax = prevDmg.length ? Math.max(...prevDmg) : null;
+      if (prevMax != null && last.damage > prevMax && prevMax > 0)
         events.push({
           key: 'record-' + rs.length,
           type: 'record',
@@ -112,44 +202,69 @@
     };
   }
   // Антиспам: одно событие — один показ, пауза между советами.
+  // Cooldown действует для всех приоритетов: tilt не спамит поверх паузы
+  // каждый следующий бой серии. Без nowMs берётся реальное время, а не
+  // null/0 — иначе cooldown молча умирает.
   function shouldNotify(state, event, nowMs, cooldownMs) {
     const st = state && typeof state === 'object' ? state : {};
     const seen = Array.isArray(st.seenKeys) ? st.seenKeys : [];
-    if (!event || !event.key || seen.includes(event.key))
+    if (!event?.key) return { show: false, reason: 'no-event' };
+    // Legacy-ключи lossstreak-3/-4 кодировали длину серии: та же семья —
+    // тот же эпизод. Новые ключи lossstreak@<начало> точны сами по себе.
+    const family = (k) => {
+      const m = /^(lossstreak|winstreak)-\d+$/.exec(String(k));
+      return m ? m[1] : null;
+    };
+    const fam = family(event.key);
+    if (seen.includes(event.key) || (fam && seen.some((k) => family(k) === fam)))
       return { show: false, reason: 'duplicate' };
-    const cd = num(cooldownMs) == null ? 5 * 60 * 1000 : cooldownMs;
-    if (
-      st.lastAt != null &&
-      num(nowMs) != null &&
-      nowMs - st.lastAt < cd &&
-      (event.priority || 0) < 90
-    )
-      return { show: false, reason: 'cooldown' };
+    const now = num(nowMs) == null ? Date.now() : nowMs;
+    const cd = num(cooldownMs) == null ? 5 * 60 * 1000 : Math.max(0, cooldownMs);
+    if (num(st.lastAt) != null && now - st.lastAt < cd) return { show: false, reason: 'cooldown' };
     return {
       show: true,
-      nextState: { seenKeys: seen.concat(event.key).slice(-100), lastAt: num(nowMs) },
+      nextState: { seenKeys: seen.concat(event.key).slice(-100), lastAt: now },
     };
   }
 
   // ---------- точный кэш ИИ (exact-match, без fuzzy) ----------
-  function stableStringify(v) {
-    if (v === null || typeof v !== 'object') return JSON.stringify(v);
-    if (Array.isArray(v)) return '[' + v.map(stableStringify).join(',') + ']';
-    return (
-      '{' +
-      Object.keys(v)
-        .sort()
-        .map((k) => JSON.stringify(k) + ':' + stableStringify(v[k]))
-        .join(',') +
-      '}'
-    );
+  // Стабильная сериализация без коллизий: NaN != null, разные Date
+  // различаются, undefined != отсутствие ключа, цикл не бросает.
+  function stableStringify(v, seen) {
+    if (v === undefined) return '"#undefined"';
+    if (typeof v === 'number') {
+      if (Number.isNaN(v)) return '"#NaN"';
+      if (!Number.isFinite(v)) return '"#' + String(v) + '"';
+      return Object.is(v, -0) ? '"#-0"' : JSON.stringify(v);
+    }
+    if (typeof v === 'bigint') return '"#bigint:' + String(v) + '"';
+    if (v === null || typeof v !== 'object') {
+      const s = JSON.stringify(v);
+      return s === undefined ? '"#' + typeof v + '"' : s;
+    }
+    if (v instanceof Date)
+      return '"#Date:' + (Number.isNaN(v.getTime()) ? 'invalid' : v.toISOString()) + '"';
+    const stack = seen || new Set();
+    if (stack.has(v)) return '"#cycle"';
+    stack.add(v);
+    const out = Array.isArray(v)
+      ? '[' + v.map((x) => stableStringify(x, stack)).join(',') + ']'
+      : '{' +
+        Object.keys(v)
+          .sort()
+          .map((k) => JSON.stringify(k) + ':' + stableStringify(v[k], stack))
+          .join(',') +
+        '}';
+    stack.delete(v);
+    return out;
   }
   function cacheKey(parts) {
-    return stableStringify(parts == null ? null : parts);
+    return stableStringify(parts);
   }
   function createExactCache(opts) {
     const o = opts || {};
-    const max = clamp(Math.floor(num(o.max) || 100), 1, 1000);
+    // max:0 — честный ноль (кэш выключен), а не молчаливые 100.
+    const max = num(o.max) == null ? 100 : clamp(Math.floor(o.max), 0, 1000);
     const ttl = num(o.ttlMs) == null ? 24 * 3600 * 1000 : Math.max(0, o.ttlMs);
     const map = new Map();
     let hits = 0,
@@ -161,7 +276,8 @@
           misses++;
           return null;
         }
-        if (num(nowMs) != null && nowMs - e.at > ttl) {
+        const now = num(nowMs) == null ? Date.now() : nowMs;
+        if (now - e.at > ttl) {
           map.delete(key);
           misses++;
           return null;
@@ -172,9 +288,10 @@
         return e.value;
       },
       set(key, value, nowMs) {
-        if (value == null || value === '') return false;
+        if (value == null || value === '' || max === 0) return false;
         map.delete(key);
-        map.set(key, { value, at: num(nowMs) || 0 });
+        // Без nowMs — реальное время: запись не протухает мгновенно.
+        map.set(key, { value, at: num(nowMs) == null ? Date.now() : nowMs });
         while (map.size > max) map.delete(map.keys().next().value);
         return true;
       },
@@ -194,27 +311,19 @@
 
   // ---------- прогноз: Platt + Brier, честно ----------
   const sigmoid = (z) => 1 / (1 + Math.exp(-clamp(z, -30, 30)));
-  // pairs: [{score:0..1, outcome:0|1}] — прошлые прогнозы и факты.
-  function fitPlatt(pairs) {
-    const ps = (Array.isArray(pairs) ? pairs : [])
-      .filter((p) => p && num(p.score) != null && (p.outcome === 0 || p.outcome === 1))
-      .map((p) => ({ x: clamp(p.score, 0.001, 0.999), y: p.outcome }));
-    const wins = ps.filter((p) => p.y === 1).length;
-    if (ps.length < 30 || wins === 0 || wins === ps.length)
-      return {
-        ok: false,
-        n: ps.length,
-        reason:
-          'Мало своих боёв для калибровки прогноза (нужно 30+ с победами и поражениями) — процент не выдумываем.',
-      };
+  // Регуляризация к identity (a=1, b=0): score уже вероятность (сжатый
+  // винрейт), без априора узкая обучающая полоса даёт дикий наклон и
+  // инверсию (горячая сессия -> 0%). Лямбда — сила априора в «боях».
+  const PLATT_PRIOR = 4;
+  function fitPlattModel(ps) {
     let a = 1,
       b = 0;
     for (let iter = 0; iter < 100; iter++) {
-      let ga = 0,
-        gb = 0,
-        haa = 1e-3,
+      let ga = PLATT_PRIOR * (a - 1),
+        gb = PLATT_PRIOR * b,
+        haa = PLATT_PRIOR + 1e-3,
         hab = 0,
-        hbb = 1e-3;
+        hbb = PLATT_PRIOR + 1e-3;
       for (const p of ps) {
         const z = Math.log(p.x / (1 - p.x));
         const q = sigmoid(a * z + b),
@@ -234,13 +343,62 @@
       b -= db;
       if (Math.abs(da) < 1e-8 && Math.abs(db) < 1e-8) break;
     }
-    const predict = (score) => {
-      const x = clamp(num(score) == null ? 0.5 : score, 0.001, 0.999);
-      return sigmoid(a * Math.log(x / (1 - x)) + b);
+    return { a, b };
+  }
+  // pairs: [{score:0..1, outcome:0|1}] — прошлые прогнозы и факты,
+  // хронологически (holdout — хвост, как будущее относительно прошлого).
+  function fitPlatt(pairs) {
+    const ps = (Array.isArray(pairs) ? pairs : [])
+      .filter((p) => p && num(p.score) != null && (p.outcome === 0 || p.outcome === 1))
+      .map((p) => ({ x: clamp(p.score, 0.001, 0.999), y: p.outcome }));
+    const wins = ps.filter((p) => p.y === 1).length;
+    if (ps.length < 30 || wins === 0 || wins === ps.length)
+      return {
+        ok: false,
+        n: ps.length,
+        reason:
+          'Мало своих боёв для калибровки прогноза (нужно 30+ с победами и поражениями) — процент не выдумываем.',
+      };
+    const bandLo = Math.min(...ps.map((p) => p.x));
+    const bandHi = Math.max(...ps.map((p) => p.x));
+    const { a, b } = fitPlattModel(ps);
+    if (!(a > 0))
+      return {
+        ok: false,
+        n: ps.length,
+        a: r2(a),
+        b: r2(b),
+        reason:
+          'Калибровка по прошлым боям не даёт честного сигнала (наклон не положительный) — процент не показываем, а не инвертируем.',
+      };
+    // Вне обучающей полосы не экстраполируем: score зажимается в полосу,
+    // итог дополнительно ограничен 5-95% (100%/0% не обещаем никогда).
+    const predictWith = (model, score) => {
+      const v = num(score);
+      if (v == null) return null;
+      const x = clamp(clamp(v, bandLo, bandHi), 0.001, 0.999);
+      return clamp(sigmoid(model.a * Math.log(x / (1 - x)) + model.b), 0.05, 0.95);
     };
-    const brier = ps.reduce((s, p) => s + (predict(p.x) - p.y) ** 2, 0) / ps.length;
+    const predict = (score) => predictWith({ a, b }, score);
+    const brierOf = (model, set) =>
+      set.reduce((s, p) => s + (predictWith(model, p.x) - p.y) ** 2, 0) / set.length;
     const base = wins / ps.length;
-    const brierBase = ps.reduce((s, p) => s + (base - p.y) ** 2, 0) / ps.length;
+    // Brier/skill — только out-of-sample: модель на первых 70%, оценка на
+    // хвосте. In-sample цифра честности не добавляет и в UI не идёт.
+    const holdN = Math.max(10, Math.floor(ps.length * 0.3));
+    const train = ps.slice(0, ps.length - holdN);
+    const hold = ps.slice(ps.length - holdN);
+    const trainWins = train.filter((p) => p.y === 1).length;
+    let brierOos = null,
+      brierBaseOos = null;
+    if (train.length >= 10 && trainWins > 0 && trainWins < train.length) {
+      const trainModel = fitPlattModel(train);
+      if (trainModel.a > 0) {
+        brierOos = brierOf(trainModel, hold);
+        const trainBase = trainWins / train.length;
+        brierBaseOos = hold.reduce((s, p) => s + (trainBase - p.y) ** 2, 0) / hold.length;
+      }
+    }
     const bins = [0, 0, 0, 0, 0].map((_, i) => ({
       from: i * 20,
       to: i * 20 + 20,
@@ -255,15 +413,24 @@
       bin.pred += q;
       bin.fact += p.y;
     }
+    const round4 = (v) => (v == null ? null : Math.round(v * 10000) / 10000);
     return {
       ok: true,
       n: ps.length,
       a: r2(a),
       b: r2(b),
+      band: [bandLo, bandHi],
       baseRate: r2(base),
-      brier: Math.round(brier * 10000) / 10000,
-      brierBase: Math.round(brierBase * 10000) / 10000,
-      skill: brierBase > 0 ? r2(1 - brier / brierBase) : null,
+      oos: brierOos != null,
+      holdoutN: brierOos != null ? hold.length : 0,
+      brierOos: round4(brierOos),
+      brierBaseOos: round4(brierBaseOos),
+      brierHoldout: round4(brierOos),
+      // brier/brierBase/skill для UI — те же out-of-sample значения.
+      brier: round4(brierOos),
+      brierBase: round4(brierBaseOos),
+      brierInSample: round4(brierOf({ a, b }, ps)),
+      skill: brierOos != null && brierBaseOos > 0 ? r2(1 - brierOos / brierBaseOos) : null,
       bins: bins
         .filter((x) => x.n)
         .map((x) => ({
@@ -274,9 +441,10 @@
           factPct: Math.round((x.fact / x.n) * 100),
         })),
       predictPct(score) {
-        return Math.round(predict(score) * 100);
+        const q = predict(score);
+        return q == null ? null : Math.round(q * 100);
       },
-      note: 'Прогноз калиброван Platt по вашим прошлым боям; Brier ниже базового — прогноз лучше среднего, выше — не лучше. Это оценка, не гарантия.',
+      note: 'Прогноз калиброван Platt по вашим прошлым боям и ограничен 5-95%; Brier посчитан out-of-sample (модель на первых 70% боёв, оценка на остальных): ниже базового — прогноз лучше среднего, выше — не лучше. Это оценка, не гарантия.',
     };
   }
   // Walk-forward пары из ленты боёв: score = винрейт до боя со сжатием к 50%.
@@ -295,14 +463,31 @@
   const dipToPhysical = (v, sf) => (num(v) == null || !(num(sf) > 0) ? null : Math.round(v * sf));
   const physicalToDip = (v, sf) => (num(v) == null || !(num(sf) > 0) ? null : Math.round(v / sf));
   // Якорь: доля позиции в workArea сохраняется при смене монитора/DPI.
-  function anchorPosition(pos, fromArea, toArea) {
-    if (!pos || !fromArea || !toArea || !(fromArea.width > 0) || !(fromArea.height > 0))
-      return null;
-    const fx = clamp((pos.x - fromArea.x) / fromArea.width, 0, 1);
-    const fy = clamp((pos.y - fromArea.y) / fromArea.height, 0, 1);
+  // Результат всегда внутри toArea: с размером виджета (size) целиком,
+  // без размера — хотя бы точка внутри, не на границе за экраном.
+  // Битые входные (NaN/строки/нулевые площади) — null, а не NaN-координата.
+  function anchorPosition(pos, fromArea, toArea, size) {
+    const px = num(pos?.x),
+      py = num(pos?.y);
+    const fx0 = num(fromArea?.x),
+      fy0 = num(fromArea?.y);
+    const fw = num(fromArea?.width),
+      fh = num(fromArea?.height);
+    const tx = num(toArea?.x),
+      ty = num(toArea?.y);
+    const tw = num(toArea?.width),
+      th = num(toArea?.height);
+    if ([px, py, fx0, fy0, fw, fh, tx, ty, tw, th].some((v) => v == null)) return null;
+    if (!(fw > 0 && fh > 0 && tw > 0 && th > 0)) return null;
+    const fx = clamp((px - fx0) / fw, 0, 1);
+    const fy = clamp((py - fy0) / fh, 0, 1);
+    const sw = num(size?.width),
+      sh = num(size?.height);
+    const maxX = tx + tw - (sw != null && sw > 0 ? sw : 1);
+    const maxY = ty + th - (sh != null && sh > 0 ? sh : 1);
     return {
-      x: Math.round(toArea.x + fx * toArea.width),
-      y: Math.round(toArea.y + fy * toArea.height),
+      x: Math.round(clamp(tx + fx * tw, tx, Math.max(tx, maxX))),
+      y: Math.round(clamp(ty + fy * th, ty, Math.max(ty, maxY))),
     };
   }
   // Прямоугольники для setShape: только видимые блоки, в границах окна.
@@ -437,7 +622,7 @@
       label: 'Светлая',
       bg: '#ffffff',
       text: '#17202e',
-      accent: '#d97706',
+      accent: '#b45309',
       good: '#15803d',
       bad: '#dc2626',
     },
@@ -481,20 +666,34 @@
     if (!p || typeof p !== 'object') return { ok: false, reason: 'Палитра не задана.' };
     for (const k of ['bg', 'text', 'accent', 'good', 'bad'])
       if (!hexRgb(p[k])) return { ok: false, reason: 'Цвет ' + k + ' должен быть #RRGGBB.' };
-    const ratio = contrastRatio(p.text, p.bg);
+    // Проверяются ВСЕ цвета цифр к фону, не только text: accent/good/bad
+    // тоже несут цифры и не должны сливаться с фоном.
+    const contrasts = {};
+    const bad = [];
+    for (const k of ['text', 'accent', 'good', 'bad']) {
+      contrasts[k] = contrastRatio(p[k], p.bg);
+      if (!(contrasts[k] >= 4.5)) bad.push(k + ' ' + contrasts[k] + ':1');
+    }
     return {
-      ok: ratio >= 4.5,
-      contrast: ratio,
-      reason:
-        ratio >= 4.5
-          ? ''
-          : 'Контраст текста к фону ' + ratio + ':1 ниже 4,5:1 — цифры будут плохо читаться.',
+      ok: bad.length === 0,
+      contrast: contrasts.text,
+      contrasts,
+      reason: bad.length
+        ? 'Контраст к фону ниже 4,5:1 (' + bad.join(', ') + ') — цифры будут плохо читаться.'
+        : '',
     };
   }
   const WIDGET_PRESETS = {
     compact: {
       label: 'Компактный',
-      settings: { widgetScale: 0.85, widgetOpacity: 0.85, widgetSparkline: false },
+      // clickThrough задаётся явно в каждом пресете: после «Призрака»
+      // виджет обязан снова стать кликабельным, а не остаться сквозным.
+      settings: {
+        widgetScale: 0.85,
+        widgetOpacity: 0.85,
+        widgetSparkline: false,
+        widgetClickThrough: false,
+      },
     },
     streamer: {
       label: 'Стример',
@@ -503,6 +702,7 @@
         widgetOpacity: 0.95,
         widgetPulse: true,
         widgetSparkline: true,
+        widgetClickThrough: false,
       },
     },
     ghost: {
@@ -534,8 +734,13 @@
     if (!preset) return null;
     const out = Object.assign({}, current && typeof current === 'object' ? current : {});
     for (const k of PRESET_KEYS) if (k in preset.settings) out[k] = preset.settings[k];
-    out.widgetScale = clamp(num(out.widgetScale) || 1, 0.6, 1.6);
-    out.widgetOpacity = clamp(num(out.widgetOpacity) == null ? 0.92 : out.widgetOpacity, 0, 1);
+    // Клампятся только значения самого пресета. Настройки вне списка
+    // пресета не трогаются вообще (note обещает именно это); их диапазоны
+    // — забота слоя настроек main, а не пресета.
+    if ('widgetScale' in preset.settings)
+      out.widgetScale = clamp(num(out.widgetScale) || 1, 0.6, 1.6);
+    if ('widgetOpacity' in preset.settings)
+      out.widgetOpacity = clamp(num(out.widgetOpacity) == null ? 0.92 : out.widgetOpacity, 0, 1);
     return {
       settings: out,
       label: preset.label,
@@ -557,13 +762,17 @@
       renderer: 'canvas-own',
       rotate: !o.reducedMotion,
       fpsCap: o.reducedMotion ? 0 : 30,
-      effects: o.win ? ['green-glow', 'confetti'] : ['red-edge'],
+      // Неизвестный исход — не поражение: без win эффектов ни победы,
+      // ни поражения не рисуем.
+      outcome: o.win === true ? 'win' : o.win === false ? 'loss' : 'unknown',
+      effects: o.win === true ? ['green-glow', 'confetti'] : o.win === false ? ['red-edge'] : [],
       note: 'Свой canvas-растеризатор (схематичная 3D-модель). three.js не добавлен: в приложении нет glTF-моделей, тяжёлая библиотека без моделей не даст честную картинку.',
     };
   }
 
   return {
     sessionEvents,
+    currentScore,
     shouldNotify,
     stableStringify,
     cacheKey,

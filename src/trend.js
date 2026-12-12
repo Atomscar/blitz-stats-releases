@@ -15,6 +15,7 @@
 // Запасной путь — sessionBattles (бои сегодняшней сессии пополам);
 // он честно помечен source:'session', а не «форма за 7 дней».
 'use strict';
+const Analytics229 = require('./analytics229.js'); // п.66–68
 
 const MIN_BATTLES = 20;
 const WINDOW_DAYS = 7;
@@ -465,6 +466,9 @@ module.exports = {
   snapshotDeltas: snapshotDeltas,
   newcombeWilsonPp: newcombeWilsonPp,
   classifyDelta: classifyDelta,
+  bayesShrinkRate: Analytics229.bayesShrinkRate,
+  glicko2: Analytics229.glicko2,
+  cusumWinShift: Analytics229.cusumWinShift,
   MIN_BATTLES: MIN_BATTLES,
   WINDOW_DAYS: WINDOW_DAYS,
 };

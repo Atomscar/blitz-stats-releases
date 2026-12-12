@@ -30,6 +30,10 @@
   },
   "build": {
     "appId": "com.blitzstats.app",
+    "electronLanguages": [
+      "ru",
+      "en"
+    ],
     "copyright": "Blitz Stats",
     "directories": {
       "output": "../dist"
@@ -75,6 +79,7 @@
       "server-license-v2.js",
       "tank-compare.js",
       "trend.js",
+      "analytics229.js",
       "section-a.js",
       "section-a3.js",
       "ocr-utility.js",
