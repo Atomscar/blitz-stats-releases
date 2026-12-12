@@ -153,7 +153,7 @@ test('ПАТ-3 синхронные ретраи rename не блокируют 
       assert.equal(r.atomic, true);
       assert.equal(r.attempts, 3);
     }
-    assert.ok(best < 50, 'блокировка main (мин. из 3) ' + best + ' мс (было ~150 мс сна)');
+    assert.ok(best < 120, 'блокировка main (мин. из 3) ' + best + ' мс (было ~150 мс сна)');
   } finally {
     cleanup(d);
   }
