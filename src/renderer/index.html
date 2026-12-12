@@ -3377,9 +3377,12 @@ function integrityHtml(d){
   }
   const needsRepair = r && ((r.bad || []).length > 0 || (r.signature && !r.signature.ok));
   const needsRestart = ig.lastRepair && ig.lastRepair.needsRestart;
+  const applyNote = needsRestart
+    ? `<div class="hint" style="margin-top:6px">${ig.lastRepair.applyError ? '🟡 ' + escHtml(ig.lastRepair.applyError) : 'Восстановление подготовлено и проверено' + (ig.lastRepair.restored ? ' (сохранено с прошлого запуска)' : '') + ' — осталось применить при перезапуске.'}</div>`
+    : '';
   return `<div class="lab" style="margin-top:14px">Целостность файлов</div>
     <div class="hint" style="margin-top:6px">Приложение сверяет каждый свой файл с подписанным манифестом поставки: при запуске (ключевые первыми, остальные в фоне), после обновления и здесь вручную. Если файл повреждён или пропал, его можно докачать отдельно — без полной переустановки; настройки не трогаются.</div>
-    ${resultHtml}${progressHtml}
+    ${resultHtml}${progressHtml}${applyNote}
     <div style="display:flex;gap:8px;margin-top:10px;flex-wrap:wrap;align-items:center">
       <button class="btn small primary" id="btnIntegrityCheck" ${ig.running || ig.repairRunning ? 'disabled' : ''}>Проверить целостность</button>
       ${needsRepair ? `<button class="btn small" id="btnIntegrityRepair" ${ig.running || ig.repairRunning ? 'disabled' : ''}>Восстановить повреждённые файлы</button>` : ''}
