@@ -1,0 +1,105 @@
+// Blitz Stats — тесты горячих клавиш (2.2.7, п.3).
+// Запуск: node --test tools/hotkeys.test.cjs
+// Проверяет ЖИВОЙ модуль hotkeys.js: человекочитаемый формат,
+// честная проверка конфликтов (своя регистрация — не «занято»),
+// сохранение и сброс к умолчанию. Electron не нужен — мок globalShortcut.
+'use strict';
+
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const { createRequire } = require('node:module');
+
+const requireHere = createRequire(__filename);
+const Hotkeys = requireHere('../hotkeys.js');
+
+// Мок electron.globalShortcut: хранит зарегистрированные комбинации.
+function mockShortcut() {
+  const reg = new Set();
+  return {
+    _reg: reg,
+    isRegistered(acc) {
+      return reg.has(acc);
+    },
+    register(acc) {
+      if (reg.has(acc)) return false;
+      reg.add(acc);
+      return true;
+    },
+    unregister(acc) {
+      reg.delete(acc);
+    },
+    unregisterAll() {
+      reg.clear();
+    },
+  };
+}
+
+function defs(acc) {
+  return [{ id: 'toggle-widget', accelerator: acc, action: () => {} }];
+}
+
+test('formatAccelerator: «Ctrl + Shift + B», а не «CommandOrControl+Shift+B»', () => {
+  assert.equal(Hotkeys.formatAccelerator('CommandOrControl+Shift+B'), 'Ctrl + Shift + B');
+  assert.equal(Hotkeys.formatAccelerator('Ctrl+Shift+B'), 'Ctrl + Shift + B');
+  assert.equal(Hotkeys.formatAccelerator('Alt+F4'), 'Alt + F4');
+  assert.equal(Hotkeys.formatAccelerator('Meta+X'), 'Win + X');
+  assert.equal(Hotkeys.formatAccelerator('CommandOrControl+Alt+Delete'), 'Ctrl + Alt + Delete');
+  assert.equal(Hotkeys.formatAccelerator(''), '');
+  assert.equal(Hotkeys.formatAccelerator(null), '');
+});
+
+test('своя регистрация — не конфликт: пересохранение той же клавиши проходит', () => {
+  const gs = mockShortcut();
+  // 1) первая регистрация (запуск приложения).
+  const first = Hotkeys.registerHotkeys(gs, defs('CommandOrControl+Shift+B'));
+  assert.equal(first['toggle-widget'].ok, true);
+  // 2) перерегистрация после saveSettings — та же комбинация, owned.
+  // Без фикса owned это был бы ложный «conflict».
+  const again = Hotkeys.registerHotkeys(gs, defs('CommandOrControl+Shift+B'), {
+    owned: ['CommandOrControl+Shift+B'],
+  });
+  assert.equal(again['toggle-widget'].ok, true, JSON.stringify(again));
+  // 3) та же комбинация БЕЗ owned — честный конфликт (мок держит её).
+  const noOwned = Hotkeys.registerHotkeys(gs, defs('CommandOrControl+Shift+B'));
+  assert.equal(noOwned['toggle-widget'].ok, false);
+  assert.equal(noOwned['toggle-widget'].reason, 'conflict');
+});
+
+test('чужая комбинация — конфликт с человекочитаемым текстом', () => {
+  const gs = mockShortcut();
+  gs.register('CommandOrControl+Shift+K'); // «другое приложение» заняло её
+  const r = Hotkeys.registerHotkeys(gs, defs('CommandOrControl+Shift+K'));
+  assert.equal(r['toggle-widget'].ok, false);
+  assert.equal(r['toggle-widget'].reason, 'conflict');
+  assert.ok(r['toggle-widget'].message.includes('Ctrl + Shift + K'), r['toggle-widget'].message);
+  assert.ok(!r['toggle-widget'].message.includes('CommandOrControl'), r['toggle-widget'].message);
+  assert.ok(!r['toggle-widget'].message.includes('самой Blitz Stats'), r['toggle-widget'].message);
+});
+
+test('смена клавиши: старая снимается, новая регистрируется', () => {
+  const gs = mockShortcut();
+  Hotkeys.registerHotkeys(gs, defs('CommandOrControl+Shift+B'));
+  const r = Hotkeys.registerHotkeys(gs, defs('CommandOrControl+Shift+K'), {
+    owned: ['CommandOrControl+Shift+B'],
+  });
+  assert.equal(r['toggle-widget'].ok, true);
+  assert.equal(gs.isRegistered('CommandOrControl+Shift+B'), false, 'старая снята');
+  assert.equal(gs.isRegistered('CommandOrControl+Shift+K'), true, 'новая стоит');
+});
+
+test('сброс к умолчанию: Ctrl + Shift + B валиден и регистрируется', () => {
+  assert.equal(Hotkeys.DEFAULT_ACCELERATOR, 'CommandOrControl+Shift+B');
+  assert.equal(Hotkeys.isValidAccelerator(Hotkeys.DEFAULT_ACCELERATOR), true);
+  const gs = mockShortcut();
+  const r = Hotkeys.registerHotkeys(gs, defs(Hotkeys.DEFAULT_ACCELERATOR));
+  assert.equal(r['toggle-widget'].ok, true);
+});
+
+test('неверные комбинации отклоняются', () => {
+  const gs = mockShortcut();
+  assert.equal(Hotkeys.registerHotkeys(gs, defs('B'))['toggle-widget'].reason, 'invalid', 'одна клавиша без модификатора');
+  assert.equal(Hotkeys.registerHotkeys(gs, defs(''))['toggle-widget'].reason, 'invalid');
+  assert.equal(Hotkeys.registerHotkeys(gs, defs('Ctrl+Shift+Foo'))['toggle-widget'].reason, 'invalid');
+  assert.equal(Hotkeys.isValidAccelerator('CommandOrControl+Shift+F12'), true);
+  assert.equal(Hotkeys.isValidAccelerator('CommandOrControl+Space'), true);
+});

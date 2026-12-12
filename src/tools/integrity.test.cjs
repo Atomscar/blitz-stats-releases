@@ -1,0 +1,455 @@
+// Blitz Stats — тесты целостности файлов + целевого ремонта (пакет 6в).
+// Запуск: node --test tools/integrity.test.cjs
+// Собирает фейковую установку (exe/dll/locales/resources/app.asar),
+// подписывает манифест тестовой Ed25519-парой и проверяет: чистую
+// установку, повреждённый и пропавший файлы поименно, подправленный
+// манифест, полноту покрытия, лишние файлы, докачку single-range
+// запросами с локального сервера, отклонение подменённой докачки и
+// честный отказ без Range. Никаких реальных ключей.
+'use strict';
+
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const os = require('node:os');
+const path = require('node:path');
+const http = require('node:http');
+const crypto = require('node:crypto');
+const { execFileSync } = require('node:child_process');
+const { createRequire } = require('node:module');
+
+const requireHere = createRequire(__filename);
+const Integrity = requireHere('../integrity.js');
+const Diag = requireHere('../diagnostics.js');
+
+const { publicKey, privateKey } = crypto.generateKeyPairSync('ed25519');
+const PUB_PEM = publicKey.export({ type: 'spki', format: 'pem' });
+const PRIV_PEM = privateKey.export({ type: 'pkcs8', format: 'pem' });
+
+const ASAR_FILES = {
+  'main.js': '// main\n'.repeat(50),
+  'preload.js': '// preload\n'.repeat(20),
+  'diagnostics.js': '// diagnostics\n'.repeat(30),
+  'integrity.js': '// integrity\n'.repeat(30),
+  'package.json': '{"name":"blitz-stats","version":"2.2.7"}\n',
+  'renderer/index.html': '<html>Blitz Stats</html>\n'.repeat(40),
+  'assets/logo.png': Buffer.from([0x89, 0x50, 0x4e, 0x47, 1, 2, 3, 4, 5]),
+};
+
+async function buildInstall(root, asarOverrides) {
+  const appDir = path.join(root, 'app');
+  fs.mkdirSync(path.join(appDir, 'resources'), { recursive: true });
+  fs.mkdirSync(path.join(appDir, 'locales'), { recursive: true });
+  fs.writeFileSync(path.join(appDir, 'Blitz Stats.exe'), Buffer.alloc(4096, 0x4d));
+  fs.writeFileSync(path.join(appDir, 'ffmpeg.dll'), Buffer.alloc(2048, 0x5a));
+  fs.writeFileSync(path.join(appDir, 'locales', 'ru.pak'), 'ru-locale'.repeat(100));
+  fs.writeFileSync(path.join(appDir, 'resources', 'app-update.yml'), 'provider: generic\n');
+  fs.writeFileSync(path.join(appDir, 'icon.ico'), Buffer.alloc(512, 1));
+  fs.writeFileSync(path.join(appDir, 'refresh-taskbar-icon.ps1'), '# ps1\n');
+  fs.writeFileSync(path.join(appDir, 'Uninstall.exe'), Buffer.alloc(1024, 2));
+  const files = Object.assign({}, ASAR_FILES, asarOverrides || {});
+  const entries = Object.keys(files)
+    .filter((name) => files[name] !== null)
+    .map((name) => {
+      const data = Buffer.isBuffer(files[name]) ? files[name] : Buffer.from(files[name]);
+      return { path: name, size: data.length, data };
+    });
+  await Integrity.writeAsar(path.join(appDir, 'resources', 'app.asar'), entries);
+  return appDir;
+}
+
+async function signInstall(appDir) {
+  const shipped = await Integrity.collectShippedFiles(appDir, []);
+  const manifest = Integrity.buildManifest('2.2.7', shipped, '2026-12-12T00:00:00.000Z');
+  const bytes = Integrity.serializeManifest(manifest);
+  const signature = Integrity.signManifest(bytes, PRIV_PEM);
+  fs.writeFileSync(path.join(appDir, Integrity.MANIFEST_REL), bytes);
+  fs.writeFileSync(path.join(appDir, Integrity.MANIFEST_SIG_REL), signature + '\n');
+  return { shipped, manifest, bytes, signature };
+}
+
+function verify(appDir, signed, mode) {
+  return Integrity.verifyInstall({
+    appDir,
+    manifest: signed.manifest,
+    manifestBytes: signed.bytes,
+    signatureB64: signed.signature,
+    publicKeyPem: PUB_PEM,
+    mode: mode || 'full',
+  });
+}
+
+function serveFile(filePath, opts) {
+  const o = opts || {};
+  const data = fs.readFileSync(filePath);
+  const server = http.createServer((req, res) => {
+    const range = req.headers.range;
+    if (!o.ignoreRange && range) {
+      const m = String(range).match(/bytes=(\d+)-(\d+)/);
+      if (m) {
+        const start = Number(m[1]);
+        const end = Math.min(Number(m[2]), data.length - 1);
+        res.writeHead(206, {
+          'Content-Range': 'bytes ' + start + '-' + end + '/' + data.length,
+          'Content-Length': end - start + 1,
+        });
+        res.end(data.subarray(start, end + 1));
+        return;
+      }
+    }
+    res.writeHead(200, { 'Content-Length': data.length });
+    res.end(data);
+  });
+  return new Promise((resolve) => {
+    server.listen(0, '127.0.0.1', () => {
+      resolve({ server, url: 'http://127.0.0.1:' + server.address().port + '/repair.zip' });
+    });
+  });
+}
+
+test('чистая установка: всё зелёное, манифест покрывает все файлы до одного', async () => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'blitz-integrity-'));
+  const appDir = await buildInstall(root);
+  const signed = await signInstall(appDir);
+  // Полнота независимо: файлы каталога минус exempt + записи asar.
+  const installFiles = Integrity.walkInstallDir(appDir).filter(
+    (rel) => Integrity.MANIFEST_EXEMPT.indexOf(rel) === -1,
+  );
+  const asarIndex = await Integrity.readAsarIndex(path.join(appDir, 'resources', 'app.asar'));
+  const expectedTotal = installFiles.length + asarIndex.entries.filter((e) => !e.unpacked).length;
+  assert.equal(signed.manifest && Object.keys(signed.manifest.files).length, expectedTotal);
+  assert.equal(signed.shipped.length, expectedTotal);
+  const progress = [];
+  const result = await Integrity.verifyInstall({
+    appDir,
+    manifest: signed.manifest,
+    manifestBytes: signed.bytes,
+    signatureB64: signed.signature,
+    publicKeyPem: PUB_PEM,
+    mode: 'full',
+    onProgress: (p) => progress.push(p),
+  });
+  assert.equal(result.ok, true, JSON.stringify(result.bad));
+  assert.equal(result.checked, result.total);
+  assert.deepEqual(result.extra, []);
+  assert.equal(progress.length, result.total);
+  assert.equal(progress[progress.length - 1].done, result.total);
+  // Ключевые файлы проверяются первыми.
+  assert.equal(progress[0].path, 'Blitz Stats.exe');
+  assert.equal(progress[1].path, 'resources/app.asar');
+  const detail = Integrity.integrityDetail(result);
+  assert.equal(detail.status, 'ok');
+  assert.match(detail.detail, new RegExp('Проверено файлов: ' + result.total));
+});
+
+test('повреждённый файл пойман поименно; быстрая проверка ключевых — первой', async () => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'blitz-integrity-'));
+  const appDir = await buildInstall(root);
+  const signed = await signInstall(appDir);
+  // Портим неключевой файл: полная проверка ловит, быстрая — нет
+  // (это порядок/приоритет, покрытие полной не сокращается).
+  fs.writeFileSync(path.join(appDir, 'locales', 'ru.pak'), 'ПОРЧА'.repeat(100));
+  const full = await verify(appDir, signed);
+  assert.equal(full.ok, false);
+  assert.deepEqual(
+    full.bad.map((b) => b.path),
+    ['locales/ru.pak'],
+  );
+  assert.equal(full.bad[0].reason, 'mismatch');
+  const key = await verify(appDir, signed, 'key');
+  assert.equal(key.ok, true);
+  assert.ok(key.checked < key.total);
+  // Портим ключевой файл внутри asar.
+  const root2 = fs.mkdtempSync(path.join(os.tmpdir(), 'blitz-integrity-'));
+  const appDir2 = await buildInstall(root2);
+  const signed2 = await signInstall(appDir2);
+  await buildInstall(root2, { 'main.js': '// ПОДМЕНА\n'.repeat(50) });
+  const key2 = await verify(appDir2, signed2, 'key');
+  assert.equal(key2.ok, false);
+  assert.ok(key2.bad.some((b) => b.path === 'resources/app.asar/main.js'));
+});
+
+test('пропавший diagnostics.js (кейс 2.2.6) пойман поименно', async () => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'blitz-integrity-'));
+  const appDir = await buildInstall(root);
+  const signed = await signInstall(appDir);
+  await buildInstall(root, { 'diagnostics.js': null });
+  const result = await verify(appDir, signed);
+  assert.equal(result.ok, false);
+  const missing = result.bad.find((b) => b.path === 'resources/app.asar/diagnostics.js');
+  assert.ok(missing, JSON.stringify(result.bad));
+  assert.equal(missing.reason, 'missing');
+  const detail = Integrity.integrityDetail(result);
+  assert.equal(detail.status, 'fail');
+  assert.match(detail.detail, /diagnostics\.js/);
+});
+
+test('подправленный манифест: подпись не сходится, проверка честно падает', async () => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'blitz-integrity-'));
+  const appDir = await buildInstall(root);
+  const signed = await signInstall(appDir);
+  const tampered = Buffer.from(
+    signed.bytes.toString('utf8').replace(/"sha256": "[0-9a-f]{64}"/, '"sha256": "' + '0'.repeat(64) + '"'),
+    'utf8',
+  );
+  const result = await Integrity.verifyInstall({
+    appDir,
+    manifest: Integrity.parseManifest(tampered),
+    manifestBytes: tampered,
+    signatureB64: signed.signature,
+    publicKeyPem: PUB_PEM,
+    mode: 'full',
+  });
+  assert.equal(result.signature.ok, false);
+  assert.equal(result.signature.reason, 'bad-signature');
+  assert.equal(result.ok, false);
+  assert.equal(Integrity.integrityDetail(result).status, 'fail');
+  // Отсутствующая подпись — тоже честный отказ, не «всё хорошо».
+  const noSig = Integrity.verifyManifestSignature(signed.bytes, '', PUB_PEM);
+  assert.deepEqual(noSig, { ok: false, reason: 'no-signature' });
+});
+
+test('лишние файлы в каталоге приложения докладываются, exempt — нет', async () => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'blitz-integrity-'));
+  const appDir = await buildInstall(root);
+  const signed = await signInstall(appDir);
+  fs.writeFileSync(path.join(appDir, 'evil.dll'), 'чужой');
+  fs.mkdirSync(path.join(appDir, 'resources', 'sub'), { recursive: true });
+  fs.writeFileSync(path.join(appDir, 'resources', 'sub', 'x.txt'), 'x');
+  const result = await verify(appDir, signed);
+  assert.deepEqual(result.extra, ['evil.dll', 'resources/sub/x.txt']);
+  assert.equal(Integrity.integrityDetail(result).status, 'warn');
+});
+
+test('целевой ремонт: битый докачан и заменён, пропавший восстановлен', async () => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'blitz-integrity-'));
+  const appDir = await buildInstall(root);
+  const signed = await signInstall(appDir);
+  const zipPath = path.join(root, 'BlitzStats-Repair-2.2.7.zip');
+  const zip = await Integrity.writeRepairZip(zipPath, signed.shipped);
+  assert.equal(zip.entries, signed.shipped.length - 1, 'контейнер app.asar в zip не кладётся');
+  // Портим внешний файл и убираем diagnostics.js из asar.
+  fs.writeFileSync(path.join(appDir, 'locales', 'ru.pak'), 'ПОРЧА'.repeat(100));
+  await buildInstall(root, { 'diagnostics.js': null });
+  fs.writeFileSync(path.join(appDir, 'locales', 'ru.pak'), 'ПОРЧА'.repeat(100));
+  const before = await verify(appDir, signed);
+  assert.equal(before.ok, false);
+  const paths = before.bad.map((b) => b.path); // контейнер пересобирается из записей
+  const { server, url } = await serveFile(zipPath);
+  try {
+    const stagingDir = path.join(root, 'staging');
+    const dl = await Integrity.downloadRepairFiles({
+      url,
+      paths: paths.filter((p) => p !== 'resources/app.asar'),
+      manifest: signed.manifest,
+      stagingDir,
+    });
+    assert.deepEqual(
+      dl.downloaded.slice().sort(),
+      paths.filter((p) => p !== 'resources/app.asar').sort(),
+    );
+    assert.ok(dl.downloadedBytes < zip.bytes, 'докачано меньше полного архива');
+    const applied = await Integrity.applyRepair({
+      appDir,
+      stagingDir,
+      manifest: signed.manifest,
+      paths,
+    });
+    assert.ok(applied.applied.includes('locales/ru.pak'), 'внешний файл заменён сразу');
+    assert.equal(applied.staged.length, 1, 'пересобранный asar ждёт перезапуска');
+    assert.match(applied.staged[0].to, /app\.asar$/);
+    // Применение при перезапуске (тот же план, что у помощника).
+    Integrity.applyStagedPlan(applied.plan);
+    const after = await verify(appDir, signed);
+    assert.equal(after.ok, true, JSON.stringify(after.bad));
+    assert.deepEqual(after.extra, []);
+  } finally {
+    server.close();
+  }
+});
+
+test('заблокированный класс (dll) идёт в staging, а не заменяется на ходу', async () => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'blitz-integrity-'));
+  const appDir = await buildInstall(root);
+  const signed = await signInstall(appDir);
+  const zipPath = path.join(root, 'repair.zip');
+  await Integrity.writeRepairZip(zipPath, signed.shipped);
+  fs.writeFileSync(path.join(appDir, 'ffmpeg.dll'), Buffer.alloc(2048, 0x11));
+  const { server, url } = await serveFile(zipPath);
+  try {
+    const stagingDir = path.join(root, 'staging');
+    await Integrity.downloadRepairFiles({
+      url,
+      paths: ['ffmpeg.dll'],
+      manifest: signed.manifest,
+      stagingDir,
+    });
+    const applied = await Integrity.applyRepair({
+      appDir,
+      stagingDir,
+      manifest: signed.manifest,
+      paths: ['ffmpeg.dll'],
+    });
+    assert.deepEqual(applied.applied, []);
+    assert.equal(applied.staged.length, 1);
+    Integrity.applyStagedPlan(applied.plan);
+    const after = await verify(appDir, signed);
+    assert.equal(after.ok, true, JSON.stringify(after.bad));
+  } finally {
+    server.close();
+  }
+});
+
+test('подменённый при докачке файл отклонён по хэшу манифеста', async () => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'blitz-integrity-'));
+  const appDir = await buildInstall(root);
+  const signed = await signInstall(appDir);
+  // Архив с подменённым содержимым того же размера.
+  const evilData = Buffer.from('X'.repeat(ASAR_FILES['diagnostics.js'].length));
+  const zipPath = path.join(root, 'evil.zip');
+  await Integrity.writeRepairZip(zipPath, [
+    { path: 'resources/app.asar/diagnostics.js', size: evilData.length, data: evilData },
+  ]);
+  const { server, url } = await serveFile(zipPath);
+  try {
+    await assert.rejects(
+      Integrity.downloadRepairFiles({
+        url,
+        paths: ['resources/app.asar/diagnostics.js'],
+        manifest: signed.manifest,
+        stagingDir: path.join(root, 'staging'),
+      }),
+      (e) => e.code === 'repair-hash-mismatch',
+    );
+  } finally {
+    server.close();
+  }
+});
+
+test('single-range недоступен: честный отказ для отката на переустановку', async () => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'blitz-integrity-'));
+  const appDir = await buildInstall(root);
+  const signed = await signInstall(appDir);
+  const zipPath = path.join(root, 'repair.zip');
+  await Integrity.writeRepairZip(zipPath, signed.shipped);
+  const { server, url } = await serveFile(zipPath, { ignoreRange: true });
+  try {
+    await assert.rejects(
+      Integrity.downloadRepairFiles({
+        url,
+        paths: ['locales/ru.pak'],
+        manifest: signed.manifest,
+        stagingDir: path.join(root, 'staging'),
+      }),
+      (e) => e.code === 'range-unavailable',
+    );
+  } finally {
+    server.close();
+  }
+});
+
+test('отчёт ассистенту: поименно, без личных путей и секретов', () => {
+  const text = Integrity.repairReportText({
+    version: '2.2.7',
+    outcome: 'целевой ремонт применён',
+    bad: [{ path: 'resources/app.asar/diagnostics.js', reason: 'missing' }],
+    extra: ['evil.dll'],
+    downloaded: ['resources/app.asar/diagnostics.js'],
+    downloadedBytes: 1234,
+    applied: [],
+    stagedCount: 1,
+  });
+  assert.match(text, /diagnostics\.js \[missing\]/);
+  assert.match(text, /Докачано целевым ремонтом \(1, 1234 байт\)/);
+  assert.doesNotMatch(text, /Users|home|apiKey|application_id/);
+});
+
+test('проверка диагностики «Целостность файлов» со статусом как у остальных', async () => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'blitz-integrity-'));
+  const appDir = await buildInstall(root);
+  const signed = await signInstall(appDir);
+  await buildInstall(root, { 'diagnostics.js': null });
+  const result = await verify(appDir, signed);
+  const r = await Diag.runDiagnostics({
+    integrityCheck: async () => Integrity.integrityDetail(result),
+  });
+  const check = r.checks.find((c) => c.id === 'integrity');
+  assert.ok(check);
+  assert.equal(check.title, 'Целостность файлов');
+  assert.equal(check.status, 'fail');
+  assert.match(check.detail, /diagnostics\.js/);
+});
+
+test('make-integrity-manifest: подписывает, самопроверяется, без ключа падает', async () => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'blitz-integrity-'));
+  const appDir = await buildInstall(root);
+  const zipPath = path.join(root, 'BlitzStats-Repair-2.2.7.zip');
+  const tool = path.join(__dirname, 'make-integrity-manifest.js');
+  const out = execFileSync(
+    process.execPath,
+    [tool, '--app-dir', appDir, '--version', '2.2.7', '--repair-zip', zipPath],
+    { env: Object.assign({}, process.env, { BLITZ_CHANNEL_SIGNING_KEY: PRIV_PEM }), encoding: 'utf8' },
+  );
+  assert.match(out, /самопроверка OK/);
+  assert.ok(fs.existsSync(path.join(appDir, Integrity.MANIFEST_REL)));
+  assert.ok(fs.existsSync(path.join(appDir, Integrity.MANIFEST_SIG_REL)));
+  assert.ok(fs.existsSync(zipPath));
+  const manifest = Integrity.parseManifest(
+    fs.readFileSync(path.join(appDir, Integrity.MANIFEST_REL)),
+  );
+  const check = await Integrity.verifyInstall({
+    appDir,
+    manifest,
+    manifestBytes: fs.readFileSync(path.join(appDir, Integrity.MANIFEST_REL)),
+    signatureB64: fs.readFileSync(path.join(appDir, Integrity.MANIFEST_SIG_REL), 'utf8'),
+    publicKeyPem: PUB_PEM,
+    mode: 'full',
+  });
+  assert.equal(check.ok, true, JSON.stringify(check.bad));
+  // Без ключа — exit 2 и понятная ошибка, манифест не перезаписывается молча.
+  assert.throws(
+    () =>
+      execFileSync(process.execPath, [tool, '--app-dir', appDir, '--version', '2.2.7'], {
+        env: Object.assign({}, process.env, { BLITZ_CHANNEL_SIGNING_KEY: '' }),
+        encoding: 'utf8',
+        stdio: 'pipe',
+      }),
+    (e) => e.status === 2 && /BLITZ_CHANNEL_SIGNING_KEY/.test(String(e.stderr)),
+  );
+});
+
+test('пересборка официального asar байт-в-байт (шаблон заголовка + integrity-блоки)', async (t) => {
+  let asar;
+  try {
+    asar = requireHere('@electron/asar');
+  } catch (e) {
+    t.skip('@electron/asar не установлен в этом дереве');
+    return;
+  }
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'blitz-integrity-'));
+  const stage = path.join(root, 'stage');
+  fs.mkdirSync(path.join(stage, 'renderer'), { recursive: true });
+  fs.writeFileSync(path.join(stage, 'main.js'), '// main\n'.repeat(500));
+  fs.writeFileSync(path.join(stage, 'diagnostics.js'), '// diag\n'.repeat(300));
+  fs.writeFileSync(path.join(stage, 'renderer', 'index.html'), '<html/>\n'.repeat(200));
+  const official = path.join(root, 'official.asar');
+  await asar.createPackage(stage, official);
+  const index = await Integrity.readAsarIndex(official);
+  const rebuilt = path.join(root, 'rebuilt.asar');
+  await Integrity.writeAsar(
+    rebuilt,
+    index.entries.map((e) => ({
+      path: e.path,
+      size: e.size,
+      unpacked: e.unpacked,
+      executable: e.executable,
+      sourcePath: official,
+      sourceOffset: index.dataStart + e.offset,
+    })),
+    { headerTemplate: index.header },
+  );
+  assert.equal(
+    await Integrity.sha256FileRange(rebuilt),
+    await Integrity.sha256FileRange(official),
+  );
+});

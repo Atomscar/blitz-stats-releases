@@ -35,11 +35,14 @@ function arg(name) {
 }
 
 const latestYmlPath = arg('--latest-yml');
+const latestSigPath = arg('--latest-sig');
+const latestLinuxYmlPath = arg('--latest-linux-yml');
+const latestLinuxSigPath = arg('--latest-linux-sig');
 const version = arg('--version');
 const repo = arg('--repo') || 'Atomscar/blitz-stats-releases';
-if (!latestYmlPath || !version) {
+if (!latestYmlPath || !latestSigPath || !latestLinuxYmlPath || !latestLinuxSigPath || !version) {
   console.error(
-    'usage: node verify-release-channel.js --latest-yml <latest.yml> --version <X.Y.Z> [--repo <owner/repo>]',
+    'usage: node verify-release-channel.js --latest-yml <latest.yml> --latest-sig <latest.yml.sig> --latest-linux-yml <latest-linux.yml> --latest-linux-sig <latest-linux.yml.sig> --version <X.Y.Z> [--repo <owner/repo>]',
   );
   process.exit(2);
 }
@@ -87,11 +90,55 @@ else if (fileSha !== topSha)
   fail(`latest.yml: files[].sha512 (${fileSha}) != верхний sha512 (${topSha})`);
 else ok('sha512 в files[] и верхний совпадают');
 
+// 2.2.7 пакет 7: blockMapSize обязателен — клиент сверяет по нему
+// скачанный blockmap собственной дельты с подписанным каналом.
+const blockMapSizeMatch = yml.match(/^\s+blockMapSize:\s*(\d+)\s*$/m);
+if (!blockMapSizeMatch) fail('latest.yml: нет files[].blockMapSize (дельта-обновления)');
+else if (!(Number(blockMapSizeMatch[1]) > 0)) fail('latest.yml: blockMapSize не положительный');
+else ok(`files[].blockMapSize=${blockMapSizeMatch[1]} байт`);
+
 const expectedSize = sizeMatch ? Number(sizeMatch[1]) : null;
 if (!sizeMatch) fail('latest.yml: нет files[].size');
 else if (!(expectedSize > 50_000_000))
   fail(`latest.yml: подозрительный размер установщика ${expectedSize} байт (ожидалось ~90 МБ)`);
 else ok(`files[].size=${expectedSize} байт`);
+
+// Подписи канала проверяются тем же публичным ключом, который вшит в
+// приложение. Наличие секрета в CI само по себе ничего не доказывает:
+// если пара не та, клиенты fail-closed заблокируют OTA при зелёном CI.
+function verifyChannelSignature(ymlPath, sigPath, label) {
+  try {
+    const mainCandidates = [
+      path.join(__dirname, '..', 'main.js'),
+      path.join(__dirname, '..', 'src', 'main.js'),
+    ];
+    const mainPath = mainCandidates.find((candidate) => fs.existsSync(candidate));
+    if (!mainPath) throw new Error('main.js не найден рядом с инструментом или в src/');
+    const main = fs.readFileSync(mainPath, 'utf8');
+    const keyMatch = main.match(/const LATEST_YML_PUBLIC_KEY_PEM = '([^']+)'/);
+    if (!keyMatch) {
+      fail(`${label}: в main.js не найден LATEST_YML_PUBLIC_KEY_PEM`);
+      return;
+    }
+    const publicKeyPem = keyMatch[1].replace(/\\n/g, '\n');
+    const data = fs.readFileSync(ymlPath);
+    const signature = Buffer.from(fs.readFileSync(sigPath, 'utf8').trim(), 'base64');
+    const valid = crypto.verify(null, data, crypto.createPublicKey(publicKeyPem), signature);
+    if (!valid) fail(`${label}: подпись Ed25519 не сошлась с публичным ключом приложения`);
+    else ok(`${label}: подпись Ed25519 сошлась с публичным ключом приложения`);
+  } catch (e) {
+    fail(`${label}: проверка подписи не удалась: ${e.message}`);
+  }
+}
+verifyChannelSignature(latestYmlPath, latestSigPath, 'latest.yml.sig');
+verifyChannelSignature(latestLinuxYmlPath, latestLinuxSigPath, 'latest-linux.yml.sig');
+try {
+  if (!fs.readFileSync(latestYmlPath).equals(fs.readFileSync(latestLinuxYmlPath))) {
+    fail('latest-linux.yml не является байт-копией latest.yml');
+  } else ok('latest-linux.yml — байт-копия latest.yml');
+} catch (e) {
+  fail(`latest-linux.yml: не удалось сравнить с latest.yml: ${e.message}`);
+}
 
 if (failures.length > 0) {
   console.error(`\nИТОГО: ${failures.length} ошибок в latest.yml — канал НЕ обновлять.`);

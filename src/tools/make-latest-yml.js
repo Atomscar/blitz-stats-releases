@@ -124,6 +124,11 @@ const yml =
   '    size: ' +
   size +
   '\n' +
+  // 2.2.7 пакет 7: размер blockmap — клиент сверяет скачанный blockmap
+  // дельты с каналом (подписанный latest.yml — якорь).
+  '    blockMapSize: ' +
+  fs.statSync(blockmap).size +
+  '\n' +
   'path: ' +
   installerName +
   '\n' +

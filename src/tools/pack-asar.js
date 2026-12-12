@@ -1,38 +1,45 @@
 // pack-asar.js — manual app.asar packer + app-update.yml writer.
 //
-// electron-builder --win --dir упаковывает asar сам, но релизная процедура
-// Blitz Stats (с 2.2.2) перепаковывает его здесь: минификация кода
-// (tools/minify-stage.js), integrity.json и app-update.yml для
-// generic-провайдера — ровно то, что electron-builder положил бы сам.
-// Usage: node tools/pack-asar.js   (run from src/)
-//
-// ИСПРАВЛЕНО для автосборки (было — ломало чистый checkout):
-//   1) STAGE был захардкожен как '/tmp/blitz-asar-stage' (Linux-путь) —
-//      теперь os.tmpdir(), работает и на windows-раннере;
-//   2) build-конфиг читался из <repo-root>/package.json — в репозитории
-//      единственный package.json лежит рядом, в src/ (ROOT/package.json);
-//   3) @electron/asar и terser теперь объявлены в devDependencies
-//      (раньше asar был недокументированным транзитивным пакетом,
-//      а terser вообще брался из локальной папки ~/.build-tools).
-// OUT_DIR: ../dist/win-unpacked/resources — electron-builder в src/
-// кладёт распакованную сборку в ../dist (directories.output).
+// electron-builder --win --dir fails on this Linux VM at the "asar integrity"
+// step (it needs Wine to patch the exe). So the asar is packed here with
+// @electron/asar, following the "files" globs in package.json, and
+// app-update.yml is written next to it in resources/ — exactly where
+// electron-builder would put it for a generic-provider build.
+// Usage: node tools/pack-asar.js   (run from src-build/)
 'use strict';
 const fs = require('fs');
 const path = require('path');
-const os = require('os');
-const crypto = require('crypto');
 const { execSync } = require('child_process');
 const asar = require('@electron/asar');
 
 const ROOT = path.join(__dirname, '..');
 const OUT_DIR = path.join(ROOT, '..', 'dist', 'win-unpacked', 'resources');
-const STAGE = path.join(os.tmpdir(), 'blitz-asar-stage');
+const STAGE = process.env.BLITZ_ASAR_STAGE || '/tmp/blitz-asar-stage'; // 2.2.4: /tmp на этой ВМ — tmpfs 512 МБ и часто полон; стадия переезжает через BLITZ_ASAR_STAGE
 
-function copyRecursive(src, dest) {
+function globToRegExp(glob) {
+  const escaped = glob
+    .replace(/[.+^${}()|[\]\\]/g, '\\$&')
+    .replace(/\*/g, '[^/]*')
+    .replace(/\?/g, '[^/]');
+  return new RegExp('^' + escaped + '$');
+}
+
+function copyRecursive(src, dest, rel, exclusions) {
+  const relPath = String(rel || '')
+    .split(path.sep)
+    .join('/');
+  if (relPath && (exclusions || []).some((re) => re.test(relPath))) return;
   const st = fs.statSync(src);
   if (st.isDirectory()) {
     fs.mkdirSync(dest, { recursive: true });
-    for (const e of fs.readdirSync(src)) copyRecursive(path.join(src, e), path.join(dest, e));
+    for (const e of fs.readdirSync(src)) {
+      copyRecursive(
+        path.join(src, e),
+        path.join(dest, e),
+        relPath ? relPath + '/' + e : e,
+        exclusions,
+      );
+    }
   } else {
     fs.mkdirSync(path.dirname(dest), { recursive: true });
     fs.copyFileSync(src, dest);
@@ -40,12 +47,93 @@ function copyRecursive(src, dest) {
 }
 
 async function main() {
-  // build-конфиг (files/publish) живёт в src/package.json.
+  // Пакет 5б (2.2.7): ОДИН источник истины упаковки — src-build/package.json
+  // (как стейджинг src/package.json). Раньше читался корневой
+  // blitz-stats-exe-v2/package.json (v2.2.4, без diagnostics/self-check) —
+  // ручная упаковка воспроизводила аварию 2.2.6 «Cannot find module».
+  // Корневой package.json теперь зеркало; расхождение build.files/версии
+  // и любой непокрытый require роняют упаковку ДО записи в dist/.
   const pkg = JSON.parse(fs.readFileSync(path.join(ROOT, 'package.json'), 'utf8'));
+  const { checkPackCompleteness } = require('./pack-completeness.js');
+  const parentPkgPath = path.join(ROOT, '..', 'package.json');
+  let mirrorPkgPath = null;
+  if (fs.existsSync(parentPkgPath)) {
+    const parentPkg = JSON.parse(fs.readFileSync(parentPkgPath, 'utf8'));
+    // Живое дерево: родительский package.json — зеркало приложения.
+    // Репозиторий релизов: родительский package.json — только инструменты
+    // репозитория (name blitz-stats-releases, без build), зеркалом не является.
+    if (parentPkg.name === pkg.name && parentPkg.build) mirrorPkgPath = parentPkgPath;
+  }
+  const completeness = checkPackCompleteness(ROOT, mirrorPkgPath);
+  if (!completeness.ok) {
+    throw new Error(
+      '[pack-completeness] упаковка остановлена:\n  - ' + completeness.errors.join('\n  - '),
+    );
+  }
+  console.log(
+    '[pack-completeness] OK: паттернов ' +
+      completeness.patterns +
+      ', require проверено ' +
+      completeness.checkedRequires,
+  );
+  // 2.2.6, поток D-T1-fix (критик CD-T1, DEFECT 1): fuse-проверка идёт
+  // ПЕРВОЙ — до staging, минификации и любой записи в dist/. flipFuses
+  // работает только с exe-файлом и никак не зависит от asar, поэтому
+  // порядок безопасен. При падении fuse dist/ остаётся нетронутым
+  // (старые app.asar + app-update.yml), а не
+  // half-built: раньше fuse шёл ПОСЛЕ перезаписи asar и ДО
+  // app-update.yml, и падение оставляло новый asar + новый integrity
+  // при stale/missing update-манифесте.
+  await applyFusesFailHard();
+  try {
+    await packAsar(pkg);
+  } finally {
+    // DEFECT 2 (критик CD-T1): STAGE чистится ВСЕГДА, и на success-пути,
+    // и при любом падении (раньше — только на success-пути и в начале
+    // следующего прогона; падение fuse оставляло /tmp/blitz-asar-stage
+    // ~132 МБ+ на tmpfs).
+    fs.rmSync(STAGE, { recursive: true, force: true });
+  }
+}
+
+// Fuse-шаг (вынесен из packAsar, чтобы выполняться ДО записи в dist/).
+// 2.2.5, поток 3 (п.105/122): Electron fuses в распакованном exe.
+// Только на Windows CI (там лежит настоящий Windows-exe); на Linux
+// шаг пропускается — setFuses сам проверяет наличие файла.
+// 2.2.6, поток D (CH-FIX2): FAIL-HARD, но только когда exe СУЩЕСТВУЕТ.
+// Если exe есть, а flip не удался — сборка ПАДАЕТ (молчаливый пропуск
+// здесь уже стоил красного smoke 2.2.5: релиз без fuse ушёл дальше).
+// Если exe НЕТ (Linux-сборка) — прежнее поведение: предупреждение
+// и продолжение, иначе наивный fail-hard сломал бы Linux-сборки.
+async function applyFusesFailHard() {
+  const exePath = path.join(ROOT, '..', 'dist', 'win-unpacked', 'Blitz Stats.exe');
+  if (!fs.existsSync(exePath)) {
+    console.warn('[fuses] пропущено: нет exe (Linux-сборка?) —', exePath);
+    return;
+  }
+  const { setFuses } = require('./set-fuses.js');
+  try {
+    const res = await setFuses(exePath);
+    if (res && res.skipped) {
+      // exe существует, но setFuses его пропустил — не должно случаться;
+      // считаем это ошибкой, а не молчаливым пропуском.
+      throw new Error('setFuses вернул skipped при существующем exe: ' + exePath);
+    }
+  } catch (e) {
+    throw new Error(
+      '[fuses] FAIL-HARD: exe существует, но fuse не применены — сборка ОСТАНОВЛЕНА: ' + e.message,
+    );
+  }
+}
+
+async function packAsar(pkg) {
   fs.rmSync(STAGE, { recursive: true, force: true });
   fs.mkdirSync(STAGE, { recursive: true });
+  const exclusions = pkg.build.files
+    .filter((pattern) => pattern.startsWith('!'))
+    .map((pattern) => globToRegExp(pattern.slice(1)));
   for (const pattern of pkg.build.files) {
-    if (pattern.startsWith('!')) continue; // исключения — не копируем
+    if (pattern.startsWith('!')) continue; // исключения применяются в copyRecursive
     if (pattern.endsWith('/**/*')) {
       const dir = pattern.slice(0, -5);
       const src = path.join(ROOT, dir);
@@ -53,40 +141,41 @@ async function main() {
         console.warn('missing dir for pattern', pattern);
         continue;
       }
-      copyRecursive(src, path.join(STAGE, dir));
+      copyRecursive(src, path.join(STAGE, dir), dir, exclusions);
     } else {
       const src = path.join(ROOT, pattern);
       if (!fs.existsSync(src)) {
         console.warn('missing file', pattern);
         continue;
       }
-      copyRecursive(src, path.join(STAGE, pattern));
+      copyRecursive(src, path.join(STAGE, pattern), pattern, exclusions);
     }
   }
   fs.mkdirSync(OUT_DIR, { recursive: true });
+  // Electron 45: devDependencies (electron, electron-builder, resedit)
+  // живут в src-build/package.json, чтобы `npm ci` в src-build ставил
+  // и рантайм для тестов. В asar попадает ЧИСТЫЙ package.json без них
+  // (как было до миграции) — dev-метаданные в поставке не нужны.
+  // Делать до манифеста целостности: хэш считается по очищенному файлу.
+  try {
+    const stagedPkgPath = path.join(STAGE, 'package.json');
+    const stagedPkg = JSON.parse(fs.readFileSync(stagedPkgPath, 'utf8'));
+    if (stagedPkg.devDependencies) {
+      delete stagedPkg.devDependencies;
+      fs.writeFileSync(stagedPkgPath, JSON.stringify(stagedPkg, null, 2) + '\n');
+      console.log('stripped devDependencies from staged package.json');
+    }
+  } catch (e) {
+    console.warn('could not strip staged package.json:', e.message);
+  }
   // 2.2.3: защита — минификация/обфускация кода приложения в staged-
-  // сборке (исходники в src/ не трогаются). См. tools/minify-stage.js.
+  // сборке (исходники в src-build не трогаются). См. tools/minify-stage.js.
   console.log('minifying staged app code...');
   execSync('node ' + path.join(__dirname, 'minify-stage.js') + ' ' + STAGE, { stdio: 'inherit' });
-  // 2.2.3: integrity.json — sha256 ключевых файлов СБОРКИ (после
-  // минификации), рядом с app.asar. Приложение сверяет его при запуске.
-  const integrityFiles = [
-    'main.js',
-    'preload.js',
-    'server-snapshots.js',
-    'sentry-init.js',
-    'renderer/index.html',
-    'renderer/toast.html',
-    'package.json',
-  ];
-  const manifest = { version: pkg.version, generatedAt: new Date().toISOString(), files: {} };
-  for (const f of integrityFiles) {
-    const p = path.join(STAGE, f);
-    if (fs.existsSync(p))
-      manifest.files[f] = crypto.createHash('sha256').update(fs.readFileSync(p)).digest('hex');
-  }
-  fs.writeFileSync(path.join(OUT_DIR, 'integrity.json'), JSON.stringify(manifest, null, 2));
-  console.log('integrity.json written:', Object.keys(manifest.files).length, 'files');
+  // Пакет 6в: подписанный манифест ВСЕХ поставляемых файлов здесь НЕ
+  // пишется: он генерируется tools/make-integrity-manifest.js ПОСЛЕ
+  // set-fuses (exe финален) и ДО makensis, вместе с ремонтным zip.
+  // Старый неподписанный integrity.json на 6 файлов удалён.
   const asarPath = path.join(OUT_DIR, 'app.asar');
   await asar.createPackage(STAGE, asarPath);
   const files = asar.listPackage(asarPath);
@@ -96,11 +185,15 @@ async function main() {
     '(' + files.length + ' entries, ' + fs.statSync(asarPath).size + ' bytes)',
   );
   // app-update.yml — what electron-builder embeds for the generic provider.
+  // NOTE (критик CD-T1, extra): этот writer НЕ пишет publisherName —
+  // под electron-builder v27 / electron-updater 7 такой манифест будет
+  // rejected at update time. Исправление — НЕ здесь: это concern
+  // v27/updater-7, вне скоупа ночи 11 Dec 2026. Не менять без решения родителя.
   const pub = pkg.build.publish || {};
   const yml = 'provider: generic\nurl: ' + pub.url + '\nupdaterCacheDirName: blitz-stats\n';
   fs.writeFileSync(path.join(OUT_DIR, 'app-update.yml'), yml);
   console.log('app-update.yml written:\n' + yml);
-  fs.rmSync(STAGE, { recursive: true, force: true });
+  // STAGE чистится в finally у main() — здесь rmSync больше нет.
 }
 main().catch((e) => {
   console.error(e);

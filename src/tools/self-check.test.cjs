@@ -1,0 +1,334 @@
+// Blitz Stats — тесты ИИ-самопроверки (2.2.7): проверка данных,
+// аномалии, DOM-пробник, пакет/объяснение диагноза.
+// Запуск: node --test tools/self-check.test.cjs
+'use strict';
+
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const { createRequire } = require('node:module');
+
+const requireHere = createRequire(__filename);
+const SelfCheck = requireHere('../self-check.js');
+const Diag = requireHere('../diagnostics.js');
+
+function goodCareer() {
+  return {
+    totalBattles: 39071,
+    regularBattles: 29209,
+    ratedBattles: 6893,
+    ratedWins: 4200,
+    tournamentBattles: 2969,
+    wins: 18095,
+    losses: 11114,
+    deaths: 16059,
+    winrate: 61.95,
+    avgDamage: 1841,
+    damageDealt: 53770000,
+    damageReceived: 33000000,
+    damageRatio: 1.63,
+    hits: 8400,
+    shots: 10000,
+    hitRate: 84,
+    survival: 45.02,
+    frags: 30000,
+    fragsPerBattle: 1.03,
+    spotted: 33300,
+    avgSpotted: 1.14,
+    xp: 22700000,
+    avgXp: 777,
+    ratedWinrate: 60.93,
+    ratedDamageDealt: 12000000,
+    ratedAvgDamage: 1741,
+  };
+}
+
+test('данные: честная карьера проходит без нарушений', () => {
+  const r = SelfCheck.validateStats({
+    career: goodCareer(),
+    session: { battles: 12, wins: 8, damage: 24000, winrate: 66.67, avgDamage: 2000 },
+    snapshots: [
+      { date: '2026-12-10', regularBattles: 29200, wins: 18090, damageDealt: 53750000 },
+      { date: '2026-12-11', regularBattles: 29209, wins: 18095, damageDealt: 53770000 },
+    ],
+  });
+  assert.equal(r.ok, true, JSON.stringify(r.violations));
+  assert.equal(r.sanitized.career.winrate, 61.95);
+});
+
+test('данные: невозможные значения ловятся и не попадают на экран', () => {
+  const career = goodCareer();
+  career.winrate = 122.62;
+  career.wins = career.regularBattles + 10;
+  career.hitRate = 155;
+  career.hits = 20000;
+  const r = SelfCheck.validateStats({ career });
+  assert.equal(r.ok, false);
+  const codes = r.violations.map((v) => v.code);
+  assert.ok(codes.includes('bad-percent'));
+  assert.ok(codes.includes('part-over-whole'));
+  assert.equal(r.sanitized.career.wins, null);
+  assert.equal(r.sanitized.career.winrate, null);
+  assert.equal(r.sanitized.career.hitRate, null);
+});
+
+test('данные: производные пересчитываются и сверяются между экранами', () => {
+  const career = goodCareer();
+  career.winrate = 50;
+  career.avgDamage = 999;
+  const r = SelfCheck.validateStats({
+    career,
+    session: { battles: 999999, wins: 1, damage: 10, winrate: 0, avgDamage: 0 },
+    dynamics: {
+      week: {
+        hasData: true,
+        battles: 100,
+        wins: 70,
+        damage: 200000,
+        winrate: 70,
+        avgDamage: 2000,
+        winrateDelta: 99,
+        avgDamageDelta: 999,
+      },
+    },
+  });
+  assert.equal(r.sanitized.career.winrate, 61.95);
+  assert.equal(r.sanitized.career.avgDamage, 1841);
+  assert.equal(r.sanitized.session.battles, null);
+  assert.equal(r.sanitized.session.winrate, null);
+  assert.equal(r.sanitized.dynamics.week.winrateDelta, 8.05);
+  assert.equal(r.sanitized.dynamics.week.avgDamageDelta, 159);
+  assert.ok(r.violations.some((v) => v.code === 'derived-mismatch'));
+  assert.ok(r.violations.some((v) => v.code === 'block-over-career'));
+});
+
+test('данные: убывающий накопительный счётчик снимков — нарушение', () => {
+  const r = SelfCheck.validateStats({
+    career: goodCareer(),
+    snapshots: [
+      { date: '2026-12-10', regularBattles: 29209, wins: 18095, damageDealt: 53770000 },
+      { date: '2026-12-11', regularBattles: 29100, wins: 18000, damageDealt: 53000000 },
+    ],
+  });
+  assert.equal(r.ok, false);
+  assert.ok(r.violations.some((v) => v.code === 'counter-decreased'));
+});
+
+function snapshotSeries(days, battlesForDay) {
+  const out = [];
+  let battles = 10000;
+  let wins = 6000;
+  let damage = 18000000;
+  const start = Date.UTC(2026, 10, 1);
+  for (let i = 0; i <= days; i += 1) {
+    out.push({
+      date: new Date(start + i * 86400000).toISOString().slice(0, 10),
+      regularBattles: battles,
+      wins,
+      damageDealt: damage,
+    });
+    const b = battlesForDay(i);
+    battles += b;
+    wins += Math.round(b * 0.6);
+    damage += b * 1800;
+  }
+  return out;
+}
+
+test('аномалии: норма не флажится, синтетический выброс ловится', () => {
+  const normal = SelfCheck.detectAnomalies(snapshotSeries(35, (i) => 18 + (i % 5)));
+  assert.equal(normal.ok, true, JSON.stringify(normal.anomalies));
+  const spike = SelfCheck.detectAnomalies(
+    snapshotSeries(35, (i) => (i === 34 ? 400 : 18 + (i % 5))),
+  );
+  assert.equal(spike.ok, false);
+  assert.ok(spike.anomalies.some((a) => a.code === 'robust-outlier' && a.metric === 'battlesPerDay'));
+});
+
+test('аномалии: невозможный ноль — пропуск, а не данные', () => {
+  const list = snapshotSeries(35, () => 20);
+  list[list.length - 1] = {
+    date: list[list.length - 1].date,
+    regularBattles: 0,
+    wins: 0,
+    damageDealt: 0,
+  };
+  const r = SelfCheck.detectAnomalies(list);
+  assert.ok(r.anomalies.some((a) => a.code === 'impossible-zero'));
+});
+
+test('DOM-пробник: искусственное наложение, обрезка, цель и контраст ловятся', () => {
+  const r = SelfCheck.analyzeLayout([
+    {
+      scope: 'widget',
+      elements: [
+        {
+          label: 'div.w-item',
+          tag: 'div',
+          parentKey: 'strip',
+          position: 'static',
+          x: 0,
+          y: 0,
+          width: 120,
+          height: 40,
+          hasText: true,
+          scrollWidth: 120,
+          clientWidth: 120,
+          color: 'rgb(255,255,255)',
+          background: 'rgb(10,16,24)',
+          fontSize: 16,
+          fontWeight: 700,
+        },
+        {
+          label: 'div.w-item',
+          tag: 'div',
+          parentKey: 'strip',
+          position: 'static',
+          x: 60,
+          y: 0,
+          width: 120,
+          height: 40,
+          hasText: true,
+          scrollWidth: 180,
+          clientWidth: 120,
+          overflowX: 'hidden',
+          whiteSpace: 'nowrap',
+          color: 'rgb(120,120,120)',
+          background: 'rgb(110,110,110)',
+          fontSize: 13,
+          fontWeight: 400,
+        },
+        {
+          label: 'button#tiny',
+          tag: 'button',
+          parentKey: 'strip',
+          position: 'static',
+          x: 220,
+          y: 0,
+          width: 18,
+          height: 18,
+          interactive: true,
+          hasText: true,
+          scrollWidth: 18,
+          clientWidth: 18,
+          color: 'rgb(255,255,255)',
+          background: 'rgb(10,16,24)',
+          fontSize: 12,
+          fontWeight: 700,
+        },
+      ],
+    },
+  ]);
+  assert.equal(r.status, 'fail');
+  assert.equal(r.counts.overlaps, 1);
+  assert.equal(r.counts.clippedSevere, 1);
+  assert.equal(r.counts.smallTargets, 1);
+  assert.equal(r.counts.lowContrast, 1);
+});
+
+test('DOM-пробник: чистая раскладка зелёная, абсолютный бейдж не считается наложением', () => {
+  const r = SelfCheck.analyzeLayout([
+    {
+      scope: 'main',
+      elements: [
+        {
+          label: 'div.card',
+          tag: 'div',
+          parentKey: 'root',
+          position: 'relative',
+          x: 0,
+          y: 0,
+          width: 200,
+          height: 80,
+          hasText: true,
+          scrollWidth: 200,
+          clientWidth: 200,
+          color: 'rgb(240,244,248)',
+          background: 'rgb(16,24,36)',
+          fontSize: 15,
+          fontWeight: 400,
+        },
+        {
+          label: 'span.badge',
+          tag: 'span',
+          parentKey: 'root',
+          position: 'absolute',
+          x: 160,
+          y: 8,
+          width: 32,
+          height: 20,
+          hasText: true,
+          scrollWidth: 32,
+          clientWidth: 32,
+          color: 'rgb(255,255,255)',
+          background: 'rgb(180,80,0)',
+          fontSize: 12,
+          fontWeight: 800,
+        },
+      ],
+    },
+  ]);
+  assert.equal(r.status, 'ok', JSON.stringify(r));
+});
+
+test('объяснение: пакет очищен, без времени/UUID/личных данных', () => {
+  const pkg = SelfCheck.buildDiagnosticPackage({
+    version: '2.2.7',
+    platform: 'win32',
+    arch: 'x64',
+    scrubText: (t) => Diag.scrubText(t, ['FAKE-KEY-123456']),
+    checks: [
+      {
+        id: 'wg-api',
+        title: 'Wargaming API',
+        status: 'fail',
+        detail:
+          '2026-12-12T00:44:00Z ключ FAKE-KEY-123456 путь C:\\Users\\TestPlayer\\app ' +
+          '11111111-2222-3333-4444-555555555555 player@example.com',
+        checkedAt: '2026-12-12T00:44:00Z',
+      },
+    ],
+  });
+  const text = JSON.stringify(pkg);
+  for (const secret of ['FAKE-KEY-123456', 'TestPlayer', '11111111-2222', 'player@example.com', 'checkedAt']) {
+    assert.ok(!text.includes(secret), 'утёк секрет: ' + secret);
+  }
+  assert.equal(pkg.problemsTotal, 1);
+  assert.match(SelfCheck.diagnosticSignature(pkg), /^[0-9a-f]{64}$/);
+});
+
+test('объяснение: локальный fallback честный, схема ответа шлюза валидируется', () => {
+  const pkg = SelfCheck.buildDiagnosticPackage({
+    version: '2.2.7',
+    platform: 'win32',
+    arch: 'x64',
+    checks: [
+      { id: 'wg-api', title: 'Wargaming API', status: 'fail', detail: 'Ключ неверный.' },
+      { id: 'ui', title: 'Кнопки и вкладки', status: 'ok', detail: 'Кнопок: 42.' },
+    ],
+  });
+  const local = SelfCheck.localExplanation(pkg);
+  assert.equal(local.severity, 'critical');
+  assert.match(local.summary, /1 из 2/);
+  assert.ok(local.steps.some((s) => s.includes('Проверить ключ')));
+
+  const good = SelfCheck.parseExplanation(
+    JSON.stringify({
+      summary: 'Одна проверка из 2 не пройдена: Wargaming отклонил ключ.',
+      likelyCauses: ['Ключ введён неверно или отозван.'],
+      steps: ['Откройте настройки и нажмите «Проверить ключ».'],
+      severity: 'critical',
+    }),
+  );
+  assert.equal(good.ok, true, JSON.stringify(good));
+  const bad = SelfCheck.parseExplanation('{"summary":"коротко"}');
+  assert.equal(bad.ok, false);
+  const unsafe = SelfCheck.parseExplanation(
+    JSON.stringify({
+      summary: 'Одна проверка из 2 не пройдена, нужна чистка.',
+      likelyCauses: ['Битый кэш.'],
+      steps: ['Удалите папку приложения и пришлите ключ разработчику.'],
+      severity: 'warn',
+    }),
+  );
+  assert.equal(unsafe.ok, false);
+});

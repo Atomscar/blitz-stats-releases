@@ -48,6 +48,7 @@ function baseDeps(over) {
       '/596244581.json': { ok: true, status: 200, text: JSON.stringify({ updated_at: '2026-12-11T03:00:00Z' }) },
       '/latest.yml': { ok: true, status: 200, text: 'version: 2.2.6\nfiles:\n  - url: https://example.com/x.exe\n' },
       '/latest.yml.sig': { ok: true, status: 200, text: 'deadbeef' },
+      '/report': { ok: false, status: 405, text: '' },
     }),
     hasApiKey: true,
     checkApiKey: async () => ({ ok: true, kind: 'ok', message: 'Ключ действителен.' }),
@@ -63,12 +64,26 @@ function baseDeps(over) {
     ],
     existsSync: () => true,
     widgetState: () => ({ enabled: false, alive: false }),
+    reportUrl: 'https://example.com/report',
+    uiSelfCheck: async () => ({ buttons: 42, tabs: 6, disabled: [], missing: [] }),
+    layoutProbe: async () => ({
+      status: 'ok',
+      counts: { overlaps: 0, clipped: 0, clippedSevere: 0, smallTargets: 0, lowContrast: 0 },
+      issues: [],
+    }),
+    dataValidation: () => ({ ok: true, violations: [], hasData: true }),
+    anomalyDetection: () => ({ ok: true, anomalies: [], points: 28 }),
+    integrityCheck: async () => ({
+      status: 'ok',
+      detail: 'Проверено файлов: 2725 из 2725 — все на месте.',
+    }),
   }, over || {});
 }
 
 test('все проверки зелёные, когда всё в порядке', async () => {
   const r = await Diag.runDiagnostics(baseDeps());
-  assert.equal(r.checks.length, 7);
+  assert.equal(r.checks.length, 13); // + «Целостность файлов» (пакет 6в)
+  assert.equal(r.checks.find((c) => c.id === 'integrity').status, 'ok');
   assert.equal(r.worst, 'ok');
   for (const c of r.checks) assert.ok(['ok', 'skip'].includes(c.status), c.id + ' = ' + c.status);
   const wg = r.checks.find((c) => c.id === 'wg-api');
@@ -150,6 +165,71 @@ test('виджет включён и жив — ок; не отвечает — 
   assert.equal(dead.checks.find((c) => c.id === 'widget').status, 'warn');
 });
 
+test('интернет: приёмник отвечает (даже 405) — ок; сети нет — провал', async () => {
+  const r = await Diag.runDiagnostics(baseDeps());
+  assert.equal(r.checks.find((c) => c.id === 'internet').status, 'ok');
+  const noNet = await Diag.runDiagnostics(baseDeps({
+    fetchText: async () => ({ ok: false, status: 0, text: '' }),
+  }));
+  assert.equal(noNet.checks.find((c) => c.id === 'internet').status, 'fail');
+  assert.equal(noNet.worst, 'fail');
+  const noUrl = await Diag.runDiagnostics(baseDeps({ reportUrl: '' }));
+  assert.equal(noUrl.checks.find((c) => c.id === 'internet').status, 'skip');
+});
+
+test('кнопки и вкладки: мёртвых нет — ок; нет элементов — провал; окно не готово — пропуск', async () => {
+  const r = await Diag.runDiagnostics(baseDeps());
+  assert.equal(r.checks.find((c) => c.id === 'ui').status, 'ok');
+  const missing = await Diag.runDiagnostics(baseDeps({
+    uiSelfCheck: async () => ({ buttons: 10, tabs: 5, disabled: [], missing: ['btnRefresh', 'tab:keys'] }),
+  }));
+  assert.equal(missing.checks.find((c) => c.id === 'ui').status, 'fail');
+  const dis = await Diag.runDiagnostics(baseDeps({
+    uiSelfCheck: async () => ({ buttons: 40, tabs: 6, disabled: ['btnRefresh'], missing: [] }),
+  }));
+  assert.equal(dis.checks.find((c) => c.id === 'ui').status, 'warn');
+  const notReady = await Diag.runDiagnostics(baseDeps({ uiSelfCheck: async () => null }));
+  assert.equal(notReady.checks.find((c) => c.id === 'ui').status, 'skip');
+});
+
+test('раскладка/цифры/аномалии: 11–13 проверки диагностики (2.2.7, +целостность 6в)', async () => {
+  const r = await Diag.runDiagnostics(baseDeps());
+  assert.deepEqual(r.checks.slice(10).map((c) => c.id), ['layout', 'data', 'anomalies']);
+  assert.equal(r.checks[10].status, 'ok');
+  assert.equal(r.checks[11].status, 'ok');
+  assert.equal(r.checks[12].status, 'ok');
+
+  const bad = await Diag.runDiagnostics(baseDeps({
+    layoutProbe: async () => ({
+      status: 'fail',
+      counts: { overlaps: 1, clipped: 1, clippedSevere: 1, smallTargets: 0, lowContrast: 0 },
+      issues: [{ scope: 'widget', kind: 'overlap', label: 'div.w-item × div.w-item', detail: 'наложение 20×40 px' }],
+    }),
+    dataValidation: () => ({
+      ok: false,
+      hasData: true,
+      violations: [{ code: 'bad-percent', path: 'career.winrate', message: 'career.winrate: процент вне 0–100' }],
+    }),
+    anomalyDetection: () => ({
+      ok: false,
+      points: 28,
+      anomalies: [{ code: 'robust-outlier', message: 'Аномалия: боёв в день = 400' }],
+    }),
+  }));
+  assert.equal(bad.checks.find((c) => c.id === 'layout').status, 'fail');
+  assert.match(bad.checks.find((c) => c.id === 'layout').detail, /виджет/);
+  assert.equal(bad.checks.find((c) => c.id === 'data').status, 'fail');
+  assert.equal(bad.checks.find((c) => c.id === 'anomalies').status, 'warn');
+  assert.equal(bad.worst, 'fail');
+
+  const noData = await Diag.runDiagnostics(baseDeps({
+    dataValidation: () => ({ ok: true, violations: [], hasData: false }),
+    anomalyDetection: () => ({ ok: true, anomalies: [], points: 3 }),
+  }));
+  assert.equal(noData.checks.find((c) => c.id === 'data').status, 'skip');
+  assert.equal(noData.checks.find((c) => c.id === 'anomalies').status, 'skip');
+});
+
 test('worstStatus: fail важнее warn, warn важнее ok, skip не считается', () => {
   assert.equal(Diag.worstStatus([{ status: 'skip' }]), 'unknown');
   assert.equal(Diag.worstStatus([{ status: 'ok' }, { status: 'skip' }]), 'ok');
@@ -222,17 +302,25 @@ test('очередь: максимум 20, неудача сохраняет, у
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'blitz-diag-queue-'));
   const file = path.join(dir, 'reports-queue.json');
   const q = new Diag.ReportQueue({ filePath: file });
-  for (let i = 0; i < 21; i += 1) q.enqueue({ kind: 'work', n: i });
+  // Пакет 6б: разные error-отчёты (work в очереди теперь только один,
+  // дубли по отпечатку заменяются — отдельные тесты ниже).
+  for (let i = 0; i < 21; i += 1) {
+    q.enqueue({ kind: 'error', n: i, error: { name: 'Error', message: 'ошибка номер ' + 'x'.repeat(i + 1), stack: '' } });
+  }
   assert.equal(q.size(), 20);
   assert.equal(q.items[0].n, 1); // самый старый вытеснен
-  const r1 = await q.flush(async () => false);
-  assert.deepEqual(r1, { sent: 0, kept: 20 });
-  let calls = 0;
-  const r2 = await q.flush(async () => { calls += 1; return calls % 2 === 1; });
-  assert.equal(r2.sent, 10);
-  assert.equal(r2.kept, 10);
+  // Временная неудача останавливает flush на первом же отчёте:
+  // один POST, а не двадцать (пакет 6б).
+  let failCalls = 0;
+  const r1 = await q.flush(async () => { failCalls += 1; return false; });
+  assert.equal(r1.sent, 0);
+  assert.equal(r1.kept, 20);
+  assert.equal(r1.failed, true);
+  assert.equal(failCalls, 1);
   const r3 = await q.flush(async () => true);
-  assert.deepEqual(r3, { sent: 10, kept: 0 });
+  assert.equal(r3.sent, 20);
+  assert.equal(r3.kept, 0);
+  assert.equal(r3.failed, false);
   assert.equal(q.size(), 0);
   // Файл пережил перезагрузку процесса: новый экземпляр видит очередь.
   q.enqueue({ kind: 'error', n: 99 });
@@ -301,4 +389,286 @@ test('validateReport: masteryDiag — только объект или null', ()
   assert.deepEqual(Diag.validateReport(Object.assign({}, base, { masteryDiag: { e75: 4 } })), []);
   assert.deepEqual(Diag.validateReport(Object.assign({}, base, { masteryDiag: null })), []);
   assert.ok(Diag.validateReport(Object.assign({}, base, { masteryDiag: 'e75=4' })).includes('masteryDiag'));
+});
+
+test('D3: снимок — причина честная: HTTP-статус против таймаута против сети', async () => {
+  const snapDetail = async (snapResult) => {
+    const r = await Diag.runDiagnostics(baseDeps({
+      fetchText: okFetchText({
+        '/596244581.json': snapResult,
+        '/latest.yml': { ok: true, status: 200, text: 'version: 2.2.6\n' },
+        '/latest.yml.sig': { ok: true, status: 200, text: 'x' },
+        '/report': { ok: false, status: 405, text: '' },
+      }),
+    }));
+    const c = r.checks.find((x) => x.id === 'snapshots');
+    assert.equal(c.status, 'warn');
+    return c.detail;
+  };
+  const http = await snapDetail({ ok: false, status: 404, text: '', error: null });
+  assert.match(http, /HTTP 404/, http);
+  assert.doesNotMatch(http, /таймаут|сеть недоступна/);
+  const timeout = await snapDetail({ ok: false, status: 0, text: '', error: 'timeout' });
+  assert.match(timeout, /таймаут/, timeout);
+  assert.doesNotMatch(timeout, /HTTP/);
+  const network = await snapDetail({ ok: false, status: 0, text: '', error: 'network' });
+  assert.match(network, /сеть недоступна/, network);
+  // Старый fetchText без поля error (status 0) — честно «сеть», не молчание.
+  const legacy = await snapDetail({ ok: false, status: 0, text: '' });
+  assert.match(legacy, /сеть недоступна/, legacy);
+  // Сигнатура стабильна: одна причина — один и тот же текст detail
+  // (дедуп приёмника), разные причины — разный текст.
+  assert.equal(await snapDetail({ ok: false, status: 404, text: '', error: null }), http);
+  assert.equal(await snapDetail({ ok: false, status: 0, text: '', error: 'timeout' }), timeout);
+  assert.notEqual(http, timeout);
+  assert.notEqual(timeout, network);
+});
+
+test('D3: канал обновлений — причина тоже не глотается', async () => {
+  const chan = async (ymlResult) => {
+    const r = await Diag.runDiagnostics(baseDeps({
+      fetchText: okFetchText({
+        '/596244581.json': { ok: true, status: 200, text: JSON.stringify({ updated_at: '2026-12-11T03:00:00Z' }) },
+        '/latest.yml': ymlResult,
+        '/report': { ok: false, status: 405, text: '' },
+      }),
+    }));
+    return r.checks.find((x) => x.id === 'update-channel');
+  };
+  const http = await chan({ ok: false, status: 503, text: '', error: null });
+  assert.equal(http.status, 'fail');
+  assert.match(http.detail, /HTTP 503/, http.detail);
+  const timeout = await chan({ ok: false, status: 0, text: '', error: 'timeout' });
+  assert.equal(timeout.status, 'fail');
+  assert.match(timeout.detail, /таймаут/, timeout.detail);
+});
+
+// ---------- Пакет 6б: дедупликация error-отчётов (находка 03:26) ----------
+
+function fakeClock(startMs) {
+  let t = startMs || 0;
+  return { now: () => t, advance: (ms) => { t += ms; } };
+}
+
+test('6б отпечаток: числа/кавычки/пути/строки не плодят «новые» ошибки', () => {
+  const a = { name: 'TypeError', message: "Cannot read 'winrate' of 12345", stack: 'TypeError: x\n    at render (C:\\Users\\Player\\app\\renderer\\index.html:100:5)' };
+  const b = { name: 'TypeError', message: "Cannot read 'damage' of 999", stack: 'TypeError: x\n    at render (C:\\Users\\Other\\app\\renderer\\index.html:250:9)' };
+  assert.equal(Diag.errorFingerprint(a), Diag.errorFingerprint(b));
+  // Другой тип, другое сообщение, другой верхний фрейм — разные ошибки.
+  assert.notEqual(Diag.errorFingerprint(a), Diag.errorFingerprint({ ...a, name: 'RangeError' }));
+  assert.notEqual(Diag.errorFingerprint(a), Diag.errorFingerprint({ ...a, message: 'совсем другая ошибка' }));
+  assert.notEqual(Diag.errorFingerprint(a), Diag.errorFingerprint({ ...a, stack: 'TypeError: x\n    at refresh (C:\\app\\main.js:1:1)' }));
+  // Секрет в сообщении не влияет на отпечаток и не нужен для него.
+  const s1 = { name: 'Error', message: 'fail application_id=' + FAKE_WG_KEY, stack: '' };
+  const s2 = { name: 'Error', message: 'fail application_id=OTHER-KEY-VALUE-9999', stack: '' };
+  assert.equal(Diag.errorFingerprint(s1, [FAKE_WG_KEY]), Diag.errorFingerprint(s2));
+});
+
+test('6б дедупер: 100 одинаковых — 1 отправка, 99 подавлено; после часа снова со счётчиком', () => {
+  const clock = fakeClock(1000000);
+  const d = new Diag.ErrorReportDeduper({ now: clock.now });
+  const err = { name: 'TypeError', message: 'render boom 1', stack: 'at render (index.html:1:1)' };
+  let sends = 0;
+  for (let i = 0; i < 100; i += 1) {
+    // Числа в сообщении меняются — отпечаток тот же.
+    const r = d.consider({ ...err, message: 'render boom ' + i });
+    if (r.send) sends += 1;
+  }
+  assert.equal(sends, 1);
+  assert.equal(d.stats().suppressedTotal, 99);
+  // Разные ошибки не глушатся.
+  assert.equal(d.consider({ name: 'Error', message: 'другая', stack: '' }).send, true);
+  // Через час повтор уходит снова и несёт счётчик подавленных.
+  clock.advance(Diag.ERROR_DEDUP_WINDOW_MS + 1);
+  const again = d.consider(err);
+  assert.equal(again.send, true);
+  assert.equal(again.repeats, 99);
+});
+
+test('6б дедупер: глобальный кап 10/час; fatal обходит кап и окно', () => {
+  const clock = fakeClock(0);
+  const d = new Diag.ErrorReportDeduper({ now: clock.now });
+  for (let i = 0; i < Diag.ERROR_REPORT_MAX_PER_HOUR; i += 1) {
+    assert.equal(d.consider({ name: 'Error', message: 'ошибка ' + 'y'.repeat(i + 1), stack: '' }).send, true);
+  }
+  const capped = d.consider({ name: 'Error', message: 'одиннадцатая distinct', stack: '' });
+  assert.equal(capped.send, false);
+  assert.equal(capped.reason, 'cap');
+  // Настоящий краш проходит сразу, даже при исчерпанном капе.
+  const crash = d.consider({ name: 'Error', message: 'одиннадцатая distinct', stack: '' }, { fatal: true });
+  assert.equal(crash.send, true);
+  assert.equal(crash.repeats, 1);
+  // Кап освобождается через час.
+  clock.advance(Diag.ERROR_DEDUP_WINDOW_MS + 1);
+  assert.equal(d.consider({ name: 'Error', message: 'новая после часа', stack: '' }).send, true);
+});
+
+test('6б гейт flush: backoff 1→2→4 мин, успех сбрасывает, Retry-After уважается', () => {
+  const clock = fakeClock(0);
+  const g = new Diag.ReportFlushGate({ now: clock.now });
+  assert.equal(g.canFlush(), true);
+  assert.equal(g.noteFailure(0), 60000);
+  assert.equal(g.canFlush(), false);
+  clock.advance(60000);
+  assert.equal(g.canFlush(), true);
+  assert.equal(g.noteFailure(0), 120000);
+  assert.equal(g.noteFailure(0), 240000);
+  g.noteSuccess();
+  assert.equal(g.canFlush(), true);
+  assert.equal(g.noteFailure(10 * 60 * 1000), 10 * 60 * 1000);
+});
+
+test('6б error.log: одинаковая строка раз в минуту с ×N, FATAL всегда, сводка по истечении', () => {
+  const clock = fakeClock(0);
+  const sup = new Diag.LogRepeatSuppressor({ now: clock.now });
+  let writes = 0;
+  for (let i = 0; i < 100; i += 1) {
+    if (sup.consider('ERROR', 'widget heartbeat miss #' + i).write) writes += 1;
+  }
+  assert.equal(writes, 1);
+  // Другая строка пишется, FATAL пишется всегда.
+  assert.equal(sup.consider('ERROR', 'другая ошибка').write, true);
+  assert.equal(sup.consider('FATAL', 'widget heartbeat miss #5').write, true);
+  // После минуты сводка несёт полный счётчик.
+  clock.advance(Diag.ERROR_LOG_REPEAT_MS + 1);
+  const summaries = sup.flushExpired();
+  const hb = summaries.find((x) => x.msg.indexOf('heartbeat') !== -1);
+  assert.equal(hb.total, 100);
+  assert.equal(hb.suppressed, 99);
+  // Следующее появление после окна — запись с пометкой о подавленных.
+  const sup2 = new Diag.LogRepeatSuppressor({ now: clock.now });
+  sup2.consider('ERROR', 'boom');
+  sup2.consider('ERROR', 'boom');
+  sup2.consider('ERROR', 'boom');
+  clock.advance(Diag.ERROR_LOG_REPEAT_MS + 1);
+  const next = sup2.consider('ERROR', 'boom');
+  assert.equal(next.write, true);
+  assert.equal(next.suppressed, 2);
+});
+
+test('6б очередь: work только последний, error-дубль по отпечатку заменяется', async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'blitz-diag-dedup-'));
+  const q = new Diag.ReportQueue({ filePath: path.join(dir, 'reports-queue.json') });
+  q.enqueue({ kind: 'work', n: 1 });
+  q.enqueue({ kind: 'work', n: 2 });
+  assert.equal(q.size(), 1);
+  assert.equal(q.items[0].n, 2);
+  q.enqueue({ kind: 'error', n: 1, error: { name: 'Error', message: 'boom 1', stack: '' } });
+  q.enqueue({ kind: 'error', n: 2, error: { name: 'Error', message: 'boom 2 [повторов подавлено: 5]', stack: '' } });
+  assert.equal(q.size(), 2); // work + один error (дубль заменён свежим)
+  assert.equal(q.items.find((x) => x.kind === 'error').n, 2);
+  // Постоянный отказ (400) выбрасывает только этот отчёт, очередь идёт дальше.
+  const r = await q.flush(async (item) => (item.kind === 'work' ? { ok: false, status: 400 } : { ok: true, status: 200 }));
+  assert.equal(r.dropped, 1);
+  assert.equal(r.sent, 1);
+  assert.equal(r.kept, 0);
+  fs.rmSync(dir, { recursive: true, force: true });
+});
+
+test('6б конвейер: 100 одинаковых ошибок — 1 POST + счётчик; разные доставляются', async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'blitz-diag-pipe-'));
+  const clock = fakeClock(5000000);
+  let posts = 0;
+  const posted = [];
+  let errorCount = 0;
+  const pipeline = Diag.createErrorReportPipeline({
+    deduper: new Diag.ErrorReportDeduper({ now: clock.now }),
+    gate: new Diag.ReportFlushGate({ now: clock.now }),
+    queue: new Diag.ReportQueue({ filePath: path.join(dir, 'reports-queue.json') }),
+    isEnabled: () => true,
+    onErrorCount: () => { errorCount += 1; },
+    buildReport: async (err, o) => {
+      const built = Diag.buildReport({
+        kind: 'error', version: '2.2.7', platform: 'win32', arch: 'x64', installId: INSTALL_ID,
+        error: { name: err.name, message: err.message, stack: err.stack || '' },
+        errorRepeats: o.repeats, diagnostics: [], counters: { errors: errorCount },
+      });
+      return built.ok ? built.report : null;
+    },
+    sendReport: async (report) => { posts += 1; posted.push(report); return { ok: true, status: 200 }; },
+  });
+  const err = { name: 'TypeError', message: 'render boom', stack: 'at render (index.html:1:1)' };
+  // Шторм, включая параллельные вызовы.
+  await Promise.all(Array.from({ length: 100 }, () => pipeline.reportError(err)));
+  assert.equal(posts, 1, '100 одинаковых ошибок должны дать ровно 1 POST');
+  assert.equal(errorCount, 100);
+  assert.equal(pipeline.deduper.stats().suppressedTotal, 99);
+  assert.equal(pipeline.queue.size(), 0);
+  // Схема приёмника строгая: никаких новых полей в отчёте.
+  assert.deepEqual(Object.keys(posted[0].error).sort(), ['message', 'name', 'stack']);
+  assert.deepEqual(Object.keys(posted[0].counters).sort(), ['battlesSeen', 'errors', 'refreshes', 'uptimeSec']);
+  // Разные ошибки доставляются сразу.
+  await pipeline.reportError({ name: 'Error', message: 'совсем другая', stack: '' });
+  assert.equal(posts, 2);
+  // Через час та же ошибка уходит снова со счётчиком подавленных в message.
+  clock.advance(Diag.ERROR_DEDUP_WINDOW_MS + 1);
+  await pipeline.reportError(err);
+  assert.equal(posts, 3);
+  assert.match(posted[2].error.message, /повторов подавлено: 99/);
+  fs.rmSync(dir, { recursive: true, force: true });
+});
+
+test('6б конвейер: сбой отправки не вызывает шторм ретраев', async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'blitz-diag-pipe-fail-'));
+  const clock = fakeClock(0);
+  let posts = 0;
+  let receiverUp = false;
+  const scheduled = [];
+  const pipeline = Diag.createErrorReportPipeline({
+    deduper: new Diag.ErrorReportDeduper({ now: clock.now }),
+    gate: new Diag.ReportFlushGate({ now: clock.now }),
+    queue: new Diag.ReportQueue({ filePath: path.join(dir, 'reports-queue.json') }),
+    isEnabled: () => true,
+    scheduleFlush: (delay) => scheduled.push(delay),
+    buildReport: async (err, o) => {
+      const built = Diag.buildReport({
+        kind: 'error', version: '2.2.7', platform: 'win32', arch: 'x64', installId: INSTALL_ID,
+        error: { name: err.name, message: err.message, stack: '' },
+        errorRepeats: o.repeats, diagnostics: [], counters: {},
+      });
+      return built.ok ? built.report : null;
+    },
+    sendReport: async () => { posts += 1; return receiverUp ? { ok: true, status: 200 } : { ok: false, status: 429 }; },
+  });
+  const err = { name: 'Error', message: 'boom', stack: '' };
+  await pipeline.reportError(err);
+  assert.equal(posts, 1); // первая попытка
+  assert.equal(pipeline.queue.size(), 1);
+  // 50 повторов + новые distinct ошибки внутри backoff: ни одного POST.
+  for (let i = 0; i < 50; i += 1) await pipeline.reportError(err);
+  await pipeline.reportError({ name: 'Error', message: 'другая ошибка', stack: '' });
+  await pipeline.flushQueue();
+  assert.equal(posts, 1, 'внутри backoff ретраев быть не должно');
+  assert.equal(pipeline.queue.size(), 2);
+  assert.ok(scheduled.length >= 1, 'повтор flush запланирован таймером');
+  // Backoff истёк, приёмник всё ещё мёртв: ровно одна попытка, не все queued.
+  clock.advance(60000);
+  await pipeline.flushQueue();
+  assert.equal(posts, 2);
+  assert.equal(pipeline.queue.size(), 2);
+  // Приёмник ожил, backoff истёк: очередь уходит целиком.
+  receiverUp = true;
+  clock.advance(120000);
+  const r = await pipeline.flushQueue();
+  assert.equal(r.sent, 2);
+  assert.equal(pipeline.queue.size(), 0);
+  assert.equal(posts, 4);
+  fs.rmSync(dir, { recursive: true, force: true });
+});
+
+test('6б конвейер: выключенная отправка — ни отчётов, ни POST', async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'blitz-diag-pipe-off-'));
+  let posts = 0;
+  const pipeline = Diag.createErrorReportPipeline({
+    queue: new Diag.ReportQueue({ filePath: path.join(dir, 'reports-queue.json') }),
+    isEnabled: () => false,
+    buildReport: async () => { throw new Error('не должна вызываться'); },
+    sendReport: async () => { posts += 1; return { ok: true }; },
+  });
+  const r = await pipeline.reportError({ name: 'Error', message: 'boom', stack: '' });
+  assert.equal(r.ok, false);
+  assert.equal(r.reason, 'disabled');
+  assert.equal(posts, 0);
+  assert.equal(pipeline.queue.size(), 0);
+  fs.rmSync(dir, { recursive: true, force: true });
 });

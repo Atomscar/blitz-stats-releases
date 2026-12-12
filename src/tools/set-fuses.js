@@ -18,9 +18,19 @@
 //     ~/workspace/blitz-stats-option-b-notes.md.
 //   EnableCookieEncryption=true — куки шифруются (DPAPI на Windows)
 //   OnlyLoadAppFromAsar=true — код приложения грузится только из app.asar
-// EnableEmbeddedAsarIntegrityValidation НЕ включён: pack-asar.js пакует
-// asar без встроенных заголовков целостности, а приложение уже сверяет
-// свой integrity.json при запуске (п.105) — это и есть проверка целостности.
+// EnableEmbeddedAsarIntegrityValidation НЕ включён (оценка — пакет 6в,
+// находка #102): fuse безопасен только с ручным встраиванием хэша
+// заголовка asar в ресурсы exe ПОСЛЕ финальной упаковки (pack-asar
+// перепаковывает asar после electron-builder, хэш electron-builder
+// не подходит). Встроить можно (resedit), но проверить, что приложение
+// с fuse запускается на реальном Windows и подменённый asar ловится,
+// в этом пакете нельзя: asar integrity validation работает только на
+// Windows/macOS, на Linux-ВМ не воспроизводится. Включать вслепую —
+// класс аварии 2.2.5 (релиз, который не запускается). Покрытие при этом
+// не теряется: подписанный манифест целостности (integrity.js, пакет
+// 6в) хэширует каждую запись asar и сам app.asar, проверка при запуске.
+// Вернуться к fuse после ручной проверки на ПК пользователя: встроить
+// хэш после pack-asar, включить fuse, тест запуска + подменённого asar.
 //
 // Интеграция: вызывается из tools/pack-asar.js ПОСЛЕ electron-builder
 // --win --dir (CI windows-latest), когда exe уже лежит в
