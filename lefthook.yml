@@ -1,0 +1,23 @@
+# lefthook.yml — С2 (2.2.9): pre-commit, biome только по изменённым файлам.
+#
+# СТАТУС ЧЕСТНО: lefthook на машине разработки НЕ установлен (проверено
+# 12 Dec 2026) — этот файл пока только конфиг, хук сам не сработает.
+# Установка (бесплатно, один раз, в корне репозитория):
+#   npm install -D lefthook && npx lefthook install
+# Альтернативы без npm: brew install lefthook / go install github.com/evilmartians/lefthook@latest
+# После установки проверить: изменить .js с кривым форматом, git add, git commit —
+# формат должен поправиться сам и попасть в тот же коммит (stage_fixed).
+#
+# В зеркале releases-repo уже лежат .husky + lint-staged + .pre-commit-config.yaml
+# (gitleaks). Два biome-хука одновременно не нужны: при включении lefthook
+# lint-staged для biome отключить, gitleaks оставить где удобнее.
+pre-commit:
+  parallel: true
+  commands:
+    biome:
+      glob: "*.{js,cjs,json}"
+      # Только staged-файлы, параллельно, исправленное — обратно в коммит.
+      # npx biome: в зеркале biome — корневой devDependency; в живом дереве
+      # бинаря пока нет, там хук честно упадёт до установки biome.
+      run: npx biome check --write {staged_files}
+      stage_fixed: true

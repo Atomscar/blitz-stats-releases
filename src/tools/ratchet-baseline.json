@@ -1,0 +1,16 @@
+{
+  "comment": "С4 (2.2.9) ratchet: модули больше 600 строк зафиксированы и расти не могут; новый корневой модуль — не больше limitNewModuleLines. Baseline осознанно переснят 12 Dec 2026 после этапа 1 2.2.9 (валидация дефектных пакетов увеличила integrity/self-check/replay-parser/advice-quality/popup-card/stability); дальше только вниз, распил — отдельными пакетами.",
+  "grandfathered": {
+    "advice-quality.js": 828,
+    "diagnostics.js": 1496,
+    "integrity.js": 2050,
+    "main.js": 16142,
+    "popup-card.js": 667,
+    "replay-parser.js": 831,
+    "section-a3.js": 610,
+    "section-a4.js": 980,
+    "self-check.js": 1569,
+    "stability.js": 611
+  },
+  "limitNewModuleLines": 600
+}

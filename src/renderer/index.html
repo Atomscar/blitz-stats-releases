@@ -7556,10 +7556,11 @@ function autoRefreshIvMs(){ return (S && S.settings && typeof S.settings.refresh
 function autoRefreshDeadline(){ if(S && typeof S.nextAutoRefreshAt === 'number') return S.nextAutoRefreshAt; return nextAutoRefreshAtLocal; }
 function autoRefreshCountdownSec(nowMs){
   const ivMs = autoRefreshIvMs();
-  if(ivMs<=0) return null; // ручной режим — отсчёта нет
+  if(!(ivMs>0)) return null; // ручной режим/мусорный интервал — отсчёта нет
   const deadline = autoRefreshDeadline();
   if(typeof deadline !== 'number' || !isFinite(deadline)) return Math.ceil(ivMs/1000); // дедлайн ещё не пришёл (первый state) — полный интервал, не выдуманный остаток
-  return Math.max(0, Math.ceil((deadline - (typeof nowMs === 'number' ? nowMs : Date.now()))/1000));
+  // Потолок интервал+30 с паузы — копия countdownSec из auto-refresh.js (ПАР 2.2.9): устаревший дедлайн от прежнего интервала не обещает лишнего ожидания.
+  return Math.min(Math.ceil(ivMs/1000)+30, Math.max(0, Math.ceil((deadline - (typeof nowMs === 'number' ? nowMs : Date.now()))/1000)));
 }
 function countdownLabel(){ const sec = autoRefreshCountdownSec(); return sec === null ? 'вручную' : sec + ' с'; }
 function paintCountdown(){

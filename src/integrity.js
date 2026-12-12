@@ -74,11 +74,55 @@ function toPosix(p) {
 function isAsarEntryPath(rel) {
   return rel.startsWith(ASAR_PREFIX);
 }
+// Имена, запрещённые Windows в любом каталоге (с расширением и без):
+// файл 'CON'/'aux.txt' нельзя создать/заменить обычным путём, а
+// 'a.txt:ads' — альтернативный поток NTFS, не файл.
+const WINDOWS_RESERVED = /^(con|prn|aux|nul|com[1-9]|lpt[1-9])(\..*)?$/i;
 function isSafeRelPath(rel) {
   if (typeof rel !== 'string' || !rel || rel.length > 512) return false;
   if (rel.startsWith('/') || rel.startsWith('\\') || /^[a-zA-Z]:/.test(rel)) return false;
-  if (rel.indexOf('\\') !== -1 || rel.indexOf('\0') !== -1) return false;
-  return rel.split('/').every((seg) => seg && seg !== '.' && seg !== '..');
+  // Обратный слэш, двоеточие (ADS/диск), управляющие символы и символы,
+  // запрещённые Windows в именах, в поставляемых путях не встречаются.
+  if (/[\\:<>"|?*]/.test(rel)) return false;
+  for (let i = 0; i < rel.length; i++) {
+    const code = rel.charCodeAt(i);
+    if (code < 0x20 || code === 0x7f) return false;
+  }
+  return rel.split('/').every((seg) => {
+    if (!seg || seg === '.' || seg === '..' || seg.length > 255) return false;
+    // Windows молча срезает точку/пробел в конце сегмента: 'file.' и
+    // 'file ' адресуют тот же файл, что 'file', — подмена адресации.
+    if (seg.endsWith('.') || seg.endsWith(' ')) return false;
+    return !WINDOWS_RESERVED.test(seg);
+  });
+}
+// target строго внутри root. Сегмент '..foo' легален и НЕ выход наружу:
+// выход — только сегмент ровно '..' (path.relative даёт '../...' или '..').
+function isInsideDir(root, target) {
+  const rel = path.relative(path.resolve(root), path.resolve(target));
+  return !!rel && rel !== '..' && !rel.startsWith('..' + path.sep) && !path.isAbsolute(rel);
+}
+function lstatSafe(p) {
+  try {
+    return fs.lstatSync(p);
+  } catch (e) {
+    return null;
+  }
+}
+// Симлинк/junction в цепочке существующих компонентов target внутри
+// root: запись «в каталог установки» через junction ушла бы наружу.
+// Несуществующие компоненты пропускаются (их создаст ремонт).
+function hasSymlinkComponent(root, target) {
+  const rel = path.relative(path.resolve(root), path.resolve(target));
+  if (!rel || rel === '..' || rel.startsWith('..' + path.sep)) return false;
+  let cur = path.resolve(root);
+  for (const seg of rel.split(path.sep)) {
+    cur = path.join(cur, seg);
+    const st = lstatSafe(cur);
+    if (!st) return false;
+    if (st.isSymbolicLink()) return true;
+  }
+  return false;
 }
 function sha256Buffer(buf) {
   return crypto.createHash('sha256').update(buf).digest('hex');
@@ -107,10 +151,22 @@ function sha256FileRange(filePath, start, size) {
 // [данные файлов подряд]. offset записи — от начала данных.
 function parseAsarHeader(buf) {
   if (!buf || buf.length < 16) throw new Error('asar: файл слишком мал');
+  if (buf.readUInt32LE(0) !== 4) throw new Error('asar: не asar (нет pickle-маркера)');
   const headerSize = buf.readUInt32LE(4);
   const jsonLen = buf.readUInt32LE(12);
-  if (16 + jsonLen > buf.length) throw new Error('asar: заголовок обрезан');
+  // headerSize обязан помещаться в прочитанный буфер/файл: врущий
+  // заголовок (64 МБ при файле 100 байт) — порча, а не повод
+  // выделять память и считать dataStart за пределами файла.
+  if (headerSize < 8 || 8 + headerSize > buf.length) {
+    throw new Error('asar: размер заголовка больше файла');
+  }
+  if (jsonLen > headerSize - 8 || 16 + jsonLen > buf.length) {
+    throw new Error('asar: заголовок обрезан');
+  }
   const header = JSON.parse(buf.toString('utf8', 16, 16 + jsonLen));
+  if (!header || typeof header !== 'object' || !header.files) {
+    throw new Error('asar: заголовок без списка файлов');
+  }
   return { header, dataStart: 8 + headerSize };
 }
 function flattenAsarHeader(header) {
@@ -122,10 +178,15 @@ function flattenAsarHeader(header) {
       const rel = prefix ? prefix + '/' + name : name;
       if (entry.files) walk(entry, rel);
       else {
+        // Отрицательные/нецелые size/offset из битого заголовка не
+        // должны уходить в срезы файла: нормализуем к неотрицательным
+        // целым (такая запись потом честно не сойдётся с манифестом).
+        const size = Math.floor(Number(entry.size));
+        const offset = Math.floor(Number(entry.offset));
         out.push({
           path: rel,
-          size: Number(entry.size) || 0,
-          offset: Number(entry.offset) || 0,
+          size: Number.isFinite(size) && size > 0 ? size : 0,
+          offset: Number.isFinite(offset) && offset > 0 ? offset : 0,
           unpacked: !!entry.unpacked,
           executable: !!entry.executable,
         });
@@ -142,10 +203,22 @@ async function readAsarIndex(asarPath) {
     const { bytesRead } = await fd.read(head, 0, 16, 0);
     if (bytesRead < 16) throw new Error('asar: файл слишком мал');
     const headerSize = head.readUInt32LE(4);
+    const fileSize = (await fd.stat()).size;
+    if (headerSize < 8 || 8 + headerSize > fileSize) {
+      throw new Error('asar: размер заголовка больше файла');
+    }
     const buf = Buffer.alloc(8 + headerSize);
     await fd.read(buf, 0, buf.length, 0);
     const { header, dataStart } = parseAsarHeader(buf);
-    return { header, dataStart, entries: flattenAsarHeader(header) };
+    const entries = flattenAsarHeader(header);
+    for (const e of entries) {
+      // Упакованная запись обязана целиком лежать в файле; срез за
+      // EOF дал бы короткий/пустой хэш вместо честной порчи.
+      if (!e.unpacked && dataStart + e.offset + e.size > fileSize) {
+        throw new Error('asar: запись ' + e.path + ' выходит за конец файла');
+      }
+    }
+    return { header, dataStart, entries };
   } finally {
     await fd.close();
   }
@@ -160,6 +233,47 @@ async function readAsarIndex(asarPath) {
 // asar: порядок ключей и раскладка данных сохраняются, поэтому при
 // замене содержимого записей без изменения размеров пересобранный
 // asar совпадает с поставленным байт-в-байт.
+// Поток записи с честной ошибкой: без слушателя 'error' отказ
+// открытия (нет каталога/прав) становится uncaughtException и роняет
+// процесс, хотя вызывающий ждёт reject промиса.
+function openWriteStream(outPath) {
+  const ws = fs.createWriteStream(outPath);
+  let failure = null;
+  let rejectPending = null;
+  ws.on('error', (e) => {
+    if (!failure) failure = e;
+    if (rejectPending) {
+      const reject = rejectPending;
+      rejectPending = null;
+      reject(failure);
+    }
+  });
+  const write = (chunk) =>
+    new Promise((resolve, reject) => {
+      if (failure) return reject(failure);
+      rejectPending = reject;
+      ws.write(chunk, (err) => {
+        rejectPending = null;
+        if (err || failure) reject(err || failure);
+        else resolve();
+      });
+    });
+  const close = async () => {
+    if (failure) {
+      ws.destroy();
+      throw failure;
+    }
+    await new Promise((resolve, reject) => {
+      rejectPending = reject;
+      ws.end(() => {
+        rejectPending = null;
+        if (failure) reject(failure);
+        else resolve();
+      });
+    });
+  };
+  return { ws, write, close, failure: () => failure };
+}
 const ASAR_BLOCK_SIZE = 4194304;
 async function asarEntryIntegrity(entry) {
   const whole = crypto.createHash('sha256');
@@ -192,8 +306,26 @@ async function asarEntryIntegrity(entry) {
   if (blockLen > 0 || blocks.length === 0) blocks.push(blockHash.digest('hex'));
   return { algorithm: 'SHA256', hash: whole.digest('hex'), blockSize: ASAR_BLOCK_SIZE, blocks };
 }
+// Присвоение ключа заголовка без сюрпризов '__proto__' (обычное
+// присваивание меняет прототип объекта, а не добавляет запись).
+function setHeaderKey(files, key, value) {
+  Object.defineProperty(files, key, {
+    value,
+    enumerable: true,
+    writable: true,
+    configurable: true,
+  });
+}
 async function writeAsar(outPath, entries, opts) {
   const o = opts || {};
+  const seenPaths = new Set();
+  for (const e of entries) {
+    if (!isSafeRelPath(e.path)) throw new Error('asar: небезопасный путь записи ' + e.path);
+    if (seenPaths.has(e.path)) throw new Error('asar: дублирующаяся запись ' + e.path);
+    seenPaths.add(e.path);
+    if (!Number.isInteger(e.size) || e.size < 0) throw new Error('asar: размер записи ' + e.path);
+    if (e.data && e.data.length !== e.size) throw new Error('asar: размер записи ' + e.path);
+  }
   // Раскладка данных: исходный порядок (sourceOffset), новые записи — в конец.
   const ordered = entries.slice().sort((a, b) => {
     const ao = typeof a.sourceOffset === 'number' ? a.sourceOffset : Number.MAX_SAFE_INTEGER;
@@ -202,13 +334,33 @@ async function writeAsar(outPath, entries, opts) {
     return a.path < b.path ? -1 : a.path > b.path ? 1 : 0;
   });
   const header = o.headerTemplate ? JSON.parse(JSON.stringify(o.headerTemplate)) : { files: {} };
+  if (!header.files || typeof header.files !== 'object') header.files = {};
+  // Шаблон даёт порядок ключей, но НЕ состав: записи шаблона, которых
+  // нет в entries (ghost после удаления файла), вырезаются, иначе
+  // пересобранный asar заявлял бы файл без данных.
+  const prune = (node, prefix) => {
+    for (const name of Object.keys(node.files)) {
+      const rel = prefix ? prefix + '/' + name : name;
+      const child = node.files[name];
+      if (child && child.files) {
+        prune(child, rel);
+        if (!Object.keys(child.files).length) delete node.files[name];
+      } else if (!seenPaths.has(rel)) {
+        delete node.files[name];
+      }
+    }
+  };
+  prune(header, '');
   let offset = 0;
   for (const e of ordered) {
     const parts = e.path.split('/');
     let node = header;
     for (let i = 0; i < parts.length - 1; i++) {
-      if (!node.files[parts[i]]) node.files[parts[i]] = { files: {} };
+      if (!Object.hasOwn(node.files, parts[i])) {
+        setHeaderKey(node.files, parts[i], { files: {} });
+      }
       node = node.files[parts[i]];
+      if (!node.files) node.files = {};
     }
     const leaf = { size: e.size };
     if (e.unpacked) leaf.unpacked = true;
@@ -218,7 +370,7 @@ async function writeAsar(outPath, entries, opts) {
     }
     leaf.integrity = await asarEntryIntegrity(e);
     if (e.executable) leaf.executable = true;
-    node.files[parts[parts.length - 1]] = leaf;
+    setHeaderKey(node.files, parts[parts.length - 1], leaf);
   }
   const json = Buffer.from(JSON.stringify(header), 'utf8');
   const paddedJsonLen = Math.ceil(json.length / 4) * 4;
@@ -229,28 +381,25 @@ async function writeAsar(outPath, entries, opts) {
   prefix.writeUInt32LE(4 + paddedJsonLen, 8);
   prefix.writeUInt32LE(json.length, 12);
   json.copy(prefix, 16);
-  const ws = fs.createWriteStream(outPath);
-  const write = (chunk) =>
-    new Promise((resolve, reject) => {
-      ws.write(chunk, (err) => (err ? reject(err) : resolve()));
-    });
+  const out = openWriteStream(outPath);
   try {
-    await write(prefix);
+    await out.write(prefix);
     for (const e of ordered) {
       if (e.unpacked) continue;
       if (e.data) {
-        if (e.data.length !== e.size) throw new Error('asar: размер записи ' + e.path);
-        await write(e.data);
+        await out.write(e.data);
       } else if (e.size > 0) {
         const rs = fs.createReadStream(e.sourcePath, {
           start: e.sourceOffset,
           end: e.sourceOffset + e.size - 1,
         });
-        for await (const chunk of rs) await write(chunk);
+        for await (const chunk of rs) await out.write(chunk);
       }
     }
-  } finally {
-    await new Promise((resolve) => ws.end(resolve));
+    await out.close();
+  } catch (e) {
+    out.ws.destroy();
+    throw e;
   }
   return { entries: ordered.length, bytes: 8 + headerSize + offset };
 }
@@ -273,10 +422,13 @@ function walkInstallDir(appDir) {
       } catch (e) {
         continue;
       }
-      if (st.isDirectory()) walk(full, rel);
-      else if (st.isFile()) out.push(rel);
-      // Симлинки и прочее в поставке не ожидаются; лишними их покажет
-      // extra-скан проверки (он смотрит тот же walk + lstat-тип).
+      if (st.isDirectory() && !st.isSymbolicLink()) walk(full, rel);
+      // (junction на Windows lstat может показать и каталогом, и
+      // симлинком одновременно — за ним не ходим никогда.)
+      // Симлинки/junction и прочее не-файлы тоже перечисляются (не
+      // следуя за ними): extra-скан обязан называть их лишними, а не
+      // делать невидимыми. В поставке их быть не должно.
+      else out.push(rel);
     }
   };
   walk(appDir, '');
@@ -291,8 +443,15 @@ async function collectShippedFiles(appDir, extraFiles) {
   const seen = new Set();
   const addFile = async (rel, fullPath) => {
     if (MANIFEST_EXEMPT.indexOf(rel) !== -1 || seen.has(rel)) return;
+    if (!isSafeRelPath(rel)) throw new Error('манифест: небезопасный путь поставки ' + rel);
+    const lst = fs.lstatSync(fullPath);
+    if (lst.isSymbolicLink() || !lst.isFile()) {
+      // Симлинк/junction в поставке хэшировался бы по цели и уехал бы
+      // пользователям как обычный файл: сборка падает честно.
+      throw new Error('манифест: в поставке не обычный файл (симлинк?): ' + rel);
+    }
     seen.add(rel);
-    const st = fs.statSync(fullPath);
+    const st = lst;
     entries.push({
       path: rel,
       size: st.size,
@@ -327,16 +486,28 @@ async function collectShippedFiles(appDir, extraFiles) {
   entries.sort((a, b) => (a.path < b.path ? -1 : a.path > b.path ? 1 : 0));
   return entries;
 }
-function buildManifest(version, shippedEntries, generatedAt) {
-  const files = {};
+function buildManifest(version, shippedEntries, generatedAt, opts) {
+  const o = opts || {};
+  // null-прототип: файл '__proto__' обязан сохраниться записью, а не
+  // молча поменять прототип объекта и исчезнуть из манифеста.
+  const files = Object.create(null);
   for (const e of shippedEntries) files[e.path] = { size: e.size, sha256: e.sha256 };
-  return {
+  const manifest = {
     app: 'blitz-stats',
     kind: 'integrity-manifest',
     version: String(version || ''),
     generatedAt: generatedAt || new Date().toISOString(),
     files,
   };
+  // Необязательные TUF-поля (формат не ломают: старые клиенты их
+  // игнорируют, подпись покрывает их как часть байтов). sequence —
+  // монотонный номер манифеста, expiresAt — срок, после которого
+  // манифест нельзя принимать как свежий. По умолчанию НЕ ставятся:
+  // срок у манифеста конкретной версии превратил бы старую, но целую
+  // установку в вечно красную.
+  if (Number.isInteger(o.sequence) && o.sequence >= 0) manifest.sequence = o.sequence;
+  if (o.expiresAt) manifest.expiresAt = String(o.expiresAt);
+  return manifest;
 }
 function serializeManifest(manifest) {
   return Buffer.from(JSON.stringify(manifest, null, 2) + '\n', 'utf8');
@@ -346,8 +517,27 @@ function parseManifest(bytes) {
   if (!m || m.app !== 'blitz-stats' || m.kind !== 'integrity-manifest') {
     throw new Error('не манифест целостности Blitz Stats');
   }
+  if (typeof m.version !== 'string' || !/^\d+\.\d+\.\d+/.test(m.version)) {
+    throw new Error('манифест без версии');
+  }
   if (!m.files || typeof m.files !== 'object' || Array.isArray(m.files)) {
     throw new Error('манифест без списка файлов');
+  }
+  if (!Object.keys(m.files).length) {
+    // Пустой манифест с валидной подписью дал бы «всё цело» при
+    // непроверенной установке: это не манифест, а дыра.
+    throw new Error('манифест с пустым списком файлов');
+  }
+  if (m.sequence != null && (!Number.isInteger(m.sequence) || m.sequence < 0)) {
+    throw new Error('манифест: sequence');
+  }
+  for (const field of ['generatedAt', 'expiresAt']) {
+    if (m[field] != null && Number.isNaN(Date.parse(String(m[field])))) {
+      throw new Error('манифест: ' + field);
+    }
+  }
+  if (m.generatedAt && m.expiresAt && Date.parse(m.expiresAt) <= Date.parse(m.generatedAt)) {
+    throw new Error('манифест: expiresAt не позже generatedAt');
   }
   for (const rel of Object.keys(m.files)) {
     const f = m.files[rel] || {};
@@ -381,6 +571,34 @@ function verifyManifestSignature(bytes, signatureB64, publicKeyPem) {
   }
 }
 
+// Срок/монотонность манифеста (TUF-стиль, где применимо): проверяется
+// только то, что манифест сам заявляет и что вызывающий знает.
+// Старый манифест без sequence/expiresAt не наказывается — формат не
+// ломается; откат sequence ниже уже виденного — отказ (replay старого
+// подписанного манифеста поверх нового).
+function checkManifestFreshness(manifest, opts) {
+  const o = opts || {};
+  const m = manifest || {};
+  const issues = [];
+  if (o.appVersion && String(m.version || '') !== String(o.appVersion)) {
+    issues.push('manifest-version-mismatch');
+  }
+  if (m.expiresAt) {
+    const now = o.now ? Date.parse(o.now) : Date.now();
+    if (!Number.isNaN(now) && Date.parse(String(m.expiresAt)) <= now) {
+      issues.push('manifest-expired');
+    }
+  }
+  if (
+    Number.isInteger(m.sequence) &&
+    Number.isInteger(o.lastSeenSequence) &&
+    m.sequence < o.lastSeenSequence
+  ) {
+    issues.push('manifest-sequence-regressed');
+  }
+  return { ok: issues.length === 0, issues };
+}
+
 // ---------- Проверка установки по манифесту ----------
 // mode 'key' — только ключевые файлы (быстрая проверка при запуске);
 // mode 'full' — все файлы манифеста + поиск лишних файлов.
@@ -391,10 +609,16 @@ function verifyManifestSignature(bytes, signatureB64, publicKeyPem) {
 async function verifyInstall(opts) {
   const o = opts || {};
   const appDir = o.appDir;
-  const manifest = o.manifest;
+  const manifest = o.manifest || { files: {} };
+  if (!manifest.files || typeof manifest.files !== 'object') manifest.files = {};
   const mode = o.mode === 'key' ? 'key' : 'full';
   const allPaths = Object.keys(manifest.files);
-  const keyPaths = KEY_FILES.filter((p) => manifest.files[p]);
+  const keyPaths = KEY_FILES.filter((p) => Object.hasOwn(manifest.files, p));
+  // Пустой манифест и key-режим без единого ключевого файла не имеют
+  // права быть зелёными: проверено ноль — целостность не подтверждена.
+  const issues = checkManifestFreshness(manifest, o).issues;
+  if (!allPaths.length) issues.push('empty-manifest');
+  else if (mode === 'key' && !keyPaths.length) issues.push('no-key-files');
   const rest = allPaths.filter((p) => keyPaths.indexOf(p) === -1).sort();
   const ordered = mode === 'key' ? keyPaths : keyPaths.concat(rest);
   const signature = o.manifestBytes
@@ -435,8 +659,11 @@ async function verifyInstall(opts) {
         }
       } else {
         const full = path.join(appDir, rel);
-        const st = fs.existsSync(full) ? fs.statSync(full) : null;
-        if (!st || !st.isFile()) reason = 'missing';
+        const st = lstatSafe(full);
+        // Симлинк/junction вместо поставляемого файла: хэш цели мог
+        // бы сойтись, но файл установки подменён ссылкой наружу.
+        if (st && st.isSymbolicLink()) reason = 'symlink';
+        else if (!st || !st.isFile()) reason = 'missing';
         else if (st.size !== want.size) reason = 'mismatch';
         else actual = await sha256FileRange(full);
       }
@@ -483,6 +710,7 @@ async function verifyInstall(opts) {
   const containerBadAt = bad.findIndex((b) => b.path === ASAR_REL);
   if (
     containerBadAt !== -1 &&
+    bad[containerBadAt].reason === 'mismatch' &&
     bad.length === 1 &&
     !extra.some(isAsarEntryPath) &&
     mode === 'full'
@@ -491,7 +719,8 @@ async function verifyInstall(opts) {
     bad.splice(containerBadAt, 1);
   }
   return {
-    ok: signature.ok && bad.length === 0,
+    ok: signature.ok && bad.length === 0 && issues.length === 0,
+    issues,
     containerDiffers,
     mode,
     version: manifest.version || '',
@@ -513,6 +742,35 @@ function integrityDetail(result) {
           ? 'публичный ключ подписи не настроен'
           : 'подпись манифеста не сходится — манифест повреждён или подменён';
     return { status: 'fail', detail: 'Целостность не подтверждена: ' + why + '.' };
+  }
+  const issues = result.issues || [];
+  if (issues.includes('empty-manifest') || !result.total || !result.checked) {
+    return {
+      status: 'fail',
+      detail:
+        'Целостность не подтверждена: манифест пуст или проверка не охватила ни одного файла.',
+    };
+  }
+  if (issues.includes('no-key-files')) {
+    return {
+      status: 'fail',
+      detail: 'Целостность не подтверждена: в манифесте нет ключевых файлов для быстрой проверки.',
+    };
+  }
+  if (issues.includes('manifest-expired')) {
+    return { status: 'fail', detail: 'Целостность не подтверждена: срок манифеста истёк.' };
+  }
+  if (issues.includes('manifest-version-mismatch')) {
+    return {
+      status: 'fail',
+      detail: 'Целостность не подтверждена: манифест от другой версии приложения.',
+    };
+  }
+  if (issues.includes('manifest-sequence-regressed')) {
+    return {
+      status: 'fail',
+      detail: 'Целостность не подтверждена: манифест старше уже виденного (откат).',
+    };
   }
   if (result.bad && result.bad.length) {
     const names = result.bad.slice(0, 5).map((b) => b.path);
@@ -574,6 +832,19 @@ function integrityDetail(result) {
         '.',
     };
   }
+  if (result.mode === 'key' && result.checked < result.total) {
+    // Быстрая проверка не обещает полную: названы именно ключевые.
+    return {
+      status: 'ok',
+      detail:
+        'Проверены ключевые файлы: ' +
+        result.checked +
+        ' из ' +
+        result.total +
+        ' в манифесте — ключевые на месте, хэши и подпись манифеста сходятся. ' +
+        'Полная проверка — кнопкой «Проверить целостность».',
+    };
+  }
   return {
     status: 'ok',
     detail:
@@ -621,13 +892,15 @@ async function writeRepairZip(outPath, shippedEntries) {
   // (битые докачиваются по отдельности), а целый asar удвоил бы размер
   // ассета. В манифесте app.asar при этом покрыт как файл.
   shippedEntries = shippedEntries.filter((e) => e.path !== ASAR_REL);
-  const ws = fs.createWriteStream(outPath);
+  for (const e of shippedEntries) {
+    if (!isSafeRelPath(e.path)) throw new Error('repair-zip: небезопасный путь записи ' + e.path);
+  }
+  const out = openWriteStream(outPath);
   let pos = 0;
-  const write = (chunk) =>
-    new Promise((resolve, reject) => {
-      pos += chunk.length;
-      ws.write(chunk, (err) => (err ? reject(err) : resolve()));
-    });
+  const write = (chunk) => {
+    pos += chunk.length;
+    return out.write(chunk);
+  };
   const central = [];
   try {
     for (const entry of shippedEntries) {
@@ -695,25 +968,41 @@ async function writeRepairZip(outPath, shippedEntries) {
     eocd.writeUInt32LE(pos - cdStart, 12);
     eocd.writeUInt32LE(cdStart, 16);
     await write(eocd);
-  } finally {
-    await new Promise((resolve) => ws.end(resolve));
+    await out.close();
+  } catch (e) {
+    out.ws.destroy();
+    throw e;
   }
   return { entries: central.length, bytes: pos };
 }
-function parseZipCentralDirectory(buf) {
-  // buf — хвост архива или ровно central directory + EOCD.
-  let eocdAt = -1;
-  for (let i = buf.length - 22; i >= 0; i--) {
-    if (buf.readUInt32LE(i) === 0x06054b50) {
-      eocdAt = i;
-      break;
+function parseZipCentralDirectory(buf, baseOffset) {
+  // buf — хвост архива или весь архив; baseOffset — файловое смещение
+  // buf[0] (0 для целого архива). Кандидат EOCD принимается, только
+  // если сходится вся геометрия: комментарий ровно до конца буфера,
+  // central directory заканчивается ровно там, где начинается EOCD,
+  // а заявленное число записей помещается в размер каталога. Иначе
+  // фальшивый EOCD, дописанный в хвост/комментарий, уводил бы разбор.
+  const base = Number.isInteger(baseOffset) && baseOffset > 0 ? baseOffset : 0;
+  // Проход 1 — строгий (комментарий ровно до конца буфера: настоящий
+  // хвост файла). Проход 2 — только геометрия: после настоящего EOCD
+  // дописан мусор/фальшивый EOCD, настоящий всё равно находится, а
+  // фальшивый геометрией не сходится и не выбирается ни в одном.
+  for (const strictComment of [true, false]) {
+    for (let i = buf.length - 22; i >= 0; i--) {
+      if (buf.readUInt32LE(i) !== 0x06054b50) continue;
+      const commentLen = buf.readUInt16LE(i + 20);
+      if (strictComment && i + 22 + commentLen !== buf.length) continue;
+      const count = buf.readUInt16LE(i + 10);
+      const countDisk = buf.readUInt16LE(i + 8);
+      const cdSize = buf.readUInt32LE(i + 12);
+      const cdOffset = buf.readUInt32LE(i + 16);
+      if (countDisk !== count) continue;
+      if (cdOffset + cdSize !== base + i) continue;
+      if (count === 0 ? cdSize !== 0 : cdSize < count * 46) continue;
+      return { count, cdSize, cdOffset, eocdAt: i };
     }
   }
-  if (eocdAt === -1) throw new Error('repair-zip: не найден конец архива (EOCD)');
-  const count = buf.readUInt16LE(eocdAt + 10);
-  const cdSize = buf.readUInt32LE(eocdAt + 12);
-  const cdOffset = buf.readUInt32LE(eocdAt + 16);
-  return { count, cdSize, cdOffset, eocdAt };
+  throw new Error('repair-zip: не найден конец архива (EOCD)');
 }
 function parseZipEntries(cdBuf, expectedCount) {
   const entries = new Map();
@@ -727,7 +1016,11 @@ function parseZipEntries(cdBuf, expectedCount) {
     const extraLen = cdBuf.readUInt16LE(p + 30);
     const commentLen = cdBuf.readUInt16LE(p + 32);
     const localOffset = cdBuf.readUInt32LE(p + 42);
+    if (p + 46 + nameLen + extraLen + commentLen > cdBuf.length) {
+      throw new Error('repair-zip: запись каталога выходит за его пределы');
+    }
     const name = cdBuf.toString('utf8', p + 46, p + 46 + nameLen);
+    if (entries.has(name)) throw new Error('repair-zip: дублирующаяся запись ' + name);
     entries.set(name, { name, method, crc, compressed, uncompressed, localOffset });
     p += 46 + nameLen + extraLen + commentLen;
   }
@@ -846,8 +1139,16 @@ async function downloadRepairFiles(opts) {
   const o = opts || {};
   const fetchRange = o.fetchRange || defaultFetchRange;
   const url = o.url;
-  const paths = (o.paths || []).filter((p) => isSafeRelPath(p));
-  const manifest = o.manifest;
+  const paths = o.paths || [];
+  const manifest = o.manifest || { files: {} };
+  // Небезопасный/неизвестный путь — честная ошибка ДО сети, а не
+  // молча отброшенный файл при «успешной» докачке остальных.
+  for (const rel of paths) {
+    if (!isSafeRelPath(rel)) throw new Error('repair: небезопасный путь ' + rel);
+    if (!Object.hasOwn(manifest.files || {}, rel)) {
+      throw new Error('repair: файла нет в манифесте: ' + rel);
+    }
+  }
   const stagingDir = o.stagingDir;
   const onProgress = typeof o.onProgress === 'function' ? o.onProgress : null;
   const probe = await fetchRangeChecked(fetchRange, url, 0, 0);
@@ -855,7 +1156,7 @@ async function downloadRepairFiles(opts) {
   if (!total) throw new Error('repair-zip: сервер не сообщил размер архива');
   const tailSize = Math.min(total, 4 * 1024 * 1024 + 65536);
   const tail = await fetchRangeChecked(fetchRange, url, total - tailSize, total - 1);
-  const eocd = parseZipCentralDirectory(tail.buffer);
+  const eocd = parseZipCentralDirectory(tail.buffer, total - tailSize);
   let cdBuf;
   const cdStartInTail = eocd.cdOffset - (total - tailSize);
   if (cdStartInTail >= 0) {
@@ -939,6 +1240,9 @@ async function downloadRepairFiles(opts) {
       throw err;
     }
     const dest = path.join(stagingDir, rel);
+    if (hasSymlinkComponent(stagingDir, dest)) {
+      throw new Error('repair: staging-путь проходит через симлинк: ' + rel);
+    }
     fs.mkdirSync(path.dirname(dest), { recursive: true });
     fs.writeFileSync(dest + '.blitz-repair-tmp', data);
     fs.renameSync(dest + '.blitz-repair-tmp', dest);
@@ -969,23 +1273,164 @@ async function downloadRepairFiles(opts) {
 function isLockedClassPath(rel) {
   return /\.(exe|dll)$/i.test(rel);
 }
+// Журнал транзакции ремонта: пишется ДО первой замены, бэкапы
+// оригиналов лежат рядом с журналом/целью. Обрыв посреди ремонта
+// (крэш, питание) оставляет state='applying' + бэкапы — следующий
+// запуск откатывает по журналу (recoverRepairJournal), а не гадает.
+function writeJournal(journalPath, journal) {
+  fs.mkdirSync(path.dirname(journalPath), { recursive: true });
+  const tmp = journalPath + '.blitz-repair-tmp';
+  fs.writeFileSync(tmp, JSON.stringify(journal, null, 2));
+  fs.renameSync(tmp, journalPath);
+}
+function rollbackJournalFiles(files) {
+  const restored = [];
+  for (const f of (files || []).slice().reverse()) {
+    try {
+      if (f.wasSymlink && f.linkTarget) {
+        fs.rmSync(f.to, { force: true });
+        fs.symlinkSync(f.linkTarget, f.to);
+      } else if (f.backup && fs.existsSync(f.backup)) {
+        const tmp = f.to + '.blitz-repair-tmp';
+        fs.copyFileSync(f.backup, tmp);
+        fs.renameSync(tmp, f.to);
+      } else if (!f.existed) {
+        fs.rmSync(f.to, { force: true });
+      } else {
+        continue;
+      }
+      restored.push(f.to);
+    } catch (e) {
+      /* откат best-effort по каждому файлу, остальные всё равно пробуем */
+    }
+  }
+  return restored;
+}
+function recoverRepairJournal(journalPath) {
+  let journal;
+  try {
+    journal = JSON.parse(fs.readFileSync(journalPath, 'utf8'));
+  } catch (e) {
+    return { recovered: false, state: 'none' };
+  }
+  if (!journal || journal.state !== 'applying') {
+    return { recovered: false, state: (journal && journal.state) || 'unknown' };
+  }
+  const restored = rollbackJournalFiles(journal.files);
+  journal.state = 'rolled-back';
+  journal.recoveredAt = new Date().toISOString();
+  try {
+    writeJournal(journalPath, journal);
+  } catch (e) {
+    /* журнал мог лежать в уже очищенном staging */
+  }
+  return { recovered: true, state: 'rolled-back', restored };
+}
 async function applyRepair(opts) {
   const o = opts || {};
   const appDir = o.appDir;
   const stagingDir = o.stagingDir;
-  const manifest = o.manifest;
-  const paths = o.paths || [];
+  const manifest = o.manifest || { files: {} };
+  const paths = Array.from(new Set(o.paths || []));
   const applied = [];
-  const staged = []; // [{from, to}] абсолютные пути для помощника
+  const staged = []; // [{from, to, rel, sha256, size}] для помощника
+  const skipped = []; // уже целые: ремонт трогает только битые
+  // 1) Предвалидация ВСЕХ путей и staging-файлов до любой мутации:
+  // битый второй файл не должен оставлять первый уже заменённым.
+  for (const rel of paths) {
+    if (!isSafeRelPath(rel)) throw new Error('repair: небезопасный путь ' + rel);
+    if (!Object.hasOwn(manifest.files || {}, rel)) {
+      throw new Error('repair: файла нет в манифесте: ' + rel);
+    }
+    if (rel === ASAR_REL) continue; // контейнер пересобирается из записей
+    const from = path.join(stagingDir, rel);
+    const st = lstatSafe(from);
+    if (!st || !st.isFile() || st.isSymbolicLink()) {
+      throw new Error('repair: нет staging-файла ' + rel);
+    }
+    if (hasSymlinkComponent(stagingDir, path.dirname(from))) {
+      throw new Error('repair: staging-путь проходит через симлинк: ' + rel);
+    }
+    const want = manifest.files[rel];
+    if (st.size !== want.size || (await sha256FileRange(from)) !== want.sha256) {
+      throw new Error('repair: staging-файл ' + rel + ' не совпал с манифестом');
+    }
+  }
   const asarPaths = paths.filter(isAsarEntryPath);
   const outsidePaths = paths.filter((p) => !isAsarEntryPath(p) && p !== ASAR_REL);
-  // Пересборка asar нужна и когда биты записи, и когда не сошёлся сам
-  // app.asar (заголовок/паддинг) при целых записях.
-  if (asarPaths.length || paths.indexOf(ASAR_REL) !== -1) {
+  // 2) Только битые: целый файл на месте не переписываем и не стейджим.
+  const outsideTodo = [];
+  for (const rel of outsidePaths) {
+    const to = path.join(appDir, rel);
+    const st = lstatSafe(to);
+    const want = manifest.files[rel];
+    if (
+      !o.forceStage &&
+      st &&
+      st.isFile() &&
+      !st.isSymbolicLink() &&
+      st.size === want.size &&
+      (await sha256FileRange(to)) === want.sha256
+    ) {
+      skipped.push(rel);
+    } else {
+      outsideTodo.push(rel);
+    }
+  }
+  let asarTodo = asarPaths.slice();
+  let containerTodo = paths.indexOf(ASAR_REL) !== -1;
+  if (containerTodo && !asarPaths.length) {
+    const to = path.join(appDir, ASAR_REL);
+    const st = lstatSafe(to);
+    const want = manifest.files[ASAR_REL];
+    if (
+      st &&
+      st.isFile() &&
+      !st.isSymbolicLink() &&
+      st.size === want.size &&
+      (await sha256FileRange(to)) === want.sha256
+    ) {
+      containerTodo = false;
+      skipped.push(ASAR_REL);
+    }
+  }
+  if (asarTodo.length && !containerTodo) {
+    // Все заявленные записи уже целы внутри текущего asar — пересборка
+    // контейнера не нужна.
+    try {
+      const idx = await readAsarIndex(path.join(appDir, ASAR_REL));
+      const allGood = [];
+      for (const rel of asarTodo) {
+        const inner = rel.slice(ASAR_PREFIX.length);
+        const entry = idx.entries.find((e) => e.path === inner);
+        const want = manifest.files[rel];
+        if (
+          entry &&
+          !entry.unpacked &&
+          entry.size === want.size &&
+          (await sha256FileRange(
+            path.join(appDir, ASAR_REL),
+            idx.dataStart + entry.offset,
+            entry.size,
+          )) === want.sha256
+        ) {
+          allGood.push(rel);
+        }
+      }
+      if (allGood.length === asarTodo.length) {
+        skipped.push(...asarTodo);
+        asarTodo = [];
+      }
+    } catch (e) {
+      /* asar не читается — пересборка ниже честно упадёт/починит */
+    }
+  }
+  // 3) Пересборка asar — только в staging, установка ещё не тронута.
+  if (asarTodo.length || containerTodo) {
     const asarPath = path.join(appDir, ASAR_REL);
     const index = await readAsarIndex(asarPath);
     const substitutions = new Map();
-    for (const rel of asarPaths) {
+    for (const rel of asarTodo) {
       const inner = rel.slice(ASAR_PREFIX.length);
       const data = fs.readFileSync(path.join(stagingDir, rel));
       if (sha256Buffer(data) !== manifest.files[rel].sha256) {
@@ -1019,8 +1464,6 @@ async function applyRepair(opts) {
     await writeAsar(stagedAsar, entries, { headerTemplate: index.header });
     // Пересобранный asar целиком сверяется с манифестом до применения:
     // каждая запись — по хэшу, лишних/пропавших быть не должно.
-    // stagedAsar лежит по staging/apply/resources/app.asar, поэтому
-    // корень для проверки — staging/apply.
     const verifyRoot = path.join(stagingDir, 'apply');
     const asarCheck = await verifyStagedAsar(verifyRoot, manifest);
     if (!asarCheck.ok) {
@@ -1034,49 +1477,103 @@ async function applyRepair(opts) {
       from: stagedAsar,
       to: asarPath,
       rel: ASAR_REL,
-      sha256: sha256Buffer(fs.readFileSync(stagedAsar)),
+      sha256: await sha256FileRange(stagedAsar),
       size: fs.statSync(stagedAsar).size,
-    }); // ПМ п.7
+    });
   }
-  for (const rel of outsidePaths) {
-    const from = path.join(stagingDir, rel);
-    const to = path.join(appDir, rel);
-    const data = fs.readFileSync(from);
-    if (sha256Buffer(data) !== manifest.files[rel].sha256) {
-      throw new Error('repair: staging-файл ' + rel + ' не совпал с манифестом');
+  // 4) Транзакция немедленных замен: журнал + бэкапы до первой
+  // мутации, атомарная замена tmp+rename, проверка хэша после каждой,
+  // откат всех уже применённых при любой ошибке после начала.
+  const journalPath = path.join(stagingDir, 'repair-journal.json');
+  const journal = {
+    version: manifest.version || '',
+    state: 'applying',
+    startedAt: new Date().toISOString(),
+    files: [],
+  };
+  const renamedFiles = [];
+  const immediate = outsideTodo.filter((rel) => !isLockedClassPath(rel) && !o.forceStage);
+  try {
+    for (const rel of immediate) {
+      const to = path.join(appDir, rel);
+      if (hasSymlinkComponent(appDir, path.dirname(to))) {
+        throw new Error('repair: путь установки проходит через симлинк/junction: ' + rel);
+      }
+      const st = lstatSafe(to);
+      const backup = path.join(stagingDir, 'backup', rel);
+      const record = { rel, to, backup: null, existed: !!st };
+      if (st && st.isSymbolicLink()) {
+        record.wasSymlink = true;
+        record.linkTarget = fs.readlinkSync(to);
+      } else if (st && st.isFile()) {
+        fs.mkdirSync(path.dirname(backup), { recursive: true });
+        fs.copyFileSync(to, backup);
+        record.backup = backup;
+      }
+      journal.files.push(record);
     }
-    if (isLockedClassPath(rel) || o.forceStage) {
-      const stagedFile = path.join(stagingDir, 'apply', rel);
-      fs.mkdirSync(path.dirname(stagedFile), { recursive: true });
-      fs.copyFileSync(from, stagedFile);
-      staged.push({
-        from: stagedFile,
-        to,
-        rel,
-        sha256: manifest.files[rel].sha256,
-        size: manifest.files[rel].size,
-      }); // ПМ п.7
-      continue;
-    }
-    try {
-      fs.mkdirSync(path.dirname(to), { recursive: true });
-      const tmp = to + '.blitz-repair-tmp';
-      fs.writeFileSync(tmp, data);
-      fs.renameSync(tmp, to);
+    if (journal.files.length) writeJournal(journalPath, journal);
+    for (const rel of outsideTodo) {
+      const from = path.join(stagingDir, rel);
+      const to = path.join(appDir, rel);
+      const want = manifest.files[rel];
+      const stageIt = () => {
+        const stagedFile = path.join(stagingDir, 'apply', rel);
+        fs.mkdirSync(path.dirname(stagedFile), { recursive: true });
+        const tmp = stagedFile + '.blitz-repair-tmp';
+        fs.copyFileSync(from, tmp);
+        fs.renameSync(tmp, stagedFile);
+        staged.push({ from: stagedFile, to, rel, sha256: want.sha256, size: want.size });
+      };
+      if (isLockedClassPath(rel) || o.forceStage) {
+        stageIt();
+        continue;
+      }
+      let renamed = false;
+      try {
+        const data = fs.readFileSync(from);
+        if (sha256Buffer(data) !== want.sha256) {
+          throw new Error('repair: staging-файл ' + rel + ' не совпал с манифестом');
+        }
+        fs.mkdirSync(path.dirname(to), { recursive: true });
+        const tmp = to + '.blitz-repair-tmp';
+        fs.writeFileSync(tmp, data);
+        fs.renameSync(tmp, to);
+        renamed = true;
+        renamedFiles.push(rel);
+      } catch (e) {
+        if (renamed) throw e;
+        // Заблокирован / нет прав (Program Files) — staging + перезапуск.
+        stageIt();
+        continue;
+      }
+      // Проверка после ремонта: применённый файл обязан сходиться.
+      if ((await sha256FileRange(to)) !== want.sha256) {
+        throw new Error('repair: файл ' + rel + ' не сошёлся с манифестом после замены');
+      }
       applied.push(rel);
-    } catch (e) {
-      // Заблокирован / нет прав (Program Files) — staging + перезапуск.
-      const stagedFile = path.join(stagingDir, 'apply', rel);
-      fs.mkdirSync(path.dirname(stagedFile), { recursive: true });
-      fs.copyFileSync(from, stagedFile);
-      staged.push({
-        from: stagedFile,
-        to,
-        rel,
-        sha256: manifest.files[rel].sha256,
-        size: manifest.files[rel].size,
-      }); // ПМ п.7
     }
+    // Повторная сверка staged-файлов: в план попадают только те, чей
+    // хэш на диске равен манифесту (asar — свой пересобранный хэш).
+    for (const f of staged) {
+      const st = lstatSafe(f.from);
+      if (!st || st.isSymbolicLink() || st.size !== f.size) {
+        throw new Error('repair: staged-файл повреждён: ' + f.rel);
+      }
+      if ((await sha256FileRange(f.from)) !== f.sha256) {
+        throw new Error('repair: staged-файл не совпал с хэшем плана: ' + f.rel);
+      }
+    }
+  } catch (e) {
+    rollbackJournalFiles(journal.files.filter((f) => renamedFiles.includes(f.rel)));
+    journal.state = 'rolled-back';
+    journal.error = String((e && e.message) || e);
+    try {
+      writeJournal(journalPath, journal);
+    } catch (e2) {
+      /* staging мог быть недоступен — исходная ошибка важнее */
+    }
+    throw e;
   }
   const plan = {
     version: manifest.version || '',
@@ -1086,12 +1583,29 @@ async function applyRepair(opts) {
   };
   if (staged.length) {
     fs.mkdirSync(stagingDir, { recursive: true });
-    fs.writeFileSync(path.join(stagingDir, 'repair-plan.json'), JSON.stringify(plan, null, 2));
+    const planPath = path.join(stagingDir, 'repair-plan.json');
+    fs.writeFileSync(planPath + '.blitz-repair-tmp', JSON.stringify(plan, null, 2));
+    fs.renameSync(planPath + '.blitz-repair-tmp', planPath);
+  } else {
+    // Staged не осталось — старый план не должен воскресать при старте.
+    fs.rmSync(path.join(stagingDir, 'repair-plan.json'), { force: true });
   }
-  return { applied, staged, plan };
+  journal.state = staged.length ? 'staged' : 'committed';
+  journal.applied = applied.slice();
+  journal.staged = staged.map((f) => f.rel);
+  journal.skipped = skipped.slice();
+  try {
+    writeJournal(journalPath, journal);
+  } catch (e) {
+    /* журнал — диагностика, не повод ронять успешный ремонт */
+  }
+  for (const f of journal.files) {
+    if (f.backup) fs.rmSync(f.backup, { force: true });
+  }
+  return { applied, staged, skipped, plan, journalPath };
 }
 async function verifyStagedAsar(applyRoot, manifest) {
-  const files = {};
+  const files = Object.create(null);
   for (const [rel, f] of Object.entries(manifest.files)) {
     if (isAsarEntryPath(rel)) files[rel] = f;
   }
@@ -1132,7 +1646,8 @@ function scanStagedRepairPlan(stagingDir, appVersion) {
     return { state: 'stale', plan };
   }
   for (const f of plan.files) {
-    if (!f || typeof f.from !== 'string' || typeof f.to !== 'string' || !fs.existsSync(f.from)) {
+    const st = f && typeof f.from === 'string' ? lstatSafe(f.from) : null;
+    if (!f || typeof f.to !== 'string' || !st || !st.isFile() || st.isSymbolicLink()) {
       return { state: 'broken', plan, reason: 'нет подготовленного файла восстановления' };
     }
   }
@@ -1155,13 +1670,22 @@ async function verifyStagedRepairPlan(stagingDir, opts) {
       reason: 'подпись манифеста не сходится (' + sig.reason + ')',
     };
   const manifest = o.manifest || { files: {} };
+  const freshness = checkManifestFreshness(manifest, o);
+  if (!freshness.ok) {
+    return {
+      ok: false,
+      state: 'broken',
+      reason: 'манифест не свеж: ' + freshness.issues.join(', '),
+    };
+  }
   const applyRoot = path.resolve(stagingDir, 'apply');
   const appDir = path.resolve(o.appDir || '');
-  const inside = (root, target) => {
-    const rel = path.relative(root, path.resolve(target));
-    return rel && !rel.startsWith('..') && !path.isAbsolute(rel);
-  };
+  const seenRel = new Set();
   for (const f of scan.plan.files) {
+    if (seenRel.has(f.rel)) {
+      return { ok: false, state: 'broken', reason: 'план с дублирующимся файлом: ' + f.rel };
+    }
+    seenRel.add(f.rel);
     if (!isSafeRelPath(f.rel) || !/^[0-9a-f]{64}$/.test(String(f.sha256 || ''))) {
       return {
         ok: false,
@@ -1169,8 +1693,14 @@ async function verifyStagedRepairPlan(stagingDir, opts) {
         reason: 'план без rel/sha256 — ремонт надо подготовить заново',
       };
     }
-    if (!inside(applyRoot, f.from))
+    if (!isInsideDir(applyRoot, f.from))
       return { ok: false, state: 'broken', reason: 'staged-файл вне staging: ' + f.rel };
+    if (hasSymlinkComponent(applyRoot, f.from)) {
+      return { ok: false, state: 'broken', reason: 'staged-путь через симлинк: ' + f.rel };
+    }
+    if (hasSymlinkComponent(appDir, path.dirname(path.join(appDir, f.rel)))) {
+      return { ok: false, state: 'broken', reason: 'цель через симлинк/junction: ' + f.rel };
+    }
     const wantTo = path.join(appDir, f.rel);
     const sameTo =
       process.platform === 'win32'
@@ -1215,14 +1745,92 @@ async function verifyStagedRepairPlan(stagingDir, opts) {
 }
 // Применение staged-плана (тот же код, что выполняет повышенный
 // помощник на Windows; здесь — для тестов и не-Windows путей).
-function applyStagedPlan(plan) {
+// Транзакция: предвалидация всех staged (симлинк/хэш) до первой
+// замены, журнал + бэкапы рядом с целью, атомарная замена
+// tmp+rename, проверка хэша после, откат при ошибке.
+function applyStagedPlan(plan, opts) {
+  const o = opts || {};
+  const files = (plan && plan.files) || [];
+  for (const f of files) {
+    const st = lstatSafe(f.from);
+    if (!st || !st.isFile() || st.isSymbolicLink()) {
+      throw new Error('repair: staged-файл отсутствует или симлинк: ' + (f.rel || f.from));
+    }
+    if (f.sha256 && sha256Buffer(fs.readFileSync(f.from)) !== f.sha256) {
+      throw new Error('repair: staged-файл изменён после подготовки: ' + (f.rel || f.from));
+    }
+    const destSt = lstatSafe(f.to);
+    if (destSt && destSt.isSymbolicLink()) {
+      throw new Error('repair: цель замены — симлинк/junction: ' + (f.rel || f.to));
+    }
+  }
+  if (!files.length) return [];
+  let journalPath = o.journalPath;
+  if (!journalPath) {
+    const parts = path.resolve(files[0].from).split(path.sep);
+    const applyAt = parts.lastIndexOf('apply');
+    journalPath =
+      applyAt > 0
+        ? path.join(parts.slice(0, applyAt).join(path.sep) || path.sep, 'repair-journal.json')
+        : path.join(path.dirname(files[0].from), 'repair-journal.json');
+  }
+  // Прошлый ремонт оборвался посреди применения — сначала откат по
+  // его журналу, потом новый план поверх известного состояния.
+  recoverRepairJournal(journalPath);
+  const journal = {
+    version: (plan && plan.version) || '',
+    state: 'applying',
+    startedAt: new Date().toISOString(),
+    files: files.map((f) => {
+      const st = lstatSafe(f.to);
+      return {
+        rel: f.rel || '',
+        to: f.to,
+        backup: st && st.isFile() ? f.to + '.blitz-repair-bak' : null,
+        existed: !!st,
+      };
+    }),
+  };
   const done = [];
-  for (const f of (plan && plan.files) || []) {
-    fs.mkdirSync(path.dirname(f.to), { recursive: true });
-    const tmp = f.to + '.blitz-repair-tmp';
-    fs.copyFileSync(f.from, tmp);
-    fs.renameSync(tmp, f.to);
-    done.push(f.to);
+  try {
+    for (const rec of journal.files) {
+      if (rec.backup) fs.copyFileSync(rec.to, rec.backup);
+    }
+    writeJournal(journalPath, journal);
+    for (const f of files) {
+      fs.mkdirSync(path.dirname(f.to), { recursive: true });
+      const tmp = f.to + '.blitz-repair-tmp';
+      fs.copyFileSync(f.from, tmp);
+      if (f.sha256 && sha256Buffer(fs.readFileSync(tmp)) !== f.sha256) {
+        fs.rmSync(tmp, { force: true });
+        throw new Error('repair: копия staged-файла не совпала с хэшем: ' + (f.rel || f.to));
+      }
+      fs.renameSync(tmp, f.to);
+      done.push(f.to);
+      if (f.sha256 && sha256Buffer(fs.readFileSync(f.to)) !== f.sha256) {
+        throw new Error('repair: файл не сошёлся с хэшем после замены: ' + (f.rel || f.to));
+      }
+    }
+  } catch (e) {
+    rollbackJournalFiles(journal.files.filter((rec) => done.includes(rec.to)));
+    journal.state = 'rolled-back';
+    journal.error = String((e && e.message) || e);
+    try {
+      writeJournal(journalPath, journal);
+    } catch (e2) {
+      /* исходная ошибка важнее журнала */
+    }
+    throw e;
+  }
+  for (const rec of journal.files) {
+    if (rec.backup) fs.rmSync(rec.backup, { force: true });
+  }
+  journal.state = 'committed';
+  journal.applied = done.slice();
+  try {
+    writeJournal(journalPath, journal);
+  } catch (e) {
+    /* журнал — диагностика, не повод ронять успешный ремонт */
   }
   return done;
 }
@@ -1230,29 +1838,115 @@ function psQuote(s) {
   return "'" + String(s).replace(/'/g, "''") + "'";
 }
 // PowerShell-помощник применения при перезапуске: ждёт выхода
-// приложения, копирует staged-файлы поверх установки (скрипт запускается
-// с повышением через UAC — Program Files), чистит staging и запускает
-// приложение обратно без повышения (через explorer.exe).
+// приложения, повторно сверяет SHA-256 staged-файлов (TOCTOU между
+// подготовкой и UAC), отказывает симлинкам/junction (ReparsePoint),
+// копирует через временный файл в том же каталоге + Move-Item
+// (атомарная замена на том же томе), держит бэкапы и журнал до конца
+// и откатывает уже заменённые при ошибке, проверяет хэш после
+// замены, чистит staging и запускает приложение обратно без
+// повышения (через explorer.exe).
 function buildSwapScript(plan, opts) {
   const o = opts || {};
-  const lines = [
-    '$ErrorActionPreference = "Stop"',
-    '$pidToWait = ' + Number(o.pid || 0),
-    'for ($i = 0; $i -lt 120; $i++) { if (-not (Get-Process -Id $pidToWait -ErrorAction SilentlyContinue)) { break }; Start-Sleep -Milliseconds 500 }',
+  const pid = Number(o.pid);
+  const lines = ['$ErrorActionPreference = "Stop"'];
+  if (Number.isInteger(pid) && pid > 0) {
+    lines.push('$pidToWait = ' + pid);
+    lines.push(
+      'for ($i = 0; $i -lt 120; $i++) { if (-not (Get-Process -Id $pidToWait -ErrorAction SilentlyContinue)) { break }; Start-Sleep -Milliseconds 500 }',
+    );
     // Приложение так и не вышло за 60 с: НЕ копируем поверх работающего
     // exe (микс версий + смерть на первом залоченном файле). Staging и
     // план остаются — при следующем запуске кнопка применения вернётся.
-    'if (Get-Process -Id $pidToWait -ErrorAction SilentlyContinue) { exit 1 }',
-    'try {',
-  ];
+    lines.push('if (Get-Process -Id $pidToWait -ErrorAction SilentlyContinue) { exit 1 }');
+  }
+  // pid=0/мусор: ждать некого (0 — System-процесс, он не выйдет
+  // никогда); блока ожидания в скрипте просто нет.
+  lines.push('$done = @()');
+  lines.push('try {');
+  if (o.stagingDir) {
+    const rels = ((plan && plan.files) || []).map((f) => psQuote(f.rel || '')).join(', ');
+    lines.push(
+      "  @{ state = 'applying'; files = @(" +
+        rels +
+        ') } | ConvertTo-Json | Set-Content -LiteralPath ' +
+        psQuote(path.join(o.stagingDir, 'repair-journal.json')) +
+        ' -ErrorAction SilentlyContinue',
+    );
+  }
   for (const f of (plan && plan.files) || []) {
+    const tmp = f.to + '.blitz-repair-tmp';
+    const bak = f.to + '.blitz-repair-bak';
     lines.push(
       '  New-Item -ItemType Directory -Force -Path ' + psQuote(path.dirname(f.to)) + ' | Out-Null',
     );
     lines.push(
-      '  Copy-Item -Force -LiteralPath ' + psQuote(f.from) + ' -Destination ' + psQuote(f.to),
+      '  $srcItem = Get-Item -Force -LiteralPath ' +
+        psQuote(f.from) +
+        '; if ($srcItem.Attributes -band [IO.FileAttributes]::ReparsePoint) { throw ' +
+        psQuote('staged-файл — симлинк/junction: ' + (f.rel || f.from)) +
+        ' }',
     );
+    lines.push(
+      '  $dstItem = Get-Item -Force -LiteralPath ' +
+        psQuote(f.to) +
+        ' -ErrorAction SilentlyContinue; if ($dstItem -and ($dstItem.Attributes -band [IO.FileAttributes]::ReparsePoint)) { throw ' +
+        psQuote('цель замены — симлинк/junction: ' + (f.rel || f.to)) +
+        ' }',
+    );
+    if (f.sha256) {
+      lines.push(
+        '  if ((Get-FileHash -Algorithm SHA256 -LiteralPath ' +
+          psQuote(f.from) +
+          ').Hash -ne ' +
+          psQuote(f.sha256) +
+          ') { throw ' +
+          psQuote('staged-файл изменён после подготовки: ' + (f.rel || f.from)) +
+          ' }',
+      );
+    }
+    lines.push(
+      '  Copy-Item -Force -LiteralPath ' + psQuote(f.from) + ' -Destination ' + psQuote(tmp),
+    );
+    if (f.sha256) {
+      lines.push(
+        '  if ((Get-FileHash -Algorithm SHA256 -LiteralPath ' +
+          psQuote(tmp) +
+          ').Hash -ne ' +
+          psQuote(f.sha256) +
+          ') { throw ' +
+          psQuote('копия staged-файла не совпала с хэшем: ' + (f.rel || f.to)) +
+          ' }',
+      );
+    }
+    lines.push('  $existed = Test-Path -LiteralPath ' + psQuote(f.to));
+    lines.push(
+      '  if ($existed) { Copy-Item -Force -LiteralPath ' +
+        psQuote(f.to) +
+        ' -Destination ' +
+        psQuote(bak) +
+        ' }',
+    );
+    lines.push(
+      '  Move-Item -Force -LiteralPath ' + psQuote(tmp) + ' -Destination ' + psQuote(f.to),
+    );
+    lines.push(
+      '  $done += @{ To = ' + psQuote(f.to) + '; Bak = ' + psQuote(bak) + '; Existed = $existed }',
+    );
+    if (f.sha256) {
+      lines.push(
+        '  if ((Get-FileHash -Algorithm SHA256 -LiteralPath ' +
+          psQuote(f.to) +
+          ').Hash -ne ' +
+          psQuote(f.sha256) +
+          ') { throw ' +
+          psQuote('файл не сошёлся с хэшем после замены: ' + (f.rel || f.to)) +
+          ' }',
+      );
+    }
   }
+  lines.push(
+    '  foreach ($d in $done) { Remove-Item -Force -LiteralPath $d.Bak -ErrorAction SilentlyContinue }',
+  );
   if (o.stagingDir) {
     lines.push(
       '  Remove-Item -Recurse -Force -LiteralPath ' +
@@ -1261,9 +1955,13 @@ function buildSwapScript(plan, opts) {
     );
   }
   lines.push('} catch {');
+  // Откат уже заменённых из бэкапов; staging не чистим (план
+  // восстановится при запуске, применение можно повторить).
+  lines.push('  if ($done.Count -gt 1) { [array]::Reverse($done) }');
+  lines.push(
+    '  foreach ($d in $done) { try { if ($d.Existed) { Move-Item -Force -LiteralPath $d.Bak -Destination $d.To } else { Remove-Item -Force -LiteralPath $d.To -ErrorAction SilentlyContinue } } catch {} }',
+  );
   if (o.stagingDir) {
-    // Ошибка копирования: staging не чистим (план восстановится при
-    // запуске, применение можно повторить), причину пишем рядом.
     lines.push(
       '  try { Set-Content -LiteralPath ' +
         psQuote(path.join(o.stagingDir, 'repair-result.txt')) +
@@ -1331,6 +2029,8 @@ module.exports = {
   parseManifest,
   signManifest,
   verifyManifestSignature,
+  checkManifestFreshness,
+  isInsideDir,
   verifyInstall,
   integrityDetail,
   crc32,
@@ -1344,6 +2044,7 @@ module.exports = {
   scanStagedRepairPlan,
   verifyStagedRepairPlan,
   applyStagedPlan,
+  recoverRepairJournal,
   buildSwapScript,
   repairReportText,
 };

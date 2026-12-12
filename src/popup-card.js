@@ -28,6 +28,42 @@ const POPUP_DURATION_DEFAULT = 6;
 const POPUP_DURATION_NEVER = 0;
 const POPUP_DURATION_CHOICES = [3, 5, 8, 12, 0];
 
+// Строгая цифра: число или числовая строка. null/''/false/[]/объекты
+// цифрой НЕ являются (Number(null)===0, Number(false)===0,
+// Number([])===0 — битый store не должен молча менять поведение,
+// напр. превращать длительность в «не закрывать сам»).
+function strictNum(v) {
+  if (typeof v === 'number') return Number.isFinite(v) ? v : null;
+  if (typeof v === 'string' && v.trim() !== '') {
+    const n = Number(v.trim());
+    return Number.isFinite(n) ? n : null;
+  }
+  return null;
+}
+// Неотрицательное целое-счётчик (бои/победы/медали): дробное и
+// отрицательное — битые данные, а не цифра для показа.
+function countInt(v) {
+  const n = strictNum(v);
+  return n != null && Number.isInteger(n) && n >= 0 ? n : null;
+}
+function cleanName(v) {
+  if (typeof v !== 'string') return '';
+  return stripControls(v, ' ').replace(/\s+/g, ' ').trim();
+}
+// Управляющие символы вырезаем по charCode (regex с ними biome
+// запрещает): keepWhitespace — оставить таб/перевод строки/CR (SVG).
+function stripControls(s, replacement, keepWhitespace) {
+  let out = '';
+  for (const ch of String(s)) {
+    const code = ch.charCodeAt(0);
+    const isControl =
+      (code < 32 || code === 127) &&
+      !(keepWhitespace && (code === 9 || code === 10 || code === 13));
+    out += isControl ? replacement : ch;
+  }
+  return out;
+}
+
 // Нормализация настроек попапа. Старый store без новых полей: шаблон
 // выводится из battlePopups (выкл → 'off', иначе 'always') — поведение
 // существующих пользователей не меняется, настройки не сбрасываются.
@@ -37,20 +73,29 @@ function normalizePopupSettings(settings) {
   if (s.battlePopups === false) template = 'off';
   if (!template) template = 'always';
   const position = POPUP_POSITIONS.includes(s.popupPosition) ? s.popupPosition : 'bottom-right';
-  let durationSec = Number(s.popupDurationSec);
-  if (!Number.isFinite(durationSec)) durationSec = POPUP_DURATION_DEFAULT;
-  durationSec =
-    durationSec === POPUP_DURATION_NEVER
-      ? POPUP_DURATION_NEVER
-      : Math.min(POPUP_DURATION_MAX, Math.max(POPUP_DURATION_MIN, Math.round(durationSec)));
+  // «Не закрывать сам» — только настоящий числовой 0 из UI. null/''/
+  // false/'0'/[] — битый store: дефолт 6, а не вечный попап.
+  const rawDur = s.popupDurationSec;
+  let durationSec;
+  if (rawDur === POPUP_DURATION_NEVER) {
+    durationSec = POPUP_DURATION_NEVER;
+  } else {
+    const n = strictNum(rawDur);
+    durationSec =
+      n != null && n > 0
+        ? Math.min(POPUP_DURATION_MAX, Math.max(POPUP_DURATION_MIN, Math.round(n)))
+        : POPUP_DURATION_DEFAULT;
+  }
   // 2.2.8: моделька танка и совет в попапе — отдельные выключатели,
   // по умолчанию включены; старый store без полей = включено.
+  // Строка 'false' из битого store — тоже выключено, не «истина».
+  const boolSetting = (v) => v !== false && v !== 'false';
   return {
     template,
     position,
     durationSec,
-    model: s.popupModel !== false,
-    advice: s.popupAdvice !== false,
+    model: boolSetting(s.popupModel),
+    advice: boolSetting(s.popupAdvice),
   };
 }
 
@@ -67,7 +112,12 @@ function shouldShowPopup(settings, battle) {
   if (template === 'always') return true;
   if (template === 'win') return b.win === true;
   if (template === 'record') return b.record === true || b.sessionRecord === true;
-  if (template === 'streak') return Number(b.winStreak) >= 3;
+  if (template === 'streak') {
+    // Серия побед — только на победе и только конечная целая:
+    // устаревший winStreak на поражении и Infinity не показываем.
+    const n = strictNum(b.winStreak);
+    return b.win === true && n != null && Number.isInteger(n) && n >= 3;
+  }
   return true;
 }
 
@@ -76,21 +126,34 @@ function shouldShowPopup(settings, battle) {
 // если виджет виден, иначе основной) — честно, монитор игры по
 // списку процессов определить нельзя.
 function popupPosition(position, workArea, width, height, margin) {
-  const wa =
-    workArea && typeof workArea === 'object' ? workArea : { x: 0, y: 0, width: 1280, height: 800 };
-  const m = Number.isFinite(margin) ? margin : 16;
+  const src = workArea && typeof workArea === 'object' ? workArea : {};
+  const wa = {
+    x: strictNum(src.x) ?? 0,
+    y: strictNum(src.y) ?? 0,
+    width: strictNum(src.width) > 0 ? strictNum(src.width) : 1280,
+    height: strictNum(src.height) > 0 ? strictNum(src.height) : 800,
+  };
+  // NaN/мусор в размере окна не даёт NaN-координат setPosition:
+  // фолбэк — реальный размер тоста из main (452×292).
+  const w = strictNum(width) > 0 ? strictNum(width) : 452;
+  const h = strictNum(height) > 0 ? strictNum(height) : 292;
+  const mRaw = strictNum(margin);
+  const m = mRaw != null && mRaw >= 0 ? mRaw : 16;
   const left = wa.x + m;
-  const right = wa.x + wa.width - width - m;
+  const right = wa.x + wa.width - w - m;
   const top = wa.y + m;
-  const bottom = wa.y + wa.height - height - m;
+  const bottom = wa.y + wa.height - h - m;
   let out;
   if (position === 'bottom-left') out = { x: left, y: bottom };
   else if (position === 'top-right') out = { x: right, y: top };
   else if (position === 'top-left') out = { x: left, y: top };
   else out = { x: right, y: bottom }; // bottom-right и widget-display
   // ПН-4: попап не уезжает за экран даже на маленьком workArea.
-  out.x = Math.min(Math.max(out.x, wa.x), Math.max(wa.x, wa.x + wa.width - width));
-  out.y = Math.min(Math.max(out.y, wa.y), Math.max(wa.y, wa.y + wa.height - height));
+  out.x = Math.min(Math.max(out.x, wa.x), Math.max(wa.x, wa.x + wa.width - w));
+  out.y = Math.min(Math.max(out.y, wa.y), Math.max(wa.y, wa.y + wa.height - h));
+  // setPosition ждёт целые координаты.
+  out.x = Math.round(out.x);
+  out.y = Math.round(out.y);
   return out;
 }
 
@@ -99,13 +162,14 @@ function popupPosition(position, workArea, width, height, margin) {
 // сессии рекордом не считается: сравнивать не с чем.
 function isSessionRecord(prevDamages, damage) {
   if (!Array.isArray(prevDamages) || !prevDamages.length) return false;
-  const d = Number(damage);
-  if (!Number.isFinite(d) || d <= 0) return false;
+  const d = strictNum(damage);
+  if (d == null || d <= 0) return false;
   let max = null;
   for (const v of prevDamages) {
-    if (v == null || v === '') continue; // Number(null)===0 дал бы ложный рекорд
-    const n = Number(v);
-    if (Number.isFinite(n) && (max == null || n > max)) max = n;
+    const n = strictNum(v); // null/''/false цифрой не являются
+    // Отрицательный/бесконечный «предыдущий урон» — битая база:
+    // игнорируем, рекорд по ней не утверждаем.
+    if (n != null && n >= 0 && (max == null || n > max)) max = n;
   }
   return max != null && d > max;
 }
@@ -116,7 +180,10 @@ function isSessionRecord(prevDamages, damage) {
 function bestSessionTank(rows, sessionBattles) {
   let best = null;
   const consider = (cand) => {
-    if (!cand || !cand.name || !(cand.battles > 0) || cand.avgDamage == null) return;
+    // Пустое имя, NaN/отрицательный/нулевой ср. урон — не кандидат:
+    // такая строка не блокирует честный ручной fallback.
+    if (!cand?.name || !(cand.battles > 0)) return;
+    if (cand.avgDamage == null || !(cand.avgDamage > 0)) return;
     if (
       !best ||
       cand.avgDamage > best.avgDamage ||
@@ -126,38 +193,41 @@ function bestSessionTank(rows, sessionBattles) {
   };
   if (Array.isArray(rows)) {
     for (const r of rows) {
-      if (!r) continue;
-      const battles = Number(r.battles) || 0;
+      if (!r || typeof r !== 'object') continue;
+      const name = cleanName(typeof r.name === 'string' ? r.name : '');
+      const battles = countInt(r.battles);
+      if (!name || !battles) continue;
+      const avgRaw = strictNum(r.avgDamage);
+      const totalRaw = strictNum(r.damage);
       const avgDamage =
-        r.avgDamage != null
-          ? Math.round(Number(r.avgDamage))
-          : battles > 0 && r.damage != null
-            ? Math.round(Number(r.damage) / battles)
+        avgRaw != null
+          ? Math.round(avgRaw)
+          : totalRaw != null && totalRaw > 0
+            ? Math.round(totalRaw / battles)
             : null;
-      consider({
-        name: String(r.name || ''),
-        battles,
-        wins: r.wins != null ? Number(r.wins) : null,
-        winrate:
-          r.winrate != null
-            ? Number(r.winrate)
-            : battles > 0 && r.wins != null
-              ? +((100 * Number(r.wins)) / battles).toFixed(2)
-              : null,
-        avgDamage,
-        source: 'tracking',
-      });
+      const winsRaw = countInt(r.wins);
+      const wins = winsRaw != null ? Math.min(winsRaw, battles) : null;
+      const wrRaw = strictNum(r.winrate);
+      const winrate =
+        wins != null
+          ? +((100 * wins) / battles).toFixed(2)
+          : wrRaw != null && wrRaw >= 0 && wrRaw <= 100
+            ? wrRaw
+            : null;
+      consider({ name, battles, wins, winrate, avgDamage, source: 'tracking' });
     }
   }
   if (!best && Array.isArray(sessionBattles)) {
     const byTank = {};
     for (const b of sessionBattles) {
-      if (!b || !b.tank) continue;
-      const name = String(b.tank);
+      if (!b || typeof b !== 'object') continue;
+      const name = cleanName(typeof b.tank === 'string' ? b.tank : '');
+      const dmg = strictNum(b.damage);
+      if (!name || dmg == null || dmg < 0) continue;
       if (!byTank[name]) byTank[name] = { name, battles: 0, wins: 0, damage: 0 };
       byTank[name].battles += 1;
-      if (b.win) byTank[name].wins += 1;
-      byTank[name].damage += Number(b.damage) || 0;
+      if (b.win === true) byTank[name].wins += 1;
+      byTank[name].damage += dmg;
     }
     for (const name of Object.keys(byTank)) {
       const t = byTank[name];
@@ -179,17 +249,26 @@ function bestSessionTank(rows, sessionBattles) {
 function sessionCardData(input) {
   const inp = input && typeof input === 'object' ? input : {};
   const ses = inp.session && typeof inp.session === 'object' ? inp.session : {};
-  const battles = Math.max(0, Number(ses.battles) || 0);
+  // Счётчики — целые: дробные бои округляем вниз, невозможный
+  // винрейт (>100/отрицательный/NaN) пересчитываем из побед/боёв,
+  // отрицательный урон в карточку не попадает (null, а не цифра).
+  const battlesRaw = strictNum(ses.battles);
+  const battles = battlesRaw != null && battlesRaw > 0 ? Math.floor(battlesRaw) : 0;
   if (!battles) return { empty: true, battles: 0 };
-  const wins = Math.min(Math.max(0, Number(ses.wins) || 0), battles);
+  const winsRaw = strictNum(ses.wins);
+  const wins = Math.min(winsRaw != null && winsRaw > 0 ? Math.floor(winsRaw) : 0, battles);
+  const wrRaw = strictNum(ses.winrate);
+  const avgRaw = strictNum(ses.avgDamage);
+  const totalRaw = strictNum(ses.damage);
   return {
     empty: false,
-    nickname: inp.nickname ? String(inp.nickname) : '',
+    nickname: typeof inp.nickname === 'string' ? cleanName(inp.nickname) : '',
     battles,
     wins,
-    winrate: ses.winrate != null ? Number(ses.winrate) : +((100 * wins) / battles).toFixed(2),
-    avgDamage: ses.avgDamage != null ? Math.round(Number(ses.avgDamage)) : null,
-    totalDamage: ses.damage != null ? Math.round(Number(ses.damage)) : null,
+    winrate:
+      wrRaw != null && wrRaw >= 0 && wrRaw <= 100 ? wrRaw : +((100 * wins) / battles).toFixed(2),
+    avgDamage: avgRaw != null && avgRaw >= 0 ? Math.round(avgRaw) : null,
+    totalDamage: totalRaw != null && totalRaw >= 0 ? Math.round(totalRaw) : null,
     bestTank: bestSessionTank(inp.sessionTankRows, inp.sessionBattles),
     startedAt: ses.startedAt || null,
     generatedAt: inp.generatedAt || new Date().toISOString(),
@@ -197,7 +276,7 @@ function sessionCardData(input) {
 }
 
 function escXml(s) {
-  return String(s == null ? '' : s)
+  return stripControls(s == null ? '' : s, '', true)
     .replace(/&/g, '&amp;')
     .replace(/</g, '&lt;')
     .replace(/>/g, '&gt;')
@@ -241,6 +320,14 @@ function fmtDateTime(iso) {
 const CARD_W = 1200;
 const CARD_H = 630;
 
+// Обрезка с многоточием до maxChars: длинная строка не уезжает за
+// край карточки 1200px (шрифт 28 ≈ 15px/символ, x=64 → ≤75 симв.).
+function fitText(s, maxChars) {
+  const str = String(s == null ? '' : s);
+  if (str.length <= maxChars) return str;
+  return str.slice(0, Math.max(0, maxChars - 1)).trimEnd() + '…';
+}
+
 // SVG карточки 1200×630 в стиле приложения: тёмная тема, оранжевый
 // акцент, эмблема-щит. main рендерит SVG в скрытом окне и снимает
 // PNG через capturePage. Цвета цифр — нейтральные (пороговая шкала
@@ -277,7 +364,7 @@ function renderSessionCardSvg(data) {
     '<text x="174" y="146" font-family="' +
     font +
     '" font-size="26" fill="#9aa7b5">Карточка сессии' +
-    (d.nickname ? ' · ' + escXml(d.nickname) : '') +
+    (d.nickname ? ' · ' + escXml(fitText(cleanName(String(d.nickname)), 56)) : '') +
     '</text>';
   if (d.empty) {
     return (
@@ -320,27 +407,43 @@ function renderSessionCardSvg(data) {
       '</text>';
   });
   const bt = d.bestTank;
-  const tankLine = bt
-    ? 'Лучший танк сессии (по ср. урону): ' +
-      bt.name +
-      ' · ' +
-      bt.battles +
-      ' ' +
-      plural(bt.battles, 'бой', 'боя', 'боёв') +
-      ' · винрейт ' +
-      fmtPct(bt.winrate) +
-      ' · ср. урон ' +
-      fmtInt(bt.avgDamage)
-    : 'Лучший танк сессии не определён: API не отдаёт танк по одному бою, а записей с танком нет.';
+  let tankLine;
+  let tankStatsLine = '';
+  if (bt) {
+    // Две строки: имя целиком и цифры отдельно — одна строка с
+    // длинным именем уезжала за 1200px. Каждая строка ≤75 символов
+    // (шрифт 28 ≈ 15px/символ при x=64).
+    tankLine = fitText('Лучший танк сессии: ' + cleanName(String(bt.name || '')), 75);
+    tankStatsLine = fitText(
+      'По ср. урону: ' +
+        fmtInt(bt.battles) +
+        ' ' +
+        plural(bt.battles, 'бой', 'боя', 'боёв') +
+        ' · винрейт ' +
+        fmtPct(bt.winrate) +
+        ' · ср. урон ' +
+        fmtInt(bt.avgDamage),
+      75,
+    );
+  } else {
+    tankLine = 'Лучший танк сессии не определён: нет данных по танкам.';
+  }
   return (
     head +
     blocks +
-    '<text x="64" y="428" font-family="' +
+    '<text x="64" y="420" font-family="' +
     font +
     '" font-size="28" fill="#e8edf3">' +
     escXml(tankLine) +
     '</text>' +
-    '<text x="64" y="492" font-family="' +
+    (tankStatsLine
+      ? '<text x="64" y="458" font-family="' +
+        font +
+        '" font-size="24" fill="#9aa7b5">' +
+        escXml(tankStatsLine) +
+        '</text>'
+      : '') +
+    '<text x="64" y="512" font-family="' +
     font +
     '" font-size="24" fill="#9aa7b5">Всего урона за сессию: ' +
     fmtInt(d.totalDamage) +
@@ -365,20 +468,39 @@ function renderSessionCardSvg(data) {
 function identifyBattleTank(prevTanks, curTanks) {
   if (!prevTanks || typeof prevTanks !== 'object') return null;
   if (!curTanks || typeof curTanks !== 'object') return null;
+  // Неконсистентный снимок танк не утверждает: нечисловой id,
+  // дробные/отрицательные бои, отрицательная дельта у любого танка.
+  for (const id of Object.keys(prevTanks).concat(Object.keys(curTanks))) {
+    const n = strictNum(id);
+    if (n == null || !Number.isInteger(n) || n <= 0) return null;
+  }
   const cand = [];
   for (const id of Object.keys(curTanks)) {
-    const cur = curTanks[id] || {};
-    const prev = prevTanks[id] || { battles: 0, mastery: 0 };
-    const db = (Number(cur.battles) || 0) - (Number(prev.battles) || 0);
+    const cur = curTanks[id] && typeof curTanks[id] === 'object' ? curTanks[id] : {};
+    const prev =
+      prevTanks[id] && typeof prevTanks[id] === 'object'
+        ? prevTanks[id]
+        : { battles: 0, mastery: 0 };
+    const curBattles = countInt(cur.battles);
+    const prevBattles = countInt(prev.battles);
+    if (curBattles == null || prevBattles == null) return null;
+    const db = curBattles - prevBattles;
     if (db === 1) cand.push({ id, cur, prev });
-    else if (db > 1) return null; // агрегат на одном танке — не один бой
+    else if (db !== 0) return null; // агрегат (>1) или откат (<0) — не один бой
   }
   if (cand.length !== 1) return null;
   const { id, cur, prev } = cand[0];
-  const clampM = (v) =>
-    Number.isInteger(Number(v)) && Number(v) >= 0 && Number(v) <= 4 ? Number(v) : 0; // ПТОЧ: mark вне 0–4 — не Мастер
-  const masteryBefore = clampM(prev.mastery);
-  const masteryAfter = clampM(cur.mastery);
+  const validM = (v) => {
+    const n = strictNum(v);
+    return n != null && Number.isInteger(n) && n >= 0 && n <= 4 ? n : null;
+  };
+  // ПТОЧ: mark вне 0–4 — не Мастер (показываем 0). А валидный откат
+  // знака 4→3 невозможен: снимок противоречив, танк не утверждаем.
+  const beforeRaw = validM(prev.mastery);
+  const afterRaw = validM(cur.mastery);
+  if (beforeRaw != null && afterRaw != null && afterRaw < beforeRaw) return null;
+  const masteryBefore = beforeRaw ?? 0;
+  const masteryAfter = afterRaw ?? 0;
   return {
     tankId: Number(id),
     masteryBefore,
@@ -395,20 +517,44 @@ function medalsGained(prevList, curList) {
   if (!Array.isArray(prevList) || !prevList.length) return [];
   if (!Array.isArray(curList)) return [];
   const prev = {};
-  for (const a of prevList) if (a && a.id != null) prev[String(a.id)] = Number(a.count) || 0;
+  for (const a of prevList) {
+    if (!a || a.id == null) continue;
+    const id = String(a.id);
+    const c = countInt(a.count);
+    // Битый счётчик в прошлом снимке: прирост по этой медали не
+    // утверждаем (null-маркер), а не считаем от нуля.
+    if (c == null) prev[id] = null;
+    else if (prev[id] == null && id in prev) continue;
+    else prev[id] = Math.max(prev[id] || 0, c);
+  }
+  const seen = new Set();
   const out = [];
   for (const a of curList) {
     if (!a || a.id == null) continue;
     const id = String(a.id);
+    if (seen.has(id)) continue; // дубли id в cur — одна медаль
+    seen.add(id);
     if (id.indexOf('markOfMastery') === 0) continue;
-    const gained = (Number(a.count) || 0) - (prev[id] || 0);
-    if (gained > 0)
-      out.push({
-        id,
-        name: a.name || id,
-        image: a.imageBig || a.image || a.fbImage || null,
-        gained,
-      });
+    const cur = countInt(a.count); // дробный счётчик — битые данные
+    if (cur == null) continue;
+    let gained;
+    if (!(id in prev)) {
+      // Медали не было в прошлом снимке: за один бой честен только
+      // первый экземпляр (count=1). count=5 — снимок неполон,
+      // «+5 за бой» не выдумываем.
+      if (cur !== 1) continue;
+      gained = 1;
+    } else {
+      if (prev[id] == null) continue;
+      gained = cur - prev[id];
+      if (gained <= 0) continue;
+    }
+    out.push({
+      id,
+      name: cleanName(typeof a.name === 'string' ? a.name : '') || id,
+      image: a.imageBig || a.image || a.fbImage || null,
+      gained,
+    });
   }
   return out.slice(0, 6);
 }
@@ -417,13 +563,19 @@ function medalsGained(prevList, curList) {
 // серию обрывает — порядок внутри него неизвестен). n<2 — серии нет.
 function battleStreak(history) {
   if (!Array.isArray(history) || !history.length) return null;
-  const last = history[history.length - 1];
-  if (!last || last.battles !== 1 || (last.wins !== 1 && last.wins !== 0)) return null;
-  const win = last.wins === 1;
+  // wins/battles строкой ('1') — как в Celebrate: через strictNum,
+  // но только ровно 0/1 победы в ровно одном бою.
+  const singleWin = (h) => {
+    if (!h || typeof h !== 'object') return null;
+    if (strictNum(h.battles) !== 1) return null;
+    const w = strictNum(h.wins);
+    return w === 1 ? true : w === 0 ? false : null;
+  };
+  const win = singleWin(history[history.length - 1]);
+  if (win == null) return null;
   let n = 0;
   for (let i = history.length - 1; i >= 0; i--) {
-    const h = history[i];
-    if (!h || h.battles !== 1 || (h.wins === 1) !== win) break;
+    if (singleWin(history[i]) !== win) break;
     n++;
   }
   return n >= 2 ? { win, n } : null;
@@ -435,9 +587,11 @@ function battleStreak(history) {
 function dailyGoalProgress(daily, goals) {
   const d = daily && typeof daily === 'object' ? daily : {};
   const g = goals && typeof goals === 'object' ? goals : {};
-  if (Number(g.targetBattles) > 0) {
-    const cur = Math.max(0, Number(d.battles) || 0);
-    const target = Number(g.targetBattles);
+  const targetBattles = strictNum(g.targetBattles);
+  if (targetBattles != null && targetBattles > 0) {
+    const curRaw = strictNum(d.battles);
+    const cur = curRaw != null && curRaw > 0 ? Math.floor(curRaw) : 0;
+    const target = Math.ceil(targetBattles); // цель — целое число боёв
     return {
       kind: 'battles',
       cur,
@@ -446,15 +600,22 @@ function dailyGoalProgress(daily, goals) {
       done: cur >= target,
     };
   }
-  if (Number(g.targetWinrate) > 0 && d.winrate != null) {
-    const cur = Number(d.winrate);
-    const target = Number(g.targetWinrate);
+  const targetWinrate = strictNum(g.targetWinrate);
+  const curWinrate = strictNum(d.winrate);
+  if (
+    targetWinrate != null &&
+    targetWinrate > 0 &&
+    targetWinrate <= 100 &&
+    curWinrate != null &&
+    curWinrate >= 0 &&
+    curWinrate <= 100
+  ) {
     return {
       kind: 'winrate',
-      cur,
-      target,
-      pct: Math.min(100, Math.round((100 * cur) / target)),
-      done: cur >= target,
+      cur: curWinrate,
+      target: targetWinrate,
+      pct: Math.min(100, Math.round((100 * curWinrate) / targetWinrate)),
+      done: curWinrate >= targetWinrate,
     };
   }
   return null;
@@ -466,12 +627,18 @@ function vsAveragePills(battle, exp) {
   const b = battle && typeof battle === 'object' ? battle : {};
   const e = exp && typeof exp === 'object' ? exp : {};
   const out = {};
-  if (b.damage != null && Number.isFinite(Number(b.damage)) && Number(e.damage) > 0)
-    out.damage = Math.round(Number(b.damage) - Number(e.damage));
-  if (b.frags != null && Number.isFinite(Number(b.frags)) && Number(e.frags) > 0)
-    out.frags = +(Number(b.frags) - Number(e.frags)).toFixed(2);
-  if (b.xp != null && Number.isFinite(Number(b.xp)) && Number(e.xp) > 0)
-    out.xp = Math.round(Number(b.xp) - Number(e.xp));
+  // Эталон — конечный положительный; цифра боя — неотрицательная,
+  // фраги целые. Infinity/отрицательное/дробные фраги — пилюли нет.
+  const dmg = strictNum(b.damage);
+  const expDmg = strictNum(e.damage);
+  if (dmg != null && dmg >= 0 && expDmg != null && expDmg > 0)
+    out.damage = Math.round(dmg - expDmg);
+  const frags = countInt(b.frags);
+  const expFrags = strictNum(e.frags);
+  if (frags != null && expFrags != null && expFrags > 0) out.frags = +(frags - expFrags).toFixed(2);
+  const xp = strictNum(b.xp);
+  const expXp = strictNum(e.xp);
+  if (xp != null && xp >= 0 && expXp != null && expXp > 0) out.xp = Math.round(xp - expXp);
   return out;
 }
 

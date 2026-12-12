@@ -224,20 +224,25 @@ test('планировщик: пауза лимита WG сдвигает дед
   assert.equal(ticks, 4);
 });
 
-test('планировщик: упавший onTick не ломает расписание', () => {
+test('планировщик: упавший onTick не ломает расписание и не выходит из таймера', () => {
+  // ПАР 2.2.9: раньше бросок onTick выходил из таймера в main
+  // (uncaught), теперь изолирован try/catch + onError.
   const clock = fakeClock(T0);
   let calls = 0;
+  const errors = [];
   const sched = AR.createScheduler({
     now: clock.now,
     setTimeout: clock.setTimeout,
     clearTimeout: clock.clearTimeout,
+    onError: (err, where) => errors.push(where + ':' + err.message),
     onTick: () => {
       calls++;
       if (calls === 1) throw new Error('цикл упал');
     },
   });
   sched.schedule(5000, 0);
-  assert.throws(() => clock.advance(5000), /цикл упал/);
+  clock.advance(5000); // не бросает
+  assert.deepEqual(errors, ['onTick:цикл упал']);
   // Следующий дедлайн был выставлен до onTick — расписание живо.
   assert.equal(sched.deadline(), T0 + 10000);
   clock.advance(5000);
@@ -267,6 +272,11 @@ test('grep-гейты: дедлайн в main/state, декремента в р�
     renderer.includes('Math.ceil((deadline -'),
     'отсчёт рендерера считается от дедлайна',
   );
+  // Потолок countdown (интервал+30 с паузы) синхронен в обеих копиях.
+  assert.ok(
+    renderer.includes('Math.min(Math.ceil(ivMs/1000)+30'),
+    'потолок countdown в рендерере — копия auto-refresh.js',
+  );
   assert.ok(renderer.includes('now - deadline > 2*ivMs'), 'страховка >2 интервалов');
   assert.ok(
     renderer.includes("document.addEventListener('visibilitychange', ()=>{ if(!document.hidden) paintCountdown(); })"),
@@ -285,4 +295,147 @@ test('grep-гейты: дедлайн в main/state, декремента в р�
   const btAt = main.indexOf('backgroundThrottling: false');
   assert.ok(widgetStart >= 0 && btAt > widgetStart && btAt < settingsStart,
     'backgroundThrottling:false внутри createWidgetWindow');
+});
+
+// --- ПАР 2.2.9: остаточные дефекты deep-analysis 12 Dec 12:06 ---
+test('ПАР: бросок onDeadline не съедает тик и не отменяет планирование', () => {
+  const clock = fakeClock(T0);
+  let ticks = 0;
+  let calls = 0;
+  const errors = [];
+  const sched = AR.createScheduler({
+    now: clock.now,
+    setTimeout: clock.setTimeout,
+    clearTimeout: clock.clearTimeout,
+    onError: (err, where) => errors.push(where),
+    onTick: () => ticks++,
+    onDeadline: () => {
+      calls++;
+      if (calls > 1) throw new Error('broadcast exploded');
+    },
+  });
+  assert.equal(sched.schedule(5000, 0), T0 + 5000);
+  clock.advance(5000); // onDeadline бросил при перепланировании
+  assert.equal(ticks, 1, 'тик не съеден броском onDeadline');
+  assert.equal(sched.deadline(), T0 + 10000);
+  assert.deepEqual(errors, ['onDeadline']);
+
+  const clock2 = fakeClock(T0);
+  const sched2 = AR.createScheduler({
+    now: clock2.now,
+    setTimeout: clock2.setTimeout,
+    clearTimeout: clock2.clearTimeout,
+    onError: () => {},
+    onTick: () => {},
+    onDeadline: () => {
+      throw new Error('broadcast exploded');
+    },
+  });
+  assert.equal(sched2.schedule(5000, 0), T0 + 5000);
+  assert.equal(clock2.pending(), 1, 'таймер взведён несмотря на бросок onDeadline');
+});
+
+test('ПАР: hop-rearm при задержке > 2^31-1, пол интервала 1000 мс', () => {
+  const clock = fakeClock(T0);
+  let ticks = 0;
+  const sched = AR.createScheduler({
+    now: clock.now,
+    setTimeout: clock.setTimeout,
+    clearTimeout: clock.clearTimeout,
+    onTick: () => ticks++,
+  });
+  // Пауза 30 дней: первый хоп — ровно 2^31-1, тика на хопе нет.
+  assert.equal(sched.schedule(5000, T0 + 30 * 86400000), T0 + 30 * 86400000);
+  clock.advance(AR.MAX_TIMER_DELAY_MS);
+  assert.equal(ticks, 0, 'хоп не тикает');
+  assert.equal(sched.deadline(), T0 + 30 * 86400000, 'дедлайн хопа не сдвинут');
+  assert.equal(clock.pending(), 1, 'остаток перевзведён');
+  clock.advance(30 * 86400000 - AR.MAX_TIMER_DELAY_MS);
+  assert.equal(ticks, 1, 'тик ровно в дедлайн после хопов');
+
+  const clock2 = fakeClock(T0);
+  let ticks2 = 0;
+  const sched2 = AR.createScheduler({
+    now: clock2.now,
+    setTimeout: clock2.setTimeout,
+    clearTimeout: clock2.clearTimeout,
+    onTick: () => ticks2++,
+  });
+  assert.equal(sched2.schedule(1, 0), T0 + 1000, 'интервал 1 мс поднят до пола 1000');
+  assert.equal(sched2.intervalMs(), 1000);
+  clock2.advance(999);
+  assert.equal(ticks2, 0);
+  clock2.advance(1);
+  assert.equal(ticks2, 1);
+  assert.equal(AR.planNext(T0, 1, 0), T0 + 1000);
+});
+
+test('ПАР: stop сбрасывает intervalMs, сбой планирования — deadline null + уведомление', () => {
+  const clock = fakeClock(T0);
+  const sched = AR.createScheduler({
+    now: clock.now,
+    setTimeout: clock.setTimeout,
+    clearTimeout: clock.clearTimeout,
+    onTick: () => {},
+  });
+  sched.schedule(5000, 0);
+  sched.stop();
+  assert.equal(sched.intervalMs(), 0);
+  assert.equal(sched.deadline(), null);
+
+  // Часы бросили при перепланировании: устаревший дедлайн не остаётся.
+  let broken = false;
+  const seen = [];
+  const sched2 = AR.createScheduler({
+    now: () => {
+      if (broken) throw new Error('clock');
+      return clock.now();
+    },
+    setTimeout: clock.setTimeout,
+    clearTimeout: clock.clearTimeout,
+    onError: () => {},
+    onTick: () => {},
+    onDeadline: (d) => seen.push(d),
+  });
+  sched2.schedule(5000, 0);
+  broken = true;
+  assert.equal(sched2.schedule(5000, 0), null);
+  assert.equal(sched2.deadline(), null);
+  assert.equal(seen[seen.length - 1], null);
+
+  // setTimeout бросил: без броска наружу, UI узнаёт deadline null.
+  const seen3 = [];
+  const sched3 = AR.createScheduler({
+    now: () => T0,
+    setTimeout: () => {
+      throw new Error('no timers');
+    },
+    clearTimeout: () => {},
+    onError: () => {},
+    onTick: () => {},
+    onDeadline: (d) => seen3.push(d),
+  });
+  assert.equal(sched3.schedule(5000, 0), null);
+  assert.deepEqual(seen3, [null]);
+  assert.equal(sched3.intervalMs(), 0);
+});
+
+test('ПАР: реентерабельный stop в onDeadline, потолок countdownSec', () => {
+  const clock = fakeClock(T0);
+  let sched;
+  sched = AR.createScheduler({
+    now: clock.now,
+    setTimeout: clock.setTimeout,
+    clearTimeout: clock.clearTimeout,
+    onTick: () => {},
+    onDeadline: (d) => {
+      if (d !== null) sched.stop();
+    },
+  });
+  const returned = sched.schedule(5000, 0);
+  assert.equal(returned, sched.deadline(), 'возврат schedule совпадает с реальностью');
+  assert.equal(clock.pending(), 0);
+  // Устаревший дедлайн 300 с при интервале 5 с: потолок 5+30.
+  assert.equal(AR.countdownSec(T0 + 300000, T0, 5000), 35);
+  assert.equal(AR.countdownSec(T0 + 30000, T0, 1000), 30, 'пауза 30 с при интервале 1 с честна');
 });

@@ -143,6 +143,12 @@
     throw new Error('inflate недоступен: нужен браузер с DecompressionStream');
   }
 
+  // Лимиты ZIP (zip-bomb guard, 2.2.9 ПРЕПЛ): настоящий реплей — 3
+  // файла и единицы МБ; всё сильно больше — не реплей, а атака/мусор.
+  var ZIP_MAX_ENTRIES = 64;
+  var ZIP_MAX_ENTRY_BYTES = 128 * 1024 * 1024;
+  var ZIP_MAX_TOTAL_BYTES = 256 * 1024 * 1024;
+
   // Возвращает Map: имя файла -> Uint8Array (сжатые данные распаковываются).
   async function readZip(buf) {
     var d = buf instanceof Uint8Array ? buf : new Uint8Array(buf);
@@ -160,29 +166,51 @@
     if (eocd < 0) throw new Error('bad-zip: не найден End Of Central Directory');
     var total = u16le(d, eocd + 10);
     var cdOffset = u32le(d, eocd + 16);
+    if (total > ZIP_MAX_ENTRIES)
+      throw new Error('bad-zip: слишком много файлов в архиве (' + total + ')');
+    if (cdOffset > d.length) throw new Error('bad-zip: central directory вне файла');
     var files = new Map();
+    var totalBytes = 0;
     var p = cdOffset;
     for (var n = 0; n < total; n++) {
-      if (u32le(d, p) !== 0x02014b50) throw new Error('bad-zip: повреждена central directory');
+      if (p + 46 > d.length || u32le(d, p) !== 0x02014b50)
+        throw new Error('bad-zip: повреждена central directory');
       var method = u16le(d, p + 10);
       var crc = u32le(d, p + 16);
       var compSize = u32le(d, p + 20);
+      var uncompSize = u32le(d, p + 24);
       var nameLen = u16le(d, p + 28);
       var extraLen = u16le(d, p + 30);
       var commentLen = u16le(d, p + 32);
       var localOff = u32le(d, p + 42);
+      if (p + 46 + nameLen + extraLen + commentLen > d.length)
+        throw new Error('bad-zip: повреждена central directory');
       var name = decodeUtf8(d.subarray(p + 46, p + 46 + nameLen));
+      // Дубли имён не «побеждают молча»: второй battle_results.dat —
+      // подмена результата боя, такой архив отклоняется целиком.
+      if (files.has(name)) throw new Error('bad-zip: дублирующийся файл в архиве: ' + name);
+      if (uncompSize > ZIP_MAX_ENTRY_BYTES || compSize > ZIP_MAX_ENTRY_BYTES)
+        throw new Error('bad-zip: файл слишком большой: ' + name);
+      totalBytes += uncompSize;
+      if (totalBytes > ZIP_MAX_TOTAL_BYTES)
+        throw new Error('bad-zip: суммарный размер архива слишком большой');
       // Local file header.
-      if (u32le(d, localOff) !== 0x04034b50)
+      if (localOff + 30 > d.length || u32le(d, localOff) !== 0x04034b50)
         throw new Error('bad-zip: поврежден local header: ' + name);
       var lhNameLen = u16le(d, localOff + 26);
       var lhExtraLen = u16le(d, localOff + 28);
       var dataStart = localOff + 30 + lhNameLen + lhExtraLen;
+      if (dataStart + compSize > d.length)
+        throw new Error('bad-zip: данные файла вне архива: ' + name);
       var raw = d.subarray(dataStart, dataStart + compSize);
       var data;
       if (method === 0) data = raw.slice();
       else if (method === 8) data = await inflateRaw(raw);
       else throw new Error('unsupported-zip-method: метод сжатия ' + method + ' в файле ' + name);
+      // Заявленный размер обязан совпасть с фактическим: заголовок,
+      // врущий про размер, — признак zip-бомбы/подмены.
+      if (data.length !== uncompSize)
+        throw new Error('bad-zip: размер файла не совпал с заголовком: ' + name);
       if (crc32(data) !== crc) throw new Error('bad-zip: CRC не совпал: ' + name);
       files.set(name, data);
       p += 46 + nameLen + extraLen + commentLen;
@@ -202,7 +230,7 @@
     var pos = 0;
     var stack = [];
     var memo = {};
-    var mark = -1;
+    var marks = []; // стек MARK: вложенные кортежи (1,(2,3))
 
     function need(n) {
       if (pos + n > d.length) throw new Error('bad-pickle: обрезанный файл battle_results.dat');
@@ -227,10 +255,15 @@
       return b;
     }
     function longLE(nbytes) {
+      // Python LONG — знаковый, little-endian two's complement:
+      // 0xFF — это -1, а не 255. Id арены положителен и идёт с
+      // завершающим 0x00, поэтому знак его не трогает.
+      if (nbytes > 32) throw new Error('bad-pickle: LONG слишком длинный');
       var b = bytes(nbytes),
         v = 0n;
       for (var i = nbytes - 1; i >= 0; i--) v = (v << 8n) | BigInt(b[i]);
-      return v; // неотрицательные id арены; знаковые LONG с 0xFF не встречаются
+      if (nbytes > 0 && b[nbytes - 1] & 0x80) v -= 1n << BigInt(8 * nbytes);
+      return v;
     }
     function readU64len() {
       need(8);
@@ -242,6 +275,7 @@
     }
 
     for (;;) {
+      if (stack.length > 10000) throw new Error('bad-pickle: стек слишком глубокий');
       if (pos >= d.length) throw new Error('bad-pickle: нет STOP в battle_results.dat');
       var op = u8();
       switch (op) {
@@ -268,7 +302,9 @@
             var ch = u8();
             if (ch === 0x4c) break;
             s += String.fromCharCode(ch);
+            if (s.length > 40) throw new Error('bad-pickle: LONG слишком длинный');
           }
+          if (!/^-?\d+$/.test(s)) throw new Error('bad-pickle: LONG не число');
           stack.push(BigInt(s));
           break;
         }
@@ -291,7 +327,9 @@
             var c2 = u8();
             if (c2 === 0x0a) break;
             si += String.fromCharCode(c2);
+            if (si.length > 20) throw new Error('bad-pickle: INT слишком длинный');
           }
+          if (!/^-?\d+$/.test(si)) throw new Error('bad-pickle: INT не число');
           stack.push(parseInt(si, 10));
           break;
         }
@@ -345,6 +383,7 @@
           break; // EMPTY_TUPLE
         case 0x94: {
           // MEMOIZE: запомнить вершину стека под следующим номером
+          if (!stack.length) throw new Error('bad-pickle: MEMOIZE на пустом стеке');
           var idx = 0;
           for (var k in memo) idx++;
           memo[idx] = stack[stack.length - 1];
@@ -365,7 +404,7 @@
           stack.push(true);
           break; // NEWTRUE
         case 0x28:
-          mark = stack.length;
+          marks.push(stack.length);
           break; // MARK
         case 0x85: {
           // TUPLE1
@@ -391,17 +430,20 @@
           break;
         }
         case 0x74: {
-          // TUPLE (от MARK)
-          if (mark < 0) throw new Error('bad-pickle: TUPLE без MARK');
-          stack.push(stack.splice(mark));
-          mark = -1;
+          // TUPLE (от верхнего MARK; вложенные MARK не теряются)
+          if (!marks.length) throw new Error('bad-pickle: TUPLE без MARK');
+          var markAt = marks.pop();
+          if (markAt > stack.length) throw new Error('bad-pickle: MARK вне стека');
+          stack.push(stack.splice(markAt));
           break;
         }
         case 0x71: {
+          if (!stack.length) throw new Error('bad-pickle: BINPUT на пустом стеке');
           memo[u8()] = stack[stack.length - 1];
           break;
         } // BINPUT
         case 0x72: {
+          if (!stack.length) throw new Error('bad-pickle: LONG_BINPUT на пустом стеке');
           var lb = u32leB();
           memo[lb] = stack[stack.length - 1];
           break;
@@ -469,6 +511,9 @@
   // Декодирует сообщение в плоский объект {tag: [значения]}.
   // varint -> BigInt, LEN -> Uint8Array, fixed32 -> Uint8Array(4), fixed64 -> Uint8Array(8).
   function decodeMessage(d) {
+    // Wire-тип не совпал со схемой (вместо LEN пришёл varint и т.п.) —
+    // не падаем сырой ошибкой, а честно считаем сообщение пустым.
+    if (!(d instanceof Uint8Array)) return {};
     var out = {};
     var pos = 0;
     while (pos < d.length) {
@@ -477,7 +522,8 @@
       var key = Number(kr.value);
       var field = key >> 3,
         wire = key & 7;
-      if (field <= 0) throw new Error('bad-protobuf: номер поля 0');
+      if (field <= 0 || field > 536870911)
+        throw new Error('bad-protobuf: недопустимый номер поля ' + field);
       var val;
       if (wire === 0) {
         var vr = readVarint(d, pos);
@@ -504,21 +550,31 @@
     return out;
   }
   function first(msg, tag) {
-    return msg[tag] ? msg[tag][0] : undefined;
+    // Сингулярное поле: семантика protobuf — побеждает последнее
+    // значение, а не первое (дубль winnerTeam не воскрешает старое).
+    var arr = msg[tag];
+    return arr && arr.length ? arr[arr.length - 1] : undefined;
   }
   function asNum(v) {
-    return v === undefined ? undefined : Number(v);
+    return typeof v === 'bigint' || typeof v === 'number' ? Number(v) : undefined;
+  }
+  function asId(v) {
+    // account_id точнее 2^53 не округляем молча (коллизия join):
+    // безопасный диапазон — числом, дальше — точной строкой.
+    if (typeof v !== 'bigint' && typeof v !== 'number') return undefined;
+    var b = BigInt(v);
+    return b >= -9007199254740991n && b <= 9007199254740991n ? Number(b) : String(b);
   }
   function asStr(v) {
-    return v === undefined ? undefined : decodeUtf8(v);
+    return v instanceof Uint8Array ? decodeUtf8(v) : undefined;
   }
   function asF32(v) {
-    if (v === undefined) return undefined;
+    if (!(v instanceof Uint8Array) || v.length < 4) return undefined;
     return new DataView(v.buffer, v.byteOffset, 4).getFloat32(0, true);
   }
   function asI32(v) {
     // int32 в protobuf кодируется как varint (знак — 10-байтная форма).
-    if (v === undefined) return undefined;
+    if (typeof v !== 'bigint' && typeof v !== 'number') return undefined;
     var n = BigInt(v);
     if (n >= 1n << 63n) n -= 1n << 64n;
     return Number(BigInt.asIntN(32, n));
@@ -548,7 +604,7 @@
         nSplashes: asNum(first(a, 6)) || 0,
         nPenetrations: asNum(first(a, 7)) || 0,
         damageDealt: asNum(first(a, 8)) || 0,
-        accountId: asNum(first(a, 101)),
+        accountId: asId(first(a, 101)),
         team: asNum(first(a, 102)),
       };
     }
@@ -557,8 +613,8 @@
       var infoRaw = first(p, 2);
       var info = infoRaw ? decodeMessage(infoRaw) : {};
       br.players.push({
-        accountId: asNum(first(p, 1)),
-        nickname: asStr(first(info, 1)) || 'Игрок #' + asNum(first(p, 1)),
+        accountId: asId(first(p, 1)),
+        nickname: asStr(first(info, 1)) || 'Игрок #' + asId(first(p, 1)),
         platoonId: asNum(first(info, 2)),
         team: asNum(first(info, 3)),
         clanTag: asStr(first(info, 5)),
@@ -587,10 +643,13 @@
         nEnemiesDestroyed: asNum(first(info, 18)) || 0,
         victoryPointsEarned: asNum(first(info, 32)) || 0,
         victoryPointsSeized: asNum(first(info, 33)) || 0,
-        accountId: asNum(first(info, 101)),
+        accountId: asId(first(info, 101)),
         tankId: asNum(first(info, 103)),
         mmRating: mm,
-        displayRating: mm === undefined || mm === null ? null : Math.round(3000 + mm * 10),
+        displayRating:
+          mm === undefined || mm === null || !Number.isFinite(mm)
+            ? null
+            : Math.round(3000 + mm * 10),
         damageBlocked: asNum(first(info, 117)) || 0,
       });
     });
@@ -598,15 +657,21 @@
   }
 
   // ---------- сборка записи ленты ----------
-  function buildEntry(br, meta, fileName) {
+  function buildEntry(br, meta, fileName, arenaId) {
     if (!br.author) throw new Error('bad-results: в реплее нет данных автора боя');
     var mapId = br.modeMapId !== undefined ? br.modeMapId & 0xffff : meta ? meta.mapId : 0;
     var modeByte = br.modeMapId !== undefined ? (br.modeMapId >> 16) & 0xff : 0;
     var mode =
       modeByte === 1 ? 'Превосходство' : modeByte === 0 ? 'Встречный бой' : 'Режим ' + modeByte;
-    var result;
-    if (br.winnerTeam === undefined || br.winnerTeam === null) result = 'draw';
-    else result = br.winnerTeam === br.author.team ? 'win' : 'loss';
+    // Победа/поражение — только при валидных командах 1/2.
+    // winnerTeam 0 (ничья) или мусор (99) — ничья, а не поражение.
+    var result = 'draw';
+    if (
+      (br.winnerTeam === 1 || br.winnerTeam === 2) &&
+      (br.author.team === 1 || br.author.team === 2)
+    ) {
+      result = br.winnerTeam === br.author.team ? 'win' : 'loss';
+    }
 
     // Соединяем игроков и их результаты ПО account_id (порядки массивов
     // players и player_results в реплее НЕ совпадают — это важно).
@@ -647,13 +712,18 @@
       hits: br.author.nHits,
     };
 
+    // Время боя: доверяем только правдоподобному (Blitz с 2014 г.,
+    // не дальше суток в будущее); мусор/2100 год — не дата боя.
+    var saneTs = function (secs) {
+      var ms = Number(secs) * 1000;
+      return Number.isFinite(ms) && ms >= Date.UTC(2014, 0, 1) && ms <= Date.now() + 86400000
+        ? ms
+        : null;
+    };
     return {
-      id: String(meta && meta.arenaUniqueId ? meta.arenaUniqueId : ''),
-      ts: br.timestampSecs
-        ? br.timestampSecs * 1000
-        : meta && meta.battleStartTime
-          ? Number(meta.battleStartTime) * 1000
-          : Date.now(),
+      // Id дедупа — arena id из pickle, даже без meta.json.
+      id: String(meta && meta.arenaUniqueId ? meta.arenaUniqueId : arenaId != null ? arenaId : ''),
+      ts: saneTs(br.timestampSecs) || saneTs(meta && meta.battleStartTime) || Date.now(),
       result: result,
       roomType: ROOM_TYPES[br.roomType] || 'Тип ' + br.roomType,
       roomTypeId: br.roomType,
@@ -678,7 +748,10 @@
       penetrations: br.author.nPenetrations,
       blocked: me ? me.blocked : 0,
       assisted: me ? me.assisted : 0,
-      accuracy: br.author.nShots ? Math.round((br.author.nHits / br.author.nShots) * 1000) / 10 : 0,
+      // Попадания не могут превышать выстрелы: точность <= 100%.
+      accuracy: br.author.nShots
+        ? Math.min(100, Math.round((br.author.nHits / br.author.nShots) * 1000) / 10)
+        : 0,
       survived: br.author.hitpointsLeft !== undefined ? br.author.hitpointsLeft > 0 : null,
       hitpointsLeft: br.author.hitpointsLeft,
       players: players,
@@ -737,7 +810,7 @@
       throw new Error('bad-pickle: второй элемент кортежа — не байты');
     var br = decodeBattleResults(pb);
     if (meta) meta.arenaUniqueId = meta.arenaUniqueId || String(arenaId);
-    return buildEntry(br, meta, fileName);
+    return buildEntry(br, meta, fileName, arenaId);
   }
 
   // Утилита для страницы: короткая подпись результата.

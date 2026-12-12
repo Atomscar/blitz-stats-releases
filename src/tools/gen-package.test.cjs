@@ -1,0 +1,54 @@
+// gen-package.test.cjs — С5 (2.2.9): генератор пакета создаёт модуль,
+// тест и запись в build.files одной командой и ничего не перезаписывает.
+// Работает во временном каталоге, реальное дерево не трогает.
+// Запуск: node --test tools/gen-package.test.cjs
+'use strict';
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const os = require('node:os');
+const path = require('node:path');
+const { createPackage, insertIntoBuildFiles } = require('./gen-package.cjs');
+
+function tmpApp() {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'gen-package-'));
+  fs.mkdirSync(path.join(root, 'tools'));
+  const pkg = {
+    name: 'fixture',
+    version: '0.0.0',
+    build: { files: ['main.js', 'preload.js'] },
+  };
+  // Формат как в настоящем package.json: по записи на строку.
+  const text =
+    '{\n  "name": "fixture",\n  "version": "0.0.0",\n  "build": {\n' +
+    '    "files": [\n      "main.js",\n      "preload.js"\n    ]\n  }\n}\n';
+  assert.deepEqual(JSON.parse(text), pkg);
+  fs.writeFileSync(path.join(root, 'package.json'), text);
+  return root;
+}
+
+test('С5: генератор создаёт модуль + тест + запись в build.files', () => {
+  const root = tmpApp();
+  const res = createPackage(root, 'session-export');
+  assert.equal(res.buildFilesUpdated, true);
+  assert.ok(fs.existsSync(path.join(root, 'session-export.js')));
+  assert.ok(fs.existsSync(path.join(root, 'tools', 'session-export.test.cjs')));
+  const pkg = JSON.parse(fs.readFileSync(path.join(root, 'package.json'), 'utf8'));
+  assert.deepEqual(pkg.build.files, ['main.js', 'session-export.js', 'preload.js']);
+  assert.equal(pkg.version, '0.0.0', 'версию генератор не трогает');
+});
+
+test('С5: повторная генерация и плохое имя — отказ без перезаписи', () => {
+  const root = tmpApp();
+  createPackage(root, 'session-export');
+  const before = fs.readFileSync(path.join(root, 'session-export.js'), 'utf8');
+  assert.throws(() => createPackage(root, 'session-export'), /уже существует/);
+  assert.equal(fs.readFileSync(path.join(root, 'session-export.js'), 'utf8'), before);
+  assert.throws(() => createPackage(root, 'Bad Name'), /kebab-case/);
+  assert.throws(() => createPackage(root, '../evil'), /kebab-case/);
+});
+
+test('С5: запись, уже стоящая в build.files, не дублируется', () => {
+  const text = '{\n  "build": {\n    "files": [\n      "main.js",\n      "x.js"\n    ]\n  }\n}\n';
+  assert.equal(insertIntoBuildFiles(text, 'x.js'), null);
+});

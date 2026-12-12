@@ -132,7 +132,9 @@ test('ПА-2: triageDiagnostics — fail раньше warn, дубли клас�
   assert.equal(tri.incidents[0].status, 'fail');
   const network = tri.incidents.find((i) => i.class === 'network');
   assert.deepEqual(network.checks.sort(), ['internet', 'snapshots']);
-  assert.match(tri.headline, /Файлы приложения повреждены|Нет связи/);
+  // Headline — по тяжести класса, не по порядку проверок (ПА2).
+  assert.equal(tri.incidents[0].class, 'integrity');
+  assert.match(tri.headline, /Файлы приложения повреждены/);
   assert.equal(A.triageDiagnostics([{ id: 'widget', status: 'ok' }]).ok, true);
 });
 
@@ -161,14 +163,16 @@ test('ПА-4: rolloutDecision — ступени 1→10→50→100, hold и stop
     A.rolloutDecision({ currentPct: 1, ...ready, newCrashClusterInstalls: 25 }).nextPct,
     0,
   );
-  // Ошибки обновления >5% от 20+ попыток — stop; малая выборка — не стоп.
+  // Ошибки обновления >5% от 20+ попыток — stop. Малая выборка с
+  // ошибками — hold, не advance (ПА2/№243: 9/10 — не доказательство,
+  // что расти безопасно, ждём выборку от 20 попыток).
   assert.equal(
     A.rolloutDecision({ currentPct: 50, ...ready, updateAttempts: 100, updateErrors: 6 }).action,
     'stop',
   );
   assert.equal(
     A.rolloutDecision({ currentPct: 50, ...ready, updateAttempts: 10, updateErrors: 9 }).action,
-    'advance',
+    'hold',
   );
 });
 
@@ -293,4 +297,100 @@ test('ПА-3: wgBase обычный режим — настоящий URL без
     }
     Object.assign(process.env, saved);
   }
+});
+
+// --- ПА2 2.2.9: остаточные дефекты deep-analysis 12 Dec 11:46 ---
+test('ПА2: rollout не воскресает из стопа/мусора, битая выборка — hold', () => {
+  const ready = { hoursAtStage: 999, reportingInstalls: 999 };
+  assert.equal(A.rolloutDecision({ currentPct: 0, ...ready }).action, 'hold');
+  assert.equal(A.rolloutDecision({ currentPct: 0, ...ready }).nextPct, 0);
+  assert.equal(A.rolloutDecision({ currentPct: 'junk', ...ready }).action, 'hold');
+  assert.equal(A.rolloutDecision({ currentPct: 5, ...ready }).action, 'hold');
+  assert.equal(
+    A.rolloutDecision({ currentPct: 10, ...ready, updateAttempts: 19, updateErrors: 19 }).action,
+    'hold',
+  );
+  assert.equal(
+    A.rolloutDecision({ currentPct: 10, ...ready, updateAttempts: 10, updateErrors: 50 }).action,
+    'hold',
+  );
+  assert.equal(
+    A.rolloutDecision({ currentPct: 10, hoursAtStage: 999, reportingInstalls: Number.NaN }).action,
+    'hold',
+  );
+  assert.equal(
+    A.rolloutDecision({ currentPct: 10, ...ready, newCrashClusterInstalls: 'много' }).action,
+    'hold',
+  );
+  // Счастливый путь не пострадал.
+  const ok = A.rolloutDecision({
+    currentPct: 10,
+    hoursAtStage: 48,
+    reportingInstalls: 100,
+    updateAttempts: 100,
+    updateErrors: 1,
+    newCrashClusterInstalls: 0,
+  });
+  assert.equal(ok.action, 'advance');
+  assert.equal(ok.nextPct, 50);
+});
+
+test('ПА2: триаж по контексту, а не по подстрокам', () => {
+  assert.notEqual(A.classifyIncident({ message: 'widget zoom level saved' }).class, 'crash');
+  assert.notEqual(A.classifyIncident({ message: 'room is empty' }).class, 'crash');
+  assert.equal(A.classifyIncident({ message: 'OOM killed' }).class, 'crash');
+  assert.equal(
+    A.classifyIncident({ message: 'обновление статистики: нет сети ENOTFOUND' }).class,
+    'network',
+  );
+  assert.notEqual(A.classifyIncident({ message: 'cache corrupted, reset' }).class, 'integrity');
+  assert.equal(
+    A.classifyIncident({ message: 'ENOENT: no such file\nopen diagnostics.js' }).class,
+    'integrity',
+  );
+  assert.notEqual(
+    A.classifyIncident({ statusCode: 403, message: 'AI gateway forbidden' }).class,
+    'key',
+  );
+  assert.equal(
+    A.classifyIncident({ statusCode: 403, message: 'ключ отклонён сервером' }).class,
+    'key',
+  );
+  assert.notEqual(A.classifyIncident({ message: 'пробный бой не засчитан' }).class, 'licence');
+  assert.equal(A.classifyIncident({ message: 'пробный период закончился' }).class, 'licence');
+  assert.equal(A.classifyIncident({ statusCode: '429' }).class, 'api');
+});
+
+test('ПА2: triage headline по тяжести, дубли id, widget/cache не crash/integrity', () => {
+  const tri = A.triageDiagnostics([
+    { id: 'internet', status: 'fail', detail: 'x' },
+    { id: 'integrity', status: 'fail', detail: 'y' },
+  ]);
+  assert.equal(tri.incidents[0].class, 'integrity');
+  const dup = A.triageDiagnostics([
+    { id: 'internet', status: 'fail' },
+    { id: 'internet', status: 'fail' },
+  ]);
+  assert.equal(dup.incidents[0].checks.length, 1);
+  assert.notEqual(
+    A.triageDiagnostics([{ id: 'widget', status: 'fail', detail: 'widget hidden' }]).incidents[0]
+      .class,
+    'crash',
+  );
+  assert.notEqual(
+    A.triageDiagnostics([{ id: 'cache', status: 'warn', detail: 'кэш не найден' }]).incidents[0]
+      .class,
+    'integrity',
+  );
+});
+
+test('ПА2: dataStatusText без undefined и будущего времени, normalizeScreen trim', () => {
+  const junk = A.dataStatusText({ incident: {}, lastGoodAt: Date.now() });
+  assert.doesNotMatch(junk, /undefined/);
+  const future = A.dataStatusText({ kind: 'network', lastGoodAt: Date.now() + 86400000 });
+  assert.match(future, /будущ|некоррект/);
+  assert.equal(A.normalizeScreen(' Widget '), 'widget');
+  assert.equal(A.safeModePlan({ unstableBoots: Number.NaN }).active, false);
+  assert.equal(A.safeModePlan({ unstableBoots: '3' }).active, false);
+  assert.equal(A.safeModePlan({ unstableBoots: 3 }).active, true);
 });

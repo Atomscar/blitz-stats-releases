@@ -34,9 +34,25 @@
     return e;
   }
   var modalOnClose = null;
-  function modal(title, onClose) {
-    closeModal(true);
+  var modalGuard = null; // () => false: закрытие запрещено (несохранённый текст)
+  var previouslyFocused = null; // куда вернуть фокус после закрытия модалки
+  function isInside(node, root) {
+    var n = node;
+    while (n) {
+      if (n === root) return true;
+      n = n.parentElement;
+    }
+    return false;
+  }
+  function modal(title, onClose, opts) {
+    var oldModal = document.getElementById('a4Modal');
+    var active = document.activeElement || null;
+    // Переход между шагами/экранами внутри модалки не должен терять
+    // исходного «открывателя»: фокус вернётся ему, а не удалённой кнопке.
+    if (!(oldModal && active && isInside(active, oldModal))) previouslyFocused = active;
+    closeModal(true, true, true);
     modalOnClose = typeof onClose === 'function' ? onClose : null;
+    modalGuard = null;
     var back = el('div');
     back.id = 'a4Modal';
     back.setAttribute('role', 'dialog');
@@ -46,31 +62,61 @@
       'position:fixed;inset:0;background:rgba(0,0,0,.55);z-index:9999;display:flex;align-items:center;justify-content:center';
     var box = el('div', 'card');
     box.style.cssText = 'max-width:520px;width:92%;max-height:84vh;overflow-y:auto;padding:20px';
+    box.tabIndex = -1;
     var h = el('h2', '', title);
     h.style.marginTop = '0';
     var body = el('div');
-    var close = el('button', 'btn small', 'Закрыть');
-    close.setAttribute('aria-label', 'Закрыть');
-    close.onclick = () => closeModal();
     box.appendChild(h);
     box.appendChild(body);
-    box.appendChild(close);
+    // Экраны со своим «Пропустить»/«Не сейчас» не получают вторую кнопку
+    // закрытия «Закрыть» — один экран, одно действие закрытия.
+    var close = null;
+    if (!opts?.hideClose) {
+      close = el('button', 'btn small', 'Закрыть');
+      close.setAttribute('aria-label', 'Закрыть');
+      close.onclick = () => closeModal();
+      box.appendChild(close);
+    }
     back.appendChild(box);
     back.addEventListener('click', (ev) => {
       if (ev.target === back) closeModal();
     });
     document.body.appendChild(back);
-    close.focus();
+    if (close) close.focus();
+    else box.focus();
     return body;
   }
-  function closeModal(silent) {
+  function closeModal(silent, force, keepFocus) {
     var m = document.getElementById('a4Modal');
-    if (m) m.remove();
+    if (!m) return true;
+    if (!force && modalGuard && !modalGuard()) return false;
+    m.remove();
     var cb = modalOnClose;
     modalOnClose = null;
+    modalGuard = null;
+    if (!keepFocus && previouslyFocused && previouslyFocused.focus) {
+      // Открыватель мог исчезнуть при перерендере — тогда фокус не трогаем.
+      if (previouslyFocused.isConnected !== false) {
+        try {
+          previouslyFocused.focus();
+        } catch (_e) {
+          /* фокус — удобство, не повод падать */
+        }
+      }
+      previouslyFocused = null;
+    }
     // Закрытие крестиком/Esc/кликом по фону — тоже завершение:
     // онбординг и тур не должны возвращаться при каждом запуске.
     if (cb && !silent) cb();
+    return true;
+  }
+  function saveSettingsSafe(patch) {
+    try {
+      var r = window.blitz?.saveSettings?.(patch);
+      if (r && typeof r.catch === 'function') r.catch(() => {});
+    } catch (_e) {
+      /* фоновая отметка «готово» не должна ронять интерфейс */
+    }
   }
   function markTourDone() {
     try {
@@ -78,10 +124,10 @@
     } catch (_e) {
       /* ignore */
     }
-    if (window.blitz?.saveSettings) window.blitz.saveSettings({ tourDone: true });
+    saveSettingsSafe({ tourDone: true });
   }
   function markOnboardingDone() {
-    if (window.blitz?.saveSettings) window.blitz.saveSettings({ onboardingDone: true });
+    saveSettingsSafe({ onboardingDone: true });
   }
   // Первый запуск НЕ блокирует приложение модалкой: покупатель сразу
   // видит интерфейс и настройки, а онбординг/тур предлагает
@@ -93,32 +139,89 @@
     bar.id = 'a4Invite';
     bar.setAttribute('role', 'region');
     bar.setAttribute('aria-label', text);
+    // Плашка поднята над нижними контролами приложения и не перехватывает
+    // клики сама: кликабельны только её кнопки.
     bar.style.cssText =
-      'position:fixed;left:50%;transform:translateX(-50%);bottom:18px;z-index:9998;' +
-      'max-width:560px;width:92%;display:flex;gap:10px;align-items:center;padding:12px 16px';
+      'position:fixed;left:50%;transform:translateX(-50%);bottom:72px;z-index:9998;' +
+      'max-width:560px;width:92%;display:flex;gap:10px;align-items:center;flex-wrap:wrap;' +
+      'padding:12px 16px;pointer-events:none';
     var label = el('span', '', text);
-    label.style.cssText = 'flex:1';
+    label.style.cssText = 'flex:1;min-width:180px';
     var action = el('button', 'btn small primary', actionLabel);
+    action.style.cssText = 'pointer-events:auto';
     action.onclick = () => {
       bar.remove();
       onAction();
     };
+    // «Позже» прячет плашку только на эту сессию: онбординг/тур НЕ
+    // помечается пройденным и предложится при следующем запуске.
+    var later = el('button', 'btn small', 'Позже');
+    later.style.cssText = 'pointer-events:auto';
+    later.setAttribute('aria-label', 'Скрыть напоминание до следующего запуска');
+    later.onclick = () => {
+      bar.remove();
+    };
     var dismiss = el('button', 'btn small', 'Пропустить');
+    dismiss.style.cssText = 'pointer-events:auto';
     dismiss.onclick = () => {
       bar.remove();
       onDismiss();
     };
     bar.appendChild(label);
     bar.appendChild(action);
+    bar.appendChild(later);
     bar.appendChild(dismiss);
     document.body.appendChild(bar);
   }
+  function focusableIn(root) {
+    var out = [];
+    var kids = root.children ? Array.prototype.slice.call(root.children) : [];
+    kids.forEach((c) => {
+      var tag = (c.tagName || c.tag || '').toLowerCase();
+      if (
+        (tag === 'button' || tag === 'input' || tag === 'select' || tag === 'textarea') &&
+        !c.disabled &&
+        c.type !== 'hidden' &&
+        c.offsetParent !== null
+      )
+        out.push(c);
+      out = out.concat(focusableIn(c));
+    });
+    return out;
+  }
   document.addEventListener('keydown', (ev) => {
-    if (ev.key === 'Escape') closeModal();
+    if (ev.key === 'Escape') {
+      if (document.getElementById('a4Modal')) closeModal();
+      else {
+        // Esc по плашке = «Позже», а не «Пропустить навсегда».
+        var invite = document.getElementById('a4Invite');
+        if (invite) invite.remove();
+      }
+      return;
+    }
+    // aria-modal обещает недоступный фон: Tab не должен уводить фокус
+    // из модалки в приложение под ней.
+    if (ev.key === 'Tab') {
+      var m = document.getElementById('a4Modal');
+      if (!m) return;
+      var items = focusableIn(m);
+      if (!items.length) {
+        if (typeof ev.preventDefault === 'function') ev.preventDefault();
+        return;
+      }
+      var idx = items.indexOf(document.activeElement);
+      if (ev.shiftKey && idx <= 0) {
+        if (typeof ev.preventDefault === 'function') ev.preventDefault();
+        items[items.length - 1].focus();
+      } else if (!ev.shiftKey && (idx === -1 || idx === items.length - 1)) {
+        if (typeof ev.preventDefault === 'function') ev.preventDefault();
+        items[0].focus();
+      }
+    }
   });
   function showTour() {
     var i = 0;
-    var body = modal('Знакомство с Blitz Stats', markTourDone);
+    var body = modal('Знакомство с Blitz Stats', markTourDone, { hideClose: true });
     function render() {
       body.innerHTML = '';
       body.appendChild(el('h3', '', TOUR[i][0] + ' (' + (i + 1) + '/' + TOUR.length + ')'));
@@ -158,8 +261,10 @@
   // п.153: онбординг покупателя — 3 шага (ник → статистика → виджет),
   // без демо-данных. Тур П4 переиспользуется (showTour), не дублируется.
   function showOnboarding(state) {
-    var step = (state && state.step) || 'nickname';
-    var body = modal('Добро пожаловать в Blitz Stats', markOnboardingDone);
+    var step = state?.step;
+    // Неизвестный/повреждённый шаг — честно с начала, а не шаг 3.
+    if (step !== 'nickname' && step !== 'stats' && step !== 'widget') step = 'nickname';
+    var body = modal('Добро пожаловать в Blitz Stats', markOnboardingDone, { hideClose: true });
     function done() {
       markOnboardingDone();
       closeModal(true);
@@ -204,8 +309,15 @@
             msg.textContent = 'Введите ник — минимум 2 символа, как в игре.';
             return;
           }
-          if (window.blitz?.saveSettings)
-            await window.blitz.saveSettings({ nickname: nick, onboardingStarted: true });
+          try {
+            if (window.blitz?.saveSettings)
+              await window.blitz.saveSettings({ nickname: nick, onboardingStarted: true });
+          } catch (_e) {
+            msg.textContent =
+              'Не удалось сохранить ник. Приложение доступно без настройки — ' +
+              'попробуйте ещё раз или нажмите «Пропустить».';
+            return;
+          }
           showOnboarding({ step: 'stats' });
         }),
       ]);
@@ -222,12 +334,12 @@
       row([
         btn('Пропустить', false, done),
         btn('Показать тур по интерфейсу', false, () => {
-          if (window.blitz?.saveSettings) window.blitz.saveSettings({ onboardingDone: true });
+          saveSettingsSafe({ onboardingDone: true });
           showTour();
         }),
         btn('Далее', true, () => showOnboarding({ step: 'widget' })),
       ]);
-    } else {
+    } else if (step === 'widget') {
       body.appendChild(el('h3', '', 'Шаг 3 из 3 — виджет поверх игры'));
       body.appendChild(
         el(
@@ -240,7 +352,12 @@
         btn('Не сейчас', false, done),
         btn('Включить виджет', true, () => {
           done();
-          if (window.blitz?.setWidgetMode) window.blitz.setWidgetMode(true);
+          try {
+            var r = window.blitz?.setWidgetMode?.(true);
+            if (r && typeof r.catch === 'function') r.catch(() => {});
+          } catch (_e) {
+            /* виджет включается и из настроек */
+          }
         }),
       ]);
     }
@@ -254,11 +371,10 @@
     input.setAttribute('aria-label', 'Поиск по справке');
     input.style.cssText = 'width:100%;margin-bottom:12px';
     var list = el('div');
-    function render(q) {
+    function render(rawQ) {
+      var q = (rawQ || '').trim().toLowerCase();
       list.innerHTML = '';
-      HELP.filter(
-        (a) => !q || (a[0] + ' ' + a[1]).toLowerCase().indexOf(q.toLowerCase()) >= 0,
-      ).forEach((a) => {
+      HELP.filter((a) => !q || (a[0] + ' ' + a[1]).toLowerCase().indexOf(q) >= 0).forEach((a) => {
         list.appendChild(el('h3', '', a[0]));
         list.appendChild(el('p', '', a[1]));
       });
@@ -313,6 +429,19 @@
     text.setAttribute('aria-label', 'Текст сообщения');
     text.style.cssText = 'width:100%;margin:10px 0';
     var msg = el('div', 'hint');
+    // Набранный, но не отправленный текст Esc/фон/«Закрыть» не теряют
+    // молча: первое закрытие предупреждает, второе — осознанный отказ.
+    var discardWarned = false;
+    text.oninput = () => {
+      discardWarned = false;
+    };
+    modalGuard = () => {
+      if (!text.value.trim() || discardWarned) return true;
+      discardWarned = true;
+      msg.textContent =
+        'Текст ещё не отправлен. Нажмите «Отправить» или закройте ещё раз, чтобы выйти без отправки.';
+      return false;
+    };
     var send = el('button', 'btn small primary', 'Отправить');
     send.onclick = async () => {
       send.disabled = true;
@@ -323,7 +452,17 @@
           text: text.value,
         });
         msg.textContent = r?.ok ? 'Спасибо, отправлено.' : r?.message || 'Не удалось отправить.';
-        if (r?.ok) setTimeout(closeModal, 900);
+        if (r?.ok) {
+          text.value = '';
+          discardWarned = false;
+          // Закрываем только эту же модалку и только если покупатель не
+          // начал писать новое сообщение за эти 900 мс.
+          var thisModal = document.getElementById('a4Modal');
+          setTimeout(() => {
+            if (document.getElementById('a4Modal') === thisModal && !text.value.trim())
+              closeModal(true);
+          }, 900);
+        }
       } catch (_e) {
         msg.textContent = 'Не удалось отправить.';
       }
@@ -348,36 +487,71 @@
     if (bundle?.parentElement) {
       var parent = bundle.parentElement;
       addButton(parent, 'btnA4SettingsExport', 'Экспорт настроек', async () => {
-        var r = await window.blitz.exportSettings();
         var m = document.getElementById('bundleMsgExe');
-        if (m)
-          m.textContent = r?.ok ? 'Настройки сохранены (без ключей).' : r?.message || 'Отменено.';
+        try {
+          var r = await window.blitz.exportSettings();
+          if (m)
+            m.textContent = r?.ok ? 'Настройки сохранены (без ключей).' : r?.message || 'Отменено.';
+        } catch (_e) {
+          if (m) m.textContent = 'Не удалось экспортировать настройки.';
+        }
       });
       addButton(parent, 'btnA4SettingsImport', 'Импорт настроек', async () => {
-        if (
-          typeof window.askDestructive === 'function' &&
-          !(await window.askDestructive('import-settings'))
-        )
-          return; // ПД: импорт с перезаписью — только после подтверждения
-        var r = await window.blitz.importSettings();
         var m = document.getElementById('bundleMsgExe');
-        if (m) m.textContent = r?.message || (r?.ok ? 'Настройки импортированы.' : 'Отменено.'); // ПМ: честный список пропущенного
+        try {
+          if (
+            typeof window.askDestructive === 'function' &&
+            !(await window.askDestructive('import-settings'))
+          )
+            return; // ПД: импорт с перезаписью — только после подтверждения
+          var r = await window.blitz.importSettings();
+          if (m) m.textContent = r?.message || (r?.ok ? 'Настройки импортированы.' : 'Отменено.'); // ПМ: честный список пропущенного
+        } catch (_e) {
+          if (m) m.textContent = 'Не удалось импортировать настройки.';
+        }
       });
       addButton(parent, 'btnA4AccountCard', 'Карточка аккаунта PNG', async () => {
-        var r = await window.blitz.accountCardPng({ mode: 'copy' });
         var m = document.getElementById('bundleMsgExe');
-        if (m)
-          m.textContent = r?.ok ? 'Карточка скопирована в буфер.' : r?.message || 'Не удалось.';
+        try {
+          var r = await window.blitz.accountCardPng({ mode: 'copy' });
+          if (m)
+            m.textContent = r?.ok ? 'Карточка скопирована в буфер.' : r?.message || 'Не удалось.';
+        } catch (_e) {
+          if (m) m.textContent = 'Не удалось сделать карточку аккаунта.';
+        }
       });
       addButton(parent, 'btnA4Feedback', 'Обратная связь', showFeedback);
     }
-    var report = document.getElementById('btnReportHeaderExe');
-    if (report?.parentElement) {
-      addButton(report.parentElement, 'btnA4Help', 'Справка', showHelp);
+    // btnReportHeaderExe в текущей шапке нет — справка встаёт рядом с
+    // «Настройки» (btnSettings/btnSettingsWelcome), иначе недостижима.
+    var anchor =
+      document.getElementById('btnReportHeaderExe') ||
+      document.getElementById('btnSettings') ||
+      document.getElementById('btnSettingsWelcome');
+    if (anchor?.parentElement) {
+      addButton(anchor.parentElement, 'btnA4Help', 'Справка', showHelp);
     }
   }
-  var observer = new MutationObserver(inject);
-  observer.observe(document.body, { childList: true, subtree: true });
+  // Наблюдатель нужен, пока живёт окно: render() пересоздаёт шапку и
+  // карточки, кнопки надо возвращать. Но он ограничен #app (не весь
+  // body), всплески мутаций одного render() схлопываются в один inject,
+  // а при закрытии окна наблюдатель отключается.
+  var injectQueued = false;
+  var observer = new MutationObserver(() => {
+    if (injectQueued) return;
+    injectQueued = true;
+    Promise.resolve().then(() => {
+      injectQueued = false;
+      inject();
+    });
+  });
+  observer.observe(document.getElementById('app') || document.body, {
+    childList: true,
+    subtree: true,
+  });
+  if (typeof window.addEventListener === 'function') {
+    window.addEventListener('pagehide', () => observer.disconnect());
+  }
   inject();
   // Тур — один раз при первом запуске (флаг в настройках + localStorage).
   setTimeout(() => {
@@ -387,7 +561,7 @@
     } catch (_e) {
       /* ignore */
     }
-    if (window.blitz && window.blitz.getState) {
+    if (window.blitz?.getState) {
       window.blitz
         .getState()
         .then((s) => {
@@ -430,9 +604,18 @@
       if (link.action === 'tab' && ids[link.tab]) {
         var b = document.getElementById(ids[link.tab]);
         if (b) b.click();
-      } else if (link.tab === 'diagnostics' || link.tab === 'settings') {
-        var r = document.getElementById('btnReportHeaderExe');
-        if (r) r.click();
+      } else if (link.tab === 'diagnostics') {
+        // Диагностика — своя кнопка шапки (Настройки → Диагностика).
+        var d =
+          document.getElementById('btnDiagDot') || document.getElementById('btnReportHeaderExe');
+        if (d) d.click();
+      } else if (link.tab === 'settings') {
+        // Настройки — кнопка «Настройки», а не отчёт/диагностика.
+        var s =
+          document.getElementById('btnSettings') ||
+          document.getElementById('btnSettingsWelcome') ||
+          document.getElementById('btnSettingsMain');
+        if (s) s.click();
       }
     });
   }

@@ -246,9 +246,10 @@ test('свежий профиль: онбординг/тур не блокиру
   assert.ok(auto.includes('showInvite('), 'автопоказ должен быть плашкой');
   assert.ok(!auto.includes('if (s?.account) showTour();'), 'тур не открывается сам модалкой');
   assert.ok(ui.includes("bar.id = 'a4Invite'"));
-  assert.ok(ui.includes('bottom:18px'), 'плашка не перекрывает весь экран');
+  assert.ok(ui.includes('bottom:72px'), 'плашка не перекрывает весь экран и нижние контролы');
+  assert.ok(ui.includes('pointer-events:none'), 'плашка не блокирует клики по интерфейсу');
   // Закрытие модалки любым способом завершает онбординг/тур навсегда.
-  assert.ok(ui.includes("modal('Добро пожаловать в Blitz Stats', markOnboardingDone)"));
-  assert.ok(ui.includes("modal('Знакомство с Blitz Stats', markTourDone)"));
+  assert.ok(ui.includes("modal('Добро пожаловать в Blitz Stats', markOnboardingDone, { hideClose: true })"));
+  assert.ok(ui.includes("modal('Знакомство с Blitz Stats', markTourDone, { hideClose: true })"));
   assert.ok(ui.includes('if (cb && !silent) cb();'));
 });

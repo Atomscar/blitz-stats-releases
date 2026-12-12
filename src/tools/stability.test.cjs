@@ -93,7 +93,8 @@ test('28: флаги — kill-switch сильнее defaults, сырая фич�
 
 test('24: единый формат лога — уровень, scope, санитизация, лимит', () => {
   const line = S.formatLogLine('error', 'renderer widget', 'boom\u0007\nstack', new Date('2026-12-12T00:00:00Z'));
-  assert.equal(line, '2026-12-12T00:00:00.000Z [ERROR] [renderer-widget] boom \nstack');
+  // 2.2.9 (ПСТАБ): одна запись = одна строка, \n не подделывает лог.
+  assert.equal(line, '2026-12-12T00:00:00.000Z [ERROR] [renderer-widget] boom  stack');
   assert.equal(S.normalizeLogLevel('fatal'), 'FATAL');
   assert.equal(S.normalizeLogLevel('???'), 'INFO');
   assert.ok(S.sanitizeLogText('x'.repeat(5000)).length <= 4001);
@@ -172,22 +173,75 @@ test('19/#115: диалог без ускорения — со 2-го GPU-кра
 });
 
 test('33: границы после мутационного прогона (Stryker survived)', () => {
-  // dipWindowSize: маленький workArea не клампит, запас ровно 8.
-  assert.deepEqual(S.dipWindowSize(340, 48, 1, { width: 16, height: 16 }), { width: 340, height: 48 });
-  assert.deepEqual(S.dipWindowSize(340, 48, 1, { width: 17, height: 100 }), { width: 9, height: 48 });
+  // dipWindowSize: крошечная workArea не сжимает ниже пригодного
+  // минимума 100x28 (2.2.9 ПСТАБ), запас ровно 8.
+  assert.deepEqual(S.dipWindowSize(340, 48, 1, { width: 16, height: 16 }), { width: 100, height: 28 });
+  assert.deepEqual(S.dipWindowSize(340, 48, 1, { width: 17, height: 100 }), { width: 100, height: 48 });
   assert.deepEqual(S.dipWindowSize(340, 100, 1, { width: 1000, height: 60 }), { width: 340, height: 52 });
   // crashUploadDecision: пустой дамп и нет эндпоинта.
   assert.equal(S.crashUploadDecision({ reportingEnabled: true, flagEnabled: true, endpoint: 'x', size: 0 }).reason, 'empty');
   assert.equal(S.crashUploadDecision({ reportingEnabled: true, flagEnabled: true, endpoint: '', size: 10 }).reason, 'no-endpoint');
   assert.equal(S.crashUploadDecision({ reportingEnabled: true, flagEnabled: true, endpoint: 'x', size: S.CRASH_DUMP_MAX_BYTES }).upload, true);
-  // Флаги: rollout вне диапазона отбрасывается в null, версия сохраняется.
-  const p = S.parseFeatureFlags({ version: 7, flags: { a: { enabled: true, rollout: 150 }, b: 'yes' } });
-  assert.equal(p.version, 7);
-  assert.equal(p.flags.a.rollout, null);
-  assert.equal(p.flags.b, undefined);
+  // Флаги: битый rollout — fail closed (не «всем»), чужая версия схемы
+  // не применяется, строковые формы понимаются (2.2.9 ПСТАБ).
+  const p = S.parseFeatureFlags({ version: 1, flags: { a: { enabled: true, rollout: 150 }, b: 'yes' } });
+  assert.equal(p.version, 1);
+  assert.equal(p.flags.a.enabled, false);
+  assert.equal(p.flags.b.enabled, true);
+  assert.equal(S.parseFeatureFlags({ version: 7, flags: {} }), null);
   // Лог: scope по умолчанию, пустой текст.
   assert.match(S.formatLogLine('info', '', '', new Date('2026-12-12T00:00:00Z')), /\[INFO\] \[app\] $/);
   // Rollout: граница 0/100 и bucket в [0,100].
   assert.equal(S.isInRollout('x', -5), false);
   assert.equal(S.isInRollout('x', 101), true);
+});
+
+test('2.2.9 ПСТАБ: residual — kill-switch строкой, битый rollout, staging-стоп', () => {
+  const NOW = 1797079600000;
+  assert.equal(S.evaluateFlag(S.parseFeatureFlags({ flags: { aiAdvice: 'false' } }), 'aiAdvice', 'seed'), false);
+  assert.equal(S.evaluateFlag(S.parseFeatureFlags({ flags: { aiAdvice: { enabled: 'false' } } }), 'aiAdvice', 'seed'), false);
+  assert.equal(S.evaluateFlag(S.parseFeatureFlags({ flags: { aiAdvice: { enabled: true, rollout: 101 } } }), 'aiAdvice', 'seed'), false);
+  assert.equal(S.evaluateFlag(S.parseFeatureFlags({ flags: { aiAdvice: { enabled: true, rollout: 'abc' } } }), 'aiAdvice', 'seed'), false);
+  assert.equal(S.parseFeatureFlags({ version: 999, flags: { aiAdvice: false } }), null);
+  assert.equal(S.parseStagingPercentage('stagingPercentage: 0 # stop\n'), 0);
+  assert.equal(S.parseStagingPercentage('stagingPercentage: "0"\n'), 0);
+  assert.equal(S.isInRollout('seed', ''), true);
+  assert.equal(S.recoveryDecision('Crashed', 0).action, 'reload');
+});
+
+test('2.2.9 ПСТАБ: residual — лог, checksum, краши из будущего, safe mode', () => {
+  const NOW = 1797079600000;
+  assert.ok(!S.formatLogLine('ERROR', 'main', 'a\nFAKE [INFO] x').slice(30).includes('\n'));
+  assert.ok(!S.sanitizeLogText('a\u202Eb').includes('\u202E'));
+  assert.notEqual(S.checksumOf([undefined]), S.checksumOf([]));
+  assert.notEqual(S.checksumOf({ a: NaN }), S.checksumOf({ a: null }));
+  const circ = { _checksum: 'x' };
+  circ.self = circ;
+  assert.equal(S.verifyChecksum(circ).ok, false);
+  assert.equal(S.pruneCrashMarker({ crashes: [NOW + 86400000] }, NOW).crashes.length, 0);
+  assert.ok(S.recordCrash({ crashes: [NOW - 1000] }, NaN).marker.crashes.every(Number.isFinite));
+  assert.equal(S.bootDecision({ lastBootAt: NOW - 60000, unstableBoots: 0 }, NOW).unstableBoots, 1);
+  let m = { gpuSafeMode: true, lastBootAt: NOW - 1000, cleanExit: true, stableBoot: true };
+  for (let i = 0; i < 5; i++) {
+    m = S.bootDecision(m, NOW + i * 1000).marker;
+    m = S.markStableBoot(m);
+    m = S.markCleanExit(m);
+  }
+  assert.equal(m.gpuSafeMode, false);
+  // Ручной режим стабильные запуски не отменяют.
+  let manual = { gpuSafeMode: true, gpuSafeModeAuto: false, lastBootAt: NOW - 1000, cleanExit: true, stableBoot: true };
+  for (let i = 0; i < 5; i++) {
+    manual = S.bootDecision(manual, NOW + i * 1000).marker;
+    manual = S.markStableBoot(manual);
+    manual = S.markCleanExit(manual);
+  }
+  assert.equal(manual.gpuSafeMode, true);
+});
+
+test('2.2.9 ПСТАБ: residual — согласие на дамп, мета, HiDPI', () => {
+  assert.equal(S.crashUploadDecision({ reportingEnabled: 'false', flagEnabled: true, endpoint: 'https://x', size: 10 }).upload, false);
+  assert.ok(!S.crashReportMeta({ version: '2.2.8\nC:\\Users\\name', platform: 'win32', arch: 'x64', reason: 'r', size: 1 }).version.includes('\n'));
+  assert.ok(Number.isFinite(S.dipWindowSize(NaN, NaN, 1, null).width));
+  assert.ok(Number.isFinite(S.dipWindowSize(480, 256, Infinity, null).width));
+  assert.ok(S.dipWindowSize(480, 256, 1, { width: 20, height: 20 }).width >= 100);
 });

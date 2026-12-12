@@ -9,6 +9,9 @@
   "scripts": {
     "dead-code": "knip --config knip.json",
     "lint": "biome ci .",
+    "gates": "node src/tools/gates.cjs",
+    "test:watch": "node src/tools/watch-tests.cjs",
+    "gen:package": "node src/tools/gen-package.cjs",
     "lint:fix": "biome check --write ."
   },
   "version": "2.2.8"

@@ -5,6 +5,11 @@
   "main": "main.js",
   "name": "blitz-stats",
   "version": "2.2.8",
+  "scripts": {
+    "gates": "node tools/gates.cjs",
+    "test:watch": "node tools/watch-tests.cjs",
+    "gen:package": "node tools/gen-package.cjs"
+  },
   "dependencies": {
     "discord-rpc": "^4.0.1",
     "electron-updater": "6.8.11",

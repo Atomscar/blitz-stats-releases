@@ -1,26 +1,20 @@
-// automation.js — пакет ПА 2.2.8: «автоматизация всех ответов, быстрый
-// фикс проблем» (принцип пользователя 12 Dec 2026 07:10 CET). Чистый
-// модуль без Electron: сигнатура ошибки для кластеризации на приёмнике,
-// триаж инцидента (класс + честная причина + следующий шаг), ступени
-// канареечного rollout с условиями остановки, реестр kill-switch флагов
-// и известных инцидентов, план безопасного режима после краш-лупа и
-// честные тексты самовосстановления. Всё тестируется обычным node
-// (tools/automation.test.cjs). Секреты сюда не попадают: сигнатура
-// строится поверх scrub/нормализации diagnostics.js.
+// automation.js — ПА 2.2.8 + ПА2 2.2.9: «автоматизация всех ответов,
+// быстрый фикс проблем». Чистый модуль без Electron: сигнатура ошибки,
+// триаж инцидента, канареечный rollout, kill-switch флаги, безопасный
+// режим, честные тексты самовосстановления. Тесты: tools/automation.test.cjs.
+// Секреты сюда не попадают (scrub — diagnostics.js).
 
 const Diagnostics = require('./diagnostics.js');
 
 // ---------- 1. Сигнатура ошибки (кластеризация) ----------
-// Стабильна между повторами и ПК: тип + нормализованное сообщение
-// (числа/кавычки/секреты убраны) + верхний фрейм без номеров строк +
-// версия + экран. Версия в сигнатуре сознательно: всплеск одного
-// кластера на новой версии — сигнал остановить rollout именно её, а не
-// тонуть в истории старой. Экран — только из allowlist, не свободный
-// текст (никаких ников/путей в сигнатуре).
+// Тип + нормализованное сообщение + верхний фрейм + версия + экран
+// (экран только из allowlist, никаких ников/путей в сигнатуре).
 const SIGNATURE_SCREENS = ['main', 'widget', 'popup', 'settings', 'diagnostics', 'unknown'];
 
 function normalizeScreen(screen) {
-  const s = String(screen || 'unknown').toLowerCase();
+  const s = String(screen || 'unknown')
+    .trim()
+    .toLowerCase();
   return SIGNATURE_SCREENS.includes(s) ? s : 'unknown';
 }
 
@@ -48,11 +42,7 @@ function signatureSuffix(signature, incidentClass) {
 }
 
 // ---------- 2. Триаж: класс инцидента + причина + следующий шаг ----------
-// Классы фиксированы: сеть / ключ / API / целостность / краш /
-// обновление / лицензия / неизвестно. Диагностика и баннеры показывают
-// класс и шаг, а не сырой текст ошибки. Порядок правил важен:
-// целостность и краш раньше сети (битый файл может выглядеть как
-// fetch-fail), ключ раньше API (401 — не «сервер лёг»).
+// Порядок правил важен: целостность и краш раньше сети, ключ раньше API.
 const INCIDENT_CLASSES = [
   'network',
   'key',
@@ -117,36 +107,51 @@ const INCIDENT_TEXT = {
 
 function classifyIncident(input) {
   const i = input || {};
-  const kind = String(i.kind || '').toLowerCase();
+  const kind = String(i.kind || '')
+    .trim()
+    .toLowerCase();
   const text = [i.name, i.message, i.code, i.detail, i.reason]
     .filter(Boolean)
     .join(' ')
     .toLowerCase();
   const status = Number(i.statusCode || i.status || 0) || 0;
+  // Сетевой маркер — до слабого правила обновления (ПА2).
+  const networkMarker =
+    /enotfound|eai_again|econnrefused|econnreset|etimedout|epipe|socket hang up|timeout|err_network|enetunreach|ehostunreach|fetch failed|нет сети|нет интернета|сеть недоступна/.test(
+      text,
+    );
+  // «Обновление статистики» — не обновление приложения (ПА2).
+  const statsRefresh = /обновлени[еяю]?\s+(статистик|данных|сесси)/.test(text);
+  const updateMarker =
+    /updater|latest\.yml|stagingpercentage|установщик|delta.*(download|update)/.test(text) ||
+    (/обновлени/.test(text) && !statsRefresh && !networkMarker);
   let cls = 'unknown';
   if (
     kind === 'integrity' ||
-    /checksum|manifest|целостност|corrupt|поврежд|integrity-failure|enoent.*\.(js|json|html)/.test(
+    // Только сильные маркеры: cache corrupted — не целостность;
+    // ENOENT+расширение могут быть на разных строках ([\s\S]).
+    /checksum|manifest|целостност|integrity-failure|enoent[\s\S]*\.(js|json|html)\b|файл[\s\S]*поврежд|поврежд[\s\S]*файл/.test(
       text,
     )
   ) {
     cls = 'integrity';
   } else if (
     kind === 'crash' ||
-    /render-process-gone|child-process-gone|uncaught|unresponsive|gpu.*(crash|gone)|oom|белое окно/.test(
+    // \boom\b: zoom/room — не нехватка памяти.
+    /render-process-gone|child-process-gone|uncaught|unresponsive|gpu.*(crash|gone)|\boom\b|out of memory|белое окно|(окно|виджет)[\s\S]*(упал|падал)/.test(
       text,
     )
   ) {
     cls = 'crash';
-  } else if (
-    kind === 'update' ||
-    /updater|latest\.yml|stagingpercentage|установщик|обновлени|delta.*(download|update)/.test(text)
-  ) {
+  } else if (kind === 'update' || updateMarker) {
     cls = 'update';
   } else if (
     kind === 'licence' ||
     kind === 'license' ||
-    /license|licence|trial|пробн|bound_to_other|revoked.*key|ключ лицензии/.test(text)
+    // «Пробный бой» — не лицензия, нужен период/истечение.
+    /licen[cs]e|bound_to_other|ключ лицензии|пробн[а-я]*\s+(период|срок)|пробн[а-я]*[\s\S]*(закончил|ист[её]к|заверш)|trial\s+(expired|period|ended)|revoked.*key/.test(
+      text,
+    )
   ) {
     cls = 'licence';
   } else if (
@@ -154,18 +159,13 @@ function classifyIncident(input) {
     kind === 'auth' ||
     kind === 'bad-key' ||
     status === 401 ||
-    status === 403 ||
-    /invalid_application_id|application_id|ключ.*(невер|отозван|расклад)|раскладк/.test(text)
-  ) {
-    cls = 'key';
-  } else if (
-    kind === 'network' ||
-    kind === 'no-network' ||
-    kind === 'timeout' ||
-    /enotfound|eai_again|econnrefused|econnreset|etimedout|epipe|socket hang up|timeout|err_network|enetunreach|ehostunreach|fetch failed|нет сети|нет интернета|сеть недоступна/.test(
+    // 403 сам по себе — не ключ, нужен контекст ключа/WG.
+    /invalid_application_id|application_id|ключ.*(невер|отозван|расклад|отклон|запрещ|forbidden|403)|(forbidden|403).*ключ|(wargaming|api\.wotblitz)[\s\S]*(403|forbidden)|(403|forbidden)[\s\S]*(wargaming|api\.wotblitz)|раскладк/.test(
       text,
     )
   ) {
+    cls = 'key';
+  } else if (kind === 'network' || kind === 'no-network' || kind === 'timeout' || networkMarker) {
     cls = 'network';
   } else if (
     kind === 'api' ||
@@ -195,12 +195,12 @@ function classifyIncident(input) {
 const CHECK_CLASS = {
   internet: 'network',
   snapshots: 'network',
-  cache: 'integrity',
+  cache: 'unknown', // кэш — не целостность, уточняется по detail
   'offline-assets': 'integrity',
   integrity: 'integrity',
   'update-channel': 'update',
   licence: 'licence',
-  widget: 'crash',
+  widget: 'unknown', // скрыт/не отвечает — ещё не краш, уточняется по detail
   ui: 'unknown',
   layout: 'unknown',
   data: 'api',
@@ -208,18 +208,38 @@ const CHECK_CLASS = {
   'wg-fields': 'api',
 };
 
+// Тяжесть класса для headline (ПА2): порядок проверок не решает.
+const CLASS_SEVERITY = {
+  integrity: 0,
+  crash: 1,
+  key: 2,
+  licence: 3,
+  update: 4,
+  network: 5,
+  api: 6,
+  unknown: 7,
+};
+
 // Триаж по результатам самодиагностики: только warn/fail, fail раньше
 // warn, дубли классов схлопываются (один класс — одна строка с
 // проверками). headline — главная проблема для баннера/экрана.
 function triageDiagnostics(checks) {
-  const list = (Array.isArray(checks) ? checks : []).filter(
-    (c) => c && (c.status === 'fail' || c.status === 'warn'),
+  const raw = (Array.isArray(checks) ? checks : []).filter(
+    (c) => c && typeof c.id === 'string' && c.id && (c.status === 'fail' || c.status === 'warn'),
   );
+  // Дубли id схлопываются до группировки, побеждает худший статус.
+  const byId = new Map();
+  for (const c of raw) {
+    const prev = byId.get(c.id);
+    if (!prev || (prev.status === 'warn' && c.status === 'fail')) byId.set(c.id, c);
+  }
   const byClass = new Map();
-  for (const c of list) {
+  for (const c of byId.values()) {
     let cls = CHECK_CLASS[c.id];
-    if (!cls) cls = classifyIncident({ message: c.detail || '' }).class;
-    if (c.id === 'wg-api') cls = classifyIncident({ message: c.detail || '' }).class;
+    // wg-api и unknown-проверки уточняются по detail.
+    if (!cls || cls === 'unknown' || c.id === 'wg-api') {
+      cls = classifyIncident({ message: c.detail || '' }).class;
+    }
     if (cls === 'unknown' && c.id === 'wg-api') cls = 'api';
     const prev = byClass.get(cls);
     const entry = prev || {
@@ -229,12 +249,13 @@ function triageDiagnostics(checks) {
       checks: [],
     };
     if (c.status === 'fail') entry.status = 'fail';
-    entry.checks.push(c.id);
+    if (!entry.checks.includes(c.id)) entry.checks.push(c.id);
     byClass.set(cls, entry);
   }
-  const incidents = [...byClass.values()].sort((a, b) =>
-    a.status === b.status ? 0 : a.status === 'fail' ? -1 : 1,
-  );
+  const incidents = [...byClass.values()].sort((a, b) => {
+    if (a.status !== b.status) return a.status === 'fail' ? -1 : 1;
+    return (CLASS_SEVERITY[a.class] ?? 99) - (CLASS_SEVERITY[b.class] ?? 99);
+  });
   return {
     ok: incidents.length === 0,
     incidents,
@@ -256,22 +277,70 @@ const ROLLOUT_CRASH_CLUSTER_STOP = 10; // новый краш-кластер: >=
 const ROLLOUT_UPDATE_ERROR_RATE_STOP = 0.05; // >5% попыток обновления с ошибкой
 const ROLLOUT_UPDATE_MIN_ATTEMPTS = 20; // процент ошибок считаем от 20 попыток
 
+// Счётчик приёмника: только конечное неотрицательное число, мусор —
+// не ноль (№243: hold при нет/битых данных).
+function validCount(v) {
+  return typeof v === 'number' && Number.isFinite(v) && v >= 0;
+}
+
 function rolloutDecision(input) {
   const i = input || {};
-  const current = ROLLOUT_STAGES.includes(i.currentPct) ? i.currentPct : 1;
+  // Остановленный rollout (0%) сам не воскресает, включение вручную.
+  if (i.currentPct === 0) {
+    return {
+      action: 'hold',
+      currentPct: 0,
+      nextPct: 0,
+      reasons: ['rollout остановлен (0%): автоматический подъём запрещён, включение вручную'],
+    };
+  }
+  // Мусорный/неизвестный процент не превращается в ступень 1: hold.
+  if (!ROLLOUT_STAGES.includes(i.currentPct)) {
+    const echoed = validCount(i.currentPct) ? Math.min(100, i.currentPct) : 0;
+    return {
+      action: 'hold',
+      currentPct: echoed,
+      nextPct: echoed,
+      reasons: ['неизвестный процент rollout: ступень не определена, данные проверить вручную'],
+    };
+  }
+  const current = i.currentPct;
   const idx = ROLLOUT_STAGES.indexOf(current);
   const nextPct = idx < ROLLOUT_STAGES.length - 1 ? ROLLOUT_STAGES[idx + 1] : 100;
+  // Битые данные = hold: по мусору нельзя ни расти, ни откатывать.
+  const junk = [];
+  if (i.newCrashClusterInstalls != null && !validCount(i.newCrashClusterInstalls)) {
+    junk.push('битые данные краш-кластера');
+  }
+  const hasAttempts = i.updateAttempts != null;
+  const hasErrors = i.updateErrors != null;
+  if (hasAttempts !== hasErrors) {
+    junk.push('неполные данные обновлений: попытки и ошибки нужны парой');
+  } else if (hasAttempts) {
+    if (!validCount(i.updateAttempts) || !validCount(i.updateErrors)) {
+      junk.push('битые данные обновлений');
+    } else if (i.updateErrors > i.updateAttempts) {
+      junk.push(
+        'ошибок обновления больше, чем попыток (' + i.updateErrors + '/' + i.updateAttempts + ')',
+      );
+    }
+  }
+  if (!validCount(i.hoursAtStage)) junk.push('битые данные времени на ступени');
+  if (!validCount(i.reportingInstalls)) junk.push('битые данные отчитавшихся установок');
+  if (junk.length) {
+    return { action: 'hold', currentPct: current, nextPct: current, reasons: junk };
+  }
   const reasons = [];
   // Условия остановки сильнее всего: ступень не растёт, процент
   // возвращается на предыдущую ступень (или 0 — стоп для всех новых).
-  const crashInstalls = Number(i.newCrashClusterInstalls) || 0;
+  const crashInstalls = i.newCrashClusterInstalls || 0;
   if (crashInstalls >= ROLLOUT_CRASH_CLUSTER_STOP) {
     reasons.push(
       'новый краш-кластер на ' + crashInstalls + ' ПК (порог ' + ROLLOUT_CRASH_CLUSTER_STOP + ')',
     );
   }
-  const attempts = Number(i.updateAttempts) || 0;
-  const errors = Number(i.updateErrors) || 0;
+  const attempts = hasAttempts ? i.updateAttempts : 0;
+  const errors = hasErrors ? i.updateErrors : 0;
   if (
     attempts >= ROLLOUT_UPDATE_MIN_ATTEMPTS &&
     errors / attempts > ROLLOUT_UPDATE_ERROR_RATE_STOP
@@ -295,8 +364,20 @@ function rolloutDecision(input) {
     };
   }
   if (current >= 100) return { action: 'done', currentPct: 100, nextPct: 100, reasons: [] };
-  const hours = Number(i.hoursAtStage) || 0;
-  const installs = Number(i.reportingInstalls) || 0;
+  // Малая выборка с ошибками (19/19) — hold, не advance (№243).
+  if (attempts > 0 && attempts < ROLLOUT_UPDATE_MIN_ATTEMPTS && errors > 0) {
+    reasons.push(
+      'малая выборка обновлений ' +
+        errors +
+        '/' +
+        attempts +
+        ': ошибок есть, попыток меньше ' +
+        ROLLOUT_UPDATE_MIN_ATTEMPTS +
+        ' для вывода',
+    );
+  }
+  const hours = i.hoursAtStage;
+  const installs = i.reportingInstalls;
   if (hours < ROLLOUT_MIN_HOURS) {
     reasons.push('на ступени ' + hours + ' ч из ' + ROLLOUT_MIN_HOURS + ' ч наблюдения');
   }
@@ -308,13 +389,9 @@ function rolloutDecision(input) {
 }
 
 // ---------- 5. Kill-switch флаги: реестр сырых/рискованных фич ----------
-// Правило: каждая сырая или рискованная фича — за флагом flags.json.
-// Сырая (ещё не доказана на реальных ПК) по умолчанию ВЫКЛ; выпущенная
-// по умолчанию ВКЛ, но флаг false убивает её без релиза. Офлайн — кэш
-// флагов, нет кэша — defaults из stability.js FLAG_DEFAULTS (реестр и
-// defaults сверяет тест). Флаг удаляется после двух стабильных
-// релизов без срабатывания kill-switch: сначала флаг из flags.json
-// канала, следующим релизом — код проверки и строка реестра.
+// Сырая фича по умолчанию ВЫКЛ, выпущенная ВКЛ, но флаг false убивает
+// её без релиза. Офлайн — кэш флагов или FLAG_DEFAULTS (сверяет тест).
+// Флаг удаляется после двух стабильных релизов без kill-switch.
 const FEATURE_FLAG_REGISTRY = [
   {
     name: 'deltaUpdate',
@@ -351,13 +428,13 @@ const FEATURE_FLAG_REGISTRY = [
 const SAFE_MODE_DISABLED_FLAGS = ['crashDumpUpload', 'popupModel3d', 'aiAdvice'];
 
 // ---------- 6. Авто-откат: безопасный режим после краш-лупа ----------
-// OTA вниз не умеет: честный откат версии — только переустановка поверх
-// предыдущим установщиком вручную. Автоматически приложение делает
-// другое: программный рендер (boot-маркер stability.js), отключение
-// сырых фич, проверка целостности и честный экран, что случилось.
+// OTA вниз не умеет: автоматически — программный рендер, отключение
+// сырых фич, проверка целостности и честный экран.
 function safeModePlan(input) {
   const i = input || {};
-  const unstable = Number(i.unstableBoots) || 0;
+  // Только конечное число: строка/NaN/Infinity — мусор, а не краш-луп.
+  const unstable =
+    typeof i.unstableBoots === 'number' && Number.isFinite(i.unstableBoots) ? i.unstableBoots : 0;
   const active = i.autoSafeMode === true || unstable >= 3;
   if (!active) return { active: false, actions: [], userText: '' };
   const actions = [
@@ -398,11 +475,28 @@ function recoveryNotice(code) {
 // сырая ошибка. lastGoodAt — epoch ms последних хороших данных.
 function dataStatusText(input) {
   const i = input || {};
-  const incident = i.incident || classifyIncident(i);
+  // Мусорный incident ({}) не печатает undefined (ПА2).
+  const given = i.incident && typeof i.incident === 'object' ? i.incident : null;
+  const cls = given && INCIDENT_CLASSES.includes(given.class) ? given.class : null;
+  const base = cls ? INCIDENT_TEXT[cls] : classifyIncident(i);
+  const title =
+    given && typeof given.title === 'string' && given.title.trim() ? given.title : base.title;
+  const nextStep =
+    given && typeof given.nextStep === 'string' && given.nextStep.trim()
+      ? given.nextStep
+      : base.nextStep;
   let freshness = 'сохранённых данных пока нет';
-  if (i.lastGoodAt) {
-    const d = new Date(i.lastGoodAt);
-    if (!Number.isNaN(d.getTime())) {
+  const lastGoodAt =
+    typeof i.lastGoodAt === 'number' && Number.isFinite(i.lastGoodAt) && i.lastGoodAt > 0
+      ? i.lastGoodAt
+      : null;
+  if (lastGoodAt !== null) {
+    const now = typeof i.nowMs === 'number' && Number.isFinite(i.nowMs) ? i.nowMs : Date.now();
+    // Будущее время не выдаём за свежесть (минута допуска на часы).
+    if (lastGoodAt > now + 60000) {
+      freshness = 'время сохранённых данных некорректно (в будущем), свежесть неизвестна';
+    } else {
+      const d = new Date(lastGoodAt);
       freshness =
         'данные на ' +
         String(d.getHours()).padStart(2, '0') +
@@ -410,15 +504,12 @@ function dataStatusText(input) {
         String(d.getMinutes()).padStart(2, '0');
     }
   }
-  return incident.title + ' — ' + freshness + '. ' + incident.nextStep;
+  return title + ' — ' + freshness + '. ' + nextStep;
 }
 
 // ---------- 3. Реестр известных инцидентов ----------
-// Каждый класс инцидента, который уже стоил релиза или доверия, имеет
-// автоматический тест-сторож. Тест реестра (automation.test.cjs)
-// проверяет, что файл и маркер сторожа существуют: удалить тест
-// молча нельзя — реестр упадёт. Новый инцидент = строка здесь +
-// сторож в том же пакете, что и фикс.
+// У каждого инцидента — тест-сторож (файл+маркер сверяет тест реестра):
+// удалить сторож молча нельзя. Новый инцидент = строка + сторож.
 const KNOWN_INCIDENTS = [
   {
     id: 'pack-missing-module-226',
@@ -485,6 +576,7 @@ module.exports = {
   INCIDENT_TEXT,
   classifyIncident,
   CHECK_CLASS,
+  CLASS_SEVERITY,
   triageDiagnostics,
   ROLLOUT_STAGES,
   ROLLOUT_MIN_HOURS,

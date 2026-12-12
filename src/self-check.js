@@ -15,8 +15,15 @@ function isNum(v) {
   return typeof v === 'number' && Number.isFinite(v);
 }
 
+function isPlainObj(v) {
+  return !!v && typeof v === 'object' && !Array.isArray(v);
+}
+
 function cloneObj(v) {
-  return v && typeof v === 'object' && !Array.isArray(v) ? Object.assign({}, v) : v;
+  // 2.2.9 (ПСЕЛФ): массив/строка/число вместо блока — не блок. Раньше
+  // career-массив проходил как объект, мутировался проверками и уходил
+  // в UI сырым; теперь такой блок честно null («—»).
+  return isPlainObj(v) ? Object.assign({}, v) : null;
 }
 
 function roundTo(v, decimals) {
@@ -41,7 +48,7 @@ function mad(values, med) {
 
 // ---------- 1. Проверка данных ----------
 function validateStats(input) {
-  const src = input || {};
+  const src = isPlainObj(input) ? input : {};
   const violations = [];
   const seen = new Set();
   const add = (code, path, message) => {
@@ -91,6 +98,16 @@ function validateStats(input) {
       );
       obj[part] = null;
       if (derived) obj[derived] = null;
+    }
+  };
+  // 2.2.9 (ПСЕЛФ): победы+поражения не могут превышать бои (ничьи —
+  // остаток). Раньше проверялись только по отдельности: 8+8 при 10 боях
+  // проходило как честная цифра.
+  const winsLosses = (obj, path, winsF, lossesF, battlesF) => {
+    if (!obj || !isNum(obj[winsF]) || !isNum(obj[lossesF]) || !isNum(obj[battlesF])) return;
+    if (obj[winsF] + obj[lossesF] > obj[battlesF]) {
+      add('wins-losses-over-battles', path, path + ': победы + поражения больше боёв');
+      obj[lossesF] = null;
     }
   };
   const derived = (obj, path, field, expected, tolerance, decimals) => {
@@ -176,22 +193,35 @@ function validateStats(input) {
     pair(career, 'career', 'ratedLosses', 'ratedBattles', null);
     pair(career, 'career', 'hits', 'shots', 'hitRate');
     pair(career, 'career', 'wins365', 'battles365', 'winrate365');
-    if (
-      isNum(career.wins) &&
-      isNum(career.losses) &&
-      isNum(career.regularBattles) &&
-      career.wins + career.losses > career.regularBattles
-    ) {
-      add('wins-losses-over-battles', 'career', 'career: победы + поражения больше боёв');
-      career.losses = null;
+    winsLosses(career, 'career', 'wins', 'losses', 'regularBattles');
+    winsLosses(career, 'career', 'ratedWins', 'ratedLosses', 'ratedBattles');
+    // 2.2.9 (ПСЕЛФ): итог не меньше СУММЫ частей, а не каждой по
+    // отдельности (120 при 100+50+10 раньше проходил).
+    if (isNum(career.totalBattles)) {
+      const parts = [career.regularBattles, career.ratedBattles, career.tournamentBattles].filter(
+        isNum,
+      );
+      const partsSum = parts.reduce((a, b) => a + b, 0);
+      if (parts.length && career.totalBattles < partsSum) {
+        add(
+          'total-under-part',
+          'career.totalBattles',
+          'career.totalBattles меньше суммы regular+rated+tournament',
+        );
+        career.totalBattles = null;
+      }
     }
+    // 2.2.9 (ПСЕЛФ): период 365 дней — часть карьеры, не больше неё.
     if (
-      isNum(career.totalBattles) &&
-      ((isNum(career.regularBattles) && career.totalBattles < career.regularBattles) ||
-        (isNum(career.ratedBattles) && career.totalBattles < career.ratedBattles))
+      (isNum(career.battles365) &&
+        isNum(career.regularBattles) &&
+        career.battles365 > career.regularBattles) ||
+      (isNum(career.wins365) && isNum(career.wins) && career.wins365 > career.wins)
     ) {
-      add('total-under-part', 'career.totalBattles', 'career.totalBattles меньше своей части');
-      career.totalBattles = null;
+      add('period365-over-career', 'career.battles365', 'career: 365 дней больше всей карьеры');
+      career.battles365 = null;
+      career.wins365 = null;
+      career.winrate365 = null;
     }
     derived(career, 'career', 'winrate', ratioPct(career.wins, career.regularBattles), 0.011, 2);
     derived(
@@ -220,10 +250,17 @@ function validateStats(input) {
     );
     derived(career, 'career', 'avgXp', perBattle(career.xp, career.regularBattles), 0.51, 0);
     derived(career, 'career', 'hitRate', ratioPct(career.hits, career.shots), 0.011, 2);
-    if (career.accuracy != null && career.hitRate != null) {
+    // 2.2.9 (ПСЕЛФ): производная при ЯВНО нулевой базе — ложная цифра
+    // (survival 99% при 0 боёв, accuracy 88% без выстрелов): null.
+    // Отсутствующая база — другой случай: значение не проверить, не трогаем.
+    if (career.shots === 0) {
+      derived(career, 'career', 'accuracy', null, 0.011, 2);
+    } else if (career.accuracy != null && career.hitRate != null) {
       derived(career, 'career', 'accuracy', career.hitRate, 0.011, 2);
     }
-    if (isNum(career.deaths) && isNum(career.regularBattles) && career.regularBattles > 0) {
+    if (career.regularBattles === 0) {
+      derived(career, 'career', 'survival', null, 0.011, 2);
+    } else if (isNum(career.deaths) && isNum(career.regularBattles) && career.regularBattles > 0) {
       derived(
         career,
         'career',
@@ -249,7 +286,13 @@ function validateStats(input) {
       0.011,
       2,
     );
-    if (isNum(career.damageDealt) && isNum(career.damageReceived) && career.damageReceived > 0) {
+    if (career.damageReceived === 0) {
+      derived(career, 'career', 'damageRatio', null, 0.011, 2);
+    } else if (
+      isNum(career.damageDealt) &&
+      isNum(career.damageReceived) &&
+      career.damageReceived > 0
+    ) {
       derived(
         career,
         'career',
@@ -259,7 +302,9 @@ function validateStats(input) {
         2,
       );
     }
-    if (isNum(career.frags) && isNum(career.deaths) && career.deaths > 0) {
+    if (career.deaths === 0) {
+      derived(career, 'career', 'destructionRatio', null, 0.011, 2);
+    } else if (isNum(career.frags) && isNum(career.deaths) && career.deaths > 0) {
       derived(career, 'career', 'destructionRatio', career.frags / career.deaths, 0.011, 2);
     }
     derived(career, 'career', 'winrate365', ratioPct(career.wins365, career.battles365), 0.011, 2);
@@ -276,6 +321,7 @@ function validateStats(input) {
     percent(obj, path, 'winrate');
     pair(obj, path, 'wins', 'battles', 'winrate');
     pair(obj, path, 'losses', 'battles', null);
+    winsLosses(obj, path, 'wins', 'losses', 'battles');
     derived(obj, path, 'winrate', ratioPct(obj.wins, obj.battles), 0.011, 2);
     if (obj.damage != null || obj.avgDamage != null) {
       derived(obj, path, 'avgDamage', perBattle(obj.damage, obj.battles), 0.51, 0);
@@ -325,39 +371,80 @@ function validateStats(input) {
     if (!obj) return null;
     percent(obj, path, 'periodWinrate');
     nonNegative(obj, path, 'periodAvgDamage');
-    if (obj.periodWinrate != null && obj.winrate != null) {
-      derived(obj, path, 'periodWinrate', obj.winrate, 0.011, 2);
+    // 2.2.9 (ПСЕЛФ): periodWinrate/дельты без базы — ложные цифры.
+    // Раньше periodWinrate 95% при 0 боёв и winrateDelta без карьеры
+    // проходили в UI как есть.
+    if (obj.periodWinrate != null) {
+      derived(obj, path, 'periodWinrate', isNum(obj.winrate) ? obj.winrate : null, 0.011, 2);
     }
-    if (obj.periodAvgDamage != null && obj.avgDamage != null) {
-      derived(obj, path, 'periodAvgDamage', obj.avgDamage, 0.51, 0);
+    if (obj.periodAvgDamage != null) {
+      derived(obj, path, 'periodAvgDamage', isNum(obj.avgDamage) ? obj.avgDamage : null, 0.51, 0);
     }
-    if (career) {
-      if (obj.winrateDelta != null) {
-        const want =
-          isNum(obj.winrate) && isNum(career.winrate) ? obj.winrate - career.winrate : null;
-        derived(obj, path, 'winrateDelta', want, 0.011, 2);
+    if (obj.winrateDelta != null) {
+      const want =
+        career && isNum(obj.winrate) && isNum(career.winrate) ? obj.winrate - career.winrate : null;
+      derived(obj, path, 'winrateDelta', want, 0.011, 2);
+    }
+    if (obj.avgDamageDelta != null) {
+      const want =
+        career && isNum(obj.avgDamage) && isNum(career.avgDamage)
+          ? obj.avgDamage - career.avgDamage
+          : null;
+      derived(obj, path, 'avgDamageDelta', want, 0.51, 0);
+    }
+    return obj;
+  };
+
+  // Недоступный период (available=false / hasData=false) не флажим как
+  // нарушение — данных честно нет, — но невозможные цифры из него в UI
+  // не пропускаем: винрейт 200% там раньше жил сырым.
+  const scrubUnavailablePeriod = (raw) => {
+    const obj = cloneObj(raw);
+    if (!obj) return null;
+    for (const f of ['battles', 'wins', 'losses']) {
+      if (obj[f] != null && (!isNum(obj[f]) || obj[f] < 0 || !Number.isInteger(obj[f]))) {
+        obj[f] = null;
       }
-      if (obj.avgDamageDelta != null) {
-        const want =
-          isNum(obj.avgDamage) && isNum(career.avgDamage) ? obj.avgDamage - career.avgDamage : null;
-        derived(obj, path, 'avgDamageDelta', want, 0.51, 0);
+    }
+    if (isNum(obj.wins) && isNum(obj.battles) && obj.wins > obj.battles) obj.wins = null;
+    if (
+      isNum(obj.wins) &&
+      isNum(obj.losses) &&
+      isNum(obj.battles) &&
+      obj.wins + obj.losses > obj.battles
+    ) {
+      obj.losses = null;
+    }
+    for (const f of ['winrate', 'periodWinrate']) {
+      if (obj[f] != null && (!isNum(obj[f]) || obj[f] < 0 || obj[f] > 100 || obj.battles === 0)) {
+        obj[f] = null;
       }
+    }
+    for (const f of ['damage', 'avgDamage', 'periodAvgDamage']) {
+      if (obj[f] != null && (!isNum(obj[f]) || obj[f] < 0)) obj[f] = null;
+    }
+    for (const f of ['winrateDelta', 'avgDamageDelta']) {
+      if (obj[f] != null && !isNum(obj[f])) obj[f] = null;
     }
     return obj;
   };
 
   let dynamics = null;
-  if (src.dynamics && typeof src.dynamics === 'object') {
+  if (isPlainObj(src.dynamics)) {
     dynamics = Object.assign({}, src.dynamics);
     if (Array.isArray(dynamics.periods)) {
       dynamics.periods = dynamics.periods.map((p, i) =>
         p && p.available === false
-          ? Object.assign({}, p)
+          ? scrubUnavailablePeriod(p)
           : validatePeriod(p, 'dynamics.periods.' + i),
       );
+    } else if (dynamics.periods != null) {
+      dynamics.periods = null;
     }
     for (const key of ['today', 'week', 'month', 'days60', 'days90', 'year', 'custom']) {
-      if (dynamics[key] && dynamics[key].hasData !== false) {
+      if (dynamics[key] && dynamics[key].hasData === false) {
+        dynamics[key] = scrubUnavailablePeriod(dynamics[key]);
+      } else if (dynamics[key]) {
         dynamics[key] = validatePeriod(dynamics[key], 'dynamics.' + key);
       }
     }
@@ -375,6 +462,7 @@ function validateStats(input) {
     percent(row, path, 'winrate');
     pair(row, path, 'wins', 'battles', 'winrate');
     pair(row, path, 'losses', 'battles', null);
+    winsLosses(row, path, 'wins', 'losses', 'battles');
     derived(row, path, 'winrate', ratioPct(row.wins, row.battles), 0.011, 2);
     const totalDamage = row.damageTotal != null ? row.damageTotal : row.damage;
     if (totalDamage != null || row.avgDamage != null) {
@@ -387,7 +475,7 @@ function validateStats(input) {
       add('bad-mastery', path + '.mastery', path + '.mastery: знак классности вне 0–4');
       row.mastery = null;
     }
-    if (row.stats && typeof row.stats === 'object') {
+    if (isPlainObj(row.stats)) {
       row.stats = Object.assign({}, row.stats);
       for (const f of ['battles', 'wins', 'losses', 'survived', 'winSurvived', 'shots', 'hits']) {
         count(row.stats, path + '.stats', f, true);
@@ -395,6 +483,7 @@ function validateStats(input) {
       nonNegative(row.stats, path + '.stats', 'damage');
       pair(row.stats, path + '.stats', 'wins', 'battles', null);
       pair(row.stats, path + '.stats', 'losses', 'battles', null);
+      winsLosses(row.stats, path + '.stats', 'wins', 'losses', 'battles');
       pair(row.stats, path + '.stats', 'survived', 'battles', null);
       pair(row.stats, path + '.stats', 'winSurvived', 'survived', null);
       pair(row.stats, path + '.stats', 'hits', 'shots', null);
@@ -402,19 +491,21 @@ function validateStats(input) {
     return row;
   };
 
+  // 2.2.9 (ПСЕЛФ): не-массив вместо списка танков не пробрасывается
+  // сырым в UI (объект с winrate 200 раньше жил как есть).
   const topTanks = Array.isArray(src.topTanks)
     ? src.topTanks.map((r, i) => validateTankRow(r, 'topTanks.' + i))
-    : src.topTanks;
+    : null;
 
   const validateTankBlock = (raw, path) => {
-    if (!raw || typeof raw !== 'object') return raw || null;
+    if (!isPlainObj(raw)) return null;
     const obj = Object.assign({}, raw);
     if (Array.isArray(obj.rows)) {
       obj.rows = obj.rows.map((r, i) => validateTankRow(r, path + '.rows.' + i));
     }
     if (obj.total && typeof obj.total === 'object') {
       obj.total = validateBattleBlock(obj.total, path + '.total');
-      if (raw.total && raw.total.stats && typeof raw.total.stats === 'object') {
+      if (raw.total && isPlainObj(raw.total.stats) && obj.total) {
         obj.total.stats = Object.assign({}, raw.total.stats);
         for (const f of ['battles', 'wins', 'losses', 'survived', 'winSurvived', 'shots', 'hits']) {
           count(obj.total.stats, path + '.total.stats', f, true);
@@ -455,7 +546,7 @@ function validateStats(input) {
   const sessionTanks = validateTankBlock(src.sessionTanks, 'sessionTanks');
   const vehicles = validateTankBlock(src.vehicles, 'vehicles');
   let duo = null;
-  if (src.duo && typeof src.duo === 'object') {
+  if (isPlainObj(src.duo)) {
     duo = Object.assign({}, src.duo);
     for (const key of ['me', 'partner', 'total']) {
       if (duo[key]) duo[key] = validateBattleBlock(duo[key], 'duo.' + key);
@@ -463,46 +554,55 @@ function validateStats(input) {
   }
   const clanCareers = Array.isArray(src.clanCareers)
     ? src.clanCareers.map((r, i) => validateTankRow(r, 'clanCareers.' + i))
-    : src.clanCareers;
+    : null;
   const watchlistEntries = Array.isArray(src.watchlistEntries)
     ? src.watchlistEntries.map((r, i) => validateTankRow(r, 'watchlistEntries.' + i))
-    : src.watchlistEntries;
+    : null;
 
   // Накопительные счётчики снимков не убывают; последний снимок не может
   // быть выше текущей карьеры.
-  const snapshots = Array.isArray(src.snapshots) ? src.snapshots : [];
+  const snapshots = (Array.isArray(src.snapshots) ? src.snapshots : []).filter(isPlainObj);
+  // 2.2.9 (ПСЕЛФ): порядок входа — не хронология. Убывание проверяем
+  // только когда у всех снимков есть валидные даты (сортируем по ним);
+  // без дат обратный порядок давал ложный counter-decreased.
+  const allDated =
+    snapshots.length > 0 && snapshots.every((snap) => snapshotDayMs(snap.date) != null);
+  const orderedSnapshots = allDated
+    ? snapshots.slice().sort((a, b) => snapshotDayMs(a.date) - snapshotDayMs(b.date))
+    : snapshots;
   let prev = null;
-  for (const snap of snapshots) {
-    if (!snap || typeof snap !== 'object') continue;
+  const snapMax = { regularBattles: null, wins: null, damageDealt: null };
+  for (const snap of orderedSnapshots) {
     const cur = {
       regularBattles: snap.regularBattles != null ? snap.regularBattles : snap.battles,
       wins: snap.wins,
       damageDealt: snap.damageDealt != null ? snap.damageDealt : snap.damage,
     };
     for (const f of ['regularBattles', 'wins', 'damageDealt']) {
-      if (cur[f] != null && (!isNum(cur[f]) || cur[f] < 0)) {
+      if (cur[f] != null && (!isNum(cur[f]) || cur[f] < 0 || !Number.isInteger(cur[f]))) {
         add('bad-snapshot-count', 'snapshots.' + f, 'snapshots.' + f + ': невозможный счётчик');
-      } else if (prev && isNum(cur[f]) && isNum(prev[f]) && cur[f] < prev[f]) {
+      } else if (allDated && prev && isNum(cur[f]) && isNum(prev[f]) && cur[f] < prev[f]) {
         add(
           'counter-decreased',
           'snapshots.' + f,
           'snapshots.' + f + ': накопительный счётчик уменьшился',
         );
       }
+      if (isNum(cur[f]) && (snapMax[f] == null || cur[f] > snapMax[f])) snapMax[f] = cur[f];
     }
     if (isNum(cur.regularBattles) && isNum(cur.wins) && cur.wins > cur.regularBattles) {
       add('snapshot-wins-over-battles', 'snapshots.wins', 'snapshots: побед больше боёв');
     }
     prev = cur;
   }
-  if (career && prev) {
+  if (career && snapshots.length) {
     const pairs = [
       ['regularBattles', career.regularBattles],
       ['wins', career.wins],
       ['damageDealt', career.damageDealt],
     ];
     for (const [field, careerValue] of pairs) {
-      if (isNum(prev[field]) && isNum(careerValue) && prev[field] > careerValue) {
+      if (isNum(snapMax[field]) && isNum(careerValue) && snapMax[field] > careerValue) {
         add(
           'snapshot-over-career',
           'snapshots.' + field,
@@ -583,16 +683,47 @@ function snapshotDayMs(date) {
 }
 
 function detectAnomalies(snapshots, options) {
-  const opts = options || {};
-  const windowDays = isNum(opts.windowDays) ? opts.windowDays : 28;
-  const threshold = isNum(opts.threshold) ? opts.threshold : 3.5;
-  const minPoints = isNum(opts.minPoints) ? opts.minPoints : 10;
-  const list = (Array.isArray(snapshots) ? snapshots : [])
-    .filter((s) => s && snapshotDayMs(s.date) != null)
+  const opts = isPlainObj(options) ? options : {};
+  // 2.2.9 (ПСЕЛФ): битые опции не должны рождать аномалии из нормы:
+  // threshold=0/minPoints=0/windowDays<0 раньше давали медиану пустого
+  // окна и z в десятки на ровной серии. Вне разумного — дефолты.
+  const windowDays =
+    isNum(opts.windowDays) && opts.windowDays >= 1 && opts.windowDays <= 365 ? opts.windowDays : 28;
+  const threshold = isNum(opts.threshold) && opts.threshold >= 1 ? opts.threshold : 3.5;
+  const minPoints =
+    isNum(opts.minPoints) && Number.isInteger(opts.minPoints) && opts.minPoints >= 3
+      ? opts.minPoints
+      : 10;
+  const sorted = (Array.isArray(snapshots) ? snapshots : [])
+    .filter((s) => isPlainObj(s) && snapshotDayMs(s.date) != null)
     .slice()
     .sort((a, b) => snapshotDayMs(a.date) - snapshotDayMs(b.date));
   const anomalies = [];
-  if (list.length < 2) return { ok: true, anomalies, points: 0 };
+  // Дубли одной даты: помечаем и оставляем самый полный снимок дня,
+  // иначе прирост между дублями выглядит как день игры.
+  const list = [];
+  for (const snap of sorted) {
+    const lastKept = list[list.length - 1];
+    if (lastKept && snapshotDayMs(lastKept.date) === snapshotDayMs(snap.date)) {
+      if (!anomalies.some((a) => a.code === 'duplicate-date' && a.date === snap.date)) {
+        anomalies.push({
+          code: 'duplicate-date',
+          date: snap.date,
+          metric: 'snapshots',
+          message: 'Снимок ' + snap.date + ': несколько снимков на одну дату',
+        });
+      }
+      const keptBattles =
+        lastKept.regularBattles != null ? lastKept.regularBattles : lastKept.battles;
+      const snapBattles = snap.regularBattles != null ? snap.regularBattles : snap.battles;
+      if (isNum(snapBattles) && (!isNum(keptBattles) || snapBattles > keptBattles)) {
+        list[list.length - 1] = snap;
+      }
+    } else {
+      list.push(snap);
+    }
+  }
+  if (list.length < 2) return { ok: anomalies.length === 0, anomalies, points: 0 };
 
   const increments = [];
   for (let i = 1; i < list.length; i += 1) {
@@ -635,6 +766,20 @@ function detectAnomalies(snapshots, options) {
         date: cur.date,
         metric: 'snapshots',
         message: 'Снимок ' + cur.date + ': накопительный счётчик уменьшился',
+      });
+      continue;
+    }
+    // 2.2.9 (ПСЕЛФ): побед/урона прибавилось больше, чем боёв (или без
+    // боёв вовсе) — невозможный прирост, а не винрейт дня 200%.
+    if (
+      (dBattles != null && dWins != null && dWins > dBattles) ||
+      (dBattles === 0 && dDamage != null && dDamage > 0)
+    ) {
+      anomalies.push({
+        code: 'impossible-increment',
+        date: cur.date,
+        metric: 'snapshots',
+        message: 'Снимок ' + cur.date + ': побед/урона прибавилось больше, чем боёв — данные битые',
       });
       continue;
     }
@@ -732,11 +877,33 @@ function detectAnomalies(snapshots, options) {
 
 // ---------- 4. DOM-пробник раскладки ----------
 function parseRgb(text) {
+  // 2.2.9 (ПСЕЛФ): процентные каналы rgb(100%,0%,0%) = rgb(255,0,0), а
+  // значения вне диапазона (999, -5) — не цвет, а мусор: null, не кламп
+  // в выдуманный контраст. Поддерживается и синтаксис через пробелы.
   const m = String(text || '').match(/rgba?\(([^)]+)\)/i);
   if (!m) return null;
-  const parts = m[1].split(',').map((p) => Number.parseFloat(p));
-  if (parts.length < 3 || parts.slice(0, 3).some((v) => !Number.isFinite(v))) return null;
-  return { r: parts[0], g: parts[1], b: parts[2], a: parts.length > 3 ? parts[3] : 1 };
+  const tokens = m[1]
+    .replace('/', ' ')
+    .split(/[\s,]+/)
+    .filter(Boolean);
+  if (tokens.length < 3 || tokens.length > 4) return null;
+  const channel = (tok) => {
+    if (tok.endsWith('%')) {
+      const v = Number.parseFloat(tok);
+      return Number.isFinite(v) && v >= 0 && v <= 100 ? (v * 255) / 100 : null;
+    }
+    const v = Number(tok);
+    return Number.isFinite(v) && v >= 0 && v <= 255 ? v : null;
+  };
+  const rgb = tokens.slice(0, 3).map(channel);
+  if (rgb.some((v) => v == null)) return null;
+  let a = 1;
+  if (tokens.length > 3) {
+    const tok = tokens[3];
+    a = tok.endsWith('%') ? Number.parseFloat(tok) / 100 : Number(tok);
+    if (!Number.isFinite(a) || a < 0 || a > 1) return null;
+  }
+  return { r: rgb[0], g: rgb[1], b: rgb[2], a };
 }
 
 function luminance(rgb) {
@@ -830,6 +997,33 @@ function analyzeLayout(probes) {
           );
         }
       }
+      // 2.2.9 (ПСЕЛФ): вертикальная обрезка — тот же дефект, что
+      // горизонтальная. Скроллящийся контейнер (overflowY auto/scroll)
+      // не обрезка, а дизайн; hidden/clip при scrollHeight>clientHeight
+      // прячет текст молча.
+      if (
+        isNum(el.scrollHeight) &&
+        isNum(el.clientHeight) &&
+        el.clientHeight > 0 &&
+        el.scrollHeight > el.clientHeight + 2 &&
+        el.hasText &&
+        !['input', 'textarea', 'select'].includes(String(el.tag || '').toLowerCase()) &&
+        ['hidden', 'clip'].includes(String(el.overflowY || ''))
+      ) {
+        counts.clipped += 1;
+        if (/(^|[.#\s])(val|w-val|btn|button|lab|w-item)/i.test(label)) {
+          counts.clippedSevere += 1;
+        }
+        pushIssue(
+          'clipped',
+          label,
+          'текст обрезан по вертикали: ' +
+            Math.round(el.scrollHeight) +
+            ' > ' +
+            Math.round(el.clientHeight) +
+            ' px',
+        );
+      }
       if (el.interactive && !el.disabled && (el.width < 24 || el.height < 24)) {
         counts.smallTargets += 1;
         pushIssue(
@@ -854,9 +1048,11 @@ function analyzeLayout(probes) {
       }
     }
   }
-  const severeOverlaps = issues.filter((i) => i.kind === 'overlap').length;
+  // 2.2.9 (ПСЕЛФ): статус считается по счётчикам, а не по обрезанному
+  // списку issues: overlap за капом в 40 раньше прятался в 'warn'
+  // (ложный почти-зелёный при реальном наложении).
   const status =
-    severeOverlaps > 0 || counts.clippedSevere > 0
+    counts.overlaps > 0 || counts.clippedSevere > 0
       ? 'fail'
       : counts.overlaps + counts.clipped + counts.smallTargets + counts.lowContrast > 0
         ? 'warn'
@@ -866,7 +1062,14 @@ function analyzeLayout(probes) {
 
 // ---------- 2. «Объясни диагноз» ----------
 function compactDetail(text, scrubText) {
-  let out = typeof scrubText === 'function' ? scrubText(String(text || '')) : String(text || '');
+  let out = String(text || '');
+  if (typeof scrubText === 'function') {
+    try {
+      out = scrubText(out);
+    } catch {
+      out = '[скрыто]'; // scrub упал — не отдаём сырой текст наружу
+    }
+  }
   // Никаких сырых логов: максимум 12 строк, без таймстемпов и UUID.
   out = out
     .replace(
@@ -883,23 +1086,44 @@ function compactDetail(text, scrubText) {
   return out.slice(0, 500);
 }
 
+const DIAG_PACKAGE_MAX_CHECKS = 30;
+
 function buildDiagnosticPackage(opts) {
-  const o = opts || {};
+  const o = isPlainObj(opts) ? opts : {};
   const scrubText = typeof o.scrubText === 'function' ? o.scrubText : null;
-  const checks = (Array.isArray(o.checks) ? o.checks : []).map((c) => ({
-    id: String((c && c.id) || ''),
-    title: compactDetail((c && c.title) || '', scrubText).slice(0, 80),
-    status: String((c && c.status) || 'fail'),
-    detail: compactDetail((c && c.detail) || '', scrubText),
-  }));
-  const problems = checks.filter((c) => c.status === 'fail' || c.status === 'warn');
+  // 2.2.9 (ПСЕЛФ): scrub применяется ко ВСЕМ полям пакета (id, version,
+  // platform, arch раньше уходили сырыми), статус нормализуется
+  // ('FAIL' — проблема, а не неизвестный статус; мусор — fail, как в
+  // diagnostics.js), пакет ограничен по размеру с приоритетом проблем.
+  const allChecks = (Array.isArray(o.checks) ? o.checks : []).map((c) => {
+    const status = String((c && c.status) || 'fail')
+      .trim()
+      .toLowerCase();
+    return {
+      id: compactDetail((c && c.id) || '', scrubText).slice(0, 64),
+      title: compactDetail((c && c.title) || '', scrubText).slice(0, 80),
+      status: ['ok', 'warn', 'fail', 'skip'].includes(status) ? status : 'fail',
+      detail: compactDetail((c && c.detail) || '', scrubText).slice(0, 300),
+    };
+  });
+  const problems = allChecks.filter((c) => c.status === 'fail' || c.status === 'warn');
+  let checks = allChecks;
+  if (allChecks.length > DIAG_PACKAGE_MAX_CHECKS) {
+    const kept = new Set(
+      problems
+        .concat(allChecks.filter((c) => c.status !== 'fail' && c.status !== 'warn'))
+        .slice(0, DIAG_PACKAGE_MAX_CHECKS),
+    );
+    checks = allChecks.filter((c) => kept.has(c));
+  }
   return {
     app: 'blitz-stats',
-    version: String(o.version || ''),
-    platform: String(o.platform || ''),
-    arch: String(o.arch || ''),
-    checksTotal: checks.length,
+    version: compactDetail(o.version || '', scrubText).slice(0, 32),
+    platform: compactDetail(o.platform || '', scrubText).slice(0, 32),
+    arch: compactDetail(o.arch || '', scrubText).slice(0, 32),
+    checksTotal: allChecks.length,
     problemsTotal: problems.length,
+    truncated: checks.length < allChecks.length,
     checks,
   };
 }
@@ -965,11 +1189,19 @@ const LOCAL_FIXES = {
 function localExplanation(pkg) {
   const checks = (pkg && pkg.checks) || [];
   const problems = checks.filter((c) => c.status === 'fail' || c.status === 'warn');
+  const checksTotal =
+    pkg && isNum(pkg.checksTotal) && pkg.checksTotal >= checks.length
+      ? pkg.checksTotal
+      : checks.length;
+  const problemsTotal =
+    pkg && isNum(pkg.problemsTotal) && pkg.problemsTotal >= problems.length
+      ? pkg.problemsTotal
+      : problems.length;
   if (!problems.length) {
     return {
       summary:
         'Диагностика не нашла проблем: ' +
-        checks.length +
+        checksTotal +
         ' проверок, провалов и предупреждений нет.',
       likelyCauses: ['Приложение работает штатно по всем выполненным проверкам.'],
       steps: [
@@ -991,9 +1223,9 @@ function localExplanation(pkg) {
   return {
     summary:
       'Найдено проблем: ' +
-      problems.length +
+      problemsTotal +
       ' из ' +
-      checks.length +
+      checksTotal +
       ' проверок (' +
       names +
       '). ' +
@@ -1029,7 +1261,10 @@ function validateExplanation(value, scrubText) {
   const steps = Array.isArray(value.steps)
     ? value.steps.map((s) => cleanExplanationText(s, scrubText, 300)).filter(Boolean)
     : [];
-  const severity = ['info', 'warn', 'critical'].includes(value.severity) ? value.severity : null;
+  const severityRaw = String(value.severity || '')
+    .trim()
+    .toLowerCase();
+  const severity = ['info', 'warn', 'critical'].includes(severityRaw) ? severityRaw : null;
   if (
     summary.length < 10 ||
     !causes.length ||
@@ -1043,14 +1278,33 @@ function validateExplanation(value, scrubText) {
   const joined = [summary].concat(causes, steps).join(' ');
   // ИИ только объясняет: никаких инструкций удалять/править файлы,
   // запускать команды, отключать защиту или сообщать ключи.
+  // 2.2.9 (ПСЕЛФ): закрыты обходы — «удалить файлы» (инфинитив),
+  // английские delete/remove files, «отправьте ключ», голый домен
+  // без схемы (evil-fix.example) и IP-адрес.
   if (
-    /(удал(и|ите|ять)|сотр(и|ите)|format|regedit|реестр|командн(ая|ой) строк|powershell|cmd\.exe|отключ(и|ите)[^.]{0,40}(антивирус|защит)|сообщ(и|ите)[^.]{0,40}ключ|пришл(и|ите)[^.]{0,40}ключ)/i.test(
+    /(удал\w*|сотр\w*|стира\w*|format\w*\s+(диск|disk)|regedit|реестр|командн(ая|ой) строк|powershell|cmd\.exe|терминал|отключ\w*[^.]{0,40}(антивирус|защитник|брандмауэр|firewall|defender)|disable[^.]{0,40}(antivirus|firewall|defender)|delete|remove|erase|wipe|uninstall[^.]{0,30}(app|application|program))/i.test(
       joined,
     )
   ) {
     return { ok: false, reason: 'unsafe-step' };
   }
-  if (/https?:\/\//i.test(joined)) return { ok: false, reason: 'external-link' };
+  if (
+    /(отправ\w*|пришл\w*|сообщ\w*|переда\w*|подел\w*|send|share|post|give|tell)[^.]{0,60}(ключ|парол|токен|key|password|token)/i.test(
+      joined,
+    )
+  ) {
+    return { ok: false, reason: 'unsafe-step' };
+  }
+  if (
+    /https?:\/\/|www\./i.test(joined) ||
+    /\b(?:[a-z0-9-]+\.)+(?:com|net|org|io|dev|app|ru|su|info|biz|site|online|xyz|example|invalid|test|me|co|gg|tv|pro|club|top|link|download|zip|mov)\b/i.test(
+      joined,
+    ) ||
+    /\b\d{1,3}(?:\.\d{1,3}){3}\b/.test(joined) ||
+    /[\w.+-]+@[\w-]+\.[\w.]+/.test(joined)
+  ) {
+    return { ok: false, reason: 'external-link' };
+  }
   return { ok: true, explanation: { summary, likelyCauses: causes, steps, severity } };
 }
 
@@ -1082,9 +1336,29 @@ function explainPrompt(pkg) {
     'Дай конкретное действие по каждой проблемной проверке, а не общие советы: не советуй проверять интернет, перезапускать приложение или проверять обновления, если деталь проверки прямо не говорит о сети, зависании или канале обновлений. ' +
     'Если проблема — дефект самого приложения (лишние файлы манифеста целостности, контраст, раскладка, отсутствующие кнопки, поля API), честно скажи: чинится обновлением приложения, от пользователя действий не нужно, кроме отправки отчёта, если версия уже последняя. ' +
     'Шаги — только безопасные действия пользователя в интерфейсе: никаких удалений файлов, команд, реестра и ключей.';
+  // 2.2.9 (ПСЕЛФ): пакет ужимается структурно (детали -> ok-проверки ->
+  // хвостовые проверки), а не режется slice посередине JSON: шлюз
+  // получал битый JSON и объяснение падало в локальный fallback.
+  const slim = JSON.parse(JSON.stringify(pkg || {}));
+  if (!Array.isArray(slim.checks)) slim.checks = [];
+  const fits = () => JSON.stringify(slim).length <= 3500;
+  if (!fits()) {
+    for (const c of slim.checks) c.detail = String(c.detail || '').slice(0, 120);
+  }
+  if (!fits()) {
+    slim.checks = slim.checks.filter((c) => c.status === 'fail' || c.status === 'warn');
+  }
+  while (!fits() && slim.checks.length > 1) slim.checks.pop();
+  if (!fits()) {
+    for (const c of slim.checks) {
+      c.detail = String(c.detail || '').slice(0, 40);
+      c.title = String(c.title || '').slice(0, 40);
+    }
+  }
+  if (!fits()) slim.checks = [];
   return [
     { role: 'system', content: system },
-    { role: 'user', content: JSON.stringify(pkg).slice(0, 3500) },
+    { role: 'user', content: JSON.stringify(slim) },
   ];
 }
 
@@ -1103,10 +1377,12 @@ function sanitizeHistoryChart(raw) {
   const days = (Array.isArray(src.days) ? src.days : [])
     .filter((d) => d && typeof d === 'object')
     .map((d) => {
+      // 2.2.9 (ПСЕЛФ): нецелая победа и битая дата — не точка графика.
+      if (snapshotDayMs(d.date) == null) return null;
       const battles = cleanCount(d.battles);
       if (!battles || !Number.isInteger(battles)) return null;
       const wins = cleanCount(d.wins);
-      if (wins == null || wins > battles) return null;
+      if (wins == null || !Number.isInteger(wins) || wins > battles) return null;
       const avgDamage = d.avgDamage == null ? null : cleanCount(d.avgDamage);
       if (d.avgDamage != null && avgDamage == null) return null;
       return {
@@ -1140,20 +1416,29 @@ function sanitizeQuests(raw) {
         target: target == null ? 0 : target,
         progress: progress == null ? 0 : progress,
       });
+      // 2.2.9 (ПСЕЛФ): прогресс на экране не выше цели, percent
+      // пересчитывается из прогресса, а не доверяется сырому полю
+      // (50/10 и percent 500 раньше показывались как есть).
+      const reached = out.target > 0 && out.progress >= out.target;
+      if (out.target > 0 && out.progress > out.target) out.progress = out.target;
+      if (q.percent != null) {
+        out.percent =
+          out.target > 0 ? Math.min(100, Math.round((100 * out.progress) / out.target)) : null;
+      }
       // 2.2.8 (П4б): полученное достижение санитизация не отзывает.
       // done не пересчитывается вслепую из текущего прогресса: запись
       // о получении (done/baseline/валидная дата) переживает и падение
       // прогресса, и битые поля. Мусорная дата -> null («открыто
       // ранее»), но само достижение остаётся открытым.
+      // Дата из будущего — битая запись, а не получение: она не
+      // открывает достижение и не сохраняет done без прогресса/baseline.
+      const atMs = typeof q.unlockedAt === 'string' ? Date.parse(q.unlockedAt) : NaN;
+      const futureAt = Number.isFinite(atMs) && atMs > Date.now() + 86400000;
       const validAt =
-        typeof q.unlockedAt === 'string' && Number.isFinite(Date.parse(q.unlockedAt))
+        typeof q.unlockedAt === 'string' && Number.isFinite(atMs) && !futureAt
           ? q.unlockedAt
           : null;
-      out.done =
-        q.done === true ||
-        q.baseline === true ||
-        !!validAt ||
-        (out.target > 0 && out.progress >= out.target);
+      out.done = (q.done === true && !futureAt) || q.baseline === true || !!validAt || reached;
       out.unlockedAt = out.done ? validAt : null;
       out.baseline = out.done && !validAt && q.baseline === true;
       out.isNew = q.isNew === true && out.done;

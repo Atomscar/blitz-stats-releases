@@ -17,6 +17,12 @@ const CRASH_LOOP_THRESHOLD = 3;
 const RECOVERY_MAX_ATTEMPTS = 3;
 const RECOVERY_BACKOFF_MS = [1000, 3000, 8000];
 
+// 2.2.9 (ПСТАБ): NaN/Infinity/строка вместо времени — не время. Раньше
+// NaN проходил typeof-проверку и стирал историю крашей фильтром окна.
+function validNow(nowMs) {
+  return typeof nowMs === 'number' && Number.isFinite(nowMs) && nowMs > 0 ? nowMs : Date.now();
+}
+
 function normalizeCrashMarker(raw) {
   const m = raw && typeof raw === 'object' && !Array.isArray(raw) ? raw : {};
   const crashes = (Array.isArray(m.crashes) ? m.crashes : [])
@@ -34,9 +40,26 @@ function normalizeCrashMarker(raw) {
     // boot-маркер. gpuSafeMode переживает перезапуски, пока пользователь
     // сам не выключит его в настройках.
     gpuSafeMode: m.gpuSafeMode === true,
+    // 2.2.9 (ПСТАБ): авто-режим обязан сам попробовать вернуть ускорение
+    // после стабильных запусков, ручной выбор пользователя — нет.
+    // Legacy-маркер без флага при включённом режиме считаем авто: иначе
+    // старые установки навсегда останутся в программном рендере. Ручное
+    // включение идёт через readCrashMarker (нормализация при выключенном
+    // режиме даёт auto=false) и потому переживает стабильные запуски.
+    gpuSafeModeAuto:
+      m.gpuSafeMode === true && (typeof m.gpuSafeModeAuto === 'boolean' ? m.gpuSafeModeAuto : true),
+    stableSafeBoots:
+      typeof m.stableSafeBoots === 'number' &&
+      Number.isFinite(m.stableSafeBoots) &&
+      m.stableSafeBoots > 0
+        ? Math.floor(m.stableSafeBoots)
+        : 0,
     lastBootAt:
       typeof m.lastBootAt === 'number' && Number.isFinite(m.lastBootAt) ? m.lastBootAt : null,
-    cleanExit: m.cleanExit !== false,
+    // 2.2.9 (ПСТАБ): отсутствие cleanExit при известном lastBootAt — это
+    // «неизвестно», а не «чисто»: раньше битый/старый маркер маскировал
+    // нестабильный запуск и лестница не срабатывала.
+    cleanExit: m.cleanExit === true,
     stableBoot: m.stableBoot === true,
     unstableBoots:
       typeof m.unstableBoots === 'number' && Number.isFinite(m.unstableBoots) && m.unstableBoots > 0
@@ -50,7 +73,7 @@ function normalizeCrashMarker(raw) {
 // запуск снова с ускорением, пока новые краши не выставят pending опять.
 function consumeHwDisable(rawMarker, nowMs) {
   const marker = normalizeCrashMarker(rawMarker);
-  const now = typeof nowMs === 'number' ? nowMs : Date.now();
+  const now = validNow(nowMs);
   if (!marker.hwDisablePending) return { disable: false, marker };
   marker.hwDisablePending = false;
   marker.hwDisableUsedAt = now;
@@ -61,9 +84,11 @@ function consumeHwDisable(rawMarker, nowMs) {
 // когда порог достигнут и следующий запуск пойдёт без ускорения.
 function recordCrash(rawMarker, nowMs) {
   const marker = normalizeCrashMarker(rawMarker);
-  const now = typeof nowMs === 'number' ? nowMs : Date.now();
+  const now = validNow(nowMs);
   marker.crashes.push(now);
-  marker.crashes = marker.crashes.filter((t) => now - t <= CRASH_WINDOW_MS).slice(-20);
+  // Краши из будущего (часы уехали назад) не держим: они вечно попадали
+  // бы в окно и навсегда включали безопасный режим.
+  marker.crashes = marker.crashes.filter((t) => t <= now && now - t <= CRASH_WINDOW_MS).slice(-20);
   const loop = marker.crashes.length >= CRASH_LOOP_THRESHOLD;
   if (loop) marker.hwDisablePending = true;
   return { marker, recentCount: marker.crashes.length, loop };
@@ -77,14 +102,40 @@ const BOOT_LOOP_THRESHOLD = 3;
 // приложение САМО переходит в программный рендер (gpuSafeMode), а не
 // показывает белое окно вечно. Возвращает маркер для записи: текущий
 // бут помечен cleanExit=false/stableBoot=false до отметок ниже.
+const SAFE_MODE_RETRY_STABLE_BOOTS = 3;
+
 function bootDecision(rawMarker, nowMs) {
   const marker = normalizeCrashMarker(rawMarker);
-  const now = typeof nowMs === 'number' ? nowMs : Date.now();
-  const prevUnstable = marker.lastBootAt != null && !marker.cleanExit && !marker.stableBoot;
+  const now = validNow(nowMs);
+  marker.crashes = marker.crashes.filter((t) => t <= now && now - t <= CRASH_WINDOW_MS);
+  const prevKnown = marker.lastBootAt != null && marker.lastBootAt <= now;
+  const prevUnstable = prevKnown && !marker.cleanExit && !marker.stableBoot;
   marker.unstableBoots = prevUnstable ? marker.unstableBoots + 1 : 0;
+  // 2.2.9 (ПСТАБ): авто-безопасный режим не вечен. Предыдущий запуск
+  // прожил стабильно (stableBoot) — считаем; после нескольких таких
+  // этот запуск пробует аппаратное ускорение снова. Если снова упадёт,
+  // лестница включит режим обратно. Ручной режим не трогаем.
+  let safeModeRetried = false;
+  if (marker.gpuSafeMode && marker.gpuSafeModeAuto) {
+    if (prevKnown && marker.stableBoot && !prevUnstable) {
+      marker.stableSafeBoots += 1;
+      if (marker.stableSafeBoots >= SAFE_MODE_RETRY_STABLE_BOOTS) {
+        marker.gpuSafeMode = false;
+        marker.gpuSafeModeAuto = false;
+        marker.stableSafeBoots = 0;
+        safeModeRetried = true;
+      }
+    } else if (prevUnstable) {
+      marker.stableSafeBoots = 0;
+    }
+  } else {
+    marker.stableSafeBoots = 0;
+  }
   let autoSafeMode = false;
   if (marker.unstableBoots >= BOOT_LOOP_THRESHOLD && !marker.gpuSafeMode) {
     marker.gpuSafeMode = true;
+    marker.gpuSafeModeAuto = true;
+    marker.stableSafeBoots = 0;
     autoSafeMode = true;
   }
   marker.lastBootAt = now;
@@ -94,6 +145,7 @@ function bootDecision(rawMarker, nowMs) {
     marker,
     unstableBoots: marker.unstableBoots,
     autoSafeMode,
+    safeModeRetried,
     disableHw: marker.gpuSafeMode,
   };
 }
@@ -126,8 +178,8 @@ function gpuDialogDecision(recentCount, alreadySafeMode) {
 // давняя серия не отключала ускорение вечно.
 function pruneCrashMarker(rawMarker, nowMs) {
   const marker = normalizeCrashMarker(rawMarker);
-  const now = typeof nowMs === 'number' ? nowMs : Date.now();
-  marker.crashes = marker.crashes.filter((t) => now - t <= CRASH_WINDOW_MS);
+  const now = validNow(nowMs);
+  marker.crashes = marker.crashes.filter((t) => t <= now && now - t <= CRASH_WINDOW_MS);
   return marker;
 }
 
@@ -135,8 +187,18 @@ function pruneCrashMarker(rawMarker, nowMs) {
 // attempts — сколько автоперезагрузок уже было за окно; сверх лимита —
 // честный диалог, а не бесконечный цикл перезагрузок.
 function recoveryDecision(reason, attempts) {
-  const r = String(reason || '');
-  const n = typeof attempts === 'number' && attempts > 0 ? Math.floor(attempts) : 0;
+  // 2.2.9 (ПСТАБ): варианты регистра/разделителей от Electron и обёрток
+  // ('Crashed', 'cleanExit', 'abnormal_exit') — та же причина, а не
+  // неизвестная: раньше 'Crashed' уходил в диалог вместо перезагрузки.
+  const r = String(reason || '')
+    .trim()
+    .replace(/([a-z0-9])([A-Z])/g, '$1-$2')
+    .toLowerCase()
+    .replace(/[\s_]+/g, '-');
+  const n =
+    typeof attempts === 'number' && Number.isFinite(attempts) && attempts > 0
+      ? Math.floor(attempts)
+      : 0;
   if (r === 'clean-exit' || r === 'killed') return { action: 'ignore', delayMs: 0 };
   if (
     r === 'crashed' ||
@@ -194,6 +256,13 @@ function rolloutBucketPercent(installSeed) {
 // честно «все» (как electron-updater при NaN), а не тихий стоп обновлений.
 function isInRollout(installSeed, stagingPercentage) {
   if (stagingPercentage == null) return true;
+  // 2.2.9 (ПСТАБ): пустая строка — «процент не задан», а не 0%: Number('')
+  // равен 0 и молча останавливал обновления всем. Булевы/объекты — тоже
+  // не процент.
+  if (typeof stagingPercentage === 'string' && stagingPercentage.trim() === '') return true;
+  if (typeof stagingPercentage !== 'number' && typeof stagingPercentage !== 'string') {
+    return true;
+  }
   const pct = Number(stagingPercentage);
   if (!Number.isFinite(pct)) return true;
   if (pct >= 100) return true;
@@ -202,7 +271,12 @@ function isInRollout(installSeed, stagingPercentage) {
 }
 
 function parseStagingPercentage(ymlText) {
-  const m = String(ymlText || '').match(/^stagingPercentage:\s*(\d+(?:\.\d+)?)\s*$/m);
+  // 2.2.9 (ПСТАБ): стоп rollout обязан переживать YAML-комментарий и
+  // кавычки ('stagingPercentage: 0 # stop', '"0"'): раньше строка не
+  // матчилась, процент считался незаданным и обновление уходило всем.
+  const m = String(ymlText || '').match(
+    /^stagingPercentage:\s*['"]?(-?\d+(?:\.\d+)?)['"]?\s*(?:#.*)?$/m,
+  );
   if (!m) return null;
   const pct = Number(m[1]);
   return Number.isFinite(pct) && pct >= 0 && pct <= 100 ? pct : null;
@@ -225,6 +299,37 @@ const FLAG_DEFAULTS = {
 };
 const FLAG_NAME_RE = /^[a-zA-Z][a-zA-Z0-9_-]{0,63}$/;
 
+const FLAG_SCHEMA_VERSION = 1;
+
+// 2.2.9 (ПСТАБ): автор flags.json мог написать строковые формы
+// ('false', {enabled: 'false'}). Раньше такая запись молча отбрасывалась
+// и kill-switch НЕ убивал фичу (default true). Теперь строковые/числовые
+// формы понимаются, а всё непонятное — fail closed: фича выключена,
+// а не включена по умолчанию.
+function coerceFlagEnabled(v) {
+  if (typeof v === 'boolean') return v;
+  if (typeof v === 'number') return v === 1 ? true : v === 0 ? false : null;
+  if (typeof v === 'string') {
+    const t = v.trim().toLowerCase();
+    if (['true', 'yes', 'on', '1'].includes(t)) return true;
+    if (['false', 'no', 'off', '0'].includes(t)) return false;
+  }
+  return null;
+}
+
+// Rollout: null/undefined = «без процента». Всё остальное обязано быть
+// числом 0..100 (числовая строка допустима): битый rollout (101, 'abc')
+// раньше превращался в null и включал фичу ВСЕМ — теперь это kill.
+function coerceFlagRollout(v) {
+  if (v == null) return { ok: true, rollout: null };
+  if (typeof v !== 'number' && typeof v !== 'string') return { ok: false, rollout: null };
+  if (typeof v === 'string' && v.trim() === '') return { ok: false, rollout: null };
+  const r = Number(v);
+  return Number.isFinite(r) && r >= 0 && r <= 100
+    ? { ok: true, rollout: r }
+    : { ok: false, rollout: null };
+}
+
 function parseFeatureFlags(raw) {
   let obj = raw;
   if (typeof raw === 'string') {
@@ -235,6 +340,9 @@ function parseFeatureFlags(raw) {
     }
   }
   if (!obj || typeof obj !== 'object' || Array.isArray(obj)) return null;
+  // 2.2.9 (ПСТАБ): будущая/чужая схема флагов не применяется молча:
+  // её семантика неизвестна, честный фолбэк — кэш/defaults вызывающего.
+  if (obj.version != null && Number(obj.version) !== FLAG_SCHEMA_VERSION) return null;
   const src =
     obj.flags && typeof obj.flags === 'object' && !Array.isArray(obj.flags) ? obj.flags : null;
   if (!src) return null;
@@ -242,16 +350,18 @@ function parseFeatureFlags(raw) {
   for (const name of Object.keys(src)) {
     if (!FLAG_NAME_RE.test(name)) continue;
     const v = src[name];
-    if (typeof v === 'boolean') flags[name] = { enabled: v, rollout: null };
-    else if (v && typeof v === 'object' && typeof v.enabled === 'boolean') {
-      const r = v.rollout == null ? null : Number(v.rollout);
-      flags[name] = {
-        enabled: v.enabled,
-        rollout: r != null && Number.isFinite(r) && r >= 0 && r <= 100 ? r : null,
-      };
+    if (v && typeof v === 'object' && !Array.isArray(v)) {
+      const enabled = coerceFlagEnabled(v.enabled);
+      const rollout = coerceFlagRollout(v.rollout);
+      flags[name] =
+        enabled === true && rollout.ok
+          ? { enabled: true, rollout: rollout.rollout }
+          : { enabled: false, rollout: null };
+    } else {
+      flags[name] = { enabled: coerceFlagEnabled(v) === true, rollout: null };
     }
   }
-  return { version: typeof obj.version === 'number' ? obj.version : 1, flags };
+  return { version: FLAG_SCHEMA_VERSION, flags };
 }
 
 function evaluateFlag(parsed, name, installSeed, defaults) {
@@ -260,10 +370,13 @@ function evaluateFlag(parsed, name, installSeed, defaults) {
   if (!parsed?.flags || !Object.hasOwn(parsed.flags, name)) {
     return fallback;
   }
+  // Та же fail-closed логика и для ручной сборки parsed в обход парсера.
   const f = parsed.flags[name];
-  if (!f.enabled) return false; // kill-switch сильнее rollout и defaults
-  if (f.rollout == null) return true;
-  return isInRollout(installSeed, f.rollout);
+  if (!f || typeof f !== 'object' || coerceFlagEnabled(f.enabled) !== true) return false;
+  const rollout = coerceFlagRollout(f.rollout);
+  if (!rollout.ok) return false;
+  if (rollout.rollout == null) return true;
+  return isInRollout(installSeed, rollout.rollout);
 }
 
 // ---------- п.24: единый формат лога main+renderer ----------
@@ -279,14 +392,37 @@ function normalizeLogLevel(level) {
 }
 
 function sanitizeLogText(text, maxLen) {
-  const max = typeof maxLen === 'number' && maxLen > 0 ? maxLen : LOG_LINE_MAX;
+  const max =
+    typeof maxLen === 'number' && Number.isFinite(maxLen) && maxLen > 0
+      ? Math.floor(maxLen)
+      : LOG_LINE_MAX;
   const raw = String(text == null ? '' : text);
   let clean = '';
   for (const ch of raw) {
     const code = ch.codePointAt(0);
-    clean += code < 32 && code !== 10 && code !== 9 ? ' ' : code === 127 ? ' ' : ch;
+    // 2.2.9 (ПСТАБ): одна запись = одна строка по-настоящему: \n/\r/\t
+    // тоже пробел (раньше текст мог подделать следующую строку лога).
+    // Bidi-управление (U+202A–202E, U+2066–2069, метки направления)
+    // вырезается: оно переворачивает видимый текст лога/метаданных.
+    if (
+      code < 32 ||
+      (code >= 127 && code <= 159) ||
+      code === 0x061c ||
+      code === 0x200e ||
+      code === 0x200f ||
+      (code >= 0x202a && code <= 0x202e) ||
+      (code >= 0x2066 && code <= 0x2069)
+    ) {
+      clean += code < 32 || (code >= 127 && code <= 159) ? ' ' : '';
+    } else {
+      clean += ch;
+    }
   }
-  return clean.length > max ? clean.slice(0, max) + '…' : clean;
+  if (clean.length <= max) return clean;
+  let cut = max;
+  const lastCode = clean.charCodeAt(cut - 1);
+  if (lastCode >= 0xd800 && lastCode <= 0xdbff) cut -= 1; // не режем суррогатную пару
+  return clean.slice(0, cut) + '…';
 }
 
 function formatLogLine(level, scope, text, date) {
@@ -302,15 +438,45 @@ function formatLogLine(level, scope, text, date) {
 // отличает «нет checksum» (старый файл, legacy) от «checksum не сошлась»
 // (порча) — вызывающий решает: legacy принимать, порчу — из .bak.
 function stableStringify(value) {
-  if (value === null || typeof value !== 'object') return JSON.stringify(value);
-  if (Array.isArray(value)) return '[' + value.map(stableStringify).join(',') + ']';
-  const keys = Object.keys(value).sort();
-  const parts = [];
-  for (const k of keys) {
-    if (value[k] === undefined) continue;
-    parts.push(JSON.stringify(k) + ':' + stableStringify(value[k]));
-  }
-  return '{' + parts.join(',') + '}';
+  // 2.2.9 (ПСТАБ): не-JSON значения кодируются голыми токенами, которых
+  // JSON-значение дать не может: [undefined] != [], NaN != null,
+  // Infinity/-0/bigint различимы. Для обычных JSON-данных кодировка
+  // байт-в-байт прежняя — checksum существующих store не ломается.
+  const encode = (v, ancestors) => {
+    if (v === undefined) return 'undefined';
+    if (typeof v === 'number') {
+      if (Number.isNaN(v)) return 'NaN';
+      if (v === Infinity) return 'Infinity';
+      if (v === -Infinity) return '-Infinity';
+      if (Object.is(v, -0)) return '-0';
+      return JSON.stringify(v);
+    }
+    if (typeof v === 'bigint') return String(v) + 'n';
+    if (typeof v === 'function') return 'function';
+    if (typeof v === 'symbol') return 'symbol';
+    if (v === null || typeof v !== 'object') return JSON.stringify(v);
+    if (v instanceof Date) return 'Date(' + v.getTime() + ')';
+    if (ancestors.has(v)) return 'Circular';
+    ancestors.add(v);
+    try {
+      if (Array.isArray(v)) {
+        const parts = [];
+        for (let i = 0; i < v.length; i += 1) {
+          parts.push(i in v ? encode(v[i], ancestors) : 'hole');
+        }
+        return '[' + parts.join(',') + ']';
+      }
+      const keys = Object.keys(v).sort();
+      const parts = [];
+      for (const k of keys) {
+        parts.push(JSON.stringify(k) + ':' + encode(v[k], ancestors));
+      }
+      return '{' + parts.join(',') + '}';
+    } finally {
+      ancestors.delete(v);
+    }
+  };
+  return encode(value, new Set());
 }
 
 function checksumOf(value) {
@@ -332,9 +498,13 @@ function verifyChecksum(obj) {
   const copy = Object.assign({}, obj);
   const expected = copy._checksum;
   delete copy._checksum;
-  return checksumOf(copy) === expected
-    ? { ok: true, reason: null }
-    : { ok: false, reason: 'mismatch' };
+  let actual = null;
+  try {
+    actual = checksumOf(copy);
+  } catch {
+    actual = null; // циклический/битый объект — mismatch, а не падение
+  }
+  return actual === expected ? { ok: true, reason: null } : { ok: false, reason: 'mismatch' };
 }
 
 // ---------- п.31: краш-дампы ----------
@@ -344,23 +514,37 @@ const CRASH_DUMP_MAX_BYTES = 5 * 1024 * 1024;
 
 function crashUploadDecision(opts) {
   const o = opts || {};
-  if (!o.reportingEnabled) return { upload: false, reason: 'reporting-off' };
-  if (!o.flagEnabled) return { upload: false, reason: 'flag-off' };
-  if (!o.endpoint) return { upload: false, reason: 'no-endpoint' };
-  if (!(o.size > 0)) return { upload: false, reason: 'empty' };
+  // 2.2.9 (ПСТАБ): согласие — только строго true. Строка 'false'
+  // truthy и раньше разрешала загрузку краш-дампа без согласия.
+  if (o.reportingEnabled !== true) return { upload: false, reason: 'reporting-off' };
+  if (o.flagEnabled !== true) return { upload: false, reason: 'flag-off' };
+  if (typeof o.endpoint !== 'string' || !o.endpoint) {
+    return { upload: false, reason: 'no-endpoint' };
+  }
+  if (typeof o.size !== 'number' || !Number.isFinite(o.size) || o.size <= 0) {
+    return { upload: false, reason: 'empty' };
+  }
   if (o.size > CRASH_DUMP_MAX_BYTES) return { upload: false, reason: 'too-large' };
   return { upload: true, reason: null };
+}
+
+// Метаданные уходят на сервер: только короткий токен без путей, переводов
+// строк и bidi (версия вида '2.2.8\nC:\\Users\\name' не пройдёт).
+function crashMetaToken(v) {
+  const first = sanitizeLogText(v == null ? '' : v, 64).split(/[\s\\/]+/)[0] || '';
+  return first.replace(/[^A-Za-z0-9._+-]/g, '').slice(0, 32);
 }
 
 function crashReportMeta(opts) {
   const o = opts || {};
   return {
     kind: 'crash-dump',
-    version: String(o.version || ''),
-    platform: String(o.platform || ''),
-    arch: String(o.arch || ''),
+    version: crashMetaToken(o.version),
+    platform: crashMetaToken(o.platform),
+    arch: crashMetaToken(o.arch),
     reason: sanitizeLogText(o.reason || '', 64),
-    size: typeof o.size === 'number' ? o.size : 0,
+    size:
+      typeof o.size === 'number' && Number.isFinite(o.size) && o.size > 0 ? Math.floor(o.size) : 0,
   };
 }
 
@@ -369,11 +553,23 @@ function crashReportMeta(opts) {
 // при дробном масштабе), кламп в workArea с запасом на квантование
 // физических пикселей при scaleFactor>1.
 function dipWindowSize(contentW, contentH, scale, workArea) {
-  const sc = typeof scale === 'number' && scale > 0 ? scale : 1;
-  let w = Math.max(160, Math.ceil((contentW || 0) * sc));
-  let h = Math.max(28, Math.ceil((contentH || 0) * sc));
-  if (workArea && workArea.width > 16) w = Math.min(w, workArea.width - 8);
-  if (workArea && workArea.height > 16) h = Math.min(h, workArea.height - 8);
+  // 2.2.9 (ПСТАБ): Infinity/NaN в масштабе или контенте не должны давать
+  // бесконечное окно; крошечная workArea не должна сжимать окно ниже
+  // пригодного минимума (раньше 20px workArea давала окно 12px).
+  const sc =
+    typeof scale === 'number' && Number.isFinite(scale) && scale > 0 ? Math.min(scale, 4) : 1;
+  const cw =
+    typeof contentW === 'number' && Number.isFinite(contentW) && contentW > 0 ? contentW : 0;
+  const ch =
+    typeof contentH === 'number' && Number.isFinite(contentH) && contentH > 0 ? contentH : 0;
+  let w = Math.max(160, Math.ceil(cw * sc));
+  let h = Math.max(28, Math.ceil(ch * sc));
+  if (workArea && Number.isFinite(workArea.width) && workArea.width > 0) {
+    w = Math.min(w, Math.max(100, Math.floor(workArea.width) - 8));
+  }
+  if (workArea && Number.isFinite(workArea.height) && workArea.height > 0) {
+    h = Math.min(h, Math.max(28, Math.floor(workArea.height) - 8));
+  }
   return { width: w, height: h };
 }
 
@@ -388,6 +584,7 @@ module.exports = {
   recoveryDecision,
   BOOT_STABLE_MS,
   BOOT_LOOP_THRESHOLD,
+  SAFE_MODE_RETRY_STABLE_BOOTS,
   bootDecision,
   markStableBoot,
   markCleanExit,

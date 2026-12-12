@@ -24,10 +24,17 @@ const Z_95 = 1.959963984540054;
 // внутри ±5 п.п.; интервал шире и накрывает 0 — «мало данных для вывода».
 const STABLE_MARGIN_PP = 5;
 
-function num(v) {
-  // Пакет 5б: накопительный счётчик не бывает отрицательным/NaN.
+// Средний урон за бой выше этого — не бой, а битый счётчик (лишний
+// ноль в damageDealt): такой урон честно «неизвестен», а не +2,2 млн.
+const MAX_AVG_DAMAGE = 20000;
+
+function counter(v) {
+  // Накопительный счётчик: целое >= 0 или null («неизвестно»).
+  // Отсутствующее/битое поле — НЕ ноль: ноль побед в свежих снимках
+  // рисовал ложный «спад формы -45%» (2.2.9 ПТРЕНД).
+  if (v == null || v === '' || typeof v === 'boolean') return null;
   const n = Number(v);
-  return Number.isFinite(n) && n > 0 ? n : 0;
+  return Number.isFinite(n) && n >= 0 ? Math.floor(n) : null;
 }
 
 // Календарная дата 'YYYY-MM-DD' или ''. Снимки датируются игровым днём
@@ -80,66 +87,147 @@ function gameDayKey(nowMs) {
   );
 }
 
-// Снэпшоты -> дельты: {fromDate, date, gapDays, battles, wins, damage}.
-// Одна дата — один снимок (последний); счётчики монотонны: снимок с
-// откатом боёв (устаревший/чужая правка) не становится базой и не даёт
-// посчитать одни бои дважды, победы клампятся боями (пакет 5б).
-function snapshotDeltas(snapshots) {
+// Один снимок -> нормализованные счётчики или null (нет боёв — нет
+// снимка). Победы > боёв и средний урон-выброс — битое поле: оно
+// становится «неизвестно» (null), а не клампится в базу, иначе один
+// битый снимок отравлял все следующие дельты (2.2.9 ПТРЕНД).
+function cleanSnapshot(s, date) {
+  const battles = counter(s.regularBattles);
+  if (battles == null) return null;
+  let wins = counter(s.wins);
+  if (wins != null && wins > battles) wins = null;
+  let damage = counter(s.damageDealt);
+  if (damage != null && (battles === 0 ? damage > 0 : damage / battles > MAX_AVG_DAMAGE)) {
+    damage = null;
+  }
+  return { date: date, battles: battles, wins: wins, damage: damage };
+}
+
+// Снэпшоты -> внутренние дельты: {fromDate, date, gapDays, battles,
+// wins, damage, rollbackGap}, где wins/damage могут быть null
+// («неизвестно»: поле отсутствовало, было битым или счётчик
+// сбросился). Сброс/откат одного счётчика не отравляет следующие
+// дельты: базой становится текущее значение, неизвестна только
+// дельта самого сброса. Одна дата — снимок с максимальными боями
+// (устаревший дубль не затирает свежий). Снимок с откатом боёв не
+// становится базой, но помечает следующую дельту rollbackGap: бои
+// между соседями не теряются из-за дырки в один день.
+function snapshotDeltasInternal(snapshots) {
   const byDate = {};
   (snapshots || []).forEach(function (s) {
     if (!s) return;
     const date = dayKey(s.date);
     if (!date) return;
-    byDate[date] = s;
+    const cur = cleanSnapshot(s, date);
+    if (!cur) return;
+    const old = byDate[date];
+    if (
+      !old ||
+      cur.battles > old.battles ||
+      (cur.battles === old.battles &&
+        ((cur.wins == null ? -1 : cur.wins) > (old.wins == null ? -1 : old.wins) ||
+          (cur.wins === old.wins &&
+            (cur.damage == null ? -1 : cur.damage) > (old.damage == null ? -1 : old.damage))))
+    ) {
+      byDate[date] = cur;
+    }
   });
   const dates = Object.keys(byDate).sort();
   const out = [];
   let prev = null;
+  let pendingRollback = false;
   dates.forEach(function (date) {
-    const s = byDate[date];
-    const battles = num(s.regularBattles);
-    if (prev && battles < prev.battles) return; // откат счётчика — не база
-    const cur = {
-      date: date,
-      battles: battles,
-      wins: Math.min(num(s.wins), battles),
-      damage: num(s.damageDealt),
-    };
-    if (prev) {
-      if (prev.wins > cur.wins) cur.wins = prev.wins;
-      if (prev.damage > cur.damage) cur.damage = prev.damage;
-      const b = cur.battles - prev.battles;
-      if (b > 0) {
-        out.push({
-          fromDate: prev.date,
-          date: date,
-          gapDays: dayDiff(prev.date, date),
-          battles: b,
-          wins: Math.min(Math.max(0, cur.wins - prev.wins), b),
-          damage: Math.max(0, cur.damage - prev.damage),
-        });
-      }
+    const cur = byDate[date];
+    if (prev && cur.battles < prev.battles) {
+      pendingRollback = true; // откат счётчика — не база
+      return;
     }
+    if (prev && cur.battles === prev.battles) {
+      // День без боёв: дата базы сдвигается (разрыва нет), счётчики —
+      // максимум известного (коррекция того же дня не теряется).
+      prev = {
+        date: date,
+        battles: cur.battles,
+        wins:
+          prev.wins == null
+            ? cur.wins
+            : cur.wins == null
+              ? prev.wins
+              : Math.max(prev.wins, cur.wins),
+        damage:
+          prev.damage == null
+            ? cur.damage
+            : cur.damage == null
+              ? prev.damage
+              : Math.max(prev.damage, cur.damage),
+      };
+      return;
+    }
+    if (prev) {
+      const b = cur.battles - prev.battles;
+      let wins = null;
+      if (prev.wins != null && cur.wins != null && cur.wins >= prev.wins) {
+        wins = Math.min(cur.wins - prev.wins, b);
+      }
+      let damage = null;
+      if (prev.damage != null && cur.damage != null && cur.damage >= prev.damage) {
+        const d = cur.damage - prev.damage;
+        if (d / b <= MAX_AVG_DAMAGE) damage = d;
+      }
+      out.push({
+        fromDate: prev.date,
+        date: date,
+        gapDays: dayDiff(prev.date, date),
+        battles: b,
+        wins: wins,
+        damage: damage,
+        rollbackGap: pendingRollback,
+      });
+    }
+    pendingRollback = false;
     prev = cur;
   });
   return out;
+}
+
+// Публичная форма дельт: wins/damage числами (неизвестное — 0) плюс
+// флаги winsKnown/damageKnown, чтобы потребитель не принял
+// «неизвестно» за честный ноль. computeTrend ходит во внутреннюю.
+function snapshotDeltas(snapshots) {
+  return snapshotDeltasInternal(snapshots).map(function (d) {
+    return {
+      fromDate: d.fromDate,
+      date: d.date,
+      gapDays: d.gapDays,
+      battles: d.battles,
+      wins: d.wins == null ? 0 : d.wins,
+      damage: d.damage == null ? 0 : d.damage,
+      winsKnown: d.wins != null,
+      damageKnown: d.damage != null,
+      rollbackGap: d.rollbackGap,
+    };
+  });
 }
 
 function aggregate(days) {
   let b = 0;
   let w = 0;
   let dmg = 0;
+  let dmgComplete = days.length > 0;
   days.forEach(function (d) {
     b += d.battles;
-    w += d.wins;
-    dmg += d.damage;
+    w += d.wins || 0;
+    if (d.damage == null) dmgComplete = false;
+    else dmg += d.damage;
   });
   return {
     battles: b,
     wins: w,
-    damage: dmg,
+    damage: dmgComplete ? dmg : null,
     winrate: b ? (100 * w) / b : null,
-    avgDamage: b ? Math.round(dmg / b) : null,
+    // Средний урон — только когда урон известен за все бои половины:
+    // неизвестный урон не ноль и не тянет среднее к нулю.
+    avgDamage: b && dmgComplete ? Math.round(dmg / b) : null,
   };
 }
 
@@ -163,7 +251,13 @@ function newcombeWilsonPp(firstWins, firstBattles, secondWins, secondBattles) {
   const diff = b.p - a.p;
   const low = diff - Math.sqrt((b.p - b.low) ** 2 + (a.high - a.p) ** 2);
   const high = diff + Math.sqrt((b.high - b.p) ** 2 + (a.p - a.low) ** 2);
-  return { lowPp: +(100 * low).toFixed(1), highPp: +(100 * high).toFixed(1) };
+  // Классификация — по неокруглённым границам: округление до 0,1
+  // съедало значимый интервал с low=+0,04 в «не значимо» (2.2.9).
+  const round4 = function (x) {
+    const r = Math.round(x * 10000) / 10000;
+    return r === 0 ? 0 : r;
+  };
+  return { lowPp: round4(100 * low), highPp: round4(100 * high) };
 }
 
 // Единая классификация для trend и санитизации self-check: стрелка и
@@ -210,8 +304,13 @@ function finish(first, second, source, days, minBattles) {
       'учтено ' + total + ' боёв, форму сравнить не с чем',
     );
   }
-  const wrDelta = +(second.winrate - first.winrate).toFixed(1);
-  const dmgDelta = (second.avgDamage || 0) - (first.avgDamage || 0);
+  let wrDelta = +(second.winrate - first.winrate).toFixed(1);
+  if (wrDelta === 0) wrDelta = 0; // не -0
+  // Урон неизвестен хоть в одной половине — дельта null, а не
+  // разница с нулём; выброс за разумный предел тоже null.
+  let dmgDelta =
+    first.avgDamage == null || second.avgDamage == null ? null : second.avgDamage - first.avgDamage;
+  if (dmgDelta != null && Math.abs(dmgDelta) > 10000) dmgDelta = null;
   const ci = newcombeWilsonPp(first.wins, first.battles, second.wins, second.battles);
   const cls = classifyDelta(wrDelta, ci);
   return {
@@ -233,7 +332,14 @@ function finish(first, second, source, days, minBattles) {
     avgDamageDelta: dmgDelta,
     arrow: cls.arrow,
     label: cls.label,
-    text: cls.arrow + ' ' + (wrDelta >= 0 ? '+' : '') + wrDelta + '% — ' + cls.label,
+    // Русская десятичная запятая: «+1,2%», не «+1.2%».
+    text:
+      cls.arrow +
+      ' ' +
+      (wrDelta >= 0 ? '+' : '-') +
+      String(Math.abs(wrDelta)).replace('.', ',') +
+      '% — ' +
+      cls.label,
   };
 }
 
@@ -254,17 +360,28 @@ function computeTrend(input) {
 
   const first = [];
   const second = [];
+  const used = [];
   let counted = 0;
   let skippedGapBattles = 0;
-  snapshotDeltas(input.snapshots).forEach(function (d) {
+  let skippedUnknownWins = 0;
+  snapshotDeltasInternal(input.snapshots).forEach(function (d) {
     if (d.date < windowStart || d.date > today) return; // вне окна, включая 8-ю дату и будущее
-    if (d.fromDate < baseCutoff || d.gapDays > 1) {
+    if (d.fromDate < baseCutoff || (d.gapDays > 1 && !(d.rollbackGap && d.gapDays <= 2))) {
       // Разрыв >36 ч (несоседние даты) или база старше окна: когда именно
       // сыграны эти бои, неизвестно — неделе и половине не приписываем.
+      // Исключение: дырка в один день из-за отката снимка — бои между
+      // соседними честными снимками внутри окна не теряются.
       skippedGapBattles += d.battles;
       return;
     }
+    if (d.wins == null) {
+      // Победы за эти бои неизвестны (битый/отсутствующий счётчик):
+      // в тренд винрейта не входят, а не считаются нулём побед.
+      skippedUnknownWins += d.battles;
+      return;
+    }
     counted += d.battles;
+    used.push(d);
     if (d.date < midDate) first.push(d);
     else second.push(d);
   });
@@ -273,6 +390,32 @@ function computeTrend(input) {
   const a2 = aggregate(second);
   if (counted >= minBattles && a1.battles > 0 && a2.battles > 0) {
     return finish(a1, a2, 'snapshots', days, minBattles);
+  }
+  if (
+    counted >= minBattles &&
+    used.length >= 2 &&
+    used.some(function (d) {
+      return d.rollbackGap;
+    })
+  ) {
+    // Откат снимка сдвинул все восстановленные бои в одну половину
+    // окна: сравниваем хронологические половины самих боёв (как
+    // сессионный путь), а не теряем их в «недостаточно данных».
+    let split = 1;
+    let cum = used[0].battles;
+    for (let i = 1; i < used.length - 1; i++) {
+      if (Math.abs(cum + used[i].battles - counted / 2) < Math.abs(cum - counted / 2)) {
+        cum += used[i].battles;
+        split = i + 1;
+      } else break;
+    }
+    return finish(
+      aggregate(used.slice(0, split)),
+      aggregate(used.slice(split)),
+      'snapshots',
+      days,
+      minBattles,
+    );
   }
 
   // Запасной путь: бои сегодняшней сессии пополам. Это не «форма за
@@ -283,7 +426,13 @@ function computeTrend(input) {
   if (sb.length >= minBattles) {
     const half = Math.floor(sb.length / 2);
     const toDelta = function (b) {
-      return { battles: 1, wins: b.win ? 1 : 0, damage: num(b.damage) };
+      const dmg = counter(b.damage);
+      return {
+        battles: 1,
+        wins: b.win ? 1 : 0,
+        // Неизвестный/выбросный урон боя — null, не ноль.
+        damage: dmg != null && dmg <= MAX_AVG_DAMAGE ? dmg : null,
+      };
     };
     return finish(
       aggregate(sb.slice(0, half).map(toDelta)),
@@ -295,7 +444,7 @@ function computeTrend(input) {
   }
 
   const reason =
-    counted > 0 && (a1.battles === 0 || a2.battles === 0) && counted >= minBattles
+    (counted > 0 && (a1.battles === 0 || a2.battles === 0) && counted >= minBattles
       ? 'бои за ' + days + ' дней только в одной половине окна (' + counted + ' боёв)'
       : 'за ' +
         days +
@@ -304,7 +453,10 @@ function computeTrend(input) {
         ' боёв' +
         (skippedGapBattles > 0
           ? ', ещё ' + skippedGapBattles + ' боёв через пропуск снимков не приписаны неделе'
-          : '');
+          : '') +
+        (skippedUnknownWins > 0
+          ? ', ещё ' + skippedUnknownWins + ' боёв без данных о победах не учтены'
+          : '')) + (sb.length > 0 ? ', в сессии учтено ' + sb.length + ' боёв' : '');
   return insufficient('snapshots', counted, minBattles, days, reason);
 }
 
