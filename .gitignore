@@ -11,6 +11,7 @@ latest.yml.tmp
 
 # App runtime / test artefacts
 .shots/
+test-results/
 *.log
 
 # Secrets and local-only tooling — NEVER commit

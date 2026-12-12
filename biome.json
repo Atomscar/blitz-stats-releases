@@ -7,6 +7,7 @@
       "**/*.json",
       "!**/node_modules",
       "!snapshots",
+      "!test-results",
       "!package-lock.json",
       "!revoked.json",
       "!tools/snapshot.js",

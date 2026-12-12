@@ -1,16 +1,16 @@
 {
-  "comment": "С4 (2.2.9) ratchet: модули больше 600 строк зафиксированы и расти не могут; новый корневой модуль — не больше limitNewModuleLines. Baseline осознанно переснят 12 Dec 2026 после этапа 1 2.2.9 (валидация дефектных пакетов увеличила integrity/self-check/replay-parser/advice-quality/popup-card/stability); дальше только вниз, распил — отдельными пакетами.",
+  "comment": "С4 (2.2.9) ratchet: модули больше 600 строк зафиксированы и расти не могут; новый корневой модуль — не больше limitNewModuleLines. Baseline осознанно переснят 12 Dec 2026 после этапа 1 2.2.9 (валидация дефектных пакетов увеличила integrity/self-check/replay-parser/advice-quality/popup-card/stability); дальше только вниз, распил — отдельными пакетами. 12 Dec 2026 перетег 2.2.9: Biome format канонически развернул self-check.js 1569->1575 (только форматирование, без кода); одновременно baseline снижен replay-parser 831->825 и stability 611->608 по факту.",
   "grandfathered": {
     "advice-quality.js": 828,
     "diagnostics.js": 1496,
     "integrity.js": 2050,
     "main.js": 16142,
     "popup-card.js": 667,
-    "replay-parser.js": 831,
+    "replay-parser.js": 825,
     "section-a3.js": 610,
     "section-a4.js": 980,
-    "self-check.js": 1569,
-    "stability.js": 611
+    "self-check.js": 1575,
+    "stability.js": 608
   },
   "limitNewModuleLines": 600
 }

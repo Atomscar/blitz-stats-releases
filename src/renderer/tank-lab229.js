@@ -34,7 +34,10 @@
     { key: 'engine', label: 'Форсированный двигатель', effects: { speed: 5 } },
     { key: 'provision', label: 'Провизия (паёк)', effects: { viewRange: 3, reload: -3 } },
   ];
-  function num(v) { const n = Number(v); return Number.isFinite(n) ? n : null; }
+  function num(v) {
+    const n = Number(v);
+    return Number.isFinite(n) ? n : null;
+  }
   function specRow(specs, tankId) {
     const tanks = specs && (specs.tanks || specs);
     if (!tanks) return null;
@@ -49,19 +52,38 @@
       const base = num(spec[f.idx]);
       const pct = num(m[f.key]) || 0;
       const value = base == null ? null : base * (1 + pct / 100);
-      return { key: f.key, label: f.label, unit: f.unit, base, value: value == null ? null : Math.round(value * 100) / 100, delta: base == null || value == null ? null : Math.round((value - base) * 100) / 100, deltaPct: pct };
+      return {
+        key: f.key,
+        label: f.label,
+        unit: f.unit,
+        base,
+        value: value == null ? null : Math.round(value * 100) / 100,
+        delta: base == null || value == null ? null : Math.round((value - base) * 100) / 100,
+        deltaPct: pct,
+      };
     });
     // ДПМ пересчитываем из урона и перезарядки сборки, если оба известны
     // и орудие обычное (у барабана/дозарядки формула другая — не врём).
     const dmg = rows.find((r) => r.key === 'damage');
     const rel = rows.find((r) => r.key === 'reload');
     const dpm = rows.find((r) => r.key === 'dpm');
-    if (dpm && dmg && rel && dmg.value && rel.value && (spec[9] === 0 || spec[9] == null) && (m.reload || m.damage)) {
+    if (
+      dpm &&
+      dmg &&
+      rel &&
+      dmg.value &&
+      rel.value &&
+      (spec[9] === 0 || spec[9] == null) &&
+      (m.reload || m.damage)
+    ) {
       dpm.value = Math.round((dmg.value * 60) / rel.value);
       dpm.delta = dpm.base == null ? null : dpm.value - dpm.base;
       dpm.deltaPct = dpm.base ? Math.round(((dpm.value - dpm.base) / dpm.base) * 1000) / 10 : 0;
     }
-    return { rows, note: 'Базовые ТТХ из файлов игры; проценты модификаторов — редактируемая оценка, точные значения оборудования игра в API не отдаёт.' };
+    return {
+      rows,
+      note: 'Базовые ТТХ из файлов игры; проценты модификаторов — редактируемая оценка, точные значения оборудования игра в API не отдаёт.',
+    };
   }
   function modsFromPresets(keys, overrides) {
     const out = {};
@@ -75,25 +97,50 @@
     return out;
   }
   function effectiveArmor(nominalMm, angleDeg) {
-    const n = num(nominalMm); const a = num(angleDeg);
+    const n = num(nominalMm);
+    const a = num(angleDeg);
     if (n == null || n < 0 || a == null) return null;
     const clamped = Math.min(89, Math.max(0, Math.abs(a)));
     return Math.round((n / Math.cos((clamped * Math.PI) / 180)) * 10) / 10;
   }
   // Модель: пробитие снаряда равномерно в [pen*0.75, pen*1.25].
   function penChance(penMm, effArmorMm, angleDeg) {
-    const pen = num(penMm); const armor = num(effArmorMm); const angle = num(angleDeg);
+    const pen = num(penMm);
+    const armor = num(effArmorMm);
+    const angle = num(angleDeg);
     if (pen == null || pen <= 0 || armor == null || armor < 0) return null;
-    if (angle != null && Math.abs(angle) >= 70) return { chancePct: 0, ricochet: true, note: 'Угол >= 70°: по модели — рикошет (оценка, у снарядов и брони есть исключения).' };
-    const lo = pen * 0.75; const hi = pen * 1.25;
+    if (angle != null && Math.abs(angle) >= 70)
+      return {
+        chancePct: 0,
+        ricochet: true,
+        note: 'Угол >= 70°: по модели — рикошет (оценка, у снарядов и брони есть исключения).',
+      };
+    const lo = pen * 0.75;
+    const hi = pen * 1.25;
     const chance = armor <= lo ? 1 : armor >= hi ? 0 : (hi - armor) / (hi - lo);
-    return { chancePct: Math.round(chance * 1000) / 10, ricochet: false, note: 'Модель равномерного разброса пробития ±25% и приведённой брони nominal/cos(угол) — оценка, не официальный расчёт игры.' };
+    return {
+      chancePct: Math.round(chance * 1000) / 10,
+      ricochet: false,
+      note: 'Модель равномерного разброса пробития ±25% и приведённой брони nominal/cos(угол) — оценка, не официальный расчёт игры.',
+    };
   }
   function armorScheme(profile, angleDeg) {
     // profile: {armorHull:{front,side,rear}, armorTurret:{...}}
     if (!profile) return null;
-    const part = (p) => p ? { front: effectiveArmor(p.front, angleDeg), side: effectiveArmor(p.side, angleDeg), rear: effectiveArmor(p.rear, angleDeg), nominal: p } : null;
-    return { hull: part(profile.armorHull), turret: part(profile.armorTurret), angleDeg: num(angleDeg) || 0 };
+    const part = (p) =>
+      p
+        ? {
+            front: effectiveArmor(p.front, angleDeg),
+            side: effectiveArmor(p.side, angleDeg),
+            rear: effectiveArmor(p.rear, angleDeg),
+            nominal: p,
+          }
+        : null;
+    return {
+      hull: part(profile.armorHull),
+      turret: part(profile.armorTurret),
+      angleDeg: num(angleDeg) || 0,
+    };
   }
   // Ранги ТТХ среди танков того же уровня: ранг и перцентиль (лучше X%).
   function specRanks(specs, tankId) {
@@ -105,18 +152,46 @@
     const rows = FIELDS.map((f) => {
       const mine = num(me[f.idx]);
       const vals = peers.map((r) => num(r[f.idx])).filter((v) => v != null);
-      if (mine == null || !vals.length) return { key: f.key, label: f.label, unit: f.unit, value: mine, rank: null, total: vals.length, percentile: null };
+      if (mine == null || !vals.length)
+        return {
+          key: f.key,
+          label: f.label,
+          unit: f.unit,
+          value: mine,
+          rank: null,
+          total: vals.length,
+          percentile: null,
+        };
       const better = vals.filter((v) => (f.better === 'low' ? v < mine : v > mine)).length;
       const worse = vals.filter((v) => (f.better === 'low' ? v > mine : v < mine)).length;
-      return { key: f.key, label: f.label, unit: f.unit, value: mine, rank: better + 1, total: vals.length, percentile: Math.round((worse / vals.length) * 100) };
+      return {
+        key: f.key,
+        label: f.label,
+        unit: f.unit,
+        value: mine,
+        rank: better + 1,
+        total: vals.length,
+        percentile: Math.round((worse / vals.length) * 100),
+      };
     });
-    return { tier, peers: peers.length, rows, note: 'Ранг среди танков того же уровня по базовым ТТХ из файлов игры (без оборудования).' };
+    return {
+      tier,
+      peers: peers.length,
+      rows,
+      note: 'Ранг среди танков того же уровня по базовым ТТХ из файлов игры (без оборудования).',
+    };
   }
   // Сравнение до 8 танков по базовым ТТХ; best — индексы лучших (ничья = несколько).
   function compareMany(specs, ids, names) {
     const list = (Array.isArray(ids) ? ids : []).slice(0, 8);
-    const tanks = list.map((id) => ({ id, name: (names && (names[String(id)] || names[Number(id)])) || ('Танк ' + id), spec: specRow(specs, id) }));
-    const rows = FIELDS.concat([{ key: 'tier', label: 'Уровень', idx: 10, unit: '', better: null }]).map((f) => {
+    const tanks = list.map((id) => ({
+      id,
+      name: (names && (names[String(id)] || names[Number(id)])) || 'Танк ' + id,
+      spec: specRow(specs, id),
+    }));
+    const rows = FIELDS.concat([
+      { key: 'tier', label: 'Уровень', idx: 10, unit: '', better: null },
+    ]).map((f) => {
       const values = tanks.map((t) => (t.spec ? num(t.spec[f.idx]) : null));
       let best = [];
       if (f.better) {
@@ -128,13 +203,19 @@
       }
       return { key: f.key, label: f.label, unit: f.unit, values, best };
     });
-    return { tanks: tanks.map((t) => ({ id: t.id, name: t.name, hasSpecs: !!t.spec })), rows, note: 'Базовые ТТХ из файлов игры, без экипажа и оборудования. Нет данных — «—», не ноль.' };
+    return {
+      tanks: tanks.map((t) => ({ id: t.id, name: t.name, hasSpecs: !!t.spec })),
+      rows,
+      note: 'Базовые ТТХ из файлов игры, без экипажа и оборудования. Нет данных — «—», не ноль.',
+    };
   }
   // Контейнеры/розыгрыши: шанс вводит пользователь (официальный не выдумываем).
   function containerCalc(input) {
     const i = input || {};
-    const price = num(i.price); const count = Math.floor(num(i.count) || 0);
-    const chancePct = num(i.chancePct); const guaranteedEvery = Math.floor(num(i.guaranteedEvery) || 0);
+    const price = num(i.price);
+    const count = Math.floor(num(i.count) || 0);
+    const chancePct = num(i.chancePct);
+    const guaranteedEvery = Math.floor(num(i.guaranteedEvery) || 0);
     if (count <= 0 || chancePct == null || chancePct < 0 || chancePct > 100) return null;
     const p = chancePct / 100;
     const expected = count * p;
@@ -142,23 +223,45 @@
     const guaranteed = guaranteedEvery > 0 ? Math.floor(count / guaranteedEvery) : 0;
     const totalCost = price != null && price >= 0 ? price * count : null;
     return {
-      count, chancePct, expected: Math.round(expected * 1000) / 1000,
+      count,
+      chancePct,
+      expected: Math.round(expected * 1000) / 1000,
       probAtLeastOnePct: Math.round(probAtLeastOne * 1000) / 10,
-      guaranteed, totalCost,
-      costPerExpected: totalCost != null && expected > 0 ? Math.round((totalCost / expected) * 100) / 100 : null,
+      guaranteed,
+      totalCost,
+      costPerExpected:
+        totalCost != null && expected > 0 ? Math.round((totalCost / expected) * 100) / 100 : null,
       note: 'Математика по введённому шансу: ожидание = N×p, шанс хотя бы одного = 1−(1−p)^N (без учёта гарантии). Официальный шанс конкретного контейнера игра здесь не подтверждает — сверяйтесь с описанием в игре.',
     };
   }
   function subscriptionCalc(input) {
     const i = input || {};
-    const price = num(i.price); const days = Math.floor(num(i.days) || 0);
+    const price = num(i.price);
+    const days = Math.floor(num(i.days) || 0);
     const battlesPerDay = num(i.battlesPerDay);
     if (price == null || price < 0 || days <= 0) return null;
     return {
-      price, days, perDay: Math.round((price / days) * 100) / 100,
-      perBattle: battlesPerDay && battlesPerDay > 0 ? Math.round((price / (days * battlesPerDay)) * 100) / 100 : null,
+      price,
+      days,
+      perDay: Math.round((price / days) * 100) / 100,
+      perBattle:
+        battlesPerDay && battlesPerDay > 0
+          ? Math.round((price / (days * battlesPerDay)) * 100) / 100
+          : null,
       note: 'Цена за день/бой по вашим цифрам; выгода премиума зависит от ваших боёв и не гарантируется.',
     };
   }
-  return { FIELDS, MODIFIERS, applyBuild, modsFromPresets, effectiveArmor, penChance, armorScheme, specRanks, compareMany, containerCalc, subscriptionCalc };
+  return {
+    FIELDS,
+    MODIFIERS,
+    applyBuild,
+    modsFromPresets,
+    effectiveArmor,
+    penChance,
+    armorScheme,
+    specRanks,
+    compareMany,
+    containerCalc,
+    subscriptionCalc,
+  };
 });
