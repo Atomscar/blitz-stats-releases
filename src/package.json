@@ -96,6 +96,7 @@
       "renderer/pt228.js",
       "renderer/tank-filter229.js",
       "renderer/tank-lab229.js",
+      "renderer/coach229.js",
       "renderer/replay-analytics229.js",
       "renderer/pe228.js",
       "renderer/pek228.js",

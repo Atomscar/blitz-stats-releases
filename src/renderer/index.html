@@ -1109,7 +1109,7 @@ body[data-scheme="light"] .tabnav .btn.on,body[data-scheme="light"] .toggle butt
 <script src="premium-look.js"></script> <!-- ПВ п.1: без defer — иначе первый рендер виджета до загрузки давал пустые кнопки шапки, а stripSig их не перерисовывал -->
 <script src="charts228.js" defer></script>
 <script src="pt228.js" defer></script>
-<script src="tank-filter229.js" defer></script><script src="tank-lab229.js" defer></script><script src="replay-analytics229.js" defer></script> <!-- 2.2.9 ПФТ: фильтр танков/знаки/gun-marks --> <!-- ПТ: таблица техники — колонки/пилюли/честные тоталы -->
+<script src="tank-filter229.js" defer></script><script src="tank-lab229.js" defer></script><script src="coach229.js" defer></script><script src="replay-analytics229.js" defer></script> <!-- 2.2.9 ПФТ: фильтр танков/знаки/gun-marks --> <!-- ПТ: таблица техники — колонки/пилюли/честные тоталы -->
 <script src="pe228.js" defer></script> <!-- ПЭ: покрытие ТТХ Tankopedia -->
 <script src="pek228.js" defer></script> <!-- ПЭК: экономика аккаунта -->
 <script src="pd228.js" defer></script> <!-- ПД: подтверждения разрушительных действий + сброс виджета -->
@@ -1839,6 +1839,21 @@ function tankLabHtml(){
   <div style="margin-top:12px"><div class="lab">Сравнение до 8 танков (Ctrl+клик)</div><select id="inLabCmp" multiple size="6" style="width:100%;margin-top:6px">${tankDirectoryOpts('')||''}</select><button class="btn small primary" id="btnLabCmp" style="margin-top:6px">Сравнить выбранные</button><div id="labCmpBox" style="margin-top:8px;overflow-x:auto">${labCmpBox}</div></div>
   <div style="margin-top:12px"><div class="lab">Калькулятор контейнеров (шанс — из описания в игре)</div><div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:6px;align-items:center"><span class="hint">цена</span><input id="inContPrice" type="number" value="${labCont.price}" style="width:90px;margin:0"><span class="hint">штук</span><input id="inContCount" type="number" value="${labCont.count}" style="width:80px;margin:0"><span class="hint">шанс %</span><input id="inContChance" type="number" value="${labCont.chance}" style="width:80px;margin:0"><span class="hint">гарантия каждые</span><input id="inContGuar" type="number" value="${labCont.guaranteed}" style="width:80px;margin:0"><button class="btn small" id="btnContCalc">Посчитать</button></div><div id="labContBox" class="hint" style="margin-top:6px">${labContBox}</div></div></div>`;
 }
+
+function coach229Html(){
+  const C=window.Coach229; if(!C) return '';
+  const feed=(S.replay&&S.replay.feed)||[];
+  const results=feed.slice().reverse().map(r=>({win:r.result==='win',damage:r.damage,tank:r.tankName}));
+  const ses=(S.sessionBattles||[]).map(r=>({win:!!(r.win??r.victory),damage:r.damage,tank:r.tankName||r.tank}));
+  const ev=C.sessionEvents(ses.length?ses:results,S.career||{});
+  const fit=C.fitPlatt(C.walkForwardPairs(results.length?results:ses));
+  const cur=ev.winrate==null?0.5:Math.max(0.05,Math.min(0.95,ev.winrate/100));
+  const forecast=fit.ok?`<div class="p1-kv"><span>Прогноз следующего боя (оценка)</span><b>${fit.predictPct(cur)}%</b></div><div class="p1-mut">Platt по ${fit.n} своим боям · Brier ${String(fit.brier).replace('.',',')} против базового ${String(fit.brierBase).replace('.',',')}. ${escHtml(fit.note)}</div>`:`<div class="hint">${escHtml(fit.reason)}</div>`;
+  const events=ev.events.length?ev.events.slice(0,4).map(e=>`<div class="p1-mut">• ${escHtml(e.text)}</div>`).join(''):`<div class="hint">${escHtml(ev.note||'Событий сессии пока нет — тренер молчит, а не спамит.')}</div>`;
+  const palettes=Object.entries(C.PALETTES).map(([k,p])=>{const v=C.validatePalette(p);return `<span class="hint" style="display:inline-flex;gap:4px;align-items:center;margin:2px 8px 2px 0"><i style="width:14px;height:14px;border-radius:4px;background:${p.bg};border:2px solid ${p.accent};display:inline-block"></i>${escHtml(p.label)} · контраст ${String(v.contrast).replace('.',',')}:1</span>`;}).join('');
+  const presets=Object.entries(C.WIDGET_PRESETS).map(([k,p])=>`<button class="btn small" data-widget-preset229="${k}">${escHtml(p.label)}</button>`).join(' ');
+  return `<div class="card"><h2 style="margin-top:0">🧠 ИИ-тренер сессии и прогноз</h2>${events}${forecast}<div class="lab" style="margin-top:10px">Палитры виджета (контраст проверен)</div><div>${palettes}</div><div class="lab" style="margin-top:8px">Пресеты виджета</div><div style="display:flex;gap:6px;flex-wrap:wrap">${presets}</div><div class="hint" style="margin-top:6px">Пресет меняет только настройки виджета. Сквозной режим и DIP-якорь монитора — в настройках виджета; попап после боя — своя схематичная 3D-модель без внешних библиотек.</div></div>`;
+}
 function gunMarksHtml(){
   const rows = (S && S.replay && Array.isArray(S.replay.gunMarks)) ? S.replay.gunMarks : [];
   if (!rows.length) return `<div class="card" style="margin-top:14px"><div class="lab">Отметки на стволе — трекер окна 50</div><div class="hint" style="margin-top:6px">Импортируйте реплеи .wotbreplay — здесь появится средний боевой XP за последние 50 боёв на каждом танке, выпадающий бой и нужный XP следующего боя. Официальный процент отметок игра не отдаёт.</div></div>`;
@@ -1856,6 +1871,16 @@ document.addEventListener('click', (ev) => {
   vehPage = 1;
   try { localStorage.setItem('blitzTankFilter229', JSON.stringify(vehFilter)); } catch (e) { /* фильтр просто не переживёт перезапуск */ }
   ensureTankSpecs().then(() => load());
+});
+
+document.addEventListener('click', async (ev) => {
+  const b = ev.target.closest && ev.target.closest('[data-widget-preset229]');
+  if (!b || typeof Coach229 === 'undefined') return;
+  const applied = Coach229.applyPreset((S && S.settings) || {}, b.dataset.widgetPreset229);
+  if (!applied) return;
+  const pick = {};
+  ['widgetScale','widgetOpacity','widgetSparkline','widgetPulse','widgetClickThrough','widgetAiAdvice','widgetTiltWarning','widgetGoalShow'].forEach(k=>{ if(k in applied.settings) pick[k]=applied.settings[k]; });
+  await window.blitz.saveSettings(pick); load();
 });
 let vehPage = 1; const VEH_PAGE_SIZE = 50; let vehPagerRestore = null; // D-R1a #96: пагинация «Техники»
 let topTanksLoadTimer = null; // D-R1a Q32/Q35: топ танков (in-flight guard)
@@ -3401,7 +3426,7 @@ function progressHtmlExe(){
       <div class="card"><h2 style="margin-top:0">🕸 Радар</h2>${radarSvg || '<div class="hint">Радар появится после загрузки карьеры.</div>'}</div>
       <div class="card"><h2 style="margin-top:0">🤖 AI-коуч</h2>${coachHtml}<div style="margin-top:10px;display:flex;gap:8px;flex-wrap:wrap"><button class="btn small primary" id="btnAiCoachExe">Оформить словами ИИ</button><span class="hint">${S.hasGeminiKey ? 'Gemini: ключ задан' : 'Gemini: без ключа — через Pollinations'}${S.ollama ? ' · Ollama включён' : ''}</span></div>${aiHtml}</div>
       <div class="card"><h2 style="margin-top:0">📖 Tankopedia-лайт</h2><div class="hint">Базовые ТТХ — из файлов игры (без экипажа/оборудования/пайка). Живые детали (DPM, пробитие, УВН) — из официальных данных.</div>${tankFilterBarHtml('tankopedia')}<div style="display:flex;gap:8px;margin-top:8px;flex-wrap:wrap"><select id="inTankopediaExe" style="flex:1;min-width:180px;margin:0">${tankDirectoryOpts(tankopediaTankId) || '<option value="">— нет танков —</option>'}</select><button class="btn small primary" id="btnTankopediaExe">Показать</button></div><div id="tankopediaBoxExe" style="margin-top:8px">${tankopediaBoxHtml}</div></div>
-      ${tankLabHtml()}
+      ${tankLabHtml()}${coach229Html()}
       <div class="card"><h2 style="margin-top:0">🏆 Вехи и рекорды</h2>${ms}</div>
       <div class="card"><h2 style="margin-top:0">🎖 Прогресс знаков классности</h2>${mp}</div>
       <div class="card"><h2 style="margin-top:0">🎮 Что играть сегодня</h2>${playlist}</div>
