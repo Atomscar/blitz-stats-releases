@@ -362,7 +362,12 @@ test.describe('smoke установленного .exe: главное окно'
     try {
       const page = ctx.mainPage;
       await expect(page.locator('#tabSession')).toBeVisible();
-      const sel = page.locator('#inRefreshIntervalTop');
+      // Единственный контрол интервала — в настройках, вкладка «Прочее»
+      // (дубль в шапке удалён по требованию пользователя, не возвращать).
+      await page.locator('#btnSettings').click();
+      await expect(page.locator('#stOverlay')).toBeVisible();
+      await page.locator('#stOverlay button[data-settab="other"]').click();
+      const sel = page.locator('#inRefreshIntervalSet');
       await expect(sel).toBeVisible();
       await sel.selectOption('5000');
       await expect
@@ -426,7 +431,9 @@ test.describe('smoke установленного .exe: главное окно'
   });
 
   test('виджет: кнопка открывает плашку, двойной клик возвращает окно', async () => {
-    const ctx = await launchApp({ seed: seededStore({ widgetView: 'session' }) });
+    const ctx = await launchApp({
+      seed: seededStore({ widgetView: 'tanks', settings: { widgetShowTank: true } }),
+    });
     try {
       const page = ctx.mainPage;
       await page.locator('#btnWidget').click();
@@ -453,7 +460,7 @@ test.describe('smoke установленного .exe: главное окно'
       const widget = wins2.find((w) => w !== page) || wins2[1];
       await widget.waitForLoadState('domcontentloaded');
       await expect(widget.locator('body.widget')).toBeVisible();
-      await expect(widget.locator('text=Ожидание боёв...').first()).toBeVisible();
+      await expect(widget.locator('text=Ожидание боёв сессии…').first()).toBeVisible();
       // Двойной клик — по .w-item (текст сессии), а НЕ по центру .w-strip:
       // центр плашки (x≈220 из 440) при наведении мыши попадает на кнопку
       // вида ▦ (x=218..240) — кнопки плашки скрыты до :hover
