@@ -18,7 +18,7 @@ performance.mark('blitz-start');
 // 2.2.6 smoke #9 (11 Dec 2026): ранний лог запуска — если Playwright снова
 // зависнет на electron.launch, в логе будет видно, дошёл ли main.js до старта.
 try { console.log('[BOOT] Blitz Stats main.js start pid=' + process.pid + ' platform=' + process.platform); } catch (e) {}
-const { app, BrowserWindow, ipcMain, dialog, globalShortcut, Tray, Menu, clipboard, ClipboardItem, nativeImage, shell, screen, safeStorage, crashReporter, session, powerMonitor } = require('electron'); // safeStorage — шифрование ключей (dev-security P0)
+const { app, BrowserWindow, ipcMain, dialog, globalShortcut, Tray, Menu, clipboard, ClipboardItem, nativeImage, shell, screen, safeStorage, crashReporter, session, powerMonitor, utilityProcess, desktopCapturer } = require('electron'); // safeStorage — шифрование ключей (dev-security P0)
 const path = require('path');
 const fs = require('fs');
 const https = require('https');
@@ -61,27 +61,38 @@ const GameDetect = require('./game-detect.js'); // 2.2.6 (№5): автодет�
 const OcrScout = lazyRequire('./ocr-scout.js'); // 2.2.6 (№2): OCR-скаут, движок — tesseract.js (см. ocrEngine ниже)
 const Quests = lazyRequire('./quests.js'); // 2.2.6 (№13): свои достижения/квесты
 const Trend = require('./trend.js'); // 2.2.6 (№14): тренд формы за 7 дней, минимум 20 боёв
-const TankCompare = lazyRequire('./tank-compare.js'); // 2.2.6 (№15): сравнение танков лоб в лоб
+const SectionA = require('./section-a.js');
+const SectionA3 = require('./section-a3.js');
+const SectionA4 = require('./section-a4.js'); const A12Main = require('./section-a12-main.js'); // П7 А12 п.135–151
+const SectionP6 = require('./renderer/section-p6.js'); const Charts228 = require('./renderer/charts228.js'); const Pt228 = require('./renderer/pt228.js'); const Pe228 = require('./renderer/pe228.js'); const Pek228 = require('./renderer/pek228.js'); const Pd228 = require('./renderer/pd228.js'); // ПД: подтверждения разрушительных действий + сброс виджета (renderer/pd228.js в build.files) // ПЭК экономика аккаунта (renderer/pek228.js в build.files) // ПЭ покрытие ТТХ (renderer/pe228.js в build.files) // ПТ таблица техники: колонки/пилюли/честные тоталы (renderer/pt228.js в build.files) // П6 №119-123,132-134; ПГ графики (renderer/**/* в build.files)
+const P6Main = require('./section-p6-main.js'); const A13Main = require('./section-a13-main.js'); // П8 А13 п.152-156: OCR-попап/онбординг/own-WN8, main не растёт
+let p6svcCache = null;
+function p6svc() { if (!p6svcCache) p6svcCache = P6Main.createP6({ getStore: () => store, saveStore, broadcast, computeWn8View, fetchTankStats, tankNameMap, getAverages: () => averagesMem, P1Features, SectionP6, SectionA, postJson, diagInstallId, gatewayUrl: () => process.env.BLITZ_TEST_AI_GATEWAY_URL || AI_GATEWAY_URL, sha256Hex: Diagnostics.sha256Hex, historyChartData, gameDayStr, ipcMain, dialog, clipboard, ClipboardItem, nativeImage, Menu, BrowserWindow, getMainWin: () => mainWin, renderSvgImage, fs, app, isPlainObj, log: (m) => { try { console.log(m); } catch (e) { /* лог не роняет */ } } }); return p6svcCache; } // 2.2.8 (П4): схемы WG/бета/настройки/deep-link/справка (чистый модуль) // 2.2.8 (П3): полосы ТТХ/пробитие/среднее по уровню/сторож полей WG/аналитика opt-in // 2.2.8 (П1): прогноз топ-танков, архив сезонов, спарклайн формы, i18n
+const TankCompare = lazyRequire('./tank-compare.js'); let a12svcCache = null; function a12svc() { if (!a12svcCache) a12svcCache = A12Main.createA12({ getStore: () => store, saveStore, broadcast, sessionStats, fs, path, importReplays, resetSession: () => { const c = store.career || {}; store.session = { startedAt: new Date().toISOString(), gameDay: gameDayStr(), baseBattles: c.regularBattles || 0, baseDamage: (c.damageDealt != null ? c.damageDealt : (c.avgDamage || 0) * (c.regularBattles || 0)), baseWins: c.wins || 0, ...sessionMetricBase(c), battles: 0, damage: 0, wins: 0 }; store.sessionBattles = []; store.lastBattle = null; }, log: (m) => { try { console.log(m); } catch (e) { /* лог не роняет */ } } }); return a12svcCache; } let a13svcCache = null; function a13svc() { if (!a13svcCache) a13svcCache = A13Main.createA13({ getStore: () => store, saveStore, broadcast, desktopCapturer, fs, showBattleToast: (data) => showBattleToast(data), ocrRecognizeText: (imagePath) => ocrUtilityClient.recognizeText(imagePath), isGameRunning: () => !!(widgetAutoCompact && widgetAutoCompact.gameRunning), knownTankNames: () => (store.topTanks || []).map((t) => t && t.name).filter(Boolean), gameDisplayId: () => { try { if (store.settings && store.settings.widgetDisplay) return store.settings.widgetDisplay; if (widgetWin && !widgetWin.isDestroyed()) return screen.getDisplayMatching(widgetWin.getBounds()).id; return screen.getPrimaryDisplay().id; } catch (e) { console.log('[a13] display: ' + (e && e.message)); return null; } }, thumbnailSize: () => { const d = screen.getAllDisplays().find((x) => String(x.id) === String(store.settings && store.settings.widgetDisplay)) || screen.getPrimaryDisplay(); const sf = d.scaleFactor || 1; return { width: Math.min(1600, Math.round(d.size.width * sf)), height: Math.min(1000, Math.round(d.size.height * sf)) }; }, tmpDir: () => app.getPath('userData'), tmpImagePath: () => path.join(app.getPath('userData'), 'ocr-result-screen-' + process.pid + '-' + Math.random().toString(36).slice(2, 10) + '.png'), addEconomyEntry: (entry) => { const v = SectionP6.validateEconomyEntry({ tank: entry.tank, credits: entry.credits, xp: entry.xp }, entry); if (v.ok) { if (!Array.isArray(store.ocrEconomy)) store.ocrEconomy = []; store.ocrEconomy = store.ocrEconomy.concat([Object.assign({}, v.entry, { source: 'ocr-auto-preliminary' })]).slice(-500); } }, log: (m) => { try { console.log(m); } catch (e) { /* лог не роняет */ } } }); return a13svcCache; } // 2.2.6 (№15): сравнение танков лоб в лоб
 const Farm = lazyRequire('./farm.js'); // 2.2.6 (№24): фарм по опыту; кредиты за бой API не отдаёт
 const TrialClient = lazyRequire('./trial-client.js'); // 2.2.6: серверный триал (trial-state-machine.js внутри); сервер пока не настроен — честный отказ, локальный триал не тронут
-const BlitzkitAverages = require('./blitzkit-averages.json'); // 2.2.6 (№15): средние BlitzKit для сравнения
+const BlitzkitAverages = lazyRequire('./blitzkit-averages.json'); // 2.2.8 (п.45): 107 КБ JSON парсится при первом сравнении, не на старте
 const http = require('http');
 const crypto = require('crypto');
 const Diagnostics = require('./diagnostics.js'); // 2.2.6: постоянная самодиагностика + автоотчёты (чистый модуль, без Electron)
 const Integrity = require('./integrity.js');
 const DeltaUpdate = require('./delta-update.js'); // 2.2.7 пакет 7: собственный дифференциальный загрузчик single-range (чистый модуль) // 2.2.7 пакет 6в: целостность файлов + целевой ремонт (чистый модуль)
-const SettingsValidate = require('./settings-validate.js'); // 2.2.7 пакет 6б: валидация nickname/region в save-settings (чистый модуль)
+const SettingsValidate = require('./settings-validate.js');
+const KeyLayout = require('./key-layout.js'); // 2.2.8 (П4б): ключ/ник в русской раскладке и омоглифы (чистый модуль) // 2.2.7 пакет 6б: валидация nickname/region в save-settings (чистый модуль)
 const SelfCheck = require('./self-check.js');
 const AtomicWrite = require('./atomic-write.js'); // 2.2.7 (пакет 5а): атомарная запись store/.bak (tmp+fsync+rename, ретраи EPERM, честный fallback)
 const NetFetch = require('./net-fetch.js');
 const LogRotate = require('./log-rotate.js');
+const Stability = require('./stability.js');
+const Automation = require('./automation.js'); // ПА 2.2.8: сигнатура/триаж/rollout/флаги/безопасный режим (чистый модуль) // 2.2.8 (А2): краш-лестница/rollout/флаги/checksum/лог (чистый модуль)
 const AutoRefresh = require('./auto-refresh.js');
 const Autostart = require('./autostart.js'); // 2.2.7 пакет 6д: автозапуск — portable-путь, уважение отключения в Windows (чистый модуль) // 2.2.7 пакет 6г: расписание автообновления дедлайном в main (чистый модуль) // 2.2.7 (пакет 6): ротация error.log/updater.log + чистка Crashpad-дампов // 2.2.7 (пакет 5а): fetchJson/postForm с общим дедлайном — обрыв посреди тела больше не вешает промис навсегда
-const WidgetAdvice = require('./widget-advice.js');
+const WidgetAdvice = require('./widget-advice.js'); const Dedupe228 = require('./dedupe228.js'); // ПЧ 2.2.8: чистка дублей, миграция с guard
 const WidgetExtras = require('./widget-extras.js');
-const WidgetLayout = require('./widget-layout.js'); // 2.2.7 (пакет 5, п.11): пресеты/профили/экспорт раскладки/шрифты/CountUp (чистый модуль) // 2.2.7 (пакет 4б, п.15–21): snap/виды/цель/спарклайн/клик/меню (чистый модуль) // 2.2.7 (пакет 3): ИИ-совет виджета, тильт, авто-компакт (чистый модуль) // 2.2.7: правила проверки цифр/аномалий/раскладки + объяснение диагноза (без сети и Electron)
+const WidgetLayout = require('./widget-layout.js'); const WidgetReliability = require('./widget-reliability.js'); // ПН: надёжность кнопок/строк виджета // 2.2.7 (пакет 5, п.11): пресеты/профили/экспорт раскладки/шрифты/CountUp (чистый модуль) // 2.2.7 (пакет 4б, п.15–21): snap/виды/цель/спарклайн/клик/меню (чистый модуль) // 2.2.7 (пакет 3): ИИ-совет виджета, тильт, авто-компакт (чистый модуль) // 2.2.7: правила проверки цифр/аномалий/раскладки + объяснение диагноза (без сети и Electron)
 const ServerSnapshots = require('./server-snapshots.js');
-const CareerFloor = require('./career-floor.js'); // 2.2.7 (K+D2): high-water mark карьеры // 2.2.3: серверные снимки периодов (без ключа — только публичная статистика из канала)
+const CareerFloor = require('./career-floor.js');
+const WgAccuracy = require('./wg-accuracy.js'); const Pm228 = require('./pm228.js'); const Pr228 = require('./pr228.js'); const Ps228 = require('./ps228.js'); // ПС 2.2.8: снимки/периоды // ПР 2.2.8: дефекты со скриншотов ПК (чистый модуль) // ПМ 2.2.8: мега-аудит пп.2-9, clamp'ы, импорт/CSV (чистый модуль) // 2.2.8 (П5, А5 п.88–103): точность статистики WG (чистый модуль) // 2.2.7 (K+D2): high-water mark карьеры // 2.2.3: серверные снимки периодов (без ключа — только публичная статистика из канала)
 const { spawn } = require('child_process'); // 2.1.11: explicit installer launch (see performQuitAndInstall)
 const os = require('os');
 const { autoUpdater } = require('electron-updater');
@@ -94,6 +105,7 @@ function isTestMode() { try { return Object.keys(process.env).some((k) => k.inde
 // «Приложение не запустилось» (ставится в createMainWindow /
 // createWidgetWindow; объявляется здесь, до обработчиков падений).
 let anyWindowCreated = false;
+let mainRecoveryAttempts = []; // 2.2.8 (А2 п.18): автоперезагрузки главного окна за окно
 
 // 2.2.5: single-instance lock — повторный запуск (клик по значку на
 // панели задач, второй запуск .exe) НЕ открывает вторую копию, а
@@ -117,7 +129,7 @@ let anyWindowCreated = false;
 const gotSingleInstanceLock = app.requestSingleInstanceLock();
 // 2.2.7 (строка меню): стандартное меню Electron «Файл Правка Вид Окно
 // Справка» не нужно — всё управление уже в интерфейсе. null убирает
-// строку меню у всех окон. Меню трея (tray.setContextMenu) это не
+// строку меню у всех окон. Меню трея это не
 // трогает — оно задаётся отдельно и продолжает работать.
 try {
   Menu.setApplicationMenu(null);
@@ -145,9 +157,10 @@ if (!gotSingleInstanceLock) {
   process.exit(0);
 } else {
   try { console.log('[BOOT] single-instance lock acquired'); } catch (e) {}
-  app.on('second-instance', () => {
+  app.on('second-instance', (_event, argv) => {
+    try { const link = SectionA4.deepLinkFromArgv(argv); if (link) setTimeout(() => handleDeepLink(link), 300); } catch (e) {}
     try {
-      if (widgetMode) setWidgetMode(false);
+      if (Array.isArray(argv) && argv.includes('--hidden')) return; if (widgetMode) setWidgetMode(false); // ПАВ: --hidden окно не всплывает
       // 2.2.6 (S1): если главное окно уничтожено, а виджет жив (или
       // виджета нет вовсе), — пересоздать главное окно вместо того,
       // чтобы молча завершить второй экземпляр, ничего не показав.
@@ -165,6 +178,125 @@ if (!gotSingleInstanceLock) {
 // Версия — из package.json (app.getVersion()), а не захардкоженный литерал:
 // иначе проверки обновлений и «Что нового» расходятся с тегом релиза.
 const APP_VERSION = app.getVersion();
+// 2.2.8 (п.80): deep-link blitz-stats:// — регистрация протокола и
+// маршрутизация. Параметры валидирует SectionA4.parseDeepLink (белый
+// список вкладок, tankId только цифры), чужое молча игнорируется.
+let pendingDeepLink = SectionA4.deepLinkFromArgv(process.argv);
+try {
+  if (process.defaultApp && process.argv.length >= 2) app.setAsDefaultProtocolClient('blitz-stats', process.execPath, [path.resolve(process.argv[1])]);
+  else app.setAsDefaultProtocolClient('blitz-stats');
+} catch (e) { /* регистрация протокола — best effort */ }
+app.on('open-url', (event, url) => {
+  try { event.preventDefault(); const link = SectionA4.parseDeepLink(url); if (link) handleDeepLink(link); } catch (e) {}
+});
+function handleDeepLink(link) {
+  try {
+    if (!link) return;
+    if (widgetMode && link.action !== 'widget') setWidgetMode(false);
+    if (!mainWin || mainWin.isDestroyed()) { pendingDeepLink = link; createMainWindow(); return; }
+    if (mainWin.isMinimized()) mainWin.restore();
+    mainWin.show(); mainWin.focus();
+    if (link.action === 'tank') mainWin.webContents.send('open-tank-card', link.tankId);
+    else if (link.action === 'widget') setWidgetMode(true);
+    else mainWin.webContents.send('deep-link', link);
+  } catch (e) { /* deep-link не роняет приложение */ }
+}
+// 2.2.8 (п.69): клик по OS-уведомлению фокусирует главное окно и
+// открывает релевантную вкладку (deep-link механизм п.80).
+function focusMainWindow(tab) {
+  try {
+    if (widgetMode) setWidgetMode(false);
+    if (!mainWin || mainWin.isDestroyed()) { if (tab) pendingDeepLink = { action: 'tab', tab: tab }; createMainWindow(); return; }
+    if (mainWin.isMinimized()) mainWin.restore();
+    mainWin.show();
+    try { mainWin.moveTop(); } catch (e) { /* old Electron */ }
+    mainWin.focus();
+    if (tab) mainWin.webContents.send('deep-link', { action: 'tab', tab: tab });
+  } catch (e) { /* фокус — best effort */ }
+}
+function osNotify(opts, tab) {
+  const { Notification } = require('electron');
+  return SectionA4.createNotifier({ Notification: Notification, onClick: focusMainWindow })(opts, tab);
+}
+// 2.2.8 (п.45): лимит дискового кэша Chromium 64 МБ — иконки/фоны не
+// должны раздувать userData без границы. До app.ready, как и GPU-флаги.
+try { app.commandLine.appendSwitch('disk-cache-size', '67108864'); } catch (e) {}
+
+// ---------- 2.2.8 (А2 п.19): GPU-краши и белая полоса ----------
+// Маркер renderer-crash-loop.json: серия крашей рендерера/GPU (>=3 за
+// 10 мин, recordCrash в обработчиках ниже) выставляет hwDisablePending —
+// ЭТОТ запуск идёт один раз без аппаратного ускорения. Маркер читается и
+// потребляется синхронно ДО app.ready: disableHardwareAcceleration после
+// ready не работает. Один запуск без ускорения — не навсегда: следующий
+// снова с ускорением, пока краши не повторятся.
+const crashMarkerPath = path.join(app.getPath('userData'), 'renderer-crash-loop.json');
+// ПА 2.2.8: честные записи самовосстановления для диагностики —
+// каждое восстановление называет, что было бито и что сделано.
+const recoveryNotices = [];
+function noteRecovery(code) {
+  try {
+    const text = Automation.recoveryNotice(code);
+    if (text && !recoveryNotices.includes(text)) recoveryNotices.push(text);
+  } catch (e) { /* уведомление не должно ронять запуск */ }
+}
+function readCrashMarker() {
+  try { return Stability.normalizeCrashMarker(JSON.parse(fs.readFileSync(crashMarkerPath, 'utf8'))); }
+  catch (e) {
+    if (e && e.code !== 'ENOENT') noteRecovery('crash-marker-reset');
+    return Stability.normalizeCrashMarker(null);
+  }
+}
+function writeCrashMarker(marker) {
+  try {
+    fs.mkdirSync(path.dirname(crashMarkerPath), { recursive: true });
+    fs.writeFileSync(crashMarkerPath, JSON.stringify(marker));
+  } catch (e) { /* маркер не должен ронять запуск */ }
+}
+let hwAccelerationDisabled = false;
+let gpuSafeModeAuto = false;
+try {
+  // Находка #115: boot-маркер + постоянный gpuSafeMode читаются ДО ready.
+  const boot = Stability.bootDecision(Stability.pruneCrashMarker(readCrashMarker(), Date.now()), Date.now());
+  const consumed = Stability.consumeHwDisable(boot.marker, Date.now());
+  gpuSafeModeAuto = boot.autoSafeMode;
+  if (boot.disableHw || consumed.disable) {
+    app.disableHardwareAcceleration();
+    hwAccelerationDisabled = true;
+    try { console.log('[BOOT] программный рендер: gpuSafeMode=' + boot.disableHw + ' auto=' + boot.autoSafeMode + ' oneTime=' + consumed.disable + ' unstableBoots=' + boot.unstableBoots); } catch (e) {}
+  }
+  writeCrashMarker(consumed.marker);
+  // 2 мин стабильной работы — бут стабилен, счётчик сброшен.
+  const stableTimer = setTimeout(() => { try { writeCrashMarker(Stability.markStableBoot(readCrashMarker())); } catch (e) {} }, Stability.BOOT_STABLE_MS);
+  if (stableTimer.unref) stableTimer.unref();
+} catch (e) { /* лестница не должна мешать запуску */ }
+function setGpuSafeMode(on) {
+  const marker = readCrashMarker();
+  marker.gpuSafeMode = !!on;
+  if (!on) { marker.unstableBoots = 0; marker.crashes = []; marker.hwDisablePending = false; }
+  writeCrashMarker(marker);
+  return marker.gpuSafeMode;
+}
+let gpuDialogShown = false;
+function maybeOfferGpuSafeMode(recentCount) {
+  try {
+    if (gpuDialogShown || isTestMode()) return;
+    const marker = readCrashMarker();
+    if (!Stability.gpuDialogDecision(recentCount, marker.gpuSafeMode || hwAccelerationDisabled).dialog) return;
+    gpuDialogShown = true;
+    dialog.showMessageBox({ type: 'warning', title: 'Blitz Stats — проблема с графикой', message: 'Графический драйвер несколько раз уронил окно приложения.', detail: 'Перезапустить без аппаратного ускорения? Картинка может стать чуть медленнее, зато окно перестанет быть белым. Вернуть ускорение можно в Настройки → Остальное.', buttons: ['Перезапустить без ускорения', 'Оставить как есть'], defaultId: 0 }).then((r) => {
+      if (r.response === 0) { setGpuSafeMode(true); try { if (store && store.settings) { store.settings.gpuSafeMode = true; saveStore(); } } catch (e) {} try { app.relaunch(); } catch (e) {} app.quit(); }
+    }).catch(() => {});
+  } catch (e) { /* диалог не должен ронять приложение */ }
+}
+function noteRendererCrash(kind) {
+  try {
+    const r = Stability.recordCrash(readCrashMarker(), Date.now());
+    writeCrashMarker(r.marker);
+    if (r.loop) logAppError('ERROR', 'серия крашей (' + kind + '): ' + r.recentCount + ' за 10 мин — следующий запуск без аппаратного ускорения');
+    if (kind.indexOf('gpu:') === 0 || kind.indexOf('main:') === 0) maybeOfferGpuSafeMode(r.recentCount);
+    return r;
+  } catch (e) { return null; }
+}
 
 // ---------- Песочница (поток 3, п.115) ----------
 // app.enableSandbox() — все renderer'ы песочные; окна ниже задают
@@ -212,7 +344,8 @@ function redactForErrorLog(text) { return redactSecrets(text); }
 // и вытеснение полезного хвоста ротацией). FATAL не подавляется.
 const errorLogSuppressor = new Diagnostics.LogRepeatSuppressor();
 function writeErrorLogLine(level, text) {
-  const line = new Date().toISOString() + ' [' + (level || 'ERROR') + '] ' + text;
+  // 2.2.8 (А2 п.24): единый формат main+renderer (stability.js).
+  const line = Stability.formatLogLine(level || 'ERROR', 'main', text);
   // Ротация общим механизмом log-rotate.js: хвост ~100 КБ по границе
   // строки, в байтах (раньше slice по символам мог разрезать строку).
   LogRotate.appendLogRotated(errorLogPath, line, ERROR_LOG_MAX_BYTES, LogRotate.ERROR_LOG_KEEP_BYTES);
@@ -296,6 +429,25 @@ app.on('render-process-gone', (_e, _wc, details) => {
       return;
     }
   } catch (e2) { /* восстановление не должно ронять обработчик */ }
+  // 2.2.8 (А2 п.18/19): главное окно — автоперезагрузка с backoff и
+  // лимитом (раньше сразу диалог), краш пишется в лестницу п.19.
+  try {
+    const reason0 = details && details.reason;
+    if (typeof mainWin !== 'undefined' && mainWin && !mainWin.isDestroyed() && _wc === mainWin.webContents) {
+      if (reason0 === 'crashed' || reason0 === 'oom' || reason0 === 'abnormal-exit') noteRendererCrash('main:' + reason0);
+      const nowMs = Date.now();
+      mainRecoveryAttempts = mainRecoveryAttempts.filter((t) => nowMs - t <= Stability.CRASH_WINDOW_MS);
+      const decision = Stability.recoveryDecision(reason0, mainRecoveryAttempts.length);
+      if (decision.action === 'reload') {
+        mainRecoveryAttempts.push(nowMs);
+        logAppError('ERROR', 'главное окно: автоперезагрузка после ' + reason0 + ' через ' + decision.delayMs + ' мс (попытка ' + mainRecoveryAttempts.length + '/' + Stability.RECOVERY_MAX_ATTEMPTS + ')');
+        setTimeout(() => { try { if (mainWin && !mainWin.isDestroyed()) mainWin.webContents.reload(); } catch (e) {} }, decision.delayMs);
+        return;
+      }
+      if (decision.action === 'ignore') return;
+      // dialog — дальше существующий диалог ниже
+    }
+  } catch (e2) { /* восстановление не должно ронять обработчик */ }
   // 2.2.6 (D-M1, R-PERF-03): crashed/oom — не только запись в лог:
   // предлагаем перезагрузить окно (данные уже в store.json, перезагрузка
   // их не теряет). Остальные причины (clean-exit, killed и т.п.) —
@@ -315,6 +467,8 @@ app.on('child-process-gone', (_e, details) => {
   try {
     const t = details && details.type;
     const r = details && details.reason;
+    // 2.2.8 (А2 п.19): GPU-краш — в лестницу (белая полоса/драйвер).
+    if (t === 'GPU' && (r === 'crashed' || r === 'oom' || r === 'abnormal-exit')) noteRendererCrash('gpu:' + r);
     if ((t === 'GPU' || t === 'Utility') && (r === 'crashed' || r === 'oom' || r === 'abnormal-exit') &&
         typeof widgetMode !== 'undefined' && widgetMode && typeof widgetWin !== 'undefined' &&
         widgetWin && !widgetWin.isDestroyed() && widgetWin.isVisible()) {
@@ -533,10 +687,15 @@ const WIDGET_SIZES = { compact: 360, medium: 440, wide: 560 };
 // пользовательский. Ручная смена размера во время игры уважается
 // до следующего запуска игры (WidgetAdvice.autoCompactManualSize).
 const widgetAutoCompact = WidgetAdvice.createAutoCompact();
-function effectiveWidgetSizeName() {
-  return WidgetAdvice.effectiveWidgetSize(widgetAutoCompact, (store.settings && store.settings.widgetSize) || 'medium');
+function derivedWidgetSizeName() {
+  // ПВ п.7: плотность раскладки производна от единственного масштаба.
+  const sc = clampWidgetScale(store.settings && store.settings.widgetScale);
+  return sc <= 0.85 ? 'compact' : sc >= 1.2 ? 'wide' : 'medium';
 }
-function widgetWidth() { return WIDGET_SIZES[effectiveWidgetSizeName()] || 440; }
+function effectiveWidgetSizeName() {
+  return WidgetAdvice.effectiveWidgetSize(widgetAutoCompact, derivedWidgetSizeName());
+}
+function widgetWidth() { return WidgetLayout.widgetGeometry().w; } // ПВ п.6/п.7: ширина константна, размер — только масштаб (zoom)
 // ---------- widget-v2: pure helpers (no Electron deps, unit-tested) ----------
 // p.8: scale 0.5..2.0 (step 0.05 in the UI). p.9: ordered widget rows.
 // p.11: tilt-free hides winrate + streak. p.15: 9-cell snap grid.
@@ -564,7 +723,7 @@ const WIDGET_ROW_DEFS = [
   { id: 'frags', label: 'Фраги', icon: '💀' },
   { id: 'lifetime', label: 'Время жизни', icon: '⏳' },
   { id: 'xp', label: 'Опыт', icon: '⭐' },
-  { id: 'spotted', label: 'Засвет', icon: '👁️' }
+  { id: 'spotted', label: 'Засвет', icon: '👁️' }, { id: 'battleDamage', label: 'Урон боя', icon: '💥' }, { id: 'battleAssist', label: 'Ассист боя', icon: '🤝' }, { id: 'battleBlocked', label: 'Блок боя', icon: '🛡️' }
 ];
 const WIDGET_ROW_IDS = WIDGET_ROW_DEFS.map((d) => d.id);
 function defaultWidgetRows() {
@@ -579,7 +738,7 @@ function defaultWidgetRows() {
     { id: 'frags', on: false, sep: false },
     { id: 'lifetime', on: false, sep: false },
     { id: 'xp', on: false, sep: false },
-    { id: 'spotted', on: false, sep: false }
+    { id: 'spotted', on: false, sep: false }, { id: 'battleDamage', on: false, sep: false }, { id: 'battleAssist', on: false, sep: false }, { id: 'battleBlocked', on: false, sep: false }
   ];
 }
 function normalizeWidgetRows(rows) {
@@ -589,7 +748,7 @@ function normalizeWidgetRows(rows) {
   for (const r of list) {
     if (!r || typeof r.id !== 'string' || !WIDGET_ROW_IDS.includes(r.id) || seen.has(r.id)) continue;
     seen.add(r.id);
-    out.push({ id: r.id, on: r.id === 'damage' ? true : r.on !== false, sep: r.sep === true }); // 2.2.7 (п.8): средний урон нельзя отключить
+    out.push({ id: r.id, on: r.on !== false, sep: r.sep === true }); // 2.2.7 (п.8): средний урон нельзя отключить
   }
   for (const d of defaultWidgetRows()) if (!seen.has(d.id)) out.push(d);
   return out;
@@ -734,16 +893,16 @@ function applyWidgetSettings() {
     // масштабе Windows 150% workArea в DIP меньше, и окно с большим
     // widgetScale могло уехать за край (раньше клампился только путь
     // widget-width/widget-height, а не applyWidgetSettings).
-    let physW = Math.max(160, Math.ceil(contentW * sc));
-    let physH = Math.max(28, Math.ceil(contentH * sc));
     const wa = widgetDisplayWorkArea();
+    // 2.2.8 (А2 п.41): та же HiDPI-математика — чистым модулем с тестами.
+    const dip = Stability.dipWindowSize(contentW, contentH, sc, wa);
+    let physW = dip.width;
+    let physH = dip.height;
     // Запас 8 DIP при клампе в полный workArea: при scaleFactor>1 Electron
     // квантует размер к физическим пикселям и getBounds() может вернуть
     // ширину больше запрошенной (замер WCLR sf1.25: setSize(1024) ->
     // bounds 1028 при workArea 1024). Контент в этом режиме и так
     // переносится, 8px ничего не решают, а окно остаётся внутри экрана.
-    if (wa && wa.width > 16) physW = Math.min(physW, wa.width - 8);
-    if (wa && wa.height > 16) physH = Math.min(physH, wa.height - 8);
     widgetWin.setSize(physW, physH);
     widgetWin.setResizable(false);
     // Запас 2 DIP: при scaleFactor 1,25/1,5 позиция квантуется к физическим
@@ -756,6 +915,9 @@ function applyWidgetSettings() {
 
 const REGIONS = { eu: 'EU', na: 'NA', asia: 'Asia' };
 function apiHost(region) { return region === 'na' ? 'api.wotblitz.com' : region === 'asia' ? 'api.wotblitz.asia' : 'api.wotblitz.eu'; }
+// 2.2.8 (п.54/71): TEST ONLY — мок WG API для сетевого хаоса. Работает
+// только в тестовом режиме (любой BLITZ_TEST_*), в проде база — всегда WG.
+function wgBase(region) { return (isTestMode() && process.env.BLITZ_TEST_WG_BASE) ? process.env.BLITZ_TEST_WG_BASE.replace(/\/+$/, '') : 'https://' + apiHost(region); } // ПА фикс 07:19: была бесконечная рекурсия вне тестового режима
 
 // ---------- 2.2.4: игровой день (05:00 местного времени) ----------
 // Wargaming Blitz: игровой день начинается в 05:00 местного времени.
@@ -794,8 +956,9 @@ function maybeResetSessionForGameDay() {
 }
 
 const storePath = path.join(app.getPath('userData'), 'store.json');
-let store = { schemaVersion: 1, settings: { apiKey: '', nickname: '', region: 'eu', aiProvider: 'pollinations', aiKey: '', geminiKey: '', ollama: false, betaChannel: false, aiEnabled: true, aiModel: '', refreshIntervalMs: 1000, theme: 'emblem', uiTheme: 'premium', accent: 'orange', uiStyle: 'classic', colorScheme: 'dark', colorblind: false, bgFxVariant: 'off', animatedBg: false, widgetSize: 'medium', widgetOpacity: 0.92, widgetStatsOpacity: 1, widgetStats: { winrate: true, damage: true, battles: true, survival: false }, widgetFontSize: 'medium', widgetAccent: '', widgetBg: 'dark', widgetShowSession: true, widgetShowTank: true, notifyAfterBattle: true, battlePopups: true, popupTemplate: 'always', popupPosition: 'bottom-right', popupDurationSec: 6, discordEnabled: false, discordClientId: '', widgetHotkey: 'CommandOrControl+Shift+B', autoDetectGame: true, autoSessionOnGameLaunch: true, speechEnabled: false, speechRate: 1, questsUnlocked: {}, confetti: true, soundTheme: 'off', errorReporting: true,
-    widgetScale: 1, widgetLocked: false, widgetRows: null, widgetIcons: false, widgetTiltFree: false, widgetOnboarded: false, widgetAutoPhase: false, widgetDisplay: '', widgetContentProtection: false, widgetDocked: false, widgetClickThrough: false, widgetAutoShow: true, widgetAutoHide: true, widgetPulse: true, widgetAiAdvice: true, widgetTiltWarning: true, widgetAutoCompact: true, widgetHoverDim: false, widgetHoverDimLevel: 0.6, widgetSnapEdges: true, widgetViewHotkey: 'CommandOrControl+Alt+V', widgetViewsEnabled: null, widgetGoalShow: true, widgetSparkline: true, widgetFontFamily: 'default', widgetTextScale: 1, widgetCountUp: true, widgetProfiles: [], widgetColorThresholds: null, autostart: false, autostartPath: null, closeBehavior: 'exit' }, account: null, career: null, topTanks: [], achievements: null, achMeta: null, achSections: null, session: null, sessionBattles: [], goals: [], widgetView: 'main', widgetPos: null, widgetPosByDisplay: {}, mode: 'regular', period: 'all', muted: false, lastFetchAt: null, lastUpdateCheckAt: null, lastUpdateCheckMessage: '', updateAvailable: null, updateInstallFailed: false, taskbarIconRefreshedVersion: null, trialStartedAt: null, license: null, tracking: null, battleHistory: [], lastBattle: null, maxBattleDamage: 0, celebrated: {}, masteryByTank: {}, dailyGoals: { targetBattles: 0, targetWinrate: 0 }, dailyBase: null, updateNotifiedVersion: null, lastSeenVersion: null, previousAppVersion: null, snapshots: [], lastApiError: null, refreshRetryAt: null, refreshRetryAttempt: 0, lastBattleTime: null, lastBattleTimeCheckedAt: null, lastRefreshSkipped: false, lastGoodDataAt: null, aiAnalysis: null, aiAnalysisError: null, aiSessionAnalysis: null, aiSessionError: null, aiAccountAnalysis: null, aiAccountError: null, aiLastAt: null, recentNicks: [], serverSnapshots: null, lastServerSnapsFetchAt: null, careerFloor: null, cmpSnapshots: null, customPeriod: null, recentN: 100, encycloInfo: null, averagesCache: null, averagesMeta: null, tankSnapshots: {}, masterySnapshots: {}, watchlist: [], clanStats: null, medalsFull: null, aiCoach: null, replayFeed: [] };
+try { const __validStoreJson = (raw) => { try { const p = JSON.parse(raw); return !!p && typeof p === 'object' && !Array.isArray(p); } catch (e) { return false; } }; AtomicWrite.recoverStaleTmpSync(fs, storePath, __validStoreJson); AtomicWrite.recoverStaleTmpSync(fs, storePath + '.bak', __validStoreJson); } catch (e) { /* ПАТ: восстановление из tmp после прерванного fallback — best-effort, дальше обычная загрузка с .bak/карантином */ }
+let store = { schemaVersion: 1, settings: { ...Pd228.widgetDefaults(), apiKey: '', nickname: '', region: 'eu', aiProvider: 'pollinations', aiKey: '', geminiKey: '', ollama: false, betaChannel: false, betaChannelChoice: null, tourDone: false, aiEnabled: true, aiModel: '', refreshIntervalMs: 1000, theme: 'emblem', uiTheme: 'premium', accent: 'orange', uiStyle: 'classic', colorScheme: 'dark', colorblind: false, bgFxVariant: 'off', animatedBg: false, notifyAfterBattle: true, battlePopups: true, popupTemplate: 'always', popupPosition: 'bottom-right', popupDurationSec: 6, popupModel: true, popupAdvice: true, discordEnabled: false, discordClientId: '', language: 'ru', autoDetectGame: true, autoSessionOnGameLaunch: true, speechEnabled: false, speechRate: 1, questsUnlocked: {}, confetti: true, soundTheme: 'off', errorReporting: true, analyticsOptIn: false, analyticsKey: '', analyticsId: null, gpuSafeMode: false,
+    autostart: false, autostartPath: null, autostartExplicitOffAt: null, closeBehavior: 'exit', replayDir: '', replayWatch: false, sessionAutoResetHour: 6, sessionModes: 'all', popupPreset: 'standard', ocrResultPopup: false, onboardingDone: false }, account: null, career: null, topTanks: [], achievements: null, achMeta: null, achSections: null, session: null, sessionBattles: [], goals: [], ...Pd228.widgetStoreDefaults(), mode: 'regular', period: 'all', muted: false, lastFetchAt: null, lastUpdateCheckAt: null, lastUpdateCheckMessage: '', updateAvailable: null, updateInstallFailed: false, taskbarIconRefreshedVersion: null, trialStartedAt: null, license: null, tracking: null, battleHistory: [], lastBattle: null, maxBattleDamage: 0, celebrated: {}, masteryByTank: {}, dailyGoals: { targetBattles: 0, targetWinrate: 0 }, dailyBase: null, updateNotifiedVersion: null, lastSeenVersion: null, previousAppVersion: null, snapshots: [], snapshotsByAccount: {}, serverSnapsStatus: null, lastApiError: null, refreshRetryAt: null, refreshRetryAttempt: 0, lastBattleTime: null, lastBattleTimeCheckedAt: null, lastRefreshSkipped: false, lastGoodDataAt: null, aiAnalysis: null, aiAnalysisError: null, aiSessionAnalysis: null, aiSessionError: null, aiAccountAnalysis: null, aiAccountError: null, aiLastAt: null, recentNicks: [], serverSnapshots: null, lastServerSnapsFetchAt: null, careerFloor: null, cmpSnapshots: null, customPeriod: null, recentN: 100, encycloInfo: null, averagesCache: null, averagesMeta: null, tankSnapshots: {}, masterySnapshots: {}, watchlist: [], clanStats: null, medalsFull: null, aiCoach: null, replayFeed: [], seasonArchive: [], sessionArchive: [], featureFlagsCache: null, crashDumpsSentAt: {}, wgFieldWatch: {}, preliminaryBattles: [], expectedSamples: [], vehiclesColumns: null }; // ПТ: выбор колонок таблицы техники (null = дефолт Pt228, существующий профиль не трогаем)
 let storeRestoredFromBak = false; // deep-gap §2.3.1: восстановлено из store.json.bak
 try {
   const raw = fs.readFileSync(storePath, 'utf8');
@@ -804,6 +967,11 @@ try {
   // тоже битый store: раньше он молча Object.assign'ился поверх
   // дефолтов и .bak-ветка не срабатывала. Проверка типа была только у .bak.
   if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) throw new Error('store.json: not an object');
+  // 2.2.8 (А2 п.37): checksum store. Legacy без checksum принимается
+  // (первая запись добавит), несовпадение = порча -> ветка .bak ниже.
+  const storeChecksum = Stability.verifyChecksum(parsed);
+  if (!storeChecksum.ok && storeChecksum.reason === 'mismatch') throw new Error('store.json: checksum mismatch');
+  delete parsed._checksum;
   store = Object.assign(store, parsed);
 } catch (e) {
   // Битый store.json (обрыв записи, сбой диска): пробуем store.json.bak,
@@ -811,20 +979,33 @@ try {
   // Если жива и копия — первый запуск с дефолтами, приложение не падает.
   try {
     const bak = JSON.parse(fs.readFileSync(storePath + '.bak', 'utf8'));
-    if (bak && typeof bak === 'object' && !Array.isArray(bak)) {
+    const bakChecksum = Stability.verifyChecksum(bak);
+    if (bak && typeof bak === 'object' && !Array.isArray(bak) && bakChecksum.reason !== 'mismatch') {
+      delete bak._checksum;
       store = Object.assign(store, bak);
       storeRestoredFromBak = true;
+      noteRecovery('store-bak');
       try { fs.renameSync(storePath, storePath + '.corrupt-' + new Date().toISOString().replace(/[:.]/g, '-')); } catch (e2) {}
-      try { AtomicWrite.writeAtomicSync(fs, storePath, JSON.stringify(store, null, 2)); } catch (e2) {} // 2.2.7 (пакет 5а): восстановление из .bak — тоже атомарно
+      try { AtomicWrite.writeAtomicSync(fs, storePath, JSON.stringify(Stability.withChecksum(store), null, 2)); } catch (e2) {} // 2.2.7 (пакет 5а): восстановление из .bak — тоже атомарно
     }
-  } catch (e2) { /* нет живой копии */ }
+  } catch (e2) {
+    // ПА 2.2.8: биты и store, и .bak — раньше битый файл молча
+    // перезаписывался дефолтами. Теперь карантин + честная запись;
+    // первый запуск (ENOENT) карантином не считается.
+    if (e && e.code !== 'ENOENT') {
+      try { fs.renameSync(storePath, storePath + '.corrupt-' + new Date().toISOString().replace(/[:.]/g, '-')); } catch (e3) {}
+      noteRecovery('store-defaults');
+    }
+  }
 }
 // 2.2.7 (пакет 5а): карантин store.json.corrupt-* раньше копился
 // навсегда (до 8 МБ каждый) — оставляем последние 3 не старше 30 дней.
 // Временные файлы атомарной записи после kill посреди записи тоже
 // чистятся здесь: single-instance lock уже взят, живых писателей нет.
-try { AtomicWrite.pruneQuarantineSync(fs, storePath); } catch (e) {}
-try { AtomicWrite.pruneStaleTmpSync(fs, storePath); } catch (e) {}
+try { AtomicWrite.pruneQuarantineSync(fs, storePath); AtomicWrite.pruneStaleTmpSync(fs, storePath); } catch (e) { /* ПАТ: чистка карантина и всех stale tmp писателей userData (очередь диагностики и др.) — best-effort при старте */ }
+// Находка #115: зеркало gpuSafeMode в настройках = фактический маркер
+// (авто-переход в программный рендер виден галочкой, а не сюрпризом).
+try { if (store.settings) store.settings.gpuSafeMode = readCrashMarker().gpuSafeMode; } catch (e) {}
 // ---------- п.271: версионирование схемы store (schemaVersion + мигратор) ----------
 // Текущая схема — 1. Старый store.json без schemaVersion считается схемой 0.
 // Миграции идут строго по порядку 0 -> 1 -> ...; неизвестная будущая версия
@@ -1044,8 +1225,9 @@ function serializeStoreForDisk() {
         store.settings.aiKey = '';
       }
     }
-    let json = JSON.stringify(store, null, 2);
-    if (Buffer.byteLength(json, 'utf8') > STORE_SIZE_LIMIT_BYTES) { pruneStoreForSize(); json = JSON.stringify(store, null, 2); }
+    // 2.2.8 (А2 п.37): на диск — с checksum (в памяти store без неё).
+    let json = JSON.stringify(Stability.withChecksum(store), null, 2);
+    if (Buffer.byteLength(json, 'utf8') > STORE_SIZE_LIMIT_BYTES) { pruneStoreForSize(); json = JSON.stringify(Stability.withChecksum(store), null, 2); }
     wrote = true;
     return json;
   } catch (e) { console.error('save store failed', e); lastSaveError = { at: new Date().toISOString(), message: String((e && e.message) || e) }; return null; }
@@ -1232,15 +1414,20 @@ function normalizeWidgetSettings() {
   if (!store.settings || typeof store.settings !== 'object') store.settings = {};
   const s = store.settings;
   const ws = (s.widgetStats && typeof s.widgetStats === 'object') ? s.widgetStats : {};
-  s.widgetStats = { winrate: ws.winrate !== false, damage: true, battles: ws.battles !== false, survival: ws.survival === true }; // 2.2.7 (п.8): средний урон нельзя отключить
+  s.widgetStats = { winrate: ws.winrate !== false, damage: ws.damage !== false, battles: ws.battles !== false, survival: ws.survival === true }; // ПВ п.8а: средний урон отключаем
   if (!['small', 'medium', 'large'].includes(s.widgetFontSize)) s.widgetFontSize = 'medium';
   if (typeof s.widgetAccent !== 'string' || !['', 'orange', 'blue', 'green', 'purple', 'red'].includes(s.widgetAccent)) s.widgetAccent = '';
-  if (!['dark', 'transparent', 'tank'].includes(s.widgetBg)) s.widgetBg = 'dark';
+  const pchMig = Dedupe228.migrateDedupe(s); if (pchMig.migrated) Object.assign(s, pchMig.settings); // ПЧ: приглушение выкл, фон transparent -> dark+0%
+  if (!['dark', 'tank'].includes(s.widgetBg)) s.widgetBg = 'dark';
   if (typeof s.widgetShowSession !== 'boolean') s.widgetShowSession = true;
   if (typeof s.widgetShowTank !== 'boolean') s.widgetShowTank = true;
   // widget-v2: scale / lock / rows / icons / tilt-free / onboarding /
   // autostart / close behaviour / display / content protection / dock.
   s.widgetScale = clampWidgetScale(s.widgetScale);
+  // ПВ п.7: одноразовая миграция управлений размером в масштаб
+  // (guard-флаг внутри; повторные вызовы ничего не меняют).
+  const pvMig = WidgetLayout.migrateSizeControls(s);
+  if (pvMig.migrated) Object.assign(s, pvMig.settings);
   if (typeof s.widgetLocked !== 'boolean') s.widgetLocked = false;
   // Legacy widgetStats toggles (pre-v2) migrate once into widgetRows.
   if (!Array.isArray(s.widgetRows) && s.widgetStats && typeof s.widgetStats === 'object') {
@@ -1252,6 +1439,8 @@ function normalizeWidgetSettings() {
   if (typeof s.widgetTiltFree !== 'boolean') s.widgetTiltFree = false;
   if (typeof s.widgetOnboarded !== 'boolean') s.widgetOnboarded = false;
   if (typeof s.widgetAutoPhase !== 'boolean') s.widgetAutoPhase = false;
+const pnMig = WidgetReliability.migrateAutoPhase(s); // ПН-3: один раз выкл автопереключение вида у существующих профилей
+  if (pnMig.migrated) { s.widgetAutoPhase = pnMig.settings.widgetAutoPhase; s.widgetAutoPhaseMigrated228 = true; }
   if (typeof s.widgetDisplay !== 'string') s.widgetDisplay = '';
   // 2.2.7 (пакет 1): позиция виджета по мониторам {displayId:{x,y}}.
   if (!store.widgetPosByDisplay || typeof store.widgetPosByDisplay !== 'object' || Array.isArray(store.widgetPosByDisplay)) store.widgetPosByDisplay = {};
@@ -1266,8 +1455,7 @@ function normalizeWidgetSettings() {
   if (typeof s.widgetAutoCompact !== 'boolean') s.widgetAutoCompact = true;
   // Пакет 4б (п.15–21): дефолты не удивляют — приглушение ВЫКЛ, snap ВКЛ,
   // цель/спарклайн видны только при реальных данных, все виды включены.
-  if (typeof s.widgetHoverDim !== 'boolean') s.widgetHoverDim = false;
-  s.widgetHoverDimLevel = WidgetExtras.clampHoverDimLevel(s.widgetHoverDimLevel);
+  s.widgetHoverDim = false; // ПЧ: приглушение убрано, сохранённый уровень игнорируется
   if (typeof s.widgetSnapEdges !== 'boolean') s.widgetSnapEdges = true;
   if (typeof s.widgetViewHotkey !== 'string') s.widgetViewHotkey = 'CommandOrControl+Alt+V';
   s.widgetViewsEnabled = WidgetExtras.normalizeViewsEnabled(s.widgetViewsEnabled);
@@ -1282,9 +1470,9 @@ function normalizeWidgetSettings() {
   if (typeof s.widgetSparkline !== 'boolean') s.widgetSparkline = true; // 2.2.7 (пакет 3, п.8): компактный виджет при запущенной игре
   if (s.widgetColorThresholds !== null && (typeof s.widgetColorThresholds !== 'object' || !Array.isArray(s.widgetColorThresholds.winrate) || !Array.isArray(s.widgetColorThresholds.damage))) s.widgetColorThresholds = null; // 2.2.7 (п.9): пороги цветов виджета
   if (typeof s.autostart !== 'boolean') s.autostart = false;
-  // Пакет 6д: путь, последний раз записанный в автозапуск, — по нему
-  // отличаем переезд приложения от удаления записи пользователем.
-  if (typeof s.autostartPath !== 'string' || !s.autostartPath || s.autostartPath.length > 1024) s.autostartPath = null;
+  // ПАВ: путь последней записи Run + tombstone явного «выкл» —
+  // выключил сам значит выключено навсегда, пока сам не включит.
+  s.autostartPath = Autostart.cleanExePath(s.autostartPath); if (!(typeof s.autostartExplicitOffAt === 'number' && s.autostartExplicitOffAt > 0)) s.autostartExplicitOffAt = null;
   if (!['tray', 'exit', 'ask'].includes(s.closeBehavior)) s.closeBehavior = 'exit';
   return s;
 }
@@ -1405,7 +1593,7 @@ const updaterLogPath = path.join(app.getPath('userData'), 'updater.log');
 function updaterLogLine(level, msg) {
   // updater.log игрок шлёт продавцу — секреты вычищаются ДО записи (и из console тоже).
   const clean = redactSecrets(msg);
-  const line = new Date().toISOString() + ' [' + level + '] ' + clean;
+  const line = Stability.formatLogLine(level, 'updater', clean); // 2.2.8 (А2 п.24): единый формат
   // 2.2.7 (пакет 6): ротация по образцу error.log — раньше updater.log
   // рос без предела, а файл игрок шлёт продавцу. Порог 500 КБ/хвост 250 КБ.
   LogRotate.appendLogRotated(updaterLogPath, line, LogRotate.UPDATER_LOG_MAX_BYTES, LogRotate.UPDATER_LOG_KEEP_BYTES);
@@ -1435,29 +1623,19 @@ const updaterLogger = {
 // (application_id=... в каждом запросе к WG) убрать нельзя — так требует
 // сам API Wargaming; зато URL с ключом никогда не пишется в лог
 // (fetchJson/postForm не логируют URL, см. проверку в тестах).
-const SECRET_VALUE_RE = /(application_id|apiKey|api_key|access_token|aiKey|licenseKey)\s*[:=]\s*['"]?[^\s'"&,;]+/gi;
-const HEX32_RE2 = /[0-9a-f]{32}/gi;
-const BEARER_RE = /(Bearer\s+)[^\s]+/gi;
 function redactSecrets(text) {
-  let out = String(text == null ? '' : text);
+  // Одна чистка на все логи и отчёты: Diagnostics.scrubText (JSON-форма,
+  // голые ключи/JWT, Cookie целиком, имя пользователя с пробелами).
+  const live = [];
   try {
-    const live = [];
     if (store && store.settings) {
       if (store.settings.apiKey) live.push(String(store.settings.apiKey));
       if (store.settings.aiKey) live.push(String(store.settings.aiKey));
     }
     if (store && store.license && store.license.key) live.push(String(store.license.key));
     if (store && store.wgAuth && store.wgAuth.access_token) live.push(String(store.wgAuth.access_token));
-    for (const v of live) { if (v && v.length >= 8) out = out.split(v).join('[скрыто: ключ]'); }
-  } catch (e) { /* чистка не должна ронять запись (store ещё в TDZ и т.п.) */ }
-  out = out.replace(SECRET_VALUE_RE, '$1=[скрыто]');
-  out = out.replace(BEARER_RE, '$1[скрыто]');
-  out = out.replace(HEX32_RE2, '[скрыто: похож на ключ]');
-  // Поток 3, п.292: PII в диагностике.
-  out = out.replace(/[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}/g, '[скрыто: email]');
-  out = out.replace(/([\\/]Users[\\/])[^\\/:\s"']+/g, '$1[пользователь]');
-  out = out.replace(/(\/home\/)[^/\s"':]+/g, '$1[пользователь]');
-  return out;
+  } catch (e) { /* store ещё в TDZ и т.п. — чистка по форматам всё равно работает */ }
+  return Diagnostics.scrubText(text, live);
 }
 // licenseState() отдаёт полный ключ (он нужен рендереру для маскированного
 // показа maskKey(lic.key)) — в логи он попадать не должен никогда.
@@ -1477,13 +1655,102 @@ function licenseStateForLog() {
 // не отправляется и не копится вообще ничего, очередь очищается.
 const ERROR_REPORT_URL = 'https://blitz-stats-error-reports.atomscar1.workers.dev/report';
 const AI_GATEWAY_URL = 'https://blitz-stats-ai.atomscar1.workers.dev/ai/advise'; // 2.2.7: ключ только на Worker, в приложение не зашивается
+// ---------- 2.2.8 (А2 п.22/28/31): rollout, kill-switch флаги, краш-дампы ----------
+// Seed установки — хэш userData (тот же фолбэк, что diagInstallId):
+// детерминированный бакет rollout без личных данных.
+function installSeed() {
+  try { return Diagnostics.sha256Hex(app.getPath('userData')); } catch (e) { return Diagnostics.sha256Hex('blitz-stats-install'); }
+}
+// electron-updater гейтит stagingPercentage по UUID из .updaterId.
+// Засеваем его производным от установки: бакет детерминирован, двойного
+// гейта (наш процент поверх процента updater) нет.
+try {
+  const updaterIdPath = path.join(app.getPath('userData'), '.updaterId');
+  const wantId = Stability.rolloutUuidForInstall(installSeed());
+  let curId = '';
+  try { curId = fs.readFileSync(updaterIdPath, 'utf8').trim(); } catch (e) {}
+  if (curId !== wantId) { fs.mkdirSync(path.dirname(updaterIdPath), { recursive: true }); fs.writeFileSync(updaterIdPath, wantId); }
+} catch (e) { /* rollout-сеед не должен ронять запуск */ }
+// Флаги: flags.json в канале обновлений, кэш в store, офлайн — кэш,
+// нет кэша — defaults (сырая фича выключена). Файл в канале пока не
+// опубликован: fetch честно падает в фолбэк, поведение = defaults.
+let featureFlags = null;
+try {
+  featureFlags = Stability.parseFeatureFlags(store.featureFlagsCache && store.featureFlagsCache.raw);
+  if (!featureFlags && store.featureFlagsCache && store.featureFlagsCache.raw) {
+    // ПА 2.2.8: битый кэш флагов — сброс к безопасным defaults с записью.
+    store.featureFlagsCache = null;
+    noteRecovery('flags-reset');
+  }
+} catch (e) {}
+function flagEnabled(name) {
+  // ПА 2.2.8: безопасный режим после краш-лупа глушит сырые фичи даже
+  // при включённом флаге; kill-switch флаг false глушит всегда.
+  try {
+    if (gpuSafeModeAuto && Automation.SAFE_MODE_DISABLED_FLAGS.includes(name)) return false;
+    return Stability.evaluateFlag(featureFlags, name, installSeed());
+  } catch (e) { return Stability.FLAG_DEFAULTS[name] === true; }
+}
+async function refreshFeatureFlags() {
+  try {
+    const text = await fetchJson(DIRECT_UPDATE_BASE + '/flags.json', 8000);
+    const parsed = Stability.parseFeatureFlags(text);
+    if (!parsed) { logUpdater('flags: битый flags.json в канале — остаются прежние/defaults'); return false; }
+    featureFlags = parsed;
+    store.featureFlagsCache = { raw: typeof text === 'string' ? text : JSON.stringify(text), fetchedAt: new Date().toISOString() };
+    saveStore();
+    logUpdater('flags: обновлены из канала (' + Object.keys(parsed.flags).length + ' флагов)');
+    return true;
+  } catch (e) { return false; } // офлайн/404 — кэш или defaults, честно
+}
+// Краш-дампы (п.31): отправка только при включённых отчётах И флаге
+// crashDumpUpload (по умолчанию выкл) на свой приёмник; метаданные без
+// ника/ключей/путей, дамп целиком, лимит 5 МБ, отметка отправленных в
+// store. Приёмник ещё не задеплоен — флаг выключен, отправок нет.
+const CRASH_UPLOAD_URL = 'https://blitz-stats-crash-reports.atomscar1.workers.dev/crash';
+async function uploadCrashDumps() {
+  try {
+    if (isTestMode()) return { sent: 0, reason: 'test' };
+    let dumpsDir = null;
+    try { dumpsDir = app.getPath('crashDumps'); } catch (e) {}
+    if (!dumpsDir) dumpsDir = path.join(app.getPath('userData'), 'Crashpad');
+    const sentAt = (store.crashDumpsSentAt && typeof store.crashDumpsSentAt === 'object') ? store.crashDumpsSentAt : {};
+    const found = [];
+    const walk = (dir, depth) => {
+      if (depth > 4) return;
+      let entries = [];
+      try { entries = fs.readdirSync(dir, { withFileTypes: true }); } catch (e) { return; }
+      for (const ent of entries) {
+        const full = path.join(dir, ent.name);
+        if (ent.isDirectory()) walk(full, depth + 1);
+        else if (ent.isFile() && /\.dmp$/i.test(ent.name)) {
+          try { const st = fs.statSync(full); found.push({ path: full, name: ent.name, size: st.size, mtimeMs: st.mtimeMs }); } catch (e) {}
+        }
+      }
+    };
+    walk(dumpsDir, 0);
+    let sent = 0;
+    for (const d of found.sort((a, b) => b.mtimeMs - a.mtimeMs).slice(0, 3)) {
+      if (sentAt[d.name]) continue;
+      const decision = Stability.crashUploadDecision({ reportingEnabled: diagReportingEnabled(), flagEnabled: flagEnabled('crashDumpUpload'), endpoint: CRASH_UPLOAD_URL, size: d.size });
+      if (!decision.upload) return { sent, reason: decision.reason };
+      const meta = Stability.crashReportMeta({ version: APP_VERSION, platform: process.platform, arch: process.arch, reason: 'crashpad-dump', size: d.size });
+      const res = await fetch(CRASH_UPLOAD_URL, { method: 'POST', headers: { 'Content-Type': 'application/octet-stream', 'X-Blitz-Crash-Meta': JSON.stringify(meta) }, body: fs.readFileSync(d.path), signal: AbortSignal.timeout(30000) });
+      if (!res.ok) return { sent, reason: 'http-' + res.status };
+      sentAt[d.name] = new Date().toISOString();
+      sent++;
+    }
+    if (sent) { store.crashDumpsSentAt = sentAt; saveStore(); }
+    return { sent, reason: null };
+  } catch (e) { return { sent: 0, reason: String((e && e.message) || e) }; }
+}
 const DIAG_INTERVAL_MS = 5 * 60 * 1000; // самодиагностика каждые 5 минут
 const diagRuntime = {
   startedAt: Date.now(),
   installId: null,
   lastRun: null,
   history: [],
-  counters: { battlesSeen: 0, refreshes: 0, errors: 0 },
+  counters: { battlesSeen: 0, refreshes: 0, errors: 0 }, widgetClicks: WidgetReliability.emptyClickStats(), // ПН: спасённые/потерянные клики кнопок виджета
   queue: null,
   pipeline: null, // пакет 6б: дедуп error-отчётов + backoff flush
   flushTimer: null,
@@ -1499,7 +1766,7 @@ function diagEndpointSet() { return typeof ERROR_REPORT_URL === 'string' && !!ER
 function diagReportingEnabled() { return !!(store && store.settings && store.settings.errorReporting !== false); }
 function diagQueue() {
   if (!diagRuntime.queue) {
-    diagRuntime.queue = new Diagnostics.ReportQueue({ filePath: path.join(app.getPath('userData'), 'reports-queue.json') });
+    diagRuntime.queue = new Diagnostics.ReportQueue({ filePath: path.join(app.getPath('userData'), 'reports-queue.json'), onCorrupt: () => noteRecovery('queue-reset') });
   }
   return diagRuntime.queue;
 }
@@ -1537,6 +1804,8 @@ function diagLiveSecrets() {
     if (store.settings.apiKey) out.push(store.settings.apiKey);
     if (store.settings.aiKey) out.push(store.settings.aiKey);
     if (store.settings.geminiKey) out.push(store.settings.geminiKey);
+    if (store.settings.analyticsKey) out.push(store.settings.analyticsKey); // ПМ п.8
+    if (store.settings.discordClientId) out.push(store.settings.discordClientId);
     if (store.license && store.license.key) out.push(store.license.key);
     if (store.wgAuth && store.wgAuth.access_token) out.push(store.wgAuth.access_token);
   } catch (e) { /* ignore */ }
@@ -1590,7 +1859,8 @@ function diagOfflineBase() {
 // нет сетевого ИИ и локальных моделей (Ollama); детерминированные
 // проверки цифр/аномалий/раскладки работают офлайн всегда.
 function aiNetworkEnabled() {
-  return !!(store && store.settings && store.settings.aiEnabled !== false);
+  // ПА 2.2.8: kill-switch aiAdvice — сетевой ИИ можно убить флагом без релиза.
+  return !!(store && store.settings && store.settings.aiEnabled !== false) && flagEnabled('aiAdvice');
 }
 function currentStatsValidation() {
   const result = SelfCheck.validateStats({
@@ -1738,6 +2008,63 @@ async function explainDiagnostics() {
     diagRuntime.explainInFlight = false;
   }
 }
+// 2.2.8 (п.50): сторож полей WG — каждый живой ответ account/info и
+// tanks/stats проверяется section-a3; результат в store для диагностики.
+// Ответ-ошибка WG не судится (status skip внутри checkWgPayload).
+function noteWgPayload(endpoint, payload, accountId) {
+  try {
+    const r = SectionA3.checkWgPayload(endpoint, payload, accountId);
+    // 2.2.8 (п.53): схемы типов/значений поверх сторожа полей п.50.
+    const schemaKind = endpoint === 'account/info' ? 'accountInfo' : endpoint === 'tanks/stats' ? 'tanksStats' : null;
+    if (schemaKind && payload && payload.status === 'ok') {
+      const v = SectionA4.validateWgResponse(schemaKind, payload);
+      if (!v.ok) console.log('[wg-schema] ' + endpoint + ': ' + v.errors.slice(0, 5).map((e) => e.path + ' ' + e.message).join('; '));
+      if (!store.wgFieldWatch || typeof store.wgFieldWatch !== 'object') store.wgFieldWatch = {};
+      store.wgFieldWatch[endpoint + ':schema'] = { at: new Date().toISOString(), status: v.ok ? 'ok' : 'warn', errors: v.errors.slice(0, 10) };
+    }
+    if (!r || r.status === 'skip') return;
+    if (!store.wgFieldWatch || typeof store.wgFieldWatch !== 'object') store.wgFieldWatch = {};
+    store.wgFieldWatch[endpoint] = Object.assign({ at: new Date().toISOString() }, r);
+  } catch (e) { /* сторож не должен ломать загрузку статистики */ }
+}
+// 2.2.8 (п.44): анонимная аналитика. По умолчанию ВЫКЛ; без ключа
+// проекта — полное молчание; анонимный локальный UUID создаётся только
+// при включённом opt-in. Имя сервиса в UI не показывается.
+let analyticsFlushAt = 0;
+function analyticsClient() {
+  const st = store.settings || {};
+  if (st.analyticsOptIn === true && !st.analyticsId) {
+    st.analyticsId = crypto.randomUUID();
+    try { saveStore(); } catch (e) {}
+  }
+  const queuePath = path.join(app.getPath('userData'), 'analytics-queue.json');
+  return SectionA3.createAnalyticsClient({
+    enabled: st.analyticsOptIn === true,
+    projectKey: st.analyticsKey || '',
+    distinctId: st.analyticsId || 'anonymous',
+    appVersion: APP_VERSION,
+    storage: {
+      load: () => { try { return JSON.parse(fs.readFileSync(queuePath, 'utf8')); } catch (e) { return null; } },
+      save: (q) => { try { fs.writeFileSync(queuePath, JSON.stringify(q)); } catch (e) {} },
+    },
+    send: async (url, body) => {
+      try {
+        const res = await fetch(url, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body), signal: AbortSignal.timeout(8000) });
+        return res.ok;
+      } catch (e) { return false; }
+    },
+  });
+}
+function trackAnalytics(event, props) {
+  try {
+    const client = analyticsClient();
+    if (!client.track(event, props)) return;
+    const now = Date.now();
+    if (now - analyticsFlushAt < 30000 && client.queued() < 20) return;
+    analyticsFlushAt = now;
+    client.flush().catch(() => {});
+  } catch (e) { /* аналитика никогда не ломает приложение */ }
+}
 function diagDeps(reason) {
   const off = diagOfflineBase();
   return {
@@ -1748,6 +2075,7 @@ function diagDeps(reason) {
     lastRefresh: (store.lastFetchAt && !store.lastApiError) ? { ok: true, at: store.lastFetchAt } : null,
     accountId: store.account ? store.account.account_id : null,
     snapshotBaseUrl: 'https://raw.githubusercontent.com/Atomscar/blitz-stats-releases/main/snapshots',
+    snapshotInfo: () => snapshotInfo(), // ПС: локальные+серверные, даты, последний
     cacheStat: () => {
       try {
         const p = path.join(app.getPath('userData'), 'store.json');
@@ -1767,8 +2095,9 @@ function diagDeps(reason) {
       // 2.2.7 (пакет 1): плюс счётчик перезапусков и флаг «лимит исчерпан» —
       // диагностика честно показывает восстановление, а не только «живо».
       const rec = (typeof widgetRecovery !== 'undefined' && widgetRecovery) ? widgetRecovery : null;
-      const extra = { restarts: rec ? rec.attempts.length : 0, gaveUp: !!(rec && rec.gaveUp), lastReason: rec ? rec.lastReason : '' };
-      if (!widgetMode) return Object.assign({ enabled: false, alive: false }, extra);
+      const extra = { restarts: rec ? rec.attempts.length : 0, gaveUp: !!(rec && rec.gaveUp), lastReason: rec ? rec.lastReason : '', clicks: diagRuntime.widgetClicks }; // ПН
+      const auto = { autoShow: store.settings.widgetAutoShow !== false, autoDetect: store.settings.autoDetectGame !== false, gameRunning: !!(typeof widgetAutoCompact !== 'undefined' && widgetAutoCompact && widgetAutoCompact.gameRunning), gameProcessNames: GameDetect.KNOWN_NAMES };
+      if (!widgetMode) return Object.assign({ enabled: false, alive: false }, extra, auto);
       try { return Object.assign({ enabled: true, alive: !!(widgetWin && !widgetWin.isDestroyed() && !widgetWin.webContents.isDestroyed() && !extra.gaveUp) }, extra); } catch (e) { return Object.assign({ enabled: true, alive: false }, extra); }
     },
     reportUrl: ERROR_REPORT_URL,
@@ -1786,17 +2115,22 @@ function diagDeps(reason) {
     // полный результат не старше 10 минут (хэширование ~700 МБ каждые
     // 5 минут и после каждого боя — лишняя нагрузка на диск).
     integrityCheck: () => integrityCheckForDiagnostics(reason === 'manual'),
+    // 2.2.8 (п.50): сводка сторожа полей WG по живым ответам.
+    wgFieldWatch: () => SectionA3.wgFieldCheckSummary(Object.values(store.wgFieldWatch || {})),
   };
 }
 async function runDiagnosticsNow(reason) {
   if (diagRuntime.runInFlight) return diagRuntime.lastRun;
+  // ПР п.15: after-refresh не крутит диагностику в цикле обновления
+  // (было каждые ~6 с при автообновлении раз в 1 с). Реальный
+  // интервал — 5 минут; ручной запуск/старт — всегда.
+  if (!Pr228.diagShouldRun(reason, diagRuntime.lastRunAtMs || 0, Date.now())) return diagRuntime.lastRun;
   diagRuntime.runInFlight = true;
   try {
     const result = await Diagnostics.runDiagnostics(diagDeps(reason));
-    diagRuntime.lastRun = result;
+    diagRuntime.lastRun = result; diagRuntime.lastRunAtMs = Date.now();
     try { console.log('[diagnostics] run reason=' + (reason || '') + ' worst=' + result.worst + ' checks=' + result.checks.map((c) => c.id + ':' + c.status).join(',')); } catch (e) { /* ignore */ }
-    diagRuntime.history.unshift({ ranAt: result.ranAt, worst: result.worst, failed: result.checks.filter((c) => c.status === 'fail').map((c) => c.id) });
-    if (diagRuntime.history.length > 10) diagRuntime.history = diagRuntime.history.slice(0, 10);
+    diagRuntime.history = Pr228.diagHistoryPush(diagRuntime.history, { ranAt: result.ranAt, worst: result.worst, failed: result.checks.filter((c) => c.status === 'fail').map((c) => c.id) }, 10); // ПР п.15: дедуп одинаковых
     try { store.diagHistory = diagRuntime.history; } catch (e) { /* ignore */ }
     broadcast();
     // Рабочий отчёт — на каждом прогоне диагностики (раз в 5 мин + запуск),
@@ -1818,7 +2152,7 @@ function scheduleDiagRerun() {
     }, 5000);
   } catch (e) { /* ignore */ }
 }
-function diagNoteRefresh(ok) { try { if (ok) diagRuntime.counters.refreshes += 1; } catch (e) {} scheduleDiagRerun(); }
+function diagNoteRefresh(ok) { try { if (ok) diagRuntime.counters.refreshes += 1; } catch (e) {} if (ok) trackAnalytics('stats_refreshed', {}); scheduleDiagRerun(); }
 function diagNoteBattle() { try { diagRuntime.counters.battlesSeen += 1; } catch (e) {} scheduleDiagRerun(); }
 function diagCounters() {
   return { battlesSeen: diagRuntime.counters.battlesSeen, refreshes: diagRuntime.counters.refreshes, errors: diagRuntime.counters.errors, uptimeSec: Math.floor((Date.now() - diagRuntime.startedAt) / 1000) };
@@ -1833,10 +2167,7 @@ async function diagSendReport(report) {
     let retryAfterMs = 0;
     try {
       const ra = res.headers && res.headers.get ? res.headers.get('retry-after') : null;
-      if (ra) {
-        const sec = Number(ra);
-        retryAfterMs = Number.isFinite(sec) ? sec * 1000 : Math.max(0, Date.parse(ra) - Date.now());
-      }
+      retryAfterMs = NetFetch.parseRetryAfterMs(ra) || 0; // ПНЕТ: общий потолок 5 мин, без переполнения setTimeout
     } catch (e) { /* Retry-After нечитаем — обычный backoff */ }
     return { ok: res.ok, status: res.status, retryAfterMs };
   } catch (e) { return { ok: false, status: 0 }; }
@@ -1875,7 +2206,7 @@ async function sendWorkReport() {
   // при успехе, и 5-минутный троттл не срабатывал.
   try {
     if (!diagPipeline().gate.canFlush()) {
-      diagQueue().enqueue(built.report);
+      if (!diagQueue().enqueue(built.report)) return false; // не записалось — троттл не ставим
       diagRuntime.lastWorkReportAt = now;
       diagRuntime.lastWorkReportSig = sig;
       return false;
@@ -1887,7 +2218,7 @@ async function sendWorkReport() {
   // work-отчёт, дубли очередь не копит), уйдёт позже; гейт backoff
   // закрывается, чтобы flush не hammer-ил мёртвый приёмник (пакет 6б).
   if (!sent) {
-    diagQueue().enqueue(built.report);
+    if (!diagQueue().enqueue(built.report)) return false;
     try { diagPipeline().gate.noteFailure(sendRes && sendRes.retryAfterMs); } catch (e) {}
     // Отчёт в очереди — троттл считается с этого момента, иначе
     // следующий прогон диагностики снова пойдёт прямым POST.
@@ -1904,6 +2235,21 @@ async function sendWorkReport() {
 // (включая подавленные повторы — counters.errors в следующем отчёте
 // честный), а сборка — только для отчёта, который реально уходит.
 // opts.repeats — подавленные повторы, уезжают в message отчёта.
+// ПА 2.2.8: сигнатура (тип+сообщение+фрейм+версия+экран) и класс
+// триажа суффиксом в message — приёмник кластеризует по ним, старый
+// приёмник хранит текстом. Экран — только main/widget из состояния.
+function errorSignatureSuffix(err) {
+  try {
+    const e = err || {};
+    const incident = Automation.classifyIncident({ name: e.name, message: e.message, code: e.code, statusCode: e.statusCode });
+    const sig = Automation.errorSignature(e, {
+      version: APP_VERSION,
+      screen: widgetMode ? 'widget' : 'main',
+      liveSecrets: diagLiveSecrets(),
+    });
+    return Automation.signatureSuffix(sig, incident.class);
+  } catch (e2) { return ''; }
+}
 async function buildErrorReport(err, opts) {
   // Выключено галочкой — не копим и не отправляем вообще ничего.
   if (!diagReportingEnabled()) return null;
@@ -1914,6 +2260,7 @@ async function buildErrorReport(err, opts) {
       installId: await diagInstallId(),
       error: { name: e.name || 'Error', message: e.message || String(err || 'неизвестная ошибка'), stack: e.stack || '' },
       errorRepeats: (opts && opts.repeats) || 0,
+      errorSignatureSuffix: errorSignatureSuffix(err),
       diagnostics: diagRuntime.lastRun ? diagRuntime.lastRun.checks : [],
       counters: diagCounters(), logTail: diagErrorLogTail(), masteryDiag: store.lastMasteryDiag || null, liveSecrets: diagLiveSecrets(),
     });
@@ -1954,6 +2301,7 @@ function enqueueErrorReportSync(err) {
       installId,
       error: { name: e.name || 'Error', message: e.message || String(err || 'неизвестная ошибка'), stack: e.stack || '' },
       errorRepeats: repeats,
+      errorSignatureSuffix: errorSignatureSuffix(err),
       diagnostics: diagRuntime.lastRun ? diagRuntime.lastRun.checks : [],
       counters: diagCounters(), logTail: diagErrorLogTail(), masteryDiag: store.lastMasteryDiag || null, liveSecrets: diagLiveSecrets(),
     });
@@ -1974,6 +2322,12 @@ function diagStateForUi() {
     aiEnabled: aiNetworkEnabled(),
     explanation: diagRuntime.lastExplanation,
     integrity: integrityStateForUi(),
+    graphics: { hwAccelerationDisabled, gpuSafeMode: (() => { try { return readCrashMarker().gpuSafeMode; } catch (e) { return false; } })(), autoSafeMode: gpuSafeModeAuto }, // находка #115: честно в диагностике
+    // ПА 2.2.8: триаж (класс+причина+шаг), самовосстановления и план
+    // безопасного режима — экран диагностики показывает их, а не сырьё.
+    triage: Automation.triageDiagnostics(last ? last.checks : []),
+    recoveryNotices: recoveryNotices.slice(),
+    safeMode: Automation.safeModePlan({ autoSafeMode: gpuSafeModeAuto }),
   };
 }
 function startDiagnostics() {
@@ -2096,6 +2450,8 @@ async function runIntegrityCheck(mode, reason) {
       integrityRuntime.progress = null;
       if (result.ok && !result.extra.length) {
         logUpdater('integrity OK (' + mode + '/' + (reason || '') + '): ' + result.checked + '/' + result.total + ' файлов');
+      } else if (result.ok) { // ПМ п.6: extra-only = warn, не провал и не переустановка
+        logUpdater('integrity WARN extra-only (' + mode + '/' + (reason || '') + '): лишние файлы ' + result.extra.join(', '));
       } else {
         logUpdater('integrity FAILED (' + mode + '/' + (reason || '') + '): signature=' +
           JSON.stringify(result.signature) + ' bad=' + result.bad.map((b) => b.path).join(', ') +
@@ -2225,12 +2581,11 @@ async function repairIntegrity() {
   try {
     const result = await runIntegrityCheck('full', 'repair-precheck');
     if (!result) return { ok: false, message: 'Манифест целостности отсутствует — целевое восстановление невозможно, нужна переустановка поверх.' };
-    if (result.ok && !result.extra.length) return { ok: true, message: 'Все файлы целы — восстанавливать нечего.' };
+    if (result.ok) return { ok: true, warn: result.extra.length > 0, message: result.extra.length ? 'Все файлы приложения целы. Лишние файлы в каталоге: ' + result.extra.slice(0, 5).join(', ') + ' — переустановка не нужна.' : 'Все файлы целы — восстанавливать нечего.' }; // ПМ п.6
     const attempts = integrityRepairAttempts();
     // Целевой ремонт возможен только при верной подписи манифеста:
     // по неподписанному/подменённому манифесту файлы не качаем.
-    if (result.signature.ok && result.bad.length && attempts.targeted < 1) {
-      attempts.targeted += 1; saveStore();
+    if (result.signature.ok && result.bad.length && attempts.targeted < 1) { // ПМ п.6: попытка — только после успеха, сеть её не сжигает
       try {
         const loaded = await loadIntegrityManifest();
         const stagingDir = repairStagingDir();
@@ -2247,6 +2602,7 @@ async function repairIntegrity() {
         const applied = await Integrity.applyRepair({
           appDir: loaded.appDir, stagingDir, manifest: loaded.manifest, paths,
         });
+        attempts.targeted += 1; saveStore(); // ПМ п.6
         const needsRestart = applied.staged.length > 0;
         integrityRuntime.lastRepair = {
           at: new Date().toISOString(), downloaded: dl.downloaded,
@@ -2282,10 +2638,9 @@ async function repairIntegrity() {
         // Дальше — одна попытка полной переустановки поверх (ниже).
       }
     }
-    if (attempts.full < 1) {
-      attempts.full += 1; saveStore();
+    if (attempts.full < 1) { // ПМ п.6: сетевая ошибка полную попытку не сжигает
       const r = await reinstallOverCurrent();
-      if (r.ok) return r;
+      if (r.ok) { attempts.full += 1; saveStore(); return r; }
       const reportErr = new Error(Integrity.repairReportText({
         version: APP_VERSION, outcome: 'целевое восстановление и переустановка не удались',
         bad: result.bad, extra: result.extra, error: r.message,
@@ -2317,7 +2672,10 @@ async function applyStagedRepairAndRestart() {
     broadcast();
     return { ok: false, message: 'Подготовленное восстановление устарело или повреждено и было очищено. Нажмите «Восстановить повреждённые файлы» ещё раз.' };
   }
-  const plan = scan.plan;
+  const loaded = await loadIntegrityManifest(); // ПМ п.7: реверификация перед UAC
+  const verified = loaded.missing ? { ok: false, reason: 'манифест отсутствует' } : await Integrity.verifyStagedRepairPlan(stagingDir, { appVersion: APP_VERSION, appDir: loaded.appDir, manifest: loaded.manifest, manifestBytes: loaded.bytes, signatureB64: loaded.signatureB64, publicKeyPem: integrityPublicKeyPem() });
+  if (!verified.ok) { fs.rmSync(stagingDir, { recursive: true, force: true }); if (integrityRuntime.lastRepair) integrityRuntime.lastRepair = null; broadcast(); return { ok: false, message: 'Подготовленное восстановление не прошло повторную проверку (' + verified.reason + ') и было очищено. Нажмите «Восстановить повреждённые файлы» ещё раз.' }; }
+  const plan = verified.plan;
   if (process.platform !== 'win32' || integrityTestRoot()) {
     Integrity.applyStagedPlan(plan);
     fs.rmSync(stagingDir, { recursive: true, force: true });
@@ -2610,22 +2968,12 @@ function whatsNewState() {
 // Key format XXXX-XXXX-XXXX-XXXX, alphabet without ambiguous chars.
 // Last group is a checksum of the first 12 chars (SHA-256, mapped to the alphabet).
 // No ready-made keys are stored in this code; keys are issued by Muse with tools/generate-key.js.
-const KEY_ALPHABET = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
 const TRIAL_DAYS = 3;
-function keyChecksum(first12) {
-  const h = crypto.createHash('sha256').update(first12 + '|BLITZ-STATS-KEY-V1').digest();
-  let out = '';
-  for (let i = 0; i < 4; i++) out += KEY_ALPHABET[h[i] % KEY_ALPHABET.length];
-  return out;
-}
-function normalizeKey(k) { return String(k || '').toUpperCase().replace(/[^A-Z0-9]/g, ''); }
-function validateKeyFormat(k) {
-  const n = normalizeKey(k);
-  // Any wrong key gets the same clear message (shown in red by the UI).
-  if (n.length !== 16) return { ok: false, message: 'Ключ неверный, проверьте и попробуйте ещё раз' };
-  if (n.slice(12) !== keyChecksum(n.slice(0, 12))) return { ok: false, message: 'Ключ неверный, проверьте и попробуйте ещё раз' };
-  return { ok: true, key: n.slice(0, 4) + '-' + n.slice(4, 8) + '-' + n.slice(8, 12) + '-' + n.slice(12, 16) };
-}
+// 2.2.8 (П4б): формат/checksum и перекодировка русской раскладки и
+// омоглифов — key-layout.js. Кириллица, после перекодировки прошедшая
+// checksum, принимается с подсказкой; не прошедшая — отказ с подсказкой
+// про раскладку вместо голого «Ключ неверный».
+function validateKeyFormat(k) { return KeyLayout.validateLicenseKey(k); }
 function machineId() {
   const ifaces = os.networkInterfaces();
   let mac = '';
@@ -2727,7 +3075,7 @@ async function getServerFingerprint() {
 // лицензий не настроен, или когда он недоступен). Формат ключа проверяется
 // локальной контрольной суммой; привязка — hwid-v1 (2 из 3 компонента,
 // только SHA-256). Тот же ключ на другом ПК — отказ, как раньше.
-async function activateLicenseLocalHwid(keyInput, fp) {
+async function activateLicenseLocalHwid(keyInput, fp, layoutNote) {
   const v = validateKeyFormat(keyInput);
   if (!v.ok) {
     store.activationMsg = { text: v.message, kind: 'error', at: new Date().toISOString() };
@@ -2759,15 +3107,15 @@ async function activateLicenseLocalHwid(keyInput, fp) {
     }
   }
   store.license = hwidLicense.buildLocalLicenseRecord({ key: v.key, fingerprint: cur });
-  store.activationMsg = { text: hwidLicense.isServerConfigured()
+  store.activationMsg = { text: (hwidLicense.isServerConfigured()
     ? 'Ключ активирован на этом ПК (сервер лицензий временно недоступен — привязка по железу, онлайн-проверка повторится позже)'
-    : 'Ключ активирован на этом ПК (привязка по железу)', kind: 'ok', at: new Date().toISOString() };
+    : 'Ключ активирован на этом ПК (привязка по железу)') + (layoutNote ? ' ' + layoutNote : ''), kind: 'ok', at: new Date().toISOString() };
   saveStore(); flushSaveStoreSync(); // 2.2.6 (D-M1-fix, п.280): активация — на диск СРАЗУ, а не через debounce: падение в окне 500 мс не должно терять ключ
   broadcast();
   checkRevokedInBackground(v.key);
-  return { ok: true, message: 'Активация успешна! Полный доступ открыт бессрочно на этом ПК.' };
+  return { ok: true, message: 'Активация успешна! Полный доступ открыт бессрочно на этом ПК.' + (layoutNote ? ' ' + layoutNote : '') };
 }
-async function activateLicenseViaServer(keyInput) {
+async function activateLicenseViaServer(keyInput, layoutNote) {
   const fp = await getServerFingerprint();
   // 2.2.6 (D-M1, п.103): запрос проверки ключа — с таймаутом 8 с.
   // Висящий сервер больше не держит UI на «Проверяю ключ…»: по
@@ -2782,8 +3130,8 @@ async function activateLicenseViaServer(keyInput) {
     // Worker) — fallback на ЛОКАЛЬНУЮ привязку к HWID, а не ошибка.
     // Жёсткие отказы сервера (revoked, bound_to_other_pc и т.п.)
     // fallback НЕ получают: ключ не активируется.
-    if (r.reason === 'timeout' || hwidLicense.isFallbackReason(r.reason) || !hwidLicense.isServerConfigured()) {
-      return activateLicenseLocalHwid(keyInput, fp);
+    if (!hwidLicense.isHardDenyReason(r.reason) && (r.reason === 'timeout' || hwidLicense.isFallbackReason(r.reason) || !hwidLicense.isServerConfigured())) { // ПЛИЦ: revoked/bound/expired НИКОГДА не активируются локально
+      return activateLicenseLocalHwid(keyInput, fp, layoutNote);
     }
     store.activationMsg = { text: r.message || 'Не удалось активировать ключ.', kind: 'error', at: new Date().toISOString() };
     saveStore(); broadcast();
@@ -2801,7 +3149,7 @@ async function activateLicenseViaServer(keyInput) {
     : { key: keyInput, status: 'active', serverVerified: true, activatedAt: new Date().toISOString(), onlineChecked: true, revokedCheck: 'ok', expiresAt: (r.keyExpiresAt !== undefined && r.keyExpiresAt !== null) ? r.keyExpiresAt : null };
   // 2.2.7: серверное время последней успешной проверки — якорь против
   // отката часов (см. licenseState): эффективное время = max(часы, якорь).
-  if (r.serverTime) store.licenseLastServerTime = r.serverTime;
+  if (serverLicense.sanitizeServerTime(r.serverTime)) store.licenseLastServerTime = Math.max(store.licenseLastServerTime || 0, r.serverTime);
   // Токен — в память И на диск ДО flushSaveStoreSync: раньше persist
   // был fire-and-forget (await внутри), и flush мог опередить запись
   // serverLicenseTokenEnc — после перезапуска токена не было.
@@ -2812,10 +3160,10 @@ async function activateLicenseViaServer(keyInput) {
     : rem.kind === 'expires_today'
       ? `Активация успешна! Полный доступ открыт на этом ПК. Ключ истекает сегодня (${rem.dateText}).`
       : `Активация успешна! Полный доступ открыт на этом ПК. Осталось: ${rem.daysLeft} дн. (до ${rem.dateText}).`;
-  store.activationMsg = { text: 'Ключ активирован (проверено на сервере)', kind: 'ok', at: new Date().toISOString() };
+  store.activationMsg = { text: 'Ключ активирован (проверено на сервере)' + (layoutNote ? ' ' + layoutNote : ''), kind: 'ok', at: new Date().toISOString() };
   saveStore(); flushSaveStoreSync(); // 2.2.6 (D-M1-fix, п.280): активация — на диск СРАЗУ (см. локальный путь выше)
   broadcast();
-  return { ok: true, message: okMsg };
+  return { ok: true, message: okMsg + (layoutNote ? ' ' + layoutNote : '') };
 }
 (async function loadServerLicenseToken() {
   try {
@@ -2846,7 +3194,7 @@ async function healServerLicenseInBackground() {
     let baseRec = null;
     try { baseRec = fp && fp.components ? hwidLicense.buildLocalLicenseRecord({ key: lic.key, fingerprint: fp }) : null; } catch (e) { baseRec = null; }
     if (baseRec) store.license = Object.assign(baseRec, { serverVerified: true, onlineChecked: true, revokedCheck: 'ok', source: 'server', activatedAt: lic.activatedAt || baseRec.activatedAt, expiresAt: (r.keyExpiresAt !== undefined && r.keyExpiresAt !== null) ? r.keyExpiresAt : (typeof lic.expiresAt === 'number' ? lic.expiresAt : null) });
-    if (r.serverTime) store.licenseLastServerTime = r.serverTime;
+    if (serverLicense.sanitizeServerTime(r.serverTime)) store.licenseLastServerTime = Math.max(store.licenseLastServerTime || 0, r.serverTime);
     saveStore(); flushSaveStoreSync();
     broadcast();
   } catch (e) { /* best-effort: запись не трогаем */ }
@@ -2864,23 +3212,36 @@ function licenseState() {
   // 2.2.7: срок ключа. Эффективное время — max(системные часы, серверное
   // время последней успешной проверки): перевод часов назад не продлевает
   // ключ (тот же приём CLOCK_SKEW, что в trial-state-machine).
-  const nowEff = Math.max(Date.now(), store.licenseLastServerTime || 0);
-  let tokenValid = false, tokenExpiresAt = null;
+  const nowEff = Math.max(Date.now(), serverLicense.sanitizeServerTime(store.licenseLastServerTime) || 0);
+  let tokenValid = false, tokenExpiresAt = null, tokenGraceUntil = null;
   if (serverLicense.USE_SERVER_LICENSE && serverLicenseToken) {
     const v = serverLicense.verifyOfflineToken(serverLicenseToken, serverLicense.PUBLIC_KEY_JWK, nowEff);
-    tokenValid = v.valid;
-    if (v.valid) tokenExpiresAt = (v.payload.expiresAt !== undefined && v.payload.expiresAt !== null) ? v.payload.expiresAt : null;
+    // Токен другого ПК не даёт Pro (копия .blitz-license — не bearer);
+    // отпечаток ещё не посчитан (pending) — не отключаем до проверки.
+    const cachedFp = getCachedHwidFingerprint();
+    tokenValid = v.valid && (!cachedFp || serverLicense.tokenMatchesPc(v.payload, cachedFp));
+    if (v.valid) {
+      tokenExpiresAt = (v.payload.expiresAt !== undefined && v.payload.expiresAt !== null) ? v.payload.expiresAt : null;
+      tokenGraceUntil = v.payload.exp || null; // конец офлайн-grace (14 дн), виден в UI
+    }
   }
-  // 2.2.7: истёкший ключ — НЕ активен, даже если локальная привязка к железу
-  // совпала: срок решает сервер, локальный fallback его не продлевает.
+  const graceFields = { offlineGraceUntil: tokenGraceUntil, lastOnlineCheckAt: (lic && lic.lastOnlineCheckAt) || null, revoked: Pr228.isLicenseRevoked(lic) };
+  // Срок ключа считаем ДО всех веток: revoked-return использует keyFields
+  // (TDZ-краш при отозванном ключе — глубокий анализ 11:06).
   const keyExpiry = serverLicense.resolveKeyExpiry({ tokenValid, tokenExpiresAt, storedExpiresAt: (lic && typeof lic.expiresAt === 'number') ? lic.expiresAt : null, nowMs: nowEff });
   const licenseRemaining = serverLicense.formatLicenseRemaining(keyExpiry.keyExpiresAt, nowEff);
   const keyFields = { keyExpiresAt: keyExpiry.keyExpiresAt, keyDaysLeft: licenseRemaining.daysLeft, keyExpired: keyExpiry.expired, licenseRemaining };
+  // ПР п.18: revoked не даёт PRO даже при живом офлайн-токене.
+  if (graceFields.revoked) {
+    return { activated: false, key: '', trialDaysLeft, trialExpired, revokedCheck: 'revoked', revokedReason: Pr228.LICENSE_REVOKE_MESSAGE, activatedAt: (lic && lic.activatedAt) || null, onlineChecked: true, serverEnabled: serverLicense.USE_SERVER_LICENSE, hwidShortId, resetsLeft, hwidBound: false, ...graceFields, ...keyFields };
+  }
+  // 2.2.7: истёкший ключ — НЕ активен, даже если локальная привязка к железу
+  // совпала: срок решает сервер, локальный fallback его не продлевает.
   if (keyExpiry.expired) {
     return { activated: false, key: '', trialDaysLeft, trialExpired, revokedCheck: (lic && lic.revokedCheck) || null, activatedAt: (lic && lic.activatedAt) || null, onlineChecked: false, serverEnabled: serverLicense.USE_SERVER_LICENSE, hwidShortId, resetsLeft, hwidBound: false, ...keyFields };
   }
   if (tokenValid) {
-    return { activated: true, key: (lic && lic.key) || '', trialDaysLeft, trialExpired: false, revokedCheck: 'ok', activatedAt: (lic && lic.activatedAt) || null, onlineChecked: true, serverEnabled: true, serverVerified: true, hwidShortId, resetsLeft, hwidBound: true, ...keyFields };
+    return { activated: true, key: (lic && lic.key) || '', trialDaysLeft, trialExpired: false, revokedCheck: 'ok', activatedAt: (lic && lic.activatedAt) || null, onlineChecked: true, serverEnabled: true, serverVerified: true, hwidShortId, resetsLeft, hwidBound: true, ...graceFields, ...keyFields };
   }
   // 2.2.5: привязка к железу — сначала HWID (2 из 3), legacy machineId —
   // только для записей до миграции. 'pending' (отпечаток ещё считается) —
@@ -2888,18 +3249,30 @@ function licenseState() {
   if (lic && lic.key && lic.status === 'active' && lic.hwidComponents) {
     const verdict = hwidLicense.checkLocalBinding(lic, getCachedHwidFingerprint());
     if (verdict.state === 'match' || verdict.state === 'pending') {
-      return { activated: true, key: lic.key, trialDaysLeft, trialExpired: false, revokedCheck: lic.revokedCheck || 'unavailable', activatedAt: lic.activatedAt || null, onlineChecked: !!lic.onlineChecked, serverEnabled: serverLicense.USE_SERVER_LICENSE, hwidShortId, resetsLeft, hwidBound: true, hwidPending: verdict.state === 'pending', ...keyFields };
+      return { activated: true, key: lic.key, trialDaysLeft, trialExpired: false, revokedCheck: lic.revokedCheck || 'unavailable', activatedAt: lic.activatedAt || null, onlineChecked: !!lic.onlineChecked, serverEnabled: serverLicense.USE_SERVER_LICENSE, hwidShortId, resetsLeft, hwidBound: true, hwidPending: verdict.state === 'pending', ...graceFields, ...keyFields };
     }
   }
   if (lic && lic.key && lic.status === 'active' && (lic.machineId === machineId() || (lic.machineIdStable && lic.machineIdStable === machineIdStable()))) {
-    return { activated: true, key: lic.key, trialDaysLeft, trialExpired: false, revokedCheck: lic.revokedCheck || 'unavailable', activatedAt: lic.activatedAt || null, onlineChecked: !!lic.onlineChecked, serverEnabled: serverLicense.USE_SERVER_LICENSE, hwidShortId, resetsLeft, hwidBound: false, ...keyFields };
+    return { activated: true, key: lic.key, trialDaysLeft, trialExpired: false, revokedCheck: lic.revokedCheck || 'unavailable', activatedAt: lic.activatedAt || null, onlineChecked: !!lic.onlineChecked, serverEnabled: serverLicense.USE_SERVER_LICENSE, hwidShortId, resetsLeft, hwidBound: false, ...graceFields, ...keyFields };
   }
   return { activated: false, key: '', trialDaysLeft, trialExpired, revokedCheck: (lic && lic.revokedCheck) || null, activatedAt: null, onlineChecked: false, serverEnabled: serverLicense.USE_SERVER_LICENSE, hwidShortId, resetsLeft, hwidBound: false, ...keyFields };
 }
 async function activateLicense(keyInput) {
-  // Серверные лицензии v2 (поток 7): при включённом флаге локальная
-  // проверка формата НЕ выполняется — решение принимает только сервер.
-  if (serverLicense.USE_SERVER_LICENSE) return activateLicenseViaServer(keyInput);
+  // 2.2.8 (П4б): формат/checksum проверяем локально до сервера —
+  // ключ в русской раскладке исправляется здесь, мусор отклоняется с
+  // подсказкой про раскладку, а не уходит на сервер как «неверный».
+  // Решение об активации по-прежнему принимает сервер.
+  const fmt = validateKeyFormat(keyInput);
+  // Неисправляемая кириллица — отказ с подсказкой сразу. Латинский ключ
+  // с плохой checksum на серверном пути по-прежнему решает сервер
+  // (прежнее поведение не меняем), локальный путь отклонит его сам.
+  if (!fmt.ok && KeyLayout.hasCyrillic(keyInput)) {
+    store.activationMsg = { text: fmt.message, kind: 'error', at: new Date().toISOString() };
+    saveStore(); broadcast();
+    return { ok: false, message: fmt.message };
+  }
+  const layoutNote = fmt.ok && fmt.layoutFixed ? fmt.message : '';
+  if (serverLicense.USE_SERVER_LICENSE) return activateLicenseViaServer(fmt.ok ? fmt.key : keyInput, layoutNote);
   // 2.1.7: activation is FAST and never hangs. The old flow awaited the
   // online revoked-keys check (раньше — через Muse-discovery: plain GET +
   // скрытый Chromium-рендер до 25 с; удалено, теперь только прямой GET
@@ -2915,15 +3288,9 @@ async function activateLicense(keyInput) {
   //      licence is deactivated and the UI says so; if the channel is
   //      unreachable, activation stands and the check repeats later
   //      (on the next update check, which already re-checks revocation).
-  const v = validateKeyFormat(keyInput);
-  if (!v.ok) {
-    store.activationMsg = { text: v.message, kind: 'error', at: new Date().toISOString() };
-    saveStore(); broadcast();
-    return { ok: false, message: v.message };
-  }
   // 2.2.5: локальная активация — только с привязкой к HWID
   // (activateLicenseLocalHwid); machineId с MAC/hostname больше не пишется.
-  return activateLicenseLocalHwid(keyInput);
+  return activateLicenseLocalHwid(fmt.ok ? fmt.key : keyInput, null, layoutNote);
 }
 async function checkRevokedInBackground(key) {
   // Best-effort, 5 s: a slow channel must never block the UI again.
@@ -2958,14 +3325,73 @@ async function checkRevokedInBackground(key) {
     try { if (store.license && store.license.key === key && store.license.revokedCheck === 'pending') { store.license.revokedCheck = 'unavailable'; saveStore(); broadcast(); } } catch (e2) { /* ignore */ }
   }
 }
+// ПР п.18: постоянная проверка ключа — запуск + каждые 5 мин + диагностика; дедуп, не чаще раза в минуту.
+let licenseValidateInFlight = null;
+let licenseValidateTimer = null;
+let licenseValidateLastAt = 0;
+const LICENSE_VALIDATE_INTERVAL_MS = 5 * 60 * 1000;
+async function validateLicenseOnline(reason) {
+  const lic = store.license;
+  if (!lic || !lic.key || lic.status !== 'active') return null;
+  if (licenseValidateInFlight) return licenseValidateInFlight;
+  const now = Date.now();
+  if (reason !== 'startup' && licenseValidateLastAt && now - licenseValidateLastAt < 60 * 1000) return null;
+  licenseValidateLastAt = now;
+  const key = lic.key;
+  licenseValidateInFlight = (async () => {
+    try {
+      const revoked = await Promise.race([isKeyRevoked(key), new Promise((resolve) => setTimeout(() => resolve(null), 8000))]);
+      let server = null;
+      if (revoked !== true && serverLicense.USE_SERVER_LICENSE) {
+        const fp = await getServerFingerprint();
+        server = await serverLicense.validateLicenseOnline(serverLicenseDeps(), key, fp);
+        if (server && server.pro === true) {
+          if (serverLicense.sanitizeServerTime(server.serverTime)) store.licenseLastServerTime = Math.max(store.licenseLastServerTime || 0, server.serverTime);
+          if (server.token) { try { await persistServerLicenseToken(server.token); } catch (e) { /* токен в памяти */ } }
+        }
+      }
+      const outcome = Pr228.licenseOutcomeFromChecks(revoked, server);
+      if (!store.license || store.license.key !== key) return null; // ключ сменили
+      const applied = Pr228.applyLicenseValidation(store.license, outcome, Date.now());
+      store.license = applied.license;
+      if (applied.revoked) {
+        try { await persistServerLicenseToken(null); } catch (e) { /* PRO уже снят статусом */ }
+        store.activationMsg = { text: applied.message, kind: 'error', at: new Date().toISOString() };
+        try { console.log('[license] PRO снят онлайн-проверкой: ' + (outcome.reason || outcome.kind)); } catch (e) {}
+      }
+      saveStore(); broadcast();
+      return applied;
+    } catch (e) {
+      try { console.log('[license] онлайн-проверка недоступна: ' + (e && e.message)); } catch (e2) {}
+      return null;
+    } finally { licenseValidateInFlight = null; }
+  })();
+  return licenseValidateInFlight;
+}
+function startLicenseValidation() {
+  if (licenseValidateTimer) return;
+  validateLicenseOnline('startup').catch(() => {});
+  licenseValidateTimer = setInterval(() => { validateLicenseOnline('interval').catch(() => {}); }, LICENSE_VALIDATE_INTERVAL_MS);
+  if (licenseValidateTimer.unref) licenseValidateTimer.unref();
+}
+function stopLicenseValidation() { if (licenseValidateTimer) { clearInterval(licenseValidateTimer); licenseValidateTimer = null; } }
 async function deactivateLicense() {
   // Серверные лицензии v2 (поток 7): при включённом флаге сначала
   // отвязка на сервере (тратит 1 из 2 сбросов в год), потом локальная очистка.
   if (serverLicense.USE_SERVER_LICENSE && store.license && store.license.key) {
+    let serverOk = false;
     try {
       const fp = await getServerFingerprint();
-      await serverLicense.deactivateViaServer(serverLicenseDeps(), store.license.key, fp);
-    } catch (e) { /* сервер недоступен — локальная деактивация всё равно выполняется */ }
+      const r = await serverLicense.deactivateViaServer(serverLicenseDeps(), store.license.key, fp);
+      serverOk = !!(r && r.ok === true);
+    } catch (e) { serverOk = false; }
+    if (!serverOk) {
+      // Сервер отвязку не подтвердил: локально ничего не списываем и не
+      // врём про перенос — иначе активация на новом ПК упадёт bound_to_other_pc.
+      store.activationMsg = { text: 'Сервер не подтвердил отвязку ключа. Проверьте интернет и попробуйте ещё раз — лицензия на этом ПК сохранена.', kind: 'error', at: new Date().toISOString() };
+      saveStore(); broadcast();
+      return { ok: false, reason: 'server_unreachable' };
+    }
   }
   // 2.2.5: деактивация тратит 1 из 2 бесплатных сбросов привязки за 12 мес
   // (счётчик — для честного UI; лимит enforced сервером при активации).
@@ -2983,6 +3409,9 @@ if (!store.session) store.session = { startedAt: new Date().toISOString(), gameD
 let mainWin = null, widgetWin = null, widgetMode = false, tray = null, quitting = false;
 let widgetSettingsWin = null; // 2.2.7 (п.4): отдельное окно настроек виджета
 let widgetAutoShown = false; // 2.2.7 (п.1): виджет показан автоматически при запуске игры
+let widgetAutoView = null, widgetAutoViewTimer = null; // ПН-3: временный автовид «После боя» (только память, не store)
+function clearWidgetAutoView() { widgetAutoView = null; if (widgetAutoViewTimer) { clearTimeout(widgetAutoViewTimer); widgetAutoViewTimer = null; } }
+function setWidgetAutoView(v) { clearWidgetAutoView(); if (!WidgetReliability.autoSwitchAllowed(store.settings)) return false; widgetAutoView = v; widgetAutoViewTimer = setTimeout(() => { widgetAutoView = null; widgetAutoViewTimer = null; broadcast(); }, WidgetReliability.AUTO_VIEW_MS); if (widgetAutoViewTimer.unref) widgetAutoViewTimer.unref(); broadcast(); return true; }
 // 2.2.6: последний размер контента виджета в CSS-пикселях, как его
 // измерил рендерер (reportWidgetHeight/reportWidgetWidth). Окно виджета
 // живёт в DIP, а контент — в CSS-пикселях при zoomFactor=scale, поэтому
@@ -3004,6 +3433,7 @@ const startHidden = process.argv.includes('--hidden');
 // path (updater, tray, Alt+F4, OS) close the windows for real.
 let saveFlushOnQuitDone = false;
 app.on('before-quit', (e) => {
+  try { writeCrashMarker(Stability.markCleanExit(readCrashMarker())); } catch (e2) {} // находка #115: чистый выход для boot-маркера
   quitting = true;
   // 2.2.6 (D-M1, п.280): перед выходом — дождаться отложенной записи
   // store.json, иначе последние изменения потеряются. Один раз:
@@ -3018,7 +3448,7 @@ app.on('before-quit', (e) => {
 });
 app.on('will-quit', () => { // 2.2.6: снять хоткеи, остановить вотчер игры и Discord, завершить OCR-движок
   try { Hotkeys.unregisterAllHotkeys(globalShortcut); } catch (e) {}
-  try { if (gameWatcher) gameWatcher.stop(); } catch (e) {}
+  try { if (gameWatcher) gameWatcher.stop(); } catch (e) {} try { a12svc().stopWatcher(); } catch (e) {} try { a13svc().stop(); } catch (e) { console.log('[a13] stop: ' + (e && e.message)); }
   try { discordPresence.stop(); } catch (e) {}
   try { if (ocrWorkerPromise) ocrWorkerPromise.then((w) => { try { w.terminate(); } catch (e2) {} }).catch(() => {}); } catch (e) {}
 });
@@ -3147,19 +3577,18 @@ function autostartPlan() {
   const osState = readAutostartOs(exe.path || exe.hint);
   const desired = !!(store.settings && store.settings.autostart);
   const plan = Autostart.planReconcile({
-    desired,
+    desired, explicitOff: !!(store.settings && store.settings.autostartExplicitOffAt),
     os: osState,
     exePath: exe.path || exe.hint,
     recordedPath: (store.settings && store.settings.autostartPath) || null
   });
-  // Portable-подсказка есть, файла по ней нет: запись создать
-  // нельзя, план «on» был бы ложью для UI — честное отдельное
-  // состояние с подсказкой пользователю.
-  if (desired && !exe.path && plan.state === 'on') {
-    plan.state = 'portable-missing';
-    plan.reason = 'portable-exe-missing';
+  // Portable без валидного пути: запись создать нельзя, план «on»
+  // был бы ложью — честное состояние с подсказкой пользователю.
+  if (desired && !exe.path && plan.state !== 'disabled-in-windows') {
+    plan.state = exe.source && exe.source.startsWith('portable') ? 'portable-missing' : 'path-invalid';
+    plan.reason = exe.source || 'exe-path-invalid';
     plan.action = 'none';
-  }
+  } if (autostartOsCache && autostartOsCache.state === 'write-failed' && !['on', 'disabled-in-windows', 'portable-missing', 'path-invalid'].includes(plan.state) && !(plan.state === 'off' && plan.action === 'none' && !desired)) plan.state = 'write-failed';
   autostartOsCache = { at: Date.now(), os: osState, state: plan.state, reason: plan.reason };
   return { exe, os: osState, plan };
 }
@@ -3187,23 +3616,24 @@ function applyAutostart() {
   const desired = !!(store.settings && store.settings.autostart);
   const exe = autostartExe();
   try {
+    if (store.settings) store.settings.autostartExplicitOffAt = desired ? null : Date.now(); // ПАВ: tombstone явного выкл
     if (desired && !exe.path) {
-      // Portable-подсказка есть, файла по ней нет: мёртвую запись
-      // в Run не создаём, состояние перечитаем как есть.
-      try { console.log('[autostart] portable exe not found, login item not written: ' + exe.hint); } catch (e) {}
+      // Валидного локального пути нет: мёртвую/чужую запись в Run не создаём.
+      console.log('[autostart] no valid exe path, login item not written: ' + exe.source);
       autostartPlan();
       return false;
     }
-    app.setLoginItemSettings({
-      openAtLogin: desired,
-      path: exe.path || exe.hint || process.execPath,
-      args: Autostart.AUTOSTART_ARGS
-    });
-    if (store.settings) store.settings.autostartPath = desired ? (exe.path || null) : null;
-    autostartPlan();
-    return true;
+    const before = autostartPlan(); // ПАВ: прежние аргументы нашей записи сохраняем, не сбрасываем
+    if (!(desired && before.os && before.os.executableWillLaunchAtLogin)) {
+      app.setLoginItemSettings({ openAtLogin: desired, path: exe.path || exe.hint || process.execPath, args: Autostart.argsForWrite(before.os, exe.path || exe.hint, store.settings && store.settings.autostartPath) });
+    }
+    if (store.settings && exe.path) store.settings.autostartPath = exe.path; // ПАВ: путь при выкл не затираем
+    const after = autostartPlan();
+    const verdict = Autostart.verifyAutostart({ desired, explicitOff: !desired, os: after.os, exePath: exe.path || exe.hint, recordedPath: store.settings && store.settings.autostartPath });
+    if (!verdict.ok && autostartOsCache) autostartOsCache.state = verdict.state; // ПАВ: расхождение с реестром — честная ошибка UI
+    return verdict.ok;
   } catch (e) {
-    try { autostartPlan(); } catch (e2) { /* UI покажет прежнее состояние */ }
+    try { autostartPlan(); } catch (e2) { console.log('[autostart] apply failed: ' + (e && e.message)); }
     return false;
   }
 }
@@ -3220,16 +3650,15 @@ function reconcileAutostart() {
     }
     if (plan.action === 'none') return plan;
     if (plan.action === 'write-on' && !exe.path) return plan;
-    app.setLoginItemSettings({
-      openAtLogin: plan.action === 'write-on',
-      path: exe.path || exe.hint || process.execPath,
-      args: Autostart.AUTOSTART_ARGS
-    });
+    const before = autostartPlan();
+    app.setLoginItemSettings({ openAtLogin: plan.action === 'write-on', path: exe.path || exe.hint || process.execPath, args: Autostart.argsForWrite(before.os, exe.path || exe.hint, store.settings && store.settings.autostartPath) });
     if (store.settings) {
-      store.settings.autostartPath = plan.action === 'write-on' ? (exe.path || null) : null;
+      if (exe.path) store.settings.autostartPath = exe.path; // ПАВ: путь при уборке записи не затираем
       saveStore();
     }
-    autostartPlan(); // перечитать реальное состояние после записи
+    const after = autostartPlan(); // ПАВ: верификация — перечитанный реестр обязан совпасть с планом
+    const verdict = Autostart.verifyAutostart({ desired: plan.action === 'write-on', explicitOff: !!(store.settings && store.settings.autostartExplicitOffAt), os: after.os, exePath: exe.path || exe.hint, recordedPath: store.settings && store.settings.autostartPath });
+    if (!verdict.ok && autostartOsCache) autostartOsCache.state = verdict.state;
     return plan;
   } catch (e) {
     try { autostartPlan(); } catch (e2) { /* UI покажет прежнее состояние */ }
@@ -3245,7 +3674,7 @@ function cycleWidgetView() {
   // танков + выбор видов в панели) — раньше трей/хоткей заходили и в
   // выключенные виды, а рендерер тут же откатывал на «Основной».
   const next = WidgetExtras.nextWidgetView(store.widgetView || 'main', store.settings);
-  store.widgetView = next; saveStore(); broadcast(); return next;
+  clearWidgetAutoView(); store.widgetView = next; saveStore(); broadcast(); return next; // ПН-3: ручное листание отменяет автовид
 }
 function moveWidgetToNextDisplay() {
   try {
@@ -3273,7 +3702,7 @@ function buildTrayMenu() {
     { label: 'Следующий вид виджета', click: () => { cycleWidgetView(); } },
     { label: 'На другой монитор', click: () => { moveWidgetToNextDisplay(); }, enabled: (() => { try { return screen.getAllDisplays().length > 1; } catch (e) { return false; } })() },
     { label: 'Tilt-free (скрыть винрейт)', type: 'checkbox', checked: s.widgetTiltFree === true, click: (item) => { store.settings.widgetTiltFree = !!item.checked; saveStore(); broadcast(); refreshTrayMenu(); } },
-    { label: autostartUiState() === 'disabled-in-windows' ? 'Запускать с Windows (отключено в Windows)' : (autostartUiState() === 'portable-missing' ? 'Запускать с Windows (файл portable не найден)' : 'Запускать с Windows'), type: 'checkbox', checked: autostartEffectiveOn(), click: (item) => { store.settings.autostart = !!item.checked; applyAutostart(); saveStore(); broadcast(); refreshTrayMenu(); } },
+    { label: autostartUiState() === 'disabled-in-windows' ? 'Запускать с Windows (отключено в Windows)' : (autostartUiState() === 'portable-missing' ? 'Запускать с Windows (файл portable не найден)' : (autostartUiState() === 'write-failed' ? 'Запускать с Windows (не удалось изменить)' : (autostartUiState() === 'path-invalid' ? 'Запускать с Windows (путь недоступен)' : 'Запускать с Windows'))), type: 'checkbox', checked: autostartEffectiveOn(), click: (item) => { store.settings.autostart = !!item.checked; applyAutostart(); saveStore(); broadcast(); refreshTrayMenu(); } },
     { label: 'Закрытие окна (X)', submenu: [
       { label: 'Сворачивать в трей', type: 'radio', checked: (s.closeBehavior || 'exit') === 'tray', click: () => { store.settings.closeBehavior = 'tray'; saveStore(); refreshTrayMenu(); } },
       { label: 'Выходить из приложения', type: 'radio', checked: s.closeBehavior === 'exit', click: () => { store.settings.closeBehavior = 'exit'; saveStore(); refreshTrayMenu(); } },
@@ -3287,75 +3716,28 @@ function buildTrayMenu() {
 }
 function refreshTrayMenu() {
   if (!tray) return;
-  try { tray.setContextMenu(buildTrayMenu()); } catch (e) { /* ignore */ }
+  // ПР п.20: контекст-меню трея не ставим — на Windows оно съедает
+  // левый клик. Меню собирается свежим по right-click в createTray.
   try { tray.setToolTip(store.account ? ('Blitz Stats — ' + store.account.nickname + ' · ' + (store.career ? store.career.winrate + '% побед' : 'статистика загружается')) : 'Blitz Stats — аккаунт не выбран'); } catch (e) { /* ignore */ }
 }
 function createTray() {
   if (tray) return;
-  const iconPath = path.join(__dirname, 'assets', 'icon.ico');
+  const iconPath = path.join(__dirname, 'assets', 'tray-icon.png'); // ПИ 2.2.8: медальон 32px с прозрачностью, лента в трее нечитаема
   const trayIcon = fs.existsSync(iconPath) ? nativeImage.createFromPath(iconPath) : nativeImage.createEmpty();
   tray = new Tray(trayIcon);
   tray.setToolTip(store.account ? ('Blitz Stats — ' + store.account.nickname + ' · ' + (store.career ? store.career.winrate + '% побед' : 'статистика загружается')) : 'Blitz Stats — аккаунт не выбран');
-  const menu = buildTrayMenu();
-  tray.setContextMenu(menu);
-  tray.on('click', () => {
-    if (widgetMode) { setWidgetMode(false); return; }
-    if (mainWin && !mainWin.isDestroyed()) { if (mainWin.isVisible()) mainWin.hide(); else { mainWin.show(); mainWin.focus(); } }
-  });
+  const showMain = () => { if (widgetMode) setWidgetMode(false); if (mainWin && !mainWin.isDestroyed()) { if (mainWin.isMinimized()) mainWin.restore(); mainWin.show(); mainWin.focus(); } };
+  tray.on('click', () => { const act = Pr228.trayClickAction({ widgetMode, mainVisible: !!(mainWin && !mainWin.isDestroyed() && mainWin.isVisible()), mainMinimized: !!(mainWin && !mainWin.isDestroyed() && mainWin.isMinimized()) }); if (act === 'hide-main') mainWin.hide(); else showMain(); }); // левый клик: toggle
+  tray.on('double-click', showMain);
+  tray.on('right-click', () => { try { tray.popUpContextMenu(buildTrayMenu()); } catch (e) { /* меню трея не критично */ } });
 }
 
 // ---------- Application menu (Russian, replaces Electron's default File/Edit/View/Window/Help) ----------
-function buildAppMenu() {
-  const showFull = () => { setWidgetMode(false); if (mainWin && !mainWin.isDestroyed()) { mainWin.show(); mainWin.focus(); } };
-  const checkNow = async () => { showUpdateCheckResult(await checkForUpdates(true)); };
-  const template = [
-    { label: 'Файл', submenu: [
-      { label: 'Показать Blitz Stats', click: showFull },
-      { label: 'Виджет', click: () => setWidgetMode(true) },
-      { type: 'separator' },
-      { label: 'Проверить обновления', click: checkNow },
-      { type: 'separator' },
-      { label: 'Выйти', click: () => { quitting = true; app.quit(); } }
-    ] },
-    { label: 'Правка', submenu: [
-      { label: 'Отменить', role: 'undo' },
-      { label: 'Повторить', role: 'redo' },
-      { type: 'separator' },
-      { label: 'Вырезать', role: 'cut' },
-      { label: 'Копировать', role: 'copy' },
-      { label: 'Вставить', role: 'paste' },
-      { label: 'Выделить всё', role: 'selectAll' }
-    ] },
-    { label: 'Вид', submenu: [
-      { label: 'Перезагрузить окно', click: (_i, win) => { if (win && !win.isDestroyed()) win.reload(); } },
-      { label: 'Во весь экран', click: (_i, win) => { if (win && !win.isDestroyed()) win.setFullScreen(!win.isFullScreen()); } },
-      { type: 'separator' },
-      { label: 'Виджет', click: () => setWidgetMode(true) },
-      { label: 'Полная версия', click: () => setWidgetMode(false) }
-    ] },
-    { label: 'Окно', submenu: [
-      { label: 'Свернуть', role: 'minimize' },
-      { label: 'Показать / скрыть', click: () => { if (mainWin && !mainWin.isDestroyed()) { if (mainWin.isVisible()) mainWin.hide(); else showFull(); } } }
-    ] },
-    { label: 'Справка', submenu: [
-      { label: 'Проверить обновления', click: checkNow },
-      { label: 'О приложении', click: () => dialog.showMessageBox({ type: 'info', title: 'Blitz Stats', message: 'Blitz Stats ' + APP_VERSION, detail: 'Статистика World of Tanks Blitz: винрейт, средний урон, сессия и виджет.\n© 2026 Atomscar. Все права защищены.\nИконки интерфейса: Lucide 1.89.0 (ISC; часть — Feather, MIT).' }) }
-    ] }
-  ];
-  // The menu is fully Russian, top level and every submenu. It is set
-  // both as the application menu AND explicitly on the main window
-  // (win.setMenu): on Windows the application menu alone is normally
-  // enough, but 2.1.6 screenshots still showed the English default
-  // (File/Edit/View/Window/Help) — the explicit window menu makes sure
-  // the Russian menu is attached even if the application menu is ever
-  // reset. buildAppMenu is also called again after the main window is
-  // created (see app.whenReady).
-  const menu = Menu.buildFromTemplate(template);
-  Menu.setApplicationMenu(menu);
-  if (mainWin && !mainWin.isDestroyed()) { try { mainWin.setMenu(menu); } catch (e) { /* menu is best-effort */ } }
-  return menu;
+// ПР п.3: меню-бара нет ни в одном окне (buildAppMenu перекрывал null).
+function removeAppMenu(win) {
+  try { Menu.setApplicationMenu(null); } catch (e) { /* меню не критично */ }
+  if (win && !win.isDestroyed()) { try { win.setMenu(null); } catch (e) { /* best-effort */ } }
 }
-
 function careerStats() { return store.career; }
 // 2.2.7: база сессии для новых метрик виджета (фраги/опыт/засвет/
 // точность) — тоталы карьеры на старте сессии. Карьеры или тотала нет —
@@ -3368,324 +3750,200 @@ function sessionMetricBase(c) {
     baseSpotted: c ? t(c.spotted) : null,
     baseHits: c ? t(c.hits) : null,
     baseShots: c ? t(c.shots) : null,
+    // 2.2.8: выживаемость и время жизни сессии — та же честная дельта
+    // тоталов. Старая сессия без базы: null, пилюли нет до новой сессии.
+    baseSurvived: c ? t(c.survived) : null,
+    baseBattleTime: c ? t(c.battleTime) : null, baseDroppedCapture: c ? t(c.droppedCapture) : null,
   };
 }
 function sessionStats() {
   const s = store.session;
   const c = store.career || {};
-  const apiBattles = Math.max(0, (c.regularBattles || 0) - (s.baseBattles || 0));
+  const apiDelta = Pm228.honestDelta(c.regularBattles || 0, s.baseBattles || 0); // ПМ clamp: противоречие — флаг, не clamp
+  const apiBattles = apiDelta.value || 0;
   const battles = Math.max(s.battles || 0, apiBattles);
   let damage = s.damage || 0;
+  let damageContradiction = false;
   if (apiBattles > 0) {
-    // 2.2.3: урон сессии — по точному damageDealt, а не по округлённому
-    // avgDamage × бои: округление среднего (±0,5 на бой) на 29 тыс. боёв
-    // даёт ошибку до ±14 тыс. урона — сессия показывала 2 814 вместо
-    // честных 2 500 при тех же 12 боях. avgDamage — только запасной путь
-    // для старых сохранений без damageDealt.
+    // 2.2.3: урон сессии — по точному damageDealt, не avgDamage×бои (округление даёт ±14 тыс. на 29 тыс. боёв).
     const curDamage = (c.damageDealt != null) ? c.damageDealt : ((c.avgDamage || 0) * (c.regularBattles || 0));
-    damage = Math.max(damage, curDamage - (s.baseDamage || 0));
+    const dmgDelta = Pm228.honestDelta(curDamage, s.baseDamage || 0); if (dmgDelta.contradiction) damageContradiction = true; else damage = Math.max(damage, dmgDelta.value || 0);
   }
-  // 2.2.6: побед не может быть больше боёв сессии (устаревшая база /
-  // правка данных WG даёт винрейт сессии >100%).
-  const wins = Math.min(Math.max(s.wins || 0, (c.wins || 0) - (s.baseWins || 0)), battles);
-  // 2.1.10: the session base (career BEFORE the session) travels with
-  // the stats, so the renderer and the AI analysis can show «Сессия vs
-  // карьера»: winrate/avg damage were X → became Y. No other «before»
-  // values exist — the base stores only battles/wins/damage, so accuracy
-  // and survival deltas are never invented (see sessionVsCareerText).
+  // ПМ clamp: побед больше боёв / счётчик упал — wins/winrate честный
+  // null («—») + contradiction, а не подрезанная правдоподобная цифра.
+  const winsDelta = Pm228.honestDelta(c.wins || 0, s.baseWins || 0);
+  const winsRaw = Math.max(s.wins || 0, winsDelta.value || 0);
+  const contradiction = apiDelta.contradiction || winsDelta.contradiction || damageContradiction || winsRaw > battles;
+  const wins = (apiDelta.contradiction || winsDelta.contradiction || winsRaw > battles) ? null : winsRaw;
+  const damageOut = damageContradiction ? null : damage;
+  // 2.1.10: база сессии едет со статистикой («Сессия vs карьера»); других «до» нет — дельты точности/выживаемости не выдумываются.
   const baseBattles = s.baseBattles || 0, baseWins = s.baseWins || 0, baseDamage = s.baseDamage || 0;
-  // 2.2.7: сессионные средние новых метрик виджета (фраги/опыт/засвет/
-  // точность) — только из честной дельты тоталов карьеры против базы
-  // сессии. Базы нет (сессия начата до 2.2.7) или тотала нет в карьере
-  // (старое сохранение) — null, виджет покажет «—», числа не выдумываем.
-  // Отрицательная дельта (правка данных WG) — тоже null, а не 0.
+  // 2.2.7: сессионные средние — только честная дельта тоталов против базы; базы/тотала нет или дельта отрицательна — null («—»).
   const sesDiff = (cur, base) => (cur == null || base == null || !battles) ? null : ((cur - base) < 0 ? null : (cur - base));
   const dFrags = sesDiff(c.frags, s.baseFrags);
   const dXp = sesDiff(c.xp, s.baseXp);
   const dSpotted = sesDiff(c.spotted, s.baseSpotted);
   const dHits = sesDiff(c.hits, s.baseHits);
   const dShots = sesDiff(c.shots, s.baseShots);
-  return { battles, damage, wins, avgDamage: battles ? Math.round(damage / battles) : null, winrate: battles ? +(100 * wins / battles).toFixed(2) : null, startedAt: s.startedAt,
+  const dSurvived = sesDiff(c.survived, s.baseSurvived);
+  const dBattleTime = sesDiff(c.battleTime, s.baseBattleTime); const dDropped = sesDiff(c.droppedCapture, s.baseDroppedCapture);
+  return { battles, damage: damageOut, wins, contradiction, contradictionNote: contradiction ? 'Цифры источников расходятся — значение скрыто, а не подогнано.' : null, avgDamage: battles && damageOut != null ? Math.round(damageOut / battles) : null, winrate: battles && wins != null ? +(100 * wins / battles).toFixed(2) : null, startedAt: s.startedAt,
     avgFrags: dFrags == null ? null : +(dFrags / battles).toFixed(2),
     avgXp: dXp == null ? null : Math.round(dXp / battles),
     avgSpotted: dSpotted == null ? null : +(dSpotted / battles).toFixed(2),
-    accuracy: (dHits == null || !dShots) ? null : Math.min(100, +(100 * dHits / dShots).toFixed(2)),
+    accuracy: (dHits == null || !dShots) ? null : Pm228.honestPct(dHits, dShots).value,
+    // 2.2.8: выживаемость/время жизни сессии + «до сессии» для пилюль
+    // героев и виджета. Базы нет — null, дельту не выдумываем.
+    survival: dSurvived == null ? null : Pm228.honestPct(dSurvived, battles).value,
+    avgBattleTime: dBattleTime == null ? null : Math.round(dBattleTime / battles), droppedCapture: dDropped,
     baseBattles, baseWins, baseDamage,
     beforeWinrate: baseBattles ? +(100 * baseWins / baseBattles).toFixed(2) : null,
-    beforeAvgDamage: baseBattles ? Math.round(baseDamage / baseBattles) : null };
+    beforeAvgDamage: baseBattles ? Math.round(baseDamage / baseBattles) : null,
+    beforeSurvival: (baseBattles && s.baseSurvived != null) ? +(100 * s.baseSurvived / baseBattles).toFixed(2) : null,
+    beforeAccuracy: (s.baseHits != null && s.baseShots) ? +(100 * s.baseHits / s.baseShots).toFixed(2) : null,
+    beforeFrags: (baseBattles && s.baseFrags != null) ? +(s.baseFrags / baseBattles).toFixed(2) : null,
+    beforeAvgXp: (baseBattles && s.baseXp != null) ? Math.round(s.baseXp / baseBattles) : null,
+    beforeSpotted: (baseBattles && s.baseSpotted != null) ? +(s.baseSpotted / baseBattles).toFixed(2) : null,
+    beforeBattleTime: (baseBattles && s.baseBattleTime != null) ? Math.round(s.baseBattleTime / baseBattles) : null };
 }
 function dailyProgress() {
   const g = store.dailyGoals || { targetBattles: 0, targetWinrate: 0 };
   const base = store.dailyBase, c = store.career || {};
   const today = gameDayStr();
-  const battles = (base && base.date === today) ? Math.max(0, (c.regularBattles || 0) - (base.battles || 0)) : 0;
-  // 2.2.6: побед не может быть больше боёв дня (устаревшая база дня).
-  const wins = (base && base.date === today) ? Math.min(Math.max(0, (c.wins || 0) - (base.wins || 0)), battles) : 0;
-  const winrate = battles ? +(100 * wins / battles).toFixed(2) : null;
-  // 2.1.10: средний урон и урон за день — для карточек периода «Сегодня».
-  // База дня старше одного дня не считается; у базы без damage (старые
-  // сохранения) средний урон за день неизвестен — честно null, не 0.
-  const dayDamage = (base && base.date === today && base.damage != null && c.damageDealt != null) ? Math.max(0, c.damageDealt - base.damage) : null;
+  const day = (base && base.date === today) ? Pm228.deltaView({ battles: c.regularBattles || 0, wins: c.wins || 0, damage: c.damageDealt }, { battles: base.battles || 0, wins: base.wins || 0, damage: base.damage }) : null; // ПМ clamp
+  const battles = day ? day.battles : 0;
+  const wins = day ? day.wins : 0;
+  const winrate = day ? day.winrate : null;
+  // 2.1.10: урон за день для «Сегодня»; база без damage — честный null.
+  const dayDamage = day ? day.damage : null;
   return {
-    date: today, battles, wins, winrate,
+    date: today, battles, wins, winrate, contradiction: !!(day && day.contradiction), contradictionNote: day ? day.note : null,
     damage: dayDamage,
     avgDamage: (battles && dayDamage != null) ? Math.round(dayDamage / battles) : null,
     targetBattles: g.targetBattles || 0, targetWinrate: g.targetWinrate || 0,
-    battlesPct: g.targetBattles ? Math.min(100, Math.round(100 * battles / g.targetBattles)) : null,
-    winrateMet: g.targetWinrate ? (winrate != null && winrate >= g.targetWinrate) : null
+    battlesPct: g.targetBattles && battles != null ? Math.min(100, Math.round(100 * battles / g.targetBattles)) : null,
+    winrateMet: g.targetWinrate && winrate != null ? winrate >= g.targetWinrate : null
   };
 }
-// ---------- Account dynamics (2.1.8, периоды по снимкам — 2.1.10) ----------
-// The WG API returns lifetime totals only — no history. So the app records
-// ONE local snapshot per day on each successful stats refresh (date,
-// regular battles, wins, damage, winrate, avg damage; max 400 days) and
-// computes deltas against the nearest snapshot on/before today-7/30/90/365.
-// A period with no snapshot is honestly unavailable ('—'), never invented.
-// 2.1.10: each period entry now carries BOTH the delta vs career
-// (winrate/avgDamage = change in career points, as before — the Dynamics
-// table) AND the period's own stats (periodWinrate/periodAvgDamage =
-// winrate and avg damage OF the battles played in that period). The
-// top-level today/week/month objects expose the period stats for the
-// main cards: «7 дней»/«30 дней» show what was played IN the period,
-// never the career. Snapshots carry accountId (missing = own, like web);
-// someone else's snapshots never count.
-function recordSnapshot() {
+// ---------- Динамика по снимкам (ПС 2.2.8, ядро — ps228.js) ----------
+// Снимок даты = начало игрового дня + конец дня; начало не затирается
+// обновлениями того же дня. База дня/снимок, посеянные из устаревшей
+// карьеры кэша, лечатся свежим ответом, если последний бой был до
+// начала сегодняшнего дня (вчерашние бои не падают в «сегодня»).
+function lastBattleBeforeToday() {
+  const c = store.career;
+  return !!(c && c.lastBattleTime && gameDayStr(c.lastBattleTime) < gameDayStr());
+}
+function recordSnapshot(fresh) {
   const c = store.career; if (!c) return;
-  const today = gameDayStr();
-  const list = store.snapshots || (store.snapshots = []);
-  const entry = { date: today, regularBattles: c.regularBattles || 0, wins: c.wins || 0, damageDealt: c.damageDealt || 0, winrate: (c.winrate == null ? null : c.winrate), avgDamage: (c.avgDamage == null ? null : c.avgDamage), accountId: store.account ? store.account.account_id : null };
-  const i = list.findIndex((x) => x.date === today);
-  if (i >= 0) list[i] = entry; else list.push(entry);
-  if (list.length > SNAPSHOT_KEEP_DAYS) list.splice(0, list.length - SNAPSHOT_KEEP_DAYS);
-  const cutoffSnaps = gameDayShift(today, -SNAPSHOT_KEEP_DAYS);
-  for (let i = list.length - 1; i >= 0; i--) { if (!list[i] || !list[i].date || list[i].date < cutoffSnaps) list.splice(i, 1); }
-  // 2.2.5 (P1, п.72): потанковые снимки + снимки знаков — для эволюции
-  // по танкам и прогресса знаков во времени (копятся с сегодняшнего дня).
+  store.snapshots = Ps228.recordDay(store.snapshots, c, gameDayStr(),
+    store.account ? store.account.account_id : null,
+    { nowIso: new Date().toISOString(), healStart: !!fresh && lastBattleBeforeToday(), keepDays: SNAPSHOT_KEEP_DAYS });
   recordTankSnapshots();
 }
-// Snapshots of the current account only, oldest first.
-// 2.2.3: локальные снимки + серверные (раз в сутки из канала
-// Atomscar/blitz-stats-releases/snapshots/<id>.json). Серверные — в форме
-// веба (battles/damage), переводим в форму приложения; локальный снимок
-// за ту же дату свежее — он главнее. Нет серверных — только локальные.
 function mySnapshots() {
-  const list = store.snapshots || [];
   const myId = store.account ? store.account.account_id : null;
-  const local = list.filter((x) => x && (!x.accountId || !myId || x.accountId === myId)).slice().sort((a, b) => (a.date < b.date ? -1 : a.date > b.date ? 1 : 0));
-  const srv = (store.serverSnapshots && store.serverSnapshots.snapshots) || {};
-  const srvId = store.serverSnapshots ? store.serverSnapshots.accountId : null;
-  if (!Object.keys(srv).length) return local;
-  if (srvId != null && myId != null && String(srvId) !== String(myId)) return local; // чужие серверные снимки не считаются
-  const byDate = {};
-  for (const d of Object.keys(srv).sort()) {
-    const e = ServerSnapshots.toExeEntry(d, srv[d]);
-    if (e) byDate[d] = e;
-  }
-  for (const s of local) byDate[s.date] = s;
-  return Object.keys(byDate).sort().map((d) => byDate[d]);
+  const srv = store.serverSnapshots && String(store.serverSnapshots.accountId) === String(myId)
+    ? store.serverSnapshots.snapshots : null;
+  return Ps228.mergeHistory({ local: store.snapshots, server: srv, accountId: myId, today: gameDayStr() }).list;
 }
-// Фоновая загрузка серверных снимков для текущего аккаунта: не чаще
-// раза в час, ошибки молча (остаёмся на локальных). Ключ тут не нужен
-// и не используется — файл снимков публичный.
+function snapshotInfo() {
+  const myId = store.account ? store.account.account_id : null;
+  const srv = store.serverSnapshots && String(store.serverSnapshots.accountId) === String(myId)
+    ? store.serverSnapshots.snapshots : null;
+  return Ps228.snapshotStatus({ local: store.snapshots, server: srv, accountId: myId,
+    today: gameDayStr(), serverState: store.serverSnapsStatus ? store.serverSnapsStatus.state : null,
+    serverUpdatedAt: store.serverSnapsStatus ? store.serverSnapsStatus.updatedAt : null });
+}
+// Серверные снимки фоном, не чаще раза в час; статус честно пишется в
+// store, успех/неудача broadcast'ится в UI (раньше UI не узнавал).
 let serverSnapsFetching = false;
-let lastServerSnapsFailAt = 0; // 2.2.6: метка неудачной загрузки снимка — без неё каждый getState() (а значит, каждый ре-рендер) повторял запрос к каналу при 404/битом файле; backoff 60 с, как у web 2.1.11.3
+let lastServerSnapsFailAt = 0;
 async function maybeFetchServerSnapshots() {
   const acc = store.account;
-  if (!acc || !acc.account_id) return;
+  if (!acc || !acc.account_id || serverSnapsFetching) return;
   const now = Date.now();
-  if (serverSnapsFetching) return;
   if (store.lastServerSnapsFetchAt && (now - store.lastServerSnapsFetchAt) < 3600000) return;
-  if (now - lastServerSnapsFailAt < 60 * 1000) return; // 2.2.6: неудача — не дёргать канал на каждый getState()
+  if (now - lastServerSnapsFailAt < 60 * 1000) return;
   serverSnapsFetching = true;
   try {
     const text = await fetchJson(ServerSnapshots.urlFor(acc.account_id), 10000);
     const norm = ServerSnapshots.normalizeServerFile(JSON.parse(text));
-    if (norm && String(norm.accountId) === String(acc.account_id)) {
-      store.serverSnapshots = { accountId: acc.account_id, fetchedAt: new Date().toISOString(), snapshots: norm.snapshots, career: norm.career || null };
-      // 2.2.7 (K+D2): серверная карьера — в пол сразу, чтобы турниры и
-      // рейтинг пережили сброс сезона и работали офлайн.
-      if (norm.career) {
-        try {
-          const fc = CareerFloor.careerCounters(norm.career);
-          if (fc) store.careerFloor = CareerFloor.mergeCareerFloor(store.careerFloor, Object.assign({ accountId: acc.account_id }, fc));
-        } catch (e) { /* пол — страховка, не роняет загрузку снимков */ }
-      }
-      store.lastServerSnapsFetchAt = now;
-      saveStore();
-    } else {
-      lastServerSnapsFailAt = Date.now();
+    if (!norm || String(norm.accountId) !== String(acc.account_id)) throw new Error('чужой или битый файл снимков');
+    store.serverSnapshots = { accountId: acc.account_id, fetchedAt: new Date().toISOString(), snapshots: norm.snapshots, career: norm.career || null };
+    if (norm.career) {
+      try {
+        const fc = CareerFloor.careerCounters(norm.career);
+        if (fc) store.careerFloor = CareerFloor.mergeCareerFloor(store.careerFloor, Object.assign({ accountId: acc.account_id }, fc));
+      } catch (e) { console.log('[snapshots] career floor: ' + (e && e.message)); }
     }
-  } catch (e) { lastServerSnapsFailAt = Date.now(); /* нет серверных снимков — остаёмся на локальных */ }
-  finally { serverSnapsFetching = false; }
+    store.lastServerSnapsFetchAt = now;
+    store.serverSnapsStatus = { state: 'ok', at: new Date().toISOString(), count: Object.keys(norm.snapshots).length, updatedAt: norm.updatedAt || null };
+    saveStore(); broadcast();
+  } catch (e) {
+    lastServerSnapsFailAt = Date.now();
+    store.serverSnapsStatus = { state: 'error', at: new Date().toISOString(), reason: String((e && e.message) || e) };
+    saveStore(); broadcast();
+  } finally { serverSnapsFetching = false; }
 }
-// 2.1.9.3 (web): a daily base is valid only for today, for this account,
-// never above the career and never zero while the career is non-zero
-// (a zero base made «Сегодня» equal the whole career).
 function dailyBaseValid(base, c, todayStr) {
   if (!base || base.date !== todayStr) return false;
   const myId = store.account ? store.account.account_id : null;
-  if (base.accountId && myId && base.accountId !== myId) return false;
+  if (base.accountId && myId && String(base.accountId) !== String(myId)) return false;
   const cb = (c && c.regularBattles) || 0, bb = base.battles || 0;
-  if (bb === 0 && cb > 0) return false;
-  if (bb > cb) return false;
-  return true;
+  return !(bb === 0 && cb > 0) && bb <= cb;
 }
-// First load of the day snapshots lifetime totals as the day base, so
-// «Сегодня» counts only battles played after the app was first opened
-// today — 0 when the player has not played yet. A broken (zero / чужой /
-// stale) base heals itself to the current career. Returns true when the
-// base was (re)set.
-function ensureDailyBase() {
+function ensureDailyBase(fresh) {
   const c = store.career;
   if (!c || !store.account) return false;
-  const today = gameDayStr();
-  if (dailyBaseValid(store.dailyBase, c, today)) return false;
-  store.dailyBase = { date: today, accountId: store.account.account_id, battles: c.regularBattles || 0, wins: c.wins || 0, damage: c.damageDealt || 0 };
-  saveStore();
-  return true;
+  const r = Ps228.ensureDailyBase(store.dailyBase, c, gameDayStr(), store.account.account_id,
+    { fresh: !!fresh, heal: !!fresh && lastBattleBeforeToday(), nowIso: new Date().toISOString() });
+  if (r.changed) { store.dailyBase = r.base; saveStore(); }
+  return r.changed;
 }
-// Period stats from snapshots: what was played IN the last `days` days.
-// Nearest snapshot on/before the target date wins (exact); if there is
-// none yet (the app is used fewer days than the period), the earliest
-// snapshot is used honestly — with its real date and real covered days
-// (exact: false) — never the career. A snapshot from today covers 0 days,
-// so it yields no period data at all: hasData false, not 0.
 function snapshotDelta(days) {
   const cur = store.career;
-  if (!cur) return { hasData: false };
-  const list = mySnapshots();
-  if (!list.length) return { hasData: false };
-  const todayStr = gameDayStr();
-  const target = gameDayShift(todayStr, -days);
-  let best = null, exact = true;
-  for (const s of list) { if (s.date <= target && (!best || s.date > best.date)) best = s; }
-  if (!best) { best = list[0]; exact = false; }
-  const daysCovered = Math.max(0, Math.round((new Date(todayStr) - new Date(best.date)) / 86400000));
-  if (daysCovered === 0) return { hasData: false };
-  // 2.2.6: clamp at 0 — a snapshot HIGHER than the career (stale snapshot,
-  // WG-side correction, transient low career read) used to yield negative
-  // battles/wins/damage and a fake winrate (negative/negative, e.g.
-  // 122.62% — see BLITZ_TEST_DYNAMICS stale-snapshot case). Same clamp
-  // as snapshotRangeDelta; winrate/avgDamage stay null when db is 0.
-  const db = Math.max(0, (cur.regularBattles || 0) - (best.regularBattles || 0));
-  // 2.2.6 (06:06): побед не может быть больше боёв периода — снимок с
-  // заниженными победами (WG поправил данные) давал винрейт 120%+ в
-  // карточках периодов. Тот же класс, что в session/daily/tracking.
-  const dw = Math.min(Math.max(0, (cur.wins || 0) - (best.wins || 0)), db);
-  const dd = Math.max(0, (cur.damageDealt || 0) - (best.damageDealt || 0));
-  // 2.2.6: winrate/avgDamage — показатели ЗА период; winrateDelta/
-  // avgDamageDelta — период МИНУС карьера (как на сайте, 2.1.10.15):
-  // ячейка «Винрейт: 83.62% (+21.68% к карьере)» читается именно так.
-  // Раньше delta была изменением карьеры (61.95−61.9=+0.08) — та же
-  // подпись показывала другое число, чем сайт, а periods[] отдавал
-  // в досье ИИ +0.08% вместо реальных 83.62% за период.
-  const pWr = db ? +(100 * dw / db).toFixed(2) : null;
-  const pAvg = db ? Math.round(dd / db) : null;
-  return { hasData: true, date: best.date, days: exact ? days : daysCovered, exact,
-    battles: db, wins: dw, damage: dd,
-    winrate: pWr,
-    avgDamage: pAvg,
-    winrateDelta: (pWr != null && cur.winrate != null) ? +(pWr - cur.winrate).toFixed(2) : null,
-    avgDamageDelta: (pAvg != null && cur.avgDamage != null) ? pAvg - cur.avgDamage : null };
+  if (!cur) return { hasData: false, days };
+  return Ps228.periodDelta(mySnapshots(), Object.assign({}, cur, { accountId: store.account ? store.account.account_id : null }), days, gameDayStr());
 }
-// 2.2.6 (D-M1, R-WG-03(1)): пропуск между снимками — если между двумя
-// соседними снимками больше 36 ч (пропущен минимум один полный день),
-// период считается по СТАРОМУ снимку, а разница молча приписывается
-// периоду. Честно отдаём самый большой такой пропуск в getState()
-// (S.snapshotGap), чтобы UI показал «данные с <дата>, пропуск <N> дн.»
-// вместо молчаливого вычитания. null — пропусков нет.
 function computeSnapshotGap() {
-  try {
-    const list = mySnapshots();
-    let worst = null;
-    for (let i = 1; i < list.length; i++) {
-      const prev = new Date(list[i - 1].date).getTime();
-      const cur = new Date(list[i].date).getTime();
-      if (!Number.isFinite(prev) || !Number.isFinite(cur) || cur <= prev) continue;
-      const gapMs = cur - prev;
-      if (gapMs > 36 * 3600 * 1000) {
-        const daysMissing = Math.max(1, Math.round(gapMs / 86400000) - 1);
-        if (!worst || gapMs > worst.gapMs) worst = { gapMs, from: list[i - 1].date, to: list[i].date, daysMissing };
-      }
-    }
-    return worst ? { from: worst.from, to: worst.to, daysMissing: worst.daysMissing } : null;
-  } catch (e) { return null; }
+  const list = mySnapshots();
+  let worst = null;
+  for (let i = 1; i < list.length; i++) {
+    const gap = Ps228.dayDiff(list[i - 1].date, list[i].date);
+    if (gap > 1 && (!worst || gap > worst.gap)) worst = { gap, from: list[i - 1].date, to: list[i].date, daysMissing: gap - 1 };
+  }
+  return worst ? { from: worst.from, to: worst.to, daysMissing: worst.daysMissing } : null;
 }
-// 2.2.5 (п.56): Recent Performance — последние N одиночных боёв из
-// журнала боёв этого ПК (battleHistory, battles===1) против карьеры.
 const RECENT_OPTIONS = [50, 100, 500, 1000];
 function computeRecentPerf(n) {
-  const want = RECENT_OPTIONS.includes(n) ? n : 100;
-  const c = store.career;
-  const singles = (Array.isArray(store.battleHistory) ? store.battleHistory : []).filter((e) => e && e.battles === 1);
-  const last = singles.slice(-want);
-  const battles = last.length;
-  const wins = last.reduce((s, e) => s + (e.wins ? 1 : 0), 0);
-  const damage = last.reduce((s, e) => s + (Number(e.damage) || 0), 0);
-  const winrate = battles ? +(100 * wins / battles).toFixed(2) : null;
-  const avgDamage = battles ? Math.round(damage / battles) : null;
-  return { n: want, available: singles.length, battles, wins, winrate, avgDamage,
-    winrateVsCareer: (winrate != null && c && c.winrate != null) ? +(winrate - c.winrate).toFixed(2) : null,
-    avgDamageVsCareer: (avgDamage != null && c && c.avgDamage != null) ? avgDamage - c.avgDamage : null };
+  return Pr228.recentPerfFromHistory(store.battleHistory, n, store.career);
 }
 function computeDynamics() {
   const cur = store.career;
-  const empty = { periods: [], today: { hasData: false }, week: { hasData: false }, month: { hasData: false } };
+  const empty = { periods: [], today: { hasData: false }, week: { hasData: false }, month: { hasData: false }, snapshotsInfo: snapshotInfo() };
   if (!cur || !mySnapshots().length) return empty;
-  // periods[] — показатели ЗА период (battles/wins = прирост,
-  // winrate/avgDamage = винрейт и средний урон за период) плюс
-  // winrateDelta/avgDamageDelta = период МИНУС карьера (как на сайте,
-  // 2.1.10.15) и periodWinrate/periodAvgDamage — те же значения
-  // под явными именами для досье ИИ. 7 days is a column now too
-  // («За неделю», as on the web).
   const periods = [7, 30, 60, 90, 365].map((days) => {
     const d = snapshotDelta(days);
     if (!d.hasData) return { days, available: false };
-    return { days, available: true, date: d.date, exact: d.exact, battles: d.battles, wins: d.wins, damage: d.damage, winrate: d.winrate, avgDamage: d.avgDamage, winrateDelta: d.winrateDelta, avgDamageDelta: d.avgDamageDelta, periodWinrate: d.winrate, periodAvgDamage: d.avgDamage };
+    return { days, available: true, date: d.date, exact: d.exact, shortHistory: d.shortHistory, historyDays: d.historyDays, baseLabel: d.baseLabel, battles: d.battles, wins: d.wins, damage: d.damage, winrate: d.winrate, avgDamage: d.avgDamage, winrateDelta: d.winrateDelta, avgDamageDelta: d.avgDamageDelta, periodWinrate: d.winrate, periodAvgDamage: d.avgDamage, contradiction: d.contradiction };
   });
-  // «Сегодня» — прирост с начала дня по (уже чиненной в getState) базе дня.
   const todayStr = gameDayStr();
   let today = { hasData: false };
-  const db = store.dailyBase;
-  if (dailyBaseValid(db, cur, todayStr)) {
+  if (dailyBaseValid(store.dailyBase, cur, todayStr)) {
     const dp = dailyProgress();
-    today = { hasData: true, date: todayStr, days: 0, exact: true, battles: dp.battles, wins: dp.wins, damage: Math.max(0, (cur.damageDealt || 0) - (db.damage || 0)), winrate: dp.winrate, avgDamage: dp.battles ? Math.round(Math.max(0, (cur.damageDealt || 0) - (db.damage || 0)) / dp.battles) : null,
+    today = { hasData: true, date: todayStr, days: 1, exact: true, battles: dp.battles, wins: dp.wins, damage: dp.damage, winrate: dp.winrate, avgDamage: dp.avgDamage, contradiction: dp.contradiction,
+      baseLabel: store.dailyBase.provisional ? 'база уточняется после обновления статистики' : 'с начала игрового дня (05:00)',
       winrateDelta: null, avgDamageDelta: null };
   }
-  // 2.2.5 (п.70): 60 дней и произвольный период (custom — из
-  // store.customPeriod {from, to}).
   const cp = (store.customPeriod && typeof store.customPeriod.from === 'string' && typeof store.customPeriod.to === 'string')
     ? snapshotRangeDelta(store.customPeriod.from, store.customPeriod.to) : { hasData: false };
-  return { periods, today, week: snapshotDelta(7), month: snapshotDelta(30), days60: snapshotDelta(60), days90: snapshotDelta(90), year: snapshotDelta(365), custom: cp };
+  return { periods, today, week: snapshotDelta(7), month: snapshotDelta(30), days60: snapshotDelta(60), days90: snapshotDelta(90), year: snapshotDelta(365), custom: cp, snapshotsInfo: snapshotInfo() };
 }
-// 2.2.5 (п.70): произвольный период — прирост между снимками на две
-// даты (ближайший снимок на дату или раньше; поздняя граница «сегодня»
-// — текущая карьера; exact:false, если точной даты нет).
 function snapshotRangeDelta(fromDate, toDate) {
   const cur = store.career;
-  if (!cur || !fromDate || !toDate || fromDate >= toDate) return { hasData: false };
-  const list = mySnapshots();
-  if (!list.length) return { hasData: false };
-  const todayStr = gameDayStr();
-  let from = null, to = null;
-  for (const s of list) { if (s.date <= fromDate && (!from || s.date > from.date)) from = s; if (s.date <= toDate && (!to || s.date > to.date)) to = s; }
-  if (!from) return { hasData: false };
-  let b, bDate;
-  if (toDate >= todayStr) { b = { regularBattles: cur.regularBattles || 0, wins: cur.wins || 0, damageDealt: cur.damageDealt || 0 }; bDate = todayStr; }
-  else if (to) { b = to; bDate = to.date; }
-  else return { hasData: false };
-  const daysCovered = Math.max(0, Math.round((new Date(bDate) - new Date(from.date)) / 86400000));
-  if (daysCovered === 0) return { hasData: false };
-  const db = Math.max(0, (b.regularBattles || 0) - (from.regularBattles || 0));
-  // 2.2.6 (06:06): тот же clamp, что в snapshotDelta — иначе произвольный
-  // период показывает винрейт 150% при заниженных победах в снимке.
-  const dw = Math.min(Math.max(0, (b.wins || 0) - (from.wins || 0)), db);
-  const dd = Math.max(0, (b.damageDealt || 0) - (from.damageDealt || 0));
-  return { hasData: true, date: from.date, toDate: bDate, days: daysCovered, exact: (from.date === fromDate && bDate === toDate),
-    battles: db, wins: dw, damage: dd,
-    winrate: db ? +(100 * dw / db).toFixed(2) : null,
-    avgDamage: db ? Math.round(dd / db) : null,
-    winrateDelta: null, avgDamageDelta: null };
+  if (!cur) return { hasData: false };
+  return Ps228.rangeDelta(mySnapshots(), Object.assign({}, cur, { accountId: store.account ? store.account.account_id : null }), fromDate, toDate, gameDayStr());
 }
 // ---------- Карточка танка и свежесть энциклопедии (2.2.5) ----------
 // Проверенные негативы (10.12.2026, п.16/58/63/57): BlitzKit
@@ -3700,15 +3958,22 @@ async function fetchTankProfile(tankId) {
   const id = Number(tankId);
   if (!isFinite(id)) return { tankId: id, hasData: false };
   if (tankProfileCache[id]) return tankProfileCache[id];
-  const p = { tankId: id, hasData: false };
-  tankProfileCache[id] = p;
+  // ПЭ: энциклопедия недоступна (нет ключа/офлайн/танка нет в ней) —
+  // базовые ТТХ из локальной таблицы и каталога, существующий танк не
+  // бывает пустым. Локальный и отрицательный результат НЕ кэшируются:
+  // раньше один сбой навсегда помечал танк «без данных».
+  const local = () => Pe228.localProfile(id,
+    (typeof FALLBACK_TANK_META !== 'undefined' && FALLBACK_TANK_META[id]) ||
+    (store.tankMeta && store.tankMeta[id]) ||
+    (store.topTanks || []).find((t) => t && Number(t.tankId) === id) || null,
+    P1Features.tankSpec(id, TankSpecs));
   try {
     const k = requireApiKey();
-    if (!k.ok || !store.account) return p;
-    const body = await fetchJson('https://' + apiHost(store.account.region) + '/wotb/encyclopedia/vehicles/?application_id=' + encodeURIComponent(k.key) + '&tank_id=' + id + '&fields=' + TANK_PROFILE_FIELDS, 12000);
+    if (!k.ok || !store.account) return local();
+    const body = await fetchJson(wgBase(store.account.region) + '/wotb/encyclopedia/vehicles/?application_id=' + encodeURIComponent(k.key) + '&tank_id=' + id + '&fields=' + TANK_PROFILE_FIELDS, 12000);
     const d = JSON.parse(body);
     const v = d && d.status === 'ok' && d.data ? d.data[id] : null;
-    if (!v || !v.name) return p;
+    if (!v || !v.name) return local();
     const dp = v.default_profile || {};
     // 2.2.7 (баг 4): WG отдаёт shells КАРТОЙ по id снарядов, а не плоским
     // {damage, penetration} — берём первый снаряд карты, иначе урон/
@@ -3741,28 +4006,14 @@ async function fetchTankProfile(tankId) {
       enginePower: (engine.power != null ? Number(engine.power) : null),
       weight: (dp.weight != null ? Number(dp.weight) : null),
       armorHull: armor.hull || null, armorTurret: armor.turret || null };
-    // 2.2.7 (баг 4): любое поле орудия, которое API не отдало, — из
-    // локальной таблицы ТТХ (та же, что в мета-отчёте): урон idx 3,
-    // пробитие idx 4, перезарядка idx 5, ДПМ idx 6, HP idx 0,
-    // скорость idx 1, обзор idx 2. У автозарядки перезарядки нет —
-    // честный null, а не 0 (см. «Тип орудия» в сравнении).
-    try {
-      const specRow = TankSpecs && TankSpecs.tanks ? (TankSpecs.tanks[String(id)] || TankSpecs.tanks[Number(id)]) : null;
-      if (Array.isArray(specRow)) {
-        const specNum = (i) => (specRow[i] != null && isFinite(Number(specRow[i])) ? Number(specRow[i]) : null);
-        if (out.hp == null) out.hp = specNum(0);
-        if (out.speed == null) out.speed = specNum(1);
-        if (out.viewRange == null) out.viewRange = specNum(2);
-        if (out.damage == null) out.damage = specNum(3);
-        if (out.penetration == null) out.penetration = specNum(4);
-        if (out.reload == null) out.reload = specNum(5);
-        if (out.dpm == null) out.dpm = specNum(6);
-        if (out.dpm == null && out.damage != null && out.reload) out.dpm = Math.round((out.damage * 60) / out.reload);
-      }
-    } catch (e) { /* локальная таблица недоступна — остаются значения API */ }
-    tankProfileCache[id] = out;
-    return out;
-  } catch (e) { return p; }
+    // Поля, которые API не отдало, добираются из локальной таблицы
+    // ТТХ (ПЭ, Pe228.mergeProfile); у автозарядки перезарядки нет —
+    // честный null, а не 0. Кэшируется только профиль энциклопедии.
+    const merged = Pe228.mergeProfile(Object.assign({ source: 'api' }, out), local());
+    if (merged.dpm == null && merged.damage != null && merged.reload) merged.dpm = Math.round((merged.damage * 60) / merged.reload);
+    if (Pe228.shouldCacheProfile(merged)) tankProfileCache[id] = merged;
+    return merged;
+  } catch (e) { console.log('[tank-profile] ' + id + ': ' + (e && e.message)); return local(); }
 }
 let encycloInfoInFlight = null;
 async function fetchEncyclopediaInfo() {
@@ -3774,12 +4025,12 @@ async function fetchEncyclopediaInfo() {
     try {
       const k = requireApiKey();
       if (!k.ok || !store.account) return cur;
-      const body = await fetchJson('https://' + apiHost(store.account.region) + '/wotb/encyclopedia/info/?application_id=' + encodeURIComponent(k.key), 10000);
+      const body = await fetchJson(wgBase(store.account.region) + '/wotb/encyclopedia/info/?application_id=' + encodeURIComponent(k.key), 10000);
       const d = JSON.parse(body);
       const info = d && d.status === 'ok' && d.data ? d.data : null;
       if (!info || !info.game_version) return cur;
       const next = { gameVersion: info.game_version, tanksUpdatedAt: info.tanks_updated_at || null, checkedAt: now };
-      if (cur && cur.gameVersion && next.gameVersion !== cur.gameVersion) store.tankMeta = {};
+      if (WgAccuracy.encyclopediaInvalidation(cur, next).invalidate) { store.tankMeta = {}; for (const id of Object.keys(tankProfileCache)) delete tankProfileCache[id]; }
       store.encycloInfo = next; saveStore();
       return next;
     } catch (e) { return cur; } finally { encycloInfoInFlight = null; }
@@ -3793,22 +4044,9 @@ async function fetchEncyclopediaInfo() {
 // hasData false, рендерер честно пишет «пока нет данных».
 function historyChartData() {
   const list = mySnapshots();
-  const days = [];
-  for (let i = 1; i < list.length; i++) {
-    const prev = list[i - 1], cur = list[i];
-    // Пакет 5б: NaN/Infinity/строки в снимке не дают точку графика.
-    const cnt = (v) => (typeof v === 'number' && Number.isFinite(v) && v >= 0 ? v : null);
-    if (cnt(cur.regularBattles) == null || cnt(prev.regularBattles) == null || cnt(cur.wins) == null || cnt(prev.wins) == null) continue;
-    const b = cur.regularBattles - prev.regularBattles;
-    if (!Number.isInteger(b) || b <= 0) continue;
-    // 2.2.6: clamp — устаревший снимок / правка данных WG может дать
-    // отрицательный прирост побед/урона (винрейт дня −50%) или побед
-    // больше боёв (винрейт 200%). Побед не может быть больше боёв дня.
-    const w = Math.min(Math.max(0, (cur.wins || 0) - (prev.wins || 0)), b);
-    const dmg = Math.max(0, (cnt(cur.damageDealt) || 0) - (cnt(prev.damageDealt) || 0));
-    days.push({ date: cur.date, battles: b, wins: w, winrate: +(100 * w / b).toFixed(2), avgDamage: Math.round(dmg / b) });
-  }
-  return SelfCheck.sanitizeHistoryChart({ hasData: days.length > 0, days: days.slice(-30), snapshots: list.length }); // пакет 5б: последний рубеж перед UI
+  const career = store.career ? Object.assign({}, store.career, { accountId: store.account ? store.account.account_id : null }) : null;
+  const days = Ps228.dailySeries(list, career, gameDayStr());
+  return SelfCheck.sanitizeHistoryChart({ hasData: days.length > 0, days: days.slice(-30), snapshots: list.length });
 }
 
 // ---------- 2.2.6: подключение идей (discord/hotkeys/game-detect/ocr/quests/trend/compare/farm/trial) ----------
@@ -3829,20 +4067,52 @@ function questData(sanitized) {
   const maxBattleDamage = (typeof store.maxBattleDamage === 'number' && Number.isFinite(store.maxBattleDamage) && store.maxBattleDamage > 0) ? store.maxBattleDamage : 0;
   return { career: core.career, topTanks: core.topTanks || [], sessionBattles: store.sessionBattles, maxBattleDamage };
 }
+// 2.2.8 (П4б): достижения — запись на аккаунт
+// (settings.questsByAccount[account_id] = {unlocked, seeded}), а не
+// глобальная: смена аккаунта не тащит чужие достижения и не устраивает
+// ветерану-альту поток фанфар. Legacy questsUnlocked один раз
+// забирается первым аккаунтом, который его увидит (guard
+// questsLegacyClaimedBy), дальше — зеркало текущего аккаунта.
+function questRecord(create) {
+  const accId = store.account && store.account.account_id ? String(store.account.account_id) : '';
+  if (!accId) return { unlocked: store.settings.questsUnlocked || {}, seeded: true, accId: '' };
+  if (!store.settings.questsByAccount || typeof store.settings.questsByAccount !== 'object') store.settings.questsByAccount = {};
+  let rec = store.settings.questsByAccount[accId];
+  if (!rec || typeof rec !== 'object') {
+    if (!create) return { unlocked: {}, seeded: false, accId };
+    const legacy = store.settings.questsUnlocked || {};
+    const claimLegacy = !store.settings.questsLegacyClaimedBy && Object.keys(legacy).length > 0;
+    rec = { unlocked: claimLegacy ? Object.assign({}, legacy) : {}, seeded: claimLegacy };
+    if (claimLegacy) store.settings.questsLegacyClaimedBy = accId;
+    store.settings.questsByAccount[accId] = rec;
+  }
+  if (!rec.unlocked || typeof rec.unlocked !== 'object') rec.unlocked = {};
+  return { unlocked: rec.unlocked, seeded: rec.seeded === true, accId, rec };
+}
 function checkQuestsAndNotify() {
   try {
-    const unlocked = store.settings.questsUnlocked || {};
-    const fresh = Quests.newlyUnlocked(questData(), unlocked);
-    if (!fresh.length) return;
-    const all = Quests.evaluateQuests(questData(), unlocked);
-    fresh.forEach((id) => { store.settings.questsUnlocked[id] = new Date().toISOString(); });
+    // Baseline сеем только когда карьера реально загружена: пустые
+    // данные при старте не должны «засеять» ветерана нулём вех.
+    const career = store.career;
+    if (!career || !(Number(career.totalBattles) > 0)) return;
+    const qr = questRecord(true);
+    const plan = Quests.planUnlocks(questData(), qr.unlocked, { seeded: qr.seeded });
+    if (!plan.baseline.length && !plan.fresh.length && qr.seeded) return;
+    const all = Quests.evaluateQuests(questData(), qr.unlocked);
+    // Тихий baseline: вехи до начала учёта — без уведомлений/конфетти
+    // и без ложной сегодняшней даты («открыто ранее»).
+    plan.baseline.forEach((id) => { qr.unlocked[id] = Quests.BASELINE_MARK; });
+    plan.fresh.forEach((id) => { qr.unlocked[id] = new Date().toISOString(); });
+    if (qr.rec) qr.rec.seeded = true;
+    store.settings.questsUnlocked = Object.assign({}, qr.unlocked);
     saveStore();
-    console.log('[quests] unlocked: ' + fresh.join(', '));
+    if (plan.baseline.length) console.log('[quests] baseline: ' + plan.baseline.length + ' достижений отмечено без фанфар');
+    if (!plan.fresh.length) return;
+    console.log('[quests] unlocked: ' + plan.fresh.join(', '));
     if (store.settings.battlePopups !== false) {
       try {
-        const titles = fresh.map((id) => { const q = all.find((x) => x.id === id); return q ? (q.icon + ' ' + q.title) : id; });
-        const { Notification } = require('electron');
-        if (Notification.isSupported()) new Notification({ title: '🏆 Новое достижение Blitz Stats', body: titles.join('\n') }).show();
+        const titles = plan.fresh.map((id) => { const q = all.find((x) => x.id === id); return q ? (q.icon + ' ' + q.title) : id; });
+        osNotify({ title: '🏆 Новое достижение Blitz Stats', body: titles.join('\n') }, 'main');
       } catch (e) { /* уведомления — best effort */ }
     }
   } catch (e) { console.log('[quests] check failed: ' + (e && e.message)); }
@@ -3874,11 +4144,13 @@ async function restartDiscordPresence() {
 function applyWidgetHotkey() {
   try {
     const owned = [registeredWidgetHotkey, registeredViewHotkey].filter(Boolean);
-    const res = Hotkeys.registerHotkeys(globalShortcut, Hotkeys.defaultHotkeyDefs(store.settings, { toggleWidget: () => setWidgetMode(!widgetMode), cycleWidgetView: () => { if (widgetMode) cycleWidgetView(); } }), { owned: owned });
+    // 2.2.8 (П0): previousById — откат: смена на занятую/невалидную
+    // комбинацию не снимает прежнюю регистрацию (см. hotkeys.js).
+    const res = Hotkeys.registerHotkeys(globalShortcut, Hotkeys.defaultHotkeyDefs(store.settings, { toggleWidget: () => setWidgetMode(!widgetMode), cycleWidgetView: () => { if (widgetMode) cycleWidgetView(); } }), { owned: owned, previousById: { 'toggle-widget': registeredWidgetHotkey || '', 'cycle-widget-view': registeredViewHotkey || '' } });
     hotkeyStatus = res['toggle-widget'] || null;
-    registeredWidgetHotkey = hotkeyStatus && hotkeyStatus.ok ? hotkeyStatus.accelerator : null;
+    registeredWidgetHotkey = hotkeyStatus && hotkeyStatus.activeAccelerator ? hotkeyStatus.activeAccelerator : null;
     viewHotkeyStatus = res['cycle-widget-view'] || (store.settings && store.settings.widgetViewHotkey === '' ? { ok: true, disabled: true, accelerator: '' } : null);
-    registeredViewHotkey = viewHotkeyStatus && viewHotkeyStatus.ok && viewHotkeyStatus.accelerator ? viewHotkeyStatus.accelerator : null;
+    registeredViewHotkey = viewHotkeyStatus && viewHotkeyStatus.activeAccelerator ? viewHotkeyStatus.activeAccelerator : null;
     if (hotkeyStatus && !hotkeyStatus.ok) console.log('[hotkeys] ' + (hotkeyStatus.message || hotkeyStatus.reason));
     if (viewHotkeyStatus && !viewHotkeyStatus.ok) console.log('[hotkeys] вид: ' + (viewHotkeyStatus.message || viewHotkeyStatus.reason));
   } catch (e) { hotkeyStatus = { ok: false, reason: 'register-failed', message: String(e && e.message || e) }; }
@@ -3896,7 +4168,7 @@ function startGameWatcher() {
         // 2.2.7 (п.1): авто-показ виджета при запуске игры (без кражи фокуса — setWidgetMode использует showInactive).
         if (store.settings.widgetAutoShow !== false && !widgetMode) { try { widgetAutoShown = true; setWidgetMode(true); } catch (e) {} }
         // 2.2.7 (пакет 3, п.8): авто-компакт при запуске игры.
-        try { WidgetAdvice.autoCompactOnLaunch(widgetAutoCompact, { enabled: store.settings.widgetAutoCompact !== false, userSize: store.settings.widgetSize }); applyWidgetSettings(); broadcast(); } catch (e) {}
+        try { WidgetAdvice.autoCompactOnLaunch(widgetAutoCompact, { enabled: store.settings.widgetAutoCompact !== false, userSize: derivedWidgetSizeName() }); applyWidgetSettings(); broadcast(); } catch (e) {}
       },
       onExit: (ev) => {
         if (!store.settings.autoDetectGame) return;
@@ -3905,7 +4177,7 @@ function startGameWatcher() {
           console.log('[game-detect] игра закрыта, длилась ' + (ev && ev.durationMin) + ' мин; сессия: ' + ses.battles + ' боёв');
           if (store.settings.battlePopups !== false) {
             const { Notification } = require('electron');
-            if (Notification.isSupported()) new Notification({ title: 'Blitz Stats — итоги сессии', body: 'Игра закрыта (' + (ev && ev.durationMin) + ' мин). Сессия: ' + ses.battles + ' боёв, ' + (ses.winrate == null ? '—' : ses.winrate + '% WR') + ', ' + (ses.avgDamage == null ? '—' : ses.avgDamage + ' ср. урона') }).show();
+            osNotify({ title: 'Blitz Stats — итоги сессии', body: 'Игра закрыта (' + (ev && ev.durationMin) + ' мин). Сессия: ' + ses.battles + ' боёв, ' + (ses.winrate == null ? '—' : ses.winrate + '% WR') + ', ' + (ses.avgDamage == null ? '—' : ses.avgDamage + ' ср. урона') }, 'session');
           }
           // 2.2.7 (п.1): авто-скрытие виджета при выходе из игры (только если его показал авто-показ).
           // 2.2.7 (пакет 3, п.8): игра закрыта — возврат к обычному
@@ -3929,21 +4201,39 @@ function startGameWatcher() {
 // gzip:false — наши .traineddata обычные, не .gz (по умолчанию tesseract.js
 // v7 ищет именно .gz и падает с ENOENT). errorHandler — чтобы ошибка
 // загрузки OCR не роняла всё приложение через uncaughtException.
-async function ocrEngine(imagePath, geometry) {
+async function ocrEngineInProcess(imagePath, geometry) {
   const Tesseract = require('tesseract.js');
   if (!ocrWorkerPromise) {
     ocrWorkerPromise = (async () => { const w = await Tesseract.createWorker(['rus', 'eng'], undefined, { langPath: __dirname, cacheMethod: 'none', gzip: false, errorHandler: (e) => { try { console.error('[ocr] worker error:', e); } catch (err) {} } }); return w; })().catch((e) => { ocrWorkerPromise = null; throw e; });
   }
   const worker = await ocrWorkerPromise;
-  const names = [];
+  // 2.2.8 (П1, №2/№8): предобработка параметрами — одна строка ника,
+  // белый список символов ника; сбой setParameters не роняет OCR.
+  try { if (worker.setParameters) await worker.setParameters(OcrScout.OCR_PARAMS); } catch (e) {}
+  const leftNames = [];
+  const rightNames = [];
   for (const row of geometry) {
-    for (const cell of [row.left, row.right]) {
+    for (const side of ['left', 'right']) {
+      const cell = row[side];
       const r = await worker.recognize(imagePath, { rectangle: { left: cell.x, top: cell.y, width: cell.w, height: cell.h } });
       const line = String((r && r.data && r.data.text) || '').split('\n').map((s) => s.trim()).filter(Boolean)[0] || '';
-      names.push(line);
+      (side === 'left' ? leftNames : rightNames).push(line);
     }
   }
-  return { names };
+  // Порядок контракта resolveNicknames: 7 своих, потом 7 чужих (раньше
+  // построчная сборка перемешивала команды).
+  return { names: OcrScout.orderRosterNames(leftNames, rightNames) };
+}
+// 2.2.8 (п.67): OCR в utilityProcess; падение/таймаут воркера —
+// фолбэк на прежний in-process путь, main не падает.
+const ocrUtilityClient = SectionA4.createOcrClient({
+  fork: (scriptPath) => utilityProcess.fork(scriptPath, [], { serviceName: 'Blitz Stats OCR' }),
+  scriptPath: path.join(__dirname, 'ocr-utility.js'),
+  langPath: __dirname,
+  fallback: (imagePath, geometry) => ocrEngineInProcess(imagePath, geometry),
+});
+async function ocrEngine(imagePath, geometry) {
+  return ocrUtilityClient.recognize(imagePath, geometry);
 }
 function pngDimensions(filePath) {
   try {
@@ -3957,7 +4247,7 @@ function pngDimensions(filePath) {
 async function exactNicknameLookup(nick) {
   const k = requireApiKey(); if (!k.ok) return null;
   try {
-    const body = await fetchJson('https://' + apiHost(store.settings.region || 'eu') + '/wotb/account/list/?application_id=' + encodeURIComponent(k.key) + '&search=' + encodeURIComponent(nick) + '&type=exact&limit=5', 10000);
+    const body = await fetchJson(wgBase(store.settings.region || 'eu') + '/wotb/account/list/?application_id=' + encodeURIComponent(k.key) + '&search=' + encodeURIComponent(nick) + '&type=exact&limit=5', 10000);
     const d = JSON.parse(body);
     if (!d || d.status !== 'ok') return null;
     const list = (d.data || []).filter((p) => String(p.nickname || '').toLowerCase() === String(nick).toLowerCase());
@@ -3967,7 +4257,7 @@ async function exactNicknameLookup(nick) {
 async function fetchScoutStats(ids) {
   const k = requireApiKey(); if (!k.ok) return {};
   try {
-    const body = await fetchJson('https://' + apiHost(store.settings.region || 'eu') + '/wotb/account/info/?application_id=' + encodeURIComponent(k.key) + '&account_id=' + ids.join(','), 12000);
+    const body = await fetchJson(wgBase(store.settings.region || 'eu') + '/wotb/account/info/?application_id=' + encodeURIComponent(k.key) + '&account_id=' + ids.join(','), 12000);
     const d = JSON.parse(body);
     if (!d || d.status !== 'ok' || !d.data) return {};
     const out = {};
@@ -4060,7 +4350,7 @@ function trialClientStatus() {
 // напрямую без try). Фолбэки — той же формы, что ждёт рендерер,
 // с записью в консоль, а не молча.
 function safeQuests(sanitized) {
-  try { return SelfCheck.sanitizeQuests(Quests.evaluateQuests(questData(sanitized), store.settings.questsUnlocked || {})); }
+  try { return SelfCheck.sanitizeQuests(Quests.evaluateQuests(questData(sanitized), questRecord(false).unlocked)); }
   catch (e) { try { console.error('[quests] evaluate failed, quests hidden: ' + ((e && e.message) || e)); } catch (e2) {} return []; }
 }
 function safeFarmState(sanitized) {
@@ -4105,9 +4395,9 @@ function applyWidgetLayout(layout) {
   for (const k of Object.keys(l)) {
     if (k !== 'view') store.settings[k] = l[k];
   }
-  store.widgetView = l.view;
+  clearWidgetAutoView(); store.widgetView = l.view; // ПН-3: пресет/профиль — явный выбор пользователя
   const rowOn = (id) => { const r = l.widgetRows.find((x) => x.id === id); return !!(r && r.on); };
-  store.settings.widgetStats = { winrate: rowOn('winrate'), damage: true, battles: rowOn('battles'), survival: rowOn('survival') };
+  store.settings.widgetStats = { winrate: rowOn('winrate'), damage: rowOn('damage'), battles: rowOn('battles'), survival: rowOn('survival') };
   if (sizeChanged) WidgetAdvice.autoCompactManualSize(widgetAutoCompact, { enabled: store.settings.widgetAutoCompact !== false });
   normalizeWidgetSettings();
   saveStore(); applyWidgetSettings(); broadcast();
@@ -4175,14 +4465,18 @@ function getState() {
   // 2.2.4: автосброс сессии при смене игрового дня — до ensureDailyBase,
   // чтобы сброс не опирался на базу прошлого дня; обрезка старых
   // снимков/истории; рекорды из истории боёв.
-  maybeResetSessionForGameDay();
+  maybeResetSessionForGameDay(); try { a12svc().maybeAutoReset(); } catch (e) { console.log('[a12] auto-reset: ' + (e && e.message)); }
   if (pruneOldData()) saveStore();
   applyBattleRecords();
-  ensureDailyBase();
-  if (store.career) {
+  // ПС: сеять базу/снимок из кэша можно, только если кэш не старше
+  // вчерашнего игрового дня; древний кэш посеял бы ложное начало дня.
+  const cacheDay = store.lastFetchAt ? gameDayStr(new Date(store.lastFetchAt).getTime()) : null;
+  const cacheFreshEnough = cacheDay && cacheDay >= gameDayShift(gameDayStr(), -1);
+  if (cacheFreshEnough) ensureDailyBase(false);
+  if (store.career && cacheFreshEnough) {
     const todayStr = gameDayStr();
     const list = store.snapshots || [];
-    if (!list.some((x) => x && x.date === todayStr)) { recordSnapshot(); saveStore(); }
+    if (!list.some((x) => x && x.date === todayStr)) { recordSnapshot(false); saveStore(); }
   }
   maybeFetchServerSnapshots(); // 2.2.3: серверные снимки — фоном, не чаще раза в час
   // 2.2.7: все цифры главного окна и виджета проходят детерминированную
@@ -4197,11 +4491,11 @@ function getState() {
   return {
     version: APP_VERSION, schemaVersion: store.schemaVersion || 1, account: store.account || null, career: coreStats.career, session: coreStats.session, dataIssues: checkedStats.violations,
     sessionBattles: store.sessionBattles.slice(-30), topTanks: coreStats.topTanks || [], achievements: store.achievements || null, percentiles: computePercentileView(coreStats), averagesMeta: store.averagesMeta || null,
-    settings: { nickname: store.settings.nickname, region: store.settings.region, hasApiKey: !!store.settings.apiKey, keyStorage: (store.settings && store.settings.keyStorage) || 'plaintext', hasAiKey: !!((store.settings && store.settings.aiKey) || ''), keyDecryptFailed: !!keyDecryptFailed, theme: store.settings.theme || 'emblem', uiTheme: store.settings.uiTheme || 'premium', refreshIntervalMs: refreshIntervalMs(), refreshIntervalLabel: refreshIntervalLabel(), accent: store.settings.accent || 'orange', uiStyle: store.settings.uiStyle || 'classic', colorScheme: store.settings.colorScheme || 'dark', colorblind: !!store.settings.colorblind, bgFxVariant: store.settings.bgFxVariant || 'off', animatedBg: !!store.settings.animatedBg, widgetSize: store.settings.widgetSize || 'medium', widgetOpacity: (typeof store.settings.widgetOpacity === 'number') ? store.settings.widgetOpacity : 0.92, widgetStatsOpacity: (typeof store.settings.widgetStatsOpacity === 'number') ? store.settings.widgetStatsOpacity : 1, widgetStats: (store.settings.widgetStats && typeof store.settings.widgetStats === 'object') ? store.settings.widgetStats : { winrate: true, damage: true, battles: true, survival: false }, widgetFontSize: store.settings.widgetFontSize || 'medium', widgetAccent: store.settings.widgetAccent || '', widgetBg: store.settings.widgetBg || 'dark', widgetShowSession: store.settings.widgetShowSession !== false, widgetShowTank: store.settings.widgetShowTank !== false, notifyAfterBattle: store.settings.notifyAfterBattle !== false, battlePopups: store.settings.battlePopups !== false, popupTemplate: PopupCard.normalizePopupSettings(store.settings).template, popupPosition: PopupCard.normalizePopupSettings(store.settings).position, popupDurationSec: PopupCard.normalizePopupSettings(store.settings).durationSec, discordEnabled: !!store.settings.discordEnabled, discordClientId: store.settings.discordClientId || '', widgetHotkey: store.settings.widgetHotkey || 'CommandOrControl+Shift+B', autoDetectGame: store.settings.autoDetectGame !== false, autoSessionOnGameLaunch: store.settings.autoSessionOnGameLaunch !== false, speechEnabled: !!store.settings.speechEnabled, speechRate: (typeof store.settings.speechRate === 'number') ? store.settings.speechRate : 1, confetti: store.settings.confetti !== false, soundTheme: store.settings.soundTheme || 'off',
-      widgetScale: clampWidgetScale(store.settings.widgetScale), widgetLocked: store.settings.widgetLocked === true, widgetRows: normalizeWidgetRows(store.settings.widgetRows), widgetIcons: store.settings.widgetIcons === true, widgetTiltFree: store.settings.widgetTiltFree === true, widgetOnboarded: store.settings.widgetOnboarded === true, widgetAutoPhase: store.settings.widgetAutoPhase === true, widgetDisplay: store.settings.widgetDisplay || '', widgetContentProtection: store.settings.widgetContentProtection === true, widgetDocked: store.settings.widgetDocked === true, widgetClickThrough: store.settings.widgetClickThrough === true, widgetAutoShow: store.settings.widgetAutoShow !== false, widgetAutoHide: store.settings.widgetAutoHide !== false, widgetPulse: store.settings.widgetPulse !== false, widgetAiAdvice: store.settings.widgetAiAdvice !== false, widgetTiltWarning: store.settings.widgetTiltWarning !== false, widgetAutoCompact: store.settings.widgetAutoCompact !== false, widgetHoverDim: store.settings.widgetHoverDim === true, widgetHoverDimLevel: WidgetExtras.clampHoverDimLevel(store.settings.widgetHoverDimLevel), widgetSnapEdges: store.settings.widgetSnapEdges !== false, widgetViewHotkey: typeof store.settings.widgetViewHotkey === 'string' ? store.settings.widgetViewHotkey : 'CommandOrControl+Alt+V', widgetViewsEnabled: WidgetExtras.normalizeViewsEnabled(store.settings.widgetViewsEnabled), widgetGoalShow: store.settings.widgetGoalShow !== false, widgetSparkline: store.settings.widgetSparkline !== false, widgetFontFamily: store.settings.widgetFontFamily || 'default', widgetTextScale: (typeof store.settings.widgetTextScale === 'number') ? store.settings.widgetTextScale : 1, widgetCountUp: store.settings.widgetCountUp !== false, widgetProfiles: WidgetLayout.normalizeProfiles(store.settings.widgetProfiles), widgetLayoutUi: widgetLayoutUi(), widgetAutoCompactActive: !!(widgetAutoCompact.active && !widgetAutoCompact.override), widgetGameRunning: !!widgetAutoCompact.gameRunning, widgetColorThresholds: store.settings.widgetColorThresholds || null, autostart: autostartEffectiveOn(), autostartState: autostartUiState(), autostartDesired: store.settings.autostart === true, closeBehavior: store.settings.closeBehavior || 'exit',
-      errorReporting: store.settings.errorReporting !== false,
+    settings: { nickname: store.settings.nickname, region: store.settings.region, hasApiKey: !!store.settings.apiKey, keyStorage: (store.settings && store.settings.keyStorage) || 'plaintext', hasAiKey: !!((store.settings && store.settings.aiKey) || ''), keyDecryptFailed: !!keyDecryptFailed, theme: store.settings.theme || 'emblem', uiTheme: store.settings.uiTheme || 'premium', refreshIntervalMs: refreshIntervalMs(), refreshIntervalLabel: refreshIntervalLabel(), accent: store.settings.accent || 'orange', uiStyle: store.settings.uiStyle || 'classic', colorScheme: store.settings.colorScheme || 'dark', colorblind: !!store.settings.colorblind, bgFxVariant: store.settings.bgFxVariant || 'off', animatedBg: !!store.settings.animatedBg, widgetSize: store.settings.widgetSize || 'medium', widgetOpacity: (typeof store.settings.widgetOpacity === 'number') ? store.settings.widgetOpacity : 0.92, widgetStatsOpacity: (typeof store.settings.widgetStatsOpacity === 'number') ? store.settings.widgetStatsOpacity : 1, widgetStats: (store.settings.widgetStats && typeof store.settings.widgetStats === 'object') ? store.settings.widgetStats : { winrate: true, damage: true, battles: true, survival: false }, widgetFontSize: store.settings.widgetFontSize || 'medium', widgetAccent: store.settings.widgetAccent || '', widgetBg: store.settings.widgetBg || 'dark', widgetShowSession: store.settings.widgetShowSession !== false, widgetShowTank: store.settings.widgetShowTank !== false, notifyAfterBattle: store.settings.notifyAfterBattle !== false, battlePopups: store.settings.battlePopups !== false, popupTemplate: PopupCard.normalizePopupSettings(store.settings).template, popupPosition: PopupCard.normalizePopupSettings(store.settings).position, popupDurationSec: PopupCard.normalizePopupSettings(store.settings).durationSec, popupModel: PopupCard.normalizePopupSettings(store.settings).model, popupAdvice: PopupCard.normalizePopupSettings(store.settings).advice, ocrResultPopup: store.settings.ocrResultPopup === true, onboardingDone: store.settings.onboardingDone === true, discordEnabled: !!store.settings.discordEnabled, discordClientId: store.settings.discordClientId || '', language: SectionA.normalizeLang(store.settings.language), widgetHotkey: store.settings.widgetHotkey || 'CommandOrControl+Shift+B', autoDetectGame: store.settings.autoDetectGame !== false, autoSessionOnGameLaunch: store.settings.autoSessionOnGameLaunch !== false, speechEnabled: !!store.settings.speechEnabled, speechRate: (typeof store.settings.speechRate === 'number') ? store.settings.speechRate : 1, confetti: store.settings.confetti !== false, soundTheme: store.settings.soundTheme || 'off',
+      widgetScale: clampWidgetScale(store.settings.widgetScale), widgetLocked: store.settings.widgetLocked === true, widgetRows: normalizeWidgetRows(store.settings.widgetRows), widgetIcons: store.settings.widgetIcons === true, widgetTiltFree: store.settings.widgetTiltFree === true, widgetOnboarded: store.settings.widgetOnboarded === true, widgetAutoPhase: store.settings.widgetAutoPhase === true, widgetDisplay: store.settings.widgetDisplay || '', widgetContentProtection: store.settings.widgetContentProtection === true, widgetDocked: store.settings.widgetDocked === true, widgetClickThrough: store.settings.widgetClickThrough === true, widgetAutoShow: store.settings.widgetAutoShow !== false, widgetAutoHide: store.settings.widgetAutoHide !== false, widgetPulse: store.settings.widgetPulse !== false, widgetAiAdvice: store.settings.widgetAiAdvice !== false, widgetTiltWarning: store.settings.widgetTiltWarning !== false, widgetAutoCompact: store.settings.widgetAutoCompact !== false, widgetHoverDim: false, widgetHoverDimLevel: 0.6, widgetSnapEdges: store.settings.widgetSnapEdges !== false, widgetViewHotkey: typeof store.settings.widgetViewHotkey === 'string' ? store.settings.widgetViewHotkey : 'CommandOrControl+Alt+V', widgetViewsEnabled: WidgetExtras.normalizeViewsEnabled(store.settings.widgetViewsEnabled), widgetGoalShow: store.settings.widgetGoalShow !== false, widgetSparkline: store.settings.widgetSparkline !== false, widgetFontFamily: store.settings.widgetFontFamily || 'default', widgetTextScale: (typeof store.settings.widgetTextScale === 'number') ? store.settings.widgetTextScale : 1, widgetCountUp: store.settings.widgetCountUp !== false, widgetProfiles: WidgetLayout.normalizeProfiles(store.settings.widgetProfiles), widgetLayoutUi: widgetLayoutUi(), widgetAutoCompactActive: !!(widgetAutoCompact.active && !widgetAutoCompact.override), widgetGameRunning: !!widgetAutoCompact.gameRunning, widgetColorThresholds: store.settings.widgetColorThresholds || null, autostart: autostartEffectiveOn(), autostartState: autostartUiState(), autostartDesired: store.settings.autostart === true, closeBehavior: store.settings.closeBehavior || 'exit',
+      errorReporting: store.settings.errorReporting !== false, analyticsOptIn: store.settings.analyticsOptIn === true, hasAnalyticsKey: !!String(store.settings.analyticsKey || '').trim(),
       widgetDisplays: (() => { try { return screen.getAllDisplays().map((d) => ({ id: String(d.id), label: d.label || ('Монитор ' + d.id), bounds: d.bounds, workArea: d.workArea })); } catch (e) { return []; } })() },
-    mode: store.mode, period: store.period, widgetView: store.widgetView, muted: store.muted,
+    mode: store.mode, period: store.period, widgetView: WidgetReliability.effectiveWidgetView(store.widgetView, widgetAutoView, store.settings), widgetManualView: store.widgetView, muted: store.muted, // ПН-3
     lastFetchAt: store.lastFetchAt, lastUpdateCheckAt: store.lastUpdateCheckAt || null,
     lastUpdateCheckMessage: store.lastUpdateCheckMessage || '', goals: store.goals, updateAvailable: store.updateAvailable,
     updateChecked: updateCheckedThisSession, // 2.2.3: была ли успешная проверка обновлений в этой сессии
@@ -4213,6 +4507,7 @@ function getState() {
     activationMsg: store.activationMsg || null,
     tracking: trackingState,
     trackingColumns: store.trackingColumns || DEFAULT_TRACKING_COLUMNS,
+    vehiclesColumns: Pt228.normalizeColumns(store.vehiclesColumns), // ПТ
     // 2.2.0: «Сессия по танкам» — то же отслеживание, в форме как на сайте
     // (rows/total/hasBattles/updatedAt), плюс ошибка загрузки для превью
     // экспорта и график винрейта по дням из снимков.
@@ -4281,7 +4576,7 @@ function getState() {
     dailyGoals: store.dailyGoals || { targetBattles: 0, targetWinrate: 0 },
     dailyProgress: coreStats.daily,
     wgAuth: wgAuthState(),
-    recentNicks: (store.recentNicks || []).slice(0, 5),
+    recentNicks: Pr228.normalizeRecent(store.recentNicks), // ПР п.1: {nickname, account_id, region}
     whatsNew: whatsNewState(),
     // 2.2.5 (P1): вкладка «Прогресс», вотчлист, клан, медали, AI-коуч, реплеи.
     progress: computeProgressView(coreStats),
@@ -4289,11 +4584,14 @@ function getState() {
     watchlistView: watchlistState,
     clan: clanState,
     medalsFull: store.medalsFull || null,
+    p6: p6svc().p6State(coreStats), // П6 №120-123
     aiCoach: store.aiCoach || null,
     replay: replayView(),
     hasGeminiKey: !!((store.settings && store.settings.geminiKey) || ''),
     ollama: !!(store.settings && store.settings.ollama),
-    betaChannel: !!(store.settings && store.settings.betaChannel),
+    betaChannel: SectionA4.effectiveBetaChannel(store.settings, APP_VERSION),
+    tourDone: !!(store.settings && store.settings.tourDone), a13: (() => { try { return a13svc().state(); } catch (e) { console.log('[a13] state: ' + (e && e.message)); return null; } })(),
+    seasonal: SectionA4.seasonalQuests({ sessionBattles: (sessionStats() || {}).battles, sessionWins: (sessionStats() || {}).wins }),
     streamerUrl: P1Features.streamerEmbedUrl('https://blitz-stats.pages.dev/', {}),
     slogan: P1Features.SLOGAN,
     lestaNote: P1Features.LESTA_NOTE,
@@ -4302,10 +4600,18 @@ function getState() {
     // Пакет 6е: только снимки своего аккаунта (локальные+серверные) и
     // игровой день вместо UTC-отсечки; санитизация пакета 5б сохранена.
     trend: SelfCheck.sanitizeTrend(Trend.computeTrend({ snapshots: mySnapshots(), sessionBattles: store.sessionBattles, todayStr: gameDayStr(), shiftDay: gameDayShift })),
+    // 2.2.8 (П1): прогноз топ-танков (№6), сезон+архив (№11),
+    // мини-график формы (№13), i18n (№17). Архив сезонов обновляется
+    // здесь же, как recordSnapshot: только при реальном изменении.
+    trendSpark: Charts228.trendSparkFromDays(historyChartData().days, gameDayStr(), gameDayShift), // ПГ: тот же дневной ряд ПС, вчера остаётся вчера
+    forecast: SectionA.forecastTopTanks((coreStats.vehicles && Array.isArray(coreStats.vehicles.rows) && coreStats.vehicles.rows.length) ? coreStats.vehicles.rows : (coreStats.topTanks || []), { careerWinrate: coreStats.career ? coreStats.career.winrate : null, tankSnapshots: store.tankSnapshots || {}, todayStr: gameDayStr(), horizon: 10, limit: 6 }),
+    season: (() => { try { const accId = store.account ? store.account.account_id : null; const upd = SectionA.updateSeasonArchive(store.seasonArchive || [], coreStats.career, accId, new Date().toISOString()); if (upd.changed) { store.seasonArchive = upd.archive; saveStore(); } return SectionA.seasonView(coreStats.career, store.seasonArchive || [], accId); } catch (e) { return SectionA.seasonView(coreStats.career, [], null); } })(),
+    i18n: SectionA.i18nView(store.settings.language),
     farm: safeFarmState(coreStats),
     trialClient: trialClientStatus(),
     discord: discordPresence.status(),
-    hotkeyStatus: hotkeyStatus
+    hotkeyStatus: hotkeyStatus,
+    a12: (() => { try { return a12svc().state(coreStats); } catch (e) { console.log('[a12] state: ' + (e && e.message)); return null; } })(), wgAccuracy: { dataAge: WgAccuracy.dataAgeBadge(coreStats.career ? coreStats.career.updatedAt : null, Date.now()), sessionIdle: WgAccuracy.sessionIdleState(store.session, store.lastBattleTime, Date.now()), sessionVsCareer: WgAccuracy.sessionVsCareer(coreStats.session, coreStats.career), streak: WgAccuracy.sessionStreak(store.battleHistory), missed: WgAccuracy.missedBattlesAggregate(store.battleHistory), records: WgAccuracy.recordsView({ apiMaxXp: coreStats.career ? coreStats.career.apiMaxXp : null, apiMaxFrags: coreStats.career ? coreStats.career.apiMaxFrags : null, history: store.battleHistory, achievements: store.achievements ? store.achievements.list : [] }), clanStats: coreStats.career ? (coreStats.career.clanStats || null) : null, rating: coreStats.career ? (coreStats.career.ratingView || null) : null, battleLife: WgAccuracy.battleLifeTimeView({ hasToken: !!wgValidToken(), careerBattleTime: coreStats.career ? coreStats.career.battleTime : null, careerBattles: coreStats.career ? coreStats.career.regularBattles : null, sessionAvgBattleTime: coreStats.session ? coreStats.session.avgBattleTime : null }), tournaments: store.tournaments || null, masteryContradictions: store.masteryContradictions || [], sessionGuard: WgAccuracy.sessionCounterGuard(store.sessionSnapshot, coreStats.career), budget: WgAccuracy.requestBudget({ intervalMs: refreshIntervalMs(), requestsPerCycle: 1 }) } // П5 А5: честные производные для UI/Диагностики
   };
 }
 let broadcastCount = 0; // 2.2.3: счётчик рассылок состояния (диагностика производительности)
@@ -4327,9 +4633,10 @@ function broadcast() {
 const WG_REQ_TIMES = [];
 const WG_MAX_PER_SEC = 10;
 let WG_LAST_START = 0; // 2.1.11.1: минимум 100 мс между стартами (см. web).
-function isWgUrl(url) { return String(url).indexOf('api.wotblitz.') !== -1; }
-async function wgRateGate() {
+function isWgUrl(url) { try { return /(^|\.)(wotblitz|worldoftanks)\.(eu|com|asia)$/.test(new URL(String(url)).hostname); } catch (e) { return false; } } // ПНЕТ: hostname, не подстрока; auth api.worldoftanks.* тоже в лимите WG
+async function wgRateGate(gateDeadlineAt) {
   for (;;) {
+    if (gateDeadlineAt && Date.now() >= gateDeadlineAt) return false; // ПНЕТ: бюджет гейта истёк — слот задним числом не тратим
     const now = Date.now();
     while (WG_REQ_TIMES.length && WG_REQ_TIMES[0] <= now - 1000) WG_REQ_TIMES.shift();
     if (WG_REQ_TIMES.length >= WG_MAX_PER_SEC) {
@@ -4339,7 +4646,7 @@ async function wgRateGate() {
     }
     const gapMs = WG_LAST_START + 110 - now; // 2.1.11.2 (п.163): 110 мс — запас под лаг диспетчеризации, см. web-blitz.js
     if (gapMs > 0) { await new Promise((r) => setTimeout(r, gapMs)); continue; }
-    WG_REQ_TIMES.push(Date.now()); WG_LAST_START = Date.now(); return;
+    WG_REQ_TIMES.push(Date.now()); WG_LAST_START = Date.now(); return true;
   }
 }
 // 2.2.7 (пакет 5а): реализация — в net-fetch.js (чистый модуль, тесты
@@ -4348,7 +4655,7 @@ async function wgRateGate() {
 // тела, медленный drip и молчащий сервер теперь завершают промис
 // ошибкой, а не вешают apiInFlight/trackingInFlight навсегда.
 // let, а не const: perf-selftest подменяет fetchJson стабом.
-const __netFetch = NetFetch.createNetFetch({ http, https, userAgent: 'BlitzStats/' + APP_VERSION, rateGate: () => wgRateGate(), isRateLimited: (u) => isWgUrl(u) });
+const __netFetch = NetFetch.createNetFetch({ http, https, userAgent: 'BlitzStats/' + APP_VERSION, rateGate: (u, gateDeadlineAt) => wgRateGate(gateDeadlineAt), isRateLimited: (u) => isWgUrl(u) });
 let fetchJson = __netFetch.fetchJson;
 // POST application/x-www-form-urlencoded (WG auth/logout, prolongate).
 let postForm = __netFetch.postForm;
@@ -4363,11 +4670,24 @@ async function searchPlayers(nickname, region) {
   const k = requireApiKey(); if (!k.ok) return k;
   const q = String(nickname || '').trim();
   if (q.length < 2) return { ok: false, reason: 'bad-query', message: 'Введите минимум 2 символа ника.' };
-  try {
-    const body = await fetchJson('https://' + apiHost(region) + '/wotb/account/list/?application_id=' + encodeURIComponent(k.key) + '&search=' + encodeURIComponent(q) + '&type=startswith&limit=20', 10000);
+  const doSearch = async (query) => {
+    const body = await fetchJson(wgBase(region) + '/wotb/account/list/?application_id=' + encodeURIComponent(k.key) + '&search=' + encodeURIComponent(query) + '&type=startswith&limit=20', 10000);
     const d = JSON.parse(body);
     if (d.status !== 'ok') return { ok: false, reason: 'api-error', message: 'Ошибка API: ' + (d.error ? d.error.message : 'неизвестная ошибка') };
-    return { ok: true, players: (d.data || []).map((pl) => ({ account_id: pl.account_id, nickname: pl.nickname })) };
+    return { ok: true, players: Pr228.sortPlayersByExact(d.data || [], query) }; // ПР п.1: точный ник (с _) первым
+  };
+  try {
+    const first = await doSearch(q);
+    if (!first.ok || first.players.length) return first;
+    // 2.2.8 (П4б): пусто по исходному вводу с кириллицей — похоже на
+    // русскую раскладку: пробуем перекодированный ник, если он валиден.
+    const fixed = KeyLayout.fixNickname(q);
+    if (fixed.layoutFixed && fixed.value !== q) {
+      const second = await doSearch(fixed.value);
+      if (second.ok && second.players.length) return Object.assign(second, { layoutFixed: true, message: fixed.message });
+      return Object.assign(first, { layoutFixed: false, message: 'Никого не найдено. ' + fixed.message + ' Проверьте ник и регион.' });
+    }
+    return first;
   } catch (e) { return { ok: false, reason: 'api-error', message: 'Не удалось выполнить поиск: ' + (e.message || 'ошибка сети') }; }
 }
 async function searchClans(query, region) {
@@ -4375,7 +4695,7 @@ async function searchClans(query, region) {
   const q = String(query || '').trim();
   if (q.length < 2) return { ok: false, reason: 'bad-query', message: 'Введите минимум 2 символа названия или тега клана.' };
   try {
-    const body = await fetchJson('https://' + apiHost(region) + '/wotb/clans/list/?application_id=' + encodeURIComponent(k.key) + '&search=' + encodeURIComponent(q) + '&fields=clan_id,name,tag,members_count&limit=20', 10000);
+    const body = await fetchJson(wgBase(region) + '/wotb/clans/list/?application_id=' + encodeURIComponent(k.key) + '&search=' + encodeURIComponent(q) + '&fields=clan_id,name,tag,members_count&limit=20', 10000);
     const d = JSON.parse(body);
     if (d.status !== 'ok') return { ok: false, reason: 'api-error', message: 'Ошибка API: ' + (d.error ? d.error.message : 'неизвестная ошибка') };
     return { ok: true, clans: (d.data || []).map((cl) => ({ clan_id: cl.clan_id, name: cl.name, tag: cl.tag, members_count: cl.members_count })) };
@@ -4388,7 +4708,7 @@ async function clanMembers(clanId, region) {
     // only with extra=members. 2.1.7 asked fields=members without the
     // extra, so WG returned no members at all and the «Игроки» button
     // showed an empty list. No `fields` here: one clan is a small payload.
-    const body = await fetchJson('https://' + apiHost(region) + '/wotb/clans/info/?application_id=' + encodeURIComponent(k.key) + '&clan_id=' + encodeURIComponent(clanId) + '&extra=members', 10000);
+    const body = await fetchJson(wgBase(region) + '/wotb/clans/info/?application_id=' + encodeURIComponent(k.key) + '&clan_id=' + encodeURIComponent(clanId) + '&extra=members', 10000);
     const d = JSON.parse(body);
     if (d.status !== 'ok' || !d.data || !d.data[clanId]) return { ok: false, reason: 'api-error', message: wgApiErrorMessage(d, 'клан') };
     const members = d.data[clanId].members;
@@ -4403,14 +4723,8 @@ async function clanMembers(clanId, region) {
 // Platinum 4000–4999, Diamond ≥5000. mm_rating null — null: это
 // «межсезонье» (вне сезона API поле не отдаёт). Прогресс калибровки
 // API не публикует — не вычисляется и не показывается.
-function ratedLeague(mm) {
-  const v = Number(mm);
-  if (mm == null || !isFinite(v)) return null;
-  if (v < 2000) return 'Bronze';
-  if (v < 3000) return 'Silver';
-  if (v < 4000) return 'Gold';
-  if (v < 5000) return 'Platinum';
-  return 'Diamond';
+function ratedLeague(mm, calibrationBattlesLeft) {
+  return WgAccuracy.ratedLeague(mm, calibrationBattlesLeft); // ПТОЧ: один источник, калибровка/0 — без лиги
 }
 const RATED_LEAGUE_RU = { Bronze: 'Бронза', Silver: 'Серебро', Gold: 'Золото', Platinum: 'Платина', Diamond: 'Алмаз' };
 function buildCareer(id, info) {
@@ -4429,7 +4743,7 @@ function buildCareer(id, info) {
     ratedAvgDamage: (rating.battles && rating.damage_dealt) ? Math.round(rating.damage_dealt / rating.battles) : null,
     ratedLosses: rating.losses || 0, ratedDamageDealt: rating.damage_dealt || 0,
     ratedMmRating: (rating.mm_rating == null ? null : rating.mm_rating),
-    ratedLeague: ratedLeague(rating.mm_rating),
+    ratedLeague: ratedLeague(rating.mm_rating, rating.calibration_battles_left), ratingView: WgAccuracy.ratingView(rating), clanStats: WgAccuracy.clanStatsView(info),
     wins: all.wins || 0, losses: all.losses || 0,
     winrate: b ? +(100 * (all.wins || 0) / b).toFixed(2) : null,
     avgDamage: b ? Math.round((all.damage_dealt || 0) / b) : null,
@@ -4449,16 +4763,18 @@ function buildCareer(id, info) {
     hitRate: all.shots ? +(100 * (all.hits || 0) / all.shots).toFixed(2) : null,
     // 2.2.7: сырые тоталы попаданий/выстрелов/засвета — база для
     // сессионных дельт точности и засвета в виджете (sessionStats).
-    hits: all.hits || 0, shots: all.shots || 0, spotted: all.spotted || 0,
+    hits: all.hits || 0, shots: all.shots || 0, spotted: all.spotted || 0, droppedCapture: all.dropped_capture_points != null ? all.dropped_capture_points : null,
     survival: all.survived_battles ? +(100 * all.survived_battles / b).toFixed(2) : null,
+    survived: all.survived_battles || 0, // 2.2.8: тотал выживаний — база дельты выживаемости сессии
     avgSpotted: b ? +((all.spotted || 0) / b).toFixed(2) : null,
     damageDealt: all.damage_dealt || 0, damageReceived: all.damage_received || 0,
     damageRatio: all.damage_received ? +((all.damage_dealt || 0) / all.damage_received).toFixed(2) : null,
     destructionRatio: (b - (all.survived_battles || 0)) > 0 ? +((all.frags || 0) / (b - (all.survived_battles || 0))).toFixed(2) : null, frags: all.frags || 0, deaths: b - (all.survived_battles || 0),
     xp: all.xp || 0, // 2.2.3: суммарный опыт — для дельты опыта во всплывающем окне после боя
     fragsPerBattle: b ? +((all.frags || 0) / b).toFixed(2) : null,
-    recordDamage: null, recordFrags: null, recordXp: null, // 2.2.4: API рекорды за бой не публикует — реальные значения ставит applyBattleRecords() из истории боёв
+    recordDamage: null, recordFrags: (all.max_frags != null ? Number(all.max_frags) : null), recordXp: (all.max_xp != null ? Number(all.max_xp) : null), apiMaxFrags: (all.max_frags != null ? Number(all.max_frags) : null), apiMaxXp: (all.max_xp != null ? Number(all.max_xp) : null), // 2.2.4: API рекорды за бой не публикует — реальные значения ставит applyBattleRecords() из истории боёв
     wins365: null, battles365: null, winrate365: null,
+    createdAt: (typeof info.created_at === 'number' && info.created_at > 0) ? info.created_at : null, // П6 №121: только чтение
     sourceLabel: 'Живые данные сервера'
   };
 }
@@ -4471,10 +4787,12 @@ function buildCareer(id, info) {
 function guardCareer(career) {
   try {
     if (!career || typeof career !== 'object') return career;
+    const myId = store.account ? String(store.account.account_id) : null;
+    const own = (o, id) => (o && (!id || String(id) === myId) ? o : null); // ПМ п.2: чужие prev/server не сливаются в пол
     const r = CareerFloor.applyCareerFloor(career, {
-      prev: store.career,
+      prev: own(store.career, store.career && store.career.accountId),
       floor: store.careerFloor || null,
-      serverCareer: store.serverSnapshots && store.serverSnapshots.career,
+      serverCareer: own(store.serverSnapshots && store.serverSnapshots.career, store.serverSnapshots && store.serverSnapshots.accountId),
       accountId: store.account ? store.account.account_id : null,
     });
     if (r.floor) store.careerFloor = r.floor;
@@ -4572,8 +4890,8 @@ function applyBattleRecords() {
   if (!c) return;
   const r = computeBattleRecords();
   if (r.recordDamage != null) c.recordDamage = Math.max(c.recordDamage || 0, r.recordDamage);
-  if (r.recordFrags != null) c.recordFrags = Math.max(c.recordFrags || 0, r.recordFrags);
-  if (r.recordXp != null) c.recordXp = Math.max(c.recordXp || 0, r.recordXp);
+  if (r.recordFrags != null) c.recordFrags = Math.max(c.recordFrags || 0, r.recordFrags); if (c.apiMaxFrags != null) c.recordFrags = Math.max(c.recordFrags || 0, c.apiMaxFrags); // ПТОЧ: рекорд = max(api, история)
+  if (r.recordXp != null) c.recordXp = Math.max(c.recordXp || 0, r.recordXp); if (c.apiMaxXp != null) c.recordXp = Math.max(c.recordXp || 0, c.apiMaxXp);
 }
 async function fetchTopTanks(account, key, genOpt) {
   // 2.2.6 RACE: параллельные загрузки топа (ручная «↻» + автообновление /
@@ -4591,7 +4909,7 @@ async function fetchTopTanks(account, key, genOpt) {
     // NOTE: the Blitz per-tank endpoint is /wotb/tanks/stats/ — NOT
     // /wotb/account/tanks/ (that is the PC WoT method; Blitz answers it
     // with 404 METHOD_NOT_FOUND, which used to make top tanks always empty).
-    const body = await fetchJson('https://' + apiHost(account.region) + '/wotb/tanks/stats/?application_id=' + encodeURIComponent(key) + '&account_id=' + account.account_id + '&fields=tank_id,mark_of_mastery,all.battles,all.wins,all.damage_dealt,all.spotted,all.frags,all.dropped_capture_points,all.survived_battles,all.xp,all.shots,all.hits', 12000);
+    const body = await fetchJson(wgBase(account.region) + '/wotb/tanks/stats/?application_id=' + encodeURIComponent(key) + '&account_id=' + account.account_id + '&fields=tank_id,mark_of_mastery,all.battles,all.wins,all.damage_dealt,all.spotted,all.frags,all.dropped_capture_points,all.survived_battles,all.xp,all.shots,all.hits', 12000);
     const d = JSON.parse(body);
     // 2.2.6: ответ WG со status !== 'ok' (INVALID_FIELDS, лимит запросов,
     // неверный ключ) — это ОШИБКА, а не «у аккаунта нет танков»: без этой
@@ -4599,6 +4917,7 @@ async function fetchTopTanks(account, key, genOpt) {
     // показывал «боёв на танках нет» при живых боях в карьере
     // (сайт проверяет статус с 2.1.8.5, здесь проверки не было).
     if (!d || d.status !== 'ok') throw new Error(wgApiErrorMessage(d, 'статистика танков'));
+    noteWgPayload('tanks/stats', d, account.account_id); // 2.2.8 (п.50)
     const raw = (d.data && d.data[account.account_id]) || [];
     // 2.1.9: tanks/stats sometimes returns null entries or entries
     // without tank_id (see web 2.1.8.3 — the sort below used to throw on
@@ -4627,7 +4946,7 @@ async function fetchTopTanks(account, key, genOpt) {
     // по своему поколению тоже отбросит результат.
     if (gen !== topTanksGen) return [];
     const isOwnAccount = store.account && Number(account.account_id) === Number(store.account.account_id);
-    return top.map((x) => { const st = (x.all || x.statistics) || {}; const m = names[String(x.tank_id)] || {}; const mastery = Math.min(4, Math.max(0, Math.max(Number(x.mark_of_mastery) || 0, masteryMap[x.tank_id] || 0))); if (isOwnAccount) noteMastery(x.tank_id, mastery, m.name || 'Неизвестный танк'); return { tankId: Number(x.tank_id), name: m.name || 'Неизвестный танк', unknown: !m.name, tier: m.tier || '', nation: m.nation || '', type: m.type || '', image: m.image || '', imageLarge: m.imageLarge || '', battles: st.battles || 0, winrate: st.battles ? +(100 * (st.wins || 0) / st.battles).toFixed(2) : null, avgDamage: st.battles && st.damage_dealt ? Math.round(st.damage_dealt / st.battles) : null, mastery, masteryVer: APP_VERSION, damageTotal: st.damage_dealt || 0, wins: st.wins || 0, spotted: st.spotted || 0, frags: st.frags || 0, droppedCapture: st.dropped_capture_points || 0, survived: st.survived_battles || 0, xp: st.xp || 0, shots: st.shots || 0, hits: st.hits || 0 }; });
+    return top.map((x) => { const st = (x.all || x.statistics) || {}; const m = names[String(x.tank_id)] || {}; const mastery = WgAccuracy.masteryVerdict({ statsMark: x.mark_of_mastery != null ? Number(x.mark_of_mastery) : null, achMark: masteryMap[x.tank_id] || 0, achKnown: lastMasteryFetchOk }).mark || 0; if (isOwnAccount) noteMastery(x.tank_id, mastery, m.name || 'Неизвестный танк'); return { tankId: Number(x.tank_id), name: m.name || 'Неизвестный танк', unknown: !m.name, tier: m.tier || '', nation: m.nation || '', type: m.type || '', image: m.image || '', imageLarge: m.imageLarge || '', battles: st.battles || 0, winrate: st.battles ? +(100 * (st.wins || 0) / st.battles).toFixed(2) : null, avgDamage: st.battles && st.damage_dealt ? Math.round(st.damage_dealt / st.battles) : null, mastery, masteryState: WgAccuracy.masteryVerdict({ statsMark: x.mark_of_mastery != null ? Number(x.mark_of_mastery) : null, achMark: masteryMap[x.tank_id] || 0, achKnown: lastMasteryFetchOk }).state, masteryRaw: WgAccuracy.masteryVerdict({ statsMark: x.mark_of_mastery != null ? Number(x.mark_of_mastery) : null, achMark: masteryMap[x.tank_id] || 0, achKnown: lastMasteryFetchOk }).raw, masteryVer: APP_VERSION, damageTotal: st.damage_dealt || 0, wins: st.wins || 0, spotted: st.spotted || 0, frags: st.frags || 0, droppedCapture: st.dropped_capture_points || 0, survived: st.survived_battles || 0, xp: st.xp || 0, shots: st.shots || 0, hits: st.hits || 0, accuracy: st.shots ? +(100 * (st.hits || 0) / st.shots).toFixed(2) : null, survival: (st.battles && st.survived_battles != null && st.xp) ? +(100 * st.survived_battles / st.battles).toFixed(2) : null, avgXp: (st.battles && st.xp) ? Math.round(st.xp / st.battles) : null }; }); // ПТ: производные топа честно (нет детали = null, не 0,00%)
   } catch (e) { if (gen === topTanksGen) topTanksLastError = e.message || 'ошибка сети'; return []; }
 }
 // 2.2.0: перезагрузка топ танков из UI (кнопка «↻» в пустом состоянии /
@@ -4659,18 +4978,13 @@ async function reloadTopTanks() {
     return { ok: true };
   } catch (e) { topTanksError = e.message || 'ошибка сети'; saveStore(); broadcast(); return { ok: false, message: 'Не удалось загрузить топ танков: ' + topTanksError }; }
 }
-// 2.1.9: account/info with a one-shot no-fields retry (same fix as web
-// 2.1.8.6). WG sometimes answers the filtered request with the account
-// but WITHOUT statistics.all — buildCareer then yields null winrate and
-// null avg damage even though the account exists and has battles. The
-// retry drops the fields filter (and the extra param); if it returns a
-// full statistics.all, the full answer wins. On any failure of the retry
-// the first answer is kept — partial data beats a crash.
+// 2.1.9: account/info с одноразовым retry без fields (WG иногда отдаёт аккаунт без statistics.all); полный ответ побеждает, при сбое retry остаётся первый.
 async function fetchAccountInfo(acc, key, tokenOverride) {
   const tok = tokenOverride || wgValidToken();
-  const base = 'https://' + apiHost(acc.region) + '/wotb/account/info/?application_id=' + encodeURIComponent(key) + '&account_id=' + acc.account_id + '&extra=statistics.rating' + (tok ? '&access_token=' + encodeURIComponent(tok) : '');
-  const body = await fetchJson(base + '&fields=' + ACCOUNT_INFO_FIELDS + (tok ? ',private.battle_life_time' : ''), 12000);
-  const d = JSON.parse(body);
+  const base = wgBase(acc.region) + '/wotb/account/info/?application_id=' + encodeURIComponent(key) + '&account_id=' + acc.account_id + '&extra=statistics.rating' + (tok ? '&access_token=' + encodeURIComponent(tok) : '');
+  let body = await fetchJson(base + '&fields=' + WgAccuracy.accountInfoFields({ reduced: !!store.wgFieldsReduced, hasToken: !!tok }), 12000);
+  let d = JSON.parse(body);
+  if (d.status !== 'ok' && d.error && (d.error.message === 'INVALID_FIELDS' || d.error.message === 'INVALID_FIELD') && !store.wgFieldsReduced) { store.wgFieldsReduced = true; saveStore(); body = await fetchJson(base + '&fields=' + WgAccuracy.accountInfoFields({ reduced: true, hasToken: !!tok }), 12000); d = JSON.parse(body); } // П5 п.89: неподтверждённые поля не ломают статистику
   if (d.status !== 'ok') return d;
   const info = d.data && d.data[acc.account_id];
   if (info && (!info.statistics || !info.statistics.all || info.statistics.all.battles == null)) {
@@ -4678,20 +4992,20 @@ async function fetchAccountInfo(acc, key, tokenOverride) {
       const body2 = await fetchJson(base, 12000);
       const d2 = JSON.parse(body2);
       const info2 = d2.data && d2.data[acc.account_id];
-      if (d2.status === 'ok' && info2 && info2.statistics && info2.statistics.all) return d2;
+      if (d2.status === 'ok' && info2 && info2.statistics && info2.statistics.all) { noteWgPayload('account/info', d2, acc.account_id); return d2; }
     } catch (e) { /* keep the first answer — partial data beats a crash */ }
   }
+  noteWgPayload('account/info', d, acc.account_id); // 2.2.8 (п.50)
   return d;
 }
 // 2.1.9: search history — up to 5 last nicknames, most recent first.
 // Recorded on every successful account pick (search, clan member, ID load
 // with a nickname). Shown as chips under the search fields.
-function recordRecentNick(nick) {
-  if (!nick || typeof nick !== 'string') return;
-  const n = nick.trim(); if (!n) return;
-  const list = (store.recentNicks || []).filter((x) => String(x).toLowerCase() !== n.toLowerCase());
-  list.unshift(n);
-  store.recentNicks = list.slice(0, 5);
+function recordRecentNick(acc) {
+  // ПР п.1: недавние хранят account_id — клик по чипу выбирает по ID,
+  // а не повторным startswith-поиском похожего ника.
+  const entry = (acc && typeof acc === 'object') ? acc : { nickname: acc };
+  store.recentNicks = Pr228.recordRecent(store.recentNicks, entry);
 }
 async function selectAccount(accountId, nickname, region) {
   const k = requireApiKey(); if (!k.ok) return k;
@@ -4710,6 +5024,12 @@ async function selectAccount(accountId, nickname, region) {
     if (d.status !== 'ok' || !d.data || !d.data[acc.account_id]) { recordApiError('account/info', d, null); return { ok: false, reason: 'api-error', message: wgApiErrorMessage(d, 'статистика аккаунта') }; }
     const info = d.data[acc.account_id];
     acc.nickname = info.nickname || acc.nickname;
+    // 2.2.8 (П4б): топ танков прошлого аккаунта не должен засевать
+    // baseline достижений нового (tank-100/500/1000 по чужим танкам).
+    if (!store.account || Number(store.account.account_id) !== acc.account_id) store.topTanks = [];
+    Ps228.archiveAccount(store, store.accountScopedOwnerId != null ? store.accountScopedOwnerId : (store.account ? store.account.account_id : null)); // ПС: история прежнего аккаунта в архив
+    Pm228.resetAccountScoped(store, acc.account_id); // ПМ п.2: чужая история/пол/mastery не переезжают
+    Ps228.restoreAccount(store, acc.account_id); // ПС: своя история возвращается
     store.account = acc;
     topTanksError = null; // новый аккаунт — старая ошибка топа прошлого аккаунта не показывается (ошибка новой загрузки — в topTanksLastError ниже)
     store.duo = null; duoView = null; // new account -> old duo bases are invalid
@@ -4723,11 +5043,11 @@ async function selectAccount(accountId, nickname, region) {
     store.mode = 'regular'; store.period = 'all';
     store.settings.region = acc.region;
     store.settings.nickname = acc.nickname;
-    recordRecentNick(acc.nickname);
+    recordRecentNick(acc);
     store.career = guardCareer(buildCareer(acc.account_id, info));
     if (store.career.lastBattleTime) store.lastBattleTime = store.career.lastBattleTime;
     store.lastRefreshSkipped = false;
-    recordSnapshot();
+    recordSnapshot(true); ensureDailyBase(true); maybeFetchServerSnapshots();
     store.session = { startedAt: new Date().toISOString(), gameDay: gameDayStr(), baseBattles: store.career.regularBattles, baseDamage: (store.career.damageDealt != null ? store.career.damageDealt : (store.career.avgDamage || 0) * store.career.regularBattles), baseWins: store.career.wins, ...sessionMetricBase(store.career), battles: 0, damage: 0, wins: 0 };
     store.sessionBattles = [];
     store.lastFetchAt = new Date().toISOString(); lastApiFetch = Date.now();
@@ -4821,7 +5141,7 @@ async function fetchAchSections(key, region) {
   // светился сырой id «battle · 3» вместо «Боевые · 3».
   if (store.achSections && Object.keys(store.achSections).length) return store.achSections;
   try {
-    const ib = await fetchJson('https://' + apiHost(region) + '/wotb/encyclopedia/info/?application_id=' + encodeURIComponent(key) + '&language=ru&fields=achievement_sections', 10000);
+    const ib = await fetchJson(wgBase(region) + '/wotb/encyclopedia/info/?application_id=' + encodeURIComponent(key) + '&language=ru&fields=achievement_sections', 10000);
     const id = JSON.parse(ib);
     if (id.status === 'ok' && id.data && id.data.achievement_sections) {
       const secs = {};
@@ -4856,7 +5176,7 @@ async function fetchAchievementsMeta(key, region) {
     await fetchAchSections(key, region);
     return store.achMeta;
   }
-  const body = await fetchJson('https://' + apiHost(region) + '/wotb/encyclopedia/achievements/?application_id=' + encodeURIComponent(key) + '&language=ru&fields=achievement_id,name,description,condition,image,image_big,section,order', 15000);
+  const body = await fetchJson(wgBase(region) + '/wotb/encyclopedia/achievements/?application_id=' + encodeURIComponent(key) + '&language=ru&fields=achievement_id,name,description,condition,image,image_big,section,order', 15000);
   const d = JSON.parse(body);
   if (d.status !== 'ok' || !d.data) throw new Error(wgApiErrorMessage(d, 'энциклопедия наград'));
   const raw = Array.isArray(d.data) ? d.data : Object.values(d.data);
@@ -4875,7 +5195,7 @@ async function loadAchievements(force) {
   if (!force && cur && cur.accountId === acc.account_id && cur.fetchedAt && Date.now() - cur.fetchedAt < 30 * 60 * 1000) return { ok: true, cached: true };
   try {
     const meta = await fetchAchievementsMeta(k.key, acc.region);
-    const body = await fetchJson('https://' + apiHost(acc.region) + '/wotb/account/achievements/?application_id=' + encodeURIComponent(k.key) + '&account_id=' + encodeURIComponent(acc.account_id), 12000);
+    const body = await fetchJson(wgBase(acc.region) + '/wotb/account/achievements/?application_id=' + encodeURIComponent(k.key) + '&account_id=' + encodeURIComponent(acc.account_id), 12000);
     const d = JSON.parse(body);
     if (d.status !== 'ok' || !d.data || !d.data[acc.account_id]) throw new Error(wgApiErrorMessage(d, 'награды'));
     const row = d.data[acc.account_id];
@@ -4906,14 +5226,17 @@ async function loadAchievements(force) {
 // 2.2.5 (п.282/103): проверка ключа WG — лёгкий запрос encyclopedia/info,
 // таймаут 8 с. Вид ошибки — честный, как в классификаторе.
 async function checkApiKey(key) {
-  const k = String(key || '').trim();
+  const fixedKey = KeyLayout.fixApiKey(key);
+  if (fixedKey.rejected) return { ok: false, kind: 'bad-layout', message: fixedKey.message };
+  const k = fixedKey.value;
+  const layoutNote = fixedKey.layoutFixed ? ' ' + fixedKey.message : '';
   if (!k) return { ok: false, kind: 'no-key', message: 'Ключ пустой — введите application_id из кабинета разработчика Wargaming.' };
   try {
-    const body = await fetchJson('https://' + apiHost(store.settings.region || 'eu') + '/wotb/encyclopedia/info/?application_id=' + encodeURIComponent(k) + '&language=ru', 8000);
+    const body = await fetchJson(wgBase(store.settings.region || 'eu') + '/wotb/encyclopedia/info/?application_id=' + encodeURIComponent(k) + '&language=ru', 8000);
     const d = JSON.parse(body);
-    if (d && d.status === 'ok') return { ok: true, kind: 'ok', message: 'Ключ действителен — Wargaming принял application_id.' + (d.data && d.data.game_version ? ' Версия игры: ' + d.data.game_version + '.' : '') };
+    if (d && d.status === 'ok') return { ok: true, kind: 'ok', layoutFixed: fixedKey.layoutFixed, message: 'Ключ действителен — Wargaming принял application_id.' + (d.data && d.data.game_version ? ' Версия игры: ' + d.data.game_version + '.' : '') + layoutNote };
     const emsg = d && d.error ? String(d.error.message || '') : '';
-    if (emsg === 'INVALID_APPLICATION_ID') return { ok: false, kind: 'bad-key', message: 'Ключ неверный или отозван — проверьте его в кабинете разработчика Wargaming.' };
+    if (emsg === 'INVALID_APPLICATION_ID') return { ok: false, kind: 'bad-key', message: 'Ключ неверный или отозван — проверьте его в кабинете разработчика Wargaming.' + layoutNote };
     if (emsg === 'REQUEST_LIMIT_EXCEEDED') return { ok: false, kind: 'rate-limit', message: 'Wargaming временно ограничил запросы — подождите минуту и проверьте снова.' };
     return { ok: false, kind: 'api-error', message: 'Wargaming ответил ошибкой: ' + (emsg || 'неизвестная ошибка') + '.' };
   } catch (e) {
@@ -4937,7 +5260,7 @@ async function refreshStats(force) {
     // it with the refresh, so private.* fields come back too.
     // 2.2.6 (D-M1, п.101): лёгкий предзапрос НЕ зависит от токена —
     // запускаем его ПАРАЛЛЕЛЬНО с prolongate, а не после него.
-    const lightFetch = fetchJson('https://' + apiHost(acc.region) + '/wotb/account/info/?application_id=' + encodeURIComponent(k.key) + '&account_id=' + acc.account_id + '&fields=last_battle_time,updated_at', 8000).catch(() => null);
+    const lightFetch = fetchJson(wgBase(acc.region) + '/wotb/account/info/?application_id=' + encodeURIComponent(k.key) + '&account_id=' + acc.account_id + '&fields=last_battle_time,updated_at', 8000).catch(() => null);
     await maybeProlongateToken();
     // 2.2.4: лёгкий предзапрос — сначала last_battle_time (один
     // маленький ответ вместо полного account/info). Если время
@@ -4957,11 +5280,13 @@ async function refreshStats(force) {
         store.lastBattleTimeCheckedAt = Date.now();
         if (accGen !== accountGen || !store.account || store.account.account_id !== acc.account_id) return { ok: true, stale: true }; // 2.2.6 RACE: аккаунт сменился, пока ждали лёгкий ответ — чужие метки «нет новых боёв» не пишем
         if (store.career && store.lastBattleTime != null && lbtMs === store.lastBattleTime) {
+          const tick = Pm228.emptyTickAction({ wasSkipped: store.lastRefreshSkipped, hadError: !!store.lastApiError, wasOffline: wgOffline, lastBroadcastAt: lastEmptyTickBroadcastAt }, Date.now()); // ПМ п.4
           store.lastFetchAt = new Date().toISOString(); lastApiFetch = now;
           store.lastRefreshSkipped = true;
           store.lastGoodDataAt = Date.now(); wgOffline = false; // 2.2.6 (D-M1, п.102/103): WG ответил — данные свежи, офлайн снят
           store.lastApiError = null; clearStatsRetry();
-          saveStore(); broadcast();
+          if (tick.save) saveStore();
+          if (tick.broadcast) { lastEmptyTickBroadcastAt = Date.now(); broadcast(); }
           return { ok: true, skipped: true, reason: 'no-new-battles' };
         }
       }
@@ -4984,8 +5309,7 @@ async function refreshStats(force) {
     if (accGen !== accountGen || !store.account || store.account.account_id !== acc.account_id) return { ok: true, stale: true };
     const prev = store.career;
     store.career = guardCareer(buildCareer(acc.account_id, data.data[acc.account_id]));
-    // Daily snapshot for the Dynamics block (see recordSnapshot).
-    recordSnapshot();
+    recordSnapshot(true); // ПС: свежий снимок дня + heal базы из кэша
     // ---------- Post-battle detection (2.1.7, идеи 1/3/6) ----------
     // The API only returns lifetime totals, so a finished battle is
     // detected by diffing totals against the previous fetch: regular
@@ -4996,11 +5320,9 @@ async function refreshStats(force) {
     // manual records (record-battle) may carry a tank name.
     if (prev && prev.regularBattles != null) {
       const k = (store.career.regularBattles || 0) - (prev.regularBattles || 0);
-      if (k > 0) {
-        // 2.2.6: побед не может быть больше боёв прироста (устаревший
-        // prev-снимок / правка данных WG даёт w > k и ложную победу).
-        const w = Math.min(Math.max(0, (store.career.wins || 0) - (prev.wins || 0)), k);
-        const d = Math.max(0, (store.career.damageDealt || 0) - (prev.damageDealt || 0));
+      if (k > 0 && !WgAccuracy.isDuplicateBattle(store.battleHistory, { battles: k, careerBattles: store.career.regularBattles })) {
+        const bv = Pm228.deltaView({ battles: store.career.regularBattles || 0, wins: store.career.wins || 0, damage: store.career.damageDealt }, { battles: prev.regularBattles || 0, wins: prev.wins || 0, damage: prev.damageDealt }); // ПМ clamp
+        const w = bv.wins; const d = bv.damage;
         // 2.2.4: «замечено позже» — прирост, обнаруженный после долгой
         // паузы (приложение было закрыто или опросы пропускались):
         // эти бои сыграны раньше, чем их заметили, — в журнале они
@@ -5008,14 +5330,14 @@ async function refreshStats(force) {
         // Фраги/опыт одиночного боя — из дельт карьеры (для рекордов).
         const gapMs = lastApiFetch ? (now - lastApiFetch) : 0;
         const late = gapMs > 10 * 60 * 1000;
-        const entry = { at: new Date().toISOString(), battles: k, damage: d, wins: w, source: 'api', tank: '', late: late || undefined,
-          frags: (k === 1 && prev.frags != null) ? Math.max(0, (store.career.frags || 0) - prev.frags) : null,
-          xp: (k === 1 && prev.xp != null) ? Math.max(0, (store.career.xp || 0) - prev.xp) : null };
-        store.battleHistory = (store.battleHistory || []).concat([entry]);
+        const entry = { at: new Date().toISOString(), battles: k, damage: d, wins: w, source: 'api', tank: '', careerBattles: store.career.regularBattles, lastBattleTime: store.career.lastBattleTime ? Math.round(store.career.lastBattleTime / 1000) : null, late: late || undefined,
+          frags: k === 1 ? Pm228.honestDelta(store.career.frags, prev.frags).value : null, contradiction: bv.contradiction || undefined,
+          xp: k === 1 ? Pm228.honestDelta(store.career.xp, prev.xp).value : null };
+        store.battleHistory = (store.battleHistory || []).concat([entry]); try { a13svc().reconcileApiBattle(entry); } catch (e) { console.log('[a13] reconcile: ' + (e && e.message)); } store.sessionSnapshot = WgAccuracy.sessionSnapshot(store.session, store.career); trackingDirty = true;
         pruneOldData();
         let record = false;
         if (k === 1) {
-          if (d > (store.maxBattleDamage || 0)) { store.maxBattleDamage = d; record = true; queueCelebration('record', 'dmg:' + d + ':' + entry.at, d.toLocaleString('ru-RU') + ' урона за бой'); }
+          if (d != null && d > (store.maxBattleDamage || 0)) { store.maxBattleDamage = d; record = true; queueCelebration('record', 'dmg:' + d + ':' + entry.at, d.toLocaleString('ru-RU') + ' урона за бой'); }
         }
         // 2.2.5: конфетти при победе и сериях побед (вехи 3/5/10). Только
         // одиночный бой (k===1): у агрегата неизвестно, когда именно были
@@ -5034,9 +5356,9 @@ async function refreshStats(force) {
         // 2.2.6: побед не может быть больше боёв сессии до/после боя
         // (устаревшая база с недоучтёнными победами давала в попапе
         // винрейт сессии 1650% — тот же класс, что sessionStats()).
-        const tw0 = Math.min(Math.max(sesBase.wins || 0, (prev.wins || 0) - (sesBase.baseWins || 0)), tb0);
+        const tw0raw = Math.max(sesBase.wins || 0, (prev.wins || 0) - (sesBase.baseWins || 0)); const tw0 = tw0raw > tb0 ? null : tw0raw; // ПМ clamp
         const tb1 = Math.max(sesBase.battles || 0, (store.career.regularBattles || 0) - (sesBase.baseBattles || 0));
-        const tw1 = Math.min(Math.max(sesBase.wins || 0, (store.career.wins || 0) - (sesBase.baseWins || 0)), tb1);
+        const tw1raw = Math.max(sesBase.wins || 0, (store.career.wins || 0) - (sesBase.baseWins || 0)); const tw1 = tw1raw > tb1 ? null : tw1raw;
         // 2.2.5: дельта ср. урона сессии — та же логика, что sessionStats(),
         // но с карьерой ДО боя (prev) и ПОСЛЕ (store.career): урон сессии
         // до = max(накопленный, damageDealt_до − база), после — аналогично.
@@ -5044,7 +5366,7 @@ async function refreshStats(force) {
         const curDd = (store.career.damageDealt != null) ? store.career.damageDealt : ((store.career.avgDamage || 0) * (store.career.regularBattles || 0));
         const dmg0 = Math.max(sesBase.damage || 0, prevDd - (sesBase.baseDamage || 0));
         const dmg1 = Math.max(sesBase.damage || 0, curDd - (sesBase.baseDamage || 0));
-        showBattleToast({ win: store.lastBattle.win, battles: k, damage: store.lastBattle.damage, totalDamage: d, tank: '', record, sessionRecord: k === 1 && PopupCard.isSessionRecord((store.battleHistory || []).slice(0, -1).filter((e) => e && e.battles === 1 && (!store.session || !store.session.startedAt || e.at >= store.session.startedAt)).map((e) => e.damage), d), winStreak: Celebrate.currentWinStreak(store.battleHistory), frags: (prev.frags != null ? Math.max(0, (store.career.frags || 0) - prev.frags) : null), xp: (prev.xp != null ? Math.max(0, (store.career.xp || 0) - prev.xp) : null), sesWinrateBefore: tb0 ? +(100 * tw0 / tb0).toFixed(2) : null, sesWinrateAfter: tb1 ? +(100 * tw1 / tb1).toFixed(2) : null, sesAvgDamageBefore: tb0 ? Math.round(dmg0 / tb0) : null, sesAvgDamageAfter: tb1 ? Math.round(dmg1 / tb1) : null });
+        showBattleToast({ win: store.lastBattle.win, battles: k, damage: store.lastBattle.damage, totalDamage: d, tank: '', record, sessionRecord: k === 1 && PopupCard.isSessionRecord((store.battleHistory || []).slice(0, -1).filter((e) => e && e.battles === 1 && (!store.session || !store.session.startedAt || e.at >= store.session.startedAt)).map((e) => e.damage), d), winStreak: Celebrate.currentWinStreak(store.battleHistory), frags: Pm228.honestDelta(store.career.frags, prev.frags).value, xp: Pm228.honestDelta(store.career.xp, prev.xp).value, sesWinrateBefore: tb0 && tw0 != null ? +(100 * tw0 / tb0).toFixed(2) : null, sesWinrateAfter: tb1 && tw1 != null ? +(100 * tw1 / tb1).toFixed(2) : null, sesAvgDamageBefore: tb0 ? Math.round(dmg0 / tb0) : null, sesAvgDamageAfter: tb1 ? Math.round(dmg1 / tb1) : null });
         // External AI analysis for a fresh single battle (fire-and-forget;
         // local analysis always works, external is best-effort).
         if (k === 1) maybeAiAnalyze(store.lastBattle);
@@ -5055,10 +5377,7 @@ async function refreshStats(force) {
     // First fetch of the day snapshots lifetime totals; progress today =
     // current totals minus that snapshot. The base is reset when the
     // calendar day changes.
-    const today = gameDayStr();
-    if (!store.dailyBase || store.dailyBase.date !== today) {
-      store.dailyBase = { date: today, accountId: store.account ? store.account.account_id : null, battles: store.career.regularBattles || 0, wins: store.career.wins || 0, damage: store.career.damageDealt || 0 };
-    }
+    ensureDailyBase(true); // ПС: база дня + heal вчерашних боёв из «сегодня»
     if (store.career.lastBattleTime) store.lastBattleTime = store.career.lastBattleTime;
     store.lastRefreshSkipped = false;
     store.lastFetchAt = new Date().toISOString(); lastApiFetch = now;
@@ -5083,7 +5402,7 @@ async function refreshStats(force) {
     // real message, and retry once automatically when it looks transient.
     if (!store.lastApiError || (store.lastApiError && Date.now() - new Date(store.lastApiError.at).getTime() > 5000)) recordApiError('account/info', null, e);
     if (store.lastApiError && apiErrorNewKind(store.lastApiError) === 'rate-limit') autoRefreshPausedUntil = Date.now() + 30000;
-    if (store.lastApiError && store.lastApiError.retryable) scheduleStatsRetry();
+    if (store.lastApiError && store.lastApiError.retryable) scheduleStatsRetry(); if (store.lastApiError && ['server', 'maintenance', 'auth'].includes(apiErrorNewKind(store.lastApiError))) probeMaintenance(apiErrorNewKind(store.lastApiError)).catch((e) => logAppError('WG-PROBE', e && e.message));
     return { ok: false, reason: 'api-error', message: 'Не удалось обновить: ' + (e.message || 'ошибка сети') + (store.lastFetchAt ? '. Показаны данные от ' + new Date(store.lastFetchAt).toLocaleTimeString('ru-RU') + '.' : '. Сохранённых данных пока нет.') };
   } finally { apiInFlight = false; }
 }
@@ -5093,7 +5412,7 @@ async function refreshStats(force) {
 // живых данных Wargaming API; дальше показывается разница с этого момента:
 // таблица по танкам (бои, победы, % побед, урон) + строка "Всего" сверху.
 // Если боёв после старта нет — пустая таблица с пояснением, а не голые нули.
-let trackingView = null; // last computed delta view (in-memory; base persists in store.tracking)
+let trackingView = null; let lastEmptyTickBroadcastAt = 0; let trackingDirty = true; // ПМ п.4: пустой тик/tracking по изменению
 let sessionTanksError = null; // last refreshTracking failure (shown in the Session tab / export preview)
 let lastTrackingFetch = 0, trackingInFlight = false;
 
@@ -5173,6 +5492,7 @@ function classifyError(err, data) {
   if (httpStatus === 429) return { kind: 'rate-limit', messageRu: API_ERROR_KIND_TEXT['rate-limit'] };
   if (httpStatus === 401 || httpStatus === 403) return { kind: 'auth', messageRu: API_ERROR_KIND_TEXT['bad-key'] };
   if (httpStatus === 404) return { kind: 'not-found', messageRu: 'API не поддержало запрос (статистика) — обновите приложение до последней версии.' };
+  if (WgAccuracy.isMaintenanceSignal({ message: m, httpStatus: httpStatus })) return { kind: 'maintenance', messageRu: 'Сервер статистики недоступен (возможно, технические работы) — ключ не виноват, повторю сам.' };
   if (httpStatus >= 500) return { kind: 'server', messageRu: API_ERROR_KIND_TEXT['api-down'] };
   if (httpStatus >= 400) return { kind: 'server', messageRu: data ? wgApiErrorMessage(data, 'статистика') : API_ERROR_KIND_TEXT['api-error'] };
   const e = (data && data.error) || {};
@@ -5180,6 +5500,7 @@ function classifyError(err, data) {
   const wcode = String(e.code || '');
   if (wmsg === 'INVALID_APPLICATION_ID' || (wcode === '407' && String(e.field || '') === 'application_id')) return { kind: 'auth', messageRu: API_ERROR_KIND_TEXT['bad-key'] };
   if (wmsg === 'REQUEST_LIMIT_EXCEEDED' || /LIMIT/i.test(wmsg)) return { kind: 'rate-limit', messageRu: API_ERROR_KIND_TEXT['rate-limit'] };
+  if (WgAccuracy.isMaintenanceSignal({ message: wmsg })) return { kind: 'maintenance', messageRu: 'Сервер статистики недоступен (возможно, технические работы) — ключ не виноват, повторю сам.' };
   if (wmsg === 'METHOD_NOT_FOUND' || wcode === '404') return { kind: 'not-found', messageRu: 'API не поддержало запрос (статистика) — обновите приложение до последней версии.' };
   if (/timeout|ETIMEDOUT/i.test(m)) return { kind: 'timeout', messageRu: 'Wargaming API не ответил вовремя — проверьте интернет и попробуйте ещё раз.' };
   if (/ENOTFOUND|EAI_AGAIN|ECONNREFUSED|ECONNRESET|EPIPE|socket hang up|ERR_NETWORK|ENETUNREACH|EHOSTUNREACH/i.test(m)) return { kind: 'network', messageRu: API_ERROR_KIND_TEXT['no-network'] };
@@ -5206,18 +5527,19 @@ function apiErrorNewKind(rec) {
 // замера (сеть/сервер), false после успешного. Только in-memory:
 // после перезапуска офлайн определяется первым замером.
 let wgOffline = false;
+const probeMaintenance = WgAccuracy.createMaintenanceProber({ fetchText: (url, ms) => fetchJson(url, ms), buildUrl: () => wgBase(store.account ? store.account.region : (store.settings.region || 'eu')) + '/wotb/encyclopedia/info/?application_id=' + encodeURIComponent((store.settings.apiKey || '').trim()), onVerdict: (v) => { if (store.lastApiError) { store.lastApiError.probe = v; if (['maintenance', 'bad-key', 'network', 'rate-limit'].includes(v.verdict)) store.lastApiError.messageRu = v.label; saveStore(); broadcast(); } } }); // П5 п.97
 function recordApiError(method, data, err) {
   const e = (data && data.error) || {};
   const kind = classifyApiError(err, data);
   const ce = classifyError(err, data); // 2.2.6 (D-M1-fix, п.102): ЕДИНЫЙ классификатор — kind/messageRu для UI берутся отсюда
   const msg = data ? wgApiErrorMessage(data, 'статистика') : (API_ERROR_KIND_TEXT[kind] + ': ' + (err && err.message ? err.message : 'ошибка сети'));
-  const retryable = (ce.kind === 'network' || ce.kind === 'timeout' || ce.kind === 'server' || ce.kind === 'rate-limit');
+  const retryable = (ce.kind === 'network' || ce.kind === 'timeout' || ce.kind === 'server' || ce.kind === 'rate-limit' || ce.kind === 'maintenance');
   store.lastApiError = { at: new Date().toISOString(), method, kind, newKind: ce.kind, code: (e.code != null ? String(e.code) : (err && err.code ? String(err.code) : '')), message: msg, messageRu: ce.messageRu, retryable, retryAfterMs: (err && err.retryAfterMs) || null }; // 2.2.6 (D-M1, R-WG-02): Retry-After от WG — для scheduleStatsRetry
   // 2.2.6 (D-M1, п.103; исправлено D-M1-fix): офлайн — ТОЛЬКО когда
   // WG реально недоступен (нет сети / таймаут / сервер). Плохой ключ,
   // лимит, парс-ошибка и 404 офлайн НЕ ставят: иначе баннер «Нет
   // соединения» залипал бы до следующего успешного замера.
-  if (ce.kind === 'network' || ce.kind === 'timeout' || ce.kind === 'server') wgOffline = true; // сбрасывается успешным замером
+  if (ce.kind === 'network' || ce.kind === 'timeout' || ce.kind === 'server' || ce.kind === 'maintenance') wgOffline = true; // сбрасывается успешным замером
   saveStore();
 }
 // 2.2.4: повторы с экспоненциальной задержкой — 1 с, 4 с, 16 с
@@ -5239,10 +5561,10 @@ function scheduleStatsRetry() {
   // п.281: при лимите WG — задержки 2→8→30 с; при сети/сбое сервера — 1→4→16 с.
   // 2.2.6 (D-M1, R-WG-02): Retry-After от WG важнее расписания (мин. 1 с);
   // итоговая задержка — с джиттером ±30%.
-  const delays = (store.lastApiError && apiErrorNewKind(store.lastApiError) === 'rate-limit') ? WG_RATE_LIMIT_DELAYS_MS : STATS_RETRY_DELAYS_MS;
+  const errKind = store.lastApiError ? apiErrorNewKind(store.lastApiError) : null; const delays = errKind === 'maintenance' ? [1000, 2000, 5000] : errKind === 'rate-limit' ? WG_RATE_LIMIT_DELAYS_MS : STATS_RETRY_DELAYS_MS; // П5 п.97: maintenance 1→2→5 с, auth сюда не попадает (retryable=false)
   const attempt = (store.refreshRetryAttempt || 0) + 1;
   if (attempt > delays.length) { store.refreshRetryAttempt = 0; store.refreshRetryAt = null; saveStore(); broadcast(); return; }
-  const baseDelay = (store.lastApiError && store.lastApiError.retryAfterMs) || delays[attempt - 1];
+  const baseDelay = Math.min((store.lastApiError && store.lastApiError.retryAfterMs) || delays[attempt - 1], NetFetch.RETRY_AFTER_CAP_MS); // ПНЕТ: и старое сохранённое значение не переполняет setTimeout
   const delay = jitteredDelay(baseDelay);
   store.refreshRetryAttempt = attempt;
   store.refreshRetryAt = new Date(Date.now() + delay).toISOString();
@@ -5267,7 +5589,7 @@ function clearStatsRetry() {
 // INVALID_FIELDS (code 407) for Tracking, Vehicles AND Top Tanks — even the
 // MIN fallback had statistics.* in it, so it could never succeed. Entries
 // are still read defensively as t.all || t.statistics (old mocks/tests).
-const TANK_STATS_FIELDS_FULL = 'tank_id,battle_life_time,mark_of_mastery,all.battles,all.wins,all.losses,all.damage_dealt,all.damage_received,all.frags,all.survived_battles,all.win_and_survived,all.shots,all.hits,all.xp,all.capture_points,all.dropped_capture_points,all.spotted';
+const TANK_STATS_FIELDS_FULL = 'tank_id,battle_life_time,last_battle_time,mark_of_mastery,all.battles,all.wins,all.losses,all.damage_dealt,all.damage_received,all.frags,all.survived_battles,all.win_and_survived,all.shots,all.hits,all.xp,all.capture_points,all.dropped_capture_points,all.spotted';
 const TANK_STATS_FIELDS_NO_TIME = 'tank_id,mark_of_mastery,all.battles,all.wins,all.losses,all.damage_dealt,all.damage_received,all.frags,all.survived_battles,all.win_and_survived,all.shots,all.hits,all.xp,all.capture_points,all.dropped_capture_points,all.spotted';
 const TANK_STATS_FIELDS_MIN = 'tank_id,mark_of_mastery,all.battles,all.wins,all.damage_dealt';
 function tankStatsEntry(t) {
@@ -5279,16 +5601,17 @@ function tankStatsEntry(t) {
     frags: num(st.frags), survived: num(st.survived_battles),
     winSurvived: num(st.win_and_survived), shots: num(st.shots),
     hits: num(st.hits), xp: num(st.xp), capture: num(st.capture_points),
-    droppedCapture: num(st.dropped_capture_points),
-    battleTime: num(t.battle_life_time != null ? t.battle_life_time : st.battle_time),
+    droppedCapture: num(st.dropped_capture_points), spotted: num(st.spotted), // ПТ: all.spotted запрашивался, но выбрасывался — засвет по танку терялся
+    battleTime: num(t.battle_life_time != null ? t.battle_life_time : st.battle_time), lastBattleTime: (t.last_battle_time != null ? Number(t.last_battle_time) : null),
     // 2.1.9: знак классности (mastery) — top-level поле tanks/stats:
     // 0 = нет знака, 1 = III класс, 2 = II класс, 3 = I класс, 4 = Мастер.
     // 2.2.4: значение приводим через Number() — API/моки могут отдать
     // строковое «4», а сортировка и сравнение максимума ждут число.
-    mastery: (t.mark_of_mastery != null ? Math.min(4, Math.max(0, Number(t.mark_of_mastery) || 0)) : null) // 2.2.5 (п.187): знак — только 0–4
+    mastery: (t.mark_of_mastery != null && Number.isInteger(Number(t.mark_of_mastery)) && Number(t.mark_of_mastery) >= 0 && Number(t.mark_of_mastery) <= 4 ? Number(t.mark_of_mastery) : null) // ПТОЧ: знак только целый 0–4, вне — null/unknown, не clamp в Мастера
   };
 }
-async function fetchTankStats(account, key) {
+let lastTankStatsSnapshot = null; // 2.2.8: прошлый снимок tanks/stats — танк и знак боя по диффу
+async function fetchTankStats(account, key, opts) {
   // Blitz per-tank endpoint is /wotb/tanks/stats/ — /wotb/account/tanks/
   // does not exist in Blitz (404 METHOD_NOT_FOUND) and used to break all
   // tracking with a generic "API не вернул статистику танков".
@@ -5302,10 +5625,10 @@ async function fetchTankStats(account, key) {
   // НЕ зависит от tanks/stats — запускаем его ПАРАЛЛЕЛЬНО, а не после
   // разбора ответа. .catch — чтобы зависший промис не стал
   // unhandledRejection при ошибке основного запроса.
-  const masteryPromise = fetchTankMasteryMap(account, key).catch(() => ({}));
+  const masteryPromise = fetchTankMasteryMap(account, key, opts).catch(() => ({})); // 2.2.8: opts.freshMastery — знак за бой без часового кэша
   let fields = TANK_STATS_FIELDS_FULL;
   for (let attempt = 0; attempt < 4; attempt++) {
-    const body = await fetchJson('https://' + apiHost(account.region) + '/wotb/tanks/stats/?application_id=' + encodeURIComponent(key) + '&account_id=' + account.account_id + '&fields=' + fields, 15000);
+    const body = await fetchJson(wgBase(account.region) + '/wotb/tanks/stats/?application_id=' + encodeURIComponent(key) + '&account_id=' + account.account_id + '&fields=' + fields, 15000);
     let d;
     try { d = JSON.parse(body); } catch (e) { throw new Error('API вернуло непонятный ответ (не JSON) — попробуйте ещё раз.'); }
     if (!d || d.status !== 'ok') {
@@ -5343,8 +5666,15 @@ async function fetchTankStats(account, key) {
     const masteryMap = await masteryPromise;
     // 2.2.6: e75stats — mark_of_mastery E 75 из tanks/stats (ДО слияния
     // со вторым источником), в диагностику знаков.
-    try { if (store.lastMasteryDiag) store.lastMasteryDiag.e75stats = (out[9745] ? (Number(out[9745].mastery) || 0) : null); } catch (e) { /* ignore */ }
+    try { if (store.lastMasteryDiag) store.lastMasteryDiag.e75stats = (out[9745] ? (Number(out[9745].mastery) || 0) : null); } catch (e) { /* ignore */ } for (const e of Object.values(out)) e.masteryStats = e.mastery;
     for (const [id, m] of Object.entries(masteryMap)) if (out[id] && m > (Number(out[id].mastery) || 0)) out[id].mastery = m;
+    const contradictions = []; for (const [id, e] of Object.entries(out)) { const v = WgAccuracy.masteryVerdict({ statsMark: e.masteryStats, achMark: masteryMap[id] || 0, achKnown: lastMasteryFetchOk }); e.mastery = v.mark || 0; e.masteryState = v.state; e.masteryRaw = v.raw; if (v.state === 'contradiction') contradictions.push({ tankId: Number(id), mark: v.mark, raw: v.raw }); } store.masteryContradictions = contradictions.slice(0, 20); // П5 п.90: сырые значения — в Диагностику
+    // 2.2.8: снимок для попапа после боя (только бои+знак, лёгкий).
+    try {
+      const snap = {};
+      for (const [id, e] of Object.entries(out)) snap[id] = { battles: e.battles || 0, mastery: e.mastery || 0, lastBattleTime: e.lastBattleTime != null ? e.lastBattleTime : null };
+      lastTankStatsSnapshot = { accountId: account.account_id, at: Date.now(), tanks: snap };
+    } catch (e) { /* снимок не должен ронять загрузку танков */ }
     return out;
   }
   throw new Error('Wargaming API временно ограничило запросы — подождите минуту и попробуйте снова.');
@@ -5390,7 +5720,7 @@ function masteryFromAchievements(ach) {
   if (n('markOfMasteryIII') > 0) return 1;
   return 0;
 }
-let tankMasteryCache = null; // {accountId, at, map} — только УСПЕШНЫЙ ответ
+let tankMasteryCache = null; let lastMasteryFetchOk = false; // П5 п.90: второй источник реально загрузился // {accountId, at, map} — только УСПЕШНЫЙ ответ
 // 2.2.6: диагностика знаков — пишется при КАЖДОМ обращении (и при
 // попадании в кэш — отдельно, как на сайте 2.1.10.27): store.lastMasteryDiag
 // (сетевой запрос) и store.lastMasteryDiagCache (эхо кэша). Данные уходят
@@ -5413,9 +5743,9 @@ function masteryDiagShape(d, entry) {
 }
 function writeMasteryDiag(diag) { try { store.lastMasteryDiag = diag; } catch (e) { /* ignore */ } }
 function writeMasteryCacheDiag(diag) { try { store.lastMasteryDiagCache = diag; } catch (e) { /* ignore */ } }
-async function fetchTankMasteryMap(account, key) {
+async function fetchTankMasteryMap(account, key, opts) {
   const now = Date.now();
-  if (tankMasteryCache && tankMasteryCache.accountId === account.account_id && now - tankMasteryCache.at < 3600000) {
+  if (!(opts && opts.freshMastery) && tankMasteryCache && tankMasteryCache.accountId === account.account_id && now - tankMasteryCache.at < 3600000) {
     // Попадание в кэш — это эхо, а не живой ответ: пишем его отдельно,
     // сетевую диагностику НЕ перезатираем (как на сайте 2.1.10.27 B).
     writeMasteryCacheDiag({ ver: APP_VERSION, at: new Date().toISOString(), ok: true, cached: true, cachedAt: new Date().toISOString(), entries: Object.keys(tankMasteryCache.map).length, withMark: Object.keys(tankMasteryCache.map).length, e75: (tankMasteryCache.map[9745] || 0), e75stats: store.lastMasteryDiag ? store.lastMasteryDiag.e75stats : null, failedBatches: 0, retriedNoFields: false, rateLimited: false, shape: null, batches: [], error: null });
@@ -5427,7 +5757,7 @@ async function fetchTankMasteryMap(account, key) {
   let shape = null;
   let lastErr = null;
   try {
-    const body = await fetchJson('https://' + apiHost(account.region) + '/wotb/tanks/achievements/?application_id=' + encodeURIComponent(key) + '&account_id=' + account.account_id, 15000);
+    const body = await fetchJson(wgBase(account.region) + '/wotb/tanks/achievements/?application_id=' + encodeURIComponent(key) + '&account_id=' + account.account_id, 15000);
     const d = JSON.parse(body);
     if (d && d.status === 'ok' && d.data) {
       ok = true;
@@ -5457,7 +5787,7 @@ async function fetchTankMasteryMap(account, key) {
   } catch (e) { lastErr = (e && e.message) || 'ошибка сети'; }
   // Диагностика сетевого запроса — всегда, и при ошибке тоже.
   writeMasteryDiag({ ver: APP_VERSION, at: new Date().toISOString(), ok, cached: false, entries, withMark: Object.keys(map).length, e75: (map[9745] || 0), e75stats: null, failedBatches: 0, retriedNoFields: false, rateLimited: false, shape, batches: [], error: ok ? null : String(lastErr || 'неизвестная ошибка') });
-  if (ok) tankMasteryCache = { accountId: account.account_id, at: now, map };
+  lastMasteryFetchOk = ok; if (ok) tankMasteryCache = { accountId: account.account_id, at: now, map };
   return map;
 }
 // Tank encyclopedia meta (name/tier/nation/class/icon). Cached in
@@ -5468,25 +5798,7 @@ async function fetchTankMasteryMap(account, key) {
 // from its own CDN (api.blitzkit.app) with no verifiable stable public
 // per-tank URL, so the official source is used instead — same tank image,
 // not a placeholder. Best-effort: rows still show without icons on error.
-// 2.1.9: reserve tank metadata for tanks the WG encyclopedia does not
-// know at all (same table as web 2.1.8.7). Systemic cause: the encyclopedia
-// only lists vehicles in the CURRENT RELEASED game data on WG's API side —
-// vehicles in testing, newly added but not yet published to the API,
-// removed or event-only are absent, while tanks/stats still returns their
-// battle stats. Source: BlitzKit public tank definitions
-// (https://api.blitzkit.app/definitions/tanks.pb, game 11.22.0.1379),
-// decoded 2026-12-09 — ALL 742 tanks: [tank_id, English name (matches WG
-// encyclopedia names), tier, nation, class, dev_name]. Icon URL = WG
-// glossary CDN hd_thumbnail/<dev_name>.png — the SAME URL the WG
-// encyclopedia returns in images.preview (verified: Blasteroid
-// GB63_TOG_II_BP, Ke-Ni Otsu Ke_Ni_B, Pz. 38H H39_captured, IS-7).
-// Icon coverage verified by HTTP check 2026-12-09: 547 of 742 files exist
-// on the CDN; the other 195 are the newest tanks (BZ-75, Rinoceronte,
-// Type 63, WZ-131...) whose icons WG has not published yet — BlitzStars
-// has no image for them either. The renderer swaps a broken icon for the
-// built-in placeholder (onerror), and the URL stays in the table so the
-// icon appears automatically once WG publishes it. Add new entries here
-// ONLY from a verified source, never from a guess.
+// (дубль комментария убран в П5; полный текст — ниже у FALLBACK_TANKS)
 // 2.1.9: reserve tank metadata for tanks the WG encyclopedia does not
 // know at all (same table as web 2.1.8.7). Systemic cause: the encyclopedia
 // only lists vehicles in the CURRENT RELEASED game data on WG's API side —
@@ -5560,7 +5872,7 @@ async function fetchTankMeta(account, key, tankIds) {
   // table (BlitzKit game data 11.22.0.1379 — all 742 tanks, incl. the
   // ones the encyclopedia never lists).
   async function fetchMetaBatch(ids, withFields) {
-    const eb = await fetchJson('https://' + apiHost(account.region) + '/wotb/encyclopedia/vehicles/?application_id=' + encodeURIComponent(key) + '&tank_id=' + ids.join(',') + (withFields ? '&fields=tank_id,name,tier,nation,type,images' : ''), 15000);
+    const eb = await fetchJson(wgBase(account.region) + '/wotb/encyclopedia/vehicles/?application_id=' + encodeURIComponent(key) + '&tank_id=' + ids.join(',') + (withFields ? '&fields=tank_id,name,tier,nation,type,images' : ''), 15000);
     const ed = JSON.parse(eb);
     if (!ed || ed.status !== 'ok') return;
     for (const v of (ed.data ? Object.values(ed.data) : [])) {
@@ -5638,9 +5950,10 @@ function trackingTotals(career) {
 // the renderer shows '—' for those instead of inventing a number.
 function deltaField(cur, base) {
   if (cur == null || base == null) return undefined;
-  return Math.max(0, cur - base);
+  const d = Pm228.honestDelta(cur, base); // ПМ clamp: упавший счётчик — «—», не 0
+  return d.contradiction ? undefined : d.value;
 }
-const TRACK_STAT_KEYS = ['losses', 'damageReceived', 'frags', 'survived', 'winSurvived', 'shots', 'hits', 'xp', 'capture', 'droppedCapture', 'battleTime'];
+const TRACK_STAT_KEYS = ['losses', 'damageReceived', 'frags', 'survived', 'winSurvived', 'shots', 'hits', 'xp', 'capture', 'droppedCapture', 'battleTime', 'spotted']; // ПТ: spotted — дельта засвета за сессию (старая база без него = честно без пилюли)
 // All selectable tracking-table columns (36 metrics, as on BlitzStars).
 // Values are computed in the renderer from the per-row/per-total `stats`
 // deltas; a metric the API cannot provide (WN8 — no open Blitz
@@ -5649,18 +5962,15 @@ const TRACK_STAT_KEYS = ['losses', 'damageReceived', 'frags', 'survived', 'winSu
 const TRACK_COLUMN_KEYS = ['battles', 'wins', 'winrate', 'damage', 'damageReceived', 'frags', 'deaths', 'lossrate', 'shots', 'hits', 'survival', 'winSurvival', 'xp', 'battleTime', 'misses', 'deathRate', 'capture', 'totalDamage', 'totalDamageReceived', 'droppedCapture', 'totalFrags', 'totalDeaths', 'losses', 'totalShots', 'totalHits', 'survived', 'winSurvived', 'totalXp', 'totalBattleTime', 'damageRatio', 'kdRatio', 'accuracy', 'inaccuracy', 'totalMisses', 'deathsTotal'];
 function computeTrackingView(curTanks, career) {
   const t = store.tracking; if (!t) return null;
-  // 2.2.6: побед не может быть больше боёв (устаревшая база трекинга).
-  const totalBattles = Math.max(0, ((career && career.regularBattles) || 0) - (t.baseTotal.battles || 0));
-  const total = { battles: totalBattles, wins: Math.min(Math.max(0, ((career && career.wins) || 0) - (t.baseTotal.wins || 0)), totalBattles), damage: Math.max(0, ((career && career.damageDealt) || 0) - (t.baseTotal.damage || 0)) };
-  total.winrate = total.battles ? +(100 * total.wins / total.battles).toFixed(2) : null;
+  const tv = Pm228.deltaView({ battles: (career && career.regularBattles) || 0, wins: (career && career.wins) || 0, damage: (career && career.damageDealt) || 0 }, t.baseTotal); // ПМ clamp
+  const total = { battles: tv.battles, wins: tv.wins, damage: tv.damage, winrate: tv.winrate, contradiction: tv.contradiction, contradictionNote: tv.note };
   const rows = [];
   const totalStats = { battles: total.battles, wins: total.wins, damage: total.damage };
   for (const [id, cur] of Object.entries(curTanks || {})) {
     const base = (t.baseTanks && t.baseTanks[id]) || { battles: 0, wins: 0, damage: 0 };
-    const b = Math.max(0, (cur.battles || 0) - (base.battles || 0));
+    const rv = Pm228.deltaView(cur, base); const b = rv.battles; // ПМ clamp
     if (!b) continue;
-    const w = Math.min(Math.max(0, (cur.wins || 0) - (base.wins || 0)), b);
-    const dmg = Math.max(0, (cur.damage || 0) - (base.damage || 0));
+    const w = rv.wins; const dmg = rv.damage;
     const meta = (t.meta && t.meta[id]) || {};
     const stats = { battles: b, wins: w, damage: dmg };
     for (const k of TRACK_STAT_KEYS) {
@@ -5669,22 +5979,22 @@ function computeTrackingView(curTanks, career) {
       // трекинга): survived/winSurvived/losses <= боёв, hits <= выстрелов;
       // иначе рендерер показывает выживаемость 125%, точность 155%,
       // lossrate 110% и отрицательные смерти.
-      if (dv !== undefined) {
-        if (k === 'survived' || k === 'winSurvived' || k === 'losses') dv = Math.min(dv, b);
-        if (k === 'winSurvived' && stats.survived != null) dv = Math.min(dv, stats.survived);
-        if (k === 'hits' && stats.shots != null) dv = Math.min(dv, stats.shots);
+      if (dv !== undefined) { // ПМ clamp: дельта больше знаменателя — «—», не подрезка
+        if ((k === 'survived' || k === 'winSurvived' || k === 'losses') && dv > b) dv = undefined;
+        if (k === 'winSurvived' && stats.survived != null && dv > stats.survived) dv = undefined;
+        if (k === 'hits' && stats.shots != null && dv > stats.shots) dv = undefined;
       }
       stats[k] = dv;
       if (dv !== undefined) totalStats[k] = (totalStats[k] || 0) + dv;
     }
-    rows.push({ tankId: Number(id), name: meta.name || 'Неизвестный танк', unknown: !meta.name, tier: meta.tier || '', nation: meta.nation || '', type: meta.type || '', image: meta.image || '', imageLarge: meta.imageLarge || '', battles: b, wins: w, winrate: +(100 * w / b).toFixed(2), damage: dmg, avgDamage: b ? Math.round(dmg / b) : null, mastery: (cur.mastery != null ? cur.mastery : null), stats });
+    rows.push({ tankId: Number(id), name: meta.name || 'Неизвестный танк', unknown: !meta.name, tier: meta.tier || '', nation: meta.nation || '', type: meta.type || '', image: meta.image || '', imageLarge: meta.imageLarge || '', battles: b, wins: w, winrate: rv.winrate, damage: dmg, avgDamage: rv.avgDamage, contradiction: rv.contradiction, mastery: (cur.mastery != null ? cur.mastery : null), stats });
   }
   rows.sort((a, b) => b.battles - a.battles);
   total.stats = totalStats;
   // fieldsV2: this snapshot was taken with the full 2.1.7 field set, so
   // the new per-tank metrics are real deltas. Snapshots from older
   // versions lack them — the renderer shows '—' for those columns.
-  return { startedAt: t.startedAt, nickname: t.nickname, rows, total, hasBattles: total.battles > 0, updatedAt: new Date().toISOString(), fieldsV2: !!t.fieldsV2 };
+  return { startedAt: t.startedAt, nickname: t.nickname, rows, total, hasBattles: total.battles > 0, contradiction: tv.contradiction || rows.some((r) => r.contradiction), updatedAt: new Date().toISOString(), fieldsV2: !!t.fieldsV2 };
 }
 async function startTracking() {
   if (!store.account) return { ok: false, message: 'Сначала выберите аккаунт — найдите игрока по нику или клану.' };
@@ -5715,7 +6025,7 @@ async function refreshTracking(force) {
   }
   if (trackingInFlight) return { ok: false, reason: 'already-fetching' };
   const now = Date.now();
-  if (!force && now - lastTrackingFetch < currentRefreshMs()) return { ok: true, view: trackingView };
+  if (!force && !trackingDirty && now - lastTrackingFetch < Math.max(currentRefreshMs(), 30000)) return { ok: true, view: trackingView }; // ПМ п.4
   if (!store.account || store.account.account_id !== store.tracking.accountId) { sessionTanksError = 'Аккаунт сменился — начните отслеживание заново.'; return { ok: false, reason: 'account-changed', message: sessionTanksError }; }
   const k = requireApiKey(); if (!k.ok) return k;
   trackingInFlight = true;
@@ -5723,9 +6033,12 @@ async function refreshTracking(force) {
     const tanks = await fetchTankStats(store.account, k.key);
     const missing = Object.keys(tanks).filter((id) => !(store.tracking.meta && store.tracking.meta[id]) && ((tanks[id].battles || 0) > ((store.tracking.baseTanks[id] || {}).battles || 0)));
     if (missing.length) Object.assign(store.tracking.meta, await fetchTankMeta(store.account, k.key, missing));
-    trackingView = computeTrackingView(tanks, store.career || {});
+    const nextView = computeTrackingView(tanks, store.career || {});
+    const sig = (v) => (v ? JSON.stringify([v.total, v.rows.map((r) => [r.tankId, r.battles, r.wins, r.damage])]) : '');
+    const changed = sig(nextView) !== sig(trackingView) || sessionTanksError !== null;
+    trackingView = nextView; trackingDirty = false;
     sessionTanksError = null;
-    lastTrackingFetch = now; saveStore(); broadcast();
+    lastTrackingFetch = now; if (changed) { saveStore(); broadcast(); } // ПМ п.4: неизменный вид не пишет/не транслирует
     return { ok: true, view: trackingView };
   } catch (e) { sessionTanksError = 'Не удалось обновить отслеживание: ' + (e.message || 'ошибка сети'); return { ok: false, reason: 'api-error', message: sessionTanksError }; }
   finally { trackingInFlight = false; }
@@ -5764,26 +6077,22 @@ async function fetchVehicles(force) {
     const rows = ids.map((id) => {
       const s = tanks[id];
       const m = meta[id] || {};
-      const b = s.battles || 0;
-      return {
-        // 2.1.9: no meta at all (tank not in the WG encyclopedia) — honest
-        // 'Неизвестный танк' + unknown flag (the renderer adds the
-        // 'ID <id> · нет данных в энциклопедии' note); battles/winrate/
-        // damage are still shown — they are known from tanks/stats.
+      // ПТ: честные тоталы — нет детальных счётчиков (fields-откат/
+      // танк без детали) = null и «—», а не подставленные нули с
+      // ложной выживаемостью 0,00% при сыгранных боях.
+      const t = Pt228.honestTotals(s);
+      return Object.assign({
         tankId: Number(id), name: m.name || 'Неизвестный танк', unknown: !m.name, tier: m.tier || '', nation: m.nation || '', type: m.type || '',
         image: m.image || '', imageLarge: m.imageLarge || '',
-        battles: b, wins: s.wins || 0,
-        winrate: b ? +(100 * (s.wins || 0) / b).toFixed(2) : null,
-        avgDamage: b && s.damage ? Math.round(s.damage / b) : null,
-        damage: s.damage || 0,
-        accuracy: s.shots ? +(100 * (s.hits || 0) / s.shots).toFixed(2) : null,
-        survival: b && s.survived != null ? +(100 * s.survived / b).toFixed(2) : null,
-        avgXp: b && s.xp ? Math.round(s.xp / b) : null,
-        frags: s.frags || 0,
-        mastery: (s.mastery != null ? s.mastery : null)
-      };
+        winrate: Pt228.columnValue(Pt228.BY_KEY.winrate, t),
+        avgDamage: Pt228.columnValue(Pt228.BY_KEY.avgDamage, t),
+        accuracy: Pt228.columnValue(Pt228.BY_KEY.accuracy, t),
+        survival: Pt228.columnValue(Pt228.BY_KEY.survival, t),
+        avgXp: Pt228.columnValue(Pt228.BY_KEY.avgXp, t),
+        mastery: (s.mastery != null ? s.mastery : null), masteryState: s.masteryState || null, masteryRaw: s.masteryRaw || null
+      }, t);
     }).sort((a, b) => b.battles - a.battles);
-    vehiclesView = { rows, updatedAt: new Date().toISOString() };
+    vehiclesView = { rows, detailMissing: rows.filter((r) => r.detailMissing).length, updatedAt: new Date().toISOString() }; // ПТ: честный счёт танков без детальных счётчиков
     vehiclesError = null;
     lastVehiclesFetch = now; saveStore(); broadcast();
     return { ok: true, view: vehiclesView };
@@ -5841,7 +6150,7 @@ function loadBundledAverages(now) {
     const compact = averagesToCompact(dec);
     const av = averagesFromCompact({ time: compact.time, data: compact.tanks });
     averagesMem = { time: dec.time, tanks: (av && av.tanks) || dec.tanks, from: 'bundled', fetchedAt: now };
-    store.averagesCache = { time: compact.time, data: compact.tanks, fetchedAt: now };
+    if (Pm228.bundledMayReplace(store.averagesCache, compact.time)) store.averagesCache = Pm228.writeAveragesCache(compact, now, 'bundled'); // ПМ п.3
     store.averagesMeta = { time: new Date(dec.time).toISOString(), source: 'Эталонные средние (в комплекте)', from: 'bundled', tanks: Object.keys(dec.tanks).length, fetchedAt: new Date(now).toISOString() };
     saveStore(); broadcast();
     return averagesMem;
@@ -5849,13 +6158,13 @@ function loadBundledAverages(now) {
 }
 async function loadAverages(force) {
   const now = Date.now();
-  if (!force && averagesMem && (now - averagesMem.fetchedAt) < AVERAGES_TTL_MS) return averagesMem;
+  if (!force && averagesMem && (now - averagesMem.fetchedAt) < (averagesMem.from === 'bundled' ? Pm228.AVERAGES_BUNDLED_TTL_MS : AVERAGES_TTL_MS)) return averagesMem; // ПМ п.3
   if (averagesLoading) return averagesLoading;
   averagesLoading = (async () => {
     // 1) свежий кэш в store.
     if (!force) {
-      const raw = store.averagesCache;
-      if (raw && raw.time && raw.tanks && Object.keys(raw.tanks).length && (now - (raw.fetchedAt || 0)) < AVERAGES_TTL_MS) {
+      const raw = Pm228.averagesCacheFresh(store.averagesCache, now); // ПМ п.3: читаем ту же схему, что пишем
+      if (raw) {
         const av = averagesFromCompact(raw);
         if (av) { averagesMem = { time: av.time, tanks: av.tanks, from: 'cache', fetchedAt: raw.fetchedAt || now }; return averagesMem; }
       }
@@ -5866,7 +6175,7 @@ async function loadAverages(force) {
     // обновит кэш при следующей загрузке, когда сеть есть.
     // force=true — принудительное обновление: комплектный файл не
     // подменяет живой запрос, он пробуется только после его падения (ниже).
-    if (!force) {
+    if (!force && !Pm228.normalizeAveragesCache(store.averagesCache)) {
       const bundled = loadBundledAverages(now);
       if (bundled) return bundled;
     }
@@ -5878,7 +6187,7 @@ async function loadAverages(force) {
         const compact = averagesToCompact(dec);
         const av = averagesFromCompact({ time: compact.time, data: compact.tanks });
         averagesMem = { time: dec.time, tanks: (av && av.tanks) || dec.tanks, from: 'live', fetchedAt: now };
-        store.averagesCache = { time: compact.time, data: compact.tanks, fetchedAt: now };
+        store.averagesCache = Pm228.writeAveragesCache(compact, now, 'live'); // ПМ п.3: единая схема {time,data,fetchedAt,from}
         store.averagesMeta = { time: new Date(dec.time).toISOString(), source: 'Эталонные средние', from: 'live', tanks: Object.keys(dec.tanks).length, fetchedAt: new Date(now).toISOString() };
         saveStore(); broadcast();
         return averagesMem;
@@ -5890,8 +6199,8 @@ async function loadAverages(force) {
     const bundledAfterLive = loadBundledAverages(now);
     if (bundledAfterLive) return bundledAfterLive;
     // 3) протухший кэш — лучше, чем ничего.
-    const raw2 = store.averagesCache;
-    if (raw2 && raw2.time && raw2.tanks) {
+    const raw2 = Pm228.normalizeAveragesCache(store.averagesCache);
+    if (raw2) {
       const av = averagesFromCompact(raw2);
       if (av) { averagesMem = { time: av.time, tanks: av.tanks, from: 'cache-stale', fetchedAt: raw2.fetchedAt || now }; return averagesMem; }
     }
@@ -5979,11 +6288,10 @@ function tankJournalDays() {
         if (db <= 0) return;
         // 2.2.6 (06:06): победы — не больше боёв дня, урон — не меньше 0
         // (устаревший потанковый снимок давал винрейт 120% и урон −10000).
-        const dw = Math.min(Math.max(0, (c.w || 0) - (p.w || 0)), db);
-        const dd = Math.max(0, (c.d || 0) - (p.d || 0));
-        rows.push({ tankId: Number(id), name: names[id] || ('Танк #' + id), battles: db, wins: dw,
-          winrate: db ? +((100 * dw / db).toFixed(2)) : null,
-          damage: dd, avgDamage: Math.round(dd / db) });
+        const jv = Pm228.deltaView({ battles: c.b || 0, wins: c.w || 0, damage: c.d || 0 }, { battles: p.b || 0, wins: p.w || 0, damage: p.d || 0 }); // ПМ clamp
+        rows.push({ tankId: Number(id), name: names[id] || ('Танк #' + id), battles: db, wins: jv.wins,
+          winrate: jv.winrate, contradiction: jv.contradiction,
+          damage: jv.damage, avgDamage: jv.avgDamage });
       });
       if (rows.length) out[d] = rows;
     }
@@ -6001,30 +6309,8 @@ function snapshotsAsWebObject() {
   return out;
 }
 // WN8 общий + по танкам топа (только если averages загружены и есть spotted).
-function computeWn8View(coreStats) {
-  if (!P1Features || !averagesMem || !averagesMem.tanks) return { available: false, reason: 'Эталонные средние ещё загружаются — WN8 появится сам, когда данные будут получены.' };
-  const rows = coreStats && coreStats.vehicles && Array.isArray(coreStats.vehicles.rows) && coreStats.vehicles.rows.length
-    ? coreStats.vehicles.rows
-    : (coreStats && Array.isArray(coreStats.topTanks) ? coreStats.topTanks
-      : ((vehiclesView && Array.isArray(vehiclesView.rows) && vehiclesView.rows.length)
-        ? vehiclesView.rows : (Array.isArray(store.topTanks) ? store.topTanks : [])));
-  const tanks = rows.map((t) => ({
-    tankId: t.tankId, name: t.name, battles: t.battles || 0, wins: t.wins || 0,
-    damage: t.damageTotal != null ? t.damageTotal : (t.damage || 0),
-    spotted: t.spotted != null ? t.spotted : null, frags: t.frags != null ? t.frags : null,
-    droppedCapture: t.droppedCapture != null ? t.droppedCapture : null
-  }));
-  const overall = P1Features.wn8Overall(tanks, averagesMem);
-  const perTank = (coreStats && Array.isArray(coreStats.topTanks) ? coreStats.topTanks : (Array.isArray(store.topTanks) ? store.topTanks : [])).slice(0, 6).map((t) => {
-    const avg = averagesMem.tanks[String(t.tankId)];
-    const r = P1Features.wn8ForTank({ battles: t.battles || 0, wins: t.wins || 0, damage: t.damageTotal != null ? t.damageTotal : ((t.avgDamage || 0) * (t.battles || 0)), spotted: t.spotted != null ? t.spotted : null, frags: t.frags, droppedCapture: t.droppedCapture }, avg);
-    const exp = avg ? P1Features.expectedPerBattle(avg.mu) : null;
-    return { tankId: t.tankId, name: t.name, battles: t.battles || 0, wn8: r.wn8, label: r.label, reason: r.reason || null, expDamage: exp ? Math.round(exp.damage) : null, expWinrate: exp ? exp.winrate : null };
-  });
-  return { available: overall.wn8 != null, overall, perTank,
-    source: 'Эталонные средние, expected ' + (averagesMem.time ? new Date(averagesMem.time).toISOString().slice(0, 10) : '—'),
-    from: averagesMem.from,
-    reason: overall.wn8 == null ? (overall.reason || 'нет данных для WN8') : null };
+function computeWn8View(coreStats) { // П8 п.155: WN8 только по собственной таблице expected (чужие expected не используются)
+  try { const rows0 = coreStats && coreStats.vehicles && Array.isArray(coreStats.vehicles.rows) && coreStats.vehicles.rows.length ? coreStats.vehicles.rows : (coreStats && Array.isArray(coreStats.topTanks) ? coreStats.topTanks : ((vehiclesView && Array.isArray(vehiclesView.rows) && vehiclesView.rows.length) ? vehiclesView.rows : (Array.isArray(store.topTanks) ? store.topTanks : []))); return a13svc().wn8View(rows0); } catch (e) { console.log('[a13] wn8: ' + (e && e.message)); return { available: false, overall: { wn8: null }, perTank: [], reason: 'WN8 не посчитался: ' + (e && e.message) }; }
 }
 // ---------- Прогресс: один объект для вкладки «Прогресс» (п.65–83) ----------
 function computeProgressView(coreStats) {
@@ -6069,7 +6355,7 @@ function computeProgressView(coreStats) {
     } catch (e) { game = null; }
   }
   return {
-    evolution: P1Features.evolutionFromSnapshots(snapshotsAsWebObject()),
+    evolution: Charts228.evolutionFromDays(hist && hist.days ? hist.days : []), // ПГ: дневной ряд ПС, не второй источник из сырых снимков
     performance: P1Features.performanceScore(career),
     coach: P1Features.coachPlan(coachInput),
     milestones: P1Features.milestones({ career, topTanks, lastBattleTime: store.lastBattleTime }),
@@ -6099,7 +6385,7 @@ async function fetchClanStats(clanId, region) {
     const careers = [];
     for (let i = 0; i < ids.length; i += 100) {
       const chunk = ids.slice(i, i + 100);
-      const body = await fetchJson('https://' + apiHost(region || store.settings.region || 'eu') + '/wotb/account/info/?application_id=' + encodeURIComponent(k.key) + '&account_id=' + chunk.join(',') + '&fields=nickname,statistics.all.battles,statistics.all.wins,statistics.all.damage_dealt,statistics.all.survived_battles,statistics.all.shots,statistics.all.hits', 15000);
+      const body = await fetchJson(wgBase(region || store.settings.region || 'eu') + '/wotb/account/info/?application_id=' + encodeURIComponent(k.key) + '&account_id=' + chunk.join(',') + '&fields=nickname,statistics.all.battles,statistics.all.wins,statistics.all.damage_dealt,statistics.all.survived_battles,statistics.all.shots,statistics.all.hits', 15000);
       const d = JSON.parse(body);
       if (d.status !== 'ok') throw new Error(wgApiErrorMessage(d, 'статистика участников клана'));
       Object.keys(d.data || {}).forEach((aid) => {
@@ -6137,18 +6423,18 @@ async function fetchMedalsFull() {
   medalsInFlight = true;
   try {
     const [allBody, ownBody] = await Promise.all([
-      fetchJson('https://' + apiHost(store.account.region) + '/wotb/encyclopedia/achievements/?application_id=' + encodeURIComponent(k.key) + '&fields=achievement_id,name', 15000),
-      fetchJson('https://' + apiHost(store.account.region) + '/wotb/account/achievements/?application_id=' + encodeURIComponent(k.key) + '&account_id=' + store.account.account_id, 15000)
+      fetchJson(wgBase(store.account.region) + '/wotb/encyclopedia/achievements/?application_id=' + encodeURIComponent(k.key) + '&language=ru&fields=achievement_id,name,description,condition,image,section,order', 15000),
+      fetchJson(wgBase(store.account.region) + '/wotb/account/achievements/?application_id=' + encodeURIComponent(k.key) + '&account_id=' + store.account.account_id, 15000)
     ]);
     const all = JSON.parse(allBody);
     const own = JSON.parse(ownBody);
     if (all.status !== 'ok') throw new Error(wgApiErrorMessage(all, 'энциклопедия медалей'));
     if (own.status !== 'ok') throw new Error(wgApiErrorMessage(own, 'медали аккаунта'));
-    const allList = Object.values(all.data || {}).map((a) => ({ achievement_id: a.achievement_id, name: a.name }));
+    const allList = Object.values(all.data || {}).map((a) => ({ achievement_id: a.achievement_id, name: a.name, description: a.description || '', condition: a.condition || '', image: normalizeAchImage(a.image) || (ACH_IMG_FALLBACK[a.achievement_id] || null), section: a.section || 'other', order: a.order }));
     const ownedRaw = (own.data && own.data[store.account.account_id] && own.data[store.account.account_id].achievements) || {};
     const owned = {};
     Object.keys(ownedRaw).forEach((id) => { owned[String(id)] = Number(ownedRaw[id]) || 0; });
-    const coll = P1Features.medalsCollection(allList, owned);
+    const coll = SectionP6.medalsModel(allList, owned); // П6 №123
     store.medalsFull = { collection: coll, updatedAt: new Date().toISOString() };
     saveStore(); broadcast();
     return { ok: true, medals: store.medalsFull };
@@ -6176,8 +6462,8 @@ async function fetchWatchlistStats() {
     list.forEach((e) => { (byRegion[e.region] = byRegion[e.region] || []).push(e.account_id); });
     const entries = [];
     for (const region of Object.keys(byRegion)) {
-      const ids = byRegion[region];
-      const body = await fetchJson('https://' + apiHost(region) + '/wotb/account/info/?application_id=' + encodeURIComponent(k.key) + '&account_id=' + ids.join(',') + '&fields=nickname,statistics.all.battles,statistics.all.wins,statistics.all.damage_dealt', 15000);
+      for (const ids of WgAccuracy.chunkIds(byRegion[region])) {
+      const body = await fetchJson(wgBase(region) + '/wotb/account/info/?application_id=' + encodeURIComponent(k.key) + '&account_id=' + ids.join(',') + '&fields=nickname,statistics.all.battles,statistics.all.wins,statistics.all.damage_dealt', 15000);
       const d = JSON.parse(body);
       if (d.status !== 'ok') throw new Error(wgApiErrorMessage(d, 'статистика watchlist'));
       Object.keys(d.data || {}).forEach((aid) => {
@@ -6190,6 +6476,7 @@ async function fetchWatchlistStats() {
           wins: all.wins || 0, winrate: b ? +(100 * (all.wins || 0) / b).toFixed(2) : null,
           avgDamage: b ? Math.round((all.damage_dealt || 0) / b) : null });
       });
+      }
     }
     watchlistView = { entries: P1Features.watchlistSort(entries), updatedAt: new Date().toISOString() };
     saveStore(); broadcast();
@@ -6216,11 +6503,9 @@ function importStatsText(text) {
   if (d.topTanks.length) store.topTanks = d.topTanks;
   if (d.battleHistory.length) store.battleHistory = d.battleHistory;
   if (d.snapshots) {
-    // Пакет хранит снимки в форме веба {date:{battles,wins,damage}} — переводим в форму .exe.
-    if (Array.isArray(d.snapshots)) store.snapshots = d.snapshots;
-    else if (d.snapshots && Object.keys(d.snapshots).length) {
-      store.snapshots = Object.keys(d.snapshots).sort().map((date) => { const s = d.snapshots[date] || {}; return { date, regularBattles: s.battles || 0, wins: s.wins || 0, damageDealt: s.damage || 0, accountId: v.account ? v.account.account_id : null }; });
-    }
+    // ПС: импорт сливается с историей, а не перезаписывает её.
+    store.snapshots = Ps228.mergeImported(store.snapshots, d.snapshots,
+      (store.account ? store.account.account_id : (v.account ? v.account.account_id : null)));
   }
   if (d.tankSnapshots && Object.keys(d.tankSnapshots).length) store.tankSnapshots = d.tankSnapshots;
   if (d.masterySnapshots && Object.keys(d.masterySnapshots).length) store.masterySnapshots = d.masterySnapshots;
@@ -6261,6 +6546,7 @@ async function askOnlineAiCoach(prompt) {
       if (r.status === 200) { const d = JSON.parse(r.body); const t = d && d.choices && d.choices[0] && d.choices[0].message && d.choices[0].message.content; if (t) return { text: String(t).trim(), via: 'deepseek' }; }
     } catch (e) { /* дальше по цепочке */ }
   }
+  const gw = await p6svc().askGatewayCoach(prompt); if (gw) return { text: gw, via: 'gateway' }; // П6 №132
   try {
     const r = await postJson(AI_PROVIDERS.pollinations.base, { model: AI_PROVIDERS.pollinations.model, messages: [{ role: 'user', content: prompt }], max_tokens: 600 }, { 'Content-Type': 'application/json' }, 60000);
     if (r.status === 200) { const d = JSON.parse(r.body); const t = d && d.choices && d.choices[0] && d.choices[0].message && d.choices[0].message.content; if (t) return { text: String(t).trim(), via: 'pollinations' }; }
@@ -6276,8 +6562,8 @@ async function getAiCoach(force) {
   const prompt = P1Features.coachPrompt({ career: { winrate: c.winrate, avgDamage: c.avgDamage, survival: c.survival, accuracy: c.hitRate != null ? c.hitRate : c.accuracy, totalBattles: c.totalBattles },
     topTanks: store.topTanks || [], masteryByTank: store.masteryByTank || {}, session: (typeof sessionStats === 'function') ? sessionStats() : null });
   const online = aiNetworkEnabled() ? await askOnlineAiCoach(prompt) : null;
-  const ai = online ? cleanAiText(online.text) : null;
-  const provider = online ? (online.via === 'gemini' ? 'Gemini (свой бесплатный ключ)' : online.via === 'deepseek' ? 'DeepSeek (свой ключ)' : online.via === 'pollinations' ? 'Pollinations (бесплатно, без ключа)' : 'Ollama (локально)') : (aiNetworkEnabled() ? 'Локальный план (онлайн-ИИ недоступен)' : 'Локальный план (ИИ выключен)');
+  const aiRaw = online ? cleanAiText(online.text) : null; const ai = aiRaw && aiTextValid(aiRaw, prompt) ? aiRaw : null; // ПМ п.5
+  const provider = online ? (online.via === 'gemini' ? 'Gemini (свой бесплатный ключ)' : online.via === 'deepseek' ? 'DeepSeek (свой ключ)' : online.via === 'gateway' ? 'Облачный ИИ (бесплатно, без ключа)' : online.via === 'pollinations' ? 'Pollinations (бесплатно, без ключа)' : 'Ollama (локально)') : (aiNetworkEnabled() ? 'Локальный план (онлайн-ИИ недоступен)' : 'Локальный план (ИИ выключен)');
   store.aiCoach = { plan, ai, provider, at: new Date().toISOString() };
   saveStore(); broadcast();
   return { ok: true, plan, ai, provider };
@@ -6288,36 +6574,36 @@ async function getAiCoach(force) {
 // GLOBAL/REDUCE/BUILD запрещены — чужой реплей не исполняет код).
 async function importReplays(buffers) {
   const feed = Array.isArray(store.replayFeed) ? store.replayFeed : [];
-  const seen = new Set(feed.map((r) => String(r.arenaId || '') + '|' + String(r.date || '')));
-  let added = 0, skipped = 0, failed = 0;
+  const seen = new Set(feed.map((r) => WgAccuracy.replayDedupKey({ arenaId: r.arenaId || r.id || null, timestampSecs: r.ts ? Math.floor(r.ts / 1000) : null, tankId: r.tankId }))); // ПТОЧ: arenaId первичен
+  let added = 0, skipped = 0, failed = 0; const failedNames = []; // ПМ 07:46
   for (const item of (buffers || [])) {
     try {
       // parseReplay — async, возвращает запись боя напрямую (map/mode/
       // result/damage/credits/...); при битом файле — reject.
       const b = await ReplayParser.parseReplay(item.buffer, item.name);
-      if (!b || b.id == null) { failed++; continue; }
+      if (!b || b.id == null) { failed++; failedNames.push(item.name); continue; }
       const date = b.ts ? new Date(b.ts).toISOString() : new Date().toISOString();
-      const key = String(b.id || '') + '|' + date;
+      const key = WgAccuracy.replayDedupKey({ arenaId: b.id || null, timestampSecs: b.ts ? Math.floor(b.ts / 1000) : null, tankId: b.tankId });
       if (key && seen.has(key)) { skipped++; continue; }
       seen.add(key);
       const me = Array.isArray(b.players) ? b.players.find((p) => String(p.accountId) === String(b.accountId)) : null;
       const entry = { arenaId: b.id || null, date,
         map: b.map || null, mode: b.mode || b.roomType || null, result: b.result || null,
         tankId: b.tankId || null, tankName: b.tankName || null, damage: b.damage || 0, frags: b.frags || 0,
-        credits: b.credits != null ? b.credits : null, xp: b.xp || 0, platoon: me && me.platoonId != null ? me.platoonId : null,
-        players: Array.isArray(b.players) ? b.players.map((p) => ({ accountId: p.accountId, name: p.nickname, tankId: p.tankId, platoonId: p.platoonId, damage: p.damage, frags: p.frags, team: p.team })) : [] };
+        credits: b.credits != null ? b.credits : null, xp: b.xp || 0, freeXp: b.freeXp != null ? b.freeXp : null, platoon: me && me.platoonId != null ? me.platoonId : null, ts: b.ts || null, accountId: b.accountId || null, assisted: b.assisted != null ? b.assisted : null, blocked: b.blocked != null ? b.blocked : null, shots: b.shots != null ? b.shots : null, hits: b.hits != null ? b.hits : null, penetrations: b.penetrations != null ? b.penetrations : null, durationSecs: b.durationSecs != null ? b.durationSecs : null, survived: typeof b.survived === 'boolean' ? b.survived : null, roomType: b.roomType || null,
+        players: Array.isArray(b.players) ? b.players.map((p) => ({ accountId: p.accountId, name: p.nickname, nickname: p.nickname, clanTag: p.clanTag || null, tankId: p.tankId, platoonId: p.platoonId, damage: p.damage, assisted: p.assisted, blocked: p.blocked, xp: p.xp, credits: p.credits, shots: p.shots, hits: p.hits, frags: p.frags, team: p.team })) : [] };
       feed.unshift(entry);
       added++;
-    } catch (e) { failed++; }
+    } catch (e) { failed++; failedNames.push(item.name); console.log('[replay] parse failed ' + item.name + ': ' + (e && e.message)); }
   }
   store.replayFeed = feed.slice(0, 200);
   saveStore(); broadcast();
-  return { ok: true, added, skipped, failed, total: store.replayFeed.length };
+  return { ok: true, added, skipped, failed, failedNames, total: store.replayFeed.length };
 }
 function clearReplays() { store.replayFeed = []; saveStore(); broadcast(); return { ok: true }; }
 function replayView() {
   const feed = Array.isArray(store.replayFeed) ? store.replayFeed : [];
-  const economy = P1Features.economyFromReplays(feed.map((r) => ({ credits: r.credits, tankId: r.tankId, tankName: r.tankName })));
+  const economy = Pek228.economyModel({ replays: feed, journal: store.ocrEconomy || [], sessionStartedAt: store.session && store.session.startedAt ? Date.parse(store.session.startedAt) : null, today: gameDayStr(), gameDayFn: gameDayStr, snapshots: store.snapshots || [], career: store.career || null, weekFromDate: gameDayShift(gameDayStr(), -7) }); // ПЭК: сессия/день/танк/режим/фарм-рейт, баланс честно не выдумывается
   let game = null;
   if (GameFeatures) {
     try {
@@ -6397,7 +6683,8 @@ function currentUpdateChannelFileName() {
 }
 function setBetaChannel(on) {
   store.settings.betaChannel = !!on;
-  try { autoUpdater.channel = betaChannelName(store.settings.betaChannel); } catch (e) { /* updater ещё не готов */ }
+  store.settings.betaChannelChoice = on ? 'beta' : 'stable'; // п.64: явный выбор липкий
+  try { autoUpdater.channel = betaChannelName(SectionA4.effectiveBetaChannel(store.settings, APP_VERSION)); } catch (e) { /* updater ещё не готов */ }
   saveStore(); broadcast();
   return { ok: true, betaChannel: store.settings.betaChannel };
 }
@@ -6423,22 +6710,28 @@ const AI_PROVIDERS = {
   deepseek: { label: 'DeepSeek (свой ключ)', base: 'https://api.deepseek.com/v1/chat/completions', model: 'deepseek-chat', needsKey: true },
   openrouter: { label: 'OpenRouter (свой ключ)', base: 'https://openrouter.ai/api/v1/chat/completions', model: 'openai/gpt-oss-20b:free', needsKey: true }
 };
-function postJson(url, obj, headers, timeoutMs) {
+function postJson(url, obj, headers, timeoutMs) { // ПМ п.5: общий дедлайн, drip не держит in-flight вечно
   return new Promise((resolve, reject) => {
     const lib = String(url).startsWith('https') ? https : http;
     const data = JSON.stringify(obj);
     const u = new URL(url);
+    let settled = false;
+    const done = (fn, v) => { if (!settled) { settled = true; clearTimeout(deadline); fn(v); } };
     const req = lib.request({ method: 'POST', hostname: u.hostname, port: u.port || (String(url).startsWith('https') ? 443 : 80), path: u.pathname + u.search, headers: Object.assign({ 'Content-Type': 'application/json', 'Content-Length': Buffer.byteLength(data), 'User-Agent': 'BlitzStats/' + APP_VERSION }, headers || {}) }, (res) => {
       let body = '';
       res.setEncoding('utf8');
       res.on('data', (c) => { body += c; if (body.length > 1024 * 1024) req.destroy(new Error('too large')); });
-      res.on('end', () => resolve({ status: res.statusCode || 0, body }));
+      res.on('end', () => done(resolve, { status: res.statusCode || 0, body }));
+      res.on('aborted', () => done(reject, new Error('ответ оборвался')));
+      res.on('error', (e) => done(reject, e));
     });
-    req.setTimeout(timeoutMs || 60000, () => req.destroy(new Error('timeout')));
-    req.on('error', reject);
+    const deadline = setTimeout(() => req.destroy(new Error('timeout')), timeoutMs || 60000);
+    if (deadline.unref) deadline.unref();
+    req.on('error', (e) => done(reject, e));
     req.write(data); req.end();
   });
 }
+function aiTextValid(text, prompt) { const v = Pm228.validateAiLongText(text, prompt); if (!v.ok) console.log('[ai] разбор отклонён валидатором: ' + v.reasons.join('; ')); return v.ok; } // ПМ п.5
 let aiInFlight = false;
 let aiLastRequestAt = 0;
 // Full dossier for the AI (2.1.9): everything the model may cite —
@@ -6476,7 +6769,7 @@ function aiContextText(){
   const parts = [];
   parts.push('Карьера: боёв ' + (c.regularBattles || 0) + ', побед ' + (c.wins || 0) + ', винрейт ' + (c.winrate != null ? c.winrate + '%' : '—') + ', средний урон ' + (c.avgDamage || '—') + ', выживаемость ' + (c.survival != null ? c.survival + '%' : '—') + ', точность ' + (c.hitRate != null ? c.hitRate + '%' : '—') + ', фрагов за бой ' + (c.fragsPerBattle != null ? c.fragsPerBattle : '—') + ', засветов за бой ' + (c.avgSpotted != null ? c.avgSpotted : '—') + ', средний опыт ' + (c.avgXp || '—') + ', рекорды: урон ' + (c.recordDamage || '—') + ', фраги ' + (c.recordFrags || '—') + ', опыт ' + (c.recordXp || '—') + '.');
   if (c.ratedBattles) parts.push('Рейтинговые бои: боёв ' + c.ratedBattles + ', винрейт ' + (c.ratedWinrate != null ? c.ratedWinrate + '%' : '—') + ', средний урон ' + (c.ratedAvgDamage || '—') + ', MM-рейтинг ' + (c.ratedMmRating || '—') + (c.ratedLeague ? ' (лига ' + (RATED_LEAGUE_RU[c.ratedLeague] || c.ratedLeague) + ')' : '') + '.');
-  parts.push('Сессия: боёв ' + (ses.battles || 0) + ', побед ' + (ses.wins || 0) + ', винрейт ' + (ses.winrate != null ? ses.winrate + '%' : '—') + ', средний урон ' + (ses.avgDamage || '—') + '.');
+  parts.push('Сессия: боёв ' + (ses.battles || 0) + ', побед ' + (ses.wins || 0) + ', винрейт ' + (ses.winrate != null ? ses.winrate + '%' : '—') + ', средний урон ' + (ses.avgDamage || '—') + '.' + ' ' + WidgetAdvice.adviceRuleText(adviceFactsFor(store.lastBattle || {}, null))); // ПИИ: правило цели в промпте ключей
   // 2.1.10: the session's contribution to the career, in numbers.
   parts.push('Сессия vs карьера: ' + sessionVsCareerText());
   const tr = trackingView;
@@ -6521,6 +6814,7 @@ function cleanAiText(t) {
   return s.trim();
 }
 async function requestAiAnalysis(battleId, force) {
+  trackAnalytics('ai_requested', {});
   if (aiInFlight) return { ok: false, reason: 'busy', message: 'Разбор ИИ уже идёт — подождите.' };
   const lb = store.lastBattle;
   if (!lb || (battleId && lb.id !== battleId)) return { ok: false, reason: 'no-battle', message: 'Нет боя для разбора.' };
@@ -6564,35 +6858,35 @@ async function requestAiAnalysis(battleId, force) {
     }
     if (r.status === 402) {
       const msg = 'Бесплатный дневной лимит ИИ исчерпан (Pollinations: 100 разборов в день с одного IP) — попробуйте завтра или введите свой ключ DeepSeek/OpenRouter в настройках. Локальный разбор работает.';
-      store.aiAnalysisError = { battleId: lb.id, message: msg, at: new Date().toISOString() };
+      store.aiAnalysisError = { battleId: lb.id, message: msg, at: new Date().toISOString() }; trackAnalytics('ai_error', {});
       saveStore(); broadcast();
       return { ok: false, reason: 'limit', message: msg };
     }
     if (r.status === 401 || r.status === 403) {
       const msg = 'Ключ ИИ отклонён провайдером (' + provider.label + ', HTTP ' + r.status + ') — проверьте ключ в настройках. Локальный разбор работает.';
-      store.aiAnalysisError = { battleId: lb.id, message: msg, at: new Date().toISOString() };
+      store.aiAnalysisError = { battleId: lb.id, message: msg, at: new Date().toISOString() }; trackAnalytics('ai_error', {});
       saveStore(); broadcast();
       return { ok: false, reason: 'bad-key', message: msg };
     }
     if (r.status === 429) {
       const msg = 'ИИ временно ограничил запросы (429) — попробуйте ещё раз через минуту. Локальный разбор работает.';
-      store.aiAnalysisError = { battleId: lb.id, message: msg, at: new Date().toISOString() };
+      store.aiAnalysisError = { battleId: lb.id, message: msg, at: new Date().toISOString() }; trackAnalytics('ai_error', {});
       saveStore(); broadcast();
       return { ok: false, reason: 'rate-limit', message: msg };
     }
     if (r.status < 200 || r.status >= 300 || !text) {
       const msg = 'Внешний ИИ не ответил (HTTP ' + (r.status || '—') + ') — показан локальный разбор.';
-      store.aiAnalysisError = { battleId: lb.id, message: msg, at: new Date().toISOString() };
+      store.aiAnalysisError = { battleId: lb.id, message: msg, at: new Date().toISOString() }; trackAnalytics('ai_error', {});
       saveStore(); broadcast();
       return { ok: false, reason: 'api-error', message: msg };
     }
-    store.aiAnalysis = { battleId: lb.id, text: cleanAiText(text), provider: provider.label, at: new Date().toISOString() };
+    const cleanText = cleanAiText(text); if (!aiTextValid(cleanText, prompt)) { const msg = 'Внешний ИИ прислал цифры не из ваших данных — разбор отклонён, показан локальный.'; store.aiAnalysisError = { battleId: lb.id, message: msg, at: new Date().toISOString() }; saveStore(); broadcast(); return { ok: false, reason: 'invalid-numbers', message: msg }; } store.aiAnalysis = { battleId: lb.id, text: cleanText, provider: provider.label, at: new Date().toISOString() };
     store.aiAnalysisError = null;
     saveStore(); broadcast();
     return { ok: true };
   } catch (e) {
     const msg = 'Внешний ИИ недоступен (' + (e.message || 'ошибка сети') + ') — показан локальный разбор.';
-    store.aiAnalysisError = { battleId: lb.id, message: msg, at: new Date().toISOString() };
+    store.aiAnalysisError = { battleId: lb.id, message: msg, at: new Date().toISOString() }; trackAnalytics('ai_error', {});
     saveStore(); broadcast();
     return { ok: false, reason: 'network', message: msg };
   } finally { aiInFlight = false; }
@@ -6639,7 +6933,7 @@ async function requestAiSessionAnalysis(force) {
     if (r.status === 401 || r.status === 403) return fail('bad-key', 'Ключ ИИ отклонён провайдером (' + provider.label + ', HTTP ' + r.status + ') — проверьте ключ в настройках.');
     if (r.status === 429) return fail('rate-limit', 'ИИ временно ограничил запросы (429) — попробуйте ещё раз через минуту.');
     if (r.status < 200 || r.status >= 300 || !text) return fail('api-error', 'Внешний ИИ не ответил (HTTP ' + (r.status || '—') + ') — показан локальный разбор.');
-    store.aiSessionAnalysis = { text: cleanAiText(text), provider: provider.label, at: new Date().toISOString(), sessionStartedAt: (store.session && store.session.startedAt) || null };
+    const cleanText = cleanAiText(text); if (!aiTextValid(cleanText, prompt)) return fail('invalid-numbers', 'Внешний ИИ прислал цифры не из ваших данных — разбор отклонён, показан локальный.'); store.aiSessionAnalysis = { text: cleanText, provider: provider.label, at: new Date().toISOString(), sessionStartedAt: (store.session && store.session.startedAt) || null };
     store.aiSessionError = null;
     saveStore(); broadcast();
     return { ok: true };
@@ -6698,7 +6992,7 @@ async function requestAiAccountAnalysis(force) {
     if (r.status === 401 || r.status === 403) return fail('bad-key', 'Ключ ИИ отклонён провайдером (' + provider.label + ', HTTP ' + r.status + ') — проверьте ключ в настройках.');
     if (r.status === 429) return fail('rate-limit', 'ИИ временно ограничил запросы (429) — попробуйте ещё раз через минуту.');
     if (r.status < 200 || r.status >= 300 || !text) return fail('api-error', 'Внешний ИИ не ответил (HTTP ' + (r.status || '—') + ') — показан локальный разбор.');
-    store.aiAccountAnalysis = { text: cleanAiText(text), provider: provider.label, at: new Date().toISOString(), careerSig: sig };
+    const cleanText = cleanAiText(text); if (!aiTextValid(cleanText, prompt)) return fail('invalid-numbers', 'Внешний ИИ прислал цифры не из ваших данных — разбор отклонён, показан локальный.'); store.aiAccountAnalysis = { text: cleanText, provider: provider.label, at: new Date().toISOString(), careerSig: sig };
     store.aiAccountError = null;
     saveStore(); broadcast();
     return { ok: true };
@@ -6738,6 +7032,9 @@ function widgetSessionResults() {
     store.sessionBattles, store.battleHistory,
     store.session && store.session.startedAt);
 }
+function adviceFactsFor(lastBattle, ev) { // ПИИ: сессия+танк+серия одним путём для виджета и попапа
+  return WidgetAdvice.adviceFacts({ event: ev, lastBattle, session: sessionStats(), career: store.career || {}, results: widgetSessionResults(), tank: WidgetAdvice.resolveTankContext({ lastBattle, sessionRows: trackingView && trackingView.rows, topTanks: store.topTanks || [], metaOf: popupTankMeta }), knownTankNames: (store.topTanks || []).map((x) => x && x.name).filter(Boolean) });
+}
 function widgetTiltInfo() {
   const tilt = WidgetAdvice.tiltState(widgetSessionResults());
   const enabled = !(store.settings && store.settings.widgetTiltWarning === false) &&
@@ -6769,9 +7066,7 @@ async function maybeWidgetAdvice(lastBattle) {
     // совет после поражения не показываем, победы и рекорды можно.
     if (store.settings && store.settings.widgetTiltFree === true &&
         (ev.kind === 'tilt' || lastBattle.win !== true)) return;
-    const facts = WidgetAdvice.adviceFacts({
-      event: ev, lastBattle, session: sessionStats(), career: store.career || {},
-    });
+    const facts = adviceFactsFor(lastBattle, ev);
     widgetAdvice = {
       text: WidgetAdvice.localAdvice(facts), source: 'local', event: ev.kind,
       battleId: lastBattle.id, at: Date.now(),
@@ -6807,6 +7102,11 @@ async function maybeWidgetAdvice(lastBattle) {
           expiresAt: Date.now() + WidgetAdvice.ADVICE_TTL_MS,
         };
         broadcast();
+        // 2.2.8: тот же валидированный совет — в попап после боя, если он ещё виден.
+        try {
+          if (PopupCard.normalizePopupSettings(store.settings).advice && toastWin && !toastWin.isDestroyed() && toastWin.isVisible())
+            toastWin.webContents.send('battle-toast-update', { battleId: lastBattle.id, advice: checked.text });
+        } catch (e) { /* попап мог закрыться */ }
       }
     } catch (e) { /* шлюз недоступен — локальный совет уже на плашке */ }
     finally { widgetAdviceInFlight = false; }
@@ -6830,8 +7130,8 @@ function wgValidToken() {
 function accountInfoUrl(acc, key, tokenOverride) {
   // tokenOverride: fresh token from the login redirect, not stored yet.
   const tok = tokenOverride || wgValidToken();
-  const fields = ACCOUNT_INFO_FIELDS + (tok ? ',private.battle_life_time' : '');
-  return 'https://' + apiHost(acc.region) + '/wotb/account/info/?application_id=' + encodeURIComponent(key) + '&account_id=' + acc.account_id + '&extra=statistics.rating&fields=' + fields + (tok ? '&access_token=' + encodeURIComponent(tok) : '');
+  const fields = WgAccuracy.accountInfoFields({ reduced: !!(store && store.wgFieldsReduced), hasToken: !!tok });
+  return wgBase(acc.region) + '/wotb/account/info/?application_id=' + encodeURIComponent(key) + '&account_id=' + acc.account_id + '&extra=statistics.rating&fields=' + fields + (tok ? '&access_token=' + encodeURIComponent(tok) : '');
 }
 // Prolongate the OpenID token when it is about to expire (< 24 h left):
 // auth/prolongate issues a fresh token for up to 14 more days, so a
@@ -6920,10 +7220,15 @@ async function linkWgAccount(auth, region) {
     if (d.status !== 'ok' || !d.data || !d.data[acc.account_id]) return { ok: false, reason: 'api-error', message: 'API не вернул статистику этого аккаунта.' };
     const info = d.data[acc.account_id];
     acc.nickname = info.nickname || acc.nickname;
+    // 2.2.8 (П4б): топ танков прошлого аккаунта не должен засевать
+    // baseline достижений нового (tank-100/500/1000 по чужим танкам).
+    if (!store.account || Number(store.account.account_id) !== acc.account_id) store.topTanks = [];
+    Pm228.resetAccountScoped(store, acc.account_id); // ПМ п.2: чужая история/пол/mastery не переезжают
     store.account = acc;
     topTanksError = null; // новый аккаунт — старая ошибка топа прошлого аккаунта не показывается (ошибка новой загрузки — в topTanksLastError ниже)
     store.settings.region = acc.region;
     store.settings.nickname = acc.nickname;
+    recordRecentNick(acc); // ПР п.1: недавние с ID и при входе через WG
     store.career = guardCareer(buildCareer(acc.account_id, info));
     if (store.career.lastBattleTime) store.lastBattleTime = store.career.lastBattleTime;
     store.lastRefreshSkipped = false;
@@ -7051,23 +7356,15 @@ function wgAuthState() {
   if (a.expires_at && a.expires_at * 1000 < Date.now()) return null; // expired, treated as logged out
   return { nickname: a.nickname || '', account_id: a.account_id, expires_at: a.expires_at || null, region: a.region || '' };
 }
-// Shared fetch: another player's career via account/info with the SAME
-// API key the main stats use (requireApiKey) — no separate key, no
-// separate account. Used by player comparison and by the duo session.
-// 2.1.8: NO battle_life_time here. In 2.1.7 it was added to the fields list
-// and broke EVERY account/info call (refresh, select, compare, duo): WG
-// returns battle_life_time only inside the private section (needs
-// access_token), so a top-level field request is rejected with
-// INVALID_FIELDS (code 407) and the whole response is status:'error'.
-// 2.1.6 worked live with exactly this list minus updated_at. Rating
-// losses/damage_dealt/mm_rating are real statistics.rating fields (WG
-// spec) — they power the rated-mode winrate / avg damage / MM-rating.
-const ACCOUNT_INFO_FIELDS = 'nickname,updated_at,statistics.all.battles,statistics.all.wins,statistics.all.losses,statistics.all.damage_dealt,statistics.all.damage_received,statistics.all.frags,statistics.all.spotted,statistics.all.hits,statistics.all.shots,statistics.all.survived_battles,statistics.all.xp,statistics.rating.battles,statistics.rating.wins,statistics.rating.losses,statistics.rating.damage_dealt,statistics.rating.mm_rating';
+// Урок 2.1.7: top-level battle_life_time в fields = INVALID_FIELDS на
+// всём account/info; поле живёт в private и запрашивается только с
+// токеном (WgAccuracy.accountInfoFields, П5 п.89/103).
+const ACCOUNT_INFO_FIELDS = WgAccuracy.ACCOUNT_INFO_FIELDS_BASE; // 2.2.8 (П5 п.89): расширенный набор — WgAccuracy.accountInfoFields
 async function fetchPlayerCareer(accountId, nickname, region, key) {
   const acc = { account_id: Number(accountId), nickname: nickname || '', region: region || 'eu' };
   if (!acc.account_id) return { ok: false, reason: 'bad-id', message: 'Неверный ID аккаунта.' };
   try {
-    const body = await fetchJson('https://' + apiHost(acc.region) + '/wotb/account/info/?application_id=' + encodeURIComponent(key) + '&account_id=' + acc.account_id + '&extra=statistics.rating&fields=' + ACCOUNT_INFO_FIELDS, 12000);
+    const body = await fetchJson(wgBase(acc.region) + '/wotb/account/info/?application_id=' + encodeURIComponent(key) + '&account_id=' + acc.account_id + '&extra=statistics.rating&fields=' + WgAccuracy.accountInfoFields({ reduced: !!store.wgFieldsReduced }), 12000);
     const d = JSON.parse(body);
     if (d.status !== 'ok') return { ok: false, reason: 'api-error', message: wgApiErrorMessage(d, 'статистика игрока') };
     if (!d.data || !d.data[acc.account_id]) return { ok: false, reason: 'api-error', message: 'API не вернул статистику этого игрока.' };
@@ -7096,7 +7393,7 @@ async function comparePlayer(accountId, nickname, region) {
   snaps[key] = { date: gameDayStr(), battles: c.regularBattles || 0, wins: c.wins || 0, damage: c.damageDealt || 0 };
   store.cmpSnapshots = snaps; saveStore();
   r.prevSnap = prev;
-  return r;
+  return p6svc().enrichCompare(r, k.key); // П6 №119
 }
 // 2.1.9: «Просмотр» игрока клана — та же загрузка карьеры, но БЕЗ
 // требования выбранного основного аккаунта: на экране входа аккаунта
@@ -7104,7 +7401,8 @@ async function comparePlayer(accountId, nickname, region) {
 // по-прежнему требует свой аккаунт (сравнение — «я против него»).
 async function previewPlayer(accountId, nickname, region) {
   const k = requireApiKey(); if (!k.ok) return k;
-  return fetchPlayerCareer(accountId, nickname, region || store.settings.region || 'eu', k.key);
+  const r = await fetchPlayerCareer(accountId, nickname, region || store.settings.region || 'eu', k.key);
+  return r.ok && store.account ? p6svc().enrichCompare(r, k.key) : r;
 }
 
 // ---------- Duo session (парная сессия / взвод) ----------
@@ -7115,20 +7413,18 @@ async function previewPlayer(accountId, nickname, region) {
 let duoView = null; // last computed duo view (in-memory; base persists in store.duo)
 let lastDuoFetch = 0, duoInFlight = false;
 function duoSideTotals(career, base) {
-  const battles = Math.max(0, ((career && career.regularBattles) || 0) - ((base && base.battles) || 0));
-  // 2.2.6: побед не может быть больше боёв (устаревшая база парной сессии).
-  const wins = Math.min(Math.max(0, ((career && career.wins) || 0) - ((base && base.wins) || 0)), battles);
-  const damage = Math.max(0, ((career && career.damageDealt) || 0) - ((base && base.damage) || 0));
-  return { battles, wins, damage, winrate: battles ? +(100 * wins / battles).toFixed(2) : null, avgDamage: battles ? Math.round(damage / battles) : null };
+  const v = Pm228.deltaView({ battles: (career && career.regularBattles) || 0, wins: (career && career.wins) || 0, damage: (career && career.damageDealt) || 0 }, base || {}); // ПМ clamp
+  return { battles: v.battles, wins: v.wins, damage: v.damage, winrate: v.winrate, avgDamage: v.avgDamage, contradiction: v.contradiction, contradictionNote: v.note };
 }
 function computeDuoView(partnerCareer) {
   const d = store.duo; if (!d) return null;
   const me = duoSideTotals(store.career || {}, d.baseMe);
   const partner = duoSideTotals(partnerCareer || {}, d.basePartner);
-  const totalBattles = me.battles + partner.battles;
-  const totalWins = me.wins + partner.wins;
-  const totalDamage = me.damage + partner.damage;
-  const total = { battles: totalBattles, wins: totalWins, damage: totalDamage, winrate: totalBattles ? +(100 * totalWins / totalBattles).toFixed(2) : null, avgDamage: totalBattles ? Math.round(totalDamage / totalBattles) : null };
+  const sum = (a, b) => (a == null || b == null ? null : a + b); // ПМ clamp: противоречие стороны — итог «—»
+  const totalBattles = sum(me.battles, partner.battles);
+  const totalWins = sum(me.wins, partner.wins);
+  const totalDamage = sum(me.damage, partner.damage);
+  const total = { battles: totalBattles, wins: totalWins, damage: totalDamage, winrate: totalBattles && totalWins != null ? +(100 * totalWins / totalBattles).toFixed(2) : null, avgDamage: totalBattles && totalDamage != null ? Math.round(totalDamage / totalBattles) : null, contradiction: me.contradiction || partner.contradiction };
   return { startedAt: d.startedAt, partnerInfo: d.partner, me, partner, total, hasBattles: totalBattles > 0, updatedAt: new Date().toISOString() };
 }
 async function startDuoSession(partnerId, partnerNick, region) {
@@ -7152,15 +7448,17 @@ async function refreshDuo(force) {
   if (!store.duo) { duoView = null; return { ok: false, reason: 'no-duo' }; }
   if (duoInFlight) return { ok: false, reason: 'already-fetching' };
   const now = Date.now();
-  if (!force && now - lastDuoFetch < currentRefreshMs()) return { ok: true, view: duoView };
+  if (!force && now - lastDuoFetch < Math.max(currentRefreshMs(), 30000)) return { ok: true, view: duoView }; // ПМ п.4
   if (!store.account || store.account.account_id !== (store.duo.accountId || store.account.account_id)) return { ok: false, reason: 'account-changed', message: 'Аккаунт сменился — начните парную сессию заново.' };
   const k = requireApiKey(); if (!k.ok) return k;
   duoInFlight = true;
   try {
     const r = await fetchPlayerCareer(store.duo.partner.account_id, store.duo.partner.nickname, store.duo.partner.region, k.key);
     if (!r.ok) return { ok: false, reason: 'api-error', message: 'Не удалось обновить парную сессию: ' + (r.message || 'ошибка сети') };
-    duoView = computeDuoView(r.player.career);
-    lastDuoFetch = now; saveStore(); broadcast();
+    const nextDuo = computeDuoView(r.player.career);
+    const duoChanged = JSON.stringify(nextDuo && [nextDuo.me, nextDuo.partner]) !== JSON.stringify(duoView && [duoView.me, duoView.partner]);
+    duoView = nextDuo;
+    lastDuoFetch = now; if (duoChanged) { saveStore(); broadcast(); } // ПМ п.4
     return { ok: true, view: duoView };
   } finally { duoInFlight = false; }
 }
@@ -7233,7 +7531,8 @@ function isPortable() {
 }
 autoUpdater.autoDownload = false;
 autoUpdater.autoInstallOnAppQuit = false;
-autoUpdater.allowPrerelease = false;
+autoUpdater.allowPrerelease = SectionA4.effectiveBetaChannel(store.settings, APP_VERSION); // п.64: beta видит prerelease, stable — нет
+try { autoUpdater.channel = betaChannelName(SectionA4.effectiveBetaChannel(store.settings, APP_VERSION)); } catch (e) { /* канал применится при смене настройки */ }
 // 2.2.6 (D-M1, R-OTA-03): даунгрейд ЗАПРЕЩЁН. После 2.2.1 версии
 // перенумеруются в 1.0.0 — 1.0.0 ставится ТОЛЬКО вручную, updater
 // никогда не должен предлагать её как «обновление» поверх 2.2.x.
@@ -7321,17 +7620,12 @@ function compareVersions(a, b) {
 // check. A value NEWER than the installed version is kept: it is real,
 // e.g. a banner shown while offline after a failed check.
 function clearStaleUpdateAvailable() {
-  const v = store.updateAvailable && store.updateAvailable.version;
-  if (v && compareVersions(v, APP_VERSION) <= 0) {
-    store.updateAvailable = null;
-    // 2.2.7 (баг 3): вместе с протухшим обновлением чистим и его
-    // сообщение — иначе карточка показывает «Найдена версия X!» при
-    // «Последняя версия X».
-    if ((store.lastUpdateCheckMessage || '').indexOf('Найдена версия ' + v + '!') === 0) store.lastUpdateCheckMessage = '';
-    saveStore(); broadcast();
-    return true;
-  }
-  return false;
+  // ПР п.2: сбрасываем не только протухший updateAvailable, но и
+  // persisted transient-шаг ('installing' после успешной установки
+  // висел баннером при работающей новой версии).
+  const changed = Pr228.clearStaleUpdateState(store, APP_VERSION, compareVersions);
+  if (changed) { saveStore(); broadcast(); }
+  return changed;
 }
 clearStaleUpdateAvailable(); // drop leftovers before the first window paints
 // 2.2.7 пакет 7: кэш дельты не растёт — tmp и чужие версии чистятся при
@@ -7353,13 +7647,11 @@ function notifyUpdateAvailable(upd) {
   if (store.updateNotifiedVersion === upd.version) return; // already told once
   store.updateNotifiedVersion = upd.version; saveStore();
   try {
-    if (Notification.isSupported()) {
-      new Notification({
-        title: 'Blitz Stats — доступна новая версия ' + upd.version,
-        body: 'Нажмите «Обновить и перезапустить» в приложении, когда будет удобно.',
-        silent: true
-      }).show();
-    }
+    osNotify({
+      title: 'Blitz Stats — доступна новая версия ' + upd.version,
+      body: 'Нажмите «Обновить и перезапустить» в приложении, когда будет удобно.',
+      silent: true
+    }, 'settings');
   } catch (e) { /* notifications are best-effort */ }
   if (process.env.BLITZ_TEST_AUTOUPDATE) console.log('[TEST] notifyUpdateAvailable version=', upd.version);
 }
@@ -7391,7 +7683,7 @@ function notifyAfterBattle(b) {
     } else if (b.battles > 1) {
       body = b.battles + ' боёв · побед ' + (b.wins || 0) + ' · урон ' + (b.totalDamage != null ? b.totalDamage.toLocaleString('ru-RU') : '—');
     } else return;
-    new Notification({ title, body, silent: true }).show();
+    osNotify({ title, body, silent: true }, 'session');
   } catch (e) { /* notifications are best-effort */ }
 }
 function sendUpdateProgress(pct, detail) {
@@ -8063,7 +8355,7 @@ async function populateDeltaCache(upd, installerPath, blockMapBuffer) {
   try {
     if (!upd || !installerPath || !upd.sha512 || !upd.size || !DeltaUpdate.isSafeVersion(upd.version)) return;
     const existing = DeltaUpdate.readCache(deltaCacheDir());
-    if (existing && existing.meta.version === upd.version && existing.meta.sha512 === upd.sha512) return;
+    if (existing && existing.meta.version === upd.version && existing.meta.sha512 === upd.sha512 && DeltaUpdate.cacheFilesPresent(existing)) return; // ПДЕЛЬТА: meta без файлов — не кэш, переписываем (самолечение)
     let bm = blockMapBuffer || null;
     if (!bm && upd.downloadUrl) {
       try {
@@ -8085,7 +8377,7 @@ async function adoptPendingInstallerCache() {
   try {
     if (isTestMode() || isPortable()) return;
     const existing = DeltaUpdate.readCache(deltaCacheDir());
-    if (existing && compareVersions(existing.meta.version, APP_VERSION) >= 0) return;
+    if (existing && compareVersions(existing.meta.version, APP_VERSION) >= 0 && DeltaUpdate.cacheFilesPresent(existing)) return; // ПДЕЛЬТА: удалённые файлы кэша не блокируют усыновление
     const base = app.baseCachePath || path.join(os.homedir(), 'AppData', 'Local');
     const pending = path.join(base, 'blitz-stats', 'pending', 'BlitzStats-Setup-' + APP_VERSION + '.exe');
     if (!fs.existsSync(pending)) return;
@@ -8168,7 +8460,10 @@ async function downloadAndInstallUpdateInner() {
   logUpdater('downloadUpdate started: version=' + (upd.version || '?') + ' url=' + (upd.downloadUrl || '?'));
   // 2.2.7 пакет 7: сначала собственная дельта single-range; любой сбой —
   // честный откат на полную загрузку штатным путём ниже.
-  const delta = await tryDeltaDownload(upd, sigCheck.signed);
+  // 2.2.8 (А2 п.28): kill-switch дельты — флагом можно выключить без релиза.
+  const delta = flagEnabled('deltaUpdate')
+    ? await tryDeltaDownload(upd, sigCheck.signed)
+    : { ok: false, reason: 'дельта выключена флагом канала' };
   if (delta.ok) {
     updateDownloading = false;
     pendingInstall = false;
@@ -8247,14 +8542,14 @@ function createMainWindow() {
   if (mainWin && !mainWin.isDestroyed()) { logUpdater('createMainWindow: main window already exists, reusing'); return mainWin; }
   mainWin = new BrowserWindow({
     width: FULL_W, height: FULL_H, minWidth: 900, minHeight: 600,
-    frame: true, resizable: true, show: false, backgroundColor: '#0f141c', // тёмный фон до paint — без белой вспышки
+    frame: true, resizable: true, show: false, autoHideMenuBar: true, backgroundColor: '#0f141c', // тёмный фон до paint — без белой вспышки
     title: 'Blitz Stats', icon: path.join(__dirname, 'assets', 'icon.ico'),
     // Поток 3, п.115: sandbox: true — preload.js использует только
     // contextBridge + ipcRenderer и в песочнице работает (см. шапку
     // preload.js). Раньше было sandbox: false — убрано.
     webPreferences: { preload: path.join(__dirname, 'preload.js'), contextIsolation: true, nodeIntegration: false, sandbox: true }
   });
-  anyWindowCreated = true; // 2.2.6 (D-M1, Q02): окно есть — диалог «не запустилось» больше не нужен
+  anyWindowCreated = true; removeAppMenu(mainWin); // ПР п.3 + 2.2.6 (D-M1, Q02)
   try { performance.mark('blitz-window-created'); } catch (e) {} // 2.2.6 (D-M1, R-PERF-02): замер запуска
   // 2.2.6 (H1): честная ошибка вместо мёртвого скрытого окна — если
   // renderer/index.html не загрузился, ready-to-show не сработает, и
@@ -8273,9 +8568,12 @@ function createMainWindow() {
   });
   mainWin.loadFile(path.join(__dirname, 'renderer', 'index.html'), { query: { mode: 'full' } });
   hardenWebContents(mainWin.webContents, 'local');
+  p6svc().attachContextMenu(mainWin); // П6 №134, только главное окно
   // widget-v2 p.13: --hidden (autostart) — окно не показывается вообще.
   mainWin.once('ready-to-show', () => {
     if (!startHidden) mainWin.show();
+    flushDeferredAfterShow(); // 2.2.8 (п.45)
+    if (pendingDeepLink) { const link = pendingDeepLink; pendingDeepLink = null; setTimeout(() => handleDeepLink(link), 400); } // п.80
     // 2.2.6 (D-M1, R-PERF-02): одна строка замера запуска в лог.
     try {
       performance.mark('blitz-ready-to-show');
@@ -8285,23 +8583,56 @@ function createMainWindow() {
       console.log('[perf] startup start→ready=' + Math.round(r) + 'ms ready→window=' + Math.round(w) + 'ms window→shown=' + Math.round(s) + 'ms total=' + Math.round(r + w + s) + 'ms');
     } catch (e) { /* замер не должен ронять показ окна */ }
   });
-  // Minimise / X on the full window sends the app to the tray instead of quitting.
-  mainWin.on('minimize', (e) => { e.preventDefault(); mainWin.hide(); });
   // 2.2.7: X = выход (по умолчанию) / в трей / спрашивать. Раньше было в трей по умолчанию.
+  let closeDialogOpen = false; // ПВ п.9: один диалог закрытия за раз
   mainWin.on('close', (e) => {
-    if (quitting) return;
     const beh = (store.settings && store.settings.closeBehavior) || 'exit';
-    if (beh === 'exit') { quitting = true; return; } // allow close -> quit
+    const act = Pr228.closeAction(beh, quitting);
+    if (act === 'allow') return;
+    if (act === 'quit') { e.preventDefault(); quitting = true; stopLicenseValidation(); app.quit(); return; } // ПР п.19: скрытый виджет не держит процесс
     e.preventDefault();
     if (beh === 'ask') {
+      // ПВ п.9: диалог каждый раз, без дублей; окно на виду и в фокусе;
+      // отмена и ошибка диалога оставляют окно (раньше catch молча
+      // прятал окно в трей — «не спросило»); запоминание — только по
+      // галочке и для обоих выборов.
+      if (closeDialogOpen) return;
+      closeDialogOpen = true;
+      try { if (!mainWin.isVisible()) mainWin.show(); mainWin.focus(); } catch (err) { /* диалог всё равно покажем */ }
       dialog.showMessageBox(mainWin, { type: 'question', title: 'Blitz Stats', message: 'Закрыть Blitz Stats?', detail: '«В трей» — приложение останется запущенным, виджет и уведомления продолжат работать.', buttons: ['В трей', 'Выйти', 'Отмена'], defaultId: 0, cancelId: 2, checkboxLabel: 'Запомнить выбор', checkboxChecked: false }).then((r) => {
-        if (r.response === 1) { quitting = true; app.quit(); }
-        else if (r.response === 0) { if (r.checkboxChecked) { store.settings.closeBehavior = 'tray'; saveStore(); refreshTrayMenu(); } mainWin.hide(); }
-      }).catch(() => { mainWin.hide(); });
+        closeDialogOpen = false;
+        const out = Pr228.closeDialogOutcome(r.response, r.checkboxChecked);
+        if (out.remember) { store.settings.closeBehavior = out.remember; saveStore(); refreshTrayMenu(); broadcast(); }
+        if (out.action === 'quit') { quitting = true; stopLicenseValidation(); app.quit(); }
+        else if (out.action === 'tray') mainWin.hide();
+        // cancel: окно остаётся как было
+      }).catch((err) => { closeDialogOpen = false; logAppError('ERROR', 'диалог закрытия не показался: ' + (err && err.message)); });
       return;
     }
     mainWin.hide();
   });
+  // 2.2.8 (А2 п.18): зависание главного окна — как у виджета: 10 с без
+  // ответа -> автоперезагрузка с лимитом, responsive отменяет таймер.
+  let mainUnresponsiveTimer = null;
+  mainWin.on('unresponsive', () => {
+    try { logAppError('ERROR', 'main window unresponsive'); } catch (e) {}
+    if (mainUnresponsiveTimer) clearTimeout(mainUnresponsiveTimer);
+    mainUnresponsiveTimer = setTimeout(() => {
+      mainUnresponsiveTimer = null;
+      try {
+        const nowMs = Date.now();
+        mainRecoveryAttempts = mainRecoveryAttempts.filter((t) => nowMs - t <= Stability.CRASH_WINDOW_MS);
+        if (mainRecoveryAttempts.length >= Stability.RECOVERY_MAX_ATTEMPTS) {
+          logAppError('ERROR', 'главное окно зависло повторно — автоперезагрузки исчерпаны, нужен перезапуск приложения');
+          if (!isTestMode()) dialog.showMessageBox({ type: 'error', title: 'Blitz Stats — окно зависло', message: 'Окно приложения несколько раз перестало отвечать.', detail: 'Перезапустите Blitz Stats. Данные сохранены.', buttons: ['Перезапустить', 'Закрыть'], defaultId: 0 }).then((r) => { if (r.response === 0) { try { app.relaunch(); } catch (e) {} } app.quit(); }).catch(() => {});
+          return;
+        }
+        mainRecoveryAttempts.push(nowMs);
+        if (mainWin && !mainWin.isDestroyed()) mainWin.webContents.reload();
+      } catch (e) {}
+    }, 10000);
+  });
+  mainWin.on('responsive', () => { if (mainUnresponsiveTimer) { clearTimeout(mainUnresponsiveTimer); mainUnresponsiveTimer = null; } });
   mainWin.on('closed', () => { mainWin = null; if (!widgetWin && quitting) app.quit(); });
 }
 // Widget position: remembered across runs (store.widgetPos {x,y}).
@@ -8540,7 +8871,7 @@ function createWidgetWindow() {
   widgetWin = new BrowserWindow({
     // пакет 2 (HiDPI): стартовый размер сразу с widgetScale — иначе первый
     // кадр при scale>1 был обрезан до applyWidgetSettings() в конце.
-    width: Math.ceil(widgetWidth() * clampWidgetScale(store.settings && store.settings.widgetScale)), height: Math.ceil(WIDGET_H * clampWidgetScale(store.settings && store.settings.widgetScale)), minWidth: 320, minHeight: 36,
+    width: Math.ceil(widgetWidth() * clampWidgetScale(store.settings && store.settings.widgetScale)), height: Math.ceil(WidgetLayout.widgetGeometry(effectiveWidgetSizeName(), store.settings && store.settings.widgetFontSize, store.settings && store.settings.widgetTextScale).h * clampWidgetScale(store.settings && store.settings.widgetScale)), minWidth: 320, minHeight: 36, /* ПВ п.6: старт сразу с фиксированной геометрией */
     x: pos.x, y: pos.y,
     // Frameless strip: draggable by any area (CSS -webkit-app-region: drag
     // in the renderer, buttons excluded). No close button on purpose —
@@ -8679,7 +9010,7 @@ function createWidgetSettingsWindow() {
     autoHideMenuBar: true, show: false,
     webPreferences: { preload: path.join(__dirname, 'preload.js'), contextIsolation: true, nodeIntegration: false, sandbox: true }, // пакет 5б: как остальные окна (preload sandbox-безопасен)
   });
-  hardenWebContents(widgetSettingsWin.webContents, 'local'); // пакет 5б: навигация/новые окна запрещены, как у остальных локальных окон
+  removeAppMenu(widgetSettingsWin); hardenWebContents(widgetSettingsWin.webContents, 'local'); // пакет 5б: навигация/новые окна запрещены, как у остальных локальных окон
   widgetSettingsWin.webContents.on('did-fail-load', (_e, code, desc, _url, isMainFrame) => {
     if (!isMainFrame) return;
     try { logAppError('ERROR', 'widget settings did-fail-load: code=' + code + ' desc=' + desc); } catch (e2) {}
@@ -8702,16 +9033,16 @@ function createWidgetSettingsWindow() {
 // не создаёт — проверяется тестом BLITZ_TEST_TOAST.
 let toastWin = null;
 let toastSafetyTimer = null;
-const TOAST_W = 360, TOAST_H = 172; // 2.2.5: +22px под 4-ю строку (дельта ср. урона сессии)
+const TOAST_W = 452, TOAST_H = 292; // ПИДЕАЛ: высота под все строки без обрезки совета // 2.2.8: моделька танка справа + знак/медали/совет/цель
 function toastPos() {
   // Пакет 4 (п.9): угол экрана из настроек. 'widget-display' — дисплей,
   // на котором сейчас виджет (пользователь ставит виджет у игры; сам
   // монитор игры по списку процессов честно не определить), попап в
   // правом нижнем углу того дисплея; виджет скрыт — основной дисплей.
   try {
-    const pos = PopupCard.normalizePopupSettings(store.settings).position;
+    const pos = PopupCard.normalizePopupSettings(store.settings).position; // ПН-4: попап — в углу экрана виджета (игра обычно там же); виджет скрыт — основной дисплей
     let display = null;
-    if (pos === 'widget-display' && widgetWin && !widgetWin.isDestroyed() && widgetWin.isVisible()) {
+    if (widgetWin && !widgetWin.isDestroyed() && widgetWin.isVisible()) {
       try { display = screen.getDisplayMatching(widgetWin.getBounds()); } catch (e) { display = null; }
     }
     const wa = (display || screen.getPrimaryDisplay()).workArea;
@@ -8778,12 +9109,116 @@ function currentSessionCardData() {
     sessionBattles: store.sessionBattles,
   });
 }
+
+// 2.2.8: обогащение попапа после боя — танк, знак классности, медали,
+// пилюли против среднего. Попап показывается СРАЗУ с локальными
+// цифрами (модель/знак не тормозят появление), обогащение приходит
+// следом событием battle-toast-update с тем же battleId; закрылся
+// раньше — обновление честно игнорируется рендерером.
+function popupTankMeta(tankId, tankName) {
+  const id = tankId != null ? String(tankId) : null;
+  const pools = [
+    store.tankMeta || {},
+    (store.tracking && store.tracking.meta) || {},
+    FALLBACK_TANK_META || {},
+  ];
+  if (id) {
+    for (const pool of pools) if (pool[id] && pool[id].name) return pool[id];
+    const top = (store.topTanks || []).find((x) => x && String(x.tankId) === id);
+    if (top) return top;
+  }
+  if (tankName) {
+    for (const pool of pools)
+      for (const [k, m] of Object.entries(pool))
+        if (m && m.name === tankName) return Object.assign({ tankId: Number(k) }, m);
+  }
+  return null;
+}
+function popupAdviceText(lastBattle) {
+  try {
+    if (!lastBattle || lastBattle.battles !== 1) return null;
+    if (!PopupCard.normalizePopupSettings(store.settings).advice) return null;
+    if (store.settings && store.settings.widgetTiltFree === true && lastBattle.win !== true) return null;
+    const ev = WidgetAdvice.adviceEvent({ lastBattle, results: widgetSessionResults() });
+    if (!ev) return null;
+    const facts = adviceFactsFor(lastBattle, ev);
+    return WidgetAdvice.localAdvice(facts);
+  } catch (e) { return null; }
+}
+async function enrichBattleToast(data) {
+  try {
+    if (!data || data.test || data.battles !== 1 || !store.account) return;
+    const battleId = data.battleId;
+    const acc = store.account;
+    const k = requireApiKey();
+    if (!k.ok) return;
+    const prevTanks =
+      lastTankStatsSnapshot && lastTankStatsSnapshot.accountId === acc.account_id
+        ? lastTankStatsSnapshot.tanks
+        : null;
+    const prevAch =
+      store.achievements && Array.isArray(store.achievements.list)
+        ? store.achievements.list
+        : [];
+    const [tanks] = await Promise.all([
+      fetchTankStats(acc, k.key, { freshMastery: true }).catch(() => null),
+      loadAchievements(true).catch(() => null),
+    ]);
+    const upd = { battleId };
+    const byTime = tanks ? WgAccuracy.identifyBattleTankByTime(prevTanks, tanks) : null; const ident = (byTime && byTime.tankId) ? { tankId: byTime.tankId, masteryAfter: (tanks[byTime.tankId] && tanks[byTime.tankId].mastery) || 0, masteryGained: false, timeConfirmed: byTime.timeConfirmed } : (tanks && byTime && byTime.reason === 'no-baseline' ? PopupCard.identifyBattleTank(prevTanks, tanks) : null); // ПТОЧ: без подтверждения времени танк не утверждаем и fallback'ом не обходим
+    if (ident) {
+      const meta = popupTankMeta(ident.tankId, null);
+      upd.tankId = ident.tankId;
+      upd.tank = (meta && meta.name) || '';
+      upd.tankType = (meta && meta.type) || '';
+      upd.tankTier = (meta && meta.tier) || null;
+      upd.mastery = ident.masteryAfter;
+      upd.masteryGained = ident.masteryGained;
+      try {
+        const av = await loadAverages(false).catch(() => null);
+        const avg = av && av.tanks ? av.tanks[String(ident.tankId)] : null;
+        const exp = avg && P1Features ? P1Features.expectedPerBattle(avg.mu) : null;
+        upd.vsAvg = PopupCard.vsAveragePills(data, exp);
+        upd.expDamage = exp ? Math.round(exp.damage) : null;
+        upd.expFrags = exp ? +(exp.frags || 0).toFixed(2) : null;
+      } catch (e) { /* нет эталонов — пилюль против среднего нет */ }
+      if (store.lastBattle && store.lastBattle.id === battleId) {
+        store.lastBattle.tank = upd.tank;
+        store.lastBattle.tankId = ident.tankId;
+        store.lastBattle.mastery = ident.masteryAfter; const hist = store.battleHistory || []; const lastEntry = hist[hist.length - 1]; if (lastEntry && lastEntry.battles === 1 && !lastEntry.tankId) { lastEntry.tankId = ident.tankId; lastEntry.tank = upd.tank; }
+        saveStore();
+      }
+    } else if (data.tank) {
+      const meta = popupTankMeta(data.tankId, data.tank);
+      if (meta) {
+        upd.tankId = meta.tankId != null ? Number(meta.tankId) : data.tankId || null;
+        upd.tankType = meta.type || '';
+        upd.tankTier = meta.tier || null;
+      }
+    }
+    const medals = PopupCard.medalsGained(
+      prevAch,
+      store.achievements && store.achievements.list,
+    );
+    if (medals.length) upd.medals = medals;
+    if (toastWin && !toastWin.isDestroyed() && toastWin.isVisible())
+      toastWin.webContents.send('battle-toast-update', upd);
+  } catch (e) { /* обогащение никогда не роняет попап и обновление */ }
+}
 function showBattleToast(data) {
   if (!data) return false;
   // Пакет 4 (п.9): шаблон попапа. Тестовый показ (data.test) проходит
   // всегда — это явная проверка кнопкой; настоящий бой фильтруется.
   if (!PopupCard.shouldShowPopup(store.settings, data)) return false;
-  data = Object.assign({}, data, { durationMs: PopupCard.normalizePopupSettings(store.settings).durationSec * 1000 });
+  const popSet = PopupCard.normalizePopupSettings(store.settings);
+  data = Object.assign({}, data, {
+    durationMs: popSet.durationSec * 1000, // 0 = не закрывать сам
+    popupModel: popSet.model && flagEnabled('popupModel3d'), // ПА 2.2.8: kill-switch 3D-модели
+    battleId: data.battleId != null ? data.battleId : (store.lastBattle && store.lastBattle.id) || null,
+    streak: data.streak !== undefined ? data.streak : PopupCard.battleStreak(store.battleHistory),
+    goal: data.goal !== undefined ? data.goal : PopupCard.dailyGoalProgress(dailyProgress(), store.dailyGoals),
+    advice: data.advice !== undefined ? data.advice : (data.test ? null : popupAdviceText(store.lastBattle)), a12Counters: (() => { try { const st = a12svc().state(null); const lb = st && st.lastBattle; return lb && lb.ts && Date.now() - lb.ts < 15 * 60 * 1000 ? { damage: lb.damage, assisted: lb.assisted, blocked: lb.blocked, players: lb.players ? lb.players.length : null } : null; } catch (e) { return null; } })(),
+  });
   try {
     if (!toastWin || toastWin.isDestroyed()) createToastWindow();
     const pos = toastPos();
@@ -8797,7 +9232,10 @@ function showBattleToast(data) {
     // Страховка: если рендерер окна почему-то не закрылся сам через 6 с,
     // скрываем окно из главного процесса через 8 с.
     if (toastSafetyTimer) clearTimeout(toastSafetyTimer);
-    toastSafetyTimer = setTimeout(hideBattleToast, data.durationMs + 2000);
+    // 2.2.8: «не закрывать сам» — страховки нет; hover-пауза рендерера
+    // двигает страховку через battle-toast-hover.
+    toastSafetyTimer = data.durationMs > 0 ? setTimeout(hideBattleToast, data.durationMs + 2000) : null;
+    enrichBattleToast(data).catch(() => {});
     if (process.env.BLITZ_TEST_TOAST) console.log('[TEST] toast shown win=', data.win, 'battles=', data.battles);
     return true;
   } catch (e) { /* toast must never break the refresh path */ return false; }
@@ -8898,6 +9336,22 @@ async function runWidgetV2SelfTest() {
 // (require / crashReporter / lock); есть 'module evaluated', нет 'ready' —
 // нативная инициализация Chromium (DevTools так и не поднялся);
 // есть 'ready', нет 'window created' — создание окна / рендерер / GPU.
+// 2.2.8 (п.45): не-UI работа (целостность, средние, диагностика, флаги,
+// Discord, триал) не конкурирует с первым экраном: очередь сбрасывается
+// на ready-to-show главного окна, страховка — таймер 5 с (скрытый старт).
+const deferredAfterShow = [];
+let deferredFlushed = false;
+function deferAfterShow(fn) {
+  if (deferredFlushed) { try { fn(); } catch (e) {} return; }
+  deferredAfterShow.push(fn);
+}
+function flushDeferredAfterShow() {
+  if (deferredFlushed) return;
+  deferredFlushed = true;
+  const queue = deferredAfterShow.splice(0);
+  try { console.log('[BOOT] deferred non-UI tasks: ' + queue.length); } catch (e) {}
+  for (const fn of queue) { try { fn(); } catch (e) {} }
+}
 try { console.log('[BOOT] module evaluated, waiting for app ready'); } catch (e) {}
 app.whenReady().then(() => {
   try { console.log('[BOOT] app ready'); } catch (e) {}
@@ -8924,25 +9378,38 @@ app.whenReady().then(() => {
       healServerLicenseInBackground().catch(() => {}); // 2.2.7 (баг 10): чинит запись 2.2.6 без токена/привязки
       broadcast();
     }).catch(() => { /* отпечаток недоступен — приложение живёт */ });
-    if (store.license && store.license.key && store.license.status === 'active') {
-      checkRevokedInBackground(store.license.key); // фоном, 8 с таймаут
-    }
+    startLicenseValidation(); // ПР п.18: запуск + каждые 5 минут
   } catch (e) { /* never block startup */ }
-  startIntegrityChecks(); // пакет 6в: ключевые первыми, полная в фоне
+  deferAfterShow(() => startIntegrityChecks()); // пакет 6в + п.45: после показа окна
   createTray();
-  maybeLoadAverages(); // п.304: средние BlitzKit фоном, кэш 7 дней — не блокирует запуск
+  deferAfterShow(() => maybeLoadAverages()); // п.304 + п.45
   reconcileAutostart(); // пакет 6д: уважаем отключение в Windows, чиним только переезд пути
-  buildAppMenu();
+  removeAppMenu(null);
   createMainWindow();
   try { console.log('[BOOT] main window created'); } catch (e) {}
+  // ПА 2.2.8: краш-луп после обновления — честный экран вместо тишины:
+  // что случилось и что приложение уже сделало само.
+  if (gpuSafeModeAuto && !isTestMode()) {
+    setTimeout(() => {
+      try {
+        const plan = Automation.safeModePlan({ autoSafeMode: true });
+        dialog.showMessageBox({ type: 'warning', title: 'Blitz Stats — безопасный режим', message: 'Приложение несколько раз падало при запуске.', detail: plan.userText, buttons: ['Понятно'], defaultId: 0 }).catch(() => {});
+      } catch (e) { /* диалог не должен ронять запуск */ }
+    }, 1500);
+  }
   // 2.2.6: wiring идей — горячие клавиши, автодетект игры, Discord, триал (фоном, ничего не блокирует запуск).
   applyWidgetHotkey();
-  startGameWatcher();
-  restartDiscordPresence().catch(() => {});
-  if (hwidLicense.isTrialServerConfigured(TrialClient)) { TrialClient.checkTrial(trialDeps()).then(() => broadcast()).catch(() => {}); }
-  startDiagnostics(); // 2.2.6: постоянная самодиагностика + автоотчёты (фоном, первый прогон через 15 с)
+  startGameWatcher(); try { a13svc().syncTimer(); } catch (e) { console.log('[a13] timer: ' + (e && e.message)); } try { a12svc().syncWatcher(); } catch (e) { console.log('[a12] watcher: ' + (e && e.message)); }
+  deferAfterShow(() => restartDiscordPresence().catch(() => {})); // п.45
+  deferAfterShow(() => { if (hwidLicense.isTrialServerConfigured(TrialClient)) { TrialClient.checkTrial(trialDeps()).then(() => broadcast()).catch(() => {}); } }); // п.45
+  deferAfterShow(() => startDiagnostics()); // 2.2.6 + п.45: первый прогон всё равно через 15 с
+  // 2.2.8 (А2 п.28/31): флаги из канала фоном; дампы — только за флагом.
+  deferAfterShow(() => refreshFeatureFlags().then(() => uploadCrashDumps()).catch(() => {})); // п.45
+  setTimeout(flushDeferredAfterShow, 5000); // страховка скрытого старта (п.45)
+  trackAnalytics('app_opened', { widget: !!widgetMode });
+  if (store.previousAppVersion && store.previousAppVersion !== APP_VERSION) trackAnalytics('update_installed', { from: String(store.previousAppVersion) });
   if (process.env.BLITZ_TEST_IDEAS) { runIdeasSelfTest(); }
-  buildAppMenu(); // re-apply after the window exists (see buildAppMenu)
+  removeAppMenu(mainWin); // ПР п.3: меню-бара нет и после создания окна
   if (process.env.BLITZ_TEST_MENU) {
     setTimeout(() => {
       const m = Menu.getApplicationMenu();
@@ -8993,7 +9460,7 @@ app.whenReady().then(() => {
           const logo = document.querySelector('.logo img');
           const lic = document.getElementById('licMsg');
           const trk = document.querySelector('.trk');
-          return { h1: h1 ? h1.textContent.trim() : null, logoSrc: logo ? logo.getAttribute('src') : null, logoOk: logo ? (logo.complete && logo.naturalWidth > 0) : false, licMsg: lic ? lic.textContent : null, trackingTable: !!trk, trackingRows: trk ? trk.querySelectorAll('tbody tr').length : 0, newSessionBtn: !!document.getElementById('btnNewSession'), resetSessionBtn: !!document.getElementById('btnResetSession'), refreshSessionTanksBtn: !!document.getElementById('btnRefreshSessionTanks') };
+          return { h1: h1 ? h1.textContent.trim() : null, logoSrc: logo ? logo.getAttribute('src') : null, logoOk: logo ? (logo.complete && logo.naturalWidth > 0) : false, licMsg: lic ? lic.textContent : null, trackingTable: !!trk, trackingRows: trk ? trk.querySelectorAll('tbody tr').length : 0, newSessionBtn: !!document.getElementById('btnResetSession'), resetSessionBtn: !!document.getElementById('btnResetSession'), refreshSessionTanksBtn: !!document.getElementById('btnRefreshSessionTanks') };
         })()`);
         console.log('[TEST] ui=', JSON.stringify(info));
         const key = process.env.BLITZ_TEST_UI_HEAD;
@@ -9394,7 +9861,7 @@ app.whenReady().then(() => {
         await js(`(function(){var t=document.querySelector('#setModal [data-settab="license"]'); if(t) t.click(); return 'ok';})()`);
         await sleep(1000);
         console.log('[TEST] probe license deactivate=', await js(`(function(){var b=document.getElementById('btnLicDeactivate'); if(!b) return 'no-btn'; b.click(); return 'clicked';})()`));
-        await sleep(1200);
+        await sleep(600); await js(`(function(){var b=document.getElementById('pdConfirmOk'); if(b) b.click();})()`); await sleep(1200); // ПД: подтверждение деактивации
         console.log('[TEST] probe license after-deactivate=', JSON.stringify({ activated: licenseState().activated, proBadge: await js(`!!document.querySelector('.pro-badge')`) }));
       }
       // Wrong key via the UI: red error, stays in trial.
@@ -9997,7 +10464,7 @@ app.whenReady().then(() => {
       await js(`document.getElementById('inKeySet').value='TESTKEY123';`);
       await js(`document.querySelector('#setModal [data-settab="other"]').click();`);
       await sleep(600);
-      console.log('[TEST] settabs other=', await js(`JSON.stringify({otherVisible: document.getElementById('setPaneOther').style.display!=='none', hasWhatsNew: !!document.getElementById('btnWhatsNew')})`));
+      console.log('[TEST] settabs other=', await js(`JSON.stringify({otherVisible: document.getElementById('setPaneOther').style.display!=='none', hasWhatsNewDup: !!document.getElementById('btnWhatsNew')})`));
       await js(`document.querySelector('#setModal [data-settab="keys"]').click();`);
       await sleep(600);
       console.log('[TEST] settabs keys-back=', await js(`JSON.stringify({keyKept: document.getElementById('inKeySet').value==='TESTKEY123', hasLic: !!document.getElementById('btnLicActivate') || !!document.getElementById('btnLicDeactivate')})`));
@@ -10752,55 +11219,58 @@ app.whenReady().then(() => {
       app.quit();
     }, 2000);
   }
+  if (process.env.BLITZ_TEST_PD228) { /* ПД: сброс настроек виджета + скриншоты */ setTimeout(async () => { const sleep = (ms) => new Promise((r) => setTimeout(r, ms)); const outDir = process.env.BLITZ_TEST_PD228_OUT || path.join(__dirname, '..', '.shots', 'pd228'); fs.mkdirSync(outDir, { recursive: true });
+      const shot = async (win, name) => { const img = await win.webContents.capturePage(); fs.writeFileSync(path.join(outDir, name), img.toPNG()); console.log('[PD228] shot', name, img.getSize().width + 'x' + img.getSize().height); };
+      store.settings.tourDone = true; store.settings.onboardingDone = true; store.account = { account_id: 596244581, nickname: 'Me', region: 'eu' }; store.career = { regularBattles: 1000, wins: 600, winrate: 60, avgDamage: 1800, damageDealt: 1800000, totalBattles: 1000 };
+      store.session = { startedAt: new Date().toISOString(), gameDay: gameDayStr(), baseBattles: 996, baseDamage: 1792800, baseWins: 598, battles: 4, damage: 7200, wins: 2 }; store.sessionBattles = [{ damage: 1800, win: true, tank: 'ИС-7' }];
+      Object.assign(store.settings, { widgetScale: 1.5, widgetOpacity: 0.4, widgetStatsOpacity: 0.6, widgetAccent: 'red', widgetBg: 'tank', widgetPulse: false, widgetAutoPhase: true, widgetProfiles: [{ id: 'p1', name: 'Мой набор', layout: {} }] }); store.widgetView = 'tanks'; store.widgetPos = { x: 40, y: 40 }; saveStore(); broadcast(); setWidgetMode(true); await sleep(2000);
+      createWidgetSettingsWindow(); await sleep(2500); const sv = async (expr) => { try { return await widgetSettingsWin.webContents.executeJavaScript(expr); } catch (e) { return 'ERR:' + (e.message || e); } };
+      await sv(`(function(){var b=document.getElementById('wSetResetWidget'); if(b) b.scrollIntoView({block:'center'}); return !!b;})()`); await sleep(700); await shot(widgetSettingsWin, '02-widget-settings-reset-button.png');
+      await sv(`document.getElementById('wSetResetWidget').click(); 1`); await sleep(700); console.log('[PD228] dialog=', await sv(`(document.getElementById('pdConfirm')||{}).textContent || null`), 'focus=', await sv(`document.activeElement && document.activeElement.id`)); await shot(widgetSettingsWin, '03-reset-widget-settings-confirm.png');
+      await sv(`document.getElementById('pdConfirmCancel').click(); 1`); await sleep(600); console.log('[PD228] after cancel scale=', store.settings.widgetScale, 'profiles=', store.settings.widgetProfiles.length, 'view=', store.widgetView); await sv(`document.getElementById('wSetResetWidget').click(); 1`); await sleep(600); await sv(`document.getElementById('pdConfirmOk').click(); 1`); await sleep(1500);
+      console.log('[PD228] after confirm scale=', store.settings.widgetScale, 'opacity=', store.settings.widgetOpacity, 'accent=', JSON.stringify(store.settings.widgetAccent), 'pulse=', store.settings.widgetPulse, 'autoPhase=', store.settings.widgetAutoPhase, 'profiles=', store.settings.widgetProfiles.length, 'view=', store.widgetView, 'sessionBattles=', store.session.battles, 'account=', store.account.nickname);
+      await sv(`(function(){var b=document.getElementById('wSetResetWidget'); if(b) b.scrollIntoView({block:'center'}); return 1;})()`); await sleep(600); await shot(widgetSettingsWin, '04-widget-settings-after-reset.png'); try { widgetSettingsWin.close(); } catch (e) { console.log('[PD228] close settings: ' + (e && e.message)); } await sleep(1200); await shot(widgetWin, '05-widget-after-reset.png');
+      await widgetWin.webContents.executeJavaScript(`(function(){var st=document.querySelector('.w-strip'); var r=st.getBoundingClientRect(); st.dispatchEvent(new MouseEvent('contextmenu',{bubbles:true,cancelable:true,clientX:r.left+60,clientY:r.top+10})); return 1;})()`); await sleep(700);
+      await widgetWin.webContents.executeJavaScript(`document.getElementById('wMenuReset').click(); 1`); await sleep(700); console.log('[PD228] session dialog focus=', await widgetWin.webContents.executeJavaScript(`document.activeElement && document.activeElement.id`)); await shot(widgetWin, '01-reset-session-confirm-widget.png');
+      await widgetWin.webContents.executeJavaScript(`document.getElementById('pdConfirmCancel').click(); 1`); await sleep(500); console.log('[PD228] session after cancel battles=', store.session.battles); app.quit(); }, 2000); }
   if (process.env.BLITZ_TEST_SESSION_RESET) {
     // TEST ONLY (2.1.9): «Сбросить сессию» in the full app and in the
-    // widget (session view). One click must NOT reset (confirm guard);
-    // two clicks zero the session counters, battle history, last battle
+    // widget (session view). ПД: one click opens the confirm dialog (cancel keeps all); confirm zeroes counters, history, last battle
     // and the session tanks (tracking re-baselines).
     setTimeout(async () => {
-      const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
-      const js = async (expr) => { try { return await mainWin.webContents.executeJavaScript(expr); } catch (e) { return 'ERR:' + (e.message || e); } };
-      const wjs = async (expr) => { try { return await widgetWin.webContents.executeJavaScript(expr); } catch (e) { return 'ERR:' + (e.message || e); } };
-      const realFetch = fetchJson;
-      let tankBattles = { 1: 100 };
-      fetchJson = async (url) => {
-        const u = String(url);
-        if (u.includes('/wotb/tanks/stats/')) return JSON.stringify({ status: 'ok', meta: {}, data: { '596244581': [{ tank_id: 1, all: { battles: tankBattles[1], wins: 60, damage_dealt: 180000 } }] } });
+      const sleep = (ms) => new Promise((r) => setTimeout(r, ms)); const js = async (expr) => { try { return await mainWin.webContents.executeJavaScript(expr); } catch (e) { return 'ERR:' + (e.message || e); } };
+      const wjs = async (expr) => { try { return await widgetWin.webContents.executeJavaScript(expr); } catch (e) { return 'ERR:' + (e.message || e); } }; const realFetch = fetchJson;
+      let tankBattles = { 1: 100 }; fetchJson = async (url) => {
+        const u = String(url); if (u.includes('/wotb/tanks/stats/')) return JSON.stringify({ status: 'ok', meta: {}, data: { '596244581': [{ tank_id: 1, all: { battles: tankBattles[1], wins: 60, damage_dealt: 180000 } }] } });
         if (u.includes('/wotb/encyclopedia/vehicles/')) return JSON.stringify({ status: 'ok', meta: {}, data: { '1': { tank_id: 1, name: 'ИС-7', tier: 10, nation: 'ussr', type: 'heavyTank', images: { preview: 'http://x/is7.png', normal: '' } } } });
-        throw new Error('unexpected url in stub: ' + u);
-      };
-      store.account = { account_id: 596244581, nickname: 'Me', region: 'eu' };
-      store.settings.apiKey = 'FAKEKEY';
-      store.career = { regularBattles: 1000, wins: 600, damageDealt: 1800000, totalBattles: 1000, avgDamage: 1800 };
-      store.session = { startedAt: new Date().toISOString(), baseBattles: 995, baseDamage: 1791000, baseWins: 597, battles: 5, damage: 9000, wins: 3 };
-      store.sessionBattles = [{ at: new Date().toISOString(), damage: 2000, win: true, tank: 'ИС-7' }];
-      store.battleHistory = [{ at: new Date().toISOString(), battles: 1, damage: 2000, wins: 1, source: 'manual', tank: 'ИС-7' }];
-      store.lastBattle = { id: 1, at: new Date().toISOString(), battles: 1, damage: 2000, win: true };
-      store.tracking = null; trackingView = null;
-      saveStore(); broadcast();
-      const r0 = await startTracking();
-      tankBattles = { 1: 105 };
-      await refreshTracking(true);
-      console.log('[TEST] reset setup tracking=', r0.ok, 'rows=', (trackingView && trackingView.rows.length) || 0, 'sessionBattles=', store.sessionBattles.length);
-      await sleep(1200);
-      console.log('[TEST] reset btn present=', await js(`!!document.getElementById('btnResetSession')`));
-      await js(`document.getElementById('btnResetSession').click()`);
-      await sleep(600);
-      console.log('[TEST] reset one click armed=', await js(`(function(){var b=document.getElementById('btnResetSession'); return b && b.textContent;})()`), 'session still=', store.session.battles);
-      await js(`document.getElementById('btnResetSession').click()`);
-      await sleep(1500);
+        throw new Error('unexpected url in stub: ' + u); };
+      store.account = { account_id: 596244581, nickname: 'Me', region: 'eu' }; store.settings.apiKey = 'FAKEKEY';
+      store.career = { regularBattles: 1000, wins: 600, damageDealt: 1800000, totalBattles: 1000, avgDamage: 1800 }; store.session = { startedAt: new Date().toISOString(), baseBattles: 995, baseDamage: 1791000, baseWins: 597, battles: 5, damage: 9000, wins: 3 };
+      store.sessionBattles = [{ at: new Date().toISOString(), damage: 2000, win: true, tank: 'ИС-7' }]; store.battleHistory = [{ at: new Date().toISOString(), battles: 1, damage: 2000, wins: 1, source: 'manual', tank: 'ИС-7' }];
+      store.lastBattle = { id: 1, at: new Date().toISOString(), battles: 1, damage: 2000, win: true }; store.tracking = null; trackingView = null;
+      saveStore(); broadcast(); const r0 = await startTracking();
+      tankBattles = { 1: 105 }; await refreshTracking(true);
+      console.log('[TEST] reset setup tracking=', r0.ok, 'rows=', (trackingView && trackingView.rows.length) || 0, 'sessionBattles=', store.sessionBattles.length); await sleep(1200);
+      await js(`(function(){var t=document.getElementById('tabSession'); if(t) t.click(); return 1;})()`); await sleep(800); console.log('[TEST] reset btn present=', await js(`!!document.getElementById('btnResetSession')`)); await js(`document.getElementById('btnResetSession').click()`); await sleep(600); // ПД: диалог, не сброс
+      console.log('[TEST] reset dialog=', await js(`(document.getElementById('pdConfirm')||{}).textContent || null`), 'session still=', store.session.battles, 'focus=', await js(`document.activeElement && document.activeElement.id`));
+      await js(`document.getElementById('pdConfirmCancel').click()`); await sleep(500); console.log('[TEST] reset after cancel session still=', store.session.battles, 'history=', store.battleHistory.length); await js(`document.getElementById('btnResetSession').click()`); await sleep(500);
+      await js(`document.getElementById('pdConfirmOk').click()`); await sleep(1500);
       console.log('[TEST] reset after confirm session=', JSON.stringify(store.session), 'history=', store.battleHistory.length, 'lastBattle=', JSON.stringify(store.lastBattle), 'tracking rows=', (trackingView && trackingView.rows.length) || 0, 'card=', await js(`document.body.innerText.includes('Боёв в сессии: 0')`));
       // Widget phase: seed a fresh mini-session, reset from the widget.
       store.session = { startedAt: new Date().toISOString(), baseBattles: 1000, baseDamage: 1800000, baseWins: 600, battles: 2, damage: 3600, wins: 1 };
       store.widgetView = 'session'; saveStore(); broadcast();
       setWidgetMode(true);
       await sleep(2500);
-      console.log('[TEST] reset widget btn=', await wjs(`!!document.getElementById('wResetSes')`), 'strip=', await wjs(`(function(){var st=document.querySelector('.w-strip'); return st ? st.getAttribute('title') : 'NO-STRIP';})()`), 'waiting=', await wjs(`document.body.innerText.toLowerCase().includes('бои сессии')`));
-      await wjs(`document.getElementById('wResetSes').click()`);
-      await sleep(500);
-      console.log('[TEST] reset widget one click session still=', store.session.battles);
-      await wjs(`document.getElementById('wResetSes').click()`);
-      await sleep(1500);
+      // ПЧ: сброс сессии в виджете — только меню правого клика (дубль-кнопка в плашке убрана).
+      await wjs(`(function(){var st=document.querySelector('.w-strip'); var r=st.getBoundingClientRect(); st.dispatchEvent(new MouseEvent('contextmenu',{bubbles:true,cancelable:true,clientX:r.left+60,clientY:r.top+10})); return 1;})()`);
+      await sleep(700);
+      console.log('[TEST] reset widget menu btn=', await wjs(`!!document.getElementById('wMenuReset')`));
+      await wjs(`document.getElementById('wMenuReset').click()`); await sleep(500); // ПД: меню виджета — диалог
+      console.log('[TEST] reset widget dialog session still=', store.session.battles, 'dialog=', await wjs(`!!document.getElementById('pdConfirm')`));
+      await wjs(`document.getElementById('pdConfirmCancel').click()`); await sleep(400); console.log('[TEST] reset widget after cancel session still=', store.session.battles);
+      await wjs(`(function(){var st=document.querySelector('.w-strip'); var r=st.getBoundingClientRect(); st.dispatchEvent(new MouseEvent('contextmenu',{bubbles:true,cancelable:true,clientX:r.left+60,clientY:r.top+10})); return 1;})()`); await sleep(600);
+      await wjs(`document.getElementById('wMenuReset').click()`); await sleep(500);
+      await wjs(`document.getElementById('pdConfirmOk').click()`); await sleep(1500);
       console.log('[TEST] reset widget after confirm session=', JSON.stringify(store.session), 'waiting=', await wjs(`document.body.innerText.includes('Ожидание боёв...')`));
       fetchJson = realFetch;
       app.quit();
@@ -11145,7 +11615,7 @@ app.whenReady().then(() => {
       console.log('[TEST] 2.1.10 dynamics-week-col=', await js(`JSON.stringify(document.body.innerText.includes('Сыграно за 7 дней'))`));
       console.log('[TEST] 2.1.10 analysis-vs-career=', await js(`JSON.stringify({hasBlock: document.body.innerText.includes('Сессия vs карьера'), hasBefore: document.body.innerText.includes('64.9%')})`));
       await js(`document.getElementById('tabSession').click();`); await sleep(900);
-      console.log('[TEST] 2.1.10 session-tab=', await js(`JSON.stringify({h2s: [...document.querySelectorAll('h2')].map(function(h){return h.textContent;}), hasTrackingH2: [...document.querySelectorAll('h2')].some(function(h){return h.textContent.includes('Отслеживание');}), newBtn: !!document.getElementById('btnNewSession'), resetBtn: !!document.getElementById('btnResetSession'), oldStartBtn: !!document.getElementById('btnStartTracking'), oldResetBtn: !!document.getElementById('btnResetTracking'), oldChangeBtn: !!document.getElementById('btnChangeTracking'), rows: document.querySelectorAll('.trk tbody tr').length})`));
+      console.log('[TEST] 2.1.10 session-tab=', await js(`JSON.stringify({h2s: [...document.querySelectorAll('h2')].map(function(h){return h.textContent;}), hasTrackingH2: [...document.querySelectorAll('h2')].some(function(h){return h.textContent.includes('Отслеживание');}), newBtn: !!document.getElementById('btnResetSession'), resetBtn: !!document.getElementById('btnResetSession'), oldStartBtn: !!document.getElementById('btnStartTracking'), oldResetBtn: !!document.getElementById('btnResetTracking'), oldChangeBtn: !!document.getElementById('btnChangeTracking'), rows: document.querySelectorAll('.trk tbody tr').length})`));
       // Refresh interval: 2 min via the header select, then manual.
       await js(`document.getElementById('tabMain').click();`); await sleep(900);
       console.log('[TEST] 2.1.10 interval default=', JSON.stringify({ ms: refreshIntervalMs(), label: refreshIntervalLabel(), timer: !!refreshTimer }));
@@ -12022,10 +12492,10 @@ app.whenReady().then(() => {
         // а не по тексту. Техника в этом тесте не загружена (нет
         // vehiclesView) — маркер вкладки «Техника» это кнопка
         // «Загрузить технику», а не фильтр по нации.
-        const mSession = await tabMark('tabSession', `!!document.getElementById('btnNewSession')`);
+        const mSession = await tabMark('tabSession', `!!document.getElementById('btnResetSession')`);
         const mMain = await tabMark('tabMain', `!!document.querySelector('.dyn-grid')`);
         const mVeh = await tabMark('tabVehicles', `!!document.getElementById('btnLoadVehicles')`);
-        const mBack = await tabMark('tabSession', `!!document.getElementById('btnNewSession')`);
+        const mBack = await tabMark('tabSession', `!!document.getElementById('btnResetSession')`);
         const tabsOk = mSession === true && mMain === true && mVeh === true && mBack === true;
         console.log('[TEST] logic tabs=', JSON.stringify({ session: mSession, main: mMain, vehicles: mVeh, back: mBack }), 'ok=', JSON.stringify(tabsOk));
         // Период: неделя → всё время (через селект, как пользователь).
@@ -12242,7 +12712,7 @@ app.whenReady().then(() => {
         const errs = async () => JSON.parse(await js(`JSON.stringify(window.__errs)`));
         const sig = async () => await js(`JSON.stringify({tab: (document.querySelector('.tabnav .on')||{}).id||null, modal: !!document.querySelector('.wn-overlay'), len: document.body.innerText.length})`);
         const clicked = [], skipped = [], dead = [], suspects = [], errors = [];
-        const SKIP = { btnWgLogin: 'opens external WG browser window', btnExportJson: 'opens native save dialog', btnExportCsv: 'opens native save dialog', btnExportPng: 'opens native save dialog', btnWidget: 'switches to widget mode (separate widget pass)', btnLicDeactivate: 'destructive license action (not rendered without active license)' };
+        const SKIP = { btnWgLogin: 'opens external WG browser window', btnExportJson: 'opens native save dialog', btnExportCsv: 'opens native save dialog', btnExportPng: 'opens native save dialog', btnWidget: 'switches to widget mode (separate widget pass)', btnLicDeactivate: 'ПД: подтверждение, отдельный шаг', btnSaveKey: 'ПД: подтверждение смены ключа', btnWgLogout: 'ПД: подтверждение выхода', btnLicImport: 'ПД: подтверждение + нативный диалог', btnIntegrityRepair: 'ПД: подтверждение восстановления', btnIntegrityApply: 'ПД: подтверждение перезапуска', btnClearReplays: 'ПД: подтверждение очистки', btnImportBundleExe: 'ПД: подтверждение + нативный диалог', btnDuoReset: 'ПД: подтверждение сброса', btnDuoStop: 'ПД: подтверждение остановки', btnDuoChange: 'ПД: подтверждение остановки', btnInstallUpd: 'ПД: подтверждение обновления' };
         // Клик по id: свежий запрос элемента, 250 мс на эффект, учёт ошибок.
         const clickId = async (id, note) => {
           const before = (await errs()).length;
@@ -12284,13 +12754,13 @@ app.whenReady().then(() => {
           if (b.id === 'tabSession' || b.id === 'tabMain' || b.id === 'tabVehicles') continue;
           if (SKIP[b.id]) { skipped.push(b.id + ': ' + SKIP[b.id]); if (!b.hasOnclick) dead.push(b.id + ': skipped but no onclick'); continue; }
           if (b.id === 'btnChangeAccount') continue; // отдельный шаг с возвратом
-          if (b.id === 'btnHome') continue; // переход на «Статистику» — отдельный шаг
+          if (b.id === 'tabMain') continue; // переход на «Статистику» — отдельный шаг
           if (b.id === 'btnWhatsNewMain' || b.id === 'btnSettings') continue; // модалки — отдельный шаг
           if (b.id === 'btnResetSession') {
-            await js(`document.getElementById('btnResetSession').click();`); await sleep(400);
-            const armed = await js(`(document.getElementById('btnResetSession')||{}).textContent`);
-            clicked.push('btnResetSession [armed-once]');
-            if (!armed || armed.indexOf('Точно сбросить?') < 0) suspects.push('btnResetSession: first click did not arm confirmation');
+            const sesBeforePd = JSON.stringify(store.sessionBattles || []); await js(`document.getElementById('btnResetSession').click();`); await sleep(400);
+            const pdDlg = await js(`(document.getElementById('pdConfirm')||{}).textContent || ''`); clicked.push('btnResetSession [pd-confirm-dialog]'); if (pdDlg.indexOf('Сбросить сессию?') < 0 || pdDlg.indexOf('Будут потеряны') < 0) suspects.push('btnResetSession: ПД dialog with loss text did not open');
+            await js(`document.getElementById('pdConfirmCancel').click();`); await sleep(400);
+            if (JSON.stringify(store.sessionBattles || []) !== sesBeforePd || await js(`!!document.getElementById('pdConfirm')`)) suspects.push('btnResetSession: ПД cancel changed session or dialog stayed');
             continue;
           }
           if (b.id === 'btnUpdDismiss') continue; // скрытие баннера — после остальных кнопок сессии, иначе btnInstallUpd исчезнет из DOM
@@ -12329,18 +12799,18 @@ app.whenReady().then(() => {
         // «Загрузить статистику» (resume — по сохранённому нику).
         // Перерисовка после clearAccount отложена (~1 с), поэтому ждём.
         await js(`window.blitz.saveSettings({nickname:'Me'});`); await sleep(400);
-        await clickId('btnChangeAccount', 'opens account picker');
+        await clickId('btnChangeAccount', 'ПД: подтверждение смены аккаунта'); await js(`(function(){var b=document.getElementById('pdConfirmOk'); if(b) b.click();})()`); await sleep(600);
         await sleep(1500);
         const pickerShown = await js(`!!document.getElementById('btnResumeAccount')`);
         if (!pickerShown) suspects.push('btnChangeAccount: picker did not open');
         else {
           await clickId('btnResumeAccount', 'returns to main view');
           await sleep(1200);
-          const backOk = await js(`!!document.getElementById('btnNewSession')`);
+          const backOk = await js(`!!document.getElementById('btnResetSession')`);
           if (!backOk) suspects.push('btnResumeAccount: did not return to session tab');
         }
         // ---------- Вкладка «Статистика» (через «Главную») ----------
-        await clickId('btnHome', 'goes to stats tab');
+        await clickId('tabMain', 'goes to stats tab'); // ПЧ: «Главная» убрана, домой — вкладка/логотип
         await sleep(800);
         const statsList = await listButtons('document');
         console.log('[TEST] allbuttons stats=', JSON.stringify(statsList));
@@ -12348,7 +12818,7 @@ app.whenReady().then(() => {
           if (!b.id) continue;
           if (b.id === 'tabSession' || b.id === 'tabMain' || b.id === 'tabVehicles') continue;
           if (SKIP[b.id]) { skipped.push(b.id + ': ' + SKIP[b.id]); if (!b.hasOnclick) dead.push(b.id + ': skipped but no onclick'); continue; }
-          if (b.id === 'btnChangeAccount' || b.id === 'btnHome' || b.id === 'btnWhatsNewMain' || b.id === 'btnSettings' || b.id === 'btnWhatsNewWelcome' || b.id === 'btnSettingsWelcome') continue; // уже проверены / модалки — отдельный шаг
+          if (b.id === 'btnChangeAccount' || b.id === 'tabMain' || b.id === 'btnWhatsNewMain' || b.id === 'btnSettings' || b.id === 'btnWhatsNewWelcome' || b.id === 'btnSettingsWelcome') continue; // уже проверены / модалки — отдельный шаг
           if (b.id === 'btnSearchNickMain' || b.id === 'btnSearchClanMain' || b.id === 'btnCmpSearch') { await clickId(b.id, 'empty input shows a message'); continue; }
           await clickId(b.id);
         }
@@ -12360,7 +12830,7 @@ app.whenReady().then(() => {
           if (!b.id) continue;
           if (b.id === 'tabSession' || b.id === 'tabMain' || b.id === 'tabVehicles') continue;
           if (SKIP[b.id]) { skipped.push(b.id + ': ' + SKIP[b.id]); continue; }
-          if (b.id === 'btnChangeAccount' || b.id === 'btnHome' || b.id === 'btnWhatsNewMain' || b.id === 'btnSettings') continue;
+          if (b.id === 'btnChangeAccount' || b.id === 'tabMain' || b.id === 'btnWhatsNewMain' || b.id === 'btnSettings') continue;
           await clickId(b.id);
         }
         // Заголовки сортировки «Техники» (<th>, не <button>): клик по каждому.
@@ -12409,7 +12879,7 @@ app.whenReady().then(() => {
           // модалку, поэтому её кликаем последней).
           for (const b of setList) {
             if (!b.id || b.settab) continue;
-            if (b.id === 'btnSetCloseX' || b.id === 'btnWhatsNew') continue;
+            if (b.id === 'btnSetCloseX') continue;
             if (SKIP[b.id]) { skipped.push(b.id + ': ' + SKIP[b.id]); continue; }
             if (b.id === 'btnLicDeactivate') { skipped.push(b.id + ': destructive license action'); continue; }
             await clickId(b.id);
@@ -12435,20 +12905,8 @@ app.whenReady().then(() => {
               if (cur !== v) suspects.push('opt ' + g.key + '=' + v + ': setting did not change (now ' + cur + ')');
             }
           }
-          // «Что нового» из настроек — закрывает настройки и открывает
-          // свою модалку; кликаем последней, затем закрываем её.
-          const wnInSettings = await js(`!!document.getElementById('btnWhatsNew')`);
-          if (wnInSettings) {
-            await clickId('btnWhatsNew', 'opens whatsnew from settings');
-            await sleep(700);
-            const wn2 = await js(`!!document.querySelector('.wn-overlay')`);
-            if (!wn2) suspects.push('btnWhatsNew (settings): whatsnew did not open');
-            else {
-              const closeId2 = await js(`(function(){for (var id of ['btnWnClose','btnWnClose2','btnWnClose2X']) { if (document.getElementById(id)) return id; } return null;})()`);
-              if (closeId2) await clickId(closeId2, 'closes whatsnew from settings');
-              await sleep(500);
-            }
-          }
+          // ПЧ: «Что нового» только в шапке; дубль в настройках убран.
+          const wnInSettings = await js(`!!document.getElementById('btnWhatsNew')`); if (wnInSettings) suspects.push('btnWhatsNew duplicate in settings (ПЧ)');
           // Закрытие модалки (если она ещё открыта — после «Что нового»
           // настройки уже закрыты, и этот шаг пропускается).
           const stillOpen = await js(`!!document.querySelector('#setModal .wn-modal')`);
@@ -12475,10 +12933,10 @@ app.whenReady().then(() => {
             if (b.id === 'wFull') continue; // выход из виджета — в самом конце
             if (b.id === 'wReset') {
               await wjs(`document.getElementById('wReset').click();`); await sleep(400);
-              const armed = await wjs(`(document.getElementById('wReset')||{}).textContent`);
-              clicked.push('widget:wReset [armed-once]');
+              const armed = await wjs(`(document.getElementById('pdConfirm')||{}).textContent || ''`);
+              clicked.push('widget:wReset [pd-confirm-dialog]');
               wSeen[b.id] = true;
-              if (!armed || armed.indexOf('Точно сбросить?') < 0) suspects.push('widget:wReset: first click did not arm confirmation');
+              if (armed.indexOf('Сбросить сессию?') < 0) suspects.push('widget:wReset: ПД dialog did not open'); await wjs(`document.getElementById('pdConfirmCancel').click();`); await sleep(300);
               continue;
             }
             const before = JSON.parse(await wjs(`JSON.stringify(window.__errs)`)).length;
@@ -12492,7 +12950,7 @@ app.whenReady().then(() => {
               await sleep(400);
               const inner = JSON.parse(await wjs(`JSON.stringify([...document.querySelectorAll('button')].map(function(x){ return x.id || null; }))`));
               for (const iid of inner) {
-                if (!iid || wSeen[iid] || iid === 'wFull') continue;
+                if (!iid || wSeen[iid] || iid === 'wFull' || iid === 'wSetResetWidget' || iid === 'wSetResetPos') continue; // ПД: сбросы — с подтверждением, отдельный шаг
                 const b2 = JSON.parse(await wjs(`JSON.stringify((function(){var e=document.getElementById('${iid}'); return e ? {disabled: !!e.disabled, hasOnclick: typeof e.onclick === 'function'} : null;})())`));
                 if (!b2 || b2.disabled) continue;
                 const bb = JSON.parse(await wjs(`JSON.stringify(window.__errs)`)).length;
@@ -13439,16 +13897,16 @@ app.whenReady().then(() => {
         // без дублей; галочка «Сессия по танкам» достижима скроллом.
         const d6open = await openSettings();
         const d6geo = await sv(`(function(){var p=document.getElementById('wSettings'); if(!p) return null; return {exists: true, winH: window.innerHeight, scrollH: document.documentElement.scrollHeight};})()`);
-        const d6op = await sv(`(function(){var labs=[...document.querySelectorAll('#wSettings .w-set-lab')].map(e=>e.textContent.trim()); return {nOp: document.querySelectorAll('#wSetOpacity').length, nSOp: document.querySelectorAll('#wSetStatsOpacity').length, opIdx: labs.findIndex(t=>t.indexOf('Прозрачность фона')===0), bgIdx: labs.findIndex(t=>t.indexOf('Фон виджета')===0)};})()`);
+        const d6op = await sv(`(function(){var labs=[...document.querySelectorAll('#wSettings .w-set-lab')].map(e=>e.textContent.trim()); return {nOp: document.querySelectorAll('#wSetOpacity').length, nSOp: document.querySelectorAll('#wSetStatsOpacity').length, opIdx: labs.findIndex(t=>t.indexOf('Непрозрачность фона плашки')===0), bgIdx: labs.findIndex(t=>t.indexOf('Фон плашки')===0)};})()`);
         const d6chk = await sv(`(function(){var c=document.getElementById('wSetShowTank'); var p=document.getElementById('wSettings'); if(!c||!p) return null; c.scrollIntoView({block:'nearest'}); var cr=c.getBoundingClientRect(); return {label: (c.closest('label') ? c.closest('label').textContent.trim() : ''), visible: cr.top >= 0 && cr.bottom <= window.innerHeight + 1, checked: c.checked};})()`);
         await sleep(300);
         const d6closed = await closeSettings();
         rec('D6-settings-panel', { open: d6open, geo: d6geo, op: d6op, checkbox: d6chk, closed: d6closed });
-        const btns = await wv(`({cycle: !!document.getElementById('wCycle'), gear: !!document.getElementById('wGear'), upd: !!document.getElementById('wUpd'), home: !!document.getElementById('wHome'), size: !!document.getElementById('wSizeCycle'), full: !!document.getElementById('wFull')})`);
+        const btns = await wv(`({cycle: !!document.getElementById('wCycle'), gear: !!document.getElementById('wGear'), upd: !!document.getElementById('wUpd'), home: !!document.getElementById('wHome'), /* ПВ: домик-дубль удалён, ожидается false */ size: !!document.getElementById('wSizeCycle'), full: !!document.getElementById('wFull')})`);
         await wv(`(function(){var b=document.getElementById('wUpd'); if(b) b.click(); return !!b;})()`); await sleep(1200);
         const errsAfterUpd = await wv(`window.__errs || []`);
-        await wv(`(function(){var b=document.getElementById('wHome'); if(b) b.click(); return !!b;})()`); await sleep(800);
-        const homeRes = { widgetMode, mainVisible: !!(mainWin && !mainWin.isDestroyed() && mainWin.isVisible()) };
+        await wv(`(function(){var b=document.getElementById('wFull'); if(b) b.click(); return !!b;})()`); await sleep(800); // ПВ: единственная кнопка полного окна
+        const homeRes = { widgetMode, mainVisible: !!(mainWin && !mainWin.isDestroyed() && mainWin.isVisible()), mainMinimized: !!(mainWin && !mainWin.isDestroyed() && mainWin.isMinimized()) };
         setWidgetMode(true); await sleep(1500);
         rec('D7-buttons', { btns, errsAfterUpd, home: homeRes });
         await wv(`window.blitz.setWidgetView('tanks')`); await sleep(600);
@@ -13558,14 +14016,14 @@ app.whenReady().then(() => {
         const w4off = await wv(`window.blitz.getState().then(s=>s.settings.widgetClickThrough)`);
         await closeSettings();
         rec('W4-clickthrough', { box: w4box, on: w4on, off: w4off });
-        // W5: средний урон нельзя отключить (чекбоксы disabled + saveSettings).
+        // W5 (ПВ п.8а): средний урон отключается (чекбоксы живые + saveSettings).
         await openSettings();
         const w5box = await sv(`(function(){var c=document.querySelector('#wPanelRoot [data-wstat="damage"]'); var r=document.querySelector('#wSetRows [data-rowon="damage"]'); return {stat: c ? {disabled: c.disabled, checked: c.checked} : null, row: r ? {disabled: r.disabled, checked: r.checked} : null};})()`);
         await wv(`window.blitz.saveSettings({widgetRows:[{id:'battles',on:true,sep:true},{id:'damage',on:false,sep:true},{id:'winrate',on:true,sep:false},{id:'survival',on:false,sep:false},{id:'streak',on:false,sep:false},{id:'sessionBattles',on:false,sep:false}]})`); await sleep(700);
         const w5rows = await wv(`window.blitz.getState().then(s=>s.settings.widgetRows)`);
         const w5strip = await wv(`(function(){var s=document.querySelector('.w-strip'); return s ? s.textContent : '';})()`);
         await closeSettings();
-        rec('W5-damage-forbid', { box: w5box, rows: w5rows, stripHasDamage: String(w5strip).indexOf('Ср. урон') >= 0 });
+        rec('W5-damage-toggle', { box: w5box, rows: w5rows, stripHasDamage: String(w5strip).indexOf('Ср. урон') >= 0 });
         // W6: окно настроек 560–640px + живое превью (те же цифры, что в виджете).
         await wv(`window.blitz.setWidgetView('main')`); await sleep(600);
         const w6open = await openSettings();
@@ -13583,7 +14041,7 @@ app.whenReady().then(() => {
         broadcast(); await sleep(600);
         await wv(`window.blitz.setWidgetView('tanks')`); await sleep(800);
         const w7clicked = await wv(`(function(){var r=document.querySelector('.w-tank-row'); if(!r) return 'no-row'; r.click(); return 'clicked';})()`); await sleep(1800);
-        const w7res = { clicked: w7clicked, widgetMode, mainVisible: !!(mainWin && !mainWin.isDestroyed() && mainWin.isVisible()), card: await mv(`!!document.querySelector('#tankCardRoot .wn-overlay')`) };
+        const w7res = { clicked: w7clicked, widgetMode, mainVisible: !!(mainWin && !mainWin.isDestroyed() && mainWin.isVisible()), mainMinimized: !!(mainWin && !mainWin.isDestroyed() && mainWin.isMinimized()), card: await mv(`!!document.querySelector('#tankCardRoot .wn-overlay')`) };
         rec('W7-tank-click', w7res);
         setWidgetMode(true); await sleep(1200);
         // W8: лучший танк сессии — звезда на ИС-7 (2800 > 1900).
@@ -14270,25 +14728,25 @@ app.whenReady().then(() => {
         rec('tilt-toggle', { off: tiltOff, back: tiltBack });
         // --- Авто-компакт: симуляция запуска/закрытия игры ---
         const waitFor = async (fn, ms) => { const t0 = Date.now(); while (Date.now() - t0 < ms) { if (fn()) return true; await sleep(400); } return fn(); };
-        rec('compact-before', { size: effectiveWidgetSizeName(), userSize: store.settings.widgetSize, bounds: widgetWin.getBounds() });
+        rec('compact-before', { size: effectiveWidgetSizeName(), userSize: derivedWidgetSizeName(), bounds: widgetWin.getBounds() });
         global.__blitzGameWatcherStub = () => ({ ok: true, names: ['wotblitz.exe', 'explorer.exe'] });
         const launched = await waitFor(() => effectiveWidgetSizeName() === 'compact', 9000);
         await sleep(900);
-        rec('compact-on-launch', { launched, size: effectiveWidgetSizeName(), userSize: store.settings.widgetSize, bounds: widgetWin.getBounds() });
+        rec('compact-on-launch', { launched, size: effectiveWidgetSizeName(), userSize: derivedWidgetSizeName(), bounds: widgetWin.getBounds() });
         rec('shot-compact', await shot('widget-compact.png'));
         // Ручной размер во время игры уважается.
         await mv(`window.blitz.saveSettings({widgetSize:'wide'})`); await sleep(800);
-        rec('compact-manual-override', { size: effectiveWidgetSizeName(), userSize: store.settings.widgetSize, override: widgetAutoCompact.override });
+        rec('compact-manual-override', { size: effectiveWidgetSizeName(), userSize: derivedWidgetSizeName(), override: widgetAutoCompact.override });
         global.__blitzGameWatcherStub = () => ({ ok: true, names: ['explorer.exe'] });
         const exited = await waitFor(() => !widgetAutoCompact.gameRunning, 9000);
         await sleep(600);
-        rec('compact-after-exit-manual', { exited, size: effectiveWidgetSizeName(), userSize: store.settings.widgetSize });
+        rec('compact-after-exit-manual', { exited, size: effectiveWidgetSizeName(), userSize: derivedWidgetSizeName() });
         // Следующий запуск — снова компакт, выход — возврат к wide.
         global.__blitzGameWatcherStub = () => ({ ok: true, names: ['wotblitz.exe'] });
         const relaunched = await waitFor(() => effectiveWidgetSizeName() === 'compact', 9000);
         global.__blitzGameWatcherStub = () => ({ ok: true, names: ['explorer.exe'] });
         const exited2 = await waitFor(() => effectiveWidgetSizeName() === 'wide', 9000);
-        rec('compact-relaunch-cycle', { relaunched, exited2, size: effectiveWidgetSizeName(), userSize: store.settings.widgetSize });
+        rec('compact-relaunch-cycle', { relaunched, exited2, size: effectiveWidgetSizeName(), userSize: derivedWidgetSizeName() });
         delete global.__blitzGameWatcherStub;
         const v = {
           defaults: res.defaults.aiAdvice === true && res.defaults.tiltWarning === true && res.defaults.autoCompact === true && res.defaults.size === 'medium',
@@ -14361,8 +14819,8 @@ app.whenReady().then(() => {
         broadcast(); await sleep(1200);
         rec('goal-spark', await wv(`({goal: (document.querySelector('.w-goal')||{}).textContent || null, goalTitle: (document.querySelector('.w-goal')||{}).title || null, spark: !!document.querySelector('.w-spark-svg'), sparkTitle: (document.querySelector('.w-spark')||{}).title || null, stripH: Math.round(document.querySelector('.w-strip').getBoundingClientRect().height)})`));
         rec('shot-goal-spark', await shot('widget-goal-spark.png'));
-        // --- п.15 приглушение ---
-        await mv(`window.blitz.saveSettings({widgetHoverDim:true, widgetHoverDimLevel:0.6})`); await sleep(800);
+        // --- ПЧ: приглушение убрано — даже со старым значением плашка полная ---
+        await mv(`window.blitz.saveSettings({widgetHoverDim:true, widgetHoverDimLevel:0.45})`); await sleep(800);
         const dimRest = await wv(`document.getElementById('app').style.opacity`);
         rec('dim-computed', await wv(`({style: document.getElementById('app').style.opacity, computed: getComputedStyle(document.getElementById('app')).opacity, dim: document.getElementById('app').dataset.wDim})`)); await sleep(400);
         rec('shot-dim', await shot('widget-dim.png'));
@@ -14370,9 +14828,7 @@ app.whenReady().then(() => {
         const dimHover = await wv(`document.getElementById('app').style.opacity`);
         rec('shot-bright', await shot('widget-bright.png'));
         await wv(`document.documentElement.dispatchEvent(new MouseEvent('mouseleave')); 'ok'`); await sleep(200);
-        await mv(`window.blitz.saveSettings({widgetClickThrough:true})`); await sleep(800);
         const dimThrough = await wv(`document.getElementById('app').style.opacity`);
-        await mv(`window.blitz.saveSettings({widgetClickThrough:false, widgetHoverDim:false})`); await sleep(800);
         rec('hover-dim', { rest: dimRest, hover: dimHover, clickThrough: dimThrough });
         // --- п.20 клик по цифре против drag ---
         const clickItem = async (key, dx) => wv(`(function(){var el=document.querySelector('.w-item[data-wkey="${key}"]'); if(!el) return 'no-el'; var r=el.getBoundingClientRect(); var x=r.left+r.width/2, y=r.top+r.height/2; el.dispatchEvent(new MouseEvent('mousedown',{bubbles:true,clientX:x,clientY:y})); el.dispatchEvent(new MouseEvent('mouseup',{bubbles:true,clientX:x+${dx},clientY:y})); el.dispatchEvent(new MouseEvent('click',{bubbles:true,clientX:x+${dx},clientY:y})); return el.dataset.goto || 'no-goto';})()`);
@@ -14419,7 +14875,7 @@ app.whenReady().then(() => {
         rec('views-hotkey', { seq: seq, conflict: conflict, restored: viewHotkeyStatus });
         // --- панель настроек: новые контролы на месте ---
         createWidgetSettingsWindow(); await sleep(1800);
-        rec('panel', await (async () => { try { return await widgetSettingsWin.webContents.executeJavaScript(`({hoverDim: !!document.getElementById('wSetHoverDim'), snap: !!document.getElementById('wSetSnap'), goal: !!document.getElementById('wSetGoal'), spark: !!document.getElementById('wSetSpark'), views: document.querySelectorAll('[data-wview-en]').length})`); } catch (e) { return 'ERR:' + e.message; } })());
+        rec('panel', await (async () => { try { return await widgetSettingsWin.webContents.executeJavaScript(`({hoverDim: !!document.getElementById('wSetHoverDim'), hoverDimLevel: !!document.getElementById('wSetHoverDimLevel'), snap: !!document.getElementById('wSetSnap'), goal: !!document.getElementById('wSetGoal'), spark: !!document.getElementById('wSetSpark'), views: document.querySelectorAll('[data-wview-en]').length})`); } catch (e) { return 'ERR:' + e.message; } })());
         try { const img = await widgetSettingsWin.webContents.capturePage(); fs.writeFileSync(path.join(outDir, 'widget-panel.png'), img.toPNG()); rec('shot-panel', true); } catch (e) { rec('shot-panel', false); }
         try { widgetSettingsWin.close(); } catch (e) {}
         await sleep(600);
@@ -14435,7 +14891,7 @@ app.whenReady().then(() => {
           defaults: res.defaults.hoverDim === false && res.defaults.snapEdges === true && res.defaults.viewHotkey === 'CommandOrControl+Alt+V' && res.defaults.goalShow === true && res.defaults.sparkline === true && res.defaults.viewsEnabled && res.defaults.viewsEnabled.session === true,
           freshEmpty: res['fresh-empty'].goal === false && res['fresh-empty'].spark === false && res['fresh-empty'].menu === false,
           goalSpark: !!res['goal-spark'].goal && res['goal-spark'].goal.indexOf('7/10') >= 0 && res['goal-spark'].spark === true,
-          hoverDim: res['hover-dim'].rest === '0.6' && res['hover-dim'].hover === '1' && res['hover-dim'].clickThrough === '1',
+          hoverDim: res['hover-dim'].rest === '1' && res['hover-dim'].hover === '1' && res['hover-dim'].clickThrough === '1', // ПЧ: приглушения нет
           clickGoto: res['click-views'].afterWinrate === 'session' && res['click-views'].afterDrag === 'session' && res['click-views'].afterDamage === 'tanks',
           menu: res.menu.open === true && res.menu.views === 7,
           menuResetGuard: res['menu-reset-armed'].battles === 12 && res['menu-reset-cancel'].battles === 12 && res['menu-reset-done'].battles === 0,
@@ -14445,7 +14901,7 @@ app.whenReady().then(() => {
           cycleEnabledOnly: JSON.stringify(res['views-hotkey'].seq) === JSON.stringify(['career', 'post', 'main']),
           hotkeyConflict: res['views-hotkey'].conflict.view && res['views-hotkey'].conflict.view.reason === 'conflict-internal' && res['views-hotkey'].conflict.toggle && res['views-hotkey'].conflict.toggle.ok === true,
           snap: res.snap.snapped[0] === 12 && res.snap.unsnapped[0] === 20,
-          panel: res.panel && res.panel.hoverDim && res.panel.snap && res.panel.goal && res.panel.spark && res.panel.views === 7,
+          panel: res.panel && !res.panel.hoverDim && !res.panel.hoverDimLevel && res.panel.snap && res.panel.goal && res.panel.spark && res.panel.views === 7,
           shots: res['shot-goal-spark'] === true && res['shot-dim'] === true && res['shot-bright'] === true && res['shot-menu'] === true,
         };
         const fails = Object.entries(v).filter(([, ok]) => ok !== true).map(([k]) => k);
@@ -14579,7 +15035,7 @@ app.whenReady().then(() => {
         rec('shot-panel', await shot('widget-panel-decor.png', widgetSettingsWin));
         await sv(`(function(){var el=document.getElementById('wSetPresets'); if(el) el.scrollIntoView(); return 1;})()`); await sleep(500);
         rec('shot-panel-presets', await shot('widget-panel-presets.png', widgetSettingsWin));
-        await sv(`document.querySelector('[data-preset="session"]').click(); 'ok'`); await sleep(1100);
+        await sv(`document.querySelector('[data-preset="session"]').click(); 'ok'`); await sleep(500); await sv(`(function(){var b=document.getElementById('pdConfirmOk'); if(b) b.click(); return 1;})()`); await sleep(1100); // ПД: подтверждение набора
         rec('panel-preset-click', { view: store.widgetView, active: getState().settings.widgetLayoutUi.activePreset, msg: await sv(`(document.getElementById('wLayoutMsg')||{}).textContent || null`) });
         await sv(`(function(){var i=document.getElementById('wProfileNewName'); i.value='Сессия UI'; i.dispatchEvent(new Event('input',{bubbles:true})); document.getElementById('wProfileSave').click(); return 1;})()`);
         await sleep(1100);
@@ -14589,8 +15045,8 @@ app.whenReady().then(() => {
         // удаление профиля через UI: два шага
         const uiProf = store.settings.widgetProfiles.find((p) => p.name === 'Сессия UI');
         await sv(`document.querySelector('[data-profile-delete="${uiProf ? uiProf.id : ''}"]').click(); 'ok'`); await sleep(700);
-        rec('panel-delete-armed', { stillThere: store.settings.widgetProfiles.some((p) => p.name === 'Сессия UI'), armedText: await sv(`(document.querySelector('.w-profile-ic.armed')||{}).textContent || null`) });
-        await sv(`document.querySelector('[data-profile-delete="${uiProf ? uiProf.id : ''}"]').click(); 'ok'`); await sleep(900);
+        rec('panel-delete-armed', { stillThere: store.settings.widgetProfiles.some((p) => p.name === 'Сессия UI'), armedText: await sv(`(document.getElementById('pdConfirm')||{}).textContent || null`) }); await sv(`document.getElementById('pdConfirmCancel').click(); 'ok'`); await sleep(500); rec('panel-delete-cancelled', { stillThere: store.settings.widgetProfiles.some((p) => p.name === 'Сессия UI') }); // ПД: отмена сохраняет
+        await sv(`document.querySelector('[data-profile-delete="${uiProf ? uiProf.id : ''}"]').click(); 'ok'`); await sleep(500); await sv(`document.getElementById('pdConfirmOk').click(); 'ok'`); await sleep(900);
         rec('panel-delete-done', { gone: !store.settings.widgetProfiles.some((p) => p.name === 'Сессия UI') });
         // экспорт/импорт через UI: битая строка — честная ошибка в панели
         await sv(`(function(){var t=document.getElementById('wLayoutText'); t.value='мусор'; t.dispatchEvent(new Event('input',{bubbles:true})); document.getElementById('wLayoutImport').click(); return 1;})()`);
@@ -14774,7 +15230,7 @@ function isPlainObj(v) { return !!v && typeof v === 'object' && !Array.isArray(v
 ipcMain.handle('get-state', () => getState());
 // 2.2.6: самодиагностика — состояние для экрана «Диагностика» и ручной прогон.
 ipcMain.handle('get-diagnostics', () => diagStateForUi());
-ipcMain.handle('run-diagnostics', async () => { const r = await runDiagnosticsNow('manual'); return r || diagStateForUi(); });
+ipcMain.handle('run-diagnostics', async () => { validateLicenseOnline('diagnostics').catch(() => {}); const r = await runDiagnosticsNow('manual'); return r || diagStateForUi(); }); // ПР п.18
 ipcMain.handle('explain-diagnostics', async () => explainDiagnostics());
 // Пакет 6в: ручная проверка целостности (полная, с прогрессом через
 // broadcast состояния), целевой ремонт и применение при перезапуске.
@@ -14822,6 +15278,8 @@ function tankCamo() {
   _tankCamoCache = map;
   return map;
 }
+ipcMain.handle('get-tournaments', async () => { const k = requireApiKey(); if (!k.ok || !store.account) return { ok: false, message: 'Сначала выберите аккаунт и введите ключ.' }; try { const body = await fetchJson(wgBase(store.account.region) + '/wotb/tournaments/teams/?application_id=' + encodeURIComponent(k.key) + '&account_id=' + store.account.account_id, 12000); const d = JSON.parse(body); if (d.status !== 'ok') return { ok: false, message: wgApiErrorMessage(d, 'турниры') }; store.tournaments = Object.assign(WgAccuracy.parseTournamentTeams(d, store.account.account_id), { updatedAt: new Date().toISOString() }); saveStore(); broadcast(); return { ok: true, tournaments: store.tournaments }; } catch (e) { return { ok: false, message: 'Не удалось загрузить турниры: ' + (e.message || 'ошибка сети') }; } }); // П5 п.102
+ipcMain.handle('get-vehicle-profile', async (e, tankId) => { const k = requireApiKey(); if (!k.ok || !store.account) return { ok: false, message: 'Сначала выберите аккаунт и введите ключ.' }; try { const body = await fetchJson(wgBase(store.account.region) + '/wotb/encyclopedia/vehicleprofile/?application_id=' + encodeURIComponent(k.key) + '&tank_id=' + Number(tankId) + '&fields=' + WgAccuracy.vehicleProfileFields(), 12000); const d = JSON.parse(body); if (d.status !== 'ok') return { ok: false, message: wgApiErrorMessage(d, 'профиль танка') }; return { ok: true, profile: WgAccuracy.parseVehicleProfile(d, Number(tankId)) }; } catch (err) { return { ok: false, message: 'Не удалось загрузить профиль танка: ' + (err.message || 'ошибка сети') }; } }); // П5 п.101
 ipcMain.handle('compare-tanks', async (e, aId, bId) => {
   try {
     // 2.2.7: броня и УВН — из энциклопедии (fetchTankProfile); без ключа
@@ -14831,7 +15289,21 @@ ipcMain.handle('compare-tanks', async (e, aId, bId) => {
       fetchTankProfile(aId).catch(() => null),
       fetchTankProfile(bId).catch(() => null),
     ]);
-    return TankCompare.compareTanks(Number(aId), Number(bId), { specs: TankSpecs, averages: BlitzkitAverages, statsA: perTankStats(aId), statsB: perTankStats(bId), names: tankNameMap(), classes: tankClasses(), camo: tankCamo(), profiles: { a: profA, b: profB } });
+    const cmp = TankCompare.compareTanks(Number(aId), Number(bId), { specs: TankSpecs, averages: BlitzkitAverages, statsA: perTankStats(aId), statsB: perTankStats(bId), names: tankNameMap(), classes: tankClasses(), camo: tankCamo(), profiles: { a: profA, b: profB } });
+    // 2.2.8 (п.47/48/49): полосы ТТХ, пробитие/пикабу, среднее по уровню.
+    try {
+      const armorFront = (prof) => (prof && prof.armorHull && prof.armorHull.front != null ? prof.armorHull.front : null);
+      cmp.a3 = {
+        bandsA: SectionA3.distributionBands(TankSpecs, Number(aId)),
+        bandsB: SectionA3.distributionBands(TankSpecs, Number(bId)),
+        tierA: SectionA3.tierAverage(TankSpecs, BlitzkitAverages, Number(aId)),
+        tierB: SectionA3.tierAverage(TankSpecs, BlitzkitAverages, Number(bId)),
+        gunA: SectionA3.gunVsArmor(TankSpecs, Number(aId), armorFront(profB)),
+        gunB: SectionA3.gunVsArmor(TankSpecs, Number(bId), armorFront(profA)),
+      };
+    } catch (e) { cmp.a3 = null; }
+    trackAnalytics('tank_opened', { tier: cmp.a3 && cmp.a3.tierA ? cmp.a3.tierA.tier : 0 });
+    return cmp;
   }
   catch (e) { return { tankA: { id: aId, name: 'Танк ' + aId, hasSpecs: false }, tankB: { id: bId, name: 'Танк ' + bId, hasSpecs: false }, rows: [], attribution: safeTankCompareAttribution(), error: String(e && e.message || e) }; }
 });
@@ -14840,36 +15312,18 @@ ipcMain.handle('compare-tanks', async (e, aId, bId) => {
 // Сыгранные — первыми (с числом боёв), остальные — по уровню вниз,
 // потом по имени.
 function getTankDirectory() {
-  try {
-    const played = {};
-    (store.topTanks || []).forEach((t) => { if (t && t.tankId != null) played[String(t.tankId)] = t.battles || 0; });
-    const rows = [];
-    const seen = new Set();
-    const pushRow = (id, name, tier, nation, type) => {
-      const k = String(id);
-      if (seen.has(k) || !name) return;
-      seen.add(k);
-      rows.push({ tankId: Number(id), name: name, tier: tier != null ? Number(tier) : null, nation: nation || '', type: type || '', battles: played[k] != null ? played[k] : null });
-    };
-    try {
-      Object.keys(FALLBACK_TANK_META || {}).forEach((id) => {
-        const m = FALLBACK_TANK_META[id];
-        if (m) pushRow(id, m.name, m.tier, m.nation, m.type);
-      });
-    } catch (e) {}
-    try {
-      if (TankSpecs && TankSpecs.tanks) {
-        Object.keys(TankSpecs.tanks).forEach((id) => {
-          const r = TankSpecs.tanks[id];
-          if (Array.isArray(r)) pushRow(id, (FALLBACK_TANK_META && FALLBACK_TANK_META[id] && FALLBACK_TANK_META[id].name) || null, r[10], null, null);
-        });
-      }
-    } catch (e) {}
-    rows.sort((a, b) => ((b.battles != null) - (a.battles != null)) || ((b.battles || 0) - (a.battles || 0)) || ((b.tier || 0) - (a.tier || 0)) || String(a.name).localeCompare(String(b.name), 'ru'));
-    return rows;
-  } catch (e) { return []; }
+  // ПЭ: единый справочник Pe228 — каталог + таблица ТТХ + сыгранные
+  // танки аккаунта вне каталога (новые танки не теряются).
+  try { return Pe228.directoryRows(FALLBACK_TANK_META, TankSpecs, store.topTanks || []); }
+  catch (e) { console.log('[tank-directory] ' + (e && e.message)); return []; }
 }
 ipcMain.handle('get-tank-directory', () => getTankDirectory());
+// 2.2.8 (п.44): события из рендерера — только белый список, свойства
+// чистятся в section-a3 (ники/ключи не пройдут).
+ipcMain.handle('analytics-event', (e, event, props) => {
+  if (['tab_viewed', 'page_viewed', 'download_clicked'].includes(event)) trackAnalytics(event, props || {});
+  return true;
+});
 ipcMain.handle('hotkey-status', () => hotkeyStatus);
 ipcMain.handle('view-hotkey-status', () => viewHotkeyStatus); // пакет 4б (п.17)
 // Пакет 4б (п.21): копировать статистику текстом из меню виджета.
@@ -14952,10 +15406,10 @@ ipcMain.handle('set-custom-period', (e, from, to) => {
 ipcMain.handle('set-recent-n', (e, n) => { store.recentN = RECENT_OPTIONS.includes(Number(n)) ? Number(n) : 100; saveStore(); broadcast(); return true; });
 ipcMain.handle('get-tank-profile', async (e, tankId) => fetchTankProfile(tankId));
 ipcMain.handle('check-encyclopedia', async () => fetchEncyclopediaInfo());
-ipcMain.handle('set-widget-view', (e, v) => { if (!WidgetExtras.WIDGET_VIEWS.some(([id]) => id === v)) return false; store.widgetView = v; saveStore(); broadcast(); return true; }); // пакет 4б: только известные виды
+ipcMain.handle('set-widget-view', (e, v, auto) => { if (!WidgetExtras.WIDGET_VIEWS.some(([id]) => id === v)) return false; if (auto === true) return setWidgetAutoView(v); clearWidgetAutoView(); store.widgetView = v; saveStore(); broadcast(); return true; }); // ПН-3: ручной вид в store и отменяет автовид; автовид — только память на 45 с
 ipcMain.handle('widget-layout', (e, payload) => widgetLayoutAction(payload)); // пакет 5 (п.11): пресеты/профили/экспорт-импорт раскладки
 // 2.2.1: «Вернуть на место» — виджет обратно в правый верхний угол.
-ipcMain.handle('reset-widget-position', () => { const p = defaultWidgetPos(); store.widgetPos = p; widgetDisplacedFromDisplay = ''; try { rememberWidgetPosForDisplay(screen.getPrimaryDisplay().id, p); } catch (e) { /* ignore */ } saveStore(); if (widgetWin && !widgetWin.isDestroyed()) { try { widgetWin.setPosition(p.x, p.y); } catch (e) { /* ignore */ } } broadcast(); return { ok: true, x: p.x, y: p.y }; });
+ipcMain.handle('reset-widget-position', () => { const p = defaultWidgetPos(); store.widgetPos = p; widgetDisplacedFromDisplay = ''; try { rememberWidgetPosForDisplay(screen.getPrimaryDisplay().id, p); } catch (e) { /* ignore */ } saveStore(); if (widgetWin && !widgetWin.isDestroyed()) { try { widgetWin.setPosition(p.x, p.y); } catch (e) { /* ignore */ } } broadcast(); return { ok: true, x: p.x, y: p.y }; }); ipcMain.handle('reset-widget-settings', () => { const r = Pd228.resetWidgetSettings(store); store = r.store; normalizeWidgetSettings(); clearWidgetAutoView(); const p = defaultWidgetPos(); store.widgetPos = p; widgetDisplacedFromDisplay = ''; try { rememberWidgetPosForDisplay(screen.getPrimaryDisplay().id, p); } catch (e) { console.log('[pd228] reset pos: ' + (e && e.message)); } if (widgetWin && !widgetWin.isDestroyed()) { try { widgetWin.setPosition(p.x, p.y); } catch (e) { console.log('[pd228] reset move: ' + (e && e.message)); } } applyWidgetSettings(); applyWidgetHotkey(); saveStore(); broadcast(); return { ok: true, resetKeys: r.resetKeys }; }); // ПД: только виджет к дефолтам свежего store; аккаунт/сессия/лицензия/ключ не тронуты
 // widget-v2 IPC: drag-grip (p.16), view cycle + next display (p.12/15),
 // edge-dock (p.19), explicit display choice (p.15), grid snap (p.15).
 ipcMain.handle('widget-drag-start', () => { try { if (widgetWin && !widgetWin.isDestroyed()) widgetWin.setIgnoreMouseEvents(false); } catch (e) { /* click-through not enabled */ } return true; });
@@ -14995,9 +15449,9 @@ ipcMain.handle('snap-widget-to-grid', (e, cell) => {
   } catch (err) { return { ok: false }; }
 });
 ipcMain.handle('set-muted', (e, v) => { store.muted = !!v; saveStore(); broadcast(); return true; });
-ipcMain.handle('set-widget-mode', (e, on) => { setWidgetMode(on); return true; });
+ipcMain.handle('set-widget-mode', (e, on) => { setWidgetMode(on); trackAnalytics('widget_toggled', { on: !!on }); return true; });
 // 2.2.7 (п.4): отдельное окно настроек виджета.
-ipcMain.handle('open-widget-settings', () => { try { createWidgetSettingsWindow(); } catch (e) {} return true; });
+ipcMain.handle('open-widget-settings', () => { try { createWidgetSettingsWindow(); } catch (e) { logAppError('ERROR', 'open-widget-settings: ' + ((e && e.message) || e)); } return true; }); ipcMain.handle('widget-click-diag', (e, ev) => { try { WidgetReliability.noteClickEvent(diagRuntime.widgetClicks, ev && typeof ev === 'object' ? { kind: ev.kind, buttonId: ev.buttonId, reason: ev.reason, at: ev.at } : null); logAppError('ERROR', '[widget] клик кнопки ' + diagRuntime.widgetClicks.lastButton + ': ' + (ev && ev.kind) + ' (' + diagRuntime.widgetClicks.lastReason + '), спасено ' + diagRuntime.widgetClicks.recovered + ', потеряно ' + diagRuntime.widgetClicks.lost); } catch (err) { logAppError('ERROR', 'widget-click-diag: ' + ((err && err.message) || err)); } return true; }); // ПН: неотзывчивость кнопок — в диагностику и лог, не молча
 ipcMain.handle('close-widget-settings', () => { try { if (widgetSettingsWin && !widgetSettingsWin.isDestroyed()) widgetSettingsWin.close(); } catch (e) {} return true; });
 // 2.2.7 (п.9): клик по танку в виджете — открыть карточку танка в полном окне.
 ipcMain.handle('open-tank-card', (e, tankId) => { try { if (widgetMode) setWidgetMode(false); if (mainWin && !mainWin.isDestroyed()) { mainWin.webContents.send('open-tank-card', tankId); mainWin.show(); try { mainWin.focus(); } catch (e2) {} } } catch (e) {} return true; });
@@ -15038,7 +15492,8 @@ ipcMain.handle('import-license', async () => {
   const r = await dialog.showOpenDialog({ properties: ['openFile'], filters: [{ name: 'Blitz Stats license', extensions: ['blitz-license'] }] });
   if (r.canceled || !r.filePaths || !r.filePaths[0]) return { ok: false, reason: 'cancelled' };
   try {
-    const out = serverLicense.importLicenseFile(serverLicenseDeps(), r.filePaths[0]);
+    const fp = await getServerFingerprint();
+    const out = serverLicense.importLicenseFile({ ...serverLicenseDeps(), fingerprint: fp }, r.filePaths[0]);
     if (out.ok) {
       store.license = { key: '', status: 'active', serverVerified: true, serverImported: true, activatedAt: new Date().toISOString(), onlineChecked: true, revokedCheck: 'ok', expiresAt: (out.keyExpiresAt !== undefined && out.keyExpiresAt !== null) ? out.keyExpiresAt : null };
       store.activationMsg = { text: 'Лицензия восстановлена из резервной копии.', kind: 'ok', at: new Date().toISOString() };
@@ -15092,8 +15547,30 @@ ipcMain.handle('record-battle', (e, b) => {
 const OFFLINE_THEME_VALUES = ['emblem', 'dawn_battle', 'winter_battle', 'desert_battle', 'night_city_ruins', 'hangar', 'forest_fog', 'night_explosions', 'coast_battle', 'thunderstorm', 'mountain_sunset', 'city_day', 'autumn_forest', 'swamp_fog', 'steppe', 'industrial', 'river_bridge', 'snow_mountains', 'airfield', 'castle_ruins', 'aurora'];
 ipcMain.handle('save-settings', async (e, s) => {
   if (!isPlainObj(s)) return { hasApiKey: !!store.settings.apiKey };
+  // 2.2.8 (П0): отказ хоткея возвращается явно (hotkeyRejected), а не
+  // молча с галочкой старой комбинации; Discord перезапускается только
+  // при смене его настроек, а не на каждое сохранение.
+  let hotkeyRejected = null;
+  let viewHotkeyRejected = null;
+  let apiKeyLayout = null; // 2.2.8 (П4б): подсказка про русскую раскладку в UI
+  // Находка #115: тоггл аппаратного ускорения — маркер + перезапуск
+  // (disableHardwareAcceleration работает только до ready).
+  if (typeof s.gpuSafeMode === 'boolean' && s.gpuSafeMode !== !!store.settings.gpuSafeMode) {
+    store.settings.gpuSafeMode = s.gpuSafeMode;
+    setGpuSafeMode(s.gpuSafeMode);
+    saveStore(); broadcast();
+    dialog.showMessageBox({ type: 'info', title: 'Blitz Stats', message: s.gpuSafeMode ? 'Аппаратное ускорение будет отключено после перезапуска.' : 'Аппаратное ускорение будет включено после перезапуска.', buttons: ['Перезапустить сейчас', 'Позже'], defaultId: 0 }).then((r) => {
+      if (r.response === 0) { try { app.relaunch(); } catch (e) {} app.quit(); }
+    }).catch(() => {});
+    return { hasApiKey: !!store.settings.apiKey, gpuSafeMode: s.gpuSafeMode };
+  }
+  const prevDiscordEnabled = !!store.settings.discordEnabled;
+  const prevDiscordClientId = store.settings.discordClientId || '';
   if (s && typeof s.apiKey === 'string') {
-    const nk = s.apiKey.trim();
+    const fixedApiKey = KeyLayout.fixApiKey(s.apiKey);
+    if (fixedApiKey.rejected) apiKeyLayout = { ok: false, message: fixedApiKey.message };
+    else if (fixedApiKey.layoutFixed) apiKeyLayout = { ok: true, message: fixedApiKey.message };
+    const nk = fixedApiKey.rejected ? store.settings.apiKey : fixedApiKey.value;
     if (nk !== store.settings.apiKey) {
       // 2.1.9: changing the Wargaming key must never keep showing the
       // previous (someone else's / stale) account — drop the selected
@@ -15115,7 +15592,7 @@ ipcMain.handle('save-settings', async (e, s) => {
   // Пакет 6б (находка 03:26): nickname/region валидируются, как
   // остальные поля. Мусор (тип, длина, регион вне eu/na/asia) честно
   // игнорируется — прежнее валидное значение сохраняется.
-  if (s && s.nickname !== undefined) { const nick = SettingsValidate.validateNickname(s.nickname); if (nick) store.settings.nickname = nick; }
+  if (s && s.nickname !== undefined) { const nick = SettingsValidate.validateNickname(typeof s.nickname === 'string' ? KeyLayout.fixNickname(s.nickname).value : s.nickname); if (nick) store.settings.nickname = nick; }
   if (s && s.region !== undefined) { const region = SettingsValidate.validateRegion(s.region); if (region) store.settings.region = region; }
   // 2.2.7: офлайн-фоны — значения тем из OFFLINE_BGS
   // в renderer (assets/offline/backgrounds/*_4k.jpg).
@@ -15124,8 +15601,9 @@ ipcMain.handle('save-settings', async (e, s) => {
   if (s && typeof s.aiKey === 'string' && s.aiKey.length <= 4096) { const nak = s.aiKey.trim(); if (!nak) store.settings.aiKeyEnc = ''; store.settings.aiKey = nak; } // пакет 6б: лимит длины ключа
   // 2.2.5 (P1, п.68/178): Gemini-ключ, Ollama, бета-канал.
   if (s && typeof s.geminiKey === 'string' && s.geminiKey.length <= 4096) { store.settings.geminiKey = s.geminiKey.trim(); } // пакет 6б: лимит длины ключа
-  if (s && typeof s.ollama === 'boolean') store.settings.ollama = s.ollama;
-  if (s && typeof s.betaChannel === 'boolean') { store.settings.betaChannel = s.betaChannel; try { autoUpdater.channel = betaChannelName(s.betaChannel); } catch (e) {} }
+  if (s && typeof s.ollama === 'boolean') store.settings.ollama = s.ollama; try { a12svc().applySettings(s); } catch (e) { console.log('[a12] settings: ' + (e && e.message)); }
+  if (s && typeof s.betaChannel === 'boolean') { store.settings.betaChannel = s.betaChannel; store.settings.betaChannelChoice = s.betaChannel ? 'beta' : 'stable'; try { autoUpdater.channel = betaChannelName(SectionA4.effectiveBetaChannel(store.settings, APP_VERSION)); } catch (e) {} }
+  if (s && typeof s.tourDone === 'boolean') store.settings.tourDone = s.tourDone; try { a13svc().applySettings(s); } catch (e) { console.log('[a13] settings: ' + (e && e.message)); } // п.63 + П8
   if (s && typeof s.aiEnabled === 'boolean') store.settings.aiEnabled = s.aiEnabled;
   if (s && typeof s.notifyAfterBattle === 'boolean') store.settings.notifyAfterBattle = s.notifyAfterBattle; // 2.2.3: уведомления после боя
   // Пакет 4 (п.9): шаблон/позиция/длительность попапа; battlePopups и
@@ -15135,15 +15613,18 @@ ipcMain.handle('save-settings', async (e, s) => {
   if (s && typeof s.popupTemplate === 'string' && PopupCard.POPUP_TEMPLATES.includes(s.popupTemplate)) { store.settings.popupTemplate = s.popupTemplate; store.settings.battlePopups = s.popupTemplate !== 'off'; }
   if (s && typeof s.battlePopups === 'boolean') { store.settings.battlePopups = s.battlePopups; if (!s.battlePopups) store.settings.popupTemplate = 'off'; else if (!store.settings.popupTemplate || store.settings.popupTemplate === 'off') store.settings.popupTemplate = 'always'; }
   if (s && typeof s.popupPosition === 'string' && PopupCard.POPUP_POSITIONS.includes(s.popupPosition)) store.settings.popupPosition = s.popupPosition;
-  if (s && typeof s.popupDurationSec === 'number' && Number.isFinite(s.popupDurationSec)) store.settings.popupDurationSec = Math.min(PopupCard.POPUP_DURATION_MAX, Math.max(PopupCard.POPUP_DURATION_MIN, Math.round(s.popupDurationSec)));
+  if (s && typeof s.popupDurationSec === 'number' && Number.isFinite(s.popupDurationSec)) store.settings.popupDurationSec = PopupCard.normalizePopupSettings({ popupDurationSec: s.popupDurationSec }).durationSec; // 2.2.8: 0 = не закрывать сам
+  if (s && typeof s.popupModel === 'boolean') store.settings.popupModel = s.popupModel;
+  if (s && typeof s.popupAdvice === 'boolean') store.settings.popupAdvice = s.popupAdvice;
   // 2.2.6: Discord, горячие клавиши, автодетект, озвучка.
   if (s && typeof s.discordEnabled === 'boolean') store.settings.discordEnabled = s.discordEnabled;
   if (s && typeof s.discordClientId === 'string') store.settings.discordClientId = s.discordClientId.trim().slice(0, 64);
-  if (s && typeof s.widgetHotkey === 'string' && Hotkeys.isValidAccelerator(s.widgetHotkey)) store.settings.widgetHotkey = Hotkeys.normalizeAccelerator(s.widgetHotkey);
+  if (s && typeof s.language === 'string' && SectionA.LANGS.includes(s.language)) store.settings.language = s.language; // 2.2.8 (П1, №17): RU по умолчанию
+  if (s && typeof s.widgetHotkey === 'string') { const v = Hotkeys.validateAccelerator(s.widgetHotkey); if (v.ok) store.settings.widgetHotkey = v.accelerator; else hotkeyRejected = { field: 'widgetHotkey', reason: v.reason, message: v.message, accelerator: v.accelerator }; }
   // Пакет 4б (п.17): клавиша смены вида; '' — выключена. Совпадение с
   // клавишей виджета не запрещаем молча: регистрация честно вернёт
   // conflict-internal и настройки покажут причину.
-  if (s && typeof s.widgetViewHotkey === 'string' && (s.widgetViewHotkey === '' || Hotkeys.isValidAccelerator(s.widgetViewHotkey))) store.settings.widgetViewHotkey = s.widgetViewHotkey === '' ? '' : Hotkeys.normalizeAccelerator(s.widgetViewHotkey);
+  if (s && typeof s.widgetViewHotkey === 'string') { if (s.widgetViewHotkey === '') store.settings.widgetViewHotkey = ''; else { const v = Hotkeys.validateAccelerator(s.widgetViewHotkey); if (v.ok) store.settings.widgetViewHotkey = v.accelerator; else viewHotkeyRejected = { field: 'widgetViewHotkey', reason: v.reason, message: v.message, accelerator: v.accelerator }; } }
   if (s && typeof s.autoDetectGame === 'boolean') { store.settings.autoDetectGame = s.autoDetectGame; if (!s.autoDetectGame && widgetAutoCompact.gameRunning) { WidgetAdvice.autoCompactOnExit(widgetAutoCompact); applyWidgetSettings(); } } // пакет 3: детект выключили во время игры — авто-компакт честно снимается
   if (s && typeof s.autoSessionOnGameLaunch === 'boolean') store.settings.autoSessionOnGameLaunch = s.autoSessionOnGameLaunch;
   if (s && typeof s.speechEnabled === 'boolean') store.settings.speechEnabled = s.speechEnabled;
@@ -15155,10 +15636,13 @@ ipcMain.handle('save-settings', async (e, s) => {
   // разработчику» (по умолчанию вкл). ВЫКЛ — полностью отключает отправку:
   // очередь очищается, новых попыток не будет.
   if (s && typeof s.errorReporting === 'boolean') { store.settings.errorReporting = s.errorReporting; if (!s.errorReporting) { try { diagQueue().clear(); } catch (e) {} try { if (diagRuntime.pipeline) { diagRuntime.pipeline.deduper.reset(); diagRuntime.pipeline.gate.reset(); } if (diagRuntime.flushTimer) { clearTimeout(diagRuntime.flushTimer); diagRuntime.flushTimer = null; } } catch (e) {} } } // пакет 6б: выкл — очередь и дедуп сброшены, повторное вкл не глушит ошибки старым окном
+  // 2.2.8 (п.44): аналитика opt-in; выкл — очередь очищается сразу.
+  if (s && typeof s.analyticsOptIn === 'boolean') { store.settings.analyticsOptIn = s.analyticsOptIn; if (!s.analyticsOptIn) { try { analyticsClient().clear(); } catch (e) {} } }
+  if (s && typeof s.analyticsKey === 'string' && s.analyticsKey.length <= 256) store.settings.analyticsKey = s.analyticsKey.trim();
   if (s && typeof s.aiModel === 'string') store.settings.aiModel = SettingsValidate.validateShortText(s.aiModel, 128); // пакет 6б: лимит длины
-  if (s && typeof s.widgetSize === 'string' && WIDGET_SIZES[s.widgetSize]) { WidgetAdvice.autoCompactManualSize(widgetAutoCompact, { enabled: store.settings.widgetAutoCompact !== false }); store.settings.widgetSize = s.widgetSize; applyWidgetSettings(); } // пакет 3 (п.8): ручной размер во время игры — override авто-компакта
+  if (s && typeof s.widgetSize === 'string' && WIDGET_SIZES[s.widgetSize]) { WidgetAdvice.autoCompactManualSize(widgetAutoCompact, { enabled: store.settings.widgetAutoCompact !== false }); store.settings.widgetScale = WidgetLayout.foldSizeControls(1, s.widgetSize, 'medium', 1); store.settings.widgetSize = 'medium'; applyWidgetSettings(); } // ПВ п.7: legacy размер — в масштаб // пакет 3 (п.8): ручной размер во время игры — override авто-компакта
   // 2.2.1: кастомизация виджета из шестерёнки (всё запоминается).
-  if (s && s.widgetStats && typeof s.widgetStats === 'object') { const cur = (store.settings.widgetStats && typeof store.settings.widgetStats === 'object') ? store.settings.widgetStats : {}; store.settings.widgetStats = { winrate: s.widgetStats.winrate !== undefined ? !!s.widgetStats.winrate : (cur.winrate !== false), damage: s.widgetStats.damage !== undefined ? !!s.widgetStats.damage : (cur.damage !== false), battles: s.widgetStats.battles !== undefined ? !!s.widgetStats.battles : (cur.battles !== false), survival: s.widgetStats.survival !== undefined ? !!s.widgetStats.survival : (cur.survival === true) }; }
+  if (s && s.widgetStats && typeof s.widgetStats === 'object') { const cur = (store.settings.widgetStats && typeof store.settings.widgetStats === 'object') ? store.settings.widgetStats : {}; store.settings.widgetStats = { winrate: s.widgetStats.winrate !== undefined ? !!s.widgetStats.winrate : (cur.winrate !== false), damage: s.widgetStats.damage !== undefined ? !!s.widgetStats.damage : (cur.damage !== false), battles: s.widgetStats.battles !== undefined ? !!s.widgetStats.battles : (cur.battles !== false), survival: s.widgetStats.survival !== undefined ? !!s.widgetStats.survival : (cur.survival === true) }; const rowsSync = normalizeWidgetRows(store.settings.widgetRows); for (const id of ['winrate', 'damage', 'battles', 'survival']) { const r = rowsSync.find((x) => x.id === id); if (r && s.widgetStats[id] !== undefined) r.on = !!s.widgetStats[id]; } store.settings.widgetRows = rowsSync; } // ПН: быстрые галочки и конструктор — один источник
   if (s && typeof s.widgetFontSize === 'string' && ['small', 'medium', 'large'].includes(s.widgetFontSize)) store.settings.widgetFontSize = s.widgetFontSize;
   if (s && typeof s.widgetAccent === 'string' && ['', 'orange', 'blue', 'green', 'purple', 'red'].includes(s.widgetAccent)) store.settings.widgetAccent = s.widgetAccent;
   if (s && typeof s.widgetBg === 'string' && ['dark', 'transparent', 'tank'].includes(s.widgetBg)) store.settings.widgetBg = s.widgetBg;
@@ -15170,11 +15654,11 @@ ipcMain.handle('save-settings', async (e, s) => {
   // Every key autosaves immediately — there is no Save button anywhere.
   if (s && s.widgetScale !== undefined) { store.settings.widgetScale = clampWidgetScale(s.widgetScale); applyWidgetSettings(); }
   if (s && typeof s.widgetLocked === 'boolean') { store.settings.widgetLocked = s.widgetLocked; applyWidgetSettings(); }
-  if (s && Array.isArray(s.widgetRows)) store.settings.widgetRows = normalizeWidgetRows(s.widgetRows);
+  if (s && Array.isArray(s.widgetRows)) { store.settings.widgetRows = normalizeWidgetRows(s.widgetRows); const ro = (id) => { const r = store.settings.widgetRows.find((x) => x.id === id); return !!(r && r.on); }; store.settings.widgetStats = { winrate: ro('winrate'), damage: ro('damage'), battles: ro('battles'), survival: ro('survival') }; }
   if (s && typeof s.widgetIcons === 'boolean') store.settings.widgetIcons = s.widgetIcons;
   if (s && typeof s.widgetTiltFree === 'boolean') { store.settings.widgetTiltFree = s.widgetTiltFree; refreshTrayMenu(); }
   if (s && typeof s.widgetOnboarded === 'boolean') store.settings.widgetOnboarded = s.widgetOnboarded;
-  if (s && typeof s.widgetAutoPhase === 'boolean') store.settings.widgetAutoPhase = s.widgetAutoPhase;
+  if (s && typeof s.widgetAutoPhase === 'boolean') { store.settings.widgetAutoPhase = s.widgetAutoPhase; if (!s.widgetAutoPhase) clearWidgetAutoView(); } // ПН-3
   if (s && typeof s.widgetDisplay === 'string') store.settings.widgetDisplay = SettingsValidate.validateShortText(s.widgetDisplay, 64); // пакет 6б: лимит длины
   if (s && typeof s.widgetContentProtection === 'boolean') { store.settings.widgetContentProtection = s.widgetContentProtection; applyWidgetSettings(); }
   if (s && typeof s.widgetDocked === 'boolean') { store.settings.widgetDocked = s.widgetDocked; applyWidgetSettings(); }
@@ -15184,8 +15668,7 @@ ipcMain.handle('save-settings', async (e, s) => {
   if (s && typeof s.widgetPulse === 'boolean') store.settings.widgetPulse = s.widgetPulse; // 2.2.7 (п.111)
   if (s && typeof s.widgetAiAdvice === 'boolean') { store.settings.widgetAiAdvice = s.widgetAiAdvice; if (!s.widgetAiAdvice) widgetAdvice = null; } // пакет 3 (п.6)
   if (s && typeof s.widgetTiltWarning === 'boolean') store.settings.widgetTiltWarning = s.widgetTiltWarning; // пакет 3 (п.7)
-  if (s && typeof s.widgetHoverDim === 'boolean') store.settings.widgetHoverDim = s.widgetHoverDim; // пакет 4б (п.15)
-  if (s && typeof s.widgetHoverDimLevel === 'number') store.settings.widgetHoverDimLevel = WidgetExtras.clampHoverDimLevel(s.widgetHoverDimLevel);
+  store.settings.widgetHoverDim = false; // ПЧ: приглушение убрано, старое значение не воскрешает
   if (s && typeof s.widgetSnapEdges === 'boolean') store.settings.widgetSnapEdges = s.widgetSnapEdges; // пакет 4б (п.16)
   if (s && s.widgetViewsEnabled && typeof s.widgetViewsEnabled === 'object') store.settings.widgetViewsEnabled = WidgetExtras.normalizeViewsEnabled(s.widgetViewsEnabled); // пакет 4б (п.17)
   if (s && typeof s.widgetGoalShow === 'boolean') store.settings.widgetGoalShow = s.widgetGoalShow; // пакет 4б (п.18)
@@ -15193,7 +15676,7 @@ ipcMain.handle('save-settings', async (e, s) => {
   if (s && typeof s.widgetFontFamily === 'string' && WidgetLayout.FONT_FAMILIES.some((f) => f[0] === s.widgetFontFamily)) store.settings.widgetFontFamily = s.widgetFontFamily; // пакет 5 (п.11): только встроенные OFL
   if (s && typeof s.widgetTextScale === 'number' && WidgetLayout.TEXT_SCALES.includes(s.widgetTextScale)) store.settings.widgetTextScale = s.widgetTextScale; // пакет 5 (п.11)
   if (s && typeof s.widgetCountUp === 'boolean') store.settings.widgetCountUp = s.widgetCountUp; // пакет 5 (п.11)
-  if (s && typeof s.widgetAutoCompact === 'boolean') { store.settings.widgetAutoCompact = s.widgetAutoCompact; WidgetAdvice.autoCompactSetEnabled(widgetAutoCompact, s.widgetAutoCompact, store.settings.widgetSize); applyWidgetSettings(); } // пакет 3 (п.8)
+  if (s && typeof s.widgetAutoCompact === 'boolean') { store.settings.widgetAutoCompact = s.widgetAutoCompact; WidgetAdvice.autoCompactSetEnabled(widgetAutoCompact, s.widgetAutoCompact, derivedWidgetSizeName()); applyWidgetSettings(); } // пакет 3 (п.8)
   if (s && (s.widgetColorThresholds === null || (s.widgetColorThresholds && typeof s.widgetColorThresholds === 'object' && Array.isArray(s.widgetColorThresholds.winrate) && s.widgetColorThresholds.winrate.length === 4 && Array.isArray(s.widgetColorThresholds.damage) && s.widgetColorThresholds.damage.length === 4 && s.widgetColorThresholds.winrate.every((v) => typeof v === 'number' && v >= 0 && v <= 100) && s.widgetColorThresholds.damage.every((v) => typeof v === 'number' && v >= 0)))) store.settings.widgetColorThresholds = s.widgetColorThresholds; // 2.2.7 (п.9): пороги цветов виджета
   if (s && typeof s.autostart === 'boolean') { store.settings.autostart = s.autostart; applyAutostart(); refreshTrayMenu(); }
   if (s && typeof s.closeBehavior === 'string' && ['tray', 'exit', 'ask'].includes(s.closeBehavior)) { store.settings.closeBehavior = s.closeBehavior; refreshTrayMenu(); }
@@ -15211,7 +15694,16 @@ ipcMain.handle('save-settings', async (e, s) => {
   // Electron 45: шифрование ключей асинхронно — пересчитать кэш
   // шифртекстов ДО saveStore(), иначе на диск уйдёт старый blob.
   await refreshKeyEncs();
-  saveStore(); broadcast(); applyWidgetHotkey(); restartDiscordPresence().catch(() => {}); return { hasApiKey: !!store.settings.apiKey };
+  saveStore(); broadcast(); applyWidgetHotkey();
+  // 2.2.8 (П0): занятая комбинация — настройка откатывается к прежней
+  // активной, отказ возвращается в UI с причиной (не ✓ старой клавиши).
+  if (!hotkeyRejected && typeof s.widgetHotkey === 'string' && hotkeyStatus && !hotkeyStatus.ok) { hotkeyRejected = { field: 'widgetHotkey', reason: hotkeyStatus.reason, message: hotkeyStatus.message || hotkeyStatus.reason, accelerator: hotkeyStatus.accelerator }; if (hotkeyStatus.rolledBack && hotkeyStatus.activeAccelerator) { store.settings.widgetHotkey = hotkeyStatus.activeAccelerator; saveStore(); } }
+  if (!viewHotkeyRejected && typeof s.widgetViewHotkey === 'string' && s.widgetViewHotkey !== '' && viewHotkeyStatus && !viewHotkeyStatus.ok) { viewHotkeyRejected = { field: 'widgetViewHotkey', reason: viewHotkeyStatus.reason, message: viewHotkeyStatus.message || viewHotkeyStatus.reason, accelerator: viewHotkeyStatus.accelerator }; if (viewHotkeyStatus.rolledBack && viewHotkeyStatus.activeAccelerator) { store.settings.widgetViewHotkey = viewHotkeyStatus.activeAccelerator; saveStore(); } }
+  if (hotkeyRejected) hotkeyStatus = { ok: false, reason: hotkeyRejected.reason, message: hotkeyRejected.message, accelerator: hotkeyRejected.accelerator, activeAccelerator: registeredWidgetHotkey || '', rolledBack: !!registeredWidgetHotkey };
+  if (viewHotkeyRejected) viewHotkeyStatus = { ok: false, reason: viewHotkeyRejected.reason, message: viewHotkeyRejected.message, accelerator: viewHotkeyRejected.accelerator, activeAccelerator: registeredViewHotkey || '', rolledBack: !!registeredViewHotkey };
+  if (prevDiscordEnabled !== !!store.settings.discordEnabled || prevDiscordClientId !== (store.settings.discordClientId || '')) restartDiscordPresence().catch(() => {});
+  else if (store.settings.discordEnabled) discordPresence.start().catch(() => {}); // reconnect-цикл жив, соединение не рвём
+  return { hasApiKey: !!store.settings.apiKey, hotkeyRejected: hotkeyRejected, viewHotkeyRejected: viewHotkeyRejected, apiKeyLayout: apiKeyLayout };
 });
 ipcMain.handle('request-ai-analysis', async (e, battleId, force) => requestAiAnalysis(battleId, !!force));
 ipcMain.handle('request-ai-session-analysis', async (e, force) => requestAiSessionAnalysis(!!force));
@@ -15289,6 +15781,7 @@ ipcMain.handle('set-tracking-columns', (e, cols) => {
   store.trackingColumns = cols; saveStore(); broadcast(); return { ok: true };
 });
 ipcMain.handle('get-vehicles', async (e, force) => fetchVehicles(!!force));
+ipcMain.handle('set-vehicles-columns', (e, cols) => { store.vehiclesColumns = Pt228.normalizeColumns(cols); saveStore(); broadcast(); return { ok: true, columns: store.vehiclesColumns }; }); // ПТ: выбор колонок переживает перезапуск/обновление
 ipcMain.handle('achievements-refresh', async () => loadAchievements(true));
 ipcMain.handle('wg-login', async (e, region) => startWgLogin(region || store.settings.region || 'eu'));
 ipcMain.handle('wg-logout', async () => wgLogout());
@@ -15327,7 +15820,7 @@ ipcMain.handle('export-stats', async (e, format) => {
   try {
     let content;
     if (fmt === 'csv') {
-      content = exportRows().map((row) => row.map((v) => '"' + String(v == null ? '' : v).replace(/"/g, '""') + '"').join(';')).join('\n');
+      content = Pm228.buildCsv(exportRows()); // 07:26: BOM + десятичная запятая + анти-формулы
     } else {
       content = JSON.stringify({ exportedAt: new Date().toISOString(), version: APP_VERSION, account: store.account, career: store.career, session: sessionStats(), sessionBattles: store.sessionBattles, tracking: trackingView, topTanks: store.topTanks, battleHistory: store.battleHistory, dailyProgress: dailyProgress() }, null, 2);
     }
@@ -15411,7 +15904,9 @@ ipcMain.handle('send-error-report', async (e, text) => {
     if (!report) return { ok: false, message: 'Не удалось подготовить отчёт.' };
     const sendRes = await diagSendReport(report);
     if (sendRes && sendRes.ok) return { ok: true };
-    diagQueue().enqueue(report);
+    if (!diagQueue().enqueue(report)) {
+      return { ok: false, message: 'Не удалось отправить и сохранить отчёт (ошибка записи на диск). Попробуйте ещё раз.' };
+    }
     try { diagPipeline().gate.noteFailure(sendRes && sendRes.retryAfterMs); } catch (e) {}
     flushDiagQueue().catch(() => {});
     return { ok: false, queued: true, message: 'Не удалось отправить сейчас — отчёт в очереди, уйдёт при следующей проверке.' };
@@ -15423,6 +15918,29 @@ ipcMain.handle('check-api-key', async (e, key) => checkApiKey(key));
 ipcMain.handle('download-update', async () => downloadAndInstallUpdate());
 ipcMain.handle('close-window', (e, mode) => { if (mode === 'widget' && widgetWin) { widgetWin.hide(); setWidgetMode(false); } else if (mainWin) { mainWin.hide(); } return true; });
 ipcMain.handle('close-battle-toast', () => { hideBattleToast(); return true; }); // 2.2.3: тост сам закрывается (клик/✕/таймер)
+// 2.2.8: наведение мыши на попап ставит автозакрытие на паузу —
+// страховка main не должна закрывать попап под курсором.
+ipcMain.handle('battle-toast-hover', (e, hovering) => {
+  try {
+    if (toastSafetyTimer) { clearTimeout(toastSafetyTimer); toastSafetyTimer = null; }
+    const dur = PopupCard.normalizePopupSettings(store.settings).durationSec;
+    if (!hovering && dur > 0) toastSafetyTimer = setTimeout(hideBattleToast, dur * 1000 + 2000);
+  } catch (err) { /* ignore */ }
+  return true;
+});
+// 2.2.8: клик по попапу открывает вкладку «Сессия» полного окна.
+ipcMain.handle('open-session-tab', () => {
+  try {
+    hideBattleToast();
+    if (widgetMode) setWidgetMode(false);
+    if (!mainWin || mainWin.isDestroyed()) createMainWindow();
+    if (mainWin && !mainWin.isDestroyed()) {
+      mainWin.show(); try { mainWin.focus(); } catch (e) {}
+      mainWin.webContents.send('open-session-tab');
+    }
+  } catch (e) { /* ignore */ }
+  return true;
+});
 // Пакет 4 (п.9): кнопка «Проверить» — тестовый показ попапа. Ничего не
 // пишет: ни в историю, ни в сессию, ни в статистику; цифры — пример,
 // попап честно помечен «ТЕСТ». Показывается даже при шаблоне
@@ -15430,7 +15948,11 @@ ipcMain.handle('close-battle-toast', () => { hideBattleToast(); return true; });
 ipcMain.handle('test-battle-popup', () => {
   const ses = sessionStats();
   const shown = showBattleToast({
-    test: true, win: true, battles: 1, damage: 2500, totalDamage: 2500, tank: '',
+    test: true, win: true, battles: 1, damage: 2500, totalDamage: 2500, tank: 'ИС-7',
+    tankId: 7169, tankType: 'heavyTank', tankTier: 10, mastery: 4, masteryGained: true,
+    vsAvg: { damage: 612, frags: 0.9 }, expDamage: 1888, expFrags: 1.1,
+    streak: { win: true, n: 3 }, goal: { kind: 'battles', cur: 7, target: 10, pct: 70, done: false },
+    advice: 'Тестовый совет: держись второй линии и не разменивайся в начале боя.',
     record: false, sessionRecord: false, winStreak: 0, frags: 2, xp: 850,
     sesWinrateBefore: ses.winrate, sesWinrateAfter: ses.winrate,
     sesAvgDamageBefore: ses.avgDamage, sesAvgDamageAfter: ses.avgDamage,
@@ -15471,6 +15993,82 @@ ipcMain.handle('session-card-png', async (e, opts) => {
   } catch (err) {
     return { ok: false, reason: 'render-failed', message: 'Не удалось сделать карточку: ' + (err && err.message ? err.message : 'ошибка') };
   }
+});
+
+// ---------- 2.2.8 (П4): настройки/карточка/обратная связь ----------
+ipcMain.handle('export-settings', async () => {
+  const win = BrowserWindow.getFocusedWindow() || mainWin;
+  const r = await dialog.showSaveDialog(win, { title: 'Экспорт настроек (без ключей)', defaultPath: 'blitz-stats-settings.json', filters: [{ name: 'JSON', extensions: ['json'] }] });
+  if (r.canceled || !r.filePath) return { ok: false, reason: 'cancelled' };
+  try {
+    fs.writeFileSync(r.filePath, JSON.stringify(SectionA4.buildSettingsBackup(store, APP_VERSION), null, 2), 'utf8');
+    return { ok: true, path: r.filePath };
+  } catch (err) { return { ok: false, message: 'Не удалось сохранить файл: ' + (err.message || err) }; }
+});
+ipcMain.handle('import-settings', async () => {
+  const win = BrowserWindow.getFocusedWindow() || mainWin;
+  const r = await dialog.showOpenDialog(win, { title: 'Импорт настроек Blitz Stats', filters: [{ name: 'JSON', extensions: ['json'] }], properties: ['openFile'] });
+  if (r.canceled || !r.filePaths || !r.filePaths.length) return { ok: false, reason: 'cancelled' };
+  const before = JSON.stringify(store); // откат при любом сбое применения
+  try {
+    const parsed = SectionA4.parseSettingsBackup(fs.readFileSync(r.filePaths[0], 'utf8'));
+    if (!parsed.ok) return { ok: false, message: parsed.message };
+    const applied = SectionA4.applySettingsBackup(store, parsed);
+    if (!applied.ok) return { ok: false, message: applied.message };
+    store = applied.store;
+    saveStore(); broadcast();
+    const skipped = applied.skipped || [];
+    return { ok: true, applied: applied.applied, skipped, message: skipped.length ? 'Настройки применены. Пропущено полей: ' + skipped.length + ' (' + skipped.slice(0, 6).map((x) => x.field + ' — ' + x.reason).join('; ') + ').' : 'Настройки применены полностью.' };
+  } catch (err) {
+    try { store = JSON.parse(before); saveStore(); broadcast(); } catch (e) { /* откат best effort */ }
+    return { ok: false, message: 'Импорт не удался, настройки не изменены: ' + (err.message || err) };
+  }
+});
+async function renderSvgImage(svg, width, height) {
+  const win = new BrowserWindow({ width: width, height: height, show: false, frame: false, webPreferences: { sandbox: true, contextIsolation: true, nodeIntegration: false } });
+  hardenWebContents(win.webContents, 'local');
+  try {
+    await win.loadURL('data:text/html;charset=utf-8,' + encodeURIComponent('<!DOCTYPE html><html><head><meta charset="utf-8"><style>html,body{margin:0;padding:0;overflow:hidden}svg{display:block}</style></head><body>' + svg + '</body></html>'));
+    try { await win.webContents.executeJavaScript('new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)))'); } catch (e) { /* ignore */ }
+    await new Promise((r) => setTimeout(r, 350));
+    return await win.webContents.capturePage({ x: 0, y: 0, width: width, height: height });
+  } finally { try { win.destroy(); } catch (e) { /* ignore */ } }
+}
+ipcMain.handle('account-card-png', async (e, opts) => {
+  const mode = opts && opts.mode === 'save' ? 'save' : 'copy';
+  const data = SectionA4.accountCardData({ career: store.career, session: sessionStats(), nickname: (store.account && store.account.nickname) || store.settings.nickname || '' });
+  if (data.empty) return { ok: false, reason: 'empty', message: 'Пока нет статистики для карточки.' };
+  try {
+    const img = await renderSvgImage(SectionA4.renderAccountCardSvg(data), 800, 450);
+    if (mode === 'save') {
+      const win = BrowserWindow.getFocusedWindow() || mainWin;
+      const r = await dialog.showSaveDialog(win, { title: 'Сохранить карточку аккаунта', defaultPath: 'blitz-stats-card.png', filters: [{ name: 'PNG', extensions: ['png'] }] });
+      if (r.canceled || !r.filePath) return { ok: false, reason: 'cancelled' };
+      fs.writeFileSync(r.filePath, img.toPNG());
+      return { ok: true, mode: mode, path: r.filePath };
+    }
+    if (typeof clipboard.writeImage === 'function') clipboard.writeImage(img);
+    else await clipboard.write([new ClipboardItem({ 'image/png': new Blob([img.toPNG()], { type: 'image/png' }) })]);
+    return { ok: true, mode: mode, width: 800, height: 450 };
+  } catch (err) { return { ok: false, message: 'Не удалось сделать карточку: ' + (err && err.message ? err.message : 'ошибка') }; }
+});
+p6svc().registerIpc(); // П6 №119/121/122
+ipcMain.handle('send-feedback', async (e, input) => {
+  const v = SectionA4.validateFeedback(input);
+  if (!v.ok) return { ok: false, message: v.message };
+  if (!diagReportingEnabled()) return { ok: false, message: 'Отправка отчётов выключена в настройках (вкладка «Остальное»).' };
+  const label = v.feedback.kind === 'vote' ? 'Голосование: ' + v.feedback.vote : 'Обратная связь (' + v.feedback.kind + '): ' + v.feedback.text;
+  try {
+    const report = await buildErrorReport(new Error(label));
+    if (!report) return { ok: false, message: 'Не удалось подготовить сообщение.' };
+    const sendRes = await diagSendReport(report);
+    if (sendRes && sendRes.ok) return { ok: true };
+    if (!diagQueue().enqueue(report)) {
+      return { ok: false, message: 'Не удалось отправить и сохранить сообщение (ошибка записи на диск). Попробуйте ещё раз.' };
+    }
+    flushDiagQueue().catch(() => {});
+    return { ok: false, queued: true, message: 'Не удалось отправить сейчас — сообщение в очереди.' };
+  } catch (err) { return { ok: false, message: 'Не удалось отправить: ' + (err && err.message ? err.message : String(err)) }; }
 });
 ipcMain.handle('widget-height', (e, h) => {
   if (widgetWin && !widgetWin.isDestroyed()) {
