@@ -271,13 +271,13 @@ jobs:
         shell: bash
     steps:
       - name: Checkout
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
         with:
           fetch-depth: 0 # нужен main для коммита latest.yml после релиза
           ref: ${{ inputs.tag || github.ref }}
 
       - name: Setup Node
-        uses: actions/setup-node@v4
+        uses: actions/setup-node@v7
         with:
           node-version: '20'
           cache: npm
@@ -479,7 +479,7 @@ jobs:
           done
 
       - name: Upload build artefacts (forensics)
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         if: always()
         with:
           name: blitzstats-${{ steps.ver.outputs.version }}
@@ -590,10 +590,10 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
       - name: Node 20
-        uses: actions/setup-node@v4
+        uses: actions/setup-node@v7
         with:
           node-version: '20'
 
@@ -605,7 +605,7 @@ jobs:
           echo "version=${TAG#v}" >> "$GITHUB_OUTPUT"
 
       - name: Download build artefacts (latest.yml)
-        uses: actions/download-artifact@v4
+        uses: actions/download-artifact@v8
         with:
           name: blitzstats-${{ steps.ver.outputs.version }}
           path: verify-channel
@@ -757,7 +757,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           fetch-depth: 0
           ref: main
@@ -770,7 +770,7 @@ jobs:
           echo "version=${TAG#v}" >> "$GITHUB_OUTPUT"
 
       - name: Download build artefacts (latest.yml)
-        uses: actions/download-artifact@v4
+        uses: actions/download-artifact@v8
         with:
           name: blitzstats-${{ steps.ver.outputs.version }}
           path: channel-artifact
@@ -920,7 +920,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - name: Mark release as Latest after green smoke and channel publish
         env:
           TAG: ${{ inputs.tag || github.ref_name }}
@@ -951,7 +951,7 @@ jobs:
       # битый релиз 2.2.5 остался помеченным Latest, помечать
       # pre-release пришлось вручную). gh определяет репозиторий
       # по git remote из checkout.
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
       - name: Mark release as pre-release
         env:

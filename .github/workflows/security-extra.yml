@@ -46,7 +46,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
       - name: Pick lockfile for OSV-Scanner
         # P2 (e): раньше `if` шага OSV срабатывал и при корневом-only
@@ -82,7 +82,7 @@ jobs:
         # steps.osv.outcome (см. Upload SARIF ниже) на него больше
         # никто не ссылается; мёртвый id не оставляем.
         if: steps.lockfile.outputs.path != ''
-        uses: google/osv-scanner-action/osv-scanner-action@v2.7.0
+        uses: google/osv-scanner-action/osv-scanner-action@v2.7.1
         with:
           # Путь lockfile — из шага выше (P2 (e)): он совпадает с тем,
           # что реально есть в репозитории, а не захардкожен в src/.

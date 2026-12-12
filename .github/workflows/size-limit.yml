@@ -53,7 +53,7 @@ jobs:
       # «fatal: not a git repository» (та же причина роняла
       # mark-prerelease в сборках #7/#8). gh определяет репозиторий
       # по git remote из checkout.
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
       - name: Download Setup exe from the release
         env:

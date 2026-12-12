@@ -28,9 +28,9 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - name: actionlint
-        uses: raven-actions/actionlint@v1
+        uses: raven-actions/actionlint@v2
 
   zizmor:
     name: zizmor (advisory)
@@ -38,9 +38,9 @@ jobs:
     timeout-minutes: 10
     continue-on-error: true
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - name: zizmor — аудит workflow
-        uses: zizmorcore/zizmor-action@v0.1.0
+        uses: zizmorcore/zizmor-action@v0.9.2
         with:
           min-severity: medium
           min-confidence: medium
@@ -52,7 +52,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - name: "Проверка наличия top-level permissions:"
         run: |
           FAIL=0
