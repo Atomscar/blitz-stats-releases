@@ -20,7 +20,10 @@ const src = (f) => fs.readFileSync(path.join(__dirname, '..', f), 'utf8');
 test('ПТОЧ фаза 1 свежий store/дефолты: пусто — честно, лига не выдумывается', () => {
   const store = { account: null, career: null, battleHistory: [] };
   assert.equal(W.ratingView(null).league, null);
-  assert.equal(W.ratingView({ mm_rating: 0, calibration_battles_left: 7 }).leagueLabel, 'калибровка');
+  assert.equal(
+    W.ratingView({ mm_rating: 0, calibration_battles_left: 7 }).leagueLabel,
+    'калибровка',
+  );
   assert.deepEqual(W.sessionStreak(store.battleHistory), { kind: null, count: 0, brokenBy: null });
   assert.equal(W.missedBattlesAggregate([]).battles, 0);
   assert.equal(W.recordsView({}).maxXp, null);
@@ -47,11 +50,8 @@ test('ПТОЧ лига: калибровка/0/минус — без лиги, 
   assert.equal(SectionA.leagueOf(2345, 3), null);
   assert.equal(SectionA.leagueOf(1500, 0).ru, 'Бронза');
   assert.equal(
-    SectionA.seasonView(
-      { ratedMmRating: 0, ratingView: { calibrationBattlesLeft: 7 } },
-      [],
-      1,
-    ).league,
+    SectionA.seasonView({ ratedMmRating: 0, ratingView: { calibrationBattlesLeft: 7 } }, [], 1)
+      .league,
     null,
   );
 });
@@ -61,17 +61,26 @@ test('ПТОЧ клан: нет побед — «—», >100% невозможн
   assert.equal(missing.winrate, null);
   assert.equal(missing.wins, null);
   assert.equal(missing.avgDamage, 500);
-  const over = W.clanStatsView({ statistics: { clan: { battles: 10, wins: 11, damage_dealt: 1 } } });
+  const over = W.clanStatsView({
+    statistics: { clan: { battles: 10, wins: 11, damage_dealt: 1 } },
+  });
   assert.equal(over.winrate, null);
   assert.equal(over.contradiction, 'wins>battles');
-  const ok = W.clanStatsView({ statistics: { clan: { battles: 200, wins: 130, damage_dealt: 360000 } } });
+  const ok = W.clanStatsView({
+    statistics: { clan: { battles: 200, wins: 130, damage_dealt: 360000 } },
+  });
   assert.equal(ok.winrate, 65);
   assert.equal(ok.avgDamage, 1800);
   assert.equal(W.clanStatsView({ statistics: { clan: { battles: 0, wins: 0 } } }).winrate, null);
 });
 
 test('ПТОЧ мастерство: все значения знака, unknown с сырым, Мастер не выдумывается', () => {
-  for (const [mark, label] of [[1, 'III класс'], [2, 'II класс'], [3, 'I класс'], [4, 'Мастер']]) {
+  for (const [mark, label] of [
+    [1, 'III класс'],
+    [2, 'II класс'],
+    [3, 'I класс'],
+    [4, 'Мастер'],
+  ]) {
     const v = W.masteryVerdict({ statsMark: mark, achMark: mark, achKnown: true });
     assert.equal(v.state, 'has');
     assert.equal(v.label, label);
@@ -91,8 +100,12 @@ test('ПТОЧ мастерство: все значения знака, unknown
   assert.equal(contra.state, 'contradiction');
   assert.equal(contra.mark, 4);
   // popup-card: mark 5 не превращается в Мастера clamp'ом.
-  const id = PC.identifyBattleTank({ 1: { battles: 10, mastery: 3 } }, { 1: { battles: 11, mastery: 5 } });
-  assert.equal(id.masteryAfter, 0);
+  const id = PC.identifyBattleTank(
+    { 1: { battles: 10, mastery: 3 } },
+    { 1: { battles: 11, mastery: 5 } },
+  );
+  // Невалидный знак 5 — null («неизвестно»), не 0 и не clamp в Мастера.
+  assert.equal(id.masteryAfter, null);
   assert.equal(id.masteryGained, false);
 });
 
@@ -190,54 +203,70 @@ test('ПТОЧ танк боя: без роста времени не утвер
 
 test('ПТОЧ реплеи: arenaId первичен, разные бои не склеиваются, один не двоится', () => {
   assert.notEqual(
-    W.replayDedupKey({ arenaId: 'A', timestampSecs: 5, tankId: 1 }),
-    W.replayDedupKey({ arenaId: 'B', timestampSecs: 5, tankId: 1 }),
+    W.replayDedupKey({ arenaId: '111', timestampSecs: 5, tankId: 1 }),
+    W.replayDedupKey({ arenaId: '222', timestampSecs: 5, tankId: 1 }),
   );
   assert.equal(
-    W.replayDedupKey({ arenaId: 'A', timestampSecs: 5, tankId: 1 }),
-    W.replayDedupKey({ arena_id: 'A', timestampSecs: 999, tankId: 2 }),
+    W.replayDedupKey({ arenaId: '111', timestampSecs: 5, tankId: 1 }),
+    W.replayDedupKey({ arena_id: '111', timestampSecs: 999, tankId: 2 }),
   );
   assert.equal(W.replayDedupKey({ timestamp_secs: 1700003600, tankId: 7169 }), '1700003600|7169');
-  assert.equal(W.replayDedupKey({ arenaId: 'A' }), 'arena|A');
+  assert.equal(W.replayDedupKey({ arenaId: '111' }), 'arena|111');
   assert.equal(W.replayDedupKey({}), null);
 });
 
 test('ПТОЧ expected WN8: без двойного счёта, знаменатели честные', () => {
-  const dup = W.aggregateExpected([
-    { accountId: 9, tankId: 1, battles: 100, wins: 50, damage: 100000, frags: 100 },
-    { accountId: 9, tankId: 1, battles: 100, wins: 50, damage: 100000, frags: 100 },
-  ], {});
+  const dup = W.aggregateExpected(
+    [
+      { accountId: 9, tankId: 1, battles: 100, wins: 50, damage: 100000, frags: 100 },
+      { accountId: 9, tankId: 1, battles: 100, wins: 50, damage: 100000, frags: 100 },
+    ],
+    {},
+  );
   assert.equal(dup[0].players, 1);
   assert.equal(dup[0].battles, 100);
   assert.equal(dup[0].expectedDamage, 1000);
   // Свежий снимок того же игрока побеждает больший по боям (как ПА13).
-  const grown = W.aggregateExpected([
-    { accountId: 9, tankId: 1, battles: 100, wins: 50, damage: 100000, frags: 100 },
-    { accountId: 9, tankId: 1, battles: 120, wins: 66, damage: 144000, frags: 132 },
-  ], {});
+  const grown = W.aggregateExpected(
+    [
+      { accountId: 9, tankId: 1, battles: 100, wins: 50, damage: 100000, frags: 100 },
+      { accountId: 9, tankId: 1, battles: 120, wins: 66, damage: 144000, frags: 132 },
+    ],
+    {},
+  );
   assert.equal(grown[0].battles, 120);
   assert.equal(grown[0].expectedWinrate, 55);
   // Победы отсутствуют у части выборки — знаменатель только бои с полем.
-  const partial = W.aggregateExpected([
-    { accountId: 1, tankId: 2, battles: 100, wins: 60, damage: 180000, frags: 100 },
-    { accountId: 2, tankId: 2, battles: 100, damage: 200000, frags: 120 },
-  ], {});
+  const partial = W.aggregateExpected(
+    [
+      { accountId: 1, tankId: 2, battles: 100, wins: 60, damage: 180000, frags: 100 },
+      { accountId: 2, tankId: 2, battles: 100, damage: 200000, frags: 120 },
+    ],
+    {},
+  );
   assert.equal(partial[0].players, 2);
   assert.equal(partial[0].expectedWinrate, 60);
   assert.equal(partial[0].expectedDamage, 1900);
-  const impossible = W.aggregateExpected([
-    { accountId: 1, tankId: 3, battles: 100, wins: 110, damage: 100000, frags: 100 },
-  ], {});
+  const impossible = W.aggregateExpected(
+    [{ accountId: 1, tankId: 3, battles: 100, wins: 110, damage: 100000, frags: 100 }],
+    {},
+  );
   assert.equal(impossible[0].expectedWinrate, null);
 });
 
 test('ПТОЧ пробник: auth ≠ maintenance, причины и backoff по классу', async () => {
   assert.equal(W.wgErrorKind({ code: 407, message: 'INVALID_APPLICATION_ID' }), 'auth');
   assert.equal(W.wgErrorKind({ code: 407, message: 'INVALID_FIELDS' }), 'api-error');
-  assert.equal(W.isMaintenanceSignal({ message: 'INVALID_APPLICATION_ID', httpStatus: 503 }), false);
+  assert.equal(
+    W.isMaintenanceSignal({ message: 'INVALID_APPLICATION_ID', httpStatus: 503 }),
+    false,
+  );
   assert.equal(W.probeVerdict({ probeOk: false, probeKind: 'network' }).verdict, 'network');
   assert.equal(W.probeVerdict({ probeOk: false, probeKind: 'rate-limit' }).verdict, 'rate-limit');
-  assert.deepEqual([1, 2, 3, 4].map((a) => W.retryPlan('rate-limit', a).delayMs), [2000, 8000, 30000, null]);
+  assert.deepEqual(
+    [1, 2, 3, 4].map((a) => W.retryPlan('rate-limit', a).delayMs),
+    [2000, 8000, 30000, null],
+  );
   assert.equal(W.retryPlan('bad-key', 1).retry, false);
   const probe = W.createMaintenanceProber({
     throttleMs: 1,
@@ -280,6 +309,13 @@ test('ПТОЧ вызывающие: main/рендерер не обходят �
   assert.match(html, /максимум из официальных данных и истории/);
   const pkg = JSON.parse(src('package.json'));
   assert.ok(pkg.build.files.includes('wg-accuracy-extra.js'));
-  assert.ok(fs.readFileSync(path.join(__dirname, '..', 'wg-accuracy.js'), 'utf8').split('\n').length - 1 <= 600);
-  assert.ok(fs.readFileSync(path.join(__dirname, '..', 'wg-accuracy-extra.js'), 'utf8').split('\n').length - 1 <= 600);
+  assert.ok(
+    fs.readFileSync(path.join(__dirname, '..', 'wg-accuracy.js'), 'utf8').split('\n').length - 1 <=
+      600,
+  );
+  assert.ok(
+    fs.readFileSync(path.join(__dirname, '..', 'wg-accuracy-extra.js'), 'utf8').split('\n').length -
+      1 <=
+      600,
+  );
 });

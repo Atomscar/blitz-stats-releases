@@ -10,7 +10,13 @@ const D = require('../dedupe228.js');
 const html = fs.readFileSync(path.join(__dirname, '..', 'renderer', 'index.html'), 'utf8');
 
 test('ПЧ свежий store: дефолты без дублей, миграция только guard', () => {
-  const fresh = { widgetHoverDim: false, widgetHoverDimLevel: 0.6, widgetBg: 'dark', widgetOpacity: 0.92, widgetScale: 1 };
+  const fresh = {
+    widgetHoverDim: false,
+    widgetHoverDimLevel: 0.6,
+    widgetBg: 'dark',
+    widgetOpacity: 0.92,
+    widgetScale: 1,
+  };
   const r = D.migrateDedupe(fresh);
   assert.equal(r.migrated, true);
   assert.equal(r.settings.widgetHoverDim, false);
@@ -21,7 +27,18 @@ test('ПЧ свежий store: дефолты без дублей, миграц�
 });
 
 test('ПЧ существующий профиль: приглушение включено — плашка полная, настройки целы', () => {
-  const prof = { widgetHoverDim: true, widgetHoverDimLevel: 0.45, widgetBg: 'tank', widgetOpacity: 0.7, widgetScale: 1.25, widgetStatsOpacity: 0.8, popupTemplate: 'record', popupDurationSec: 8, popupPreset: 'record', accent: 'blue' };
+  const prof = {
+    widgetHoverDim: true,
+    widgetHoverDimLevel: 0.45,
+    widgetBg: 'tank',
+    widgetOpacity: 0.7,
+    widgetScale: 1.25,
+    widgetStatsOpacity: 0.8,
+    popupTemplate: 'record',
+    popupDurationSec: 8,
+    popupPreset: 'record',
+    accent: 'blue',
+  };
   const r = D.migrateDedupe(prof);
   assert.equal(r.settings.widgetHoverDim, false);
   assert.equal(D.plateOpacity(), 1);
@@ -74,7 +91,10 @@ test('ПЧ UI: быстрых галочек цифр нет — только к
 test('ПЧ UI: одна кнопка сброса сессии, без «Новой сессии» без подтверждения', () => {
   assert.ok(!html.includes('id="btnNewSession"'));
   assert.ok(html.includes('id="btnResetSession"'));
-  assert.ok(!html.includes('id="wResetSes"'), 'дубль сброса в плашке убран, остался в меню виджета');
+  assert.ok(
+    !html.includes('id="wResetSes"'),
+    'дубль сброса в плашке убран, остался в меню виджета',
+  );
   assert.ok(html.includes('id="wMenuReset"'));
 });
 
@@ -82,7 +102,13 @@ test('ПЧ UI: шапка без дублей домой/проблемы, на�
   assert.ok(!html.includes('id="btnHome"'), 'Главная дублировала логотип и вкладку');
   assert.ok(!html.includes('id="btnReportHeaderExe"'), 'Проблема дублировала Диагностику');
   assert.ok(html.includes('id="btnDiagDot"'));
-  for (const id of ['btnReportExe', 'btnReportSettingsExe', 'btnReportBug', 'btnBetaExe', 'btnWhatsNew"']) {
+  for (const id of [
+    'btnReportExe',
+    'btnReportSettingsExe',
+    'btnReportBug',
+    'btnBetaExe',
+    'btnWhatsNew"',
+  ]) {
     assert.ok(!html.includes(`id="${id}`), id + ' убран');
   }
   assert.ok(html.includes('id="btnWhatsNewMain"'), 'Что нового в шапке осталось');

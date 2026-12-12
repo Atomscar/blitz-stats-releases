@@ -18,6 +18,30 @@ const currentStreak = Quality.currentStreak;
 const ADVICE_TTL_MS = 90 * 1000;
 const ADVICE_GATEWAY_COOLDOWN_MS = 3 * 60 * 1000;
 const WIDGET_SIZES = ['compact', 'medium', 'wide']; // как widget-layout SIZE_FACTOR
+function safeGet(o, k) {
+  try {
+    return o == null ? undefined : o[k];
+  } catch {
+    return undefined;
+  }
+}
+function sortByAt(list) {
+  // Chronological order is the streak order; array order from storage
+  // is not trusted. Entries without a parseable time keep the previous
+  // entry's key (stable), leading ones take the first known time.
+  const keyed = list.map((e, i) => {
+    const t = e && e.at ? Date.parse(e.at) : NaN;
+    return { e, i, t: Number.isFinite(t) ? t : null };
+  });
+  let carry = null;
+  for (const k of keyed) {
+    if (k.t != null) carry = k.t;
+    else k.t = carry;
+  }
+  const first = keyed.find((k) => k.t != null);
+  for (const k of keyed) if (k.t == null) k.t = first ? first.t : 0;
+  return keyed.sort((a, b) => a.t - b.t || a.i - b.i).map((k) => k.e);
+}
 
 // Результаты боёв ТЕКУЩЕЙ сессии в порядке «старые → новые»:
 // [{win:boolean, damage:number|null, at}]. Источник правды —
@@ -44,22 +68,40 @@ function sessionResults(sessionBattles, battleHistory, sessionStartedAt) {
     return d != null && d >= 0 ? d : null;
   };
   const hist = (Array.isArray(battleHistory) ? battleHistory : [])
-    .filter((e) => e && e.battles === 1 && inSession(e.at))
+    .filter(
+      (e) =>
+        e && typeof e === 'object' && safeGet(e, 'battles') === 1 && inSession(safeGet(e, 'at')),
+    )
     .map((e) => {
+      const wins = safeGet(e, 'wins');
+      const winRaw = safeGet(e, 'win');
       const win =
-        e.wins === 1 ? true : e.wins === 0 ? false : typeof e.win === 'boolean' ? e.win : null;
+        wins === 1 ? true : wins === 0 ? false : typeof winRaw === 'boolean' ? winRaw : null;
       // Неизвестный/ничейный результат остаётся маркером win:null —
       // он рвёт серию, а не выбрасывается (иначе L,draw,L,L = тильт).
-      return { win: win, damage: dmgOrNull(e.damage), at: e.at || null };
+      const id = safeGet(e, 'id');
+      return {
+        win: win,
+        damage: dmgOrNull(safeGet(e, 'damage')),
+        at: safeGet(e, 'at') || null,
+        id: id != null ? id : null,
+      };
     });
-  if (hist.length) return hist;
-  return (Array.isArray(sessionBattles) ? sessionBattles : [])
-    .filter((e) => e && typeof e === 'object' && inSession(e.at))
-    .map((e) => ({
-      win: typeof e.win === 'boolean' ? e.win : null,
-      damage: dmgOrNull(e.damage),
-      at: e.at || null,
-    }));
+  if (hist.length) return sortByAt(hist);
+  return sortByAt(
+    (Array.isArray(sessionBattles) ? sessionBattles : [])
+      .filter((e) => e && typeof e === 'object' && inSession(safeGet(e, 'at')))
+      .map((e) => {
+        const winRaw = safeGet(e, 'win');
+        const id = safeGet(e, 'id');
+        return {
+          win: typeof winRaw === 'boolean' ? winRaw : null,
+          damage: dmgOrNull(safeGet(e, 'damage')),
+          at: safeGet(e, 'at') || null,
+          id: id != null ? id : null,
+        };
+      }),
+  );
 }
 
 function tiltState(results, threshold) {
@@ -79,26 +121,39 @@ function tiltState(results, threshold) {
 // (иначе «рекорд» первого боя — пустой шум). Нет одиночного боя с
 // известным результатом — события нет (агрегат k>1 совет не рождает).
 function adviceEvent(input) {
-  const o = input || {};
-  const lb = o.lastBattle || null;
-  if (lb?.battles !== 1 || typeof lb.win !== 'boolean') return null;
-  const results = Array.isArray(o.results) ? o.results : [];
+  const lbRaw = safeGet(input, 'lastBattle');
+  if (!lbRaw || typeof lbRaw !== 'object') return null;
+  const lb = {
+    battles: safeGet(lbRaw, 'battles'),
+    win: safeGet(lbRaw, 'win'),
+    damage: safeGet(lbRaw, 'damage'),
+    id: safeGet(lbRaw, 'id'),
+  };
+  if (lb.battles !== 1 || typeof lb.win !== 'boolean') return null;
+  const resultsRaw = safeGet(input, 'results');
+  const results = Array.isArray(resultsRaw) ? resultsRaw : [];
   const tilt = tiltState(results);
   const dmgRaw = num(lb.damage);
   const dmg = dmgRaw != null && dmgRaw >= 0 ? dmgRaw : null; // ПВИД229: рекорд не на отрицательном уроне
   let sessionRecord = false;
   let prevRecord = null;
   const last = results.length ? results[results.length - 1] : null;
+  const lastWin = last && typeof last === 'object' ? safeGet(last, 'win') : undefined;
+  const lastId = last && typeof last === 'object' ? safeGet(last, 'id') : undefined;
+  const lastDmg = last && typeof last === 'object' ? safeGet(last, 'damage') : undefined;
+  // Both ids present and different: a different battle, however equal
+  // win/damage look. Damage-only matching is only for id-less results.
   const member =
     !!last &&
     typeof last === 'object' &&
-    last.win === lb.win &&
-    ((lb.id != null && last.id != null && String(last.id) === String(lb.id)) ||
-      (dmg != null && num(last.damage) === dmg));
+    lastWin === lb.win &&
+    (lb.id != null && lastId != null
+      ? String(lastId) === String(lb.id)
+      : dmg != null && num(lastDmg) === dmg);
   if (member && dmg != null && results.length >= 3) {
     const prev = results
       .slice(0, -1)
-      .map((r) => num(r.damage))
+      .map((r) => num(r && typeof r === 'object' ? safeGet(r, 'damage') : null))
       .filter((d) => d != null && d >= 0);
     if (prev.length >= 2) {
       prevRecord = Math.max.apply(null, prev);
@@ -177,6 +232,7 @@ module.exports = {
   currentStreak,
   tiltState,
   adviceEvent,
+  cleanTankName: Quality.cleanTankName,
   adviceFacts: Quality.adviceFacts,
   localAdvice: Quality.localAdvice,
   advicePrompt: Quality.advicePrompt,

@@ -90,8 +90,12 @@ test('kill -9 посреди записи: store всегда целый (ста
   fs.writeFileSync(p, versions[0]);
   const childSrc =
     "const fs=require('node:fs');" +
-    'const AW=require(' + JSON.stringify(path.join(__dirname, '..', 'atomic-write.js')) + ');' +
-    'const p=' + JSON.stringify(p) + ';' +
+    'const AW=require(' +
+    JSON.stringify(path.join(__dirname, '..', 'atomic-write.js')) +
+    ');' +
+    'const p=' +
+    JSON.stringify(p) +
+    ';' +
     'const mk=(t)=>JSON.stringify({tag:t,payload:t.repeat(2*1024*1024)});' +
     'let i=0; for(;;){ AW.writeAtomicSync(fs,p,mk(i%2?"B":"A")); i++; }';
   for (let round = 0; round < 6; round++) {
@@ -121,8 +125,12 @@ test('kill -9 посреди async-записи: файл целый', async () 
   fs.writeFileSync(p, versions[0]);
   const childSrc =
     "const fs=require('node:fs');" +
-    'const AW=require(' + JSON.stringify(path.join(__dirname, '..', 'atomic-write.js')) + ');' +
-    'const p=' + JSON.stringify(p) + ';' +
+    'const AW=require(' +
+    JSON.stringify(path.join(__dirname, '..', 'atomic-write.js')) +
+    ');' +
+    'const p=' +
+    JSON.stringify(p) +
+    ';' +
     'const mk=(t)=>JSON.stringify({tag:t,payload:t.repeat(2*1024*1024)});' +
     '(async()=>{let i=0; for(;;){ await AW.writeAtomicAsync(fs.promises,p,mk(i%2?"B":"A")); i++; }})();';
   for (let round = 0; round < 4; round++) {
@@ -132,7 +140,10 @@ test('kill -9 посреди async-записи: файл целый', async () 
     await new Promise((r) => child.on('exit', r));
     const content = fs.readFileSync(p, 'utf8');
     JSON.parse(content);
-    assert.ok(content === versions[0] || content === versions[1], 'async раунд ' + round + ': целая версия');
+    assert.ok(
+      content === versions[0] || content === versions[1],
+      'async раунд ' + round + ': целая версия',
+    );
   }
   AtomicWrite.pruneStaleTmpSync(fs, p);
   fs.rmSync(d, { recursive: true, force: true });

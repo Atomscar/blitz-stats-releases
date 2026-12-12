@@ -17,18 +17,52 @@ function pct(v) {
 function sessionList(d) {
   const list = Array.isArray(d && d.sessionBattles) ? d.sessionBattles : [];
   // Валидный бой сессии: объект с исходом или уроном; null/мусор
-  // марафон не открывает.
-  return list.filter(
-    (b) =>
-      b &&
-      typeof b === 'object' &&
-      !Array.isArray(b) &&
-      (typeof b.win === 'boolean' ||
+  // марафон не открывает. ПАГ1-230: один и тот же бой (arenaId, иначе
+  // метка at/ts), продублированный импортом, считается один раз —
+  // 1 бой x50 не открывает марафон/серию. Бои без id и метки не
+  // дедупятся: отличить дубль от честного боя нечем.
+  const seen = new Set();
+  return list.filter((b) => {
+    if (
+      !b ||
+      typeof b !== 'object' ||
+      Array.isArray(b) ||
+      !(
+        typeof b.win === 'boolean' ||
         b.result === 'win' ||
         b.result === 'loss' ||
         b.result === 'draw' ||
-        (typeof b.damage === 'number' && Number.isInteger(b.damage) && b.damage >= 0)),
-  );
+        (typeof b.damage === 'number' && Number.isInteger(b.damage) && b.damage >= 0)
+      )
+    ) {
+      return false;
+    }
+    const id =
+      b.arenaId != null && b.arenaId !== ''
+        ? 'a:' + String(b.arenaId)
+        : b.at != null && b.at !== ''
+          ? 't:' + String(b.at)
+          : b.ts != null && b.ts !== ''
+            ? 't:' + String(b.ts)
+            : null;
+    if (id == null) return true;
+    if (seen.has(id)) return false;
+    seen.add(id);
+    return true;
+  });
+}
+// ПАГ1-230: первое ВАЛИДНОЕ значение из альтернатив поля. Битый
+// totalBattles:'50000' не касует живой regularBattles:50000, битый
+// recordDamage не касует max_damage. cap — физический предел рекорда
+// за бой (урон <=20000, фраги <=7 в бою 7x7): невозможное — не рекорд.
+function pickNum(cap) {
+  for (let i = 1; i < arguments.length; i++) {
+    const v = arguments[i];
+    if (typeof v === 'number' && Number.isSafeInteger(v) && v >= 0 && (cap == null || v <= cap)) {
+      return v;
+    }
+  }
+  return null;
 }
 
 function careerAll(data) {
@@ -39,13 +73,8 @@ function careerAll(data) {
   // recordDamage / recordFrags, survival и hitRate (уже в процентах).
   // Нормализуем здесь, чтобы прогресс квестов считался из карьерного
   // итога, а не из несуществующих полей (иначе все квесты на бои — 0).
-  const battles = num(
-    a.totalBattles != null
-      ? a.totalBattles
-      : a.regularBattles != null
-        ? a.regularBattles
-        : a.battles,
-  );
+  const battles = pickNum(null, a.totalBattles, a.regularBattles, a.battles) || 0;
+  const regularBattles = pickNum(null, a.regularBattles);
   const survived =
     a.survived_battles != null
       ? num(a.survived_battles) <= battles
@@ -56,9 +85,10 @@ function careerAll(data) {
         : 0;
   return {
     battles: battles,
+    regularBattles: regularBattles,
     wins: num(a.wins),
-    max_damage: num(a.recordDamage != null ? a.recordDamage : a.max_damage),
-    max_frags: num(a.recordFrags != null ? a.recordFrags : a.max_frags),
+    max_damage: pickNum(20000, a.recordDamage, a.max_damage) || 0,
+    max_frags: pickNum(7, a.recordFrags, a.max_frags) || 0,
     survived_battles: survived,
     shots: num(a.shots),
     hits: num(a.hits),
@@ -73,7 +103,8 @@ function winStreak(battles) {
     cur = 0;
   // ПФАЗ230: не-массив — серия 0, не throw на битом store.
   (Array.isArray(battles) ? battles : []).forEach((b) => {
-    if (b && b.win === true) {
+    // ПАГ1-230: result-форма победы считается так же, как в марафоне.
+    if (b && (b.win === true || b.result === 'win' || b.result === 'victory')) {
       cur++;
       if (cur > best) best = cur;
     } else cur = 0;
@@ -81,11 +112,23 @@ function winStreak(battles) {
   return best;
 }
 
-function maxField(battles, field) {
+function maxField(battles, field, cap) {
   let m = 0;
   (Array.isArray(battles) ? battles : []).forEach((b) => {
-    const v = num(b && b[field]);
-    if (v > m) m = v;
+    const v = pickNum(cap, b && b[field]);
+    if (v != null && v > m) m = v;
+  });
+  return m;
+}
+// ПАГ1-230: максимум боёв на танке — по ОБОИМ спискам: пустой topTanks
+// не блокирует perTank (и наоборот).
+function tankBattlesMax(d) {
+  let m = 0;
+  [d && d.topTanks, d && d.perTank].forEach((list) => {
+    (Array.isArray(list) ? list : []).forEach((t) => {
+      const v = num(t && t.battles);
+      if (v > m) m = v;
+    });
   });
   return m;
 }
@@ -129,16 +172,7 @@ const QUESTS = [
     title: 'Свой танк',
     desc: '100 боёв на одном танке',
     target: 100,
-    progress: (d) => {
-      let m = 0;
-      (Array.isArray(d.topTanks) ? d.topTanks : Array.isArray(d.perTank) ? d.perTank : []).forEach(
-        (t) => {
-          const v = num(t && t.battles);
-          if (v > m) m = v;
-        },
-      );
-      return m;
-    },
+    progress: (d) => tankBattlesMax(d),
   },
   {
     id: 'tank-500',
@@ -146,16 +180,7 @@ const QUESTS = [
     title: 'Родной экипаж',
     desc: '500 боёв на одном танке',
     target: 500,
-    progress: (d) => {
-      let m = 0;
-      (Array.isArray(d.topTanks) ? d.topTanks : Array.isArray(d.perTank) ? d.perTank : []).forEach(
-        (t) => {
-          const v = num(t && t.battles);
-          if (v > m) m = v;
-        },
-      );
-      return m;
-    },
+    progress: (d) => tankBattlesMax(d),
   },
   {
     id: 'tank-1000',
@@ -163,16 +188,7 @@ const QUESTS = [
     title: 'Один танк — одна жизнь',
     desc: '1 000 боёв на одном танке',
     target: 1000,
-    progress: (d) => {
-      let m = 0;
-      (Array.isArray(d.topTanks) ? d.topTanks : Array.isArray(d.perTank) ? d.perTank : []).forEach(
-        (t) => {
-          const v = num(t && t.battles);
-          if (v > m) m = v;
-        },
-      );
-      return m;
-    },
+    progress: (d) => tankBattlesMax(d),
   },
   {
     id: 'wins-10000',
@@ -182,8 +198,12 @@ const QUESTS = [
     target: 10000,
     progress: (d) => {
       const a = careerAll(d);
-      // Победы не могут превышать бои (битый store не даёт квест даром).
-      return num(a.wins) <= num(a.battles) ? num(a.wins) : 0;
+      // ПАГ1-230: победы — обычные, сравниваются с обычными боями,
+      // а не с total (с rated/турнирами): wins=10000 при
+      // regularBattles=5000 невозможно и квест не открывает. Нет
+      // regularBattles — сравниваем с total, как раньше.
+      const base = a.regularBattles != null ? a.regularBattles : num(a.battles);
+      return num(a.wins) <= base ? num(a.wins) : 0;
     },
   },
   {
@@ -227,8 +247,8 @@ const QUESTS = [
     progress: (d) =>
       Math.max(
         num(careerAll(d).max_damage),
-        num(d.maxBattleDamage),
-        maxField(sessionList(d), 'damage'),
+        pickNum(20000, d.maxBattleDamage) || 0,
+        maxField(sessionList(d), 'damage', 20000),
       ),
   },
   {
@@ -240,8 +260,8 @@ const QUESTS = [
     progress: (d) =>
       Math.max(
         num(careerAll(d).max_damage),
-        num(d.maxBattleDamage),
-        maxField(sessionList(d), 'damage'),
+        pickNum(20000, d.maxBattleDamage) || 0,
+        maxField(sessionList(d), 'damage', 20000),
       ),
   },
   {
@@ -250,7 +270,7 @@ const QUESTS = [
     title: 'Один против всех',
     desc: '7 фрагов за бой',
     target: 7,
-    progress: (d) => Math.max(num(careerAll(d).max_frags), maxField(sessionList(d), 'frags')),
+    progress: (d) => Math.max(num(careerAll(d).max_frags), maxField(sessionList(d), 'frags', 7)),
   },
   {
     id: 'session-30',
@@ -269,8 +289,10 @@ const QUESTS = [
     progress: (d) => {
       const a = careerAll(d);
       if (num(a.battles) < 1000) return 0;
-      if (a.survivalPct != null) return Math.round(a.survivalPct * 10) / 10; // карьера уже даёт выживаемость в %
-      return num(a.battles) ? Math.round((100 * num(a.survived_battles)) / num(a.battles)) : 0;
+      // ПАГ1-230: сравнение с целью — по НЕокруглённому прогрессу:
+      // 59,95% и 595/1000=59,5% не открывают «60%+» округлением.
+      if (a.survivalPct != null) return a.survivalPct;
+      return num(a.battles) ? (100 * num(a.survived_battles)) / num(a.battles) : 0;
     },
   },
   {
@@ -282,9 +304,9 @@ const QUESTS = [
     progress: (d) => {
       const a = careerAll(d);
       if (num(a.battles) < 1000) return 0;
-      if (a.hitRatePct != null) return Math.round(a.hitRatePct * 10) / 10; // карьера уже даёт точность в %
+      if (a.hitRatePct != null) return a.hitRatePct; // ПАГ1-230: без округления до цели
       if (!num(a.shots) || num(a.hits) > num(a.shots)) return 0;
-      return Math.round((1000 * num(a.hits)) / num(a.shots)) / 10;
+      return (100 * num(a.hits)) / num(a.shots);
     },
   },
 ];
@@ -305,8 +327,18 @@ function recordedAt(unlocked, id) {
   if (typeof v !== 'string' || !/^\d{4}-\d{2}-\d{2}([T ]\d{2}:\d{2}.*)?$/.test(v)) {
     return { recorded: false, at: null, baseline: false };
   }
+  // ПАГ1-230: реальная календарная дата, а не rollover Date.parse
+  // (2026-02-31 -> март) и не эпоха до игры (1970-01-01).
+  const m = /^(\d{4})-(\d{2})-(\d{2})(?:[T ](\d{2}):(\d{2})(?::(\d{2}))?)?/.exec(v);
+  const y = +m[1];
+  const mo = +m[2];
+  const da = +m[3];
+  const cal = new Date(Date.UTC(y, mo - 1, da));
+  const calOk =
+    cal.getUTCFullYear() === y && cal.getUTCMonth() === mo - 1 && cal.getUTCDate() === da;
+  const timeOk = m[4] == null || (+m[4] < 24 && +m[5] < 60 && (m[6] == null || +m[6] < 60));
   const ts = Date.parse(v);
-  if (!Number.isFinite(ts) || ts > Date.now()) {
+  if (!calOk || !timeOk || y < 2014 || !Number.isFinite(ts) || ts > Date.now()) {
     return { recorded: false, at: null, baseline: false };
   }
   return { recorded: true, at: v, baseline: false };
@@ -318,7 +350,7 @@ function evaluateQuests(data, unlocked) {
     let p = 0;
     try {
       p = q.progress(data || {});
-    } catch (e) {
+    } catch (_e) {
       p = 0;
     }
     if (!Number.isFinite(p) || p < 0) p = 0; // пакет 5б
@@ -350,7 +382,12 @@ function planUnlocks(data, unlocked, opts) {
     .filter((q) => q.isNew)
     .map((q) => q.id);
   const seeded = opts && typeof opts.seeded === 'boolean' ? opts.seeded : null;
-  const noRecords = !unlocked || Object.keys(unlocked).length === 0;
+  // ПАГ1-230: baseline определяет отсутствие ВАЛИДНЫХ записей, а не
+  // ключей: {garbage:1} не касует тихий baseline ветерана.
+  const noRecords =
+    !unlocked ||
+    typeof unlocked !== 'object' ||
+    !QUESTS.some((q) => recordedAt(unlocked, q.id).recorded);
   const baselineMode = seeded === false || (seeded === null && noRecords && fresh.length > 3);
   if (baselineMode) return { baseline: fresh, fresh: [] };
   return { baseline: [], fresh: fresh };

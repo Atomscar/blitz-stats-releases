@@ -43,13 +43,22 @@ test('упаковка: проверка ПАДАЕТ при непокрыто�
     );
     const res = checkPackCompleteness(dir, null);
     assert.equal(res.ok, false);
-    assert.ok(res.errors.some((e) => e.includes('diagnostics.js')), res.errors.join('; '));
-    assert.ok(res.errors.some((e) => e.includes('sentry-init.js')), res.errors.join('; '));
+    assert.ok(
+      res.errors.some((e) => e.includes('diagnostics.js')),
+      res.errors.join('; '),
+    );
+    assert.ok(
+      res.errors.some((e) => e.includes('sentry-init.js')),
+      res.errors.join('; '),
+    );
     // дубль корень↔renderer тоже падает
     fs.mkdirSync(path.join(dir, 'renderer'));
     fs.writeFileSync(path.join(dir, 'renderer', 'diagnostics.js'), 'module.exports = {};\n');
     const res2 = checkPackCompleteness(dir, null);
-    assert.ok(res2.errors.some((e) => e.includes('дубль')), res2.errors.join('; '));
+    assert.ok(
+      res2.errors.some((e) => e.includes('дубль')),
+      res2.errors.join('; '),
+    );
   } finally {
     fs.rmSync(dir, { recursive: true, force: true });
   }
@@ -119,7 +128,8 @@ test('hardening: ни одного sandbox:false, hardenWebContents на каж�
 });
 
 test('CSP: meta во всех html окон, без внешних источников', () => {
-  for (const f of ['renderer/index.html', 'renderer/toast.html']) { // splash.html удалён: окно нигде не создавалось
+  for (const f of ['renderer/index.html', 'renderer/toast.html']) {
+    // splash.html удалён: окно нигде не создавалось
     const html = read(f);
     const m = html.match(/Content-Security-Policy" content="([^"]+)"/);
     assert.ok(m, f + ': нет CSP');
@@ -137,7 +147,10 @@ test('XSS: escHtml экранирует кавычки; вредоносный �
   const clanFn = html.match(/function clanMembersHtml\(members\)\{[\s\S]*?\n\}/)[0];
   const ctx = {};
   vm.createContext(ctx);
-  vm.runInContext(escLine + '\n' + clanFn + '\nthis.__clan = clanMembersHtml; this.__esc = escHtml;', ctx);
+  vm.runInContext(
+    escLine + '\n' + clanFn + '\nthis.__clan = clanMembersHtml; this.__esc = escHtml;',
+    ctx,
+  );
   const evil = '"><img src=x onerror=alert(1)>';
   const out = ctx.__clan([{ nickname: evil, role: evil, account_id: 1 }]);
   assert.ok(!out.includes('<img'), 'разметка ника не должна попасть в DOM: ' + out);
@@ -156,7 +169,9 @@ test('XSS-гейт: интерполяции nickname/message/provider/role то
     while ((m = re.exec(line)) !== null) {
       const e = m[1];
       if (
-        /(nickname|\.message|provider|\.role|lastApiError|updateMsg|activationMsg\.text|releaseNotes)/.test(e) &&
+        /(nickname|\.message|provider|\.role|lastApiError|updateMsg|activationMsg\.text|releaseNotes)/.test(
+          e,
+        ) &&
         !/escHtml|esc\(|toLocale/.test(e) &&
         !/===|!==/.test(e)
       ) {
@@ -265,6 +280,7 @@ test('санитизация источников: quests/farm/trend кламп�
     { date: '2026-12-10', regularBattles: 100, wins: 50, damageDealt: 100000 },
     { date: '2026-12-11', regularBattles: 110, wins: 90, damageDealt: 50000 },
   ]);
-  assert.equal(deltas[0].wins, 10);
+  assert.equal(deltas[0].wins, 0); // несогласованные победы неизвестны, не clamp
+  assert.equal(deltas[0].winsKnown, false);
   assert.equal(deltas[0].damage, 0);
 });

@@ -88,7 +88,7 @@ function readTailSync(filePath, size, keepBytes) {
   } finally {
     try {
       fs.closeSync(fd);
-    } catch (e) {
+    } catch (_e) {
       // Хвост уже прочитан; ошибка закрытия обрезку не отменяет.
     }
   }
@@ -101,12 +101,19 @@ function readTailSync(filePath, size, keepBytes) {
 // keepBytes больше maxBytes не имеет смысла (файл снова сверх порога)
 // и ограничивается maxBytes. Возвращает true, если обрезка была.
 function trimLogFile(filePath, maxBytes, keepBytes) {
+  try {
+    return trimLogFileInner(filePath, maxBytes, keepBytes);
+  } catch (_e) {
+    return false; // best-effort по контракту шапки: trim никогда не бросает
+  }
+}
+function trimLogFileInner(filePath, maxBytes, keepBytes) {
   const max = positiveInt(maxBytes, ERROR_LOG_MAX_BYTES);
   const keep = Math.min(positiveInt(keepBytes, ERROR_LOG_KEEP_BYTES), max);
   let st;
   try {
     st = fs.statSync(filePath);
-  } catch (e) {
+  } catch (_e) {
     return false; // файла ещё нет — обрезать нечего
   }
   if (!st.isFile() || st.size <= max) return false;
@@ -130,6 +137,18 @@ function capLogLine(line, capBytes) {
   // Резерв под маркер считаем по максимальной длине числа отрезанных
   // байт, чтобы итог не превысил cap, а число в маркере было точным.
   const reserve = Buffer.from(' …[строка обрезана, ещё ' + buf.length + ' байт]', 'utf8').length;
+  if (capBytes < reserve) {
+    // Cap меньше полного маркера: компактный маркер, итог всё равно <= cap.
+    let marker = Buffer.from(' …[+' + buf.length + ']', 'utf8');
+    if (marker.length > capBytes)
+      marker = Buffer.from('…', 'utf8').subarray(0, Math.max(0, capBytes));
+    const head = alignUtf8End(buf.subarray(0, Math.max(0, capBytes - marker.length)));
+    const omitted = buf.length - head.length;
+    const exact = Buffer.from(' …[+' + omitted + ']', 'utf8');
+    if (exact.length <= capBytes) marker = exact;
+    const head2 = alignUtf8End(buf.subarray(0, Math.max(0, capBytes - marker.length)));
+    return { buf: Buffer.concat([head2, marker]), truncatedBytes: buf.length - head2.length };
+  }
   const head = alignUtf8End(buf.subarray(0, Math.max(0, capBytes - reserve)));
   const omitted = buf.length - head.length;
   const marker = Buffer.from(' …[строка обрезана, ещё ' + omitted + ' байт]', 'utf8');
@@ -150,23 +169,30 @@ function appendLogRotated(filePath, line, maxBytes, keepBytes) {
     fs.mkdirSync(path.dirname(filePath), { recursive: true });
     try {
       trimmed = trimLogFile(filePath, max, keep);
-    } catch (e) {
+    } catch (_e) {
       // Ротация не удалась — запись важнее, пробуем дописать; строка
       // ограничена, поэтому рост за один append ограничен cap'ом.
     }
     const capped = capLogLine(line, keep);
+    try {
+      // Symlink на месте лога не ведёт запись наружу: ссылку убираем,
+      // пишем в обычный файл по пути лога (цель ссылки не трогаем).
+      if (fs.lstatSync(filePath).isSymbolicLink()) fs.unlinkSync(filePath);
+    } catch (e) {
+      if (!e || e.code !== 'ENOENT') throw e;
+    }
     fs.appendFileSync(filePath, Buffer.concat([capped.buf, Buffer.from('\n')]));
     try {
       if (fs.statSync(filePath).size > max) {
         trimmed = trimLogFile(filePath, max, keep) || trimmed;
       }
-    } catch (e) {
+    } catch (_e) {
       // Пост-trim не удался — следующий append повторит ротацию.
     }
     const result = { ok: true, trimmed };
     if (capped.truncatedBytes > 0) result.truncatedBytes = capped.truncatedBytes;
     return result;
-  } catch (e) {
+  } catch (_e) {
     return { ok: false, trimmed };
   }
 }
@@ -174,23 +200,38 @@ function appendLogRotated(filePath, line, maxBytes, keepBytes) {
 // Собирает *.dmp рекурсивно (Crashpad кладёт дампы в reports/,
 // на Windows бывают completed/pending). Чужие файлы (settings.dat,
 // metadata и т.п.) не трогаем вообще.
-function collectDumps(dir, out, depth) {
-  if (depth > 4) return out;
-  let entries;
-  try {
-    entries = fs.readdirSync(dir, { withFileTypes: true });
-  } catch (e) {
-    return out; // каталога нет — чистить нечего
-  }
-  for (const ent of entries) {
-    const full = path.join(dir, ent.name);
-    if (ent.isDirectory()) collectDumps(full, out, depth + 1);
-    else if (ent.isFile() && /\.dmp$/i.test(ent.name)) {
-      try {
-        const st = fs.statSync(full);
-        out.push({ path: full, mtimeMs: st.mtimeMs, size: st.size });
-      } catch (e) {
-        // Файл исчез между readdir и stat — пропускаем.
+function collectDumps(dir, out) {
+  // Итеративно и без капа глубины: глубокий дамп не остаётся
+  // неучтённым, стек не растёт. Symlink-каталоги не проходим (циклы),
+  // а symlink-дамп учитываем и удаляем саму ссылку, не цель.
+  const stack = [dir];
+  const seenDirs = new Set();
+  while (stack.length) {
+    const cur = stack.pop();
+    let real;
+    try {
+      real = fs.realpathSync(cur);
+    } catch (_e) {
+      continue; // каталога нет — чистить нечего
+    }
+    if (seenDirs.has(real)) continue;
+    seenDirs.add(real);
+    let entries;
+    try {
+      entries = fs.readdirSync(cur, { withFileTypes: true });
+    } catch (_e) {
+      continue;
+    }
+    for (const ent of entries) {
+      const full = path.join(cur, ent.name);
+      if (ent.isDirectory()) stack.push(full);
+      else if ((ent.isFile() || ent.isSymbolicLink()) && /\.dmp$/i.test(ent.name)) {
+        try {
+          const st = fs.lstatSync(full);
+          out.push({ path: full, mtimeMs: st.mtimeMs, size: st.size });
+        } catch (_e) {
+          // Файл исчез между readdir и lstat — пропускаем.
+        }
       }
     }
   }
@@ -213,7 +254,12 @@ function pruneCrashDumps(dir, opts) {
     typeof o.maxAgeDays === 'number' && o.maxAgeDays > 0 ? o.maxAgeDays : CRASH_DUMP_MAX_AGE_DAYS;
   const nowMs = Number.isFinite(o.nowMs) ? o.nowMs : Date.now();
   const cutoff = nowMs - maxAgeDays * 864e5;
-  const dumps = collectDumps(String(dir || ''), [], 0).sort((a, b) => b.mtimeMs - a.mtimeMs);
+  const dumps = collectDumps(String(dir || ''), []).sort((a, b) => {
+    // Будущий mtime (скачок часов) не монополизирует keep-слот:
+    // такой дамп считается самым старым, свежий настоящий сохраняется.
+    const eff = (d) => (d.mtimeMs > nowMs ? -Infinity : d.mtimeMs);
+    return eff(b) - eff(a);
+  });
   const removed = [];
   dumps.forEach((d, i) => {
     if (keep > 0 && i === 0) return; // самый новый дамп храним, пока keep>=1
@@ -221,7 +267,7 @@ function pruneCrashDumps(dir, opts) {
     try {
       fs.unlinkSync(d.path);
       removed.push(d.path);
-    } catch (e) {
+    } catch (_e) {
       // Заблокирован/уже удалён — следующая чистка повторит.
     }
   });

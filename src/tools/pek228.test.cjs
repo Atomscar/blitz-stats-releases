@@ -20,7 +20,10 @@ function gameDay(ms) {
   const d = new Date(ms);
   d.setHours(d.getHours() - 5);
   return (
-    d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' +
+    d.getFullYear() +
+    '-' +
+    String(d.getMonth() + 1).padStart(2, '0') +
+    '-' +
     String(d.getDate()).padStart(2, '0')
   );
 }
@@ -34,33 +37,110 @@ const ctx = {
 const T = (h, m) => new Date(2026, 11, 12, h, m || 0).getTime();
 const REPLAYS = [
   // вчера, до сессии: IS-7 обычный
-  { ts: new Date(2026, 11, 11, 20, 0).getTime(), tankId: 1, tankName: 'IS-7', roomType: 'Обычный бой', result: 'win', credits: 30000, xp: 1000, freeXp: 50, durationSecs: 300 },
+  {
+    ts: new Date(2026, 11, 11, 20, 0).getTime(),
+    tankId: 1,
+    tankName: 'IS-7',
+    roomType: 'Обычный бой',
+    result: 'win',
+    credits: 30000,
+    xp: 1000,
+    freeXp: 50,
+    durationSecs: 300,
+  },
   // сегодня в сессии
-  { ts: T(10, 30), tankId: 1, tankName: 'IS-7', roomType: 'Обычный бой', result: 'win', credits: 40000, xp: 1200, freeXp: 60, durationSecs: 240 },
-  { ts: T(11, 0), tankId: 2, tankName: 'E 75', roomType: 'Рейтинговый бой', result: 'loss', credits: 10000, xp: 500, freeXp: null, durationSecs: 360 },
+  {
+    ts: T(10, 30),
+    tankId: 1,
+    tankName: 'IS-7',
+    roomType: 'Обычный бой',
+    result: 'win',
+    credits: 40000,
+    xp: 1200,
+    freeXp: 60,
+    durationSecs: 240,
+  },
+  {
+    ts: T(11, 0),
+    tankId: 2,
+    tankName: 'E 75',
+    roomType: 'Рейтинговый бой',
+    result: 'loss',
+    credits: 10000,
+    xp: 500,
+    freeXp: null,
+    durationSecs: 360,
+  },
   // сегодня, но до начала сессии (09:00)
-  { ts: T(9, 0), tankId: 2, tankName: 'E 75', roomType: 'Обычный бой', result: 'win', credits: 20000, xp: 800, durationSecs: null },
+  {
+    ts: T(9, 0),
+    tankId: 2,
+    tankName: 'E 75',
+    roomType: 'Обычный бой',
+    result: 'win',
+    credits: 20000,
+    xp: 800,
+    durationSecs: null,
+  },
   // тренировка — не экономика
-  { ts: T(11, 30), tankId: 1, tankName: 'IS-7', roomType: 'Тренировочная комната', result: 'win', credits: 0, xp: 0, durationSecs: 120 },
+  {
+    ts: T(11, 30),
+    tankId: 1,
+    tankName: 'IS-7',
+    roomType: 'Тренировочная комната',
+    result: 'win',
+    credits: 0,
+    xp: 0,
+    durationSecs: 120,
+  },
   // мусор без цифр
   { ts: T(12, 0), tankId: 3, tankName: 'X', credits: null, xp: null },
 ];
 const JOURNAL = [
-  { at: new Date(T(10, 35)).toISOString(), tank: 'IS-7', credits: 40000, xp: 1200, source: 'manual-entry' },
-  { at: new Date(T(11, 5)).toISOString(), tank: 'E 75', credits: 9000, xp: 450, source: 'ocr-screenshot' },
+  {
+    at: new Date(T(10, 35)).toISOString(),
+    tank: 'IS-7',
+    credits: 40000,
+    xp: 1200,
+    source: 'manual-entry',
+  },
+  {
+    at: new Date(T(11, 5)).toISOString(),
+    tank: 'E 75',
+    credits: 9000,
+    xp: 450,
+    source: 'ocr-screenshot',
+  },
 ];
 function model(extra) {
-  return Pek.economyModel(Object.assign({
-    replays: REPLAYS, journal: JOURNAL, sessionStartedAt: T(10, 0),
-    today: '2026-12-12', gameDayFn: gameDay,
-    snapshots: [{ date: '2026-12-05', regularBattles: 1000, xp: 700000 }],
-    career: { regularBattles: 1010, xp: 708000 }, weekFromDate: '2026-12-05',
-  }, extra || {}));
+  return Pek.economyModel(
+    Object.assign(
+      {
+        replays: REPLAYS,
+        journal: JOURNAL,
+        sessionStartedAt: T(10, 0),
+        today: '2026-12-12',
+        gameDayFn: gameDay,
+        snapshots: [{ date: '2026-12-05', regularBattles: 1000, xp: 700000 }],
+        career: { regularBattles: 1010, xp: 708000 },
+        weekFromDate: '2026-12-05',
+      },
+      extra || {},
+    ),
+  );
 }
 
 // --- Фаза 1: свежий store, дефолты как есть ---
 test('ПЭК-1 фаза1: пустой профиль — честное отсутствие, баланс не выдуман', () => {
-  const m = Pek.economyModel({ replays: [], journal: [], sessionStartedAt: null, today: '2026-12-12', gameDayFn: gameDay, snapshots: [], career: null });
+  const m = Pek.economyModel({
+    replays: [],
+    journal: [],
+    sessionStartedAt: null,
+    today: '2026-12-12',
+    gameDayFn: gameDay,
+    snapshots: [],
+    career: null,
+  });
   assert.equal(m.available, false);
   assert.equal(m.all.battles, 0);
   assert.equal(m.all.credits, null);
@@ -91,8 +171,10 @@ test('ПЭК-2: суммы сессии/дня/всех сходятся, тре
   const m = model();
   assert.equal(m.available, true);
   // все: 30000+40000+10000+20000
-  assert.deepEqual([m.all.battles, m.all.credits, m.all.creditsPerBattle, m.all.xp, m.all.freeXp],
-    [4, 100000, 25000, 3500, 110]);
+  assert.deepEqual(
+    [m.all.battles, m.all.credits, m.all.creditsPerBattle, m.all.xp, m.all.freeXp],
+    [4, 100000, 25000, 3500, 110],
+  );
   // сессия с 10:00: 40000+10000, опыт 1700
   assert.deepEqual([m.session.battles, m.session.credits, m.session.xp], [2, 50000, 1700]);
   // сегодня: 40000+10000+20000
@@ -109,7 +191,10 @@ test('ПЭК-2: по танкам и режимам суммы сходятся 
   assert.equal(tankSum, m.all.credits);
   assert.equal(modeSum, m.all.credits);
   const is7 = m.byTank.find((r) => r.label === 'IS-7');
-  assert.deepEqual([is7.battles, is7.credits, is7.creditsPerBattle, is7.xpPerBattle], [2, 70000, 35000, 1100]);
+  assert.deepEqual(
+    [is7.battles, is7.credits, is7.creditsPerBattle, is7.xpPerBattle],
+    [2, 70000, 35000, 1100],
+  );
   const rated = m.byMode.find((r) => r.label === 'Рейтинговый бой');
   assert.deepEqual([rated.battles, rated.credits], [1, 10000]);
 });
@@ -131,21 +216,42 @@ test('ПЭК-2: журнал помечен источником, не сумм�
 
 test('ПЭК-2: опыт по снимкам — дельта известна, старый снимок без xp честно null', () => {
   const m = model();
-  assert.deepEqual([m.snapshotXpWeek.xp, m.snapshotXpWeek.battles, m.snapshotXpWeek.xpPerBattle],
-    [8000, 10, 800]);
-  assert.equal(Pek.snapshotXp([{ date: '2026-12-05', regularBattles: 1000 }],
-    { regularBattles: 1010, xp: 708000 }, '2026-12-05'), null);
-  const contra = Pek.snapshotXp([{ date: '2026-12-05', regularBattles: 1000, xp: 900000 }],
-    { regularBattles: 1010, xp: 708000 }, '2026-12-05');
+  assert.deepEqual(
+    [m.snapshotXpWeek.xp, m.snapshotXpWeek.battles, m.snapshotXpWeek.xpPerBattle],
+    [8000, 10, 800],
+  );
+  assert.equal(
+    Pek.snapshotXp(
+      [{ date: '2026-12-05', regularBattles: 1000 }],
+      { regularBattles: 1010, xp: 708000 },
+      '2026-12-05',
+    ),
+    null,
+  );
+  const contra = Pek.snapshotXp(
+    [{ date: '2026-12-05', regularBattles: 1000, xp: 900000 }],
+    { regularBattles: 1010, xp: 708000 },
+    '2026-12-05',
+  );
   assert.equal(contra.contradiction, true);
 });
 
 test('ПЭК-2: ps228 захватывает xp снимка вперёд, начало дня не сдвигается', () => {
-  let list = Ps.recordDay([], { regularBattles: 100, wins: 60, damageDealt: 180000, xp: 70000 },
-    '2026-12-12', 42, {});
+  let list = Ps.recordDay(
+    [],
+    { regularBattles: 100, wins: 60, damageDealt: 180000, xp: 70000 },
+    '2026-12-12',
+    42,
+    {},
+  );
   assert.equal(list[0].xp, 70000);
-  list = Ps.recordDay(list, { regularBattles: 105, wins: 63, damageDealt: 189000, xp: 74000 },
-    '2026-12-12', 42, {});
+  list = Ps.recordDay(
+    list,
+    { regularBattles: 105, wins: 63, damageDealt: 189000, xp: 74000 },
+    '2026-12-12',
+    42,
+    {},
+  );
   assert.equal(list[0].xp, 70000, 'начало дня сохранено');
   assert.equal(list[0].endXp, 74000, 'конец дня обновлён');
 });
@@ -154,7 +260,10 @@ test('ПЭК-2: проводка — одна карточка, дубль rpEco
   assert.ok(html.includes('💰 Экономика аккаунта'));
   assert.ok(html.includes('Pek228.economyHtml'));
   assert.ok(!html.includes('rpEcon'), 'дубль кредитов/бой убран');
-  assert.ok(!html.includes('Экономика боя (распознано'), 'старая карточка заменена, не продублирована');
+  assert.ok(
+    !html.includes('Экономика боя (распознано'),
+    'старая карточка заменена, не продублирована',
+  );
   assert.ok(html.includes('<script src="pek228.js"'));
   assert.ok(main.includes("require('./renderer/pek228.js')"));
   assert.ok(main.includes('Pek228.economyModel'));

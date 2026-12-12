@@ -13,7 +13,6 @@
   if (typeof module === 'object' && module.exports) module.exports = factory();
   else root.TankLab229 = factory();
 })(typeof self !== 'undefined' ? self : this, () => {
-  'use strict';
   // spec: [hp, speed, view, alpha, pen, reload, dpm, priceType, price, gunType, tier, tankType]
   const FIELDS = [
     { key: 'hp', label: 'Прочность', idx: 0, unit: ' HP', better: 'high' },
@@ -222,7 +221,7 @@
     let expected;
     let probAtLeastOne;
     if (guaranteedEvery > 0) {
-      probAtLeastOne = count >= guaranteedEvery ? 1 : 1 - Math.pow(q, count);
+      probAtLeastOne = count >= guaranteedEvery ? 1 : 1 - q ** count;
       if (count * guaranteedEvery <= 2000000) {
         // Точный DP по счётчику попыток без выпадений.
         let dist = new Array(guaranteedEvery).fill(0);
@@ -240,13 +239,13 @@
       } else {
         // Большая выборка: ожидание по средней длине цикла усечённой
         // геометрии E[L]=(1-q^G)/p (при p=0 цикл ровно G).
-        const cycle = p > 0 ? (1 - Math.pow(q, guaranteedEvery)) / p : guaranteedEvery;
+        const cycle = p > 0 ? (1 - q ** guaranteedEvery) / p : guaranteedEvery;
         expected = count / cycle;
       }
       expected = Math.max(expected, guaranteed);
     } else {
       expected = count * p;
-      probAtLeastOne = p >= 1 ? 1 : 1 - Math.pow(q, count);
+      probAtLeastOne = p >= 1 ? 1 : 1 - q ** count;
     }
     const totalCost = price != null && price >= 0 ? price * count : null;
     return {

@@ -117,7 +117,7 @@ test('свежие дефолты: выключено и без Client ID — м
 
 test('закрытие Discord: статус false, нет реджектов, reconnect запланирован', async () => {
   const timers = fakeTimers();
-  const state = { enabled: true, clientId: '123', discordUp: true };
+  const state = { enabled: true, clientId: '12345678901234567', discordUp: true };
   const { presence, lib } = makePresence(state, timers);
   const rejections = [];
   const onRejection = (e) => rejections.push(e);
@@ -144,7 +144,7 @@ test('закрытие Discord: статус false, нет реджектов, r
 
 test('дедуп: повторный broadcast той же активности — один setActivity', async () => {
   const timers = fakeTimers();
-  const state = { enabled: true, clientId: '123', discordUp: true };
+  const state = { enabled: true, clientId: '12345678901234567', discordUp: true };
   const { presence, lib } = makePresence(state, timers);
   await presence.start();
   for (let i = 0; i < 5; i++) presence.update(ACT);
@@ -153,13 +153,17 @@ test('дедуп: повторный broadcast той же активности 
     session: { battles: 11, wins: 7, winrate: 63.6, avgDamage: 2100 },
   });
   presence.update(changed);
+  // AF01: пока первый setActivity в полёте, изменившаяся активность
+  // стоит в очереди и уходит после ответа, а не вторым висящим запросом.
+  await new Promise((resolve) => setImmediate(resolve));
+  await new Promise((resolve) => setImmediate(resolve));
   assert.equal(lib.clients[0].setActivityCalls.length, 2, 'изменилась — отправилась');
   await presence.stop();
 });
 
 test('reconnect после возврата Discord: свежий клиент, активность переотправлена', async () => {
   const timers = fakeTimers();
-  const state = { enabled: true, clientId: '123', discordUp: true };
+  const state = { enabled: true, clientId: '12345678901234567', discordUp: true };
   const { presence, lib } = makePresence(state, timers);
   await presence.start();
   presence.update(ACT);
@@ -180,7 +184,7 @@ test('reconnect после возврата Discord: свежий клиент, 
 
 test('Discord запущен позже приложения: первый login падает, retry подключает', async () => {
   const timers = fakeTimers();
-  const state = { enabled: true, clientId: '123', discordUp: false };
+  const state = { enabled: true, clientId: '12345678901234567', discordUp: false };
   const { presence } = makePresence(state, timers);
   const r = await presence.start();
   assert.equal(r.ok, false);
@@ -198,7 +202,12 @@ test('Discord запущен позже приложения: первый login
 
 test('отклонённый setActivity: без unhandledRejection, статус честный, reconnect', async () => {
   const timers = fakeTimers();
-  const state = { enabled: true, clientId: '123', discordUp: true, setActivityFails: true };
+  const state = {
+    enabled: true,
+    clientId: '12345678901234567',
+    discordUp: true,
+    setActivityFails: true,
+  };
   const { presence, lib } = makePresence(state, timers);
   const rejections = [];
   const onRejection = (e) => rejections.push(e);
@@ -221,7 +230,7 @@ test('отклонённый setActivity: без unhandledRejection, стату�
 
 test('stop() отменяет reconnect и честно отключает', async () => {
   const timers = fakeTimers();
-  const state = { enabled: true, clientId: '123', discordUp: false };
+  const state = { enabled: true, clientId: '12345678901234567', discordUp: false };
   const { presence, lib } = makePresence(state, timers);
   await presence.start();
   assert.equal(timers.pending().length, 1);

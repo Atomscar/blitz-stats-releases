@@ -25,10 +25,23 @@ test('game-detect: собственный процесс — не игра', () 
 });
 
 test('game-detect: настоящая игра матчится, чужие с blitz — нет', () => {
-  for (const n of ['wotblitz.exe', 'WOTBLITZ.EXE', 'wotblitz_uwp.exe', 'world of tanks blitz.exe']) {
+  for (const n of [
+    'wotblitz.exe',
+    'WOTBLITZ.EXE',
+    'wotblitz_uwp.exe',
+    'world of tanks blitz.exe',
+  ]) {
     assert.strictEqual(G.looksLikeBlitz(n), true, n);
   }
-  for (const n of ['explorer.exe', 'chrome.exe', 'blitz.exe', 'blitzkrieg.exe', 'my-blitz-tool.exe', '']) { // ПИГР230: голый blitz.exe не игра
+  for (const n of [
+    'explorer.exe',
+    'chrome.exe',
+    'blitz.exe',
+    'blitzkrieg.exe',
+    'my-blitz-tool.exe',
+    '',
+  ]) {
+    // ПИГР230: голый blitz.exe не игра
     assert.strictEqual(G.looksLikeBlitz(n), false, n);
   }
 });

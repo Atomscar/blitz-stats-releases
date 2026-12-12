@@ -42,19 +42,40 @@ function syntheticReplay() {
     ]);
     players.push(lenField(201, Buffer.concat([field(1, accountId), lenField(2, info)])));
     const rInfo = Buffer.concat([
-      field(2, 30000), field(3, 900), field(4, 10), field(5, 8), field(7, 6),
-      field(8, i === 0 ? 2500 : 1000 + i), field(9, 300), field(10, 200),
-      field(18, i === 0 ? 2 : 1), field(101, accountId), field(103, 7169), field(117, 700),
+      field(2, 30000),
+      field(3, 900),
+      field(4, 10),
+      field(5, 8),
+      field(7, 6),
+      field(8, i === 0 ? 2500 : 1000 + i),
+      field(9, 300),
+      field(10, 200),
+      field(18, i === 0 ? 2 : 1),
+      field(101, accountId),
+      field(103, 7169),
+      field(117, 700),
     ]);
     results.push(lenField(301, Buffer.concat([field(1, i), lenField(2, rInfo)])));
   }
   const author = Buffer.concat([
-    field(1, 500), field(2, 42000), field(3, 1100), field(4, 10), field(5, 8),
-    field(7, 6), field(8, 2500), field(101, 1000), field(102, 1),
+    field(1, 500),
+    field(2, 42000),
+    field(3, 1100),
+    field(4, 10),
+    field(5, 8),
+    field(7, 6),
+    field(8, 2500),
+    field(101, 1000),
+    field(102, 1),
   ]);
   const pb = Buffer.concat([
-    field(1, (0 << 16) | 27), field(2, 1765500000), field(3, 1), field(9, 1),
-    lenField(8, author), ...players, ...results,
+    field(1, (0 << 16) | 27),
+    field(2, 1765500000),
+    field(3, 1),
+    field(9, 1),
+    lenField(8, author),
+    ...players,
+    ...results,
   ]);
   // pickle protocol 2: PROTO, LONG1 arena id, BINBYTES pb, TUPLE2, STOP
   const arena = Buffer.from([0x80, 0x02, 0x8a, 0x04, 0x39, 0x30, 0x00, 0x00]);
@@ -62,10 +83,17 @@ function syntheticReplay() {
   pbHead[0] = 0x42;
   pbHead.writeInt32LE(pb.length, 1);
   const dat = Buffer.concat([arena, pbHead, pb, Buffer.from([0x86, 0x2e])]);
-  const meta = Buffer.from(JSON.stringify({
-    playerName: 'Me', mapId: 27, mapName: 'Canyon', battleDuration: 240,
-    playerVehicleName: 'R45_IS-7', version: '11.22', battleStartTime: 1765500000,
-  }));
+  const meta = Buffer.from(
+    JSON.stringify({
+      playerName: 'Me',
+      mapId: 27,
+      mapName: 'Canyon',
+      battleDuration: 240,
+      playerVehicleName: 'R45_IS-7',
+      version: '11.22',
+      battleStartTime: 1765500000,
+    }),
+  );
   return zipStore([
     ['meta.json', meta],
     ['battle_results.dat', dat],
@@ -123,12 +151,18 @@ function zipStore(entries) {
 
 test('свежие дефолты А12: автосброс 06:00, watcher выключен', () => {
   assert.deepStrictEqual(A12.normalizeA12Settings(null), A12.A12_DEFAULTS);
-  assert.strictEqual(A12.normalizeA12Settings({ sessionAutoResetHour: 99 }).sessionAutoResetHour, 6);
+  assert.strictEqual(
+    A12.normalizeA12Settings({ sessionAutoResetHour: 99 }).sessionAutoResetHour,
+    6,
+  );
   assert.strictEqual(A12.normalizeA12Settings({ sessionAutoResetHour: 4 }).sessionAutoResetHour, 4);
 });
 
 test('синтетический реплей: парсер даёт урон/ассист/блок/14 игроков/клан', async () => {
-  const entry = await ReplayParser.parseReplay(new Uint8Array(syntheticReplay()), 'synthetic.wotbreplay');
+  const entry = await ReplayParser.parseReplay(
+    new Uint8Array(syntheticReplay()),
+    'synthetic.wotbreplay',
+  );
   assert.strictEqual(entry.damage, 2500);
   assert.strictEqual(entry.assisted, 500);
   assert.strictEqual(entry.blocked, 700);
@@ -166,7 +200,9 @@ test('состав боя: API-цифры, шкала цветов текуща�
   assert.strictEqual(A12.winrateBand(70), 'purple');
   assert.strictEqual(A12.winrateBand(49.9), 'white');
   const entry = {
-    ts: 1000, accountId: 1, damage: 2000,
+    ts: 1000,
+    accountId: 1,
+    damage: 2000,
     players: [
       { accountId: 1, nickname: 'Me', team: 1, tankId: 10 },
       { accountId: 2, nickname: 'Foe', team: 2, tankId: 11, clanTag: 'ABC' },
@@ -198,7 +234,11 @@ test('сессия/стрики/тильт/фазы/рекорды/истори�
   ];
   const st = A12.streaksTilt(battles);
   assert.deepStrictEqual([st.kind, st.n, st.bestWin, st.bestLoss, st.tilt], ['L', 3, 1, 3, true]);
-  assert.deepStrictEqual(A12.sessionRecords(battles), { maxDamage: 3000, maxXp: 1200, maxFrags: 4 });
+  assert.deepStrictEqual(A12.sessionRecords(battles), {
+    maxDamage: 3000,
+    maxXp: 1200,
+    maxFrags: 4,
+  });
   const days = A12.historyByDays(battles);
   assert.strictEqual(days[0].date, '2026-12-12');
   assert.strictEqual(days[0].winrate, 0);
@@ -219,7 +259,10 @@ test('автосброс в настраиваемый час и архив от
   const arch = A12.archiveSession([], session, [{ win: true }], now);
   assert.strictEqual(arch.archived, true);
   assert.strictEqual(arch.archive[0].winrate, 60);
-  assert.strictEqual(A12.sessionVsPrevious(arch.archive, { winrate: 70, avgDamage: 2000 }).winrateDelta, 10);
+  assert.strictEqual(
+    A12.sessionVsPrevious(arch.archive, { winrate: 70, avgDamage: 2000 }).winrateDelta,
+    10,
+  );
 });
 
 test('танки сессии vs карьера, клан, пресеты попапа', () => {
@@ -238,10 +281,10 @@ test('танки сессии vs карьера, клан, пресеты поп
 test('OCR медалей, прогноз, панель противника, комбинированный', () => {
   const medals = A12.classifyMedalsOcr('Медаль Колобанова и Воин', null);
   assert.deepStrictEqual(medals.medals, ['medalKolobanov', 'warrior']);
-  const fc = A12.forecastBattle(
-    { tankId: 1, name: 'ИС-7', battles: 100, avgDamage: 1900 },
-    [{ tankId: 1, assisted: 300 }, { tankId: 1, assisted: 500 }],
-  );
+  const fc = A12.forecastBattle({ tankId: 1, name: 'ИС-7', battles: 100, avgDamage: 1900 }, [
+    { tankId: 1, assisted: 300 },
+    { tankId: 1, assisted: 500 },
+  ]);
   assert.strictEqual(fc.expectedDamage, 1900);
   assert.strictEqual(fc.expectedAssisted, 400);
   assert.strictEqual(A12.forecastBattle({ battles: 5, avgDamage: 1000 }, []).available, false);
@@ -281,6 +324,9 @@ test('a12State + self-check производных', () => {
     sessionStartedAt: 0,
   });
   assert.strictEqual(state.summary.winrate, 75);
-  assert.strictEqual(state.counters.session.combined, 2700);
+  // AO16: реплей 1 из 4 боёв сессии — сумма сессии не выдумывается:
+  // combined сессии null, combined последнего боя честно 2700.
+  assert.strictEqual(state.counters.session.combined, null);
+  assert.strictEqual(state.counters.last.combined, 2700);
   assert.deepStrictEqual(A12.selfCheckA12(state), { ok: true, problems: [] });
 });

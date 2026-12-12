@@ -9,7 +9,14 @@ const SRC = path.join(__dirname, '..');
 const R = (win, damage) => ({ win, damage });
 
 test('события: серия поражений, тренд, рекорд, антиспам', () => {
-  const rs = [R(true, 1000), R(true, 1100), R(false, 900), R(false, 800), R(false, 700), R(false, 600)];
+  const rs = [
+    R(true, 1000),
+    R(true, 1100),
+    R(false, 900),
+    R(false, 800),
+    R(false, 700),
+    R(false, 600),
+  ];
   const out = C.sessionEvents(rs, { avgDamage: 1800 });
   assert.ok(out.events.some((e) => e.type === 'tilt'));
   assert.equal(out.streak.length, 4);
@@ -25,7 +32,8 @@ test('точный кэш: порядок ключей не важен, знач
   assert.equal(C.cacheKey({ a: 1, b: [2, 3] }), C.cacheKey({ b: [2, 3], a: 1 }));
   assert.notEqual(C.cacheKey({ a: 1 }), C.cacheKey({ a: 2 }));
   const cache = C.createExactCache({ max: 2, ttlMs: 1000 });
-  cache.set('k1', 'v1', 0); cache.set('k2', 'v2', 0);
+  cache.set('k1', 'v1', 0);
+  cache.set('k2', 'v2', 0);
   assert.equal(cache.get('k1', 10), 'v1');
   cache.set('k3', 'v3', 20);
   assert.equal(cache.get('k2', 30), null);
@@ -36,7 +44,11 @@ test('точный кэш: порядок ключей не важен, знач
 test('прогноз: малая выборка честно null, калибровка Brier считается', () => {
   assert.equal(C.fitPlatt([{ score: 0.6, outcome: 1 }]).ok, false);
   const pairs = [];
-  for (let i = 0; i < 100; i++) pairs.push({ score: i % 2 ? 0.8 : 0.2, outcome: i % 5 === 0 ? (i % 2 ? 0 : 1) : (i % 2 ? 1 : 0) });
+  for (let i = 0; i < 100; i++)
+    pairs.push({
+      score: i % 2 ? 0.8 : 0.2,
+      outcome: i % 5 === 0 ? (i % 2 ? 0 : 1) : i % 2 ? 1 : 0,
+    });
   const fit = C.fitPlatt(pairs);
   assert.equal(fit.ok, true);
   assert.ok(fit.brier < fit.brierBase);
@@ -50,12 +62,33 @@ test('виджет: DIP, якорь, shape, палитры контраст, п�
   assert.equal(C.dipToPhysical(100, 1.5), 150);
   assert.equal(C.physicalToDip(150, 1.5), 100);
   assert.equal(C.dipToPhysical(100, 0), null);
-  const pos = C.anchorPosition({ x: 960, y: 540 }, { x: 0, y: 0, width: 1920, height: 1080 }, { x: 1920, y: 0, width: 1280, height: 720 });
+  const pos = C.anchorPosition(
+    { x: 960, y: 540 },
+    { x: 0, y: 0, width: 1920, height: 1080 },
+    { x: 1920, y: 0, width: 1280, height: 720 },
+  );
   assert.deepEqual(pos, { x: 2560, y: 360 });
-  assert.deepEqual(C.clickShape([{ x: -5, y: 0, width: 50, height: 20 }, { x: 0, y: 0, width: 0, height: 9 }], { width: 100, height: 40 }),
-    [{ x: 0, y: 0, width: 45, height: 20 }]);
+  assert.deepEqual(
+    C.clickShape(
+      [
+        { x: -5, y: 0, width: 50, height: 20 },
+        { x: 0, y: 0, width: 0, height: 9 },
+      ],
+      { width: 100, height: 40 },
+    ),
+    [{ x: 0, y: 0, width: 45, height: 20 }],
+  );
   for (const p of Object.values(C.PALETTES)) assert.equal(C.validatePalette(p).ok, true, p.label);
-  assert.equal(C.validatePalette({ bg: '#ffffff', text: '#eeeeee', accent: '#000000', good: '#00aa00', bad: '#aa0000' }).ok, false);
+  assert.equal(
+    C.validatePalette({
+      bg: '#ffffff',
+      text: '#eeeeee',
+      accent: '#000000',
+      good: '#00aa00',
+      bad: '#aa0000',
+    }).ok,
+    false,
+  );
   const applied = C.applyPreset({ widgetScale: 9, custom: 1 }, 'ghost');
   assert.equal(applied.settings.widgetClickThrough, true);
   assert.equal(applied.settings.custom, 1);
@@ -94,12 +127,20 @@ test('shape: флаг выкл — none/reset полным окном, вкл �
   });
   // Блок 10,10 100x50 CSS при масштабе 1.5: 15,15 150x75 DIP + запас 3 DIP.
   assert.deepEqual(
-    C.shapeDecision({ flagOn: true, rects: [{ x: 10, y: 10, width: 100, height: 50 }], win, scale: 1.5 }),
+    C.shapeDecision({
+      flagOn: true,
+      rects: [{ x: 10, y: 10, width: 100, height: 50 }],
+      win,
+      scale: 1.5,
+    }),
     { action: 'set', rects: [{ x: 12, y: 12, width: 156, height: 81 }] },
   );
   // Нет видимых блоков — виджет целиком не прячем, сброс полным окном.
   assert.equal(C.shapeDecision({ flagOn: true, rects: [], win }).action, 'reset');
-  assert.equal(C.shapeDecision({ flagOn: true, rects: [{ x: 0, y: 0, width: 0, height: 0 }], win }).action, 'reset');
+  assert.equal(
+    C.shapeDecision({ flagOn: true, rects: [{ x: 0, y: 0, width: 0, height: 0 }], win }).action,
+    'reset',
+  );
   assert.equal(C.shapeDecision({ flagOn: true, rects: [], win: null }).action, 'none');
 });
 
@@ -140,7 +181,9 @@ test('exact-кэш ИИ подключён в сетевые вызовы до �
   }
   // Совет виджета: тот же snapshotHash — ключ кэша, проверка до кулдауна шлюза.
   const adv = main.slice(main.indexOf('async function maybeWidgetAdvice'));
-  assert.ok(adv.indexOf("aiExact.getRaw('widget-advice:'") < adv.indexOf('ADVICE_GATEWAY_COOLDOWN_MS'));
+  assert.ok(
+    adv.indexOf("aiExact.getRaw('widget-advice:'") < adv.indexOf('ADVICE_GATEWAY_COOLDOWN_MS'),
+  );
   assert.ok(adv.includes("aiExact.store('widget-advice:' + snapshotHash, checked.text)"));
 });
 
@@ -242,10 +285,20 @@ test('ПКОУЧ: прогноз не инвертируется, потолок
 
 test('ПКОУЧ: антиспам cooldown для tilt, кэш без коллизий, якорь, палитры, попап', () => {
   assert.equal(
-    C.shouldNotify({ seenKeys: ['lossstreak-3'], lastAt: 100000 }, { key: 'lossstreak-4', priority: 90 }, 100100, 300000).show,
+    C.shouldNotify(
+      { seenKeys: ['lossstreak-3'], lastAt: 100000 },
+      { key: 'lossstreak-4', priority: 90 },
+      100100,
+      300000,
+    ).show,
     false,
   );
-  const noTime = C.shouldNotify({ seenKeys: [], lastAt: null }, { key: 'x', priority: 50 }, null, 300000);
+  const noTime = C.shouldNotify(
+    { seenKeys: [], lastAt: null },
+    { key: 'x', priority: 50 },
+    null,
+    300000,
+  );
   assert.ok(noTime.nextState.lastAt > 0);
   const circ = { a: 1 };
   circ.self = circ;
@@ -266,11 +319,21 @@ test('ПКОУЧ: антиспам cooldown для tilt, кэш без колл�
   );
   assert.deepEqual(anch, { x: 840, y: 600 });
   assert.equal(
-    C.anchorPosition({ x: 10, y: 10 }, { x: 0, y: 0, width: 100, height: 100 }, { x: 0, y: 0, width: NaN, height: 100 }),
+    C.anchorPosition(
+      { x: 10, y: 10 },
+      { x: 0, y: 0, width: 100, height: 100 },
+      { x: 0, y: 0, width: NaN, height: 100 },
+    ),
     null,
   );
   assert.equal(
-    C.validatePalette({ bg: '#ffffff', text: '#17202e', accent: '#ffffff', good: '#15803d', bad: '#dc2626' }).ok,
+    C.validatePalette({
+      bg: '#ffffff',
+      text: '#17202e',
+      accent: '#ffffff',
+      good: '#15803d',
+      bad: '#dc2626',
+    }).ok,
     false,
   );
   assert.ok(C.contrastRatio(C.PALETTES.light.accent, C.PALETTES.light.bg) >= 4.5);

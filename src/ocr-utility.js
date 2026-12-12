@@ -36,7 +36,15 @@ function getWorker(langPath) {
         langPath: wanted,
         cacheMethod: 'none',
         gzip: false,
-        errorHandler: () => {},
+        errorHandler: (err) => {
+          // Ошибки tesseract — в stderr воркера (main пишет их в
+          // диагностику), а не в тишину.
+          try {
+            console.error('[ocr-utility] tesseract: ' + ((err && err.message) || err));
+          } catch (_e) {
+            /* stderr недоступен */
+          }
+        },
       });
     })().catch((e) => {
       workerPromise = null;
@@ -47,6 +55,7 @@ function getWorker(langPath) {
   return workerPromise;
 }
 
+const MAX_CELL_COORD = 16384;
 function validCell(cell) {
   if (!cell || typeof cell !== 'object') return null;
   const x = strictNum(cell.x);
@@ -55,11 +64,17 @@ function validCell(cell) {
   const h = strictNum(cell.h);
   if (x == null || y == null || w == null || h == null) return null;
   if (x < 0 || y < 0 || w <= 0 || h <= 0) return null;
+  if (x > MAX_CELL_COORD || y > MAX_CELL_COORD || w > MAX_CELL_COORD || h > MAX_CELL_COORD)
+    return null;
+  const width = Math.round(w);
+  const height = Math.round(h);
+  // Ячейка, округлившаяся в ноль (w=0.4), tesseract не нужна.
+  if (width < 1 || height < 1) return null;
   return {
     left: Math.round(x),
     top: Math.round(y),
-    width: Math.round(w),
-    height: Math.round(h),
+    width: width,
+    height: height,
   };
 }
 
@@ -84,13 +99,18 @@ async function recognize(msg) {
         (side === 'left' ? leftNames : rightNames).push('');
         continue;
       }
-      const r = await worker.recognize(msg.imagePath, { rectangle: rect });
-      const line =
-        String(r?.data?.text || '')
-          .split('\n')
-          .map((s) => s.trim())
-          .filter(Boolean)[0] || '';
-      (side === 'left' ? leftNames : rightNames).push(line);
+      // Ошибка одной ячейки не хоронит остальные 13 имён.
+      try {
+        const r = await worker.recognize(msg.imagePath, { rectangle: rect });
+        const line =
+          String(r?.data?.text || '')
+            .split('\n')
+            .map((s) => s.trim())
+            .filter(Boolean)[0] || '';
+        (side === 'left' ? leftNames : rightNames).push(line);
+      } catch (_e) {
+        (side === 'left' ? leftNames : rightNames).push('');
+      }
     }
   }
   return { names: OcrScout.orderRosterNames(leftNames, rightNames) };
@@ -115,7 +135,9 @@ async function recognizeText(msg) {
     void e;
   }
   const r = await worker.recognize(msg.imagePath);
-  return { text: String(r?.data?.text || '').slice(0, 20000) };
+  const full = String(r?.data?.text || '');
+  // Обрезка честно помечается, а не молча теряет хвост экрана.
+  return { text: full.slice(0, 20000), truncated: full.length > 20000 };
 }
 
 // Последовательная очередь: следующее сообщение стартует только после
@@ -142,7 +164,20 @@ function withTimeout(promise, ms) {
 if (process.parentPort) {
   process.parentPort.on('message', (event) => {
     const msg = event?.data;
-    if (msg?.type !== 'recognize' && msg?.type !== 'recognize-text') return;
+    if (!msg || (msg.type !== 'recognize' && msg.type !== 'recognize-text') || msg.id == null) {
+      // Неизвестный тип/нет id — честный error-reply, а не тишина
+      // (вызывающий не висит до таймаута).
+      try {
+        process.parentPort.postMessage({
+          id: msg && msg.id != null ? msg.id : null,
+          ok: false,
+          error: 'ocr: неизвестный тип сообщения',
+        });
+      } catch (_e) {
+        /* родитель уже закрыл порт */
+      }
+      return;
+    }
     const work = enqueue(() =>
       msg.type === 'recognize-text' ? recognizeText(msg) : recognize(msg),
     );
@@ -159,4 +194,10 @@ if (process.parentPort) {
       });
   });
 }
-module.exports = { recognize: recognize, recognizeText: recognizeText, enqueue: enqueue };
+// Экспорты тоже идут через очередь: прямой вызов не гоняет
+// setParameters/recognize одного воркера с сообщениями parentPort.
+module.exports = {
+  recognize: (msg) => enqueue(() => recognize(msg)),
+  recognizeText: (msg) => enqueue(() => recognizeText(msg)),
+  enqueue: enqueue,
+};

@@ -23,7 +23,10 @@ test('98: пересчёт на крайних аккаунтах внутри �
     assert.equal(wins, acc.statistics.all.wins, kind);
   }
   const ms = Date.now() - t0;
-  const v = Lib.perfVerdict({ deltaComputeMs: ms }, { deltaComputeMs: Lib.PERF_BUDGETS.deltaComputeMs });
+  const v = Lib.perfVerdict(
+    { deltaComputeMs: ms },
+    { deltaComputeMs: Lib.PERF_BUDGETS.deltaComputeMs },
+  );
   assert.ok(v.ok, 'пересчёт ' + ms + ' мс при бюджете ' + Lib.PERF_BUDGETS.deltaComputeMs);
 });
 
@@ -43,7 +46,7 @@ test('118: soak-имитация 8 часов — время и плато па�
     journal.push('battle', 'бой ' + i, t0 + i * 15000);
     if (i % 96 === 0) {
       snaps.push({
-        date: '2026-12-' + String(1 + (i / 96) % 28).padStart(2, '0'),
+        date: '2026-12-' + String(1 + ((i / 96) % 28)).padStart(2, '0'),
         regularBattles: battles,
         wins,
         damageDealt: damage,

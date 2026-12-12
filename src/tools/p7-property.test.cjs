@@ -13,7 +13,7 @@ const Settings = require('../settings-validate.js');
 let fc = null;
 try {
   fc = require('fast-check');
-} catch (e) {
+} catch (_e) {
   fc = null;
 }
 const RUNS = 300;
@@ -112,9 +112,7 @@ test('79: валидаторы настроек на любом входе во�
 
 test('79/87: кольцевой журнал никогда не превышает ёмкость, seq растёт', () => {
   const gen = {
-    fc: fc
-      ? fc.tuple(fc.integer({ min: 1, max: 50 }), fc.integer({ min: 0, max: 500 }))
-      : null,
+    fc: fc ? fc.tuple(fc.integer({ min: 1, max: 50 }), fc.integer({ min: 0, max: 500 })) : null,
     rng: (rng) => [Lib.randInt(rng, 1, 50), Lib.randInt(rng, 0, 500)],
   };
   forEachCase(gen, ([cap, pushes]) => {

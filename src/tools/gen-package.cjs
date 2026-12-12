@@ -76,7 +76,9 @@ function insertIntoBuildFiles(pkgText, entry) {
 
 function createPackage(rootDir, name) {
   if (!NAME_RE.test(name || '')) {
-    throw new Error('имя модуля — kebab-case латиницей, например session-export; получено: ' + name);
+    throw new Error(
+      'имя модуля — kebab-case латиницей, например session-export; получено: ' + name,
+    );
   }
   const modulePath = path.join(rootDir, name + '.js');
   const testPath = path.join(rootDir, 'tools', name + '.test.cjs');

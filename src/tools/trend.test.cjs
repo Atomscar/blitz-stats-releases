@@ -27,7 +27,12 @@ function snapsFromDeltas(deltas, baseShift) {
   let w = 500;
   let dmg = 1500000;
   const snaps = [
-    { date: shift(TODAY, baseShift == null ? -30 : baseShift), regularBattles: b, wins: w, damageDealt: dmg },
+    {
+      date: shift(TODAY, baseShift == null ? -30 : baseShift),
+      regularBattles: b,
+      wins: w,
+      damageDealt: dmg,
+    },
   ];
   deltas.forEach(([at, battles, wins]) => {
     b += battles;
@@ -274,7 +279,8 @@ test('snapshotDeltas: откат счётчика не база, победы к
   assert.equal(deltas.length, 1);
   assert.equal(deltas[0].fromDate, '2026-12-10');
   assert.equal(deltas[0].battles, 10);
-  assert.equal(deltas[0].wins, 10); // не 45 побед на 10 боёв
+  assert.equal(deltas[0].wins, 0); // победы несогласованы — неизвестны (winsKnown=false), не clamp до 100%
+  assert.equal(deltas[0].winsKnown, false);
   assert.equal(deltas[0].damage, 0);
   assert.equal(deltas[0].gapDays, 2);
 });

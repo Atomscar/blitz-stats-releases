@@ -1,7 +1,7 @@
 // Генератор ключей активации Blitz Stats. Запуск: node tools/generate-key.js --email buyer@mail.com [--name "Имя"]
 // Ключ: XXXX-XXXX-XXXX-XXXX, последний блок — контрольная сумма первых 12 символов.
 // Выданные ключи пишутся в licenses.json (НЕ входит в сборку приложения).
-'use strict';
+
 const fs = require('fs');
 const path = require('path');
 const crypto = require('crypto');

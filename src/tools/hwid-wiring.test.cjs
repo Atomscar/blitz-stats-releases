@@ -33,12 +33,17 @@ function mockSi(board, disk, uuid) {
   return {
     baseboard: async () => ({ serial: board }),
     system: async () => ({ uuid }),
-    diskLayout: async () => [{ device: '/dev/sda', type: 'SSD', interfaceType: 'SATA', serialNum: disk }],
+    diskLayout: async () => [
+      { device: '/dev/sda', type: 'SSD', interfaceType: 'SATA', serialNum: disk },
+    ],
   };
 }
 
 async function fpFor(board, disk, uuid) {
-  return fingerprint.getFingerprint({ si: mockSi(board, disk, uuid), machineIdSync: () => 'MACHINE-GUID-TEST-0001' });
+  return fingerprint.getFingerprint({
+    si: mockSi(board, disk, uuid),
+    machineIdSync: () => 'MACHINE-GUID-TEST-0001',
+  });
 }
 
 const SHA256_HEX = /^[0-9a-f]{64}$/;
@@ -54,8 +59,10 @@ test('1. полный отпечаток: 3/3, стабилен, без сыры
   const again = await fpFor(BOARD_A, DISK_A, UUID_A);
   assert.equal(again.fingerprint, fp.fingerprint);
   const dumped = JSON.stringify(fp);
-  assert.ok(!dumped.includes(BOARD_A) && !dumped.includes(DISK_A) && !dumped.includes(UUID_A),
-    'сырые серийники не должны попадать в результат');
+  assert.ok(
+    !dumped.includes(BOARD_A) && !dumped.includes(DISK_A) && !dumped.includes(UUID_A),
+    'сырые серийники не должны попадать в результат',
+  );
 });
 
 test('2. смена 1 из 3 (диск заменён) — привязка ЖИВА', async () => {
@@ -92,13 +99,28 @@ test('5. в модулях HWID нет MAC/hostname/username: grep по исхо
   }
   // Новая запись лицензии не содержит полей machineId вообще.
   const rec = hwid.buildLocalLicenseRecord({
-    key: 'K', fingerprint: { components: { board: 'x', disk: 'd' }, fingerprint: 'y', version: 'hwid-v1', available: 2 },
+    key: 'K',
+    fingerprint: {
+      components: { board: 'a'.repeat(64), disk: 'b'.repeat(64) },
+      fingerprint: 'c'.repeat(64),
+      version: 'hwid-v1',
+      available: 2,
+    },
   });
   assert.ok(rec && !('machineId' in rec));
   // ПЛИЦ2-230: weak-привязка (1 компонент) записи не создаёт.
-  assert.equal(hwid.buildLocalLicenseRecord({
-    key: 'K', fingerprint: { components: { board: 'x' }, fingerprint: 'y', version: 'hwid-v1', available: 1 },
-  }), null);
+  assert.equal(
+    hwid.buildLocalLicenseRecord({
+      key: 'K',
+      fingerprint: {
+        components: { board: 'x' },
+        fingerprint: 'y',
+        version: 'hwid-v1',
+        available: 1,
+      },
+    }),
+    null,
+  );
 });
 
 test('6. отпечаток ещё не посчитан — pending, а не отключение лицензии', async () => {
@@ -112,7 +134,14 @@ test('6. отпечаток ещё не посчитан — pending, а не о
 // ---------- 2. Миграция со старой привязки machineId ----------
 test('7. миграция legacy: совпал старый отпечаток — запись HWID без machineId', async () => {
   const a = await fpFor(BOARD_A, DISK_A, UUID_A);
-  const legacy = { key: 'TEST-KEY', status: 'active', machineId: 'oldhash', machineIdStable: 'oldhash2', activatedAt: '2026-12-01T00:00:00.000Z', revokedCheck: 'ok' };
+  const legacy = {
+    key: 'TEST-KEY',
+    status: 'active',
+    machineId: 'oldhash',
+    machineIdStable: 'oldhash2',
+    activatedAt: '2026-12-01T00:00:00.000Z',
+    revokedCheck: 'ok',
+  };
   const migrated = hwid.migrateLegacyLicense(legacy, a, true);
   assert.ok(migrated);
   assert.equal(migrated.source, 'local-hwid');
@@ -145,7 +174,10 @@ test('9. повторный триал с той же почтой — 409 dupli
   const fp = await fpFor(BOARD_A, DISK_A, UUID_A);
   const deps = {
     getFingerprint: async () => fp,
-    fetchImpl: async () => ({ json: async () => ({ ok: false, reason: 'duplicate_email' }), status: 409 }),
+    fetchImpl: async () => ({
+      json: async () => ({ ok: false, reason: 'duplicate_email' }),
+      status: 409,
+    }),
     storage: {},
     publicKeyJwk: '{}',
   };
@@ -174,9 +206,15 @@ test('11. сбросы: 2 за скользящие 12 мес, дальше — 
   assert.equal(r2.left, 0);
   const r3 = hwid.recordReset(r2.log, now + 2000);
   assert.equal(r3.left, 0); // никогда не уходит в минус
-  const old = [new Date(now - 400 * 86400000).toISOString(), new Date(now - 500 * 86400000).toISOString()];
+  const old = [
+    new Date(now - 400 * 86400000).toISOString(),
+    new Date(now - 500 * 86400000).toISOString(),
+  ];
   assert.equal(hwid.resetsLeft(old, now), 2); // старше 12 мес — сгорели
-  const mixed = [new Date(now - 400 * 86400000).toISOString(), new Date(now - 10 * 86400000).toISOString()];
+  const mixed = [
+    new Date(now - 400 * 86400000).toISOString(),
+    new Date(now - 10 * 86400000).toISOString(),
+  ];
   assert.equal(hwid.resetsLeft(mixed, now), 1);
 });
 
@@ -195,7 +233,10 @@ test('12. офлайн-токен: живой — валиден, истёкши
   const vLive = serverLicense.verifyOfflineToken(live, jwk);
   assert.equal(vLive.valid, true);
   assert.equal(vLive.payload.plan, 'pro');
-  const expired = signToken({ plan: 'pro', keyId: 'test', iat: now - 20 * 86400000, exp: now - 1000 }, kp);
+  const expired = signToken(
+    { plan: 'pro', keyId: 'test', iat: now - 20 * 86400000, exp: now - 1000 },
+    kp,
+  );
   const vExp = serverLicense.verifyOfflineToken(expired, jwk);
   assert.equal(vExp.valid, false);
   assert.equal(vExp.reason, 'token_expired');

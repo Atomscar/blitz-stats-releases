@@ -53,7 +53,7 @@ function main() {
   let data;
   try {
     data = JSON.parse(readFileSync(COVERAGE_JSON, 'utf8'));
-  } catch (e) {
+  } catch (_e) {
     console.error(
       'check-critical-coverage: нет ' +
         COVERAGE_JSON +

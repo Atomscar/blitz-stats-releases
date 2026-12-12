@@ -2,7 +2,6 @@
 // Конфиг Playwright для electron-smoke.spec.js (установленный .exe).
 // Запуск: npx playwright test electron-smoke.spec.js
 // Браузеры Playwright не нужны: _electron использует Electron приложения.
-'use strict';
 
 const { defineConfig } = require('@playwright/test');
 

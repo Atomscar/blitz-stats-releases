@@ -20,7 +20,10 @@ function changedFromGit() {
   const root = path.join(__dirname, '..');
   const r = spawnSync('git', ['diff', '--name-only', 'HEAD'], { cwd: root, encoding: 'utf8' });
   if (r.status !== 0) return [];
-  return r.stdout.split('\n').map((s) => s.trim()).filter(Boolean);
+  return r.stdout
+    .split('\n')
+    .map((s) => s.trim())
+    .filter(Boolean);
 }
 function plan(changed) {
   const tests = allTests();

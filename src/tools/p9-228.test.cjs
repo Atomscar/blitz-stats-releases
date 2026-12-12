@@ -20,7 +20,14 @@ test('ПЛИЦ сервер настроен: JWK экспортируется �
   assert.equal(hwid.isPlaceholder(null), true);
 });
 test('ПЛИЦ revoked/bound/expired/unknown — hard deny, не fallback', () => {
-  for (const r of ['revoked', 'bound_to_other_pc', 'expired', 'unknown_key', 'frozen', 'rate_limited']) {
+  for (const r of [
+    'revoked',
+    'bound_to_other_pc',
+    'expired',
+    'unknown_key',
+    'frozen',
+    'rate_limited',
+  ]) {
     assert.equal(hwid.isHardDenyReason(r), true, r);
     assert.equal(hwid.isFallbackReason(r), false, r);
   }
@@ -37,12 +44,21 @@ test('ПЛИЦ офлайн-токен: валидный принимается,
     return body + '.' + sig;
   };
   const now = Date.now();
-  const good = mk({ plan: 'pro', iat: now, exp: now + 14 * 864e5 });
+  const good = mk({
+    plan: 'pro',
+    iat: now,
+    exp: now + 14 * 864e5,
+    expiresAt: null,
+    fingerprint: 'f'.repeat(64),
+  });
   assert.equal(srv.verifyOfflineToken(good, jwk, now).valid, true);
-  assert.equal(hwid.offlineTokenStatus(good, jwk).valid, true);
+  // ПAN2-230: офлайн-токен без привязки к этому ПК — не Pro.
+  assert.equal(hwid.offlineTokenStatus(good, jwk, 'f'.repeat(64)).valid, true);
+  assert.equal(hwid.offlineTokenStatus(good, jwk).valid, false);
   const expired = mk({ plan: 'pro', exp: now - 1000 });
   const ev = srv.verifyOfflineToken(expired, jwk, now);
-  assert.equal(ev.valid, false); assert.equal(ev.reason, 'token_expired');
+  assert.equal(ev.valid, false);
+  assert.equal(ev.reason, 'token_expired');
   // Детерминированная подделка: переворот байта подписи (хвост 'AAAA'
   // случайно совпадает с настоящей подписью — флаки).
   const [goodPayload, goodSig] = good.split('.');
@@ -56,29 +72,74 @@ test('ПЛИЦ офлайн-токен: валидный принимается,
   assert.notEqual(srv.verifyOfflineToken(good, srv.PUBLIC_KEY_JWK, now).reason, 'bad_token');
 });
 test('ПЛИЦ degraded тот же ПК, чужой ПК не проходит', () => {
-  assert.equal(fp.matchFingerprints({ components: { board: H('a'), fallback: H('f') } },
-    { components: { board: H('a'), disk: H('b'), uuid: H('c') } }).match, true);
-  assert.equal(fp.matchFingerprints({ components: { board: H('a'), disk: H('b'), uuid: H('c') } },
-    { components: { board: H('x'), disk: H('y'), uuid: H('z') } }).match, false);
+  // ПAN1-230: 1 совпавший компонент при 3 известных с другой стороны —
+  // не match (скрытые могли быть чужими); degraded — только когда обе
+  // стороны знают <2 ядерных компонентов и противоречий нет.
+  assert.equal(
+    fp.matchFingerprints(
+      { components: { board: H('a'), fallback: H('f') } },
+      { components: { board: H('a'), disk: H('b'), uuid: H('c') } },
+    ).match,
+    false,
+  );
+  assert.equal(
+    fp.matchFingerprints(
+      { components: { board: H('a'), fallback: H('f') } },
+      { components: { board: H('a'), fallback: H('f') } },
+    ).match,
+    true,
+  );
+  assert.equal(
+    fp.matchFingerprints(
+      { components: { board: H('a'), disk: H('b'), uuid: H('c') } },
+      { components: { board: H('x'), disk: H('y'), uuid: H('z') } },
+    ).match,
+    false,
+  );
   // одно совпадение + противоречия = чужой ПК
-  assert.equal(fp.matchFingerprints({ components: { board: H('a'), disk: H('b'), uuid: H('c') } },
-    { components: { board: H('a'), disk: H('y'), uuid: H('z') } }).match, false);
+  assert.equal(
+    fp.matchFingerprints(
+      { components: { board: H('a'), disk: H('b'), uuid: H('c') } },
+      { components: { board: H('a'), disk: H('y'), uuid: H('z') } },
+    ).match,
+    false,
+  );
   // замена одного компонента (2-of-3) — тот же ПК
-  assert.equal(fp.matchFingerprints({ components: { board: H('a'), disk: H('b'), uuid: H('c') } },
-    { components: { board: H('a'), disk: H('b'), uuid: H('z') } }).match, true);
+  assert.equal(
+    fp.matchFingerprints(
+      { components: { board: H('a'), disk: H('b'), uuid: H('c') } },
+      { components: { board: H('a'), disk: H('b'), uuid: H('z') } },
+    ).match,
+    true,
+  );
 });
 test('ПЛИЦ placeholder/USB/нулевой отпечаток не привязывают', async () => {
-  for (const s of ['To  be filled by O.E.M.', '00000000000000000000', 'FFFFFFFFFFFFFFFF', '123456789', 'N/A']) {
+  for (const s of [
+    'To  be filled by O.E.M.',
+    '00000000000000000000',
+    'FFFFFFFFFFFFFFFF',
+    '123456789',
+    'N/A',
+  ]) {
     assert.equal(fp._normalizeComponent(s), null, s);
   }
-  assert.equal(fp._pickSystemDisk([{ type: 'SSD', interfaceType: 'USB', serialNum: 'USB123456' }]), null);
+  assert.equal(
+    fp._pickSystemDisk([{ type: 'SSD', interfaceType: 'USB', serialNum: 'USB123456' }]),
+    null,
+  );
   const zero = await fp.getFingerprint({
     si: { baseboard: async () => ({}), system: async () => ({}), diskLayout: async () => [] },
-    machineIdSync: () => { throw new Error('no'); },
+    machineIdSync: () => {
+      throw new Error('no');
+    },
   });
-  assert.equal(zero.available, 0); assert.equal(zero.fingerprint, '');
+  assert.equal(zero.available, 0);
+  assert.equal(zero.fingerprint, '');
   assert.equal(hwid.buildLocalLicenseRecord({ key: 'K', fingerprint: zero }), null);
-  assert.equal(hwid.checkLocalBinding({ hwidComponents: { board: H('a') } }, zero).state, 'pending');
+  assert.equal(
+    hwid.checkLocalBinding({ hwidComponents: { board: H('a') } }, zero).state,
+    'pending',
+  );
 });
 
 // --- П9 хвосты ---
@@ -98,7 +159,9 @@ test('П9 delta-update распилина: модули ≤600, экспорты
 });
 test('П9 getState: поля виджета не съедены // -комментарием', () => {
   const main = fs.readFileSync(path.join(ROOT, 'main.js'), 'utf8');
-  const line = main.split('\n').find((l) => l.includes('widgetHoverDimLevel:') && l.includes('widgetSnapEdges:'));
+  const line = main
+    .split('\n')
+    .find((l) => l.includes('widgetHoverDimLevel:') && l.includes('widgetSnapEdges:'));
   assert.ok(line && !line.includes('//'), 'в строке getState нет // до полей');
   for (const f of ['widgetSnapEdges', 'widgetViewHotkey', 'autostart', 'closeBehavior']) {
     assert.ok(line.includes(f + ':'), f);
@@ -108,5 +171,7 @@ test('П9 UI: нет undefined коэффициента, контраст w-expa
   const html = fs.readFileSync(path.join(ROOT, 'renderer/index.html'), 'utf8');
   assert.ok(!html.includes('Коэф. урона ${c.damageRatio}'));
   assert.match(html, /\.w-expand\{[^}]*color:var\(--on-accent/);
-  assert.ok(fs.readFileSync(path.join(ROOT, 'main.js'), 'utf8').includes('Menu.setApplicationMenu(null)'));
+  assert.ok(
+    fs.readFileSync(path.join(ROOT, 'main.js'), 'utf8').includes('Menu.setApplicationMenu(null)'),
+  );
 });

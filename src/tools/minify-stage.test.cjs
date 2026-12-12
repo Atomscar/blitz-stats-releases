@@ -13,21 +13,30 @@ const { createRequire } = require('node:module');
 
 const requireHere = createRequire(__filename);
 let MinifyStage = null;
-try { MinifyStage = requireHere('./minify-stage.js'); } catch { MinifyStage = null; }
+try {
+  MinifyStage = requireHere('./minify-stage.js');
+} catch {
+  MinifyStage = null;
+}
 const SRC = path.join(__dirname, '..');
 // main.js/preload.js требуют Electron — в Node не грузятся ни до, ни
 // после; проверяем синтаксис через new Function вместо require.
 const ELECTRON_ONLY = new Set(['main.js', 'preload.js']);
 
 const hasTerser = !!MinifyStage;
-test('п.43 staged: все модули грузятся, экспорты те же, размер меньше', { skip: !hasTerser && 'нет terser (npm ci в src)' }, async () => {
+test('п.43 staged: все модули грузятся, экспорты те же, размер меньше', {
+  skip: !hasTerser && 'нет terser (npm ci в src)',
+}, async () => {
   const stage = fs.mkdtempSync(path.join(os.tmpdir(), 'blitz-minify-'));
   try {
     fs.mkdirSync(path.join(stage, 'renderer'));
     const files = MinifyStage.stageJsFiles(SRC);
     assert.ok(files.length >= 30, 'модулей: ' + files.length);
     for (const f of files) fs.copyFileSync(path.join(SRC, f), path.join(stage, f));
-    fs.copyFileSync(path.join(SRC, 'blitzkit-averages.json'), path.join(stage, 'blitzkit-averages.json'));
+    fs.copyFileSync(
+      path.join(SRC, 'blitzkit-averages.json'),
+      path.join(stage, 'blitzkit-averages.json'),
+    );
     const before = {};
     for (const f of files) {
       // renderer/*.js — браузерные IIFE/UMD (window.*), в Node не грузятся;

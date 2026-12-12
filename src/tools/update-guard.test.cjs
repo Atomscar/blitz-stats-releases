@@ -21,7 +21,10 @@ test('downloadAndInstallUpdate: in-flight guard ставится синхрон�
   assert.match(wrapper, /finally \{\s+updateInstallInFlight = false;/);
   assert.doesNotMatch(wrapper, /await checkForUpdates|await verifyChannelSignature/);
 
-  const inner = main.slice(innerStart, main.indexOf('// ---------- Windows ----------', innerStart));
+  const inner = main.slice(
+    innerStart,
+    main.indexOf('// ---------- Windows ----------', innerStart),
+  );
   assert.ok(inner.indexOf('await checkForUpdates(true)') > inner.indexOf('if (updateDownloading)'));
 });
 

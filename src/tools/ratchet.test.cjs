@@ -13,9 +13,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 
 const SRC = path.join(__dirname, '..');
-const baseline = JSON.parse(
-  fs.readFileSync(path.join(__dirname, 'ratchet-baseline.json'), 'utf8'),
-);
+const baseline = JSON.parse(fs.readFileSync(path.join(__dirname, 'ratchet-baseline.json'), 'utf8'));
 
 function countLines(filePath) {
   const text = fs.readFileSync(filePath, 'utf8');

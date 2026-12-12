@@ -18,7 +18,7 @@
 // This script now REFUSES files containing the NSIS signature
 // ("NullsoftInst") and must be used ONLY on the unpacked Electron exe
 // (dist/win-unpacked/Blitz Stats.exe), which has no such integrity check.
-'use strict';
+
 const fs = require('fs');
 const path = require('path');
 const { NtExecutable, NtExecutableResource, Resource, Data } = require('resedit');

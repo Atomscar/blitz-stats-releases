@@ -4,7 +4,7 @@
 //   node tools/stamp-exe-icon.js <path-to-exe> [path-to-ico]
 // Version is read from ../package.json (single source of truth).
 // !! NEVER run on an NSIS installer/launcher — see fix-icon.js (2.1.8) !!
-'use strict';
+
 const fs = require('fs');
 const path = require('path');
 const ResEdit = require('resedit');

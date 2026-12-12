@@ -103,8 +103,10 @@ function createGameWatcher(opts) {
   let pollInFlight = false;
   let generation = 0;
   let emptyPolls = 0;
+  let stopped = false;
 
   async function pollOnce() {
+    if (stopped) return; // stop() — поллинг мёртв до следующего start()
     if (pollInFlight) return; // предыдущий tasklist ещё не ответил
     pollInFlight = true;
     const gen = generation;
@@ -113,6 +115,7 @@ function createGameWatcher(opts) {
       try {
         res = await listProcesses();
       } catch (e) {
+        emptyPolls = 0; // неизвестно != пусто: дебаунс — только подряд известные пустые
         log('[game-detect] список процессов: ' + (e && e.message));
         return;
       }
@@ -127,6 +130,7 @@ function createGameWatcher(opts) {
           ? res.names
           : null;
       if (!names) {
+        emptyPolls = 0; // ошибка между пустыми не склеивает их в «два подряд»
         log(
           '[game-detect] список процессов недоступен: ' +
             ((res && res.error) || 'неизвестный ответ'),
@@ -178,11 +182,13 @@ function createGameWatcher(opts) {
   return {
     start: () => {
       if (timer) return;
+      stopped = false;
       generation += 1;
       pollOnce();
       timer = setInterval(pollOnce, pollMs);
     },
     stop: () => {
+      stopped = true;
       generation += 1;
       if (timer) {
         clearInterval(timer);

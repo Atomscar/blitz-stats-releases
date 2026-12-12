@@ -4,7 +4,7 @@
 // .bak только из валидного файла). main.js напрямую не require'ится
 // (это Electron-приложение) — тестируется алгоритм один в один.
 // Запуск: node tools/test-store-backup-exe.js  (код 0 = всё зелёное)
-'use strict';
+
 const assert = require('assert');
 const fs = require('fs');
 const os = require('os');
@@ -27,7 +27,7 @@ function exeLoad(storePath, defaults) {
     if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed))
       throw new Error('store.json: not an object');
     store = Object.assign(store, parsed);
-  } catch (e) {
+  } catch (_e) {
     try {
       const bak = JSON.parse(fs.readFileSync(storePath + '.bak', 'utf8'));
       if (bak && typeof bak === 'object' && !Array.isArray(bak)) {
@@ -38,12 +38,12 @@ function exeLoad(storePath, defaults) {
             storePath,
             storePath + '.corrupt-' + new Date().toISOString().replace(/[:.]/g, '-'),
           );
-        } catch (e2) {}
+        } catch (_e2) {}
         try {
           AtomicWrite.writeAtomicSync(fs, storePath, JSON.stringify(store, null, 2));
-        } catch (e2) {}
+        } catch (_e2) {}
       }
-    } catch (e2) {
+    } catch (_e2) {
       /* нет живой копии */
     }
   }
@@ -58,7 +58,7 @@ function exeRotateBak(storePath) {
       JSON.parse(cur);
       AtomicWrite.writeAtomicSync(fs, storePath + '.bak', cur);
     }
-  } catch (e) {
+  } catch (_e) {
     /* бэкап никогда не роняет сохранение */
   }
 }

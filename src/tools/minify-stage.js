@@ -21,7 +21,7 @@
 // серверная проверка лицензии; это лишь поднимает цену копирования.
 // Минификация НЕ ломает OTA: канал и подписи не зависят от JS.
 // Usage: node tools/minify-stage.js <stage-dir>
-'use strict';
+
 const fs = require('fs');
 const path = require('path');
 const { minify } = require('terser');

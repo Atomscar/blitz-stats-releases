@@ -20,7 +20,14 @@ const ROWS = [
   { tankId: 5, name: 'КР-1', tier: 11, nation: 'ussr', type: 'heavyTank', mastery: 0 },
   { tankId: 6, name: 'M48', tier: 10, nation: 'usa', type: 'mediumTank', mastery: 0 },
 ];
-const SPECS = { 1: [2550, 50, 260, 460], 2: [1900, 40, 260, 400], 3: [1500, 40, 260, 640], 4: [900, 68, 280, 180], 5: [2800, 45, 260, 500], 6: [2000, 48, 270, 390] };
+const SPECS = {
+  1: [2550, 50, 260, 460],
+  2: [1900, 40, 260, 400],
+  3: [1500, 40, 260, 640],
+  4: [900, 68, 280, 180],
+  5: [2800, 45, 260, 500],
+  6: [2000, 48, 270, 390],
+};
 const specOf = (r) => SPECS[r.tankId] || null;
 
 test('свежий фильтр пуст и пропускает всех, включая XI', () => {
@@ -32,9 +39,15 @@ test('свежий фильтр пуст и пропускает всех, вк�
 test('уровни I–XI кнопками: мультивыбор ИЛИ внутри, И между группами', () => {
   let f = TF.toggleFilter(TF.emptyFilter(), 'tiers', 9);
   f = TF.toggleFilter(f, 'tiers', 11);
-  assert.deepEqual(TF.applyFilter(ROWS, f, specOf).map((r) => r.tankId), [2, 3, 5]);
+  assert.deepEqual(
+    TF.applyFilter(ROWS, f, specOf).map((r) => r.tankId),
+    [2, 3, 5],
+  );
   f = TF.toggleFilter(f, 'nations', 'ussr');
-  assert.deepEqual(TF.applyFilter(ROWS, f, specOf).map((r) => r.tankId), [3, 5]);
+  assert.deepEqual(
+    TF.applyFilter(ROWS, f, specOf).map((r) => r.tankId),
+    [3, 5],
+  );
   f = TF.toggleFilter(f, 'tiers', 9);
   assert.deepEqual(f.tiers, [11]);
 });
@@ -46,33 +59,56 @@ test('нации, классы и роли по ТТХ', () => {
   assert.equal(TF.roleOf({ type: 'mediumTank' }, [0, 60]), 'cavalry');
   assert.equal(TF.roleOf({ type: 'heavyTank' }, [0, 35]), 'positional');
   const f = { nations: ['ussr'], types: ['heavyTank'], roles: ['assault'] };
-  assert.deepEqual(TF.applyFilter(ROWS, f, specOf).map((r) => r.tankId), [1, 5]);
+  assert.deepEqual(
+    TF.applyFilter(ROWS, f, specOf).map((r) => r.tankId),
+    [1, 5],
+  );
 });
 
 test('все знаки I II III Master + без знака, иконки из комплекта', () => {
   for (const v of [1, 2, 3, 4]) {
     const info = TF.masteryInfo(v);
     assert.ok(info && info.icon.endsWith('.webp'), 'знак ' + v);
-    assert.ok(fs.existsSync(path.join(root, 'assets/offline/achievements/wikia', info.icon)), info.icon);
+    assert.ok(
+      fs.existsSync(path.join(root, 'assets/offline/achievements/wikia', info.icon)),
+      info.icon,
+    );
   }
   assert.equal(TF.masteryInfo(3).short, 'I');
   assert.equal(TF.masteryInfo(1).short, 'III');
   assert.equal(TF.masteryInfo(0), null);
   assert.equal(TF.masteryInfo(5), null);
-  assert.deepEqual(TF.applyFilter(ROWS, { mastery: [4, 3] }, specOf).map((r) => r.tankId), [1, 2]);
-  assert.deepEqual(TF.applyFilter(ROWS, { mastery: [0] }, specOf).map((r) => r.tankId), [5, 6]);
+  assert.deepEqual(
+    TF.applyFilter(ROWS, { mastery: [4, 3] }, specOf).map((r) => r.tankId),
+    [1, 2],
+  );
+  assert.deepEqual(
+    TF.applyFilter(ROWS, { mastery: [0] }, specOf).map((r) => r.tankId),
+    [5, 6],
+  );
 });
 
 test('выбранный танк не сбрасывается фильтром (сравнение/Tankopedia)', () => {
   const kept = TF.keepSelected(ROWS, { tiers: [11] }, 1, specOf);
-  assert.deepEqual(kept.map((r) => r.tankId), [1, 5]);
+  assert.deepEqual(
+    kept.map((r) => r.tankId),
+    [1, 5],
+  );
   const kept2 = TF.keepSelected(ROWS, { tiers: [11] }, 5, specOf);
-  assert.deepEqual(kept2.map((r) => r.tankId), [5]);
+  assert.deepEqual(
+    kept2.map((r) => r.tankId),
+    [5],
+  );
 });
 
 test('старый vehFilter и мусор нормализуются честно', () => {
-  assert.deepEqual(TF.normalizeFilter({ nation: 'usa', tier: '10', type: 'mediumTank' }),
-    { tiers: [10], nations: ['usa'], types: ['mediumTank'], roles: [], mastery: [] });
+  assert.deepEqual(TF.normalizeFilter({ nation: 'usa', tier: '10', type: 'mediumTank' }), {
+    tiers: [10],
+    nations: ['usa'],
+    types: ['mediumTank'],
+    roles: [],
+    mastery: [],
+  });
   assert.deepEqual(TF.normalizeFilter({ tiers: [99, 'x', 9, 9], nations: ['mars'] }).tiers, [9]);
   assert.deepEqual(TF.normalizeFilter(null), TF.emptyFilter());
 });

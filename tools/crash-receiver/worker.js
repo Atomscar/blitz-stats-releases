@@ -5,7 +5,6 @@
 // без ника/ключей/путей; дамп кладётся в R2 как есть, разбор офлайн.
 // Лимиты в Worker (п.30): размер, rate-limit по IP через KV-счётчик
 // (если биндинг есть), только POST /crash и GET /health.
-'use strict';
 
 const MAX_DUMP_BYTES = 5 * 1024 * 1024;
 const RATE_LIMIT_PER_DAY = 20;
@@ -32,7 +31,7 @@ async function handle(request, env) {
   let meta = null;
   try {
     meta = JSON.parse(request.headers.get('x-blitz-crash-meta') || 'null');
-  } catch (e) {
+  } catch (_e) {
     meta = null;
   }
   if (!meta || meta.kind !== 'crash-dump' || typeof meta.version !== 'string') {

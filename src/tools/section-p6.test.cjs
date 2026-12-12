@@ -16,8 +16,26 @@ test('П6 дефолты: пустые данные — честные null/«�
 });
 
 test('№119 сравнение: пересчёт из тоталов, дельта и победитель', () => {
-  const me = { regularBattles: 1000, wins: 619, damageDealt: 1841000, survived: 450, hits: 838, shots: 1000, xp: 800000, wn8: 2600 };
-  const opp = { regularBattles: 500, wins: 250, damageDealt: 700000, survived: 200, hits: 700, shots: 1000, xp: 350000, wn8: null };
+  const me = {
+    regularBattles: 1000,
+    wins: 619,
+    damageDealt: 1841000,
+    survived: 450,
+    hits: 838,
+    shots: 1000,
+    xp: 800000,
+    wn8: 2600,
+  };
+  const opp = {
+    regularBattles: 500,
+    wins: 250,
+    damageDealt: 700000,
+    survived: 200,
+    hits: 700,
+    shots: 1000,
+    xp: 350000,
+    wn8: null,
+  };
   const m = P6.compareModel(me, opp, 'Me', 'Opp');
   const wr = m.rows.find((r) => r.key === 'winrate');
   assert.equal(wr.me, 61.9);
@@ -102,7 +120,10 @@ test('№123 медали: фильтр, ближайшая цель, редко
   assert.equal(m.nextGoal.kind, 'progress');
   assert.equal(m.allRows[0].rarity, null);
   assert.match(m.rarityNote, /не публикует/);
-  const noProg = P6.medalsModel(all.map((a) => ({ achievement_id: a.achievement_id, name: a.name, order: a.order })), { warrior: 1 });
+  const noProg = P6.medalsModel(
+    all.map((a) => ({ achievement_id: a.achievement_id, name: a.name, order: a.order })),
+    { warrior: 1 },
+  );
   assert.equal(noProg.nextGoal.kind, 'next-in-list');
 });
 
@@ -147,13 +168,22 @@ test('№134 меню: выделение/картинка/editable, Inspect т�
     P6.contextMenuModel({ mediaType: 'image', srcURL: 'file:///x.png' }, true).map((i) => i.id),
     ['copy-image', 'save-image', 'inspect'],
   );
-  assert.deepEqual(P6.contextMenuModel({}, false).map((i) => i.id), ['copy-page-stats']);
+  assert.deepEqual(
+    P6.contextMenuModel({}, false).map((i) => i.id),
+    ['copy-page-stats'],
+  );
   assert.ok(!P6.contextMenuModel({ isEditable: true }, false).some((i) => i.id === 'inspect'));
 });
 
 test('№132 русский совет: кириллица, без разметки, длина', () => {
-  assert.equal(P6.validateRussianAdvice('Держись рядом с союзниками и не выезжай первым под фокус.').ok, true);
-  assert.equal(P6.validateRussianAdvice('Stay with your team and do not rush alone into focus fire.').ok, false);
+  assert.equal(
+    P6.validateRussianAdvice('Держись рядом с союзниками и не выезжай первым под фокус.').ok,
+    true,
+  );
+  assert.equal(
+    P6.validateRussianAdvice('Stay with your team and do not rush alone into focus fire.').ok,
+    false,
+  );
   assert.equal(P6.validateRussianAdvice('**Совет:** держись рядом с союзниками всегда.').ok, false);
   assert.equal(P6.validateRussianAdvice('Коротко.').ok, false);
 });

@@ -7,12 +7,11 @@
 // только в окне Chromium. UMD: работает и в браузере, и в Node
 // (в Node — isSupported() === false, speak() возвращает честную ошибку).
 // Никаких звёздочек и markdown в озвучке: текст чистится перед чтением.
-'use strict';
 
-(function (root, factory) {
+((root, factory) => {
   if (typeof module === 'object' && module.exports) module.exports = factory();
   else root.BlitzSpeech = factory();
-})(typeof self !== 'undefined' ? self : this, function () {
+})(typeof self !== 'undefined' ? self : this, () => {
   // Убрать markdown/звёздочки, заголовки, лишние пробелы — для голоса.
   // ПРЕНД-C9: '_' внутри ника (ник_игрока) сохраняется — съедаются
   // только markdown-подчёркивания по краям слов.
@@ -29,15 +28,22 @@
   // длинный utterance на паузу примерно через 15 секунд.
   function chunkForSpeech(text, maxLen) {
     var limit = maxLen || 180;
-    var parts = String(text || '').match(/[^.!?…]+[.!?…]*\s*/g) || [String(text || '')];
+    // ПЛОК2-230: точка между цифрами (61.95) — десятичная дробь,
+    // а не конец предложения.
+    var parts = String(text || '').match(/[^.!?…]+(?:\.(?=\d)[^.!?…]*)*[.!?…]*\s*/g) || [
+      String(text || ''),
+    ];
     var chunks = [];
     var cur = '';
-    parts.forEach(function (part) {
+    parts.forEach((part) => {
       var piece = part.trim();
       if (!piece) return;
       while (piece.length > limit) {
         var cut = piece.lastIndexOf(' ', limit);
         if (cut <= 0) cut = limit;
+        // Не режем суррогатную пару пополам (lone surrogate в utterance).
+        var cc = piece.charCodeAt(cut - 1);
+        if (cc >= 0xd800 && cc <= 0xdbff) cut -= 1;
         if (cur) {
           chunks.push(cur);
           cur = '';
@@ -70,11 +76,12 @@
   var voicesCache = null;
   var voicesListenerOn = false;
   var pendingSpeak = null;
+  var speakGen = 0; // ПО-230: поколение озвучки — отложенный старый текст не говорит после нового
   function ensureVoicesListener() {
     if (voicesListenerOn || !isSupported()) return;
     try {
       if (typeof window.speechSynthesis.addEventListener === 'function') {
-        window.speechSynthesis.addEventListener('voiceschanged', function () {
+        window.speechSynthesis.addEventListener('voiceschanged', () => {
           voicesCache = null;
           if (pendingSpeak) {
             var run = pendingSpeak;
@@ -84,7 +91,7 @@
         });
         voicesListenerOn = true;
       }
-    } catch (e) {
+    } catch (_e) {
       /* слушатель не критичен — speak ниже с таймаут-фолбэком */
     }
   }
@@ -95,7 +102,7 @@
     try {
       voicesCache = window.speechSynthesis.getVoices() || [];
       return voicesCache;
-    } catch (e) {
+    } catch (_e) {
       return [];
     }
   }
@@ -103,14 +110,10 @@
   function findRussianVoice(preferredName) {
     const voices = listVoices();
     if (preferredName) {
-      const byName = voices.filter(function (v) {
-        return v.name === preferredName;
-      });
+      const byName = voices.filter((v) => v.name === preferredName);
       if (byName.length) return byName[0];
     }
-    const ru = voices.filter(function (v) {
-      return (v.lang || '').toLowerCase().indexOf('ru') === 0;
-    });
+    const ru = voices.filter((v) => (v.lang || '').toLowerCase().indexOf('ru') === 0);
     return ru[0] || null;
   }
 
@@ -132,16 +135,20 @@
       // 600 мс — потом говорим голосом по умолчанию с lang ru-RU.
       if (!listVoices().length && !opts._voicesWaited) {
         var deferredOpts = Object.assign({}, opts, { _voicesWaited: true });
+        var myGen = ++speakGen;
         var fired = false;
-        var fire = function () {
+        var fire = () => {
           if (fired) return;
           fired = true;
+          if (myGen !== speakGen) return; // пришёл новый speak/stop — старый текст молчит
           speak(clean, deferredOpts);
         };
         pendingSpeak = fire;
         setTimeout(fire, 600);
         return { ok: true, pending: true, voice: null, russianVoice: false, chars: clean.length };
       }
+      speakGen += 1; // немедленная озвучка отменяет отложенную старую
+      pendingSpeak = null;
       window.speechSynthesis.cancel();
       const voice = findRussianVoice(opts.voiceName);
       const chunks = chunkForSpeech(clean, 180);
@@ -152,7 +159,7 @@
       const rate =
         Number.isFinite(rateNum) && rateNum > 0 ? Math.min(2, Math.max(0.5, rateNum)) : 1;
       // Периодический resume() против Chrome-паузы на длинном тексте.
-      let resumeTimer = setInterval(function () {
+      const resumeTimer = setInterval(() => {
         try {
           if (window.speechSynthesis.speaking && !window.speechSynthesis.paused) {
             window.speechSynthesis.pause();
@@ -160,23 +167,23 @@
           } else if (!window.speechSynthesis.speaking) {
             clearInterval(resumeTimer);
           }
-        } catch (e) {
+        } catch (_e) {
           clearInterval(resumeTimer);
         }
       }, 10000);
-      chunks.forEach(function (chunk, idx) {
+      chunks.forEach((chunk, idx) => {
         const u = new SpeechSynthesisUtterance(chunk);
         u.lang = 'ru-RU';
         u.rate = rate;
         u.pitch = pitch;
         if (voice) u.voice = voice;
         if (idx === chunks.length - 1) {
-          u.onend = function (ev) {
+          u.onend = (ev) => {
             clearInterval(resumeTimer);
             if (typeof opts.onend === 'function') opts.onend(ev);
           };
         }
-        u.onerror = function (ev) {
+        u.onerror = (ev) => {
           clearInterval(resumeTimer);
           if (typeof opts.onerror === 'function') opts.onerror(ev);
         };
@@ -195,12 +202,13 @@
   }
 
   function stop() {
+    speakGen += 1;
     pendingSpeak = null;
     if (!isSupported()) return { ok: false, reason: 'unsupported' };
     try {
       window.speechSynthesis.cancel();
       return { ok: true };
-    } catch (e) {
+    } catch (_e) {
       return { ok: false, reason: 'stop-failed' };
     }
   }
@@ -209,7 +217,7 @@
     if (!isSupported()) return false;
     try {
       return !!window.speechSynthesis.speaking;
-    } catch (e) {
+    } catch (_e) {
       return false;
     }
   }

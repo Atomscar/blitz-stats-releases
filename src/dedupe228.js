@@ -22,7 +22,7 @@ const GUARD = 'dedupeMigrated228';
 const DEAD_KEYS = ['widgetHoverDimLevel', 'popupPreset'];
 
 function migrateDedupe(settings) {
-  const s = settings && typeof settings === 'object' ? settings : {};
+  const s = settings && typeof settings === 'object' && !Array.isArray(settings) ? settings : {};
   // ПДЕДУП230: guard мог приехать строкой 'true'/1 из импорта/синка —
   // это выполненная миграция, а не повод повторить её и сбросить
   // widgetOpacity 0.8 -> 0 (урок 2.2.6: миграции только одноразовые).
@@ -39,7 +39,7 @@ function migrateDedupe(settings) {
   const out = { ...s };
   for (const k of DEAD_KEYS) delete out[k];
   out.widgetHoverDim = false;
-  if (out.widgetBg === 'transparent') {
+  if (typeof out.widgetBg === 'string' && out.widgetBg.trim().toLowerCase() === 'transparent') {
     out.widgetBg = 'dark';
     out.widgetOpacity = 0;
   }

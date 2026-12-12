@@ -17,9 +17,17 @@ const main = fs.readFileSync(path.join(__dirname, '..', 'main.js'), 'utf8');
 
 function fakeCanvas(w, h) {
   const ctx = {
-    clearRect() {}, beginPath() {}, ellipse() {}, fill() {}, stroke() {},
-    moveTo() {}, lineTo() {}, closePath() {},
-    fillStyle: '', strokeStyle: '', lineWidth: 1,
+    clearRect() {},
+    beginPath() {},
+    ellipse() {},
+    fill() {},
+    stroke() {},
+    moveTo() {},
+    lineTo() {},
+    closePath() {},
+    fillStyle: '',
+    strokeStyle: '',
+    lineWidth: 1,
   };
   return { width: w, height: h, getContext: () => ctx };
 }
@@ -27,7 +35,8 @@ const maxY = (m) => Math.max(...m.faces.flatMap((f) => f.pts.map((p) => p[1])));
 
 // --- 18: 3D-модель по классам, ствол соединён, катки есть ---
 test('ПИДЕАЛ-18: все классы Blitz дают модель с катками и гранями (SPG в Blitz нет)', () => {
-  for (const t of ['heavyTank', 'mediumTank', 'lightTank', 'AT-SPG']) { // SPG в Blitz нет
+  for (const t of ['heavyTank', 'mediumTank', 'lightTank', 'AT-SPG']) {
+    // SPG в Blitz нет
     const m = M.buildModel(t, 8, { damage: 400 });
     assert.ok(m && m.faces.length > 150, t + ': граней ' + (m && m.faces.length));
     assert.ok(m.meta.wheels >= 10, t + ': катков ' + m.meta.wheels);
@@ -78,7 +87,10 @@ test('ПИДЕАЛ-15: дефолт пульса включён, автовид�
   assert.ok(html.includes('w-plate-pulse-win') && html.includes('w-plate-pulse-loss'));
   assert.ok(html.includes('@keyframes wPlatePulseWin') && html.includes('2.6s'));
   // При фоне 0% пульс не убивается прозрачным фоном.
-  assert.ok(!html.includes('.w-pulse-win .val,body.widget.w-bg0'), 'нет правила, гасящего пульс при 0%');
+  assert.ok(
+    !html.includes('.w-pulse-win .val,body.widget.w-bg0'),
+    'нет правила, гасящего пульс при 0%',
+  );
   assert.ok(html.includes('plate: true'), 'пульс плашки даже без дельт');
 });
 
@@ -96,9 +108,18 @@ test('ПИДЕАЛ-17/21: попап снизу справа, дефолт 6 с,
   assert.equal(d.durationSec, 6);
   assert.equal(d.model, true);
   assert.deepEqual(Popup.POPUP_DURATION_CHOICES, [3, 5, 8, 12, 0]);
-  const pos = Popup.popupPosition('bottom-right', { x: 0, y: 0, width: 1920, height: 1040 }, 452, 292, 16);
+  const pos = Popup.popupPosition(
+    'bottom-right',
+    { x: 0, y: 0, width: 1920, height: 1040 },
+    452,
+    292,
+    16,
+  );
   assert.deepEqual(pos, { x: 1920 - 452 - 16, y: 1040 - 292 - 16 });
-  assert.ok(toast.includes('mouseenter') && toast.includes('remaining'), 'пауза при наведении с остатком');
+  assert.ok(
+    toast.includes('mouseenter') && toast.includes('remaining'),
+    'пауза при наведении с остатком',
+  );
   assert.ok(toast.includes('prefers-reduced-motion'), 'анимации уважают отключение');
 });
 
@@ -106,7 +127,10 @@ test('ПИДЕАЛ-17/21: попап снизу справа, дефолт 6 с,
 test('ПИДЕАЛ-19/20: Мастер за бой — лучи и конфетти, медали локальными иконками', () => {
   assert.ok(toast.includes('class="rays"') || toast.includes("'rays'") || toast.includes('rays'));
   assert.ok(toast.includes('masteryGained'));
-  assert.ok(toast.includes('assets/offline/achievements/wikia/'), 'медали не удалёнными картинками под CSP');
+  assert.ok(
+    toast.includes('assets/offline/achievements/wikia/'),
+    'медали не удалёнными картинками под CSP',
+  );
   assert.ok(main.includes('validateAdvice'), 'ИИ-совет валидируется по цифрам');
   assert.ok(main.includes('aiNetworkEnabled()'), 'главный ИИ-выключатель уважается');
 });

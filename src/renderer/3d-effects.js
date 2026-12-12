@@ -3,9 +3,7 @@
    pointermove на document + один rAF. Без мыши/при reduced-motion —
    скрипт ничего не делает (enabled === false).
    Экспорт: window.Blitz3D { enabled, init, destroy }. */
-(function () {
-  'use strict';
-
+(() => {
   var MAX_TILT = 7; /* градусов, карточки статистики */
   var MAX_PX = 4,
     MAX_PY = 3; /* px, параллакс иконки танка */
@@ -15,7 +13,7 @@
   try {
     fine = window.matchMedia('(hover: hover) and (pointer: fine)').matches;
     reducedMq = window.matchMedia('(prefers-reduced-motion: reduce)');
-  } catch (e) {
+  } catch (_e) {
     /* matchMedia недоступен — эффекты выключены */
   }
   // 2.2.9: reduced-motion — живьём, не снимок при загрузке: включили
@@ -79,7 +77,7 @@
     if (!isEnabled()) return;
     pendingEvent = e;
     if (rafId) return;
-    rafId = requestAnimationFrame(function () {
+    rafId = requestAnimationFrame(() => {
       rafId = 0;
       if (pendingEvent) applyEvent(pendingEvent);
       pendingEvent = null;

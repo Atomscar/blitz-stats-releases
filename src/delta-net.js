@@ -64,19 +64,47 @@ function defaultFetchBuffer(url, opts) {
       fail(deltaError('bad-range', 'некорректный диапазон Range'));
       return;
     }
+    // AE6: редирект — только на тот же хост или внутри GitHub-семейства
+    // (github.com -> *.githubusercontent.com подписанный CDN). Allowlist
+    // main проверял только стартовый URL, 302 уводил на чужой хост.
+    let initialHost = null;
+    let initialProtocol = null;
+    const githubFamily = (host) =>
+      host === 'github.com' ||
+      host.endsWith('.github.com') ||
+      host === 'githubusercontent.com' ||
+      host.endsWith('.githubusercontent.com');
+    const redirectAllowed = (next) => {
+      if (initialProtocol === 'https:' && next.protocol !== 'https:') return false;
+      if (next.hostname === initialHost) return true;
+      if (githubFamily(initialHost) && githubFamily(next.hostname)) return true;
+      const extra = Array.isArray(o.allowedRedirectHosts) ? o.allowedRedirectHosts : [];
+      return extra.some(
+        (h) => typeof h === 'string' && (next.hostname === h || next.hostname.endsWith('.' + h)),
+      );
+    };
     const attempt = (currentUrl, redirectsLeft) => {
       if (settled) return;
       let u;
       try {
         u = new URL(currentUrl);
       } catch {
-        fail(deltaError('bad-url', 'некорректный URL: ' + currentUrl));
+        // AE4b: сырой URL (с credentials) в ошибку/логи не кладём.
+        fail(deltaError('bad-url', 'некорректный URL'));
         return;
       }
       if (u.protocol !== 'https:' && !(o.allowHttp && u.protocol === 'http:')) {
-        fail(deltaError('bad-url', 'нужен https URL: ' + currentUrl));
+        fail(deltaError('bad-url', 'нужен https URL'));
         return;
       }
+      if (initialHost == null) {
+        initialHost = u.hostname;
+        initialProtocol = u.protocol;
+      }
+      // Credentials из URL в запрос не тащим.
+      u.username = '';
+      u.password = '';
+      currentUrl = u.toString();
       const headers = { 'User-Agent': 'BlitzStats-Delta', Accept: '*/*' };
       if (hasRange) {
         headers.Range = 'bytes=' + o.rangeStart + '-' + o.rangeEnd;
@@ -122,17 +150,32 @@ function defaultFetchBuffer(url, opts) {
       if (isRedirect && res.headers.location) {
         res.resume();
         if (redirectsLeft <= 0) {
-          fail(deltaError('too-many-redirects', 'слишком много редиректов: ' + url));
+          fail(deltaError('too-many-redirects', 'слишком много редиректов'));
           return;
         }
-        let next;
+        let nextUrl;
         try {
-          next = new URL(res.headers.location, currentUrl).toString();
+          nextUrl = new URL(res.headers.location, currentUrl);
         } catch {
           fail(deltaError('bad-redirect', 'битый Location редиректа от сервера'));
           return;
         }
-        attempt(next, redirectsLeft - 1);
+        if (nextUrl.protocol !== 'https:' && !(o.allowHttp && nextUrl.protocol === 'http:')) {
+          fail(deltaError('bad-url', 'редирект на чужую схему запрещён'));
+          return;
+        }
+        if (!redirectAllowed(nextUrl)) {
+          // AE6: за чужим хостом не идём; честно возвращаем сам редирект
+          // без тела — вызывающий классифицирует его как HTTP-ошибку.
+          done({
+            status: res.statusCode,
+            buffer: Buffer.alloc(0),
+            total: null,
+            contentRange: null,
+          });
+          return;
+        }
+        attempt(nextUrl.toString(), redirectsLeft - 1);
         return;
       }
       // Тело буферизуется только у ожидаемого статуса: 200 на Range-
@@ -179,7 +222,7 @@ function defaultFetchBuffer(url, opts) {
         if (o.onChunk) {
           try {
             o.onChunk(chunk.length);
-          } catch (e) {
+          } catch (_e) {
             /* прогресс не роняет загрузку */
           }
         }

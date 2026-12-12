@@ -9,17 +9,27 @@
 // invoke/send любого канала в обход белого списка) — возвращают функцию отписки.
 
 const { contextBridge, ipcRenderer } = require('electron');
+// AC10: on*-подписка с не-функцией — тихий no-op с функцией отписки,
+// а не исключение внутри preload при первом же событии.
+function onEvent(channel, cb, pick) {
+  if (typeof cb === 'function') {
+    const h = (_e, v) => cb(pick ? pick(v) : v);
+    ipcRenderer.on(channel, h);
+    return () => ipcRenderer.removeListener(channel, h);
+  }
+  return () => {};
+}
 contextBridge.exposeInMainWorld('blitz', {
   getState: () => ipcRenderer.invoke('get-state'),
-  refresh: (force) => ipcRenderer.invoke('refresh', force),
+  refresh: (force) => ipcRenderer.invoke('refresh', !!force),
   setMode: (m) => ipcRenderer.invoke('set-mode', m),
   setPeriod: (p) => ipcRenderer.invoke('set-period', p),
   setCustomPeriod: (from, to) => ipcRenderer.invoke('set-custom-period', from, to),
   setRecentN: (n) => ipcRenderer.invoke('set-recent-n', n),
   getTankProfile: (tankId) => ipcRenderer.invoke('get-tank-profile', tankId),
   setWidgetView: (v, auto) => ipcRenderer.invoke('set-widget-view', v, auto === true), // ПН-3: auto=true — временный автовид, ручной не перезаписывается
-  setMuted: (v) => ipcRenderer.invoke('set-muted', v),
-  setWidgetMode: (on) => ipcRenderer.invoke('set-widget-mode', on),
+  setMuted: (v) => ipcRenderer.invoke('set-muted', !!v),
+  setWidgetMode: (on) => ipcRenderer.invoke('set-widget-mode', !!on),
   resetWidgetPosition: () => ipcRenderer.invoke('reset-widget-position'),
   resetWidgetSettings: () => ipcRenderer.invoke('reset-widget-settings'), // ПД: сброс настроек виджета к дефолтам
   resetSession: () => ipcRenderer.invoke('reset-session'),
@@ -43,7 +53,7 @@ contextBridge.exposeInMainWorld('blitz', {
   saveSettings: (s) => ipcRenderer.invoke('save-settings', s),
   saveGoal: (g) => ipcRenderer.invoke('save-goal', g),
   deleteGoal: (id) => ipcRenderer.invoke('delete-goal', id),
-  checkUpdates: (manual) => ipcRenderer.invoke('check-updates', manual),
+  checkUpdates: (manual) => ipcRenderer.invoke('check-updates', !!manual),
   checkApiKey: (k) => ipcRenderer.invoke('check-api-key', k),
   searchPlayers: (q, region) => ipcRenderer.invoke('search-players', q, region),
   searchClans: (q, region) => ipcRenderer.invoke('search-clans', q, region),
@@ -62,14 +72,15 @@ contextBridge.exposeInMainWorld('blitz', {
   duoRefresh: () => ipcRenderer.invoke('duo-refresh'),
   duoReset: () => ipcRenderer.invoke('duo-reset'),
   duoStop: () => ipcRenderer.invoke('duo-stop'),
-  getVehicles: (force) => ipcRenderer.invoke('get-vehicles', force),
+  getVehicles: (force) => ipcRenderer.invoke('get-vehicles', !!force),
   setVehiclesColumns: (cols) => ipcRenderer.invoke('set-vehicles-columns', cols), // ПТ колонки таблицы техники
-  getSessionTanks: (force) => ipcRenderer.invoke('get-session-tanks', force),
+  getSessionTanks: (force) => ipcRenderer.invoke('get-session-tanks', !!force),
   reloadTopTanks: () => ipcRenderer.invoke('reload-top-tanks'),
   reloadAchievements: () => ipcRenderer.invoke('reload-achievements'),
   markWhatsNewSeen: () => ipcRenderer.invoke('mark-whats-new-seen'),
   wgLogin: (region) => ipcRenderer.invoke('wg-login', region),
   wgLogout: () => ipcRenderer.invoke('wg-logout'),
+  deleteAllData: () => ipcRenderer.invoke('delete-all-data'), // Y10
   setDailyGoals: (g) => ipcRenderer.invoke('set-daily-goals', g),
   exportStats: (format) => ipcRenderer.invoke('export-stats', format),
   exportPng: (dataUrl) => ipcRenderer.invoke('export-png', dataUrl),
@@ -81,15 +92,16 @@ contextBridge.exposeInMainWorld('blitz', {
   logRendererError: (data) => ipcRenderer.invoke('log-renderer-error', data),
   refreshTaskbarIcon: () => ipcRenderer.invoke('refresh-taskbar-icon'),
   requestAiAnalysis: (battleId, force) =>
-    ipcRenderer.invoke('request-ai-analysis', battleId, force),
-  requestAiSessionAnalysis: (force) => ipcRenderer.invoke('request-ai-session-analysis', force),
-  requestAiAccountAnalysis: (force) => ipcRenderer.invoke('request-ai-account-analysis', force),
+    ipcRenderer.invoke('request-ai-analysis', battleId, !!force),
+  requestAiSessionAnalysis: (force) => ipcRenderer.invoke('request-ai-session-analysis', !!force),
+  requestAiAccountAnalysis: (force) => ipcRenderer.invoke('request-ai-account-analysis', !!force),
   widgetHeight: (h) => ipcRenderer.invoke('widget-height', h),
   widgetShape: (rects) => ipcRenderer.invoke('widget-shape', rects), // 2.2.9: видимые блоки для shape за флагом
   widgetWidth: (w) => ipcRenderer.invoke('widget-width', w),
   // widget-v2: drag-grip (p.16), view cycle / next display / dock (p.12/15/19),
   // grid snap (p.15); sleep/wake (p.18) — renderer pauses its own timers.
   widgetDragStart: () => ipcRenderer.invoke('widget-drag-start'),
+  widgetMenuFocus: (on) => ipcRenderer.invoke('widget-menu-focus', !!on), // ПZ6-230: меню виджета — стрелки/Escape
   widgetDragEnd: () => ipcRenderer.invoke('widget-drag-end'),
   moveWidgetNextDisplay: () => ipcRenderer.invoke('move-widget-next-display'),
   toggleWidgetDock: () => ipcRenderer.invoke('toggle-widget-dock'),
@@ -98,67 +110,23 @@ contextBridge.exposeInMainWorld('blitz', {
   widgetClickDiag: (ev) => ipcRenderer.invoke('widget-click-diag', ev), // ПН: спасённый/потерянный клик кнопки виджета
   closeWidgetSettings: () => ipcRenderer.invoke('close-widget-settings'),
   openTankCard: (tankId) => ipcRenderer.invoke('open-tank-card', tankId),
-  onOpenTankCard: (cb) => {
-    const h = (_e, id) => cb(id);
-    ipcRenderer.on('open-tank-card', h);
-    return () => ipcRenderer.removeListener('open-tank-card', h);
-  },
+  onOpenTankCard: (cb) => onEvent('open-tank-card', cb),
   setWidgetDisplay: (id) => ipcRenderer.invoke('set-widget-display', id),
   snapWidgetToGrid: (cell) => ipcRenderer.invoke('snap-widget-to-grid', cell),
   // 2.2.7 (пакет 1): heartbeat виджета — main шлёт ping, рендерер отвечает pong.
-  onWidgetPing: (cb) => {
-    const h = (_e, seq) => cb(seq);
-    ipcRenderer.on('widget-ping', h);
-    return () => ipcRenderer.removeListener('widget-ping', h);
-  },
+  onWidgetPing: (cb) => onEvent('widget-ping', cb),
   widgetPong: (seq) => ipcRenderer.invoke('widget-pong', seq),
-  onWidgetSleep: (cb) => {
-    const h = () => cb();
-    ipcRenderer.on('widget-sleep', h);
-    return () => ipcRenderer.removeListener('widget-sleep', h);
-  },
-  onWidgetWake: (cb) => {
-    const h = () => cb();
-    ipcRenderer.on('widget-wake', h);
-    return () => ipcRenderer.removeListener('widget-wake', h);
-  },
-  onState: (cb) => {
-    const h = (_e, s) => cb(s);
-    ipcRenderer.on('state', h);
-    return () => ipcRenderer.removeListener('state', h);
-  },
-  onAutoRefreshDeadline: (cb) => {
-    const h = (_e, d) => cb(d);
-    ipcRenderer.on('auto-refresh-deadline', h);
-    return () => ipcRenderer.removeListener('auto-refresh-deadline', h);
-  }, // пакет 6г: дедлайн следующего автоцикла из main
-  onUpdateProgress: (cb) => {
-    const h = (_e, p) => cb(p);
-    ipcRenderer.on('update-progress', h);
-    return () => ipcRenderer.removeListener('update-progress', h);
-  },
-  onBattleToast: (cb) => {
-    const h = (_e, d) => cb(d);
-    ipcRenderer.on('battle-toast', h);
-    return () => ipcRenderer.removeListener('battle-toast', h);
-  },
-  onBattleToastUpdate: (cb) => {
-    const h = (_e, d) => cb(d);
-    ipcRenderer.on('battle-toast-update', h);
-    return () => ipcRenderer.removeListener('battle-toast-update', h);
-  }, // 2.2.8: танк/знак/медали/совет следом
+  onWidgetSleep: (cb) => onEvent('widget-sleep', cb, () => undefined),
+  onWidgetWake: (cb) => onEvent('widget-wake', cb, () => undefined),
+  onState: (cb) => onEvent('state', cb),
+  onAutoRefreshDeadline: (cb) => onEvent('auto-refresh-deadline', cb), // пакет 6г: дедлайн следующего автоцикла из main
+  onUpdateProgress: (cb) => onEvent('update-progress', cb),
+  onBattleToast: (cb) => onEvent('battle-toast', cb),
+  onBattleToastUpdate: (cb) => onEvent('battle-toast-update', cb), // 2.2.8: танк/знак/медали/совет следом
   battleToastHover: (hovering) => ipcRenderer.invoke('battle-toast-hover', !!hovering), // 2.2.8: hover-пауза автозакрытия
   openSessionTab: () => ipcRenderer.invoke('open-session-tab'), // 2.2.8: клик по попапу — вкладка «Сессия»
-  onOpenSessionTab: (cb) => {
-    const h = () => cb();
-    ipcRenderer.on('open-session-tab', h);
-    return () => ipcRenderer.removeListener('open-session-tab', h);
-  },
-  onCelebrate: (cb) => {
-    const h = (_e, d) => cb(d);
-    ipcRenderer.on('blitz-celebrate', h);
-    return () => ipcRenderer.removeListener('blitz-celebrate', h);
-  }, // конфетти: залп из main-процесса
+  onOpenSessionTab: (cb) => onEvent('open-session-tab', cb, () => undefined),
+  onCelebrate: (cb) => onEvent('blitz-celebrate', cb), // конфетти: залп из main-процесса
   closeBattleToast: () => ipcRenderer.invoke('close-battle-toast'),
   testBattlePopup: () => ipcRenderer.invoke('test-battle-popup'), // пакет 4: тестовый показ попапа
   sessionCardPng: (opts) => ipcRenderer.invoke('session-card-png', opts), // пакет 4: карточка сессии PNG (copy/save)
@@ -169,24 +137,20 @@ contextBridge.exposeInMainWorld('blitz', {
   p6CardPng: (opts) => ipcRenderer.invoke('p6-card-png', opts), // П6 №119/121
   ocrEconomyAdd: (input) => ipcRenderer.invoke('ocr-economy-add', input), // П6 №122
   sendFeedback: (input) => ipcRenderer.invoke('send-feedback', input), // п.73
-  onDeepLink: (cb) => {
-    const h = (_e, link) => cb(link);
-    ipcRenderer.on('deep-link', h);
-    return () => ipcRenderer.removeListener('deep-link', h);
-  }, // п.80
+  onDeepLink: (cb) => onEvent('deep-link', cb), // п.80
   // P1 (2.2.5): реплеи, импорт/экспорт пакета, AI-коуч, клан, вотчлист, медали, бета, PDF, отчёт.
   importReplays: () => ipcRenderer.invoke('import-replays'),
   clearReplays: () => ipcRenderer.invoke('clear-replays'),
   importStats: () => ipcRenderer.invoke('import-stats'),
   exportBundle: () => ipcRenderer.invoke('export-bundle'),
   exportCardPdf: () => ipcRenderer.invoke('export-card-pdf'),
-  requestAiCoach: (force) => ipcRenderer.invoke('request-ai-coach', force),
+  requestAiCoach: (force) => ipcRenderer.invoke('request-ai-coach', !!force),
   fetchClanStats: (clanId, region) => ipcRenderer.invoke('fetch-clan-stats', clanId, region),
   fetchMedalsFull: () => ipcRenderer.invoke('fetch-medals-full'),
   saveWatchlist: (list) => ipcRenderer.invoke('save-watchlist', list),
   fetchWatchlistStats: () => ipcRenderer.invoke('fetch-watchlist-stats'),
-  loadAverages: (force) => ipcRenderer.invoke('load-averages', force),
-  setBetaChannel: (on) => ipcRenderer.invoke('set-beta-channel', on),
+  loadAverages: (force) => ipcRenderer.invoke('load-averages', !!force),
+  setBetaChannel: (on) => ipcRenderer.invoke('set-beta-channel', !!on),
   sendErrorReport: (text) => ipcRenderer.invoke('send-error-report', text),
   // 2.2.6: постоянная самодиагностика + автоотчёты.
   getDiagnostics: () => ipcRenderer.invoke('get-diagnostics'),

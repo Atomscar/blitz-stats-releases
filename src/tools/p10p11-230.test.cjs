@@ -11,16 +11,23 @@ const Lic = require('../server-license-v2.js');
 const DAY = 24 * 60 * 60 * 1000;
 
 test('159: редакция — только сплошной чёрный, геометрия и превью известны', () => {
-  const plan = SS.redactionPlan({ width: 1920, height: 1080 }, [{ x: 0.1, y: 0.1, w: 0.2, h: 0.1 }], {
-    previewWidth: 480,
-  });
+  const plan = SS.redactionPlan(
+    { width: 1920, height: 1080 },
+    [{ x: 0.1, y: 0.1, w: 0.2, h: 0.1 }],
+    {
+      previewWidth: 480,
+    },
+  );
   assert.strictEqual(plan.ok, true);
   assert.strictEqual(plan.fill, '#000000');
   assert.deepStrictEqual(plan.rectsPx, [{ x: 192, y: 108, w: 384, h: 108 }]);
   assert.deepStrictEqual(plan.preview.rectsPx, [{ x: 48, y: 27, w: 96, h: 27 }]);
   assert.strictEqual(plan.coverageRatio, 0.02);
   // blur/pixelate не существует как стиль — отказ, а не тихая замена.
-  assert.strictEqual(SS.redactionPlan({ width: 100, height: 100 }, [], { style: 'blur' }).ok, false);
+  assert.strictEqual(
+    SS.redactionPlan({ width: 100, height: 100 }, [], { style: 'blur' }).ok,
+    false,
+  );
   // Углы в обратном порядке + выход за кадр обрезается; вырожденный — rejected.
   const p2 = SS.redactionPlan({ width: 1000, height: 500 }, [
     { x1: 1.2, y1: 0.5, x2: 0.8, y2: 0 },
@@ -44,15 +51,29 @@ test('159: пиксели под прямоугольником — чёрные
 
 test('161: ROI только 0–1, letterbox отсчитывается от картинки', () => {
   assert.strictEqual(Ocr.validateRelativeRoi({ x: 0.02, y: 0.18, w: 0.44, h: 0.09 }).ok, true);
-  assert.strictEqual(Ocr.validateRelativeRoi({ x: 0.8, y: 0, w: 0.3, h: 0.5 }).reason, 'roi-overflows-frame');
+  assert.strictEqual(
+    Ocr.validateRelativeRoi({ x: 0.8, y: 0, w: 0.3, h: 0.5 }).reason,
+    'roi-overflows-frame',
+  );
   assert.strictEqual(Ocr.validateRelativeRoi({ x: 192, y: 0, w: 100, h: 50 }).ok, false); // пиксели — нет
-  assert.strictEqual(Ocr.validateRelativeRoi({ x: 0, y: 0, w: 0.001, h: 0.5 }).reason, 'roi-too-small');
+  assert.strictEqual(
+    Ocr.validateRelativeRoi({ x: 0, y: 0, w: 0.001, h: 0.5 }).reason,
+    'roi-too-small',
+  );
   // 1920×1200 (16:10) под 16:9: полосы по 60 px сверху/снизу.
   assert.deepStrictEqual(Ocr.contentRect(1920, 1200), {
-    x: 0, y: 60, w: 1920, h: 1080, letterbox: 'letterbox', barPx: 60,
+    x: 0,
+    y: 60,
+    w: 1920,
+    h: 1080,
+    letterbox: 'letterbox',
+    barPx: 60,
   });
   assert.deepStrictEqual(Ocr.roiToPixels({ x: 0.5, y: 0, w: 0.5, h: 1 }, 1920, 1200), {
-    x: 960, y: 60, w: 960, h: 1080,
+    x: 960,
+    y: 60,
+    w: 960,
+    h: 1080,
   });
   // Pillarbox 2560×1080: картинка 1920 по центру, бары по 320.
   assert.strictEqual(Ocr.contentRect(2560, 1080).x, 320);
@@ -83,13 +104,22 @@ test('162: ротация — неделя по умолчанию, кап, pinn
     { name: 'no-time.png', sizeBytes: 10 },
   ];
   const plan = SS.screenshotRotationPlan(files, now);
-  assert.deepStrictEqual(plan.remove.map((r) => [r.file.name, r.reason]), [['old.png', 'expired']]);
+  assert.deepStrictEqual(
+    plan.remove.map((r) => [r.file.name, r.reason]),
+    [['old.png', 'expired']],
+  );
   assert.strictEqual(plan.retentionDays, 7);
   assert.strictEqual(plan.keep.find((k) => k.file.name === 'no-time.png').reason, 'unknown-age');
   assert.strictEqual(plan.keep.find((k) => k.file.name === 'pinned-old.png').reason, 'pinned');
   // Кап по количеству: остаются 2 свежих.
-  const capped = SS.screenshotRotationPlan(files.slice(0, 3), now, { maxCount: 2, retentionDays: 365 });
-  assert.deepStrictEqual(capped.remove.map((r) => r.reason), ['over-count']);
+  const capped = SS.screenshotRotationPlan(files.slice(0, 3), now, {
+    maxCount: 2,
+    retentionDays: 365,
+  });
+  assert.deepStrictEqual(
+    capped.remove.map((r) => r.reason),
+    ['over-count'],
+  );
   // Кап по объёму; единственный файл больше капа не удаляется.
   const bytes = SS.screenshotRotationPlan(
     [
@@ -99,7 +129,10 @@ test('162: ротация — неделя по умолчанию, кап, pinn
     now,
     { maxBytes: 100 },
   );
-  assert.deepStrictEqual(bytes.remove.map((r) => [r.file.name, r.reason]), [['b.png', 'over-bytes']]);
+  assert.deepStrictEqual(
+    bytes.remove.map((r) => [r.file.name, r.reason]),
+    [['b.png', 'over-bytes']],
+  );
   const single = SS.screenshotRotationPlan([{ name: 'big.png', at: now, sizeBytes: 999 }], now, {
     maxBytes: 100,
   });
@@ -114,7 +147,11 @@ test('162: ротация — неделя по умолчанию, кап, pinn
 test('176: автомат сессии — гистерезис, шум и прыжки не дёргают экран', () => {
   let s = SS.createSessionState(0);
   const step = (screen, at, confidence) => {
-    s = SS.stepSession(s, { screen: screen, at: at, confidence: confidence == null ? 0.8 : confidence });
+    s = SS.stepSession(s, {
+      screen: screen,
+      at: at,
+      confidence: confidence == null ? 0.8 : confidence,
+    });
     return s.state;
   };
   assert.strictEqual(step('hangar', 1), 'unknown'); // одно наблюдение — ещё не ангар
@@ -180,8 +217,16 @@ test('140: weighted drift — известные веса, скорость, adv
   hist = Fp.appendFingerprintHistory(hist, hbase, T0);
   hist = Fp.appendFingerprintHistory(hist, hbase, T0 + DAY);
   assert.strictEqual(hist.length, 1);
-  hist = Fp.appendFingerprintHistory(hist, { components: { board: H('a1'), disk: H('d4'), uuid: H('c3') } }, T0 + 10 * DAY);
-  hist = Fp.appendFingerprintHistory(hist, { components: { board: H('a1'), disk: H('e5'), uuid: H('f6') } }, T0 + 30 * DAY);
+  hist = Fp.appendFingerprintHistory(
+    hist,
+    { components: { board: H('a1'), disk: H('d4'), uuid: H('c3') } },
+    T0 + 10 * DAY,
+  );
+  hist = Fp.appendFingerprintHistory(
+    hist,
+    { components: { board: H('a1'), disk: H('e5'), uuid: H('f6') } },
+    T0 + 30 * DAY,
+  );
   const vel = Fp.driftVelocity(hist, T0 + 30 * DAY);
   assert.strictEqual(vel.events, 3);
   assert.strictEqual(vel.changesPer30Days, 3);
@@ -198,17 +243,23 @@ test('145: JSON-контракт доступа — неопределённос
   );
   const trial = Trial.evaluateTrial({
     now: now,
-    token: { validSignature: true, endsAt: now + 2 * DAY },
+    token: { validSignature: true, issuedAt: now - DAY, endsAt: now + 2 * DAY },
     serverAnswer: null,
   });
   const tc = Trial.buildAccessContract({ trial: trial, now: now });
-  assert.deepStrictEqual([tc.state, tc.proAllowed, tc.certainty], ['trial_active', true, 'offline']);
+  assert.deepStrictEqual(
+    [tc.state, tc.proAllowed, tc.certainty],
+    ['trial_active', true, 'offline'],
+  );
   // Сеть упала, токена нет: unknown + uncertain + без Pro.
   const net = Trial.buildAccessContract({
     trial: Trial.evaluateTrial({ now: now, serverAnswer: { ok: false, reason: 'rate_limited' } }),
     now: now,
   });
-  assert.deepStrictEqual([net.state, net.proAllowed, net.certainty], ['unknown', false, 'uncertain']);
+  assert.deepStrictEqual(
+    [net.state, net.proAllowed, net.certainty],
+    ['unknown', false, 'uncertain'],
+  );
   // Поддельный объект триала с proAllowed:true при истёкшем сроке не проходит.
   const forged = Trial.buildAccessContract({
     trial: { state: 'TRIAL_EXPIRED', proAllowed: true, daysLeft: 99 },
@@ -216,17 +267,29 @@ test('145: JSON-контракт доступа — неопределённос
   });
   assert.strictEqual(forged.proAllowed, false);
   // Лицензия: сервер подтвердил — Pro; офлайн-токен — grace; сеть — нет.
-  const lic = Lic.accessContractFromLicense({ source: 'server', pro: true, daysLeft: 30 }, null, now);
+  const lic = Lic.accessContractFromLicense(
+    { source: 'server', pro: true, daysLeft: 30 },
+    null,
+    now,
+  );
   assert.deepStrictEqual([lic.state, lic.proAllowed], ['license_active', true]);
   const grace = Lic.accessContractFromLicense({ source: 'offline_token', pro: true }, null, now);
   assert.deepStrictEqual([grace.state, grace.certainty], ['license_offline_grace', 'offline']);
-  const down = Lic.accessContractFromLicense({ pro: null, reason: 'server_unreachable' }, null, now);
+  const down = Lic.accessContractFromLicense(
+    { pro: null, reason: 'server_unreachable' },
+    null,
+    now,
+  );
   assert.deepStrictEqual([down.state, down.proAllowed], ['unknown', false]);
   // Жёсткий отказ лицензии перекрывает активный триал.
   const revoked = Lic.accessContractFromLicense({ pro: false, reason: 'revoked' }, trial, now);
   assert.deepStrictEqual([revoked.state, revoked.proAllowed], ['license_revoked', false]);
   // Неопределённая лицензия активный триал не перекрывает.
-  const uncertainLic = Lic.accessContractFromLicense({ pro: null, reason: 'server_unreachable' }, trial, now);
+  const uncertainLic = Lic.accessContractFromLicense(
+    { pro: null, reason: 'server_unreachable' },
+    trial,
+    now,
+  );
   assert.deepStrictEqual([uncertainLic.state, uncertainLic.proAllowed], ['trial_active', true]);
   // Валидация + JSON roundtrip каждого контракта.
   for (const c of [free, tc, net, lic, grace, down, revoked]) {

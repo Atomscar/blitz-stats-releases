@@ -27,14 +27,30 @@ function liveServerFile() {
     updated_at: '2026-12-11T20:15:18.520Z',
     snapshots: {
       '2026-12-08': {
-        battles: 29209, wins: 18095, damage: 53773769, winrate: 61.95,
-        avgDamage: 1841, survived: 13158, hits: 83860, shots: 100000,
-        xp: 22724602, frags: 30100, accountId: ACCOUNT_ID,
+        battles: 29209,
+        wins: 18095,
+        damage: 53773769,
+        winrate: 61.95,
+        avgDamage: 1841,
+        survived: 13158,
+        hits: 83860,
+        shots: 100000,
+        xp: 22724602,
+        frags: 30100,
+        accountId: ACCOUNT_ID,
       },
       '2026-12-11': {
-        battles: 29209, wins: 18095, damage: 53751136, winrate: 61.95,
-        avgDamage: 1840, survived: 13158, hits: 195549, shots: 233183,
-        xp: 22718406, frags: 30196, accountId: ACCOUNT_ID,
+        battles: 29209,
+        wins: 18095,
+        damage: 53751136,
+        winrate: 61.95,
+        avgDamage: 1840,
+        survived: 13158,
+        hits: 195549,
+        shots: 233183,
+        xp: 22718406,
+        frags: 30196,
+        accountId: ACCOUNT_ID,
       },
     },
     career: {
@@ -142,13 +158,9 @@ test('cleanCareer отбрасывает мусор, но не роняет фа
   assert.equal(
     ServerSnapshots.cleanCareer({ regularBattles: 100, wins: 101 }),
     null,
-    'wins > regular — null'
+    'wins > regular — null',
   );
-  assert.equal(
-    ServerSnapshots.cleanCareer({ regularBattles: -5 }),
-    null,
-    'отрицательные — null'
-  );
+  assert.equal(ServerSnapshots.cleanCareer({ regularBattles: -5 }), null, 'отрицательные — null');
   const file = liveServerFile();
   file.career = { regularBattles: 100, wins: 101 };
   const norm = ServerSnapshots.normalizeServerFile(file);
@@ -200,7 +212,7 @@ test('D2: сброс рейтингового сезона (rated API = 0) не 
       ratedWinrate: null,
       ratedAvgDamage: null,
     }),
-    { prev: first.career, floor: first.floor, serverCareer: norm.career, accountId: ACCOUNT_ID }
+    { prev: first.career, floor: first.floor, serverCareer: norm.career, accountId: ACCOUNT_ID },
   );
   assert.equal(reset.career.ratedBattles, 6893, 'рейтинг удержан полом');
   assert.equal(reset.career.ratedWins, 4200);
@@ -233,15 +245,24 @@ test('пол только растёт и не применяется к чуж�
   // Живые данные выросли: +10 боёв, +5 побед — пол растёт вместе с ними.
   const grown = CareerFloor.applyCareerFloor(
     liveBuildCareer({ regularBattles: 29219, wins: 18100, totalBattles: 36112 }),
-    { prev: first.career, floor: first.floor, serverCareer: norm.career, accountId: ACCOUNT_ID }
+    { prev: first.career, floor: first.floor, serverCareer: norm.career, accountId: ACCOUNT_ID },
   );
   assert.equal(grown.career.regularBattles, 29219);
   assert.equal(grown.career.totalBattles, 39081, 'рост учтён: 29219+6893+2969');
   assert.equal(grown.floor.regularBattles, 29219, 'пол вырос');
   // Чужой аккаунт: пол не применяется.
   const other = CareerFloor.applyCareerFloor(
-    liveBuildCareer({ accountId: 123, regularBattles: 100, wins: 50, totalBattles: 100, ratedBattles: 0, ratedWins: 0, ratedDamageDealt: 0, tournamentBattles: null }),
-    { prev: null, floor: first.floor, serverCareer: null, accountId: 123 }
+    liveBuildCareer({
+      accountId: 123,
+      regularBattles: 100,
+      wins: 50,
+      totalBattles: 100,
+      ratedBattles: 0,
+      ratedWins: 0,
+      ratedDamageDealt: 0,
+      tournamentBattles: null,
+    }),
+    { prev: null, floor: first.floor, serverCareer: null, accountId: 123 },
   );
   assert.equal(other.career.totalBattles, 100, 'чужой пол не подмешан');
   assert.equal(other.career.tournamentBattles, null);
@@ -274,12 +295,22 @@ test('ПМУТ230 C4: rated при равенстве боёв не подмен
   // Живой сезон не сброшен (ratedBattles равны) — ratedWins живой,
   // пол с другими победами при том же числе боёв не применяется.
   const live = {
-    accountId: 1, regularBattles: 1000, wins: 500,
-    ratedBattles: 100, ratedWins: 10, ratedLosses: 90, ratedDamageDealt: 100000,
+    accountId: 1,
+    regularBattles: 1000,
+    wins: 500,
+    ratedBattles: 100,
+    ratedWins: 10,
+    ratedLosses: 90,
+    ratedDamageDealt: 100000,
   };
   const floor = {
-    accountId: 1, regularBattles: 1000, wins: 500,
-    ratedBattles: 100, ratedWins: 90, ratedLosses: 10, ratedDamageDealt: 900000,
+    accountId: 1,
+    regularBattles: 1000,
+    wins: 500,
+    ratedBattles: 100,
+    ratedWins: 90,
+    ratedLosses: 10,
+    ratedDamageDealt: 900000,
   };
   const r = CareerFloor.applyCareerFloor(live, { floor, accountId: 1 });
   assert.equal(r.career.ratedBattles, 100);
@@ -301,5 +332,5 @@ test('ПФАЗ230: мусорный вход не эхоится NaN/Infinity н
   assert.equal(bad.career.accountId, null);
   assert.equal(bad.career.regularBattles, null);
   assert.equal(bad.career.wins, null);
-  assert.ok(Number.isFinite(bad.career.totalBattles));
+  assert.equal(bad.career.totalBattles, null, 'обычные бои неизвестны — итог неизвестен, не 0/NaN');
 });

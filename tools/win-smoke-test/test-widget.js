@@ -49,7 +49,7 @@ function step(msg) {
   console.log('[WIN-SMOKE] ' + line);
   try {
     fs.appendFileSync(LOG_FILE, line + '\n');
-  } catch (e) {
+  } catch (_e) {
     /* лог не критичен */
   }
 }
@@ -114,7 +114,7 @@ const TOTAL_WAIT_MS = Number(process.env.BLITZ_TOTAL_WAIT_MS || 180000);
           path.join(OUT, 'widget-empty-results.json'),
           JSON.stringify({ exe: EXE, reason, combos: 0, expectedCombos: 18 }, null, 2),
         );
-      } catch (e2) {
+      } catch (_e2) {
         /* ignore */
       }
       process.exitCode = 1;
@@ -129,7 +129,7 @@ const TOTAL_WAIT_MS = Number(process.env.BLITZ_TOTAL_WAIT_MS || 180000);
         if (m) {
           try {
             out.push({ size: m[1], font: m[2], view: m[3], ...JSON.parse(m[4]) });
-          } catch (e) {
+          } catch (_e) {
             /* bad json */
           }
         }
@@ -166,7 +166,7 @@ const TOTAL_WAIT_MS = Number(process.env.BLITZ_TOTAL_WAIT_MS || 180000);
               2,
             ),
           );
-        } catch (e2) {
+        } catch (_e2) {
           /* ignore */
         }
         process.exitCode = 1;
@@ -179,7 +179,7 @@ const TOTAL_WAIT_MS = Number(process.env.BLITZ_TOTAL_WAIT_MS || 180000);
           new Promise((r) => setTimeout(() => r(null), 1000)),
         ]);
         if (wins && wins.length === 0) break;
-      } catch (e) {
+      } catch (_e) {
         break;
       }
     }
@@ -194,7 +194,7 @@ const TOTAL_WAIT_MS = Number(process.env.BLITZ_TOTAL_WAIT_MS || 180000);
       const proc = (() => {
         try {
           return app.process();
-        } catch (e) {
+        } catch (_e) {
           return null;
         }
       })();
@@ -215,7 +215,7 @@ const TOTAL_WAIT_MS = Number(process.env.BLITZ_TOTAL_WAIT_MS || 180000);
             }),
             new Promise((r) => setTimeout(r, 30000)),
           ]);
-        } catch (e) {
+        } catch (_e) {
           /* keep exited=false */
         }
       }
@@ -265,7 +265,7 @@ const TOTAL_WAIT_MS = Number(process.env.BLITZ_TOTAL_WAIT_MS || 180000);
         path.join(OUT, 'widget-empty-results.json'),
         JSON.stringify({ exe: EXE, reason, combos: results.length, expectedCombos: 18 }, null, 2),
       );
-    } catch (e2) {
+    } catch (_e2) {
       /* ignore */
     }
     process.exitCode = 1;
@@ -276,13 +276,13 @@ const TOTAL_WAIT_MS = Number(process.env.BLITZ_TOTAL_WAIT_MS || 180000);
     if (app) {
       try {
         await Promise.race([app.close(), new Promise((r) => setTimeout(r, 15000))]);
-      } catch (e) {
+      } catch (_e) {
         /* already closed */
       }
       try {
         const p = app.process();
         if (p && !p.killed && p.exitCode === null) p.kill();
-      } catch (e) {
+      } catch (_e) {
         /* already gone */
       }
     }

@@ -54,7 +54,9 @@ test('п.55 IPC-контракт: каждый handle в реестре, каж�
   const p6main = fs.readFileSync(path.join(root, 'section-p6-main.js'), 'utf8'); // П6: handle в модуле проводки
   const w230 = fs.readFileSync(path.join(root, 'wiring230.js'), 'utf8'); // 2.3.0: карточки PNG в wiring
   const preload = fs.readFileSync(path.join(root, 'preload.js'), 'utf8');
-  const handles = [...(main + p6main + w230).matchAll(/ipcMain\.(?:handle|on)\('([^']+)'/g)].map((m) => m[1]);
+  const handles = [...(main + p6main + w230).matchAll(/ipcMain\.(?:handle|on)\('([^']+)'/g)].map(
+    (m) => m[1],
+  );
   const invokes = [...preload.matchAll(/ipcRenderer\.invoke\('([^']+)'/g)].map((m) => m[1]);
   assert.ok(handles.length >= 110, 'каналов: ' + handles.length);
   const registry = A4.buildIpcRegistry(handles);
@@ -74,7 +76,12 @@ test('п.57 чейнджлог — один источник, синхрониз
 });
 
 test('п.58 lockfile: чужие хосты и http ловятся', () => {
-  const good = { packages: { '': {}, 'node_modules/x': { resolved: 'https://registry.npmjs.org/x/-/x.tgz', integrity: 'sha512-a' } } };
+  const good = {
+    packages: {
+      '': {},
+      'node_modules/x': { resolved: 'https://registry.npmjs.org/x/-/x.tgz', integrity: 'sha512-a' },
+    },
+  };
   assert.equal(A4.lockfileCheck(good).ok, true);
   const bad = { packages: { 'node_modules/y': { resolved: 'http://evil.example/y.tgz' } } };
   const r = A4.lockfileCheck(bad);
@@ -124,7 +131,13 @@ test('п.67 OCR-клиент: ответ, падение воркера, фол�
 
 test('п.68 настройки: без секретов, битый файл не ломает, откат чистый', () => {
   const store = {
-    settings: { theme: 'emblem', apiKey: 'SECRET1', aiKey: 'SECRET2', license: { key: 'SECRET3' }, betaChannel: true },
+    settings: {
+      theme: 'emblem',
+      apiKey: 'SECRET1',
+      aiKey: 'SECRET2',
+      license: { key: 'SECRET3' },
+      betaChannel: true,
+    },
     session: { battles: 3 },
     sessionBattles: [{ tank: 'IS-7' }],
     goals: [{ id: 1 }],
@@ -166,21 +179,27 @@ test('п.73/75 обратная связь, голосование, справк
 });
 
 test('п.80 deep-link: белый список и валидация', () => {
-  assert.deepEqual(A4.parseDeepLink('blitz-stats://tab/session'), { action: 'tab', tab: 'session' });
+  assert.deepEqual(A4.parseDeepLink('blitz-stats://tab/session'), {
+    action: 'tab',
+    tab: 'session',
+  });
   assert.deepEqual(A4.parseDeepLink('blitz-stats://tank/12345'), { action: 'tank', tankId: 12345 });
   assert.deepEqual(A4.parseDeepLink('blitz-stats://widget'), { action: 'widget' });
   assert.equal(A4.parseDeepLink('blitz-stats://tab/../../etc'), null);
   assert.equal(A4.parseDeepLink('blitz-stats://tank/abc'), null);
   assert.equal(A4.parseDeepLink('https://example.com/tab/session'), null);
   assert.equal(A4.parseDeepLink('blitz-stats://run?cmd=calc'), null);
-  assert.deepEqual(
-    A4.deepLinkFromArgv(['app.exe', 'blitz-stats://tab/vehicles']),
-    { action: 'tab', tab: 'vehicles' },
-  );
+  assert.deepEqual(A4.deepLinkFromArgv(['app.exe', 'blitz-stats://tab/vehicles']), {
+    action: 'tab',
+    tab: 'vehicles',
+  });
 });
 
 test('п.81 сезонные квесты поверх своих цифр', () => {
-  const winter = A4.seasonalQuests({ sessionBattles: 30, sessionWins: 10 }, new Date('2026-12-12T12:00:00'));
+  const winter = A4.seasonalQuests(
+    { sessionBattles: 30, sessionWins: 10 },
+    new Date('2026-12-12T12:00:00'),
+  );
   assert.equal(winter.season.id, 'winter');
   assert.equal(winter.quests[0].done, true);
   assert.equal(winter.quests[1].done, false);
@@ -220,12 +239,23 @@ test('п.71 мок WG API: фикстуры по HTTP + хаос-режимы', 
 test('п.69 уведомления: click зарегистрирован и фокусирует нужную вкладку', () => {
   const { EventEmitter } = require('node:events');
   class FakeNotification extends EventEmitter {
-    static isSupported() { return true; }
-    constructor(opts) { super(); this.opts = opts; FakeNotification.last = this; }
-    show() { this.shown = true; }
+    static isSupported() {
+      return true;
+    }
+    constructor(opts) {
+      super();
+      this.opts = opts;
+      FakeNotification.last = this;
+    }
+    show() {
+      this.shown = true;
+    }
   }
   const clicks = [];
-  const notify = A4.createNotifier({ Notification: FakeNotification, onClick: (tab) => clicks.push(tab) });
+  const notify = A4.createNotifier({
+    Notification: FakeNotification,
+    onClick: (tab) => clicks.push(tab),
+  });
   const n = notify({ title: 't', body: 'b' }, 'session');
   assert.equal(n.shown, true);
   n.emit('click');
@@ -250,7 +280,9 @@ test('свежий профиль: онбординг/тур не блокиру
   assert.ok(ui.includes('bottom:72px'), 'плашка не перекрывает весь экран и нижние контролы');
   assert.ok(ui.includes('pointer-events:none'), 'плашка не блокирует клики по интерфейсу');
   // Закрытие модалки любым способом завершает онбординг/тур навсегда.
-  assert.ok(ui.includes("modal('Добро пожаловать в Blitz Stats', markOnboardingDone, { hideClose: true })"));
+  assert.ok(
+    ui.includes("modal('Добро пожаловать в Blitz Stats', markOnboardingDone, { hideClose: true })"),
+  );
   assert.ok(ui.includes("modal('Знакомство с Blitz Stats', markTourDone, { hideClose: true })"));
   assert.ok(ui.includes('if (cb && !silent) cb();'));
 });

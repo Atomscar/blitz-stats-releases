@@ -24,7 +24,6 @@
 // Выход: 0 — все проверки зелёные; 1 — иначе. Отчёт JSON — в --out
 // (по умолчанию win-smoke-results/channel-check.json) и в stdout.
 // Секретов нет, ключа Wargaming не нужно.
-'use strict';
 
 const fs = require('fs');
 const path = require('path');

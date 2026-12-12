@@ -4,7 +4,6 @@
 // канала); чужой URL в код не хардкодится. Нет переменной — честный
 // пропуск с exit 0: снапшот важнее мониторинга, джоб не падаем.
 // Usage: HEARTBEAT_URL=<url из дашборда монитора> node tools/heartbeat-ping.js
-'use strict';
 
 async function ping(url, fetchImpl) {
   if (!url || !/^https:\/\//.test(String(url))) {

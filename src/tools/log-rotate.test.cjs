@@ -23,7 +23,7 @@ function tmpDir() {
 function cleanup(dir) {
   try {
     fs.rmSync(dir, { recursive: true, force: true });
-  } catch (e) {
+  } catch (_e) {
     /* временный каталог ОС доберёт сама */
   }
 }

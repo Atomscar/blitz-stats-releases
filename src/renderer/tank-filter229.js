@@ -14,7 +14,6 @@
   if (typeof module === 'object' && module.exports) module.exports = factory();
   else root.TankFilter229 = factory();
 })(typeof self !== 'undefined' ? self : this, () => {
-  'use strict';
   const ROMAN = {
     1: 'I',
     2: 'II',
@@ -27,8 +26,12 @@
     9: 'IX',
     10: 'X',
     11: 'XI',
+    12: 'XII',
+    13: 'XIII',
+    14: 'XIV',
+    15: 'XV',
   };
-  const TIERS = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11];
+  const TIERS = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12];
   const NATIONS = [
     'ussr',
     'germany',
@@ -74,9 +77,13 @@
     if (type === 'lightTank') return 'scout';
     if (type === 'SPG') return 'support';
     if (!Array.isArray(spec)) return null; // без ТТХ роль не выдумываем
-    const tier = Number((row && row.tier) || spec[10]) || 10;
-    if (type === 'AT-SPG')
-      return Number.isFinite(alpha) && alpha >= 50 * tier ? 'destroyer' : 'sniper';
+    const tierRaw = Number((row && row.tier) || spec[10]);
+    const tier = Number.isInteger(tierRaw) && tierRaw >= 1 && tierRaw <= 15 ? tierRaw : null;
+    if (type === 'AT-SPG') {
+      // Без уровня порог альфы неизвестен — роль не угадываем по tier=10.
+      if (tier == null || !Number.isFinite(alpha)) return null;
+      return alpha >= 50 * tier ? 'destroyer' : 'sniper';
+    }
     if (type === 'heavyTank')
       return Number.isFinite(speed) && speed < 40 ? 'positional' : 'assault';
     if (type === 'mediumTank')
@@ -92,7 +99,14 @@
     for (const x of v) {
       if (typeof x === 'boolean' || x == null || x === '') continue;
       const k = allowed === TIERS || allowed === 'mastery' ? Number(x) : String(x);
-      const ok = allowed === 'mastery' ? [0, 1, 2, 3, 4].includes(k) : allowed.includes(k);
+      // Новое в игре (нация/тип/уровень XII+) фильтруется, а не молча
+      // отбрасывается: токен — безопасный идентификатор, уровень 1..15.
+      const ok =
+        allowed === 'mastery'
+          ? [0, 1, 2, 3, 4].includes(k)
+          : allowed === TIERS
+            ? Number.isInteger(k) && k >= 1 && k <= 15
+            : /^[A-Za-z0-9_-]{1,32}$/.test(k);
       if (ok && !out.includes(k)) out.push(k);
     }
     return out;
@@ -244,7 +258,24 @@
     }
     return out;
   }
+  // ПСКАЛ3-230: кэш по идентичности ленты + сигнатуре (как analytics):
+  // getState не пересчитывает окна отметок каждый broadcast.
+  const gunMarksCache = typeof WeakMap === 'function' ? new WeakMap() : null;
   function gunMarksByTank(feed, windowSize) {
+    let cacheKey = null;
+    if (gunMarksCache && Array.isArray(feed) && feed.length) {
+      let sumXp = 0;
+      let sumTs = 0;
+      for (const r of feed) {
+        if (r && typeof r === 'object') {
+          sumXp += Number(r.xp) || 0;
+          sumTs += Number(r.ts) || 0;
+        }
+      }
+      cacheKey = [feed.length, sumXp, sumTs, windowSize || ''].join('|');
+      const hit = gunMarksCache.get(feed);
+      if (hit && hit.key === cacheKey) return hit.result;
+    }
     const byTank = {};
     for (const r of Array.isArray(feed) ? feed : []) {
       if (!r || r.tankId == null) continue;
@@ -259,7 +290,7 @@
       byTank[id].battles.push(r);
       if (!byTank[id].tankName && r.tankName) byTank[id].tankName = r.tankName;
     }
-    return Object.values(byTank)
+    const result = Object.values(byTank)
       .map((t) =>
         Object.assign(
           {
@@ -272,6 +303,8 @@
         ),
       )
       .sort((a, b) => b.battles - a.battles || (b.avgXp || 0) - (a.avgXp || 0));
+    if (cacheKey) gunMarksCache.set(feed, { key: cacheKey, result: result });
+    return result;
   }
   return {
     ROMAN,

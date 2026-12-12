@@ -2,7 +2,6 @@
 // пресеты раскладки (builder поверх defaultLayout/rowsWith) и CountUp/
 // skeleton (зеркало в рендерере). API widget-layout не меняется:
 // он реэкспортирует всё отсюда.
-'use strict';
 
 function buildPresets(defaultLayout, rowsWith) {
   // Пресеты — готовые раскладки одной кнопкой. Применяются сразу; ручные

@@ -7,7 +7,7 @@ const crypto = require('node:crypto');
 
 // --- детерминированный RNG (mulberry32) для фикстур/фаззинга ---
 function seededRng(seed) {
-  let a = (seed >>> 0) || 1;
+  let a = seed >>> 0 || 1;
   return function next() {
     a = (a + 0x6d2b79f5) >>> 0;
     let t = a;
@@ -23,8 +23,7 @@ function randInt(rng, min, max) {
 // --- п.87: кольцевой журнал действий (воспроизведение в один клик) ---
 // Чистая структура: фиксированная ёмкость, старые записи вытесняются,
 // секреты скрабятся до записи, snapshot пригоден для приложения к репорту.
-const SECRET_RE =
-  /(application_id|access_token|api[_-]?key|password|token|secret)=([^\s&"']+)/gi;
+const SECRET_RE = /(application_id|access_token|api[_-]?key|password|token|secret)=([^\s&"']+)/gi;
 const KEY_RE = /\bBS-[A-Z0-9]{4}(?:-[A-Z0-9]{4}){3,}\b/g;
 function scrub(text) {
   return String(text == null ? '' : text)
@@ -187,7 +186,9 @@ const MODULE_TESTS = [
 function prioritizeTests(changedFiles, allTests) {
   const score = new Map();
   for (const file of changedFiles || []) {
-    const base = String(file).replace(/\\/g, '/').replace(/^src\//, '');
+    const base = String(file)
+      .replace(/\\/g, '/')
+      .replace(/^src\//, '');
     let matched = false;
     for (const [re, tests, risk] of MODULE_TESTS) {
       if (re.test(base)) {
@@ -285,10 +286,28 @@ function goNoGo(steps) {
 function fuzzInputs(count, seed) {
   const rng = seededRng(seed || 7);
   const atoms = [
-    null, undefined, 0, -1, 1e308, NaN, Infinity, '', 'x'.repeat(5000),
-    '{}', '{"battles":"много"}', '[]', '[1,2', '{"__proto__":{"polluted":1}}',
-    { battles: -5, wins: 999 }, { battles: '10' }, [], [null, {}],
-    { nested: { deep: { deep: { deep: 1 } } } }, true, 3.14, '2026-13-45',
+    null,
+    undefined,
+    0,
+    -1,
+    1e308,
+    NaN,
+    Infinity,
+    '',
+    'x'.repeat(5000),
+    '{}',
+    '{"battles":"много"}',
+    '[]',
+    '[1,2',
+    '{"__proto__":{"polluted":1}}',
+    { battles: -5, wins: 999 },
+    { battles: '10' },
+    [],
+    [null, {}],
+    { nested: { deep: { deep: { deep: 1 } } } },
+    true,
+    3.14,
+    '2026-13-45',
   ];
   const out = [];
   for (let i = 0; i < count; i++) {
@@ -314,7 +333,7 @@ function parseStoreSafe(raw) {
       clean[k] = obj[k];
     }
     return { ok: true, store: clean };
-  } catch (e) {
+  } catch (_e) {
     return { ok: false };
   }
 }
@@ -330,7 +349,7 @@ function validateIpcPayload(payload, registry) {
   let size = 0;
   try {
     size = JSON.stringify(payload.payload == null ? null : payload.payload).length;
-  } catch (e) {
+  } catch (_e) {
     return { ok: false, reason: 'unserializable' };
   }
   if (size > 1024 * 1024) return { ok: false, reason: 'too-large' };

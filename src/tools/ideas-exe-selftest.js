@@ -1,7 +1,7 @@
 // Self-test идей .exe (2.2.5): node tools/ideas-exe-selftest.js
 // Чистый Node, без Electron и без сети. Проверяет все 9 новых модулей.
 // Выход 0 — всё зелёное. Запускать 3 раза подряд (флаки — в отчёт).
-'use strict';
+
 const assert = require('assert');
 const path = require('path');
 const SB = path.join(__dirname, '..');

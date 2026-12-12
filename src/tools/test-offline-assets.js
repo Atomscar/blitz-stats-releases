@@ -4,7 +4,7 @@
 // Проверка asar — отдельным флагом: --asar <путь к app.asar>.
 // Usage: node tools/test-offline-assets.js [--rounds N] [--asar dist/.../app.asar]
 // Выход 0 — все круги зелёные, иначе 1. Сеть не используется.
-'use strict';
+
 const fs = require('fs');
 const path = require('path');
 const crypto = require('crypto');

@@ -1,7 +1,15 @@
 {
-  "comment": "ПКАТЧ230 (2.3.0): пустой catch запрещён. Счётчик текстовый (regex в catch-ratchet.test.cjs): empty = catch { }, commentOnly = catch { /* ... */ }, promiseEmpty = .catch(() => {}). Было 12 Dec 2026: main 126+217+52, index 38+16+1; все живые заменены на noteSwallowedError(e) (счётчик+диагностика). Остаток main commentOnly=2 — текст внутри // -комментария мега-строки wiring230 (a12svc/a13svc), не код. Baseline только вниз: тест падает и при росте, и при протухании (факт ниже baseline — снизь цифру в том же пакете).",
+  "comment": "ПКАТЧ230 (2.3.0): пустой catch запрещён. Счётчик текстовый (regex в catch-ratchet.test.cjs): empty = catch { }, commentOnly = catch { /* ... */ }, promiseEmpty = .catch(() => {}). Было 12 Dec 2026: main 126+217+52, index 38+16+1; все живые заменены на noteSwallowedError(e) (счётчик+диагностика). Остаток main commentOnly=2 — текст внутри // -комментария мега-строки wiring230 (a12svc/a13svc), не код. Baseline только вниз: тест падает и при росте, и при протухании (факт ниже baseline — снизь цифру в том же пакете). 12 Dec 2026 unit-fix: последние 2 commentOnly в main заменены noteSwallowedError, baseline main commentOnly=0.",
   "files": {
-    "main.js": { "commentOnly": 2, "empty": 0, "promiseEmpty": 0 },
-    "renderer/index.html": { "commentOnly": 0, "empty": 0, "promiseEmpty": 0 }
+    "main.js": {
+      "commentOnly": 0,
+      "empty": 0,
+      "promiseEmpty": 0
+    },
+    "renderer/index.html": {
+      "commentOnly": 0,
+      "empty": 0,
+      "promiseEmpty": 0
+    }
   }
 }

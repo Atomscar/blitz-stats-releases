@@ -41,7 +41,9 @@ test('ПВИД229 копируемый текст: ник и невозможн�
   });
   assert.ok(!t.includes('\nСессия: 999'));
   assert.ok(!t.includes('-100') && !t.includes('150%') && !t.includes('-5'));
-  assert.ok(!X.buildStatsText({ session: { battles: 10, wins: 15, winrate: 150 } }).includes('15 побед'));
+  assert.ok(
+    !X.buildStatsText({ session: { battles: 10, wins: 15, winrate: 150 } }).includes('15 побед'),
+  );
   assert.ok(!X.buildStatsText({ streak: { n: 2.5, kind: 'X' } }).includes('2.5'));
 });
 

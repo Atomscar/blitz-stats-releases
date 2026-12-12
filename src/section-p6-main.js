@@ -25,20 +25,29 @@ function createP6(deps) {
           key,
         );
         const names = d.tankNameMap();
-        oppTanks = Object.keys(map || {}).map((id) => {
-          const t = map[id];
-          return {
-            tankId: Number(id),
-            name: names[id] || 'Танк ' + id,
-            battles: t.battles || 0,
-            wins: t.wins || 0,
-            damage: t.damage || 0,
-            damageTotal: t.damage || 0,
-            spotted: t.spotted != null ? t.spotted : null,
-            frags: t.frags != null ? t.frags : null,
-            droppedCapture: t.droppedCapture != null ? t.droppedCapture : null,
-          };
-        });
+        // AO62/AO63: битая/null строка танка отбрасывается, остальные живут.
+        const cnt = (v) => (typeof v === 'number' && Number.isSafeInteger(v) && v >= 0 ? v : null);
+        oppTanks = Object.keys(map || {})
+          .map((id) => {
+            const t = map[id];
+            if (!t || typeof t !== 'object') return null;
+            const battles = cnt(t.battles);
+            const wins = cnt(t.wins);
+            const damage = cnt(t.damage);
+            if (battles == null || wins == null || wins > battles || damage == null) return null;
+            return {
+              tankId: Number(id),
+              name: names[id] || 'Танк ' + id,
+              battles: battles,
+              wins: wins,
+              damage: damage,
+              damageTotal: damage,
+              spotted: cnt(t.spotted),
+              frags: cnt(t.frags),
+              droppedCapture: cnt(t.droppedCapture),
+            };
+          })
+          .filter(Boolean);
         const avg = d.getAverages();
         if (avg?.tanks) oppCareer.wn8 = d.P1Features.wn8Overall(oppTanks, avg).wn8;
       } catch (e) {
@@ -83,23 +92,33 @@ function createP6(deps) {
     }
   }
 
+  let gatewayRetryUntil = 0; // ПАИК230: срок 429 шлюза (retryAfterSec)
   async function askGatewayCoach(prompt) {
     try {
+      if (Date.now() < gatewayRetryUntil) return null;
+      const content = String(prompt || '').slice(0, 3900);
+      if (!content.trim()) return null; // AO60: пустой промпт не шлём
       const r = await d.postJson(
         d.gatewayUrl(),
         {
-          hwidHash: await d.diagInstallId(),
-          snapshotHash: d.sha256Hex(prompt),
+          hwidHash: await d.aiInstallId(), // Y01: отдельный ID AI, не HWID/отчёты
+          type: 'T3',
+          snapshotHash: d.sha256Hex(content),
           modelHint: 'quality',
           // ПСЕРВ230: system-промпт задаёт AI-шлюз, клиент шлёт только user.
-          messages: [{ role: 'user', content: prompt }],
+          messages: [{ role: 'user', content }],
         },
         { 'Content-Type': 'application/json' },
         30000,
       );
       const body = JSON.parse(r.body || '{}');
+      // AO61: абсурдный retryAfterSec (годы) не отключает коуча навсегда:
+      // доверяем только разумному сроку до суток.
+      const retrySec = Number(body.retryAfterSec);
+      if (r.status === 429 && retrySec > 0 && retrySec <= 86400)
+        gatewayRetryUntil = Date.now() + retrySec * 1000;
       if (r.status !== 200 || !body || !body.advice) return null;
-      const v = d.SectionP6.validateRussianAdvice(body.advice);
+      const v = d.SectionP6.validateRussianAdvice(body.advice, content);
       return v.ok ? v.text : null;
     } catch (e) {
       d.log('[p6-ai] шлюз недоступен: ' + e?.message);
@@ -160,11 +179,16 @@ function createP6(deps) {
       }
       if (id === 'copy-image') d.clipboard.writeImage(img);
       else {
-        const r = await d.dialog.showSaveDialog(win, {
-          title: 'Сохранить картинку',
-          defaultPath: 'blitz-stats-image.png',
-          filters: [{ name: 'PNG', extensions: ['png'] }],
-        });
+        const openDialog = () =>
+          d.dialog.showSaveDialog(win, {
+            title: 'Сохранить картинку',
+            defaultPath: 'blitz-stats-image.png',
+            filters: [{ name: 'PNG', extensions: ['png'] }],
+          });
+        const r =
+          typeof d.dialogGuard === 'function'
+            ? await d.dialogGuard(openDialog)
+            : await openDialog();
         if (!r.canceled && r.filePath) d.fs.writeFileSync(r.filePath, img.toPNG());
       }
     } else if (id === 'copy-page-stats') {
@@ -204,11 +228,16 @@ function createP6(deps) {
         const img = await d.renderSvgImage(svg, 800, 450);
         if (mode === 'save') {
           const win = d.BrowserWindow.getFocusedWindow() || d.getMainWin();
-          const r = await d.dialog.showSaveDialog(win, {
-            title: 'Сохранить карточку',
-            defaultPath: 'blitz-stats-' + kind + '.png',
-            filters: [{ name: 'PNG', extensions: ['png'] }],
-          });
+          const openDialog = () =>
+            d.dialog.showSaveDialog(win, {
+              title: 'Сохранить карточку',
+              defaultPath: 'blitz-stats-' + kind + '.png',
+              filters: [{ name: 'PNG', extensions: ['png'] }],
+            });
+          const r =
+            typeof d.dialogGuard === 'function'
+              ? await d.dialogGuard(openDialog)
+              : await openDialog();
           if (r.canceled || !r.filePath) return { ok: false, reason: 'cancelled' };
           d.fs.writeFileSync(r.filePath, img.toPNG());
           return { ok: true, mode: mode, path: r.filePath };
@@ -243,6 +272,17 @@ function createP6(deps) {
         const n = Number(raw.replace(',', '.'));
         return Number.isFinite(n) && n >= 0 ? n : undefined;
       };
+      // AO64: дробные кредиты и астрономический xp отклоняются здесь,
+      // а не полагаемся только на валидатор модели.
+      const creditsIn = numOrUndef(input.credits);
+      const xpIn = numOrUndef(input.xp);
+      const durIn = numOrUndef(input.durationMin);
+      const badField =
+        (input.credits != null &&
+          (creditsIn == null || !Number.isInteger(creditsIn) || creditsIn > 1000000)) ||
+        (input.xp != null && (xpIn == null || !Number.isInteger(xpIn) || xpIn > 10000)) ||
+        (input.durationMin != null && (durIn == null || durIn <= 0 || durIn > 180));
+      if (badField) return { ok: false, reason: 'bad-data', message: 'Невозможные цифры боя.' };
       const v = d.SectionP6.validateEconomyEntry(
         {
           text: text,
@@ -256,8 +296,16 @@ function createP6(deps) {
       if (!v.ok) return v;
       const store = d.getStore();
       if (!Array.isArray(store.ocrEconomy)) store.ocrEconomy = [];
+      const prevEconomy = store.ocrEconomy;
       store.ocrEconomy = store.ocrEconomy.concat([v.entry]).slice(-500);
-      d.saveStore();
+      try {
+        d.saveStore();
+      } catch (e) {
+        // AO65: запись откатывается — retry не создаст дубль.
+        store.ocrEconomy = prevEconomy;
+        d.log('[p6-economy] save: ' + e?.message);
+        return { ok: false, reason: 'save-failed', message: 'Не удалось сохранить запись.' };
+      }
       d.broadcast();
       return { ok: true, entry: v.entry, economy: d.SectionP6.economyModel(store.ocrEconomy) };
     });

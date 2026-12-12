@@ -11,7 +11,13 @@ function normalizeFeed(feed) {
     return {
       ...o,
       id: o.id || o.arenaId || null,
-      ts: o.ts || (o.date ? new Date(o.date).getTime() : null),
+      // AO33: битая дата не даёт ts=NaN в ленту.
+      ts:
+        typeof o.ts === 'number' && Number.isFinite(o.ts) && o.ts > 0
+          ? o.ts
+          : o.date && Number.isFinite(new Date(o.date).getTime())
+            ? new Date(o.date).getTime()
+            : null,
       // ПА12-СТЕЙТ230: null/мусор в players не роняет normalizeFeed.
       players: (Array.isArray(o.players) ? o.players : [])
         .filter((p) => p && typeof p === 'object' && !Array.isArray(p))
@@ -29,39 +35,59 @@ function createA12(deps) {
   const watcher = A12.createReplayWatcher({
     fs: d.fs,
     log,
+    // ПСКАЛ4-230: seenSig персистится в store — рестарт приложения не
+    // импортирует всю папку реплеев заново.
+    seenStore: {
+      load: (dir) => {
+        const store = d.getStore();
+        const all =
+          store.replaySeenSig && typeof store.replaySeenSig === 'object' ? store.replaySeenSig : {};
+        return all[dir] && typeof all[dir] === 'object' ? all[dir] : {};
+      },
+      save: (dir, map) => {
+        const store = d.getStore();
+        if (!store.replaySeenSig || typeof store.replaySeenSig !== 'object')
+          store.replaySeenSig = {};
+        store.replaySeenSig[dir] = map;
+        if (typeof d.saveStore === 'function') d.saveStore();
+      },
+    },
     onFiles: async (names) => {
       // ПМ 07:46: read/parse-fail — в retry вотчера, не молча
       const store = d.getStore();
       const cfg = A12.normalizeA12Settings(store.settings);
       if (!cfg.replayWatch || !cfg.replayDir) return { failed: [] };
-      const buffers = [];
       const failed = [];
-      for (const name of names) {
-        try {
-          // ПВОТЧ230: traversal-имя (../secret.wotbreplay) не читается вне
-          // папки реплеев: только basename, resolved-путь внутри replayDir.
-          const base = typeof name === 'string' ? d.path.basename(name) : '';
-          const dirResolved = d.path.resolve(cfg.replayDir);
-          const full = base ? d.path.resolve(dirResolved, base) : '';
-          if (
-            !base ||
-            base !== name ||
-            !base.toLowerCase().endsWith('.wotbreplay') ||
-            !(full === dirResolved || full.startsWith(dirResolved + d.path.sep))
-          ) {
-            log('[replay-watch] отклонено имя вне папки реплеев: ' + String(name));
+      // ПСКАЛ4-230: файлы читаются по одному в процессе импорта
+      // (async-генератор), а не все буферы пачки в RAM разом.
+      const items = (async function* () {
+        for (const name of names) {
+          try {
+            // ПВОТЧ230: traversal-имя (../secret.wotbreplay) не читается вне
+            // папки реплеев: только basename, resolved-путь внутри replayDir.
+            const base = typeof name === 'string' ? d.path.basename(name) : '';
+            const dirResolved = d.path.resolve(cfg.replayDir);
+            const full = base ? d.path.resolve(dirResolved, base) : '';
+            if (
+              !base ||
+              base !== name ||
+              !base.toLowerCase().endsWith('.wotbreplay') ||
+              !(full === dirResolved || full.startsWith(dirResolved + d.path.sep))
+            ) {
+              log('[replay-watch] отклонено имя вне папки реплеев: ' + String(name));
+              failed.push(name);
+              continue;
+            }
+            yield { name: base, buffer: d.fs.readFileSync(full) };
+          } catch (e) {
+            log('[replay-watch] read failed ' + name + ': ' + (e && e.message));
             failed.push(name);
-            continue;
           }
-          buffers.push({ name: base, buffer: d.fs.readFileSync(full) });
-        } catch (e) {
-          log('[replay-watch] read failed ' + name + ': ' + (e && e.message));
-          failed.push(name);
         }
-      }
-      if (buffers.length && typeof d.importReplays === 'function') {
+      })();
+      if (typeof d.importReplays === 'function') {
         try {
-          const r = await d.importReplays(buffers);
+          const r = await d.importReplays(items);
           if (r && Array.isArray(r.failedNames)) failed.push(...r.failedNames);
           if (r && (r.added || r.failed))
             log(
@@ -74,7 +100,7 @@ function createA12(deps) {
             );
         } catch (e) {
           log('[replay-watch] import: ' + (e && e.message));
-          failed.push(...buffers.map((b) => b.name));
+          failed.push(...names);
         }
       }
       return { failed };
@@ -112,9 +138,14 @@ function createA12(deps) {
     for (const key of Object.keys(A12.A12_DEFAULTS)) {
       if (s[key] !== undefined) merged[key] = s[key];
     }
+    // AO34: невалидный пресет игнорируется целиком — попапы не
+    // включаются обратно через дефолтный standard.
+    const presetValid =
+      s.popupPreset === undefined || A12.POPUP_PRESETS.some((p) => p.id === s.popupPreset);
+    if (!presetValid) merged.popupPreset = before.popupPreset;
     const cfg = A12.normalizeA12Settings(merged);
     Object.assign(store.settings, cfg);
-    if (s.popupPreset !== undefined) {
+    if (s.popupPreset !== undefined && presetValid) {
       const preset = A12.popupPresetById(cfg.popupPreset);
       store.settings.popupTemplate = preset.template;
       store.settings.popupDurationSec = preset.durationSec;
@@ -131,9 +162,12 @@ function createA12(deps) {
     // ПА12-СТЕЙТ230: «я» — только по настоящему accountId; без него
     // String(undefined)===String(undefined) находил первого чужого игрока
     // и его клан-тег показывался как свой.
+    // AO17: «я» — аккаунт владельца из store, а не accountId реплея:
+    // реплей друга не делает его клан своим.
     const myId =
-      last && (typeof last.accountId === 'number' || typeof last.accountId === 'string')
-        ? String(last.accountId).trim()
+      store.account &&
+      (typeof store.account.account_id === 'number' || typeof store.account.account_id === 'string')
+        ? String(store.account.account_id).trim()
         : '';
     const me =
       last && Array.isArray(last.players) && myId && myId !== 'undefined' && myId !== 'null'

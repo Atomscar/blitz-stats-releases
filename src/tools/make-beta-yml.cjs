@@ -8,7 +8,9 @@ const fs = require('node:fs');
 const path = require('node:path');
 function makeBetaYml(latestText, betaVersion) {
   if (!/^\d+\.\d+\.\d+-[0-9A-Za-z.-]+$/.test(betaVersion || '')) {
-    throw new Error('бета-версия должна быть prerelease вида 2.2.8-beta.1, получено: ' + betaVersion);
+    throw new Error(
+      'бета-версия должна быть prerelease вида 2.2.8-beta.1, получено: ' + betaVersion,
+    );
   }
   if (!/^version:/m.test(latestText)) throw new Error('в latest.yml нет version:');
   if (!/files:/.test(latestText) || !/url: https:\/\//.test(latestText)) {
@@ -21,13 +23,17 @@ function makeBetaYml(latestText, betaVersion) {
     throw new Error('в latest.yml нет semver version:');
   }
   return latestText
-    .split(stableVersion).join(betaVersion)
+    .split(stableVersion)
+    .join(betaVersion)
     .replace(/^version:.*$/m, 'version: ' + betaVersion);
 }
 if (require.main === module) {
   const src = process.argv[2];
   const version = process.argv[3];
-  if (!src || !version) { console.error('Использование: node make-beta-yml.cjs <latest.yml> <x.y.z-beta.N>'); process.exit(2); }
+  if (!src || !version) {
+    console.error('Использование: node make-beta-yml.cjs <latest.yml> <x.y.z-beta.N>');
+    process.exit(2);
+  }
   const out = makeBetaYml(fs.readFileSync(src, 'utf8'), version);
   const dst = path.join(path.dirname(src), 'beta.yml');
   fs.writeFileSync(dst, out);

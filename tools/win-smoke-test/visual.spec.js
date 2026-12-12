@@ -5,7 +5,7 @@
 // *-linux.png локально под xvfb — не эталон для Windows).
 // Обновление baseline: BLITZ_VISUAL_UPDATE=1 npx playwright test visual.spec.js --update-snapshots
 // (только на Windows-раннере/реальном Windows, затем коммит снимков).
-'use strict';
+
 const fs = require('fs');
 const os = require('os');
 const path = require('path');

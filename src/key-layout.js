@@ -14,6 +14,35 @@ const crypto = require('node:crypto');
 const RU_KEYS = 'йцукенгшщзхъфывапролджэячсмитьбюё';
 const EN_KEYS = "qwertyuiop[]asdfghjkl;'zxcvbnm,.`";
 // Омоглифы: кириллица, выглядящая как латиница (вставка из документа).
+// Украинская раскладка: і на клавише ы (s), ї — ъ (]), є — э ('), ґ — ё (`).
+const UA_KEYS = { і: 's', І: 'S', ї: ']', Ї: '}', є: "'", Є: '"', ґ: '`', Ґ: '~' };
+// Греческие омоглифы вставки (Α выглядит как A и т.д.).
+const GREEK_HOMOGLYPHS = {
+  Α: 'A',
+  Β: 'B',
+  Ε: 'E',
+  Ζ: 'Z',
+  Η: 'H',
+  Ι: 'I',
+  Κ: 'K',
+  Μ: 'M',
+  Ν: 'N',
+  Ο: 'O',
+  Ρ: 'P',
+  Τ: 'T',
+  Χ: 'X',
+  ο: 'o',
+  ν: 'v',
+};
+// Полноширинная латиница/цифры из вставки (ａ) — NFKC; греческие
+// омоглифы — картой выше. Возвращает строку как есть, если менять нечего.
+function normalizePaste(s) {
+  return String(s || '')
+    .normalize('NFKC')
+    .split('')
+    .map((c) => GREEK_HOMOGLYPHS[c] || c)
+    .join('');
+}
 const HOMOGLYPHS = {
   А: 'A',
   В: 'B',
@@ -52,6 +81,7 @@ function convertLayout(s) {
   return String(s || '')
     .split('')
     .map((c) => {
+      if (UA_KEYS[c]) return UA_KEYS[c];
       const i = RU_KEYS.indexOf(c.toLowerCase());
       if (i < 0) return c;
       const en = EN_KEYS[i];
@@ -74,10 +104,16 @@ function layoutVariants(s) {
   // Смешанный ввод (латиница + пара кириллических букв) — скорее
   // вставка с омоглифами; сплошная кириллица — набор в русской
   // раскладке. Для ключа арбитр checksum, для ника порядок важен.
-  const mixed = /[A-Za-z]/.test(String(s));
-  const ordered = mixed
-    ? [convertHomoglyphs(s), convertLayout(s)]
-    : [convertLayout(s), convertHomoglyphs(s)];
+  const str = String(s);
+  const cyr = (str.match(/[Ѐ-ӿ]/g) || []).length;
+  const lat = (str.match(/[A-Za-z]/g) || []).length;
+  // Кириллица доминирует — набор в русской раскладке (в = d по клавише,
+  // а не омоглиф b: иначе смешанный ключ молча станет чужим hex).
+  // Пара кириллических букв среди латиницы — вставка с омоглифами.
+  const ordered =
+    lat > 0 && cyr <= lat
+      ? [convertHomoglyphs(s), convertLayout(s)]
+      : [convertLayout(s), convertHomoglyphs(s)];
   const out = [];
   for (const v of ordered) {
     if (v !== s && !out.includes(v)) out.push(v);
@@ -114,10 +150,14 @@ function checkNormalized(n) {
 // принять с честной подсказкой. Кириллица и не прошла — отказ с
 // подсказкой про раскладку, а не голое «Ключ неверный».
 function validateLicenseKey(input) {
-  const direct = checkNormalized(normalizeKey(input));
+  const pasted = normalizePaste(input);
+  const direct = checkNormalized(normalizeKey(pasted));
+  if (direct && pasted !== String(input || '')) {
+    return { ok: true, key: direct, layoutFixed: true, message: LAYOUT_HINT };
+  }
   if (direct) return { ok: true, key: direct, layoutFixed: false, message: '' };
-  if (hasCyrillic(input)) {
-    for (const v of layoutVariants(input)) {
+  if (hasCyrillic(pasted)) {
+    for (const v of layoutVariants(pasted)) {
       const fixed = checkNormalized(normalizeKey(v));
       if (fixed) return { ok: true, key: fixed, layoutFixed: true, message: LAYOUT_HINT };
     }
@@ -141,8 +181,12 @@ function validateLicenseKey(input) {
 // -> {value, layoutFixed, rejected, message}
 function fixApiKey(input) {
   const raw = String(input || '').trim();
+  const pasted = normalizePaste(raw);
+  if (pasted !== raw && /^[0-9a-fA-F]{32}$/.test(pasted)) {
+    return { value: pasted, layoutFixed: true, rejected: false, message: LAYOUT_HINT };
+  }
   if (!hasCyrillic(raw)) return { value: raw, layoutFixed: false, rejected: false, message: '' };
-  for (const v of layoutVariants(raw)) {
+  for (const v of layoutVariants(pasted)) {
     const cand = v.trim();
     if (/^[0-9a-fA-F]{32}$/.test(cand)) {
       return { value: cand, layoutFixed: true, rejected: false, message: LAYOUT_HINT };
@@ -163,8 +207,16 @@ function fixApiKey(input) {
 // -> {value, layoutFixed, message}
 function fixNickname(input) {
   const raw = String(input || '').trim();
+  const pasted = normalizePaste(raw);
+  if (pasted !== raw && /^[A-Za-z0-9_]{2,64}$/.test(pasted)) {
+    return {
+      value: pasted,
+      layoutFixed: true,
+      message: 'Похоже, ник набран в русской раскладке — ищем как «' + pasted + '».',
+    };
+  }
   if (!hasCyrillic(raw)) return { value: raw, layoutFixed: false, message: '' };
-  for (const v of layoutVariants(raw)) {
+  for (const v of layoutVariants(pasted)) {
     const cand = v.trim();
     if (/^[A-Za-z0-9_]{2,64}$/.test(cand)) {
       return {
@@ -179,6 +231,7 @@ function fixNickname(input) {
 
 module.exports = {
   hasCyrillic,
+  normalizePaste,
   convertLayout,
   convertHomoglyphs,
   layoutVariants,

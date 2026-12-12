@@ -66,7 +66,13 @@ test('waitForAssets: ассеты появляются на третьей по�
   let calls = 0;
   let now = 0;
   const res = await Wait.waitForAssets(
-    { version: '2.2.8', tag: 'v2.2.8', repo: 'Atomscar/blitz-stats-releases', timeoutSec: 900, intervalSec: 15 },
+    {
+      version: '2.2.8',
+      tag: 'v2.2.8',
+      repo: 'Atomscar/blitz-stats-releases',
+      timeoutSec: 900,
+      intervalSec: 15,
+    },
     {
       fetchFn: async () => responses[Math.min(calls++, responses.length - 1)],
       sleepFn: async (ms) => {
@@ -83,7 +89,13 @@ test('waitForAssets: ассеты появляются на третьей по�
 test('waitForAssets: ассетов нет до таймаута — понятная ошибка, не «битый установщик»', async () => {
   let now = 0;
   const res = await Wait.waitForAssets(
-    { version: '2.2.8', tag: 'v2.2.8', repo: 'Atomscar/blitz-stats-releases', timeoutSec: 30, intervalSec: 15 },
+    {
+      version: '2.2.8',
+      tag: 'v2.2.8',
+      repo: 'Atomscar/blitz-stats-releases',
+      timeoutSec: 30,
+      intervalSec: 15,
+    },
     {
       fetchFn: async () => ({
         status: 200,

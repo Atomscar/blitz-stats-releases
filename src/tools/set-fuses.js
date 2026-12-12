@@ -36,7 +36,7 @@
 // или как afterPack-хук electron-builder (module.exports = async (ctx) => ...).
 // flipFuses идемпотентен — повторный прогон безопасен.
 // Подпись кода — только после первых денег, НЕ делать сейчас.
-'use strict';
+
 const fs = require('fs');
 const path = require('path');
 const { flipFuses, FuseVersion, FuseV1Options } = require('@electron/fuses');

@@ -26,7 +26,7 @@ test('попап: canvas вращается только без reduced-motion, 
 test('попап: конфетти, дым и count-up gated reduced', () => {
   assert.ok(toast.includes('if (reduced) return;')); // maybeConfetti
   assert.ok(toast.includes('disableForReducedMotion: true'));
-  assert.ok(toast.includes("isLoss && !reduced ? '<span class=\"smoke\""));
+  assert.ok(toast.includes('isLoss && !reduced ? \'<span class="smoke"'));
   assert.ok(toast.includes('if (!el || to == null || reduced) return;')); // countUp
 });
 
@@ -40,7 +40,9 @@ test('главное окно: reduced-motion живьём, шапка не дв
   const index = fs.readFileSync(path.join(__dirname, '..', 'renderer', 'index.html'), 'utf8');
   const fx = fs.readFileSync(path.join(__dirname, '..', 'renderer', '3d-effects.js'), 'utf8');
   // Не снимок при загрузке: функция читает mq.matches при каждом вызове.
-  assert.ok(index.includes('function w2ReducedMotion(){ return !!(w2ReducedMq && w2ReducedMq.matches); }'));
+  assert.ok(
+    index.includes('function w2ReducedMotion(){ return !!(w2ReducedMq && w2ReducedMq.matches); }'),
+  );
   assert.ok(!index.includes('const w2ReducedMotion ='));
   assert.ok(fx.includes("reducedMq.addEventListener('change'"));
   assert.ok(fx.includes('if (!isEnabled()) return;'));
@@ -50,18 +52,27 @@ test('главное окно: reduced-motion живьём, шапка не дв
   assert.ok(index.includes('header .btn{flex:none}'));
   assert.ok(index.includes('#cd{display:inline-block;min-width:52px'));
   // Глобальное CSS-правило reduced-motion на месте.
-  assert.ok(index.includes('@media (prefers-reduced-motion: reduce){*,*::before,*::after{animation:none!important;transition:none!important'));
+  assert.ok(
+    index.includes(
+      '@media (prefers-reduced-motion: reduce){*,*::before,*::after{animation:none!important;transition:none!important',
+    ),
+  );
 });
 
 test('все кнопки: reduced-motion глобально гасит transform интерактива во всех окнах', () => {
   const index = fs.readFileSync(path.join(__dirname, '..', 'renderer', 'index.html'), 'utf8');
   // Hover-подъём primary и :active scale не двигают кнопку при RM.
-  assert.ok(index.includes('button,.btn,[role="button"],a,input,select,textarea,summary,.theme-tile,.accent-dot{transform:none!important}'));
+  assert.ok(
+    index.includes(
+      'button,.btn,[role="button"],a,input,select,textarea,summary,.theme-tile,.accent-dot{transform:none!important}',
+    ),
+  );
   assert.ok(index.includes('button,.btn{font-variant-numeric:tabular-nums}'));
   // Tilt карточек танков: живой гейт, не снимок при загрузке.
   assert.ok(index.includes("tiltMq.addEventListener('change', reset)"));
   assert.ok(index.includes('if (tiltMq.matches) { reset(); return; }'));
-  for (const f of ['toast.html']) { // splash.html удалён (мёртвое окно)
+  for (const f of ['toast.html']) {
+    // splash.html удалён (мёртвое окно)
     const html = fs.readFileSync(path.join(__dirname, '..', 'renderer', f), 'utf8');
     assert.ok(html.includes('button, [role="button"], a { transform: none !important; }'), f);
     assert.ok(html.includes('animation: none !important; transition: none !important;'), f);

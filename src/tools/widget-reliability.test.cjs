@@ -40,7 +40,10 @@ test('ПН превью: включение строки переключает 
 test('ПН клик: перерендер между down/up — сторож восстанавливает действие', () => {
   const rect = { left: 316, right: 340, top: 113, bottom: 137 };
   const intent = R.createIntent('wGear', 328, 125, 1000);
-  assert.equal(R.decideMouseUp(intent, { x: 328, y: 125, at: 1150, button: 0, rect }), 'fire-recovered');
+  assert.equal(
+    R.decideMouseUp(intent, { x: 328, y: 125, at: 1150, button: 0, rect }),
+    'fire-recovered',
+  );
 });
 
 test('ПН клик: обычный click уже сработал — дубля нет', () => {
@@ -54,7 +57,10 @@ test('ПН клик: увёл курсор, долгая пауза, чужая 
   const rect = { left: 316, right: 340, top: 113, bottom: 137 };
   const intent = R.createIntent('wGear', 328, 125, 1000);
   assert.equal(R.decideMouseUp(intent, { x: 100, y: 125, at: 1100, button: 0, rect }), 'cancel');
-  assert.equal(R.decideMouseUp(intent, { x: 328, y: 125, at: 1000 + R.INTENT_MAX_MS + 1, button: 0, rect }), 'cancel');
+  assert.equal(
+    R.decideMouseUp(intent, { x: 328, y: 125, at: 1000 + R.INTENT_MAX_MS + 1, button: 0, rect }),
+    'cancel',
+  );
   assert.equal(R.decideMouseUp(intent, { x: 328, y: 125, at: 1100, button: 2, rect }), 'cancel');
   assert.equal(R.createIntent('wNope', 1, 1, 1), null);
   assert.equal(R.createIntent('wGear', NaN, 1, 1), null);
@@ -118,7 +124,10 @@ test('ПВИД2-229 клик: mouseup раньше mousedown и rect=Infinity �
   const intent2 = R.createIntent('wGear', 10, 10, 1000);
   assert.equal(
     R.decideMouseUp(intent2, {
-      x: 9999, y: 9999, at: 1100, button: 0,
+      x: 9999,
+      y: 9999,
+      at: 1100,
+      button: 0,
       rect: { left: -Infinity, top: -Infinity, right: Infinity, bottom: Infinity },
     }),
     'cancel',

@@ -11,9 +11,7 @@ const Lib = require('./p7-lib.cjs');
 const Settings = require('../settings-validate.js');
 const Stability = require('../stability.js');
 
-const registry = JSON.parse(
-  fs.readFileSync(path.join(__dirname, 'ipc-registry.json'), 'utf8'),
-);
+const registry = JSON.parse(fs.readFileSync(path.join(__dirname, 'ipc-registry.json'), 'utf8'));
 
 test('116: 3000 битых входов store/IPC — без падений и загрязнения прототипа', () => {
   const inputs = Lib.fuzzInputs(3000, 116);

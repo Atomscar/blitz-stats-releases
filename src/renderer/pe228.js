@@ -39,7 +39,10 @@
     return isNum(v) ? Math.round(v).toLocaleString('ru-RU') : '—';
   }
   function fmtDec(v) {
-    return isNum(v) ? String(v).replace('.', ',') : '—';
+    // ПЛОК3-230: без экспоненты («1e+21 км/ч») и float-хвоста
+    // («0,123456789012 м»); вне разумного диапазона ТТХ — «—».
+    if (!isNum(v) || Math.abs(v) > 1e7 || (v !== 0 && Math.abs(v) < 0.0005)) return '—';
+    return v.toLocaleString('ru-RU', { maximumFractionDigits: 3 });
   }
 
   // Аудит покрытия: catalog — [{id, name, tier, nation, type}],
@@ -195,7 +198,7 @@
         (b.battles != null) - (a.battles != null) ||
         (b.battles || 0) - (a.battles || 0) ||
         (b.tier || 0) - (a.tier || 0) ||
-        String(a.name).localeCompare(String(b.name), 'ru'),
+        String(a.name).localeCompare(String(b.name), 'ru', { numeric: true }),
     );
     return rows;
   }

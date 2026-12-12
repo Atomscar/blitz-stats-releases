@@ -33,7 +33,7 @@
 //     --installer BlitzStats-Setup-2.2.4.exe \
 //     --url https://github.com/Atomscar/blitz-stats-releases/releases/download/v2.2.4/BlitzStats-Setup-2.2.4.exe \
 //     --out latest.yml [--version 2.2.4]
-'use strict';
+
 const fs = require('fs');
 const path = require('path');
 const crypto = require('crypto');

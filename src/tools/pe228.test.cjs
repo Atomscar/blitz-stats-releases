@@ -40,7 +40,16 @@ test('ПЭ-1 фаза1: Type 59 (id 49) даёт ТТХ без ключа и с�
   const spec = P1.tankSpec(49, Specs);
   assert.equal(spec.available, true);
   assert.deepEqual(
-    [spec.hp, spec.speed, spec.viewRange, spec.damage, spec.penetration, spec.reload, spec.dpm, spec.tier],
+    [
+      spec.hp,
+      spec.speed,
+      spec.viewRange,
+      spec.damage,
+      spec.penetration,
+      spec.reload,
+      spec.dpm,
+      spec.tier,
+    ],
     [1370, 56, 260, 280, 181, 8.7, 1931, 8],
   );
   const local = Pe.localProfile(49, metaOf(49), spec);
@@ -49,7 +58,10 @@ test('ПЭ-1 фаза1: Type 59 (id 49) даёт ТТХ без ключа и с�
   assert.equal(local.name, 'Type 59');
   assert.equal(local.armorHull, null); // брони в локальной таблице нет — честный null
   const view = Pe.tankopediaRows(spec, local, {
-    name: 'Type 59', tierRu: 'VIII уровень', nationRu: 'Китай', typeRu: 'Средний танк',
+    name: 'Type 59',
+    tierRu: 'VIII уровень',
+    nationRu: 'Китай',
+    typeRu: 'Средний танк',
   });
   assert.equal(view.available, true);
   const text = view.rows.map((r) => r.join(' ')).join('\n');
@@ -75,7 +87,9 @@ test('ПЭ-1 фаза1: выборка по уровням/нациям/клас
     const spec = P1.tankSpec(id, Specs);
     assert.equal(spec.available, true, 'нет ТТХ у ' + id);
     assert.ok(spec.hp > 0 && spec.damage > 0 && spec.dpm > 0, 'пустые цифры у ' + id);
-    const view = Pe.tankopediaRows(spec, Pe.localProfile(id, metaOf(id), spec), { name: metaOf(id).name });
+    const view = Pe.tankopediaRows(spec, Pe.localProfile(id, metaOf(id), spec), {
+      name: metaOf(id).name,
+    });
     assert.equal(view.available, true, 'пустая Tankopedia у ' + id);
     assert.doesNotMatch(view.rows.map((r) => r.join(' ')).join(' '), /null|undefined|NaN/);
   }
@@ -99,7 +113,10 @@ test('ПЭ-1 фаза1: каждый уровень, нация и класс к
     assert.ok(values.size >= 4, key);
     for (const v of values) {
       const rows = catalog.filter((t) => t[key] === v);
-      assert.ok(rows.every((t) => P1.tankSpec(t.id, Specs).available), key + '=' + v);
+      assert.ok(
+        rows.every((t) => P1.tankSpec(t.id, Specs).available),
+        key + '=' + v,
+      );
     }
   }
 });
@@ -124,7 +141,9 @@ test('ПЭ-1 фаза1: неизвестный танк — честная пр�
 
 test('ПЭ-1 фаза1: справочник — 742 танка, сыгранные первыми, hasSpecs честный', () => {
   const metaMap = {};
-  catalog.forEach((t) => { metaMap[t.id] = t; });
+  catalog.forEach((t) => {
+    metaMap[t.id] = t;
+  });
   const rows = Pe.directoryRows(metaMap, Specs, [
     { tankId: 49, battles: 94, name: 'Type 59', tier: 8, nation: 'china', type: 'mediumTank' },
     { tankId: 999999, battles: 3, name: 'Новый танк', tier: 8, nation: 'usa', type: 'mediumTank' },
@@ -144,12 +163,28 @@ test('ПЭ-2 фаза2: профиль API дополняется локальн
   assert.equal(Pe.shouldCacheProfile(local), false);
   assert.equal(Pe.shouldCacheProfile({ hasData: false }), false);
   const api = {
-    tankId: 49, hasData: true, source: 'api', name: 'Type 59', tier: 8,
-    nation: 'china', type: 'mediumTank', image: 'x.webp', hp: 1370, speed: null,
-    damage: null, penetration: null, dpm: null, reload: null, viewRange: null,
-    depression: -5, aimTime: 1.9, dispersion: 0.36,
-    armorHull: { front: 100, sides: 80, rear: 45 }, armorTurret: { front: 200, sides: 130, rear: 60 },
-    enginePower: 520, weight: 36000,
+    tankId: 49,
+    hasData: true,
+    source: 'api',
+    name: 'Type 59',
+    tier: 8,
+    nation: 'china',
+    type: 'mediumTank',
+    image: 'x.webp',
+    hp: 1370,
+    speed: null,
+    damage: null,
+    penetration: null,
+    dpm: null,
+    reload: null,
+    viewRange: null,
+    depression: -5,
+    aimTime: 1.9,
+    dispersion: 0.36,
+    armorHull: { front: 100, sides: 80, rear: 45 },
+    armorTurret: { front: 200, sides: 130, rear: 60 },
+    enginePower: 520,
+    weight: 36000,
   };
   const merged = Pe.mergeProfile(api, local);
   assert.equal(merged.source, 'api+local');

@@ -6,12 +6,23 @@ const { spawn } = require('node:child_process');
 const fs = require('node:fs');
 const path = require('node:path');
 const root = path.join(__dirname, '..');
-const electron = path.join(root, 'node_modules', 'electron', 'dist', process.platform === 'win32' ? 'electron.exe' : 'electron');
+const electron = path.join(
+  root,
+  'node_modules',
+  'electron',
+  'dist',
+  process.platform === 'win32' ? 'electron.exe' : 'electron',
+);
 let child = null;
 let timer = null;
 function start() {
-  child = spawn(electron, [root], { stdio: 'inherit', env: Object.assign({}, process.env, { BLITZ_DEV: '1' }) });
-  child.on('exit', () => { child = null; });
+  child = spawn(electron, [root], {
+    stdio: 'inherit',
+    env: Object.assign({}, process.env, { BLITZ_DEV: '1' }),
+  });
+  child.on('exit', () => {
+    child = null;
+  });
 }
 function restart(file) {
   clearTimeout(timer);

@@ -18,7 +18,13 @@ const sign = (payload) => {
 };
 const storage = (init) => {
   const m = Object.assign({}, init);
-  return { m, get: (k, d) => (k in m ? m[k] : d), set: (k, v) => { m[k] = v; } };
+  return {
+    m,
+    get: (k, d) => (k in m ? m[k] : d),
+    set: (k, v) => {
+      m[k] = v;
+    },
+  };
 };
 const fp = async () => ({ fingerprint: 'f'.repeat(64), components: {}, available: 3 });
 const NOW = 1800000000000;
@@ -27,8 +33,13 @@ test('ПТРИАЛ откат часов до старта не растягив
   const token = sign({ issuedAt: NOW, endsAt: NOW + 3 * DAY, graceEndsAt: NOW + 5 * DAY });
   const st = storage();
   await tc.startTrial('a@b.co', {
-    getFingerprint: fp, storage: st, publicKeyJwk: jwk, now: () => NOW - 10 * DAY,
-    fetchImpl: async () => ({ json: async () => ({ ok: true, trial: { endsAt: NOW + 3 * DAY }, token }) }),
+    getFingerprint: fp,
+    storage: st,
+    publicKeyJwk: jwk,
+    now: () => NOW - 10 * DAY,
+    fetchImpl: async () => ({
+      json: async () => ({ ok: true, trial: { endsAt: NOW + 3 * DAY }, token }),
+    }),
   });
   assert.equal(st.m.trialLastServerTime, NOW);
   const off = tc.getStatus({ storage: st, publicKeyJwk: jwk, now: () => NOW - 6 * DAY });
@@ -37,28 +48,65 @@ test('ПТРИАЛ откат часов до старта не растягив
 
 test('ПТРИАЛ битый ok:true не затирает хороший токен', async () => {
   const good = sign({ issuedAt: NOW - DAY, endsAt: NOW + 2 * DAY, graceEndsAt: NOW + 4 * DAY });
-  const st = storage({ trialToken: good, trialLastServerTime: NOW - DAY, trialAnchorLocalAt: NOW - DAY });
+  const st = storage({
+    trialToken: good,
+    trialLastServerTime: NOW - DAY,
+    trialAnchorLocalAt: NOW - DAY,
+  });
   await tc.checkTrial({
-    getFingerprint: fp, storage: st, publicKeyJwk: jwk, now: () => NOW,
-    fetchImpl: async () => ({ json: async () => ({ ok: true, endsAt: NOW + 2 * DAY, token: 'bad.bad' }) }),
+    getFingerprint: fp,
+    storage: st,
+    publicKeyJwk: jwk,
+    now: () => NOW,
+    fetchImpl: async () => ({
+      json: async () => ({ ok: true, endsAt: NOW + 2 * DAY, token: 'bad.bad' }),
+    }),
   });
   assert.equal(st.m.trialToken, good);
   const r = await tc.startTrial('a@b.co', {
-    getFingerprint: fp, storage: storage(), publicKeyJwk: jwk, now: () => NOW,
+    getFingerprint: fp,
+    storage: storage(),
+    publicKeyJwk: jwk,
+    now: () => NOW,
     fetchImpl: async () => ({ json: async () => ({ ok: true, token: 'garbage' }) }),
   });
   assert.equal(r.proAllowed, false);
 });
 
 test('ПТРИАЛ evaluate: ok без будущего endsAt и NaN now не дают Pro', () => {
-  assert.equal(sm.evaluateTrial({ now: NOW, token: null, serverAnswer: { ok: true, endsAt: NOW - DAY } }).proAllowed, false);
-  assert.equal(sm.evaluateTrial({ now: NOW, token: null, serverAnswer: { ok: true, endsAt: null } }).proAllowed, false);
-  assert.equal(sm.evaluateTrial({ now: NaN, token: { validSignature: true, endsAt: NOW + DAY, graceEndsAt: NOW + 3 * DAY }, lastServerTime: 'junk' }).proAllowed, false);
+  assert.equal(
+    sm.evaluateTrial({ now: NOW, token: null, serverAnswer: { ok: true, endsAt: NOW - DAY } })
+      .proAllowed,
+    false,
+  );
+  assert.equal(
+    sm.evaluateTrial({ now: NOW, token: null, serverAnswer: { ok: true, endsAt: null } })
+      .proAllowed,
+    false,
+  );
+  assert.equal(
+    sm.evaluateTrial({
+      now: NaN,
+      token: { validSignature: true, endsAt: NOW + DAY, graceEndsAt: NOW + 3 * DAY },
+      lastServerTime: 'junk',
+    }).proAllowed,
+    false,
+  );
 });
 
 test('ПТРИАЛ токен: инверсия grace и 10-летний триал отклоняются', () => {
-  assert.equal(tc.verifyTrialToken(sign({ issuedAt: NOW, endsAt: NOW + 3 * DAY, graceEndsAt: NOW + DAY }), jwk).valid, false);
-  assert.equal(tc.verifyTrialToken(sign({ issuedAt: NOW, endsAt: NOW + 3650 * DAY, graceEndsAt: NOW + 3652 * DAY }), jwk).valid, false);
+  assert.equal(
+    tc.verifyTrialToken(sign({ issuedAt: NOW, endsAt: NOW + 3 * DAY, graceEndsAt: NOW + DAY }), jwk)
+      .valid,
+    false,
+  );
+  assert.equal(
+    tc.verifyTrialToken(
+      sign({ issuedAt: NOW, endsAt: NOW + 3650 * DAY, graceEndsAt: NOW + 3652 * DAY }),
+      jwk,
+    ).valid,
+    false,
+  );
 });
 
 test('ПТРИАЛ formatDaysLeft честен на мусоре', () => {
@@ -69,14 +117,30 @@ test('ПТРИАЛ formatDaysLeft честен на мусоре', () => {
 
 test('ПТРИАЛ rate_limited при валидном токене сохраняет Pro, fetch с таймаутом', async () => {
   const good = sign({ issuedAt: NOW - DAY, endsAt: NOW + 2 * DAY, graceEndsAt: NOW + 4 * DAY });
-  const st = storage({ trialToken: good, trialLastServerTime: NOW - DAY, trialAnchorLocalAt: NOW - DAY });
+  const st = storage({
+    trialToken: good,
+    trialLastServerTime: NOW - DAY,
+    trialAnchorLocalAt: NOW - DAY,
+  });
   const r = await tc.startTrial('a@b.co', {
-    getFingerprint: fp, storage: st, publicKeyJwk: jwk, now: () => NOW,
+    getFingerprint: fp,
+    storage: st,
+    publicKeyJwk: jwk,
+    now: () => NOW,
     fetchImpl: async () => ({ json: async () => ({ ok: false, reason: 'rate_limited' }) }),
   });
   assert.equal(r.proAllowed, true);
   const hung = await Promise.race([
-    tc.checkTrial({ getFingerprint: fp, storage: storage(), publicKeyJwk: jwk, now: () => NOW, timeoutMs: 150, fetchImpl: () => new Promise(() => {}) }).then(() => 'resolved'),
+    tc
+      .checkTrial({
+        getFingerprint: fp,
+        storage: storage(),
+        publicKeyJwk: jwk,
+        now: () => NOW,
+        timeoutMs: 150,
+        fetchImpl: () => new Promise(() => {}),
+      })
+      .then(() => 'resolved'),
     new Promise((res) => setTimeout(() => res('hung'), 3000)),
   ]);
   assert.equal(hung, 'resolved');
@@ -85,14 +149,12 @@ test('ПТРИАЛ rate_limited при валидном токене сохра�
 test('ПМУТ230 L1/L2/L3/L5/L6: границы триала ровно в срок', () => {
   const token = {
     validSignature: true,
+    issuedAt: NOW,
     endsAt: NOW + 3 * DAY,
     graceEndsAt: NOW + 5 * DAY,
   };
   // L1: now ровно endsAt офлайн — уже grace, не active.
-  assert.equal(
-    sm.evaluateTrial({ now: token.endsAt, token }).state,
-    'TRIAL_GRACE',
-  );
+  assert.equal(sm.evaluateTrial({ now: token.endsAt, token }).state, 'TRIAL_GRACE');
   // L2: now ровно graceEndsAt — истёк, Pro нет.
   const l2 = sm.evaluateTrial({ now: token.graceEndsAt, token });
   assert.equal(l2.state, 'TRIAL_EXPIRED');
@@ -100,14 +162,24 @@ test('ПМУТ230 L1/L2/L3/L5/L6: границы триала ровно в ср
   // L6: graceEndsAt == endsAt — валидный токен, до срока active.
   const l6 = sm.evaluateTrial({
     now: NOW,
-    token: { validSignature: true, endsAt: NOW + DAY, graceEndsAt: NOW + DAY },
+    token: {
+      validSignature: true,
+      issuedAt: NOW - 2 * DAY,
+      endsAt: NOW + DAY,
+      graceEndsAt: NOW + DAY,
+    },
   });
   assert.equal(l6.state, 'TRIAL_ACTIVE');
   assert.equal(l6.proAllowed, true);
   // L5: сервер ok, endsAt подписанного токена ровно now — истёк.
   const l5 = sm.evaluateTrial({
     now: NOW,
-    token: { validSignature: true, endsAt: NOW, graceEndsAt: NOW + 2 * DAY },
+    token: {
+      validSignature: true,
+      issuedAt: NOW - 2 * DAY,
+      endsAt: NOW,
+      graceEndsAt: NOW + 2 * DAY,
+    },
     serverAnswer: { ok: true, endsAt: NOW },
   });
   assert.equal(l5.state, 'TRIAL_EXPIRED');
@@ -115,7 +187,12 @@ test('ПМУТ230 L1/L2/L3/L5/L6: границы триала ровно в ср
   // L3: daysLeft ровно 1 — предупреждение включено.
   const l3 = sm.evaluateTrial({
     now: NOW,
-    token: { validSignature: true, endsAt: NOW + DAY, graceEndsAt: NOW + 3 * DAY },
+    token: {
+      validSignature: true,
+      issuedAt: NOW - 2 * DAY,
+      endsAt: NOW + DAY,
+      graceEndsAt: NOW + 3 * DAY,
+    },
     serverAnswer: { ok: true, endsAt: NOW + DAY },
   });
   assert.equal(l3.state, 'TRIAL_ACTIVE');

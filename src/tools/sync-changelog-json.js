@@ -15,7 +15,7 @@
 //
 // Запуск (из src-build/): node tools/sync-changelog-json.js
 // После каждой правки changelog.json (новый релиз) — запустить снова.
-'use strict';
+
 const fs = require('fs');
 const path = require('path');
 

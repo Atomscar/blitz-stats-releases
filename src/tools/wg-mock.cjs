@@ -28,7 +28,10 @@ function createWgMock() {
       }
       if (r.delayMs) return; // молчание: клиентский дедлайн обязан сработать
       const send = () => {
-        res.writeHead(r.status || 200, Object.assign({ 'content-type': 'application/json' }, r.headers || {}));
+        res.writeHead(
+          r.status || 200,
+          Object.assign({ 'content-type': 'application/json' }, r.headers || {}),
+        );
         res.end(r.body || '');
       };
       if (r.dripMs) setTimeout(send, Math.min(r.dripMs, 100));

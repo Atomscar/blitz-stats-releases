@@ -11,18 +11,38 @@
 // байты = null, а не кламп и не выдуманный 0. Отрицательный/битый резерв
 // не отменяет проверку диска: берётся дефолтный запас, neededBytes
 // никогда не меньше downloadBytes и никогда не Infinity.
-'use strict';
 
 const DEFAULT_RESERVE_BYTES = 300 * 1024 * 1024;
 
 function strictNum(v) {
   return typeof v === 'number' && Number.isFinite(v) ? v : null;
 }
-// Байты: конечное число >= 0, иначе неизвестно (null). Не клампим:
-// отрицательное свободное место — это битые данные, а не «0 свободно».
+// Байты: целое число >= 0, иначе неизвестно (null). Не клампим:
+// отрицательное свободное место — это битые данные, а не «0 свободно»;
+// AE7: дробные байты (0.5) — тоже битые данные, не «нужен 1 байт».
 function bytesOrNull(v) {
   const n = strictNum(v);
-  return n == null || n < 0 ? null : n;
+  return n == null || n < 0 || !Number.isInteger(n) ? null : n;
+}
+// AE7: флаги из store/flags.json могут прийти строками ('true'/'false'
+// после сериализации) — 'true' раньше молча игнорировался и обновление
+// качалось поверх игры. Неизвестное — null (дефолт вызывающего правила).
+function boolOrNull(v) {
+  if (v === true || v === 1) return true;
+  if (v === false || v === 0) return false;
+  if (typeof v === 'string') {
+    const t = v.trim().toLowerCase();
+    // AM15: 'yes'/'on' — тоже истина: gameRunning='yes' не fail-open.
+    if (t === 'true' || t === 'yes' || t === 'on' || t === '1') return true;
+    if (t === 'false' || t === 'no' || t === 'off' || t === '0') return false;
+  }
+  return null;
+}
+// AE7: огромные размеры в сообщении — без экспоненты (9.5e+301 МБ).
+function fmtMb(bytes) {
+  const mb = bytes / 1048576;
+  if (!Number.isFinite(mb) || mb >= 1e12) return 'более 1 трлн';
+  return String(Math.ceil(mb));
 }
 
 // input: {manual, gameRunning, deferDuringGame, metered,
@@ -31,7 +51,7 @@ function bytesOrNull(v) {
 //     neededBytes, freeDiskBytes}
 function updateDownloadPlan(input) {
   const i = input && typeof input === 'object' ? input : {};
-  const manual = i.manual === true;
+  const manual = boolOrNull(i.manual) === true;
   const downloadRaw = bytesOrNull(i.downloadBytes);
   // Размер 0 — канал размер не назвал (установщик не бывает 0 байт).
   const downloadBytes = downloadRaw != null && downloadRaw > 0 ? downloadRaw : null;
@@ -54,9 +74,9 @@ function updateDownloadPlan(input) {
       reason: 'disk-space',
       message:
         'Не хватает места на диске для обновления: нужно около ' +
-        Math.ceil(neededBytes / 1048576) +
+        fmtMb(neededBytes) +
         ' МБ, свободно ' +
-        Math.floor(freeDiskBytes / 1048576) +
+        (freeDiskBytes / 1048576 >= 1e12 ? 'более 1 трлн' : Math.floor(freeDiskBytes / 1048576)) +
         ' МБ. Освободите место и нажмите «Обновить» ещё раз.',
       neededBytes,
       freeDiskBytes,
@@ -66,19 +86,34 @@ function updateDownloadPlan(input) {
   // stop — авто defer, ручное blocked (версия с краш-кластером не
   // ставится даже по кнопке, пока rollout не отпустят); hold — только
   // авто defer, ручное действие пользователя не блокируем по неполным данным.
-  if (i.rolloutAction === 'stop' || (!manual && i.rolloutAction === 'hold')) {
-    return {
-      action: manual ? 'blocked' : 'defer',
-      reason: 'rollout-' + i.rolloutAction,
-      message:
-        i.rolloutAction === 'stop'
-          ? 'Обновление остановлено: канареечный rollout зафиксировал проблемы у этой версии. Скачивание возобновится после исправления.'
-          : 'Обновление отложено: канареечный rollout ещё наблюдает эту версию.',
-      neededBytes,
-      freeDiskBytes,
-    };
+  // AE7: rolloutAction нормализуем (регистр/пробелы из flags.json);
+  // неизвестное непустое значение — fail-closed, а не fail-open download.
+  // AM01: advance/done — здоровая канарейка, скачивание разрешено, а не
+  // «неизвестное значение». AM15: не-строка (123/true/{}) — битые данные,
+  // fail-closed, а не молчаливый download.
+  const rolloutAction =
+    typeof i.rolloutAction === 'string' && i.rolloutAction.trim()
+      ? i.rolloutAction.trim().toLowerCase()
+      : i.rolloutAction == null || (typeof i.rolloutAction === 'string' && !i.rolloutAction.trim())
+        ? null
+        : 'invalid';
+  if (rolloutAction != null && rolloutAction !== 'advance' && rolloutAction !== 'done') {
+    if (rolloutAction === 'hold' && manual) {
+      // hold ручное действие не блокирует — падаем дальше по правилам.
+    } else {
+      return {
+        action: manual ? 'blocked' : 'defer',
+        reason: 'rollout-' + rolloutAction,
+        message:
+          rolloutAction === 'stop'
+            ? 'Обновление остановлено: канареечный rollout зафиксировал проблемы у этой версии. Скачивание возобновится после исправления.'
+            : 'Обновление отложено: канареечный rollout ещё наблюдает эту версию.',
+        neededBytes,
+        freeDiskBytes,
+      };
+    }
   }
-  if (!manual && i.gameRunning === true && i.deferDuringGame !== false) {
+  if (!manual && boolOrNull(i.gameRunning) === true && boolOrNull(i.deferDuringGame) !== false) {
     return {
       action: 'defer',
       reason: 'game-running',
@@ -88,7 +123,7 @@ function updateDownloadPlan(input) {
       freeDiskBytes,
     };
   }
-  if (!manual && i.metered === true && i.allowMetered !== true) {
+  if (!manual && boolOrNull(i.metered) === true && boolOrNull(i.allowMetered) !== true) {
     return {
       action: 'defer',
       reason: 'metered-connection',
@@ -119,7 +154,7 @@ function updateCheckPlan(input) {
   const i = input && typeof input === 'object' ? input : {};
   return {
     action: 'check',
-    reason: i.manual === true ? 'manual' : 'scheduled',
+    reason: boolOrNull(i.manual) === true ? 'manual' : 'scheduled',
     message: 'Проверка обновлений не откладывается: это один лёгкий запрос канала.',
   };
 }

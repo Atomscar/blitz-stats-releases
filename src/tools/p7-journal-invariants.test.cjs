@@ -28,10 +28,10 @@ test('87: секреты не попадают в журнал даже если
 });
 
 test('84: невозможные цифры — список нарушений, не исключение', () => {
-  assert.deepEqual(
-    Lib.checkStatsInvariants({ battles: 10, wins: 11, shots: 5, hits: 9 }),
-    ['wins>battles', 'hits>shots'],
-  );
+  assert.deepEqual(Lib.checkStatsInvariants({ battles: 10, wins: 11, shots: 5, hits: 9 }), [
+    'wins>battles',
+    'hits>shots',
+  ]);
   assert.deepEqual(Lib.checkStatsInvariants({ battles: 10, wins: 6, damage_dealt: 100 }), []);
   assert.ok(Lib.checkStatsInvariants({ battles: NaN }).length > 0);
   assert.deepEqual(Lib.checkStatsInvariants(null), ['stats: не объект']);

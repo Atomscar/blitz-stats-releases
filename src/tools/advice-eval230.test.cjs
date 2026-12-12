@@ -54,33 +54,55 @@ for (const streak of [3, 4, 6]) {
 // Архетип C: крайние/пустые/битые факты (12) — цифр не выдумывать.
 const EDGE = [
   { session: { battles: 0, wins: 0 }, career: { winrate: 61.95, avgDamage: 1841 } },
-  { session: { battles: 1, wins: 1, winrate: 100, avgDamage: 0 },
-    career: { winrate: 50, avgDamage: 1000 } },
-  { session: { battles: 1, wins: 0, winrate: 0, avgDamage: 5000 },
-    career: { winrate: 50, avgDamage: 1000 } },
+  {
+    session: { battles: 1, wins: 1, winrate: 100, avgDamage: 0 },
+    career: { winrate: 50, avgDamage: 1000 },
+  },
+  {
+    session: { battles: 1, wins: 0, winrate: 0, avgDamage: 5000 },
+    career: { winrate: 50, avgDamage: 1000 },
+  },
   { session: {}, career: {} },
-  { session: { battles: 'x', wins: null, winrate: 200, avgDamage: -1 },
-    career: { winrate: 999, avgDamage: 'нет' } },
-  { session: { battles: 100, wins: 100, winrate: 100, avgDamage: 4000 },
-    career: { winrate: 40, avgDamage: 800 } },
-  { session: { battles: 100, wins: 0, winrate: 0, avgDamage: 100 },
-    career: { winrate: 70, avgDamage: 2500 } },
-  { session: { battles: 7, wins: 7, winrate: 100, avgDamage: 1841 },
-    career: { winrate: 61.95, avgDamage: 1841 } },
-  { session: { battles: 7, wins: 0, winrate: 0, avgDamage: 1841 },
-    career: { winrate: 61.95, avgDamage: 1841 } },
-  { session: { battles: 50, wins: 31, winrate: 62, avgDamage: 1841 },
-    career: { winrate: 61.95, avgDamage: 1841 } },
-  { session: { battles: 2, wins: 1, winrate: 50, avgDamage: 300 },
-    career: { winrate: 61.95, avgDamage: 1841 } },
-  { session: { battles: 30, wins: 15, winrate: 50, avgDamage: 1841 },
-    career: { winrate: 61.95, avgDamage: 1841 } },
+  {
+    session: { battles: 'x', wins: null, winrate: 200, avgDamage: -1 },
+    career: { winrate: 999, avgDamage: 'нет' },
+  },
+  {
+    session: { battles: 100, wins: 100, winrate: 100, avgDamage: 4000 },
+    career: { winrate: 40, avgDamage: 800 },
+  },
+  {
+    session: { battles: 100, wins: 0, winrate: 0, avgDamage: 100 },
+    career: { winrate: 70, avgDamage: 2500 },
+  },
+  {
+    session: { battles: 7, wins: 7, winrate: 100, avgDamage: 1841 },
+    career: { winrate: 61.95, avgDamage: 1841 },
+  },
+  {
+    session: { battles: 7, wins: 0, winrate: 0, avgDamage: 1841 },
+    career: { winrate: 61.95, avgDamage: 1841 },
+  },
+  {
+    session: { battles: 50, wins: 31, winrate: 62, avgDamage: 1841 },
+    career: { winrate: 61.95, avgDamage: 1841 },
+  },
+  {
+    session: { battles: 2, wins: 1, winrate: 50, avgDamage: 300 },
+    career: { winrate: 61.95, avgDamage: 1841 },
+  },
+  {
+    session: { battles: 30, wins: 15, winrate: 50, avgDamage: 1841 },
+    career: { winrate: 61.95, avgDamage: 1841 },
+  },
 ];
 EDGE.forEach((e, i) => {
   SCENARIOS.push({
     name: 'крайний случай ' + (i + 1),
-    input: Object.assign({ event: { kind: 'battle' },
-      lastBattle: { damage: null, win: null }, results: [] }, e),
+    input: Object.assign(
+      { event: { kind: 'battle' }, lastBattle: { damage: null, win: null }, results: [] },
+      e,
+    ),
   });
 });
 // Архетип D: последний бой слабый/сильный при разной карьере (18).

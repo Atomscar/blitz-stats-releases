@@ -35,6 +35,14 @@
   },
   "build": {
     "appId": "com.blitzstats.app",
+    "protocols": [
+      {
+        "name": "Blitz Stats",
+        "schemes": [
+          "blitz-stats"
+        ]
+      }
+    ],
     "asar": {
       "ordering": "asar-ordering.txt"
     },
@@ -60,6 +68,7 @@
       "delta-update.js",
       "delta-cache.js",
       "delta-net.js",
+      "delta-io.js",
       "delta-blockmap.js",
       "settings-validate.js",
       "key-layout.js",
@@ -104,10 +113,12 @@
       "session-state.js",
       "widget-countup.js",
       "wiring230.js",
+      "wiring-diag230.js",
       "update-plan.js",
       "ipc-validate.js",
       "report-outbox.js",
       "obs-overlay.js",
+      "obs-card.js",
       "section-a13-main.js",
       "wg-accuracy.js",
       "wg-accuracy-extra.js",

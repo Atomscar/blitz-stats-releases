@@ -26,6 +26,8 @@ function hasForbiddenChar(text) {
       code === 0x061c ||
       code === 0x180e ||
       (code >= 0x200b && code <= 0x200f) ||
+      code === 0x2028 ||
+      code === 0x2029 ||
       (code >= 0x202a && code <= 0x202e) ||
       (code >= 0x2060 && code <= 0x2064) ||
       (code >= 0x2066 && code <= 0x206f) ||
@@ -52,7 +54,8 @@ function hasForbiddenChar(text) {
 function validateNickname(value) {
   if (typeof value !== 'string') return null;
   const trimmed = value.trim();
-  if (!trimmed || trimmed.length > NICKNAME_MAX) return null;
+  // ПАQ230: длина в символах (кодовых точках), не в UTF-16 единицах.
+  if (!trimmed || [...trimmed].length > NICKNAME_MAX) return null;
   if (hasForbiddenChar(trimmed)) return null;
   return trimmed;
 }
@@ -67,18 +70,25 @@ function validateRegion(value) {
 
 // Короткие текстовые настройки (aiModel, widgetDisplay): строка с
 // лимитом длины; сверх лимита — обрезка, а не отказ (это не
-// идентификатор аккаунта, молчаливая обрезка безопасна). Не строка —
-// null, вызывающий сохраняет прежнее значение.
+// идентификатор аккаунта, молчаливая обрезка безопасна). Не строка,
+// пустая/пробельная и не влезающая в лимит целиком первым символом —
+// null (ПАQ230): вызывающий сохраняет прежнее значение, а не затирает
+// его пустотой.
 function validateShortText(value, maxLength) {
   if (typeof value !== 'string') return null;
   const trimmed = value.trim();
-  if (hasForbiddenChar(trimmed)) return null;
-  const max = Number.isInteger(maxLength) && maxLength > 0 ? maxLength : 128;
+  if (!trimmed || hasForbiddenChar(trimmed)) return null;
+  // ПАQ230: дробный лимит честно округляется вниз, не сбрасывается в 128.
+  const max =
+    typeof maxLength === 'number' && Number.isFinite(maxLength) && maxLength > 0
+      ? Math.floor(maxLength)
+      : 128;
+  if (max < 1) return null;
   let out = trimmed.slice(0, max);
   // ПСЕС230: обрезка не режет суррогатную пару пополам.
   const last = out.charCodeAt(out.length - 1);
   if (last >= 0xd800 && last <= 0xdbff) out = out.slice(0, -1);
-  return out;
+  return out === '' ? null : out;
 }
 
 module.exports = {

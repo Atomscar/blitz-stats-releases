@@ -9,7 +9,14 @@ const A4 = require('../section-a4.js');
 const budgets = JSON.parse(fs.readFileSync(path.join(__dirname, 'budgets.json'), 'utf8'));
 async function oneRun() {
   const started = Date.now();
-  const electron = path.join(__dirname, '..', 'node_modules', 'electron', 'dist', process.platform === 'win32' ? 'electron.exe' : 'electron');
+  const electron = path.join(
+    __dirname,
+    '..',
+    'node_modules',
+    'electron',
+    'dist',
+    process.platform === 'win32' ? 'electron.exe' : 'electron',
+  );
   const args = [path.join(__dirname, '..')];
   if (process.env.BLITZ_BENCH_NO_SANDBOX === '1') args.push('--no-sandbox'); // Linux root/xvfb разработка
   const child = spawn(electron, args, {
@@ -18,8 +25,18 @@ async function oneRun() {
   });
   return new Promise((resolve) => {
     let done = false;
-    const finish = (ms) => { if (!done) { done = true; try { child.kill(); } catch (e) {} resolve(ms); } };
-    child.stdout.on('data', (d) => { if (String(d).includes('[perf] startup')) finish(Date.now() - started); });
+    const finish = (ms) => {
+      if (!done) {
+        done = true;
+        try {
+          child.kill();
+        } catch (_e) {}
+        resolve(ms);
+      }
+    };
+    child.stdout.on('data', (d) => {
+      if (String(d).includes('[perf] startup')) finish(Date.now() - started);
+    });
     child.on('exit', () => finish(null)); // выход до [perf] — не замер, а сбой запуска
     setTimeout(() => finish(null), 30000);
   });
@@ -33,7 +50,9 @@ async function main() {
   }
   const budget = budgets[process.platform] || budgets.linux;
   const verdict = A4.benchVerdict(samples, budget.startupMedianMs);
-  console.log(JSON.stringify({ platform: process.platform, samples: samples, verdict: verdict }, null, 2));
+  console.log(
+    JSON.stringify({ platform: process.platform, samples: samples, verdict: verdict }, null, 2),
+  );
   if (verdict.ok === false) process.exit(1);
 }
 if (require.main === module) main();

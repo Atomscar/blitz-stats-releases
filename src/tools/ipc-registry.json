@@ -16,6 +16,7 @@
     "widget-drag-start",
     "widget-height",
     "widget-layout",
+    "widget-menu-focus",
     "widget-pong",
     "widget-shape",
     "widget-width"
@@ -67,6 +68,7 @@
     "analytics-event",
     "apply-staged-repair",
     "check-integrity",
+    "delete-all-data",
     "discord-status",
     "dismiss-whats-new",
     "fetch-medals-full",

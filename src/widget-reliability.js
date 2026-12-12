@@ -63,6 +63,11 @@ function rowVisibleInView(rowId, view) {
 // сразу: текущий вид уже показывает строку — не трогаем; иначе «Основной»
 // (боевые счётчики последнего боя честнее видны в «Сессии»).
 function previewViewForRow(rowId, currentView) {
+  // ПАQ230: неизвестная строка вид не переключает — превью остаётся,
+  // где было (мусорный id не повод прыгать в «Основной»).
+  if (!ROW_IDS.includes(rowId)) {
+    return UNIVERSAL_VIEWS.concat(FIXED_VIEWS).includes(currentView) ? currentView : 'main';
+  }
   if (rowVisibleInView(rowId, currentView)) return currentView;
   if (rowId === 'battleDamage' || rowId === 'battleAssist' || rowId === 'battleBlocked')
     return 'session';
@@ -70,12 +75,14 @@ function previewViewForRow(rowId, currentView) {
 }
 
 function constructorHint() {
-  return 'Строки показываются в видах «Основной», «Сессия», «Карьера» и «Сессия по танкам» — включённая строка видна на плашке и в превью выше, без данных честное «—». В видах «Минимум», «До боя» и «После боя» набор цифр фиксированный, конструктор их не меняет.';
+  return 'Строки показываются в видах «Основной», «Сессия», «Карьера» и «Сессия по танкам» — включённая строка видна на плашке и в превью выше, без данных честное «—». В видах «Минимум», «До боя» и «После боя» набор цифр фиксированный, конструктор их не меняет. При включённом tilt-free строки винрейта и серии скрыты даже в универсальных видах — в этом и смысл tilt-free.';
 }
 
 // --- Intent-сторож клика ---
 // Кнопки шапки, чьё действие обязано срабатывать всегда.
-const HEADER_BUTTON_IDS = ['wCycle', 'wGear', 'wUpd', 'wCard', 'wSizeCycle', 'wFull', 'wResetSes'];
+// ПАQ230: ровно кнопки шапки рендерера (W_HEADER_IDS); wSizeCycle/
+// wResetSes убраны из шапки (ПЧ) — фантомы в диагностике не нужны.
+const HEADER_BUTTON_IDS = ['wCycle', 'wGear', 'wUpd', 'wCard', 'wFull'];
 const INTENT_MAX_MS = 1500; // дольше — не клик, а удержание/drag
 
 function createIntent(buttonId, x, y, at) {
@@ -112,6 +119,8 @@ function decideMouseUp(intent, up) {
   // не клик, а битые часы/мусорное событие.
   if (heldMs < 0 || heldMs > INTENT_MAX_MS) return 'cancel';
   if (up.button !== undefined && up.button !== 0) return 'cancel';
+  // ПАQ230: нажатие ВНЕ кнопки и отпускание внутри — не клик по кнопке.
+  if (!pointInRect(intent.x, intent.y, up.rect)) return 'cancel';
   if (!pointInRect(up.x, up.y, up.rect)) return 'cancel';
   return 'fire-recovered';
 }
@@ -127,8 +136,10 @@ function hoverAfter(event, pointerInside) {
   // == null, рендерер фильтрует переходы между детьми окна); при stale
   // pointerInside кнопки обязаны скрыться (ПВИД2-229).
   if (['mouseleave', 'mouseout', 'mouseout-null', 'hidden'].includes(event)) return false;
-  if (event === 'blur') return !!pointerInside;
-  return !!pointerInside;
+  // ПАQ230: строго — строка 'false' из синка не «курсор внутри», а
+  // неизвестное событие (focus и пр.) кнопки не воскрешает.
+  if (event === 'blur') return pointerInside === true;
+  return false;
 }
 
 // --- Диагностика неотзывчивости ---
@@ -141,9 +152,10 @@ function emptyClickStats() {
 
 // ПВИД2-229: счётчик из битого store — число, а не строка («5»+1="51")
 // и не отрицательное; мусор = 0.
+const CLICK_COUNT_MAX = 1000000; // ПАQ230: счётчик кликов не бывает 1e308
 function cleanCount(v) {
   const n = typeof v === 'number' ? v : typeof v === 'string' && v.trim() !== '' ? Number(v) : NaN;
-  return Number.isFinite(n) && n > 0 ? Math.floor(n) : 0;
+  return Number.isFinite(n) && n > 0 ? Math.min(CLICK_COUNT_MAX, Math.floor(n)) : 0;
 }
 
 function noteClickEvent(stats, ev) {
@@ -152,10 +164,12 @@ function noteClickEvent(stats, ev) {
   if (ev.kind !== 'recovered' && ev.kind !== 'lost') return s;
   s.recovered = cleanCount(s.recovered);
   s.lost = cleanCount(s.lost);
-  s[ev.kind] += 1;
+  s[ev.kind] = Math.min(CLICK_COUNT_MAX, s[ev.kind] + 1);
   s.lastButton = HEADER_BUTTON_IDS.includes(ev.buttonId) ? ev.buttonId : '';
   s.lastReason = typeof ev.reason === 'string' ? ev.reason.slice(0, 80) : '';
-  s.lastAt = Number.isFinite(ev.at) && ev.at >= 0 ? ev.at : Date.now();
+  // ПАQ230: время из будущего дальше суток — битые часы, честно «сейчас».
+  const now = Date.now();
+  s.lastAt = Number.isFinite(ev.at) && ev.at >= 0 && ev.at <= now + 86400000 ? ev.at : now;
   return s;
 }
 
@@ -206,7 +220,7 @@ function migrateAutoPhase(settings) {
     s.widgetAutoPhaseMigrated228 === true ||
     s.widgetAutoPhaseMigrated228 === 1 ||
     (typeof s.widgetAutoPhaseMigrated228 === 'string' &&
-      s.widgetAutoPhaseMigrated228.trim().toLowerCase() === 'true')
+      ['true', '1'].includes(s.widgetAutoPhaseMigrated228.trim().toLowerCase()))
   ) {
     return { settings: s, migrated: false };
   }

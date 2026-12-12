@@ -20,7 +20,10 @@ test('P0: виджет без аккаунта не трогает itemsArr до
   const i = index.indexOf('Аккаунт</span><span class="val" style="font-size:12px">не выбран');
   assert.ok(i > 0, 'ветка «Аккаунт не выбран» найдена');
   const branch = index.slice(index.lastIndexOf('if(!S.account)', i), i);
-  assert.ok(!branch.includes('itemsArr'), 'в ветке без аккаунта нет itemsArr: ' + branch.slice(-200));
+  assert.ok(
+    !branch.includes('itemsArr'),
+    'в ветке без аккаунта нет itemsArr: ' + branch.slice(-200),
+  );
 });
 
 test('P1: bgFxVariant aurora принимается всеми allowlist', () => {
@@ -34,7 +37,14 @@ test('P1: «Танк undefined» — фарм без id не ранжирует�
   const rows = Farm.rankFarmTanks(
     [
       { battles: 100, xp: 50000, wins: 60, damage_dealt: 200000 },
-      { tank_id: undefined, tankName: undefined, battles: 90, xp: 45000, wins: 50, damage_dealt: 180000 },
+      {
+        tank_id: undefined,
+        tankName: undefined,
+        battles: 90,
+        xp: 45000,
+        wins: 50,
+        damage_dealt: 180000,
+      },
       { tank_id: 123, name: 'ИС-7', battles: 80, xp: 48000, wins: 55, damage_dealt: 190000 },
       { tankId: 456, battles: 70, xp: 35000, wins: 40, damage_dealt: 140000 },
     ],
@@ -57,14 +67,26 @@ test('P1: btnResumeAccount грузит по сохранённому ID из re
 test('P2: тема «Светлая» и переключатель схемы синхронизированы', () => {
   assert.match(index, /const effScheme =/);
   assert.match(index, /data-scheme-btn="light" class="\$\{effScheme==='light'\?'on':''\}"/);
-  assert.match(index, /uiTheme:t\.dataset\.uiThemeBtn, colorScheme:t\.dataset\.uiThemeBtn==='light'\?'light':'dark'/);
-  assert.match(index, /function schemeSettingsFor\(sc\)[\s\S]*?return \{colorScheme:'light', uiTheme:'light'\}/);
+  assert.match(
+    index,
+    /uiTheme:t\.dataset\.uiThemeBtn, colorScheme:t\.dataset\.uiThemeBtn==='light'\?'light':'dark'/,
+  );
+  assert.match(
+    index,
+    /function schemeSettingsFor\(sc\)[\s\S]*?return \{colorScheme:'light', uiTheme:'light'\}/,
+  );
 });
 
 test('P2: дубли чипов и кнопки «Виджет» убраны', () => {
-  const flag = index.slice(index.indexOf('function nationFlagSvg'), index.indexOf('function classIconSvg'));
+  const flag = index.slice(
+    index.indexOf('function nationFlagSvg'),
+    index.indexOf('function classIconSvg'),
+  );
   assert.ok(!flag.includes("'<title>'"), 'флаг без <title> внутри SVG');
-  const cls = index.slice(index.indexOf('function classIconSvg'), index.indexOf('function tankBadgesHtml'));
+  const cls = index.slice(
+    index.indexOf('function classIconSvg'),
+    index.indexOf('function tankBadgesHtml'),
+  );
   assert.ok(!cls.includes('><title>'), 'значок класса без <title> внутри SVG');
   assert.match(index, /tr\('settings\.tabWidget','Виджет: клавиши'\)/);
 });
@@ -87,7 +109,10 @@ test('P2: сырая net-ошибка — человеческим тексто�
 });
 
 test('остатки этапа 6: SETTINGS_TABS не сгнил, ALLBUTTONS делегированные не мёртвые', () => {
-  const settabs = main.slice(main.indexOf('BLITZ_TEST_SETTINGS_TABS'), main.indexOf('BLITZ_TEST_PNG_EXPORT'));
+  const settabs = main.slice(
+    main.indexOf('BLITZ_TEST_SETTINGS_TABS'),
+    main.indexOf('BLITZ_TEST_PNG_EXPORT'),
+  );
   assert.match(settabs, /await js\(`load\(\)`\); \/\/ buyer-audit229/);
   assert.ok(!settabs.includes('inWidgetSize'), 'удалённого inWidgetSize в тесте нет');
   assert.match(settabs, /inWidgetHotkey/);
@@ -95,10 +120,21 @@ test('остатки этапа 6: SETTINGS_TABS не сгнил, ALLBUTTONS д�
   // Каждый DELEGATED-id ALLBUTTONS обязан иметь case в bindSettingsModal,
   // иначе allowlist маскировал бы мёртвую кнопку.
   const delegated = [
-    'btnSaveHotkey', 'btnResetHotkey', 'btnSaveViewHotkey', 'btnResetViewHotkey',
-    'btnClearViewHotkey', 'btnCheckKey', 'btnSaveAi', 'btnSaveGemini',
-    'btnTestPopup', 'btnSaveDiscord', 'btnTestSound', 'btnRefreshTaskbarIcon',
-    'btnLicActivate', 'btnLoadTournaments', 'btnDiagSendReport',
+    'btnSaveHotkey',
+    'btnResetHotkey',
+    'btnSaveViewHotkey',
+    'btnResetViewHotkey',
+    'btnClearViewHotkey',
+    'btnCheckKey',
+    'btnSaveAi',
+    'btnSaveGemini',
+    'btnTestPopup',
+    'btnSaveDiscord',
+    'btnTestSound',
+    'btnRefreshTaskbarIcon',
+    'btnLicActivate',
+    'btnLoadTournaments',
+    'btnDiagSendReport',
   ];
   for (const id of delegated) {
     assert.ok(main.includes("'" + id + "'"), id + ' в DELEGATED ALLBUTTONS');

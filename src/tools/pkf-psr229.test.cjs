@@ -19,10 +19,16 @@ test('ПКФ229: чужой prev/server/пол не применяется, вл
   );
   assert.equal(r2.career.regularBattles, 100);
   assert.equal(String(r2.floor.accountId), '1');
-  const m = CF.mergeCareerFloor({ wins: NaN, regularBattles: '99999' }, { wins: 10, regularBattles: 100 });
+  const m = CF.mergeCareerFloor(
+    { wins: NaN, regularBattles: '99999' },
+    { wins: 10, regularBattles: 100 },
+  );
   assert.equal(m.wins, 10);
   assert.equal(m.regularBattles, 100);
-  const bad = CF.applyCareerFloor({ accountId: 1, regularBattles: 100, wins: 150 }, { accountId: 1 });
+  const bad = CF.applyCareerFloor(
+    { accountId: 1, regularBattles: 100, wins: 150 },
+    { accountId: 1 },
+  );
   assert.equal(bad.career.winrate, null);
   const miss = CF.applyCareerFloor({ accountId: 1, regularBattles: 100 }, { accountId: 1 });
   assert.equal(miss.career.winrate, null);
@@ -39,15 +45,29 @@ test('ПКФ229 farm: unknown != 0, дубли и дроби отброшены,
     ],
     20,
   );
-  assert.deepEqual(rows.map((x) => x.tankId), [2]);
-  assert.equal(F.rankFarmTanks([{ tank_id: 1, battles: 5, xp: 5000, wins: 3, damage_dealt: 5000 }], 0).length, 1);
+  assert.deepEqual(
+    rows.map((x) => x.tankId),
+    [2],
+  );
+  assert.equal(
+    F.rankFarmTanks([{ tank_id: 1, battles: 5, xp: 5000, wins: 3, damage_dealt: 5000 }], 0).length,
+    1,
+  );
 });
 
 test('ПСР229 compare: невозможное не печатается и не выигрывает', () => {
-  const a = TC.blitzkitAverage({ data: { 1: { mu: { b: 100, d: 200000, w: 150, f: 100, x: 50000 } } } }, 1);
+  const a = TC.blitzkitAverage(
+    { data: { 1: { mu: { b: 100, d: 200000, w: 150, f: 100, x: 50000 } } } },
+    1,
+  );
   assert.equal(a.winrate, null);
   const r = TC.compareTanks(1, 2, {
-    specs: { tanks: { 1: [2000, 50, 260, 400, 250, -5, 2000, 0, 0, 99, 10, 0], 2: [1800, 60, 270, 320, 230, 7, 1800, 0, 0, 0, 10, 0] } },
+    specs: {
+      tanks: {
+        1: [2000, 50, 260, 400, 250, -5, 2000, 0, 0, 99, 10, 0],
+        2: [1800, 60, 270, 320, 230, 7, 1800, 0, 0, 0, 10, 0],
+      },
+    },
     statsA: { battles: 100 },
   });
   const row = (k) => r.rows.find((x) => x.key === k);
@@ -60,11 +80,16 @@ test('ПСР229 compare: невозможное не печатается и н�
 test('ПСР229 quests: невозможный прогресс не открывает, будущее не факт', () => {
   const q = (d, id, u) => Q.evaluateQuests(d, u).find((x) => x.id === id);
   assert.equal(q({ career: { all: { totalBattles: 0, wins: 10000 } } }, 'wins-10000').done, false);
-  assert.equal(q({ career: { all: { totalBattles: 2000, survival: 150 } } }, 'survival-60').done, false);
+  assert.equal(
+    q({ career: { all: { totalBattles: 2000, survival: 150 } } }, 'survival-60').done,
+    false,
+  );
   assert.equal(q({ sessionBattles: 'x'.repeat(50) }, 'session-50').done, false);
   assert.equal(Q.winStreak([{ win: 'false' }]), 0);
   assert.equal(q({ topTanks: [null, { battles: 500 }] }, 'tank-500').done, true);
-  const fut = q({ career: { all: { totalBattles: 10 } } }, 'battles-100', { 'battles-100': '2999-01-01T00:00:00Z' });
+  const fut = q({ career: { all: { totalBattles: 10 } } }, 'battles-100', {
+    'battles-100': '2999-01-01T00:00:00Z',
+  });
   assert.equal(fut.unlockedAt, null);
   assert.equal(fut.baseline, false); // ПГ-ЦИФ230: будущая/битая запись — не достижение
   assert.equal(fut.done, false);

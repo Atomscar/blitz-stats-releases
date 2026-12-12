@@ -48,7 +48,14 @@ function makeMockServer() {
   }
   function issueToken() {
     const now = Date.now();
-    return signToken({ keyId: KEY_ID, plan: 'pro', exp: now + GRACE_MS, expiresAt: null, iat: now, fingerprint: FP.fingerprint });
+    return signToken({
+      keyId: KEY_ID,
+      plan: 'pro',
+      exp: now + GRACE_MS,
+      expiresAt: null,
+      iat: now,
+      fingerprint: FP.fingerprint,
+    });
   }
   const server = http.createServer((req, res) => {
     let raw = '';
@@ -59,7 +66,7 @@ function makeMockServer() {
       let body = {};
       try {
         body = JSON.parse(raw || '{}');
-      } catch (e) {
+      } catch (_e) {
         /* пустое/битое тело — как неизвестный ключ */
       }
       const send = (obj) => {
@@ -91,7 +98,7 @@ function fileSafeStorage(filePath) {
   const read = () => {
     try {
       return JSON.parse(fs.readFileSync(filePath, 'utf8'));
-    } catch (e) {
+    } catch (_e) {
       return {};
     }
   };
@@ -117,7 +124,7 @@ function fileSafeStorage(filePath) {
 function readStore(filePath) {
   try {
     return JSON.parse(fs.readFileSync(filePath, 'utf8'));
-  } catch (e) {
+  } catch (_e) {
     return {};
   }
 }
@@ -256,7 +263,9 @@ test('verifyOfflineToken: подделка, просрочка, мусор', () 
 
   // Токен, подписанный ДРУГИМ ключом, не принимается.
   const other = crypto.generateKeyPairSync('ed25519');
-  const otherBody = b64url(Buffer.from(JSON.stringify({ keyId: KEY_ID, plan: 'pro', exp: Date.now() + GRACE_MS }), 'utf8'));
+  const otherBody = b64url(
+    Buffer.from(JSON.stringify({ keyId: KEY_ID, plan: 'pro', exp: Date.now() + GRACE_MS }), 'utf8'),
+  );
   const otherSig = b64url(crypto.sign(null, Buffer.from(otherBody, 'utf8'), other.privateKey));
   assert.equal(
     Lic.verifyOfflineToken(otherBody + '.' + otherSig, mock.publicJwk).valid,
@@ -273,7 +282,12 @@ test('срок ключа 2.2.7: бессрочный ключ (только ж�
   assert.equal(Lic.daysLeftUntil(null, Date.now()), null, 'бессрочный — null дней');
   assert.equal(Lic.formatLicenseRemaining(null, Date.now()).kind, 'perpetual');
   assert.equal(
-    Lic.resolveKeyExpiry({ tokenValid: true, tokenExpiresAt: null, storedExpiresAt: null, nowMs: Date.now() }).expired,
+    Lic.resolveKeyExpiry({
+      tokenValid: true,
+      tokenExpiresAt: null,
+      storedExpiresAt: null,
+      nowMs: Date.now(),
+    }).expired,
     false,
     'бессрочный ключ не истёк',
   );

@@ -15,7 +15,14 @@ const first12 = 'ABCDEFGHJKMN';
 const valid = first12 + KL.keyChecksum(first12);
 const en = 'QWERTYUIOP[]ASDFGHJKL;ZXCVBNM,.';
 const ru = 'ЙЦУКЕНГШЩЗХЪФЫВАПРОЛДЖЯЧСМИТЬБЮ';
-const toRu = (s) => s.split('').map((c) => { const i = en.indexOf(c); return i >= 0 ? ru[i] : c; }).join('');
+const toRu = (s) =>
+  s
+    .split('')
+    .map((c) => {
+      const i = en.indexOf(c);
+      return i >= 0 ? ru[i] : c;
+    })
+    .join('');
 
 test('валидный латинский ключ — без изменений и без подсказки', () => {
   const v = KL.validateLicenseKey(valid);
@@ -36,8 +43,14 @@ test('ключ в русской раскладке принимается с п
 });
 
 test('ключ с кириллическими омоглифами принимается с подсказкой', () => {
-  const homo = valid.replace(/A/g, 'А').replace(/B/g, 'В').replace(/C/g, 'С')
-    .replace(/E/g, 'Е').replace(/H/g, 'Н').replace(/K/g, 'К').replace(/M/g, 'М');
+  const homo = valid
+    .replace(/A/g, 'А')
+    .replace(/B/g, 'В')
+    .replace(/C/g, 'С')
+    .replace(/E/g, 'Е')
+    .replace(/H/g, 'Н')
+    .replace(/K/g, 'К')
+    .replace(/M/g, 'М');
   const v = KL.validateLicenseKey(homo);
   assert.equal(v.ok, true);
   assert.equal(v.layoutFixed, true);

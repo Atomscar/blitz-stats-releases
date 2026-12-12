@@ -44,7 +44,7 @@ test('region: только eu/na/asia, регистр нормализуется
 test('shortText: обрезка по лимиту, не-строка отклоняется', () => {
   assert.equal(V.validateShortText('  model-x  ', 128), 'model-x');
   assert.equal(V.validateShortText('x'.repeat(200), 128).length, 128);
-  assert.equal(V.validateShortText('', 128), '');
+  assert.equal(V.validateShortText('', 128), null); // ПАQ230: пустая — null, прежнее сохраняется
   assert.equal(V.validateShortText(42, 128), null);
   assert.equal(V.validateShortText(null, 128), null);
 });

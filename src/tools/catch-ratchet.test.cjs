@@ -35,12 +35,24 @@ test('ПКАТЧ230: пустые catch не растут и baseline не пр�
     for (const kind of Object.keys(cap)) {
       if (actual[kind] > cap[kind]) {
         violations.push(
-          file + ' ' + kind + ': ' + actual[kind] + ' > baseline ' + cap[kind] +
+          file +
+            ' ' +
+            kind +
+            ': ' +
+            actual[kind] +
+            ' > baseline ' +
+            cap[kind] +
             ' — пустой catch запрещён, зови noteSwallowedError(e)',
         );
       } else if (actual[kind] < cap[kind]) {
         violations.push(
-          file + ' ' + kind + ': факт ' + actual[kind] + ' < baseline ' + cap[kind] +
+          file +
+            ' ' +
+            kind +
+            ': факт ' +
+            actual[kind] +
+            ' < baseline ' +
+            cap[kind] +
             ' — снизь catch-ratchet-baseline.json в этом же пакете (ratchet только вниз)',
         );
       }

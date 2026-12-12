@@ -61,7 +61,8 @@ if (!fc) {
   test('ПТЕСТ2-230: strictCount — целое >=0 как есть, прочее null; 0 на пороге', () => {
     fc.assert(
       fc.property(anything, (v) => {
-        const expected = typeof v === 'number' && Number.isSafeInteger(v) && v >= 0 ? (v === 0 ? 0 : v) : null;
+        const expected =
+          typeof v === 'number' && Number.isSafeInteger(v) && v >= 0 ? (v === 0 ? 0 : v) : null;
         assert.equal(S.strictCount(v), expected, 'тип входа: ' + typeof v);
       }),
       OPTS,

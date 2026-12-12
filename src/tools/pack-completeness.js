@@ -17,7 +17,7 @@
 // checkout стейджинга node_modules ещё нет (npm ci в CI), а список
 // транзитивных зависимостей сверяет сама сборка electron-builder.
 // Запуск: node tools/pack-completeness.js [корень приложения] [зеркало package.json]
-'use strict';
+
 const fs = require('fs');
 const path = require('path');
 
@@ -185,7 +185,7 @@ function checkPackCompleteness(rootDir, mirrorPkgPath) {
       if (BUILTINS.has(pkgName) || RUNTIME_BARE.has(pkgName) || bareSeen.has(pkgName)) continue;
       bareSeen.add(pkgName);
       checked += 1;
-      if (!Object.prototype.hasOwnProperty.call(dependencies, pkgName)) {
+      if (!Object.hasOwn(dependencies, pkgName)) {
         errors.push("bare require('" + spec + "'): пакета " + pkgName + ' нет в dependencies');
       } else if (!patterns.some((pat) => pat === 'node_modules/' + pkgName + '/**/*')) {
         errors.push(

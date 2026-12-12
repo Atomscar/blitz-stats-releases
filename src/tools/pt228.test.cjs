@@ -17,34 +17,73 @@ const pkg = JSON.parse(fs.readFileSync(path.join(root, 'package.json'), 'utf8'))
 
 // Известные значения: карьера танка и сессия на нём.
 const ROW = {
-  battles: 100, wins: 60, losses: 40, damage: 180000, damageReceived: 120000,
-  frags: 110, survived: 45, winSurvived: 35, shots: 1000, hits: 840,
-  xp: 70000, capture: 50, droppedCapture: 30, spotted: 120, battleTime: 30000,
+  battles: 100,
+  wins: 60,
+  losses: 40,
+  damage: 180000,
+  damageReceived: 120000,
+  frags: 110,
+  survived: 45,
+  winSurvived: 35,
+  shots: 1000,
+  hits: 840,
+  xp: 70000,
+  capture: 50,
+  droppedCapture: 30,
+  spotted: 120,
+  battleTime: 30000,
 };
 const SES = {
-  battles: 10, wins: 7, damage: 20000,
+  battles: 10,
+  wins: 7,
+  damage: 20000,
   stats: {
-    losses: 3, damageReceived: 10000, frags: 15, survived: 6, winSurvived: 5,
-    shots: 110, hits: 95, xp: 8000, capture: 6, droppedCapture: 2,
-    spotted: 14, battleTime: 3200,
+    losses: 3,
+    damageReceived: 10000,
+    frags: 15,
+    survived: 6,
+    winSurvived: 5,
+    shots: 110,
+    hits: 95,
+    xp: 8000,
+    capture: 6,
+    droppedCapture: 2,
+    spotted: 14,
+    battleTime: 3200,
   },
 };
-const delta = (key, row, ses) => Pt.columnDelta(Pt.BY_KEY[key], row || ROW, ses === undefined ? SES : ses);
+const delta = (key, row, ses) =>
+  Pt.columnDelta(Pt.BY_KEY[key], row || ROW, ses === undefined ? SES : ses);
 const value = (key, row) => Pt.columnValue(Pt.BY_KEY[key], row || ROW);
 
 // --- Фаза 1: свежий store, дефолты как есть ---
 test('ПТ-2 фаза1: дефолтные колонки свежего store — прежний разумный набор', () => {
-  assert.deepEqual(Pt.normalizeColumns(null), ['mastery', 'battles', 'wins', 'winrate', 'avgDamage', 'accuracy', 'survival', 'avgXp']);
+  assert.deepEqual(Pt.normalizeColumns(null), [
+    'mastery',
+    'battles',
+    'wins',
+    'winrate',
+    'avgDamage',
+    'accuracy',
+    'survival',
+    'avgXp',
+  ]);
   assert.deepEqual(Pt.normalizeColumns(undefined), Pt.DEFAULT_COLUMNS);
   assert.deepEqual(Pt.normalizeColumns('битый'), Pt.DEFAULT_COLUMNS);
   assert.deepEqual(Pt.normalizeColumns([]), Pt.DEFAULT_COLUMNS);
 });
 
 test('ПТ-2 фаза2: выбор пользователя сохраняется, мусор и дубли отбрасываются, порядок реестра', () => {
-  assert.deepEqual(Pt.normalizeColumns(['spotted', 'battles', 'battles', 'нет-такой']), ['battles', 'spotted']);
+  assert.deepEqual(Pt.normalizeColumns(['spotted', 'battles', 'battles', 'нет-такой']), [
+    'battles',
+    'spotted',
+  ]);
   assert.equal(Pt.normalizeColumns(Pt.COLUMNS.map((c) => c.key)).length, Pt.COLUMNS.length);
   assert.ok(main.includes("ipcMain.handle('set-vehicles-columns'"), 'IPC сохранения колонок');
-  assert.ok(main.includes('vehiclesColumns: Pt228.normalizeColumns(store.vehiclesColumns)'), 'колонки отдаются в состояние');
+  assert.ok(
+    main.includes('vehiclesColumns: Pt228.normalizeColumns(store.vehiclesColumns)'),
+    'колонки отдаются в состояние',
+  );
 });
 
 // --- П.1: пилюли по всем параметрам, сверка с базой сессии ---
@@ -132,7 +171,16 @@ test('ПТ-3: нет детальных счётчиков при боях — �
 });
 
 test('ПТ-3: деталь есть, выживаний реально 0 — настоящие 0,00% остаются', () => {
-  const t = Pt.honestTotals({ battles: 3, wins: 1, damage: 2400, survived: 0, shots: 30, hits: 20, xp: 900, frags: 1 });
+  const t = Pt.honestTotals({
+    battles: 3,
+    wins: 1,
+    damage: 2400,
+    survived: 0,
+    shots: 30,
+    hits: 20,
+    xp: 900,
+    frags: 1,
+  });
   assert.equal(t.detailMissing, false);
   assert.equal(Pt.columnValue(Pt.BY_KEY.survival, t), 0);
   assert.equal(Pt.columnValue(Pt.BY_KEY.avgDamage, t), 800);
@@ -148,20 +196,46 @@ test('ПТ-3: источник починен — spotted не выбрасыв�
 
 // --- П.4: мерцание, точечный патч ---
 test('ПТ-4: тик без изменений = 0 перерисовок строк, одна строка = одна', () => {
-  const rows = [{ id: '1', html: 'a' }, { id: '2', html: 'b' }];
-  assert.deepEqual(Pt.patchPlan(rows, rows.map((r) => ({ ...r }))), { structural: false, changed: [] });
-  assert.deepEqual(Pt.patchPlan(rows, [{ id: '1', html: 'a' }, { id: '2', html: 'c' }]).changed, ['2']);
-  assert.equal(Pt.patchPlan(rows, [{ id: '2', html: 'b' }, { id: '1', html: 'a' }]).structural, true);
+  const rows = [
+    { id: '1', html: 'a' },
+    { id: '2', html: 'b' },
+  ];
+  assert.deepEqual(
+    Pt.patchPlan(
+      rows,
+      rows.map((r) => ({ ...r })),
+    ),
+    { structural: false, changed: [] },
+  );
+  assert.deepEqual(
+    Pt.patchPlan(rows, [
+      { id: '1', html: 'a' },
+      { id: '2', html: 'c' },
+    ]).changed,
+    ['2'],
+  );
+  assert.equal(
+    Pt.patchPlan(rows, [
+      { id: '2', html: 'b' },
+      { id: '1', html: 'a' },
+    ]).structural,
+    true,
+  );
   assert.equal(Pt.patchPlan(rows, [{ id: '1', html: 'a' }]).structural, true);
   assert.ok(html.includes('tryPatchVehiclesTick'), 'патч по тику подключён');
   assert.ok(html.includes('__vehPatchStats'), 'замер перерисовок для харнесса');
-  assert.ok(html.includes('#bgFx{position:fixed;inset:0;width:100%;height:100%;z-index:0'), 'частицы не поверх текста');
+  assert.ok(
+    html.includes('#bgFx{position:fixed;inset:0;width:100%;height:100%;z-index:0'),
+    'частицы не поверх текста',
+  );
 });
 
 // --- П.5: строгая сетка ---
 test('ПТ-5: фиксированные ширины, слот пилюли, скролл с max-height, липкая шапка', () => {
   assert.ok(html.includes('.veh-scroll{overflow:auto;max-height:72vh'));
-  assert.ok(html.includes('.veh-pill-slot{display:block;height:18px;margin-top:2px;text-align:right}'));
+  assert.ok(
+    html.includes('.veh-pill-slot{display:block;height:18px;margin-top:2px;text-align:right}'),
+  );
   assert.ok(html.includes('.veh-table{table-layout:fixed}'));
   assert.ok(html.includes('<colgroup><col style="width:176px">'));
   assert.ok(html.includes('Пилюли — изменение с начала сессии'), 'база дельт подписана');
@@ -179,7 +253,10 @@ test('ПТ-6: правила сохранения полей — select/текс
   assert.ok(html.includes('let cmpTankA'), 'состояние выбора сравнения');
   assert.ok(html.includes('tankDirectoryOpts(cmpTankA)'), 'selected в опциях сравнения');
   assert.ok(html.includes('tankDirectoryOpts(tankopediaTankId)'), 'selected в Tankopedia');
-  assert.ok(html.includes('snapshotFormState') && html.includes('restoreFormState'), 'общее сохранение полей');
+  assert.ok(
+    html.includes('snapshotFormState') && html.includes('restoreFormState'),
+    'общее сохранение полей',
+  );
 });
 
 // --- Упаковка и размер модуля ---

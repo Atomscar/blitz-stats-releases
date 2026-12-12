@@ -6,7 +6,7 @@
 // app-update.yml is written next to it in resources/ — exactly where
 // electron-builder would put it for a generic-provider build.
 // Usage: node tools/pack-asar.js   (run from src-build/)
-'use strict';
+
 const fs = require('fs');
 const path = require('path');
 const { spawnSync } = require('child_process');

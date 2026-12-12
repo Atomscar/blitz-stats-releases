@@ -67,7 +67,9 @@ test('п.48 шанс пробития: формулы, рикошет, норм�
   // рикошет от 70° для ББ, кумулятивный не рикошетит по этому правилу
   assert.equal(A3.penChance({ penetration: 300, armor: 50, angleDeg: 75 }).chancePct, 0);
   assert.equal(A3.penChance({ penetration: 300, armor: 50, angleDeg: 75 }).ricochet, true);
-  assert.ok(A3.penChance({ penetration: 300, armor: 50, angleDeg: 75, shell: 'heat' }).chancePct > 0);
+  assert.ok(
+    A3.penChance({ penetration: 300, armor: 50, angleDeg: 75, shell: 'heat' }).chancePct > 0,
+  );
   assert.equal(A3.penChance({ penetration: null, armor: 100 }), null);
   assert.equal(A3.penChance({ penetration: 200, armor: null }), null);
 });
@@ -112,6 +114,7 @@ const ACCOUNT_OK = {
     42: {
       nickname: 'Player',
       last_battle_time: 1765000000,
+      updated_at: 1765000000,
       statistics: {
         all: {
           battles: 100,
@@ -123,6 +126,7 @@ const ACCOUNT_OK = {
           hits: 830,
           frags: 110,
         },
+        rating: { battles: 10, wins: 6 },
       },
     },
   },
@@ -167,7 +171,15 @@ test('п.50 сторож полей: ок, пропажа критичного=f
         {
           tank_id: 7169,
           mark_of_mastery: 4,
-          all: { battles: 10, wins: 6, damage_dealt: 20000, survived_battles: 5, xp: 7000, shots: 100, hits: 80 },
+          all: {
+            battles: 10,
+            wins: 6,
+            damage_dealt: 20000,
+            survived_battles: 5,
+            xp: 7000,
+            shots: 100,
+            hits: 80,
+          },
         },
       ],
     },
@@ -218,7 +230,12 @@ test('п.44 аналитика: по умолчанию молчание, без
 
 test('п.44 аналитика: офлайн-очередь переживает сбой и потолок', async () => {
   let saved = null;
-  const storage = { load: () => saved, save: (q) => { saved = q.slice(); } };
+  const storage = {
+    load: () => saved,
+    save: (q) => {
+      saved = q.slice();
+    },
+  };
   const failing = A3.createAnalyticsClient({
     enabled: true,
     projectKey: 'k',

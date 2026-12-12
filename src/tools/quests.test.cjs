@@ -13,7 +13,16 @@ const Q = requireHere('../quests.js');
 const SelfCheck = requireHere('../self-check.js');
 
 const veteran = {
-  career: { all: { totalBattles: 39071, wins: 18095, recordDamage: 9000, recordFrags: 7, survival: 45, hitRate: 83.9 } },
+  career: {
+    all: {
+      totalBattles: 39071,
+      wins: 18095,
+      recordDamage: 9000,
+      recordFrags: 7,
+      survival: 45,
+      hitRate: 83.9,
+    },
+  },
   topTanks: [{ battles: 2000 }],
   sessionBattles: [],
 };
@@ -25,7 +34,9 @@ test('свежий store: ветеран при первом запуске — 
   assert.deepEqual(plan.fresh, [], 'фанфар при первом запуске нет');
   assert.deepEqual(Q.newlyUnlocked(veteran, unlocked), [], 'старый вызов тоже без потока');
   // Baseline помечается честно: без выдуманной сегодняшней даты.
-  plan.baseline.forEach((id) => { unlocked[id] = Q.BASELINE_MARK; });
+  plan.baseline.forEach((id) => {
+    unlocked[id] = Q.BASELINE_MARK;
+  });
   const done = Q.evaluateQuests(veteran, unlocked).filter((q) => q.done);
   assert.ok(done.length >= plan.baseline.length);
   done.forEach((q) => {
@@ -36,10 +47,20 @@ test('свежий store: ветеран при первом запуске — 
 
 test('достижение после baseline — новое, с фанфарами', () => {
   const unlocked = {};
-  Q.planUnlocks(veteran, unlocked, { seeded: false }).baseline
-    .forEach((id) => { unlocked[id] = Q.BASELINE_MARK; });
+  Q.planUnlocks(veteran, unlocked, { seeded: false }).baseline.forEach((id) => {
+    unlocked[id] = Q.BASELINE_MARK;
+  });
   const later = {
-    career: { all: { totalBattles: 50000, wins: 30000, recordDamage: 9000, recordFrags: 7, survival: 45, hitRate: 83.9 } },
+    career: {
+      all: {
+        totalBattles: 50000,
+        wins: 30000,
+        recordDamage: 9000,
+        recordFrags: 7,
+        survival: 45,
+        hitRate: 83.9,
+      },
+    },
     topTanks: [{ battles: 2000 }],
     sessionBattles: [],
   };
@@ -54,14 +75,20 @@ test('прогресс упал после получения — достиже
     'streak-10': '2026-12-12T00:00:00Z',
     'accuracy-85': '2026-12-12T00:00:00Z',
   };
-  const after = { career: { all: { totalBattles: 5000, hitRate: 84.9 } }, topTanks: [], sessionBattles: [] };
+  const after = {
+    career: { all: { totalBattles: 5000, hitRate: 84.9 } },
+    topTanks: [],
+    sessionBattles: [],
+  };
   for (const q of Q.evaluateQuests(after, unlocked).filter((x) => unlocked[x.id])) {
     assert.equal(q.done, true, q.id + ' не отозвано');
     assert.equal(q.unlockedAt, unlocked[q.id], q.id + ': исходная дата сохранена');
     assert.equal(q.isNew, false);
   }
   // Второй слой: санитизация тоже не отзывает.
-  for (const q of SelfCheck.sanitizeQuests(Q.evaluateQuests(after, unlocked)).filter((x) => unlocked[x.id])) {
+  for (const q of SelfCheck.sanitizeQuests(Q.evaluateQuests(after, unlocked)).filter(
+    (x) => unlocked[x.id],
+  )) {
     assert.equal(q.done, true, 'sanitize ' + q.id);
     assert.equal(q.unlockedAt, unlocked[q.id], 'sanitize дата ' + q.id);
   }
@@ -88,7 +115,9 @@ test('санитизация битых данных не отзывает по�
 
 test('ПГ-ЦИФ230: битая запись в unlocked — не достижение навсегда', () => {
   const data = { career: { all: { totalBattles: 10 } }, topTanks: [], sessionBattles: [] };
-  const q = Q.evaluateQuests(data, { 'battles-100': 'не-дата' }).find((x) => x.id === 'battles-100');
+  const q = Q.evaluateQuests(data, { 'battles-100': 'не-дата' }).find(
+    (x) => x.id === 'battles-100',
+  );
   assert.equal(q.done, false);
   assert.equal(q.unlockedAt, null);
   assert.equal(q.baseline, false);

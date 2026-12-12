@@ -39,6 +39,7 @@ function toNum(v) {
 }
 
 const MIN_INTERVAL_MS = 1000; // пол интервала: чаще раза в секунду не дёргаем API
+const MAX_INTERVAL_MS = 300000; // AM17: потолок — максимум селекта настроек (5 мин)
 const MAX_TIMER_DELAY_MS = 2147483647; // 2^31-1: больше Node укорачивает до 1 мс
 const COUNTDOWN_PAUSE_ALLOWANCE_SEC = 30; // пауза после лимита WG — 30 с
 
@@ -48,7 +49,8 @@ const COUNTDOWN_PAUSE_ALLOWANCE_SEC = 30; // пауза после лимита 
 function effectiveIntervalMs(intervalMs) {
   const iv = toNum(intervalMs);
   if (!Number.isFinite(iv) || iv <= 0) return 0;
-  return Math.max(MIN_INTERVAL_MS, iv);
+  // AM17: битый интервал 1e15 не обещает countdown в триллион секунд.
+  return Math.min(MAX_INTERVAL_MS, Math.max(MIN_INTERVAL_MS, iv));
 }
 
 // Дедлайн следующего цикла. intervalMs <= 0 — ручной режим, дедлайна
@@ -177,6 +179,7 @@ function createScheduler(opts) {
   // тика и без нового onDeadline — дедлайн тот же.
   function arm(gen, delayMs) {
     const delay = Math.min(Math.max(0, delayMs), MAX_TIMER_DELAY_MS);
+    const isHop = delayMs > MAX_TIMER_DELAY_MS;
     timer = setTimeoutFn(() => {
       if (gen !== generation) return; // перепланировали — этот таймер мёртв
       timer = null;
@@ -184,8 +187,20 @@ function createScheduler(opts) {
       try {
         remaining = deadline - nowFn();
       } catch (err) {
-        failSchedule(err);
-        return;
+        // AM16: одноразовый сбой часов при сработавшем таймере не касует
+        // тик и расписание: таймер сработал — срок настал. На хопе
+        // (дедлайн заведомо дальше) перевзводимся без тика.
+        reportError(err, 'clock');
+        if (!isHop) {
+          remaining = 0;
+        } else {
+          try {
+            arm(gen, delayMs);
+          } catch (armErr) {
+            failSchedule(armErr);
+          }
+          return;
+        }
       }
       if (remaining > 0) {
         // Хоп или часы ушли назад: дедлайн ещё впереди, перевзвод.
@@ -262,6 +277,7 @@ module.exports = {
   createScheduler,
   effectiveIntervalMs,
   MIN_INTERVAL_MS,
+  MAX_INTERVAL_MS,
   MAX_TIMER_DELAY_MS,
   COUNTDOWN_PAUSE_ALLOWANCE_SEC,
 };

@@ -50,10 +50,7 @@ test('№6 прогноз: свежая форма из снимков веси�
 test('№6 прогноз: пустые/битые данные не выдумывают цифры', () => {
   assert.deepEqual(SectionA.forecastTopTanks([], {}).rows, []);
   assert.deepEqual(SectionA.forecastTopTanks(null, null).rows, []);
-  const f = SectionA.forecastTopTanks(
-    [{ tankId: 1, name: 'X', battles: 100, wins: 150 }],
-    {},
-  );
+  const f = SectionA.forecastTopTanks([{ tankId: 1, name: 'X', battles: 100, wins: 150 }], {});
   assert.deepEqual(f.rows, []); // победы>боёв — невозможные данные, строка честно отброшена, не кламп в 100%
 });
 
@@ -121,7 +118,9 @@ test('№13 спарклайн: точки только честных дней,
 });
 
 test('№3 парсер экрана результатов: уверенно и с воздержанием', () => {
-  const ok = SectionA.parseBattleResultText('Победа\nУрон: 3 450\nФраги: 3\nОпыт: 1 120\nКредиты: 45 000');
+  const ok = SectionA.parseBattleResultText(
+    'Победа\nУрон: 3 450\nФраги: 3\nОпыт: 1 120\nКредиты: 45 000',
+  );
   assert.equal(ok.win, true);
   assert.equal(ok.damage, 3450);
   assert.equal(ok.frags, 3);
@@ -155,7 +154,10 @@ test('№8 парсинг строк состава и параметры OCR', 
   const lines = OcrScout.parseRosterLines('[CLAN] Player_One\nмусор!!\nSecond-2\n\nThird3');
   assert.deepEqual(lines, ['Player_One', 'Second-2', 'Third3']);
   assert.equal(OcrScout.OCR_PARAMS.tessedit_pageseg_mode, '7');
-  assert.ok(OcrScout.OCR_PARAMS.tessedit_char_whitelist.includes('Z') && OcrScout.OCR_PARAMS.tessedit_char_whitelist.includes('9'));
+  assert.ok(
+    OcrScout.OCR_PARAMS.tessedit_char_whitelist.includes('Z') &&
+      OcrScout.OCR_PARAMS.tessedit_char_whitelist.includes('9'),
+  );
 });
 
 test('№12 новые квесты считаются из карьеры и сессии', () => {
@@ -171,10 +173,7 @@ test('№12 новые квесты считаются из карьеры и с
   assert.equal(q['battles-50000'].done, false);
   assert.equal(q['battles-50000'].progress, 39071);
   const broken = Object.fromEntries(
-    Quests.evaluateQuests({ career: { totalBattles: 10, wins: 99999 } }, {}).map((x) => [
-      x.id,
-      x,
-    ]),
+    Quests.evaluateQuests({ career: { totalBattles: 10, wins: 99999 } }, {}).map((x) => [x.id, x]),
   );
   assert.equal(broken['wins-10000'].progress, 0); // ПГ-ЦИФ230: победы>боёв — битые данные, не clamp
 });

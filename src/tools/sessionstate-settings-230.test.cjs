@@ -10,7 +10,7 @@ const V = require('../settings-validate.js');
 
 const NOW = 1765570000000;
 
-test('ПСЕС230: строгий num — null/\'\'/true не epoch и не 1.0', () => {
+test("ПСЕС230: строгий num — null/''/true не epoch и не 1.0", () => {
   const p = S.screenshotRotationPlan([{ name: 'x.png', at: null, sizeBytes: 10 }], NOW);
   assert.equal(p.remove.length, 0);
   assert.equal(p.keep[0].reason, 'unknown-age');

@@ -17,7 +17,9 @@ function runStep(name, args, required) {
   const r = spawnSync(process.execPath, args, { cwd: ROOT, encoding: 'utf8' });
   const ms = Date.now() - t0;
   const status = r.status === 0 ? 'OK' : 'FAIL';
-  console.log('[go/no-go] ' + status.padEnd(4) + ' ' + name + ' (' + (ms / 1000).toFixed(1) + ' c)');
+  console.log(
+    '[go/no-go] ' + status.padEnd(4) + ' ' + name + ' (' + (ms / 1000).toFixed(1) + ' c)',
+  );
   if (status === 'FAIL') {
     console.log(((r.stdout || '') + (r.stderr || '')).slice(-3000));
   }
@@ -52,7 +54,9 @@ function main(argv) {
       v.verdict +
       (v.failed.length ? '; упало: ' + v.failed.join(', ') : '') +
       (v.skippedRequired.length ? '; не проверено: ' + v.skippedRequired.join(', ') : '') +
-      (v.skippedOptional.length ? '; пропущено необязательное: ' + v.skippedOptional.join(', ') : ''),
+      (v.skippedOptional.length
+        ? '; пропущено необязательное: ' + v.skippedOptional.join(', ')
+        : ''),
   );
   process.exit(v.verdict === 'GO' ? 0 : 1);
 }

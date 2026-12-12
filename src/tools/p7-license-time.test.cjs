@@ -13,7 +13,8 @@ const DAY = Trial.DAY_MS;
 const T0 = Date.UTC(2026, 11, 12, 12, 0, 0);
 
 test('99: триал — перевод часов назад не продлевает', () => {
-  const token = { validSignature: true, endsAt: T0 + 3 * DAY };
+  // ПAN4-230: без issuedAt длину триала не проверить — токен обязан его нести.
+  const token = { validSignature: true, issuedAt: T0, endsAt: T0 + 3 * DAY };
   const honest = Trial.evaluateTrial({ now: T0 + 2 * DAY, token, lastServerTime: T0 + 2 * DAY });
   assert.equal(honest.state, 'TRIAL_ACTIVE');
   // Часы откатили на неделю, но серверный якорь уже видел T0+4д.
@@ -28,7 +29,7 @@ test('99: триал — перевод часов назад не продле�
 });
 
 test('99: триал — grace после конца, потом честный expired; сервер важнее grace', () => {
-  const token = { validSignature: true, endsAt: T0 + 3 * DAY };
+  const token = { validSignature: true, issuedAt: T0, endsAt: T0 + 3 * DAY };
   const grace = Trial.evaluateTrial({ now: T0 + 4 * DAY, token });
   assert.equal(grace.state, 'TRIAL_GRACE');
   assert.equal(grace.proAllowed, true);
