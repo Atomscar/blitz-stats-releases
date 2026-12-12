@@ -335,20 +335,23 @@ test.describe('smoke установленного .exe: главное окно'
       await expect(page.locator('#tabSession')).toBeVisible();
       await expect(page.locator('#tabMain')).toBeVisible();
       await expect(page.locator('#tabVehicles')).toBeVisible();
-      await expect(page.locator('#tabSession.on')).toBeVisible();
+      // 2.2.7: первая вкладка — «Статистика» (заказ пользователя
+      // 11.12.2026, mainTab='main' в рендерере). Раньше дефолтом была
+      // «Сессия» — ожидание #tabSession.on устарело и роняло дым.
+      await expect(page.locator('#tabMain.on')).toBeVisible();
       const state = await page.evaluate(() => window.blitz.getState());
       expect(state.account.nickname).toBe('KoJlu6pu_B_qpoKyce_');
       expect(state.career.regularBattles).toBe(29209);
       expect(state.career.winrate).toBe(61.95);
       expect(state.career.avgDamage).toBe(1841);
-      await page.locator('#tabMain').click();
-      await expect(page.locator('#tabMain.on')).toBeVisible();
       await expect(page.locator('text=KoJlu6pu_B_qpoKyce_').first()).toBeVisible();
       await expect(page.locator('text=61,95%').first()).toBeVisible();
-      await page.locator('#tabVehicles').click();
-      await expect(page.locator('#tabVehicles.on')).toBeVisible();
       await page.locator('#tabSession').click();
       await expect(page.locator('#tabSession.on')).toBeVisible();
+      await page.locator('#tabVehicles').click();
+      await expect(page.locator('#tabVehicles.on')).toBeVisible();
+      await page.locator('#tabMain').click();
+      await expect(page.locator('#tabMain.on')).toBeVisible();
     } finally {
       await closeApp(ctx);
     }
