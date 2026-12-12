@@ -92,7 +92,7 @@ test('5. в модулях HWID нет MAC/hostname/username: grep по исхо
   }
   // Новая запись лицензии не содержит полей machineId вообще.
   assert.ok(!('machineId' in hwid.buildLocalLicenseRecord({
-    key: 'K', fingerprint: { components: { board: 'x' }, fingerprint: 'y', version: 'hwid-v1' },
+    key: 'K', fingerprint: { components: { board: 'x' }, fingerprint: 'y', version: 'hwid-v1', available: 1 },
   })));
 });
 
@@ -215,8 +215,11 @@ test('13. fallback: server_unreachable — да, bound_to_other_pc/revoked — �
   assert.equal(hwid.isHardDenyReason('server_unreachable'), false);
 });
 
-test('14. сервер НЕ настроен: плейсхолдеры определяются, флаг включён', () => {
-  assert.equal(hwid.isServerConfigured(), false); // до деплоя Worker
+test('14. сервер настроен: Worker живой, JWK экспортируется (ПЛИЦ)', () => {
+  assert.equal(hwid.isServerConfigured(), true);
+  assert.equal(serverLicense.PUBLIC_KEY_JWK.kty, 'OKP');
+  assert.equal(hwid.isPlaceholder(serverLicense.PUBLIC_KEY_JWK), false);
+  assert.equal(hwid.isPlaceholder({ kty: 'OKP', crv: 'Ed25519', x: '__KEY__' }), true);
   assert.equal(hwid.isPlaceholder('__LICENSE_SERVER_URL__'), true);
   assert.equal(hwid.isPlaceholder('https://licenses.example.workers.dev'), false);
   assert.equal(serverLicense.USE_SERVER_LICENSE, true);

@@ -91,6 +91,19 @@ async function main() {
     fs.copyFileSync(extra.src, dest);
   }
   const shipped = await Integrity.collectShippedFiles(appDir, []);
+  // ПР п.9: полнота манифеста — каждый файл каталога установки
+  // (кроме самого манифеста/подписи/Uninstall.exe) обязан быть в
+  // манифесте, включая GPU-библиотеки Electron, elevate.exe и
+  // native-модули в app.asar.unpacked. Пропуск = падение сборки,
+  // а не жёлтая целостность у всех пользователей.
+  const shippedPaths = new Set(shipped.map((e) => e.path));
+  const uncovered = Integrity.walkInstallDir(appDir).filter(
+    (rel) => Integrity.MANIFEST_EXEMPT.indexOf(rel) === -1 && !shippedPaths.has(rel),
+  );
+  if (uncovered.length) {
+    console.error('[integrity] манифест не покрывает файлы установки: ' + uncovered.join(', '));
+    process.exit(1);
+  }
   if (!shipped.length) {
     console.error('ERROR: поставляемых файлов не найдено в ' + appDir);
     process.exit(1);

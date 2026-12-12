@@ -580,3 +580,340 @@ test('реальные установщики: дельта и реконстр�
     await srv.close();
   }
 });
+
+// ---------- ПДЕЛЬТА (2.2.8): остаточные дефекты delta-update ----------
+// Фаза 1 — свежий кэш/дефолты и враждебные входные данные; фаза 2 —
+// существующий профиль (meta старого формата, удалённые файлы кэша).
+// Доказательство аудита: test-delta-update-residual-228.js (13 FAIL -> 0).
+
+test('ПДЕЛЬТА фаза1 formatBytes: известные значения, мусор не в UI', () => {
+  assert.equal(Delta.formatBytes(0), '0 Б');
+  assert.equal(Delta.formatBytes(512), '512 Б');
+  assert.equal(Delta.formatBytes(2048), '2 КБ');
+  assert.equal(Delta.formatBytes(5 * 1024 * 1024), '5,0 МБ');
+  for (const bad of [-5, Infinity, -Infinity, NaN, 'x', null, undefined]) {
+    assert.equal(Delta.formatBytes(bad), '0 Б', String(bad));
+  }
+});
+
+test('ПДЕЛЬТА фаза1 splitRanges: дробный/отрицательный/NaN chunk не ломает диапазоны', () => {
+  const ops = [{ kind: 'download', newStart: 0, newEnd: 10 }];
+  for (const chunk of [2.5, 0.5, -5, 0, NaN, Infinity, 'x']) {
+    const ranges = Delta.splitRanges(ops, chunk);
+    assert.ok(ranges.length >= 1, String(chunk));
+    assert.ok(ranges.every((r) => Number.isInteger(r.start) && Number.isInteger(r.end)));
+    assert.equal(ranges.reduce((a, r) => a + (r.end - r.start), 0), 10);
+    assert.equal(ranges[0].start, 0);
+    assert.equal(ranges[ranges.length - 1].end, 10);
+  }
+  assert.deepEqual(Delta.splitRanges(ops, 2.5).map((r) => r.end - r.start), [2, 2, 2, 2, 2]);
+});
+
+test('ПДЕЛЬТА фаза1 blockMapUrlFor: query/hash не утекают, битый URL — код', () => {
+  assert.equal(
+    Delta.blockMapUrlFor('https://example.com/Setup.exe?token=SECRET#frag'),
+    'https://example.com/Setup.exe.blockmap',
+  );
+  assert.equal(Delta.blockMapUrlFor('https://example.com/Setup.exe'), 'https://example.com/Setup.exe.blockmap');
+  assert.throws(() => Delta.blockMapUrlFor('not a url'), (e) => e.code === 'bad-url');
+});
+
+test('ПДЕЛЬТА фаза1 parseLatestYml: кавычки sha512/version/size снимаются', () => {
+  const yml = [
+    "version: '2.2.8'",
+    'files:',
+    '  - url: "https://x/Setup.exe"',
+    "    sha512: 'abc123=='",
+    "    size: '100'",
+    '    blockMapSize: "50"',
+    "path: 'Setup.exe'",
+    "sha512: 'top=='",
+    '',
+  ].join('\n');
+  const parsed = Delta.parseLatestYml(yml);
+  assert.equal(parsed.version, '2.2.8');
+  assert.equal(parsed.url, 'https://x/Setup.exe');
+  assert.equal(parsed.sha512, 'abc123==');
+  assert.equal(parsed.size, 100);
+  assert.equal(parsed.blockMapSize, 50);
+  assert.equal(parsed.path, 'Setup.exe');
+  const topOnly = Delta.parseLatestYml('version: 2.2.8\nsha512: "top=="\n');
+  assert.equal(topOnly.sha512, 'top==');
+});
+
+test('ПДЕЛЬТА фаза1 parseBlockMap: лимиты строки/блоков/checksum/суммы', () => {
+  const bm = (checksums, sizes) => ({ version: 2, files: [{ name: 'f', offset: 0, checksums, sizes }] });
+  const bigString = JSON.stringify(bm(['x'.repeat(17 * 1024 * 1024)], [10]));
+  assert.throws(() => Delta.parseBlockMap(bigString), (e) => e.code === 'blockmap-too-large');
+  const many = Delta.MAX_BLOCKMAP_BLOCKS + 1;
+  assert.throws(
+    () => Delta.parseBlockMap(bm(new Array(many).fill('a'), new Array(many).fill(1))),
+    (e) => e.code === 'blockmap-too-large',
+  );
+  assert.throws(() => Delta.parseBlockMap(bm(['x'.repeat(300)], [10])), /checksum/);
+  assert.throws(
+    () => Delta.parseBlockMap(bm(['a', 'b'], [Number.MAX_SAFE_INTEGER, Number.MAX_SAFE_INTEGER])),
+    /blockmap/,
+  );
+  assert.throws(() => Delta.parseBlockMap(bm(['a'], [1.5])), /blockmap/);
+  assert.throws(() => Delta.parseBlockMap(bm(['a'], [-1])), /blockmap/);
+  assert.equal(Delta.parseBlockMap(bm(['a'], [10])).totalSize, 10);
+});
+
+test('ПДЕЛЬТА фаза1 computePlan: дубль checksum+size, mergeGap мусор', () => {
+  const bm = (checksums, sizes) => ({ version: 2, files: [{ name: 'f', offset: 0, checksums, sizes }] });
+  const plan = Delta.computePlan(
+    Delta.parseBlockMap(bm(['a', 'a'], [5, 10])),
+    Delta.parseBlockMap(bm(['a'], [10])),
+  );
+  assert.equal(plan.downloadBytes, 0);
+  assert.equal(plan.ops[0].kind, 'copy');
+  assert.equal(plan.ops[0].oldStart, 5);
+  const planNaN = Delta.computePlan(
+    Delta.parseBlockMap(bm(['a', 'b', 'c'], [100, 100, 100])),
+    Delta.parseBlockMap(bm(['x', 'b', 'y'], [100, 100, 100])),
+    { mergeGapBytes: NaN },
+  );
+  assert.equal(planNaN.downloadBytes + planNaN.copyBytes, 300);
+});
+
+test('ПДЕЛЬТА фаза1 isSafeVersion: строгая форма, хвостовые точки/дефисы нет', () => {
+  for (const ok of ['2.2.8', '10.0.1', '2.2.8-beta.1', '2.2.8-rc-1', '2.2.8-1']) {
+    assert.equal(Delta.isSafeVersion(ok), true, ok);
+  }
+  for (const bad of ['2.2.8-.', '2.2.8-', '2.2.8..1', '2.2', 'v2.2.8', '2.2.8/../x', '', '2.2.8 ', ' 2.2.8', '2.2.8+build', null, undefined, 228, '1.2.3-' + 'a'.repeat(70)]) {
+    assert.equal(Delta.isSafeVersion(bad), false, String(bad));
+  }
+});
+
+test('ПДЕЛЬТА фаза1 fetchRangeChecked: 206 только с корректным Content-Range', async () => {
+  const good = async () => ({ status: 206, buffer: Buffer.alloc(4), total: 100, contentRange: { start: 0, end: 3 } });
+  assert.equal((await Delta.fetchRangeChecked(good, 'https://x/f', 0, 3, { expectedTotal: 100 })).status, 206);
+  const noRange = async () => ({ status: 206, buffer: Buffer.alloc(4), total: 100, contentRange: null });
+  await assert.rejects(Delta.fetchRangeChecked(noRange, 'https://x/f', 0, 3, { expectedTotal: 100 }), (e) => e.code === 'range-content-range-missing');
+  const noTotal = async () => ({ status: 206, buffer: Buffer.alloc(4), total: null, contentRange: { start: 0, end: 3 } });
+  await assert.rejects(Delta.fetchRangeChecked(noTotal, 'https://x/f', 0, 3, { expectedTotal: 100 }), (e) => e.code === 'range-total-missing');
+  const wrongSlice = async () => ({ status: 206, buffer: Buffer.alloc(4), total: 100, contentRange: { start: 4, end: 7 } });
+  await assert.rejects(Delta.fetchRangeChecked(wrongSlice, 'https://x/f', 0, 3, { expectedTotal: 100 }), (e) => e.code === 'range-mismatch');
+  const wrongTotal = async () => ({ status: 206, buffer: Buffer.alloc(4), total: 99, contentRange: { start: 0, end: 3 } });
+  await assert.rejects(Delta.fetchRangeChecked(wrongTotal, 'https://x/f', 0, 3, { expectedTotal: 100 }), (e) => e.code === 'range-total-mismatch');
+  await assert.rejects(Delta.fetchRangeChecked(good, 'https://x/f', 3, 0, {}), (e) => e.code === 'bad-range');
+});
+
+function rawServer(handler) {
+  const server = http.createServer(handler);
+  return new Promise((resolve) => {
+    server.listen(0, '127.0.0.1', () => resolve({
+      server,
+      url: 'http://127.0.0.1:' + server.address().port + '/f',
+      close: () => new Promise((r) => server.close(r)),
+    }));
+  });
+}
+
+test('ПДЕЛЬТА фаза1 defaultFetchBuffer: slow-drip режется абсолютным дедлайном', async () => {
+  const srv = await rawServer((req, res) => {
+    res.writeHead(200, { 'Content-Type': 'application/octet-stream' });
+    let n = 0;
+    const iv = setInterval(() => { res.write('x'); if (++n >= 20) { clearInterval(iv); res.end(); } }, 50);
+    req.on('close', () => clearInterval(iv));
+  });
+  try {
+    const t0 = Date.now();
+    await assert.rejects(
+      Delta.defaultFetchBuffer(srv.url, { allowHttp: true, timeoutMs: 150, maxBytes: 100 }),
+      (e) => e.code === 'timeout',
+    );
+    assert.ok(Date.now() - t0 < 400, 'elapsed ' + (Date.now() - t0));
+  } finally { await srv.close(); }
+});
+
+test('ПДЕЛЬТА фаза1 defaultFetchBuffer: битый Location/петля/чужая схема — ошибка, не crash', async () => {
+  const badLoc = await rawServer((req, res) => { res.writeHead(302, { Location: 'http://[::1' }); res.end(); });
+  try {
+    await assert.rejects(
+      Delta.defaultFetchBuffer(badLoc.url, { allowHttp: true, timeoutMs: 1000 }),
+      (e) => e.code === 'bad-redirect',
+    );
+  } finally { await badLoc.close(); }
+  const loop = await rawServer((req, res) => { res.writeHead(302, { Location: '/f' }); res.end(); });
+  try {
+    await assert.rejects(
+      Delta.defaultFetchBuffer(loop.url, { allowHttp: true, timeoutMs: 2000 }),
+      (e) => e.code === 'too-many-redirects',
+    );
+  } finally { await loop.close(); }
+  const toFile = await rawServer((req, res) => { res.writeHead(302, { Location: 'file:///etc/passwd' }); res.end(); });
+  try {
+    await assert.rejects(
+      Delta.defaultFetchBuffer(toFile.url, { allowHttp: true, timeoutMs: 1000 }),
+      (e) => e.code === 'bad-url',
+    );
+  } finally { await toFile.close(); }
+});
+
+test('ПДЕЛЬТА фаза1 defaultFetchBuffer: лимит тела и мусор опций', async () => {
+  const srv = await rawServer((req, res) => {
+    res.writeHead(200, { 'Content-Length': 1000 });
+    res.end(Buffer.alloc(1000, 65));
+  });
+  try {
+    await assert.rejects(
+      Delta.defaultFetchBuffer(srv.url, { allowHttp: true, maxBytes: 10 }),
+      (e) => e.code === 'response-too-large',
+    );
+    await assert.rejects(
+      Delta.defaultFetchBuffer(srv.url, { allowHttp: true, maxBytes: -1 }),
+      (e) => e.code === 'bad-option',
+    );
+    const ok = await Delta.defaultFetchBuffer(srv.url, { allowHttp: true, timeoutMs: NaN, maxBytes: 2000 });
+    assert.equal(ok.status, 200);
+    assert.equal(ok.buffer.length, 1000);
+  } finally { await srv.close(); }
+});
+
+test('ПДЕЛЬТА фаза1 downloadDelta: dest==old (путь и hardlink) — отказ, кэш цел', async () => {
+  const { oldI, newI } = fixture();
+  const dir = tmpDir();
+  const oldPath = path.join(dir, 'old.exe');
+  fs.writeFileSync(oldPath, oldI.data);
+  const base = {
+    oldInstallerPath: oldPath,
+    oldBlockMap: oldI.blockMapBuffer,
+    newBlockMap: newI.blockMapBuffer,
+    newUrl: 'https://example.invalid/x.exe',
+    expectedSize: newI.data.length,
+    expectedSha512: newI.sha512,
+    fetchRange: async () => { throw new Error('no net'); },
+  };
+  await assert.rejects(Delta.downloadDelta({ ...base, destPath: oldPath }), (e) => e.code === 'dest-is-old-installer');
+  assert.ok(fs.readFileSync(oldPath).equals(oldI.data));
+  const linkPath = path.join(dir, 'link.exe');
+  try { fs.linkSync(oldPath, linkPath); } catch (e) { /* ФС без hardlink — путь уже проверен */ }
+  if (fs.existsSync(linkPath)) {
+    await assert.rejects(Delta.downloadDelta({ ...base, destPath: linkPath }), (e) => e.code === 'dest-is-old-installer');
+    assert.ok(fs.readFileSync(oldPath).equals(oldI.data));
+  }
+  // dest — существующий каталог: ошибка, каталог не удалён (не наш файл).
+  const destDir = path.join(dir, 'dest-dir');
+  fs.mkdirSync(destDir);
+  await assert.rejects(Delta.downloadDelta({ ...base, destPath: destDir }));
+  assert.ok(fs.statSync(destDir).isDirectory());
+  assert.ok(fs.readFileSync(oldPath).equals(oldI.data));
+});
+
+test('ПДЕЛЬТА фаза1 downloadDelta: мусор опций нормализуется, сборка цела', async () => {
+  const blocks = [1, 2, 3, 4].map((seed) => makeBlock(seed, 1000));
+  const changed = blocks.slice();
+  changed[1] = makeBlock(777, 1000);
+  const oldI = makeInstaller(blocks);
+  const newI = makeInstaller(changed);
+  const dir = tmpDir();
+  const oldPath = path.join(dir, 'old.exe');
+  fs.writeFileSync(oldPath, oldI.data);
+  const result = await Delta.downloadDelta({
+    oldInstallerPath: oldPath,
+    oldBlockMap: oldI.blockMapBuffer,
+    newBlockMap: newI.blockMapBuffer,
+    newUrl: 'https://example.invalid/x.exe',
+    destPath: path.join(dir, 'new.exe'),
+    expectedSize: String(newI.data.length),
+    expectedSha512: newI.sha512,
+    chunkBytes: 2.5,
+    concurrency: Infinity,
+    retries: NaN,
+    retryDelayMs: -5,
+    mergeGapBytes: NaN,
+    maxDownloadRatio: 7,
+    fetchRange: async (url, start, end) => ({
+      status: 206,
+      buffer: Buffer.from(newI.data.subarray(start, end + 1)),
+      total: newI.data.length,
+      contentRange: { start, end },
+    }),
+  });
+  assert.ok(fs.readFileSync(result.destPath).equals(newI.data));
+});
+
+test('ПДЕЛЬТА фаза1 downloadDelta: висящий fetchRange режется общим дедлайном', async () => {
+  const blocks = [1, 2, 3, 4].map((seed) => makeBlock(seed, 1000));
+  const changed = blocks.slice();
+  changed[0] = makeBlock(555, 1000);
+  const oldI = makeInstaller(blocks);
+  const newI = makeInstaller(changed);
+  const dir = tmpDir();
+  const oldPath = path.join(dir, 'old.exe');
+  const destPath = path.join(dir, 'new.exe');
+  fs.writeFileSync(oldPath, oldI.data);
+  const t0 = Date.now();
+  await assert.rejects(
+    Delta.downloadDelta({
+      oldInstallerPath: oldPath,
+      oldBlockMap: oldI.blockMapBuffer,
+      newBlockMap: newI.blockMapBuffer,
+      newUrl: 'https://example.invalid/x.exe',
+      destPath,
+      expectedSize: newI.data.length,
+      expectedSha512: newI.sha512,
+      deadlineMs: 250,
+      fetchRange: () => new Promise(() => {}),
+    }),
+    (e) => e.code === 'deadline',
+  );
+  assert.ok(Date.now() - t0 < 2000, 'elapsed ' + (Date.now() - t0));
+  assert.equal(fs.existsSync(destPath), false);
+  assert.ok(fs.readFileSync(oldPath).equals(oldI.data));
+});
+
+test('ПДЕЛЬТА фаза2 существующий профиль: meta size строкой лечится, мусор — null', async () => {
+  const { oldI } = fixture();
+  const dir = tmpDir();
+  const cacheDir = path.join(dir, 'update-cache');
+  const src = path.join(dir, 'setup.exe');
+  fs.writeFileSync(src, oldI.data);
+  Delta.storeCache({
+    cacheDir, installerPath: src, blockMapBuffer: oldI.blockMapBuffer,
+    version: '2.2.7', sha512: oldI.sha512, size: String(oldI.data.length),
+    downloadUrl: 'https://example.com/Setup.exe',
+  });
+  assert.equal(Delta.readCache(cacheDir).meta.size, oldI.data.length);
+  assert.equal(Delta.cacheFilesPresent(Delta.readCache(cacheDir)), true);
+  // Meta, записанная старым кодом/руками: size строкой.
+  const metaPath = path.join(cacheDir, 'delta-cache.json');
+  const meta = JSON.parse(fs.readFileSync(metaPath, 'utf8'));
+  meta.size = String(oldI.data.length);
+  fs.writeFileSync(metaPath, JSON.stringify(meta));
+  assert.equal(Delta.readCache(cacheDir).meta.size, oldI.data.length);
+  assert.equal((await Delta.validateCache(cacheDir)).ok, true);
+  // Мусорный size — кэш инвалидируется, не вечный мёртвый.
+  meta.size = 'abc';
+  fs.writeFileSync(metaPath, JSON.stringify(meta));
+  assert.equal(Delta.readCache(cacheDir), null);
+  meta.size = oldI.data.length;
+  fs.writeFileSync(metaPath, JSON.stringify(meta));
+  // Удалённые файлы при живой meta: cacheFilesPresent честно false
+  // (populate/adopt в main.js переписывают кэш, а не делают return).
+  const cache = Delta.readCache(cacheDir);
+  fs.unlinkSync(cache.blockMapPath);
+  assert.equal(Delta.cacheFilesPresent(Delta.readCache(cacheDir)), false);
+  fs.unlinkSync(cache.installerPath);
+  assert.equal(Delta.cacheFilesPresent(Delta.readCache(cacheDir)), false);
+  assert.equal(Delta.cacheFilesPresent(null), false);
+  assert.throws(
+    () => Delta.storeCache({ cacheDir, installerPath: src, version: '2.2.7', sha512: oldI.sha512, size: 'x' }),
+    (e) => e.code === 'bad-cache',
+  );
+});
+
+test('ПДЕЛЬТА фаза2 fetchBlockMap: expectedSize строкой ок, мусор — bad-option', async () => {
+  const { newI } = fixture();
+  const fetchBuffer = async () => ({ status: 200, buffer: newI.blockMapBuffer });
+  const ok = await Delta.fetchBlockMap('https://x/f.blockmap', {
+    fetchBuffer, expectedSize: String(newI.blockMapBuffer.length),
+  });
+  assert.equal(ok.blockMap.totalSize, newI.data.length);
+  await assert.rejects(
+    Delta.fetchBlockMap('https://x/f.blockmap', { fetchBuffer, expectedSize: 'x' }),
+    (e) => e.code === 'bad-option',
+  );
+});

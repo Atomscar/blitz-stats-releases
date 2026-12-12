@@ -1,67 +1,135 @@
-// minify-stage.js — обфускация/минификация staged-сборки перед упаковкой
-// в asar. Запускается из pack-asar.js. Минифицируются ТОЛЬКО файлы
-// приложения (main.js, preload.js, server-snapshots.js + инлайн-скрипты
-// renderer/index.html и renderer/toast.html). node_modules и ассеты не
-// трогаются. Исходники в src/ остаются читаемыми — тесты гоняются
-// по ним, а в релиз уходит минифицированный код: имена, комментарии и
-// структура сжаты, читать логику и копировать её заметно сложнее.
-// Честно: 100% защиты клиентского кода не бывает — минификация +
-// asar + integrity + привязка лицензии к ПК делают кражу максимально
-// сложной, но не невозможной. Минификация НЕ ломает OTA: версии,
-// канал и подписи установщика не зависят от содержимого JS.
+// minify-stage.js — минификация/обфускация staged-сборки перед
+// упаковкой в asar. Запускается из pack-asar.js; манифест целостности
+// генерируется ПОСЛЕ этого шага, поэтому хэши сходятся с релизом.
 //
-// ИСПРАВЛЕНО для автосборки: terser брался по абсолютному пути
-// /home/hatch/workspace/.build-tools/node_modules/terser (локальная папка
-// вне репозитория) — теперь это обычный devDependency (см. package.json),
-// require('terser') работает из чистого checkout на любом раннере.
+// 2.2.8 (п.43): раньше минифицировались только main.js, preload.js,
+// server-snapshots.js и инлайн-скрипты — остальные модули (лицензии,
+// триал, целостность) уходили в asar читаемыми. Теперь:
+//  - ВСЕ корневые модули приложения и renderer/*.js — terser
+//    (mangle toplevel, свойства/экспорты не переименовываются);
+//  - чувствительные модули (SENSITIVE) — дополнительно
+//    javascript-obfuscator 4.1.1 (BSD-2-Clause, пин в devDependencies),
+//    умеренный пресет: stringArray base64 + hex-имена, БЕЗ
+//    controlFlowFlattening/deadCodeInjection/selfDefending — они дают
+//    рост размера, замедление и риск ложных срабатываний Defender
+//    несоразмерно пользе. Замер 12 Dec 2026: 5 модулей 74 702 ->
+//    79 402 символа (+6,3%), обфускация ~0,8 с суммарно.
+//  - node_modules и ассеты не трогаются; исходники в src/ читаемы,
+//    тесты гоняются по ним, staged-копия проверяется
+//    tools/minify-stage.test.cjs (экспорты совпадают, модули грузятся).
+// Честно: 100% защиты клиентского кода не бывает — настоящая защита
+// серверная проверка лицензии; это лишь поднимает цену копирования.
+// Минификация НЕ ломает OTA: канал и подписи не зависят от JS.
 // Usage: node tools/minify-stage.js <stage-dir>
 'use strict';
 const fs = require('fs');
 const path = require('path');
 const { minify } = require('terser');
 
-async function minifyJsFile(file) {
-  const src = fs.readFileSync(file, 'utf8');
+const SENSITIVE = [
+  'hwid-license.js',
+  'server-license-v2.js',
+  'trial-state-machine.js',
+  'trial-client.js',
+  'integrity.js',
+  'fingerprint.js',
+];
+const OBFUSCATOR_OPTIONS = {
+  compact: true,
+  controlFlowFlattening: false,
+  deadCodeInjection: false,
+  debugProtection: false,
+  disableConsoleOutput: false,
+  identifierNamesGenerator: 'hexadecimal',
+  renameGlobals: false,
+  renameProperties: false,
+  selfDefending: false,
+  stringArray: true,
+  stringArrayEncoding: ['base64'],
+  stringArrayThreshold: 0.75,
+  unicodeEscapeSequence: false,
+};
+
+async function minifyCode(src, file) {
   const out = await minify(src, {
     compress: {},
     mangle: { toplevel: true },
     format: { comments: false },
   });
   if (out.error) throw new Error(file + ': ' + out.error);
-  fs.writeFileSync(file, out.code);
-  return { before: src.length, after: out.code.length };
+  return out.code;
 }
+
+function obfuscateCode(src, file) {
+  let obfuscator;
+  try {
+    obfuscator = require('javascript-obfuscator');
+  } catch (e) {
+    // Молча пропустить обфускацию чувствительных модулей нельзя:
+    // релиз ушёл бы читаемым, а отчёт врал бы про защиту.
+    throw new Error(
+      file + ': javascript-obfuscator не установлен (devDependency) — сборка остановлена',
+    );
+  }
+  return obfuscator.obfuscate(src, OBFUSCATOR_OPTIONS).getObfuscatedCode();
+}
+
+async function processJsFile(file, sensitive) {
+  const src = fs.readFileSync(file, 'utf8');
+  let code = await minifyCode(src, file);
+  if (sensitive) code = obfuscateCode(code, file);
+  fs.writeFileSync(file, code);
+  return { before: src.length, after: code.length, obfuscated: !!sensitive };
+}
+
 async function minifyInlineScript(file) {
   const html = fs.readFileSync(file, 'utf8');
   const m = html.match(/(<script>)([\s\S]*?)(<\/script>)/);
   if (!m) return null;
-  const out = await minify(m[2], {
-    compress: {},
-    mangle: { toplevel: true },
-    format: { comments: false },
-  });
-  if (out.error) throw new Error(file + ': ' + out.error);
+  const code = await minifyCode(m[2], file);
   fs.writeFileSync(
     file,
-    html.slice(0, m.index) + m[1] + out.code + m[3] + html.slice(m.index + m[0].length),
+    html.slice(0, m.index) + m[1] + code + m[3] + html.slice(m.index + m[0].length),
   );
-  return { before: m[2].length, after: out.code.length };
+  return { before: m[2].length, after: code.length, obfuscated: false };
 }
+
+function stageJsFiles(stage) {
+  const files = [];
+  for (const name of fs.readdirSync(stage)) {
+    if (name.endsWith('.js') && fs.statSync(path.join(stage, name)).isFile()) files.push(name);
+  }
+  const rendererDir = path.join(stage, 'renderer');
+  if (fs.existsSync(rendererDir)) {
+    for (const name of fs.readdirSync(rendererDir)) {
+      if (name.endsWith('.js')) files.push('renderer/' + name);
+    }
+  }
+  return files.sort();
+}
+
+async function runStage(stage) {
+  const report = {};
+  for (const f of stageJsFiles(stage)) {
+    report[f] = await processJsFile(path.join(stage, f), SENSITIVE.includes(f));
+  }
+  for (const f of ['renderer/index.html', 'renderer/toast.html', 'renderer/splash.html']) {
+    const p = path.join(stage, f);
+    if (fs.existsSync(p)) {
+      const r = await minifyInlineScript(p);
+      if (r) report[f] = r;
+    }
+  }
+  return report;
+}
+
 async function main() {
   const stage = process.argv[2];
   if (!stage) {
     console.error('usage: node tools/minify-stage.js <stage-dir>');
     process.exit(1);
   }
-  const report = {};
-  for (const f of ['main.js', 'preload.js', 'server-snapshots.js']) {
-    const p = path.join(stage, f);
-    if (fs.existsSync(p)) report[f] = await minifyJsFile(p);
-  }
-  for (const f of ['renderer/index.html', 'renderer/toast.html']) {
-    const p = path.join(stage, f);
-    if (fs.existsSync(p)) report[f] = await minifyInlineScript(p);
-  }
+  const report = await runStage(stage);
   console.log('minify-stage:', JSON.stringify(report));
   const totalBefore = Object.values(report).reduce((s, r) => s + (r ? r.before : 0), 0);
   const totalAfter = Object.values(report).reduce((s, r) => s + (r ? r.after : 0), 0);
@@ -70,12 +138,20 @@ async function main() {
       totalBefore +
       ' -> ' +
       totalAfter +
-      ' bytes (' +
+      ' chars (' +
       Math.round(100 * (1 - totalAfter / totalBefore)) +
-      '% smaller)',
+      '% smaller), obfuscated: ' +
+      Object.keys(report)
+        .filter((f) => report[f].obfuscated)
+        .join(', '),
   );
 }
-main().catch((e) => {
-  console.error(e);
-  process.exit(1);
-});
+
+if (require.main === module) {
+  main().catch((e) => {
+    console.error(e);
+    process.exit(1);
+  });
+}
+
+module.exports = { SENSITIVE, OBFUSCATOR_OPTIONS, stageJsFiles, runStage, processJsFile };

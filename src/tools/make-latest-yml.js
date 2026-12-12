@@ -47,7 +47,7 @@ function arg(name) {
 
 if (arg('--help') !== null || process.argv.includes('-h')) {
   console.log(
-    'usage: node tools/make-latest-yml.js --installer <BlitzStats-Setup-X.Y.Z.exe> --url <full release asset https URL> --out <latest.yml> [--version X.Y.Z]',
+    'usage: node tools/make-latest-yml.js --installer <BlitzStats-Setup-X.Y.Z.exe> --url <full release asset https URL> --out <latest.yml> [--version X.Y.Z] [--staging-percentage 0..100]',
   );
   process.exit(0);
 }
@@ -71,6 +71,19 @@ const installerName = path.basename(installer);
 if (!fs.existsSync(installer)) {
   console.error('installer not found: ' + installer);
   process.exit(1);
+}
+// 2.2.8 (А2 п.22): поэтапный rollout. Процент пишется в latest.yml ДО
+// подписи .sig (подписывается весь файл). 100 = всем: строка не пишется
+// (electron-updater без stagingPercentage отдаёт обновление всем).
+let stagingPercentage = null;
+const stagingArg = arg('--staging-percentage');
+if (stagingArg != null) {
+  stagingPercentage = Number(stagingArg);
+  if (!Number.isInteger(stagingPercentage) || stagingPercentage < 0 || stagingPercentage > 100) {
+    console.error('ERROR: --staging-percentage must be an integer 0..100, got: ' + stagingArg);
+    process.exit(1);
+  }
+  if (stagingPercentage === 100) stagingPercentage = null;
 }
 let version = arg('--version');
 if (!version) {
@@ -114,6 +127,7 @@ const yml =
   'version: ' +
   version +
   '\n' +
+  (stagingPercentage == null ? '' : 'stagingPercentage: ' + stagingPercentage + '\n') +
   'files:\n' +
   '  - url: ' +
   fileUrl +

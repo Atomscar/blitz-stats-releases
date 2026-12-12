@@ -56,6 +56,7 @@ function mockDeps(responses) {
       remove: (k) => { delete store[k]; },
     },
     fs: require('node:fs'),
+    fingerprint: { fingerprint: 'test-fingerprint', components: {} },
     publicKeyJwk: pubJwk,
     _store: store,
   };
@@ -102,7 +103,7 @@ test('2. formatLicenseRemaining: perpetual/active/expires_today/expired', () => 
   assert.equal(exp.dateText, new Date(NOW - DAY_MS).toLocaleDateString('ru-RU'));
 
   const bad = serverLicense.formatLicenseRemaining('not-a-date', NOW);
-  assert.equal(bad.kind, 'perpetual');
+  assert.equal(bad.kind, 'unknown'); // ПЛИЦ2: мусорный срок — не бессрочность
 });
 
 // ---------- 3. resolveKeyExpiry: приоритет источников ------------------------

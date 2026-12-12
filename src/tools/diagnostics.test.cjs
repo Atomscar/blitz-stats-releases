@@ -48,7 +48,7 @@ function baseDeps(over) {
       '/596244581.json': { ok: true, status: 200, text: JSON.stringify({ updated_at: '2026-12-11T03:00:00Z' }) },
       '/latest.yml': { ok: true, status: 200, text: 'version: 2.2.6\nfiles:\n  - url: https://example.com/x.exe\n' },
       '/latest.yml.sig': { ok: true, status: 200, text: 'deadbeef' },
-      '/report': { ok: false, status: 405, text: '' },
+      '/health': { ok: true, status: 200, text: '{"ok":true}' }, // ПР п.7: здоровье — GET /health, не /report
     }),
     hasApiKey: true,
     checkApiKey: async () => ({ ok: true, kind: 'ok', message: 'Ключ действителен.' }),
@@ -82,7 +82,7 @@ function baseDeps(over) {
 
 test('все проверки зелёные, когда всё в порядке', async () => {
   const r = await Diag.runDiagnostics(baseDeps());
-  assert.equal(r.checks.length, 13); // + «Целостность файлов» (пакет 6в)
+  assert.equal(r.checks.length, 14); // + «Поля ответов игрового API» (2.2.8 п.50)
   assert.equal(r.checks.find((c) => c.id === 'integrity').status, 'ok');
   assert.equal(r.worst, 'ok');
   for (const c of r.checks) assert.ok(['ok', 'skip'].includes(c.status), c.id + ' = ' + c.status);
@@ -165,9 +165,9 @@ test('виджет включён и жив — ок; не отвечает — 
   assert.equal(dead.checks.find((c) => c.id === 'widget').status, 'warn');
 });
 
-test('интернет: приёмник отвечает (даже 405) — ок; сети нет — провал', async () => {
-  const r = await Diag.runDiagnostics(baseDeps());
-  assert.equal(r.checks.find((c) => c.id === 'internet').status, 'ok');
+test('интернет: 405 — warn (приём не доказан, ПМ п.8); сети нет — провал', async () => {
+  const r = await Diag.runDiagnostics(baseDeps({ fetchText: async () => ({ ok: false, status: 405, text: '' }) }));
+  assert.equal(r.checks.find((c) => c.id === 'internet').status, 'warn');
   const noNet = await Diag.runDiagnostics(baseDeps({
     fetchText: async () => ({ ok: false, status: 0, text: '' }),
   }));
@@ -194,7 +194,7 @@ test('кнопки и вкладки: мёртвых нет — ок; нет э�
 
 test('раскладка/цифры/аномалии: 11–13 проверки диагностики (2.2.7, +целостность 6в)', async () => {
   const r = await Diag.runDiagnostics(baseDeps());
-  assert.deepEqual(r.checks.slice(10).map((c) => c.id), ['layout', 'data', 'anomalies']);
+  assert.deepEqual(r.checks.slice(10).map((c) => c.id), ['layout', 'data', 'anomalies', 'wg-fields']);
   assert.equal(r.checks[10].status, 'ok');
   assert.equal(r.checks[11].status, 'ok');
   assert.equal(r.checks[12].status, 'ok');
@@ -323,7 +323,7 @@ test('очередь: максимум 20, неудача сохраняет, у
   assert.equal(r3.failed, false);
   assert.equal(q.size(), 0);
   // Файл пережил перезагрузку процесса: новый экземпляр видит очередь.
-  q.enqueue({ kind: 'error', n: 99 });
+  q.enqueue({ kind: 'error', app: 'blitz-stats', version: '2.2.8', platform: 'win32', arch: 'x64', installId: INSTALL_ID, sentAt: new Date().toISOString(), diagnostics: [], counters: {}, error: { message: 'persist' }, logTail: [], n: 99 });
   const q2 = new Diag.ReportQueue({ filePath: file });
   assert.equal(q2.size(), 1);
   assert.equal(q2.items[0].n, 99);
@@ -398,7 +398,7 @@ test('D3: снимок — причина честная: HTTP-статус пр
         '/596244581.json': snapResult,
         '/latest.yml': { ok: true, status: 200, text: 'version: 2.2.6\n' },
         '/latest.yml.sig': { ok: true, status: 200, text: 'x' },
-        '/report': { ok: false, status: 405, text: '' },
+        '/health': { ok: true, status: 200, text: '{"ok":true}' }, // ПР п.7: здоровье — GET /health, не /report
       }),
     }));
     const c = r.checks.find((x) => x.id === 'snapshots');
@@ -430,7 +430,7 @@ test('D3: канал обновлений — причина тоже не гл�
       fetchText: okFetchText({
         '/596244581.json': { ok: true, status: 200, text: JSON.stringify({ updated_at: '2026-12-11T03:00:00Z' }) },
         '/latest.yml': ymlResult,
-        '/report': { ok: false, status: 405, text: '' },
+        '/health': { ok: true, status: 200, text: '{"ok":true}' }, // ПР п.7: здоровье — GET /health, не /report
       }),
     }));
     return r.checks.find((x) => x.id === 'update-channel');
