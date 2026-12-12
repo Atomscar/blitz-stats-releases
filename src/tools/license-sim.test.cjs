@@ -48,7 +48,7 @@ function makeMockServer() {
   }
   function issueToken() {
     const now = Date.now();
-    return signToken({ keyId: KEY_ID, plan: 'pro', exp: now + GRACE_MS, expiresAt: null, iat: now });
+    return signToken({ keyId: KEY_ID, plan: 'pro', exp: now + GRACE_MS, expiresAt: null, iat: now, fingerprint: FP.fingerprint });
   }
   const server = http.createServer((req, res) => {
     let raw = '';

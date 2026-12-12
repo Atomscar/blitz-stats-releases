@@ -1,10 +1,22 @@
 // delta-cache.js — П9 2.2.8: распил delta-update.js без изменения поведения:
 // кэш установщика для следующей дельты + sha512 файла.
+// ПДКЭШ230 (2.3.0): модуль — граница доверия. storeCache проверяет
+// размер/sha512/blockmap сам, а не верит вызывающему; cacheFilesPresent
+// не рапортует «кэш есть» при битом содержимом того же размера, иначе
+// populateDeltaCache делает ранний return и кэш не самолечится никогда.
 
 const fs = require('node:fs');
 const path = require('node:path');
 const crypto = require('node:crypto');
-const { CACHE_META_NAME, coerceSize, deltaError, parseBlockMap } = require('./delta-blockmap.js');
+const {
+  CACHE_META_NAME,
+  MAX_BLOCKMAP_BYTES,
+  coerceSize,
+  deltaError,
+  parseBlockMap,
+} = require('./delta-blockmap.js');
+
+const MAX_META_BYTES = 64 * 1024;
 
 function sha512File(filePath) {
   return new Promise((resolve, reject) => {
@@ -14,6 +26,69 @@ function sha512File(filePath) {
     stream.on('data', (chunk) => hash.update(chunk));
     stream.on('end', () => resolve(hash.digest('base64')));
   });
+}
+
+// Синхронный sha512 (storeCache/cacheFilesPresent — синхронные API).
+function sha512FileSync(filePath) {
+  const hash = crypto.createHash('sha512');
+  const fd = fs.openSync(filePath, 'r');
+  try {
+    const buf = Buffer.alloc(1024 * 1024);
+    let read = fs.readSync(fd, buf, 0, buf.length, null);
+    while (read > 0) {
+      hash.update(buf.subarray(0, read));
+      read = fs.readSync(fd, buf, 0, buf.length, null);
+    }
+  } finally {
+    fs.closeSync(fd);
+  }
+  return hash.digest('base64');
+}
+
+// Строгий sha512: 64 байта -> 88 симв. base64 с '==' на конце.
+function isSha512(value) {
+  return typeof value === 'string' && /^[A-Za-z0-9+/]{86}==$/.test(value);
+}
+
+// URL загрузки в meta: https; http — только loopback тестового фида
+// (сеть всё равно отрежет http без allowHttp). file:// и прочее —
+// meta врёт, кэш недействителен.
+function isCacheDownloadUrl(value) {
+  if (typeof value !== 'string' || !value) return false;
+  let u;
+  try {
+    u = new URL(value);
+  } catch {
+    return false;
+  }
+  if (u.protocol === 'https:') return true;
+  return (
+    u.protocol === 'http:' &&
+    (u.hostname === '127.0.0.1' || u.hostname === 'localhost' || u.hostname === '[::1]')
+  );
+}
+
+function fsyncFile(filePath) {
+  const fd = fs.openSync(filePath, 'r');
+  try {
+    fs.fsyncSync(fd);
+  } finally {
+    fs.closeSync(fd);
+  }
+}
+
+function renameOver(tmp, dest) {
+  try {
+    fs.renameSync(tmp, dest);
+  } catch (e) {
+    // Windows: rename поверх существующего может отказать.
+    try {
+      fs.unlinkSync(dest);
+    } catch (e2) {
+      /* не было */
+    }
+    fs.renameSync(tmp, dest);
+  }
 }
 
 // ---------- Кэш установщика для следующей дельты ----------
@@ -35,9 +110,17 @@ function cacheBlockMapName(version) {
 
 function readCache(cacheDir) {
   try {
-    const raw = JSON.parse(fs.readFileSync(path.join(cacheDir, CACHE_META_NAME), 'utf8'));
+    const metaPath = path.join(cacheDir, CACHE_META_NAME);
+    // ПДКЭШ230: meta без лимита размера — раздутый файл в кэше давал
+    // OOM вместо честного «нет кэша».
+    const metaStat = fs.statSync(metaPath);
+    if (!metaStat.isFile() || metaStat.size > MAX_META_BYTES) return null;
+    const raw = JSON.parse(fs.readFileSync(metaPath, 'utf8'));
     if (!raw || !isSafeVersion(raw.version)) return null;
-    if (typeof raw.sha512 !== 'string' || !raw.sha512) return null;
+    // ПДКЭШ230: sha512 строго 88 симв. base64 (' ' раньше проходил),
+    // downloadUrl только https/loopback (file:///etc/passwd проходил).
+    if (!isSha512(raw.sha512)) return null;
+    if (raw.downloadUrl != null && !isCacheDownloadUrl(raw.downloadUrl)) return null;
     // size строкой ('100') нормализуется; мусор — кэш инвалидируется
     // целиком (null), а не живёт вечно мёртвым с size-mismatch.
     const size = coerceSize(raw.size);
@@ -46,8 +129,15 @@ function readCache(cacheDir) {
       version: raw.version,
       sha512: raw.sha512,
       size,
-      downloadUrl: typeof raw.downloadUrl === 'string' && raw.downloadUrl ? raw.downloadUrl : null,
+      downloadUrl: raw.downloadUrl || null,
       cachedAt: typeof raw.cachedAt === 'string' ? raw.cachedAt : null,
+      // Отпечаток установщика на момент записи (размер+mtime): позволяет
+      // cacheFilesPresent не хэшировать 760 МБ на каждом старте, но
+      // заметить любую перезапись файла и тогда проверить sha512.
+      installerMtimeMs:
+        typeof raw.installerMtimeMs === 'number' && Number.isFinite(raw.installerMtimeMs)
+          ? raw.installerMtimeMs
+          : null,
     };
     return {
       meta,
@@ -59,33 +149,52 @@ function readCache(cacheDir) {
   }
 }
 
-// Файлы кэша реально на месте и размер установщика совпал с meta.
-// populateDeltaCache в main.js раньше делал ранний return по одной
-// meta (та же version+sha512), даже если установщик/blockmap удалён, —
-// кэш не самолечился до следующего обновления.
+// Файлы кэша реально на месте и содержимое не битое. ПДКЭШ230: раньше
+// смотрелся только размер установщика и blockMap.size>0 — подмена того
+// же размера + мусорный blockmap давали true, populateDeltaCache делал
+// ранний return по version+sha meta, и дельта умирала до смены версии.
+// Теперь: blockmap парсится и описывает ровно meta.size; установщик —
+// по отпечатку mtime из meta, при любом расхождении — полный sha512.
+// Успешная проверка sha обновляет отпечаток в meta (легаси-кэш без
+// отпечатка хэшируется один раз, не на каждом старте).
 function cacheFilesPresent(cache) {
   if (!cache?.meta) return false;
   try {
     const installer = fs.statSync(cache.installerPath);
-    const blockMap = fs.statSync(cache.blockMapPath);
-    return (
-      installer.isFile() &&
-      installer.size === cache.meta.size &&
-      blockMap.isFile() &&
-      blockMap.size > 0
-    );
+    if (!installer.isFile() || installer.size !== cache.meta.size) return false;
+    const blockMapStat = fs.statSync(cache.blockMapPath);
+    if (!blockMapStat.isFile() || blockMapStat.size === 0) return false;
+    if (blockMapStat.size > MAX_BLOCKMAP_BYTES) return false;
+    const blockMap = parseBlockMap(fs.readFileSync(cache.blockMapPath));
+    if (blockMap.totalSize !== cache.meta.size) return false;
+    if (cache.meta.installerMtimeMs != null && installer.mtimeMs === cache.meta.installerMtimeMs) {
+      return true;
+    }
+    if (sha512FileSync(cache.installerPath) !== cache.meta.sha512) return false;
+    // Содержимое целое, mtime просто другой — обновить отпечаток.
+    try {
+      const cacheDir = path.dirname(cache.installerPath);
+      const meta = { ...cache.meta, installerMtimeMs: installer.mtimeMs };
+      const tmp = path.join(cacheDir, 'tmp-meta-' + process.pid + '-' + Date.now() + '.json');
+      fs.writeFileSync(tmp, JSON.stringify(meta, null, 2) + '\n');
+      renameOver(tmp, path.join(cacheDir, CACHE_META_NAME));
+      cache.meta.installerMtimeMs = installer.mtimeMs;
+    } catch (e) {
+      /* отпечаток не обновился — в следующий раз хэшируем снова */
+    }
+    return true;
   } catch {
-    return false; // файла нет — кэш неполон, надо переписать
+    return false; // файла нет / blockmap мусор — кэш неполон, переписать
   }
 }
 
 // Чистка: временные файлы всегда; установщики/blockmap чужих версий —
 // если keepVersion задан. Подкаталог pending чистится рекурсивно:
 // *.delta-tmp всегда (остатки краша), собранные установщики — все,
-// кроме keepVersion. Иначе pending держал бы hardlink каждой версии
-// навсегда и кэш рос примерно на размер установщика с обновлением.
-// Чужие файлы пользователя не трогаем: только наши имена
-// installer-*.exe(.blockmap), tmp-* и pending/BlitzStats-Setup-*.exe.
+// кроме keepVersion. Чужие файлы не трогаем: только наши имена —
+// tmp-(blockmap|installer|meta)-*, installer-<safeVersion>.exe(.blockmap)
+// и pending/BlitzStats-Setup-<safeVersion>.exe (ПДКЭШ230: раньше любой
+// tmp-* и installer-1.2.3-...exe сносились).
 function pruneCache(cacheDir, keepVersion) {
   const removed = [];
   let names = [];
@@ -95,10 +204,11 @@ function pruneCache(cacheDir, keepVersion) {
     return removed;
   }
   for (const name of names) {
-    const isTmp = name.startsWith('tmp-');
-    const m = name.match(/^installer-(\d+\.\d+\.\d+(?:[-.][0-9A-Za-z.-]+)?)\.exe(\.blockmap)?$/);
-    if (!isTmp && !m) continue;
-    if (m && keepVersion && m[1] === keepVersion) continue;
+    const isTmp = /^tmp-(blockmap|installer|meta)-/.test(name);
+    const m = name.match(/^installer-(.+)\.exe(\.blockmap)?$/);
+    const isInstaller = !!(m && isSafeVersion(m[1]));
+    if (!isTmp && !isInstaller) continue;
+    if (isInstaller && keepVersion && m[1] === keepVersion) continue;
     try {
       fs.unlinkSync(path.join(cacheDir, name));
       removed.push(name);
@@ -123,9 +233,10 @@ function pruneCache(cacheDir, keepVersion) {
       }
       if (!entry.isFile()) continue;
       const isDeltaTmp = entry.name.endsWith('.delta-tmp');
-      const m = entry.name.match(/^BlitzStats-Setup-(\d+\.\d+\.\d+(?:[-.][0-9A-Za-z.-]+)?)\.exe$/);
-      if (!isDeltaTmp && !m) continue;
-      if (m && keepVersion && m[1] === keepVersion) continue;
+      const m = entry.name.match(/^BlitzStats-Setup-(.+)\.exe$/);
+      const isSetup = !!(m && isSafeVersion(m[1]));
+      if (!isDeltaTmp && !isSetup) continue;
+      if (isSetup && keepVersion && m[1] === keepVersion) continue;
       try {
         fs.unlinkSync(full);
         removed.push(path.relative(cacheDir, full));
@@ -138,66 +249,105 @@ function pruneCache(cacheDir, keepVersion) {
   return removed;
 }
 
-// Положить проверенный установщик в кэш. Сначала blockmap и установщик
-// (hardlink, если тот же том; иначе копия), метаданные — последними
-// атомарной заменой: краш посередине оставляет старый целый кэш.
+// Положить установщик в кэш. ПДКЭШ230: модуль сам проверяет, что ему
+// дали, — реальный размер файла == size, sha512 содержимого == sha512,
+// blockmap парсится и описывает ровно size; без blockmap целого кэша
+// нет (явная ошибка, не «успех» с meta). Копия, не hardlink: правка
+// источника на месте (pending установщик updater'а) раньше молча
+// портила кэш — тот же inode. Хэш считается по ходу копирования.
+// Метаданные — последними атомарной заменой, с fsync перед этим:
+// краш посередине оставляет meta, не соответствующую файлам, что
+// cacheFilesPresent/validateCache честно ловят и кэш переписывается.
 // После записи чужие версии чистятся — в кэше ровно одна версия.
 function storeCache(opts) {
   const o = opts || {};
   if (!isSafeVersion(o.version)) throw deltaError('bad-version', 'битая версия кэша: ' + o.version);
   const cacheSize = coerceSize(o.size);
-  if (typeof o.sha512 !== 'string' || !o.sha512 || cacheSize == null) {
-    throw deltaError('bad-cache', 'кэшу нужны sha512 и положительный целый размер');
+  if (!isSha512(o.sha512) || cacheSize == null) {
+    throw deltaError(
+      'bad-cache',
+      'кэшу нужны sha512 (88 симв. base64) и положительный целый размер',
+    );
+  }
+  if (!Buffer.isBuffer(o.blockMapBuffer) || o.blockMapBuffer.length === 0) {
+    throw deltaError('bad-cache', 'кэшу нужен blockmap: без него кэш неполон');
+  }
+  const blockMap = parseBlockMap(o.blockMapBuffer);
+  if (blockMap.totalSize !== cacheSize) {
+    throw deltaError(
+      'bad-cache',
+      'blockmap описывает ' + blockMap.totalSize + ' байт, размер кэша ' + cacheSize,
+    );
+  }
+  if (typeof o.installerPath !== 'string' || !o.installerPath) {
+    throw deltaError('bad-cache', 'кэшу нужен путь установщика');
+  }
+  const srcStat = fs.statSync(o.installerPath);
+  if (!srcStat.isFile() || srcStat.size !== cacheSize) {
+    throw deltaError(
+      'bad-cache',
+      'размер установщика ' + srcStat.size + ' не равен заявленному ' + cacheSize,
+    );
   }
   fs.mkdirSync(o.cacheDir, { recursive: true });
   const stamp = process.pid + '-' + Date.now();
   const installerDest = path.join(o.cacheDir, cacheInstallerName(o.version));
   const blockMapDest = path.join(o.cacheDir, cacheBlockMapName(o.version));
-  if (o.blockMapBuffer) {
-    const tmp = path.join(o.cacheDir, 'tmp-blockmap-' + stamp);
-    fs.writeFileSync(tmp, o.blockMapBuffer);
-    fs.renameSync(tmp, blockMapDest);
-  }
-  if (path.resolve(o.installerPath) !== path.resolve(installerDest)) {
+  const sameFile = path.resolve(o.installerPath) === path.resolve(installerDest);
+  if (sameFile) {
+    // Ремонт blockmap на месте: установщик уже в кэше, проверяем хэш.
+    if (sha512FileSync(o.installerPath) !== o.sha512) {
+      throw deltaError('bad-cache', 'sha512 установщика в кэше не сошёлся');
+    }
+  } else {
     const tmp = path.join(o.cacheDir, 'tmp-installer-' + stamp + '.exe');
+    const hash = crypto.createHash('sha512');
+    const inFd = fs.openSync(o.installerPath, 'r');
+    let outFd = null;
     try {
-      fs.linkSync(o.installerPath, tmp);
-    } catch (e) {
-      fs.copyFileSync(o.installerPath, tmp);
-    }
-    try {
-      fs.renameSync(tmp, installerDest);
-    } catch (e) {
-      // Windows: rename поверх существующего может отказать.
-      try {
-        fs.unlinkSync(installerDest);
-      } catch (e2) {
-        /* не было */
+      outFd = fs.openSync(tmp, 'w');
+      const buf = Buffer.alloc(1024 * 1024);
+      let read = fs.readSync(inFd, buf, 0, buf.length, null);
+      while (read > 0) {
+        hash.update(buf.subarray(0, read));
+        fs.writeSync(outFd, buf, 0, read);
+        read = fs.readSync(inFd, buf, 0, buf.length, null);
       }
-      fs.renameSync(tmp, installerDest);
+      fs.fsyncSync(outFd);
+    } finally {
+      fs.closeSync(inFd);
+      if (outFd != null) fs.closeSync(outFd);
     }
+    if (hash.digest('base64') !== o.sha512) {
+      try {
+        fs.unlinkSync(tmp);
+      } catch (e) {
+        /* уже нет */
+      }
+      throw deltaError('bad-cache', 'sha512 установщика не сошёлся с заявленным');
+    }
+    renameOver(tmp, installerDest);
   }
+  const blockMapTmp = path.join(o.cacheDir, 'tmp-blockmap-' + stamp);
+  fs.writeFileSync(blockMapTmp, o.blockMapBuffer);
+  fsyncFile(blockMapTmp);
+  renameOver(blockMapTmp, blockMapDest);
+  const destStat = fs.statSync(installerDest);
   const meta = {
     version: o.version,
     sha512: o.sha512,
     size: cacheSize,
-    downloadUrl: o.downloadUrl || null,
+    // Невалидный URL не роняет целый кэш, но и в meta не пишется.
+    downloadUrl: isCacheDownloadUrl(o.downloadUrl) ? o.downloadUrl : null,
     cachedAt: new Date().toISOString(),
+    installerMtimeMs: destStat.mtimeMs,
   };
   const metaTmp = path.join(o.cacheDir, 'tmp-meta-' + stamp + '.json');
   fs.writeFileSync(metaTmp, JSON.stringify(meta, null, 2) + '\n');
-  try {
-    fs.renameSync(metaTmp, path.join(o.cacheDir, CACHE_META_NAME));
-  } catch (e) {
-    try {
-      fs.unlinkSync(path.join(o.cacheDir, CACHE_META_NAME));
-    } catch (e2) {
-      /* не было */
-    }
-    fs.renameSync(metaTmp, path.join(o.cacheDir, CACHE_META_NAME));
-  }
+  fsyncFile(metaTmp);
+  renameOver(metaTmp, path.join(o.cacheDir, CACHE_META_NAME));
   pruneCache(o.cacheDir, o.version);
-  return { meta, installerPath: installerDest, blockMapPath: blockMapDest };
+  return { meta, installerPath: installerDest, blockMapPath: blockMapDest, complete: true };
 }
 
 // Проверка кэша перед дельтой: метаданные, размеры, blockmap и (по
@@ -211,6 +361,11 @@ async function validateCache(cacheDir, opts) {
     const stat = fs.statSync(cache.installerPath);
     if (!stat.isFile() || stat.size !== cache.meta.size) {
       return { ok: false, reason: 'cache-size-mismatch', cache };
+    }
+    // ПДКЭШ230: лимит blockmap проверяется по stat ДО чтения в память.
+    const blockMapStat = fs.statSync(cache.blockMapPath);
+    if (!blockMapStat.isFile() || blockMapStat.size > MAX_BLOCKMAP_BYTES) {
+      return { ok: false, reason: 'cache-blockmap-mismatch', cache };
     }
     const blockMapBuffer = fs.readFileSync(cache.blockMapPath);
     const blockMap = parseBlockMap(blockMapBuffer);
@@ -237,6 +392,7 @@ async function validateCache(cacheDir, opts) {
 module.exports = {
   sha512File,
   isSafeVersion,
+  isSha512,
   cacheInstallerName,
   cacheBlockMapName,
   readCache,

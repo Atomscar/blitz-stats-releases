@@ -6,19 +6,17 @@
 // Обвязка — main.js/diagnostics.js/integrity.js; тесты —
 // tools/pr228.test.cjs.
 
+const { strictNum, strictCount, strictPct, normalizeId } = require('./strict-num230.js');
+
 // ---------- 1. Ник и аккаунт: подчёркивания — часть ника ----------
 // KoJlu6pu_B_qpoKyce (596244800) и KoJlu6pu_B_qpoKyce_ (596244581) —
 // РАЗНЫЕ аккаунты. Поиск WG type=startswith возвращает обоих, и
 // порядок выдачи не гарантирует точного совпадения первым.
 function exactNickMatch(a, b) {
-  return (
-    String(a || '')
-      .trim()
-      .toLowerCase() ===
-    String(b || '')
-      .trim()
-      .toLowerCase()
-  );
+  if (typeof a !== 'string' || typeof b !== 'string') return false;
+  const x = a.trim().toLowerCase();
+  const y = b.trim().toLowerCase();
+  return x.length > 0 && x === y;
 }
 
 // Точное совпадение (полный ник, включая завершающее _) — первым,
@@ -57,10 +55,9 @@ function normalizeRecent(list) {
     if (typeof item === 'string' && item.trim()) {
       entry = { nickname: item.trim(), account_id: null, region: null };
     } else if (item && typeof item === 'object' && String(item.nickname || '').trim()) {
-      const id = Number(item.account_id);
       entry = {
         nickname: String(item.nickname).trim(),
-        account_id: Number.isFinite(id) && id > 0 ? id : null,
+        account_id: normalizeId(item.account_id),
         region: typeof item.region === 'string' && item.region ? item.region : null,
       };
     }
@@ -79,11 +76,10 @@ function normalizeRecent(list) {
 
 function recordRecent(list, acc) {
   if (!acc || !String(acc.nickname || '').trim()) return normalizeRecent(list);
-  const id = Number(acc.account_id);
   const entry = {
     nickname: String(acc.nickname).trim(),
-    account_id: Number.isFinite(id) && id > 0 ? id : null,
-    region: acc.region || null,
+    account_id: normalizeId(acc.account_id),
+    region: typeof acc.region === 'string' && acc.region ? acc.region : null,
   };
   const rest = normalizeRecent(list).filter((e) => {
     if (entry.account_id && e.account_id) return e.account_id !== entry.account_id;
@@ -101,17 +97,26 @@ function recordRecent(list, acc) {
 const TRANSIENT_UPDATE_STEPS = ['checking', 'downloading', 'verifying', 'installing'];
 
 function clearStaleUpdateState(store, currentVersion, compareVersions) {
-  if (!store || typeof store !== 'object') return false;
+  if (!store || typeof store !== 'object' || Array.isArray(store)) return false;
   let changed = false;
-  const avail = store.updateAvailable && store.updateAvailable.version;
-  const installed =
-    avail && typeof compareVersions === 'function'
-      ? compareVersions(avail, currentVersion) <= 0
-      : false;
+  const avail =
+    store.updateAvailable && typeof store.updateAvailable.version === 'string'
+      ? store.updateAvailable.version
+      : null;
+  let installed = false;
+  if (avail && typeof currentVersion === 'string' && typeof compareVersions === 'function') {
+    try {
+      installed = compareVersions(avail, currentVersion) <= 0;
+    } catch (e) {
+      installed = false; // битый компаратор/версия — состояние не трогаем
+    }
+  }
+  const message =
+    typeof store.lastUpdateCheckMessage === 'string' ? store.lastUpdateCheckMessage : '';
   if (installed) {
     store.updateAvailable = null;
     changed = true;
-    if ((store.lastUpdateCheckMessage || '').indexOf('Найдена версия ' + avail + '!') === 0) {
+    if (message.indexOf('Найдена версия ' + avail + '!') === 0) {
       store.lastUpdateCheckMessage = '';
     }
   }
@@ -119,13 +124,7 @@ function clearStaleUpdateState(store, currentVersion, compareVersions) {
     store.updateStep = 'idle';
     store.updateStepDetail = '';
     changed = true;
-    // Сообщение прошлого шага («Установщик запущен…») не должно
-    // висеть рядом с «Последняя версия».
-    if (
-      /установщик запущен|устанавливаю|скачиваю обновление|проверяю обновление/i.test(
-        store.lastUpdateCheckMessage || '',
-      )
-    ) {
+    if (/установщик запущен|устанавливаю|скачиваю обновление|проверяю обновление/i.test(message)) {
       store.lastUpdateCheckMessage = '';
     }
   }
@@ -150,40 +149,54 @@ function receiverHealthUrl(reportUrl) {
 // Зелёный — только доказанное здоровье: 200/204 и (если тело JSON)
 // ok !== false. 405 — маршрут жив, но метод не тот: warn, не ok.
 function receiverVerdict(status, text) {
-  if (status === 200 || status === 204) {
-    if (text) {
-      try {
-        const j = JSON.parse(text);
-        if (j && j.ok === false) {
-          return {
-            status: 'fail',
-            detail:
-              'Приёмник отчётов ответил, что нездоров (HTTP ' +
-              status +
-              ', ok=false) — отчёты копятся на этом ПК.',
-          };
-        }
-      } catch (e) {
-        /* не JSON — статус сам по себе достаточен */
-      }
-    }
+  const code = strictNum(status);
+  // ПДОВ230: зелёный — только доказанное здоровье: 204 (контракт
+  // health без тела) или 200 с JSON {ok:true}. 200 с HTML-логином /
+  // пустым телом здоровье не доказывает — warn.
+  if (code === 204) {
     return {
       status: 'ok',
-      detail: 'Приёмник отчётов отвечает (HTTP ' + status + ') — отчёты доходят.',
+      detail: 'Приёмник отчётов отвечает (HTTP 204) — отчёты доходят.',
     };
   }
-  if (status === 405) {
+  if (code === 200) {
+    let parsed = null;
+    try {
+      parsed = typeof text === 'string' && text ? JSON.parse(text) : null;
+    } catch (e) {
+      parsed = null;
+    }
+    if (parsed && parsed.ok === true) {
+      return {
+        status: 'ok',
+        detail: 'Приёмник отчётов отвечает (HTTP 200, ok=true) — отчёты доходят.',
+      };
+    }
+    if (parsed && parsed.ok === false) {
+      return {
+        status: 'fail',
+        detail:
+          'Приёмник отчётов ответил, что нездоров (HTTP 200, ok=false) — отчёты копятся на этом ПК.',
+      };
+    }
+    return {
+      status: 'warn',
+      detail:
+        'Приёмник ответил HTTP 200, но без подтверждения {ok:true} — здоровье не доказано, отчёты могут копиться на этом ПК.',
+    };
+  }
+  if (code === 405) {
     return {
       status: 'warn',
       detail: 'Приёмник отвечает (HTTP 405 на проверку), но приём отчётов этим не доказан.',
     };
   }
-  if (status && status > 0) {
+  if (code != null && code > 0) {
     return {
       status: 'fail',
       detail:
         'Приёмник отчётов ответил HTTP ' +
-        status +
+        code +
         ' — отчёты могут не доходить, они копятся на этом ПК.',
     };
   }
@@ -214,17 +227,23 @@ function snapshotFailDetail(status, accountId) {
 // пересчитывает avgDamage из damage/battles.
 function recentPerfFromHistory(entries, want, career) {
   const n = [50, 100, 500, 1000].includes(want) ? want : 100;
-  const singles = (Array.isArray(entries) ? entries : []).filter((e) => e && e.battles === 1);
+  const singles = (Array.isArray(entries) ? entries : []).filter(
+    (e) => e && typeof e === 'object' && e.battles === 1,
+  );
   const last = singles.slice(-n);
   const battles = last.length;
-  const wins = last.reduce((s, e) => s + (e.wins ? 1 : 0), 0);
-  const damageKnown =
-    battles > 0 &&
-    last.every((e) => typeof e.damage === 'number' && Number.isFinite(e.damage) && e.damage >= 0);
-  const damage = damageKnown ? last.reduce((s, e) => s + e.damage, 0) : null;
-  const winrate = battles ? +((100 * wins) / battles).toFixed(2) : null;
+  // Победа — только wins===1; -1/'yes'/2 победами не являются, а
+  // винрейт при неизвестном исходе честно null.
+  const winsKnown = last.every((e) => e.wins === 0 || e.wins === 1);
+  const wins = last.reduce((sum, e) => sum + (e.wins === 1 ? 1 : 0), 0);
+  const damageKnown = battles > 0 && last.every((e) => strictCount(e.damage) != null);
+  const damage = damageKnown ? last.reduce((sum, e) => sum + e.damage, 0) : null;
+  const winrate = battles && winsKnown ? +((100 * wins) / battles).toFixed(2) : null;
   const avgDamage = damageKnown ? Math.round(damage / battles) : null;
-  const c = career || null;
+  const c = career && typeof career === 'object' ? career : null;
+  const careerWr = c ? strictPct(c.winrate) : null;
+  const careerAvgIn = c ? strictNum(c.avgDamage) : null;
+  const careerAvg = careerAvgIn != null && careerAvgIn >= 0 ? careerAvgIn : null;
   return {
     n,
     available: singles.length,
@@ -233,10 +252,8 @@ function recentPerfFromHistory(entries, want, career) {
     damage,
     winrate,
     avgDamage,
-    winrateVsCareer:
-      winrate != null && c && c.winrate != null ? +(winrate - c.winrate).toFixed(2) : null,
-    avgDamageVsCareer:
-      avgDamage != null && c && c.avgDamage != null ? avgDamage - c.avgDamage : null,
+    winrateVsCareer: winrate != null && careerWr != null ? +(winrate - careerWr).toFixed(2) : null,
+    avgDamageVsCareer: avgDamage != null && careerAvg != null ? avgDamage - careerAvg : null,
   };
 }
 
@@ -252,30 +269,42 @@ function diagShouldRun(reason, lastRunAtMs, nowMs, minIntervalMs) {
     reason === 'manual' ||
     reason === 'launch' ||
     reason === 'explain' ||
-    reason === 'interval' ||
     reason === 'self-check-test'
   )
     return true;
-  if (!lastRunAtMs) return true;
-  const gap = minIntervalMs > 0 ? minIntervalMs : DIAG_MIN_INTERVAL_MS;
-  return nowMs - lastRunAtMs >= gap;
+  // 'interval'/'after-refresh' соблюдают минимальный интервал.
+  const last = strictNum(lastRunAtMs);
+  if (last == null || last <= 0) return true;
+  const now = strictNum(nowMs);
+  if (now == null) return false;
+  const gapIn = strictNum(minIntervalMs);
+  const gap = gapIn != null && gapIn > 0 ? gapIn : DIAG_MIN_INTERVAL_MS;
+  return now - last >= gap;
 }
 
 // Одинаковый результат подряд не плодит записи: обновляется время
 // и счётчик повторов головной записи.
 function diagHistoryPush(history, entry, limit) {
-  const list = Array.isArray(history) ? history.slice() : [];
-  const sig = (e) => (e.worst || '?') + '|' + (e.failed || []).slice().sort().join(',');
+  const list = (Array.isArray(history) ? history : []).filter((e) => e && typeof e === 'object');
+  if (!entry || typeof entry !== 'object') return list;
+  const sig = (e) =>
+    (typeof e.worst === 'string' ? e.worst : '?') +
+    '|' +
+    (Array.isArray(e.failed) ? e.failed.filter((x) => typeof x === 'string') : [])
+      .slice()
+      .sort()
+      .join(',');
   const head = list[0];
   if (head && sig(head) === sig(entry)) {
     list[0] = Object.assign({}, head, {
       ranAt: entry.ranAt,
-      repeats: (head.repeats || 1) + 1,
+      repeats: (strictCount(head.repeats) || 1) + 1,
     });
     return list;
   }
   list.unshift(Object.assign({ repeats: 1 }, entry));
-  return list.slice(0, limit > 0 ? limit : 10);
+  const lim = strictCount(limit);
+  return list.slice(0, lim != null && lim > 0 ? lim : 10);
 }
 
 // ---------- 9. Целостность: остатки прошлых версий ----------
@@ -310,7 +339,8 @@ const LICENSE_REVOKE_MESSAGE = 'Ключ отозван продавцом. PRO 
 function applyLicenseValidation(license, outcome, nowMs) {
   const lic = Object.assign({}, license || {});
   const o = outcome || {};
-  const at = new Date(nowMs || Date.now()).toISOString();
+  const atMs = strictNum(nowMs);
+  const at = new Date(atMs != null && atMs > 0 ? atMs : Date.now()).toISOString();
   if (o.kind === 'revoked' || LICENSE_HARD_REASONS.includes(o.reason)) {
     lic.status = 'revoked';
     lic.revokedCheck = 'revoked';
@@ -329,6 +359,14 @@ function applyLicenseValidation(license, outcome, nowMs) {
     lic.onlineChecked = true;
     lic.lastOnlineCheckAt = at;
     return { license: lic, pro: true, revoked: false, message: '' };
+  }
+  // ПДОВ230: уже отозванный ключ недоступная проверка не воскрешает —
+  // revoked сохраняется, PRO остаётся выключен. Воскресить может
+  // только явный ok выше (новый ключ/сервер подтвердил).
+  if (isLicenseRevoked(license)) {
+    lic.status = 'revoked';
+    lic.revokedCheck = 'revoked';
+    return { license: lic, pro: false, revoked: true, message: LICENSE_REVOKE_MESSAGE };
   }
   // Сети нет / сервер недоступен: PRO держит офлайн-grace токена,
   // статус не трогаем, честно помечаем проверку недоступной.

@@ -19,9 +19,9 @@
 //     checkTrial() найдёт запись по тому же отпечатку и вернёт тот же
 //     endsAt (или duplicate_hwid при попытке начать заново).
 //   - НЕ отправляет сырые серийники, MAC, hostname, имя пользователя:
-//     на сервер уходят только SHA-256-хэши компонентов и SHA-256 email.
-//     Сам email в запросе есть (иначе сервер не посчитает его хэш),
-//     но сервер его НЕ хранит — только хэш (см. privacy-trial.md).
+//     на сервер уходят только SHA-256-хэши компонентов и SHA-256 email
+//     (ПТРИАЛ230: сырой email ПК не покидает, как обещает UI; сервер
+//     обязан принимать emailHash — см. остаток в отчёте фронта F).
 //   - НЕ хранит приватных ключей: публичный ключ Ed25519 вшит ниже
 //     (живой продакшен-JWK, не секрет).
 //
@@ -83,6 +83,13 @@ const TRIAL_UI_TEXTS = Object.freeze({
     'Триал привязывается к компьютеру, а его не удалось опознать. Перезапустите приложение; если не помогло — напишите в поддержку.',
 });
 
+function pluralRu(n, one, few, many) {
+  const mod10 = n % 10;
+  const mod100 = n % 100;
+  if (mod10 === 1 && mod100 !== 11) return one;
+  if (mod10 >= 2 && mod10 <= 4 && (mod100 < 12 || mod100 > 14)) return few;
+  return many;
+}
 function formatDaysLeft(daysLeft) {
   if (daysLeft === null || daysLeft === undefined || !Number.isFinite(daysLeft)) {
     return 'несколько дней';
@@ -90,14 +97,10 @@ function formatDaysLeft(daysLeft) {
   if (daysLeft <= 0) return '0 дней';
   if (daysLeft >= 1) {
     const d = Math.ceil(daysLeft);
-    if (d === 1) return '1 день';
-    if (d >= 2 && d <= 4) return `${d} дня`;
-    return `${d} дней`;
+    return `${d} ${pluralRu(d, 'день', 'дня', 'дней')}`;
   }
   const hours = Math.max(1, Math.ceil(daysLeft * 24));
-  if (hours === 1) return '1 час';
-  if (hours >= 2 && hours <= 4) return `${hours} часа`;
-  return `${hours} часов`;
+  return `${hours} ${pluralRu(hours, 'час', 'часа', 'часов')}`;
 }
 
 function statusText(state, daysLeft) {
@@ -138,7 +141,7 @@ function b64urlToBuffer(s) {
  * Проверяется подпись И наличие endsAt/graceEndsAt. Подпись неверна —
  * токен не существует (никакого grace для подделки).
  */
-function verifyTrialToken(token, publicKeyJwk) {
+function verifyTrialToken(token, publicKeyJwk, expectedFingerprint) {
   if (!token || typeof token !== 'string') return { valid: false, payload: null };
   const parts = token.split('.');
   if (parts.length !== 2) return { valid: false, payload: null };
@@ -162,6 +165,15 @@ function verifyTrialToken(token, publicKeyJwk) {
       graceEndsAt - endsAt > sm.TRIAL_OFFLINE_GRACE_DAYS * sm.DAY_MS + SKEW_MS
     ) {
       return { valid: false, payload: null };
+    }
+    // ПТРИАЛ230: токен с fingerprint привязан к ПК. Без ожидаемого
+    // отпечатка или при несовпадении — невалиден (чужая копия не работает).
+    // Токены без fingerprint (старый формат сервера) принимаются как раньше.
+    const boundTo = payload.fingerprint || payload.hwidHash;
+    if (boundTo != null && boundTo !== '') {
+      if (!expectedFingerprint || boundTo !== expectedFingerprint) {
+        return { valid: false, payload: null };
+      }
     }
     return { valid: true, payload };
   } catch {
@@ -203,7 +215,16 @@ async function postTrial(deps, body) {
       }),
       timeout,
     ]);
-    return await res.json();
+    const answer = await res.json();
+    // ПТРИАЛ230: HTTP-статус — часть вердикта. 5xx/403/404 (прокси,
+    // captive-portal, битый воркер) — не вердикт о триале.
+    const status = res && Number.isFinite(res.status) ? res.status : 200;
+    if (![200, 201, 400, 409, 422, 429].includes(status)) {
+      const e = new Error('trial_http_' + status);
+      e.status = status;
+      throw e;
+    }
+    return answer;
   } finally {
     if (timer) clearTimeout(timer);
   }
@@ -215,6 +236,8 @@ function loadStored(deps) {
   const num = (v) => (Number.isFinite(v) ? v : null);
   return {
     token: get('trialToken'),
+    tombstone: get('trialTombstone'),
+    fingerprint: get('trialFingerprint'),
     lastCheckAt: num(get('trialLastCheckAt')),
     lastServerTime: num(get('trialLastServerTime')),
     anchorLocalAt: num(get('trialAnchorLocalAt')),
@@ -231,15 +254,47 @@ function tokenInfoOf(verified) {
   return verified?.valid
     ? {
         validSignature: true,
+        issuedAt: verified.payload.issuedAt,
         endsAt: verified.payload.endsAt,
         graceEndsAt: verified.payload.graceEndsAt,
       }
     : null;
 }
+// ПТРИАЛ230 tombstone: серверный revoked/expired фиксируется локально и
+// токен удаляется — офлайн-запуск отозванный триал не воскрешает.
+// Снимается только новым валидным серверным токеном (answer.ok).
+function tombstoneResult(stored) {
+  const t = stored && stored.tombstone;
+  if (!t || typeof t !== 'object') return null;
+  if (t.reason !== 'revoked' && t.reason !== 'expired') return null;
+  const state = t.reason === 'revoked' ? 'TRIAL_REVOKED' : 'TRIAL_EXPIRED';
+  return {
+    state,
+    daysLeft: 0,
+    warn: false,
+    clockSkew: false,
+    detail: t.reason,
+    proAllowed: false,
+    ...statusText(state, 0),
+  };
+}
+function applyTombstone(deps, reason, now) {
+  if (reason !== 'revoked' && reason !== 'expired') return;
+  saveStored(deps, {
+    trialToken: null,
+    trialTombstone: { reason, at: now },
+  });
+}
 // Битый ok:true (нет валидного подписанного токена): старый токен не затираем,
 // Pro — только по ранее сохранённому валидному токену, иначе NETWORK_ERROR.
 function badOkAnswer(deps, now, stored) {
-  const t = verifyTrialToken(stored.token, deps.publicKeyJwk || PUBLIC_KEY_JWK);
+  const tomb = tombstoneResult(stored);
+  if (tomb) return tomb;
+  const t = verifyTrialToken(
+    stored.token,
+    deps.publicKeyJwk || PUBLIC_KEY_JWK,
+    stored.fingerprint || deps.expectedFingerprint,
+  );
   if (!t.valid) {
     return {
       state: 'NETWORK_ERROR',
@@ -282,9 +337,21 @@ async function startTrial(email, deps = {}) {
   let answer = null;
   let networkOk = true;
   try {
+    // ПТРИАЛ230/ПСЕКР230: как обещает UI — на сервер уходит только
+    // SHA-256 хэш нормализованного email, сырой адрес не покидает ПК.
+    const emailHash = crypto
+      .createHash('sha256')
+      .update(
+        String(email || '')
+          .trim()
+          .toLowerCase(),
+        'utf8',
+      )
+      .digest('hex');
     answer = await postTrial(deps, {
       action: 'start',
-      email,
+      email: emailHash,
+      emailHash,
       fingerprint: fp.fingerprint,
       components: fp.components,
     });
@@ -293,12 +360,16 @@ async function startTrial(email, deps = {}) {
   }
   if (!networkOk || !answer) {
     const stored = loadStored(deps);
-    const t = verifyTrialToken(stored.token, deps.publicKeyJwk || PUBLIC_KEY_JWK);
+    const tomb = tombstoneResult(stored);
+    if (tomb) return { ...tomb, detail: 'network_error_start' };
+    const t = verifyTrialToken(
+      stored.token,
+      deps.publicKeyJwk || PUBLIC_KEY_JWK,
+      fp.fingerprint || stored.fingerprint,
+    );
     const ev = sm.evaluateTrial({
       now,
-      token: t.valid
-        ? { validSignature: true, endsAt: t.payload.endsAt, graceEndsAt: t.payload.graceEndsAt }
-        : null,
+      token: tokenInfoOf(t),
       lastSuccessfulCheckAt: stored.lastCheckAt,
       lastServerTime: stored.lastServerTime,
       anchorLocalAt: stored.anchorLocalAt,
@@ -310,11 +381,13 @@ async function startTrial(email, deps = {}) {
   if (answer.ok) {
     // Сначала подпись и форма, только потом сохранение: битый ok:true
     // не затирает хороший токен и не даёт Pro.
-    const t = verifyTrialToken(answer.token, deps.publicKeyJwk || PUBLIC_KEY_JWK);
+    const t = verifyTrialToken(answer.token, deps.publicKeyJwk || PUBLIC_KEY_JWK, fp.fingerprint);
     if (!t.valid) return badOkAnswer(deps, now, loadStored(deps));
     const anchor = serverAnchor(loadStored(deps), t.payload);
     saveStored(deps, {
       trialToken: answer.token,
+      trialTombstone: null,
+      trialFingerprint: fp.fingerprint || null,
       trialLastCheckAt: now,
       trialLastServerTime: anchor,
       trialAnchorLocalAt: now,
@@ -337,11 +410,20 @@ async function startTrial(email, deps = {}) {
     bad_email: 'no_trial',
     weak_fingerprint: 'weak_fingerprint',
     rate_limited: 'rate_limited',
+    revoked: 'revoked',
+    expired: 'expired',
   };
+  applyTombstone(deps, answer.reason, now);
   const storedRefusal = loadStored(deps);
   const ev = sm.evaluateTrial({
     now,
-    token: tokenInfoOf(verifyTrialToken(storedRefusal.token, deps.publicKeyJwk || PUBLIC_KEY_JWK)),
+    token: tokenInfoOf(
+      verifyTrialToken(
+        storedRefusal.token,
+        deps.publicKeyJwk || PUBLIC_KEY_JWK,
+        fp.fingerprint || storedRefusal.fingerprint,
+      ),
+    ),
     lastSuccessfulCheckAt: storedRefusal.lastCheckAt,
     lastServerTime: storedRefusal.lastServerTime,
     anchorLocalAt: storedRefusal.anchorLocalAt,
@@ -383,16 +465,16 @@ async function checkTrial(deps = {}) {
   } catch {
     networkOk = false;
   }
-  const verified = verifyTrialToken(stored.token, deps.publicKeyJwk || PUBLIC_KEY_JWK);
-  const tokenInfo = verified.valid
-    ? {
-        validSignature: true,
-        endsAt: verified.payload.endsAt,
-        graceEndsAt: verified.payload.graceEndsAt,
-      }
-    : null;
+  const verified = verifyTrialToken(
+    stored.token,
+    deps.publicKeyJwk || PUBLIC_KEY_JWK,
+    fp.fingerprint || stored.fingerprint,
+  );
+  const tokenInfo = tokenInfoOf(verified);
 
   if (!networkOk || !answer) {
+    const tomb = tombstoneResult(stored);
+    if (tomb) return { ...tomb, offline: true };
     const ev = sm.evaluateTrial({
       now,
       token: tokenInfo,
@@ -405,11 +487,13 @@ async function checkTrial(deps = {}) {
     return { ...ev, ...text, offline: true };
   }
   if (answer.ok) {
-    const t = verifyTrialToken(answer.token, deps.publicKeyJwk || PUBLIC_KEY_JWK);
+    const t = verifyTrialToken(answer.token, deps.publicKeyJwk || PUBLIC_KEY_JWK, fp.fingerprint);
     if (!t.valid) return { ...badOkAnswer(deps, now, stored), offline: false };
     const anchor = serverAnchor(stored, t.payload);
     saveStored(deps, {
       trialToken: answer.token,
+      trialTombstone: null,
+      trialFingerprint: fp.fingerprint || null,
       trialLastCheckAt: now,
       trialLastServerTime: anchor,
       trialAnchorLocalAt: now,
@@ -424,10 +508,8 @@ async function checkTrial(deps = {}) {
     const text = statusText(ev.state, ev.daysLeft);
     return { ...ev, ...text, offline: false };
   }
-  // Сервер сказал: триала нет / истёк / отозван. Локальный токен при этом
-  // НЕ удаляем сразу: если сервер сказал expired, а токен ещё в grace —
-  // grace уже не действует (сервер — истина), но токен пригодится как
-  // доказательство для поддержки. Хранилище чистится только покупкой.
+  // ПТРИАЛ230: серверный revoked/expired — tombstone + удаление токена,
+  // иначе следующий офлайн-запуск воскрешал отозванный триал в Pro.
   const ev = sm.evaluateTrial({
     now,
     token: tokenInfo,
@@ -435,6 +517,7 @@ async function checkTrial(deps = {}) {
     lastServerTime: stored.lastServerTime,
     serverAnswer: { ok: false, reason: answer.reason },
   });
+  applyTombstone(deps, answer.reason, now);
   const text = statusText(ev.state, ev.daysLeft);
   return { ...ev, ...text, offline: false, serverReason: answer.reason };
 }
@@ -454,16 +537,16 @@ function getStatus(deps = {}) {
       stored.anchorLocalAt = now;
     }
   }
-  const verified = verifyTrialToken(stored.token, deps.publicKeyJwk || PUBLIC_KEY_JWK);
+  const tomb = tombstoneResult(stored);
+  if (tomb) return tomb;
+  const verified = verifyTrialToken(
+    stored.token,
+    deps.publicKeyJwk || PUBLIC_KEY_JWK,
+    stored.fingerprint || deps.expectedFingerprint,
+  );
   const ev = sm.evaluateTrial({
     now,
-    token: verified.valid
-      ? {
-          validSignature: true,
-          endsAt: verified.payload.endsAt,
-          graceEndsAt: verified.payload.graceEndsAt,
-        }
-      : null,
+    token: tokenInfoOf(verified),
     lastSuccessfulCheckAt: stored.lastCheckAt,
     lastServerTime: stored.lastServerTime,
     serverAnswer: null,

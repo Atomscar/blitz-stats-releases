@@ -7,35 +7,19 @@ const WG_LIMIT_PER_SEC = 10; // лимит WG: 10 запросов/сек на �
 const num = Extra.num;
 const counter = Extra.counter;
 const chunkIds = Extra.chunkIds;
+const tankBattleDiff = Extra.tankBattleDiff;
 function pct2(wins, battles) {
   const w = counter(wins);
   const b = counter(battles);
   if (w == null || !b || w > b) return null; // невозможное → «—», не clamp
   return +((100 * w) / b).toFixed(2);
 }
-function tankBattleDiff(prev, cur) {
-  const rows = [];
-  if (!cur || typeof cur !== 'object') return rows;
-  const before = prev && typeof prev === 'object' ? prev : {};
-  for (const id of Object.keys(cur)) {
-    const c = cur[id] || {};
-    const p = before[id] || {};
-    const db = (num(c.battles) || 0) - (num(p.battles) || 0);
-    if (db <= 0) continue;
-    rows.push({
-      tankId: Number(id),
-      battles: db,
-      lastBattleTime: num(c.lastBattleTime),
-      prevLastBattleTime: num(p.lastBattleTime),
-      baselineMissing: !Object.hasOwn(before, id),
-    });
-  }
-  rows.sort((a, b) => b.battles - a.battles || a.tankId - b.tankId);
-  return rows;
-}
 function identifyBattleTankByTime(prev, cur) {
   if (!prev || typeof prev !== 'object' || !Object.keys(prev).length) {
     return { tankId: null, reason: 'no-baseline', candidates: [] };
+  }
+  if (Extra.hasTankRollback(prev, cur)) {
+    return { tankId: null, reason: 'rollback', candidates: tankBattleDiff(prev, cur) };
   }
   const rows = tankBattleDiff(prev, cur);
   if (!rows.length) return { tankId: null, reason: 'no-change', candidates: [] };

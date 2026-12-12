@@ -93,7 +93,14 @@ function effectiveCamo(t) {
   const moving = t.cls === 0 ? still : t.moving * coeffMoving * 100;
   const shooting = t.gunLoss == null ? null : still * t.gunLoss;
   const r2 = (x) => (x == null ? null : Math.round(x * 100) / 100);
-  return [r2(still), r2(moving), r2(shooting)];
+  // ПЛ1-230: в сырых данных 3 танка нарушают порядок
+  // неподвижно>=движение>=выстрел (StuG III G/Nightmare: движение
+  // почти ноль, выстрел выше; Biter: движение выше неподвижно).
+  // Показываемая тройка монотонна: движение не выше неподвижно,
+  // выстрел не выше движения (кап, а не перестановка значений).
+  const movingCapped = Math.min(moving, still);
+  const shootingCapped = shooting == null ? null : Math.min(shooting, movingCapped);
+  return [r2(still), r2(movingCapped), r2(shootingCapped)];
 }
 
 function parseTank(buf) {
@@ -197,5 +204,11 @@ console.log(
   '| Progetto 65 (385):',
   JSON.stringify(out[385]),
 );
+// ПЛ1-230: валидатор порядка при генерации — нарушение = падение,
+// а не тихая запись немонотонной тройки в camo.json.
+for (const [id, v] of Object.entries(out)) {
+  if (!(v[0] >= v[1] && v[1] >= v[2]))
+    throw new Error('camo order violated for tank ' + id + ': ' + JSON.stringify(v));
+}
 fs.writeFileSync(outPath, JSON.stringify(out, null, 1) + '\n');
 console.log('wrote', outPath);

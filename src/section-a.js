@@ -3,16 +3,17 @@
 // №13 мини-график формы, №3 фундамент парсинга экрана результатов,
 // №17 фундамент i18n (RU по умолчанию). Без сети, без выдуманных цифр:
 // нет данных — честный null/«недостаточно данных».
-'use strict';
 
 const Trend = require('./trend.js');
+const { strictNum, strictInt, strictCount, strictPct, normalizeId, validDateStr } =
+  require('./strict-num230.js');
 
-function num(v) {
-  const n = Number(v);
-  return Number.isFinite(n) && n > 0 ? n : 0;
-}
-function clampWins(wins, battles) {
-  return Math.min(num(wins), num(battles));
+// ПЧИС230: num — только настоящее конечное число; счётчики целые >= 0,
+// победы не больше боёв. Невозможное = null, не clamp и не 0.
+function validWins(wins, battles) {
+  const w = strictCount(wins);
+  const b = strictCount(battles);
+  return w != null && b != null && w <= b ? w : null;
 }
 
 // ---------- №6: прогноз топ-танков ----------
@@ -41,25 +42,36 @@ function wilson(wins, battles) {
 // дельта между самым ранним снимком в окне 30 дней и самым поздним.
 function recentTankForm(tankSnapshots, tankId, todayStr, windowDays) {
   if (!tankSnapshots || typeof tankSnapshots !== 'object') return null;
-  const dates = Object.keys(tankSnapshots).sort();
+  const id = normalizeId(tankId);
+  if (id == null) return null;
+  const dates = Object.keys(tankSnapshots).filter(validDateStr).sort();
   if (dates.length < 2) return null;
-  const today = typeof todayStr === 'string' && todayStr ? todayStr : dates[dates.length - 1];
-  const cutoff = new Date(Date.parse(today + 'T00:00:00Z') - (windowDays || 30) * 86400000)
+  // Битый todayStr — честный null, не RangeError и не сдвиг окна.
+  const today =
+    todayStr == null ? dates[dates.length - 1] : validDateStr(todayStr) ? todayStr : null;
+  if (!today) return null;
+  const win = strictInt(windowDays);
+  const cutoff = new Date(
+    Date.parse(today + 'T00:00:00Z') - (win != null && win > 0 ? win : 30) * 86400000,
+  )
     .toISOString()
     .slice(0, 10);
   let first = null;
   let last = null;
   for (const d of dates) {
     if (d > today) continue;
-    const row = tankSnapshots[d] && tankSnapshots[d][String(tankId)];
-    if (!row) continue;
-    if (!first && d >= cutoff) first = { date: d, b: num(row.b), w: clampWins(row.w, row.b) };
-    last = { date: d, b: num(row.b), w: clampWins(row.w, row.b) };
+    const row = tankSnapshots[d] && tankSnapshots[d][String(id)];
+    if (!row || typeof row !== 'object') continue;
+    const b = strictCount(row.b);
+    const w = validWins(row.w, row.b);
+    if (b == null || w == null) continue;
+    if (!first && d >= cutoff) first = { date: d, b: b, w: w };
+    last = { date: d, b: b, w: w };
   }
   if (!first || !last || first.date === last.date) return null;
   const battles = last.b - first.b;
-  if (!(battles > 0)) return null;
-  const wins = Math.min(Math.max(0, last.w - first.w), battles);
+  const wins = last.w - first.w;
+  if (!(battles > 0) || wins < 0 || wins > battles) return null;
   return {
     battles: battles,
     wins: wins,
@@ -71,22 +83,27 @@ function recentTankForm(tankSnapshots, tankId, todayStr, windowDays) {
 
 function forecastTopTanks(rows, opts) {
   opts = opts || {};
-  const horizon = Math.min(100, Math.max(1, Math.floor(Number(opts.horizon)) || 10));
-  const limit = Math.min(20, Math.max(1, Math.floor(Number(opts.limit)) || 6));
-  const careerWr =
-    opts.careerWinrate != null && Number.isFinite(Number(opts.careerWinrate))
-      ? Math.min(100, Math.max(0, Number(opts.careerWinrate))) / 100
-      : null;
+  const horizonIn = strictInt(opts.horizon);
+  const horizon = horizonIn != null ? Math.min(100, Math.max(1, horizonIn)) : 10;
+  const limitIn = strictInt(opts.limit);
+  const limit = limitIn != null ? Math.min(20, Math.max(1, limitIn)) : 6;
+  const careerPct = strictPct(opts.careerWinrate);
+  const careerWr = careerPct != null ? careerPct / 100 : null;
   const out = [];
-  (rows || []).forEach(function (t) {
-    if (!t || t.tankId == null) return;
-    const battles = num(t.battles);
-    if (battles < FORECAST_MIN_BATTLES) return;
-    const wins = clampWins(t.wins, battles);
+  const seenTanks = new Set();
+  (Array.isArray(rows) ? rows : []).forEach((t) => {
+    if (!t || typeof t !== 'object') return;
+    const tankId = normalizeId(t.tankId);
+    if (tankId == null || seenTanks.has(tankId)) return;
+    const battles = strictCount(t.battles);
+    if (battles == null || battles < FORECAST_MIN_BATTLES) return;
+    const wins = validWins(t.wins, battles);
+    if (wins == null) return;
+    seenTanks.add(tankId);
     const rawWr = wins / battles;
     const prior = careerWr != null ? careerWr : rawWr;
     const shrunk = (wins + prior * FORECAST_PRIOR_BATTLES) / (battles + FORECAST_PRIOR_BATTLES);
-    const recent = recentTankForm(opts.tankSnapshots, t.tankId, opts.todayStr, 30);
+    const recent = recentTankForm(opts.tankSnapshots, tankId, opts.todayStr, 30);
     let forecast = shrunk;
     let basis = 'career-tank';
     if (recent && recent.battles >= 20) {
@@ -96,17 +113,17 @@ function forecastTopTanks(rows, opts) {
       basis = 'recent+career-tank';
     }
     const ci = wilson(wins, battles);
+    const avgIn = strictNum(t.avgDamage);
+    const totalIn = strictCount(t.damageTotal != null ? t.damageTotal : t.damage);
     const avgDamage =
-      t.avgDamage != null && num(t.avgDamage) > 0
-        ? Math.round(num(t.avgDamage))
-        : t.damageTotal != null && battles > 0
-          ? Math.round(num(t.damageTotal) / battles)
-          : t.damage != null && battles > 0
-            ? Math.round(num(t.damage) / battles)
-            : null;
+      avgIn != null && avgIn >= 0
+        ? Math.round(avgIn)
+        : totalIn != null
+          ? Math.round(totalIn / battles)
+          : null;
     out.push({
-      tankId: t.tankId,
-      name: t.name || 'Танк ' + t.tankId,
+      tankId: tankId,
+      name: typeof t.name === 'string' && t.name ? t.name : 'Танк ' + tankId,
       battles: battles,
       winrate: +(100 * rawWr).toFixed(1),
       forecastWinrate: +(100 * forecast).toFixed(1),
@@ -122,9 +139,7 @@ function forecastTopTanks(rows, opts) {
       confidence: battles >= 300 ? 'высокая' : battles >= 100 ? 'средняя' : 'низкая',
     });
   });
-  out.sort(function (a, b) {
-    return b.forecastWinrate - a.forecastWinrate || b.battles - a.battles;
-  });
+  out.sort((a, b) => b.forecastWinrate - a.forecastWinrate || b.battles - a.battles);
   return {
     horizon: horizon,
     rows: out.slice(0, limit),
@@ -150,9 +165,9 @@ const LEAGUES = [
 ];
 
 function leagueOf(mm, calibrationBattlesLeft) {
-  const v = Number(mm);
-  if (mm == null || !Number.isFinite(v) || v <= 0) return null; // ПТОЧ: 0/минус — не Бронза
-  if (calibrationBattlesLeft != null && Number(calibrationBattlesLeft) !== 0) return null; // калибровка
+  const v = strictNum(mm);
+  if (v == null || v <= 0) return null; // ПТОЧ: 0/минус/строка — не Бронза
+  if (calibrationBattlesLeft != null && strictInt(calibrationBattlesLeft) !== 0) return null; // калибровка
   let cur = LEAGUES[0];
   for (const l of LEAGUES) if (v >= l.min) cur = l;
   const idx = LEAGUES.indexOf(cur);
@@ -171,30 +186,44 @@ function leagueOf(mm, calibrationBattlesLeft) {
 //   ratedBattlesStart, ratedBattlesEnd, ratedWinsStart, ratedWinsEnd}]
 // Возвращает {archive, changed} — вход не мутируется.
 function updateSeasonArchive(archive, career, accountId, nowIso) {
-  const list = Array.isArray(archive) ? archive.map((e) => Object.assign({}, e)) : [];
-  if (!career || accountId == null) return { archive: list, changed: false };
-  const mm =
-    career.ratedMmRating != null && Number.isFinite(Number(career.ratedMmRating))
-      ? Number(career.ratedMmRating)
-      : null;
-  const open = list.find((e) => e && e.accountId === accountId && !e.endedAt) || null;
+  const list = (Array.isArray(archive) ? archive : [])
+    .filter((e) => e && typeof e === 'object')
+    .map((e) => Object.assign({}, e));
+  const id = normalizeId(accountId);
+  if (!career || typeof career !== 'object' || id == null) return { archive: list, changed: false };
+  const mmRaw = career.ratedMmRating;
+  const mm = strictNum(mmRaw);
+  // mm отсутствует = межсезонье (сезон закрывается). mm есть, но
+  // невозможен (<=0/строка/NaN) — данные битые: сезон НЕ открываем и
+  // существующий НЕ закрываем по мусору.
+  if (mmRaw != null && (mm == null || mm <= 0)) return { archive: list, changed: false };
+  const opens = list.filter((e) => normalizeId(e.accountId) === id && !e.endedAt);
+  const open = opens[0] || null;
   let changed = false;
+  // Дубли открытых сезонов одного аккаунта (123 vs "123") схлопываем.
+  for (const dup of opens.slice(1)) {
+    dup.endedAt = nowIso;
+    changed = true;
+  }
+  const rb = strictCount(career.ratedBattles);
+  const rw = rb != null ? validWins(career.ratedWins, rb) : null;
   if (mm != null) {
     if (!open) {
       list.push({
-        accountId: accountId,
+        accountId: id,
         startedAt: nowIso,
         endedAt: null,
         peakMm: mm,
         lastMm: mm,
-        ratedBattlesStart: num(career.ratedBattles),
-        ratedBattlesEnd: num(career.ratedBattles),
-        ratedWinsStart: clampWins(career.ratedWins, career.ratedBattles),
-        ratedWinsEnd: clampWins(career.ratedWins, career.ratedBattles),
+        ratedBattlesStart: rb,
+        ratedBattlesEnd: rb,
+        ratedWinsStart: rw,
+        ratedWinsEnd: rw,
       });
       changed = true;
     } else {
-      if (mm > num(open.peakMm)) {
+      const peak = strictNum(open.peakMm);
+      if (peak == null || peak <= 0 || mm > peak) {
         open.peakMm = mm;
         changed = true;
       }
@@ -202,13 +231,11 @@ function updateSeasonArchive(archive, career, accountId, nowIso) {
         open.lastMm = mm;
         changed = true;
       }
-      const rb = num(career.ratedBattles);
-      if (rb > num(open.ratedBattlesEnd)) {
+      if (rb != null && (strictCount(open.ratedBattlesEnd) == null || rb > open.ratedBattlesEnd)) {
         open.ratedBattlesEnd = rb;
         changed = true;
       }
-      const rw = clampWins(career.ratedWins, career.ratedBattles);
-      if (rw > num(open.ratedWinsEnd)) {
+      if (rw != null && (strictCount(open.ratedWinsEnd) == null || rw > open.ratedWinsEnd)) {
         open.ratedWinsEnd = rw;
         changed = true;
       }
@@ -223,27 +250,38 @@ function updateSeasonArchive(archive, career, accountId, nowIso) {
 }
 
 function seasonView(career, archive, accountId) {
-  const mm =
-    career && career.ratedMmRating != null && Number.isFinite(Number(career.ratedMmRating))
-      ? Number(career.ratedMmRating)
-      : null;
+  const mmIn = career && typeof career === 'object' ? strictNum(career.ratedMmRating) : null;
+  const mm = mmIn != null && mmIn > 0 ? mmIn : null;
+  const id = normalizeId(accountId);
   const mine = (Array.isArray(archive) ? archive : [])
-    .filter((e) => e && (accountId == null || e.accountId === accountId))
+    .filter(
+      (e) => e && typeof e === 'object' && (accountId == null || normalizeId(e.accountId) === id),
+    )
     .slice()
     .reverse()
-    .map(function (e) {
-      const battles = Math.max(0, num(e.ratedBattlesEnd) - num(e.ratedBattlesStart));
-      const wins = Math.min(Math.max(0, num(e.ratedWinsEnd) - num(e.ratedWinsStart)), battles);
-      const peak = leagueOf(e.peakMm);
+    .map((e) => {
+      const bStart = strictCount(e.ratedBattlesStart);
+      const bEnd = strictCount(e.ratedBattlesEnd);
+      const wStart = strictCount(e.ratedWinsStart);
+      const wEnd = strictCount(e.ratedWinsEnd);
+      const battles = bStart != null && bEnd != null && bEnd >= bStart ? bEnd - bStart : null;
+      const wins = wStart != null && wEnd != null && wEnd >= wStart ? wEnd - wStart : null;
+      const peakIn = strictNum(e.peakMm);
+      const lastIn = strictNum(e.lastMm);
+      const peak = peakIn != null && peakIn > 0 ? peakIn : null;
+      const last = lastIn != null && lastIn > 0 ? lastIn : null;
       return {
         startedAt: e.startedAt || null,
         endedAt: e.endedAt || null,
         open: !e.endedAt,
-        peakMm: e.peakMm != null ? Math.round(Number(e.peakMm)) : null,
-        lastMm: e.lastMm != null ? Math.round(Number(e.lastMm)) : null,
-        peakLeague: peak ? peak.ru : null,
+        peakMm: peak != null ? Math.round(peak) : null,
+        lastMm: last != null ? Math.round(last) : null,
+        peakLeague: peak != null && leagueOf(peak) ? leagueOf(peak).ru : null,
         battles: battles,
-        winrate: battles ? +((100 * wins) / battles).toFixed(1) : null,
+        winrate:
+          battles != null && battles > 0 && wins != null && wins <= battles
+            ? +((100 * wins) / battles).toFixed(1)
+            : null,
       };
     });
   return {
@@ -252,8 +290,8 @@ function seasonView(career, archive, accountId) {
       mm,
       career && career.ratingView ? career.ratingView.calibrationBattlesLeft : null,
     ),
-    ratedBattles: career ? num(career.ratedBattles) : 0,
-    ratedWinrate: career && career.ratedWinrate != null ? career.ratedWinrate : null,
+    ratedBattles: career ? strictCount(career.ratedBattles) : null,
+    ratedWinrate: career ? strictPct(career.ratedWinrate) : null,
     archive: mine,
     note: 'Топ других игроков публичный API не публикует — здесь ваш рейтинг, лига и ваш архив сезонов с момента наблюдений приложения.',
   };
@@ -266,20 +304,17 @@ function seasonView(career, archive, accountId) {
 function trendSparkline(snapshots, opts) {
   opts = opts || {};
   const days = 7;
-  const today =
-    typeof opts.todayStr === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(opts.todayStr)
-      ? opts.todayStr
-      : null;
+  const today = validDateStr(opts.todayStr) ? opts.todayStr : null;
   if (!today) return { points: [], polyline: '', days: days };
   const shift = typeof opts.shiftDay === 'function' ? opts.shiftDay : null;
-  const dayKey = function (offset) {
+  const dayKey = (offset) => {
     if (shift) return shift(today, offset);
     return new Date(Date.parse(today + 'T00:00:00Z') + offset * 86400000)
       .toISOString()
       .slice(0, 10);
   };
   const byDate = {};
-  Trend.snapshotDeltas(snapshots).forEach(function (d) {
+  Trend.snapshotDeltas(snapshots).forEach((d) => {
     if (d.gapDays > 1) return;
     byDate[d.date] = d;
   });
@@ -293,14 +328,19 @@ function trendSparkline(snapshots, opts) {
       date: date,
       battles: d ? d.battles : 0,
       winrate:
-        d && d.battles && d.winsKnown !== false ? +((100 * d.wins) / d.battles).toFixed(1) : null,
+        d &&
+        strictCount(d.battles) > 0 &&
+        validWins(d.wins, d.battles) != null &&
+        d.winsKnown !== false
+          ? +((100 * d.wins) / d.battles).toFixed(1)
+          : null,
     });
   }
   const present = points.filter((p) => p.winrate != null);
   let polyline = '';
   if (present.length >= 2) {
     polyline = points
-      .map(function (p, idx) {
+      .map((p, idx) => {
         if (p.winrate == null) return null;
         const x = Math.round((idx / (days - 1)) * 1000) / 10;
         const y = Math.round((100 - Math.min(100, Math.max(0, p.winrate))) * 10) / 10;
@@ -320,21 +360,38 @@ function parseBattleResultText(text) {
   const s = String(text || '');
   const lower = s.toLowerCase();
   let win = null;
-  const hasWin = /победа|victory/.test(lower);
-  const hasLoss = /поражение|defeat/.test(lower);
+  const hasWin = /(?<![\p{L}])(?:победа|victory)(?![\p{L}])/u.test(lower);
+  const hasLoss = /(?<![\p{L}])(?:поражение|defeat)(?![\p{L}])/u.test(lower);
   if (hasWin && !hasLoss) win = true;
   else if (hasLoss && !hasWin) win = false;
+  // ПОКР230: число — только сразу за своей подписью (пробелы/:/=),
+  // не через следующую подпись и не со следующей строки; минус не
+  // срезается; разделители тысяч (3 056 / 3.056) — целое 3056, а
+  // десятичный мусор (3.5) — воздержаться, не 3.
   function field(labels, max) {
     const found = new Set();
+    let poisoned = false;
     for (const label of labels) {
-      const re = new RegExp(label + '[^0-9]{0,24}([0-9][0-9 \\u00a0]{0,9})', 'gi');
+      const re = new RegExp(
+        '(?<![\\p{L}])' + label + '(?![\\p{L}])[ \\t]*[:=]?[ \\t]*(-?\\d[\\d \\u00a0.,]*)',
+        'giu',
+      );
       let m;
       while ((m = re.exec(lower)) !== null) {
-        const v = Number(String(m[1]).replace(/[^0-9]/g, ''));
-        if (Number.isFinite(v) && v >= 0 && v <= max) found.add(v);
+        const token = m[1].trim().replace(/[.,]+$/, '');
+        if (token.startsWith('-')) {
+          poisoned = true;
+          continue;
+        }
+        let v = null;
+        if (/^\d+$/.test(token)) v = Number(token);
+        else if (/^\d{1,3}(?:[ \u00a0.,]\d{3})+$/.test(token))
+          v = Number(token.replace(/[^0-9]/g, ''));
+        if (v == null || v > max) poisoned = true;
+        else found.add(v);
       }
     }
-    return found.size === 1 ? Array.from(found)[0] : null;
+    return !poisoned && found.size === 1 ? Array.from(found)[0] : null;
   }
   const damage = field(['урон', 'damage'], 30000);
   const frags = field(['фраги', 'фраг', 'frags', 'kills', 'уничтожено'], 7);
@@ -363,6 +420,13 @@ const I18N = {
     'tab.main': 'Статистика',
     'tab.session': 'Сессия',
     'tab.vehicles': 'Техника',
+    'tab.progress': 'Прогресс',
+    'settings.tabAppearance': 'Оформление',
+    'settings.tabWidget': 'Виджет: клавиши',
+    'settings.tabKeys': 'Ключи',
+    'settings.tabOther': 'Остальное',
+    'settings.tabLicense': 'Лицензия',
+    'settings.tabDiagnostics': 'Диагностика',
     'card.forecast': 'Прогноз топ-танков',
     'card.season': 'Сезонный рейтинг',
     'card.quests': 'Квесты Blitz Stats',
@@ -375,6 +439,13 @@ const I18N = {
     'tab.main': 'Stats',
     'tab.session': 'Session',
     'tab.vehicles': 'Vehicles',
+    'tab.progress': 'Progress',
+    'settings.tabAppearance': 'Appearance',
+    'settings.tabWidget': 'Widget: hotkeys',
+    'settings.tabKeys': 'Keys',
+    'settings.tabOther': 'Other',
+    'settings.tabLicense': 'License',
+    'settings.tabDiagnostics': 'Diagnostics',
     'card.forecast': 'Top tank forecast',
     'card.season': 'Season rating',
     'card.quests': 'Blitz Stats quests',
@@ -387,6 +458,13 @@ const I18N = {
     'tab.main': 'Статистика',
     'tab.session': 'Сесія',
     'tab.vehicles': 'Техніка',
+    'tab.progress': 'Прогрес',
+    'settings.tabAppearance': 'Оформлення',
+    'settings.tabWidget': 'Віджет: клавіші',
+    'settings.tabKeys': 'Ключі',
+    'settings.tabOther': 'Інше',
+    'settings.tabLicense': 'Ліцензія',
+    'settings.tabDiagnostics': 'Діагностика',
     'card.forecast': 'Прогноз топ-танків',
     'card.season': 'Сезонний рейтинг',
     'card.quests': 'Квести Blitz Stats',
@@ -403,8 +481,15 @@ function normalizeLang(lang) {
 }
 function translate(lang, key) {
   const l = normalizeLang(lang);
-  return (I18N[l] && I18N[l][key]) || I18N.ru[key] || key;
+  const k = String(key);
+  if (Object.hasOwn(I18N[l], k)) return I18N[l][k];
+  if (Object.hasOwn(I18N.ru, k)) return I18N.ru[k];
+  return k;
 }
+// Словарь — не мутабельный экспорт: вызывающий не перепишет переводы.
+for (const lang of Object.keys(I18N)) Object.freeze(I18N[lang]);
+Object.freeze(I18N);
+Object.freeze(LANGS);
 function i18nView(lang) {
   const l = normalizeLang(lang);
   return { lang: l, dict: Object.assign({}, I18N.ru, I18N[l]) };

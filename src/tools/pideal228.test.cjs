@@ -26,8 +26,8 @@ function fakeCanvas(w, h) {
 const maxY = (m) => Math.max(...m.faces.flatMap((f) => f.pts.map((p) => p[1])));
 
 // --- 18: 3D-модель по классам, ствол соединён, катки есть ---
-test('ПИДЕАЛ-18: все классы Blitz + САУ дают модель с катками и гранями', () => {
-  for (const t of ['heavyTank', 'mediumTank', 'lightTank', 'AT-SPG', 'SPG']) {
+test('ПИДЕАЛ-18: все классы Blitz дают модель с катками и гранями (SPG в Blitz нет)', () => {
+  for (const t of ['heavyTank', 'mediumTank', 'lightTank', 'AT-SPG']) { // SPG в Blitz нет
     const m = M.buildModel(t, 8, { damage: 400 });
     assert.ok(m && m.faces.length > 150, t + ': граней ' + (m && m.faces.length));
     assert.ok(m.meta.wheels >= 10, t + ': катков ' + m.meta.wheels);
@@ -47,6 +47,7 @@ test('ПИДЕАЛ-18: ствол начинается внутри маски, 
 test('ПИДЕАЛ-18: неизвестный класс — null (честный фолбэк на иконку)', () => {
   assert.equal(M.buildModel('', 8), null);
   assert.equal(M.buildModel('bogus', 8), null);
+  assert.equal(M.buildModel('SPG', 8), null); // САУ в Blitz нет — честный null
   assert.equal(M.buildModel(null, null), null);
   assert.ok(toast.includes('tankicon'), 'попап показывает иконку при отсутствии модели');
 });

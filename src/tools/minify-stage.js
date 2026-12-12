@@ -64,7 +64,7 @@ function obfuscateCode(src, file) {
   let obfuscator;
   try {
     obfuscator = require('javascript-obfuscator');
-  } catch (e) {
+  } catch {
     // Молча пропустить обфускацию чувствительных модулей нельзя:
     // релиз ушёл бы читаемым, а отчёт врал бы про защиту.
     throw new Error(
@@ -84,14 +84,25 @@ async function processJsFile(file, sensitive) {
 
 async function minifyInlineScript(file) {
   const html = fs.readFileSync(file, 'utf8');
-  const m = html.match(/(<script>)([\s\S]*?)(<\/script>)/);
-  if (!m) return null;
-  const code = await minifyCode(m[2], file);
-  fs.writeFileSync(
-    file,
-    html.slice(0, m.index) + m[1] + code + m[3] + html.slice(m.index + m[0].length),
-  );
-  return { before: m[2].length, after: code.length, obfuscated: false };
+  // ВСЕ inline-скрипты, включая <script type=...>: внешние (src=) не трогаем.
+  const re = /(<script\b[^>]*>)([\s\S]*?)(<\/script>)/g;
+  let out = '';
+  let last = 0;
+  let before = 0;
+  let after = 0;
+  let found = false;
+  for (const m of html.matchAll(re)) {
+    if (/\bsrc\s*=/.test(m[1]) || !m[2].trim()) continue;
+    const code = await minifyCode(m[2], file);
+    out += html.slice(last, m.index) + m[1] + code + m[3];
+    last = m.index + m[0].length;
+    before += m[2].length;
+    after += code.length;
+    found = true;
+  }
+  if (!found) return null;
+  fs.writeFileSync(file, out + html.slice(last));
+  return { before: before, after: after, obfuscated: false };
 }
 
 function stageJsFiles(stage) {
@@ -101,9 +112,14 @@ function stageJsFiles(stage) {
   }
   const rendererDir = path.join(stage, 'renderer');
   if (fs.existsSync(rendererDir)) {
-    for (const name of fs.readdirSync(rendererDir)) {
-      if (name.endsWith('.js')) files.push('renderer/' + name);
-    }
+    const walk = (dir, rel) => {
+      for (const name of fs.readdirSync(dir)) {
+        const p = path.join(dir, name);
+        if (fs.statSync(p).isDirectory()) walk(p, rel + '/' + name);
+        else if (name.endsWith('.js')) files.push(rel + '/' + name);
+      }
+    };
+    walk(rendererDir, 'renderer');
   }
   return files.sort();
 }
@@ -113,12 +129,19 @@ async function runStage(stage) {
   for (const f of stageJsFiles(stage)) {
     report[f] = await processJsFile(path.join(stage, f), SENSITIVE.includes(f));
   }
-  for (const f of ['renderer/index.html', 'renderer/toast.html', 'renderer/splash.html']) {
-    const p = path.join(stage, f);
-    if (fs.existsSync(p)) {
-      const r = await minifyInlineScript(p);
-      if (r) report[f] = r;
+  const htmlFiles = [];
+  const walkHtml = (dir, rel) => {
+    if (!fs.existsSync(dir)) return;
+    for (const name of fs.readdirSync(dir)) {
+      const p = path.join(dir, name);
+      if (fs.statSync(p).isDirectory()) walkHtml(p, rel + '/' + name);
+      else if (name.endsWith('.html')) htmlFiles.push(rel + '/' + name);
     }
+  };
+  walkHtml(path.join(stage, 'renderer'), 'renderer');
+  for (const f of htmlFiles.sort()) {
+    const r = await minifyInlineScript(path.join(stage, f));
+    if (r) report[f] = r;
   }
   return report;
 }

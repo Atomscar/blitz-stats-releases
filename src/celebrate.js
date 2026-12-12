@@ -36,6 +36,23 @@
     return !!(celebrated && celebrated[eventKey(kind, key)]);
   }
 
+  // Вехи (цель/Мастер/медаль) не вытесняются: цели перепроверяются
+  // после каждого боя, и вытесненный ключ давал повторный залп за ту
+  // же цель после 300 побед (ПДЕДУП230). Вытесняются только частые
+  // win/record/streak, старые первыми.
+  var MILESTONE_KINDS = { goal: true, master: true, achievement: true };
+  function trimCelebrated(celebrated) {
+    var keys = Object.keys(celebrated);
+    var excess = keys.length - MAX_CELEBRATED_KEYS;
+    if (excess <= 0) return;
+    for (var i = 0; i < keys.length && excess > 0; i++) {
+      var kind = keys[i].split(':')[0];
+      if (MILESTONE_KINDS[kind]) continue;
+      delete celebrated[keys[i]];
+      excess--;
+    }
+  }
+
   // Помечает событие отпразднованным. Возвращает true, если событие новое
   // (его надо отпраздновать), false — если уже было. Обрезка — не больше
   // MAX_CELEBRATED_KEYS ключей, старые не копятся.
@@ -44,12 +61,7 @@
     var k = eventKey(kind, key);
     if (celebrated[k]) return false;
     celebrated[k] = nowIso || new Date().toISOString();
-    var keys = Object.keys(celebrated);
-    if (keys.length > MAX_CELEBRATED_KEYS) {
-      keys.slice(0, keys.length - MAX_CELEBRATED_KEYS).forEach(function (x) {
-        delete celebrated[x];
-      });
-    }
+    trimCelebrated(celebrated);
     return true;
   }
 
@@ -60,6 +72,9 @@
     if (!celebrated || typeof celebrated !== 'object') return;
     var k = eventKey(kind, key);
     if (!celebrated[k]) celebrated[k] = nowIso || new Date().toISOString();
+    // ПДЕДУП230: та же обрезка, что в claim, — silent-пометки
+    // (reduced-motion, цели при создании) росли без предела.
+    trimCelebrated(celebrated);
   }
 
   function reducedMotionOn(matchMediaFn) {
@@ -105,29 +120,59 @@
   }
 
   // Чистая проверка целей: какие цели закрыты прямо сейчас.
-  // effective current — как в рендере: g.current, иначе средний урон карьеры.
-  function goalCompletionEvents(goals, careerAvgDamage) {
+  // ПДЕДУП230: значение — по метрике цели, как goalCurrentValue в
+  // main. Раньше любая цель сравнивалась со средним уроном карьеры:
+  // цель winrate=65 при avgDamage=1841 «закрывалась» сразу. Второй
+  // аргумент — число (средний урон, только для метрики avgDamage)
+  // или объект карьеры {winrate, survival, hitRate, totalBattles,
+  // avgDamage}. Явный g.current — приоритет. Неизвестная метрика без
+  // current — не событие: сравнивать не с чем, честно молчим.
+  function strictGoalNum(v) {
+    if (typeof v === 'number') return Number.isFinite(v) ? v : null;
+    if (typeof v === 'string' && /^-?\d+(\.\d+)?$/.test(v.trim())) return Number(v);
+    return null;
+  }
+  function goalCompletionEvents(goals, career) {
     var out = [];
-    (goals || []).forEach(function (g) {
-      if (!g || !g.id || !(g.target > 0)) return;
-      var cur = g.current != null ? Number(g.current) : Number(careerAvgDamage);
-      if (Number.isFinite(cur) && cur >= Number(g.target))
-        out.push({ id: g.id, title: g.title || 'Цель' });
+    (Array.isArray(goals) ? goals : []).forEach(function (g) {
+      if (!g || !g.id) return;
+      var target = strictGoalNum(g.target);
+      if (target == null || target <= 0) return;
+      var cur = g.current != null ? strictGoalNum(g.current) : null;
+      if (cur == null && g.current == null) {
+        var metric = g.metric || 'avgDamage';
+        if (typeof career === 'number') {
+          cur = metric === 'avgDamage' ? strictGoalNum(career) : null;
+        } else if (career && typeof career === 'object') {
+          if (metric === 'winrate') cur = strictGoalNum(career.winrate);
+          else if (metric === 'survival') cur = strictGoalNum(career.survival);
+          else if (metric === 'accuracy')
+            cur = strictGoalNum(career.hitRate != null ? career.hitRate : career.accuracy);
+          else if (metric === 'battles')
+            cur = strictGoalNum(career.totalBattles != null ? career.totalBattles : career.battles);
+          else if (metric === 'avgDamage') cur = strictGoalNum(career.avgDamage);
+        }
+      }
+      if (cur != null && cur >= target) out.push({ id: g.id, title: g.title || 'Цель' });
     });
     return out;
   }
 
-  // Чистая проверка Мастеров: танк стал Мастером (4) только если раньше
-  // у него был знак ниже (1–3). Танк, впервые увиденный сразу Мастером,
-  // НЕ считается новым: неизвестно, когда знак получен — честно молчим.
+  // Чистая проверка Мастеров: танк стал Мастером (4), если раньше у
+  // него был известный знак ниже (0–3). ПДЕДУП230: известный prev m=0
+  // («знака не было» из API) — валидное прошлое, первый Мастер после
+  // пустого знака празднуется. Танк, впервые увиденный сразу Мастером
+  // (prev нет), НЕ считается новым: неизвестно, когда знак получен.
   function newMasterEvents(prevMasteryByTank, rows) {
     var out = [];
-    (rows || []).forEach(function (r) {
-      if (!r || Number(r.mastery) !== 4) return;
-      var id = Number(r.tankId != null ? r.tankId : r.tank_id);
-      if (!Number.isFinite(id)) return;
+    (Array.isArray(rows) ? rows : []).forEach(function (r) {
+      if (!r || r.mastery !== 4) return;
+      var id = strictGoalNum(r.tankId != null ? r.tankId : r.tank_id);
+      if (id == null || !Number.isInteger(id) || id <= 0) return;
       var prev = prevMasteryByTank && prevMasteryByTank[id];
-      if (prev && Number(prev.m) > 0 && Number(prev.m) < 4) {
+      if (prev == null) return;
+      var prevM = strictGoalNum(typeof prev === 'object' ? prev.m : prev);
+      if (prevM != null && Number.isInteger(prevM) && prevM >= 0 && prevM < 4) {
         out.push({ tankId: id, name: r.name || 'Танк ' + id });
       }
     });
@@ -137,13 +182,16 @@
   // Чистая проверка медалей: id, которых не было в прошлом снимке.
   // Первый снимок (prev пуст) — не событие: все медали pre-existing.
   function newAchievementEvents(prevItems, nextItems) {
-    if (!prevItems || !prevItems.length) return [];
+    // ПДЕДУП230: строка/мусор на входе — не throw forEach, а «нет
+    // прошлого снимка». Пустой prev по-прежнему не событие: первый
+    // снимок неотличим от «медалей не было», честно молчим.
+    if (!Array.isArray(prevItems) || !prevItems.length) return [];
     var prev = {};
     prevItems.forEach(function (x) {
       if (x && x.id != null) prev[String(x.id)] = true;
     });
     var out = [];
-    (nextItems || []).forEach(function (x) {
+    (Array.isArray(nextItems) ? nextItems : []).forEach(function (x) {
       if (x && x.id != null && !prev[String(x.id)])
         out.push({ id: x.id, name: x.name || String(x.id) });
     });
@@ -158,9 +206,17 @@
   function currentWinStreak(history) {
     var n = 0;
     if (!Array.isArray(history)) return 0;
+    // ПДЕДУП230: дубли одного боя (тот же at/id) — один бой, а не
+    // серия из трёх копий.
+    var seen = {};
     for (var i = history.length - 1; i >= 0; i--) {
       var e = history[i];
-      if (!e || Number(e.battles) !== 1 || Number(e.wins) !== 1) break;
+      if (!e || e.battles !== 1 || e.wins !== 1) break;
+      var identity = e.id != null ? 'id:' + e.id : e.at != null ? 'at:' + e.at : null;
+      if (identity) {
+        if (seen[identity]) continue;
+        seen[identity] = true;
+      }
       n++;
     }
     return n;
@@ -180,6 +236,7 @@
     deps = deps || {};
     var celebrated = deps.celebrated;
     if (CELEBRATION_KINDS.indexOf(kind) < 0) return { ok: false, reason: 'bad-kind' };
+    if (!celebrated || typeof celebrated !== 'object') return { ok: false, reason: 'no-store' };
     // 2.2.5: настройка «Конфетти» (по умолчанию вкл). Выключенное конфетти
     // не мешает статистике: событие не claim'ится, тост/уведомление — как обычно.
     if (deps.enabled === false) return { ok: false, reason: 'disabled' };
@@ -196,13 +253,7 @@
     var hasLocal = typeof deps.confettiFn === 'function';
     var hasEmit = typeof deps.emit === 'function';
     if (!hasLocal && !hasEmit) return { ok: false, reason: 'no-lib' };
-    if (!claimCelebration(celebrated, kind, key, deps.nowIso))
-      return { ok: false, reason: 'duplicate' };
-    if (typeof deps.save === 'function') {
-      try {
-        deps.save();
-      } catch (e) {}
-    }
+    if (isCelebrated(celebrated, kind, key)) return { ok: false, reason: 'duplicate' };
     var bursts = burstsFor(kind);
     var detail = {
       kind: kind,
@@ -211,30 +262,43 @@
       bursts: bursts,
       colors: BLITZ_CONFETTI_COLORS.slice(),
     };
-    if (hasLocal) {
-      try {
+    // ПДЕДУП230: один канал доставки (confettiFn+emit вместе давали два
+    // залпа) и claim только ПОСЛЕ успешной доставки: упавший emit/
+    // confetti раньше claim'ил событие и рапортил fired без залпа.
+    try {
+      if (hasLocal) {
         bursts.forEach(function (b, i) {
-          setTimeout(function () {
-            try {
-              var opts = {
-                colors: BLITZ_CONFETTI_COLORS.slice(),
-                disableForReducedMotion: true,
-                zIndex: 99999,
-              };
-              Object.keys(b).forEach(function (k) {
-                opts[k] = b[k];
-              });
-              deps.confettiFn(opts);
-            } catch (e) {}
-          }, i * 180);
+          var fire = function () {
+            var opts = {
+              colors: BLITZ_CONFETTI_COLORS.slice(),
+              disableForReducedMotion: true,
+              zIndex: 99999,
+            };
+            Object.keys(b).forEach(function (k) {
+              opts[k] = b[k];
+            });
+            deps.confettiFn(opts);
+          };
+          // Первый залп синхронно: его падение — честная ошибка без
+          // claim; остальные разнесены по времени, как раньше.
+          if (i === 0) fire();
+          else
+            setTimeout(function () {
+              try {
+                fire();
+              } catch (e) {}
+            }, i * 180);
         });
-      } catch (e) {
-        return { ok: false, reason: 'error' };
-      }
-    }
-    if (hasEmit) {
-      try {
+      } else {
         deps.emit(detail);
+      }
+    } catch (e) {
+      return { ok: false, reason: 'error' };
+    }
+    claimCelebration(celebrated, kind, key, deps.nowIso);
+    if (typeof deps.save === 'function') {
+      try {
+        deps.save();
       } catch (e) {}
     }
     if (Array.isArray(deps.calls))

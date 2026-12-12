@@ -405,8 +405,13 @@
       .map((r) => ({
         tank: r.tank,
         battles: r.battles,
-        creditsPerBattle: r.creditsN ? Math.round(r.credits / r.creditsN) : null,
-        xpPerBattle: r.xpN ? Math.round(r.xp / r.xpN) : null,
+        // ПРЕНД-H230: «за бой» честен только при полном покрытии; битая/
+        // неполная запись — null («—»), не среднее по валидным при battles=N.
+        creditsPerBattle:
+          r.creditsN && r.creditsN === r.battles ? Math.round(r.credits / r.creditsN) : null,
+        xpPerBattle: r.xpN && r.xpN === r.battles ? Math.round(r.xp / r.xpN) : null,
+        creditsBattles: r.creditsN,
+        xpBattles: r.xpN,
         creditsPerMinute: null,
         _creditsWithMinutes: 0,
         _minutes: r.minutes,
@@ -431,8 +436,10 @@
     return {
       available: list.length > 0,
       battles: list.length,
-      avgCredits: creditsN ? Math.round(creditsSum / creditsN) : null,
-      avgXp: xpN ? Math.round(xpSum / xpN) : null,
+      avgCredits: creditsN && creditsN === list.length ? Math.round(creditsSum / creditsN) : null,
+      avgXp: xpN && xpN === list.length ? Math.round(xpSum / xpN) : null,
+      creditsBattles: creditsN,
+      xpBattles: xpN,
       rows: rows,
       note: 'Только распознанные/введённые бои; официальная статистика не меняется. Кредитов/минуту — лишь где известна длительность.',
     };

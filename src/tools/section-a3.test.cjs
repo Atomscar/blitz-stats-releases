@@ -198,7 +198,7 @@ test('п.44 аналитика: по умолчанию молчание, без
   const on = A3.createAnalyticsClient({
     enabled: true,
     projectKey: 'phc_test',
-    distinctId: 'anon-uuid',
+    distinctId: '123e4567-e89b-12d3-a456-426614174000', // только UUID, иначе anonymous
     appVersion: '2.2.8',
     send: send,
   });
@@ -209,7 +209,7 @@ test('п.44 аналитика: по умолчанию молчание, без
   assert.equal(sent[0].url, 'https://eu.i.posthog.com/batch/');
   assert.equal(sent[0].body.api_key, 'phc_test');
   const ev = sent[0].body.batch[0];
-  assert.equal(ev.distinct_id, 'anon-uuid');
+  assert.equal(ev.distinct_id, '123e4567-e89b-12d3-a456-426614174000');
   assert.equal(ev.properties.tab, 'main');
   assert.equal(ev.properties.nickname, undefined);
   assert.equal(ev.properties.apiKey, undefined);

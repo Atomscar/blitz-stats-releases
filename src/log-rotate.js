@@ -124,7 +124,8 @@ function trimLogFile(filePath, maxBytes, keepBytes) {
 // сохраняется до границы UTF-8, дальше честный маркер с числом
 // отрезанных байт. Возвращает { buf, truncatedBytes }.
 function capLogLine(line, capBytes) {
-  const buf = Buffer.from(String(line), 'utf8');
+  // ПСЕТЬ230: null/undefined — пустая строка, а не текст "null" в логе.
+  const buf = Buffer.from(line == null ? '' : String(line), 'utf8');
   if (buf.length <= capBytes) return { buf, truncatedBytes: 0 };
   // Резерв под маркер считаем по максимальной длине числа отрезанных
   // байт, чтобы итог не превысил cap, а число в маркере было точным.
@@ -210,7 +211,7 @@ function pruneCrashDumps(dir, opts) {
       : CRASH_DUMP_KEEP;
   const maxAgeDays =
     typeof o.maxAgeDays === 'number' && o.maxAgeDays > 0 ? o.maxAgeDays : CRASH_DUMP_MAX_AGE_DAYS;
-  const nowMs = typeof o.nowMs === 'number' ? o.nowMs : Date.now();
+  const nowMs = Number.isFinite(o.nowMs) ? o.nowMs : Date.now();
   const cutoff = nowMs - maxAgeDays * 864e5;
   const dumps = collectDumps(String(dir || ''), [], 0).sort((a, b) => b.mtimeMs - a.mtimeMs);
   const removed = [];

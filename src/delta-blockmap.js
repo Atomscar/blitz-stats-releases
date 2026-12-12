@@ -36,19 +36,30 @@ function coerceSize(value) {
 // модуля: concurrency/retries/chunk NaN раньше давали дробные Range,
 // вечный цикл splitRanges на отрицательном chunk и т.п.
 function intOption(value, fallback, min, max) {
-  const n = Number(value);
-  if (value == null || !Number.isFinite(n)) return fallback;
+  // ПДБЛОК230: '' и true раньше давали 1 (Number('')=0 -> clamp min,
+  // Number(true)=1). Опция — только число или числовая строка.
+  let n = null;
+  if (typeof value === 'number' && Number.isFinite(value)) n = value;
+  else if (typeof value === 'string' && /^-?\d+(\.\d+)?$/.test(value.trim())) n = Number(value);
+  if (n == null) return fallback;
   return Math.min(max, Math.max(min, Math.floor(n)));
 }
 
+// sha512 канала: реальный — 88 симв. base64 с '=='. Здесь граница
+// мягче строгой (кэш проверяет строго в delta-cache): отбрасываем
+// явный мусор ('x', пробелы), а не переключаемся молча на другой файл.
+function isPlausibleSha512(value) {
+  return typeof value === 'string' && /^[A-Za-z0-9+/]{4,}={0,2}$/.test(value);
+}
+
 function formatBytes(n) {
-  const raw = Number(n);
-  // Отрицательное/Infinity/NaN в UI прогресса — не размер, а мусор
-  // входа: честный ноль вместо «-5 Б» / «Infinity МБ».
-  const v = Number.isFinite(raw) && raw > 0 ? raw : 0;
-  if (v < 1024) return Math.round(v) + ' Б';
-  if (v < 1024 * 1024) return (v / 1024).toFixed(0) + ' КБ';
-  return (v / (1024 * 1024)).toFixed(1).replace('.', ',') + ' МБ';
+  // ПДБЛОК230: невозможное (отрицательное/Infinity/NaN/не-число) —
+  // «—», а не честный на вид «0 Б»: 0 байт и мусор входа — разные вещи.
+  if (typeof n !== 'number' || !Number.isFinite(n) || n < 0) return '—';
+  if (n < 1024) return Math.round(n) + ' Б';
+  // 1048575 раньше показывал «1024 КБ» — округлилось вверх, промоция в МБ.
+  if (n < 1024 * 1024 && Math.round(n / 1024) < 1024) return Math.round(n / 1024) + ' КБ';
+  return (n / (1024 * 1024)).toFixed(1).replace('.', ',') + ' МБ';
 }
 
 // ---------- Blockmap ----------
@@ -85,6 +96,18 @@ function parseBlockMap(input) {
       throw deltaError('blockmap-parse', 'blockmap не JSON: ' + e.message);
     }
   }
+  if (json && typeof json === 'object' && !Buffer.isBuffer(input) && typeof input !== 'string') {
+    // ПДБЛОК230: объект-вход обходил лимит размера буфера/строки.
+    let approx = 0;
+    try {
+      approx = Buffer.byteLength(JSON.stringify(json), 'utf8');
+    } catch {
+      throw deltaError('blockmap-parse', 'blockmap: объект не сериализуется');
+    }
+    if (approx > MAX_BLOCKMAP_BYTES) {
+      throw deltaError('blockmap-too-large', 'blockmap больше 16 МБ (объект)');
+    }
+  }
   if (!json || !Array.isArray(json.files) || json.files.length !== 1) {
     throw deltaError('blockmap-parse', 'blockmap: ожидался ровно один файл в files[]');
   }
@@ -101,13 +124,22 @@ function parseBlockMap(input) {
       'blockmap: блоков ' + file.checksums.length + ', лимит ' + MAX_BLOCKMAP_BLOCKS,
     );
   }
-  if (Number(file.offset || 0) !== 0) {
-    throw deltaError('blockmap-offset', 'blockmap: offset != 0 не поддерживается');
+  // ПДБЛОК230: version строго 2, offset строго число 0. Раньше version
+  // мог отсутствовать (computePlan сравнивал два undefined — равны), а
+  // offset '0'/null/false приводился к 0.
+  if (json.version !== 2) {
+    throw deltaError(
+      'blockmap-version',
+      'blockmap: version должен быть 2, получен ' + json.version,
+    );
+  }
+  if (file.offset !== 0) {
+    throw deltaError('blockmap-offset', 'blockmap: offset должен быть числом 0');
   }
   let total = 0;
   for (let i = 0; i < file.sizes.length; i++) {
     const size = file.sizes[i];
-    if (!Number.isInteger(size) || size <= 0) {
+    if (!Number.isSafeInteger(size) || size <= 0) {
       throw deltaError('blockmap-parse', 'blockmap: битый размер блока #' + i);
     }
     if (
@@ -123,11 +155,12 @@ function parseBlockMap(input) {
     }
   }
   return {
-    version: json.version,
-    name: file.name || 'file',
+    version: 2,
+    name: typeof file.name === 'string' && file.name ? file.name.slice(0, 256) : 'file',
     offset: 0,
-    checksums: file.checksums,
-    sizes: file.sizes,
+    // Копии, не алиасы входа: правка исходного объекта не меняет карту.
+    checksums: file.checksums.slice(),
+    sizes: file.sizes.slice(),
     totalSize: total,
     blockCount: file.sizes.length,
   };
@@ -141,7 +174,17 @@ function parseBlockMap(input) {
 function computePlan(oldMap, newMap, opts) {
   const o = opts || {};
   const mergeGap = intOption(o.mergeGapBytes, DEFAULT_MERGE_GAP_BYTES, 0, 64 * 1024 * 1024);
-  if (oldMap.version !== newMap.version) {
+  for (const map of [oldMap, newMap]) {
+    if (
+      !map ||
+      !Array.isArray(map.checksums) ||
+      !Array.isArray(map.sizes) ||
+      map.checksums.length !== map.sizes.length
+    ) {
+      throw deltaError('blockmap-parse', 'computePlan: карта без checksums/sizes одной длины');
+    }
+  }
+  if (oldMap.version !== 2 || newMap.version !== 2) {
     throw deltaError(
       'blockmap-version',
       'версии blockmap различаются (' + oldMap.version + ' и ' + newMap.version + ')',
@@ -170,6 +213,7 @@ function computePlan(oldMap, newMap, opts) {
       if (last && last.kind === 'copy' && last.oldEnd === found.offset) {
         last.newEnd += size;
         last.oldEnd += size;
+        last.blocks += 1;
       } else {
         rawOps.push({
           kind: 'copy',
@@ -177,6 +221,7 @@ function computePlan(oldMap, newMap, opts) {
           newEnd: newOffset + size,
           oldStart: found.offset,
           oldEnd: found.offset + size,
+          blocks: 1,
         });
       }
     } else {
@@ -184,8 +229,9 @@ function computePlan(oldMap, newMap, opts) {
       const last = rawOps[rawOps.length - 1];
       if (last && last.kind === 'download') {
         last.newEnd += size;
+        last.blocks += 1;
       } else {
-        rawOps.push({ kind: 'download', newStart: newOffset, newEnd: newOffset + size });
+        rawOps.push({ kind: 'download', newStart: newOffset, newEnd: newOffset + size, blocks: 1 });
       }
     }
     newOffset += size;
@@ -204,6 +250,9 @@ function computePlan(oldMap, newMap, opts) {
       prev.newEnd - prev.newStart <= mergeGap
     ) {
       prevPrev.newEnd = op.newEnd;
+      // ПДБЛОК230: copy-просвет, сконвертированный в download, — тоже
+      // изменённые блоки; раньше лог дельты их занижал.
+      changedBlocks += prev.blocks || 0;
       ops.pop();
     } else {
       ops.push(Object.assign({}, op));
@@ -219,7 +268,14 @@ function computePlan(oldMap, newMap, opts) {
     throw deltaError('plan-size', 'план не покрывает новый файл целиком');
   }
   return {
-    ops,
+    ops: ops.map((op) => {
+      const clean = { kind: op.kind, newStart: op.newStart, newEnd: op.newEnd };
+      if (op.kind === 'copy') {
+        clean.oldStart = op.oldStart;
+        clean.oldEnd = op.oldEnd;
+      }
+      return clean;
+    }),
     downloadBytes,
     copyBytes,
     newSize: newMap.totalSize,
@@ -235,14 +291,23 @@ function computePlan(oldMap, newMap, opts) {
 function splitRanges(ops, chunkBytes) {
   // Дробный chunk давал дробные диапазоны (невалидный Range),
   // отрицательный — бесконечный цикл. Нормализация на границе.
-  const rawChunk = Number(chunkBytes);
   const chunk =
-    Number.isFinite(rawChunk) && rawChunk > 0
-      ? Math.min(1024 * 1024 * 1024, Math.max(1, Math.floor(rawChunk)))
+    Number.isSafeInteger(chunkBytes) && chunkBytes > 0
+      ? Math.min(1024 * 1024 * 1024, chunkBytes)
       : DEFAULT_CHUNK_BYTES;
   const ranges = [];
-  for (const op of ops) {
-    if (op.kind !== 'download') continue;
+  for (const op of Array.isArray(ops) ? ops : []) {
+    if (!op || op.kind !== 'download') continue;
+    // ПДБЛОК230: дробные/отрицательные границы из невалидных ops не
+    // клампятся в «почти верный» Range, а пропускаются как невозможные.
+    if (
+      !Number.isSafeInteger(op.newStart) ||
+      !Number.isSafeInteger(op.newEnd) ||
+      op.newStart < 0 ||
+      op.newEnd <= op.newStart
+    ) {
+      continue;
+    }
     for (let start = op.newStart; start < op.newEnd; start += chunk) {
       ranges.push({ start, end: Math.min(op.newEnd, start + chunk) });
     }
@@ -261,6 +326,18 @@ function blockMapUrlFor(installerUrl) {
   } catch {
     throw deltaError('bad-url', 'некорректный URL установщика: ' + installerUrl);
   }
+  // ПДБЛОК230: только https (http — лишь loopback тестового фида,
+  // сеть всё равно отрежет http без allowHttp); file:// и прочие
+  // схемы — отказ, а не «file://...blockmap». Credentials срезаем:
+  // возвращаемый URL попадает в логи.
+  const loopback =
+    u.protocol === 'http:' &&
+    (u.hostname === '127.0.0.1' || u.hostname === 'localhost' || u.hostname === '[::1]');
+  if (u.protocol !== 'https:' && !loopback) {
+    throw deltaError('bad-url', 'нужен https URL установщика: ' + installerUrl);
+  }
+  u.username = '';
+  u.password = '';
   // Query/hash установщика (подписанный токен чужого файла) в URL
   // blockmap не тащим: с ним CDN отдаёт 403/404 и дельта мертва.
   u.search = '';
@@ -286,8 +363,14 @@ function unquoteYaml(value) {
 
 // Разбор latest.yml канала: только поля, нужные дельте и сверке с
 // подписанным каналом. Первый files[] — установщик.
+// ПДБЛОК230: BOM срезается; запись files[] собирается целиком
+// независимо от порядка полей (sha512/size до url раньше игнорировались
+// и парсер молча брал ВТОРОЙ файл); дубли top-level ключей — первый
+// побеждает, не последний; size через coerceSize (0/мусор -> null),
+// sha512 — только правдоподобный base64, иначе null.
 function parseLatestYml(text) {
-  const lines = String(text || '').split(/\r?\n/);
+  const raw = String(text || '').replace(/^\uFEFF/, '');
+  const lines = raw.split(/\r?\n/);
   const out = {
     version: null,
     url: null,
@@ -298,42 +381,69 @@ function parseLatestYml(text) {
     path: null,
   };
   let inFiles = false;
-  let firstFileDone = false;
-  for (const line of lines) {
-    let m = line.match(/^version:\s*(\S+)\s*$/);
-    if (m) out.version = unquoteYaml(m[1]);
-    m = line.match(/^stagingPercentage:\s*['"]?(\d+(?:\.\d+)?)['"]?\s*$/);
-    if (m) {
-      const pct = Number(m[1]);
-      out.stagingPercentage = pct >= 0 && pct <= 100 ? pct : null;
+  let entry = null; // текущая запись files[]
+  let firstEntry = null; // используется только первая запись
+  let entryCount = 0;
+  const applyField = (key, value) => {
+    if (!entry || entryCount > 1) return;
+    if (key === 'url' && entry.url == null) entry.url = unquoteYaml(value);
+    else if (key === 'sha512' && entry.sha512 == null) {
+      const v = unquoteYaml(value);
+      entry.sha512 = isPlausibleSha512(v) ? v : null;
+      entry.sha512Seen = true;
+    } else if (key === 'size' && entry.size == null) entry.size = coerceSize(unquoteYaml(value));
+    else if (key === 'blockMapSize' && entry.blockMapSize == null) {
+      entry.blockMapSize = coerceSize(unquoteYaml(value));
     }
-    m = line.match(/^path:\s*(\S+)\s*$/);
-    if (m) out.path = unquoteYaml(m[1]);
+  };
+  for (const line of lines) {
     if (/^files:\s*$/.test(line)) {
       inFiles = true;
       continue;
     }
-    if (inFiles && /^\S/.test(line)) inFiles = false;
-    if (!inFiles || firstFileDone) continue;
-    m = line.match(/^\s*-\s+url:\s*(\S+)\s*$/);
-    if (m) {
-      if (out.url) {
-        firstFileDone = true;
+    if (inFiles && /^\S/.test(line)) {
+      inFiles = false;
+      entry = null;
+    }
+    if (inFiles) {
+      let m = line.match(/^\s*-\s+([A-Za-z][A-Za-z0-9]*):\s*(\S+)\s*$/);
+      if (m) {
+        entryCount += 1;
+        entry = { url: null, sha512: null, size: null, blockMapSize: null };
+        if (entryCount === 1) firstEntry = entry;
+        applyField(m[1], m[2]);
         continue;
       }
-      out.url = unquoteYaml(m[1]);
+      m = line.match(/^\s+([A-Za-z][A-Za-z0-9]*):\s*(\S+)\s*$/);
+      if (m) applyField(m[1], m[2]);
       continue;
     }
-    m = line.match(/^\s+sha512:\s*(\S+)\s*$/);
-    if (m && out.url && !out.sha512) out.sha512 = unquoteYaml(m[1]);
-    m = line.match(/^\s+size:\s*['"]?(\d+)['"]?\s*$/);
-    if (m && out.url && out.size == null) out.size = Number(m[1]);
-    m = line.match(/^\s+blockMapSize:\s*['"]?(\d+)['"]?\s*$/);
-    if (m && out.url && out.blockMapSize == null) out.blockMapSize = Number(m[1]);
+    let m = line.match(/^version:\s*(\S+)\s*$/);
+    if (m && out.version == null) out.version = unquoteYaml(m[1]);
+    m = line.match(/^stagingPercentage:\s*['"]?(\d+(?:\.\d+)?)['"]?\s*$/);
+    if (m && out.stagingPercentage == null) {
+      const pct = Number(m[1]);
+      out.stagingPercentage = pct >= 0 && pct <= 100 ? pct : null;
+    }
+    m = line.match(/^path:\s*(\S+)\s*$/);
+    if (m && out.path == null) out.path = unquoteYaml(m[1]);
   }
+  if (firstEntry) {
+    out.url = firstEntry.url;
+    out.sha512 = firstEntry.sha512;
+    out.size = firstEntry.size;
+    out.blockMapSize = firstEntry.blockMapSize;
+  }
+  return finishLatestYml(out, raw);
+}
+
+function finishLatestYml(out, raw) {
   if (!out.sha512) {
-    const m = String(text || '').match(/^sha512:\s*(\S+)\s*$/m);
-    if (m) out.sha512 = unquoteYaml(m[1]);
+    const m = raw.match(/^sha512:\s*(\S+)\s*$/m);
+    if (m) {
+      const v = unquoteYaml(m[1]);
+      out.sha512 = isPlausibleSha512(v) ? v : null;
+    }
   }
   return out;
 }
@@ -356,4 +466,5 @@ module.exports = {
   splitRanges,
   blockMapUrlFor,
   parseLatestYml,
+  isPlausibleSha512,
 };

@@ -5,6 +5,8 @@
 // contextBridge + ipcRenderer — поэтому апгрейд 35 → 45 его не ломает.
 // Не добавлять сюда require('fs'/'path'/...), буферы или таймеры — всё
 // это живёт в main-процессе (main.js).
+// ППРЕЛ230: on*-подписки НЕ возвращают ipcRenderer (иначе renderer получил бы
+// invoke/send любого канала в обход белого списка) — возвращают функцию отписки.
 
 const { contextBridge, ipcRenderer } = require('electron');
 contextBridge.exposeInMainWorld('blitz', {
@@ -75,6 +77,7 @@ contextBridge.exposeInMainWorld('blitz', {
   downloadUpdate: () => ipcRenderer.invoke('download-update'),
   openUpdateDownload: () => ipcRenderer.invoke('open-update-download'),
   openUpdaterLog: () => ipcRenderer.invoke('open-updater-log'),
+  openErrorLog: () => ipcRenderer.invoke('open-error-log'), // ПИПЦ230: кнопка в Диагностике
   logRendererError: (data) => ipcRenderer.invoke('log-renderer-error', data),
   refreshTaskbarIcon: () => ipcRenderer.invoke('refresh-taskbar-icon'),
   requestAiAnalysis: (battleId, force) =>
@@ -95,23 +98,67 @@ contextBridge.exposeInMainWorld('blitz', {
   widgetClickDiag: (ev) => ipcRenderer.invoke('widget-click-diag', ev), // ПН: спасённый/потерянный клик кнопки виджета
   closeWidgetSettings: () => ipcRenderer.invoke('close-widget-settings'),
   openTankCard: (tankId) => ipcRenderer.invoke('open-tank-card', tankId),
-  onOpenTankCard: (cb) => ipcRenderer.on('open-tank-card', (_e, id) => cb(id)),
+  onOpenTankCard: (cb) => {
+    const h = (_e, id) => cb(id);
+    ipcRenderer.on('open-tank-card', h);
+    return () => ipcRenderer.removeListener('open-tank-card', h);
+  },
   setWidgetDisplay: (id) => ipcRenderer.invoke('set-widget-display', id),
   snapWidgetToGrid: (cell) => ipcRenderer.invoke('snap-widget-to-grid', cell),
   // 2.2.7 (пакет 1): heartbeat виджета — main шлёт ping, рендерер отвечает pong.
-  onWidgetPing: (cb) => ipcRenderer.on('widget-ping', (_e, seq) => cb(seq)),
+  onWidgetPing: (cb) => {
+    const h = (_e, seq) => cb(seq);
+    ipcRenderer.on('widget-ping', h);
+    return () => ipcRenderer.removeListener('widget-ping', h);
+  },
   widgetPong: (seq) => ipcRenderer.invoke('widget-pong', seq),
-  onWidgetSleep: (cb) => ipcRenderer.on('widget-sleep', () => cb()),
-  onWidgetWake: (cb) => ipcRenderer.on('widget-wake', () => cb()),
-  onState: (cb) => ipcRenderer.on('state', (_e, s) => cb(s)),
-  onAutoRefreshDeadline: (cb) => ipcRenderer.on('auto-refresh-deadline', (_e, d) => cb(d)), // пакет 6г: дедлайн следующего автоцикла из main
-  onUpdateProgress: (cb) => ipcRenderer.on('update-progress', (_e, p) => cb(p)),
-  onBattleToast: (cb) => ipcRenderer.on('battle-toast', (_e, d) => cb(d)),
-  onBattleToastUpdate: (cb) => ipcRenderer.on('battle-toast-update', (_e, d) => cb(d)), // 2.2.8: танк/знак/медали/совет следом
+  onWidgetSleep: (cb) => {
+    const h = () => cb();
+    ipcRenderer.on('widget-sleep', h);
+    return () => ipcRenderer.removeListener('widget-sleep', h);
+  },
+  onWidgetWake: (cb) => {
+    const h = () => cb();
+    ipcRenderer.on('widget-wake', h);
+    return () => ipcRenderer.removeListener('widget-wake', h);
+  },
+  onState: (cb) => {
+    const h = (_e, s) => cb(s);
+    ipcRenderer.on('state', h);
+    return () => ipcRenderer.removeListener('state', h);
+  },
+  onAutoRefreshDeadline: (cb) => {
+    const h = (_e, d) => cb(d);
+    ipcRenderer.on('auto-refresh-deadline', h);
+    return () => ipcRenderer.removeListener('auto-refresh-deadline', h);
+  }, // пакет 6г: дедлайн следующего автоцикла из main
+  onUpdateProgress: (cb) => {
+    const h = (_e, p) => cb(p);
+    ipcRenderer.on('update-progress', h);
+    return () => ipcRenderer.removeListener('update-progress', h);
+  },
+  onBattleToast: (cb) => {
+    const h = (_e, d) => cb(d);
+    ipcRenderer.on('battle-toast', h);
+    return () => ipcRenderer.removeListener('battle-toast', h);
+  },
+  onBattleToastUpdate: (cb) => {
+    const h = (_e, d) => cb(d);
+    ipcRenderer.on('battle-toast-update', h);
+    return () => ipcRenderer.removeListener('battle-toast-update', h);
+  }, // 2.2.8: танк/знак/медали/совет следом
   battleToastHover: (hovering) => ipcRenderer.invoke('battle-toast-hover', !!hovering), // 2.2.8: hover-пауза автозакрытия
   openSessionTab: () => ipcRenderer.invoke('open-session-tab'), // 2.2.8: клик по попапу — вкладка «Сессия»
-  onOpenSessionTab: (cb) => ipcRenderer.on('open-session-tab', () => cb()),
-  onCelebrate: (cb) => ipcRenderer.on('blitz-celebrate', (_e, d) => cb(d)), // конфетти: залп из main-процесса
+  onOpenSessionTab: (cb) => {
+    const h = () => cb();
+    ipcRenderer.on('open-session-tab', h);
+    return () => ipcRenderer.removeListener('open-session-tab', h);
+  },
+  onCelebrate: (cb) => {
+    const h = (_e, d) => cb(d);
+    ipcRenderer.on('blitz-celebrate', h);
+    return () => ipcRenderer.removeListener('blitz-celebrate', h);
+  }, // конфетти: залп из main-процесса
   closeBattleToast: () => ipcRenderer.invoke('close-battle-toast'),
   testBattlePopup: () => ipcRenderer.invoke('test-battle-popup'), // пакет 4: тестовый показ попапа
   sessionCardPng: (opts) => ipcRenderer.invoke('session-card-png', opts), // пакет 4: карточка сессии PNG (copy/save)
@@ -122,7 +169,11 @@ contextBridge.exposeInMainWorld('blitz', {
   p6CardPng: (opts) => ipcRenderer.invoke('p6-card-png', opts), // П6 №119/121
   ocrEconomyAdd: (input) => ipcRenderer.invoke('ocr-economy-add', input), // П6 №122
   sendFeedback: (input) => ipcRenderer.invoke('send-feedback', input), // п.73
-  onDeepLink: (cb) => ipcRenderer.on('deep-link', (_e, link) => cb(link)), // п.80
+  onDeepLink: (cb) => {
+    const h = (_e, link) => cb(link);
+    ipcRenderer.on('deep-link', h);
+    return () => ipcRenderer.removeListener('deep-link', h);
+  }, // п.80
   // P1 (2.2.5): реплеи, импорт/экспорт пакета, AI-коуч, клан, вотчлист, медали, бета, PDF, отчёт.
   importReplays: () => ipcRenderer.invoke('import-replays'),
   clearReplays: () => ipcRenderer.invoke('clear-replays'),

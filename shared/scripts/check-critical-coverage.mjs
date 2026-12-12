@@ -11,8 +11,8 @@
 //   fetchJsonRetry, строка 1513 — финальный `throw lastErr` после цикла:
 //   цикл всегда либо возвращает, либо бросает сам; строка недостижима.
 import { readFileSync } from 'node:fs';
-import { fileURLToPath } from 'node:url';
 import { dirname, join } from 'node:path';
+import { fileURLToPath } from 'node:url';
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
 const COVERAGE_JSON = join(__dirname, '..', 'coverage', 'coverage-final.json');
@@ -21,11 +21,19 @@ const TARGET_SUFFIX = 'shared/blitz-core.js';
 const CRITICAL = {
   mastery: ['masteryFromAchievements', 'masteryMapFromAchievementsEntry', 'fetchTankMasteryMap'],
   periods: ['gameDay', 'gameDayTz', 'periodDelta', 'computePeriodDynamics'],
-  session: ['sessionNeedsReset', 'resetSession', 'captureSessionTanksBase', 'playedTankIds',
-    'computeSessionTanksView', 'sessionStats', 'computeDailyProgress', 'dailyBaseValid'],
+  session: [
+    'sessionNeedsReset',
+    'resetSession',
+    'captureSessionTanksBase',
+    'playedTankIds',
+    'computeSessionTanksView',
+    'sessionStats',
+    'computeDailyProgress',
+    'dailyBaseValid',
+  ],
   retries: ['classifyFetchError', 'fetchErrorMessage', 'fetchJsonRetry', 'staleDataBanner'],
   flags: ['nationFlagSvg', 'resolveTankNation'],
-  lastBattleTime: ['parseLastBattleTime', 'shouldSkipHeavyRefresh', 'refreshDecision']
+  lastBattleTime: ['parseLastBattleTime', 'shouldSkipHeavyRefresh', 'refreshDecision'],
 };
 
 // fnName -> [номера строк statements, которые разрешено не покрывать]
@@ -46,7 +54,11 @@ function main() {
   try {
     data = JSON.parse(readFileSync(COVERAGE_JSON, 'utf8'));
   } catch (e) {
-    console.error('check-critical-coverage: нет ' + COVERAGE_JSON + ' — сначала запустите npm run test:coverage');
+    console.error(
+      'check-critical-coverage: нет ' +
+        COVERAGE_JSON +
+        ' — сначала запустите npm run test:coverage',
+    );
     process.exit(2);
   }
   const key = Object.keys(data).find((k) => k.endsWith(TARGET_SUFFIX));
@@ -55,16 +67,28 @@ function main() {
     process.exit(2);
   }
   const cov = data[key];
-  const fns = Object.entries(cov.fnMap).map(([id, f]) => ({ id, name: f.name, loc: f.loc, count: cov.f[id] }));
+  const fns = Object.entries(cov.fnMap).map(([id, f]) => ({
+    id,
+    name: f.name,
+    loc: f.loc,
+    count: cov.f[id],
+  }));
   const named = fns.filter((f) => f.name && !f.name.startsWith('anonymous'));
 
   function innermostNamedFn(line, col) {
     let best = null;
     for (const f of named) {
-      const s = f.loc.start, e = f.loc.end;
+      const s = f.loc.start,
+        e = f.loc.end;
       const afterStart = line > s.line || (line === s.line && col >= s.column);
       const beforeEnd = line < e.line || (line === e.line && col <= e.column);
-      if (afterStart && beforeEnd && (!best || (f.loc.start.line >= best.loc.start.line && f.loc.start.column >= best.loc.start.column))) best = f;
+      if (
+        afterStart &&
+        beforeEnd &&
+        (!best ||
+          (f.loc.start.line >= best.loc.start.line && f.loc.start.column >= best.loc.start.column))
+      )
+        best = f;
     }
     return best;
   }
@@ -73,13 +97,18 @@ function main() {
   for (const [group, names] of Object.entries(CRITICAL)) {
     for (const name of names) {
       const fn = named.find((f) => f.name === name);
-      if (!fn) { console.log(`FAIL ${group}/${name}: функция не найдена в отчёте`); failed = true; continue; }
+      if (!fn) {
+        console.log(`FAIL ${group}/${name}: функция не найдена в отчёте`);
+        failed = true;
+        continue;
+      }
       const exceptions = new Set(STATEMENT_EXCEPTIONS[name] || []);
       // Строки, где разрешена РОВНО ОДНА непокрытая branch-локация
       // (см. BRANCH_EXCEPTIONS): остальные локации той же строки
       // считаются как обычно.
       const brExceptLines = BRANCH_EXCEPTIONS[name] || [];
-      let stmtTotal = 0, stmtCovered = 0;
+      let stmtTotal = 0,
+        stmtCovered = 0;
       const missedStmt = [];
       for (const [sid, count] of Object.entries(cov.s)) {
         const st = cov.statementMap[sid];
@@ -90,7 +119,8 @@ function main() {
         if (count > 0) stmtCovered++;
         else missedStmt.push(st.start.line);
       }
-      let brTotal = 0, brCovered = 0;
+      let brTotal = 0,
+        brCovered = 0;
       const missedBr = [];
       for (const [bid, counts] of Object.entries(cov.b)) {
         const br = cov.branchMap[bid];
@@ -108,16 +138,20 @@ function main() {
       }
       const ok = fn.count > 0 && missedStmt.length === 0 && missedBr.length === 0;
       if (!ok) failed = true;
-      console.log(`${ok ? 'ok  ' : 'FAIL'} ${group}/${name}: вызовов=${fn.count}, ` +
-        `statements ${stmtCovered}/${stmtTotal}${missedStmt.length ? ' (нет: ' + missedStmt.join(',') + ')' : ''}, ` +
-        `branches ${brCovered}/${brTotal}${missedBr.length ? ' (нет: строки ' + [...new Set(missedBr)].join(',') + ')' : ''}`);
+      console.log(
+        `${ok ? 'ok  ' : 'FAIL'} ${group}/${name}: вызовов=${fn.count}, ` +
+          `statements ${stmtCovered}/${stmtTotal}${missedStmt.length ? ' (нет: ' + missedStmt.join(',') + ')' : ''}, ` +
+          `branches ${brCovered}/${brTotal}${missedBr.length ? ' (нет: строки ' + [...new Set(missedBr)].join(',') + ')' : ''}`,
+      );
     }
   }
   if (failed) {
     console.error('\ncheck-critical-coverage: FAIL — критичные функции покрыты не на 100%');
     process.exit(1);
   }
-  console.log('\ncheck-critical-coverage: OK — все критичные функции (mastery, periods, session, retries, flags, last_battle_time) покрыты на 100%');
+  console.log(
+    '\ncheck-critical-coverage: OK — все критичные функции (mastery, periods, session, retries, flags, last_battle_time) покрыты на 100%',
+  );
 }
 
 main();

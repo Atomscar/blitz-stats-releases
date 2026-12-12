@@ -21,6 +21,16 @@
   };
   const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
   const r2 = (v) => Math.round(v * 100) / 100;
+  // ПК5-230: формы чисел (1 бой, 2 боя, 5 боёв), не хардкод «боёв».
+  const pluralRu = (n, one, few, many) => {
+    n = Math.abs(Math.round(Number(n) || 0));
+    const a = n % 100,
+      b = a % 10;
+    if (a > 10 && a < 20) return many;
+    if (b > 1 && b < 5) return few;
+    if (b === 1) return one;
+    return many;
+  };
 
   // ---------- события сессии ----------
   // results: [{win:bool|result:'win'|'loss', damage, survived?, tank?, ts?}].
@@ -190,7 +200,7 @@
         key: 'milestone-' + rs.length,
         type: 'milestone',
         priority: 30,
-        text: `Сессия: ${rs.length} боёв, винрейт ${Math.round(winSlice(rs))}%${sesDmg != null ? ', средний урон ' + Math.round(sesDmg) : ''}.`,
+        text: `Сессия: ${rs.length} ${pluralRu(rs.length, 'бой', 'боя', 'боёв')}, винрейт ${Math.round(winSlice(rs))}%${sesDmg != null ? ', средний урон ' + Math.round(sesDmg) : ''}.`,
       });
     events.sort((a, b) => b.priority - a.priority);
     return {

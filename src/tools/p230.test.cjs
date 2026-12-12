@@ -42,7 +42,7 @@ test('п.42 экономика: без расходов прибыль null, с 
   assert.equal(noExp.economy.netCredits, null);
   assert.equal(noExp.economy.complete, false);
   const withExp = S.replaySessionSummary(ROWS.map((r) =>
-    Object.assign({}, r, { repairCost: 5000, ammoCost: 1000 })));
+    Object.assign({}, r, { repairCost: 5000, ammoCost: 1000, creditsSpent: 0, consumablesCost: 0 })));
   assert.equal(withExp.economy.expenses, 18000);
   assert.equal(withExp.economy.netCredits, 47000);
   assert.equal(withExp.economy.netPerBattle, 15666.7);
@@ -202,4 +202,15 @@ test('п.78 неизвестные теги: счётчик, топ, верси�
   assert.deepEqual(st.top[0], { tag: '42', count: 3 });
   assert.equal(st.byVersion['11.0'], 1);
   assert.equal(H.unknownTagStats([]).rate, null);
+});
+
+test('ПМУТ230 K3/K5: границы coach ровно на пороге', () => {
+  // K3: ratio ровно 0.4 при поражении — quiet, не collapse.
+  assert.equal(C.classifyBattle({ damage: 400, win: false }, 1000), 'quiet');
+  assert.equal(C.classifyBattle({ damage: 399, win: false }, 1000), 'collapse');
+  // K5: q ровно на уровне — значимо, и текст согласован с флагом.
+  const v = C.significanceVerdicts([{ p: 0.05 }], 0.05)[0];
+  assert.equal(v.q, 0.05);
+  assert.equal(v.significant, true);
+  assert.match(v.verdict, /^значимо/);
 });

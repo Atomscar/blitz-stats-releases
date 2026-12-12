@@ -59,7 +59,7 @@
     back.setAttribute('aria-modal', 'true');
     back.setAttribute('aria-label', title);
     back.style.cssText =
-      'position:fixed;inset:0;background:rgba(0,0,0,.55);z-index:9999;display:flex;align-items:center;justify-content:center';
+      'position:fixed;inset:0;background:rgba(0,0,0,.55);z-index:var(--z-modal,900);display:flex;align-items:center;justify-content:center';
     var box = el('div', 'card');
     box.style.cssText = 'max-width:520px;width:92%;max-height:84vh;overflow-y:auto;padding:20px';
     box.tabIndex = -1;
@@ -152,7 +152,7 @@
     // Плашка поднята над нижними контролами приложения и не перехватывает
     // клики сама: кликабельны только её кнопки.
     bar.style.cssText =
-      'position:fixed;left:50%;transform:translateX(-50%);bottom:72px;z-index:9998;' +
+      'position:fixed;left:50%;transform:translateX(-50%);bottom:72px;z-index:var(--z-float,890);' +
       'max-width:560px;width:92%;display:flex;gap:10px;align-items:center;flex-wrap:wrap;' +
       'padding:12px 16px;pointer-events:none';
     var label = el('span', '', text);
@@ -535,12 +535,10 @@
       });
       addButton(parent, 'btnA4Feedback', 'Обратная связь', showFeedback);
     }
-    // btnReportHeaderExe в текущей шапке нет — справка встаёт рядом с
-    // «Настройки» (btnSettings/btnSettingsWelcome), иначе недостижима.
+    // Справка встаёт рядом с «Настройки» (btnSettings/btnSettingsWelcome),
+    // иначе недостижима.
     var anchor =
-      document.getElementById('btnReportHeaderExe') ||
-      document.getElementById('btnSettings') ||
-      document.getElementById('btnSettingsWelcome');
+      document.getElementById('btnSettings') || document.getElementById('btnSettingsWelcome');
     if (anchor?.parentElement) {
       addButton(anchor.parentElement, 'btnA4Help', 'Справка', showHelp);
     }
@@ -553,10 +551,14 @@
   var observer = new MutationObserver(() => {
     if (injectQueued) return;
     injectQueued = true;
-    Promise.resolve().then(() => {
-      injectQueued = false;
-      inject();
-    });
+    Promise.resolve()
+      .then(() => {
+        injectQueued = false;
+        inject();
+      })
+      .catch((e) => {
+        if (typeof noteSwallowedError === 'function') noteSwallowedError(e);
+      });
   });
   observer.observe(document.getElementById('app') || document.body, {
     childList: true,
@@ -619,15 +621,12 @@
         if (b) b.click();
       } else if (link.tab === 'diagnostics') {
         // Диагностика — своя кнопка шапки (Настройки → Диагностика).
-        var d =
-          document.getElementById('btnDiagDot') || document.getElementById('btnReportHeaderExe');
+        var d = document.getElementById('btnDiagDot');
         if (d) d.click();
       } else if (link.tab === 'settings') {
         // Настройки — кнопка «Настройки», а не отчёт/диагностика.
         var s =
-          document.getElementById('btnSettings') ||
-          document.getElementById('btnSettingsWelcome') ||
-          document.getElementById('btnSettingsMain');
+          document.getElementById('btnSettings') || document.getElementById('btnSettingsWelcome');
         if (s) s.click();
       }
     });

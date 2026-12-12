@@ -32,7 +32,8 @@ function sessionResults(sessionBattles, battleHistory, sessionStartedAt) {
   const inSession = (at) => {
     if (startMs == null || !Number.isFinite(startMs)) return true;
     const t = at ? Date.parse(at) : null;
-    return t == null || !Number.isFinite(t) || t >= startMs - 1000;
+    // ПГ-СОВ230: без валидной метки времени бой не считаем текущим.
+    return t != null && Number.isFinite(t) && t >= startMs - 1000;
   };
   // ПВИД229: исход известен только явно — wins 1/0 или win boolean.
   // Бой без результата (ничья/неизвестно) и wins=2 при battles=1 не
@@ -47,13 +48,18 @@ function sessionResults(sessionBattles, battleHistory, sessionStartedAt) {
     .map((e) => {
       const win =
         e.wins === 1 ? true : e.wins === 0 ? false : typeof e.win === 'boolean' ? e.win : null;
-      return win == null ? null : { win: win, damage: dmgOrNull(e.damage), at: e.at || null };
-    })
-    .filter(Boolean);
+      // Неизвестный/ничейный результат остаётся маркером win:null —
+      // он рвёт серию, а не выбрасывается (иначе L,draw,L,L = тильт).
+      return { win: win, damage: dmgOrNull(e.damage), at: e.at || null };
+    });
   if (hist.length) return hist;
   return (Array.isArray(sessionBattles) ? sessionBattles : [])
-    .filter((e) => e && typeof e.win === 'boolean' && inSession(e.at))
-    .map((e) => ({ win: e.win === true, damage: dmgOrNull(e.damage), at: e.at || null }));
+    .filter((e) => e && typeof e === 'object' && inSession(e.at))
+    .map((e) => ({
+      win: typeof e.win === 'boolean' ? e.win : null,
+      damage: dmgOrNull(e.damage),
+      at: e.at || null,
+    }));
 }
 
 function tiltState(results, threshold) {
@@ -82,7 +88,14 @@ function adviceEvent(input) {
   const dmg = dmgRaw != null && dmgRaw >= 0 ? dmgRaw : null; // ПВИД229: рекорд не на отрицательном уроне
   let sessionRecord = false;
   let prevRecord = null;
-  if (dmg != null && results.length >= 3) {
+  const last = results.length ? results[results.length - 1] : null;
+  const member =
+    !!last &&
+    typeof last === 'object' &&
+    last.win === lb.win &&
+    ((lb.id != null && last.id != null && String(last.id) === String(lb.id)) ||
+      (dmg != null && num(last.damage) === dmg));
+  if (member && dmg != null && results.length >= 3) {
     const prev = results
       .slice(0, -1)
       .map((r) => num(r.damage))

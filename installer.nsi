@@ -70,6 +70,85 @@ SetCompressor lzma
 !define MUI_UNWELCOMEFINISHPAGE_BITMAP "${__FILEDIR__}\src\assets\install-welcome.bmp"
 !define MUI_HEADERIMAGE_UNBITMAP "${__FILEDIR__}\src\assets\install-header.bmp"
 
+
+Var SafeDir
+
+; ПИНСТ230: безопасный INSTDIR — не корень диска, не UNC, не системные/
+; пользовательские каталоги сами по себе и не внутри Windows/System32.
+; $0 = кандидат, результат $SafeDir (1/0).
+Function IsSafeInstDir
+  StrCpy $SafeDir 0
+  StrLen $1 $0
+  ${If} $1 < 4
+    Return
+  ${EndIf}
+  StrCpy $1 $0 2
+  ${If} $1 == "\\"
+    Return
+  ${EndIf}
+  ${If} $0 == $WINDIR
+  ${OrIf} $0 == $SYSDIR
+  ${OrIf} $0 == $PROGRAMFILES
+  ${OrIf} $0 == $PROFILE
+  ${OrIf} $0 == $DOCUMENTS
+  ${OrIf} $0 == $DESKTOP
+  ${OrIf} $0 == $TEMP
+  ${OrIf} $0 == $APPDATA
+  ${OrIf} $0 == $LOCALAPPDATA
+    Return
+  ${EndIf}
+  StrLen $2 $WINDIR
+  IntOp $2 $2 + 1
+  StrCpy $1 $0 $2
+  ${If} $1 == "$WINDIR\"
+    Return
+  ${EndIf}
+  StrLen $2 $SYSDIR
+  IntOp $2 $2 + 1
+  StrCpy $1 $0 $2
+  ${If} $1 == "$SYSDIR\"
+    Return
+  ${EndIf}
+  StrCpy $SafeDir 1
+FunctionEnd
+
+; Та же проверка для деинсталлятора (un.-функции).
+Function un.IsSafeInstDir
+  StrCpy $SafeDir 0
+  StrLen $1 $0
+  ${If} $1 < 4
+    Return
+  ${EndIf}
+  StrCpy $1 $0 2
+  ${If} $1 == "\\"
+    Return
+  ${EndIf}
+  ${If} $0 == $WINDIR
+  ${OrIf} $0 == $SYSDIR
+  ${OrIf} $0 == $PROGRAMFILES
+  ${OrIf} $0 == $PROFILE
+  ${OrIf} $0 == $DOCUMENTS
+  ${OrIf} $0 == $DESKTOP
+  ${OrIf} $0 == $TEMP
+  ${OrIf} $0 == $APPDATA
+  ${OrIf} $0 == $LOCALAPPDATA
+    Return
+  ${EndIf}
+  StrLen $2 $WINDIR
+  IntOp $2 $2 + 1
+  StrCpy $1 $0 $2
+  ${If} $1 == "$WINDIR\"
+    Return
+  ${EndIf}
+  StrLen $2 $SYSDIR
+  IntOp $2 $2 + 1
+  StrCpy $1 $0 $2
+  ${If} $1 == "$SYSDIR\"
+    Return
+  ${EndIf}
+  StrCpy $SafeDir 1
+FunctionEnd
+
 Var PrevFound
 Var UninstHive
 Var UninstHiveIdx
@@ -85,9 +164,29 @@ Function TryPrevDir
   ${If} $PrevFound == 1
     Return
   ${EndIf}
-  IfFileExists "$0\*.*" 0 +3
+  ; ПИНСТ230: чужая папка из HKCU не принимается — путь безопасен И
+  ; внутри реально наш exe И маркер установки (или Uninstall.exe
+  ; старых версий без маркера). Раньше хватало существующей папки.
+  Call IsSafeInstDir
+  ${If} $SafeDir == 0
+    Return
+  ${EndIf}
+  IfFileExists "$0\Blitz Stats.exe" 0 try_prev_done
+  IfFileExists "$0\.blitz-stats-install" try_prev_ok 0
+  IfFileExists "$0\Uninstall.exe" 0 try_prev_done
+  try_prev_ok:
     StrCpy $INSTDIR "$0"
     StrCpy $PrevFound 1
+  try_prev_done:
+FunctionEnd
+
+; Ручной выбор папки на первой установке — та же валидация.
+Function .onVerifyInstDir
+  StrCpy $0 $INSTDIR
+  Call IsSafeInstDir
+  ${If} $SafeDir == 0
+    Abort
+  ${EndIf}
 FunctionEnd
 
 Function .onInit
@@ -152,6 +251,22 @@ FunctionEnd
 !insertmacro MUI_LANGUAGE "Russian"
 
 Section "Install"
+  ; Ярлыки — для всех пользователей (установка в Program Files, admin).
+  SetShellVarContext all
+  StrCpy $0 $INSTDIR
+  Call IsSafeInstDir
+  ${If} $SafeDir == 0
+    MessageBox MB_OK|MB_ICONSTOP "Недопустимая папка установки: $INSTDIR"
+    Abort
+  ${EndIf}
+  ; ПИНСТ230: запущенное приложение не перезаписываем (залоченные
+  ; файлы = полуобновление при новой записи в реестре).
+  check_running:
+  FindWindow $0 "" "Blitz Stats"
+  ${If} $0 != 0
+    MessageBox MB_RETRYCANCEL|MB_ICONEXCLAMATION "Blitz Stats запущен. Закройте приложение и нажмите «Повторить»." IDRETRY check_running
+    Abort
+  ${EndIf}
   SetOutPath "$INSTDIR"
   ; ПР 2.2.8 п.9: остатки прошлых версий не должны переживать установку
   ; поверх (целостность честно желтела на «лишних» файлах). Удаляем
@@ -169,6 +284,11 @@ Section "Install"
   File "${__FILEDIR__}\src\assets\icon.ico"
   File "${__FILEDIR__}\src\tools\refresh-taskbar-icon.ps1"
   WriteUninstaller "$INSTDIR\Uninstall.exe"
+  ; Маркер нашей установки: следующий установщик/деинсталлятор
+  ; проверяет его, а не верит реестру на слово (ПИНСТ230).
+  FileOpen $0 "$INSTDIR\.blitz-stats-install" w
+  FileWrite $0 "Blitz Stats ${VERSION}"
+  FileClose $0
   ; ПИ 2.2.8: ярлыки пересоздаются с нуля (Delete + Create), а не
   ; перезаписываются поверх: Windows кэширует иконку ярлыка по пути
   ; icon.ico, и старая иконка может держаться кэшем после обновления.
@@ -205,6 +325,20 @@ Section "Install"
 SectionEnd
 
 Section "Uninstall"
+  SetShellVarContext all
+  StrCpy $0 $INSTDIR
+  Call un.IsSafeInstDir
+  ${If} $SafeDir == 0
+    MessageBox MB_OK|MB_ICONSTOP "Недопустимая папка удаления: $INSTDIR"
+    Abort
+  ${EndIf}
+  IfFileExists "$INSTDIR\.blitz-stats-install" un_marker_ok 0
+  IfFileExists "$INSTDIR\Blitz Stats.exe" 0 un_marker_bad
+  IfFileExists "$INSTDIR\Uninstall.exe" un_marker_ok un_marker_bad
+  un_marker_bad:
+    MessageBox MB_OK|MB_ICONSTOP "В папке $INSTDIR нет маркера установки Blitz Stats — удаление отменено."
+    Abort
+  un_marker_ok:
   ; 2.2.7 пакет 6д: автозапуск не переживает удаление приложения.
   ; Electron пишет значение electron.app.<app name> в HKCU Run;
   ; Windows при отключении в Параметрах добавляет деактивацию в
@@ -262,8 +396,32 @@ Section "Uninstall"
     DeleteRegValue HKU "$UninstHive\Software\Microsoft\Windows\CurrentVersion\Explorer\StartupApproved\Run" "blitz-stats"
     IntOp $UninstHiveIdx $UninstHiveIdx + 1
   ${Loop}
+  ; ПИНСТ230: удаляем только известные файлы/подкаталоги приложения,
+  ; а не рекурсивно всё содержимое INSTDIR (чужие данные не трогаем).
+  Delete "$INSTDIR\Blitz Stats.exe"
   Delete "$INSTDIR\Uninstall.exe"
-  RMDir /r "$INSTDIR"
+  Delete "$INSTDIR\icon.ico"
+  Delete "$INSTDIR\refresh-taskbar-icon.ps1"
+  Delete "$INSTDIR\.blitz-stats-install"
+  Delete "$INSTDIR\chrome_100_percent.pak"
+  Delete "$INSTDIR\chrome_200_percent.pak"
+  Delete "$INSTDIR\d3dcompiler_47.dll"
+  Delete "$INSTDIR\ffmpeg.dll"
+  Delete "$INSTDIR\icudtl.dat"
+  Delete "$INSTDIR\libEGL.dll"
+  Delete "$INSTDIR\libGLESv2.dll"
+  Delete "$INSTDIR\LICENSE.electron.txt"
+  Delete "$INSTDIR\LICENSES.chromium.html"
+  Delete "$INSTDIR\resources.pak"
+  Delete "$INSTDIR\snapshot_blob.bin"
+  Delete "$INSTDIR\v8_context_snapshot.bin"
+  Delete "$INSTDIR\vk_swiftshader.dll"
+  Delete "$INSTDIR\vk_swiftshader_icd.json"
+  Delete "$INSTDIR\vulkan-1.dll"
+  RMDir /r "$INSTDIR\resources"
+  RMDir /r "$INSTDIR\locales"
+  RMDir /r "$INSTDIR\swiftshader"
+  RMDir "$INSTDIR"
   Delete "$DESKTOP\${APPNAME}.lnk"
   Delete "$SMPROGRAMS\${APPNAME}\${APPNAME}.lnk"
   Delete "$SMPROGRAMS\${APPNAME}\Удалить ${APPNAME}.lnk"

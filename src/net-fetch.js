@@ -86,6 +86,8 @@ function parseRetryAfterMs(value, nowMs) {
     if (Number.isFinite(at)) ms = at - (nowMs == null ? Date.now() : nowMs);
   }
   if (ms == null || Number.isNaN(ms)) return null;
+  // ПСЕТЬ230: Retry-After: 0 — повтор сразу, а не через секунду.
+  if (ms <= 0) return 0;
   return Math.min(RETRY_AFTER_CAP_MS, Math.max(RETRY_AFTER_MIN_MS, ms));
 }
 
@@ -296,7 +298,8 @@ function createNetFetch(deps) {
             destroyAll();
             return;
           }
-          if (res.statusCode !== 200) {
+          // ПСЕТЬ230: весь 2xx — успех (201 Created не ошибка).
+          if (!(res.statusCode >= 200 && res.statusCode < 300)) {
             // Тело ошибки не ждём: статус и Retry-After уже известны.
             fail(httpError(res));
             return;
@@ -415,10 +418,11 @@ function createNetFetch(deps) {
         throw new Error('postForm param "' + key + '" must be a string');
       }
       const text = String(value);
-      if (!text && (key === 'application_id' || key === 'access_token')) {
+      // ПСЕТЬ230: application_id из одних пробелов — пустой, отклоняем до запроса.
+      if (!text.trim() && (key === 'application_id' || key === 'access_token')) {
         throw new Error('postForm param "' + key + '" is empty');
       }
-      form.append(key, text);
+      form.append(key, key === 'application_id' || key === 'access_token' ? text.trim() : text);
     }
     const data = form.toString();
     const deadlineAt = deadlineFor(timeoutMs);
@@ -473,8 +477,14 @@ function humanizeNetError(raw) {
   if (/HTTP\s*4\d\d|status code 4\d\d/i.test(m)) {
     return 'сервер обновлений отклонил запрос — попробуйте позже';
   }
-  // Уже человеческий русский текст без технических кодов — как есть.
-  if (/[а-яё]/i.test(m) && !/[A-Z]{3,}_|::|Error:/.test(m)) return m;
+  // ПСЕКР230: русский текст как есть — только без секретов/путей/URL:
+  // «ошибка ключ abc123…» наружу с ключом не уходит.
+  const secretLike =
+    /(ключ|token|password|парол|secret|api[_-]?key|application_id|access_token)/i.test(m) ||
+    /[A-Za-z0-9_-]{16,}/.test(m) ||
+    /https?:\/\//i.test(m) ||
+    /[A-Za-z]:\\/.test(m);
+  if (/[а-яё]/i.test(m) && !/[A-Z]{3,}_|::|Error:/.test(m) && !secretLike) return m;
   return 'нет соединения с сервером обновлений — проверьте интернет и попробуйте ещё раз';
 }
 

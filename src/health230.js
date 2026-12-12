@@ -8,9 +8,22 @@
   else root.Health230 = factory();
 })(typeof self !== 'undefined' ? self : this, () => {
   function num(v) {
-    if (v == null || v === '' || typeof v === 'boolean') return null;
-    const n = Number(v);
-    return Number.isFinite(n) ? n : null;
+    // ПГ-МАТ230: строгий strictNum — []/' '/'0x5'/true не числа.
+    return typeof v === 'number' && Number.isFinite(v) ? v : null;
+  }
+  function setOwn(o, k, v) {
+    Object.defineProperty(o, k, { value: v, enumerable: true, writable: true, configurable: true });
+  }
+  function has(o, k) {
+    return Object.hasOwn(o, k);
+  }
+  function validDay(s) {
+    if (typeof s !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(s)) return false;
+    const p = s.split('-');
+    const d = new Date(Date.UTC(+p[0], +p[1] - 1, +p[2]));
+    return (
+      d.getUTCFullYear() === +p[0] && d.getUTCMonth() === +p[1] - 1 && d.getUTCDate() === +p[2]
+    );
   }
   function isObj(v) {
     return v != null && typeof v === 'object' && !Array.isArray(v);
@@ -29,7 +42,7 @@
   function schemaFingerprint(payload) {
     if (!isObj(payload)) return null;
     const out = {};
-    for (const k of Object.keys(payload).sort()) out[k] = typeOf(payload[k]);
+    for (const k of Object.keys(payload).sort()) setOwn(out, k, typeOf(payload[k]));
     return out;
   }
   function wgSchemaDrift(baseline, payload) {
@@ -39,13 +52,13 @@
     const added = [];
     const nulled = [];
     for (const k of Object.keys(baseline)) {
-      if (!(k in payload)) missing.push(k);
+      if (!has(payload, k)) missing.push(k);
       else if (payload[k] === null && baseline[k] !== 'null') nulled.push(k);
       else if (typeOf(payload[k]) !== baseline[k]) {
         typeChanged.push({ field: k, was: baseline[k], now: typeOf(payload[k]) });
       }
     }
-    for (const k of Object.keys(payload)) if (!(k in baseline)) added.push(k);
+    for (const k of Object.keys(payload)) if (!has(baseline, k)) added.push(k);
     const alarm = missing.length > 0 || typeChanged.length > 0;
     return {
       ok: !alarm,
@@ -68,8 +81,9 @@
     const errors = [];
     const req = schema && isObj(schema.required) ? schema.required : {};
     for (const k of Object.keys(req)) {
-      if (!(k in store)) errors.push('нет поля ' + k);
-      else if (store[k] !== null && typeOf(store[k]) !== req[k]) {
+      if (!has(store, k)) errors.push('нет поля ' + k);
+      else if (typeOf(store[k]) !== req[k]) {
+        // ПJ-МИГР230: null не проходит за object/number
         errors.push('поле ' + k + ': ожидался ' + req[k] + ', есть ' + typeOf(store[k]));
       }
     }
@@ -165,12 +179,14 @@
   ];
   function selfHealNext(state, maxAttempts) {
     const s = isObj(state) ? state : {};
-    const cap = num(maxAttempts) != null && num(maxAttempts) > 0 ? num(maxAttempts) : 3;
+    const capRaw = num(maxAttempts);
+    const cap = capRaw != null && Number.isInteger(capRaw) && capRaw > 0 ? capRaw : 3;
     const attempts = isObj(s.attempts) ? s.attempts : {};
     const pending = LADDER.filter((step) => s[step.when] === true);
     if (!pending.length) return { action: 'none', label: 'всё здорово', record: null };
     for (const step of pending) {
-      const tried = num(attempts[step.action]) || 0;
+      const triedRaw = num(attempts[step.action]);
+      const tried = triedRaw != null && Number.isInteger(triedRaw) && triedRaw > 0 ? triedRaw : 0;
       if (tried < cap) {
         return {
           action: step.action,
@@ -193,17 +209,13 @@
   const STATUSES = { ok: 0, warn: 1, fail: 2 };
   function healthHistoryAppend(history, snapshot, capDays) {
     const list = (Array.isArray(history) ? history : []).filter(
-      (h) => h && typeof h.day === 'string' && h.status in STATUSES,
+      (h) => h && validDay(h.day) && has(STATUSES, h.status),
     );
-    if (
-      !snapshot ||
-      typeof snapshot.day !== 'string' ||
-      !/^\d{4}-\d{2}-\d{2}$/.test(snapshot.day) ||
-      !(snapshot.status in STATUSES)
-    ) {
+    if (!snapshot || !validDay(snapshot.day) || !has(STATUSES, snapshot.status)) {
       return list;
     }
-    const cap = num(capDays) != null && num(capDays) > 0 ? num(capDays) : 90;
+    const capRaw = num(capDays);
+    const cap = capRaw != null && Number.isInteger(capRaw) && capRaw > 0 ? capRaw : 90;
     const byDay = new Map(list.map((h) => [h.day, h]));
     byDay.set(snapshot.day, {
       day: snapshot.day,
@@ -213,7 +225,11 @@
     return [...byDay.values()].sort((a, b) => (a.day < b.day ? -1 : 1)).slice(-cap);
   }
   function healthTrend(history) {
-    const list = (Array.isArray(history) ? history : []).filter((h) => h && h.status in STATUSES);
+    const byDay = new Map();
+    for (const h of Array.isArray(history) ? history : []) {
+      if (h && validDay(h.day) && has(STATUSES, h.status)) byDay.set(h.day, h);
+    }
+    const list = [...byDay.values()].sort((a, b) => (a.day < b.day ? -1 : a.day > b.day ? 1 : 0));
     if (!list.length) return null;
     const counts = { ok: 0, warn: 0, fail: 0 };
     for (const h of list) counts[h.status]++;
@@ -234,7 +250,7 @@
   // показывает 0/пустоту, а не выдумывает дрейф.
   function unknownTagStats(rows) {
     const list = Array.isArray(rows) ? rows : [];
-    const byTag = {};
+    const byTag = new Map();
     const byVersion = {};
     let withUnknown = 0;
     let totalTags = 0;
@@ -242,10 +258,10 @@
       if (!r || !Array.isArray(r.unknownTags) || !r.unknownTags.length) continue;
       withUnknown++;
       const ver = typeof r.gameVersion === 'string' && r.gameVersion ? r.gameVersion : 'unknown';
-      byVersion[ver] = (byVersion[ver] || 0) + 1;
+      setOwn(byVersion, ver, (has(byVersion, ver) ? byVersion[ver] : 0) + 1);
       for (const tag of r.unknownTags) {
         const key = String(tag);
-        byTag[key] = (byTag[key] || 0) + 1;
+        byTag.set(key, (byTag.get(key) || 0) + 1);
         totalTags++;
       }
     }
@@ -254,7 +270,7 @@
       withUnknown,
       rate: list.length ? Math.round((withUnknown / list.length) * 1000) / 1000 : null,
       totalTags,
-      top: Object.entries(byTag)
+      top: [...byTag.entries()]
         .map(([tag, count]) => ({ tag, count }))
         .sort((a, b) => b.count - a.count)
         .slice(0, 20),

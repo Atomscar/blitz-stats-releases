@@ -355,17 +355,16 @@ test('ПА13 п.3: win из wins, кредиты и танк в diffs', () => {
 
 test('ПА13 п.4: spotted — знаменатель только бои с полем, покрытие ≥80%', () => {
   // Покрытие 90%: 900 боёв с полем (1,0/бой) + 100 без поля → 1,0, не 0,9.
-  const ok = A13.buildExpectedTable([
-    { tankId: 1, accountId: 'a', battles: 900, wins: 450, damage: 900000, frags: 900, spotted: 900, droppedCapture: 450 },
-    { tankId: 1, accountId: 'b', battles: 100, wins: 50, damage: 100000, frags: 100 },
-  ]);
+  // Минимум 5 игроков: 900 боёв с полем — пятью сэмплами по 180.
+  const okRows = [0, 1, 2, 3, 4].map((i) => ({ tankId: 1, accountId: 1001 + i, battles: 180, wins: 90, damage: 180000, frags: 180, spotted: 180, droppedCapture: 90 }));
+  okRows.push({ tankId: 1, accountId: 1006, battles: 100, wins: 50, damage: 100000, frags: 100 });
+  const ok = A13.buildExpectedTable(okRows);
   assert.strictEqual(ok.tanks['1'].expected.spotted, 1);
   assert.strictEqual(ok.tanks['1'].expected.droppedCapture, 0.5);
   // Покрытие 10% — expected не публикуется («—»), а не 0,1.
-  const bad = A13.buildExpectedTable([
-    { tankId: 1, accountId: 'a', battles: 100, wins: 50, damage: 100000, frags: 100, spotted: 100, droppedCapture: 50 },
-    { tankId: 1, accountId: 'b', battles: 900, wins: 450, damage: 900000, frags: 900 },
-  ]);
+  const badRows = [{ tankId: 1, accountId: 1001, battles: 100, wins: 50, damage: 100000, frags: 100, spotted: 100, droppedCapture: 50 }];
+  for (let i = 0; i < 5; i++) badRows.push({ tankId: 1, accountId: 1002 + i, battles: 180, wins: 90, damage: 180000, frags: 180 });
+  const bad = A13.buildExpectedTable(badRows);
   assert.strictEqual(bad.tanks['1'].expected, null);
   assert.match(bad.tanks['1'].reason, /не по всем боям/);
 });
@@ -374,18 +373,18 @@ test('ПА13 п.5: дедуп сэмплов по (accountId,tankId), max бои
   const dup = [];
   for (let p = 0; p < 5; p++)
     for (let i = 0; i < 3; i++)
-      dup.push({ tankId: 2, accountId: 'p' + p, battles: 10, wins: 5, damage: 10000, frags: 10, spotted: 10, droppedCapture: 5 });
+      dup.push({ tankId: 2, accountId: 2000 + p, battles: 10, wins: 5, damage: 10000, frags: 10, spotted: 10, droppedCapture: 5 });
   const table = A13.buildExpectedTable(dup);
   assert.strictEqual(table.tanks['2'].battles, 50);
   assert.strictEqual(table.tanks['2'].expected, null);
   // Более свежий агрегат того же игрока заменяет старый, не суммируется.
   const dd = A13.dedupeSamples([
-    { tankId: 1, accountId: 'a', battles: 100 },
-    { tankId: 1, accountId: 'a', battles: 150 },
-    { tankId: 1, accountId: 'b', battles: 100 },
+    { tankId: 1, accountId: 1001, battles: 100 },
+    { tankId: 1, accountId: 1001, battles: 150 },
+    { tankId: 1, accountId: 1002, battles: 100 },
   ]);
   assert.strictEqual(dd.length, 2);
-  assert.strictEqual(dd.find((s) => s.accountId === 'a').battles, 150);
+  assert.strictEqual(dd.find((s) => s.accountId === 1001).battles, 150);
 });
 
 test('ПА13 п.6: parseMedals не двоит, «Медаль» не медаль', () => {

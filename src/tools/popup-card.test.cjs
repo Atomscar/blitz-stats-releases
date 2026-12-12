@@ -106,10 +106,10 @@ test('sessionCardData: цифры сида без изменений, пуста
   assert.equal(d.bestTank.name, 'ИС-7');
   assert.deepEqual(PC.sessionCardData({ session: { battles: 0, wins: 0 } }), { empty: true, battles: 0 });
   assert.equal(PC.sessionCardData({}).empty, true);
-  // побед больше боёв (битая база) — кламп, а не винрейт 150%
+  // ПГ-ЦИФ230: побед больше боёв (битая база) — неизвестно, не clamp 100%
   const clamped = PC.sessionCardData({ session: { battles: 2, wins: 5, winrate: null, avgDamage: 1000, damage: 2000 } });
-  assert.equal(clamped.wins, 2);
-  assert.equal(clamped.winrate, 100);
+  assert.equal(clamped.wins, null);
+  assert.equal(clamped.winrate, null);
 });
 
 test('SVG карточки: цифры сида, дата/время, лучший танк; пустая — без нулей', () => {

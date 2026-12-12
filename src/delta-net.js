@@ -17,7 +17,9 @@ function defaultFetchBuffer(url, opts) {
     Number.isFinite(rawTimeout) && rawTimeout > 0
       ? Math.min(60 * 60 * 1000, Math.max(1, Math.floor(rawTimeout)))
       : 180000;
-  const maxBytes = o.maxBytes == null ? Infinity : Number(o.maxBytes);
+  // ПДНЕТ230: без явного лимита тело не качается в память без предела
+  // (раньше Infinity); явный Infinity — тоже не лимит, а ошибка опции.
+  const maxBytes = o.maxBytes == null ? 64 * 1024 * 1024 : Number(o.maxBytes);
   const hasRange = o.rangeStart != null || o.rangeEnd != null;
   return new Promise((resolve, reject) => {
     let settled = false;
@@ -48,14 +50,14 @@ function defaultFetchBuffer(url, opts) {
         resolve(value);
       }
     };
-    if (!(maxBytes >= 0)) {
+    if (!Number.isFinite(maxBytes) || maxBytes < 0) {
       fail(deltaError('bad-option', 'maxBytes должен быть неотрицательным числом'));
       return;
     }
     if (
       hasRange &&
-      (!Number.isInteger(o.rangeStart) ||
-        !Number.isInteger(o.rangeEnd) ||
+      (!Number.isSafeInteger(o.rangeStart) ||
+        !Number.isSafeInteger(o.rangeEnd) ||
         o.rangeStart < 0 ||
         o.rangeEnd < o.rangeStart)
     ) {
@@ -99,8 +101,25 @@ function defaultFetchBuffer(url, opts) {
       currentReq = req;
       req.on('error', fail);
     };
+    const parseContentRange = (res) => {
+      const range = String(res.headers['content-range'] || '');
+      let m = range.match(/^bytes\s+(\d+)-(\d+)\/(\d+|\*)$/);
+      if (m) {
+        return {
+          total: m[3] !== '*' ? Number(m[3]) : null,
+          contentRange: { start: Number(m[1]), end: Number(m[2]) },
+        };
+      }
+      // 416: Content-Range: bytes */12345 — реальный размер файла.
+      m = range.match(/^bytes\s+\*\/(\d+)$/);
+      if (m) return { total: Number(m[1]), contentRange: null };
+      return { total: null, contentRange: null };
+    };
     const handleResponse = (res, currentUrl, redirectsLeft, req) => {
-      if (res.statusCode >= 300 && res.statusCode < 400 && res.headers.location) {
+      // ПДНЕТ230: за Location идём только у настоящих редиректов;
+      // 304 Not Modified с Location раньше уводил на чужой URL.
+      const isRedirect = [301, 302, 303, 307, 308].includes(res.statusCode);
+      if (isRedirect && res.headers.location) {
         res.resume();
         if (redirectsLeft <= 0) {
           fail(deltaError('too-many-redirects', 'слишком много редиректов: ' + url));
@@ -122,7 +141,23 @@ function defaultFetchBuffer(url, opts) {
       const expectedStatus = hasRange ? 206 : 200;
       if (res.statusCode !== expectedStatus) {
         res.resume();
-        done({ status: res.statusCode, buffer: Buffer.alloc(0), total: null, contentRange: null });
+        // ПДНЕТ230: total/contentRange не теряем и на ошибках —
+        // 416 несёт реальный размер в Content-Range: bytes */N.
+        const parsed = parseContentRange(res);
+        done({
+          status: res.statusCode,
+          buffer: Buffer.alloc(0),
+          total: parsed.total,
+          contentRange: parsed.contentRange,
+        });
+        return;
+      }
+      // ПДНЕТ230: gzip на 206 — тело является сжатым срезом, а не
+      // байтами файла; ловилось только финальным sha512 после всего.
+      const encoding = String(res.headers['content-encoding'] || '').toLowerCase();
+      if (hasRange && encoding && encoding !== 'identity') {
+        res.destroy();
+        fail(deltaError('content-encoding', 'Range-ответ с Content-Encoding: ' + encoding));
         return;
       }
       const declared = Number(res.headers['content-length']);
@@ -152,13 +187,12 @@ function defaultFetchBuffer(url, opts) {
       res.on('error', fail);
       res.on('aborted', () => fail(deltaError('response-aborted', 'ответ оборван сервером')));
       res.on('end', () => {
-        const range = String(res.headers['content-range'] || '');
-        const m = range.match(/^bytes\s+(\d+)-(\d+)\/(\d+|\*)$/);
+        const parsed = parseContentRange(res);
         done({
           status: res.statusCode,
           buffer: Buffer.concat(chunks),
-          total: m && m[3] !== '*' ? Number(m[3]) : null,
-          contentRange: m ? { start: Number(m[1]), end: Number(m[2]) } : null,
+          total: parsed.total,
+          contentRange: parsed.contentRange,
         });
       });
     };
@@ -184,14 +218,30 @@ function defaultFetchRange(url, start, endInclusive, opts) {
 async function fetchRangeChecked(fetchRange, url, start, endInclusive, opts) {
   const o = opts || {};
   if (
-    !Number.isInteger(start) ||
-    !Number.isInteger(endInclusive) ||
+    !Number.isSafeInteger(start) ||
+    !Number.isSafeInteger(endInclusive) ||
     start < 0 ||
     endInclusive < start
   ) {
     throw deltaError('bad-range', 'некорректный диапазон Range: ' + start + '-' + endInclusive);
   }
+  // ПДНЕТ230: expectedTotal — только целое больше конца диапазона;
+  // 100.5 раньше проходил и сравнивался с таким же дробным total.
+  if (
+    o.expectedTotal != null &&
+    (!Number.isSafeInteger(o.expectedTotal) || o.expectedTotal <= endInclusive)
+  ) {
+    throw deltaError('bad-option', 'expectedTotal должен быть целым больше конца Range');
+  }
+  if (typeof fetchRange !== 'function') {
+    throw deltaError('range-bad-response', 'fetchRange не функция');
+  }
   const r = await fetchRange(url, start, endInclusive, o);
+  // ПДНЕТ230: null/мусор от инжектированного fetchRange — deltaError
+  // с code, а не TypeError, ломающий классификацию ошибок дельты.
+  if (!r || typeof r !== 'object' || !Number.isSafeInteger(r.status)) {
+    throw deltaError('range-bad-response', 'fetchRange вернул не ответ со статусом');
+  }
   if (r.status === 200) {
     throw deltaError('range-unavailable', 'сервер не отдаёт Range (HTTP 200 вместо 206)');
   }
@@ -216,8 +266,8 @@ async function fetchRangeChecked(fetchRange, url, start, endInclusive, opts) {
   // после скачивания всего.
   if (
     !r.contentRange ||
-    !Number.isInteger(r.contentRange.start) ||
-    !Number.isInteger(r.contentRange.end)
+    !Number.isSafeInteger(r.contentRange.start) ||
+    !Number.isSafeInteger(r.contentRange.end)
   ) {
     throw deltaError('range-content-range-missing', '206 без корректного Content-Range');
   }
@@ -233,6 +283,12 @@ async function fetchRangeChecked(fetchRange, url, start, endInclusive, opts) {
         '-' +
         endInclusive,
     );
+  }
+  // ПДНЕТ230: total, если назван, — целое и больше конца диапазона
+  // всегда, а не только при expectedTotal (total=2 при end=3 —
+  // невозможный размер файла).
+  if (r.total != null && (!Number.isSafeInteger(r.total) || r.total <= endInclusive)) {
+    throw deltaError('range-total-mismatch', 'невозможный total в Content-Range: ' + r.total);
   }
   if (o.expectedTotal != null && r.total == null) {
     throw deltaError('range-total-missing', '206 без полного размера файла в Content-Range');

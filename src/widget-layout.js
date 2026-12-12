@@ -145,7 +145,8 @@ function foldSizeControls(scale, size, fontSize, textScale) {
 // store) одинаково означают «уже сделано» — повторная миграция не
 // должна сбрасывать включённое пользователем (урок 2.2.6, ПВИД2-229).
 function migrationDone(v) {
-  return v === true || (typeof v === 'string' && v.trim().toLowerCase() === 'true');
+  // ПJ-МИГР230: единый migrationDone — true/'true'/1 во всех миграциях.
+  return v === true || v === 1 || (typeof v === 'string' && v.trim().toLowerCase() === 'true');
 }
 function migrateSizeControls(settings) {
   const s = Object.assign({}, settings || {});

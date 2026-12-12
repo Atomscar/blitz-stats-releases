@@ -54,8 +54,7 @@ test('№6 прогноз: пустые/битые данные не выдум�
     [{ tankId: 1, name: 'X', battles: 100, wins: 150 }],
     {},
   );
-  assert.equal(f.rows[0].winrate, 100); // победы клампятся боями
-  assert.equal(f.rows[0].avgDamage, null);
+  assert.deepEqual(f.rows, []); // победы>боёв — невозможные данные, строка честно отброшена, не кламп в 100%
 });
 
 test('№11 лига и расстояние до следующей', () => {
@@ -177,10 +176,10 @@ test('№12 новые квесты считаются из карьеры и с
       x,
     ]),
   );
-  assert.equal(broken['wins-10000'].progress, 10); // победы не больше боёв
+  assert.equal(broken['wins-10000'].progress, 0); // ПГ-ЦИФ230: победы>боёв — битые данные, не clamp
 });
 
-test('№14 сравнение: опыт за бой и кламп винрейта', () => {
+test('№14 сравнение: опыт за бой, винрейт невозможный — null не clamp', () => {
   const r = TankCompare.compareTanks(1, 2, {
     specs: { tanks: {} },
     statsA: { battles: 100, wins: 150, damage_dealt: 200000, survived_battles: 120, xp: 80000 },
@@ -188,8 +187,8 @@ test('№14 сравнение: опыт за бой и кламп винрей�
     names: { 1: 'A', 2: 'B' },
   });
   const byKey = Object.fromEntries(r.rows.map((x) => [x.key, x]));
-  assert.equal(byKey.myWinrate.a, 100);
-  assert.equal(byKey.mySurvival.a, 100);
+  assert.equal(byKey.myWinrate.a, null);
+  assert.equal(byKey.mySurvival.a, null);
   assert.equal(byKey.myAvgXp.a, 800);
   assert.equal(byKey.myAvgXp.b, 600);
   assert.equal(byKey.myAvgXp.better, 'a');

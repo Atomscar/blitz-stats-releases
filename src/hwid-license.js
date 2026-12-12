@@ -44,7 +44,12 @@ function isPlaceholder(s) {
       !s.x.startsWith('__')
     );
   }
-  return !s || typeof s !== 'string' || (s.startsWith('__') && s.endsWith('__'));
+  if (!s || typeof s !== 'string') return true;
+  if (s.startsWith('__') && s.endsWith('__')) return true;
+  // ПЛИЦ2-230: сервер лицензий/триала — только https. http://-URL
+  // настроенным не считается (токены/ключи по открытому каналу не ходят).
+  if (s.includes('://') && !s.startsWith('https://')) return true;
+  return false;
 }
 
 /** Сервер лицензий настроен (адрес + публичный ключ), а не плейсхолдеры. */
@@ -111,7 +116,11 @@ function shortPcId(fp) {
 // ---------- Локальная запись лицензии, привязанная к HWID ----------
 function buildLocalLicenseRecord({ key, fingerprint: fp, now }) {
   // ПЛИЦ: нулевой отпечаток не привязывает и не активирует.
+  // ПЛИЦ2-230: weak-привязка запрещена — нужно >=2 ядерных компонента
+  // (board/disk/uuid); один компонент или board+fallback не привязывают.
   if (!fp || !fp.fingerprint || !fp.available) return null;
+  const core = ['board', 'disk', 'uuid'].filter((n) => fp.components && fp.components[n]).length;
+  if (core < 2) return null;
   const at = new Date(now || Date.now());
   return {
     key,
@@ -163,6 +172,7 @@ function migrateLegacyLicense(license, currentFp, legacyMatches) {
     fingerprint: currentFp,
     now: Date.parse(license.activatedAt || '') || undefined,
   });
+  if (!rec) return null; // ПЛИЦ2-230: weak/пустой отпечаток — не бросаем
   rec.migratedFrom = 'machineId';
   rec.revokedCheck = license.revokedCheck || 'pending';
   rec.onlineChecked = !!license.onlineChecked;
@@ -216,7 +226,8 @@ function trialReuseDecision(storedTrialHwid, currentFp) {
 const FALLBACK_REASONS = new Set([
   'server_unreachable', // нет сети / Worker недоступен
   'server_license_disabled', // флаг выключен (не должно случаться при true)
-  'bad_server_token', // сервер вернул повреждённый токен
+  // ПЛИЦ2-230: bad_server_token НЕ fallback — битый/подменённый ответ
+  // сервера не уводит в локальную активацию в обход вердикта.
   'not_configured', // SERVER_URL / ключ — плейсхолдеры
 ]);
 

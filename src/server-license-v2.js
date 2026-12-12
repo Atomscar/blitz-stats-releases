@@ -36,7 +36,8 @@ const DAY_MS = 24 * 60 * 60 * 1000;
 // «2 дня», в прошлом — 0; null — бессрочный). Та же семантика, что на сервере.
 function daysLeftUntil(expiresAtMs, nowMs) {
   if (expiresAtMs === null || expiresAtMs === undefined) return null;
-  if (!Number.isFinite(expiresAtMs)) return null; // мусор — не NaN/Infinity в UI
+  // ПЛИЦ2-230: мусорный срок (Infinity/NaN) — не «бессрочно» (null), а 0.
+  if (!Number.isFinite(expiresAtMs)) return 0;
   const now = Number.isFinite(nowMs) ? nowMs : Date.now();
   return Math.max(0, Math.ceil((expiresAtMs - now) / DAY_MS));
 }
@@ -80,8 +81,10 @@ function formatLicenseRemaining(expiresAtMs, nowMs) {
 // Возвращает { keyExpiresAt, expired }.
 function resolveKeyExpiry({ tokenValid, tokenExpiresAt, storedExpiresAt, nowMs }) {
   const now = Number.isFinite(nowMs) ? nowMs : Date.now();
+  // ПЛИЦ2-230: валидный токен с expiresAt=null — бессрочный, старый
+  // storedExpiresAt его не перекрывает.
   const raw =
-    tokenValid && tokenExpiresAt !== null && tokenExpiresAt !== undefined
+    tokenValid && tokenExpiresAt !== undefined
       ? tokenExpiresAt
       : storedExpiresAt !== null && storedExpiresAt !== undefined
         ? storedExpiresAt
@@ -127,6 +130,11 @@ function verifyOfflineToken(token, publicKeyJwk, nowMs) {
     if (payload.exp <= payload.iat || payload.exp - payload.iat > GRACE_MS + SKEW_MS) {
       return { valid: false, reason: 'bad_token', payload };
     }
+    // ПЛИЦ2-230: iat из будущего — токен «ещё не выдан», не валиден
+    // (допуск только на скос часов сервера).
+    if (payload.iat > now0 + SKEW_MS) {
+      return { valid: false, reason: 'bad_token', payload };
+    }
     if (saneExpiresAt(payload.expiresAt) === undefined) {
       return { valid: false, reason: 'bad_token', payload };
     }
@@ -162,14 +170,19 @@ async function postJson(deps, path, body, timeoutMs) {
 function serverAnswer(r) {
   const data = r && r.data;
   if (!data || typeof data !== 'object' || Array.isArray(data)) return null;
-  if (r.httpStatus >= 500) return null;
+  // ПЛИЦ2-230: вердикты нашего Worker — 200/201, bad_request — 400,
+  // rate_limited — 429. Прочие статусы (403/404 прокси/captive-portal,
+  // 5xx) — не вердикт: {ok:false,reason:'revoked'} от прокси ключ не отзывает.
+  if (![200, 201, 400, 429].includes(r.httpStatus)) return null;
   if (data.ok === true && !(r.httpStatus >= 200 && r.httpStatus < 300)) return null;
   return data;
 }
 // Токен привязан к ПК: fingerprint в подписанном payload сверяется с текущим.
 function tokenMatchesPc(payload, fingerprint) {
   const want = payload && payload.fingerprint;
-  if (!want) return true; // старые токены без fingerprint
+  // ПЛИЦ2-230: fingerprint в токене обязателен — токен без привязки
+  // чужому ПК не подходит (импорт чужой резервной копии закрыт).
+  if (!want) return false;
   const have =
     typeof fingerprint === 'string' ? fingerprint : fingerprint && fingerprint.fingerprint;
   return !!have && have === want;
@@ -444,9 +457,17 @@ function importLicenseFile(deps, filePath) {
       message: 'Эта резервная копия выдана другому компьютеру.',
     };
   }
-  deps.safeStorage.set(OFFLINE_TOKEN_KEY, data.token);
   const keyExpiresAt =
     v.payload.expiresAt !== undefined && v.payload.expiresAt !== null ? v.payload.expiresAt : null;
+  // ПЛИЦ2-230: импорт истёкшего ключа — не ok, токен не сохраняем.
+  if (keyExpiresAt !== null && Date.now() > keyExpiresAt) {
+    return {
+      ok: false,
+      reason: 'expired',
+      message: 'Срок действия ключа из резервной копии истёк.',
+    };
+  }
+  deps.safeStorage.set(OFFLINE_TOKEN_KEY, data.token);
   return {
     ok: true,
     keyId: data.keyId,

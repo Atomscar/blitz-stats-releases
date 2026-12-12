@@ -69,7 +69,12 @@
   }
 
   function luminance(hex) {
-    var h = String(hex).replace('#', '');
+    var h = String(hex == null ? '' : hex)
+      .replace('#', '')
+      .trim();
+    // ПРЕНД-C8: короткий #rgb расширяется; невалидный hex — null, не NaN.
+    if (/^[0-9a-fA-F]{3}$/.test(h)) h = h[0] + h[0] + h[1] + h[1] + h[2] + h[2];
+    if (!/^[0-9a-fA-F]{6}$/.test(h)) return null;
     var r = parseInt(h.slice(0, 2), 16) / 255;
     var g = parseInt(h.slice(2, 4), 16) / 255;
     var b = parseInt(h.slice(4, 6), 16) / 255;
@@ -84,6 +89,7 @@
   function contrast(a, b) {
     var la = luminance(a),
       lb = luminance(b);
+    if (la == null || lb == null) return null;
     var hi = Math.max(la, lb),
       lo = Math.min(la, lb);
     return (hi + 0.05) / (lo + 0.05);
@@ -107,9 +113,18 @@
     [60, '#56B4E9', '#0072B2'],
     [50, '#E69F00', '#B45309'],
   ];
-  var CB_LOW = ['#E86A00', '#B34700'];
+  var CB_LOW = ['#F07D12', '#B34700'];
   function cbScale(v, thresholds, scheme) {
     // thresholds: [tHigh, tWin, tMid, tNeutral] — пороги конкретной метрики.
+    // ПРЕНД-C8: без валидных порогов — шкала винрейта по умолчанию, не краш.
+    if (
+      !Array.isArray(thresholds) ||
+      thresholds.length < 4 ||
+      thresholds.slice(0, 4).some(function (t) {
+        return typeof t !== 'number' || !isFinite(t);
+      })
+    )
+      thresholds = [70, 60, 50, 40];
     var c = cbColors(scheme);
     var bands = [
       [thresholds[0], CB_BANDS[0][1], CB_BANDS[0][2]],
@@ -184,9 +199,12 @@
   // Иконки Feather (MIT) среди вендоренных — по списку в LICENSE Lucide:
   var FEATHER_DERIVED = ['check', 'clipboard', 'command', 'download', 'moon', 'search', 'x'];
   function lucide(name, size) {
+    // ПРЕНД-C8: только собственные иконки ('constructor' — не иконка),
+    // размер — только число (attribute breakout невозможен).
+    if (!Object.prototype.hasOwnProperty.call(LUCIDE, name)) return '';
     var inner = LUCIDE[name];
-    if (!inner) return '';
-    var s = size || 16;
+    var num = Number(size);
+    var s = isFinite(num) && num > 0 ? Math.min(64, Math.max(8, Math.round(num))) : 16;
     return (
       '<svg class="lucide-icon" width="' +
       s +
@@ -220,7 +238,7 @@
     click: { web: null, exe: null },
   };
   function cueKind(cue, platform) {
-    var c = SEMANTIC_CUES[cue];
+    var c = Object.prototype.hasOwnProperty.call(SEMANTIC_CUES, cue) ? SEMANTIC_CUES[cue] : null;
     if (!c) return null;
     return platform === 'exe' ? c.exe : c.web;
   }
@@ -232,7 +250,28 @@
   // цифры) — подтверждение. Ошибки и «загружаю…» показываются как раньше.
   // Классификатор — по тексту, чтобы не переписывать ~30 мест присвоения
   // updateMsg: сначала отсекаются ошибки и загрузка, потом — успех.
-  var ERROR_MARKERS = ['не удалось', 'ошибк', 'не загрузи', 'не сохрани', 'отменено'];
+  // ПРЕНД-C8: отрицания успеха — ошибки, а не silent success:
+  // «не включено», «не сохранено», «Обновлено, но ключ не сохранён»
+  // обязаны показываться пользователю.
+  var ERROR_MARKERS = [
+    'не удалось',
+    'ошибк',
+    'не загрузи',
+    'не сохрани',
+    'отменено',
+    'не включ',
+    'не сохран',
+    'не сброш',
+    'не обновл',
+    'не загруж',
+    'не смен',
+    'не выключ',
+    'не примен',
+    'не деактив',
+    'не нача',
+    'не применён',
+    'не применен',
+  ];
   var SUCCESS_MARKERS = [
     'обновлен',
     'обновлена',
@@ -289,11 +328,24 @@
   // элементов .val: снимок текстов до перерисовки, подсветка после.
   // Подсвечиваются только ИЗМЕНИВШИЕСЯ значения; при первой загрузке
   // (снимка нет) ничего не мигает.
+  function valKey(el) {
+    try {
+      if (el && typeof el.getAttribute === 'function') {
+        var k = el.getAttribute('data-flash-key');
+        if (k) return k;
+      }
+      if (el && el.id) return '#' + el.id;
+    } catch (e) {
+      /* нет DOM */
+    }
+    return null;
+  }
   function snapshotVals(doc) {
     var out = [];
     try {
       var nodes = doc.querySelectorAll('.val');
-      for (var i = 0; i < nodes.length; i++) out.push(nodes[i].textContent);
+      for (var i = 0; i < nodes.length; i++)
+        out.push({ k: valKey(nodes[i]), t: nodes[i].textContent });
     } catch (e) {
       /* нет DOM — тесты/Node */
     }
@@ -304,8 +356,31 @@
     var n = 0;
     try {
       var nodes = doc.querySelectorAll('.val');
-      for (var i = 0; i < nodes.length && i < prev.length; i++) {
-        if (nodes[i].textContent !== prev[i]) {
+      // ПРЕНД-C8: сравнение по ключу элемента, а не по позиции —
+      // вставка в начало не мигает всем. Без ключей — мультисет текстов:
+      // неизменённые значения не мигают, мигает только новое/изменённое.
+      var prevByKey = {};
+      var prevTexts = [];
+      prev.forEach(function (entry) {
+        if (entry && typeof entry === 'object') {
+          if (entry.k) prevByKey[entry.k] = entry.t;
+          else prevTexts.push(entry.t);
+        } else prevTexts.push(entry);
+      });
+      for (var i = 0; i < nodes.length; i++) {
+        var key = valKey(nodes[i]);
+        var text = nodes[i].textContent;
+        var changed = false;
+        if (key && Object.prototype.hasOwnProperty.call(prevByKey, key)) {
+          changed = prevByKey[key] !== text;
+        } else if (key && Object.keys(prevByKey).length && !prevTexts.length) {
+          changed = false; // новый элемент с ключом — не «изменившееся значение»
+        } else {
+          var idx = prevTexts.indexOf(text);
+          if (idx === -1) changed = true;
+          else prevTexts.splice(idx, 1);
+        }
+        if (changed) {
           nodes[i].classList.add('delta-flash');
           n++;
         }
@@ -321,9 +396,17 @@
   // view-anim агента анимаций, её не трогаем. Fallback — обычный вызов.
   // При prefers-reduced-motion — тоже обычный вызов, без перехода.
   function withViewTransition(fn) {
+    // ПРЕНД-C8: fn выполняется ровно один раз — fallback в catch не
+    // зовёт её повторно, если она уже бросала (load() дважды).
+    var called = false;
+    function run() {
+      if (called) return;
+      called = true;
+      fn();
+    }
     try {
       if (typeof document === 'undefined' || !document.startViewTransition) {
-        fn();
+        run();
         return false;
       }
       if (
@@ -331,7 +414,7 @@
         window.matchMedia &&
         window.matchMedia('(prefers-reduced-motion: reduce)').matches
       ) {
-        fn();
+        run();
         return false;
       }
       // 2.1.11.3 (web) / 2.2.6 (exe): ready/finished без catch — при новой
@@ -339,15 +422,19 @@
       // skipped» падал как unhandled rejection в консоль (шум, не ломает
       // контролы). В exe та же ошибка: смена периода дважды подряд.
       var vt = document.startViewTransition(function () {
-        fn();
+        run();
       });
       if (vt && vt.ready) vt.ready.catch(function () {});
       if (vt && vt.finished) vt.finished.catch(function () {});
       return true;
     } catch (e) {
-      try {
-        fn();
-      } catch (e2) {}
+      if (!called) {
+        try {
+          run();
+        } catch (e2) {
+          /* ошибка fn уже случилась один раз — не повторяем */
+        }
+      }
       return false;
     }
   }
@@ -358,42 +445,45 @@
   // Команды, которых нет на стороне (нет аккаунта / нет PNG), фильтруются
   // при показе по полю needs.
   var COMMANDS = [
-    { id: 'refresh', title: 'Обновить статистику', hint: 'Живые данные сервера', keys: '' },
-    { id: 'new-session', title: 'Новая сессия', hint: 'Сбросить счётчик сессии', keys: '' },
-    { id: 'go-main', title: 'Перейти: Статистика', hint: 'Главная вкладка', keys: '' },
-    { id: 'go-vehicles', title: 'Перейти: Техника', hint: 'Статистика по танкам', keys: '' },
-    { id: 'go-session', title: 'Перейти: Сессия', hint: 'Бои сессии и история', keys: '' },
-    { id: 'settings', title: 'Открыть настройки', hint: 'Тема, звук, ключи', keys: '' },
+    { id: 'refresh', title: 'Обновить статистику', hint: 'Живые данные сервера' },
+    { id: 'new-session', title: 'Новая сессия', hint: 'Сбросить счётчик сессии' },
+    { id: 'go-main', title: 'Перейти: Статистика', hint: 'Главная вкладка' },
+    { id: 'go-vehicles', title: 'Перейти: Техника', hint: 'Статистика по танкам' },
+    { id: 'go-session', title: 'Перейти: Сессия', hint: 'Бои сессии и история' },
+    { id: 'settings', title: 'Открыть настройки', hint: 'Тема, звук, ключи' },
     {
       id: 'colorblind',
       title: 'Режим для дальтоников: вкл/выкл',
       hint: 'Палитра Okabe–Ito',
-      keys: '',
     },
-    { id: 'scheme', title: 'Схема: тёмная / светлая', hint: 'Переключить схему', keys: '' },
+    { id: 'scheme', title: 'Схема: тёмная / светлая', hint: 'Переключить схему' },
     {
       id: 'copy-nick',
       title: 'Скопировать ник',
       hint: 'Ник текущего аккаунта',
-      keys: '',
       needs: 'account',
     },
     {
       id: 'export-png',
       title: 'Скачать PNG-карточку',
       hint: 'Статистика картинкой',
-      keys: '',
       needs: 'account',
     },
-    { id: 'whats-new', title: 'Что нового', hint: 'История версий', keys: '' },
-    { id: 'search', title: 'Найти игрока', hint: 'По нику или клану', keys: '' },
+    { id: 'whats-new', title: 'Что нового', hint: 'История версий' },
+    { id: 'search', title: 'Найти игрока', hint: 'По нику или клану' },
   ];
   function filterCommands(q, hasAccount) {
-    var query = (q || '').toLowerCase().replace(/ё/g, 'е').trim();
+    // ПРЕНД-C8: q любого типа не крашит; поиск также по id команды.
+    // Мёртвое поле keys убрано: реальных хоткеев у команд нет, палитра
+    // открывается Ctrl+K — выдумывать сочетания нельзя.
+    var query = String(q == null ? '' : q)
+      .toLowerCase()
+      .replace(/ё/g, 'е')
+      .trim();
     return COMMANDS.filter(function (c) {
       if (c.needs === 'account' && !hasAccount) return false;
       if (!query) return true;
-      var hay = (c.title + ' ' + c.hint).toLowerCase().replace(/ё/g, 'е');
+      var hay = (c.id + ' ' + c.title + ' ' + c.hint).toLowerCase().replace(/ё/g, 'е');
       return query.split(/\s+/).every(function (w) {
         return hay.indexOf(w) !== -1;
       });

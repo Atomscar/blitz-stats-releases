@@ -21,16 +21,51 @@
 const fs = require('fs');
 const path = require('path');
 
+function globToRegExp(glob) {
+  const esc = glob.replace(/[.+^${}()|[\]\\]/g, '\\$&');
+  const re = esc
+    .split('**/')
+    .map((part) => part.replace(/\*/g, '[^/]*'))
+    .join('(?:.*/)?');
+  return new RegExp('^' + re + '$');
+}
+function patternMatches(rel, pattern) {
+  if (pattern === rel) return true;
+  if (pattern.endsWith('/**/*')) {
+    const dir = pattern.slice(0, -5);
+    return rel === dir || rel.startsWith(dir + '/');
+  }
+  if (pattern.includes('*')) return globToRegExp(pattern).test(rel);
+  return false;
+}
 function coveredByFiles(rel, patterns) {
+  // ПКАНАЛ230: '!'-исключения учитываются, порядок важен (последний
+  // совпавший паттерн решает, как в electron-builder).
+  let covered = false;
   for (const pattern of patterns) {
-    if (pattern.startsWith('!')) continue;
-    if (pattern === rel) return true;
-    if (pattern.endsWith('/**/*')) {
-      const dir = pattern.slice(0, -5);
-      if (rel === dir || rel.startsWith(dir + '/')) return true;
+    if (pattern.startsWith('!')) {
+      if (patternMatches(rel, pattern.slice(1))) covered = false;
+    } else if (patternMatches(rel, pattern)) {
+      covered = true;
     }
   }
-  return false;
+  return covered;
+}
+function bareRequires(filePath) {
+  const src = fs.readFileSync(filePath, 'utf8');
+  const out = [];
+  const re = /(?:require|lazyRequire)\(\s*['"]([^.'"][^'"]*)['"]\s*\)/g;
+  let m;
+  while ((m = re.exec(src)) !== null) out.push(m[1]);
+  return out;
+}
+function joinDirnameLiterals(filePath) {
+  const src = fs.readFileSync(filePath, 'utf8');
+  const out = [];
+  const re = /path\.join\(\s*__dirname\s*,\s*['"]([^'"]+\.js)['"]\s*\)/g;
+  let m;
+  while ((m = re.exec(src)) !== null) out.push(m[1]);
+  return out;
 }
 
 function localRequires(filePath) {
@@ -92,6 +127,73 @@ function checkPackCompleteness(rootDir, mirrorPkgPath) {
             "') -> " +
             rel +
             ' НЕ покрыт build.files (класс бага 2.2.6)',
+        );
+      }
+    }
+  }
+
+  // 1б) renderer-скрипты и path.join(__dirname, 'x.js') — та же проверка.
+  const rendererEntryFiles = fs.existsSync(path.join(rootDir, 'renderer'))
+    ? fs
+        .readdirSync(path.join(rootDir, 'renderer'))
+        .filter((f) => f.endsWith('.js'))
+        .map((f) => path.join(rootDir, 'renderer', f))
+    : [];
+  for (const file of rendererEntryFiles) {
+    for (const spec of localRequires(file)) {
+      const resolved = resolveLocal(file, spec);
+      if (!resolved) continue; // renderer может требовать модули браузера
+      const rel = path.relative(rootDir, resolved).split(path.sep).join('/');
+      checked += 1;
+      if (!coveredByFiles(rel, patterns)) {
+        errors.push(
+          'renderer/' +
+            path.basename(file) +
+            ": require('" +
+            spec +
+            "') -> " +
+            rel +
+            ' НЕ покрыт build.files',
+        );
+      }
+    }
+  }
+  for (const file of entryFiles) {
+    for (const lit of joinDirnameLiterals(file)) {
+      checked += 1;
+      if (!coveredByFiles(lit, patterns)) {
+        errors.push(
+          path.basename(file) + ": path.join(__dirname, '" + lit + "') НЕ покрыт build.files",
+        );
+      }
+    }
+  }
+  // 1в) bare require('pkg'): пакет обязан быть в dependencies и покрыт
+  // node_modules-паттерном build.files (electron/original-fs даёт рантайм).
+  const RUNTIME_BARE = new Set(['electron', 'original-fs']);
+  const BUILTINS = new Set(
+    require('node:module').builtinModules.map((x) => x.replace(/^node:/, '')),
+  );
+  const dependencies = pkg.dependencies || {};
+  const bareSeen = new Set();
+  for (const file of [...entryFiles, ...rendererEntryFiles]) {
+    for (const spec of bareRequires(file)) {
+      const bare = spec.replace(/^node:/, '');
+      const pkgName = bare.startsWith('@')
+        ? bare.split('/').slice(0, 2).join('/')
+        : bare.split('/')[0];
+      if (BUILTINS.has(pkgName) || RUNTIME_BARE.has(pkgName) || bareSeen.has(pkgName)) continue;
+      bareSeen.add(pkgName);
+      checked += 1;
+      if (!Object.prototype.hasOwnProperty.call(dependencies, pkgName)) {
+        errors.push("bare require('" + spec + "'): пакета " + pkgName + ' нет в dependencies');
+      } else if (!patterns.some((pat) => pat === 'node_modules/' + pkgName + '/**/*')) {
+        errors.push(
+          "bare require('" +
+            spec +
+            "'): нет паттерна node_modules/" +
+            pkgName +
+            '/**/* в build.files',
         );
       }
     }

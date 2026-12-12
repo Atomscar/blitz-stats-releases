@@ -133,13 +133,12 @@ function evaluateTrial(input = {}) {
     }
   }
   if (ans && ans.ok === true) {
-    // ok:true без конечного endsAt в будущем — не доказательство триала:
-    // битый/подменённый ответ не даёт Pro (подписанный токен проверяет клиент).
-    const endsAt = Number.isFinite(ans.endsAt)
-      ? ans.endsAt
-      : token && Number.isFinite(token.endsAt)
-        ? token.endsAt
-        : null;
+    // ПТРИАЛ230: ok:true без валидного подписанного токена — не доказательство
+    // триала: неподписанный endsAt из ответа Pro не даёт.
+    if (!token || !token.validSignature) {
+      return out('NETWORK_ERROR', null, false, 'ok_without_valid_token', false);
+    }
+    const endsAt = cappedEndsAt(token);
     if (endsAt === null) return out('NETWORK_ERROR', null, false, 'ok_without_ends', false);
     if (endsAt <= now) return out('TRIAL_EXPIRED', 0, false, 'check_ok_past_ends', false);
     const daysLeft = (endsAt - now) / DAY_MS;
@@ -152,9 +151,15 @@ function evaluateTrial(input = {}) {
     // была успешная проверка, но токен потерян/подделан — это не триал.
     return out('NO_TRIAL', null, false, token ? 'token_invalid' : 'never_checked', false);
   }
-  const endsAt = token.endsAt;
+  const endsAt = cappedEndsAt(token);
   if (!Number.isFinite(endsAt)) {
     return out('NO_TRIAL', null, false, 'token_no_expiry', false);
+  }
+  // ПТРИАЛ230: grace дольше 2 дней (+12ч skew) — невалидный токен
+  // целиком, а не обрезанный: graceEndsAt через 10 лет Pro не даёт.
+  const graceCap = endsAt + TRIAL_OFFLINE_GRACE_DAYS * DAY_MS + 12 * 60 * 60 * 1000;
+  if (Number.isFinite(token.graceEndsAt) && token.graceEndsAt > graceCap) {
+    return out('NO_TRIAL', null, false, 'token_bad_grace', false);
   }
   const graceEndsAt = Number.isFinite(token.graceEndsAt)
     ? token.graceEndsAt
@@ -179,7 +184,27 @@ function evaluateTrial(input = {}) {
 
 // Событийная обёртка для main-процесса: какой переход совершить по событию.
 // Возвращает новый state; чистая функция, состояние хранит вызывающий код.
+// Кап endsAt по issuedAt: триал длиннее TRIAL_DAYS (+12ч skew) невозможен.
+function cappedEndsAt(token) {
+  if (!token || !Number.isFinite(token.endsAt)) return null;
+  if (Number.isFinite(token.issuedAt)) {
+    const cap = token.issuedAt + TRIAL_DAYS * DAY_MS + 12 * 60 * 60 * 1000;
+    if (token.endsAt > cap) return null;
+    if (token.endsAt <= token.issuedAt) return null;
+  }
+  return token.endsAt;
+}
+
 function transition(state, event) {
+  // ПТРИАЛ230: отозванный/дубликат — терминальные: CHECK_OK/TRIAL_STARTED
+  // их не воскрешают (новый триал возможен только новым серверным токеном
+  // через evaluateTrial, а не локальным переходом).
+  if (
+    (state === 'TRIAL_REVOKED' || state === 'TRIAL_DENIED_DUPLICATE') &&
+    (event === 'CHECK_OK' || event === 'TRIAL_STARTED' || event === 'CHECK_OFFLINE')
+  ) {
+    return state;
+  }
   switch (event) {
     case 'TRIAL_STARTED':
       return 'TRIAL_ACTIVE';
@@ -256,7 +281,11 @@ function buildAccessContract(input) {
   const make = (state, certainty, reason, daysLeft) => ({
     version: ACCESS_CONTRACT_VERSION,
     state: state,
-    proAllowed: ACCESS_PRO_STATES.includes(state) && certainty !== 'uncertain',
+    // ПТРИАЛ230: отрицательные дни — срок вышел, Pro нет, как ни назови состояние.
+    proAllowed:
+      ACCESS_PRO_STATES.includes(state) &&
+      certainty !== 'uncertain' &&
+      !(Number.isFinite(daysLeft) && daysLeft < 0),
     certainty: certainty,
     reason: reason || null,
     daysLeft: Number.isFinite(daysLeft) ? daysLeft : null,
@@ -297,6 +326,19 @@ function validateAccessContract(contract) {
     errors.push('pro-without-pro-state');
   if (c.proAllowed === true && c.certainty === 'uncertain') errors.push('pro-from-uncertainty');
   if (c.daysLeft !== null && !Number.isFinite(c.daysLeft)) errors.push('bad-daysLeft');
+  if (c.proAllowed === true && Number.isFinite(c.daysLeft) && c.daysLeft < 0)
+    errors.push('pro-with-negative-days');
+  // Строгая схема: лишние поля (секреты в контракте) запрещены.
+  const allowed = [
+    'version',
+    'state',
+    'proAllowed',
+    'certainty',
+    'reason',
+    'daysLeft',
+    'checkedAt',
+  ];
+  for (const k of Object.keys(c)) if (!allowed.includes(k)) errors.push('extra-field:' + k);
   if (typeof c.checkedAt !== 'string' || !Number.isFinite(Date.parse(c.checkedAt)))
     errors.push('bad-checkedAt');
   try {

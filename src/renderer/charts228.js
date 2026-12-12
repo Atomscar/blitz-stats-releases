@@ -55,7 +55,8 @@
     return isNum(v) ? Math.round(v).toLocaleString('ru-RU') : '—';
   }
   function fmtPct(v) {
-    return isNum(v) ? v.toFixed(2).replace('.', ',') + '%' : '—';
+    // ПРЕНД-H230: процент вне 0..100 — невозможное, честное «—» (не 150,00%).
+    return isNum(v) && v >= 0 && v <= 100 ? v.toFixed(2).replace('.', ',') + '%' : '—';
   }
   function plural(n, one, few, many) {
     const m10 = Math.abs(n) % 10;

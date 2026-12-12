@@ -16,70 +16,82 @@
 // внешний tesseract.exe. Модуль принимает ocr-функцию снаружи, поэтому
 // движок подключается одной строкой, когда появится зависимость.
 // Скриншот игры не читается из памяти/файлов игры — только файл, выбранный игроком.
+// ПОКР230: scanBattleScreenshot НЕ подключён к main и подключать его
+// ради «оживления» нельзя — статистика соперников по экрану загрузки
+// это зона риска бана/честной игры. Модуль — каркас с явной пометкой,
+// не live-функция.
+const { strictNum, strictPct, strictId } = require('./strict-num230.js');
 
 // Геометрия стандартного ростера 7×7 в долях ширины/высоты скриншота.
 // Левая команда x 0.02–0.46, правая 0.54–0.98; строки — в средней полосе
 // экрана загрузки (0.18–0.82 высоты). Компактный ростер (preferential)
 // уже/выше — для него та же сетка, но строки плотнее: параметр compact.
 function rosterGeometry(width, height, compact) {
-  const rows = [];
-  const top = compact ? 0.22 : 0.18;
-  const bottom = compact ? 0.78 : 0.82;
-  for (let i = 0; i < 7; i++) {
-    const y0 = top + ((bottom - top) * i) / 7;
-    const y1 = top + ((bottom - top) * (i + 1)) / 7;
-    rows.push({
-      index: i,
-      left: {
-        x: Math.round(width * 0.02),
-        y: Math.round(height * y0),
-        w: Math.round(width * 0.44),
-        h: Math.round(height * (y1 - y0)),
-      },
-      right: {
-        x: Math.round(width * 0.54),
-        y: Math.round(height * y0),
-        w: Math.round(width * 0.44),
-        h: Math.round(height * (y1 - y0)),
-      },
-    });
-  }
-  return rows;
+  const w = strictNum(width);
+  const h = strictNum(height);
+  const W = w != null && w > 0 ? w : 0;
+  const H = h != null && h > 0 ? h : 0;
+  // Единственный источник геометрии — относительная; здесь только
+  // масштабирование в пиксели.
+  return rosterGeometryRelative(compact).map((row) => ({
+    index: row.index,
+    left: {
+      x: Math.round(W * row.left.x),
+      y: Math.round(H * row.left.y),
+      w: Math.round(W * row.left.w),
+      h: Math.round(H * row.left.h),
+    },
+    right: {
+      x: Math.round(W * row.right.x),
+      y: Math.round(H * row.right.y),
+      w: Math.round(W * row.right.w),
+      h: Math.round(H * row.right.h),
+    },
+  }));
 }
 
 // Чистка строки OCR в кандидата на ник: убираем клан-тег [TAG], пробелы
 // по краям, мусорные символы. Ник в Blitz: 3–24 символа, латиница/цифры/_/-.
 function cleanNickname(raw) {
-  if (!raw) return '';
-  let s = String(raw)
-    .replace(/^\s*\[[^\]]*\]\s*/, '')
-    .trim();
-  s = s.replace(/[\s|Il]{2,}/g, ''); // артефакты OCR на границах
-  s = s.replace(/[^A-Za-z0-9_\-.\u0400-\u04FF]/g, '');
-  return s.slice(0, 24);
+  if (typeof raw !== 'string') return '';
+  // Клан-тег в любом месте отделяется, не склеивается с ником.
+  const noTag = raw.replace(/\[[^\]]*\]/g, ' ').trim();
+  // Ник — один токен; ll/II внутри ника НЕ режутся (Hillbilly цел).
+  const token = noTag.split(/\s+/).filter(Boolean)[0] || '';
+  const cleaned = token
+    .replace(/^[^A-Za-z0-9\u0400-\u04FF]+/, '')
+    .replace(/[^A-Za-z0-9_\-.\u0400-\u04FF]/g, '');
+  // Усечения до 24 нет: длинный мусор остаётся длинным и честно
+  // признаётся не-ником, а не правдоподобным ником.
+  return cleaned;
 }
 
 function isPlausibleNickname(s) {
-  return typeof s === 'string' && s.length >= 3 && s.length <= 24;
+  if (typeof s !== 'string' || s.length < 3 || s.length > 24) return false;
+  if (!/^[A-Za-z0-9_\-.\u0400-\u04FF]+$/.test(s)) return false;
+  const alnum = s.replace(/[^A-Za-z0-9\u0400-\u04FF]/g, '');
+  // ---/___ не ник: нужны буквы/цифры, минимум одна буква.
+  return alnum.length >= 2 && /[A-Za-z\u0400-\u04FF]/.test(s);
 }
 
 // Точное сопоставление: lookup(nickname) -> {account_id, nickname} | null.
 // Дубликат внутри ростера или несколько кандидатов — воздержаться.
 function resolveNicknames(rawNames, lookup) {
+  const raw = Array.isArray(rawNames) ? rawNames : [];
   const seen = new Map(); // lower -> count
-  const cleaned = rawNames.map(cleanNickname);
+  const cleaned = raw.map(cleanNickname);
   cleaned.forEach((n) => {
     const k = n.toLowerCase();
     if (k) seen.set(k, (seen.get(k) || 0) + 1);
   });
-  return cleaned.map((name, i) => {
+  const out = cleaned.map((name, i) => {
     const team = i < 7 ? 'ally' : 'enemy';
     const row = i % 7;
     if (!isPlausibleNickname(name))
       return {
         team: team,
         row: row,
-        raw: rawNames[i],
+        raw: raw[i],
         nickname: null,
         status: 'unrecognized',
         reason: 'не распознано',
@@ -88,22 +100,26 @@ function resolveNicknames(rawNames, lookup) {
       return {
         team: team,
         row: row,
-        raw: rawNames[i],
+        raw: raw[i],
         nickname: name,
         status: 'abstained',
         reason: 'дубликат ника в ростере',
       };
     let found = null;
     try {
-      found = lookup(name);
+      found = typeof lookup === 'function' ? lookup(name) : null;
     } catch (e) {
       found = null;
     }
-    if (!found)
+    // Trusted — только точное совпадение ника (без учёта регистра) и
+    // положительный account_id. Чужой ник из lookup не доверяется.
+    const foundNick = found && typeof found.nickname === 'string' ? found.nickname.trim() : '';
+    const accountId = found ? strictId(found.account_id) : null;
+    if (!found || foundNick.toLowerCase() !== name.toLowerCase() || accountId == null)
       return {
         team: team,
         row: row,
-        raw: rawNames[i],
+        raw: raw[i],
         nickname: name,
         status: 'unrecognized',
         reason: 'точного совпадения в API нет',
@@ -111,37 +127,69 @@ function resolveNicknames(rawNames, lookup) {
     return {
       team: team,
       row: row,
-      raw: rawNames[i],
-      nickname: found.nickname || name,
-      accountId: found.account_id,
+      raw: raw[i],
+      nickname: foundNick,
+      accountId: accountId,
       status: 'trusted',
     };
   });
+  // Один account_id на два ника ростера — воздержаться по обоим.
+  const byAccount = new Map();
+  for (const r of out) {
+    if (r.status === 'trusted') byAccount.set(r.accountId, (byAccount.get(r.accountId) || 0) + 1);
+  }
+  for (const r of out) {
+    if (r.status === 'trusted' && byAccount.get(r.accountId) > 1) {
+      r.status = 'abstained';
+      r.reason = 'дубликат account_id в ростере';
+      delete r.accountId;
+    }
+  }
+  return out;
 }
 
 // Агрегаты команд по доверенным игрокам. statsById: account_id -> {winrate, avgDamage, battles}.
 function teamStrength(resolved, statsById) {
+  const stats = statsById && typeof statsById === 'object' ? statsById : {};
   function agg(team) {
-    const list = resolved.filter(
-      (r) => r.team === team && r.status === 'trusted' && statsById[r.accountId],
-    );
-    if (!list.length) return { trusted: 0, avgWinrate: null, avgDamage: null };
-    let wr = 0,
-      dmg = 0;
-    list.forEach((r) => {
-      wr += Number(statsById[r.accountId].winrate) || 0;
-      dmg += Number(statsById[r.accountId].avgDamage) || 0;
+    const seenIds = new Set();
+    const list = (Array.isArray(resolved) ? resolved : []).filter((r) => {
+      if (!r || r.team !== team || r.status !== 'trusted') return false;
+      const id = strictId(r.accountId);
+      if (id == null || seenIds.has(id) || !stats[id]) return false;
+      seenIds.add(id);
+      return true;
+    });
+    const metric = (get) => {
+      const vals = list.map((r) => get(stats[strictId(r.accountId)])).filter((v) => v != null);
+      return vals.length
+        ? { avg: vals.reduce((a, b) => a + b, 0) / vals.length, known: vals.length }
+        : { avg: null, known: 0 };
+    };
+    const wr = metric((st) => strictPct(st.winrate));
+    const dmg = metric((st) => {
+      const v = strictNum(st.avgDamage);
+      return v != null && v >= 0 ? v : null;
     });
     return {
       trusted: list.length,
-      avgWinrate: +(wr / list.length).toFixed(1),
-      avgDamage: Math.round(dmg / list.length),
+      avgWinrate: wr.avg != null ? +wr.avg.toFixed(1) : null,
+      avgDamage: dmg.avg != null ? Math.round(dmg.avg) : null,
+      winrateKnown: wr.known,
+      damageKnown: dmg.known,
     };
   }
-  const ally = agg('ally'),
-    enemy = agg('enemy');
+  const ally = agg('ally');
+  const enemy = agg('enemy');
   let verdict = 'недостаточно данных';
-  if (ally.avgWinrate != null && enemy.avgWinrate != null) {
+  // Вердикт — только при покрытии обеих команд (>=4 из 7 с известным
+  // винрейтом); 1 против 7 силы не доказывает, null не считается 0.
+  if (
+    ally.winrateKnown >= 4 &&
+    enemy.winrateKnown >= 4 &&
+    ally.avgWinrate != null &&
+    enemy.avgWinrate != null
+  ) {
     const d = ally.avgWinrate - enemy.avgWinrate;
     verdict =
       d >= 2
@@ -178,7 +226,11 @@ async function scanBattleScreenshot(opts) {
   try {
     ocrOut = await opts.ocr(
       opts.imagePath,
-      rosterGeometry(opts.width || 1920, opts.height || 1080, !!opts.compact),
+      rosterGeometry(
+        strictNum(opts.width) > 0 ? opts.width : 1920,
+        strictNum(opts.height) > 0 ? opts.height : 1080,
+        !!opts.compact,
+      ),
     );
   } catch (e) {
     return {
@@ -187,7 +239,10 @@ async function scanBattleScreenshot(opts) {
       message: 'OCR не смог прочитать скриншот: ' + ((e && e.message) || e),
     };
   }
-  const names = (ocrOut && ocrOut.names) || [];
+  const names =
+    ocrOut && Array.isArray(ocrOut.names)
+      ? ocrOut.names.map((n) => (typeof n === 'string' ? n : ''))
+      : [];
   if (names.length < 14)
     return {
       ok: false,
@@ -279,8 +334,8 @@ const ROI_MIN_REL = 0.005;
 function validateRelativeRoi(roi) {
   if (!roi || typeof roi !== 'object' || Array.isArray(roi))
     return { ok: false, reason: 'roi-not-object' };
-  const vals = [roi.x, roi.y, roi.w, roi.h].map(Number);
-  if (vals.some((v) => !Number.isFinite(v))) return { ok: false, reason: 'roi-not-finite' };
+  const vals = [roi.x, roi.y, roi.w, roi.h].map(strictNum);
+  if (vals.some((v) => v == null)) return { ok: false, reason: 'roi-not-finite' };
   const [x, y, w, h] = vals;
   if (x < -ROI_EPS || y < -ROI_EPS || x > 1 || y > 1)
     return { ok: false, reason: 'roi-origin-outside-frame' };
@@ -301,9 +356,12 @@ function validateRelativeRoi(roi) {
 // Игровая картинка внутри кадра при целевом aspect (по умолчанию
 // 16/9): полосы сверху/снизу (pillarbox — по бокам) не входят в ROI.
 function contentRect(frameWidth, frameHeight, targetAspect) {
-  const W = Math.floor(Number(frameWidth) || 0);
-  const H = Math.floor(Number(frameHeight) || 0);
-  const aspect = Number(targetAspect) > 0 ? Number(targetAspect) : 16 / 9;
+  const wIn = strictNum(frameWidth);
+  const hIn = strictNum(frameHeight);
+  const W = wIn != null && wIn > 0 ? Math.floor(wIn) : 0;
+  const H = hIn != null && hIn > 0 ? Math.floor(hIn) : 0;
+  const aspectIn = strictNum(targetAspect);
+  const aspect = aspectIn != null && aspectIn > 0 ? aspectIn : 16 / 9;
   if (W <= 0 || H <= 0) return null;
   const frameAspect = W / H;
   if (Math.abs(frameAspect - aspect) < 1e-9)
@@ -334,11 +392,14 @@ function contentRect(frameWidth, frameHeight, targetAspect) {
 // letterbox-план; кадр уже 4:3/выше 21:9 для ростера не годится.
 function validateFrameAspect(frameWidth, frameHeight, opts) {
   const o = opts || {};
-  const W = Number(frameWidth);
-  const H = Number(frameHeight);
-  if (!(W > 0) || !(H > 0)) return { ok: false, reason: 'bad-frame-size' };
-  const expected = Number(o.expectedAspect) > 0 ? Number(o.expectedAspect) : 16 / 9;
-  const tolerance = Number(o.tolerance) >= 0 ? Number(o.tolerance) : 0.02;
+  const W = strictNum(frameWidth);
+  const H = strictNum(frameHeight);
+  if (W == null || H == null || !(W > 0) || !(H > 0))
+    return { ok: false, reason: 'bad-frame-size' };
+  const expectedIn = strictNum(o.expectedAspect);
+  const expected = expectedIn != null && expectedIn > 0 ? expectedIn : 16 / 9;
+  const toleranceIn = strictNum(o.tolerance);
+  const tolerance = toleranceIn != null && toleranceIn >= 0 ? toleranceIn : 0.02;
   const aspect = W / H;
   const content = contentRect(W, H, expected);
   const within = Math.abs(aspect - expected) / expected <= tolerance;
@@ -394,6 +455,7 @@ function rosterGeometryRelative(compact) {
   return rows;
 }
 
+Object.freeze(OCR_PARAMS);
 module.exports = {
   rosterGeometry: rosterGeometry,
   rosterGeometryRelative: rosterGeometryRelative,

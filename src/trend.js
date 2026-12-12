@@ -33,9 +33,10 @@ function counter(v) {
   // Накопительный счётчик: целое >= 0 или null («неизвестно»).
   // Отсутствующее/битое поле — НЕ ноль: ноль побед в свежих снимках
   // рисовал ложный «спад формы -45%» (2.2.9 ПТРЕНД).
-  if (v == null || v === '' || typeof v === 'boolean') return null;
-  const n = Number(v);
-  return Number.isFinite(n) && n >= 0 ? Math.floor(n) : null;
+  // ПФАЗ230: только настоящее число (строка/массив/bool — не данные)
+  // и в разумном пределе: 1e308 боёв — невозможное, null, а не
+  // переполнение сумм агрегатов в Infinity/NaN дальше по цепочке.
+  return typeof v === 'number' && Number.isSafeInteger(v) && v >= 0 && v <= 1e12 ? v : null;
 }
 
 // Календарная дата 'YYYY-MM-DD' или ''. Снимки датируются игровым днём
@@ -115,8 +116,9 @@ function cleanSnapshot(s, date) {
 // между соседями не теряются из-за дырки в один день.
 function snapshotDeltasInternal(snapshots) {
   const byDate = {};
-  (snapshots || []).forEach((s) => {
-    if (!s) return;
+  // ПФАЗ230: не-массив (битый store) — пустой список, не throw.
+  (Array.isArray(snapshots) ? snapshots : []).forEach((s) => {
+    if (!s || typeof s !== 'object') return;
     const date = dayKey(s.date);
     if (!date) return;
     const cur = cleanSnapshot(s, date);
@@ -244,9 +246,20 @@ function wilsonInterval(wins, battles) {
 // первая), в процентных пунктах: {lowPp, highPp} или null при пустой
 // половине. Стрелка — только когда интервал целиком вне нуля.
 function newcombeWilsonPp(firstWins, firstBattles, secondWins, secondBattles) {
-  if (!(firstBattles > 0) || !(secondBattles > 0)) return null;
-  const a = wilsonInterval(Math.min(Math.max(0, firstWins), firstBattles), firstBattles);
-  const b = wilsonInterval(Math.min(Math.max(0, secondWins), secondBattles), secondBattles);
+  // ПФАЗ230: строгие счётчики; победы вне [0, бои] — невозможное
+  // (null), а не clamp до правдоподобного; мусор типов — null, не NaN.
+  const okCount = (w, b) =>
+    typeof w === 'number' &&
+    typeof b === 'number' &&
+    Number.isSafeInteger(w) &&
+    Number.isSafeInteger(b) &&
+    b > 0 &&
+    b <= 1e9 &&
+    w >= 0 &&
+    w <= b;
+  if (!okCount(firstWins, firstBattles) || !okCount(secondWins, secondBattles)) return null;
+  const a = wilsonInterval(firstWins, firstBattles);
+  const b = wilsonInterval(secondWins, secondBattles);
   const diff = b.p - a.p;
   const low = diff - Math.sqrt((b.p - b.low) ** 2 + (a.high - a.p) ** 2);
   const high = diff + Math.sqrt((b.high - b.p) ** 2 + (a.p - a.low) ** 2);
@@ -262,6 +275,22 @@ function newcombeWilsonPp(firstWins, firstBattles, secondWins, secondBattles) {
 // Единая классификация для trend и санитизации self-check: стрелка и
 // подпись выводятся из интервала, а не из порога ±0,5 п.п.
 function classifyDelta(deltaPp, ci) {
+  // ПФАЗ230: битый интервал (NaN/строки/low>high) — нет интервала,
+  // а не «стабильно» по случайным сравнениям.
+  if (
+    !ci ||
+    typeof ci.lowPp !== 'number' ||
+    typeof ci.highPp !== 'number' ||
+    !Number.isFinite(ci.lowPp) ||
+    !Number.isFinite(ci.highPp) ||
+    ci.lowPp > ci.highPp
+  ) {
+    ci = null;
+  }
+  if (typeof deltaPp !== 'number' || !Number.isFinite(deltaPp)) deltaPp = null;
+  if (deltaPp == null || (ci && (deltaPp < ci.lowPp - 1e-9 || deltaPp > ci.highPp + 1e-9))) {
+    return { arrow: '►', label: 'мало данных для вывода', significant: false };
+  }
   if (ci && ci.lowPp > 0 && deltaPp > 0) {
     return { arrow: '▲', label: 'форма растёт', significant: true };
   }
@@ -346,11 +375,18 @@ function finish(first, second, source, days, minBattles) {
 // minBattles=20, todayStr, shiftDay} — todayStr/shiftDay игрового дня
 // передаёт main.js (gameDayStr/gameDayShift).
 function computeTrend(input) {
-  input = input || {};
-  const daysIn = Math.floor(Number(input.days));
-  const days = daysIn >= 2 && daysIn <= 31 ? daysIn : WINDOW_DAYS;
-  const minIn = Math.floor(Number(input.minBattles));
-  const minBattles = minIn >= 2 ? minIn : MIN_BATTLES;
+  input = input && typeof input === 'object' ? input : {};
+  // ПФАЗ230: days/minBattles — только настоящие целые в разумных
+  // пределах; Infinity/строка/1e308 — дефолт, а не «нужно минимум
+  // Infinity боёв» в сообщении и не вечное insufficient.
+  const days =
+    Number.isSafeInteger(input.days) && input.days >= 2 && input.days <= 31
+      ? input.days
+      : WINDOW_DAYS;
+  const minBattles =
+    Number.isSafeInteger(input.minBattles) && input.minBattles >= 2 && input.minBattles <= 100000
+      ? input.minBattles
+      : MIN_BATTLES;
   const today = dayKey(input.todayStr) || gameDayKey(input.nowMs);
   const shift = typeof input.shiftDay === 'function' ? input.shiftDay : shiftDayKey;
   const windowStart = shift(today, -(days - 1)); // ровно `days` дат с сегодня
@@ -413,7 +449,9 @@ function computeTrend(input) {
 
   // Запасной путь: бои сегодняшней сессии пополам. Это не «форма за
   // 7 дней» — source честно говорит 'session', UI подписывает так же.
-  const sb = (input.sessionBattles || []).filter((b) => b && typeof b.win === 'boolean');
+  const sb = (Array.isArray(input.sessionBattles) ? input.sessionBattles : []).filter(
+    (b) => b && typeof b === 'object' && typeof b.win === 'boolean',
+  );
   if (sb.length >= minBattles) {
     const half = Math.floor(sb.length / 2);
     const toDelta = (b) => {

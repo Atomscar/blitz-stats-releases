@@ -196,7 +196,9 @@ def main():
 
     # порядок записи: сначала icon.png/logo.png, BMP последними (см. шапку)
     full.save(os.path.join(ASSETS, 'icon.png'))
-    full.save(os.path.join(ASSETS, 'logo.png'))
+    # logo.png — тот же арт, но оптимизированная копия и НЕ едет в asar
+    # (build.files: !assets/logo.png); побайтовый дубль icon.png запрещён.
+    full.save(os.path.join(ASSETS, 'logo.png'), optimize=True, compress_level=9)
     write_ico(os.path.join(ASSETS, 'icon.ico'),
               [render_icon(s, full, med) for s in ICO_SIZES])
     render_icon(32, full, med).save(os.path.join(ASSETS, 'tray-icon.png'))

@@ -7,14 +7,28 @@
 
 function num(v) {
   // ПСР229: строгий целый счётчик >= 0; строка/bool/дробь — 0 прогресса.
-  return typeof v === 'number' && Number.isInteger(v) && v >= 0 ? v : 0;
+  // ПФАЗ230: 1e308 — невозможный счётчик, не прогресс квеста.
+  return typeof v === 'number' && Number.isSafeInteger(v) && v >= 0 ? v : 0;
 }
 function pct(v) {
   // >100 — невозможное, не кламп-в-открытие.
   return typeof v === 'number' && Number.isFinite(v) && v >= 0 && v <= 100 ? v : null;
 }
 function sessionList(d) {
-  return Array.isArray(d && d.sessionBattles) ? d.sessionBattles : [];
+  const list = Array.isArray(d && d.sessionBattles) ? d.sessionBattles : [];
+  // Валидный бой сессии: объект с исходом или уроном; null/мусор
+  // марафон не открывает.
+  return list.filter(
+    (b) =>
+      b &&
+      typeof b === 'object' &&
+      !Array.isArray(b) &&
+      (typeof b.win === 'boolean' ||
+        b.result === 'win' ||
+        b.result === 'loss' ||
+        b.result === 'draw' ||
+        (typeof b.damage === 'number' && Number.isInteger(b.damage) && b.damage >= 0)),
+  );
 }
 
 function careerAll(data) {
@@ -34,7 +48,9 @@ function careerAll(data) {
   );
   const survived =
     a.survived_battles != null
-      ? Math.min(num(a.survived_battles), battles)
+      ? num(a.survived_battles) <= battles
+        ? num(a.survived_battles)
+        : 0
       : pct(a.survival) != null
         ? Math.round((battles * pct(a.survival)) / 100)
         : 0;
@@ -55,7 +71,8 @@ function careerAll(data) {
 function winStreak(battles) {
   let best = 0,
     cur = 0;
-  (battles || []).forEach((b) => {
+  // ПФАЗ230: не-массив — серия 0, не throw на битом store.
+  (Array.isArray(battles) ? battles : []).forEach((b) => {
     if (b && b.win === true) {
       cur++;
       if (cur > best) best = cur;
@@ -66,7 +83,7 @@ function winStreak(battles) {
 
 function maxField(battles, field) {
   let m = 0;
-  (battles || []).forEach((b) => {
+  (Array.isArray(battles) ? battles : []).forEach((b) => {
     const v = num(b && b[field]);
     if (v > m) m = v;
   });
@@ -114,10 +131,12 @@ const QUESTS = [
     target: 100,
     progress: (d) => {
       let m = 0;
-      (d.topTanks || d.perTank || []).forEach((t) => {
-        const v = num(t && t.battles);
-        if (v > m) m = v;
-      });
+      (Array.isArray(d.topTanks) ? d.topTanks : Array.isArray(d.perTank) ? d.perTank : []).forEach(
+        (t) => {
+          const v = num(t && t.battles);
+          if (v > m) m = v;
+        },
+      );
       return m;
     },
   },
@@ -129,10 +148,12 @@ const QUESTS = [
     target: 500,
     progress: (d) => {
       let m = 0;
-      (d.topTanks || d.perTank || []).forEach((t) => {
-        const v = num(t && t.battles);
-        if (v > m) m = v;
-      });
+      (Array.isArray(d.topTanks) ? d.topTanks : Array.isArray(d.perTank) ? d.perTank : []).forEach(
+        (t) => {
+          const v = num(t && t.battles);
+          if (v > m) m = v;
+        },
+      );
       return m;
     },
   },
@@ -144,10 +165,12 @@ const QUESTS = [
     target: 1000,
     progress: (d) => {
       let m = 0;
-      (d.topTanks || d.perTank || []).forEach((t) => {
-        const v = num(t && t.battles);
-        if (v > m) m = v;
-      });
+      (Array.isArray(d.topTanks) ? d.topTanks : Array.isArray(d.perTank) ? d.perTank : []).forEach(
+        (t) => {
+          const v = num(t && t.battles);
+          if (v > m) m = v;
+        },
+      );
       return m;
     },
   },
@@ -160,7 +183,7 @@ const QUESTS = [
     progress: (d) => {
       const a = careerAll(d);
       // Победы не могут превышать бои (битый store не даёт квест даром).
-      return Math.min(num(a.wins), num(a.battles));
+      return num(a.wins) <= num(a.battles) ? num(a.wins) : 0;
     },
   },
   {
@@ -260,11 +283,8 @@ const QUESTS = [
       const a = careerAll(d);
       if (num(a.battles) < 1000) return 0;
       if (a.hitRatePct != null) return Math.round(a.hitRatePct * 10) / 10; // карьера уже даёт точность в %
-      if (!num(a.shots)) return 0;
-      return Math.min(
-        100,
-        Math.round((1000 * Math.min(num(a.hits), num(a.shots))) / num(a.shots)) / 10,
-      );
+      if (!num(a.shots) || num(a.hits) > num(a.shots)) return 0;
+      return Math.round((1000 * num(a.hits)) / num(a.shots)) / 10;
     },
   },
 ];
@@ -278,14 +298,18 @@ const QUESTS = [
 const BASELINE_MARK = 'earlier';
 
 function recordedAt(unlocked, id) {
-  const v = unlocked ? unlocked[id] : null;
-  if (!v) return { recorded: false, at: null, baseline: false };
-  // Валидная ISO-дата — дата получения. Всё остальное truthy (метка
-  // baseline или битая запись из store) — достижение получено, но дата
-  // неизвестна: не отзываем и дату не выдумываем.
-  const ts = typeof v === 'string' && v !== BASELINE_MARK ? Date.parse(v) : NaN;
-  const at = Number.isFinite(ts) && ts <= Date.now() ? v : null;
-  return { recorded: true, at: at, baseline: !at };
+  const v = unlocked && typeof unlocked === 'object' ? unlocked[id] : null;
+  if (v === BASELINE_MARK) return { recorded: true, at: null, baseline: true };
+  // Только валидная ISO-дата — запись получения. Truthy-мусор
+  // ({evil:1}, true, число) достижением навсегда не становится.
+  if (typeof v !== 'string' || !/^\d{4}-\d{2}-\d{2}([T ]\d{2}:\d{2}.*)?$/.test(v)) {
+    return { recorded: false, at: null, baseline: false };
+  }
+  const ts = Date.parse(v);
+  if (!Number.isFinite(ts) || ts > Date.now()) {
+    return { recorded: false, at: null, baseline: false };
+  }
+  return { recorded: true, at: v, baseline: false };
 }
 
 function evaluateQuests(data, unlocked) {

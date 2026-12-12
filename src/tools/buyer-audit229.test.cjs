@@ -58,7 +58,7 @@ test('P2: тема «Светлая» и переключатель схемы �
   assert.match(index, /const effScheme =/);
   assert.match(index, /data-scheme-btn="light" class="\$\{effScheme==='light'\?'on':''\}"/);
   assert.match(index, /uiTheme:t\.dataset\.uiThemeBtn, colorScheme:t\.dataset\.uiThemeBtn==='light'\?'light':'dark'/);
-  assert.match(index, /sc==='light' \? \{colorScheme:'light', uiTheme:'light'\}/);
+  assert.match(index, /function schemeSettingsFor\(sc\)[\s\S]*?return \{colorScheme:'light', uiTheme:'light'\}/);
 });
 
 test('P2: дубли чипов и кнопки «Виджет» убраны', () => {
@@ -66,7 +66,7 @@ test('P2: дубли чипов и кнопки «Виджет» убраны', 
   assert.ok(!flag.includes("'<title>'"), 'флаг без <title> внутри SVG');
   const cls = index.slice(index.indexOf('function classIconSvg'), index.indexOf('function tankBadgesHtml'));
   assert.ok(!cls.includes('><title>'), 'значок класса без <title> внутри SVG');
-  assert.match(index, /' Виджет: клавиши'/);
+  assert.match(index, /tr\('settings\.tabWidget','Виджет: клавиши'\)/);
 });
 
 test('P2: сырая net-ошибка — человеческим текстом, без кода', () => {

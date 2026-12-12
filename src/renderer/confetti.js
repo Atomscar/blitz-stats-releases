@@ -196,7 +196,11 @@
             '(' + main.toString() + ')(this, module, true, SIZE);',
             'onmessage = function(msg) {',
             '  if (msg.data.options) {',
-            '    CONFETTI(msg.data.options).then(function () {',
+            '    (CONFETTI ? CONFETTI(msg.data.options) : Promise.resolve()).then(function () {',
+            '      if (msg.data.callback) {',
+            '        postMessage({ callback: msg.data.callback });',
+            '      }',
+            '    }).catch(function () {',
             '      if (msg.data.callback) {',
             '        postMessage({ callback: msg.data.callback });',
             '      }',
@@ -592,8 +596,6 @@
       var worker = shouldUseWorker ? getWorker() : null;
       var resizer = isLibCanvas ? setCanvasWindowSize : setCanvasRectSize;
       var initialized = canvas && worker ? !!canvas.__confetti_initialized : false;
-      var preferLessMotion =
-        typeof matchMedia === 'function' && matchMedia('(prefers-reduced-motion)').matches;
       var animationObj;
 
       function fireLocal(options, size, done) {
@@ -653,7 +655,13 @@
           globalDisableForReducedMotion || prop(options, 'disableForReducedMotion', Boolean);
         var zIndex = prop(options, 'zIndex', Number);
 
-        if (disableForReducedMotion && preferLessMotion) {
+        // ПРЕНД-C9: reduced-motion проверяется на каждый fire, а не
+        // кэшируется при создании пушки — смена ОС-настройки подхватывается.
+        if (
+          disableForReducedMotion &&
+          typeof matchMedia === 'function' &&
+          matchMedia('(prefers-reduced-motion)').matches
+        ) {
           return promise(function (resolve) {
             resolve();
           });

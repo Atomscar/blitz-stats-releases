@@ -200,9 +200,17 @@ function sparklineSvg(battles, width, height) {
   const data = sparklineData(battles);
   if (!data) return null;
   // ПВИД229: явно заданные битые размеры — null, не SVG с минусами.
-  if (width != null && !(typeof width === 'number' && Number.isFinite(width) && width > 4))
+  // ПФАЗ230: размер выше 10000px невозможен для спарклайна; 1e308
+  // переполнял координаты точек в Infinity внутри SVG-строки.
+  if (
+    width != null &&
+    !(typeof width === 'number' && Number.isFinite(width) && width > 4 && width <= 10000)
+  )
     return null;
-  if (height != null && !(typeof height === 'number' && Number.isFinite(height) && height > 4))
+  if (
+    height != null &&
+    !(typeof height === 'number' && Number.isFinite(height) && height > 4 && height <= 10000)
+  )
     return null;
   const w = width || 56;
   const h = height || 18;
@@ -264,7 +272,9 @@ const GOTO_MAP = {
   survival: ['career', 'main'],
 };
 function gotoViewFor(key, current, settings) {
-  const chain = GOTO_MAP[key];
+  // ПФАЗ230: только собственный ключ карты — 'toString'/'__proto__'
+  // наследуются от Object.prototype и роняли for..of.
+  const chain = typeof key === 'string' && Object.hasOwn(GOTO_MAP, key) ? GOTO_MAP[key] : null;
   if (!chain) return null;
   const enabled = enabledWidgetViews(settings);
   for (const v of chain) {

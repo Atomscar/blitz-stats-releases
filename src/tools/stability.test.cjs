@@ -181,7 +181,7 @@ test('33: границы после мутационного прогона (Str
   // crashUploadDecision: пустой дамп и нет эндпоинта.
   assert.equal(S.crashUploadDecision({ reportingEnabled: true, flagEnabled: true, endpoint: 'x', size: 0 }).reason, 'empty');
   assert.equal(S.crashUploadDecision({ reportingEnabled: true, flagEnabled: true, endpoint: '', size: 10 }).reason, 'no-endpoint');
-  assert.equal(S.crashUploadDecision({ reportingEnabled: true, flagEnabled: true, endpoint: 'x', size: S.CRASH_DUMP_MAX_BYTES }).upload, true);
+  assert.equal(S.crashUploadDecision({ reportingEnabled: true, flagEnabled: true, endpoint: 'https://example.com/crash', size: S.CRASH_DUMP_MAX_BYTES }).upload, true); // граница включительно, endpoint только https
   // Флаги: битый rollout — fail closed (не «всем»), чужая версия схемы
   // не применяется, строковые формы понимаются (2.2.9 ПСТАБ).
   const p = S.parseFeatureFlags({ version: 1, flags: { a: { enabled: true, rollout: 150 }, b: 'yes' } });

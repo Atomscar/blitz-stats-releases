@@ -53,6 +53,16 @@ test('2.2.9 аналитика: BH/conformal/MK/KM/SPRT/MAD известные �
   assert.equal(T.conformalInterval([1,-2,3,-4,5],100,0.2),null); // n<10 честный отказ
   const ci=T.conformalInterval([1,-2,3,-4,5,1,-2,3,-4,5],100,0.2); assert.equal(ci.half,5); assert.deepEqual([ci.lo,ci.hi],[95,105]);
   const mk=T.mannKendallTheilSen([1,2,3,4]); assert.equal(mk.slope,1); assert.equal(mk.direction,'up');
+  assert.equal(mk.downsampled,false); assert.equal(mk.sampledN,4); assert.equal(mk.sampleNote,null);
+  // ППЕРФ230: длинный ряд даунсэмплится до 200 точек, наклон — на шаг
+  // ИСХОДНОГО ряда (линейный ряд slope=1, а не ~5), подпись честная.
+  const big=T.mannKendallTheilSen(Array.from({length:1000},(_,i)=>i));
+  assert.equal(big.slope,1); assert.equal(big.direction,'up');
+  assert.equal(big.n,1000); assert.equal(big.sampledN,200); assert.equal(big.downsampled,true);
+  assert.ok(big.sampleNote.includes('200') && big.sampleNote.includes('1000'));
+  const huge=T.mannKendallTheilSen(Array.from({length:10000},(_,i)=>10000-i));
+  assert.equal(huge.slope,-1); assert.equal(huge.sampledN,200);
+  assert.equal(T.mannKendallTheilSen(new Array(100001).fill(1)),null);
   const km=T.kaplanMeier([{t:1,died:true},{t:2,died:false},{t:3,died:true}]); assert.ok(Math.abs(km.curve[0].survival-2/3)<1e-9); assert.equal(km.median,3);
   assert.equal(T.sprtTilt([0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0]).decision,'tilt');
   assert.equal(T.madAnomalies([10,11,10,12,11,10,100]).anomalies.length,1);
@@ -65,4 +75,17 @@ test('2.2.9 радар/hexbin/XLSX-XML/json-repair', () => {
   assert.ok(T.spreadsheetXml([['a<b',5]]).includes('a&lt;b'));
   assert.deepEqual(T.jsonRepairLite('{"a":1,}'),{a:1});
   assert.equal(T.jsonRepairLite('мусор'),null);
+});
+
+test('ПМУТ230 A4: Glicko RD не выше 350 даже без игр', () => {
+  assert.equal(T.glicko2({ rating: 1500, rd: 350, vol: 0.06 }, []).rd, 350);
+});
+
+test('ПФАЗ230: jsonRepairLite не отдаёт Infinity и __proto__', () => {
+  assert.deepEqual(T.jsonRepairLite('{"a":1e999}'), { a: null });
+  assert.deepEqual(T.jsonRepairLite('{"a":-1e999,}'), { a: null });
+  const repaired = T.jsonRepairLite('{"__proto__":{"polluted":1},"a":2}');
+  assert.deepEqual(repaired, { a: 2 });
+  assert.equal({}.polluted, undefined);
+  assert.equal(T.bayesShrinkRate('50', 100), null, 'строка — не счётчик');
 });

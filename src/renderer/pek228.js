@@ -98,7 +98,12 @@
   // Агрегат набора боёв. Средние — только по боям, где поле реально
   // есть (знаменатель честный); нет поля ни в одном бою — null («—»).
   function aggregate(entries) {
-    const list = Array.isArray(entries) ? entries : [];
+    // ПРЕНД-H230: null/мусор в журнале не роняет агрегат и не считается боем;
+    // цифры — только строгие неотрицательные числа.
+    const list = (Array.isArray(entries) ? entries : []).filter(
+      (e) => e && typeof e === 'object' && !Array.isArray(e),
+    );
+    const strict = (v) => (isNum(v) && v >= 0 ? v : null);
     let credits = 0;
     let creditsN = 0;
     let xp = 0;
@@ -110,20 +115,24 @@
     let wins = 0;
     let resultsN = 0;
     for (const e of list) {
-      if (e.credits != null) {
-        credits += e.credits;
+      const ec = strict(e.credits);
+      const ex = strict(e.xp);
+      const ef = strict(e.freeXp);
+      const ed = strict(e.durationMin);
+      if (ec != null) {
+        credits += ec;
         creditsN++;
-        if (e.durationMin != null && e.durationMin > 0) {
-          timedCredits += e.credits;
-          minutes += e.durationMin;
+        if (ed != null && ed > 0) {
+          timedCredits += ec;
+          minutes += ed;
         }
       }
-      if (e.xp != null) {
-        xp += e.xp;
+      if (ex != null) {
+        xp += ex;
         xpN++;
       }
-      if (e.freeXp != null) {
-        freeXp += e.freeXp;
+      if (ef != null) {
+        freeXp += ef;
         freeXpN++;
       }
       if (e.result === 'win' || e.result === 'loss' || e.result === 'draw') {
@@ -137,7 +146,8 @@
       creditsBattles: creditsN,
       creditsPerBattle: creditsN ? Math.round(credits / creditsN) : null,
       creditsPerMinute: minutes > 0 ? Math.round(timedCredits / minutes) : null,
-      timedBattles: list.filter((e) => e.credits != null && e.durationMin > 0).length,
+      timedBattles: list.filter((e) => strict(e.credits) != null && strict(e.durationMin) > 0)
+        .length,
       xp: xpN ? xp : null,
       xpPerBattle: xpN ? Math.round(xp / xpN) : null,
       freeXp: freeXpN ? freeXp : null,

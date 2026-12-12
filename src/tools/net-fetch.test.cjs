@@ -300,12 +300,12 @@ test('ПНЕТ Retry-After: потолок 5 мин, секунды и HTTP-да
   const parse = netFetchModule.parseRetryAfterMs;
   assert.equal(netFetchModule.RETRY_AFTER_CAP_MS, 300000);
   assert.equal(parse('2'), 2000);
-  assert.equal(parse('0'), 1000, 'пол 1 с');
+  assert.equal(parse('0'), 0, 'ПСЕТЬ230: Retry-After 0 — повтор сразу');
   assert.equal(parse('3000000'), 300000, 'потолок, а не 3 000 000 000 с переполнением setTimeout');
   assert.equal(parse('999999999999999999999999'), 300000, 'астрономическое значение — потолок');
   const now = Date.parse('Wed, 01 Jan 2025 00:00:00 GMT');
   assert.equal(parse('Wed, 01 Jan 2025 00:02:00 GMT', now), 120000, 'HTTP-дата в будущем');
-  assert.equal(parse('Tue, 31 Dec 2024 23:00:00 GMT', now), 1000, 'HTTP-дата в прошлом — пол 1 с');
+  assert.equal(parse('Tue, 31 Dec 2024 23:00:00 GMT', now), 0, 'HTTP-дата в прошлом — повтор сразу');
   assert.equal(parse('Wed, 01 Jan 2035 00:00:00 GMT', now), 300000, 'дата через 10 лет — потолок');
   assert.equal(parse('soon'), null);
   assert.equal(parse('-5'), null);

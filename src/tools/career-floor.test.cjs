@@ -256,3 +256,50 @@ test('mergeCareerFloor: максимум по каждому счётчику, �
   assert.equal(CareerFloor.mergeCareerFloor(null, b).regularBattles, 90);
   assert.equal(CareerFloor.mergeCareerFloor(a, null).wins, 60);
 });
+
+test('ПМУТ230 C2/C6: винрейт 100% и нулевые счётчики нового аккаунта', () => {
+  // C2: wins == battles — честные 100%, не null.
+  const r = CareerFloor.applyCareerFloor(
+    { accountId: 1, regularBattles: 5, wins: 5, losses: 0 },
+    { accountId: 1 },
+  );
+  assert.equal(r.career.winrate, 100);
+  // C6: 0 — валидный счётчик, не null (новый аккаунт без боёв).
+  const c = CareerFloor.careerCounters({ regularBattles: 0, wins: 0 });
+  assert.equal(c.regularBattles, 0);
+  assert.equal(c.wins, 0);
+});
+
+test('ПМУТ230 C4: rated при равенстве боёв не подменяется полом', () => {
+  // Живой сезон не сброшен (ratedBattles равны) — ratedWins живой,
+  // пол с другими победами при том же числе боёв не применяется.
+  const live = {
+    accountId: 1, regularBattles: 1000, wins: 500,
+    ratedBattles: 100, ratedWins: 10, ratedLosses: 90, ratedDamageDealt: 100000,
+  };
+  const floor = {
+    accountId: 1, regularBattles: 1000, wins: 500,
+    ratedBattles: 100, ratedWins: 90, ratedLosses: 10, ratedDamageDealt: 900000,
+  };
+  const r = CareerFloor.applyCareerFloor(live, { floor, accountId: 1 });
+  assert.equal(r.career.ratedBattles, 100);
+  assert.equal(r.career.ratedWins, 10, 'равенство боёв — живой rated, не пол');
+  assert.equal(r.career.ratedDamageDealt, 100000);
+});
+
+test('ПФАЗ230: мусорный вход не эхоится NaN/Infinity наружу', () => {
+  const r = CareerFloor.applyCareerFloor(null, {
+    floor: { battles: 'NaN', wins: {}, losses: -Infinity, frags: 1e308 },
+  });
+  assert.equal(r.career, null);
+  assert.equal(r.floor.losses, null);
+  assert.equal(r.floor.frags, null);
+  const bad = CareerFloor.applyCareerFloor(
+    { accountId: NaN, regularBattles: 1e308, wins: Infinity, totalBattles: NaN },
+    { accountId: 'abc' },
+  );
+  assert.equal(bad.career.accountId, null);
+  assert.equal(bad.career.regularBattles, null);
+  assert.equal(bad.career.wins, null);
+  assert.ok(Number.isFinite(bad.career.totalBattles));
+});

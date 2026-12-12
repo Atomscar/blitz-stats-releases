@@ -94,10 +94,12 @@ test('2. formatLicenseRemaining: perpetual/active/expires_today/expired', () => 
   assert.equal(tomorrow.kind, 'active');
   assert.equal(tomorrow.daysLeft, 1);
 
-  // Истекает сегодня (позже сегодня же): kind expires_today, а не active.
-  const today = serverLicense.formatLicenseRemaining(NOW + 5 * 60 * 60 * 1000, NOW);
+  // Истекает сегодня: полдень локального дня +5ч — тот же день в любом
+  // часовом поясе и в любое время запуска теста (NOW+5ч вечером = завтра).
+  const noon = new Date(); noon.setHours(12, 0, 0, 0);
+  const today = serverLicense.formatLicenseRemaining(noon.getTime() + 5 * 60 * 60 * 1000, noon.getTime());
   assert.equal(today.kind, 'expires_today');
-  assert.equal(today.dateText, new Date(NOW).toLocaleDateString('ru-RU'));
+  assert.equal(today.dateText, noon.toLocaleDateString('ru-RU'));
 
   const exp = serverLicense.formatLicenseRemaining(NOW - DAY_MS, NOW);
   assert.equal(exp.kind, 'expired');
@@ -153,8 +155,11 @@ test('4. verifyOfflineToken: expiresAt читается, истёкший — to
 
   // nowMs: тот же токен при «откате часов» назад — валиден, при будущем
   // времени после exp — token_expired (проверка уважает переданное время).
+  // ПЛИЦ2-230: iat из будущего дальше скоса часов — токен не валиден;
+  // откат в пределах скоса (1ч) валидность не ломает.
   const v4 = serverLicense.verifyOfflineToken(tok, pubJwk, NOW - 30 * DAY_MS);
-  assert.equal(v4.valid, true);
+  assert.equal(v4.valid, false);
+  assert.equal(serverLicense.verifyOfflineToken(tok, pubJwk, NOW - 60 * 60 * 1000).valid, true);
   const v5 = serverLicense.verifyOfflineToken(tok, pubJwk, NOW + 15 * DAY_MS);
   assert.equal(v5.valid, false);
   assert.equal(v5.reason, 'token_expired');

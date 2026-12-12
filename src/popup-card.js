@@ -89,7 +89,7 @@ function normalizePopupSettings(settings) {
   // 2.2.8: моделька танка и совет в попапе — отдельные выключатели,
   // по умолчанию включены; старый store без полей = включено.
   // Строка 'false' из битого store — тоже выключено, не «истина».
-  const boolSetting = (v) => v !== false && v !== 'false';
+  const boolSetting = (v) => !(v === false || v === 'false' || v === 0 || v === '0');
   return {
     template,
     position,
@@ -206,14 +206,8 @@ function bestSessionTank(rows, sessionBattles) {
             ? Math.round(totalRaw / battles)
             : null;
       const winsRaw = countInt(r.wins);
-      const wins = winsRaw != null ? Math.min(winsRaw, battles) : null;
-      const wrRaw = strictNum(r.winrate);
-      const winrate =
-        wins != null
-          ? +((100 * wins) / battles).toFixed(2)
-          : wrRaw != null && wrRaw >= 0 && wrRaw <= 100
-            ? wrRaw
-            : null;
+      const wins = winsRaw != null && winsRaw <= battles ? winsRaw : null;
+      const winrate = wins != null ? +((100 * wins) / battles).toFixed(2) : null;
       consider({ name, battles, wins, winrate, avgDamage, source: 'tracking' });
     }
   }
@@ -252,23 +246,32 @@ function sessionCardData(input) {
   // Счётчики — целые: дробные бои округляем вниз, невозможный
   // винрейт (>100/отрицательный/NaN) пересчитываем из побед/боёв,
   // отрицательный урон в карточку не попадает (null, а не цифра).
-  const battlesRaw = strictNum(ses.battles);
-  const battles = battlesRaw != null && battlesRaw > 0 ? Math.floor(battlesRaw) : 0;
+  const battles = countInt(ses.battles) || 0;
   if (!battles) return { empty: true, battles: 0 };
-  const winsRaw = strictNum(ses.wins);
-  const wins = Math.min(winsRaw != null && winsRaw > 0 ? Math.floor(winsRaw) : 0, battles);
-  const wrRaw = strictNum(ses.winrate);
+  const winsRaw = countInt(ses.wins);
+  const wins = winsRaw != null && winsRaw <= battles ? winsRaw : null;
   const avgRaw = strictNum(ses.avgDamage);
-  const totalRaw = strictNum(ses.damage);
+  const totalRaw = countInt(ses.damage);
+  let avgDamage = avgRaw != null && avgRaw >= 0 ? Math.round(avgRaw) : null;
+  let totalDamage = totalRaw;
+  if (avgDamage != null && totalDamage != null) {
+    // Средний × бои обязан сходиться с итогом (допуск на округление
+    // среднего); расхождение на порядки — одна из цифр битая, обе null.
+    if (Math.abs(avgDamage * battles - totalDamage) > battles) {
+      avgDamage = null;
+      totalDamage = null;
+    }
+  } else if (avgDamage == null && totalDamage != null) {
+    avgDamage = Math.round(totalDamage / battles);
+  }
   return {
     empty: false,
     nickname: typeof inp.nickname === 'string' ? cleanName(inp.nickname) : '',
     battles,
     wins,
-    winrate:
-      wrRaw != null && wrRaw >= 0 && wrRaw <= 100 ? wrRaw : +((100 * wins) / battles).toFixed(2),
-    avgDamage: avgRaw != null && avgRaw >= 0 ? Math.round(avgRaw) : null,
-    totalDamage: totalRaw != null && totalRaw >= 0 ? Math.round(totalRaw) : null,
+    winrate: wins != null ? +((100 * wins) / battles).toFixed(2) : null,
+    avgDamage,
+    totalDamage,
     bestTank: bestSessionTank(inp.sessionTankRows, inp.sessionBattles),
     startedAt: ses.startedAt || null,
     generatedAt: inp.generatedAt || new Date().toISOString(),
@@ -471,25 +474,25 @@ function identifyBattleTank(prevTanks, curTanks) {
   // Неконсистентный снимок танк не утверждает: нечисловой id,
   // дробные/отрицательные бои, отрицательная дельта у любого танка.
   for (const id of Object.keys(prevTanks).concat(Object.keys(curTanks))) {
-    const n = strictNum(id);
-    if (n == null || !Number.isInteger(n) || n <= 0) return null;
+    if (!/^[1-9]\d{0,15}$/.test(id)) return null;
+  }
+  for (const id of Object.keys(prevTanks)) {
+    if (!Object.hasOwn(curTanks, id)) return null;
   }
   const cand = [];
   for (const id of Object.keys(curTanks)) {
     const cur = curTanks[id] && typeof curTanks[id] === 'object' ? curTanks[id] : {};
-    const prev =
-      prevTanks[id] && typeof prevTanks[id] === 'object'
-        ? prevTanks[id]
-        : { battles: 0, mastery: 0 };
+    const prevKnown = prevTanks[id] && typeof prevTanks[id] === 'object';
+    const prev = prevKnown ? prevTanks[id] : { battles: 0, mastery: null };
     const curBattles = countInt(cur.battles);
     const prevBattles = countInt(prev.battles);
     if (curBattles == null || prevBattles == null) return null;
     const db = curBattles - prevBattles;
-    if (db === 1) cand.push({ id, cur, prev });
+    if (db === 1) cand.push({ id, cur, prev, prevKnown: !!prevKnown });
     else if (db !== 0) return null; // агрегат (>1) или откат (<0) — не один бой
   }
   if (cand.length !== 1) return null;
-  const { id, cur, prev } = cand[0];
+  const { id, cur, prev, prevKnown } = cand[0];
   const validM = (v) => {
     const n = strictNum(v);
     return n != null && Number.isInteger(n) && n >= 0 && n <= 4 ? n : null;
@@ -499,13 +502,20 @@ function identifyBattleTank(prevTanks, curTanks) {
   const beforeRaw = validM(prev.mastery);
   const afterRaw = validM(cur.mastery);
   if (beforeRaw != null && afterRaw != null && afterRaw < beforeRaw) return null;
-  const masteryBefore = beforeRaw ?? 0;
+  // Танки в прошлом снимке были, а этого не было — база знака
+  // неизвестна: не «0 → Мастер за бой». Пустой прошлый снимок —
+  // честный ноль (первый танк аккаунта).
+  const baselineKnown = prevKnown || Object.keys(prevTanks).length === 0;
+  const masteryBefore = baselineKnown ? (beforeRaw ?? 0) : null;
   const masteryAfter = afterRaw ?? 0;
   return {
     tankId: Number(id),
     masteryBefore,
     masteryAfter,
-    masteryGained: masteryAfter > masteryBefore,
+    masteryGained:
+      (masteryBefore != null && beforeRaw != null) || (baselineKnown && !prevKnown)
+        ? masteryAfter > (masteryBefore ?? 0)
+        : false,
   };
 }
 
@@ -547,7 +557,8 @@ function medalsGained(prevList, curList) {
     } else {
       if (prev[id] == null) continue;
       gained = cur - prev[id];
-      if (gained <= 0) continue;
+      // +98 одной медали за бой — неполный прошлый снимок, не бой.
+      if (gained <= 0 || gained > 10) continue;
     }
     out.push({
       id,

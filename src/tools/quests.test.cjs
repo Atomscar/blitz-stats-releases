@@ -86,10 +86,10 @@ test('санитизация битых данных не отзывает по�
   assert.equal(out[4].done, false, 'неполученное не открывается само');
 });
 
-test('битая запись в unlocked: достижение есть, дата честно неизвестна', () => {
+test('ПГ-ЦИФ230: битая запись в unlocked — не достижение навсегда', () => {
   const data = { career: { all: { totalBattles: 10 } }, topTanks: [], sessionBattles: [] };
   const q = Q.evaluateQuests(data, { 'battles-100': 'не-дата' }).find((x) => x.id === 'battles-100');
-  assert.equal(q.done, true);
+  assert.equal(q.done, false);
   assert.equal(q.unlockedAt, null);
-  assert.equal(q.baseline, true);
+  assert.equal(q.baseline, false);
 });

@@ -20,7 +20,7 @@
 //   читает tools/pack-asar.js (ручная упаковка). Тест сверяет список,
 //   файл и build.files, чтобы они не разошлись. Автозапуск (вторая
 //   половина п.156) уже есть: autostart.js.
-'use strict';
+
 const fs = require('node:fs');
 const path = require('node:path');
 
@@ -168,7 +168,13 @@ function validateAsarOrdering(list, opts) {
   for (const rel of rows) {
     if (seen.has(rel)) errors.push('дубль в ordering: ' + rel);
     seen.add(rel);
-    if (rel.startsWith('/') || rel.includes('..')) {
+    if (
+      typeof rel !== 'string' ||
+      rel.startsWith('/') ||
+      rel.startsWith('\\') ||
+      /^[A-Za-z]:/.test(rel) ||
+      rel.split(/[\\/]/).includes('..')
+    ) {
       errors.push('не относительный путь в ordering: ' + rel);
       continue;
     }
@@ -184,16 +190,51 @@ function validateAsarOrdering(list, opts) {
   if (rows[1] !== 'main.js') errors.push('вторым в ordering должен быть main.js');
   return { ok: errors.length === 0, errors: errors, count: rows.length };
 }
-function coveredByBuildFiles(rel, patterns) {
-  for (const pattern of patterns) {
-    if (pattern.startsWith('!')) continue;
-    if (pattern === rel) return true;
-    if (pattern.endsWith('/**/*')) {
-      const dir = pattern.slice(0, -5);
-      if (rel === dir || rel.startsWith(dir + '/')) return true;
-    }
+function globToRegExp(pattern) {
+  let re = '';
+  for (let i = 0; i < pattern.length; i++) {
+    const c = pattern[i];
+    if (c === '*') {
+      if (pattern[i + 1] === '*') {
+        if (pattern[i + 2] === '/') {
+          re += '(?:.*/)?';
+          i += 2;
+        } else {
+          re += '.*';
+          i += 1;
+        }
+      } else re += '[^/]*';
+    } else if (c === '?') re += '[^/]';
+    else if (c === '{') {
+      const end = pattern.indexOf('}', i);
+      if (end < 0) re += '\\{';
+      else {
+        re +=
+          '(?:' +
+          pattern
+            .slice(i + 1, end)
+            .split(',')
+            .map((alt) => alt.replace(/[.+^$()|[\]\\]/g, '\\$&').replace(/\*/g, '[^/]*'))
+            .join('|') +
+          ')';
+        i = end;
+      }
+    } else re += c.replace(/[.+^$()|[\]\\]/g, '\\$&');
   }
-  return false;
+  return new RegExp('^' + re + '$');
+}
+function coveredByBuildFiles(rel, patterns) {
+  if (typeof rel !== 'string' || !Array.isArray(patterns)) return false;
+  let covered = false;
+  for (const pattern of patterns) {
+    if (typeof pattern !== 'string' || !pattern) continue;
+    const negated = pattern.startsWith('!');
+    const pat = negated ? pattern.slice(1) : pattern;
+    // 'dir/**/*' покрывает и сам каталог-цель в прежней семантике тестов.
+    const hit = globToRegExp(pat).test(rel) || (pat.endsWith('/**/*') && rel === pat.slice(0, -5));
+    if (hit) covered = !negated;
+  }
+  return covered;
 }
 
 module.exports = {

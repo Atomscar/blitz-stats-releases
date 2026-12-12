@@ -81,3 +81,44 @@ test('ПТРИАЛ rate_limited при валидном токене сохра�
   ]);
   assert.equal(hung, 'resolved');
 });
+
+test('ПМУТ230 L1/L2/L3/L5/L6: границы триала ровно в срок', () => {
+  const token = {
+    validSignature: true,
+    endsAt: NOW + 3 * DAY,
+    graceEndsAt: NOW + 5 * DAY,
+  };
+  // L1: now ровно endsAt офлайн — уже grace, не active.
+  assert.equal(
+    sm.evaluateTrial({ now: token.endsAt, token }).state,
+    'TRIAL_GRACE',
+  );
+  // L2: now ровно graceEndsAt — истёк, Pro нет.
+  const l2 = sm.evaluateTrial({ now: token.graceEndsAt, token });
+  assert.equal(l2.state, 'TRIAL_EXPIRED');
+  assert.equal(l2.proAllowed, false);
+  // L6: graceEndsAt == endsAt — валидный токен, до срока active.
+  const l6 = sm.evaluateTrial({
+    now: NOW,
+    token: { validSignature: true, endsAt: NOW + DAY, graceEndsAt: NOW + DAY },
+  });
+  assert.equal(l6.state, 'TRIAL_ACTIVE');
+  assert.equal(l6.proAllowed, true);
+  // L5: сервер ok, endsAt подписанного токена ровно now — истёк.
+  const l5 = sm.evaluateTrial({
+    now: NOW,
+    token: { validSignature: true, endsAt: NOW, graceEndsAt: NOW + 2 * DAY },
+    serverAnswer: { ok: true, endsAt: NOW },
+  });
+  assert.equal(l5.state, 'TRIAL_EXPIRED');
+  assert.equal(l5.proAllowed, false);
+  // L3: daysLeft ровно 1 — предупреждение включено.
+  const l3 = sm.evaluateTrial({
+    now: NOW,
+    token: { validSignature: true, endsAt: NOW + DAY, graceEndsAt: NOW + 3 * DAY },
+    serverAnswer: { ok: true, endsAt: NOW + DAY },
+  });
+  assert.equal(l3.state, 'TRIAL_ACTIVE');
+  assert.equal(l3.daysLeft, 1);
+  assert.equal(l3.warn, true);
+});

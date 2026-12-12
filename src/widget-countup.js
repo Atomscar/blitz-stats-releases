@@ -90,14 +90,19 @@ function parseCountValue(text) {
 function formatCountValue(value, decimals, suffix) {
   // ПВИД2-229: невозможное — «—», а не «NaN,undefined%»; decimals вне
   // 0..100 не бросает RangeError из toFixed.
-  if (typeof value !== 'number' || !Number.isFinite(value)) return '—';
+  // ПФАЗ230: |value| >= 1e21 toFixed отдаёт экспоненту без точки —
+  // выходило «1e+308,undefined»; такое значение счётчиком не является.
+  if (typeof value !== 'number' || !Number.isFinite(value) || Math.abs(value) >= 1e21) return '—';
   const v = value;
-  let dec = typeof decimals === 'number' && Number.isFinite(decimals) ? Math.floor(decimals) : 0;
-  dec = Math.min(100, Math.max(0, dec));
+  let dec =
+    typeof decimals === 'number' && Number.isSafeInteger(decimals) && decimals >= 0 ? decimals : 0;
+  dec = Math.min(100, dec);
   const fixed = v.toFixed(dec);
   const parts = fixed.split('.');
   const grouped = parts[0].replace(/\B(?=(\d{3})+(?!\d))/g, ' ');
-  return grouped + (dec ? ',' + parts[1] : '') + (typeof suffix === 'string' ? suffix : '');
+  // Суффикс счётчика — только '%' (parseCountValue другого не даёт);
+  // мусорный суффикс не эхоится в UI.
+  return grouped + (dec ? ',' + (parts[1] || '') : '') + (suffix === '%' ? '%' : '');
 }
 // t: 0..1. При t>=1 возвращает ТОЧНУЮ финальную строку finalText.
 function countUpText(fromText, toText, t) {

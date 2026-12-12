@@ -5,7 +5,7 @@
 // гусеницы со скошенными концами, опорные катки с втулками, крылья,
 // маска орудия и ствол, СОЕДИНЁННЫЙ с маской (раньше ствол висел в
 // воздухе с зазором — жалоба на SU-122-44), дульный тормоз и эжектор.
-// Пропорции — по классу (ТТ/СТ/ЛТ/ПТ/САУ), уровню и урону орудия
+// Пропорции — по классу (ТТ/СТ/ЛТ/ПТ; САУ в Blitz нет), уровню и урону орудия
 // (прокси калибра: толще урон — толще и длиннее ствол), если переданы.
 // Неизвестный класс — null: вызывающий честно показывает иконку танка,
 // а не выдуманную модель. Подпись в UI: «схематичная 3D-модель».
@@ -14,7 +14,8 @@
   if (typeof module !== 'undefined' && module.exports) module.exports = factory();
   else root.Tank3DModel = factory();
 })(typeof self !== 'undefined' ? self : this, () => {
-  var TYPES = { heavyTank: 1, mediumTank: 1, lightTank: 1, 'AT-SPG': 1, SPG: 1 };
+  // ПРЕНД-C9: SPG нет — в Blitz САУ не существует, модель не выдумывается.
+  var TYPES = { heavyTank: 1, mediumTank: 1, lightTank: 1, 'AT-SPG': 1 };
   var COLORS = {
     hull: [96, 106, 82],
     turret: [122, 132, 104],
@@ -124,19 +125,22 @@
     var t = String(type || '');
     if (!TYPES[t]) return null;
     var o = opts && typeof opts === 'object' ? opts : {};
-    var tr = Math.max(1, Math.min(10, Number(tier) || 8));
+    // ПРЕНД-C9: tier честный — вне 1..10 геометрия клампится, но meta
+    // показывает исходный уровень и флаг, а не молчаливые 10.
+    var tierRaw = Number(tier);
+    var tierKnown = Number.isFinite(tierRaw) && tierRaw > 0;
+    var tr = Math.max(1, Math.min(10, tierKnown ? tierRaw : 8));
     var k = 0.88 + tr * 0.025; // ур.1 -> 0.905, ур.10 -> 1.13
     var isHT = t === 'heavyTank';
     var isLT = t === 'lightTank';
     var isTD = t === 'AT-SPG';
-    var isSPG = t === 'SPG';
     var name = String(o.name || '');
     var lowTD = isTD && /122-44|су-122/i.test(name); // низкая скошенная рубка
     var dmg = Number(o.damage);
     var cal =
       Number.isFinite(dmg) && dmg > 0 ? Math.max(0.78, Math.min(1.4, Math.sqrt(dmg / 320))) : 1;
 
-    var hullL = (isHT ? 3.5 : isTD ? 3.45 : isSPG ? 3.3 : isLT ? 3.0 : 3.25) * k;
+    var hullL = (isHT ? 3.5 : isTD ? 3.45 : isLT ? 3.0 : 3.25) * k;
     var hullW = (isHT ? 1.85 : isLT ? 1.55 : 1.72) * k;
     var trackH = 0.62 * k;
     var trackW = 0.4 * k;
@@ -257,12 +261,11 @@
       barrelTo = [x, y1, z1];
     }
 
-    if (isTD || isSPG) {
-      // Рубка: скошенный лоб, крыша ниже башни; у САУ — высокая и
-      // сдвинута назад, орудие короче и толще, с подъёмом.
-      var caseH = (lowTD ? 0.42 : isSPG ? 0.78 : 0.58) * k;
+    if (isTD) {
+      // Рубка ПТ-САУ: скошенный лоб, крыша ниже башни.
+      var caseH = (lowTD ? 0.42 : 0.58) * k;
       var caseFrontZ = hullL * (lowTD ? 0.3 : 0.26);
-      var caseRearZ = -hullL * (isSPG ? 0.46 : 0.4);
+      var caseRearZ = -hullL * 0.4;
       prismZY(
         faces,
         [
@@ -286,14 +289,7 @@
       );
       var gy = hullTopY + caseH * (lowTD ? 0.52 : 0.58);
       var gz = caseFrontZ + 0.1 * k;
-      gun(
-        0,
-        gy,
-        gz,
-        (isSPG ? 1.25 : lowTD ? 1.95 : 1.85) * k * cal,
-        (isSPG ? 0.105 : 0.072) * k * cal,
-        isSPG ? 0.16 : 0.015,
-      );
+      gun(0, gy, gz, (lowTD ? 1.95 : 1.85) * k * cal, 0.072 * k * cal, 0.015);
     } else {
       // Башня: наклонные борта, скошенный лоб, кормовая ниша, люки.
       var turW = (isHT ? 1.3 : isLT ? 0.98 : 1.14) * k;
@@ -348,7 +344,8 @@
       faces: faces,
       meta: {
         type: t,
-        tier: tr,
+        tier: tierKnown ? tierRaw : tr,
+        tierClamped: tierKnown && tierRaw !== tr,
         wheels: wheels,
         barrelFrom: barrelFrom,
         barrelTo: barrelTo,
@@ -378,9 +375,56 @@
     );
   }
 
+  function faceValid(fc) {
+    return (
+      fc &&
+      Array.isArray(fc.pts) &&
+      fc.pts.length >= 3 &&
+      Array.isArray(fc.col) &&
+      fc.col.every((v) => Number.isFinite(v)) &&
+      fc.pts.every((pt) => Array.isArray(pt) && pt.every((v) => Number.isFinite(v)))
+    );
+  }
+  // ПРЕНД-C9: масштаб ФИКСИРОВАННЫЙ для модели+канваса — максимум
+  // проекции по всем углам поворота, посчитанный один раз. Раньше
+  // масштаб по bbox каждого кадра заставлял модель «дышать».
+  function fitScale(model, faces, W, H, radX) {
+    var key = W + 'x' + H + ':' + radX.toFixed(3) + ':' + faces.length;
+    if (model._fit && model._fit.key === key) return model._fit;
+    var cosX = Math.cos(radX);
+    var sinX = Math.sin(radX);
+    var maxBw = 0.001;
+    var maxBh = 0.001;
+    var minYAll = 1e9;
+    for (var a = 0; a < 36; a++) {
+      var radY = (a * 10 * Math.PI) / 180;
+      var cosY = Math.cos(radY);
+      var sinY = Math.sin(radY);
+      var mnX = 1e9;
+      var mxX = -1e9;
+      var mnY = 1e9;
+      var mxY = -1e9;
+      faces.forEach((fc) => {
+        fc.pts.forEach((pt) => {
+          var q = rotPoint(pt, cosY, sinY, cosX, sinX);
+          if (q[0] < mnX) mnX = q[0];
+          if (q[0] > mxX) mxX = q[0];
+          if (q[1] < mnY) mnY = q[1];
+          if (q[1] > mxY) mxY = q[1];
+        });
+      });
+      if (mxX - mnX > maxBw) maxBw = mxX - mnX;
+      if (mxY - mnY > maxBh) maxBh = mxY - mnY;
+      if (mnY < minYAll) minYAll = mnY;
+    }
+    var scale = Math.min((W * 0.94) / maxBw, (H * 0.88) / maxBh);
+    model._fit = { key: key, scale: scale, bw: maxBw, minY: minYAll };
+    return model._fit;
+  }
+
   // rotY=0 — вид 3/4 спереди-сбоку, нос вправо; полный оборот 360°.
-  // Масштаб подгоняется по проекции: модель не обрезается ни на
-  // одном угле и в маленьком попапе, и в большой модалке.
+  // Масштаб фиксированный (fitScale): модель не обрезается ни на
+  // одном угле и не «дышит» при вращении.
   function drawModel(canvas, model, rotX, rotY) {
     if (!canvas || !model?.faces?.length) return 0;
     var ctx = canvas.getContext ? canvas.getContext('2d') : null;
@@ -389,6 +433,9 @@
     var H = canvas.height || 340;
     var radY = (((rotY || 0) + 58) * Math.PI) / 180;
     var radX = (((rotX || 0) + 4) * Math.PI) / 180;
+    // ПРЕНД-C9: NaN/битая геометрия не рисуется и не считается нарисованной.
+    var faces = model.faces.filter(faceValid);
+    if (!faces.length) return 0;
     var cosY = Math.cos(radY);
     var sinY = Math.sin(radY);
     var cosX = Math.cos(radX);
@@ -402,7 +449,7 @@
     var maxX = -1e9;
     var minY = 1e9;
     var maxY = -1e9;
-    model.faces.forEach((fc) => {
+    faces.forEach((fc) => {
       var pts = fc.pts.map((p) => rotPoint(p, cosY, sinY, cosX, sinX));
       // Нормаль грани (Ньюэлл) — отсекаем задние грани.
       var nx = 0;
@@ -431,9 +478,9 @@
       });
     });
     if (!proj.length) return 0;
-    var bw = Math.max(0.001, maxX - minX);
-    var bh = Math.max(0.001, maxY - minY);
-    var scale = Math.min((W * 0.94) / bw, (H * 0.88) / bh);
+    var fit = fitScale(model, faces, W, H, radX);
+    var bw = fit.bw;
+    var scale = fit.scale;
     var cx = W / 2 - ((minX + maxX) / 2) * scale;
     var cy = H * 0.54 + ((minY + maxY) / 2) * scale;
     ctx.clearRect(0, 0, W, H);

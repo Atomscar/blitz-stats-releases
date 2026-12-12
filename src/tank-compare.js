@@ -106,18 +106,32 @@ const SPEC_FIELDS = [
   },
 ];
 
+// ПФАЗ230: id танка — положительный safe-integer или каноническая
+// строка цифр; NaN/'abc'/0/-1/1e308 — не танк (null), а не «Танк NaN».
+function normalizeTankId(v) {
+  if (typeof v === 'number') return Number.isSafeInteger(v) && v > 0 ? v : null;
+  if (typeof v === 'string' && /^[1-9]\d{0,15}$/.test(v)) return Number(v);
+  return null;
+}
+function tankName(names, id) {
+  const raw = id != null && names && typeof names === 'object' ? names[String(id)] : null;
+  if (typeof raw === 'string' && raw.trim()) return raw;
+  return id != null ? 'Танк ' + id : 'Танк —';
+}
 function specOf(specs, tankId) {
-  if (!specs || !specs.tanks) return null;
-  const row = specs.tanks[String(tankId)] || specs.tanks[Number(tankId)];
+  const id = normalizeTankId(tankId);
+  if (id == null || !specs || typeof specs !== 'object' || !specs.tanks) return null;
+  const row = specs.tanks[String(id)];
   return Array.isArray(row) ? row : null;
 }
 
 // Адаптер blitzkit-averages.json: data[tankId].mu.{b,d,w,s,f,x} —
 // суммарные значения среднего игрока; среднее за бой = значение / mu.b.
 function blitzkitAverage(averages, tankId) {
-  const data = (averages && (averages.data || averages.tanks)) || null;
-  if (!data) return null;
-  const e = data[String(tankId)] || data[Number(tankId)];
+  const id = normalizeTankId(tankId);
+  const data = averages && typeof averages === 'object' ? averages.data || averages.tanks : null;
+  if (id == null || !data || typeof data !== 'object') return null;
+  const e = data[String(id)];
   const mu = e && e.mu;
   const b = num(mu && mu.b);
   if (!mu || !b) return null;
@@ -138,10 +152,27 @@ function blitzkitAverage(averages, tankId) {
 
 function num(v) {
   // ПСР229: строгий целый счётчик >= 0; строка/bool/дробь — null.
-  return typeof v === 'number' && Number.isInteger(v) && v >= 0 ? v : null;
+  // ПФАЗ230: safe-integer — 1e308 счётчиком не является.
+  return typeof v === 'number' && Number.isSafeInteger(v) && v >= 0 ? v : null;
 }
-function specNum(v) {
-  return typeof v === 'number' && Number.isFinite(v) && v >= 0 ? v : null;
+const POSITIVE_SPEC_KEYS = new Set([
+  'hp',
+  'speed',
+  'viewRange',
+  'damage',
+  'penetration',
+  'reload',
+  'dpm',
+  'tier',
+]);
+function specNum(v, key) {
+  // ТТХ выше 1e9 не существует (цена/ДПМ/HP на порядки ниже):
+  // невозможное — null, а не 1e308 в таблице сравнения.
+  // ПГ-ЦИФ230: перезарядка/HP/урон = 0 невозможны — null, не «лучший».
+  if (typeof v !== 'number' || !Number.isFinite(v) || v < 0 || v > 1e9) return null;
+  if (key && POSITIVE_SPEC_KEYS.has(key) && v <= 0) return null;
+  if (key === 'tier' && (!Number.isInteger(v) || v > 11)) return null;
+  return v;
 }
 
 function playerStatsRow(stats) {
@@ -155,8 +186,9 @@ function playerStatsRow(stats) {
   const xp = num(stats.xp);
   return {
     avgDamage: dmg == null ? null : Math.round(dmg / battles),
-    winrate: wins == null ? null : +((100 * Math.min(wins, battles)) / battles).toFixed(1),
-    survival: survived == null ? null : +((100 * Math.min(survived, battles)) / battles).toFixed(1),
+    winrate: wins == null || wins > battles ? null : +((100 * wins) / battles).toFixed(1),
+    survival:
+      survived == null || survived > battles ? null : +((100 * survived) / battles).toFixed(1),
     avgXp: xp == null ? null : Math.round(xp / battles),
     battles: battles,
   };
@@ -178,13 +210,15 @@ function tankTypeRu(v) {
   return null;
 }
 function classOf(classes, tankId) {
-  if (!classes) return null;
-  const v = classes[String(tankId)] || classes[Number(tankId)];
-  return v == null ? null : v;
+  const id = normalizeTankId(tankId);
+  if (id == null || !classes || typeof classes !== 'object') return null;
+  const v = classes[String(id)];
+  return typeof v === 'string' ? v : null;
 }
 function camoOf(camo, tankId) {
-  if (!camo) return null;
-  const v = camo[String(tankId)] || camo[Number(tankId)];
+  const id = normalizeTankId(tankId);
+  if (id == null || !camo || typeof camo !== 'object') return null;
+  const v = camo[String(id)];
   return Array.isArray(v) ? v : null;
 }
 // Маскировка [неподвижно, в движении, при выстреле] → «27.8 / 17.2 / 7.2»
@@ -206,25 +240,34 @@ function tankClassRu(v) {
   return null;
 }
 function armorRu(v) {
-  if (!v) return null;
-  const ok = (x) => typeof x === 'number' && Number.isFinite(x) && x >= 0;
+  if (!v || typeof v !== 'object') return null;
+  // Броня выше 10000 мм не существует: невозможное — «—», не 1e308 мм.
+  const ok = (x) => typeof x === 'number' && Number.isFinite(x) && x >= 0 && x <= 10000;
   if (!ok(v.front) && !ok(v.side) && !ok(v.rear)) return null;
   const c = (x) => (ok(x) ? Math.round(x) : '—');
   return c(v.front) + ' / ' + c(v.side) + ' / ' + c(v.rear) + ' мм';
 }
 function gunDepressionRu(v) {
-  if (!v) return null;
+  if (!v || typeof v !== 'object') return null;
   // ПСР229: depression <= 0, elevation >= 0; знак не переворачиваем.
+  // ПФАЗ230: угол вне [-90, 90] невозможен — null, не «−1e308°».
   const d =
-    typeof v.depression === 'number' && Number.isFinite(v.depression) && v.depression <= 0
+    typeof v.depression === 'number' &&
+    Number.isFinite(v.depression) &&
+    v.depression <= 0 &&
+    v.depression >= -90
       ? v.depression
       : null;
   const e =
-    typeof v.elevation === 'number' && Number.isFinite(v.elevation) && v.elevation >= 0
+    typeof v.elevation === 'number' &&
+    Number.isFinite(v.elevation) &&
+    v.elevation >= 0 &&
+    v.elevation <= 90
       ? v.elevation
       : null;
   if (d == null && e == null) return null;
   if (v.depression != null && d == null) return null;
+  if (v.elevation != null && e == null) return null;
   const ds = d == null ? '—' : '−' + Math.abs(Math.round(d)) + '°';
   const es = e == null ? '—' : '+' + Math.round(e) + '°';
   return ds + ' / ' + es;
@@ -240,13 +283,13 @@ function betterOf(a, b, better) {
 // compareTanks(aId, bId, {specs, statsA, statsB, averages, names})
 // names: {tankId: 'ИС-7'} — имена танков (из encyclopedia/vehicles или FALLBACK_TANK_META).
 function compareTanks(aId, bId, opts) {
-  opts = opts || {};
+  opts = opts && typeof opts === 'object' ? opts : {};
+  aId = normalizeTankId(aId);
+  bId = normalizeTankId(bId);
   const specA = specOf(opts.specs, aId),
     specB = specOf(opts.specs, bId);
-  const nameA =
-    (opts.names && (opts.names[String(aId)] || opts.names[Number(aId)])) || 'Танк ' + aId;
-  const nameB =
-    (opts.names && (opts.names[String(bId)] || opts.names[Number(bId)])) || 'Танк ' + bId;
+  const nameA = tankName(opts.names, aId);
+  const nameB = tankName(opts.names, bId);
   const rows = [];
   const profA = (opts.profiles && opts.profiles.a) || null;
   const profB = (opts.profiles && opts.profiles.b) || null;
@@ -275,8 +318,8 @@ function compareTanks(aId, bId, opts) {
             : specB
               ? specB[f.idx]
               : null;
-    const a = f.format ? f.format(a0) : specNum(a0);
-    const b = f.format ? f.format(b0) : specNum(b0);
+    const a = f.format ? f.format(a0) : specNum(a0, f.key);
+    const b = f.format ? f.format(b0) : specNum(b0, f.key);
     rows.push({
       group: 'ТТХ',
       key: f.key,
@@ -400,19 +443,23 @@ function compareTanks(aId, bId, opts) {
 
 // Сравнение до 8 танков по базовым ТТХ (ПКОН3); best — индексы лучших.
 function compareMany(ids, opts) {
-  opts = opts || {};
-  const list = [...new Set(Array.isArray(ids) ? ids : [])].slice(0, 8);
+  opts = opts && typeof opts === 'object' ? opts : {};
+  // ПФАЗ230: только валидные id (мусор не становится «Танк NaN»),
+  // дубли после нормализации ('5' и 5) — один танк.
+  const list = [
+    ...new Set((Array.isArray(ids) ? ids : []).map(normalizeTankId).filter((id) => id != null)),
+  ].slice(0, 8);
   const tanks = list.map((id) => ({
     id,
-    name: (opts.names && (opts.names[String(id)] || opts.names[Number(id)])) || 'Танк ' + id,
+    name: tankName(opts.names, id),
     spec: specOf(opts.specs, id),
   }));
   const rows = SPEC_FIELDS.filter((f) => !f.source).map((f) => {
     const raw = tanks.map((t) => (t.spec ? t.spec[f.idx] : null));
-    const values = raw.map((v) => (f.format ? f.format(v) : specNum(v)));
+    const values = raw.map((v) => (f.format ? f.format(v) : specNum(v, f.key)));
     let best = [];
     if (f.better) {
-      const nums = raw.map((v) => specNum(v));
+      const nums = raw.map((v) => specNum(v, f.key));
       const known = nums.filter((v) => v != null && Number.isFinite(v));
       if (known.length) {
         const target = f.better === 'low' ? Math.min(...known) : Math.max(...known);

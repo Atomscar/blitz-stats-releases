@@ -4,9 +4,16 @@
 // ротации скриншотов (кап/срок/«удалить все»). Файлами и canvas владеет
 // main/renderer; здесь только решения, проверяемые известными значениями.
 
+// ПСЕС230: строгое число — только настоящий конечный number.
+// Number(v) превращал null/'' в 0 (epoch: файл «expired» и удалялся,
+// наблюдение ставило lastAt=0), true в 1 (confidence мгновенно 1.0),
+// а строку '1' в счётчик подтверждений. Мусор — null, не выдуманный 0.
 function num(v) {
-  const n = Number(v);
-  return Number.isFinite(n) ? n : null;
+  return typeof v === 'number' && Number.isFinite(v) ? v : null;
+}
+function countOrZero(v) {
+  const n = num(v);
+  return n != null && Number.isInteger(n) && n > 0 ? n : 0;
 }
 function isObj(v) {
   return !!v && typeof v === 'object' && !Array.isArray(v);
@@ -33,7 +40,7 @@ const SESSION_STATES = Object.freeze([
 // (например hangar -> dead) не запрещён навсегда, но требует на 2
 // подтверждения больше: реальный экран мог быть пропущен опросом.
 const SESSION_EDGES = Object.freeze({
-  hangar: Object.freeze(['loading', 'results']),
+  hangar: Object.freeze(['loading', 'battle', 'results']), // ПJ-СЕС230: loading/countdown транзиентны, опрос мог их пропустить
   loading: Object.freeze(['countdown', 'battle', 'hangar']),
   countdown: Object.freeze(['battle', 'hangar']),
   battle: Object.freeze(['dead', 'results', 'hangar']),
@@ -61,9 +68,12 @@ function createSessionState(nowMs) {
 }
 
 function requiredConfirmations(from, to, confidence) {
-  if (confidence >= SESSION_INSTANT_CONFIDENCE) return 1;
   const edges = SESSION_EDGES[from] || [];
-  return edges.includes(to) ? SESSION_CONFIRMATIONS : SESSION_CONFIRMATIONS + 2;
+  // ПСЕС230: нелегальный прыжок сначала платит +2 подтверждения —
+  // высокая уверенность первого кадра его не обходит.
+  if (!edges.includes(to)) return SESSION_CONFIRMATIONS + 2;
+  if (confidence >= SESSION_INSTANT_CONFIDENCE) return 1;
+  return SESSION_CONFIRMATIONS;
 }
 
 // observation: { screen, confidence, at } — screen из SESSION_STATES
@@ -73,15 +83,33 @@ function stepSession(prev, observation) {
   const s = isObj(prev) && SESSION_STATES.includes(prev.state) ? prev : createSessionState();
   const o = isObj(observation) ? observation : {};
   const at = num(o.at);
-  const base = Object.assign({}, s, { transitions: (s.transitions || []).slice() });
-  if (at != null && s.lastAt != null && at <= s.lastAt) {
+  const base = Object.assign({}, s, {
+    transitions: Array.isArray(s.transitions) ? s.transitions.slice() : [],
+    // Битый store не воскрешает счётчики строкой/NaN и время строкой.
+    candidate: SESSION_STATES.includes(s.candidate) ? s.candidate : null,
+    candidateCount: countOrZero(s.candidateCount),
+    unknownCount: countOrZero(s.unknownCount),
+    since: num(s.since),
+    lastAt: num(s.lastAt),
+    battleStartedAt: num(s.battleStartedAt),
+  });
+  if (at != null && base.lastAt != null && at <= base.lastAt) {
     return Object.assign(base, { ignored: 'stale-observation' });
   }
+  // ПСЕС230: принятое наблюдение сбрасывает прошлый ignored — флаг
+  // stale не протекает в следующее успешное наблюдение.
+  delete base.ignored;
   if (at != null) base.lastAt = at;
   const screen = SESSION_STATES.includes(o.screen) ? o.screen : 'unknown';
   const confidence = num(o.confidence) == null ? 0 : clamp01(num(o.confidence));
   if (screen === 'unknown' || confidence < SESSION_MIN_CONFIDENCE) {
-    base.unknownCount = (s.unknownCount || 0) + 1;
+    // ПJ-СЕС230: явный unknown с высокой уверенностью (выход из игры —
+    // main шлёт одно событие 0.95) переводит автомат сразу; слабые
+    // кадры по-прежнему требуют SESSION_UNKNOWN_CONFIRMATIONS подряд.
+    if (screen === 'unknown' && confidence >= SESSION_INSTANT_CONFIDENCE && s.state !== 'unknown') {
+      return commitTransition(base, 'unknown', at, 'screen-lost');
+    }
+    base.unknownCount = base.unknownCount + 1;
     base.candidate = null;
     base.candidateCount = 0;
     if (base.unknownCount >= SESSION_UNKNOWN_CONFIRMATIONS && s.state !== 'unknown') {
@@ -95,7 +123,7 @@ function stepSession(prev, observation) {
     base.candidateCount = 0;
     return base;
   }
-  const count = s.candidate === screen ? (s.candidateCount || 0) + 1 : 1;
+  const count = base.candidate === screen ? base.candidateCount + 1 : 1;
   base.candidate = screen;
   base.candidateCount = count;
   if (count >= requiredConfirmations(s.state, screen, confidence)) {
@@ -112,7 +140,7 @@ function commitTransition(base, to, at, reason) {
   base.candidateCount = 0;
   base.unknownCount = 0;
   if (to === 'battle' && from !== 'dead') base.battleStartedAt = at;
-  if (to === 'hangar' || to === 'loading') base.battleStartedAt = null;
+  if (to === 'hangar' || to === 'loading' || to === 'unknown') base.battleStartedAt = null;
   base.transitions = base.transitions
     .concat([{ from: from, to: to, at: at, reason: reason }])
     .slice(-SESSION_TRANSITIONS_CAP);
@@ -191,19 +219,31 @@ function redactionPlan(frame, rects, opts) {
   }
   const width = Math.floor(num(frame?.width) || 0);
   const height = Math.floor(num(frame?.height) || 0);
-  if (width <= 0 || height <= 0)
+  // ПФАЗ230: кадр выше 100000px по стороне невозможен; 1e308 давал
+  // coverageRatio NaN (covered и width*height оба Infinity).
+  if (width <= 0 || height <= 0 || width > 100000 || height > 100000)
     return { ok: false, reason: 'bad-frame', fill: REDACTION_FILL, rectsPx: [] };
+  // ПСЕС230: не-массив (один rect-объект) — отказ, а не ok с нулём
+  // чёрного: вызывающий сохранил бы скриншот с открытым ником.
+  if (!Array.isArray(rects)) {
+    return { ok: false, reason: 'rects-not-array', fill: REDACTION_FILL, rectsPx: [] };
+  }
   const rel = [];
   let rejected = 0;
-  for (const r of Array.isArray(rects) ? rects : []) {
+  for (const r of rects) {
     const n = normalizeRedactionRect(r);
     if (n) rel.push(n);
     else rejected += 1;
   }
   const rectsPx = rel.map((r) => rectToPixels(r, width, height));
   const covered = rectsPx.reduce((sum, r) => sum + r.w * r.h, 0);
-  const previewWidth = Math.max(1, Math.floor(num(o.previewWidth) || width));
-  const previewHeight = Math.max(1, Math.round((previewWidth * height) / width));
+  // ПСЕС230: превью капится 4096 по обеим сторонам (1e9 не аллоцируем).
+  let previewWidth = Math.min(4096, Math.max(1, Math.floor(num(o.previewWidth) || width)));
+  let previewHeight = Math.max(1, Math.round((previewWidth * height) / width));
+  if (previewHeight > 4096) {
+    previewWidth = Math.max(1, Math.floor((previewWidth * 4096) / previewHeight));
+    previewHeight = 4096;
+  }
   return {
     ok: true,
     fill: REDACTION_FILL,
@@ -214,7 +254,7 @@ function redactionPlan(frame, rects, opts) {
     rejected: rejected,
     // Доля кадра под чёрным; пересечения считаются дважды — это
     // верхняя оценка, честно помечена полем coverageIsUpperBound.
-    coverageRatio: +(covered / (width * height)).toFixed(6),
+    coverageRatio: Math.min(1, +(covered / (width * height)).toFixed(6)), // ПСЕС230: дубли не дают 200%
     coverageIsUpperBound: true,
     preview: {
       width: previewWidth,
@@ -233,12 +273,32 @@ function applyBlackRectsToRgba(data, width, height, rectsPx) {
   if (!data || typeof data.length !== 'number' || w <= 0 || h <= 0 || data.length < w * h * 4) {
     return null;
   }
+  // ПСЕС230: не-массив rects (кроме null/undefined = «прямоугольников
+  // нет») — отказ null, а не молчаливая незакрытая копия кадра.
+  if (rectsPx != null && !Array.isArray(rectsPx)) return null;
   const out = new Uint8ClampedArray(data.subarray ? data.subarray(0, w * h * 4) : data);
   for (const r of Array.isArray(rectsPx) ? rectsPx : []) {
-    const x0 = Math.max(0, Math.floor(num(r.x) || 0));
-    const y0 = Math.max(0, Math.floor(num(r.y) || 0));
-    const x1 = Math.min(w, x0 + Math.max(0, Math.floor(num(r.w) || 0)));
-    const y1 = Math.min(h, y0 + Math.max(0, Math.floor(num(r.h) || 0)));
+    if (!isObj(r)) continue;
+    let rx = num(r.x);
+    let ry = num(r.y);
+    let rw = num(r.w);
+    let rh = num(r.h);
+    if (rx == null || ry == null || rw == null || rh == null) continue;
+    if (rw < 0) {
+      rx += rw;
+      rw = -rw;
+    }
+    if (rh < 0) {
+      ry += rh;
+      rh = -rh;
+    }
+    // Конец считается от исходного span, а не от обрезанного начала:
+    // x=-2,w=4 кроет 0..2, а не 0..4. Дробное начало — +1 охранный
+    // пиксель справа/снизу: лишнее чёрное безопаснее полпикселя ника.
+    const x0 = Math.max(0, Math.floor(rx));
+    const y0 = Math.max(0, Math.floor(ry));
+    const x1 = Math.min(w, Math.floor(rx) + Math.ceil(rw) + (Number.isInteger(rx) ? 0 : 1));
+    const y1 = Math.min(h, Math.floor(ry) + Math.ceil(rh) + (Number.isInteger(ry) ? 0 : 1));
     for (let y = y0; y < y1; y++) {
       for (let x = x0; x < x1; x++) {
         const i = (y * w + x) * 4;
@@ -268,6 +328,26 @@ function fileTimeMs(f) {
   return Number.isFinite(t) ? t : null;
 }
 
+// ПФАЗ230: план не эхоит битый вход как есть (sizeBytes -Infinity,
+// at 1e308): копия файла с честными полями, имя/путь сохранены для
+// удаления, невозможные числа — null.
+function cleanScreenshotFile(f) {
+  const out = {};
+  for (const k of Object.keys(f)) {
+    if (k === '__proto__' || k === 'constructor' || k === 'prototype') continue;
+    const v = f[k];
+    out[k] = typeof v === 'number' && !Number.isFinite(v) ? null : v;
+  }
+  if ('at' in out) out.at = fileTimeMs(f);
+  const size = num(f.sizeBytes);
+  out.sizeBytes = size != null && size >= 0 && size <= 1e12 ? Math.floor(size) : null;
+  return out;
+}
+function screenshotSize(f) {
+  const size = num(f.sizeBytes);
+  return size != null && size >= 0 && size <= 1e12 ? Math.floor(size) : 0;
+}
+
 // files: [{name|path, at|atIso, sizeBytes, pinned}] -> {keep, remove}
 // remove: [{file, reason: 'expired'|'over-count'|'over-bytes'}].
 // Файл без времени не удаляется по сроку (нельзя доказать возраст),
@@ -275,45 +355,79 @@ function fileTimeMs(f) {
 function screenshotRotationPlan(files, nowMs, opts) {
   const o = isObj(opts) ? opts : {};
   const now = num(nowMs) != null ? num(nowMs) : Date.now();
-  const retentionMs =
-    (num(o.retentionDays) != null ? Math.max(0, num(o.retentionDays)) : SCREENSHOT_RETENTION_DAYS) *
-    DAY_MS;
+  // ПФАЗ230: опции вне разумных пределов — дефолт, не Infinity в
+  // retentionDays и не кап 1e308 в плане.
+  const retentionDays =
+    num(o.retentionDays) != null && o.retentionDays >= 0 && o.retentionDays <= 36500
+      ? o.retentionDays
+      : SCREENSHOT_RETENTION_DAYS;
+  const retentionMs = retentionDays * DAY_MS;
   const maxCount =
-    num(o.maxCount) != null ? Math.max(0, Math.floor(num(o.maxCount))) : SCREENSHOT_MAX_COUNT;
-  const maxBytes = num(o.maxBytes) != null ? Math.max(0, num(o.maxBytes)) : SCREENSHOT_MAX_BYTES;
-  const list = (Array.isArray(files) ? files : []).filter(isObj);
-  // Новые первыми; при равном времени — по имени, детерминированно.
+    num(o.maxCount) != null && o.maxCount >= 0 && o.maxCount <= 1000000
+      ? Math.floor(o.maxCount)
+      : SCREENSHOT_MAX_COUNT;
+  const maxBytes =
+    num(o.maxBytes) != null && o.maxBytes >= 0 && o.maxBytes <= 1e15
+      ? o.maxBytes
+      : SCREENSHOT_MAX_BYTES;
+  // ПСЕС230: дубли одного файла (тот же объект/путь/имя) — одна
+  // запись: иначе файл одновременно в keep и remove, план удалит
+  // сохранённый.
+  const seen = new Set();
+  const list = (Array.isArray(files) ? files : []).filter(isObj).filter((f) => {
+    const key = f.path || f.name || f;
+    if (seen.has(key)) return false;
+    seen.add(key);
+    return true;
+  });
+  // Новые первыми; будущее время (часы/копия) и неизвестный возраст —
+  // после свежих: будущий файл не занимает кап и не вытесняет свежий.
   const sorted = list.slice().sort((a, b) => {
     const ta = fileTimeMs(a);
     const tb = fileTimeMs(b);
+    const rank = (t) => (t == null ? 2 : t > now ? 1 : 0);
+    if (rank(ta) !== rank(tb)) return rank(ta) - rank(tb);
     if (ta != null && tb != null && ta !== tb) return tb - ta;
-    if (ta == null && tb != null) return 1;
-    if (ta != null && tb == null) return -1;
     return String(a.name || a.path || '').localeCompare(String(b.name || b.path || ''));
   });
   const keep = [];
   const remove = [];
+  // keptCount/keptBytes — честные итоги keep (включая pinned/будущие);
+  // кап считают только обычные файлы внутри срока.
   let keptBytes = 0;
   let keptCount = 0;
+  let capCount = 0;
+  let capBytes = 0;
   for (const f of sorted) {
-    if (f.pinned === true) {
-      keep.push({ file: f, reason: 'pinned' });
-      continue;
-    }
     const at = fileTimeMs(f);
-    const size = Math.max(0, num(f.sizeBytes) || 0);
-    if (at != null && now - at > retentionMs) {
-      remove.push({ file: f, reason: 'expired' });
-    } else if (keptCount >= maxCount) {
-      remove.push({ file: f, reason: 'over-count' });
-    } else if (keptBytes + size > maxBytes && keptCount > 0) {
-      // Один файл больше капа целиком не удаляем по объёму: иначе
-      // свежий единственный скриншот исчезал бы сразу после записи.
-      remove.push({ file: f, reason: 'over-bytes' });
-    } else {
-      keep.push({ file: f, reason: at == null ? 'unknown-age' : 'within-retention' });
+    const size = screenshotSize(f);
+    const file = cleanScreenshotFile(f);
+    if (f.pinned === true) {
+      keep.push({ file: file, reason: 'pinned' });
       keptCount += 1;
       keptBytes += size;
+      continue;
+    }
+    if (at != null && at > now) {
+      // Будущее время нельзя доказать как возраст: не удаляем и кап
+      // не занимаем, но честно помечаем.
+      keep.push({ file: file, reason: 'future-dated' });
+      keptCount += 1;
+      keptBytes += size;
+    } else if (at != null && now - at > retentionMs) {
+      remove.push({ file: file, reason: 'expired' });
+    } else if (capCount >= maxCount) {
+      remove.push({ file: file, reason: 'over-count' });
+    } else if (capBytes + size > maxBytes && capCount > 0) {
+      // Один файл больше капа целиком не удаляем по объёму: иначе
+      // свежий единственный скриншот исчезал бы сразу после записи.
+      remove.push({ file: file, reason: 'over-bytes' });
+    } else {
+      keep.push({ file: file, reason: at == null ? 'unknown-age' : 'within-retention' });
+      keptCount += 1;
+      keptBytes += size;
+      capCount += 1;
+      capBytes += size;
     }
   }
   return {
@@ -331,14 +445,20 @@ function screenshotRotationPlan(files, nowMs, opts) {
 // (подтверждение пользователя), иначе план пустой и ok:false.
 function screenshotDeleteAllPlan(files, opts) {
   const o = isObj(opts) ? opts : {};
-  const list = (Array.isArray(files) ? files : []).filter(isObj);
+  const seen = new Set();
+  const list = (Array.isArray(files) ? files : []).filter(isObj).filter((f) => {
+    const key = f.path || f.name || f;
+    if (seen.has(key)) return false;
+    seen.add(key);
+    return true;
+  });
   if (o.confirmed !== true) {
     return { ok: false, reason: 'confirmation-required', remove: [], count: 0 };
   }
   return {
     ok: true,
     reason: 'delete-all',
-    remove: list.map((f) => ({ file: f, reason: 'delete-all' })),
+    remove: list.map((f) => ({ file: cleanScreenshotFile(f), reason: 'delete-all' })),
     count: list.length,
   };
 }

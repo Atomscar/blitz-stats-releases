@@ -98,7 +98,7 @@ test('П9 delta-update распилина: модули ≤600, экспорты
 });
 test('П9 getState: поля виджета не съедены // -комментарием', () => {
   const main = fs.readFileSync(path.join(ROOT, 'main.js'), 'utf8');
-  const line = main.split('\n').find((l) => l.includes('widgetHoverDimLevel'));
+  const line = main.split('\n').find((l) => l.includes('widgetHoverDimLevel:') && l.includes('widgetSnapEdges:'));
   assert.ok(line && !line.includes('//'), 'в строке getState нет // до полей');
   for (const f of ['widgetSnapEdges', 'widgetViewHotkey', 'autostart', 'closeBehavior']) {
     assert.ok(line.includes(f + ':'), f);

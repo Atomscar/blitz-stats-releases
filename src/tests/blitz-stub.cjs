@@ -15,8 +15,8 @@ function stubState() {
     dailyGoals: { targetBattles: 0, targetWinrate: 0 },
     dailyProgress: { date: new Date().toISOString().slice(0, 10), battles: 5, wins: 3, winrate: 60, damage: 9000, avgDamage: 1800, targetBattles: 0, targetWinrate: 0, battlesPct: null, winrateMet: null },
     trend: null, recentPerf: null, quests: null, progress: null, farm: null, clan: null,
-    duo: null, encyclo: null, replay: null, customPeriod: null, wgAuth: null, whatsNew: null,
-    watchlistView: null, aiCoach: null, medalsFull: null, lestaNote: null, platoonWins: null,
+    encyclo: null, replay: null, customPeriod: null, wgAuth: null, whatsNew: null,
+    watchlistView: null, aiCoach: null, lestaNote: null, platoonWins: null, // duo/medalsFull — ниже, без дублей ключей
     aiSettings: { provider: 'pollinations', hasKey: false, enabled: true, hasGeminiKey: false, ollama: false, betaChannel: false },
     hasGeminiKey: false, ollama: false, betaChannel: false, recentN: 100, recentNicks: [],
     reportUrl: '', slogan: '', streamerUrl: '', trialClient: null,

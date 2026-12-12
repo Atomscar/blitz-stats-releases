@@ -173,13 +173,16 @@ test('140: weighted drift — известные веса, скорость, adv
   // Нет сравнимых — score null, а не 0/1.
   assert.strictEqual(Fp.weightedDrift({}, {}, [], 0).score, null);
   // История: дубли подряд не пишутся; скорость 3 смены за 30 дней = 3/30д.
+  const T0 = Date.UTC(2026, 0, 1); // epoch 0 — невалидная метка истории
+  const H = (s) => s.repeat(32); // история хранит только SHA-256 хэши (64 hex)
+  const hbase = { components: { board: H('a1'), disk: H('b2'), uuid: H('c3'), fallback: null } };
   let hist = [];
-  hist = Fp.appendFingerprintHistory(hist, base, 0);
-  hist = Fp.appendFingerprintHistory(hist, base, DAY);
+  hist = Fp.appendFingerprintHistory(hist, hbase, T0);
+  hist = Fp.appendFingerprintHistory(hist, hbase, T0 + DAY);
   assert.strictEqual(hist.length, 1);
-  hist = Fp.appendFingerprintHistory(hist, { components: { board: 'a', disk: 'x', uuid: 'c' } }, 10 * DAY);
-  hist = Fp.appendFingerprintHistory(hist, { components: { board: 'a', disk: 'y', uuid: 'd' } }, 30 * DAY);
-  const vel = Fp.driftVelocity(hist, 30 * DAY);
+  hist = Fp.appendFingerprintHistory(hist, { components: { board: H('a1'), disk: H('d4'), uuid: H('c3') } }, T0 + 10 * DAY);
+  hist = Fp.appendFingerprintHistory(hist, { components: { board: H('a1'), disk: H('e5'), uuid: H('f6') } }, T0 + 30 * DAY);
+  const vel = Fp.driftVelocity(hist, T0 + 30 * DAY);
   assert.strictEqual(vel.events, 3);
   assert.strictEqual(vel.changesPer30Days, 3);
   assert.strictEqual(vel.rapid, true);

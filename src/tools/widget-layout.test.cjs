@@ -282,4 +282,17 @@ ok(
   'guard-строка миграции не повторяется',
 );
 
+// ПМУТ230 W1/W4/W6: границы ровно на пороге.
+eq(L.foldSizeControls(2, 'wide', 'large', 1.25), 2, 'W1: масштаб упирается в 2, не в 1.5');
+eq(L.cleanProfileName('x'.repeat(32)), 'x'.repeat(32), 'W4: имя ровно 32 валидно');
+eq(L.cleanProfileName('x'.repeat(33)), null, 'W4: имя 33 — отказ');
+eq(
+  L.normalizeLayout({ widgetOpacity: 0.55 }).layout.widgetOpacity,
+  0.55,
+  'W6: opacity округляется до 0.01, не до 0.1',
+);
+// ПФАЗ230: formatCountValue на экспоненте — «—», не «1e+308,undefined».
+eq(L.formatCountValue(1e308, 6, '%'), '—', 'formatCountValue 1e308 — честное «—»');
+eq(L.formatCountValue(61.95, 2, '%'), '61,95%', 'formatCountValue обычный процент цел');
+
 console.log('widget-layout: ' + n + '/' + n + ' PASS');

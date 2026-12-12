@@ -1,10 +1,11 @@
 // gates.cjs — С1 (2.2.9): все локальные гейты одной командой до пуша.
 // Запуск: npm run gates   (или node tools/gates.cjs)
 // Шаги: biome -> unit (node --test tools/*.test.cjs, включая ratchet С4
+// и catch-ratchet ПКАТЧ230: пустые catch только вниз)
 // и пакет П7 p7-*.test.cjs) -> pack-completeness -> asar-scan (П7 п.100)
 // -> actionlint -> gitleaks. Полный go/no-go: node tools/p7-go-no-go.cjs --full
 // Отсутствующий инструмент НЕ маскируется под успех: шаг печатается как
-// SKIP с причиной, итог честно показывает, что не проверялось.
+// SKIP с причиной и ВАЛИТ прогон (exit 1) — SKIP не равен зелёному гейту.
 // Красный шаг не останавливает остальные: видна вся картина за один прогон,
 // exit code = 1, если хоть один шаг упал. Время каждого шага и общее —
 // в итоговой таблице (критерий С1: замер записан, а не оценён).
@@ -35,8 +36,12 @@ function onPath(name) {
 }
 
 function findBiome() {
-  if (process.env.BIOME_BIN && fs.existsSync(process.env.BIOME_BIN)) {
-    return process.env.BIOME_BIN;
+  if (process.env.BIOME_BIN) {
+    // BIOME_BIN исполняется как есть — принимаем только существующий файл
+    // с именем biome*, а не произвольный путь из окружения.
+    const cand = path.resolve(process.env.BIOME_BIN);
+    if (fs.existsSync(cand) && /^biome(\.exe|\.cmd)?$/.test(path.basename(cand))) return cand;
+    console.log('[gates] BIOME_BIN отклонён (не biome-бинарь): ' + process.env.BIOME_BIN);
   }
   const binName = process.platform === 'win32' ? 'biome.cmd' : 'biome';
   const roots = [REPO_ROOT, APP_ROOT].filter(Boolean);
@@ -88,9 +93,15 @@ function unitStep() {
 }
 
 function packStep() {
+  // ПКАНАЛ230: зеркало package.json уровнем выше проверяется всегда
+  // (раньше gates звал без зеркала и дрейф версий/файлов не видел).
   return {
     cmd: process.execPath,
-    args: [path.join('tools', 'pack-completeness.js')],
+    args: [
+      path.join('tools', 'pack-completeness.js'),
+      APP_ROOT,
+      path.join(APP_ROOT, '..', 'package.json'),
+    ],
     cwd: APP_ROOT,
   };
 }
@@ -148,7 +159,11 @@ function main() {
     }
     console.log('[gates] RUN  ' + name + ': ' + step.cmd + ' ' + step.args.join(' '));
     const t0 = Date.now();
-    const res = spawnSync(step.cmd, step.args, { cwd: step.cwd, stdio: 'inherit' });
+    const res = spawnSync(step.cmd, step.args, {
+      cwd: step.cwd,
+      stdio: 'inherit',
+      timeout: 900000,
+    });
     const ms = Date.now() - t0;
     const ok = res.status === 0;
     console.log('[gates] ' + (ok ? 'OK  ' : 'FAIL') + ' ' + name + ' за ' + fmtSec(ms));
@@ -170,7 +185,7 @@ function main() {
       '; пропущено (честно, не проверено): ' +
       (skipped.length ? skipped.map((r) => r.name).join(', ') : 'нет'),
   );
-  process.exit(failed.length ? 1 : 0);
+  process.exit(failed.length || skipped.length ? 1 : 0);
 }
 
 if (require.main === module) main();

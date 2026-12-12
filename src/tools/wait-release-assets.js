@@ -63,6 +63,14 @@ function parseArgs(argv) {
       out.intervalSec = Math.max(1, Number(next()) || DEFAULT_INTERVAL_SEC);
     }
   }
+  // ПКАНАЛ230: repo slug валидируется до API-вызова с токеном —
+  // токен не уйдёт в произвольный путь api.github.com.
+  if (!/^[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+$/.test(out.repo)) {
+    throw new Error('repo должен быть owner/name, получено: ' + out.repo);
+  }
+  if (out.version && !/^\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?$/.test(out.version)) {
+    throw new Error('version должна быть semver, получено: ' + out.version);
+  }
   if (!out.tag && out.version) out.tag = 'v' + out.version;
   if (!out.version && out.tag) out.version = out.tag.replace(/^v/, '');
   return out;
@@ -74,7 +82,13 @@ async function fetchRelease(opts, fetchFn) {
   const headers = { accept: 'application/vnd.github+json', 'user-agent': 'blitz-stats-ci' };
   const token = process.env.GH_TOKEN || process.env.GITHUB_TOKEN || '';
   if (token) headers.authorization = 'Bearer ' + token;
-  const res = await fetchFn(url, { headers: headers });
+  const res = await fetchFn(url, {
+    headers: headers,
+    signal:
+      typeof AbortSignal !== 'undefined' && AbortSignal.timeout
+        ? AbortSignal.timeout(30000)
+        : undefined,
+  });
   if (res.status === 404) return null; // релиз ещё не создан — ждём дальше
   if (!res.ok) throw new Error('GitHub API ' + res.status + ' для ' + url);
   return res.json();

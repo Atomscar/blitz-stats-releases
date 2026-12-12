@@ -1,22 +1,26 @@
-// obs-overlay.js — 2.3.0 пакет П4 (стрим/шаринг): п.21 алерты рекордов
-// и серий для стрима, п.44 OBS-оверлей локальным loopback-сервером
-// приложения (только 127.0.0.1 + токен + Host-allowlist), п.49 карточка
-// боя картинкой (SVG 1200x630, main рендерит в PNG тем же путём, что
-// карточку сессии) из данных реплея/последнего боя.
-// Безопасность сервера: слушает только loopback, GET only, токен в
-// query (?token=) или заголовке x-obs-token, Host только
-// 127.0.0.1/localhost/[::1] (защита от DNS-rebinding), CORS не отдаём,
-// состояние — белый список полей (ключи/токены/ник чужих игроков в
-// оверлей не попадают по построению). Нет данных — null и «—», не 0.
+// obs-overlay.js — 2.3.0 П4: п.21 алерты рекордов/серий, п.44 OBS-оверлей
+// loopback-сервером (127.0.0.1 + токен + Host-allowlist от DNS-rebinding,
+// GET only, CORS нет, состояние — белый список без ключей/чужих ников),
+// п.49 карточка боя SVG 1200x630. Нет данных — null и «—», не 0.
+// ПОБС230: strictNum (только конечное number), невозможное (wins>battles,
+// winrate>100, отрицательное, знак не целое 0..4) — null, не кламп/показ.
+// Ничья — «Ничья»; серия: ключ с длиной, неизвестный бой рвёт её.
 'use strict';
 
 const http = require('node:http');
 const crypto = require('node:crypto');
 
-function num(v) {
-  if (v == null || v === '' || typeof v === 'boolean') return null;
-  const n = Number(v);
-  return Number.isFinite(n) ? n : null;
+function strictNum(v) {
+  return typeof v === 'number' && Number.isFinite(v) ? v : null;
+}
+// Отрицательное/дробный счётчик — невозможное, честный null.
+function nonNeg(v) {
+  const n = strictNum(v);
+  return n == null || n < 0 ? null : n;
+}
+function countOrNull(v) {
+  const n = strictNum(v);
+  return n == null || n < 0 || !Number.isInteger(n) ? null : n;
 }
 function isObj(v) {
   return !!v && typeof v === 'object' && !Array.isArray(v);
@@ -26,12 +30,19 @@ function cleanText(v, max) {
   let out = '';
   for (const ch of v) {
     const code = ch.codePointAt(0);
-    out += code < 32 || code === 127 ? ' ' : ch;
+    // Bidi/zero-width (подделка ника на стриме), XML-невалидные
+    // U+FFFE/U+FFFF и одиночные суррогаты вырезаем.
+    if (
+      /[\u200b-\u200f\u202a-\u202e\u2060-\u2064\u2066-\u2069\ufeff\ufffe\uffff\ud800-\udfff]/.test(
+        ch,
+      )
+    )
+      continue;
+    out += code < 32 || (code >= 127 && code <= 159) ? ' ' : ch;
   }
-  return out
-    .replace(/\s+/g, ' ')
-    .trim()
-    .slice(0, max || 80);
+  // Режем по кодовым точкам, не по UTF-16 единицам: slice мог разрезать
+  // суррогатную пару эмодзи в нике пополам.
+  return [...out.replace(/\s+/g, ' ').trim()].slice(0, max || 80).join('');
 }
 function escXml(s) {
   return cleanText(s == null ? '' : String(s), 200)
@@ -42,34 +53,27 @@ function escXml(s) {
     .replace(/'/g, '&apos;');
 }
 function fmtInt(n) {
-  const v = num(n);
+  const v = nonNeg(n);
   if (v == null) return '—';
   return String(Math.round(v)).replace(/\B(?=(\d{3})+(?!\d))/g, ' ');
 }
 
-// ---------- п.21: алерты рекордов и серий ----------
-// results — бои сессии по возрастанию времени ({win|result, damage,
-// frags, tank|tankName, ts|at}). Алерт только за последний бой: рекорд
-// урона/фрагов сессии, серия побед от 3, веха боёв (каждые 10),
-// «мастерский» бой по урону против карьерного среднего (от +50%).
-// Ключ эпизода стабилен: повторный показ того же эпизода дедуплицирует
-// вызывающий код по seenKeys (как coach229.shouldNotify).
+// ---------- п.21: алерты (только за последний бой: рекорд урона/фрагов,
+// серия от 3, веха every-10, бой от +50% к карьерному среднему) ----------
 function streamAlerts(results, opts) {
   const o = opts || {};
-  const rows = (Array.isArray(results) ? results : [])
-    .filter(isObj)
-    .map((r) => ({
-      win:
-        r.win === true || r.result === 'win'
-          ? true
-          : r.win === false || r.result === 'loss'
-            ? false
-            : null,
-      damage: num(r.damage),
-      frags: num(r.frags),
-      tank: cleanText(r.tankName || r.tank || '', 40),
-    }))
-    .filter((r) => r.win != null || r.damage != null);
+  const rows = (Array.isArray(results) ? results : []).filter(isObj).map((r) => ({
+    win:
+      r.win === true || r.result === 'win'
+        ? true
+        : r.win === false || r.result === 'loss'
+          ? false
+          : null,
+    damage: nonNeg(r.damage),
+    frags: countOrNull(r.frags),
+    tank: cleanText(r.tankName || r.tank || '', 40),
+  }));
+  // Неизвестный результат не выкидываем: рвёт серию, считается в вехе.
   if (!rows.length) return [];
   const last = rows[rows.length - 1];
   const prev = rows.slice(0, -1);
@@ -111,7 +115,8 @@ function streamAlerts(results, opts) {
   for (let i = rows.length - 1; i >= 0 && rows[i].win === true; i--) streak++;
   if (streak >= 3) {
     alerts.push({
-      key: 'winstreak@' + (rows.length - streak),
+      // Длина в ключе: рост 3->4 — новый алерт, дедуп его не съедает.
+      key: 'winstreak@' + (rows.length - streak) + ':' + streak,
       type: 'winstreak',
       priority: 70,
       title: 'Серия побед: ' + streak + ' подряд!',
@@ -119,7 +124,7 @@ function streamAlerts(results, opts) {
       value: streak,
     });
   }
-  const careerAvg = num(o.careerAvgDamage);
+  const careerAvg = nonNeg(o.careerAvgDamage);
   if (
     last.damage != null &&
     careerAvg != null &&
@@ -161,41 +166,47 @@ function freshAlerts(alerts, seenKeys) {
   return (Array.isArray(alerts) ? alerts : []).filter((a) => a && a.key && !seen.has(a.key));
 }
 
-// ---------- п.49: карточка боя ----------
-// battle — запись реплея или последнего боя: {result|win, tankName|tank,
-// map, mode, damage, frags, assisted, blocked, xp, credits, survived}.
-// Отсутствующее поле — null в данных и «—» на картинке, не ноль.
+// ---------- п.49: карточка боя (отсутствующее — null/«—», не ноль) ----------
 function battleCardData(battle, opts) {
   const b = isObj(battle) ? battle : null;
   if (!b) return { empty: true };
   const o = opts || {};
+  const draw = b.result === 'draw';
   const win =
     b.win === true || b.result === 'win'
       ? true
       : b.win === false || b.result === 'loss'
         ? false
-        : b.result === 'draw'
-          ? null
-          : null;
+        : null;
+  const masteryRaw = countOrNull(b.mastery);
   const data = {
     empty: false,
     nickname: cleanText(o.nickname || '', 40),
-    result: win === true ? 'Победа' : win === false ? 'Поражение' : 'Бой',
+    result: win === true ? 'Победа' : win === false ? 'Поражение' : draw ? 'Ничья' : 'Бой',
     win,
+    draw,
     tank: cleanText(b.tankName || b.tank || '', 40) || null,
     map: cleanText(b.map || '', 40) || null,
     mode: cleanText(b.mode || b.roomType || '', 40) || null,
-    damage: num(b.damage),
-    frags: num(b.frags),
-    assisted: num(b.assisted),
-    blocked: num(b.blocked),
-    xp: num(b.xp),
-    credits: num(b.credits),
+    damage: nonNeg(b.damage),
+    frags: countOrNull(b.frags),
+    assisted: nonNeg(b.assisted),
+    blocked: nonNeg(b.blocked),
+    xp: nonNeg(b.xp),
+    credits: nonNeg(b.credits),
     survived: typeof b.survived === 'boolean' ? b.survived : null,
-    mastery: num(b.mastery),
-    generatedAt: o.generatedAt || new Date().toISOString(),
+    // Знак — только целое 0..4 (2.5 печатал «undefined» в SVG).
+    mastery: masteryRaw != null && masteryRaw <= 4 ? masteryRaw : null,
+    generatedAt: isoOrNull(o.generatedAt) || new Date().toISOString(),
   };
-  if (data.damage == null && data.frags == null && data.xp == null && !data.tank && win == null) {
+  if (
+    data.damage == null &&
+    data.frags == null &&
+    data.xp == null &&
+    !data.tank &&
+    win == null &&
+    !draw
+  ) {
     return { empty: true };
   }
   return data;
@@ -279,11 +290,11 @@ function renderBattleCardSvg(data) {
       '</text>';
   });
   const extra = [];
-  if (d.xp != null) extra.push('Опыт: ' + fmtInt(d.xp));
-  if (d.credits != null) extra.push('Кредиты: ' + fmtInt(d.credits));
+  if (nonNeg(d.xp) != null) extra.push('Опыт: ' + fmtInt(d.xp));
+  if (nonNeg(d.credits) != null) extra.push('Кредиты: ' + fmtInt(d.credits));
   if (d.survived != null) extra.push(d.survived ? 'Выжил' : 'Погиб в бою');
-  if (d.mastery != null && d.mastery > 0) {
-    extra.push('Знак классности: ' + ['—', 'III', 'II', 'I', 'Мастер'][Math.min(4, d.mastery)]);
+  if (Number.isInteger(d.mastery) && d.mastery >= 1 && d.mastery <= 4) {
+    extra.push('Знак классности: ' + ['—', 'III', 'II', 'I', 'Мастер'][d.mastery]);
   }
   return (
     head +
@@ -328,37 +339,57 @@ function tokenOk(given, expected) {
 function hostAllowed(hostHeader) {
   if (typeof hostHeader !== 'string' || !hostHeader) return false;
   const host = hostHeader.trim().toLowerCase();
-  return /^(127\.0\.0\.1|localhost|\[::1\])(:\d{1,5})?$/.test(host);
+  const m = /^(127\.0\.0\.1|localhost|\[::1\])(?::(\d{1,5}))?$/.exec(host);
+  if (!m) return false;
+  if (m[2] == null) return true;
+  const port = Number(m[2]);
+  return port >= 1 && port <= 65535;
 }
 
-// Белый список состояния оверлея: только цифры сессии/последнего боя и
-// алерты. Никаких ключей, токенов, путей, чужих ников из составов.
+// Белый список состояния: цифры сессии/последнего боя и алерты.
+function isoOrNull(v) {
+  return typeof v === 'string' && Number.isFinite(Date.parse(v)) ? new Date(v).toISOString() : null;
+}
 function sanitizeObsState(input) {
   const s = isObj(input) ? input : {};
   const ses = isObj(s.session) ? s.session : {};
   const last = isObj(s.lastBattle) ? s.lastBattle : null;
-  const battles = num(ses.battles);
-  const wins = num(ses.wins);
+  const battles = countOrNull(ses.battles);
+  let wins = countOrNull(ses.wins);
+  // wins > battles — невозможная пара: победы и винрейт честно null,
+  // стрим не показывает 15 побед в 10 боях и winrate 150%.
+  const inconsistent = battles != null && wins != null && wins > battles;
+  if (inconsistent) wins = null;
+  let winrate = null;
+  if (!inconsistent) {
+    if (battles != null && battles > 0 && wins != null) {
+      // Пересчёт из счётчиков главнее присланного процента.
+      winrate = Math.round((10000 * wins) / battles) / 100;
+    } else if (battles !== 0) {
+      const given = strictNum(ses.winrate);
+      winrate = given != null && given >= 0 && given <= 100 ? Math.round(given * 100) / 100 : null;
+    }
+  }
+  const avgRaw = nonNeg(ses.avgDamage);
   return {
     nickname: cleanText(s.nickname || '', 40) || null,
     session: {
       battles,
       wins,
-      winrate:
-        num(ses.winrate) != null
-          ? Math.round(num(ses.winrate) * 100) / 100
-          : battles && wins != null
-            ? Math.round((10000 * wins) / battles) / 100
-            : null,
-      avgDamage: num(ses.avgDamage) == null ? null : Math.round(num(ses.avgDamage)),
-      startedAt: typeof ses.startedAt === 'string' ? ses.startedAt.slice(0, 40) : null,
+      winrate,
+      avgDamage: avgRaw == null ? null : Math.round(avgRaw),
+      startedAt: isoOrNull(ses.startedAt), // только реальная дата
     },
     lastBattle: last
       ? {
           win: typeof last.win === 'boolean' ? last.win : null,
+          result:
+            last.result === 'win' || last.result === 'loss' || last.result === 'draw'
+              ? last.result
+              : null,
           tank: cleanText(last.tankName || last.tank || '', 40) || null,
-          damage: num(last.damage),
-          frags: num(last.frags),
+          damage: nonNeg(last.damage),
+          frags: countOrNull(last.frags),
         }
       : null,
     alerts: (Array.isArray(s.alerts) ? s.alerts : [])
@@ -370,7 +401,9 @@ function sanitizeObsState(input) {
         title: cleanText(a.title || '', 90),
         text: cleanText(a.text || '', 140),
       })),
-    updatedAt: new Date().toISOString(),
+    // Возраст — от источника; сериализация не делает старое «свежим».
+    updatedAt: isoOrNull(s.updatedAt) || new Date().toISOString(),
+    stale: s.stale === true,
   };
 }
 
@@ -391,28 +424,37 @@ function renderObsHtml() {
     '<div id="stats">—</div><div id="alert"></div></div>',
     '<script>',
     'var token=new URLSearchParams(location.search).get("token")||"";',
-    'var seen={};',
+    // Object.create(null): ключ constructor/toString не считается
+    // уже показанным через наследование прототипа.
+    'var seen=Object.create(null);var seenKeys=[];var queue=[];var showing=false;',
+    'function showNext(){if(showing)return;var a=queue.shift();if(!a)return;',
+    'showing=true;var el=document.getElementById("alert");el.innerHTML="";',
+    'el.appendChild(document.createTextNode(a.title));',
+    'var sm=document.createElement("small");sm.textContent=a.text;el.appendChild(sm);',
+    'el.style.display="block";',
+    'setTimeout(function(){el.style.display="none";showing=false;showNext()},8000);}',
     'function fmt(n){return n==null?"—":String(Math.round(n))}',
     'function tick(){fetch("state.json?token="+encodeURIComponent(token),{cache:"no-store"})',
-    '.then(function(r){return r.json()}).then(function(s){',
+    '.then(function(r){if(r.status&&r.status>=400)throw new Error("state");return r.json()})',
+    '.then(function(s){if(s&&s.error)throw new Error("state");',
     'document.getElementById("nick").textContent=s.nickname||"Blitz Stats";',
     'var ses=s.session||{};',
     'document.getElementById("stats").textContent=fmt(ses.battles)+" боёв · "+',
     '(ses.winrate==null?"—":ses.winrate.toFixed(2).replace(".",",")+"%")+" · ср. урон "+fmt(ses.avgDamage);',
-    'var a=(s.alerts||[]).filter(function(x){return x.key&&!seen[x.key]})[0];',
-    'if(a){seen[a.key]=1;var el=document.getElementById("alert");',
-    'el.innerHTML="";el.appendChild(document.createTextNode(a.title));',
-    'var sm=document.createElement("small");sm.textContent=a.text;el.appendChild(sm);',
-    'el.style.display="block";setTimeout(function(){el.style.display="none"},8000);}',
-    '}).catch(function(){});}',
+    // Очередь: несколько свежих алертов показываются по одному по 8 с,
+    // таймер первого не прячет второй раньше времени. seen с капом.
+    '(s.alerts||[]).forEach(function(x){if(x.key&&!seen[x.key]){',
+    'seen[x.key]=1;seenKeys.push(x.key);',
+    'if(seenKeys.length>200){delete seen[seenKeys.shift()]}',
+    'queue.push(x);}});showNext();',
+    '}).catch(function(){',
+    'document.getElementById("stats").textContent="— данные недоступны";});}',
     'tick();setInterval(tick,2000);',
     '</script></body></html>',
   ].join('');
 }
 
-// createObsOverlay({getState, token, port}) -> {start, stop, status, url}
-// getState() возвращает сырое состояние; наружу уходит только
-// sanitizeObsState. Порт 0 — свободный (ОС выберет), URL строится по факту.
+// createObsOverlay({getState, token, port}); наружу — sanitizeObsState.
 function createObsOverlay(opts) {
   const o = opts || {};
   const getState = typeof o.getState === 'function' ? o.getState : () => ({});
@@ -421,6 +463,7 @@ function createObsOverlay(opts) {
   let server = null;
   let boundPort = null;
   let lastError = null;
+  let startPromise = null;
 
   function handler(req, res) {
     const send = (code, type, body) => {
@@ -429,7 +472,8 @@ function createObsOverlay(opts) {
         'Cache-Control': 'no-store',
         'X-Content-Type-Options': 'nosniff',
         'Content-Security-Policy':
-          "default-src 'self'; style-src 'unsafe-inline'; script-src 'unsafe-inline'",
+          "default-src 'self'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; " +
+          "frame-ancestors 'none'; base-uri 'none'; form-action 'none'",
       });
       res.end(body);
     };
@@ -453,9 +497,16 @@ function createObsOverlay(opts) {
     if (url.pathname === '/state.json' || url.pathname === '/alerts.json') {
       let state;
       try {
-        state = sanitizeObsState(getState());
+        const raw = getState();
+        if (!isObj(raw)) throw new Error('state is not an object');
+        state = sanitizeObsState(raw);
       } catch (e) {
-        state = sanitizeObsState({});
+        // Честная ошибка, не свежие нули с updatedAt=now.
+        return send(
+          503,
+          'application/json; charset=utf-8',
+          JSON.stringify({ error: 'state-unavailable', stale: true, updatedAt: null }),
+        );
       }
       const body =
         url.pathname === '/alerts.json'
@@ -466,38 +517,44 @@ function createObsOverlay(opts) {
     return send(404, 'text/plain; charset=utf-8', 'not found');
   }
 
-  return {
+  const api = {
     token,
     start() {
-      if (server) return Promise.resolve(this.status());
-      return new Promise((resolve) => {
+      if (server && boundPort != null) return Promise.resolve(api.status());
+      // Второй start() во время первого — тот же промис/URL.
+      if (startPromise) return startPromise;
+      startPromise = new Promise((resolve) => {
         server = http.createServer(handler);
         server.on('error', (e) => {
           lastError = String((e && e.message) || e);
           server = null;
           boundPort = null;
-          resolve(this.status());
+          startPromise = null;
+          resolve(api.status());
         });
         // Только loopback: снаружи оверлей не виден даже в локальной сети.
         server.listen(wantPort, '127.0.0.1', () => {
           const addr = server.address();
           boundPort = addr && typeof addr === 'object' ? addr.port : null;
           lastError = null;
-          resolve(this.status());
+          startPromise = null;
+          resolve(api.status());
         });
       });
+      return startPromise;
     },
-    stop() {
-      if (!server) return Promise.resolve(this.status());
-      const s = server;
+    async stop() {
+      if (startPromise) await startPromise;
+      if (!server) return api.status();
+      const srv = server;
       server = null;
       boundPort = null;
       return new Promise((resolve) => {
         try {
-          s.close(() => resolve(this.status()));
-          if (typeof s.closeAllConnections === 'function') s.closeAllConnections();
+          srv.close(() => resolve(api.status()));
+          if (typeof srv.closeAllConnections === 'function') srv.closeAllConnections();
         } catch (e) {
-          resolve(this.status());
+          resolve(api.status());
         }
       });
     },
@@ -505,11 +562,15 @@ function createObsOverlay(opts) {
       return {
         running: !!server && boundPort != null,
         port: boundPort,
-        url: boundPort ? 'http://127.0.0.1:' + boundPort + '/?token=' + token : null,
+        // Токен кодируется: спецсимволы (& # пробел) переживают round-trip.
+        url: boundPort
+          ? 'http://127.0.0.1:' + boundPort + '/?token=' + encodeURIComponent(token)
+          : null,
         error: lastError,
       };
     },
   };
+  return api;
 }
 
 module.exports = {
@@ -525,4 +586,5 @@ module.exports = {
   createObsOverlay,
   CARD_W,
   CARD_H,
+  strictNum,
 };

@@ -12,10 +12,13 @@ function normalizeFeed(feed) {
       ...o,
       id: o.id || o.arenaId || null,
       ts: o.ts || (o.date ? new Date(o.date).getTime() : null),
-      players: (Array.isArray(o.players) ? o.players : []).map((p) => ({
-        ...p,
-        nickname: p.nickname || p.name || null,
-      })),
+      // ПА12-СТЕЙТ230: null/мусор в players не роняет normalizeFeed.
+      players: (Array.isArray(o.players) ? o.players : [])
+        .filter((p) => p && typeof p === 'object' && !Array.isArray(p))
+        .map((p) => ({
+          ...p,
+          nickname: p.nickname || p.name || null,
+        })),
     };
   });
 }
@@ -35,7 +38,22 @@ function createA12(deps) {
       const failed = [];
       for (const name of names) {
         try {
-          buffers.push({ name, buffer: d.fs.readFileSync(d.path.join(cfg.replayDir, name)) });
+          // ПВОТЧ230: traversal-имя (../secret.wotbreplay) не читается вне
+          // папки реплеев: только basename, resolved-путь внутри replayDir.
+          const base = typeof name === 'string' ? d.path.basename(name) : '';
+          const dirResolved = d.path.resolve(cfg.replayDir);
+          const full = base ? d.path.resolve(dirResolved, base) : '';
+          if (
+            !base ||
+            base !== name ||
+            !base.toLowerCase().endsWith('.wotbreplay') ||
+            !(full === dirResolved || full.startsWith(dirResolved + d.path.sep))
+          ) {
+            log('[replay-watch] отклонено имя вне папки реплеев: ' + String(name));
+            failed.push(name);
+            continue;
+          }
+          buffers.push({ name: base, buffer: d.fs.readFileSync(full) });
         } catch (e) {
           log('[replay-watch] read failed ' + name + ': ' + (e && e.message));
           failed.push(name);
@@ -110,9 +128,20 @@ function createA12(deps) {
     const core = coreStats || {};
     const feed = normalizeFeed(store.replayFeed);
     const last = feed.length ? feed.slice().sort((a, b) => (b.ts || 0) - (a.ts || 0))[0] : null;
+    // ПА12-СТЕЙТ230: «я» — только по настоящему accountId; без него
+    // String(undefined)===String(undefined) находил первого чужого игрока
+    // и его клан-тег показывался как свой.
+    const myId =
+      last && (typeof last.accountId === 'number' || typeof last.accountId === 'string')
+        ? String(last.accountId).trim()
+        : '';
     const me =
-      last && Array.isArray(last.players)
-        ? last.players.find((p) => String(p.accountId) === String(last.accountId))
+      last && Array.isArray(last.players) && myId && myId !== 'undefined' && myId !== 'null'
+        ? last.players.find(
+            (p) =>
+              (typeof p.accountId === 'number' || typeof p.accountId === 'string') &&
+              String(p.accountId).trim() === myId,
+          )
         : null;
     const sessionTankRows =
       core.tracking && Array.isArray(core.tracking.rows) ? core.tracking.rows : [];
@@ -128,7 +157,9 @@ function createA12(deps) {
       sessionTankRows,
       careerTankRows: store.topTanks,
       forecastTank,
-      clan: { replayClanTag: me ? me.clanTag : null },
+      clan: {
+        replayClanTag: me && typeof me.clanTag === 'string' && me.clanTag ? me.clanTag : null,
+      },
       apiById: {},
     });
   }

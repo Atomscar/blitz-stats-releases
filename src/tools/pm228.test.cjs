@@ -179,7 +179,7 @@ test('п.7 staged repair: реверификация ловит подмену �
 test('п.8 диагностика: статусы приёмника, scrub, таймаут проверки', async () => {
   const base = { hasApiKey: false, reportUrl: 'https://example.invalid/report' };
   const run = (status) => Diagnostics.runDiagnostics(Object.assign({}, base, {
-    fetchText: async () => ({ ok: status === 200, status, text: '' }),
+    fetchText: async () => ({ ok: status === 200, status, text: status === 200 ? '{"ok":true}' : '' }), // ПДОВ230: 200 без ok=true здоровье не доказывает
   }));
   const internet = (r) => r.checks.find((c) => c.id === 'internet');
   assert.strictEqual(internet(await run(200)).status, 'ok');

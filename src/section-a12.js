@@ -14,28 +14,36 @@ const HITLOG_NOTE =
   'показаны честные итоги боя без выдуманного времени выстрелов.';
 const ENEMY_NOTE = 'Панель — до/после боя по составу реплея; «навёл в бою» честно невозможно.';
 
-function num(v) {
-  const n = Number(v);
-  return Number.isFinite(n) ? n : null;
+const { strictNum, strictInt, strictCount, strictPct, strictId } = require('./strict-num230.js');
+
+// ПЧИС230: null/''/true/'5' — не числа. Счётчики целые >= 0,
+// accountId/tankId — положительные целые, проценты 0–100.
+function count(v) {
+  return strictCount(v);
 }
 function pos(v) {
-  const n = num(v);
+  const n = strictNum(v);
   return n != null && n > 0 ? n : 0;
 }
 function avg(total, battles) {
-  return battles > 0 && total != null ? Math.round(total / battles) : null;
+  const t = strictCount(total);
+  const b = strictCount(battles);
+  return t != null && b > 0 ? Math.round(t / b) : null;
 }
 function pct2(wins, battles) {
-  if (!(battles > 0) || wins == null || wins < 0 || wins > battles) return null;
-  return Math.round((10000 * wins) / battles) / 100;
+  const w = strictCount(wins);
+  const b = strictCount(battles);
+  if (w == null || b == null || !(b > 0) || w > b) return null;
+  return Math.round((10000 * w) / b) / 100;
 }
 
 // ---------- п.135: дедуп реплеев и разбор боя ----------
 function replayKey(entry) {
   if (!entry || typeof entry !== 'object') return null;
-  if (entry.id) return 'id:' + entry.id;
-  const ts = num(entry.ts);
-  if (ts) return 'ts:' + Math.floor(ts / 1000);
+  if (typeof entry.id === 'string' && entry.id) return 'id:' + entry.id;
+  if (strictId(entry.id) != null) return 'id:' + entry.id;
+  const ts = strictNum(entry.ts);
+  if (ts != null && ts > 0) return 'ts:' + Math.floor(ts / 1000);
   return null;
 }
 function dedupReplays(feed, incoming) {
@@ -50,6 +58,7 @@ function dedupReplays(feed, incoming) {
       out.push(e);
     }
   }
+  const incomingKept = new Set();
   for (const e of Array.isArray(incoming) ? incoming : []) {
     const k = replayKey(e);
     if (!k || seen.has(k)) {
@@ -58,58 +67,70 @@ function dedupReplays(feed, incoming) {
     }
     seen.add(k);
     out.push(e);
-    added += 1;
+    incomingKept.add(e);
   }
   out.sort((a, b) => pos(b.ts) - pos(a.ts));
-  return { feed: out.slice(0, 200), added, skipped };
+  const capped = out.slice(0, 200);
+  // added — сколько входящих реально осталось после капа, не до него.
+  added = capped.filter((e) => incomingKept.has(e)).length;
+  skipped += incomingKept.size - added;
+  return { feed: capped, added, skipped };
 }
 function playerView(p) {
   const o = p && typeof p === 'object' ? p : {};
+  const shots = count(o.shots);
+  const hits = count(o.hits);
   return {
-    accountId: num(o.accountId),
+    accountId: strictId(o.accountId),
     nickname: typeof o.nickname === 'string' && o.nickname ? o.nickname : null,
     clanTag: typeof o.clanTag === 'string' && o.clanTag ? o.clanTag : null,
-    team: num(o.team),
-    tankId: num(o.tankId),
+    team: o.team === 1 || o.team === 2 ? o.team : null,
+    tankId: strictId(o.tankId),
     tankName: typeof o.tankName === 'string' && o.tankName ? o.tankName : null,
-    damage: num(o.damage),
-    assisted: num(o.assisted),
-    blocked: num(o.blocked),
-    frags: num(o.frags),
-    xp: num(o.xp),
-    credits: num(o.credits),
-    shots: num(o.shots),
-    hits: num(o.hits),
+    damage: count(o.damage),
+    assisted: count(o.assisted),
+    blocked: count(o.blocked),
+    frags: count(o.frags),
+    xp: count(o.xp),
+    credits: count(o.credits),
+    shots: shots,
+    hits: hits != null && shots != null && hits > shots ? null : hits,
   };
 }
 function replayBattleView(entry) {
   if (!entry || typeof entry !== 'object') return null;
   const players = (Array.isArray(entry.players) ? entry.players : []).map(playerView);
-  const me = players.find((p) => p.accountId != null && p.accountId === num(entry.accountId));
-  const damage = num(entry.damage) != null ? num(entry.damage) : me ? me.damage : null;
-  const assisted = num(entry.assisted) != null ? num(entry.assisted) : me ? me.assisted : null;
-  const blocked = num(entry.blocked) != null ? num(entry.blocked) : me ? me.blocked : null;
+  // «Я» — только по валидному accountId: null у чужого игрока не
+  // совпадает с null владельца и не отдаёт его урон.
+  const ownerId = strictId(entry.accountId);
+  const me = ownerId != null ? players.find((p) => p.accountId === ownerId) : null;
+  const damage = count(entry.damage) != null ? count(entry.damage) : me ? me.damage : null;
+  const assisted = count(entry.assisted) != null ? count(entry.assisted) : me ? me.assisted : null;
+  const blocked = count(entry.blocked) != null ? count(entry.blocked) : me ? me.blocked : null;
+  const ts = strictNum(entry.ts);
+  const shots = count(entry.shots);
+  const hits = count(entry.hits);
   return {
-    ts: num(entry.ts),
-    timestampSecs: num(entry.ts) ? Math.floor(num(entry.ts) / 1000) : null,
+    ts: ts != null && ts > 0 ? ts : null,
+    timestampSecs: ts != null && ts > 0 ? Math.floor(ts / 1000) : null,
     map: entry.map || null,
     mode: entry.mode || null,
     roomType: entry.roomType || null,
     result: entry.result || null,
-    durationSecs: num(entry.durationSecs),
-    tankId: num(entry.tankId),
+    durationSecs: count(entry.durationSecs),
+    tankId: strictId(entry.tankId),
     tankName: entry.tankName || null,
     damage,
     assisted,
     blocked,
     combined:
       damage != null && assisted != null && blocked != null ? damage + assisted + blocked : null,
-    penetrations: num(entry.penetrations),
-    shots: num(entry.shots),
-    hits: num(entry.hits),
-    credits: num(entry.credits),
-    xp: num(entry.xp),
-    frags: num(entry.frags),
+    penetrations: count(entry.penetrations),
+    shots: shots,
+    hits: hits != null && shots != null && hits > shots ? null : hits,
+    credits: count(entry.credits),
+    xp: count(entry.xp),
+    frags: count(entry.frags),
     survived: typeof entry.survived === 'boolean' ? entry.survived : null,
     players,
     teams: [1, 2].map((team) => ({
@@ -124,14 +145,28 @@ function replayBattleView(entry) {
 function battleCounters(input) {
   const o = input || {};
   const feed = Array.isArray(o.replayFeed) ? o.replayFeed : [];
-  const since = num(o.sessionStartedAt) || 0;
-  const inSession = feed.filter((e) => e && pos(e.ts) >= since);
+  const sinceIn = strictNum(o.sessionStartedAt);
+  const since = sinceIn != null && sinceIn > 0 ? sinceIn : 0;
+  // Дубли одного реплея сессию не удваивают.
+  const seen = new Set();
+  const inSession = feed.filter((e) => {
+    if (!e || typeof e !== 'object' || pos(e.ts) < since || !(pos(e.ts) > 0)) return false;
+    const k = replayKey(e);
+    if (k) {
+      if (seen.has(k)) return false;
+      seen.add(k);
+    }
+    return true;
+  });
   if (inSession.length) {
     const sum = (key) =>
-      inSession.every((e) => num(e[key]) != null)
-        ? inSession.reduce((s, e) => s + num(e[key]), 0)
+      inSession.every((e) => count(e[key]) != null)
+        ? inSession.reduce((s, e) => s + count(e[key]), 0)
         : null;
     const last = replayBattleView(inSession.slice().sort((a, b) => pos(b.ts) - pos(a.ts))[0]);
+    const d = sum('damage');
+    const a = sum('assisted');
+    const b = sum('blocked');
     return {
       source: 'реплеи',
       battles: inSession.length,
@@ -144,23 +179,20 @@ function battleCounters(input) {
           }
         : null,
       session: {
-        damage: sum('damage'),
-        assisted: sum('assisted'),
-        blocked: sum('blocked'),
-        combined:
-          sum('damage') != null && sum('assisted') != null && sum('blocked') != null
-            ? sum('damage') + sum('assisted') + sum('blocked')
-            : null,
+        damage: d,
+        assisted: a,
+        blocked: b,
+        combined: d != null && a != null && b != null ? d + a + b : null,
       },
       note: 'Урон, ассист и блок — из реплеев сессии.',
     };
   }
-  const api = o.apiSession || {};
+  const api = o.apiSession && typeof o.apiSession === 'object' ? o.apiSession : {};
   return {
     source: 'API-дельта',
-    battles: pos(api.battles),
+    battles: count(api.battles) || 0,
     last: null,
-    session: { damage: num(api.damage), assisted: null, blocked: null, combined: null },
+    session: { damage: count(api.damage), assisted: null, blocked: null, combined: null },
     note: 'Реплеев сессии нет: урон — дельта API, ассист и блок API не публикует.',
   };
 }
@@ -183,7 +215,7 @@ function combinedTracker(feed) {
 
 // ---------- п.137/139: состав боя + API-цифры игроков ----------
 function winrateBand(w) {
-  const v = num(w);
+  const v = strictPct(w);
   if (v == null) return null;
   if (v >= 70) return 'purple';
   if (v >= 60) return 'blue';
@@ -197,14 +229,18 @@ function rosterView(entry, apiById) {
   const api = apiById && typeof apiById === 'object' ? apiById : {};
   const enrich = (p) => {
     const a = p.accountId != null ? api[String(p.accountId)] || api[p.accountId] : null;
-    const battles = a ? num(a.battles) : null;
-    const wins = a ? num(a.wins) : null;
-    const winrate = a && num(a.winrate) != null ? num(a.winrate) : pct2(wins, battles);
+    const battles = a ? count(a.battles) : null;
+    const wins = a ? count(a.wins) : null;
+    const winrate =
+      a && strictPct(a.winrate) != null && wins == null
+        ? strictPct(a.winrate)
+        : pct2(wins, battles);
+    const avgDmg = a ? strictNum(a.avgDamage) : null;
     return {
       ...p,
       apiBattles: battles,
       apiWinrate: winrate,
-      apiAvgDamage: a ? num(a.avgDamage) : null,
+      apiAvgDamage: avgDmg != null && avgDmg >= 0 ? avgDmg : null,
       band: winrateBand(winrate),
       statsSource: a ? 'API' : null,
     };
@@ -243,17 +279,23 @@ function hitlogView(entry) {
 function sessionSummary(session, battles) {
   const s = session && typeof session === 'object' ? session : {};
   const list = Array.isArray(battles) ? battles : [];
-  const n = pos(s.battles);
+  const n = count(s.battles);
+  const winsIn = count(s.wins);
+  const wins = winsIn != null && n != null && winsIn <= n ? winsIn : null;
+  const avgField = (v, max) => {
+    const x = strictNum(v);
+    return x != null && x >= 0 && (max == null || x <= max) ? x : null;
+  };
   return {
     battles: n,
-    wins: num(s.wins),
-    winrate: num(s.winrate) != null ? num(s.winrate) : pct2(num(s.wins), n),
-    avgDamage: num(s.avgDamage),
-    avgXp: num(s.avgXp),
-    avgFrags: num(s.avgFrags),
-    avgSpotted: num(s.avgSpotted),
-    droppedCapture: num(s.droppedCapture),
-    survival: num(s.survival),
+    wins: wins,
+    winrate: wins != null && n ? pct2(wins, n) : strictPct(s.winrate),
+    avgDamage: avgField(s.avgDamage),
+    avgXp: avgField(s.avgXp),
+    avgFrags: avgField(s.avgFrags, 7),
+    avgSpotted: avgField(s.avgSpotted, 7),
+    droppedCapture: avgField(s.droppedCapture),
+    survival: strictPct(s.survival),
     recordedBattles: list.length,
   };
 }
@@ -328,17 +370,46 @@ function dayKey(ts) {
     String(d.getDate()).padStart(2, '0')
   );
 }
+function battleTimeMs(b) {
+  const ts = strictNum(b && b.ts);
+  if (ts != null && ts > 0) return ts;
+  if (b && typeof b.at === 'string') {
+    const t = Date.parse(b.at);
+    return Number.isFinite(t) && t > 0 ? t : null;
+  }
+  return null;
+}
+function battleWin(b) {
+  if (!b) return null;
+  if (typeof b.win === 'boolean') return b.win;
+  if (b.result === 'win') return true;
+  if (b.result === 'loss' || b.result === 'lose' || b.result === 'defeat') return false;
+  return null;
+}
 function historyByDays(battles) {
   const byDay = new Map();
   for (const b of Array.isArray(battles) ? battles : []) {
-    if (!b) continue;
-    const key = dayKey(num(b.ts) || (b.at ? new Date(b.at).getTime() : null));
+    if (!b || typeof b !== 'object') continue;
+    const t = battleTimeMs(b);
+    if (t == null) continue; // бой без времени не падает в 1970
+    const key = dayKey(t);
     if (!key) continue;
-    const row = byDay.get(key) || { date: key, battles: 0, wins: 0, damage: 0, damageKnown: 0 };
+    const row = byDay.get(key) || {
+      date: key,
+      battles: 0,
+      wins: 0,
+      winsKnown: 0,
+      damage: 0,
+      damageKnown: 0,
+    };
     row.battles += 1;
-    if (b.win === true || b.result === 'win') row.wins += 1;
-    if (num(b.damage) != null) {
-      row.damage += num(b.damage);
+    const w = battleWin(b);
+    if (w != null) {
+      row.winsKnown += 1;
+      if (w) row.wins += 1;
+    }
+    if (count(b.damage) != null) {
+      row.damage += count(b.damage);
       row.damageKnown += 1;
     }
     byDay.set(key, row);
@@ -348,29 +419,32 @@ function historyByDays(battles) {
     .map((r) => ({
       date: r.date,
       battles: r.battles,
-      wins: r.wins,
-      winrate: pct2(r.wins, r.battles),
+      wins: r.winsKnown === r.battles ? r.wins : null,
+      // Неизвестный исход — не поражение: винрейт только по известным всем.
+      winrate: r.winsKnown === r.battles ? pct2(r.wins, r.battles) : null,
       avgDamage: r.damageKnown === r.battles ? avg(r.damage, r.battles) : null,
     }));
 }
 function sessionPhases(battles, phaseSize) {
-  const size = Math.max(1, Math.floor(pos(phaseSize) || 10));
-  const list = Array.isArray(battles) ? battles : [];
+  const sizeIn = strictInt(phaseSize);
+  const size = sizeIn != null && sizeIn > 0 ? sizeIn : 10;
+  const list = (Array.isArray(battles) ? battles : []).filter((b) => b && typeof b === 'object');
   const out = [];
   for (let i = 0; i < list.length; i += size) {
     const chunk = list.slice(i, i + size);
-    const wins = chunk.filter((b) => b && (b.win === true || b.result === 'win')).length;
-    const dmg = chunk.filter((b) => b && num(b.damage) != null);
+    const known = chunk.map(battleWin).filter((w) => w != null);
+    const wins = known.filter(Boolean).length;
+    const dmg = chunk.filter((b) => count(b.damage) != null);
     out.push({
       from: i + 1,
       to: i + chunk.length,
       battles: chunk.length,
-      wins,
-      winrate: pct2(wins, chunk.length),
+      wins: known.length === chunk.length ? wins : null,
+      winrate: known.length === chunk.length ? pct2(wins, chunk.length) : null,
       avgDamage:
         dmg.length === chunk.length
           ? avg(
-              dmg.reduce((s, b) => s + num(b.damage), 0),
+              dmg.reduce((s, b) => s + count(b.damage), 0),
               chunk.length,
             )
           : null,
@@ -383,7 +457,7 @@ function sessionRecords(battles) {
   const best = (key) => {
     let m = null;
     for (const b of list) {
-      const v = b ? num(b[key]) : null;
+      const v = b ? count(b[key]) : null;
       if (v != null && (m == null || v > m)) m = v;
     }
     return m;
@@ -395,9 +469,11 @@ function sessionVsPrevious(archive, current) {
   const prev = list.length ? list[list.length - 1] : null;
   if (!prev || !current) return null;
   const delta = (a, b) =>
-    num(a) != null && num(b) != null ? Math.round((num(a) - num(b)) * 100) / 100 : null;
+    strictNum(a) != null && strictNum(b) != null
+      ? Math.round((strictNum(a) - strictNum(b)) * 100) / 100
+      : null;
   return {
-    prevBattles: num(prev.battles),
+    prevBattles: count(prev.battles),
     winrateDelta: delta(current.winrate, prev.winrate),
     avgDamageDelta: delta(current.avgDamage, prev.avgDamage),
   };
@@ -406,25 +482,37 @@ function sessionVsPrevious(archive, current) {
 // ---------- п.144: танки сессии vs карьера танка ----------
 function sessionTanksVsCareer(sessionRows, careerRows) {
   const career = new Map(
-    (Array.isArray(careerRows) ? careerRows : []).map((r) => [String(r && r.tankId), r]),
+    (Array.isArray(careerRows) ? careerRows : [])
+      .filter((r) => r && strictId(r.tankId) != null)
+      .map((r) => [String(strictId(r.tankId)), r]),
   );
-  return (Array.isArray(sessionRows) ? sessionRows : []).map((r) => {
-    const c = career.get(String(r && r.tankId)) || null;
-    const delta = (a, b) =>
-      num(a) != null && num(b) != null ? Math.round((num(a) - num(b)) * 100) / 100 : null;
-    return {
-      tankId: num(r && r.tankId),
-      name: (r && r.name) || (c && c.name) || null,
-      battles: pos(r && r.battles),
-      winrate: num(r && r.winrate),
-      avgDamage: num(r && r.avgDamage),
-      careerBattles: c ? num(c.battles) : null,
-      careerWinrate: c ? num(c.winrate) : null,
-      careerAvgDamage: c ? num(c.avgDamage) : null,
-      winrateDelta: delta(r && r.winrate, c && c.winrate),
-      avgDamageDelta: delta(r && r.avgDamage, c && c.avgDamage),
-    };
-  });
+  const avgField = (v) => {
+    const x = strictNum(v);
+    return x != null && x >= 0 ? x : null;
+  };
+  return (Array.isArray(sessionRows) ? sessionRows : [])
+    .filter((r) => r && typeof r === 'object')
+    .map((r) => {
+      const tankId = strictId(r.tankId);
+      const c = tankId != null ? career.get(String(tankId)) || null : null;
+      const delta = (a, b) => (a != null && b != null ? Math.round((a - b) * 100) / 100 : null);
+      const winrate = strictPct(r.winrate);
+      const careerWinrate = c ? strictPct(c.winrate) : null;
+      const avgDamage = avgField(r.avgDamage);
+      const careerAvgDamage = c ? avgField(c.avgDamage) : null;
+      return {
+        tankId: tankId,
+        name: (typeof r.name === 'string' && r.name) || (c && c.name) || null,
+        battles: count(r.battles),
+        winrate: winrate,
+        avgDamage: avgDamage,
+        careerBattles: c ? count(c.battles) : null,
+        careerWinrate: careerWinrate,
+        careerAvgDamage: careerAvgDamage,
+        winrateDelta: delta(winrate, careerWinrate),
+        avgDamageDelta: delta(avgDamage, careerAvgDamage),
+      };
+    });
 }
 
 // ---------- п.146: клан-тег честно из источника ----------
@@ -454,9 +542,15 @@ const MEDAL_KEYWORDS = [
 ];
 function classifyMedalsOcr(text, replayEntry) {
   const hay = String(text || '').toLowerCase();
-  const found = MEDAL_KEYWORDS.filter(([, words]) => words.some((w) => hay.includes(w))).map(
-    ([id]) => id,
-  );
+  // Границы слов: «пулемёт» — не Pool, «воинственный» — не Warrior.
+  // Склонения («медаль Колобанова/Пула») — та же медаль; окончания
+  // -ственный/-емёт склонениями не являются.
+  const hasWord = (w) =>
+    new RegExp(
+      '(?<![\\p{L}])' + w.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + '(?:а|у|е|ом|ов|ы)?(?![\\p{L}])',
+      'u',
+    ).test(hay);
+  const found = MEDAL_KEYWORDS.filter(([, words]) => words.some(hasWord)).map(([id]) => id);
   return {
     medals: found,
     source: found.length ? 'OCR экрана результатов' : null,
@@ -468,8 +562,10 @@ function classifyMedalsOcr(text, replayEntry) {
 // ---------- п.149: прогноз до боя из своих средних ----------
 function forecastBattle(tankRow, replayFeed) {
   const t = tankRow && typeof tankRow === 'object' ? tankRow : {};
-  const battles = pos(t.battles);
-  if (battles < 20 || num(t.avgDamage) == null) {
+  const tankId = strictId(t.tankId);
+  const battles = count(t.battles);
+  const avgDamage = strictNum(t.avgDamage);
+  if (tankId == null || battles == null || battles < 20 || avgDamage == null || avgDamage < 0) {
     return {
       available: false,
       reason: 'insufficient',
@@ -477,15 +573,15 @@ function forecastBattle(tankRow, replayFeed) {
     };
   }
   const own = (Array.isArray(replayFeed) ? replayFeed : []).filter(
-    (e) => e && num(e.tankId) === num(t.tankId) && num(e.assisted) != null,
+    (e) => e && strictId(e.tankId) === tankId && count(e.assisted) != null,
   );
   return {
     available: true,
-    tankName: t.name || null,
+    tankName: typeof t.name === 'string' && t.name ? t.name : null,
     battles,
-    expectedDamage: Math.round(num(t.avgDamage)),
+    expectedDamage: Math.round(avgDamage),
     expectedAssisted: own.length
-      ? Math.round(own.reduce((s, e) => s + num(e.assisted), 0) / own.length)
+      ? Math.round(own.reduce((s, e) => s + count(e.assisted), 0) / own.length)
       : null,
     assistedSource: own.length ? 'реплеи на этом танке: ' + own.length : null,
     note: 'Прогноз по вашим средним на танке, не live-данные боя.',
@@ -502,12 +598,12 @@ function enemyPanel(player, profile) {
     clanTag: p.clanTag,
     tankId: p.tankId,
     tankName: p.tankName,
-    reloadSec: num(pr.reload),
-    viewRange: num(pr.viewRange),
-    penetration: num(pr.penetration),
-    armorHull: num(pr.armorHull) != null ? num(pr.armorHull) : num(armor.hull),
-    armorTurret: num(pr.armorTurret) != null ? num(pr.armorTurret) : num(armor.turret),
-    hp: num(pr.hp),
+    reloadSec: pos(pr.reload) || null,
+    viewRange: pos(pr.viewRange) || null,
+    penetration: pos(pr.penetration) || null,
+    armorHull: pos(pr.armorHull) || pos(armor.hull) || null,
+    armorTurret: pos(pr.armorTurret) || pos(armor.turret) || null,
+    hp: pos(pr.hp) || null,
     note: ENEMY_NOTE,
   };
 }
@@ -546,7 +642,7 @@ function selfCheckA12(state) {
   const problems = [];
   if (!state) return { ok: false, problems: ['no-state'] };
   const s = state.summary || {};
-  const recomputed = pct2(num(s.wins), pos(s.battles));
+  const recomputed = pct2(count(s.wins), count(s.battles));
   if (s.winrate != null && recomputed != null && Math.abs(s.winrate - recomputed) > 0.01) {
     problems.push('session-winrate-mismatch');
   }

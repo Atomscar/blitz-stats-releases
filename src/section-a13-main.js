@@ -92,6 +92,13 @@ function createA13(deps) {
         types: ['screen'],
         thumbnailSize: d.thumbnailSize(),
       });
+      // ПА13-СВЕРКА230: тоггл выключили во время захвата/OCR — consent
+      // отозван: ни записи, ни попапа, ни экономики.
+      if (!enabled()) {
+        status.enabled = false;
+        status.message = 'Мгновенный попап по экрану результатов выключен.';
+        return { ok: false, reason: 'disabled-during-capture' };
+      }
       // Экран игры по display_id, а не первый попавшийся (ПА13 п.6).
       const gameDisplayId = typeof d.gameDisplayId === 'function' ? d.gameDisplayId() : null;
       const src = A13.pickCaptureSource(sources, gameDisplayId);
@@ -113,6 +120,11 @@ function createA13(deps) {
       tmpPath = d.tmpImagePath();
       d.fs.writeFileSync(tmpPath, src.thumbnail.toPNG());
       const ocr = await d.ocrRecognizeText(tmpPath);
+      if (!enabled()) {
+        status.enabled = false;
+        status.message = 'Мгновенный попап по экрану результатов выключен.';
+        return { ok: false, reason: 'disabled-during-ocr' };
+      }
       // Подпись фиксируем только после успешного OCR: сбой распознавания
       // того же экрана результатов повторится на следующем опросе.
       lastFrameSignature = sig;
@@ -124,12 +136,32 @@ function createA13(deps) {
         return { ok: false, reason: 'not-result', parsed: parsed };
       }
       const fp = A13.preliminaryFingerprint(parsed);
-      if (fp === lastFingerprint && now - lastSuccessAt < A13.CAPTURE_COOLDOWN_MS) {
+      const store = d.getStore();
+      // ПА13-СВЕРКА230: тот же бой после cooldown (кадр изменился от
+      // анимации/курсора) не записывается вторым: дедуп по fingerprint
+      // последней записи + времени, окно — TTL предварительной записи.
+      // Другой бой между ними (иной fingerprint последней записи) дедуп
+      // не блокирует; после рестарта работает по сохранённой записи.
+      const prevList = Array.isArray(store.preliminaryBattles) ? store.preliminaryBattles : [];
+      const prev = prevList.length ? prevList[prevList.length - 1] : null;
+      const prevAt = prev?.at ? Date.parse(prev.at) : NaN;
+      const sameAsPrev =
+        fp != null &&
+        ((fp === lastFingerprint && now - lastSuccessAt < A13.PRELIMINARY_TTL_MS) ||
+          (prev &&
+            prev.fingerprint === fp &&
+            Number.isFinite(prevAt) &&
+            now - prevAt >= 0 &&
+            now - prevAt < A13.PRELIMINARY_TTL_MS));
+      if (sameAsPrev) {
         status.message = 'Тот же экран результатов — повторно не записываем.';
         return { ok: false, reason: 'duplicate' };
       }
       const entry = A13.buildPreliminaryEntry(parsed, new Date(now).toISOString());
-      const store = d.getStore();
+      if (!entry) {
+        status.message = 'Экран результатов распознан неполно — запись не делаем.';
+        return { ok: false, reason: 'invalid-entry', parsed: parsed };
+      }
       if (!Array.isArray(store.preliminaryBattles)) store.preliminaryBattles = [];
       A13.expirePreliminary(store.preliminaryBattles, now);
       store.preliminaryBattles = store.preliminaryBattles.concat([entry]).slice(-100);
@@ -211,7 +243,13 @@ function createA13(deps) {
       return { ok: true, status: 'expired', diffs: [] };
     }
     const r = A13.reconcilePreliminary(list[idx], apiEntry);
-    if (!r.ok) return null;
+    if (!r.ok) {
+      if (expired) {
+        store.preliminaryBattles = list;
+        d.saveStore();
+      }
+      return null;
+    }
     list[idx] = Object.assign({}, list[idx], {
       status: r.status,
       preliminary: false,
@@ -225,6 +263,9 @@ function createA13(deps) {
         : 'OCR разошёлся с API (' +
           r.diffs.map((x) => x.field).join(', ') +
           ') — итог по официальным данным.';
+    // ПА13-СВЕРКА230: успешная сверка сохраняется на диск, иначе после
+    // рестарта предварительный бой воскресает и сверяется повторно.
+    d.saveStore();
     return r;
   }
 

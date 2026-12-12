@@ -326,3 +326,49 @@ test('санитизация self-check не воскрешает стрелку
   assert.equal(real.arrow, '▲');
   assert.equal(real.significant, true);
 });
+
+test('ПМУТ230 T2/T3: границы classifyDelta ровно на пороге', () => {
+  // T2: lowPp ровно 0 — интервал накрывает ноль, роста не заявляем.
+  const t2 = Trend.classifyDelta(1, { lowPp: 0, highPp: 2 });
+  assert.equal(t2.significant, false);
+  assert.notEqual(t2.label, 'форма растёт');
+  // T3: highPp ровно +5 (и lowPp ровно -5) — ещё «форма стабильна».
+  const t3 = Trend.classifyDelta(0, { lowPp: -5, highPp: 5 });
+  assert.equal(t3.label, 'форма стабильна');
+  assert.equal(t3.significant, false);
+  // Чуть шире — уже не стабильность, а мало данных.
+  assert.equal(
+    Trend.classifyDelta(0, { lowPp: -5, highPp: 5.0001 }).label,
+    'мало данных для вывода',
+  );
+});
+
+test('ПМУТ230 T6: golden newcombeWilsonPp на краю 0 побед', () => {
+  // Clamp Wilson low к 0: мутант max(-1,…) сдвигает lowPp.
+  assert.deepEqual(Trend.newcombeWilsonPp(0, 10, 5, 10), {
+    lowPp: 11.7367,
+    highPp: 76.3407,
+  });
+});
+
+test('ПМУТ230 T5: дельта урона ровно 10000 — факт, 10001 — выброс', () => {
+  const mk = (secondDamage) => {
+    const sb = [];
+    for (let i = 0; i < 10; i++) sb.push({ win: i % 2 === 0, damage: 1000 });
+    for (let i = 0; i < 10; i++) sb.push({ win: i % 2 === 0, damage: secondDamage });
+    return trend({ sessionBattles: sb });
+  };
+  assert.equal(mk(11000).avgDamageDelta, 10000);
+  assert.equal(mk(11001).avgDamageDelta, null);
+});
+
+test('ПФАЗ230: мусор типов — null/пусто, не NaN и не throw', () => {
+  assert.equal(Trend.newcombeWilsonPp(1e308, 1e308, {}, 'Infinity'), null);
+  assert.equal(Trend.newcombeWilsonPp(11, 10, 5, 10), null, 'побед больше боёв');
+  assert.deepEqual(Trend.snapshotDeltas(-0.5), []);
+  assert.deepEqual(Trend.snapshotDeltas('мусор'), []);
+  const r = trend({ snapshots: 'мусор', sessionBattles: 42, minBattles: Infinity });
+  assert.equal(r.status, 'insufficient');
+  assert.equal(r.minBattles, 20, 'Infinity minBattles — дефолт, не эхо');
+  assert.doesNotMatch(r.message, /Infinity|NaN/);
+});

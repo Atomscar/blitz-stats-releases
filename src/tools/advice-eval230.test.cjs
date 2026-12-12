@@ -76,11 +76,13 @@ const EDGE = [
   { session: { battles: 30, wins: 15, winrate: 50, avgDamage: 1841 },
     career: { winrate: 61.95, avgDamage: 1841 } },
 ];
-EDGE.forEach((e, i) => SCENARIOS.push({
-  name: 'крайний случай ' + (i + 1),
-  input: Object.assign({ event: { kind: 'battle' },
-    lastBattle: { damage: null, win: null }, results: [] }, e),
-}));
+EDGE.forEach((e, i) => {
+  SCENARIOS.push({
+    name: 'крайний случай ' + (i + 1),
+    input: Object.assign({ event: { kind: 'battle' },
+      lastBattle: { damage: null, win: null }, results: [] }, e),
+  });
+});
 // Архетип D: последний бой слабый/сильный при разной карьере (18).
 for (const lastDamage of [0, 700, 3500]) {
   for (const careerWr of [45, 61.95, 68]) {

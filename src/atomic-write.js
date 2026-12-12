@@ -39,12 +39,23 @@
 'use strict';
 
 const path = require('node:path');
+const crypto = require('node:crypto');
 
 let tmpSeq = 0;
 
+// ПАТОМ230: непредсказуемый суффикс + O_EXCL ('wx') при открытии —
+// пред-подсаженный симлинк по угаданному имени не перезапишет жертву.
 function tmpPathFor(filePath) {
   tmpSeq += 1;
-  return filePath + '.tmp-' + process.pid + '-' + tmpSeq;
+  return (
+    filePath + '.tmp-' + process.pid + '-' + tmpSeq + '-' + crypto.randomBytes(8).toString('hex')
+  );
+}
+
+function sanitizeRetries(value) {
+  if (value == null) return 3;
+  if (!Number.isFinite(value)) return 3;
+  return Math.min(10, Math.max(0, Math.floor(value)));
 }
 
 function isRetryableRenameError(e) {
@@ -52,7 +63,13 @@ function isRetryableRenameError(e) {
 }
 
 function toBuffer(data) {
-  return Buffer.isBuffer(data) ? data : Buffer.from(String(data), 'utf8');
+  // ПАТОМ230: null/undefined/число/объект — честная ошибка, а не текст
+  // "null"/"[object Object]" в store-файле.
+  if (data == null) return Buffer.alloc(0);
+  if (Buffer.isBuffer(data)) return data;
+  if (typeof data === 'string') return Buffer.from(data, 'utf8');
+  if (data instanceof Uint8Array) return Buffer.from(data);
+  throw new TypeError('atomic-write: data должна быть string|Buffer');
 }
 
 // Полная синхронная запись буфера: writeSync может записать часть
@@ -130,12 +147,24 @@ function unlinkQuietSync(fsImpl, p) {
 // провале fallback tmp с новыми данными сохранён (ПАТ №2).
 function writeAtomicSync(fsImpl, filePath, data, opts) {
   const o = opts || {};
-  const retries = o.retries == null ? 3 : o.retries;
+  const retries = sanitizeRetries(o.retries);
   const buf = toBuffer(data);
-  const tmp = tmpPathFor(filePath);
+  let tmp = tmpPathFor(filePath);
   let fd = null;
   try {
-    fd = fsImpl.openSync(tmp, 'w', o.mode == null ? 0o600 : o.mode);
+    // 'wx' = O_CREAT|O_EXCL: существующий файл/симлинк не открываем.
+    for (let i = 0; ; i++) {
+      try {
+        fd = fsImpl.openSync(tmp, 'wx', o.mode == null ? 0o600 : o.mode);
+        break;
+      } catch (e) {
+        if (e && e.code === 'EEXIST' && i < 5) {
+          tmp = tmpPathFor(filePath);
+          continue;
+        }
+        throw e;
+      }
+    }
     writeAllSync(fsImpl, fd, buf);
     fsImpl.fsyncSync(fd);
     fsImpl.closeSync(fd);
@@ -201,13 +230,24 @@ function writeAtomicSync(fsImpl, filePath, data, opts) {
 // Паузы между ретраями — setTimeout: event loop и UI свободны.
 async function writeAtomicAsync(fsPromises, filePath, data, opts) {
   const o = opts || {};
-  const retries = o.retries == null ? 3 : o.retries;
-  const retryDelayMs = o.retryDelayMs == null ? 50 : o.retryDelayMs;
+  const retries = sanitizeRetries(o.retries);
+  const retryDelayMs = Number.isFinite(o.retryDelayMs) && o.retryDelayMs >= 0 ? o.retryDelayMs : 50;
   const buf = toBuffer(data);
-  const tmp = tmpPathFor(filePath);
+  let tmp = tmpPathFor(filePath);
   let handle = null;
   try {
-    handle = await fsPromises.open(tmp, 'w', o.mode == null ? 0o600 : o.mode);
+    for (let i = 0; ; i++) {
+      try {
+        handle = await fsPromises.open(tmp, 'wx', o.mode == null ? 0o600 : o.mode);
+        break;
+      } catch (e) {
+        if (e && e.code === 'EEXIST' && i < 5) {
+          tmp = tmpPathFor(filePath);
+          continue;
+        }
+        throw e;
+      }
+    }
     await writeAllAsync(handle, buf);
     await handle.sync();
     await handle.close();
@@ -274,9 +314,11 @@ async function writeAtomicAsync(fsPromises, filePath, data, opts) {
 // Best-effort, возвращает число удалённых.
 function pruneQuarantineSync(fsImpl, filePath, opts) {
   const o = opts || {};
-  const keep = o.keep == null ? 3 : Math.max(0, Math.floor(o.keep));
-  const maxAgeMs = o.maxAgeMs == null ? 30 * 24 * 60 * 60 * 1000 : o.maxAgeMs;
-  const now = o.now == null ? Date.now() : o.now;
+  // ПАТОМ230: keep=NaN раньше сносил весь карантин включая свежий.
+  const keep = Number.isFinite(o.keep) ? Math.max(0, Math.floor(o.keep)) : 3;
+  const maxAgeMs =
+    Number.isFinite(o.maxAgeMs) && o.maxAgeMs >= 0 ? o.maxAgeMs : 30 * 24 * 60 * 60 * 1000;
+  const now = Number.isFinite(o.now) ? o.now : Date.now();
   const dir = path.dirname(filePath);
   const prefix = path.basename(filePath) + '.corrupt-';
   let names;
@@ -308,7 +350,7 @@ function pruneQuarantineSync(fsImpl, filePath, opts) {
 
 // Наш tmp-паттерн: <что угодно>.tmp-<pid>-<seq>. Чужие файлы вида
 // notes.tmp-backup или x.tmp-abc-def под него не попадают.
-const TMP_NAME_RE = /\.tmp-\d+-\d+$/;
+const TMP_NAME_RE = /\.tmp-\d+-\d+(?:-[0-9a-f]{8,})?$/;
 
 function listTmpSync(fsImpl, filePath, onlyOwn) {
   const dir = path.dirname(filePath);
@@ -354,6 +396,13 @@ function recoverStaleTmpSync(fsImpl, filePath, isValidContent) {
       })
       .sort((a, b) => b.mtimeMs - a.mtimeMs);
     for (const cand of candidates) {
+      // ПАТОМ230: симлинк-кандидат не устанавливаем как целевой файл.
+      try {
+        const lst = fsImpl.lstatSync ? fsImpl.lstatSync(cand.full) : null;
+        if (lst && (lst.isSymbolicLink() || !lst.isFile())) continue;
+      } catch (e) {
+        continue;
+      }
       let content;
       try {
         content = fsImpl.readFileSync(cand.full, 'utf8');

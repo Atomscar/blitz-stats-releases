@@ -5,8 +5,13 @@
 function createP6(deps) {
   const d = deps;
   let lastCompareModel = null;
+  let compareSeq = 0;
 
   async function enrichCompare(r, key) {
+    // ПП6-КАРТА230: новый запрос сразу сбрасывает прошлую модель — упавшее
+    // обогащение не печатает карточку предыдущего соперника как текущую.
+    const seq = ++compareSeq;
+    lastCompareModel = null;
     try {
       const store = d.getStore();
       const meCareer = Object.assign({}, store.career || {});
@@ -47,8 +52,9 @@ function createP6(deps) {
       );
       r.topMe = d.SectionP6.topTanksModel(store.topTanks || [], 5);
       r.topOpp = d.SectionP6.topTanksModel(oppTanks, 5);
-      lastCompareModel = r.compare;
+      if (seq === compareSeq) lastCompareModel = r.compare || null;
     } catch (e) {
+      if (seq === compareSeq) lastCompareModel = null;
       d.log('[p6-compare] обогащение не удалось: ' + e?.message);
     }
     return r;
@@ -85,13 +91,8 @@ function createP6(deps) {
           hwidHash: await d.diagInstallId(),
           snapshotHash: d.sha256Hex(prompt),
           modelHint: 'quality',
-          messages: [
-            {
-              role: 'system',
-              content: 'Отвечай по-русски, коротко, без разметки и звёздочек.',
-            },
-            { role: 'user', content: prompt },
-          ],
+          // ПСЕРВ230: system-промпт задаёт AI-шлюз, клиент шлёт только user.
+          messages: [{ role: 'user', content: prompt }],
         },
         { 'Content-Type': 'application/json' },
         30000,
@@ -135,9 +136,20 @@ function createP6(deps) {
     else if (id === 'select-all') win.webContents.selectAll();
     else if (id === 'inspect') win.webContents.inspectElement(params.x, params.y);
     else if (id === 'copy-image' || id === 'save-image') {
-      const img = params.srcURL?.startsWith('file://')
-        ? d.nativeImage.createFromPath(decodeURIComponent(new URL(params.srcURL).pathname))
-        : null;
+      // ПП6-КАРТА230: битый % в file:// имени не умирает молча в логе —
+      // тот же честный диалог, что и для нелокальной картинки.
+      let img = null;
+      if (params.srcURL?.startsWith('file://')) {
+        try {
+          let pathname = decodeURIComponent(new URL(params.srcURL).pathname);
+          // Windows: /C:/... -> C:/...
+          if (/^\/[a-zA-Z]:\//.test(pathname)) pathname = pathname.slice(1);
+          img = d.nativeImage.createFromPath(pathname);
+        } catch (e) {
+          d.log('[p6-menu] copy-image path: ' + e?.message);
+          img = null;
+        }
+      }
       if (!img || img.isEmpty()) {
         await d.dialog.showMessageBox(win, {
           type: 'info',
@@ -220,10 +232,16 @@ function createP6(deps) {
         return { ok: false, reason: 'bad-data', message: 'Нет данных боя.' };
       const text = typeof input.text === 'string' ? input.text.slice(0, 4000) : '';
       const parsed = text ? d.SectionA.parseBattleResultText(text) : {};
+      // ПП6-КАРТА230: честный парсинг — «12,5» это 12.5 (не 125), «1e3» и
+      // «-500» не превращаются в 13/+500 вырезанием символов, а отклоняются.
+      // Пробелы-разделители тысяч («30 000») допустимы.
       const numOrUndef = (v) => {
-        const raw = String(v == null ? '' : v).trim();
-        const n = Number(raw.replace(/[^0-9.]/g, ''));
-        return raw && Number.isFinite(n) ? n : undefined;
+        if (typeof v === 'number') return Number.isFinite(v) && v >= 0 ? v : undefined;
+        if (typeof v !== 'string') return undefined;
+        const raw = v.trim().replace(/[\s\u00a0\u202f]/g, '');
+        if (!/^\d+(?:[.,]\d+)?$/.test(raw)) return undefined;
+        const n = Number(raw.replace(',', '.'));
+        return Number.isFinite(n) && n >= 0 ? n : undefined;
       };
       const v = d.SectionP6.validateEconomyEntry(
         {

@@ -37,24 +37,46 @@ function clampStr(s, n) {
   return s.length > n ? s.slice(0, n) : s;
 }
 
+function finiteNonNeg(v) {
+  return typeof v === 'number' && Number.isFinite(v) && v >= 0 ? v : null;
+}
+
 function buildActivity(state) {
   // state: { nickname, tankName, session: {battles, wins, winrate, avgDamage},
   //          career: {winrate, avgDamage}, inBattle: bool, startedAt }
+  // ПДИС230: строгие числа — NaN/Infinity/отрицательные и wins>battles не
+  // печатаются в Discord как «NaN% WR»/«300% WR»/«-50 ср. урона».
   const s = (state && state.session) || {};
-  const battles = Number(s.battles) || 0;
-  const winrate =
-    typeof s.winrate === 'number'
-      ? s.winrate
-      : battles > 0
-        ? (100 * (Number(s.wins) || 0)) / battles
-        : null;
-  const avgDamage = typeof s.avgDamage === 'number' ? s.avgDamage : null;
+  const battlesRaw = finiteNonNeg(s.battles);
+  const battles = battlesRaw == null ? 0 : Math.floor(battlesRaw);
+  const winsRaw = finiteNonNeg(s.wins);
+  // wins>battles — невозможные данные: WR не выдумываем (не 100% и не 300%).
+  const wins = winsRaw == null || Math.floor(winsRaw) > battles ? null : Math.floor(winsRaw);
+  let winrate = finiteNonNeg(s.winrate);
+  if (winrate != null && winrate > 100) winrate = null;
+  if (winrate == null && battles > 0 && wins != null) winrate = (100 * wins) / battles;
+  const avgDamage = finiteNonNeg(s.avgDamage);
   const tank = state && state.tankName ? String(state.tankName) : null;
-  const details = tank ? 'В бою на ' + tank : 'World of Tanks Blitz';
+  // inBattle=false честно не врёт «В бою»; undefined — прежний вызов из main
+  // (танк текущей сессии), текст сохраняется.
+  const details = tank
+    ? state.inBattle === false
+      ? 'Не в бою · ' + tank
+      : 'В бою на ' + tank
+    : 'World of Tanks Blitz';
   const bits = [];
   if (winrate != null) bits.push('сессия ' + winrate.toFixed(0) + '% WR');
   if (avgDamage != null) bits.push(Math.round(avgDamage) + ' ср. урона');
   if (battles > 0) bits.push(battles + ' боёв');
+  let startTimestamp;
+  const startedAt = state && state.startedAt;
+  if (typeof startedAt === 'number' && Number.isFinite(startedAt) && startedAt > 0) {
+    startTimestamp = Math.floor(startedAt);
+  } else if (startedAt instanceof Date && Number.isFinite(startedAt.getTime())) {
+    startTimestamp = startedAt.getTime();
+  } else if (typeof startedAt === 'string' && startedAt) {
+    startTimestamp = Date.parse(startedAt) || undefined;
+  }
   return {
     details: clampStr(details, 128),
     state: clampStr(bits.length ? bits.join(' · ') : 'Blitz Stats', 128),
@@ -64,9 +86,16 @@ function buildActivity(state) {
       128,
     ),
     smallImageKey: undefined,
-    startTimestamp: state && state.startedAt ? Date.parse(state.startedAt) || undefined : undefined,
+    startTimestamp: startTimestamp,
     instance: false,
   };
+}
+
+// ПДИС230: Client ID — только цифры разумной длины (Discord snowflake);
+// мусор с переводами строк/мегабайты в login не уходит.
+function validClientId(v) {
+  const id = String(v == null ? '' : v).trim();
+  return /^\d{1,32}$/.test(id) ? id : '';
 }
 
 // Фабрика: rpc — необязательный модуль discord-rpc (передаётся снаружи для тестов).
@@ -82,6 +111,15 @@ function createDiscordPresence(opts) {
     Array.isArray(opts.reconnectDelaysMs) && opts.reconnectDelaysMs.length
       ? opts.reconnectDelaysMs
       : RECONNECT_DELAYS_MS;
+  // ПДИС230: зависший login (Discord не отвечает) не вешает start() вечно:
+  // таймаут -> login-failed + retry. По умолчанию 10 с; в тестах с крошечными
+  // reconnectDelaysMs масштабируется от первой задержки.
+  const loginTimeoutMs =
+    typeof opts.loginTimeoutMs === 'number' &&
+    Number.isFinite(opts.loginTimeoutMs) &&
+    opts.loginTimeoutMs > 0
+      ? opts.loginTimeoutMs
+      : Math.min(10000, Math.max(10, delays[0] * 5));
   let rpcLib = opts.rpcLib || null; // для тестов можно подсунуть мок
   let rpcTried = !!opts.rpcLib;
   let client = null;
@@ -143,11 +181,54 @@ function createDiscordPresence(opts) {
     scheduleRetry();
   }
 
+  function loginWithTimeout(c, clientId) {
+    return new Promise((resolve, reject) => {
+      let settled = false;
+      const timer = setTimeoutFn(() => {
+        if (settled) return;
+        settled = true;
+        reject(new Error('login timeout'));
+      }, loginTimeoutMs);
+      if (timer && typeof timer.unref === 'function') timer.unref();
+      let p;
+      try {
+        p = c.login({ clientId: clientId });
+      } catch (e) {
+        settled = true;
+        clearTimeoutFn(timer);
+        reject(e);
+        return;
+      }
+      Promise.resolve(p).then(
+        () => {
+          if (settled) return;
+          settled = true;
+          clearTimeoutFn(timer);
+          resolve();
+        },
+        (e) => {
+          if (settled) return;
+          settled = true;
+          clearTimeoutFn(timer);
+          reject(e);
+        },
+      );
+    });
+  }
+
   async function connect() {
     if (!wantConnected || client || connecting) return { ok: true, already: true };
-    if (!getEnabled() || !String(getClientId() || '').trim()) {
+    const clientId = validClientId(getClientId());
+    if (!getEnabled() || !clientId) {
       wantConnected = false;
-      return { ok: false, reason: getEnabled() ? 'no-client-id' : 'disabled' };
+      return {
+        ok: false,
+        reason: getEnabled()
+          ? String(getClientId() || '').trim()
+            ? 'bad-client-id'
+            : 'no-client-id'
+          : 'disabled',
+      };
     }
     const lib = loadLib();
     if (!lib) {
@@ -175,13 +256,25 @@ function createDiscordPresence(opts) {
       c.on('error', (e) => {
         log('[discord] ошибка: ' + (e && e.message));
       });
-      await c.login({ clientId: String(getClientId() || '').trim() });
-      if (gen === generation && client === c) connecting = false;
+      await loginWithTimeout(c, clientId);
+      // ПДИС230: disconnected во время login — resolve после него не врёт ok.
+      if (gen !== generation || client !== c) {
+        return { ok: false, reason: 'disconnected' };
+      }
+      connecting = false;
       return { ok: true };
     } catch (e) {
-      // Discord ещё не запущен / закрыт: честный статус + retry с backoff.
+      // Discord ещё не запущен / закрыт / login завис: честный статус + retry.
       if (gen === generation) {
         dropClient(c);
+        if (c) {
+          try {
+            const d = c.destroy && c.destroy();
+            if (d && typeof d.catch === 'function') d.catch(() => {});
+          } catch (err) {
+            /* ignore */
+          }
+        }
         scheduleRetry();
       }
       return { ok: false, reason: 'login-failed', message: String((e && e.message) || e) };
@@ -194,11 +287,15 @@ function createDiscordPresence(opts) {
       cancelRetry();
       return { ok: false, reason: 'disabled' };
     }
-    const clientId = String(getClientId() || '').trim();
+    const clientId = validClientId(getClientId());
     if (!clientId) {
       wantConnected = false;
       cancelRetry();
-      return { ok: false, reason: 'no-client-id', setup: DISCORD_SETUP };
+      return {
+        ok: false,
+        reason: String(getClientId() || '').trim() ? 'bad-client-id' : 'no-client-id',
+        setup: DISCORD_SETUP,
+      };
     }
     if (!loadLib()) {
       wantConnected = false;
@@ -215,11 +312,17 @@ function createDiscordPresence(opts) {
     if (retryTimer != null) return { ok: true, already: true, reconnecting: true };
     cancelRetry();
     retryAttempt = 0;
+    // ПДИС230: activity, записанная до start (устаревшая сессия), не
+    // воскресает на ready; свежая придёт следующим update/broadcast.
+    lastActivity = null;
+    lastSentJson = null;
     return connect();
   }
 
   function update(state) {
-    lastActivity = state || null;
+    // До start activity не запоминаем (устареет к ready); во время
+    // connecting/reconnect запоминаем — уйдёт на ready свежей.
+    if (wantConnected) lastActivity = state || null;
     if (!client || !ready || !getEnabled()) {
       return { ok: false, reason: !client ? 'not-started' : !ready ? 'not-ready' : 'disabled' };
     }
@@ -268,13 +371,18 @@ function createDiscordPresence(opts) {
     connecting = false;
     if (!c) return { ok: true, already: true };
     try {
-      try {
-        const cleared = c.clearActivity && c.clearActivity();
-        if (cleared && typeof cleared.catch === 'function') cleared.catch(() => {});
-      } catch (e) {
-        /* ignore */
-      }
-      await c.destroy();
+      // ПДИС230: дожидаемся clearActivity перед destroy (иначе presence
+      // может остаться висеть), но с границей — зависший Discord не вешает stop.
+      const bounded = (p) =>
+        Promise.race([
+          Promise.resolve(p).catch(() => {}),
+          new Promise((r) => {
+            const t = setTimeoutFn(r, 2000);
+            if (t && typeof t.unref === 'function') t.unref();
+          }),
+        ]);
+      if (c.clearActivity) await bounded(c.clearActivity());
+      await bounded(c.destroy());
     } catch (e) {
       log('[discord] destroy: ' + (e && e.message));
     }
@@ -284,7 +392,7 @@ function createDiscordPresence(opts) {
   function status() {
     return {
       enabled: !!getEnabled(),
-      hasClientId: !!String(getClientId() || '').trim(),
+      hasClientId: !!validClientId(getClientId()),
       installed: !!loadLib(),
       connected: !!(ready && client),
       reconnecting: !!(wantConnected && !ready),
@@ -306,5 +414,6 @@ module.exports = {
   buildActivity: buildActivity,
   DISCORD_SETUP: DISCORD_SETUP,
   DEFAULT_CLIENT_ID: DEFAULT_CLIENT_ID,
+  validClientId: validClientId,
   RECONNECT_DELAYS_MS: RECONNECT_DELAYS_MS,
 };

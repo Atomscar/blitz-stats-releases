@@ -200,8 +200,11 @@ function migrateAutoPhase(settings) {
   const s = settings && typeof settings === 'object' ? settings : {};
   // Guard строкой 'true' = уже мигрировано: повтор не выключает
   // включённое пользователем (урок 2.2.6, ПВИД2-229).
+  // ПJ-МИГР230: единый migrationDone — true/'true'/1 (guard=1 из синка
+  // не повод выключать включённое пользователем повторно).
   if (
     s.widgetAutoPhaseMigrated228 === true ||
+    s.widgetAutoPhaseMigrated228 === 1 ||
     (typeof s.widgetAutoPhaseMigrated228 === 'string' &&
       s.widgetAutoPhaseMigrated228.trim().toLowerCase() === 'true')
   ) {

@@ -2,8 +2,15 @@
 // реплеев (п.135/142/147). Владелец таймера и остановка обязательны.
 
 function num(v) {
-  const n = Number(v);
-  return Number.isFinite(n) ? n : null;
+  // ПВОТЧ230: строгое число — Number(null)/Number('')===0 превращали час
+  // автосброса в полночь вместо дефолта 06:00.
+  return typeof v === 'number' && Number.isFinite(v) ? v : null;
+}
+// ПВОТЧ230: имя реплея — только basename внутри папки, без traversal.
+function safeReplayName(name) {
+  const n = typeof name === 'string' ? name : '';
+  if (!n || n === '.' || n === '..' || /[\/]/.test(n)) return null;
+  return n.toLowerCase().endsWith('.wotbreplay') ? n : null;
 }
 
 // ---------- настройки А12 (дефолты свежего store) ----------
@@ -123,6 +130,9 @@ function createReplayWatcher(deps) {
   }
   async function deliver(names) {
     if (!names.length || typeof d.onFiles !== 'function') return;
+    // ПВОТЧ230: sig фиксируем ДО импорта: файл, изменившийся во время
+    // импорта, не помечается seen по новому содержимому и не теряется.
+    const sigBefore = new Map(names.map((name) => [name, fileSig(name)]));
     let failed = [];
     try {
       const r = await d.onFiles(names.slice());
@@ -135,8 +145,13 @@ function createReplayWatcher(deps) {
       if (!failed.includes(name)) {
         attempts.delete(name);
         failedFiles.delete(name);
-        const sig = fileSig(name);
+        const sig = sigBefore.get(name);
         if (sig) seenSig.set(name, sig);
+        const nowSig = fileSig(name);
+        if (nowSig && sig && nowSig !== sig && desiredDir) {
+          // Содержимое успело измениться во время импорта — доставим ещё раз.
+          schedule(name, debounceMs, true);
+        }
         continue;
       }
       const n = (attempts.get(name) || 0) + 1;
@@ -166,6 +181,19 @@ function createReplayWatcher(deps) {
     }
     const sig = fileSig(name);
     if (sig == null) {
+      // ПВОТЧ230: исчезнувший файл сдаётся после maxAttempts, а не крутит
+      // stat-retry вечно; честный failedFiles в статусе.
+      const n = (attempts.get(name) || 0) + 1;
+      attempts.set(name, n);
+      if (n >= maxAttempts) {
+        failedFiles.set(name, 'файл исчез/недоступен после ' + n + ' попыток');
+        log('[replay-watch] ' + name + ': недоступен, сдаюсь после ' + n + ' попыток');
+        publish(
+          status.state,
+          'Реплей ' + name + ' недоступен — импортируйте вручную, если появится.',
+        );
+        return;
+      }
       schedule(name, retryBaseMs, true); // файл исчез/залочен — повтор, не потеря
       return;
     }
@@ -181,7 +209,13 @@ function createReplayWatcher(deps) {
     fileTimers.set(name, t);
   }
   function schedule(name, delay, isRetry) {
+    name = safeReplayName(name);
     if (!desiredDir || !name) return;
+    if (!isRetry) {
+      // Свежее событие ФС: файл (снова) есть — прежние неудачи не блокируют.
+      attempts.delete(name);
+      failedFiles.delete(name);
+    }
     clearFileTimer(name);
     const t = setTimeout(
       () => {
@@ -237,15 +271,22 @@ function createReplayWatcher(deps) {
       return status;
     }
     try {
-      watcher = fs.watch(target, (_event, filename) => {
-        if (!filename || !String(filename).toLowerCase().endsWith('.wotbreplay')) return;
-        schedule(String(filename), debounceMs, false); // очередь по файлу: первый не теряется
+      const w = fs.watch(target, (_event, filename) => {
+        // События старого watcher (прежняя папка) не планируем в новой.
+        if (watcher !== w || desiredDir !== target) return;
+        const name = safeReplayName(filename == null ? '' : String(filename));
+        if (!name) return;
+        schedule(name, debounceMs, false); // очередь по файлу: первый не теряется
       });
-      if (watcher && typeof watcher.on === 'function') {
-        watcher.on('error', (e) => {
+      watcher = w;
+      if (w && typeof w.on === 'function') {
+        w.on('error', (e) => {
+          // ПВОТЧ230: error СТАРОГО watcher не закрывает новый и не уводит
+          // живое слежение в error/retry (замыкание на свой экземпляр).
+          if (watcher !== w) return;
           log('[replay-watch] ' + (e && e.message));
           try {
-            watcher.close();
+            w.close();
           } catch (err) {
             log('[replay-watch] close: ' + (err && err.message));
           }
@@ -288,6 +329,7 @@ function createReplayWatcher(deps) {
 }
 
 module.exports = {
+  safeReplayName,
   A12_DEFAULTS,
   POPUP_PRESETS,
   normalizeA12Settings,

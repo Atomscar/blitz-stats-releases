@@ -55,7 +55,7 @@ test('ПЛИЦ2 deactivate 500 не удаляет токен; мусорные 
   assert.equal(r.ok, false);
   assert.ok(d._store[L.OFFLINE_TOKEN_KEY]);
   assert.notEqual(L.formatLicenseRemaining('junk', NOW).kind, 'perpetual');
-  assert.equal(L.daysLeftUntil(NaN, NOW), null);
+  assert.equal(L.daysLeftUntil(NaN, NOW), 0); // ПЛИЦ2-230: мусорный срок fail-closed, не бессрочно
   assert.equal(L.resolveKeyExpiry({ tokenValid: true, tokenExpiresAt: 'junk', storedExpiresAt: null, nowMs: NOW }).expired, true);
   assert.equal(L.sanitizeServerTime('junk'), null);
 });

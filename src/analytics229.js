@@ -9,9 +9,9 @@
   // здесь только честная математика с тестами на известных значениях.
   // Невозможное/битое — null, а не выдуманная цифра.
   function strictNum(v) {
-    if (v == null || v === '' || typeof v === 'boolean') return null;
-    const n = Number(v);
-    return Number.isFinite(n) ? n : null;
+    // ПФАЗ230/ПЧИС230: строка/bool/null/массив — не число (Number('50')
+    // и Number([5]) маскировали битый store под данные); невозможное — null.
+    return typeof v === 'number' && Number.isFinite(v) ? v : null;
   }
 
   // п.66: усадка винрейта к априорному уровню — 3/3 побед не «100%»,
@@ -55,7 +55,17 @@
     const vol = p.vol == null ? 0.06 : strictNum(p.vol);
     const t = tau == null ? 0.5 : strictNum(tau);
     if (rating == null || rd == null || vol == null || t == null) return null;
-    if (rd <= 0 || vol <= 0 || t <= 0 || !Array.isArray(games)) return null;
+    if (
+      rd <= 0 ||
+      rd > 350 ||
+      vol <= 0 ||
+      vol > 1 ||
+      t <= 0 ||
+      t > 2 ||
+      Math.abs(rating) > 10000 ||
+      !Array.isArray(games)
+    )
+      return null;
     const SCALE = 173.7178;
     const mu = (rating - 1500) / SCALE;
     const phi = rd / SCALE;
@@ -65,7 +75,15 @@
       const gr = strictNum(g.rating);
       const grd = strictNum(g.rd);
       const score = strictNum(g.score);
-      if (gr == null || grd == null || score == null || grd <= 0) return null;
+      if (
+        gr == null ||
+        grd == null ||
+        score == null ||
+        grd <= 0 ||
+        grd > 350 ||
+        Math.abs(gr) > 10000
+      )
+        return null;
       if (score !== 0 && score !== 0.5 && score !== 1) return null;
       clean.push({ mu: (gr - 1500) / SCALE, phi: grd / SCALE, score: score });
     }
@@ -115,10 +133,14 @@
       fB = fC;
     }
     const volNew = Math.exp(A / 2);
+    if (!Number.isFinite(volNew) || volNew <= 0 || volNew > 1) return null;
     const phiStar = Math.sqrt(phi * phi + volNew * volNew);
     const phiNew = 1 / Math.sqrt(1 / (phiStar * phiStar) + 1 / v);
     const muNew = mu + phiNew * phiNew * deltaSum;
-    return { rating: muNew * SCALE + 1500, rd: phiNew * SCALE, vol: volNew, games: clean.length };
+    const outRating = muNew * SCALE + 1500;
+    const outRd = phiNew * SCALE;
+    if (!Number.isFinite(outRating) || !Number.isFinite(outRd)) return null;
+    return { rating: outRating, rd: outRd, vol: volNew, games: clean.length };
   }
 
   // п.68: двухсторонний CUSUM сдвига винрейта от baseline.
@@ -244,6 +266,7 @@
     const rank = Math.ceil((s.length + 1) * (1 - al));
     if (rank > s.length) return null; // запрошенное покрытие недостижимо при этом n
     const half = s[rank - 1];
+    if (!Number.isFinite(pr - half) || !Number.isFinite(pr + half)) return null;
     return {
       lo: pr - half,
       hi: pr + half,
@@ -253,25 +276,50 @@
       coverage: rank / (s.length + 1),
     };
   }
+  // ППЕРФ230: Mann-Kendall/Theil-Sen — O(n^2) пар. При n=1000 это
+  // ~500 тыс. наклонов и сотни мс синхронно (слабый ПК — секунды
+  // зависания). Длинный ряд равномерно даунсэмплится до 200 точек
+  // (первая и последняя сохраняются); наклон считается по ИСХОДНЫМ
+  // индексам, поэтому slope остаётся «на один шаг исходного ряда»,
+  // а не на шаг выборки. Результат честно подписан: downsampled,
+  // sampledN и sampleNote — UI обязан показать подпись, а не
+  // выдавать оценку за точный расчёт по всем точкам.
+  const MK_MAX_POINTS = 200;
+  const MK_MAX_INPUT = 100000;
   function mannKendallTheilSen(series) {
-    const x = cleanNums(series);
-    if (!x || x.length < 3 || x.length > 1000) return null;
-    let s = 0;
-    const slopes = [];
-    for (let i = 0; i < x.length; i++)
-      for (let j = i + 1; j < x.length; j++) {
-        s += Math.sign(x[j] - x[i]);
-        slopes.push((x[j] - x[i]) / (j - i));
+    const all = cleanNums(series);
+    if (!all || all.length < 3 || all.length > MK_MAX_INPUT) return null;
+    let x = all;
+    let idx = null;
+    if (all.length > MK_MAX_POINTS) {
+      x = [];
+      idx = [];
+      for (let k = 0; k < MK_MAX_POINTS; k++) {
+        const i = Math.round((k * (all.length - 1)) / (MK_MAX_POINTS - 1));
+        idx.push(i);
+        x.push(all[i]);
       }
-    slopes.sort((a, b) => a - b);
+    }
+    let s = 0;
+    const n = x.length;
+    // Float64Array + нативная сортировка: без push и компаратора на
+    // каждой паре — медиана наклонов заметно дешевле на слабом ПК.
+    const slopes = new Float64Array((n * (n - 1)) / 2);
+    let si = 0;
+    for (let i = 0; i < n; i++)
+      for (let j = i + 1; j < n; j++) {
+        s += Math.sign(x[j] - x[i]);
+        slopes[si++] = (x[j] - x[i]) / ((idx ? idx[j] : j) - (idx ? idx[i] : i));
+      }
+    slopes.sort();
     const m = slopes.length;
     const slope = m % 2 ? slopes[(m - 1) / 2] : (slopes[m / 2 - 1] + slopes[m / 2]) / 2;
-    const n = x.length;
     const tieCounts = {};
     for (const v of x) tieCounts[v] = (tieCounts[v] || 0) + 1;
     const tieTerm = Object.values(tieCounts).reduce((acc, t) => acc + t * (t - 1) * (2 * t + 5), 0);
     const varS = (n * (n - 1) * (2 * n + 5) - tieTerm) / 18;
     const z = s === 0 ? 0 : (s - Math.sign(s)) / Math.sqrt(varS);
+    if (!Number.isFinite(slope) || !Number.isFinite(z)) return null;
     return {
       s: s,
       z: z,
@@ -282,7 +330,10 @@
           : slope < 0 || (slope === 0 && s < 0)
             ? 'down'
             : 'flat',
-      n: n,
+      n: all.length,
+      sampledN: n,
+      downsampled: !!idx,
+      sampleNote: idx ? 'Оценка по ' + n + ' равномерно выбранным точкам из ' + all.length : null,
     };
   }
   function kaplanMeier(events) {
@@ -348,6 +399,7 @@
     const median = med(x);
     const mad = med(x.map((v) => Math.abs(v - median)));
     const scale = mad === 0 ? x.reduce((acc, v) => acc + Math.abs(v - median), 0) / x.length : mad;
+    if (!Number.isFinite(scale) || !Number.isFinite(median)) return null;
     if (scale === 0) return { median: median, mad: 0, anomalies: [] };
     const anomalies = [];
     x.forEach((v, i) => {
@@ -380,6 +432,7 @@
       if (x == null || y == null) return null;
       const col = Math.round(x / (s * 1.5));
       const row = Math.round((y - (col % 2 ? s * 0.866 : 0)) / (s * 1.732));
+      if (!Number.isFinite(col) || !Number.isFinite(row)) return null;
       const key = col + ',' + row;
       map.set(key, (map.get(key) || 0) + 1);
     }
@@ -423,10 +476,26 @@
       '</Table></Worksheet></Workbook>'
     );
   }
+  // ПФАЗ230: JSON.parse('{"a":1e999}') даёт Infinity — невозможное
+  // число становится null, а не протекает в расчёты/UI. Ключи
+  // __proto__/constructor/prototype вырезаются: результат могут
+  // мержить в store, и polluted-ключ не должен доехать до merge.
+  function sanitizeJsonValue(v, depth) {
+    if (typeof v === 'number') return Number.isFinite(v) ? v : null;
+    if (!v || typeof v !== 'object') return v;
+    if (depth > 100) return null;
+    if (Array.isArray(v)) return v.map((x) => sanitizeJsonValue(x, depth + 1));
+    const out = {};
+    for (const k of Object.keys(v)) {
+      if (k === '__proto__' || k === 'constructor' || k === 'prototype') continue;
+      out[k] = sanitizeJsonValue(v[k], depth + 1);
+    }
+    return out;
+  }
   function jsonRepairLite(text) {
     if (typeof text !== 'string') return null;
     try {
-      return JSON.parse(text);
+      return sanitizeJsonValue(JSON.parse(text), 0);
     } catch (e) {}
     // Сканируем вне строк: скобки/запятые внутри строк не трогаем.
     let out = '';
@@ -459,7 +528,7 @@
     let t = out.trim();
     while (stack.length) t += stack.pop() === '[' ? ']' : '}';
     try {
-      return JSON.parse(t);
+      return sanitizeJsonValue(JSON.parse(t), 0);
     } catch (e) {
       return null;
     }

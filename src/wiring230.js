@@ -5,7 +5,6 @@
 // история здоровья по дням, план обновления вокруг игры.
 // deps: {getStore, saveStore, sessionStats, gameRunning,
 //   freeDiskBytes, outboxSummary, outboxReports, log}
-'use strict';
 
 const Session230 = require('./session230.js');
 const Coach230 = require('./coach230.js');
@@ -14,13 +13,19 @@ const SessionState = require('./session-state.js');
 const ObsOverlay = require('./obs-overlay.js');
 const ReportOutbox = require('./report-outbox.js');
 const UpdatePlan = require('./update-plan.js');
+const Automation = require('./automation.js'); // ПJ-АПД230: rolloutDecision гейтит авто-скачивание
 
 function isObj(v) {
   return !!v && typeof v === 'object' && !Array.isArray(v);
 }
-function num(v) {
-  const n = Number(v);
-  return v != null && v !== '' && typeof v !== 'boolean' && Number.isFinite(n) ? n : null;
+const { strictNum: num, strictCount } = require('./strict-num230.js');
+function sanitizeFilePart(v, fallback) {
+  const s = String(v == null ? '' : v)
+    .replace(/[^A-Za-z0-9_-]+/g, '-')
+    .replace(/^-+|-+$/g, '')
+    .slice(0, 64)
+    .replace(/^-+|-+$/g, '');
+  return s || fallback;
 }
 
 function createWiring230(deps) {
@@ -43,9 +48,11 @@ function createWiring230(deps) {
     const rows = Array.isArray(s.sessionBattles) ? s.sessionBattles.filter(isObj) : [];
     if (rows.length) return rows;
     const started = s.session && s.session.startedAt ? Date.parse(s.session.startedAt) : null;
+    // ПJ-СЕС230: нет сессии — нет тренерской «сессии» из старых реплеев.
+    if (started == null || !Number.isFinite(started)) return [];
     const feed = Array.isArray(s.replayFeed) ? s.replayFeed.filter(isObj) : [];
     return feed
-      .filter((r) => started == null || num(r.ts) == null || num(r.ts) >= started)
+      .filter((r) => num(r.ts) != null && num(r.ts) >= started)
       .slice()
       .reverse();
   }
@@ -116,7 +123,14 @@ function createWiring230(deps) {
     if (!isObj(s)) return;
     const cur = settings();
     if (typeof s.obsOverlayEnabled === 'boolean') cur.obsOverlayEnabled = s.obsOverlayEnabled;
-    if (Number.isInteger(s.obsPort) && s.obsPort > 0 && s.obsPort <= 65535) {
+    // ПJ-ЗДОР230: рендерер шлёт весь объект настроек — OBS перезапускаем
+    // только при реальной смене порта, не на каждое сохранение.
+    if (
+      Number.isInteger(s.obsPort) &&
+      s.obsPort > 0 &&
+      s.obsPort <= 65535 &&
+      s.obsPort !== cur.obsPort
+    ) {
       cur.obsPort = s.obsPort;
       if (obs) {
         const o = obs;
@@ -145,8 +159,11 @@ function createWiring230(deps) {
   function healthView(diagChecks) {
     const s = store();
     const checks = Array.isArray(diagChecks) ? diagChecks : [];
-    const byId = {};
-    for (const c of checks) if (c && c.id) byId[c.id] = c.status;
+    const byId = Object.create(null);
+    for (const c of checks) {
+      if (c && typeof c.id === 'string' && ['ok', 'warn', 'fail'].includes(c.status))
+        byId[c.id] = c.status;
+    }
     const heal = Health230.selfHealNext({
       cacheBroken: byId.cache === 'fail',
       aiDead: byId.ai === 'fail',
@@ -172,13 +189,28 @@ function createWiring230(deps) {
   function noteDiagnostics(result) {
     if (!result || !Array.isArray(result.checks)) return false;
     const s = store();
-    const day = new Date().toISOString().slice(0, 10);
-    const checks = {};
-    for (const c of result.checks) if (c && c.id) checks[c.id] = c.status;
+    const now = new Date();
+    const day =
+      now.getFullYear() +
+      '-' +
+      String(now.getMonth() + 1).padStart(2, '0') +
+      '-' +
+      String(now.getDate()).padStart(2, '0');
+    const checks = Object.create(null);
+    const rank = { ok: 0, warn: 1, fail: 2 };
+    let worst = ['ok', 'warn', 'fail'].includes(result.worst) ? result.worst : null;
+    for (const c of result.checks) {
+      if (c && typeof c.id === 'string' && c.id && Object.hasOwn(rank, c.status)) {
+        checks[c.id] = c.status;
+        if (worst == null || rank[c.status] > rank[worst]) worst = c.status;
+      }
+    }
+    // ПJ-ЗДОР230: пустой/unknown прогон не пишется в историю как warn.
+    if (worst == null) return false;
     const before = JSON.stringify(s.healthHistory230 || []);
     s.healthHistory230 = Health230.healthHistoryAppend(s.healthHistory230, {
       day,
-      status: ['ok', 'warn', 'fail'].includes(result.worst) ? result.worst : 'warn',
+      status: worst,
       checks,
     });
     if (JSON.stringify(s.healthHistory230) !== before) {
@@ -190,7 +222,11 @@ function createWiring230(deps) {
   function updatePlan(manual) {
     const s = store();
     const upd = isObj(s.updateAvailable) ? s.updateAvailable : {};
+    // ПJ-АПД230: состояние канарейки из канала (store.rolloutState,
+    // пишет main из flags.json) — stop/hold гейтят скачивание.
+    const rollout = isObj(s.rolloutState) ? Automation.rolloutDecision(s.rolloutState) : null;
     return UpdatePlan.updateDownloadPlan({
+      rolloutAction: rollout ? rollout.action : null,
       manual: manual === true,
       gameRunning: typeof d.gameRunning === 'function' ? !!d.gameRunning() : false,
       deferDuringGame: settings().updateDeferDuringGame !== false,
@@ -210,17 +246,32 @@ function createWiring230(deps) {
       : {};
     return {
       replaySummary: Session230.replaySessionSummary(feed),
-      apiVsReplay: Session230.apiVsReplay(
-        {
-          battles: num(career.regularBattles),
-          wins: num(career.wins),
-          damage: num(career.damageDealt),
-          xp: num(career.xp),
-          masteryByTank: isObj(s.masteryByTank) ? s.masteryByTank : null,
-        },
-        feed,
-        { replayMastery: isObj(s.replayMasteryByTank) ? s.replayMasteryByTank : null },
-      ),
+      apiVsReplay: (() => {
+        // ПГ-ВИР230: только дельта сессии (карьера минус база сессии)
+        // против реплеев той же сессии. Нет базы — неизвестно, не lifetime.
+        const ses = isObj(s.session) ? s.session : {};
+        const delta = (cur, base) => {
+          const c = strictCount(cur);
+          const b = strictCount(base);
+          return c != null && b != null && c >= b ? c - b : null;
+        };
+        const started = ses.startedAt ? Date.parse(ses.startedAt) : null;
+        const scopedFeed =
+          started != null && Number.isFinite(started)
+            ? feed.filter((r) => isObj(r) && num(r.ts) != null && num(r.ts) >= started)
+            : [];
+        return Session230.apiVsReplay(
+          {
+            battles: delta(career.regularBattles, ses.baseBattles),
+            wins: delta(career.wins, ses.baseWins),
+            damage: delta(career.damageDealt, ses.baseDamage),
+            xp: delta(career.xp, ses.baseXp),
+            masteryByTank: isObj(s.masteryByTank) ? s.masteryByTank : null,
+          },
+          scopedFeed,
+          { replayMastery: isObj(s.replayMasteryByTank) ? s.replayMasteryByTank : null },
+        );
+      })(),
       coachPlan: Coach230.sessionPlan(rows, goals, {}),
       battleClusters: Coach230.clusterBattles(rows, num(career.avgDamage)),
       alerts: alerts(),
@@ -311,7 +362,7 @@ function createWiring230(deps) {
         opts,
         data,
         (dd) => c.renderSessionCardImage(dd),
-        'blitz-stats-session-' + ((data && data.nickname) || 'session'),
+        'blitz-stats-session-' + sanitizeFilePart(data && data.nickname, 'session'),
         'В сессии пока нет боёв — карточка появится после первого боя.',
         'empty-session',
       );
@@ -348,7 +399,98 @@ function createWiring230(deps) {
       );
     });
   }
+  // ПJ-АПД230: авто-путь обновления потребляет updatePlan(false):
+  // defer (игра/лимит/rollout) откладывает уведомление и скачивание.
+  function autoUpdateGate(upd, manual) {
+    const s = store();
+    if (manual) {
+      s.updateDeferred = null;
+      return { deferred: false };
+    }
+    const plan = updatePlan(false);
+    if (plan.action !== 'download') {
+      s.updateDeferred = {
+        version: upd && upd.version,
+        reason: plan.reason,
+        message: plan.message,
+        at: new Date().toISOString(),
+      };
+      log('[update] auto deferred: ' + plan.reason + ' version=' + (upd && upd.version));
+      return { deferred: true, reason: plan.reason, message: plan.message };
+    }
+    s.updateDeferred = null;
+    return { deferred: false };
+  }
+  // Игра закрыта: отложенное обновление отпускается, если план разрешает.
+  function releaseDeferredUpdate() {
+    const s = store();
+    if (!s.updateDeferred || !s.updateAvailable) return null;
+    if (updatePlan(false).action !== 'download') return null;
+    s.updateDeferred = null;
+    s.lastUpdateCheckMessage = 'Найдена версия ' + s.updateAvailable.version + '!';
+    if (typeof d.saveStore === 'function') d.saveStore();
+    return s.updateAvailable;
+  }
+  // ПJ-ЗДОР230: попытки лестницы продвигаются по прогону диагностики,
+  // give-up достижим; здоровье сбрасывает счётчики. Возвращает attempts.
+  function recordSelfHeal(checks) {
+    const s = store();
+    const heal = healthView(checks).selfHeal;
+    if (!isObj(s.selfHealAttempts)) s.selfHealAttempts = {};
+    if (heal.action === 'none') s.selfHealAttempts = {};
+    else if (heal.action !== 'give-up') {
+      const cur = s.selfHealAttempts[heal.action];
+      s.selfHealAttempts[heal.action] = (typeof cur === 'number' ? cur : 0) + 1;
+    }
+    if (typeof d.saveStore === 'function') d.saveStore();
+    return s.selfHealAttempts;
+  }
+  // ПJ-ЗДОР230: реальные ai/store проверки для диагностики (лестница).
+  function diagAiStoreState(aiEnabled) {
+    const s = store();
+    const err = s.aiAnalysisError || s.aiSessionError || s.aiAccountError;
+    const ai = !aiEnabled
+      ? { status: 'skip', detail: 'Внешний ИИ выключен — работает локальный разбор.' }
+      : err && !s.aiLastAt
+        ? {
+            status: 'fail',
+            detail:
+              'Внешний ИИ недоступен: ' +
+              (err.message || 'ошибка') +
+              ' — работает локальный разбор.',
+          }
+        : err
+          ? {
+              status: 'warn',
+              detail:
+                'Последний внешний ИИ-разбор не удался: ' +
+                (err.message || 'ошибка') +
+                ' — показан локальный.',
+            }
+          : { status: 'ok', detail: 'ИИ-анализ доступен.' };
+    const shapeOk =
+      isObj(s.settings) && typeof s.schemaVersion === 'number' && Number.isInteger(s.schemaVersion);
+    const storeCheck = !shapeOk
+      ? { status: 'fail', detail: 'Файл данных повреждён: settings или версия схемы не той формы.' }
+      : s.schemaVersion > 1
+        ? {
+            status: 'warn',
+            detail:
+              'Данные записаны более новой версией приложения (схема ' +
+              s.schemaVersion +
+              ') — настройки не понижаются.',
+          }
+        : {
+            status: 'ok',
+            detail: 'Файл настроек и данных в порядке (схема ' + s.schemaVersion + ').',
+          };
+    return { ai, store: storeCheck };
+  }
   return {
+    autoUpdateGate,
+    releaseDeferredUpdate,
+    recordSelfHeal,
+    diagAiStoreState,
     payload,
     registerCardIpc,
     diagExtra,
@@ -366,4 +508,14 @@ function createWiring230(deps) {
   };
 }
 
-module.exports = { createWiring230 };
+// ПJ-АПД230: состояние канарейки из flags.json канала (поле rollout).
+function rolloutStateFromFlagsRaw(raw) {
+  try {
+    const obj = typeof raw === 'string' ? JSON.parse(raw) : raw;
+    return obj && typeof obj === 'object' && isObj(obj.rollout) ? obj.rollout : null;
+  } catch {
+    return null;
+  }
+}
+
+module.exports = { createWiring230, rolloutStateFromFlagsRaw };

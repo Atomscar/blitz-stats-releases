@@ -58,8 +58,12 @@ test('ПВИД229 история: неизвестный исход не пор�
     ],
     null,
   );
-  assert.equal(r.length, 1);
-  assert.equal(A.sessionResults([], [{ battles: 1, wins: 2 }], null).length, 0);
+  // ПГ-СОВ230: неизвестный исход — маркер win:null, рвёт серию тильта
+  assert.equal(r.length, 2);
+  assert.equal(r[1].win, null);
+  const badWins = A.sessionResults([], [{ battles: 1, wins: 2 }], null);
+  assert.equal(badWins.length, 1);
+  assert.equal(badWins[0].win, null);
   const ev = A.adviceEvent({
     lastBattle: { battles: 1, win: true, damage: -100 },
     results: [

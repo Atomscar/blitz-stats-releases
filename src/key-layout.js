@@ -33,6 +33,11 @@ const HOMOGLYPHS = {
   с: 'c',
   х: 'x',
   у: 'y',
+  в: 'b',
+  к: 'k',
+  м: 'm',
+  н: 'h',
+  т: 't',
 };
 
 const LAYOUT_HINT = 'Похоже, ключ набран в русской раскладке — исправили автоматически.';
@@ -100,6 +105,7 @@ function normalizeKey(k) {
 }
 function checkNormalized(n) {
   if (n.length !== 16) return null;
+  for (const c of n) if (!KEY_ALPHABET.includes(c)) return null;
   if (n.slice(12) !== keyChecksum(n.slice(0, 12))) return null;
   return n.slice(0, 4) + '-' + n.slice(4, 8) + '-' + n.slice(8, 12) + '-' + n.slice(12, 16);
 }

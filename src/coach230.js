@@ -9,14 +9,17 @@
   else root.Coach230 = factory();
 })(typeof self !== 'undefined' ? self : this, () => {
   function num(v) {
-    if (v == null || v === '' || typeof v === 'boolean') return null;
-    const n = Number(v);
-    return Number.isFinite(n) ? n : null;
+    return typeof v === 'number' && Number.isFinite(v) ? v : null;
+  }
+  function count(v) {
+    const n = num(v);
+    return n != null && Number.isInteger(n) && n >= 0 ? n : null;
   }
   function round(v, d) {
     if (v == null) return null;
     const k = 10 ** (d || 0);
-    return Math.round(v * k) / k;
+    const r = Math.round(v * k) / k;
+    return Number.isFinite(r) ? r : v;
   }
   function rowsOf(rows) {
     return (Array.isArray(rows) ? rows : []).filter((r) => r && typeof r === 'object');
@@ -35,27 +38,29 @@
   // opts — {nowMs, breakAfterLosses=3, breakGapMins=10, longSessionBattles=25}.
   function sessionPlan(results, goals, opts) {
     const o = opts || {};
-    const breakAfter = num(o.breakAfterLosses) || 3;
-    const gapMins = num(o.breakGapMins) || 10;
-    const longAt = num(o.longSessionBattles) || 25;
-    const list = rowsOf(results)
-      .map((r) => ({
-        win:
-          r.win === true || r.result === 'win'
-            ? true
-            : r.win === false || r.result === 'loss'
-              ? false
-              : null,
-        damage: num(r.damage),
-        ts: tsOf(r),
-      }))
-      .filter((r) => r.win != null);
+    const breakRaw = count(o.breakAfterLosses);
+    const breakAfter = breakRaw != null && breakRaw >= 1 ? breakRaw : 3;
+    const gapRaw = num(o.breakGapMins);
+    const gapMins = gapRaw != null && gapRaw > 0 ? gapRaw : 10;
+    const longRaw = count(o.longSessionBattles);
+    const longAt = longRaw != null && longRaw >= 1 ? longRaw : 25;
+    const list = rowsOf(results).map((r) => ({
+      win:
+        r.win === true || r.result === 'win'
+          ? true
+          : r.win === false || r.result === 'loss'
+            ? false
+            : null,
+      damage: count(r.damage),
+      ts: tsOf(r),
+    }));
     const battles = list.length;
-    const wins = list.filter((r) => r.win).length;
+    const known = list.filter((r) => r.win != null).length;
+    const wins = list.filter((r) => r.win === true).length;
     let lossStreak = 0;
-    for (let i = battles - 1; i >= 0 && !list[i].win; i--) lossStreak++;
+    for (let i = battles - 1; i >= 0 && list[i].win === false; i--) lossStreak++;
     let winStreak = 0;
-    for (let i = battles - 1; i >= 0 && list[i].win; i--) winStreak++;
+    for (let i = battles - 1; i >= 0 && list[i].win === true; i--) winStreak++;
     // Боёв без перерыва: от последнего разрыва >= gapMins до конца.
     let sinceBreak = battles;
     for (let i = battles - 1; i > 0; i--) {
@@ -68,13 +73,19 @@
         break;
       }
     }
-    const dmg = list.map((r) => r.damage).filter((v) => v != null && v >= 0);
-    const avgDamage = dmg.length ? round(dmg.reduce((s, v) => s + v, 0) / dmg.length, 1) : null;
-    const winrate = battles ? round((100 * wins) / battles, 2) : null;
+    const dmg = list.map((r) => r.damage).filter((v) => v != null);
+    let avgRaw = null;
+    dmg.forEach((v, i) => {
+      avgRaw = avgRaw == null ? v : avgRaw + (v - avgRaw) / (i + 1);
+    });
+    const avgDamage = avgRaw != null && Number.isFinite(avgRaw) ? round(avgRaw, 1) : null;
+    const winrate = battles && known === battles ? round((100 * wins) / battles, 2) : null;
     const g = goals && typeof goals === 'object' ? goals : {};
     function goal(key, current, target) {
       const t = num(target);
       if (t == null || t <= 0) return null;
+      if (key === 'battles' && !Number.isInteger(t)) return null;
+      if (key === 'winrate' && t > 100) return null;
       return {
         key,
         current,
@@ -134,11 +145,11 @@
   };
   function classifyBattle(row, baselineAvgDamage) {
     const r = row && typeof row === 'object' ? row : {};
-    const dmg = num(r.damage);
+    const dmg = count(r.damage);
     const base = num(baselineAvgDamage);
-    const assisted = num(r.assisted);
-    const blocked = num(r.blocked);
-    const frags = num(r.frags);
+    const assisted = count(r.assisted);
+    const blocked = count(r.blocked);
+    const frags = count(r.frags);
     const win = r.win === true || r.result === 'win';
     if (dmg != null && dmg >= 0) {
       if (blocked != null && blocked >= Math.max(800, dmg)) return 'anchor';
@@ -172,8 +183,8 @@
         b.wins++;
         b.known++;
       } else if (r.result === 'loss' || r.win === false) b.known++;
-      const d = num(r.damage);
-      if (d != null && d >= 0) {
+      const d = count(r.damage);
+      if (d != null) {
         b.damageSum += d;
         b.damageKnown++;
       }
@@ -185,7 +196,10 @@
         battles: b.battles,
         share: list.length ? round(b.battles / list.length, 3) : null,
         winrate: b.known ? round((100 * b.wins) / b.known, 2) : null,
-        avgDamage: b.damageKnown ? round(b.damageSum / b.damageKnown, 1) : null,
+        avgDamage:
+          b.damageKnown && Number.isFinite(b.damageSum)
+            ? round(b.damageSum / b.damageKnown, 1)
+            : null,
       }))
       .sort((a, b) => b.battles - a.battles);
   }

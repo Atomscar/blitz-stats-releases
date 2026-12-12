@@ -118,8 +118,8 @@ test('hardening: ни одного sandbox:false, hardenWebContents на каж�
   assert.ok(main.includes("hardenWebContents(widgetSettingsWin.webContents, 'local')"));
 });
 
-test('CSP: meta во всех трёх html, без внешних источников', () => {
-  for (const f of ['renderer/index.html', 'renderer/toast.html', 'renderer/splash.html']) {
+test('CSP: meta во всех html окон, без внешних источников', () => {
+  for (const f of ['renderer/index.html', 'renderer/toast.html']) { // splash.html удалён: окно нигде не создавалось
     const html = read(f);
     const m = html.match(/Content-Security-Policy" content="([^"]+)"/);
     assert.ok(m, f + ': нет CSP');

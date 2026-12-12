@@ -9,14 +9,15 @@
 // Источники данных: tank-specs.js (базовые ТТХ из файлов игры) и
 // blitzkit-averages.json (эталонные средние, дата внутри файла).
 // Нет данных — честный null, цифры не выдумываются.
-'use strict';
 
+const { strictNum, strictInt, strictCount } = require('./strict-num230.js');
+
+// ПЧИС230: только настоящее конечное число; null/''/true/'5' — null.
 function num(v) {
-  const n = Number(v);
-  return Number.isFinite(n) ? n : null;
+  return strictNum(v);
 }
 function pos(v) {
-  const n = num(v);
+  const n = strictNum(v);
   return n != null && n > 0 ? n : null;
 }
 function clamp(v, lo, hi) {
@@ -61,10 +62,11 @@ function specRow(specs, tankId) {
 
 function distributionBands(specs, tankId) {
   const row = specRow(specs, tankId);
-  if (!row || row[10] == null) return null;
-  const tier = Number(row[10]);
+  if (!row) return null;
+  const tier = strictInt(row[10]);
+  if (tier == null || tier < 1 || tier > 11) return null;
   const peers = Object.values(specs.tanks).filter(
-    (r) => Array.isArray(r) && Number(r[10]) === tier,
+    (r) => Array.isArray(r) && strictInt(r[10]) === tier,
   );
   if (peers.length < BAND_MIN_PEERS) return null;
   const bands = [];
@@ -106,7 +108,7 @@ function distributionBands(specs, tankId) {
     });
   }
   return {
-    tankId: Number(tankId),
+    tankId: strictInt(tankId),
     tier: tier,
     peersTotal: peers.length,
     bands: bands,
@@ -128,11 +130,22 @@ const SHELL_NORM_DEG = { ap: 5, apcr: 2, heat: 0 };
 const RICOCHET_DEG = 70;
 const PEN_SPREAD = 0.25;
 
+// Белый список снарядов: '__proto__'/'constructor' — не снаряд (раньше
+// SHELL_NORM_DEG['__proto__'] давал Object.prototype и NaN-шанс).
+function shellNorm(shell) {
+  return Object.hasOwn(SHELL_NORM_DEG, shell) ? SHELL_NORM_DEG[shell] : SHELL_NORM_DEG.ap;
+}
+function angleOrNull(v) {
+  if (v == null) return 0;
+  const n = strictNum(v);
+  return n != null && n >= 0 && n <= 89 ? n : null;
+}
 function effectiveArmor(armorMm, angleDeg, shell) {
   const armor = pos(armorMm);
   if (armor == null) return null;
-  const angle = clamp(num(angleDeg) || 0, 0, 89);
-  const norm = SHELL_NORM_DEG[shell] != null ? SHELL_NORM_DEG[shell] : SHELL_NORM_DEG.ap;
+  const angle = angleOrNull(angleDeg);
+  if (angle == null) return null;
+  const norm = shellNorm(shell);
   const effAngle = Math.max(0, angle - norm);
   return armor / Math.cos((effAngle * Math.PI) / 180);
 }
@@ -142,8 +155,9 @@ function penChance(opts) {
   const pen = pos(o.penetration);
   const armor = pos(o.armor);
   if (pen == null || armor == null) return null;
-  const angle = clamp(num(o.angleDeg) || 0, 0, 89);
-  const shell = SHELL_NORM_DEG[o.shell] != null ? o.shell : 'ap';
+  const angle = angleOrNull(o.angleDeg);
+  if (angle == null) return null;
+  const shell = Object.hasOwn(SHELL_NORM_DEG, o.shell) ? o.shell : 'ap';
   if (angle >= RICOCHET_DEG && shell !== 'heat') {
     return {
       chancePct: 0,
@@ -174,8 +188,13 @@ function peekaboo(opts) {
   const o = opts || {};
   const damage = pos(o.damage);
   const reload = pos(o.reload);
-  const dpm = pos(o.dpm) || (damage && reload ? (damage * 60) / reload : null);
+  // DPM из damage/reload — источник правды; противоречащий входной dpm
+  // не печатается рядом молча. Входной dpm — только для барабана
+  // (reload нет).
+  const computedDpm = damage && reload ? (damage * 60) / reload : null;
+  const dpm = computedDpm != null ? computedDpm : pos(o.dpm);
   if (damage == null && dpm == null) return null;
+  if (o.windowSec != null && pos(o.windowSec) == null) return null;
   const windowSec = pos(o.windowSec) || 10;
   let shotsInWindow = null;
   let burstInWindow = null;
@@ -227,81 +246,100 @@ function tankAverage(averages, tankId) {
   const data = averages && (averages.data || averages.tanks);
   const e = data && (data[String(tankId)] || data[Number(tankId)]);
   const mu = e && e.mu;
-  const b = mu && pos(mu.b);
-  if (!b) return null;
+  // mu эталонных средних — взвешенные дробные агрегаты (b=195.32),
+  // не счётчики: строгое конечное число >= 0, но не целое.
+  const b = mu ? strictNum(mu.b) : null;
+  if (b == null || !(b > 0)) return null;
+  const per = (v) => {
+    const n = strictNum(v);
+    return n != null && n >= 0 ? n / b : null;
+  };
+  const wins = strictNum(mu.w);
+  const survived = strictNum(mu.s);
   return {
     battles: b,
-    avgDamage: num(mu.d) / b,
-    winrate: (100 * num(mu.w)) / b,
-    avgFrags: num(mu.f) / b,
-    avgXp: num(mu.x) / b,
-    survival: mu.s != null ? (100 * num(mu.s)) / b : null,
+    avgDamage: per(mu.d),
+    winrate: wins != null && wins >= 0 && wins <= b ? (100 * wins) / b : null,
+    avgFrags: per(mu.f),
+    avgXp: per(mu.x),
+    survival: survived != null && survived >= 0 && survived <= b ? (100 * survived) / b : null,
   };
 }
 
 function tierAverage(specs, averages, tankId) {
   const row = specRow(specs, tankId);
-  if (!row || row[10] == null || !averages) return null;
-  const tier = Number(row[10]);
+  if (!row || !averages) return null;
+  const tier = strictInt(row[10]);
+  if (tier == null || tier < 1 || tier > 11) return null;
   const rows = [];
   for (const id of Object.keys(specs.tanks)) {
     const r = specs.tanks[id];
-    if (!Array.isArray(r) || Number(r[10]) !== tier) continue;
+    if (!Array.isArray(r) || strictInt(r[10]) !== tier) continue;
     const avg = tankAverage(averages, id);
     if (avg) rows.push(avg);
   }
   const mine = tankAverage(averages, tankId);
   if (rows.length < BAND_MIN_PEERS || !mine) return null;
-  const weight = rows.reduce((s, r) => s + r.battles, 0);
-  const wavg = (get) => rows.reduce((s, r) => s + get(r) * r.battles, 0) / weight;
-  const median = (get) =>
-    quantile(
-      rows.map(get).sort((a, b) => a - b),
-      0.5,
-    );
+  // Метрика уровня — только по танкам, где она известна; null не
+  // разбавляет среднее нулём и не превращается в NaN.
+  const wavg = (get) => {
+    const known = rows.filter((r) => get(r) != null);
+    if (known.length < BAND_MIN_PEERS) return null;
+    const weight = known.reduce((sum, r) => sum + r.battles, 0);
+    return known.reduce((sum, r) => sum + get(r) * r.battles, 0) / weight;
+  };
+  const median = (get) => {
+    const vals = rows
+      .map(get)
+      .filter((v) => v != null)
+      .sort((a, b) => a - b);
+    return vals.length >= BAND_MIN_PEERS ? quantile(vals, 0.5) : null;
+  };
+  const rnd = (v, d) => (v != null && Number.isFinite(v) ? round(v, d) : null);
   const level = {
-    avgDamage: round(
+    avgDamage: rnd(
       wavg((r) => r.avgDamage),
       0,
     ),
-    winrate: round(
+    winrate: rnd(
       wavg((r) => r.winrate),
       1,
     ),
-    avgFrags: round(
+    avgFrags: rnd(
       wavg((r) => r.avgFrags),
       2,
     ),
-    avgXp: round(
+    avgXp: rnd(
       wavg((r) => r.avgXp),
       0,
     ),
-    medianDamage: round(
+    medianDamage: rnd(
       median((r) => r.avgDamage),
       0,
     ),
-    medianWinrate: round(
+    medianWinrate: rnd(
       median((r) => r.winrate),
       1,
     ),
   };
+  const delta = (a, b, d) => (a != null && b != null ? round(a - b, d) : null);
   const date =
     typeof averages.time === 'string' && averages.time ? averages.time.slice(0, 10) : null;
   return {
     tier: tier,
     tanks: rows.length,
     tank: {
-      avgDamage: round(mine.avgDamage, 0),
-      winrate: round(mine.winrate, 1),
-      avgFrags: round(mine.avgFrags, 2),
-      avgXp: round(mine.avgXp, 0),
+      avgDamage: rnd(mine.avgDamage, 0),
+      winrate: rnd(mine.winrate, 1),
+      avgFrags: rnd(mine.avgFrags, 2),
+      avgXp: rnd(mine.avgXp, 0),
     },
     level: level,
     delta: {
-      avgDamage: round(mine.avgDamage - level.avgDamage, 0),
-      winrate: round(mine.winrate - level.winrate, 1),
-      avgFrags: round(mine.avgFrags - level.avgFrags, 2),
-      avgXp: round(mine.avgXp - level.avgXp, 0),
+      avgDamage: delta(mine.avgDamage, level.avgDamage, 0),
+      winrate: delta(mine.winrate, level.winrate, 1),
+      avgFrags: delta(mine.avgFrags, level.avgFrags, 2),
+      avgXp: delta(mine.avgXp, level.avgXp, 0),
     },
     sourceDate: date,
     note:
@@ -422,9 +460,13 @@ function checkWgPayload(endpoint, payload, accountId) {
     return { endpoint: endpoint, status: 'skip', issues: [], signature: null };
   }
   const issues = [];
+  // ПТЕЛ230: критичное поле обязано быть целым в КАЖДОМ сэмпле, а не
+  // «хоть в одном»: 1 целый танк из 2 — это слом ответа, а не warn.
+  // Необязательное — как раньше: пропажа во всех сэмплах = warn.
   const check = (fields, severity) => {
     for (const [path, type] of fields) {
-      const bad = samples.every((s) => !typeOk(getPath(s, path), type));
+      const badCount = samples.filter((s) => !typeOk(getPath(s, path), type)).length;
+      const bad = severity === 'critical' ? badCount > 0 : badCount === samples.length;
       if (!bad) continue;
       const present = samples.some((s) => getPath(s, path) !== undefined);
       issues.push({
@@ -436,6 +478,40 @@ function checkWgPayload(endpoint, payload, accountId) {
   };
   check(schema.critical, 'critical');
   check(schema.optional, 'optional');
+  // Семантика счётчиков: целые >= 0, wins<=battles, hits<=shots,
+  // survived<=battles. Невозможное в критичных полях = fail.
+  const counterPaths = [
+    'statistics.all.battles',
+    'statistics.all.wins',
+    'statistics.all.damage_dealt',
+    'all.battles',
+    'all.wins',
+    'all.damage_dealt',
+  ];
+  for (const path of counterPaths) {
+    if (!schema.critical.some(([p]) => p === path)) continue;
+    if (samples.some((sm) => strictCount(getPath(sm, path)) == null)) {
+      if (!issues.some((i) => i.path === path))
+        issues.push({ path: path, kind: 'semantic', severity: 'critical' });
+    }
+  }
+  const pair = (winsPath, battlesPath) => {
+    if (
+      samples.some((sm) => {
+        const w = strictCount(getPath(sm, winsPath));
+        const b = strictCount(getPath(sm, battlesPath));
+        return w != null && b != null && w > b;
+      }) &&
+      !issues.some((i) => i.path === winsPath)
+    )
+      issues.push({ path: winsPath, kind: 'semantic', severity: 'critical' });
+  };
+  pair('statistics.all.wins', 'statistics.all.battles');
+  pair('all.wins', 'all.battles');
+  pair('statistics.all.hits', 'statistics.all.shots');
+  pair('all.hits', 'all.shots');
+  pair('statistics.all.survived_battles', 'statistics.all.battles');
+  pair('all.survived_battles', 'all.battles');
   issues.sort((a, b) => (a.path < b.path ? -1 : 1));
   const status = issues.some((i) => i.severity === 'critical')
     ? 'fail'
@@ -467,7 +543,17 @@ function wgFieldCheckSummary(results) {
     (r) =>
       r.endpoint +
       ': ' +
-      r.issues.map((i) => i.path + (i.kind === 'missing' ? ' пропало' : ' сменило тип')).join(', '),
+      (Array.isArray(r.issues) ? r.issues : [])
+        .map(
+          (i) =>
+            i.path +
+            (i.kind === 'missing'
+              ? ' пропало'
+              : i.kind === 'semantic'
+                ? ' невозможное значение'
+                : ' сменило тип'),
+        )
+        .join(', '),
   );
   return {
     status: bad.some((r) => r.status === 'fail') ? 'fail' : 'warn',
@@ -501,18 +587,52 @@ const ANALYTICS_EVENTS = [
 const ANALYTICS_QUEUE_MAX = 200;
 const ANALYTICS_BATCH_MAX = 50;
 const ANALYTICS_DEFAULT_HOST = 'https://eu.i.posthog.com';
-const ANALYTICS_PROP_DENY = /nick|name|key|token|secret|mail|account|hwid|license|password/i;
-
+// ПТЕЛ230: белый список свойств и форматов. Свободный текст (label,
+// ник, почта, playerId) в аналитику не уходит по построению — раньше
+// deny был только по имени ключа, а значение никто не проверял.
+const ANALYTICS_PROP_RULES = {
+  tab: (v) => (['main', 'vehicles', 'session', 'progress'].includes(v) ? v : undefined),
+  widget: (v) => (typeof v === 'boolean' ? v : undefined),
+  on: (v) => (typeof v === 'boolean' ? v : undefined),
+  tier: (v) => {
+    const n = strictInt(v);
+    return n != null && n >= 1 && n <= 11 ? n : undefined;
+  },
+  from: (v) =>
+    typeof v === 'string' && /^\d+\.\d+\.\d+(?:[-.][0-9A-Za-z]+)?$/.test(v) ? v : undefined,
+};
 function sanitizeAnalyticsProps(props) {
   const out = {};
-  if (!props || typeof props !== 'object') return out;
+  if (!props || typeof props !== 'object' || Array.isArray(props)) return out;
   for (const [k, v] of Object.entries(props)) {
-    if (ANALYTICS_PROP_DENY.test(k)) continue;
-    if (typeof v === 'string') out[k] = v.slice(0, 64);
-    else if (typeof v === 'number' && Number.isFinite(v)) out[k] = v;
-    else if (typeof v === 'boolean') out[k] = v;
+    if (!Object.hasOwn(ANALYTICS_PROP_RULES, k)) continue;
+    const clean = ANALYTICS_PROP_RULES[k](v);
+    if (clean !== undefined) out[k] = clean;
   }
   return out;
+}
+const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+function anonymousId(v) {
+  return typeof v === 'string' && UUID_RE.test(v) ? v : 'anonymous';
+}
+// Очередь из storage пересобирается той же валидацией, что track:
+// отравленная запись (чужое событие/ник в distinct_id/properties)
+// не уходит наружу.
+function sanitizeQueuedEvent(raw, appVersion) {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return null;
+  if (!ANALYTICS_EVENTS.includes(raw.event)) return null;
+  const ts = typeof raw.timestamp === 'string' ? Date.parse(raw.timestamp) : NaN;
+  if (!Number.isFinite(ts)) return null;
+  return {
+    event: raw.event,
+    distinct_id: anonymousId(raw.distinct_id),
+    timestamp: new Date(ts).toISOString(),
+    properties: Object.assign(sanitizeAnalyticsProps(raw.properties), {
+      $lib: 'blitz-stats',
+      app_version:
+        typeof appVersion === 'string' && /^\d+\.\d+\.\d+/.test(appVersion) ? appVersion : '',
+    }),
+  };
 }
 
 // opts: {enabled, projectKey, host, distinctId, appVersion, send,
@@ -525,7 +645,11 @@ function createAnalyticsClient(opts) {
   let queue = [];
   try {
     const saved = o.storage && o.storage.load ? o.storage.load() : null;
-    if (Array.isArray(saved)) queue = saved.slice(-ANALYTICS_QUEUE_MAX);
+    if (Array.isArray(saved))
+      queue = saved
+        .map((raw) => sanitizeQueuedEvent(raw, o.appVersion))
+        .filter(Boolean)
+        .slice(-ANALYTICS_QUEUE_MAX);
   } catch (e) {
     queue = [];
   }
@@ -542,39 +666,53 @@ function createAnalyticsClient(opts) {
     if (!ANALYTICS_EVENTS.includes(event)) return false;
     queue.push({
       event: event,
-      distinct_id: String(o.distinctId || 'anonymous'),
+      distinct_id: anonymousId(o.distinctId),
       timestamp: new Date(o.now ? o.now() : Date.now()).toISOString(),
       properties: Object.assign(sanitizeAnalyticsProps(props), {
         $lib: 'blitz-stats',
-        app_version: String(o.appVersion || ''),
+        app_version:
+          typeof o.appVersion === 'string' && /^\d+\.\d+\.\d+/.test(o.appVersion)
+            ? o.appVersion
+            : '',
       }),
     });
     if (queue.length > ANALYTICS_QUEUE_MAX) queue = queue.slice(-ANALYTICS_QUEUE_MAX);
     persist();
     return true;
   }
-  async function flush() {
-    if (!active() || !queue.length || typeof o.send !== 'function') {
-      return { sent: 0, queued: queue.length };
-    }
-    let sent = 0;
-    while (queue.length) {
-      const batch = queue.slice(0, ANALYTICS_BATCH_MAX);
-      let ok = false;
+  let flushInFlight = null;
+  function flush() {
+    // Мьютекс: параллельный flush ждёт тот же прогон, одна пачка не
+    // уходит дважды.
+    if (flushInFlight) return flushInFlight;
+    flushInFlight = (async () => {
       try {
-        ok = await o.send(host + '/batch/', {
-          api_key: String(o.projectKey).trim(),
-          batch: batch,
-        });
-      } catch (e) {
-        ok = false;
+        if (!active() || !queue.length || typeof o.send !== 'function') {
+          return { sent: 0, queued: queue.length };
+        }
+        let sent = 0;
+        while (queue.length) {
+          const batch = queue.slice(0, ANALYTICS_BATCH_MAX);
+          let ok = false;
+          try {
+            ok = await o.send(host + '/batch/', {
+              api_key: String(o.projectKey).trim(),
+              batch: batch,
+            });
+          } catch (e) {
+            ok = false;
+          }
+          if (!ok) break; // офлайн: очередь ждёт следующего сброса
+          queue = queue.slice(batch.length);
+          sent += batch.length;
+          persist();
+        }
+        return { sent: sent, queued: queue.length };
+      } finally {
+        flushInFlight = null;
       }
-      if (!ok) break; // офлайн: очередь ждёт следующего сброса
-      queue = queue.slice(batch.length);
-      sent += batch.length;
-      persist();
-    }
-    return { sent: sent, queued: queue.length };
+    })();
+    return flushInFlight;
   }
   return {
     track: track,
@@ -588,6 +726,9 @@ function createAnalyticsClient(opts) {
   };
 }
 
+Object.freeze(BAND_FIELDS);
+Object.freeze(SHELL_NORM_DEG);
+Object.freeze(ANALYTICS_EVENTS);
 module.exports = {
   BAND_FIELDS,
   BAND_MIN_PEERS,

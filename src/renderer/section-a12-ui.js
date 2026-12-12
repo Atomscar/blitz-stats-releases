@@ -41,8 +41,9 @@
       return '<div class="hint">Состав боя появится после импорта реплея .wotbreplay.</div>';
     }
     const teamHtml = (t) =>
+      // ПРЕНД-H230: team/knownCount/фазы/серия — через esc/val, не сырыми в HTML.
       '<div style="flex:1;min-width:240px"><b>Команда ' +
-      t.team +
+      esc(ctx, t.team == null ? '—' : t.team) +
       '</b>' +
       (t.avgWinrate != null
         ? ' · средний винрейт известных: <span style="color:' +
@@ -50,11 +51,11 @@
           ';font-weight:700">' +
           ctx.pct(t.avgWinrate) +
           '</span> (' +
-          t.knownCount +
+          val(ctx, t.knownCount) +
           ')'
         : ' · винрейт игроков —') +
       '<div style="max-height:260px;overflow-y:auto;margin-top:6px">' +
-      t.players
+      (Array.isArray(t.players) ? t.players : [])
         .map(
           (p) =>
             '<div style="display:flex;gap:8px;justify-content:space-between;padding:2px 0">' +
@@ -94,7 +95,7 @@
       val(ctx, battle.xp) +
       '</div>' +
       '<div style="display:flex;gap:16px;flex-wrap:wrap;margin-top:8px">' +
-      battle.teams.map(teamHtml).join('') +
+      (Array.isArray(battle.teams) ? battle.teams : []).map(teamHtml).join('') +
       '</div>'
     );
   }
@@ -108,8 +109,11 @@
       ['Винрейт', s.winrate == null ? '—' : ctx.pct(s.winrate)],
       ['Ср. урон', val(ctx, s.avgDamage)],
       ['Ср. опыт', val(ctx, s.avgXp)],
-      ['Фраги за бой', s.avgFrags == null ? '—' : String(s.avgFrags).replace('.', ',')],
-      ['Засвет за бой', s.avgSpotted == null ? '—' : String(s.avgSpotted).replace('.', ',')],
+      ['Фраги за бой', s.avgFrags == null ? '—' : esc(ctx, String(s.avgFrags).replace('.', ','))],
+      [
+        'Засвет за бой',
+        s.avgSpotted == null ? '—' : esc(ctx, String(s.avgSpotted).replace('.', ',')),
+      ],
       ['Сбитие захвата', val(ctx, s.droppedCapture)],
       ['Выживаемость', s.survival == null ? '—' : ctx.pct(s.survival)],
     ];
@@ -118,7 +122,7 @@
       rows.map((r) => '<span>' + r[0] + ': <b>' + r[1] + '</b></span>').join('') +
       '</div>' +
       '<div class="hint" style="margin-top:6px">Серия: ' +
-      (st.n ? (st.kind === 'W' ? 'побед ' : 'поражений ') + st.n + ' подряд' : '—') +
+      (st.n ? (st.kind === 'W' ? 'побед ' : 'поражений ') + val(ctx, st.n) + ' подряд' : '—') +
       ' · лучшая победная ' +
       val(ctx, st.bestWin) +
       ' · рекорды сессии: урон ' +
@@ -158,7 +162,14 @@
       ((a12.phases || []).length
         ? '<div class="hint" style="margin-top:6px">Фазы по 10 боёв: ' +
           a12.phases
-            .map((p) => p.from + '–' + p.to + ': ' + (p.winrate == null ? '—' : ctx.pct(p.winrate)))
+            .map(
+              (p) =>
+                val(ctx, p.from) +
+                '–' +
+                val(ctx, p.to) +
+                ': ' +
+                (p.winrate == null ? '—' : ctx.pct(p.winrate)),
+            )
             .join(' · ') +
           '</div>'
         : '')

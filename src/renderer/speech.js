@@ -14,12 +14,46 @@
   else root.BlitzSpeech = factory();
 })(typeof self !== 'undefined' ? self : this, function () {
   // Убрать markdown/звёздочки, заголовки, лишние пробелы — для голоса.
+  // ПРЕНД-C9: '_' внутри ника (ник_игрока) сохраняется — съедаются
+  // только markdown-подчёркивания по краям слов.
   function stripForSpeech(text) {
     return String(text || '')
-      .replace(/[*_#`>|~]/g, '')
+      .replace(/[*#`>|~]/g, '')
+      .replace(/(^|\s)_+|_+(?=\s|$)/g, '$1')
       .replace(/\[([^\]]*)\]\([^)]*\)/g, '$1')
       .replace(/\s+/g, ' ')
       .trim();
+  }
+
+  // Длинный разбор режется на чанки по предложениям: Chrome ставит
+  // длинный utterance на паузу примерно через 15 секунд.
+  function chunkForSpeech(text, maxLen) {
+    var limit = maxLen || 180;
+    var parts = String(text || '').match(/[^.!?…]+[.!?…]*\s*/g) || [String(text || '')];
+    var chunks = [];
+    var cur = '';
+    parts.forEach(function (part) {
+      var piece = part.trim();
+      if (!piece) return;
+      while (piece.length > limit) {
+        var cut = piece.lastIndexOf(' ', limit);
+        if (cut <= 0) cut = limit;
+        if (cur) {
+          chunks.push(cur);
+          cur = '';
+        }
+        chunks.push(piece.slice(0, cut).trim());
+        piece = piece.slice(cut).trim();
+      }
+      if (cur && cur.length + 1 + piece.length > limit) {
+        chunks.push(cur);
+        cur = piece;
+      } else {
+        cur = cur ? cur + ' ' + piece : piece;
+      }
+    });
+    if (cur) chunks.push(cur);
+    return chunks.filter(Boolean);
   }
 
   function isSupported() {
@@ -30,10 +64,37 @@
     );
   }
 
+  // ПРЕНД-C9: первый getVoices() в Chromium часто пуст — голоса
+  // подгружаются асинхронно и приходят с событием voiceschanged.
+  // Без слушателя «русского голоса нет» было ложным выводом.
+  var voicesCache = null;
+  var voicesListenerOn = false;
+  var pendingSpeak = null;
+  function ensureVoicesListener() {
+    if (voicesListenerOn || !isSupported()) return;
+    try {
+      if (typeof window.speechSynthesis.addEventListener === 'function') {
+        window.speechSynthesis.addEventListener('voiceschanged', function () {
+          voicesCache = null;
+          if (pendingSpeak) {
+            var run = pendingSpeak;
+            pendingSpeak = null;
+            run();
+          }
+        });
+        voicesListenerOn = true;
+      }
+    } catch (e) {
+      /* слушатель не критичен — speak ниже с таймаут-фолбэком */
+    }
+  }
   function listVoices() {
     if (!isSupported()) return [];
+    ensureVoicesListener();
+    if (voicesCache && voicesCache.length) return voicesCache;
     try {
-      return window.speechSynthesis.getVoices() || [];
+      voicesCache = window.speechSynthesis.getVoices() || [];
+      return voicesCache;
     } catch (e) {
       return [];
     }
@@ -66,21 +127,67 @@
         message: 'В этом окне нет синтеза речи (Web Speech API недоступен).',
       };
     try {
+      ensureVoicesListener();
+      // Голоса ещё не подгрузились: ждём voiceschanged, но не дольше
+      // 600 мс — потом говорим голосом по умолчанию с lang ru-RU.
+      if (!listVoices().length && !opts._voicesWaited) {
+        var deferredOpts = Object.assign({}, opts, { _voicesWaited: true });
+        var fired = false;
+        var fire = function () {
+          if (fired) return;
+          fired = true;
+          speak(clean, deferredOpts);
+        };
+        pendingSpeak = fire;
+        setTimeout(fire, 600);
+        return { ok: true, pending: true, voice: null, russianVoice: false, chars: clean.length };
+      }
       window.speechSynthesis.cancel();
-      const u = new SpeechSynthesisUtterance(clean);
-      u.lang = 'ru-RU';
-      u.rate = Math.min(2, Math.max(0.5, Number(opts.rate) || 1));
-      u.pitch = Math.min(2, Math.max(0, Number(opts.pitch) == null ? 1 : Number(opts.pitch)));
       const voice = findRussianVoice(opts.voiceName);
-      if (voice) u.voice = voice;
-      if (typeof opts.onend === 'function') u.onend = opts.onend;
-      if (typeof opts.onerror === 'function') u.onerror = opts.onerror;
-      window.speechSynthesis.speak(u);
+      const chunks = chunkForSpeech(clean, 180);
+      // ПРЕНД-C9: pitch по умолчанию 1 (Number(undefined) — NaN, а не null).
+      const pitchNum = Number(opts.pitch);
+      const pitch = Number.isFinite(pitchNum) ? Math.min(2, Math.max(0, pitchNum)) : 1;
+      const rateNum = Number(opts.rate);
+      const rate =
+        Number.isFinite(rateNum) && rateNum > 0 ? Math.min(2, Math.max(0.5, rateNum)) : 1;
+      // Периодический resume() против Chrome-паузы на длинном тексте.
+      let resumeTimer = setInterval(function () {
+        try {
+          if (window.speechSynthesis.speaking && !window.speechSynthesis.paused) {
+            window.speechSynthesis.pause();
+            window.speechSynthesis.resume();
+          } else if (!window.speechSynthesis.speaking) {
+            clearInterval(resumeTimer);
+          }
+        } catch (e) {
+          clearInterval(resumeTimer);
+        }
+      }, 10000);
+      chunks.forEach(function (chunk, idx) {
+        const u = new SpeechSynthesisUtterance(chunk);
+        u.lang = 'ru-RU';
+        u.rate = rate;
+        u.pitch = pitch;
+        if (voice) u.voice = voice;
+        if (idx === chunks.length - 1) {
+          u.onend = function (ev) {
+            clearInterval(resumeTimer);
+            if (typeof opts.onend === 'function') opts.onend(ev);
+          };
+        }
+        u.onerror = function (ev) {
+          clearInterval(resumeTimer);
+          if (typeof opts.onerror === 'function') opts.onerror(ev);
+        };
+        window.speechSynthesis.speak(u);
+      });
       return {
         ok: true,
         voice: voice ? voice.name : null,
         russianVoice: !!voice,
         chars: clean.length,
+        chunks: chunks.length,
       };
     } catch (e) {
       return { ok: false, reason: 'speak-failed', message: String((e && e.message) || e) };
@@ -88,6 +195,7 @@
   }
 
   function stop() {
+    pendingSpeak = null;
     if (!isSupported()) return { ok: false, reason: 'unsupported' };
     try {
       window.speechSynthesis.cancel();
@@ -108,6 +216,7 @@
 
   return {
     stripForSpeech: stripForSpeech,
+    chunkForSpeech: chunkForSpeech,
     isSupported: isSupported,
     listVoices: listVoices,
     findRussianVoice: findRussianVoice,

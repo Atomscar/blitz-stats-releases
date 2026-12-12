@@ -2,7 +2,7 @@
    Vanilla JS, без зависимостей, без setInterval, один пассивный
    pointermove на document + один rAF. Без мыши/при reduced-motion —
    скрипт ничего не делает (enabled === false).
-   Экспорт: window.Blitz3D { enabled, init }. */
+   Экспорт: window.Blitz3D { enabled, init, destroy }. */
 (function () {
   'use strict';
 
@@ -92,6 +92,10 @@
     lastRow = null;
   }
 
+  function onReducedChange() {
+    if (!isEnabled()) onLeave();
+  }
+
   function init() {
     if (init.done) return;
     init.done = true;
@@ -99,18 +103,35 @@
     document.addEventListener('pointerleave', onLeave, { passive: true });
     document.addEventListener('blur', onLeave);
     if (reducedMq && reducedMq.addEventListener) {
-      reducedMq.addEventListener('change', function () {
-        if (!isEnabled()) onLeave();
-      });
+      reducedMq.addEventListener('change', onReducedChange);
     }
   }
   init.done = false;
+
+  // ПРЕНД-H230: teardown — все слушатели снимаются, rAF отменяется,
+  // наклоны сбрасываются; init после destroy работает снова.
+  function destroy() {
+    document.removeEventListener('pointermove', onMove);
+    document.removeEventListener('pointerleave', onLeave);
+    document.removeEventListener('blur', onLeave);
+    document.removeEventListener('DOMContentLoaded', init);
+    if (reducedMq && reducedMq.removeEventListener) {
+      reducedMq.removeEventListener('change', onReducedChange);
+    }
+    if (rafId && typeof cancelAnimationFrame === 'function') cancelAnimationFrame(rafId);
+    rafId = 0;
+    pendingEvent = null;
+    onLeave();
+    init.done = false;
+  }
 
   window.Blitz3D = {
     get enabled() {
       return isEnabled();
     },
     init: init,
+    destroy: destroy,
+    teardown: destroy,
   };
 
   if (document.readyState === 'loading') {

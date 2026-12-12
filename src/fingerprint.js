@@ -72,6 +72,10 @@ function normalizeComponent(raw) {
   // Все-нули/все-F/один повторяющийся символ и числовые последовательности
   // ('00000000000000000000', 'FFFFFFFFFFFFFFFF', '123456789') — заглушки.
   if (/^(.)\1+$/.test(v)) return null;
+  // ПХВИД230 placeholder-класс: 00000001, FFFFFFF1, AAAAAB и т.п. —
+  // почти один повторяющийся символ с хвостом, не серийник.
+  if (/^(.)\1{3,}.?$/.test(v)) return null;
+  if (/^0+[0-9A-F]$/.test(v)) return null;
   if (/^\d{6,}$/.test(v)) {
     let asc = true;
     let desc = true;
@@ -113,16 +117,16 @@ function pickSystemDisk(diskLayout) {
       const iface = String(d.interfaceType || '').toUpperCase();
       // ПЛИЦ: USB и removable игнорируются полностью, без fallback-пула.
       return iface !== 'USB' && d.removable !== true;
-    })
-    .sort((a, b) =>
-      String(a.device || a.name || '').localeCompare(String(b.device || b.name || '')),
-    );
-  const pool = fixed; // ПЛИЦ: нет фиксированных — нет компонента, флешка не становится HWID
-  for (const d of pool) {
-    const serial = normalizeComponent(d.serialNum);
-    if (serial) return serial;
-  }
-  return null;
+    });
+  // ПХВИД230: выбор НЕ по номеру устройства (добавление диска с меньшим
+  // PHYSICALDRIVE меняло отпечаток): приоритет типа, затем наименьший
+  // серийник — детерминированно и независимо от нумерации устройств.
+  const rank = (d) => (d.type === 'NVMe' ? 0 : d.type === 'SSD' ? 1 : d.type === 'HD' ? 2 : 3);
+  const candidates = fixed
+    .map((d) => ({ rank: rank(d), serial: normalizeComponent(d.serialNum) }))
+    .filter((c) => c.serial)
+    .sort((a, b) => a.rank - b.rank || a.serial.localeCompare(b.serial));
+  return candidates.length ? candidates[0].serial : null;
 }
 
 /**
@@ -234,27 +238,38 @@ async function getFingerprint(deps = {}) {
  * Возвращает { match, matchedCount, reason }.
  */
 function matchFingerprints(a, b) {
-  const names = ['board', 'disk', 'uuid', 'fallback'];
   const ca = (a && a.components) || {};
   const cb = (b && b.components) || {};
+  // ПХВИД230: fallback (MachineGuid) НЕ голосует как ядро. Порог 2-of-3
+  // считается только по board/disk/uuid: board+fallback при чужих
+  // disk+uuid — другой ПК, а не совпадение.
   let matched = 0;
   let comparable = 0;
-  for (const n of names) {
+  for (const n of ['board', 'disk', 'uuid']) {
     if (ca[n] && cb[n]) {
       comparable += 1;
       if (ca[n] === cb[n]) matched += 1;
     }
   }
-  if (comparable === 0)
+  if (comparable === 0) {
+    // Ядра нет ни с одной стороны: fallback-совпадение — деградированный
+    // сигнал (weak), противоречие fallback — mismatch.
+    if (ca.fallback && cb.fallback) {
+      const ok = ca.fallback === cb.fallback;
+      return {
+        match: ok,
+        matchedCount: ok ? 1 : 0,
+        reason: ok ? 'degraded-full-match' : 'degraded-mismatch',
+      };
+    }
     return { match: false, matchedCount: 0, reason: 'no-comparable-components' };
-  // ПЛИЦ: деградация считается по comparable, не по available с fallback.
-  // Нет противоречий (все сравнимые совпали) — тот же ПК, даже если часть
-  // компонентов в один из дней WMI не отдал. Есть противоречие — нужно
-  // >=2 совпавших (2-of-3); чужой ПК с 1 совпадением и противоречиями не проходит.
-  // Мусорные ключи availability не раздувают: считаем только известные имена.
+  }
   if (matched >= MATCH_THRESHOLD) {
     return { match: true, matchedCount: matched, reason: 'threshold-met' };
   }
+  // Нет противоречий по ядру (все сравнимые совпали) — тот же ПК, даже
+  // если часть компонентов WMI не отдал. Есть противоречие и <2
+  // совпавших — не тот ПК, fallback это не перекрывает.
   const ok = matched === comparable && matched >= 1;
   return {
     match: ok,
@@ -289,12 +304,23 @@ function componentsOf(fp) {
 // История отпечатков [{at, components}]: одинаковый подряд не
 // дублируется, кап по длине, сырых серийников здесь нет — только хэши.
 function appendFingerprintHistory(history, fingerprint, atMs) {
-  const list = (Array.isArray(history) ? history : []).filter(
-    (e) => e && typeof e === 'object' && Number.isFinite(e.at),
-  );
+  // ПХВИД230: в истории только SHA-256 хэши (64 hex), сырые серийники
+  // отбрасываются; записи из будущего не принимаются.
+  const hashOrNull = (v) => (typeof v === 'string' && /^[0-9a-f]{64}$/i.test(v) ? v : null);
+  const nowMs = Date.now();
+  const list = (Array.isArray(history) ? history : [])
+    .filter(
+      (e) => e && typeof e === 'object' && Number.isFinite(e.at) && e.at <= nowMs + 5 * 60 * 1000,
+    )
+    .map((e) => {
+      const c = {};
+      for (const n of DRIFT_NAMES) c[n] = hashOrNull((e.components || {})[n]);
+      return { at: e.at, components: c };
+    });
   const comps = {};
-  for (const n of DRIFT_NAMES) comps[n] = componentsOf(fingerprint)[n] || null;
-  const at = Number.isFinite(atMs) ? atMs : Date.now();
+  for (const n of DRIFT_NAMES) comps[n] = hashOrNull(componentsOf(fingerprint)[n]);
+  const at = Number.isFinite(atMs) ? atMs : nowMs;
+  if (at > nowMs + 5 * 60 * 1000) return list.slice(-DRIFT_HISTORY_CAP);
   const last = list[list.length - 1];
   const same =
     last &&
@@ -360,12 +386,17 @@ function weightedDrift(baseline, current, history, nowMs) {
   const match = matchFingerprints(baseline, current);
   let level = 'unknown';
   if (score != null) {
+    // ПХВИД230: без сравнимого ядра (только fallback) или с пропавшим
+    // ядром — не stable, как бы ни совпадал слабый сигнал.
+    const coreComparable = ['board', 'disk', 'uuid'].some((n) => a[n] && b[n]);
+    const coreMissing = missing.some((n) => n !== 'fallback');
     level =
-      score >= 0.999 && !velocity.rapid
+      score >= 0.999 && !velocity.rapid && coreComparable && !coreMissing
         ? 'stable'
         : score >= 0.6 && !velocity.rapid
           ? 'watch'
           : 'rebind-likely';
+    if (!coreComparable && level === 'stable') level = 'watch';
   }
   return {
     score: score == null ? null : +score.toFixed(6),

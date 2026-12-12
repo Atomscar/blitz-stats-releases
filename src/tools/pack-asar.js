@@ -9,12 +9,32 @@
 'use strict';
 const fs = require('fs');
 const path = require('path');
-const { execSync } = require('child_process');
+const { spawnSync } = require('child_process');
 const asar = require('@electron/asar');
 
 const ROOT = path.join(__dirname, '..');
 const OUT_DIR = path.join(ROOT, '..', 'dist', 'win-unpacked', 'resources');
-const STAGE = process.env.BLITZ_ASAR_STAGE || '/tmp/blitz-asar-stage'; // 2.2.4: /tmp на этой ВМ — tmpfs 512 МБ и часто полон; стадия переезжает через BLITZ_ASAR_STAGE
+// BLITZ_ASAR_STAGE уходит в rmSync(recursive) — валидируем ДО любого
+// удаления: только абсолютный путь, не корень/дом/дерево приложения,
+// basename обязан содержать 'stage' (защита от опечатки в env).
+const STAGE = (() => {
+  const raw = process.env.BLITZ_ASAR_STAGE || '/tmp/blitz-asar-stage';
+  const resolved = path.resolve(raw);
+  const forbidden = [
+    path.parse(resolved).root,
+    require('os').homedir(),
+    ROOT,
+    path.join(ROOT, '..'),
+  ];
+  if (
+    !path.isAbsolute(raw) ||
+    forbidden.includes(resolved) ||
+    !path.basename(resolved).includes('stage')
+  ) {
+    throw new Error('BLITZ_ASAR_STAGE отклонён (небезопасный путь для rmSync): ' + raw);
+  }
+  return resolved;
+})();
 
 function globToRegExp(glob) {
   const escaped = glob
@@ -29,7 +49,11 @@ function copyRecursive(src, dest, rel, exclusions) {
     .split(path.sep)
     .join('/');
   if (relPath && (exclusions || []).some((re) => re.test(relPath))) return;
-  const st = fs.statSync(src);
+  const lst = fs.lstatSync(src);
+  if (lst.isSymbolicLink()) {
+    throw new Error('pack-asar: симлинк в поставляемом дереве запрещён: ' + src);
+  }
+  const st = lst;
   if (st.isDirectory()) {
     fs.mkdirSync(dest, { recursive: true });
     for (const e of fs.readdirSync(src)) {
@@ -138,15 +162,13 @@ async function packAsar(pkg) {
       const dir = pattern.slice(0, -5);
       const src = path.join(ROOT, dir);
       if (!fs.existsSync(src)) {
-        console.warn('missing dir for pattern', pattern);
-        continue;
+        throw new Error('pack-asar: нет каталога для паттерна build.files: ' + pattern);
       }
       copyRecursive(src, path.join(STAGE, dir), dir, exclusions);
     } else {
       const src = path.join(ROOT, pattern);
       if (!fs.existsSync(src)) {
-        console.warn('missing file', pattern);
-        continue;
+        throw new Error('pack-asar: нет файла из build.files: ' + pattern);
       }
       copyRecursive(src, path.join(STAGE, pattern), pattern, exclusions);
     }
@@ -166,12 +188,20 @@ async function packAsar(pkg) {
       console.log('stripped devDependencies from staged package.json');
     }
   } catch (e) {
-    console.warn('could not strip staged package.json:', e.message);
+    throw new Error(
+      'pack-asar: не удалось вычистить devDependencies из staged package.json: ' + e.message,
+    );
   }
   // 2.2.3: защита — минификация/обфускация кода приложения в staged-
   // сборке (исходники в src-build не трогаются). См. tools/minify-stage.js.
   console.log('minifying staged app code...');
-  execSync('node ' + path.join(__dirname, 'minify-stage.js') + ' ' + STAGE, { stdio: 'inherit' });
+  const minifyRes = spawnSync(process.execPath, [path.join(__dirname, 'minify-stage.js'), STAGE], {
+    stdio: 'inherit',
+    timeout: 600000,
+  });
+  if (minifyRes.status !== 0) {
+    throw new Error('pack-asar: minify-stage упал (status=' + minifyRes.status + ')');
+  }
   // Пакет 6в: подписанный манифест ВСЕХ поставляемых файлов здесь НЕ
   // пишется: он генерируется tools/make-integrity-manifest.js ПОСЛЕ
   // set-fuses (exe финален) и ДО makensis, вместе с ремонтным zip.
@@ -182,13 +212,23 @@ async function packAsar(pkg) {
   // упаковка обязана делать то же, иначе порядок в поставке другой.
   const orderingRel = pkg.build.asar?.ordering;
   const orderingPath = orderingRel ? path.join(ROOT, orderingRel) : null;
-  if (orderingPath && fs.existsSync(orderingPath)) {
-    await asar.createPackageWithOptions(STAGE, asarPath, { ordering: orderingPath });
-    console.log('asar ordering applied:', orderingRel);
-  } else {
-    if (orderingRel) console.warn('asar ordering file missing, packing unordered:', orderingRel);
-    await asar.createPackage(STAGE, asarPath);
+  if (orderingRel && !(orderingPath && fs.existsSync(orderingPath))) {
+    throw new Error('pack-asar: asar ordering файл из конфига отсутствует: ' + orderingRel);
   }
+  // asarUnpack из build-конфига: traineddata/tesseract нужны воркеру как
+  // реальные файлы рядом с app.asar (app.asar.unpacked), а не внутри архива.
+  const unpackPatterns = pkg.build.asarUnpack || [];
+  const unpackGlob = unpackPatterns.length ? '{' + unpackPatterns.join(',') + '}' : undefined;
+  await asar.createPackageWithOptions(STAGE, asarPath, {
+    ordering: orderingPath || undefined,
+    unpack: unpackGlob,
+  });
+  console.log(
+    'asar ordering applied:',
+    orderingRel || '(нет)',
+    'unpack:',
+    unpackPatterns.join(',') || '(нет)',
+  );
   const files = asar.listPackage(asarPath);
   console.log(
     'asar written:',

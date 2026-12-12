@@ -66,6 +66,15 @@ if (!/^https:\/\//.test(fileUrl)) {
   );
   process.exit(1);
 }
+// ПКАНАЛ230: хост/репозиторий запинены — чужой https с тем же путём
+// (/v2.3.0/BlitzStats-Setup-2.3.0.exe на evil.example) не проходит.
+if (!fileUrl.startsWith('https://github.com/Atomscar/blitz-stats-releases/releases/download/')) {
+  console.error(
+    'ERROR: --url must be a github.com/Atomscar/blitz-stats-releases release asset, got: ' +
+      fileUrl,
+  );
+  process.exit(1);
+}
 const installer = path.resolve(installerArg);
 const installerName = path.basename(installer);
 if (!fs.existsSync(installer)) {
@@ -96,7 +105,24 @@ if (!version) {
   }
   version = m[1];
 }
-if (!fileUrl.includes('/v' + version + '/' + installerName)) {
+if (!/^\d+\.\d+\.\d+$/.test(version)) {
+  // YAML-инъекция через --version с переводом строки закрыта.
+  console.error('ERROR: --version must be semver X.Y.Z, got: ' + JSON.stringify(version));
+  process.exit(1);
+}
+if (installerName !== 'BlitzStats-Setup-' + version + '.exe') {
+  console.error(
+    'ERROR: installer name must be BlitzStats-Setup-' + version + '.exe, got: ' + installerName,
+  );
+  process.exit(1);
+}
+if (
+  fileUrl !==
+  'https://github.com/Atomscar/blitz-stats-releases/releases/download/v' +
+    version +
+    '/' +
+    installerName
+) {
   console.error(
     'ERROR: --url must point at v' + version + '/' + installerName + ', got: ' + fileUrl,
   );

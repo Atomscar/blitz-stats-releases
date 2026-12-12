@@ -91,9 +91,14 @@ test('5. в модулях HWID нет MAC/hostname/username: grep по исхо
     assert.ok(!/getmac/i.test(src), `${f}: getmac запрещён`);
   }
   // Новая запись лицензии не содержит полей machineId вообще.
-  assert.ok(!('machineId' in hwid.buildLocalLicenseRecord({
+  const rec = hwid.buildLocalLicenseRecord({
+    key: 'K', fingerprint: { components: { board: 'x', disk: 'd' }, fingerprint: 'y', version: 'hwid-v1', available: 2 },
+  });
+  assert.ok(rec && !('machineId' in rec));
+  // ПЛИЦ2-230: weak-привязка (1 компонент) записи не создаёт.
+  assert.equal(hwid.buildLocalLicenseRecord({
     key: 'K', fingerprint: { components: { board: 'x' }, fingerprint: 'y', version: 'hwid-v1', available: 1 },
-  })));
+  }), null);
 });
 
 test('6. отпечаток ещё не посчитан — pending, а не отключение лицензии', async () => {
@@ -213,7 +218,7 @@ test('12. офлайн-токен: живой — валиден, истёкши
 test('13. fallback: server_unreachable — да, bound_to_other_pc/revoked — нет', () => {
   assert.equal(hwid.isFallbackReason('server_unreachable'), true);
   assert.equal(hwid.isFallbackReason('server_license_disabled'), true);
-  assert.equal(hwid.isFallbackReason('bad_server_token'), true);
+  assert.equal(hwid.isFallbackReason('bad_server_token'), false); // ПЛИЦ2-230: подменённый ответ не уводит в локальную активацию
   assert.equal(hwid.isFallbackReason('not_configured'), true);
   assert.equal(hwid.isFallbackReason('bound_to_other_pc'), false);
   assert.equal(hwid.isFallbackReason('revoked'), false);

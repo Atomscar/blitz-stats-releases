@@ -82,7 +82,7 @@ function baseDeps(over) {
 
 test('все проверки зелёные, когда всё в порядке', async () => {
   const r = await Diag.runDiagnostics(baseDeps());
-  assert.equal(r.checks.length, 14); // + «Поля ответов игрового API» (2.2.8 п.50)
+  assert.equal(r.checks.length, 16); // + «Поля ответов игрового API» (2.2.8 п.50), + ai/store (ПJ-ЗДОР230)
   assert.equal(r.checks.find((c) => c.id === 'integrity').status, 'ok');
   assert.equal(r.worst, 'ok');
   for (const c of r.checks) assert.ok(['ok', 'skip'].includes(c.status), c.id + ' = ' + c.status);
@@ -194,7 +194,7 @@ test('кнопки и вкладки: мёртвых нет — ок; нет э�
 
 test('раскладка/цифры/аномалии: 11–13 проверки диагностики (2.2.7, +целостность 6в)', async () => {
   const r = await Diag.runDiagnostics(baseDeps());
-  assert.deepEqual(r.checks.slice(10).map((c) => c.id), ['layout', 'data', 'anomalies', 'wg-fields']);
+  assert.deepEqual(r.checks.slice(10).map((c) => c.id), ['layout', 'data', 'anomalies', 'wg-fields', 'ai', 'store']); // +ai/store ПJ-ЗДОР230
   assert.equal(r.checks[10].status, 'ok');
   assert.equal(r.checks[11].status, 'ok');
   assert.equal(r.checks[12].status, 'ok');
@@ -323,10 +323,10 @@ test('очередь: максимум 20, неудача сохраняет, у
   assert.equal(r3.failed, false);
   assert.equal(q.size(), 0);
   // Файл пережил перезагрузку процесса: новый экземпляр видит очередь.
-  q.enqueue({ kind: 'error', app: 'blitz-stats', version: '2.2.8', platform: 'win32', arch: 'x64', installId: INSTALL_ID, sentAt: new Date().toISOString(), diagnostics: [], counters: {}, error: { message: 'persist' }, logTail: [], n: 99 });
+  q.enqueue({ kind: 'error', app: 'blitz-stats', version: '2.2.8', platform: 'win32', arch: 'x64', installId: INSTALL_ID, sentAt: new Date().toISOString(), diagnostics: [], counters: {}, error: { message: 'persist' }, logTail: [] }); // лишнее поле n строгая схема отбрасывает при загрузке
   const q2 = new Diag.ReportQueue({ filePath: file });
   assert.equal(q2.size(), 1);
-  assert.equal(q2.items[0].n, 99);
+  assert.equal(q2.items[0].error.message, 'persist');
   fs.rmSync(dir, { recursive: true, force: true });
 });
 

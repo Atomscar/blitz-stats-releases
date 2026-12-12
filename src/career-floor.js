@@ -20,19 +20,42 @@
 function num(x) {
   // ПКФ229: строгий счётчик — только целое число >= 0. Строка/bool/
   // дробь/NaN — не данные (null), а не 0 и не «почти число».
-  return typeof x === 'number' && Number.isInteger(x) && x >= 0 ? x : null;
+  // ПФАЗ230: 1e308 — целое, но невозможный счётчик: суммы totalBattles
+  // переполнялись в Infinity; safe-integer — честная граница.
+  return typeof x === 'number' && Number.isInteger(x) && x >= 0 && Number.isSafeInteger(x)
+    ? x
+    : null;
 }
 function nonNeg(x) {
   return num(x);
 }
+// Валидный accountId: положительный safe-integer или каноническая
+// строка цифр (store мог сохранить строкой). NaN/'abc'/0 — не владелец.
+function validAccountId(v) {
+  if (typeof v === 'number') return Number.isSafeInteger(v) && v > 0 ? v : null;
+  if (typeof v === 'string' && /^[1-9]\d{0,15}$/.test(v)) return v;
+  return null;
+}
 function sameAccount(src, accountId) {
-  return !!(
-    src &&
-    typeof src === 'object' &&
-    src.accountId != null &&
-    accountId != null &&
-    String(src.accountId) === String(accountId)
-  );
+  const a = src && typeof src === 'object' ? validAccountId(src.accountId) : null;
+  const b = validAccountId(accountId);
+  return a != null && b != null && String(a) === String(b);
+}
+// ПФАЗ230: эхо входа наружу не несёт NaN/Infinity и __proto__-ключей:
+// битый store не должен возвращаться вызывающему как «данные».
+function cleanEcho(v, depth) {
+  // Легитимных чисел карьеры/пола выше 1e15 нет (счётчики, epoch-ms);
+  // 1e308 в любом поле — битый store, null, а не цифра в UI.
+  if (typeof v === 'number') return Number.isFinite(v) && Math.abs(v) <= 1e15 ? v : null;
+  if (!v || typeof v !== 'object') return v;
+  if (depth > 20) return null;
+  if (Array.isArray(v)) return v.map((x) => cleanEcho(x, depth + 1));
+  const out = {};
+  for (const k of Object.keys(v)) {
+    if (k === '__proto__' || k === 'constructor' || k === 'prototype') continue;
+    out[k] = cleanEcho(v[k], depth + 1);
+  }
+  return out;
 }
 
 // Счётчики, которые только растут (lifetime) — для пола. survived —
@@ -56,6 +79,37 @@ const FLOOR_KEYS = [
 
 // Вытаскивает счётчики пола из карьеры (buildCareer или серверный
 // career). null — если ни одного счётчика нет.
+function sanitizeCounters(out) {
+  // ПГ-ЦИФ230: невозможное не персистится в пол: победы/поражения/
+  // выжившие больше боёв — null, не clamp и не факт.
+  const dropGt = (k, base) => {
+    if (out[k] != null && out[base] != null && out[k] > out[base]) out[k] = null;
+  };
+  dropGt('wins', 'regularBattles');
+  dropGt('losses', 'regularBattles');
+  dropGt('survived', 'regularBattles');
+  dropGt('ratedWins', 'ratedBattles');
+  dropGt('ratedLosses', 'ratedBattles');
+  if (
+    out.wins != null &&
+    out.losses != null &&
+    out.regularBattles != null &&
+    out.wins + out.losses > out.regularBattles
+  ) {
+    out.wins = null;
+    out.losses = null;
+  }
+  if (
+    out.ratedWins != null &&
+    out.ratedLosses != null &&
+    out.ratedBattles != null &&
+    out.ratedWins + out.ratedLosses > out.ratedBattles
+  ) {
+    out.ratedWins = null;
+    out.ratedLosses = null;
+  }
+  return out;
+}
 function careerCounters(c) {
   if (!c || typeof c !== 'object') return null;
   const out = {};
@@ -65,7 +119,7 @@ function careerCounters(c) {
     out[k] = v;
     if (v != null) any = true;
   }
-  return any ? out : null;
+  return any ? sanitizeCounters(out) : null;
 }
 
 // Слияние двух полов: максимум по каждому счётчику. Ключи, которых нет
@@ -83,17 +137,24 @@ function mergeCareerFloor(a, b) {
     if (av == null && bv == null) continue;
     out[k] = av == null ? bv : bv == null ? av : Math.max(av, bv);
   }
-  return out;
+  return sanitizeCounters(out);
 }
 
 // Применяет пол к карьере. opts: { prev, floor, serverCareer, accountId }.
 // Возвращает { career, floor }: карьера с поднятыми счётчиками и
 // обновлённый пол (с accountId). Пол чужого аккаунта не применяется.
 function applyCareerFloor(career, opts) {
-  const o = opts || {};
-  if (!career || typeof career !== 'object') return { career: career, floor: o.floor || null };
+  const o = opts && typeof opts === 'object' ? opts : {};
+  if (!career || typeof career !== 'object' || Array.isArray(career)) {
+    return {
+      career: null,
+      floor: o.floor && typeof o.floor === 'object' ? cleanEcho(o.floor, 0) : null,
+    };
+  }
   const accountId =
-    career.accountId != null ? career.accountId : o.accountId != null ? o.accountId : null;
+    validAccountId(career.accountId) != null
+      ? validAccountId(career.accountId)
+      : validAccountId(o.accountId);
   // ПКФ229 identity-fencing: источник пола — только при точном
   // совпадении accountId; неизвестный владелец != совпадение.
   const storedRaw = o.floor && typeof o.floor === 'object' ? o.floor : null;
@@ -102,7 +163,9 @@ function applyCareerFloor(career, opts) {
   const serverOwn = sameAccount(o.serverCareer, accountId) ? o.serverCareer : null;
   let floor = mergeCareerFloor(stored, careerCounters(prevOwn));
   floor = mergeCareerFloor(floor, careerCounters(serverOwn));
-  const c = Object.assign({}, career);
+  const c = cleanEcho(career, 0);
+  if (accountId != null) c.accountId = accountId;
+  else if ('accountId' in c) c.accountId = null;
   const floorNum = (k) => (floor && floor[k] != null ? floor[k] : null);
   const liveNum = (k) => nonNeg(c[k]);
 
@@ -111,14 +174,12 @@ function applyCareerFloor(career, opts) {
   const liveRated = liveNum('ratedBattles') || 0;
   const floorRated = floorNum('ratedBattles') || 0;
   if (floorRated > liveRated) {
+    // Группа целиком с пола: нет побед/урона пола — null, а не цифры
+    // живого нового сезона поверх старых боёв (смешанный сезон).
     c.ratedBattles = floorRated;
-    c.ratedWins = floorNum('ratedWins') != null ? floorNum('ratedWins') : liveNum('ratedWins');
-    c.ratedLosses =
-      floorNum('ratedLosses') != null ? floorNum('ratedLosses') : liveNum('ratedLosses');
-    c.ratedDamageDealt =
-      floorNum('ratedDamageDealt') != null
-        ? floorNum('ratedDamageDealt')
-        : liveNum('ratedDamageDealt');
+    c.ratedWins = floorNum('ratedWins');
+    c.ratedLosses = floorNum('ratedLosses');
+    c.ratedDamageDealt = floorNum('ratedDamageDealt');
     c.ratedWinrate =
       c.ratedBattles && c.ratedWins != null && c.ratedWins <= c.ratedBattles
         ? +((100 * c.ratedWins) / c.ratedBattles).toFixed(2)
@@ -155,6 +216,7 @@ function applyCareerFloor(career, opts) {
   for (const k of FLOOR_KEYS) {
     if (k in c) c[k] = liveNum(k);
   }
+  sanitizeCounters(c);
   const b = liveNum('regularBattles');
   const wins = liveNum('wins');
   const dmg = liveNum('damageDealt');
@@ -166,13 +228,25 @@ function applyCareerFloor(career, opts) {
   c.avgXp = b && xp != null ? Math.round(xp / b) : null;
   c.damageRatio = dmgIn && dmg != null ? +(dmg / dmgIn).toFixed(2) : null;
   c.fragsPerBattle = b && frags != null ? +(frags / b).toFixed(2) : null;
-  // deaths: максимум живого и пола (пол: regular - survived).
-  let deaths = liveNum('deaths') || 0;
-  if (floorNum('regularBattles') != null && floorNum('survived') != null) {
-    deaths = Math.max(deaths, floorNum('regularBattles') - floorNum('survived'));
+  // deaths: живое значение, иначе regular-survived, иначе пол;
+  // нет данных — null, не выдуманный 0.
+  const survivedLive = liveNum('survived');
+  let deaths = liveNum('deaths');
+  if (deaths == null && b != null && survivedLive != null && survivedLive <= b) {
+    deaths = b - survivedLive;
   }
+  if (
+    floorNum('regularBattles') != null &&
+    floorNum('survived') != null &&
+    floorNum('survived') <= floorNum('regularBattles')
+  ) {
+    const floorDeaths = floorNum('regularBattles') - floorNum('survived');
+    deaths = deaths == null ? floorDeaths : Math.max(deaths, floorDeaths);
+  }
+  if (deaths != null && b != null && deaths > b) deaths = null;
   c.deaths = deaths;
-  c.destructionRatio = deaths > 0 && frags != null ? +(frags / deaths).toFixed(2) : null;
+  c.destructionRatio =
+    deaths != null && deaths > 0 && frags != null ? +(frags / deaths).toFixed(2) : null;
   // Выживаемость — только если обычные счётчики поднимались с пола
   // (иначе живое значение свежее серверного).
   if (regFloored && floorNum('survived') != null && b) {
@@ -188,15 +262,21 @@ function applyCareerFloor(career, opts) {
   const tourVals = tourCandidates.filter((v) => v != null);
   c.tournamentBattles = tourVals.length ? Math.max.apply(null, tourVals) : null;
 
-  // Итог: обычные + рейтинг + турниры.
+  // Итог: обычные + рейтинг + турниры (турниры null = без турниров).
+  // Обычные неизвестны, а другие известны — итог неизвестен, не
+  // частичная сумма под видом тотала.
+  const regTotal = liveNum('regularBattles');
+  const ratedTotal = liveNum('ratedBattles');
+  const tourTotal = liveNum('tournamentBattles');
   c.totalBattles =
-    (liveNum('regularBattles') || 0) +
-    (liveNum('ratedBattles') || 0) +
-    (liveNum('tournamentBattles') || 0);
+    regTotal == null && (ratedTotal != null || tourTotal != null)
+      ? null
+      : (regTotal || 0) + (ratedTotal || 0) + (tourTotal || 0);
 
   const newFloor = mergeCareerFloor(floor, careerCounters(c));
-  // Чужой/неизвестный пол не переписываем и владельца не теряем.
-  if (storedRaw && !stored) return { career: c, floor: storedRaw };
+  // Чужой/неизвестный пол не переписываем и владельца не теряем
+  // (но мусорные NaN/Infinity из битого store наружу не эхоим).
+  if (storedRaw && !stored) return { career: c, floor: cleanEcho(storedRaw, 0) };
   return {
     career: c,
     floor: newFloor && accountId != null ? Object.assign({ accountId: accountId }, newFloor) : null,

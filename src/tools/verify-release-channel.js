@@ -28,6 +28,7 @@ const fs = require('fs');
 const os = require('os');
 const path = require('path');
 const crypto = require('crypto');
+const zlib = require('zlib');
 
 function arg(name) {
   const i = process.argv.indexOf(name);
@@ -46,6 +47,10 @@ if (!latestYmlPath || !latestSigPath || !latestLinuxYmlPath || !latestLinuxSigPa
   );
   process.exit(2);
 }
+if (!/^[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+$/.test(repo)) {
+  console.error(`ERROR: repo '${repo}' — не owner/name`);
+  process.exit(1);
+}
 if (!/^\d+\.\d+\.\d+$/.test(version)) {
   console.error(`ERROR: version '${version}' — не semver X.Y.Z`);
   process.exit(1);
@@ -63,6 +68,16 @@ const fail = (msg) => {
 const yml = fs.readFileSync(latestYmlPath, 'utf8');
 
 // --- 1) Разбор latest.yml (минимальный парсер именно этого формата) ---
+// ПКАНАЛ230: дубли ключей YAML запрещены — regex берёт первое вхождение,
+// парсер клиента последнее; расхождение = подмена канала при зелёной проверке.
+for (const key of ['version', 'files', 'path', 'sha512', 'releaseDate', 'stagingPercentage']) {
+  const n = [...yml.matchAll(new RegExp('^' + key + ':', 'gm'))].length;
+  if (n > 1) fail(`latest.yml: duplicate ключ ${key} (${n} раз)`);
+}
+for (const key of ['url', 'size', 'blockMapSize']) {
+  const n = [...yml.matchAll(new RegExp('^\\s+-?\\s*' + key + ':', 'gm'))].length;
+  if (n > 1) fail(`latest.yml: duplicate ключ files[].${key} (${n} раз)`);
+}
 const verMatch = yml.match(/^version:\s*(\S+)\s*$/m);
 const urlMatch = yml.match(/^[\s-]*url:\s*(\S+)\s*$/m);
 const shaMatches = [...yml.matchAll(/^(\s*)sha512:\s*(\S+)\s*$/gm)];
@@ -79,9 +94,10 @@ else if (urlMatch[1] !== expectedUrl) {
   fail(`latest.yml: files[].url='${urlMatch[1]}', ожидался ПОЛНЫЙ URL '${expectedUrl}'`);
 } else ok(`files[].url — полный URL ассета релиза`);
 
-if (pathMatch && pathMatch[1] !== installerName) {
+if (!pathMatch) fail('latest.yml: нет обязательного path:');
+else if (pathMatch[1] !== installerName) {
   fail(`latest.yml: path=${pathMatch[1]}, ожидалось ${installerName}`);
-} else if (pathMatch) ok(`path=${installerName}`);
+} else ok(`path=${installerName}`);
 
 const fileSha = shaMatches.length >= 1 ? shaMatches[0][2] : null;
 const topSha = shaMatches.length >= 2 ? shaMatches[1][2] : null;
@@ -157,7 +173,11 @@ if (failures.length > 0) {
 async function headOk(url) {
   // GitHub отдаёт /releases/download/... через 302 на объектное
   // хранилище, поэтому обязательно следовать редиректам.
-  const res = await fetch(url, { method: 'HEAD', redirect: 'follow' });
+  const res = await fetch(url, {
+    method: 'HEAD',
+    redirect: 'follow',
+    signal: AbortSignal.timeout(30000),
+  });
   return res.status;
 }
 
@@ -180,9 +200,10 @@ async function main() {
 
   // --- 3) Скачивание по files[].url и сверка sha512/размера ---
   // Стриминг: sha512 считается на лету, 92 МБ не держатся в памяти.
-  const tmp = path.join(os.tmpdir(), `blitz-verify-${version}.exe`);
+  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'blitz-verify-'));
+  const tmp = path.join(tmpDir, `blitz-verify-${version}.exe`);
   console.log(`Скачиваю ${expectedUrl} ...`);
-  const res = await fetch(expectedUrl, { redirect: 'follow' });
+  const res = await fetch(expectedUrl, { redirect: 'follow', signal: AbortSignal.timeout(600000) });
   if (!res.ok) {
     fail(`GET ${expectedUrl} вернул HTTP ${res.status}`);
     process.exit(1);
@@ -197,6 +218,11 @@ async function main() {
   // res.body — web ReadableStream: читается через async-iteration.
   for await (const chunk of res.body) {
     bytes += chunk.length;
+    if (bytes > expectedSize) {
+      out.destroy();
+      fail(`скачанный установщик больше размера из latest.yml (${bytes} > ${expectedSize})`);
+      process.exit(1);
+    }
     hash.update(chunk);
     if (!out.write(chunk)) await new Promise((r) => out.once('drain', r));
   }
@@ -216,6 +242,42 @@ async function main() {
   }
   ok(`размер скачанного установщика ${bytes} байт совпадает`);
   fs.unlinkSync(tmp);
+  // ПКАНАЛ230: .blockmap ассет реально скачивается и проверяется
+  // (размер == blockMapSize, gzip распаковывается в JSON), а не только
+  // blockMapSize > 0 в канале.
+  const blockmapUrl = expectedUrl + '.blockmap';
+  const bmRes = await fetch(blockmapUrl, {
+    redirect: 'follow',
+    signal: AbortSignal.timeout(120000),
+  });
+  if (!bmRes.ok) {
+    fail(`GET ${blockmapUrl} вернул HTTP ${bmRes.status}`);
+    process.exit(1);
+  }
+  const bmChunks = [];
+  let bmBytes = 0;
+  for await (const chunk of bmRes.body) {
+    bmBytes += chunk.length;
+    if (bmBytes > Number(blockMapSizeMatch[1])) {
+      fail(`.blockmap больше blockMapSize из latest.yml (${bmBytes} > ${blockMapSizeMatch[1]})`);
+      process.exit(1);
+    }
+    bmChunks.push(chunk);
+  }
+  if (bmBytes !== Number(blockMapSizeMatch[1])) {
+    fail(`размер .blockmap ${bmBytes} != blockMapSize ${blockMapSizeMatch[1]}`);
+    process.exit(1);
+  }
+  const bmBuf = Buffer.concat(bmChunks);
+  const bmSha = crypto.createHash('sha512').update(bmBuf).digest('base64');
+  try {
+    JSON.parse(zlib.gunzipSync(bmBuf).toString('utf8'));
+  } catch (e) {
+    fail(`.blockmap не распаковывается в JSON: ${e.message}`);
+    process.exit(1);
+  }
+  ok(`.blockmap скачан и проверен: ${bmBytes} байт, sha512=${bmSha.slice(0, 16)}…`);
+  fs.rmdirSync(tmpDir);
   console.log(`\nИТОГО: релиз ${version} проверен — канал можно обновлять.`);
 }
 

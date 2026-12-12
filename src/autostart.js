@@ -134,7 +134,13 @@ function componentEquals(a, b) {
     if (!is83Component(short)) continue;
     if (KNOWN_83[short] === long) return true;
     if (short.endsWith('~1') || /~1\./.test(short)) {
-      if (short83Candidate(long) === short) return true;
+      // ПАВТО230: 8.3-алиас неоднозначен при длинном имени с тем же
+      // 6-символьным префиксом (BLITZS~1 = и «Blitz Stats», и
+      // «Blitz Stats Old»): без WinAPI матчим только короткие имена
+      // и известные системные папки (KNOWN_83 выше), иначе fail-closed.
+      const dot = long.lastIndexOf('.');
+      const longBase = (dot > 0 ? long.slice(0, dot) : long).replace(/[\s.+,[\];=]/g, '');
+      if (longBase.length <= 10 && short83Candidate(long) === short) return true;
     }
   }
   return false;
@@ -178,6 +184,7 @@ function cleanExePath(value) {
   if (candidate.startsWith('\\\\')) return null;
   if (!/^[A-Za-z]:[\\/]/.test(candidate)) return null;
   if (candidate.slice(2).includes(':')) return null; // ADS/второй диск
+  if (/%[^%\\]+%/.test(candidate)) return null; // ПАВТО230: %VAR% в Run не пишем
   const normalized = normalizeWinPath(candidate, false);
   if (!normalized || !/^[A-Za-z]:\\/.test(normalized)) return null;
   if (!/\.exe$/i.test(normalized)) return null;
@@ -246,7 +253,12 @@ function resolveExePath(opts) {
       : { path: null, source: 'exec-invalid', hint: null };
   }
   if (hint) {
-    const trusted = tempUnpack || (execClean && samePath(hint.path, execClean)) || !execClean;
+    // ПАВТО230: при битом execPath подсказка доверяется только с нашим
+    // basename (Downloads\evil.exe автозапуском не станет). Временная
+    // распаковка portable — исключение: переименованный portable легитимен.
+    const basenameOk = EXPECTED_EXE_BASENAMES.includes(baseName(hint.path));
+    const trusted =
+      tempUnpack || (execClean && samePath(hint.path, execClean)) || (!execClean && basenameOk);
     if (!trusted) {
       // Унаследованная чужая подсказка: установленное приложение
       // пишет в Run именно свой exe, а не чужой.
@@ -278,9 +290,12 @@ function ourLaunchItems(launchItems, exePath, recordedPath) {
   const items = Array.isArray(launchItems) ? launchItems : [];
   return items.filter((it) => {
     if (!it || typeof it !== 'object') return false;
-    if (RUN_VALUE_NAMES.includes(it.name)) return true;
     if (exePath && samePath(it.path, exePath)) return true;
-    return !!(recordedPath && samePath(it.path, recordedPath));
+    if (recordedPath && samePath(it.path, recordedPath)) return true;
+    // ПАВТО230: одно лишь наше имя значения — не доказательство: чужая
+    // запись «Blitz Stats» -> malware.exe не наша (её не удаляем/не
+    // сохраняем её args). Имя + наш basename (переезд) — наша.
+    return RUN_VALUE_NAMES.includes(it.name) && EXPECTED_EXE_BASENAMES.includes(baseName(it.path));
   });
 }
 
@@ -293,7 +308,8 @@ function argsForWrite(os, exePath, recordedPath) {
   const args = withArgs.args.filter(
     (a) => typeof a === 'string' && a.length <= 512 && ![...a].some((ch) => ch.charCodeAt(0) < 32),
   );
-  return args.slice(0, 16);
+  // ПАВТО230: пустой args[] не теряет --hidden.
+  return args.length ? args.slice(0, 16) : AUTOSTART_ARGS.slice();
 }
 
 // Как значение Run обязано выглядеть: абсолютный путь в кавычках

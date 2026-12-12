@@ -274,11 +274,15 @@ function parseStagingPercentage(ymlText) {
   // 2.2.9 (ПСТАБ): стоп rollout обязан переживать YAML-комментарий и
   // кавычки ('stagingPercentage: 0 # stop', '"0"'): раньше строка не
   // матчилась, процент считался незаданным и обновление уходило всем.
-  const m = String(ymlText || '').match(
-    /^stagingPercentage:\s*['"]?(-?\d+(?:\.\d+)?)['"]?\s*(?:#.*)?$/m,
-  );
-  if (!m) return null;
-  const pct = Number(m[1]);
+  // ПСЕТЬ230: дублирующийся ключ — последний побеждает (семантика YAML),
+  // а не первый (0 перед 100 не останавливает rollout молча).
+  const all = [
+    ...String(ymlText || '').matchAll(
+      /^stagingPercentage:\s*['"]?(-?\d+(?:\.\d+)?)['"]?\s*(?:#.*)?$/gm,
+    ),
+  ];
+  if (!all.length) return null;
+  const pct = Number(all[all.length - 1][1]);
   return Number.isFinite(pct) && pct >= 0 && pct <= 100 ? pct : null;
 }
 
@@ -423,7 +427,8 @@ function sanitizeLogText(text, maxLen) {
 }
 
 function formatLogLine(level, scope, text, date) {
-  const d = date instanceof Date ? date : new Date();
+  // ПСЕТЬ230: Invalid Date не бросает RangeError в логгере.
+  const d = date instanceof Date && Number.isFinite(date.getTime()) ? date : new Date();
   const sc = sanitizeLogText(scope || 'app', 32).replace(/\s+/g, '-');
   return (
     d.toISOString() + ' [' + normalizeLogLevel(level) + '] [' + sc + '] ' + sanitizeLogText(text)
@@ -454,6 +459,27 @@ function stableStringify(value) {
     if (v === null || typeof v !== 'object') return JSON.stringify(v);
     if (v instanceof Date) return 'Date(' + v.getTime() + ')';
     if (ancestors.has(v)) return 'Circular';
+    // ПСЕТЬ230: Map/Set не равны {} — кодируем содержимое с типом.
+    if (v instanceof Map) {
+      ancestors.add(v);
+      try {
+        const parts = [...v.entries()]
+          .map(([k, val]) => encode(k, ancestors) + '=>' + encode(val, ancestors))
+          .sort();
+        return 'Map{' + parts.join(',') + '}';
+      } finally {
+        ancestors.delete(v);
+      }
+    }
+    if (v instanceof Set) {
+      ancestors.add(v);
+      try {
+        const parts = [...v.values()].map((val) => encode(val, ancestors)).sort();
+        return 'Set{' + parts.join(',') + '}';
+      } finally {
+        ancestors.delete(v);
+      }
+    }
     ancestors.add(v);
     try {
       if (Array.isArray(v)) {
@@ -522,6 +548,10 @@ function crashUploadDecision(opts) {
     return { upload: false, reason: 'empty' };
   }
   if (o.size > CRASH_DUMP_MAX_BYTES) return { upload: false, reason: 'too-large' };
+  // ПСЕТЬ230: краш-дампы — только по https.
+  if (!o.endpoint.startsWith('https://')) {
+    return { upload: false, reason: 'endpoint-not-https' };
+  }
   return { upload: true, reason: null };
 }
 
@@ -539,7 +569,15 @@ function crashReportMeta(opts) {
     version: crashMetaToken(o.version),
     platform: crashMetaToken(o.platform),
     arch: crashMetaToken(o.arch),
-    reason: sanitizeLogText(o.reason || '', 64),
+    // ПСЕКР230: reason без путей (C:\Users\<имя>) и секретов.
+    reason: sanitizeLogText(
+      String(o.reason || '')
+        .replace(/[A-Za-z]:\\[^\s]*/g, '<path>')
+        .replace(/\/(?:home|Users)\/[^\s]*/g, '<path>')
+        .replace(/\b(token|key|password|secret|auth|api[_-]?key)=\S+/gi, '$1=<redacted>')
+        .replace(/\b[A-Za-z0-9_-]{32,}\b/g, '<redacted>'),
+      64,
+    ),
     size:
       typeof o.size === 'number' && Number.isFinite(o.size) && o.size > 0 ? Math.floor(o.size) : 0,
   };

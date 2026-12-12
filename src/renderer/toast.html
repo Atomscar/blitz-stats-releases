@@ -21,7 +21,7 @@
     box-shadow: 0 10px 32px rgba(0,0,0,.55);
     animation: toastIn .25s ease both; cursor: pointer;
     user-select: none; -webkit-user-select: none;
-    display: flex; gap: 10px; height: 284px;
+    display: flex; gap: 10px; max-height:284px; height: 100%;
   }
   #toast.win { border-left-color: #2ea043; animation: toastIn .25s ease both, pulseWin 1.4s ease-out .25s; }
   #toast.loss { border-left-color: #e5484d; animation: toastIn .25s ease both, pulseLoss 1.4s ease-out .25s; }
@@ -29,7 +29,7 @@
   @keyframes toastIn { from { opacity: 0; transform: translateY(12px) scale(.98); } to { opacity: 1; transform: none; } }
   @keyframes pulseWin { 0% { box-shadow: 0 0 0 0 rgba(63,206,98,.55), 0 10px 32px rgba(0,0,0,.55); } 100% { box-shadow: 0 0 0 14px rgba(63,206,98,0), 0 10px 32px rgba(0,0,0,.55); } }
   @keyframes pulseLoss { 0% { box-shadow: 0 0 0 0 rgba(255,107,107,.5), 0 10px 32px rgba(0,0,0,.55); } 100% { box-shadow: 0 0 0 14px rgba(255,107,107,0), 0 10px 32px rgba(0,0,0,.55); } }
-  .main { flex: 1; min-width: 0; display: flex; flex-direction: column; }
+  .main { flex: 1; min-width: 0; min-height: 0; display: flex; flex-direction: column; overflow-y: auto; }
   .row1 { display: flex; align-items: center; gap: 8px; }
   .mark { font-size: 19px; line-height: 1; }
   .win .mark { color: #3fce62; }
@@ -55,7 +55,7 @@
   .goal { margin-top: 6px; font-size: 12px; color: #c7d2de; }
   .goalbar { height: 7px; border-radius: 4px; background: #263344; overflow: hidden; margin-top: 4px; }
   .goalbar i { display: block; height: 100%; border-radius: 4px; background: linear-gradient(90deg, #2f9e44, #2ee66b); transition: width .6s ease; }
-  .advice { margin-top: auto; padding-top: 8px; font-size: 12.5px; color: #c7d2de; line-height: 1.4; display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; } /* ПИИ: совет не обрезается */
+  .advice { margin-top: auto; padding-top: 8px; font-size: 12.5px; color: #c7d2de; line-height: 1.4; } /* ПРЕНД-C3: совет не обрезается clamp-ом — длинный контент прокручивается в .main (max-height + overflow-y) */
   .advice .lbl { color: #8fa1b5; }
   .medals { display: flex; gap: 8px; margin-top: 6px; align-items: center; overflow: hidden; }
   .medals .medal { display: inline-flex; align-items: center; gap: 4px; font-size: 12px; color: #ffd166; white-space: nowrap; }
@@ -65,7 +65,7 @@
   .win .stage { box-shadow: inset 0 0 0 1px rgba(63,206,98,.5), 0 0 18px rgba(63,206,98,.35); }
   .loss .stage { box-shadow: inset 0 0 0 1px rgba(229,72,77,.65), 0 0 14px rgba(229,72,77,.25); }
   .stage canvas, .stage img.tankicon { width: 132px; height: 100px; object-fit: contain; display: block; }
-  .stage .schematic { position: absolute; left: 6px; bottom: 4px; font-size: 9.5px; color: #7d8ea3; }
+  .stage .schematic { position: absolute; left: 6px; bottom: 4px; font-size: 11px; color: #7d8ea3; }
   .smoke { position: absolute; bottom: 18px; width: 26px; height: 26px; border-radius: 50%; background: radial-gradient(circle, rgba(180,190,200,.5), rgba(180,190,200,0) 70%); animation: smokeUp 2.6s ease-out infinite; pointer-events: none; }
   @keyframes smokeUp { 0% { transform: translateY(0) scale(.6); opacity: 0; } 25% { opacity: .8; } 100% { transform: translateY(-58px) scale(1.5); opacity: 0; } }
   .side .tankname { margin-top: 5px; font-size: 12.5px; font-weight: 700; color: #e8edf3; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 132px; }
@@ -124,22 +124,26 @@
     if (typeof window.confetti !== 'function') return;
     if (!window.blitz || !window.blitz.getState) return;
     window.blitz.getState().then(function(s){
+      // ПРЕНД-C3: пока ждали getState, мог прийти следующий бой —
+      // конфетти победы не сыплется над поражением.
+      if (cur !== d) return;
+      if (cur && d && cur.battleId != null && d.battleId != null && cur.battleId !== d.battleId) return;
       if (!s || !s.settings || s.settings.confetti !== true) return;
       if (!toast.isConnected) return;
       try {
         var colors = ['#ffb347', '#ff7a1a', '#ffd700', '#f5f8fc', '#e85d04'];
-        window.confetti({ particleCount: 70, spread: 75, origin: { y: 0.6 }, colors: colors, disableForReducedMotion: true, zIndex: 99999 });
+        window.confetti({ particleCount: 70, spread: 75, origin: { y: 0.6 }, colors: colors, disableForReducedMotion: true, zIndex: 1099 });
         // 2.2.8: Мастер за этот бой — фанфары поверх обычной победы.
         if (d.mastery === 4 && d.masteryGained) {
-          setTimeout(function(){ try { window.confetti({ particleCount: 90, spread: 110, origin: { y: 0.55 }, colors: ['#ffd700', '#ffb347', '#fff3c4'], disableForReducedMotion: true, zIndex: 99999 }); } catch (e) {} }, 250);
+          setTimeout(function(){ if (cur !== d) return; try { window.confetti({ particleCount: 90, spread: 110, origin: { y: 0.55 }, colors: ['#ffd700', '#ffb347', '#fff3c4'], disableForReducedMotion: true, zIndex: 1099 }); } catch (e) {} }, 250);
         } else {
-          setTimeout(function(){ try { window.confetti({ particleCount: 40, spread: 100, origin: { y: 0.7 }, colors: colors, disableForReducedMotion: true, zIndex: 99999 }); } catch (e) {} }, 200);
+          setTimeout(function(){ if (cur !== d) return; try { window.confetti({ particleCount: 40, spread: 100, origin: { y: 0.7 }, colors: colors, disableForReducedMotion: true, zIndex: 1099 }); } catch (e) {} }, 200);
         }
       } catch (e) {}
     }).catch(function(){});
   }
-  function fmt(n){ if(n==null) return '—'; return Number(n).toLocaleString('ru-RU'); }
-  function pct(v){ if(v==null) return '—'; return v.toFixed(2).replace('.', ',') + '%'; }
+  function fmt(n){ var v = Number(n); if (n == null || !isFinite(v)) return '—'; return v.toLocaleString('ru-RU'); }
+  function pct(v){ var n = Number(v); if (v == null || !isFinite(n)) return '—'; return n.toFixed(2).replace('.', ',') + '%'; }
   function deltaPill(v, kind, title){
     if (v == null || !isFinite(v)) return '';
     var r = kind === 'pct' || kind === 'dec2' ? Math.round(v * 100) / 100 : Math.round(v);
@@ -153,8 +157,14 @@
   function plural(n, one, few, many){ n = Math.abs(Math.round(Number(n) || 0)); var a = n % 100, b = a % 10; if (a > 10 && a < 20) return many; if (b > 1 && b < 5) return few; if (b === 1) return one; return many; }
   function esc(s){ return String(s==null?'':s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;').replace(/'/g,'&#39;'); }
   function stopRot(){ if (rotTimer) { clearInterval(rotTimer); rotTimer = null; } }
+  var closing = false;
   function close(){
+    if (closing) return; // идемпотентно: повторный клик/таймер не двоит закрытие
+    closing = true;
     if (timer) { clearTimeout(timer); timer = null; }
+    remaining = 0;
+    deadline = 0;
+    hovering = false;
     stopRot();
     toast.classList.add('closing');
     setTimeout(function(){ try { window.blitz.closeBattleToast(); } catch(e){} }, reduced ? 0 : 350);
@@ -168,6 +178,9 @@
     timer = setTimeout(close, ms);
   }
   function drawModel(d){
+    // ПРЕНД-C2: прежнее вращение останавливается ДО фолбэка на иконку,
+    // иначе rotTimer живёт в скрытом окне.
+    stopRot();
     var cv = document.getElementById('tankCanvas');
     if (!cv) return;
     var model = null;
@@ -209,6 +222,8 @@
     var tank = d.tank ? '<span class="tank"> · ' + esc(d.tank) + '</span>' : '';
     var dmg = d.battles === 1 ? d.damage : d.totalDamage;
     var dmgLbl = d.battles === 1 ? 'Урон' : 'Всего урона';
+    var fragsLbl = d.battles === 1 ? 'Фраги' : 'Всего фрагов';
+    var xpLbl = d.battles === 1 ? 'Опыт' : 'Всего опыта';
     var vs = d.vsAvg || {};
     var wr = '';
     if (d.sesWinrateBefore != null && d.sesWinrateAfter != null) {
@@ -269,10 +284,10 @@
       '<div class="main">'
       + (d.test ? '<div class="row3" style="color:#ffd166;font-weight:700;margin:0 0 6px">ТЕСТ — не настоящий бой, цифры примерные</div>' : '')
       + (d.preliminary ? '<div class="row3" style="color:#ffd166;font-weight:700;margin:0 0 6px">Предварительно — по экрану результатов; официальные цифры подставит API' + (d.credits != null ? ' · Кредиты: ' + fmt(d.credits) : '') + '</div>' : '')
-      + '<div class="row1"><span class="mark">' + mark + '</span><span class="title">' + title + tank + '</span><button id="btnX" title="Закрыть">✕</button></div>'
+      + '<div class="row1"><span class="mark">' + mark + '</span><span class="title">' + title + tank + '</span><button id="btnX" title="Закрыть" aria-label="Закрыть">✕</button></div>'
       + '<div class="row2"><span><span class="lbl">' + dmgLbl + ': </span><b id="dmgVal">' + fmt(dmg) + '</b>' + deltaPill(vs.damage, 'int', d.expDamage != null ? 'Против среднего игрока на танке (' + fmt(d.expDamage) + ')' : 'Против среднего игрока на танке') + '</span>'
-      + '<span><span class="lbl">Фраги: </span><b>' + fmt(d.frags) + '</b>' + deltaPill(vs.frags, 'dec2', d.expFrags != null ? 'Против среднего игрока на танке (' + String(d.expFrags).replace('.', ',') + ')' : 'Против среднего игрока на танке') + '</span>'
-      + '<span><span class="lbl">Опыт: </span><b>' + fmt(d.xp) + '</b>' + deltaPill(vs.xp, 'int', 'Против среднего игрока на танке') + '</span></div>'
+      + '<span><span class="lbl">' + fragsLbl + ': </span><b>' + fmt(d.frags) + '</b>' + deltaPill(vs.frags, 'dec2', d.expFrags != null ? 'Против среднего игрока на танке (' + String(d.expFrags).replace('.', ',') + ')' : 'Против среднего игрока на танке') + '</span>'
+      + '<span><span class="lbl">' + xpLbl + ': </span><b>' + fmt(d.xp) + '</b>' + deltaPill(vs.xp, 'int', 'Против среднего игрока на танке') + '</span></div>'
       + (wr ? '<div class="row3">' + wr + rec + '</div>' : (rec ? '<div class="row3">' + rec + '</div>' : ''))
       + (dmgDelta ? '<div class="row3">' + dmgDelta + (streakHtml ? ' · ' + streakHtml : '') + '</div>' : (streakHtml ? '<div class="row3">' + streakHtml + '</div>' : ''))
       + goalHtml + medalsHtml
@@ -292,6 +307,7 @@
   }
   function show(d){
     cur = d;
+    closing = false;
     toast.classList.remove('closing');
     render(d, false);
     if (window.confetti && window.confetti.reset) { try { window.confetti.reset(); } catch (e) {} } // ПИДЕАЛ: конфетти прошлого боя не висит над поражением
@@ -309,7 +325,9 @@
     if (cur.mastery === 4 && cur.masteryGained && wasMastery !== 4) maybeConfetti(cur);
   }
   toast.addEventListener('click', function(){
-    try { if (window.blitz.openSessionTab) { window.blitz.openSessionTab(); return; } } catch (e) {}
+    // ПРЕНД-C2: клик в сессию тоже закрывает попап — иначе main только
+    // прячет окно, а rotTimer/автозакрытие живут в скрытом окне.
+    try { if (window.blitz.openSessionTab) { window.blitz.openSessionTab(); close(); return; } } catch (e) {}
     close();
   });
   toast.addEventListener('mouseenter', function(){

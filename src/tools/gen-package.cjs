@@ -55,13 +55,21 @@ function insertIntoBuildFiles(pkgText, entry) {
   const pkg = JSON.parse(pkgText);
   const files = (pkg.build && pkg.build.files) || [];
   if (files.includes(entry)) return null;
+  // ПКАНАЛ230: якорь ищется только внутри build.files, а не по всему
+  // package.json (первый чужой массив с "main.js" больше не страдает).
+  const buildAt = pkgText.search(/"build"\s*:/);
+  const filesAt = buildAt === -1 ? -1 : pkgText.indexOf('"files"', buildAt);
+  if (filesAt === -1) {
+    throw new Error('в package.json не найден build.files — вставь вручную');
+  }
+  const tail = pkgText.slice(filesAt);
   const anchor = /^(\s*)"main\.js",\s*$/m;
-  const match = pkgText.match(anchor);
+  const match = tail.match(anchor);
   if (!match) {
     throw new Error('в package.json не найдена строка "main.js", в build.files — вставь вручную');
   }
   const inserted = match[0] + '\n' + match[1] + JSON.stringify(entry) + ',';
-  const next = pkgText.replace(anchor, inserted);
+  const next = pkgText.slice(0, filesAt) + tail.replace(anchor, inserted);
   JSON.parse(next); // валидация: битый JSON не пишем
   return next;
 }
