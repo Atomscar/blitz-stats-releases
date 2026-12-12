@@ -1,4 +1,8 @@
-; Blitz Stats — NSIS setup installer (built by GitHub Actions on windows-latest,
+﻿; Blitz Stats — NSIS setup installer (built by GitHub Actions on windows-latest,
+; ВАЖНО (2.2.7, баг 9): файл ДОЛЖЕН сохраняться в UTF-8 С BOM — без BOM
+; makensis читает скрипт как ANSI, и русский текст («Запустить Blitz Stats»
+; на финишной странице, «Удалить ...» в меню «Пуск») компилируется в кракозябры.
+; НЕ УБИРАТЬ BOM при правках, иначе вернётся mojibake.
 ; version via makensis /DVERSION=x.y.z; locally use the dev default with care)
 ; Installs to Program Files, creates Desktop + Start Menu shortcuts, registers uninstall.
 ; 2.1.7: reinstall auto-detects the previous install folder — if Blitz Stats
@@ -58,6 +62,8 @@ SetCompressor lzma
 !define MUI_HEADERIMAGE_BITMAP_NOSTRETCH
 
 Var PrevFound
+Var UninstHive
+Var UninstHiveIdx
 
 ; Try one registry value as a previous install folder. $0 = candidate path.
 ; Accepts it only if it is non-empty and the folder exists (Blitz Stats.exe
@@ -164,6 +170,63 @@ Section "Install"
 SectionEnd
 
 Section "Uninstall"
+  ; 2.2.7 пакет 6д: автозапуск не переживает удаление приложения.
+  ; Electron пишет значение electron.app.<app name> в HKCU Run;
+  ; Windows при отключении в Параметрах добавляет деактивацию в
+  ; Explorer\StartupApproved\Run. Чистим оба ключа и все варианты имени
+  ; (productName «Blitz Stats» и dev-имя «blitz-stats» из
+  ; package.json), иначе после удаления Windows каждый вход
+  ; пытается запустить удалённый exe (битая запись в автозагрузке).
+  DeleteRegValue HKCU "Software\Microsoft\Windows\CurrentVersion\Run" "electron.app.${APPNAME}"
+  DeleteRegValue HKCU "Software\Microsoft\Windows\CurrentVersion\Run" "electron.app.blitz-stats"
+  DeleteRegValue HKCU "Software\Microsoft\Windows\CurrentVersion\Run" "${APPNAME}"
+  DeleteRegValue HKCU "Software\Microsoft\Windows\CurrentVersion\Run" "blitz-stats"
+  DeleteRegValue HKCU "Software\Microsoft\Windows\CurrentVersion\Explorer\StartupApproved\Run" "electron.app.${APPNAME}"
+  DeleteRegValue HKCU "Software\Microsoft\Windows\CurrentVersion\Explorer\StartupApproved\Run" "electron.app.blitz-stats"
+  DeleteRegValue HKCU "Software\Microsoft\Windows\CurrentVersion\Explorer\StartupApproved\Run" "${APPNAME}"
+  DeleteRegValue HKCU "Software\Microsoft\Windows\CurrentVersion\Explorer\StartupApproved\Run" "blitz-stats"
+  ; HKLM — на случай машинной записи; оба вида реестра (32/64).
+  DeleteRegValue HKLM "Software\Microsoft\Windows\CurrentVersion\Run" "electron.app.${APPNAME}"
+  DeleteRegValue HKLM "Software\Microsoft\Windows\CurrentVersion\Run" "electron.app.blitz-stats"
+  DeleteRegValue HKLM "Software\Microsoft\Windows\CurrentVersion\Run" "${APPNAME}"
+  DeleteRegValue HKLM "Software\Microsoft\Windows\CurrentVersion\Run" "blitz-stats"
+  DeleteRegValue HKLM "Software\Microsoft\Windows\CurrentVersion\Explorer\StartupApproved\Run" "electron.app.${APPNAME}"
+  DeleteRegValue HKLM "Software\Microsoft\Windows\CurrentVersion\Explorer\StartupApproved\Run" "electron.app.blitz-stats"
+  DeleteRegValue HKLM "Software\Microsoft\Windows\CurrentVersion\Explorer\StartupApproved\Run" "${APPNAME}"
+  DeleteRegValue HKLM "Software\Microsoft\Windows\CurrentVersion\Explorer\StartupApproved\Run" "blitz-stats"
+  ${If} ${RunningX64}
+    SetRegView 64
+    DeleteRegValue HKLM "Software\Microsoft\Windows\CurrentVersion\Run" "electron.app.${APPNAME}"
+    DeleteRegValue HKLM "Software\Microsoft\Windows\CurrentVersion\Run" "electron.app.blitz-stats"
+    DeleteRegValue HKLM "Software\Microsoft\Windows\CurrentVersion\Run" "${APPNAME}"
+    DeleteRegValue HKLM "Software\Microsoft\Windows\CurrentVersion\Run" "blitz-stats"
+    DeleteRegValue HKLM "Software\Microsoft\Windows\CurrentVersion\Explorer\StartupApproved\Run" "electron.app.${APPNAME}"
+    DeleteRegValue HKLM "Software\Microsoft\Windows\CurrentVersion\Explorer\StartupApproved\Run" "electron.app.blitz-stats"
+    DeleteRegValue HKLM "Software\Microsoft\Windows\CurrentVersion\Explorer\StartupApproved\Run" "${APPNAME}"
+    DeleteRegValue HKLM "Software\Microsoft\Windows\CurrentVersion\Explorer\StartupApproved\Run" "blitz-stats"
+    SetRegView 32
+  ${EndIf}
+  ; Деинсталлятор с повышением: HKCU выше — куст админа, а
+  ; автозапуск мог включить другой пользователь. Проходим все
+  ; загруженные кусты HKU (незагруженные кусты не видны — их
+  ; запись инертна до входа того пользователя, полностью это
+  ; не закрыть из деинсталлятора).
+  StrCpy $UninstHiveIdx 0
+  ${Do}
+    EnumRegKey $UninstHive HKU "" $UninstHiveIdx
+    ${If} $UninstHive == ""
+      ${ExitDo}
+    ${EndIf}
+    DeleteRegValue HKU "$UninstHive\Software\Microsoft\Windows\CurrentVersion\Run" "electron.app.${APPNAME}"
+    DeleteRegValue HKU "$UninstHive\Software\Microsoft\Windows\CurrentVersion\Run" "electron.app.blitz-stats"
+    DeleteRegValue HKU "$UninstHive\Software\Microsoft\Windows\CurrentVersion\Run" "${APPNAME}"
+    DeleteRegValue HKU "$UninstHive\Software\Microsoft\Windows\CurrentVersion\Run" "blitz-stats"
+    DeleteRegValue HKU "$UninstHive\Software\Microsoft\Windows\CurrentVersion\Explorer\StartupApproved\Run" "electron.app.${APPNAME}"
+    DeleteRegValue HKU "$UninstHive\Software\Microsoft\Windows\CurrentVersion\Explorer\StartupApproved\Run" "electron.app.blitz-stats"
+    DeleteRegValue HKU "$UninstHive\Software\Microsoft\Windows\CurrentVersion\Explorer\StartupApproved\Run" "${APPNAME}"
+    DeleteRegValue HKU "$UninstHive\Software\Microsoft\Windows\CurrentVersion\Explorer\StartupApproved\Run" "blitz-stats"
+    IntOp $UninstHiveIdx $UninstHiveIdx + 1
+  ${Loop}
   Delete "$INSTDIR\Uninstall.exe"
   RMDir /r "$INSTDIR"
   Delete "$DESKTOP\${APPNAME}.lnk"

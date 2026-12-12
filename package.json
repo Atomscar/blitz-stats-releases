@@ -11,5 +11,5 @@
     "lint": "biome ci .",
     "lint:fix": "biome check --write ."
   },
-  "version": "2.2.6"
+  "version": "2.2.7"
 }

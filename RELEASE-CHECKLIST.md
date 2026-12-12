@@ -22,7 +22,11 @@
 - [ ] Версия поднята ТОЛЬКО через `./tools/bump-version.sh` (не правками руками: package.json + APP_VERSION + CHANGELOG + lock)
 - [ ] Нет мёртвых кнопок: клик по каждой кнопке на главном экране (~30 секунд)
 - [ ] CI зелёный: workflow Test на коммите тега — success. Без этого job gate в build-release.yml не даст сборке стартовать вообще
+- [ ] Секрет `BLITZ_CHANNEL_SIGNING_KEY` существует в GitHub Actions (значение не смотреть); verify-release проверяет `latest.yml.sig` и `latest-linux.yml.sig` публичным ключом из приложения
+- [ ] Ассеты релиза полны: Setup `.exe`, `.exe.blockmap`, `BlitzStats-Repair-<версия>.zip`
+- [ ] Релиз до зелёного Windows smoke остаётся pre-release и не Latest; после публикации канала promote-release ставит Latest
 - [ ] После релиза: `latest.yml` в main — новая версия, `files[].url` — полный URL ассета (проверяется job verify-release автоматически)
+- [ ] Сайт download отдаёт новую версию установщика, changelog сайта обновлён
 
 ## Если что-то красное
 
