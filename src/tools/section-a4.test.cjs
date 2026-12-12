@@ -234,3 +234,21 @@ test('п.69 уведомления: click зарегистрирован и фо
   assert.equal((main.match(/new Notification\(/g) || []).length, 0);
   assert.ok((main.match(/osNotify\(/g) || []).length >= 5); // определение + 4 вызова
 });
+
+test('свежий профиль: онбординг/тур не блокируют интерфейс модалкой', () => {
+  const A13 = require('../section-a13.js');
+  // Свежий store с дефолтами: онбординг предлагается.
+  assert.equal(A13.onboardingState({}, null).show, true);
+  const ui = fs.readFileSync(path.join(__dirname, '..', 'renderer', 'section-a4-ui.js'), 'utf8');
+  // Автопоказ при старте — только необязательная плашка снизу,
+  // настройки и вкладки кликабельны сразу; модалка — по клику.
+  const auto = ui.slice(ui.indexOf('// Тур — один раз'));
+  assert.ok(auto.includes('showInvite('), 'автопоказ должен быть плашкой');
+  assert.ok(!auto.includes('if (s?.account) showTour();'), 'тур не открывается сам модалкой');
+  assert.ok(ui.includes("bar.id = 'a4Invite'"));
+  assert.ok(ui.includes('bottom:18px'), 'плашка не перекрывает весь экран');
+  // Закрытие модалки любым способом завершает онбординг/тур навсегда.
+  assert.ok(ui.includes("modal('Добро пожаловать в Blitz Stats', markOnboardingDone)"));
+  assert.ok(ui.includes("modal('Знакомство с Blitz Stats', markTourDone)"));
+  assert.ok(ui.includes('if (cb && !silent) cb();'));
+});

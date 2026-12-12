@@ -33,8 +33,10 @@
     if (text) e.textContent = text;
     return e;
   }
-  function modal(title) {
-    closeModal();
+  var modalOnClose = null;
+  function modal(title, onClose) {
+    closeModal(true);
+    modalOnClose = typeof onClose === 'function' ? onClose : null;
     var back = el('div');
     back.id = 'a4Modal';
     back.setAttribute('role', 'dialog');
@@ -49,7 +51,7 @@
     var body = el('div');
     var close = el('button', 'btn small', 'Закрыть');
     close.setAttribute('aria-label', 'Закрыть');
-    close.onclick = closeModal;
+    close.onclick = () => closeModal();
     box.appendChild(h);
     box.appendChild(body);
     box.appendChild(close);
@@ -61,16 +63,62 @@
     close.focus();
     return body;
   }
-  function closeModal() {
+  function closeModal(silent) {
     var m = document.getElementById('a4Modal');
     if (m) m.remove();
+    var cb = modalOnClose;
+    modalOnClose = null;
+    // Закрытие крестиком/Esc/кликом по фону — тоже завершение:
+    // онбординг и тур не должны возвращаться при каждом запуске.
+    if (cb && !silent) cb();
+  }
+  function markTourDone() {
+    try {
+      localStorage.setItem('blitzTourDone', '1');
+    } catch (_e) {
+      /* ignore */
+    }
+    if (window.blitz?.saveSettings) window.blitz.saveSettings({ tourDone: true });
+  }
+  function markOnboardingDone() {
+    if (window.blitz?.saveSettings) window.blitz.saveSettings({ onboardingDone: true });
+  }
+  // Первый запуск НЕ блокирует приложение модалкой: покупатель сразу
+  // видит интерфейс и настройки, а онбординг/тур предлагает
+  // необязательная плашка снизу. Модалка открывается только по клику.
+  function showInvite(text, actionLabel, onAction, onDismiss) {
+    var old = document.getElementById('a4Invite');
+    if (old) old.remove();
+    var bar = el('div', 'card');
+    bar.id = 'a4Invite';
+    bar.setAttribute('role', 'region');
+    bar.setAttribute('aria-label', text);
+    bar.style.cssText =
+      'position:fixed;left:50%;transform:translateX(-50%);bottom:18px;z-index:9998;' +
+      'max-width:560px;width:92%;display:flex;gap:10px;align-items:center;padding:12px 16px';
+    var label = el('span', '', text);
+    label.style.cssText = 'flex:1';
+    var action = el('button', 'btn small primary', actionLabel);
+    action.onclick = () => {
+      bar.remove();
+      onAction();
+    };
+    var dismiss = el('button', 'btn small', 'Пропустить');
+    dismiss.onclick = () => {
+      bar.remove();
+      onDismiss();
+    };
+    bar.appendChild(label);
+    bar.appendChild(action);
+    bar.appendChild(dismiss);
+    document.body.appendChild(bar);
   }
   document.addEventListener('keydown', (ev) => {
     if (ev.key === 'Escape') closeModal();
   });
   function showTour() {
     var i = 0;
-    var body = modal('Знакомство с Blitz Stats');
+    var body = modal('Знакомство с Blitz Stats', markTourDone);
     function render() {
       body.innerHTML = '';
       body.appendChild(el('h3', '', TOUR[i][0] + ' (' + (i + 1) + '/' + TOUR.length + ')'));
@@ -101,13 +149,8 @@
       next.focus();
     }
     function finish() {
-      try {
-        localStorage.setItem('blitzTourDone', '1');
-      } catch (_e) {
-        /* ignore */
-      }
-      if (window.blitz?.saveSettings) window.blitz.saveSettings({ tourDone: true });
-      closeModal();
+      markTourDone();
+      closeModal(true);
     }
     render();
   }
@@ -116,10 +159,10 @@
   // без демо-данных. Тур П4 переиспользуется (showTour), не дублируется.
   function showOnboarding(state) {
     var step = (state && state.step) || 'nickname';
-    var body = modal('Добро пожаловать в Blitz Stats');
+    var body = modal('Добро пожаловать в Blitz Stats', markOnboardingDone);
     function done() {
-      if (window.blitz?.saveSettings) window.blitz.saveSettings({ onboardingDone: true });
-      closeModal();
+      markOnboardingDone();
+      closeModal(true);
     }
     function row(buttons) {
       var r = el('div');
@@ -349,7 +392,12 @@
         .getState()
         .then((s) => {
           if (s?.a13?.onboarding?.show) {
-            showOnboarding(s.a13.onboarding);
+            showInvite(
+              'Добро пожаловать в Blitz Stats. Приложение уже доступно, настройка займёт минуту.',
+              'Начать настройку',
+              () => showOnboarding(s.a13.onboarding),
+              markOnboardingDone,
+            );
             return;
           }
           if (done) return;
@@ -361,7 +409,13 @@
             }
             return;
           }
-          if (s?.account) showTour();
+          if (s?.account)
+            showInvite(
+              'Короткий тур по вкладкам Blitz Stats.',
+              'Показать тур',
+              showTour,
+              markTourDone,
+            );
         })
         .catch(() => {
           /* тур не должен ломать старт */
