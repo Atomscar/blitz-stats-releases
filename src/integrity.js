@@ -38,7 +38,7 @@
 let fs;
 try {
   fs = require('original-fs');
-} catch (e) {
+} catch (_e) {
   fs = require('node:fs');
 }
 const path = require('node:path');
@@ -68,9 +68,6 @@ const KEY_FILES = [
   'resources/app-update.yml',
 ];
 
-function toPosix(p) {
-  return String(p).split(path.sep).join('/');
-}
 function isAsarEntryPath(rel) {
   return rel.startsWith(ASAR_PREFIX);
 }
@@ -105,7 +102,7 @@ function isInsideDir(root, target) {
 function lstatSafe(p) {
   try {
     return fs.lstatSync(p);
-  } catch (e) {
+  } catch (_e) {
     return null;
   }
 }
@@ -135,6 +132,20 @@ function writeTmpExclusiveSync(tmp, data) {
 function copyTmpExclusiveSync(from, tmp) {
   fs.copyFileSync(from, tmp, fs.constants.COPYFILE_EXCL);
 }
+// ПAP-230: бэкап по предсказуемому имени не следует за подсаженным
+// симлинком: ссылку/старый файл убираем саму по себе (жертва цела),
+// копируем эксклюзивно — гонка с подсадкой даст EEXIST, не запись
+// сквозь ссылку.
+function makeBackupSync(from, backup) {
+  const st = lstatSafe(backup);
+  if (st) {
+    if (st.isDirectory() && !st.isSymbolicLink()) {
+      throw new Error('repair: путь бэкапа занят каталогом: ' + backup);
+    }
+    fs.rmSync(backup, { force: true });
+  }
+  copyTmpExclusiveSync(from, backup);
+}
 // Путь target оканчивается сегментами rel (граница журнала/плана).
 function pathEndsWithRel(target, rel) {
   if (typeof target !== 'string' || !isSafeRelPath(rel)) return false;
@@ -152,15 +163,39 @@ function sha256FileRange(filePath, start, size) {
   return new Promise((resolve, reject) => {
     const hash = crypto.createHash('sha256');
     const opts = {};
-    if (typeof start === 'number' && typeof size === 'number') {
+    const ranged = start !== undefined || size !== undefined;
+    if (ranged) {
+      // ПAP-230: срез обязан целиком лежать в существующем файле:
+      // короткий/отсутствующий срез — ошибка, а не хэш пустоты.
+      if (!Number.isInteger(start) || !Number.isInteger(size) || start < 0 || size < 0) {
+        return reject(new Error('sha256: недопустимый срез файла'));
+      }
+      let fileSize;
+      try {
+        fileSize = fs.statSync(filePath).size;
+      } catch (e) {
+        return reject(e);
+      }
+      if (start + size > fileSize) {
+        return reject(new Error('sha256: срез выходит за конец файла'));
+      }
       if (size === 0) return resolve(sha256Buffer(Buffer.alloc(0)));
       opts.start = start;
       opts.end = start + size - 1;
     }
+    let read = 0;
     const rs = fs.createReadStream(filePath, opts);
-    rs.on('data', (chunk) => hash.update(chunk));
+    rs.on('data', (chunk) => {
+      read += chunk.length;
+      hash.update(chunk);
+    });
     rs.on('error', reject);
-    rs.on('end', () => resolve(hash.digest('hex')));
+    rs.on('end', () => {
+      if (ranged && read !== size) {
+        return reject(new Error('sha256: прочитано ' + read + ' из ' + size + ' байт'));
+      }
+      resolve(hash.digest('hex'));
+    });
   });
 }
 
@@ -352,6 +387,32 @@ async function writeAsar(outPath, entries, opts) {
     seenPaths.add(e.path);
     if (!Number.isInteger(e.size) || e.size < 0) throw new Error('asar: размер записи ' + e.path);
     if (e.data && e.data.length !== e.size) throw new Error('asar: размер записи ' + e.path);
+    // ПAP-230: источник обязан реально содержать заявленные байты:
+    // короткое sourcePath не даёт заголовок на 10 байт при данных на 2.
+    if (!e.data && e.size > 0) {
+      if (typeof e.sourcePath !== 'string' || !e.sourcePath)
+        throw new Error('asar: нет источника записи ' + e.path);
+      const off = e.sourceOffset === undefined ? 0 : e.sourceOffset;
+      if (!Number.isInteger(off) || off < 0)
+        throw new Error('asar: смещение источника записи ' + e.path);
+      let srcSize;
+      try {
+        srcSize = fs.statSync(e.sourcePath).size;
+      } catch (_err) {
+        throw new Error('asar: источник записи недоступен ' + e.path);
+      }
+      if (off + e.size > srcSize)
+        throw new Error('asar: источник записи короче заявленного размера ' + e.path);
+    }
+  }
+  // ПAP-230: конфликт файл/каталог ('a' и 'a/b') — заголовок не
+  // соберётся честно, отказ до записи.
+  for (const p of seenPaths) {
+    const parts = p.split('/');
+    for (let i = 1; i < parts.length; i++) {
+      if (seenPaths.has(parts.slice(0, i).join('/')))
+        throw new Error('asar: конфликт файл/каталог в записи ' + p);
+    }
   }
   // Раскладка данных: исходный порядок (sourceOffset), новые записи — в конец.
   const ordered = entries.slice().sort((a, b) => {
@@ -437,7 +498,7 @@ function walkInstallDir(appDir) {
     let names;
     try {
       names = fs.readdirSync(dir).sort();
-    } catch (e) {
+    } catch (_e) {
       return;
     }
     for (const name of names) {
@@ -446,7 +507,7 @@ function walkInstallDir(appDir) {
       let st;
       try {
         st = fs.lstatSync(full);
-      } catch (e) {
+      } catch (_e) {
         continue;
       }
       if (st.isDirectory() && !st.isSymbolicLink()) walk(full, rel);
@@ -496,9 +557,21 @@ async function collectShippedFiles(appDir, extraFiles) {
   if (fs.existsSync(asarPath)) {
     const index = await readAsarIndex(asarPath);
     for (const e of index.entries) {
-      // unpacked-записи лежат файлами в resources/app.asar.unpacked/**
-      // и уже покрыты обходом каталога — второй раз не считаем.
-      if (e.unpacked) continue;
+      if (e.unpacked) {
+        // ПAP-230: unpacked-запись обязана существовать файлом в
+        // app.asar.unpacked и попасть в манифест: отсутствующий
+        // native-модуль не должен давать зелёную проверку.
+        const rel = 'resources/app.asar.unpacked/' + e.path;
+        if (!seen.has(rel)) {
+          const full = path.join(appDir, rel);
+          const st = lstatSafe(full);
+          if (!st?.isFile() || st.isSymbolicLink() || st.size !== e.size) {
+            throw new Error('манифест: unpacked-файл отсутствует или изменён: ' + rel);
+          }
+          await addFile(rel, full);
+        }
+        continue;
+      }
       const rel = ASAR_PREFIX + e.path;
       if (seen.has(rel)) continue;
       seen.add(rel);
@@ -704,7 +777,7 @@ async function verifyInstall(opts) {
         else if (st.size !== want.size) reason = 'mismatch';
         else actual = await sha256FileRange(full);
       }
-    } catch (e) {
+    } catch (_e) {
       reason = 'unreadable';
     }
     if (!reason && actual !== want.sha256) reason = 'mismatch';
@@ -713,7 +786,7 @@ async function verifyInstall(opts) {
     if (typeof o.onProgress === 'function') {
       try {
         o.onProgress({ done, total: ordered.length, path: rel });
-      } catch (e) {
+      } catch (_e) {
         /* прогресс не должен ронять проверку */
       }
     }
@@ -811,6 +884,15 @@ function integrityDetail(result) {
       detail: 'Целостность не подтверждена: манифест старше уже виденного (откат).',
     };
   }
+  // ПAP-230: любое оставшееся issue (свежесть неизвестна и пр.) —
+  // не ok: зелёный статус при неподтверждённой свежести врёт.
+  if (issues.length) {
+    return {
+      status: 'fail',
+      detail:
+        'Целостность не подтверждена: манифест не прошёл проверку (' + issues.join(', ') + ').',
+    };
+  }
   if (result.bad && result.bad.length) {
     const names = result.bad.slice(0, 5).map((b) => b.path);
     const more = result.bad.length > 5 ? ' и ещё ' + (result.bad.length - 5) : '';
@@ -827,7 +909,9 @@ function integrityDetail(result) {
         '). Нажмите «Проверить целостность» и восстановите файлы.',
     };
   }
-  if (result.containerDiffers) {
+  // ПAP-230: лишние файлы не прячутся за containerDiffers — ветка
+  // extra ниже называет их поименно и упоминает контейнер.
+  if (result.containerDiffers && !(result.extra && result.extra.length)) {
     return {
       status: 'warn',
       detail:
@@ -845,7 +929,7 @@ function integrityDetail(result) {
     try {
       const Pr228 = require('./pr228.js');
       legacy = result.extra.filter((rel) => Pr228.isKnownLegacyExtra(rel));
-    } catch (e) {
+    } catch (_e) {
       /* классификация best-effort */
     }
     if (legacy.length === result.extra.length) {
@@ -868,7 +952,17 @@ function integrityDetail(result) {
         ' файлов приложения на месте и совпадают, но в каталоге приложения есть лишние файлы: ' +
         result.extra.slice(0, 5).join(', ') +
         (result.extra.length > 5 ? ' и ещё ' + (result.extra.length - 5) : '') +
-        '.',
+        '.' +
+        (result.containerDiffers
+          ? ' Контейнер app.asar при этом отличается от поставленного (пересобран при восстановлении).'
+          : ''),
+    };
+  }
+  // ПAP-230: ok=false без названной причины — не зелёный статус.
+  if (result.ok === false) {
+    return {
+      status: 'fail',
+      detail: 'Целостность не подтверждена: проверка завершилась с ошибкой.',
     };
   }
   if (result.mode === 'key' && result.checked < result.total) {
@@ -931,8 +1025,16 @@ async function writeRepairZip(outPath, shippedEntries) {
   // (битые докачиваются по отдельности), а целый asar удвоил бы размер
   // ассета. В манифесте app.asar при этом покрыт как файл.
   shippedEntries = shippedEntries.filter((e) => e.path !== ASAR_REL);
+  const seenZipPaths = new Set();
   for (const e of shippedEntries) {
     if (!isSafeRelPath(e.path)) throw new Error('repair-zip: небезопасный путь записи ' + e.path);
+    // ПAP-230: дубликат пути собственный парсер zip потом отклоняет —
+    // отказ при сборке, а не битый ремонтный архив.
+    if (seenZipPaths.has(e.path)) throw new Error('repair-zip: дублирующаяся запись ' + e.path);
+    seenZipPaths.add(e.path);
+    if (!Number.isInteger(e.size) || e.size < 0)
+      throw new Error('repair-zip: размер записи ' + e.path);
+    if (e.data && e.data.length !== e.size) throw new Error('repair-zip: размер записи ' + e.path);
   }
   const out = openWriteStream(outPath);
   let pos = 0;
@@ -1196,6 +1298,8 @@ async function downloadRepairFiles(opts) {
   }
   const stagingDir = o.stagingDir;
   const onProgress = typeof o.onProgress === 'function' ? o.onProgress : null;
+  // ПAP-230: докачивать нечего — сеть не трогаем вообще.
+  if (!paths.length) return { downloaded: [], downloadedBytes: 0, archiveBytes: 0, entries: 0 };
   const probe = await fetchRangeChecked(fetchRange, url, 0, 0);
   const total = probe.total;
   if (!total) throw new Error('repair-zip: сервер не сообщил размер архива');
@@ -1266,7 +1370,7 @@ async function downloadRepairFiles(opts) {
           data = zlib.inflateRawSync(body.buffer, {
             maxOutputLength: Math.max(want.size, 1),
           });
-        } catch (e) {
+        } catch (_e) {
           const err = new Error('докачанный файл ' + rel + ' не совпал с подписанным манифестом');
           err.code = 'repair-hash-mismatch';
           err.path = rel;
@@ -1296,7 +1400,7 @@ async function downloadRepairFiles(opts) {
     if (onProgress) {
       try {
         onProgress({ done: downloaded.length, total: paths.length, path: rel, downloadedBytes });
-      } catch (e) {
+      } catch (_e) {
         /* прогресс не роняет ремонт */
       }
     }
@@ -1369,7 +1473,7 @@ function rollbackJournalFiles(files, opts) {
         continue;
       }
       restored.push(f.to);
-    } catch (e) {
+    } catch (_e) {
       /* откат best-effort по каждому файлу, остальные всё равно пробуем */
     }
   }
@@ -1379,21 +1483,47 @@ function recoverRepairJournal(journalPath, opts) {
   let journal;
   try {
     journal = JSON.parse(fs.readFileSync(journalPath, 'utf8'));
-  } catch (e) {
+  } catch (_e) {
     return { recovered: false, state: 'none' };
   }
   if (!journal || journal.state !== 'applying') {
     return { recovered: false, state: (journal && journal.state) || 'unknown' };
   }
+  // ПAP-230: битый журнал (files не массив) и отсутствующий бэкап
+  // существовавшего файла — откат не состоялся: журнал остаётся
+  // applying, recovered=false, а не ложный rolled-back.
+  if (!Array.isArray(journal.files)) {
+    return { recovered: false, state: 'applying', restored: [] };
+  }
+  const journalDir = path.dirname(path.resolve(journalPath));
+  const incomplete = journal.files.filter((f) => {
+    if (!f || typeof f !== 'object' || typeof f.to !== 'string') return true;
+    if (f.existed !== true) return false;
+    if (!f.backup || typeof f.backup !== 'string') return true;
+    if (!pathEndsWithRel(f.to, f.rel)) return true;
+    const bakOk =
+      path.resolve(f.backup) === path.resolve(f.to + '.blitz-repair-bak') ||
+      isInsideDir(journalDir, f.backup);
+    if (!bakOk) return true;
+    const bakSt = lstatSafe(f.backup);
+    return !bakSt || !bakSt.isFile() || bakSt.isSymbolicLink();
+  });
+  if (incomplete.length) {
+    return { recovered: false, state: 'applying', restored: [], incomplete: incomplete.length };
+  }
   const restored = rollbackJournalFiles(journal.files, {
-    journalDir: path.dirname(path.resolve(journalPath)),
+    journalDir,
     appDir: opts && opts.appDir,
   });
+  const expectedRestores = journal.files.filter((f) => f.existed === true && f.backup).length;
+  if (restored.length < expectedRestores) {
+    return { recovered: false, state: 'applying', restored };
+  }
   journal.state = 'rolled-back';
   journal.recoveredAt = new Date().toISOString();
   try {
     writeJournal(journalPath, journal);
-  } catch (e) {
+  } catch (_e) {
     /* журнал мог лежать в уже очищенном staging */
   }
   return { recovered: true, state: 'rolled-back', restored };
@@ -1493,7 +1623,7 @@ async function applyRepair(opts) {
         skipped.push(...asarTodo);
         asarTodo = [];
       }
-    } catch (e) {
+    } catch (_e) {
       /* asar не читается — пересборка ниже честно упадёт/починит */
     }
   }
@@ -1579,7 +1709,7 @@ async function applyRepair(opts) {
         record.linkTarget = fs.readlinkSync(to);
       } else if (st && st.isFile()) {
         fs.mkdirSync(path.dirname(backup), { recursive: true });
-        fs.copyFileSync(to, backup);
+        makeBackupSync(to, backup);
         record.backup = backup;
       }
       journal.files.push(record);
@@ -1647,7 +1777,7 @@ async function applyRepair(opts) {
     journal.error = String((e && e.message) || e);
     try {
       writeJournal(journalPath, journal);
-    } catch (e2) {
+    } catch (_e2) {
       /* staging мог быть недоступен — исходная ошибка важнее */
     }
     throw e;
@@ -1674,7 +1804,7 @@ async function applyRepair(opts) {
   journal.skipped = skipped.slice();
   try {
     writeJournal(journalPath, journal);
-  } catch (e) {
+  } catch (_e) {
     /* журнал — диагностика, не повод ронять успешный ремонт */
   }
   for (const f of journal.files) {
@@ -1714,7 +1844,7 @@ function scanStagedRepairPlan(stagingDir, appVersion) {
   let plan;
   try {
     plan = JSON.parse(fs.readFileSync(planPath, 'utf8'));
-  } catch (e) {
+  } catch (_e) {
     return { state: 'broken', reason: 'план восстановления не читается' };
   }
   if (!plan || !Array.isArray(plan.files) || !plan.files.length) {
@@ -1789,7 +1919,7 @@ async function verifyStagedRepairPlan(stagingDir, opts) {
     let data;
     try {
       data = fs.readFileSync(f.from);
-    } catch (e) {
+    } catch (_e) {
       return { ok: false, state: 'broken', reason: 'staged-файл не читается: ' + f.rel };
     }
     if (data.length !== f.size || sha256Buffer(data) !== f.sha256) {
@@ -1889,7 +2019,7 @@ function applyStagedPlan(plan, opts) {
   const done = [];
   try {
     for (const rec of journal.files) {
-      if (rec.backup) fs.copyFileSync(rec.to, rec.backup);
+      if (rec.backup) makeBackupSync(rec.to, rec.backup);
     }
     writeJournal(journalPath, journal);
     for (const f of files) {
@@ -1917,7 +2047,7 @@ function applyStagedPlan(plan, opts) {
     journal.error = String((e && e.message) || e);
     try {
       writeJournal(journalPath, journal);
-    } catch (e2) {
+    } catch (_e2) {
       /* исходная ошибка важнее журнала */
     }
     throw e;
@@ -1929,7 +2059,7 @@ function applyStagedPlan(plan, opts) {
   journal.applied = done.slice();
   try {
     writeJournal(journalPath, journal);
-  } catch (e) {
+  } catch (_e) {
     /* журнал — диагностика, не повод ронять успешный ремонт */
   }
   return done;

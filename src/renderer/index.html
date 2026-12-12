@@ -1115,9 +1115,23 @@ body[data-scheme="light"] .tabnav .btn.on,body[data-scheme="light"] .toggle butt
 .pd-cancel{background:#243145;border:1px solid #4a5f7d;color:#e8edf3;border-radius:8px;padding:9px 16px;font-size:13.5px;font-weight:600;cursor:pointer;min-height:38px}
 .pd-ok{background:#b42318;border:1px solid #e0655a;color:#ffffff;border-radius:8px;padding:9px 16px;font-size:13.5px;font-weight:700;cursor:pointer;min-height:38px}
 .pd-cancel:focus-visible,.pd-ok:focus-visible{outline:3px solid #7cc4ff;outline-offset:2px}
+.sr-only{position:absolute!important;width:1px;height:1px;padding:0;margin:-1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap;border:0}
+@media (forced-colors: active){
+  .card,.wn-modal,.toast,.delta-pill,.notice,.warn,.pd-dialog{border:1px solid CanvasText;background:Canvas;color:CanvasText}
+  .delta-pill.up,.delta-pill.down{background:Canvas;color:CanvasText;border-color:CanvasText}
+  button,.btn{border:1px solid ButtonText}
+  [aria-pressed="true"],[aria-selected="true"]{outline:2px solid Highlight;outline-offset:1px}
+  :focus-visible{outline:3px solid Highlight!important;outline-offset:2px}
+  a{color:LinkText}
+  canvas{forced-color-adjust:none}
+}
+@media (prefers-contrast: more){
+  :focus-visible{outline-width:4px}
+  .hint,.sub{color:#d7e1ec}
+}
 </style></head>
-<body class="full gfx-mesh gfx-noise"><a class="skip-link" href="#app">Перейти к статистике</a><canvas id="bgFx" aria-hidden="true"></canvas><main class="wrap" id="app"><div class="skel" aria-hidden="true"><div class="skel-head"><div class="skel-logo"></div><div><div class="skel-line skel-title"></div><div class="skel-line skel-sub"></div></div></div><div class="cards"><div class="card"><div class="skel-line skel-lab"></div><div class="skel-line skel-val"></div><div class="skel-line skel-hint"></div></div><div class="card"><div class="skel-line skel-lab"></div><div class="skel-line skel-val"></div><div class="skel-line skel-hint"></div></div><div class="card"><div class="skel-line skel-lab"></div><div class="skel-line skel-val"></div><div class="skel-line skel-hint"></div></div><div class="card"><div class="skel-line skel-lab"></div><div class="skel-line skel-val"></div><div class="skel-line skel-hint"></div></div></div><div class="skel-line skel-note"></div></div></main><div id="wPanelRoot"></div><div id="wMenuRoot"></div><div id="pdConfirmRoot"></div><div id="toastRoot" aria-live="polite"></div>
-<div id="tooltip" class="hidden"></div><div id="wnModal"></div><div id="setModal"></div><div id="cmdkOverlay" class="cmdk-overlay hidden" role="dialog" aria-label="Команды"><div class="cmdk-modal"><input id="cmdkInput" type="text" placeholder="Команда… (Ctrl+K — открыть, Esc — закрыть)" aria-label="Поиск команды"><div id="cmdkList" class="cmdk-list"></div><div class="hint" style="margin-top:8px">↑↓ — выбор, Enter — выполнить, Esc — закрыть.</div></div></div><div id="pngModal"></div><div id="smartModal"></div><button class="to-top" id="btnToTop" title="Наверх" aria-label="Наверх"><canvas class="to-top-fire" id="toTopFire" width="224" height="224" aria-hidden="true"></canvas></button>
+<body class="full gfx-mesh gfx-noise"><a class="skip-link" href="#app">Перейти к статистике</a><canvas id="bgFx" aria-hidden="true"></canvas><main class="wrap" id="app"><div class="skel" aria-hidden="true"><div class="skel-head"><div class="skel-logo"></div><div><div class="skel-line skel-title"></div><div class="skel-line skel-sub"></div></div></div><div class="cards"><div class="card"><div class="skel-line skel-lab"></div><div class="skel-line skel-val"></div><div class="skel-line skel-hint"></div></div><div class="card"><div class="skel-line skel-lab"></div><div class="skel-line skel-val"></div><div class="skel-line skel-hint"></div></div><div class="card"><div class="skel-line skel-lab"></div><div class="skel-line skel-val"></div><div class="skel-line skel-hint"></div></div><div class="card"><div class="skel-line skel-lab"></div><div class="skel-line skel-val"></div><div class="skel-line skel-hint"></div></div></div><div class="skel-line skel-note"></div></div></main><div id="wPanelRoot"></div><div id="wMenuRoot"></div><div id="pdConfirmRoot"></div><div id="toastRoot" aria-live="polite"></div><div id="liveRoot" class="sr-only" role="status" aria-live="polite"></div>
+<div id="tooltip" class="hidden" role="tooltip"></div><div id="wnModal"></div><div id="setModal"></div><div id="cmdkOverlay" class="cmdk-overlay hidden" role="dialog" aria-label="Команды"><div class="cmdk-modal"><input id="cmdkInput" type="text" role="combobox" aria-expanded="false" aria-controls="cmdkList" aria-autocomplete="list" placeholder="Команда… (Ctrl+K — открыть, Esc — закрыть)" aria-label="Поиск команды"><div id="cmdkList" class="cmdk-list" role="listbox" aria-label="Команды"></div><div class="hint" style="margin-top:8px">↑↓ — выбор, Enter — выполнить, Esc — закрыть.</div></div></div><div id="pngModal"></div><div id="smartModal"></div><button class="to-top" id="btnToTop" title="Наверх" aria-label="Наверх"><canvas class="to-top-fire" id="toTopFire" width="224" height="224" aria-hidden="true"></canvas></button>
 <script src="confetti.js" defer></script>
 <script src="premium-look.js"></script> <!-- ПВ п.1: без defer — иначе первый рендер виджета до загрузки давал пустые кнопки шапки, а stripSig их не перерисовывал -->
 <script src="charts228.js" defer></script>
@@ -1182,6 +1196,25 @@ const IS_WIDGET_SETTINGS = MODE === 'widget-settings'; // 2.2.7 (п.4): отде
 if (IS_WIDGET) document.title = 'Blitz Stats — виджет';
 if (IS_WIDGET_SETTINGS) document.title = 'Настройки виджета — Blitz Stats';
 let S = null, updateMsg = '';
+let recBusy = false; // ПО-230: двойной клик записи боя не плодит два боя
+// ПСКАЛ17-230: main не дублирует topTanks, когда vehicles загружены —
+// выводим топ из vehicles.rows (те же танки, те же поля для UI).
+function deriveTopTanks(s){
+  try{
+    if(s && (!Array.isArray(s.topTanks) || !s.topTanks.length) && s.vehicles && Array.isArray(s.vehicles.rows) && s.vehicles.rows.length){
+      s.topTanks = s.vehicles.rows.filter((r)=>r && r.battles > 0).map((r)=>({ tankId:r.tankId, name:r.name, tier:r.tier, nation:r.nation, type:r.type, image:r.image, imageLarge:r.imageLarge, battles:r.battles, wins:r.wins, winrate:r.winrate, avgDamage:r.avgDamage, damageTotal:r.damage, mastery:r.mastery, masteryState:r.masteryState }));
+    }
+  }catch(e){ noteSwallowedError(e); }
+  return s;
+}
+// ПО-230: сеть вернулась — обновить статистику сразу, не ждать таймер.
+let onlineRefreshAt = 0;
+window.addEventListener('online', () => {
+  const now = Date.now();
+  if (now - onlineRefreshAt < 5000) return;
+  onlineRefreshAt = now;
+  try { if (window.blitz && window.blitz.refresh) window.blitz.refresh(true).then(()=>load()).catch((e)=>{ noteSwallowedError(e); }); } catch(e){ noteSwallowedError(e); }
+});
 let cmpTanksResult = null, scoutResult = null; // 2.2.6: сравнение танков, OCR-скаут
 let cmpTankA = '', cmpTankB = ''; // ПТ п.6: выбор сравнения переживает тики (раньше сбрасывался на первый танк)
 let tankopediaTankId = '', tankopediaBoxHtml = ''; // ПТ п.6: выбор и результат Tankopedia переживают тики
@@ -1252,7 +1285,7 @@ function deltaPillHtml(v, kind, title, small){
     : kind === 'dec2' ? Math.abs(r).toFixed(2).replace('.', ',')
     : kind === 'time' ? fmtTime(Math.abs(r))
     : fmt(Math.abs(r));
-  return `<span class="delta-pill${small ? ' sm' : ''} ${up ? 'up' : 'down'}"${title ? ` title="${escHtml(title)}"` : ''}>${up ? '+' : '−'}${num} ${up ? '↗' : '↘'}</span>`;
+  return `<span class="delta-pill${small ? ' sm' : ''} ${up ? 'up' : 'down'}" role="img" aria-label="${escHtml((title ? title + ': ' : '') + (up ? 'рост ' : 'снижение ') + num)}"${title ? ` title="${escHtml(title)}"` : ''}>${up ? '+' : '−'}${num} ${up ? '↗' : '↘'}</span>`;
 }
 // Правильные формы множественного числа: 1 бой, 2–4 боя, 5–20 боёв,
 // 21 бой, 22–24 боя, 25–30 боёв… (было: «2 боёв» в тосте после боя
@@ -1393,29 +1426,46 @@ const SOUND_THEMES = {
     battle: [[880,0,0.09],[1175,0.09,0.12]],
     beep: [[1047,0,0.08]] }
 };
+let sharedAudioCtx = null; // AB19: один контекст на все звуки
+let lastCueKind = '', lastCueAt = 0, suppressBattleCueUntil = 0;
 function playSound(kind, themeOverride){
   const theme = themeOverride || (S && S.settings && S.settings.soundTheme) || 'off';
   if (S && S.muted) return false;
   const th = SOUND_THEMES[theme];
   if (!th) return false; // 'off' или неизвестная тема — тишина
-  const notes = th[kind] || th.beep;
+  const notes = th[kind];
+  if (!notes) return false; // AB21: неизвестный kind — тишина, не beep
+  const volPct = (S && S.settings && typeof S.settings.soundVolume === 'number') ? Math.max(0, Math.min(100, S.settings.soundVolume)) : 100;
+  if (volPct <= 0) return false; // AB24: громкость 0 — тишина
+  const now = Date.now();
+  // AB25: ручной beep уже прозвучал — звук боя из render не накладывается;
+  // одинаковый cue не повторяется чаще 250 мс (серия кликов).
+  if (kind !== 'beep' && now < suppressBattleCueUntil) return false;
+  if (kind === lastCueKind && now - lastCueAt < 250) return false;
   try{
+    if (!sharedAudioCtx || sharedAudioCtx.state === 'closed') sharedAudioCtx = new (window.AudioContext || window.webkitAudioContext)();
+    const ctx = sharedAudioCtx;
+    if (ctx.state === 'suspended' && ctx.resume) { const rp = ctx.resume(); if (rp && rp.catch) rp.catch((e)=>{ noteSwallowedError(e); }); } // AB17
+    const gain = th.gain * (volPct / 100);
+    notes.forEach(([f, t, d])=>{ const o=ctx.createOscillator(), g=ctx.createGain(); const start=ctx.currentTime+t, dur=d||0.14; o.type = th.wave; o.frequency.value=f; g.gain.setValueAtTime(0.0001, start); g.gain.linearRampToValueAtTime(gain, start+0.01); g.gain.exponentialRampToValueAtTime(0.0001, start+dur); o.connect(g); g.connect(ctx.destination); o.start(start); o.stop(start+dur+0.05); }); // AB20: огибающая против щелчков
+    lastCueKind = kind; lastCueAt = now;
+    // AB18: журнал — только после успешного создания контекста и нот.
     window.__soundLog = window.__soundLog || [];
-    window.__soundLog.push({ theme, kind, notes: notes.length, at: Date.now() });
+    window.__soundLog.push({ theme, kind, notes: notes.length, at: now });
     if (window.__soundLog.length > 50) window.__soundLog = window.__soundLog.slice(-50);
-    const ctx = new (window.AudioContext || window.webkitAudioContext)();
-    notes.forEach(([f, t, d])=>{ const o=ctx.createOscillator(), g=ctx.createGain(); o.type = th.wave; o.frequency.value=f; g.gain.value=th.gain; o.connect(g); g.connect(ctx.destination); o.start(ctx.currentTime+t); o.stop(ctx.currentTime+t+(d||0.14)); });
-    setTimeout(()=>{ try{ ctx.close(); }catch(e){ noteSwallowedError(e);} }, 800);
     return true;
   }catch(e){ return false; }
 }
-function beep(){ playSound('beep'); }
+function beep(){ suppressBattleCueUntil = Date.now() + 2000; playSound('beep'); }
 // Premium Look 1.0.0 (п. 27): семантические cue поверх текущего синтеза.
 // uisfx не внедрён (см. README): синтез уже без файлов и работает.
 // 'click' намеренно молчит — hover-звук и звук клика не делаются.
 function playSemantic(cue){ if(typeof PremiumLook==='undefined') return; var k=PremiumLook.cueKind(cue,'exe'); if(k) playSound(k); }
-let lastSoundUpdateVersion = null;
-let lastBattleId = 0;
+function soundSeenGet(k){ try { return localStorage.getItem('blitzSoundSeen:' + k); } catch(e){ return null; } }
+function soundSeenSet(k, v){ try { localStorage.setItem('blitzSoundSeen:' + k, String(v)); } catch(e){ noteSwallowedError(e); } }
+// AB26: переживает перезагрузку рендерера — звук боя/обновления не повторяется.
+let lastSoundUpdateVersion = soundSeenGet('update');
+let lastBattleId = Number(soundSeenGet('battle')) || 0;
 // ---- tooltips (2.1.7, как в XVM) ----
 // Any element with data-tip shows a shared bubble on hover: a short
 // explanation of what the setting/metric/button is and why it matters.
@@ -1441,7 +1491,9 @@ function showTip(text, x, y, el){
   // Таймер перезапускается только при переходе на ДРУГОЙ элемент;
   // над тем же — пузырь просто следует за курсором.
   if(el && tipFor === el && tipTimer){ positionTip(x, y); return; }
+  if(tipFor && tipFor !== el) tipFor.removeAttribute('aria-describedby');
   tipFor = el || null;
+  if(tipFor) tipFor.setAttribute('aria-describedby', 'tooltip'); // ПZ5-230: SR читает подсказку
   tipEl.innerHTML = text;
   tipEl.classList.remove('hidden');
   // 2.2.5: тултип никогда не залипает — автоскрытие через 5 с, даже если
@@ -1451,7 +1503,7 @@ function showTip(text, x, y, el){
   tipTimer = setTimeout(hideTip, 5000);
   positionTip(x, y);
 }
-function hideTip(){ if(tipTimer){ clearTimeout(tipTimer); tipTimer = null; } tipFor = null; if(tipEl) tipEl.classList.add('hidden'); }
+function hideTip(){ if(tipTimer){ clearTimeout(tipTimer); tipTimer = null; } if(tipFor) tipFor.removeAttribute('aria-describedby'); tipFor = null; if(tipEl) tipEl.classList.add('hidden'); }
 // 2.2.5: тултип скрывается при любом клике/скролле/потере фокуса окном —
 // иначе он остаётся поверх карточек после перерисовки модалки.
 document.addEventListener('mouseover', (e)=>{
@@ -1509,10 +1561,21 @@ document.addEventListener('click', (e)=>{
 });
 // 2.2.5 (п.275): focus-trap + Esc для модалок (wnModal, settingsModal).
 let __modalPrevFocus = null;
+let __modalFocusDone = null; // ПZ1-230: ключ уже открытой модалки — ре-рендер не крадёт фокус
 function openModalElExe(){
-  const sels = ['#cmdkOverlay:not(.hidden)', '#tank3dRoot .wn-overlay', '#tankCardRoot .wn-overlay', '#smartModal .wn-overlay', '#pngModal .wn-overlay', '#wnModal .wn-overlay', '#setModal .wn-overlay'];
+  const sels = ['#pdConfirm', '#cmdkOverlay:not(.hidden)', '#tank3dRoot .wn-overlay', '#tankCardRoot .wn-overlay', '#smartModal .wn-overlay', '#pngModal .wn-overlay', '#wnModal .wn-overlay', '#setModal .wn-overlay'];
   for (const sel of sels) { const el = document.querySelector(sel); if (el) return el; }
   return null;
+}
+function modalKeyExe(open){ return open ? (open.id || (open.parentElement && open.parentElement.id) || 'modal') : null; }
+// ПZ2-230: фон под модалкой inert — виртуальный курсор SR и Tab не ходят по фону.
+// Виджет не трогаем: его #app — сама плашка, модалок поверх неё нет.
+function syncModalInertExe(){
+  try {
+    if (typeof IS_WIDGET !== 'undefined' && IS_WIDGET) return;
+    const app = document.getElementById('app');
+    if (app) app.inert = !!openModalElExe();
+  } catch (e) { noteSwallowedError(e); }
 }
 function modalTrapKeydown(e){
   if(e.key === 'Escape'){
@@ -1521,6 +1584,7 @@ function modalTrapKeydown(e){
     if (typeof openSelect !== 'undefined' && openSelect) return;
     const cmdk = document.getElementById('cmdkOverlay');
     if (cmdk && !cmdk.classList.contains('hidden')) return;
+    if (document.getElementById('pdConfirm')) return; // свой capture-обработчик (отмена)
     closeAllModalsExe(); return;
   }
   if(e.key !== 'Tab') return;
@@ -1538,32 +1602,141 @@ function modalFocusableExe(open){
   return Array.from(open.querySelectorAll('button, [href], input, select, textarea, [tabindex]:not([tabindex="-1"])'))
     .filter((el) => !el.disabled && el.getClientRects().length > 0 && getComputedStyle(el).visibility !== 'hidden' && getComputedStyle(el).display !== 'none');
 }
-function closeAllModalsExe(){
-  if (typeof closeSmartModal === 'function' && document.querySelector('#smartModal .wn-overlay')) closeSmartModal();
-  const png = document.getElementById('pngModal'); if(png) png.innerHTML = '';
+// ПZ2-230: Escape закрывает только верхний слой стека, не всё сразу.
+function closeTopModalExe(){
+  if (document.getElementById('pdConfirm')) return true; // подтверждение закрывает только свой обработчик
+  const cmdk = document.getElementById('cmdkOverlay');
+  if (cmdk && !cmdk.classList.contains('hidden')) { cmdk.classList.add('hidden'); return true; }
+  if (document.querySelector('#tank3dRoot .wn-overlay')) { if (typeof closeTank3d === 'function') closeTank3d(); return true; }
+  if (document.querySelector('#tankCardRoot .wn-overlay')) { if (typeof closeTankCard === 'function') closeTankCard(); return true; }
+  if (document.querySelector('#smartModal .wn-overlay')) { if (typeof closeSmartModal === 'function') closeSmartModal(); return true; }
+  const png = document.getElementById('pngModal');
+  if (png && png.querySelector('.wn-overlay')) { png.innerHTML = ''; return true; }
   const wn = document.getElementById('wnModal');
   const wnOv = wn && wn.querySelector('.wn-overlay');
-  if(wnOv && typeof closeModalAnimated === 'function') closeModalAnimated(wnOv, ()=>{ wn.innerHTML=''; });
-  else if(wn) wn.innerHTML = '';
+  if (wnOv) {
+    if (typeof wnOpen !== 'undefined') wnOpen = false;
+    if (typeof closeModalAnimated === 'function') closeModalAnimated(wnOv, ()=>{ wn.textContent=''; syncModalInertExe(); });
+    else wn.innerHTML = '';
+    return true;
+  }
   const stm = document.getElementById('setModal');
   const stmOv = stm && stm.querySelector('.wn-overlay');
-  if(stmOv && typeof closeModalAnimated === 'function') closeModalAnimated(stmOv, ()=>{ stm.innerHTML=''; });
-  else if(stm) stm.innerHTML = '';
-  if(__modalPrevFocus && __modalPrevFocus.focus) { try { __modalPrevFocus.focus(); } catch (e) { noteSwallowedError(e);} }
+  if (stmOv) {
+    setOpen = false;
+    if (typeof closeModalAnimated === 'function') closeModalAnimated(stmOv, ()=>{ stm.textContent=''; syncModalInertExe(); });
+    else stm.innerHTML = '';
+    return true;
+  }
+  return false;
+}
+function closeAllModalsExe(){
+  // Имя сохранено для вызывающих; семантика — закрыть верхний слой (ПZ2-230).
+  if (!closeTopModalExe()) return;
+  __modalFocusDone = null;
+  syncModalInertExe();
+  if (openModalElExe()) { modalOpenedExe(); return; } // фокус — в оставшуюся модалку
+  if (__modalPrevFocus && __modalPrevFocus.isConnected) { try { __modalPrevFocus.focus(); } catch (e) { noteSwallowedError(e);} }
   __modalPrevFocus = null;
-  if (typeof wnOpen !== 'undefined') wnOpen = false;
-  setOpen = false;
-  // 2.2.6: Escape закрывает и карточку танка, и 3D-просмотр (как на сайте).
-  if (typeof closeTankCard === 'function') closeTankCard();
-  if (typeof closeTank3d === 'function') closeTank3d();
 }
 document.addEventListener('keydown', modalTrapKeydown);
 document.addEventListener('keydown', (e)=>{ if(e.key === 'Escape'){ hideTip(); } });
 function modalOpenedExe(){
-  if(!__modalPrevFocus) __modalPrevFocus = document.activeElement;
   const open = openModalElExe();
-  if(open){ const f = modalFocusableExe(open)[0]; if(f) setTimeout(()=>{ try { f.focus(); } catch (e) { noteSwallowedError(e);} }, 50); }
+  if(!open) { syncModalInertExe(); return; }
+  const key = modalKeyExe(open);
+  const alreadyOpen = __modalFocusDone === key;
+  if(!alreadyOpen){
+    __modalFocusDone = key;
+    if(!__modalPrevFocus || !__modalPrevFocus.isConnected) __modalPrevFocus = document.activeElement;
+  }
+  syncModalInertExe();
+  setTimeout(()=>{
+    const cur = openModalElExe();
+    if(!cur) return;
+    // ПZ1-230: фокус уже внутри (восстановлен после ре-рендера на плитку
+    // настройки) — не красть его на крестик/заголовок.
+    if(cur.contains(document.activeElement)) return;
+    if(alreadyOpen && document.activeElement && document.activeElement !== document.body) return;
+    const head = cur.querySelector('h2, h3');
+    const target = head || modalFocusableExe(cur).find((el)=>!el.classList.contains('wn-close')) || modalFocusableExe(cur)[0];
+    if(target){ if(head && !head.hasAttribute('tabindex')) head.setAttribute('tabindex','-1'); try { target.focus({ preventScroll: true }); } catch (e) { noteSwallowedError(e);} }
+  }, 50);
 }
+// ---- ПZ8-230: объявления SR вне перерисовываемого #app (только изменение) ----
+let __liveLast = '';
+function announceLive(msg){
+  const text = String(msg || '').trim();
+  if (text === __liveLast) return;
+  __liveLast = text;
+  const root = document.getElementById('liveRoot');
+  if (!root || !text) return;
+  root.textContent = '';
+  setTimeout(()=>{ if (__liveLast === text) root.textContent = text; }, 30);
+}
+// ПZ6-230: зеркальное объявление результата боя в главном окне (попап фокус у игры не крадёт).
+if (window.blitz && window.blitz.onBattleToast && typeof MODE !== 'undefined' && MODE === 'full') {
+  window.blitz.onBattleToast((d)=>{
+    try {
+      if (!d || d.test) return;
+      const res = d.battles > 1 ? (d.battles + ' боёв окончилось') : (d.win === true ? 'Победа' : d.win === false ? 'Поражение' : 'Бой окончен');
+      announceLive(res + (d.tank ? ', ' + d.tank : '') + (d.damage != null ? ', урон ' + d.damage : '') + (d.frags != null ? ', фрагов ' + d.frags : ''));
+    } catch (e) { noteSwallowedError(e); }
+  });
+}
+// ПZ8-230: ошибка поля связана с полем (aria-invalid + aria-describedby), снимается при вводе.
+function markFieldError(inputId, msgId, msg){
+  const inp = document.getElementById(inputId);
+  const m = document.getElementById(msgId);
+  if (m) { m.textContent = msg || ''; if (msg) m.setAttribute('role','alert'); else m.removeAttribute('role'); }
+  if (inp) {
+    if (msg) { inp.setAttribute('aria-invalid','true'); inp.setAttribute('aria-describedby', msgId); }
+    else { inp.removeAttribute('aria-invalid'); inp.removeAttribute('aria-describedby'); }
+  }
+}
+document.addEventListener('input', (e)=>{
+  const el = e.target;
+  if (el && el.getAttribute && el.getAttribute('aria-invalid') === 'true') markFieldError(el.id, el.getAttribute('aria-describedby'), '');
+  // ПZ5-230: aria-valuetext слайдера следует за значением и единицей.
+  if (el && el.type === 'range' && el.dataset && el.dataset.unit != null) el.setAttribute('aria-valuetext', String(el.value).replace('.', ',') + el.dataset.unit);
+});
+// ПZ7-230: программный smooth-scroll уважает prefers-reduced-motion.
+function scrollBehavior(){ return reducedMotionOn() ? 'auto' : 'smooth'; }
+// ПZ7-230: масштаб главного окна Ctrl+Plus/minus/0, 50–200%, запоминается.
+let __uiZoom = 1;
+try { __uiZoom = Math.max(0.5, Math.min(2, Number(localStorage.getItem('blitzUiZoom')) || 1)); } catch (e) { noteSwallowedError(e); }
+function applyUiZoom(z, announce){
+  __uiZoom = Math.max(0.5, Math.min(2, Math.round(z * 100) / 100));
+  try { document.documentElement.style.zoom = String(__uiZoom); localStorage.setItem('blitzUiZoom', String(__uiZoom)); } catch (e) { noteSwallowedError(e); }
+  if (announce) announceLive('Масштаб интерфейса ' + Math.round(__uiZoom * 100) + '%');
+}
+if (typeof MODE !== 'undefined' && MODE === 'full') {
+  applyUiZoom(__uiZoom, false);
+  document.addEventListener('keydown', (e)=>{
+    if(!(e.ctrlKey || e.metaKey)) return;
+    const k = e.key;
+    if (k === '+' || k === '=') { e.preventDefault(); applyUiZoom(__uiZoom + 0.1, true); }
+    else if (k === '-' || k === '_') { e.preventDefault(); applyUiZoom(__uiZoom - 0.1, true); }
+    else if (k === '0') { e.preventDefault(); applyUiZoom(1, true); }
+  });
+}
+// ПZ4-230: вкладки — стрелки/Home/End (активация следует за фокусом), сортировка — Enter/Пробел на th.
+document.addEventListener('keydown', (e)=>{
+  const tab = e.target && e.target.closest ? e.target.closest('[role="tab"]') : null;
+  if (tab && ['ArrowRight','ArrowLeft','Home','End'].includes(e.key)) {
+    const list = tab.closest('[role="tablist"]');
+    const tabs = Array.from((list || document).querySelectorAll('[role="tab"]')).filter((x)=>x.getClientRects().length);
+    const i = tabs.indexOf(tab);
+    if (i < 0 || !tabs.length) return;
+    e.preventDefault();
+    const next = e.key === 'Home' ? tabs[0] : e.key === 'End' ? tabs[tabs.length - 1]
+      : tabs[(i + (e.key === 'ArrowRight' ? 1 : -1) + tabs.length) % tabs.length];
+    next.focus(); next.click();
+    return;
+  }
+  const th = e.target && e.target.closest ? e.target.closest('th.sortable[data-sort]') : null;
+  if (th && (e.key === 'Enter' || e.key === ' ')) { e.preventDefault(); th.click(); }
+});
 // ---- time formatting ----
 function fmtTime(s){ s=(typeof s==='string'&&s.trim()!=='')?Number(s):s; if(typeof s!=='number'||!isFinite(s)) return '—'; s=Math.round(s); return Math.floor(s/60)+':'+String(s%60).padStart(2,'0'); }
 function fmtDur(s){ s=(typeof s==='string'&&s.trim()!=='')?Number(s):s; if(typeof s!=='number'||!isFinite(s)) return '—'; s=Math.round(s); const h=Math.floor(s/3600); return h+':'+String(Math.floor(s%3600/60)).padStart(2,'0')+':'+String(s%60).padStart(2,'0'); }
@@ -1727,6 +1900,9 @@ function masteryImgErr(img, v){
   img.remove();
 }
 function masteryBadgeHtml(m, state){
+  // ПАИ3: unknown — не «без знака»: честный «?» с подсказкой, степень
+  // текстом не выдумывается (только настоящая иконка при известном знаке).
+  if(state === 'unknown') return '<span class="mastery-unknown" title="Знак классности неизвестен: источники не дали значения">?</span>';
   const v = Number(m) || 0;
   if(!v || !MASTERY_ICONS[v]) return '';
   const titles = { 4:'Знак классности «Мастер»', 3:'Знак классности 1-й степени', 2:'Знак классности 2-й степени', 1:'Знак классности 3-й степени' };
@@ -1894,8 +2070,9 @@ function tankFilterBarHtml(scope){
 }
 function masterySummaryHtml(rows){
   const counts = { 4: 0, 3: 0, 2: 0, 1: 0, 0: 0 };
-  (rows || []).forEach((r) => { if (!r || r.mastery == null || r.mastery === '' || typeof r.mastery === 'boolean') return; const v = Number(r.mastery); if (Number.isInteger(v) && v >= 0 && v <= 4) counts[v] += 1; });
-  return `<div class="hint" style="margin-top:6px">Знаки классности по всем танкам: ${[4, 3, 2, 1].map((m) => masteryBadgeHtml(m) + ' ' + counts[m]).join(' · ')} · без знака ${counts[0]}</div>`;
+  let unknown = 0;
+  (rows || []).forEach((r) => { if (!r) return; if (r.masteryState === 'unknown' || r.mastery == null || r.mastery === '' || typeof r.mastery === 'boolean') { unknown += 1; return; } const v = Number(r.mastery); if (Number.isInteger(v) && v >= 0 && v <= 4) counts[v] += 1; else unknown += 1; });
+  return `<div class="hint" style="margin-top:6px">Знаки классности по всем танкам: ${[4, 3, 2, 1].map((m) => masteryBadgeHtml(m) + ' ' + counts[m]).join(' · ')} · без знака ${counts[0]}${unknown ? ' · знак неизвестен ' + unknown : ''}</div>`;
 }
 let labTankId='', labMods=[], labModOverrides={}, labAngle=30, labPen=250, labArmor=120, labBox='', labCmpIds=[], labCmpBox='', labCont={price:100,count:10,chance:5,guaranteed:0}, labContBox='', labSub={price:300,days:30,battles:10};
 function tankLabHtml(){
@@ -1988,6 +2165,7 @@ document.addEventListener('click', (ev) => {
 
 let vehPage = 1; const VEH_PAGE_SIZE = 50; let vehPagerRestore = null; // D-R1a #96: пагинация «Техники»
 let topTanksLoadTimer = null; // D-R1a Q32/Q35: топ танков (in-flight guard)
+let topTanksLoadGen = 0; // ПО-230: поколение загрузки — старый promise не гасит таймер новой
 // 2.2.6 (defect 4): признак попытки загрузки топа — отдельный флаг из main
 // (S.topTanksAttempted): ставится при входе в fetchTopTanks (ручная и
 // auto-загрузка), сбрасывается при выходе из аккаунта / смене ключа /
@@ -2088,6 +2266,7 @@ const INTERVAL_OPTIONS = [5000,30000,60000,120000,300000,0];
 function topTanksLoadWithProgress(btn){
   if(!btn) return;
   if(topTanksLoadTimer) return; // D-R1a-fix Q35: пока загрузка в полёте — второй клик (в т.ч. по пересозданной broadcast'ом кнопке) не запускает параллельный IPC-запрос.
+  const loadGen = ++topTanksLoadGen;
   const startedAt = Date.now();
   btn.disabled = true;
   let cancelBtn = null;
@@ -2101,12 +2280,13 @@ function topTanksLoadWithProgress(btn){
   } catch (e) { noteSwallowedError(e);}
   const tick = () => { const el = document.getElementById(btn.id); if (el) { el.textContent = '⏳ Загружаю… ' + Math.floor((Date.now() - startedAt) / 1000) + ' с'; el.disabled = true; } }; // D-R1a-fix Q35: broadcast перерисовывает кнопку заново включённой — каждый тик снова её отключает.
   if (topTanksLoadTimer) clearInterval(topTanksLoadTimer);
-  topTanksLoadTimer = setInterval(tick, 1000); tick();
-  const stop = () => { if (topTanksLoadTimer) { clearInterval(topTanksLoadTimer); topTanksLoadTimer = null; } if (cancelBtn) { try { cancelBtn.remove(); } catch (e) { noteSwallowedError(e);} } };
-  if (cancelBtn) cancelBtn.onclick = () => { stop(); updateMsg = 'Загрузка топа танков отменена в окне ожидания — запрос продолжает выполняться в фоне.'; const el = document.getElementById(btn.id); if (el) { el.disabled = false; el.textContent = '↻ Загрузить топ танков'; } load(); };
+  const myTimer = setInterval(tick, 1000);
+  topTanksLoadTimer = myTimer; tick();
+  const stop = () => { if (loadGen !== topTanksLoadGen) return; if (topTanksLoadTimer === myTimer) { clearInterval(myTimer); topTanksLoadTimer = null; } if (cancelBtn) { try { cancelBtn.remove(); } catch (e) { noteSwallowedError(e);} } };
+  if (cancelBtn) cancelBtn.onclick = () => { topTanksLoadGen += 1; if (topTanksLoadTimer === myTimer) { clearInterval(myTimer); topTanksLoadTimer = null; } if (cancelBtn) { try { cancelBtn.remove(); } catch (e) { noteSwallowedError(e);} } updateMsg = 'Загрузка топа танков отменена в окне ожидания — запрос продолжает выполняться в фоне.'; const el = document.getElementById(btn.id); if (el) { el.disabled = false; el.textContent = '↻ Загрузить топ танков'; } load(); };
   window.blitz.reloadTopTanks().then((r) => { stop(); if (r && !r.ok) updateMsg = r.message || 'Не удалось загрузить топ танков.'; load(); }).catch(() => { stop(); load(); });
 }
-async function load(){ try { S = await window.blitz.getState(); renderDeferred=false; renderDeferredAt=0; const prevKpi = snapshotKpi(); const doFlash = Date.now() < deltaFlashUntil; render(); if(!renderDeferred) lastRenderedStateSig = stateSig(S); if(doFlash) flashKpi(prevKpi); applyBgFx(); } catch(e){ showLoadError(e && e.message ? e.message : 'неизвестная ошибка'); } }
+async function load(){ try { S = deriveTopTanks(await window.blitz.getState()); renderDeferred=false; renderDeferredAt=0; const prevKpi = snapshotKpi(); const doFlash = Date.now() < deltaFlashUntil; render(); if(!renderDeferred) lastRenderedStateSig = stateSig(S); if(doFlash) flashKpi(prevKpi); applyBgFx(); } catch(e){ showLoadError(e && e.message ? e.message : 'неизвестная ошибка'); } }
 function showLoadError(msg){
   const app = document.getElementById('app');
   if(!app) return;
@@ -2115,7 +2295,7 @@ function showLoadError(msg){
   if(rb) rb.onclick = ()=>location.reload();
 }
 let lastRenderedStateSig = null; // 2.2.6: подпись последнего отрендеренного состояния — пропуск пустой перерисовки (см. stateSig перед requestRender).
-window.blitz.onState((s)=>{ S=s; if(IS_WIDGET || IS_WIDGET_SETTINGS){ try{ applyWidgetBackground(S.widgetOpacity); applyWidgetStatsOpacity(S.settings && S.settings.widgetStatsOpacity); }catch(e){ noteSwallowedError(e);} if (IS_WIDGET) widgetAutoPhaseTick(); } /* 2.2.7 (п.4): окно настроек — то же превью, без авто-фазы — блочный комментарий: строка однострочная */ const __sig = stateSig(s); if(lastRenderedStateSig !== null && __sig !== '' && __sig === lastRenderedStateSig){ updateVolatileTimes(); applyBgFx(); return; } if (tryPatchVehiclesTick(__sig)) { applyBgFx(); return; } requestRender(__sig); applyBgFx(); });
+window.blitz.onState((s)=>{ S=deriveTopTanks(s); if(IS_WIDGET || IS_WIDGET_SETTINGS){ try{ applyWidgetBackground(S.widgetOpacity); applyWidgetStatsOpacity(S.settings && S.settings.widgetStatsOpacity); }catch(e){ noteSwallowedError(e);} if (IS_WIDGET) widgetAutoPhaseTick(); } /* 2.2.7 (п.4): окно настроек — то же превью, без авто-фазы — блочный комментарий: строка однострочная */ const __sig = stateSig(s); if(lastRenderedStateSig !== null && __sig !== '' && __sig === lastRenderedStateSig){ updateVolatileTimes(); applyBgFx(); return; } if (tryPatchVehiclesTick(__sig)) { applyBgFx(); return; } requestRender(__sig); applyBgFx(); });
 window.blitz.onUpdateProgress((p)=>{ const pct=(p&&typeof p==='object')?p.percent:p; const b=document.getElementById('updBar'); if(b) b.style.width=pct+'%'; const t=document.getElementById('updPct'); if(t) t.textContent=(p&&typeof p==='object'&&p.detail)?(p.detail+' — '+pct+'%'):('Скачивание обновления: '+pct+'%'); });
 
 let wnOpen = false; // transient: "Что нового" history modal open
@@ -2136,12 +2316,13 @@ function askDestructive(id, name) {
     const c = C.confirmation(id, name);
     const root = document.getElementById('pdConfirmRoot');
     root.innerHTML = '<div class="pd-backdrop" id="pdBackdrop"><div class="pd-dialog" id="pdConfirm" role="alertdialog" aria-modal="true" aria-labelledby="pdConfirmTitle" aria-describedby="pdConfirmLoss pdConfirmKept"><h2 id="pdConfirmTitle">' + escHtml(c.title) + '</h2><p class="pd-loss" id="pdConfirmLoss">' + escHtml(c.loss) + '</p><p class="pd-kept" id="pdConfirmKept">' + escHtml(c.kept) + '</p><div class="pd-actions"><button class="pd-cancel" id="pdConfirmCancel">' + escHtml(c.cancel) + '</button><button class="pd-ok" id="pdConfirmOk">' + escHtml(c.confirm) + '</button></div></div></div>';
-    const done = (ok) => { const r = pdGate.resolve(token, ok); root.innerHTML = ''; document.removeEventListener('keydown', onKey, true); resolve(!!(r.ok && r.approved)); };
+    const done = (ok) => { const r = pdGate.resolve(token, ok); root.innerHTML = ''; document.removeEventListener('keydown', onKey, true); syncModalInertExe(); resolve(!!(r.ok && r.approved)); };
     const onKey = (e) => { if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); done(false); } };
     document.addEventListener('keydown', onKey, true);
     document.getElementById('pdConfirmCancel').onclick = () => done(false);
     document.getElementById('pdConfirmOk').onclick = () => done(true);
     document.getElementById('pdBackdrop').addEventListener('mousedown', (e) => { if (e.target.id === 'pdBackdrop') done(false); });
+    syncModalInertExe(); // ПZ2-230: фон inert под alertdialog
     document.getElementById('pdConfirmCancel').focus(); // ПД: Enter по умолчанию = «Отмена»
   });
 }
@@ -2407,7 +2588,7 @@ function bgFxSpawn(p, anywhere){
     p.y = anywhere ? Math.random() * h : -12 - Math.random() * 20;
     p.r = (1.8 + Math.random() * 3.2) * bgFx.dpr;
     p.vy = (14 + Math.random() * 30) * bgFx.dpr;
-    p.sway = 14 + Math.random() * 30;
+    p.sway = (14 + Math.random() * 30) * bgFx.dpr;
     p.ph = Math.random() * Math.PI * 2;
     p.sp = 0.5 + Math.random() * 1.1;
     p.tw = 0.4 + Math.random() * 1.2;
@@ -2427,7 +2608,7 @@ function bgFxSpawn(p, anywhere){
     p.y = anywhere ? Math.random() * h : h + 20 + Math.random() * 40;
     p.r = (18 + Math.random() * 34) * bgFx.dpr;
     p.vy = (8 + Math.random() * 16) * bgFx.dpr;
-    p.sway = 12 + Math.random() * 26;
+    p.sway = (12 + Math.random() * 26) * bgFx.dpr;
     p.ph = Math.random() * Math.PI * 2;
     p.sp = 0.3 + Math.random() * 0.7;
     p.tw = 0.3 + Math.random() * 0.8;
@@ -2437,7 +2618,7 @@ function bgFxSpawn(p, anywhere){
   p.y = anywhere ? Math.random() * h : h + 8 + Math.random() * 20;
   p.r = (2.4 + Math.random() * 4.6) * bgFx.dpr;
   p.vy = (26 + Math.random() * 46) * bgFx.dpr;
-  p.sway = 8 + Math.random() * 20;
+  p.sway = (8 + Math.random() * 20) * bgFx.dpr;
   p.ph = Math.random() * Math.PI * 2;
   p.sp = 0.6 + Math.random() * 1.4;
   p.tw = 0.5 + Math.random() * 2.2;
@@ -2449,16 +2630,26 @@ function bgFxFlameSpawn(f, anywhere){
   f.y = anywhere ? h * (0.45 + Math.random() * 0.55) : h + 30 + Math.random() * 40;
   f.r = (26 + Math.random() * 44) * bgFx.dpr;
   f.vy = (12 + Math.random() * 22) * bgFx.dpr;
-  f.sway = 10 + Math.random() * 26;
+  f.sway = (10 + Math.random() * 26) * bgFx.dpr;
   f.ph = Math.random() * Math.PI * 2;
   f.sp = 0.4 + Math.random() * 0.8;
   f.a = 0.08 + Math.random() * 0.12;
 }
 function bgFxResize(){
   const cv = bgFx.cv; if(!cv) return;
+  const oldW = bgFx.w, oldH = bgFx.h;
   bgFx.dpr = Math.min(window.devicePixelRatio || 1, 1.5);
-  bgFx.w = window.innerWidth; bgFx.h = window.innerHeight;
-  cv.width = Math.round(bgFx.w * bgFx.dpr); cv.height = Math.round(bgFx.h * bgFx.dpr);
+  // ПAA6-230: координаты частиц — backing-пиксели canvas, а не CSS:
+  // раньше spawn шёл по innerWidth при backing innerWidth*dpr и
+  // частицы жили только в левых 2/3 экрана при DPR 1.5.
+  bgFx.w = Math.round(window.innerWidth * bgFx.dpr);
+  bgFx.h = Math.round(window.innerHeight * bgFx.dpr);
+  cv.width = bgFx.w; cv.height = bgFx.h;
+  if(oldW > 0 && oldH > 0 && (oldW !== bgFx.w || oldH !== bgFx.h)){
+    const sx = bgFx.w / oldW, sy = bgFx.h / oldH;
+    const scaleP = (p) => { p.x *= sx; p.y *= sy; if(p.r) p.r *= sx; if(p.vy) p.vy *= sy; if(p.sway) p.sway *= sx; if(p.len) p.len *= sy; };
+    bgFx.parts.forEach(scaleP); bgFx.flames.forEach(scaleP);
+  }
   bgFx.target = bgFxTarget();
   while(bgFx.parts.length < bgFx.target){ const p = {}; bgFxSpawn(p, true); bgFx.parts.push(p); }
   bgFx.parts.length = Math.min(bgFx.parts.length, bgFx.target);
@@ -2554,7 +2745,7 @@ if(window.matchMedia){
 }
 let bgFxRsz = 0;
 window.addEventListener('resize', ()=>{ clearTimeout(bgFxRsz); bgFxRsz = setTimeout(()=>{ if(bgFx.raf) bgFxResize(); }, 150); });
-function goHome(){ mainTab='main'; load(); window.scrollTo({top:0, behavior:'smooth'}); }
+function goHome(){ mainTab='main'; load(); window.scrollTo({top:0, behavior:scrollBehavior()}); }
 // ---- period display (2.2.0, как на сайте) ----
 // Карточки главной следуют выбранному периоду, а не всегда показывают
 // карьеру: «Сессия» — бои сессии, «Сегодня» — бои за день (с полуночи,
@@ -2597,7 +2788,8 @@ let pctRingSeq = 0;
 function pctRingHtml(v, color, label, size){
   const sz = size || 64;
   const r = 26, c = 2 * Math.PI * r;
-  const has = v != null && isFinite(v);
+  // ПAA4-230: 150/-5/true — не настоящий процент в aria, а «нет данных».
+  const has = typeof v === 'number' && isFinite(v) && v >= 0 && v <= 100;
   const p = has ? Math.max(0, Math.min(100, v)) : 0;
   const off = c * (1 - p / 100);
   const gid = 'pctGrad' + (++pctRingSeq);
@@ -2609,17 +2801,19 @@ function winrateRingHtml(wr){
   return pctRingHtml(wr, winrateColor(wr), 'Винрейт');
 }
 function gpiTripleRingHtml(g){
-  if (!g || g.gpi == null || !Array.isArray(g.dimensions) || !g.dimensions.length) return '';
+  if (!g || !Array.isArray(g.dimensions)) return '';
+  const clamp100 = (v) => Math.max(0, Math.min(100, v));
+  const gpiVal = (typeof g.gpi === 'number' && isFinite(g.gpi)) ? clamp100(g.gpi) : null;
   const dim = (id) => g.dimensions.find((d) => d && d.id === id);
   const rings = [
-    { v: g.gpi, r: 30, w: 8, color: '#ffb347', label: 'GPI' },
+    { v: gpiVal, r: 30, w: 8, color: '#ffb347', label: 'GPI' },
     { v: dim('damage') ? dim('damage').score : null, r: 21, w: 7, color: '#2f8cff', label: 'Урон' },
     { v: dim('survival') ? dim('survival').score : null, r: 13, w: 7, color: '#2fbf71', label: 'Выживание' },
-  ].filter((x) => x.v != null);
+  ].filter((x) => typeof x.v === 'number' && isFinite(x.v)).map((x) => Object.assign({}, x, { v: clamp100(x.v) }));
   if (!rings.length) return '';
   const arc = (x) => { const c = 2 * Math.PI * x.r; return `<circle cx="40" cy="40" r="${x.r}" fill="none" stroke="#263344" stroke-width="${x.w}"/><circle cx="40" cy="40" r="${x.r}" fill="none" stroke="${x.color}" stroke-width="${x.w}" stroke-linecap="round" stroke-dasharray="${c.toFixed(1)}" stroke-dashoffset="${(c * (1 - Math.max(0, Math.min(100, x.v)) / 100)).toFixed(1)}" transform="rotate(-90 40 40)"/>`; };
   const legend = rings.map((x) => `<span><span style="color:${x.color}">●</span> ${escHtml(x.label)}: <b>${Math.round(x.v)}</b></span>`).join(' · ');
-  return `<div class="card" style="margin-top:14px"><div class="lab">🎯 GPI — индекс мастерства</div><div style="display:flex;gap:14px;align-items:center;margin-top:10px"><svg width="80" height="80" viewBox="0 0 80 80" role="img" aria-label="GPI ${Math.round(g.gpi)}">${rings.map(arc).join('')}<text x="40" y="44" text-anchor="middle" fill="#e8edf3" font-size="15" font-weight="700">${Math.round(g.gpi)}</text></svg><div><div style="font-size:14px">${legend}</div><div class="hint" style="margin-top:6px">Три кольца: общий индекс, урон и выживание (0–100). Данные — из GPI-модуля; нет данных — кольцо не показывается.</div></div></div></div>`;
+  return `<div class="card" style="margin-top:14px"><div class="lab">🎯 GPI — индекс мастерства</div><div style="display:flex;gap:14px;align-items:center;margin-top:10px"><svg width="80" height="80" viewBox="0 0 80 80" role="img" aria-label="GPI ${(gpiVal == null ? '—' : Math.round(gpiVal))}">${rings.map(arc).join('')}<text x="40" y="44" text-anchor="middle" fill="#e8edf3" font-size="15" font-weight="700">${(gpiVal == null ? '—' : Math.round(gpiVal))}</text></svg><div><div style="font-size:14px">${legend}</div><div class="hint" style="margin-top:6px">Три кольца: общий индекс, урон и выживание (0–100). Данные — из GPI-модуля; нет данных — кольцо не показывается.</div></div></div></div>`;
 }
 
 // ---------- Анимации после рендера: count-up, stagger, таймлайн, медали ----------
@@ -2635,7 +2829,9 @@ function animateCountUps(){
   if (acc !== prevCuAccount) { prevCu = {}; prevCuAccount = acc; }
   const rm = reducedMotionOn();
   document.querySelectorAll('#app [data-cu]').forEach((el) => {
-    const key = el.getAttribute('data-cu');
+    // AF20: ключ с mode/period — смена периода или regular/rated не
+    // анимирует чужую цифру как потерю/прирост той же метрики.
+    const key = el.getAttribute('data-cu') + '|' + (S.mode || '') + '|' + (S.period || '');
     const raw = parseFloat(el.getAttribute('data-cu-val'));
     if (!Number.isFinite(raw)) return;
     const fmtFn = el.getAttribute('data-cu-fmt') === 'pct' ? pct : fmt;
@@ -2690,19 +2886,21 @@ function fireCelebrationBursts(d){
 }
 let celebToastAt = 0;
 let celebToastTimer = null;
+let celebToastDeadline = 0, celebToastRemaining = 0; // ПZ6-230: пауза на hover/focus
 // 2.2.6: внутриигровой тост живёт 6 с (как обещано и как окно после боя
 // в toast.html), а не 4,5 с. Дописанная строка продлевает таймер: таймер
 // ставится заново от последнего события боя.
-function armCelebToast(t){
+function armCelebToast(t, ms){
   if (celebToastTimer) clearTimeout(celebToastTimer);
-  celebToastTimer = setTimeout(() => { if (t.isConnected) t.remove(); }, 6000);
+  const wait = ms == null ? 6000 : ms;
+  celebToastDeadline = Date.now() + wait;
+  celebToastTimer = setTimeout(() => { if (t.isConnected) t.remove(); }, wait);
 }
+function pauseCelebToast(){ if (celebToastTimer) { celebToastRemaining = Math.max(0, celebToastDeadline - Date.now()); clearTimeout(celebToastTimer); celebToastTimer = null; } }
+function resumeCelebToast(t){ if (!celebToastTimer && t.isConnected) armCelebToast(t, celebToastRemaining || 6000); }
 function showCelebrationToast(d){
   const root = document.getElementById('toastRoot'); if (!root) return;
-  // 2.2.5: залпы одного боя (рекорд + победа + цель/серия) приходят в пределах
-  // миллисекунд — не затирать тост, а дописывать строку: один тост на бой со
-  // всеми событиями. Иначе видно только последнее событие (победа затирала
-  // рекорд, рекорд — цель). События другого боя (>1 с) — новый тост.
+  // 2.2.5: залпы одного боя дописывают строку в тот же тост, не затирают его.
   const titles = { win: '🎉 Победа!', streak: '🔥 Серия побед!', record: '🎉 Новый рекорд!', master: '🏆 Новый Мастер!', goal: '🎯 Цель закрыта!', achievement: '🥇 Новая медаль!' };
   const now = Date.now();
   const cur = root.firstChild;
@@ -2714,10 +2912,14 @@ function showCelebrationToast(d){
     return;
   }
   const t = document.createElement('div'); t.className = 'toast';
-  t.innerHTML = '<b>' + (titles[d.kind] || '🎉') + '</b>' + (d.label ? ' <span>' + escHtml(String(d.label)) + '</span>' : '');
-  root.innerHTML = ''; root.appendChild(t);
+  t.innerHTML = '<b>' + (titles[d.kind] || '🎉') + '</b>' + (d.label ? ' <span>' + escHtml(String(d.label)) + '</span>' : '') + ' <button type="button" class="toast-close" aria-label="Закрыть уведомление" style="background:none;border:none;color:inherit;cursor:pointer;font-size:14px;padding:2px 6px">✕</button>';
+  root.textContent = ''; root.appendChild(t);
   celebToastAt = now;
   t.onclick = () => t.remove();
+  t.addEventListener('mouseenter', pauseCelebToast);
+  t.addEventListener('focusin', pauseCelebToast);
+  t.addEventListener('mouseleave', () => resumeCelebToast(t));
+  t.addEventListener('focusout', () => resumeCelebToast(t));
   armCelebToast(t);
 }
 if (window.blitz && window.blitz.onCelebrate) window.blitz.onCelebrate((d) => { try { fireCelebrationBursts(d || {}); showCelebrationToast(d || {}); } catch (e) { noteSwallowedError(e);} });
@@ -2761,7 +2963,7 @@ if (window.blitz && window.blitz.onCelebrate) window.blitz.onCelebrate((d) => { 
 // только сфокусированные, чтобы программные изменения не откатывались.
 const FORM_PRESERVE_EXCLUDE = new Set(['cmdkInput', 'inLicKey2', 'wProfileNewName', 'wProfileRename']);
 function snapshotFormState(){
-  const out = { fields: {}, focusId: null, selStart: null, selEnd: null };
+  const out = { fields: {}, focusId: null, focusKey: null, selStart: null, selEnd: null };
   try {
     document.querySelectorAll('select[id],input[id],textarea[id]').forEach((el) => {
       if (FORM_PRESERVE_EXCLUDE.has(el.id)) return;
@@ -2773,6 +2975,12 @@ function snapshotFormState(){
       } else out.fields[el.id] = { value: el.value };
     });
     const a = document.activeElement;
+    // ПZ3-230: фокус кнопки/ссылки/строки танка переживает broadcast-рендер:
+    // ключ — тег + data-* + текст + индекс среди одинаковых.
+    if (a && a !== document.body && (a.tagName === 'BUTTON' || a.tagName === 'A' || a.getAttribute('role') === 'button' || a.hasAttribute('tabindex'))) {
+      const same = Array.from(document.querySelectorAll(a.tagName.toLowerCase()));
+      out.focusKey = { tag: a.tagName, id: a.id || null, data: Object.assign({}, a.dataset), text: (a.textContent || '').trim().slice(0, 80), index: same.indexOf(a) };
+    }
     if (a && a.id && out.fields[a.id]) {
       out.focusId = a.id;
       if (typeof a.selectionStart === 'number') { out.selStart = a.selectionStart; out.selEnd = a.selectionEnd; }
@@ -2792,6 +3000,16 @@ function restoreFormState(snap){
         if ([...el.options].some((o) => o.value === f.value)) el.value = f.value;
       } else if (el.type === 'checkbox') el.checked = !!f.checked;
       else if (el.value !== f.value) el.value = f.value;
+    }
+    if (!snap.focusId && snap.focusKey && (!document.activeElement || document.activeElement === document.body)) {
+      const k = snap.focusKey;
+      let el = k.id ? document.getElementById(k.id) : null;
+      if (!el) {
+        const cands = Array.from(document.querySelectorAll(k.tag.toLowerCase())).filter((x)=>
+          Object.entries(k.data || {}).every(([dk, dv]) => x.dataset[dk] === dv));
+        el = cands.find((x)=>(x.textContent || '').trim().slice(0, 80) === k.text) || cands[0] || null;
+      }
+      if (el) { try { el.focus({ preventScroll: true }); } catch (e) { noteSwallowedError(e); } }
     }
     if (snap.focusId) {
       const el = document.getElementById(snap.focusId);
@@ -2867,6 +3085,8 @@ function render(){
   const vehSL = vehScroll ? vehScroll.scrollLeft : null;
   const vehST = vehScroll ? vehScroll.scrollTop : null;
   renderInner();
+  announceLive(updateMsg && !(typeof PremiumLook!=='undefined' && PremiumLook.isSilentSuccess(updateMsg)) ? updateMsg
+    : (S && S.storeRestoredFromBak ? 'Данные восстановлены из резервной копии — файл store.json был повреждён.' : ''));
   restoreFormState(snap);
   if (scrollY != null && Math.abs((window.scrollY || 0) - scrollY) > 1) window.scrollTo(0, scrollY);
   if (vehSL != null) {
@@ -2925,16 +3145,16 @@ function renderInner(){
   // 2.2.3: агрегат «N боёв за раз» — свой звук 'battle'; звук обновления —
   // один раз на новую версию (отдельный трекер ниже).
   if(S.lastBattle && S.lastBattle.id && S.lastBattle.id !== lastBattleId && Date.now() - new Date(S.lastBattle.at).getTime() < 10 * 60 * 1000){
-    lastBattleId = S.lastBattle.id; deltaFlashUntil = Date.now()+10000; // D-R1a Q36: подсветка разрешена после боя
-    if(S.lastBattle.record) playSemantic('achievement');
-    else if(S.lastBattle.win === true) playSemantic('win');
-    else if(S.lastBattle.win === false) playSemantic('loss');
+    lastBattleId = S.lastBattle.id; soundSeenSet('battle', lastBattleId); deltaFlashUntil = Date.now()+10000; // D-R1a Q36: подсветка разрешена после боя
+    if(S.lastBattle.record) playSound('record');
+    else if(S.lastBattle.win === true) playSound('win');
+    else if(S.lastBattle.win === false) playSound('loss');
     else if(S.lastBattle.battles > 1) playSound('battle');
   }
   // 2.2.3: звук обновления — один раз, когда появилась НОВАЯ версия
   // (не при каждой перерисовке с тем же updateAvailable).
   if(S.updateAvailable && S.updateAvailable.version && S.updateAvailable.version !== lastSoundUpdateVersion){
-    lastSoundUpdateVersion = S.updateAvailable.version;
+    lastSoundUpdateVersion = S.updateAvailable.version; soundSeenSet('update', lastSoundUpdateVersion);
     playSound('update');
   }
   // "Что нового" modal (2.2.0, тихий показ — один раз на версию).
@@ -2954,7 +3174,7 @@ function renderInner(){
       const cur = S.whatsNew.current;
       try { if(window.blitz && window.blitz.markWhatsNewSeen) window.blitz.markWhatsNewSeen(); } catch(e){ noteSwallowedError(e);}
       S.whatsNew.show = false;
-      wn.innerHTML = `<div class="wn-overlay" id="wnOverlayAuto"><div class="wn-modal"><button class="wn-close" id="btnWnCloseX" title="Закрыть" aria-label="Закрыть">✕</button><h2>Что нового в <span class="wn-ver">${escHtml(cur.version)}</span></h2><div class="sub">${escHtml(cur.date || '')}</div><ul>${cur.items.map(i=>`<li>${escHtml(i)}</li>`).join('')}</ul><button class="btn primary" id="btnWnClose">Понятно</button></div></div>`;
+      wn.innerHTML = `<div class="wn-overlay" role="dialog" aria-modal="true" aria-label="Что нового" id="wnOverlayAuto"><div class="wn-modal"><button class="wn-close" id="btnWnCloseX" title="Закрыть" aria-label="Закрыть">✕</button><h2>Что нового в <span class="wn-ver">${escHtml(cur.version)}</span></h2><div class="sub">${escHtml(cur.date || '')}</div><ul>${cur.items.map(i=>`<li>${escHtml(i)}</li>`).join('')}</ul><button class="btn primary" id="btnWnClose">Понятно</button></div></div>`;
       modalOpenedExe();
       const closeAuto = async()=>{ try{ await window.blitz.dismissWhatsNew(); }catch(e){ noteSwallowedError(e);} const ov=document.getElementById('wnOverlayAuto'); if(ov) closeModalAnimated(ov, ()=>{ wn.innerHTML=''; setTimeout(flushDeferredRender, 0); }); };
       const b = document.getElementById('btnWnClose');
@@ -2965,7 +3185,7 @@ function renderInner(){
       if(wov) wov.onclick = (e)=>{ if(e.target===wov) closeAuto(); };
     } else if(wnOpen){
       const hist=[...S.whatsNew.history]; const ci=hist.findIndex(v=>v.version===S.version); if(ci>0){ const [cv]=hist.splice(ci,1); hist.unshift(cv); } // 2.1.9: актуальная версия — всегда первой
-      wn.innerHTML = `<div class="wn-overlay" id="wnOverlayHist"><div class="wn-modal"><button class="wn-close" id="btnWnClose2X" title="Закрыть" aria-label="Закрыть">✕</button><h2>Что нового</h2><div class="wn-carousel">${hist.map(v=>`<div class="wn-slide"><b>Версия <span class="wn-ver">${escHtml(v.version)}</span> <span class="sub">${escHtml(v.date||'')}</span></b><ul>${v.items.map(i=>`<li>${escHtml(i)}</li>`).join('')}</ul></div>`).join('')}</div><button class="btn primary" id="btnWnClose2">Закрыть</button></div></div>`;
+      wn.innerHTML = `<div class="wn-overlay" role="dialog" aria-modal="true" aria-label="Что нового" id="wnOverlayHist"><div class="wn-modal"><button class="wn-close" id="btnWnClose2X" title="Закрыть" aria-label="Закрыть">✕</button><h2>Что нового</h2><div class="wn-carousel">${hist.map(v=>`<div class="wn-slide"><b>Версия <span class="wn-ver">${escHtml(v.version)}</span> <span class="sub">${escHtml(v.date||'')}</span></b><ul>${v.items.map(i=>`<li>${escHtml(i)}</li>`).join('')}</ul></div>`).join('')}</div><button class="btn primary" id="btnWnClose2">Закрыть</button></div></div>`;
       modalOpenedExe();
       const closeWn2 = ()=>{ const ov=document.getElementById('wnOverlayHist'); if(ov) closeModalAnimated(ov, ()=>{ wnOpen=false; wn.innerHTML=''; setTimeout(flushDeferredRender, 0); }); else { wnOpen=false; wn.innerHTML=''; setTimeout(flushDeferredRender, 0); } };
       const b2 = document.getElementById('btnWnClose2');
@@ -2974,7 +3194,7 @@ function renderInner(){
       if(b2x) b2x.onclick = closeWn2;
       const wov = document.getElementById('wnOverlayHist');
       if(wov) wov.onclick = (e)=>{ if(e.target===wov) closeWn2(); };
-    } else wn.innerHTML = '';
+    } else { wn.innerHTML = ''; if(__modalFocusDone === 'wnOverlayAuto' || __modalFocusDone === 'wnOverlayHist') __modalFocusDone = null; }
   }
   // Settings modal (2.2.0): шестерёнка в шапке. Закрытие — крестиком,
   // кликом по затемнению и Esc, с той же медленной анимацией.
@@ -2984,12 +3204,12 @@ function renderInner(){
     if(closingSet){
       // модалка закрывается — не трогать
     } else if(setOpen){
-      sm.innerHTML = `<div class="wn-overlay" id="stOverlay"><div class="wn-modal"><button class="wn-close" id="btnSetCloseX" title="Закрыть" aria-label="Закрыть">✕</button>${settingsHtml()}</div></div>`;
+      sm.innerHTML = `<div class="wn-overlay" role="dialog" aria-modal="true" aria-label="Настройки" id="stOverlay"><div class="wn-modal"><button class="wn-close" id="btnSetCloseX" title="Закрыть" aria-label="Закрыть">✕</button>${settingsHtml()}</div></div>`;
       modalOpenedExe();
-      const closeSet=()=>{ const ov=document.getElementById('stOverlay'); if(ov) closeModalAnimated(ov, ()=>{ setOpen=false; sm.innerHTML=''; setTimeout(flushDeferredRender, 0); }); else { setOpen=false; sm.innerHTML=''; setTimeout(flushDeferredRender, 0); } };
+      const closeSet=()=>{ const ov=document.getElementById('stOverlay'); if(ov) closeModalAnimated(ov, ()=>{ setOpen=false; sm.textContent=''; setTimeout(flushDeferredRender, 0); }); else { setOpen=false; sm.innerHTML=''; setTimeout(flushDeferredRender, 0); } };
       const sx=document.getElementById('btnSetCloseX'); if(sx) sx.onclick=closeSet;
       const sov=document.getElementById('stOverlay'); if(sov) sov.onclick=(e)=>{ if(e.target===sov) closeSet(); };
-    } else sm.innerHTML='';
+    } else { sm.innerHTML=''; if(__modalFocusDone === 'stOverlay') __modalFocusDone = null; }
   }
   if(IS_WIDGET || IS_WIDGET_SETTINGS){ renderWidget(c, ses, rated, careerBattles, careerWinrate, careerDmg); return; } // 2.2.7 (п.4)
   if(!S.account){ renderWelcome(); return; }
@@ -3047,8 +3267,9 @@ function renderInner(){
   const staleBannerHtml = (() => {
     const lg = S && S.lastGoodDataAt;
     const le = (S && S.lastError) || null;
-    const t = lg ? new Date(lg).toLocaleTimeString('ru-RU', {hour:'2-digit', minute:'2-digit'}) : ''; // D-R1a-fix #102: HH:MM по спеке, не HH:MM:SS
-    if (S && S.offline === true) return `<div class="notice" role="status" style="border-color:#ffb347">📶 Нет соединения — показаны сохранённые данные${t ? ' от ' + t : ''}.</div>`;
+    const t = lg ? new Date(lg).toLocaleString('ru-RU', {day:'2-digit', month:'2-digit', hour:'2-digit', minute:'2-digit'}) : ''; // дата+время: данные вчера не выглядят сегодняшними
+    const retryT = S && S.refreshRetryAt ? new Date(S.refreshRetryAt).toLocaleTimeString('ru-RU') : '';
+    if (S && S.offline === true) return `<div class="notice" role="status" style="border-color:#ffb347">📶 Нет соединения — показаны сохранённые данные${t ? ' от ' + t : ''}${le && le.messageRu ? ' (' + escHtml(le.messageRu) + ')' : ''}. ${retryT ? 'Повторная попытка в ' + retryT + '.' : 'Нажмите «Обновить».'}</div>`;
     if (le) return `<div class="warn" role="status">⚠ Не удалось обновить данные: ${escHtml(le.messageRu || le.message || 'ошибка сети')}${t ? ' · данные от ' + t : ' · сохранённых данных пока нет'}.</div>`;
     if (lg && Date.now() - lg > 10 * 60 * 1000) return `<div class="notice" role="status">Данные устарели — данные от ${t}. Нажмите «Обновить».</div>`;
     return '';
@@ -3113,19 +3334,19 @@ function renderInner(){
     <button class="btn" id="btnWhatsNewMain" data-tip="<b>Что нового</b><br>Список изменений текущей версии и история версий приложения.">${(typeof PremiumLook!=='undefined' ? PremiumLook.lucide('newspaper',16) : '')} Что нового</button>
     <button class="btn" id="btnCmdk" title="Команды (Ctrl+K)">⌘ Команды</button>
     <button class="btn" id="btnSettings" title="Настройки — ключ API, ИИ-разбор, виджет, тема, лицензия">${(typeof PremiumLook!=='undefined' ? PremiumLook.lucide('settings',16) : '⚙')} Настройки</button>
-    <button class="btn" id="btnMute">${S.muted ? (typeof PremiumLook!=='undefined' ? PremiumLook.lucide('volume-x',16) : '') + ' Звук выкл' : (typeof PremiumLook!=='undefined' ? PremiumLook.lucide('volume-2',16) : '') + ' Звук'}</button>
+    <button class="btn" id="btnMute" data-sound-theme="${(S.settings&&S.settings.soundTheme)||'off'}">${(S.muted || ((S.settings&&S.settings.soundTheme)||'off')==='off') ? (typeof PremiumLook!=='undefined' ? PremiumLook.lucide('volume-x',16) : '') + ' Звук выкл' : (typeof PremiumLook!=='undefined' ? PremiumLook.lucide('volume-2',16) : '') + ' Звук'}</button>
     <button class="btn primary" id="btnRefresh">${(typeof PremiumLook!=='undefined' ? PremiumLook.lucide('refresh-cw',16) : '⟳')} Обновить <span id="cd">(${countdownLabel()})</span></button>
   </header>
   <div class="tabnav" role="tablist" aria-label="Основные разделы">
-    <button class="btn ${mainTab==='main'?'on':''}" role="tab" aria-selected="${mainTab==='main'}" id="tabMain" data-tip="<b>Вкладка «Статистика»</b><br>Карьера, динамика, сравнение, топ танков и достижения — за выбранный период.">${escHtml(tr('tab.main','Статистика'))}</button>
-    <button class="btn ${mainTab==='session'?'on':''}" role="tab" aria-selected="${mainTab==='session'}" id="tabSession" data-tip="<b>Вкладка «Сессия»</b><br>Бои с начала сессии: число боёв, победы, винрейт и средний урон сессии, танки сессии, история боёв и цели на день.">${escHtml(tr('tab.session','Сессия'))}</button>
-    <button class="btn ${mainTab==='vehicles'?'on':''}" role="tab" aria-selected="${mainTab==='vehicles'}" id="tabVehicles" data-tip="<b>Вкладка «Техника»</b><br>Статистика по каждому вашему танку. Фильтры по нации, уровню и классу.">${escHtml(tr('tab.vehicles','Техника'))}</button>
-    <button class="btn ${mainTab==='progress'?'on':''}" role="tab" aria-selected="${mainTab==='progress'}" id="tabProgress" data-tip="<b>Вкладка «Прогресс»</b><br>Эволюция, Performance Score, коуч, сравнение, медали и реплеи.">${escHtml(tr('tab.progress','Прогресс'))}</button>
+    <button class="btn ${mainTab==='main'?'on':''}" role="tab" aria-selected="${mainTab==='main'}" aria-controls="app" tabindex="${mainTab==='main'?0:-1}" id="tabMain" data-tip="<b>Вкладка «Статистика»</b><br>Карьера, динамика, сравнение, топ танков и достижения — за выбранный период.">${escHtml(tr('tab.main','Статистика'))}</button>
+    <button class="btn ${mainTab==='session'?'on':''}" role="tab" aria-selected="${mainTab==='session'}" aria-controls="app" tabindex="${mainTab==='session'?0:-1}" id="tabSession" data-tip="<b>Вкладка «Сессия»</b><br>Бои с начала сессии: число боёв, победы, винрейт и средний урон сессии, танки сессии, история боёв и цели на день.">${escHtml(tr('tab.session','Сессия'))}</button>
+    <button class="btn ${mainTab==='vehicles'?'on':''}" role="tab" aria-selected="${mainTab==='vehicles'}" aria-controls="app" tabindex="${mainTab==='vehicles'?0:-1}" id="tabVehicles" data-tip="<b>Вкладка «Техника»</b><br>Статистика по каждому вашему танку. Фильтры по нации, уровню и классу.">${escHtml(tr('tab.vehicles','Техника'))}</button>
+    <button class="btn ${mainTab==='progress'?'on':''}" role="tab" aria-selected="${mainTab==='progress'}" aria-controls="app" tabindex="${mainTab==='progress'?0:-1}" id="tabProgress" data-tip="<b>Вкладка «Прогресс»</b><br>Эволюция, Performance Score, коуч, сравнение, медали и реплеи.">${escHtml(tr('tab.progress','Прогресс'))}</button>
   </div>
   <div style="margin-top:14px;display:flex;gap:10px;flex-wrap:wrap;align-items:center">
     <div class="toggle" id="modeToggle">
-      <button data-m="regular" class="${S.mode==='regular'?'on':''}">Обычные бои</button>
-      <button data-m="rated" class="${S.mode==='rated'?'on':''}">Рейтинговые бои</button>
+      <button aria-pressed="${!!(S.mode==='regular')}" data-m="regular" class="${S.mode==='regular'?'on':''}">Обычные бои</button>
+      <button aria-pressed="${!!(S.mode==='rated')}" data-m="rated" class="${S.mode==='rated'?'on':''}">Рейтинговые бои</button>
     </div>
     <label style="display:flex;gap:8px;align-items:center;font-size:14px;color:#c7d2de" data-tip="<b>Период</b><br>За какой период показана статистика.">
       Период
@@ -3139,6 +3360,10 @@ function renderInner(){
   </div>
   ${updStripHtml}
   ${staleBannerHtml}
+  ${updateMsg && !(typeof PremiumLook!=='undefined' && PremiumLook.isSilentSuccess(updateMsg)) ? `<div class="notice">${escHtml(updateMsg)}</div>` : ''}
+  ${S.lastApiError ? `<div class="notice" style="opacity:.85">Последняя ошибка обновления (${new Date(S.lastApiError.at).toLocaleTimeString('ru-RU')}): ${escHtml(S.lastApiError.message)}${S.lastFetchAt ? ' · Показаны данные от <span id="apiErrFetchAt">' + new Date(S.lastFetchAt).toLocaleTimeString('ru-RU') + '</span>' : ' · Сохранённых данных пока нет'}${S.refreshRetryAt ? ' · Повторная попытка в ' + new Date(S.refreshRetryAt).toLocaleTimeString('ru-RU') + (S.refreshRetryAttempt ? ' (попытка ' + S.refreshRetryAttempt + '/3)' : '') : ''}</div>` : ''}
+  ${S.storeRestoredFromBak ? `<div class="notice">⚠ Данные восстановлены из резервной копии — файл store.json был повреждён. Проверьте, что ничего не пропало, и обновите статистику.</div>` : ''}
+  ${S.storeSaveError ? `<div class="notice" style="opacity:.95;border-color:#e5484d">Не удалось сохранить данные (${new Date(S.storeSaveError.at).toLocaleTimeString('ru-RU')}): ${escHtml(S.storeSaveError.message)} — ${S.storeSaveError.code==='ENOSPC' ? 'на диске закончилось место: освободите место и обновите статистику.' : (S.storeSaveError.code==='EACCES'||S.storeSaveError.code==='EPERM'||S.storeSaveError.code==='EROFS') ? 'нет прав на запись: проверьте права доступа к папке приложения и не блокирует ли запись антивирус.' : 'проверьте права доступа к папке приложения, антивирус и место на диске.'}</div>` : ''}
   ${mainTab==='vehicles' ? vehiclesHtml() : mainTab==='progress' ? progressHtmlExe() : (mainTab==='session' || S.period==='session') ? sessionHtml(c, ses) : `
   <div class="card" style="margin-top:14px">
     <div class="lab">🔍 Поиск игроков и кланов</div>
@@ -3160,11 +3385,7 @@ function renderInner(){
   ${S.license.activated
     ? `<div class="upd" style="margin-top:12px;padding:8px 12px;display:flex;gap:10px;align-items:center;flex-wrap:wrap"><span>✓ <b>PRO</b> — полный доступ бессрочно на этом ПК.${S.license.lastOnlineCheckAt?' <span class="hint">Ключ проверен онлайн: '+new Date(S.license.lastOnlineCheckAt).toLocaleTimeString('ru-RU')+'.</span>':''}${S.license.revokedCheck==='unavailable'&&S.license.offlineGraceUntil?' <span class="hint">Нет сети: офлайн-доступ до '+new Date(S.license.offlineGraceUntil).toLocaleString('ru-RU')+'.</span>':''}</span><button class="btn small" id="btnLicStrip">Лицензия</button></div>`
     : S.license.revoked ? `<div class="upd" style="margin-top:12px;padding:8px 12px;display:flex;gap:10px;align-items:center;flex-wrap:wrap;border-color:#e5484d"><span>⛔ <b>Ключ отозван</b> — PRO отключён. Обратитесь к продавцу.</span><button class="btn small primary" id="btnLicStrip">Лицензия</button></div>`
-    : `<div class="upd" style="margin-top:12px;padding:8px 12px;display:flex;gap:10px;align-items:center;flex-wrap:wrap"><span>🔑 <b>Пробная версия</b>${S.license.trialExpired ? ' — пробный период закончился.' : ` — осталось <b>${S.license.trialDaysLeft} дн.</b> полного доступа.`}</span>${S.activationMsg ? `<span style="color:${S.activationMsg.kind==='error'?'#e5484d':'#2f9e44'};font-weight:700">${escHtml(S.activationMsg.text)}</span>` : ''}<button class="btn small primary" id="btnLicStrip">Активировать</button></div>`}
-  ${updateMsg && !(typeof PremiumLook!=='undefined' && PremiumLook.isSilentSuccess(updateMsg)) ? `<div class="notice" role="status" aria-live="polite">${escHtml(updateMsg)}</div>` : ''}
-  ${S.lastApiError ? `<div class="notice" style="opacity:.85">Последняя ошибка обновления (${new Date(S.lastApiError.at).toLocaleTimeString('ru-RU')}): ${escHtml(S.lastApiError.message)}${S.lastFetchAt ? ' · Показаны данные от <span id="apiErrFetchAt">' + new Date(S.lastFetchAt).toLocaleTimeString('ru-RU') + '</span>' : ' · Сохранённых данных пока нет'}${S.refreshRetryAt ? ' · Повторная попытка в ' + new Date(S.refreshRetryAt).toLocaleTimeString('ru-RU') + (S.refreshRetryAttempt ? ' (попытка ' + S.refreshRetryAttempt + '/3)' : '') : ''}</div>` : ''}
-  ${S.storeRestoredFromBak ? `<div class="notice" role="status" aria-live="polite">⚠ Данные восстановлены из резервной копии — файл store.json был повреждён. Проверьте, что ничего не пропало, и обновите статистику.</div>` : ''}
-  ${S.storeSaveError ? `<div class="notice" style="opacity:.95;border-color:#e5484d">Не удалось сохранить данные на диск (${new Date(S.storeSaveError.at).toLocaleTimeString('ru-RU')}): ${escHtml(S.storeSaveError.message)} — проверьте свободное место на диске.</div>` : ''}
+    : `<div class="upd" style="margin-top:12px;padding:8px 12px;display:flex;gap:10px;align-items:center;flex-wrap:wrap"><span>🔑 <b>Пробная версия</b>${S.license.trialState==='NO_TRIAL' ? ' — пробный период ещё не начат: 3 дня полного доступа бесплатно.' : S.license.trialExpired ? ' — пробный период закончился.' : ` — осталось <b>${S.license.trialDaysLeft} дн.</b> полного доступа.`}</span>${S.activationMsg ? `<span style="color:${S.activationMsg.kind==='error'?'#e5484d':'#2f9e44'};font-weight:700">${escHtml(S.activationMsg.text)}</span>` : ''}<button class="btn small primary" id="btnLicStrip">${S.license.trialState==='NO_TRIAL'?'Начать пробный период':'Активировать'}</button></div>`}
   <div class="cards">
     <div class="card tilt-3d" data-tip="<b>Винрейт</b><br>${rated?'Процент побед в рейтинговых боях: победы / бои.':'Процент побед в обычных боях за всё время: победы / бои.'}"><div class="lab">Винрейт</div><div style="display:flex;align-items:center;gap:10px">${winrateRingHtml(careerWinrate)}<div class="val" data-cu="winrate" data-cu-val="${careerWinrate}" data-cu-fmt="pct" style="color:${winrateColor(careerWinrate)}">${pct(careerWinrate)}</div>${heroWrPill}</div><div class="fillbar${viewChanged?' fill-anim':''}"><i style="width:${Math.max(0, Math.min(100, careerWinrate || 0))}%;background:linear-gradient(90deg,${winrateColor(careerWinrate)},var(--accent-soft))"></i></div><div class="hint">${disp.hint}</div>${S.trend ? `<div class="hint" style="margin-top:4px">${S.trend.status==='ok' ? ('<b style="color:' + (S.trend.arrow==='▲' ? '#2f9e44' : S.trend.arrow==='▼' ? '#e5484d' : '') + '">' + escHtml(S.trend.text) + '</b> · ' + (S.trend.source==='session' ? 'форма по сессии' : 'форма за ' + (S.trend.windowDays||7) + ' дней') + ' · ' + S.trend.battles + ' ' + plural(S.trend.battles, 'бой', 'боя', 'боёв')) : escHtml(S.trend.message||'')}</div>${trendSparkHtml()}` : ''}</div>
     <div class="card tilt-3d" data-tip="<b>Бои</b><br>Число боёв за выбранный период. «Всё время» — обычные + рейтинговые + турниры."><div class="lab">Бои</div><div style="display:flex;align-items:center;gap:10px"><div class="val" data-cu="battles" data-cu-val="${battlesCardValue}" data-cu-fmt="fmt" style="color:${battlesColor(battlesCardValue)}">${fmt(battlesCardValue)}</div>${heroBattlesPill}</div><div class="hint">${battlesCardHint}</div></div>
@@ -3229,7 +3450,7 @@ function renderInner(){
   ${achievementsHtml()}
   <div class="grid2">
     <div><h2>Винрейт и урон</h2><div class="card">
-      <div class="lab">Победы</div><div class="bar" style="margin:8px 0"><i style="width:${careerWinrate||0}%"></i></div>
+      <div class="lab">Победы</div><div class="bar" style="margin:8px 0"><i style="width:${Math.max(0, Math.min(100, careerWinrate || 0))}%"></i></div>
       <div class="hint">За 365 дней: ${fmt(c.wins365)} побед — ${pct(c.winrate365)} (${fmt(c.battles365)} ${plural(c.battles365, 'бой', 'боя', 'боёв')})</div>
       <div class="lab" style="margin-top:12px">Рекорды за бой</div>
       <div style="margin-top:6px"><span class="badge">Урон ${fmt(c.recordDamage)}</span><span class="badge">Фраги ${fmt(c.recordFrags)}</span><span class="badge">Опыт ${fmt(c.recordXp)}</span></div>
@@ -3240,7 +3461,7 @@ function renderInner(){
   <div class="grid2">
     <div><h2>Достижения</h2><div class="card">${ach.map(a=>`<div class="ach ${a.got?'got':''}"><div class="dot">${a.got?'★':'☆'}</div><div><b>${a.t}</b> — ${a.d}<div class="hint">${a.cur==null?'—':a.cur}</div></div></div>`).join('')}</div></div>
     <div><h2>Цели и советы</h2><div class="card">
-      ${goals.map(g=>{const cur=goalCurrent(g,c); const isPct=['winrate','survival','accuracy'].includes(g.metric||'avgDamage'); const pr=g.target?Math.min(100, Math.round(100*(cur||0)/g.target)):0; return `<div style="margin-bottom:10px"><div style="display:flex;gap:8px;align-items:center"><b style="flex:1">${escHtml(g.title)}</b>${pctRingHtml(cur==null?null:pr, pr>=100?'#2ee66b':'#5aa2ff', 'Прогресс цели', 40)}<button class="btn small" data-goal-del="${g.id}" title="Удалить цель" aria-label="Удалить цель">✕</button></div><div class="bar" style="margin:6px 0"><i style="width:${pr}%"></i></div><div class="hint">${cur==null?'—':(isPct?pct(cur):fmt(cur))} / ${isPct?g.target+'%':fmt(g.target)} · ${pr}%</div></div>`}).join('')}
+      ${goals.map(g=>{const cur=goalCurrent(g,c); const isPct=['winrate','survival','accuracy'].includes(g.metric||'avgDamage'); const rawPr=(g.target>0)?Math.round(100*(cur||0)/g.target):0; const pr=Math.max(0, Math.min(100, rawPr)); return `<div style="margin-bottom:10px"><div style="display:flex;gap:8px;align-items:center"><b style="flex:1">${escHtml(g.title)}</b>${pctRingHtml(cur==null?null:pr, pr>=100?'#2ee66b':'#5aa2ff', 'Прогресс цели', 40)}<button class="btn small" data-goal-del="${g.id}" title="Удалить цель" aria-label="Удалить цель">✕</button></div><div class="bar" style="margin:6px 0"><i style="width:${pr}%"></i></div><div class="hint">${cur==null?'—':(isPct?pct(cur):fmt(cur))} / ${isPct?g.target+'%':fmt(g.target)} · ${pr}%</div></div>`}).join('')}
       <div style="display:flex;gap:8px;margin-top:10px;flex-wrap:wrap;align-items:center">
         <select id="inGoalMetric" style="margin:0;min-width:140px" title="Метрика цели">
           ${Object.entries(GOAL_METRICS).map(([v,l])=>`<option value="${v}">${l}</option>`).join('')}
@@ -3384,7 +3605,7 @@ async function viewClanPlayer(id, nick, region, scope){
     cmpSearchResults=null;
     updateMsg='';
     load();
-    setTimeout(()=>{ const t=document.getElementById('cmpTable'); if(t) t.scrollIntoView({behavior:'smooth', block:'start'}); const m=document.getElementById('cmpMsg'); if(m) m.textContent='Просмотр: '+nick+' — основной аккаунт не менялся, статистика показана в сравнении ниже.'; }, 50);
+    setTimeout(()=>{ const t=document.getElementById('cmpTable'); if(t) t.scrollIntoView({behavior:scrollBehavior(), block:'start'}); const m=document.getElementById('cmpMsg'); if(m) m.textContent='Просмотр: '+nick+' — основной аккаунт не менялся, статистика показана в сравнении ниже.'; }, 50);
   } else {
     clanPreviewWelcome={ nickname:r.player.nickname, career:r.player.career, account_id:id, region };
     updateMsg='';
@@ -3435,14 +3656,20 @@ function replayRowHtml229(r){
   return `<div class="p1-kv"><span>${escHtml(when)} · ${escHtml(r.map || '—')} · ${escHtml(r.mode || '—')} · ${escHtml(r.tankName || '')}</span><b>${res} · ${fmt(r.damage)} урона · ${fmt(r.frags)} фрагов${r.credits != null ? ' · ' + fmt(r.credits) + ' кр.' : ''}</b></div>`;
 }
 function replayHeatHtml229(hm){
-  if (!hm || !hm.grids || !hm.grids.mine) return '<div class="hint">Тепловая карта появится после импорта реплея с потоком боя.</div>';
-  const size = hm.size || 16; const mine = hm.grids.mine; const obs = hm.grids.observed || [];
-  const maxMine = Math.max(1, ...mine); const maxObs = Math.max(1, ...obs);
+  if (!hm || !hm.grids || !Array.isArray(hm.grids.mine)) return '<div class="hint">Тепловая карта появится после импорта реплея с потоком боя.</div>';
+  // ПAA7-230: size вне 1..64 и короткая/битая сетка — clamp и нули,
+  // а не repeat(-4) и не «undefined» в title.
+  const size = Number.isInteger(hm.size) ? Math.max(1, Math.min(64, hm.size)) : 16;
+  const cellVal = (a, i) => (a && typeof a[i] === 'number' && isFinite(a[i]) && a[i] > 0 ? a[i] : 0);
+  const mine = hm.grids.mine; const obs = Array.isArray(hm.grids.observed) ? hm.grids.observed : [];
+  let maxMine = 1, maxObs = 1;
+  for (let i = 0; i < size * size; i++) { maxMine = Math.max(maxMine, cellVal(mine, i)); maxObs = Math.max(maxObs, cellVal(obs, i)); }
   let cells = '';
   for (let i = 0; i < size * size; i++) {
-    const m = mine[i] / maxMine; const o = (obs[i] || 0) / maxObs;
+    const mv = cellVal(mine, i), ov = cellVal(obs, i);
+    const m = mv / maxMine; const o = ov / maxObs;
     const bg = m > 0 ? `rgba(46,230,107,${(0.15 + 0.85 * m).toFixed(2)})` : (o > 0 ? `rgba(90,162,255,${(0.08 + 0.4 * o).toFixed(2)})` : 'rgba(255,255,255,0.04)');
-    cells += `<i style="display:block;aspect-ratio:1;background:${bg};border-radius:2px" title="Мои позиции: ${mine[i]} · наблюдаемые: ${obs[i] || 0}"></i>`;
+    cells += `<i style="display:block;aspect-ratio:1;background:${bg};border-radius:2px" title="Мои позиции: ${mv} · наблюдаемые: ${ov}"></i>`;
   }
   return `<div style="display:grid;grid-template-columns:repeat(${size},1fr);gap:2px;max-width:340px" role="img" aria-label="Тепловая карта позиций: зелёное — мои, синее — наблюдаемые">${cells}</div><div class="p1-mut" style="margin-top:6px">Зелёное — мои позиции, синее — наблюдаемые позиции остальных. Враги видны только в засвете, карта честно не полная.</div>`;
 }
@@ -3490,7 +3717,7 @@ function progressHtmlExe(){
   const evoSvg = (typeof Charts228 !== 'undefined') ? Charts228.seriesChartHtml(ev && ev.points ? ev.points : [], { metric: 'winrate', title: 'График эволюции винрейта по дням' }) : ((ev && ev.available && P) ? P.evolutionSvg(ev.points) : '');
   const evTr = (ev && ev.tracker) || {};
   const evoTxt = (ev && ev.available) ? `<div class="p1-kv"><span>Винрейт за период снимков</span><b style="color:${winrateColor(evTr.winrate)}">${evTr.winrate != null ? pct(evTr.winrate) : '—'}</b></div><div class="p1-kv"><span>Ср. урон за период снимков</span><b style="color:${damageColor(evTr.avgDamage)}">${evTr.avgDamage != null ? fmt(evTr.avgDamage) : '—'}</b></div><div class="p1-mut" style="margin-top:6px">По дням с боями: ${evTr.days || 0} дн. · ${evTr.battles || 0} ${plural(evTr.battles || 0, 'бой', 'боя', 'боёв')}. WN8-эволюция недоступна: снимки не хранят spotted/фраги по танкам.</div>` : `<div class="hint">${esc((ev && ev.note) || 'Нет данных — история копится: эволюция появится после первого дня с боями и снимком.')}</div>`;
-  const radarSvg = (P && c.winrate != null) ? P.radarSvg(P.radarPoints({ winrate: c.winrate, avgDamage: c.avgDamage, survival: c.survival, accuracy: c.hitRate != null ? c.hitRate : c.accuracy, frags: c.fragsPerBattle, battles: c.totalBattles }), { winrate: 50, avgDamage: 1400, survival: 40, accuracy: 75, frags: 0.8, battles: 5000 }, 'Вы vs средний игрок') : '';
+  const radarSvg = (P && c.winrate != null) ? P.radarSvg({ winrate: c.winrate, avgDamage: c.avgDamage, survival: c.survival, accuracy: c.hitRate != null ? c.hitRate : c.accuracy, frags: c.fragsPerBattle, battles: c.totalBattles }, { winrate: 50, avgDamage: 1400, survival: 40, accuracy: 75, frags: 0.8, battles: 5000 }, 'Вы vs средний игрок') : '';
   const pctRows = (pc && pc.rows) ? pc.rows.slice(0, 8).map(r=>`<div class="p1-kv"><span>${esc(r.name || ('Танк ' + r.tankId))}</span><b style="display:inline-flex;align-items:center;gap:5px">${pctRingHtml(r.percentileDamage, r.percentileDamage>=50?'#2ee66b':'#ff9d9d', 'Перцентиль урона', 30)}<span>${r.avgDamage != null ? fmt(r.avgDamage) : '—'}${(r.avgDamage != null && r.expDamage != null) ? deltaPillHtml(r.avgDamage - r.expDamage, 'int', 'Ваш средний урон против эталона среднего игрока', true) : ''} · эталон ${r.expDamage != null ? fmt(r.expDamage) : '—'} · перцентиль ${r.percentileDamage != null ? r.percentileDamage + '%' : '—'}</span></b></div>`).join('') : `<div class="hint">Перцентили появятся после загрузки эталонных значений.</div>`;
   const msVal = (m) => { if (m.kind === 'last' && m.value) { try { return new Date(m.value).toLocaleDateString('ru-RU'); } catch (e) { return String(m.value); } } if (m.kind === 'time') { const h = Math.floor((m.value || 0) / 3600); const mi = Math.round(((m.value || 0) % 3600) / 60); return h + ' ч ' + mi + ' мин'; } return (typeof m.value === 'number') ? fmt(m.value) : esc(String(m.value == null ? '' : m.value)); };
   const ms = (pr.milestones && pr.milestones.feed && pr.milestones.feed.length) ? `<ul class="p1-list">${pr.milestones.feed.slice(0, 8).map(m=>`<li>${esc(m.title || '')}: <b>${msVal(m)}</b></li>`).join('')}</ul>` : `<div class="hint">Рекорды и вехи — по замеченным боям и карьере. Пока пусто.</div>`;
@@ -3529,7 +3756,7 @@ function progressHtmlExe(){
       <div class="card"><h2 style="margin-top:0">🏆 Вехи и рекорды</h2>${ms}</div>
       <div class="card"><h2 style="margin-top:0">🎖 Прогресс знаков классности</h2>${mp}</div>
       <div class="card"><h2 style="margin-top:0">🎮 Что играть сегодня</h2>${playlist}</div>
-      <div class="card"><h2 style="margin-top:0">🎬 Реплеи — лента боёв</h2>${rpFeed}<div style="display:flex;gap:8px;margin-top:10px;flex-wrap:wrap"><button class="btn small primary" id="btnImportReplays">Импорт .wotbreplay</button><button class="btn small" id="btnClearReplays">Очистить ленту</button></div><div class="p1-mut" style="margin-top:6px">${esc(rp.note || 'Карты, режимы, взвод и кредиты — только из импортированных реплеев .wotbreplay. Сервер их не отдаёт.')}</div></div>
+      <div class="card"><h2 style="margin-top:0">🎬 Реплеи — лента боёв</h2>${rpFeed}<div style="display:flex;gap:8px;margin-top:10px;flex-wrap:wrap"><button class="btn small primary" id="btnImportReplays">Импорт .wotbreplay</button><button class="btn small" id="btnClearReplays">Очистить ленту</button></div><div class="hint" id="replayImportMsg" style="margin-top:6px"></div><div class="p1-mut" style="margin-top:6px">${esc(rp.note || 'Карты, режимы, взвод и кредиты — только из импортированных реплеев .wotbreplay. Сервер их не отдаёт.')}</div></div>
       <div class="card"><h2 style="margin-top:0">🗺 Карты и режимы (из реплеев)</h2>${rpMaps || '<div class="hint">Нет данных — импортируйте реплеи.</div>'}${rpModes}${rpPlatoon}</div>
       ${replayAnalyticsHtml229(rp)}
       <div class="card"><h2 style="margin-top:0">👥 Клан</h2>${clanHtml}<div style="display:flex;gap:8px;margin-top:10px;flex-wrap:wrap"><input id="inClanP1Exe" placeholder="Тег клана" style="flex:1;min-width:120px;margin:0"><button class="btn small primary" id="btnClanP1Exe">Загрузить клан</button></div><div class="hint" id="clanMsgExe" style="margin-top:6px"></div></div>
@@ -3540,7 +3767,7 @@ function progressHtmlExe(){
       <div class="card"><h2 style="margin-top:0">📋 Мета-отчёт</h2>${meta}</div>
       <div class="card"><h2 style="margin-top:0">🎲 Викторина и миксер</h2><div style="margin-top:8px"><button class="btn small" id="btnQuizExe">🎲 Угадай танк</button> <button class="btn small" id="btnMixerExe">🔀 Случайный танк</button> <span class="hint" id="quizBoxExe"></span></div><div class="p1-mut" style="margin-top:6px">Угадай танк по ТТХ; миксер — случайный танк на сегодня. Данные — из файлов игры.</div></div>
       <div class="card"><h2 style="margin-top:0">📤 Импорт / экспорт</h2><div class="hint">Экспорт — JSON-пакет профиля одной кнопкой: статистика, реплеи и настройки (без ключей). Импорт — только свой аккаунт, чужой отклоняется; настройки применятся, ключи этого ПК сохранятся.</div><div style="display:flex;gap:8px;margin-top:10px;flex-wrap:wrap"><button class="btn small primary" id="btnExportBundleExe">Экспорт пакета</button><button class="btn small" id="btnImportBundleExe">Импорт пакета</button><button class="btn small" id="btnExportPdfExe">Карточка в PDF</button></div><div class="hint" id="bundleMsgExe" style="margin-top:6px"></div></div>
-      <div class="card"><h2 style="margin-top:0">📺 Для стрима</h2><div class="hint">Ссылка для OBS (виджет сайта без кнопок): <span style="word-break:break-all">${esc(S.streamerUrl || '')}</span></div><div style="margin-top:10px"><button class="btn small" id="btnCopyStreamerExe">Скопировать ссылку OBS</button></div>${(()=>{const o=(S.v230&&S.v230.obs)||{};const al=(S.v230&&S.v230.alerts)||[];return '<div class="hint" style="margin-top:12px">Локальный OBS-оверлей приложения (только этот ПК, 127.0.0.1, с токеном): '+(o.enabled?(o.running?'включён, ссылка для OBS Browser Source: <span style="word-break:break-all">'+escHtml(o.url||'')+'</span>':'включён, но не запустился'+(o.error?' ('+escHtml(o.error)+')':'')):'выключен')+'</div><div style="margin-top:8px;display:flex;gap:8px;flex-wrap:wrap"><button class="btn small" id="btnObsToggleExe">'+(o.enabled?'Выключить локальный оверлей':'Включить локальный оверлей')+'</button>'+(o.running?'<button class="btn small" id="btnCopyObsLocalExe">Скопировать ссылку оверлея</button>':'')+'</div>'+(al.length?'<div class="hint" style="margin-top:8px">Алерты стрима: '+al.map(a=>escHtml(a.title)).join(' · ')+'</div>':'');})()}</div>
+      <div class="card"><h2 style="margin-top:0">📺 Для стрима</h2><div class="hint">Ссылка для OBS (виджет сайта без кнопок): <span style="word-break:break-all">${esc(S.streamerUrl || '')}</span></div><div style="margin-top:10px"><button class="btn small" id="btnCopyStreamerExe">Скопировать ссылку OBS</button></div>${(()=>{const o=(S.v230&&S.v230.obs)||{};const al=(S.v230&&S.v230.alerts)||[];return '<div class="hint" style="margin-top:12px">Локальный OBS-оверлей приложения (только этот ПК, 127.0.0.1, с токеном): '+(o.enabled?(o.running?'включён, ссылка для OBS Browser Source: <span style="word-break:break-all">'+escHtml(o.url||'')+'</span>':'включён, но не запустился'+(o.error?' ('+escHtml(o.error)+')':'')):'выключен')+'</div><div style="margin-top:8px;display:flex;gap:8px;flex-wrap:wrap"><button class="btn small" id="btnObsToggleExe">'+(o.enabled?'Выключить локальный оверлей':'Включить локальный оверлей')+'</button>'+(o.running?'<button class="btn small" id="btnCopyObsLocalExe">Скопировать ссылку оверлея</button>':'')+'<button class="btn small" id="btnObsRotateExe">Сменить токен оверлея</button>'+'</div>'+(al.length?'<div class="hint" style="margin-top:8px">Алерты стрима: '+al.map(a=>escHtml(a.title)).join(' · ')+'</div>':'');})()}</div>
       <div class="card"><h2 style="margin-top:0">🛠 Прочее</h2><div class="p1-mut">Бета-канал — галочка в Настройках → Ключи. Сообщить о проблеме — форма в Настройках → Диагностика. RU-сервер (Lesta): ${esc(S.lestaNote || 'пока не поддерживается')}.</div></div>
     </div>
   </div>`;
@@ -3589,7 +3816,7 @@ function bindProgressExe(){
     } catch (e) { box.innerHTML = '<div class="warn">Не удалось загрузить танк: ' + escHtml(e && e.message ? e.message : 'ошибка') + '</div>'; }
   };
   const bImp = $('btnImportReplays');
-  if (bImp) bImp.onclick = async () => { const r = await window.blitz.importReplays(); if (r && r.ok) load(); };
+  if (bImp) bImp.onclick = async () => { const r = await window.blitz.importReplays(); if (r && r.reason === 'cancelled') { updateMsg = 'Импорт реплеев отменён.'; load(); return; } updateMsg = r ? ('Импорт реплеев: добавлено ' + (r.added || 0) + ', пропущено (уже были) ' + (r.skipped || 0) + ', не удалось ' + (r.failed || 0) + ((r.failedNames && r.failedNames.length) ? ' (' + r.failedNames.slice(0, 5).join(', ') + (r.failedNames.length > 5 ? '…' : '') + ')' : '') + '.') : 'Импорт реплеев не удался.'; load(); }; // ПТ-РЕПЛЕЙ230
   const bClr = $('btnClearReplays');
   const inpRep229 = $('inReplaySearch229');
   if (inpRep229) inpRep229.oninput = () => { replayQuery229 = inpRep229.value; const box = $('replayHistory229'); if (box && typeof ReplayAnalytics229 !== 'undefined') { const found = ReplayAnalytics229.searchHistory((S.replay && S.replay.feed) || [], replayQuery229, { limit: 20 }); box.innerHTML = found.rows.length ? found.rows.map(replayRowHtml229).join('') : '<div class="hint">Ничего не найдено.</div>'; } };
@@ -3634,14 +3861,15 @@ function bindProgressExe(){
   const bOcr = $('btnOcrEconomyAdd');
   if (bOcr) bOcr.onclick = async () => { const m = $('ocrEconomyMsg'); const r = await window.blitz.ocrEconomyAdd({ text: ($('inOcrEconomy') || {}).value || '', tank: ($('inOcrTank') || {}).value || '', credits: ($('inOcrCredits') || {}).value || '', xp: ($('inOcrXp') || {}).value || '', durationMin: ($('inOcrDuration') || {}).value || '' }); if (r && r.ok) { load(); } else if (m) m.textContent = (r && r.message) || 'Не удалось записать бой.'; };
   const bExp = $('btnExportBundleExe');
-  if (bExp) bExp.onclick = async () => { const r = await window.blitz.exportBundle(); const msg = $('bundleMsgExe'); if (msg) msg.textContent = r && r.ok ? 'Пакет сохранён: ' + (r.path || '') : 'Экспорт не удался: ' + ((r && r.message) || ''); };
+  if (bExp) bExp.onclick = async () => { const r = await window.blitz.exportBundle(); const msg = $('bundleMsgExe'); if (msg) msg.textContent = r && r.ok ? 'Пакет сохранён: ' + (r.path || '') : (r && r.reason === 'cancelled' ? 'Экспорт отменён.' : 'Экспорт не удался: ' + ((r && r.message) || 'неизвестная ошибка')); };
   const bImpB = $('btnImportBundleExe');
-  if (bImpB) bImpB.onclick = async () => { if (!await askDestructive('import-stats')) return; const r = await window.blitz.importStats(); /* ПД */ const msg = $('bundleMsgExe'); if (msg) msg.textContent = r && r.ok ? 'Импортировано.' : 'Импорт отклонён: ' + ((r && r.message) || ''); if (r && r.ok) load(); };
+  if (bImpB) bImpB.onclick = async () => { if (!await askDestructive('import-stats')) return; const r = await window.blitz.importStats(); /* ПД */ const msg = $('bundleMsgExe'); if (msg) msg.textContent = r && r.ok ? 'Импортировано.' : (r && r.reason === 'cancelled' ? 'Импорт отменён.' : 'Импорт отклонён: ' + ((r && r.message) || 'неизвестная ошибка')); if (r && r.ok) load(); };
   const bPdf = $('btnExportPdfExe');
-  if (bPdf) bPdf.onclick = async () => { const r = await window.blitz.exportCardPdf(); const msg = $('bundleMsgExe'); if (msg) msg.textContent = r && r.ok ? 'PDF сохранён: ' + (r.path || '') : 'PDF не сделан: ' + ((r && r.message) || ''); };
+  if (bPdf) bPdf.onclick = async () => { const r = await window.blitz.exportCardPdf(); const msg = $('bundleMsgExe'); if (msg) msg.textContent = r && r.ok ? 'PDF сохранён: ' + (r.path || '') : (r && r.reason === 'cancelled' ? 'Создание PDF отменено.' : 'PDF не сделан: ' + ((r && r.message) || 'неизвестная ошибка')); };
   const bStr = $('btnCopyStreamerExe');
   if (bStr) bStr.onclick = async () => { try { await navigator.clipboard.writeText(S.streamerUrl || ''); bStr.textContent = '✓ Скопировано'; setTimeout(() => { bStr.textContent = 'Скопировать ссылку OBS'; }, 2000); } catch (e) { bStr.textContent = 'Не удалось скопировать'; } };
   const bObsT = $('btnObsToggleExe'); if (bObsT) bObsT.onclick = async () => { await window.blitz.saveSettings({obsOverlayEnabled: !(S.settings && S.settings.obsOverlayEnabled)}); load(); };
+  const bObsR = $('btnObsRotateExe'); if (bObsR) bObsR.onclick = async () => { await window.blitz.saveSettings({obsTokenRotate: true}); load(); };
   const bObsC = $('btnCopyObsLocalExe'); if (bObsC) bObsC.onclick = async () => { try { await navigator.clipboard.writeText((S.v230 && S.v230.obs && S.v230.obs.url) || ''); bObsC.textContent = '✓ Скопировано'; } catch (e) { bObsC.textContent = 'Не удалось скопировать'; } };
   const bQuiz = $('btnQuizExe');
   if (bQuiz) bQuiz.onclick = () => {
@@ -3682,6 +3910,55 @@ function sesAvgDamageDeltaHtml(S){
     return ' · Ср. урон сессии: ' + fmt(before) + ' → ' + fmt(after) + ' (' + (d >= 0 ? '+' : '') + fmt(d) + ')';
   } catch (e) { return ''; }
 }
+// 2.3.0 фронт AD: тренер сессии из payload main (v230.coachPlan +
+// v230.battleClusters) — раньше считался в каждый broadcast и нигде не
+// показывался. Coverage честно рядом с цифрами: среднее по части боёв
+// не выдаётся за среднее по всем.
+function coach230Html(){
+  const v=S.v230||{}; const plan=v.coachPlan; const clusters=Array.isArray(v.battleClusters)?v.battleClusters:[];
+  if(!plan||typeof plan!=='object') return '';
+  const actionLab=plan.action==='break'?'Перерыв':plan.action==='goal-done'?'Цели выполнены':'Продолжаем';
+  const goals=(Array.isArray(plan.goals)?plan.goals:[]).map(g=>{
+    const lab=g.key==='battles'?'Бои':g.key==='winrate'?'Винрейт':'Ср. урон';
+    const cur=g.current==null?'—':String(g.current).replace('.',',');
+    const cov=(g.known!=null&&g.battles!=null&&g.known<g.battles)?` (данные по ${g.known}/${g.battles} ${plural(g.battles, 'бой', 'боя', 'боёв')})`:'';
+    return `<div class="hint">${lab}: <b>${escHtml(cur)} / ${escHtml(String(g.target).replace('.',','))}</b> ${g.done?'✓':'· осталось '+escHtml(String(g.left==null?'—':g.left).replace('.',','))}${escHtml(cov)}</div>`;
+  }).join('');
+  const cl=clusters.length?`<div style="margin-top:8px">${clusters.map(b=>`<div class="hint">${escHtml(b.label||b.type||'—')}: <b>${fmt(b.battles)}</b> ${plural(b.battles,'бой','боя','боёв')} (${b.share==null?'—':String(Math.round(b.share*1000)/10).replace('.',',')+'%'}) · винрейт ${b.winrate==null?'—':pct(b.winrate)}${b.known!=null&&b.known<b.battles?' (исход известен по '+b.known+'/'+b.battles+')':''} · ср. урон ${b.avgDamage==null?'—':fmt(b.avgDamage)}${b.damageKnown!=null&&b.damageKnown<b.battles?' (урон известен по '+b.damageKnown+'/'+b.battles+')':''}</div>`).join('')}</div>`:'';
+  return `<div class="card" style="margin-top:14px"><div class="lab">🧭 План тренера сессии</div>`
+    +`<div class="hint" style="margin-top:6px"><b>${escHtml(actionLab)}</b> — ${escHtml(plan.reason||'')}</div>`
+    +`<div class="hint">Боёв без перерыва: <b>${fmt(plan.sinceBreak)}</b> · серия поражений: <b>${fmt(plan.lossStreak)}</b> · серия побед: <b>${fmt(plan.winStreak)}</b>${plan.nextCheckpointIn?` · следующая проверка плана через ${fmt(plan.nextCheckpointIn)} ${plural(plan.nextCheckpointIn,'бой','боя','боёв')}`:''}</div>`
+    +(goals?`<div style="margin-top:8px">${goals}</div>`:'')+cl+`</div>`;
+}
+// 2.3.0: сводка реплеев и сверка API↔реплей из payload main
+// (v230.replaySummary + v230.apiVsReplay) — раньше считались в каждый
+// broadcast и нигде не показывались. Нет реплеев — карточки нет.
+function replay230Html(){
+  const v=S.v230||{}; const rs=v.replaySummary; const cmp=v.apiVsReplay;
+  if(!rs||typeof rs!=='object'||!rs.battles) return '';
+  const avgDmg=rs.fields&&rs.fields.damage?rs.fields.damage.avg:null;
+  const eco=rs.economy||{};
+  const ecoTxt=eco.complete&&eco.netCredits!=null
+    ? 'чистые кредиты: <b>'+fmt(eco.netCredits)+'</b>'
+    : 'чистые кредиты не считаются: расходы известны не по всем боям';
+  const quar=Array.isArray(rs.quarantined)&&rs.quarantined.length
+    ? ' · в карантине аномальных: <b>'+rs.quarantined.length+'</b>' : '';
+  let cmpTxt='';
+  if(cmp&&typeof cmp==='object'){
+    const contra=Array.isArray(cmp.contradictions)?cmp.contradictions:[];
+    const unknown=Array.isArray(cmp.unknown)?cmp.unknown:[];
+    if(contra.length) cmpTxt='<div class="hint" style="margin-top:6px">Сверка API↔реплей: расхождения — '
+      +contra.map(x=>escHtml(String(x.field||''))+': API '+fmt(x.api)+' / реплей '+fmt(x.replay)).join(' · ')+'</div>';
+    else if(unknown.length) cmpTxt='<div class="hint" style="margin-top:6px">Сверка API↔реплей: противоречий нет, неизвестно по полям: '
+      +escHtml(unknown.join(', '))+'.</div>';
+    else cmpTxt='<div class="hint" style="margin-top:6px">Сверка API↔реплей: цифры сходятся.</div>';
+  }
+  return '<div class="card" style="margin-top:14px"><div class="lab">🎬 Реплеи: сводка и сверка</div>'
+    +'<div class="hint" style="margin-top:6px">Боёв по реплеям: <b>'+fmt(rs.battles)+'</b>'
+    +' · винрейт '+(rs.winrate==null?'—':pct(rs.winrate))
+    +' · ср. урон '+(avgDmg==null?'—':fmt(avgDmg))
+    +' · '+ecoTxt+quar+'</div>'+cmpTxt+'</div>';
+}
 function sessionHtml(c, ses){
   return `
   <div class="card session-card">
@@ -3704,6 +3981,7 @@ function sessionHtml(c, ses){
       <span class="hint" id="sessionCardMsg"></span>
     </div>
     <div class="hint" style="margin-top:8px">Сессия с ${ses.startedAt?new Date(ses.startedAt).toLocaleString('ru-RU'):'—'}${ses.battles===0?' · Боёв пока нет — сыграйте бой.':''} · Всего урона: <b style="color:${damageColor(ses.avgDamage)}">${fmt(ses.damage)}</b> · «Сегодня» — с полуночи. Танк определяется сам.</div>
+    ${(()=>{const svc=S.wgAccuracy&&S.wgAccuracy.sessionVsCareer;const stk=S.wgAccuracy&&S.wgAccuracy.streak;const parts=[];if(svc&&svc.winrateDeltaPct!=null)parts.push('винрейт сессии против карьерного: '+(svc.winrateDeltaPct>0?'+':'')+String(svc.winrateDeltaPct).replace('.',',')+'%');if(svc&&svc.avgDamageDelta!=null)parts.push('средний урон против карьерного: '+(svc.avgDamageDelta>0?'+':'')+fmt(Math.round(svc.avgDamageDelta)));if(stk&&stk.kind&&stk.count>=2)parts.push('текущая серия: '+(stk.kind==='win'?'побед':stk.kind==='loss'?'поражений':'ничьих')+' ×'+stk.count);return parts.length?'<div class="hint" style="margin-top:4px">Сессия vs карьера: '+escHtml(parts.join(' · '))+'</div>':'';})()}
     <div class="card" style="margin-top:14px"><div class="lab">🔍 Скаут состава боя (OCR)</div><div class="hint">Сделайте скриншот экрана загрузки боя 7×7, выберите файл — приложение локально распознает ники и покажет статистику 14 игроков. Скриншот никуда не отправляется.</div><div style="margin-top:10px;display:flex;gap:8px;flex-wrap:wrap"><button class="btn small primary" id="btnScoutBattle">Сканировать состав боя</button></div><div id="scoutOut" style="margin-top:10px">${scoutHtml()}</div></div>
     <div class="hint" id="tip"></div>
   </div>
@@ -3747,6 +4025,8 @@ function sessionHtml(c, ses){
       </div>
     </div></div>
   </div>
+  ${coach230Html()}
+  ${replay230Html()}
   ${smartAnalysisHtml()}
   ${aiAccountBlockHtml()}
   ${aiSessionBlockHtml()}
@@ -3781,7 +4061,7 @@ function themePreviewHtml(theme){
   </div>`;
 }
 function settingsHtml(){
-  const tab=(id,label)=>`<button class="btn small${setTab===id?' on':''}" role="tab" aria-selected="${setTab===id}" data-settab="${id}">${label}</button>`;
+  const tab=(id,label)=>`<button class="btn small${setTab===id?' on':''}" role="tab" aria-selected="${setTab===id}" aria-controls="setPane${id[0].toUpperCase()+id.slice(1)}" tabindex="${setTab===id?0:-1}" id="setTab-${id}" data-settab="${id}">${label}</button>`;
   const pane=(id,suf,inner)=>`<div id="setPane${suf}" role="tabpanel" style="margin-top:12px;${setTab===id?'':'display:none'}">${inner}</div>`;
   const ACCENTS = [
     { v: 'orange', n: 'Оранжевый', adj: 'оранжевого', c: '#ff7a1a' },
@@ -3813,34 +4093,34 @@ function settingsHtml(){
   const appearance = `
       <div class="lab">Дизайн</div>
       <div style="display:grid;grid-template-columns:repeat(2,1fr);gap:8px;margin-top:8px">
-        ${UI_THEMES.map(t=>`<button class="theme-tile ${(S.settings.uiTheme||'premium')===t.v?'on':''}" data-ui-theme-btn="${t.v}" data-tip="<b>${t.n}</b><br>${t.d} Применяется сразу, выбор запоминается."><span class="design-preview ${t.v}"><span class="dp-head">BLITZ STATS</span><span class="dp-row"><span class="dp-tab">Статистика · пример</span><span class="dp-num">61,95%</span></span></span><span>${t.n}${(S.settings.uiTheme||'premium')===t.v?' ✓':''}</span></button>`).join('')}
+        ${UI_THEMES.map(t=>`<button aria-pressed="${!!((S.settings.uiTheme||'premium')===t.v)}" class="theme-tile ${(S.settings.uiTheme||'premium')===t.v?'on':''}" data-ui-theme-btn="${t.v}" data-tip="<b>${t.n}</b><br>${t.d} Применяется сразу, выбор запоминается."><span class="design-preview ${t.v}"><span class="dp-head">BLITZ STATS</span><span class="dp-row"><span class="dp-tab">Статистика · пример</span><span class="dp-num">61,95%</span></span></span><span>${t.n}${(S.settings.uiTheme||'premium')===t.v?' ✓':''}</span></button>`).join('')}
       </div>
       <div class="lab">Схема</div>
-      <div class="toggle" role="group" aria-label="Схема оформления" style="margin-top:8px"><button data-scheme-btn="dark" class="${effScheme==='dark'?'on':''}" data-tip="<b>Тёмная схема</b><br>Вернёт вашу прежнюю тёмную тему (Военная, Неон и т.д. не теряются). Применяется сразу.">${(typeof PremiumLook!=='undefined' ? PremiumLook.lucide('moon',16) : '')} Тёмная</button><button data-scheme-btn="light" class="${effScheme==='light'?'on':''}" data-tip="<b>Светлая схема</b><br>Включит тему «Светлая»; текущая тёмная тема запомнится и вернётся кнопкой «Тёмная». Применяется сразу.">${(typeof PremiumLook!=='undefined' ? PremiumLook.lucide('sun',16) : '')} Светлая</button></div>
+      <div class="toggle" role="group" aria-label="Схема оформления" style="margin-top:8px"><button aria-pressed="${!!(effScheme==='dark')}" data-scheme-btn="dark" class="${effScheme==='dark'?'on':''}" data-tip="<b>Тёмная схема</b><br>Вернёт вашу прежнюю тёмную тему (Военная, Неон и т.д. не теряются). Применяется сразу.">${(typeof PremiumLook!=='undefined' ? PremiumLook.lucide('moon',16) : '')} Тёмная</button><button aria-pressed="${!!(effScheme==='light')}" data-scheme-btn="light" class="${effScheme==='light'?'on':''}" data-tip="<b>Светлая схема</b><br>Включит тему «Светлая»; текущая тёмная тема запомнится и вернётся кнопкой «Тёмная». Применяется сразу.">${(typeof PremiumLook!=='undefined' ? PremiumLook.lucide('sun',16) : '')} Светлая</button></div>
       <div class="lab" style="margin-top:12px">Доступность</div>
-      <div class="toggle" role="group" aria-label="Режим для дальтоников" style="margin-top:8px"><button data-colorblind-btn="off" class="${!(S.settings.colorblind)?'on':''}" data-tip="<b>Обычные цвета</b><br>Победа — зелёный, поражение — красный, как раньше.">Обычные цвета</button><button data-colorblind-btn="on" class="${S.settings.colorblind?'on':''}" data-tip="<b>Режим для дальтоников</b><br>Победа — голубой, поражение — оранжевый.">Для дальтоников</button></div>
+      <div class="toggle" role="group" aria-label="Режим для дальтоников" style="margin-top:8px"><button aria-pressed="${!!(!(S.settings.colorblind))}" data-colorblind-btn="off" class="${!(S.settings.colorblind)?'on':''}" data-tip="<b>Обычные цвета</b><br>Победа — зелёный, поражение — красный, как раньше.">Обычные цвета</button><button aria-pressed="${!!(S.settings.colorblind)}" data-colorblind-btn="on" class="${S.settings.colorblind?'on':''}" data-tip="<b>Режим для дальтоников</b><br>Победа — голубой, поражение — оранжевый.">Для дальтоников</button></div>
       <div class="hint">Победа — голубой, поражение — оранжевый.</div>
       <label class="hint" style="margin-top:14px">Фон и картинки приложения — нажмите на оформление, фон сменится сразу</label>
       <div style="display:grid;grid-template-columns:repeat(2,1fr);gap:8px;margin-top:8px">
-        ${themes.map(t=>`<button class="theme-tile ${S.settings.theme===t.v?'on':''}" data-theme-tile="${t.v}" data-tip="<b>${t.n}</b><br>Фон приложения — картинка «${t.n}» с затемнением, чтобы цифры читались."><img src="${t.img}" alt="${t.n}"><span>${t.n}${S.settings.theme===t.v?' ✓':''}</span></button>`).join('')}
-        <button class="theme-tile ${S.settings.theme==='classic'?'on':''}" data-theme-tile="classic" data-tip="<b>Классический тёмный</b><br>Фон без картинки — тёмный градиент."><span class="theme-tile-classic"></span><span>Классический тёмный${S.settings.theme==='classic'?' ✓':''}</span></button>
+        ${themes.map(t=>`<button aria-pressed="${!!(S.settings.theme===t.v)}" class="theme-tile ${S.settings.theme===t.v?'on':''}" data-theme-tile="${t.v}" data-tip="<b>${t.n}</b><br>Фон приложения — картинка «${t.n}» с затемнением, чтобы цифры читались."><img src="${t.img}" alt="${t.n}"><span>${t.n}${S.settings.theme===t.v?' ✓':''}</span></button>`).join('')}
+        <button aria-pressed="${!!(S.settings.theme==='classic')}" class="theme-tile ${S.settings.theme==='classic'?'on':''}" data-theme-tile="classic" data-tip="<b>Классический тёмный</b><br>Фон без картинки — тёмный градиент."><span class="theme-tile-classic"></span><span>Классический тёмный${S.settings.theme==='classic'?' ✓':''}</span></button>
       </div>
       <label class="hint" style="margin-top:14px">Анимированный фон — выберите вариант</label>
       <div class="toggle" role="group" aria-label="Анимированный фон" style="flex-wrap:wrap;margin-top:8px">
-        <button data-bgfx="off" class="${bgFxVariant()==='off'?'on':''}" data-tip="<b>Анимированный фон — выключен</b><br>Фон обычный, без анимации — как раньше.">Выкл</button>
-        <button data-bgfx="sparks" class="${bgFxVariant()==='sparks'?'on':''}" data-tip="<b>Искры</b><br>Золотые искры поднимаются вверх, как угли от костра. Без больших пятен огня.">${(typeof PremiumLook!=='undefined' ? PremiumLook.lucide('sparkles',16) : '')} Искры</button>
-        <button data-bgfx="fire" class="${bgFxVariant()==='fire'?'on':''}" data-tip="<b>Огонь</b><br>Искры и большие тёплые пятна пламени поднимаются снизу — тот вид, что был при «Вкл».">${(typeof PremiumLook!=='undefined' ? PremiumLook.lucide('flame',16) : '')} Огонь</button>
-        <button data-bgfx="smoke" class="${bgFxVariant()==='smoke'?'on':''}" data-tip="<b>Дым</b><br>Медленные серые облака дыма поднимаются вверх. Спокойный, неяркий вариант.">${(typeof PremiumLook!=='undefined' ? PremiumLook.lucide('wind',16) : '')} Дым</button>
-        <button data-bgfx="snow" class="${bgFxVariant()==='snow'?'on':''}" data-tip="<b>Снег</b><br>Белые хлопья снега медленно падают вниз и покачиваются.">${(typeof PremiumLook!=='undefined' ? PremiumLook.lucide('snowflake',16) : '')} Снег</button>
-        <button data-bgfx="rain" class="${bgFxVariant()==='rain'?'on':''}" data-tip="<b>Дождь</b><br>Быстрые струи дождя падают вниз.">${(typeof PremiumLook!=='undefined' ? PremiumLook.lucide('cloud-rain',16) : '')} Дождь</button>
-        <button data-bgfx="aurora" class="${bgFxVariant()==='aurora'?'on':''}" data-tip="<b>Аврора</b><br>Медленные цветные переливы — чистый CSS, без canvas и без нагрузки на процессор. Самый лёгкий анимированный фон.">🌌 Аврора</button>
+        <button aria-pressed="${!!(bgFxVariant()==='off')}" data-bgfx="off" class="${bgFxVariant()==='off'?'on':''}" data-tip="<b>Анимированный фон — выключен</b><br>Фон обычный, без анимации — как раньше.">Выкл</button>
+        <button aria-pressed="${!!(bgFxVariant()==='sparks')}" data-bgfx="sparks" class="${bgFxVariant()==='sparks'?'on':''}" data-tip="<b>Искры</b><br>Золотые искры поднимаются вверх, как угли от костра. Без больших пятен огня.">${(typeof PremiumLook!=='undefined' ? PremiumLook.lucide('sparkles',16) : '')} Искры</button>
+        <button aria-pressed="${!!(bgFxVariant()==='fire')}" data-bgfx="fire" class="${bgFxVariant()==='fire'?'on':''}" data-tip="<b>Огонь</b><br>Искры и большие тёплые пятна пламени поднимаются снизу — тот вид, что был при «Вкл».">${(typeof PremiumLook!=='undefined' ? PremiumLook.lucide('flame',16) : '')} Огонь</button>
+        <button aria-pressed="${!!(bgFxVariant()==='smoke')}" data-bgfx="smoke" class="${bgFxVariant()==='smoke'?'on':''}" data-tip="<b>Дым</b><br>Медленные серые облака дыма поднимаются вверх. Спокойный, неяркий вариант.">${(typeof PremiumLook!=='undefined' ? PremiumLook.lucide('wind',16) : '')} Дым</button>
+        <button aria-pressed="${!!(bgFxVariant()==='snow')}" data-bgfx="snow" class="${bgFxVariant()==='snow'?'on':''}" data-tip="<b>Снег</b><br>Белые хлопья снега медленно падают вниз и покачиваются.">${(typeof PremiumLook!=='undefined' ? PremiumLook.lucide('snowflake',16) : '')} Снег</button>
+        <button aria-pressed="${!!(bgFxVariant()==='rain')}" data-bgfx="rain" class="${bgFxVariant()==='rain'?'on':''}" data-tip="<b>Дождь</b><br>Быстрые струи дождя падают вниз.">${(typeof PremiumLook!=='undefined' ? PremiumLook.lucide('cloud-rain',16) : '')} Дождь</button>
+        <button aria-pressed="${!!(bgFxVariant()==='aurora')}" data-bgfx="aurora" class="${bgFxVariant()==='aurora'?'on':''}" data-tip="<b>Аврора</b><br>Медленные цветные переливы — чистый CSS, без canvas и без нагрузки на процессор. Самый лёгкий анимированный фон.">🌌 Аврора</button>
       </div>
       <div class="hint">По умолчанию выключено. Вариант применяется сразу и запоминается.</div>
       ${bgFxReduced() ? (S.settings.animatedBg ? '<div class="hint" style="margin-top:8px">В системе включено «Уменьшение движения», но вы явно выбрали вариант анимации здесь — он работает несмотря на системную настройку.</div>' : '<div class="hint" style="margin-top:8px">В системе включено «Уменьшение движения» — но ваш выбор важнее: выберите любой вариант, и анимация заработает несмотря на системную настройку.</div>') : ''}
       <div class="lab" style="margin-top:12px">Цвет акцента</div>
-      <div class="accent-row">${ACCENTS.map(a=>`<button class="accent-dot ${(S.settings.accent||'orange')===a.v?'on':''}" style="--c:${a.c};background:${a.c}" data-accent-btn="${a.v}" title="${a.n}" data-tip="<b>Цвет акцента — ${a.n}</b><br>Кнопки, ссылки и выделения приложения — ${a.adj} цвета. Применяется сразу, выбор запоминается.">${(S.settings.accent||'orange')===a.v?'✓':''}</button>`).join('')}</div>
+      <div class="accent-row">${ACCENTS.map(a=>`<button aria-pressed="${!!((S.settings.accent||'orange')===a.v)}" class="accent-dot ${(S.settings.accent||'orange')===a.v?'on':''}" style="--c:${a.c};background:${a.c}" data-accent-btn="${a.v}" title="${a.n}" data-tip="<b>Цвет акцента — ${a.n}</b><br>Кнопки, ссылки и выделения приложения — ${a.adj} цвета. Применяется сразу, выбор запоминается.">${(S.settings.accent||'orange')===a.v?'✓':''}</button>`).join('')}</div>
       <div class="lab" style="margin-top:12px">Стиль кнопок и шрифта</div>
-      <div class="toggle" role="group" aria-label="Стиль кнопок и шрифта">${STYLES.map(s=>`<button data-style-btn="${s.v}" class="${(S.settings.uiStyle||'classic')===s.v?'on':''}" data-tip="<b>Стиль — ${s.n}</b><br>${s.d} Применяется сразу, выбор запоминается.">${s.n}</button>`).join('')}</div>
+      <div class="toggle" role="group" aria-label="Стиль кнопок и шрифта">${STYLES.map(s=>`<button aria-pressed="${(S.settings.uiStyle||'classic')===s.v}" data-style-btn="${s.v}" class="${(S.settings.uiStyle||'classic')===s.v?'on':''}" data-tip="<b>Стиль — ${s.n}</b><br>${s.d} Применяется сразу, выбор запоминается.">${s.n}</button>`).join('')}</div>
       <div class="lab" style="margin-top:12px">Предпросмотр — так будет выглядеть приложение</div>
       ${themePreviewHtml(S.settings.theme || 'battle')}
       <div class="hint">Выбор запоминается и применяется сразу. Все темы — с затемнением, чтобы цифры читались одинаково хорошо.</div>`;
@@ -3917,14 +4197,14 @@ function settingsHtml(){
       </select>
       <div class="hint" style="margin-top:6px">${escHtml(tr('settings.languageHint','Переведены вкладки и ключевые заголовки; остальной интерфейс пока на русском.'))}</div>
       <div class="lab" style="margin-top:14px">Discord Rich Presence</div>
-      <label class="hint" style="display:block;margin-top:6px"><input type="checkbox" id="inDiscordEnabled" ${S.settings.discordEnabled?'checked':''}> Показывать статус в Discord (танк, винрейт сессии) — сохраняется кнопкой ниже вместе с Client ID</label>
+      <label class="hint" style="display:block;margin-top:6px"><input type="checkbox" id="inDiscordEnabled" ${S.settings.discordEnabled?'checked':''}> Показывать статус в Discord (ник игрока, танк, винрейт сессии — видно друзьям в Discord) — сохраняется кнопкой ниже вместе с Client ID</label>
       <input id="inDiscordClientId" style="margin-top:6px" placeholder="Discord Client ID (Application ID)" value="${escHtml(S.settings.discordClientId||'')}">
       <div style="margin-top:6px"><button class="btn small primary" id="btnSaveDiscord">Сохранить Discord: статус и Client ID</button> <span class="hint" id="discordMsg">${S.discord ? (S.discord.connected ? '✓ Discord подключён' : S.discord.hasClientId ? (S.discord.installed ? 'Client ID задан, Discord не подключён (запустите Discord)' : 'Модуль статуса недоступен в этой сборке') : 'Client ID не задан — статус не показывается') : ''}</span></div>
       <div class="hint" style="margin-top:6px">Как получить Client ID: сайт Discord для разработчиков → New Application «Blitz Stats» → скопировать Application ID. Без Client ID статус честно отключён — приложение не падает.</div>
       <div class="lab" style="margin-top:14px">Озвучка «Умного разбора»</div>
       <label class="hint" style="display:block;margin-top:6px"><input type="checkbox" id="inSpeechEnabled" ${S.settings.speechEnabled?'checked':''}> Кнопка «Прослушать разбор» в окне «Умного разбора» (Web Speech API, бесплатно, без ключа)</label>
       <label class="hint" style="margin-top:6px">Скорость речи: <span id="speechRateVal">${S.settings.speechRate||1}</span></label>
-      <input id="inSpeechRate" type="range" min="0.5" max="2" step="0.1" value="${S.settings.speechRate||1}">
+      <input id="inSpeechRate" type="range" min="0.5" max="2" step="0.1" value="${S.settings.speechRate||1}" aria-label="Скорость речи" data-unit="×" aria-valuetext="${S.settings.speechRate||1}×">
       <div class="hint">Если русского голоса в системе нет — разбор озвучивается системным голосом, об этом честно написано в окне разбора.</div>
       <label class="hint" style="display:block;margin-top:10px"><input type="checkbox" id="inConfetti" ${S.settings.confetti!==false?'checked':''}> Конфетти — салют при победе, серии побед (3/5/10), рекорде, новом Мастере, закрытой цели и новой медали. Выключенное конфетти не мешает статистике</label>
       <div style="margin-top:10px">
@@ -3932,7 +4212,9 @@ function settingsHtml(){
         <select id="inSoundTheme" style="margin-top:6px" data-tip="<b>Звуки уведомлений</b><br>Звуки после боя и сигналов интерфейса. «Выключены» — полная тишина.">
           ${[['off','Выключены'],['classic','Классика'],['soft','Мягкие'],['arcade','Аркада']].map(([v,l])=>`<option value="${v}" ${((S.settings.soundTheme||'off')===v)?'selected':''}>${l}</option>`).join('')}
         </select>
-        <button class="btn small" id="btnTestSound" style="margin-left:8px" title="Прослушать звук победы для выбранной темы">▶ Прослушать</button>
+        <button class="btn small" id="btnTestSound" style="margin-left:8px" title="Прослушать звук победы для выбранной темы">▶ Прослушать</button> <span class="hint" id="testSoundMsg"></span>
+        <label class="hint" style="display:block;margin-top:8px">Громкость звуков: <span id="soundVolumeVal">${typeof S.settings.soundVolume==='number'?S.settings.soundVolume:100}</span>%</label>
+        <input id="inSoundVolume" type="range" min="0" max="100" step="5" value="${typeof S.settings.soundVolume==='number'?S.settings.soundVolume:100}" aria-label="Громкость звуков" data-unit="%" aria-valuetext="${typeof S.settings.soundVolume==='number'?S.settings.soundVolume:100}%">
         <div class="hint" style="margin-top:4px">Разные звуки для победы, поражения, рекорда, обновления и нескольких боёв. По умолчанию выключены — выберите тему, чтобы включить.</div>
       </div>
       <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:10px">
@@ -3945,12 +4227,16 @@ function settingsHtml(){
       <div class="hint" style="margin-top:6px">Если виден старый значок — это кэш Windows: приложение обновляет его само при первом запуске новой версии.</div>
       <div class="hint" id="setLastFetch" style="margin-top:10px">Последнее обновление данных: ${S.lastFetchAt?new Date(S.lastFetchAt).toLocaleString('ru-RU'):'—'}<br>Данные сервера обновлены: ${S.career&&S.career.updatedAt?new Date(S.career.updatedAt).toLocaleString('ru-RU'):'—'} (время последнего обновления статистики на сервере)</div>
       <div class="lab" style="margin-top:14px">Диагностика и ошибки</div>
-      <label class="hint" style="display:block;margin-top:10px"><input type="checkbox" id="inErrorReporting" ${S.settings.errorReporting!==false?'checked':''}> Отправлять отчёты об ошибках разработчику — автоматические отчёты о сбоях и работе приложения</label>
-      <label class="hint" style="display:block;margin-top:10px"><input type="checkbox" id="inAnalyticsOptIn" ${S.settings.analyticsOptIn?'checked':''}> Отправлять анонимную статистику использования — какие вкладки открывают, без ника, ключей и личных данных. По умолчанию выключено</label>
+      <label class="hint" style="display:block;margin-top:10px"><input type="checkbox" id="inErrorReporting" ${S.settings.errorReporting===true?'checked':''}> Отправлять отчёты об ошибках разработчику — автоматические отчёты о сбоях и работе приложения (по умолчанию выключено, включается только вами)</label>
+      <label class="hint" style="display:block;margin-top:10px"><input type="checkbox" id="inCrashDumpConsent" ${S.settings.crashDumpConsent?'checked':''}> Отправлять дампы аварий (crash dump, файл .dmp целиком — снимок памяти процесса, может содержать ник и ключи) разработчику. Отдельное согласие, по умолчанию выключено; без него удалённый флаг канала дампы не отправляет</label>
+      <label class="hint" style="display:block;margin-top:10px"><input type="checkbox" id="inAnalyticsOptIn" ${S.settings.analyticsOptIn?'checked':''}> Отправлять анонимную статистику использования в PostHog (eu.i.posthog.com) — какие вкладки открывают, без ника, ключей и личных данных. По умолчанию выключено; работает только с ключом проекта PostHog ниже</label>
+      <label class="hint" style="display:block;margin-top:6px">Ключ проекта PostHog ${S.settings.hasAnalyticsKey?'(задан)':'(не задан — аналитика молчит)'}</label>
+      <input id="inAnalyticsKey" type="password" placeholder="PostHog project key" value="">
+      <div style="margin-top:14px"><button class="btn small" id="btnDeleteAllData">Удалить все данные приложения</button> <span class="hint">Настройки, ключи, лицензия, история, логи и очереди на этом ПК будут удалены, приложение закроется.</span></div>
       <label class="hint" style="display:block;margin-top:10px"><input type="checkbox" id="inUpdateDeferGame" ${S.settings.updateDeferDuringGame!==false?'checked':''}> Откладывать скачивание обновления, пока идёт игра (проверка обновлений не откладывается; кнопка «Обновить» работает всегда)</label>
       <label class="hint" style="display:block;margin-top:10px"><input type="checkbox" id="inUpdateMetered" ${S.settings.updateMeteredConnection?'checked':''}> Это подключение лимитное — не скачивать обновление автоматически</label>
       <label class="hint" style="display:block;margin-top:10px"><input type="checkbox" id="inGpuSafeMode" ${S.settings.gpuSafeMode?'checked':''}> Отключить аппаратное ускорение (если окно белое или мерцает) — применится после перезапуска</label>
-      <div class="hint">Отправляются только технические данные. Ключи, почта и данные компьютера НЕ отправляются — только хэш этого ПК. Подробнее — во вкладке «Диагностика».</div>
+      <div class="hint">В отчёт входят: тип отчёта, версия, платформа и архитектура, случайный ID отчётов (не отпечаток железа), время, ошибка, результаты самодиагностики с деталями, счётчики, хвост лога и диагностика знаков. Ключи и почта вычищаются. Подробнее — во вкладке «Диагностика» и в политике конфиденциальности на сайте.</div>
       <div class="hint" style="margin-top:6px">Сообщить о проблеме — форма во вкладке «Диагностика». Ник и ключи в отчёт не попадают.</div>`;
   return `<h2>⚙ Настройки</h2><div class="card">
       <div class="tabnav" style="margin-top:0" role="tablist" aria-label="Настройки">
@@ -4033,7 +4319,7 @@ function diagnosticsHtml(){
     ${explHtml}
     <div class="hint" style="margin-top:6px">Графика: <b>${d.graphics && d.graphics.hwAccelerationDisabled ? 'программный рендер (аппаратное ускорение отключено' + (d.graphics.autoSafeMode ? ' автоматически после серии падений' : '') + ')' : 'аппаратное ускорение включено'}</b>. Переключатель — в Настройки → Остальное.</div>
     <div class="lab" style="margin-top:14px">Отчёты разработчику</div>
-    <div class="hint" style="margin-top:6px">Отправка отчётов: <b>${(S.settings.errorReporting!==false)?'включена':'выключена'}</b> (галочка — во вкладке «Остальное»). ${d.endpointSet ? 'Приёмник отчётов настроен — отчёты уходят разработчику.' : 'Приёмник отчётов пока не настроен — отчёты копятся на этом ПК и уйдут после настройки.'} В очереди сейчас: <b>${d.queued||0}</b>.${(()=>{const v=d.v230||{};const ob=v.outbox;const pv=v.reportPreview;const q=v.reportQuality;let h='';if(ob)h+=' Outbox: ошибок '+ob.errors+', рабочих '+ob.work+', попыток максимум '+ob.maxAttempts+'.';if(pv)h+=' Предпросмотр последнего отчёта в очереди: '+(pv.kind==='work'?'рабочий':'ошибка')+', версия '+escHtml(pv.version||'—')+', проверок '+pv.checksTotal+' (провалено '+pv.checksFailed+'), полнота контекста '+pv.completeness+'%'+(pv.missing&&pv.missing.length?' (не хватает: '+pv.missing.map(escHtml).join(', ')+')':'')+', размер '+pv.bytes+' байт.';if(q)h+=' Качество отчётов в очереди: средняя полнота '+q.avgCompleteness+'%, валидных '+q.validShare+'%.';const ht=v.health230&&v.health230.historyTrend;if(ht)h+=' История здоровья: '+ht.days+' дн., подряд ok: '+ht.streakOkDays+'.';const ut=v.health230&&v.health230.unknownTags;if(ut&&ut.withUnknown)h+=' Неизвестных тегов реплеев: '+ut.totalTags+' в '+ut.withUnknown+' боях.';return h;})()} Отправляются только технические данные: текст ошибки, версия приложения, Windows, результаты самодиагностики и последние строки лога. Ключ API, лицензионный ключ, почта и данные компьютера НЕ отправляются — только хэш этого ПК.</div>
+    <div class="hint" style="margin-top:6px">Отправка отчётов: <b>${(S.settings.errorReporting===true)?'включена':'выключена'}</b> (галочка — во вкладке «Остальное»). ${d.endpointSet ? 'Приёмник отчётов настроен — отчёты уходят разработчику.' : 'Приёмник отчётов пока не настроен — отчёты копятся на этом ПК и уйдут после настройки.'} В очереди сейчас: <b>${d.queued||0}</b>.${(()=>{const v=d.v230||{};const ob=v.outbox;const pv=v.reportPreview;const q=v.reportQuality;let h='';if(ob)h+=' Outbox: ошибок '+ob.errors+', рабочих '+ob.work+', попыток максимум '+ob.maxAttempts+'.';if(pv)h+=' Предпросмотр последнего отчёта в очереди: '+(pv.kind==='work'?'рабочий':'ошибка')+', версия '+escHtml(pv.version||'—')+', проверок '+pv.checksTotal+' (провалено '+pv.checksFailed+'), полнота контекста '+pv.completeness+'%'+(pv.missing&&pv.missing.length?' (не хватает: '+pv.missing.map(escHtml).join(', ')+')':'')+', размер '+pv.bytes+' байт.';if(q)h+=' Качество отчётов в очереди: средняя полнота '+q.avgCompleteness+'%, валидных '+q.validShare+'%.';const ht=v.health230&&v.health230.historyTrend;if(ht)h+=' История здоровья: '+ht.days+' дн., подряд ok: '+ht.streakOkDays+'.';const ut=v.health230&&v.health230.unknownTags;if(ut&&ut.withUnknown)h+=' Неизвестных тегов реплеев: '+ut.totalTags+' в '+ut.withUnknown+' боях.';return h;})()} В отчёт входят: тип, версия, платформа/архитектура, случайный ID отчётов (не отпечаток железа), время, ошибка, самодиагностика с деталями, счётчики, хвост лога и диагностика знаков. Ключ API, лицензионный ключ и почта вычищаются.</div>
     <div class="lab" style="margin-top:14px">Сообщить о проблеме</div>
     <div class="hint" style="margin-top:6px">Нашли ошибку или что-то не работает? Опишите её здесь — отчёт уйдёт разработчику напрямую, без GitHub. Ник и ключи в отчёт не попадают — не вставляйте свой ключ Wargaming в текст.</div>
     <div style="margin-top:8px"><textarea id="inDiagReport" rows="3" placeholder="Что делали, что ожидали, что получилось…" style="width:100%;box-sizing:border-box"></textarea></div>
@@ -4045,7 +4331,7 @@ function diagnosticsHtml(){
 // ручного отчёта (свой приёмник) — вместо GitHub Issue (11 дек 2026).
 function openDiagnosticsReport(){
   setOpen=true; setTab='diagnostics'; load();
-  setTimeout(()=>{ const t=document.getElementById('inDiagReport'); if(t){ t.scrollIntoView({behavior:'smooth', block:'center'}); t.focus(); } }, 120);
+  setTimeout(()=>{ const t=document.getElementById('inDiagReport'); if(t){ t.scrollIntoView({behavior:scrollBehavior(), block:'center'}); t.focus(); } }, 120);
 }
 // ---- License tab (2.1.7) ----
 function licenseHtml(){
@@ -4069,7 +4355,7 @@ function licenseHtml(){
         : `<b>Активировано ${S.license.activated?'<span class="pro-badge">PRO</span>':'<span class="free-badge">FREE</span>'}</b> — полный доступ на этом ПК. Осталось: <b>${rem.daysLeft} дн.</b> (до ${rem.dateText}).`)
     : (lic.keyExpired
       ? `<b>Срок действия ключа истёк.</b> Ключ действовал до ${rem.dateText}. Для продления купите новый ключ.`
-      : (lic.trialExpired ? '<b>Пробный период закончился.</b> Живое обновление и сессия закрыты до активации.' : `<b>Пробный режим</b> — осталось <b>${lic.trialDaysLeft} дн.</b> полного доступа.`));
+      : (lic.trialState === 'NO_TRIAL' ? '<b>Пробный период ещё не начат.</b> 3 дня полного доступа бесплатно — начните его ниже, указав почту.' : lic.trialExpired ? '<b>Пробный период закончился.</b> Живое обновление и сессия закрыты до активации.' : `<b>Пробный режим</b> — осталось <b>${lic.trialDaysLeft} дн.</b> полного доступа.`));
   const bottomHint = !lic.activated
     ? 'Ключ привязывается к этому компьютеру; для переноса на новый ПК напишите продавцу — он аннулирует старый ключ и выдаст новый.'
     : rem.kind === 'perpetual'
@@ -4087,7 +4373,16 @@ function licenseHtml(){
       <input id="inLicKey2" placeholder="XXXX-XXXX-XXXX-XXXX" style="flex:2;min-width:220px;margin:0">
       <button class="btn primary" id="btnLicActivate">Активировать</button>
     </div>
-    <div class="hint" id="licMsg2" style="margin-top:8px">Один ключ — один ПК. Срок ключа — по тарифу: 1, 6, 12 месяцев или бессрочно.</div>` : `
+    <div class="hint" id="licMsg2" style="margin-top:8px">Один ключ — один ПК. Срок ключа — по тарифу: 1, 6, 12 месяцев или бессрочно.</div>
+    ${lic.trialState === 'NO_TRIAL' ? `<div style="margin-top:16px;border-top:1px solid rgba(255,255,255,.12);padding-top:12px">
+      <div class="lab">🎁 Пробный период — 3 дня бесплатно</div>
+      <div class="hint" style="margin-top:6px">Полный доступ на 3 дня с момента старта. Укажите почту и нажмите кнопку — ключ для пробного периода не нужен.</div>
+      <div style="display:flex;gap:8px;margin-top:10px;flex-wrap:wrap">
+        <input id="inTrialEmail" type="email" placeholder="ваша@почта.ru" style="flex:2;min-width:220px;margin:0">
+        <button class="btn primary" id="btnTrialStart">Начать пробный период</button>
+      </div>
+      <div class="hint" id="trialMsg" style="margin-top:8px"></div>
+    </div>` : ''}` : `
     <div style="margin-top:12px"><button class="btn" id="btnLicDeactivate" data-tip="<b>Деактивировать</b><br>Убрать ключ с этого ПК. Приложение вернётся в пробный режим.">Деактивировать</button></div>`}
     <div style="display:flex;gap:8px;margin-top:10px;flex-wrap:wrap">${lic.activated && lic.serverEnabled ? `<button class="btn small" id="btnLicExport">Экспорт лицензии (.blitz-license)</button>` : ''}${licImportBtn}</div>
     <div class="hint" style="margin-top:6px">Резервная копия: в файле — только подписанный токен, не сам ключ. Импорт доступен и без активации. PRO работает без интернета до 14 дней после последней проверки на сервере.</div>
@@ -4130,7 +4425,7 @@ async function compareFromSearch(id, nick, region){
   cmpSearchResults=null;
   updateMsg='';
   load();
-  setTimeout(()=>{ const t=document.getElementById('cmpTable'); if(t) t.scrollIntoView({behavior:'smooth', block:'start'}); const m=document.getElementById('cmpMsg'); if(m) m.textContent='Сравнение: '+nick+' — с текущим аккаунтом, основной аккаунт не менялся.'; }, 50);
+  setTimeout(()=>{ const t=document.getElementById('cmpTable'); if(t) t.scrollIntoView({behavior:scrollBehavior(), block:'start'}); const m=document.getElementById('cmpMsg'); if(m) m.textContent='Сравнение: '+nick+' — с текущим аккаунтом, основной аккаунт не менялся.'; }, 50);
 }
 // Поиск на главном экране: выбор игрока загружает его статистику
 // (меняет аккаунт). Определена на уровне модуля — её же использует
@@ -4164,7 +4459,7 @@ function bindSettingsModal(){
     if(!t || !sm.contains(t)) return;
     if(t.dataset.settab){
       setTab = t.dataset.settab;
-      sm.querySelectorAll('[data-settab]').forEach(x=>x.classList.toggle('on', x===t));
+      sm.querySelectorAll('[data-settab]').forEach(x=>{ x.classList.toggle('on', x===t); x.setAttribute('aria-selected', String(x===t)); x.tabIndex = x===t ? 0 : -1; });
       [['appearance','Appearance'],['widget','Widget'],['keys','Keys'],['other','Other'],['license','License'],['diagnostics','Diagnostics']].forEach(([id,suf])=>{
         const pn = document.getElementById('setPane'+suf);
         if(pn) pn.style.display = id===setTab?'':'none';
@@ -4185,16 +4480,20 @@ function bindSettingsModal(){
         if(m) m.textContent='Проверяю ключ…';
         const r = await window.blitz.checkApiKey(v);
         if(m) m.textContent = r.message||'';
+        markFieldError(document.getElementById('inKeySet') ? 'inKeySet' : 'inKey', 'keyCheckMsg', r.ok ? '' : (r.message || 'Ключ не прошёл проверку.'));
         break;
       }
       case 'btnSaveKey': {
         const v = ((document.getElementById('inKeySet')||document.getElementById('inKey'))||{}).value||'';
-        if(S && S.account && !await askDestructive('change-api-key')) break; // ПД: смена ключа сбрасывает аккаунт
+        // ПТ-КЛЮЧ230: сначала проверка, потом запись — опечатка/нет сети
+        // не перезаписывают рабочий ключ и не сбрасывают аккаунт.
+        if(v.trim()){ const cr = await window.blitz.checkApiKey(v); if(!cr.ok){ updateMsg='Ключ не сохранён: проверка не прошла — '+(cr.message||'')+' Прежний ключ и аккаунт не тронуты.'; load(); break; } }
+        else if(S && (S.account || (S.settings && S.settings.hasApiKey)) && !await askDestructive('change-api-key')) break;
+        if(S && S.account && v.trim() && !await askDestructive('change-api-key')) break; // ПД: смена ключа сбрасывает аккаунт
         const r0 = await window.blitz.saveSettings({apiKey:v});
         if(r0 && r0.apiKeyLayout && !r0.apiKeyLayout.ok){ updateMsg=r0.apiKeyLayout.message; load(); break; }
-        if(r0 && r0.keyChanged){ updateMsg='Ключ изменён — старый аккаунт сброшен. Найдите игрока заново по нику или клану.'; load(); break; }
-        if(v){ const cr = await window.blitz.checkApiKey(v); if(!cr.ok){ updateMsg='Ключ сохранён, но проверка не прошла: '+(cr.message||''); load(); break; } }
-        updateMsg = v?('Ключ сохранён. Нажмите «Обновить» для живых данных.'+((r0&&r0.apiKeyLayout&&r0.apiKeyLayout.ok)?' '+r0.apiKeyLayout.message:'')):'Ключ удалён — показываются сохранённые данные.';
+        if(r0 && r0.keyChanged && v.trim()){ updateMsg='Ключ проверен и изменён — прежний аккаунт отвязан, его история и снимки сохранены в архиве. Найдите игрока заново по нику или клану.'; load(); break; }
+        updateMsg = v.trim()?('Ключ проверен и сохранён. Нажмите «Обновить» для живых данных.'+((r0&&r0.apiKeyLayout&&r0.apiKeyLayout.ok)?' '+r0.apiKeyLayout.message:'')):'Ключ удалён. Аккаунт отвязан и живые данные недоступны, пока не введёте ключ снова; история и снимки сохранены в архиве аккаунта.';
         load();
         break;
       }
@@ -4338,6 +4637,16 @@ function bindSettingsModal(){
         break;
       }
       case 'btnWgLogout': if(!await askDestructive('wg-logout')) break; await window.blitz.wgLogout(); /* ПД */ updateMsg='Вы вышли из Wargaming.'; load(); break;
+      case 'btnDeleteAllData': { if(!await askDestructive('delete-all-data')) break; const r = await window.blitz.deleteAllData(); updateMsg = (r && r.ok) ? 'Данные удалены, приложение закрывается…' : ('Не удалось удалить данные: ' + ((r && r.message) || 'ошибка')); load(); break; }
+      case 'btnTrialStart': {
+        const em = ((document.getElementById('inTrialEmail') || {}).value || '').trim();
+        const tm = document.getElementById('trialMsg');
+        if (tm) tm.textContent = 'Начинаю пробный период…';
+        const tr = await window.blitz.trialStart(em);
+        updateMsg = (tr && tr.message) || (tr && tr.ok ? 'Пробный период начат — полный доступ на 3 дня.' : 'Не удалось начать пробный период.');
+        load();
+        break;
+      }
       case 'btnLicActivate': activateKey('inLicKey2', 'licMsg2', 'btnLicActivate'); break;
       case 'btnLicDeactivate': if(!await askDestructive('deactivate-license')) break; await window.blitz.deactivateLicense(); /* ПД */ updateMsg='Лицензия деактивирована.'; load(); break;
       case 'btnLicExport': {
@@ -4355,7 +4664,11 @@ function bindSettingsModal(){
       }
       case 'btnTestSound': {
         const sel = document.getElementById('inSoundTheme');
-        playSound('win', sel?sel.value:undefined);
+        const m = document.getElementById('testSoundMsg');
+        const theme = sel ? sel.value : 'off';
+        const played = playSound('win', theme);
+        // AB23: тишина объясняется, а не выглядит сломанной кнопкой.
+        if (m) m.textContent = played ? '♪ Звук победы' : (S.muted ? 'Звук заглушён кнопкой «Звук» в шапке.' : (theme === 'off' ? 'Тема «Выключены» — выберите тему, чтобы услышать.' : ((S.settings.soundVolume||0) <= 0 ? 'Громкость 0% — поднимите ползунок.' : 'Не удалось воспроизвести звук.')));
         break;
       }
       case 'btnTestPopup': {
@@ -4389,6 +4702,9 @@ function bindSettingsModal(){
       case 'inSessionAutoResetHour': await window.blitz.saveSettings({sessionAutoResetHour:Number(t.value)}); break;
       case 'inConfetti': await window.blitz.saveSettings({confetti:t.checked}); break;
       case 'inSoundTheme': await window.blitz.saveSettings({soundTheme:t.value}); load(); break;
+      case 'inSoundVolume': await window.blitz.saveSettings({soundVolume:Number(t.value)}); { const l=document.getElementById('soundVolumeVal'); if(l) l.textContent=t.value; } break;
+      case 'inCrashDumpConsent': await window.blitz.saveSettings({crashDumpConsent:t.checked}); break;
+      case 'inAnalyticsKey': await window.blitz.saveSettings({analyticsKey:t.value}); load(); break;
       case 'inErrorReporting': await window.blitz.saveSettings({errorReporting:t.checked}); load(); break;
       case 'inUpdateDeferGame': await window.blitz.saveSettings({updateDeferDuringGame:t.checked}); break;
       case 'inUpdateMetered': await window.blitz.saveSettings({updateMeteredConnection:t.checked}); break;
@@ -4397,7 +4713,7 @@ function bindSettingsModal(){
       case 'inAutoDetectGame': await window.blitz.saveSettings({autoDetectGame:t.checked}); break;
       case 'inAutoSessionOnGameLaunch': await window.blitz.saveSettings({autoSessionOnGameLaunch:t.checked}); break;
       case 'inLanguage': await window.blitz.saveSettings({language:t.value}); load(); break;
-      case 'inSpeechEnabled': await window.blitz.saveSettings({speechEnabled:t.checked}); break;
+      case 'inSpeechEnabled': if(!t.checked && typeof BlitzSpeech!=='undefined' && BlitzSpeech) BlitzSpeech.stop(); await window.blitz.saveSettings({speechEnabled:t.checked}); break; // AB27
       case 'inSpeechRate': await window.blitz.saveSettings({speechRate:Number(t.value)}); { const l=document.getElementById('speechRateVal'); if(l) l.textContent=t.value; } break;
     }
   });
@@ -4616,7 +4932,7 @@ function bindFull(c, ses){
   const chg=document.getElementById('btnChangeAccount');
   if(chg) chg.onclick=async()=>{ if(!await askDestructive('clear-account')) return; await window.blitz.clearAccount(); load(); }; // ПД
   const bMute=document.getElementById('btnMute');
-  if(bMute) bMute.onclick=async()=>{ await window.blitz.setMuted(!S.muted); load(); };
+  if(bMute) bMute.onclick=async()=>{ const theme=(S.settings&&S.settings.soundTheme)||'off'; if(theme==='off'){ await window.blitz.saveSettings({soundTheme:'classic'}); if(S.muted) await window.blitz.setMuted(false); updateMsg='Звук включён: Классика. Другие темы — в настройках, вкладка «Остальное».'; } else { if(!S.muted && typeof BlitzSpeech!=='undefined' && BlitzSpeech) BlitzSpeech.stop(); await window.blitz.setMuted(!S.muted); } load(); }; // AB22/AB27
   // D-R1a-fix2 defect 1: «⌘ Команды» живёт внутри render() (:2212) —
   // каждый render() заменяет кнопку новым узлом, поэтому привязка из
   // initPremiumPalette() (:5490) умирает при первом же перерендере.
@@ -4727,7 +5043,7 @@ function bindFull(c, ses){
     if(!await askDestructive('reset-session')) return; // ПД: отмена ничего не меняет
     const r=await window.blitz.resetSession(); updateMsg=(r&&r.message)||'Сессия сброшена — отсчёт начат заново'; if(r&&r.ok) beep(); load();
   };
-  const rec=async(win)=>{ const d=document.getElementById('inDmg').value; const s=await window.blitz.recordBattle({damage:d, win, tank:''}); const tip=document.getElementById('tip'); if(tip) tip.textContent = d>=2000?'Отличный бой! Урон '+d+' выше среднего ('+fmt(c.avgDamage)+'). Так держать.':(d>0?'Бой записан: '+d+' урона. Средний за карьеру '+fmt(c.avgDamage)+' — старайся доживать до конца боя.':'Бой записан.'); beep(); load(); };
+  const rec=async(win)=>{ if(recBusy) return; recBusy=true; const rwEl=document.getElementById('btnRecordWin'); const rlEl=document.getElementById('btnRecordLoss'); if(rwEl) rwEl.disabled=true; if(rlEl) rlEl.disabled=true; try{ const d=document.getElementById('inDmg').value; const s=await window.blitz.recordBattle({damage:d, win, tank:'', recordId:'rec-'+Date.now()+'-'+Math.random().toString(36).slice(2,10)}); const tip=document.getElementById('tip'); if(!(s && s.ok)){ if(tip) tip.textContent='Бой не записан: '+((s&&s.message)||'ошибка сохранения')+'.'; load(); return; } if(tip) tip.textContent = d>=2000?'Отличный бой! Урон '+d+' выше среднего ('+fmt(c.avgDamage)+'). Так держать.':(d>0?'Бой записан: '+d+' урона. Средний за карьеру '+fmt(c.avgDamage)+' — старайся доживать до конца боя.':'Бой записан.'); beep(); load(); } finally { recBusy=false; const rwEl2=document.getElementById('btnRecordWin'); const rlEl2=document.getElementById('btnRecordLoss'); if(rwEl2) rwEl2.disabled=false; if(rlEl2) rlEl2.disabled=false; } }; // AB36: beep только после s.ok; AB25: beep подавляет звук боя из render
   const rw=document.getElementById('btnRecordWin');
   if(rw) rw.onclick=()=>rec(true);
   const rl2=document.getElementById('btnRecordLoss');
@@ -4797,7 +5113,7 @@ function bindFull(c, ses){
     const metric=document.getElementById('inGoalMetric').value;
     const target=Number(document.getElementById('inGoalTarget').value);
     const gm=document.getElementById('goalMsg');
-    if(!target || target<=0){ if(gm) gm.textContent='Введите цель — число больше нуля.'; return; }
+    if(!target || target<=0){ markFieldError('inGoalTarget','goalMsg','Введите цель — число больше нуля.'); return; } markFieldError('inGoalTarget','goalMsg','');
     const labels={avgDamage:'Средний урон', winrate:'Винрейт', survival:'Выживаемость', accuracy:'Точность', battles:'Бои'};
     const isPct=['winrate','survival','accuracy'].includes(metric);
     await window.blitz.saveGoal({ id:'g'+Date.now(), title: labels[metric]+' '+target+(isPct?'%':''), metric, target });
@@ -4931,7 +5247,7 @@ function bindFull(c, ses){
   const bdr=document.getElementById('btnDuoResultsClose');
   if(bdr) bdr.onclick=()=>{ duoSearchResults=null; load(); };
   const recBtn=document.getElementById('btnRecordWin');
-  if(recBtn && S.license && !S.license.activated && S.license.trialExpired){ recBtn.disabled=true; const rl=document.getElementById('btnRecordLoss'); if(rl) rl.disabled=true; }
+  if(recBtn && S.license && !S.license.activated && S.license.trialExpired){ recBtn.disabled=true; recBtn.title = S.license.trialState==='NO_TRIAL' ? 'Сначала начните пробный период: Настройки → Лицензия' : 'Пробный период закончился — активируйте приложение ключом: Настройки → Лицензия'; const rl=document.getElementById('btnRecordLoss'); if(rl){ rl.disabled=true; rl.title=recBtn.title; } } // ПТ-КОММУН230
   // Top tanks retry buttons.
   const rtt=document.getElementById('btnRetryTopTanks');
   if(rtt) rtt.onclick=()=>{ topTanksLoadWithProgress(rtt); };
@@ -4993,10 +5309,14 @@ function renderWelcome(){
     <button class="btn" id="btnWidget">${(typeof PremiumLook!=='undefined' ? PremiumLook.lucide('layout-grid',16) : '▦')} Виджет</button>
   </header>
   ${S.updateAvailable && S.updateChecked && updateDismissedVersion !== S.updateAvailable.version ? `<div class="upd"><button class="btn small" id="btnUpdDismiss" style="float:right" title="Скрыть до следующей версии" aria-label="Скрыть до следующей версии">✕</button><b>Доступна новая версия ${escHtml(S.updateAvailable.version)}!</b> ${escHtml(S.updateAvailable.releaseNotes||'')}${(S.v230&&S.v230.updatePlan&&S.v230.updatePlan.action!=='download')?'<br>'+escHtml(S.v230.updatePlan.message):''}<br><button class="btn primary small" id="btnInstallUpd" style="margin-top:8px"${updateDownloadInFlight?' disabled':''}>${S.updateAvailable.portable?'⬇ Скачать установщик':'⬇ Обновить и перезапустить'}</button> <span id="updPct"></span><div class="progress hidden" id="updProg"><i id="updBar" style="width:0%"></i></div></div>` : ''}
+  ${(S.diagnostics && Array.isArray(S.diagnostics.recoveryNotices) && S.diagnostics.recoveryNotices.length) ? `<div class="notice" role="status" style="margin-top:12px;border-color:#ffb347">⚠ ${S.diagnostics.recoveryNotices.map(x=>escHtml(x)).join('<br>')}</div>` : ''}
+  ${S.storeRestoredFromBak ? `<div class="notice" role="status" style="margin-top:12px">⚠ Данные восстановлены из резервной копии — файл store.json был повреждён. Проверьте ключ и аккаунт ниже.</div>` : ''}
+  ${S.storeSaveError ? `<div class="notice" role="status" style="margin-top:12px;border-color:#e5484d">Не удалось сохранить данные (${new Date(S.storeSaveError.at).toLocaleTimeString('ru-RU')}): ${escHtml(S.storeSaveError.message)}</div>` : ''}
+  ${S.settings.keyDecryptFailed ? `<div class="notice" role="status" style="margin-top:12px;border-color:#e5484d">🔒 Сохранённый ключ API не удалось расшифровать — возможно, сменился пользователь Windows или хранилище ОС сброшено. Введите ключ заново в «Варианте 2» ниже.</div>` : ''}
   <div class="card" style="margin-top:16px">
     <div class="lab">👤 Вариант 1 — Войти через Wargaming</div>
     <div class="hint" style="margin-top:6px">Войдите через сайт Wargaming (WG ID) — аккаунт привяжется сам, без поиска по нику. ${S.settings.hasApiKey?'Ключ API уже сохранён. Токен действует 14 дней и продлевается сам.':'Для входа нужен сохранённый ключ API ниже.'}</div>
-    <div style="margin-top:10px"><button class="btn primary" id="btnWgLogin" data-tip="<b>Войти через Wargaming</b><br>Вход через сайт Wargaming — аккаунт привяжется сам.">Войти через Wargaming</button></div>
+    <div style="margin-top:10px"><button class="btn primary" id="btnWgLogin" ${S.settings.hasApiKey?'':'disabled title="Сначала сохраните ключ API в «Варианте 2» ниже" style="opacity:.55"'} data-tip="<b>Войти через Wargaming</b><br>Вход через сайт Wargaming — аккаунт привяжется сам.">Войти через Wargaming</button></div>
     <div class="hint" id="wgMsg" style="margin-top:8px"></div>
   </div>
   <div class="card" style="margin-top:12px">
@@ -5009,6 +5329,7 @@ function renderWelcome(){
     <div class="hint" id="keyMsgLogin" style="margin-top:8px">${S.settings.hasApiKey?'Ключ уже сохранён на этом ПК.':''}</div>
   </div>
   ${!S.settings.hasApiKey ? keyGuideHtml() : ''}
+  ${S.license && S.license.trialState==='NO_TRIAL' && !S.license.activated ? `<div class="card" style="margin-top:12px;border-color:#ffb347"><div class="lab">🎁 Пробный период — 3 дня бесплатно</div><div class="hint" style="margin-top:6px">Полный доступ на 3 дня с момента старта, ключ не нужен. Начать можно на вкладке «Лицензия» в настройках.</div><button class="btn primary" id="btnTrialWelcome" style="margin-top:10px">Начать пробный период</button></div>` : ''}
   ${S.settings.hasApiKey && S.settings.nickname ? `<div class="card" style="margin-top:12px;border-color:#2f9e44">
     <div class="lab">✅ Ключ сохранён — продолжить как ${escHtml(S.settings.nickname)}?</div>
     <div class="hint" style="margin-top:6px">Нажмите кнопку — статистика игрока загрузится сразу, без повторного поиска. Или найдите другого игрока ниже.</div>
@@ -5064,10 +5385,12 @@ async function pick(id, nick, region){
 }
 function bindWelcome(){
   const logoHome=document.getElementById('logoHome');
-  if(logoHome){ const goTop=()=>window.scrollTo({top:0, behavior:'smooth'}); logoHome.onclick=goTop; logoHome.onkeydown=(e)=>{ if(e.key==='Enter'||e.key===' '){ e.preventDefault(); goTop(); } }; }
+  if(logoHome){ const goTop=()=>window.scrollTo({top:0, behavior:scrollBehavior()}); logoHome.onclick=goTop; logoHome.onkeydown=(e)=>{ if(e.key==='Enter'||e.key===' '){ e.preventDefault(); goTop(); } }; }
   document.getElementById('btnWidget').onclick=()=>window.blitz.setWidgetMode(true);
   const wnw=document.getElementById('btnWhatsNewWelcome');
   if(wnw) wnw.onclick=()=>{ setOpen=false; wnOpen=true; load(); };
+  const btw=document.getElementById('btnTrialWelcome');
+  if(btw) btw.onclick=()=>{ setOpen=true; setTab='license'; load(); };
   const bsetw=document.getElementById('btnSettingsWelcome');
   if(bsetw) bsetw.onclick=()=>{ setOpen=true; load(); };
   const udw=document.getElementById('btnUpdDismiss');
@@ -5121,20 +5444,26 @@ function bindWelcome(){
   if(rb) rb.onclick=()=>resume(document.getElementById('resumeMsg'));
   const sk=document.getElementById('btnSaveKeyLogin');
   const ck=document.getElementById('btnCheckKeyLogin');
-  if(ck) ck.onclick=async()=>{ const m=document.getElementById('keyCheckMsgLogin'); const v=(document.getElementById('inKeyLogin')||{}).value||''; if(m) m.textContent='Проверяю ключ…'; const r=await window.blitz.checkApiKey(v); if(m) m.textContent=r.message||''; };
+  if(ck) ck.onclick=async()=>{ const m=document.getElementById('keyCheckMsgLogin'); const v=(document.getElementById('inKeyLogin')||{}).value||''; if(m) m.textContent='Проверяю ключ…'; const r=await window.blitz.checkApiKey(v); if(m) m.textContent=r.message||''; markFieldError('inKeyLogin','keyCheckMsgLogin', r.ok ? '' : (r.message || 'Ключ не прошёл проверку.')); };
   if(sk) sk.onclick=async()=>{
     const v=document.getElementById('inKeyLogin').value;
-    const r0=await window.blitz.saveSettings({apiKey:v});
-    if(r0 && r0.apiKeyLayout && !r0.apiKeyLayout.ok){ const m=document.getElementById('keyMsgLogin'); if(m) m.textContent=r0.apiKeyLayout.message; return; }
-    if(!v){ load(); return; }
-    const cr=await window.blitz.checkApiKey(v); if(!cr.ok){ const m=document.getElementById('keyMsgLogin'); if(m) m.textContent='Проверка ключа не прошла: '+(cr.message||''); return; }
-    // Ключ сохранён (или сменён — прежний аккаунт уже сброшен в
-    // saveSettings): пробуем загрузить последнего игрока, а не оставлять
-    // тот же экран входа без объяснений.
-    await load();
-    const m=document.getElementById('keyMsgLogin');
-    if(m) m.textContent='Ключ сохранён на этом ПК.'+((r0&&r0.apiKeyLayout&&r0.apiKeyLayout.ok)?' '+r0.apiKeyLayout.message:'');
-    if(S.settings.nickname) resume(document.getElementById('resumeMsg'));
+    const m0=document.getElementById('keyMsgLogin');
+    if(v.trim()){
+      // ПТ-КЛЮЧ230: проверка ДО записи — неверный ключ/нет сети не
+      // перезаписывают рабочий ключ и не сбрасывают аккаунт.
+      const cr=await window.blitz.checkApiKey(v);
+      if(!cr.ok){ if(m0) m0.textContent='Ключ не сохранён: '+(cr.message||'проверка не прошла')+' Прежний ключ и аккаунт не тронуты.'; return; }
+      const r0=await window.blitz.saveSettings({apiKey:v});
+      if(r0 && r0.apiKeyLayout && !r0.apiKeyLayout.ok){ if(m0) m0.textContent=r0.apiKeyLayout.message; return; }
+      await load();
+      const m=document.getElementById('keyMsgLogin');
+      if(m) m.textContent=(r0&&r0.keyChanged?'Ключ проверен и изменён — прежний аккаунт отвязан, история и снимки в архиве. Найдите игрока ниже.':'Ключ проверен и сохранён на этом ПК.')+((r0&&r0.apiKeyLayout&&r0.apiKeyLayout.ok)?' '+r0.apiKeyLayout.message:'');
+      if(!(r0&&r0.keyChanged) && S.settings.nickname) resume(document.getElementById('resumeMsg'));
+      return;
+    }
+    // Пустое поле: ключ удаляется только после явного подтверждения.
+    if(S.settings.hasApiKey && await askDestructive('change-api-key')){ await window.blitz.saveSettings({apiKey:''}); load(); return; }
+    if(m0) m0.textContent='Введите ключ API выше — пустое поле ничего не удаляет и аккаунт не трогает.';
   };
   const sn=document.getElementById('btnSearchNick');
   if(sn) sn.onclick=async()=>{
@@ -5331,7 +5660,7 @@ function vehiclesHtml(){
     for (const p of nums) { if (p - prevN > 1) btns += '<span class="hint">…</span>'; btns += `<button class="btn small${p === vehPage ? ' primary' : ''}" data-veh-page="${p}" ${p === vehPage ? 'aria-current="page"' : ''} title="Страница ${p}">${p}</button>`; prevN = p; }
     return `<div class="veh-pager"><button class="btn small" data-veh-page="${vehPage - 1}" ${vehPage <= 1 ? 'disabled' : ''}>← Назад</button>${btns}<button class="btn small" data-veh-page="${vehPage + 1}" ${vehPage >= totalPages ? 'disabled' : ''}>Вперёд →</button><span class="hint">показано ${vehFrom}–${vehTo} из ${filtered.length}</span></div>`;
   })();
-  const sortTh = (col) => `<th class="sortable" data-sort="${col.key}" data-tip="<b>Сортировка</b><br>Нажмите, чтобы отсортировать танки по показателю «${col.label}».">${col.label}${vehSort.key===col.key ? (vehSort.dir===-1 ? ' ▼' : ' ▲') : ''}</th>`;
+  const sortTh = (col) => `<th class="sortable" tabindex="0"${vehSort.key===col.key ? ` aria-sort="${vehSort.dir===-1?'descending':'ascending'}"` : ''} data-sort="${col.key}" data-tip="<b>Сортировка</b><br>Нажмите, чтобы отсортировать танки по показателю «${col.label}».">${col.label}${vehSort.key===col.key ? (vehSort.dir===-1 ? ' ▼' : ' ▲') : ''}</th>`;
   const colsPicker = vehColsOpen && typeof Pt228 !== 'undefined' ? `<div class="veh-cols" id="vehColsPanel">${Pt228.COLUMNS.map((c) => `<label title="Показывать колонку «${c.label}» в таблице техники; выбор сохраняется"><input type="checkbox" data-veh-col="${c.key}" ${cols.includes(c.key) ? 'checked' : ''}> ${c.label}</label>`).join('')}<div class="hint" style="flex-basis:100%">Хотя бы одна колонка остаётся включённой. Все колонки сразу — таблица прокручивается вбок, шапка и танк остаются на месте.</div></div>` : '';
   const detailHint = v.detailMissing ? `<div class="hint" style="margin-top:8px">У ${v.detailMissing} ${plural(v.detailMissing, 'танка', 'танков', 'танков')} сервер не отдал детальные счётчики (урон, точность, опыт) — там честно «—», а не ноль.</div>` : '';
   return farmHtmlExe() + `<div class="card" style="margin-top:14px">
@@ -5418,7 +5747,7 @@ function tankCardHtml(p, row){
   // теперь — как на сайте: рендер, вращение перетаскиванием, ТТХ.
   const tid3d = (p && p.tankId) || (row && (row.tankId || row.tank_id)) || '';
   const bk = tid3d ? `<div style="margin-top:12px"><button class="btn small" data-act="tank-3d" data-tid="${tid3d}">🛡 3D-просмотр танка</button> <span class="hint">Наш просмотр: рендер танка, вращение перетаскиванием, ТТХ и ваша статистика.</span></div>` : '';
-  return `<div class="wn-overlay"><div class="wn-modal"><button class="wn-close" data-tank-card-close title="Закрыть" aria-label="Закрыть">×</button>
+  return `<div class="wn-overlay" role="dialog" aria-modal="true" aria-label="Карточка танка"><div class="wn-modal"><button class="wn-close" data-tank-card-close title="Закрыть" aria-label="Закрыть">×</button>
   <h2>${p && p.image ? `<img src="${tankImg({ tankId: p.tankId, image: p.image })}" data-tid="${p.tankId || ''}" onerror="tankImgErr(this)" alt="" style="height:40px;vertical-align:middle"> ` : ''}${escHtml(title)}</h2>
   <div class="sub">${escHtml(sub)}</div>${specs}${mine}${bk}</div></div>`;
 }
@@ -5429,18 +5758,20 @@ async function openTankCard(tankId){
   tankCardOpenId = id;
   let root = document.getElementById('tankCardRoot');
   if(!root){ root = document.createElement('div'); root.id = 'tankCardRoot'; document.body.appendChild(root); }
-  root.innerHTML = `<div class="wn-overlay"><div class="wn-modal"><button class="wn-close" data-tank-card-close title="Закрыть" aria-label="Закрыть">×</button><h2>Загружаю карточку танка…</h2><div class="hint">ТТХ танка.</div></div></div>`;
+  root.innerHTML = `<div class="wn-overlay" role="dialog" aria-modal="true" aria-label="Загружаю карточку танка"><div class="wn-modal"><button class="wn-close" data-tank-card-close title="Закрыть" aria-label="Закрыть">×</button><h2>Загружаю карточку танка…</h2><div class="hint">ТТХ танка.</div></div></div>`;
   root.querySelector('.wn-overlay').addEventListener('click', (e)=>{ if(e.target.classList && e.target.classList.contains('wn-overlay')) closeTankCard(); });
+  modalOpenedExe(); // ПZ1-230: фокус в карточку, фон inert
   try {
     const p = await window.blitz.getTankProfile(id);
     if(tankCardOpenId !== id) return;
     root.innerHTML = tankCardHtml(p, tankCardRowFor(id));
+    modalOpenedExe(); // ПZ1-230: контент заменился — фокус обратно в диалог, если потерян
   } catch(e) {
     if(tankCardOpenId !== id) return;
-    root.innerHTML = `<div class="wn-overlay"><div class="wn-modal"><button class="wn-close" data-tank-card-close title="Закрыть" aria-label="Закрыть">×</button><h2>Карточка танка</h2><div class="warn">Не удалось загрузить ТТХ — проверьте соединение и попробуйте снова.</div></div></div>`;
+    root.innerHTML = `<div class="wn-overlay" role="dialog" aria-modal="true" aria-label="Карточка танка"><div class="wn-modal"><button class="wn-close" data-tank-card-close title="Закрыть" aria-label="Закрыть">×</button><h2>Карточка танка</h2><div class="warn">Не удалось загрузить ТТХ — проверьте соединение и попробуйте снова.</div></div></div>`;
   }
 }
-function closeTankCard(){ tankCardOpenId = null; const root = document.getElementById('tankCardRoot'); if(root) root.innerHTML = ''; }
+function closeTankCard(){ tankCardOpenId = null; const root = document.getElementById('tankCardRoot'); if(root) root.innerHTML = ''; if(__modalFocusDone === 'tankCardRoot') __modalFocusDone = null; syncModalInertExe(); }
 document.addEventListener('click', (e)=>{
   const t = e.target && e.target.closest ? e.target.closest('[data-tank-card]') : null;
   if(t){ if (IS_WIDGET) { if (window.blitz.openTankCard) window.blitz.openTankCard(t.dataset.tankCard); } else openTankCard(t.dataset.tankCard); return; } // 2.2.7 (п.9): в виджете клик уходит в main — карточка открывается в полном окне.
@@ -5477,6 +5808,12 @@ let tank3dModel = null;
 function tank3dApplyRot(){
   const cv = document.getElementById('tank3dCanvas');
   if(!cv) return;
+  // ПAA6-230: backing под DPR (CSS 640, backing до 1280) — иначе
+  // модель размыта на экранах с DPR 1.5–2.
+  const dpr = Math.min(window.devicePixelRatio || 1, 2);
+  const bw = Math.round(640 * dpr), bh = Math.round(340 * dpr);
+  if(cv.width !== bw || cv.height !== bh){ cv.width = bw; cv.height = bh; }
+  cv.style.width = '640px';
   cv.setAttribute('data-rotx', String(Math.round(tank3dRot.x)));
   cv.setAttribute('data-roty', String(Math.round(tank3dRot.y)));
   if (typeof Tank3DModel !== 'undefined' && Tank3DModel.drawModel) Tank3DModel.drawModel(cv, tank3dModel, tank3dRot.x, tank3dRot.y);
@@ -5502,6 +5839,16 @@ function tank3dBindDrag(){
   stage.addEventListener('pointerup', endDrag);
   stage.addEventListener('pointercancel', endDrag);
   stage.addEventListener('dblclick', ()=>{ tank3dRot = { x: 0, y: 0 }; tank3dApplyRot(); });
+  stage.addEventListener('keydown', (e)=>{ // ПZ4-230: вращение с клавиатуры
+    const step = e.shiftKey ? 30 : 10;
+    if(e.key === 'ArrowLeft') tank3dRot.y -= step;
+    else if(e.key === 'ArrowRight') tank3dRot.y += step;
+    else if(e.key === 'ArrowUp') tank3dRot.x = Math.min(60, tank3dRot.x + step);
+    else if(e.key === 'ArrowDown') tank3dRot.x = Math.max(-60, tank3dRot.x - step);
+    else if(e.key === 'Home' || e.key === '0') tank3dRot = { x: 0, y: 0 };
+    else return;
+    e.preventDefault(); tank3dApplyRot();
+  });
 }
 function tank3dHtml(p, row, id){
   const name = (p && p.name) || (row && row.name) || ('Танк ' + id);
@@ -5524,10 +5871,10 @@ function tank3dHtml(p, row, id){
     <span>Пробитие: <b>${p.penetration!=null?p.penetration+' мм':'—'}</b></span>
     <span>DPM: <b>${p.dpm!=null?fmt(p.dpm):'—'}</b></span>
   </div>` : `<div class="hint" style="margin-top:10px">ТТХ пока нет в локальном справочнике — обновите приложение; рендер и ваша статистика на месте.</div>`;
-  return `<div class="wn-overlay"><div class="wn-modal"><button class="wn-close" data-act="tank-3d-close" title="Закрыть" aria-label="Закрыть">×</button>
+  return `<div class="wn-overlay" role="dialog" aria-modal="true" aria-label="3D-просмотр танка ${escHtml(name)}"><div class="wn-modal"><button class="wn-close" data-act="tank-3d-close" title="Закрыть" aria-label="Закрыть">×</button>
   <h2>${escHtml(name)}</h2>
   <div class="sub">${escHtml(sub)}</div>
-  <div class="tank3d-stage" id="tank3dStage"><canvas id="tank3dCanvas" width="640" height="340" data-rotx="0" data-roty="0" aria-label="3D-модель танка"></canvas></div>
+  <div class="tank3d-stage" id="tank3dStage" tabindex="0" role="img" aria-label="3D-модель танка ${escHtml(name)}. Стрелки вращают модель, Home сбрасывает поворот"><canvas id="tank3dCanvas" width="640" height="340" data-rotx="0" data-roty="0" aria-hidden="true"></canvas></div>
   <div class="hint" style="margin-top:8px">Схематичная 3D-модель — построена по ТТХ танка. Перетаскивайте, чтобы повернуть на 360° · двойной клик — сбросить · Esc — закрыть</div>
   ${stats}${specs}<div id="tank3dRef" style="margin-top:10px"><div class="hint">Рендер танка (фото)</div><img src="${img}" data-tid="${id}" alt="${escHtml(name)}" onerror="tankImgErr(this)" style="max-width:220px;border-radius:8px"></div></div></div>`;
 }
@@ -5554,13 +5901,14 @@ async function openTank3d(tankId){
   if(!root){ root = document.createElement('div'); root.id = 'tank3dRoot'; document.body.appendChild(root); }
   const row = tankCardRowFor(id);
   tank3dRender(null, row, id);
+  modalOpenedExe(); // ПZ1-230
   try {
     const p = await window.blitz.getTankProfile(id);
     if(tank3dOpenId !== id) return;
-    if(p && p.hasData) tank3dRender(p, row, id);
+    if(p && p.hasData) { tank3dRender(p, row, id); modalOpenedExe(); }
   } catch(e) { noteSwallowedError(e); /* остаёмся на рендере без ТТХ */ }
 }
-function closeTank3d(){ tank3dOpenId = null; const root = document.getElementById('tank3dRoot'); if(root) root.innerHTML = ''; }
+function closeTank3d(){ tank3dOpenId = null; const root = document.getElementById('tank3dRoot'); if(root) root.innerHTML = ''; if(__modalFocusDone === 'tank3dRoot') __modalFocusDone = null; syncModalInertExe(); }
 window.__openTank3d = openTank3d;
 // ---- Export to PNG (2.2.0, как на сайте) ----
 // 2.1.10.2: акцент картинки экспорта следует выбранному цвету акцента.
@@ -6379,7 +6727,7 @@ function renderSmartModal(){
   const sig = smartModalSigNow();
   if (sig === smartModalSig && root.innerHTML) return;
   smartModalSig = sig;
-  root.innerHTML = `<div class="wn-overlay" id="smartOverlay"><div class="wn-modal smart-modal"><button class="wn-close" id="btnSmartCloseX" title="Закрыть" aria-label="Закрыть">✕</button><h2>🧠 Умный разбор после боя</h2><div class="smart-scroll">${smartModalContentHtml()}</div><div style="margin-top:12px;text-align:right"><button class="btn primary" id="btnSmartClose">Закрыть</button></div></div></div>`;
+  root.innerHTML = `<div class="wn-overlay" role="dialog" aria-modal="true" aria-label="Умный разбор после боя" id="smartOverlay"><div class="wn-modal smart-modal"><button class="wn-close" id="btnSmartCloseX" title="Закрыть" aria-label="Закрыть">✕</button><h2>🧠 Умный разбор после боя</h2><div class="smart-scroll">${smartModalContentHtml()}</div><div style="margin-top:12px;text-align:right"><button class="btn primary" id="btnSmartClose">Закрыть</button></div></div></div>`;
   bindSmartModal();
 }
 function bindSmartModal(){
@@ -6388,7 +6736,8 @@ function bindSmartModal(){
   const ov = document.getElementById('smartOverlay');
   if (ov) ov.onclick = (e) => { if (e.target === ov) closeSmartModal(); };
   const bsp = document.getElementById('btnSpeakSmart');
-  if (bsp) bsp.onclick = () => { const m = document.getElementById('speakMsg'); const txt = localAnalysisText() + (S.aiAnalysis && S.aiAnalysis.text ? '\n' + S.aiAnalysis.text : ''); const r = (typeof BlitzSpeech !== 'undefined' && BlitzSpeech) ? BlitzSpeech.speak(txt, { rate: (S.settings && S.settings.speechRate) || 1 }) : { ok:false, message:'Озвучка не загружена (speech.js).' }; if (m) m.textContent = r.ok ? (r.russianVoice ? 'Озвучиваю русским голосом…' : 'Озвучено системным голосом (русского голоса в системе нет).') : (r.message || 'Озвучить не удалось.'); };
+  if (bsp) bsp.onclick = () => { const m = document.getElementById('speakMsg'); const txt = localAnalysisText() + (S.aiAnalysis && S.aiAnalysis.text ? '\n' + S.aiAnalysis.text : ''); const r = S.muted ? { ok:false, message:'Звук заглушён кнопкой «Звук» в шапке — озвучка не запущена.' } : ((typeof BlitzSpeech !== 'undefined' && BlitzSpeech) ? BlitzSpeech.speak(txt, { rate: (S.settings && S.settings.speechRate) || 1, onend: () => { const mm = document.getElementById('speakMsg'); if (mm) mm.textContent = 'Озвучка завершена.'; }, onerror: () => { const mm = document.getElementById('speakMsg'); if (mm) mm.textContent = 'Озвучка прервана.'; } }) : { ok:false, message:'Озвучка не загружена (speech.js).' }); // AB27: onend чистит статус, muted не даёт говорить
+    if (m) m.textContent = r.ok ? (r.russianVoice ? 'Озвучиваю русским голосом…' : 'Озвучено системным голосом (русского голоса в системе нет).') : (r.message || 'Озвучить не удалось.'); };
   const bst = document.getElementById('btnStopSpeak');
   if (bst) bst.onclick = () => { if (typeof BlitzSpeech !== 'undefined' && BlitzSpeech) BlitzSpeech.stop(); const m = document.getElementById('speakMsg'); if (m) m.textContent = ''; };
   const bai = document.getElementById('btnAiAnalyze');
@@ -6403,8 +6752,10 @@ function bindSmartModal(){
 function openSmartModal(){
   smartModalOpen = true; smartModalSig = '';
   renderSmartModal();
+  modalOpenedExe(); // ПZ1-230
 }
 function closeSmartModal(){
+  if(__modalFocusDone === 'smartOverlay') __modalFocusDone = null;
   const ov = document.getElementById('smartOverlay');
   smartModalOpen = false; smartModalSig = '';
   if (ov) closeModalAnimated(ov, () => { const root = document.getElementById('smartModal'); if (root) root.innerHTML = ''; });
@@ -6566,7 +6917,8 @@ document.addEventListener('mouseup', (e) => {
     if (!el) { wClickDiag('lost', intent.buttonId, 'button-gone'); return; }
     const r = el.getBoundingClientRect();
     const inRect = [r.left, r.top, r.right, r.bottom].every((v) => Number.isFinite(v)) && r.right > r.left && r.bottom > r.top && upX >= r.left && upX <= r.right && upY >= r.top && upY <= r.bottom;
-    if (!inRect || upAt - intent.at < 0 || upAt - intent.at > 1500) return; // увёл курсор / удержание / битые часы — отмена, не потеря (ПВИД2-229)
+    const downInRect = inRect && intent.x >= r.left && intent.x <= r.right && intent.y >= r.top && intent.y <= r.bottom; // ПАQ230: нажатие вне кнопки не клик
+    if (!inRect || !downInRect || upAt - intent.at < 0 || upAt - intent.at > 1500) return; // увёл курсор / удержание / битые часы — отмена, не потеря (ПВИД2-229)
     const reason = el !== intent.el ? 'rerender-between-down-up' : 'click-swallowed';
     Promise.resolve(wHeaderAction(intent.buttonId))
       .then(() => wClickDiag('recovered', intent.buttonId, reason))
@@ -6587,7 +6939,9 @@ document.addEventListener('click', (e) => {
 // крадём: окно виджета focusable:false, меню закрывается по Esc (если
 // клавиша дошла), клику мимо, повторному правому клику и по таймеру.
 function closeWidgetMenu() {
+  const wasOpen = wMenuOpen;
   wMenuOpen = false;
+  if (wasOpen && window.blitz && window.blitz.widgetMenuFocus) window.blitz.widgetMenuFocus(false).catch((e) => { noteSwallowedError(e); }); // ПZ6-230: окно снова не крадёт фокус у игры
   if (wMenuTimer) { clearTimeout(wMenuTimer); wMenuTimer = null; }
   const root = document.getElementById('wMenuRoot');
   if (root) root.innerHTML = '';
@@ -6601,6 +6955,13 @@ function openWidgetMenu(x, y) {
   wMenuPos = { x: Math.max(4, Math.min(x, Math.max(4, window.innerWidth - 240))), y: Math.max(4, y) };
   renderWidgetMenu();
   applyHoverDim();
+  // ПZ6-230: только на время меню окно фокусируемо — стрелки/Escape реально доходят.
+  if (window.blitz && window.blitz.widgetMenuFocus) {
+    window.blitz.widgetMenuFocus(true).then(() => {
+      const first = document.querySelector('#wMenu [role="menuitem"]');
+      if (first && wMenuOpen) first.focus();
+    }).catch((e) => { noteSwallowedError(e); });
+  }
 }
 function renderWidgetMenu() {
   const root = document.getElementById('wMenuRoot');
@@ -6649,7 +7010,17 @@ document.addEventListener('mousedown', (e) => {
   if (wMenuOpen && e.target.closest && !e.target.closest('.w-menu')) closeWidgetMenu();
 }, true);
 document.addEventListener('keydown', (e) => {
-  if (wMenuOpen && e.key === 'Escape') closeWidgetMenu();
+  if (wMenuOpen && e.key === 'Escape') { closeWidgetMenu(); return; }
+  if (wMenuOpen && e.key === 'Tab') { e.preventDefault(); closeWidgetMenu(); return; }
+  if (wMenuOpen && (e.key === 'ArrowDown' || e.key === 'ArrowUp' || e.key === 'Home' || e.key === 'End')) {
+    const items = Array.from(document.querySelectorAll('#wMenu [role="menuitem"]'));
+    if (!items.length) return;
+    e.preventDefault();
+    const i = items.indexOf(document.activeElement);
+    const next = e.key === 'Home' ? items[0] : e.key === 'End' ? items[items.length - 1]
+      : items[(i + (e.key === 'ArrowDown' ? 1 : -1) + items.length) % items.length];
+    next.focus();
+  }
 });
 window.addEventListener('blur', () => { if (wMenuOpen) closeWidgetMenu(); });
 
@@ -6751,17 +7122,17 @@ function w2ReducedMotion(){ return !!(w2ReducedMq && w2ReducedMq.matches); }
 // p.10: auto-phase — a fresh lastBattle switches the widget to «После боя»
 // for 45 s, then returns to the previous view. Opt-in, default OFF.
 function widgetAutoPhaseTick() {
-  // ПН-3: автопереключение — только при явно включённой опции
-  // «Сам переключать вид до/после боя» (дефолт выкл, существующим
-  // профилям выключено одноразовой миграцией). Автовид держит main
-  // в памяти 45 с и сам возвращает ручной вид; в store ручной вид
-  // не перезаписывается — переживает бой и перезапуск. Результат
-  // боя при этом показывает отдельный попап в углу экрана (ПН-4),
-  // а не полоса вида «После боя» в плашке.
+  // ПН-3: только при явно включённой опции (дефолт выкл, миграция).
+  // Автовид держит main в памяти 45 с, ручной вид в store не трогаем.
   if (!IS_WIDGET || !S || !S.settings || S.settings.widgetAutoPhase !== true) return;
   const at = S.lastBattleTime || (S.lastBattle && S.lastBattle.at) || null;
   if (!at || at === w2LastBattleAt) return;
   w2LastBattleAt = at;
+  // ПАQ230: свежесть — старый бой не переключает вид при включении
+  // опции/перезагрузке; окно 3 мин, будущее дальше минуты — мусор.
+  const atMs = typeof at === 'number' ? at : Date.parse(at);
+  const age = Date.now() - atMs;
+  if (!Number.isFinite(atMs) || age < -60000 || age > 180000) return;
   if (S.widgetView === 'post') return;
   if (window.blitz && window.blitz.setWidgetView) window.blitz.setWidgetView('post', true);
 }
@@ -6841,7 +7212,7 @@ function widgetPanelHtml(views, v, sizes, wSize, wOp, wStatsOp, wStats, fontSize
   return `<div class="w-settings" id="wSettings">
     <div class="w-set-title">Настройки виджета <button class="w-btn" id="wSetClose" title="Закрыть" aria-label="Закрыть">✕</button></div>
     <div class="w-set-lab">Что показывает виджет (вид)</div>
-    <div class="w-set-row" id="wSetViews">${views.map(([k,l])=>`<button data-view="${k}" class="${k===v?'on':''}">${l}</button>`).join('')}</div>
+    <div class="w-set-row" id="wSetViews">${views.map(([k,l])=>`<button aria-pressed="${k===v}" data-view="${k}" class="${k===v?'on':''}">${l}</button>`).join('')}</div>
     <div class="w-set-lab">Готовые наборы настроек</div>
     <div class="w-set-row" id="wSetPresets">${(w2.layoutUi.presets || []).map((pr) => `<button data-preset="${pr.id}" class="${w2.layoutUi.activePreset === pr.id ? 'on' : ''}" title="${escHtml(pr.hint)}">${escHtml(pr.label)}</button>`).join('')}</div>
     <div class="hint" style="margin-top:4px">Вид выше — только содержимое плашки. Набор меняет всё сразу: вид, масштаб и строки; дальше настройки можно менять вручную — набор их не держит. «Стрим» не скрывает виджет от захвата экрана: для этого отдельная галочка «Скрыть виджет из захвата экрана» ниже. Материал Windows (Mica/Acrylic) к плашке не применяется: она прозрачная, материал убил бы прозрачность и читаемость поверх игры.</div>
@@ -6855,15 +7226,15 @@ function widgetPanelHtml(views, v, sizes, wSize, wOp, wStatsOp, wStats, fontSize
     <div class="w-set-row" style="margin-top:4px"><button class="w-btn-txt" id="wLayoutExport">Получить строку</button><button class="w-btn-txt" id="wLayoutCopy">Копировать</button><button class="w-btn-txt" id="wLayoutImport">Импортировать</button></div>
     <div class="w-layout-msg${w2.layoutMsgErr ? ' err' : ''}" id="wLayoutMsg">${escHtml(w2.layoutMsg || '')}</div>
     <div class="w-set-lab">Шрифт цифр (встроенные, с открытой лицензией)</div>
-    <div class="w-set-row" id="wSetFontFamilies">${(w2.layoutUi.fonts || []).map(([k, l]) => `<button data-wff="${k}" class="${k === w2.fontFamily ? 'on' : ''}">${escHtml(l)}</button>`).join('')}</div>
+    <div class="w-set-row" id="wSetFontFamilies">${(w2.layoutUi.fonts || []).map(([k, l]) => `<button aria-pressed="${k === w2.fontFamily}" data-wff="${k}" class="${k === w2.fontFamily ? 'on' : ''}">${escHtml(l)}</button>`).join('')}</div>
     <div><label class="w-set-check"><input type="checkbox" id="wSetCountUp" ${w2.countUp ? 'checked' : ''} title="Цифры плавно переходят к новому значению после боя (меньше секунды, финальное значение точное). При включённом системном «уменьшении движения» анимации нет."> Плавная смена цифр (CountUp)</label></div>
     <div class="w-set-lab">Размер плашки (масштаб): <span id="wSetScaleVal">${Math.round((w2.scale || 1) * 100)}%</span></div>
-    <input id="wSetScale" type="range" min="50" max="200" step="5" value="${Math.round((w2.scale || 1) * 100)}" title="Единственный размер плашки: 50–200%, окно и цифры вместе; превью выше меняется сразу, окно настроек не меняется">
-    <div class="w-set-row" id="wSetScaleQuick">${[75, 100, 125, 150].map((x) => `<button data-scale-quick="${x}" class="${Math.round((w2.scale || 1) * 100) === x ? 'on' : ''}" title="Быстрое значение того же ползунка масштаба">${x}%</button>`).join('')}</div>
+    <input id="wSetScale" type="range" min="50" max="200" step="5" value="${Math.round((w2.scale || 1) * 100)}" title="Единственный размер плашки: 50–200%, окно и цифры вместе; превью выше меняется сразу, окно настроек не меняется" aria-label="Масштаб виджета" data-unit="%" aria-valuetext="${Math.round((w2.scale || 1) * 100)}%">
+    <div class="w-set-row" id="wSetScaleQuick">${[75, 100, 125, 150].map((x) => `<button aria-pressed="${Math.round((w2.scale || 1) * 100) === x}" data-scale-quick="${x}" class="${Math.round((w2.scale || 1) * 100) === x ? 'on' : ''}" title="Быстрое значение того же ползунка масштаба">${x}%</button>`).join('')}</div>
     <div class="w-set-lab">Непрозрачность фона плашки: <span id="wSetOpVal">${Math.round(wOp*100)}%</span></div>
-    <input id="wSetOpacity" type="range" min="0" max="100" step="1" value="${Math.round(wOp*100)}" title="Непрозрачность фона плашки: 100% — сплошной фон, 0% — фона нет совсем, только цифры и текст. Окно настроек не меняется.">
+    <input id="wSetOpacity" type="range" min="0" max="100" step="1" value="${Math.round(wOp*100)}" title="Непрозрачность фона плашки: 100% — сплошной фон, 0% — фона нет совсем, только цифры и текст. Окно настроек не меняется." aria-label="Непрозрачность фона виджета" data-unit="%" aria-valuetext="${Math.round(wOp*100)}%">
     <div class="w-set-lab">Непрозрачность цифр: <span id="wSetStatsOpVal">${Math.round(wStatsOp*100)}%</span></div>
-    <input id="wSetStatsOpacity" type="range" min="0" max="100" step="1" value="${Math.round(wStatsOp*100)}" title="Непрозрачность цифр и текста плашки: 100% — цифры сплошные, 0% — цифр не видно. Фон и окно настроек не меняются.">
+    <input id="wSetStatsOpacity" type="range" min="0" max="100" step="1" value="${Math.round(wStatsOp*100)}" title="Непрозрачность цифр и текста плашки: 100% — цифры сплошные, 0% — цифр не видно. Фон и окно настроек не меняются." aria-label="Непрозрачность цифр и текста виджета" data-unit="%" aria-valuetext="${Math.round(wStatsOp*100)}%">
     <div><label class="w-set-check"><input type="checkbox" id="wSetLock" ${w2.locked ? 'checked' : ''}> Заблокировать перетаскивание</label>
     <label class="w-set-check"><input type="checkbox" id="wSetIcons" ${w2.icons ? 'checked' : ''}> Иконки вместо подписей</label>
     <label class="w-set-check"><input type="checkbox" id="wSetTilt" ${w2.tilt ? 'checked' : ''}> Tilt-free — скрыть винрейт и серию</label>
@@ -6887,8 +7258,8 @@ function widgetPanelHtml(views, v, sizes, wSize, wOp, wStatsOp, wStats, fontSize
     <div class="w-set-row" id="wSetThWr">${[0, 1, 2, 3].map((i) => `<input class="w-set-num" type="number" min="0" max="100" step="1" data-th="winrate" data-i="${i}" value="${w2.thresholds.winrate[i]}" title="Винрейт: порог ${['фиолетовый', 'синий', 'зелёный', 'белый'][i]}">`).join('')}</div>
     <div class="w-set-lab">Пороги цветов — ср. урон (фиолетовый / синий / зелёный / белый)</div>
     <div class="w-set-row" id="wSetThDmg">${[0, 1, 2, 3].map((i) => `<input class="w-set-num" type="number" min="0" step="50" data-th="damage" data-i="${i}" value="${w2.thresholds.damage[i]}" title="Ср. урон: порог ${['фиолетовый', 'синий', 'зелёный', 'белый'][i]}">`).join('')}</div>
-    <div class="w-set-lab">Конструктор строк — перетаскивайте, ⫯ = разделитель</div><div class="hint" style="margin-top:2px">Строки показываются в видах «Основной», «Сессия», «Карьера» и «Сессия по танкам» — включённая строка видна на плашке и в превью выше, без данных честное «—». В видах «Минимум», «До боя» и «После боя» набор цифр фиксированный, конструктор их не меняет: включение строки само переключит превью туда, где она видна.</div>
-    <div class="w-rows" id="wSetRows">${w2.rows.map((r) => { const d = W2_ROW_DEFS.find((x) => x.id === r.id) || { label: r.id, icon: '•' }; return `<div class="w-row" draggable="true" data-row="${r.id}" title="Показывается в видах: Основной, Сессия, Карьера, Сессия по танкам${(r.id === 'winrate' || r.id === 'damage') ? ', Минимум' : ''}"><span class="w-row-ic">${d.icon}</span><span class="w-row-lb">${escHtml(d.label)}</span><button data-sep="${r.id}" class="${r.sep ? 'on' : ''}" title="Разделитель после строки" aria-label="Разделитель после строки">⫯</button><button data-up="${r.id}" title="Выше" aria-label="Выше">↑</button><button data-down="${r.id}" title="Ниже" aria-label="Ниже">↓</button><input type="checkbox" data-rowon="${r.id}" ${r.on ? 'checked' : ''} title="Показывать строку"></div>` /* 2.2.7 (п.8) */; }).join('')}</div>
+    <div class="w-set-lab">Конструктор строк — перетаскивайте, ⫯ = разделитель</div><div class="hint" style="margin-top:2px">Строки показываются в видах «Основной», «Сессия», «Карьера» и «Сессия по танкам» — включённая строка видна на плашке и в превью выше, без данных честное «—». В видах «Минимум», «До боя» и «После боя» набор цифр фиксированный, конструктор их не меняет: включение строки само переключит превью туда, где она видна. При включённом tilt-free строки винрейта и серии скрыты даже в универсальных видах — в этом и смысл tilt-free.</div>
+    <div class="w-rows" id="wSetRows">${w2.rows.map((r) => { const d = W2_ROW_DEFS.find((x) => x.id === r.id) || { label: r.id, icon: '•' }; return `<div class="w-row" draggable="true" data-row="${r.id}" title="Показывается в видах: Основной, Сессия, Карьера, Сессия по танкам${(r.id === 'winrate' || r.id === 'damage') ? ', Минимум' : ''}"><span class="w-row-ic">${d.icon}</span><span class="w-row-lb">${escHtml(d.label)}</span><button aria-pressed="${!!r.sep}" data-sep="${r.id}" class="${r.sep ? 'on' : ''}" title="Разделитель после строки" aria-label="Разделитель после строки">⫯</button><button data-up="${r.id}" title="Выше" aria-label="Выше">↑</button><button data-down="${r.id}" title="Ниже" aria-label="Ниже">↓</button><input type="checkbox" data-rowon="${r.id}" ${r.on ? 'checked' : ''} title="Показывать строку"></div>` /* 2.2.7 (п.8) */; }).join('')}</div>
     <div class="w-set-lab">Позиция — прилипание к 9 точкам экрана</div>
     <div class="w-grid9" id="wSetGrid">${[0, 1, 2, 3, 4, 5, 6, 7, 8].map((c) => `<button data-cell="${c}" title="Позиция ${['↖', '↑', '↗', '←', '•', '→', '↙', '↓', '↘'][c]}">${['↖', '↑', '↗', '←', '•', '→', '↙', '↓', '↘'][c]}</button>`).join('')}</div>
     <div class="w-set-row" style="margin-top:6px"><button class="w-btn-txt" id="wSetDock">${w2.docked ? 'Развернуть плашку' : 'Свернуть в полоску'}</button></div>
@@ -7347,9 +7718,13 @@ function wParseCountValue(text) {
   return isFinite(value) ? { value: value, decimals: decimals, suffix: m[3] || '' } : null;
 }
 function wFormatCountValue(value, decimals, suffix) {
-  const parts = Number(value).toFixed(decimals).split('.');
+  // AF19: зеркало widget-countup.formatCountValue — невозможное «—»,
+  // суффикс только '%', чужой suffix не эхоится в UI.
+  if (typeof value !== 'number' || !isFinite(value) || Math.abs(value) >= 1e21) return '—';
+  let dec = (typeof decimals === 'number' && Number.isSafeInteger(decimals) && decimals >= 0) ? Math.min(100, decimals) : 0;
+  const parts = value.toFixed(dec).split('.');
   const grouped = parts[0].replace(/\B(?=(\d{3})+(?!\d))/g, ' ');
-  return grouped + (decimals ? ',' + parts[1] : '') + (suffix || '');
+  return grouped + (dec ? ',' + (parts[1] || '') : '') + (suffix === '%' ? '%' : '');
 }
 function wCountUpText(fromText, toText, t) {
   const from = wParseCountValue(fromText);
@@ -7796,7 +8171,7 @@ function renderWidget(c, ses, rated, careerBattles, careerWinrate, careerDmg){
     if(st && st.rows && st.rows.length){
       const shown = st.rows.slice(0, 8);
       const bestTank = shown.reduce((b, r) => ((r.avgDamage || 0) > ((b && b.avgDamage) || 0) ? r : b), null); // 2.2.7 (п.9): лучший танк сессии — по ср. урону.
-      tanksBlock = `<div class="w-tanks w-size-${wSize}">${shown.map(r=>`<div class="w-tank-row"${(r.tankId||r.tank_id) ? ` data-tank-card="${r.tankId||r.tank_id}" tabindex="0" role="button" aria-label="Открыть карточку танка" title="Открыть карточку танка"` : ''}><img src="${tankImg(r)}" alt="" onerror="tankImgErr(this)" data-tid="${r.tankId||r.tank_id||''}"><span class="nm">${tankBadgesHtml(r)}${escHtml(r.name)}<small>${[r.nation?(NATION_NAMES[r.nation]||r.nation):'', r.tier?('Уровень '+r.tier):'', r.type?(TYPE_NAMES[r.type]||r.type):''].filter(Boolean).join(' · ') || 'нет данных в энциклопедии'}</small></span>${bestTank && (r.tankId||r.tank_id) === (bestTank.tankId||bestTank.tank_id) ? '<span class="w-tank-best" title="Лучший танк сессии">★</span>' : ''}${masteryBadgeHtml(r.mastery, r.masteryState)||''}<span class="num" title="Бои на танке за сессию" style="color:${battlesColor(r.battles)}">${fmt(r.battles)} ${plural(r.battles, 'бой', 'боя', 'боёв')}</span><span class="num" title="Винрейт на танке за сессию" style="color:${winrateColor(r.winrate)}">${pct(r.winrate)}</span><span class="num num-dmg" title="Средний урон на танке за сессию" style="color:${damageColor(r.avgDamage)}">${r.avgDamage?fmt(r.avgDamage):'—'}</span></div>`).join('')}${st.rows.length>8?`<div class="w-tank-more">…и ещё ${st.rows.length-8} танков — полная таблица на главном экране</div>`:''}</div>`;
+      tanksBlock = `<div class="w-tanks w-size-${wSize}">${shown.map(r=>`<div class="w-tank-row"${(r.tankId||r.tank_id) ? ` data-tank-card="${r.tankId||r.tank_id}" tabindex="0" role="button" aria-label="Открыть карточку танка" title="Открыть карточку танка"` : ''}><img src="${tankImg(r)}" alt="" onerror="tankImgErr(this)" data-tid="${r.tankId||r.tank_id||''}"><span class="nm">${tankBadgesHtml(r)}${escHtml(r.name)}<small>${[r.nation?(NATION_NAMES[r.nation]||r.nation):'', r.tier?('Уровень '+r.tier):'', r.type?(TYPE_NAMES[r.type]||r.type):''].filter(Boolean).join(' · ') || 'нет данных в энциклопедии'}</small></span>${bestTank && (r.tankId||r.tank_id) === (bestTank.tankId||bestTank.tank_id) ? '<span class="w-tank-best" title="Лучший танк сессии">★</span>' : ''}${masteryBadgeHtml(r.mastery, r.masteryState)||''}<span class="num" title="Бои на танке за сессию" style="color:${battlesColor(r.battles)}">${fmt(r.battles)} ${plural(r.battles, 'бой', 'боя', 'боёв')}</span><span class="num" title="Винрейт на танке за сессию" style="color:${winrateColor(r.winrate)}">${pct(r.winrate)}</span><span class="num num-dmg" title="Средний урон на танке за сессию" style="color:${damageColor(r.avgDamage)}">${r.avgDamage?fmt(r.avgDamage):'—'}</span></div>`).join('')}${st.rows.length>8?`<div class="w-tank-more">…и ещё ${st.rows.length-8} ${plural(st.rows.length-8, 'танк', 'танка', 'танков')} — полная таблица на главном экране</div>`:''}</div>`;
     } else if(S.sessionTanksError){
       tanksBlock = `<div class="w-tanks w-size-${wSize}"><div class="w-tank-more">${escHtml(S.sessionTanksError)}</div></div>`;
     } else {
@@ -7874,7 +8249,7 @@ function renderWidget(c, ses, rated, careerBattles, careerWinrate, careerDmg){
 // sandbox, require недоступен); юнит-тест следит за обеими копиями.
 let nextAutoRefreshAtLocal = null; // последний дедлайн из лёгкого события main
 let lastSafetyRefreshAt = 0;
-function autoRefreshIvMs(){ return (S && S.settings && typeof S.settings.refreshIntervalMs === 'number') ? S.settings.refreshIntervalMs : 1000; }
+function autoRefreshIvMs(){ const v = (S && S.settings && typeof S.settings.refreshIntervalMs === 'number') ? S.settings.refreshIntervalMs : 1000; return v > 0 ? Math.min(300000, Math.max(1000, v)) : v; } // AM17: потолок интервала — копия effectiveIntervalMs
 function autoRefreshDeadline(){ if(S && typeof S.nextAutoRefreshAt === 'number') return S.nextAutoRefreshAt; return nextAutoRefreshAtLocal; }
 function autoRefreshCountdownSec(nowMs){
   const ivMs = autoRefreshIvMs();
@@ -7921,7 +8296,7 @@ load();
 // Floating «Наверх» button (2.1.9): appears after scrolling down the main
 // window; hidden in the widget (body.widget). One-time binding — render()
 // rebuilds #app, but #btnTop lives outside it.
-(function(){ const b=document.getElementById('btnToTop'); if(!b) return; const onScroll=()=>{ b.classList.toggle('show', window.scrollY>600); }; window.addEventListener('scroll', onScroll, {passive:true}); onScroll(); b.onclick=()=>window.scrollTo({top:0, behavior:'smooth'});
+(function(){ const b=document.getElementById('btnToTop'); if(!b) return; const onScroll=()=>{ b.classList.toggle('show', window.scrollY>600); }; window.addEventListener('scroll', onScroll, {passive:true}); onScroll(); b.onclick=()=>window.scrollTo({top:0, behavior:scrollBehavior()});
   // 2.2.7: живой огонь — canvas slice-warp (ФИНАЛ, без SVG-фильтра):
   // картинка рисуется горизонтальными полосками 5px; каждая полоска
   // сдвигается по X синусом от времени и высоты — амплитуда больше
@@ -7989,14 +8364,16 @@ function initPremiumPalette(){
   if(typeof PremiumLook==='undefined' || !document.getElementById('cmdkOverlay')) return;
   window.__cmdkInitDone=true;
   var ov=document.getElementById('cmdkOverlay'), inp=document.getElementById('cmdkInput'), list=document.getElementById('cmdkList');
-  var sel=0, items=[];
+  var sel=0, items=[], prevFocus=null;
   function renderList(){
     items=PremiumLook.filterCommands(inp.value, !!(S && S.account));
-    list.innerHTML=items.map(function(c,i){ return '<button class="cmdk-item'+(i===sel?' sel':'')+'" data-cmd="'+c.id+'">'+c.title+'<span class="hint">'+c.hint+'</span></button>'; }).join('') || '<div class="hint">Ничего не найдено.</div>';
+    if(sel >= items.length) sel = Math.max(0, items.length - 1);
+    list.innerHTML=items.map(function(c,i){ return '<button class="cmdk-item'+(i===sel?' sel':'')+'" role="option" id="cmdkOpt-'+i+'" aria-selected="'+(i===sel)+'" data-cmd="'+c.id+'">'+c.title+'<span class="hint">'+c.hint+'</span></button>'; }).join('') || '<div class="hint">Ничего не найдено.</div>';
+    if(items.length) inp.setAttribute('aria-activedescendant', 'cmdkOpt-'+sel); else inp.removeAttribute('aria-activedescendant');
     list.querySelectorAll('[data-cmd]').forEach(function(b){ b.onclick=function(){ closePal(); runPremiumCommand(b.dataset.cmd); }; });
   }
-  function openPal(){ ov.classList.remove('hidden'); sel=0; renderList(); setTimeout(function(){ inp.focus(); inp.select(); },0); }
-  function closePal(){ ov.classList.add('hidden'); }
+  function openPal(){ prevFocus=document.activeElement; ov.classList.remove('hidden'); inp.setAttribute('aria-expanded','true'); if(typeof syncModalInertExe==='function') syncModalInertExe(); sel=0; renderList(); setTimeout(function(){ inp.focus(); inp.select(); },0); }
+  function closePal(){ ov.classList.add('hidden'); inp.setAttribute('aria-expanded','false'); if(typeof syncModalInertExe==='function') syncModalInertExe(); if(prevFocus && prevFocus.isConnected) prevFocus.focus(); }
   window.__openCmdk=openPal;
   inp.addEventListener('input',function(){ sel=0; renderList(); });
   inp.addEventListener('keydown',function(e){
