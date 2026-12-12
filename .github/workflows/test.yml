@@ -149,6 +149,9 @@ jobs:
         uses: actions/setup-node@v4
         with:
           node-version: '20'
+      - name: Dev-зависимости тестов (terser, fast-check)
+        working-directory: src
+        run: npm install --no-save --ignore-scripts --no-audit --no-fund terser@5.51.4 fast-check@4.11.0
       - name: Unit tests (src/tools)
         run: node --test src/tools/*.test.cjs
       - name: Pack completeness

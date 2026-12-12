@@ -21,7 +21,9 @@ jobs:
         with:
           node-version: "22"
       - name: Сгенерировать beta.yml из latest.yml
-        run: node src/tools/make-beta-yml.cjs latest.yml "${{ inputs.version }}"
+        env:
+          VERSION: ${{ inputs.version }}
+        run: node src/tools/make-beta-yml.cjs latest.yml "$VERSION"
       - name: Подписать beta.yml тем же ключом канала
         env:
           BLITZ_CHANNEL_SIGNING_KEY: ${{ secrets.BLITZ_CHANNEL_SIGNING_KEY }}
@@ -29,9 +31,11 @@ jobs:
           if [ -z "$BLITZ_CHANNEL_SIGNING_KEY" ]; then echo "::error::нет секрета BLITZ_CHANNEL_SIGNING_KEY"; exit 1; fi
           node src/tools/sign-latest-yml.js --latest-yml beta.yml --out beta.yml.sig
       - name: Опубликовать только beta-файлы
+        env:
+          VERSION: ${{ inputs.version }}
         run: |
           git config user.name "github-actions[bot]"
           git config user.email "github-actions[bot]@users.noreply.github.com"
           git add beta.yml beta.yml.sig
-          git commit -m "chore: beta channel ${{ inputs.version }}"
+          git commit -m "chore: beta channel $VERSION"
           git push
