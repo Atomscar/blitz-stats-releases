@@ -1,44 +1,39 @@
-// autostart.js — автозапуск с Windows (2.2.7, пакет 6д, находка
-// 04:06). Три дефекта, которые чинит этот модуль вместе с main.js
-// и installer.nsi:
+// autostart.js — автозапуск с Windows (2.2.7 пакет 6д + ПАВ 2.2.8,
+// находки глубокого анализа 12 Dec 2026 08:46 CET).
 //
-// 1) Portable писал в HKCU Run мёртвый путь: приложение работает из
-//    %TEMP% (распаковка portable-лаунчера), process.execPath —
-//    временный exe, исчезающий после выхода. Реальный путь исходного
-//    portable .exe приходит двумя путями: PORTABLE_EXECUTABLE_FILE
-//    (electron-builder portable) или --portable-exe=<path> (наш
-//    кастомный NSIS-лаунчер portable.nsi — он эту переменную сам не
-//    выставляет, поэтому пробрасывает $EXEPATH аргументом и заодно
-//    форвардит --hidden). Если подсказка есть, но файл по ней не
-//    существует, писать НЕЧЕГО: честный отказ вместо мёртвой записи
-//    в реестре и галочки, которая врёт.
+// Базовые правила 6д: portable не пишет в Run мёртвый %TEMP%-путь
+// распаковки (реальный путь исходного .exe — PORTABLE_EXECUTABLE_FILE
+// или --portable-exe=<path> от нашего NSIS-лаунчера); отключение в
+// Параметры Windows / Диспетчере задач (StartupApproved) не
+// перекрывается слепым re-assert при запуске; деинсталлятор чистит
+// Run+StartupApproved (installer.nsi, имена — RUN_VALUE_NAMES ниже).
 //
-// 2) Слепой re-assert при каждом запуске перекрывал отключение
-//    пользователем в Параметры Windows / Диспетчере задач: запись
-//    Run остаётся, но ключ деактивирован (StartupApproved), а
-//    приложение переписывало её молча и показывало галочку из
-//    store. Теперь при запуске читается реальное состояние ОС
-//    (getLoginItemSettings: openAtLogin +
-//    executableWillLaunchAtLogin + launchItems) и решение принимает
-//    planReconcile(): отключено в Windows — не трогаем и честно
-//    показываем «отключено в Windows»; запись пропала, а путь тот
-//    же — пользователь удалил её сам, тоже не воскрешаем; путь
-//    реально изменился (переезд portable, переустановка в другую
-//    папку, устаревшая запись в launchItems) — переписываем один
-//    раз на новый путь. Явный тогл в приложении — всегда запись:
-//    это прямое согласие пользователя, оно старше отключения в
-//    Windows (если Windows всё равно держит деактивацию, UI после
-//    перечитывания честно покажет «отключено в Windows»).
-//
-// 3) Деинсталлятор не удалял запись HKCU Run — чинится в
-//    installer.nsi (Uninstall удаляет значения Run и
-//    Explorer\StartupApproved\Run для всех имён ниже, HKCU/HKU/HKLM).
-//    RUN_VALUE_NAMES здесь — единый список имён значения реестра:
-//    Electron строит имя как `electron.app.<app name>`, в упакованном
-//    приложении app name = productName «Blitz Stats», в dev —
-//    name из package.json «blitz-stats»; голые варианты — на всякий
-//    случай ручных/старых записей. Юнит-тест следит grep-гейтом,
-//    что installer.nsi удаляет каждое имя из этого списка.
+// ПАВ закрывает остаточные дыры:
+// 1) Явное «выкл» не воскресает: main ставит tombstone
+//    autostartExplicitOffAt и НЕ затирает autostartPath; план при
+//    оставшейся активной записи — write-off (убрать нашу запись),
+//    а не syncDesired=true. Настройка выключена — записи нет и сама
+//    она не появляется, пока пользователь сам не включит.
+// 2) Чужая запись Run с тем же basename exe (app.exe/setup.exe) —
+//    не наша: матчим только по имени значения из RUN_VALUE_NAMES
+//    или по ПОЛНОМУ пути (текущий exe / записанный нами путь).
+// 3) samePath знает формы одного пути Windows: двойные слеши, \.\,
+//    .., префикс \\?\, точки/пробелы в конце компонентов, регистр,
+//    прямые слеши и 8.3-имена (PROGRA~1, BLITZS~1.EXE).
+// 4) В Run пишется только полностью квалифицированный локальный
+//    путь X:\...exe: относительный, drive-relative, UNC и сетевой
+//    путь отклоняются (cleanExePath).
+// 5) Portable-подсказка не доверяется слепо: она перекрывает
+//    execPath, только если execPath — временная распаковка
+//    portable (или подсказка указывает на тот же файл). Унаследованная
+//    чужая PORTABLE_EXECUTABLE_FILE установленное приложение на
+//    чужой .exe не уводит.
+// 6) Аргументы существующей нашей записи сохраняются: активная
+//    запись с аргументами не --hidden не переписывается каждый
+//    запуск, а при явной записи (тогл/переезд) прежние аргументы
+//    переносятся (argsForWrite), а не сбрасываются в --hidden.
+// Плюс verifyAutostart: после записи состояние перечитывается и
+// расхождение с желаемым — честная ошибка UI, а не галочка-ложь.
 //
 // Чистый модуль без Electron: env/argv/exists/состояние ОС
 // инжектятся, тестируется в обычном node (tools/autostart.test.cjs).
@@ -52,47 +47,211 @@ const RUN_VALUE_NAMES = [
   'blitz-stats',
 ];
 
-// Путь exe из подсказки (env/аргумент): только непустая строка без
-// кавычек и управляющих символов, заканчивающаяся на .exe. Кавычки
-// по краям снимаем (лаунчеры любят их добавлять).
+// Имена exe, которые мы сами выпускаем: подсказка с таким basename
+// правдоподобна, с любым другим — только при временной распаковке.
+const EXPECTED_EXE_BASENAMES = ['blitz stats.exe', 'blitz-stats.exe'];
+
+// Известные 8.3-алиасы системных папок: генерировать их из длинного
+// имени нельзя (PROGRA~1 vs PROGRA~2 зависят от порядка создания).
+const KNOWN_83 = {
+  'progra~1': 'program files',
+  'progra~2': 'program files (x86)',
+  'docume~1': 'documents and settings',
+};
+
+function stripOuterQuotes(p) {
+  const t = p.trim();
+  if (t.length >= 2 && t.startsWith('"') && t.endsWith('"')) return t.slice(1, -1).trim();
+  return t;
+}
+
+// Каноническая форма пути Windows для сравнения/записи: единые
+// слеши, схлопнутые разделители, разрешённые . и .., срезанный
+// префикс \\?\ (и \\.\), обрезанные точки/пробелы в конце
+// компонентов (Windows их игнорирует). UNC сохраняет ведущие \\.
+// Возвращает null для не-строк/пустых. Регистр сохраняется, если
+// не попросили lower.
+function normalizeWinPath(value, lower) {
+  if (typeof value !== 'string') return null;
+  let p = stripOuterQuotes(value).replace(/\//g, '\\');
+  if (!p) return null;
+  let unc = false;
+  if (/^\\\\\?\\unc\\/i.test(p)) {
+    p = '\\\\' + p.slice(8);
+    unc = true;
+  } else if (/^\\\\[?.]\\/.test(p)) {
+    p = p.slice(4); // \\?\C:\... или \\.\C:\... — тот же локальный путь
+  } else if (p.startsWith('\\\\')) {
+    unc = true;
+  }
+  const drive = /^[A-Za-z]:/.test(p) ? p.slice(0, 2) : null;
+  const rest = drive ? p.slice(2) : p;
+  const parts = [];
+  for (const raw of rest.split('\\')) {
+    if (raw === '' || raw === '.') continue;
+    if (raw === '..') {
+      // .. не поднимается выше корня диска и выше \\server\share.
+      const floor = unc ? 2 : 0;
+      if (parts.length > floor) parts.pop();
+      continue;
+    }
+    const comp = raw.replace(/[. ]+$/, '');
+    if (comp) parts.push(lower ? comp.toLowerCase() : comp);
+  }
+  if (!drive && !unc && parts.length === 0) return null;
+  const head = drive ? (lower ? drive.toLowerCase() : drive) + '\\' : unc ? '\\\\' : '';
+  const joined = head + parts.join('\\');
+  return joined || null;
+}
+
+// Кандидат 8.3-имени длинного компонента: пробелы/точки убираются,
+// база режется до 6 символов + ~1, расширение — до 3. Только ~1:
+// ~2+ означает коллизию с другим файлом, без WinAPI не разрешить.
+function short83Candidate(component) {
+  const dot = component.lastIndexOf('.');
+  const base = dot > 0 ? component.slice(0, dot) : component;
+  const ext = dot > 0 ? component.slice(dot + 1) : '';
+  const cleanBase = base.replace(/[\s.+,[\];=]/g, '').toUpperCase();
+  if (cleanBase.length <= 8 && base === cleanBase.toLowerCase()) return null;
+  if (cleanBase.length < 7) return null;
+  const cleanExt = ext
+    .replace(/[\s.+,[\];=]/g, '')
+    .toUpperCase()
+    .slice(0, 3);
+  return (cleanBase.slice(0, 6) + '~1' + (cleanExt ? '.' + cleanExt : '')).toLowerCase();
+}
+
+function is83Component(component) {
+  return /^[^.]{1,6}~\d+(\.[^.]{1,3})?$/.test(component);
+}
+
+function componentEquals(a, b) {
+  if (a === b) return true;
+  for (const [short, long] of [
+    [a, b],
+    [b, a],
+  ]) {
+    if (!is83Component(short)) continue;
+    if (KNOWN_83[short] === long) return true;
+    if (short.endsWith('~1') || /~1\./.test(short)) {
+      if (short83Candidate(long) === short) return true;
+    }
+  }
+  return false;
+}
+
+// Один и тот же файл Windows во всех его формах записи.
+function samePath(a, b) {
+  const na = normalizeWinPath(a, true);
+  const nb = normalizeWinPath(b, true);
+  if (!na || !nb) return false;
+  const pa = na.split('\\').filter(Boolean);
+  const pb = nb.split('\\').filter(Boolean);
+  if (pa.length !== pb.length) return false;
+  return pa.every((comp, i) => componentEquals(comp, pb[i]));
+}
+
+function baseName(p) {
+  const n = normalizeWinPath(p, true);
+  if (!n) return '';
+  const parts = n.split('\\').filter(Boolean);
+  return parts[parts.length - 1] || '';
+}
+
+// Путь, который разрешено писать в Run: только полностью
+// квалифицированный локальный X:\...exe. Относительный,
+// drive-relative (C:foo), корневой (\foo), UNC (\\server\share),
+// %VAR%-пути и мусор с кавычками/управляющими символами/вайлдкардами
+// отклоняются. Возвращает канонический путь (слеши, ./.. разрешены).
 function cleanExePath(value) {
   if (typeof value !== 'string') return null;
-  let p = value.trim();
-  if (p.length >= 2 && p.startsWith('"') && p.endsWith('"')) {
-    p = p.slice(1, -1).trim();
+  const raw = stripOuterQuotes(value);
+  if (!raw || raw.length > 1024) return null;
+  const body = raw.startsWith('\\\\?\\') ? raw.slice(4) : raw;
+  for (let i = 0; i < body.length; i++) {
+    const code = body.charCodeAt(i);
+    if (code < 32 || body[i] === '"' || '<>|*?'.includes(body[i])) return null;
   }
-  if (!p || p.length > 1024) return null;
-  for (let i = 0; i < p.length; i++) {
-    const code = p.charCodeAt(i);
-    if (code < 32 || p[i] === '"') return null;
-  }
-  if (!/\.exe$/i.test(p)) return null;
-  return p;
+  // UNC и device-пути, кроме \\?\X:\, в автозапуск не пишем.
+  const local = /^\\\\\?\\([A-Za-z]:[\\/].*)$/.exec(raw);
+  const candidate = local ? local[1] : raw;
+  if (candidate.startsWith('\\\\')) return null;
+  if (!/^[A-Za-z]:[\\/]/.test(candidate)) return null;
+  if (candidate.slice(2).includes(':')) return null; // ADS/второй диск
+  const normalized = normalizeWinPath(candidate, false);
+  if (!normalized || !/^[A-Za-z]:\\/.test(normalized)) return null;
+  if (!/\.exe$/i.test(normalized)) return null;
+  const base = baseName(normalized).replace(/\.exe$/, '');
+  if (['con', 'prn', 'aux', 'nul'].includes(base) || /^(com|lpt)[1-9]$/.test(base)) return null;
+  return normalized;
 }
 
 // Подсказка portable: env electron-builder старше аргумента нашего
-// лаунчера (если оба заданы, env — официальный канал).
+// лаунчера. Невалидная подсказка помечается invalid, а не молча
+// теряется: при временной распаковке писать temp-путь нельзя.
 function portableHint(env, argv) {
-  const fromEnv = cleanExePath(env ? env.PORTABLE_EXECUTABLE_FILE : null);
-  if (fromEnv) return { path: fromEnv, source: 'portable-env' };
+  const rawEnv = env ? env.PORTABLE_EXECUTABLE_FILE : null;
+  if (typeof rawEnv === 'string' && rawEnv.trim()) {
+    const fromEnv = cleanExePath(rawEnv);
+    return fromEnv
+      ? { path: fromEnv, source: 'portable-env' }
+      : { path: null, source: 'portable-env', invalid: true };
+  }
   const args = Array.isArray(argv) ? argv : [];
   for (const a of args) {
     if (typeof a === 'string' && a.startsWith('--portable-exe=')) {
-      const fromArg = cleanExePath(a.slice('--portable-exe='.length));
-      if (fromArg) return { path: fromArg, source: 'portable-arg' };
+      const rawArg = a.slice('--portable-exe='.length);
+      if (!rawArg.trim()) continue;
+      const fromArg = cleanExePath(rawArg);
+      return fromArg
+        ? { path: fromArg, source: 'portable-arg' }
+        : { path: null, source: 'portable-arg', invalid: true };
     }
   }
   return null;
 }
 
+// execPath — временная распаковка portable? Сильные признаки:
+// под %TEMP%/%TMP% из env, \AppData\Local\Temp\, \Windows\Temp\
+// или папка распаковки вида Temp\BlitzStats-<версия>.
+function isTempUnpackPath(execPath, env, tempDirs) {
+  const n = normalizeWinPath(execPath, true);
+  if (!n) return false;
+  const dirs = [];
+  if (Array.isArray(tempDirs)) dirs.push(...tempDirs);
+  if (env) dirs.push(env.TEMP, env.TMP);
+  for (const dir of dirs) {
+    const nd = normalizeWinPath(dir, true);
+    if (nd && (n === nd || n.startsWith(nd.replace(/\\$/, '') + '\\'))) return true;
+  }
+  if (n.includes('\\appdata\\local\\temp\\')) return true;
+  if (n.includes('\\windows\\temp\\')) return true;
+  return /\\temp\\blitzstats[^\\]*\\/.test(n);
+}
+
 // Какой exe писать в автозапуск. Возвращает { path, source, hint }:
-// path=null — писать нельзя (portable-подсказка есть, но файла по
-// ней нет: мёртвую запись не создаём). hint нужен для ВЫКЛЮЧЕНИЯ:
-// удалять запись надо по тому же пути, даже если файл уже переехал.
+// path=null — писать нельзя (честный отказ вместо мёртвой/чужой
+// записи). hint — валидная подсказка для ВЫКЛЮЧЕНИЯ по тому же пути.
 function resolveExePath(opts) {
   const o = opts || {};
+  const execClean = cleanExePath(o.execPath);
   const hint = portableHint(o.env, o.argv);
+  const tempUnpack = isTempUnpackPath(o.execPath, o.env, o.tempDirs);
+  if (hint?.invalid) {
+    // Мусорная подсказка: установленное приложение её игнорирует,
+    // portable из temp без валидной подсказки писать нечего.
+    if (tempUnpack) return { path: null, source: 'portable-invalid', hint: null };
+    return execClean
+      ? { path: execClean, source: 'exec', hint: null }
+      : { path: null, source: 'exec-invalid', hint: null };
+  }
   if (hint) {
+    const trusted = tempUnpack || (execClean && samePath(hint.path, execClean)) || !execClean;
+    if (!trusted) {
+      // Унаследованная чужая подсказка: установленное приложение
+      // пишет в Run именно свой exe, а не чужой.
+      return { path: execClean, source: 'exec', hint: null };
+    }
     const exists = typeof o.exists === 'function' ? o.exists : () => true;
     let ok = false;
     try {
@@ -103,80 +262,102 @@ function resolveExePath(opts) {
     if (ok) return { path: hint.path, source: hint.source, hint: hint.path };
     return { path: null, source: 'portable-missing', hint: hint.path };
   }
-  const execPath = typeof o.execPath === 'string' && o.execPath ? o.execPath : null;
-  return { path: execPath, source: 'exec', hint: null };
+  if (tempUnpack) {
+    // Portable без подсказки: temp-путь умрёт после выхода.
+    return { path: null, source: 'portable-hint-missing', hint: null };
+  }
+  return execClean
+    ? { path: execClean, source: 'exec', hint: null }
+    : { path: null, source: 'exec-invalid', hint: null };
 }
 
-// Пути Windows сравниваем без регистра и с едиными слешами.
-function samePath(a, b) {
-  if (typeof a !== 'string' || typeof b !== 'string' || !a || !b) return false;
-  const norm = (p) => p.trim().replace(/\//g, '\\').replace(/\\+$/, '').toLowerCase();
-  return norm(a) === norm(b);
-}
-
-function baseName(p) {
-  if (typeof p !== 'string') return '';
-  const parts = p.replace(/\//g, '\\').split('\\');
-  return (parts[parts.length - 1] || '').toLowerCase();
-}
-
-// Записи launchItems, относящиеся к нам: имя значения из нашего
-// списка или exe с тем же именем файла, что текущий.
-function ourLaunchItems(launchItems, exePath) {
+// Записи launchItems, относящиеся к нам: наше имя значения ИЛИ
+// полный путь текущего exe / записанного нами пути. Совпадение
+// только по basename (чужая app.exe) нашей записью НЕ считается.
+function ourLaunchItems(launchItems, exePath, recordedPath) {
   const items = Array.isArray(launchItems) ? launchItems : [];
-  const exeBase = baseName(exePath);
   return items.filter((it) => {
     if (!it || typeof it !== 'object') return false;
     if (RUN_VALUE_NAMES.includes(it.name)) return true;
-    return !!exeBase && baseName(it.path) === exeBase;
+    if (exePath && samePath(it.path, exePath)) return true;
+    return !!(recordedPath && samePath(it.path, recordedPath));
   });
+}
+
+// Аргументы для записи в Run: существующие аргументы нашей записи
+// (пользователь/установщик их задал) сохраняются, иначе --hidden.
+function argsForWrite(os, exePath, recordedPath) {
+  const items = ourLaunchItems(os?.launchItems, exePath, recordedPath);
+  const withArgs = items.find((it) => Array.isArray(it.args));
+  if (!withArgs) return AUTOSTART_ARGS.slice();
+  const args = withArgs.args.filter(
+    (a) => typeof a === 'string' && a.length <= 512 && ![...a].some((ch) => ch.charCodeAt(0) < 32),
+  );
+  return args.slice(0, 16);
+}
+
+// Как значение Run обязано выглядеть: абсолютный путь в кавычках
+// (пробелы в Program Files не ломают запуск) + аргументы.
+function quoteRunValue(exePath, args) {
+  const clean = cleanExePath(exePath);
+  if (!clean) return null;
+  const quotedArgs = (Array.isArray(args) ? args : []).map((a) => {
+    const s = String(a);
+    return /[\s"]/.test(s) ? '"' + s.replace(/\\/g, '\\\\').replace(/"/g, '\\"') + '"' : s;
+  });
+  return '"' + clean + '"' + (quotedArgs.length ? ' ' + quotedArgs.join(' ') : '');
 }
 
 // Решение при запуске (НЕ явный тогл). Вход:
 //   desired      — настройка в приложении (store.settings.autostart)
+//   explicitOff  — tombstone явного выключения (autostartExplicitOffAt)
 //   os           — { openAtLogin, executableWillLaunchAtLogin,
 //                    launchItems } или null (не Windows / API упал)
 //   exePath      — текущий реальный путь exe (resolveExePath)
-//   recordedPath — путь, который мы последний раз успешно писали
-//                  (store.settings.autostartPath), или null (legacy)
+//   recordedPath — путь, который мы последний раз писали в Run
 // Выход: { action: 'none'|'write-on'|'write-off',
 //          state: 'on'|'off'|'disabled-in-windows'|'unknown',
-//          syncDesired: true|false|null, reason }
-// state — то, что честно показывает UI; syncDesired — подтянуть
-// настройку приложения к реальности Windows, когда пользователь
-// включил автозапуск там, а не в приложении.
+//          syncDesired: null, reason }
+// syncDesired всегда null: настройку приложения реальность ОС
+// больше не переписывает — выключено значит выключено, оставшаяся
+// наша запись убирается, а не воскрешает галочку.
 function planReconcile(opts) {
   const o = opts || {};
-  const desired = o.desired === true;
+  const explicitOff = o.explicitOff === true;
+  const desired = o.desired === true && !explicitOff;
   const os = o.os && typeof o.os === 'object' ? o.os : null;
   if (!os) {
     return { action: 'none', state: 'unknown', syncDesired: null, reason: 'os-unknown' };
   }
   const openAtLogin = os.openAtLogin === true;
   const willLaunch = os.executableWillLaunchAtLogin === true;
-  const items = ourLaunchItems(os.launchItems, o.exePath);
-  const deactivatedHere = items.some((it) => it.enabled === false && samePath(it.path, o.exePath));
+  const recorded = typeof o.recordedPath === 'string' && o.recordedPath ? o.recordedPath : null;
+  const items = ourLaunchItems(os.launchItems, o.exePath, recorded);
+  const here = items.filter((it) => samePath(it.path, o.exePath));
+  const deactivatedHere = here.some((it) => it.enabled === false);
   const stale = items.filter((it) => !samePath(it.path, o.exePath));
   const staleDeactivated = stale.some((it) => it.enabled === false);
+  const staleActive = stale.some((it) => it.enabled !== false);
 
   if (willLaunch) {
-    // Реально запускается при входе — это и есть правда для UI.
-    if (openAtLogin) {
+    if (!desired) {
+      // Наша запись осталась активной при выключенной настройке
+      // (выключение не сработало / включили в Windows при явном
+      // «выкл» в приложении): убираем запись, настройку не трогаем.
       return {
-        action: 'none',
-        state: 'on',
-        syncDesired: desired ? null : true,
-        reason: 'already-on',
+        action: 'write-off',
+        state: 'off',
+        syncDesired: null,
+        reason: explicitOff ? 'explicit-off-leftover' : 'desired-off-entry-present',
       };
     }
-    // Запись есть и активна, но с другими аргументами (старая
-    // версия без --hidden). Нормализуем аргументы одной записью —
-    // это не воскрешение отключённого: оно и так включено.
+    // Запускается при входе — правда для UI. Аргументы не --hidden
+    // (ручная правка/установщик) сохраняем, запись не переписываем.
     return {
-      action: desired ? 'write-on' : 'none',
+      action: 'none',
       state: 'on',
-      syncDesired: desired ? null : true,
-      reason: 'args-differ',
+      syncDesired: null,
+      reason: openAtLogin ? 'already-on' : 'args-preserved',
     };
   }
 
@@ -192,9 +373,6 @@ function planReconcile(opts) {
         reason: 'deactivated-in-windows',
       };
     }
-    // Настройка выключена, а деактивированный остаток висит —
-    // прибираемся одной записью выключения (запуск и так запрещён,
-    // волю пользователя это не перекрывает).
     return {
       action: 'write-off',
       state: 'off',
@@ -203,11 +381,22 @@ function planReconcile(opts) {
     };
   }
 
-  // Записи для текущего пути нет вообще.
   if (!desired) {
+    // Устаревшая наша запись по старому пути при выключенной
+    // настройке всё равно запустила бы старую копию — убираем.
+    // Чужие записи сюда не попадают (матчинг по полному пути/имени).
+    if (stale.length > 0) {
+      return {
+        action: 'write-off',
+        state: 'off',
+        syncDesired: null,
+        reason: 'cleanup-stale-leftover',
+      };
+    }
     return { action: 'none', state: 'off', syncDesired: null, reason: 'already-off' };
   }
-  if (staleDeactivated) {
+
+  if (staleDeactivated && !staleActive) {
     // Старая запись по прежнему пути была отключена в Windows —
     // переезд приложения не отменяет этот выбор.
     return {
@@ -217,29 +406,57 @@ function planReconcile(opts) {
       reason: 'stale-entry-deactivated-in-windows',
     };
   }
-  const recorded = typeof o.recordedPath === 'string' && o.recordedPath ? o.recordedPath : null;
-  if (stale.length > 0) {
+  if (staleActive) {
     // Активная запись по старому пути: приложение переехало —
-    // переписываем на текущий путь один раз.
+    // переписываем на текущий путь один раз (аргументы сохранятся).
     return { action: 'write-on', state: 'on', syncDesired: null, reason: 'path-moved' };
   }
   if (!recorded) {
     // Legacy: настройка включена старой версией, путь мы ещё не
-    // записывали. Один assert при первом запуске новой версии
-    // (деактивированная запись сюда не попадает — она выше).
-    return { action: 'write-on', state: 'on', syncDesired: null, reason: 'legacy-first-assert' };
+    // записывали и явного «выкл» не было. Один assert при первом
+    // запуске новой версии (деактивированная запись сюда не попадает).
+    return {
+      action: 'write-on',
+      state: 'on',
+      syncDesired: null,
+      reason: 'legacy-first-assert',
+    };
   }
   if (!samePath(recorded, o.exePath)) {
     return { action: 'write-on', state: 'on', syncDesired: null, reason: 'path-moved' };
   }
   // Путь тот же, записи нет: пользователь удалил её сам (реестр /
-  // сторонний менеджер автозагрузки). Не воскресаем против воли.
+  // сторонний менеджер). Не воскресаем и не врём «отключено в
+  // Windows»: честное «выключено», включение — явной галочкой.
   return {
     action: 'none',
-    state: 'disabled-in-windows',
+    state: 'off',
     syncDesired: null,
     reason: 'entry-removed-externally',
   };
+}
+
+// Верификация после записи: перечитанное состояние ОС обязано
+// совпасть с желаемым. Расхождение — честный state для UI:
+// 'disabled-in-windows', если Windows держит деактивацию, иначе
+// 'write-failed' (запись не применилась), а не галочка-ложь.
+function verifyAutostart(opts) {
+  const o = opts || {};
+  const desired = o.desired === true && o.explicitOff !== true;
+  const plan = planReconcile(o);
+  if (!o.os) return { ok: false, state: 'unknown', reason: 'os-unknown' };
+  if (desired) {
+    if (plan.state === 'on') return { ok: true, state: 'on', reason: plan.reason };
+    if (plan.state === 'disabled-in-windows') {
+      return { ok: false, state: 'disabled-in-windows', reason: plan.reason };
+    }
+    return { ok: false, state: 'write-failed', reason: plan.reason };
+  }
+  const willLaunch = o.os.executableWillLaunchAtLogin === true;
+  if (!willLaunch && plan.action !== 'write-off') {
+    return { ok: true, state: 'off', reason: plan.reason };
+  }
+  return { ok: false, state: 'write-failed', reason: plan.reason };
 }
 
 // Эффективное состояние для UI без решения о записи: тот же план,
@@ -251,11 +468,17 @@ function effectiveState(opts) {
 module.exports = {
   AUTOSTART_ARGS,
   RUN_VALUE_NAMES,
+  EXPECTED_EXE_BASENAMES,
   cleanExePath,
+  normalizeWinPath,
   portableHint,
   resolveExePath,
+  isTempUnpackPath,
   samePath,
   ourLaunchItems,
+  argsForWrite,
+  quoteRunValue,
   planReconcile,
+  verifyAutostart,
   effectiveState,
 };

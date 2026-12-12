@@ -1,4 +1,7 @@
-// atomic-write.js — атомарная запись файлов Blitz Stats (2.2.7, пакет 5а).
+// atomic-write.js — атомарная запись файлов Blitz Stats (2.2.7, пакет 5а;
+// ПАТ 2.2.8: полная запись по bytesWritten, fallback без потери tmp,
+// синхронные ретраи без блокирующей паузы, широкая чистка stale tmp,
+// восстановление из tmp при старте).
 // Чистый модуль без Electron: fs инжектится (в main — настоящий fs,
 // в diagnostics/server-license — deps.fs, в тестах — обёртки с EPERM).
 //
@@ -7,21 +10,32 @@
 // NTFS при потере питания могла обнулить и store.json, и .bak
 // (глубокий анализ 12 Dec 2026 02:06). Паттерн write-file-atomic без
 // новой зависимости:
-//   1) пишем во временный файл В ТОЙ ЖЕ папке (<path>.tmp-<pid>-<seq>);
+//   1) пишем во временный файл В ТОЙ ЖЕ папке (<path>.tmp-<pid>-<seq>)
+//      ЦЕЛИКОМ: writeSync вправе записать меньше буфера, поэтому цикл
+//      по возвращённому числу байт до конца (ПАТ, находка 09:06 №1);
 //   2) fsync временного файла (данные реально на диске);
 //   3) rename поверх целевого — на Windows Node/libuv делает MoveFileEx
 //      с REPLACE_EXISTING: замена существующего ЗАКРЫТОГО файла работает
 //      штатно (store.json никто не держит открытым, single-instance lock);
 //   4) при EPERM/EBUSY/EACCES (антивирус/индексатор держит файл) —
-//      3 ретрая с паузой, затем честный fallback на прямую запись с
-//      уведомлением через opts.onFallback (не молча);
+//      ретраи rename, затем честный fallback на прямую запись с
+//      уведомлением через opts.onFallback (не молча). Синхронный путь
+//      НЕ спит между ретраями (ПАТ №3: Atomics.wait фризил main до
+//      ~300 мс на каждое сохранение); ожидание с паузой — только
+//      асинхронный путь (setTimeout, event loop свободен). tmp при
+//      fallback удаляется ТОЛЬКО после успешной прямой записи и её
+//      fsync (ПАТ №2): если прямая запись тоже упала, tmp с целыми
+//      новыми данными остаётся для восстановления при старте
+//      (recoverStaleTmpSync), а не теряется;
 //   5) best-effort fsync папки (POSIX; на Windows открытие папки для
 //      fsync не поддерживается — ошибка игнорируется).
 // Итог: целевой файл в любой момент — либо старая версия целиком, либо
 // новая целиком; обрезанной половины не бывает. Временный файл после
-// kill посреди записи может остаться — его чистит pruneStaleTmpSync()
-// при следующем старте (single-instance lock гарантирует, что живых
-// писателей в этот момент нет).
+// kill посреди записи может остаться — при следующем старте сначала
+// recoverStaleTmpSync() (если целевой файл потерян/бит, а tmp целый),
+// затем pruneStaleTmpSync() чистит все stale tmp атомарных писателей
+// в папке (store, .bak, очередь диагностики и т.п.; single-instance
+// lock гарантирует, что живых писателей в этот момент нет).
 'use strict';
 
 const path = require('node:path');
@@ -37,13 +51,46 @@ function isRetryableRenameError(e) {
   return !!e && (e.code === 'EPERM' || e.code === 'EBUSY' || e.code === 'EACCES');
 }
 
-function sleepSync(ms) {
-  if (!(ms > 0)) return;
-  try {
-    Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms);
-  } catch (e) {
-    // SharedArrayBuffer недоступен — пауза не критична, ретрай всё равно будет.
+function toBuffer(data) {
+  return Buffer.isBuffer(data) ? data : Buffer.from(String(data), 'utf8');
+}
+
+// Полная синхронная запись буфера: writeSync может записать часть
+// (короткая запись — норма для pipe/диска под давлением), поэтому
+// дописываем остаток, пока не уйдут все байты. Ноль/мусор в ответе —
+// честная ошибка, а не тихий обрезанный файл.
+function writeAllSync(fsImpl, fd, buf) {
+  let offset = 0;
+  while (offset < buf.length) {
+    const written = fsImpl.writeSync(fd, buf.subarray(offset));
+    if (!(written > 0) || written > buf.length - offset) {
+      const e = new Error(
+        'atomic-write: writeSync записал ' + written + ' байт из ' + (buf.length - offset),
+      );
+      e.code = 'EIO';
+      throw e;
+    }
+    offset += written;
   }
+  return offset;
+}
+
+// То же для FileHandle: handle.write тоже вправе записать часть.
+async function writeAllAsync(handle, buf) {
+  let offset = 0;
+  while (offset < buf.length) {
+    const r = await handle.write(buf.subarray(offset));
+    const written = r && typeof r.bytesWritten === 'number' ? r.bytesWritten : 0;
+    if (!(written > 0) || written > buf.length - offset) {
+      const e = new Error(
+        'atomic-write: write записал ' + written + ' байт из ' + (buf.length - offset),
+      );
+      e.code = 'EIO';
+      throw e;
+    }
+    offset += written;
+  }
+  return offset;
 }
 
 function fsyncDirSync(fsImpl, filePath) {
@@ -58,23 +105,38 @@ function fsyncDirSync(fsImpl, filePath) {
     if (fd != null) {
       try {
         fsImpl.closeSync(fd);
-      } catch (e) {}
+      } catch (e) {
+        // Закрытие папки после best-effort fsync — ошибка не важна.
+      }
     }
   }
 }
 
+function unlinkQuietSync(fsImpl, p) {
+  try {
+    fsImpl.unlinkSync(p);
+    return true;
+  } catch (e) {
+    // Файла уже нет или он занят — следующая стартовая чистка доберёт.
+    return false;
+  }
+}
+
 // Синхронная атомарная запись. data — string|Buffer.
-// opts: { retries=3, retryDelayMs=50, mode=0o600, onFallback(err) }
-// Бросает только если не удалось ни атомарно, ни fallback'ом.
+// opts: { retries=3, mode=0o600, onFallback(err) }
+// retryDelayMs в синхронном пути НЕ применяется: спать в main нельзя
+// (ПАТ №3), ретраи rename идут сразу; кому нужна пауза — async-версия.
+// Бросает только если не удалось ни атомарно, ни fallback'ом; при
+// провале fallback tmp с новыми данными сохранён (ПАТ №2).
 function writeAtomicSync(fsImpl, filePath, data, opts) {
   const o = opts || {};
   const retries = o.retries == null ? 3 : o.retries;
-  const retryDelayMs = o.retryDelayMs == null ? 50 : o.retryDelayMs;
+  const buf = toBuffer(data);
   const tmp = tmpPathFor(filePath);
   let fd = null;
   try {
     fd = fsImpl.openSync(tmp, 'w', o.mode == null ? 0o600 : o.mode);
-    fsImpl.writeSync(fd, data);
+    writeAllSync(fsImpl, fd, buf);
     fsImpl.fsyncSync(fd);
     fsImpl.closeSync(fd);
     fd = null;
@@ -82,11 +144,13 @@ function writeAtomicSync(fsImpl, filePath, data, opts) {
     if (fd != null) {
       try {
         fsImpl.closeSync(fd);
-      } catch (e2) {}
+      } catch (e2) {
+        // Первичная ошибка записи важнее ошибки закрытия.
+      }
     }
-    try {
-      fsImpl.unlinkSync(tmp);
-    } catch (e2) {}
+    // Запись tmp не завершилась — tmp заведомо неполный, целевой файл
+    // не тронут; неполный tmp удаляем, чтобы не принять его за целый.
+    unlinkQuietSync(fsImpl, tmp);
     throw e;
   }
   let lastErr = null;
@@ -98,33 +162,53 @@ function writeAtomicSync(fsImpl, filePath, data, opts) {
     } catch (e) {
       lastErr = e;
       if (!isRetryableRenameError(e) || attempt === retries) break;
-      sleepSync(retryDelayMs * (attempt + 1));
+      // Без паузы: синхронный sleep блокирует UI и тик 1 с (ПАТ №3).
     }
   }
   // Rename не прошёл (файл держит антивирус и т.п.): честный fallback —
-  // прямая запись, как до 2.2.7, но с уведомлением вызывающего.
-  try {
-    fsImpl.unlinkSync(tmp);
-  } catch (e) {}
+  // прямая запись, как до 2.2.7, но с уведомлением вызывающего и с
+  // сохранением tmp до подтверждённого успеха (ПАТ №2): краш/ошибка
+  // в любой точке fallback оставляет целую копию новых данных в tmp.
   if (typeof o.onFallback === 'function') {
     try {
       o.onFallback(lastErr);
-    } catch (e) {}
+    } catch (e) {
+      // Уведомление не должно ломать саму запись.
+    }
   }
-  fsImpl.writeFileSync(filePath, data);
+  fsImpl.writeFileSync(filePath, buf);
+  // Данные должны реально лечь на диск, прежде чем tmp перестанет
+  // быть единственной целой копией.
+  let targetFd = null;
+  try {
+    targetFd = fsImpl.openSync(filePath, 'r+');
+    fsImpl.fsyncSync(targetFd);
+  } finally {
+    if (targetFd != null) {
+      try {
+        fsImpl.closeSync(targetFd);
+      } catch (e) {
+        // fsync уже сделан; ошибка закрытия данные не теряет.
+      }
+    }
+  }
+  unlinkQuietSync(fsImpl, tmp);
+  fsyncDirSync(fsImpl, filePath);
   return { atomic: false, attempts: retries + 1, fallbackError: lastErr };
 }
 
 // Асинхронная версия: fsPromises — fs.promises (или совместимый инжект).
+// Паузы между ретраями — setTimeout: event loop и UI свободны.
 async function writeAtomicAsync(fsPromises, filePath, data, opts) {
   const o = opts || {};
   const retries = o.retries == null ? 3 : o.retries;
   const retryDelayMs = o.retryDelayMs == null ? 50 : o.retryDelayMs;
+  const buf = toBuffer(data);
   const tmp = tmpPathFor(filePath);
   let handle = null;
   try {
     handle = await fsPromises.open(tmp, 'w', o.mode == null ? 0o600 : o.mode);
-    await handle.writeFile(data);
+    await writeAllAsync(handle, buf);
     await handle.sync();
     await handle.close();
     handle = null;
@@ -132,11 +216,15 @@ async function writeAtomicAsync(fsPromises, filePath, data, opts) {
     if (handle) {
       try {
         await handle.close();
-      } catch (e2) {}
+      } catch (e2) {
+        // Первичная ошибка записи важнее ошибки закрытия.
+      }
     }
     try {
       await fsPromises.unlink(tmp);
-    } catch (e2) {}
+    } catch (e2) {
+      // Неполный tmp доберёт стартовая чистка.
+    }
     throw e;
   }
   let lastErr = null;
@@ -150,24 +238,43 @@ async function writeAtomicAsync(fsPromises, filePath, data, opts) {
       await new Promise((r) => setTimeout(r, retryDelayMs * (attempt + 1)));
     }
   }
-  try {
-    await fsPromises.unlink(tmp);
-  } catch (e) {}
   if (typeof o.onFallback === 'function') {
     try {
       o.onFallback(lastErr);
-    } catch (e) {}
+    } catch (e) {
+      // Уведомление не должно ломать саму запись.
+    }
   }
-  await fsPromises.writeFile(filePath, data);
+  // Как и в sync: tmp живёт до успешной прямой записи + fsync (ПАТ №2).
+  await fsPromises.writeFile(filePath, buf);
+  let targetHandle = null;
+  try {
+    targetHandle = await fsPromises.open(filePath, 'r+');
+    await targetHandle.sync();
+  } finally {
+    if (targetHandle) {
+      try {
+        await targetHandle.close();
+      } catch (e) {
+        // fsync уже сделан; ошибка закрытия данные не теряет.
+      }
+    }
+  }
+  try {
+    await fsPromises.unlink(tmp);
+  } catch (e) {
+    // Целый tmp после успешного fallback безвреден: стартовая чистка.
+  }
   return { atomic: false, attempts: retries + 1, fallbackError: lastErr };
 }
 
 // Чистка карантина битых store: <file>.corrupt-<дата> раньше копились
 // навсегда (до 8 МБ каждый). Оставляем последние `keep` и не старше
-// maxAgeMs; остальное удаляем. Best-effort, возвращает число удалённых.
+// maxAgeMs; остальное удаляем. keep=0 — удалить все (честная семантика).
+// Best-effort, возвращает число удалённых.
 function pruneQuarantineSync(fsImpl, filePath, opts) {
   const o = opts || {};
-  const keep = o.keep == null ? 3 : o.keep;
+  const keep = o.keep == null ? 3 : Math.max(0, Math.floor(o.keep));
   const maxAgeMs = o.maxAgeMs == null ? 30 * 24 * 60 * 60 * 1000 : o.maxAgeMs;
   const now = o.now == null ? Date.now() : o.now;
   const dir = path.dirname(filePath);
@@ -194,34 +301,93 @@ function pruneQuarantineSync(fsImpl, filePath, opts) {
   let removed = 0;
   entries.forEach((entry, i) => {
     if (i < keep && now - entry.mtime <= maxAgeMs) return;
-    try {
-      fsImpl.unlinkSync(entry.full);
-      removed += 1;
-    } catch (e) {}
+    if (unlinkQuietSync(fsImpl, entry.full)) removed += 1;
   });
   return removed;
 }
 
-// Чистка временных файлов атомарной записи, оставшихся после kill
-// посреди записи: <file>.tmp-* и <file>.bak.tmp-*. Вызывать только при
-// старте под single-instance lock — живых писателей тогда нет.
-function pruneStaleTmpSync(fsImpl, filePath) {
+// Наш tmp-паттерн: <что угодно>.tmp-<pid>-<seq>. Чужие файлы вида
+// notes.tmp-backup или x.tmp-abc-def под него не попадают.
+const TMP_NAME_RE = /\.tmp-\d+-\d+$/;
+
+function listTmpSync(fsImpl, filePath, onlyOwn) {
   const dir = path.dirname(filePath);
   const base = path.basename(filePath);
   let names;
   try {
     names = fsImpl.readdirSync(dir);
   } catch (e) {
-    return 0;
+    return [];
   }
-  let removed = 0;
+  const out = [];
   for (const name of names) {
-    if (name.startsWith(base + '.tmp-') || name.startsWith(base + '.bak.tmp-')) {
-      try {
-        fsImpl.unlinkSync(path.join(dir, name));
-        removed += 1;
-      } catch (e) {}
+    if (!TMP_NAME_RE.test(name)) continue;
+    if (onlyOwn && !name.startsWith(base + '.tmp-')) continue;
+    out.push(path.join(dir, name));
+  }
+  return out;
+}
+
+// Восстановление из tmp при старте (ПАТ №2): если целевой файл потерян
+// или бит (isValidContent(utf8) === false), а рядом лежит целый tmp от
+// прерванного fallback/kill — самый свежий валидный tmp становится
+// целевым файлом. Целый целевой файл никогда не перезатирается.
+// Возвращает true, если восстановление произошло. Никогда не бросает.
+function recoverStaleTmpSync(fsImpl, filePath, isValidContent) {
+  try {
+    const valid = typeof isValidContent === 'function' ? isValidContent : () => true;
+    try {
+      const current = fsImpl.readFileSync(filePath, 'utf8');
+      if (valid(current)) return false;
+    } catch (e) {
+      // Целевого файла нет или он нечитаем — пробуем tmp ниже.
     }
+    const candidates = listTmpSync(fsImpl, filePath, true)
+      .map((full) => {
+        let mtimeMs = 0;
+        try {
+          mtimeMs = fsImpl.statSync(full).mtimeMs;
+        } catch (e) {
+          // Без mtime кандидат уйдёт в конец очереди.
+        }
+        return { full, mtimeMs };
+      })
+      .sort((a, b) => b.mtimeMs - a.mtimeMs);
+    for (const cand of candidates) {
+      let content;
+      try {
+        content = fsImpl.readFileSync(cand.full, 'utf8');
+      } catch (e) {
+        continue;
+      }
+      if (!valid(content)) continue;
+      try {
+        fsImpl.renameSync(cand.full, filePath);
+        return true;
+      } catch (e) {
+        // Rename не прошёл — tmp остаётся, чистка его не тронет раньше
+        // следующего старта; вызывающий продолжит с тем, что есть.
+        return false;
+      }
+    }
+    return false;
+  } catch (e) {
+    return false;
+  }
+}
+
+// Чистка временных файлов атомарной записи, оставшихся после kill
+// посреди записи. По умолчанию — ВСЕ наши tmp в папке целевого файла
+// (ПАТ №4: раньше чистился только store.json*, а tmp очереди
+// диагностики и других писателей в userData копились навсегда).
+// opts.onlyOwn=true — только tmp самого filePath (для экспорта
+// лицензии в папку пользователя: чужие файлы там не трогаем).
+// Вызывать при старте под single-instance lock — живых писателей нет.
+function pruneStaleTmpSync(fsImpl, filePath, opts) {
+  const onlyOwn = !!(opts && opts.onlyOwn);
+  let removed = 0;
+  for (const full of listTmpSync(fsImpl, filePath, onlyOwn)) {
+    if (unlinkQuietSync(fsImpl, full)) removed += 1;
   }
   return removed;
 }
@@ -231,5 +397,6 @@ module.exports = {
   writeAtomicAsync,
   pruneQuarantineSync,
   pruneStaleTmpSync,
+  recoverStaleTmpSync,
   isRetryableRenameError,
 };
