@@ -9,8 +9,8 @@ function isObj(v) {
   return !!v && typeof v === 'object' && !Array.isArray(v);
 }
 function num(v) {
-  const n = Number(v);
-  return Number.isFinite(n) ? n : null;
+  // ПА4-ВАЛ230: строгое число — Number(null)===0 маскировал battles:null.
+  return typeof v === 'number' && Number.isFinite(v) ? v : null;
 }
 function esc(s) {
   return String(s == null ? '' : s)
@@ -46,8 +46,8 @@ function checkStatBlock(errors, path, block, required) {
       continue;
     }
     const n = num(block[f]);
-    if (n == null || n < 0) {
-      errors.push({ path: path + '.' + f, message: 'не неотрицательное число: ' + block[f] });
+    if (n == null || n < 0 || !Number.isInteger(n)) {
+      errors.push({ path: path + '.' + f, message: 'не неотрицательное целое: ' + block[f] });
     }
   }
   const b = num(block.battles);
@@ -58,6 +58,13 @@ function checkStatBlock(errors, path, block, required) {
   }
   if (b != null && w != null && l != null && w + l > b) {
     errors.push({ path: path + '.losses', message: 'победы+поражения больше боёв' });
+  }
+  const survived = num(block.survived_battles);
+  if (survived != null && survived > 0 && (b == null || survived > b)) {
+    errors.push({
+      path: path + '.survived_battles',
+      message: b == null ? 'выживания без валидных боёв' : 'выживаний больше, чем боёв',
+    });
   }
   const shots = num(block.shots);
   const hits = num(block.hits);
@@ -82,7 +89,10 @@ function validateWgResponse(kind, payload) {
   }
   if (kind === 'accountInfo') {
     if (!isObj(payload.data)) errors.push({ path: '$.data', message: 'data не объект' });
-    else {
+    else if (!Object.keys(payload.data).length) {
+      // ПА4-ВАЛ230: пустой data:{} — не валидный ответ (нет ни одного id).
+      errors.push({ path: '$.data', message: 'data пуст: нет ни одного аккаунта' });
+    } else {
       for (const id of Object.keys(payload.data)) {
         const acc = payload.data[id];
         if (acc == null) continue; // WG отдаёт null для несуществующего id — норма
@@ -92,6 +102,12 @@ function validateWgResponse(kind, payload) {
         }
         if (typeof acc.nickname !== 'string' || !acc.nickname) {
           errors.push({ path: '$.data.' + id + '.nickname', message: 'нет ника' });
+        }
+        if (num(acc.account_id) == null || String(acc.account_id) !== String(id)) {
+          errors.push({
+            path: '$.data.' + id + '.account_id',
+            message: 'account_id не совпадает с ключом записи: ' + acc.account_id,
+          });
         }
         const st = acc.statistics;
         if (!isObj(st))
@@ -308,11 +324,12 @@ function changelogCheck(changelog, appVersion) {
       }
       prev = parts;
     }
-    if (!Array.isArray(e.items) || !e.items.length)
-      errors.push('версия ' + e.version + ': пустые items');
+    if (!isObj(e) || !Array.isArray(e.items) || !e.items.length)
+      errors.push('версия ' + (isObj(e) ? e.version : 'запись ' + i) + ': пустые items');
   });
-  if (appVersion && changelog[0].version !== appVersion) {
-    errors.push('первая запись ' + changelog[0].version + ' != версии приложения ' + appVersion);
+  const firstVersion = isObj(changelog[0]) ? changelog[0].version : null;
+  if (appVersion && firstVersion !== appVersion) {
+    errors.push('первая запись ' + firstVersion + ' != версии приложения ' + appVersion);
   }
   return { ok: errors.length === 0, errors: errors };
 }
@@ -325,6 +342,9 @@ function lockfileCheck(lock, allowedHosts) {
   for (const name of Object.keys(pkgs)) {
     const p = pkgs[name] || {};
     if (!p.resolved) continue;
+    // Локальный vendor-override (register-scheme): link на tools/vendor/
+    // внутри репозитория — не сетевой хост и без integrity по контракту npm.
+    if (p.link === true && /^tools\/vendor\/[A-Za-z0-9._-]+$/.test(p.resolved)) continue;
     let host = '';
     try {
       host = new URL(p.resolved).host;
@@ -349,24 +369,42 @@ function accountCardData(input) {
   const i = input || {};
   const c = i.career || {};
   const s = i.session || {};
+  // ПА4-ВАЛ230: невозможное — «—», не 150%/NaN; боёв 0 при total>0 не врёт.
+  const count = (v) => {
+    const n = num(v);
+    return n != null && n >= 0 ? Math.floor(n) : null;
+  };
+  const pct = (v) => {
+    const n = num(v);
+    return n != null && n >= 0 && n <= 100 ? n + '%' : null;
+  };
+  const dmg = (v) => {
+    const n = num(v);
+    return n != null && n >= 0 ? Math.round(n) : null;
+  };
+  const regular = count(c.regularBattles);
+  const total = count(c.totalBattles);
+  const battles = regular != null && regular > 0 ? regular : total != null ? total : regular;
   const rows = [
-    ['Боёв', c.regularBattles != null ? c.regularBattles : c.totalBattles],
-    ['Винрейт', c.winrate != null ? c.winrate + '%' : null],
-    ['Средний урон', c.avgDamage],
-    ['Точность', c.hitRate != null ? c.hitRate + '%' : null],
-    ['Выживаемость', c.survival != null ? c.survival + '%' : null],
+    ['Боёв', battles],
+    ['Винрейт', pct(c.winrate)],
+    ['Средний урон', dmg(c.avgDamage)],
+    ['Точность', pct(c.hitRate)],
+    ['Выживаемость', pct(c.survival)],
   ].map((r) => ({ label: r[0], value: r[1] == null ? '—' : String(r[1]) }));
+  const sBattles = count(s.battles);
   return {
     nickname: String(i.nickname || '').slice(0, 32),
-    empty: !(c.regularBattles || c.totalBattles),
+    empty: !battles,
     rows: rows,
-    session: s.battles
-      ? {
-          battles: s.battles,
-          winrate: s.winrate != null ? s.winrate + '%' : '—',
-          avgDamage: s.avgDamage != null ? s.avgDamage : '—',
-        }
-      : null,
+    session:
+      sBattles != null && sBattles > 0
+        ? {
+            battles: sBattles,
+            winrate: pct(s.winrate) || '—',
+            avgDamage: dmg(s.avgDamage) != null ? dmg(s.avgDamage) : '—',
+          }
+        : null,
   };
 }
 function renderAccountCardSvg(data) {
@@ -455,12 +493,9 @@ function effectiveBetaChannel(settings, appVersion) {
 }
 function betaChannelFileName(beta, platform, arch) {
   const base = beta ? 'beta' : 'latest';
-  const suffix =
-    platform === 'linux'
-      ? '-linux' + (arch === 'x64' ? '' : '-' + arch)
-      : platform === 'darwin'
-        ? '-mac'
-        : '';
+  // ПА4-ВАЛ230: arch без значения/мусор не даёт beta-linux-undefined.yml.
+  const linuxArch = ['arm64', 'armv7l', 'ia32'].includes(arch) ? '-' + arch : '';
+  const suffix = platform === 'linux' ? '-linux' + linuxArch : platform === 'darwin' ? '-mac' : '';
   return base + suffix + '.yml';
 }
 
@@ -474,27 +509,32 @@ function createOcrClient(opts) {
   let child = null;
   let seq = 0;
   const pending = new Map();
-  function failAll(err) {
-    for (const p of pending.values()) {
+  // ПОКР-КЛИЕНТ230: падение/таймаут воркера реджектит только ЕГО запросы;
+  // exit старого воркера после таймаута не убивает pending нового.
+  function failAll(err, owner) {
+    for (const [id, p] of [...pending.entries()]) {
+      if (owner && p.owner !== owner) continue;
+      pending.delete(id);
       clearTimeout(p.timer);
       p.reject(err);
     }
-    pending.clear();
-    child = null;
+    if (!owner || child === owner) child = null;
   }
   function ensureChild() {
     if (child) return child;
     if (typeof o.fork !== 'function') throw new Error('utilityProcess недоступен');
-    child = o.fork(o.scriptPath);
-    child.on('message', (msg) => {
+    const c = o.fork(o.scriptPath);
+    child = c;
+    c.on('message', (msg) => {
       if (!msg || !pending.has(msg.id)) return;
       const p = pending.get(msg.id);
+      if (p.owner !== c) return; // ответ старого воркера чужому запросу
       pending.delete(msg.id);
       clearTimeout(p.timer);
       if (msg.ok) p.resolve(msg.result);
       else p.reject(new Error(msg.error || 'OCR worker error'));
     });
-    child.on('exit', (code) => failAll(new Error('OCR worker exited: ' + code)));
+    c.on('exit', (code) => failAll(new Error('OCR worker exited: ' + code), c));
     return child;
   }
   async function recognize(imagePath, geometry) {
@@ -516,18 +556,26 @@ function createOcrClient(opts) {
           } catch (_e) {
             /* ignore */
           }
-          child = null;
+          // Воркер убит: остальные его запросы тоже честно падают сейчас,
+          // а не висят до своих таймаутов; запросы нового воркера не трогаем.
+          failAll(new Error('OCR timeout'), c);
           reject(new Error('OCR timeout'));
         }, timeoutMs);
         if (timer.unref) timer.unref();
-        pending.set(id, { resolve: resolve, reject: reject, timer: timer });
-        c.postMessage({
-          id: id,
-          type: type,
-          imagePath: imagePath,
-          geometry: geometry,
-          langPath: o.langPath || '',
-        });
+        pending.set(id, { resolve: resolve, reject: reject, timer: timer, owner: c });
+        try {
+          c.postMessage({
+            id: id,
+            type: type,
+            imagePath: imagePath,
+            geometry: geometry,
+            langPath: o.langPath || '',
+          });
+        } catch (e) {
+          pending.delete(id);
+          clearTimeout(timer);
+          reject(e);
+        }
       });
     } catch (e) {
       if (type === 'recognize' && typeof o.fallback === 'function')
@@ -554,8 +602,10 @@ function createOcrClient(opts) {
 
 // ---------- п.68: экспорт/импорт настроек и сессий (без секретов) ----------
 const SETTINGS_BACKUP_VERSION = 1;
+// ПСЕКР230: WG-ключ под его настоящим именем (application_id) и производные
+// тоже режутся — раньше уезжали в экспорт настроек открытым текстом.
 const SECRET_KEY_RE =
-  /(apiKey|aiKey|geminiKey|analyticsKey|license|hwid|token|password|secret|wgAuth|discordClientId)/i;
+  /(apiKey|aiKey|geminiKey|analyticsKey|license|hwid|token|password|secret|wgAuth|discordClientId|application_?id|api_?key|client_?id|clientSecret|credential|private_?key|access_?key|wg_?key|cookie|(^|_)auth(_|$)|authToken)/i;
 function stripSecrets(value, depth) {
   if (depth > 8) return null;
   if (Array.isArray(value)) return value.slice(0, 5000).map((v) => stripSecrets(v, depth + 1));
@@ -649,10 +699,28 @@ function applySettingsBackup(store, parsed) {
   if (parsed.doc.session && !session)
     skipped.push({ field: 'session', reason: 'битая сессия в файле' });
   if (session) next.session = session;
+  const applied = ['settings'];
+  if (session) applied.push('session');
   if (parsed.doc.sessionBattles.length) {
+    // ПСЕКР230: битые записи чистятся по полям (win:'yes', tank:{}, at:'garbage'
+    // не импортируются как есть).
     next.sessionBattles = parsed.doc.sessionBattles
-      .filter((b) => b && typeof b === 'object' && Number.isFinite(b.damage) && b.damage >= 0)
+      .filter((b) => isObj(b) && Number.isFinite(b.damage) && b.damage >= 0 && b.damage <= 100000)
+      .map((b) => ({
+        at:
+          typeof b.at === 'string' && Number.isFinite(Date.parse(b.at))
+            ? new Date(Date.parse(b.at)).toISOString()
+            : null,
+        damage: Math.round(b.damage),
+        win: typeof b.win === 'boolean' ? b.win : null,
+        tank: typeof b.tank === 'string' ? b.tank.slice(0, 64) : null,
+        tankId: Number.isFinite(b.tankId) ? b.tankId : null,
+        frags: Number.isFinite(b.frags) && b.frags >= 0 ? Math.floor(b.frags) : null,
+        xp: Number.isFinite(b.xp) && b.xp >= 0 ? Math.floor(b.xp) : null,
+        credits: Number.isFinite(b.credits) && b.credits >= 0 ? Math.floor(b.credits) : null,
+      }))
       .slice(-500);
+    if (next.sessionBattles.length) applied.push('sessionBattles');
   }
   if (parsed.doc.goals.length) {
     next.goals = parsed.doc.goals
@@ -660,11 +728,15 @@ function applySettingsBackup(store, parsed) {
         (g) => g && typeof g === 'object' && typeof g.id === 'string' && Number.isFinite(g.target),
       )
       .slice(0, 50);
+    if (next.goals.length) applied.push('goals');
   }
   const dailyGoals = Pm228.sanitizeImportedDailyGoals(parsed.doc.dailyGoals);
   if (parsed.doc.dailyGoals && !dailyGoals)
     skipped.push({ field: 'dailyGoals', reason: 'цели дня вне диапазона' });
-  if (dailyGoals) next.dailyGoals = dailyGoals;
+  if (dailyGoals) {
+    next.dailyGoals = dailyGoals;
+    applied.push('dailyGoals');
+  }
   if (parsed.doc.watchlist.length) {
     next.watchlist = parsed.doc.watchlist
       .filter(
@@ -674,19 +746,25 @@ function applySettingsBackup(store, parsed) {
           (typeof w.nickname === 'string' || Number.isFinite(w.accountId)),
       )
       .slice(0, 100);
+    if (next.watchlist.length) applied.push('watchlist');
   }
-  const applied = ['settings', 'session', 'goals', 'watchlist'];
   if (isObj(parsed.doc.widgetLayout)) {
     const wl = parsed.doc.widgetLayout;
     if (typeof wl.widgetView === 'string' && wl.widgetView.length <= 32)
       next.widgetView = wl.widgetView;
-    if (isObj(wl.widgetPos) && Number.isFinite(wl.widgetPos.x) && Number.isFinite(wl.widgetPos.y))
-      next.widgetPos = { x: wl.widgetPos.x, y: wl.widgetPos.y };
+    // ПСЕКР230: позиция за экраном (1e9) сбрасывается к 0, а не теряет виджет.
+    const sanePos = (v) => {
+      if (!isObj(v) || !Number.isFinite(v.x) || !Number.isFinite(v.y)) return null;
+      const coord = (n) => (n >= -10000 && n <= 20000 ? Math.round(n) : 0);
+      return { x: coord(v.x), y: coord(v.y) };
+    };
+    const pos = sanePos(wl.widgetPos);
+    if (pos) next.widgetPos = pos;
     if (isObj(wl.widgetPosByDisplay)) {
       const byDisplay = {};
       for (const [k, v] of Object.entries(wl.widgetPosByDisplay).slice(0, 16)) {
-        if (isObj(v) && Number.isFinite(v.x) && Number.isFinite(v.y))
-          byDisplay[String(k).slice(0, 64)] = { x: v.x, y: v.y };
+        const p2 = sanePos(v);
+        if (p2) byDisplay[String(k).slice(0, 64)] = p2;
       }
       next.widgetPosByDisplay = byDisplay;
     }
@@ -826,7 +904,9 @@ function deepLinkFromArgv(argv) {
 
 // ---------- п.81: сезонные события поверх квестов ----------
 function seasonOf(date) {
-  const d = date instanceof Date ? date : new Date(date || Date.now());
+  // ПА4-ВАЛ230: битая дата — null, не «осенний сезон» (NaN месяц падал в else).
+  const d = date == null ? new Date() : date instanceof Date ? date : new Date(date);
+  if (!Number.isFinite(d.getTime())) return null;
   const m = d.getMonth();
   if (m === 11 || m <= 1) return { id: 'winter', title: 'Зимний сезон' };
   if (m <= 4) return { id: 'spring', title: 'Весенний сезон' };
@@ -837,8 +917,10 @@ function seasonOf(date) {
 function seasonalQuests(input, date) {
   const i = input || {};
   const season = seasonOf(date);
-  const battles = num(i.sessionBattles) || 0;
-  const wins = num(i.sessionWins) || 0;
+  if (!season) return { season: null, quests: [] };
+  const battles = Math.max(0, Math.floor(num(i.sessionBattles) || 0));
+  // Победы не больше боёв и не отрицательные: прогресс -5/99 при -5 боёв — ложь.
+  const wins = Math.min(battles, Math.max(0, Math.floor(num(i.sessionWins) || 0)));
   return {
     season: season,
     quests: [

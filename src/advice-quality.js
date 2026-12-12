@@ -7,14 +7,8 @@ const TILT_THRESHOLD = 3;
 const ADVICE_MAX_CHARS = 140;
 
 function num(v) {
-  // Только число или числовая строка: Number(null)===0,
-  // Number(false)===0, Number([])===0 — не цифры факта.
-  if (typeof v === 'number') return Number.isFinite(v) ? v : null;
-  if (typeof v === 'string' && v.trim() !== '') {
-    const n = Number(v.trim());
-    return Number.isFinite(n) ? n : null;
-  }
-  return null;
+  // ПГ-МАТ230 strictNum: строка/[]/true — не цифра факта, только число.
+  return typeof v === 'number' && Number.isFinite(v) ? v : null;
 }
 // Счётчик: целое неотрицательное (бои/победы), иначе null.
 function countNum(v) {
@@ -204,13 +198,12 @@ function adviceFacts(input) {
   const tank = o.tank && typeof o.tank === 'object' ? o.tank : null;
   const results = Array.isArray(o.results) ? o.results : [];
   const streak = currentStreak(results);
-  const battlesRaw = num(ses.battles);
-  const sessionBattles = battlesRaw != null && battlesRaw >= 0 ? Math.floor(battlesRaw) : null;
-  const winsRaw = num(ses.wins);
-  let sessionWins = winsRaw != null && winsRaw >= 0 ? Math.floor(winsRaw) : null;
-  if (sessionWins != null && sessionBattles != null)
-    sessionWins = Math.min(sessionWins, sessionBattles);
-  let sessionWinrate = pctNum(ses.winrate);
+  const sessionBattles = countNum(ses.battles);
+  let sessionWins = countNum(ses.wins);
+  const winsImpossible =
+    sessionWins != null && sessionBattles != null && sessionWins > sessionBattles;
+  if (winsImpossible) sessionWins = null;
+  let sessionWinrate = winsImpossible ? null : pctNum(ses.winrate);
   if (sessionBattles != null && sessionBattles > 0 && sessionWins != null) {
     // Победы/бои — первичные счётчики; винрейт из них честен всегда,
     // а переданный мог быть невозможным (200%).
@@ -221,7 +214,7 @@ function adviceFacts(input) {
       sessionWinrate = +((100 * sessionWins) / sessionBattles).toFixed(2);
   } else if (!sessionBattles) {
     sessionWinrate = null; // без боёв винрейта сессии нет
-    if (sessionBattles === 0) sessionWins = sessionWins == null ? null : 0;
+    if (sessionBattles === 0 && sessionWins != null && sessionWins !== 0) sessionWins = null;
   }
   const sessionAvgDamage = sessionBattles ? dmgNum(ses.avgDamage) : null;
   const lastDamage = dmgNum(lb.damage);
@@ -262,7 +255,7 @@ function adviceFacts(input) {
   const tankTierRaw = tank ? countNum(tank.tier) : null;
   return {
     event: ev.kind === 'tilt' || ev.kind === 'record' ? ev.kind : 'battle',
-    lastWin: winValue(lb.win) === true,
+    lastWin: winValue(lb.win),
     lastDamage,
     sessionBattles,
     sessionWins,
@@ -429,7 +422,7 @@ function localAdvice(facts) {
     plural(f.sessionBattles || 0, 'бой', 'боя', 'боёв') +
     (f.sessionWinrate != null ? ', винрейт ' + fmtPct(f.sessionWinrate) : '') +
     (f.sessionAvgDamage != null ? ', ср. урон ' + fmtInt(f.sessionAvgDamage) : '');
-  if (f.lastWin) {
+  if (f.lastWin === true) {
     const goal = f.targetDamage != null ? ' Цель — не ниже ' + fmtInt(f.targetDamage) + '.' : '';
     const tail = '. Сессия: ' + sessionStats + '.' + sampleNote(f);
     return fitAdvice('Победа' + tankLabel(f) + tail, 'Победа' + tail, goal);
@@ -440,7 +433,8 @@ function localAdvice(facts) {
       : '';
   const tail =
     '. Сессия: ' + sessionStats + '. Следующий бой: ' + typeTactic(cleanTankType(f.tankType)) + '.';
-  return fitAdvice('Поражение' + tankLabel(f) + tail, 'Поражение' + tail, goal);
+  const head = f.lastWin === false ? 'Поражение' : 'Бой завершён';
+  return fitAdvice(head + tankLabel(f) + tail, head + tail, goal);
 }
 // Промпт для всех источников совета (шлюз и свои ключи): сессия,
 // танк и уровень, серия, сравнение с базой и запрет цели ниже темпа
@@ -460,7 +454,7 @@ function advicePrompt(facts) {
           ? 'рекорд урона сессии'
           : 'бой завершён'),
     'Последний бой: ' +
-      (f.lastWin ? 'победа' : 'поражение') +
+      (f.lastWin === true ? 'победа' : f.lastWin === false ? 'поражение' : 'результат неизвестен') +
       (f.lastDamage != null ? ', урон ' + fmtInt(f.lastDamage) : ''),
   ];
   if (tankName) {
@@ -699,9 +693,48 @@ function validateAdvice(rawText, facts, scrubText) {
   // фактах отсутствует — выдумка, даже если число малое и «разрешено».
   if (
     /(выраст|увелич|подним|прибав|добав|упад|сниз|просяд)[а-яё]*\s+(?:на\s+)?[+-]?\d/i.test(text) ||
-    /[+-]\s*\d+(?:[.,]\d+)?\s*%/.test(text)
+    /[+-]\s*\d+(?:[.,]\d+)?\s*%/.test(text) ||
+    /(?:следующ[а-яё]*\s+бой|в\s+следующ[а-яё]*\s+бою)[^.!?]{0,30}(?:точно|гарантированно|обязательно|выиграешь|выиграет|победишь|проиграешь|проиграет)/i.test(
+      text,
+    ) ||
+    /(?:точно|гарантированно|обязательно|непременно)\s+(?:\S+\s+){0,2}?(?:выиграешь|выиграет|победишь|проиграешь|проиграет)/i.test(
+      text,
+    ) ||
+    /(?:винрейт|процент\s+побед)[^.!?]{0,30}(?:дойд[её]т|станет|будет|вырастет|поднимется|упад[её]т|снизится)/i.test(
+      text,
+    ) ||
+    /(?:дойд[её]т|станет|будет)\s+(?:до\s+)?\d+(?:[.,]\d+)?\s*%/i.test(text)
   )
     return { ok: false, reason: 'invented-forecast' };
+  // Малые целые разрешены как рекомендация («пауза 5 минут»), но не
+  // как факт о серии/боях: «10 поражений подряд» при lossStreak=0 —
+  // выдумка, хотя 10 входит в малые целые.
+  const claimRe =
+    /(\d+)\s+(поражен[а-яё]*|проигрыш[а-яё]*|побед[а-яё]*|выигрыш[а-яё]*|бо[еёя]в?|боя)(\s+подряд)?/gi;
+  let cm = claimRe.exec(text);
+  while (cm !== null) {
+    const n = parseInt(cm[1], 10);
+    const word = cm[2].toLowerCase();
+    const streakClaim = !!cm[3];
+    let fact = null;
+    if (/^(поражен|проигрыш)/.test(word)) {
+      fact = streakClaim
+        ? countNum(f.lossStreak)
+        : f.sessionBattles != null && f.sessionWins != null
+          ? f.sessionBattles - f.sessionWins
+          : countNum(f.lossStreak);
+    } else if (/^(побед|выигрыш)/.test(word)) {
+      fact = streakClaim ? countNum(f.winStreak) : countNum(f.sessionWins);
+    } else if (!streakClaim) {
+      fact = countNum(f.sessionBattles);
+      if (fact != null && n === countNum(f.tankBattles)) fact = n;
+    }
+    const before = text.slice(Math.max(0, cm.index - 16), cm.index).toLowerCase();
+    const recommendation = /следующ[а-яё]*\s+$/.test(before) && !streakClaim;
+    if (!recommendation && (fact == null || n !== fact))
+      return { ok: false, reason: 'invented-claim:' + cm[0] };
+    cm = claimRe.exec(text);
+  }
   // Цель цифрами словами рядом с уроном/целью — не из фактов.
   const wordGoalRe = new RegExp(
     '(?:цель|сделай|нанеси|нанести|держи|минимум|не менее|не ниже)[^0-9]{0,20}(?:' +
@@ -752,7 +785,7 @@ function validateAdvice(rawText, facts, scrubText) {
   if (pace != null && (f.strong || paceIsAvg)) {
     const goalToken = '(\\d{1,3}(?:[ \\u00a0.]\\d{3})+(?:,\\d+)?|\\d+(?:[.,]\\d+)?)';
     const goalRe = new RegExp(
-      '(?:не менее|не ниже|не опускайся|опускайся ниже|не падай|минимум|минимально|цель|держи|нанести|нанеси|сделай|хотя бы|нужно|надо|давай|стремись|план|порог|ниже)[^0-9%]{0,24}' +
+      '(?:не менее|не ниже|не опускайся|опускайся ниже|не падай|минимум|минимально|цель|держи|нанести|нанеси|сделай|хотя бы|нужно|надо|давай|стремись|план|порог|ниже|ориентир|достаточно|довольно|хватит|норма|сойдёт|сойдет|устроит|метка|планка)[^0-9%]{0,24}' +
         goalToken,
       'gi',
     );
@@ -770,7 +803,8 @@ function validateAdvice(rawText, facts, scrubText) {
     // «1538 урона минимум». Свободный зазор ловил бы чужую цифру
     // («среднем 1841 — держи темп, цель не ниже 2650»).
     const reverseRe = new RegExp(
-      goalToken + '\\s*(?:урона\\s*)?(?:[—–:-]\\s*)?(?:цель|минимум|порог)(?![а-яё])',
+      goalToken +
+        '\\s*(?:урона\\s*)?(?:[—–:-]\\s*)?(?:цель|минимум|порог|хватит|достаточно|ориентир|норма|планка)(?![а-яё])',
       'gi',
     );
     let rm = reverseRe.exec(text);

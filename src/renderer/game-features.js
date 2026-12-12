@@ -31,9 +31,9 @@
 //   карта, режим, взвод (platoonId) — ЕДИНСТВЕННЫЙ источник для п.3 и п.4.
 //   Хранятся в localStorage под ключом 'blitzReplayFeed.v1'.
 (function (root, factory) {
-  if (typeof module === 'object' && module.exports) module.exports = factory();
-  else root.GameFeatures = factory();
-})(typeof self !== 'undefined' ? self : this, function () {
+  if (typeof module === 'object' && module.exports) module.exports = factory(root);
+  else root.GameFeatures = factory(root);
+})(typeof self !== 'undefined' ? self : this, function (root) {
   'use strict';
 
   // ---------- Честные отказы: где данных нет ----------
@@ -68,27 +68,37 @@
     return battles > 0 ? round((100 * wins) / battles, 2) : null;
   }
 
-  // Нормальное CDF, аппроксимация Абрамовица–Стигуна (|eps| < 1.5e-7).
-  function normalCdf(z) {
-    var t = 1 / (1 + 0.2316419 * Math.abs(z));
-    var d = 0.3989423 * Math.exp((-z * z) / 2);
-    var p =
-      d * t * (0.3193815 + t * (-0.3565638 + t * (1.781478 + t * (-1.821256 + t * 1.330274))));
-    if (z > 0) p = 1 - p;
-    return p;
+  // ПРЕНД-C10: normalCdf/percentile — ОДНА копия, в p1-features.js.
+  // Здесь только делегаты: Node — require соседнего модуля, браузер —
+  // window.P1Features (лениво, порядок загрузки не важен). Без p1 —
+  // честное null, а не вторая копия формулы.
+  var p1Cache = null;
+  function p1() {
+    if (p1Cache) return p1Cache;
+    if (root && root.P1Features) p1Cache = root.P1Features;
+    else if (typeof require === 'function') {
+      try {
+        p1Cache = require('./p1-features.js');
+      } catch (e) {
+        p1Cache = null;
+      }
+    }
+    return p1Cache;
   }
+  var normalCdf = function (z) {
+    var m = p1();
+    return m && m.normalCdf ? m.normalCdf(z) : null;
+  };
 
   // ---------- П.2: процентиль (приблизительный, честный) ----------
   // playerAvg — среднее игрока за бой, expAvg — среднее BlitzKit за бой,
   // sigma — разброс средних за бой между игроками (НЕ делить на бои!).
   // КАЧЕСТВО: минимум 10 боёв на танке — меньше = шум, процентиль не
-  // считается вообще (а не «примерно 50%»).
-  function percentileApprox(playerAvg, expAvg, sigma, battles) {
-    if (!isNum(playerAvg) || !isNum(expAvg) || !isNum(sigma) || sigma <= 0) return null;
-    if (!(battles >= 10)) return null; // мало боёв — честное null, не шум
-    var z = (playerAvg - expAvg) / sigma;
-    return { z: round(z, 2), percentile: Math.round(normalCdf(z) * 100), approx: true };
-  }
+  // считается вообще (а не «примерно 50%»). Формула — p1-features.
+  var percentileApprox = function (playerAvg, expAvg, sigma, battles) {
+    var m = p1();
+    return m && m.percentileApprox ? m.percentileApprox(playerAvg, expAvg, sigma, battles) : null;
+  };
 
   // averagesByTank: { id: { expDmg, expWr, sigmaDmg, sigmaWr } } — адаптер
   // строит это из averages.pb (exe) или из TANK_AVERAGES (web, P1).
@@ -167,6 +177,33 @@
     }
     daysList.forEach(function (days) {
       var baseDate = snapOnOrBefore(shift(latestDate, days));
+      // ПРЕНД-C7: фактический span окна. База старше окна×1.5 — это не
+      // «7 дн», а другая динамика: честный отказ с фактическим span.
+      var spanDays = baseDate
+        ? Math.round(
+            (new Date(latestDate + 'T12:00:00Z') - new Date(baseDate + 'T12:00:00Z')) / 86400000,
+          )
+        : null;
+      if (baseDate && baseDate !== latestDate && spanDays > days * 1.5) {
+        out.windows[days] = {
+          available: false,
+          rows: [],
+          baseDate: baseDate,
+          latestDate: latestDate,
+          spanDays: spanDays,
+          note:
+            'Ближайший снимок для окна ' +
+            days +
+            ' дн. — от ' +
+            baseDate +
+            ' (фактически ' +
+            spanDays +
+            ' дн. назад): называть это динамикой за ' +
+            days +
+            ' дн. нельзя.',
+        };
+        return;
+      }
       if (!baseDate || baseDate === latestDate) {
         out.windows[days] = {
           available: false,
@@ -219,8 +256,11 @@
         rows: rows,
         baseDate: baseDate,
         latestDate: latestDate,
+        spanDays: spanDays,
         note: rows.length
-          ? ''
+          ? spanDays !== days
+            ? 'Фактически за ' + spanDays + ' дн. (снимок от ' + baseDate + ').'
+            : ''
           : 'За ' + days + ' дн. ни один танк не набрал ' + minBattles + ' боёв.',
       };
       if (rows.length) out.available = true;
@@ -233,23 +273,29 @@
   // КАЧЕСТВО: винрейт показываем только при >= 3 боёв в группе; при 1–2
   // боях — только число боёв (винрейт 0/50/100% на 1 бое — враньё).
   function groupStats(list, keyFn) {
-    var g = {};
+    // ПРЕНД-C7: Map — карты '__proto__'/'constructor' не ломают группировку.
+    var g = new Map();
     (list || []).forEach(function (r) {
       if (!r) return;
-      var k = keyFn(r) || '—';
-      if (!g[k]) g[k] = { name: k, battles: 0, wins: 0, damage: 0 };
-      g[k].battles++;
-      if (r.result === 'win') g[k].wins++;
-      if (isNum(r.damage)) g[k].damage += r.damage;
+      var k = String(keyFn(r) || '—');
+      if (!g.has(k)) g.set(k, { name: k, battles: 0, wins: 0, damage: 0, damageBattles: 0 });
+      var x = g.get(k);
+      x.battles++;
+      if (r.result === 'win') x.wins++;
+      if (isNum(r.damage)) {
+        x.damage += r.damage;
+        x.damageBattles++;
+      }
     });
-    var rows = Object.keys(g).map(function (k) {
-      var x = g[k];
+    var rows = Array.from(g.values()).map(function (x) {
       return {
         name: x.name,
         battles: x.battles,
         wins: x.wins,
         winrate: x.battles >= 3 ? pct2(x.wins, x.battles) : null,
-        avgDamage: Math.round(x.damage / x.battles),
+        // Бой без damage не разбавляет среднее нулём.
+        avgDamage: x.damageBattles ? Math.round(x.damage / x.damageBattles) : null,
+        damageBattles: x.damageBattles,
       };
     });
     rows.sort(function (a, b) {
@@ -296,8 +342,8 @@
         platoon: null,
         note: NO_DATA.platoonWg + ' Реплеев пока не импортировано.',
       };
-    var solo = { battles: 0, wins: 0, damage: 0 },
-      platoon = { battles: 0, wins: 0, damage: 0 };
+    var solo = { battles: 0, wins: 0, damage: 0, damageBattles: 0 },
+      platoon = { battles: 0, wins: 0, damage: 0, damageBattles: 0 };
     var unknown = 0;
     list.forEach(function (r) {
       if (!r || !Array.isArray(r.players) || !r.players.length) {
@@ -305,8 +351,10 @@
         return;
       }
       var me = null;
+      var wantId = accountId != null ? accountId : r.accountId;
       r.players.forEach(function (p) {
-        if (accountId != null ? p.accountId === accountId : p.accountId === r.accountId) me = p;
+        // ПРЕНД-C7: accountId строка vs число — один и тот же игрок.
+        if (p && wantId != null && String(p.accountId) === String(wantId)) me = p;
       });
       if (!me) {
         unknown++;
@@ -314,16 +362,21 @@
       }
       var mates = r.players.filter(function (p) {
         return (
+          p &&
           p.team === me.team &&
-          p.accountId !== me.accountId &&
+          String(p.accountId) !== String(me.accountId) &&
           me.platoonId != null &&
-          p.platoonId === me.platoonId
+          p.platoonId != null &&
+          String(p.platoonId) === String(me.platoonId)
         );
       });
       var bucket = mates.length ? platoon : solo;
       bucket.battles++;
       if (r.result === 'win') bucket.wins++;
-      if (isNum(r.damage)) bucket.damage += r.damage;
+      if (isNum(r.damage)) {
+        bucket.damage += r.damage;
+        bucket.damageBattles++;
+      }
     });
     function fin(x) {
       if (!x.battles) return { battles: 0, wins: 0, winrate: null, avgDamage: null };
@@ -331,7 +384,7 @@
         battles: x.battles,
         wins: x.wins,
         winrate: pct2(x.wins, x.battles),
-        avgDamage: Math.round(x.damage / x.battles),
+        avgDamage: x.damageBattles ? Math.round(x.damage / x.damageBattles) : null,
       };
     }
     if (!solo.battles && !platoon.battles)
@@ -398,26 +451,42 @@
         ll = Math.max(ll, run);
       }
     });
-    out.current = { win: cur, length: run };
+    // ПРЕНД-C7: wins=0 в журнале — поражение ИЛИ ничья, данные их не
+    // различают. win=true только для серии побед; для серии без побед
+    // win=null + kind='notWin', а не выдуманное «поражение».
+    out.current = { win: cur ? true : null, kind: cur ? 'win' : 'notWin', length: run };
     out.longestWin = lw;
     out.longestLoss = ll;
     var last10 = singles.slice(-10);
     var w10 = last10.filter(function (e) {
       return e.wins === 1;
     }).length;
+    var d10Battles = last10.filter(function (e) {
+      return isNum(e.damage);
+    }).length;
     var d10 = last10.reduce(function (s, e) {
       return s + (isNum(e.damage) ? e.damage : 0);
     }, 0);
     out.last10 = {
       battles: last10.length,
+      window: 10,
+      // При <10 боёв подпись честная: «последние N боёв», не last10.
+      label: 'последние ' + last10.length + ' боёв',
       wins: w10,
       winrate: pct2(w10, last10.length),
-      avgDamage: last10.length ? Math.round(d10 / last10.length) : null,
+      avgDamage: d10Battles ? Math.round(d10 / d10Battles) : null,
     };
-    var reasons = [];
+    // ПРЕНД-C7: уровень тильта — по тяжести самих причин. Watch-причина
+    // (3 без побед) не становится severe только из-за низкого винрейта
+    // окна без падения урона.
+    var severeReasons = [];
+    var watchReasons = [];
     if (!cur && run >= TILT.lossStreakSevere)
-      reasons.push('Серия поражений: ' + run + ' подряд (порог ' + TILT.lossStreakSevere + ').');
+      severeReasons.push(
+        'Серия без побед: ' + run + ' подряд (порог ' + TILT.lossStreakSevere + ').',
+      );
     if (
+      out.last10.battles >= 5 &&
       out.last10.winrate != null &&
       out.last10.winrate <= TILT.last10Winrate &&
       isNum(careerAvgDamage) &&
@@ -425,8 +494,10 @@
       out.last10.avgDamage != null &&
       out.last10.avgDamage < careerAvgDamage * (1 - TILT.damageDropPct / 100)
     )
-      reasons.push(
-        'Последние 10 боёв: винрейт ' +
+      severeReasons.push(
+        'Последние ' +
+          out.last10.battles +
+          ' боёв: винрейт ' +
           out.last10.winrate +
           '% при среднем уроне ' +
           out.last10.avgDamage +
@@ -436,15 +507,12 @@
           TILT.damageDropPct +
           '%).',
       );
-    if (!cur && run === TILT.lossStreakWatch && !reasons.length)
-      reasons.push(
-        'Серия поражений: 3 подряд — ранний сигнал, сделай паузу после следующего поражения.',
+    if (!cur && run === TILT.lossStreakWatch && !severeReasons.length)
+      watchReasons.push(
+        'Серия без побед: 3 подряд — ранний сигнал, сделай паузу после следующего боя без победы.',
       );
-    out.tilt.level = reasons.length
-      ? run >= TILT.lossStreakSevere || out.last10.winrate <= TILT.last10Winrate
-        ? 'severe'
-        : 'watch'
-      : 'none';
+    var reasons = severeReasons.concat(watchReasons);
+    out.tilt.level = severeReasons.length ? 'severe' : watchReasons.length ? 'watch' : 'none';
     out.tilt.reasons = reasons;
     out.tilt.advice = reasons.length
       ? 'Тильт: сделай перерыв 15–20 минут или смени танк/режим. Играть дальше в таком состоянии — только минус винрейт.'
@@ -487,12 +555,18 @@
         speed: isNum(s.speed) ? s.speed : null,
         viewRange: isNum(s.viewRange) ? s.viewRange : null,
         price: isNum(s.price) ? s.price : null,
+        drum: !!s.drum,
+        autoreloader: !!s.autoreloader,
         creditCoefficient: null, // нет источника — честное null, см. NO_DATA.creditCoefficient
-        source: s.source || 'encyclopedia/vehicles default_profile',
+        // ПРЕНД-C7: источник не выдумывается — нет s.source, значит null.
+        source: s.source || null,
       };
     });
-    function best(field, higher) {
+    function best(field, higher, filterFn) {
       var vals = rows
+        .filter(function (r) {
+          return !filterFn || filterFn(r);
+        })
         .map(function (r) {
           return r[field];
         })
@@ -509,7 +583,11 @@
         penetration: best('penetration', true),
         speed: best('speed', true),
         viewRange: best('viewRange', true),
-        reload: best('reload', false),
+        // Барабан/автоперезарядка не выигрывают «лучшую перезарядку»:
+        // их reload — внутрибарабанный, несравним с обычным орудием.
+        reload: best('reload', false, function (r) {
+          return !r.drum && !r.autoreloader;
+        }),
       },
       creditNote: NO_DATA.creditCoefficient,
     };
@@ -543,18 +621,24 @@
       .sort(function (a, b) {
         return b.battles - a.battles;
       });
+    var byWinrate = topBy('winrate', 50);
+    var byDamage = topBy('avgDamage', 50);
+    var byBattles = tanks
+      .slice()
+      .sort(function (a, b) {
+        return b.battles - a.battles;
+      })
+      .slice(0, 5);
     return {
-      available: tanks.length > 0,
-      byWinrate: topBy('winrate', 50),
-      byDamage: topBy('avgDamage', 50),
-      byBattles: tanks
-        .slice()
-        .sort(function (a, b) {
-          return b.battles - a.battles;
-        })
-        .slice(0, 5),
-      masters: masters,
-      note: 'Винрейт и урон — только танки от 50 боёв (меньше — шум). Мастер — только знак 4-й степени, как в игре.',
+      available:
+        byWinrate.length > 0 || byDamage.length > 0 || byBattles.length > 0 || masters.length > 0,
+      byWinrate: byWinrate,
+      byDamage: byDamage,
+      byBattles: byBattles,
+      // ПРЕНД-C7: masters с лимитом показа + честный общий счётчик.
+      masters: masters.slice(0, 10),
+      mastersTotal: masters.length,
+      note: 'Винрейт и урон — только танки от 50 боёв (меньше — шум). Мастер — только знак 4-й степени, как в игре; показано до 10, всего — mastersTotal.',
     };
   }
 
@@ -714,6 +798,16 @@
         day.avgDamage = day.battles ? Math.round(day.damage / day.battles) : null;
         return day;
       });
+    // ПРЕНД-C7: неизвестный период — честный отказ, а не «всё молча».
+    if (['today', '30', '60', '90', 'all'].indexOf(period) === -1) {
+      return {
+        period: period,
+        days: [],
+        totalDays: all.length,
+        hasData: false,
+        note: 'Неизвестный период «' + period + '» — допустимы today/30/60/90/all.',
+      };
+    }
     var filtered = all;
     if (period === 'today')
       filtered = all.filter(function (d) {
@@ -721,12 +815,13 @@
       });
     else if (period === '30' || period === '60' || period === '90') {
       var n = Number(period);
-      var cutoff = all.length ? all[all.length - 1].date : todayStr;
-      var cd = new Date(cutoff + 'T12:00:00Z');
+      // Период режется от СЕГОДНЯ, а не от последнего боя: старью
+      // нельзя называться «последние 30 дней».
+      var cd = new Date(todayStr + 'T12:00:00Z');
       cd.setUTCDate(cd.getUTCDate() - (n - 1));
       var from = cd.toISOString().slice(0, 10);
       filtered = all.filter(function (d) {
-        return d.date >= from;
+        return d.date >= from && d.date <= todayStr;
       });
     }
     filtered = filtered.slice().reverse(); // свежие сверху

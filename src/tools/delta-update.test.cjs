@@ -592,7 +592,7 @@ test('ПДЕЛЬТА фаза1 formatBytes: известные значения,
   assert.equal(Delta.formatBytes(2048), '2 КБ');
   assert.equal(Delta.formatBytes(5 * 1024 * 1024), '5,0 МБ');
   for (const bad of [-5, Infinity, -Infinity, NaN, 'x', null, undefined]) {
-    assert.equal(Delta.formatBytes(bad), '0 Б', String(bad));
+    assert.equal(Delta.formatBytes(bad), '—', String(bad)); // ПДБЛОК230: мусор — не «0 Б»
   }
 });
 
@@ -606,7 +606,8 @@ test('ПДЕЛЬТА фаза1 splitRanges: дробный/отрицатель�
     assert.equal(ranges[0].start, 0);
     assert.equal(ranges[ranges.length - 1].end, 10);
   }
-  assert.deepEqual(Delta.splitRanges(ops, 2.5).map((r) => r.end - r.start), [2, 2, 2, 2, 2]);
+  // ПДБЛОК230: дробный chunk невалиден целиком -> DEFAULT, один диапазон.
+  assert.deepEqual(Delta.splitRanges(ops, 2.5).map((r) => r.end - r.start), [10]);
 });
 
 test('ПДЕЛЬТА фаза1 blockMapUrlFor: query/hash не утекают, битый URL — код', () => {
@@ -637,8 +638,8 @@ test('ПДЕЛЬТА фаза1 parseLatestYml: кавычки sha512/version/siz
   assert.equal(parsed.size, 100);
   assert.equal(parsed.blockMapSize, 50);
   assert.equal(parsed.path, 'Setup.exe');
-  const topOnly = Delta.parseLatestYml('version: 2.2.8\nsha512: "top=="\n');
-  assert.equal(topOnly.sha512, 'top==');
+  const topOnly = Delta.parseLatestYml('version: 2.2.8\nsha512: "dGVzdA=="\n');
+  assert.equal(topOnly.sha512, 'dGVzdA=='); // короткий 'top==' — не правдоподобный sha512
 });
 
 test('ПДЕЛЬТА фаза1 parseBlockMap: лимиты строки/блоков/checksum/суммы', () => {
@@ -916,4 +917,65 @@ test('ПДЕЛЬТА фаза2 fetchBlockMap: expectedSize строкой ок, 
     Delta.fetchBlockMap('https://x/f.blockmap', { fetchBuffer, expectedSize: 'x' }),
     (e) => e.code === 'bad-option',
   );
+});
+
+test('ПМУТ230 D1/D4/D5/D6: границы blockmap ровно на пороге', () => {
+  const BlockMap = requireHere('../delta-blockmap.js');
+  // D1: copy-просвет ровно mergeGap склеивается, на байт шире — нет.
+  const mk = (checksums) =>
+    Delta.parseBlockMap(
+      JSON.stringify({
+        version: 2,
+        files: [{ name: 'f', offset: 0, checksums, sizes: [10, 10, 10] }],
+      }),
+    );
+  const merged = Delta.computePlan(mk(['a', 'b', 'c']), mk(['x', 'b', 'y']), {
+    mergeGapBytes: 10,
+  });
+  assert.equal(merged.downloadOps, 1);
+  assert.equal(merged.downloadBytes, 30);
+  const split = Delta.computePlan(mk(['a', 'b', 'c']), mk(['x', 'b', 'y']), {
+    mergeGapBytes: 9,
+  });
+  assert.equal(split.downloadOps, 2);
+  assert.equal(split.downloadBytes, 20);
+  // D4: размер 0 — не валидный размер установщика.
+  assert.equal(BlockMap.coerceSize(0), null);
+  assert.equal(BlockMap.coerceSize(1), 1);
+  // D5: ровно 1024 — уже килобайты.
+  assert.equal(Delta.formatBytes(1023), '1023 Б');
+  assert.equal(Delta.formatBytes(1024), '1 КБ');
+  // D6: intOption округляет вниз.
+  assert.equal(BlockMap.intOption(2.9, 4, 1, 16), 2);
+});
+
+test('ПМУТ230 D2: дельта ровно на maxDownloadRatio принимается', async () => {
+  const dir = tmpDir();
+  const run = async (changedSize, keepSize) => {
+    const oldI = makeInstaller([makeBlock(1, changedSize), makeBlock(2, keepSize)]);
+    const newI = makeInstaller([makeBlock(3, changedSize), makeBlock(2, keepSize)]);
+    const oldPath = path.join(dir, 'old-' + changedSize + '.exe');
+    fs.writeFileSync(oldPath, oldI.data);
+    return Delta.downloadDelta({
+      oldInstallerPath: oldPath,
+      oldBlockMap: oldI.blockMapBuffer,
+      newBlockMap: newI.blockMapBuffer,
+      newUrl: 'https://example.invalid/x.exe',
+      destPath: path.join(dir, 'new-' + changedSize + '.exe'),
+      expectedSize: newI.data.length,
+      expectedSha512: newI.sha512,
+      maxDownloadRatio: 0.5,
+      fetchRange: async (url, start, end) => ({
+        status: 206,
+        buffer: Buffer.from(newI.data.subarray(start, end + 1)),
+        total: newI.data.length,
+        contentRange: { start, end },
+      }),
+    });
+  };
+  // downloadBytes 500 из 1000 при ratio 0.5 — ровно порог, не отказ.
+  const okRun = await run(500, 500);
+  assert.equal(okRun.downloadBytes, 500);
+  // На байт больше порога — честный отказ delta-not-worth-it.
+  await assert.rejects(run(501, 499), (e) => e.code === 'delta-not-worth-it');
 });

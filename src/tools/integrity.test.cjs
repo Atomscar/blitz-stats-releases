@@ -742,3 +742,68 @@ test('ПИНТЕГ: swap-скрипт ре-хэшит, пишет через tmp
   assert.match(script, /ReparsePoint/);
   assert.doesNotMatch(script, /\$pidToWait = 0/);
 });
+
+test('ПМУТ230 I5: чужая подпись при целых файлах — отказ без маскировки', async () => {
+  // Файлы и манифест целы, подпись — от другого ключа: ok=false
+  // обязана давать именно подпись (bad пуст), а не mismatch файла.
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'blitz-integrity-'));
+  const appDir = await buildInstall(root);
+  const signed = await signInstall(appDir);
+  const other = crypto.generateKeyPairSync('ed25519');
+  const otherPriv = other.privateKey.export({ type: 'pkcs8', format: 'pem' });
+  const result = await Integrity.verifyInstall({
+    appDir,
+    manifest: signed.manifest,
+    manifestBytes: signed.bytes,
+    signatureB64: Integrity.signManifest(signed.bytes, otherPriv),
+    publicKeyPem: PUB_PEM,
+    mode: 'full',
+  });
+  assert.equal(result.ok, false);
+  assert.deepEqual(result.bad, [], 'файлы целы — маскировки mismatch нет');
+  assert.equal(result.signature.ok, false);
+  assert.equal(result.signature.reason, 'bad-signature');
+});
+
+test('ПМУТ230 I1/I6/I7: пути — .., зарезервированные имена, родитель', () => {
+  assert.equal(Integrity.isSafeRelPath('../evil.js'), false);
+  assert.equal(Integrity.isSafeRelPath('a/../b.js'), false);
+  assert.equal(Integrity.isSafeRelPath('a/..'), false);
+  assert.equal(Integrity.isSafeRelPath('COM9.txt'), false);
+  assert.equal(Integrity.isSafeRelPath('lpt9'), false);
+  assert.equal(Integrity.isSafeRelPath('COM9'), false);
+  assert.equal(Integrity.isSafeRelPath('renderer/index.html'), true);
+  assert.equal(Integrity.isInsideDir('/a/b', '/a'), false, 'родитель — не внутри');
+  assert.equal(Integrity.isInsideDir('/a/b', '/a/b'), false, 'сам каталог — не внутри');
+  assert.equal(Integrity.isInsideDir('/a/b', '/a/b/c'), true);
+  assert.equal(Integrity.isInsideDir('/a/b', '/a/bc'), false);
+  // Манифест с путём выхода наружу отклоняется при разборе.
+  const evil = Integrity.buildManifest('2.2.9', [
+    { path: '../x.js', size: 1, sha256: 'a'.repeat(64) },
+  ]);
+  assert.throws(
+    () => Integrity.parseManifest(Integrity.serializeManifest(evil)),
+    /небезопасный путь/,
+  );
+});
+
+test('ПМУТ230 I3/I4: срок ровно now и файл размера 0', () => {
+  const now = '2026-06-01T00:00:00.000Z';
+  const atExpiry = Integrity.checkManifestFreshness(
+    { version: '2.2.9', expiresAt: now },
+    { now },
+  );
+  assert.equal(atExpiry.ok, false, 'ровно срок = истёк');
+  assert.ok(atExpiry.issues.includes('manifest-expired'));
+  const before = Integrity.checkManifestFreshness(
+    { version: '2.2.9', expiresAt: '2026-06-01T00:00:01.000Z' },
+    { now },
+  );
+  assert.equal(before.ok, true);
+  // Пустой файл с честным sha256 пустой строки — валидная запись.
+  const manifest = Integrity.buildManifest('2.2.9', [
+    { path: 'empty.txt', size: 0, sha256: Integrity.sha256Buffer(Buffer.alloc(0)) },
+  ]);
+  const parsed = Integrity.parseManifest(Integrity.serializeManifest(manifest));
+  assert.equal(parsed.files['empty.txt'].size, 0);
+});

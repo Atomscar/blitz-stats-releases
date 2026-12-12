@@ -124,6 +124,25 @@ function hasSymlinkComponent(root, target) {
   }
   return false;
 }
+// ПРЕМОНТ230: непредсказуемый tmp + O_EXCL — пред-подсаженный симлинк
+// по известному имени *.blitz-repair-tmp запись не перехватит.
+function repairTmpPath(target) {
+  return target + '.blitz-repair-tmp-' + crypto.randomBytes(8).toString('hex');
+}
+function writeTmpExclusiveSync(tmp, data) {
+  fs.writeFileSync(tmp, data, { flag: 'wx' });
+}
+function copyTmpExclusiveSync(from, tmp) {
+  fs.copyFileSync(from, tmp, fs.constants.COPYFILE_EXCL);
+}
+// Путь target оканчивается сегментами rel (граница журнала/плана).
+function pathEndsWithRel(target, rel) {
+  if (typeof target !== 'string' || !isSafeRelPath(rel)) return false;
+  const t = path.resolve(target).split(path.sep);
+  const r = rel.split('/');
+  if (t.length < r.length) return false;
+  return r.every((seg, i) => t[t.length - r.length + i] === seg);
+}
 function sha256Buffer(buf) {
   return crypto.createHash('sha256').update(buf).digest('hex');
 }
@@ -163,7 +182,12 @@ function parseAsarHeader(buf) {
   if (jsonLen > headerSize - 8 || 16 + jsonLen > buf.length) {
     throw new Error('asar: заголовок обрезан');
   }
-  const header = JSON.parse(buf.toString('utf8', 16, 16 + jsonLen));
+  let header;
+  try {
+    header = JSON.parse(buf.toString('utf8', 16, 16 + jsonLen));
+  } catch (e) {
+    throw new Error('asar: заголовок не JSON (' + (e?.message || 'ошибка разбора') + ')');
+  }
   if (!header || typeof header !== 'object' || !header.files) {
     throw new Error('asar: заголовок без списка файлов');
   }
@@ -176,6 +200,9 @@ function flattenAsarHeader(header) {
     for (const name of Object.keys(files).sort()) {
       const entry = files[name] || {};
       const rel = prefix ? prefix + '/' + name : name;
+      // ПРЕМОНТ230: traversal/разделители в имени записи asar — запись
+      // пропускается целиком (../evil в индекс не попадает).
+      if (name.includes('/') || name.includes('\\') || !isSafeRelPath(rel)) continue;
       if (entry.files) walk(entry, rel);
       else {
         // Отрицательные/нецелые size/offset из битого заголовка не
@@ -513,7 +540,12 @@ function serializeManifest(manifest) {
   return Buffer.from(JSON.stringify(manifest, null, 2) + '\n', 'utf8');
 }
 function parseManifest(bytes) {
-  const m = JSON.parse(Buffer.from(bytes).toString('utf8'));
+  let m;
+  try {
+    m = JSON.parse(Buffer.from(bytes).toString('utf8'));
+  } catch (e) {
+    throw new Error('манифест целостности не JSON (' + (e?.message || 'ошибка разбора') + ')');
+  }
   if (!m || m.app !== 'blitz-stats' || m.kind !== 'integrity-manifest') {
     throw new Error('не манифест целостности Blitz Stats');
   }
@@ -584,8 +616,13 @@ function checkManifestFreshness(manifest, opts) {
     issues.push('manifest-version-mismatch');
   }
   if (m.expiresAt) {
-    const now = o.now ? Date.parse(o.now) : Date.now();
-    if (!Number.isNaN(now) && Date.parse(String(m.expiresAt)) <= now) {
+    // ПРЕМОНТ230: битое now/expiresAt — fail-closed, а не пропуск срока.
+    const now =
+      o.now == null ? Date.now() : typeof o.now === 'number' ? o.now : Date.parse(String(o.now));
+    const exp = Date.parse(String(m.expiresAt));
+    if (!Number.isFinite(now) || !Number.isFinite(exp)) {
+      issues.push('manifest-freshness-unknown');
+    } else if (exp <= now) {
       issues.push('manifest-expired');
     }
   }
@@ -689,7 +726,7 @@ async function verifyInstall(opts) {
   if (mode === 'full') {
     const known = new Set(allPaths.concat(MANIFEST_EXEMPT));
     for (const rel of walkInstallDir(appDir)) {
-      if (!known.has(rel) && !rel.endsWith('.blitz-repair-tmp')) extra.push(rel);
+      if (!known.has(rel) && !/\.blitz-repair-tmp-[0-9a-f]{16}$/.test(rel)) extra.push(rel);
     }
     const idx = await getAsarIndex();
     if (idx) {
@@ -719,7 +756,8 @@ async function verifyInstall(opts) {
     bad.splice(containerBadAt, 1);
   }
   return {
-    ok: signature.ok && bad.length === 0 && issues.length === 0,
+    // ПРЕМОНТ230: лишние файлы (evil.dll) роняют ok, а не только warn.
+    ok: signature.ok && bad.length === 0 && issues.length === 0 && extra.length === 0,
     issues,
     containerDiffers,
     mode,
@@ -734,9 +772,10 @@ async function verifyInstall(opts) {
 }
 function integrityDetail(result) {
   if (!result) return { status: 'skip', detail: 'Проверка целостности ещё не выполнялась.' };
-  if (result.signature && !result.signature.ok) {
+  // ПРЕМОНТ230: нет объекта signature — подпись не подтверждена, не ok.
+  if (!result.signature || !result.signature.ok) {
     const why =
-      result.signature.reason === 'no-signature'
+      !result.signature || result.signature.reason === 'no-signature'
         ? 'подпись манифеста отсутствует'
         : result.signature.reason === 'no-key'
           ? 'публичный ключ подписи не настроен'
@@ -1020,6 +1059,12 @@ function parseZipEntries(cdBuf, expectedCount) {
       throw new Error('repair-zip: запись каталога выходит за его пределы');
     }
     const name = cdBuf.toString('utf8', p + 46, p + 46 + nameLen);
+    // ПРЕМОНТ230: traversal в имени и неподдерживаемый метод сжатия —
+    // отказ на разборе каталога, а не при записи файла.
+    if (!isSafeRelPath(name)) throw new Error('repair-zip: небезопасное имя записи ' + name);
+    if (method !== 0 && method !== 8) {
+      throw new Error('repair-zip: неподдерживаемый метод сжатия ' + method + ' записи ' + name);
+    }
     if (entries.has(name)) throw new Error('repair-zip: дублирующаяся запись ' + name);
     entries.set(name, { name, method, crc, compressed, uncompressed, localOffset });
     p += 46 + nameLen + extraLen + commentLen;
@@ -1244,8 +1289,9 @@ async function downloadRepairFiles(opts) {
       throw new Error('repair: staging-путь проходит через симлинк: ' + rel);
     }
     fs.mkdirSync(path.dirname(dest), { recursive: true });
-    fs.writeFileSync(dest + '.blitz-repair-tmp', data);
-    fs.renameSync(dest + '.blitz-repair-tmp', dest);
+    const destTmp = repairTmpPath(dest);
+    writeTmpExclusiveSync(destTmp, data);
+    fs.renameSync(destTmp, dest);
     downloaded.push(rel);
     if (onProgress) {
       try {
@@ -1279,22 +1325,45 @@ function isLockedClassPath(rel) {
 // запуск откатывает по журналу (recoverRepairJournal), а не гадает.
 function writeJournal(journalPath, journal) {
   fs.mkdirSync(path.dirname(journalPath), { recursive: true });
-  const tmp = journalPath + '.blitz-repair-tmp';
-  fs.writeFileSync(tmp, JSON.stringify(journal, null, 2));
+  const tmp = repairTmpPath(journalPath);
+  writeTmpExclusiveSync(tmp, JSON.stringify(journal, null, 2));
   fs.renameSync(tmp, journalPath);
 }
-function rollbackJournalFiles(files) {
+// trusted=true — журнал только что создан этим процессом (applyRepair/
+// applyStagedPlan). Журнал с диска (recoverRepairJournal) недоверенный:
+// ПРЕМОНТ230 — записи без безопасного rel, совпадающего с хвостом to,
+// игнорируются; произвольный файл по {to, existed:false} не удаляется
+// (удаление «не существовавшего» — только trusted-откат), backup обязан
+// лежать рядом с целью (*.blitz-repair-bak) или внутри каталога журнала.
+function rollbackJournalFiles(files, opts) {
+  const trusted = !!(opts && opts.trusted);
+  const journalDir = opts && opts.journalDir ? path.resolve(opts.journalDir) : null;
   const restored = [];
   for (const f of (files || []).slice().reverse()) {
     try {
+      if (!f || typeof f !== 'object' || typeof f.to !== 'string') continue;
+      if (!trusted) {
+        if (!pathEndsWithRel(f.to, f.rel)) continue;
+        if (opts && opts.appDir && !isInsideDir(opts.appDir, f.to)) continue;
+        if (f.backup) {
+          const bakOk =
+            path.resolve(f.backup) === path.resolve(f.to + '.blitz-repair-bak') ||
+            (journalDir && isInsideDir(journalDir, f.backup));
+          if (!bakOk) continue;
+        }
+      }
       if (f.wasSymlink && f.linkTarget) {
+        if (!trusted) continue; // симлинк из недоверенного журнала не ставим
         fs.rmSync(f.to, { force: true });
         fs.symlinkSync(f.linkTarget, f.to);
       } else if (f.backup && fs.existsSync(f.backup)) {
-        const tmp = f.to + '.blitz-repair-tmp';
-        fs.copyFileSync(f.backup, tmp);
+        const bakSt = lstatSafe(f.backup);
+        if (!bakSt || !bakSt.isFile() || bakSt.isSymbolicLink()) continue;
+        fs.mkdirSync(path.dirname(f.to), { recursive: true });
+        const tmp = repairTmpPath(f.to);
+        copyTmpExclusiveSync(f.backup, tmp);
         fs.renameSync(tmp, f.to);
-      } else if (!f.existed) {
+      } else if (!f.existed && trusted) {
         fs.rmSync(f.to, { force: true });
       } else {
         continue;
@@ -1306,7 +1375,7 @@ function rollbackJournalFiles(files) {
   }
   return restored;
 }
-function recoverRepairJournal(journalPath) {
+function recoverRepairJournal(journalPath, opts) {
   let journal;
   try {
     journal = JSON.parse(fs.readFileSync(journalPath, 'utf8'));
@@ -1316,7 +1385,10 @@ function recoverRepairJournal(journalPath) {
   if (!journal || journal.state !== 'applying') {
     return { recovered: false, state: (journal && journal.state) || 'unknown' };
   }
-  const restored = rollbackJournalFiles(journal.files);
+  const restored = rollbackJournalFiles(journal.files, {
+    journalDir: path.dirname(path.resolve(journalPath)),
+    appDir: opts && opts.appDir,
+  });
   journal.state = 'rolled-back';
   journal.recoveredAt = new Date().toISOString();
   try {
@@ -1520,8 +1592,8 @@ async function applyRepair(opts) {
       const stageIt = () => {
         const stagedFile = path.join(stagingDir, 'apply', rel);
         fs.mkdirSync(path.dirname(stagedFile), { recursive: true });
-        const tmp = stagedFile + '.blitz-repair-tmp';
-        fs.copyFileSync(from, tmp);
+        const tmp = repairTmpPath(stagedFile);
+        copyTmpExclusiveSync(from, tmp);
         fs.renameSync(tmp, stagedFile);
         staged.push({ from: stagedFile, to, rel, sha256: want.sha256, size: want.size });
       };
@@ -1536,8 +1608,8 @@ async function applyRepair(opts) {
           throw new Error('repair: staging-файл ' + rel + ' не совпал с манифестом');
         }
         fs.mkdirSync(path.dirname(to), { recursive: true });
-        const tmp = to + '.blitz-repair-tmp';
-        fs.writeFileSync(tmp, data);
+        const tmp = repairTmpPath(to);
+        writeTmpExclusiveSync(tmp, data);
         fs.renameSync(tmp, to);
         renamed = true;
         renamedFiles.push(rel);
@@ -1565,7 +1637,12 @@ async function applyRepair(opts) {
       }
     }
   } catch (e) {
-    rollbackJournalFiles(journal.files.filter((f) => renamedFiles.includes(f.rel)));
+    rollbackJournalFiles(
+      journal.files.filter((f) => renamedFiles.includes(f.rel)),
+      {
+        trusted: true,
+      },
+    );
     journal.state = 'rolled-back';
     journal.error = String((e && e.message) || e);
     try {
@@ -1584,8 +1661,9 @@ async function applyRepair(opts) {
   if (staged.length) {
     fs.mkdirSync(stagingDir, { recursive: true });
     const planPath = path.join(stagingDir, 'repair-plan.json');
-    fs.writeFileSync(planPath + '.blitz-repair-tmp', JSON.stringify(plan, null, 2));
-    fs.renameSync(planPath + '.blitz-repair-tmp', planPath);
+    const planTmp = repairTmpPath(planPath);
+    writeTmpExclusiveSync(planTmp, JSON.stringify(plan, null, 2));
+    fs.renameSync(planTmp, planPath);
   } else {
     // Staged не осталось — старый план не должен воскресать при старте.
     fs.rmSync(path.join(stagingDir, 'repair-plan.json'), { force: true });
@@ -1752,11 +1830,28 @@ function applyStagedPlan(plan, opts) {
   const o = opts || {};
   const files = (plan && plan.files) || [];
   for (const f of files) {
+    // ПРЕМОНТ230: границы плана — rel безопасен, sha256 обязателен,
+    // from лежит в staging/apply/<rel>, to оканчивается <rel>
+    // (при opts.appDir — ровно appDir/<rel>). Произвольная копия
+    // from->to без хэша и границ запрещена.
+    if (!f || !isSafeRelPath(f.rel) || !/^[0-9a-f]{64}$/.test(String(f.sha256 || ''))) {
+      throw new Error('repair: план без rel/sha256: ' + ((f && f.rel) || (f && f.from) || '?'));
+    }
+    const fromOk = o.stagingDir
+      ? isInsideDir(path.join(path.resolve(o.stagingDir), 'apply'), f.from)
+      : path.resolve(f.from).includes(path.sep + 'apply' + path.sep);
+    if (!fromOk) throw new Error('repair: staged-файл вне staging/apply: ' + f.rel);
+    if (!pathEndsWithRel(f.to, f.rel)) {
+      throw new Error('repair: цель вне каталога установки: ' + f.rel);
+    }
+    if (o.appDir && path.resolve(f.to) !== path.join(path.resolve(o.appDir), ...f.rel.split('/'))) {
+      throw new Error('repair: цель вне каталога установки: ' + f.rel);
+    }
     const st = lstatSafe(f.from);
     if (!st || !st.isFile() || st.isSymbolicLink()) {
       throw new Error('repair: staged-файл отсутствует или симлинк: ' + (f.rel || f.from));
     }
-    if (f.sha256 && sha256Buffer(fs.readFileSync(f.from)) !== f.sha256) {
+    if (sha256Buffer(fs.readFileSync(f.from)) !== f.sha256) {
       throw new Error('repair: staged-файл изменён после подготовки: ' + (f.rel || f.from));
     }
     const destSt = lstatSafe(f.to);
@@ -1799,20 +1894,25 @@ function applyStagedPlan(plan, opts) {
     writeJournal(journalPath, journal);
     for (const f of files) {
       fs.mkdirSync(path.dirname(f.to), { recursive: true });
-      const tmp = f.to + '.blitz-repair-tmp';
-      fs.copyFileSync(f.from, tmp);
-      if (f.sha256 && sha256Buffer(fs.readFileSync(tmp)) !== f.sha256) {
+      const tmp = repairTmpPath(f.to);
+      copyTmpExclusiveSync(f.from, tmp);
+      if (sha256Buffer(fs.readFileSync(tmp)) !== f.sha256) {
         fs.rmSync(tmp, { force: true });
         throw new Error('repair: копия staged-файла не совпала с хэшем: ' + (f.rel || f.to));
       }
       fs.renameSync(tmp, f.to);
       done.push(f.to);
-      if (f.sha256 && sha256Buffer(fs.readFileSync(f.to)) !== f.sha256) {
+      if (sha256Buffer(fs.readFileSync(f.to)) !== f.sha256) {
         throw new Error('repair: файл не сошёлся с хэшем после замены: ' + (f.rel || f.to));
       }
     }
   } catch (e) {
-    rollbackJournalFiles(journal.files.filter((rec) => done.includes(rec.to)));
+    rollbackJournalFiles(
+      journal.files.filter((rec) => done.includes(rec.to)),
+      {
+        trusted: true,
+      },
+    );
     journal.state = 'rolled-back';
     journal.error = String((e && e.message) || e);
     try {
@@ -1848,6 +1948,20 @@ function psQuote(s) {
 function buildSwapScript(plan, opts) {
   const o = opts || {};
   const pid = Number(o.pid);
+  // ПРЕМОНТ230: рекурсивное удаление staging в повышенном скрипте —
+  // только если все staged-файлы реально лежат внутри этого stagingDir
+  // (произвольный C:\Users\...\Documents не удаляется).
+  const winNorm = (p) =>
+    String(p || '')
+      .replace(/\//g, '\\')
+      .replace(/\\+$/, '')
+      .toLowerCase();
+  const stagingTrusted =
+    !!o.stagingDir &&
+    ((plan && plan.files) || []).length > 0 &&
+    ((plan && plan.files) || []).every((f) =>
+      winNorm(f.from).startsWith(winNorm(o.stagingDir) + '\\'),
+    );
   const lines = ['$ErrorActionPreference = "Stop"'];
   if (Number.isInteger(pid) && pid > 0) {
     lines.push('$pidToWait = ' + pid);
@@ -1863,7 +1977,7 @@ function buildSwapScript(plan, opts) {
   // никогда); блока ожидания в скрипте просто нет.
   lines.push('$done = @()');
   lines.push('try {');
-  if (o.stagingDir) {
+  if (stagingTrusted) {
     const rels = ((plan && plan.files) || []).map((f) => psQuote(f.rel || '')).join(', ');
     lines.push(
       "  @{ state = 'applying'; files = @(" +
@@ -1874,8 +1988,20 @@ function buildSwapScript(plan, opts) {
     );
   }
   for (const f of (plan && plan.files) || []) {
-    const tmp = f.to + '.blitz-repair-tmp';
-    const bak = f.to + '.blitz-repair-bak';
+    // ПРЕМОНТ230: цель обязана оканчиваться rel из плана (windows-пути
+    // проверяются строково, скрипт строится и на Linux в тестах).
+    if (f.rel) {
+      const toNorm = String(f.to || '')
+        .replace(/\\/g, '/')
+        .toLowerCase();
+      if (!isSafeRelPath(f.rel) || !toNorm.endsWith('/' + f.rel.toLowerCase())) {
+        throw new Error('repair: цель вне каталога установки: ' + f.rel);
+      }
+    }
+    // Непредсказуемые tmp/bak: симлинк по известному имени повышенный
+    // скрипт не перезапишет.
+    const tmp = f.to + '.blitz-repair-tmp-' + crypto.randomBytes(8).toString('hex');
+    const bak = f.to + '.blitz-repair-bak-' + crypto.randomBytes(8).toString('hex');
     lines.push(
       '  New-Item -ItemType Directory -Force -Path ' + psQuote(path.dirname(f.to)) + ' | Out-Null',
     );
@@ -1947,7 +2073,7 @@ function buildSwapScript(plan, opts) {
   lines.push(
     '  foreach ($d in $done) { Remove-Item -Force -LiteralPath $d.Bak -ErrorAction SilentlyContinue }',
   );
-  if (o.stagingDir) {
+  if (stagingTrusted) {
     lines.push(
       '  Remove-Item -Recurse -Force -LiteralPath ' +
         psQuote(o.stagingDir) +
@@ -1961,7 +2087,7 @@ function buildSwapScript(plan, opts) {
   lines.push(
     '  foreach ($d in $done) { try { if ($d.Existed) { Move-Item -Force -LiteralPath $d.Bak -Destination $d.To } else { Remove-Item -Force -LiteralPath $d.To -ErrorAction SilentlyContinue } } catch {} }',
   );
-  if (o.stagingDir) {
+  if (stagingTrusted) {
     lines.push(
       '  try { Set-Content -LiteralPath ' +
         psQuote(path.join(o.stagingDir, 'repair-result.txt')) +

@@ -1,5 +1,5 @@
 // tools/test-offline-assets.js — проверка офлайн-ассетов 2.2.6 (3 круга).
-// Каждый круг: manifest (SHA-256 всех 937 файлов) + танки + награды +
+// Каждый круг: manifest (SHA-256 всех 939 файлов) + танки + награды +
 // флаги + фоны + данные + сверка с кодом (renderer/main.js).
 // Проверка asar — отдельным флагом: --asar <путь к app.asar>.
 // Usage: node tools/test-offline-assets.js [--rounds N] [--asar dist/.../app.asar]
@@ -66,9 +66,9 @@ function runRound(n) {
     const p = path.join(OFF, f.path);
     if (!fs.existsSync(p) || fs.statSync(p).size !== f.bytes || sha256(p) !== f.sha256) bad++;
   }
-  res.manifest = check('manifest', '937 файлов, размеры+SHA-256', bad === 0, bad + ' несовпадений');
-  res.manifestCount = manifest.files.length === 937 && manifest.totalBytes === 13598548;
-  check('manifest', 'счётчики manifest (937 файлов, 13598548 Б)', res.manifestCount);
+  res.manifest = check('manifest', '939 файлов, размеры+SHA-256', bad === 0, bad + ' несовпадений');
+  res.manifestCount = manifest.files.length === 939 && manifest.totalBytes === 13706798;
+  check('manifest', 'счётчики manifest (939 файлов, 13706798 Б)', res.manifestCount);
 
   // 2) Танки: 742 webp, магические байты, id из tanks.json 1:1.
   const tankFiles = fs.readdirSync(path.join(OFF, 'tanks', 'big'));
@@ -217,8 +217,8 @@ function runRound(n) {
   const avgJson = JSON.parse(fs.readFileSync(path.join(OFF, 'data', 'averages.json'), 'utf8'));
   res.dataJson = check(
     'data',
-    'averages.json: 713 танков в data',
-    avgJson && avgJson.data && Object.keys(avgJson.data).length === 713,
+    'averages.json: 742 танка в data (704 BlitzKit + 38 estimated ПЛ1-230)',
+    avgJson && avgJson.data && Object.keys(avgJson.data).length === 742,
   );
   const tanksPb = fs.statSync(path.join(OFF, 'data', 'tanks.pb'));
   res.dataTanksPb = check(
@@ -279,14 +279,14 @@ if (asarPath) {
   const offCount = listed.filter((p) => p.startsWith('assets/offline/')).length;
   const okAsar = check(
     'asar',
-    'все 937 файлов manifest в app.asar',
+    'все 939 файлов manifest в app.asar',
     missing.length === 0,
     missing.slice(0, 5).join(', ') + (missing.length > 5 ? '…' : ''),
   );
   console.log(
     '[ASAR] assets/offline entries: ' +
       offCount +
-      ' (937 файлов + README.md + manifest.json = 939), размер app.asar: ' +
+      ' (939 файлов + README.md + manifest.json = 941), размер app.asar: ' +
       fs.statSync(asarPath).size +
       ' Б',
   );

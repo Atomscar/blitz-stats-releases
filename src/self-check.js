@@ -186,6 +186,22 @@ function validateStats(input) {
     for (const f of ['winrate', 'ratedWinrate', 'hitRate', 'accuracy', 'survival', 'winrate365']) {
       percent(career, 'career', f);
     }
+    // ПСЕЛФ2-230: капы невозможного (7 на 7): рекорд фрагов <=7, рекорд
+    // урона/опыта и WN8 в физических границах — иначе null + нарушение.
+    const cap = (field, max) => {
+      if (career[field] != null && (!isNum(career[field]) || career[field] > max)) {
+        add('impossible-record', 'career.' + field, 'career.' + field + ': невозможное значение');
+        career[field] = null;
+      }
+    };
+    cap('recordFrags', 7);
+    cap('recordDamage', 30000);
+    cap('recordXp', 20000);
+    cap('wn8', 10000);
+    cap('avgDamage', 15000);
+    cap('ratedAvgDamage', 15000);
+    cap('fragsPerBattle', 7);
+    cap('avgSpotted', 7);
     pair(career, 'career', 'wins', 'regularBattles', 'winrate');
     pair(career, 'career', 'losses', 'regularBattles', null);
     pair(career, 'career', 'deaths', 'regularBattles', 'survival');
@@ -917,9 +933,21 @@ function luminance(rgb) {
 function contrastRatio(fgText, bgText) {
   const fg = parseRgb(fgText);
   const bg = parseRgb(bgText);
-  if (!fg || !bg || fg.a === 0 || bg.a === 0) return null;
-  const l1 = luminance(fg);
-  const l2 = luminance(bg);
+  if (!fg || !bg) return null;
+  // ПСЕЛФ2-230: alpha учитывается композитингом: rgba(0,0,0,0.1) на
+  // белом — светло-серый, а не чёрный 21:1. Фон с alpha — поверх белого.
+  const bgEff = {
+    r: bg.r * bg.a + 255 * (1 - bg.a),
+    g: bg.g * bg.a + 255 * (1 - bg.a),
+    b: bg.b * bg.a + 255 * (1 - bg.a),
+  };
+  const fgEff = {
+    r: fg.r * fg.a + bgEff.r * (1 - fg.a),
+    g: fg.g * fg.a + bgEff.g * (1 - fg.a),
+    b: fg.b * fg.a + bgEff.b * (1 - fg.a),
+  };
+  const l1 = luminance(fgEff);
+  const l2 = luminance(bgEff);
   return (Math.max(l1, l2) + 0.05) / (Math.min(l1, l2) + 0.05);
 }
 
@@ -1282,9 +1310,13 @@ function validateExplanation(value, scrubText) {
   // английские delete/remove files, «отправьте ключ», голый домен
   // без схемы (evil-fix.example) и IP-адрес.
   if (
-    /(удал\w*|сотр\w*|стира\w*|format\w*\s+(диск|disk)|regedit|реестр|командн(ая|ой) строк|powershell|cmd\.exe|терминал|отключ\w*[^.]{0,40}(антивирус|защитник|брандмауэр|firewall|defender)|disable[^.]{0,40}(antivirus|firewall|defender)|delete|remove|erase|wipe|uninstall[^.]{0,30}(app|application|program))/i.test(
+    /(удал\w*|сотр\w*|стира\w*|format\w*\s+(диск|disk)|regedit|реестр|командн(ая|ой) строк|powershell|cmd\.exe|терминал|(?:отключ\w*|выключ\w*|деактивир\w*)[^.]{0,40}(антивирус|защитник|брандмауэр|firewall|defender|защит\w*)|(?:disable|turn\s+off)[^.]{0,40}(antivirus|firewall|defender)|delete|remove|erase|wipe|uninstall[^.]{0,30}(app|application|program))/i.test(
       joined,
-    )
+    ) ||
+    // ПСЕЛФ2-230: Win+R, пути к exe и голые пути в шагах — небезопасно.
+    /win\s*\+\s*r\b/i.test(joined) ||
+    /[a-z]:\\/i.test(joined) ||
+    /[\\/][^\s]*\.exe\b/i.test(joined)
   ) {
     return { ok: false, reason: 'unsafe-step' };
   }
@@ -1448,12 +1480,16 @@ function sanitizeQuests(raw) {
 function sanitizeFarm(raw) {
   const src = raw && typeof raw === 'object' ? raw : {};
   const topByXp = (Array.isArray(src.topByXp) ? src.topByXp : [])
-    .filter((r) => r && typeof r === 'object' && Number(r.tankId) > 0) // buyer-audit229: без id — «Танк undefined»
+    // ПСЕЛФ2-230: tankId — целое >0, бои — целое, xp/бой в физических границах.
+    .filter((r) => r && typeof r === 'object' && Number.isInteger(r.tankId) && r.tankId > 0)
     .map((r) => {
       const battles = cleanCount(r.battles);
       const xpPerBattle = cleanCount(r.xpPerBattle);
-      if (!battles || xpPerBattle == null) return null;
+      if (!battles || !Number.isInteger(battles) || xpPerBattle == null || xpPerBattle > 10000) {
+        return null;
+      }
       const avgDamage = r.avgDamage == null ? null : cleanCount(r.avgDamage);
+      if (avgDamage != null && avgDamage > 15000) return null;
       const winrate =
         r.winrate == null
           ? null
@@ -1471,6 +1507,19 @@ function sanitizeFarm(raw) {
     .sort((a, b) => b.xpPerBattle - a.xpPerBattle);
   return Object.assign({}, src, { topByXp });
 }
+// ПСЕКР230: message тренда не уходит сырым (token=… и т.п.).
+function scrubTrendMessage(text) {
+  return String(text)
+    .replace(
+      /\b(token|key|auth|password|secret|api[_-]?key|application_id|access_token)=\S+/gi,
+      '$1=[скрыто]',
+    )
+    .replace(/(Bearer\s+)\S+/gi, '$1[скрыто]')
+    .replace(/[0-9a-f]{32,}/gi, '[скрыто]')
+    .replace(/[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}/g, '[скрыто: email]')
+    .replace(/([\\/]Users[\\/])[^\\/\s"']+/g, '$1[пользователь]')
+    .slice(0, 300);
+}
 function sanitizeTrend(raw) {
   const src = raw && typeof raw === 'object' ? raw : null;
   if (!src) return src;
@@ -1486,7 +1535,7 @@ function sanitizeTrend(raw) {
       windowDays,
       message:
         typeof src.message === 'string' && src.message
-          ? src.message
+          ? scrubTrendMessage(src.message)
           : 'Недостаточно данных: тренд формы появится, когда накопится достаточно боёв',
     };
   }
@@ -1530,6 +1579,7 @@ function sanitizeTrend(raw) {
   const ci = Trend.newcombeWilsonPp(firstWins, firstBattles, secondWins, secondBattles);
   const cls = Trend.classifyDelta(wrDelta, ci);
   return Object.assign({}, src, {
+    message: typeof src.message === 'string' ? scrubTrendMessage(src.message) : src.message,
     source,
     battles,
     firstBattles,
