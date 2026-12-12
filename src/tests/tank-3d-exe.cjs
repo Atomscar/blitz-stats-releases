@@ -1,7 +1,9 @@
-// 3D-просмотр танка в приложении (2.2.6) — Playwright-проверка рендерера.
+// 3D-просмотр танка в приложении (2.2.7) — Playwright-проверка рендерера.
 // Порт с сайта (tests/e2e/tests/tank-3d.spec.js): открыть / повернуть /
 // закрыть (Esc, крестик, клик по оверлею), переход из карточки танка,
-// ноль внешних ссылок на BlitzKit, картинка — из локальных офлайн-ассетов.
+// ноль внешних ссылок на BlitzKit. 2.2.7: настоящая 3D-модель на canvas
+// (tank3d-model.js, процедурная по ТТХ) вместо CSS-поворота картинки;
+// фото танка — только маленькая референс-картинка из офлайн-ассетов.
 // Запуск: node tests/tank-3d-exe.cjs   (выход 0 — всё зелёное)
 // Герметично: весь внешний мир режется (abort), window.blitz — стаб.
 'use strict';
@@ -70,10 +72,14 @@ function check(name, ok, extra) {
     await page.locator('.tank-3d-link').first().click();
     await page.locator('#tank3dRoot .wn-overlay').waitFor({ state: 'visible', timeout: 5000 });
     check('3D из топа танков открывается', true);
-    const img = page.locator('#tank3dSpin img');
+    // 2.2.7: canvas с 3D-моделью + референс-фото (локальный офлайн-файл).
+    const canvas = page.locator('#tank3dCanvas');
+    await canvas.waitFor({ state: 'visible', timeout: 5000 });
+    check('3D-модель на canvas есть', (await canvas.count()) === 1);
+    const img = page.locator('#tank3dRef img');
     await img.waitFor({ state: 'visible', timeout: 5000 });
     const src = await img.getAttribute('src');
-    check('картинка 3D — локальный офлайн-файл', src && src.includes('assets/offline/tanks/big/1.webp'), 'src=' + src);
+    check('референс-фото — локальный офлайн-файл', src && src.includes('assets/offline/tanks/big/1.webp'), 'src=' + src);
     const natW = await img.evaluate((el) => el.naturalWidth);
     check('картинка реально загрузилась (naturalWidth>0)', natW > 0, 'naturalWidth=' + natW);
     // ТТХ подгрузились из профиля (async).
@@ -83,8 +89,8 @@ function check(name, ok, extra) {
     const hasStats = await page.evaluate(() => document.getElementById('tank3dRoot').innerText.includes('Ваша статистика на танке'));
     check('своя статистика в 3D-модалке', hasStats);
 
-    // 3. Вращение перетаскиванием меняет transform (rotateY).
-    const rot0 = await page.evaluate(() => document.getElementById('tank3dSpin').style.transform);
+    // 3. Вращение перетаскиванием меняет поворот модели (data-roty).
+    const rot0 = await page.evaluate(() => document.getElementById('tank3dCanvas').getAttribute('data-roty'));
     const stage = page.locator('#tank3dStage');
     const box = await stage.boundingBox();
     await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
@@ -92,14 +98,14 @@ function check(name, ok, extra) {
     await page.mouse.move(box.x + box.width / 2 + 120, box.y + box.height / 2, { steps: 8 });
     await page.mouse.up();
     await page.waitForTimeout(300);
-    const rot1 = await page.evaluate(() => document.getElementById('tank3dSpin').style.transform);
-    check('вращение перетаскиванием меняет поворот', rot1 !== rot0 && rot1.includes('rotateY'), rot0 + ' -> ' + rot1);
+    const rot1 = await page.evaluate(() => document.getElementById('tank3dCanvas').getAttribute('data-roty'));
+    check('вращение перетаскиванием меняет поворот', rot1 !== rot0, rot0 + ' -> ' + rot1);
 
     // 4. Двойной клик сбрасывает поворот.
     await stage.dblclick();
     await page.waitForTimeout(300);
-    const rot2 = await page.evaluate(() => document.getElementById('tank3dSpin').style.transform);
-    check('двойной клик сбрасывает поворот', rot2.includes('rotateX(0deg)') && rot2.includes('rotateY(0deg)'), rot2);
+    const rot2 = await page.evaluate(() => document.getElementById('tank3dCanvas').getAttribute('data-rotx') + '/' + document.getElementById('tank3dCanvas').getAttribute('data-roty'));
+    check('двойной клик сбрасывает поворот', rot2 === '0/0', rot2);
 
     // 5. Esc закрывает.
     await page.keyboard.press('Escape');
