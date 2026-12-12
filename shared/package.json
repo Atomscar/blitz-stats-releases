@@ -1,9 +1,9 @@
 {
   "description": "Blitz Stats — общий модуль сайта и приложения (shared/blitz-core.js) + Vitest юнит-тесты. Один источник правды для чистой логики: mastery, периоды, сессия, флаги, ретраи, парсинг WG-ответов.",
   "devDependencies": {
-    "@vitest/coverage-v8": "^4.0.0",
-    "typescript": "^5.9.0",
-    "vitest": "^4.0.0"
+    "@vitest/coverage-v8": "^5.1.2",
+    "typescript": "^7.0.2",
+    "vitest": "^5.1.2"
   },
   "engines": {
     "node": ">=20"
