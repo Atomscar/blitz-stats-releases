@@ -131,7 +131,28 @@ jobs:
           node-version: '20'
 
       - name: Версия в одном месте
-        run: bash tools/check-version-sync.sh
+        run: |
+          bash tools/check-version-sync.sh
+          bash tools/check-version-source.sh
+
+
+  # 2a) Юнит-тесты приложения и полнота упаковки: раньше 191+ тест из
+  # src/tools не запускался в CI вообще, а pack-completeness жил только
+  # внутри pack-asar на этапе сборки релиза.
+  src-unit:
+    needs: guard
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - name: Node 20
+        uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+      - name: Unit tests (src/tools)
+        run: node --test src/tools/*.test.cjs
+      - name: Pack completeness
+        run: node src/tools/pack-completeness.js src
 
   # 3) Windows-проверка установки зависимостей и синтаксиса main-процесса.
   #    Полноценный запуск упакованного .exe — в windows-smoke-test.yml
@@ -170,4 +191,6 @@ jobs:
           node --check src/tools/minify-stage.js
 
       - name: Версия в одном месте (Windows)
-        run: bash tools/check-version-sync.sh
+        run: |
+          bash tools/check-version-sync.sh
+          bash tools/check-version-source.sh

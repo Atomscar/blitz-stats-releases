@@ -8,7 +8,7 @@ name: Build & release .exe
 #      (иначе приложение будет врать о своей версии в проверках обновлений);
 #   2) electron-builder --win --dir — распакованное приложение
 #      (на windows-раннере иконка/exe-ресурсы ставятся нативно, wine не нужен);
-#   3) tools/pack-asar.js — минификация + integrity.json + app-update.yml
+#   3) tools/pack-asar.js — минификация + app-update.yml
 #      (та же процедура, что давала релизы 2.2.2/2.2.3 вручную);
 #   3a) src/tools/set-fuses.js — Electron fuses в распакованном exe
 #      (2.2.6, п.105/122: RunAsNode=false, CookieEncryption=true,
@@ -134,6 +134,10 @@ permissions:
 env:
   CSC_IDENTITY_AUTO_DISCOVERY: 'false' # подписи нет — не искать сертификат
 
+concurrency:
+  group: release-${{ inputs.tag || github.ref_name }}
+  cancel-in-progress: false
+
 jobs:
   # GATE (QA §5.2): релиз невозможен при красных тестах/проверках.
   # Опрашивает API Actions до 15 минут ОБЩИМ бюджетом на все workflows:
@@ -180,7 +184,8 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           TAG="${{ steps.ver.outputs.tag }}"
-          SHA="$(git ls-remote https://github.com/${{ github.repository }}.git "refs/tags/$TAG" | awk '{print $1}')"
+          SHA="$(git ls-remote https://github.com/${{ github.repository }}.git "refs/tags/$TAG^{}" | awk '{print $1}')"
+          [ -n "$SHA" ] || SHA="$(git ls-remote https://github.com/${{ github.repository }}.git "refs/tags/$TAG" | awk '{print $1}')"
           [ -n "$SHA" ] || { echo "::error::тег $TAG не найден в репозитории"; exit 1; }
           echo "Коммит тега $TAG: $SHA"
           echo "Жду зелёных прогонов на $SHA (до 15 мин): test.yml, security.yml, gitleaks.yml, semgrep.yml (security-extra.yml — информационный, в гейт не входит, P2 (b))"
@@ -314,7 +319,7 @@ jobs:
         working-directory: src
         run: npx electron-builder --win --dir --x64
 
-      - name: pack-asar — минификация + integrity.json + app-update.yml
+      - name: pack-asar — минификация + app-update.yml
         working-directory: src
         run: node tools/pack-asar.js
 
@@ -322,7 +327,6 @@ jobs:
         run: |
           test -f "dist/win-unpacked/Blitz Stats.exe" || { echo "::error::нет dist/win-unpacked/Blitz Stats.exe"; exit 1; }
           test -f "dist/win-unpacked/resources/app.asar" || { echo "::error::нет app.asar"; exit 1; }
-          test -f "dist/win-unpacked/resources/integrity.json" || { echo "::error::нет integrity.json (pack-asar не отработал)"; exit 1; }
           test -f "dist/win-unpacked/resources/app-update.yml" || { echo "::error::нет app-update.yml"; exit 1; }
           cat "dist/win-unpacked/resources/app-update.yml"
 
@@ -330,6 +334,31 @@ jobs:
         run: |
           test -f "dist/win-unpacked/Blitz Stats.exe" || { echo "::error::нет dist/win-unpacked/Blitz Stats.exe — фьюзы не на что ставить"; exit 1; }
           node src/tools/set-fuses.js "dist/win-unpacked/Blitz Stats.exe"
+
+      # Пакет 6в: подписанный манифест ВСЕХ поставляемых файлов +
+      # ремонтный zip. Строго ПОСЛЕ fuses (exe финален) и ДО makensis
+      # (манифест уезжает в установщик внутри win-unpacked). Подпись —
+      # тот же секрет BLITZ_CHANNEL_SIGNING_KEY, что у latest.yml; без
+      # секрета шаг ПАДАЕТ: релиз с неподписанным манифестом означал бы
+      # красную проверку целостности у всех и недоступный целевой ремонт.
+      # icon.ico и refresh-taskbar-icon.ps1 NSIS докладывает в каталог
+      # установки не из win-unpacked — инструмент кладёт их копии в
+      # win-unpacked и включает в манифест/zip.
+      - name: Integrity manifest + repair zip (пакет 6в)
+        env:
+          BLITZ_CHANNEL_SIGNING_KEY: ${{ secrets.BLITZ_CHANNEL_SIGNING_KEY }}
+        run: |
+          V="${{ steps.ver.outputs.version }}"
+          node src/tools/make-integrity-manifest.js \
+            --app-dir dist/win-unpacked \
+            --version "$V" \
+            --repair-zip "BlitzStats-Repair-$V.zip" \
+            --extra src/assets/icon.ico=icon.ico \
+            --extra src/tools/refresh-taskbar-icon.ps1=refresh-taskbar-icon.ps1
+          test -f "dist/win-unpacked/resources/integrity-manifest.json" || { echo "::error::нет integrity-manifest.json"; exit 1; }
+          test -f "dist/win-unpacked/resources/integrity-manifest.json.sig" || { echo "::error::нет подписи манифеста"; exit 1; }
+          test -f "BlitzStats-Repair-$V.zip" || { echo "::error::нет ремонтного zip"; exit 1; }
+          ls -l "BlitzStats-Repair-$V.zip" dist/win-unpacked/resources/integrity-manifest.json
 
       - name: NSIS installer (makensis)
         # NOTE: the version define MUST use the dash form -DVERSION, not /DVERSION.
@@ -406,7 +435,7 @@ jobs:
           [ "$MISSING" -eq 0 ] || exit 1
           echo "OK: все Setup .exe имеют .blockmap"
 
-      - name: Sign channel files (Ed25519, optional)
+      - name: Sign channel files (Ed25519, required)
         # Подпись OTA-канала (анализ O1 + глубокий анализ 11.12.2026):
         # src/tools/sign-latest-yml.js пишет <файл>.sig — base64-подпись
         # Ed25519 от байтов канального yml. Подписывается КАЖДЫЙ
@@ -440,8 +469,8 @@ jobs:
           # создаётся всегда, чтобы артефакт был полным и без подписи.
           cp latest.yml latest-linux.yml
           if [ -z "$BLITZ_CHANNEL_SIGNING_KEY" ]; then
-            echo "::warning::Секрет BLITZ_CHANNEL_SIGNING_KEY не настроен — канал публикуется БЕЗ подписей Ed25519. Добавьте секрет в Settings → Secrets and variables → Actions (имя BLITZ_CHANNEL_SIGNING_KEY, значение — PEM приватного ключа Ed25519). Сборка продолжается."
-            exit 0
+            echo "::error::Секрет BLITZ_CHANNEL_SIGNING_KEY не настроен — подписанный канал обязателен, релиз запрещён."
+            exit 1
           fi
           for YML in latest.yml latest-linux.yml beta.yml beta-linux.yml beta-mac.yml latest-mac.yml; do
             [ -f "$YML" ] || continue
@@ -465,6 +494,7 @@ jobs:
           path: |
             BlitzStats-Setup-${{ steps.ver.outputs.version }}.exe
             BlitzStats-Setup-${{ steps.ver.outputs.version }}.exe.blockmap
+            BlitzStats-Repair-${{ steps.ver.outputs.version }}.zip
             latest.yml
             latest.yml.sig
             latest-linux.yml
@@ -483,14 +513,17 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           V="${{ steps.ver.outputs.version }}"
+          node -e "const c=JSON.parse(require('fs').readFileSync('src/changelog.json','utf8'))[0]; if(!c||c.version!==process.argv[1]||!Array.isArray(c.items)||!c.items.length) process.exit(1); require('fs').writeFileSync('release-notes.md', '## Blitz Stats '+c.version+'\n\n'+c.items.map((x)=>'- '+x).join('\n')+'\n\nУстановщик: BlitzStats-Setup-'+c.version+'.exe (Windows x64, NSIS).\n')" "$V"
           if gh release view "v$V" >/dev/null 2>&1; then
             echo "Релиз v$V уже есть — перезаливаю ассеты (повторный прогон)"
-            gh release upload "v$V" "BlitzStats-Setup-$V.exe" "BlitzStats-Setup-$V.exe.blockmap" --clobber
+            gh release edit "v$V" --title "Blitz Stats $V" --notes-file release-notes.md --prerelease
+            gh release upload "v$V" "BlitzStats-Setup-$V.exe" "BlitzStats-Setup-$V.exe.blockmap" "BlitzStats-Repair-$V.zip" --clobber
           else
             gh release create "v$V" \
+              --prerelease \
               --title "Blitz Stats $V" \
-              --notes "Blitz Stats $V. Список изменений — в окне «Что нового» в приложении. Установщик: BlitzStats-Setup-$V.exe (Windows x64, NSIS)." \
-              "BlitzStats-Setup-$V.exe" "BlitzStats-Setup-$V.exe.blockmap"
+              --notes-file release-notes.md \
+              "BlitzStats-Setup-$V.exe" "BlitzStats-Setup-$V.exe.blockmap" "BlitzStats-Repair-$V.zip"
           fi
 
       - name: Verify release asset == latest.yml (sha512)
@@ -506,6 +539,14 @@ jobs:
             if(want!==got){console.error('SHA512 MISMATCH: latest.yml='+want+' release='+got);process.exit(1);}
             console.log('OK sha512 matches:',got);
           "
+
+      - name: Dispatch Windows smoke for these exact assets
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          V="${{ steps.ver.outputs.version }}"
+          gh workflow run windows-smoke-test.yml --ref "v$V" -f version="$V"
+          echo "Windows smoke запущен явно с ref v$V после загрузки ассетов"
 
       # Канал здесь НЕ обновляется: latest.yml коммитится в main только
       # job publish-channel, после verify-release и зелёного smoke test.
@@ -573,7 +614,12 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          node src/tools/verify-release-channel.js --latest-yml "verify-channel/latest.yml" --version "${{ steps.ver.outputs.version }}" --local-installer "verify-channel/BlitzStats-Setup-${{ steps.ver.outputs.version }}.exe"
+          V="${{ steps.ver.outputs.version }}"
+          ASSETS="$(gh release view "v$V" --json assets --jq '.assets[].name')"
+          for ASSET in "BlitzStats-Setup-$V.exe" "BlitzStats-Setup-$V.exe.blockmap" "BlitzStats-Repair-$V.zip"; do
+            echo "$ASSETS" | grep -qx "$ASSET" || { echo "::error::в релизе v$V нет ассета $ASSET"; exit 1; }
+          done
+          node src/tools/verify-release-channel.js --latest-yml "verify-channel/latest.yml" --latest-sig "verify-channel/latest.yml.sig" --latest-linux-yml "verify-channel/latest-linux.yml" --latest-linux-sig "verify-channel/latest-linux.yml.sig" --version "$V" --local-installer "verify-channel/BlitzStats-Setup-$V.exe"
 
   # Ждёт windows-smoke-test.yml, который автоматически запустился
   # событием release:published при создании релиза (или ручным
@@ -616,34 +662,35 @@ jobs:
     # это сократило бы реальный бюджет ожидания медленного, но
     # здорового smoke-прогона; цикл по-прежнему ограничен 40
     # попытками и сам печатает ошибку по таймауту.
-    timeout-minutes: 30
+    timeout-minutes: 50
     steps:
       - name: Wait for windows-smoke-test.yml (release or dispatch event)
         env:
           TAG: ${{ inputs.tag || github.ref_name }}
           GH_TOKEN: ${{ github.token }}
         run: |
-          SHA="$(git ls-remote https://github.com/${{ github.repository }}.git "refs/tags/$TAG" | awk '{print $1}')"
+          SHA="$(git ls-remote https://github.com/${{ github.repository }}.git "refs/tags/$TAG^{}" | awk '{print $1}')"
+          [ -n "$SHA" ] || SHA="$(git ls-remote https://github.com/${{ github.repository }}.git "refs/tags/$TAG" | awk '{print $1}')"
           [ -n "$SHA" ] || { echo "::error::тег $TAG не найден"; exit 1; }
-          echo "Жду windows-smoke-test.yml (event=release или workflow_dispatch) на $SHA (до 20 мин)..."
+          echo "Жду windows-smoke-test.yml (event=release или workflow_dispatch) на $SHA (до 40 мин)..."
           # P2 (f): cancelled — ждём преемника до 5 мин (10 попыток x 30 с),
           # как в gate (C6). Переменные живут внутри этого же shell-шага.
           CANCELLED_RUN_ID=""
           CANCELLED_SEEN_I=""
-          for i in $(seq 1 40); do
+          for i in $(seq 1 80); do
             # Свежайший прогон по created_at среди release/dispatch.
             # || true: сбой API — не мгновенный крах, а «прогона нет»
             # до общего таймаута 20 минут.
             RUN="$(gh api "repos/${{ github.repository }}/actions/workflows/windows-smoke-test.yml/runs?head_sha=$SHA&per_page=10" --jq '.workflow_runs | map(select(.event == "release" or .event == "workflow_dispatch")) | sort_by(.created_at) | reverse | .[0] // empty' || true)"
             if [ -z "$RUN" ]; then
-              echo "попытка $i/40: прогона smoke test пока нет, жду 30 с..."
+              echo "попытка $i/80: прогона smoke test пока нет, жду 30 с..."
             else
               STATUS="$(echo "$RUN" | jq -r '.status')"
               CONCLUSION="$(echo "$RUN" | jq -r '.conclusion')"
               EVENT="$(echo "$RUN" | jq -r '.event')"
               RUN_ID="$(echo "$RUN" | jq -r '.id')"
               RUN_CREATED="$(echo "$RUN" | jq -r '.created_at')"
-              echo "попытка $i/40: smoke status=$STATUS conclusion=$CONCLUSION event=$EVENT created_at=$RUN_CREATED (run $(echo "$RUN" | jq -r '.html_url'))"
+              echo "попытка $i/80: smoke status=$STATUS conclusion=$CONCLUSION event=$EVENT created_at=$RUN_CREATED (run $(echo "$RUN" | jq -r '.html_url'))"
               if [ "$STATUS" = "completed" ]; then
                 if [ "$CONCLUSION" = "success" ]; then
                   # P1 #2: зелёный прогон засчитывается ТОЛЬКО если он
@@ -663,7 +710,7 @@ jobs:
                       echo "OK: windows smoke test ЗЕЛЁНЫЙ и свежее ассетов релиза (smoke $RUN_CREATED > ассеты $ASSETS_UPDATED) — канал можно обновлять"
                       exit 0
                     else
-                      echo "попытка $i/40: зелёный прогон УСТАРЕЛ — создан $RUN_CREATED, а ассеты релиза обновлены позже ($ASSETS_UPDATED): он тестировал СТАРЫЕ ассеты. Жду свежего прогона (запустите windows-smoke-test.yml через workflow_dispatch, если ещё не запущен)..."
+                      echo "попытка $i/80: зелёный прогон УСТАРЕЛ — создан $RUN_CREATED, а ассеты релиза обновлены позже ($ASSETS_UPDATED): он тестировал СТАРЫЕ ассеты. Жду свежего прогона (запустите windows-smoke-test.yml через workflow_dispatch, если ещё не запущен)..."
                     fi
                   else
                     echo "::warning::GitHub API не отдал updated_at ассетов релиза $TAG (сбой API) — из осторожности НЕ принимаю этот прогон, жду и попробую снова"
@@ -678,7 +725,7 @@ jobs:
                     echo "::error::windows smoke test завершён как cancelled, и за 5 минут не появилось более свежего прогона. Это НЕ провал тестов: прогон отменили (вручную или вытеснением). Проверьте Actions и перезапустите windows-smoke-test.yml (workflow_dispatch) на этом теге. Канал НЕ обновляется, релиз будет помечен pre-release."
                     exit 1
                   else
-                    echo "попытка $i/40: smoke cancelled, жду преемника..."
+                    echo "попытка $i/80: smoke cancelled, жду преемника..."
                   fi
                 else
                   echo "::error::windows smoke test завершён с conclusion=$CONCLUSION — канал НЕ обновляется, релиз будет помечен pre-release"
@@ -693,7 +740,7 @@ jobs:
             fi
             sleep 30
           done
-          echo "::error::windows smoke test не завершился за 20 минут — канал НЕ обновляется. Возможные причины: прогон так и не запустился; единственный зелёный прогон УСТАРЕЛ (ассеты перезалиты --clobber после него — запустите windows-smoke-test.yml через workflow_dispatch и перезапустите этот workflow); прогон отменён без преемника."
+          echo "::error::windows smoke test не завершился за 40 минут — канал НЕ обновляется. Возможные причины: прогон так и не запустился; единственный зелёный прогон УСТАРЕЛ (ассеты перезалиты --clobber после него — запустите windows-smoke-test.yml через workflow_dispatch и перезапустите этот workflow); прогон отменён без преемника."
           exit 1
 
   # ТОЛЬКО ПОСЛЕ зелёных verify-release и smoke test: коммит latest.yml,
@@ -728,6 +775,12 @@ jobs:
           name: blitzstats-${{ steps.ver.outputs.version }}
           path: channel-artifact
 
+      - name: Require signed channel artefacts
+        run: |
+          for SIG in latest.yml.sig latest-linux.yml.sig; do
+            test -s "channel-artifact/$SIG" || { echo "::error::нет подписанного канального файла channel-artifact/$SIG — публикация канала запрещена"; exit 1; }
+          done
+
       # R-OTA-03 (11.12.2026): архив предыдущего канала + guard против
       # даунгрейда версии. Порядок намеренный: сначала архив и проверка,
       # и только потом коммит нового latest.yml.
@@ -757,6 +810,10 @@ jobs:
               cp latest.yml "channel-archive/latest-$OLD_V.yml"
               echo "Архив: предыдущий канал $OLD_V -> channel-archive/latest-$OLD_V.yml"
               git add "channel-archive/latest-$OLD_V.yml"
+              for SIG in latest.yml.sig latest-linux.yml.sig; do
+                if [ -f "$SIG" ]; then cp "$SIG" "channel-archive/${SIG%.yml.sig}-$OLD_V.yml.sig"; git add "channel-archive/${SIG%.yml.sig}-$OLD_V.yml.sig"; fi
+              done
+              if [ -f latest-linux.yml ]; then cp latest-linux.yml "channel-archive/latest-linux-$OLD_V.yml"; git add "channel-archive/latest-linux-$OLD_V.yml"; fi
             fi
             # Guard: сравнение версий численно по компонентам.
             # Пустая OLD_V (latest.yml без строки version:) — сравнение
@@ -835,14 +892,19 @@ jobs:
               git rm -q "$YML.sig"
             fi
           done
-          if [ "$SIGNED" -eq 0 ]; then
-            echo "Подписей канала нет (секрет BLITZ_CHANNEL_SIGNING_KEY не настроен) — публикуются только yml-файлы"
+          if [ "$SIGNED" -eq 0 ] || [ ! -f latest.yml.sig ] || [ ! -f latest-linux.yml.sig ]; then
+            echo "::error::подписанный канал неполон (нужны latest.yml.sig и latest-linux.yml.sig) — публикация запрещена"
+            exit 1
           fi
           if git diff --cached --quiet; then
             echo "latest.yml не изменился — коммитить нечего (повторный прогон)"
           else
             git commit -m "chore: update channel to $V"
-            git push origin main
+            for attempt in 1 2 3; do
+              if git push origin main; then break; fi
+              if [ "$attempt" -eq 3 ]; then echo "::error::push канала в main не удался после 3 попыток"; exit 1; fi
+              git pull --rebase origin main
+            done
           fi
           {
             echo "## Канал OTA обновлён до $V"
@@ -852,6 +914,18 @@ jobs:
             for SIG in latest.yml.sig latest-linux.yml.sig beta.yml.sig beta-linux.yml.sig beta-mac.yml.sig latest-mac.yml.sig; do if [ -f "$SIG" ]; then echo "- Подпись: $SIG"; fi; done
             echo "- Релиз: https://github.com/Atomscar/blitz-stats-releases/releases/tag/v$V"
           } >> "$GITHUB_STEP_SUMMARY"
+
+  promote-release:
+    needs: [publish-channel]
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - name: Mark release as Latest after green smoke and channel publish
+        env:
+          TAG: ${{ inputs.tag || github.ref_name }}
+          GH_TOKEN: ${{ github.token }}
+        run: gh release edit "$TAG" --prerelease=false --latest
 
   # Если verify-release или smoke test красный — канал НЕ обновлён
   # (publish-channel не запустился), а релиз помечается pre-release,
