@@ -85,7 +85,7 @@ const NetFetch = require('./net-fetch.js');
 const LogRotate = require('./log-rotate.js');
 const Stability = require('./stability.js');
 const Automation = require('./automation.js'); // ПА 2.2.8: сигнатура/триаж/rollout/флаги/безопасный режим (чистый модуль) // 2.2.8 (А2): краш-лестница/rollout/флаги/checksum/лог (чистый модуль)
-const AutoRefresh = require('./auto-refresh.js'); const TankFilter229 = require('./renderer/tank-filter229.js'); const ReplayAnalytics229 = require('./renderer/replay-analytics229.js'); // 2.2.9 ПФТ/gun-marks
+const AutoRefresh = require('./auto-refresh.js'); const TankFilter229 = require('./renderer/tank-filter229.js'); const Coach229 = require('./renderer/coach229.js'); // 2.2.9: exact-кэш ИИ + shape виджета (renderer/coach229.js в build.files) const ReplayAnalytics229 = require('./renderer/replay-analytics229.js'); // 2.2.9 ПФТ/gun-marks
 const Autostart = require('./autostart.js'); // 2.2.7 пакет 6д: автозапуск — portable-путь, уважение отключения в Windows (чистый модуль) // 2.2.7 пакет 6г: расписание автообновления дедлайном в main (чистый модуль) // 2.2.7 (пакет 6): ротация error.log/updater.log + чистка Crashpad-дампов // 2.2.7 (пакет 5а): fetchJson/postForm с общим дедлайном — обрыв посреди тела больше не вешает промис навсегда
 const WidgetAdvice = require('./widget-advice.js'); const Dedupe228 = require('./dedupe228.js'); // ПЧ 2.2.8: чистка дублей, миграция с guard
 const WidgetExtras = require('./widget-extras.js');
@@ -847,7 +847,7 @@ function widgetDisplayWorkArea() {
     }
     return screen.getPrimaryDisplay().workArea;
   } catch (e) { return { x: 0, y: 0, width: 1920, height: 1040 }; }
-}
+} const widgetShape = Coach229.createShapeApplier({ getWin: () => widgetWin, flagOn: () => flagEnabled('widgetShape'), scale: () => clampWidgetScale(store.settings && store.settings.widgetScale) }); function applyWidgetShape() { widgetShape.apply(); } // 2.2.9: shape виджета за флагом widgetShape (default выкл)
 function applyWidgetSettings() {
   if (!widgetWin || widgetWin.isDestroyed()) return;
   // p.19: content protection for streamers (WDA_EXCLUDEFROMCAPTURE).
@@ -910,8 +910,9 @@ function applyWidgetSettings() {
     const nx = wa ? Math.max(wa.x, Math.min(x, wa.x + Math.max(0, wa.width - physW - 2))) : x;
     const ny = wa ? Math.max(wa.y, Math.min(y, wa.y + Math.max(0, wa.height - physH - 2))) : y;
     widgetWin.setPosition(nx, ny);
-  } catch (e) { /* ignore */ }
+  } catch (e) { /* ignore */ } applyWidgetShape();
 }
+
 
 const REGIONS = { eu: 'EU', na: 'NA', asia: 'Asia' };
 function apiHost(region) { return region === 'na' ? 'api.wotblitz.com' : region === 'asia' ? 'api.wotblitz.asia' : 'api.wotblitz.eu'; }
@@ -1654,7 +1655,7 @@ function licenseStateForLog() {
 // (store.settings.errorReporting, по умолчанию вкл): когда ВЫКЛ —
 // не отправляется и не копится вообще ничего, очередь очищается.
 const ERROR_REPORT_URL = 'https://blitz-stats-error-reports.atomscar1.workers.dev/report';
-const AI_GATEWAY_URL = 'https://blitz-stats-ai.atomscar1.workers.dev/ai/advise'; // 2.2.7: ключ только на Worker, в приложение не зашивается
+const AI_GATEWAY_URL = 'https://blitz-stats-ai.atomscar1.workers.dev/ai/advise'; // 2.2.7: ключ только на Worker, в приложение не зашивается const aiExact = Coach229.createAiExact({ sha256Hex: Diagnostics.sha256Hex, now: Date.now }); // 2.2.9: exact-match кэш ИИ, только память; попадание минует сеть и кулдаун Pollinations
 // ---------- 2.2.8 (А2 п.22/28/31): rollout, kill-switch флаги, краш-дампы ----------
 // Seed установки — хэш userData (тот же фолбэк, что diagInstallId):
 // детерминированный бакет rollout без личных данных.
@@ -4315,7 +4316,7 @@ function farmState(sanitized) {
   const rawById = {};
   (store.topTanks || []).forEach((t) => { if (t && t.tankId != null) rawById[t.tankId] = t; });
   const rows = sanitized && Array.isArray(sanitized.topTanks) ? sanitized.topTanks : (store.topTanks || []);
-  const perTank = rows.filter(Boolean).map((t) => ({ tank_id: t.tankId, battles: t.battles || 0, xp: (rawById[t.tankId] || t).xp || 0, wins: t.wins || 0, damage_dealt: t.damageTotal || 0 }));
+  const perTank = rows.filter(Boolean).map((t) => ({ tank_id: t.tankId, name: t.name || null, battles: t.battles || 0, xp: (rawById[t.tankId] || t).xp || 0, wins: t.wins || 0, damage_dealt: t.damageTotal || 0 }));
   return SelfCheck.sanitizeFarm({ note: Farm.FARM_NOTE, topByXp: Farm.rankFarmTanks(perTank, 20), credits: Farm.creditsPerBattle() });
 }
 function trialDeps() {
@@ -6826,22 +6827,22 @@ async function requestAiAnalysis(battleId, force) {
   const apiKey = (settings.aiKey || '').trim();
   if (provider.needsKey && !apiKey) return { ok: false, reason: 'no-key', message: 'Для ' + provider.label + ' нужен ваш ключ — введите его в настройках (раздел «Разбор после боя»). Локальный разбор работает без ключа.' };
   // Pollinations free tier: 1 request per 45 s per IP.
-  const now = Date.now();
-  const lastAt = Math.max(aiLastRequestAt, store.aiLastAt ? new Date(store.aiLastAt).getTime() : 0);
-  if (providerKey === 'pollinations' && !apiKey && now - lastAt < 45000) {
-    const wait = Math.ceil((45000 - (now - lastAt)) / 1000);
-    return { ok: false, reason: 'cooldown', message: 'Бесплатный ИИ (Pollinations): подождите ' + wait + ' сек между запросами (лимит — 1 запрос в 45 сек). Локальный разбор уже показан.' };
-  }
   const c = store.career || {};
   const ses = sessionStats();
   const prompt = 'Ты — тренер по World of Tanks Blitz. Разбери последний бой и сессию игрока СТРОГО по цифрам ниже. Каждый вывод и каждый совет обязан опираться на конкретную цифру из данных и называть её. Запрещены общие фразы без цифр: «играйте аккуратнее», «старайтесь выживать», «тренируйтесь», «нужно играть лучше», «выводов нет». Если данных мало — скажи, каких именно цифр не хватает, и разбери то, что есть. Отвечай по-русски, простым текстом БЕЗ символов markdown (без **, без #, без звёздочек). Структура ответа: 1) Разбор последнего боя — 2-3 предложения с цифрами. 2) Сессия — что происходит сейчас, с цифрами. 3) Сильные стороны — с цифрами. 4) Слабые места — с цифрами. 5) Что делать в следующих 3-5 боях — 3 конкретных действия, каждое с цифрой-целью (например, «держать средний урон не ниже X»). 6) Сессия vs карьера — что сессия добавила к общей статистике: используй готовые цифры «Сессия vs карьера» из данных ниже, не считай сам; укажи, как изменились винрейт и средний урон карьеры. Не выдумывай карту, фраги и танк противника — их нет в данных. Данные. Последний бой: ' +
     'результат: ' + (lb.win === true ? 'победа' : lb.win === false ? 'поражение' : 'неизвестно') + ', ' +
     'боёв зафиксировано: ' + (lb.battles || 1) + ', урон за бой: ' + (lb.damage != null ? lb.damage : 'неизвестен') + ', ' +
     'танк: ' + (lb.tank || 'неизвестен') + '. ' + aiContextText();
+  const model = (providerKey === 'openrouter' && (settings.aiModel || '').trim()) ? settings.aiModel.trim() : provider.model; const exact = aiExact.lookup('battle', providerKey, model, prompt, force); if (exact.text) { store.aiAnalysis = { battleId: lb.id, text: exact.text, provider: provider.label, at: new Date().toISOString() }; store.aiAnalysisError = null; saveStore(); broadcast(); return { ok: true, cached: true, exactCache: true }; }
+  const now = Date.now();
+  const lastAt = Math.max(aiLastRequestAt, store.aiLastAt ? new Date(store.aiLastAt).getTime() : 0);
+  if (providerKey === 'pollinations' && !apiKey && now - lastAt < 45000) {
+    const wait = Math.ceil((45000 - (now - lastAt)) / 1000);
+    return { ok: false, reason: 'cooldown', message: 'Бесплатный ИИ (Pollinations): подождите ' + wait + ' сек между запросами (лимит — 1 запрос в 45 сек). Локальный разбор уже показан.' };
+  }
   aiInFlight = true;
   try {
     const base = process.env.BLITZ_TEST_AI_URL || provider.base;
-    const model = (providerKey === 'openrouter' && (settings.aiModel || '').trim()) ? settings.aiModel.trim() : provider.model;
     const headers = {};
     if (apiKey) headers.Authorization = 'Bearer ' + apiKey;
     if (providerKey === 'openrouter') headers['HTTP-Referer'] = 'https://blitz-stats.pages.dev';
@@ -6880,7 +6881,7 @@ async function requestAiAnalysis(battleId, force) {
       saveStore(); broadcast();
       return { ok: false, reason: 'api-error', message: msg };
     }
-    const cleanText = cleanAiText(text); if (!aiTextValid(cleanText, prompt)) { const msg = 'Внешний ИИ прислал цифры не из ваших данных — разбор отклонён, показан локальный.'; store.aiAnalysisError = { battleId: lb.id, message: msg, at: new Date().toISOString() }; saveStore(); broadcast(); return { ok: false, reason: 'invalid-numbers', message: msg }; } store.aiAnalysis = { battleId: lb.id, text: cleanText, provider: provider.label, at: new Date().toISOString() };
+    const cleanText = cleanAiText(text); if (!aiTextValid(cleanText, prompt)) { const msg = 'Внешний ИИ прислал цифры не из ваших данных — разбор отклонён, показан локальный.'; store.aiAnalysisError = { battleId: lb.id, message: msg, at: new Date().toISOString() }; saveStore(); broadcast(); return { ok: false, reason: 'invalid-numbers', message: msg }; } aiExact.store(exact.key, cleanText); store.aiAnalysis = { battleId: lb.id, text: cleanText, provider: provider.label, at: new Date().toISOString() };
     store.aiAnalysisError = null;
     saveStore(); broadcast();
     return { ok: true };
@@ -6903,17 +6904,17 @@ async function requestAiSessionAnalysis(force) {
   const provider = AI_PROVIDERS[providerKey] || AI_PROVIDERS.pollinations;
   const apiKey = (settings.aiKey || '').trim();
   if (provider.needsKey && !apiKey) return { ok: false, reason: 'no-key', message: 'Для ' + provider.label + ' нужен ваш ключ — введите его в настройках. Локальный разбор работает без ключа.' };
+  const prompt = 'Ты — тренер по World of Tanks Blitz. Разбери СЕССИЮ игрока СТРОГО по цифрам ниже. Каждый вывод и каждый совет обязан опираться на конкретную цифру из данных и называть её. Запрещены общие фразы без цифр: «играйте аккуратнее», «старайтесь выживать», «тренируйтесь», «нужно играть лучше», «выводов нет». Если данных мало — скажи, каких именно цифр не хватает, и разбери то, что есть. Отвечай по-русски, простым текстом БЕЗ символов markdown (без **, без #, без звёздочек). Структура ответа: 1) Сессия сейчас — 2-3 предложения с цифрами. 2) Сильные стороны сессии — с цифрами. 3) Слабые места сессии — с цифрами. 4) Какие танки тащат, а какие тянут вниз — с цифрами по танкам. 5) Что делать в следующих 3-5 боях — 3 конкретных действия, каждое с цифрой-целью. 6) Сессия vs карьера — что сессия добавила к общей статистике: используй готовые цифры «Сессия vs карьера» из данных ниже, не считай сам; укажи, как изменились винрейт и средний урон карьеры. Не выдумывай карту, фраги и танк противника — их нет в данных. Данные: ' + aiContextText();
+  const model = (providerKey === 'openrouter' && (settings.aiModel || '').trim()) ? settings.aiModel.trim() : provider.model; const exact = aiExact.lookup('session', providerKey, model, prompt, force); if (exact.text) { store.aiSessionAnalysis = { text: exact.text, provider: provider.label, at: new Date().toISOString(), sessionStartedAt: (store.session && store.session.startedAt) || null }; store.aiSessionError = null; saveStore(); broadcast(); return { ok: true, cached: true, exactCache: true }; }
   const now = Date.now();
   const lastAt = Math.max(aiLastRequestAt, store.aiLastAt ? new Date(store.aiLastAt).getTime() : 0);
   if (providerKey === 'pollinations' && !apiKey && now - lastAt < 45000) {
     const wait = Math.ceil((45000 - (now - lastAt)) / 1000);
     return { ok: false, reason: 'cooldown', message: 'Бесплатный ИИ (Pollinations): подождите ' + wait + ' сек между запросами (лимит — 1 запрос в 45 сек).' };
   }
-  const prompt = 'Ты — тренер по World of Tanks Blitz. Разбери СЕССИЮ игрока СТРОГО по цифрам ниже. Каждый вывод и каждый совет обязан опираться на конкретную цифру из данных и называть её. Запрещены общие фразы без цифр: «играйте аккуратнее», «старайтесь выживать», «тренируйтесь», «нужно играть лучше», «выводов нет». Если данных мало — скажи, каких именно цифр не хватает, и разбери то, что есть. Отвечай по-русски, простым текстом БЕЗ символов markdown (без **, без #, без звёздочек). Структура ответа: 1) Сессия сейчас — 2-3 предложения с цифрами. 2) Сильные стороны сессии — с цифрами. 3) Слабые места сессии — с цифрами. 4) Какие танки тащат, а какие тянут вниз — с цифрами по танкам. 5) Что делать в следующих 3-5 боях — 3 конкретных действия, каждое с цифрой-целью. 6) Сессия vs карьера — что сессия добавила к общей статистике: используй готовые цифры «Сессия vs карьера» из данных ниже, не считай сам; укажи, как изменились винрейт и средний урон карьеры. Не выдумывай карту, фраги и танк противника — их нет в данных. Данные: ' + aiContextText();
   aiInFlight = true;
   try {
     const base = process.env.BLITZ_TEST_AI_URL || provider.base;
-    const model = (providerKey === 'openrouter' && (settings.aiModel || '').trim()) ? settings.aiModel.trim() : provider.model;
     const headers = {};
     if (apiKey) headers.Authorization = 'Bearer ' + apiKey;
     if (providerKey === 'openrouter') headers['HTTP-Referer'] = 'https://blitz-stats.pages.dev';
@@ -6933,7 +6934,7 @@ async function requestAiSessionAnalysis(force) {
     if (r.status === 401 || r.status === 403) return fail('bad-key', 'Ключ ИИ отклонён провайдером (' + provider.label + ', HTTP ' + r.status + ') — проверьте ключ в настройках.');
     if (r.status === 429) return fail('rate-limit', 'ИИ временно ограничил запросы (429) — попробуйте ещё раз через минуту.');
     if (r.status < 200 || r.status >= 300 || !text) return fail('api-error', 'Внешний ИИ не ответил (HTTP ' + (r.status || '—') + ') — показан локальный разбор.');
-    const cleanText = cleanAiText(text); if (!aiTextValid(cleanText, prompt)) return fail('invalid-numbers', 'Внешний ИИ прислал цифры не из ваших данных — разбор отклонён, показан локальный.'); store.aiSessionAnalysis = { text: cleanText, provider: provider.label, at: new Date().toISOString(), sessionStartedAt: (store.session && store.session.startedAt) || null };
+    const cleanText = cleanAiText(text); if (!aiTextValid(cleanText, prompt)) return fail('invalid-numbers', 'Внешний ИИ прислал цифры не из ваших данных — разбор отклонён, показан локальный.'); aiExact.store(exact.key, cleanText); store.aiSessionAnalysis = { text: cleanText, provider: provider.label, at: new Date().toISOString(), sessionStartedAt: (store.session && store.session.startedAt) || null };
     store.aiSessionError = null;
     saveStore(); broadcast();
     return { ok: true };
@@ -6962,17 +6963,17 @@ async function requestAiAccountAnalysis(force) {
   const provider = AI_PROVIDERS[providerKey] || AI_PROVIDERS.pollinations;
   const apiKey = (settings.aiKey || '').trim();
   if (provider.needsKey && !apiKey) return { ok: false, reason: 'no-key', message: 'Для ' + provider.label + ' нужен ваш ключ — введите его в настройках. Локальный разбор работает без ключа.' };
+  const prompt = 'Ты — тренер по World of Tanks Blitz. Разбери АККАУНТ игрока СТРОГО по цифрам ниже. Каждый вывод и каждый совет обязан опираться на конкретную цифру из данных и называть её. Запрещены общие фразы без цифр: «играйте аккуратнее», «старайтесь выживать», «тренируйтесь», «нужно играть лучше», «выводов нет». Если данных мало — скажи, каких именно цифр не хватает, и разбери то, что есть. Отвечай по-русски, простым текстом БЕЗ символов markdown (без звёздочек, без решёток, без жирного). Структура ответа: 1) Карьера в целом — 2-3 предложения с цифрами. 2) Сильные стороны — с цифрами. 3) Слабые места — с цифрами. 4) Какие танки тащат, а какие тянут вниз — с цифрами по танкам. 5) Динамика за 7/30/90 дней — с цифрами, если есть. 6) Что делать в следующих 10 боях — 3 конкретных действия, каждое с цифрой-целью. Не выдумывай карту, фраги за бой и танк противника — их нет в данных. Данные: ' + aiContextText();
+  const model = (providerKey === 'openrouter' && (settings.aiModel || '').trim()) ? settings.aiModel.trim() : provider.model; const exact = aiExact.lookup('account', providerKey, model, prompt, force); if (exact.text) { store.aiAccountAnalysis = { text: exact.text, provider: provider.label, at: new Date().toISOString(), careerSig: sig }; store.aiAccountError = null; saveStore(); broadcast(); return { ok: true, cached: true, exactCache: true }; }
   const now = Date.now();
   const lastAt = Math.max(aiLastRequestAt, store.aiLastAt ? new Date(store.aiLastAt).getTime() : 0);
   if (providerKey === 'pollinations' && !apiKey && now - lastAt < 45000) {
     const wait = Math.ceil((45000 - (now - lastAt)) / 1000);
     return { ok: false, reason: 'cooldown', message: 'Бесплатный ИИ (Pollinations): подождите ' + wait + ' сек между запросами (лимит — 1 запрос в 45 сек).' };
   }
-  const prompt = 'Ты — тренер по World of Tanks Blitz. Разбери АККАУНТ игрока СТРОГО по цифрам ниже. Каждый вывод и каждый совет обязан опираться на конкретную цифру из данных и называть её. Запрещены общие фразы без цифр: «играйте аккуратнее», «старайтесь выживать», «тренируйтесь», «нужно играть лучше», «выводов нет». Если данных мало — скажи, каких именно цифр не хватает, и разбери то, что есть. Отвечай по-русски, простым текстом БЕЗ символов markdown (без звёздочек, без решёток, без жирного). Структура ответа: 1) Карьера в целом — 2-3 предложения с цифрами. 2) Сильные стороны — с цифрами. 3) Слабые места — с цифрами. 4) Какие танки тащат, а какие тянут вниз — с цифрами по танкам. 5) Динамика за 7/30/90 дней — с цифрами, если есть. 6) Что делать в следующих 10 боях — 3 конкретных действия, каждое с цифрой-целью. Не выдумывай карту, фраги за бой и танк противника — их нет в данных. Данные: ' + aiContextText();
   aiInFlight = true;
   try {
     const base = process.env.BLITZ_TEST_AI_URL || provider.base;
-    const model = (providerKey === 'openrouter' && (settings.aiModel || '').trim()) ? settings.aiModel.trim() : provider.model;
     const headers = {};
     if (apiKey) headers.Authorization = 'Bearer ' + apiKey;
     if (providerKey === 'openrouter') headers['HTTP-Referer'] = 'https://blitz-stats.pages.dev';
@@ -6992,7 +6993,7 @@ async function requestAiAccountAnalysis(force) {
     if (r.status === 401 || r.status === 403) return fail('bad-key', 'Ключ ИИ отклонён провайдером (' + provider.label + ', HTTP ' + r.status + ') — проверьте ключ в настройках.');
     if (r.status === 429) return fail('rate-limit', 'ИИ временно ограничил запросы (429) — попробуйте ещё раз через минуту.');
     if (r.status < 200 || r.status >= 300 || !text) return fail('api-error', 'Внешний ИИ не ответил (HTTP ' + (r.status || '—') + ') — показан локальный разбор.');
-    const cleanText = cleanAiText(text); if (!aiTextValid(cleanText, prompt)) return fail('invalid-numbers', 'Внешний ИИ прислал цифры не из ваших данных — разбор отклонён, показан локальный.'); store.aiAccountAnalysis = { text: cleanText, provider: provider.label, at: new Date().toISOString(), careerSig: sig };
+    const cleanText = cleanAiText(text); if (!aiTextValid(cleanText, prompt)) return fail('invalid-numbers', 'Внешний ИИ прислал цифры не из ваших данных — разбор отклонён, показан локальный.'); aiExact.store(exact.key, cleanText); store.aiAccountAnalysis = { text: cleanText, provider: provider.label, at: new Date().toISOString(), careerSig: sig };
     store.aiAccountError = null;
     saveStore(); broadcast();
     return { ok: true };
@@ -7073,7 +7074,7 @@ async function maybeWidgetAdvice(lastBattle) {
       expiresAt: Date.now() + WidgetAdvice.ADVICE_TTL_MS,
     };
     broadcast();
-    if (!aiNetworkEnabled()) return; // главный переключатель ИИ: сети нет
+    if (!aiNetworkEnabled()) return; // главный переключатель ИИ: сети нет const snapshotHash = Diagnostics.sha256Hex(JSON.stringify(facts)); const exactAdvice = aiExact.getRaw('widget-advice:' + snapshotHash); if (exactAdvice) { widgetAdvice = { text: exactAdvice, source: 'gateway', event: ev.kind, battleId: lastBattle.id, at: Date.now(), expiresAt: Date.now() + WidgetAdvice.ADVICE_TTL_MS }; broadcast(); return; } // 2.2.9: exact-кэш совета, попадание минует сеть и кулдаун
     if (widgetAdviceInFlight) return;
     if (Date.now() - widgetAdviceGatewayAt < WidgetAdvice.ADVICE_GATEWAY_COOLDOWN_MS) return;
     widgetAdviceInFlight = true;
@@ -7082,7 +7083,7 @@ async function maybeWidgetAdvice(lastBattle) {
       const url = process.env.BLITZ_TEST_AI_GATEWAY_URL || AI_GATEWAY_URL;
       const r = await postJson(url, {
         hwidHash: await diagInstallId(),
-        snapshotHash: Diagnostics.sha256Hex(JSON.stringify(facts)),
+        snapshotHash,
         modelHint: 'quality',
         messages: WidgetAdvice.advicePrompt(facts),
       }, { 'Content-Type': 'application/json' }, 15000);
@@ -7093,8 +7094,7 @@ async function maybeWidgetAdvice(lastBattle) {
       if (!checked.ok) {
         try { console.log('[widget-advice] совет шлюза отклонён: ' + checked.reason); } catch (e) {}
         return;
-      }
-      // Пока шлюз думал, мог случиться новый бой — не перетираем его совет.
+      } aiExact.store('widget-advice:' + snapshotHash, checked.text); // Пока шлюз думал, мог случиться новый бой — не перетираем его совет.
       if (widgetAdvice && widgetAdvice.battleId === lastBattle.id) {
         widgetAdvice = {
           text: checked.text, source: 'gateway', event: ev.kind,
@@ -7774,7 +7774,7 @@ autoUpdater.on('error', (e) => {
   pendingInstall = false; // 2.2.6: иначе после ошибки апдейтера повторный «Обновить» думал бы, что установка уже ждёт
   const msg = e && e.message ? e.message : String(e);
   logUpdater('updater ERROR: ' + msg);
-  store.lastUpdaterError = msg; setUpdateStep('failed', msg); saveStore(); broadcast();
+  const humanMsg = NetFetch.humanizeNetError(msg); store.lastUpdaterError = humanMsg; setUpdateStep('failed', humanMsg); saveStore(); broadcast(); // buyer-audit229: сырой net::ERR_* покупателю не показываем, в лог — как было
   console.error('[updater] error:', msg);
 });
 
@@ -7936,7 +7936,7 @@ async function checkForUpdates(manual) {
       }
       // 2.2.1: ошибка ПОСЛЕДНЕЙ проверки — показывается, пока следующая
       // успешная проверка её не сотрёт (см. выше).
-      store.lastUpdateCheckMessage = 'Не удалось проверить обновления: ' + (e.message || 'нет интернета'); store.lastUpdaterError = (e.message || 'нет интернета'); setUpdateStep('failed', store.lastUpdateCheckMessage); updateCheckFailedAt = Date.now(); updateCheckState = { state: 'failed', detail: store.lastUpdateCheckMessage, checkedAt: new Date().toISOString() }; saveStore(); broadcast();
+      store.lastUpdateCheckMessage = 'Не удалось проверить обновления: ' + NetFetch.humanizeNetError(e.message || 'нет интернета'); store.lastUpdaterError = NetFetch.humanizeNetError(e.message || 'нет интернета'); // buyer-audit229 setUpdateStep('failed', store.lastUpdateCheckMessage); updateCheckFailedAt = Date.now(); updateCheckState = { state: 'failed', detail: store.lastUpdateCheckMessage, checkedAt: new Date().toISOString() }; saveStore(); broadcast();
       // п.283 (2.2.6, D-M1): одна повторная проверка через 15 минут,
       // дальше — обычный цикл; автопроверки раньше 15 мин после сбоя
       // блокируются backoff в начале checkForUpdates.
@@ -7945,7 +7945,7 @@ async function checkForUpdates(manual) {
       // без перепланировки убивал бы цепочку; перепланировка на остаток
       // окна — второй рубеж, см. ветку backoff выше).
       if (!updateCheckRetryTimer) updateCheckRetryTimer = setTimeout(() => { updateCheckRetryTimer = null; checkForUpdates(false); }, 15 * 60 * 1000 + 5000);
-      return { ok: false, reason: 'check-failed', message: 'Не удалось проверить обновления: ' + (e.message || 'нет интернета') };
+      return { ok: false, reason: 'check-failed', message: 'Не удалось проверить обновления: ' + NetFetch.humanizeNetError(e.message || 'нет интернета') };
     } finally { updateCheckInFlight = null; }
   })();
   return updateCheckInFlight;
@@ -8527,7 +8527,7 @@ async function downloadAndInstallUpdateInner() {
   updateDownloadAttempt = 0;
   if (downloaded) { pendingInstall = false; await populateDeltaCache(upd, findDownloadedInstaller(), null); setUpdateStep('installing', 'Установка обновления…'); const r = await performQuitAndInstall(); return r.ok ? { ok: true, message: 'Установщик запущен, приложение перезапускается для установки…' } : r.alreadyLaunched ? { ok: true, message: 'Установщик обновления уже запущен — дождитесь окончания установки.' } : { ok: false, message: 'Установка не запустилась: ' + (r.reason || 'см. журнал обновлений') }; }
   pendingInstall = false;
-  const msg = lastDownloadError && lastDownloadError.message ? lastDownloadError.message : 'ошибка сети';
+  const msg = NetFetch.humanizeNetError(lastDownloadError && lastDownloadError.message ? lastDownloadError.message : 'ошибка сети'); // buyer-audit229
   store.lastUpdaterError = msg; setUpdateStep('failed', msg); saveStore(); broadcast();
   return { ok: false, message: 'Не удалось скачать обновление: ' + msg + ' (3 попытки)' };
 }
@@ -9404,7 +9404,7 @@ app.whenReady().then(() => {
   deferAfterShow(() => { if (hwidLicense.isTrialServerConfigured(TrialClient)) { TrialClient.checkTrial(trialDeps()).then(() => broadcast()).catch(() => {}); } }); // п.45
   deferAfterShow(() => startDiagnostics()); // 2.2.6 + п.45: первый прогон всё равно через 15 с
   // 2.2.8 (А2 п.28/31): флаги из канала фоном; дампы — только за флагом.
-  deferAfterShow(() => refreshFeatureFlags().then(() => uploadCrashDumps()).catch(() => {})); // п.45
+  deferAfterShow(() => refreshFeatureFlags().then(() => { applyWidgetShape(); return uploadCrashDumps(); }).catch(() => {})); // п.45; флаг widgetShape из канала применяется без перезапуска
   setTimeout(flushDeferredAfterShow, 5000); // страховка скрытого старта (п.45)
   trackAnalytics('app_opened', { widget: !!widgetMode });
   if (store.previousAppVersion && store.previousAppVersion !== APP_VERSION) trackAnalytics('update_installed', { from: String(store.previousAppVersion) });
@@ -12679,7 +12679,7 @@ app.whenReady().then(() => {
         const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
         await js(`window.__errs=[]; window.addEventListener('error', function(e){ window.__errs.push(String(e.message||e.error||e)); }); 'ok'`);
         store.settings.apiKey = 'FAKEKEY';
-        store.account = { account_id: 596244581, nickname: 'Me', region: 'eu' };
+        store.account = { account_id: 596244581, nickname: 'Me', region: 'eu' }; store.recentNicks = [{ nickname: 'Me', account_id: 596244581, region: 'eu' }]; // buyer-audit229
         store.career = { nickname: 'Me', accountId: 596244581, totalBattles: 29209, regularBattles: 29209, ratedBattles: 6893, ratedWins: 4200, wins: 18095, losses: 11114, winrate: 61.95, avgDamage: 1841, avgXp: 777, hitRate: 84, survival: 45.02, avgSpotted: 1.14, damageDealt: 53770000, damageReceived: 33000000, damageRatio: 1.63, destructionRatio: 1.87, frags: 30000, deaths: 16059, fragsPerBattle: 1.03, recordDamage: null, recordFrags: null, recordXp: null, sourceLabel: 'test', ratedWinrate: 60.93, ratedAvgDamage: 1741 };
         store.session = { startedAt: new Date().toISOString(), baseBattles: 29197, baseDamage: 53740000, baseWins: 18087, battles: 12, damage: 30000, wins: 8 };
         store.sessionBattles = [];
@@ -12805,9 +12805,8 @@ app.whenReady().then(() => {
         if (!pickerShown) suspects.push('btnChangeAccount: picker did not open');
         else {
           await clickId('btnResumeAccount', 'returns to main view');
-          await sleep(1200);
-          const backOk = await js(`!!document.getElementById('btnResetSession')`);
-          if (!backOk) suspects.push('btnResumeAccount: did not return to session tab');
+          let backOk = false; for (let i = 0; i < 20 && !backOk; i++) { await sleep(300); backOk = await js(`!!document.getElementById('tabSession') && !document.getElementById('btnResumeAccount')`); } if (backOk) { await goTab('tabSession'); backOk = await js(`!!document.getElementById('btnResetSession')`); } // buyer-audit229: возврат на вкладку, где были
+          if (!backOk) suspects.push('btnResumeAccount: did not return to main view');
         }
         // ---------- Вкладка «Статистика» (через «Главную») ----------
         await clickId('tabMain', 'goes to stats tab'); // ПЧ: «Главная» убрана, домой — вкладка/логотип
@@ -15686,7 +15685,7 @@ ipcMain.handle('save-settings', async (e, s) => {
   if (s && typeof s.uiTheme === 'string' && ['premium', 'military', 'neon', 'light', 'emerald', 'ice'].includes(s.uiTheme)) store.settings.uiTheme = s.uiTheme; // 2.2.7: тема оформления
   if (s && typeof s.colorScheme === 'string' && ['dark', 'light'].includes(s.colorScheme)) store.settings.colorScheme = s.colorScheme;
   if (s && typeof s.colorblind === 'boolean') store.settings.colorblind = s.colorblind; // Premium Look 1.0.0: режим для дальтоников
-  if (s && typeof s.bgFxVariant === 'string' && ['off', 'sparks', 'fire', 'smoke', 'snow', 'rain'].includes(s.bgFxVariant)) store.settings.bgFxVariant = s.bgFxVariant;
+  if (s && typeof s.bgFxVariant === 'string' && ['off', 'sparks', 'fire', 'smoke', 'snow', 'rain', 'aurora'].includes(s.bgFxVariant)) store.settings.bgFxVariant = s.bgFxVariant;
   if (s && typeof s.animatedBg === 'boolean') store.settings.animatedBg = s.animatedBg;
   // 2.1.10: auto-refresh interval (30 s / 1 / 2 / 5 min / manual = 0).
   // Remembered and applied immediately — the timer is re-scheduled.
@@ -16069,7 +16068,7 @@ ipcMain.handle('send-feedback', async (e, input) => {
     flushDiagQueue().catch(() => {});
     return { ok: false, queued: true, message: 'Не удалось отправить сейчас — сообщение в очереди.' };
   } catch (err) { return { ok: false, message: 'Не удалось отправить: ' + (err && err.message ? err.message : String(err)) }; }
-});
+}); ipcMain.handle('widget-shape', (e, rects) => { widgetShape.setRects(rects); return true; }); // 2.2.9: rects видимых блоков (CSS-px) для shape за флагом; без флага окно не трогаем
 ipcMain.handle('widget-height', (e, h) => {
   if (widgetWin && !widgetWin.isDestroyed()) {
     // 2.1.7 strip: content is one short row (~40px). Old clamp (200..420)
@@ -16099,7 +16098,7 @@ ipcMain.handle('widget-height', (e, h) => {
     widgetWin.setResizable(false);
     // Пакет 4б (п.21): окно выросло под меню/панель у нижнего края —
     // подтянуть внутрь workArea, иначе меню уедет за экран.
-    try { const wa2 = widgetDisplayWorkArea(); const [px, py] = widgetWin.getPosition(); const ny = Math.max(wa2.y, Math.min(py, wa2.y + Math.max(0, wa2.height - physH))); if (ny !== py) widgetWin.setPosition(px, ny); } catch (e) { /* ignore */ }
+    try { const wa2 = widgetDisplayWorkArea(); const [px, py] = widgetWin.getPosition(); const ny = Math.max(wa2.y, Math.min(py, wa2.y + Math.max(0, wa2.height - physH))); if (ny !== py) widgetWin.setPosition(px, ny); } catch (e) { /* ignore */ } applyWidgetShape(); // высота сменилась — shape пересчитать
   }
   return true;
 });
@@ -16136,7 +16135,7 @@ ipcMain.handle('widget-width', (e, w) => {
     /* 2.2.7 (дизайн): окно растёт вправо (большие цифры) — не даём ему
        уехать за правый край рабочей области: сдвигаем влево. */
     // пакет 2: запас 2 DIP под квантование scaleFactor
-    try { const d = screen.getDisplayMatching(widgetWin.getBounds()); const wa = d && d.workArea; if (wa) { const b = widgetWin.getBounds(); if (b.x + b.width > wa.x + wa.width - 2) widgetWin.setPosition(Math.max(wa.x, wa.x + wa.width - b.width - 2), b.y); } } catch (_) {}
+    try { const d = screen.getDisplayMatching(widgetWin.getBounds()); const wa = d && d.workArea; if (wa) { const b = widgetWin.getBounds(); if (b.x + b.width > wa.x + wa.width - 2) widgetWin.setPosition(Math.max(wa.x, wa.x + wa.width - b.width - 2), b.y); } } catch (_) {} applyWidgetShape(); // ширина сменилась — shape пересчитать
   }
   return true;
 });

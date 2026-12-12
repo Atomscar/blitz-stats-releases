@@ -32,12 +32,19 @@ function rankFarmTanks(perTank, minBattles) {
   minBattles = Number(minBattles) || 20;
   const rows = [];
   (perTank || []).forEach(function (t) {
+    // buyer-audit229: без валидного id строка дала бы «Танк undefined» в UI.
+    const tankId = t && (t.tank_id != null ? t.tank_id : t.tankId);
+    if (!Number.isFinite(Number(tankId)) || Number(tankId) <= 0) return;
     const b = num(t.battles);
     if (b < minBattles) return;
     const xp = xpPerBattle(t);
     if (xp == null) return;
     rows.push({
-      tankId: t.tank_id,
+      tankId: Number(tankId),
+      tankName:
+        typeof (t.tankName || t.name) === 'string' && (t.tankName || t.name).trim()
+          ? (t.tankName || t.name).trim()
+          : null,
       battles: b,
       xpPerBattle: xp,
       avgDamage: Math.round(num(t.damage_dealt) / b),

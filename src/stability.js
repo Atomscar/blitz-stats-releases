@@ -283,19 +283,16 @@ function parseStagingPercentage(ymlText) {
 }
 
 // ---------- п.28: kill-switch флаги ----------
-// flags.json в канале: { "version": 1, "flags": { "name": true |
-// { "enabled": bool, "rollout": 0..100 } } }. Сырая фича по умолчанию
-// ВЫКЛЮЧЕНА (defaults), включённая фича может быть убита флагом без
-// релиза. Офлайн/битый JSON — кэш, нет кэша — defaults (честный фолбэк).
-// ПА 2.2.8: реестр флагов и правило удаления — automation.js
-// FEATURE_FLAG_REGISTRY; defaults здесь обязаны совпадать с реестром
-// (сверяет tools/automation.test.cjs). Сырая фича — false, выпущенная
-// рискованная — true, но флаг false убивает её без релиза.
+// flags.json в канале: { "version": 1, "flags": { "name": true | { "enabled": bool, "rollout": 0..100 } } }.
+// Сырая фича по умолчанию ВЫКЛЮЧЕНА, включённая может быть убита флагом без релиза; офлайн/битый JSON — кэш, нет кэша — defaults.
+// ПА 2.2.8: реестр и правило удаления — automation.js FEATURE_FLAG_REGISTRY; defaults обязаны совпадать с реестром (сверяет тест).
+// widgetShape (2.2.9): setShape — экспериментальный API, только по флагу из канала.
 const FLAG_DEFAULTS = {
   deltaUpdate: true,
   crashDumpUpload: false,
   popupModel3d: true,
   aiAdvice: true,
+  widgetShape: false,
 };
 const FLAG_NAME_RE = /^[a-zA-Z][a-zA-Z0-9_-]{0,63}$/;
 

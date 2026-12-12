@@ -5,7 +5,7 @@
 // contextBridge + ipcRenderer — поэтому апгрейд 35 → 45 его не ломает.
 // Не добавлять сюда require('fs'/'path'/...), буферы или таймеры — всё
 // это живёт в main-процессе (main.js).
-'use strict';
+
 const { contextBridge, ipcRenderer } = require('electron');
 contextBridge.exposeInMainWorld('blitz', {
   getState: () => ipcRenderer.invoke('get-state'),
@@ -82,6 +82,7 @@ contextBridge.exposeInMainWorld('blitz', {
   requestAiSessionAnalysis: (force) => ipcRenderer.invoke('request-ai-session-analysis', force),
   requestAiAccountAnalysis: (force) => ipcRenderer.invoke('request-ai-account-analysis', force),
   widgetHeight: (h) => ipcRenderer.invoke('widget-height', h),
+  widgetShape: (rects) => ipcRenderer.invoke('widget-shape', rects), // 2.2.9: видимые блоки для shape за флагом
   widgetWidth: (w) => ipcRenderer.invoke('widget-width', w),
   // widget-v2: drag-grip (p.16), view cycle / next display / dock (p.12/15/19),
   // grid snap (p.15); sleep/wake (p.18) — renderer pauses its own timers.

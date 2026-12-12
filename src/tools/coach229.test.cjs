@@ -76,3 +76,100 @@ test('модуль в build.files и подключён в index.html', () => {
   assert.ok(html.includes('coach229.js'));
   assert.ok(html.includes('coach229Html'));
 });
+
+test('shape: флаг выкл — none/reset полным окном, вкл — блоки x масштаб с запасом', () => {
+  const win = { width: 480, height: 256 };
+  assert.deepEqual(C.shapeDecision({ flagOn: false, wasActive: false, rects: [], win }), {
+    action: 'none',
+    rects: [],
+  });
+  assert.deepEqual(C.shapeDecision({ flagOn: false, wasActive: true, rects: [], win }), {
+    action: 'reset',
+    rects: [{ x: 0, y: 0, width: 480, height: 256 }],
+  });
+  // Блок 10,10 100x50 CSS при масштабе 1.5: 15,15 150x75 DIP + запас 3 DIP.
+  assert.deepEqual(
+    C.shapeDecision({ flagOn: true, rects: [{ x: 10, y: 10, width: 100, height: 50 }], win, scale: 1.5 }),
+    { action: 'set', rects: [{ x: 12, y: 12, width: 156, height: 81 }] },
+  );
+  // Нет видимых блоков — виджет целиком не прячем, сброс полным окном.
+  assert.equal(C.shapeDecision({ flagOn: true, rects: [], win }).action, 'reset');
+  assert.equal(C.shapeDecision({ flagOn: true, rects: [{ x: 0, y: 0, width: 0, height: 0 }], win }).action, 'reset');
+  assert.equal(C.shapeDecision({ flagOn: true, rects: [], win: null }).action, 'none');
+});
+
+test('shape за флагом: default выкл, реестр и safe-mode согласованы', () => {
+  const Stability = require('../stability.js');
+  const Automation = require('../automation.js');
+  assert.equal(Stability.FLAG_DEFAULTS.widgetShape, false);
+  assert.equal(Stability.evaluateFlag(null, 'widgetShape', 'seed'), false);
+  const reg = Automation.FEATURE_FLAG_REGISTRY.find((f) => f.name === 'widgetShape');
+  assert.ok(reg && reg.defaultOn === false);
+  assert.ok(Automation.SAFE_MODE_DISABLED_FLAGS.includes('widgetShape'));
+  const main = fs.readFileSync(path.join(SRC, 'main.js'), 'utf8');
+  const preload = fs.readFileSync(path.join(SRC, 'preload.js'), 'utf8');
+  const html = fs.readFileSync(path.join(SRC, 'renderer/index.html'), 'utf8');
+  assert.ok(main.includes("flagEnabled('widgetShape')"));
+  assert.ok(main.includes("ipcMain.handle('widget-shape'"));
+  assert.ok(preload.includes("'widget-shape'"));
+  assert.ok(html.includes('reportWidgetShape'));
+  assert.ok(html.includes('.w-controls')); // кнопки hover достижимы и при shape
+});
+
+test('exact-кэш ИИ подключён в сетевые вызовы до кулдауна, force обходит', () => {
+  const main = fs.readFileSync(path.join(SRC, 'main.js'), 'utf8');
+  assert.ok(main.includes("require('./renderer/coach229.js')"));
+  assert.ok(main.includes('Coach229.createAiExact'));
+  assert.ok(main.includes('Coach229.createShapeApplier'));
+  for (const [fn, kind] of [
+    ['requestAiAnalysis', 'battle'],
+    ['requestAiSessionAnalysis', 'session'],
+    ['requestAiAccountAnalysis', 'account'],
+  ]) {
+    const s = main.slice(main.indexOf('async function ' + fn));
+    const lookup = s.indexOf("aiExact.lookup('" + kind + "'");
+    const cooldown = s.indexOf("reason: 'cooldown'");
+    const network = s.indexOf('await postJson(base');
+    assert.ok(lookup > 0 && lookup < cooldown && cooldown < network, fn);
+    assert.ok(s.indexOf('aiExact.store(exact.key, cleanText)') > network, fn);
+  }
+  // Совет виджета: тот же snapshotHash — ключ кэша, проверка до кулдауна шлюза.
+  const adv = main.slice(main.indexOf('async function maybeWidgetAdvice'));
+  assert.ok(adv.indexOf("aiExact.getRaw('widget-advice:'") < adv.indexOf('ADVICE_GATEWAY_COOLDOWN_MS'));
+  assert.ok(adv.includes("aiExact.store('widget-advice:' + snapshotHash, checked.text)"));
+});
+
+test('createAiExact: force обходит, тот же промпт — попадание, другой — промах', () => {
+  let now = 1000;
+  const exact = C.createAiExact({ sha256Hex: (s) => 'h:' + s, now: () => now });
+  const first = exact.lookup('battle', 'pollinations', 'm1', 'промпт', false);
+  assert.equal(first.text, null);
+  exact.store(first.key, 'разбор');
+  assert.equal(exact.lookup('battle', 'pollinations', 'm1', 'промпт', false).text, 'разбор');
+  assert.equal(exact.lookup('battle', 'pollinations', 'm1', 'промпт', true).text, null);
+  assert.equal(exact.lookup('battle', 'pollinations', 'm2', 'промпт', false).text, null);
+  assert.equal(exact.lookup('session', 'pollinations', 'm1', 'промпт', false).text, null);
+  now += 7 * 3600 * 1000; // TTL 6 часов истёк
+  assert.equal(exact.lookup('battle', 'pollinations', 'm1', 'промпт', false).text, null);
+});
+
+test('createShapeApplier: флаг выкл не трогает окно, вкл ставит, выкл сбрасывает', () => {
+  const calls = [];
+  const win = {
+    isDestroyed: () => false,
+    getBounds: () => ({ width: 480, height: 256 }),
+    setShape: (rects) => calls.push(rects),
+  };
+  let flag = false;
+  const applier = C.createShapeApplier({ getWin: () => win, flagOn: () => flag, scale: () => 1 });
+  applier.setRects([{ x: 0, y: 0, width: 480, height: 90 }]);
+  assert.equal(calls.length, 0);
+  flag = true;
+  applier.apply();
+  assert.deepEqual(calls[0], [{ x: 0, y: 0, width: 480, height: 92 }]);
+  assert.equal(applier.isActive(), true);
+  flag = false;
+  applier.apply();
+  assert.deepEqual(calls[1], [{ x: 0, y: 0, width: 480, height: 256 }]);
+  assert.equal(applier.isActive(), false);
+});

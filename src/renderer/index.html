@@ -1601,7 +1601,7 @@ function tankImgErr(img){
 // Ключи наций — как в энциклопедии WG: ussr, germany, usa, uk, france,
 // china, japan, czech, sweden, poland, italy, european, other.
 function nationFlagSvg(nation){
-  const t = '<title>' + escHtml(NATION_NAMES[nation]||nation||'') + '</title>';
+  const t = ''; // buyer-audit229: <title> в aria-hidden SVG двоил innerText чипа («СССРСССР»); подсказка — title кнопки/бейджа
   const f = {
     ussr: '<rect width="18" height="12" fill="#d43d2a"/><polygon points="9,1.2 10.4,4.6 14.1,4.7 11.2,7 12.2,10.7 9,8.6 5.8,10.7 6.8,7 3.9,4.7 7.6,4.6" fill="#ffd700"/>', // 2.2.4: СССР — одна БОЛЬШАЯ звезда по центру (была маленькая слева — как у Китая)
     germany: '<rect width="18" height="4" fill="#111"/><rect y="4" width="18" height="4" fill="#dd0000"/><rect y="8" width="18" height="4" fill="#ffcc00"/>',
@@ -1624,7 +1624,6 @@ function nationFlagSvg(nation){
 // ЛТ — ромб (контур), СТ — квадрат, ТТ — заполненный ромб,
 // ПТ — перевёрнутый треугольник, САУ — квадрат с точкой.
 function classIconSvg(type){
-  const titles = { heavyTank:'ТТ — тяжёлый танк', mediumTank:'СТ — средний танк', lightTank:'ЛТ — лёгкий танк', 'AT-SPG':'ПТ — противотанковая САУ', SPG:'САУ — артиллерия' };
   const shapes = {
     heavyTank: '<polygon points="7,1 13,7 7,13 1,7" fill="#e8edf3"/>',
     mediumTank: '<rect x="2" y="2" width="10" height="10" fill="#e8edf3"/>',
@@ -1633,7 +1632,7 @@ function classIconSvg(type){
     SPG: '<rect x="2" y="2" width="10" height="10" fill="none" stroke="#e8edf3" stroke-width="1.8"/><circle cx="7" cy="7" r="1.8" fill="#e8edf3"/>'
   };
   const shape = shapes[type] || '<circle cx="7" cy="7" r="5" fill="none" stroke="#e8edf3" stroke-width="1.8"/>';
-  return '<svg class="tank-class" viewBox="0 0 14 14" aria-hidden="true"><title>' + escHtml(titles[type] || TYPE_NAMES[type] || type || '') + '</title>' + shape + '</svg>';
+  return '<svg class="tank-class" viewBox="0 0 14 14" aria-hidden="true">' + shape + '</svg>'; // buyer-audit229: без <title> — не двоит текст чипа
 }
 // 2.2.0: знак классности (mark_of_mastery из tanks/stats) —
 // НАСТОЯЩАЯ иконка-картинка как в игре, а не надпись «★ Мастер»:
@@ -1665,7 +1664,8 @@ function masteryBadgeHtml(m, state){
 }
 function tankBadgesHtml(r){
   if(!r || (!r.nation && !r.type)) return '';
-  return '<span class="tank-badges">' + (r.nation ? nationFlagSvg(r.nation) : '') + (r.type ? classIconSvg(r.type) : '') + '</span>';
+  const tip = [r.nation ? (NATION_NAMES[r.nation]||r.nation) : '', r.type ? ({heavyTank:'ТТ — тяжёлый танк',mediumTank:'СТ — средний танк',lightTank:'ЛТ — лёгкий танк','AT-SPG':'ПТ — противотанковая САУ',SPG:'САУ — артиллерия'}[r.type]||r.type) : ''].filter(Boolean).join(' · ');
+  return '<span class="tank-badges" title="' + escHtml(tip) + '">' + (r.nation ? nationFlagSvg(r.nation) : '') + (r.type ? classIconSvg(r.type) : '') + '</span>'; // buyer-audit229: подсказка на span, не в SVG
 }
 function tankCellHtml(r, imgCls){
   const sub = tankSubHtml(r);
@@ -1975,7 +1975,7 @@ const NATION_NAMES = { ussr:'СССР', germany:'Германия', usa:'США'
 const TYPE_NAMES = { heavyTank:'ТТ', mediumTank:'СТ', 'AT-SPG':'ПТ', lightTank:'ЛТ', SPG:'САУ' };
 const ROMAN = { 1:'I', 2:'II', 3:'III', 4:'IV', 5:'V', 6:'VI', 7:'VII', 8:'VIII', 9:'IX', 10:'X', 11:'XI' };
 const ACCENT_COLORS = { orange:'#ff7a1a', blue:'#2f8cff', green:'#2fbf71', purple:'#8b5cf6', red:'#ef4444' };
-const BGFX_VARIANTS = ['off','sparks','fire','smoke','snow','rain'];
+const BGFX_VARIANTS = ['off','sparks','fire','smoke','snow','rain','aurora']; // buyer-audit229: кнопка «Аврора» была, варианта в списке не было — выбор молча сбрасывался
 const INTERVAL_OPTIONS = [5000,30000,60000,120000,300000,0];
 
 // D-R1a Q35: загрузка топа танков — до 90 с: текст со счётчиком секунд + «Отмена».
@@ -2950,7 +2950,7 @@ function renderInner(){
     const le = (S && S.lastError) || null;
     const t = lg ? new Date(lg).toLocaleTimeString('ru-RU', {hour:'2-digit', minute:'2-digit'}) : ''; // D-R1a-fix #102: HH:MM по спеке, не HH:MM:SS
     if (S && S.offline === true) return `<div class="notice" role="status" style="border-color:#ffb347">📶 Нет соединения — показаны сохранённые данные${t ? ' от ' + t : ''}.</div>`;
-    if (le) return `<div class="notice" role="status">⚠ Не удалось обновить данные: ${escHtml(le.messageRu || le.message || 'ошибка сети')}${t ? ' · данные от ' + t : ' · сохранённых данных пока нет'}.</div>`;
+    if (le) return `<div class="warn" role="status">⚠ Не удалось обновить данные: ${escHtml(le.messageRu || le.message || 'ошибка сети')}${t ? ' · данные от ' + t : ' · сохранённых данных пока нет'}.</div>`;
     if (lg && Date.now() - lg > 10 * 60 * 1000) return `<div class="notice" role="status">Данные устарели — данные от ${t}. Нажмите «Обновить».</div>`;
     return '';
   })();
@@ -3706,13 +3706,14 @@ function settingsHtml(){
     { v: 'emerald', n: 'Изумрудная', d: 'Тёмно-зелёные джунгли, изумрудное свечение и золото.' },
     { v: 'ice', n: 'Ледяная', d: 'Тёмно-синий мороз, ледяные кристаллы, бледно-голубой.' },
   ];
+  const effScheme = (S.settings.uiTheme||'premium')==='light' ? 'light' : (S.settings.uiTheme||'premium')==='premium' ? (S.settings.colorScheme||'dark') : 'dark'; // buyer-audit229: переключатель схемы показывает фактическую схему темы, а не устаревший colorScheme
   const appearance = `
       <div class="lab">Дизайн</div>
       <div style="display:grid;grid-template-columns:repeat(2,1fr);gap:8px;margin-top:8px">
         ${UI_THEMES.map(t=>`<button class="theme-tile ${(S.settings.uiTheme||'premium')===t.v?'on':''}" data-ui-theme-btn="${t.v}" data-tip="<b>${t.n}</b><br>${t.d} Применяется сразу, выбор запоминается."><span class="design-preview ${t.v}"><span class="dp-head">BLITZ STATS</span><span class="dp-row"><span class="dp-tab">Статистика</span><span class="dp-num">61,95%</span></span></span><span>${t.n}${(S.settings.uiTheme||'premium')===t.v?' ✓':''}</span></button>`).join('')}
       </div>
       <div class="lab">Схема</div>
-      <div class="toggle" role="group" aria-label="Схема оформления" style="margin-top:8px"><button data-scheme-btn="dark" class="${(S.settings.colorScheme||'dark')==='dark'?'on':''}" data-tip="<b>Тёмная схема</b><br>Тёмный фон и светлый текст — как раньше. Применяется сразу, выбор запоминается.">${(typeof PremiumLook!=='undefined' ? PremiumLook.lucide('moon',16) : '')} Тёмная</button><button data-scheme-btn="light" class="${(S.settings.colorScheme||'dark')==='light'?'on':''}" data-tip="<b>Светлая схема</b><br>Светлый фон и тёмный текст. Применяется сразу, выбор запоминается.">${(typeof PremiumLook!=='undefined' ? PremiumLook.lucide('sun',16) : '')} Светлая</button></div>
+      <div class="toggle" role="group" aria-label="Схема оформления" style="margin-top:8px"><button data-scheme-btn="dark" class="${effScheme==='dark'?'on':''}" data-tip="<b>Тёмная схема</b><br>Тёмный фон и светлый текст — как раньше. Применяется сразу, выбор запоминается.">${(typeof PremiumLook!=='undefined' ? PremiumLook.lucide('moon',16) : '')} Тёмная</button><button data-scheme-btn="light" class="${effScheme==='light'?'on':''}" data-tip="<b>Светлая схема</b><br>Светлый фон и тёмный текст. Применяется сразу, выбор запоминается.">${(typeof PremiumLook!=='undefined' ? PremiumLook.lucide('sun',16) : '')} Светлая</button></div>
       <div class="lab" style="margin-top:12px">Доступность</div>
       <div class="toggle" role="group" aria-label="Режим для дальтоников" style="margin-top:8px"><button data-colorblind-btn="off" class="${!(S.settings.colorblind)?'on':''}" data-tip="<b>Обычные цвета</b><br>Победа — зелёный, поражение — красный, как раньше.">Обычные цвета</button><button data-colorblind-btn="on" class="${S.settings.colorblind?'on':''}" data-tip="<b>Режим для дальтоников</b><br>Победа — голубой, поражение — оранжевый.">Для дальтоников</button></div>
       <div class="hint">Победа — голубой, поражение — оранжевый.</div>
@@ -3849,7 +3850,7 @@ function settingsHtml(){
   return `<h2>⚙ Настройки</h2><div class="card">
       <div class="tabnav" style="margin-top:0" role="tablist" aria-label="Настройки">
         ${tab('appearance', (typeof PremiumLook!=='undefined' ? PremiumLook.lucide('palette',16) : '') + ' Оформление')}
-        ${tab('widget', (typeof PremiumLook!=='undefined' ? PremiumLook.lucide('layout-grid',16) : '▦') + ' Виджет')}
+        ${tab('widget', (typeof PremiumLook!=='undefined' ? PremiumLook.lucide('layout-grid',16) : '▦') + ' Виджет: клавиши')}
         ${tab('keys', (typeof PremiumLook!=='undefined' ? PremiumLook.lucide('key-round',16) : '') + ' Ключи')}
         ${tab('other', (typeof PremiumLook!=='undefined' ? PremiumLook.lucide('ellipsis',16) : '') + ' Остальное')}
         ${tab('license', (typeof PremiumLook!=='undefined' ? PremiumLook.lucide('key-round',16) : '') + ' Лицензия')}
@@ -4061,13 +4062,13 @@ function bindSettingsModal(){
       });
       return;
     }
-    if(t.dataset.schemeBtn){ await window.blitz.saveSettings({colorScheme:t.dataset.schemeBtn}); load(); return; }
+    if(t.dataset.schemeBtn){ const sc=t.dataset.schemeBtn; await window.blitz.saveSettings(sc==='light' ? {colorScheme:'light', uiTheme:'light'} : {colorScheme:'dark', ...((S.settings.uiTheme||'premium')==='light' ? {uiTheme:'premium'} : {})}); load(); return; } // buyer-audit229: схема и тема не расходятся
     if(t.dataset.colorblindBtn){ await window.blitz.saveSettings({colorblind: t.dataset.colorblindBtn==='on'}); load(); return; }
     if(t.dataset.themeTile){ await window.blitz.saveSettings({theme:t.dataset.themeTile}); load(); return; }
     if(t.dataset.bgfx){ await window.blitz.saveSettings({bgFxVariant:t.dataset.bgfx}); load(); return; }
     if(t.dataset.accentBtn){ await window.blitz.saveSettings({accent:t.dataset.accentBtn}); load(); return; }
     if(t.dataset.styleBtn){ await window.blitz.saveSettings({uiStyle:t.dataset.styleBtn}); load(); return; }
-    if(t.dataset.uiThemeBtn){ await window.blitz.saveSettings({uiTheme:t.dataset.uiThemeBtn}); load(); return; }
+    if(t.dataset.uiThemeBtn){ await window.blitz.saveSettings({uiTheme:t.dataset.uiThemeBtn, colorScheme:t.dataset.uiThemeBtn==='light'?'light':'dark'}); load(); return; } // buyer-audit229
     switch(t.id){
       case 'btnCheckKey': {
         const m = document.getElementById('keyCheckMsg');
@@ -4986,13 +4987,18 @@ function bindWelcome(){
     if(noticeEl) noticeEl.textContent='Загружаю статистику…';
     const nick = S.settings.nickname, region = S.settings.region || 'eu';
     if(!nick){ msg('Нет сохранённого ника — найдите игрока по нику ниже.'); return; }
+    // buyer-audit229: аккаунт уже выбирали — его ID сохранён в recentNicks;
+    // грузим сразу по ID, без startswith-поиска (похожий ник/пустой ответ
+    // раньше оставляли покупателя на экране входа).
+    const saved=(S.recentNicks||[]).map(recentEntry).find(e=>Number(e.account_id)>0 && String(e.nickname||'').toLowerCase()===String(nick).trim().toLowerCase() && (!e.region || e.region===region));
+    if(saved){ await pick(Number(saved.account_id), saved.nickname, saved.region||region); return; }
     const r=await window.blitz.searchPlayers(nick, region);
     if(!r.ok){ if(noticeEl) noticeEl.textContent=r.message||'Не удалось найти игрока.'; return; }
     if(!r.players.length){ if(noticeEl) noticeEl.textContent='Игрок «'+nick+'» не найден. Проверьте ник и регион.'; return; }
     // ПР п.1: автоподбор только по точному нику (подчёркивания важны);
     // похожий аккаунт сам не загрузится — покажем список выбора.
     const exact=r.players.filter(pl=>String(pl.nickname||'').toLowerCase()===String(nick).trim().toLowerCase());
-    if(exact.length===1){ pick(exact[0].account_id, exact[0].nickname, region); return; }
+    if(exact.length===1){ await pick(exact[0].account_id, exact[0].nickname, region); return; }
     await load();
     showPlayerList(document.getElementById('playerResults'), r.players, region);
     msg('Найдено несколько игроков с таким ником — выберите ниже.');
@@ -6039,7 +6045,7 @@ function farmHtmlExe(){
   const f = S.farm;
   if (!f) return '';
   const top = (f.topByXp||[]).slice(0,5);
-  return `<div class="card" style="margin-top:14px"><div class="lab">🌾 Фарм по опыту</div><div class="hint">${escHtml(f.note||'')}</div>${top.length ? `<table class="trk" style="margin-top:8px"><thead><tr><th>Танк</th><th>Боёв</th><th>Опыт за бой</th><th>Ср. урон</th></tr></thead><tbody>${top.map(r=>{ const t = tankCardRowFor(r.tankId); return `<tr><td>${escHtml(t?t.name:('Танк '+r.tankId))}</td><td>${fmt(r.battles)}</td><td>${fmt(r.xpPerBattle)}</td><td>${fmt(r.avgDamage)}</td></tr>`; }).join('')}</tbody></table>` : '<div class="hint" style="margin-top:6px">Пока нет танков с 20+ боями — фарм-топ появится после загрузки техники.</div>'}${f.credits && !f.credits.ok ? `<div class="hint" style="margin-top:6px">Кредиты за бой: ${escHtml(f.credits.message||'API не отдаёт кредиты за бой.')}</div>` : ''}</div>`;
+  return `<div class="card" style="margin-top:14px"><div class="lab">🌾 Фарм по опыту</div><div class="hint">${escHtml(f.note||'')}</div>${top.length ? `<table class="trk" style="margin-top:8px"><thead><tr><th>Танк</th><th>Боёв</th><th>Опыт за бой</th><th>Ср. урон</th></tr></thead><tbody>${top.map(r=>{ const t = tankCardRowFor(r.tankId); return `<tr><td>${escHtml((t&&t.name)||r.tankName||r.name||(r.tankId!=null?'Танк '+r.tankId:'—'))}</td><td>${fmt(r.battles)}</td><td>${fmt(r.xpPerBattle)}</td><td>${fmt(r.avgDamage)}</td></tr>`; }).join('')}</tbody></table>` : '<div class="hint" style="margin-top:6px">Пока нет танков с 20+ боями — фарм-топ появится после загрузки техники.</div>'}${f.credits && !f.credits.ok ? `<div class="hint" style="margin-top:6px">Кредиты за бой: ${escHtml(f.credits.message||'API не отдаёт кредиты за бой.')}</div>` : ''}</div>`;
 }
 function achievementsHtml(){
   // 2.2.3: статическая RU-карта разделов медалей — защита от сырого id
@@ -6999,10 +7005,31 @@ try {
 // цифр, масштаб виджета в main). Исключения, когда окно растёт:
 // открытое меню/панель (пользователь сам открыл) и док-полоска.
 function wFixedGeometry() { return { w: 480, h: 256 }; } // ПВ п.6/п.7: константа, размер — только масштаб
+let lastWidgetShapeSig = '';
+// 2.2.9: прямоугольники видимых блоков виджета для click-through shape
+// за флагом widgetShape (main решает; без флага окно не трогается).
+// .w-controls включаем всегда: кнопки появляются по hover, а зона вне
+// shape hover не получает — иначе кнопки недостижимы.
+function reportWidgetShape() {
+  if (!IS_WIDGET || !window.blitz.widgetShape) return;
+  const rects = [];
+  document.querySelectorAll('.w-strip,.w-sub,.w-tanks,.w-advice,.w-tilt,.w-stale,.w-onboard,.w-controls,#wMenu,#wSettings').forEach((el) => {
+    const r = el.getBoundingClientRect();
+    if (!(r.width > 0 && r.height > 0)) return;
+    const cs = getComputedStyle(el);
+    if (cs.display === 'none' || cs.visibility === 'hidden') return;
+    rects.push({ x: r.left, y: r.top, width: r.width, height: r.height });
+  });
+  const sig = rects.map((r) => [r.x, r.y, r.width, r.height].map((v) => Math.round(v)).join(',')).join(';');
+  if (sig === lastWidgetShapeSig) return;
+  lastWidgetShapeSig = sig;
+  window.blitz.widgetShape(rects);
+}
 function reportWidgetHeight() {
   if (widgetDragging) return;
   if (IS_WIDGET_SETTINGS) return;
   scheduleWidgetMeasure(() => {
+    reportWidgetShape();
     if (widgetDragging) return;
     let h = wFixedGeometry().h;
     if (S && S.settings && S.settings.widgetDocked) h = 48;
@@ -7230,7 +7257,7 @@ function renderWidget(c, ses, rated, careerBattles, careerWinrate, careerDmg){
   document.body.className = IS_WIDGET_SETTINGS ? 'widget widget-settings' : 'widget';
   if (IS_WIDGET_SETTINGS) widgetSettingsOpen = true; // 2.2.7 (п.4): в окне настроек панель всегда «открыта» (статично под превью).
   detectBattlePulse(ses); // 2.2.7 (п.111)
-  document.body.dataset.scheme = (S.settings && S.settings.colorScheme) || 'dark';
+  document.body.dataset.scheme = ((S.settings && S.settings.uiTheme) === 'light') ? 'light' : ((S.settings && S.settings.uiTheme && S.settings.uiTheme !== 'premium') ? 'dark' : ((S.settings && S.settings.colorScheme) || 'dark')); // buyer-audit229
   // 2.2.1: акцент виджета — свой из шестерёнки или как в приложении.
   document.body.dataset.accent = (S.settings && (S.settings.widgetAccent || S.settings.accent)) || 'orange';
   // ПВ п.7: плотность раскладки производна от масштаба (авто-компакт
@@ -7426,7 +7453,7 @@ function renderWidget(c, ses, rated, careerBattles, careerWinrate, careerDmg){
     bindStrip(); return;
   }
   if(!S.account){
-    document.getElementById('app').innerHTML = `<div class="${stripCls}${itemsArr.length >= 4 ? ' w-items-4' : ''}" style="--w-ts:${wTextScale}" title="Перетаскивайте за любую область · двойной клик — полная версия">${head}<span class="w-item"><span class="lab">Аккаунт</span><span class="val" style="font-size:12px">не выбран</span></span>${controls}</div>`;
+    document.getElementById('app').innerHTML = `<div class="${stripCls}" style="--w-ts:${wTextScale}" title="Перетаскивайте за любую область · двойной клик — полная версия">${head}<span class="w-item"><span class="lab">Аккаунт</span><span class="val" style="font-size:12px">не выбран</span></span>${controls}</div>`;
     bindStrip(); return;
   }
   if(v==='tanks' && Date.now()-sessionTanksRequested>60000){
@@ -7807,7 +7834,7 @@ function runPremiumCommand(id){
   if(id==='go-session'){ var s=document.getElementById('tabSession'); if(s){ s.click(); } return; }
   if(id==='settings'){ var st=document.getElementById('btnSettingsMain') || document.getElementById('btnSettings') || document.getElementById('btnSettingsWelcome'); if(st){ st.click(); } return; }
   if(id==='colorblind'){ if(window.blitz && S){ window.blitz.saveSettings({colorblind: !(S.settings && S.settings.colorblind)}); load(); } return; }
-  if(id==='scheme'){ if(window.blitz && S){ window.blitz.saveSettings({colorScheme: (S.settings && S.settings.colorScheme)==='light' ? 'dark' : 'light'}); load(); } return; }
+  if(id==='scheme'){ if(window.blitz && S){ const ut=(S.settings && S.settings.uiTheme)||'premium'; const eff=ut==='light'?'light':ut==='premium'?((S.settings && S.settings.colorScheme)||'dark'):'dark'; window.blitz.saveSettings(eff==='light' ? {colorScheme:'light', uiTheme:'premium'} : {colorScheme:'light', uiTheme:'light'}); load(); } return; } // buyer-audit229
   if(id==='copy-nick'){ if(S && S.account){ if(typeof copyNickToClipboard==='function') copyNickToClipboard(S.account.nickname, null); else if(typeof copyNick==='function') copyNick(S.account.nickname, null); } return; }
   if(id==='export-png'){ var e=document.getElementById('btnExportPng'); if(e){ e.click(); } else if(typeof exportPngCard==='function'){ exportPngCard(); } return; }
   if(id==='whats-new'){ var w=document.getElementById('btnWhatsNewMain') || document.getElementById('btnWhatsNewWelcome') || document.getElementById('btnWhatsNew'); if(w){ w.click(); } return; }

@@ -355,7 +355,7 @@ const ENUM_FIELDS = {
   widgetAccent: ['', 'orange', 'blue', 'green', 'purple', 'red'],
   uiStyle: ['classic', 'rounded', 'strict'],
   colorScheme: ['dark', 'light'],
-  bgFxVariant: ['off', 'sparks', 'fire', 'smoke', 'snow', 'rain'],
+  bgFxVariant: ['off', 'sparks', 'fire', 'smoke', 'snow', 'rain', 'aurora'],
   widgetSize: ['compact', 'medium', 'wide'],
   widgetFontSize: ['small', 'medium', 'large'],
   widgetBg: ['dark', 'transparent', 'tank'],

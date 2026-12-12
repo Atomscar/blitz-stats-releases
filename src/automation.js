@@ -389,9 +389,8 @@ function rolloutDecision(input) {
 }
 
 // ---------- 5. Kill-switch флаги: реестр сырых/рискованных фич ----------
-// Сырая фича по умолчанию ВЫКЛ, выпущенная ВКЛ, но флаг false убивает
-// её без релиза. Офлайн — кэш флагов или FLAG_DEFAULTS (сверяет тест).
-// Флаг удаляется после двух стабильных релизов без kill-switch.
+// Сырая фича по умолчанию ВЫКЛ, выпущенная ВКЛ, но флаг false убивает её без релиза.
+// Офлайн — кэш или FLAG_DEFAULTS (сверяет тест); удаление — после 2 стабильных релизов.
 const FEATURE_FLAG_REGISTRY = [
   {
     name: 'deltaUpdate',
@@ -415,6 +414,13 @@ const FEATURE_FLAG_REGISTRY = [
     removeAfter: '2 стабильных релиза без краш-кластера попапа',
   },
   {
+    name: 'widgetShape',
+    feature: 'shape окна виджета (setShape)',
+    defaultOn: false,
+    risk: 'экспериментальный API: битые rect обрежут виджет',
+    removeAfter: 'ПК-проверка + 2 релиза',
+  },
+  {
     name: 'aiAdvice',
     feature: 'сетевой ИИ-совет (шлюз)',
     defaultOn: true,
@@ -423,9 +429,8 @@ const FEATURE_FLAG_REGISTRY = [
   },
 ];
 
-// В безопасном режиме после краш-лупа сырые/тяжёлые фичи молчат даже
-// при включённом флаге: сначала стабильный запуск, потом красота.
-const SAFE_MODE_DISABLED_FLAGS = ['crashDumpUpload', 'popupModel3d', 'aiAdvice'];
+// Safe mode после краш-лупа: сырые фичи молчат даже при включённом флаге.
+const SAFE_MODE_DISABLED_FLAGS = ['crashDumpUpload', 'popupModel3d', 'aiAdvice', 'widgetShape'];
 
 // ---------- 6. Авто-откат: безопасный режим после краш-лупа ----------
 // OTA вниз не умеет: автоматически — программный рендер, отключение

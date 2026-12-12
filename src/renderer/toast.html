@@ -100,7 +100,15 @@
   var timer = null, deadline = 0, remaining = 0, hovering = false;
   var cur = null; // текущие данные попапа (обновления обогащения мержатся)
   var rotTimer = null, rotY = 0;
-  var reduced = !!(window.matchMedia && matchMedia('(prefers-reduced-motion: reduce)').matches);
+  var reducedMq = window.matchMedia ? matchMedia('(prefers-reduced-motion: reduce)') : null;
+  var reduced = !!(reducedMq && reducedMq.matches);
+  // 2.2.9: настройка системы могла смениться при живом окне попапа —
+  // вращение canvas останавливаем сразу, а не со следующего боя.
+  if (reducedMq && reducedMq.addEventListener) reducedMq.addEventListener('change', function(e){
+    reduced = !!e.matches;
+    if (reduced) stopRot();
+    else if (cur && document.getElementById('tankCanvas')) drawModel(cur);
+  });
   var MASTERY_ICONS = {
     4: '../assets/offline/achievements/wikia/markOfMastery.webp',
     3: '../assets/offline/achievements/wikia/markOfMasteryI.webp',
@@ -147,7 +155,7 @@
     if (timer) { clearTimeout(timer); timer = null; }
     stopRot();
     toast.classList.add('closing');
-    setTimeout(function(){ try { window.blitz.closeBattleToast(); } catch(e){} }, 350);
+    setTimeout(function(){ try { window.blitz.closeBattleToast(); } catch(e){} }, reduced ? 0 : 350);
   }
   function armTimer(ms){
     if (timer) { clearTimeout(timer); timer = null; }

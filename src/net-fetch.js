@@ -446,4 +446,42 @@ function createNetFetch(deps) {
   return { fetchJson, postForm };
 }
 
-module.exports = { createNetFetch, parseRetryAfterMs, RETRY_AFTER_CAP_MS, MAX_REDIRECTS };
+// buyer-audit229: сырая сетевая ошибка (net::ERR_CERT_AUTHORITY_INVALID,
+// ENOTFOUND, socket hang up…) — человеческим текстом для UI. Сырой код
+// остаётся в логах вызывающего; сюда он не возвращается ни в каком виде.
+function humanizeNetError(raw) {
+  const m = String(raw == null ? '' : raw);
+  if (/ERR_CERT|CERT_|certificate|self.signed|unable to verify/i.test(m)) {
+    return 'не удалось проверить защищённое соединение (сертификат) — проверьте дату и время на компьютере и антивирус, затем попробуйте ещё раз';
+  }
+  if (/ENOTFOUND|EAI_AGAIN|ERR_NAME_NOT_RESOLVED|getaddrinfo/i.test(m)) {
+    return 'нет соединения с сервером обновлений — проверьте интернет и попробуйте ещё раз';
+  }
+  if (/ETIMEDOUT|ERR_TIMED_OUT|timed? ?out|таймаут/i.test(m)) {
+    return 'сервер обновлений не ответил вовремя — проверьте интернет и попробуйте ещё раз';
+  }
+  if (
+    /ECONNREFUSED|ECONNRESET|ERR_CONNECTION|socket hang up|EPIPE|ENETUNREACH|EHOSTUNREACH|ERR_NETWORK|ERR_INTERNET_DISCONNECTED|net::/i.test(
+      m,
+    )
+  ) {
+    return 'соединение с сервером обновлений оборвалось — проверьте интернет и попробуйте ещё раз';
+  }
+  if (/HTTP\s*5\d\d|status code 5\d\d/i.test(m)) {
+    return 'сервер обновлений временно недоступен — попробуйте позже';
+  }
+  if (/HTTP\s*4\d\d|status code 4\d\d/i.test(m)) {
+    return 'сервер обновлений отклонил запрос — попробуйте позже';
+  }
+  // Уже человеческий русский текст без технических кодов — как есть.
+  if (/[а-яё]/i.test(m) && !/[A-Z]{3,}_|::|Error:/.test(m)) return m;
+  return 'нет соединения с сервером обновлений — проверьте интернет и попробуйте ещё раз';
+}
+
+module.exports = {
+  createNetFetch,
+  parseRetryAfterMs,
+  RETRY_AFTER_CAP_MS,
+  MAX_REDIRECTS,
+  humanizeNetError,
+};

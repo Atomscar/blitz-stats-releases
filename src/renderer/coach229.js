@@ -322,6 +322,92 @@
       .filter(Boolean)
       .slice(0, 32);
   }
+  // Решение по shape окна виджета (2.2.9, за флагом widgetShape,
+  // по умолчанию выкл): флаг выкл и shape не применялась — ничего не
+  // трогаем; флаг выкл после включённого — сброс полным прямоугольником
+  // окна (пустой массив setShape семантику сброса не гарантирует);
+  // флаг вкл — видимые блоки CSS-px x масштаб окна, с запасом 2px под
+  // тень плашки; нет видимых блоков — сброс, виджет целиком не прячем.
+  function shapeDecision(opts) {
+    const o = opts || {};
+    const win = o.win;
+    if (!win || !(win.width > 0) || !(win.height > 0)) return { action: 'none', rects: [] };
+    const full = [{ x: 0, y: 0, width: Math.round(win.width), height: Math.round(win.height) }];
+    if (!o.flagOn)
+      return o.wasActive ? { action: 'reset', rects: full } : { action: 'none', rects: [] };
+    const scale = num(o.scale) > 0 ? o.scale : 1;
+    const pad = 2 * scale;
+    const scaled = (Array.isArray(o.rects) ? o.rects : []).map((r) =>
+      r && num(r.width) > 0 && num(r.height) > 0
+        ? {
+            x: (num(r.x) || 0) * scale - pad,
+            y: (num(r.y) || 0) * scale - pad,
+            width: (num(r.width) || 0) * scale + pad * 2,
+            height: (num(r.height) || 0) * scale + pad * 2,
+          }
+        : null,
+    );
+    const rects = clickShape(scaled, win);
+    return rects.length ? { action: 'set', rects } : { action: 'reset', rects: full };
+  }
+  // Exact-match кэш ИИ для main: ключ — SHA-256 (deps) от стабильной
+  // сериализации {kind, provider, model, prompt}; force обходит кэш,
+  // но свежий ответ кладёт. Только память, на диск ничего не пишется.
+  function createAiExact(deps) {
+    const cache = createExactCache({ max: 50, ttlMs: 6 * 3600 * 1000 });
+    return {
+      lookup(kind, provider, model, prompt, force) {
+        const key = deps.sha256Hex(cacheKey({ kind, provider, model, prompt }));
+        return { key, text: force ? null : cache.get(key, deps.now()) };
+      },
+      store(key, text) {
+        try {
+          cache.set(key, text, deps.now());
+        } catch {
+          /* кэш не роняет разбор */
+        }
+      },
+      getRaw(key) {
+        return cache.get(key, deps.now());
+      },
+    };
+  }
+  // Применитель shape виджета для main: deps дают окно/флаг/масштаб,
+  // решение — shapeDecision выше. Ошибка setShape виджет не ломает.
+  function createShapeApplier(deps) {
+    let rects = null;
+    let active = false;
+    const applier = {
+      setRects(r) {
+        rects = Array.isArray(r) ? r.slice(0, 32) : null;
+        applier.apply();
+      },
+      apply() {
+        try {
+          const win = deps.getWin();
+          if (!win || win.isDestroyed() || typeof win.setShape !== 'function') return;
+          const b = win.getBounds();
+          const d = shapeDecision({
+            flagOn: deps.flagOn(),
+            wasActive: active,
+            rects,
+            win: { width: b.width, height: b.height },
+            scale: deps.scale(),
+          });
+          if (d.action !== 'none') {
+            win.setShape(d.rects);
+            active = d.action === 'set';
+          }
+        } catch {
+          /* shape экспериментальна */
+        }
+      },
+      isActive() {
+        return active;
+      },
+    };
+    return applier;
+  }
   const PALETTES = {
     premium: {
       label: 'Премиум тёмная',
@@ -488,6 +574,9 @@
     physicalToDip,
     anchorPosition,
     clickShape,
+    shapeDecision,
+    createAiExact,
+    createShapeApplier,
     PALETTES,
     contrastRatio,
     validatePalette,

@@ -1448,7 +1448,7 @@ function sanitizeQuests(raw) {
 function sanitizeFarm(raw) {
   const src = raw && typeof raw === 'object' ? raw : {};
   const topByXp = (Array.isArray(src.topByXp) ? src.topByXp : [])
-    .filter((r) => r && typeof r === 'object')
+    .filter((r) => r && typeof r === 'object' && Number(r.tankId) > 0) // buyer-audit229: без id — «Танк undefined»
     .map((r) => {
       const battles = cleanCount(r.battles);
       const xpPerBattle = cleanCount(r.xpPerBattle);
