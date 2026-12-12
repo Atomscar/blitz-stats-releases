@@ -1,5 +1,8 @@
 name: Windows smoke test
 
+permissions:
+  contents: read
+
 # Реальный тест УСТАНОВЛЕННОЙ Windows-сборки Blitz Stats на настоящей
 # Windows (GitHub Actions, бесплатно для публичного репо).
 # Матрица: windows-2022 + windows-2025, fail-fast: false — один и тот же
