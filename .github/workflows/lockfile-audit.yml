@@ -1,0 +1,22 @@
+# lockfile-lint (свой) + npm audit (п.58). Гейт: чужие хосты/http/
+# нет integrity и critical-уязвимости.
+name: Lockfile audit
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+  schedule:
+    - cron: "0 5 * * 1"
+permissions:
+  contents: read
+jobs:
+  lockfile:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - run: node tools/lockfile-audit.cjs . src shared

@@ -98,6 +98,23 @@ jobs:
           "version=$v" | Out-File -FilePath $env:GITHUB_OUTPUT -Append -Encoding utf8
           Write-Host "version=$v"
 
+      # 2.2.8 (П0): гонка публикации — release:published/prereleased
+      # срабатывает до загрузки ассетов (2.2.7: smoke #25/#26 падали за
+      # ~11 с). Ждём Setup exe + blockmap + repair zip; сам дым не
+      # ослаблен: битый установщик по-прежнему красный.
+      - name: Setup Node (wait for release assets)
+        uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+
+      - name: Wait for release assets (Setup + blockmap + repair zip)
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          node src/tools/wait-release-assets.js --version "${{ steps.ver.outputs.version }}" --timeout-sec 900 --interval-sec 15
+          if ($LASTEXITCODE -ne 0) { throw "release assets did not appear in time (see wait-assets log above)" }
+
       - name: Download Setup from release
         shell: pwsh
         run: |

@@ -130,6 +130,8 @@ on:
 permissions:
   contents: write # Release + коммит latest.yml в main
   actions: write  # запуск windows-smoke-test.yml
+  id-token: write # 2.2.8 (А2 п.38): Sigstore attestation установщика
+  attestations: write
 
 env:
   CSC_IDENTITY_AUTO_DISCOVERY: 'false' # подписи нет — не искать сертификат
@@ -310,6 +312,20 @@ jobs:
           node -p "JSON.parse(require('fs').readFileSync('src/changelog.json','utf8'))[0].version" | grep -qx "$V" || { echo "::warning::В src/changelog.json нет записи для $V — окно «Что нового» покажет пустоту. Не критично для сборки."; }
           grep -Fq '!ifndef VERSION' installer.nsi || { echo "::error::installer.nsi должен принимать версию через makensis /DVERSION (блок !ifndef VERSION отсутствует)"; exit 1; }
           echo "OK: package.json=$PKG_V, APP_VERSION=$V, tag=v$V"
+
+
+      # 2.2.8 (П1, №2): кэш Electron и electron-builder — npm ci не качает
+      # ~100 МБ бинарника заново на каждой сборке. Ключ — lockfile:
+      # смена версии Electron = новый кэш, старый не подмешивается.
+      - name: Кэш Electron
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/AppData/Local/electron/Cache
+            ~/AppData/Local/electron-builder/Cache
+          key: electron-${{ runner.os }}-${{ hashFiles('src/package-lock.json') }}
+          restore-keys: |
+            electron-${{ runner.os }}-
 
       - name: npm ci
         working-directory: src
@@ -507,6 +523,11 @@ jobs:
             beta-mac.yml.sig
             latest-mac.yml
             latest-mac.yml.sig
+
+      - name: Attestation установщика (Sigstore, п.38)
+        uses: actions/attest-build-provenance@v2
+        with:
+          subject-path: BlitzStats-Setup-${{ steps.ver.outputs.version }}.exe
 
       - name: Create / update GitHub Release
         env:

@@ -32,7 +32,10 @@ name: Size limit (Setup exe)
 
 on:
   release:
-    types: [published]
+    # 2.2.8 (П0): prereleased тоже — проверка размера нужна до канала,
+    # а гонку «ассетов ещё нет» закрывает шаг ожидания ниже (2.2.7:
+    # Size limit #10 упал за ~11 с до загрузки установщика).
+    types: [published, prereleased]
   workflow_dispatch:
     inputs:
       tag:
@@ -46,7 +49,7 @@ permissions:
 jobs:
   exe-size:
     runs-on: ubuntu-latest
-    timeout-minutes: 10
+    timeout-minutes: 25
     steps:
       # B30 (11.12.2026): checkout ОБЯЗАТЕЛЕН — без него `gh release
       # download` не знает, из какого репозитория качать, и падает
@@ -54,6 +57,19 @@ jobs:
       # mark-prerelease в сборках #7/#8). gh определяет репозиторий
       # по git remote из checkout.
       - uses: actions/checkout@v4
+
+      - name: Wait for release assets (Setup + blockmap + repair zip)
+        env:
+          GH_TOKEN: ${{ github.token }}
+          EVENT_TAG: ${{ github.event.release.tag_name }}
+          INPUT_TAG: ${{ inputs.tag }}
+        run: |
+          TAG="${INPUT_TAG:-$EVENT_TAG}"
+          if [ -n "$TAG" ]; then
+            node src/tools/wait-release-assets.js --tag "$TAG" --timeout-sec 900 --interval-sec 15
+          else
+            node src/tools/wait-release-assets.js --timeout-sec 900 --interval-sec 15
+          fi
 
       - name: Download Setup exe from the release
         env:

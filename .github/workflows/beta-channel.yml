@@ -1,0 +1,37 @@
+# Бета-канал (п.64): ручная публикация beta.yml + подписи.
+# НЕ переключает stable: latest.yml не трогается. Запуск — только
+# вручную (workflow_dispatch) с prerelease-версией уже собранного
+# релиза; установщик бета-версии должен лежать в GitHub Release.
+name: Beta channel
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: "Prerelease-версия, например 2.2.8-beta.1"
+        required: true
+permissions:
+  contents: write
+jobs:
+  beta:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - name: Сгенерировать beta.yml из latest.yml
+        run: node src/tools/make-beta-yml.cjs latest.yml "${{ inputs.version }}"
+      - name: Подписать beta.yml тем же ключом канала
+        env:
+          BLITZ_CHANNEL_SIGNING_KEY: ${{ secrets.BLITZ_CHANNEL_SIGNING_KEY }}
+        run: |
+          if [ -z "$BLITZ_CHANNEL_SIGNING_KEY" ]; then echo "::error::нет секрета BLITZ_CHANNEL_SIGNING_KEY"; exit 1; fi
+          node src/tools/sign-latest-yml.js --latest-yml beta.yml --out beta.yml.sig
+      - name: Опубликовать только beta-файлы
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "github-actions[bot]@users.noreply.github.com"
+          git add beta.yml beta.yml.sig
+          git commit -m "chore: beta channel ${{ inputs.version }}"
+          git push

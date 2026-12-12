@@ -1,0 +1,46 @@
+# SBOM + attestation (2.2.8, А2 п.38). CycloneDX из lockfile приложения
+# штатным `npm sbom` (без новых зависимостей), артефакт + GitHub
+# Attestation (Sigstore) на сам SBOM. Attestation установщика — шаг в
+# build-release.yml после сборки (subject-path установщика), здесь
+# только состав зависимостей: он доступен и без релиза.
+name: SBOM (CycloneDX + attestation)
+
+on:
+  push:
+    branches: [main]
+    tags: ['v*']
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  id-token: write # Sigstore attestation
+  attestations: write
+
+jobs:
+  sbom:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+          cache: npm
+          cache-dependency-path: src/package-lock.json
+      - name: Зависимости приложения
+        working-directory: src
+        run: npm ci --ignore-scripts --no-audit --no-fund
+      - name: CycloneDX SBOM
+        working-directory: src
+        run: npm sbom --sbom-format cyclonedx --omit dev > ../sbom.cdx.json && ls -l ../sbom.cdx.json
+      - name: Attestation SBOM (Sigstore)
+        uses: actions/attest-build-provenance@v2
+        with:
+          subject-path: sbom.cdx.json
+      - uses: actions/upload-artifact@v4
+        with:
+          name: sbom-cyclonedx
+          path: sbom.cdx.json
+          retention-days: 90

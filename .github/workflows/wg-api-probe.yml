@@ -1,0 +1,23 @@
+# Ежедневный пробник схемы WG API (п.53). Полная проверка — только
+# с секретом владельца WG_APPLICATION_ID; без него проверяется форма
+# ошибки и честно пишется, что проверка частичная.
+name: WG API probe
+on:
+  schedule:
+    - cron: "15 4 * * *"
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  probe:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - name: Пробник схем WG
+        env:
+          WG_APPLICATION_ID: ${{ secrets.WG_APPLICATION_ID }}
+        run: node tools/wg-probe.cjs

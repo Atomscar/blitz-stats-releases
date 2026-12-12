@@ -175,6 +175,20 @@ jobs:
           cache: npm
           cache-dependency-path: src/package-lock.json
 
+
+      # 2.2.8 (П1, №2): кэш Electron и electron-builder — npm ci не качает
+      # ~100 МБ бинарника заново на каждой сборке. Ключ — lockfile:
+      # смена версии Electron = новый кэш, старый не подмешивается.
+      - name: Кэш Electron
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/AppData/Local/electron/Cache
+            ~/AppData/Local/electron-builder/Cache
+          key: electron-${{ runner.os }}-${{ hashFiles('src/package-lock.json') }}
+          restore-keys: |
+            electron-${{ runner.os }}-
+
       - name: Зависимости (Windows)
         working-directory: src
         run: npm ci --no-audit --no-fund
