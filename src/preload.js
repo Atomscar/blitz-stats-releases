@@ -15,16 +15,20 @@ contextBridge.exposeInMainWorld('blitz', {
   setCustomPeriod: (from, to) => ipcRenderer.invoke('set-custom-period', from, to),
   setRecentN: (n) => ipcRenderer.invoke('set-recent-n', n),
   getTankProfile: (tankId) => ipcRenderer.invoke('get-tank-profile', tankId),
-  setWidgetView: (v) => ipcRenderer.invoke('set-widget-view', v),
+  setWidgetView: (v, auto) => ipcRenderer.invoke('set-widget-view', v, auto === true), // ПН-3: auto=true — временный автовид, ручной не перезаписывается
   setMuted: (v) => ipcRenderer.invoke('set-muted', v),
   setWidgetMode: (on) => ipcRenderer.invoke('set-widget-mode', on),
   resetWidgetPosition: () => ipcRenderer.invoke('reset-widget-position'),
+  resetWidgetSettings: () => ipcRenderer.invoke('reset-widget-settings'), // ПД: сброс настроек виджета к дефолтам
   resetSession: () => ipcRenderer.invoke('reset-session'),
   recordBattle: (b) => ipcRenderer.invoke('record-battle', b),
   // 2.2.6: идеи — OCR-скаут, сравнение танков, Discord, хоткеи, триал.
   scoutBattle: (p) => ipcRenderer.invoke('scout-battle', p),
   scoutPickImage: () => ipcRenderer.invoke('scout-pick-image'),
   compareTanks: (a, b) => ipcRenderer.invoke('compare-tanks', a, b),
+  getTournaments: () => ipcRenderer.invoke('get-tournaments'), // П5 п.102
+  getVehicleProfile: (tankId) => ipcRenderer.invoke('get-vehicle-profile', tankId), // П5 п.101
+  analyticsEvent: (event, props) => ipcRenderer.invoke('analytics-event', event, props), // 2.2.8 (п.44): opt-in, белый список в main
   getTankDirectory: () => ipcRenderer.invoke('get-tank-directory'), // 2.2.7 (баг 5): полный справочник танков
   discordStatus: () => ipcRenderer.invoke('discord-status'),
   hotkeyStatus: () => ipcRenderer.invoke('hotkey-status'),
@@ -57,6 +61,7 @@ contextBridge.exposeInMainWorld('blitz', {
   duoReset: () => ipcRenderer.invoke('duo-reset'),
   duoStop: () => ipcRenderer.invoke('duo-stop'),
   getVehicles: (force) => ipcRenderer.invoke('get-vehicles', force),
+  setVehiclesColumns: (cols) => ipcRenderer.invoke('set-vehicles-columns', cols), // ПТ колонки таблицы техники
   getSessionTanks: (force) => ipcRenderer.invoke('get-session-tanks', force),
   reloadTopTanks: () => ipcRenderer.invoke('reload-top-tanks'),
   reloadAchievements: () => ipcRenderer.invoke('reload-achievements'),
@@ -86,6 +91,7 @@ contextBridge.exposeInMainWorld('blitz', {
   toggleWidgetDock: () => ipcRenderer.invoke('toggle-widget-dock'),
   // 2.2.7 (п.4/п.9): отдельное окно настроек виджета + клик по танку в виджете.
   openWidgetSettings: () => ipcRenderer.invoke('open-widget-settings'),
+  widgetClickDiag: (ev) => ipcRenderer.invoke('widget-click-diag', ev), // ПН: спасённый/потерянный клик кнопки виджета
   closeWidgetSettings: () => ipcRenderer.invoke('close-widget-settings'),
   openTankCard: (tankId) => ipcRenderer.invoke('open-tank-card', tankId),
   onOpenTankCard: (cb) => ipcRenderer.on('open-tank-card', (_e, id) => cb(id)),
@@ -100,10 +106,21 @@ contextBridge.exposeInMainWorld('blitz', {
   onAutoRefreshDeadline: (cb) => ipcRenderer.on('auto-refresh-deadline', (_e, d) => cb(d)), // пакет 6г: дедлайн следующего автоцикла из main
   onUpdateProgress: (cb) => ipcRenderer.on('update-progress', (_e, p) => cb(p)),
   onBattleToast: (cb) => ipcRenderer.on('battle-toast', (_e, d) => cb(d)),
+  onBattleToastUpdate: (cb) => ipcRenderer.on('battle-toast-update', (_e, d) => cb(d)), // 2.2.8: танк/знак/медали/совет следом
+  battleToastHover: (hovering) => ipcRenderer.invoke('battle-toast-hover', !!hovering), // 2.2.8: hover-пауза автозакрытия
+  openSessionTab: () => ipcRenderer.invoke('open-session-tab'), // 2.2.8: клик по попапу — вкладка «Сессия»
+  onOpenSessionTab: (cb) => ipcRenderer.on('open-session-tab', () => cb()),
   onCelebrate: (cb) => ipcRenderer.on('blitz-celebrate', (_e, d) => cb(d)), // конфетти: залп из main-процесса
   closeBattleToast: () => ipcRenderer.invoke('close-battle-toast'),
   testBattlePopup: () => ipcRenderer.invoke('test-battle-popup'), // пакет 4: тестовый показ попапа
   sessionCardPng: (opts) => ipcRenderer.invoke('session-card-png', opts), // пакет 4: карточка сессии PNG (copy/save)
+  exportSettings: () => ipcRenderer.invoke('export-settings'), // 2.2.8 п.68
+  importSettings: () => ipcRenderer.invoke('import-settings'),
+  accountCardPng: (opts) => ipcRenderer.invoke('account-card-png', opts), // п.62
+  p6CardPng: (opts) => ipcRenderer.invoke('p6-card-png', opts), // П6 №119/121
+  ocrEconomyAdd: (input) => ipcRenderer.invoke('ocr-economy-add', input), // П6 №122
+  sendFeedback: (input) => ipcRenderer.invoke('send-feedback', input), // п.73
+  onDeepLink: (cb) => ipcRenderer.on('deep-link', (_e, link) => cb(link)), // п.80
   // P1 (2.2.5): реплеи, импорт/экспорт пакета, AI-коуч, клан, вотчлист, медали, бета, PDF, отчёт.
   importReplays: () => ipcRenderer.invoke('import-replays'),
   clearReplays: () => ipcRenderer.invoke('clear-replays'),

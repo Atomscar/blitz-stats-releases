@@ -22,6 +22,11 @@ const POPUP_POSITIONS = ['bottom-right', 'bottom-left', 'top-right', 'top-left',
 const POPUP_DURATION_MIN = 3;
 const POPUP_DURATION_MAX = 15;
 const POPUP_DURATION_DEFAULT = 6;
+// 2.2.8: 0 = «не закрывать сам» (заказ пользователя 12.12.2026).
+// Варианты в UI: 3/5/8/12 с и «не закрывать сам»; старые значения
+// 4/6/10/15 из store сохраняются как есть (кламп 3–15), дефолт 6.
+const POPUP_DURATION_NEVER = 0;
+const POPUP_DURATION_CHOICES = [3, 5, 8, 12, 0];
 
 // Нормализация настроек попапа. Старый store без новых полей: шаблон
 // выводится из battlePopups (выкл → 'off', иначе 'always') — поведение
@@ -34,8 +39,19 @@ function normalizePopupSettings(settings) {
   const position = POPUP_POSITIONS.includes(s.popupPosition) ? s.popupPosition : 'bottom-right';
   let durationSec = Number(s.popupDurationSec);
   if (!Number.isFinite(durationSec)) durationSec = POPUP_DURATION_DEFAULT;
-  durationSec = Math.min(POPUP_DURATION_MAX, Math.max(POPUP_DURATION_MIN, Math.round(durationSec)));
-  return { template, position, durationSec };
+  durationSec =
+    durationSec === POPUP_DURATION_NEVER
+      ? POPUP_DURATION_NEVER
+      : Math.min(POPUP_DURATION_MAX, Math.max(POPUP_DURATION_MIN, Math.round(durationSec)));
+  // 2.2.8: моделька танка и совет в попапе — отдельные выключатели,
+  // по умолчанию включены; старый store без полей = включено.
+  return {
+    template,
+    position,
+    durationSec,
+    model: s.popupModel !== false,
+    advice: s.popupAdvice !== false,
+  };
 }
 
 // Показывать ли попап для этого боя по шаблону. battle:
@@ -67,10 +83,15 @@ function popupPosition(position, workArea, width, height, margin) {
   const right = wa.x + wa.width - width - m;
   const top = wa.y + m;
   const bottom = wa.y + wa.height - height - m;
-  if (position === 'bottom-left') return { x: left, y: bottom };
-  if (position === 'top-right') return { x: right, y: top };
-  if (position === 'top-left') return { x: left, y: top };
-  return { x: right, y: bottom }; // bottom-right и widget-display
+  let out;
+  if (position === 'bottom-left') out = { x: left, y: bottom };
+  else if (position === 'top-right') out = { x: right, y: top };
+  else if (position === 'top-left') out = { x: left, y: top };
+  else out = { x: right, y: bottom }; // bottom-right и widget-display
+  // ПН-4: попап не уезжает за экран даже на маленьком workArea.
+  out.x = Math.min(Math.max(out.x, wa.x), Math.max(wa.x, wa.x + wa.width - width));
+  out.y = Math.min(Math.max(out.y, wa.y), Math.max(wa.y, wa.y + wa.height - height));
+  return out;
 }
 
 // Рекорд сессии: урон боя выше всех предыдущих одиночных боёв сессии
@@ -335,12 +356,133 @@ function renderSessionCardSvg(data) {
   );
 }
 
+// 2.2.8: какой танк сыграл бой — по диффу tanks/stats против прошлого
+// снимка. Честно только при ровно одном кандидате с приростом ровно
+// в 1 бой: агрегат, несколько кандидатов или нет снимка — null
+// (танк и знак не выдумываем). Знак: before из прошлого снимка,
+// after из текущего; gained — знак вырос именно за этот бой.
+// API отдал 0 — знака нет, даже если в игре он есть.
+function identifyBattleTank(prevTanks, curTanks) {
+  if (!prevTanks || typeof prevTanks !== 'object') return null;
+  if (!curTanks || typeof curTanks !== 'object') return null;
+  const cand = [];
+  for (const id of Object.keys(curTanks)) {
+    const cur = curTanks[id] || {};
+    const prev = prevTanks[id] || { battles: 0, mastery: 0 };
+    const db = (Number(cur.battles) || 0) - (Number(prev.battles) || 0);
+    if (db === 1) cand.push({ id, cur, prev });
+    else if (db > 1) return null; // агрегат на одном танке — не один бой
+  }
+  if (cand.length !== 1) return null;
+  const { id, cur, prev } = cand[0];
+  const clampM = (v) =>
+    Number.isInteger(Number(v)) && Number(v) >= 0 && Number(v) <= 4 ? Number(v) : 0; // ПТОЧ: mark вне 0–4 — не Мастер
+  const masteryBefore = clampM(prev.mastery);
+  const masteryAfter = clampM(cur.mastery);
+  return {
+    tankId: Number(id),
+    masteryBefore,
+    masteryAfter,
+    masteryGained: masteryAfter > masteryBefore,
+  };
+}
+
+// 2.2.8: медали именно за этот бой — прирост счётчиков
+// account/achievements против прошлого списка. Нет прошлого снимка
+// (первая загрузка) — пусто: все медали pre-existing, не «за бой».
+// Знаки классности сюда не попадают: у них своя иконка и иерархия.
+function medalsGained(prevList, curList) {
+  if (!Array.isArray(prevList) || !prevList.length) return [];
+  if (!Array.isArray(curList)) return [];
+  const prev = {};
+  for (const a of prevList) if (a && a.id != null) prev[String(a.id)] = Number(a.count) || 0;
+  const out = [];
+  for (const a of curList) {
+    if (!a || a.id == null) continue;
+    const id = String(a.id);
+    if (id.indexOf('markOfMastery') === 0) continue;
+    const gained = (Number(a.count) || 0) - (prev[id] || 0);
+    if (gained > 0)
+      out.push({
+        id,
+        name: a.name || id,
+        image: a.imageBig || a.image || a.fbImage || null,
+        gained,
+      });
+  }
+  return out.slice(0, 6);
+}
+
+// 2.2.8: серия побед/поражений по журналу одиночных боёв (агрегат
+// серию обрывает — порядок внутри него неизвестен). n<2 — серии нет.
+function battleStreak(history) {
+  if (!Array.isArray(history) || !history.length) return null;
+  const last = history[history.length - 1];
+  if (!last || last.battles !== 1 || (last.wins !== 1 && last.wins !== 0)) return null;
+  const win = last.wins === 1;
+  let n = 0;
+  for (let i = history.length - 1; i >= 0; i--) {
+    const h = history[i];
+    if (!h || h.battles !== 1 || (h.wins === 1) !== win) break;
+    n++;
+  }
+  return n >= 2 ? { win, n } : null;
+}
+
+// 2.2.8: прогресс дневной цели для попапа. Нет цели — null (элемента
+// в попапе нет). Цель по боям приоритетнее винрейтной: полоска —
+// про количество, винрейт-цель полоской честно не показать.
+function dailyGoalProgress(daily, goals) {
+  const d = daily && typeof daily === 'object' ? daily : {};
+  const g = goals && typeof goals === 'object' ? goals : {};
+  if (Number(g.targetBattles) > 0) {
+    const cur = Math.max(0, Number(d.battles) || 0);
+    const target = Number(g.targetBattles);
+    return {
+      kind: 'battles',
+      cur,
+      target,
+      pct: Math.min(100, Math.round((100 * cur) / target)),
+      done: cur >= target,
+    };
+  }
+  if (Number(g.targetWinrate) > 0 && d.winrate != null) {
+    const cur = Number(d.winrate);
+    const target = Number(g.targetWinrate);
+    return {
+      kind: 'winrate',
+      cur,
+      target,
+      pct: Math.min(100, Math.round((100 * cur) / target)),
+      done: cur >= target,
+    };
+  }
+  return null;
+}
+
+// 2.2.8: пилюли «бой против среднего игрока на этом танке».
+// exp — expectedPerBattle эталонов; нет эталона/цифры боя — пилюли нет.
+function vsAveragePills(battle, exp) {
+  const b = battle && typeof battle === 'object' ? battle : {};
+  const e = exp && typeof exp === 'object' ? exp : {};
+  const out = {};
+  if (b.damage != null && Number.isFinite(Number(b.damage)) && Number(e.damage) > 0)
+    out.damage = Math.round(Number(b.damage) - Number(e.damage));
+  if (b.frags != null && Number.isFinite(Number(b.frags)) && Number(e.frags) > 0)
+    out.frags = +(Number(b.frags) - Number(e.frags)).toFixed(2);
+  if (b.xp != null && Number.isFinite(Number(b.xp)) && Number(e.xp) > 0)
+    out.xp = Math.round(Number(b.xp) - Number(e.xp));
+  return out;
+}
+
 module.exports = {
   POPUP_TEMPLATES,
   POPUP_POSITIONS,
   POPUP_DURATION_MIN,
   POPUP_DURATION_MAX,
   POPUP_DURATION_DEFAULT,
+  POPUP_DURATION_NEVER,
+  POPUP_DURATION_CHOICES,
   CARD_W,
   CARD_H,
   normalizePopupSettings,
@@ -350,4 +492,9 @@ module.exports = {
   bestSessionTank,
   sessionCardData,
   renderSessionCardSvg,
+  identifyBattleTank,
+  medalsGained,
+  battleStreak,
+  dailyGoalProgress,
+  vsAveragePills,
 };

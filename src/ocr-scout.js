@@ -242,8 +242,50 @@ async function scanBattleScreenshot(opts) {
   };
 }
 
+// 2.2.8 (П1, №8): порядок имён для resolveNicknames — сначала 7 своих
+// (левая колонка сверху вниз), потом 7 чужих. ocrEngine в main.js раньше
+// собирал построчно (левая, правая, левая, правая...) — команды в
+// результате перемешивались. Эта функция — единственный контракт порядка.
+function orderRosterNames(leftNames, rightNames) {
+  const left = Array.isArray(leftNames) ? leftNames.slice(0, 7) : [];
+  const right = Array.isArray(rightNames) ? rightNames.slice(0, 7) : [];
+  while (left.length < 7) left.push('');
+  while (right.length < 7) right.push('');
+  return left.concat(right);
+}
+
+// Фундамент парсинга состава из сырого текста OCR (когда движок отдаёт
+// весь экран одним текстом, а не по ячейкам): строки с клан-тегом или
+// правдоподобным ником, максимум 14, порядок как в тексте. Сомнительные
+// строки отбрасываются, а не чинятся догадками.
+function parseRosterLines(text) {
+  const out = [];
+  String(text || '')
+    .split(/\r?\n/)
+    .forEach(function (line) {
+      if (out.length >= 14) return;
+      const clean = cleanNickname(line);
+      // Ник в Blitz — латиница/цифры/_/-: кириллический мусор OCR не ник.
+      if (isPlausibleNickname(clean) && /^[A-Za-z0-9_-]+$/.test(clean)) out.push(clean);
+    });
+  return out;
+}
+
+// Предобработка/параметры OCR (№2): ники — одна строка латиницы/цифр,
+// поэтому PSM single-line и белый список символов честнее полного
+// словаря: меньше мусорных букв в никах. Применяет main.js через
+// worker.setParameters; здесь только контракт, чтобы тестировалось.
+const OCR_PARAMS = {
+  tessedit_pageseg_mode: '7', // одна текстовая строка
+  tessedit_char_whitelist: 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789_-[]',
+  preserve_interword_spaces: '0',
+};
+
 module.exports = {
   rosterGeometry: rosterGeometry,
+  orderRosterNames: orderRosterNames,
+  parseRosterLines: parseRosterLines,
+  OCR_PARAMS: OCR_PARAMS,
   cleanNickname: cleanNickname,
   isPlausibleNickname: isPlausibleNickname,
   resolveNicknames: resolveNicknames,

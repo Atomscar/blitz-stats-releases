@@ -4,7 +4,6 @@
 // Всё считается из уже имеющихся данных: карьера, сессия, топ танков.
 // Чистые функции: evaluateQuests(data) -> [{id, title, desc, icon, done, progress, target, unlockedAt}]
 // Хранение прогресса — в store (см. WIRING): {questId: ISO-дата открытия}.
-'use strict';
 
 function num(v) {
   // Пакет 5б: счётчик не может быть отрицательным/NaN — невозможное
@@ -55,7 +54,7 @@ function careerAll(data) {
 function winStreak(battles) {
   let best = 0,
     cur = 0;
-  (battles || []).forEach(function (b) {
+  (battles || []).forEach((b) => {
     if (b && b.win) {
       cur++;
       if (cur > best) best = cur;
@@ -66,7 +65,7 @@ function winStreak(battles) {
 
 function maxField(battles, field) {
   let m = 0;
-  (battles || []).forEach(function (b) {
+  (battles || []).forEach((b) => {
     const v = num(b && b[field]);
     if (v > m) m = v;
   });
@@ -80,9 +79,7 @@ const QUESTS = [
     title: 'Первая сотня',
     desc: '100 боёв всего',
     target: 100,
-    progress: function (d) {
-      return num(careerAll(d).battles);
-    },
+    progress: (d) => num(careerAll(d).battles),
   },
   {
     id: 'battles-1000',
@@ -90,9 +87,7 @@ const QUESTS = [
     title: 'Тысячник',
     desc: '1 000 боёв всего',
     target: 1000,
-    progress: function (d) {
-      return num(careerAll(d).battles);
-    },
+    progress: (d) => num(careerAll(d).battles),
   },
   {
     id: 'battles-10000',
@@ -100,9 +95,7 @@ const QUESTS = [
     title: 'Ветеран',
     desc: '10 000 боёв всего',
     target: 10000,
-    progress: function (d) {
-      return num(careerAll(d).battles);
-    },
+    progress: (d) => num(careerAll(d).battles),
   },
   {
     id: 'battles-25000',
@@ -110,9 +103,7 @@ const QUESTS = [
     title: 'Легенда ангара',
     desc: '25 000 боёв всего',
     target: 25000,
-    progress: function (d) {
-      return num(careerAll(d).battles);
-    },
+    progress: (d) => num(careerAll(d).battles),
   },
   {
     id: 'tank-100',
@@ -120,9 +111,9 @@ const QUESTS = [
     title: 'Свой танк',
     desc: '100 боёв на одном танке',
     target: 100,
-    progress: function (d) {
+    progress: (d) => {
       let m = 0;
-      (d.topTanks || d.perTank || []).forEach(function (t) {
+      (d.topTanks || d.perTank || []).forEach((t) => {
         const v = num(t.battles);
         if (v > m) m = v;
       });
@@ -135,9 +126,9 @@ const QUESTS = [
     title: 'Родной экипаж',
     desc: '500 боёв на одном танке',
     target: 500,
-    progress: function (d) {
+    progress: (d) => {
       let m = 0;
-      (d.topTanks || d.perTank || []).forEach(function (t) {
+      (d.topTanks || d.perTank || []).forEach((t) => {
         const v = num(t.battles);
         if (v > m) m = v;
       });
@@ -145,14 +136,55 @@ const QUESTS = [
     },
   },
   {
+    id: 'tank-1000',
+    icon: '▣',
+    title: 'Один танк — одна жизнь',
+    desc: '1 000 боёв на одном танке',
+    target: 1000,
+    progress: (d) => {
+      let m = 0;
+      (d.topTanks || d.perTank || []).forEach((t) => {
+        const v = num(t.battles);
+        if (v > m) m = v;
+      });
+      return m;
+    },
+  },
+  {
+    id: 'wins-10000',
+    icon: '◆',
+    title: 'Десять тысяч побед',
+    desc: '10 000 побед всего',
+    target: 10000,
+    progress: (d) => {
+      const a = careerAll(d);
+      // Победы не могут превышать бои (битый store не даёт квест даром).
+      return Math.min(num(a.wins), num(a.battles) || num(a.wins));
+    },
+  },
+  {
+    id: 'session-50',
+    icon: '●',
+    title: 'Двойной марафон',
+    desc: '50 боёв за одну сессию',
+    target: 50,
+    progress: (d) => (d.sessionBattles || []).length,
+  },
+  {
+    id: 'battles-50000',
+    icon: '◆',
+    title: 'Пятьдесят тысяч',
+    desc: '50 000 боёв всего',
+    target: 50000,
+    progress: (d) => num(careerAll(d).battles),
+  },
+  {
     id: 'streak-5',
     icon: '▲',
     title: 'На подъёме',
     desc: 'Серия 5 побед подряд (в сессии)',
     target: 5,
-    progress: function (d) {
-      return winStreak(d.sessionBattles);
-    },
+    progress: (d) => winStreak(d.sessionBattles),
   },
   {
     id: 'streak-10',
@@ -160,9 +192,7 @@ const QUESTS = [
     title: 'Не остановить',
     desc: 'Серия 10 побед подряд (в сессии)',
     target: 10,
-    progress: function (d) {
-      return winStreak(d.sessionBattles);
-    },
+    progress: (d) => winStreak(d.sessionBattles),
   },
   {
     id: 'damage-5000',
@@ -170,13 +200,12 @@ const QUESTS = [
     title: 'Гроза карт',
     desc: '5 000 урона за бой',
     target: 5000,
-    progress: function (d) {
-      return Math.max(
+    progress: (d) =>
+      Math.max(
         num(careerAll(d).max_damage),
         num(d.maxBattleDamage),
         maxField(d.sessionBattles, 'damage'),
-      );
-    },
+      ),
   },
   {
     id: 'damage-10000',
@@ -184,13 +213,12 @@ const QUESTS = [
     title: 'Десять тысяч',
     desc: '10 000 урона за бой',
     target: 10000,
-    progress: function (d) {
-      return Math.max(
+    progress: (d) =>
+      Math.max(
         num(careerAll(d).max_damage),
         num(d.maxBattleDamage),
         maxField(d.sessionBattles, 'damage'),
-      );
-    },
+      ),
   },
   {
     id: 'frags-7',
@@ -198,9 +226,7 @@ const QUESTS = [
     title: 'Один против всех',
     desc: '7 фрагов за бой',
     target: 7,
-    progress: function (d) {
-      return Math.max(num(careerAll(d).max_frags), maxField(d.sessionBattles, 'frags'));
-    },
+    progress: (d) => Math.max(num(careerAll(d).max_frags), maxField(d.sessionBattles, 'frags')),
   },
   {
     id: 'session-30',
@@ -208,9 +234,7 @@ const QUESTS = [
     title: 'Марафон',
     desc: '30 боёв за одну сессию',
     target: 30,
-    progress: function (d) {
-      return (d.sessionBattles || []).length;
-    },
+    progress: (d) => (d.sessionBattles || []).length,
   },
   {
     id: 'survival-60',
@@ -218,7 +242,7 @@ const QUESTS = [
     title: 'Живучий',
     desc: 'Выживаемость 60%+ при 1 000+ боёв',
     target: 60,
-    progress: function (d) {
+    progress: (d) => {
       const a = careerAll(d);
       if (num(a.battles) < 1000) return 0;
       if (a.survivalPct != null) return Math.round(a.survivalPct * 10) / 10; // карьера уже даёт выживаемость в %
@@ -231,7 +255,7 @@ const QUESTS = [
     title: 'Снайпер',
     desc: 'Точность 85%+ при 1 000+ боёв',
     target: 85,
-    progress: function (d) {
+    progress: (d) => {
       const a = careerAll(d);
       if (num(a.battles) < 1000) return 0;
       if (a.hitRatePct != null) return Math.round(a.hitRatePct * 10) / 10; // карьера уже даёт точность в %
@@ -244,9 +268,28 @@ const QUESTS = [
   },
 ];
 
+// 2.2.8 (П4б): полученное достижение необратимо. Запись в unlocked —
+// факт получения навсегда: падение текущего прогресса (сброс сессии,
+// точность ниже порога) достижение НЕ отзывает, дата сохраняется.
+// Baseline-запись: веха была достигнута до начала учёта (первый запуск
+// ветерана) — честно без выдуманной даты: unlockedAt=null, baseline=true,
+// UI показывает «открыто ранее».
+const BASELINE_MARK = 'earlier';
+
+function recordedAt(unlocked, id) {
+  const v = unlocked ? unlocked[id] : null;
+  if (!v) return { recorded: false, at: null, baseline: false };
+  // Валидная ISO-дата — дата получения. Всё остальное truthy (метка
+  // baseline или битая запись из store) — достижение получено, но дата
+  // неизвестна: не отзываем и дату не выдумываем.
+  const at =
+    typeof v === 'string' && v !== BASELINE_MARK && Number.isFinite(Date.parse(v)) ? v : null;
+  return { recorded: true, at: at, baseline: !at };
+}
+
 function evaluateQuests(data, unlocked) {
   unlocked = unlocked || {};
-  return QUESTS.map(function (q) {
+  return QUESTS.map((q) => {
     let p = 0;
     try {
       p = q.progress(data || {});
@@ -254,7 +297,8 @@ function evaluateQuests(data, unlocked) {
       p = 0;
     }
     if (!Number.isFinite(p) || p < 0) p = 0; // пакет 5б
-    const done = p >= q.target;
+    const rec = recordedAt(unlocked, q.id);
+    const reached = p >= q.target;
     return {
       id: q.id,
       icon: q.icon,
@@ -262,27 +306,42 @@ function evaluateQuests(data, unlocked) {
       desc: q.desc,
       target: q.target,
       progress: p,
-      done: done,
-      unlockedAt: done ? unlocked[q.id] || null : null,
-      isNew: done && !unlocked[q.id],
+      done: rec.recorded || reached,
+      unlockedAt: rec.at,
+      baseline: rec.baseline,
+      isNew: reached && !rec.recorded,
     };
   });
 }
 
+// План открытия при очередной проверке данных.
+// opts.seeded=false — аккаунт впервые видит трекер: уже выполненные
+// вехи помечаются baseline молча (без фанфар и ложной сегодняшней
+// даты), а не потоком «новых» достижений. opts.seeded=true — обычная
+// работа: новые вехи с фанфарами. Без opts (старые вызовы): пустой
+// unlocked + сразу >3 вех — тот же первый запуск ветерана.
+function planUnlocks(data, unlocked, opts) {
+  const fresh = evaluateQuests(data, unlocked)
+    .filter((q) => q.isNew)
+    .map((q) => q.id);
+  const seeded = opts && typeof opts.seeded === 'boolean' ? opts.seeded : null;
+  const noRecords = !unlocked || Object.keys(unlocked).length === 0;
+  const baselineMode = seeded === false || (seeded === null && noRecords && fresh.length > 3);
+  if (baselineMode) return { baseline: fresh, fresh: [] };
+  return { baseline: [], fresh: fresh };
+}
+
 // Какие квесты только что открылись (для попапа/звука). Возвращает id.
-function newlyUnlocked(data, unlocked) {
-  return evaluateQuests(data, unlocked)
-    .filter(function (q) {
-      return q.isNew;
-    })
-    .map(function (q) {
-      return q.id;
-    });
+// Baseline-вехи сюда не попадают — они не «только что открылись».
+function newlyUnlocked(data, unlocked, opts) {
+  return planUnlocks(data, unlocked, opts).fresh;
 }
 
 module.exports = {
   QUESTS: QUESTS,
+  BASELINE_MARK: BASELINE_MARK,
   evaluateQuests: evaluateQuests,
+  planUnlocks: planUnlocks,
   newlyUnlocked: newlyUnlocked,
   winStreak: winStreak,
 };
