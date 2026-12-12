@@ -66,5 +66,6 @@ test('ПСР229 quests: невозможный прогресс не откры�
   assert.equal(q({ topTanks: [null, { battles: 500 }] }, 'tank-500').done, true);
   const fut = q({ career: { all: { totalBattles: 10 } } }, 'battles-100', { 'battles-100': '2999-01-01T00:00:00Z' });
   assert.equal(fut.unlockedAt, null);
-  assert.equal(fut.baseline, true);
+  assert.equal(fut.baseline, false); // ПГ-ЦИФ230: будущая/битая запись — не достижение
+  assert.equal(fut.done, false);
 });

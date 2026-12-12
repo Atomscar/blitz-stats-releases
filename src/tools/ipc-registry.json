@@ -2,7 +2,6 @@
   "widget": [
     "close-widget-settings",
     "copy-widget-stats",
-    "cycle-widget-view",
     "move-widget-next-display",
     "open-widget-settings",
     "reset-widget-position",
@@ -11,7 +10,6 @@
     "set-widget-mode",
     "set-widget-view",
     "snap-widget-to-grid",
-    "toggle-widget-clickthrough",
     "toggle-widget-dock",
     "widget-click-diag",
     "widget-drag-end",
@@ -23,7 +21,6 @@
     "widget-width"
   ],
   "stats": [
-    "achievements-refresh",
     "battle-card-png",
     "battle-toast-hover",
     "close-battle-toast",
@@ -41,11 +38,9 @@
     "record-battle",
     "refresh",
     "refresh-taskbar-icon",
-    "refresh-tracking",
     "reload-top-tanks",
     "request-ai-session-analysis",
     "reset-session",
-    "reset-tracking",
     "save-goal",
     "scout-battle",
     "session-card-png",
@@ -55,7 +50,6 @@
     "set-muted",
     "set-period",
     "set-recent-n",
-    "set-tracking-columns",
     "set-vehicles-columns",
     "start-tracking",
     "test-battle-popup"
@@ -72,9 +66,7 @@
   "app": [
     "analytics-event",
     "apply-staged-repair",
-    "check-encyclopedia",
     "check-integrity",
-    "close-window",
     "discord-status",
     "dismiss-whats-new",
     "fetch-medals-full",
@@ -107,7 +99,6 @@
     "duo-reset",
     "duo-start",
     "duo-stop",
-    "fetch-clan-compare",
     "fetch-clan-stats",
     "fetch-watchlist-stats",
     "preview-player",
@@ -125,8 +116,7 @@
     "download-update",
     "open-update-download",
     "open-updater-log",
-    "set-beta-channel",
-    "verify-latest-signature"
+    "set-beta-channel"
   ],
   "data": [
     "clear-replays",

@@ -1,0 +1,8 @@
+# ПСТАТ230: пустой catch (AST-точный аналог semgrep-правила).
+id: blitz-empty-catch
+language: JavaScript
+severity: error
+message: Пустой catch запрещён — зови noteSwallowedError(e).
+rule:
+  kind: catch_clause
+  regex: '^catch\s*(\([^)]*\))?\s*\{\s*\}$'

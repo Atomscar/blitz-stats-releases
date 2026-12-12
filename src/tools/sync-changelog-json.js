@@ -53,7 +53,15 @@ for (let i = 0; i < data.length; i++) {
   }
   if (seen.has(v.version)) fail('дубль версии ' + v.version);
   seen.add(v.version);
-  if (typeof v.date !== 'string' || !v.date.trim()) fail('версия ' + v.version + ': нет date');
+  // ПКАНАЛ230: дата — настоящий ISO-день, а не любая строка.
+  if (
+    typeof v.date !== 'string' ||
+    !/^\d{4}-\d{2}-\d{2}$/.test(v.date) ||
+    Number.isNaN(Date.parse(v.date + 'T00:00:00Z')) ||
+    new Date(Date.parse(v.date + 'T00:00:00Z')).toISOString().slice(0, 10) !== v.date
+  ) {
+    fail('версия ' + v.version + ': date не ISO-дата YYYY-MM-DD: ' + v.date);
+  }
   if (
     !Array.isArray(v.items) ||
     !v.items.length ||
@@ -75,7 +83,9 @@ if (fs.existsSync(mainPath) && fs.readFileSync(mainPath, 'utf8').includes('const
 if (!fs.readFileSync(mainPath, 'utf8').includes('loadChangelog()')) {
   fail('в main.js нет loadChangelog() — ленивая загрузка потеряна');
 }
-fs.writeFileSync(jsonPath, JSON.stringify(data, null, 2) + '\n', 'utf8');
+if (!process.argv.includes('--check')) {
+  fs.writeFileSync(jsonPath, JSON.stringify(data, null, 2) + '\n', 'utf8');
+}
 console.log(
   'sync-changelog-json: OK — версий ' +
     data.length +

@@ -18,10 +18,26 @@ const GUARD = 'dedupeMigrated228';
 //    здесь ничего не пересчитываем — оставшиеся два управления и есть
 //    правда, значение пресета просто перестаёт показываться.
 // Свежий store: дефолты и так без дублей, миграция только ставит guard.
+// Мёртвые ключи дублей: удаляются, иначе воскресают через импорт.
+const DEAD_KEYS = ['widgetHoverDimLevel', 'popupPreset'];
+
 function migrateDedupe(settings) {
   const s = settings && typeof settings === 'object' ? settings : {};
-  if (s[GUARD] === true) return { migrated: false, settings: s };
+  // ПДЕДУП230: guard мог приехать строкой 'true'/1 из импорта/синка —
+  // это выполненная миграция, а не повод повторить её и сбросить
+  // widgetOpacity 0.8 -> 0 (урок 2.2.6: миграции только одноразовые).
+  const guardDone = s[GUARD] === true || s[GUARD] === 'true' || s[GUARD] === 1;
+  if (guardDone) {
+    // Настройки не трогаем; чистим только мёртвые ключи, если импорт
+    // их вернул уже после миграции.
+    if (!DEAD_KEYS.some((k) => k in s)) return { migrated: false, settings: s };
+    const cleaned = { ...s };
+    for (const k of DEAD_KEYS) delete cleaned[k];
+    cleaned[GUARD] = true;
+    return { migrated: true, settings: cleaned };
+  }
   const out = { ...s };
+  for (const k of DEAD_KEYS) delete out[k];
   out.widgetHoverDim = false;
   if (out.widgetBg === 'transparent') {
     out.widgetBg = 'dark';

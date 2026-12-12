@@ -18,33 +18,52 @@ ManifestDPIAware true
 SetCompressor lzma
 RequestExecutionLevel user
 SilentInstall silent
-InstallDir "$TEMP\BlitzStats-${VERSION}"
+; ПИНСТ230: папка распаковки непредсказуема и свежая на каждый запуск
+; (задаётся в .onInit) — подложенный exe/DLL не подхватывается.
 
 !include "FileFunc.nsh"
 !include "LogicLib.nsh"
 
 Var CmdParams
+Var ExtractTry
+
+Function .onInit
+  ; Защита запущенного экземпляра: второе окно не плодим и не распаковываем
+  ; поверх — показываем уже открытое приложение и выходим.
+  FindWindow $0 "" "Blitz Stats"
+  IntCmp $0 0 portable_not_running
+    ShowWindow $0 9 ; SW_RESTORE
+    BringToFront
+    Abort
+  portable_not_running:
+  StrCpy $ExtractTry 0
+  pick_extract_dir:
+    System::Call "kernel32::GetTickCount()i.r0"
+    System::Call "kernel32::GetCurrentProcessId()i.r1"
+    StrCpy $INSTDIR "$TEMP\BlitzStats-${VERSION}-$0-$1-$ExtractTry"
+    IfFileExists "$INSTDIR\*.*" 0 extract_dir_free
+    IntOp $ExtractTry $ExtractTry + 1
+    ${If} $ExtractTry > 20
+      MessageBox MB_OK|MB_ICONSTOP "Не удалось создать временную папку для Blitz Stats."
+      Abort
+    ${EndIf}
+    Goto pick_extract_dir
+  extract_dir_free:
+    CreateDirectory "$INSTDIR"
+FunctionEnd
 
 Section "Run"
   SetOutPath "$INSTDIR"
-  ; ПИ 2.2.8: повторный запуск при уже работающем приложении не
-  ; перезаписывает залоченные файлы в $TEMP молча: если распакованный
-  ; exe на месте и окно приложения найдено — просто запускаем его
-  ; (single-instance покажет существующее окно), распаковку пропускаем.
-  ; Чистки $TEMP после выхода нет сознательно: приложение живёт из этой
-  ; папки, удалять её из-под него нельзя; каталог версионирован.
-  FindWindow $0 "" "Blitz Stats"
-  ${If} $0 != 0
-    IfFileExists "$INSTDIR\Blitz Stats.exe" skip_extract 0
-  ${EndIf}
+  ; Всегда свежая распаковка в только что созданную папку: повторный
+  ; запуск не исполняет чужой/старый exe из предсказуемого TEMP.
+  ; Single-instance самого приложения покажет уже открытое окно.
   File /r "${__FILEDIR__}\dist\win-unpacked\*"
-  skip_extract:
-  ; 2.2.7 package 6d (autostart): the inner exe runs from %TEMP%, so
-  ; its process.execPath is a dead path after exit. Tell it where
-  ; this portable file really lives (--portable-exe=$EXEPATH) so
-  ; autostart registers THIS file, not the temp copy; and forward
-  ; our own command line (autostart launches us with --hidden —
-  ; dropping it would start the app visible at every login).
+  IfFileExists "$INSTDIR\Blitz Stats.exe" 0 extract_failed
+  Goto extract_ok
+  extract_failed:
+    MessageBox MB_OK|MB_ICONSTOP "Распаковка Blitz Stats не удалась."
+    Abort
+  extract_ok:
   ${GetParameters} $CmdParams
   Exec '"$INSTDIR\Blitz Stats.exe" --portable-exe="$EXEPATH" $CmdParams'
 SectionEnd

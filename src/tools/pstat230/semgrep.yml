@@ -1,0 +1,44 @@
+# ПСТАТ230 (2.3.0): Semgrep CE правила Blitz Stats. Бесплатный движок,
+# платные правила/платформа не используются. Запуск (если semgrep есть):
+#   semgrep --config tools/pstat230/semgrep.yml --error .
+# Если semgrep не установлен — честный skip в tools/pstat230-scan.cjs,
+# гейтом остаётся текстовый счётчик с baseline (ratchet только вниз).
+# Правила эвристические: innerHTML с escHtml внутри шаблонной строки
+# Semgrep одним паттерном не доказывает — такие места держит baseline.
+rules:
+  - id: blitz-empty-catch
+    languages: [javascript]
+    severity: ERROR
+    message: >-
+      Пустой catch запрещён: ошибка молча проглатывается. Зови
+      noteSwallowedError(e) или обрабатывай явно (урок ПКАТЧ230).
+    pattern-either:
+      - pattern: |
+          try { ... } catch { }
+      - pattern: |
+          try { ... } catch ($E) { }
+      - pattern: $P.catch(() => {})
+  - id: blitz-innerhtml-without-esc
+    languages: [javascript]
+    severity: WARNING
+    message: >-
+      innerHTML без видимого escHtml()/esc() в правой части: проверь,
+      что все подстановки экранированы (ник/название танка — недоверенные).
+    patterns:
+      - pattern-either:
+          - pattern: $EL.innerHTML = $VAL
+          - pattern: $EL.innerHTML += $VAL
+      - pattern-not: $EL.innerHTML = ''
+      - pattern-not: $EL.innerHTML = ""
+      - pattern-not: $EL.innerHTML = escHtml(...)
+      - pattern-not: $EL.innerHTML = esc(...)
+  - id: blitz-eval
+    languages: [javascript]
+    severity: ERROR
+    message: eval запрещён в Blitz Stats (CSP/безопасность, baseline 0).
+    pattern: eval(...)
+  - id: blitz-new-function
+    languages: [javascript]
+    severity: ERROR
+    message: new Function запрещён в Blitz Stats (тот же класс, что eval).
+    pattern: new Function(...)

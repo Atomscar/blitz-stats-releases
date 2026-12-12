@@ -25,10 +25,10 @@ test('game-detect: собственный процесс — не игра', () 
 });
 
 test('game-detect: настоящая игра матчится, чужие с blitz — нет', () => {
-  for (const n of ['wotblitz.exe', 'WOTBLITZ.EXE', 'wotblitz_uwp.exe', 'blitz.exe', 'world of tanks blitz.exe']) {
+  for (const n of ['wotblitz.exe', 'WOTBLITZ.EXE', 'wotblitz_uwp.exe', 'world of tanks blitz.exe']) {
     assert.strictEqual(G.looksLikeBlitz(n), true, n);
   }
-  for (const n of ['explorer.exe', 'chrome.exe', 'blitzkrieg.exe', 'my-blitz-tool.exe', '']) {
+  for (const n of ['explorer.exe', 'chrome.exe', 'blitz.exe', 'blitzkrieg.exe', 'my-blitz-tool.exe', '']) { // ПИГР230: голый blitz.exe не игра
     assert.strictEqual(G.looksLikeBlitz(n), false, n);
   }
 });
@@ -50,6 +50,7 @@ test('game-detect: закрытие игры при живом своём про
   const seq = [
     { ok: true, names: ['Blitz Stats.exe', 'wotblitz.exe'] },
     { ok: true, names: ['Blitz Stats.exe', 'explorer.exe'] },
+    { ok: true, names: ['Blitz Stats.exe', 'explorer.exe'] }, // дебаунс exit: 2 пустых поллинга
   ];
   const ev = [];
   const w = G.createGameWatcher({
@@ -58,6 +59,7 @@ test('game-detect: закрытие игры при живом своём про
     onLaunch: (e) => ev.push('launch:' + e.processName),
     onExit: () => ev.push('exit'),
   });
+  await w.pollOnce();
   await w.pollOnce();
   await w.pollOnce();
   assert.deepStrictEqual(ev, ['launch:wotblitz.exe', 'exit']);
@@ -69,6 +71,7 @@ test('game-detect: ошибка tasklist при живой игре — сост
     { ok: false, error: 'tasklist failed' },
     { ok: true, names: ['wotblitz.exe'] },
     { ok: true, names: [] },
+    { ok: true, names: [] }, // дебаунс exit: второй пустой поллинг
   ];
   const ev = [];
   const w = G.createGameWatcher({
@@ -81,7 +84,8 @@ test('game-detect: ошибка tasklist при живой игре — сост
   await w.pollOnce(); // ошибка: ни exit, ни сброса
   assert.strictEqual(w.isRunning(), true);
   await w.pollOnce(); // игра всё ещё жива: повторного launch нет
-  await w.pollOnce(); // настоящий выход
+  await w.pollOnce(); // настоящий выход (1-й пустой — дебаунс)
+  await w.pollOnce(); // 2-й пустой — exit
   assert.deepStrictEqual(ev, ['launch', 'exit']);
 });
 

@@ -61,7 +61,7 @@ test('все кнопки: reduced-motion глобально гасит transfor
   // Tilt карточек танков: живой гейт, не снимок при загрузке.
   assert.ok(index.includes("tiltMq.addEventListener('change', reset)"));
   assert.ok(index.includes('if (tiltMq.matches) { reset(); return; }'));
-  for (const f of ['toast.html', 'splash.html']) {
+  for (const f of ['toast.html']) { // splash.html удалён (мёртвое окно)
     const html = fs.readFileSync(path.join(__dirname, '..', 'renderer', f), 'utf8');
     assert.ok(html.includes('button, [role="button"], a { transform: none !important; }'), f);
     assert.ok(html.includes('animation: none !important; transition: none !important;'), f);

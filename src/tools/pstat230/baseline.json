@@ -1,0 +1,11 @@
+{
+  "comment": "ПСТАТ230 (2.3.0): baseline текстового счётчика tools/pstat230-scan.cjs по прод-дереву (корень *.js + renderer/*.js + renderer/index.html; node_modules и tools не считаются). Замер 12 Dec 2026. Ratchet только вниз и только по плохим счётчикам (eval/newFunction/пустые catch/innerHtmlOther): рост = красный гейт; факт ниже baseline — улучшение, не нарушение (параллельные фронты/дрейф зеркала; цифру снижают при следующем замере). innerHtmlTotal/Clear/Escaped в baseline НЕ входят: очистка innerHTML=пустая строка и экранированные присвоения безопасны, их рост не нарушение (параллельный фронт 12 Dec добавил clear и уронил equality-версию). innerHtmlOther — присвоения, где escHtml()/esc() не виден на той же строке (многострочные шаблоны с escHtml ниже сюда тоже попадают): это счётчик-сторож, не доказательство XSS; AST-точность дают правила semgrep.yml / ast-grep, когда движки установлены. eval/newFunction — жёсткий 0.",
+  "totals": {
+    "commentCatch": 61,
+    "emptyCatch": 11,
+    "evalCall": 0,
+    "innerHtmlOther": 57,
+    "newFunction": 0,
+    "promiseEmptyCatch": 8
+  }
+}

@@ -38,11 +38,11 @@ function rankFarmTanks(perTank, minBattles) {
     const tankId = t && (t.tank_id != null ? t.tank_id : t.tankId);
     if (typeof tankId !== 'number' || !Number.isInteger(tankId) || tankId <= 0) return;
     if (seen.has(tankId)) return;
-    seen.add(tankId);
     const b = num(t.battles);
     if (b == null || b < minBattles || b === 0) return;
     const xp = xpPerBattle(t);
     if (xp == null) return;
+    seen.add(tankId);
     const dmg = num(t.damage_dealt);
     const wins = num(t.wins);
     rows.push({

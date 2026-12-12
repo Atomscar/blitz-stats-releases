@@ -14,7 +14,15 @@ function makeBetaYml(latestText, betaVersion) {
   if (!/files:/.test(latestText) || !/url: https:\/\//.test(latestText)) {
     throw new Error('в latest.yml нет files[].url полным https URL');
   }
-  return latestText.replace(/^version:.*$/m, 'version: ' + betaVersion);
+  // ПКАНАЛ230: ассет тоже бета — url/path переписываются на бета-версию
+  // (раньше beta.yml указывал на stable-ассет с чужим номером внутри).
+  const stableVersion = (latestText.match(/^version:\s*(\S+)\s*$/m) || [])[1];
+  if (!stableVersion || !/^\d+\.\d+\.\d+$/.test(stableVersion)) {
+    throw new Error('в latest.yml нет semver version:');
+  }
+  return latestText
+    .split(stableVersion).join(betaVersion)
+    .replace(/^version:.*$/m, 'version: ' + betaVersion);
 }
 if (require.main === module) {
   const src = process.argv[2];

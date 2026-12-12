@@ -5,6 +5,8 @@
     "includes": [
       "**/*.js",
       "**/*.json",
+      "**/*.mjs",
+      "**/*.cjs",
       "!**/node_modules",
       "!snapshots",
       "!test-results",
@@ -43,8 +45,8 @@
       },
       "correctness": {
         "noInnerDeclarations": "off",
-        "noUnusedImports": "warn",
-        "noUnusedVariables": "warn"
+        "noUnusedImports": "error",
+        "noUnusedVariables": "error"
       },
       "preset": "recommended",
       "style": {

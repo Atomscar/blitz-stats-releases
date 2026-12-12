@@ -1,0 +1,7 @@
+{
+  "name": "register-scheme",
+  "version": "0.0.2",
+  "description": "Local no-op stub: in Electron, discord-rpc uses app.setAsDefaultProtocolClient and never loads register-scheme. Replaces the git+ssh optional dependency (no integrity) of discord-rpc.",
+  "main": "index.js",
+  "license": "MIT"
+}

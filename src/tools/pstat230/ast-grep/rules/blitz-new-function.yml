@@ -1,0 +1,7 @@
+# ПСТАТ230: new Function — тот же класс, что eval, baseline 0.
+id: blitz-new-function
+language: JavaScript
+severity: error
+message: new Function запрещён в Blitz Stats.
+rule:
+  pattern: new Function($$$ARGS)

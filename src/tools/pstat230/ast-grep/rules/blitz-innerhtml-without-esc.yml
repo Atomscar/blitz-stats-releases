@@ -1,0 +1,12 @@
+# ПСТАТ230: innerHTML без видимого escHtml()/esc() и не очистка ''.
+id: blitz-innerhtml-without-esc
+language: JavaScript
+severity: warning
+message: innerHTML без escHtml() — проверь экранирование подстановок.
+rule:
+  all:
+    - any:
+        - pattern: $EL.innerHTML = $VAL
+        - pattern: $EL.innerHTML += $VAL
+    - not:
+        regex: "escHtml\\(|\\besc\\(|=\\s*(''|\"\")\\s*;?$"

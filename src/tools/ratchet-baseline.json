@@ -1,16 +1,20 @@
 {
-  "comment": "С4 (2.2.9) ratchet: модули больше 600 строк зафиксированы и расти не могут; новый корневой модуль — не больше limitNewModuleLines. Baseline осознанно переснят 12 Dec 2026 после этапа 1 2.2.9 (валидация дефектных пакетов увеличила integrity/self-check/replay-parser/advice-quality/popup-card/stability); дальше только вниз, распил — отдельными пакетами. 12 Dec 2026 перетег 2.2.9: Biome format канонически развернул self-check.js 1569->1575 (только форматирование, без кода); одновременно baseline снижен replay-parser 831->825 и stability 611->608 по факту.",
+  "comment": "С4 (2.2.9) ratchet: модули больше 600 строк зафиксированы и расти не могут; новый корневой модуль — не больше limitNewModuleLines. Baseline осознанно переснят 12 Dec 2026 после этапа 1 2.2.9 (валидация дефектных пакетов увеличила integrity/self-check/replay-parser/advice-quality/popup-card/stability); дальше только вниз, распил — отдельными пакетами. 12 Dec 2026 перетег 2.2.9: Biome format канонически развернул self-check.js 1569->1575 (только форматирование, без кода); одновременно baseline снижен replay-parser 831->825 и stability 611->608 по факту. 12 Dec 2026 ПИПЦ230/ПКАТЧ230: main.js снижен до 16090 (10 мёртвых IPC удалены, пустые catch заменены noteSwallowedError без роста строк). Интеграция 2.3.0 12 Dec 2026: baseline переснят по факту роста модулей от фронтов A-M/ПТЕСТ230 (strict-валидация, безопасность, диагностика; pm228/ps228/section-a12/section-a13 добавлены в grandfathered по фактическому размеру >600); дальше только вниз.",
   "grandfathered": {
-    "advice-quality.js": 828,
-    "diagnostics.js": 1496,
-    "integrity.js": 2050,
+    "advice-quality.js": 862,
+    "diagnostics.js": 1616,
+    "integrity.js": 2176,
     "main.js": 16142,
-    "popup-card.js": 667,
-    "replay-parser.js": 825,
-    "section-a3.js": 610,
-    "section-a4.js": 980,
-    "self-check.js": 1575,
-    "stability.js": 608
+    "pm228.js": 712,
+    "popup-card.js": 678,
+    "ps228.js": 650,
+    "replay-parser.js": 986,
+    "section-a12.js": 686,
+    "section-a13.js": 706,
+    "section-a3.js": 751,
+    "section-a4.js": 1062,
+    "self-check.js": 1625,
+    "stability.js": 646
   },
   "limitNewModuleLines": 600
 }

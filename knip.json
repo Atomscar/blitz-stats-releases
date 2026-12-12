@@ -2,10 +2,18 @@
   "$schema": "https://knip.dev/schema.json",
   "workspaces": {
     ".": {
-      "entry": ["tools/**/*.js"],
+      "entry": ["tools/**/*.js", "web-blitz.js"],
       "project": ["tools/**/*.js"],
-      "ignoreDependencies": ["@playwright/test"],
-      "ignoreBinaries": ["commitlint", "playwright"]
+      "ignoreDependencies": [
+        "@commitlint/cli",
+        "@playwright/test",
+        "axe-core",
+        "eslint",
+        "eslint-plugin-security",
+        "husky",
+        "lint-staged"
+      ],
+      "ignoreBinaries": ["commitlint", "husky", "lint-staged", "playwright"]
     },
     "src": {
       "entry": [
@@ -20,7 +28,15 @@
         "tools/*.cjs"
       ],
       "project": ["*.js", "tools/*.cjs"],
-      "ignoreDependencies": ["original-fs", "javascript-obfuscator", "resedit", "terser"]
+      "ignoreDependencies": [
+        "builder-util-runtime",
+        "javascript-obfuscator",
+        "memlab",
+        "original-fs",
+        "resedit",
+        "semver",
+        "terser"
+      ]
     }
   },
   "ignoreIssues": {

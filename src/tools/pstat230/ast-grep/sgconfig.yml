@@ -1,0 +1,6 @@
+# ПСТАТ230 (2.3.0): ast-grep конфиг. Запуск (если ast-grep есть):
+#   ast-grep scan --config tools/pstat230/ast-grep/sgconfig.yml .
+# ВНИМАНИЕ: /usr/bin/sg на Linux — util-linux sg, НЕ ast-grep; сканер
+# tools/pstat230-scan.cjs проверяет вывод --version и честно пишет skip.
+ruleDirs:
+  - rules

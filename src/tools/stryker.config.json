@@ -1,10 +1,25 @@
 {
-  "//": "2.2.8 (А2 п.33): мутационное тестирование чистого модуля. Запуск: npx -y @stryker-mutator/core@10.1.1 run --configFile tools/stryker.config.json (из src/). Dev-only, в установщик не попадает.",
-  "mutate": ["stability.js"],
-  "testRunner": "command",
-  "commandRunner": { "command": "node --test tools/stability.test.cjs" },
-  "reporters": ["clear-text", "progress"],
+  "//": "2.2.8 (А2 п.33) + ПМУТ230 + ПМУТ2-230: мутационное тестирование чистых модулей. Запуск: npx -y @stryker-mutator/core@10.1.1 run --configFile tools/stryker.config.json (из src/). Dev-only, в установщик не попадает. ПМУТ230: добавлены trend/integrity/delta/trial — самые слабые по ручному аудиту (integrity 1/7, delta 1/6, trial 2/7, trend 2/6 убитых). Command runner гоняет весь набор на каждого мутанта, поэтому это ночная джоба, не гейт коммита; быстрый ручной прогон 49 мутантов — mutation-probe-230.js. ПМУТ2-230: добавлен delta-cache.js (граница доверия кэша) и pmut2-230 в runner. Пороги: цель критичные >=90, остальные >=75 (high/low); break=null честно, пока нет измеренного полного Stryker-прогона — ручной аудит дал kill 41%, break=90 сейчас вечно красный; включить break после первого ночного замера по факту.",
+  "commandRunner": {
+    "command": "node --test tools/stability.test.cjs tools/trend.test.cjs tools/integrity.test.cjs tools/delta-update.test.cjs tools/ptrial228.test.cjs tools/p10p11-230.test.cjs tools/pmut2-230.test.cjs"
+  },
+  "concurrency": 2,
   "coverageAnalysis": "off",
-  "timeoutMS": 30000,
-  "concurrency": 2
+  "mutate": [
+    "stability.js",
+    "trend.js",
+    "integrity.js",
+    "delta-blockmap.js",
+    "delta-update.js",
+    "delta-cache.js",
+    "trial-state-machine.js"
+  ],
+  "reporters": ["clear-text", "progress"],
+  "testRunner": "command",
+  "thresholds": {
+    "break": null,
+    "high": 90,
+    "low": 75
+  },
+  "timeoutMS": 180000
 }

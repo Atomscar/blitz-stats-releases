@@ -1,0 +1,7 @@
+# ПСТАТ230: eval запрещён, baseline 0.
+id: blitz-eval
+language: JavaScript
+severity: error
+message: eval запрещён в Blitz Stats.
+rule:
+  pattern: eval($$$ARGS)
