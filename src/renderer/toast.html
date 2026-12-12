@@ -82,6 +82,8 @@
   .mastery .rays { position: absolute; left: 50%; top: 27px; width: 108px; height: 108px; margin: -54px 0 0 -54px; border-radius: 50%; background: conic-gradient(from 0deg, rgba(255,199,44,.35) 0 10deg, transparent 10deg 30deg, rgba(255,199,44,.35) 30deg 40deg, transparent 40deg 60deg, rgba(255,199,44,.35) 60deg 70deg, transparent 70deg 90deg, rgba(255,199,44,.35) 90deg 100deg, transparent 100deg 120deg, rgba(255,199,44,.35) 120deg 130deg, transparent 130deg 150deg, rgba(255,199,44,.35) 150deg 160deg, transparent 160deg 180deg, rgba(255,199,44,.35) 180deg 190deg, transparent 190deg 210deg, rgba(255,199,44,.35) 210deg 220deg, transparent 220deg 240deg, rgba(255,199,44,.35) 240deg 250deg, transparent 250deg 270deg, rgba(255,199,44,.35) 270deg 280deg, transparent 280deg 300deg, rgba(255,199,44,.35) 300deg 310deg, transparent 310deg 330deg, rgba(255,199,44,.35) 330deg 340deg, transparent 340deg 360deg); -webkit-mask-image: radial-gradient(circle, transparent 34%, #000 62%, transparent 72%); mask-image: radial-gradient(circle, transparent 34%, #000 62%, transparent 72%); animation: raysSpin 7s linear infinite; pointer-events: none; }
   @keyframes raysSpin { to { transform: rotate(360deg); } }
   @media (prefers-reduced-motion: reduce) {
+    *, *::before, *::after { animation: none !important; transition: none !important; }
+    button, [role="button"], a { transform: none !important; }
     #toast, #toast.win, #toast.loss { animation: none; }
     #toast.closing { transition: none; }
     .smoke, .mastery .rays { display: none; }

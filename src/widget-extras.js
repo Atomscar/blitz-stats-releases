@@ -3,6 +3,22 @@
 // клик по цифре, текст статистики для копирования, приглушение.
 // Без Electron и сети: всё юнит-тестируется (tools/widget-extras.test.cjs).
 
+// ПВИД229: строгие цифры. Счётчик — целое неотрицательное, процент —
+// 0–100, урон — неотрицательный; невозможное = null («—»/пропуск),
+// не кламп и не выдуманный ноль. Строка/bool — не цифра.
+function strictCount(v) {
+  return typeof v === 'number' && Number.isInteger(v) && v >= 0 ? v : null;
+}
+function strictPct(v) {
+  return typeof v === 'number' && Number.isFinite(v) && v >= 0 && v <= 100 ? v : null;
+}
+function strictNonNeg(v) {
+  return typeof v === 'number' && Number.isFinite(v) && v >= 0 ? v : null;
+}
+function finiteOr(v, fallback) {
+  return typeof v === 'number' && Number.isFinite(v) ? v : fallback;
+}
+
 // ---------- п.16: snap к краям/углам workArea ----------
 // Порог и отступ совпадают с существующей сеткой 9 точек (28px порог
 // сетки, отступ 12px), чтобы край и угол сетки не спорили: snap к краю
@@ -10,15 +26,25 @@
 const SNAP_THRESHOLD = 16;
 const SNAP_MARGIN = 12;
 function snapToWorkAreaEdges(pos, size, wa, threshold) {
-  const t = typeof threshold === 'number' && threshold >= 0 ? threshold : SNAP_THRESHOLD;
-  if (!pos || !size || !wa)
-    return { x: pos ? pos.x : 0, y: pos ? pos.y : 0, snappedX: false, snappedY: false };
-  const left = wa.x + SNAP_MARGIN;
-  const right = wa.x + wa.width - size.width - SNAP_MARGIN;
-  const top = wa.y + SNAP_MARGIN;
-  const bottom = wa.y + wa.height - size.height - SNAP_MARGIN;
-  let x = pos.x;
-  let y = pos.y;
+  // ПВИД229: NaN/Infinity в позиции, размере, workArea или пороге не
+  // уходят координатой окну: позиция падает на левый верхний угол
+  // workArea с отступом, порог — на дефолт.
+  const t =
+    typeof threshold === 'number' && Number.isFinite(threshold) && threshold >= 0
+      ? Math.min(threshold, 64)
+      : SNAP_THRESHOLD;
+  const waX = finiteOr(wa && wa.x, 0);
+  const waY = finiteOr(wa && wa.y, 0);
+  const waW = Math.max(0, finiteOr(wa && wa.width, 0));
+  const waH = Math.max(0, finiteOr(wa && wa.height, 0));
+  const sizeW = Math.max(0, finiteOr(size && size.width, 0));
+  const sizeH = Math.max(0, finiteOr(size && size.height, 0));
+  const left = waX + SNAP_MARGIN;
+  const right = waX + waW - sizeW - SNAP_MARGIN;
+  const top = waY + SNAP_MARGIN;
+  const bottom = waY + waH - sizeH - SNAP_MARGIN;
+  let x = finiteOr(pos && pos.x, left);
+  let y = finiteOr(pos && pos.y, top);
   let snappedX = false;
   let snappedY = false;
   // Ближайший край выигрывает; при равной близости — левый/верхний.
@@ -40,8 +66,10 @@ function snapToWorkAreaEdges(pos, size, wa, threshold) {
 }
 
 // ---------- п.17: включённые виды и цикл ----------
-// Порядок и подписи — как в рендерере (allViews). «Основной» выключить
-// нельзя: это дом виджета и точка возврата при скрытом текущем виде.
+// Порядок и подписи — как в рендерере (allViews). ПВ п.8б: «Основной»
+// отключается как любой вид (кастомизация без форса), но последний
+// включённый вид панель не даёт выключить, а все выключены — фолбэк
+// на main в enabledWidgetViews, виджет никогда не пустой.
 const WIDGET_VIEWS = [
   ['main', 'Основной'],
   ['session', 'Сессия'],
@@ -99,10 +127,12 @@ function hoverDimOpacity() {
 function dailyGoalView(progress, goals) {
   const p = progress || {};
   const g = goals || {};
-  const targetBattles = Number(g.targetBattles) || 0;
-  const targetWinrate = Number(g.targetWinrate) || 0;
-  if (targetBattles > 0) {
-    const battles = Math.max(0, Number(p.battles) || 0);
+  // ПВИД229: цель — целое положительное число боёв / процент 0–100;
+  // дробная цель 0.5 и цель 150% не цель, а битые настройки.
+  const targetBattles = strictCount(g.targetBattles);
+  const targetWinrate = strictPct(g.targetWinrate);
+  if (targetBattles != null && targetBattles > 0) {
+    const battles = strictCount(p.battles) || 0;
     const pct = Math.min(100, Math.round((100 * battles) / targetBattles));
     return {
       kind: 'battles',
@@ -122,9 +152,10 @@ function dailyGoalView(progress, goals) {
         (battles >= targetBattles ? ' — выполнена ✓' : ''),
     };
   }
-  if (targetWinrate > 0) {
-    const wr = typeof p.winrate === 'number' ? p.winrate : null;
-    const pct = wr == null ? 0 : Math.min(100, Math.round((100 * wr) / targetWinrate));
+  if (targetWinrate != null && targetWinrate > 0) {
+    // Винрейт дня вне 0–100 / NaN — неизвестен: честное «—», цель не закрыта.
+    const wr = strictPct(p.winrate);
+    const pct = wr == null ? null : Math.min(100, Math.round((100 * wr) / targetWinrate));
     return {
       kind: 'winrate',
       winrate: wr,
@@ -168,6 +199,11 @@ function sparklineData(battles) {
 function sparklineSvg(battles, width, height) {
   const data = sparklineData(battles);
   if (!data) return null;
+  // ПВИД229: явно заданные битые размеры — null, не SVG с минусами.
+  if (width != null && !(typeof width === 'number' && Number.isFinite(width) && width > 4))
+    return null;
+  if (height != null && !(typeof height === 'number' && Number.isFinite(height) && height > 4))
+    return null;
   const w = width || 56;
   const h = height || 18;
   const pad = 2;
@@ -239,10 +275,14 @@ function gotoViewFor(key, current, settings) {
 // Клик против перетаскивания: движение меньше порога и быстро — клик.
 function isClickGesture(down, up) {
   if (!down || !up) return false;
+  // ПВИД229: NaN-координаты/время и отрицательная длительность — не клик.
+  const vals = [down.x, down.y, up.x, up.y, down.t, up.t];
+  if (!vals.every((v) => typeof v === 'number' && Number.isFinite(v))) return false;
   const dx = up.x - down.x;
   const dy = up.y - down.y;
   if (Math.hypot(dx, dy) > 5) return false;
-  if (typeof down.t === 'number' && typeof up.t === 'number' && up.t - down.t > 600) return false;
+  const dt = up.t - down.t;
+  if (dt < 0 || dt > 600) return false;
   return true;
 }
 
@@ -250,24 +290,37 @@ function isClickGesture(down, up) {
 // Только реальные цифры; неизвестное честно опускается, а не рисуется
 // нулём. Формат — plain text для Discord/Telegram/форума.
 function fmtNum(v) {
-  return typeof v === 'number' && Number.isFinite(v)
-    ? String(Math.round(v)).replace(/\B(?=(\d{3})+(?!\d))/g, ' ')
-    : null;
+  const n = strictNonNeg(v);
+  return n != null ? String(Math.round(n)).replace(/\B(?=(\d{3})+(?!\d))/g, ' ') : null;
+}
+function fmtCount(v) {
+  const n = strictCount(v);
+  return n != null ? String(n).replace(/\B(?=(\d{3})+(?!\d))/g, ' ') : null;
 }
 function fmtPct(v) {
-  return typeof v === 'number' && Number.isFinite(v)
-    ? String(Math.round(v * 100) / 100).replace('.', ',') + '%'
-    : null;
+  const n = strictPct(v);
+  return n != null ? String(Math.round(n * 100) / 100).replace('.', ',') + '%' : null;
+}
+// ПВИД229: ник одной строкой — перевод строки в нике не подделывает
+// строки статистики в копируемом тексте.
+function cleanNick(v) {
+  if (typeof v !== 'string') return '';
+  let stripped = '';
+  for (const ch of v) {
+    const code = ch.codePointAt(0);
+    stripped += code < 32 || code === 127 ? ' ' : ch;
+  }
+  return stripped.replace(/\s+/g, ' ').trim().slice(0, 64);
 }
 function buildStatsText(input) {
   const d = input || {};
   const lines = [];
-  const nick = d.nickname ? String(d.nickname) : '';
+  const nick = cleanNick(d.nickname);
   lines.push('Blitz Stats' + (nick ? ' — ' + nick : ''));
   const c = d.career || null;
   if (c) {
     const parts = [];
-    const b = fmtNum(c.totalBattles != null ? c.totalBattles : c.regularBattles);
+    const b = fmtCount(c.totalBattles != null ? c.totalBattles : c.regularBattles);
     if (b) parts.push(b + ' боёв');
     const wr = fmtPct(c.winrate);
     if (wr) parts.push('винрейт ' + wr);
@@ -276,10 +329,13 @@ function buildStatsText(input) {
     if (parts.length) lines.push('Карьера: ' + parts.join(' · '));
   }
   const s = d.session || null;
-  if (s && typeof s.battles === 'number') {
-    if (s.battles > 0) {
-      const parts = [s.battles + ' ' + pluralRu(s.battles, 'бой', 'боя', 'боёв')];
-      if (typeof s.wins === 'number') parts.push(s.wins + ' побед');
+  const sBattles = s ? strictCount(s.battles) : null;
+  if (sBattles != null) {
+    if (sBattles > 0) {
+      const parts = [sBattles + ' ' + pluralRu(sBattles, 'бой', 'боя', 'боёв')];
+      const sWins = strictCount(s.wins);
+      // Побед больше боёв не бывает: битый счётчик опускается.
+      if (sWins != null && sWins <= sBattles) parts.push(sWins + ' побед');
       const wr = fmtPct(s.winrate);
       if (wr) parts.push('винрейт ' + wr);
       const dmg = fmtNum(s.avgDamage);
@@ -289,15 +345,20 @@ function buildStatsText(input) {
       lines.push('Сессия: боёв ещё не было');
     }
   }
-  if (d.streak && d.streak.n > 0) {
+  const streakN = d.streak ? strictCount(d.streak.n) : null;
+  if (streakN != null && streakN > 0 && (d.streak.kind === 'W' || d.streak.kind === 'L')) {
     lines.push(
-      'Серия: ' + d.streak.n + ' ' + (d.streak.kind === 'W' ? 'побед' : 'поражений') + ' подряд',
+      'Серия: ' + streakN + ' ' + (d.streak.kind === 'W' ? 'побед' : 'поражений') + ' подряд',
     );
   }
-  if (d.goal)
+  if (d.goal && typeof d.goal.label === 'string' && !/[\r\n]/.test(d.goal.label)) {
+    const pct = strictPct(d.goal.pct);
     lines.push(
-      'Цель дня: ' + d.goal.label + (d.goal.done ? ' — выполнена ✓' : ' (' + d.goal.pct + '%)'),
+      'Цель дня: ' +
+        d.goal.label +
+        (d.goal.done ? ' — выполнена ✓' : pct != null ? ' (' + pct + '%)' : ''),
     );
+  }
   return lines.join('\n');
 }
 function pluralRu(n, one, few, many) {

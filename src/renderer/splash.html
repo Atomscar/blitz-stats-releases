@@ -38,6 +38,8 @@
   @keyframes spin { to { transform: rotate(360deg); } }
   .status { font-size: 13px; color: #8fa3bd; }
   @media (prefers-reduced-motion: reduce) {
+    *, *::before, *::after { animation: none !important; transition: none !important; }
+    button, [role="button"], a { transform: none !important; }
     .spin, .splash-logo-wrap, .splash-logo-3d { animation: none; }
   }
 </style>

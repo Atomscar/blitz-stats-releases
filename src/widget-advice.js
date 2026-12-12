@@ -17,6 +17,7 @@ const num = Quality.num;
 const currentStreak = Quality.currentStreak;
 const ADVICE_TTL_MS = 90 * 1000;
 const ADVICE_GATEWAY_COOLDOWN_MS = 3 * 60 * 1000;
+const WIDGET_SIZES = ['compact', 'medium', 'wide']; // как widget-layout SIZE_FACTOR
 
 // Результаты боёв ТЕКУЩЕЙ сессии в порядке «старые → новые»:
 // [{win:boolean, damage:number|null, at}]. Источник правды —
@@ -33,17 +34,26 @@ function sessionResults(sessionBattles, battleHistory, sessionStartedAt) {
     const t = at ? Date.parse(at) : null;
     return t == null || !Number.isFinite(t) || t >= startMs - 1000;
   };
+  // ПВИД229: исход известен только явно — wins 1/0 или win boolean.
+  // Бой без результата (ничья/неизвестно) и wins=2 при battles=1 не
+  // становятся поражением: тильт по выдуманным поражениям запрещён.
+  // Урон отрицательный — битые данные, null, не цифра рекорда.
+  const dmgOrNull = (v) => {
+    const d = num(v);
+    return d != null && d >= 0 ? d : null;
+  };
   const hist = (Array.isArray(battleHistory) ? battleHistory : [])
     .filter((e) => e && e.battles === 1 && inSession(e.at))
-    .map((e) => ({
-      win: e.wins === 1 || e.win === true,
-      damage: num(e.damage),
-      at: e.at || null,
-    }));
+    .map((e) => {
+      const win =
+        e.wins === 1 ? true : e.wins === 0 ? false : typeof e.win === 'boolean' ? e.win : null;
+      return win == null ? null : { win: win, damage: dmgOrNull(e.damage), at: e.at || null };
+    })
+    .filter(Boolean);
   if (hist.length) return hist;
   return (Array.isArray(sessionBattles) ? sessionBattles : [])
     .filter((e) => e && typeof e.win === 'boolean' && inSession(e.at))
-    .map((e) => ({ win: e.win === true, damage: num(e.damage), at: e.at || null }));
+    .map((e) => ({ win: e.win === true, damage: dmgOrNull(e.damage), at: e.at || null }));
 }
 
 function tiltState(results, threshold) {
@@ -68,14 +78,15 @@ function adviceEvent(input) {
   if (lb?.battles !== 1 || typeof lb.win !== 'boolean') return null;
   const results = Array.isArray(o.results) ? o.results : [];
   const tilt = tiltState(results);
-  const dmg = num(lb.damage);
+  const dmgRaw = num(lb.damage);
+  const dmg = dmgRaw != null && dmgRaw >= 0 ? dmgRaw : null; // ПВИД229: рекорд не на отрицательном уроне
   let sessionRecord = false;
   let prevRecord = null;
   if (dmg != null && results.length >= 3) {
     const prev = results
       .slice(0, -1)
       .map((r) => num(r.damage))
-      .filter((d) => d != null);
+      .filter((d) => d != null && d >= 0);
     if (prev.length >= 2) {
       prevRecord = Math.max.apply(null, prev);
       sessionRecord = dmg > prevRecord;
@@ -100,7 +111,7 @@ function autoCompactOnLaunch(state, opts) {
   state.override = false;
   state.active = false;
   state.prevSize = null;
-  if (o.enabled !== false && o.userSize && o.userSize !== 'compact') {
+  if (o.enabled !== false && WIDGET_SIZES.includes(o.userSize) && o.userSize !== 'compact') {
     state.active = true;
     state.prevSize = o.userSize;
   }
@@ -131,7 +142,7 @@ function autoCompactSetEnabled(state, enabled, userSize) {
     state.active = false;
     return state;
   }
-  if (state.gameRunning && userSize && userSize !== 'compact') {
+  if (state.gameRunning && WIDGET_SIZES.includes(userSize) && userSize !== 'compact') {
     state.override = false;
     state.active = true;
     state.prevSize = userSize;
@@ -140,7 +151,8 @@ function autoCompactSetEnabled(state, enabled, userSize) {
 }
 function effectiveWidgetSize(state, userSize) {
   if (state?.active && !state.override) return 'compact';
-  return userSize || 'medium';
+  // ПВИД229: мусорный размер не проходит насквозь в раскладку окна.
+  return WIDGET_SIZES.includes(userSize) ? userSize : 'medium';
 }
 
 module.exports = {

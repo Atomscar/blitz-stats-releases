@@ -36,9 +36,14 @@ h1,h2,h3{font-family:'Russo One','Manrope','Inter','Segoe UI',Arial,sans-serif;f
 .chart-line.chart-done{animation:none;stroke-dashoffset:0}
 @keyframes chartDraw{to{stroke-dashoffset:0}}
 @media (prefers-reduced-motion: reduce){.chart-line{animation:none;stroke-dashoffset:0}}
-/* Reduced-motion честно и целиком: никаких бесконечных анимаций и переходов,
-   кнопки не «танцуют» (доступность + стабильность UI). */
-@media (prefers-reduced-motion: reduce){*,*::before,*::after{animation:none!important;transition:none!important;scroll-behavior:auto!important}}
+/* Reduced-motion честно и целиком: никаких анимаций и переходов, а у
+   ВСЕГО интерактива ещё и transform:none — hover-подъём .btn.primary и
+   :active scale иначе двигали кнопку мгновенно (transition уже нет),
+   и клик/тест видели «нестабильный» элемент. tabular-nums: тикающие
+   цифры в подписях кнопок не меняют их ширину. */
+@media (prefers-reduced-motion: reduce){*,*::before,*::after{animation:none!important;transition:none!important;scroll-behavior:auto!important;will-change:auto!important}
+button,.btn,[role="button"],a,input,select,textarea,summary,.theme-tile,.accent-dot{transform:none!important}
+button,.btn{font-variant-numeric:tabular-nums}}
 html,body{background:#0f141c;color:#e8edf3;font-family:'Inter','Segoe UI',Arial,sans-serif;overflow-x:hidden}
 /* 2.2.0: цвет акцента — одна переменная, её меняют кружки на вкладке «Оформление» (как на сайте). */
 :root{--accent:#ff7a1a;--accent2:#e85d04;--accent-soft:#ffb347;--chart-lab:#a9b8c9;--chart-val:#e8edf3}
@@ -2688,11 +2693,16 @@ if (window.blitz && window.blitz.onCelebrate) window.blitz.onCelebrate((d) => { 
 // с мышью (pointer:fine), без тачскринов и без reduced-motion.
 (function bindTankTilt(){
   try {
-    if (!window.matchMedia || !matchMedia('(pointer:fine)').matches || matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+    if (!window.matchMedia || !matchMedia('(pointer:fine)').matches) return;
     const app = document.getElementById('app'); if (!app) return;
     let cur = null;
     const reset = () => { if (cur) { cur.style.transform = ''; cur = null; } };
+    // Reduced-motion живьём, не снимок при загрузке: включили при живом
+    // окне — tilt гаснет и сбрасывает уже применённый transform.
+    const tiltMq = matchMedia('(prefers-reduced-motion: reduce)');
+    if (tiltMq.addEventListener) tiltMq.addEventListener('change', reset);
     app.addEventListener('pointermove', (e) => {
+      if (tiltMq.matches) { reset(); return; }
       const t = (e.target && e.target.closest) ? e.target.closest('[data-tilt]') : null;
       if (!t) { reset(); return; }
       if (cur && cur !== t) cur.style.transform = '';
