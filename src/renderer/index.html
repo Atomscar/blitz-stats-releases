@@ -261,7 +261,7 @@ body.widget .wrap{max-width:none;padding:0;margin:0}
 body.widget:not(.widget-settings) #app{height:100vh;display:flex;flex-direction:column;overflow:hidden}
 body.widget .w-strip{flex-wrap:wrap;flex:none;gap:4px;padding-left:8px;overflow:visible;min-height:58px;box-sizing:border-box;align-content:center} /* ПВ п.6 + ПН: min-height фиксирует Y кнопок шапки между видами; wrap — все включённые строки конструктора видны (перенос, не исчезновение), геометрия окна константна */
 .w-strip,.w-sub,.w-tanks,.w-advice,.w-tilt,.w-stale{background:var(--w-plate-bg,rgba(16,22,31,.92))}
-body.widget[data-wpalette] .w-item .lab{color:var(--w-pal-accent)}body.widget[data-wpalette] .w-sub,body.widget[data-wpalette] .w-sub b{color:var(--w-pal-text)}body.widget[data-wpalette] .w-delta-pill.w-delta-up{background:var(--w-pal-good);border-color:var(--w-pal-good)}body.widget[data-wpalette] .w-delta-pill.w-delta-down{background:var(--w-pal-bad);border-color:var(--w-pal-bad)} /* 2.2.9 палитры применимые: цифры пороговых цветов не трогаем */
+body.widget[data-wpalette] .w-item .lab{color:var(--w-pal-accent)}body.widget[data-wpalette] .w-sub,body.widget[data-wpalette] .w-sub b{color:var(--w-pal-text)}body.widget[data-wpalette] .w-delta-pill.w-delta-up{background:var(--w-pal-good);border-color:var(--w-pal-good)}body.widget[data-wpalette] .w-delta-pill.w-delta-down{background:var(--w-pal-bad);border-color:var(--w-pal-bad)}body.widget[data-wpalette] .w-delta-pill.w-delta-up{color:var(--w-pal-pill-up)}body.widget[data-wpalette] .w-delta-pill.w-delta-down{color:var(--w-pal-pill-down)}body.widget[data-wpalette] .w-tank-row,body.widget[data-wpalette] .w-advice,body.widget[data-wpalette] .w-tilt,body.widget[data-wpalette] .w-stale{color:var(--w-pal-text)}body.widget[data-wpalette] .w-tank-row .nm small{color:var(--w-pal-text);opacity:.75}body.widget[data-wpalette] .w-tank-row:hover{background:transparent;color:var(--w-pal-accent)} /* ППАЛ229: весь текст плашки палитрой, пороговые оттенки цифр адаптирует scaleInk */
 body.full .card{content-visibility:auto;contain-intrinsic-size:auto 240px} /* п.149: длинные экраны не рендерят карточки вне вьюпорта */
 .w-tanks{flex:1 1 auto;min-height:0;max-height:100%;overflow-y:auto} /* buyer-audit229: прокручиваемый контейнер ограничен высотой окна */
 .w-sub,.w-advice,.w-tilt,.w-stale{flex:none}
@@ -1261,7 +1261,8 @@ function widgetColorThresholds(kind, def) {
 // цифр/колец на белом >=4.5:1); тёмная тема и виджет не меняются.
 function scaleInk(c){
   try{
-    if(document.body && document.body.dataset.scheme==='light' && !(typeof IS_WIDGET!=='undefined' && IS_WIDGET)){
+    const wpaletteLight = document.body && document.body.dataset.wpalette==='light';
+    if(document.body && (wpaletteLight || (document.body.dataset.scheme==='light' && !(typeof IS_WIDGET!=='undefined' && IS_WIDGET)))){
       return {'#b07dff':'#7c3aed','#5aa2ff':'#1d4ed8','#3fce62':'#15803d','#e8edf3':'#1a2430','#ff6b6b':'#b91c1c'}[c] || c;
     }
   }catch(e){ /* цвет по умолчанию */ }
@@ -6694,6 +6695,9 @@ function widgetBgMode() {
 }
 function applyWidgetPalette229(){
   const key=(S&&S.settings&&S.settings.widgetPalette)||'';
+  // ППАЛ229: фон «с картинкой танка» тёмный — светлая палитра поверх
+  // него нечитаема (~1,07:1), поэтому в этом режиме не применяется.
+  if(widgetBgMode()==='tank'&&key==='light'){delete document.body.dataset.wpalette;return;}
   const vars=(typeof Coach229!=='undefined'&&key)?Coach229.paletteCssVars(key):null;
   if(vars){document.body.dataset.wpalette=key;for(const [k,v] of Object.entries(vars))document.documentElement.style.setProperty(k,v);}
   else{delete document.body.dataset.wpalette;}
@@ -6820,6 +6824,8 @@ function widgetPanelHtml(views, v, sizes, wSize, wOp, wStatsOp, wStats, fontSize
     <div class="w-set-row" id="wSetAccents">${ACCENTS.map(([k,l])=>{const chip={orange:'#ff7a1a',blue:'#2f8cff',green:'#2fbf71',purple:'#8b5cf6',red:'#ef4444'}[k]||'#8a97a5';const on=k===wAccent;return `<button data-accent="${k}" class="${on?'on':''}" aria-pressed="${on}" style="--chip:${chip}"><span class="w-chip-dot"></span>${on?'<span class="w-chip-check">✓</span>':''}${l}</button>`;}).join('')}</div>
     <div class="w-set-lab">Фон плашки</div>
     <div class="w-set-row" id="wSetBgs">${BGS.map(([k,l])=>`<button data-bg="${k}" class="${k===wBg?'on':''}">${l}</button>`).join('')}</div>
+    <div class="w-set-lab">Палитра плашки</div>
+    <div class="w-set-row" id="wSetPalettes">${[['','Как было'],['premium','Премиум тёмная'],['military','Военная'],['neon','Неон'],['light','Светлая'],['emerald','Изумрудная'],['ice','Ледяная']].map(([k,l])=>`<button data-wpalette-set="${k}" class="${k===((S.settings&&S.settings.widgetPalette)||'')?'on':''}" title="Палитра плашки виджета${k==='light'?' (с фоном «С картинкой танка» не применяется — картинка тёмная)':''}">${l}</button>`).join('')}</div>
     <div style="margin-top:10px"><button class="w-btn-txt" id="wSetResetPos" title="Вернуть виджет в правый верхний угол экрана">⟲ Вернуть на место</button></div>
     <div class="w-set-lab">Сброс</div>
     <div><button class="w-btn-txt" id="wSetResetWidget" title="Вернуть все настройки виджета к значениям по умолчанию: вид, строки, размер, прозрачность, акцент, позиция. Аккаунт, сессия и лицензия не тронуты.">Сбросить настройки виджета</button></div>
@@ -6908,6 +6914,7 @@ function bindWidgetPanel() {
   if (cu) cu.onchange = async () => { await window.blitz.saveSettings({ widgetCountUp: cu.checked }); if (S.settings) S.settings.widgetCountUp = cu.checked; if (!cu.checked) wCancelCountUps(); renderDirect(); };
   document.querySelectorAll('#wSetAccents button').forEach(b => b.onclick = async () => { await window.blitz.saveSettings({widgetAccent: b.dataset.accent}); if (S.settings) S.settings.widgetAccent = b.dataset.accent; renderDirect(); });
   document.querySelectorAll('#wSetBgs button').forEach(b => b.onclick = async () => { await window.blitz.saveSettings({widgetBg: b.dataset.bg}); if (S.settings) S.settings.widgetBg = b.dataset.bg; renderDirect(); });
+  document.querySelectorAll('#wSetPalettes button').forEach(b => b.onclick = async () => { await window.blitz.saveSettings({widgetPalette: b.dataset.wpaletteSet}); if (S.settings) S.settings.widgetPalette = b.dataset.wpaletteSet; renderDirect(); });
   const op = document.getElementById('wSetOpacity');
   if (op) {
     op.oninput = () => { const val = Number(op.value) / 100; applyWidgetBackground(val); document.body.classList.toggle('w-bg0', val === 0); const l = document.getElementById('wSetOpVal'); if (l) l.textContent = op.value + '%'; };

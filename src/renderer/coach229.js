@@ -601,6 +601,8 @@
       accent: '#f7c948',
       good: '#3fce62',
       bad: '#ff6b6b',
+      pillUp: '#052b12',
+      pillDown: '#2b0505',
     },
     military: {
       label: 'Военная',
@@ -609,6 +611,8 @@
       accent: '#c9b458',
       good: '#7ac74f',
       bad: '#e06c4f',
+      pillUp: '#052b12',
+      pillDown: '#2b0505',
     },
     neon: {
       label: 'Неон',
@@ -617,6 +621,8 @@
       accent: '#22d3ee',
       good: '#34f5c5',
       bad: '#f471b5',
+      pillUp: '#052b12',
+      pillDown: '#2b0505',
     },
     light: {
       label: 'Светлая',
@@ -625,6 +631,8 @@
       accent: '#b45309',
       good: '#15803d',
       bad: '#dc2626',
+      pillUp: '#ffffff',
+      pillDown: '#ffffff',
     },
     emerald: {
       label: 'Изумрудная',
@@ -633,6 +641,8 @@
       accent: '#34d399',
       good: '#4ade80',
       bad: '#fb7185',
+      pillUp: '#052b12',
+      pillDown: '#2b0505',
     },
     ice: {
       label: 'Ледяная',
@@ -641,6 +651,8 @@
       accent: '#7dd3fc',
       good: '#5eead4',
       bad: '#fda4af',
+      pillUp: '#052b12',
+      pillDown: '#2b0505',
     },
   };
   function hexRgb(hex) {
@@ -664,7 +676,7 @@
   }
   function validatePalette(p) {
     if (!p || typeof p !== 'object') return { ok: false, reason: 'Палитра не задана.' };
-    for (const k of ['bg', 'text', 'accent', 'good', 'bad'])
+    for (const k of ['bg', 'text', 'accent', 'good', 'bad', 'pillUp', 'pillDown'])
       if (!hexRgb(p[k])) return { ok: false, reason: 'Цвет ' + k + ' должен быть #RRGGBB.' };
     // Проверяются ВСЕ цвета цифр к фону, не только text: accent/good/bad
     // тоже несут цифры и не должны сливаться с фоном.
@@ -674,6 +686,26 @@
       contrasts[k] = contrastRatio(p[k], p.bg);
       if (!(contrasts[k] >= 4.5)) bad.push(k + ' ' + contrasts[k] + ':1');
     }
+    // Текст пилюли дельты на good/bad — та же планка 4,5:1 (ППАЛ229:
+    // у светлой палитры тёмный текст давал 3,08:1, нужен белый).
+    contrasts.pillUp = contrastRatio(p.pillUp, p.good);
+    contrasts.pillDown = contrastRatio(p.pillDown, p.bad);
+    if (!(contrasts.pillUp >= 4.5)) bad.push('pillUp ' + contrasts.pillUp + ':1');
+    if (!(contrasts.pillDown >= 4.5)) bad.push('pillDown ' + contrasts.pillDown + ':1');
+    // Альфа плашки: фон — rgba(bg, opacity), дефолт 0.92 поверх игры.
+    // Честный композит на худший подклад (чёрный и белый): основной
+    // текст обязан держать 4,5:1 и при opacity 0.92, а не только на
+    // непрозрачном фоне. При opacity ниже гарантия не обещается.
+    const composite = (under) =>
+      '#' +
+      hexRgb(p.bg)
+        .map((v) => Math.round(v * 0.92 + under * 0.08).toString(16).padStart(2, '0'))
+        .join('');
+    contrasts.textAlpha = Math.min(
+      contrastRatio(p.text, composite(0)),
+      contrastRatio(p.text, composite(255)),
+    );
+    if (!(contrasts.textAlpha >= 4.5)) bad.push('textAlpha ' + contrasts.textAlpha + ':1');
     return {
       ok: bad.length === 0,
       contrast: contrasts.text,
@@ -694,6 +726,8 @@
       '--w-pal-accent': p.accent,
       '--w-pal-good': p.good,
       '--w-pal-bad': p.bad,
+      '--w-pal-pill-up': p.pillUp,
+      '--w-pal-pill-down': p.pillDown,
     };
   }
   const WIDGET_PRESETS = {
