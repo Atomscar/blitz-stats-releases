@@ -1,0 +1,594 @@
+// Blitz Stats 2.2.8, пакет П6 (№119–123, 132–134): чистые модели
+// Честность цифр: невозможное/отсутствующее — null («—» в UI), без
+// clamp вместо честности; производные пересчитываются из тоталов.
+((root, factory) => {
+  if (typeof module === 'object' && module.exports) module.exports = factory();
+  else root.SectionP6 = factory();
+})(typeof self !== 'undefined' ? self : this, () => {
+  function esc(v) {
+    return String(v == null ? '' : v)
+      .replace(/&/g, '&amp;')
+      .replace(/</g, '&lt;')
+      .replace(/>/g, '&gt;')
+      .replace(/"/g, '&quot;')
+      .replace(/'/g, '&#39;');
+  }
+  function num(v) {
+    return typeof v === 'number' && Number.isFinite(v) && v >= 0 ? v : null;
+  }
+  function pctOf(part, whole) {
+    const p = num(part);
+    const w = num(whole);
+    if (p == null || !w || p > w) return null;
+    return Math.round((10000 * p) / w) / 100;
+  }
+  function fmtInt(v) {
+    const n = num(v);
+    return n == null ? '—' : Math.round(n).toLocaleString('ru-RU');
+  }
+  function fmtPct(v) {
+    const n = num(v);
+    return n == null || n > 100 ? '—' : n.toFixed(2).replace('.', ',') + '%';
+  }
+  // ---------- №119: сравнение игроков ----------
+  function careerSide(c, nickname) {
+    const x = c || {};
+    const battles = num(x.regularBattles);
+    return {
+      nickname: String(nickname || x.nickname || 'Игрок').slice(0, 32),
+      battles: battles,
+      wins: num(x.wins),
+      winrate: pctOf(x.wins, battles),
+      avgDamage: battles && num(x.damageDealt) != null ? Math.round(x.damageDealt / battles) : null,
+      wn8: num(x.wn8),
+      survival: pctOf(x.survived, battles),
+      accuracy: pctOf(x.hits, x.shots),
+      avgXp: battles && num(x.xp) != null ? Math.round(x.xp / battles) : null,
+    };
+  }
+  const COMPARE_ROWS = [
+    ['winrate', 'Винрейт', 'pct'],
+    ['battles', 'Бои', 'int'],
+    ['wins', 'Победы', 'int'],
+    ['avgDamage', 'Средний урон', 'int'],
+    ['wn8', 'WN8', 'int'],
+    ['survival', 'Выживаемость', 'pct'],
+    ['accuracy', 'Точность', 'pct'],
+    ['avgXp', 'Средний опыт', 'int'],
+  ];
+  function compareModel(me, opp, meNick, oppNick) {
+    const a = careerSide(me, meNick);
+    const b = careerSide(opp, oppNick);
+    const rows = COMPARE_ROWS.map((r) => {
+      const va = a[r[0]];
+      const vb = b[r[0]];
+      const both = va != null && vb != null;
+      return {
+        key: r[0],
+        label: r[1],
+        kind: r[2],
+        me: va,
+        opp: vb,
+        delta: both ? Math.round((va - vb) * 100) / 100 : null,
+        winner: !both || va === vb ? null : va > vb ? 'me' : 'opp',
+      };
+    });
+    return {
+      me: a,
+      opp: b,
+      rows: rows,
+      wn8Note:
+        a.wn8 == null || b.wn8 == null
+          ? 'WN8 показан, только когда эталонные средние загружены и по танкам хватает данных; иначе честное «—».'
+          : 'WN8 — по эталонным средним, одинаковая база для обоих.',
+    };
+  }
+  function topTanksModel(rows, limit) {
+    const list = (Array.isArray(rows) ? rows : [])
+      .filter((t) => t && num(t.battles) > 0)
+      .map((t) => ({
+        tankId: t.tankId != null ? t.tankId : t.tank_id,
+        name: String(t.name || 'Танк ' + (t.tankId != null ? t.tankId : t.tank_id)).slice(0, 48),
+        battles: t.battles,
+        winrate: pctOf(t.wins, t.battles),
+        avgDamage:
+          num(t.damageTotal != null ? t.damageTotal : t.damage) != null
+            ? Math.round((t.damageTotal != null ? t.damageTotal : t.damage) / t.battles)
+            : num(t.avgDamage),
+      }))
+      .sort((x, y) => y.battles - x.battles);
+    return list.slice(0, limit || 5);
+  }
+  // ---------- №120: календарь / тепловая карта ----------
+  const WEEKDAYS_RU = [
+    'понедельник',
+    'вторник',
+    'среда',
+    'четверг',
+    'пятница',
+    'суббота',
+    'воскресенье',
+  ];
+  function dayKeyValid(s) {
+    if (typeof s !== 'string') return false;
+    const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(s);
+    if (!m) return false;
+    const d = new Date(Date.UTC(+m[1], +m[2] - 1, +m[3]));
+    return (
+      d.getUTCFullYear() === +m[1] && d.getUTCMonth() === +m[2] - 1 && d.getUTCDate() === +m[3]
+    );
+  }
+  function shiftDay(s, delta) {
+    const p = s.split('-');
+    const d = new Date(Date.UTC(+p[0], +p[1] - 1, +p[2] + delta));
+    return (
+      d.getUTCFullYear() +
+      '-' +
+      String(d.getUTCMonth() + 1).padStart(2, '0') +
+      '-' +
+      String(d.getUTCDate()).padStart(2, '0')
+    );
+  }
+  function calendarModel(days, todayStr, spanDays) {
+    const span = Math.min(182, Math.max(7, Math.round(spanDays) || 84));
+    if (!dayKeyValid(todayStr)) return { available: false, note: 'Нет сегодняшней даты.' };
+    const byDate = {};
+    let invalidDays = 0;
+    (Array.isArray(days) ? days : []).forEach((d) => {
+      if (!d || !dayKeyValid(d.date)) return;
+      const b = num(d.battles);
+      const w = num(d.wins);
+      if (!b || w == null || w > b) {
+        invalidDays++;
+        return;
+      }
+      byDate[d.date] = {
+        date: d.date,
+        battles: b,
+        wins: w,
+        winrate: pctOf(w, b),
+        avgDamage: num(d.avgDamage),
+        wn8: num(d.wn8),
+      };
+    });
+    const cells = [];
+    const weekday = WEEKDAYS_RU.map((name, i) => ({
+      index: i,
+      name: name,
+      battles: 0,
+      wins: 0,
+      days: 0,
+      winrate: null,
+    }));
+    let totalBattles = 0;
+    let totalWins = 0;
+    let playedDays = 0;
+    for (let i = span - 1; i >= 0; i--) {
+      const date = shiftDay(todayStr, -i);
+      const data = byDate[date] || null;
+      cells.push({ date: date, data: data });
+      if (data) {
+        playedDays++;
+        totalBattles += data.battles;
+        totalWins += data.wins;
+        const p = date.split('-');
+        const wd = (new Date(Date.UTC(+p[0], +p[1] - 1, +p[2])).getUTCDay() + 6) % 7;
+        weekday[wd].battles += data.battles;
+        weekday[wd].wins += data.wins;
+        weekday[wd].days++;
+      }
+    }
+    weekday.forEach((w) => {
+      w.winrate = pctOf(w.wins, w.battles);
+    });
+    const enough = weekday.filter((w) => w.battles >= 10 && w.winrate != null);
+    let best = null;
+    let worst = null;
+    if (enough.length >= 2) {
+      const sorted = enough.slice().sort((x, y) => y.winrate - x.winrate);
+      best = sorted[0];
+      worst = sorted[sorted.length - 1];
+      if (best.winrate === worst.winrate) {
+        best = null;
+        worst = null;
+      }
+    }
+    return {
+      available: playedDays > 0,
+      spanDays: span,
+      cells: cells,
+      weekday: weekday,
+      bestWeekday: best,
+      worstWeekday: worst,
+      playedDays: playedDays,
+      totalBattles: totalBattles,
+      winrate: pctOf(totalWins, totalBattles),
+      invalidDays: invalidDays,
+      note: 'Пустая ячейка — нет снимка за день, а не ноль боёв. WN8 дня не считается: снимки не хранят засвет и фраги по дням.',
+    };
+  }
+  // ---------- №121: recap «Мой путь» ----------
+  function recapModel(input) {
+    const i = input || {};
+    const c = i.career || {};
+    const battles = num(c.regularBattles);
+    const created = num(i.createdAt != null ? i.createdAt : c.createdAt);
+    const now = num(i.now) || Date.now();
+    let years = null;
+    if (created && created * 1000 < now) {
+      years = Math.round(((now - created * 1000) / (365.25 * 86400000)) * 10) / 10;
+    }
+    const top = topTanksModel(i.topTanks, 1)[0] || null;
+    const hist = (Array.isArray(i.battleHistory) ? i.battleHistory : []).filter(
+      (e) => e && e.battles === 1 && num(e.damage) != null,
+    );
+    const bestBattle = hist.length ? hist.reduce((m, e) => (e.damage > m.damage ? e : m)) : null;
+    const medals = i.medals && typeof i.medals === 'object' ? i.medals : null;
+    return {
+      nickname: String(i.nickname || c.nickname || 'Игрок').slice(0, 32),
+      periodLabel: String(i.periodLabel || 'за всё время (официальные данные)').slice(0, 80),
+      empty: !battles,
+      yearsInGame: years,
+      battles: battles,
+      winrate: pctOf(c.wins, battles),
+      totalDamage: num(c.damageDealt),
+      avgDamage: battles && num(c.damageDealt) != null ? Math.round(c.damageDealt / battles) : null,
+      frags: num(c.frags),
+      medalsOwned: medals ? num(medals.owned != null ? medals.owned : medals.got) : null,
+      medalsTotal: medals ? num(medals.total) : null,
+      bestTank: top,
+      bestBattle: bestBattle
+        ? {
+            damage: bestBattle.damage,
+            tank: String(bestBattle.tank || '').slice(0, 48) || null,
+            at: bestBattle.at || null,
+          }
+        : null,
+      recordDamage: num(c.recordDamage),
+      note:
+        years == null
+          ? 'Дата создания аккаунта сервером не отдана в текущих данных — «лет в игре» честно «—».'
+          : '',
+    };
+  }
+  // ---------- №123: коллекция медалей ----------
+  function medalsModel(all, owned, filter) {
+    const list = Array.isArray(all) ? all : [];
+    const own = owned && typeof owned === 'object' ? owned : {};
+    if (!list.length) return { available: false, note: 'Список всех медалей не загружен.' };
+    const rows = list
+      .filter((a) => a && (a.achievement_id != null || a.id != null))
+      .map((a) => {
+        const id = String(a.achievement_id != null ? a.achievement_id : a.id);
+        const count = num(own[id]) || 0;
+        const cur = num(a.progressCurrent);
+        const target = num(a.progressTarget);
+        return {
+          id: id,
+          name: String(a.name || id).slice(0, 80),
+          description: String(a.description || '').slice(0, 300),
+          condition: String(a.condition || '').slice(0, 300),
+          section: String(a.section || 'other'),
+          image: typeof a.image === 'string' ? a.image : null,
+          order: typeof a.order === 'number' && Number.isFinite(a.order) ? a.order : 999,
+          count: count,
+          owned: count > 0,
+          rarity: num(a.rarity) != null && a.rarity <= 100 ? a.rarity : null,
+          progress:
+            cur != null && target > 0 && cur <= target
+              ? { current: cur, target: target, remaining: target - cur }
+              : null,
+        };
+      })
+      .sort((x, y) => x.order - y.order || x.name.localeCompare(y.name, 'ru'));
+    const ownedCount = rows.filter((r) => r.owned).length;
+    const missing = rows.filter((r) => !r.owned);
+    const withProgress = missing
+      .filter((r) => r.progress)
+      .sort(
+        (x, y) =>
+          x.progress.remaining / x.progress.target - y.progress.remaining / y.progress.target,
+      );
+    const nextGoal = withProgress[0]
+      ? { row: withProgress[0], kind: 'progress' }
+      : missing[0]
+        ? { row: missing[0], kind: 'next-in-list' }
+        : null;
+    const f = filter === 'owned' || filter === 'missing' ? filter : 'all';
+    return {
+      available: true,
+      total: rows.length,
+      owned: ownedCount,
+      got: ownedCount,
+      missing: missing.length,
+      pct: rows.length ? Math.round((1000 * ownedCount) / rows.length) / 10 : null,
+      filter: f,
+      rows: f === 'all' ? rows : rows.filter((r) => (f === 'owned' ? r.owned : !r.owned)),
+      allRows: rows,
+      nextGoal: nextGoal,
+      rarityNote: rows.some((r) => r.rarity != null)
+        ? ''
+        : 'Редкость медалей сервер не публикует — процент не выдумывается.',
+    };
+  }
+  // ---------- №122: OCR-экономика ----------
+  function validateEconomyEntry(input, parsed, nowIso) {
+    const i = input || {};
+    const p = parsed || {};
+    const credits = num(i.credits != null ? i.credits : p.credits);
+    const xp = num(i.xp != null ? i.xp : p.xp);
+    if (credits == null && xp == null) {
+      return {
+        ok: false,
+        reason: 'no-numbers',
+        message:
+          'Не распознаны кредиты и опыт — вставьте текст экрана результатов или введите цифры вручную.',
+      };
+    }
+    if (credits != null && credits > 1000000)
+      return {
+        ok: false,
+        reason: 'credits-range',
+        message: 'Кредиты вне разумного диапазона (0–1 000 000).',
+      };
+    if (xp != null && xp > 10000)
+      return { ok: false, reason: 'xp-range', message: 'Опыт вне разумного диапазона (0–10 000).' };
+    const durationMin = num(i.durationMin);
+    if (durationMin != null && (durationMin <= 0 || durationMin > 60)) {
+      return {
+        ok: false,
+        reason: 'duration-range',
+        message: 'Длительность боя — от 0 до 60 минут.',
+      };
+    }
+    const fromText = typeof i.text === 'string' && i.text.trim().length > 0;
+    return {
+      ok: true,
+      entry: {
+        at: nowIso || new Date().toISOString(),
+        tank:
+          String(i.tank || '')
+            .trim()
+            .slice(0, 48) || null,
+        credits: credits,
+        xp: xp,
+        damage: num(p.damage),
+        win: typeof p.win === 'boolean' ? p.win : null,
+        durationMin: durationMin,
+        source: fromText ? 'ocr-screenshot' : 'manual-entry',
+        note: fromText ? 'Распознано со скриншота' : 'Введено вручную',
+      },
+    };
+  }
+  function economyModel(entries) {
+    const list = (Array.isArray(entries) ? entries : []).filter(
+      (e) => e && (num(e.credits) != null || num(e.xp) != null),
+    );
+    const byTank = {};
+    let creditsSum = 0;
+    let creditsN = 0;
+    let xpSum = 0;
+    let xpN = 0;
+    list.forEach((e) => {
+      const key = e.tank || 'Без танка';
+      if (!byTank[key])
+        byTank[key] = {
+          tank: key,
+          battles: 0,
+          credits: 0,
+          creditsN: 0,
+          xp: 0,
+          xpN: 0,
+          minutes: 0,
+          minutesN: 0,
+        };
+      const r = byTank[key];
+      r.battles++;
+      if (num(e.credits) != null) {
+        r.credits += e.credits;
+        r.creditsN++;
+        creditsSum += e.credits;
+        creditsN++;
+        if (num(e.durationMin) > 0) {
+          r.minutes += e.durationMin;
+          r.minutesN++;
+        }
+      }
+      if (num(e.xp) != null) {
+        r.xp += e.xp;
+        r.xpN++;
+        xpSum += e.xp;
+        xpN++;
+      }
+    });
+    const rows = Object.values(byTank)
+      .map((r) => ({
+        tank: r.tank,
+        battles: r.battles,
+        creditsPerBattle: r.creditsN ? Math.round(r.credits / r.creditsN) : null,
+        xpPerBattle: r.xpN ? Math.round(r.xp / r.xpN) : null,
+        creditsPerMinute: null,
+        _creditsWithMinutes: 0,
+        _minutes: r.minutes,
+      }))
+      .sort((x, y) => (y.creditsPerBattle || 0) - (x.creditsPerBattle || 0));
+    // Честный числитель кредитов/минуту: только бои с длительностью.
+    const cpm = {};
+    list.forEach((e) => {
+      if (num(e.credits) != null && num(e.durationMin) > 0) {
+        const key = e.tank || 'Без танка';
+        cpm[key] = cpm[key] || { credits: 0, minutes: 0 };
+        cpm[key].credits += e.credits;
+        cpm[key].minutes += e.durationMin;
+      }
+    });
+    rows.forEach((r) => {
+      const c = cpm[r.tank];
+      r.creditsPerMinute = c && c.minutes > 0 ? Math.round(c.credits / c.minutes) : null;
+      delete r._creditsWithMinutes;
+      delete r._minutes;
+    });
+    return {
+      available: list.length > 0,
+      battles: list.length,
+      avgCredits: creditsN ? Math.round(creditsSum / creditsN) : null,
+      avgXp: xpN ? Math.round(xpSum / xpN) : null,
+      rows: rows,
+      note: 'Только распознанные/введённые бои; официальная статистика не меняется. Кредитов/минуту — лишь где известна длительность.',
+    };
+  }
+  // ---------- №133: свой спарклайн временного ряда ----------
+  function sparklineModel(values, width, height) {
+    const w = width || 220;
+    const h = height || 44;
+    const pad = 3;
+    const vals = (Array.isArray(values) ? values : []).map((v) =>
+      typeof v === 'number' && Number.isFinite(v) ? v : null,
+    );
+    const present = vals.filter((v) => v != null);
+    // ПГ: одна точка — доступна как точка (сегмент из одной пары),
+    // а не «нет графика»; 0 точек — честно недоступна.
+    if (present.length < 1) return { available: false, segments: [], min: null, max: null };
+    let min = Math.min.apply(null, present);
+    let max = Math.max.apply(null, present);
+    if (min === max) {
+      min -= 1;
+      max += 1;
+    }
+    const segments = [];
+    let cur = [];
+    vals.forEach((v, idx) => {
+      if (v == null) {
+        if (cur.length) segments.push(cur);
+        cur = [];
+        return;
+      }
+      const x = vals.length === 1 ? w / 2 : pad + ((w - pad * 2) * idx) / (vals.length - 1);
+      const y = pad + (h - pad * 2) * (1 - (v - min) / (max - min));
+      cur.push(Math.round(x * 10) / 10 + ',' + Math.round(y * 10) / 10);
+    });
+    if (cur.length) segments.push(cur);
+    return {
+      available: true,
+      width: w,
+      height: h,
+      min: Math.min.apply(null, present),
+      max: Math.max.apply(null, present),
+      segments: segments.map((s) => s.join(' ')),
+    };
+  }
+  // ---------- №134: контекстное меню (модель, без Electron) ----------
+  function contextMenuModel(params, isDev) {
+    const p = params || {};
+    const items = [];
+    const selection = String(p.selectionText || '').trim();
+    if (selection) items.push({ id: 'copy-selection', label: 'Копировать выделенное' });
+    if (p.isEditable) {
+      items.push({ id: 'cut', label: 'Вырезать' });
+      items.push({ id: 'paste', label: 'Вставить' });
+      items.push({ id: 'select-all', label: 'Выделить всё' });
+    }
+    if (p.mediaType === 'image' && p.srcURL) {
+      items.push({ id: 'copy-image', label: 'Копировать картинку' });
+      items.push({ id: 'save-image', label: 'Сохранить картинку…' });
+    }
+    if (!items.length) items.push({ id: 'copy-page-stats', label: 'Копировать статистику экрана' });
+    if (isDev) items.push({ id: 'inspect', label: 'Inspect (dev)' });
+    return items;
+  }
+  // ---------- №132: валидация русского совета шлюза ----------
+  function validateRussianAdvice(text) {
+    const t = String(text || '').trim();
+    if (t.length < 20 || t.length > 2000) return { ok: false, reason: 'length' };
+    if (t.indexOf('*') >= 0 || t.indexOf('#') >= 0) return { ok: false, reason: 'markup' };
+    const letters = t.replace(/[^A-Za-zА-Яа-яЁё]/g, '');
+    if (!letters.length) return { ok: false, reason: 'no-letters' };
+    const cyr = (t.match(/[А-Яа-яЁё]/g) || []).length;
+    if (cyr / letters.length < 0.6) return { ok: false, reason: 'not-russian' };
+    return { ok: true, text: t };
+  }
+  // ---------- PNG-карточки (SVG, рендер существующим путём П4) ----------
+  function cardSvg(title, subtitle, lines) {
+    const rows = lines
+      .slice(0, 8)
+      .map((l, idx) => {
+        const y = 168 + idx * 34;
+        return (
+          '<text x="48" y="' +
+          y +
+          '" fill="#9fb0c3" font-size="20">' +
+          esc(l[0]) +
+          '</text>' +
+          '<text x="752" y="' +
+          y +
+          '" fill="#ffffff" font-size="22" font-weight="700" text-anchor="end">' +
+          esc(l[1]) +
+          '</text>'
+        );
+      })
+      .join('');
+    return (
+      '<svg xmlns="http://www.w3.org/2000/svg" width="800" height="450" viewBox="0 0 800 450">' +
+      '<rect width="800" height="450" fill="#141c28"/>' +
+      '<text x="48" y="56" fill="#f5a623" font-size="20" font-weight="700">Blitz Stats</text>' +
+      '<text x="48" y="102" fill="#ffffff" font-size="32" font-weight="700">' +
+      esc(title) +
+      '</text>' +
+      '<text x="48" y="132" fill="#9fb0c3" font-size="18">' +
+      esc(subtitle) +
+      '</text>' +
+      rows +
+      '</svg>'
+    );
+  }
+  function compareSvg(model) {
+    const m = model || compareModel({}, {});
+    return cardSvg(
+      m.me.nickname + ' vs ' + m.opp.nickname,
+      'Сравнение игроков · официальные данные',
+      m.rows.slice(0, 7).map((r) => {
+        const f = r.kind === 'pct' ? fmtPct : fmtInt;
+        return [r.label, f(r.me) + '  ·  ' + f(r.opp)];
+      }),
+    );
+  }
+  function recapSvg(model) {
+    const m = model || recapModel({});
+    return cardSvg('Мой путь · ' + m.nickname, m.periodLabel, [
+      ['Лет в игре', m.yearsInGame == null ? '—' : String(m.yearsInGame).replace('.', ',')],
+      ['Боёв', fmtInt(m.battles)],
+      ['Винрейт', fmtPct(m.winrate)],
+      ['Всего урона', fmtInt(m.totalDamage)],
+      ['Средний урон', fmtInt(m.avgDamage)],
+      [
+        'Медалей',
+        m.medalsOwned == null
+          ? '—'
+          : fmtInt(m.medalsOwned) + (m.medalsTotal ? ' / ' + fmtInt(m.medalsTotal) : ''),
+      ],
+      [
+        'Лучший танк',
+        m.bestTank ? m.bestTank.name + ' · ' + fmtInt(m.bestTank.battles) + ' боёв' : '—',
+      ],
+      ['Лучший бой (урон)', m.bestBattle ? fmtInt(m.bestBattle.damage) : fmtInt(m.recordDamage)],
+    ]);
+  }
+  return {
+    esc: esc,
+    fmtInt: fmtInt,
+    fmtPct: fmtPct,
+    compareModel: compareModel,
+    topTanksModel: topTanksModel,
+    calendarModel: calendarModel,
+    recapModel: recapModel,
+    medalsModel: medalsModel,
+    validateEconomyEntry: validateEconomyEntry,
+    economyModel: economyModel,
+    sparklineModel: sparklineModel,
+    contextMenuModel: contextMenuModel,
+    validateRussianAdvice: validateRussianAdvice,
+    compareSvg: compareSvg,
+    recapSvg: recapSvg,
+    WEEKDAYS_RU: WEEKDAYS_RU,
+  };
+});

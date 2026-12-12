@@ -5,9 +5,12 @@
 <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self' data:; connect-src 'none'; media-src 'self' data: blob:; worker-src 'self' blob:; object-src 'none'; base-uri 'none'; form-action 'none'; frame-src 'none'">
 <title>Blitz Stats — бой окончен</title>
 <style>
-  /* 2.2.3: всплывающее окно после боя — компактное, в углу, поверх игры.
-     Плавное появление 0.25 с, затухание 0.3 с (как у модалок). Клик по
-     окну или ✕ — закрыть сразу; само закрывается через 6 с. */
+  /* 2.2.8: попап после боя — моделька танка справа (схематичная 3D,
+     медленное вращение), знак классности, медали, пилюли против
+     среднего, совет одной строкой, серия и цель дня. Клик — сессия,
+     клик по танку — карточка танка, ✕ — закрыть. Время показа из
+     настроек (3/5/8/12 с или «не закрывать сам»); наведение мыши
+     ставит автозакрытие на паузу. */
   * { box-sizing: border-box; margin: 0; padding: 0; }
   html, body { background: transparent; overflow: hidden; }
   body { font-family: 'Segoe UI', Arial, sans-serif; color: #e8edf3; }
@@ -18,11 +21,15 @@
     box-shadow: 0 10px 32px rgba(0,0,0,.55);
     animation: toastIn .25s ease both; cursor: pointer;
     user-select: none; -webkit-user-select: none;
+    display: flex; gap: 10px; height: 284px;
   }
-  #toast.win { border-left-color: #2ea043; }
-  #toast.loss { border-left-color: #e5484d; }
+  #toast.win { border-left-color: #2ea043; animation: toastIn .25s ease both, pulseWin 1.4s ease-out .25s; }
+  #toast.loss { border-left-color: #e5484d; animation: toastIn .25s ease both, pulseLoss 1.4s ease-out .25s; }
   #toast.closing { opacity: 0; transition: opacity .3s ease; }
-  @keyframes toastIn { from { opacity: 0; transform: translateY(10px) scale(.98); } to { opacity: 1; transform: none; } }
+  @keyframes toastIn { from { opacity: 0; transform: translateY(12px) scale(.98); } to { opacity: 1; transform: none; } }
+  @keyframes pulseWin { 0% { box-shadow: 0 0 0 0 rgba(63,206,98,.55), 0 10px 32px rgba(0,0,0,.55); } 100% { box-shadow: 0 0 0 14px rgba(63,206,98,0), 0 10px 32px rgba(0,0,0,.55); } }
+  @keyframes pulseLoss { 0% { box-shadow: 0 0 0 0 rgba(255,107,107,.5), 0 10px 32px rgba(0,0,0,.55); } 100% { box-shadow: 0 0 0 14px rgba(255,107,107,0), 0 10px 32px rgba(0,0,0,.55); } }
+  .main { flex: 1; min-width: 0; display: flex; flex-direction: column; }
   .row1 { display: flex; align-items: center; gap: 8px; }
   .mark { font-size: 19px; line-height: 1; }
   .win .mark { color: #3fce62; }
@@ -31,122 +38,284 @@
   .title .tank { font-weight: 400; color: #9aa7b5; font-size: 13px; }
   #btnX { background: none; border: none; color: #8b98a8; font-size: 15px; cursor: pointer; padding: 2px 6px; line-height: 1; min-width: 24px; min-height: 24px; }
   #btnX:hover { color: #fff; }
-  .row2 { display: flex; gap: 14px; margin-top: 8px; font-size: 13px; white-space: nowrap; overflow: hidden; }
-  .row2 b { color: #ffb347; font-weight: 700; }
+  .row2 { display: flex; gap: 7px 10px; margin-top: 7px; font-size: 12.5px; white-space: nowrap; overflow: hidden; flex-wrap: wrap; }
+  .row2 b { color: #ffb347; font-weight: 700; font-variant-numeric: tabular-nums; }
   .row2 .lbl { color: #9aa7b5; }
-  .row3 { margin-top: 7px; font-size: 12.5px; color: #c7d2de; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-  .row3 b { font-weight: 700; }
-  .row3 .up { color: #3fce62; }
-  /* 2.2.7: дельта-пилюля — единый стиль с виджетом и главным окном. */
-  .delta-pill { display: inline-block; margin-left: 6px; padding: 0 8px; border-radius: 20px; font-size: 12px; font-weight: 800; white-space: nowrap; vertical-align: middle; }
-  .delta-pill.up { color: #3fce62; background: rgba(63,206,98,.16); border: 1px solid rgba(63,206,98,.45); }
-  .delta-pill.down { color: #ff9d9d; background: rgba(255,107,107,.14); border: 1px solid rgba(255,107,107,.4); }
-  .row3 .down { color: #ff6b6b; }
+  .row3 { margin-top: 7px; font-size: 12.5px; color: #c7d2de; line-height: 1.45; }
+  .row3 b { font-weight: 700; font-variant-numeric: tabular-nums; }
+  /* 2.2.8: пилюля как на фото пользователя — ярко-зелёная, тёмный
+     жирный текст, стрелка; падение — красная. */
+  .delta-pill { display: inline-block; margin-left: 4px; padding: 0 7px; border-radius: 20px; font-size: 12px; font-weight: 800; white-space: nowrap; vertical-align: middle; font-variant-numeric: tabular-nums; }
+  .delta-pill.up { color: #052b12; background: #2ee66b; border: 1px solid #2ee66b; }
+  .delta-pill.down { color: #2b0505; background: #ff5a5a; border: 1px solid #ff5a5a; }
   .record { color: #ffd166; font-weight: 700; }
-  @media (prefers-reduced-motion: reduce) { #toast { animation: none; } #toast.closing { transition: none; } }
+  .streak { font-weight: 700; }
+  .streak.win { color: #3fce62; }
+  .streak.loss { color: #ff9d9d; }
+  .goal { margin-top: 6px; font-size: 12px; color: #c7d2de; }
+  .goalbar { height: 7px; border-radius: 4px; background: #263344; overflow: hidden; margin-top: 4px; }
+  .goalbar i { display: block; height: 100%; border-radius: 4px; background: linear-gradient(90deg, #2f9e44, #2ee66b); transition: width .6s ease; }
+  .advice { margin-top: auto; padding-top: 8px; font-size: 12.5px; color: #c7d2de; line-height: 1.4; display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; } /* ПИИ: совет не обрезается */
+  .advice .lbl { color: #8fa1b5; }
+  .medals { display: flex; gap: 8px; margin-top: 6px; align-items: center; overflow: hidden; }
+  .medals .medal { display: inline-flex; align-items: center; gap: 4px; font-size: 12px; color: #ffd166; white-space: nowrap; }
+  .medals img { width: 23px; height: 23px; object-fit: contain; }
+  .side { flex: none; width: 132px; display: flex; flex-direction: column; align-items: center; }
+  .stage { position: relative; width: 132px; height: 100px; border-radius: 10px; background: radial-gradient(ellipse at 50% 78%, rgba(255,179,71,.16), rgba(10,15,22,.0) 65%), #101722; overflow: hidden; }
+  .win .stage { box-shadow: inset 0 0 0 1px rgba(63,206,98,.5), 0 0 18px rgba(63,206,98,.35); }
+  .loss .stage { box-shadow: inset 0 0 0 1px rgba(229,72,77,.65), 0 0 14px rgba(229,72,77,.25); }
+  .stage canvas, .stage img.tankicon { width: 132px; height: 100px; object-fit: contain; display: block; }
+  .stage .schematic { position: absolute; left: 6px; bottom: 4px; font-size: 9.5px; color: #7d8ea3; }
+  .smoke { position: absolute; bottom: 18px; width: 26px; height: 26px; border-radius: 50%; background: radial-gradient(circle, rgba(180,190,200,.5), rgba(180,190,200,0) 70%); animation: smokeUp 2.6s ease-out infinite; pointer-events: none; }
+  @keyframes smokeUp { 0% { transform: translateY(0) scale(.6); opacity: 0; } 25% { opacity: .8; } 100% { transform: translateY(-58px) scale(1.5); opacity: 0; } }
+  .side .tankname { margin-top: 5px; font-size: 12.5px; font-weight: 700; color: #e8edf3; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 132px; }
+  /* Знак классности: Мастер — крупно, золото, лучи и блик; уже был
+     Мастером — спокойное свечение; степени попроще и мельче. */
+  .mastery { position: relative; margin-top: 6px; text-align: center; }
+  .mastery img { width: 40px; height: 40px; object-fit: contain; display: block; margin: 0 auto; }
+  .mastery .mlabel { font-size: 11.5px; font-weight: 700; color: #c7d2de; margin-top: 2px; white-space: nowrap; }
+  .mastery.m4 img { width: 54px; height: 54px; filter: drop-shadow(0 0 10px rgba(255,199,44,.75)); }
+  .mastery.m4 .mlabel { color: #ffd166; font-size: 13px; letter-spacing: .4px; }
+  .mastery.m3 img { width: 46px; height: 46px; filter: drop-shadow(0 0 7px rgba(200,214,230,.55)); }
+  .mastery.gained { animation: masteryIn .55s cubic-bezier(.2,1.5,.35,1) both; }
+  @keyframes masteryIn { from { transform: scale(.35); opacity: 0; } to { transform: scale(1); opacity: 1; } }
+  .mastery .rays { position: absolute; left: 50%; top: 27px; width: 108px; height: 108px; margin: -54px 0 0 -54px; border-radius: 50%; background: conic-gradient(from 0deg, rgba(255,199,44,.35) 0 10deg, transparent 10deg 30deg, rgba(255,199,44,.35) 30deg 40deg, transparent 40deg 60deg, rgba(255,199,44,.35) 60deg 70deg, transparent 70deg 90deg, rgba(255,199,44,.35) 90deg 100deg, transparent 100deg 120deg, rgba(255,199,44,.35) 120deg 130deg, transparent 130deg 150deg, rgba(255,199,44,.35) 150deg 160deg, transparent 160deg 180deg, rgba(255,199,44,.35) 180deg 190deg, transparent 190deg 210deg, rgba(255,199,44,.35) 210deg 220deg, transparent 220deg 240deg, rgba(255,199,44,.35) 240deg 250deg, transparent 250deg 270deg, rgba(255,199,44,.35) 270deg 280deg, transparent 280deg 300deg, rgba(255,199,44,.35) 300deg 310deg, transparent 310deg 330deg, rgba(255,199,44,.35) 330deg 340deg, transparent 340deg 360deg); -webkit-mask-image: radial-gradient(circle, transparent 34%, #000 62%, transparent 72%); mask-image: radial-gradient(circle, transparent 34%, #000 62%, transparent 72%); animation: raysSpin 7s linear infinite; pointer-events: none; }
+  @keyframes raysSpin { to { transform: rotate(360deg); } }
+  @media (prefers-reduced-motion: reduce) {
+    #toast, #toast.win, #toast.loss { animation: none; }
+    #toast.closing { transition: none; }
+    .smoke, .mastery .rays { display: none; }
+    .mastery.gained { animation: none; }
+    .goalbar i { transition: none; }
+  }
 </style>
 </head>
 <body>
   <div id="toast"><div style="padding:8px;color:#9aa7b5;font-size:13px">Загрузка…</div></div>
 <script src="confetti.js"></script>
+<script src="tank3d-model.js"></script>
 <script>
 (function(){
   var toast = document.getElementById('toast');
-  var timer = null;
-  // 2.2.6: салют при победе — и в окне после боя, а не только в главном окне
-  // (раньше confetti стреляло в невидимое главное окно за игрой).
-  // Настройка «Конфетти» — из main (getState → settings.confetti,
-  // по умолчанию вкл: main.js — store.settings.confetti, по умолчанию
-  // true; в getState — settings.confetti = store.settings.confetti !== false).
-  // A3 (P2-7, B2): строгая проверка — стреляем ТОЛЬКО если
-  // s.settings.confetti === true. Мёртвая ветка d.confetti===false
-  // удалена: main.js никогда не кладёт confetti в данные тоста
-  // (showBattleToast: win/battles/damage/totalDamage/tank/record/frags/xp/
-  // sesWinrateBefore/After, sesAvgDamageBefore/After — без confetti).
-  // Если getState не прочитался или настройки нет — НЕ стрелять
-  // (fail closed), а не стрелять «по умолчанию».
+  var timer = null, deadline = 0, remaining = 0, hovering = false;
+  var cur = null; // текущие данные попапа (обновления обогащения мержатся)
+  var rotTimer = null, rotY = 0;
+  var reduced = !!(window.matchMedia && matchMedia('(prefers-reduced-motion: reduce)').matches);
+  var MASTERY_ICONS = {
+    4: '../assets/offline/achievements/wikia/markOfMastery.webp',
+    3: '../assets/offline/achievements/wikia/markOfMasteryI.webp',
+    2: '../assets/offline/achievements/wikia/markOfMasteryII.webp',
+    1: '../assets/offline/achievements/wikia/markOfMasteryIII.webp'
+  };
+  var MASTERY_LABELS = { 4: 'Мастер', 3: '1-я степень', 2: '2-я степень', 1: '3-я степень' };
   function maybeConfetti(d){
-    if (!d || d.win !== true || d.test === true) return; // салют — только настоящая победа, не тест
-    if (window.matchMedia && matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+    if (!d || d.win !== true || d.test === true) return;
+    if (reduced) return;
     if (typeof window.confetti !== 'function') return;
-    if (!window.blitz || !window.blitz.getState) return; // настройка неизвестна — не стрелять
+    if (!window.blitz || !window.blitz.getState) return;
     window.blitz.getState().then(function(s){
       if (!s || !s.settings || s.settings.confetti !== true) return;
       if (!toast.isConnected) return;
       try {
         var colors = ['#ffb347', '#ff7a1a', '#ffd700', '#f5f8fc', '#e85d04'];
         window.confetti({ particleCount: 70, spread: 75, origin: { y: 0.6 }, colors: colors, disableForReducedMotion: true, zIndex: 99999 });
-        setTimeout(function(){ try { window.confetti({ particleCount: 40, spread: 100, origin: { y: 0.7 }, colors: colors, disableForReducedMotion: true, zIndex: 99999 }); } catch (e) {} }, 200);
+        // 2.2.8: Мастер за этот бой — фанфары поверх обычной победы.
+        if (d.mastery === 4 && d.masteryGained) {
+          setTimeout(function(){ try { window.confetti({ particleCount: 90, spread: 110, origin: { y: 0.55 }, colors: ['#ffd700', '#ffb347', '#fff3c4'], disableForReducedMotion: true, zIndex: 99999 }); } catch (e) {} }, 250);
+        } else {
+          setTimeout(function(){ try { window.confetti({ particleCount: 40, spread: 100, origin: { y: 0.7 }, colors: colors, disableForReducedMotion: true, zIndex: 99999 }); } catch (e) {} }, 200);
+        }
       } catch (e) {}
-    }).catch(function(){ /* настройку не прочитали — молчим, не стреляем */ });
+    }).catch(function(){});
   }
   function fmt(n){ if(n==null) return '—'; return Number(n).toLocaleString('ru-RU'); }
   function pct(v){ if(v==null) return '—'; return v.toFixed(2).replace('.', ',') + '%'; }
-  // 2.2.7: дельта-пилюля «+0,02% ↗» / «−15 ↘»; ноль после округления — нет пилюли.
-  function deltaPill(v, kind){
+  function deltaPill(v, kind, title){
     if (v == null || !isFinite(v)) return '';
-    var r = kind === 'pct' ? Math.round(v * 100) / 100 : Math.round(v);
+    var r = kind === 'pct' || kind === 'dec2' ? Math.round(v * 100) / 100 : Math.round(v);
     if (!r) return '';
     var up = r > 0;
-    var num = kind === 'pct' ? Math.abs(r).toFixed(2).replace('.', ',') + '%' : fmt(Math.abs(r));
-    return ' <span class="delta-pill ' + (up ? 'up' : 'down') + '">' + (up ? '+' : '−') + num + ' ' + (up ? '↗' : '↘') + '</span>';
+    var num = kind === 'pct' ? Math.abs(r).toFixed(2).replace('.', ',') + '%'
+      : kind === 'dec2' ? Math.abs(r).toFixed(2).replace('.', ',')
+      : fmt(Math.abs(r));
+    return ' <span class="delta-pill ' + (up ? 'up' : 'down') + '"' + (title ? ' title="' + esc(title) + '"' : '') + '>' + (up ? '+' : '−') + num + ' ' + (up ? '↗' : '↘') + '</span>';
   }
-  // Правильные формы множественного числа: 1 бой, 2–4 боя, 5–20 боёв,
-  // 21 бой, 22–24 боя, 25–30 боёв… — и согласование глагола: глагол
-  // в единственном числе, когда форма существительного единственная
-  // («бой»: 1, 21, 31, 101, 121… — «окончился»); иначе «окончились»
-  // («боя»/«боёв»). 1 бой отдельно: «Бой окончен» / «Победа» / «Поражение».
-  // (было: «2 боёв окончено» — неверны и существительное, и глагол).
   function plural(n, one, few, many){ n = Math.abs(Math.round(Number(n) || 0)); var a = n % 100, b = a % 10; if (a > 10 && a < 20) return many; if (b > 1 && b < 5) return few; if (b === 1) return one; return many; }
+  function esc(s){ return String(s==null?'':s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;').replace(/'/g,'&#39;'); }
+  function stopRot(){ if (rotTimer) { clearInterval(rotTimer); rotTimer = null; } }
   function close(){
     if (timer) { clearTimeout(timer); timer = null; }
+    stopRot();
     toast.classList.add('closing');
     setTimeout(function(){ try { window.blitz.closeBattleToast(); } catch(e){} }, 350);
   }
-  function show(d){
+  function armTimer(ms){
     if (timer) { clearTimeout(timer); timer = null; }
-    toast.classList.remove('closing');
+    if (!(ms > 0)) { remaining = 0; deadline = 0; return; } // «не закрывать сам»
+    remaining = ms;
+    if (hovering) return;
+    deadline = Date.now() + ms;
+    timer = setTimeout(close, ms);
+  }
+  function drawModel(d){
+    var cv = document.getElementById('tankCanvas');
+    if (!cv) return;
+    var model = null;
+    try {
+      if (window.Tank3DModel && Tank3DModel.buildModel)
+        model = Tank3DModel.buildModel(d.tankType || '', d.tankTier || 8, { name: d.tank || '', damage: d.gunDamage || null });
+    } catch (e) { model = null; }
+    if (!model) { // честный фолбэк на иконку танка
+      var stage = cv.parentNode;
+      if (d.tankId) stage.innerHTML = '<img class="tankicon" src="../assets/offline/tanks/big/' + Number(d.tankId) + '.webp" alt="" onerror="this.parentNode.remove()">';
+      else stage.remove();
+      return;
+    }
+    var draw = function(){ try { Tank3DModel.drawModel(cv, model, 8, rotY); } catch (e) {} };
+    draw();
+    stopRot();
+    if (!reduced) {
+      // Медленное вращение лёгким таймером: модель из 6 боксов,
+      // кадр — десятки полигонов, появление попапа не тормозит.
+      rotTimer = setInterval(function(){ rotY = (rotY + 1.2) % 360; draw(); }, 50);
+    }
+  }
+  function countUp(el, to){
+    if (!el || to == null || reduced) return;
+    var started = Date.now(), dur = 450;
+    var iv = setInterval(function(){
+      var t = (Date.now() - started) / dur;
+      if (t >= 1 || !el.isConnected) { clearInterval(iv); if (el.isConnected) el.textContent = fmt(to); return; }
+      var eased = 1 - Math.pow(1 - t, 3);
+      el.textContent = fmt(Math.round(to * eased));
+    }, 30);
+  }
+  function render(d, isUpdate){
     var isWin = d.win === true, isLoss = d.win === false;
     toast.className = isWin ? 'win' : (isLoss ? 'loss' : '');
     toast.id = 'toast';
     var title = d.battles > 1 ? (d.battles + ' ' + plural(d.battles, 'бой', 'боя', 'боёв') + (plural(d.battles, 'бой', 'боя', 'боёв') === 'бой' ? ' окончился' : ' окончились')) : (isWin ? 'Победа' : (isLoss ? 'Поражение' : 'Бой окончен'));
     var mark = isWin ? '✓' : (isLoss ? '✗' : '•');
     var tank = d.tank ? '<span class="tank"> · ' + esc(d.tank) + '</span>' : '';
-    var dmg = d.battles === 1 ? fmt(d.damage) : fmt(d.totalDamage);
+    var dmg = d.battles === 1 ? d.damage : d.totalDamage;
     var dmgLbl = d.battles === 1 ? 'Урон' : 'Всего урона';
+    var vs = d.vsAvg || {};
     var wr = '';
     if (d.sesWinrateBefore != null && d.sesWinrateAfter != null) {
       wr = 'Винрейт сессии: <b>' + pct(d.sesWinrateBefore) + ' → ' + pct(d.sesWinrateAfter) + '</b>' + deltaPill(d.sesWinrateAfter - d.sesWinrateBefore, 'pct');
     } else if (d.sesWinrateAfter != null) {
       wr = 'Винрейт сессии: <b>' + pct(d.sesWinrateAfter) + '</b>';
     }
-    // Пакет 4: честное имя рекорда — API карьерный максимум не отдаёт,
-    // рекорд считается по наблюдениям приложения / журналу сессии.
     var rec = d.record ? ' <span class="record">🏆 Рекорд урона за всё время наблюдений!</span>' : (d.sessionRecord ? ' <span class="record">🏆 Рекорд урона этой сессии!</span>' : '');
-    // 2.2.5: дельта ср. урона сессии — как у винрейта, но в очках урона
-    // (не в %: урон измеряется очками, пример пользователя «2 100 → 2 045 (−55)»).
     var dmgDelta = '';
     if (d.sesAvgDamageBefore != null && d.sesAvgDamageAfter != null) {
       dmgDelta = 'Ср. урон сессии: <b>' + fmt(d.sesAvgDamageBefore) + ' → ' + fmt(d.sesAvgDamageAfter) + '</b>' + deltaPill(d.sesAvgDamageAfter - d.sesAvgDamageBefore, 'int');
     } else if (d.sesAvgDamageAfter != null) {
       dmgDelta = 'Ср. урон сессии: <b>' + fmt(d.sesAvgDamageAfter) + '</b>';
     }
+    var streakHtml = '';
+    if (d.streak && d.streak.n >= 2) {
+      streakHtml = '<span class="streak ' + (d.streak.win ? 'win' : 'loss') + '">' + (d.streak.win ? '🔥 ' : '') + d.streak.n + ' ' + plural(d.streak.n, 'победа', 'победы', 'побед') + (d.streak.win ? ' подряд' : ' подряд — пауза?') + '</span>';
+      if (!d.streak.win) streakHtml = '<span class="streak loss">' + d.streak.n + ' ' + plural(d.streak.n, 'поражение', 'поражения', 'поражений') + ' подряд</span>';
+    }
+    var goalHtml = '';
+    if (d.goal) {
+      var g = d.goal;
+      var gTxt = g.kind === 'battles'
+        ? 'Цель дня: ' + g.cur + ' / ' + g.target + ' ' + plural(g.target, 'бой', 'боя', 'боёв') + (g.done ? ' ✓' : '')
+        : 'Цель дня по винрейту: ' + pct(g.cur) + ' / ' + g.target + '%' + (g.done ? ' ✓' : '');
+      goalHtml = '<div class="goal">' + esc(gTxt) + '<div class="goalbar"><i style="width:' + Math.max(0, Math.min(100, g.pct || 0)) + '%"></i></div></div>';
+    }
+    var medalsHtml = '';
+    if (d.medals && d.medals.length) {
+      medalsHtml = '<div class="medals">' + d.medals.map(function(m){
+        // ПИДЕАЛ: удалённые картинки медалей режет CSP попапа — берём
+        // локальный ассет по id медали, нет файла — честный значок.
+        var img = (m.image && m.image.indexOf('http') !== 0) ? m.image : '../assets/offline/achievements/wikia/' + String(m.id || '').replace(/[^A-Za-z0-9_-]/g, '') + '.webp';
+        return '<span class="medal" title="' + esc(m.name) + '"><img src="' + esc(img) + '" alt="" onerror="this.outerHTML=\'🏅\'">' + esc(m.name) + (m.gained > 1 ? ' ×' + m.gained : '') + '</span>';
+      }).join('') + '</div>';
+    }
+    var showModel = d.popupModel !== false && d.battles === 1 && !!(d.tankType || d.tankId); // нет танка — нет модельки и подписи
+    var masteryHtml = '';
+    if (d.mastery >= 1 && d.mastery <= 4) {
+      var gained = d.masteryGained === true;
+      masteryHtml = '<div class="mastery m' + d.mastery + (gained ? ' gained' : '') + '" title="Знак классности' + (gained ? ' — получен за этот бой' : '') + '">'
+        + (d.mastery === 4 && gained ? '<span class="rays"></span>' : '')
+        + '<img src="' + MASTERY_ICONS[d.mastery] + '" alt="" onerror="this.remove()">'
+        + '<div class="mlabel">' + MASTERY_LABELS[d.mastery] + (gained ? ' — за бой!' : '') + '</div></div>';
+    }
+    var sideHtml = '';
+    if (showModel) {
+      sideHtml = '<div class="side" id="sideTank" title="' + (d.tankId ? 'Открыть карточку танка' : '') + '">'
+        + '<div class="stage"><canvas id="tankCanvas" width="280" height="208"></canvas>'
+        + (isLoss && !reduced ? '<span class="smoke" style="left:34px"></span><span class="smoke" style="left:78px;animation-delay:.9s"></span>' : '')
+        + '<span class="schematic">схематичная 3D-модель</span></div>'
+        + (d.tank ? '<div class="tankname">' + esc(d.tank) + '</div>' : '')
+        + masteryHtml + '</div>';
+    } else if (masteryHtml) {
+      sideHtml = '<div class="side">' + masteryHtml + '</div>';
+    }
     toast.innerHTML =
-      (d.test ? '<div class="row3" style="color:#ffd166;font-weight:700;margin:0 0 6px">ТЕСТ — не настоящий бой, цифры примерные</div>' : '') +
-      '<div class="row1"><span class="mark">' + mark + '</span><span class="title">' + title + tank + '</span><button id="btnX" title="Закрыть">✕</button></div>' +
-      '<div class="row2"><span><span class="lbl">' + dmgLbl + ': </span><b>' + dmg + '</b></span><span><span class="lbl">Фраги: </span><b>' + fmt(d.frags) + '</b></span><span><span class="lbl">Опыт: </span><b>' + fmt(d.xp) + '</b></span></div>' +
-      (wr ? '<div class="row3">' + wr + rec + '</div>' : (rec ? '<div class="row3">' + rec + '</div>' : '')) +
-      (dmgDelta ? '<div class="row3">' + dmgDelta + '</div>' : '');
+      '<div class="main">'
+      + (d.test ? '<div class="row3" style="color:#ffd166;font-weight:700;margin:0 0 6px">ТЕСТ — не настоящий бой, цифры примерные</div>' : '')
+      + (d.preliminary ? '<div class="row3" style="color:#ffd166;font-weight:700;margin:0 0 6px">Предварительно — по экрану результатов; официальные цифры подставит API' + (d.credits != null ? ' · Кредиты: ' + fmt(d.credits) : '') + '</div>' : '')
+      + '<div class="row1"><span class="mark">' + mark + '</span><span class="title">' + title + tank + '</span><button id="btnX" title="Закрыть">✕</button></div>'
+      + '<div class="row2"><span><span class="lbl">' + dmgLbl + ': </span><b id="dmgVal">' + fmt(dmg) + '</b>' + deltaPill(vs.damage, 'int', d.expDamage != null ? 'Против среднего игрока на танке (' + fmt(d.expDamage) + ')' : 'Против среднего игрока на танке') + '</span>'
+      + '<span><span class="lbl">Фраги: </span><b>' + fmt(d.frags) + '</b>' + deltaPill(vs.frags, 'dec2', d.expFrags != null ? 'Против среднего игрока на танке (' + String(d.expFrags).replace('.', ',') + ')' : 'Против среднего игрока на танке') + '</span>'
+      + '<span><span class="lbl">Опыт: </span><b>' + fmt(d.xp) + '</b>' + deltaPill(vs.xp, 'int', 'Против среднего игрока на танке') + '</span></div>'
+      + (wr ? '<div class="row3">' + wr + rec + '</div>' : (rec ? '<div class="row3">' + rec + '</div>' : ''))
+      + (dmgDelta ? '<div class="row3">' + dmgDelta + (streakHtml ? ' · ' + streakHtml : '') + '</div>' : (streakHtml ? '<div class="row3">' + streakHtml + '</div>' : ''))
+      + goalHtml + medalsHtml
+      + (d.a12Counters ? '<div class="advice"><span class="lbl">Реплей:</span> урон ' + fmt(d.a12Counters.damage) + ' · ассист ' + fmt(d.a12Counters.assisted) + ' · блок ' + fmt(d.a12Counters.blocked) + (d.a12Counters.players ? ' · состав ' + d.a12Counters.players + ' игроков — во вкладке «Сессия»' : '') + '</div>' : '')
+      + (d.advice ? '<div class="advice" title="' + esc(d.advice) + '"><span class="lbl">Совет:</span> ' + esc(d.advice) + '</div>' : '')
+      + '</div>' + sideHtml;
     var x = document.getElementById('btnX');
     if (x) x.addEventListener('click', function(e){ e.stopPropagation(); close(); });
-    if (d.test && window.confetti && window.confetti.reset) { try { window.confetti.reset(); } catch (e) {} } // тест без салюта и без остатков прошлого
-    maybeConfetti(d);
-    timer = setTimeout(close, (d.durationMs >= 3000 && d.durationMs <= 15000) ? d.durationMs : 6000); // пакет 4: длительность из настроек
+    var side = document.getElementById('sideTank');
+    if (side && d.tankId) side.addEventListener('click', function(e){
+      e.stopPropagation();
+      try { window.blitz.openTankCard(d.tankId); } catch (err) {}
+      close();
+    });
+    if (showModel) drawModel(d);
+    if (!isUpdate) countUp(document.getElementById('dmgVal'), dmg);
   }
-  function esc(s){ return String(s==null?'':s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;').replace(/'/g,'&#39;'); }
-  toast.addEventListener('click', close);
+  function show(d){
+    cur = d;
+    toast.classList.remove('closing');
+    render(d, false);
+    if (window.confetti && window.confetti.reset) { try { window.confetti.reset(); } catch (e) {} } // ПИДЕАЛ: конфетти прошлого боя не висит над поражением
+    maybeConfetti(d);
+    var ms = (d.durationMs === 0) ? 0 : ((d.durationMs >= 3000 && d.durationMs <= 15000) ? d.durationMs : 6000);
+    armTimer(ms);
+  }
+  function update(u){
+    if (!cur || !u) return;
+    if (u.battleId != null && cur.battleId != null && u.battleId !== cur.battleId) return;
+    var wasMastery = cur.mastery;
+    for (var k in u) if (k !== 'battleId') cur[k] = u[k];
+    render(cur, true);
+    // Знак пришёл обогащением после показа — фанфары Мастера за бой.
+    if (cur.mastery === 4 && cur.masteryGained && wasMastery !== 4) maybeConfetti(cur);
+  }
+  toast.addEventListener('click', function(){
+    try { if (window.blitz.openSessionTab) { window.blitz.openSessionTab(); return; } } catch (e) {}
+    close();
+  });
+  toast.addEventListener('mouseenter', function(){
+    hovering = true;
+    if (timer) { remaining = Math.max(0, deadline - Date.now()); clearTimeout(timer); timer = null; }
+    try { if (window.blitz.battleToastHover) window.blitz.battleToastHover(true); } catch (e) {}
+  });
+  toast.addEventListener('mouseleave', function(){
+    hovering = false;
+    try { if (window.blitz.battleToastHover) window.blitz.battleToastHover(false); } catch (e) {}
+    if (remaining > 0) { deadline = Date.now() + remaining; timer = setTimeout(close, remaining); }
+  });
   if (window.blitz && window.blitz.onBattleToast) window.blitz.onBattleToast(show);
-  // Тестовый крючок: BLITZ_TEST_TOAST проверяет окно через IPC, а не DOM.
+  if (window.blitz && window.blitz.onBattleToastUpdate) window.blitz.onBattleToastUpdate(update);
+  window.__showBattleToast = show; // тестовый крючок скриншотов
+  window.__updateBattleToast = update;
 })();
 </script>
 </body>

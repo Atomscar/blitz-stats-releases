@@ -15,7 +15,7 @@
 //   blitzkit-averages.json (сжатая копия averages.pb, дата/источник
 //   внутри); живой файл — https://blitz-stats.pages.dev/assets/averages.pb
 //   (публичный, CORS *). Без spotted формула неполна — null, не 0.
-// - ТТХ — tank-specs.js (файлы игры BlitzKit 11.22, 724 танка):
+// - ТТХ — tank-specs.js (файлы игры BlitzKit 11.22, 742 танка):
 //   базовые значения без бонусов экипажа/оборудования.
 // - Кредиты/бой — ТОЛЬКО из реплеев .wotbreplay (поле credits в
 //   результатах боя). В API кредитного коэффициента нет нигде —
@@ -511,7 +511,27 @@
   // SVG-график эволюции (винрейт и средний урон по дням из snapshots).
   function evolutionSvg(points, opts) {
     opts = opts || {};
-    if (!points || points.length < 2) return '';
+    // ПГ: единый график динамики — Charts228 (0/1/2 точки, разрывы,
+    // ось/сетка). В .exe модуль загружен перед p1-features; без него
+    // (сайт/Node) — честный компактный текст вместо пустого поля.
+    var charts =
+      typeof Charts228 !== 'undefined'
+        ? Charts228
+        : typeof globalThis !== 'undefined'
+          ? globalThis.Charts228
+          : null;
+    if (charts && charts.seriesChartHtml) {
+      return charts.seriesChartHtml(points || [], {
+        metric: opts.key === 'avgDamage' ? 'avgDamage' : 'winrate',
+        title: 'График эволюции по дням',
+      });
+    }
+    if (!points || !points.length) {
+      return '<div class="hint" style="margin-top:6px">Нет данных — история копится.</div>';
+    }
+    if (points.length < 2) {
+      return '<div class="hint" style="margin-top:6px">История копится — пока один день с боями; линия появится со вторым днём.</div>';
+    }
     var key = opts.key || 'winrate';
     var isPct = key === 'winrate';
     var W = 520,
@@ -716,6 +736,30 @@
     opts = opts || {};
     var A = radarPoints(aStats),
       B = bStats ? radarPoints(bStats) : null;
+    // ПГ: отсутствующая ось — не ноль в центре радара. Нет полного
+    // набора у основного игрока — честное «нет данных» вместо
+    // выдуманного полигона; неполный соперник просто не рисуется.
+    var aMissing = A.filter(function (a) {
+      return a.norm == null;
+    });
+    if (aMissing.length) {
+      return (
+        '<div class="hint" style="margin-top:6px">Радар: нет данных по осям: ' +
+        aMissing
+          .map(function (a) {
+            return a.label;
+          })
+          .join(', ') +
+        ' — не хватает статистики, отсутствующие значения нулём не рисуются.</div>'
+      );
+    }
+    if (
+      B &&
+      B.some(function (b) {
+        return b.norm == null;
+      })
+    )
+      B = null;
     var W = 320,
       H = 320,
       cx = W / 2,
@@ -774,7 +818,7 @@
         p[0].toFixed(1) +
         '" y="' +
         p[1].toFixed(1) +
-        '" text-anchor="middle" font-size="11" fill="#8b98a8">' +
+        '" text-anchor="middle" font-size="11" fill="var(--chart-lab,#a9b8c9)">' +
         a.label +
         '</text>'
       );
@@ -1041,15 +1085,15 @@
         'Улучшенная вентиляция — все характеристики.',
       ],
     };
-    var key = /тяж|heavy|ht/.test(t)
-      ? 'ht'
-      : /сред|medium|mt/.test(t)
-        ? 'mt'
-        : /пт|tank destroyer|td/.test(t)
+    // ПЭ: 'lighttank' содержит 'ht' — порядок и границы обязательны,
+    // иначе лёгкий танк получал совет тяжёлого.
+    var key = /лёг|light|^lt$/.test(t)
+      ? 'lt'
+      : /тяж|heavy|^ht$/.test(t)
+        ? 'ht'
+        : /пт|at-spg|tank destroyer|^td$/.test(t)
           ? 'td'
-          : /лёг|light|lt/.test(t)
-            ? 'lt'
-            : 'mt';
+          : 'mt';
     return {
       advice: base[key],
       note: 'Совет по классу танка, а не данные из API: оборудование игрока API не отдаёт. Подбирайте под свой стиль.',
