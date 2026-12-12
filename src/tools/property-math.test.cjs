@@ -5,7 +5,11 @@
 'use strict';
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const fc = require('fast-check');
+let fc;
+try { fc = require('fast-check'); } catch { fc = null; }
+if (!fc) {
+  test('25: property-math пропущен — нет fast-check (npm ci в src)', { skip: true }, () => {});
+} else {
 const P1 = require('../renderer/p1-features.js');
 const Trend = require('../trend.js');
 const S = require('../stability.js');
@@ -114,3 +118,4 @@ test('25: checksum ловит любую порчу числового поля'
     OPTS,
   );
 });
+}

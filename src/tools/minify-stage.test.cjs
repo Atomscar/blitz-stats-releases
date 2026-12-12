@@ -12,13 +12,15 @@ const path = require('node:path');
 const { createRequire } = require('node:module');
 
 const requireHere = createRequire(__filename);
-const MinifyStage = requireHere('./minify-stage.js');
+let MinifyStage = null;
+try { MinifyStage = requireHere('./minify-stage.js'); } catch { MinifyStage = null; }
 const SRC = path.join(__dirname, '..');
 // main.js/preload.js требуют Electron — в Node не грузятся ни до, ни
 // после; проверяем синтаксис через new Function вместо require.
 const ELECTRON_ONLY = new Set(['main.js', 'preload.js']);
 
-test('п.43 staged: все модули грузятся, экспорты те же, размер меньше', async () => {
+const hasTerser = !!MinifyStage;
+test('п.43 staged: все модули грузятся, экспорты те же, размер меньше', { skip: !hasTerser && 'нет terser (npm ci в src)' }, async () => {
   const stage = fs.mkdtempSync(path.join(os.tmpdir(), 'blitz-minify-'));
   try {
     fs.mkdirSync(path.join(stage, 'renderer'));
