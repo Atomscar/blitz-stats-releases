@@ -1,8 +1,25 @@
 # Supply chain — дубли, циклы, мёртвый код (2.3.0, фронт M).
 # Цели — реальные пути этого репозитория (web-blitz.js — веб-вход shared
 # core, src/main.js, tools/); job БЛОКИРУЮЩИЕ: jscpd падает при дублях
-# выше порога 5% (замер 12 Dec 2026: 2.49%), madge — при циклах,
-# knip — при мёртвом коде (версия из корневого lockfile, не npx @latest).
+# выше порога 5%, madge — при циклах, knip — при мёртвом коде.
+# Ф39-B (Supply #276, корни поименно):
+# - jscpd/madge — бинари из tools/ci-tools lockfile (NM2238-C F12:
+#   npx -y вне lockfile запрещён; madge добавлен в ci-tools), не npx -y
+#   с незафиксированными транзитивами;
+# - пара tools/server-snapshots*.js — vendored-копия src/ по контракту
+#   байт-идентичности (Actions require-ит tools/, приложение — src/):
+#   сканируется один раз через src/, а идентичность копий проверяет
+#   отдельный cmp-шаг. Двойной подсчёт копии давал 7,31% > порога 5%
+#   при реальных клонах ~1,3%; порог НЕ поднят;
+# - package-lock.json из jscpd исключён: сгенерированный артефакт,
+#   его чистота — гейт lockfile-audit, а не детектор клонов;
+# - knip.json переписан под этот репозиторий (была копия web-конфига:
+#   entry/project — отсутствующие здесь web-файлы, knip сканировал
+#   src/ с чужим package.json). src/ и shared/ — отдельные пакеты со
+#   своими lockfile, корневой knip покрывает корень+tools; бинарные
+#   devDeps (commitlint/eslint/husky/lint-staged) — ignoreDependencies
+#   поименно, workflow-бинари чужих деревьев не аудируются
+#   (github-actions: false).
 name: Supply chain (duplicates, cycles, dead code)
 
 on:
@@ -32,14 +49,23 @@ jobs:
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with:
           node-version: "22.19.0"
+      - name: CI tools install (lockfile, NM2238-C F12)
+        run: npm ci --prefix tools/ci-tools --ignore-scripts --no-audit --no-fund
+      - name: Пара server-snapshots байт-идентична (src/ == tools/)
+        run: |
+          cmp src/server-snapshots-clean.js tools/server-snapshots-clean.js
+          cmp src/server-snapshots.js tools/server-snapshots.js
       - name: jscpd — дубли кода (порог 5%)
         run: |
-          npx -y jscpd@5.4.3 --min-lines 10 --min-tokens 50 --threshold 5 \
+          tools/ci-tools/node_modules/.bin/jscpd --min-lines 10 --min-tokens 50 --threshold 5 \
             --reporters console,json --output jscpd-report \
             --ignore "**/node_modules/**" --ignore "**/*.min.js" \
+            --ignore "**/package-lock.json" \
+            --ignore "tools/server-snapshots.js" \
+            --ignore "tools/server-snapshots-clean.js" \
             web-blitz.js src/server-snapshots-clean.js src/server-snapshots.js tools/
       - name: madge — циклические импорты
-        run: npx -y madge@8.0.0 --circular web-blitz.js src/main.js
+        run: tools/ci-tools/node_modules/.bin/madge --circular web-blitz.js src/main.js
       - name: Загрузить отчёты
         if: always()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
@@ -64,4 +90,4 @@ jobs:
       - name: Корневые инструменты из lockfile
         run: npm ci --ignore-scripts --no-audit --no-fund
       - name: Knip (entry points — knip.json)
-        run: npx knip --config knip.json
+        run: ./node_modules/.bin/knip --config knip.json
