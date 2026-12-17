@@ -32,12 +32,13 @@
 # фиктивное). Проверено 10 Dec 2026: не реальный ключ, в сеть не уходит.
 tools/win-smoke-test/electron-smoke.spec.js:generic-api-key-assignment:498
 tools/win-smoke-test/electron-smoke.spec.js:generic-api-key-assignment:535
-# ЛОЖНОЕ: фейковые тестовые значения в src/tools/diagnostics.test.cjs
-# (шапка файла: «Выдуманные секреты ТОЛЬКО для тестов»). Проверено 11 Dec 2026:
-# 32-hex строки и ключи вида BS-/sk- — выдуманные, в сеть не уходят, настоящих
-# секретов в файле нет. Значения остались в истории (коммит 9e30446), поэтому
-# глобальная форма fingerprint нужна и для истории, и для дерева.
-src/tools/diagnostics.test.cjs:wargaming-application-id-bare:21
-src/tools/diagnostics.test.cjs:generic-api-key-assignment:22
-src/tools/diagnostics.test.cjs:generic-api-key:24
-src/tools/diagnostics.test.cjs:wargaming-application-id-bare:172
+# ЛОЖНОЕ (фаза32, 17 Dec 2026, решение владельца allowlist поименно):
+# fingerprint.js — 32-hex константа отпечатка, не ключ WG (план C раздел 1).
+src/fingerprint.js:wargaming-application-id-bare:268
+# ЛОЖНОЕ (фаза32, 17 Dec 2026): section-a4.js — публичная строка интерфейса, не секрет.
+src/section-a4.js:generic-api-key:19
+# ЛОЖНОЕ (фаза32, 17 Dec 2026): main.js — имя сервиса vault, не токен.
+src/main.js:vault-service-token:2276
+# ЛОЖНОЕ (фаза32 фронт F, 17 Dec 2026): web-blitz.js KEYLESS_NICKNAME —
+# публичный никнейм аккаунта, не ключ (проверено по идентификатору константы).
+web-blitz.js:generic-api-key:6879

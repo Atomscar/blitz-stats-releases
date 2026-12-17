@@ -12,8 +12,35 @@ const fs = require('node:fs');
 const path = require('node:path');
 
 const SRC_BUILD = path.resolve(__dirname, '..');
-const PW_CORE = '/home/hatch/workspace/blitz-stats-web/tests/e2e/node_modules/playwright-core';
-const CHROME = '/home/hatch/.cache/ms-playwright/chromium-1255/chrome-linux64/chrome';
+// EE09: пути из env или стандартных мест, без хардкода чужой машины.
+const PW_CORE =
+  process.env.BLITZ_PLAYWRIGHT_CORE ||
+  path.resolve(
+    __dirname,
+    '..',
+    '..',
+    '..',
+    'blitz-stats-web/tests/e2e/node_modules/playwright-core',
+  );
+const CHROME =
+  process.env.BLITZ_CHROME_PATH ||
+  (() => {
+    const cache = path.join(require('node:os').homedir(), '.cache/ms-playwright');
+    try {
+      const dirs = fs
+        .readdirSync(cache)
+        .filter((d) => d.startsWith('chromium-'))
+        .sort()
+        .reverse();
+      for (const d of dirs) {
+        const cand = path.join(cache, d, 'chrome-linux64/chrome');
+        if (fs.existsSync(cand)) return cand;
+      }
+    } catch (_e) {
+      /* нет кэша — playwright сам найдёт браузер */
+    }
+    return undefined;
+  })();
 const { chromium } = require(PW_CORE);
 const { STUB_SCRIPT } = require('./blitz-stub.cjs');
 
@@ -88,6 +115,25 @@ function check(name, ok, extra) {
       timeout: 20000,
     });
     // По умолчанию открыта вкладка «Сессия»; топ танков — на «Статистике».
+    // Фаза 31 (17 Dec 2026): в полном прогоне gates клик по #tabMain
+    // умирал по дефолтному таймауту 30 c под нагрузкой параллельных
+    // шагов, без единой улики. Явное ожидание 60 c; при таймауте —
+    // ошибки страницы и начало текста в FAIL, а не голый TimeoutError.
+    try {
+      await page.locator('#tabMain').waitFor({ state: 'visible', timeout: 60000 });
+    } catch (e) {
+      const bodyText = await page
+        .evaluate(() => (document.body ? document.body.innerText.slice(0, 300) : ''))
+        .catch(() => '');
+      throw new Error(
+        '#tabMain не появился за 60 c (' +
+          String(e && e.message ? e.message : e).slice(0, 120) +
+          '); ошибки страницы: ' +
+          (errs.slice(0, 3).join(' | ') || 'нет') +
+          '; текст страницы: ' +
+          bodyText.replace(/\s+/g, ' '),
+      );
+    }
     await page.locator('#tabMain').click();
     await page.locator('.tank-3d-link').first().waitFor({ state: 'visible', timeout: 15000 });
 

@@ -1,30 +1,14 @@
-# Build outputs / dependencies
-node_modules/
-dist/
-out/
-
-# Installer artefacts produced by makensis / blockmap step (they live only
-# as GitHub Release assets, never committed)
-BlitzStats-Setup-*.exe
-*.blockmap
-latest.yml.tmp
-
-# App runtime / test artefacts
-.shots/
-test-results/
-*.log
-
-# Secrets and local-only tooling — NEVER commit
+# ПBI7-230: база выданных ключей живёт ВНЕ дерева приложения
+# (~/workspace/blitz-license-signing/licenses.json, mode 600).
+# В корне — только пустой stub {"keys":[]}; настоящий файл сюда
+# возвращать нельзя: push/zip всего дерева унёс бы ключи.
 licenses.json
-dev-app-update.yml
-.env
-*.pem
-*.key
-
-# OS / editor noise
-.DS_Store
-Thumbs.db
-desktop.ini
-.idea/
-.vscode/*
-!.vscode/extensions.json
+dist/
+*.blockmap
+BlitzStats-Setup-*.exe
+Blitz Stats.exe
+BlitzStats-Windows.zip
+node_modules/
+test-results/
+.tools/
+src/renderer-dev/

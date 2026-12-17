@@ -15,6 +15,13 @@ for (const battles of [3, 10, 20, 40]) {
     for (const avgDamage of [900, 2400]) {
       const wins = Math.round((battles * wr) / 100);
       SCENARIOS.push({
+        // BX17: ожидание содержания по архетипу, не только форма.
+        expectMatch:
+          avgDamage >= 2400
+            ? /2[\s\u00a0]500|Сильн/
+            : wr <= 30
+              ? /проседает|Не выезжай/
+              : /Сессия|Сильн/,
         name: 'сессия ' + battles + ' боёв wr' + wr + ' урон' + avgDamage,
         input: {
           event: { kind: 'battle' },
@@ -41,6 +48,7 @@ for (const streak of [3, 4, 6]) {
     expectMatch: /пауз|перерыв/i,
   });
   SCENARIOS.push({
+    expectMatch: /Сильная сессия/,
     name: 'винстрик ' + streak,
     input: {
       event: { kind: 'battle' },
@@ -98,6 +106,7 @@ const EDGE = [
 ];
 EDGE.forEach((e, i) => {
   SCENARIOS.push({
+    expectMatch: /Сесси|Цель|бой|Победа|Поражение/,
     name: 'крайний случай ' + (i + 1),
     input: Object.assign(
       { event: { kind: 'battle' }, lastBattle: { damage: null, win: null }, results: [] },
@@ -110,6 +119,7 @@ for (const lastDamage of [0, 700, 3500]) {
   for (const careerWr of [45, 61.95, 68]) {
     for (const win of [true, false]) {
       SCENARIOS.push({
+        expectMatch: win ? /Победа|Сильная|Сессия/ : /Поражение|проседает|Не выезжай|Сессия/,
         name: 'бой урон' + lastDamage + ' карьера' + careerWr + (win ? ' победа' : ' поражение'),
         input: {
           event: { kind: 'battle' },

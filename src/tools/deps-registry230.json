@@ -1,0 +1,190 @@
+{
+  "note": "ППРОЦ8: реестр прямых зависимостей для Libyears/EOL. Даты релизов офлайн не выдумываются: null = не получены, ночной аудит заполняет currentDate/latestDate/eol из реестра npm и гоняет process-gates230 --libyears. checkTree краснеет при дрейфе имён/версий против package.json и при частично заполненных датах. 13 Dec 2026: @electron/fuses 1.8.0->2.1.3 и javascript-obfuscator 4.1.1->5.12.0 (libyears 6.56->ниже бюджета 5). license-checker-rseidelsohn 5.0.1 НЕ взят: engines node>=24/npm>=11 против engine-strict дерева node ^22.18.0 || >=24.11.0/npm 10.9.4 и CI node 22 — подъём только вместе с решением владельца о Node 24 во всём CI. ФB-2б 13 Dec 2026: fs-extra возвращён в реестр по факту package.json (дрейф реестра, не новая зависимость).",
+  "budgetYears": 5,
+  "deps": [
+    {
+      "name": "builder-util-runtime",
+      "section": "dependencies",
+      "version": "9.7.1",
+      "currentDate": null,
+      "latestDate": null,
+      "eol": null
+    },
+    {
+      "name": "discord-rpc",
+      "section": "dependencies",
+      "version": "4.0.1",
+      "currentDate": null,
+      "latestDate": null,
+      "eol": null
+    },
+    {
+      "name": "electron-updater",
+      "section": "dependencies",
+      "version": "6.8.11",
+      "currentDate": null,
+      "latestDate": null,
+      "eol": null
+    },
+    {
+      "name": "node-machine-id",
+      "section": "dependencies",
+      "version": "1.1.12",
+      "currentDate": null,
+      "latestDate": null,
+      "eol": null
+    },
+    {
+      "name": "semver",
+      "section": "dependencies",
+      "version": "7.8.6",
+      "currentDate": null,
+      "latestDate": null,
+      "eol": null
+    },
+    {
+      "name": "systeminformation",
+      "section": "dependencies",
+      "version": "5.33.33",
+      "currentDate": null,
+      "latestDate": null,
+      "eol": null
+    },
+    {
+      "name": "tesseract.js",
+      "section": "dependencies",
+      "version": "7.0.0",
+      "currentDate": null,
+      "latestDate": null,
+      "eol": null
+    },
+    {
+      "name": "@ast-grep/cli",
+      "section": "devDependencies",
+      "version": "0.51.3",
+      "currentDate": null,
+      "latestDate": null,
+      "eol": null
+    },
+    {
+      "name": "@biomejs/biome",
+      "section": "devDependencies",
+      "version": "2.6.10",
+      "currentDate": null,
+      "latestDate": null,
+      "eol": null
+    },
+    {
+      "name": "@electron/asar",
+      "section": "devDependencies",
+      "version": "4.3.4",
+      "currentDate": null,
+      "latestDate": null,
+      "eol": null
+    },
+    {
+      "name": "@electron/fuses",
+      "section": "devDependencies",
+      "version": "2.1.3",
+      "currentDate": null,
+      "latestDate": null,
+      "eol": null
+    },
+    {
+      "name": "@stryker-mutator/core",
+      "section": "devDependencies",
+      "version": "10.1.1",
+      "currentDate": null,
+      "latestDate": null,
+      "eol": null
+    },
+    {
+      "name": "app-builder-bin",
+      "section": "devDependencies",
+      "version": "5.0.0-alpha.13",
+      "currentDate": null,
+      "latestDate": null,
+      "eol": null
+    },
+    {
+      "name": "electron",
+      "section": "devDependencies",
+      "version": "45.7.0",
+      "currentDate": null,
+      "latestDate": null,
+      "eol": null
+    },
+    {
+      "name": "electron-builder",
+      "section": "devDependencies",
+      "version": "26.18.1",
+      "currentDate": null,
+      "latestDate": null,
+      "eol": null
+    },
+    {
+      "name": "fast-check",
+      "section": "devDependencies",
+      "version": "4.11.0",
+      "currentDate": null,
+      "latestDate": null,
+      "eol": null
+    },
+    {
+      "name": "javascript-obfuscator",
+      "section": "devDependencies",
+      "version": "5.12.0",
+      "currentDate": null,
+      "latestDate": null,
+      "eol": null
+    },
+    {
+      "name": "lefthook",
+      "section": "devDependencies",
+      "version": "2.3.2",
+      "currentDate": null,
+      "latestDate": null,
+      "eol": null
+    },
+    {
+      "name": "license-checker-rseidelsohn",
+      "section": "devDependencies",
+      "version": "4.4.2",
+      "currentDate": null,
+      "latestDate": null,
+      "eol": null
+    },
+    {
+      "name": "resedit",
+      "section": "devDependencies",
+      "version": "3.1.1",
+      "currentDate": null,
+      "latestDate": null,
+      "eol": null
+    },
+    {
+      "name": "terser",
+      "section": "devDependencies",
+      "version": "5.51.4",
+      "currentDate": null,
+      "latestDate": null,
+      "eol": null
+    },
+    {
+      "name": "fs-extra",
+      "section": "dependencies",
+      "version": "10.1.0",
+      "currentDate": null,
+      "latestDate": null,
+      "eol": null
+    },
+    {
+      "name": "@vercel/nft",
+      "section": "devDependencies",
+      "version": "1.11.22",
+      "currentDate": null,
+      "latestDate": null,
+      "eol": null
+    }
+  ]
+}

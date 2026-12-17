@@ -11,7 +11,10 @@ const Pd = require('../renderer/pd228.js');
 const vm = require('node:vm');
 
 const root = path.join(__dirname, '..');
-const html = fs.readFileSync(path.join(root, 'renderer', 'index.html'), 'utf8');
+// Фронт B 2в: widgetPanelHtml вынесена в renderer/widget-panel230.js.
+const html =
+  fs.readFileSync(path.join(root, 'renderer', 'index.html'), 'utf8') +
+  fs.readFileSync(path.join(root, 'renderer', 'widget-panel230.js'), 'utf8');
 const main = fs.readFileSync(path.join(root, 'main.js'), 'utf8');
 const preload = fs.readFileSync(path.join(root, 'preload.js'), 'utf8');
 const a4ui = fs.readFileSync(path.join(root, 'renderer', 'section-a4-ui.js'), 'utf8');
@@ -197,7 +200,7 @@ test('ПД фаза 2 существующий профиль: сброс вид
     'мои наборы удалены — названо в тексте потери',
   );
   assert.equal(store.settings.widgetHotkey, 'CommandOrControl+Shift+B');
-  assert.equal(store.settings.widgetViewHotkey, 'CommandOrControl+Alt+V');
+  assert.equal(store.settings.widgetViewHotkey, 'CommandOrControl+Shift+V');
   // Входной store не мутирован.
   assert.equal(before.settings.widgetScale, 1.5);
   assert.equal(before.widgetView, 'tanks');
@@ -274,7 +277,10 @@ test('ПД UI: каждое действие из реестра подключ�
     'deactivate-license': html,
     'wg-logout': html,
     'clear-replays': html,
+    'delete-replay-entry': html,
+    'delete-battle-history-entry': html,
     'delete-goal': html,
+    'reset-vehicle-columns': html, // П25CB-OK06
     'duo-reset': html,
     'duo-stop': html,
     'apply-widget-preset': html,
@@ -289,9 +295,16 @@ test('ПД UI: каждое действие из реестра подключ�
     'apply-staged-repair': html,
     'install-update': html,
     'delete-all-data': html,
+    'reset-settings': html, // Ф31: П29RN29-RN01 сброс настроек с подтверждением
   };
   for (const id of ACTION_IDS) {
     assert.ok(wired[id], id + ': есть место подключения');
+    if (id === 'import-settings') {
+      // Ф31: подтверждение импорта настроек — в main после выбора файла
+      // с peek имени/даты/аккаунта (П29RO29-RO02), не вслепую в UI.
+      assert.ok(main.includes('dialog.importSettingsTitle'), id + ': подтверждение в main');
+      continue;
+    }
     assert.ok(
       wired[id].includes("askDestructive('" + id + "'"),
       id + ': подтверждение перед действием',
@@ -322,7 +335,7 @@ test('ПД UI: кнопка «Сбросить настройки виджета
   assert.ok(html.includes('>Сбросить настройки виджета</button>'), 'подпись называет действие');
   assert.ok(html.includes('window.blitz.resetWidgetSettings()'), 'кнопка зовёт IPC');
   assert.ok(
-    preload.includes("resetWidgetSettings: () => ipcRenderer.invoke('reset-widget-settings')"),
+    preload.includes("resetWidgetSettings: () => invokeWithTimeout('reset-widget-settings')"),
     'preload',
   );
   assert.ok(main.includes("ipcMain.handle('reset-widget-settings'"), 'main IPC');
@@ -335,7 +348,10 @@ test('ПД UI: кнопка «Сбросить настройки виджета
     main.includes('applyWidgetSettings(); applyWidgetHotkey();'),
     'виджет и хоткеи сразу дефолтные',
   );
-  assert.ok(pkg.build.files.includes('renderer/pd228.js'), 'новый require в build.files');
+  assert.ok(
+    pkg.build.files.includes('renderer/**/*') /* CW33: renderer/pd228.js покрыт renderer-glob */,
+    'новый require в build.files',
+  );
   assert.ok(registry.widget.includes('reset-widget-settings'), 'IPC в реестре');
   assert.ok(html.includes('<script src="pd228.js" defer></script>'), 'модуль в рендерере');
 });

@@ -88,6 +88,33 @@ test('ПР7: health URL и вердикты приёмника', () => {
     Pr.receiverHealthUrl('https://example.workers.dev/report'),
     'https://example.workers.dev/health',
   );
+  // CM33/AK20/JV12: /report только сегмент pathname (регистр,
+  // .json, %-кодировка); безопасный query сохраняется дословно,
+  // credentials/чувствительные параметры/fragment срезаются.
+  assert.equal(
+    Pr.receiverHealthUrl('https://example.test/?next=/report'),
+    'https://example.test/?next=/report',
+  );
+  assert.equal(
+    Pr.receiverHealthUrl('https://example.com/report?src=app'),
+    'https://example.com/health?src=app',
+  );
+  assert.equal(Pr.receiverHealthUrl('https://example.com/REPORT'), 'https://example.com/health');
+  assert.equal(
+    Pr.receiverHealthUrl('https://example.com/api/Report.JSON/#token=synthetic'),
+    'https://example.com/api/health',
+  );
+  assert.equal(
+    Pr.receiverHealthUrl('https://user:synthetic@h.example/report?TOKEN=synthetic&src=app'),
+    'https://h.example/health?src=app',
+  );
+  assert.equal(Pr.receiverHealthUrl('https://example.com/%72eport'), 'https://example.com/health');
+  assert.equal(
+    Pr.receiverHealthUrl('https://example.com/reporting'),
+    'https://example.com/reporting',
+  );
+  assert.equal(Pr.receiverHealthUrl('javascript:alert(1)//report'), '');
+  assert.equal(Pr.receiverHealthUrl(null), '');
   assert.equal(Pr.receiverVerdict(200, '{"ok":true}').status, 'ok');
   assert.equal(Pr.receiverVerdict(204, '').status, 'ok');
   assert.equal(Pr.receiverVerdict(200, '{"ok":false}').status, 'fail');
@@ -163,6 +190,7 @@ test('ПР9: манифест покрывает libEGL/elevate/integrity.json/@
       'libGLESv2.dll',
       'resources/elevate.exe',
       'resources/integrity.json',
+      'resources/app-update.yml', // DH0106D17-ZLN03 ключевой файл поставки
       'resources/app.asar.unpacked/node_modules/@oxc-parser/binding-win32-x64-msvc/package.json',
       'resources/app.asar.unpacked/node_modules/@oxc-parser/binding-win32-x64-msvc/parser.win32-x64-msvc.node',
     ];
@@ -171,6 +199,22 @@ test('ПР9: манифест покрывает libEGL/elevate/integrity.json/@
       fs.mkdirSync(path.dirname(full), { recursive: true });
       fs.writeFileSync(full, 'fixture:' + rel);
     }
+    // DH0106D17-ZLN03: настоящий asar с ключевыми файлами, как поставка.
+    await Integrity.writeAsar(
+      path.join(dir, 'resources', 'app.asar'),
+      [
+        'main.js',
+        'preload.js',
+        'diagnostics.js',
+        'integrity.js',
+        'package.json',
+        'renderer/index.html',
+      ].map((name) => ({
+        path: name,
+        size: Buffer.byteLength('fixture:' + name),
+        data: Buffer.from('fixture:' + name),
+      })),
+    );
     const shipped = await Integrity.collectShippedFiles(dir, []);
     const manifest = Integrity.buildManifest('2.2.8', shipped);
     for (const rel of files) assert.ok(manifest.files[rel], 'нет в манифесте: ' + rel);
@@ -195,9 +239,17 @@ test('ПР9: манифест покрывает libEGL/elevate/integrity.json/@
 });
 
 // 7+8+12+13: диагностика целиком на инжектах.
+// JH07-230: здоровая фикстура обязана передавать reportState с
+// подтверждённой доставкой (ack) и полный uiSelfCheck (кнопки
+// настроек + живой обработчик), как baseDeps в diagnostics.test.cjs.
+// Без dep секция отчётов честно даёт «доставка не доказана» и базовый
+// ok по /health понижается до warn — «не доказано» не ok (негативный
+// кейс ниже); без settingsButtons/handlerAlive ui честно warn
+// («кнопки внутри вкладок настроек не проверены»). Продукт при
+// полном dep даёт ok, чинится фикстура.
 test('ПР7/8/12/13: health, снимки 404, вкладки, ожидание игры', async () => {
   const seen = [];
-  const result = await Diagnostics.runDiagnostics({
+  const deps = {
     now: () => new Date('2026-12-12T07:00:00Z'),
     fetchText: async (url) => {
       seen.push(url);
@@ -224,11 +276,27 @@ test('ПР7/8/12/13: health, снимки 404, вкладки, ожидание 
       gameRunning: false,
       gameProcessNames: ['wotblitz.exe'],
     }),
-    uiSelfCheck: async () => ({ buttons: 40, tabs: 6, disabled: [], missing: [] }),
+    uiSelfCheck: async () => ({
+      buttons: 40,
+      tabs: 6,
+      disabled: [],
+      missing: [],
+      dead: [],
+      unchecked: [],
+      settingsButtons: 32,
+      handlerAlive: true,
+    }),
     layoutProbe: async () => ({ status: 'ok', counts: {}, issues: [] }),
     dataValidation: () => ({ ok: true, violations: [], hasData: true }),
     anomalyDetection: () => ({ ok: true, anomalies: [], points: 3 }),
-  });
+    reportState: () => ({
+      enabled: true,
+      queued: 0,
+      lastAckId: 'ack-1',
+      lastAckAt: '2026-12-12T06:30:00Z',
+    }),
+  };
+  const result = await Diagnostics.runDiagnostics(deps);
   const byId = Object.fromEntries(result.checks.map((c) => [c.id, c]));
   assert.ok(
     seen.some((u) => u.endsWith('/health')),
@@ -242,6 +310,14 @@ test('ПР7/8/12/13: health, снимки 404, вкладки, ожидание 
   assert.match(byId.ui.detail, /вкладок настроек: 6/);
   assert.match(byId.widget.detail, /wotblitz\.exe/);
   assert.match(byId.widget.detail, /при запуске игры/);
+  // Негативный кейс JH07: тот же /health 200, но reportState не
+  // передан — доставка не доказана, internet обязан быть warn, не ok.
+  const noReportDeps = { ...deps };
+  delete noReportDeps.reportState;
+  const noReport = await Diagnostics.runDiagnostics(noReportDeps);
+  const internetNoReport = noReport.checks.find((c) => c.id === 'internet');
+  assert.equal(internetNoReport.status, 'warn');
+  assert.match(internetNoReport.detail, /не доказан/);
 });
 
 // 14. Объяснение: конкретно по проблемам, честно про обновление.
@@ -286,7 +362,8 @@ test('ПР18: revoked и bound_to_other_pc снимают PRO немедленн
   const r1 = Pr.applyLicenseValidation(lic, Pr.licenseOutcomeFromChecks(true, null), 1000);
   assert.equal(r1.pro, false);
   assert.equal(r1.license.status, 'revoked');
-  assert.match(r1.message, /Ключ отозван/);
+  assert.match(r1.message, /Сохранённый ключ отозван/); // ПК-230: + ввод текущего ключа
+  assert.match(r1.message, /текущий ключ/);
   assert.equal(Pr.isLicenseRevoked(r1.license), true);
   const r2 = Pr.applyLicenseValidation(
     lic,
@@ -371,7 +448,12 @@ test('ПР19: X при «Выход» завершает, «В трей» тол
 
 test('ПР20: левый клик трея — toggle, меню только по правой кнопке', () => {
   assert.equal(Pr.trayClickAction({ widgetMode: false, mainVisible: false }), 'show-main');
-  assert.equal(Pr.trayClickAction({ widgetMode: false, mainVisible: true }), 'hide-main');
+  // П23BS-GD09: видимое окно с неизвестным фокусом призывается, прячется только активное.
+  assert.equal(Pr.trayClickAction({ widgetMode: false, mainVisible: true }), 'show-main');
+  assert.equal(
+    Pr.trayClickAction({ widgetMode: false, mainVisible: true, mainFocused: true }),
+    'hide-main',
+  );
   assert.equal(Pr.trayClickAction({ widgetMode: true, mainVisible: false }), 'show-main');
   assert.equal(
     Pr.trayClickAction({ widgetMode: false, mainVisible: true, mainMinimized: true }),

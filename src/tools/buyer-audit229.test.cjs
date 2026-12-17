@@ -69,11 +69,13 @@ test('P2: тема «Светлая» и переключатель схемы �
   assert.match(index, /data-scheme-btn="light" class="\$\{effScheme==='light'\?'on':''\}"/);
   assert.match(
     index,
-    /uiTheme:t\.dataset\.uiThemeBtn, colorScheme:t\.dataset\.uiThemeBtn==='light'\?'light':'dark'/,
+    // Фаза31: GT07 — схема system не затирается в dark при выборе темы.
+    /uiTheme:t\.dataset\.uiThemeBtn, colorScheme:t\.dataset\.uiThemeBtn==='light'\?'light':\(\(S\.settings&&S\.settings\.colorScheme\)==='system'\?'system':'dark'\)/,
   );
   assert.match(
     index,
-    /function schemeSettingsFor\(sc\)[\s\S]*?return \{colorScheme:'light', uiTheme:'light'\}/,
+    // Фаза31: FU05 — прежняя тёмная тема запоминается в prevDarkUiTheme.
+    /function schemeSettingsFor\(sc\)[\s\S]*?return \{colorScheme:'light', uiTheme:'light', prevDarkUiTheme:remember\(/,
   );
 });
 
@@ -150,8 +152,16 @@ test('остатки этапа 6: двойной оверлей, max-height, el
   assert.match(a4, /a4InviteAction/);
   assert.match(a4, /a4InviteLater/);
   assert.match(a4, /a4InviteDismiss/);
-  assert.match(index, /\.w-tanks\{[^}]*max-height:100%;overflow-y:auto\}/);
-  assert.match(index, /body\.widget-settings\{height:100vh;max-height:100vh;overflow-y:auto\}/);
+  // Фаза31: overscroll-behavior добавлен после overflow; высота
+  // настроек делится на --ui-zoom (панель влезает при зуме).
+  assert.match(
+    index,
+    /\.w-tanks\{[^}]*max-height:100%;overflow-y:auto;overscroll-behavior:contain\}/,
+  );
+  assert.match(
+    index,
+    /body\.widget-settings\{overscroll-behavior:contain;height:calc\(100vh \/ var\(--ui-zoom,1\)\);max-height:calc\(100vh \/ var\(--ui-zoom,1\)\);overflow-y:auto\}/,
+  );
   const pkg = JSON.parse(fs.readFileSync(path.join(root, 'package.json'), 'utf8'));
-  assert.deepEqual(pkg.build.electronLanguages, ['ru', 'en']);
+  assert.deepEqual(pkg.build.electronLanguages, ['ru', 'en', 'uk']); // П29RX29-RX01
 });

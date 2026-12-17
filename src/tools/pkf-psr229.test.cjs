@@ -86,7 +86,7 @@ test('ПСР229 quests: невозможный прогресс не откры�
   );
   assert.equal(q({ sessionBattles: 'x'.repeat(50) }, 'session-50').done, false);
   assert.equal(Q.winStreak([{ win: 'false' }]), 0);
-  assert.equal(q({ topTanks: [null, { battles: 500 }] }, 'tank-500').done, true);
+  assert.equal(q({ topTanks: [null, { tankId: 1, battles: 500 }] }, 'tank-500').done, true); // Ф31
   const fut = q({ career: { all: { totalBattles: 10 } } }, 'battles-100', {
     'battles-100': '2999-01-01T00:00:00Z',
   });

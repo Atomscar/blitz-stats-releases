@@ -1,0 +1,4 @@
+{
+  "note": "ППРОЦ1: карантин flaky при retries=0. Пустой список = карантина нет. Запись обязана иметь test, owner, quarantinedAt, expires (<=7 дней); просроченная запись = красный checkTree, а не вечный skip.",
+  "quarantine": []
+}

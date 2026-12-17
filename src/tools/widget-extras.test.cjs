@@ -111,10 +111,13 @@ eq(X.dailyGoalView({ battles: 12 }, { targetBattles: 10 }).pct, 100, 'перев
 ok(X.dailyGoalView({ battles: 10 }, { targetBattles: 10 }).done, 'выполнена');
 eq(
   X.dailyGoalView({ winrate: null }, { targetWinrate: 55 }).label,
-  '—/55%',
+  '—/55,00%', // формат процента с сотыми и запятой
   'винрейт без боёв — честное тире',
 );
-ok(X.dailyGoalView({ winrate: 60 }, { targetWinrate: 55 }).done, 'цель по винрейту выполнена');
+ok(
+  X.dailyGoalView({ battles: 10, winrate: 60 }, { targetWinrate: 55 }).done,
+  'цель по винрейту выполнена (FB14: нужны бои)',
+);
 
 // --- п.19 спарклайн ---
 eq(
@@ -154,7 +157,7 @@ eq(
   'session',
   'танки выключены — запасная сессия',
 );
-eq(X.gotoViewFor('accuracy', 'main', {}), null, 'у точности вида нет');
+eq(X.gotoViewFor('accuracy', 'main', {}), 'career', 'LG13: точность → карьера, не мёртвый клик');
 ok(X.isClickGesture({ x: 10, y: 10, t: 0 }, { x: 13, y: 12, t: 200 }), 'малый сдвиг — клик');
 ok(!X.isClickGesture({ x: 10, y: 10, t: 0 }, { x: 40, y: 10, t: 200 }), 'большой сдвиг — drag');
 ok(
@@ -171,15 +174,15 @@ const text = X.buildStatsText({
   goal: X.dailyGoalView({ battles: 7 }, { targetBattles: 10 }),
 });
 ok(
-  text.includes('Карьера: 29 209 боёв · винрейт 61,95% · ср. урон 1 841'),
+  /Карьера: 29\s209 боёв · винрейт 61,95% · ср\. урон 1\s841/.test(text),
   'карьера в тексте: ' + text,
 );
 ok(
-  text.includes('Сессия: 12 боёв · 8 выигрышей · винрейт 66,67% · ср. урон 2 500'),
+  /Сессия: 12 боёв · 8 выигрышей · винрейт 66,67% · ср\. урон 2\s500/.test(text),
   'сессия в тексте',
 );
 ok(text.includes('Серия: 3 выигрыша подряд'), 'серия в тексте');
-ok(text.includes('Цель дня: 7/10 (70%)'), 'цель в тексте');
+ok(text.includes('Цель дня: 7/10 (70,00%)'), 'цель в тексте с сотыми');
 eq(X.buildStatsText({}), 'Blitz Stats', 'нет данных — честно только заголовок');
 ok(
   X.buildStatsText({ session: { battles: 0 } }).includes('боёв ещё не было'),
@@ -190,7 +193,7 @@ ok(
 const defs = Hotkeys.defaultHotkeyDefs({}, { toggleWidget: () => {}, cycleWidgetView: () => {} });
 eq(
   defs.map((d) => d.id + '=' + d.accelerator),
-  ['toggle-widget=CommandOrControl+Shift+B', 'cycle-widget-view=CommandOrControl+Alt+V'],
+  ['toggle-widget=CommandOrControl+Shift+B', 'cycle-widget-view=CommandOrControl+Shift+V'],
   'дефолты двух клавиш, конфликта с Ctrl+Shift+B нет',
 );
 eq(

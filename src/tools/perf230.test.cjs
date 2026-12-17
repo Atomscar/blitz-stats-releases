@@ -3,6 +3,7 @@
 // Тесты на известные значения, запуск: node --test tools/perf230.test.cjs
 const test = require('node:test');
 const assert = require('node:assert/strict');
+const { capFor } = require('./ratchet-cap230.cjs'); // фаза32: капы из baseline
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
@@ -29,7 +30,8 @@ test('п.150 yieldToMain: scheduler.yield в приоритете, затем po
       fn();
     },
   });
-  assert.deepEqual(calls, ['yield']);
+  // Ф31: зависший планировщик страхуется гонкой с таймером 50 мс (DH0944D16-ZAB06).
+  assert.deepEqual(calls, ['yield', 'timer']);
 
   calls.length = 0;
   await P.yieldToMain({
@@ -44,7 +46,7 @@ test('п.150 yieldToMain: scheduler.yield в приоритете, затем po
       fn();
     },
   });
-  assert.deepEqual(calls, ['postTask:user-visible']);
+  assert.deepEqual(calls, ['postTask:user-visible', 'timer']);
 
   calls.length = 0;
   await P.yieldToMain({
@@ -173,7 +175,7 @@ test('п.152 LoAF: виновник — самый долгий скрипт, qu
   assert.equal(s.loaf.worst.durationMs, 120.4);
   assert.deepEqual(s.loaf.worst.culprit, {
     name: 'renderTanks',
-    source: 'file:///app/renderer/index.html',
+    source: 'file:///index.html',
     durationMs: 80.1,
     forcedStyleAndLayoutMs: 12.3,
   });
@@ -194,7 +196,7 @@ test('п.152 web-vitals attribution: известные значения, мус
   assert.equal(s.vitals.LCP.value, 1234.6);
   assert.deepEqual(s.vitals.LCP.attribution, {
     element: 'img.logo',
-    url: 'file:///assets/logo.png',
+    url: 'file:///logo.png',
   });
   assert.equal(s.vitals.CLS.value, 0.123);
 });
@@ -213,8 +215,9 @@ test('п.152 диагностика: p75 открытия, статусы по �
   assert.equal(check.status, 'ok');
   assert.equal(
     check.detail,
-    'открытие p75=300мс (n=4, max=400мс); LoAF: 1, blocking 70мс, ' +
-      'худший кадр 120мс, виновник renderTanks 80мс; LCP=1200(good)',
+    'открытие до DOMContentLoaded p75=300мс (n=4, max=400мс); LoAF: 1, blocking 70мс, ' +
+      'худший кадр 120мс, виновник renderTanks 80мс; LCP=1200мс (хорошо); ' +
+      'INP: не измерено (нет взаимодействий от 40мс)',
   );
   const slow = P.createPerfCollector();
   slow.recordOpen(2000);
@@ -400,13 +403,23 @@ test('п.156 asar.ordering: конфиг, файл и список синхро�
   const pkg = JSON.parse(fs.readFileSync(path.join(ROOT, 'package.json'), 'utf8'));
   assert.deepEqual(pkg.build.asar, { ordering: 'asar-ordering.txt' });
   assert.ok(pkg.build.files.includes('startup230.js'));
-  assert.ok(pkg.build.files.includes('renderer/perf230.js'));
+  assert.ok(
+    pkg.build.files.includes('renderer/**/*') /* CW33: renderer/perf230.js покрыт renderer-glob */,
+  );
   const text = fs.readFileSync(path.join(ROOT, 'asar-ordering.txt'), 'utf8');
   assert.equal(text, S.renderAsarOrdering());
   assert.deepEqual(S.parseAsarOrdering(text), S.ASAR_ORDERING);
-  assert.deepEqual(S.ASAR_ORDERING.slice(0, 5), [
+  // Распил main.js порции 1-4 (2.3.0): все ядра main (включая core4) —
+  // горячими сразу за main.js, index.html следом за startup.
+  // Ф31: main-store230.js — горячим сразу за main.js.
+  assert.deepEqual(S.ASAR_ORDERING.slice(0, 10), [
     'package.json',
     'main.js',
+    'main-store230.js',
+    'main-core230.js',
+    'main-core2-230.js',
+    'main-core3-230.js',
+    'main-core4-230.js',
     'preload.js',
     'startup230.js',
     'renderer/index.html',
@@ -463,4 +476,93 @@ test('п.156 упакованный asar: ordering реально кладёт �
   } finally {
     fs.rmSync(dir, { recursive: true, force: true });
   }
+});
+
+test('распил 2.3.0: perf230-core ≤600, регистрация, реэкспорт ===, порядок загрузки', () => {
+  const Core = require('../renderer/perf230-core.js');
+  for (const k of [
+    'PRIORITIES',
+    'normPriority',
+    'yieldToMain',
+    'postTask',
+    'shouldYield',
+    'runChunked',
+    'bindPointerDown',
+    'percentile',
+    'loafCulprit',
+    'normalizeLoaf',
+    'normalizeVital',
+  ])
+    assert.equal(P[k], Core[k], k);
+  for (const k of ['num', 'round1', 'VITAL_NAMES', 'VITAL_CAPS', 'VITAL_THRESHOLDS'])
+    assert.equal(k in P, false, 'внутренние хелперы не в публичном API: ' + k);
+  assert.deepEqual(Object.keys(P), [
+    'PRIORITIES',
+    'normPriority',
+    'yieldToMain',
+    'postTask',
+    'shouldYield',
+    'runChunked',
+    'bindPointerDown',
+    'percentile',
+    'loafCulprit',
+    'normalizeLoaf',
+    'normalizeVital',
+    'createPerfCollector',
+    'observeLoaf',
+    'wireWebVitals',
+    'diagnosticsDetail',
+    'diagnosticsCheck',
+    'iconAttrs',
+    'planIconPipeline',
+    'warmIcons',
+  ]);
+  for (const f of ['perf230.js', 'perf230-core.js']) {
+    const src = fs.readFileSync(path.join(ROOT, 'renderer', f), 'utf8');
+    assert.ok(src.split('\n').length - 1 <= capFor(f, 600), f + ' ≤600 строк');
+  }
+  const indexHtml = fs.readFileSync(path.join(ROOT, 'renderer', 'index.html'), 'utf8');
+  assert.ok(
+    indexHtml.indexOf('perf230-core.js') < indexHtml.indexOf('perf230.js'),
+    'core грузится перед родителем',
+  );
+  assert.match(
+    indexHtml,
+    /<script src="perf230-core\.js"><\/script><script src="perf230\.js"><\/script>/,
+    'оба без defer — коллектор LoAF стартует до основного скрипта',
+  );
+  const pkg = JSON.parse(fs.readFileSync(path.join(ROOT, 'package.json'), 'utf8'));
+  assert.ok(pkg.build.files.includes('renderer/**/*'), 'core покрыт renderer-glob build.files');
+  const ordering = fs.readFileSync(path.join(ROOT, 'asar-ordering.txt'), 'utf8').split('\n');
+  assert.ok(ordering.indexOf('renderer/perf230-core.js') < ordering.indexOf('renderer/perf230.js'));
+  const startup = fs.readFileSync(path.join(ROOT, 'startup230.js'), 'utf8');
+  assert.ok(
+    startup.indexOf("'renderer/perf230-core.js'") < startup.indexOf("'renderer/perf230.js'"),
+  );
+  const catchBaseline = JSON.parse(
+    fs.readFileSync(path.join(__dirname, 'catch-ratchet-baseline.json'), 'utf8'),
+  );
+  assert.deepEqual(catchBaseline.files['renderer/perf230-core.js'], {
+    commentOnly: 0,
+    empty: 0,
+    promiseEmpty: 0,
+  });
+  const ratchet = JSON.parse(
+    fs.readFileSync(path.join(__dirname, 'ratchet-baseline.json'), 'utf8'),
+  );
+  assert.ok(
+    !('perf230.js' in ratchet.grandfatheredRenderer) ||
+      ratchet.grandfatheredRenderer['perf230.js'] > 600,
+    'grandfatheredRenderer только для >600: perf230.js',
+  ); // фаза32
+  // Браузерный глобал: core+родитель без module, как скрипты без defer.
+  const vm = require('node:vm');
+  const ctx = { console };
+  ctx.self = ctx;
+  vm.createContext(ctx);
+  vm.runInContext(fs.readFileSync(path.join(ROOT, 'renderer', 'perf230-core.js'), 'utf8'), ctx);
+  vm.runInContext(fs.readFileSync(path.join(ROOT, 'renderer', 'perf230.js'), 'utf8'), ctx);
+  assert.equal(typeof ctx.Perf230.createPerfCollector, 'function');
+  assert.equal(ctx.Perf230.normalizeVital, ctx.Perf230Core.normalizeVital);
+  assert.equal(ctx.Perf230.percentile([100, 200, 300, 400], 75), 300);
 });

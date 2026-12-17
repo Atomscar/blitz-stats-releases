@@ -6,366 +6,90 @@
 // 2 — линия; много — x по реальным датам, разрывы на днях без боёв
 // (день без боёв — не 0%). Точки только из дневного ряда ПС
 // (Ps228.dailySeries): второго источника нет. Чистые функции.
+// Распил 2.3.0: хелперы/домен/нормализация/раскладка —
+// charts228-core.js (грузится перед этим файлом в браузере, в Node
+// подключается require ниже), здесь HTML графика/спарклайна,
+// подпись ряда, эволюция и прежний публичный API (реэкспорт ===).
 ((root, factory) => {
-  if (typeof module === 'object' && module.exports) module.exports = factory();
-  else root.Charts228 = factory();
-})(typeof self !== 'undefined' ? self : this, () => {
-  const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
-
-  function esc(v) {
-    return String(v == null ? '' : v)
-      .replace(/&/g, '&amp;')
-      .replace(/</g, '&lt;')
-      .replace(/>/g, '&gt;')
-      .replace(/"/g, '&quot;')
-      .replace(/'/g, '&#39;');
-  }
-  function isNum(v) {
-    return typeof v === 'number' && Number.isFinite(v);
-  }
-  function validDate(s) {
-    if (typeof s !== 'string' || !DATE_RE.test(s)) return false;
-    const p = s.split('-');
-    const d = new Date(Date.UTC(+p[0], +p[1] - 1, +p[2]));
-    return (
-      d.getUTCFullYear() === +p[0] && d.getUTCMonth() === +p[1] - 1 && d.getUTCDate() === +p[2]
-    );
-  }
-  function dayOrdinal(s) {
-    const p = String(s).split('-');
-    return Math.round(Date.UTC(+p[0], +p[1] - 1, +p[2]) / 86400000);
-  }
-  function shiftDate(s, days) {
-    const p = String(s).split('-');
-    const d = new Date(Date.UTC(+p[0], +p[1] - 1, +p[2] + days));
-    const pad = (v) => String(v).padStart(2, '0');
-    return d.getUTCFullYear() + '-' + pad(d.getUTCMonth() + 1) + '-' + pad(d.getUTCDate());
-  }
-  function fmtDate(s) {
-    if (!validDate(s)) return String(s || '—');
-    const p = s.split('-');
-    return p[2] + '.' + p[1];
-  }
-  function fmtDateFull(s) {
-    if (!validDate(s)) return String(s || '—');
-    const p = s.split('-');
-    return p[2] + '.' + p[1] + '.' + p[0];
-  }
-  function fmtInt(v) {
-    return isNum(v) ? Math.round(v).toLocaleString('ru-RU') : '—';
-  }
-  function fmtPct(v) {
-    // ПРЕНД-H230: процент вне 0..100 — невозможное, честное «—» (не 150,00%).
-    return isNum(v) && v >= 0 && v <= 100 ? v.toFixed(2).replace('.', ',') + '%' : '—';
-  }
-  function plural(n, one, few, many) {
-    const m10 = Math.abs(n) % 10;
-    const m100 = Math.abs(n) % 100;
-    if (m10 === 1 && m100 !== 11) return one;
-    if (m10 >= 2 && m10 <= 4 && (m100 < 12 || m100 > 14)) return few;
-    return many;
-  }
-
-  // Честный масштаб оси Y. Винрейт: окно не уже 20 п.п. (одна точка
-  // 100% не прижимается к потолку пустого поля, рост 61→62 не
-  // выглядит скачком через весь график), границы внутри 0..100,
-  // сдвиг окна вместо обрезки. Урон: окно не уже 400 и не уже 40%
-  // значения одной точки; ноль допустим и не ломает масштаб.
-  function domainFor(values, metric) {
-    const vals = (values || []).filter(isNum);
-    if (!vals.length) return null;
-    let lo = Math.min.apply(null, vals);
-    let hi = Math.max.apply(null, vals);
-    if (metric === 'winrate') {
-      lo = Math.max(0, Math.min(100, lo));
-      hi = Math.max(0, Math.min(100, hi));
-      const span = Math.max(20, hi - lo + 4);
-      const mid = (lo + hi) / 2;
-      lo = mid - span / 2;
-      hi = mid + span / 2;
-      if (lo < 0) {
-        hi -= lo;
-        lo = 0;
-      }
-      if (hi > 100) {
-        lo -= hi - 100;
-        hi = 100;
-      }
-      lo = Math.max(0, Math.floor(lo));
-      hi = Math.min(100, Math.ceil(hi));
-      if (hi - lo < 10) hi = Math.min(100, lo + 10);
-      if (hi - lo < 10) lo = Math.max(0, hi - 10);
-    } else {
-      // ПГРАФ229: окно 40% значения — только одна точка; для многих
-      // оно сплющивало динамику (10000–10100 → ось 8000–12100).
-      // ПAA2-230: hi=MAX_VALUE переполнял hi в Infinity (mid+span/2),
-      // а hi-lo при крайних значениях — тоже; считаем в половинках
-      // и держим границы конечными.
-      const diff = hi / 2 - lo / 2;
-      let span =
-        vals.length === 1
-          ? Math.max(400, hi * 0.4)
-          : Math.max(400, diff * 2 + Math.max(100, diff * 0.6));
-      if (!Number.isFinite(span)) span = Number.MAX_VALUE;
-      const mid = lo / 2 + hi / 2;
-      lo = mid - span / 2;
-      hi = mid + span / 2;
-      if (!Number.isFinite(hi)) hi = Number.MAX_VALUE;
-      if (!Number.isFinite(lo)) lo = 0;
-      if (lo < 0) {
-        hi = Math.min(Number.MAX_VALUE, hi - lo);
-        lo = 0;
-      }
-      // Округление до 50 — только где оно не переполняет double.
-      if (Math.abs(lo) < 1e15) lo = Math.max(0, Math.floor(lo / 50) * 50);
-      else lo = Math.max(0, lo);
-      if (Math.abs(hi) < 1e15) hi = Math.ceil(hi / 50) * 50;
-      if (hi <= lo) hi = Math.min(Number.MAX_VALUE, lo + 400);
-      if (hi <= lo) lo = Math.max(0, hi - 400);
-    }
-    return { lo: lo, hi: hi };
-  }
-
-  // 3–5 «круглых» делений сетки внутри домена, включая края, когда
-  // они круглые: ось подписана, масштаб не прячется.
-  function ticksFor(domain, metric) {
-    // ПAA2-230: перевёрнутая/NaN-домена — пусто, а не [50]/[NaN].
-    if (!domain || !isNum(domain.lo) || !isNum(domain.hi) || domain.hi < domain.lo) return [];
-    if (domain.hi === domain.lo) return [domain.lo];
-    const span = domain.hi - domain.lo;
-    const steps =
-      metric === 'winrate' ? [5, 10, 20, 25, 50] : [50, 100, 200, 250, 500, 1000, 2000, 5000];
-    let step = steps[steps.length - 1];
-    for (const s of steps) {
-      if (span / s <= 5) {
-        step = s;
-        break;
-      }
-    }
-    // ПГРАФ229: домен шире таблицы шагов (урон 0–200000) — шаг
-    // удваиваем, иначе 41 подпись вместо читаемых ≤8.
-    while (span / step > 5 && Number.isFinite(step * 2)) step *= 2;
-    const ticks = [];
-    const first = Math.ceil(domain.lo / step) * step;
-    for (let v = first; v <= domain.hi + 1e-9 && ticks.length < 12; v += step) {
-      // ПAA2-230: v*100 при v~1e308 переполнялся в Infinity.
-      const t = Math.abs(v) < 1e15 ? Math.round(v * 100) / 100 : v;
-      if (Number.isFinite(t)) ticks.push(t);
-      if (!(v + step > v)) break;
-    }
-    // Края добавляем, только если не слипаются с соседним делением
-    // (2400 рядом с 2500 на скриншоте ПГ читались как одна подпись).
-    if (!ticks.length || ticks[0] - domain.lo >= step * 0.45) ticks.unshift(domain.lo);
-    if (domain.hi - ticks[ticks.length - 1] >= step * 0.45) ticks.push(domain.hi);
-    return ticks;
-  }
-
-  // Нормализация точек дневного ряда: только валидные даты и бои > 0;
-  // значение метрики может быть null (урон дня неизвестен) — такая
-  // точка не рисуется и рвёт линию, а не становится нулём.
-  function normalizePoints(days, metric) {
-    const byKey = new Map();
-    const seenExact = new Set();
-    (Array.isArray(days) ? days : []).forEach((d) => {
-      if (!d || !validDate(d.date)) return;
-      // ПГРАФ229: дробные бои/победы — битые данные, не округляем
-      // их в существование (10,6 боёв не бывает).
-      if (!Number.isInteger(d.battles) || d.battles <= 0) return;
-      const battles = d.battles;
-      const wins = Number.isInteger(d.wins) && d.wins >= 0 && d.wins <= battles ? d.wins : null;
-      // Одна правда о винрейте: победы известны — пересчитываем из
-      // них (поле winrate может противоречить wins/battles); нет —
-      // берём поле, только если оно само валидно (0..100).
-      const winrate =
-        wins != null
-          ? Math.round((10000 * wins) / battles) / 100
-          : isNum(d.winrate) && d.winrate >= 0 && d.winrate <= 100
-            ? d.winrate
-            : null;
-      // ПBB-230: средний урон боя выше 20000 невозможен (тот же
-      // потолок, что в game-features); 1e308 не утекает в Infinity.
-      const avgDamage =
-        isNum(d.avgDamage) && d.avgDamage >= 0 && d.avgDamage <= 20000 ? d.avgDamage : null;
-      // spanDays капим годом: 36500 растягивал график до 2126 года.
-      const spanDays =
-        Number.isInteger(d.spanDays) && d.spanDays >= 1 ? Math.min(366, d.spanDays) : 1;
-      // Точный дубль строки — та же запись, не вторые бои; разные
-      // строки одной даты мержатся суммой боёв/побед ниже.
-      const exact =
-        d.date + '|' + spanDays + '|' + battles + '|' + wins + '|' + winrate + '|' + avgDamage;
-      if (seenExact.has(exact)) return;
-      seenExact.add(exact);
-      const key = d.date + '|' + spanDays;
-      const prev = byKey.get(key);
-      if (!prev) {
-        byKey.set(key, {
-          date: d.date,
-          endDate: shiftDate(d.date, spanDays - 1),
-          spanDays: spanDays,
-          battles: battles,
-          wins: wins,
-          winrate: winrate,
-          avgDamage: avgDamage,
-        });
-        return;
-      }
-      const mergedBattles = prev.battles + battles;
-      const mergedWins = prev.wins != null && wins != null ? prev.wins + wins : null;
-      prev.winrate =
-        mergedWins != null
-          ? Math.round((10000 * mergedWins) / mergedBattles) / 100
-          : prev.winrate != null && winrate != null
-            ? Math.round(
-                ((prev.winrate * prev.battles + winrate * battles) / mergedBattles) * 100,
-              ) / 100
-            : null;
-      prev.avgDamage =
-        prev.avgDamage != null && avgDamage != null
-          ? Math.round(
-              prev.avgDamage * (prev.battles / mergedBattles) +
-                avgDamage * (battles / mergedBattles),
-            )
-          : null;
-      prev.battles = mergedBattles;
-      prev.wins = mergedWins;
-    });
-    const out = Array.from(byKey.values()).map((p) => {
-      const value = metric === 'avgDamage' ? p.avgDamage : p.winrate;
-      return Object.assign({}, p, { value: isNum(value) ? value : null });
-    });
-    out.sort((a, b) => (a.date < b.date ? -1 : a.date > b.date ? 1 : a.spanDays - b.spanDays));
-    return out;
-  }
-
-  // Раскладка: x по реальным датам (пропуск дней виден расстоянием,
-  // а не сжимается), сегменты линии рвутся на непокрытых днях и на
-  // точках без значения метрики. Высота компактна при 1–2 точках.
-  function layoutSeries(days, metric) {
-    const m = metric === 'avgDamage' ? 'avgDamage' : 'winrate';
-    const all = normalizePoints(days, m);
-    const pts = all.filter((p) => p.value != null);
-    const W = 980; // широкая карточка: без letterbox-полей по бокам
-    const H = pts.length <= 1 ? 118 : pts.length === 2 ? 140 : 176;
-    const PL = 52;
-    const PR = 14;
-    const PT = 18;
-    const PB = 26;
-    if (!pts.length) {
-      return {
-        metric: m,
-        points: [],
-        allPoints: all,
-        width: W,
-        height: H,
-        domain: null,
-        ticks: [],
-        segments: [],
-        gaps: 0,
-      };
-    }
-    const domain = domainFor(
-      pts.map((p) => p.value),
-      m,
-    );
-    const firstOrd = Math.min.apply(
-      null,
-      pts.map((p) => dayOrdinal(p.date)),
-    );
-    // ПAA2-230: конец оси — максимум endDate, а не последний по дате
-    // старт: перекрывающийся span уводил x за viewBox (1157 > 980).
-    const lastOrd = Math.max.apply(
-      null,
-      pts.map((p) => dayOrdinal(p.endDate)),
-    );
-    const xFor = (p) => {
-      if (pts.length === 1) return PL + (W - PL - PR) / 2;
-      const mid = (dayOrdinal(p.date) + dayOrdinal(p.endDate)) / 2;
-      const span = Math.max(1, lastOrd - firstOrd);
-      return PL + ((mid - firstOrd) / span) * (W - PL - PR);
-    };
-    const yFor = (v) => PT + (1 - (v - domain.lo) / (domain.hi - domain.lo || 1)) * (H - PT - PB);
-    const placed = pts.map((p) =>
-      Object.assign({}, p, {
-        x: Math.max(PL, Math.min(W - PR, xFor(p))),
-        y: yFor(p.value),
-      }),
-    );
-    // Перекрывающиеся спаны: центр раннего спана правее следующей
-    // точки — x обязан расти по порядку точек и влезать в поле.
-    // ПBB-230: шаг +1 возможен, только пока точек не больше ширины
-    // поля; при 2000 днях он уводил первую точку в x=-1033. Длинная
-    // история честно делит x (точки сливаются), но не выходит за поле.
-    if (placed.length - 1 <= W - PR - PL) {
-      for (let i = 1; i < placed.length; i++) {
-        if (placed[i].x <= placed[i - 1].x) placed[i].x = placed[i - 1].x + 1;
-      }
-      for (let i = placed.length - 1; i >= 0; i--) {
-        const cap = W - PR - (placed.length - 1 - i);
-        if (placed[i].x > cap) placed[i].x = cap;
-      }
-    }
-    const segments = [];
-    let gaps = 0;
-    let cur = [placed[0]];
-    for (let i = 1; i < placed.length; i++) {
-      const prev = placed[i - 1];
-      const coveredUntil = dayOrdinal(prev.endDate);
-      const nextStart = dayOrdinal(placed[i].date);
-      // Соседние покрытые дни соединяем; день без боёв/снимка между
-      // точками — честный разрыв, линия через него не дорисовывается.
-      if (nextStart > coveredUntil + 1) {
-        gaps++;
-        segments.push(cur);
-        cur = [placed[i]];
-      } else {
-        cur.push(placed[i]);
-      }
-    }
-    segments.push(cur);
-    return {
-      metric: m,
-      points: placed,
-      allPoints: all,
-      width: W,
-      height: H,
-      padLeft: PL,
-      padRight: PR,
-      padTop: PT,
-      padBottom: PB,
-      domain: domain,
-      ticks: ticksFor(domain, m),
-      segments: segments,
-      gaps: gaps,
-      yFor: yFor,
-    };
-  }
-
+  if (typeof module === 'object' && module.exports)
+    module.exports = factory(require('./charts228-core.js'), require('./charts228-evo.js'));
+  else root.Charts228 = factory(root.Charts228Core, root.Charts228Evo);
+})(typeof self !== 'undefined' ? self : this, (Core, Evo) => {
+  const { trendSparkHtml, evolutionFromDays, donutSvg } = Evo; // П28KW28-KY07
+  const {
+    esc,
+    validDate,
+    dayOrdinal, // П27HI-ZB12
+    shiftDate,
+    fmtDate,
+    fmtDateFull,
+    fmtInt,
+    fmtPct,
+    plural,
+    domainFor,
+    ticksFor,
+    normalizePoints,
+    layoutSeries,
+    round2DecUC02,
+  } = Core;
   function valueLabel(p, metric) {
     return metric === 'avgDamage' ? fmtInt(p.value) : fmtPct(p.value);
   }
-  function dateLabel(p) {
-    return p.spanDays > 1 ? fmtDate(p.date) + '–' + fmtDate(p.endDate) : fmtDate(p.date);
+  // U14-230: точки layoutSeries уже прошли validDate в
+  // normalizePoints — подпись режется из строки без перепроверки.
+  // П26DM-230 SD0146-SD01: быстрый путь подписей следует локали, как fmtDate ядра.
+  function fmtDateFast(s) {
+    return fmtDate(s);
+  }
+  function fmtDateFullFast(s) {
+    return fmtDateFull(s);
+  }
+  function dateLabel(p, withYear) {
+    // AR1-230: интервал снимков подписан датами снимков (startDate –
+    // endDate), а не одним днём конца интервала. DH0909-DE05: ряд
+    // через разные годы — подписи с годом (ДД.ММ.ГГ), иначе две
+    // одинаковые «08.12» неразличимы.
+    // biome-ignore format: компактно
+    const fd = withYear ? (s) => fmtDate(s) + (fmtDate(s).includes('/') ? '/' : '.') + s.slice(2, 4) : fmtDateFast; // П26DM-230 SD0146-SD01
+    return p.spanDays > 1 ? fd(p.startDate || p.date) + '–' + fd(p.endDate) : fd(p.date);
   }
   function pointTitle(p, metric) {
     const when =
       p.spanDays > 1
-        ? fmtDateFull(p.date) + ' – ' + fmtDateFull(p.endDate) + ' (бои между снимками)'
-        : fmtDateFull(p.date);
-    const parts = [when + ': ' + p.battles + ' ' + plural(p.battles, 'бой', 'боя', 'боёв')];
-    if (p.winrate != null) parts.push('винрейт ' + fmtPct(p.winrate));
-    if (p.avgDamage != null) parts.push('ср. урон ' + fmtInt(p.avgDamage));
-    if (metric === 'avgDamage' && p.avgDamage == null) parts.push('ср. урон —');
+        ? fmtDateFullFast(p.startDate || p.date) +
+          ' – ' +
+          fmtDateFullFast(p.endDate) +
+          ' (бои между снимками)'
+        : fmtDateFullFast(p.date);
+    // DH0909-DE10: бои сгруппированы как везде; неизвестные винрейт
+    // и урон названы «—» симметрично, а не молчат.
+    // biome-ignore format: компактно (ratchet ≤600); П28KW28-KY08 значение известной половины — со знаменателем, иначе «60% при 100 боях» читается как 60 побед из ста
+    const parts = [when + ': ' + fmtInt(p.battles) + ' ' + plural(p.battles, 'бой', 'боя', 'боёв')], denTxt = (den) => (den > 0 && den < p.battles ? ' (по ' + fmtInt(den) + ' ' + plural(den, 'бою', 'боям', 'боям') + ' из ' + fmtInt(p.battles) + ')' : '');
+    // biome-ignore format: компактно (ratchet ≤600)
+    parts.push(p.winrate != null ? 'винрейт ' + fmtPct(p.winrate) + denTxt(p.winrateBattles > 0 ? p.winrateBattles : p.winsBattles) /* П30UY06 знаменатель значения, не известной половины */ : 'винрейт —', p.avgDamage != null ? 'ср. урон ' + fmtInt(p.avgDamage) + denTxt(p.damageBattles) : 'ср. урон —');
     return parts.join(' · ');
   }
 
   // HTML графика по дням. opts: {metric, title, snapshots, animate};
   // animate — одноразовая отрисовка линии (решает вызывающий по sig).
   function seriesChartHtml(days, opts) {
-    const o = opts || {};
+    // П28MT28DH-MT07: снимок opts по полям (бросающий геттер не роняет), заголовок — только строка (Symbol не склеивается с ': ').
+    const o = {};
+    for (const k of ['metric', 'title', 'snapshots', 'animate', 'accountKey']) {
+      try {
+        o[k] = opts ? opts[k] : undefined;
+      } catch (_e) {
+        if (globalThis.__blitzNoteSwallowed) globalThis.__blitzNoteSwallowed(_e);
+      }
+    }
     const metric = o.metric === 'avgDamage' ? 'avgDamage' : 'winrate';
     const title =
-      o.title ||
-      (metric === 'avgDamage' ? 'График среднего урона по дням' : 'График винрейта по дням');
+      typeof o.title === 'string' &&
+      esc(o.title).trim() /* DH0006D17-ZKS07 заголовок из невидимок — не заголовок */
+        ? o.title
+        : metric === 'avgDamage'
+          ? 'График среднего урона по дням'
+          : 'График винрейта по дням';
     const lay = layoutSeries(days, metric);
     const pts = lay.points;
     if (!pts.length) {
@@ -393,19 +117,112 @@
     const paths = lay.segments
       .filter((seg) => seg.length >= 2)
       .map((seg) => {
+        // DH-K5: путь длинного ряда прореживается до ~500 точек
+        // (первая/последняя целы), HTML не растёт с историей.
+        // П27FX-WJ01: прореживание корзинами min/max — пик/провал
+        // длинного ряда не теряется stride-выборкой (класс KC08/KC09).
+        const stride = seg.length > 500 ? Math.ceil(seg.length / 500) : 1;
+        const keepIdx = new Set();
+        if (stride === 1)
+          seg.forEach((_pt, i) => {
+            keepIdx.add(i);
+          });
+        else {
+          for (let a = 0; a < seg.length; a += stride) {
+            const bucket = seg.slice(a, a + stride);
+            let mn = 0;
+            let mx = 0;
+            bucket.forEach((pt, j) => {
+              if (pt.value < bucket[mn].value) mn = j;
+              if (pt.value > bucket[mx].value) mx = j;
+            });
+            keepIdx.add(a + mn);
+            keepIdx.add(a + mx);
+          }
+          keepIdx.add(0);
+          keepIdx.add(seg.length - 1);
+        }
         const d = seg
+          .filter((_pt, i) => keepIdx.has(i))
           .map((pt, i) => (i ? 'L' : 'M') + pt.x.toFixed(1) + ',' + pt.y.toFixed(1))
           .join(' ');
         return `<path class="${lineCls}" pathLength="1" d="${d}" fill="none" stroke="var(--accent)" stroke-width="2.5" stroke-linejoin="round" stroke-linecap="round"/>`;
       })
       .join('');
-    const dots = pts
+    // ПU14-230: линия идёт по всем точкам, а кружки с title на
+    // длинной серии прореживаются (~100): 400 title раздували HTML
+    // и время рендера, читаемости не добавляя.
+    const dotStep = pts.length > 120 ? Math.ceil(pts.length / 100) : 1;
+    // П24BB-MG04: одна остановка Tab на график (контейнер chart-box),
+    // точки — tabindex=-1, стрелки/Home/End двигают выбор между ними
+    // (обработчик в index.html обоих деревьев), а не 93 остановки.
+    // П26EM-VE04: выбранная точка переживает перерисовку (roving Tab-остановка).
+    // П27FX-WJ01: экстремумы ряда рисуются кружками всегда.
+    const drawnIdx = new Set(
+      pts.map((_pt, i) => i).filter((i) => i % dotStep === 0 || i === pts.length - 1),
+    );
+    let mnPt = pts[0];
+    let mxPt = pts[0];
+    pts.forEach((pt) => {
+      if (pt.value < mnPt.value) mnPt = pt;
+      if (pt.value > mxPt.value) mxPt = pt;
+    });
+    drawnIdx.add(pts.indexOf(mnPt));
+    drawnIdx.add(pts.indexOf(mxPt));
+    const drawnPts = pts.filter((_pt, i) => drawnIdx.has(i));
+    // ПDA0926-XM11: выбор точки скоупится аккаунтом; нескоупленный
+    // (строка прежнего формата) и чужой аккаунт не подсвечиваются.
+    const selRawXM =
+      typeof globalThis !== 'undefined' && globalThis.__bsChartSel
+        ? globalThis.__bsChartSel[metric]
+        : null;
+    const selDayEM =
+      selRawXM && typeof selRawXM === 'object' && o.accountKey && selRawXM.account === o.accountKey
+        ? selRawXM.day
+        : null;
+    // П27HS-YM07: точки — tabindex=-1, единственная Tab-остановка
+    // графика — контейнер chart-box; подсветка лишь своей даты.
+    const dots = drawnPts
       .map(
         (pt) =>
-          `<circle cx="${pt.x.toFixed(1)}" cy="${pt.y.toFixed(1)}" r="${pts.length === 1 ? 5 : 4}" fill="var(--accent)" stroke="var(--bg,#0f141c)" stroke-width="1.5"><title>${esc(pointTitle(pt, metric))}</title></circle>`,
+          // П28KU28-KW06: цель 24px — прозрачная хит-зона r=12, видимая точка прежняя.
+          `<circle class="chart-dot" aria-hidden="true" pointer-events="none" transform="translate(${pt.x.toFixed(1)} ${pt.y.toFixed(1)})" r="${pts.length > 1 ? 4 : 5}" fill="var(--accent)" stroke="var(--bg,#0f141c)" stroke-width="1.5"/><circle class="chart-point${selDayEM && pt.date === selDayEM ? ' day-hl' : ''}" tabindex="-1" role="button" aria-pressed="${selDayEM && pt.date === selDayEM ? 'true' : 'false'}" data-chart-day="${esc(pt.date)}" data-tip="${esc(pointTitle(pt, metric))}" aria-label="${esc(pointTitle(pt, metric))}" cx="${pt.x.toFixed(1)}" cy="${pt.y.toFixed(1)}" r="${pts.length === 1 ? 5 : 12}" fill="transparent" stroke="transparent" stroke-width="3"><title>${esc(pointTitle(pt, metric))}</title></circle>`,
       )
       .join('');
-    const labelIdx = new Set(pts.length <= 7 ? pts.map((_, i) => i) : [0, pts.length - 1]);
+    const labelCand = pts.length <= 7 ? pts.map((_, i) => i) : [0, pts.length - 1];
+    // П30ZBD01/ZBD02: жадный отбор подписей по фактическим краям
+    // (левый край оставленной минус правый край кандидатной), а не по
+    // расстоянию центров: длинная подпись интервала и «100,00%» шире
+    // прежних порогов 38/46px и налезали на соседнюю.
+    const labelEdges = (i, lab, charW, halfPerChar) => {
+      const anchor =
+        pts.length > 1 && i === 0
+          ? 'start'
+          : pts.length > 1 && i === pts.length - 1
+            ? 'end'
+            : 'middle';
+      const w = lab.length * charW;
+      const lx =
+        anchor === 'start'
+          ? Math.max(2, Math.min(W - w - 2, pts[i].x))
+          : anchor === 'end'
+            ? Math.max(w + 2, Math.min(W - 2, pts[i].x))
+            : Math.max(
+                lab.length * halfPerChar + 2,
+                Math.min(W - lab.length * halfPerChar - 2, pts[i].x),
+              );
+      const left = anchor === 'start' ? lx : anchor === 'end' ? lx - w : lx - w / 2;
+      return { left, right: left + w };
+    };
+    const labelIdx = new Set();
+    let nextValLeft = Infinity;
+    for (let ci = labelCand.length - 1; ci >= 0; ci--) {
+      const i = labelCand[ci];
+      const e = labelEdges(i, valueLabel(pts[i], metric), 7.2, 3.6);
+      if (e.right + 4 > nextValLeft && i !== pts.length - 1) continue;
+      labelIdx.add(i);
+      nextValLeft = e.left;
+    }
     const valueLabels = pts
       .map((pt, i) => {
         if (!labelIdx.has(i)) return '';
@@ -416,7 +233,14 @@
             : pts.length > 1 && i === pts.length - 1
               ? 'end'
               : 'middle';
-        return `<text x="${pt.x.toFixed(1)}" y="${y.toFixed(1)}" text-anchor="${anchor}" font-size="12" font-weight="700" fill="var(--chart-val,#e8edf3)">${esc(valueLabel(pt, metric))}</text>`;
+        const labRD = valueLabel(pt, metric);
+        const lxRD =
+          anchor === 'start'
+            ? Math.max(2, pt.x)
+            : anchor === 'end'
+              ? Math.min(W - 2, pt.x)
+              : Math.max(labRD.length * 3.6 + 2, Math.min(W - labRD.length * 3.6 - 2, pt.x));
+        return `<text x="${lxRD.toFixed(1)}" y="${y.toFixed(1)}" text-anchor="${anchor}" font-size="12" font-weight="700" fill="var(--chart-val,#e8edf3)" stroke="var(--surface,#1e2a3a)" stroke-width="3" paint-order="stroke">${esc(labRD)}</text>`; /* П29RD29-RD07/RD08 ореол и целиком внутри viewBox */
       })
       .join('');
     // ПAA2-230: 365 точек давали 92 подписи даты на 914px — кап ~20.
@@ -424,28 +248,48 @@
       pts.length > 14 ? 4 : pts.length > 9 ? 3 : pts.length > 6 ? 2 : 1,
       Math.ceil(pts.length / 20),
     );
+    // AR15-230: подписи дат не налезают — жадно от последней влево,
+    // сосед ближе 38px подавляется (скученная дата у края).
+    // biome-ignore format: компактно
+    const withYear = String(pts[0].startDate || pts[0].date).slice(0, 4) !== String(pts[pts.length - 1].endDate || pts[pts.length - 1].date).slice(0, 4);
+    const labelKeep = new Set();
+    let nextLabelLeft = Infinity;
+    for (let i = pts.length - 1; i >= 0; i--) {
+      if (i % step !== 0 && i !== pts.length - 1) continue;
+      const e = labelEdges(i, dateLabel(pts[i], withYear), 6.2, 3.1);
+      if (e.right + 4 > nextLabelLeft && i !== pts.length - 1) continue;
+      labelKeep.add(i);
+      nextLabelLeft = e.left;
+    }
     const dateLabels = pts
       .map((pt, i) => {
-        if (i % step !== 0 && i !== pts.length - 1) return '';
+        if (!labelKeep.has(i)) return '';
         const anchor =
           pts.length > 1 && i === 0
             ? 'start'
             : pts.length > 1 && i === pts.length - 1
               ? 'end'
               : 'middle';
-        return `<text x="${pt.x.toFixed(1)}" y="${H - 7}" text-anchor="${anchor}" font-size="11" fill="var(--chart-lab,#a9b8c9)">${esc(dateLabel(pt))}</text>`;
+        const labRD = dateLabel(pt, withYear);
+        const lxRD =
+          anchor === 'start'
+            ? Math.max(2, Math.min(W - labRD.length * 6.2 - 2, pt.x))
+            : anchor === 'end'
+              ? Math.max(labRD.length * 6.2 + 2, Math.min(W - 2, pt.x))
+              : Math.max(labRD.length * 3.1 + 2, Math.min(W - labRD.length * 3.1 - 2, pt.x));
+        return `<text x="${lxRD.toFixed(1)}" y="${H - 7}" text-anchor="${anchor}" font-size="11" fill="var(--chart-lab,#a9b8c9)">${esc(labRD)}</text>`; /* П29RD29-RD08 подпись целиком внутри viewBox */
       })
       .join('');
     // ПГРАФ229: aria на 365 точках была 5863 символа — кап: первая,
     // последняя, min, max и число точек.
     const summary =
       pts.length <= 12
-        ? pts.map((pt) => dateLabel(pt) + ' — ' + valueLabel(pt, metric)).join(', ')
-        : dateLabel(pts[0]) +
+        ? pts.map((pt) => dateLabel(pt, withYear) + ' — ' + valueLabel(pt, metric)).join(', ')
+        : dateLabel(pts[0], withYear) +
           ' — ' +
           valueLabel(pts[0], metric) +
           ', ' +
-          dateLabel(pts[pts.length - 1]) +
+          dateLabel(pts[pts.length - 1], withYear) +
           ' — ' +
           valueLabel(pts[pts.length - 1], metric) +
           ', минимум ' +
@@ -462,14 +306,16 @@
           pts.length;
     const maxH = pts.length <= 1 ? 132 : pts.length === 2 ? 156 : 196;
     const svg =
-      `<svg viewBox="0 0 ${W} ${H}" style="width:100%;height:auto;max-height:${maxH}px;display:block;margin-top:8px" role="img" data-chart-points="${pts.length}" aria-label="${esc(title + ': ' + summary)}">` +
+      `<svg viewBox="0 0 ${W} ${H}" style="width:100%;height:auto;max-height:${maxH}px;display:block;margin-top:8px" role="group" data-chart-points="${pts.length}" aria-label="${esc(title + ': ' + summary)}">` +
       grid +
       axis +
+      paths +
       // ПГРАФ229: бенчмарк 50% пунктиром, когда он внутри оси.
+      // DH0909-DE09: поверх линии данных — плоские ровно 50% не
+      // прячут пунктир, о котором говорит подпись под графиком.
       (metric === 'winrate' && lay.domain && lay.domain.lo <= 50 && lay.domain.hi >= 50
         ? `<line x1="${lay.padLeft}" y1="${lay.yFor(50).toFixed(1)}" x2="${W - lay.padRight}" y2="${lay.yFor(50).toFixed(1)}" stroke="var(--chart-lab,#a9b8c9)" stroke-dasharray="5 4" opacity="0.7"><title>50% — средний уровень</title></line>`
         : '') +
-      paths +
       dots +
       valueLabels +
       dateLabels +
@@ -478,51 +324,155 @@
     if (pts.length === 1) {
       const pt = pts[0];
       note =
-        'История копится — пока один день с боями: ' +
-        fmtDateFull(pt.date) +
+        (pt.spanDays > 1
+          ? 'История копится — пока один период с боями между снимками: '
+          : 'История копится — пока один день с боями: ') +
+        fmtDateFull(pt.spanDays > 1 ? pt.startDate || pt.date : pt.date) +
         (pt.spanDays > 1 ? ' – ' + fmtDateFull(pt.endDate) : '') +
         ', ' +
         valueLabel(pt, metric) +
         ' за ' +
-        pt.battles +
+        fmtInt(pt.battles) +
         ' ' +
         plural(pt.battles, 'бой', 'боя', 'боёв') +
         '. Линия появится со вторым днём.';
     } else if (pts.length === 2) {
-      note = 'Пока два дня с боями — линия между ними, история копится.';
+      // DH1046-FC02: подпись по фактическим сегментам.
+      // DH1544-JK07: точка-период — не «день»: подпись по покрытым дням.
+      // П27HI-ZB12 класс: покрытые дни явного интервала — по датам.
+      const coveredOf = (pt) =>
+        pt.startDate && pt.endDate && pt.endDate >= pt.startDate
+          ? dayOrdinal(pt.endDate) - dayOrdinal(pt.startDate) + 1
+          : Math.max(1, pt.spanDays);
+      const covered2 = pts.reduce((a, pt) => a + coveredOf(pt), 0);
+      note = pts.some((pt) => pt.spanDays > 1)
+        ? 'Пока две точки с боями (покрыто ' +
+          fmtInt(covered2) + // П30XM05 группировка тысяч
+          ' ' +
+          plural(covered2, 'день', 'дня', 'дней') +
+          (paths
+            ? ') — линия между ними, история копится.'
+            : '), между ними разрыв — линии нет, история копится.')
+        : paths
+          ? 'Пока два дня с боями — линия между ними, история копится.'
+          : 'Пока два дня с боями, между ними разрыв — линии нет, история копится.';
     } else {
-      note =
-        'Точки — только дни, когда были бои (' +
-        pts.length +
-        ' ' +
-        plural(pts.length, 'день', 'дня', 'дней') +
-        (Number.isInteger(o.snapshots) && o.snapshots > 0 ? ', снимков: ' + o.snapshots : '') +
-        '). Наведите на точку — бои и значения за день.';
+      // DH1046-FC03: точки и покрытые span-дни раздельно.
+      const coveredDays = pts.reduce(
+        (a, pt) =>
+          a +
+          (pt.startDate && pt.endDate && pt.endDate >= pt.startDate
+            ? dayOrdinal(pt.endDate) - dayOrdinal(pt.startDate) + 1 // П27HI-ZB12 класс
+            : Math.max(1, pt.spanDays)),
+        0,
+      );
+      // biome-ignore format: компактно (ratchet строк)
+      note = (pts.some((pt) => pt.spanDays > 1) ? 'Точки — дни и периоды между снимками, когда были бои (' + fmtInt(pts.length) + ' ' + plural(pts.length, 'точка', 'точки', 'точек') + ', покрыто ' + fmtInt(coveredDays) + ' ' + plural(coveredDays + 0, 'день', 'дня', 'дней') : 'Точки — только дни, когда были бои (' + fmtInt(pts.length) + ' ' + plural(pts.length, 'день', 'дня', 'дней')) + (Number.isInteger(o.snapshots) && o.snapshots > 0 ? ', снимков: ' + fmtInt(o.snapshots) : '') /* П30XM05 группировка точек/дней/снимков */ + '). Наведите или нажмите на точку — бои и значения за день или период.'; /* ZO10 тап/клик тоже показывает значение */
+    }
+    // DH1544-JK07: исключённые точки (перекрытие span, день без
+    // значения) названы в подписи, а не выпадают молча.
+    const excludedPts = lay.allPoints.length - pts.length;
+    if (excludedPts > 0) {
+      // biome-ignore format: компактно (ratchet строк)
+      note += ' Ещё ' + fmtInt(excludedPts) + ' ' + plural(excludedPts, 'точка', 'точки', 'точек') + ' ' + plural(excludedPts, 'не показана', 'не показаны', 'не показано') + ': перекрывающиеся точки или дни без значения.'; /* П28JR-KC03 */
     }
     if (metric === 'winrate' && lay.domain && (lay.domain.lo > 0 || lay.domain.hi < 100)) {
+      // DH1046-FC01: пунктир обещаем только когда он нарисован.
       note +=
         ' Ось винрейта усечена: показана область ' +
         Math.round(lay.domain.lo) +
         '–' +
         Math.round(lay.domain.hi) +
-        '%, а не 0–100%; пунктир — 50%, средний уровень.';
+        '%, а не 0–100%' +
+        (lay.domain.lo <= 50 && lay.domain.hi >= 50 ? '; пунктир — 50%, средний уровень.' : '.');
     }
-    if (lay.gaps > 0) {
+    if (metric === 'avgDamage' && lay.domain && lay.domain.lo > 0) {
+      // DH1046-FC11: усечение оси урона раскрыто, как винрейта.
+      note +=
+        ' Ось среднего урона усечена: показана область ' +
+        fmtInt(Math.round(lay.domain.lo)) +
+        '–' +
+        fmtInt(Math.round(lay.domain.hi)) +
+        ', а не от 0.';
+    }
+    // П27HI-ZB09: причина разрыва названа по факту — неизвестное
+    // значение дня с боями не выдаётся за день без боёв/снимка.
+    if (lay.missingGaps > 0 && lay.unknownGaps > 0) {
+      note +=
+        ' Разрывы линии — дни без боёв или без снимка, а также дни с боями, но без известного значения: через них линия не рисуется, а не идёт через 0%.';
+    } else if (lay.unknownGaps > 0) {
+      note +=
+        ' Разрывы линии — дни с боями, но без известного значения: через них линия не рисуется, а не идёт через 0%.';
+    } else if (lay.gaps > 0) {
       note +=
         ' Разрывы линии — дни без боёв или без снимка: через них линия не рисуется, а не идёт через 0%.';
     }
     if (pts.some((pt) => pt.spanDays > 1)) {
       note += ' Точка с диапазоном дат — бои за несколько дней между снимками, не за один день.';
     }
-    return svg + `<div class="hint" style="margin-top:4px">${esc(note)}</div>`;
+    // DH1046-FC08: табличная альтернатива ряда для скринридера.
+    // biome-ignore format: компактно (ratchet строк)
+    const srStep = pts.length > 100 ? Math.ceil(pts.length / 100) : 1; // DH1614-KC02: sr-таблица прорежена как точки
+    const srTable =
+      '<table class="sr-only"><caption>' +
+      esc(title) +
+      (srStep > 1
+        ? ' (показана каждая ' +
+          srStep.toLocaleString('ru-RU') +
+          '-я точка из ' +
+          pts.length.toLocaleString('ru-RU') +
+          ', последняя точка включена)'
+        : '') /* ZO11 + DH1729D16-ZFX07 группировка */ +
+      '</caption><thead><tr><th scope="col">Дата</th><th scope="col">Значение</th><th scope="col">Бои</th></tr></thead><tbody>' +
+      pts
+        .filter((_pt, i) => i % srStep === 0 || i === pts.length - 1)
+        .map(
+          (pt) =>
+            '<tr><td>' +
+            esc(dateLabel(pt, withYear)) +
+            '</td><td>' +
+            esc(valueLabel(pt, metric)) +
+            '</td><td>' + // П28MT28DH-MT12: ячейка значения закрыта
+            // biome-ignore format: компактно (ratchet ≤600)
+            esc(fmtInt(pt.battles) + ((metric === 'avgDamage' ? pt.damageBattles : pt.winrateBattles > 0 ? pt.winrateBattles : pt.winsBattles) > 0 && (metric === 'avgDamage' ? pt.damageBattles : pt.winrateBattles > 0 ? pt.winrateBattles : pt.winsBattles) < pt.battles ? ' (значение по ' + fmtInt(metric === 'avgDamage' ? pt.damageBattles : pt.winrateBattles > 0 ? pt.winrateBattles : pt.winsBattles) + ' ' + plural(metric === 'avgDamage' ? pt.damageBattles : pt.winrateBattles > 0 ? pt.winrateBattles : pt.winsBattles, 'бою', 'боям', 'боям') + ' из ' + fmtInt(pt.battles) + ')' : '')) + // П28KW28-KY08
+            '</td></tr>',
+        )
+        .join('') +
+      '</tbody></table>';
+    return (
+      /* П26EH-UP06: стрелки/Home/End названы в доступном имени региона. */
+      '<div class="chart-box" tabindex="0" role="region" aria-label="' +
+      esc(
+        title + '. Стрелки двигают точку графика по дням, Home и End — первая и последняя точка',
+      ) +
+      '">' +
+      svg +
+      '</div>' +
+      srTable +
+      `<div class="hint" style="margin-top:4px">${esc(note)}</div>`
+    ); // П23BS-GB04: прокрутка+min-width svg, подписи >=10px
   }
 
   // Подпись данных графика: перерисовка/анимация только при её смене.
   function seriesSig(days, metric) {
-    return normalizePoints(days, metric)
-      .map(
-        (p) =>
+    const pts = normalizePoints(days, metric);
+    // BL6: сырой startDate/spanDays входа тоже в подписи — кэш не
+    // отдаёт прежний HTML при смене интервала, даже если нормализация
+    // привела точки к одному виду (BL7).
+    // DH1544-JK04: endDate и знаменатели известной половины — тоже в
+    // подписи: смена конца интервала или winsBattles меняет тултип и
+    // значение, кэш не отдаёт прежний HTML.
+    // biome-ignore format: компактно (ratchet строк)
+    const rawSig = (() => { let h = 2166136261; const rows = Array.isArray(days) ? days : []; const n = Math.min(rows.length || 0, 100000); const mix = (t) => { for (let i = 0; i < t.length; i++) h = Math.imul(h ^ t.charCodeAt(i), 16777619); }; mix(String(Math.min(rows.length || 0, 100001)) + '|'); for (let i = 0; i < n; i++) { try { const d = rows[i]; mix([d?.date, d?.startDate, d?.endDate, d?.spanDays, d?.winsBattles, d?.winrateBattles, d?.damageBattles].map((v) => String(v).slice(0, 64)).join(':') + '|'); } catch (_e) { if (globalThis.__blitzNoteSwallowed) globalThis.__blitzNoteSwallowed(_e); mix('bad-row|'); } } return 'r' + (h >>> 0).toString(36) + ':' + n; })(); // П28OE28-OE05: подпись капится хэшем, сырьё не строится строкой
+    // DH-K5: длинный ряд — компактный хэш-подпись, не строка на
+    // каждый день истории при каждом рендере.
+    if (pts.length > 1000) {
+      let h = 2166136261;
+      for (const p of pts) {
+        const s =
           p.date +
+          ':' +
+          p.startDate +
           ':' +
           p.spanDays +
           ':' +
@@ -534,9 +484,62 @@
           ':' +
           p.winrate +
           ':' +
-          p.avgDamage,
-      )
-      .join('|');
+          p.avgDamage +
+          ':' +
+          p.endDate +
+          ':' +
+          p.winsBattles +
+          ':' +
+          p.winrateBattles +
+          ':' +
+          p.damageBattles +
+          '|';
+        for (let i = 0; i < s.length; i++) h = Math.imul(h ^ s.charCodeAt(i), 16777619);
+      }
+      for (let i = 0; i < rawSig.length; i++) h = Math.imul(h ^ rawSig.charCodeAt(i), 16777619);
+      return (
+        'h:' +
+        (h >>> 0).toString(36) +
+        ':' +
+        pts.length +
+        ':' +
+        pts[0].date +
+        ':' +
+        pts[pts.length - 1].date
+      );
+    }
+    return (
+      pts
+        .map(
+          (p) =>
+            p.date +
+            ':' +
+            p.startDate +
+            ':' +
+            p.spanDays +
+            ':' +
+            p.battles +
+            ':' +
+            p.value +
+            ':' +
+            p.wins +
+            ':' +
+            p.winrate +
+            ':' +
+            p.avgDamage +
+            ':' +
+            p.endDate +
+            ':' +
+            p.winsBattles +
+            ':' +
+            p.winrateBattles +
+            ':' +
+            p.damageBattles,
+        )
+        .join('|') +
+      '#' +
+      rawSig
+    );
   }
 
   // Спарклайн тренда за 7 дней из того же дневного ряда: точка дня —
@@ -548,8 +551,44 @@
       return { points: [], segments: [], polyline: '', days: total, present: 0 };
     const shift = typeof shiftDay === 'function' ? shiftDay : shiftDate;
     const byDate = {};
+    const spans = [];
     normalizePoints(days, 'winrate').forEach((p) => {
-      if (p.spanDays === 1 && p.value != null) byDate[p.date] = p;
+      if (p.value == null) return;
+      if (p.spanDays === 1) byDate[p.date] = p;
+      else spans.push(p);
+    });
+    // AR12-230: span-период, пересекающийся с неделей, не пустота:
+    // одна честная точка периода на последнем покрытом дне окна,
+    // если внутри пересечения нет дневных точек (не двоим бои).
+    const winStart = shiftDate(todayStr, -(total - 1));
+    // DH1614-KC15: длинный span первым — короткий перекрывающий не
+    // прячет недельный период; перекрытый молча не двоится.
+    spans.sort((a, b) => b.spanDays - a.spanDays);
+    const placedSpansUY = []; // П30UY01 размещённые интервалы не двоятся вложенным span
+    spans.forEach((p) => {
+      // П23CM-HN01: пересечение span с окном — от startDate, не date.
+      const spanStart = p.startDate || p.date;
+      // biome-ignore lint/complexity/useMathMinMax: даты-строки ISO, не числа
+      const from = spanStart < winStart ? winStart : spanStart;
+      // biome-ignore lint/complexity/useMathMinMax: даты-строки ISO, не числа
+      const to = p.endDate > todayStr ? todayStr : p.endDate;
+      if (from > to || placedSpansUY.some((q) => from <= q[1] && q[0] <= to)) return; // П30UY01
+      // П28LY28-MB05: насыщение shiftDate на 9999-12-31 не зацикливает скан span.
+      // biome-ignore format: компактно (ratchet ≤600)
+      for (let d = from; d && d <= to; ) { const nextD = shiftDate(d, 1); if (byDate[d]) return; if (!nextD || nextD <= d) break; d = nextD; }
+      if (!byDate[to]) {
+        // biome-ignore format: компактно (ratchet ≤600)
+        byDate[to] = {
+          date: to,
+          // biome-ignore format: компактно (ratchet ≤600)
+          battles: p.battles, winsBattles: p.winsBattles, // П28KW28-KY08
+          value: p.value,
+          spanDays: p.spanDays,
+          startDate: p.startDate || p.date,
+          endDate: p.endDate,
+        };
+        placedSpansUY.push([from, to]); // П30UY01
+      }
     });
     const points = [];
     for (let i = total - 1; i >= 0; i--) {
@@ -561,12 +600,25 @@
       } catch {
         date = null;
       }
-      if (!validDate(date)) date = shiftDate(todayStr, -i);
+      // GT04: валидная, но чужая дата shiftDay (дубли одного дня) —
+      // не дата окна; сверяемся со своим сдвигом.
+      if (!validDate(date) || date !== shiftDate(todayStr, -i)) date = shiftDate(todayStr, -i);
       const p = byDate[date];
+      // biome-ignore format: компактно (ratchet ≤600)
       points.push({
         date: date,
-        battles: p ? p.battles : 0,
-        winrate: p ? Math.round(p.value * 10) / 10 : null,
+        battles: p ? p.battles : 0, winsBattles: p ? p.winsBattles : null, // П28KW28-KY08
+        // П23CM-HN02: спарклайн не округляет неполный числитель в 100/0.
+        winrate: p // ПDH0214D16-TN06 два знака, как normalizePoints
+          ? p.value < 100 && round2DecUC02(p.value) >= 100
+            ? 99.99
+            : p.value > 0 && round2DecUC02(p.value) <= 0
+              ? 0.01
+              : round2DecUC02(p.value) /* DH1126D16-ZBT01 десятичный half-up спарклайна */
+          : null,
+        spanDays: p && p.spanDays > 1 ? p.spanDays : 1,
+        startDate: p && p.spanDays > 1 ? p.startDate || p.date : date,
+        endDate: p && p.spanDays > 1 ? p.endDate : date,
       });
     }
     const segments = [];
@@ -594,181 +646,6 @@
     };
   }
 
-  // HTML спарклайна тренда: ось 0/50/100 подписана, масштаб честный
-  // фиксированный; 0/1 точка — компактно с подписью.
-  function trendSparkHtml(sp) {
-    // ПГРАФ229: сырьё в HTML не печатаем — 150% и undefined боёв
-    // становятся честным отсутствием точки.
-    const points = (sp && Array.isArray(sp.points) ? sp.points : []).map((pt) => ({
-      date: pt && validDate(pt.date) ? pt.date : null,
-      battles: pt && Number.isInteger(pt.battles) && pt.battles >= 0 ? pt.battles : null,
-      winrate: pt && isNum(pt.winrate) && pt.winrate >= 0 && pt.winrate <= 100 ? pt.winrate : null,
-    }));
-    const present = points.filter((pt) => pt && pt.winrate != null);
-    // ПAA2-230: подпись — по реальному числу дней, не всегда «7 дней».
-    const dayCount = points.length || 7;
-    const dayWord = dayCount + ' ' + plural(dayCount, 'день', 'дня', 'дней');
-    if (!present.length) {
-      return (
-        '<div class="hint" style="margin-top:6px">Винрейт по дням за ' +
-        dayWord +
-        ': нет данных — история копится.</div>'
-      );
-    }
-    const W = 190;
-    const H = 44;
-    const PL = 30;
-    const PR = 6;
-    const PT = 5;
-    const PB = 5;
-    const xFor = (i) =>
-      PL + (points.length <= 1 ? (W - PL - PR) / 2 : (i * (W - PL - PR)) / (points.length - 1));
-    const yFor = (v) => PT + (1 - Math.max(0, Math.min(100, v)) / 100) * (H - PT - PB);
-    const grid = [0, 50, 100]
-      .map(
-        (v) =>
-          `<line x1="${PL}" y1="${yFor(v).toFixed(1)}" x2="${W - PR}" y2="${yFor(v).toFixed(1)}" stroke="var(--border,#263344)"${v === 50 ? ' stroke-dasharray="3 3"' : ''}/><text x="${PL - 4}" y="${(yFor(v) + 3.5).toFixed(1)}" text-anchor="end" font-size="9" fill="var(--chart-lab,#a9b8c9)">${v}%</text>`,
-      )
-      .join('');
-    const segs = [];
-    let cur = [];
-    points.forEach((pt, i) => {
-      if (!pt || pt.winrate == null) {
-        if (cur.length) segs.push(cur);
-        cur = [];
-        return;
-      }
-      cur.push([xFor(i), yFor(pt.winrate)]);
-    });
-    if (cur.length) segs.push(cur);
-    const lines = segs
-      .filter((seg) => seg.length >= 2)
-      .map(
-        (seg) =>
-          `<polyline points="${seg.map((c) => c[0].toFixed(1) + ',' + c[1].toFixed(1)).join(' ')}" fill="none" stroke="var(--accent)" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/>`,
-      )
-      .join('');
-    const dots = points
-      .map((pt, i) =>
-        !pt || pt.winrate == null
-          ? ''
-          : `<circle cx="${xFor(i).toFixed(1)}" cy="${yFor(pt.winrate).toFixed(1)}" r="2.6" fill="var(--accent)"><title>${esc(fmtDateFull(pt.date) + ': ' + fmtPct(pt.winrate) + (pt.battles != null ? ' (' + pt.battles + ' ' + plural(pt.battles, 'бой', 'боя', 'боёв') + ')' : ''))}</title></circle>`,
-      )
-      .join('');
-    const label =
-      present.length === 1
-        ? 'Винрейт по дням, ' +
-          dayWord +
-          ' — пока один день: ' +
-          fmtPct(present[0].winrate) +
-          ' (' +
-          fmtDate(present[0].date) +
-          '), история копится'
-        : 'Винрейт по дням, ' + dayWord;
-    return (
-      `<div style="margin-top:6px"><svg viewBox="0 0 ${W} ${H}" style="width:190px;height:44px;display:block" role="img" data-chart-points="${present.length}" aria-label="${esc(label)}">` +
-      grid +
-      lines +
-      dots +
-      `</svg><div class="hint">${esc(label)}</div></div>`
-    );
-  }
-
-  // Эволюция из дневного ряда ПС (вместо второго источника из сырых
-  // снимков с датой следующего снимка): итоги периода считаются из
-  // тоталов дней, а не средним дневных процентов.
-  function evolutionFromDays(days) {
-    const pts = normalizePoints(days, 'winrate');
-    if (!pts.length) {
-      return {
-        available: false,
-        points: [],
-        tracker: null,
-        note: 'Нет данных — история копится: эволюция появится после первого дня с боями и снимком.',
-      };
-    }
-    let battles = 0;
-    let wins = 0;
-    let winsBattles = 0;
-    let damageBattles = 0;
-    let damageAvg = null;
-    let coveredUntil = -Infinity;
-    let to = pts[0].endDate;
-    let countedDays = 0;
-    let skippedOverlap = 0;
-    pts.forEach((p) => {
-      // ПГРАФ229: точка внутри уже покрытого спана — подмножество
-      // его боёв, второй раз не считаем. ПAA2-230: частично
-      // перекрывающийся span тоже не суммируем (хвост нельзя
-      // честно выделить из агрегата), но и `to` не тянем до его
-      // конца — раньше трекер заявлял период до 14.01 при боях
-      // только первого спана.
-      if (dayOrdinal(p.date) <= coveredUntil) {
-        skippedOverlap++;
-        return;
-      }
-      countedDays++;
-      if (p.endDate > to) to = p.endDate;
-      coveredUntil = Math.max(coveredUntil, dayOrdinal(p.endDate));
-      battles += p.battles;
-      // Неизвестные победы — не поражения: знаменатель винрейта
-      // только бои дней с известными wins (как уже для урона).
-      if (p.wins != null) {
-        wins += p.wins;
-        winsBattles += p.battles;
-      }
-      if (p.avgDamage != null) {
-        // Взвешенное среднее долями: произведение avgDamage*battles
-        // переполнялось в Infinity на крайних значениях.
-        const nextDamageBattles = damageBattles + p.battles;
-        damageAvg =
-          damageAvg == null
-            ? p.avgDamage
-            : damageAvg * (damageBattles / nextDamageBattles) +
-              p.avgDamage * (p.battles / nextDamageBattles);
-        damageBattles = nextDamageBattles;
-      }
-    });
-    return {
-      available: true,
-      points: pts,
-      tracker: {
-        from: pts[0].date,
-        to: to,
-        days: countedDays,
-        battles: battles,
-        wins: wins,
-        // ПBB-230: знаменатели рядом с wins/battles, иначе потребитель
-        // делит wins на все бои и получает другой винрейт.
-        winsBattles: winsBattles,
-        damageBattles: damageBattles,
-        winrate: winsBattles ? Math.round((10000 * wins) / winsBattles) / 100 : null,
-        avgDamage: damageBattles && damageAvg != null ? Math.round(damageAvg) : null,
-      },
-      note:
-        (pts.length === 1
-          ? 'История копится — пока один день с боями; линия эволюции появится со вторым днём.'
-          : 'Точки — только дни, когда были бои; разрывы — дни без боёв или без снимка.') +
-        (skippedOverlap ? ' Перекрывающиеся периоды в итоги повторно не суммируются.' : ''),
-    };
-  }
-
-  return {
-    esc: esc,
-    validDate: validDate,
-    shiftDate: shiftDate,
-    fmtDate: fmtDate,
-    fmtDateFull: fmtDateFull,
-    fmtInt: fmtInt,
-    fmtPct: fmtPct,
-    domainFor: domainFor,
-    ticksFor: ticksFor,
-    normalizePoints: normalizePoints,
-    layoutSeries: layoutSeries,
-    seriesChartHtml: seriesChartHtml,
-    seriesSig: seriesSig,
-    trendSparkFromDays: trendSparkFromDays,
-    trendSparkHtml: trendSparkHtml,
-    evolutionFromDays: evolutionFromDays,
-  };
+  // biome-ignore format: компактно (ratchet ≤600)
+  return { esc, fmtPct, donutSvg, trendSparkHtml, evolutionFromDays, validDate, shiftDate, fmtDate, fmtDateFull, fmtInt, domainFor, ticksFor, normalizePoints, layoutSeries, seriesChartHtml, seriesSig, trendSparkFromDays };
 });

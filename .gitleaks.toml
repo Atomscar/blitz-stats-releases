@@ -70,6 +70,20 @@ regex = '''(?i)(?:api[_-]?key|ai[_-]?key|access_token)\s*[:=]\s*['"]([A-Za-z0-9_
 keywords = ["api_key", "apikey", "aiKey", "access_token"]
 tags = ["key"]
 
+[[rules]]
+id = "vercel-deploy-hook"
+description = "Vercel deploy-hook URL — секрет, только в Secrets Actions"
+regex = '''https://api\.vercel\.com/v1/integrations/deploy/[A-Za-z0-9_\-]+'''
+keywords = ["api.vercel.com/v1/integrations/deploy"]
+tags = ["key", "vercel"]
+
+[[rules]]
+id = "cloudflare-deploy-hook"
+description = "Cloudflare Pages deploy-hook URL — секрет, только в Secrets Actions"
+regex = '''https://api\.cloudflare\.com/client/v4/pages/webhooks/deploy_hooks/[A-Za-z0-9_\-]+'''
+keywords = ["api.cloudflare.com/client/v4/pages/webhooks/deploy_hooks"]
+tags = ["key", "cloudflare"]
+
 [allowlist]
 description = "Фиктивные ключи, хэши файлов и примеры из документации"
 # Фиктивный ключ Playwright-тестов (мок WG API, в сеть не уходит).
@@ -83,15 +97,20 @@ secrets = [
   "ABCDEFGHJKLMNPQRSTUVWXYZ23456789",
 ]
 paths = [
-  '''\.git/''',
-  '''package-lock\.json''',
-  '''.*\.blockmap''',
-  '''latest\.yml''',
-  '''latest-linux\.yml''',
+  '''(^|/)\.wrangler/''',
+  # Локальные инструменты гейтов и собранные бинарные артефакты: не исходники,
+  # примеры в README gitleaks и хэши в icudtl/app.asar — ложные срабатывания.
+  # Исходники и упакованный asar проверяются отдельными гейтами prepackage/asar-scan.
+  '''(^|/)\.tools/''',
+  '''(^|/)dist/''',
+  '''(^|/)\.git/''',
+  '''(^|/)package-lock\.json$''',
+  '''[^/]*\.blockmap$''',
+  '''^latest\.yml$''',
+  '''^latest-linux\.yml$''',
   # Тесты и фикстуры: там только фиктивные значения.
-  '''tests/fixtures\.js''',
-  '''.*\.test\.js''',
-  '''.*\.test\.cjs''',
+  '''(^|/)tests/.*/fixtures\.js$''',
+  '''(^|/)(tests|tools)/.*\.test\.(js|cjs)$''',
 ]
 # Стоп-слова в строке: если строка содержит одно из них — не секрет.
 stopwords = ["playwright-test-key", "EXAMPLE", "example", "xxxx", "00000000000000000000000000000000", "FAKEKEY-INVALID-0000", "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"]

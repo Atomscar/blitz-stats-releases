@@ -1,0 +1,18 @@
+{
+  "problemMatcher": [
+    {
+      "owner": "biome",
+      "pattern": [
+        {
+          "code": 4,
+          "column": 3,
+          "file": 1,
+          "line": 2,
+          "message": 0,
+          "regexp": "^(.+):(\\d+):(\\d+)\\s+(lint/[^\\s]+|format|organizeImports)\\b.*$"
+        }
+      ]
+    },
+    { "owner": "node-test-tap", "pattern": [{ "message": 1, "regexp": "^not ok \\d+ - (.+)$" }] }
+  ]
+}

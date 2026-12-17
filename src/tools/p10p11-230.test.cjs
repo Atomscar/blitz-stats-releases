@@ -95,7 +95,7 @@ test('161: ROI только 0–1, letterbox отсчитывается от к�
 });
 
 test('162: ротация — неделя по умолчанию, кап, pinned, удалить все', () => {
-  const now = 100 * DAY;
+  const now = Date.UTC(2026, 11, 12); // Ф31: отравленный now у эпохи продукт заменяет настоящими часами (ID11-230)
   const files = [
     { name: 'fresh.png', at: now - DAY, sizeBytes: 10 },
     { name: 'week.png', at: now - 7 * DAY, sizeBytes: 10 },
@@ -190,12 +190,18 @@ test('176: автомат сессии — гистерезис, шум и пр�
 });
 
 test('140: weighted drift — известные веса, скорость, advisory', () => {
-  const base = { components: { board: 'a', disk: 'b', uuid: 'c', fallback: null } };
+  const hx = (c) => c.repeat(64); // CS38: сырые не-хэши не дают stable
+  const base = { components: { board: hx('a'), disk: hx('b'), uuid: hx('c'), fallback: null } };
   const same = Fp.weightedDrift(base, base, [], 0);
   assert.strictEqual(same.score, 1);
   assert.strictEqual(same.level, 'stable');
   // Замена диска: вес 0.35 из 1.0 -> score 0.65, тот же ПК по 2-of-3.
-  const disk = Fp.weightedDrift(base, { components: { board: 'a', disk: 'x', uuid: 'c' } }, [], 0);
+  const disk = Fp.weightedDrift(
+    base,
+    { components: { board: hx('a'), disk: hx('d'), uuid: hx('c') } },
+    [],
+    0,
+  );
   assert.strictEqual(disk.score, 0.65);
   assert.strictEqual(disk.drift, 0.35);
   assert.deepStrictEqual(disk.changed, ['disk']);
@@ -203,7 +209,12 @@ test('140: weighted drift — известные веса, скорость, adv
   assert.strictEqual(disk.match, true);
   assert.strictEqual(disk.advisory, true);
   // Плата+диск заменены: score 0.25, 2-of-3 не проходит.
-  const two = Fp.weightedDrift(base, { components: { board: 'x', disk: 'y', uuid: 'c' } }, [], 0);
+  const two = Fp.weightedDrift(
+    base,
+    { components: { board: hx('e'), disk: hx('f'), uuid: hx('c') } },
+    [],
+    0,
+  );
   assert.strictEqual(two.score, 0.25);
   assert.strictEqual(two.level, 'rebind-likely');
   assert.strictEqual(two.match, false);
@@ -229,8 +240,10 @@ test('140: weighted drift — известные веса, скорость, adv
   );
   const vel = Fp.driftVelocity(hist, T0 + 30 * DAY);
   assert.strictEqual(vel.events, 3);
-  assert.strictEqual(vel.changesPer30Days, 3);
-  assert.strictEqual(vel.rapid, true);
+  // Ф31: скорость — по переходам, не по компонентам: один апгрейд = одно
+  // событие скорости (DH0106D17-ZLN56); переходов 2, rapid нет.
+  assert.strictEqual(vel.changesPer30Days, 2);
+  assert.strictEqual(vel.rapid, false);
   assert.strictEqual(Fp.driftVelocity([], 0).changesPer30Days, null);
 });
 
@@ -273,7 +286,12 @@ test('145: JSON-контракт доступа — неопределённос
     now,
   );
   assert.deepStrictEqual([lic.state, lic.proAllowed], ['license_active', true]);
-  const grace = Lic.accessContractFromLicense({ source: 'offline_token', pro: true }, null, now);
+  // Ф31: офлайн-grace требует известного остатка; без daysLeft — unknown (П28NW28-NW03).
+  const grace = Lic.accessContractFromLicense(
+    { source: 'offline_token', pro: true, daysLeft: 10 },
+    null,
+    now,
+  );
   assert.deepStrictEqual([grace.state, grace.certainty], ['license_offline_grace', 'offline']);
   const down = Lic.accessContractFromLicense(
     { pro: null, reason: 'server_unreachable' },

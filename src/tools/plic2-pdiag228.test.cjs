@@ -10,6 +10,11 @@ const path = require('node:path');
 const ROOT = path.join(__dirname, '..');
 const L = require(path.join(ROOT, 'server-license-v2.js'));
 const D = require(path.join(ROOT, 'diagnostics.js'));
+const Fingerprint = require(path.join(ROOT, 'fingerprint.js'));
+// Фаза31: fingerprint = combinedHash(components) (OZ06/ZCD01),
+// keyId — 16 hex вывод из ключа 'KEY' (OE08/ZJH06).
+const FP_COMPONENTS = { board: 'b'.repeat(64), disk: 'c'.repeat(64), uuid: 'd'.repeat(64) };
+const FP_HASH = Fingerprint._combinedHash(FP_COMPONENTS);
 const { publicKey, privateKey } = crypto.generateKeyPairSync('ed25519');
 const jwk = publicKey.export({ format: 'jwk' });
 const NOW = Date.now();
@@ -21,10 +26,13 @@ const sign = (payload) => {
   );
 };
 const good = {
+  typ: 'license',
+  aud: 'blitz-stats-license',
   kid: 'ed25519-1',
-  keyId: 'abc',
+  keyId: 'e9800831a4906e50',
   plan: 'pro-30',
-  fingerprint: 'FP_THIS_PC',
+  fingerprint: FP_HASH,
+  components: FP_COMPONENTS,
   iat: NOW,
   exp: NOW + 14 * DAY,
   expiresAt: NOW + 30 * DAY,
@@ -48,7 +56,19 @@ const deps = (fetchImpl, stored) => {
   };
 };
 const jsonRes = (obj, status) => async () => ({ status: status || 200, json: async () => obj });
-const FP = { fingerprint: 'FP_THIS_PC', components: {} };
+const FP = {
+  fingerprint: FP_HASH,
+  components: FP_COMPONENTS,
+  available: 3,
+};
+// Фаза31: настоящий чужой ПК — чужие components и их combinedHash;
+// чужой fingerprint при своих components ZCD01 приводит к подписанным
+// компонентам (дрейф железа), это не чужой ПК.
+const FOREIGN_COMPONENTS = { board: '1'.repeat(64), disk: '2'.repeat(64), uuid: '3'.repeat(64) };
+const FOREIGN = {
+  components: FOREIGN_COMPONENTS,
+  fingerprint: Fingerprint._combinedHash(FOREIGN_COMPONENTS),
+};
 
 test('ПЛИЦ2 токен: exp обязателен, конечен, в grace-окне', () => {
   assert.equal(L.verifyOfflineToken(sign({ ...good, exp: undefined }), jwk, NOW).valid, false);
@@ -66,14 +86,16 @@ test('ПЛИЦ2 токен: exp обязателен, конечен, в grace-�
 test('ПЛИЦ2 битые ответы и чужой ПК не дают Pro и не затирают токен', async () => {
   let d = deps(jsonRes({ ok: true, token: 'garbage.token', plan: 'pro' }));
   let r = await L.checkLicenseAtStartup(d, 'KEY', FP);
-  assert.equal(r.pro, false);
+  // Фаза31: HL06/YP01 — битый токен сервера = неопределённость pro:null,
+  // не жёсткий отказ; Pro не даётся, токен не затирается (ниже).
+  assert.equal(r.pro, null);
   assert.ok(!d._store[L.OFFLINE_TOKEN_KEY]);
   r = await L.activateViaServer(deps(jsonRes(null)), 'KEY', FP);
   assert.equal(r.ok, false);
   d = deps(
     jsonRes({
       ok: true,
-      token: sign({ ...good, fingerprint: 'FP_OTHER' }),
+      token: sign({ ...good, ...FOREIGN }),
       plan: 'pro-30',
       serverTime: NOW,
     }),
@@ -115,18 +137,22 @@ test('ПЛИЦ2 import/export честные отказы, TDZ в main нет', 
     JSON.stringify({
       format: 'blitz-license-v1',
       keyId: 'abc',
-      token: sign({ ...good, fingerprint: 'FP_OTHER' }),
+      token: sign({ ...good, ...FOREIGN }),
     }),
   );
   assert.equal(L.importLicenseFile(deps(null), tmp).ok, false);
   fs.unlinkSync(tmp);
   assert.equal(L.exportLicenseFile(deps(null), tmp, 'abc', null).ok, false);
   const main = fs.readFileSync(path.join(ROOT, 'main.js'), 'utf8');
+  // Фаза31: ZLS07 — тело вынесено в licenseStateInner230, licenseState
+  // только добавляет accessContract; keyFields живёт во внутренней.
   const seg = main.slice(
+    main.indexOf('function licenseStateInner230()'),
     main.indexOf('function licenseState()'),
-    main.indexOf('function licenseState()') + 6000,
   );
-  assert.ok(seg.indexOf('const keyFields') < seg.indexOf('...keyFields'));
+  const keyFieldsAt = seg.indexOf('const keyFields');
+  const spreadAt = seg.indexOf('...keyFields');
+  assert.ok(keyFieldsAt >= 0 && spreadAt >= 0 && keyFieldsAt < spreadAt);
 });
 
 test('ПДИАГ scrub: JSON, голые ключи, заголовки, пути с пробелами', () => {
@@ -209,14 +235,15 @@ test('ПДИАГ очередь: параллельный flush один, бит
     { kind: 'error' },
     { nope: 1 },
     {
+      // KD05-230: в очереди выживает только work по схеме приёмника.
       kind: 'work',
       app: 'blitz-stats',
-      version: '1',
+      version: '2.3.0',
       platform: 'win32',
       installId: 'a'.repeat(64),
       sentAt: new Date().toISOString(),
-      diagnostics: [],
-      counters: {},
+      diagnostics: [{ id: 'cache', title: 'Кэш', status: 'ok', detail: '', checkedAt: '' }],
+      counters: { battlesSeen: 1, refreshes: 0, errors: 0, uptimeSec: 0 },
     },
   ]);
   assert.equal(new D.ReportQueue({ filePath: '/tmp/q2.json', fs: mem }).load().length, 1);

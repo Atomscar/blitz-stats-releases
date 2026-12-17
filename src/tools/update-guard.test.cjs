@@ -18,21 +18,26 @@ test('downloadAndInstallUpdate: in-flight guard ставится синхрон�
   const guardSet = wrapper.indexOf('updateInstallInFlight = true;');
   const innerCall = wrapper.indexOf('downloadAndInstallUpdateInner()');
   assert.ok(guardCheck >= 0 && guardSet > guardCheck && innerCall > guardSet);
-  assert.match(wrapper, /finally \{\s+updateInstallInFlight = false;/);
+  assert.match(wrapper, /finally \{[\s\S]{0,200}?updateInstallInFlight = false;/);
   assert.doesNotMatch(wrapper, /await checkForUpdates|await verifyChannelSignature/);
 
   const inner = main.slice(
     innerStart,
     main.indexOf('// ---------- Windows ----------', innerStart),
   );
-  assert.ok(inner.indexOf('await checkForUpdates(true)') > inner.indexOf('if (updateDownloading)'));
+  const checkAt = inner.indexOf('await checkForUpdates(true, true)'); // П25BY-OA03 внутренний вызов
+  const downloadingAt = inner.indexOf('if (updateDownloading)');
+  assert.ok(checkAt >= 0 && downloadingAt >= 0 && checkAt > downloadingAt);
 });
 
 test('кнопки обновления дизейблятся и переживают перерисовку через общий флаг', () => {
   assert.match(renderer, /let updateDownloadInFlight = false;/);
-  assert.equal((renderer.match(/updateDownloadInFlight\?' disabled':''/g) || []).length, 3);
+  assert.equal(
+    (renderer.match(/updateDownloadInFlight\?' aria-disabled=\"true\"':''/g) || []).length,
+    3,
+  ); // DH1649-KY01 aria-disabled без потери фокуса
   assert.equal((renderer.match(/updateDownloadInFlight=true;/g) || []).length, 3);
-  assert.equal((renderer.match(/inst\.disabled=true;/g) || []).length, 2);
+  assert.equal((renderer.match(/setAriaDisabled\(inst, true\);/g) || []).length, 2); // DH1649-KY01
   assert.doesNotMatch(
     renderer,
     /inst\.onclick=async\(\)=>\{ const p=document\.getElementById\('updProg'\)/,

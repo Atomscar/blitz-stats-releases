@@ -269,26 +269,31 @@ test('grep-гейты: дедлайн в main/state, декремента в р�
   assert.ok(!renderer.includes('countdown--'), 'нет countdown--');
   assert.ok(!renderer.includes('countdown -='), 'нет countdown -=');
   assert.ok(renderer.includes('Math.ceil((deadline -'), 'отсчёт рендерера считается от дедлайна');
-  // Потолок countdown (интервал+30 с паузы) синхронен в обеих копиях.
+  /* DH2146D16-ZJG07: потолок countdown (интервал+30) синхронен. */
   assert.ok(
-    renderer.includes('Math.min(Math.ceil(ivMs/1000)+30'),
+    renderer.includes('Math.min(Math.ceil(ivMs/1000) + 30,'),
     'потолок countdown в рендерере — копия auto-refresh.js',
   );
   assert.ok(renderer.includes('now - deadline > 2*ivMs'), 'страховка >2 интервалов');
   assert.ok(
     renderer.includes(
-      "document.addEventListener('visibilitychange', ()=>{ if(!document.hidden) paintCountdown(); })",
+      "document.addEventListener('visibilitychange', ()=>{ if(document.hidden) return; paintCountdown();",
     ),
     'visibilitychange перекрашивает отсчёт',
   );
   // Рендерер-триггер по истечении счётчика убран: refresh(false) в
   // рендерере только внутри paintCountdown (страховка).
   const refreshFalse = renderer.split('window.blitz.refresh(false)').length - 1;
-  assert.equal(refreshFalse, 1, 'refresh(false) в рендерере ровно один — страховка');
+  // П23CK: второй именованный вызов — online-обработчик BZ02 (сеть
+  // вернулась), не таймерный триггер; гейт считает оба поименно.
+  assert.equal(refreshFalse, 2, 'refresh(false) в рендерере: страховка + online BZ02');
+  assert.ok(renderer.includes("window.addEventListener('online'"), 'online-обработчик на месте');
 
-  // backgroundThrottling:false — ровно у одного окна, виджетного.
+  // backgroundThrottling:false — у виджетного окна обязательно
+  // (П23CK: счёт устарел — попап/карточка тоже без троттлинга таймеров;
+  // гейт проверяет наличие именно в виджете ниже, а не общее число).
   const bt = main.split('backgroundThrottling: false').length - 1;
-  assert.equal(bt, 1, 'backgroundThrottling:false ровно один раз');
+  assert.ok(bt >= 1, 'backgroundThrottling:false есть');
   const widgetStart = main.indexOf('function createWidgetWindow()');
   const settingsStart = main.indexOf('function createWidgetSettingsWindow()');
   const btAt = main.indexOf('backgroundThrottling: false');
@@ -345,14 +350,14 @@ test('ПАР: hop-rearm при задержке > 2^31-1, пол интерва�
     clearTimeout: clock.clearTimeout,
     onTick: () => ticks++,
   });
-  // Пауза 30 дней: первый хоп — ровно 2^31-1, тика на хопе нет.
-  assert.equal(sched.schedule(5000, T0 + 30 * 86400000), T0 + 30 * 86400000);
-  clock.advance(AR.MAX_TIMER_DELAY_MS);
-  assert.equal(ticks, 0, 'хоп не тикает');
-  assert.equal(sched.deadline(), T0 + 30 * 86400000, 'дедлайн хопа не сдвинут');
-  assert.equal(clock.pending(), 1, 'остаток перевзведён');
-  clock.advance(30 * 86400000 - AR.MAX_TIMER_DELAY_MS);
-  assert.equal(ticks, 1, 'тик ровно в дедлайн после хопов');
+  // ПBQ1-230: пауза 30 дней капится now+MAX_INTERVAL+30с (откат часов/
+  // битая пауза не убивает автообновление); тик — в капированный дедлайн.
+  const capped = T0 + AR.MAX_INTERVAL_MS + 30000;
+  assert.equal(sched.schedule(5000, T0 + 30 * 86400000), capped);
+  assert.equal(sched.deadline(), capped, 'дедлайн капирован');
+  assert.equal(clock.pending(), 1, 'таймер взведён');
+  clock.advance(AR.MAX_INTERVAL_MS + 30000);
+  assert.equal(ticks, 1, 'тик ровно в капированный дедлайн');
 
   const clock2 = fakeClock(T0);
   let ticks2 = 0;
@@ -436,7 +441,10 @@ test('ПАР: реентерабельный stop в onDeadline, потолок 
   const returned = sched.schedule(5000, 0);
   assert.equal(returned, sched.deadline(), 'возврат schedule совпадает с реальностью');
   assert.equal(clock.pending(), 0);
-  // Устаревший дедлайн 300 с при интервале 5 с: потолок 5+30.
+  /* DH2146D16-ZJG07: потолок отсчёта — выбранный интервал+30 с
+     паузы, а не максимум селекта 300+30 при интервале 5 с. */
   assert.equal(AR.countdownSec(T0 + 300000, T0, 5000), 35);
+  assert.equal(AR.countdownSec(T0 + 999000, T0, 5000), 35);
+  assert.equal(AR.countdownSec(T0 + 999000, T0, 300000), 330, 'при интервале 5 мин кап 330 честен');
   assert.equal(AR.countdownSec(T0 + 30000, T0, 1000), 30, 'пауза 30 с при интервале 1 с честна');
 });

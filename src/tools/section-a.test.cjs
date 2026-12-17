@@ -65,20 +65,20 @@ test('№11 лига и расстояние до следующей', () => {
 });
 
 test('№11 архив сезонов: открытие, пик, закрытие в межсезонье', () => {
-  const career = { ratedMmRating: 3200, ratedBattles: 100, ratedWins: 55 };
+  const career = { ratedMmRating: 3200, ratedBattles: 100, ratedWins: 55, ratedBattlesSeason: 20 };
   let r = SectionA.updateSeasonArchive([], career, 42, '2026-12-01T00:00:00Z');
   assert.equal(r.changed, true);
   assert.equal(r.archive.length, 1);
   r = SectionA.updateSeasonArchive(
     r.archive,
-    { ratedMmRating: 3500, ratedBattles: 130, ratedWins: 72 },
+    { ratedMmRating: 3500, ratedBattles: 130, ratedWins: 72, ratedBattlesSeason: 50 },
     42,
     '2026-12-10T00:00:00Z',
   );
   assert.equal(r.archive[0].peakMm, 3500);
   r = SectionA.updateSeasonArchive(
     r.archive,
-    { ratedMmRating: 3400, ratedBattles: 140, ratedWins: 77 },
+    { ratedMmRating: 3400, ratedBattles: 140, ratedWins: 77, ratedBattlesSeason: 60 },
     42,
     '2026-12-11T00:00:00Z',
   );
@@ -87,16 +87,16 @@ test('№11 архив сезонов: открытие, пик, закрыти�
     r.archive,
     { ratedMmRating: null, ratedBattles: 140, ratedWins: 77 },
     42,
-    '2027-01-01T00:00:00Z',
+    '2026-12-16T00:00:00Z', // Ф31
   );
   assert.ok(r.archive[0].endedAt);
   const view = SectionA.seasonView({ ratedMmRating: null, ratedBattles: 140 }, r.archive, 42);
   assert.equal(view.mmRating, null);
   assert.equal(view.archive[0].battles, 40);
-  assert.equal(view.archive[0].winrate, 55);
+  assert.equal(view.archive[0].winrate, null);
   assert.match(view.note, /не публикует/);
   // Чужой аккаунт не видит архив и не закрывает чужой сезон.
-  const other = SectionA.updateSeasonArchive(r.archive, career, 7, '2027-01-02T00:00:00Z');
+  const other = SectionA.updateSeasonArchive(r.archive, career, 7, '2026-12-16T00:00:00Z'); // Ф31
   assert.equal(other.archive.length, 2);
 });
 
@@ -113,7 +113,7 @@ test('№13 спарклайн: точки только честных дней,
   assert.equal(byDate['2026-12-06'].winrate, 60);
   assert.equal(byDate['2026-12-08'].winrate, null); // дельта через пропуск
   assert.equal(byDate['2026-12-09'].winrate, 60);
-  assert.ok(sp.polyline.length > 0);
+  assert.ok(sp.segments.length > 0); // Ф31: сегменты разрыва
   assert.equal(SectionA.trendSparkline([], { todayStr: '2026-12-09' }).polyline, '');
 });
 
@@ -162,7 +162,12 @@ test('№8 парсинг строк состава и параметры OCR', 
 
 test('№12 новые квесты считаются из карьеры и сессии', () => {
   const data = {
-    career: { totalBattles: 39071, wins: 18095 },
+    career: {
+      totalBattles: 39071,
+      wins: 18095,
+      all: { totalBattles: 39071, wins: 18095 },
+      regularBattles: 29209,
+    }, // Ф31
     topTanks: [{ tankId: 1, battles: 1200 }],
     sessionBattles: Array.from({ length: 50 }, () => ({ win: true })),
   };
@@ -175,7 +180,7 @@ test('№12 новые квесты считаются из карьеры и с
   const broken = Object.fromEntries(
     Quests.evaluateQuests({ career: { totalBattles: 10, wins: 99999 } }, {}).map((x) => [x.id, x]),
   );
-  assert.equal(broken['wins-10000'].progress, 0); // ПГ-ЦИФ230: победы>боёв — битые данные, не clamp
+  assert.equal(broken['wins-10000'].progress, null); // Ф31: противоречие — неизвестно
 });
 
 test('№14 сравнение: опыт за бой, винрейт невозможный — null не clamp', () => {

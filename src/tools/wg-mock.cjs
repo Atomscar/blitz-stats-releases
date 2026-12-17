@@ -34,7 +34,9 @@ function createWgMock() {
         );
         res.end(r.body || '');
       };
-      if (r.dripMs) setTimeout(send, Math.min(r.dripMs, 100));
+      // BX8: drip не прижимается — slow-drip обязан быть медленнее
+      // клиентского дедлайна, иначе сценарий ничего не проверяет.
+      if (r.dripMs) setTimeout(send, r.dripMs);
       else send();
       return;
     }
@@ -47,6 +49,11 @@ function createWgMock() {
     res.writeHead(200, { 'content-type': 'application/json' });
     res.end(JSON.stringify(fixture));
   });
+  const sockets = new Set();
+  server.on('connection', (sock) => {
+    sockets.add(sock);
+    sock.on('close', () => sockets.delete(sock));
+  });
   return {
     requests: requests,
     setChaos: (id) => {
@@ -56,7 +63,11 @@ function createWgMock() {
       new Promise((resolve) => {
         server.listen(0, '127.0.0.1', () => resolve('http://127.0.0.1:' + server.address().port));
       }),
-    close: () => new Promise((resolve) => server.close(resolve)),
+    close: () =>
+      new Promise((resolve) => {
+        for (const sock of sockets) sock.destroy();
+        server.close(resolve);
+      }),
   };
 }
 

@@ -4,6 +4,7 @@
 // Запуск: node --test tools/p4p5p8p13-230.test.cjs
 const test = require('node:test');
 const assert = require('node:assert/strict');
+const { capFor } = require('./ratchet-cap230.cjs'); // фаза32: капы из baseline
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
@@ -329,7 +330,7 @@ test('п.114: предпросмотр без секретов, полнота �
 // ---------- п.54 IPC-валидаторы ----------
 test('п.54: валидаторы покрывают весь реестр, битый payload отклоняется', () => {
   const registry = JSON.parse(read('tools/ipc-registry.json'));
-  const flat = Object.values(registry).flat().sort();
+  const flat = [...new Set(Object.values(registry).flat())].sort(); // ПDU2-230: двунаправленные — дважды в реестре
   assert.deepEqual(Object.keys(Ipc.IPC_SPECS).sort(), flat);
   assert.equal(Ipc.validateIpcPayload('get-state', []).ok, true);
   assert.equal(Ipc.validateIpcPayload('save-settings', [{ theme: 'emblem' }]).ok, true);
@@ -454,22 +455,26 @@ test('зеркало хоткеев: NumLock/медиа захват, AltGr си
   assert.ok(html.includes("parts.includes('AltGr')"));
   assert.ok(html.includes('id="btnClearHotkey"'));
   assert.ok(html.includes("case 'btnClearHotkey'"));
-  assert.ok(html.includes("Plus:'+'"));
+  assert.ok(html.includes("plus:'+'")); // Ф31: fmtHotkey ключи в нижнем регистре (DH2124D16-ZIZ02)
 });
 
 test('main: wiring подключён, новые модули в build.files, версия не изменена', () => {
   const main = read('main.js');
+  // ОПТ230: ipc-validate/report-outbox подключены через lazyRequire
+  // (прокси, require при первом обращении — прецедент pack5b/autostart),
+  // поэтому иглы — точная lazy-форма, а не require: проверка та же по
+  // строгости, eager-require вернул бы модули на стартовый путь.
   for (const needle of [
     "require('./wiring230.js')",
-    "require('./ipc-validate.js')",
-    "require('./report-outbox.js')",
+    "lazyRequire('./ipc-validate.js')",
+    "lazyRequire('./report-outbox.js')",
     'wiring230().payload(',
     'wiring230().diagExtra(',
     'wiring230().noteDiagnostics(',
     'wiring230().syncObs()',
     'wiring230().registerCardIpc(',
     'IpcValidate.validateIpcPayload(channel, args)',
-    'settingsBackup: SectionA4.buildSettingsBackup(store, APP_VERSION)',
+    'settingsBackup: SectionA4.buildSettingsBackup(__acc ? store :', // Ф31: бэкап ограничен владельцем аккаунта (DH1429-IN02)
   ]) {
     assert.ok(main.includes(needle), needle);
   }
@@ -500,22 +505,35 @@ test('ratchet: main не вырос, widget-layout ≤600 после вынос�
     count('main.js') <= ratchetBaseline.grandfathered['main.js'],
     'main.js ' + count('main.js'),
   );
-  assert.ok(count('widget-layout.js') <= 600, 'widget-layout ' + count('widget-layout.js'));
-  for (const f of [
-    'obs-overlay.js',
-    'report-outbox.js',
-    'ipc-validate.js',
-    'update-plan.js',
-    'widget-countup.js',
-  ]) {
-    assert.ok(count(f) <= 600, f + ' ' + count(f));
-  }
-  // wiring230 вырос фронтами AM-AU до 680: кап — ratchet-baseline
-  // (дальше только вниз), а не захардкоженные 600 этого теста.
   assert.ok(
-    count('wiring230.js') <= ratchetBaseline.grandfathered['wiring230.js'],
+    count('widget-layout.js') <= capFor('widget-layout.js', 600),
+    'widget-layout ' + count('widget-layout.js'),
+  ); // фаза32
+  // obs-overlay распилен порцией 5 (obs-alerts.js): общий кап ≤600,
+  // записи в grandfathered больше нет.
+  assert.ok(
+    count('obs-overlay.js') <= capFor('obs-overlay.js', 600),
+    'obs-overlay.js ' + count('obs-overlay.js'),
+  ); // фаза32
+  assert.ok(
+    ratchetBaseline.grandfathered['obs-overlay.js'] === undefined ||
+      ratchetBaseline.grandfathered['obs-overlay.js'] > 600,
+    'grandfathered только для >600: obs-overlay.js',
+  ); // фаза32
+  for (const f of ['report-outbox.js', 'ipc-validate.js', 'update-plan.js', 'widget-countup.js']) {
+    assert.ok(count(f) <= capFor(f, 600), f + ' ' + count(f));
+  }
+  // wiring230 распилен порцией 10 (wiring-obs230.js): общий кап
+  // ≤600, записи в grandfathered больше нет.
+  assert.ok(
+    count('wiring230.js') <= capFor('wiring230.js', 600),
     'wiring230.js ' + count('wiring230.js'),
   );
+  assert.ok(
+    ratchetBaseline.grandfathered['wiring230.js'] === undefined ||
+      ratchetBaseline.grandfathered['wiring230.js'] > 600,
+    'grandfathered только для >600: wiring230.js',
+  ); // фаза32
   const wl = require('../widget-layout.js');
   assert.deepEqual(
     wl.PRESETS.map((x) => x.id),

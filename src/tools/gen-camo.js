@@ -30,6 +30,8 @@ function varint(buf, i) {
   let r = 0,
     s = 0;
   while (true) {
+    // BF7: обрезанный protobuf — ошибка, а не тихий мусор/зависание.
+    if (i >= buf.length) throw new Error('truncated protobuf: varint за концом буфера');
     const b = buf[i];
     i += 1;
     r |= (b & 0x7f) << s;
@@ -52,14 +54,26 @@ function fields(buf) {
       i = nj;
       out.push([fn, wt, v]);
     } else if (wt === 5) {
+      if (i + 4 > buf.length) throw new Error('truncated protobuf: float за концом буфера');
       out.push([fn, wt, buf.readFloatLE(i)]);
       i += 4;
     } else if (wt === 1) {
+      if (i + 8 > buf.length) throw new Error('truncated protobuf: double за концом буфера');
       out.push([fn, wt, buf.readDoubleLE(i)]);
       i += 8;
     } else if (wt === 2) {
       const [ln, nj] = varint(buf, i);
       i = nj;
+      if (ln < 0 || i + ln > buf.length) {
+        throw new Error(
+          'truncated protobuf: length-delimited поле ' +
+            fn +
+            ' объявляет ' +
+            ln +
+            ' байт, доступно ' +
+            (buf.length - i),
+        );
+      }
       out.push([fn, wt, buf.subarray(i, i + ln)]);
       i += ln;
     } else throw new Error('unsupported wire type ' + wt + ' at ' + i);
@@ -68,7 +82,8 @@ function fields(buf) {
 }
 
 function get1(fs, fn, dflt) {
-  for (const [f, , v] of fs) if (f === fn) return v;
+  // HS17: protobuf singular field — последнее значение побеждает.
+  for (let i = fs.length - 1; i >= 0; i--) if (fs[i][0] === fn) return fs[i][2];
   return dflt === undefined ? null : dflt;
 }
 function getAll(fs, fn) {
@@ -142,7 +157,28 @@ const inPath =
   process.argv[2] || path.join(__dirname, '..', 'assets', 'offline', 'data', 'tanks.pb');
 const outPath =
   process.argv[3] || path.join(__dirname, '..', 'assets', 'offline', 'data', 'camo.json');
+// HS16: out == in уничтожает исходный tanks.pb — отказ до чтения/записи.
+{
+  const samePath = path.resolve(inPath) === path.resolve(outPath);
+  let sameFile = false;
+  try {
+    const a = fs.statSync(inPath);
+    const b = fs.statSync(outPath);
+    sameFile = a.dev === b.dev && a.ino === b.ino;
+  } catch {
+    // Out ещё нет — сравниваем только пути.
+    sameFile = false;
+  }
+  if (samePath || sameFile) {
+    console.error('gen-camo: выходной файл совпадает с входным (' + inPath + ') — отказ');
+    process.exit(1);
+  }
+}
 const data = fs.readFileSync(inPath);
+if (!data.length) {
+  console.error('gen-camo: входной файл пуст: ' + inPath);
+  process.exit(1);
+}
 const out = {};
 let total = 0,
   noCamo = 0,
@@ -155,6 +191,24 @@ for (const [f, , v] of fields(data)) {
   if (key == null || !val) continue;
   total += 1;
   const t = parseTank(val);
+  // BF6: битая запись — падение генератора, а не тихая запись в camo.json:
+  // ключ карты обязан совпадать с id, класс — известный enum, значения
+  // маскировки — конечные доли 0..1, дубликат ключа не перезаписывает.
+  const bad = (why) => {
+    throw new Error('gen-camo: танк key=' + key + ': ' + why);
+  };
+  if (!Number.isInteger(key) || key <= 0) bad('ключ не положительный целый');
+  if (Object.hasOwn(out, key)) bad('дубликат ключа в map');
+  if (t.id !== key) bad('id ' + t.id + ' != ключа карты');
+  if (![0, 1, 2, 3].includes(t.cls)) bad('неизвестный класс ' + t.cls);
+  for (const [name, v] of [
+    ['still', t.still],
+    ['moving', t.moving],
+    ['onFire', t.onFire],
+    ['gunLoss', t.gunLoss],
+  ]) {
+    if (v != null && !(Number.isFinite(v) && v >= 0 && v <= 1)) bad(name + '=' + v + ' вне 0..1');
+  }
   if (t.still == null || t.moving == null || t.onFire == null) {
     noCamo += 1;
     continue;
@@ -198,6 +252,17 @@ for (const [id, exp] of Object.entries(refs)) {
   );
 }
 console.log('refs OK:', ok, 'MISMATCH:', bad);
+// BF5: пустой результат или расхождение с эталоном — генератор падает
+// и НЕ пишет camo.json (раньше писал {} с exit 0, маскировка пропадала
+// у всех танков молча).
+if (!total || !Object.keys(out).length) {
+  console.error('gen-camo: ни одного танка с маскировкой не разобрано (total=' + total + ')');
+  process.exit(1);
+}
+if (bad > 0) {
+  console.error('gen-camo: эталонные танки не сошлись (MISMATCH=' + bad + ') — camo.json не пишем');
+  process.exit(1);
+}
 console.log(
   'IS-7 (7169):',
   JSON.stringify(out[7169]),
@@ -210,5 +275,29 @@ for (const [id, v] of Object.entries(out)) {
   if (!(v[0] >= v[1] && v[1] >= v[2]))
     throw new Error('camo order violated for tank ' + id + ': ' + JSON.stringify(v));
 }
-fs.writeFileSync(outPath, JSON.stringify(out, null, 1) + '\n');
+// HS22: непредсказуемый tmp + 'wx' (O_EXCL).
+const tmpOut =
+  outPath + '.tmp-' + process.pid + '-' + require('node:crypto').randomBytes(6).toString('hex');
+try {
+  // DH2144-U: _meta с версией/датой справочника — свежесть маскировки
+  // видна, а не угадывается; потребители читают camo по id танка.
+  const withMeta = {
+    _meta: {
+      version: process.env.CAMO_GAME_VERSION || '11.22.0.1379',
+      generatedAt: new Date().toISOString().slice(0, 10),
+      source: 'файлы игры (tools/gen-camo.js), эффективные значения маскировки',
+      tanks: Object.keys(out).length,
+    },
+    ...out,
+  };
+  fs.writeFileSync(tmpOut, JSON.stringify(withMeta, null, 1) + '\n', { flag: 'wx' });
+  fs.renameSync(tmpOut, outPath);
+} catch (e) {
+  try {
+    fs.unlinkSync(tmpOut);
+  } catch (unlinkError) {
+    console.error('[gen-camo] tmp cleanup:', unlinkError.message);
+  }
+  throw e;
+}
 console.log('wrote', outPath);

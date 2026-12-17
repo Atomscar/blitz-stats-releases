@@ -1,170 +1,82 @@
 // Blitz Stats — Discord Rich Presence (идея №3).
-// Показывает в Discord: «Blitz Stats — в бою на ИС-7, сессия 62% WR».
-// Бесплатно, без сервера. Зависимость discord-rpc в package.json есть,
-// модуль лениво require'ит её и честно сообщает, если пакета нет.
-// Регистрация Discord Application — НЕ делается кодом: её делает владелец
-// один раз руками (инструкция — в DISCORD_SETUP ниже и в WIRING-файле).
 // Никаких данных, кроме ника/винрейта/урона сессии, в Discord не уходит.
-//
-// 2.2.8 (пакет П0, глубокий анализ 12 Dec 2026): свой reconnect-паттерн
-// вместо форка библиотеки — API тот же, новая зависимость не нужна:
-// - 'disconnected' и неудачный первый login (Discord запущен позже
-//   приложения) ведут в retry с backoff 5→15→30→60 с, каждый retry —
-//   свежий Client (старый держит мёртвый сокет);
-// - статус честный: connected=false сразу после закрытия Discord;
-// - одинаковая активность дедуплицируется (broadcast шлёт update на
-//   каждый рефреш — setActivity уходит только при изменении);
-// - setActivity только при живом соединении, все промисы с catch:
-//   ни одного unhandledRejection; отклонение = соединение мертво,
-//   уходим в reconnect, а не спамим на каждый broadcast.
-// Без Client ID или при выключенной функции — честное молчание, без
-// таймеров и попыток подключения.
 
 const DEFAULT_CLIENT_ID = ''; // вставить Client ID своего Discord Application
-const RECONNECT_DELAYS_MS = [5000, 15000, 30000, 60000];
 
-// Пошаговая инструкция для владельца (показывается и в настройках):
-const DISCORD_SETUP = [
-  '1. Открой сайт Discord для разработчиков и нажми «New Application».',
-  '2. Имя — «Blitz Stats». Сохрани, скопируй Application ID (это Client ID).',
-  '3. Слева «Rich Presence» → «Art Assets»: загрузи картинку-логотип (ключ: blitz_logo, до 300 ассетов бесплатно).',
-  '4. Вставь Client ID в настройки Blitz Stats (поле «Discord Client ID») и включи Rich Presence.',
-  '5. Discord должен быть запущен на том же ПК. Без Discord статус просто не показывается — ошибки нет.',
-].join('\n');
-
-function clampStr(s, n) {
-  s = String(s == null ? '' : s);
-  // ПЛОК1-230: обрезка по кодовым точкам (lone surrogate в Discord).
-  const points = [...s];
-  return points.length > n ? points.slice(0, n).join('') : s;
-}
-// AF05: bidi/zero-width/control/newline в нике/танке не уходят в Discord
-// (подделка ника, ломание presence), как cleanText в OBS.
-function cleanDiscordText(s) {
-  return String(s == null ? '' : s)
-    .replace(/[\u200b-\u200f\u202a-\u202e\u2060-\u2064\u2066-\u2069\ufeff\ud800-\udfff]/g, '')
-    .replace(/[\p{Cc}]+/gu, ' ')
-    .replace(/\s+/g, ' ')
-    .trim();
-}
-function pluralRu(n, one, few, many) {
-  const m10 = n % 10;
-  const m100 = n % 100;
-  if (m10 === 1 && m100 !== 11) return one;
-  if (m10 >= 2 && m10 <= 4 && (m100 < 12 || m100 > 14)) return few;
-  return many;
-}
-
-function finiteNonNeg(v) {
-  return typeof v === 'number' && Number.isFinite(v) && v >= 0 ? v : null;
-}
-
-function buildActivity(state) {
-  // state: { nickname, tankName, session: {battles, wins, winrate, avgDamage},
-  //          career: {winrate, avgDamage}, inBattle: bool, startedAt }
-  // ПДИС230: строгие числа — NaN/Infinity/отрицательные и wins>battles не
-  // печатаются в Discord как «NaN% WR»/«300% WR»/«-50 ср. урона».
-  const s = (state && state.session) || {};
-  // AF04: абсурдные числа сессии (battles=1e15, avgDamage=1e15) — не
-  // факты для Discord; счётчики только целые и в разумных пределах.
-  const countCap = (v, cap) => {
-    const n = finiteNonNeg(v);
-    return n == null || !Number.isInteger(n) || n > cap ? null : n;
-  };
-  const battles = countCap(s.battles, 100000);
-  const winsRaw = countCap(s.wins, 100000);
-  // wins>battles — невозможные данные: WR не выдумываем (не 100% и не 300%).
-  const wins = winsRaw == null || (battles != null && winsRaw > battles) ? null : winsRaw;
-  let winrate = finiteNonNeg(s.winrate);
-  if (winrate != null && winrate > 100) winrate = null;
-  // AF04: счётчики главнее присланного процента (0/10 + winrate=100
-  // раньше печатало «100% WR»).
-  if (battles != null && battles > 0 && wins != null) winrate = (100 * wins) / battles;
-  else if (battles === 0) winrate = null;
-  const avgRaw = finiteNonNeg(s.avgDamage);
-  const avgDamage = avgRaw == null || avgRaw > 30000 ? null : avgRaw;
-  const tank = state && state.tankName ? cleanDiscordText(state.tankName) || null : null;
-  // inBattle=false честно не врёт «В бою»; undefined — прежний вызов из main
-  // (танк текущей сессии), текст сохраняется.
-  const details = tank
-    ? state.inBattle === false
-      ? 'Не в бою · ' + tank
-      : 'В бою на ' + tank
-    : 'World of Tanks Blitz';
-  const bits = [];
-  if (winrate != null) {
-    // ПЛОК1-230: 99,6% — не «100% WR»: вблизи сотни показываем десятые.
-    const wrText =
-      winrate < 100 && Math.round(winrate) >= 100
-        ? winrate.toFixed(1).replace('.', ',')
-        : winrate.toFixed(0);
-    bits.push('сессия ' + wrText + '% WR');
-  }
-  if (avgDamage != null)
-    bits.push(
-      String(Math.round(avgDamage)).replace(/\B(?=(\d{3})+(?!\d))/g, '\u00a0') + ' ср. урона',
-    );
-  if (battles != null && battles > 0)
-    bits.push(battles + ' ' + pluralRu(battles, 'бой', 'боя', 'боёв'));
-  let startTimestamp;
-  const startedAt = state && state.startedAt;
-  if (typeof startedAt === 'number' && Number.isFinite(startedAt) && startedAt > 0) {
-    startTimestamp = Math.floor(startedAt);
-  } else if (startedAt instanceof Date && Number.isFinite(startedAt.getTime())) {
-    startTimestamp = startedAt.getTime();
-  } else if (typeof startedAt === 'string' && startedAt) {
-    startTimestamp = Date.parse(startedAt) || undefined;
-  }
-  // AF03: startTimestamp вне int32-секунд (2040+) библиотека бросает
-  // RangeError на каждый broadcast; будущее/абсурд клампим к «сейчас».
-  if (startTimestamp != null) {
-    startTimestamp = Math.max(0, Math.min(startTimestamp, Date.now(), 2147483647000));
-  }
-  const nickname = state && state.nickname ? cleanDiscordText(state.nickname) : '';
-  return {
-    details: clampStr(details, 128),
-    state: clampStr(bits.length ? bits.join(' · ') : 'Blitz Stats', 128),
-    largeImageKey: 'blitz_logo',
-    largeImageText: clampStr(nickname ? 'Игрок ' + nickname : 'Blitz Stats', 128),
-    smallImageKey: undefined,
-    startTimestamp: startTimestamp,
-    instance: false,
-  };
-}
-
-// ПДИС230: Client ID — только цифры разумной длины (Discord snowflake);
-// мусор с переводами строк/мегабайты в login не уходит.
-function validClientId(v) {
-  const id = String(v == null ? '' : v).trim();
-  // AF06: Discord snowflake — 17-20 цифр; '1'/'12345' раньше давали
-  // вечный retry login каждые 60 с.
-  return /^\d{17,20}$/.test(id) ? id : '';
-}
+const { DISCORD_SETUP, safeMsg, buildActivity, validClientId, discordTiming, RECONNECT_DELAYS_MS } =
+  require('./discord-activity.js');
 
 // Фабрика: rpc — необязательный модуль discord-rpc (передаётся снаружи для тестов).
-// opts.setTimeoutFn/clearTimeoutFn/reconnectDelaysMs — для тестов backoff.
 function createDiscordPresence(opts) {
-  opts = opts || {};
-  const log = opts.log || (() => {});
-  const getClientId = opts.getClientId || (() => DEFAULT_CLIENT_ID);
-  const getEnabled = opts.getEnabled || (() => false);
-  const setTimeoutFn = opts.setTimeoutFn || setTimeout;
-  const clearTimeoutFn = opts.clearTimeoutFn || clearTimeout;
-  const delays =
-    Array.isArray(opts.reconnectDelaysMs) && opts.reconnectDelaysMs.length
-      ? opts.reconnectDelaysMs
-      : RECONNECT_DELAYS_MS;
-  // ПДИС230: зависший login (Discord не отвечает) не вешает start() вечно:
-  // таймаут -> login-failed + retry. По умолчанию 10 с; в тестах с крошечными
-  // reconnectDelaysMs масштабируется от первой задержки.
-  const loginTimeoutMs =
-    typeof opts.loginTimeoutMs === 'number' &&
-    Number.isFinite(opts.loginTimeoutMs) &&
-    opts.loginTimeoutMs > 0
-      ? opts.loginTimeoutMs
-      : Math.min(10000, Math.max(10, delays[0] * 5));
-  let rpcLib = opts.rpcLib || null; // для тестов можно подсунуть мок
-  let rpcTried = !!opts.rpcLib;
+  opts = opts && typeof opts === 'object' ? opts : {};
+  // HP02-230: бросающий геттер opts — отсутствующая опция.
+  const opt = (k) => {
+    try {
+      return opts[k];
+    } catch (_e) {
+      if (globalThis.__blitzNoteSwallowed) globalThis.__blitzNoteSwallowed(_e);
+      return undefined;
+    }
+  };
+  // DE-230: бросающий log не ломает ready/watchdog/activity.
+  const rawLog = typeof opt('log') === 'function' ? opt('log') : () => {};
+  const log = (msg) => {
+    try {
+      rawLog(msg);
+    } catch (_e) {
+      /* лог best-effort */ if (globalThis.__blitzNoteSwallowed)
+        globalThis.__blitzNoteSwallowed(_e);
+    }
+  };
+  const getClientId =
+    typeof opt('getClientId') === 'function' ? opt('getClientId') : () => DEFAULT_CLIENT_ID;
+  const getEnabled = typeof opt('getEnabled') === 'function' ? opt('getEnabled') : () => false;
+  // GI02: бросающий getEnabled/getClientId — «выключено/нет ID» везде.
+  const safeCall = (fn, fb) => {
+    try {
+      return fn();
+    } catch (_e) {
+      if (globalThis.__blitzNoteSwallowed) globalThis.__blitzNoteSwallowed(_e);
+      return fb;
+    }
+  };
+  // HP01-230: только строго true — 'false'/{} из синка не fail-open.
+  const safeEnabled = () => safeCall(getEnabled, false) === true;
+  const safeClientIdRaw = () => safeCall(getClientId, '');
+  const setTimeoutFn = typeof opt('setTimeoutFn') === 'function' ? opt('setTimeoutFn') : setTimeout;
+  const clearTimeoutFn =
+    typeof opt('clearTimeoutFn') === 'function' ? opt('clearTimeoutFn') : clearTimeout;
+  // FN20/FN22-230: бросающий таймер не ломает login-failed/stop/retry.
+  const safeSetTimeout = (cb, ms, fallbackMs) => {
+    try {
+      return setTimeoutFn(cb, ms);
+    } catch (_e) {
+      // JP14-230: сломанный инжектированный таймер — настоящий, иначе
+      // login/watchdog виснут вечно без дедлайна.
+      if (globalThis.__blitzNoteSwallowed) globalThis.__blitzNoteSwallowed(_e);
+      try {
+        return setTimeout(cb, fallbackMs == null ? ms : fallbackMs);
+      } catch (_e2) {
+        if (globalThis.__blitzNoteSwallowed) globalThis.__blitzNoteSwallowed(_e2);
+        return null;
+      }
+    }
+  };
+  const safeClearTimeout = (t) => {
+    try {
+      clearTimeoutFn(t);
+    } catch (_e) {
+      if (globalThis.__blitzNoteSwallowed) globalThis.__blitzNoteSwallowed(_e);
+    }
+    try {
+      clearTimeout(t);
+    } catch (_e) {
+      if (globalThis.__blitzNoteSwallowed) globalThis.__blitzNoteSwallowed(_e);
+    }
+  };
+  const { delays, loginTimeoutMs } = discordTiming(opt);
+  let rpcLib = opt('rpcLib') || null; // для тестов можно подсунуть мок
+  let rpcTried = !!rpcLib;
   let client = null;
   let ready = false;
   let connecting = false;
@@ -173,10 +85,13 @@ function createDiscordPresence(opts) {
   let retryAttempt = 0;
   let generation = 0; // события старых клиентов игнорируются
   let lastActivity = null;
+  let activeClientId = ''; // GI01: ID живого/подключающегося клиента
   let lastSentJson = null;
   let activityInFlight = false; // AF01: не больше одного висящего setActivity
   let activityTimer = null;
   let queuedActivity = null;
+  let rejectedJson = null; // П28MJ28-MJ06
+  let readyTimer = null; // ПBO1-230: watchdog ready после login
 
   function loadLib() {
     if (rpcLib || rpcTried) return rpcLib;
@@ -193,9 +108,9 @@ function createDiscordPresence(opts) {
   function cancelRetry() {
     if (retryTimer != null) {
       try {
-        clearTimeoutFn(retryTimer);
+        safeClearTimeout(retryTimer);
       } catch (_e) {
-        log('[discord] ' + ((_e && _e.message) || _e));
+        log('[discord] ' + safeMsg(_e));
       }
       retryTimer = null;
     }
@@ -205,9 +120,11 @@ function createDiscordPresence(opts) {
     if (!wantConnected || retryTimer != null) return;
     const delay = delays[Math.min(retryAttempt, delays.length - 1)];
     retryAttempt += 1;
-    retryTimer = setTimeoutFn(() => {
+    retryTimer = safeSetTimeout(() => {
       retryTimer = null;
-      connect().catch(() => {});
+      connect().catch((e) => {
+        if (globalThis.__blitzNoteSwallowed) globalThis.__blitzNoteSwallowed(e);
+      });
     }, delay);
     // Таймер reconnect не должен держать процесс при выходе.
     if (retryTimer && typeof retryTimer.unref === 'function') retryTimer.unref();
@@ -216,13 +133,24 @@ function createDiscordPresence(opts) {
   function destroyClient(c) {
     if (!c) return;
     try {
-      const d = c.destroy && c.destroy();
-      if (d && typeof d.catch === 'function') d.catch(() => {});
+      const d = c.destroy?.();
+      if (d && typeof d.catch === 'function')
+        d.catch((e) => {
+          if (globalThis.__blitzNoteSwallowed) globalThis.__blitzNoteSwallowed(e);
+        });
     } catch (_err) {
-      log('[discord] ' + ((_err && _err.message) || _err));
+      log('[discord] ' + safeMsg(_err));
     }
   }
   function dropClient(c) {
+    if (readyTimer != null) {
+      try {
+        safeClearTimeout(readyTimer);
+      } catch (_e) {
+        log('[discord] ' + safeMsg(_e));
+      }
+      readyTimer = null;
+    }
     if (client === c) client = null;
     ready = false;
     connecting = false;
@@ -231,9 +159,9 @@ function createDiscordPresence(opts) {
     queuedActivity = null;
     if (activityTimer != null) {
       try {
-        clearTimeoutFn(activityTimer);
+        safeClearTimeout(activityTimer);
       } catch (_e) {
-        log('[discord] ' + ((_e && _e.message) || _e));
+        log('[discord] ' + safeMsg(_e));
       }
       activityTimer = null;
     }
@@ -247,7 +175,7 @@ function createDiscordPresence(opts) {
     scheduleRetry();
   }
   function onClientError(c, gen, e) {
-    log('[discord] ошибка: ' + (e && e.message));
+    log('[discord] ошибка: ' + safeMsg(e));
     if (gen !== generation || client !== c) return;
     // AF02: 'error' без 'disconnected' (сломанный pipe) — соединение
     // мертво: честный статус и reconnect, а не вечный connected=true.
@@ -259,18 +187,24 @@ function createDiscordPresence(opts) {
   function loginWithTimeout(c, clientId) {
     return new Promise((resolve, reject) => {
       let settled = false;
-      const timer = setTimeoutFn(() => {
-        if (settled) return;
-        settled = true;
-        reject(new Error('login timeout'));
-      }, loginTimeoutMs);
+      // JP14-230: watchdog недоступен (таймер бросает) — login не
+      // ждёт полный loginTimeout вслепую, честный быстрый отказ.
+      const timer = safeSetTimeout(
+        () => {
+          if (settled) return;
+          settled = true;
+          reject(new Error('login timeout'));
+        },
+        loginTimeoutMs,
+        100,
+      );
       if (timer && typeof timer.unref === 'function') timer.unref();
       let p;
       try {
         p = c.login({ clientId: clientId });
       } catch (e) {
         settled = true;
-        clearTimeoutFn(timer);
+        safeClearTimeout(timer);
         reject(e);
         return;
       }
@@ -278,13 +212,13 @@ function createDiscordPresence(opts) {
         () => {
           if (settled) return;
           settled = true;
-          clearTimeoutFn(timer);
+          safeClearTimeout(timer);
           resolve();
         },
         (e) => {
           if (settled) return;
           settled = true;
-          clearTimeoutFn(timer);
+          safeClearTimeout(timer);
           reject(e);
         },
       );
@@ -293,18 +227,20 @@ function createDiscordPresence(opts) {
 
   async function connect() {
     if (!wantConnected || client || connecting) return { ok: true, already: true };
-    const clientId = validClientId(getClientId());
-    if (!getEnabled() || !clientId) {
+    const rawId = safeClientIdRaw();
+    const clientId = validClientId(rawId);
+    if (!safeEnabled() || !clientId) {
       wantConnected = false;
       return {
         ok: false,
-        reason: getEnabled()
-          ? String(getClientId() || '').trim()
+        reason: safeEnabled()
+          ? typeof rawId === 'string' && rawId.trim()
             ? 'bad-client-id'
             : 'no-client-id'
           : 'disabled',
       };
     }
+    activeClientId = clientId;
     const lib = loadLib();
     if (!lib) {
       wantConnected = false;
@@ -337,6 +273,20 @@ function createDiscordPresence(opts) {
         return { ok: false, reason: 'disconnected' };
       }
       connecting = false;
+      if (!ready) {
+        // ПBO1-230: login resolve без ready — не вечный reconnecting без
+        // таймера: watchdog drop+retry, а повторный start не 'already'.
+        readyTimer = safeSetTimeout(() => {
+          readyTimer = null;
+          if (gen !== generation || client !== c || ready) return;
+          log('[discord] ready не пришёл после login, переподключение');
+          dropClient(c);
+          destroyClient(c);
+          scheduleRetry();
+        }, loginTimeoutMs);
+        if (readyTimer && typeof readyTimer.unref === 'function') readyTimer.unref();
+        return { ok: false, reason: 'not-ready' };
+      }
       return { ok: true };
     } catch (e) {
       // Discord ещё не запущен / закрыт / login завис: честный статус + retry.
@@ -344,36 +294,40 @@ function createDiscordPresence(opts) {
         dropClient(c);
         if (c) {
           try {
-            const d = c.destroy && c.destroy();
-            if (d && typeof d.catch === 'function') d.catch(() => {});
+            const d = c.destroy?.();
+            if (d && typeof d.catch === 'function')
+              d.catch((e) => {
+                if (globalThis.__blitzNoteSwallowed) globalThis.__blitzNoteSwallowed(e);
+              });
           } catch (_err) {
-            log('[discord] ' + ((_err && _err.message) || _err));
+            log('[discord] ' + safeMsg(_err));
           }
         }
         scheduleRetry();
       }
-      return { ok: false, reason: 'login-failed', message: String((e && e.message) || e) };
+      return { ok: false, reason: 'login-failed', message: safeMsg(e) };
     }
   }
 
   async function start() {
-    if (!getEnabled()) {
-      wantConnected = false;
-      cancelRetry();
+    // DE-230: start() — reconcile: выключено/битый ID/нет пакета при
+    // живом клиенте гасит presence, а не оставляет его висеть.
+    if (!safeEnabled()) {
+      await stop();
       return { ok: false, reason: 'disabled' };
     }
-    const clientId = validClientId(getClientId());
+    const rawId = safeClientIdRaw();
+    const clientId = validClientId(rawId);
     if (!clientId) {
-      wantConnected = false;
-      cancelRetry();
+      await stop();
       return {
         ok: false,
-        reason: String(getClientId() || '').trim() ? 'bad-client-id' : 'no-client-id',
+        reason: typeof rawId === 'string' && rawId.trim() ? 'bad-client-id' : 'no-client-id',
         setup: DISCORD_SETUP,
       };
     }
     if (!loadLib()) {
-      wantConnected = false;
+      await stop();
       return {
         ok: false,
         reason: 'not-installed',
@@ -381,7 +335,33 @@ function createDiscordPresence(opts) {
       };
     }
     wantConnected = true;
+    // GI01: Client ID сменился — сносим старый клиент, подключаемся новым.
+    if (activeClientId && activeClientId !== clientId && (client || retryTimer != null)) {
+      cancelRetry();
+      retryAttempt = 0;
+      if (client) {
+        const stale = client;
+        generation += 1;
+        dropClient(stale);
+        destroyClient(stale);
+      }
+      activeClientId = clientId;
+      lastActivity = lastSentJson = rejectedJson = null; // П29OW29-OW01: новый Client ID — прежнее отклонение не действует
+      return connect();
+    }
     if (client && (ready || connecting)) return { ok: true, already: true };
+    // JP13-230: клиент не-ready ждёт watchdog (loginTimeout), а не
+    // пересоздаётся на каждый start() в обход backoff. Watchdog нет
+    // (таймер мёртв) — тогда сносим и идём через retry/backoff.
+    if (client) {
+      if (readyTimer != null)
+        return { ok: false, reason: 'not-ready', already: true, reconnecting: true };
+      const stale = client;
+      dropClient(stale);
+      destroyClient(stale);
+      scheduleRetry();
+      return { ok: false, reason: 'not-ready', reconnecting: true };
+    }
     // Backoff уже идёт: повторный start() (сохранение настроек) не
     // сбрасывает таймер и не долбит Discord вне расписания.
     if (retryTimer != null) return { ok: true, already: true, reconnecting: true };
@@ -395,15 +375,57 @@ function createDiscordPresence(opts) {
   }
 
   function update(state) {
-    // До start activity не запоминаем (устареет к ready); во время
-    // connecting/reconnect запоминаем — уйдёт на ready свежей.
-    if (wantConnected) lastActivity = state || null;
-    if (!client || !ready || !getEnabled()) {
-      return { ok: false, reason: !client ? 'not-started' : !ready ? 'not-ready' : 'disabled' };
+    // FN23-230: снимок на момент update — мутация объекта вызывающим
+    // до settle не меняет ни очередь, ни lastActivity.
+    if (state && typeof state === 'object') {
+      try {
+        state = structuredClone(state);
+      } catch (_e) {
+        if (globalThis.__blitzNoteSwallowed) globalThis.__blitzNoteSwallowed(_e);
+        try {
+          state = JSON.parse(JSON.stringify(state));
+        } catch (_e2) {
+          if (globalThis.__blitzNoteSwallowed) globalThis.__blitzNoteSwallowed(_e2);
+        }
+      }
+    }
+    // EX01-230 (остаток DE): update — тоже reconcile, как start():
+    // выключение/смена Client ID любым путём (импорт/синк/миграция, не
+    // только обработчик настроек) гасит висящий presence, а не
+    // оставляет его в Discord при выключенной функции.
+    if (!safeEnabled()) {
+      if (client || wantConnected || retryTimer != null)
+        stop().catch((e) => {
+          if (globalThis.__blitzNoteSwallowed) globalThis.__blitzNoteSwallowed(e);
+        });
+      return { ok: false, reason: 'disabled' };
+    }
+    const clientIdNow = validClientId(safeClientIdRaw());
+    if ((client || retryTimer != null) && activeClientId && clientIdNow !== activeClientId) {
+      // Client ID сменился/стал битым при живом клиенте — start()
+      // сносит старый и подключается новым (или честно отказывает).
+      start().catch((e) => {
+        if (globalThis.__blitzNoteSwallowed) globalThis.__blitzNoteSwallowed(e);
+      });
+      if (wantConnected) lastActivity = state || null;
+      if (!client || !ready) return { ok: false, reason: 'reconnecting' };
+    }
+    // П29OW29-OW01: broadcast того же отклонённого json не сбрасывает rejectedJson и не воскрешает lastActivity (круг reconnect вопреки MJ06); изменённое состояние — как раньше. До start не запоминаем, во время connecting/reconnect запоминаем.
+    const rejectedSame = !!rejectedJson && JSON.stringify(buildActivity(state)) === rejectedJson;
+    if (wantConnected) lastActivity = rejectedSame ? null : state || null;
+    if (!rejectedSame) rejectedJson = null;
+    if (rejectedSame && client && ready) return { ok: false, reason: 'set-failed', deduped: true }; // Фаза31-ZLM02: то же отклонённое не уходит и по broadcast после reconnect (круг drop/reconnect); изменённое выше сбросило rejectedJson
+    if (!client || !ready) {
+      return { ok: false, reason: !client ? 'not-started' : 'not-ready' };
     }
     const activity = buildActivity(state);
     const json = JSON.stringify(activity);
-    if (json === lastSentJson) return { ok: true, deduped: true };
+    if (json === lastSentJson) {
+      // П28KM28-KR04: откат к уже отправленной активности отменяет
+      // устаревшую очередь, иначе settle отправит её поверх.
+      queuedActivity = null;
+      return { ok: true, deduped: true };
+    }
     // AF01: предыдущий setActivity ещё не ответил — не плодим висящие
     // запросы, последнюю активность отправим после ответа/watchdog.
     if (activityInFlight) {
@@ -415,11 +437,13 @@ function createDiscordPresence(opts) {
     const gen = generation;
     activityInFlight = true;
     const settleActivity = () => {
+      // ПBO1-230: settle мёртвого клиента не трогает watchdog/очередь нового.
+      if (gen !== generation || client !== c) return;
       if (activityTimer != null) {
         try {
-          clearTimeoutFn(activityTimer);
+          safeClearTimeout(activityTimer);
         } catch (_e) {
-          log('[discord] ' + ((_e && _e.message) || _e));
+          log('[discord] ' + safeMsg(_e));
         }
         activityTimer = null;
       }
@@ -434,7 +458,7 @@ function createDiscordPresence(opts) {
     };
     // AF01 watchdog: зависший Discord (setActivity без ответа) —
     // соединение мертво, reconnect свежим клиентом.
-    activityTimer = setTimeoutFn(() => {
+    activityTimer = safeSetTimeout(() => {
       activityTimer = null;
       if (gen !== generation || client !== c) return;
       log('[discord] setActivity timeout, переподключение');
@@ -447,9 +471,15 @@ function createDiscordPresence(opts) {
       const p = c.setActivity(activity);
       if (p && typeof p.then === 'function') {
         p.then(settleActivity, (e) => {
-          log('[discord] setActivity: ' + (e && e.message));
+          log('[discord] setActivity: ' + safeMsg(e));
           if (gen === generation && client === c) {
+            // П28MJ28-MJ06: отклонённую не пересылаем по кругу; очередь цела.
+            rejectedJson = json;
+            const queued = queuedActivity;
+            if (lastActivity && JSON.stringify(buildActivity(lastActivity)) === json)
+              lastActivity = null;
             dropClient(c);
+            if (queued && JSON.stringify(buildActivity(queued)) !== json) lastActivity = queued;
             destroyClient(c);
             scheduleRetry();
           }
@@ -464,15 +494,17 @@ function createDiscordPresence(opts) {
       // повтор того же json дедуплицируется, другой — попробуем.
       if (activityTimer != null) {
         try {
-          clearTimeoutFn(activityTimer);
+          safeClearTimeout(activityTimer);
         } catch (_err) {
-          log('[discord] ' + ((_err && _err.message) || _err));
+          log('[discord] ' + safeMsg(_err));
         }
         activityTimer = null;
       }
       activityInFlight = false;
       queuedActivity = null;
-      return { ok: false, reason: 'set-failed', message: String((e && e.message) || e) };
+      rejectedJson = json; // П28MJ28-MJ06: та же защита от пересылки по кругу
+      if (lastActivity && JSON.stringify(buildActivity(lastActivity)) === json) lastActivity = null;
+      return { ok: false, reason: 'set-failed', message: safeMsg(e) };
     }
   }
 
@@ -481,7 +513,9 @@ function createDiscordPresence(opts) {
     cancelRetry();
     retryAttempt = 0;
     generation += 1;
-    lastActivity = null;
+    const stopGen = generation; // HP03-230: start во время stop
+    lastActivity = rejectedJson = null; // П28MJ28-MJ06
+    activeClientId = '';
     lastSentJson = null;
     const c = client;
     client = null;
@@ -489,41 +523,63 @@ function createDiscordPresence(opts) {
     connecting = false;
     activityInFlight = false;
     queuedActivity = null;
+    // DE-230: ready-watchdog тоже снимаем, не только retry/activity.
+    if (readyTimer != null) {
+      try {
+        safeClearTimeout(readyTimer);
+      } catch (_e) {
+        log('[discord] ' + safeMsg(_e));
+      }
+      readyTimer = null;
+    }
     if (activityTimer != null) {
       try {
-        clearTimeoutFn(activityTimer);
+        safeClearTimeout(activityTimer);
       } catch (_e) {
-        log('[discord] ' + ((_e && _e.message) || _e));
+        log('[discord] ' + safeMsg(_e));
       }
       activityTimer = null;
     }
-    if (!c) return { ok: true, already: true };
+    if (!c)
+      return generation !== stopGen || wantConnected
+        ? { ok: true, superseded: true }
+        : { ok: true, already: true };
     try {
       // ПДИС230: дожидаемся clearActivity перед destroy (иначе presence
-      // может остаться висеть), но с границей — зависший Discord не вешает stop.
-      const bounded = (p) =>
-        Promise.race([
-          Promise.resolve(p).catch(() => {}),
-          new Promise((r) => {
-            const t = setTimeoutFn(r, 2000);
-            if (t && typeof t.unref === 'function') t.unref();
-          }),
-        ]);
-      if (c.clearActivity) await bounded(c.clearActivity());
-      await bounded(c.destroy());
+      // может остаться висеть), но с границей — зависший Discord не вешает stop. П28MP28-MP05: таймер предела снимается при быстром завершении.
+      const bounded = (fn) => {
+        let t = null;
+        const limit = new Promise((r) => {
+          t = safeSetTimeout(r, 2000);
+          if (!t) r();
+          if (t && typeof t.unref === 'function') t.unref();
+        });
+        const work = Promise.resolve()
+          .then(fn)
+          .catch((e) => globalThis.__blitzNoteSwallowed?.(e));
+        return Promise.race([work, limit]).finally(() => safeClearTimeout(t));
+      };
+      // ПBO1-230: синхронный throw clearActivity не пропускает destroy.
+      await bounded(() => c.clearActivity?.()); // JP12-230 getter внутри
+      await bounded(() => c.destroy());
     } catch (e) {
-      log('[discord] destroy: ' + (e && e.message));
+      log('[discord] destroy: ' + safeMsg(e));
     }
-    return { ok: true };
+    // HP03-230: start успел подключиться, пока stop ждал clear —
+    // честно superseded, а не ok при connected=true.
+    return generation !== stopGen || wantConnected ? { ok: true, superseded: true } : { ok: true };
   }
 
   function status() {
+    // EF03-230: бросающие getEnabled/getClientId не роняют status()
+    // (диагностика/настройки зовут его на каждый рендер).
     return {
-      enabled: !!getEnabled(),
-      hasClientId: !!validClientId(getClientId()),
-      installed: !!loadLib(),
+      enabled: safeEnabled(),
+      hasClientId: !!validClientId(safeCall(getClientId, '')),
+      installed: !!safeCall(loadLib, null),
       connected: !!(ready && client),
       reconnecting: !!(wantConnected && !ready),
+      setFailed: !!rejectedJson, // П28MJ28-MJ06
     };
   }
 
@@ -543,5 +599,5 @@ module.exports = {
   DISCORD_SETUP: DISCORD_SETUP,
   DEFAULT_CLIENT_ID: DEFAULT_CLIENT_ID,
   validClientId: validClientId,
-  RECONNECT_DELAYS_MS: RECONNECT_DELAYS_MS,
+  RECONNECT_DELAYS_MS: RECONNECT_DELAYS_MS.slice(), // MAXR2-W03: наружу копия, внутри заморожено
 };

@@ -28,7 +28,10 @@ for (const p of L.PRESETS) {
     p.layout.widgetRows.find((r) => r.id === 'damage').on,
     'пресет ' + p.id + ': ср. урон включён',
   );
-  ok(!('widgetColorThresholds' in p.layout), 'пресет ' + p.id + ' не трогает пороги цветов');
+  ok(
+    p.layout.widgetColorThresholds === null,
+    'пресет ' + p.id + ' несёт пороги цветов (П23BN-FU07: standard — как при установке)',
+  );
   eq(L.matchPreset(p.layout), p.id, 'пресет ' + p.id + ' распознаётся как активный');
 }
 eq(L.presetById('stream').layout.widgetScale, 1.3, 'стрим — масштаб 130% (ПВ п.7)');
@@ -64,7 +67,10 @@ ok(exported.indexOf('BLITZW1.') === 0, 'экспорт с префиксом BLI
 ok(!exported.includes('SECRET'), 'секретов в строке нет (base64 тоже не прячет их)');
 const decoded = Buffer.from(exported.split('.')[1], 'base64url').toString('utf8');
 ok(!decoded.includes('SECRET') && !decoded.includes('PlayerOne'), 'в payload нет ключей и ника');
-ok(!decoded.includes('widgetColorThresholds'), 'пороги цветов в экспорт не входят');
+ok(
+  decoded.includes('widgetColorThresholds'),
+  'пороги цветов входят в экспорт раскладки (П23BN-FU07)',
+);
 const imported = L.importLayoutString(exported);
 ok(imported.ok, 'импорт своей строки проходит: ' + imported.error);
 eq(imported.layout, fromSettings, 'экспорт -> импорт идентичен');
@@ -188,7 +194,7 @@ eq(L.normalizeProfiles(many).length, L.MAX_PROFILES, 'потолок профи�
 // --- шрифты и масштаб цифр ---
 eq(
   L.FONT_FAMILIES.map((f) => f[0]),
-  ['default', 'inter', 'onest', 'manrope', 'jetbrains', 'russo'],
+  ['default', 'onest', 'manrope', 'jetbrains', 'russo'] /* П25BU-NW02 дубль Inter убран */,
   'только встроенные OFL-шрифты',
 );
 eq(L.TEXT_SCALES, [0.9, 1, 1.1, 1.25], 'масштаб цифр — фиксированные шаги');
@@ -316,7 +322,11 @@ ok(
 const presetCopy = L.presetById('compact');
 presetCopy.layout.widgetScale = 1.99;
 presetCopy.layout.widgetRows[0].on = false;
-eq(L.presetById('compact').layout.widgetScale, 0.8, 'presetById отдаёт копию, пресет цел');
+eq(
+  L.presetById('compact').layout.widgetScale,
+  0.9,
+  'presetById отдаёт копию, пресет цел (BQ06: пол 90%)',
+);
 eq(L.cleanProfileName('A\u202EB'), null, 'имя профиля с bidi-override — отказ');
 eq(L.cleanProfileName('A\u200BB'), null, 'имя профиля с zero-width — отказ');
 eq(L.formatCountValue(NaN, 2, '%'), '—', 'formatCountValue NaN — честное «—»');

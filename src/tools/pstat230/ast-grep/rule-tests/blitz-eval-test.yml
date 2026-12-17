@@ -1,0 +1,8 @@
+# ПSKILL4-230: тесты правила blitz-eval (ast-grep test).
+id: blitz-eval
+valid:
+  - |
+    const v = evaluate(x);
+invalid:
+  - |
+    const v = eval(x);
