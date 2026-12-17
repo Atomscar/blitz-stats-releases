@@ -54,9 +54,16 @@ function baseDeps(over) {
         '/latest.yml': {
           ok: true,
           status: 200,
-          text: 'version: 2.2.6\nfiles:\n  - url: https://example.com/x.exe\n',
+          text:
+            'version: 2.2.6\nfiles:\n  - url: https://github.com/Atomscar/blitz-stats-releases/releases/download/v2.2.6/BlitzStats-Setup-2.2.6.exe\n    sha512: ' +
+            'A'.repeat(86) +
+            '==\nsha512: ' +
+            'A'.repeat(86) +
+            '==\n', // HG03-230: структурно целый канал нашего репозитория
         },
-        '/latest.yml.sig': { ok: true, status: 200, text: 'deadbeef' },
+        // JH11-230: подпись — канонический base64 64 байт (86 символов +
+        // '=='); 'deadbeef' — мусор и честно даёт warn, не здоровый канал.
+        '/latest.yml.sig': { ok: true, status: 200, text: 'A'.repeat(86) + '==' },
         '/health': { ok: true, status: 200, text: '{"ok":true}' }, // ПР п.7: здоровье — GET /health, не /report
       }),
       hasApiKey: true,
@@ -73,9 +80,20 @@ function baseDeps(over) {
         { path: '/app/assets/offline/tanks/big/609.webp', label: 'иконка танка' },
       ],
       existsSync: () => true,
+      statSync: () => ({ size: 123, isDirectory: () => false }), // HG06-230
+      readdirSync: () => ['x'],
       widgetState: () => ({ enabled: false, alive: false }),
       reportUrl: 'https://example.com/report',
-      uiSelfCheck: async () => ({ buttons: 42, tabs: 6, disabled: [], missing: [] }),
+      uiSelfCheck: async () => ({
+        buttons: 42,
+        tabs: 6,
+        disabled: [],
+        missing: [],
+        dead: [],
+        unchecked: [],
+        settingsButtons: 32,
+        handlerAlive: true,
+      }), // пакет 2: покрытие кнопок настроек
       layoutProbe: async () => ({
         status: 'ok',
         counts: { overlaps: 0, clipped: 0, clippedSevere: 0, smallTargets: 0, lowContrast: 0 },
@@ -87,6 +105,51 @@ function baseDeps(over) {
         status: 'ok',
         detail: 'Проверено файлов: 2725 из 2725 — все на месте.',
       }),
+      // ПSKILL1-230: SAC инъекцией, тест не зависит от реестра машины.
+      sacState: () => ({ status: 'ok', state: 'off', detail: 'SAC выключен.', action: '' }),
+      // Секции подсистем (интеграция 2.3.0): здоровая фикстура обязана
+      // передавать состояния — отсутствующий dep честно даёт «не доказано»
+      // и warn, а не базовый ok.
+      screenshotState: () => ({
+        enabled: true,
+        lastCaptureOk: true,
+        lastCaptureAt: '2026-12-11T11:35:00.000Z',
+        message: 'ok',
+        ocrRead: true,
+        ocrReadAt: '2026-12-11T11:35:00.000Z',
+      }),
+      integrityState: () => ({
+        manifestMissing: false,
+        badCount: 0,
+        repairAvailable: false,
+        rollbackAvailable: true,
+      }),
+      dataQualityState: () => ({
+        sourceOfficial: true,
+        snapshotAt: '2026-12-11T03:00:00.000Z',
+        impossibleCount: 0,
+        foreignCache: false,
+        refreshIntervalMs: 5000,
+        lastRefreshAt: '2026-12-11T11:39:30.000Z',
+      }),
+      updateState: () => ({
+        version: '2.2.6',
+        channel: 'stable',
+        availableVersion: null,
+        signatureOk: true,
+        deltaAvailable: true,
+        resumeAvailable: true,
+        fallbackFull: true,
+        lastCheckAt: '2026-12-11T11:00:00.000Z',
+        lastMessage: 'У вас последняя версия',
+        installFailed: false,
+      }),
+      reportState: () => ({
+        enabled: true,
+        queued: 0,
+        lastAckId: 'ack-1',
+        lastAckAt: '2026-12-11T11:30:00.000Z',
+      }),
     },
     over || {},
   );
@@ -94,9 +157,10 @@ function baseDeps(over) {
 
 test('все проверки зелёные, когда всё в порядке', async () => {
   const r = await Diag.runDiagnostics(baseDeps());
-  assert.equal(r.checks.length, 16); // + «Поля ответов игрового API» (2.2.8 п.50), + ai/store (ПJ-ЗДОР230)
+  assert.equal(r.checks.length, 21); // + smart-app-control, + memory (P1 A-G6)
   assert.equal(r.checks.find((c) => c.id === 'integrity').status, 'ok');
-  assert.equal(r.worst, 'ok');
+  // Живая диагностика: widget skip = unknown, пульс не зелёный.
+  assert.equal(r.worst, 'unknown');
   for (const c of r.checks) assert.ok(['ok', 'skip'].includes(c.status), c.id + ' = ' + c.status);
   const wg = r.checks.find((c) => c.id === 'wg-api');
   assert.equal(wg.status, 'ok');
@@ -158,7 +222,14 @@ test('канал без подписи — предупреждение; кан�
           status: 200,
           text: JSON.stringify({ updated_at: '2026-12-11T03:00:00Z' }),
         },
-        '/latest.yml': { ok: true, status: 200, text: 'version: 2.2.6\n' },
+        '/latest.yml': {
+          ok: true,
+          status: 200,
+          text:
+            'version: 2.2.6\nfiles:\n  - url: https://github.com/Atomscar/blitz-stats-releases/releases/download/v2.2.6/BlitzStats-Setup-2.2.6.exe\n    sha512: ' +
+            'A'.repeat(86) +
+            '==\n',
+        },
         '/latest.yml.sig': { ok: false, status: 404, text: '' },
       }),
     }),
@@ -181,7 +252,21 @@ test('пробный период закончился — провал лице
   assert.equal(expired.checks.find((c) => c.id === 'licence').status, 'fail');
   const pro = await Diag.runDiagnostics(
     baseDeps({
-      licenseState: () => ({ activated: true, trialExpired: false, trialDaysLeft: 0 }),
+      // Здоровый PRO по контракту секции: привязка, seat, revoke-check и
+      // grace переданы; голый activated:true честно не даёт ok.
+      licenseState: () => ({
+        activated: true,
+        trialExpired: false,
+        trialDaysLeft: 0,
+        keyDaysLeft: 300,
+        hwidBound: true,
+        resetsLeft: 2,
+        seatUsed: 1,
+        seatLimit: 1,
+        revokedCheck: 'ok',
+        offlineGraceUntil: '2026-12-25T00:00:00.000Z',
+        lastOnlineCheckAt: '2026-12-11T11:30:00.000Z',
+      }),
     }),
   );
   assert.equal(pro.checks.find((c) => c.id === 'licence').status, 'ok');
@@ -251,8 +336,20 @@ test('раскладка/цифры/аномалии: 11–13 проверки �
   const r = await Diag.runDiagnostics(baseDeps());
   assert.deepEqual(
     r.checks.slice(10).map((c) => c.id),
-    ['layout', 'data', 'anomalies', 'wg-fields', 'ai', 'store'],
-  ); // +ai/store ПJ-ЗДОР230
+    [
+      'ui',
+      'layout',
+      'data',
+      'anomalies',
+      'wg-fields',
+      'ai',
+      'ai-gateway',
+      'replay-ocr',
+      'store',
+      'smart-app-control',
+      'memory',
+    ],
+  ); // +smart-app-control ПSKILL1-230
   assert.equal(r.checks[10].status, 'ok');
   assert.equal(r.checks[11].status, 'ok');
   assert.equal(r.checks[12].status, 'ok');
@@ -305,10 +402,17 @@ test('раскладка/цифры/аномалии: 11–13 проверки �
   assert.equal(noData.checks.find((c) => c.id === 'anomalies').status, 'skip');
 });
 
-test('worstStatus: fail важнее warn, warn важнее ok, skip не считается', () => {
+test('worstStatus: fail важнее warn, warn важнее unknown, unknown никогда не зелёный', () => {
+  // П24BK-NH07: ok без checkedAt — не зелень; свежая дата — ok.
+  const fresh = new Date().toISOString();
   assert.equal(Diag.worstStatus([{ status: 'skip' }]), 'unknown');
-  assert.equal(Diag.worstStatus([{ status: 'ok' }, { status: 'skip' }]), 'ok');
-  assert.equal(Diag.worstStatus([{ status: 'ok' }, { status: 'warn' }]), 'warn');
+  assert.equal(
+    Diag.worstStatus([{ status: 'ok', checkedAt: fresh }, { status: 'skip' }]),
+    'unknown',
+  );
+  assert.equal(Diag.worstStatus([{ status: 'ok' }]), 'unknown');
+  assert.equal(Diag.worstStatus([{ status: 'ok', checkedAt: fresh }]), 'ok');
+  assert.equal(Diag.worstStatus([{ status: 'ok', checkedAt: fresh }, { status: 'warn' }]), 'warn');
   assert.equal(Diag.worstStatus([{ status: 'warn' }, { status: 'fail' }]), 'fail');
 });
 
@@ -408,30 +512,39 @@ test('validateReport отклоняет мусор', () => {
     'counters',
     'error',
   ]);
-  assert.deepEqual(
-    Diag.validateReport({
-      kind: 'work',
-      app: 'blitz-stats',
-      version: '2.2.6',
-      platform: 'win32',
-      installId: INSTALL_ID,
-      sentAt: FIXED_NOW.toISOString(),
-      diagnostics: [],
-      counters: {},
-    }),
-    [],
-  );
+  // JH30-230: validateReport — строгий гейт ГОТОВОГО отчёта: все четыре
+  // счётчика обязательны (safe-integer >= 0). {} допустим только на входе
+  // buildReport, который нормализует его в четыре нуля (saneCounter);
+  // в готовом отчёте {} — обрезанный/битый отчёт, а не «нули». Поэтому
+  // фикстура валидной формы несёт четыре нуля, а {} — явный негативный кейс.
+  const emptyWork = {
+    kind: 'work',
+    app: 'blitz-stats',
+    version: '2.2.6',
+    platform: 'win32',
+    installId: INSTALL_ID,
+    sentAt: FIXED_NOW.toISOString(),
+    diagnostics: [],
+    counters: { battlesSeen: 0, refreshes: 0, errors: 0, uptimeSec: 0 },
+  };
+  assert.deepEqual(Diag.validateReport(emptyWork), ['work.empty']); // GM18
+  for (const badCounters of [
+    {},
+    { battlesSeen: 0, refreshes: 0, errors: 0 }, // нет uptimeSec
+    { battlesSeen: 0, refreshes: 0, errors: -1, uptimeSec: 0 },
+    { battlesSeen: 0, refreshes: 0, errors: 0.5, uptimeSec: 0 },
+  ]) {
+    assert.ok(
+      Diag.validateReport(Object.assign({}, emptyWork, { counters: badCounters })).includes(
+        'counters.values',
+      ),
+      'counters должен отклоняться: ' + JSON.stringify(badCounters),
+    );
+  }
   assert.ok(
-    Diag.validateReport({
-      kind: 'work',
-      app: 'blitz-stats',
-      version: '2.2.6',
-      platform: 'win32',
-      installId: 'not-a-hash',
-      sentAt: FIXED_NOW.toISOString(),
-      diagnostics: [],
-      counters: {},
-    }).includes('installId'),
+    Diag.validateReport(Object.assign({}, emptyWork, { installId: 'not-a-hash' })).includes(
+      'installId',
+    ),
   );
 });
 
@@ -444,12 +557,44 @@ test('очередь: максимум 20, неудача сохраняет, у
   for (let i = 0; i < 21; i += 1) {
     q.enqueue({
       kind: 'error',
-      n: i,
-      error: { name: 'Error', message: 'ошибка номер ' + 'x'.repeat(i + 1), stack: '' },
+      // KW01-230: маркер — схемное поле counters, вне-схемное n очередь режет.
+      counters: { battlesSeen: i },
+      // Фаза31: 'x'×16 скраббер честно режет как секретоподобную
+      // строку и очередь такой отчёт не принимает — сообщения
+      // различаем словами, а не длиной x-строки.
+      error: {
+        name: 'Error',
+        message:
+          'ошибка ' +
+          [
+            'альфа',
+            'бета',
+            'гамма',
+            'дельта',
+            'эпсилон',
+            'дзета',
+            'эта',
+            'тета',
+            'йота',
+            'каппа',
+            'лямбда',
+            'мю',
+            'ню',
+            'кси',
+            'омикрон',
+            'пи',
+            'ро',
+            'сигма',
+            'тау',
+            'ипсилон',
+            'фи',
+          ][i],
+        stack: '',
+      },
     });
   }
   assert.equal(q.size(), 20);
-  assert.equal(q.items[0].n, 1); // самый старый вытеснен
+  assert.equal(q.items[0].counters.battlesSeen, 1); // самый старый вытеснен
   // Временная неудача останавливает flush на первом же отчёте:
   // один POST, а не двадцать (пакет 6б).
   let failCalls = 0;
@@ -570,10 +715,18 @@ test('masteryDiag: слишком большая — урезается, пот�
   // После урезания batches и shape поле либо ужалось, либо исчезло —
   // но отчёт валиден и в лимите.
   assert.ok(Buffer.byteLength(JSON.stringify(r.report), 'utf8') <= Diag.MAX_REPORT_BYTES);
-  if (r.report.masteryDiag) assert.equal(r.report.masteryDiag.batches, undefined);
+  // Пакет 2: allowlist режет строки по лимитам приёмника (shape/error
+  // <= 512), поэтому поле влезает в 8 КиБ без потери batches.
+  if (r.report.masteryDiag) {
+    assert.ok(Buffer.byteLength(JSON.stringify(r.report.masteryDiag), 'utf8') <= 8 * 1024);
+    assert.ok((r.report.masteryDiag.shape || '').length <= 512);
+    for (const b of r.report.masteryDiag.batches || []) assert.ok((b.error || '').length <= 512);
+  }
 });
 
 test('validateReport: masteryDiag — только объект или null', () => {
+  // JH30-230: база — валидная форма готового отчёта (четыре счётчика),
+  // иначе counters.values маскирует именно masteryDiag-проверки ниже.
   const base = {
     kind: 'work',
     app: 'blitz-stats',
@@ -582,10 +735,12 @@ test('validateReport: masteryDiag — только объект или null', ()
     installId: INSTALL_ID,
     sentAt: FIXED_NOW.toISOString(),
     diagnostics: [],
-    counters: {},
+    counters: { battlesSeen: 0, refreshes: 0, errors: 0, uptimeSec: 0 },
   };
   assert.deepEqual(Diag.validateReport(Object.assign({}, base, { masteryDiag: { e75: 4 } })), []);
-  assert.deepEqual(Diag.validateReport(Object.assign({}, base, { masteryDiag: null })), []);
+  assert.deepEqual(Diag.validateReport(Object.assign({}, base, { masteryDiag: null })), [
+    'work.empty',
+  ]); // GM18
   assert.ok(
     Diag.validateReport(Object.assign({}, base, { masteryDiag: 'e75=4' })).includes('masteryDiag'),
   );
@@ -740,12 +895,16 @@ test('6б гейт flush: backoff 1→2→4 мин, успех сбрасыва�
   const clock = fakeClock(0);
   const g = new Diag.ReportFlushGate({ now: clock.now });
   assert.equal(g.canFlush(), true);
-  assert.equal(g.noteFailure(0), 60000);
+  assert.equal(g.noteFailure(), 60000); // нет Retry-After — свой backoff
   assert.equal(g.canFlush(), false);
   clock.advance(60000);
   assert.equal(g.canFlush(), true);
-  assert.equal(g.noteFailure(0), 120000);
-  assert.equal(g.noteFailure(0), 240000);
+  assert.equal(g.noteFailure(null), 120000);
+  assert.equal(g.noteFailure(null), 240000);
+  // DQ-F07-230: явный Retry-After: 0 — повтор сразу, как в outbox.
+  const g0 = new Diag.ReportFlushGate({ now: clock.now });
+  assert.equal(g0.noteFailure(0), 0);
+  assert.equal(g0.canFlush(), true);
   g.noteSuccess();
   assert.equal(g.canFlush(), true);
   assert.equal(g.noteFailure(10 * 60 * 1000), 10 * 60 * 1000);
@@ -782,18 +941,34 @@ test('6б error.log: одинаковая строка раз в минуту с
 test('6б очередь: work только последний, error-дубль по отпечатку заменяется', async () => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'blitz-diag-dedup-'));
   const q = new Diag.ReportQueue({ filePath: path.join(dir, 'reports-queue.json') });
-  q.enqueue({ kind: 'work', n: 1 });
-  q.enqueue({ kind: 'work', n: 2 });
+  // KD05-230: work вне схемы приёмника в очередь не ставится (400);
+  // валидные work — только последний.
+  assert.equal(q.enqueue({ kind: 'work', n: 1 }), false);
+  const work = (n) =>
+    Diag.buildReport({
+      kind: 'work',
+      version: '2.3.0',
+      platform: 'win32',
+      installId: INSTALL_ID,
+      diagnostics: [{ id: 'cache', title: 'Кэш', status: 'ok', detail: 'n=' + n, checkedAt: '' }],
+      counters: { battlesSeen: n },
+    }).report;
+  q.enqueue(work(1));
+  q.enqueue(work(2));
   assert.equal(q.size(), 1);
-  assert.equal(q.items[0].n, 2);
-  q.enqueue({ kind: 'error', n: 1, error: { name: 'Error', message: 'boom 1', stack: '' } });
+  assert.equal(q.items[0].diagnostics[0].detail, 'n=2');
   q.enqueue({
     kind: 'error',
-    n: 2,
+    counters: { battlesSeen: 1 },
+    error: { name: 'Error', message: 'boom 1', stack: '' },
+  });
+  q.enqueue({
+    kind: 'error',
+    counters: { battlesSeen: 2 },
     error: { name: 'Error', message: 'boom 2 [повторов подавлено: 5]', stack: '' },
   });
   assert.equal(q.size(), 2); // work + один error (дубль заменён свежим)
-  assert.equal(q.items.find((x) => x.kind === 'error').n, 2);
+  assert.equal(q.items.find((x) => x.kind === 'error').counters.battlesSeen, 2);
   // Постоянный отказ (400) выбрасывает только этот отчёт, очередь идёт дальше.
   const r = await q.flush(async (item) =>
     item.kind === 'work' ? { ok: false, status: 400 } : { ok: true, status: 200 },
@@ -941,4 +1116,74 @@ test('6б конвейер: выключенная отправка — ни о�
   assert.equal(posts, 0);
   assert.equal(pipeline.queue.size(), 0);
   fs.rmSync(dir, { recursive: true, force: true });
+});
+
+test('KW-230: scrub новых форм, allowlist очереди, buildReport fallback/getter', async () => {
+  const sec = 'FAKESECRET99';
+  for (const form of [
+    'signature=' + sec,
+    'salt=' + sec,
+    'x-signature: ' + sec,
+    'client_assertion=' + sec,
+    'webhook=https://example.com/hook/' + sec,
+    '-----BEGIN PRIVATE KEY-----\nFAKEPEMBODY123\n-----END PRIVATE KEY-----',
+  ]) {
+    assert.ok(!Diag.scrubText(form).includes(sec), form);
+    assert.ok(!Diag.scrubText(form).includes('FAKEPEMBODY123'), form);
+  }
+  const q = new Diag.ReportQueue({});
+  assert.equal(
+    q.enqueue({ kind: 'error', error: { message: 'boom' }, pin: '9876', csrf: sec }),
+    false,
+  );
+  assert.equal(q.size(), 0);
+  const base = {
+    kind: 'error',
+    version: 'dev',
+    platform: '',
+    installId: INSTALL_ID,
+    diagnostics: [],
+    counters: {
+      get battlesSeen() {
+        throw new Error('g');
+      },
+      refreshes: 1,
+      errors: 1,
+      uptimeSec: 1,
+    },
+    error: {
+      name: 'Error',
+      get message() {
+        throw new Error('g');
+      },
+      stack: '',
+    },
+  };
+  const built = Diag.buildReport(base);
+  assert.equal(built.ok, true);
+  assert.equal(built.report.version, '0.0.0');
+  assert.equal(built.report.platform, 'unknown');
+  const sup = new Diag.LogRepeatSuppressor({});
+  assert.doesNotThrow(() =>
+    sup.consider('ERROR', {
+      toString() {
+        throw new Error('x');
+      },
+    }),
+  );
+  const arr = [1, 2];
+  Object.defineProperty(arr, '1', {
+    get() {
+      throw new Error('ag');
+    },
+  });
+  assert.doesNotThrow(() => Diag.scrubObject(arr));
+  assert.doesNotThrow(() =>
+    Diag.errorFingerprint({
+      get name() {
+        throw new Error('ng');
+      },
+      message: 'x',
+    }),
+  );
 });

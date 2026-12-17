@@ -346,3 +346,27 @@ test('ПФАЗ230: мусорный вход не эхоится NaN/Infinity н
   assert.equal(bad.career.wins, null);
   assert.equal(bad.career.totalBattles, null, 'обычные бои неизвестны — итог неизвестен, не 0/NaN');
 });
+
+test('ПРЕЗ-230 AG-C08: applyCareerFloor идемпотентен байт-в-байт', () => {
+  const r1 = CareerFloor.applyCareerFloor(
+    { accountId: 1, regularBattles: 100, wins: 50, ratedBattles: 10, ratedWins: 5, survived: 40 },
+    {
+      accountId: 1,
+      floor: {
+        accountId: 1,
+        regularBattles: 200,
+        wins: 120,
+        survived: 90,
+        ratedBattles: 100,
+        ratedWins: 60,
+        tournamentBattles: 7,
+      },
+    },
+  );
+  const r2 = CareerFloor.applyCareerFloor(r1.career, {
+    accountId: 1,
+    floor: r1.floor,
+    prev: r1.career,
+  });
+  assert.equal(JSON.stringify(r1.career), JSON.stringify(r2.career));
+});

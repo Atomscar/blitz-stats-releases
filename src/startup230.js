@@ -23,81 +23,132 @@
 
 const fs = require('node:fs');
 const path = require('node:path');
+const {
+  normalizeRelPath,
+  hasWindowsBadSegment,
+  isUnsafeRelPath,
+  coveredByBuildFiles,
+} = require('./startup-paths230.js');
 
 // Порядок = порядок первого обращения при холодном старте: манифест,
 // main и preload, первый экран, модули top-level require main.js,
 // renderer-модули первого экрана, логотип/заголовок/иконка, updater.
 // Файлы, которых нет в списке, @electron/asar кладёт после — в своём
-// порядке; список не обязан быть полным, но обязан быть честным:
+// порядке; список полон по shipped-модулям (корень + renderer, пакет
+// «Синхронизация asar-списков» 13 Dec 2026) и обязан быть честным:
 // каждая строка существует и покрыта build.files (проверяет тест).
 // Фронт AD: все eager top-level require main.js (первые ~140 строк)
 // обязаны быть в списке — иначе «горячие первыми» частично врёт.
+// 13 Dec 2026 пакет «Catch-ratchet baseline для новых модулей волн»:
+// список синхронизирован с asar-ordering.txt (17 позиций волн, вкл.
+// replay-source230.js) — механически, порядок из txt.
+// 13 Dec 2026 синхронизация asar-ordering↔startup230: добавлены
+// hotkeys-capture/hotkeys-register (ядра перед hotkeys.js),
+// external-p1-230 (после advice-facts230→advice-core230→
+// advice-guard230→advice-quality, его require-цепочки),
+// replay-stream230, fingerprint-drift (ядро перед fingerprint.js). Списки идентичны.
+// biome-ignore format: ASAR_ORDERING уплотнён по несколько имён в
+// строке (ratchet ≤600 при росте регистраций распилов); порядок и
+// имена не менять форматером. Новую регистрацию вписывать в строку
+// до 100 символов или новой строкой в нужном месте порядка.
 const ASAR_ORDERING = Object.freeze([
-  'package.json',
-  'main.js',
-  'preload.js',
-  'startup230.js',
-  'renderer/index.html',
-  'celebrate.js',
-  'popup-card.js',
-  'renderer/p1-features.js',
-  'renderer/game-features.js',
-  'renderer/tank-specs.js',
-  'discord-rpc.js',
-  'hotkeys.js',
-  'game-detect.js',
-  'trend.js',
-  'section-a.js',
-  'section-a3.js',
-  'section-a4.js',
-  'section-a12-main.js',
-  'renderer/section-p6.js',
+  'package.json', 'main.js', 'main-store230.js', 'main-core230.js',
+  'main-core2-230.js', 'main-core3-230.js', 'main-core4-230.js',
+  'preload.js', 'startup230.js',
+  'renderer/index.html', 'preload-error230.js', 'win-env230.js', 'permission-policy230.js', 'keyboard230.js', 'medals-catalog230.js', 'fallback-tanks230.js',
+  'startup-paths230.js', 'strict-num230.js', 'celebrate-core.js', 'celebrate.js',
+  'popup-card-core.js', 'popup-card.js', 'renderer/p1-features-core.js',
+  'renderer/p1-features-core2.js', 'renderer/p1-features-core3.js', 'renderer/p1-features-core4.js',
+  'renderer/p1-features-core5.js', 'renderer/p1-features-core6.js',
+  'renderer/p1-features.js', 'renderer/game-features-core.js',
+  'renderer/game-features-core2.js', 'renderer/game-features.js', 'renderer/tank-specs-core.js',
+  'renderer/tank-specs.js', 'tier-xi230.js',
+  'discord-rpc.js', 'discord-activity.js', 'hotkeys-capture.js', 'hotkeys-register.js',
+  'hotkeys.js', 'game-detect.js', 'trend.js', 'trend-stats.js', 'tank-compare-format.js',
+  'section-a-core.js',
+  'section-a-i18n230.js', 'section-a.js',
+  'section-a12-core.js', 'section-a12-medals-core230.js', 'section-a12.js',
+  'section-a13-wn8-core230.js',
+  'section-a13-wn8.js', 'section-a13.js',
+  'section-a3-core.js', 'section-a3-analytics-core.js', 'section-a3.js',
+  'section-a4-core2.js', 'section-a4-core6.js', 'section-a4-core3.js',
+  'section-a4-core4.js', 'section-a4-core5.js', 'section-a4.js',
+  'section-a12-main.js', 'renderer/section-p6-core.js', 'renderer/section-p6.js',
   'renderer/section-p6-ui.js', // ПBA-230: целостность UI-секции П6
-  'renderer/charts228.js',
-  'renderer/pt228.js',
-  'renderer/pe228.js',
-  'renderer/pek228.js',
-  'renderer/pd228.js',
-  'section-p6-main.js',
-  'section-a13-main.js',
-  'diagnostics.js',
-  'integrity.js',
-  'delta-update.js',
-  'settings-validate.js',
-  'key-layout.js',
-  'self-check.js',
-  'atomic-write.js',
-  'net-fetch.js',
-  'log-rotate.js',
-  'stability.js',
-  'automation.js',
-  'wiring230.js',
-  'ipc-validate.js',
-  'report-outbox.js',
-  'auto-refresh.js',
-  'renderer/tank-filter229.js',
-  'renderer/coach229.js',
-  'renderer/replay-analytics229.js',
-  'autostart.js',
-  'widget-advice.js',
-  'dedupe228.js',
-  'widget-extras.js',
-  'widget-layout.js',
-  'widget-reliability.js',
-  'server-snapshots.js',
-  'career-floor.js',
-  'wg-accuracy.js',
-  'pm228.js',
+  'renderer/charts228-core.js', 'renderer/charts228-evo.js', 'renderer/charts228.js', 'renderer/pt228.js', 'renderer/pe228.js',
+  'renderer/pek228.js', 'renderer/pd228.js', 'section-p6-main-core230.js',
+  'section-p6-main.js', 'section-a13-main-core.js',
+  'section-a13-main.js', 'screenshot230.js', 'ocr-worker-entry.js', 'diagnostics-scrub230.js', 'diagnostics-core2.js',
+  'diagnostics-core3.js', 'diagnostics-core4.js', 'diagnostics-core5.js',
+  'diagnostics-core6.js', 'diagnostics-core7.js', 'diagnostics.js',
+  'sac230.js', 'diag-sections-core230.js', 'diag-sections230.js', 'health-checks230.js',
+  'live-diag230.js', 'ai-monitoring-core230.js', 'ai-monitoring230.js', 'advice-facts230.js',
+  'advice-core230.js', 'advice-guard-core230.js', 'advice-guard230.js', 'advice-quality.js', 'external-p1-230.js',
+  'integrity-core2.js', 'integrity-core3.js', 'integrity-core4.js', 'integrity-core5.js', 'integrity-core6.js', 'integrity-core7.js', 'integrity.js', 'delta-update-core230.js', 'delta-update.js', 'ota-decisions230.js', 'ota-max230.js', 'update-attempts-core230.js', 'update-journal230.js', 'update-attempts230.js',
+  'delta-opts-core230.js', 'delta-opts.js', 'delta-cache-io.js', 'delta-blockmap-core230.js', 'delta-latest-yml.js', 'settings-validate.js',
+  'key-nick230.js', 'key-layout.js', 'self-check-helpers-core230.js', 'self-check-core2.js',
+  'self-check-core3.js', 'self-check-core4.js',
+  'self-check-core5.js', 'self-check-core6.js', 'self-check-core8.js', 'self-check-core7.js', 'self-check.js',
+  'atomic-write-core.js', 'atomic-write.js', 'resilience230.js', 'net-fetch.js', 'net-fetch-helpers.js', 'net-fetch-dedupe230.js',
+  'system-net230.js', 'system-net-core230.js', 'content-tracing230.js', 'log-rotate.js',
+  'stability-core.js', 'stability-checksum-core230.js', 'stability-checksum.js',
+  'stability.js', 'automation-release.js',
+  'automation.js', 'stats230.js', 'wiring-obs230-core.js', 'wiring-obs230.js', 'wiring230-core.js', 'wiring230.js', 'png-whole230.js',
+  'wiring-diag230.js', 'session-core230.js',
+  'session230.js', 'replay-pickle230.js', 'replay-source-core230.js', 'replay-source230.js',
+  'replay-worker230.js', 'replay-import230.js', 'replay-stream230.js', 'coach230.js',
+  'ai-max-core230.js', 'ai-max230.js', 'health-core230.js', 'health230.js',
+  'ipc-validate.js', 'ipc-validate-core230.js', 'ipc-specs.js',
+  'ipc-payload-budget.js', 'report-outbox.js', 'report-canonical.js',
+  'report-preview.js', 'report-outbox-io.js', 'report-guard230.js', 'auto-refresh.js', 'freshness230.js',
+  'renderer/tank-filter229-core.js', 'renderer/tank-filter229.js', 'renderer/coach229-core.js',
+  'renderer/coach229-ai-core.js', 'renderer/coach229.js', 'renderer/replay-history230.js', 'renderer/replay-analytics229-core.js',
+  'renderer/replay-analytics229-stream.js', 'renderer/replay-analytics229.js', 'autostart.js',
+  'autostart-paths.js', 'widget-advice.js', 'state-slice230.js', 'period-tanks230.js',
+  'dedupe228.js', 'widget-extras-core230.js', 'widget-extras.js',
+  'widget-stats-text.js', 'widget-layout-core230.js', 'widget-layout.js', 'widget-ux230.js', 'widget-session-sync230.js',
+  'widget-profiles.js', 'widget-reliability.js', 'widget-audit-core230.js', 'widget-drag230.js', 'server-snapshots-clean.js', 'server-snapshots.js',
+  'career-floor-core.js', 'career-floor.js', 'wg-accuracy.js', 'wg-accuracy-maintenance.js',
+  'wg-accuracy-vehicle.js', 'ai-grounding-claims230.js', 'ai-grounding-validate230.js', 'ai-grounding230.js', 'pm228-session230.js', 'pm228-core.js', 'pm228-ai230.js', 'pm228.js',
+  'pr228-core.js',
   'pr228.js',
+  'ps228-core.js',
   'ps228.js',
-  'renderer/perf230.js',
-  'assets/logo-3d.webp',
-  'assets/title-blitz-stats.png',
-  'assets/icon.png',
-  'assets/tray-icon.png',
+  'renderer/perf230-core.js', 'renderer/perf230.js',
+  // Пакет «Синхронизация asar-списков» (13 Dec 2026): все остальные
+  // shipped-модули — renderer в порядке загрузки index.html, корневые
+  // в порядке require-графа (зависимости раньше потребителей). Вне
+  // списка остаются только assets/** (glob), node_modules/** (glob) и
+  // *.traineddata (asarUnpack — в asar не лежат).
+  'renderer/fonts.css', 'renderer/graphics.css', 'renderer/3d-effects.css',
+  'renderer/confetti-core.js', 'renderer/confetti.js', 'renderer/premium-look-core.js',
+  'renderer/premium-look.js', 'renderer/tank-lab229.js', 'renderer/speech.js',
+  'renderer/3d-effects.js',
+  'renderer/section-a4-screens.js', 'renderer/desktop-wave103.js', 'renderer/keyboard230-view.js', 'renderer/lab-html230.js',
+  'renderer/section-a4-ui.js',
+  'renderer/advice-validate230.js', 'renderer/diag-license230.js', 'renderer/widget-panel230.js', 'renderer/section-a12-ui.js', 'renderer/tank-image230.js', 'renderer/tank3d-model-core.js',
+  'renderer/tank3d-model.js', 'renderer/web-vitals-attribution.js', 'renderer/marks-tracker230.js',
+  'renderer/specs-diff230.js', 'renderer/own-meta230.js', 'renderer/stats230-view.js', 'renderer/toast.html',
+  'analytics-core229.js', 'analytics229.js', 'tank-compare.js',
+  'section-a12-watch-core.js',
+  'section-a12-watch.js',
+  'session-state-redaction.js', 'session-state-screenshot.js', 'session-state.js', 'update-plan.js', 'widget-countup.js',
+  'embedded-ipv4-230.js', 'hwid-license.js', 'fingerprint-drift.js', 'fingerprint.js', 'trial-state-machine-core.js',
+  'trial-state-machine.js', 'server-license-core.js', 'server-license-core2-230.js',
+  'server-license-v2.js', 'license-fallback230.js', // П29PP29-PP01 зеркало asar-ordering.txt
+  'trial-client-core.js', 'trial-client.js', 'delta-blockmap.js', 'delta-io.js', 'delta-cache.js',
+  'delta-net.js', 'wg-accuracy-ids.js', 'wg-accuracy-extra-core230.js',
+  'wg-accuracy-extra.js', 'obs-card.js', 'obs-alerts.js',
+  'obs-overlay.js', 'ocr-scout-core.js', 'ocr-scout.js', 'ocr-consensus230.js', 'ppocr230.js', 'ocr-utility-core.js', 'ocr-utility.js',
+  'farm.js', 'quests.js', 'tournaments230.js', 'replay-parser-core2.js', 'replay-parser-core3.js', 'replay-parser.js',
+  'assets/logo-3d.webp', 'assets/logo-3d-104.webp', 'assets/title-blitz-stats.png', 'assets/icon.png', 'assets/tray-icon.png',
   'changelog.json',
-  'node_modules/electron-updater/package.json',
-  'node_modules/electron-updater/out/main.js',
+  'blitzkit-averages.json', // FL08-230: lazyRequire в main — файл в ordering
+  'LICENSE', // HZ10-0424: пакуются в asar, ordering полный
+  'THIRD-PARTY-NOTICES.md', // HZ10-0424
+  'node_modules/electron-updater/package.json', 'node_modules/electron-updater/out/main.js',
+  'node_modules/js-yaml/package.json', 'node_modules/tesseract.js/package.json', // ПDH0206D16-TN01 зеркало ordering
+  'node_modules/zlibjs/package.json', 'node_modules/discord-rpc/package.json',
 ]);
 
 const COMPILE_CACHE_STATUS_NAMES = Object.freeze({
@@ -111,11 +162,10 @@ function isDisabledValue(v) {
   return typeof v === 'string' && (v.trim() === '1' || v.trim().toLowerCase() === 'true');
 }
 function isAbsoluteDir(dir) {
-  return (
-    typeof dir === 'string' &&
-    dir.trim() !== '' &&
-    (path.isAbsolute(dir) || path.win32.isAbsolute(dir))
-  );
+  if (typeof dir !== 'string' || dir.trim() === '') return false;
+  // GM37: win32-путь на POSIX (и наоборот) — не абсолютный каталог этой ОС:
+  // mkdir создал бы 'C:\\cache' внутри cwd.
+  return process.platform === 'win32' ? path.win32.isAbsolute(dir) : path.posix.isAbsolute(dir);
 }
 
 // Включение compile cache. nodeModule/env инжектятся для тестов.
@@ -124,13 +174,43 @@ function isAbsoluteDir(dir) {
 // Весь доступ к opts/env/nodeModule — внутри try (бросающие геттеры),
 // dir — только непустая абсолютная строка, статус — только целое 0–3,
 // созданный нами каталог при неудаче убирается.
+// JE32-230: err.message может быть бросающим геттером — текст ошибки
+// добывается безопасно, функция не бросает никогда.
+function safeErrText(err) {
+  try {
+    const m = err && typeof err === 'object' ? err.message : null;
+    if (typeof m === 'string' && m) return m.slice(0, 200);
+  } catch (e) {
+    if (globalThis.__blitzNoteSwallowed) globalThis.__blitzNoteSwallowed(e);
+  }
+  try {
+    return String(err).slice(0, 200);
+  } catch (e) {
+    if (globalThis.__blitzNoteSwallowed) globalThis.__blitzNoteSwallowed(e);
+    return 'unknown error';
+  }
+}
+// JE36-230: убираем только пустой созданный нами каталог. Рекурсивное
+// удаление сносило чужие файлы, появившиеся в каталоге во время
+// enable (TOCTOU); непустой каталог честно остаётся.
+function removeEmptyDir(dir) {
+  try {
+    fs.rmdirSync(dir);
+  } catch (e) {
+    if (globalThis.__blitzNoteSwallowed) globalThis.__blitzNoteSwallowed(e);
+  }
+}
 function enableNodeCompileCache(opts) {
   let dir = null;
   let dirExisted = false;
   let dirTouched = false;
+  let enableReturned = false; // EQ07
   try {
     const o = opts && typeof opts === 'object' ? opts : {};
-    const env = o.env == null ? process.env : o.env;
+    // JE33-230: каждое поле opts — одно чтение (flip-getter не меняет
+    // nodeModule/env между проверкой и использованием).
+    const envRaw = o.env;
+    const env = envRaw == null ? process.env : envRaw;
     const rawDir = o.dir;
     const dirInvalid = rawDir != null && !isAbsoluteDir(rawDir);
     dir = dirInvalid ? null : rawDir == null ? null : rawDir;
@@ -156,7 +236,8 @@ function enableNodeCompileCache(opts) {
         reason: 'invalid-dir: нужна непустая абсолютная строка',
       };
     }
-    let nodeModule = o.nodeModule == null ? null : o.nodeModule;
+    const nodeModuleRaw = o.nodeModule;
+    let nodeModule = nodeModuleRaw == null ? null : nodeModuleRaw;
     if (!nodeModule) {
       try {
         nodeModule = require('node:module');
@@ -166,11 +247,12 @@ function enableNodeCompileCache(opts) {
           status: null,
           statusName: null,
           dir: dir,
-          reason: 'no-node-module: ' + String((err && err.message) || err).slice(0, 120),
+          reason: 'no-node-module: ' + safeErrText(err).slice(0, 120),
         };
       }
     }
-    if (typeof nodeModule.enableCompileCache !== 'function') {
+    const enableFn = nodeModule.enableCompileCache;
+    if (typeof enableFn !== 'function') {
       // Node < 22.1 / старый Electron: честно «не поддерживается».
       return { ok: false, status: null, statusName: null, dir: dir, reason: 'unsupported-node' };
     }
@@ -179,26 +261,45 @@ function enableNodeCompileCache(opts) {
       dirTouched = true;
       fs.mkdirSync(dir, { recursive: true });
     }
-    const result = dir ? nodeModule.enableCompileCache(dir) : nodeModule.enableCompileCache();
+    const result = dir ? enableFn.call(nodeModule, dir) : enableFn.call(nodeModule);
+    enableReturned = true; // EQ07: Node уже может использовать каталог
     // Node >= 22.1: {status, directory, message?}; ранние формы — число.
     const rawStatus = result && typeof result === 'object' ? result.status : result;
     const status =
       Number.isInteger(rawStatus) && rawStatus >= 0 && rawStatus <= 3 ? rawStatus : null;
-    const resultDir =
-      result && typeof result === 'object' && typeof result.directory === 'string'
-        ? result.directory
-        : dir;
-    const message =
-      result && typeof result === 'object' && typeof result.message === 'string'
-        ? result.message.slice(0, 200)
-        : null;
-    const ok = status === 1 || status === 2;
-    if (!ok && dir && dirTouched && !dirExisted) {
-      try {
-        fs.rmSync(dir, { recursive: true, force: true });
-      } catch {
-        // Очистка не должна маскировать исходную неудачу.
-      }
+    // JE34-230: directory/message — одно чтение каждое.
+    const rawResultDir = result && typeof result === 'object' ? result.directory : undefined;
+    const hasResultDir = typeof rawResultDir === 'string' && rawResultDir !== '';
+    const resultDir = hasResultDir ? rawResultDir : dir;
+    const rawMessage = result && typeof result === 'object' ? result.message : undefined;
+    const message = typeof rawMessage === 'string' ? rawMessage.slice(0, 200) : null;
+    // EQ08: ALREADY_ENABLED/ENABLED с другим каталогом — не ok для
+    // запрошенного dir: кэш включён, но не там, где просили.
+    const sameDir = (a, b) => {
+      if (!a || !b) return true;
+      const norm = (x) => {
+        const r = /^[A-Za-z]:[\\/]/.test(x) ? path.win32.resolve(x) : path.resolve(x);
+        return /^[A-Za-z]:/.test(r) ? r.toLowerCase() : r;
+      };
+      return norm(a) === norm(b);
+    };
+    // JE35-230: ENABLED/ALREADY_ENABLED без directory при заданном dir —
+    // не доказательство, что кэш включён именно там: не ok.
+    const missingResultDir = (status === 1 || status === 2) && !!dir && !hasResultDir;
+    const dirMismatch =
+      (status === 1 || status === 2) && !!dir && (missingResultDir || !sameDir(resultDir, dir));
+    const ok = (status === 1 || status === 2) && !dirMismatch;
+    // HI01-230: ENABLED/ALREADY_ENABLED с другим каталогом — кэш жив
+    // (Node мог уже писать и в запрошенный dir): созданный каталог
+    // не удаляем, чистим только при FAILED/DISABLED/неизвестном.
+    if (
+      !ok &&
+      (status !== 1 && status !== 2 ? true : missingResultDir) &&
+      dir &&
+      dirTouched &&
+      !dirExisted
+    ) {
+      removeEmptyDir(dir);
     }
     if (status == null) {
       return {
@@ -206,7 +307,7 @@ function enableNodeCompileCache(opts) {
         status: Number.isInteger(rawStatus) ? rawStatus : null,
         statusName: 'FAILED',
         dir: resultDir,
-        reason: message || 'unknown compile cache status: ' + String(rawStatus),
+        reason: message || 'unknown compile cache status: ' + safeErrText(rawStatus),
       };
     }
     return {
@@ -216,44 +317,24 @@ function enableNodeCompileCache(opts) {
       dir: resultDir,
       reason: ok
         ? undefined
-        : message || (status === 3 ? 'compile cache disabled' : 'compile cache failed'),
+        : dirMismatch
+          ? missingResultDir
+            ? 'compile cache enabled without directory for requested dir'
+            : 'compile cache already enabled with different dir: ' + String(resultDir)
+          : message || (status === 3 ? 'compile cache disabled' : 'compile cache failed'),
     };
   } catch (err) {
-    if (dir && dirTouched && !dirExisted) {
-      try {
-        fs.rmSync(dir, { recursive: true, force: true });
-      } catch {
-        // См. выше: исходная ошибка важнее очистки.
-      }
-    }
+    // EQ07: enable уже вернул результат (бросил геттер status/directory) —
+    // каталог не удаляем: Node может уже писать в него кэш.
+    if (dir && dirTouched && !dirExisted && !enableReturned) removeEmptyDir(dir);
     return {
       ok: false,
       status: 0,
       statusName: 'FAILED',
       dir: dir,
-      reason: String((err && err.message) || err).slice(0, 200),
+      reason: safeErrText(err),
     };
   }
-}
-
-// Нормализация относительного пути ordering: '/' на любой ОС, без
-// ведущего './' и хвостового '/'. Возвращает null для мусора.
-function normalizeRelPath(value) {
-  if (typeof value !== 'string') return null;
-  let s = value.trim().replace(/\\/g, '/');
-  if (!s || /[\r\n]/.test(s)) return null;
-  while (s.startsWith('./')) s = s.slice(2);
-  while (s.length > 1 && s.endsWith('/')) s = s.slice(0, -1);
-  return s || null;
-}
-function isUnsafeRelPath(s) {
-  return (
-    s.startsWith('/') ||
-    /^[A-Za-z]:/.test(s) ||
-    s.includes(':') ||
-    s.split('/').includes('..') ||
-    s.split('/').includes('')
-  );
 }
 
 // Текст asar-ordering.txt: одна относительная строка на файл, LF,
@@ -261,28 +342,67 @@ function isUnsafeRelPath(s) {
 // предусмотрены — только пути. Невалидные строки (не-строки, переводы
 // строк внутри, абсолютные/../пути) в текст не попадают: инъекция
 // второй строки через одну запись невозможна. Пустой список — ''.
+// GM33: 8.3-алиас MAIN~1.JS — тот же файл, что main.js на Windows.
+function orderingKey(s) {
+  return s
+    .normalize('NFC')
+    .toLowerCase()
+    .split('/')
+    .map((seg) => {
+      // HI02/JE38-230: 8.3-алиасом префикса считаем только базу 6-7
+      // символов (MAIN~1 = main.js, GM33). База 8 (longfi~1, PROGRA~1) —
+      // алиас ДЛИННОГО имени, а не файла-префикса: longfi.js и
+      // longfi~1.js — разные файлы. Короткое a~12.js — тоже своё имя.
+      const m = seg.match(/^(.+)~(\d+)(\..*)?$/);
+      const base = m ? m[1] + '~' + m[2] : '';
+      const alias = m && base.length >= 6 && base.length <= 7 ? m[1] + (m[3] || '') : seg;
+      return alias.replace(/[. ]+$/, '');
+    })
+    .join('/');
+}
 function renderAsarOrdering(list) {
   const rows = list === undefined ? ASAR_ORDERING : list;
   if (!Array.isArray(rows)) return '';
   const out = [];
-  for (const entry of rows) {
+  const seen = new Set();
+  for (let idx = 0; idx < rows.length; idx++) {
+    // ПDV6-230: бросающий геттер элемента — пропуск, не throw.
+    let entry;
+    try {
+      entry = rows[idx];
+    } catch (e) {
+      if (globalThis.__blitzNoteSwallowed) globalThis.__blitzNoteSwallowed(e);
+      continue;
+    }
     const s = normalizeRelPath(entry);
-    if (s && !isUnsafeRelPath(s)) out.push(s);
+    // CW-D21 + EQ06: дубли, варианты регистра и NFC/NFD (один файл на
+    // Windows) не эмитятся мёртвыми строками.
+    const key = s ? orderingKey(s) : null;
+    if (s && !isUnsafeRelPath(s) && !hasWindowsBadSegment(s) && !seen.has(key)) {
+      seen.add(key);
+      out.push(s);
+    }
   }
   return out.length ? out.join('\n') + '\n' : '';
 }
 function parseAsarOrdering(text) {
   if (typeof text !== 'string') return [];
   const out = [];
+  const seen = new Set();
   for (const rawLine of text.split(/\r?\n/)) {
     let line = rawLine.trim();
-    if (!line || line.startsWith('#')) continue;
+    if (!line || /^#(\s|$)/.test(line)) continue; // EQ05: '#notes.js' — файл, не комментарий
     // Допустим только пустой префикс «: путь»; «C:evil.js» и
     // «main.js:stream» НЕ срезаем — это не относительные пути, и
     // validateAsarOrdering обязан их увидеть и отклонить.
     if (line.startsWith(':')) line = line.slice(1).trim();
     const s = normalizeRelPath(line);
-    if (s) out.push(s);
+    // JE41-230: дубли (в т.ч. регистр/NFC-варианты одного файла) не
+    // возвращаются дважды — как в renderAsarOrdering.
+    if (s && !seen.has(orderingKey(s))) {
+      seen.add(orderingKey(s));
+      out.push(s);
+    }
   }
   return out;
 }
@@ -293,183 +413,127 @@ function parseAsarOrdering(text) {
 // молчаливое игнорирование проверки.
 function validateAsarOrdering(list, opts) {
   const errors = [];
+  // JE40-230: список ошибок капится — 20000 битых строк не дают
+  // 20000 ошибок в отчёте/памяти.
+  const pushError = (msg) => {
+    if (errors.length < 99) errors.push(msg);
+    else if (errors.length === 99) errors.push('… остальные ошибки ordering скрыты (кап 100)');
+  };
   const o = opts && typeof opts === 'object' ? opts : {};
   let rootDir = null;
   let buildFiles = null;
   try {
-    if (o.rootDir !== undefined) {
-      if (typeof o.rootDir !== 'string' || !o.rootDir) {
-        errors.push('rootDir должен быть непустой строкой');
-      } else rootDir = o.rootDir;
+    const rootDirRaw = o.rootDir;
+    if (rootDirRaw !== undefined) {
+      if (typeof rootDirRaw !== 'string' || !rootDirRaw) {
+        pushError('rootDir должен быть непустой строкой');
+      } else rootDir = rootDirRaw;
     }
-    if (o.buildFiles !== undefined) {
-      if (!Array.isArray(o.buildFiles)) {
-        errors.push('buildFiles должен быть массивом паттернов');
-      } else buildFiles = o.buildFiles;
+    const buildFilesRaw = o.buildFiles;
+    if (buildFilesRaw !== undefined) {
+      if (!Array.isArray(buildFilesRaw)) {
+        pushError('buildFiles должен быть массивом паттернов');
+      } else buildFiles = buildFilesRaw;
     }
   } catch (err) {
-    errors.push('opts недоступны: ' + String((err && err.message) || err).slice(0, 120));
+    pushError('opts недоступны: ' + safeErrText(err).slice(0, 120));
   }
-  const rows = Array.isArray(list) ? list : [];
-  if (!Array.isArray(list)) errors.push('ordering должен быть массивом строк');
+  // JE39-230: снимок списка одним чтением каждого элемента — flip-
+  // геттер rows[0] не подменяет evil.js на package.json между циклом
+  // и проверкой первых двух позиций.
+  const rows = [];
+  const unavailable = new Set();
+  if (Array.isArray(list)) {
+    for (let idx = 0; idx < list.length; idx++) {
+      try {
+        rows.push(list[idx]);
+      } catch (e) {
+        unavailable.add(idx);
+        rows.push(null);
+        if (globalThis.__blitzNoteSwallowed) globalThis.__blitzNoteSwallowed(e);
+      }
+    }
+  } else pushError('ordering должен быть массивом строк');
   const seen = new Set();
-  for (const rel of rows) {
-    const normalized = normalizeRelPath(rel);
-    if (normalized == null) {
-      errors.push('не относительный путь в ordering: ' + String(rel));
+  for (let idx = 0; idx < rows.length; idx++) {
+    if (unavailable.has(idx)) {
+      pushError('ordering: элемент недоступен');
       continue;
     }
-    const key = normalized.toLowerCase();
-    if (seen.has(key)) errors.push('дубль в ordering: ' + rel);
+    const rel = rows[idx];
+    const normalized = normalizeRelPath(rel);
+    if (normalized == null) {
+      // CW-D22: бросающий toString записи — ошибка в списке, не throw.
+      let shown = '<нестрока>';
+      try {
+        shown = String(rel).slice(0, 200); // FW12-230: эхо входа ограничено
+      } catch (e) {
+        /* shown остаётся */ if (globalThis.__blitzNoteSwallowed)
+          globalThis.__blitzNoteSwallowed(e);
+      }
+      pushError('не относительный путь в ordering: ' + shown);
+      continue;
+    }
+    // DI25: дубли по NFC+регистру (café NFC/NFD — один файл на
+    // Windows/macOS) и сегмент с хвостовой точкой/пробелом (Windows
+    // срезает) — не ok:true.
+    const key = orderingKey(normalized);
+    if (seen.has(key)) pushError('дубль в ordering: ' + String(rel).slice(0, 200));
     seen.add(key);
+    if (hasWindowsBadSegment(normalized)) {
+      pushError(
+        'сегмент пути с хвостовой точкой/пробелом или зарезервированный в ordering: ' + rel,
+      );
+      continue;
+    }
     if (isUnsafeRelPath(normalized) || normalized !== rel) {
-      errors.push('не относительный путь в ordering: ' + rel);
+      pushError('не относительный путь в ordering: ' + String(rel).slice(0, 200));
       continue;
     }
     if (rootDir) {
       let exists = false;
+      let escapes = false;
       try {
-        exists = fs.existsSync(path.join(rootDir, normalized));
+        // CI20: каталог — не файл ordering.
+        const full = path.join(rootDir, normalized);
+        exists = fs.statSync(full).isFile();
+        // GM32: symlink наружу rootDir — ordering не вправе тянуть внешний файл.
+        const realRoot = fs.realpathSync(rootDir);
+        const real = fs.realpathSync(full);
+        escapes = !(real === realRoot || real.startsWith(realRoot + path.sep));
       } catch {
         exists = false;
       }
-      if (!exists) errors.push('файла из ordering нет на диске: ' + rel);
+      if (escapes)
+        pushError('файл из ordering выходит за rootDir (symlink): ' + String(rel).slice(0, 200));
+      else if (!exists) pushError('файла из ordering нет на диске: ' + String(rel).slice(0, 200));
     }
     if (buildFiles && !coveredByBuildFiles(normalized, buildFiles)) {
-      errors.push('файл из ordering не покрыт build.files: ' + rel);
+      pushError('файл из ordering не покрыт build.files: ' + String(rel).slice(0, 200));
     }
   }
-  if (!rows.length) errors.push('ordering пуст');
-  if (rows[0] !== 'package.json') errors.push('первым в ordering должен быть package.json');
-  if (rows[1] !== 'main.js') errors.push('вторым в ordering должен быть main.js');
+  if (!rows.length) pushError('ordering пуст');
+  const first = rows.length > 0 ? rows[0] : null;
+  const second = rows.length > 1 ? rows[1] : null;
+  if (first !== 'package.json') pushError('первым в ordering должен быть package.json');
+  if (second !== 'main.js') pushError('вторым в ordering должен быть main.js');
   return { ok: errors.length === 0, errors: errors, count: rows.length };
 }
 
-// Glob в семантике minimatch/electron-builder, нужной build.files:
-// ** — только целым сегментом, * и ? не пересекают '/', [классы],
-// {альтернативы} с вложенностью, ./ и backslash нормализуются.
-function escapeRegExpChar(c) {
-  return c.replace(/[.+^$()|[\]\\]/g, '\\$&');
-}
-function globFragmentToRegExp(pattern) {
-  let re = '';
-  let i = 0;
-  while (i < pattern.length) {
-    const c = pattern[i];
-    const atSegmentStart = i === 0 || pattern[i - 1] === '/';
-    if (c === '*') {
-      if (atSegmentStart && pattern.startsWith('**/', i)) {
-        re += '(?:[^/]+/)*';
-        i += 3;
-      } else if (atSegmentStart && pattern.slice(i) === '**') {
-        re += '.*';
-        i += 2;
-      } else {
-        // Одиночная * и ** внутри сегмента: '/' не пересекается.
-        re += '[^/]*';
-        i += 1;
-      }
-    } else if (c === '?') {
-      re += '[^/]';
-      i += 1;
-    } else if (c === '[') {
-      let j = i + 1;
-      if (pattern[j] === '!' || pattern[j] === '^') j++;
-      if (pattern[j] === ']') j++;
-      while (j < pattern.length && pattern[j] !== ']') j++;
-      if (j >= pattern.length) {
-        re += '\\[';
-        i += 1;
-      } else {
-        let cls = pattern.slice(i + 1, j);
-        let negated = false;
-        if (cls.startsWith('!') || cls.startsWith('^')) {
-          negated = true;
-          cls = cls.slice(1);
-        }
-        cls = cls.replace(/\\/g, '\\\\').replace(/\]/g, '\\]');
-        re += '[' + (negated ? '^' : '') + cls + ']';
-        i = j + 1;
-      }
-    } else if (c === '{') {
-      let depth = 0;
-      let j = i;
-      for (; j < pattern.length; j++) {
-        if (pattern[j] === '{') depth++;
-        else if (pattern[j] === '}') {
-          depth--;
-          if (depth === 0) break;
-        }
-      }
-      if (j >= pattern.length) {
-        re += '\\{';
-        i += 1;
-      } else {
-        const inner = pattern.slice(i + 1, j);
-        const alts = [];
-        let level = 0;
-        let start = 0;
-        for (let k = 0; k < inner.length; k++) {
-          if (inner[k] === '{') level++;
-          else if (inner[k] === '}') level--;
-          else if (inner[k] === ',' && level === 0) {
-            alts.push(inner.slice(start, k));
-            start = k + 1;
-          }
-        }
-        alts.push(inner.slice(start));
-        if (alts.length < 2) {
-          re += escapeRegExpChar('{') + globFragmentToRegExp(inner) + escapeRegExpChar('}');
-        } else {
-          re += '(?:' + alts.map((alt) => globFragmentToRegExp(alt)).join('|') + ')';
-        }
-        i = j + 1;
-      }
-    } else if (c === '/' && pattern.slice(i) === '/**') {
-      re += '(?:/.*)?';
-      i += 3;
-    } else {
-      re += escapeRegExpChar(c);
-      i += 1;
-    }
-  }
-  return re;
-}
-function globToRegExp(pattern) {
-  return new RegExp('^' + globFragmentToRegExp(pattern) + '$');
-}
-function normalizePattern(pattern) {
-  let s = pattern.trim().replace(/\\/g, '/');
-  while (s.startsWith('./')) s = s.slice(2);
-  return s;
-}
-function coveredByBuildFiles(rel, patterns) {
-  const target = normalizeRelPath(rel);
-  if (target == null || !Array.isArray(patterns)) return false;
-  let covered = false;
-  for (const pattern of patterns) {
-    if (typeof pattern !== 'string' || !pattern.trim()) continue;
-    const negated = pattern.trim().startsWith('!');
-    const pat = normalizePattern(negated ? pattern.trim().slice(1) : pattern);
-    if (!pat) continue;
-    // 'dir/**/*' и 'dir/**' покрывают и сам каталог-цель.
-    const hit =
-      globToRegExp(pat).test(target) ||
-      (pat.endsWith('/**/*') && target === pat.slice(0, -5)) ||
-      (pat.endsWith('/**') && target === pat.slice(0, -3));
-    if (hit) covered = !negated;
-  }
-  return covered;
-}
-
 module.exports = {
-  // Копии наружу: push/запись снаружи не меняют дефолтный render и
-  // имена статусов (freeze на экспорте ломал бы strict-потребителей).
-  ASAR_ORDERING: ASAR_ORDERING.slice(),
-  COMPILE_CACHE_STATUS_NAMES: Object.assign({}, COMPILE_CACHE_STATUS_NAMES),
   enableNodeCompileCache: enableNodeCompileCache,
   renderAsarOrdering: renderAsarOrdering,
   parseAsarOrdering: parseAsarOrdering,
   validateAsarOrdering: validateAsarOrdering,
   coveredByBuildFiles: coveredByBuildFiles,
 };
+// JE37-230: свежая копия на каждое чтение (как META в ai-max230):
+// push в полученный массив не виден следующему читателю и не меняет
+// дефолтный render (freeze на экспорте ломал бы strict-потребителей).
+Object.defineProperties(module.exports, {
+  ASAR_ORDERING: { enumerable: true, get: () => ASAR_ORDERING.slice() },
+  COMPILE_CACHE_STATUS_NAMES: {
+    enumerable: true,
+    get: () => Object.assign({}, COMPILE_CACHE_STATUS_NAMES),
+  },
+});

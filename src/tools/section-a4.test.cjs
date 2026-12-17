@@ -54,12 +54,15 @@ test('п.55 IPC-контракт: каждый handle в реестре, каж�
   const p6main = fs.readFileSync(path.join(root, 'section-p6-main.js'), 'utf8'); // П6: handle в модуле проводки
   const w230 = fs.readFileSync(path.join(root, 'wiring230.js'), 'utf8'); // 2.3.0: карточки PNG в wiring
   const preload = fs.readFileSync(path.join(root, 'preload.js'), 'utf8');
-  const handles = [...(main + p6main + w230).matchAll(/ipcMain\.(?:handle|on)\('([^']+)'/g)].map(
-    (m) => m[1],
-  );
-  const invokes = [...preload.matchAll(/ipcRenderer\.invoke\('([^']+)'/g)].map((m) => m[1]);
+  const handles = [
+    ...(main + p6main + w230).matchAll(/ipcMain\.(?:handle|on)\(\s*'([^']+)'/g),
+    // ПCG7-230: карточки регистрируются через registerChannel (повторяемая регистрация).
+    ...w230.matchAll(/registerChannel\(\s*'([^']+)'/g),
+  ].map((m) => m[1]);
+  const invokes = [...preload.matchAll(/invokeWithTimeout\(\s*'([^']+)'/g)].map((m) => m[1]);
   assert.ok(handles.length >= 110, 'каналов: ' + handles.length);
-  const registry = A4.buildIpcRegistry(handles);
+  const pushChannels = [...preload.matchAll(/onEvent\(\s*'([^']+)'/g)].map((m) => m[1]);
+  const registry = A4.buildIpcRegistry(handles, pushChannels);
   const flat = Object.values(registry).flat();
   for (const h of new Set(handles)) assert.ok(flat.includes(h), 'нет в реестре: ' + h);
   for (const inv of new Set(invokes)) assert.ok(handles.includes(inv), 'invoke без handle: ' + inv);
@@ -79,7 +82,10 @@ test('п.58 lockfile: чужие хосты и http ловятся', () => {
   const good = {
     packages: {
       '': {},
-      'node_modules/x': { resolved: 'https://registry.npmjs.org/x/-/x.tgz', integrity: 'sha512-a' },
+      'node_modules/x': {
+        resolved: 'https://registry.npmjs.org/x/-/x.tgz',
+        integrity: 'sha512-' + 'A'.repeat(86) + '==',
+      },
     },
   };
   assert.equal(A4.lockfileCheck(good).ok, true);
@@ -96,13 +102,20 @@ test('п.58 lockfile: чужие хосты и http ловятся', () => {
 test('п.62 карточка аккаунта: свои цифры, пустая честно, XSS экранируется', () => {
   const d = A4.accountCardData({
     nickname: '<script>x</script>',
-    career: { regularBattles: 1000, winrate: 60, avgDamage: 1800, hitRate: 83, survival: 45 },
+    career: {
+      regularBattles: 1000,
+      wins: 600,
+      winrate: 60,
+      avgDamage: 1800,
+      hitRate: 83,
+      survival: 45,
+    },
     session: { battles: 5, winrate: 60, avgDamage: 2000 },
   });
   assert.equal(d.empty, false);
   const svg = A4.renderAccountCardSvg(d);
   assert.ok(!svg.includes('<script>'));
-  assert.ok(svg.includes('60%'));
+  assert.ok(svg.includes('60,00%')); // Ф31
   assert.equal(A4.accountCardData({}).empty, true);
   // ПРЕЗ-230 (H17 vs AT10): regular=0 при total>0 — «Боёв» показывает
   // total (не ложный 0), регулярные метрики честно «—» без смешения
@@ -116,10 +129,10 @@ test('п.62 карточка аккаунта: свои цифры, пустая
   assert.equal(ratedOnly.empty, false);
   const mixed = A4.accountCardData({
     nickname: 'N',
-    career: { regularBattles: 100, totalBattles: 150, winrate: 60, avgDamage: 1800 },
+    career: { regularBattles: 100, wins: 60, totalBattles: 150, winrate: 60, avgDamage: 1800 },
   });
   assert.equal(mixed.rows[0].value, '100');
-  assert.equal(mixed.rows[1].value, '60%');
+  assert.equal(mixed.rows[1].value, '60,00%');
 });
 
 test('п.67 OCR-клиент: ответ, падение воркера, фолбэк', async () => {
@@ -286,7 +299,9 @@ test('свежий профиль: онбординг/тур не блокиру
   const A13 = require('../section-a13.js');
   // Свежий store с дефолтами: онбординг предлагается.
   assert.equal(A13.onboardingState({}, null).show, true);
-  const ui = fs.readFileSync(path.join(__dirname, '..', 'renderer', 'section-a4-ui.js'), 'utf8');
+  const ui =
+    fs.readFileSync(path.join(__dirname, '..', 'renderer', 'section-a4-ui.js'), 'utf8') +
+    fs.readFileSync(path.join(__dirname, '..', 'renderer', 'section-a4-screens.js'), 'utf8');
   // Автопоказ при старте — только необязательная плашка снизу,
   // настройки и вкладки кликабельны сразу; модалка — по клику.
   const auto = ui.slice(ui.indexOf('// Тур — один раз'));

@@ -1,106 +1,44 @@
-// ipc-validate.js — 2.3.0 пакет П13 (п.54): валидаторы payload по
-// реестру IPC (tools/ipc-registry.json). Проверка senderFrame уже есть
-// в main (обёртка ipcMain.handle); здесь — типы/размеры аргументов
-// каждого канала до обработчика: битый payload не доходит до логики,
-// а честно отклоняется с причиной. Неизвестный канал — отказ (реестр
-// и регистрация сверяются тестом: канал без валидатора не пройдёт).
-// Правила мягкие к необязательным аргументам (undefined/null там, где
-// обработчик их ждёт), строгие к типу, когда значение пришло, и к
-// размеру (шторм мегабайтами через IPC не проходит).
-// ПИПК230: канал — только собственный ключ реестра (__proto__/toString
-// не спецификация); payload внутри объекта/массива ограничен бюджетом
-// узлов/символов/глубины итеративным обходом без выборочной слепоты
-// (глубокая вложенность на любом индексе видна, ветвление не даёт
-// астрономического обхода в main); диапазоны/целые/enum/непустые
-// обязательные строки; лишние аргументы — отказ.
+// ipc-validate.js — 2.3.0 пакет П13 (п.54): валидаторы payload по реестру IPC
+// (tools/ipc-registry.json); senderFrame проверяет main. Типы/размеры аргументов
+// каждого канала до обработчика, битый payload отклоняется с причиной, неизвестный
+// канал — отказ. Мягко к необязательным аргументам, строго к типу и размеру.
+// ПИПК230: канал — только собственный ключ реестра (__proto__/toString не
+// спецификация); бюджет узлов/символов/глубины итеративным обходом без слепоты;
+// диапазоны/целые/enum/непустые обязательные строки; лишние аргументы — отказ.
 
 const MAX_STRING = 8192;
-const MAX_BIG_STRING = 12 * 1024 * 1024; // export-png dataUrl
-const MAX_ARRAY = 5000;
-const MAX_OBJECT_KEYS = 200;
-const MAX_DEPTH = 8;
-const MAX_NODES = 10000; // бюджет узлов вложенного payload
-const MAX_PAYLOAD_CHARS = 128 * 1024; // суммарно строки+ключи внутри объекта/массива
-
-function isObj(v) {
-  return !!v && typeof v === 'object' && !Array.isArray(v);
+const { IPC_SPECS, MAX_BIG_STRING } = require('./ipc-specs.js');
+const { validDateStr } = require('./strict-num230.js');
+const { validateNickname, hasForbiddenChar, hasVisibleChar } = require('./settings-validate.js');
+const {
+  msgLabel,
+  isObj,
+  arrayExtraPropError,
+  payloadBudgetError,
+  MAX_ARRAY,
+  MAX_NODES,
+  MAX_PAYLOAD_CHARS,
+} = require('./ipc-payload-budget.js');
+const {
+  dailyGoalsError,
+  scoutPathError,
+  importTextError,
+  licensePathError,
+  replayPathError,
+  recentChipError,
+  replaySelectionTextError,
+  TOAST_PENDING_FIELDS,
+  toastPendingError,
+  sanitizeToastPending,
+} = require('./ipc-validate-core230.js');
+function badText(v, max) {
+  const bad = typeof v !== 'string' || !v.trim() || v.length > max;
+  return bad || hasForbiddenChar(v) || !hasVisibleChar(v.trim());
 }
-// Итеративный обход с жёстким бюджетом: считает узлы, суммарную длину
-// строк и ключей, глубину, длину массивов и число полей — на ВСЁМ
-// payload, без срезов «первые 100/200». Бюджет исчерпан — ранний отказ,
-// поэтому ветвящаяся структура не превращается в DoS main-процесса, а
-// цикл упирается в глубину/бюджет, а не в бесконечный обход.
-function payloadBudgetError(root) {
-  let nodes = 0;
-  let chars = 0;
-  const stack = [[root, 0]];
-  while (stack.length) {
-    const [v, depth] = stack.pop();
-    nodes += 1;
-    if (nodes > MAX_NODES) return 'слишком большой объект (бюджет узлов)';
-    if (depth > MAX_DEPTH) return 'слишком глубокий объект';
-    if (typeof v === 'string') {
-      chars += v.length;
-      if (chars > MAX_PAYLOAD_CHARS) return 'слишком большой объект (бюджет размера)';
-      if (v.includes('\0')) return 'строка содержит NUL';
-      continue;
-    }
-    // ПAP-230: вложенные NaN/Infinity бюджет не проходят — обработчик
-    // получил бы нечисло там, где ждёт цифру настройки/цели.
-    if (typeof v === 'number' && !Number.isFinite(v)) return 'неконечное число в payload';
-    if (Array.isArray(v)) {
-      if (v.length > MAX_ARRAY) return 'массив длиннее ' + MAX_ARRAY;
-      for (let i = v.length - 1; i >= 0; i--) stack.push([v[i], depth + 1]);
-      continue;
-    }
-    if (isObj(v)) {
-      // ПAP-230: payload — JSON-контракт; Uint8Array/Map/Set/Date и
-      // прочие не-plain объекты обходили бюджет размера целиком.
-      const proto = Object.getPrototypeOf(v);
-      if (proto !== Object.prototype && proto !== null) return 'несериализуемое значение в payload';
-      const keys = Object.keys(v);
-      // ПИПК2-230: __proto__/constructor/prototype в payload — отказ,
-      // а не тихий проход к обработчику (prototype pollution на стыках).
-      for (const k of keys) {
-        if (k === '__proto__' || k === 'constructor' || k === 'prototype') {
-          return 'запрещённый ключ в payload: ' + k;
-        }
-      }
-      if (keys.length > MAX_OBJECT_KEYS) return 'слишком много полей объекта';
-      for (let i = keys.length - 1; i >= 0; i--) {
-        chars += keys[i].length;
-        if (chars > MAX_PAYLOAD_CHARS) return 'слишком большой объект (бюджет размера)';
-        stack.push([v[keys[i]], depth + 1]);
-      }
-    }
-    // числа/boolean/null/undefined — лист; BigInt/функции через IPC не
-    // сериализуются, но если пришли напрямую — это битый payload.
-    if (typeof v === 'bigint' || typeof v === 'function' || typeof v === 'symbol') {
-      return 'несериализуемое значение в payload';
-    }
-  }
-  return null;
-}
-function isCalendarDate(v) {
-  if (typeof v !== 'string') return false;
-  const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(v);
-  if (!m) return false;
-  const y = Number(m[1]);
-  const mo = Number(m[2]);
-  const d = Number(m[3]);
-  if (mo < 1 || mo > 12 || d < 1 || d > 31) return false;
-  const dt = new Date(Date.UTC(y, mo - 1, d));
-  return dt.getUTCFullYear() === y && dt.getUTCMonth() === mo - 1 && dt.getUTCDate() === d;
-}
-
-const REGIONS = ['eu', 'na', 'asia', 'ru', 'com'];
+const REGIONS = Object.freeze(['eu', 'na', 'asia']); // CL4: ru/com не храним молча как EU; ПDO12-230 заморожен
 function isPosId(v) {
   if (typeof v === 'number') return Number.isSafeInteger(v) && v > 0;
   return typeof v === 'string' && /^[1-9]\d{0,15}$/.test(v) && Number.isSafeInteger(Number(v));
-}
-function isBoundedNumber(v, min, max) {
-  const n = typeof v === 'string' && /^\d+(\.\d+)?$/.test(v.trim()) ? Number(v) : v;
-  return typeof n === 'number' && Number.isFinite(n) && n >= min && n <= max;
 }
 // AC3: вотчлист — каждый элемент объект с положительным id, непустым
 // ником и регионом из списка; [null]/отрицательный id/левый регион —
@@ -113,16 +51,48 @@ function watchlistError(value) {
   const seenIds = new Set();
   for (const e of value) {
     if (!isObj(e)) return 'элемент вотчлиста должен быть объектом';
+    // ПDK3-230 (DK10): только известные поля — лишнее (apiKey и т.п.)
+    // не едет в store через вотчлист, как уже закрыто в saveGoal.
+    for (const k of Object.keys(e)) {
+      if (!['account_id', 'accountId', 'nickname', 'name', 'region'].includes(k))
+        return 'лишнее поле вотчлиста: ' + msgLabel(k);
+    }
+    // ПEN1-230 (EN02): противоречивые alias — отказ.
+    if (e.account_id != null && !isPosId(e.account_id))
+      return 'account_id вотчлиста должен быть положительным целым';
+    if (e.accountId != null && !isPosId(e.accountId))
+      return 'account_id вотчлиста должен быть положительным целым';
+    if (e.account_id != null && e.accountId != null && Number(e.account_id) !== Number(e.accountId))
+      return 'противоречивые account_id/accountId в вотчлисте';
     if (!isPosId(e.account_id != null ? e.account_id : e.accountId))
       return 'account_id вотчлиста должен быть положительным целым';
-    // ПAP-230: дубликат account_id (в т.ч. '1' против 1) — отказ.
-    const idKey = String(Number(e.account_id != null ? e.account_id : e.accountId));
-    if (seenIds.has(idKey)) return 'дубликат account_id в вотчлисте';
+    // П25CV-QQ02: идентичность вотчлиста — регион+id (AP5), как ядро
+    // и web; запись без региона дублирует явный регион того же id (LF06).
+    const idNum = String(Number(e.account_id != null ? e.account_id : e.accountId));
+    const regKey =
+      typeof e.region === 'string'
+        ? e.region.trim().toLowerCase().replace(/^com$/, 'na')
+        : ''; /* DH0744D16-WZ04 канон региона вотчлиста как обработчик */
+    const idKey = regKey + ':' + idNum;
+    if (
+      seenIds.has(idKey) ||
+      seenIds.has(':' + idNum) ||
+      (regKey === '' && [...seenIds].some((k) => k.endsWith(':' + idNum)))
+    )
+      return 'дубликат account_id в вотчлисте';
     seenIds.add(idKey);
+    if (e.nickname != null && e.name != null && e.nickname !== e.name)
+      return 'противоречивые nickname/name в вотчлисте';
     const name = e.nickname != null ? e.nickname : e.name;
-    if (typeof name !== 'string' || !name.trim() || name.length > 64 || name.includes('\0'))
+    // ПEN1-230 (EN01): ник как validateNickname (bidi/newline/zero-width).
+    // JW12-230: ' nick ' не едет в store сырым — норма не выбрасывается.
+    if (validateNickname(name) === null || validateNickname(name) !== name)
       return 'ник вотчлиста должен быть непустой строкой до 64 символов';
-    if (e.region != null && !REGIONS.includes(e.region)) return 'неизвестный регион вотчлиста';
+    if (
+      e.region != null &&
+      !(typeof e.region === 'string' && (e.region.trim() === '' || REGIONS.includes(regKey)))
+    )
+      return 'неизвестный регион вотчлиста'; /* DH0744D16-WZ04 EU/com как обработчик */
   }
   return null;
 }
@@ -132,6 +102,18 @@ function recordBattleError(value) {
   if (!isObj(value)) return 'ожидался объект боя';
   const budget = payloadBudgetError(value);
   if (budget) return budget;
+  // CL6d: только известные поля; frags/xp в человеческих границах.
+  for (const k of Object.keys(value)) {
+    if (!['win', 'damage', 'tank', 'recordId', 'frags', 'xp'].includes(k))
+      return 'лишнее поле боя: ' + msgLabel(k);
+  }
+  if (
+    value.frags != null &&
+    !(Number.isInteger(value.frags) && value.frags >= 0 && value.frags <= 7)
+  )
+    return 'frags боя вне диапазона 0..7';
+  if (value.xp != null && !(Number.isInteger(value.xp) && value.xp >= 0 && value.xp <= 100000))
+    return 'xp боя вне диапазона 0..100000';
   // ПAP-230: {} не записывает ложное поражение — исход боя обязателен.
   if (typeof value.win !== 'boolean') return 'win должен быть boolean';
   // Урон — целое (числом или цифровой строкой из формы); дробный
@@ -147,74 +129,384 @@ function recordBattleError(value) {
         Number(value.damage) <= 30000);
     if (!dmgOk) return 'урон боя вне диапазона 0..30000';
   }
-  if (value.tank != null && (typeof value.tank !== 'string' || value.tank.length > 60))
-    return 'название танка слишком длинное';
-  if (value.recordId != null && (typeof value.recordId !== 'string' || value.recordId.length > 64))
-    return 'recordId слишком длинный';
+  // ПEN1-230 (EN06): bidi/newline tank и recordId — отказ.
+  // П26DR-SP03: tank:'' из UI = отсутствие танка (как null целиком),
+  // а не битое название: ручная запись боя не отклоняется всегда.
+  if (value.tank != null && value.tank !== '' && badText(value.tank, 60))
+    return 'название танка недопустимо';
+  if (value.recordId != null && badText(value.recordId, 64)) return 'recordId недопустим';
   return null;
 }
 // AC4b: цель — id обязателен, target конечный и в разумных границах,
 // метрика из списка UI, заголовок короткий.
+// biome-ignore lint/suspicious/noControlCharactersInRegex: управляющие/bidi вырезаются намеренно, как normalizeGoal
+const CB_RE = /[\u0000-\u001F\u007F-\u009F\u061C\u200E\u200F\u202A-\u202E\u2066-\u2069\uFEFF]/g;
 function saveGoalError(value) {
   if (!isObj(value)) return 'ожидался объект цели';
   const budget = payloadBudgetError(value);
   if (budget) return budget;
-  // ПAP-230: лишние поля цели не едут в store; числовой id —
-  // положительное целое, не -1.5.
   for (const k of Object.keys(value)) {
-    if (!['id', 'target', 'metric', 'title'].includes(k)) return 'лишнее поле цели: ' + k;
+    if (!['id', 'target', 'metric', 'title'].includes(k)) return 'лишнее поле цели: ' + msgLabel(k);
   }
-  const idOk =
-    (typeof value.id === 'string' && value.id.trim() !== '' && value.id.length <= 64) ||
-    (typeof value.id === 'number' && Number.isSafeInteger(value.id) && value.id > 0);
-  if (!idOk) return 'у цели должен быть id';
-  if (!isBoundedNumber(value.target, 0, 10000000) || Number(value.target) <= 0)
-    return 'target цели вне диапазона (0, 10000000]';
-  if (
-    value.metric != null &&
-    !['avgDamage', 'winrate', 'survival', 'accuracy', 'battles'].includes(value.metric)
-  )
+  // П25CV-QQ03: одна правда с normalizeGoal (main-core2-230): id —
+  // строка [A-Za-z0-9._-] до 64 без усечения (QQ12), метрика обязательна
+  // и канонизируется регистронезависимо (WINRATE/avgdamage), target —
+  // только число в домене метрики, заголовок обязателен до 120 после
+  // чистки управляющих/bidi знаков.
+  const id = typeof value.id === 'string' ? value.id.trim() : '';
+  if (!id || id.length > 64 || !/^[A-Za-z0-9._-]+$/.test(id) || RESERVED_IDS.has(id))
+    return 'у цели должен быть id до 64 символов [A-Za-z0-9._-]';
+  const metricRaw = typeof value.metric === 'string' ? value.metric.trim().toLowerCase() : '';
+  const metric = metricRaw === 'avgdamage' ? 'avgDamage' : metricRaw;
+  if (!['avgDamage', 'winrate', 'survival', 'accuracy', 'battles'].includes(metric))
     return 'неизвестная метрика цели';
-  if (value.title != null && (typeof value.title !== 'string' || value.title.length > 120))
-    return 'заголовок цели слишком длинный';
+  const target = typeof value.target === 'number' ? value.target : NaN;
+  if (!Number.isFinite(target) || target <= 0)
+    return 'target цели должен быть положительным числом';
+  if (['winrate', 'survival', 'accuracy'].includes(metric) && target > 100)
+    return 'target процентной цели вне диапазона (0, 100]';
+  if (metric === 'battles' && (!Number.isInteger(target) || target > 1000000))
+    return 'target цели по боям — целое до 1000000';
+  if (metric === 'avgDamage' && target > 20000) return 'target цели по урону до 20000';
+  const title = typeof value.title === 'string' ? value.title.replace(CB_RE, '').trim() : '';
+  if (!title || title.length > 120) return 'заголовок цели обязателен, до 120 символов';
   return null;
 }
-// ПAP-230: дневные цели — хотя бы одно поле задано явно ({} не
-// затирает цели нулями); значения — числа/цифровые строки из формы,
-// пустая строка поля = явная очистка именно этой цели.
-function dailyGoalsError(value) {
-  if (!isObj(value)) return 'ожидался объект дневных целей';
+
+const VEHICLE_COLUMNS = Object.freeze([
+  'mastery',
+  'battles',
+  'wins',
+  'losses',
+  'winrate',
+  'avgDamage',
+  'damage',
+  'avgDamageReceived',
+  'damageRatio',
+  'accuracy',
+  'survival',
+  'winSurvival',
+  'avgXp',
+  'xp',
+  'fragsPerBattle',
+  'frags',
+  'deaths',
+  'kdRatio',
+  'spottedPerBattle',
+  'spotted',
+  'shotsPerBattle',
+  'capturePerBattle',
+  'droppedPerBattle',
+  'avgBattleTime',
+]); // ПDO12-230
+const RESERVED_IDS = new Set([
+  '__proto__',
+  'constructor',
+  'prototype',
+  '__defineGetter__',
+  '__defineSetter__',
+  '__lookupGetter__',
+  '__lookupSetter__',
+]);
+function isGoalId(v) {
+  // IV06-230: прототипные ключи — не id.
+  if (typeof v === 'string' && RESERVED_IDS.has(v.trim())) return false;
+  // FU6-230: id без пробелов и в нормализованной форме ('a b' — не id).
+  if (typeof v === 'string' && (v !== v.trim() || /\s/.test(v))) return false;
+  return (
+    (typeof v === 'string' && !badText(v, 64)) ||
+    (typeof v === 'number' && Number.isSafeInteger(v) && v > 0)
+  );
+}
+function widgetShapeError(value) {
+  if (!Array.isArray(value)) return 'ожидался массив прямоугольников виджета';
+  if (value.length > 64) return 'слишком много прямоугольников виджета';
   const budget = payloadBudgetError(value);
   if (budget) return budget;
-  const hasBattles = Object.hasOwn(value, 'targetBattles');
-  const hasWinrate = Object.hasOwn(value, 'targetWinrate');
-  if (!hasBattles && !hasWinrate) return 'дневные цели не заданы';
-  const numOk = (v, max, integer) => {
-    if (v === '') return true;
-    const n =
-      typeof v === 'number'
-        ? v
-        : typeof v === 'string' && /^\d+(\.\d+)?$/.test(v.trim())
-          ? Number(v)
-          : NaN;
-    return Number.isFinite(n) && n >= 0 && n <= max && (!integer || Number.isInteger(n));
-  };
-  if (hasBattles && !numOk(value.targetBattles, 100000, true))
-    return 'цель по боям вне диапазона 0..100000';
-  if (hasWinrate && !numOk(value.targetWinrate, 100, false))
-    return 'цель по винрейту вне диапазона 0..100';
+  for (const r of value) {
+    if (!isObj(r)) return 'прямоугольник виджета должен быть объектом';
+    for (const k of Object.keys(r)) {
+      if (!['x', 'y', 'width', 'height'].includes(k))
+        return 'лишнее поле прямоугольника: ' + msgLabel(k);
+    }
+    const okNum = (v, min, max) =>
+      typeof v === 'number' && Number.isFinite(v) && v >= min && v <= max;
+    if (!okNum(r.x, -10000, 10000) || !okNum(r.y, -10000, 10000))
+      return 'координаты прямоугольника виджета вне диапазона';
+    if (!okNum(r.width, 0.01, 10000) || !okNum(r.height, 0.01, 10000))
+      return 'размер прямоугольника виджета должен быть положительным';
+    // IG14-230: дальний край тоже в диапазоне экрана, не только origin.
+    if (r.x + r.width > 10000 || r.y + r.height > 10000)
+      return 'прямоугольник виджета выходит за диапазон экрана';
+    // JW05-230: целиком левее/выше окна (край <= 0) — отказ; частично
+    // выступающий блок законен.
+    if (r.x + r.width <= 0 || r.y + r.height <= 0) return 'прямоугольник виджета целиком вне окна';
+  }
   return null;
 }
-// AC2: путь скриншота скаута — только локальная картинка, не UNC-сеть
-// и не произвольный файл (win.ini и т.п.); происхождение из пикера
-// дополнительно проверяет main (scout-pick-image).
-function scoutPathError(value) {
-  if (typeof value !== 'string' || !value.trim()) return 'ожидался путь к скриншоту';
-  if (value.length > 1024 || value.includes('\0') || /[\r\n]/.test(value))
-    return 'недопустимый путь к скриншоту';
-  if (value.startsWith('\\\\') || value.startsWith('//')) return 'сетевые UNC-пути не принимаются';
-  if (!/\.(png|jpe?g|webp)$/i.test(value.trim())) return 'скриншот должен быть PNG/JPG/WebP';
+function vehiclesColumnsError(value) {
+  if (!Array.isArray(value)) return 'ожидался массив колонок техники';
+  // JW03-230: бюджет payload — cols.evil=100k не обходит анти-DoS.
+  const budget = payloadBudgetError(value);
+  if (budget) return budget;
+  if (value.length > VEHICLE_COLUMNS.length) return 'слишком много колонок техники';
+  const seen = new Set();
+  for (const c of value) {
+    if (typeof c !== 'string' || !VEHICLE_COLUMNS.includes(c)) return 'неизвестная колонка техники';
+    if (seen.has(c)) return 'дубликат колонки техники';
+    seen.add(c);
+  }
   return null;
+}
+function cardOptsError(value, allowKind) {
+  if (!isObj(value)) return 'ожидался объект опций карточки';
+  const budget = payloadBudgetError(value);
+  if (budget) return budget;
+  for (const k of Object.keys(value)) {
+    if (k !== 'mode' && !(allowKind && k === 'kind')) return 'лишнее поле карточки: ' + msgLabel(k);
+  }
+  // IG13-230: mode:null = отсутствие режима, как null-аргумент целиком.
+  if (value.mode != null && !['copy', 'save'].includes(value.mode))
+    return 'режим карточки только copy/save';
+  if (allowKind && value.kind != null && !['compare', 'recap'].includes(value.kind))
+    return 'вид карточки только compare/recap';
+  return null;
+}
+function saveSettingsError(value) {
+  if (!isObj(value)) return 'ожидался объект настроек';
+  const budget = payloadBudgetError(value, { strictJson: true, rejectDotKeys: true });
+  if (budget) return budget;
+  // ПEN1-230 (EN04): ключ из пробелов/newline или с whitespace внутри —
+  // отказ (пустая строка = явная очистка, законна). CL3c: cap длины.
+  const keyBad = (v, max) =>
+    typeof v !== 'string' || v.length > max || (v !== '' && (/\s/.test(v) || hasForbiddenChar(v)));
+  if (value.apiKey !== undefined && keyBad(value.apiKey, 64))
+    return 'apiKey должен быть строкой до 64 символов без пробелов';
+  for (const k of ['aiKey', 'geminiKey']) {
+    if (value[k] !== undefined && keyBad(value[k], 4096))
+      return k + ' должен быть строкой до 4096 символов без пробелов';
+  }
+  return null;
+}
+
+// FU4-230 + П25CQ-PZ03/PZ04: allowlist и ТИПЫ полей object-каналов.
+// Граница IPC режет сама: лишнее поле, мусорный тип, огромная строка,
+// перевод строки в поле лога и пустой ack не доходят до обработчика.
+const OBJECT_FIELDS = {
+  'send-feedback': ['kind', 'vote', 'text'],
+  'ocr-economy-add': ['text', 'tank', 'credits', 'xp', 'durationMin'],
+  'analytics-event': ['tab', 'widget', 'on', 'tier', 'from'],
+  'widget-click-diag': ['kind', 'buttonId', 'reason', 'at'],
+  'log-renderer-error': ['type', 'message', 'stack', 'url', 'line', 'mode'],
+  'widget-layout': ['action', 'id', 'name', 'text'],
+  'widget-manual-drag-start': ['x', 'y', 'seq'], // П28MK28-MK01: поколение жеста TX01
+  'widget-manual-drag-move': ['x', 'y', 'seq'],
+  'widget-manual-drag-end': ['x', 'y', 'cancelled', 'seq'],
+  'find-in-page': ['text', 'forward', 'findNext', 'stop'],
+  'sound-cue-ack': ['battleId', 'updateVersion', 'played', 'playedBattle', 'playedUpdate'], // П26DY-TO01: поля настоящего ack рендерера
+  'open-session-tab': TOAST_PENDING_FIELDS, // П28MS28-MS04 allowlist pending боя
+  'widget-height': ['docked', 'coarse'], // DH0824D16-ZL03 мета размера виджета — тот же allowlist FU4
+  'widget-width': ['docked', 'coarse'], // DH0824D16-ZL03
+  'copy-registry': ['action', 'text', 'since'], // DH1009D16-ZAR02 строгий payload реестра копирования
+};
+// biome-ignore lint/suspicious/noControlCharactersInRegex: управляющие символы запрещены намеренно (санитайзер лога)
+const CTRL_RE = /[\u0000-\u001f\u007f]/;
+function shortStr(v, max, allowEmpty) {
+  return (
+    typeof v === 'string' &&
+    v.length <= max &&
+    !CTRL_RE.test(v) &&
+    !hasForbiddenChar(v) &&
+    (allowEmpty || v.trim() !== '')
+  );
+}
+function objectFieldsError(channel, value) {
+  // ZDP07: только собственный ключ таблицы — '__proto__'/'constructor'
+  // не список полей и не throw экспортированного checkArg.
+  const allowed =
+    typeof channel === 'string' && Object.hasOwn(OBJECT_FIELDS, channel)
+      ? OBJECT_FIELDS[channel]
+      : undefined;
+  if (!allowed) return null;
+  for (const k of Object.keys(value)) {
+    if (!allowed.includes(k)) return 'лишнее поле: ' + msgLabel(k);
+  }
+  const v = value;
+  const coord = (n) => typeof n === 'number' && Number.isFinite(n) && Math.abs(n) <= 100000;
+  switch (channel) {
+    case 'widget-manual-drag-start':
+    case 'widget-manual-drag-move':
+      if (v.seq !== undefined && !(Number.isSafeInteger(v.seq) && v.seq > 0))
+        return 'seq перетаскивания должен быть безопасным целым > 0'; // П28MK28-MK01
+      return coord(v.x) && coord(v.y) ? null : 'точка перетаскивания вне экранного диапазона';
+    case 'widget-manual-drag-end':
+      if (v.seq !== undefined && !(Number.isSafeInteger(v.seq) && v.seq > 0))
+        return 'seq перетаскивания должен быть безопасным целым > 0';
+      if (v.cancelled !== undefined && typeof v.cancelled !== 'boolean')
+        return 'cancelled должен быть boolean';
+      if (v.cancelled === true) return null;
+      return coord(v.x) && coord(v.y) ? null : 'точка перетаскивания вне экранного диапазона';
+    case 'find-in-page': {
+      for (const k of ['forward', 'findNext', 'stop']) {
+        if (v[k] !== undefined && typeof v[k] !== 'boolean') return k + ' должен быть boolean';
+      }
+      if (v.stop === true) return null;
+      return typeof v.text === 'string' && v.text.length <= 200 && !v.text.includes('\0')
+        ? null
+        : 'текст поиска должен быть строкой до 200 символов';
+    }
+    case 'sound-cue-ack': {
+      // biome-ignore format: ratchet длинного модуля; П25CQ-PZ03 ack без идентичности не подтверждает
+      if (v.played !== undefined && typeof v.played !== 'boolean') return 'played должен быть boolean';
+      // biome-ignore format: П28NQ28-NQ01 настоящий ack — boolean | null (события не было) | 'defer'
+      for (const k of ['playedBattle', 'playedUpdate']) if (v[k] !== undefined && v[k] !== null && v[k] !== 'defer' && typeof v[k] !== 'boolean') return k + ' должен быть boolean, null или defer';
+      const bidOk =
+        v.battleId != null &&
+        ((typeof v.battleId === 'number' && Number.isSafeInteger(v.battleId) && v.battleId >= 0) ||
+          shortStr(v.battleId, 128, false));
+      // biome-ignore format: ratchet длинного модуля, проверка версии компактно
+      const verOk = v.updateVersion != null && typeof v.updateVersion === 'string' && /^\d+\.\d+\.\d+(?:[-.][A-Za-z0-9.]+)?$/.test(v.updateVersion);
+      if (v.battleId != null && !bidOk) return 'battleId ack некорректен';
+      if (v.updateVersion != null && !verOk) return 'updateVersion ack некорректна';
+      return bidOk || verOk ? null : 'ack без идентификатора боя и версии отклонён';
+    }
+    case 'copy-registry': {
+      // DH1009D16-ZAR02: действие из перечисления, текст — строка с
+      // лимитом реестра, since — время; лишнее уже отрезано allowlist.
+      if (!['note', 'note-unknown', 'latest', 'reset', 'restore'].includes(v.action))
+        // DH0224D17-ZMF01 нативная копия без текста
+        return 'действие реестра копирования неизвестно';
+      if (v.action === 'note' || v.action === 'restore') {
+        if (
+          typeof v.text !== 'string' ||
+          !v.text ||
+          v.text.length > 100000 ||
+          v.text.includes('\0')
+        )
+          return 'текст реестра копирования должен быть непустой строкой до 100000 символов';
+      } else if (v.text !== undefined)
+        return 'текст для этого действия реестра копирования не нужен';
+      if (
+        v.since !== undefined &&
+        !(
+          typeof v.since === 'number' &&
+          Number.isFinite(v.since) &&
+          v.since >= 0 &&
+          v.since <= 4102444800000
+        )
+      )
+        return 'since реестра копирования должен быть временем числом';
+      return null;
+    }
+    case 'widget-click-diag': {
+      if (typeof v.kind !== 'string' || !/^[A-Za-z0-9_-]{1,64}$/.test(v.kind))
+        return 'kind диагностики обязателен и должен быть коротким токеном'; // ZDP09 класс
+      if (v.buttonId !== undefined && !shortStr(v.buttonId, 128, true))
+        return 'buttonId диагностики некорректен';
+      if (v.reason !== undefined && !shortStr(v.reason, 512, true))
+        return 'reason диагностики без управляющих символов и до 512 символов';
+      if (
+        v.at !== undefined &&
+        !(typeof v.at === 'number' && Number.isFinite(v.at) && v.at >= 0 && v.at <= 4102444800000)
+      )
+        return 'at диагностики должен быть временем числом';
+      return null;
+    }
+    case 'analytics-event': {
+      if (v.tab !== undefined && !shortStr(v.tab, 64, false)) return 'tab аналитики некорректен';
+      if (v.from !== undefined && !shortStr(v.from, 64, true)) return 'from аналитики некорректен';
+      for (const k of ['widget', 'on']) {
+        if (v[k] !== undefined && typeof v[k] !== 'boolean')
+          return k + ' аналитики должен быть boolean';
+      }
+      if (
+        v.tier !== undefined &&
+        !(typeof v.tier === 'number' && Number.isInteger(v.tier) && v.tier >= 1 && v.tier <= 11)
+      )
+        return 'tier аналитики должен быть целым 1..11';
+      return null;
+    }
+    case 'send-feedback': {
+      // ZDP08: обязательность kind/text/vote на границе — пустой отзыв
+      // не занимает общий feedback-gate до семантической проверки.
+      if (!['bug', 'idea', 'vote', 'other'].includes(v.kind))
+        return 'kind отзыва обязателен: bug/idea/vote/other';
+      // П26DR-SP05: vote — вариант голосования из UI (как VOTE_OPTIONS
+      // validateFeedback main), а не число.
+      if (
+        v.vote !== undefined &&
+        v.vote !== null &&
+        !['widget', 'stats', 'quests', 'ai', 'site'].includes(v.vote)
+      )
+        return 'vote отзыва должен быть вариантом голосования';
+      if (v.text !== undefined && (typeof v.text !== 'string' || v.text.length > 4000))
+        return 'text отзыва до 4000 символов';
+      if (v.kind === 'vote') {
+        if (!['widget', 'stats', 'quests', 'ai', 'site'].includes(v.vote))
+          return 'vote отзыва обязателен для голосования';
+      } else if (typeof v.text !== 'string' || v.text.trim().length < 3)
+        return 'text отзыва обязателен: хотя бы пара слов';
+      return null;
+    }
+    case 'ocr-economy-add': {
+      const caps = { text: 4000, tank: 128, credits: 32, xp: 32, durationMin: 32 };
+      if (!Object.keys(caps).some((k) => typeof v[k] === 'string' && v[k].trim()))
+        return 'экономика боя не задана: нужно хотя бы одно поле'; // ZDP09 класс
+      for (const k of Object.keys(caps)) {
+        if (v[k] !== undefined && (typeof v[k] !== 'string' || v[k].length > caps[k]))
+          return k + ' экономики должен быть строкой до ' + caps[k] + ' символов';
+      }
+      return null;
+    }
+    case 'log-renderer-error': {
+      // ZDP09: пустой payload — не «неизвестная ошибка» в журнал и
+      // автоотчёт; message обязателен, как шлёт рендерер.
+      if (typeof v.message !== 'string' || !v.message.trim())
+        return 'message ошибки рендера обязателен';
+      const caps = { type: 128, message: 2000, stack: 8000, url: 2048, mode: 64 };
+      for (const k of Object.keys(caps)) {
+        if (v[k] !== undefined && (typeof v[k] !== 'string' || v[k].length > caps[k]))
+          return k + ' ошибки рендера до ' + caps[k] + ' символов';
+      }
+      // DH1426D16-ZEB10: url/type/mode — одна строка журнала: перевод
+      // строки в них подделывает строку error.log (message/stack
+      // многострочны по контракту и здесь не режутся).
+      for (const k of ['type', 'url', 'mode']) {
+        if (v[k] !== undefined && CTRL_RE.test(v[k]))
+          return k + ' ошибки рендера без управляющих символов и переводов строки';
+      }
+      // П26DR-SP04: рендерер шлёт line как «строка:колонка» (lineno:colno,
+      // любая часть может быть пустой) — форма контракта, не мусор.
+      if (
+        v.line !== undefined &&
+        v.line !== '' &&
+        !(typeof v.line === 'number' && Number.isSafeInteger(v.line) && v.line >= 0) &&
+        !(typeof v.line === 'string' && /^\d{0,7}:\d{0,7}$/.test(v.line)) // П26DY-TO03: ':' — отсутствие позиции, отчёт не теряется
+      )
+        return 'line ошибки рендера должен быть целым или «строка:колонка»';
+      return null;
+    }
+    case 'open-session-tab':
+      return toastPendingError(v); // П28MS28-MS04 типы/вложенные поля pending
+    case 'widget-height': // DH0824D16-ZL03 docked/coarse — только boolean, как preload meta
+    case 'widget-width':
+      for (const k of ['docked', 'coarse']) {
+        if (v[k] !== undefined && typeof v[k] !== 'boolean')
+          return k + ' меты виджета должен быть boolean';
+      }
+      return null;
+    case 'widget-layout': {
+      // ZDP08/ZDP09 класс: пустой object-канал не доходит до обработчика.
+      if (!shortStr(v.action, 64, false)) return 'action раскладки обязателен';
+      if (v.id !== undefined && !shortStr(v.id, 128, true)) return 'id раскладки некорректен';
+      if (v.name !== undefined && !shortStr(v.name, 128, true)) return 'name раскладки некорректен';
+      // biome-ignore format: П28NQ28-NQ06 кап = EXPORT_MAX_LEN обработчика, достижим бюджетом payload
+      if (v.text !== undefined && (typeof v.text !== 'string' || v.text.length > 8192)) return 'text раскладки до 8192 символов';
+      return null;
+    }
+    default:
+      return null;
+  }
 }
 
 // Спецификация аргумента: 'bool?' | 'string' | 'string?' | 'id' |
@@ -223,7 +515,18 @@ function scoutPathError(value) {
 // ['number', {min, max, integer}] | ['date'].
 // '?' — undefined/null допустимы. Обязательная строка не бывает пустой:
 // обработчик ждёт значение (ключ лицензии, режим, ник), пустая — отказ.
-function checkArg(spec, value) {
+// П26DR-SP01: push-контракт main->renderer: потолок под реальный
+// state ветерана (сотни танков, достижения, история, диагностика),
+// relaxed — NaN/запрещённые символы внутри state broadcast не убивают.
+const PUSH_BUDGET = Object.freeze({
+  relaxed: true,
+  maxNodes: 2000000,
+  maxChars: 64 * 1024 * 1024,
+  maxDepth: 32,
+  maxKeys: 5000,
+  maxArray: 100000,
+});
+function checkArg(spec, value, channel, mode) {
   const rawKind = Array.isArray(spec) ? spec[0] : spec;
   const optional = typeof rawKind === 'string' && rawKind.endsWith('?');
   const kind = optional ? rawKind.slice(0, -1) : rawKind;
@@ -232,17 +535,24 @@ function checkArg(spec, value) {
   }
   switch (kind) {
     case 'any':
-      return payloadBudgetError(value);
+      return payloadBudgetError(value, mode === 'push' ? PUSH_BUDGET : undefined);
     case 'scalar':
-      // id дисплея/цели/боя: строка или число, не объект с вложенностью.
+      // id дисплея/цели/боя: непустая строка или целое >= 0, не объект
+      // с вложенностью. ПDK3-230 (DK23): '' и -1.5 — не id; JZ02: -1 тоже.
       if (typeof value === 'string') {
-        return value.length > 256 || value.includes('\0') ? 'слишком длинный id' : null;
+        // FU6-230: display id — без пробелов внутри/вокруг.
+        // DH1426D16-ZEB09: служебные/путевые id (__proto__, ..) — не id.
+        if (RESERVED_IDS.has(value.trim()) || value.trim() === '.' || value.trim() === '..')
+          return 'недопустимый id';
+        if (!value.trim() || value !== value.trim() || /\s/.test(value) || /^-\d/.test(value))
+          return 'id не должен быть пустым';
+        return badText(value, 256) ? 'недопустимый id' : null;
       }
-      return typeof value === 'number' && Number.isFinite(value)
+      return typeof value === 'number' && Number.isSafeInteger(value) && value >= 0
         ? null
-        : 'ожидался строковый или числовой id';
-    case 'date':
-      return isCalendarDate(value) ? null : 'ожидалась календарная дата ГГГГ-ММ-ДД';
+        : 'ожидался строковый или целочисленный id';
+    case 'date': // ПEN2-230 (EN07): одна правда с strict-num230 (год <100 не в 19xx)
+      return validDateStr(value) ? null : 'ожидалась календарная дата ГГГГ-ММ-ДД';
     case 'bool':
       return typeof value === 'boolean' ? null : 'ожидался boolean';
     case 'number': {
@@ -256,9 +566,31 @@ function checkArg(spec, value) {
     case 'string': {
       const max = Array.isArray(spec) && spec[1] ? spec[1] : MAX_STRING;
       if (typeof value !== 'string') return 'ожидалась строка';
+      // IG07-230: длина ДО trim/forbidden-скана мегабайтной строки.
+      if (value.length > max) return 'строка длиннее ' + max + ' символов';
       if (value.includes('\0')) return 'строка содержит NUL';
-      if (!optional && value.trim() === '') return 'строка не должна быть пустой';
-      return value.length > max ? 'строка длиннее ' + max + ' символов' : null;
+      if (!optional && value.trim() === '') return 'строка не должна быть пустая';
+      // ПEN1-230 (EN05): необязательная строка из пробелов — мусор;
+      // bidi/zero-width/control — отказ, newline — кроме отчёта об ошибке.
+      if (optional && value !== '' && value.trim() === '')
+        return 'строка не должна быть из одних пробелов';
+      const probe = channel === 'send-error-report' ? value.replace(/[\r\n\t]/g, ' ') : value;
+      if (hasForbiddenChar(probe)) return 'строка содержит недопустимые символы';
+      // JW13-230: пробелы внутри ключа — отказ (как keyBad), кроме
+      // канонических групп лицензии 4-4-4-4 через пробел/дефис (CW-D14).
+      if (channel === 'check-api-key' && /\s/.test(value.trim()))
+        return 'ключ не должен содержать пробелы';
+      if (
+        channel === 'activate-license' &&
+        /\s/.test(value.trim()) &&
+        !/^[A-Za-z0-9\u0400-\u04FF]{4}[- ][A-Za-z0-9\u0400-\u04FF]{4}[- ][A-Za-z0-9\u0400-\u04FF]{4}[- ][A-Za-z0-9\u0400-\u04FF]{4}$/.test(
+          value.trim(),
+        )
+      )
+        return 'ключ не должен содержать пробелы вне групп 4-4-4-4';
+      if (value.trim() !== '' && !hasVisibleChar(value.trim()))
+        return 'строка должна содержать видимые символы';
+      return null;
     }
     case 'id': {
       // account/tank/clan id: положительное целое числом или строкой цифр.
@@ -275,15 +607,145 @@ function checkArg(spec, value) {
         ? null
         : 'id должен быть положительным целым';
     }
+    case 'searchQuery': {
+      // П27FS-WG04: поисковый ввод не режется до нормализации поиска:
+      // невидимки вставки и пробелы вокруг ника поиск вырезает сам,
+      // пустой запрос получает честный bad-query поиска, а не технический
+      // IPC-отказ. Кап — на нормализованную длину (64), сырой вход
+      // ограничен запасом от шторма.
+      if (typeof value !== 'string') return 'ожидалась строка запроса';
+      if (value.length > 4096) return 'запрос слишком длинный';
+      const normQ = value
+        .normalize('NFKC')
+        .normalize('NFC')
+        .replace(
+          /(?:[\p{Cc}\p{Cf}\p{Co}\u00ad\u061c\u180e\u2060\u115f\u1160\u2800\u3164\u2028\u2029\uffa0]|[\ufe00-\ufe0f]|\u034f|\u17b4|\u17b5)/gu,
+          '',
+        )
+        .replace(/[[\]]/g, '')
+        .replace(/\s+/g, ' ')
+        .trim(); // ПDH0306D16-UB02 кап по нормализации поиска клана (NFKC/невидимки/скобки/пробелы)
+      if ([...normQ].length > 64) return 'запрос длиннее 64 символов';
+      return null;
+    }
     case 'region':
+      // DH1426D16-ZEB02: пустой необязательный регион = отсутствие:
+      // обработчики берут регион настроек запасным вариантом.
+      if (optional && typeof value === 'string' && value.trim() === '') return null;
+      // DH1426D16-ZEB01: экспорт снимка принимает ru в имя файла, а
+      // прочие значения обработчик сам заменяет на no-region: граница
+      // не убивает экспорт целиком из-за региона снимка.
+      if (
+        (channel === 'export-png' || channel === 'export-card-pdf') &&
+        typeof value === 'string' &&
+        value.length <= 32 &&
+        !hasForbiddenChar(value)
+      )
+        return null;
+      // П27FS-WG04: поиск нормализует регистр/пробелы региона (EU -> eu).
+      if (
+        [
+          'search-players',
+          'search-clans',
+          'clan-members',
+          'compare-player',
+          'preview-player',
+          'duo-start',
+          'fetch-clan-stats',
+          'select-account',
+          'wg-login',
+          'delete-replay-entry',
+        ].includes(
+          channel,
+        ) /* DH0744D16-WZ04 все обработчики региона канонизируют validateRegion/canon, не только поиск */ &&
+        typeof value === 'string' &&
+        REGIONS.includes(value.trim().toLowerCase().replace(/^com$/, 'na')) // ПDH0306D16-UB01 com=na, как поиск
+      )
+        return null;
       return typeof value === 'string' && REGIONS.includes(value) ? null : 'неизвестный регион';
-    case 'object':
+    case 'nickname': {
+      // FU2-230: ник канала — как validateNickname и в нормализованной
+      // форме; необязательный пустой ник = отсутствие.
+      if (optional && value === '') return null;
+      return validateNickname(value) === value
+        ? null
+        : 'ник должен быть непустой строкой до 64 символов без пробелов';
+    }
+    case 'pngDataUrl': {
+      // FU5-230: export-png — только PNG dataUrl, не любой string 12MB.
+      if (typeof value !== 'string') return 'ожидалась строка PNG dataUrl';
+      if (value.length > MAX_BIG_STRING) return 'PNG длиннее ' + MAX_BIG_STRING + ' символов';
+      // DH1426D16-ZEB08: строгая длина/набивка base64 (кратно 4,
+      // padding только в конце): 'A'/'AB=' — не PNG на границе.
+      return /^data:image\/png;base64,(?:[A-Za-z0-9+/]{4})*(?:[A-Za-z0-9+/]{2}==|[A-Za-z0-9+/]{3}=)?$/.test(
+        value,
+      ) && value.length > 'data:image/png;base64,'.length
+        ? null
+        : 'ожидался PNG dataUrl (data:image/png;base64,…)';
+    }
+    case 'object': {
       if (!isObj(value)) return 'ожидался объект';
-      return payloadBudgetError(value);
-    case 'array':
+      // DH1426D16-ZEB05: анти-flood бюджет раньше полного перечисления
+      // ключей в objectFieldsError (Proxy на 200k ключей).
+      const budget = payloadBudgetError(value, mode === 'push' ? PUSH_BUDGET : undefined);
+      if (budget) return budget;
+      return objectFieldsError(channel, value);
+    }
+    case 'numberOrObject': {
+      // ПDU2-230: update-progress — число или {percent,detail}
+      // ПEN2-230 (EN08): percent 0..100, не ±1e308.
+      if (typeof value === 'number')
+        return Number.isFinite(value) && value >= 0 && value <= 100
+          ? null
+          : 'percent должен быть в диапазоне 0..100';
+      if (!isObj(value)) return 'ожидалось число или объект {percent,detail}';
+      // DH1426D16-ZEB05: бюджет до перечисления ключей, как object.
+      const budgetN = payloadBudgetError(value, mode === 'push' ? PUSH_BUDGET : undefined);
+      if (budgetN) return budgetN;
+      // IG17-230: пустой объект — не прогресс; лишние поля не едут.
+      for (const k of Object.keys(value)) {
+        if (k !== 'percent' && k !== 'detail') return 'лишнее поле прогресса: ' + msgLabel(k);
+      }
+      if (value.percent === undefined && value.detail === undefined)
+        return 'ожидалось число или объект {percent,detail}';
+      if (
+        value.percent !== undefined &&
+        (typeof value.percent !== 'number' ||
+          !Number.isFinite(value.percent) ||
+          value.percent < 0 ||
+          value.percent > 100)
+      )
+        return 'percent должен быть в диапазоне 0..100';
+      // IG07-230: cap длины detail ДО forbidden-скана.
+      if (typeof value.detail === 'string' && value.detail.length > 512)
+        return 'detail длиннее 512 символов';
+      if (
+        value.detail !== undefined &&
+        (typeof value.detail !== 'string' || hasForbiddenChar(value.detail))
+      )
+        return 'detail должен быть строкой без управляющих символов';
+      // JW06-230: невидимый/пробельный detail — не прогресс.
+      if (value.detail !== undefined && !hasVisibleChar(value.detail.trim()))
+        return 'detail должен содержать видимые символы';
+      return null; // DH1426D16-ZEB05 бюджет проверен до полей выше
+    }
+    case 'array': {
       if (!Array.isArray(value)) return 'ожидался массив';
       if (value.length > MAX_ARRAY) return 'массив длиннее ' + MAX_ARRAY;
-      return payloadBudgetError(value);
+      const budget = payloadBudgetError(value);
+      if (budget) return budget;
+      // JW04-230: элементы import-replays-paths — локальные пути, не
+      // число/null/объект/URL (обработчик мусор молча фильтровал).
+      if (channel === 'import-replays-paths' || channel === 'register-drop-paths') {
+        // П25CQ-PZ05
+        // П25CM-PS06: единый класс локального пути (абсолютный, без
+        // traversal/устройств/ADS), папка импорта легальна.
+        for (const p of value) {
+          if (replayPathError(p)) return 'путь реплея должен быть локальным путём файла или папки';
+        }
+      }
+      return null;
+    }
     case 'watchlist':
       return watchlistError(value);
     case 'recordBattle':
@@ -294,6 +756,36 @@ function checkArg(spec, value) {
       return dailyGoalsError(value);
     case 'scoutPath':
       return scoutPathError(value);
+    case 'importText': // П23CO-HT04
+      return importTextError(value);
+    case 'licensePath': // П23CO-HT05
+      return licensePathError(value);
+    case 'recentChip': // П23CO-HT06
+      return recentChipError(value);
+    case 'replaySelectionText': // П23CO-HT08-класс
+      return replaySelectionTextError(value);
+    case 'goalId':
+      // DH1426D16-ZEB09: '0'/ведущие нули/путевые — не id цели.
+      if (
+        typeof value === 'string' &&
+        (/^0+$/.test(value.trim()) || value.trim() === '.' || value.trim() === '..')
+      )
+        return 'id обязателен: непустая строка или положительное целое';
+      return isGoalId(value) ? null : 'id обязателен: непустая строка или положительное целое';
+    case 'battleId':
+      if (typeof value === 'string' && (value.trim() === '.' || value.trim() === '..'))
+        return 'id обязателен: непустая строка или положительное целое';
+      return isGoalId(value) ? null : 'id обязателен: непустая строка или положительное целое';
+    case 'widgetShape':
+      return widgetShapeError(value);
+    case 'vehiclesColumns':
+      return vehiclesColumnsError(value);
+    case 'cardOpts':
+      return cardOptsError(value, false);
+    case 'p6CardOpts':
+      return cardOptsError(value, true);
+    case 'saveSettings':
+      return saveSettingsError(value);
     case 'enum':
       return Array.isArray(spec[1]) && spec[1].includes(value)
         ? null
@@ -302,164 +794,57 @@ function checkArg(spec, value) {
       return 'неизвестная спецификация валидатора';
   }
 }
-
-const NONE = [];
-const BOOL_OPT = ['bool?'];
-// Канал -> спецификации аргументов (без event). Покрывает весь реестр
-// tools/ipc-registry.json; тест сверяет множества в обе стороны.
-const IPC_SPECS = {
-  // widget
-  'close-widget-settings': NONE,
-  'copy-widget-stats': NONE,
-  'move-widget-next-display': NONE,
-  'open-widget-settings': NONE,
-  'reset-widget-position': NONE,
-  'reset-widget-settings': NONE,
-  'set-widget-display': ['scalar?'],
-  'set-widget-mode': ['bool'],
-  'set-widget-view': [
-    ['enum', ['main', 'session', 'career', 'mini', 'tanks', 'pre', 'post']],
-    'bool?',
-  ],
-  'snap-widget-to-grid': ['number?'],
-  'toggle-widget-dock': NONE,
-  'widget-click-diag': ['object?'],
-  'widget-drag-end': NONE,
-  'widget-drag-start': NONE,
-  'widget-height': [['number', { min: 1, max: 100000 }]],
-  'widget-layout': ['object'],
-  'widget-menu-focus': ['bool'], // ПZ6-230
-  'widget-pong': [['number?', { integer: true, min: 0, max: 1000000000 }]],
-  'widget-shape': ['array'],
-  'widget-width': [['number', { min: 1, max: 100000 }]],
-  // stats
-  'battle-toast-hover': ['bool'],
-  'close-battle-toast': NONE,
-  'compare-tanks': ['id', 'id'],
-  'delete-goal': ['scalar?'],
-  'duo-refresh': NONE,
-  'duo-reset': NONE,
-  'duo-start': ['id', ['string?', 64], 'region?'],
-  'duo-stop': NONE,
-  'get-session-tanks': BOOL_OPT,
-  'get-state': NONE,
-  'get-tank-directory': NONE,
-  'get-tank-profile': ['id'],
-  'get-tournaments': NONE,
-  'get-vehicle-profile': ['id'],
-  'get-vehicles': BOOL_OPT,
-  'open-session-tab': NONE,
-  'open-tank-card': ['id'],
-  'record-battle': ['recordBattle'],
-  refresh: BOOL_OPT,
-  'refresh-taskbar-icon': NONE,
-  'reload-top-tanks': NONE,
-  'request-ai-session-analysis': BOOL_OPT,
-  'reset-session': NONE,
-  'save-goal': ['saveGoal'],
-  'scout-battle': ['scoutPath?'],
-  'set-custom-period': [['date'], ['date']],
-  'set-daily-goals': ['dailyGoals'],
-  'set-mode': [['enum', ['regular', 'rated']]],
-  'set-muted': ['bool'],
-  'set-period': [['enum', ['session', 'today', 'week', 'month', 'all', 'custom']]],
-  'set-recent-n': [['number', { integer: true, min: 1, max: 100000 }]],
-  'set-vehicles-columns': ['array'],
-  'start-tracking': NONE,
-  'test-battle-popup': NONE,
-  'battle-card-png': ['object?'],
-  'session-card-png': ['object?'],
-  // diag
-  'explain-diagnostics': NONE,
-  'get-diagnostics': NONE,
-  'log-renderer-error': ['object?'],
-  'open-error-log': NONE,
-  'run-diagnostics': NONE,
-  'send-error-report': ['string'],
-  'send-feedback': ['object'],
-  // app
-  'analytics-event': ['string', 'object?'],
-  'apply-staged-repair': NONE,
-  'check-integrity': NONE,
-  'discord-status': NONE,
-  'dismiss-whats-new': NONE,
-  'fetch-medals-full': NONE,
-  'hotkey-status': NONE,
-  'load-averages': BOOL_OPT,
-  'mark-whats-new-seen': NONE,
-  'ocr-economy-add': ['object'],
-  'reload-achievements': NONE,
-  'repair-integrity': NONE,
-  'save-settings': ['object'],
-  'scout-pick-image': NONE,
-  'view-hotkey-status': NONE,
-  // license
-  'activate-license': ['string'],
-  'deactivate-license': NONE,
-  'export-license': NONE,
-  'import-license': NONE,
-  'trial-check': NONE,
-  'trial-start': ['string?'],
-  'trial-status': NONE,
-  // account
-  'account-card-png': ['object?'],
-  'check-api-key': ['string?'],
-  'clan-members': ['id', 'region?'],
-  'clear-account': NONE,
-  'compare-player': ['id', ['string?', 64], 'region?'],
-  'fetch-clan-stats': ['id', 'region?'],
-  'fetch-watchlist-stats': NONE,
-  'preview-player': ['id', ['string?', 64], 'region?'],
-  'request-ai-account-analysis': BOOL_OPT,
-  'save-watchlist': ['watchlist'],
-  'search-clans': ['string', 'region?'],
-  'search-players': ['string', 'region?'],
-  'select-account': ['id', ['string', 64], 'region?'],
-  'wg-login': ['region?'],
-  'wg-logout': NONE,
-  'delete-all-data': NONE,
-  // ai
-  'request-ai-analysis': ['scalar?', 'bool?'],
-  'request-ai-coach': BOOL_OPT,
-  // update
-  'check-updates': BOOL_OPT,
-  'download-update': NONE,
-  'open-update-download': NONE,
-  'open-updater-log': NONE,
-  'set-beta-channel': ['bool'],
-  // data
-  'clear-replays': NONE,
-  'export-bundle': NONE,
-  'export-card-pdf': NONE,
-  'export-png': [['string', MAX_BIG_STRING]],
-  'export-settings': NONE,
-  'export-stats': [['enum', ['json', 'csv']]],
-  'import-replays': NONE,
-  'import-settings': NONE,
-  'import-stats': NONE,
-  'p6-card-png': ['object?'],
+// CL7a/CL7b + GQ14-230: getter/Proxy — отказ; push-форма отдельно от invoke.
+const makeValidator = (mode) => (channel, args) => {
+  try {
+    return validateIpcPayloadInner(channel, args, mode);
+  } catch (_e) {
+    return { ok: false, reason: 'invalid-payload', message: 'IPC payload не читается' };
+  }
 };
-
-function validateIpcPayload(channel, args) {
+const validateIpcPayload = makeValidator('invoke'),
+  validatePushPayload = makeValidator('push');
+function validateIpcPayloadInner(channel, args, mode) {
   // Только собственный ключ реестра: IPC_SPECS['__proto__'] /
   // ['toString'] — наследование Object.prototype, не спецификация.
-  const spec =
-    typeof channel === 'string' && Object.hasOwn(IPC_SPECS, channel)
+  // IG06-230: канал длиннее 64 — заведомо не из реестра, без хэша 2M-строки.
+  const entry =
+    typeof channel === 'string' && channel.length <= 64 && Object.hasOwn(IPC_SPECS, channel)
       ? IPC_SPECS[channel]
       : undefined;
-  if (!spec) {
+  const spec = Array.isArray(entry) ? entry : entry?.args;
+  const direction = Array.isArray(entry) ? 'invoke' : entry?.direction;
+  if (!spec || (direction !== mode && direction !== 'both')) {
+    // GQ14-230
     // ПAP-230: канал-Symbol/объект не роняет валидатор конкатенацией.
-    const label = typeof channel === 'string' ? channel : typeof channel;
+    const label = typeof channel === 'string' ? msgLabel(channel) : typeof channel;
     return { ok: false, reason: 'unknown-channel', message: 'Неизвестный IPC-канал: ' + label };
   }
   if (args != null && !Array.isArray(args)) {
     return {
       ok: false,
       reason: 'invalid-payload',
-      message: 'IPC ' + channel + ': аргументы не массив',
+      message: 'IPC ' + msgLabel(channel) + ': аргументы не массив',
     };
   }
   const list = Array.isArray(args) ? args : [];
+  // ПEN2-230 (EN09): cap args до сканирования (5e6 дыр не обходим O(n)).
+  if (list.length > 64)
+    return {
+      ok: false,
+      reason: 'invalid-payload',
+      message: 'IPC ' + msgLabel(channel) + ': слишком много аргументов',
+    };
+  // ПDO5-230: лишние свойства самого массива аргументов — тот же отказ.
+  if (Array.isArray(args)) {
+    const extra = arrayExtraPropError(args);
+    if (extra)
+      return {
+        ok: false,
+        reason: 'invalid-payload',
+        message: 'IPC ' + msgLabel(channel) + ': ' + extra,
+      };
+  }
   // Лишние аргументы — отказ: канал без аргументов не принимает payload
   // (мегабайтная строка в get-state не должна доходить до обработчика).
   // Хвостовой undefined — не аргумент (preload может передать явно).
@@ -468,38 +853,42 @@ function validateIpcPayload(channel, args) {
       return {
         ok: false,
         reason: 'invalid-payload',
-        message: 'IPC ' + channel + ': лишний аргумент ' + (i + 1),
+        message: 'IPC ' + msgLabel(channel) + ': лишний аргумент ' + (i + 1),
       };
     }
   }
   // Недостающие обязательные и битые типы — отказ с номером аргумента.
   for (let i = 0; i < spec.length; i++) {
-    const err = checkArg(spec[i], list[i]);
+    const err = checkArg(spec[i], list[i], channel, mode);
     if (err) {
       return {
         ok: false,
         reason: 'invalid-payload',
-        message: 'IPC ' + channel + ': аргумент ' + (i + 1) + ' — ' + err,
+        message: 'IPC ' + msgLabel(channel) + ': аргумент ' + (i + 1) + ' — ' + err,
       };
     }
   }
-  // Кросс-проверка периода: начало строго раньше конца (как обработчик).
-  if (channel === 'set-custom-period' && !(list[0] < list[1])) {
+  // Кросс-проверка периода: начало не позже конца. ПDK3-230 (DK09):
+  // однодневный период (начало = конец) законен.
+  if (channel === 'set-custom-period' && !(list[0] <= list[1])) {
     return {
       ok: false,
       reason: 'invalid-payload',
-      message: 'IPC set-custom-period: начало периода должно быть раньше конца',
+      message: 'IPC set-custom-period: начало периода должно быть не позже конца',
     };
   }
   return { ok: true };
 }
-
-module.exports = {
+// IG12-230: exports заморожен, как у ipc-specs (FS19) — валидатор
+// нельзя подменить в require-cache.
+module.exports = Object.freeze({
   IPC_SPECS,
   validateIpcPayload,
+  validatePushPayload,
   checkArg,
   MAX_STRING,
   MAX_BIG_STRING,
   MAX_NODES,
   MAX_PAYLOAD_CHARS,
-};
+  sanitizeToastPending,
+});

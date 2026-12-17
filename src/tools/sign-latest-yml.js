@@ -41,6 +41,7 @@
 // 2 — нет ключа или неверные аргументы.
 
 const fs = require('fs');
+const path = require('path');
 const crypto = require('crypto');
 
 function arg(name) {
@@ -54,6 +55,32 @@ function arg(name) {
   return next;
 }
 
+// LH19: строгая валидация CLI до --help: --bogus --help и дубли флагов
+// не exit 0; help — только единственным аргументом.
+{
+  const knownFlags = ['--latest-yml', '--out', '--key-env'];
+  const seenFlags = new Set();
+  const argv = process.argv.slice(2);
+  const helpOnly = argv.length === 1 && (argv[0] === '--help' || argv[0] === '-h');
+  if (!helpOnly) {
+    for (let i = 0; i < argv.length; i++) {
+      if (!knownFlags.includes(argv[i])) {
+        console.error('ERROR: неизвестный аргумент ' + argv[i]);
+        process.exit(2);
+      }
+      if (seenFlags.has(argv[i])) {
+        console.error('ERROR: дублирующийся флаг ' + argv[i]);
+        process.exit(2);
+      }
+      seenFlags.add(argv[i]);
+      if (i + 1 >= argv.length || argv[i + 1].startsWith('-')) {
+        console.error('ERROR: флаг ' + argv[i] + ' без значения');
+        process.exit(2);
+      }
+      i++;
+    }
+  }
+}
 if (process.argv.includes('--help') || process.argv.includes('-h')) {
   console.log(
     'usage: BLITZ_CHANNEL_SIGNING_KEY=<Ed25519 private key PEM> node sign-latest-yml.js ' +
@@ -62,9 +89,41 @@ if (process.argv.includes('--help') || process.argv.includes('-h')) {
   process.exit(0);
 }
 
+// BW-230 (зеркало web): лишние/неизвестные аргументы — ошибка, не молчание.
+{
+  const known = ['--latest-yml', '--out', '--key-env'];
+  for (let i = 2; i < process.argv.length; i++) {
+    if (known.includes(process.argv[i])) {
+      i++;
+      continue;
+    }
+    console.error('ERROR: неизвестный аргумент ' + process.argv[i]);
+    process.exit(2);
+  }
+}
 const latestYmlPath = arg('--latest-yml') || 'latest.yml';
-const outPath = arg('--out') || 'latest.yml.sig';
+const outPath = arg('--out') || latestYmlPath + '.sig'; // П29RX29-RX03: подпись рядом со входом (beta.yml -> beta.yml.sig), не latest.yml.sig в cwd
 const keyEnv = arg('--key-env') || 'BLITZ_CHANNEL_SIGNING_KEY';
+if (!/^[A-Za-z_][A-Za-z0-9_]*$/.test(keyEnv)) {
+  console.error('ERROR: --key-env — не имя переменной окружения: ' + keyEnv);
+  process.exit(2);
+}
+// CW19-230: подпись поверх входного latest.yml уничтожает канал.
+{
+  const samePath = path.resolve(latestYmlPath) === path.resolve(outPath);
+  let sameFile = false;
+  try {
+    const a = fs.statSync(latestYmlPath);
+    const b = fs.statSync(outPath);
+    sameFile = a.dev === b.dev && a.ino === b.ino;
+  } catch {
+    sameFile = false; // одного из файлов нет — samePath выше достаточен
+  }
+  if (samePath || sameFile) {
+    console.error('ERROR: --out совпадает с --latest-yml: подпись не должна перезаписывать канал');
+    process.exit(2);
+  }
+}
 
 const keyPem = process.env[keyEnv];
 if (!keyPem) {
@@ -96,6 +155,191 @@ if (!fs.existsSync(latestYmlPath)) {
   process.exit(1);
 }
 const data = fs.readFileSync(latestYmlPath);
+// CW20-230: подписываем только канал, который пройдёт verify: строгий
+// semver (prerelease разрешён — beta), дубли ключей запрещены, url/path
+// точно ассет этого репозитория и версии, sha512 строгий и совпадает в
+// files[] и сверху, size/blockMapSize/releaseDate обязательны. Раньше
+// подписывался чужой хост с дублями, который verify потом отвергал.
+{
+  const text = data.toString('utf8');
+  const SEMVER_RE =
+    /^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)(?:-((?:alpha|beta|rc)\.(0|[1-9]\d*)))?$/;
+  // П26DQ-SS03: канонический последний символ, как клиент (FS12-230):
+  // неканонический sha512 канал подписывать нельзя — клиент его режет.
+  const SHA512_RE = /^[A-Za-z0-9+/]{85}[AQgw]==$/;
+  /* ПDH0529D16-VV07: ключ в кавычках/escape-форме ("version", "vers\u0069on", 'version') — тот же ключ YAML, что plain: дубли и allowlist считаются по нормализованному имени. */
+  const decodeYamlKey = (token) => {
+    const t = String(token || '');
+    if (t.startsWith("'")) return t.slice(1, -1).replace(/''/g, "'");
+    if (!t.startsWith('"')) return t;
+    const body = t.slice(1, -1);
+    let out = '';
+    for (let i = 0; i < body.length; i++) {
+      if (body[i] !== '\\') {
+        out += body[i];
+        continue;
+      }
+      const e = body[++i];
+      if (e === 'u') {
+        out += String.fromCharCode(parseInt(body.slice(i + 1, i + 5), 16) || 0);
+        i += 4;
+      } else if (e === 'U') {
+        out += String.fromCodePoint(parseInt(body.slice(i + 1, i + 9), 16) || 0);
+        i += 8;
+      } else if (e === 'x') {
+        out += String.fromCharCode(parseInt(body.slice(i + 1, i + 3), 16) || 0);
+        i += 2;
+      } else out += { n: '\n', t: '\t', r: '\r', 0: '\0' }[e] ?? e ?? '';
+    }
+    return out;
+  };
+  const KEY_TOKEN = "(\"(?:[^\"\\\\]|\\\\.)*\"|'(?:[^']|'')*'|[A-Za-z][A-Za-z0-9]*)";
+  const topKeys = [];
+  const fileKeys = [];
+  for (const line of text.split(/\r?\n/)) {
+    // П26DQ-SS01: тег/якорь перед ключом — тот же ключ для дублей.
+    const top = new RegExp('^(?:(?:!!?[^\\s]+|&[^\\s]+)\\s+){0,2}' + KEY_TOKEN + '\\s*:').exec(
+      line,
+    );
+    if (top) topKeys.push(decodeYamlKey(top[1]));
+    const inner = new RegExp('^\\s+-?\\s*' + KEY_TOKEN + '\\s*:').exec(line);
+    if (inner && !top) fileKeys.push(decodeYamlKey(inner[1]));
+  }
+  const dup = (arr) => arr.find((k, i) => arr.indexOf(k) !== i);
+  const version = (text.match(/^version:\s*(\S+)\s*$/m) ||
+    [])[1]; /* DH0026D17-ZKZ02 версия только plain, как verify */
+  const vm = SEMVER_RE.exec(version || '');
+  const installerName = version ? 'BlitzStats-Setup-' + version + '.exe' : '';
+  const expectedUrl =
+    'https://github.com/Atomscar/blitz-stats-releases/releases/download/v' +
+    version +
+    '/' +
+    installerName;
+  const url = (text.match(/^\s+-\s+url:\s*(\S+)\s*$/m) || [])[1];
+  const pathVal = (text.match(/^path:\s*(\S+)\s*$/m) || [])[1];
+  const shas = [...text.matchAll(/^\s*sha512:\s*(\S+)\s*$/gm)].map((m) => m[1]);
+  const size = (text.match(/^\s+size:\s*(\d+)\s*$/m) || [])[1];
+  const blockMapSize = (text.match(/^\s+blockMapSize:\s*(\d+)\s*$/m) || [])[1];
+  const releaseDate = (text.match(/^releaseDate:\s*['"]?([^'"\s]+)['"]?\s*$/m) || [])[1];
+  const staging = (text.match(
+    /^(?:(?:!!?[^\s]+|&[^\s]+)\s+){0,2}['"]?stagingPercentage['"]?\s*:\s*(\S+)(?:\s+#.*)?\s*$/m,
+  ) || [])[1]; // П26DQ-SS01 + ПDH0246D16-TX05 комментарий/кавычки не прячут staging
+  const stagingPresent = /(?:^|[{,]\s*)['"]?stagingPercentag(?:e|\\u0065|\\x65)['"]?\s*:/im.test(
+    text,
+  );
+  const allowedTop = new Set([
+    'version',
+    'stagingPercentage',
+    'files',
+    'path',
+    'sha512',
+    'releaseDate',
+  ]);
+  const allowedFile = new Set(['url', 'sha512', 'size', 'blockMapSize']);
+  const bad = !text.trim()
+    ? 'файл пуст'
+    : dup(topKeys)
+      ? 'duplicate ключ ' + dup(topKeys)
+      : dup(fileKeys)
+        ? 'duplicate ключ files[].' + dup(fileKeys)
+        : topKeys.some((k) => !allowedTop.has(k))
+          ? 'неизвестный ключ верхнего уровня'
+          : fileKeys.some((k) => !allowedFile.has(k))
+            ? 'неизвестный ключ files[]'
+            : !vm ||
+                [vm[1], vm[2], vm[3]].some((n) => Number(n) > 65535) ||
+                // П28LK28-LN01: pre-номер ≤65535, как установщик.
+                (vm[4] || '').split('.').some((id) => /^\d+$/.test(id) && Number(id) > 65535)
+              ? 'нет строгого version: X.Y.Z[-prerelease]'
+              : url !== expectedUrl
+                ? 'files[].url не равен ассету репозитория ' + expectedUrl
+                : pathVal !== installerName
+                  ? 'path не равен ' + installerName
+                  : shas.length !== 2 || !SHA512_RE.test(shas[0]) || shas[0] !== shas[1]
+                    ? 'sha512: нужны строгие совпадающие files[].sha512 и верхний'
+                    : !size ||
+                        !Number.isSafeInteger(Number(size)) ||
+                        Number(size) <= 50_000_000 ||
+                        Number(size) > 2_000_000_000 /* DH1146D16-ZCC08 как verify */
+                      ? 'files[].size вне 50 МБ..2 ГБ установщика'
+                      : !blockMapSize ||
+                          !Number.isSafeInteger(Number(blockMapSize)) ||
+                          Number(blockMapSize) <= 0 ||
+                          Number(blockMapSize) > 16 * 1024 * 1024 /* DH1146D16-ZCC08 */
+                        ? 'files[].blockMapSize вне 1..16 МБ'
+                        : !releaseDate ||
+                            !Number.isFinite(Date.parse(releaseDate)) ||
+                            Date.parse(releaseDate) >
+                              Date.now() +
+                                24 *
+                                  60 *
+                                  60 *
+                                  1000 /* DH0026D17-ZKZ02 дата из будущего, как verify */ ||
+                            !/^\d{4}-(0[1-9]|1[0-2])-(0[1-9]|[12]\d|3[01])/.test(releaseDate) ||
+                            (() => {
+                              const m = /^(\d{4})-(\d{2})-(\d{2})/.exec(releaseDate);
+                              const d = new Date(Date.UTC(2000, +m[2] - 1, +m[3]));
+                              d.setUTCFullYear(+m[1]);
+                              return !(
+                                d.getUTCFullYear() === +m[1] &&
+                                d.getUTCMonth() === +m[2] - 1 &&
+                                d.getUTCDate() === +m[3]
+                              );
+                            })() /* ПDH0246D16-TX10 класс */
+                          ? 'нет валидного releaseDate'
+                          : stagingPresent && staging === undefined
+                            ? 'stagingPercentage в неподдерживаемой форме'
+                            : staging !== undefined &&
+                                (!/^\d+$/.test(staging) || Number(staging) > 100)
+                              ? 'stagingPercentage вне 0..100'
+                              : null;
+  if (bad) {
+    console.error('ERROR: ' + latestYmlPath + ' — не latest.yml канала: ' + bad);
+    process.exit(1);
+  }
+}
+
+// П26DU-TD06: производный публичный ключ сверяется с вшитым в
+// приложение LATEST_YML_PUBLIC_KEY_PEM (main.js рядом с tools/) ДО
+// подписи: ошибочный/ротированный секрет не даёт валидно выглядящую
+// подпись, которую клиенты fail-closed отвергнут. Нет main.js или
+// ключа в нём — отказ, не подпись вслепую.
+{
+  const mainPath = path.join(__dirname, '..', 'main.js');
+  let embeddedPem = null;
+  try {
+    const mainText = fs.readFileSync(mainPath, 'utf8');
+    const keyMatch = mainText.match(/const LATEST_YML_PUBLIC_KEY_PEM = '([^']+)'/);
+    if (keyMatch) embeddedPem = keyMatch[1].replace(/\\n/g, '\n');
+  } catch {
+    embeddedPem = null;
+  }
+  if (!embeddedPem) {
+    console.error(
+      'ERROR: в ' +
+        mainPath +
+        ' не найден LATEST_YML_PUBLIC_KEY_PEM — подпись без сверки с вшитым ключом запрещена',
+    );
+    process.exit(1);
+  }
+  let embeddedDer;
+  let derivedDer;
+  try {
+    embeddedDer = crypto.createPublicKey(embeddedPem).export({ type: 'spki', format: 'der' });
+    derivedDer = crypto.createPublicKey(privateKey).export({ type: 'spki', format: 'der' });
+  } catch (e) {
+    console.error('ERROR: сверка публичного ключа с вшитым не удалась: ' + e.message);
+    process.exit(1);
+  }
+  if (!embeddedDer.equals(derivedDer)) {
+    console.error(
+      'ERROR: публичный ключ из ' +
+        keyEnv +
+        ' НЕ совпадает с вшитым LATEST_YML_PUBLIC_KEY_PEM — подпись чужим ключом запрещена, канал не подписан',
+    );
+    process.exit(1);
+  }
+}
 
 // Ed25519: crypto.sign с algorithm=null (алгоритм — сам ключ).
 let signature;
@@ -116,7 +360,12 @@ if (!crypto.verify(null, data, publicKey, signature)) {
 }
 
 const writtenB64 = signature.toString('base64');
-fs.writeFileSync(outPath, writtenB64 + '\n');
+{
+  // П28KA28-KL06 класс: непредсказуемый tmp + O_EXCL.
+  const sigTmp = outPath + `.tmp-${process.pid}-${crypto.randomBytes(8).toString('hex')}`;
+  fs.writeFileSync(sigTmp, writtenB64 + '\n', { flag: 'wx' });
+  fs.renameSync(sigTmp, outPath);
+}
 // P2 (g): самопроверка должна проверять ЗАПИСАННЫЙ файл, а не только
 // подпись в памяти — перечитываем с диска и сверяем байты и подпись.
 // (До этого проверялся только `signature` до записи: битая запись на

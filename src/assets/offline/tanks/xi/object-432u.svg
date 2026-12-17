@@ -1,0 +1,13 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="320" height="200" viewBox="0 0 320 200" role="img" aria-label="Object 432U — своя плашка Blitz Stats">
+  <title>Object 432U (XI) — собственная плашка Blitz Stats, не официальная картинка</title>
+  <defs><linearGradient id="g" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#16202e"/><stop offset="1" stop-color="#0b1119"/></linearGradient></defs>
+  <rect width="320" height="200" rx="14" fill="url(#g)"/>
+  <path d="M0 168 L120 200 L0 200 Z" fill="#ef4444" opacity="0.20"/>
+  <path d="M320 0 L320 64 L228 0 Z" fill="#ef4444" opacity="0.16"/>
+  <path d="M52 58 L92 34 L132 58 L92 82 Z" fill="none" stroke="#ef4444" stroke-width="5" stroke-linejoin="round"/>
+  <path d="M70 58 L92 46 L114 58 L92 70 Z" fill="#ef4444"/>
+  <text x="152" y="66" font-family="sans-serif" font-size="30" font-weight="bold" fill="#ef4444">XI</text>
+  <text x="32" y="122" font-family="sans-serif" font-size="27" font-weight="bold" fill="#f1f5f9">Object 432U</text>
+  <text x="32" y="150" font-family="sans-serif" font-size="14" fill="#a8b8c8">своя плашка Blitz Stats</text>
+  <text x="32" y="172" font-family="sans-serif" font-size="13" fill="#7d90a5">официальная картинка — после выхода Update 2.0</text>
+</svg>

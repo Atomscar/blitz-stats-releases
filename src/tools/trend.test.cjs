@@ -351,13 +351,14 @@ test('ПМУТ230 T2/T3: границы classifyDelta ровно на порог
 
 test('ПМУТ230 T6: golden newcombeWilsonPp на краю 0 побед', () => {
   // Clamp Wilson low к 0: мутант max(-1,…) сдвигает lowPp.
+  // П27HI-ZB10: golden без округления границ.
   assert.deepEqual(Trend.newcombeWilsonPp(0, 10, 5, 10), {
-    lowPp: 11.7367,
-    highPp: 76.3407,
+    lowPp: 11.736746745022215,
+    highPp: 76.3406909487436,
   });
 });
 
-test('ПМУТ230 T5: дельта урона ровно 10000 — факт, 10001 — выброс', () => {
+test('ПМУТ230 T5: дельта урона 10000 и 10001 — факт (JD22: кап 2*MAX)', () => {
   const mk = (secondDamage) => {
     const sb = [];
     for (let i = 0; i < 10; i++) sb.push({ win: i % 2 === 0, damage: 1000 });
@@ -365,7 +366,10 @@ test('ПМУТ230 T5: дельта урона ровно 10000 — факт, 100
     return trend({ sessionBattles: sb });
   };
   assert.equal(mk(11000).avgDamageDelta, 10000);
-  assert.equal(mk(11001).avgDamageDelta, null);
+  // JD22-230: средний урон половины капится 20000, дельта 10001
+  // (1000 -> 11001) — легитимный факт, не выброс; выбросом была бы
+  // только дельта шире 2*MAX_AVG_DAMAGE, недостижимая из валидных половин.
+  assert.equal(mk(11001).avgDamageDelta, 10001);
 });
 
 test('ПФАЗ230: мусор типов — null/пусто, не NaN и не throw', () => {

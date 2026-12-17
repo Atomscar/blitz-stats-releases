@@ -2,18 +2,26 @@
 <html lang="ru">
 <head>
 <meta charset="utf-8">
-<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self' data:; connect-src 'none'; media-src 'self' data: blob:; worker-src 'self' blob:; object-src 'none'; base-uri 'none'; form-action 'none'; frame-src 'none'">
-<title>Blitz Stats — бой окончен</title>
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'sha256-W58gU0Vz/x1PHAFZB0FQRV1cLCZSJx5IwC/e2KUDs3Y=' 'sha256-6A00R7YZ0cXpNh6IGlAo3afHCEFBzjgBtnB8PVKwhXY='; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self' data:; connect-src 'none'; media-src 'self' data: blob:; worker-src 'self' blob:; object-src 'none'; base-uri 'none'; form-action 'none'; frame-src 'none'">
+<title>Blitz Stats</title>
+<link rel="stylesheet" href="fonts.css">
 <style>
-  /* 2.2.8: попап после боя — моделька танка справа (схематичная 3D,
-     медленное вращение), знак классности, медали, пилюли против
+  /* 2.3.0: попап после боя — картинка танка справа, как в виджете
+     сессии (единый resolver tank-image230.js; грубая схематичная
+     3D-модель убрана по факту владельца 13 Dec 2026 15:05 CET),
+     знак классности, медали, пилюли против
      среднего, совет одной строкой, серия и цель дня. Клик — сессия,
      клик по танку — карточка танка, ✕ — закрыть. Время показа из
      настроек (3/5/8/12 с или «не закрывать сам»); наведение мыши
      ставит автозакрытие на паузу. */
   * { box-sizing: border-box; margin: 0; padding: 0; }
-  html, body { background: transparent; overflow: hidden; }
-  body { font-family: 'Segoe UI', Arial, sans-serif; color: #e8edf3; }
+  html, body { height: 100%; background: transparent; overflow: hidden; } /* ПDH0126D16-TA01 карточка следует viewport ужатого окна */
+  body { font-family: 'Inter', 'Inter Fallback', 'Blitz Symbols', 'Segoe UI', Arial, sans-serif; font-variant-numeric: tabular-nums; color: #e8edf3; color-scheme: dark; }
+  :focus-visible { outline: 3px solid #ffb347; outline-offset: 2px; }
+  .main { scrollbar-width: thin; scrollbar-color: rgba(255,94,0,.55) rgba(0,0,0,.25); }
+  .main::-webkit-scrollbar { width: 8px; }
+  .main::-webkit-scrollbar-track { background: rgba(0,0,0,.25); }
+  .main::-webkit-scrollbar-thumb { background: rgba(255,94,0,.55); border-radius: 4px; }
   #toast {
     margin: 4px; border-radius: 14px; padding: 12px 14px 11px;
     background: linear-gradient(135deg, #1c2836 0%, #121a26 100%);
@@ -21,15 +29,15 @@
     box-shadow: 0 10px 32px rgba(0,0,0,.55);
     animation: toastIn .25s ease both; cursor: pointer;
     user-select: none; -webkit-user-select: none;
-    display: flex; gap: 10px; max-height:284px; height: 100%;
+    display: flex; gap: 10px; max-height: min(284px, calc(100vh - 8px)); height: calc(100% - 8px); /* ПDH0126D16-TA01 */
   }
-  #toast.win { border-left-color: #2ea043; animation: toastIn .25s ease both, pulseWin 1.4s ease-out .25s; }
-  #toast.loss { border-left-color: #e5484d; animation: toastIn .25s ease both, pulseLoss 1.4s ease-out .25s; }
+  #toast.win { border-left-color: #2ea043; animation: toastIn .25s ease both, pulseWin 2.6s ease-out .25s; }
+  #toast.loss { border-left-color: #e5484d; animation: toastIn .25s ease both, pulseLoss 2.6s ease-out .25s; }
   #toast.closing { opacity: 0; transition: opacity .3s ease; }
   @keyframes toastIn { from { opacity: 0; transform: translateY(12px) scale(.98); } to { opacity: 1; transform: none; } }
-  @keyframes pulseWin { 0% { box-shadow: 0 0 0 0 rgba(63,206,98,.55), 0 10px 32px rgba(0,0,0,.55); } 100% { box-shadow: 0 0 0 14px rgba(63,206,98,0), 0 10px 32px rgba(0,0,0,.55); } }
-  @keyframes pulseLoss { 0% { box-shadow: 0 0 0 0 rgba(255,107,107,.5), 0 10px 32px rgba(0,0,0,.55); } 100% { box-shadow: 0 0 0 14px rgba(255,107,107,0), 0 10px 32px rgba(0,0,0,.55); } }
-  .main { flex: 1; min-width: 0; min-height: 0; display: flex; flex-direction: column; overflow-y: auto; }
+  @keyframes pulseWin { 0% { box-shadow: 0 0 0 0 rgba(63,206,98,0), 0 10px 32px rgba(0,0,0,.55); } 18% { box-shadow: 0 0 26px 6px rgba(63,206,98,.6), 0 10px 32px rgba(0,0,0,.55); } 45% { box-shadow: 0 0 10px 2px rgba(63,206,98,.25), 0 10px 32px rgba(0,0,0,.55); } 70% { box-shadow: 0 0 22px 5px rgba(63,206,98,.5), 0 10px 32px rgba(0,0,0,.55); } 100% { box-shadow: 0 0 0 0 rgba(63,206,98,0), 0 10px 32px rgba(0,0,0,.55); } }
+  @keyframes pulseLoss { 0% { box-shadow: 0 0 0 0 rgba(255,107,107,0), 0 10px 32px rgba(0,0,0,.55); } 18% { box-shadow: 0 0 24px 6px rgba(255,107,107,.5), 0 10px 32px rgba(0,0,0,.55); } 45% { box-shadow: 0 0 9px 2px rgba(255,107,107,.2), 0 10px 32px rgba(0,0,0,.55); } 70% { box-shadow: 0 0 20px 5px rgba(255,107,107,.42), 0 10px 32px rgba(0,0,0,.55); } 100% { box-shadow: 0 0 0 0 rgba(255,107,107,0), 0 10px 32px rgba(0,0,0,.55); } }
+  .main { flex: 1; min-width: 0; min-height: 0; display: flex; flex-direction: column; overflow-y: auto; overscroll-behavior: contain; }
   .row1 { display: flex; align-items: center; gap: 8px; }
   .mark { font-size: 19px; line-height: 1; }
   .win .mark { color: #3fce62; }
@@ -37,49 +45,79 @@
   .title { font-size: 16px; font-weight: 700; flex: 1; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   .title .tank { font-weight: 400; color: #9aa7b5; font-size: 13px; }
   #btnX { background: none; border: none; color: #8b98a8; font-size: 15px; cursor: pointer; padding: 2px 6px; line-height: 1; min-width: 24px; min-height: 24px; }
+  #btnSession { background: none; border: 1px solid rgba(139,152,168,.45); border-radius: 6px; color: #c7d2df; font-size: 12px; cursor: pointer; padding: 2px 8px; min-height: 24px; } /* П26ED-UE07 явная кнопка сессии */
   #btnX:hover { color: #fff; }
-  .row2 { display: flex; gap: 7px 10px; margin-top: 7px; font-size: 12.5px; white-space: nowrap; overflow: hidden; flex-wrap: wrap; }
+  .row2 { display: flex; gap: 7px 10px; margin-top: 7px; font-size: 12.5px; flex-wrap: wrap; overflow-wrap: anywhere; }
   .row2 b { color: #ffb347; font-weight: 700; font-variant-numeric: tabular-nums; }
   .row2 .lbl { color: #9aa7b5; }
-  .row3 { margin-top: 7px; font-size: 12.5px; color: #c7d2de; line-height: 1.45; }
+  .row3 { margin-top: 7px; font-size: 12.5px; color: #c7d2de; line-height: 1.45; overflow-wrap: anywhere; } /* ПDH0126D16-TA02 */
   .row3 b { font-weight: 700; font-variant-numeric: tabular-nums; }
   /* 2.2.8: пилюля как на фото пользователя — ярко-зелёная, тёмный
      жирный текст, стрелка; падение — красная. */
   .delta-pill { display: inline-block; margin-left: 4px; padding: 0 7px; border-radius: 20px; font-size: 12px; font-weight: 800; white-space: nowrap; vertical-align: middle; font-variant-numeric: tabular-nums; }
   .delta-pill.up { color: #052b12; background: #2ee66b; border: 1px solid #2ee66b; }
   .delta-pill.down { color: #2b0505; background: #ff5a5a; border: 1px solid #ff5a5a; }
+  /* ППУЛЬС230: дельта после боя пульсирует свечением (рост — зелёным,
+     падение — красным), две волны; кнопки не пульсируют.
+     prefers-reduced-motion ниже гасит всё. */
+  @keyframes deltaGlowUp { 0%,100% { box-shadow: 0 0 0 0 rgba(46,230,107,0); } 50% { box-shadow: 0 0 14px 4px rgba(46,230,107,.8); } }
+  @keyframes deltaGlowDown { 0%,100% { box-shadow: 0 0 0 0 rgba(255,90,90,0); } 50% { box-shadow: 0 0 14px 4px rgba(255,90,90,.75); } }
+  .delta-pill.up { animation: deltaGlowUp 1.3s ease-in-out 2; }
+  .delta-pill.down { animation: deltaGlowDown 1.3s ease-in-out 2; }
   .record { color: #ffd166; font-weight: 700; }
+  .row3.banner { color: #ffd166; font-weight: 700; margin: 0 0 6px; } /* DH1204D16-ZCJ01 баннер классом, не инлайн: светлая тема ниже переопределяет */
+  #toastLoading { padding: 8px; color: #9aa7b5; font-size: 13px; } /* DH1204D16-ZCJ01 sweep: инлайн-цвет загрузки тоже классом */
   .streak { font-weight: 700; }
   .streak.win { color: #3fce62; }
   .streak.loss { color: #ff9d9d; }
-  .goal { margin-top: 6px; font-size: 12px; color: #c7d2de; }
+  /* DH2024-A3: режим дальтоников — синий/оранжевый вместо зелёный/красный */
+  body[data-colorblind="true"] #toast.win { border-left-color: #0072B2; }
+  body[data-colorblind="true"] #toast.loss { border-left-color: #E69F00; }
+  body[data-colorblind="true"] .win .mark, body[data-colorblind="true"] .streak.win { color: #56B4E9; }
+  body[data-colorblind="true"] .loss .mark, body[data-colorblind="true"] .streak.loss { color: #E69F00; }
+  body[data-colorblind="true"] .delta-pill.up { background: #56B4E9; border-color: #56B4E9; color: #04222e; }
+  body[data-colorblind="true"] .delta-pill.down { background: #E69F00; border-color: #E69F00; color: #2b1a02; }
+  body[data-colorblind="true"] .goalbar i { background: linear-gradient(90deg, #0072B2, #56B4E9); }
+  /* П23BC-ER05: стиль интерфейса в попапе, как в главном окне. */
+  body[data-ui-style="strict"] { font-family: Arial, Helvetica, 'Blitz Symbols', sans-serif; } /* ПDH0804D16-YG03 символьный fallback как главное окно */
+  body[data-ui-style="strict"] #toast, body[data-ui-style="strict"] .stage, body[data-ui-style="strict"] .goalbar { border-radius: 3px; }
+  body[data-ui-style="rounded"] #toast { border-radius: 20px; }
+  body[data-ui-style="rounded"] .stage, body[data-ui-style="rounded"] .goalbar { border-radius: 16px; }
+  .goal { margin-top: 6px; font-size: 12px; color: #c7d2de; overflow-wrap: anywhere; } /* ПDH0126D16-TA02 */
   .goalbar { height: 7px; border-radius: 4px; background: #263344; overflow: hidden; margin-top: 4px; }
   .goalbar i { display: block; height: 100%; border-radius: 4px; background: linear-gradient(90deg, #2f9e44, #2ee66b); transition: width .6s ease; }
-  .advice { margin-top: auto; padding-top: 8px; font-size: 12.5px; color: #c7d2de; line-height: 1.4; } /* ПРЕНД-C3: совет не обрезается clamp-ом — длинный контент прокручивается в .main (max-height + overflow-y) */
+  .advice { margin-top: auto; padding-top: 8px; font-size: 12.5px; color: #c7d2de; line-height: 1.4; user-select: text; -webkit-user-select: text; overflow-wrap: anywhere; } /* ПРЕНД-C3: совет не обрезается clamp-ом — длинный контент прокручивается в .main (max-height + overflow-y) */
   .advice .lbl { color: #8fa1b5; }
-  .medals { display: flex; gap: 8px; margin-top: 6px; align-items: center; overflow: hidden; }
-  .medals .medal { display: inline-flex; align-items: center; gap: 4px; font-size: 12px; color: #ffd166; white-space: nowrap; }
+  /* 2.3.0: метка свежести фактов у совета — как в виджете: мельче и
+     приглушённее основного текста, в потоке строки (геометрию окна
+     и bottom-right не двигает, длинная stale-метка переносится). */
+  .advice .fresh { color: #8fa1b5; font-size: 11px; }
+  .medals { display: flex; gap: 8px; margin-top: 6px; align-items: center; flex-wrap: wrap; }
+  .medals .medal { display: inline-flex; align-items: center; gap: 4px; font-size: 12px; color: #ffd166; min-width: 0; overflow-wrap: anywhere; } /* ПDH0126D16-TA02 длинная медаль переносится, не клиппится */
   .medals img { width: 23px; height: 23px; object-fit: contain; }
-  .side { flex: none; width: 132px; display: flex; flex-direction: column; align-items: center; }
+  .side { flex: none; width: 132px; display: flex; flex-direction: column; align-items: center; max-height: 100%; overflow-y: auto; overscroll-behavior: contain; } /* П25CS-QF02: низкая область — колонка прокручивается, сцена и знак достижимы */
   .stage { position: relative; width: 132px; height: 100px; border-radius: 10px; background: radial-gradient(ellipse at 50% 78%, rgba(255,179,71,.16), rgba(10,15,22,.0) 65%), #101722; overflow: hidden; }
   .win .stage { box-shadow: inset 0 0 0 1px rgba(63,206,98,.5), 0 0 18px rgba(63,206,98,.35); }
   .loss .stage { box-shadow: inset 0 0 0 1px rgba(229,72,77,.65), 0 0 14px rgba(229,72,77,.25); }
   .stage canvas, .stage img.tankicon { width: 132px; height: 100px; object-fit: contain; display: block; }
-  .stage .schematic { position: absolute; left: 6px; bottom: 4px; font-size: 11px; color: #7d8ea3; }
-  .smoke { position: absolute; bottom: 18px; width: 26px; height: 26px; border-radius: 50%; background: radial-gradient(circle, rgba(180,190,200,.5), rgba(180,190,200,0) 70%); animation: smokeUp 2.6s ease-out infinite; pointer-events: none; }
+  .stage .tankfallback { width: 132px; height: 100px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 3px; padding: 6px; text-align: center; }
+  .stage .tankfallback svg { width: 34px; height: 34px; color: #ffb347; }
+  .stage .tankfallback .fbname { font-size: 12px; font-weight: 700; color: #e8edf3; max-width: 120px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .stage .tankfallback .fbcaption { font-size: 11px; color: #8fa1b5; } /* DH2006D16-ZHY03 контраст >=4,5:1 по всем тёмным темам */
+  .smoke { position: absolute; bottom: 18px; width: 26px; height: 26px; border-radius: 50%; background: radial-gradient(circle, rgba(180,190,200,.5), rgba(180,190,200,0) 70%); animation: smokeUp 2.6s ease-out 3 both; /* П26EI-US06: декор конечен и без автозакрытия */ pointer-events: none; }
   @keyframes smokeUp { 0% { transform: translateY(0) scale(.6); opacity: 0; } 25% { opacity: .8; } 100% { transform: translateY(-58px) scale(1.5); opacity: 0; } }
   .side .tankname { margin-top: 5px; font-size: 12.5px; font-weight: 700; color: #e8edf3; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 132px; }
   /* Знак классности: Мастер — крупно, золото, лучи и блик; уже был
      Мастером — спокойное свечение; степени попроще и мельче. */
   .mastery { position: relative; margin-top: 6px; text-align: center; }
   .mastery img { width: 40px; height: 40px; object-fit: contain; display: block; margin: 0 auto; }
-  .mastery .mlabel { font-size: 11.5px; font-weight: 700; color: #c7d2de; margin-top: 2px; white-space: nowrap; }
+  .mastery .mlabel { font-size: 11.5px; font-weight: 700; color: #c7d2de; margin-top: 2px; white-space: normal; overflow-wrap: anywhere; } /* П28LZ28-MC04 подпись степени переносится в колонке 132/84px */
   .mastery.m4 img { width: 54px; height: 54px; filter: drop-shadow(0 0 10px rgba(255,199,44,.75)); }
   .mastery.m4 .mlabel { color: #ffd166; font-size: 13px; letter-spacing: .4px; }
   .mastery.m3 img { width: 46px; height: 46px; filter: drop-shadow(0 0 7px rgba(200,214,230,.55)); }
   .mastery.gained { animation: masteryIn .55s cubic-bezier(.2,1.5,.35,1) both; }
   @keyframes masteryIn { from { transform: scale(.35); opacity: 0; } to { transform: scale(1); opacity: 1; } }
-  .mastery .rays { position: absolute; left: 50%; top: 27px; width: 108px; height: 108px; margin: -54px 0 0 -54px; border-radius: 50%; background: conic-gradient(from 0deg, rgba(255,199,44,.35) 0 10deg, transparent 10deg 30deg, rgba(255,199,44,.35) 30deg 40deg, transparent 40deg 60deg, rgba(255,199,44,.35) 60deg 70deg, transparent 70deg 90deg, rgba(255,199,44,.35) 90deg 100deg, transparent 100deg 120deg, rgba(255,199,44,.35) 120deg 130deg, transparent 130deg 150deg, rgba(255,199,44,.35) 150deg 160deg, transparent 160deg 180deg, rgba(255,199,44,.35) 180deg 190deg, transparent 190deg 210deg, rgba(255,199,44,.35) 210deg 220deg, transparent 220deg 240deg, rgba(255,199,44,.35) 240deg 250deg, transparent 250deg 270deg, rgba(255,199,44,.35) 270deg 280deg, transparent 280deg 300deg, rgba(255,199,44,.35) 300deg 310deg, transparent 310deg 330deg, rgba(255,199,44,.35) 330deg 340deg, transparent 340deg 360deg); -webkit-mask-image: radial-gradient(circle, transparent 34%, #000 62%, transparent 72%); mask-image: radial-gradient(circle, transparent 34%, #000 62%, transparent 72%); animation: raysSpin 7s linear infinite; pointer-events: none; }
+  .mastery .rays { position: absolute; left: 50%; top: 27px; width: 108px; height: 108px; margin: -54px 0 0 -54px; border-radius: 50%; background: conic-gradient(from 0deg, rgba(255,199,44,.35) 0 10deg, transparent 10deg 30deg, rgba(255,199,44,.35) 30deg 40deg, transparent 40deg 60deg, rgba(255,199,44,.35) 60deg 70deg, transparent 70deg 90deg, rgba(255,199,44,.35) 90deg 100deg, transparent 100deg 120deg, rgba(255,199,44,.35) 120deg 130deg, transparent 130deg 150deg, rgba(255,199,44,.35) 150deg 160deg, transparent 160deg 180deg, rgba(255,199,44,.35) 180deg 190deg, transparent 190deg 210deg, rgba(255,199,44,.35) 210deg 220deg, transparent 220deg 240deg, rgba(255,199,44,.35) 240deg 250deg, transparent 250deg 270deg, rgba(255,199,44,.35) 270deg 280deg, transparent 280deg 300deg, rgba(255,199,44,.35) 300deg 310deg, transparent 310deg 330deg, rgba(255,199,44,.35) 330deg 340deg, transparent 340deg 360deg); -webkit-mask-image: radial-gradient(circle, transparent 34%, #000 62%, transparent 72%); mask-image: radial-gradient(circle, transparent 34%, #000 62%, transparent 72%); animation: raysSpin 7s linear 2 both; /* П26EI-US06 */ pointer-events: none; }
   @keyframes raysSpin { to { transform: rotate(360deg); } }
   @media (prefers-reduced-motion: reduce) {
     *, *::before, *::after { animation: none !important; transition: none !important; }
@@ -91,34 +129,145 @@
     .goalbar i { transition: none; }
   }
   .sr-only { position:absolute!important; width:1px; height:1px; padding:0; margin:-1px; overflow:hidden; clip:rect(0 0 0 0); white-space:nowrap; border:0; }
-  @media (forced-colors: active) {
+  @media (prefers-reduced-transparency: reduce){body:is([data-ui-theme="light"],[data-scheme="light"]) #toast{background:#ffffff!important}#toast{background:#141c28!important;backdrop-filter:none!important;-webkit-backdrop-filter:none!important}body:is([data-ui-theme="light"],[data-scheme="light"]) #toast{background:#ffffff!important}} /* П27EV-VN05+П28LC28-LI01 светлая тема: непрозрачный белый фон под тёмный текст, не #141c28 */
+@media (forced-colors: active) {
     #toast { border:1px solid CanvasText; background:Canvas; color:CanvasText; }
     .delta-pill { border:1px solid CanvasText; background:Canvas; color:CanvasText; }
+    .goalbar { border:1px solid CanvasText; background:Canvas; }
+    .goalbar i { forced-color-adjust:none; background:Highlight; }
     button { border:1px solid ButtonText; }
     :focus-visible { outline:3px solid Highlight !important; outline-offset:2px; }
     canvas { forced-color-adjust:none; }
   }
-  @media (prefers-contrast: more) { :focus-visible { outline-width:4px; } }
+  /* П23S-BC08: узкая workArea — боковая колонка не вытесняет текст и кнопку закрытия */
+  @media (max-width: 420px) { .stage { width: 84px; height: 64px; } .side { width: 84px; } .side canvas, .side img.tankicon, .side .tankfallback { width: 84px; height: 64px; } .side .tankname { max-width: 84px; } }
+  @media (max-width: 300px) { .side { width: 36px; } #toast { padding: 8px; gap: 6px; margin: 2px; } .stage { width: 36px; height: 28px; } .side canvas, .side img.tankicon, .side .tankfallback { width: 36px; height: 28px; } .side .tankname { max-width: 36px; font-size: 10px; } .mastery img, .mastery.m4 img, .mastery.m3 img { width: 24px; height: 24px; } .mastery .rays { display: none; } .row1 { flex-wrap: wrap; } .title { font-size: 13px; } #btnSession { padding: 2px 5px; } }
+  @media (prefers-contrast: more) { :focus-visible { outline-width:4px; } body:not([data-ui-theme="light"]):not([data-scheme="light"]) .row2 .lbl, body:not([data-ui-theme="light"]):not([data-scheme="light"]) .advice .lbl, body:not([data-ui-theme="light"]):not([data-scheme="light"]) .advice .fresh, body:not([data-ui-theme="light"]):not([data-scheme="light"]) .title .tank, body:not([data-ui-theme="light"]):not([data-scheme="light"]) .side .fbcaption { color:#d7e1ec; } body:not([data-ui-theme="light"]):not([data-scheme="light"]) #btnX { color:#d7e1ec; } } /* DH0926D16-ZY02 усиление не глушится светлой темой */
+  /* BQ05: попап следует теме (data-ui-theme) и акценту (data-accent) приложения. */
+  body[data-ui-theme="military"] #toast { background: linear-gradient(135deg, #2a331f 0%, #171d10 100%); border-color: #46543a; }
+  body[data-ui-theme="neon"] #toast { background: linear-gradient(135deg, #1a1a3d 0%, #0d0d24 100%); border-color: #3d3d7a; }
+  body[data-ui-theme="emerald"] #toast { background: linear-gradient(135deg, #14352a 0%, #0a211a 100%); border-color: #245c47; }
+  body[data-ui-theme="ice"] #toast { background: linear-gradient(135deg, #17334d 0%, #0d2133 100%); border-color: #2c587f; }
+  body:is([data-ui-theme="light"],[data-scheme="light"]) { color: #1a2430; color-scheme: light; }
+  body:is([data-ui-theme="light"],[data-scheme="light"]) #toast { background: linear-gradient(135deg, #ffffff 0%, #eef1f5 100%); border-color: #c4d0db; box-shadow: 0 10px 32px rgba(26,36,48,.25); }
+  body:is([data-ui-theme="light"],[data-scheme="light"]) .title .tank, body:is([data-ui-theme="light"],[data-scheme="light"]) .row2 .lbl,
+  body:is([data-ui-theme="light"],[data-scheme="light"]) .advice .lbl, body:is([data-ui-theme="light"],[data-scheme="light"]) .advice .fresh,
+  body:is([data-ui-theme="light"],[data-scheme="light"]) .side .fbcaption { color: #5a6b7d; }
+  body:is([data-ui-theme="light"],[data-scheme="light"]) .row3, body:is([data-ui-theme="light"],[data-scheme="light"]) .goal,
+  body:is([data-ui-theme="light"],[data-scheme="light"]) .advice, body:is([data-ui-theme="light"],[data-scheme="light"]) .mastery .mlabel { color: #334155; }
+  body:is([data-ui-theme="light"],[data-scheme="light"]) .stage { background: #eef1f5; }
+  body:is([data-ui-theme="light"],[data-scheme="light"]) .side .tankname, body:is([data-ui-theme="light"],[data-scheme="light"]) .side .fbname { color: #1a2430; }
+  body:is([data-ui-theme="light"],[data-scheme="light"]) #btnX { color: #5a6b7d; }
+  body[data-scheme="light"] #btnSession, body[data-ui-theme="light"] #btnSession { color: #334155; border-color: rgba(51,65,85,.55); } /* П26EK-UY02 кнопка сессии читаема в светлой теме */
+  body:is([data-ui-theme="light"],[data-scheme="light"]) #btnX:hover { color: #1a2430; }
+  body:is([data-ui-theme="light"],[data-scheme="light"]) .goalbar { background: #d7e0ea; }
+  body[data-ui-theme="premium"][data-accent="blue"] .row2 b, body[data-ui-theme="premium"][data-accent="blue"] .side .tankfallback svg { color: #5aa2ff; }
+  body[data-ui-theme="premium"][data-accent="green"] .row2 b, body[data-ui-theme="premium"][data-accent="green"] .side .tankfallback svg { color: #3fce62; }
+  body[data-ui-theme="premium"][data-accent="purple"] .row2 b, body[data-ui-theme="premium"][data-accent="purple"] .side .tankfallback svg { color: #b07dff; }
+  body[data-ui-theme="premium"][data-accent="red"] .row2 b, body[data-ui-theme="premium"][data-accent="red"] .side .tankfallback svg { color: #ff6b6b; }
+  /* DH0854-CS01: светлая тема попапа — тёмные варианты ярких цветов
+     (контраст >=4.5:1 на #eef1f5, как scaleInk главного окна);
+     акцентные варианты строки 2 в light тоже тёмные. */
+  body:is([data-ui-theme="light"],[data-scheme="light"]) .record { color: #92600a; }
+  body:is([data-ui-theme="light"],[data-scheme="light"]) .row3.banner { color: #92600a; } /* DH1204D16-ZCJ01 */
+  body:is([data-ui-theme="light"],[data-scheme="light"]) #toastLoading { color: #5a6b7d; } /* DH1204D16-ZCJ01 */
+  body:is([data-ui-theme="light"],[data-scheme="light"]) .medals .medal { color: #92600a; }
+  body:is([data-ui-theme="light"],[data-scheme="light"]) .mastery.m4 .mlabel { color: #92600a; }
+  body:is([data-ui-theme="light"],[data-scheme="light"]) .row2 b { color: #9a3412; }
+  body:is([data-ui-theme="light"],[data-scheme="light"]) .streak.win, body:is([data-ui-theme="light"],[data-scheme="light"]) .win .mark { color: #166534; }
+  body:is([data-ui-theme="light"],[data-scheme="light"]) .streak.loss, body:is([data-ui-theme="light"],[data-scheme="light"]) .loss .mark { color: #b91c1c; }
+  body[data-ui-theme="premium"][data-scheme="light"][data-accent="blue"] .row2 b, body[data-ui-theme="premium"][data-scheme="light"][data-accent="blue"] .side .tankfallback svg { color: #1d4ed8; }
+  body[data-ui-theme="premium"][data-scheme="light"][data-accent="green"] .row2 b, body[data-ui-theme="premium"][data-scheme="light"][data-accent="green"] .side .tankfallback svg { color: #166534; }
+  body[data-ui-theme="premium"][data-scheme="light"][data-accent="purple"] .row2 b, body[data-ui-theme="premium"][data-scheme="light"][data-accent="purple"] .side .tankfallback svg { color: #7c3aed; }
+  body[data-ui-theme="premium"][data-scheme="light"][data-accent="red"] .row2 b, body[data-ui-theme="premium"][data-scheme="light"][data-accent="red"] .side .tankfallback svg { color: #b91c1c; }
+  body:is([data-ui-theme="light"],[data-scheme="light"])[data-colorblind="true"] .win .mark, body:is([data-ui-theme="light"],[data-scheme="light"])[data-colorblind="true"] .streak.win { color: #0369a1; }
+  body:is([data-ui-theme="light"],[data-scheme="light"])[data-colorblind="true"] .loss .mark, body:is([data-ui-theme="light"],[data-scheme="light"])[data-colorblind="true"] .streak.loss { color: #92600a; }
+  body:is([data-ui-theme="light"],[data-scheme="light"]) :focus-visible { outline-color: #9a3412; } /* П24BH-MX02: кольцо фокуса на белом >=3:1 */
+  body:is([data-ui-theme="light"],[data-scheme="light"]) .stage .tankfallback svg { color: #9a3412; } /* П24BH-MX03: иконка запасного танка на светлой сцене >=3:1 */
+  /* П27GW-WZ01: тема «Светлая» следует акценту, как premium+light (тёмные варианты, контраст на светлой сцене). */
+  body[data-ui-theme="light"][data-accent="blue"] .row2 b, body[data-ui-theme="light"][data-accent="blue"] .side .tankfallback svg { color: #1d4ed8; }
+  body[data-ui-theme="light"][data-accent="green"] .row2 b, body[data-ui-theme="light"][data-accent="green"] .side .tankfallback svg { color: #166534; }
+  body[data-ui-theme="light"][data-accent="purple"] .row2 b, body[data-ui-theme="light"][data-accent="purple"] .side .tankfallback svg { color: #7c3aed; }
+  body[data-ui-theme="light"][data-accent="red"] .row2 b, body[data-ui-theme="light"][data-accent="red"] .side .tankfallback svg { color: #b91c1c; }
+  /* DH0926D16-ZY02: светлая тема + усиленный контраст — тёмные подписи после светлых правил, специфичность не ниже */
+  @media (prefers-contrast: more) { body:is([data-ui-theme="light"],[data-scheme="light"]) .title .tank, body:is([data-ui-theme="light"],[data-scheme="light"]) .row2 .lbl, body:is([data-ui-theme="light"],[data-scheme="light"]) .advice .lbl, body:is([data-ui-theme="light"],[data-scheme="light"]) .advice .fresh, body:is([data-ui-theme="light"],[data-scheme="light"]) .side .fbcaption, body:is([data-ui-theme="light"],[data-scheme="light"]) #btnX { color:#24344a; } }
+  @media (pointer:coarse) { #btnX { min-width: 44px; min-height: 44px; } #btnSession { min-width: 44px; min-height: 44px; } } /* DH2006D16-ZHY02 сенсорные цели попапа 44px, как главное окно; .main прокручивается, окно не перерастает */
 </style>
 </head>
 <body>
-  <div id="toast" role="status"><div style="padding:8px;color:#9aa7b5;font-size:13px">Загрузка…</div></div><div id="live" class="sr-only" role="status" aria-live="polite"></div>
-<script src="confetti.js"></script>
-<script src="tank3d-model.js"></script>
+  <div id="toast"><div id="toastLoading">…</div></div><div id="live" class="sr-only" role="status" aria-live="polite"></div>
 <script>
+// П28KT28-KY03: счётчик проглоченных ошибок — ДО confetti/tank-image,
+// сам не бросает (бросающие err.name/console.warn), имя санитизируется.
+window.__swallowedErrors = 0;
+globalThis.__blitzNoteSwallowed = function (err) {
+  try {
+    window.__swallowedErrors += 1;
+    if (window.__swallowedErrors !== 1 && window.__swallowedErrors % 100 !== 0) return;
+    let name = '';
+    try { name = err && typeof err.name === 'string' ? err.name.replace(/[^A-Za-z0-9_.-]/g, '').slice(0, 40) : ''; } catch (e) { window.__swallowedErrors += 1; }
+    try { console.warn('[swallowed] toast count=' + window.__swallowedErrors + ' last=' + (name || 'unknown')); } catch (e) { window.__swallowedErrors += 1; }
+  } catch (e) { window.__swallowedErrors += 1; }
+};
+// П25CQ-PZ06: делегированные ошибки картинок вместо inline onerror.
+document.addEventListener('error', function (e) {
+  var t = e.target;
+  if (!t || !t.dataset || !t.dataset.imgErr) return;
+  if (t.dataset.imgErr === 'medal') t.outerHTML = '🏅';
+  else if (t.dataset.imgErr === 'remove') t.remove();
+}, true);
+// ПDU6-230: ошибки попапа видны в error.log/автоотчётах, как у index.
+(function () {
+  function report(type, message, stack) {
+    try {
+      if (window.blitz && typeof window.blitz.logRendererError === 'function') {
+        window.blitz.logRendererError({ type: type, message: String(message || 'неизвестная ошибка').slice(0, 500), stack: stack ? String(stack).slice(0, 2000) : '', url: (location.href || '').split('?')[0], mode: 'toast' });
+      }
+    } catch (e) { window.__toastReportFailed = String((e && e.message) || e); }
+  }
+  window.addEventListener('error', function (ev) { report('error', ev && ev.message, ev && ev.error && ev.error.stack); });
+  window.addEventListener('unhandledrejection', function (ev) { var r = ev && ev.reason; report('rejection', r && r.message ? r.message : String(r), r && r.stack); });
+})();
+</script>
+<script src="confetti-core.js"></script>
+<script src="confetti.js"></script>
+<script src="tank-image230.js"></script>
+<script>
+// П28KT28-KY03: счётчик уже установлен до модулей выше, не сбрасывается.
 (function(){
   var toast = document.getElementById('toast');
-  var timer = null, deadline = 0, remaining = 0, hovering = false;
+  var timer = null, deadline = 0, remaining = null, hovering = false, focused = false, armedMs = 0; // ID02-230: кап остатка длительностью показа // П23CG-HE03: фокус внутри — та же пауза, что hover // AS09-230: null = «не закрывать сам», 0 = срок истёк
   var cur = null; // текущие данные попапа (обновления обогащения мержатся)
-  var rotTimer = null, rotY = 0;
+  var shownAt = 0; // П23BV-GP04: момент фактического показа (минимум показа)
+  var pendingShow = null; // П23BV-GP04: один следующий бой в очереди
+  function announceExpiredQueueVB() {
+    if (!pendingShow || pendingShow.test === true) return;
+    var liveEl = document.getElementById('live');
+    if (liveEl) liveEl.textContent = toastLabel('done'); // ПDH0426D16-VB07 протухшая очередь попапа объявляется, а не теряется молча
+  }
+  var pauseCapTimer = null; /* П26ED-UE01: потолок паузы наведения/фокуса */
+  var TOAST_MAX_PAUSE_MS = 30000;
+  var pauseCapUsedMs = 0, pauseCapStartedAt = 0; /* DH1526D16-ZEU05 кап суммарный на показ, уход/возврат свежие 30 с не даёт */
+  function armPauseCap(){
+    /* П28JJ-ZT01: кап паузы — только при взведённом сроке: попап
+       «не закрывать сам» (remaining=null) курсор/фокус не закрывают. */
+    if (remaining == null || pauseCapTimer) return;
+    var leftZEU = TOAST_MAX_PAUSE_MS - pauseCapUsedMs;
+    if (leftZEU <= 0) { if (hovering || focused) close(); return; }
+    pauseCapStartedAt = Date.now();
+    pauseCapTimer = setTimeout(function(){ pauseCapTimer = null; pauseCapUsedMs = TOAST_MAX_PAUSE_MS; pauseCapStartedAt = 0; if (remaining != null && (hovering || focused)) close(); }, leftZEU);
+  }
+  function clearPauseCap(){ if (pauseCapTimer) { clearTimeout(pauseCapTimer); pauseCapTimer = null; if (pauseCapStartedAt) pauseCapUsedMs = Math.min(TOAST_MAX_PAUSE_MS, pauseCapUsedMs + Math.max(0, Date.now() - pauseCapStartedAt)); pauseCapStartedAt = 0; } }
+  function resetPauseCap(){ clearPauseCap(); pauseCapUsedMs = 0; } /* DH1526D16-ZEU05 новый показ — новый суммарный кап */
+  var pendingShowAt = 0, pendingCount = 0; // DH1614-KD09: агрегат и TTL очереди
+  var queueTimer = null, countUpTimer = null, pendingExpiryTimer = null; // WO09 проактивный срок очереди
+  function armPendingExpiryWO(){ if (pendingExpiryTimer) { clearTimeout(pendingExpiryTimer); pendingExpiryTimer = null; } if (!pendingShow || !pendingShowAt) return; var leftWO = 60001 - (Date.now() - pendingShowAt); pendingExpiryTimer = setTimeout(function(){ pendingExpiryTimer = null; if (pendingShow && pendingShowAt && Date.now() - pendingShowAt > 60000) { announceExpiredQueueVB(); pendingShow = null; pendingCount = 0; pendingShowAt = 0; } }, Math.max(1, leftWO)); } // WO09 потеря объявляется в срок без жеста, читаемый попап не закрывается
+  function clearPendingExpiryWO(){ if (pendingExpiryTimer) { clearTimeout(pendingExpiryTimer); pendingExpiryTimer = null; } } // WO09
   var reducedMq = window.matchMedia ? matchMedia('(prefers-reduced-motion: reduce)') : null;
   var reduced = !!(reducedMq && reducedMq.matches);
-  // 2.2.9: настройка системы могла смениться при живом окне попапа —
-  // вращение canvas останавливаем сразу, а не со следующего боя.
+  // 2.2.9: настройка системы могла смениться при живом окне попапа.
   if (reducedMq && reducedMq.addEventListener) reducedMq.addEventListener('change', function(e){
     reduced = !!e.matches;
-    if (reduced) stopRot();
-    else if (cur && document.getElementById('tankCanvas')) drawModel(cur);
   });
   var MASTERY_ICONS = {
     4: '../assets/offline/achievements/wikia/markOfMastery.webp',
@@ -126,8 +275,8 @@
     2: '../assets/offline/achievements/wikia/markOfMasteryII.webp',
     1: '../assets/offline/achievements/wikia/markOfMasteryIII.webp'
   };
-  var MASTERY_LABELS = { 4: 'Мастер', 3: '1-я степень', 2: '2-я степень', 1: '3-я степень' };
-  function maybeConfetti(d){
+  // DH1126-FM09: подпись знака — через словарь TOAST_LABELS ниже (masteryLabel), не жёстко по-русски.
+  function maybeConfetti(d){ const masteryOnly = arguments[1]; // ПDH1439IQ07: masteryOnly — только фанфары
     if (!d || d.win !== true || d.test === true) return;
     if (reduced) return;
     if (typeof window.confetti !== 'function') return;
@@ -136,227 +285,831 @@
       // ПРЕНД-C3: пока ждали getState, мог прийти следующий бой —
       // конфетти победы не сыплется над поражением.
       if (cur !== d) return;
-      if (cur && d && cur.battleId != null && d.battleId != null && cur.battleId !== d.battleId) return;
+      if (cur && d && cur.battleId != null && d.battleId != null && !sameBattleId(cur.battleId, d.battleId)) return; // П25CD-OP01 канон
       if (!s || !s.settings || s.settings.confetti !== true) return;
       if (!toast.isConnected) return;
+      // ПDH1439IQ06: отложенный залп перепроверяет закрытие попапа и
+      // актуальную настройку конфетти, а не снимок на момент показа.
+      var delayed = function(ms, opts){
+        setTimeout(function(){
+          if (cur !== d || closing) return;
+          window.blitz.getState().then(function(s2){
+            if (cur !== d || closing) return;
+            if (!s2 || !s2.settings || s2.settings.confetti !== true) return;
+            try { const cp = window.confetti(opts); if (cp && cp.catch) cp.catch(function(e){ if (globalThis.__blitzNoteSwallowed) globalThis.__blitzNoteSwallowed(e); }); } catch (e) { if (globalThis.__blitzNoteSwallowed) globalThis.__blitzNoteSwallowed(e); }
+          }).catch(function(e){ if (globalThis.__blitzNoteSwallowed) globalThis.__blitzNoteSwallowed(e); });
+        }, ms);
+      };
       try {
         var colors = ['#ffb347', '#ff7a1a', '#ffd700', '#f5f8fc', '#e85d04'];
-        window.confetti({ particleCount: 70, spread: 75, origin: { y: 0.6 }, colors: colors, disableForReducedMotion: true, zIndex: 1099 });
+        if (!masteryOnly) {
+          const cp1 = window.confetti({ particleCount: 70, spread: 75, origin: { y: 0.6 }, colors: colors, disableForReducedMotion: true, zIndex: 1099 }); if (cp1 && cp1.catch) cp1.catch(function(e){ if (globalThis.__blitzNoteSwallowed) globalThis.__blitzNoteSwallowed(e); });
+        }
         // 2.2.8: Мастер за этот бой — фанфары поверх обычной победы.
         if (d.mastery === 4 && d.masteryGained) {
-          setTimeout(function(){ if (cur !== d) return; try { window.confetti({ particleCount: 90, spread: 110, origin: { y: 0.55 }, colors: ['#ffd700', '#ffb347', '#fff3c4'], disableForReducedMotion: true, zIndex: 1099 }); } catch (e) {} }, 250);
-        } else {
-          setTimeout(function(){ if (cur !== d) return; try { window.confetti({ particleCount: 40, spread: 100, origin: { y: 0.7 }, colors: colors, disableForReducedMotion: true, zIndex: 1099 }); } catch (e) {} }, 200);
+          delayed(250, { particleCount: 90, spread: 110, origin: { y: 0.55 }, colors: ['#ffd700', '#ffb347', '#fff3c4'], disableForReducedMotion: true, zIndex: 1099 });
+        } else if (!masteryOnly) {
+          delayed(200, { particleCount: 40, spread: 100, origin: { y: 0.7 }, colors: colors, disableForReducedMotion: true, zIndex: 1099 });
         }
-      } catch (e) {}
-    }).catch(function(){});
+      } catch (e) { if (globalThis.__blitzNoteSwallowed) globalThis.__blitzNoteSwallowed(e); }
+    }).catch((e) => { if (globalThis.__blitzNoteSwallowed) globalThis.__blitzNoteSwallowed(e); });
   }
-  function fmt(n){ var v = Number(n); if (n == null || !isFinite(v)) return '—'; return v.toLocaleString('ru-RU'); }
-  function pct(v){ var n = Number(v); if (v == null || !isFinite(n)) return '—'; return n.toFixed(2).replace('.', ',') + '%'; }
+  // ПBO6-230: невозможные числа не печатаются (отрицательные фраги,
+  // winrate 150%, строки вместо чисел).
+  // Новые классы buyer audit 13 Dec 2026: числа попапа следуют языку
+  // попапа (en — точка и группировка en-US), края pct не врут
+  // (99,999 не «100,00%», 0,001 не «0,00%» — как в главном окне).
+  function toastLocale(){ return toastLang === 'en' ? 'en-US' : toastLang === 'uk' ? 'uk-UA' : 'ru-RU'; }
+  function fmtDec2(n){ if (typeof n !== 'number' || !isFinite(n) || n < 0 || n > 100) return null; if (n > 0 && n < 0.005) return '<0' + (toastLang === 'en' ? '.' : ',') + '01'; /* DH1506D16-ZEN05 малое ненулевое — не точный ноль */ var s = String(n); var m = /^(\d+)(?:\.(\d+))?$/.exec(s); var t; if (!m) t = n.toFixed(2); else { var frac = (m[2] || '') + '000'; var cents = Number(m[1]) * 100 + Number(frac.slice(0, 2)); if (frac[2] >= '5') cents += 1; t = Math.floor(cents / 100) + '.' + String(cents % 100).padStart(2, '0'); } if (n < 100 && t === '100.00') t = '99.99'; /* DH1726D16-ZFT05 меньше 100 не печатается 100,00, как pct() */ return t.replace('.', toastLang === 'en' ? '.' : ','); }
+  function fmt(n){ if (typeof n !== 'number' || !isFinite(n) || n < 0 || n > 1e12) return '—'; if (n > 0 && n < 0.5) return '<1'; return Math.round(n).toLocaleString(toastLocale()); } // ПDH1659D15-NF08 класс: малое ненулевое среднее — не ложный ноль
+  // П25CD-OP01 (остаток HI03/FM06): battleId сравнивается каноном
+  // popup-card-core canonicalBattleId — 1, '01' и '1.0' один бой;
+  // String-сравнение обогащение/закрытие такого боя отбрасывало.
+  function canonicalBattleId(idRaw){
+    /* П28JJ-ZT07: канон как normId session-core230 — bigint и
+       hex/bin/oct тот же бой, что десятичная форма. */
+    if (typeof idRaw === 'bigint') return idRaw > 0n ? 'n:' + idRaw.toString() : null; // ПDH0759D16-YB02/YB03 паритет с ядром
+    var t = typeof idRaw === 'string' ? idRaw.trim() : (typeof idRaw === 'number' && isFinite(idRaw) ? String(idRaw) : '');
+    if (!t || /^(unknown|null|undefined|none|n\/a|na|-|placeholder|missing)$/i.test(t)) return null;
+    if (/^[+-]?0(?:[xX][0-9a-fA-F]+|[bB][01]+|[oO][0-7]+)$/.test(t)) { try { var rn = BigInt(t.replace(/^[+-]/, '')); return t[0] !== '-' && rn > 0n ? 'n:' + rn.toString() : null; } catch (e) { if (globalThis.__blitzNoteSwallowed) globalThis.__blitzNoteSwallowed(e); } }
+    if (/^[+-]?0*[1-9]\d*\.000$/.test(t)) return null; /* Ф31-ZLJ01 «10.000» не 10, как ядро */
+    if (/^[+-]?\d+(?:\.0*)?$/.test(t)) { try { var dn = BigInt(t.replace(/\.0*$/, '')); return dn > 0n ? 'n:' + dn.toString() : null; } catch (e) { if (globalThis.__blitzNoteSwallowed) globalThis.__blitzNoteSwallowed(e); } }
+    var em = /^([+-]?)(?:(\d+)(?:\.(\d*))?|\.(\d+))[eE]([+-]?\d+)$/.exec(t);
+    if (em) { var fr = em[3] != null ? em[3] : em[4] || ''; var dg = ((em[2] || '') + fr).replace(/^0+/, ''); var sh = Number(em[5]) - fr.length; if (!dg || em[1] === '-') return null; if (sh <= 10000) { if (sh >= 0) return 'n:' + dg + '0'.repeat(sh); var cut = dg.length + sh; if (cut > 0 && /^0*$/.test(dg.slice(cut))) return 'n:' + dg.slice(0, cut); } }
+    if (/^-(\d+(\.\d*)?|\.\d+)$/.test(t)) return null;
+    return 's:' + t; // ПDH0759D16-YB03 нецелое/1e-9999 — строковая идентичность, не n:0
+  }
+  function sameBattleId(a, b){ var ca = canonicalBattleId(a), cb = canonicalBattleId(b); return ca != null && cb != null && ca === cb; }
+  function pct(v){ if (typeof v !== 'number' || !isFinite(v) || v < 0 || v > 100) return '—'; var t = (()=>{ const s=String(Math.abs(v)); const m=/^(\d+)(?:\.(\d+))?$/.exec(s); if(!m) return Math.abs(v).toFixed(2); const frac=(m[2]||'')+'000'; let cents=Number(m[1])*100+Number(frac.slice(0,2)); if(frac[2]>='5') cents+=1; return Math.floor(cents/100)+'.'+String(cents%100).padStart(2,'0'); })(); /* П27HJ-ZC01 десятичный half-up */ if (v < 100 && t === '100.00') t = '99.99'; if (v > 0 && t === '0.00') t = '<0.01'; return t.replace('.', toastLang === 'en' ? '.' : ',') + '%'; } // П26DJ-RY04
+  // Дельта только из настоящих чисел: вычитание строк приводило типы и
+  // пилюля +10% висела рядом с «—». max — кап операндов (винрейт 100).
+  function deltaOf(after, before, max){
+    if (typeof after !== 'number' || typeof before !== 'number') return null;
+    if (!isFinite(after) || !isFinite(before) || after < 0 || before < 0) return null;
+    if (max != null && (after > max || before > max)) return null;
+    return after - before;
+  }
+  function goalSane(g){ // невозможная дневная цель не печатается как факт
+    if (!g || typeof g !== 'object') return false;
+    if (typeof g.cur !== 'number' || typeof g.target !== 'number') return false;
+    if (!isFinite(g.cur) || !isFinite(g.target) || g.cur < 0 || g.target <= 0) return false;
+    if (g.kind === 'winrate' && (g.cur > 100 || g.target > 100)) return false;
+    if (g.kind === 'battles' && (!Number.isInteger(g.cur) || !Number.isInteger(g.target) || g.cur > 1000000 || g.target > 1000000)) return false; // П28LU28-LX05+П28MW28-MW13: бои целые и до капа создания 1e6
+    return g.kind === 'battles' || g.kind === 'winrate';
+  }
+  function medalsSane(list){ // без имени — не медаль, дубль id не двоится
+    if (!Array.isArray(list)) return [];
+    var seen = Object.create(null), seenRef = [], out = [], total = 0; // П23BC-ES04: id constructor/toString — не дубли; П28NY28-NY04 total считает все валидные медали сверх капа DOM
+    for (var i = 0; i < list.length && i < 5000; i++) { // П28MW28-MW08 кап скана и DOM 50, рендер не строит 100k DOM; сверх капа — честное «и ещё N» (П28NY28-NY04)
+      var m = list[i];
+      if (!m || typeof m !== 'object') continue;
+      // П29PU29-PU08: снимок только нужных полей через safe-get: бросающий
+      // геттер лишнего поля медаль и рендер попапа не роняет.
+      var sgM = function (k) { try { return m[k]; } catch (e) { return undefined; } };
+      var mName = sgM('name');
+      if (typeof mName !== 'string' || !mName.trim()) continue;
+      var copy = { id: sgM('id'), name: [...mName.slice(0, 512)].slice(0, 256).join('') };
+      ['icon', 'image', 'img', 'count', 'gained', 'description', 'desc'].forEach(function (k) { var val = sgM(k); if (val !== undefined) copy[k] = val; });
+      // П28LU28-LX04: ключ типизирован — id=0 не имя, '0' не 0; объектный
+      // id дедупится только по той же ссылке, разные объекты не склеиваются.
+      var id = copy.id, key = null;
+      if (typeof id === 'number' && isFinite(id)) key = 'id:number:' + id;
+      else if (typeof id === 'string' && id.trim()) key = 'id:string:' + id.trim().slice(0, 256); // П28MW28-MW08
+      else if (typeof id === 'boolean' || typeof id === 'bigint') key = 'id:' + typeof id + ':' + String(id);
+      else if (id && (typeof id === 'object' || typeof id === 'function')) {
+        if (seenRef.indexOf(id) >= 0) continue;
+        seenRef.push(id); total++; if (out.length < 50) out.push(copy); continue;
+      } else key = 'name:' + copy.name;
+      if (seen[key]) continue;
+      seen[key] = true;
+      total++; if (out.length < 50) out.push(copy);
+    }
+    out.more = total - out.length; return out; // П28NY28-NY04 усечение рендера названо числом, не молчит
+  }
   function deltaPill(v, kind, title){
-    if (v == null || !isFinite(v)) return '';
-    var r = kind === 'pct' || kind === 'dec2' ? Math.round(v * 100) / 100 : Math.round(v);
-    if (!r) return '';
-    var up = r > 0;
-    var num = kind === 'pct' ? Math.abs(r).toFixed(2).replace('.', ',') + '%'
-      : kind === 'dec2' ? Math.abs(r).toFixed(2).replace('.', ',')
+    // FE26: строка — не дельта; кап по виду (винрейт не прыгает на 1e12%).
+    if (typeof v !== 'number' || !isFinite(v)) return '';
+    var cap = kind === 'pct' || kind === 'dec2' ? 100 : 100000;
+    if (Math.abs(v) > cap) return '';
+    var r = (kind === 'pct' || kind === 'dec2') ? Math.sign(v) * Number((function(){ var s=String(Math.abs(v)); var m=/^(\d+)(?:\.(\d+))?$/.exec(s); if(!m) return Math.abs(v).toFixed(2); var frac=(m[2]||'')+'000'; var cents=Number(m[1])*100+Number(frac.slice(0,2)); if(frac[2]>='5') cents+=1; return Math.floor(cents/100)+'.'+String(cents%100).padStart(2,'0'); })()) : Math.sign(v) * Math.round(Math.abs(v)); // П28MB28-ME03 десятичный half-up, как главное окно ZC01: 1,005 -> +1,01%
+    // DH1126-FM07: краевой гард как pct(): 99,999% — не «+100,00%».
+    if (kind === 'pct' && Math.abs(v) < 100 && Math.abs(r) >= 100) r = Math.sign(v) * 99.99;
+    var sep = toastLang === 'en' ? '.' : ',';
+    /* DH1506D16-ZEN06 малая ненулевая дельта видима со знаком и %: <+0,01% / >−0,01%, как fmtDelta */
+    var smallZEN = !r && v !== 0;
+    if (!r && !smallZEN) return '';
+    var up = smallZEN ? v > 0 : r > 0;
+    var num = smallZEN ? '0' + sep + '01' + (kind === 'pct' ? '%' : '')
+      : kind === 'pct' ? Math.abs(r).toFixed(2).replace('.', sep) + '%'
+      : kind === 'dec2' ? Math.abs(r).toFixed(2).replace('.', sep)
       : fmt(Math.abs(r));
-    return ' <span class="delta-pill ' + (up ? 'up' : 'down') + '" role="img" aria-label="' + esc((title ? title + ': ' : '') + (up ? 'рост ' : 'снижение ') + num) + '"' + (title ? ' title="' + esc(title) + '"' : '') + '>' + (up ? '+' : '−') + num + ' ' + (up ? '↗' : '↘') + '</span>';
+    if (smallZEN && kind !== 'pct' && kind !== 'dec2') num = '1';
+    var signZEN = smallZEN ? (up ? '<+' : '>−') : (up ? '+' : '−');
+    return ' <span class="delta-pill ' + (up ? 'up' : 'down') + '" role="img" aria-label="' + esc((title ? title + ': ' : '') + (up ? toastLabel('growth') + ' ' : toastLabel('decline') + ' ') + signZEN + num) + '"' + (title ? ' title="' + esc(title) + '"' : '') + '>' + signZEN + num + ' ' + (up ? '↗' : '↘') + '</span>';
   }
-  function plural(n, one, few, many){ n = Math.abs(Math.round(Number(n) || 0)); var a = n % 100, b = a % 10; if (a > 10 && a < 20) return many; if (b > 1 && b < 5) return few; if (b === 1) return one; return many; }
-  function esc(s){ return String(s==null?'':s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;').replace(/'/g,'&#39;'); }
-  function stopRot(){ if (rotTimer) { clearInterval(rotTimer); rotTimer = null; } }
+  // ПBJ4-230: язык попапа — из настроек приложения (getState), lang и
+  // ключевые подписи следуют за UI, а не статичный ru.
+  var toastLang = 'ru';
+  // FG05-230: все подписи попапа через словарь (остаток BR03).
+  var TOAST_LABELS = {
+    ru: { battleReview: 'Разбор боя', scrollArea: 'прокручиваемая область', win: 'Победа', loss: 'Поражение', done: 'Бой окончен', dmg: 'Урон', frags: 'Фраги', xp: 'Опыт', totalDamage: 'Итого урона', totalFrags: 'Итого фрагов', totalXp: 'Итого опыта', sessionWinrate: 'Винрейт за сессию', sessionAvgDamage: 'Средний урон за сессию', recordAll: 'Рекорд по урону за всё время наблюдений!', recordSession: 'Рекорд по урону этой сессии!', goalDay: 'Дневная цель', goalDayWr: 'Дневная цель по винрейту', test: 'ТЕСТ — бой не настоящий, цифры примерные', preliminary: 'Предварительно — по экрану результатов; официальные цифры подставит API', preliminaryUpdate: 'Уточнение по API — официальные цифры того же боя', credits: 'Кредиты', advice: 'Совет', adviceAi: 'совет ИИ', adviceLocal: 'локальный совет', /* DH1806D16-ZGG05 */ replay: 'Реплей', assisted: 'ассист', blocked: 'блок', lineup: 'состав', players: 'игроков', inSessionTab: 'во вкладке «Сессия»', sessionTab: 'Сессия', close: 'Закрыть', vsAvg: 'Против среднего игрока на танке', growth: 'рост', decline: 'снижение', battlesFinished: 'окончилось', streakWin: 'подряд', streakLoss: 'подряд', pause: 'пауза?', mastery: 'Знак классности', masteryGained: 'получен за этот бой', masteryForBattle: 'за бой!', tankCard: 'Открыть карточку танка', tankImage: 'Картинка танка', noTankImage: "картинки танка нет", tankUnknown: 'Танк не определён', copied: 'Скопировано', mastery4: 'Мастер', mastery3: '1-я степень', mastery2: '2-я степень', mastery1: '3-я степень', freshnessUnknown: "время данных неизвестно", freshnessAt: 'данные на {time}', freshnessStale: 'данные на {time} — устарели ({age} назад)', ageMin: 'мин', ageHour: 'ч', ageDay: 'дн.', ageSec: 'с', medalsMore: 'и ещё {n}', copyFailed: 'Не удалось скопировать', copyLateKept: 'Позднее копирование не затерло буфер: в нём осталось последнее скопированное.', copyLateDone: 'Скопировано поздно — буфер обмена обновлён только сейчас.', loading: 'Загрузка…' },
+    en: { battleReview: 'Battle review', scrollArea: 'scrollable area', win: 'Victory', loss: 'Defeat', done: 'Battle finished', dmg: 'Damage', frags: 'Frags', xp: 'XP', totalDamage: 'Total damage', totalFrags: 'Total frags', totalXp: 'Total XP', sessionWinrate: 'Session winrate', sessionAvgDamage: 'Session avg damage', recordAll: 'Damage record for all observed time!', recordSession: 'Damage record for this session!', goalDay: 'Daily goal', goalDayWr: 'Daily winrate goal', test: 'TEST — not a real battle, figures are approximate', preliminary: 'Preliminary — from the results screen; official figures will come from the API', preliminaryUpdate: 'API update — official figures for the same battle', credits: 'Credits', advice: 'Advice', adviceAi: 'AI advice', adviceLocal: 'local advice', /* DH1806D16-ZGG05 */ replay: 'Replay', assisted: 'assist', blocked: 'blocked', lineup: 'lineup', players: 'players', inSessionTab: 'in the Session tab', sessionTab: 'Session', close: 'Close', vsAvg: 'Vs the average player on this tank', growth: 'up', decline: 'down', battlesFinished: 'finished', streakWin: 'in a row', streakLoss: 'in a row', pause: 'take a break?', mastery: 'Mastery mark', masteryGained: 'earned in this battle', masteryForBattle: 'this battle!', tankCard: 'Open tank card', tankImage: 'Tank image', noTankImage: 'no tank image', tankUnknown: 'Tank not identified', copied: 'Copied', mastery4: 'Master', mastery3: '1st class', mastery2: '2nd class', mastery1: '3rd class', freshnessUnknown: 'data time unknown', freshnessAt: 'data as of {time}', freshnessStale: 'data as of {time} — stale ({age} ago)', ageMin: 'min', ageHour: 'h', ageDay: 'd', ageSec: 's', medalsMore: 'and {n} more', copyFailed: 'Could not copy', copyLateKept: 'Late copy did not overwrite the clipboard: it still holds the last copied text.', copyLateDone: 'Copied late — clipboard updated only now.', loading: 'Loading…' },
+    uk: { battleReview: 'Розбір бою', scrollArea: 'область прокручування', win: 'Перемога', loss: 'Поразка', done: 'Бій завершено', dmg: 'Шкода', frags: 'Фраги', xp: 'Досвід', totalDamage: 'Разом шкоди', totalFrags: 'Разом фрагів', totalXp: 'Разом досвіду', sessionWinrate: 'Вінрейт за сесію', sessionAvgDamage: 'Середня шкода за сесію', recordAll: 'Рекорд шкоди за весь час спостережень!', recordSession: 'Рекорд шкоди цієї сесії!', goalDay: 'Денна ціль', goalDayWr: 'Денна ціль за вінрейтом', test: 'ТЕСТ — бій не справжній, цифри приблизні', preliminary: 'Попередньо — за екраном результатів; офіційні цифри підставить API', preliminaryUpdate: 'Уточнення за API — офіційні цифри того ж бою', credits: 'Кредити', advice: 'Порада', adviceAi: 'порада ШІ', adviceLocal: 'локальна порада', /* DH1806D16-ZGG05 */ replay: 'Реплей', assisted: 'асист', blocked: 'блок', lineup: 'склад', players: 'гравців', inSessionTab: 'у вкладці «Сесія»', sessionTab: 'Сесія', close: 'Закрити', vsAvg: 'Проти середнього гравця на танку', growth: 'зростання', decline: 'зниження', battlesFinished: 'завершено', streakWin: 'поспіль', streakLoss: 'поспіль', pause: 'пауза?', mastery: 'Знак класності', masteryGained: 'отримано за цей бій', masteryForBattle: 'за бій!', tankCard: 'Відкрити картку танка', tankImage: 'Картинка танка', noTankImage: 'картинки танка немає', tankUnknown: 'Танк не визначено', copied: 'Скопійовано', mastery4: 'Майстер', mastery3: '1-й ступінь', mastery2: '2-й ступінь', mastery1: '3-й ступінь', freshnessUnknown: 'час даних невідомий', freshnessAt: 'дані на {time}', freshnessStale: 'дані на {time} — застаріли ({age} тому)', ageMin: 'хв', ageHour: 'год', ageDay: 'дн.', ageSec: 'с', medalsMore: 'і ще {n}', copyFailed: 'Не вдалося скопіювати', copyLateKept: 'Пізнє копіювання не затерло буфер: у ньому залишилося останнє скопійоване.', copyLateDone: 'Скопійовано пізно — буфер обміну оновлено лише зараз.', loading: 'Завантаження…' }
+  };
+  function toastLabel(k) { return (TOAST_LABELS[toastLang] || TOAST_LABELS.ru)[k]; }
+  function masteryLabel(mark) { return toastLabel('mastery' + mark) || toastLabel('mastery'); } // DH1126-FM09
+  function toastPlural(n, kind) {
+    var forms = {
+      ru: { battle: ['бой', 'боя', 'боёв'], win: ['победа', 'победы', 'побед'], loss: ['поражение', 'поражения', 'поражений'], player: ['игрок', 'игрока', 'игроков'] },
+      en: { battle: ['battle', 'battles', 'battles'], win: ['win', 'wins', 'wins'], loss: ['loss', 'losses', 'losses'], player: ['player', 'players', 'players'] },
+      uk: { battle: ['бій', 'бої', 'боїв'], win: ['перемога', 'перемоги', 'перемог'], loss: ['поразка', 'поразки', 'поразок'], player: ['гравець', 'гравці', 'гравців'] }
+    }[toastLang] || null;
+    var f = (forms || { battle: ['бой', 'боя', 'боёв'], win: ['победа', 'победы', 'побед'], loss: ['поражение', 'поражения', 'поражений'], player: ['игрок', 'игрока', 'игроков'] })[kind];
+    if (toastLang === 'en') return n === 1 ? f[0] : f[1]; // П24AS-LD01: en — только 1 против остальных
+    return plural(n, f[0], f[1], f[2]);
+  }
+  // П23AB-BR03/BR04: язык/тема/заголовок попапа применяются не только при
+  // загрузке окна: окно переиспользуется (hide), поэтому тот же срез
+  // приходит по onState при каждой смене настроек и в payload боя.
+  function applyToastState(s) {
+    var language = s && s.settings && typeof s.settings.language === 'string' ? s.settings.language.trim().toLowerCase() : s && s.settings && s.settings.language; /* DH2106D16-ZIP06 enum каноном */
+    var langChangedVB = (language === 'en' || language === 'uk' || language === 'ru') && language !== toastLang;
+    var flagZIP = function (v) { return v === undefined || v === null ? undefined : v === true || v === 1 || v === 1n || (typeof v === 'string' && ['true', '1', 'yes', 'y', 'on', 'enabled', 'да', 'вкл', 'включено'].indexOf(v.trim().toLowerCase()) >= 0) ? true : v === false || v === 0 || v === 0n || (typeof v === 'string' && ['false', '0', 'no', 'n', 'off', 'disabled', 'нет', 'не', 'выкл', 'выключено'].indexOf(v.trim().toLowerCase()) >= 0) ? false : undefined; }; /* DH2106D16-ZIP06 видимый попап тем же словарём, что ядро */
+    var modelVB = flagZIP(s && s.settings ? s.settings.popupModel : undefined); /* DH2106D16-ZIP06 */
+    var adviceVB = flagZIP(s && s.settings ? s.settings.popupAdvice : undefined); /* DH2106D16-ZIP06 */
+    if (cur && !closing && (langChangedVB || modelVB !== undefined || adviceVB !== undefined)) {
+      if (langChangedVB) toastLang = language;
+      if (modelVB !== undefined) cur.popupModel = modelVB;
+      if (adviceVB !== undefined) {
+        if (adviceVB === false && cur.advice) { cur._adviceStashVB = cur.advice; cur.advice = null; }
+        if (adviceVB === true && !cur.advice && cur._adviceStashVB) { cur.advice = cur._adviceStashVB; cur._adviceStashVB = null; }
+      }
+      render(cur, true); // ПDH0426D16-VB02/VB03 язык и модель/совет перерисовывают видимый попап
+    }
+    document.body.dataset.colorblind = flagZIP(s && s.settings ? s.settings.colorblind : undefined) === true ? 'true' : 'false'; /* DH2106D16-ZIP06 */ // DH2024-A3
+    // BQ05: тема и акцент попапа — из настроек, белый список.
+    var uiTheme = s && s.settings && typeof s.settings.uiTheme === 'string' ? s.settings.uiTheme.trim().toLowerCase() : s && s.settings && s.settings.uiTheme; /* DH2106D16-ZIP06 */
+    document.body.dataset.uiTheme = ['premium', 'military', 'neon', 'light', 'emerald', 'ice'].includes(uiTheme) ? uiTheme : 'premium';
+    var accent = s && s.settings && typeof s.settings.accent === 'string' ? s.settings.accent.trim().toLowerCase() : s && s.settings && s.settings.accent; /* DH2106D16-ZIP06 */
+    document.body.dataset.accent = ['orange', 'blue', 'green', 'purple', 'red'].includes(accent) ? accent : 'orange';
+    // П23BC-ER05: эффективная схема (colorScheme system/light поверх темы) и стиль кнопок/шрифта.
+    var colorScheme = s && s.settings && typeof s.settings.colorScheme === 'string' ? s.settings.colorScheme.trim().toLowerCase() : s && s.settings && s.settings.colorScheme; /* DH2106D16-ZIP06 */
+    // П23BN-FU04 + П28MU28DH-MU01: system работает только поверх premium;
+    // светлая тема всегда light, не-премиум тёмная всегда dark, как главное окно.
+    document.body.dataset.scheme = colorScheme === 'system' && document.body.dataset.uiTheme === 'premium'
+      ? ((window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches) ? 'dark' : 'light')
+      : (document.body.dataset.uiTheme === 'light' || (document.body.dataset.uiTheme === 'premium' && colorScheme === 'light')) ? 'light' : 'dark';
+    var uiStyle = s && s.settings && typeof s.settings.uiStyle === 'string' ? s.settings.uiStyle.trim().toLowerCase() : s && s.settings && s.settings.uiStyle; /* DH2106D16-ZIP06 */
+    document.body.dataset.uiStyle = ['classic', 'rounded', 'strict'].includes(uiStyle) ? uiStyle : 'classic';
+    if (language === 'en' || language === 'uk' || language === 'ru') {
+      toastLang = language;
+      document.documentElement.lang = language;
+    }
+    document.title = 'Blitz Stats — ' + toastLabel('done');
+    var loadingEl = document.getElementById('toastLoading');
+    if (loadingEl) loadingEl.textContent = toastLabel('loading'); // П29PS29-PS05
+  }
+  try {
+    if (window.blitz && window.blitz.getState) window.blitz.getState().then(applyToastState).catch((e) => { if (globalThis.__blitzNoteSwallowed) globalThis.__blitzNoteSwallowed(e); });
+    if (window.blitz && window.blitz.onState) window.blitz.onState(applyToastState);
+  } catch (e) { if (globalThis.__blitzNoteSwallowed) globalThis.__blitzNoteSwallowed(e); }
+  function plural(n, one, few, many){ if(typeof n!=='number'||!isFinite(n)) return many; if(!Number.isInteger(n)) return few; n = Math.abs(n); var a = n % 100, b = a % 10; if (a > 10 && a < 20) return many; if (b > 1 && b < 5) return few; if (b === 1) return one; return many; } // П23J-AZ
+  function esc(s){ return String(s==null?'':s).replace(/(?:[\u00ad\u061c\u061d\u115f\u1160\u180e\u200b\u200e\u200f\u2028\u2029\u202a-\u202e\u2060-\u2064\u2066-\u206f\u2800\u3164\ufeff\uffa0\ufff9-\ufffb]|\u034f|\u17b4|\u17b5|[\u180b-\u180d]|[\ufe00-\ufe0f]|\u{e0001}|[\u{e0020}-\u{e007f}]|[\u{e0100}-\u{e01ef}])/gu /* DH1529D16-ZER01 невидимки как cleanNicknameDisplay */,'').split('').filter(c=>c==='\t'||c==='\n'||c==='\r'||(c.charCodeAt(0)>=32&&!(c.charCodeAt(0)>=127&&c.charCodeAt(0)<=159))).join('').replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;').replace(/'/g,'&#39;').replace(/`/g,'&#96;'); } // П28JF-ZP01
+  // 2.3.0: метка свежести фактов совета (freshnessLabel из main,
+  // external-p1-230 adviceFreshness). Печатаем только известные формы
+  // «данные на HH:MM» / stale-вариант / unknown; старый payload без
+  // метки и мусор — честное «время данных неизвестно» (паттерн
+  // index.html), время не выдумываем и чужую строку не рендерим.
+  function freshnessText(v){
+    // DH1126-FM09: производитель (main) пишет русскую форму — парсим её
+    // и печатаем на языке попапа через словарь; чужую строку не рендерим.
+    if (typeof v === 'string') {
+      var s = v.trim();
+      if (s === TOAST_LABELS.ru.freshnessUnknown) return toastLabel('freshnessUnknown');
+      var m = /^данные на ((?:\d{2}\.\d{2}(?:\.\d{4})? )?(?:[01]\d|2[0-3]):[0-5]\d)(?: — устарели \((?:(меньше 1 с)|([\d\s\u00A0\u202F]{1,12}) (мин|ч|дн\.|с)(?: ([\d]{1,3}) (мин|ч))?) назад\))?$/.exec(s); /* ZDF02 составной возраст производителя */
+      if (m) {
+        // П28LU28-LX03: календарь даты производителя проверяется —
+        // 99.99.9999 и 31.02.2026 не печатаются как факт.
+        var dm = /^(\d{2})\.(\d{2})(?:\.(\d{4}))? /.exec(m[1]);
+        if (dm) {
+          var dd = +dm[1], mo = +dm[2], yy = dm[3] ? +dm[3] : 2024;
+          var rt = new Date(Date.UTC(yy, mo - 1, dd));
+          if (rt.getUTCFullYear() !== yy || rt.getUTCMonth() !== mo - 1 || rt.getUTCDate() !== dd)
+            return toastLabel('freshnessUnknown');
+        }
+        // П27FN-WF07: дата производителя DD.MM.YYYY переформатируется по
+        // локали попапа (en — MM/DD/YYYY, иначе 02.01 читается 1 февраля),
+        // возраст с группировкой производителя парсится и печатается по
+        // локали попапа.
+        var locTime = m[1].replace(/^(\d{2})\.(\d{2})(\.\d{4})? /, function (_all, dd, mm, yy) {
+          return toastLang === 'en' ? mm + '/' + dd + (yy ? '/' + yy.slice(1) : '') + ' ' : dd + '.' + mm + (yy || '') + ' ';
+        });
+        if (!m[2] && !m[3]) return toastLabel('freshnessAt').replace('{time}', locTime);
+        var locAge = toastLang === 'en' ? 'en-US' : toastLang === 'uk' ? 'uk-UA' : 'ru-RU';
+        var unitOf = function (u) { return u === 'мин' ? toastLabel('ageMin') : u === 'ч' ? toastLabel('ageHour') : u === 'с' ? toastLabel('ageSec') : toastLabel('ageDay'); };
+        var numOf = function (x) { var n = Number(String(x).replace(/[\s\u00A0\u202F]/g, '')); return isFinite(n) ? n.toLocaleString(locAge) : x; };
+        var ageTxt = m[2]
+          ? (toastLang === 'en' ? 'less than 1 ' + toastLabel('ageSec') : toastLang === 'uk' ? 'менше 1 ' + toastLabel('ageSec') : 'меньше 1 ' + toastLabel('ageSec'))
+          : numOf(m[3]) + ' ' + unitOf(m[4]) + (m[5] ? ' ' + numOf(m[5]) + ' ' + unitOf(m[6]) : '');
+        return toastLabel('freshnessStale').replace('{time}', locTime).replace('{age}', ageTxt);
+      }
+    }
+    return toastLabel('freshnessUnknown');
+  }
   var closing = false;
-  function close(){
+  var closeTimer = null; // DH2049-I: таймер fade можно отменить новым боем
+  var popupGen = 0; // поколение попапа: устаревший таймер чужой показ не прячет
+  function close(forBattleId){
+    // П23BZ-GX01: закрытие несёт идентичность боя, для которого взведено:
+    // устаревший таймер прежнего боя уже показанный следующий не прячет.
+    var battleId = forBattleId !== undefined ? forBattleId : (cur && cur.battleId != null ? cur.battleId : (cur && cur.preliminaryKey != null ? cur.preliminaryKey : null)); /* П26EC-UA04 */
+    if (battleId != null && cur && cur.battleId != null && !sameBattleId(battleId, cur.battleId)) return; // П25CD-OP01 канон
     if (closing) return; // идемпотентно: повторный клик/таймер не двоит закрытие
+    if (queueTimer) { clearTimeout(queueTimer); queueTimer = null; } // П23BV-GP04
     closing = true;
+    clearPauseCap(); /* П26ED-UE01 */
     if (timer) { clearTimeout(timer); timer = null; }
-    remaining = 0;
+    remaining = null;
     deadline = 0;
+    var wasFocused = focused; // П24AZ-LY02: фокус-пауза снимается тем же каналом
     hovering = false;
-    stopRot();
+    focused = false;
+    // DH2049-I: закрытие под курсором обязано сбросить hover в main,
+    // иначе следующий попап останется без main-страховки.
+    try { if (window.blitz.battleToastHover) window.blitz.battleToastHover(false).catch((e)=>{ if (globalThis.__blitzNoteSwallowed) globalThis.__blitzNoteSwallowed(e); }); } catch (e) { if (globalThis.__blitzNoteSwallowed) globalThis.__blitzNoteSwallowed(e); }
+    if (wasFocused) { try { if (window.blitz.battleToastHover) window.blitz.battleToastHover(false, 'focus'); } catch (e) { if (globalThis.__blitzNoteSwallowed) globalThis.__blitzNoteSwallowed(e); } }
     toast.classList.add('closing');
-    setTimeout(function(){ try { window.blitz.closeBattleToast(); } catch(e){} }, reduced ? 0 : 350);
+    var gen = popupGen;
+    if (closeTimer) clearTimeout(closeTimer);
+    closeTimer = setTimeout(function(){ closeTimer = null; if (gen !== popupGen) return; if (pendingShow && pendingShowAt && Date.now() - pendingShowAt > 60000) { announceExpiredQueueVB(); pendingShow = null; pendingCount = 0; } /* П26EC-UA03 TTL очереди при ручном закрытии, как mouseleave/focusout */ if (pendingShow) { var p = pendingShow; pendingShow = null; closing = false; toast.classList.remove('closing'); show(p); return; } try { window.blitz.closeBattleToast(battleId); } /* П23BZ-GX01 */ catch (e) { if (globalThis.__blitzNoteSwallowed) globalThis.__blitzNoteSwallowed(e); } }, reduced ? 0 : 350); // П23BV-GP04: очередь показывается после текущего
   }
   function armTimer(ms){
     if (timer) { clearTimeout(timer); timer = null; }
-    if (!(ms > 0)) { remaining = 0; deadline = 0; return; } // «не закрывать сам»
+    if (!(ms > 0)) { remaining = null; deadline = 0; armedMs = 0; clearPauseCap(); return; } // «не закрывать сам» П28JJ-ZT01: кап прежнего срока снят
+    armedMs = ms;
     remaining = ms;
-    if (hovering) return;
+    if (hovering || focused) { armPauseCap(); return; } /* П26ED-UE01: показ под припаркованным курсором тоже капирован */
     deadline = Date.now() + ms;
-    timer = setTimeout(close, ms);
+    var armBattleId = cur && cur.battleId != null ? cur.battleId : null; // П23BZ-GX01
+    timer = setTimeout(function(){ close(armBattleId); }, ms);
   }
-  function drawModel(d){
-    // ПРЕНД-C2: прежнее вращение останавливается ДО фолбэка на иконку,
-    // иначе rotTimer живёт в скрытом окне.
-    stopRot();
-    var cv = document.getElementById('tankCanvas');
-    if (!cv) return;
-    var model = null;
+  // 2.3.0: картинка танка — тот же единый resolver, что у виджета
+  // сессии и «Техники» (tank-image230.js): локальный
+  // assets/offline/tanks/big/<id>.webp. Качественной 3D-модели в
+  // проекте нет, поэтому схематичная процедурная модель не
+  // показывается; нет картинки — честная плашка-эмблема с подписью
+  // танка, не битая картинка.
+  // ПСТАТ230: плашка строится DOM-узлами, подпись танка — только
+  // textContent/aria-label (не разметка); вид и классы прежние.
+  function tankFallbackEl(label){
+    var box = document.createElement('div');
+    box.className = 'tankfallback'; box.setAttribute('role', 'img');
+    box.setAttribute('aria-label', label + ' — ' + toastLabel('noTankImage')); // DH1126-FM09
+    var svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+    svg.setAttribute('viewBox', '0 0 24 24'); svg.setAttribute('fill', 'none');
+    svg.setAttribute('stroke', 'currentColor'); svg.setAttribute('stroke-width', '1.6');
+    svg.setAttribute('aria-hidden', 'true');
+    var shield = document.createElementNS('http://www.w3.org/2000/svg', 'path');
+    shield.setAttribute('d', 'M12 3l7 3v5c0 4.5-3 8.5-7 10-4-1.5-7-5.5-7-10V6l7-3z');
+    var star = document.createElementNS('http://www.w3.org/2000/svg', 'path');
+    star.setAttribute('d', 'M12 8l1.2 2.4L16 11l-2 2 .5 2.8L12 14.5l-2.5 1.3L10 13l-2-2 2.8-.6L12 8z');
+    star.setAttribute('fill', 'currentColor'); star.setAttribute('stroke', 'none');
+    svg.appendChild(shield); svg.appendChild(star); box.appendChild(svg);
+    var name = document.createElement('div'); name.className = 'fbname'; name.textContent = label; name.title = label; /* П28LZ28-MC05 */
+    var cap = document.createElement('div'); cap.className = 'fbcaption'; cap.textContent = toastLabel('noTankImage'); // DH1126-FM09
+    box.appendChild(name); box.appendChild(cap);
+    return box;
+  }
+  function showTankImage(d){
+    var stage = document.getElementById('tankStage');
+    if (!stage) return;
+    var visual = null;
     try {
-      if (window.Tank3DModel && Tank3DModel.buildModel)
-        model = Tank3DModel.buildModel(d.tankType || '', d.tankTier || 8, { name: d.tank || '', damage: d.gunDamage || null });
-    } catch (e) { model = null; }
-    if (!model) { // честный фолбэк на иконку танка
-      var stage = cv.parentNode;
-      if (d.tankId) stage.innerHTML = '<img class="tankicon" src="../assets/offline/tanks/big/' + Number(d.tankId) + '.webp" alt="" onerror="this.parentNode.remove()">';
-      else stage.remove();
+      if (window.TankImage230 && TankImage230.popupTankVisual)
+        visual = TankImage230.popupTankVisual({ tankId: d.tankId, name: d.tank, image: d.tankImage }, {});
+    } catch (e) { visual = null; if (globalThis.__blitzNoteSwallowed) globalThis.__blitzNoteSwallowed(e); }
+    if (!visual || visual.kind === 'fallback') {
+      stage.replaceChildren(tankFallbackEl(visual ? visual.label : (d.tank || toastLabel('tankUnknown'))));
       return;
     }
-    var draw = function(){ try { Tank3DModel.drawModel(cv, model, 8, rotY); } catch (e) {} };
-    draw();
-    stopRot();
-    if (!reduced) {
-      // Медленное вращение лёгким таймером: модель из 6 боксов,
-      // кадр — десятки полигонов, появление попапа не тормозит.
-      rotTimer = setInterval(function(){ rotY = (rotY + 1.2) % 360; draw(); }, 50);
-    }
+    var img = document.createElement('img');
+    img.className = 'tankicon';
+    img.draggable = false; // DH0926D16-ZZ03
+    img.alt = ''; img.setAttribute('aria-hidden', 'true'); // DH0926D16-ZZ05 имя уже в доступном имени блока и подписи .tankname
+    img.onerror = function(){ // П27IB-YS03: ошибка big XI-танка — его плашка по имени, затем честная эмблема
+      var next = null;
+      try { if (window.TankImage230 && TankImage230.nextFallbackSrc) next = TankImage230.nextFallbackSrc({ tankId: d.tankId, name: d.tank, stage: img.dataset.fbk || '0', src: img.src || '' }); } catch (e) { next = null; if (globalThis.__blitzNoteSwallowed) globalThis.__blitzNoteSwallowed(e); }
+      if (next && next.src && next.src.indexOf('/tanks/xi/') !== -1 && img.dataset.fbk !== '2') { img.dataset.fbk = next.stage; img.src = next.src; return; }
+      stage.replaceChildren(tankFallbackEl(visual.label));
+    };
+    img.src = visual.src;
+    stage.appendChild(img);
   }
   function countUp(el, to){
     if (!el || to == null || reduced) return;
+    if (countUpTimer) { clearInterval(countUpTimer); countUpTimer = null; } // П28MW28-MW10
     var started = Date.now(), dur = 450;
-    var iv = setInterval(function(){
+    var iv = countUpTimer = setInterval(function(){
       var t = (Date.now() - started) / dur;
-      if (t >= 1 || !el.isConnected) { clearInterval(iv); if (el.isConnected) el.textContent = fmt(to); return; }
+      if (t >= 1 || reduced || !el.isConnected) { clearInterval(iv); if (countUpTimer === iv) countUpTimer = null; if (el.isConnected) el.textContent = fmt(to); return; }
       var eased = 1 - Math.pow(1 - t, 3);
       el.textContent = fmt(Math.round(to * eased));
     }, 30);
   }
+  // DH1349-HV03: обогащение того же боя не сносит место чтения:
+  // прокрутка .main, выделение совета и фокус сохраняются вокруг
+  // полного перерендера (очередь нового боя защищал GP04, update — нет).
+  function captureReadingPlace(){
+    var main = toast.querySelector('.main');
+    if (!main) return null;
+    var place = { scrollTop: main.scrollTop, focused: document.activeElement === main, selStart: null, selEnd: null };
+    try {
+      var sel = window.getSelection();
+      if (sel && sel.rangeCount && !sel.isCollapsed && main.contains(sel.anchorNode) && main.contains(sel.focusNode)) {
+        var pre = document.createRange(); pre.selectNodeContents(main); pre.setEnd(sel.anchorNode, sel.anchorOffset);
+        var a = pre.toString().length;
+        pre = document.createRange(); pre.selectNodeContents(main); pre.setEnd(sel.focusNode, sel.focusOffset);
+        var b = pre.toString().length;
+        place.selStart = Math.min(a, b); place.selEnd = Math.max(a, b);
+      }
+    } catch (e) { if (globalThis.__blitzNoteSwallowed) globalThis.__blitzNoteSwallowed(e); }
+    return place;
+  }
+  function restoreReadingPlace(place){
+    if (!place) return;
+    var main = toast.querySelector('.main');
+    if (!main) return;
+    main.scrollTop = place.scrollTop;
+    if (place.focused) { try { main.focus({ preventScroll: true }); } catch (e) { main.focus(); } }
+    if (place.selStart == null || place.selEnd == null || place.selEnd <= place.selStart) return;
+    try {
+      var walker = document.createTreeWalker(main, NodeFilter.SHOW_TEXT);
+      var node, pos = 0, startNode = null, startOff = 0, endNode = null, endOff = 0;
+      while ((node = walker.nextNode())) {
+        var len = node.nodeValue.length;
+        if (!startNode && place.selStart <= pos + len) { startNode = node; startOff = place.selStart - pos; }
+        if (place.selEnd <= pos + len) { endNode = node; endOff = place.selEnd - pos; break; }
+        pos += len;
+      }
+      if (startNode && endNode) {
+        var range = document.createRange();
+        range.setStart(startNode, startOff); range.setEnd(endNode, endOff);
+        var sel = window.getSelection(); sel.removeAllRanges(); sel.addRange(range);
+      }
+    } catch (e) { if (globalThis.__blitzNoteSwallowed) globalThis.__blitzNoteSwallowed(e); }
+    main.scrollTop = place.scrollTop; // выделение не дёргает прокрутку
+  }
   function render(d, isUpdate){
+    var readingPlace = isUpdate ? captureReadingPlace() : null; // DH1349-HV03
     var isWin = d.win === true, isLoss = d.win === false;
     toast.className = isWin ? 'win' : (isLoss ? 'loss' : '');
     toast.id = 'toast';
-    var title = d.battles > 1 ? (d.battles + ' ' + plural(d.battles, 'бой', 'боя', 'боёв') + (plural(d.battles, 'бой', 'боя', 'боёв') === 'бой' ? ' окончился' : ' окончились')) : (isWin ? 'Победа' : (isLoss ? 'Поражение' : 'Бой окончен'));
+    var battlesN = (typeof d.battles === 'number' && Number.isInteger(d.battles) && d.battles >= 1) ? d.battles : 1; // ПBO6-230
+    var title = battlesN > 1 ? (fmt(battlesN) + ' ' + toastPlural(battlesN, 'battle') + ' ' + toastLabel('battlesFinished')) : (isWin ? toastLabel('win') : (isLoss ? toastLabel('loss') : toastLabel('done')));
     var mark = isWin ? '✓' : (isLoss ? '✗' : '•');
-    var tank = d.tank ? '<span class="tank"> · ' + esc(d.tank) + '</span>' : '';
-    var dmg = d.battles === 1 ? d.damage : d.totalDamage;
-    var dmgLbl = d.battles === 1 ? 'Урон' : 'Всего урона';
-    var fragsLbl = d.battles === 1 ? 'Фраги' : 'Всего фрагов';
-    var xpLbl = d.battles === 1 ? 'Опыт' : 'Всего опыта';
-    var vs = d.vsAvg || {};
+    var tank = battlesN === 1 && d.tank ? '<span class="tank"> · ' + esc(d.tank) + '</span>' : ''; // ПDH0849-WM09
+    var dmg = battlesN === 1 ? d.damage : d.totalDamage;
+    var dmgLbl = battlesN === 1 ? toastLabel('dmg') : toastLabel('totalDamage');
+    var fragsLbl = battlesN === 1 ? toastLabel('frags') : toastLabel('totalFrags');
+    var xpLbl = battlesN === 1 ? toastLabel('xp') : toastLabel('totalXp');
+    var vs = battlesN === 1 ? (d.vsAvg || {}) : {}; // ПDH0849-WM09: vsAvg одного боя агрегату не приписывается
     var wr = '';
     if (d.sesWinrateBefore != null && d.sesWinrateAfter != null) {
-      wr = 'Винрейт сессии: <b>' + pct(d.sesWinrateBefore) + ' → ' + pct(d.sesWinrateAfter) + '</b>' + deltaPill(d.sesWinrateAfter - d.sesWinrateBefore, 'pct');
+      wr = toastLabel('sessionWinrate') + ': <b>' + pct(d.sesWinrateBefore) + ' → ' + pct(d.sesWinrateAfter) + '</b>' + deltaPill(deltaOf(d.sesWinrateAfter, d.sesWinrateBefore, 100), 'pct');
     } else if (d.sesWinrateAfter != null) {
-      wr = 'Винрейт сессии: <b>' + pct(d.sesWinrateAfter) + '</b>';
+      wr = toastLabel('sessionWinrate') + ': <b>' + pct(d.sesWinrateAfter) + '</b>';
     }
-    var rec = d.record ? ' <span class="record">🏆 Рекорд урона за всё время наблюдений!</span>' : (d.sessionRecord ? ' <span class="record">🏆 Рекорд урона этой сессии!</span>' : '');
+    var rec = battlesN !== 1 ? '' : (d.record === true ? ' <span class="record">🏆 ' + toastLabel('recordAll') + '</span>' : (d.sessionRecord === true ? ' <span class="record">🏆 ' + toastLabel('recordSession') + '</span>' : '')); // ПDH0849-WM09+П28MW28-MW07 строка 'false' — не рекорд
     var dmgDelta = '';
     if (d.sesAvgDamageBefore != null && d.sesAvgDamageAfter != null) {
-      dmgDelta = 'Ср. урон сессии: <b>' + fmt(d.sesAvgDamageBefore) + ' → ' + fmt(d.sesAvgDamageAfter) + '</b>' + deltaPill(d.sesAvgDamageAfter - d.sesAvgDamageBefore, 'int');
+      dmgDelta = toastLabel('sessionAvgDamage') + ': <b>' + fmt(d.sesAvgDamageBefore) + ' → ' + fmt(d.sesAvgDamageAfter) + '</b>' + deltaPill(deltaOf(d.sesAvgDamageAfter, d.sesAvgDamageBefore), 'int');
     } else if (d.sesAvgDamageAfter != null) {
-      dmgDelta = 'Ср. урон сессии: <b>' + fmt(d.sesAvgDamageAfter) + '</b>';
+      dmgDelta = toastLabel('sessionAvgDamage') + ': <b>' + fmt(d.sesAvgDamageAfter) + '</b>';
     }
     var streakHtml = '';
-    if (d.streak && d.streak.n >= 2) {
-      streakHtml = '<span class="streak ' + (d.streak.win ? 'win' : 'loss') + '">' + (d.streak.win ? '🔥 ' : '') + d.streak.n + ' ' + plural(d.streak.n, 'победа', 'победы', 'побед') + (d.streak.win ? ' подряд' : ' подряд — пауза?') + '</span>';
-      if (!d.streak.win) streakHtml = '<span class="streak loss">' + d.streak.n + ' ' + plural(d.streak.n, 'поражение', 'поражения', 'поражений') + ' подряд</span>';
+    if (battlesN === 1 && d.streak && Number.isInteger(d.streak.n) && d.streak.n >= 2 && d.streak.n <= 100000 && typeof d.streak.win === 'boolean') {
+      streakHtml = '<span class="streak ' + (d.streak.win ? 'win' : 'loss') + '">' + (d.streak.win ? '🔥 ' : '') + fmt(d.streak.n) + ' ' + toastPlural(d.streak.n, d.streak.win ? 'win' : 'loss') + ' ' + toastLabel(d.streak.win ? 'streakWin' : 'streakLoss') + '</span>';
     }
     var goalHtml = '';
-    if (d.goal) {
+    if (battlesN === 1 && goalSane(d.goal)) { // ПDH0849-WM09
       var g = d.goal;
+      // П27HT-YN02: процент и галочка выводятся из cur/target, payload
+      // pct/done не источник факта (рассинхрон не печатает полную полосу).
+      var goalDone = g.cur >= g.target;
       var gTxt = g.kind === 'battles'
-        ? 'Цель дня: ' + g.cur + ' / ' + g.target + ' ' + plural(g.target, 'бой', 'боя', 'боёв') + (g.done ? ' ✓' : '')
-        : 'Цель дня по винрейту: ' + pct(g.cur) + ' / ' + g.target + '%' + (g.done ? ' ✓' : '');
-      goalHtml = '<div class="goal">' + esc(gTxt) + '<div class="goalbar"><i style="width:' + Math.max(0, Math.min(100, g.pct || 0)) + '%"></i></div></div>';
+        ? toastLabel('goalDay') + ': ' + fmt(g.cur) + ' / ' + fmt(g.target) + ' ' + toastPlural(g.target, 'battle') + (goalDone ? ' ✓' : '')
+        : toastLabel('goalDayWr') + ': ' + pct(g.cur) + ' / ' + pct(g.target) + (goalDone ? ' ✓' : '');
+      var goalPct = Math.max(0, Math.min(100, (g.cur / g.target) * 100));
+      var goalAriaZEU = goalDone ? 100 : Math.max(g.cur > 0 ? 1 : 0, Math.min(99, Math.round(goalPct))); /* DH1526D16-ZEU03 99,6% не объявляется выполненными 100, ненулевой прогресс не 0 */
+      goalHtml = '<div class="goal">' + esc(gTxt) + '<div class="goalbar" role="progressbar" aria-label="' + esc(toastLabel(g.kind === 'winrate' ? 'goalDayWr' : 'goalDay')) + '" aria-valuemin="0" aria-valuemax="100" aria-valuenow="' + goalAriaZEU + '"><i style="width:' + goalPct + '%"></i></div></div>';
     }
     var medalsHtml = '';
-    if (d.medals && d.medals.length) {
-      medalsHtml = '<div class="medals">' + d.medals.map(function(m){
+    var medalsList = battlesN === 1 ? medalsSane(d.medals) : []; // ПDH0849-WM09: медали одного боя агрегату не приписываются // ПBO6-230: [null] не роняет render; без имени/дубли — не медали
+    if (medalsList.length) {
+      medalsHtml = '<div class="medals">' + medalsList.map(function(m){
         // ПИДЕАЛ: удалённые картинки медалей режет CSP попапа — берём
         // локальный ассет по id медали, нет файла — честный значок.
-        var img = (m.image && m.image.indexOf('http') !== 0) ? m.image : '../assets/offline/achievements/wikia/' + String(m.id || '').replace(/[^A-Za-z0-9_-]/g, '') + '.webp';
-        return '<span class="medal" title="' + esc(m.name) + '"><img src="' + esc(img) + '" alt="" onerror="this.outerHTML=\'🏅\'">' + esc(m.name) + (m.gained > 1 ? ' ×' + m.gained : '') + '</span>';
-      }).join('') + '</div>';
+        var img = (typeof m.image === 'string' && /^\.\.\/assets\/offline\/achievements\/(?:wg|wikia|own)\/[A-Za-z0-9_-]+\.(?:png|webp)$/.test(m.image.trim())) ? m.image.trim() : '../assets/offline/achievements/wikia/' + String(m.id || '').replace(/[^A-Za-z0-9_-]/g, '') + '.webp'; // П25CY-QY05 белый список локальных медалей: HTTP://, //host и ../logo не проходят
+        return '<span class="medal" title="' + esc(m.name) + '"><img draggable="false" src="' + esc(img) + '" alt="" data-img-err="medal">' + esc(m.name) + (Number.isInteger(m.gained) && m.gained > 1 && m.gained <= 1000 ? ' ×' + fmt(m.gained) : '') + '</span>';
+      }).join('') + (medalsList.more > 0 ? '<span class="medal">' + esc(toastLabel('medalsMore').replace('{n}', fmt(medalsList.more))) + '</span>' : '') + '</div>'; // П28NY28-NY04
     }
-    var showModel = d.popupModel !== false && d.battles === 1 && !!(d.tankType || d.tankId); // нет танка — нет модельки и подписи
+    var showModel = d.popupModel !== false && battlesN === 1 && !!(d.tankType || d.tankId || d.tank); // нет танка — нет картинки и подписи
     var masteryHtml = '';
-    if (d.mastery >= 1 && d.mastery <= 4) {
+    if (battlesN === 1 && Number.isInteger(d.mastery) && d.mastery >= 1 && d.mastery <= 4) { // ПBO6-230: 2.5 — не знак; ПDH0849-WM09 знак одного боя агрегату не приписывается
       var gained = d.masteryGained === true;
-      masteryHtml = '<div class="mastery m' + d.mastery + (gained ? ' gained' : '') + '" title="Знак классности' + (gained ? ' — получен за этот бой' : '') + '">'
+      masteryHtml = '<div class="mastery m' + d.mastery + (gained ? ' gained' : '') + '" title="' + esc(toastLabel('mastery') + ': ' + masteryLabel(d.mastery) + (gained ? ' — ' + toastLabel('masteryGained') : '')) /* П28LZ28-MC04 степень в title */ + '">'
         + (d.mastery === 4 && gained ? '<span class="rays"></span>' : '')
-        + '<img src="' + MASTERY_ICONS[d.mastery] + '" alt="" onerror="this.remove()">'
-        + '<div class="mlabel">' + MASTERY_LABELS[d.mastery] + (gained ? ' — за бой!' : '') + '</div></div>';
+        + '<img draggable="false" src="' + MASTERY_ICONS[d.mastery] + '" alt="" data-img-err="remove">'
+        + '<div class="mlabel">' + masteryLabel(d.mastery) /* DH1126-FM09 */ + (gained ? ' — ' + toastLabel('masteryForBattle') : '') + '</div></div>';
     }
     var sideHtml = '';
     if (showModel) {
-      sideHtml = '<div class="side" id="sideTank" title="' + (d.tankId ? 'Открыть карточку танка' : '') + '">'
-        + '<div class="stage"><canvas id="tankCanvas" width="280" height="208"></canvas>'
+      var tanknameMasteryLabel = (d.tankId ? toastLabel('tankCard') : toastLabel('tankImage')) + (d.tank ? ': ' + d.tank : '') + (Number.isInteger(d.mastery) && d.mastery >= 1 && d.mastery <= 4 ? ', ' + masteryLabel(d.mastery) + (d.masteryGained === true ? ' — ' + toastLabel('masteryGained') : '') : ''); // П26EM-VE05: имя танка и знак классности в доступном имени
+      sideHtml = '<div class="side" id="sideTank"' + (d.tankId ? ' role="button" tabindex="0" aria-label="' + esc(tanknameMasteryLabel) + '" title="' + esc(tanknameMasteryLabel) + '"' /* П28LZ28-MC05 полное имя танка в title */ : ' role="img" aria-label="' + esc(tanknameMasteryLabel) + '"') + '>'; // ПBQ-FZ05: без tankId — не мёртвая кнопка, а картинка с именем'
+        + '<div class="stage" id="tankStage">'
         + (isLoss && !reduced ? '<span class="smoke" style="left:34px"></span><span class="smoke" style="left:78px;animation-delay:.9s"></span>' : '')
-        + '<span class="schematic">схематичная 3D-модель</span></div>'
-        + (d.tank ? '<div class="tankname">' + esc(d.tank) + '</div>' : '')
+        + '</div>'
+        + (d.tank ? '<div class="tankname" title="' + esc(d.tank) + '">' + esc(d.tank) + '</div>' : '')
         + masteryHtml + '</div>';
     } else if (masteryHtml) {
       sideHtml = '<div class="side">' + masteryHtml + '</div>';
     }
     toast.innerHTML =
-      '<div class="main">'
-      + (d.test ? '<div class="row3" style="color:#ffd166;font-weight:700;margin:0 0 6px">ТЕСТ — не настоящий бой, цифры примерные</div>' : '')
-      + (d.preliminary ? '<div class="row3" style="color:#ffd166;font-weight:700;margin:0 0 6px">Предварительно — по экрану результатов; официальные цифры подставит API' + (d.credits != null ? ' · Кредиты: ' + fmt(d.credits) : '') + '</div>' : '')
-      + '<div class="row1"><span class="mark">' + mark + '</span><span class="title">' + title + tank + '</span><button id="btnX" title="Закрыть" aria-label="Закрыть">✕</button></div>'
-      + '<div class="row2"><span><span class="lbl">' + dmgLbl + ': </span><b id="dmgVal">' + fmt(dmg) + '</b>' + deltaPill(vs.damage, 'int', d.expDamage != null ? 'Против среднего игрока на танке (' + fmt(d.expDamage) + ')' : 'Против среднего игрока на танке') + '</span>'
-      + '<span><span class="lbl">' + fragsLbl + ': </span><b>' + fmt(d.frags) + '</b>' + deltaPill(vs.frags, 'dec2', d.expFrags != null ? 'Против среднего игрока на танке (' + String(d.expFrags).replace('.', ',') + ')' : 'Против среднего игрока на танке') + '</span>'
-      + '<span><span class="lbl">' + xpLbl + ': </span><b>' + fmt(d.xp) + '</b>' + deltaPill(vs.xp, 'int', 'Против среднего игрока на танке') + '</span></div>'
+      '<div class=\"main\">' // П29SR29-SR05 Tab-остановка ниже только при реальной прокрутке
+      + (d.test === true ? '<div class="row3 banner">' + esc(toastLabel('test')) + '</div>' : '')
+      + (d.preliminary === true && battlesN === 1 ? '<div class="row3 banner">' + esc(toastLabel('preliminary')) + (d.credits != null ? ' · ' + esc(toastLabel('credits')) + ': ' + fmt(d.credits) : '') + '</div>' : '')
+      + (d.preliminaryUpdate === true && battlesN === 1 ? '<div class="row3 banner">' + esc(toastLabel('preliminaryUpdate')) + '</div>' : '')
+      + '<div class="row1"><span class="mark">' + mark + '</span><span class="title" title="' + esc(title + (battlesN === 1 && d.tank ? ' · ' + d.tank : '')) + '">' + title + tank + '</span><button id="btnSession" data-open-session="1" title="' + esc(toastLabel('sessionTab')) + '">' + esc(toastLabel('sessionTab')) + '</button><button id="btnX" title="' + esc(toastLabel('close')) + '" aria-label="' + esc(toastLabel('close')) + '">✕</button></div>'
+      + '<div class="row2"><span><span class="lbl">' + dmgLbl + ': </span><b id="dmgVal">' + fmt(dmg) + '</b>' + deltaPill(vs.damage, 'int', d.expDamage != null ? toastLabel('vsAvg') + ' (' + fmt(d.expDamage) + ')' : toastLabel('vsAvg')) + '</span>'
+      + '<span><span class="lbl">' + fragsLbl + ': </span><b>' + fmt(d.frags) + '</b>' + deltaPill(vs.frags, 'dec2', fmtDec2(d.expFrags) != null ? toastLabel('vsAvg') + ' (' + fmtDec2(d.expFrags) + ')' : toastLabel('vsAvg')) + '</span>'
+      + '<span><span class="lbl">' + xpLbl + ': </span><b>' + fmt(d.xp) + '</b>' + deltaPill(vs.xp, 'int', toastLabel('vsAvg')) + '</span></div>'
       + (wr ? '<div class="row3">' + wr + rec + '</div>' : (rec ? '<div class="row3">' + rec + '</div>' : ''))
       + (dmgDelta ? '<div class="row3">' + dmgDelta + (streakHtml ? ' · ' + streakHtml : '') + '</div>' : (streakHtml ? '<div class="row3">' + streakHtml + '</div>' : ''))
       + goalHtml + medalsHtml
-      + (d.a12Counters ? '<div class="advice"><span class="lbl">Реплей:</span> урон ' + fmt(d.a12Counters.damage) + ' · ассист ' + fmt(d.a12Counters.assisted) + ' · блок ' + fmt(d.a12Counters.blocked) + (d.a12Counters.players ? ' · состав ' + d.a12Counters.players + ' игроков — во вкладке «Сессия»' : '') + '</div>' : '')
-      + (d.advice ? '<div class="advice" title="' + esc(d.advice) + '"><span class="lbl">Совет:</span> ' + esc(d.advice) + '</div>' : '')
+      + (d.a12Counters && battlesN === 1 ? '<div class="advice"><span class="lbl">' + esc(toastLabel('replay')) + ':</span> ' + esc(toastLabel('dmg').toLowerCase()) + ' ' + fmt(d.a12Counters.damage) + ' · ' + esc(toastLabel('assisted')) + ' ' + fmt(d.a12Counters.assisted) + ' · ' + esc(toastLabel('blocked')) + ' ' + fmt(d.a12Counters.blocked) + (d.a12Counters.players ? ' · ' + esc(toastLabel('lineup')) + ' ' + fmt(d.a12Counters.players) + ' ' + esc(toastPlural(d.a12Counters.players, 'player')) + ' — ' + esc(toastLabel('inSessionTab')) : '') + '</div>' : '')
+      + (battlesN === 1 && d.advice ? '<div class="advice" title="' + esc(d.advice + ' (' + toastLabel(d.adviceSource === 'gateway' ? 'adviceAi' : 'adviceLocal') + ', ' + freshnessText(d.freshnessLabel) + ')') + '"><span class="lbl">' + esc(toastLabel('advice')) + ' (' + esc(toastLabel(d.adviceSource === 'gateway' ? 'adviceAi' : 'adviceLocal')) + '):</span> ' + esc(d.advice) + ' <span class="fresh">(' + esc(freshnessText(d.freshnessLabel)) + ')</span></div>' : '') /* DH1806D16-ZGG05 попап подписывает источник как виджет */
       + '</div>' + sideHtml;
+    restoreReadingPlace(readingPlace); // DH1349-HV03
+    // П29SR29-SR05: прокручиваемые .main/.side достижимы с клавиатуры, непрокручиваемые лишней Tab-остановки не дают.
+    toast.querySelectorAll('.main, .side').forEach(function(el) {
+      if (el.scrollHeight > el.clientHeight + 1 && !el.hasAttribute('tabindex')) {
+        el.tabIndex = 0;
+        if (!el.getAttribute('role')) { el.setAttribute('role', 'region'); el.setAttribute('aria-label', toastLabel('battleReview') + ': ' + toastLabel('scrollArea')); }
+      }
+    });
     var x = document.getElementById('btnX');
     if (x) x.addEventListener('click', function(e){ e.stopPropagation(); close(); });
     var side = document.getElementById('sideTank');
+    if (side && d.tankId) side.addEventListener('keydown', function(e){
+      if ((e.key === 'Enter' || e.key === ' ') && !e.ctrlKey && !e.metaKey && !e.altKey && !e.shiftKey && !e.isComposing && !e.repeat) { e.preventDefault(); side.click(); } // DH1519-JC05
+    });
     if (side && d.tankId) side.addEventListener('click', function(e){
       e.stopPropagation();
-      try { window.blitz.openTankCard(d.tankId); } catch (err) {}
+      try { window.blitz.openTankCard(d.tankId).catch((e)=>{ if (globalThis.__blitzNoteSwallowed) globalThis.__blitzNoteSwallowed(e); }); } catch (err) { if (globalThis.__blitzNoteSwallowed) globalThis.__blitzNoteSwallowed(err); }
       close();
     });
-    if (showModel) drawModel(d);
+    if (showModel) showTankImage(d);
     if (!isUpdate) countUp(document.getElementById('dmgVal'), dmg);
   }
   function show(d){
+    if (!d || typeof d !== 'object') return;
+    // П23BV-GP04: новый бой не затирает попап моложе минимума показа
+    // (2,5 с) и не меняет содержимое под курсором чтения (hovering):
+    // один следующий бой ждёт в очереди pendingShow.
+    var minShowMs = 2500;
+    if (cur && !closing && shownAt && (hovering || focused || pendingShow || Date.now() - shownAt < minShowMs)) { /* П26ED-UE03: прямой показ не сносит ждущую очередь — новый встаёт за ней агрегатом */ // DH1539-JJ03 фокус как hover
+      // DH1614-KD09: второй бой очереди не затирает первый — агрегат
+      // battles, метка времени для TTL (60 с) при показе.
+      if (pendingShow && pendingShowAt && Date.now() - pendingShowAt > 60000) { announceExpiredQueueVB(); pendingShow = null; pendingCount = 0; }
+      /* П26EC-UA04: финальный API-бой заменяет предварительный того же
+         боя в очереди, а не суммируется с ним как второй бой. */
+      if (pendingShow && pendingShow.preliminary === true && d.preliminary !== true && d.preliminaryUpdate === true && pendingShow.preliminaryKey != null && d.preliminaryKey === pendingShow.preliminaryKey) { pendingShow = d; pendingCount = 1; pendingShowAt = Date.now(); armPendingExpiryWO(); return; } // WO09
+      var testMixVB = !!(pendingShow && (pendingShow.test === true || d.test === true));
+      if (testMixVB && pendingShow.test !== true && d.test === true) { pendingShowAt = Date.now(); armPendingExpiryWO(); return; } // ПDH0426D16-VB01 тест не вытесняет настоящий бой очереди
+      pendingCount = testMixVB ? 1 : pendingShow ? pendingCount + 1 : 1;
+      // DH1624-KI04: «Итого» агрегата суммирует все бои очереди, а не
+      // показывает последний под подписью итого.
+      var prevQ = testMixVB ? null : pendingShow; // ПDH0426D16-VB01 тест и настоящий бой не суммируются
+      // П25CD-OP02: слагаемое итога — только настоящее неотрицательное
+      // число; ''/[]/true не ноль и не единица, итог честно null.
+      var sumKnownQ = function (prevV, curV) { return typeof prevV !== 'number' || typeof curV !== 'number' || !Number.isFinite(prevV) || !Number.isFinite(curV) || prevV < 0 || curV < 0 ? null : prevV + curV; };
+      var sumQ = sumKnownQ; var winsOfQWO = function(x){ return x && Number.isSafeInteger(x.wins) && x.wins >= 0 ? x.wins : x && (x.battles == null || x.battles === 1) && x.win === true ? 1 : x && (x.battles == null || x.battles === 1) && x.win === false ? 0 : null; }; // WO01 sweep агрегат рендерера
+      // DH1649-KX03: бои суммируются по d.battles каждого элемента
+      // (не число показов), before-поля — первого боя очереди,
+      // after — последнего; танк/исход/рекорд одному бою не приписываются.
+      pendingShow = Object.assign({}, d, { test: d.test === true, battles: prevQ ? sumQ(prevQ.battles != null ? prevQ.battles : 1, d.battles != null ? d.battles : 1) : d.battles, pendingCount: pendingCount,
+        sesWinrateBefore: prevQ ? prevQ.sesWinrateBefore : d.sesWinrateBefore,
+        sesAvgDamageBefore: prevQ ? prevQ.sesAvgDamageBefore : d.sesAvgDamageBefore,
+        tank: pendingCount > 1 ? null : d.tank, tankId: pendingCount > 1 ? null : d.tankId,
+        win: pendingCount > 1 ? null : d.win, record: pendingCount > 1 ? false : d.record,
+        sessionRecord: pendingCount > 1 ? false : d.sessionRecord,
+        totalDamage: prevQ ? sumKnownQ(prevQ.totalDamage != null ? prevQ.totalDamage : prevQ.damage, d.totalDamage != null ? d.totalDamage : d.damage) : (d.totalDamage != null ? d.totalDamage : d.damage),
+        frags: prevQ ? sumKnownQ(prevQ.frags, d.frags) : d.frags,
+        xp: prevQ ? sumKnownQ(prevQ.xp, d.xp) : d.xp, wins: prevQ ? sumKnownQ(winsOfQWO(prevQ), winsOfQWO(d)) : winsOfQWO(d), // WO01
+        // П24BI-MZ04: поля одного боя не приписываются агрегату нескольких.
+        streak: pendingCount > 1 ? null : d.streak, vsAvg: pendingCount > 1 ? null : d.vsAvg,
+        expDamage: pendingCount > 1 ? null : d.expDamage, medals: pendingCount > 1 ? null : d.medals,
+        goal: pendingCount > 1 ? null : d.goal, mastery: pendingCount > 1 ? null : d.mastery,
+        a12Counters: pendingCount > 1 ? null : d.a12Counters, credits: pendingCount > 1 ? null : d.credits, preliminary: pendingCount > 1 ? false : d.preliminary, preliminaryKey: pendingCount > 1 ? null : d.preliminaryKey, preliminaryUpdate: pendingCount > 1 ? false : d.preliminaryUpdate, advice: pendingCount > 1 ? null : d.advice, adviceSource: pendingCount > 1 ? null : d.adviceSource }); /* DH1806D16-ZGG05 */ /* П26EC-UA10 поля одного боя не приписываются агрегату */
+      pendingShowAt = Date.now(); armPendingExpiryWO(); // WO09
+      if (queueTimer) clearTimeout(queueTimer);
+      if (!hovering && !focused) queueTimer = setTimeout(function(){ queueTimer = null; if (pendingShow && pendingShowAt && Date.now() - pendingShowAt > 60000) { announceExpiredQueueVB(); pendingShow = null; pendingCount = 0; } if (pendingShow && !hovering && !focused) { var p = pendingShow; pendingShow = null; show(p); } }, Math.min(minShowMs, Math.max(1, minShowMs - (Date.now() - shownAt)))); // ID02-230
+      return;
+    }
+    // П23AB-BR03: язык из payload боя — попап не отстаёт от смены языка UI.
+    if (d.language === 'en' || d.language === 'uk' || d.language === 'ru') applyToastState({ settings: { language: d.language } });
+    popupGen += 1; resetPauseCap(); // DH2049-I: новый бой отменяет fade-закрытие прежнего /* DH1526D16-ZEU05 */
+    if (!pendingShow) clearPendingExpiryWO(); // WO09
+    if (queueTimer) { clearTimeout(queueTimer); queueTimer = null; } /* П26ED-UE03: очередь сюда не доходит живой (ветка выше), pendingShow прямым показом не зануляется */
+    if (closeTimer) { clearTimeout(closeTimer); closeTimer = null; }
     cur = d;
     // ПZ6-230: невизуальное объявление результата (окно не крадёт фокус у игры).
     var live = document.getElementById('live');
-    if (live && !d.test) {
-      var res = d.battles > 1 ? (d.battles + ' боёв окончилось') : (d.win === true ? 'Победа' : d.win === false ? 'Поражение' : 'Бой окончен');
+    if (live && d.test !== true) {
+      var res = (Number.isInteger(d.battles) && d.battles > 1)
+        ? fmt(d.battles) + ' ' + (toastLang === 'en' ? toastPlural(d.battles, 'battle') + ' ' + toastLabel('battlesFinished') : toastLang === 'uk' ? plural(d.battles, 'бій', 'бої', 'боїв') + ' ' + (plural(d.battles, 'бій', 'бої', 'боїв') === 'бій' ? 'завершився' : plural(d.battles, 'бій', 'бої', 'боїв') === 'бої' ? 'завершилися' : 'завершилося') : plural(d.battles, 'бой', 'боя', 'боёв') + ' ' + (plural(d.battles, 'бой', 'боя', 'боёв') === 'бой' ? 'завершился' : plural(d.battles, 'бой', 'боя', 'боёв') === 'боя' ? 'завершились' : 'завершилось')) /* П29QX29-QX02 глагол согласуется с числом */
+        : (d.win === true ? toastLabel('win') : d.win === false ? toastLabel('loss') : toastLabel('done'));
       live.textContent = '';
-      var msg = res + (d.tank ? ', ' + d.tank : '') + (d.damage != null ? ', урон ' + d.damage : '') + (d.frags != null ? ', фрагов ' + d.frags : '');
-      setTimeout(function(){ live.textContent = msg; }, 30);
+      var fragsOk = Number.isInteger(d.frags) && d.frags >= 0 && d.frags <= 14 * (Number.isInteger(d.battles) && d.battles > 0 ? d.battles : 1);
+      var agg = Number.isInteger(d.battles) && d.battles > 1; // П25CS-QF03: агрегат объявляет итого, не последний бой
+      var liveDmg = agg ? d.totalDamage : d.damage;
+      var damageOk = Number.isInteger(liveDmg) && liveDmg >= 0 && liveDmg <= 100000 * (agg ? d.battles : 1); var liveTank = typeof d.tank === 'string' ? [...d.tank.replace(/(?:[\u0000-\u001f\u007f-\u009f\u00ad\u061c\u061d\u115f\u1160\u180e\u200b\u200e\u200f\u2028\u2029\u202a-\u202e\u2060-\u2064\u2066-\u206f\u2800\u3164\ufeff\uffa0\ufff9-\ufffb]|\u034f|\u17b4|\u17b5|[\u180b-\u180d]|[\ufe00-\ufe0f]|\u{e0001}|[\u{e0020}-\u{e007f}]|[\u{e0100}-\u{e01ef}])/gu, '')].slice(0, 128).join('').trim() : '';
+      var msg = (d.preliminaryUpdate === true ? toastLabel('preliminaryUpdate') + ': ' : d.preliminary === true ? (toastLang === 'en' ? 'Preliminary result: ' : toastLang === 'uk' ? 'Попередній результат: ' : 'Предварительный результат: ') : '') + res + (liveTank ? ', ' + liveTank : '') + (damageOk ? ', ' + toastLabel(agg ? 'totalDamage' : 'dmg').toLowerCase() + ' ' + fmt(liveDmg) : '') + (fragsOk ? ', ' + toastLabel(agg ? 'totalFrags' : 'frags').toLowerCase() + ' ' + fmt(d.frags) : '');
+      /* П28JJ-ZT03: отложенное объявление несёт поколение попапа —
+         reset (смена аккаунта) и новый бой его отменяют. */
+      var liveGen = popupGen;
+      setTimeout(function(){ if (liveGen === popupGen && cur === d) live.textContent = msg; }, 30);
     }
     closing = false;
+    toast.title = ''; // ПDH0849-WM10: подсказка «Скопировано» живёт только у боя, где копировали
+    shownAt = Date.now(); // П23BV-GP04
     toast.classList.remove('closing');
     render(d, false);
-    if (window.confetti && window.confetti.reset) { try { window.confetti.reset(); } catch (e) {} } // ПИДЕАЛ: конфетти прошлого боя не висит над поражением
+    if (window.confetti && window.confetti.reset) { try { window.confetti.reset(); } catch (e) { if (globalThis.__blitzNoteSwallowed) globalThis.__blitzNoteSwallowed(e); } } // ПИДЕАЛ: конфетти прошлого боя не висит над поражением
     maybeConfetti(d);
-    var ms = (d.durationMs === 0) ? 0 : ((d.durationMs >= 3000 && d.durationMs <= 15000) ? d.durationMs : 6000);
+    var ms = (typeof d.durationMs === 'number' && isFinite(d.durationMs) && d.durationMs === 0) ? 0 : ((typeof d.durationMs === 'number' && d.durationMs >= 3000 && d.durationMs <= 15000) ? d.durationMs : 6000); // ПBO6-230: строка — не длительность
     armTimer(ms);
   }
   function update(u){
-    if (!cur || !u) return;
-    if (u.battleId != null && cur.battleId != null && u.battleId !== cur.battleId) return;
+    if (!u) return;
+    // ПDH0849-WM09: обогащение одного боя в агрегат (очередь или текущий)
+    // не вносит поля одного боя — как при сборке агрегата (П26EC-UA10).
+    /* П28JJ-ZT02: агрегатные поля (бои/итоги/after одного боя) обогащение
+       последнего боя агрегату не переписывает — как поля одного боя. */
+    var singleBattleFields = { tank: 1, tankId: 1, tankType: 1, win: 1, record: 1, sessionRecord: 1, streak: 1, vsAvg: 1, expDamage: 1, expFrags: 1, expXp: 1, medals: 1, goal: 1, mastery: 1, masteryGained: 1, a12Counters: 1, credits: 1, preliminary: 1, preliminaryKey: 1, preliminaryUpdate: 1, advice: 1, adviceSource: 1, damage: 1, /* DH1806D16-ZGG05 */ sesWinrateBefore: 1, sesAvgDamageBefore: 1, battles: 1, totalDamage: 1, frags: 1, xp: 1, sesWinrateAfter: 1, sesAvgDamageAfter: 1, pendingCount: 1 };
+    var isAggregateTarget = function (t) { return t && Number.isInteger(t.battles) && t.battles > 1; };
+    if (pendingShow && u.battleId != null && pendingShow.battleId != null && sameBattleId(u.battleId, pendingShow.battleId)) { // П23BV-GP04+П23CK-HI03+П25CD-OP01: обогащение очереди по канону id
+      for (var pk in u) if (pk !== 'battleId' && !(isAggregateTarget(pendingShow) && singleBattleFields[pk])) pendingShow[pk] = u[pk];
+      return;
+    }
+    if (!cur || closing) return; // П23BV-GP01: не рендерим в уходящий попап
+    // П24AT-LG06: смена длительности действует и на OCR-попап без id —
+    // duration-only update при обоих null не обогащение чужого боя.
+    if ('durationMs' in u && Object.keys(u).every(function(k){ return k === 'battleId' || k === 'durationMs' || k === 'remainingMs'; }) && u.battleId == null && cur.battleId == null) {
+      /* П26ED-UE08: взводится остаток от фактического начала, не полный срок. */
+      if (typeof u.durationMs === 'number' && isFinite(u.durationMs) && u.durationMs >= 0) armTimer(u.durationMs === 0 ? 0 : Math.max(1, Math.min(15000, typeof u.remainingMs === 'number' && isFinite(u.remainingMs) ? u.remainingMs : u.durationMs)));
+      return;
+    }
+    if (u.battleId == null || cur.battleId == null || !sameBattleId(u.battleId, cur.battleId)) return; // DH2049-I+П23CK-HI03+П25CD-OP01: 1, '01', '1.0' — один бой
     var wasMastery = cur.mastery;
-    for (var k in u) if (k !== 'battleId') cur[k] = u[k];
+    var wasMasteryGained = !!cur.masteryGained; // ПDH1439IQ07: переход флага, не только знака
+    var liveBeforeQR = JSON.stringify([cur.win, cur.tank, cur.damage, cur.totalDamage, cur.frags, cur.totalFrags, cur.xp, cur.totalXp, cur.mastery, cur.masteryGained, cur.preliminary, medalsSane(cur.medals).map(function(m){ return m.name; })]); // П29QR29-QR04 снимок объявленных полей
+    for (var k in u) if (k !== 'battleId' && !(isAggregateTarget(cur) && singleBattleFields[k])) cur[k] = u[k]; // ПDH0849-WM09
     render(cur, true);
-    // Знак пришёл обогащением после показа — фанфары Мастера за бой.
-    if (cur.mastery === 4 && cur.masteryGained && wasMastery !== 4) maybeConfetti(cur);
+    // П29QR29-QR04: обогащение, изменившее объявленные поля, диктор
+    // слышит той же живой областью; неизменные цифры не дублируются.
+    var liveAfterQR = JSON.stringify([cur.win, cur.tank, cur.damage, cur.totalDamage, cur.frags, cur.totalFrags, cur.xp, cur.totalXp, cur.mastery, cur.masteryGained, cur.preliminary, medalsSane(cur.medals).map(function(m){ return m.name; })]);
+    if (liveAfterQR !== liveBeforeQR && cur.test !== true) {
+      var liveElQR = document.getElementById('live');
+      if (liveElQR) {
+        var aggQR = Number.isInteger(cur.battles) && cur.battles > 1;
+        var dmgQR = aggQR ? cur.totalDamage : cur.damage;
+        var frQR = aggQR ? cur.totalFrags : cur.frags;
+        var medalNamesQR = medalsSane(cur.medals).map(function(m){ return m.name; }).join(', ');
+        var msgQR = (cur.preliminary !== true && JSON.parse(liveBeforeQR)[10] === true ? toastLabel('preliminaryUpdate') + ': ' : '') + (cur.win === true ? toastLabel('win') : cur.win === false ? toastLabel('loss') : toastLabel('done')) + (typeof cur.tank === 'string' && cur.tank.trim() ? ', ' + [...cur.tank.replace(/(?:[\u0000-\u001f\u007f-\u009f\u00ad\u061c\u061d\u115f\u1160\u180e\u200b\u200e\u200f\u2028\u2029\u202a-\u202e\u2060-\u2064\u2066-\u206f\u2800\u3164\ufeff\uffa0\ufff9-\ufffb]|\u034f|\u17b4|\u17b5|[\u180b-\u180d]|[\ufe00-\ufe0f]|\u{e0001}|[\u{e0020}-\u{e007f}]|[\u{e0100}-\u{e01ef}])/gu, '')].slice(0, 128).join('').trim() : '') /* ПDH0314D16-UG06 танк как первичный показ: кап 128 и bidi-чистка */ + (Number.isInteger(dmgQR) && dmgQR >= 0 ? ', ' + toastLabel(aggQR ? 'totalDamage' : 'dmg').toLowerCase() + ' ' + fmt(dmgQR) : '') + (Number.isInteger(frQR) && frQR >= 0 ? ', ' + toastLabel(aggQR ? 'totalFrags' : 'frags').toLowerCase() + ' ' + fmt(frQR) : '') + (Number.isInteger(cur.mastery) && cur.mastery >= 1 && cur.mastery <= 4 ? ', ' + toastLabel('mastery').toLowerCase() + ': ' + masteryLabel(cur.mastery) + (cur.masteryGained ? ' — ' + toastLabel('masteryGained') : '') : '') + (medalNamesQR ? ', ' + [...medalNamesQR.replace(/(?:[\u0000-\u001f\u007f-\u009f\u00ad\u061c\u061d\u115f\u1160\u180e\u200b\u200e\u200f\u2028\u2029\u202a-\u202e\u2060-\u2064\u2066-\u206f\u2800\u3164\ufeff\uffa0\ufff9-\ufffb]|\u034f|\u17b4|\u17b5|[\u180b-\u180d]|[\ufe00-\ufe0f]|\u{e0001}|[\u{e0020}-\u{e007f}]|[\u{e0100}-\u{e01ef}])/gu, '')].slice(0, 128).join('') : '') /* ПDH0314D16-UG06 медали объявления тоже кап/чистка */;
+        var liveGenQR = popupGen;
+        var liveCurQR = cur;
+        liveElQR.textContent = '';
+        setTimeout(function(){ if (liveGenQR === popupGen && cur === liveCurQR && !closing) liveElQR.textContent = msgQR; }, 30);
+      }
+    }
+    // П23BV-GP01/GP09: обогащение/длительность продлевают показ (остаток >= 3 с).
+    // ПDH1439IQ04: битая длительность обновления (NaN/Infinity/отрицательная)
+    // игнорируется целиком — не «вечный попап» и не молчаливое продление.
+    if ('durationMs' in u) {
+      if (typeof u.durationMs === 'number' && isFinite(u.durationMs) && u.durationMs >= 0) {
+        /* П26ED-UE08: остаток, если main его прислал; обогащение без
+           остатка продлевает показ прежним минимумом 3 с. */
+        armTimer(u.durationMs === 0 ? 0 : Math.max(1, Math.min(15000, typeof u.remainingMs === 'number' && isFinite(u.remainingMs) ? u.remainingMs : Math.max(3000, u.durationMs))));
+      }
+    } else if (remaining != null) {
+      var leftMs = (hovering || focused) ? remaining : Math.min(armedMs || 15000, Math.max(0, deadline - Date.now())); // ID02-230
+      if (leftMs < 3000) armTimer(3000);
+    }
+    // Знак/флаг пришли обогащением после показа — только фанфары Мастера,
+    // без повторного залпа победы (ПDH1439IQ07).
+    if (cur.mastery === 4 && cur.masteryGained && !wasMasteryGained) maybeConfetti(cur, true);
   }
-  toast.addEventListener('click', function(){
-    // ПРЕНД-C2: клик в сессию тоже закрывает попап — иначе main только
-    // прячет окно, а rotTimer/автозакрытие живут в скрытом окне.
-    try { if (window.blitz.openSessionTab) { window.blitz.openSessionTab(); close(); return; } } catch (e) {}
+  var toastDownAt = null; // П28MB28-ME09 точка нажатия: выделение/прокрутка не закрывают попап
+  toast.addEventListener('pointerdown', function(e){ if (e.button !== 0 || e.isPrimary === false) return; toastDownAt = { id: e.pointerId, x: e.clientX, y: e.clientY }; }); // ПDH0326D16-UI05 жест держит pointerId
+  toast.addEventListener('pointercancel', function(e){ if (toastDownAt && e.pointerId === toastDownAt.id) toastDownAt = null; }); // ПDH0326D16-UI05 отмена не съедает следующий клик
+  toast.addEventListener('click', function(e){
+    // П28MB28-ME09: отпускание после выделения совета (user-select:text)
+    // или перетаскивания полосы прокрутки .main/.side — не закрытие:
+    // выделение и место чтения сохраняются. Клик по полосе прокрутки
+    // приходит с target самой прокручиваемой области у её правого края.
+    var downZIP = toastDownAt; toastDownAt = null; /* DH2106D16-ZIP16 точка нажатия не переживает клик с выделением */
+    var selection = window.getSelection ? window.getSelection() : null;
+    if (selection && !selection.isCollapsed && String(selection).trim()) return;
+    var scrollEl = e && e.target && e.target.closest ? e.target.closest('.main,.side') : null;
+    var onScrollbar = !!(scrollEl && scrollEl.scrollHeight > scrollEl.clientHeight && e.clientX > scrollEl.getBoundingClientRect().right - 14);
+    var draggedScroll = !!(downZIP && Math.hypot(e.clientX - downZIP.x, e.clientY - downZIP.y) > 5); /* DH2106D16-ZIP16 */ // ПDH0326D16-UI06 порог drag — любая зона карточки, не только .main/.side
+    toastDownAt = null;
+    if (onScrollbar || draggedScroll) return;
+    /* П26ED-UE07: клик по телу карточки только закрывает попап, как
+       принято у уведомлений; переход в «Сессию» — только явная
+       кнопка с подписью, фокус у игры случайно не крадётся.
+       Очередь следующего боя при закрытии показывается следом. */
+    var btn = e && e.target && e.target.closest ? e.target.closest('[data-open-session]') : null;
+    if (btn) {
+      try { if (window.blitz.openSessionTab) { var pendingFresh = pendingShow && !(pendingShowAt && Date.now() - pendingShowAt > 60000) ? pendingShow : null; pendingShow = null; pendingCount = 0; window.blitz.openSessionTab(pendingFresh); } } catch (err) { if (globalThis.__blitzNoteSwallowed) globalThis.__blitzNoteSwallowed(err); } /* П26EC-UA02 очередь уходит в main */
+    }
     close();
   });
   toast.addEventListener('mouseenter', function(){
+    if (closing) return;
     hovering = true;
-    if (timer) { remaining = Math.max(0, deadline - Date.now()); clearTimeout(timer); timer = null; }
-    try { if (window.blitz.battleToastHover) window.blitz.battleToastHover(true); } catch (e) {}
+    armPauseCap(); /* П26ED-UE01 */
+    if (timer) { remaining = Math.min(deadline - Date.now(), armedMs || 15000); if (!(remaining >= 1)) remaining = 1; clearTimeout(timer); timer = null; } // ID02-230: откат часов не даёт остаток в час // AS09: наведение на границе дедлайна не зависает
+    try { if (window.blitz.battleToastHover) window.blitz.battleToastHover(true); } catch (e) { if (globalThis.__blitzNoteSwallowed) globalThis.__blitzNoteSwallowed(e); }
+  });
+  // DH0804-BJ05: окно пропускает клики вне карточки (ignore+forward в main);
+  // forwarded mousemove определяет зону: над карточкой — hover/клики наши,
+  // вне её — клики уходят в игру.
+  var toastMoveRaf = null, toastMoveXY = null; // П29PA29-PA01 слияние движения в кадр, как тултип главного окна
+  if (document.addEventListener) document.addEventListener('mousemove', function(e){
+    if (closing || !cur) return; // П29PA29-PA01 без текущего показа rect не меряем
+    toastMoveXY = { x: e.clientX, y: e.clientY };
+    if (toastMoveRaf != null) return;
+    toastMoveRaf = requestAnimationFrame(function(){
+      toastMoveRaf = null;
+      if (closing || !cur || !toastMoveXY) return;
+      var r = toast.getBoundingClientRect();
+      var inside = toastMoveXY.x >= r.left && toastMoveXY.x <= r.right && toastMoveXY.y >= r.top && toastMoveXY.y <= r.bottom;
+      if (inside && !hovering) toast.dispatchEvent(new Event('mouseenter'));
+      else if (!inside && hovering) toast.dispatchEvent(new Event('mouseleave'));
+    });
   });
   toast.addEventListener('mouseleave', function(){
+    if (closing) return;
     hovering = false;
-    try { if (window.blitz.battleToastHover) window.blitz.battleToastHover(false); } catch (e) {}
-    if (remaining > 0) { deadline = Date.now() + remaining; timer = setTimeout(close, remaining); }
+    if (!focused) clearPauseCap(); /* П26ED-UE01 */
+    try { if (window.blitz.battleToastHover) window.blitz.battleToastHover(false).catch((e)=>{ if (globalThis.__blitzNoteSwallowed) globalThis.__blitzNoteSwallowed(e); }); } catch (e) { if (globalThis.__blitzNoteSwallowed) globalThis.__blitzNoteSwallowed(e); }
+    // П23BV-GP04: читатель ушёл — очередь показывается, если минимум
+    // текущего показа уже прошёл; иначе её покажет queueTimer/close.
+    if (pendingShow && pendingShowAt && Date.now() - pendingShowAt > 60000) { announceExpiredQueueVB(); pendingShow = null; pendingCount = 0; } if (!focused && pendingShow && shownAt && Date.now() - shownAt >= 2500) { var p = pendingShow; /* П25BZ-OD05 клавиатурная пауза равна hover; П25CD parse-гейт: блочный комментарий не ест скобки */ pendingShow = null; show(p); return; }
+    // CD-GZ01: очередь получает таймер на остаток минимума.
+    if (pendingShow && shownAt) { if (queueTimer) clearTimeout(queueTimer); queueTimer = setTimeout(function(){ queueTimer = null; if (pendingShow && !hovering && !focused) { var q = pendingShow; pendingShow = null; show(q); } }, Math.min(2500, Math.max(1, 2500 - (Date.now() - shownAt)))); } // ID02-230 + П24AZ-LY01 фокус тоже пауза
+    if (remaining != null && !focused) { var waitMs = Math.max(1, remaining); deadline = Date.now() + waitMs; var resumeBattleId = cur && cur.battleId != null ? cur.battleId : null; timer = setTimeout(function(){ close(resumeBattleId); }, waitMs); } // П23BZ-GX01
   });
+  // П23CG-HE03: клавиатурный фокус внутри попапа паузит автозакрытие,
+  // как hover: текст не уезжает из-под читающего с клавиатуры.
+  document.addEventListener('keydown', function(e){ if (e.key === 'Escape' && !e.repeat && !e.ctrlKey && !e.metaKey && !e.altKey && !e.shiftKey && !e.isComposing) { e.preventDefault(); close(); } }); // DH1554-JS04
+  toast.addEventListener('focusin', function(){
+    if (closing) return;
+    focused = true;
+    armPauseCap(); /* П26ED-UE01 */
+    try { if (window.blitz.battleToastHover) window.blitz.battleToastHover(true, 'focus'); } catch (e) { if (globalThis.__blitzNoteSwallowed) globalThis.__blitzNoteSwallowed(e); } // П24AT-LG02 фокус паузит и main
+    if (timer) { remaining = Math.min(deadline - Date.now(), armedMs || 15000); if (!(remaining >= 1)) remaining = 1; clearTimeout(timer); timer = null; } // ID02-230: откат часов не даёт остаток в час
+  });
+  toast.addEventListener('focusout', function(e){
+    if (e && e.relatedTarget && toast.contains(e.relatedTarget)) return;
+    focused = false;
+    if (!hovering) clearPauseCap(); /* П26ED-UE01 */
+    try { if (window.blitz.battleToastHover) window.blitz.battleToastHover(false, 'focus'); } catch (err) { if (globalThis.__blitzNoteSwallowed) globalThis.__blitzNoteSwallowed(err); } // П24AT-LG02
+    if (closing || hovering) return;
+    // DH1539-JJ03 + П24AZ-LY01: уход фокуса ведёт очередь ровно как
+    // mouseleave — TTL 60 с, показ после минимума и таймер на остаток
+    // минимума (иначе при «не закрывать сам» очередь не покажется никогда).
+    if (pendingShow && pendingShowAt && Date.now() - pendingShowAt > 60000) { announceExpiredQueueVB(); pendingShow = null; pendingCount = 0; }
+    if (pendingShow && shownAt && Date.now() - shownAt >= 2500) { var pf = pendingShow; pendingShow = null; show(pf); return; }
+    if (pendingShow && shownAt) { if (queueTimer) clearTimeout(queueTimer); queueTimer = setTimeout(function(){ queueTimer = null; if (pendingShow && !hovering && !focused) { var qf = pendingShow; pendingShow = null; show(qf); } }, Math.min(2500, Math.max(1, 2500 - (Date.now() - shownAt)))); }
+    if (remaining != null) { var waitMs2 = Math.max(1, remaining); deadline = Date.now() + waitMs2; var resumeId2 = cur && cur.battleId != null ? cur.battleId : null; timer = setTimeout(function(){ close(resumeId2); }, waitMs2); }
+  });
+  /* П23S-BD12: тост — не цель drop: файл не навигирует окно и не теряется молча в логе */
+  window.addEventListener('dragover', function(e){ e.preventDefault(); try { e.dataTransfer.dropEffect = 'none'; } catch (err) { if (globalThis.__blitzNoteSwallowed) globalThis.__blitzNoteSwallowed(err); } });
+  window.addEventListener('drop', function(e){ e.preventDefault(); var m = document.getElementById('toastDropMsg'); if (!m) { m = document.createElement('div'); m.id = 'toastDropMsg'; m.setAttribute('role', 'status'); m.style.cssText = 'position:fixed;left:8px;right:8px;bottom:8px;z-index:1200;background:#1c2634;color:#e8edf3;border:1px solid #2a3648;border-radius:8px;padding:8px 10px;font-size:12px'; document.body.appendChild(m); } m.textContent = 'Файл сюда не импортируется — бросьте его в главное окно Blitz Stats.'; m.style.display = 'block'; clearTimeout(window.__toastDropMsgT); window.__toastDropMsgT = setTimeout(function(){ m.style.display = 'none'; }, 5000); }); // ПDH0609D16-WD05 видимый отказ drop на тост
+  // DH1449-IS07: правый клик копирует выделение (или текст тоста целиком):
+  // у showInactive-тоста фокуса для Ctrl+C может не быть.
+  window.addEventListener('contextmenu', function(e){
+    e.preventDefault();
+    // П29QT29-QT07: правый клик по кнопке/ссылке/полю буфер не трогает.
+    var interactiveQT = e.target && e.target.closest ? e.target.closest('button,a,input,select,textarea,[role="button"]') : null;
+    var sel = '';
+    try { sel = String(window.getSelection ? window.getSelection().toString() : ''); } catch (err) { if (globalThis.__blitzNoteSwallowed) globalThis.__blitzNoteSwallowed(err); } // DH1029D16-ZAX07 выделение дословно, trim только у всего тоста ниже
+    if (interactiveQT && !sel) return; // П29QT29-QT07
+    var text = sel || (toast ? String(toast.innerText || toast.textContent || '').trim() : '');
+    if (!text) return;
+    var done = function(){ try { toast.title = toastLabel('copied'); } catch (err) { if (globalThis.__blitzNoteSwallowed) globalThis.__blitzNoteSwallowed(err); } };
+    var failed = function(){ try { toast.title = toastLabel('copyFailed'); } catch (err) { if (globalThis.__blitzNoteSwallowed) globalThis.__blitzNoteSwallowed(err); } };
+    // DH1534-JE01: успех только при реальной записи; execCommand —
+    // с временным выделением текста тоста и проверкой результата,
+    // отказ clipboard виден в title, а не молчит.
+    var fallbackCopy = function(){
+      var ta = null;
+      var prevRanges = []; try { var selSM = document.getSelection ? document.getSelection() : null; if (selSM) for (var riSM = 0; riSM < selSM.rangeCount; riSM++) prevRanges.push(selSM.getRangeAt(riSM).cloneRange()); } catch (err) { if (globalThis.__blitzNoteSwallowed) globalThis.__blitzNoteSwallowed(err); } // П29SM29-SM02 выделение страницы
+      try {
+        ta = document.createElement('textarea'); ta.value = text;
+        ta.setAttribute('readonly', ''); ta.setAttribute('aria-hidden', 'true'); ta.setAttribute('tabindex', '-1');
+        ta.style.position = 'fixed'; ta.style.top = '0'; ta.style.left = '0'; ta.style.opacity = '0'; ta.style.fontSize = '16px';
+        document.body.appendChild(ta); if (ta.focus) ta.focus({ preventScroll: true }); if (ta.select) ta.select(); /* П31A-BA01 фокус временной textarea не роняет fallback */
+        if (ta.setSelectionRange) ta.setSelectionRange(0, ta.value.length);
+        globalThis.__bsCopyProg230 = (globalThis.__bsCopyProg230 || 0) + 1; try { return document.execCommand('copy') === true; } finally { globalThis.__bsCopyProg230 -= 1; } /* ПDH0144D17-ZLW06 программное копирование не отмечается как нативное */
+      } catch (err) { if (globalThis.__blitzNoteSwallowed) globalThis.__blitzNoteSwallowed(err); return false; }
+      finally { if (ta) { try { document.body.removeChild(ta); } catch (err) { if (globalThis.__blitzNoteSwallowed) globalThis.__blitzNoteSwallowed(err); } } if (prevRanges.length) { try { var selSM2 = document.getSelection(); selSM2.removeAllRanges(); prevRanges.forEach(function (r) { selSM2.addRange(r); }); } catch (err) { if (globalThis.__blitzNoteSwallowed) globalThis.__blitzNoteSwallowed(err); } } } // П29SM29-SM02
+    };
+    // П26DJ-SB03: реестр поколений и дедлайн, как главные поверхности:
+    // запасной путь первым, зависшая запись не молчит и поздняя запись
+    // не затирает более новое копирование молча.
+    var reg = (globalThis.__bsCopyReg = globalThis.__bsCopyReg || { gen: 0, lastGen: 0, lastText: null });
+    var gen = ++reg.gen;
+    var startedAtZAC = Date.now();
+    var noteMainCopy = function(){ try { if (window.blitz && typeof window.blitz.copyRegistry === 'function') Promise.resolve(window.blitz.copyRegistry({ action: 'note', text: text })).catch((_e) => { if (globalThis.__blitzNoteSwallowed) globalThis.__blitzNoteSwallowed(_e); }); } catch (err) { if (globalThis.__blitzNoteSwallowed) globalThis.__blitzNoteSwallowed(err); } };
+    if (fallbackCopy()) { reg.lastGen = gen; reg.lastText = text; reg.lastUnknown = false; noteMainCopy(); done(); }
+    else if (navigator.clipboard && navigator.clipboard.writeText) {
+      var settled = false;
+      var deadline = setTimeout(function(){ if (!settled) { settled = true; failed(); } }, 1500);
+      var writeToast; try { writeToast = navigator.clipboard.writeText(text); } catch (err) { clearTimeout(deadline); if (globalThis.__blitzNoteSwallowed) globalThis.__blitzNoteSwallowed(err); if (!settled) { settled = true; failed(); } return; } if (!writeToast || typeof writeToast.then !== 'function') { clearTimeout(deadline); if (!settled) { settled = true; failed(); } return; } writeToast.then(function(){ // ПDH0314D16-UF01 sweep: синхронный бросок — видимый отказ
+        clearTimeout(deadline);
+        // П26EM-VF04: поздняя запись не затирает более новое копирование молча.
+        if (settled || reg.lastGen > gen) { /* ПDH0144D17-ZLW01 старое поколение после более нового успеха не откатывает буфер и реестр, в том числе в пределах дедлайна */
+          if (reg.lastGen > gen && reg.lastText === text) { settled = true; done(); return; }
+          if (reg.lastGen > gen && (reg.lastText || reg.lastUnknown)) {
+            var restore = reg.lastText;
+            try { Promise.resolve(navigator.clipboard.writeText(restore || '')).catch((e) => { globalThis.__blitzNoteSwallowed && globalThis.__blitzNoteSwallowed(e); }); } catch (err) { if (globalThis.__blitzNoteSwallowed) globalThis.__blitzNoteSwallowed(err); } /* ПDH0144D17-ZLW06 нативная копия без текста: устаревшая запись убирается */
+            try { toast.title = toastLabel('copyLateKept'); } catch (err) { if (globalThis.__blitzNoteSwallowed) globalThis.__blitzNoteSwallowed(err); }
+          } else if (settled) {
+            var queriedZAC = false;
+            try {
+              if (window.blitz && typeof window.blitz.copyRegistry === 'function') {
+                queriedZAC = true;
+                Promise.resolve(window.blitz.copyRegistry({ action: 'restore', text: text, since: startedAtZAC })).then(function(latest){
+                  if (latest && latest.restored) { /* DH1009D16-ZAR02 main сам вернул более новую копию */
+                    try { toast.title = toastLabel('copyLateKept'); } catch (err) { if (globalThis.__blitzNoteSwallowed) globalThis.__blitzNoteSwallowed(err); }
+                  } else { reg.lastGen = gen; reg.lastText = text; noteMainCopy(); try { toast.title = toastLabel('copyLateDone'); } catch (err) { if (globalThis.__blitzNoteSwallowed) globalThis.__blitzNoteSwallowed(err); } }
+                }).catch(function(){ reg.lastGen = gen; reg.lastText = text; });
+              }
+            } catch (err) { if (globalThis.__blitzNoteSwallowed) globalThis.__blitzNoteSwallowed(err); }
+            if (!queriedZAC) { reg.lastGen = gen; reg.lastText = text; try { toast.title = toastLabel('copyLateDone'); } catch (err) { if (globalThis.__blitzNoteSwallowed) globalThis.__blitzNoteSwallowed(err); } }
+          } else failed();
+          settled = true; return;
+        }
+        settled = true;
+        reg.lastGen = gen; reg.lastText = text; reg.lastUnknown = false; noteMainCopy(); done();
+      }).catch(function(err){ clearTimeout(deadline); if (globalThis.__blitzNoteSwallowed) globalThis.__blitzNoteSwallowed(err); if (!settled) { settled = true; failed(); } });
+    } else failed();
+  });
+  // ПDH0144D17-ZLW06: нативное копирование/вырезание в попапе отмечается
+  // в реестре поколений и в main; пароль — только unknown-метка.
+  if (document.addEventListener && !globalThis.__bsNativeCopyNote230) {
+    globalThis.__bsNativeCopyNote230 = true;
+    var noteNativeCopy230 = function() {
+      if (globalThis.__bsCopyProg230 > 0) return;
+      try {
+        var ae = document.activeElement; var text230 = ''; var unknown230 = false;
+        if (ae && (ae.tagName === 'INPUT' || ae.tagName === 'TEXTAREA') && typeof ae.selectionStart === 'number' && ae.selectionEnd > ae.selectionStart) {
+          if (ae.type === 'password') unknown230 = true; else text230 = String(ae.value || '').slice(ae.selectionStart, ae.selectionEnd);
+        }
+        if (!text230 && !unknown230) { var sel230 = document.getSelection ? document.getSelection() : null; text230 = sel230 ? String(sel230.toString() || '') : ''; }
+        if (!text230 && !unknown230) return;
+        var reg230 = (globalThis.__bsCopyReg = globalThis.__bsCopyReg || { gen: 0, lastGen: 0, lastText: null });
+        reg230.gen += 1; reg230.lastGen = reg230.gen; reg230.lastText = unknown230 ? null : text230; reg230.lastUnknown = unknown230;
+        try { if (window.blitz && typeof window.blitz.copyRegistry === 'function') Promise.resolve(window.blitz.copyRegistry(unknown230 ? { action: 'note-unknown' } : { action: 'note', text: text230 })).catch((_e) => { if (globalThis.__blitzNoteSwallowed) globalThis.__blitzNoteSwallowed(_e); }); } catch (err) { if (globalThis.__blitzNoteSwallowed) globalThis.__blitzNoteSwallowed(err); }
+      } catch (err) { if (globalThis.__blitzNoteSwallowed) globalThis.__blitzNoteSwallowed(err); }
+    };
+    document.addEventListener('copy', noteNativeCopy230);
+    document.addEventListener('cut', noteNativeCopy230);
+  }
+  /* ПDH1109D15-YY01: main спрятал попап — состояние рендерера сбрасывается целиком. */
+  function resetToast(opts){
+    var keepQueue = !!(opts && opts.keepQueue === true); /* DH0906D16-ZS07 очередь переживает закрытие текущего показа */
+    popupGen += 1;
+    cur = null; if (!keepQueue) { pendingShow = null; pendingShowAt = 0; pendingCount = 0; }
+    shownAt = 0; hovering = false; focused = false; closing = false;
+    remaining = null; deadline = 0; armedMs = 0;
+    if (timer) { clearTimeout(timer); timer = null; }
+    if (queueTimer) { clearTimeout(queueTimer); queueTimer = null; }
+    if (keepQueue) armPendingExpiryWO(); else clearPendingExpiryWO(); /* DH0906D16-ZS07 срок сохранённой очереди перевзведён */
+    if (closeTimer) { clearTimeout(closeTimer); closeTimer = null; }
+    resetPauseCap(); /* DH1526D16-ZEU05 */
+    if (countUpTimer) { clearInterval(countUpTimer); countUpTimer = null; }
+    var liveEl = document.getElementById('live'); // П28JJ-ZT03: live прежнего аккаунта не объявляется
+    if (liveEl) liveEl.textContent = '';
+    toast.innerHTML = ''; toast.className = ''; // П28MW28-MW10: DOM прежнего аккаунта/боя не остаётся
+    toast.title = '';
+    if (window.confetti && window.confetti.reset) { try { window.confetti.reset(); } catch (e) { if (globalThis.__blitzNoteSwallowed) globalThis.__blitzNoteSwallowed(e); } }
+  }
+  if (window.blitz && window.blitz.onBattleToastReset) window.blitz.onBattleToastReset(resetToast);
   if (window.blitz && window.blitz.onBattleToast) window.blitz.onBattleToast(show);
   if (window.blitz && window.blitz.onBattleToastUpdate) window.blitz.onBattleToastUpdate(update);
   window.__showBattleToast = show; // тестовый крючок скриншотов

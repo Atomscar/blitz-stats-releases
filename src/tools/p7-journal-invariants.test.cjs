@@ -1,41 +1,53 @@
-// p7-journal-invariants.test.cjs — п.87+84 (2.3.0): кольцевой журнал
-// действий (воспроизведение в один клик, секреты скрабятся) и мягкие
-// инварианты невозможных цифр (нарушение в диагностику, не краш).
-// Запуск: node --test tools/p7-journal-invariants.test.cjs
+// p7-journal-invariants.test.cjs — п.87+84 (2.3.0), BX3: НАСТОЯЩИЙ
+// журнал приложения (diagnostics.createInputJournal: только формы
+// аргументов, секреты в журнал не попадают по построению) и scrub
+// диагностики. Раньше тестировался ring-journal из p7-lib, которого
+// в приложении нет.
 'use strict';
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const Lib = require('./p7-lib.cjs');
+const Diagnostics = require('../diagnostics.js');
 
-test('87: журнал вытесняет старое, snapshot пригоден для репорта', () => {
-  const j = Lib.createRingJournal(3);
-  for (let i = 0; i < 10; i++) j.push('click', 'кнопка ' + i, 1000 + i);
-  const snap = j.snapshot();
-  assert.equal(snap.entries.length, 3);
-  assert.equal(snap.totalSeen, 10);
-  assert.equal(snap.entries[2].detail, 'кнопка 9');
-  assert.doesNotThrow(() => JSON.stringify(snap));
+test('87: журнал приложения вытесняет старое, export пригоден для репорта', () => {
+  const j = Diagnostics.createInputJournal({ cap: 3, seed: 42 });
+  for (let i = 0; i < 10; i++) j.record('click', 'кнопка ' + i, [i]);
+  const entries = j.entries();
+  assert.equal(entries.length, 3);
+  assert.equal(entries[2].name, 'кнопка 9');
+  assert.equal(entries[2].seq, 10);
+  const exported = j.exportJournal();
+  assert.equal(exported.seed, 42);
+  assert.equal(exported.entries.length, 3);
+  assert.doesNotThrow(() => JSON.stringify(exported));
+  let replayed = 0;
+  j.replay(() => {
+    replayed += 1;
+  });
+  assert.equal(replayed, 3);
 });
 
-test('87: секреты не попадают в журнал даже если их передали', () => {
-  const j = Lib.createRingJournal(10);
-  j.push('refresh', 'url?application_id=0123456789abcdef0123456789abcdef&x=1');
-  j.push('activate', 'ключ BS-AAAA-BBBB-CCCC-DDDD введён');
-  const text = JSON.stringify(j.snapshot());
+test('87: значения аргументов (секреты) в журнал не попадают — только формы', () => {
+  const j = Diagnostics.createInputJournal({ cap: 10, seed: 1 });
+  j.record('refresh', 'wg-api', ['application_id=0123456789abcdef0123456789abcdef']);
+  j.record('activate', 'license', ['BS-AAAA-BBBB-CCCC-DDDD-EEEEE']);
+  const text = JSON.stringify(j.exportJournal());
   assert.ok(!text.includes('0123456789abcdef'));
   assert.ok(!text.includes('BS-AAAA'));
-  assert.ok(text.includes('[скрыто]'));
+  assert.ok(text.includes('"string"'), 'форма аргумента записана');
+  // И scrub диагностики на случай, если секрет всё же попал в текст:
+  assert.ok(
+    !Diagnostics.scrubText('url?application_id=0123456789abcdef0123456789abcdef&x=1').includes(
+      '0123456789abcdef',
+    ),
+  );
+  assert.ok(!Diagnostics.scrubText('ключ BS-AAAA-BBBB-CCCC-DDDD-EEEEE').includes('BS-AAAA-BBBB'));
 });
 
-test('84: невозможные цифры — список нарушений, не исключение', () => {
-  assert.deepEqual(Lib.checkStatsInvariants({ battles: 10, wins: 11, shots: 5, hits: 9 }), [
-    'wins>battles',
-    'hits>shots',
-  ]);
-  assert.deepEqual(Lib.checkStatsInvariants({ battles: 10, wins: 6, damage_dealt: 100 }), []);
-  assert.ok(Lib.checkStatsInvariants({ battles: NaN }).length > 0);
-  assert.deepEqual(Lib.checkStatsInvariants(null), ['stats: не объект']);
-  const sink = [];
-  assert.equal(Lib.softAssert(1 > 2, 'один больше двух', sink), false);
-  assert.deepEqual(sink, ['один больше двух']);
+test('84: битый отчёт — список нарушений валидации, не исключение', () => {
+  const bad = Diagnostics.validateReport(null);
+  assert.ok(Array.isArray(bad) && bad.length > 0);
+  assert.ok(bad.includes('kind'));
+  const partial = Diagnostics.validateReport({ kind: 'error' });
+  assert.ok(partial.includes('error'));
+  assert.doesNotThrow(() => Diagnostics.validateReport({ kind: 42, counters: 'x' }));
 });

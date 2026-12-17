@@ -7,17 +7,10 @@ const crypto = require('node:crypto');
 
 // --- детерминированный RNG (mulberry32) для фикстур/фаззинга ---
 function seededRng(seed) {
-  let a = seed >>> 0 || 1;
-  return function next() {
-    a = (a + 0x6d2b79f5) >>> 0;
-    let t = a;
-    t = Math.imul(t ^ (t >>> 15), t | 1);
-    t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
-    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
-  };
+  return require('./p7-fixtures.cjs').seededRng(seed);
 }
 function randInt(rng, min, max) {
-  return min + Math.floor(rng() * (max - min + 1));
+  return require('./p7-fixtures.cjs').randInt(rng, min, max);
 }
 
 // --- п.87: кольцевой журнал действий (воспроизведение в один клик) ---
@@ -96,44 +89,9 @@ function softAssert(cond, label, sink) {
 
 // --- п.94: генератор крайних аккаунтов (корпус фикстур) ---
 function extremeAccount(kind, seed) {
-  const rng = seededRng(seed || 42);
-  const mkTank = (i, battles) => {
-    const wins = battles ? Math.floor(battles * (0.35 + rng() * 0.4)) : 0;
-    return {
-      tank_id: 1000 + i * 17,
-      mark_of_mastery: battles > 300 ? 4 : battles > 50 ? randInt(rng, 0, 3) : 0,
-      all: {
-        battles,
-        wins,
-        losses: Math.max(0, battles - wins - Math.floor(battles * 0.01)),
-        damage_dealt: battles * randInt(rng, 400, 3200),
-        frags: Math.floor(battles * (0.3 + rng())),
-        survived_battles: Math.floor(battles * rng() * 0.7),
-        shots: battles * randInt(rng, 5, 15),
-        hits: 0,
-      },
-    };
-  };
-  const finish = (tanks) => {
-    for (const t of tanks) t.all.hits = Math.floor(t.all.shots * 0.8);
-    const all = { battles: 0, wins: 0, losses: 0, damage_dealt: 0, frags: 0 };
-    for (const t of tanks) {
-      for (const k of Object.keys(all)) all[k] += t.all[k] || 0;
-    }
-    return { kind, statistics: { all }, tanks };
-  };
-  if (kind === 'zero') return finish([]);
-  if (kind === 'one-battle') return finish([mkTank(0, 1)]);
-  if (kind === 'veteran-40k') {
-    return finish(Array.from({ length: 120 }, (_, i) => mkTank(i, randInt(rng, 50, 700))));
-  }
-  if (kind === 'all-tanks-724') {
-    return finish(Array.from({ length: 724 }, (_, i) => mkTank(i, randInt(rng, 0, 60))));
-  }
-  if (kind === 'one-tank-40k') return finish([mkTank(0, 40000)]);
-  throw new Error('extremeAccount: неизвестный вид ' + kind);
+  return require('./p7-fixtures.cjs').extremeAccount(kind, seed);
 }
-const EXTREME_KINDS = ['zero', 'one-battle', 'veteran-40k', 'all-tanks-724', 'one-tank-40k'];
+const EXTREME_KINDS = require('./p7-fixtures.cjs').EXTREME_KINDS;
 
 // --- п.83/117: дифференциальные сверки ---
 // compareRecords(a,b,fields,tolerance): расхождения по полям, не throw.
@@ -171,62 +129,17 @@ function deltaVsFull(before, battles) {
 }
 
 // --- п.89: приоритизация тестов по диффу (модуль -> тесты, риск) ---
-const MODULE_TESTS = [
-  [/^main\.js$/, ['buyer-audit229', 'ratchet', 'integrity'], 100],
-  [/^(server-license-v2|hwid-license|trial-)/, ['license-sim', 'p7-license-time'], 95],
-  [/^net-fetch\.js$/, ['net-fetch', 'p7-chaos'], 90],
-  [/^replay-parser\.js$/, ['p7-property', 'replay-analytics229'], 90],
-  [/^(trend|analytics229)\.js$/, ['trend', 'analytics229', 'p7-property'], 80],
-  [/^stability\.js$/, ['stability', 'p7-property'], 80],
-  [/^settings-validate\.js$/, ['settings-validate', 'p7-fuzz'], 70],
-  [/^diagnostics\.js$/, ['diagnostics', 'p7-journal-invariants'], 70],
-  [/^renderer\//, ['buyer-audit229', 'widget-layout'], 60],
-  [/^tools\//, ['p7-release'], 50],
-];
 function prioritizeTests(changedFiles, allTests) {
-  const score = new Map();
-  for (const file of changedFiles || []) {
-    const base = String(file)
-      .replace(/\\/g, '/')
-      .replace(/^src\//, '');
-    let matched = false;
-    for (const [re, tests, risk] of MODULE_TESTS) {
-      if (re.test(base)) {
-        matched = true;
-        for (const t of tests) score.set(t, Math.max(score.get(t) || 0, risk));
-      }
-    }
-    // Изменённый тест запускается первым среди равных.
-    const m = base.match(/tools\/(.+)\.test\.cjs$/);
-    if (m) score.set(m[1], Math.max(score.get(m[1]) || 0, 85));
-    if (!matched && /\.js$/.test(base)) {
-      for (const t of allTests || []) score.set(t, Math.max(score.get(t) || 0, 10));
-    }
-  }
-  return [...score.entries()]
-    .sort((x, y) => y[1] - x[1] || x[0].localeCompare(y[0]))
-    .map(([name, risk]) => ({ name, risk }));
+  // Реализация живёт в p7-prioritize.cjs (CLI), здесь только делегат.
+  return require('./p7-prioritize.cjs').prioritizeTests(changedFiles, allTests);
 }
 
 // --- п.91: пороги покрытия (вердикт по распарсенному отчёту node) ---
 function coverageVerdict(measured, thresholds) {
-  const rows = [];
-  let ok = true;
-  for (const [file, min] of Object.entries(thresholds || {})) {
-    const got = measured ? measured[file] : undefined;
-    const pass = Number.isFinite(got) && got >= min;
-    if (!pass) ok = false;
-    rows.push({ file, min, got: Number.isFinite(got) ? got : null, pass });
-  }
-  return { ok, rows };
+  return require('./p7-coverage.cjs').coverageVerdict(measured, thresholds);
 }
 function parseCoverage(text) {
-  const out = {};
-  for (const line of String(text).split('\n')) {
-    const m = line.match(/([\w./-]+\.js)\s*\|\s*([\d.]+)\s*\|/);
-    if (m) out[m[1].split('/').pop()] = Number(m[2]);
-  }
-  return out;
+  return require('./p7-coverage.cjs').parseCoverage(text);
 }
 
 // --- п.98/118: perf/soak бюджеты ---
@@ -260,8 +173,15 @@ const FORBIDDEN_FILE = /(^|\/)(\.env(\..*)?|.*\.(pem|key|p12|pfx)|id_rsa.*)$/i;
 function scanText(name, text) {
   const hits = [];
   if (FORBIDDEN_FILE.test(name)) hits.push({ file: name, kind: 'forbidden-file' });
+  // П25BN-NT06: placeholder-формат ключа (BS-XXXX-…/BS-0000-…) — пример
+  // формата в placeholder/комментарии, не настоящий ключ: вырезается
+  // до скана, настоящий ключ рядом по-прежнему находка.
+  const scanBody = String(text).replace(
+    /\bBS-(?:XXXX-){3,}XXXX\b|\bBS-(?:0000-){3,}0000\b/g,
+    'BS-[пример-формата]',
+  );
   for (const [kind, re] of SECRET_PATTERNS) {
-    if (re.test(String(text))) hits.push({ file: name, kind });
+    if (re.test(scanBody)) hits.push({ file: name, kind });
   }
   return hits;
 }
@@ -270,16 +190,7 @@ function scanText(name, text) {
 // FAIL -> NO-GO; SKIP обязательного шага -> NO-GO (не проверено != зелёно);
 // SKIP необязательного -> GO с честной пометкой.
 function goNoGo(steps) {
-  const failed = [];
-  const skippedRequired = [];
-  const skippedOptional = [];
-  for (const s of steps || []) {
-    if (s.status === 'FAIL') failed.push(s.name);
-    else if (s.status === 'SKIP' && s.required !== false) skippedRequired.push(s.name);
-    else if (s.status === 'SKIP') skippedOptional.push(s.name);
-  }
-  const go = failed.length === 0 && skippedRequired.length === 0;
-  return { verdict: go ? 'GO' : 'NO-GO', failed, skippedRequired, skippedOptional };
+  return require('./p7-go-no-go.cjs').goNoGo(steps);
 }
 
 // --- п.116: фаззинг store/IPC входами ---

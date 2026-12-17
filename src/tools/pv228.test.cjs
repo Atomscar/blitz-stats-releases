@@ -9,24 +9,29 @@ const fs = require('node:fs');
 const path = require('node:path');
 const L = require('../widget-layout.js');
 
-const html = fs.readFileSync(path.join(__dirname, '..', 'renderer', 'index.html'), 'utf8');
+// Фронт B 2в: widgetPanelHtml вынесена в renderer/widget-panel230.js.
+const html =
+  fs.readFileSync(path.join(__dirname, '..', 'renderer', 'index.html'), 'utf8') +
+  fs.readFileSync(path.join(__dirname, '..', 'renderer', 'widget-panel230.js'), 'utf8');
 const main = fs.readFileSync(path.join(__dirname, '..', 'main.js'), 'utf8');
 
 // --- ПВ1: шапка виджета без дублей ---
 test('ПВ1: одна кнопка «открыть полное окно», домика-дубля нет', () => {
   assert.ok(!html.includes('id="wHome"'), 'кнопка wHome удалена');
   assert.ok(!html.includes("getElementById('wHome')"), 'обработчик wHome удалён');
-  const controls = html.match(/const controls = `[^`]*`;/)[0];
+  const ci = html.indexOf('const controls = `');
+  const controls = html.slice(ci, html.indexOf('`;', ci)); // Ф31: вложенные шаблоны
   assert.equal((controls.match(/id="wFull"/g) || []).length, 1);
   assert.ok(controls.includes('Открыть полное окно'), 'подпись называет действие');
-  // Каждая кнопка шапки — с title, называющим действие.
+  // Каждая кнопка шапки — с тултипом, называющим действие.
+  // П24AA-230: тултип — data-tip (нативный title перекрывал сессию).
   for (const id of ['wCycle', 'wGear', 'wUpd', 'wCard', 'wFull']) {
     // ПЧ: wSizeCycle убрана
     const btn = controls.match(new RegExp('id="' + id + '"[^>]*>'));
     assert.ok(btn, id + ' есть в шапке');
     assert.ok(
-      /title="[^"]{8,}"/.test(controls.slice(0, controls.indexOf('id="' + id + '"')) + btn[0]) ||
-        /title=/.test(btn[0]),
+      /data-tip="[^"]{8,}"/.test(controls.slice(0, controls.indexOf('id="' + id + '"')) + btn[0]) ||
+        /data-tip=/.test(btn[0]),
       id + ' с тултипом',
     );
   }
@@ -121,19 +126,21 @@ test('ПВ3: подписи слайдеров честные — непрозр
 });
 
 test('ПВ3: масштаб меняет только окно виджета, не окно настроек', () => {
-  assert.ok(main.includes('widgetWin.webContents.setZoomFactor(clampWidgetScale'));
+  assert.ok(main.includes('widgetWin.webContents.setZoomFactor(zoomXC)')); // Ф31
   assert.ok(!/widgetSettingsWin[^;]*setZoomFactor/.test(main), 'zoom окну настроек не ставится');
 });
 
 // --- ПВ4: кнопки шапки гаснут без курсора ---
-test('ПВ4: показ кнопок — JS-класс наведения, не :hover/:focus-within', () => {
+test('ПВ4: показ кнопок — JS-класс наведения и :focus-within для клавиатуры, не :hover', () => {
   assert.ok(
     !/body\.widget:hover \.w-controls/.test(html),
     'нет :hover-показа (залипает в Electron)',
   );
+  // DH0804-BJ09: меню делает окно фокусируемым — Tab не должен ходить по
+  // невидимым кнопкам; :focus-within показывает их, как в web.
   assert.ok(
-    !/body\.widget:focus-within \.w-controls/.test(html),
-    'нет :focus-within (фокус после клика держал кнопки)',
+    /body\.widget:focus-within \.w-controls/.test(html),
+    'есть :focus-within для клавиатуры (DH0804-BJ09)',
   );
   assert.ok(html.includes('html.w-hover'), 'показ по классу w-hover');
 });
@@ -196,12 +203,16 @@ test('ПВ6: геометрия константна, размер меняет 
   }
 });
 
-test('ПВ6: рендерер сообщает фиксированную геометрию, а не измеренную по контенту', () => {
+test('ПВ6/П24AA: ширина фиксированная, высота — по контенту без пустоты', () => {
+  // П24AA-230 (owner escape 15:54) отменил фиксированную высоту 256:
+  // плашка была огромная пустая, кнопки — у низа. Ширина и потолок
+  // высоты по-прежнему константы, сама высота — замер секций.
   assert.ok(html.includes('function wFixedGeometry()'), 'зеркало геометрии в рендерере');
   const rw = html.match(/function reportWidgetWidth\(\) \{[\s\S]*?\n\}/)[0];
   assert.ok(rw.includes('wFixedGeometry()'), 'ширина — фиксированная');
   const rh = html.match(/function reportWidgetHeight\(\) \{[\s\S]*?\n\}/)[0];
-  assert.ok(rh.includes('wFixedGeometry()'), 'высота — фиксированная');
+  assert.ok(rh.includes('wNaturalContentH()'), 'высота — по контенту');
+  assert.ok(!rh.includes('let h = wFixedGeometry().h'), 'не константа 256');
   // Колонки сжимаются с ellipsis: крайние цифры не растягивают плашку.
   assert.ok(
     /\.w-item\{[^}]*flex:1 1 62px;min-width:0/.test(html),
@@ -252,7 +263,7 @@ test('ПВ7: миграция сворачивает размер/шрифт/м�
     widgetTextScale: 1,
     widgetScale: 1.5,
   });
-  assert.equal(c.settings.widgetScale, 0.89);
+  assert.equal(c.settings.widgetScale, 0.9); // UX 13 Dec: пол масштаба 90%
   // Кламп сверху
   const big = L.migrateSizeControls({
     widgetSize: 'wide',
@@ -343,11 +354,11 @@ test('ПВ9: режимы закрытия на свежем store и сущес
 });
 
 test('ПВ9: диалог «Спрашивать» — выбор применяется, запоминание только по галочке', () => {
-  assert.deepEqual(Pr.closeDialogOutcome(0, false), { action: 'tray', remember: null });
-  assert.deepEqual(Pr.closeDialogOutcome(0, true), { action: 'tray', remember: 'tray' });
-  assert.deepEqual(Pr.closeDialogOutcome(1, false), { action: 'quit', remember: null });
-  assert.deepEqual(Pr.closeDialogOutcome(1, true), { action: 'quit', remember: 'exit' });
-  assert.deepEqual(Pr.closeDialogOutcome(2, true), { action: 'cancel', remember: null });
+  assert.deepEqual(Pr.closeDialogOutcome(0, false, true), { action: 'tray', remember: null }); // Ф31: живой трей
+  assert.deepEqual(Pr.closeDialogOutcome(0, true, true), { action: 'tray', remember: 'tray' });
+  assert.deepEqual(Pr.closeDialogOutcome(1, false, true), { action: 'quit', remember: null });
+  assert.deepEqual(Pr.closeDialogOutcome(1, true, true), { action: 'quit', remember: 'exit' });
+  assert.deepEqual(Pr.closeDialogOutcome(2, true, true), { action: 'cancel', remember: null });
   // Ошибка диалога не прячет окно молча
   assert.ok(!main.includes('.catch(() => { mainWin.hide(); })'));
 });

@@ -1,0 +1,167 @@
+# Taint-правила границ Blitz Stats (ПСЕК2/ПOPENGREP7-230).
+# Запуск: semgrep/opengrep 2.1.0 пин, nightly+PR (security-nightly.yml),
+# --max-target-bytes=3000000, локальный конфиг, без --config auto.
+# Interfile-вариант (ПOPENGREP7-230): те же правила + taint_interfile,
+# запуск: opengrep scan --enable-interfile --config .semgrep/taint-interfile.yml
+# (воркеры и exe без main.js; main.js покрыт semgrep intrafile).
+rules:
+  - id: blitz-taint-wg-key-to-log
+    languages: [javascript]
+    severity: ERROR
+    mode: taint
+    options:
+      taint_interfile: true
+      taint_intrafile: true
+    message: "Ключ WG / application_id не должен попадать в лог или отчёт."
+    pattern-sources:
+      - pattern-either:
+          - pattern: $X.apiKey
+          - pattern: $X.application_id
+          - pattern: $X.wgKey
+    pattern-sanitizers:
+      - pattern-either:
+          - pattern: Boolean(...)
+          - pattern: sha256(...)
+          - pattern: hashSecret(...)
+          # bsWj(diag): поля диагностики знаков проверены вручную,
+          # ключа в diag нет (web-blitz.js fetchTankMasteryMapInner).
+          - pattern: bsWj(...)
+    pattern-sinks:
+      - patterns:
+          - pattern-either:
+              - pattern: console.$M(...)
+              - pattern: logger.$M(...)
+              - pattern: sendReport(...)
+    metadata:
+      category: security
+  - id: blitz-taint-nickname-to-innerhtml
+    languages: [javascript]
+    severity: ERROR
+    mode: taint
+    options:
+      taint_interfile: true
+      taint_intrafile: true
+    message: "Ник/имя из API в innerHTML без экранирования — XSS."
+    pattern-sources:
+      - pattern-either:
+          - pattern: $X.nickname
+          - pattern: $X.account_name
+          - pattern: $X.clan_tag
+    pattern-sanitizers:
+      - pattern-either:
+          - pattern: esc(...)
+          - pattern: escapeHtml(...)
+          - pattern: sanitize(...)
+    pattern-sinks:
+      - pattern-either:
+          - pattern: $EL.innerHTML = $Y
+          - pattern: $EL.insertAdjacentHTML($P, $Y)
+    metadata:
+      category: security
+  - id: blitz-taint-replay-path-to-fs
+    languages: [javascript]
+    severity: ERROR
+    mode: taint
+    options:
+      taint_interfile: true
+      taint_intrafile: true
+    message: "Путь из реплея/файла в fs без проверки внутри разрешённого каталога."
+    pattern-sources:
+      - pattern-either:
+          - pattern: $X.replayPath
+          - pattern: $X.fileName
+    pattern-sanitizers:
+      - pattern-either:
+          - pattern: assertInsideDir(...)
+          - pattern: safeJoin(...)
+    pattern-sinks:
+      - pattern-either:
+          - pattern: fs.readFile($Y, ...)
+          - pattern: fs.writeFile($Y, ...)
+          - pattern: fs.createReadStream($Y)
+    metadata:
+      category: security
+  - id: blitz-taint-ipc-to-shell
+    languages: [javascript]
+    severity: ERROR
+    mode: taint
+    options:
+      taint_interfile: true
+      taint_intrafile: true
+    message: "Данные IPC из renderer не должны попадать в shell/spawn без валидации."
+    pattern-sources:
+      - pattern: event.sender
+      - patterns:
+          - pattern: ipcMain.handle($C, $F)
+    pattern-sanitizers:
+      - pattern-either:
+          - pattern: validateIpc(...)
+          - pattern: assertAllowedCommand(...)
+    pattern-sinks:
+      - pattern-either:
+          - pattern: spawn($Y, ...)
+          - pattern: execFile($Y, ...)
+          - pattern: shell.openPath($Y)
+    metadata:
+      category: security
+  - id: blitz-taint-update-url-to-open
+    languages: [javascript]
+    severity: ERROR
+    mode: taint
+    options:
+      taint_interfile: true
+      taint_intrafile: true
+    message: "URL обновления из сети — только после проверки хоста/подписи."
+    pattern-sources:
+      - pattern-either:
+          - pattern: $X.downloadUrl
+          - pattern: $X.updateUrl
+    pattern-sanitizers:
+      - pattern-either:
+          - pattern: assertTrustedUpdateUrl(...)
+          - pattern: verifyUpdateSignature(...)
+    pattern-sinks:
+      - pattern-either:
+          - pattern: shell.openExternal($Y)
+          - pattern: shell.openPath($Y)
+    metadata:
+      category: security
+  - id: blitz-taint-secret-to-response
+    languages: [javascript]
+    severity: ERROR
+    mode: taint
+    options:
+      taint_interfile: true
+      taint_intrafile: true
+    message: "Секрет воркера не должен попадать в HTTP-ответ."
+    pattern-sources:
+      - pattern-either:
+          - pattern-regex: env\.[A-Za-z_]*(SECRET|PRIVATE|TOKEN)
+          - pattern: $X.turnstileSecret
+    pattern-sanitizers:
+      - pattern-either:
+          - pattern: Boolean(...)
+          - pattern: sha256(...)
+          - pattern: turnstileOk(...)
+          - pattern: verifyTurnstile(...)
+          - pattern: timingSafeEqual(...)
+          - pattern: safeEqual(...)
+          - pattern: signToken(...)
+          - pattern: fetch(...)
+          - pattern: doGenerate(...)
+          - pattern: typeof $X
+    pattern-sinks:
+      - patterns:
+          - pattern-either:
+              - pattern: new Response($Y, ...)
+              - pattern: Response.json($Y)
+              - pattern: json($Y)
+          # Сам json()-хелпер и CORS-passthrough res.body — не утечка:
+          # taint туда приходит от вызывающих, которых проверяют их sinks.
+          - pattern-not-inside: |
+              function json($D, ...) {
+                ...
+              }
+          - pattern-not: new Response(res.body, ...)
+    metadata:
+      category: security

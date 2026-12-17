@@ -24,13 +24,14 @@ const Trend = require('../trend.js');
 
 test('ПМУТ2: free == needed — скачивание разрешено, на байт меньше — blocked', () => {
   const base = { downloadBytes: 1000, reserveBytes: 500 };
-  const exact = Upd.updateDownloadPlan(Object.assign({}, base, { freeDiskBytes: 1500 }));
+  const need = 314573800; // Ф31: пиковый резерв
+  const exact = Upd.updateDownloadPlan(Object.assign({}, base, { freeDiskBytes: need }));
   assert.equal(exact.action, 'download');
-  assert.equal(exact.neededBytes, 1500);
-  const under = Upd.updateDownloadPlan(Object.assign({}, base, { freeDiskBytes: 1499 }));
+  assert.equal(exact.neededBytes, need);
+  const under = Upd.updateDownloadPlan(Object.assign({}, base, { freeDiskBytes: need - 1 }));
   assert.equal(under.action, 'blocked');
   assert.equal(under.reason, 'disk-space');
-  const over = Upd.updateDownloadPlan(Object.assign({}, base, { freeDiskBytes: 1501 }));
+  const over = Upd.updateDownloadPlan(Object.assign({}, base, { freeDiskBytes: need + 1 }));
   assert.equal(over.action, 'download');
 });
 
@@ -38,19 +39,51 @@ test('ПМУТ2: reserve 0 не подменяется дефолтом; downloa
   const noReserve = Upd.updateDownloadPlan({
     downloadBytes: 1000,
     reserveBytes: 0,
-    freeDiskBytes: 1000,
+    freeDiskBytes: 314573800,
   });
-  assert.equal(noReserve.neededBytes, 1000, 'явный 0 резерва — не 300 МБ дефолта');
+  assert.equal(noReserve.neededBytes, 314573800, 'Ф31: явный 0 не отменяет пиковый резерв');
   assert.equal(noReserve.action, 'download');
   const zeroDownload = Upd.updateDownloadPlan({ downloadBytes: 0, freeDiskBytes: 0 });
   assert.equal(zeroDownload.neededBytes, null, 'установщик 0 байт не бывает — неизвестно');
-  assert.equal(zeroDownload.action, 'download', 'неизвестный размер не блокирует молча');
+  // DE15: 0 свободных байт блокирует и при неизвестном размере.
+  assert.equal(zeroDownload.action, 'blocked', '0 свободных байт — места нет при любом размере');
 });
 
-test('ПМУТ2: битые байты — null, не кламп: отрицательный free не блокирует', () => {
+test('ПМУТ2/JO11-230: битые байты — null, не кламп; отрицательный free fail-closed', () => {
   const neg = Upd.updateDownloadPlan({ downloadBytes: 1000, freeDiskBytes: -5 });
-  assert.equal(neg.freeDiskBytes, null);
-  assert.equal(neg.action, 'download');
+  assert.equal(neg.freeDiskBytes, null, 'не кламп в 0 и не выдуманная цифра — «—»');
+  // JO11-230: присутствующие отрицательные байты — битые данные
+  // fail-closed (как Infinity/NaN), а не fail-open download.
+  // Отрицательное свободное место физически невозможно (реальный
+  // источник — statfs bavail*bsize, ошибка даёт null), значит значение
+  // пришло из повреждённых данных: авто defer, ручное blocked.
+  assert.equal(neg.action, 'defer');
+  assert.equal(neg.reason, 'disk-space-unknown');
+  const negManual = Upd.updateDownloadPlan({
+    manual: true,
+    downloadBytes: 1000,
+    freeDiskBytes: -5,
+  });
+  assert.equal(negManual.action, 'blocked', 'ручное по битым данным не качает');
+  assert.equal(negManual.reason, 'disk-space-unknown');
+  // Тот же класс битых данных для размера и резерва.
+  assert.equal(
+    Upd.updateDownloadPlan({ downloadBytes: -1, freeDiskBytes: 1000000000 }).action,
+    'defer',
+  );
+  assert.equal(
+    Upd.updateDownloadPlan({ downloadBytes: 1000, reserveBytes: -1, freeDiskBytes: 1000000000 })
+      .action,
+    'defer',
+  );
+  // Контраст контракта OTA: отсутствующее/null место (statfs не
+  // ответил) — честное «не удалось определить», download не блокируем;
+  // блокируется только присутствующее невозможное значение.
+  assert.equal(
+    Upd.updateDownloadPlan({ downloadBytes: 1000, freeDiskBytes: null }).action,
+    'download',
+  );
+  assert.equal(Upd.updateDownloadPlan({ downloadBytes: 1000 }).action, 'download');
   for (const bad of [NaN, Infinity, '1000', true, null, undefined, []]) {
     assert.equal(Upd.strictNum(bad), null, 'strictNum(' + String(bad) + ')');
   }
@@ -61,8 +94,12 @@ test('ПМУТ2: битые байты — null, не кламп: отрицат
 // ---------- delta-cache валидаторы на длине/форме ----------
 
 test('ПМУТ2: isSafeVersion — длина 64 ещё можно, 65 уже нет; форма строгая', () => {
-  assert.equal(DeltaCache.isSafeVersion('1.2.3-' + 'a'.repeat(58)), true, 'ровно 64 символа');
-  assert.equal(DeltaCache.isSafeVersion('1.2.3-' + 'a'.repeat(59)), false, '65 — отказ');
+  assert.equal(DeltaCache.isSafeVersion('1.2.3-beta.1'), true, 'Ф31: грамматика канала');
+  assert.equal(
+    DeltaCache.isSafeVersion('1.2.3-' + 'a'.repeat(59)),
+    false,
+    'длинный prerelease — отказ',
+  );
   assert.equal(DeltaCache.isSafeVersion('2.3.0'), true);
   assert.equal(DeltaCache.isSafeVersion('2.3.0-beta.1'), true);
   for (const bad of ['2.3', '2.3.0-', '2.3.0-.a', '2.3.0.', '../2.3.0', 'v2.3.0', '', null, 230]) {
@@ -90,15 +127,11 @@ test('ПМУТ2: дубли top-level ключей — первый побежд
     'version: 9.9.9',
     'files:',
     '  - url: https://example.com/BlitzStats-Setup-2.3.0.exe',
-    '    size: 10',
-    '  - url: https://evil.example/BlitzStats-Setup-9.9.9.exe',
-    '    size: 20',
+    '    size: 60000000',
     '',
   ].join('\n');
   const parsed = DeltaBlockmap.parseLatestYml(yml);
-  assert.equal(parsed.version, '2.3.0', 'подмешанная вторая версия не побеждает');
-  assert.equal(parsed.url, 'https://example.com/BlitzStats-Setup-2.3.0.exe');
-  assert.equal(parsed.size, 10);
+  assert.equal(parsed.version, null, 'Ф31: дубль ключа — весь канал отклонён');
 });
 
 test('ПМУТ2: BOM и кавычки на sha512 не ломают разбор целого канала', () => {

@@ -24,6 +24,8 @@ const snap = (date, battles, wins, damage, extra) =>
       accountId: ID,
       kind: 'start',
       source: 'local',
+      firstAt: date + 'T04:30:00.000Z', // 05:30 Варшава, первый час дня
+      tzOffsetMin: 60, // ПDH0214D16-TM06 пояс снятия снимка
     },
     extra || {},
   );

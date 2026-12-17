@@ -1,0 +1,8 @@
+# ПSKILL4-230: тесты правила blitz-new-function (ast-grep test).
+id: blitz-new-function
+valid:
+  - |
+    const f = () => 1;
+invalid:
+  - |
+    const f = new Function('return 1');

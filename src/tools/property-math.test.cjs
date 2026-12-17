@@ -81,8 +81,9 @@ if (!fc) {
   });
 
   test('25: WN8 монотонна по урону при прочих равных', () => {
+    const dmgStep = fc.integer({ min: 1, max: 2000 });
     fc.assert(
-      fc.property(pos, pos, (d1, extra) => {
+      fc.property(dmgStep, dmgStep, (d1, extra) => {
         const expected = {
           battles: 1000,
           damage_dealt: 1500000,
@@ -97,9 +98,26 @@ if (!fc) {
           expected,
           Object.assign({}, base, { damage_dealt: (d1 + extra) * 100 }),
         );
+        // В физическом домене (avgDmg <= 4000) WN8 — число, не null.
+        assert.ok(v1 !== null && v2 !== null, v1 + ' -> ' + v2);
         assert.ok(v2 >= v1, v1 + ' -> ' + v2);
       }),
       OPTS,
+    );
+    // За физическими капами — честный null, а не монотонно растущая выдумка:
+    // avgDmg 19626 при expected 1500 даёт WN8 >> капа 20000.
+    const expected = {
+      battles: 1000,
+      damage_dealt: 1500000,
+      spotted: 800,
+      frags: 900,
+      dropped_capture_points: 200,
+      wins: 520,
+    };
+    const base = { battles: 100, spotted: 80, frags: 90, dropped_capture_points: 20, wins: 52 };
+    assert.equal(
+      P1.calculateWN8(expected, Object.assign({}, base, { damage_dealt: 1962600 })),
+      null,
     );
   });
 

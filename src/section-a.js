@@ -3,383 +3,77 @@
 // №13 мини-график формы, №3 фундамент парсинга экрана результатов,
 // №17 фундамент i18n (RU по умолчанию). Без сети, без выдуманных цифр:
 // нет данных — честный null/«недостаточно данных».
+// Распил порция 23: №6 прогноз и №11 сезонный архив —
+// section-a-core.js дословно; здесь №13/№3/№17.
 
 const Trend = require('./trend.js');
-const { strictNum, strictInt, strictCount, strictPct, normalizeId, validDateStr } =
-  require('./strict-num230.js');
-
-// ПЧИС230: num — только настоящее конечное число; счётчики целые >= 0,
-// победы не больше боёв. Невозможное = null, не clamp и не 0.
-function validWins(wins, battles) {
-  const w = strictCount(wins);
-  const b = strictCount(battles);
-  return w != null && b != null && w <= b ? w : null;
-}
-
-// ---------- №6: прогноз топ-танков ----------
-// Прогноз винрейта танка на ближайшие `horizon` боёв. База — своя
-// статистика танка со сжатием к карьерному винрейту игрока (приор
-// PRIOR_BATTLES боёв: танк на 25 боёв с 80% не обещает 80% дальше).
-// Если по потанковым снимкам есть свежая форма за 30 дней (≥20 боёв),
-// она весит половину — танк, на котором сейчас идёт, честно выше.
-// Интервал — Уилсон 95% по фактическим боям танка. Урон — свой средний
-// (разброса по боям API не даёт, интервал не выдумываем).
-const FORECAST_PRIOR_BATTLES = 30;
-const FORECAST_MIN_BATTLES = 20;
-
-function wilson(wins, battles) {
-  if (!(battles > 0)) return null;
-  const z = 1.959963984540054;
-  const p = wins / battles;
-  const z2 = z * z;
-  const denom = 1 + z2 / battles;
-  const centre = (p + z2 / (2 * battles)) / denom;
-  const half = (z * Math.sqrt((p * (1 - p)) / battles + z2 / (4 * battles * battles))) / denom;
-  return { low: Math.max(0, centre - half), high: Math.min(1, centre + half) };
-}
-
-// Свежая форма танков из потанковых снимков {date:{tankId:{b,w,d}}}:
-// дельта между базой на начало окна (последний снимок танка на/до
-// cutoff — carry-forward, снимки теперь delta: день содержит только
-// изменившиеся танки) и самым поздним снимком танка.
-// ПРЕЗ-230 (U03): БЕЗ полного индекса и БЕЗ кэша с сигнатурой по всем
-// строкам. Прежняя сигнатура AO04 сканировала все 700×400 записей на
-// каждый getState (~100 мс на песочнице) — кэш стоил дороже расчёта.
-// Вместо этого обратный скан только нужного: от сегодня назад, пока
-// каждый запрошенный танк не найдёт базу на/до cutoff (обычно ~31
-// день окна, не 400). Правка снимка на месте видна сразу (AO04),
-// устареть нечему. Delta-дни малы — идём по записям дня, full-дни —
-// по запрошенным id, что дешевле в конкретный день.
-function recentTankForms(tankSnapshots, tankIds, todayStr, windowDays) {
-  const forms = new Map();
-  if (!tankSnapshots || typeof tankSnapshots !== 'object') return forms;
-  const ids = [...new Set(tankIds)];
-  if (!ids.length) return forms;
-  const dates = Object.keys(tankSnapshots).filter(validDateStr).sort();
-  if (dates.length < 2) return forms;
-  // Битый todayStr — честный null, не RangeError и не сдвиг окна.
-  const today =
-    todayStr == null ? dates[dates.length - 1] : validDateStr(todayStr) ? todayStr : null;
-  if (!today) return forms;
-  const win = strictInt(windowDays);
-  const cutoff = new Date(
-    Date.parse(today + 'T00:00:00Z') - (win != null && win > 0 ? win : 30) * 86400000,
-  )
-    .toISOString()
-    .slice(0, 10);
-  const states = new Map();
-  const pending = new Set(ids);
-  for (const id of ids) states.set(id, { last: null, base: null, earliestAfter: null });
-  const visit = (id, row, date) => {
-    if (!row || typeof row !== 'object') return false;
-    const b = strictCount(row.b);
-    const w = validWins(row.w, row.b);
-    if (b == null || w == null) return false;
-    const st = states.get(id);
-    const point = { date: date, b: b, w: w };
-    if (!st.last) st.last = point;
-    if (date <= cutoff) {
-      st.base = point;
-      return true; // база найдена — танк закрыт
-    }
-    st.earliestAfter = point;
-    return false;
-  };
-  for (let di = dates.length - 1; di >= 0 && pending.size; di--) {
-    const date = dates[di];
-    if (date > today) continue;
-    const day = tankSnapshots[date];
-    if (!day || typeof day !== 'object') continue;
-    const done = [];
-    const dayKeys = Object.keys(day);
-    if (dayKeys.length < pending.size) {
-      for (const id of dayKeys) {
-        if (pending.has(id) && visit(id, day[id], date)) done.push(id);
-      }
-    } else {
-      for (const id of pending) {
-        if (visit(id, day[id], date)) done.push(id);
-      }
-    }
-    for (const id of done) pending.delete(id);
-  }
-  for (const id of ids) {
-    const st = states.get(id);
-    const first = st.base || st.earliestAfter;
-    const last = st.last;
-    if (!first || !last || first.date === last.date) continue;
-    const battles = last.b - first.b;
-    const wins = last.w - first.w;
-    if (!(battles > 0) || wins < 0 || wins > battles) continue;
-    forms.set(id, {
-      battles: battles,
-      wins: wins,
-      winrate: (100 * wins) / battles,
-      from: first.date,
-      to: last.date,
-    });
-  }
-  return forms;
-}
-function recentTankForm(tankSnapshots, tankId, todayStr, windowDays) {
-  const id = normalizeId(tankId);
-  if (id == null) return null;
-  return recentTankForms(tankSnapshots, [String(id)], todayStr, windowDays).get(String(id)) || null;
-}
-
-function forecastTopTanks(rows, opts) {
-  opts = opts || {};
-  const horizonIn = strictInt(opts.horizon);
-  const horizon = horizonIn != null ? Math.min(100, Math.max(1, horizonIn)) : 10;
-  const limitIn = strictInt(opts.limit);
-  const limit = limitIn != null ? Math.min(20, Math.max(1, limitIn)) : 6;
-  const careerPct = strictPct(opts.careerWinrate);
-  const careerWr = careerPct != null ? careerPct / 100 : null;
-  const out = [];
-  const seenTanks = new Set();
-  const eligible = [];
-  (Array.isArray(rows) ? rows : []).forEach((t) => {
-    if (!t || typeof t !== 'object') return;
-    const tankId = normalizeId(t.tankId);
-    if (tankId == null || seenTanks.has(tankId)) return;
-    const battles = strictCount(t.battles);
-    if (battles == null || battles < FORECAST_MIN_BATTLES) return;
-    const wins = validWins(t.wins, battles);
-    if (wins == null) return;
-    seenTanks.add(tankId);
-    eligible.push({ t: t, tankId: tankId, battles: battles, wins: wins });
-  });
-  // ПРЕЗ-230: один обратный скан окна на все eligible-танки.
-  const forms = recentTankForms(
-    opts.tankSnapshots,
-    eligible.map((e) => String(e.tankId)),
-    opts.todayStr,
-    30,
-  );
-  eligible.forEach(({ t, tankId, battles, wins }) => {
-    const rawWr = wins / battles;
-    const prior = careerWr != null ? careerWr : rawWr;
-    const shrunk = (wins + prior * FORECAST_PRIOR_BATTLES) / (battles + FORECAST_PRIOR_BATTLES);
-    const recent = forms.get(String(tankId)) || null;
-    let forecast = shrunk;
-    let basis = 'career-tank';
-    if (recent && recent.battles >= 20) {
-      const recentShrunk =
-        (recent.wins + prior * FORECAST_PRIOR_BATTLES) / (recent.battles + FORECAST_PRIOR_BATTLES);
-      forecast = 0.5 * shrunk + 0.5 * recentShrunk;
-      basis = 'recent+career-tank';
-    }
-    const ci = wilson(wins, battles);
-    const avgIn = strictNum(t.avgDamage);
-    const totalIn = strictCount(t.damageTotal != null ? t.damageTotal : t.damage);
-    const avgRaw = avgIn != null && avgIn >= 0 ? avgIn : totalIn != null ? totalIn / battles : null;
-    // AO05: средний урон выше физически возможного — честный null.
-    const avgDamage = avgRaw != null && avgRaw <= 30000 ? Math.round(avgRaw) : null;
-    out.push({
-      tankId: tankId,
-      name: typeof t.name === 'string' && t.name ? t.name.slice(0, 128) : 'Танк ' + tankId,
-      battles: battles,
-      winrate: +(100 * rawWr).toFixed(1),
-      forecastWinrate: +(100 * forecast).toFixed(1),
-      ciLow: ci ? +(100 * ci.low).toFixed(1) : null,
-      ciHigh: ci ? +(100 * ci.high).toFixed(1) : null,
-      expectedWins: Math.round(forecast * horizon * 10) / 10,
-      expectedWinsLow: ci ? Math.floor(ci.low * horizon) : null,
-      expectedWinsHigh: ci ? Math.ceil(ci.high * horizon) : null,
-      avgDamage: avgDamage,
-      recentBattles: recent ? recent.battles : 0,
-      recentWinrate: recent ? +recent.winrate.toFixed(1) : null,
-      basis: basis,
-      confidence: battles >= 300 ? 'высокая' : battles >= 100 ? 'средняя' : 'низкая',
-    });
-  });
-  out.sort((a, b) => b.forecastWinrate - a.forecastWinrate || b.battles - a.battles);
-  return {
-    horizon: horizon,
-    rows: out.slice(0, limit),
-    note:
-      'Приблизительный прогноз по вашим боям на танке' +
-      (careerWr != null ? ' с поправкой на карьерный винрейт' : '') +
-      '; интервал — 95% по фактическим боям. Это не обещание результата.',
-  };
-}
-
-// ---------- №11: сезонный рейтинг — свой архив + «где я» ----------
-// Настоящего лидерборда чужих игроков в публичном API нет (исследование
-// 11 Dec), топ не выдумываем. Что честно: текущий mm_rating, лига,
-// расстояние до следующей лиги и СВОЙ архив наблюдаемых сезонов:
-// сезон открывается, когда API отдаёт mm_rating, закрывается, когда
-// перестаёт отдавать (межсезонье). Пик и финал фиксируются как есть.
-const LEAGUES = [
-  { id: 'Bronze', ru: 'Бронза', min: 0 },
-  { id: 'Silver', ru: 'Серебро', min: 2000 },
-  { id: 'Gold', ru: 'Золото', min: 3000 },
-  { id: 'Platinum', ru: 'Платина', min: 4000 },
-  { id: 'Diamond', ru: 'Алмаз', min: 5000 },
-];
-
-function leagueOf(mm, calibrationBattlesLeft) {
-  const v = strictNum(mm);
-  if (v == null || v <= 0) return null; // ПТОЧ: 0/минус/строка — не Бронза
-  if (calibrationBattlesLeft != null && strictInt(calibrationBattlesLeft) !== 0) return null; // калибровка
-  let cur = LEAGUES[0];
-  for (const l of LEAGUES) if (v >= l.min) cur = l;
-  const idx = LEAGUES.indexOf(cur);
-  const next = idx + 1 < LEAGUES.length ? LEAGUES[idx + 1] : null;
-  return {
-    id: cur.id,
-    ru: cur.ru,
-    next: next ? { id: next.id, ru: next.ru, at: next.min, need: Math.ceil(next.min - v) } : null,
-    progressPct: next
-      ? Math.min(100, Math.max(0, Math.round((100 * (v - cur.min)) / (next.min - cur.min))))
-      : 100,
-  };
-}
-
-// archive: [{accountId, startedAt, endedAt, peakMm, lastMm,
-//   ratedBattlesStart, ratedBattlesEnd, ratedWinsStart, ratedWinsEnd}]
-// Возвращает {archive, changed} — вход не мутируется.
-function updateSeasonArchive(archive, career, accountId, nowIso) {
-  const list = (Array.isArray(archive) ? archive : [])
-    .filter((e) => e && typeof e === 'object')
-    .map((e) => Object.assign({}, e));
-  const id = normalizeId(accountId);
-  if (!career || typeof career !== 'object' || id == null) return { archive: list, changed: false };
-  const mmRaw = career.ratedMmRating;
-  const mm = strictNum(mmRaw);
-  // mm отсутствует = межсезонье (сезон закрывается). mm есть, но
-  // невозможен (<=0/строка/NaN) — данные битые: сезон НЕ открываем и
-  // существующий НЕ закрываем по мусору.
-  if (mmRaw != null && (mm == null || mm <= 0)) return { archive: list, changed: false };
-  const opens = list.filter((e) => normalizeId(e.accountId) === id && !e.endedAt);
-  const open = opens[0] || null;
-  let changed = false;
-  // AO03: битый nowIso не открывает/не закрывает сезон (endedAt=undefined
-  // навсегда ломал архив); обновления пика без метки времени допустимы.
-  const nowValid = typeof nowIso === 'string' && !Number.isNaN(Date.parse(nowIso));
-  // Дубли открытых сезонов одного аккаунта (123 vs "123") схлопываем.
-  if (nowValid) {
-    for (const dup of opens.slice(1)) {
-      dup.endedAt = nowIso;
-      changed = true;
-    }
-  }
-  const rb = strictCount(career.ratedBattles);
-  const rw = rb != null ? validWins(career.ratedWins, rb) : null;
-  if (mm != null) {
-    if (!open && nowValid) {
-      list.push({
-        accountId: id,
-        startedAt: nowIso,
-        endedAt: null,
-        peakMm: mm,
-        lastMm: mm,
-        ratedBattlesStart: rb,
-        ratedBattlesEnd: rb,
-        ratedWinsStart: rw,
-        ratedWinsEnd: rw,
-      });
-      changed = true;
-    } else if (open) {
-      const peak = strictNum(open.peakMm);
-      if (peak == null || peak <= 0 || mm > peak) {
-        open.peakMm = mm;
-        changed = true;
-      }
-      if (open.lastMm !== mm) {
-        open.lastMm = mm;
-        changed = true;
-      }
-      if (rb != null && (strictCount(open.ratedBattlesEnd) == null || rb > open.ratedBattlesEnd)) {
-        open.ratedBattlesEnd = rb;
-        changed = true;
-      }
-      if (rw != null && (strictCount(open.ratedWinsEnd) == null || rw > open.ratedWinsEnd)) {
-        open.ratedWinsEnd = rw;
-        changed = true;
-      }
-    }
-  } else if (open && nowValid) {
-    open.endedAt = nowIso;
-    changed = true;
-  }
-  // Архив не растёт бесконечно: последние 24 сезона, но AO02 — открытый
-  // сезон обрезка не выбрасывает (иначе следующий апдейт откроет дубль).
-  let trimmed = list;
-  if (list.length > 24) {
-    const openEntries = list.filter((e) => !e.endedAt);
-    const closed = list.filter((e) => e.endedAt);
-    const keepClosed = new Set(closed.slice(-Math.max(0, 24 - openEntries.length)));
-    trimmed = list.filter((e) => !e.endedAt || keepClosed.has(e));
-  }
-  return { archive: trimmed, changed: changed || trimmed.length !== list.length };
-}
-
-function seasonView(career, archive, accountId) {
-  const mmIn = career && typeof career === 'object' ? strictNum(career.ratedMmRating) : null;
-  const mm = mmIn != null && mmIn > 0 ? mmIn : null;
-  const id = normalizeId(accountId);
-  const mine = (Array.isArray(archive) ? archive : [])
-    .filter((e) => e && typeof e === 'object' && id != null && normalizeId(e.accountId) === id)
-    .slice()
-    .reverse()
-    .map((e) => {
-      const bStart = strictCount(e.ratedBattlesStart);
-      const bEnd = strictCount(e.ratedBattlesEnd);
-      const wStart = strictCount(e.ratedWinsStart);
-      const wEnd = strictCount(e.ratedWinsEnd);
-      const battles = bStart != null && bEnd != null && bEnd >= bStart ? bEnd - bStart : null;
-      const wins = wStart != null && wEnd != null && wEnd >= wStart ? wEnd - wStart : null;
-      const peakIn = strictNum(e.peakMm);
-      const lastIn = strictNum(e.lastMm);
-      const peak = peakIn != null && peakIn > 0 ? peakIn : null;
-      const last = lastIn != null && lastIn > 0 ? lastIn : null;
-      return {
-        startedAt: e.startedAt || null,
-        endedAt: e.endedAt || null,
-        open: !e.endedAt,
-        peakMm: peak != null ? Math.round(peak) : null,
-        lastMm: last != null ? Math.round(last) : null,
-        peakLeague: peak != null && leagueOf(peak) ? leagueOf(peak).ru : null,
-        battles: battles,
-        winrate:
-          battles != null && battles > 0 && wins != null && wins <= battles
-            ? +((100 * wins) / battles).toFixed(1)
-            : null,
-      };
-    });
-  return {
-    mmRating: mm != null ? Math.round(mm) : null,
-    league: leagueOf(
-      mm,
-      career && career.ratingView ? career.ratingView.calibrationBattlesLeft : null,
-    ),
-    ratedBattles: career ? strictCount(career.ratedBattles) : null,
-    ratedWinrate: career ? strictPct(career.ratedWinrate) : null,
-    archive: mine,
-    note: 'Топ других игроков публичный API не публикует — здесь ваш рейтинг, лига и ваш архив сезонов с момента наблюдений приложения.',
-  };
-}
+const { strictCount, validDateStr } = require('./strict-num230.js');
+const {
+  validWins,
+  forecastTopTanks,
+  recentTankForm,
+  leagueOf,
+  updateSeasonArchive,
+  seasonView,
+  FORECAST_MIN_BATTLES,
+  foldMixedOcrWords,
+  ocrResultLayout,
+} = require('./section-a-core.js');
 
 // ---------- №13: мини-график формы за 7 дней ----------
 // Точки — винрейт каждого дня окна по дельтам снимков (та же честность
 // разрывов, что trend.js: дельта через пропуск снимков дню не
 // приписывается). Нет дельты дня — точка отсутствует, линия рвётся.
 function trendSparkline(snapshots, opts) {
-  opts = opts || {};
   const days = 7;
-  const today = validDateStr(opts.todayStr) ? opts.todayStr : null;
+  // Опции читаются один раз снимком: бросающий геттер — честная
+  // пустая серия, а не исключение построения графика.
+  let todayRaw;
+  let shiftRaw;
+  try {
+    const o = opts && typeof opts === 'object' ? opts : {};
+    todayRaw = o.todayStr;
+    shiftRaw = o.shiftDay;
+  } catch (_e) {
+    return { points: [], polyline: '', days: days };
+  }
+  const today = validDateStr(todayRaw) ? todayRaw : null;
   if (!today) return { points: [], polyline: '', days: days };
-  const shift = typeof opts.shiftDay === 'function' ? opts.shiftDay : null;
+  const shift = typeof shiftRaw === 'function' ? shiftRaw : null;
+  const endZFI = today < '0000-01-07' ? '0000-01-07' : today; // ПDH1646D16-ZFI03 окно у границы календаря не уходит в отрицательный год
   const dayKey = (offset) => {
-    if (shift) return shift(today, offset);
-    return new Date(Date.parse(today + 'T00:00:00Z') + offset * 86400000)
-      .toISOString()
-      .slice(0, 10);
+    const pZFI = endZFI.split('-');
+    const xZFI = new Date(Date.UTC(2000, +pZFI[1] - 1, +pZFI[2]));
+    xZFI.setUTCFullYear(+pZFI[0]);
+    xZFI.setUTCDate(xZFI.getUTCDate() + offset);
+    const yZFI = xZFI.getUTCFullYear();
+    const padZFI = (v) => String(v).padStart(2, '0');
+    const own =
+      yZFI < 0
+        ? '0000-01-01'
+        : yZFI > 9999
+          ? '9999-12-31'
+          : String(yZFI).padStart(4, '0') +
+            '-' +
+            padZFI(xZFI.getUTCMonth() + 1) +
+            '-' +
+            padZFI(xZFI.getUTCDate()); // ПDH1646D16-ZFI03 валидные различные даты окна
+    if (!shift) return own;
+    let shifted = null;
+    try {
+      shifted = shift(today, offset);
+    } catch (_e) {
+      shifted = null;
+    }
+    // Чужой сдвиг принимается только с верной семантикой: валидная,
+    // но другая дата дублировала бы один день окна.
+    return validDateStr(shifted) && shifted === own ? shifted : own;
   };
   const byDate = {};
   Trend.snapshotDeltas(snapshots).forEach((d) => {
-    if (d.gapDays > 1) return;
+    // Дельта через откат снимка честна тем же исключением, что в
+    // тренде: разрыв в два дня из-за отката день не теряет.
+    if (d.gapDays > 1 && !(d.rollbackGap && d.gapDays <= 2)) return;
     byDate[d.date] = d;
   });
   const points = [];
@@ -390,30 +84,44 @@ function trendSparkline(snapshots, opts) {
     // честно отсутствует, а не рисует 0% по подставленному нулю.
     points.push({
       date: date,
-      battles: d ? d.battles : 0,
+      battles: d && strictCount(d.battles) != null ? d.battles : null, // ПDH1646D16-ZFI05 нет дельты дня — бои неизвестны, не ноль
       winrate:
         d &&
         strictCount(d.battles) > 0 &&
         validWins(d.wins, d.battles) != null &&
         d.winsKnown !== false
-          ? +((100 * d.wins) / d.battles).toFixed(1)
+          ? (() => {
+              const v =
+                Number((2000n * BigInt(d.wins) + BigInt(d.battles)) / (2n * BigInt(d.battles))) /
+                10; /* DH2349D16-ZKR01 точная половина десятой half-up из целых счётчиков, не float toFixed */
+              return d.wins < d.battles && v >= 100 ? 99.9 : d.wins > 0 && v <= 0 ? 0.1 : v;
+            })()
           : null,
     });
   }
   const present = points.filter((p) => p.winrate != null);
-  let polyline = '';
-  if (present.length >= 2) {
-    polyline = points
-      .map((p, idx) => {
-        if (p.winrate == null) return null;
-        const x = Math.round((idx / (days - 1)) * 1000) / 10;
-        const y = Math.round((100 - Math.min(100, Math.max(0, p.winrate))) * 10) / 10;
-        return x + ',' + y;
-      })
-      .filter(Boolean)
-      .join(' ');
-  }
-  return { points: points, polyline: polyline, days: days };
+  // DH1614-KC10: сегменты рвутся на null-днях; polyline — только
+  // единый непрерывный сегмент, не склейка через дни без данных.
+  const segments = [];
+  let curSeg = [];
+  points.forEach((p, idx) => {
+    if (p.winrate == null) {
+      if (curSeg.length) segments.push(curSeg);
+      curSeg = [];
+      return;
+    }
+    const x = Math.round((idx / (days - 1)) * 1000) / 10;
+    const y = Math.round((100 - Math.min(100, Math.max(0, p.winrate))) * 10) / 10;
+    curSeg.push(x + ',' + y);
+  });
+  if (curSeg.length) segments.push(curSeg);
+  const polyline = present.length >= 2 && segments.length === 1 ? segments[0].join(' ') : '';
+  return {
+    points: points,
+    polyline: polyline,
+    segments: segments.map((s) => s.join(' ')),
+    days: days,
+  };
 }
 
 // ---------- №3 (фундамент): парсинг текста экрана результатов ----------
@@ -421,143 +129,462 @@ function trendSparkline(snapshots, opts) {
 // распознанного текста: победа/поражение, урон, фраги, опыт. Сомнение —
 // null, а не догадка: два разных числа у одной подписи = воздержаться.
 function parseBattleResultText(text) {
-  const s = String(text || '');
-  const lower = s.toLowerCase();
+  // ПDH0109D17-ZLP12: кап входа 20000, как парсеры медалей: факт
+  // исхода/цифр далеко за капом экраном результатов не считается и
+  // мегабайтный вход не вешает чистые ядра.
+  const s = (typeof text === 'string' ? text : String(text || '')).slice(0, 20000);
+  // DH1549-JN01: узкие юникод-пробелы тысяч (U+2009/U+202F и родня) —
+  // тот же разделитель, что обычный пробел, а не обрезка числа до 3.
+  const lower = foldMixedOcrWords(
+    s
+      // ПDH0109D17-ZLP06: полноширинный ASCII и не-ASCII десятичные
+      // цифры — те же подписи/цифры, а не молча потерянное поле при high.
+      .replace(/[\uFF01-\uFF5E]/g, (ch) => String.fromCharCode(ch.charCodeAt(0) - 0xfee0))
+      .replace(/[\u0660-\u0669\u06F0-\u06F9\u0966-\u096F]/g, (ch) =>
+        String(ch.charCodeAt(0) % 16 > 9 ? ch.charCodeAt(0) - 0x966 : ch.charCodeAt(0) % 16),
+      )
+      .toLowerCase()
+      .replace(/[\u1680\u2000-\u200a\u202f\u205f\u3000]/g, ' ')
+      .replace(/\u2212/g, '-') /* DH2026D16-ZIH02 юникод-минус кредитов — тот же знак */
+      .replace(
+        /(?<=\d[ \t])(?:\d{4}-\d{1,2}-\d{1,2}|\d{1,2}[./-]\d{1,2}(?:[./-]\d{2,4})?|\d{1,2}:\d{2}(?::\d{2})?|v?\d+\.\d+)(?![\p{L}\d])/gu,
+        ' ',
+      ), // ZM03 дата/время/версия голым токеном после значения — не неоднозначность поля
+  )
+    // DH1814-MQ06+П28KV28-KX04: буква вместо цифры внутри числового
+    // токена (3O56, l234, I056 после lower -> i056) — та же цифра;
+    // токен без единой цифры и хвост 0x10/3e3 отравляют поле как раньше.
+    .replace(
+      /(?<![\p{L}\d])(?=[\dOoIil\u041e\u043e\u0406\u0456]*\d)[\dOoIil\u041e\u043e\u0406\u0456]{2,}(?![\p{L}\d])/gu,
+      (tok) => tok.replace(/[Oo\u041e\u043e]/g, '0').replace(/[Iil\u0406\u0456]/g, '1'),
+    );
   let win = null;
-  const hasWin = /(?<![\p{L}])(?:победа|victory)(?![\p{L}])/u.test(lower);
-  const hasLoss = /(?<![\p{L}])(?:поражение|defeat)(?![\p{L}])/u.test(lower);
-  if (hasWin && !hasLoss) win = true;
-  else if (hasLoss && !hasWin) win = false;
+  // ПCY21-230: «не победа» — не победа. П28NR28DH-NR01: окно отрицания
+  // с промежуточным словом (QJ04) — всем исходам: «не была победа»,
+  // «not a victory» тоже не исход. DH0644-VK01: de/fr/es/pl/tr/cs/pt.
+  // П31E-JN03: фраза задачи/цели («Задача: победа в бою») вырезается из
+  // текста исхода целиком: она не исход и не глушит явный исход рядом
+  // («Ничья … Задача: победа» — ничья, а не потерянный бой).
+  const lowerOutcome = lower.replace(
+    /(?<![\p{L}])(?:цель|задача|ціль|мета|завдання|target|goal|objective)(?:\s+[\p{L}\d]+){0,4}?\s*[:\-—–]?\s*(?:победа|поражение|ничья|victory|defeat|draw|перемога|поразка|нічия)(?![\p{L}])/gu,
+    ' ',
+  );
+  const negWin =
+    /(?<![\p{L}])(?:не|not|no|ні|kein|keine|pas de|nie|hayır|hayir|não|nao|non)\s+(?:(?:a|an|the|really|quite|clear|obvious|definite|real|true|full|complete|была|было|был|были|совсем|вовсе|далеко|явная|явной|явну|явна|справжня|є|це|зовсім|була|було|був|були)\s+){0,2}(?:победа|victory|перемога|sieg|victoire|victoria|zwycięstwo|zwyciestwo|zafer|vítězství|vitezstvi|vitória|vitoria|vittoria)(?![\p{L}])/u.test(
+      lowerOutcome,
+    );
+  const negLoss =
+    /(?<![\p{L}])(?:не|not|no|ні|kein|keine|pas de|nie|hayır|hayir|não|nao|non)\s+(?:(?:a|an|the|really|quite|clear|obvious|definite|real|true|full|complete|была|было|был|были|совсем|вовсе|далеко|явная|явной|явну|явна|справжня|є|це|зовсім|була|було|був|були)\s+){0,2}(?:поражение|defeat|поразка|niederlage|défaite|defaite|derrota|porażka|porazka|yenilgi|mağlubiyet|maglubiyet|porážka|sconfitta)(?![\p{L}])/u.test(
+      lowerOutcome,
+    );
+  // DH1814-MQ04: «не ничья» — не ничья, тем же словарём отрицания.
+  const negDraw =
+    /(?<![\p{L}])(?:не|not|no|ні|kein|keine|pas de|nie|hayır|hayir|não|nao|non)\s+(?:(?:a|an|the|really|quite|clear|obvious|definite|real|true|full|complete|была|было|был|были|совсем|вовсе|далеко|явная|явной|явну|явна|справжня|є|це|зовсім|була|було|був|були)\s+){0,2}(?:ничья|нічия|draw|unentschieden|match nul|égalité|egalite|empate|remis|beraberlik|remíza|remiza|pareggio)(?![\p{L}])/u.test(
+      lowerOutcome,
+    );
+  // DH2049-H/F02: отрицание после результата («победа не засчитана»)
+  // — результат не состоялся, win честно null, а не победа/поражение.
+  const negatedResult =
+    // П29PV29-PV01: вспомогательный глагол по обе стороны отрицания
+    // («победа не была засчитана», «victory was not counted») — тот же
+    // несостоявшийся исход, не победа high.
+    /(?<![\p{L}])(?:победа|поражение|ничья|victory|defeat|draw|перемога|поразка|нічия|sieg|victoire|victoria|zwycięstwo|zwyciestwo|zafer|vítězství|vitezstvi|vitória|vitoria|vittoria|sconfitta|niederlage|défaite|defaite|derrota|porażka|porazka|yenilgi|mağlubiyet|maglubiyet|porážka|unentschieden|match nul|égalité|egalite|empate|remis|beraberlik|remíza|remiza|pareggio)(?![\p{L}])\s+(?:(?:была|было|был|были|was|were|is|are|був|була|було|були)\s+)?(?:не|not|ні|nicht|pas|no|nie|değil|degil|não|nao|non)\s+(?:(?:была|было|был|были|was|were|is|are|був|була|було|були)\s+)?(?:засчитан\p{L}*|зарахован\p{L}*|counted|credited|gewertet|compté|contada|zaliczone|sayıldı|zapocítáno|contado|conteggiata|conteggiato)(?![\p{L}])/u.test(
+      lowerOutcome,
+    ) ||
+    // П29PV29-PV02: квалификатор («почти победа») и вопросительное
+    // отрицание («победа? нет») — не исход боя, честный null.
+    /(?<![\p{L}])(?:почти|едва\s+не|чуть\s+не|almost|nearly|майже|ледь\s+не)\s+(?:победа|поражение|ничья|victory|defeat|draw|перемога|поразка|нічия)(?![\p{L}])/u.test(
+      lowerOutcome,
+    ) ||
+    /(?<![\p{L}])(?:победа|поражение|ничья|victory|defeat|draw|перемога|поразка|нічия)(?![\p{L}])\s*\?\s*(?:нет|no|not|ні)(?![\p{L}])/u.test(
+      lowerOutcome,
+    ) ||
+    /(?<![\p{L}])(?:цель|задача|ціль|мета|завдання|target|goal|objective)(?:\s+[\p{L}\d]+){0,4}?\s*[:\-—–]?\s*(?:победа|поражение|ничья|victory|defeat|draw|перемога|поразка|нічия)(?![\p{L}])/u.test(
+      /* ПDH0526D16-VR02 цель с промежуточными словами — не исход */
+      lowerOutcome,
+    ) ||
+    /(?<![\p{L}])(?:победа|поражение|ничья|victory|defeat|draw|перемога|поразка|нічия)(?![\p{L}])\s+(?:близка|близок|близко|близька|близький|близько|near|close|soon|скоро|недалеко)(?![\p{L}])/u.test(
+      lowerOutcome,
+    ) ||
+    // ПDH0109D17-ZLP05: идиома близкой, но не состоявшейся победы
+    // («победа не за горами», victory around the corner) — не исход.
+    /(?<![\p{L}])(?:победа|поражение|ничья|victory|defeat|draw|перемога|поразка|нічия)(?![\p{L}])\s+(?:(?:уже|вже|совсем|is|are|was|were)\s+)?(?:не\s+за\s+горами|not\s+far(?:\s+away)?|around\s+the\s+corner|on\s+the\s+horizon|within\s+reach|in\s+sight)(?![\p{L}])/u.test(
+      lowerOutcome,
+    ) ||
+    /(?<![\p{L}])(?:не\s+за\s+горами)\s+(?:победа|поражение|ничья|victory|defeat|draw|перемога|поразка|нічия)(?![\p{L}])/u.test(
+      lowerOutcome,
+    ) ||
+    /(?<![\p{L}])(?:близкая|близкий|близкое|близька|близький|near|close)\s+(?:победа|поражение|ничья|victory|defeat|draw|перемога|поразка|нічия)(?![\p{L}])/u.test(
+      lowerOutcome,
+    ) ||
+    /(?<![\p{L}])(?:будет|будут|буде|будуть|если|якщо|надеюсь|надеемся|хочу|will|would|hope|hoping|if)(?:\s+\p{L}+){0,3}\s+(?:победа|поражение|ничья|victory|defeat|draw|перемога|поразка|нічия)(?![\p{L}])/u.test(
+      lowerOutcome,
+    ) /* ПDH1246D16-ZCX10 будущее/условие перед исходом — win честно null */ ||
+    /(?<![\p{L}])(?:победа|поражение|ничья|victory|defeat|draw|перемога|поразка|нічия)(?![\p{L}])\s+(?:завтра|послезавтра|потом|позже|вчера|позавчера|tomorrow|yesterday|later)(?![\p{L}])/u.test(
+      lowerOutcome,
+    ) /* ПDH1246D16-ZCX10 */ ||
+    /(?<![\p{L}])(?:победа|поражение|ничья|victory|defeat|draw|перемога|поразка|нічия)(?![\p{L}])(?:\s+\p{L}+){0,3}\s+(?:следующ\p{L}*|прошл\p{L}*|предыдущ\p{L}*|предстоящ\p{L}*|наступн\p{L}*|попередн\p{L}*|next|previous|following)(?![\p{L}])/u.test(
+      lowerOutcome,
+    ) /* ПDH1246D16-ZCX10 исход следующего/прошлого боя — не текущий */ ||
+    /(?<![\p{L}])(?:победа|поражение|ничья|victory|defeat|draw|перемога|поразка|нічия)(?![\p{L}])\s*\?/u.test(
+      lowerOutcome,
+    ); /* ПDH1246D16-ZCX10 вопросительный исход — не факт */ // ПDH0426D16-UZ03 цель и близкая победа — не исход боя
+  // DH1549-JN04: украинский исход — тот же словарь, что украинские подписи полей.
+  const hasWin =
+    !negWin &&
+    /(?<![\p{L}])(?:победа|victory|перемога|sieg|victoire|victoria|zwycięstwo|zwyciestwo|zafer|vítězství|vitezstvi|vitória|vitoria|vittoria)(?![\p{L}])/u.test(
+      lowerOutcome,
+    );
+  const hasLoss =
+    !negLoss &&
+    /(?<![\p{L}])(?:поражение|defeat|поразка|niederlage|défaite|defaite|derrota|porażka|porazka|yenilgi|mağlubiyet|maglubiyet|porážka|sconfitta)(?![\p{L}])/u.test(
+      lowerOutcome,
+    );
+  // DH1549-JN03: явная ничья — исход; слово «победа» в блоке задачи рядом
+  // не превращает её в победу (как пара победа+поражение — воздержаться).
+  const hasDraw =
+    !negDraw &&
+    /(?<![\p{L}])(?:ничья|нічия|draw|unentschieden|match nul|égalité|egalite|empate|remis|beraberlik|remíza|remiza|pareggio)(?![\p{L}])/u.test(
+      lowerOutcome,
+    );
+  // П25DE-RL05+П28NR28DH-NR02: исход с чужим владельцем/отрицанием
+  // принадлежности («Победа не наша/не за нами/за противником»,
+  // «victory for the enemy», «their victory», «их победа») — не свой
+  // результат: win честно null, запись по нему не делается.
+  const foreignOutcome =
+    /(?<![\p{L}])(?:победа|поражение|ничья|victory|defeat|draw|нічия|unentschieden|empate|remis|перемога|поразка|sieg|victoire|victoria|zwycięstwo|zwyciestwo|zafer|vítězství|vitezstvi|vitória|vitoria|vittoria|sconfitta|niederlage|défaite|defaite|derrota|porażka|porazka|yenilgi|mağlubiyet|maglubiyet|porážka|sconfitta)(?![\p{L}])\s+(?:не\s+(?:(?:совсем|вовсе|далеко|ещё|еще|таки|зовсім|зовсім-то)\s+)?(?:наш[а-яёіїєґ]*|моя|мій|за\s+(?:нами|мной|мною|нашей\s+командой))|за\s+(?:противник[а-яё]*|враг[а-яё]*|соперник[а-яё]*|ними|ним)|противник[а-яё]*|враг[а-яё]*|соперник[а-яё]*|чуж[а-яё]*|enemy|opponent|not\s+ours|for\s+(?:the\s+)?(?:enemy|opponent|them|their\s+team))/u.test(
+      lowerOutcome,
+    ) ||
+    /(?<![\p{L}])(?:противник[а-яё]*|враг[а-яё]*|соперник[а-яё]*|чуж[а-яёіїєґ]*|вражеск[а-яё]*|ворож[а-яёіїєґ]*|enemy|opponent|their|их|їх|їхня|їхній)(?:'s)?\s+(?:победа|поражение|ничья|victory|defeat|draw|нічия|unentschieden|empate|remis|перемога|поразка|sieg|victoire|victoria|zwycięstwo|zwyciestwo|zafer|vítězství|vitezstvi|vitória|vitoria|vittoria|sconfitta|niederlage|défaite|defaite|derrota|porażka|porazka|yenilgi|mağlubiyet|maglubiyet|porážka|sconfitta)(?![\p{L}])/u.test(
+      /* ПDH0109D17-ZLP04 прилагательное чужого владельца перед исходом — не свой результат */
+      lowerOutcome,
+    );
+  if (!negatedResult && !foreignOutcome && !hasDraw && hasWin && !hasLoss) win = true;
+  else if (!negatedResult && !foreignOutcome && !hasDraw && hasLoss && !hasWin) win = false;
+  // П27HK-YH01: ничья — тем же словарём, что победа/поражение: конфликт
+  // исходов, отрицание до/после и чужой владелец draw не дают.
+  const result =
+    win === true
+      ? 'win'
+      : win === false
+        ? 'loss'
+        : hasDraw && !hasWin && !hasLoss && !negatedResult && !foreignOutcome
+          ? 'draw'
+          : null;
   // ПОКР230: число — только сразу за своей подписью (пробелы/:/=),
   // не через следующую подпись и не со следующей строки; минус не
   // срезается; разделители тысяч (3 056 / 3.056) — целое 3056, а
   // десятичный мусор (3.5) — воздержаться, не 3.
-  function field(labels, max) {
+  const { numberFirst, ambiguousStems, mixedRanges } = ocrResultLayout(lower); // HP1339-01-230 + П26EF-UK01
+  let impossibleFields = 0; /* DH1709D16-ZFR01 невозможное поле экрана — не high */
+  function field(labels, max, stem, allowNegative) {
+    /* DH2026D16-ZIH02 кредиты могут быть отрицательными */
+    if (stem && ambiguousStems.has(stem)) {
+      impossibleFields += 1;
+      return null;
+    } /* DH2026D16-ZIH01 */
+    // П28OD28-OD02: подпись -> канонический stem поля.
+    const stemOf = (w) =>
+      /^(урон|шкод|damage|danno)/.test(w)
+        ? 'урон'
+        : /^(опыт|досвід|experience|xp|esperienza)/.test(w)
+          ? 'опыт'
+          : /^(кредит|credits?|crediti)/.test(w) /* DH2026D16-ZIH03 */
+            ? 'кред'
+            : 'фраг';
     const found = new Set();
     let poisoned = false;
     for (const label of labels) {
-      const re = new RegExp(
-        '(?<![\\p{L}])' + label + '(?![\\p{L}])[ \\t]*[:=]?[ \\t]*(-?\\d[\\d \\u00a0.,]*)',
-        'giu',
-      );
-      let m;
-      while ((m = re.exec(lower)) !== null) {
-        const token = m[1].trim().replace(/[.,]+$/, '');
-        if (token.startsWith('-')) {
+      // П28KV28-KX05/KX07: одиночная буква-цифра у подписи (Фраги O/l)
+      // и тире-разделитель (Урон — 3056, Урон - 3056) — тот же экран;
+      // минус вплотную к числу (Урон -3056) по-прежнему отравляет.
+      const numPat = "([+-]?\\d(?:[\\d \\u00a0.,'’]*\\d)?|[o\\u043e]|[il\\u0456])"; // ZM04 апостроф тысяч внутри числа
+      const re = numberFirst
+        ? new RegExp('(?<![\\p{L}\\d])' + numPat + '[ \\t]+' + label + '(?![\\p{L}])', 'giu')
+        : new RegExp(
+            '(?<![\\p{L}])' +
+              label +
+              // DH2049-H/F01: хвост числа вплотную (3e3, 0x10, 50к, 12:30)
+              // отравляет поле — остаток не выдаётся за цифру боя.
+              '(?![\\p{L}])(?:[ \\t]*[:=\\u2014\\u2013][ \\t]*|[ \\t]+-[ \\t]+|[ \\t]*)' +
+              numPat +
+              "(%|\\s*[-/–—]\\s*\\d|[\\p{L}:][\\p{L}\\d:]*|['’_`;|\\\\]\\d[\\p{L}\\d]*)?", // П25BU-NV02
+            'giu',
+          );
+      for (let m = re.exec(lower); m !== null; m = re.exec(lower)) {
+        if (mixedRanges && mixedRanges.some((r) => m.index >= r.start && m.index < r.end))
+          continue; /* П26EF-UK01 */
+        // AE/HP1339-02-230+П28JP-KA04: квалифицированные значения
+        // («средний/заблокированный урон», «помощь уроном», «свободный/
+        // бонусный/базовый опыт»,
+        // «дополнительные/премиум кредиты» и EN-аналоги) — не основное
+        // поле боя и не отравляют его конфликтом второго числа.
+        const before = lower.slice(Math.max(0, m.index - 40), m.index);
+        // П29PV29-PV03: отрицание вплотную перед подписью («не урон»,
+        // «без опыта») — поле не утверждается этим числом.
+        if (/(?:^|[^\p{L}])(?:не|без|нет|ні|not|no|without)\s+$/u.test(before)) continue;
+        const beforeQm =
+          /(?:средн\p{L}*|заблокированн\p{L}*|потенциальн\p{L}*|свободн\p{L}*|бонусн\p{L}*|базов\p{L}*|дополнительн\p{L}*|премиум\p{L}*|полученн\p{L}*|принят\p{L}*|отриман\p{L}*|average|avg|blocked|potential|free|bonus|base|additional|premium|received|taken|assisted|assist|spotting|tracking|net|gross|ассист\p{L}*|помощ\p{L}*|содействи\p{L}*|поддержк\p{L}*|засвет\p{L}*|чист\p{L}*|грязн\p{L}*|чуж\p{L}*|командн\p{L}*|вражеск\p{L}*|союзн\p{L}*|суммарн\p{L}*|общ\p{L}*|team|enemy|allied|ally|opponent|total|cumulative|combined|сумарн\p{L}*|загальн\p{L}*|командн\p{L}*|gesamt\p{L}*|łączn\p{L}*|całkowit\p{L}*|toplam\p{L}*|celkov\p{L}*)\s+$/u.exec(
+            /* ПDH0526D16-VR05/VR06 чужой/командный/суммарный/общий/total — не поле одного боя */
+            before,
+          );
+        // Квалификатор после числа ДРУГОГО поля («кредиты 20000 премиум
+        // урон 1000») уже принадлежит тому полю и это не касует.
+        const prevField = beforeQm
+          ? /(урон|опыт|кредит|фраг|шкод|досвід|damage|experience|credits?|frags?|kills?|destroyed|xp|danno|esperienza|crediti|distrutti)\p{L}*\s*[:=]?\s*[+-]?\d[\d\s.,]*\s*$/u.exec(
+              before.slice(0, beforeQm.index),
+            )
+          : null;
+        // ПDH0109D17-ZLP03: квалификатор производной величины един для
+        // всех полей («бонусные кредиты» после опыта — не основные
+        // кредиты, как «свободный опыт» после кредитов — не основной опыт).
+        const qualPhrase =
+          beforeQm &&
+          /^(?:средн|заблокированн|потенциальн|свободн|бонусн|базов|дополнительн|премиум|ассист|помощ|содействи|поддержк|засвет|чист|грязн|average|avg|blocked|potential|free|bonus|base|additional|premium|assisted|assist|spotting|tracking|net|gross|полученн|принят|отриман|received|taken|чуж|командн|вражеск|союзн|суммарн|общ|team|enemy|allied|ally|opponent|total|cumulative|combined|сумарн|загальн|gesamt|łączn|całkowit|toplam|celkov)/u.test(
+            beforeQm[0].trim(),
+          );
+        if (beforeQm && !(prevField && stemOf(prevField[1]) !== stem && !qualPhrase)) continue;
+        // П28OD28-OD02: квалификатор ПОСЛЕ числа («кредиты 20000
+        // чистыми», «урон 1000 в минуту», «опыт 500 бонусный») —
+        // производная величина, как квалификатор перед подписью:
+        // пропускается, основное поле не отравляет.
+        const afterQ = lower.slice(m.index + m[0].length, m.index + m[0].length + 40);
+        const afterQm =
+          /^[\s,;:—–-]*(?:чист\p{L}*|грязн\p{L}*|средн\p{L}*|заблокированн\p{L}*|потенциальн\p{L}*|свободн\p{L}*|бонусн\p{L}*|базов\p{L}*|дополнительн\p{L}*|премиум\p{L}*|ассист\p{L}*|помощ\p{L}*|содействи\p{L}*|поддержк\p{L}*|засвет\p{L}*|net|gross|average|avg|blocked|potential|free|bonus|base|additional|premium|assisted|assist|spotting|tracking|dpm|в\s+(?:минуту|секунду|час|среднем)|за\s+(?:минуту|секунду)|per\s+(?:minute|second|hour|battle)|\/\s*(?:мин|сек)|за\s+(?:сессию|сесію|день|неделю|месяц)|в\s+сумме|всего|итого|суммарно|всього|сумарно|total|in\s+total|for\s+the\s+session|session\s+total|insgesamt|gesamt|au\s+total|en\s+total|no\s+total|łącznie|razem|toplamda|celkem)(?![\p{L}])/u.exec(
+            /* ПDH0526D16-VR07 квалификатор после числа: за сессию/всего/total — не цифра одного боя */
+            afterQ,
+          );
+        // Квалификатор со своей подписью следом («опыт 1234 свободный
+        // опыт 50», «кредиты 45000 свободный опыт: 60») принадлежит
+        // следующему полю, не этому: ПDH0109D17-ZLP03 подпись может
+        // быть и чужого поля, предыдущее поле не съедается.
+        if (
+          afterQm &&
+          !(
+            /^(?:средн|заблокированн|потенциальн|свободн|бонусн|базов|дополнительн|премиум|ассист|помощ|содействи|поддержк|засвет|чист|грязн|net|gross|average|avg|blocked|potential|free|bonus|base|additional|premium|assisted|assist|spotting|tracking)/u.test(
+              /* DH1506D16-ZEM06 чистые/net кредиты после валовых — своё поле, валовые не отравляются */
+              afterQm[0].replace(/^[\s,;:—–-]+/, ''),
+            ) &&
+            /^\s+(?:урон|опыт|кредит|фраг|шкод|досвід|damage|experience|credits?|frags?|kills?|destroyed|xp|danno|esperienza|crediti|distrutti)\p{L}*(?![\p{L}])/u.test(
+              afterQ.slice(afterQm[0].length),
+            )
+          )
+        )
+          continue;
+        // П28OD28-OD01: колоночный диапазон «1000 - 2000 урон» —
+        // второе число диапазона не цифра боя.
+        if (
+          numberFirst &&
+          /\d\s*[-/–—]\s*$/.test(lower.slice(Math.max(0, m.index - 20), m.index))
+        ) {
           poisoned = true;
           continue;
         }
+        // Фронт C-230: диапазон/процент/дробь после числа — не цифра боя.
+        if (m[2]) {
+          poisoned = true;
+          continue;
+        }
+        // П28KV28-KX06: двойной пробел тысяч (preserve_interword_spaces)
+        // — тот же разделитель, что один; группы по 3 проверяются ниже.
+        const token = m[1]
+          .trim()
+          .replace(/[ \u00a0]+/g, ' ')
+          .replace(/[.,'’]+$/, '')
+          .replace(/^\+/, '');
+        const negTok = token.startsWith('-'); /* DH2026D16-ZIH02 */
+        if (negTok && !allowNegative) {
+          poisoned = true;
+          continue;
+        }
+        const magTok = negTok ? token.slice(1) : token; /* DH2026D16-ZIH02 */
         let v = null;
-        if (/^\d+$/.test(token)) v = Number(token);
-        else if (/^\d{1,3}(?:[ \u00a0.,]\d{3})+$/.test(token))
-          v = Number(token.replace(/[^0-9]/g, ''));
-        if (v == null || v > max) poisoned = true;
-        else found.add(v);
+        // П28KV28-KX05: одиночная буква-цифра у подписи.
+        if (/^[o\u043e]$/i.test(magTok)) v = 0;
+        else if (/^[il\u0456]$/i.test(magTok)) v = 1;
+        else if (/^\d+$/.test(magTok)) v = +magTok;
+        else if (/^\d{1,3}(?:[ \u00a0.,'’]\d{3})+$/.test(magTok))
+          v = +magTok.replace(/[^0-9]/g, ''); // ZM04
+        if (v != null && negTok) v = -v; /* DH2026D16-ZIH02 */
+        if (v == null || Math.abs(v) > max) {
+          poisoned = true;
+          impossibleFields += 1;
+        } /* DH1709D16-ZFR01 */ else found.add(v);
       }
     }
+    if (poisoned || found.size > 1)
+      impossibleFields += 1; /* DH2026D16-ZIH01 минус/диапазон/конфликт — не high */
     return !poisoned && found.size === 1 ? Array.from(found)[0] : null;
   }
-  const damage = field(['урон', 'damage dealt', 'damage'], 30000);
+  // П23CG-HD02: падежные формы подписей (урона/опыта/кредитов/фрагов и uk) — тот же экран результатов, а не null.
+  const damage = field(
+    // DH0644-VK01: подписи de/fr/es/pl/tr/cs/pt, длинные первыми.
+    [
+      'урона',
+      'урону',
+      'уроном',
+      'урон',
+      'шкоди',
+      'шкоду',
+      'шкода',
+      'damage dealt',
+      'damage',
+      'schaden',
+      'dégâts',
+      'degats',
+      'daño',
+      'obrażenia',
+      'obrazenia',
+      'hasar',
+      'poškození',
+      'poskozeni',
+      'danos',
+      'dano',
+      'danno', // ZM01 итальянская подпись урона
+    ],
+    50000, // DH1709-LL01: один физический кап боя везде (режимы с возрождением)
+    'урон',
+  );
   const frags = field(
     [
+      'фрагов',
+      'фрагам',
+      'фрага',
       'фраги',
+      'фрагів',
       'фраг',
       'frags',
+      'frag' /* DH2026D16-ZIH03 единственное число */,
       'kills',
+      'kill' /* DH2026D16-ZIH03 */,
       'уничтожено техники',
       'уничтожено',
       'vehicles destroyed',
       'destroyed',
+      'abschüsse',
+      'abschusse',
+      'véhicules détruits',
+      'vehicules detruits',
+      'destruídos',
+      'destruidos',
+      'zniszczone',
+      'fragi',
+      'imha edilen',
+      'zničené',
+      'znicene',
+      'veicoli distrutti',
+      'distrutti', // ZM01 итальянская подпись фрагов
     ],
-    7,
+    14, // DH1709-LL01
+    'фраг',
   );
-  const xp = field(['опыт', 'experience', 'xp'], 10000);
-  const credits = field(['кредиты', 'credits'], 1000000);
-  const known = [win, damage, frags, xp].filter((v) => v != null).length;
+  const xp = field(
+    [
+      'опыта',
+      'опыту',
+      'опытом',
+      'опыт',
+      'досвіду',
+      'досвід',
+      'expérience',
+      'experiência',
+      'experience',
+      'experiencia',
+      'erfahrung',
+      'doświadczenie',
+      'doswiadczenie',
+      'deneyim',
+      'zkušenosti',
+      'zkusenosti',
+      'esperienza', // ZM01 итальянская подпись опыта
+      'xp',
+    ],
+    100000,
+    'опыт',
+  ); // C-230: множители уравнителя
+  const credits = field(
+    [
+      'кредитов',
+      'кредитам',
+      'кредиты',
+      'кредита' /* DH2026D16-ZIH03 единственное число и падежи */,
+      'кредиту',
+      'кредитом',
+      'кредит',
+      'кредитів',
+      'кредити',
+      'crédits',
+      'créditos',
+      'creditos',
+      'credits',
+      'credit' /* DH2026D16-ZIH03 */,
+      'kredite',
+      'kredyty',
+      'kredity',
+      'kredi',
+      'crediti', // ZM01 итальянская подпись кредитов
+    ],
+    10000000 /* DH1946D16-ZHR06 единый кап кредитов боя, как карантин */,
+    'кред',
+    true /* DH2026D16-ZIH02 убыточный бой: кредиты отрицательны */,
+  );
+  const xpImpossibleZKA =
+    xp === 0 &&
+    ((damage != null && damage > 0) ||
+      (frags != null &&
+        frags >
+          0)); /* DH2246D16-ZKA06 опыт 0 при уроне/фрагах — не факт, как карантин xpZeroWithDamage */
+  const xpOutZKA = xpImpossibleZKA ? null : xp;
+  const known = [win, damage, frags, xpOutZKA, credits].filter((v) => v != null).length;
+  // methods36-D M22b: экран из одних нулей («Победа Урон 0 Опыт 0») —
+  // не high: реальный бой даёт опыт > 0; нули = OCR прочитал пустые
+  // поля/шаблон, а не результат. Кредиты входят в known.
+  const allZero = damage === 0 && xp === 0 && (credits == null || credits === 0);
+  const xpImpossible =
+    xp === 0 &&
+    ((damage != null && damage > 0) ||
+      (frags != null && frags > 0)); /* DH1709D16-ZFR02 опыт 0 при уроне/фрагах невозможен */
   return {
     win: win,
+    result: result,
     damage: damage,
     frags: frags,
-    xp: xp,
+    xp: xpOutZKA /* DH2246D16-ZKA06 */,
     credits: credits,
-    confidence: known >= 3 ? 'high' : known >= 2 ? 'medium' : 'low',
+    confidence: allZero
+      ? 'low'
+      : impossibleFields > 0 || xpImpossible
+        ? known >= 2
+          ? 'medium'
+          : 'low'
+        : known >= 3
+          ? 'high'
+          : known >= 2
+            ? 'medium'
+            : 'low' /* DH1709D16-ZFR01/ZFR02 */,
     preliminary: true,
     note: 'Распознано со скриншота, предварительно; итог сверяется с официальными данными.',
   };
 }
 
-// ---------- №17: i18n-фундамент (RU по умолчанию) ----------
-// Ключевые экраны: вкладки, заголовки новых карточек, настройки языка.
-// Полный перевод всего UI — отдельный объём (тысячи строк в index.html);
-// словарь-архитектура и переключатель здесь, RU никогда не ломается:
-// нет ключа в EN/UK — русский текст, нет языка — ru.
-const I18N = {
-  ru: {
-    'tab.main': 'Статистика',
-    'tab.session': 'Сессия',
-    'tab.vehicles': 'Техника',
-    'tab.progress': 'Прогресс',
-    'settings.tabAppearance': 'Оформление',
-    'settings.tabWidget': 'Виджет: клавиши',
-    'settings.tabKeys': 'Ключи',
-    'settings.tabOther': 'Остальное',
-    'settings.tabLicense': 'Лицензия',
-    'settings.tabDiagnostics': 'Диагностика',
-    'card.forecast': 'Прогноз топ-танков',
-    'card.season': 'Сезонный рейтинг',
-    'card.quests': 'Квесты Blitz Stats',
-    'card.compare': 'Сравнение танков лоб в лоб',
-    'settings.language': 'Язык интерфейса',
-    'settings.languageHint':
-      'Переведены вкладки и ключевые заголовки; остальной интерфейс пока на русском.',
-  },
-  en: {
-    'tab.main': 'Stats',
-    'tab.session': 'Session',
-    'tab.vehicles': 'Vehicles',
-    'tab.progress': 'Progress',
-    'settings.tabAppearance': 'Appearance',
-    'settings.tabWidget': 'Widget: hotkeys',
-    'settings.tabKeys': 'Keys',
-    'settings.tabOther': 'Other',
-    'settings.tabLicense': 'License',
-    'settings.tabDiagnostics': 'Diagnostics',
-    'card.forecast': 'Top tank forecast',
-    'card.season': 'Season rating',
-    'card.quests': 'Blitz Stats quests',
-    'card.compare': 'Head-to-head tank comparison',
-    'settings.language': 'Interface language',
-    'settings.languageHint':
-      'Tabs and key headings are translated; the rest of the interface is still in Russian.',
-  },
-  uk: {
-    'tab.main': 'Статистика',
-    'tab.session': 'Сесія',
-    'tab.vehicles': 'Техніка',
-    'tab.progress': 'Прогрес',
-    'settings.tabAppearance': 'Оформлення',
-    'settings.tabWidget': 'Віджет: клавіші',
-    'settings.tabKeys': 'Ключі',
-    'settings.tabOther': 'Інше',
-    'settings.tabLicense': 'Ліцензія',
-    'settings.tabDiagnostics': 'Діагностика',
-    'card.forecast': 'Прогноз топ-танків',
-    'card.season': 'Сезонний рейтинг',
-    'card.quests': 'Квести Blitz Stats',
-    'card.compare': 'Порівняння танків віч-на-віч',
-    'settings.language': 'Мова інтерфейсу',
-    'settings.languageHint':
-      'Перекладено вкладки та ключові заголовки; решта інтерфейсу поки російською.',
-  },
-};
+const { I18N } = require('./section-a-i18n230.js');
 const LANGS = ['ru', 'en', 'uk'];
 
 function normalizeLang(lang) {
-  return LANGS.includes(lang) ? lang : 'ru';
+  // ПBJ6-230: BCP47 из импорта/системы — en-US/EN/uk-UA/ua не падают в ru.
+  const l = (
+    typeof lang === 'string' ? lang : ''
+  ) /* DH0006D17-ZKU04 не-строка — ru, бросающий toString не пробрасывается */
+    .trim()
+    .toLowerCase()
+    .split(/[-_]/)[0];
+  if (l === 'ua') return 'uk';
+  return LANGS.includes(l) ? l : 'ru';
 }
 function translate(lang, key) {
   const l = normalizeLang(lang);
-  const k = String(key);
+  if (typeof key !== 'string' || !key) return ''; // П29PS29-PS02 как web t
+  const k = key;
   if (Object.hasOwn(I18N[l], k)) return I18N[l][k];
   if (Object.hasOwn(I18N.ru, k)) return I18N.ru[k];
   return k;

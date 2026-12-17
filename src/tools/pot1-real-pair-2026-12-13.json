@@ -1,0 +1,67 @@
+{
+  "date": "2026-12-13",
+  "package": "ПОТ1",
+  "pair": {
+    "old": "BlitzStats-Setup-2.2.3.exe",
+    "new": "BlitzStats-Setup-2.2.4.exe",
+    "source": "~/workspace/blitz-stats-archive-installers (реальные релизные установщики, не 2.3.0)"
+  },
+  "installerBlockmapDelta": {
+    "oldBytes": 92018910,
+    "newBytes": 92025187,
+    "oldBlocks": 4390,
+    "newBlocks": 4388,
+    "downloadBytes": 3142719,
+    "copyBytes": 88882468,
+    "changedBlocks": 152,
+    "downloadOps": 4,
+    "downloadPercentOfFull": 3.41,
+    "note": "реальные .blockmap пары (gzip-JSON, version строкой), план парсером приложения delta-blockmap.js"
+  },
+  "storeAsarDelta": {
+    "oldAsarBytes": 6246094,
+    "newAsarBytes": 6278220,
+    "oldAsarSha256": "80bb064ac014821771b930c05eb8da244f85106bdbbb98ed70e0b09da1c0569e",
+    "newAsarSha256": "4763421b6cd34102a19564bc88d7b8d70e5301e4b87d936137d4ee00c140f3d8",
+    "chunkSweep": [
+      {
+        "chunkBytes": 4096,
+        "downloadBytes": 6188108,
+        "downloadPercentOfFull": 98.56
+      },
+      {
+        "chunkBytes": 16384,
+        "downloadBytes": 6278220,
+        "downloadPercentOfFull": 100
+      },
+      {
+        "chunkBytes": 65536,
+        "downloadBytes": 6278220,
+        "downloadPercentOfFull": 100
+      },
+      {
+        "chunkBytes": 8388608,
+        "downloadBytes": 6278220,
+        "downloadPercentOfFull": 100
+      }
+    ],
+    "common64kBlocks": 0,
+    "note": "asar извлечён 7z из обоих установщиков; заголовок asar вырос (112196 -> 112448), все фиксированные блоки сместились, общих 64К блоков нет"
+  },
+  "compression": {
+    "asarStoreBytes": 6278220,
+    "asarInInstallerBytes": 2724147,
+    "sevenZipMx5Bytes": 2719344,
+    "sevenZipMx5Ms": 1512,
+    "sevenZipMx9Bytes": 2710606,
+    "sevenZipMx9Ms": 1715,
+    "gzip9Bytes": 3371702,
+    "gzip9RatioPercent": 53.7,
+    "zstd19Bytes": 2739828,
+    "zstd19RatioPercent": 43.64,
+    "maximumVerdict": "NSIS 7z-payload: normal и maximum оба -mx=9 по коду установленного app-builder-lib archive.js; maximum размер установщика не меняет",
+    "preCompressedVerdict": "расширений preCompressedFileExtensions по умолчанию (.mp4/.mov/.mkv/.webm и др.) в payload 2.2.4 нет (перепись 7z l) — эффекта нет"
+  },
+  "conclusion": "differentialPackage store-asar на этой паре вреден: asar хранился бы без сжатия (+~3,5 МБ к установщику: 6278220 против 2724147 в установщике), а дельта по фиксированным блокам всё равно 98,56-100% из-за сдвига заголовка. Рабочая дельта уже есть на уровне установщика: 3,41% скачивания. Конфиг compression/preCompressed/store-asar не менять; повторный замер — на паре 2.3.0 из CI Windows, когда появится.",
+  "residual": "пара 2.3.0 (CI Windows) и проверка на ПК владельца недоступны локально — пакет целиком не закрывать до них"
+}

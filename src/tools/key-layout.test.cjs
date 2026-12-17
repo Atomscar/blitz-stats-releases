@@ -54,7 +54,10 @@ test('ключ с кириллическими омоглифами приним
   const v = KL.validateLicenseKey(homo);
   assert.equal(v.ok, true);
   assert.equal(v.layoutFixed, true);
-  assert.match(v.message, /русской раскладке/);
+  // DH1529D16-ZET06: омоглифы — «похожие символы», не «русская раскладка»
+  // (раскладка — только сплошной набор не теми клавишами).
+  assert.match(v.message, /похожие символы/);
+  assert.doesNotMatch(v.message, /раскладке/);
 });
 
 test('мусор с кириллицей — отказ с подсказкой, не голое «Ключ неверный»', () => {
@@ -102,4 +105,12 @@ test('ник: раскладка исправляется только в вал
 
   const plain = KL.fixNickname('Player_1');
   assert.deepEqual(plain, { value: 'Player_1', layoutFixed: false, message: '' });
+});
+
+test('ПРЕЗ-230: сплошная кириллица ключа — раскладка, смешанная — отказ', () => {
+  assert.equal(KL.fixApiKey('а'.repeat(32)).value, 'f'.repeat(32));
+  assert.equal(KL.fixApiKey('a' + 'в'.repeat(31)).value, 'a' + 'd'.repeat(31));
+  assert.equal(KL.fixApiKey('a'.repeat(16) + 'в'.repeat(16)).rejected, true);
+  // IV16-230: порог кириллицы — от букв, цифры нейтральны: 3/3 букв — раскладка.
+  assert.equal(KL.fixApiKey('авс' + '1'.repeat(29)).value, 'fdc' + '1'.repeat(29));
 });

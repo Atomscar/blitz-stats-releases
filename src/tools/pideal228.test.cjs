@@ -6,6 +6,7 @@
 'use strict';
 const test = require('node:test');
 const assert = require('node:assert/strict');
+const { capFor } = require('./ratchet-cap230.cjs'); // фаза32: капы из baseline
 const fs = require('node:fs');
 const path = require('node:path');
 const M = require('../renderer/tank3d-model.js');
@@ -91,14 +92,21 @@ test('ПИДЕАЛ-15: дефолт пульса включён, автовид�
     !html.includes('.w-pulse-win .val,body.widget.w-bg0'),
     'нет правила, гасящего пульс при 0%',
   );
-  assert.ok(html.includes('plate: true'), 'пульс плашки даже без дельт');
+  // ПDN3-230: плашка — при известном исходе (даже без дельт), неизвестный
+  // исход даёт нейтральные пилюли без красной плашки поражения.
+  assert.ok(html.includes('plate: known'), 'пульс плашки при известном исходе даже без дельт');
+  assert.ok(
+    html.includes('win: known ? lb.win : null'),
+    'неизвестный исход — win:null, не поражение',
+  );
 });
 
 // --- 16: пилюли/кольца ---
 test('ПИДЕАЛ-16: кольцо на процентах виджета, дельта с %', () => {
   assert.ok(html.includes("key === 'winrate' || key === 'survival' || key === 'accuracy'"));
   assert.ok(html.includes('w-valrow'));
-  assert.ok(html.includes("kind === 'pct' ? Math.abs(r).toFixed(2).replace('.', ',') + '%'"));
+  // ПDVN1-230: разделитель по локали (ru запятая, en точка), % на месте.
+  assert.ok(html.includes("kind === 'pct' ? Math.abs(r).toFixed(2).replace('.', sep) + '%'"));
 });
 
 // --- 17/21: попап угол/время/пауза ---
@@ -141,4 +149,78 @@ test('ПИДЕАЛ: узкое окно не режет цифры, подска
   assert.ok(html.includes('@media (max-width:340px)'));
   assert.ok(html.includes('.w-settings .hint{font-size:12px'));
   assert.ok(html.includes('.w-settings .w-set-check{white-space:normal'));
+});
+
+test('распил 2.3.0: tank3d-model-core ≤600, регистрация, реэкспорт ===, порядок загрузки', () => {
+  const Core = require('../renderer/tank3d-model-core.js');
+  const root = path.join(__dirname, '..');
+  assert.equal(M.buildModel, Core.buildModel);
+  assert.equal(M.TYPES, Core.TYPES);
+  assert.deepEqual(Object.keys(M), ['buildModel', 'drawModel', 'TYPES']);
+  assert.deepEqual(M.TYPES, ['heavyTank', 'mediumTank', 'lightTank', 'AT-SPG']);
+  assert.ok(Object.isFrozen(M) && Object.isFrozen(Core));
+  // XI — настоящий уровень, XII честно клампится к 11 с флагом.
+  const xi = M.buildModel('heavyTank', 11, { damage: 560 });
+  const xii = M.buildModel('heavyTank', 12, { damage: 560 });
+  assert.equal(xi.meta.tier, 11);
+  assert.equal(xi.meta.tierClamped, false);
+  assert.equal(xii.meta.tier, 11);
+  assert.equal(xii.meta.tierClamped, true);
+  assert.deepEqual(xii.faces, xi.faces);
+  for (const f of ['tank3d-model.js', 'tank3d-model-core.js']) {
+    const src = fs.readFileSync(path.join(root, 'renderer', f), 'utf8');
+    assert.ok(src.split('\n').length - 1 <= capFor(f, 600), f + ' ≤600 строк');
+  }
+  assert.ok(
+    html.indexOf('tank3d-model-core.js') < html.indexOf('tank3d-model.js'),
+    'core грузится перед родителем в index.html',
+  );
+  // 2.3.0: попап после боя показывает картинку танка как в виджете
+  // сессии (tank-image230.js), схематичная модель из toast убрана.
+  assert.ok(!toast.includes('tank3d-model'), 'toast.html без процедурной 3D-модели');
+  assert.ok(toast.includes('tank-image230.js'), 'toast.html грузит единый resolver картинок');
+  const pkg = JSON.parse(fs.readFileSync(path.join(root, 'package.json'), 'utf8'));
+  assert.ok(pkg.build.files.includes('renderer/**/*'), 'core покрыт renderer-glob build.files');
+  const ordering = fs.readFileSync(path.join(root, 'asar-ordering.txt'), 'utf8').split('\n');
+  assert.ok(
+    ordering.indexOf('renderer/tank3d-model-core.js') <
+      ordering.indexOf('renderer/tank3d-model.js'),
+  );
+  const startup = fs.readFileSync(path.join(root, 'startup230.js'), 'utf8');
+  assert.ok(
+    startup.indexOf("'renderer/tank3d-model-core.js'") <
+      startup.indexOf("'renderer/tank3d-model.js'"),
+  );
+  const catchBaseline = JSON.parse(
+    fs.readFileSync(path.join(__dirname, 'catch-ratchet-baseline.json'), 'utf8'),
+  );
+  assert.deepEqual(catchBaseline.files['renderer/tank3d-model-core.js'], {
+    commentOnly: 0,
+    empty: 0,
+    promiseEmpty: 0,
+  });
+  const ratchet = JSON.parse(
+    fs.readFileSync(path.join(__dirname, 'ratchet-baseline.json'), 'utf8'),
+  );
+  assert.ok(
+    !('tank3d-model.js' in ratchet.grandfatheredRenderer) ||
+      ratchet.grandfatheredRenderer['tank3d-model.js'] > 600,
+    'grandfatheredRenderer только для >600: tank3d-model.js',
+  ); // фаза32
+  // Браузерный глобал: core+родитель без module, как defer-скрипты.
+  const vm = require('node:vm');
+  const ctx = { console };
+  ctx.self = ctx;
+  vm.createContext(ctx);
+  vm.runInContext(
+    fs.readFileSync(path.join(root, 'renderer', 'tank3d-model-core.js'), 'utf8'),
+    ctx,
+  );
+  vm.runInContext(fs.readFileSync(path.join(root, 'renderer', 'tank3d-model.js'), 'utf8'), ctx);
+  assert.equal(typeof ctx.Tank3DModel.drawModel, 'function');
+  assert.equal(ctx.Tank3DModel.buildModel, ctx.Tank3DModelCore.buildModel);
+  assert.equal(ctx.Tank3DModel.TYPES, ctx.Tank3DModelCore.TYPES);
+  const m = ctx.Tank3DModel.buildModel('AT-SPG', 7, { name: 'SU-122-44', damage: 390 });
+  assert.ok(m.faces.length > 40 && m.meta.wheels === 12);
+  assert.ok(ctx.Tank3DModel.drawModel(fakeCanvas(280, 208), m, 8, 45) > 40);
 });

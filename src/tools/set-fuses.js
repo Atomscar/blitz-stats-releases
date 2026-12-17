@@ -39,7 +39,17 @@
 
 const fs = require('fs');
 const path = require('path');
+const crypto = require('crypto');
 const { flipFuses, getCurrentFuseWire, FuseVersion, FuseV1Options } = require('@electron/fuses');
+
+// @electron/fuses 2.1.3 (ESM-only; require(esm) — Node >=22.12, ровно
+// engines дерева): знает WasmTrapHandlers (индекс 8 провода Electron
+// 45). Старая 1.8.0 этого fuse не знала, и readback честно падал на
+// «неизвестный fuse включён» — сборка на Electron 45 не проходила.
+// Откат библиотеки ниже 2.x обязан падать здесь, а не молча терять fuse.
+if (typeof FuseV1Options.WasmTrapHandlers !== 'number') {
+  throw new Error('[fuses] @electron/fuses без WasmTrapHandlers — нужна версия 2.1.3');
+}
 
 const FUSES = {
   [FuseV1Options.RunAsNode]: false,
@@ -47,29 +57,125 @@ const FUSES = {
   [FuseV1Options.EnableNodeOptionsEnvironmentVariable]: false,
   [FuseV1Options.EnableNodeCliInspectArguments]: false,
   [FuseV1Options.OnlyLoadAppFromAsar]: true,
-  // EnableEmbeddedAsarIntegrityValidation — см. шапку: выключено сознательно.
+  // ПDT2-230: явные false, а не дефолты Electron: file:// без
+  // экстра-привилегий, браузерный V8-snapshot не грузится.
+  [FuseV1Options.LoadBrowserProcessSpecificV8Snapshot]: false,
+  [FuseV1Options.GrantFileProtocolExtraPrivileges]: false,
+  // ПСЕК6-230: явно false, а не дефолт: readback доказывает состояние.
+  // Включение — только после Windows tamper-теста (см. шапку), вслепую
+  // не включать: класс аварии «релиз не запускается».
+  [FuseV1Options.EnableEmbeddedAsarIntegrityValidation]: false,
+  // Явно true = дефолт Electron 45 (провод: индекс 8 = 0x31): V8
+  // trap-обработчики для wasm. Отключать вслепую нельзя — в приложении
+  // wasm-OCR (tesseract.js); явная запись нужна, чтобы readback
+  // доказывал состояние, а не принимал неизвестный включённый fuse.
+  [FuseV1Options.WasmTrapHandlers]: true,
 };
+
+// ПSKILL5-230: имена fuse для отчёта readback (индекс провода -> имя).
+const FUSE_NAMES = {};
+for (const [name, idx] of Object.entries(FuseV1Options)) {
+  if (typeof idx === 'number') FUSE_NAMES[idx] = name;
+}
+
+// Чистая сверка провода с ожидаемым набором. Неизвестный байт (не
+// 0x30/0x31), отсутствующий индекс и пустой провод — mismatch, не
+// «совпало»: readback-гейт не зеленится на мусоре.
+function fuseMismatches(wire, expected) {
+  const exp = expected || FUSES;
+  if (!wire || typeof wire !== 'object') return ['wire отсутствует или не объект'];
+  const mismatches = [];
+  // getCurrentFuseWire (@electron/fuses 2.x) кладёт в провод ключ
+  // version ('1' для FuseVersion.V1) рядом с индексами: это не fuse,
+  // но чужая версия провода — mismatch, а не молчаливое принятие.
+  if ('version' in wire && String(wire.version) !== String(FuseVersion.V1)) {
+    mismatches.push('версия провода fuse: ожидалась ' + FuseVersion.V1 + ', в exe ' + wire.version);
+  }
+  for (const [option, want] of Object.entries(exp)) {
+    const actual = wire[option];
+    // FuseState: 0x31 '1' = enable, 0x30 '0' = disable (см. @electron/fuses).
+    const actualBool = actual === 0x31 ? true : actual === 0x30 ? false : null;
+    if (actualBool !== want) {
+      mismatches.push(
+        (FUSE_NAMES[option] || option) +
+          ': ожидалось ' +
+          String(want) +
+          ', в exe ' +
+          (actualBool === null ? 'байт ' + String(actual) : String(actualBool)),
+      );
+    }
+  }
+  // LH21: неизвестный включённый индекс провода (новый fuse Electron,
+  // включённый по умолчанию) — mismatch, не молчаливое принятие.
+  for (const [option, actual] of Object.entries(wire)) {
+    if (option === 'version') continue;
+    if (Object.hasOwn(exp, option)) continue;
+    if (actual === 0x31) {
+      mismatches.push(
+        (FUSE_NAMES[option] || 'fuse#' + option) + ': неизвестный fuse включён в exe',
+      );
+    } else if (actual !== 0x30) {
+      mismatches.push(
+        (FUSE_NAMES[option] || 'fuse#' + option) + ': неизвестный байт ' + String(actual),
+      );
+    }
+  }
+  return mismatches;
+}
+
+// ПSKILL5-230: НЕЗАВИСИМЫЙ readback упакованного exe (только чтение,
+// без flip): CI-гейт на артефакте, а не на конфиге и не внутри той же
+// операции, что ставила fuse. Откаченный/невыставленный fuse, NSIS-
+// установщик вместо приложения и отсутствующий exe — громкий отказ.
+async function verifyFuses(exePath, readWire) {
+  if (!exePath || !fs.existsSync(exePath)) {
+    throw new Error('[fuses] verify: exe не найден: ' + (exePath || '(пусто)'));
+  }
+  if (fs.readFileSync(exePath).includes(Buffer.from('NullsoftInst', 'ascii'))) {
+    throw new Error('[fuses] verify REFUSED: ' + exePath + ' — NSIS installer/launcher');
+  }
+  const wire = await (readWire || getCurrentFuseWire)(exePath);
+  const mismatches = fuseMismatches(wire);
+  if (mismatches.length) {
+    throw new Error('[fuses] verify FAIL ' + exePath + ': ' + mismatches.join('; '));
+  }
+  console.log('[fuses] verify OK (readback упакованного exe):', exePath);
+  return { ok: true, exe: exePath, wire };
+}
 
 async function setFuses(exePath) {
   if (!exePath || !fs.existsSync(exePath)) {
     console.log('[fuses] пропущено: нет exe:', exePath || '(пусто)');
     return { skipped: true, reason: 'no-exe' };
   }
-  await flipFuses(exePath, { version: FuseVersion.V1, ...FUSES });
-  // ПБК7-230: read-back — flipFuses без проверки мог молча не применить
-  // (чужой exe, обрезанный файл); сверяем провод обратно и падаем громко,
-  // иначе CI зелёный, а RunAsNode/OnlyLoadAppFromAsar в релизе не те.
-  const wire = await getCurrentFuseWire(exePath);
-  const mismatches = [];
-  for (const [option, expected] of Object.entries(FUSES)) {
-    const actual = wire[option];
-    // FuseState: 0x31 '1' = enable, 0x30 '0' = disable (см. @electron/fuses).
-    const actualBool = actual === 0x31 ? true : actual === 0x30 ? false : null;
-    if (actualBool !== expected) mismatches.push(option + '=' + String(actual));
+  // HS02: NSIS-инсталлер fuse'ами не трогаем (как fix-icon/stamp).
+  if (fs.readFileSync(exePath).includes(Buffer.from('NullsoftInst', 'ascii'))) {
+    throw new Error('[fuses] REFUSED: ' + exePath + ' — NSIS installer/launcher (NullsoftInst)');
   }
-  if (mismatches.length) {
-    throw new Error('[fuses] read-back не совпал: ' + mismatches.join(', '));
+  // ПDT2-230: flipFuses мутирует exe in-place; backup до мутации и
+  // восстановление при любом сбое/read-back mismatch — частично
+  // przestawiony exe в dist не остаётся.
+  // HS22: непредсказуемый backup + COPYFILE_EXCL (O_EXCL) — чужой файл
+  // по предсказуемому пути не перезаписывается.
+  const backupPath =
+    exePath + '.fuses-bak-' + process.pid + '-' + crypto.randomBytes(6).toString('hex');
+  fs.copyFileSync(exePath, backupPath, fs.constants.COPYFILE_EXCL);
+  try {
+    await flipFuses(exePath, { version: FuseVersion.V1, ...FUSES });
+    // ПБК7-230: read-back — flipFuses без проверки мог молча не применить
+    // (чужой exe, обрезанный файл); сверяем провод обратно и падаем громко,
+    // иначе CI зелёный, а RunAsNode/OnlyLoadAppFromAsar в релизе не те.
+    const wire = await getCurrentFuseWire(exePath);
+    const mismatches = fuseMismatches(wire);
+    if (mismatches.length) {
+      throw new Error('[fuses] read-back не совпал: ' + mismatches.join(', '));
+    }
+  } catch (e) {
+    fs.copyFileSync(backupPath, exePath);
+    fs.unlinkSync(backupPath);
+    throw e;
   }
+  fs.unlinkSync(backupPath);
   console.log('[fuses] OK (read-back подтверждён):', exePath);
   return { skipped: false, exe: exePath, readBack: true };
 }
@@ -94,8 +200,27 @@ async function afterPack(context) {
 }
 
 if (require.main === module) {
-  const target = process.argv[2];
-  setFuses(target).catch((e) => {
+  // ПSKILL5-230: --verify <exe> — readback-гейт CI (только чтение).
+  const verify = process.argv[2] === '--verify';
+  const target = verify ? process.argv[3] : process.argv[2];
+  if (process.argv.length > (verify ? 4 : 3) || target?.startsWith('-')) {
+    /* DH2026D16-ZIG05 хвост/флаг не игнорируется */
+    console.error('usage: node tools/set-fuses.js [--verify] <path-to-exe>');
+    process.exit(2);
+  }
+  // ПDT2-230: CLI без аргумента — ошибка использования (exit 2), а не
+  // молчаливый skipped/exit 0, похожий на успех в CI.
+  if (!target) {
+    console.error('usage: node tools/set-fuses.js [--verify] <path-to-exe>');
+    process.exit(2);
+  }
+  // HS01: CLI с несуществующим exe — ошибка, а не тихий skipped/exit 0.
+  // (Мягкий skip setFuses() остаётся для pack-asar на Linux.)
+  if (!fs.existsSync(target)) {
+    console.error('[fuses] ОШИБКА: exe не найден:', target);
+    process.exit(1);
+  }
+  (verify ? verifyFuses(target) : setFuses(target)).catch((e) => {
     console.error('[fuses] ОШИБКА:', e.message);
     process.exit(1);
   });
@@ -103,4 +228,6 @@ if (require.main === module) {
 
 module.exports = afterPack;
 module.exports.setFuses = setFuses;
+module.exports.verifyFuses = verifyFuses;
+module.exports.fuseMismatches = fuseMismatches;
 module.exports.FUSES = FUSES;

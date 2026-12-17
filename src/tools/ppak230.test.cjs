@@ -31,6 +31,7 @@ function makeFixture(t, mutate) {
   fs.writeFileSync(path.join(dir, 'renderer', 'view.js'), 'module.exports = 3;\n');
   const pkg = {
     name: 'fixture',
+    private: true, // Ф31
     version: '2.3.0',
     main: 'main.js',
     build: { files: ['main.js', 'preload.js', 'mod-a.js', 'renderer/**/*'] },
@@ -123,7 +124,8 @@ test('ППАК230: расхождение зеркала package.json ловит
   const mirror = path.join(dir, 'mirror package.json');
   const pkg = JSON.parse(fs.readFileSync(path.join(dir, 'package.json'), 'utf8'));
   fs.writeFileSync(mirror, JSON.stringify(pkg));
-  assert.equal(checkPackCompleteness(dir, mirror).ok, true);
+  const same = checkPackCompleteness(dir, mirror);
+  assert.equal(same.ok, true, same.errors.join('; '));
   pkg.build.files.push('extra.js');
   fs.writeFileSync(mirror, JSON.stringify(pkg));
   assert.equal(checkPackCompleteness(dir, mirror).ok, false);

@@ -1,0 +1,75 @@
+{
+  "note": "Allowlist с датой истечения (ПСЕК1/ПTRUFFLE): истёкшая запись = красный гейт, не вечное исключение.",
+  "entries": [
+    {
+      "name": "boolean",
+      "expires": "2027-01-13",
+      "reason": "Deprecated транзитивная зависимость; замена — апгрейдом родительской цепочки, новая deprecated вне списка = красный гейт"
+    },
+    {
+      "name": "debuglog",
+      "expires": "2027-01-13",
+      "reason": "Deprecated транзитивная зависимость; замена — апгрейдом родительской цепочки, новая deprecated вне списка = красный гейт"
+    },
+    {
+      "name": "lodash.isequal",
+      "expires": "2027-01-13",
+      "reason": "Deprecated транзитивная зависимость; замена — апгрейдом родительской цепочки, новая deprecated вне списка = красный гейт"
+    },
+    {
+      "name": "read-package-json",
+      "expires": "2027-01-13",
+      "reason": "Deprecated транзитивная зависимость; замена — апгрейдом родительской цепочки, новая deprecated вне списка = красный гейт"
+    },
+    {
+      "name": "readdir-scoped-modules",
+      "expires": "2027-01-13",
+      "reason": "Deprecated транзитивная зависимость; замена — апгрейдом родительской цепочки, новая deprecated вне списка = красный гейт"
+    },
+    {
+      "name": "@humanwhocodes/config-array",
+      "expires": "2027-01-13",
+      "reason": "Dev-only цепочка electronegativity 1.10.3 (последняя версия, пинит eslint ^7) в tools/ci-tools: в установщик не попадает, CI ставит --ignore-scripts; замена — апгрейдом electronegativity, новая deprecated вне списка = красный гейт"
+    },
+    {
+      "name": "@humanwhocodes/object-schema",
+      "expires": "2027-01-13",
+      "reason": "Dev-only цепочка electronegativity 1.10.3 (последняя версия, пинит eslint ^7) в tools/ci-tools: в установщик не попадает, CI ставит --ignore-scripts; замена — апгрейдом electronegativity, новая deprecated вне списка = красный гейт"
+    },
+    {
+      "name": "are-we-there-yet",
+      "expires": "2027-01-13",
+      "reason": "Dev-only цепочка electronegativity 1.10.3 (последняя версия, пинит eslint ^7) в tools/ci-tools: в установщик не попадает, CI ставит --ignore-scripts; замена — апгрейдом electronegativity, новая deprecated вне списка = красный гейт"
+    },
+    {
+      "name": "eslint",
+      "expires": "2027-01-13",
+      "reason": "Dev-only цепочка electronegativity 1.10.3 (последняя версия, пинит eslint ^7) в tools/ci-tools: в установщик не попадает, CI ставит --ignore-scripts; замена — апгрейдом electronegativity, новая deprecated вне списка = красный гейт"
+    },
+    {
+      "name": "gauge",
+      "expires": "2027-01-13",
+      "reason": "Dev-only цепочка electronegativity 1.10.3 (последняя версия, пинит eslint ^7) в tools/ci-tools: в установщик не попадает, CI ставит --ignore-scripts; замена — апгрейдом electronegativity, новая deprecated вне списка = красный гейт"
+    },
+    {
+      "name": "npmlog",
+      "expires": "2027-01-13",
+      "reason": "Dev-only цепочка electronegativity 1.10.3 (последняя версия, пинит eslint ^7) в tools/ci-tools: в установщик не попадает, CI ставит --ignore-scripts; замена — апгрейдом electronegativity, новая deprecated вне списка = красный гейт"
+    },
+    {
+      "name": "read-package-tree",
+      "expires": "2027-01-13",
+      "reason": "Dev-only цепочка electronegativity 1.10.3 (последняя версия, пинит eslint ^7) в tools/ci-tools: в установщик не попадает, CI ставит --ignore-scripts; замена — апгрейдом electronegativity, новая deprecated вне списка = красный гейт"
+    },
+    {
+      "name": "rimraf",
+      "expires": "2027-01-13",
+      "reason": "Dev-only цепочка electronegativity 1.10.3 (последняя версия, пинит eslint ^7) в tools/ci-tools: в установщик не попадает, CI ставит --ignore-scripts; замена — апгрейдом electronegativity, новая deprecated вне списка = красный гейт"
+    },
+    {
+      "name": "whatwg-encoding",
+      "expires": "2027-01-13",
+      "reason": "Dev-only цепочка electronegativity 1.10.3 (последняя версия, пинит eslint ^7) в tools/ci-tools: в установщик не попадает, CI ставит --ignore-scripts; замена — апгрейдом electronegativity, новая deprecated вне списка = красный гейт"
+    }
+  ]
+}

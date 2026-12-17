@@ -31,11 +31,13 @@ test('конфигуратор: дельты ТТХ и пересчёт ДПМ',
   assert.equal(dpm.value, Math.round((490 * 60) / 12.09));
   assert.match(b.note, /оценка/);
 });
-test('конфигуратор без модов = база, барабан ДПМ не пересчитывает', () => {
+test('конфигуратор без модов = база, барабан ДПМ масштабируется процентами', () => {
   const b = Lab.applyBuild(IS7, {});
   assert.ok(b.rows.every((r) => !r.delta));
   const drum = Lab.applyBuild([2000, 50, 260, 400, 250, 20, 2000, 0, 1, 1, 10, 0], { reload: -10 });
-  assert.equal(drum.rows.find((r) => r.key === 'dpm').value, 2000);
+  // П28OB28DH-OB01: перезарядка −10% у барабана — ДПМ 2000/0,9=2222,
+  // а не прежний с дельтой 0.
+  assert.equal(drum.rows.find((r) => r.key === 'dpm').value, 2222);
 });
 test('броня: приведённая и шанс пробития честная модель', () => {
   assert.equal(Lab.effectiveArmor(100, 60), 200);
@@ -58,8 +60,11 @@ test('сравнение до 8: кап, лучшие, нет данных не 
   assert.equal(cmp.tanks.length, 8);
   assert.equal(cmp.tanks[0].name, 'ИС-7');
   const hp = cmp.rows.find((r) => r.key === 'hp');
-  assert.deepEqual(hp.best, [0]);
+  // DH2144-U: среди неизвестных танков «лучший» не объявляется.
+  assert.deepEqual(hp.best, []);
   assert.equal(hp.values[3], null);
+  const cmpKnown = Lab.compareMany(SPECS, [1, 2], {});
+  assert.deepEqual(cmpKnown.rows.find((r) => r.key === 'hp').best, [0]);
   const cmp2 = Compare.compareMany([1, 2], { specs: SPECS, names: { 1: 'ИС-7', 2: 'Объект' } });
   assert.equal(cmp2.tanks.length, 2);
   assert.ok(cmp2.rows.find((r) => r.key === 'hp').best.includes(0));
@@ -94,9 +99,8 @@ test('ПФТ2 gun-marks: random solo, baseXp, dedup, кап, eligibility', () =>
       tankId: 1,
       tankName: 'ИС-7',
       tier: 10,
-      baseXp: 800,
-      xp: 1600,
-      ts: i,
+      baseXp: 800, // xp-алиас с другим значением — конфликт-карантин ZKP01, здесь только baseXp
+      ts: 1700000000000 + i * 1000, // эпоха Blitz (П28KB28-KM04)
       roomTypeId: 1,
       platoon: null,
       arenaId: 'a' + i,
@@ -105,7 +109,7 @@ test('ПФТ2 gun-marks: random solo, baseXp, dedup, кап, eligibility', () =>
     tankId: 1,
     tier: 10,
     baseXp: 2000,
-    ts: 99,
+    ts: 1700000100000,
     roomTypeId: 7,
     platoon: null,
     arenaId: 'rated',
@@ -114,7 +118,7 @@ test('ПФТ2 gun-marks: random solo, baseXp, dedup, кап, eligibility', () =>
     tankId: 1,
     tier: 10,
     baseXp: 2000,
-    ts: 98,
+    ts: 1700000099000,
     roomTypeId: 1,
     platoon: 42,
     arenaId: 'platoon',
@@ -123,7 +127,7 @@ test('ПФТ2 gun-marks: random solo, baseXp, dedup, кап, eligibility', () =>
     tankId: 1,
     tier: 10,
     baseXp: 800,
-    ts: 0,
+    ts: 1700000000000,
     roomTypeId: 1,
     platoon: null,
     arenaId: 'a0',
@@ -134,9 +138,12 @@ test('ПФТ2 gun-marks: random solo, baseXp, dedup, кап, eligibility', () =>
   assert.equal(gm.eligible, true);
   assert.match(gm.note, /взвешенное/);
   assert.match(gm.note, /IX–X/);
-  const low = TF.gunMarksByTank([{ tankId: 9, tier: 5, baseXp: 900, ts: 1, roomTypeId: 1 }], 50)[0];
+  const low = TF.gunMarksByTank(
+    [{ tankId: 9, tier: 5, baseXp: 900, ts: 1700000000000, roomTypeId: 1 }],
+    50,
+  )[0];
   assert.equal(low.eligible, false);
-  assert.equal(TF.gunMarksWindow([{ baseXp: 800000, ts: 1 }]).battles, 0);
+  assert.equal(TF.gunMarksWindow([{ baseXp: 800000, ts: 1700000000000 }]).battles, 0);
   assert.equal(
     TF.retainReplayFeed(
       Array.from({ length: 100 }, (_, i) => ({ tankId: 1, ts: i })),
@@ -167,7 +174,7 @@ test('wiring: main baseXp/retention, parser null, UI lab, build.files', () => {
   assert.doesNotMatch(parser, /saneTs\(meta && meta\.battleStartTime\) \|\| Date\.now\(\)/);
   assert.match(html, /tankLabHtml/);
   assert.match(html, /tank-lab229\.js/);
-  assert.match(pkg, /renderer\/tank-lab229\.js/);
+  assert.match(pkg, /renderer\/\*\*\/\*/); // CW33: renderer/**/* покрывает tank-lab229.js
 });
 
 test('ПЛАБ229: null-ТТХ, угол>=90, тип снаряда, gunType неизвестен', () => {
@@ -187,5 +194,5 @@ test('ПЛАБ229: null-ТТХ, угол>=90, тип снаряда, gunType н�
   const unk = Lab.applyBuild([1000, 50, 250, 300, 200, 10, 9999, 0, 0, null, 10, 0], {
     reload: -7,
   });
-  assert.equal(unk.rows.find((r) => r.key === 'dpm').value, 9999);
+  assert.equal(unk.rows.find((r) => r.key === 'dpm').value, null); // DH1644-KW03: несходящийся ДПМ — не факт и в сборке
 });

@@ -1,0 +1,54 @@
+{
+  "dependencyCruiser": {
+    "modules": 322,
+    "tool": "dependency-cruiser@18.9.1",
+    "violationsByRule": {
+      "no-circular": 9,
+      "no-orphans-shipped": 8,
+      "renderer-not-main": 0,
+      "shipped-not-tools": 0
+    }
+  },
+  "jscpd": {
+    "ceilingPercentage": 1.3,
+    "clones": 107,
+    "percentage": 1.17,
+    "sources": 337,
+    "tool": "jscpd@5.4.3 --min-lines 10 --min-tokens 50"
+  },
+  "measuredAt": "2026-12-13",
+  "biome": {
+    "tool": "@biomejs/biome 2.6.10, biome ci --reporter=json --max-diagnostics=10000 src-build",
+    "measuredAt": "2026-12-17",
+    "errors": 0,
+    "warnings": 2421,
+    "infos": 111,
+    "byCategory": {
+      "info:lint/complexity/noExtraBooleanCast": 1,
+      "info:lint/complexity/noUselessEscapeInRegex": 13,
+      "info:lint/complexity/noUselessLoneBlockStatements": 4,
+      "info:lint/complexity/useLiteralKeys": 16,
+      "info:lint/style/useExponentiationOperator": 4,
+      "info:lint/style/useNodejsImportProtocol": 73,
+      "warning:lint/complexity/noAdjacentSpacesInRegex": 2,
+      "warning:lint/complexity/noArguments": 11,
+      "warning:lint/complexity/noCommaOperator": 3,
+      "warning:lint/complexity/useArrowFunction": 493,
+      "warning:lint/complexity/useMathMinMax": 3,
+      "warning:lint/complexity/useOptionalChain": 1520,
+      "warning:lint/complexity/useRegexLiterals": 2,
+      "warning:lint/correctness/noUnusedFunctionParameters": 154,
+      "warning:lint/performance/useDomNodeTextContent": 6,
+      "warning:lint/style/useConst": 9,
+      "warning:lint/suspicious/noAssignInExpressions": 65,
+      "warning:lint/suspicious/noGlobalIsFinite": 102,
+      "warning:lint/suspicious/noPrototypeBuiltins": 12,
+      "warning:lint/suspicious/noRedundantUseStrict": 12,
+      "warning:lint/suspicious/noTemplateCurlyInString": 21,
+      "warning:lint/suspicious/noUselessEscapeInString": 4,
+      "warning:suppressions/unused": 2
+    },
+    "note": "Фаза32 17 Dec 2026, решение владельца ratchet baseline: потолки пересняты ровно по факту после wholesale-форматирования (errors=0 сам, класс error:format не добавлен), классы ниже прежнего потолка снижены до факта, дальше только вниз. useOptionalChain массово не автофиксится. minCheckedFiles 500 не снижен.",
+    "minCheckedFiles": 500
+  }
+}

@@ -1,0 +1,52 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  ПSKILL1-230: MSIX-путь параллельно NSIS (бесплатная подпись Microsoft
+  Store при публикации, платный сертификат НЕ нужен и не подключается).
+  Это ШАБЛОН подготовки, не готовый к публикации пакет:
+  __STORE_IDENTITY_NAME__ и __STORE_PUBLISHER__ выдаёт Partner Center
+  после регистрации приложения в Microsoft Store (аккаунт разработчика
+  и резервирование имени — шаг владельца, здесь не делается).
+  Пока плейсхолдеры на месте, tools/msix230/build-msix.ps1 честно
+  отказывается собирать пакет (не false-green).
+  Версия: __VERSION_4PART__ подставляется из package.json (X.Y.Z.0);
+  Store требует четвёртую часть 0 для пакетов, загружаемых в Store.
+-->
+<Package
+  xmlns="http://schemas.microsoft.com/appx/manifest/foundation/windows10"
+  xmlns:uap="http://schemas.microsoft.com/appx/manifest/uap/windows10"
+  xmlns:rescap="http://schemas.microsoft.com/appx/manifest/foundation/windows10/restrictedcapabilities"
+  IgnorableNamespaces="uap rescap">
+  <Identity
+    Name="__STORE_IDENTITY_NAME__"
+    Publisher="__STORE_PUBLISHER__"
+    Version="__VERSION_4PART__"
+    ProcessorArchitecture="x64" />
+  <Properties>
+    <DisplayName>Blitz Stats</DisplayName>
+    <PublisherDisplayName>__STORE_PUBLISHER_DISPLAY_NAME__</PublisherDisplayName>
+    <Logo>Assets\StoreLogo.png</Logo>
+  </Properties>
+  <Dependencies>
+    <TargetDeviceFamily Name="Windows.Desktop" MinVersion="10.0.17763.0" MaxVersionTested="10.0.26100.0" />
+  </Dependencies>
+  <Resources>
+    <Resource Language="ru-RU" />
+    <Resource Language="en-US" />
+  </Resources>
+  <Applications>
+    <Application Id="BlitzStats" Executable="Blitz Stats.exe" EntryPoint="Windows.FullTrustApplication">
+      <uap:VisualElements
+        DisplayName="Blitz Stats"
+        Description="Статистика World of Tanks Blitz: винрейт, урон, сессия, виджет"
+        BackgroundColor="transparent"
+        Square150x150Logo="Assets\Square150x150Logo.png"
+        Square44x44Logo="Assets\Square44x44Logo.png" />
+    </Application>
+  </Applications>
+  <Capabilities>
+    <!-- Electron full-trust: runFullTrust обязателен, Store проверяет
+         обоснование при сертификации. Сеть — WG API/обновления. -->
+    <rescap:Capability Name="runFullTrust" />
+    <Capability Name="internetClient" />
+  </Capabilities>
+</Package>
