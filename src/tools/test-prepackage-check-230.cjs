@@ -282,18 +282,25 @@ try {
   write(okJs, 'console.log("ok");\n');
   const badJs = path.join(projDir, 'bad.js');
   write(badJs, 'const unusedVar = 1;\n');
-  const biomeBin = path.resolve(
-    __dirname,
-    '..',
-    '..',
-    '..',
-    '..',
-    'blitz-stats-exe-v2',
-    'src-build',
-    'node_modules',
-    '.bin',
-    'biome',
-  );
+  // Фаза36 C: собственное дерево первым (releases: src/node_modules,
+  // живое: src-build/node_modules) — сосед exe-v2 только fallback.
+  // Раньше в CI без sibling-symlink (coverage-job) бинарь не находился,
+  // --biome не передавался и 6 проверок падали при зелёном unit.
+  const biomeBin = [
+    path.resolve(__dirname, '..', 'node_modules', '.bin', 'biome'),
+    path.resolve(
+      __dirname,
+      '..',
+      '..',
+      '..',
+      '..',
+      'blitz-stats-exe-v2',
+      'src-build',
+      'node_modules',
+      '.bin',
+      'biome',
+    ),
+  ].find((c) => fs.existsSync(c));
   const projBase = [
     '--package-json',
     path.join(projDir, 'package.json'),
@@ -302,7 +309,7 @@ try {
     '--id',
     'ZZ',
   ];
-  if (fs.existsSync(biomeBin)) projBase.push('--biome', biomeBin);
+  if (biomeBin) projBase.push('--biome', biomeBin);
   for (const [label, cwd] of [
     ['предок с root-конфигом', root],
     ['корень проекта', projDir],

@@ -355,7 +355,7 @@
     var f2 = (v) => (isNum(v) ? mRound(v).toLocaleString('ru-RU') : '—'); // П28KX28-LA10
     // KY10-230: невозможные значения (винрейт 150%, урон -5, дробные бои)
     // не показываются и не побеждают.
-    var pctV = (v, s) => { var p = pctOrNull(v); if (p == null) return null; var den = cntV0(s && s.winrateBattles, 1e9); if (den == null || den <= 0) return p; var dec = /e/i.test(String(v)) ? 10 : (String(v).split('.')[1] || '').replace(/0+$/, '').length; var wZFO = Math.min(den, Math.max(0, Math.round((p * den) / 100))); var exactZFO = (100 * wZFO) / den; return Math.abs(exactZFO - p) <= 0.5 * Math.pow(10, -dec) + 1e-9 || p === Math.round(exactZFO * 100) / 100 ? p : null; }; /* DH1706D16-ZFO07 недостижимый средний винрейт при знаменателе — прочерк без победителя */
+    var pctV = (v, s) => { var p = pctOrNull(v); if (p == null) return null; var den = cntV0(s && s.winrateBattles, 1e9); if (den == null || den <= 0) return p; var dec = /e/i.test(String(v)) ? 10 : (String(v).split('.')[1] || '').replace(/0+$/, '').length; var wZFO = Math.min(den, Math.max(0, Math.round((p * den) / 100))); var exactZFO = (100 * wZFO) / den; return Math.abs(exactZFO - p) <= 0.5 * 10 ** -dec + 1e-9 || p === Math.round(exactZFO * 100) / 100 ? p : null; }; /* DH1706D16-ZFO07 недостижимый средний винрейт при знаменателе — прочерк без победителя */
     var dmgV = (v, s) => numIn(v, 0, s && s.damageBattles > 0 ? Math.max(2e4, 5e4 / s.damageBattles) : 5e4); /* DH0006D17-ZKT03 sweep clanCompare */
     var cntV = cntV0; var cntT = (s) => { var t = cntV(s.totalBattles, 1e9); var m = cntV(s.members, 1000); return t != null && m != null && t > m * 1e6 ? null : t; }; // П28OT28-OT04 невозможные счётчики — «—», не факт
     return {

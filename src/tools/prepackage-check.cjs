@@ -595,6 +595,11 @@ function findBiome(opts, packageDir) {
     process.env.BIOME_BIN,
     packageDir && path.join(packageDir, 'node_modules', '.bin', 'biome'),
     packageDir && path.join(packageDir, '..', 'node_modules', '.bin', 'biome'),
+    // Фаза36 C: собственное дерево раньше соседа — в releases-репо
+    // это src/node_modules (lockfile-пин), в живом src-build/node_modules.
+    // Без этого coverage-job CI (нет sibling-symlink, как в unit-tests)
+    // не находил biome и 6 фикстур падали 45/6 при зелёном unit.
+    path.join(__dirname, '..', 'node_modules', '.bin', 'biome'),
     ...exeV2Join('src-build', 'node_modules', '.bin', 'biome'),
     ...exeV2Join('..', 'blitz-stats-web', 'node_modules', '.bin', 'biome'),
   ];
@@ -625,6 +630,11 @@ function biomeConfigFor(opts, target, packageDir) {
   return firstExisting([
     packageDir && path.join(packageDir, 'biome.json'),
     packageDir && path.join(packageDir, '..', 'biome.json'),
+    // Фаза36 C: конфиг собственного дерева (корень releases-репо /
+    // корень exe-v2) — пара к собственному бинарю выше; без конфига
+    // biome с дефолтом падает на 'use strict' (урок фазы34 A).
+    path.join(__dirname, '..', '..', 'biome.json'),
+    path.join(__dirname, '..', 'biome.json'),
     ...exeV2Join('biome.json'),
   ]);
 }

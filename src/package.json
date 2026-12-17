@@ -448,11 +448,12 @@
     "discord-rpc": {
       "register-scheme": "file:./tools/vendor/register-scheme"
     },
-    "tar": "^8.1.8",
+    "tar": "^8.1.9",
     "qs": "^6.17.2",
     "glob@10": "^14.0.6",
     "minimatch@9": "^11.0.13",
     "minimatch@10": "^11.0.13",
+    "minimatch@11": "^11.0.13",
     "@stryker-mutator/core@10.1.1": {
       "minimatch": "^11.0.13"
     },

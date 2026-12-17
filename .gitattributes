@@ -1,0 +1,8 @@
+# Фаза 36 фронт B: LF — канонический конец строки дерева (CRLF-файлов
+# в репозитории нет). Без этого Windows-checkout (core.autocrlf=true
+# на раннерах) отдаёт CRLF, biome format (lineEnding: lf) краснеет
+# на каждом файле (аннотации корневых конфигов в gate/all #18), а
+# pack-asar упаковывает CRLF-исходники, отличные от Linux-сборки.
+* text=auto eol=lf
+*.bat text eol=crlf
+*.cmd text eol=crlf

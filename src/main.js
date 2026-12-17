@@ -5708,7 +5708,7 @@ function createTray() {
     tray = null; refreshTrayMenu.lastTip = null; // ПDH1939D16-ZHP01 мёртвый трей не держит дедуп подсказки для следующего носителя
     noteSwallowedError(e); trayCreateAttempts += 1; // DH0514-AW01: повторы без капа, backoff 5→60 с; скрытый старт без трея после 4 неудач показывает окно
     if (typeof trayRescueArmed !== 'undefined' && trayRescueArmed && trayCreateAttempts >= 4 && mainWin && !mainWin.isDestroyed() && !mainWin.isVisible() && !widgetMode) { trayRescueArmed = false; try { if (mainWin.isMinimized()) mainWin.restore(); mainWin.show(); } catch (e2) { noteSwallowedError(e2); } } // П24BC-MH09: не константа startHidden на весь процесс
-    if (!quitting && !trayRetryTimer) { trayRetryTimer = setTimeout(() => { trayRetryTimer = null; if (!quitting) createTray(); }, Math.min(60000, 5000 * Math.pow(2, Math.min(trayCreateAttempts - 1, 4)))); if (trayRetryTimer.unref) trayRetryTimer.unref(); }
+    if (!quitting && !trayRetryTimer) { trayRetryTimer = setTimeout(() => { trayRetryTimer = null; if (!quitting) createTray(); }, Math.min(60000, 5000 * 2 ** Math.min(trayCreateAttempts - 1, 4))); if (trayRetryTimer.unref) trayRetryTimer.unref(); }
   }
 }
 
@@ -16741,10 +16741,10 @@ app.whenReady().then(() => {
       out.main = {
         normWarrior: normalizeAchImage('http://api.worldoftanks.eu/static/2.1.0/wotb/encyclopedia/achievement/big/warrior.png'),
         normCamper: normalizeAchImage('https://api.worldoftanks.eu/static/2.77.0/wot/encyclopedia/achievement/big/camper.png'),
-        fbCamper: ACH_IMG_FALLBACK['camper'] || null,
-        fbMastery: ACH_IMG_FALLBACK['markOfMastery'] || null,
-        fbJoint: ACH_IMG_FALLBACK['jointVictory'] || null,
-        fbAvenger: ACH_IMG_FALLBACK['avenger'] || null,
+        fbCamper: ACH_IMG_FALLBACK.camper || null,
+        fbMastery: ACH_IMG_FALLBACK.markOfMastery || null,
+        fbJoint: ACH_IMG_FALLBACK.jointVictory || null,
+        fbAvenger: ACH_IMG_FALLBACK.avenger || null,
         localMissing: localAchPath('wg', 'jointVictory.png'),
       };
       console.log('[TEST] offline main=', JSON.stringify(out.main));
@@ -16762,8 +16762,8 @@ app.whenReady().then(() => {
         { tankId: 13185, name: 'Vz. 55', nation: 'czech', tier: 10, type: 'heavyTank', battles: 30, wins: 18, winrate: 60, avgDamage: 2000, mastery: 1 }
       ]);
       setStoreField('achievements', { accountId: 596244581, list: [
-        { id: 'warrior', name: 'Воин', description: '', condition: '', image: normalizeAchImage('http://api.worldoftanks.eu/static/2.1.0/wotb/encyclopedia/achievement/big/warrior.png'), imageBig: normalizeAchImage('http://api.worldoftanks.eu/static/2.1.0/wotb/encyclopedia/achievement/big/warrior.png'), fbImage: ACH_IMG_FALLBACK['warrior'], fbNetImage: null, section: 'battle', order: 1, count: 3, maxSeries: 5 },
-        { id: 'camper', name: 'Снайпер', description: '', condition: '', image: normalizeAchImage('https://api.worldoftanks.eu/static/2.77.0/wot/encyclopedia/achievement/big/camper.png'), imageBig: normalizeAchImage('https://api.worldoftanks.eu/static/2.77.0/wot/encyclopedia/achievement/big/camper.png'), fbImage: ACH_IMG_FALLBACK['camper'], fbNetImage: null, section: 'battle', order: 2, count: 1, maxSeries: null },
+        { id: 'warrior', name: 'Воин', description: '', condition: '', image: normalizeAchImage('http://api.worldoftanks.eu/static/2.1.0/wotb/encyclopedia/achievement/big/warrior.png'), imageBig: normalizeAchImage('http://api.worldoftanks.eu/static/2.1.0/wotb/encyclopedia/achievement/big/warrior.png'), fbImage: ACH_IMG_FALLBACK.warrior, fbNetImage: null, section: 'battle', order: 1, count: 3, maxSeries: 5 },
+        { id: 'camper', name: 'Снайпер', description: '', condition: '', image: normalizeAchImage('https://api.worldoftanks.eu/static/2.77.0/wot/encyclopedia/achievement/big/camper.png'), imageBig: normalizeAchImage('https://api.worldoftanks.eu/static/2.77.0/wot/encyclopedia/achievement/big/camper.png'), fbImage: ACH_IMG_FALLBACK.camper, fbNetImage: null, section: 'battle', order: 2, count: 1, maxSeries: null },
         { id: 'jointVictory', name: 'Совместная победа', description: '', condition: '', image: null, imageBig: null, fbImage: null, fbNetImage: null, section: 'battle', order: 3, count: 2, maxSeries: null },
         { id: 'avenger', name: 'Мститель', description: '', condition: '', image: null, imageBig: null, fbImage: null, fbNetImage: null, section: 'battle', order: 4, count: 1, maxSeries: null }
       ], total: 7, kinds: 4, sections: { battle: { name: 'Боевые', order: 1 } }, fetchedAt: Date.now(), error: null });
@@ -17666,14 +17666,14 @@ app.whenReady().then(() => {
         console.log('[TEST] 2.2.1 medals-unit=', JSON.stringify({
           wgOld: normalizeAchImage('http://api.worldoftanks.eu/static/2.1.0/wotb/encyclopedia/achievement/big/warrior.png'),
           wgSmall: normalizeAchImage('https://api.worldoftanks.eu/static/2.77.0/wot/encyclopedia/achievement/small/medalKolobanov.png'),
-          fbWarrior: ACH_IMG_FALLBACK['warrior'] || null, fbMastery: ACH_IMG_FALLBACK['markOfMastery'] || null,
-          fbJoint: ACH_IMG_FALLBACK['jointVictory'] || null, fbAvenger: ACH_IMG_FALLBACK['avenger'] || null
+          fbWarrior: ACH_IMG_FALLBACK.warrior || null, fbMastery: ACH_IMG_FALLBACK.markOfMastery || null,
+          fbJoint: ACH_IMG_FALLBACK.jointVictory || null, fbAvenger: ACH_IMG_FALLBACK.avenger || null
         }));
         setStoreField('achievements', { accountId: 596244581, list: [
-          { id: 'warrior', name: 'Воин', description: '', condition: '', image: 'http://api.worldoftanks.eu/static/2.1.0/wotb/encyclopedia/achievement/big/warrior.png', imageBig: 'http://api.worldoftanks.eu/static/2.1.0/wotb/encyclopedia/achievement/big/warrior.png', fbImage: ACH_IMG_FALLBACK['warrior'], section: 'battle', order: 1, count: 3, maxSeries: 5 },
+          { id: 'warrior', name: 'Воин', description: '', condition: '', image: 'http://api.worldoftanks.eu/static/2.1.0/wotb/encyclopedia/achievement/big/warrior.png', imageBig: 'http://api.worldoftanks.eu/static/2.1.0/wotb/encyclopedia/achievement/big/warrior.png', fbImage: ACH_IMG_FALLBACK.warrior, section: 'battle', order: 1, count: 3, maxSeries: 5 },
           { id: 'jointVictory', name: 'Совместная победа', description: '', condition: '', image: null, imageBig: null, fbImage: null, section: 'battle', order: 2, count: 1, maxSeries: null },
           { id: 'avenger', name: 'Мститель', description: '', condition: '', image: null, imageBig: null, fbImage: null, section: 'battle', order: 3, count: 2, maxSeries: null },
-          { id: 'markOfMastery', name: 'Знак классности «Мастер»', description: '', condition: '', image: null, imageBig: null, fbImage: ACH_IMG_FALLBACK['markOfMastery'], section: 'special', order: 1, count: 1, maxSeries: null }
+          { id: 'markOfMastery', name: 'Знак классности «Мастер»', description: '', condition: '', image: null, imageBig: null, fbImage: ACH_IMG_FALLBACK.markOfMastery, section: 'special', order: 1, count: 1, maxSeries: null }
         ], total: 7, kinds: 4, sections: { battle: { name: 'Боевые', order: 1 }, special: { name: 'Особые', order: 2 } }, fetchedAt: Date.now(), error: null });
         saveStore(); broadcast();
         await js(`document.getElementById('tabMain').click();`); await sleep(2500);
@@ -17841,7 +17841,7 @@ app.whenReady().then(() => {
         setStoreField('achievements', { accountId: 596244581, list: [{ id: 'medalCrucialContribution', name: '«Решающий вклад» (medalCrucialContribution)', description: '', condition: '', image: null, imageBig: 'https://api.worldoftanks.eu/static/2.77.0/wot/encyclopedia/achievement/big/medalCrucialContribution.png', fbImage: null, section: 'battle', order: 1, count: 3, maxSeries: null }, { id: 'jointVictory', name: '«Совместная победа»', description: '', condition: '', image: null, imageBig: null, fbImage: null, section: 'battle', order: 2, count: 1, maxSeries: null }, { id: 'punisher', name: '«Мститель»', description: '', condition: '', image: null, imageBig: null, fbImage: null, section: 'battle', order: 3, count: 2, maxSeries: null }], total: 6, kinds: 3, sections: {}, fetchedAt: Date.now(), error: null });
         saveStore();
         const mig222 = migrateStore222();
-        console.log('[TEST] 2.2.2 migrate=', JSON.stringify({ migrated: mig222, showTank: store.settings.widgetShowTank, metaName: store.achMeta.medalCrucialContribution.name, listName: store.achievements.list[0].name, cleanUnit: cleanAchName('«Братья по оружию» (medalBrothersInArms)'), cleanNoParen: cleanAchName('«Совместная победа»'), cleanMastery: cleanAchName('Знак классности \n«Мастер» (markOfMastery)'), fbJoint: ACH_IMG_FALLBACK['jointVictory'] || null, fbPunisher: ACH_IMG_FALLBACK['punisher'] || null }));
+        console.log('[TEST] 2.2.2 migrate=', JSON.stringify({ migrated: mig222, showTank: store.settings.widgetShowTank, metaName: store.achMeta.medalCrucialContribution.name, listName: store.achievements.list[0].name, cleanUnit: cleanAchName('«Братья по оружию» (medalBrothersInArms)'), cleanNoParen: cleanAchName('«Совместная победа»'), cleanMastery: cleanAchName('Знак классности \n«Мастер» (markOfMastery)'), fbJoint: ACH_IMG_FALLBACK.jointVictory || null, fbPunisher: ACH_IMG_FALLBACK.punisher || null }));
         broadcast(); await sleep(800);
         // 3) Медали в DOM: имена без '(medal…', звёзды у двух медалей.
         await js(`document.getElementById('tabMain').click();`); await sleep(900);

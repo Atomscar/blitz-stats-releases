@@ -72,7 +72,7 @@
         parts: [],
         note: 'Боёв карьеры нет — оценка эффективности не считается.',
       };
-    var readyAvg230 = function (v, battles) { if (!isNum(v) || v < 0 || v > Math.max(2e4, 5e4 / battles) || !isInt(battles) || battles <= 0) return null; /* DH0006D17-ZKT04 */ var m230 = /^\d+(?:\.(\d+))?(?:e([+-]?\d+))?$/.exec(String(v)); var dec230 = m230 ? Math.max(0, (m230[1] || '').length - Number(m230[2] || 0)) : 10; var tot230 = v * battles; return mAbs(tot230 - mRound(tot230)) <= 0.5 * Math.pow(10, -dec230) * battles + battles * 1e-9 ? v : null; }; /* DH1926D16-ZHL06 средний урон достижим при целом суммарном */
+    var readyAvg230 = function (v, battles) { if (!isNum(v) || v < 0 || v > Math.max(2e4, 5e4 / battles) || !isInt(battles) || battles <= 0) return null; /* DH0006D17-ZKT04 */ var m230 = /^\d+(?:\.(\d+))?(?:e([+-]?\d+))?$/.exec(String(v)); var dec230 = m230 ? Math.max(0, (m230[1] || '').length - Number(m230[2] || 0)) : 10; var tot230 = v * battles; return mAbs(tot230 - mRound(tot230)) <= 0.5 * 10 ** -dec230 * battles + battles * 1e-9 ? v : null; }; /* DH1926D16-ZHL06 средний урон достижим при целом суммарном */
     var pctExact230 = function (num, ready, battles) { if (num != null) return isSafeInt(num) && num >= 0 && num <= battles ? (100 * num) / battles : NaN; if (ready == null) return null; if (readyWr230(ready, battles) != null) return ready; var near230 = (100 * mMin(battles, Math.max(0, mRound((ready * battles) / 100)))) / battles; return pctOrNull(ready) != null && mAbs(ready - near230) <= 0.5 ? ready : NaN; }; /* DH1926D16-ZHL06 счётчик — правда; готовый % достижим или в пределах округления до целого, далёко невозможный — NaN */
     var survived230 = career.survived != null ? career.survived : career.survivedBattles != null ? career.survivedBattles : career.survived_battles;
     var accReady230 = career.accuracy != null ? career.accuracy : career.hitRate;
@@ -176,7 +176,7 @@
       if (wins == null) return readyWr230(fallback, battles);
       return isSafeInt(wins) && wins >= 0 && wins <= battles ? pct2(wins, battles) : null;
     };
-    var readyAvg230 = function (v, battles) { if (!isNum(v) || v < 0 || v > Math.max(2e4, 5e4 / battles) || !isInt(battles) || battles <= 0) return null; /* DH0006D17-ZKT04 */ var m230 = /^\d+(?:\.(\d+))?(?:e([+-]?\d+))?$/.exec(String(v)); var dec230 = m230 ? Math.max(0, (m230[1] || '').length - Number(m230[2] || 0)) : 10; var tot230 = v * battles; return mAbs(tot230 - mRound(tot230)) <= 0.5 * Math.pow(10, -dec230) * battles + battles * 1e-9 ? v : null; }; /* DH1926D16-ZHL06 */
+    var readyAvg230 = function (v, battles) { if (!isNum(v) || v < 0 || v > Math.max(2e4, 5e4 / battles) || !isInt(battles) || battles <= 0) return null; /* DH0006D17-ZKT04 */ var m230 = /^\d+(?:\.(\d+))?(?:e([+-]?\d+))?$/.exec(String(v)); var dec230 = m230 ? Math.max(0, (m230[1] || '').length - Number(m230[2] || 0)) : 10; var tot230 = v * battles; return mAbs(tot230 - mRound(tot230)) <= 0.5 * 10 ** -dec230 * battles + battles * 1e-9 ? v : null; }; /* DH1926D16-ZHL06 */
     var avgFrom = function (damage, battles, fallback) {
       if (damage == null) return fallback == null ? null : readyAvg230(fallback, battles); /* DH1926D16-ZHL06 готовое среднее достижимо */
       // biome-ignore format: компактно (лимит 550 строк ядра)
