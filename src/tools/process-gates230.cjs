@@ -13,22 +13,9 @@ const path = require('node:path');
 const CI = require('./process-ci230.cjs');
 
 const DAY = 86400000;
-
-function isDate(s) {
-  // ПDH1849D16-ZGY08: строгая ISO-дата с календарём — '2036-02-30' и
-  // 'Dec 10 2026' не даты (Date.parse их перекатывает/принимает).
-  if (typeof s !== 'string') return false;
-  const m =
-    /^(\d{4})-(\d{2})-(\d{2})(?:T(\d{2}):(\d{2})(?::(\d{2})(?:\.\d+)?)?(?:Z|[+-]\d{2}:?\d{2})?)?$/.exec(
-      s.trim(),
-    );
-  if (!m) return false;
-  const dt = new Date(Date.UTC(+m[1], +m[2] - 1, +m[3]));
-  if (dt.getUTCFullYear() !== +m[1] || dt.getUTCMonth() !== +m[2] - 1 || dt.getUTCDate() !== +m[3])
-    return false;
-  if (m[4] != null && (+m[4] > 23 || +m[5] > 59 || (m[6] != null && +m[6] > 60))) return false;
-  return Number.isFinite(Date.parse(s));
-}
+// Фаза 38: isDate/readIf/appDirName — общие из process-ci230.cjs
+// (ПDH1849D16-ZGY08 строгая ISO-дата живёт в одном месте).
+const { isDate, readIf, appDirName } = CI;
 
 // --- ППРОЦ8: Libyears + EOL -------------------------------------
 // deps: [{name, currentDate, latestDate, eol}] — даты релизов
@@ -341,22 +328,6 @@ function proposedBreak(report) {
 }
 
 // --- проверка дерева (конфиги гейтов на месте) -------------------
-function readIf(p) {
-  try {
-    return fs.readFileSync(p, 'utf8');
-  } catch (_e) {
-    return null;
-  }
-}
-
-// Layout дерева: exe-v2 — приложение в src-build/, releases-репо — в src/.
-// Один и тот же инструмент обязан работать в обоих, иначе gate/all process
-// красный по построению в releases-layout (блокер фазы 16 поименно).
-function appDirName(root) {
-  if (fs.existsSync(path.join(root, 'src-build', 'package.json'))) return 'src-build';
-  if (fs.existsSync(path.join(root, 'src', 'package.json'))) return 'src';
-  return 'src-build';
-}
 
 function checkTree(exeRoot, webRoot) {
   const app = appDirName(exeRoot);

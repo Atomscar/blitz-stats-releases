@@ -1,6 +1,7 @@
 // Blitz Stats 2.2.7, пакет 4б (п.15–21): чистые функции семи улучшений виджета — snap, цикл видов, цель дня, спарклайн, клик по цифре, текст статистики, приглушение. Без Electron/сети (tools/widget-extras.test.cjs).
 
 // ПВИД229: строгие цифры. Счётчик — целое неотрицательное, процент — 0–100, урон — неотрицательный; невозможное = null («—»/пропуск), не кламп и не выдуманный ноль. Строка/bool — не цифра.
+const { normalizeResult, looseBool, pluralRu, canonNumZLX } = require('./strict-num230.js'); // Ф38-A дедуп словаря исхода
 const COUNT_MAX = 1000000000; // ПАQ230: счётчик больше миллиарда — не счётчик
 // Строгие снимки sg/pick и п.17 (виды/цикл) — widget-extras-core230.js (headroom-распил, дословно).
 const {
@@ -19,19 +20,6 @@ const fmtCountRu = (v) =>
 // тот же факт, что числом (канон FN01/ZKY01: '+10', '10.0', '61,5',
 // экспонента; тысячная точка '10.000' неоднозначна — не число).
 // Bool/мусор по-прежнему не цифра.
-function canonNumZLX(v) {
-  if (typeof v === 'number') return Number.isFinite(v) ? v : null;
-  if (typeof v === 'bigint')
-    return v <= 9007199254740991n && v >= -9007199254740991n ? Number(v) : null;
-  if (
-    typeof v !== 'string' ||
-    !/^[+-]?(\d+([.,]\d*)?|[.,]\d+)([eE][+-]?\d+)?$/.test(v.trim()) ||
-    /^[+-]?0*[1-9]\d*\.000$/.test(v.trim())
-  )
-    return null;
-  const n = Number(v.trim().replace(',', '.'));
-  return Number.isFinite(n) ? n : null;
-}
 function strictCount(v) {
   const n = canonNumZLX(v);
   return n != null && Number.isInteger(n) && n >= 0 && n <= COUNT_MAX ? n + 0 : null;
@@ -598,33 +586,7 @@ function sparklineData(battles) {
   })(); /* ПDH1646D16-ZFI04 канон одного боя и честный знаменатель */
   const filtered = snappedZZ.filter((b) => {
     // FB03: ничья (win:null/result:'draw'/draw:true) — бой в знаменателе без победы, не выброшенный бой.
-    const boolLoose = (v) =>
-      v === true ||
-      v === 1 ||
-      v === 1n ||
-      (typeof v === 'string' &&
-        ['true', '1', 'yes', 'y', 'on', 'enabled', 'да', 'вкл', 'включено'].includes(
-          v.trim().toLowerCase(),
-        ))
-        ? true
-        : v === false ||
-            v === 0 ||
-            v === 0n ||
-            (typeof v === 'string' &&
-              [
-                'false',
-                '0',
-                'no',
-                'n',
-                'off',
-                'disabled',
-                'нет',
-                'не',
-                'выкл',
-                'выключено',
-              ].includes(v.trim().toLowerCase()))
-          ? false
-          : null; // П29OP29-OP10 единый словарь исхода синка
+    const boolLoose = looseBool; // П29OP29-OP10 единый словарь исхода синка
     if (b && typeof b.win !== 'boolean' && b.win !== null) {
       const wb = boolLoose(b.win);
       if (wb != null) b.win = wb;
@@ -637,82 +599,17 @@ function sparklineData(battles) {
         (b.hasWin && b.win === null));
     // LG17: result 'won'/'lost' без win — известный исход.
     const resultKnown =
-      b &&
-      typeof b.result === 'string' &&
-      [
-        'win',
-        'wins',
-        'won',
-        'victory',
-        'победа',
-        'победы',
-        'побед',
-        'победил',
-        'выиграл',
-        'перемога',
-        'перемоги',
-        'перемог',
-        'виграв',
-        'loss',
-        'losses',
-        'defeat',
-        'lost',
-        'lose',
-        'поражение',
-        'поражения',
-        'поражений',
-        'проиграл',
-        'поразка',
-        'поразки',
-        'поразок',
-        'програв',
-        'draw',
-        'draws',
-        'drawn',
-        'ничья',
-        'ничьи',
-        'ничей',
-        'нічия',
-        'нічиї',
-      ] /* DH0026D17-ZKY02 */
-        .includes(b.result.trim().toLowerCase());
+      b && typeof b.result === 'string' && normalizeResult(b.result.trim().toLowerCase()) != null;
     if (!b || (typeof b.win !== 'boolean' && !isDraw && !resultKnown)) return false;
     // HJ04-230: win:true при result:'draw'/draw:true (и любой конфликт win/result) — исход неизвестен: бой
     // в знаменателе, не победа.
     const resultNorm = typeof b.result === 'string' ? b.result.trim().toLowerCase() : null;
-    const resultWin = [
-      'win',
-      'wins',
-      'won',
-      'victory',
-      'победа',
-      'победы',
-      'побед',
-      'победил',
-      'выиграл',
-      'перемога',
-      'перемоги',
-      'перемог',
-      'виграв',
-    ].includes(resultNorm) /* DH0026D17-ZKY02 словарь исхода ядра */
-      ? true
-      : [
-            'loss',
-            'losses',
-            'defeat',
-            'lost',
-            'lose',
-            'поражение',
-            'поражения',
-            'поражений',
-            'проиграл',
-            'поразка',
-            'поразки',
-            'поразок',
-            'програв',
-          ].includes(resultNorm) /* DH0026D17-ZKY02 */
-        ? false
-        : null;
+    const resultWin =
+      normalizeResult(resultNorm) === 'win' /* DH0026D17-ZKY02 словарь исхода ядра */
+        ? true
+        : normalizeResult(resultNorm) === 'loss' /* DH0026D17-ZKY02 */
+          ? false
+          : null;
     if (typeof b.win !== 'boolean' && resultWin != null && !isDraw) b.win = resultWin;
     else if (typeof b.win !== 'boolean' && isDraw) b.win = null;
     if (
@@ -1019,18 +916,6 @@ const { buildStatsText, fmtPctNum } = require('./widget-stats-text.js').createWi
   pluralRu,
   pick,
 });
-
-function pluralRu(n, one, few, many) {
-  // П23J-AZ: дробное — «1,5 боя», отрицательное по модулю, bool/мусор — many.
-  if (typeof n !== 'number' || !Number.isFinite(n)) return many;
-  if (!Number.isInteger(n)) return few;
-  const a = Math.abs(n) % 100;
-  const b = a % 10;
-  if (a > 10 && a < 20) return many;
-  if (b > 1 && b < 5) return few;
-  if (b === 1) return one;
-  return many;
-}
 
 module.exports = {
   SNAP_THRESHOLD: SNAP_THRESHOLD,

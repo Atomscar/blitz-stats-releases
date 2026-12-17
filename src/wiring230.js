@@ -574,21 +574,28 @@ function createWiring230(deps) {
         log('[card-ipc] ' + name + ': ' + scrubErrorText(e));
       }
     };
-    registerChannel('session-card-png', async (_e, opts) => {
-      let data;
+    // Ф38-A дедуп: EO22 провайдер данных бросает — {ok:false}, не reject IPC.
+    const cardDataOrFail = (get) => {
       try {
-        data = cardDeps.sessionCardData();
+        return { ok: true, data: get() };
       } catch (err) {
-        // EO22: провайдер данных бросает — {ok:false}, не reject IPC.
         return {
           ok: false,
-          reason: 'card-data-failed',
-          message:
-            err && err.code
-              ? exportWriteErrorMessage(err)
-              : 'Не удалось сделать карточку: ' + scrubErrorText(err), // П26EM-VF09
+          result: {
+            ok: false,
+            reason: 'card-data-failed',
+            message:
+              err && err.code
+                ? exportWriteErrorMessage(err)
+                : 'Не удалось сделать карточку: ' + scrubErrorText(err), // П26EM-VF09
+          },
         };
       }
+    };
+    registerChannel('session-card-png', async (_e, opts) => {
+      const got = cardDataOrFail(() => cardDeps.sessionCardData());
+      if (!got.ok) return got.result;
+      const data = got.data;
       return deliver(
         opts,
         data,
@@ -599,19 +606,9 @@ function createWiring230(deps) {
       );
     });
     registerChannel('account-card-png', async (_e, opts) => {
-      let data;
-      try {
-        data = cardDeps.accountCardData();
-      } catch (err) {
-        return {
-          ok: false,
-          reason: 'card-data-failed',
-          message:
-            err && err.code
-              ? exportWriteErrorMessage(err)
-              : 'Не удалось сделать карточку: ' + scrubErrorText(err), // П26EM-VF09
-        };
-      }
+      const got = cardDataOrFail(() => cardDeps.accountCardData());
+      if (!got.ok) return got.result;
+      const data = got.data;
       return deliver(
         opts,
         data,

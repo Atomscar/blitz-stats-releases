@@ -2,6 +2,7 @@
 // ≤600): поля и разбор профиля танка энциклопедии. API wg-accuracy.js
 // не меняется (реэкспорт).
 const Extra = require('./wg-accuracy-extra.js');
+const { safeGet } = require('./strict-num230.js'); // Ф38-A дедуп safeGet
 const { num, counter } = Extra;
 function vehicleProfileFields() {
   return (
@@ -11,14 +12,6 @@ function vehicleProfileFields() {
     'default_profile.weight,default_profile.armor.hull,' +
     'default_profile.armor.turret'
   );
-}
-function safeGet(o, k) {
-  try {
-    return o == null ? undefined : o[k];
-  } catch (e) {
-    if (globalThis.__blitzNoteSwallowed) globalThis.__blitzNoteSwallowed(e);
-    return undefined;
-  }
 }
 function parseVehicleProfile(data, tankId) {
   const id = counter(tankId);

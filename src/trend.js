@@ -1,14 +1,6 @@
 // biome-ignore-all format: уплотнённый модуль (лимит 600 строк/40КБ, ratchet С4); формат разворачивает сверх лимита, линт включён.
-function pluralBattlesR(n) {
-  if (typeof n !== 'number' || !Number.isFinite(n)) return 'боёв';
-  if (!Number.isInteger(n)) return 'боя'; // П25CY-RA04
-  const a = Math.abs(n) % 100,
-    b = a % 10;
-  if (a > 10 && a < 20) return 'боёв';
-  if (b > 1 && b < 5) return 'боя';
-  if (b === 1) return 'бой';
-  return 'боёв';
-} // П23R-AZ10
+const { normalizeResult, pluralRu } = require('./strict-num230.js'); // Ф38-A дедуп словаря исхода
+const pluralBattlesR = (n) => pluralRu(n, 'бой', 'боя', 'боёв'); // П23R-AZ10
 function pluralDaysR(n) { if (typeof n !== 'number' || !Number.isFinite(n)) return 'дней'; if (!Number.isInteger(n)) return 'дня'; const a = Math.abs(n) % 100, b = a % 10; if (a > 10 && a < 20) return 'дней'; if (b > 1 && b < 5) return 'дня'; if (b === 1) return 'день'; return 'дней'; } /* ПDH0544D16-VY01 склонение день/дня/дней по числу окна */
 function verbBattlesR(n, one, many) { return pluralBattlesR(n) === 'бой' ? one : many; } /* ПDH0544D16-VY02 глагол согласуется с числом боёв */
 // Blitz Stats — тренд-аналитика формы (идея №14), честность пакета 6е.
@@ -359,11 +351,11 @@ function computeTrend(input) {
       // JN24/JN25-230: win 0/1/'0'/'1' — исход как boolean; конфликт — карантин.
       const winStr = typeof winFlag === 'string' ? winFlag.trim().toLowerCase() : null;
       const winNorm = winFlag === true || winFlag === 1 || winStr === '1' || winStr === 'true' ? true : winFlag === false || winFlag === 0 || winStr === '0' || winStr === 'false' ? false : null;
-      if (['draw', 'draws', 'drawn', 'ничья', 'ничьи', 'ничей', 'нічия', 'нічиї'].includes(result)) return null; /* DH0026D17-ZKY02 */
-      if ((winNorm === false && (['win', 'wins', 'won', 'victory', 'победа', 'победы', 'побед', 'победил', 'выиграл', 'перемога', 'перемоги', 'перемог', 'виграв'].includes(result) /* DH0026D17-ZKY02 словарь исхода ядра */)) || (winNorm === true && (['loss', 'losses', 'defeat', 'lost', 'lose', 'поражение', 'поражения', 'поражений', 'проиграл', 'поразка', 'поразки', 'поразок', 'програв'].includes(result) /* DH0026D17-ZKY02 */))) {
+      if (normalizeResult(result) === 'draw') return null; /* DH0026D17-ZKY02 */
+      if ((winNorm === false && (normalizeResult(result) === 'win' /* DH0026D17-ZKY02 словарь исхода ядра */)) || (winNorm === true && (normalizeResult(result) === 'loss' /* DH0026D17-ZKY02 */))) {
         return null;
       }
-      const win = ['win', 'wins', 'won', 'victory', 'победа', 'победы', 'побед', 'победил', 'выиграл', 'перемога', 'перемоги', 'перемог', 'виграв'].includes(result) /* DH0026D17-ZKY02 словарь исхода ядра */ ? true : ['loss', 'losses', 'defeat', 'lost', 'lose', 'поражение', 'поражения', 'поражений', 'проиграл', 'поразка', 'поразки', 'поразок', 'програв'].includes(result) /* DH0026D17-ZKY02 */ ? false : winNorm;
+      const win = normalizeResult(result) === 'win' /* DH0026D17-ZKY02 словарь исхода ядра */ ? true : normalizeResult(result) === 'loss' /* DH0026D17-ZKY02 */ ? false : winNorm;
       if (win == null) return null;
       const tsRaw = safeGet(b, 'ts');
       const atRaw = safeGet(b, 'at');

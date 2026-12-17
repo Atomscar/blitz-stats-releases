@@ -558,6 +558,8 @@ if (require.main === module) {
 }
 
 module.exports = {
+  isDate,
+  readIf,
   parseNeeds,
   parseExpected,
   gateAllSync,

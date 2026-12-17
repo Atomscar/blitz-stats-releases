@@ -5,6 +5,7 @@
 // normalizeViewsEnabled/enabledWidgetViews/nextWidgetView отсюда (===);
 // realEnabledViews — внутренняя, для gotoViewFor родителя.
 // HF03-230: бросающий геттер входа = отсутствующее значение, не throw.
+const { looseBool } = require('./strict-num230.js'); // Ф38-A дедуп loose-bool
 const sg = (o, k) => {
   try {
     return o == null ? undefined : o[k];
@@ -37,17 +38,7 @@ const WIDGET_VIEWS = Object.freeze(
 // массив/строка — список включённых видов; мусорное присутствующее значение вид не воскрешает. Нет значения
 // вовсе (свежий профиль) — вид включён по умолчанию.
 function viewEnabledValue(v) {
-  if (v === true || v === 1 || v === 1n) return true; // KS07-230: bigint 1n = включено
-  // CT20-230: legacy 'yes'/'on' — включённый вид.
-  // П28KH28-KP08: единый словарь string-bool продукта, как попап IJ14.
-  if (
-    typeof v === 'string' &&
-    ['true', '1', 'yes', 'y', 'on', 'enabled', 'да', 'вкл', 'включено'].includes(
-      v.trim().toLowerCase(),
-    )
-  )
-    return true;
-  return false;
+  return looseBool(v) === true; // П28KH28-KP08 единый словарь string-bool
 }
 function normalizeViewsEnabled(v) {
   const out = {};
@@ -76,30 +67,7 @@ function normalizeViewsEnabled(v) {
   }
   // ZDN01: скалярная строка-bool ('true'/'yes'/'false'/'0') — все виды
   // вкл/выкл, как обещает FM08, а не список из одного неизвестного id.
-  if (
-    typeof v === 'string' &&
-    [
-      'true',
-      '1',
-      'yes',
-      'y',
-      'on',
-      'enabled',
-      'да',
-      'вкл',
-      'включено',
-      'false',
-      '0',
-      'no',
-      'n',
-      'off',
-      'disabled',
-      'нет',
-      'не',
-      'выкл',
-      'выключено',
-    ].includes(v.trim().toLowerCase())
-  ) {
+  if (typeof v === 'string' && looseBool(v) !== null) {
     const on = viewEnabledValue(v);
     for (const [id] of WIDGET_VIEWS) out[id] = on;
     return out;

@@ -71,6 +71,26 @@ function isProductJs(p) {
  * keepStrings=false: строки/regex -> '' (для пустых catch);
  * keepStrings=true: строки сохраняются, комментарии/regex убраны (require).
  * Regex vs деление — по предыдущему значимому токену. */
+// Фаза 38: скан текста template до ` или ${ — один на начало
+// template и продолжение после ${}. Возврат: {end, closed}.
+function scanTemplateText(src, i) {
+  let closed = false;
+  while (i < src.length) {
+    if (src[i] === '\\') {
+      i += 2;
+      continue;
+    }
+    if (src[i] === '`') {
+      i++;
+      closed = true;
+      break;
+    }
+    if (src[i] === '$' && src[i + 1] === '{') break;
+    i++;
+  }
+  return { end: i, closed };
+}
+
 function lexMask(src, keepStrings) {
   let out = '';
   let i = 0;
@@ -129,20 +149,9 @@ function lexMask(src, keepStrings) {
     if (c === '`') {
       const start = i;
       i++;
-      let closed = false;
-      while (i < src.length) {
-        if (src[i] === '\\') {
-          i += 2;
-          continue;
-        }
-        if (src[i] === '`') {
-          i++;
-          closed = true;
-          break;
-        }
-        if (src[i] === '$' && src[i + 1] === '{') break;
-        i++;
-      }
+      const scanned = scanTemplateText(src, i);
+      i = scanned.end;
+      const closed = scanned.closed;
       const tplText = src.slice(start, i);
       const tplNewlines = '\n'.repeat((tplText.match(/\n/g) || []).length);
       if (closed) {
@@ -197,20 +206,9 @@ function lexMask(src, keepStrings) {
         i++;
         // продолжение template после ${}: текст — данные, не код
         const start = i;
-        let closed = false;
-        while (i < src.length) {
-          if (src[i] === '\\') {
-            i += 2;
-            continue;
-          }
-          if (src[i] === '`') {
-            i++;
-            closed = true;
-            break;
-          }
-          if (src[i] === '$' && src[i + 1] === '{') break;
-          i++;
-        }
+        const scanned = scanTemplateText(src, i);
+        i = scanned.end;
+        const closed = scanned.closed;
         const contText = src.slice(start, i);
         const contNewlines = '\n'.repeat((contText.match(/\n/g) || []).length);
         if (closed) {

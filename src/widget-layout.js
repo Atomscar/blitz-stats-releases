@@ -101,6 +101,8 @@ function defaultLayout() {
 const LAYOUT_KEYS = Object.keys(defaultLayout());
 
 const WidgetCountup = require('./widget-countup.js'); // пресеты+CountUp вынесены (ratchet)
+const { looseBool: looseBoolStrict } = require('./strict-num230.js'); // Ф38-A дедуп loose-bool
+const { normalizeViewsEnabled: normalizeViewsLoose } = require('./widget-extras-core230.js'); // Ф38-A дедуп видов виджета
 const PRESETS = WidgetCountup.buildPresets(defaultLayout, rowsWith);
 // ПBO7-230: экспортированные пресеты/геометрия неизменяемы снаружи.
 function deepFreeze(v) {
@@ -182,18 +184,8 @@ function normalizeRowsStrict(rows) {
 }
 // ПBO7-230: loose-bool из синка: 'false'/0/'0' — выключено.
 function looseBool(v, fallback) {
-  if (typeof v === 'boolean') return v;
-  if (v === 1 || v === 1n) return true; // П29QE29-QE05 bigint синка
-  if (v === 0 || v === 0n) return false;
-  if (typeof v === 'string') {
-    const t = v.trim().toLowerCase();
-    // П28LS28-LV01: единый словарь string-bool с ядром видов (KP08).
-    if (['true', '1', 'yes', 'y', 'on', 'enabled', 'да', 'вкл', 'включено'].includes(t))
-      return true;
-    if (['false', '0', 'no', 'n', 'off', 'disabled', 'нет', 'не', 'выкл', 'выключено'].includes(t))
-      return false;
-  }
-  return fallback;
+  const b = looseBoolStrict(v); // Ф38-A дедуп loose-bool
+  return b == null ? fallback : b;
 }
 function normalizeRowsLoose(rows) {
   const list = Array.isArray(rows) ? rows : [];
@@ -230,94 +222,6 @@ function normalizeRowsLoose(rows) {
   for (const d of defaultRows()) if (!byId.has(d.id)) out.push(d);
   return out;
 }
-function normalizeViewsLoose(v) {
-  const out = {};
-  // ПBO7-230 + П27HM-YJ05: те же входы, что ядро enabledWidgetViews, —
-  // панель/цикл и раскладка/профиль не расходятся: Map — карта
-  // id->флаг, Set/массив/строка — список включённых, регистр и пробелы
-  // id и ключей вид не теряют, значения читаются по значению
-  // ('false'/0/мусор присутствующий вид не воскрешают).
-  if (v instanceof Map) {
-    const byId = {};
-    try {
-      for (const [k, val] of v) {
-        if (typeof k !== 'string') continue;
-        const id = k.trim().toLowerCase();
-        if (VIEWS.indexOf(id) >= 0) byId[id] = val; // дубли регистра — последний, как ядро
-      }
-    } catch (_e) {
-      if (globalThis.__blitzNoteSwallowed) globalThis.__blitzNoteSwallowed(_e);
-      // Бросающая Map — как отсутствие значений: виды включены.
-    }
-    for (const id of VIEWS)
-      out[id] = Object.hasOwn(byId, id) ? looseBool(byId[id], false) || byId[id] === 1n : true;
-    return out;
-  }
-  if (typeof v === 'string' && looseBool(v, null) !== null) {
-    const onZFT = looseBool(v, false); /* DH1726D16-ZFT01 строка-bool — все виды */
-    for (const id of VIEWS) out[id] = onZFT;
-    return out;
-  }
-  if (Array.isArray(v) || typeof v === 'string' || v instanceof Set) {
-    const list = [];
-    let srcArr;
-    if (v instanceof Set) {
-      try {
-        srcArr = [...v].slice(0, 1000);
-      } catch {
-        srcArr = [];
-      }
-    } else srcArr = Array.isArray(v) ? v : [v];
-    const srcLen = Math.min(srcArr.length, 1000);
-    for (let i = 0; i < srcLen && list.length < 1000; i++) {
-      const x = safeGetLayout(srcArr, String(i)); // IS11: бросающий элемент
-      if (typeof x === 'string') {
-        // Кап длинной строки синка, как ядро: flood не вешает раскладку.
-        for (const part of x.slice(0, 65536).split(/[\s,;|]+/)) {
-          if (part) list.push(part.trim().toLowerCase());
-          if (list.length >= 1000) break;
-        }
-      } else if (x !== undefined) list.push(x);
-    }
-    for (const id of VIEWS) out[id] = list.includes(id);
-    return out;
-  }
-  // JQ11-230: не-plain объект (класс из синка) — по собственным полям как extras; присутствующее не- объектное (0/false) не воскрешает
-  // виды, null — отсутствие (все вкл), скаляр true/1/'true' — все вкл,
-  // как ядро. IH18: без `in` (бросающий trap).
-  if (v == null || typeof v !== 'object') {
-    const on = v == null || looseBool(v, false) || v === 1n;
-    for (const id of VIEWS) out[id] = on;
-    return out;
-  }
-  let keys = [];
-  try {
-    keys = Object.getOwnPropertyNames(v);
-  } catch {
-    keys = [];
-  }
-  const keyById = {};
-  for (const k of keys) {
-    const id = k.trim().toLowerCase();
-    if (VIEWS.indexOf(id) >= 0) keyById[id] = k; // дубли регистра — последний, как ядро
-  }
-  for (const id of VIEWS) {
-    if (!Object.hasOwn(keyById, id)) {
-      out[id] = true;
-      continue;
-    }
-    let val;
-    let threw = false;
-    try {
-      val = v[keyById[id]];
-    } catch {
-      threw = true; // бросающий геттер — как отсутствие поля, как ядро
-    }
-    out[id] = threw ? true : looseBool(val, false) || val === 1n;
-  }
-  return out;
-}
-
 // Нормализация раскладки. strict=true (импорт): неизвестный ключ, битый тип или значение вне диапазона — отказ целиком, текущие
 // настройки не трогаются. strict=false (текущие настройки/store): мусор чинится дефолтами, пользовательские значения не сбрасываются.
 function normalizeLayout(input, strict) {

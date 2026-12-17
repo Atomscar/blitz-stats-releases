@@ -21,7 +21,8 @@
 //   node src/tools/verify-release-channel.js --latest-yml latest.yml --version 2.2.4 \
 //        --repo Atomscar/blitz-stats-releases
 //
-// Зависимостей нет (только встроенные node: fs/crypto/https). Секретов
+// Зависимости: встроенные node: fs/crypto/https + tools/pe-version230.cjs
+// и tools/yaml-key230.cjs рядом (фаза 38). Секретов
 // не требует: релиз к этому моменту уже опубликован, ассет публичный.
 
 const fs = require('node:fs');
@@ -29,6 +30,8 @@ const os = require('node:os');
 const path = require('node:path');
 const crypto = require('node:crypto');
 const zlib = require('node:zlib');
+const { peFileContainsVersion } = require('./pe-version230.cjs');
+const { decodeYamlKey } = require('./yaml-key230.cjs');
 
 // CW18/CW29-230: неизвестные/дублирующиеся аргументы — ошибка usage,
 // а не молча проигнорированная опечатка в CI.
@@ -116,32 +119,7 @@ const fail = (msg) => {
 
 const yml = fs.readFileSync(latestYmlPath, 'utf8');
 
-/* ПDH0529D16-VV07: ключи YAML в кавычках и escape-форме ("vers\u0069on", 'version') — тот же ключ, что plain: дубли считаются по нормализованному имени, как видит парсер клиента. */
-function decodeYamlKey(token) {
-  const t = String(token || '');
-  if (t.startsWith("'")) return t.slice(1, -1).replace(/''/g, "'");
-  if (!t.startsWith('"')) return t;
-  const body = t.slice(1, -1);
-  let out = '';
-  for (let i = 0; i < body.length; i++) {
-    if (body[i] !== '\\') {
-      out += body[i];
-      continue;
-    }
-    const e = body[++i];
-    if (e === 'u') {
-      out += String.fromCharCode(parseInt(body.slice(i + 1, i + 5), 16) || 0);
-      i += 4;
-    } else if (e === 'U') {
-      out += String.fromCodePoint(parseInt(body.slice(i + 1, i + 9), 16) || 0);
-      i += 8;
-    } else if (e === 'x') {
-      out += String.fromCharCode(parseInt(body.slice(i + 1, i + 3), 16) || 0);
-      i += 2;
-    } else out += { n: '\n', t: '\t', r: '\r', 0: '\0' }[e] ?? e ?? '';
-  }
-  return out;
-}
+/* ПDH0529D16-VV07: decodeYamlKey — общий yaml-key230.cjs. */
 function yamlKeys(text) {
   const top = [];
   const inner = [];
@@ -534,17 +512,8 @@ if (betaYmlPath || betaSigPath) {
               .gunzipSync(Buffer.concat(bmChunks), { maxOutputLength: 64 * 1024 * 1024 })
               .toString('utf8'),
           );
-          const bf = bm && Array.isArray(bm.files) && bm.files.length === 1 ? bm.files[0] : null;
-          if (
-            !bf ||
-            bm.version !== 2 ||
-            bf.offset !== 0 ||
-            !Array.isArray(bf.checksums) ||
-            !Array.isArray(bf.sizes) ||
-            !bf.checksums.length ||
-            bf.checksums.length !== bf.sizes.length ||
-            bf.sizes.some((n) => !Number.isSafeInteger(n) || n <= 0)
-          ) {
+          const bf = blockmapFileEntry(bm, false);
+          if (!bf) {
             fail('beta .blockmap: структура не app-builder v2');
             return false;
           }
@@ -552,38 +521,10 @@ if (betaYmlPath || betaSigPath) {
             fail('beta .blockmap: суммарный размер блоков != size');
             return false;
           }
-          const fd = fs.openSync(betaTmp, 'r');
-          try {
-            const buf = Buffer.alloc(1024 * 1024);
-            let offset = 0;
-            let badBlock = -1;
-            bf.checksums.every((checksum, i) => {
-              const h = crypto.createHash('sha256');
-              let left = bf.sizes[i];
-              while (left > 0) {
-                const n = fs.readSync(fd, buf, 0, Math.min(buf.length, left), offset);
-                if (n <= 0) {
-                  badBlock = i;
-                  return false;
-                }
-                h.update(buf.subarray(0, n));
-                offset += n;
-                left -= n;
-              }
-              if (
-                typeof checksum !== 'string' ||
-                checksum.length < 24 ||
-                !h.digest('base64').startsWith(checksum)
-              )
-                badBlock = i;
-              return badBlock === -1;
-            });
-            if (badBlock !== -1) {
-              fail(`beta .blockmap: checksum блока #${badBlock} не сходится`);
-              return false;
-            }
-          } finally {
-            fs.closeSync(fd);
+          const badBlock = badBlockmapChecksum(betaTmp, bf);
+          if (badBlock !== -1) {
+            fail(`beta .blockmap: checksum блока #${badBlock} не сходится`);
+            return false;
           }
           ok(
             `beta-ассет и blockmap скачаны и проверены: ${bytes} байт, sha512 и checksums сходятся`,
@@ -608,125 +549,67 @@ if (failures.length > 0) {
   process.exit(1);
 }
 
-// DH1519-JD08: версия внутри скачанного exe — из version-resource
-// (VS_VERSIONINFO), не из имени файла и не подстрокой по буферу.
-function isPeExecutable(buf) {
-  if (!Buffer.isBuffer(buf) || buf.length < 0x40) return false;
-  if (buf[0] !== 0x4d || buf[1] !== 0x5a) return false; // MZ
-  const peOff = buf.readUInt32LE(0x3c);
-  if (peOff < 0x40 || peOff + 4 > buf.length) return false;
-  return (
-    buf[peOff] === 0x50 && buf[peOff + 1] === 0x45 && buf[peOff + 2] === 0 && buf[peOff + 3] === 0
-  );
+// DH1519-JD08: версия внутри скачанного exe — общий
+// pe-version230.cjs (version-resource, не имя файла/подстрока).
+function peContainsVersion(file, version) {
+  return peFileContainsVersion(file, version);
 }
 
-function peVersionInfo(buf) {
-  if (!isPeExecutable(buf)) return null;
-  try {
-    const peOff = buf.readUInt32LE(0x3c);
-    const numSections = buf.readUInt16LE(peOff + 6);
-    const optSize = buf.readUInt16LE(peOff + 20);
-    const opt = peOff + 24;
-    const magic = buf.readUInt16LE(opt);
-    const dataDir = opt + (magic === 0x20b ? 112 : 96);
-    const rsrcRva = buf.readUInt32LE(dataDir + 2 * 8);
-    const rsrcSize = buf.readUInt32LE(dataDir + 2 * 8 + 4);
-    if (!rsrcRva || !rsrcSize) return null;
-    const sections = [];
-    for (let i = 0; i < numSections; i++) {
-      const s = opt + optSize + i * 40;
-      sections.push({
-        vsize: buf.readUInt32LE(s + 8),
-        vaddr: buf.readUInt32LE(s + 12),
-        rawSize: buf.readUInt32LE(s + 16),
-        rawPtr: buf.readUInt32LE(s + 20),
-      });
-    }
-    const rvaToOff = (rva) => {
-      for (const s of sections) {
-        const span = Math.max(s.vsize, s.rawSize);
-        if (rva >= s.vaddr && rva < s.vaddr + span) return s.rawPtr + (rva - s.vaddr);
-      }
-      return null;
-    };
-    const rsrcOff = rvaToOff(rsrcRva);
-    if (rsrcOff == null) return null;
-    const entries = (dirOff) => {
-      const named = buf.readUInt16LE(dirOff + 12);
-      const ids = buf.readUInt16LE(dirOff + 14);
-      const out = [];
-      for (let i = 0; i < named + ids; i++) {
-        const e = dirOff + 16 + i * 8;
-        out.push({ name: buf.readUInt32LE(e), off: buf.readUInt32LE(e + 4) });
-      }
-      return out;
-    };
-    /* ПDH0529D16-VV10: все языковые записи RT_VERSION, не последняя. */
-    const versionEntries = [];
-    for (const type of entries(rsrcOff)) {
-      if (type.name !== 16 || !(type.off & 0x80000000)) continue; // RT_VERSION
-      for (const name of entries(rsrcOff + (type.off & 0x7fffffff))) {
-        if (!(name.off & 0x80000000)) continue;
-        for (const lang of entries(rsrcOff + (name.off & 0x7fffffff))) {
-          if (lang.off & 0x80000000) continue;
-          const de = rsrcOff + lang.off;
-          const dataRva = buf.readUInt32LE(de);
-          const size = buf.readUInt32LE(de + 4);
-          const off = rvaToOff(dataRva);
-          if (off != null && size > 0 && off + size <= buf.length)
-            versionEntries.push(buf.subarray(off, off + size));
-        }
-      }
-    }
-    if (!versionEntries.length) return null;
-    const parsed = [];
-    for (const versionData of versionEntries) {
-      if (!versionData.includes(Buffer.from('VS_VERSIONINFO', 'utf16le'))) return null;
-      const out = {};
-      for (const key of ['FileVersion', 'ProductVersion']) {
-        const keyBuf = Buffer.from(key + '\0', 'utf16le');
-        const at = versionData.indexOf(keyBuf);
-        if (at < 0) continue;
-        let p = at + keyBuf.length;
-        while (p % 4 !== 0) p++;
-        let end = p;
-        while (end + 1 < versionData.length && versionData.readUInt16LE(end) !== 0) end += 2;
-        out[key] = versionData.subarray(p, end).toString('utf16le').trim();
-      }
-      if (!Object.keys(out).length) return null;
-      parsed.push(out);
-    }
-    return parsed;
-  } catch {
+// Фаза 38: структура .blockmap и сверка checksums — одни на
+// latest и beta. strictCharset — прежняя дополнительная проверка
+// charset checksum только у latest; у beta её не было.
+function blockmapFileEntry(bm, strictCharset) {
+  const bf = bm && Array.isArray(bm.files) && bm.files.length === 1 ? bm.files[0] : null;
+  if (
+    !bf ||
+    bm.version !== 2 ||
+    bf.offset !== 0 ||
+    !Array.isArray(bf.checksums) ||
+    !Array.isArray(bf.sizes) ||
+    !bf.checksums.length ||
+    bf.checksums.length !== bf.sizes.length ||
+    bf.sizes.some((n) => !Number.isSafeInteger(n) || n <= 0) ||
+    (strictCharset &&
+      bf.checksums.some((c) => typeof c !== 'string' || !/^[A-Za-z0-9+/=_-]+$/.test(c)))
+  ) {
     return null;
   }
+  return bf;
 }
-function peContainsVersion(file, version) {
-  const entries = peVersionInfo(fs.readFileSync(file));
-  if (!entries || !entries.length) return false;
-  const want = String(version);
-  const matchWant = (v, w) =>
-    v === w ||
-    (typeof v === 'string' && v.startsWith(w + '.') && /^\d+$/.test(v.slice(w.length + 1)));
-  /* DH1146D16-ZCC03 prerelease: ProductVersion несёт полную версию
-     (beta.1 и beta.2 различимы), FileVersion может нести ядро/ядро.N
-     или полную; запись только с ядром FileVersion beta не доказывает. */
-  if (want.includes('-')) {
-    const core = want.split('-')[0];
-    return entries.every(
-      (info) =>
-        matchWant(info.ProductVersion, want) &&
-        (info.FileVersion === undefined ||
-          matchWant(info.FileVersion, want) ||
-          matchWant(info.FileVersion, core)),
-    );
+// П23CC-GZ02: каждый checksum сверяется с байтами скачанного
+// установщика (sha256 блока, base64; app-builder пишет первые
+// 24 символа — полный base64 тоже принимаем, короче 24 — мусор).
+function badBlockmapChecksum(file, bf) {
+  const fd = fs.openSync(file, 'r');
+  try {
+    const buf = Buffer.alloc(1024 * 1024);
+    let offset = 0;
+    let badBlock = -1;
+    bf.checksums.every((checksum, i) => {
+      const hash = crypto.createHash('sha256');
+      let left = bf.sizes[i];
+      while (left > 0) {
+        const n = fs.readSync(fd, buf, 0, Math.min(buf.length, left), offset);
+        if (n <= 0) {
+          badBlock = i;
+          return false;
+        }
+        hash.update(buf.subarray(0, n));
+        offset += n;
+        left -= n;
+      }
+      if (
+        typeof checksum !== 'string' ||
+        checksum.length < 24 ||
+        !hash.digest('base64').startsWith(checksum)
+      )
+        badBlock = i;
+      return badBlock === -1;
+    });
+    return badBlock;
+  } finally {
+    fs.closeSync(fd);
   }
-  /* ПDH0529D16-VV10: каждая языковая запись обязана нести версию и ни одно присутствующее значение не расходится с ожидаемым. */
-  return entries.every(
-    (info) =>
-      [info.FileVersion, info.ProductVersion].some((v) => typeof v === 'string') &&
-      [info.FileVersion, info.ProductVersion].every((v) => v === undefined || matchWant(v, want)),
-  );
 }
 const portableName = `BlitzStats-Portable-${version}.exe`;
 const portableUrl = `https://github.com/${repo}/releases/download/v${version}/${portableName}`;
@@ -855,18 +738,8 @@ async function main() {
       const bm = JSON.parse(
         zlib.gunzipSync(bmBuf, { maxOutputLength: 64 * 1024 * 1024 }).toString('utf8'),
       );
-      const bf = bm && Array.isArray(bm.files) && bm.files.length === 1 ? bm.files[0] : null;
-      if (
-        !bf ||
-        bm.version !== 2 ||
-        bf.offset !== 0 ||
-        !Array.isArray(bf.checksums) ||
-        !Array.isArray(bf.sizes) ||
-        bf.checksums.length === 0 ||
-        bf.checksums.length !== bf.sizes.length ||
-        bf.sizes.some((n) => !Number.isSafeInteger(n) || n <= 0) ||
-        bf.checksums.some((c) => typeof c !== 'string' || !/^[A-Za-z0-9+/=_-]+$/.test(c))
-      ) {
+      const bf = blockmapFileEntry(bm, true);
+      if (!bf) {
         fail('.blockmap: структура не app-builder v2 (version/files/checksums/sizes)');
         return 1;
       }
@@ -875,39 +748,10 @@ async function main() {
         fail(`.blockmap: суммарный размер блоков ${bmTotal} != size установщика ${expectedSize}`);
         return 1;
       }
-      // П23CC-GZ02: каждый checksum сверяется с байтами скачанного
-      // установщика (sha256 блока, base64; app-builder пишет первые
-      // 24 символа — полный base64 тоже принимаем, короче 24 — мусор).
-      // Форма без сверки пропускала blockmap с чужими checksums: гейт
-      // зелёный, дельта у клиентов падает на сверке блоков.
-      const fd = fs.openSync(tmp, 'r');
-      try {
-        const buf = Buffer.alloc(1024 * 1024);
-        let offset = 0;
-        let badBlock = -1;
-        bf.checksums.every((checksum, i) => {
-          const hash = crypto.createHash('sha256');
-          let left = bf.sizes[i];
-          while (left > 0) {
-            const n = fs.readSync(fd, buf, 0, Math.min(buf.length, left), offset);
-            if (n <= 0) {
-              badBlock = i;
-              return false;
-            }
-            hash.update(buf.subarray(0, n));
-            offset += n;
-            left -= n;
-          }
-          const full = hash.digest('base64');
-          if (checksum.length < 24 || !full.startsWith(checksum)) badBlock = i;
-          return badBlock === -1;
-        });
-        if (badBlock !== -1) {
-          fail(`.blockmap: checksum блока #${badBlock} не сходится с байтами установщика`);
-          return 1;
-        }
-      } finally {
-        fs.closeSync(fd);
+      const badBlock = badBlockmapChecksum(tmp, bf);
+      if (badBlock !== -1) {
+        fail(`.blockmap: checksum блока #${badBlock} не сходится с байтами установщика`);
+        return 1;
       }
       ok(`.blockmap: все ${bf.checksums.length} checksums сходятся с байтами установщика`);
     } catch (e) {

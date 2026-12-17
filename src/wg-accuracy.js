@@ -8,6 +8,7 @@ const {
 } = require('./wg-accuracy-maintenance.js');
 const Vehicle = require('./wg-accuracy-vehicle.js');
 const Ids = require('./wg-accuracy-ids.js');
+const { compareTankId } = require('./strict-num230.js'); // Ф38-A дедуп тай-брейка tankId
 const SESSION_IDLE_MS = Extra.SESSION_IDLE_MS;
 const WG_ID_BATCH = Extra.WG_ID_BATCH;
 const WG_LIMIT_PER_SEC = 10; // лимит WG: 10 запросов/сек на ключ/IP
@@ -830,34 +831,7 @@ function aggregateExpected(samples, opts) {
       expectedFrags: t.overflow ? null : exp(t.frags, t.fragsBattles, 3),
       expectedWinrate: !t.overflow && t.winsBattles >= need ? pct2(t.wins, t.winsBattles) : null,
     }))
-    .sort((a, b) =>
-      ((x, y) => {
-        const s = (v) => {
-          const t =
-            typeof v === 'bigint'
-              ? v.toString()
-              : typeof v === 'number' && Number.isInteger(v)
-                ? BigInt(v).toString()
-                : typeof v === 'string'
-                  ? v.trim()
-                  : '';
-          return /^\+?\d+$/.test(t) ? t.replace(/^\+/, '').replace(/^0+(?=\d)/, '') : '';
-        };
-        const sx = s(x),
-          sy = s(y);
-        return sx === sy
-          ? 0
-          : !sx
-            ? 1
-            : !sy
-              ? -1
-              : sx.length !== sy.length
-                ? sx.length - sy.length
-                : sx < sy
-                  ? -1
-                  : 1;
-      })(a.tankId, b.tankId),
-    );
+    .sort((a, b) => compareTankId(a.tankId, b.tankId));
 }
 function reconcileReplay(replay, apiEntry) {
   if (!replay || !apiEntry) return { ok: false, reason: 'no-data' };

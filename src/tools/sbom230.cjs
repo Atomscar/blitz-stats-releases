@@ -14,6 +14,7 @@
 const crypto = require('node:crypto');
 const fs = require('node:fs');
 const path = require('node:path');
+const { argValue } = require('./cli-args230.cjs');
 
 function sha256File(file) {
   return crypto.createHash('sha256').update(fs.readFileSync(file)).digest('hex');
@@ -113,10 +114,7 @@ function verifySbom(sbom, opts) {
   return { ok: problems.length === 0, problems, components: comps.length };
 }
 
-function argValue(argv, name) {
-  const i = argv.indexOf(name);
-  return i >= 0 ? argv[i + 1] : null;
-}
+// Фаза 38: argValue — общий cli-args230.cjs.
 
 function main() {
   const argv = process.argv.slice(2);

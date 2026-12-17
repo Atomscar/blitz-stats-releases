@@ -14,6 +14,7 @@ const { TRIAL_UI_TEXTS, formatDaysLeft, statusText } = require('./trial-state-ma
 // (DZ08), без второй копии; server-license раньше в startup/asar.
 const { hasDuplicateJsonKeys } = require('./server-license-v2.js');
 const {
+  readBodyCappedJson,
   tokenComponentsConsistent,
   tokenComponentsWellFormed,
   parseServerTsMs,
@@ -402,58 +403,6 @@ function isPrivateTrialHost(hostname) {
     specialIpv6(host) || privateV4(host) || embeddedIpv4s(host).some(privateV4)
   ); /* ПDH0009D17-ZKX01 паритет гейтов лицензии и триала */
 }
-// П25BW-NQ04: тело ответа читается потоково с капом 64 КБ до JSON.parse —
-// captive-portal/битый прокси с мегабайтами не буферизуется целиком.
-const MAX_BODY_BYTES = 65536;
-async function readBodyCappedJson(res) {
-  const reader =
-    res && res.body && typeof res.body.getReader === 'function' ? res.body.getReader() : null;
-  if (!reader) {
-    if (res && typeof res.text === 'function') {
-      const text = await res.text();
-      if (Buffer.byteLength(String(text || ''), 'utf8') > MAX_BODY_BYTES)
-        throw new Error('response_too_large');
-      // П27FG-VY03: дубли JSON-ключей отклоняются и в text-fallback,
-      // как в потоковом reader и в лицензии (VA01), а не last-wins.
-      if (hasDuplicateJsonKeys(String(text || ''))) throw new Error('response_duplicate_keys');
-      if (String(text || '').includes('\uFFFD'))
-        throw new Error('response_invalid_utf8'); /* DH0126D17-ZLS08 sweep */
-      return JSON.parse(text);
-    }
-    return res.json(); // фейк без тела в тестах; реальный fetch даёт reader
-  }
-  const chunks = [];
-  let total = 0;
-  for (;;) {
-    const part = await reader.read();
-    if (!part || part.done) break;
-    const chunk = part.value instanceof Uint8Array ? part.value : new Uint8Array(part.value || []);
-    total += chunk.byteLength;
-    if (total > MAX_BODY_BYTES) {
-      try {
-        reader.cancel().catch((_e) => {
-          if (globalThis.__blitzNoteSwallowed) globalThis.__blitzNoteSwallowed(_e);
-        });
-      } catch (_e) {
-        if (globalThis.__blitzNoteSwallowed) globalThis.__blitzNoteSwallowed(_e);
-        /* отмена best-effort */
-      }
-      throw new Error('response_too_large');
-    }
-    chunks.push(Buffer.from(chunk));
-  }
-  let text;
-  try {
-    text = new TextDecoder('utf-8', { fatal: true }).decode(
-      Buffer.concat(chunks),
-    ); /* DH0126D17-ZLS08 sweep: битый UTF-8 — транспортная недоступность */
-  } catch (_e) {
-    throw new Error('response_invalid_utf8');
-  }
-  if (hasDuplicateJsonKeys(text)) throw new Error('response_duplicate_keys');
-  return JSON.parse(text);
-}
-
 async function postTrial(deps, body) {
   deps = deps && typeof deps === 'object' ? deps : {}; // KA14-230
   const fetchImpl = deps.fetchImpl || fetch;

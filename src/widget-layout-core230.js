@@ -8,6 +8,7 @@ const {
   stripLiveCode,
   cssEffectiveDecl,
 } = require('./widget-audit-core230.js'); /* DH1806D16-ZGE04 */
+const { looseBool } = require('./strict-num230.js'); // Ф38-A дедуп loose-bool
 function safeGetLayout(o, k) {
   try {
     return o == null ? undefined : o[k];
@@ -170,14 +171,7 @@ function widgetContentHeight(input) {
   const d = input && typeof input === 'object' ? input : {};
   const g = (k) => safeGetLayout(d, k); // П28MK28-MK05: бросающие геттеры — фолбэк
   // ПDH1746D15-NR05: docked/coarse по значению единым словарём (NC07/KP08), не строго ===true.
-  const flagOn = (v) =>
-    v === true ||
-    v === 1 ||
-    v === 1n ||
-    (typeof v === 'string' &&
-      ['true', '1', 'yes', 'y', 'on', 'enabled', 'да', 'вкл', 'включено'].includes(
-        v.trim().toLowerCase(),
-      ));
+  const flagOn = (v) => looseBool(v) === true;
   if (flagOn(g('docked'))) {
     // П28NU28-NU03: док компенсирует масштаб ниже 100% и в модели, как
     // CSS UP05: сенсорная цель не ниже 44 DIP при 90% (88/0,9), обычный

@@ -2,21 +2,13 @@
 // ради ratchet): ai/store диагностика, канарейка, имя файла, гейт
 // обновления и лестница самовосстановления (createGateHeal230).
 
-const { strictNum: num, strictCount, strictIsoMs } = require('./strict-num230.js');
+const { strictNum: num, strictCount, strictIsoMs, safeGet } = require('./strict-num230.js');
 const Diagnostics = require('./diagnostics.js');
 function isObj(v) {
   return !!v && typeof v === 'object' && !Array.isArray(v);
 }
 // HA08: бросающий getter поля store — битое поле (undefined), не throw
 // диагностики на повреждённом store.
-function safeGet(o, k) {
-  try {
-    return o == null ? undefined : o[k];
-  } catch (e) {
-    if (globalThis.__blitzNoteSwallowed) globalThis.__blitzNoteSwallowed(e);
-    return undefined;
-  }
-}
 // HA: запись в frozen/accessor проверяется чтением, не фактом присваивания.
 function trySet(o, k, v) {
   try {

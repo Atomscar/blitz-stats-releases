@@ -22,6 +22,7 @@
 // Универсальные виды: включённая строка обязана быть на плашке.
 // Фиксированные виды (mini/pre/post): набор задан видом, конструктор их
 // не меняет — это подписано в настройках, превью само переключается.
+const { looseBool } = require('./strict-num230.js'); // Ф38-A дедуп loose-bool
 const ROW_IDS = Object.freeze([
   'winrate',
   'damage',
@@ -257,14 +258,7 @@ function hoverAfter(event, pointerInside) {
     typeof event === 'string'
       ? event.trim().toLowerCase()
       : event; /* DH2106D16-ZIP12 событие каноном enum */
-  pointerInside =
-    pointerInside === true ||
-    pointerInside === 1 ||
-    pointerInside === 1n ||
-    (typeof pointerInside === 'string' &&
-      ['true', '1', 'yes', 'y', 'on', 'enabled', 'да', 'вкл', 'включено'].includes(
-        pointerInside.trim().toLowerCase(),
-      )); /* DH2106D16-ZIP12 состояние тем же словарём */
+  pointerInside = looseBool(pointerInside) === true; /* DH2106D16-ZIP12 состояние тем же словарём */
   if (
     [
       'mouseenter',
@@ -546,9 +540,7 @@ function autoPhaseOn(v) {
   // GO23-230: 'true'/1n из синка — включено
   // biome-ignore format: компактно (лимит строк модуля)
   return (
-    v === true ||
-    v === 1 || v === 1n ||
-    (typeof v === 'string' && ['true', '1', 'yes', 'y', 'on', 'enabled', 'да', 'вкл', 'включено'].includes(v.trim().toLowerCase())) // ПDH1746D15-NR01 словарь KP08
+    looseBool(v) === true // ПDH1746D15-NR01 словарь KP08
   );
 }
 function autoSwitchAllowed(settings) {
