@@ -12,6 +12,18 @@ const { createRequire } = require('node:module');
 const requireHere = createRequire(__filename);
 const G = requireHere('../game-detect.js');
 
+// Детерминизм (флаки-класс): фиксированный sleep(10) ждал первый
+// поллинг из start() по времени — на нагруженном раннере поллинг
+// не успевал, и seq/calls расходились с ассертами. Ждём УСЛОВИЕ
+// с дедлайном: быстро на быстрой машине, честный FAIL по таймауту.
+async function waitUntil(cond, label) {
+  const deadline = Date.now() + 5000;
+  while (!cond()) {
+    if (Date.now() > deadline) throw new Error('waitUntil timeout: ' + label);
+    await new Promise((r) => setTimeout(r, 1));
+  }
+}
+
 test('game-detect: собственный процесс — не игра', () => {
   for (const n of [
     'Blitz Stats.exe',
@@ -48,13 +60,21 @@ test('game-detect: настоящая игра матчится, чужие с b
 
 test('game-detect: список без игры, только приложение — нет launch', async () => {
   const ev = [];
+  let calls = 0;
   const w = G.createGameWatcher({
     pollMs: 2000,
-    listProcesses: async () => ({ ok: true, names: ['explorer.exe', 'Blitz Stats.exe'] }),
+    listProcesses: async () => {
+      calls++;
+      return { ok: true, names: ['explorer.exe', 'Blitz Stats.exe'] };
+    },
     onLaunch: (e) => ev.push('launch:' + e.processName),
     onExit: () => ev.push('exit'),
   });
+  // DE-230: до start() pollOnce сессию не запускает.
   await w.pollOnce();
+  w.start();
+  await waitUntil(() => calls >= 1, 'первый поллинг из start()');
+  w.stop();
   assert.deepStrictEqual(ev, []);
   assert.strictEqual(w.isRunning(), false);
 });
@@ -72,9 +92,11 @@ test('game-detect: закрытие игры при живом своём про
     onLaunch: (e) => ev.push('launch:' + e.processName),
     onExit: () => ev.push('exit'),
   });
+  w.start(); // первый поллинг — из start()
+  await waitUntil(() => ev.length >= 1, 'launch из первого поллинга');
   await w.pollOnce();
   await w.pollOnce();
-  await w.pollOnce();
+  w.stop();
   assert.deepStrictEqual(ev, ['launch:wotblitz.exe', 'exit']);
 });
 
@@ -93,12 +115,14 @@ test('game-detect: ошибка tasklist при живой игре — сост
     onLaunch: () => ev.push('launch'),
     onExit: () => ev.push('exit'),
   });
-  await w.pollOnce();
+  w.start(); // первый поллинг — из start()
+  await waitUntil(() => w.isRunning(), 'игра запущена первым поллингом');
   await w.pollOnce(); // ошибка: ни exit, ни сброса
   assert.strictEqual(w.isRunning(), true);
   await w.pollOnce(); // игра всё ещё жива: повторного launch нет
   await w.pollOnce(); // настоящий выход (1-й пустой — дебаунс)
   await w.pollOnce(); // 2-й пустой — exit
+  w.stop();
   assert.deepStrictEqual(ev, ['launch', 'exit']);
 });
 
@@ -116,11 +140,12 @@ test('game-detect: параллельный поллинг не запускае
       return { ok: true, names: [] };
     },
   });
-  const first = w.pollOnce();
+  w.start(); // первый поллинг — из start(), висит на gate
   await w.pollOnce(); // должен сразу вернуться, не дёргая listProcesses
   assert.strictEqual(calls, 1);
   release();
-  await first;
-  await w.pollOnce(); // после завершения поллинг снова разрешён
+  // repollPending: отложенный повторный опрос после завершения первого.
+  await waitUntil(() => calls >= 2, 'repollPending повторный опрос');
   assert.strictEqual(calls, 2);
+  w.stop();
 });

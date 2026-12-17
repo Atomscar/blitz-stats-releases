@@ -1,0 +1,12 @@
+# ПSKILL4-230: тесты правила blitz-innerhtml-without-esc (ast-grep test).
+id: blitz-innerhtml-without-esc
+valid:
+  - |
+    el.innerHTML = escHtml(nick);
+  - |
+    el.innerHTML = '';
+invalid:
+  - |
+    el.innerHTML = nick;
+  - |
+    el.innerHTML += nick;

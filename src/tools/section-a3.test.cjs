@@ -272,3 +272,24 @@ test('п.45 аудит IPC: каналы ipcMain.handle в main.js уникал�
   assert.ok(!/^const .*require\('tesseract\.js'\)/m.test(main));
   assert.match(main, /lazyRequire\('\.\/ocr-scout\.js'\)/);
 });
+
+test('ANALYTICS_EVENTS: freeze не падает, список нельзя расширить/переписать', () => {
+  // Корень красного pe228: defineProperty-trap врал true, freeze падал
+  // на proxy-инварианте при загрузке section-a3.js.
+  assert.equal(Object.isFrozen(A3.ANALYTICS_EVENTS), true);
+  assert.equal(A3.ANALYTICS_EVENTS.length, 10);
+  assert.equal(A3.ANALYTICS_EVENTS[0], 'app_opened');
+  assert.equal(A3.ANALYTICS_EVENTS.push('evil_event'), 10);
+  assert.equal(A3.ANALYTICS_EVENTS.length, 10);
+  assert.equal(A3.ANALYTICS_EVENTS.includes('evil_event'), false);
+  assert.deepEqual(A3.ANALYTICS_EVENTS.slice(0, 2), ['app_opened', 'tab_viewed']);
+});
+
+test('группа A 2.3.0: CY23/HX07 peekaboo сатурация с нотой, не молча', () => {
+  const huge = A3.peekaboo({ damage: 100, reload: 10, windowSec: 1e308, targetHp: 1e308 });
+  assert.ok(huge && Number.isFinite(huge.shotsInWindow) && huge.shotsInWindow <= 100000);
+  assert.ok(Number.isFinite(huge.burstInWindow) && Number.isFinite(huge.secondsToKill));
+  assert.match(huge.note, /нижняя граница/);
+  const big = A3.peekaboo({ damage: 100, reload: 10, targetHp: 1e12, windowSec: 10 });
+  assert.ok(big === null || big.secondsToKill > 1e9);
+});

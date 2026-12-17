@@ -1,45 +1,20 @@
 {
   "$schema": "https://knip.dev/schema.json",
-  "workspaces": {
-    ".": {
-      "entry": ["tools/**/*.js", "web-blitz.js"],
-      "project": ["tools/**/*.js"],
-      "ignoreDependencies": [
-        "@commitlint/cli",
-        "@playwright/test",
-        "axe-core",
-        "eslint",
-        "eslint-plugin-security",
-        "husky",
-        "lint-staged"
-      ],
-      "ignoreBinaries": ["commitlint", "husky", "lint-staged", "playwright"]
-    },
-    "src": {
-      "entry": [
-        "preload.js",
-        "ocr-utility.js",
-        "farm.js",
-        "quests.js",
-        "replay-parser.js",
-        "tank-compare.js",
-        "trial-client.js",
-        "trial-state-machine.js",
-        "tools/*.cjs"
-      ],
-      "project": ["*.js", "tools/*.cjs"],
-      "ignoreDependencies": [
-        "builder-util-runtime",
-        "javascript-obfuscator",
-        "memlab",
-        "original-fs",
-        "resedit",
-        "semver",
-        "terser"
-      ]
-    }
-  },
-  "ignoreIssues": {
-    "src/*.js": ["exports"]
-  }
+  "entry": ["web-blitz.js", "server-snapshots.js"],
+  "project": [
+    "blitz-db.js",
+    "blitz-store-backup.js",
+    "commitlint.config.js",
+    "diagnostics-web.js",
+    "game-features.js",
+    "lint-staged.config.js",
+    "p1-features.js",
+    "premium-look.js",
+    "server-snapshots.js",
+    "sw.js",
+    "tank-specs.js",
+    "web-blitz.js",
+    "web-features.js",
+    "web-ideas.js"
+  ]
 }

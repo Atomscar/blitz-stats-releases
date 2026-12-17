@@ -30,7 +30,9 @@ async function oneRun() {
         done = true;
         try {
           child.kill();
-        } catch (_e) {}
+        } catch (_e) {
+          console.error('[bench] kill:', _e.message);
+        }
         resolve(ms);
       }
     };
@@ -53,7 +55,8 @@ async function main() {
   console.log(
     JSON.stringify({ platform: process.platform, samples: samples, verdict: verdict }, null, 2),
   );
-  if (verdict.ok === false) process.exit(1);
+  // BX2: нет замеров (ok=null) — тоже провал, не exit 0.
+  if (verdict.ok !== true) process.exit(1);
 }
 if (require.main === module) main();
 module.exports = { budgets: budgets };

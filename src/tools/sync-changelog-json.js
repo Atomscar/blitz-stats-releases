@@ -28,12 +28,22 @@ function fail(msg) {
   console.error('sync-changelog-json: FAIL: ' + msg);
   process.exit(1);
 }
+// ПDH0206D16-TN04: грамматика версии — как у канала и установщика
+// X.Y.Z[-(alpha|beta|rc).N] без ведущих нулей; stable новее
+// prerelease того же ядра, alpha < beta < rc, номер числовой.
+const VERSION_RE = /^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)(?:-(alpha|beta|rc)\.(0|[1-9]\d*))?$/;
 function cmp(a, b) {
-  const pa = a.split('.').map(Number);
-  const pb = b.split('.').map(Number);
-  for (let i = 0; i < 3; i++) {
-    if (pa[i] !== pb[i]) return pa[i] > pb[i] ? 1 : -1;
+  const ma = VERSION_RE.exec(a);
+  const mb = VERSION_RE.exec(b);
+  for (let i = 1; i <= 3; i++) {
+    if (Number(ma[i]) !== Number(mb[i])) return Number(ma[i]) > Number(mb[i]) ? 1 : -1;
   }
+  if (!ma[4] && !mb[4]) return 0;
+  if (!ma[4]) return 1;
+  if (!mb[4]) return -1;
+  const rank = { alpha: 0, beta: 1, rc: 2 };
+  if (rank[ma[4]] !== rank[mb[4]]) return rank[ma[4]] > rank[mb[4]] ? 1 : -1;
+  if (Number(ma[5]) !== Number(mb[5])) return Number(ma[5]) > Number(mb[5]) ? 1 : -1;
   return 0;
 }
 
@@ -48,8 +58,8 @@ if (!Array.isArray(data) || !data.length) fail('changelog.json пуст или �
 const seen = new Set();
 for (let i = 0; i < data.length; i++) {
   const v = data[i];
-  if (!v || typeof v.version !== 'string' || !/^\d+\.\d+\.\d+$/.test(v.version)) {
-    fail('запись #' + i + ': нет version semver X.Y.Z');
+  if (!v || typeof v.version !== 'string' || !VERSION_RE.test(v.version)) {
+    fail('запись #' + i + ': нет version X.Y.Z[-(alpha|beta|rc).N]');
   }
   if (seen.has(v.version)) fail('дубль версии ' + v.version);
   seen.add(v.version);

@@ -1,0 +1,8 @@
+{
+  "@context": "https://openvex.dev/ns/v0.2.0",
+  "@id": "https://blitz-stats.pages.dev/vex/blitz-stats-exe-v2",
+  "author": "Blitz Stats",
+  "timestamp": "2026-12-13T17:32:00Z",
+  "version": 2,
+  "statements": []
+}

@@ -1,0 +1,175 @@
+'use strict';
+/* buyer-audit-screens230.test.cjs — С12: план экранов/тем, DOM-пробник,
+ * сверка с renderer/index.html и CI workflow. Свежий профиль/дефолты
+ * проверяются статически: темы dataset-ом, store не сохраняется.
+ * Запуск: node --test tools/buyer-audit-screens230.test.cjs */
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const path = require('node:path');
+
+const A = require('./buyer-audit-exe230.cjs');
+const root = path.join(__dirname, '..');
+const index = fs.readFileSync(path.join(root, 'renderer', 'index.html'), 'utf8');
+const auditSrc = fs.readFileSync(path.join(__dirname, 'buyer-audit-exe230.cjs'), 'utf8');
+const workflow = fs.readFileSync(
+  path.join(root, '..', '.github', 'workflows', 'buyer-audit.yml'),
+  'utf8',
+);
+
+test('С12: план = полная матрица экранов × тем (5×6=30)', () => {
+  const all = A.planScreenshots([
+    'tabMain',
+    'tabVehicles',
+    'tabSession',
+    'tabProgress',
+    'tabGames',
+  ]);
+  assert.equal(all.shots.length, 30);
+  assert.deepEqual(all.missingRequired, []);
+  assert.equal(all.shots[0].file, 'screen-main-theme-premium.png');
+  assert.equal(all.shots[29].file, 'screen-games-theme-ice.png');
+  for (const theme of A.AUDIT_THEMES) {
+    assert.equal(all.shots.filter((x) => x.theme === theme).length, 5, theme);
+  }
+  const noGames = A.planScreenshots(['tabMain', 'tabVehicles', 'tabSession', 'tabProgress']);
+  assert.equal(noGames.shots.length, 24);
+  assert.deepEqual(noGames.missingRequired, []);
+  const welcome = A.planScreenshots([]);
+  assert.equal(welcome.shots.length, 0);
+  assert.deepEqual(welcome.missingRequired, ['main', 'vehicles', 'session', 'progress']);
+  const expected = A.expectedScreenshotFiles();
+  assert.equal(expected.length, 34);
+  assert.equal(new Set(expected).size, 34);
+  assert.ok(expected.includes('screen-settings-license.png'));
+});
+
+test('С12: синтетический профиль без ключа, дефолты не предвключены', () => {
+  const F = require('./buyer-audit-fixture230.cjs');
+  const store = F.fixtureStore('2026-12-13T00:00:00.000Z');
+  assert.equal(store.settings.apiKey, '');
+  assert.equal(store.settings.uiTheme, 'premium');
+  assert.equal(store.account.nickname, 'BuyerAudit');
+  assert.equal(store.clanStats.tag, 'AUDIT');
+  assert.equal(store.clanStats.careers.length, 3);
+  assert.ok(!('widgetShowTank' in store.settings));
+  assert.match(auditSrc, /runFixturePhase/);
+  assert.match(auditSrc, /writeFixtureProfile/);
+});
+
+test('С12: темы аудита = UI_THEMES renderer, вкладки существуют в DOM исходника', () => {
+  const themesBlock = index.match(/const UI_THEMES = \[([\s\S]*?)\];/);
+  assert.ok(themesBlock, 'UI_THEMES найден');
+  const uiThemes = [...themesBlock[1].matchAll(/\{ v: '([a-z]+)'/g)].map((m) => m[1]);
+  assert.deepEqual([...A.AUDIT_THEMES], uiThemes);
+  for (const s of A.AUDIT_SCREENS) {
+    assert.ok(index.includes('id="' + s.tabId + '"'), s.tabId);
+  }
+});
+
+test('С12: DOM-пробник — известные значения', () => {
+  assert.equal(
+    A.summarizeDomProbe({ screen: 'main', controls: 40, horizontalOverflowPx: 0 }).ok,
+    true,
+  );
+  const bad = A.summarizeDomProbe({
+    screen: 'session',
+    controls: 0,
+    horizontalOverflowPx: 24,
+    undefinedHits: 2,
+    brokenImages: 1,
+  });
+  assert.equal(bad.ok, false);
+  assert.equal(bad.problems.length, 4);
+  assert.equal(A.summarizeDomProbe(null).ok, false);
+});
+
+test('С12: аудит не сохраняет настройки и возвращает дефолт перед инвентарём', () => {
+  assert.ok(!auditSrc.includes('saveSettings'), 'нет saveSettings в аудите');
+  assert.match(auditSrc, /dataset\.uiTheme = 'premium'/);
+  assert.match(auditSrc, /defaultsUntouched: true/);
+  assert.match(auditSrc, /freshProfileDir/);
+});
+
+test('С12: CI workflow — buyer-audit + screenshot-diff с эталонами, warning без манифеста', () => {
+  assert.match(workflow, /buyer-audit-exe230\.cjs --out buyer-audit-out/);
+  assert.match(workflow, /screenshot-diff\.cjs --dir buyer-audit-out/);
+  assert.match(workflow, /buyer-audit-etalons\.json/);
+  // Фаза31: workflow ужесточён до ::error:: (без эталонов diff не
+  // выполнен — это провал, а не предупреждение).
+  assert.match(workflow, /::error::Эталоны buyer-audit не закоммичены/);
+  assert.match(workflow, /buyer-audit-etalons\.candidate\.json --update/);
+  assert.match(workflow, /BLITZ_E2E_STRICT: "1"/);
+});
+
+test('DEL-H2: настройки ключей/лицензии в плане скриншотов, вкладки есть в DOM', () => {
+  assert.deepEqual(
+    A.planSettingsScreenshots().map((s) => s.file),
+    ['screen-settings-keys.png', 'screen-settings-license.png'],
+  );
+  for (const s of A.AUDIT_SETTINGS) {
+    assert.ok(index.includes("tab('" + s.setTab + "'"), s.setTab);
+  }
+  assert.match(auditSrc, /btnSettingsWelcome/);
+  assert.match(auditSrc, /btnSetCloseX/);
+});
+
+test('DEL-H2: дубль функции на экране — проблема, разные функции — нет', () => {
+  // welcome: сохранить+проверить+клан по одному — чисто
+  assert.deepEqual(
+    A.duplicateFunctionProblems('welcome', [
+      'btnSaveKeyLogin',
+      'btnCheckKeyLogin',
+      'btnSearchClan',
+    ]),
+    [],
+  );
+  // настройки-ключи поверх welcome без учёта оверлея дали бы дубль;
+  // пробник режет под-оверлейные контроли, чистая функция ловит оба id
+  const dup = A.duplicateFunctionProblems('settings:keys', ['btnSaveKey', 'btnSaveKeyLogin']);
+  assert.equal(dup.length, 1);
+  assert.match(dup[0], /save-key/);
+  assert.equal(
+    A.duplicateFunctionProblems('main', ['btnSearchClan', 'btnSearchClanMain']).length,
+    1,
+  );
+  assert.deepEqual(A.duplicateFunctionProblems('main', ['btnSearchClanMain', 'btnLicStrip']), []);
+  const probe = A.summarizeDomProbe({
+    screen: 'settings:license',
+    controls: 10,
+    visibleFunctionIds: ['btnLicActivate', 'btnLicStrip'],
+  });
+  assert.equal(probe.ok, true);
+});
+
+test('С12: состояние свежего профиля классифицируется честно', () => {
+  assert.equal(A.classifyAuditState(['tabMain'], []), 'account');
+  assert.equal(A.classifyAuditState([], ['btnSaveKeyLogin', 'btnSearchClan']), 'welcome');
+  assert.equal(A.classifyAuditState([], []), 'unknown');
+  assert.match(auditSrc, /синтетический профиль без ключа/);
+});
+
+test('С12: screenshot-diff — эталон, изменение хэша, пропавший снимок', () => {
+  const D = require('./screenshot-diff.cjs');
+  const png = (w, h, fill) => {
+    const b = Buffer.alloc(33, fill);
+    Buffer.from('89504e470d0a1a0a', 'hex').copy(b, 0);
+    b.write('IHDR', 12, 'ascii');
+    b.writeUInt32BE(w, 16);
+    b.writeUInt32BE(h, 20);
+    return b;
+  };
+  const manifest = { 'a.png': D.describe(png(100, 50, 1)) };
+  assert.deepEqual(D.diffManifest({ 'a.png': D.describe(png(100, 50, 1)) }, manifest), {
+    problems: [],
+    changed: [],
+  });
+  assert.deepEqual(D.diffManifest({ 'a.png': D.describe(png(100, 50, 2)) }, manifest).changed, [
+    'a.png',
+  ]);
+  assert.equal(D.diffManifest({}, manifest).problems.length, 1);
+  assert.equal(
+    D.diffManifest({ 'a.png': D.describe(png(90, 50, 1)) }, manifest).problems.length,
+    1,
+  );
+});

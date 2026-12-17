@@ -95,28 +95,51 @@ test('152: сервис — попап сразу, дедуп, кулдаун, �
     },
     desktopCapturer: {
       getSources: async () => [
-        { thumbnail: { isEmpty: () => false, toPNG: () => Buffer.from('png') } },
+        {
+          name: 'World of Tanks Blitz',
+          thumbnail: {
+            isEmpty: () => false,
+            toBitmap: () => {
+              const b = Buffer.alloc(1600 * 1000 * 4);
+              for (let i = 0; i < b.length; i += 4) {
+                const v = (i / 4) % 200;
+                b[i] = v;
+                b[i + 1] = 255 - v;
+                b[i + 2] = v / 2;
+                b[i + 3] = 255;
+              }
+              return b;
+            },
+            toPNG: () =>
+              Buffer.from(
+                'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8Xw8AAwMCAO+ip1sAAAAASUVORK5CYII=',
+                'base64',
+              ),
+          },
+        }, // Ф31
       ],
     },
     ocrRecognizeText: async () => ({
       text: 'Победа ИС-7 Урон 3200 Фраги 3 Опыт 1100 Кредиты 45000 Медали Воин',
+      confidence: 90, // П26DS-SZ04: контракт движка — уверенность задана
     }),
     showBattleToast: (data) => {
       toast = data;
     },
     log: () => {},
   });
-  const r1 = await svc.captureOnce(1000000);
-  assert.strictEqual(r1.ok, true);
+  const t0 = Date.parse('2026-12-12T07:00:00.000Z'); // ПDJ2-230: не 1970
+  const r1 = await svc.captureOnce(t0);
+  assert.strictEqual(r1.ok, true, r1.reason);
   assert.strictEqual(toast.preliminary, true);
   assert.strictEqual(toast.damage, 3200);
   assert.strictEqual(store.preliminaryBattles.length, 1);
   assert.strictEqual(unlinked, true);
-  const r2 = await svc.captureOnce(1005000); // кулдаун
+  const r2 = await svc.captureOnce(t0 + 5000); // кулдаун
   assert.strictEqual(r2.ok, false);
   assert.strictEqual(store.preliminaryBattles.length, 1);
   const rec = svc.reconcileApiBattle({
-    at: new Date(1060000).toISOString(),
+    at: new Date(t0 + 60000).toISOString(),
     win: true,
     damage: 3200,
     frags: 3,
@@ -604,4 +627,10 @@ test('ПА13 п.6: неизменный кадр пропускает OCR, tmp �
   assert.strictEqual(r2.reason, 'unchanged-frame');
   assert.strictEqual(ocrCalls, 1); // второй раз OCR не гонялся
   svc.stop();
+});
+
+test('ПРЕЗ-230 AO41: T-34 не совпадает внутри T-34-85', () => {
+  assert.strictEqual(A13.parseTankName('играл на T-34-85', ['T-34']), null);
+  assert.strictEqual(A13.parseTankName('играл на T-34', ['T-34']), 'T-34');
+  assert.strictEqual(A13.parseTankName('играл на T-34-85', ['T-34', 'T-34-85']), 'T-34-85');
 });

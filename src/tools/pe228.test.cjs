@@ -66,7 +66,7 @@ test('ПЭ-1 фаза1: Type 59 (id 49) даёт ТТХ без ключа и с�
   assert.equal(view.available, true);
   const text = view.rows.map((r) => r.join(' ')).join('\n');
   assert.match(text, /HP 1\s?370/);
-  assert.match(text, /урон 280 · пробитие 181 мм · перезарядка 8,7 с · DPM 1\s?931/);
+  assert.match(text, /урон 280 · пробитие 181 мм · перезарядка 8,7 с · ДПМ 1\s?931/); // Ф31: подпись ДПМ по-русски
   assert.doesNotMatch(text, /null|undefined|NaN/);
 });
 
@@ -191,7 +191,7 @@ test('ПЭ-2 фаза2: профиль API дополняется локальн
   assert.equal(merged.damage, 280);
   assert.equal(merged.penetration, 181);
   assert.equal(merged.depression, -5); // API-значения не затираются
-  assert.equal(Pe.shouldCacheProfile(merged), true);
+  assert.equal(Pe.shouldCacheProfile(merged), false); // CQ10: api+local не замораживаем в кэше
   assert.equal(Pe.mergeProfile({ hasData: false }, local), local);
   const view = Pe.tankopediaRows(P1.tankSpec(49, Specs), merged, { name: 'Type 59' });
   const text = view.rows.map((r) => r.join(' ')).join('\n');
@@ -250,9 +250,30 @@ test('ПЭ-2: wiring — нет мёртвых TankSpecs.get/p.profile, pe228 в
   assert.ok(html.includes('P1.tankSpec(Number(id), window.TankSpecs)'));
   assert.ok(html.includes('window.Pe228.tankopediaRows'));
   assert.ok(html.includes('<script src="pe228.js" defer></script>'));
-  assert.ok(main.includes("require('./renderer/pe228.js')"));
+  // ОПТ230: тот же ленивый путь, что у pek228 (см. pek228.test.cjs):
+  // main грузит pe228 через lazyRequire-прокси, настоящий require —
+  // при первом обращении внутри обработчика. Спецификатор и покрытие
+  // build.files сверяем матчером pack-completeness, не подстрокой.
+  assert.ok(main.includes("const Pe228 = lazyRequire('./renderer/pe228.js')"));
+  const { moduleSpecs, coveredByFiles } = require('./pack-completeness.js');
+  assert.ok(moduleSpecs(path.join(root, 'main.js')).includes('./renderer/pe228.js'));
+  assert.equal(coveredByFiles('renderer/pe228.js', pkg.build.files), true);
+  assert.equal(
+    coveredByFiles('renderer/pe228.js', ['renderer/**/*', '!renderer/pe228.js']),
+    false,
+    'матчер не ослаблен: позднее исключение снимает покрытие',
+  );
   assert.ok(main.includes('Pe228.localProfile(id,'));
   assert.ok(!main.includes('tankProfileCache[id] = p;'), 'отрицательный кэш убран');
-  assert.ok(pkg.build.files.includes('renderer/pe228.js'), 'pe228.js в build.files');
+  assert.ok(
+    pkg.build.files.includes('renderer/**/*') /* CW33: renderer/pe228.js покрыт renderer-glob */,
+    'pe228.js в build.files',
+  );
   assert.equal(pkg.version, '2.3.0');
+});
+
+test('UP-H1: localProfile tier 10/11/12 сохраняется, 16 — null', () => {
+  const tierOf = (tier) => Pe.localProfile(1, { name: 'KR-1', tier }, null).tier;
+  // Ф31: справочник до XV (ПDH1224D16-ZCN03).
+  assert.deepEqual([tierOf(10), tierOf(11), tierOf(12), tierOf(16)], [10, 11, 12, null]);
 });

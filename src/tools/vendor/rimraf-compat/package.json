@@ -1,0 +1,7 @@
+{
+  "description": "ПTRUFFLE7-230: локальный rimraf-совместимый шим поверх fs.rm. Заменяет rimraf@2.6.3 (glob@7.2.3, GHSA-c6wh-w8c3-cv3g) в цепочке electron-winstaller -> temp. Поддерживает только буквальные пути без glob-магии: temp передаёт именно такие; glob-паттерн = громкая ошибка, не молчаливое удаление не того.",
+  "license": "MIT",
+  "main": "index.js",
+  "name": "rimraf",
+  "version": "6.1.5-compat.1"
+}

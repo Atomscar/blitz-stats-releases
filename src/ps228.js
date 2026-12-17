@@ -1,360 +1,58 @@
 // ps228.js — пакет ПС 2.2.8: снимки и периоды. Жалоба 12 Dec 2026 08:47 CET: вчера +7/100,00%/3 056, а все периоды показали одинаковые +7 с 2026-12-11 за 1 день. Причины: 1) база дня
-// и снимок сеялись в getState() из устаревшей карьеры кэша до свежего
-// запроса — вчерашние бои падали в «сегодня»; 2) снимок дня
-// перезаписывался каждым обновлением (end-of-day); 3) смена аккаунта
-// стирала снимки, импорт перезаписывал историю; 4) серверные снимки
-// не broadcast'ились в UI, статус загрузки не сохранялся.
-// Семантика: снимок даты D — счётчики на НАЧАЛО игрового дня D (первое наблюдение) + end* конца дня; начало не затирается обновлениями того же дня. Исключение — heal: свежий ответ доказал, что последний бой
-// был до начала сегодняшнего дня, а база ниже карьеры (сид из кэша) —
-// база поднимается до карьеры. Legacy-снимки kind:'legacy', exact не дают. Период N дней = карьера минус снимок начала дня (сегодня-(N-1)); нет снимка на границе — ближайший/самый ранний с
+// biome-ignore-all format: компактный модуль (лимит 600 строк), как section-p6-main
+// и снимок сеялись в getState() из устаревшей карьеры кэша до свежего запроса — вчерашние бои падали в «сегодня»; 2) снимок дня перезаписывался каждым обновлением (end-of-day); 3) смена аккаунта стирала снимки, импорт перезаписывал историю; 4) серверные снимки
+// не broadcast'ились в UI, статус загрузки не сохранялся. Семантика: снимок даты D — счётчики на НАЧАЛО игрового дня D (первое наблюдение) + end* конца дня; начало не затирается обновлениями того же дня. Исключение — heal: свежий ответ доказал, что последний бой
+// был до начала сегодняшнего дня, а база ниже карьеры (сид из кэша) — база поднимается до карьеры. Legacy-снимки kind:'legacy', exact не дают. Период N дней = карьера минус снимок начала дня (сегодня-(N-1)); нет снимка на границе — ближайший/самый ранний с
 // честной подписью базы. Невозможная дельта — null («—») +
 // contradiction (Pm228.deltaView), clamp вместо честности нет.
 // Чистые функции без Electron/DOM/сети. ПЭК: снимок хранит xp/endXp (старые — null).
+// Даты/очистка/слияние/запись дня/база дня — ps228-core.js,
+// реэкспорт ниже (API прежний).
+
 const Pm228 = require('./pm228.js');
-const { strictNum, strictInt, strictCount, strictPct, normalizeId } = require('./strict-num230.js');
+const { strictNum, strictInt, strictPct, canonIdValue } = require('./strict-num230.js');
+const { KEEP_DAYS, validDate, shiftDate, dayDiff, fmtDate, counter, cleanEntry, mergeDay,
+  mergeHistory, pruneList, recordDay, ensureDailyBase, insidePeriodBase, rangeEndObserved,
+  serverSnapshotDate, cloneJson, explicitOwner, explicitRegion, regionCanonPS } = require('./ps228-core.js'); /* DH1829D16-ZGP04 */
 
-const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
-const KEEP_DAYS = 400;
-
-function validDate(s) {
-  if (typeof s !== 'string' || !DATE_RE.test(s)) return false;
-  const p = s.split('-');
-  const d = new Date(Date.UTC(+p[0], +p[1] - 1, +p[2]));
-  return d.getUTCFullYear() === +p[0] && d.getUTCMonth() === +p[1] - 1 && d.getUTCDate() === +p[2];
-}
-function shiftDate(dateStr, days) {
-  const p = String(dateStr).split('-');
-  const d = new Date(Date.UTC(+p[0], +p[1] - 1, +p[2] + days));
-  const pad = (v) => String(v).padStart(2, '0');
-  return d.getUTCFullYear() + '-' + pad(d.getUTCMonth() + 1) + '-' + pad(d.getUTCDate());
-}
-function dayDiff(from, to) {
-  const a = String(from).split('-');
-  const b = String(to).split('-');
-  return Math.round(
-    (Date.UTC(+b[0], +b[1] - 1, +b[2]) - Date.UTC(+a[0], +a[1] - 1, +a[2])) / 86400000,
-  );
-}
-function fmtDate(dateStr) {
-  if (!validDate(dateStr)) return String(dateStr || '—');
-  const p = dateStr.split('-');
-  return p[2] + '.' + p[1] + '.' + p[0];
-}
-// ПЧИС230: счётчик снимка — целое >= 0; bool/строка/дробный урон = отказ.
-function counter(v) {
-  return strictCount(v);
-}
-function ownerMatches(entryAccountId, accountId) {
-  if (entryAccountId == null || entryAccountId === '') return true; // legacy без метки — свой
-  if (accountId == null) return true;
-  return String(entryAccountId) === String(accountId);
-}
-
-// Метка времени из будущего (скачок часов/правка) не факт: null,
-// иначе она отравляет first/last слияния навсегда.
-function cleanInstant(v) {
-  if (typeof v !== 'string') return null;
-  const t = Date.parse(v);
-  if (!Number.isFinite(t) || t > Date.now() + 5 * 60 * 1000) return null;
-  return v;
-}
-function cleanEntry(e, accountId, source) {
-  if (!e || typeof e !== 'object' || Array.isArray(e)) return null;
-  if (!validDate(e.date)) return null;
-  if (!ownerMatches(e.accountId != null ? e.accountId : e.account_id, accountId)) return null;
-  const battles = counter(e.regularBattles != null ? e.regularBattles : e.battles);
-  const wins = counter(e.wins);
-  const damage = counter(e.damageDealt != null ? e.damageDealt : e.damage);
-  if (battles == null || wins == null || damage == null) return null;
-  if (wins > battles) return null;
-  if (e.xp != null && counter(e.xp) == null) return null;
-  if (e.endXp != null && counter(e.endXp) == null) return null;
-  if (e.endBattles != null && counter(e.endBattles) == null) return null;
-  if (e.endWins != null && counter(e.endWins) == null) return null;
-  if (e.endDamage != null && counter(e.endDamage) == null) return null;
-  const xp = counter(e.xp);
-  let endXp = counter(e.endXp);
-  if (endXp != null && xp != null && endXp < xp) return null;
-  if (endXp == null) endXp = xp;
-  let endBattles = counter(e.endBattles);
-  let endWins = counter(e.endWins);
-  let endDamage = counter(e.endDamage);
-  if (endBattles == null) {
-    // Частичный end* без endBattles не выбрасываем молча и не
-    // выдумываем бои конца дня — запись противоречива целиком.
-    if (endWins != null || endDamage != null) return null;
-    endBattles = battles;
-    endWins = wins;
-    endDamage = damage;
-  } else {
-    if (endBattles < battles) return null;
-    if (endWins == null) endWins = wins;
-    if (endDamage == null) endDamage = damage;
-    if (endWins < wins || endWins > endBattles || endDamage < damage) return null;
-  }
-  return {
-    date: e.date,
-    regularBattles: battles,
-    wins: wins,
-    damageDealt: damage,
-    winrate: battles ? +((100 * wins) / battles).toFixed(2) : null,
-    avgDamage: battles ? Math.round(damage / battles) : null,
-    accountId: accountId != null ? accountId : e.accountId != null ? e.accountId : null,
-    source: source || e.source || 'local',
-    kind: e.kind === 'start' ? 'start' : 'legacy',
-    firstAt: cleanInstant(e.firstAt),
-    lastAt: cleanInstant(e.lastAt),
-    endBattles: endBattles,
-    endWins: endWins,
-    endDamage: endDamage,
-    xp: xp,
-    endXp: endXp, // ПЭК: опыт снимка (старые снимки — null)
-  };
-}
-
-function mergeDay(a, b) {
-  if (!a) return b;
-  if (!b) return a;
-  const start =
-    b.regularBattles < a.regularBattles ||
-    (b.regularBattles === a.regularBattles &&
-      (b.wins < a.wins || (b.wins === a.wins && b.damageDealt < a.damageDealt)))
-      ? b
-      : a;
-  const endSrc = b.endBattles > a.endBattles ? b : a;
-  // Конец дня — максимум наблюдавшихся счётчиков: start одной записи
-  // может быть выше end другой (wins/damage/xp), и пара start+endSrc
-  // тогда не проходит собственный cleanEntry. Счётчики только растут.
-  const maxOf = (...vals) => {
-    const nums = vals.filter((v) => typeof v === 'number' && Number.isFinite(v));
-    return nums.length ? Math.max(...nums) : null;
-  };
-  const minOf = (...vals) => {
-    const nums = vals.filter((v) => typeof v === 'number' && Number.isFinite(v));
-    return nums.length ? Math.min(...nums) : null;
-  };
-  const byInstant = (vals, pickLast) =>
-    vals
-      .filter(Boolean)
-      .sort((x, y) => Date.parse(x) - Date.parse(y))
-      .slice(pickLast ? -1 : 0, pickLast ? undefined : 1)[0] || null;
-  const sources = new Set([a.source, b.source].filter(Boolean));
-  return {
-    date: a.date,
-    regularBattles: start.regularBattles,
-    wins: start.wins,
-    damageDealt: start.damageDealt,
-    winrate: start.winrate,
-    avgDamage: start.avgDamage,
-    accountId: start.accountId != null ? start.accountId : endSrc.accountId,
-    source: sources.has('local') && sources.has('server') ? 'local+server' : start.source,
-    kind: start.kind === 'start' || endSrc.kind === 'start' ? 'start' : 'legacy',
-    firstAt: byInstant([a.firstAt, b.firstAt], false),
-    lastAt: byInstant([a.lastAt, b.lastAt], true),
-    endBattles: maxOf(a.endBattles, b.endBattles, start.regularBattles),
-    endWins: maxOf(a.endWins, b.endWins, start.wins),
-    endDamage: maxOf(a.endDamage, b.endDamage, start.damageDealt),
-    xp: minOf(a.xp, b.xp),
-    endXp: maxOf(a.endXp, b.endXp, a.xp, b.xp),
-  };
-}
-
-// Слияние локальных и серверных: один день — один снимок, чужие не
-// подмешиваются, будущие отброшены. Монотонная санитизация с конца:
-// снимок со счётчиками выше более позднего (битый сид/правка WG)
-// отбрасывается в dropped, а не clamp'ится и не отравляет период.
-function mergeHistory(opts) {
-  const o = opts || {};
-  const accountId = o.accountId != null ? o.accountId : null;
-  const today = validDate(o.today) ? o.today : null;
-  const byDate = {};
-  let foreign = 0;
-  const add = (raw, source) => {
-    const e = cleanEntry(raw, accountId, source);
-    if (!e) {
-      if (
-        raw &&
-        typeof raw === 'object' &&
-        validDate(raw.date) &&
-        !ownerMatches(raw.accountId != null ? raw.accountId : raw.account_id, accountId)
-      )
-        foreign++;
-      return;
-    }
-    if (today && e.date > today) return;
-    byDate[e.date] = mergeDay(byDate[e.date] || null, e);
-  };
-  for (const e of Array.isArray(o.local) ? o.local : []) add(e, 'local');
-  const srv = o.server;
-  if (Array.isArray(srv)) for (const e of srv) add(e, 'server');
-  else if (srv && typeof srv === 'object') {
-    Object.keys(srv)
-      .sort()
-      .forEach((d) => {
-        const e =
-          srv[d] && typeof srv[d] === 'object' ? Object.assign({}, srv[d], { date: d }) : null;
-        if (e) add(e, 'server');
-      });
-  }
-  const dates = Object.keys(byDate).sort();
-  const kept = [];
-  let dropped = 0;
-  let next = null;
-  for (let i = dates.length - 1; i >= 0; i--) {
-    const e = byDate[dates[i]];
-    if (
-      next &&
-      (e.regularBattles > next.regularBattles ||
-        e.wins > next.wins ||
-        e.damageDealt > next.damageDealt ||
-        e.endBattles > next.regularBattles ||
-        e.endWins > next.wins ||
-        e.endDamage > next.damageDealt ||
-        (e.xp != null && next.xp != null && e.xp > next.xp) ||
-        (e.endXp != null && next.xp != null && e.endXp > next.xp))
-    ) {
-      dropped++;
-      continue;
-    }
-    kept.unshift(e);
-    next = e;
-  }
-  // Счётчики — по реально оставшимся снимкам: дубли одного дня и
-  // будущие/отброшенные localCount не раздувают.
-  return {
-    list: kept,
-    localCount: kept.filter((e) => e.source === 'local' || e.source === 'local+server').length,
-    serverCount: kept.filter((e) => e.source === 'server' || e.source === 'local+server').length,
-    dropped: dropped,
-    foreign: foreign,
-  };
-}
-
-function pruneList(list, today, keepDays) {
-  const keepIn = strictInt(keepDays);
-  const keep = keepIn != null && keepIn > 0 ? keepIn : KEEP_DAYS;
-  if (!validDate(today)) return (list || []).slice(-keep);
-  const cutoff = shiftDate(today, -(keep - 1));
-  // ПЧАС3-230: будущее (скачок часов вперёд и назад) вырезаем, как
-  // mergeHistory, иначе slice(-keep) вытесняет настоящие дни.
-  return (list || []).filter((e) => e && e.date >= cutoff && e.date <= today).slice(-keep);
-}
-
-// Запись наблюдения за день `date`: начало дня сохраняется, конец
-// обновляется; healStart поднимает начало до карьеры (см. шапку).
-// Вход не мутируется; возвращается новый список.
-function recordDay(list, career, date, accountId, opts) {
-  const o = opts || {};
-  const cur = {
-    date: date,
-    regularBattles: career ? counter(career.regularBattles) : null,
-    wins: career ? counter(career.wins) : null,
-    damageDealt: career ? counter(career.damageDealt) : null,
-    xp: career ? counter(career.xp) : null,
-    accountId: accountId,
-    source: 'local',
-    kind: 'start',
-    firstAt: o.nowIso || null,
-    lastAt: o.nowIso || null,
-  };
-  const entry = cleanEntry(cur, accountId, 'local');
-  // Backfill прошлой даты не удаляет более поздние снимки: граница
-  // «сегодня» для слияния/обрезки — самая поздняя известная дата.
-  const latestKnown = (Array.isArray(list) ? list : []).reduce(
-    (m, e) => (e && validDate(e.date) && e.date > m ? e.date : m),
-    validDate(date) ? date : '',
-  );
-  const base = mergeHistory({ local: list, accountId: accountId, today: latestKnown }).list;
-  if (!entry) return base;
-  const i = base.findIndex((e) => e.date === date);
-  if (i < 0) {
-    entry.endBattles = entry.regularBattles;
-    entry.endWins = entry.wins;
-    entry.endDamage = entry.damageDealt;
-    entry.endXp = entry.xp;
-    base.push(entry);
-  } else {
-    const old = base[i];
-    const healed =
-      o.healStart && entry.regularBattles > old.regularBattles
-        ? Object.assign({}, entry, { firstAt: old.firstAt || entry.firstAt })
-        : old;
-    const observed = Object.assign({}, entry, {
-      endBattles: entry.regularBattles,
-      endWins: entry.wins,
-      endDamage: entry.damageDealt,
-      endXp: entry.xp,
-    });
-    base[i] = mergeDay(healed, observed);
-    if (o.healStart && entry.regularBattles > old.regularBattles) {
-      // Heal: начало дня = карьера (боёв сегодня не было), mergeDay
-      // выбрал бы меньшие устаревшие счётчики — ставим явно.
-      base[i].regularBattles = entry.regularBattles;
-      base[i].wins = entry.wins;
-      base[i].damageDealt = entry.damageDealt;
-      base[i].winrate = entry.winrate;
-      base[i].avgDamage = entry.avgDamage;
-      base[i].xp = entry.xp;
-      base[i].kind = 'start';
-    }
-  }
-  return pruneList(
-    base.sort((a, b) => (a.date < b.date ? -1 : 1)),
-    latestKnown,
-    o.keepDays,
-  );
-}
-
-function ensureDailyBase(base, career, today, accountId, opts) {
-  const o = opts || {};
-  if (!career || typeof career !== 'object' || !validDate(today))
-    return { base: base || null, changed: false };
-  const cb = counter(career.regularBattles);
-  const cw = counter(career.wins);
-  const cd = counter(career.damageDealt);
-  if (cb == null || cw == null || cw > cb) return { base: base || null, changed: false };
-  const baseBattles = base ? counter(base.battles) : null;
-  const baseWins = base ? counter(base.wins) : null;
-  const valid =
-    base &&
-    base.date === today &&
-    ownerMatches(base.accountId, accountId) &&
-    baseBattles != null &&
-    baseWins != null &&
-    baseWins <= baseBattles &&
-    baseBattles <= cb &&
-    !(baseBattles === 0 && cb > 0);
-  const baseDamage = base ? counter(base.damage) : null;
-  // Равные бои при других победах/уроне — устаревшая база: свежий
-  // ответ лечит и её, а не только базу ниже карьеры.
-  const staleAtEqual =
-    o.heal &&
-    o.fresh &&
-    baseBattles === cb &&
-    (baseWins !== cw || (cd != null && baseDamage != null && baseDamage !== cd));
-  if (valid && !(o.heal && baseBattles < cb) && !staleAtEqual)
-    return { base: base, changed: false };
-  return {
-    base: {
-      date: today,
-      accountId: accountId,
-      battles: cb,
-      wins: cw,
-      damage: cd,
-      provisional: !o.fresh,
-      seededAt: o.nowIso || null,
-    },
-    changed: true,
-  };
-}
-
+// ПDH0409D16-UV10: регион — только канон продукта eu/na/asia
+// (com — na): 'ru'/'xx' не кладут историю под недостижимый ключ
+// архива, неизвестный регион — legacy-ключ без региона.
+const normRegion = (v) => { const r = typeof v === 'string' ? v.trim().toLowerCase() : ''; return r === 'com' ? 'na' : ['eu', 'na', 'asia', 'ru'].includes(r) ? r : null; }; /* DH1906D16-ZHE01 */
 function deltaFields(cur, base) {
   const pv = Pm228.deltaView(
-    { battles: cur.regularBattles, wins: cur.wins, damage: cur.damageDealt },
-    { battles: base.regularBattles, wins: base.wins, damage: base.damageDealt },
+    { battles: cur.regularBattles, wins: cur.wins, losses: cur.losses != null ? cur.losses : null, damage: cur.damageDealt },
+    { battles: base.regularBattles, wins: base.wins, losses: base.losses != null ? base.losses : null, damage: base.damageDealt }, /* DH1206D16-ZCG05 */
   );
+  // DH0929-DR03: выживаемость/точность периода из счётчиков снимков; старый снимок без полей — null.
+  const d = (a, b) => (counter(a) != null && counter(b) != null && a >= b ? a - b : null);
+  const dSurv = d(cur.survived, base.survived), dShots = d(cur.shots, base.shots), dHits = d(cur.hits, base.hits);
+  // CD-HA03: неполный числитель не округляется в ровно 100, ненулевой — в 0 (класс FP04/GR08).
+  // П27GC-XF12 (остаток TJ03): точный целочисленный half-up, как honestPct/период-танки: float toFixed давал 3/4000=0,07 вместо 0,08.
+  const pctEdge = (part, whole) => { if (!Number.isSafeInteger(part) || !Number.isSafeInteger(whole) || whole <= 0 || part < 0 || part > whole) return null; const v = Number((20000n * BigInt(part) + BigInt(whole)) / (2n * BigInt(whole))) / 100; return part < whole && v >= 100 ? 99.99 : part > 0 && v <= 0 ? 0.01 : v; };
+  pv.survival = pv.battles && dSurv != null && dSurv <= pv.battles ? pctEdge(dSurv, pv.battles) : null; pv.accuracy = pv.battles > 0 && dShots && dHits != null && dHits <= dShots && dShots <= pv.battles * 1000 && dHits <= pv.battles * 1000 ? pctEdge(dHits, dShots) : null; // П24BM-NN03: кап выстрелов/попаданий на бой периода, иначе точность «—»
+  // П25BY-OB06: средний опыт и фраги периода из хранимых счётчиков снимков (xp/frags), капы по точному частному, как web; старый снимок без frags — честный null до накопления, не вечное молчание.
+  const dXp = d(cur.xp, base.xp), dFrags = d(cur.frags, base.frags);
+  pv.avgXp = pv.battles > 0 && dXp != null && dXp / pv.battles <= 10000 ? Math.round(dXp / pv.battles) : null; pv.fragsPerBattle = pv.battles > 0 && dFrags != null && dFrags / pv.battles <= 14 ? /* DH1746D16-ZFZ02 */ Number((200n * BigInt(dFrags) + BigInt(pv.battles)) / (2n * BigInt(pv.battles))) / 100 : null; // ПDH0304D16-UC02 точный half-up: 107/40=2,675 — 2,68
+  const secBadZFZ = (() => { // DH1746D16-ZFZ08 заданный вторичный счётчик вне капа дельты — противоречие периода
+    if (pv.battles == null || pv.battles < 0) return false;
+    const pairs = [[cur.survived, base.survived, 1], [cur.frags, base.frags, 14], [cur.xp, base.xp, 10000], [cur.shots, base.shots, 1000], [cur.hits, base.hits, 1000]];
+    for (const [a, b, cap] of pairs) {
+      if (counter(a) == null || counter(b) == null) continue;
+      const dd = a - b;
+      if (dd < 0 || dd > pv.battles * cap) return true;
+    }
+    if (counter(cur.hits) != null && counter(base.hits) != null && counter(cur.shots) != null && counter(base.shots) != null && cur.hits - base.hits > cur.shots - base.shots) return true;
+    return false;
+  })();
+  if (secBadZFZ && !pv.contradiction) { pv.contradiction = true; pv.note = 'Вторичные счётчики периода невозможны за это число боёв — цифры источников расходятся, значение скрыто.'; } // DH1746D16-ZFZ08
+  // П27FD-VW03 (остаток OD08): противоречие периода гасит все производные одним гейтом, как сессия.
+  if (pv.contradiction) pv.winrate = pv.avgDamage = pv.survival = pv.accuracy = pv.avgXp = pv.fragsPerBattle = null;
   return pv;
 }
+
+// ПDH0214D16-TM06: первый час дня — по поясу снятия снимка (tzOffsetMin), не текущему; без пояса exact не доказан.
+const lateFirstOf = (base) => !base || !base.firstAt || !Number.isFinite(Date.parse(base.firstAt)) || !Number.isInteger(base.tzOffsetMin) || base.tzOffsetMin < -720 || base.tzOffsetMin > 840 || Date.parse(base.firstAt) < Date.parse(base.date + 'T05:00:00Z') - base.tzOffsetMin * 60000 || Date.parse(base.firstAt) > Date.parse(base.date + 'T06:00:00Z') - base.tzOffsetMin * 60000; // ПDH0314D16-UE01 окно первого наблюдения 05:00–06:00 дня границы: вечер накануне — не exact
 
 // Период последних `days` игровых дней, включая сегодня.
 function periodDelta(list, career, days, today) {
@@ -369,53 +67,86 @@ function periodDelta(list, career, days, today) {
   )
     return { hasData: false, days: days };
   days = daysInt;
-  const merged = mergeHistory({ local: list, accountId: career.accountId, today: today }).list;
+  // EZ06-230: конец периода — дата карьеры (snapshotDate устаревшей
+  // keyless-карьеры/кэша), не сегодня: период не подписывается
+  // сегодняшним днём при карьере трёхдневной давности.
+  const careerDateFuture = Boolean(career.snapshotDate) && (!validDate(career.snapshotDate) || career.snapshotDate > today); // DH1554-JR06 будущая/битая дата — не exact
+  const careerEnd =
+    validDate(career.snapshotDate) && career.snapshotDate < today ? career.snapshotDate : today;
+  const merged = mergeHistory({ local: list, accountId: career.accountId, region: career.region, today: careerEnd }).list; // DH1714-LM04
   if (!merged.length) return { hasData: false, days: days };
-  const boundary = shiftDate(today, -(days - 1));
+  const boundary = shiftDate(careerEnd, -(days - 1));
   let base = null;
   for (const e of merged) if (e.date <= boundary) base = e;
-  const shortHistory = !base;
+  let shortHistory = !base;
+  // ПCZ1-230: база раньше границы периода включает бои ДО периода —
+  // честного ответа за запрошенные N дней нет («—»), а не 195 дней
+  // под подписью «7 дней». Короткая история (база внутри периода)
+  // по-прежнему показывается с честной подписью.
+  // AH9: база до 7 дней раньше границы (серверный снимок 03:00) —
+  // честно показываем фактический срок, не отказ и не «ровно N дней».
+  if (base && base.date < shiftDate(boundary, -7)) {
+    // CE07-230: снимок внутри периода — честный короткий период.
+    const inside = insidePeriodBase(merged, boundary, careerEnd);
+    if (!inside) {
+      const label = 'нет снимка на границе периода (' + fmtDate(boundary) + ')';
+      return { hasData: false, days, boundaryDate: boundary, coveredDays: 0, baseLabel: label };
+    }
+    base = inside;
+    shortHistory = true;
+  }
   if (!base) base = merged[0];
-  const historyDays = Math.max(0, dayDiff(base.date, today));
+  const historyDays = Math.max(0, dayDiff(base.date, careerEnd));
   const coveredDays = historyDays + 1;
-  const exact = !shortHistory && base.date === boundary && base.kind === 'start';
+  const endAboveCareer = (counter(base.endBattles) != null && counter(career.regularBattles) != null && base.endBattles > career.regularBattles) || (counter(base.endWins) != null && counter(career.wins) != null && base.endWins > career.wins) || (counter(base.endLosses) != null && counter(career.losses) != null && base.endLosses > career.losses) || (counter(base.endDamage) != null && counter(career.damageDealt) != null && base.endDamage > career.damageDealt); /* ПDH1246D16-ZCV01 конец дня выше карьеры и по поражениям */ // П24BA-MB04: конец дня базы выше карьеры — противоречие, не exact
+  const lateFirst = lateFirstOf(base); /* П29RS29-RS05+ПDH0214D16-TM06 нет метки/пояса — exact не доказан */ const exact = !careerDateFuture && !endAboveCareer && !shortHistory && base.date === boundary && base.kind === 'start' && !lateFirst; // DH1554-JR06 + П24BJ-ND06: exact только при первом наблюдении в первый час игрового дня (05:00–06:00), позднее бои начала дня могли не попасть
   const pv = deltaFields(career, base);
-  const baseLabel = exact
-    ? 'с ' + fmtDate(base.date)
-    : shortHistory
-      ? 'с ' + fmtDate(base.date) + ' · история ' + historyDays + ' дн. — период ещё не накоплен'
-      : base.date === boundary
-        ? 'с ' + fmtDate(base.date) + ' · снимок старого формата'
-        : 'с ' +
-          fmtDate(base.date) +
-          ' · за ' +
-          coveredDays +
-          ' дн. (нет снимка на границе периода)';
+  if (endAboveCareer) { pv.contradiction = true; pv.note = 'Конец дня базы выше карьеры — цифры источников расходятся, значение скрыто.'; pv.battles = pv.wins = pv.damage = pv.winrate = pv.avgDamage = pv.survival = pv.accuracy = pv.avgXp = pv.fragsPerBattle = null; } // П25BY-OB06
+  const baseLabel = careerDateFuture ? 'с ' + fmtDate(base.date) + ' · дата карьеры в будущем или битая — конец периода не подтверждён'
+    : endAboveCareer ? 'с ' + fmtDate(base.date) + ' · конец дня базы выше карьеры — противоречие источников'
+    : pv.contradiction ? 'с ' + fmtDate(base.date) + ' · цифры источников расходятся — значение скрыто' // П27FD-VW03
+    : exact ? 'с ' + fmtDate(base.date)
+    : shortHistory ? 'с ' + fmtDate(base.date) + ' · история ' + historyDays + ' дн. — период ещё не накоплен'
+    : base.date === boundary ? 'с ' + fmtDate(base.date) + (lateFirst ? (base.firstAt && Number.isInteger(base.tzOffsetMin) ? ' · первое наблюдение дня поздно — бои начала дня могли не попасть в период' : base.firstAt ? ' · пояс первого наблюдения неизвестен — точность периода не доказана' : ' · момент первого наблюдения неизвестен — бои начала дня могли не попасть в период') : ' · снимок старого формата')
+    : 'с ' + fmtDate(base.date) + ' · за ' + coveredDays + ' дн. (нет снимка на границе периода)';
   return {
     hasData: true,
     days: days,
     date: base.date,
     fromDate: base.date,
-    toDate: today,
+    toDate: careerEnd,
     boundaryDate: boundary,
-    exact: exact,
+    exact: exact && !pv.contradiction, // П27FD-VW03: спорная дельта не exact
     shortHistory: shortHistory,
     historyDays: historyDays,
     coveredDays: coveredDays,
     baseLabel: baseLabel,
-    battles: pv.battles,
-    wins: pv.wins,
-    damage: pv.damage,
-    winrate: pv.winrate,
-    avgDamage: pv.avgDamage,
-    winrateDelta:
-      pv.winrate != null && strictPct(career.winrate) != null
-        ? +(pv.winrate - strictPct(career.winrate)).toFixed(2)
-        : null,
-    avgDamageDelta:
-      pv.avgDamage != null && strictNum(career.avgDamage) != null && career.avgDamage >= 0
-        ? pv.avgDamage - career.avgDamage
-        : null,
+    battles: pv.battles, wins: pv.wins, damage: pv.damage, winrate: pv.winrate, avgDamage: pv.avgDamage, survival: pv.survival, accuracy: pv.accuracy, avgXp: pv.avgXp, fragsPerBattle: pv.fragsPerBattle, // DH0929-DR03 + П25BY-OB06
+    // ПCZ2-230: дельты против карьеры считаются из счётчиков карьеры,
+    // а не из полей winrate/avgDamage (они могут быть чужими/битыми).
+    winrateDelta: (() => {
+      const cb = counter(career.regularBattles);
+      const cw = counter(career.wins);
+      const careerWr = cb && cw != null && cw <= cb ? (100 * cw) / cb : strictPct(career.winrate);
+      // П27GC-XF03 класс: дельта из точных дробей одним округлением, округлённый pv.winrate повторно не округляется.
+      if (!(pv.winrate != null && pv.battles > 0 && pv.wins != null && careerWr != null)) return null; if (cb && cw != null && cw <= cb) { const numD = 100n * (BigInt(pv.wins) * BigInt(cb) - BigInt(cw) * BigInt(pv.battles)); const denD = BigInt(pv.battles) * BigInt(cb); const absD = numD < 0n ? -numD : numD; const centsD = (200n * absD + denD) / (2n * denD); return Number(numD < 0n ? -centsD : centsD) / 100; } const rawD = (100 * pv.wins) / pv.battles - careerWr; const sD = String(Number(rawD.toFixed(10))); const mD = /^(-?)(\d+)(?:\.(\d+))?$/.exec(sD); if (!mD) return +rawD.toFixed(2); const fD = (mD[3] || '') + '000'; let cD = Number(mD[2]) * 100 + Number(fD.slice(0, 2)); if (fD[2] >= '5') cD += 1; return (mD[1] ? -cD : cD) / 100; // ПDH0304D16-UC02 дельта half-up по точной дроби/десятичной записи, не float-toFixed
+    })(),
+    avgDamageDelta: (() => {
+      const cb = counter(career.regularBattles);
+      const cd = counter(career.damageDealt);
+      const careerAvg =
+        cb && cd != null && cd <= Math.max(cb * 20000, 50000) /* DH0006D17-ZKT02 */
+          ? cd / cb
+          : strictNum(career.avgDamage) != null &&
+              career.avgDamage >= 0 &&
+              career.avgDamage <= (cb ? Math.max(20000, 50000 / cb) : 50000) /* DH0006D17-ZKT02 */
+            ? career.avgDamage
+            : null;
+      // П27GC-XF03: точное среднее периода pv.damage/pv.battles, не округлённый pv.avgDamage (двойное округление: точная +0,98 печаталась 0).
+      if (!(pv.avgDamage != null && pv.battles > 0 && pv.damage != null && careerAvg != null)) return null;
+      if (cb && cd != null && cd <= Math.max(cb * 20000, 50000)) { const numA /* DH0006D17-ZKT02 */ = BigInt(pv.damage) * BigInt(cb) - BigInt(cd) * BigInt(pv.battles); const denA = BigInt(pv.battles) * BigInt(cb); const absA = numA < 0n ? -numA : numA; const roundA = (2n * absA + denA) / (2n * denA); return Number(numA < 0n ? -roundA : roundA); } /* ПDH1246D16-ZCV03 симметричный half-up от нуля по точной дроби: -0,5 даёт -1, как +0,5 даёт +1 */
+      const rawA = pv.damage / pv.battles - careerAvg; return Math.sign(rawA) * Math.round(Math.abs(rawA)); /* ПDH1246D16-ZCV03 fallback среднего карьеры тем же симметричным округлением */
+    })(),
     contradiction: pv.contradiction,
     contradictionNote: pv.note,
   };
@@ -431,47 +162,65 @@ function rangeDelta(list, career, fromDate, toDate, today) {
   ) {
     return { hasData: false };
   }
-  const merged = mergeHistory({ local: list, accountId: career.accountId, today: today }).list;
+  const merged = mergeHistory({ local: list, accountId: career.accountId, region: career.region, today: today }).list; // DH1714-LM04
   if (!merged.length) return { hasData: false };
   let base = null;
   for (const e of merged) if (e.date <= fromDate) base = e;
   if (!base) return { hasData: false };
+  // ПCZ1-230: база раньше начала диапазона включает чужие дни.
+  if (base.date < fromDate) return { hasData: false };
   let end = null;
   let endDate = null;
-  if (toDate >= today) {
-    end = {
-      regularBattles: career.regularBattles,
-      wins: career.wins,
-      damageDealt: career.damageDealt,
-    };
-    endDate = today;
+  let endObserved = false; let endPartialDay = false; let endLegacyNextDay = false; // CE04-230; П24BA-MB03: end* выше начала дня — бои дня частично учтены; П27GC-XF04 legacy следующего дня
+  // EZ06-230: живая карьера заканчивается своей датой, не сегодня.
+  const careerEnd =
+    validDate(career.snapshotDate) && career.snapshotDate < today ? career.snapshotDate : today;
+  if (toDate >= careerEnd) {
+    end = { regularBattles: career.regularBattles, wins: career.wins, losses: career.losses, damageDealt: career.damageDealt, survived: career.survived, shots: career.shots, hits: career.hits, xp: career.xp, frags: career.frags }; /* ПDH1246D16-ZCV01 конец диапазона несёт поражения */ // П25BY-OB06
+    endDate = careerEnd;
+    endObserved = true;
   } else {
     const after = merged.find((e) => e.date > toDate);
     const onDay = merged.find((e) => e.date === toDate);
-    if (after) {
+    if (after && after.date === shiftDate(toDate, 1)) {
+      // Снимок начала следующего дня = конец запрошенного дня.
+      // DH1114-FJ03: legacy мог быть концом своего дня — exact не даёт.
       end = after;
-      endDate = shiftDate(after.date, -1);
-    } else if (onDay) {
-      end = { regularBattles: onDay.endBattles, wins: onDay.endWins, damageDealt: onDay.endDamage };
       endDate = toDate;
+      endObserved = after.kind === 'start';
+      endLegacyNextDay = after.kind !== 'start'; // П27GC-XF04: момент legacy-снимка неизвестен, его счётчики уже включают бои toDate
+    } else if (onDay) {
+      end = { regularBattles: onDay.endBattles, wins: onDay.endWins, losses: onDay.endLosses, damageDealt: onDay.endDamage, survived: onDay.endSurvived, shots: onDay.endShots, hits: onDay.endHits, xp: onDay.endXp, frags: onDay.endFrags }; /* ПDH1246D16-ZCV01 */ // П25BY-OB06
+      endDate = toDate;
+      // EZ02-230: конец диапазона дальше даты карьеры не наблюдается.
+      // CE04-230: end* из начала дня (legacy) — не exact.
+      endObserved = rangeEndObserved(onDay);
+      endPartialDay = (onDay.endBattles != null && onDay.endBattles > onDay.regularBattles) || (onDay.endWins != null && onDay.endWins > onDay.wins) || (onDay.endDamage != null && onDay.endDamage > onDay.damageDealt); // П24BA-MB03
     } else return { hasData: false };
   }
+  // П31E-FX08: конец раньше базы (карьера устарела раньше начала
+  // диапазона) — честный отказ, не инвертированная подпись периода.
+  if (endDate < base.date) return { hasData: false };
   const pv = deltaFields(end, base);
-  const exact = base.date === fromDate && base.kind === 'start' && endDate === toDate;
+  const exact = !pv.contradiction && base.date === fromDate && base.kind === 'start' && endDate === toDate && endObserved && !lateFirstOf(base); // П24BJ-ND06 + П27FD-VW03 + П29RS29-RS05 + ПDH0214D16-TM06
+  const endStartOfDay = endDate === toDate && !endObserved && !endPartialDay && !endLegacyNextDay && toDate < careerEnd; // DH1554-JR01 конец-начало дня: бои toDate не учтены; П24BA-MB03 частичный день не обратный интервал; П27GC-XF04 legacy следующего дня — не начало дня
+  const covered = Math.max(0, dayDiff(base.date, endDate)) + (endStartOfDay ? 0 : 1);
+  // RI04-0026 (остаток MB03): однодневный диапазон, конец которого —
+  // начало того же дня без доказанного конца дня: covered=0 и подпись
+  // обратным интервалом. Честный отказ вместо hasData с нулём боёв.
+  if (covered === 0) return { hasData: false, reason: 'one-day-no-end', note: 'Однодневный период без доказанного конца дня: бои этого дня не учтены снимками, дельта недоступна.' };
+  const labelEnd = endStartOfDay ? shiftDate(endDate, -1) : endDate;
   return {
     hasData: true,
     date: base.date,
     fromDate: base.date,
     toDate: endDate,
-    days: Math.max(0, dayDiff(base.date, endDate)) + 1,
+    days: covered,
+    coveredDays: covered,
     exact: exact,
     baseLabel:
-      'с ' + fmtDate(base.date) + ' по ' + fmtDate(endDate) + (exact ? '' : ' (ближайшие снимки)'),
-    battles: pv.battles,
-    wins: pv.wins,
-    damage: pv.damage,
-    winrate: pv.winrate,
-    avgDamage: pv.avgDamage,
+      'с ' + fmtDate(base.date) + ' по ' + fmtDate(labelEnd) + (exact ? '' : ' (ближайшие снимки' + (endStartOfDay ? '; бои ' + fmtDate(endDate) + ' не учтены)' : endLegacyNextDay ? '; момент снимка следующего дня неизвестен, его бои могли попасть в период)' : endPartialDay ? '; конец дня не доказан)' : ')')), // П27GC-XF04 подпись сходится с дельтой и coveredDays
+    battles: pv.battles, wins: pv.wins, damage: pv.damage, winrate: pv.winrate, avgDamage: pv.avgDamage, survival: pv.survival, accuracy: pv.accuracy, avgXp: pv.avgXp, fragsPerBattle: pv.fragsPerBattle, // DH0929-DR03 + П25BY-OB06
     winrateDelta: null,
     avgDamageDelta: null,
     contradiction: pv.contradiction,
@@ -482,7 +231,7 @@ function rangeDelta(list, career, fromDate, toDate, today) {
 function dailySeries(list, career, today) {
   const merged = mergeHistory({
     local: list,
-    accountId: career ? career.accountId : null,
+    accountId: career ? career.accountId : null, region: career ? career.region : null,
     today: today,
   }).list;
   const points = [];
@@ -495,75 +244,127 @@ function dailySeries(list, career, today) {
       end = next;
       spanDays = Math.max(1, dayDiff(cur.date, next.date));
     } else if (career && validDate(today) && cur.date <= today) {
-      end = {
-        regularBattles: career.regularBattles,
-        wins: career.wins,
-        damageDealt: career.damageDealt,
-      };
-      spanDays = Math.max(1, dayDiff(cur.date, today) + (cur.date === today ? 0 : 1));
-      if (cur.date === today) spanDays = 1;
+      // ПDH0409D16-UV15: будущая/битая snapshotDate карьеры — конец
+      // периода не подтверждён (как periodDelta JR06): точка до
+      // сегодня молча не тянется и как факт не публикуется.
+      if (career.snapshotDate && (!validDate(career.snapshotDate) || career.snapshotDate > today)) continue;
+      // EZ06-230: последняя точка — до даты карьеры, не до сегодня.
+      const careerEnd =
+        validDate(career.snapshotDate) && career.snapshotDate < today
+          ? career.snapshotDate
+          : today;
+      if (cur.date > careerEnd) continue;
+      end = { regularBattles: career.regularBattles, wins: career.wins, losses: career.losses, damageDealt: career.damageDealt, survived: career.survived, shots: career.shots, hits: career.hits, xp: career.xp, frags: career.frags }; /* ПDH1246D16-ZCV01 дневная серия несёт поражения */ // П25BY-OB06
+      spanDays = Math.max(1, dayDiff(cur.date, careerEnd) + (cur.date === careerEnd ? 0 : 1));
+      if (cur.date === careerEnd) spanDays = 1;
+    }
+    // AH1/AH2 + DH1114-FJ12: конец дня — точка дня, только если боёв
+    // интервала за ним не осталось; иначе span-точка всего интервала.
+    if (spanDays !== 1 && cur.endBattles != null && cur.endWins != null && cur.endDamage != null && cur.endBattles >= end.regularBattles && cur.endWins >= end.wins && cur.endDamage >= end.damageDealt) {
+      end = { regularBattles: cur.endBattles, wins: cur.endWins, losses: cur.endLosses, damageDealt: cur.endDamage, survived: cur.endSurvived, shots: cur.endShots, hits: cur.endHits, xp: cur.endXp, frags: cur.endFrags }; /* ПDH1246D16-ZCV01 */ // П25BY-OB06
+      spanDays = 1;
     }
     if (!end) continue;
     const pv = deltaFields(end, cur);
     if (pv.contradiction || !pv.battles) continue;
     points.push({
       date: cur.date,
-      battles: pv.battles,
-      wins: pv.wins,
-      damage: pv.damage,
-      winrate: pv.winrate,
-      avgDamage: pv.avgDamage,
-      spanDays: spanDays,
+      battles: pv.battles, wins: pv.wins, damage: pv.damage, winrate: pv.winrate, avgDamage: pv.avgDamage, survival: pv.survival, accuracy: pv.accuracy, avgXp: pv.avgXp, fragsPerBattle: pv.fragsPerBattle, // DH0929-DR03 + П25BY-OB06
+      spanDays: spanDays, startDate: cur.date, endDate: shiftDate(cur.date, spanDays - 1), partial: spanDays > 1,
     });
   }
   return points;
 }
 
-function explicitOwner(value) {
-  if (!value || typeof value !== 'object') return null;
-  return normalizeId(value.accountId != null ? value.accountId : value.account_id);
+// FY14-230: запись считается только если реально применилась (frozen store).
+function setStoreField(obj, key, value) {
+  try {
+    obj[key] = value;
+  } catch (_e) {
+    return false;
+  }
+  return obj[key] === value;
 }
-function archiveAccount(store, ownerId) {
-  const owner = normalizeId(ownerId);
+const mergeDaySnapsEW = /* П27EW-VO12 архив+текущие, валидные даты, кап 400; П29PO29-PO04 кап будущего до обрезки, как prune UZ06: локальное завтра календарно */ (a, b) => { const limitPO = new Date(Date.now()); limitPO.setDate(limitPO.getDate() + 1); const limitKeyPO = limitPO.getFullYear() + '-' + String(limitPO.getMonth() + 1).padStart(2, '0') + '-' + String(limitPO.getDate()).padStart(2, '0'); const out = {}; for (const src of [a, b]) { if (!src || typeof src !== 'object' || Array.isArray(src)) continue; for (const d of Object.keys(src)) { if (!validDate(d) || d > limitKeyPO || !src[d] || typeof src[d] !== 'object' || Array.isArray(src[d])) continue; out[d] = Object.assign({}, out[d] || {}, cloneJson(src[d])); } } const capped = {}; for (const k of Object.keys(out).sort().slice(-400)) capped[k] = out[k]; return capped; };
+function archiveAccount(store, ownerId, region) {
+  const owner = canonIdValue(ownerId); // ПDH0626D16-XD07
   if (!store || typeof store !== 'object' || owner == null) return false;
+  const setField = setStoreField;
   if (
     !store.snapshotsByAccount ||
     typeof store.snapshotsByAccount !== 'object' ||
     Array.isArray(store.snapshotsByAccount)
-  )
-    store.snapshotsByAccount = {};
-  const key = String(owner);
-  const prev =
-    store.snapshotsByAccount[key] && typeof store.snapshotsByAccount[key] === 'object'
-      ? store.snapshotsByAccount[key]
-      : {};
+  ) {
+    if (!setField(store, 'snapshotsByAccount', {})) return false;
+  }
+  const reg = normRegion(region); const key = reg ? String(owner) + ':' + reg : String(owner); // DH1714-LM04
+  const prevRaw = store.snapshotsByAccount[key] || (reg && store.snapshotsByAccount[String(owner)] && !normRegion(store.snapshotsByAccount[String(owner)].region) ? store.snapshotsByAccount[String(owner)] : null);
+  const prev = prevRaw && typeof prevRaw === 'object' ? prevRaw : {};
   const merged = mergeHistory({
     local: (Array.isArray(prev.snapshots) ? prev.snapshots : []).concat(
       Array.isArray(store.snapshots) ? store.snapshots : [],
     ),
-    accountId: owner,
+    accountId: owner, region: reg,
+    // FY13-230: снимок из 2099 в архив не попадает (кап — завтра).
+    today: shiftDate(new Date().toISOString().slice(0, 10), 1),
   }).list;
   // Чужие dailyBase/serverSnapshots под новым владельцем не архивируем:
   // владелец обязан совпадать явно.
-  const serverSnapshots =
-    explicitOwner(store.serverSnapshots) === owner
-      ? store.serverSnapshots
-      : explicitOwner(prev.serverSnapshots) === owner
-        ? prev.serverSnapshots
-        : null;
-  const dailyBase =
-    explicitOwner(store.dailyBase) === owner
-      ? store.dailyBase
-      : explicitOwner(prev.dailyBase) === owner
-        ? prev.dailyBase
-        : null;
-  store.snapshotsByAccount[key] = {
+  // П24BJ-ND03: серверные снимки и база дня архивируются только при
+  // совпадении региона, как снимки: eu-данные в архив na не ложатся.
+  const regionOk = (v) => { const rc = regionCanonPS(v); return !rc.conflict && !(rc.given && !rc.key) && (!rc.key || !reg || rc.key === reg); }; /* DH1829D16-ZGP04 ПDH0409D16-UV10 */
+  const serverSnapshots = cloneJson(explicitOwner(store.serverSnapshots) === owner && regionOk(store.serverSnapshots) ? store.serverSnapshots : explicitOwner(prev.serverSnapshots) === owner && regionOk(prev.serverSnapshots) ? prev.serverSnapshots : null);
+  const dailyBase = cloneJson(explicitOwner(store.dailyBase) === owner && regionOk(store.dailyBase) ? store.dailyBase : explicitOwner(prev.dailyBase) === owner && regionOk(prev.dailyBase) ? prev.dailyBase : null);
+  const scopedOwner = canonIdValue(store.accountScopedOwnerId);
+  const accountOwner = explicitOwner(store.account); /* DH1829D16-ZGP04 */
+  const scopedRegion = normRegion(store.accountScopedOwnerRegion);
+  const accountRegion = explicitRegion(store.account); /* DH1829D16-ZGP04 */
+  const currentProven =
+    (scopedOwner === owner || (scopedOwner == null && accountOwner === owner)) &&
+    !(scopedOwner === owner && scopedRegion && reg && scopedRegion !== reg) &&
+    !(scopedOwner == null && accountOwner === owner && accountRegion && reg && accountRegion !== reg); // ПDH0626D16-XD06 текущие снимки только при доказанном владельце
+  const cmpSnapshots = (() => {
+    // BM07 снимки соперников архивируются по аккаунту с капом
+    const src =
+      currentProven &&
+      store.cmpSnapshots &&
+      typeof store.cmpSnapshots === 'object' &&
+      !Array.isArray(store.cmpSnapshots)
+        ? store.cmpSnapshots
+        : prev.cmpSnapshots;
+    if (!src || typeof src !== 'object' || Array.isArray(src)) return null;
+    const dateMs = (k) => { // П26DJ-RY07 валидированная дата + тай-брейк ключом
+      const m = /^(\d{4})-(\d{1,2})-(\d{1,2})$/.exec(String((src[k] || {}).date || ''));
+      if (!m) return -Infinity;
+      const t = Date.UTC(+m[1], +m[2] - 1, +m[3]);
+      const dt = new Date(t);
+      return dt.getUTCFullYear() === +m[1] && dt.getUTCMonth() === +m[2] - 1 && dt.getUTCDate() === +m[3] ? t : -Infinity;
+    };
+    const keys = Object.keys(src)
+      .sort((a, b) => dateMs(a) - dateMs(b) || String(a).localeCompare(String(b)))
+      .slice(-50);
+    const out = {};
+    keys.forEach((k) => {
+      out[k] = cloneJson(src[k]);
+    });
+    return out;
+  })();
+  const cleanServerStatusZCO = (v) => v && typeof v === 'object' && !Array.isArray(v) && (v.state === 'ok' || v.state === 'error') ? { state: v.state, at: typeof v.at === 'string' ? v.at.slice(0, 40) : null, updatedAt: typeof v.updatedAt === 'string' ? v.updatedAt.slice(0, 40) : null, count: Number.isSafeInteger(v.count) && v.count >= 0 ? v.count : null } : null; /* ПDH1224D16-ZCO05 статус серверных снимков архивируется с датой данных */
+  const serverSnapsStatusZCO = serverSnapshots ? cleanServerStatusZCO(currentProven && explicitOwner(store.serverSnapshots) === owner ? store.serverSnapsStatus : prev.serverSnapsStatus) : null;
+  const archiveEntry = {
+    region: reg,
+    cmpSnapshots: cmpSnapshots, tankSnapshots: mergeDaySnapsEW(prev.tankSnapshots, currentProven ? store.tankSnapshots : null), masterySnapshots: mergeDaySnapsEW(prev.masterySnapshots, currentProven ? store.masterySnapshots : null), // П27EW-VO12 + ПDH0626D16-XD06
     snapshots: merged.slice(-400),
     serverSnapshots: serverSnapshots,
     dailyBase: dailyBase,
-    lastServerSnapsFetchAt: store.lastServerSnapsFetchAt || prev.lastServerSnapsFetchAt || null,
+    serverSnapsStatus: serverSnapsStatusZCO, /* ПDH1224D16-ZCO05 */
+    lastServerSnapsFetchAt: (currentProven ? store.lastServerSnapsFetchAt : null) || prev.lastServerSnapsFetchAt || null,
     archivedAt: Date.now(),
   };
+  if (!setField(store.snapshotsByAccount, key, archiveEntry)) return false;
+  // П24BJ-ND03: legacy-архив принят в регион — legacy-ключ удаляется,
+  // та же история не восстановится потом в другой регион.
+  if (reg && prevRaw && prevRaw === store.snapshotsByAccount[String(owner)]) delete store.snapshotsByAccount[String(owner)];
   // ПСКАЛ5-230: cap числа аккаунтов в архиве (LRU по archivedAt,
   // старые записи без метки — по последней дате снимка): переключение
   // аккаунтов (семья/тесты) не растит store без конца (50 аккаунтов ×
@@ -586,60 +387,127 @@ function archiveAccount(store, ownerId) {
       .forEach((k) => {
         delete store.snapshotsByAccount[k];
       });
+    // FY14-230: невытесненный архив — честный false, не false-green.
+    if (Object.keys(store.snapshotsByAccount).length > MAX_ARCHIVED_ACCOUNTS) return false;
   }
   return true;
 }
-function restoreAccount(store, accountId) {
-  const owner = normalizeId(accountId);
+function restoreAccount(store, accountId, region) {
+  const owner = canonIdValue(accountId); // ПDH0626D16-XD07
   if (!store || typeof store !== 'object' || owner == null) return false;
-  const arch =
-    store.snapshotsByAccount &&
-    typeof store.snapshotsByAccount === 'object' &&
-    !Array.isArray(store.snapshotsByAccount)
-      ? store.snapshotsByAccount[String(owner)]
-      : null;
+  const reg = normRegion(region); const byAcc = store.snapshotsByAccount && typeof store.snapshotsByAccount === 'object' ? store.snapshotsByAccount : {};
+  const archByKey = reg ? byAcc[String(owner) + ':' + reg] : null; const archLegacy = byAcc[String(owner)];
+  const arch = archByKey && typeof archByKey === 'object' ? archByKey
+    : archLegacy && typeof archLegacy === 'object' && !Array.isArray(archLegacy) && !regionCanonPS(archLegacy).conflict && !(regionCanonPS(archLegacy).given && !regionCanonPS(archLegacy).key) && (!regionCanonPS(archLegacy).key || regionCanonPS(archLegacy).key === reg) ? archLegacy : null; /* DH1829D16-ZGP04 ПDH0409D16-UV10 */
   if (!arch || typeof arch !== 'object') return false;
-  store.snapshots = mergeHistory({
+  const setField = (key, value) => setStoreField(store, key, value); // FY14-230
+  const restored = mergeHistory({
     local: (Array.isArray(arch.snapshots) ? arch.snapshots : []).concat(
       Array.isArray(store.snapshots) ? store.snapshots : [],
     ),
-    accountId: owner,
+    accountId: owner, region: reg,
+    today: shiftDate(new Date().toISOString().slice(0, 10), 1),
   }).list;
-  if (!store.serverSnapshots && explicitOwner(arch.serverSnapshots) === owner) {
-    store.serverSnapshots = arch.serverSnapshots;
+  // JV20-230: восстановление атомарно — отказ записи одного поля
+  // (frozen/non-writable) откатывает уже применённые, а не оставляет
+  // store наполовину восстановленным при честном false.
+  const planned = [['snapshots', restored]];
+  // CM38: чужие существующие заменяются своим архивом.
+  const archRegionOk = (v) => { const rc = regionCanonPS(v); return !rc.conflict && !(rc.given && !rc.key) && (!rc.key || !reg || rc.key === reg); }; /* DH1829D16-ZGP04 П24BJ-ND03 + ПDH0409D16-UV10 */
+  const restoringServerZCO = explicitOwner(arch.serverSnapshots) === owner && archRegionOk(arch.serverSnapshots) && explicitOwner(store.serverSnapshots) !== owner;
+  if (restoringServerZCO) {
+    planned.push(['serverSnapshots', cloneJson(arch.serverSnapshots)]);
+    const stZCO = arch.serverSnapsStatus && typeof arch.serverSnapsStatus === 'object' && !Array.isArray(arch.serverSnapsStatus) && (arch.serverSnapsStatus.state === 'ok' || arch.serverSnapsStatus.state === 'error') ? { state: arch.serverSnapsStatus.state, at: typeof arch.serverSnapsStatus.at === 'string' ? arch.serverSnapsStatus.at.slice(0, 40) : null, updatedAt: typeof arch.serverSnapsStatus.updatedAt === 'string' ? arch.serverSnapsStatus.updatedAt.slice(0, 40) : (typeof arch.serverSnapshots.updatedAt === 'string' ? arch.serverSnapshots.updatedAt.slice(0, 40) : null), count: Number.isSafeInteger(arch.serverSnapsStatus.count) && arch.serverSnapsStatus.count >= 0 ? arch.serverSnapsStatus.count : null } : (typeof arch.serverSnapshots.updatedAt === 'string' ? { state: 'ok', at: null, updatedAt: arch.serverSnapshots.updatedAt.slice(0, 40), count: null } : null); /* ПDH1224D16-ZCO05 дата серверных данных восстанавливается с архивными снимками, устаревание честно */
+    if (stZCO) planned.push(['serverSnapsStatus', stZCO]);
   }
-  if (!store.dailyBase && explicitOwner(arch.dailyBase) === owner) {
-    store.dailyBase = arch.dailyBase;
+  if (explicitOwner(arch.dailyBase) === owner && archRegionOk(arch.dailyBase) && explicitOwner(store.dailyBase) !== owner) {
+    planned.push(['dailyBase', cloneJson(arch.dailyBase)]);
   }
-  if (!store.lastServerSnapsFetchAt && arch.lastServerSnapsFetchAt) {
-    store.lastServerSnapsFetchAt = arch.lastServerSnapsFetchAt;
+  // ПDH0409D16-UV11: tank/mastery/cmp восстанавливаются только из
+  // архива владельца: текущие снимки store без доказанного владельца
+  // не подмешиваются (изоляция при смене аккаунта), чужие очищаются.
+  for (const kEW of ['tankSnapshots', 'masterySnapshots'])
+    planned.push([kEW, mergeDaySnapsEW(arch[kEW], null)]);
+  {
+    const archCmp =
+      arch.cmpSnapshots && typeof arch.cmpSnapshots === 'object' && !Array.isArray(arch.cmpSnapshots)
+        ? arch.cmpSnapshots
+        : {};
+    const mergedCmp = Object.assign({}, cloneJson(archCmp));
+    const cmpKeys = Object.keys(mergedCmp) /* DH0746D16-WV06 архив — та же валидированная сортировка, что основная копия выше */
+      .sort((a, b) => { const msWV = (k) => { const m = /^(\d{4})-(\d{1,2})-(\d{1,2})$/.exec(String((mergedCmp[k] || {}).date || '')); if (!m) return -Infinity; const tt = Date.UTC(+m[1], +m[2] - 1, +m[3]); const dt = new Date(tt); return dt.getUTCFullYear() === +m[1] && dt.getUTCMonth() === +m[2] - 1 && dt.getUTCDate() === +m[3] ? tt : -Infinity; }; return msWV(a) - msWV(b) || String(a).localeCompare(String(b)); })
+      .slice(-50);
+    const cappedCmp = {};
+    cmpKeys.forEach((k) => {
+      cappedCmp[k] = mergedCmp[k];
+    });
+    planned.push(['cmpSnapshots', cappedCmp]);
+  }
+  // ПDH0519-AX7: будущая/битая метка из архива не восстанавливается.
+  if (
+    !store.lastServerSnapsFetchAt &&
+    typeof arch.lastServerSnapsFetchAt === 'number' &&
+    arch.lastServerSnapsFetchAt > 0 &&
+    arch.lastServerSnapsFetchAt <= Date.now() + 300000
+  ) {
+    planned.push(['lastServerSnapsFetchAt', arch.lastServerSnapsFetchAt]);
+  }
+  const applied = [];
+  for (const [key, value] of planned) {
+    let prevValue;
+    try {
+      prevValue = store[key];
+    } catch (_e) {
+      prevValue = undefined;
+    }
+    if (!setField(key, value)) {
+      for (const [doneKey, donePrev] of applied.reverse()) setField(doneKey, donePrev);
+      return false;
+    }
+    applied.push([key, prevValue]);
+  }
+  // П24BJ-ND03: legacy-архив, восстановленный в регион, помечается
+  // принятым этим регионом и не уезжает потом в другой.
+  if (reg && arch === archLegacy && !explicitRegion(arch) && store.snapshotsByAccount && typeof store.snapshotsByAccount === 'object') { /* DH1829D16-ZGP04 */
+    if (setStoreField(store.snapshotsByAccount, String(owner) + ':' + reg, Object.assign({}, arch, { region: reg }))) delete store.snapshotsByAccount[String(owner)];
   }
   return true;
 }
 
-function mergeImported(existing, imported, accountId) {
-  const list = Array.isArray(imported)
-    ? imported
-    : imported && typeof imported === 'object'
-      ? Object.keys(imported)
-          .sort()
-          .map((d) =>
-            imported[d] && typeof imported[d] === 'object'
-              ? Object.assign({}, imported[d], { date: d })
-              : imported[d],
-          )
-      : [];
-  return mergeHistory({ local: (existing || []).concat(list), accountId: accountId }).list;
+function mergeImported(existing, imported, accountId, region) {
+  // DH2304-AO5: явный пустой импорт ({} / []) честно очищает снимки,
+  // а не воскрешает локальные. Отсутствие коллекции сюда не попадает:
+  // потребитель вызывает только при present в файле.
+  if (
+    imported != null &&
+    ((Array.isArray(imported) && imported.length === 0) ||
+      (typeof imported === 'object' && Object.keys(imported).length === 0))
+  )
+    return [];
+  const toList = (v) =>
+    Array.isArray(v)
+      ? v
+      : v && typeof v === 'object'
+        ? Object.keys(v)
+            .sort()
+            .map((d) =>
+              v[d] && typeof v[d] === 'object' ? Object.assign({}, v[d], { date: d }) : v[d],
+            )
+        : [];
+  // ПDJ4-230: existing не-массив ('evil') не губит корректный импорт.
+  // ES05: импорт без today не принимает будущее и режется до KEEP_DAYS.
+  const cap = shiftDate(new Date().toISOString().slice(0, 10), 1);
+  const merged = mergeHistory({
+    local: toList(existing).concat(toList(imported)),
+    accountId: accountId, region: region,
+    today: cap,
+  }).list;
+  return pruneList(merged, cap, KEEP_DAYS);
 }
 
 function snapshotStatus(opts) {
   const o = opts || {};
-  const merged = mergeHistory({
-    local: o.local,
-    server: o.server,
-    accountId: o.accountId,
-    today: o.today,
-  });
+  const merged = mergeHistory({ local: o.local, server: o.server, accountId: o.accountId, region: o.region, today: o.today, serverFutureGraceDays: 1 }); // П24BJ-ND07: завтрашний серверный снимок не warn и считается серверным
   const list = merged.list;
   const first = list.length ? list[0].date : null;
   const last = list.length ? list[list.length - 1].date : null;
@@ -648,33 +516,72 @@ function snapshotStatus(opts) {
     total: list.length,
     localCount: merged.localCount,
     serverCount: merged.serverCount,
-    dropped: merged.dropped,
-    foreign: merged.foreign,
+    dropped: merged.dropped, trimmed: merged.trimmed || 0, contradictory: merged.contradictory || 0, foreign: merged.foreign,
+    future: merged.future || 0, futureDate: merged.futureDate || null,
     firstDate: first,
     lastDate: last,
     ageDays: ageDays,
     serverState: o.serverState || null,
     serverUpdatedAt: o.serverUpdatedAt || null,
   };
+  const fmtCntZLV0144 = (n) => Number(n).toLocaleString('ru-RU'); // ПDH0144D17-ZLV03 счётчики/возраст снимков с группировкой
   const range = list.length
     ? 'снимков: ' +
-      list.length +
+      fmtCntZLV0144(list.length) +
       ' (' +
       fmtDate(first) +
       ' — ' +
       fmtDate(last) +
       ', локальных ' +
-      merged.localCount +
+      fmtCntZLV0144(merged.localCount) +
       ', серверных ' +
-      merged.serverCount +
+      fmtCntZLV0144(merged.serverCount) +
       ')'
     : 'снимков пока нет';
   if (!list.length) {
     info.status = 'warn';
+    // DH1414-IH02: снимок из будущего — называть дату, не врать о пустоте.
+    info.detail = info.future
+      ? 'Снимок датирован будущим (' + fmtDate(info.futureDate) + '): проверьте дату и часовой пояс. Периоды появятся, когда эта дата наступит, или после обновления статистики с верной датой.'
+      : 'История периодов пуста: ' + range + '. Периоды появятся после первого обновления статистики; дальше снимок пишется каждый игровой день.';
+    return info;
+  }
+  // П31E-FX06: единственный снимок не маскирует будущее/противоречия/
+  // устаревание — проверки ниже раньше ветки «только началась».
+  if (!validDate(o.today)) {
+    // CM39
+    info.status = 'warn';
+    info.detail = 'Дата проверки снимков невалидна: ' + range + '.';
+    return info;
+  }
+  // DH1414-IH02: будущий снимок рядом с валидной историей — warn с датой.
+  if (info.future > 0) {
+    info.status = 'warn';
+    info.detail = 'Есть снимок из будущего (' + fmtDate(info.futureDate) + '), он не учитывается: ' + range + '. Проверьте дату и часовой пояс.';
+    return info;
+  }
+  // JV04-230 + DH1114-FJ04: противоречивые — warn; обрезка по окну
+  // хранения (trimmed) противоречием не называется и не warn.
+  if ((merged.contradictory || 0) > 0) {
+    info.status = 'warn';
     info.detail =
-      'История периодов пуста: ' +
+      'Часть снимков противоречива и отброшена (' +
+      fmtCntZLV0144(merged.contradictory) +
+      '): ' +
       range +
-      '. Периоды появятся после первого обновления статистики; дальше снимок пишется каждый игровой день.';
+      '. Периоды считаются по оставшейся согласованной истории.';
+    return info;
+  }
+  if (ageDays != null && ageDays > 2) {
+    info.status = 'warn';
+    info.detail =
+      'Последний снимок устарел (' +
+      fmtDate(last) +
+      ', ' +
+      fmtCntZLV0144(ageDays) +
+      ' дн. назад): ' +
+      range +
+      '. Обновите статистику — снимок сегодняшнего дня запишется сам.';
     return info;
   }
   if (list.length < 2) {
@@ -685,16 +592,17 @@ function snapshotStatus(opts) {
       '. Периоды честно подписаны датой базы и накопятся по дням.';
     return info;
   }
-  if (ageDays != null && ageDays > 2) {
+  // CE06-230: дата серверных данных видна; устаревшая — warn.
+  const srvDate = serverSnapshotDate(o.serverUpdatedAt, o.today);
+  const serverDate = srvDate.date;
+  if (srvDate.future) { // DH1554-JR02
     info.status = 'warn';
-    info.detail =
-      'Последний снимок устарел (' +
-      fmtDate(last) +
-      ', ' +
-      ageDays +
-      ' дн. назад): ' +
-      range +
-      '. Обновите статистику — снимок сегодняшнего дня запишется сам.';
+    info.detail = `Дата серверных данных в будущем (данные на ${serverDate ? fmtDate(serverDate) : 'неизвестную дату'}): проверьте дату и часовой пояс. ${range}. Последний снимок ${fmtDate(last)}.`;
+    return info;
+  }
+  if (srvDate.stale) {
+    info.status = 'warn';
+    info.detail = `Серверные снимки устарели (данные на ${serverDate ? fmtDate(serverDate) : 'неизвестную дату'}): ${range}. Последний снимок ${fmtDate(last)}.`;
     return info;
   }
   if (o.serverState === 'error') {
@@ -708,7 +616,7 @@ function snapshotStatus(opts) {
     return info;
   }
   info.status = 'ok';
-  info.detail = 'История на месте: ' + range + '. Последний снимок ' + fmtDate(last) + '.';
+  info.detail = `История на месте: ${range}. Последний снимок ${fmtDate(last)}${serverDate ? `. Серверные данные на ${fmtDate(serverDate)}.` : '.'}`;
   return info;
 }
 

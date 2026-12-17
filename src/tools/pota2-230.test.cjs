@@ -21,6 +21,7 @@ const DeltaBlockmap = require('../delta-blockmap.js');
 const DeltaCache = require('../delta-cache.js');
 const Stability = require('../stability.js');
 const Pr228 = require('../pr228.js');
+const OtaMax230 = require('../ota-max230.js');
 
 const SRC = path.join(__dirname, '..');
 
@@ -143,16 +144,50 @@ test('ПОТА2: вшитый в main.js публичный ключ — Ed25519
   const main = fs.readFileSync(path.join(SRC, 'main.js'), 'utf8');
   const m = main.match(/const LATEST_YML_PUBLIC_KEY_PEM = '([^']+)'/);
   assert.ok(m, 'LATEST_YML_PUBLIC_KEY_PEM найден в main.js');
-  const key = crypto.createPublicKey(m[1].replace(/\\n/g, '\n'));
+  // В клиенте — ТОЛЬКО публичный ключ проверки подписи; приватный
+  // ключ подписи канала в main.js был бы P0 (подпись канала мог бы
+  // подделать любой получатель приложения).
+  assert.ok(m[1].includes('BEGIN PUBLIC KEY'), 'вшит именно публичный ключ');
+  assert.ok(!main.includes('BEGIN PRIVATE KEY'), 'приватного ключа в main.js нет');
+  const pem = m[1].replace(/\\n/g, '\n');
+  const key = crypto.createPublicKey(pem);
   assert.equal(key.asymmetricKeyType, 'ed25519');
   const yml = fixtureYml(fixtureInstaller());
   const fixture = signWithFixtureKey(yml);
   // Подпись фикстурного ключа НЕ должна проходить по боевому ключу.
   assert.equal(verify(key, yml, fixture.sigB64), false);
   assert.equal(verify(key, yml, Buffer.alloc(64).toString('base64')), false);
-  // Fail-closed проводка на месте: плохая подпись блокирует скачивание.
-  assert.ok(main.includes("'bad-signature'"), 'причина bad-signature в main.js');
-  assert.ok(main.includes('verifyChannelSignature'), 'verifyChannelSignature в main.js');
+  // Причина bad-signature теперь живёт не литералом в main.js, а в
+  // ota-max230.js (OTA-MAX230 вынес проверку подписи из main.js):
+  // проверяем поведение продуктового модуля по вшитому ключу, а не
+  // наличие строки. Чужая подпись — отказ с причиной bad-signature.
+  const verdict = OtaMax230.verifyChannelSignatureText(yml, fixture.sigB64, pem);
+  assert.equal(verdict.ok, false);
+  assert.equal(verdict.reason, 'bad-signature');
+  const garbage = OtaMax230.verifyChannelSignatureText(
+    yml,
+    Buffer.alloc(64).toString('base64'),
+    pem,
+  );
+  assert.equal(garbage.ok, false);
+  assert.equal(garbage.reason, 'bad-signature');
+  // Fail-closed проводка на месте: main.js делегирует проверку
+  // подписи в ota-max230 по вшитому ключу, плохая подпись блокирует
+  // скачивание (verifyChannelSignature останавливает загрузку).
+  assert.ok(
+    main.includes(
+      'OtaMax230.verifyChannelSignatureText(text, signatureB64, LATEST_YML_PUBLIC_KEY_PEM)',
+    ),
+    'verifyLatestYmlSignature делегирует в ota-max230 по вшитому ключу',
+  );
+  assert.ok(
+    main.includes('async function verifyChannelSignature()'),
+    'verifyChannelSignature в main.js',
+  );
+  assert.ok(
+    main.includes('Скачивание остановлено для безопасности'),
+    'fail-closed блокировка скачивания',
+  );
 });
 
 // ---------- sign-latest-yml.js как процесс: фикстуры в tmp ----------
@@ -173,16 +208,54 @@ function runSigner(dir, env, extraArgs) {
 
 test('ПОТА2: sign-latest-yml подписывает фикстуру; tamper после подписи ловится', () => {
   const dir = tmpDir();
-  const yml = fixtureYml(fixtureInstaller());
+  const yml = fixtureYml(fixtureInstaller(), { size: 60000000 });
   fs.writeFileSync(path.join(dir, 'latest.yml'), yml);
   const { publicKey, privateKey } = crypto.generateKeyPairSync('ed25519');
   const pem = privateKey.export({ type: 'pkcs8', format: 'pem' });
-  const r = runSigner(dir, { BLITZ_CHANNEL_SIGNING_KEY: pem });
+  // П26DU-TD06: подписант сверяет ключ с вшитым в main.js рядом с
+  // tools/ — фикстура копирует скрипт в tmp и вшивает публичную
+  // половину фикстурной пары в tmp/main.js; чужой ключ в реальном
+  // дереве отклоняется отдельным тестом ниже.
+  fs.mkdirSync(path.join(dir, 'tools'));
+  fs.copyFileSync(
+    path.join(__dirname, 'sign-latest-yml.js'),
+    path.join(dir, 'tools', 'sign-latest-yml.js'),
+  );
+  const publicPem = publicKey.export({ type: 'spki', format: 'pem' });
+  fs.writeFileSync(
+    path.join(dir, 'main.js'),
+    "const LATEST_YML_PUBLIC_KEY_PEM = '" + publicPem.replace(/\n/g, '\\n') + "';\n",
+  );
+  const r = spawnSync(
+    process.execPath,
+    [
+      path.join(dir, 'tools', 'sign-latest-yml.js'),
+      '--latest-yml',
+      path.join(dir, 'latest.yml'),
+      '--out',
+      path.join(dir, 'latest.yml.sig'),
+    ],
+    {
+      encoding: 'utf8',
+      env: Object.assign({}, process.env, { BLITZ_CHANNEL_SIGNING_KEY: pem }),
+    },
+  );
   assert.equal(r.status, 0, r.stderr);
   const sigB64 = fs.readFileSync(path.join(dir, 'latest.yml.sig'), 'utf8').trim();
   assert.equal(verify(publicKey, yml, sigB64), true);
   const tampered = yml.replace('version: 2.3.0', 'version: 2.3.9');
   assert.equal(verify(publicKey, tampered, sigB64), false);
+});
+
+test('П26DU-TD06: sign-latest-yml чужим ключом — отказ, подписи нет', () => {
+  const dir = tmpDir();
+  fs.writeFileSync(path.join(dir, 'latest.yml'), fixtureYml(fixtureInstaller()));
+  const { privateKey } = crypto.generateKeyPairSync('ed25519');
+  const r = runSigner(dir, {
+    BLITZ_CHANNEL_SIGNING_KEY: privateKey.export({ type: 'pkcs8', format: 'pem' }),
+  });
+  assert.notEqual(r.status, 0, 'чужой ключ не подписывает канал');
+  assert.equal(fs.existsSync(path.join(dir, 'latest.yml.sig')), false, 'подпись не создана');
 });
 
 test('ПОТА2: sign-latest-yml без ключа — exit 2 и подписи нет; RSA-ключ — exit 2', () => {
@@ -227,11 +300,10 @@ test('ПОТА2: parseLatestYml — битый sha512/size/staging честно 
   const inst = fixtureInstaller();
   const badSha = DeltaBlockmap.parseLatestYml(fixtureYml(inst, { sha512: 'не-base64!!' }));
   assert.equal(badSha.sha512, null, 'явный мусор в sha512 — null');
-  // Парсер намеренно мягкий (plausible), строгость — isSha512 кэша:
-  // короткий base64 проходит парсер, но строгую проверку не проходит.
+  // CS12: парсер строгий (88 симв.) — короткий sha512 честно null уже здесь.
   const shortSha = DeltaBlockmap.parseLatestYml(fixtureYml(inst, { sha512: 'short' }));
-  assert.equal(shortSha.sha512, 'short');
-  assert.equal(DeltaCache.isSha512(shortSha.sha512), false, 'строгий sha512 — 88 симв. с ==');
+  assert.equal(shortSha.sha512, null);
+  assert.equal(DeltaCache.isSha512('short'), false, 'строгий sha512 — 88 симв. с ==');
   assert.equal(DeltaCache.isSha512(inst.sha512), true);
   const zeroSize = DeltaBlockmap.parseLatestYml(fixtureYml(inst, { size: 0 }));
   assert.equal(zeroSize.size, null, 'size 0 — канал размер не назвал');

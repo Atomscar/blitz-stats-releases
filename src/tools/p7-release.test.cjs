@@ -1,18 +1,21 @@
-// p7-release.test.cjs — п.89+91+94+100+101 (2.3.0): логика релизных
-// скриптов пакета П7 на синтетике (сами CLI запускаются отдельно).
-// Запуск: node --test tools/p7-release.test.cjs
+// p7-release.test.cjs — п.89+91+94+100+101 (2.3.0), BX3: логика
+// релизных CLI тестируется в самих CLI-модулях (p7-prioritize,
+// p7-coverage, p7-go-no-go, p7-asar-scan), а не в helper-копиях p7-lib.
+// Крайние аккаунты — генератор фикстур (данные), инварианты — прямые.
 'use strict';
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
-const Lib = require('./p7-lib.cjs');
 const Prioritize = require('./p7-prioritize.cjs');
+const Coverage = require('./p7-coverage.cjs');
+const GoNoGo = require('./p7-go-no-go.cjs');
 const AsarScan = require('./p7-asar-scan.cjs');
+const Fixtures = require('./p7-fixtures.cjs');
 
 test('89: изменённый модуль ставит свои тесты первыми по риску', () => {
-  const ranked = Lib.prioritizeTests(['net-fetch.js', 'trial-state-machine.js'], ['a', 'b']);
+  const ranked = Prioritize.prioritizeTests(['net-fetch.js', 'trial-state-machine.js'], ['a', 'b']);
   assert.equal(ranked[0].risk, 95);
   assert.ok(ranked.some((r) => r.name === 'p7-chaos'));
   assert.ok(ranked.some((r) => r.name === 'p7-license-time'));
@@ -22,25 +25,33 @@ test('89: изменённый модуль ставит свои тесты п�
 });
 
 test('91: пороги покрытия — провал и отсутствие данных честно красные', () => {
-  const v = Lib.coverageVerdict({ 'trend.js': 50 }, { 'trend.js': 35, 'stability.js': 35 });
+  const v = Coverage.coverageVerdict({ 'trend.js': 50 }, { 'trend.js': 35, 'stability.js': 35 });
   assert.equal(v.ok, false, 'нет данных по stability — не зелёно');
-  assert.equal(Lib.coverageVerdict({ 'trend.js': 50 }, { 'trend.js': 35 }).ok, true);
-  const parsed = Lib.parseCoverage('ℹ trend.js | 43.25 | 70.00 | 50.00 | 57-67');
+  assert.equal(Coverage.coverageVerdict({ 'trend.js': 50 }, { 'trend.js': 35 }).ok, true);
+  assert.equal(
+    Coverage.coverageVerdict({ 'trend.js': 50 }, { 'trend.js': -5 }).ok,
+    false,
+    'битый порог не проходит',
+  );
+  const parsed = Coverage.parseCoverage('ℹ trend.js | 43.25 | 70.00 | 50.00 | 57-67');
   assert.equal(parsed['trend.js'], 43.25);
 });
 
 test('94: крайние аккаунты — размеры и инварианты', () => {
-  const zero = Lib.extremeAccount('zero', 1);
+  const zero = Fixtures.extremeAccount('zero', 1);
   assert.equal(zero.statistics.all.battles, 0);
-  const all = Lib.extremeAccount('all-tanks-724', 1);
+  const all = Fixtures.extremeAccount('all-tanks-724', 1);
   assert.equal(all.tanks.length, 724);
-  const vet = Lib.extremeAccount('veteran-40k', 1);
+  const vet = Fixtures.extremeAccount('veteran-40k', 1);
   assert.ok(vet.statistics.all.battles > 20000, 'ветеран: ' + vet.statistics.all.battles);
-  for (const kind of Lib.EXTREME_KINDS) {
-    assert.deepEqual(Lib.checkStatsInvariants(Lib.extremeAccount(kind, 3).statistics.all), []);
+  for (const kind of Fixtures.EXTREME_KINDS) {
+    const a = Fixtures.extremeAccount(kind, 3).statistics.all;
+    assert.ok(a.wins <= a.battles && a.battles >= 0 && a.damage_dealt >= 0, kind);
   }
-  // Детерминизм генератора: тот же seed — тот же аккаунт.
-  assert.deepEqual(Lib.extremeAccount('veteran-40k', 7), Lib.extremeAccount('veteran-40k', 7));
+  assert.deepEqual(
+    Fixtures.extremeAccount('veteran-40k', 7),
+    Fixtures.extremeAccount('veteran-40k', 7),
+  );
 });
 
 test('100: скан артефакта ловит секрет и запрещённый файл, чистый проходит', () => {
@@ -58,14 +69,14 @@ test('100: скан артефакта ловит секрет и запрещё
   }
 });
 
-test('101: go/no-go — FAIL и SKIP обязательного дают NO-GO', () => {
-  assert.equal(Lib.goNoGo([{ name: 'unit', status: 'OK' }]).verdict, 'GO');
-  assert.equal(Lib.goNoGo([{ name: 'unit', status: 'FAIL' }]).verdict, 'NO-GO');
-  assert.equal(Lib.goNoGo([{ name: 'smoke', status: 'SKIP' }]).verdict, 'NO-GO');
-  const opt = Lib.goNoGo([
+test('101/BX15: go/no-go — FAIL и SKIP обязательного дают NO-GO', () => {
+  assert.equal(GoNoGo.goNoGo([{ name: 'unit', status: 'OK' }]).verdict, 'GO');
+  assert.equal(GoNoGo.goNoGo([{ name: 'unit', status: 'FAIL' }]).verdict, 'NO-GO');
+  assert.equal(GoNoGo.goNoGo([{ name: 'smoke', status: 'SKIP' }]).verdict, 'NO-GO');
+  const partial = GoNoGo.goNoGo([
     { name: 'unit', status: 'OK' },
-    { name: 'full', status: 'SKIP', required: false },
+    { name: 'все unit + покрытие (--full)', status: 'SKIP', required: true },
   ]);
-  assert.equal(opt.verdict, 'GO');
-  assert.deepEqual(opt.skippedOptional, ['full']);
+  assert.equal(partial.verdict, 'NO-GO', 'без --full GO не выдаётся');
+  assert.deepEqual(partial.skippedRequired, ['все unit + покрытие (--full)']);
 });

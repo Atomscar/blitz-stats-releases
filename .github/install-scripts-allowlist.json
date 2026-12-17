@@ -1,0 +1,30 @@
+{
+  "note": "Allowlist с датой истечения (ПСЕК1/ПTRUFFLE): истёкшая запись = красный гейт, не вечное исключение.",
+  "entries": [
+    {
+      "name": "electron-winstaller",
+      "expires": "2027-01-13",
+      "reason": "Проверенный install-скрипт известной зависимости; CI ставит с --ignore-scripts где возможно, новый скрипт вне списка = красный гейт"
+    },
+    {
+      "name": "tesseract.js",
+      "expires": "2027-01-13",
+      "reason": "Проверенный install-скрипт известной зависимости; CI ставит с --ignore-scripts где возможно, новый скрипт вне списка = красный гейт"
+    },
+    {
+      "name": "@ast-grep/cli",
+      "expires": "2027-01-13",
+      "reason": "Dev-only движок ast-grep (ППРОЦ1): CI ставит --ignore-scripts, бинарь резолвится из platform-пакета; в установщик не попадает"
+    },
+    {
+      "name": "lefthook",
+      "expires": "2027-01-13",
+      "reason": "Dev-only git-хуки (ППРОЦ1): CI ставит --ignore-scripts, postinstall только ставит бинарь хуков; в установщик не попадает"
+    },
+    {
+      "name": "es5-ext",
+      "expires": "2027-01-13",
+      "reason": "Dev-only транзитив electronegativity-цепочки в tools/ci-tools: CI ставит --ignore-scripts (code-quality/security-extra-nightly), install-скрипт не исполняется, в установщик не попадает; новый скрипт вне списка = красный гейт"
+    }
+  ]
+}

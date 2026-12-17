@@ -363,7 +363,7 @@ test('отчёт ассистенту: поименно, без личных п�
     stagedCount: 1,
   });
   assert.match(text, /diagnostics\.js \[missing\]/);
-  assert.match(text, /Докачано целевым ремонтом \(1, 1234 байт\)/);
+  assert.match(text, /Докачано целевым ремонтом \(1, 1234 байта\)/ /* П28OH28 */);
   assert.doesNotMatch(text, /Users|home|apiKey|application_id/);
 });
 
@@ -549,7 +549,7 @@ test('Range-ответ больше запрошенного обрываетс�
         try {
           res.end();
         } catch (_e) {
-          /* клиент уже оборвал */
+          void _e; // клиент уже оборвал
         }
         return;
       }
@@ -617,14 +617,16 @@ test('скрипт применения: не копирует поверх жи
     {
       files: [
         {
-          from: 'C:\\staging\\apply\\ffmpeg.dll',
+          from: 'C:\\Users\\u\\AppData\\Roaming\\Blitz Stats\\repair-staging\\apply\\ffmpeg.dll',
           to: 'C:\\Program Files\\Blitz Stats\\ffmpeg.dll',
+          rel: 'ffmpeg.dll',
+          sha256: 'a'.repeat(64),
         },
       ],
     },
     {
       pid: 4242,
-      stagingDir: 'C:\\staging',
+      stagingDir: 'C:\\Users\\u\\AppData\\Roaming\\Blitz Stats\\repair-staging',
       exePath: 'C:\\Program Files\\Blitz Stats\\Blitz Stats.exe',
     },
   );
@@ -669,16 +671,17 @@ test('ПИНТЕГ: пустой манифест и key-режим без кл�
 
 test('ПИНТЕГ: срок и монотонность манифеста', async () => {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'blitz-integrity-'));
-  fs.writeFileSync(path.join(root, 'a.txt'), 'x');
-  const manifest = Integrity.buildManifest(
-    '2.2.9',
-    [{ path: 'a.txt', size: 1, sha256: Integrity.sha256Buffer(Buffer.from('x')) }],
-    '2026-01-01T00:00:00.000Z',
-    { sequence: 5, expiresAt: '2026-06-01T00:00:00.000Z' },
-  );
+  // DH0106D17-ZLN03: манифест обязан нести ключевые файлы поставки —
+  // фикстура настоящая фейковая установка, а не один a.txt.
+  const appDir = await buildInstall(root);
+  const shipped = await Integrity.collectShippedFiles(appDir, []);
+  const manifest = Integrity.buildManifest('2.2.9', shipped, '2026-01-01T00:00:00.000Z', {
+    sequence: 5,
+    expiresAt: '2026-06-01T00:00:00.000Z',
+  });
   const bytes = Integrity.serializeManifest(manifest);
   const base = {
-    appDir: root,
+    appDir,
     manifest,
     manifestBytes: bytes,
     signatureB64: Integrity.signManifest(bytes, PRIV_PEM),
@@ -800,7 +803,7 @@ test('ПИНТЕГ: журнал оборванной транзакции во�
       files: [{ rel: 'a.txt', to, backup, existed: true }],
     }),
   );
-  const r = Integrity.recoverRepairJournal(journalPath);
+  const r = Integrity.recoverRepairJournal(journalPath, { appDir: root });
   assert.equal(r.recovered, true);
   assert.equal(fs.readFileSync(to, 'utf8'), 'original');
 });
@@ -864,10 +867,19 @@ test('ПМУТ230 I1/I6/I7: пути — .., зарезервированные 
   assert.equal(Integrity.isInsideDir('/a/b', '/a/b'), false, 'сам каталог — не внутри');
   assert.equal(Integrity.isInsideDir('/a/b', '/a/b/c'), true);
   assert.equal(Integrity.isInsideDir('/a/b', '/a/bc'), false);
-  // Манифест с путём выхода наружу отклоняется при разборе.
-  const evil = Integrity.buildManifest('2.2.9', [
-    { path: '../x.js', size: 1, sha256: 'a'.repeat(64) },
-  ]);
+  // CT35-230: манифест с путём выхода наружу отклоняется уже при сборке,
+  // а рукописный такой манифест — и при разборе.
+  assert.throws(
+    () => Integrity.buildManifest('2.2.9', [{ path: '../x.js', size: 1, sha256: 'a'.repeat(64) }]),
+    /небезопасный путь/,
+  );
+  const evil = {
+    app: 'blitz-stats',
+    kind: 'integrity-manifest',
+    version: '2.2.9',
+    generatedAt: '2026-12-12T00:00:00Z',
+    files: { '../x.js': { size: 1, sha256: 'a'.repeat(64) } },
+  };
   assert.throws(
     () => Integrity.parseManifest(Integrity.serializeManifest(evil)),
     /небезопасный путь/,
@@ -885,9 +897,103 @@ test('ПМУТ230 I3/I4: срок ровно now и файл размера 0', 
   );
   assert.equal(before.ok, true);
   // Пустой файл с честным sha256 пустой строки — валидная запись.
+  const keyEntries = Integrity.KEY_FILES.map((path) => ({
+    path,
+    size: 0,
+    sha256: Integrity.sha256Buffer(Buffer.alloc(0)),
+  }));
   const manifest = Integrity.buildManifest('2.2.9', [
+    ...keyEntries,
     { path: 'empty.txt', size: 0, sha256: Integrity.sha256Buffer(Buffer.alloc(0)) },
   ]);
   const parsed = Integrity.parseManifest(Integrity.serializeManifest(manifest));
   assert.equal(parsed.files['empty.txt'].size, 0);
+});
+
+test('ПИНТЕГ-E2E230: симлинк-цель ремонта отклоняется целиком, без частичных мутаций', async () => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'blitz-integrity-'));
+  const appDir = path.join(root, 'app');
+  const stagingDir = path.join(root, 'staging');
+  fs.mkdirSync(appDir, { recursive: true });
+  fs.mkdirSync(stagingDir, { recursive: true });
+  fs.writeFileSync(path.join(root, 'victim.txt'), 'good-a');
+  fs.symlinkSync(path.join(root, 'victim.txt'), path.join(appDir, 'a.txt'));
+  fs.writeFileSync(path.join(appDir, 'b.txt'), 'broken-b');
+  fs.writeFileSync(path.join(stagingDir, 'a.txt'), 'good-a');
+  fs.writeFileSync(path.join(stagingDir, 'b.txt'), 'good-b');
+  const manifest = {
+    version: '2.3.0',
+    files: {
+      'a.txt': { size: 6, sha256: Integrity.sha256Buffer(Buffer.from('good-a')) },
+      'b.txt': { size: 6, sha256: Integrity.sha256Buffer(Buffer.from('good-b')) },
+    },
+  };
+  await assert.rejects(
+    Integrity.applyRepair({ appDir, stagingDir, manifest, paths: ['a.txt', 'b.txt'] }),
+    /симлинк/,
+  );
+  assert.ok(fs.lstatSync(path.join(appDir, 'a.txt')).isSymbolicLink(), 'ссылка не заменена молча');
+  assert.equal(fs.readFileSync(path.join(root, 'victim.txt'), 'utf8'), 'good-a');
+  assert.equal(
+    fs.readFileSync(path.join(appDir, 'b.txt'), 'utf8'),
+    'broken-b',
+    'нет частичных мутаций',
+  );
+});
+
+test('ПИНТЕГ-E2E230: удалённый app.asar пересобирается из докачанных записей', async () => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'blitz-integrity-'));
+  const appDir = await buildInstall(root);
+  const signed = await signInstall(appDir);
+  const zipPath = path.join(root, 'repair.zip');
+  await Integrity.writeRepairZip(zipPath, signed.shipped);
+  fs.rmSync(path.join(appDir, 'resources', 'app.asar'));
+  const before = await verify(appDir, signed);
+  assert.equal(before.ok, false);
+  const paths = before.bad.map((b) => b.path);
+  const { server, url } = await serveFile(zipPath);
+  try {
+    const stagingDir = path.join(root, 'staging');
+    await Integrity.downloadRepairFiles({
+      url,
+      paths: paths.filter((p) => p !== 'resources/app.asar'),
+      manifest: signed.manifest,
+      stagingDir,
+    });
+    const applied = await Integrity.applyRepair({
+      appDir,
+      stagingDir,
+      manifest: signed.manifest,
+      paths,
+    });
+    assert.equal(applied.staged.length, 1);
+    Integrity.applyStagedPlan(applied.plan);
+    const after = await verify(appDir, signed);
+    assert.equal(after.ok, true, JSON.stringify(after.bad));
+  } finally {
+    server.close();
+  }
+});
+
+test('ПИНТЕГ-E2E230: swap-скрипт проверяет родительские junction цели', () => {
+  const script = Integrity.buildSwapScript(
+    {
+      version: '2.3.0',
+      files: [
+        {
+          from: 'C:\\Users\\u\\AppData\\Roaming\\Blitz Stats\\repair-staging\\apply\\locales\\ru.pak',
+          to: 'C:\\Program Files\\Blitz Stats\\locales\\ru.pak',
+          rel: 'locales/ru.pak',
+          sha256: 'a'.repeat(64),
+          size: 3,
+        },
+      ],
+    },
+    { pid: 1234, stagingDir: 'C:\\Users\\u\\AppData\\Roaming\\Blitz Stats\\repair-staging' },
+  );
+  assert.ok(
+    script.includes("foreach ($par in @('C:\\Program Files\\Blitz Stats\\locales'))"),
+    'родитель цели проверяется на ReparsePoint',
+  );
+  assert.match(script, /путь цели через симлинк\/junction/);
 });

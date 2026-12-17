@@ -3,6 +3,7 @@
 'use strict';
 const test = require('node:test');
 const assert = require('node:assert/strict');
+const { capFor } = require('./ratchet-cap230.cjs'); // фаза32: капы из baseline
 const P6 = require('../renderer/section-p6.js');
 
 test('П6 дефолты: пустые данные — честные null/«—», не нули-обманки', () => {
@@ -137,7 +138,7 @@ test('№122 экономика: журнал, фарм-рейт, кредиты
   assert.equal(v.entry.source, 'ocr-screenshot');
   assert.equal(v.entry.note, 'Распознано со скриншота');
   assert.equal(P6.validateEconomyEntry({}, {}).ok, false);
-  assert.equal(P6.validateEconomyEntry({ credits: 2000000 }, {}).ok, false);
+  assert.equal(P6.validateEconomyEntry({ credits: 200000000 }, {}).ok, false); // Ф31
   const e = P6.economyModel([
     v.entry,
     { tank: 'ИС-7', credits: 10000, xp: 500, durationMin: null },
@@ -180,10 +181,112 @@ test('№132 русский совет: кириллица, без размет�
     P6.validateRussianAdvice('Держись рядом с союзниками и не выезжай первым под фокус.').ok,
     true,
   );
+  // DH2114-M1: английский совет при английском промпте честен; при
+  // русском промпте английский ответ отклоняется.
   assert.equal(
-    P6.validateRussianAdvice('Stay with your team and do not rush alone into focus fire.').ok,
+    P6.validateRussianAdvice(
+      'Stay with your team and do not rush alone into focus fire.',
+      'Answer in English, battles 100, winrate 60%.',
+    ).ok,
+    true,
+  );
+  assert.equal(
+    P6.validateRussianAdvice(
+      'Stay with your team and do not rush alone into focus fire.',
+      'Отвечай по-русски, боёв 100, винрейт 60%.',
+    ).ok,
     false,
   );
   assert.equal(P6.validateRussianAdvice('**Совет:** держись рядом с союзниками всегда.').ok, false);
   assert.equal(P6.validateRussianAdvice('Коротко.').ok, false);
+});
+
+test('распил 2.3.0: section-p6-core ≤600, регистрация, реэкспорт ===, порядок загрузки', () => {
+  const fs = require('node:fs');
+  const path = require('node:path');
+  const Core = require('../renderer/section-p6-core.js');
+  const root = path.join(__dirname, '..');
+  for (const k of [
+    'esc',
+    'fmtInt',
+    'fmtPct',
+    'compareModel',
+    'topTanksModel',
+    'calendarModel',
+    'recapModel',
+    'WEEKDAYS_RU',
+  ])
+    assert.equal(P6[k], Core[k], k);
+  for (const k of ['safeStr', 'num', 'intNum', 'capInt', 'trunc', 'strOr'])
+    assert.equal(k in P6, false, 'внутренние хелперы не в публичном API: ' + k);
+  assert.deepEqual(Object.keys(P6), [
+    'esc',
+    'fmtInt',
+    'fmtPct',
+    'compareModel',
+    'topTanksModel',
+    'calendarModel',
+    'recapModel',
+    'medalsModel',
+    'validateEconomyEntry',
+    'economyModel',
+    'sparklineModel',
+    'contextMenuModel',
+    'validateRussianAdvice',
+    'compareSvg',
+    'recapSvg',
+    'WEEKDAYS_RU',
+  ]);
+  for (const f of ['section-p6.js', 'section-p6-core.js']) {
+    const src = fs.readFileSync(path.join(root, 'renderer', f), 'utf8');
+    assert.ok(src.split('\n').length - 1 <= capFor(f, 600), f + ' ≤600 строк');
+  }
+  const indexHtml = fs.readFileSync(path.join(root, 'renderer', 'index.html'), 'utf8');
+  assert.ok(
+    indexHtml.indexOf('advice-validate230.js') < indexHtml.indexOf('section-p6-core.js') &&
+      indexHtml.indexOf('section-p6-core.js') < indexHtml.indexOf('section-p6.js') &&
+      indexHtml.indexOf('section-p6.js') < indexHtml.indexOf('section-p6-ui.js'),
+    'advice → core → родитель → UI, прежний порядок загрузки',
+  );
+  const pkg = JSON.parse(fs.readFileSync(path.join(root, 'package.json'), 'utf8'));
+  assert.ok(pkg.build.files.includes('renderer/**/*'), 'core покрыт renderer-glob build.files');
+  const ordering = fs.readFileSync(path.join(root, 'asar-ordering.txt'), 'utf8').split('\n');
+  assert.ok(
+    ordering.indexOf('renderer/section-p6-core.js') < ordering.indexOf('renderer/section-p6.js'),
+  );
+  const startup = fs.readFileSync(path.join(root, 'startup230.js'), 'utf8');
+  assert.ok(
+    startup.indexOf("'renderer/section-p6-core.js'") < startup.indexOf("'renderer/section-p6.js'"),
+  );
+  const catchBaseline = JSON.parse(
+    fs.readFileSync(path.join(__dirname, 'catch-ratchet-baseline.json'), 'utf8'),
+  );
+  assert.deepEqual(catchBaseline.files['renderer/section-p6-core.js'], {
+    commentOnly: 0,
+    empty: 0,
+    promiseEmpty: 0,
+  });
+  const ratchet = JSON.parse(
+    fs.readFileSync(path.join(__dirname, 'ratchet-baseline.json'), 'utf8'),
+  );
+  assert.ok(
+    !('section-p6.js' in ratchet.grandfatheredRenderer) ||
+      ratchet.grandfatheredRenderer['section-p6.js'] > 600,
+    'grandfatheredRenderer только для >600: section-p6.js',
+  ); // фаза32
+  // Браузерный глобал: advice+core+родитель без module, как defer-скрипты.
+  const vm = require('node:vm');
+  const ctx = { console };
+  ctx.self = ctx;
+  vm.createContext(ctx);
+  for (const f of ['advice-validate230.js', 'section-p6-core.js', 'section-p6.js'])
+    vm.runInContext(fs.readFileSync(path.join(root, 'renderer', f), 'utf8'), ctx);
+  assert.equal(typeof ctx.SectionP6.compareModel, 'function');
+  assert.equal(ctx.SectionP6.compareModel, ctx.SectionP6Core.compareModel);
+  assert.equal(ctx.SectionP6.WEEKDAYS_RU, ctx.SectionP6Core.WEEKDAYS_RU);
+  assert.equal(ctx.SectionP6.fmtPct(61.95), '61,95%');
+  assert.equal(
+    ctx.SectionP6.validateRussianAdvice('Держись рядом с союзниками и не выезжай первым.').ok,
+    true,
+  );
 });

@@ -1,4 +1,18 @@
 {
-  "linux": { "startupMedianMs": 8000, "note": "xvfb-замер разработки, не Windows" },
-  "win32": { "startupMedianMs": 3000, "note": "цель; подтвердить замером на реальном ПК" }
+  "linux": {
+    "startupMedianMs": 8000,
+    "note": "xvfb-замер разработки, не Windows"
+  },
+  "win32": {
+    "startupMedianMs": 3000,
+    "note": "цель; подтвердить замером на реальном ПК"
+  },
+  "hostImpact": {
+    "pollMsMin": 1000,
+    "idleCpuPercentMax": 1,
+    "widgetMemoryMbMax": 150,
+    "updateMsMax": 16,
+    "measuredOn": "цель; замер на Windows ПК владельца не выполнен (ППРОЦ6 остаток)",
+    "measured": false
+  }
 }

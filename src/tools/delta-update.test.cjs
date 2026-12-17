@@ -194,18 +194,18 @@ test('blockMapUrlFor и parseLatestYml: blockMapSize, абсолютный URL �
     'version: 2.2.7',
     'files:',
     '  - url: ' + url,
-    '    sha512: abcDEF123+/==',
+    '    sha512: ' + 'a'.repeat(85) + 'A==',
     '    size: 123456',
     '    blockMapSize: 98765',
     'path: BlitzStats-Setup-2.2.7.exe',
-    'sha512: abcDEF123+/==',
+    'sha512: ' + 'a'.repeat(85) + 'A==',
     "releaseDate: '2026-12-12T00:00:00.000Z'",
     '',
   ].join('\n');
   const parsed = Delta.parseLatestYml(yml);
   assert.equal(parsed.version, '2.2.7');
   assert.equal(parsed.url, url);
-  assert.equal(parsed.sha512, 'abcDEF123+/==');
+  assert.equal(parsed.sha512, 'a'.repeat(85) + 'A==');
   assert.equal(parsed.size, 123456);
   assert.equal(parsed.blockMapSize, 98765);
   // Старый канал без blockMapSize парсится честно в null.
@@ -589,7 +589,7 @@ test('реальные установщики: дельта и реконстр�
 test('ПДЕЛЬТА фаза1 formatBytes: известные значения, мусор не в UI', () => {
   assert.equal(Delta.formatBytes(0), '0 Б');
   assert.equal(Delta.formatBytes(512), '512 Б');
-  assert.equal(Delta.formatBytes(2048), '2 КБ');
+  assert.equal(Delta.formatBytes(2048), '2,0 КБ'); // фаза31: ZLV04 — КБ с десятыми, как старшие единицы
   assert.equal(Delta.formatBytes(5 * 1024 * 1024), '5,0 МБ');
   for (const bad of [-5, Infinity, -Infinity, NaN, 'x', null, undefined]) {
     assert.equal(Delta.formatBytes(bad), '—', String(bad)); // ПДБЛОК230: мусор — не «0 Б»
@@ -636,7 +636,7 @@ test('ПДЕЛЬТА фаза1 parseLatestYml: кавычки sha512/version/siz
     "version: '2.2.8'",
     'files:',
     '  - url: "https://x/Setup.exe"',
-    "    sha512: 'abc123=='",
+    "    sha512: '" + 'b'.repeat(85) + "Q=='",
     "    size: '100'",
     '    blockMapSize: "50"',
     "path: 'Setup.exe'",
@@ -646,12 +646,12 @@ test('ПДЕЛЬТА фаза1 parseLatestYml: кавычки sha512/version/siz
   const parsed = Delta.parseLatestYml(yml);
   assert.equal(parsed.version, '2.2.8');
   assert.equal(parsed.url, 'https://x/Setup.exe');
-  assert.equal(parsed.sha512, 'abc123==');
+  assert.equal(parsed.sha512, 'b'.repeat(85) + 'Q==');
   assert.equal(parsed.size, 100);
   assert.equal(parsed.blockMapSize, 50);
   assert.equal(parsed.path, 'Setup.exe');
-  const topOnly = Delta.parseLatestYml('version: 2.2.8\nsha512: "dGVzdA=="\n');
-  assert.equal(topOnly.sha512, 'dGVzdA=='); // короткий 'top==' — не правдоподобный sha512
+  const topOnly = Delta.parseLatestYml('version: 2.2.8\nsha512: "' + 'c'.repeat(85) + 'g=="\n');
+  assert.equal(topOnly.sha512, 'c'.repeat(85) + 'g=='); // короткий 'top==' — не правдоподобный sha512 (CS12: строгие 88 симв.)
 });
 
 test('ПДЕЛЬТА фаза1 parseBlockMap: лимиты строки/блоков/checksum/суммы', () => {
@@ -700,7 +700,9 @@ test('ПДЕЛЬТА фаза1 computePlan: дубль checksum+size, mergeGap �
 });
 
 test('ПДЕЛЬТА фаза1 isSafeVersion: строгая форма, хвостовые точки/дефисы нет', () => {
-  for (const ok of ['2.2.8', '10.0.1', '2.2.8-beta.1', '2.2.8-rc-1', '2.2.8-1']) {
+  // Фаза31: ZKZ03 — грамматика канала только alpha|beta|rc.<число>;
+  // '2.2.8-rc-1' и '2.2.8-1' честно небезопасны (ниже в bad).
+  for (const ok of ['2.2.8', '10.0.1', '2.2.8-beta.1', '2.2.8-rc.1', '2.2.8-alpha.0']) {
     assert.equal(Delta.isSafeVersion(ok), true, ok);
   }
   for (const bad of [
@@ -714,6 +716,8 @@ test('ПДЕЛЬТА фаза1 isSafeVersion: строгая форма, хво�
     '2.2.8 ',
     ' 2.2.8',
     '2.2.8+build',
+    '2.2.8-rc-1',
+    '2.2.8-1',
     null,
     undefined,
     228,
@@ -908,7 +912,8 @@ test('ПДЕЛЬТА фаза1 downloadDelta: dest==old (путь и hardlink) �
   try {
     fs.linkSync(oldPath, linkPath);
   } catch (_e) {
-    /* ФС без hardlink — путь уже проверен */
+    // ФС без hardlink — путь уже проверен; ошибка видна диагностике.
+    if (globalThis.__blitzNoteSwallowed) globalThis.__blitzNoteSwallowed(_e);
   }
   if (fs.existsSync(linkPath)) {
     await assert.rejects(
@@ -947,7 +952,7 @@ test('ПДЕЛЬТА фаза1 downloadDelta: мусор опций нормал
     retries: NaN,
     retryDelayMs: -5,
     mergeGapBytes: NaN,
-    maxDownloadRatio: 7,
+    maxDownloadRatio: 0.9,
     fetchRange: async (url, start, end) => ({
       status: 206,
       buffer: Buffer.from(newI.data.subarray(start, end + 1)),
@@ -956,6 +961,23 @@ test('ПДЕЛЬТА фаза1 downloadDelta: мусор опций нормал
     }),
   });
   assert.ok(fs.readFileSync(result.destPath).equals(newI.data));
+  // ПBN8: ratio вне 0..1 — не нормализация, а честный bad-option.
+  await assert.rejects(
+    Delta.downloadDelta({
+      oldInstallerPath: oldPath,
+      oldBlockMap: oldI.blockMapBuffer,
+      newBlockMap: newI.blockMapBuffer,
+      newUrl: 'https://example.invalid/x.exe',
+      destPath: path.join(dir, 'new2.exe'),
+      expectedSize: newI.data.length,
+      expectedSha512: newI.sha512,
+      maxDownloadRatio: 7,
+      fetchRange: async () => {
+        throw new Error('no net');
+      },
+    }),
+    (e) => e.code === 'bad-option',
+  );
 });
 
 test('ПДЕЛЬТА фаза1 downloadDelta: висящий fetchRange режется общим дедлайном', async () => {
@@ -1078,7 +1100,7 @@ test('ПМУТ230 D1/D4/D5/D6: границы blockmap ровно на поро�
   assert.equal(BlockMap.coerceSize(1), 1);
   // D5: ровно 1024 — уже килобайты.
   assert.equal(Delta.formatBytes(1023), '1023 Б');
-  assert.equal(Delta.formatBytes(1024), '1 КБ');
+  assert.equal(Delta.formatBytes(1024), '1,0 КБ'); // фаза31: ZLV04
   // D6: intOption округляет вниз.
   assert.equal(BlockMap.intOption(2.9, 4, 1, 16), 2);
 });
@@ -1112,4 +1134,108 @@ test('ПМУТ230 D2: дельта ровно на maxDownloadRatio приним
   assert.equal(okRun.downloadBytes, 500);
   // На байт больше порога — честный отказ delta-not-worth-it.
   await assert.rejects(run(501, 499), (e) => e.code === 'delta-not-worth-it');
+});
+
+// EG04/KR02/KR09-230 (группа C): dest-symlink, квадрат writeResumeState,
+// тихая битая meta кэша.
+test('EG04: destPath-symlink заменяется проверенным файлом, цель цела', async () => {
+  const dir = tmpDir();
+  const oldI = makeInstaller([makeBlock(1, 400), makeBlock(2, 400)]);
+  const newI = makeInstaller([makeBlock(3, 400), makeBlock(2, 400)]);
+  const oldPath = path.join(dir, 'old.exe');
+  fs.writeFileSync(oldPath, oldI.data);
+  const victim = path.join(dir, 'victim.txt');
+  fs.writeFileSync(victim, 'VICTIM-ORIGINAL');
+  const dest = path.join(dir, 'new.exe');
+  fs.symlinkSync(victim, dest);
+  const r = await Delta.downloadDelta({
+    oldInstallerPath: oldPath,
+    oldBlockMap: oldI.blockMapBuffer,
+    newBlockMap: newI.blockMapBuffer,
+    newUrl: 'https://example.invalid/x.exe',
+    destPath: dest,
+    expectedSize: newI.data.length,
+    expectedSha512: newI.sha512,
+    fetchRange: async (_url, start, end) => ({
+      status: 206,
+      buffer: Buffer.from(newI.data.subarray(start, end + 1)),
+      total: newI.data.length,
+      contentRange: { start, end },
+    }),
+  });
+  assert.equal(r.ok, true);
+  assert.equal(fs.readFileSync(victim, 'utf8'), 'VICTIM-ORIGINAL');
+  assert.equal(fs.lstatSync(dest).isSymbolicLink(), false);
+  assert.ok(fs.readFileSync(dest).equals(newI.data));
+});
+
+test('KR02: writeResumeState не перечитывает план на каждой записи', () => {
+  const { writeResumeState } = requireHere('../delta-opts-core230.js');
+  const dir = tmpDir();
+  let reads = 0;
+  const ranges = [];
+  for (let i = 0; i < 1000; i++) {
+    const o = {};
+    Object.defineProperty(o, 'start', {
+      get() {
+        reads++;
+        return i * 10;
+      },
+    });
+    Object.defineProperty(o, 'end', {
+      get() {
+        reads++;
+        return i * 10 + 10;
+      },
+    });
+    ranges.push(o);
+  }
+  for (let k = 0; k < 10; k++) {
+    assert.equal(
+      writeResumeState(fs, path.join(dir, 's.part.json'), 'sha', 10000, ranges, new Set([0])),
+      true,
+    );
+  }
+  assert.ok(reads <= 2000, 'reads=' + reads);
+});
+
+test('KR09: битая meta кэша отмечается noteSwallowed, не тишина', () => {
+  const dir = tmpDir();
+  fs.writeFileSync(path.join(dir, 'delta-cache.json'), '{bad json');
+  let notes = 0;
+  globalThis.__blitzNoteSwallowed = () => {
+    notes++;
+  };
+  try {
+    assert.equal(Delta.readCache(dir), null);
+    assert.ok(notes >= 1, 'notes=' + notes);
+  } finally {
+    delete globalThis.__blitzNoteSwallowed;
+  }
+});
+
+test('LE05-230: destPath symlink на каталог — отказ prepare, на файл/битый — ок', () => {
+  const { prepareDeltaPartPaths } = requireHere('../delta-update-core230.js');
+  const dir = tmpDir();
+  const old = path.join(dir, 'old.exe');
+  fs.writeFileSync(old, 'OLD');
+  const realDir = path.join(dir, 'realdir');
+  fs.mkdirSync(realDir);
+  const destDirLink = path.join(dir, 'setup-dir.exe');
+  fs.symlinkSync(realDir, destDirLink);
+  assert.throws(
+    () => prepareDeltaPartPaths({ destPath: destDirLink, oldInstallerPath: old }),
+    (e) => e && e.code === 'bad-option',
+  );
+  const victim = path.join(dir, 'victim.exe');
+  fs.writeFileSync(victim, 'IMPORTANT');
+  const destFileLink = path.join(dir, 'setup-file.exe');
+  fs.symlinkSync(victim, destFileLink);
+  const okFile = prepareDeltaPartPaths({ destPath: destFileLink, oldInstallerPath: old });
+  assert.equal(okFile.partPath, destFileLink + '.part');
+  assert.equal(fs.readFileSync(victim, 'utf8'), 'IMPORTANT');
+  const destBroken = path.join(dir, 'setup-broken.exe');
+  fs.symlinkSync(path.join(dir, 'no-such-target.exe'), destBroken);
+  const okBroken = prepareDeltaPartPaths({ destPath: destBroken, oldInstallerPath: old });
+  assert.equal(okBroken.partPath, destBroken + '.part');
 });

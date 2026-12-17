@@ -1,22 +1,33 @@
-// commitlint.config.js — Conventional Commits.
-// Назначение: корень каждого репозитория.
-// ЗАЧЕМ: от формата коммитов зависит авто-релиз. НО: release-please
-// для проекта ОТКЛОНЁН (см. README §1 и process-accuracy/docs/03):
-// коммиты в репозиториях — свободные на русском, версия ведётся через
-// version.json + bump-version.sh. Поэтому commitlint здесь —
-// ADVISORY (предупреждение, а не блокер): правило настроено мягко,
-// scope не обязателен, а хуки можно обойти --no-verify.
-// Если через 3+ месяца коммиты станут conventional стабильно —
-// тогда и только тогда пересмотреть release-please (условия —
-// в process-accuracy/docs/03-semantic-release-decision.md).
+// commitlint.config.js — Conventional Commits (ADVISORY, BH34).
+// release-please для проекта ОТКЛОНЁН: коммиты свободные на русском,
+// версия ведётся через version.json. Поэтому commitlint — предупреждение,
+// а не блокер: ВСЕ правила уровня warning (1) или off (0), включая
+// унаследованные от @commitlint/config-conventional type-empty и
+// subject-empty (раньше они оставались ERROR вопреки "advisory").
+// @commitlint/config-conventional — в devDependencies + package-lock,
+// extends разрешается локально, без ad-hoc npx из реестра.
 module.exports = {
   extends: ['@commitlint/config-conventional'],
   rules: {
     'type-enum': [
       1,
       'always',
-      ['feat', 'fix', 'docs', 'style', 'refactor', 'test', 'chore', 'revert'],
+      [
+        'feat',
+        'fix',
+        'docs',
+        'style',
+        'refactor',
+        'perf',
+        'test',
+        'build',
+        'ci',
+        'chore',
+        'revert',
+      ],
     ],
+    'type-empty': [0],
+    'subject-empty': [0],
     'subject-case': [0],
     'header-max-length': [1, 'always', 120],
   },

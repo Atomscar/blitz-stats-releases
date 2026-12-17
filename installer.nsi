@@ -1,42 +1,240 @@
-﻿; Blitz Stats — NSIS setup installer (built by GitHub Actions on windows-latest,
+﻿; Blitz Stats — NSIS setup installer (built with makensis on Linux)
 ; ВАЖНО (2.2.7, баг 9): файл ДОЛЖЕН сохраняться в UTF-8 С BOM — без BOM
 ; makensis читает скрипт как ANSI, и русский текст («Запустить Blitz Stats»
 ; на финишной странице, «Удалить ...» в меню «Пуск») компилируется в кракозябры.
 ; НЕ УБИРАТЬ BOM при правках, иначе вернётся mojibake.
-; version via makensis /DVERSION=x.y.z; locally use the dev default with care)
 ; Installs to Program Files, creates Desktop + Start Menu shortcuts, registers uninstall.
 ; 2.1.7: reinstall auto-detects the previous install folder — if Blitz Stats
 ; is already installed, the setup installs into the same folder WITHOUT
 ; showing the directory page and WITHOUT asking. First install still shows
 ; the folder page (default C:\Program Files\Blitz Stats).
 !define APPNAME "Blitz Stats"
-; VERSION прилетает из CI: makensis /DVERSION=x.y.z (см. build-release.yml).
+; VERSION прилетает из CI: makensis /DVERSION=x.y.z.
 ; Локально без параметра — dev-значение, такой установщик нельзя публиковать.
 !ifndef VERSION
-  !define VERSION "0.0.0-dev"
+  !error "VERSION is required: dev build 0.0.0-dev must not be built or published (HY18)"
+!endif
+!if "${VERSION}" == "0.0.0-dev"
+  !error "VERSION=0.0.0-dev is a dev build and must not be built or published (HY18)"
 !endif
 !define COMPANY "Atomscar"
 !define UNINST_KEY "Software\Microsoft\Windows\CurrentVersion\Uninstall\${APPNAME}"
 
 Name "${APPNAME} ${VERSION}"
 OutFile "BlitzStats-Setup-${VERSION}.exe"
-InstallDir "$PROGRAMFILES\${APPNAME}"
-Icon "${__FILEDIR__}\src\assets\icon.ico"
-UninstallIcon "${__FILEDIR__}\src\assets\icon.ico"
+InstallDir "$PROGRAMFILES64\${APPNAME}"
+Icon "${__FILEDIR__}\src-build\assets\icon.ico"
+UninstallIcon "${__FILEDIR__}\src-build\assets\icon.ico"
 RequestExecutionLevel admin
+; ПLIC-NSIS-230: Unicode явно — страница лицензии читает LICENSE-nsis.txt
+; в UTF-16LE с BOM (UTF-8 LICENSE без BOM давала кракозябры на ПК владельца).
+Unicode true
 ; ПИ 2.2.8: установщик DPI-aware — иначе при масштабе Windows 125/150%
 ; DWM растягивает окно установщика битмапом и текст/эмблема мыльные.
 ManifestDPIAware true
+; MAXC6-230: длинные пути (>260) в манифесте установщика; read-back —
+; tools/installer-ota230.test.cjs, живой глубокий профиль — Windows smoke.
+ManifestLongPathAware true
+; CW01/CW02/CW03-230: VERSION строго ^\d+\.\d+\.\d+(-(alpha|beta|rc)\.\d+)?$
+; без leading zero (02.03.00), компоненты <=65535 (VIProductVersion),
+; без символов пути/пробелов/$/кавычек. Prerelease поддерживается
+; end-to-end: OutFile/DisplayVersion/маркер — полная версия,
+; VIProductVersion и версия exe — числовое ядро VERSION_NUMERIC.
+; VERSION regex: ^\d+\.\d+\.\d+$ или с prerelease -beta.N, компоненты <=65535, без leading zero.
+; Разбор на этапе сборки через !searchparse /file (препроцессор NSIS
+; не умеет split строки напрямую); временный файл удаляется до !error.
+!define VERSION_NUMERIC "0.0.0"
+!define VERSION_PRE ""
+!if "${VERSION}" != "0.0.0-dev"
+  !searchreplace VERSION_NOSLASH "${VERSION}" "/" "_"
+  !if "${VERSION_NOSLASH}" != "${VERSION}"
+    !error "VERSION must not contain path characters: ${VERSION}"
+  !endif
+  !searchreplace VERSION_NOBACKSLASH "${VERSION}" "\" "_"
+  !if "${VERSION_NOBACKSLASH}" != "${VERSION}"
+    !error "VERSION must not contain path characters: ${VERSION}"
+  !endif
+  !searchreplace VERSION_NODOLLAR "${VERSION}" "$" "_"
+  !if "${VERSION_NODOLLAR}" != "${VERSION}"
+    !error "VERSION must not contain $ or spaces: ${VERSION}"
+  !endif
+  !searchreplace VERSION_NOSPACE "${VERSION}" " " "_"
+  !if "${VERSION_NOSPACE}" != "${VERSION}"
+    !error "VERSION must not contain $ or spaces: ${VERSION}"
+  !endif
+  !if /FileExists "${__FILEDIR__}/.blitz-version-installer.tmp"
+    !delfile "${__FILEDIR__}/.blitz-version-installer.tmp"
+  !endif
+  !appendfile "${__FILEDIR__}/.blitz-version-installer.tmp" "v=${VERSION};"
+  !searchparse /file "${__FILEDIR__}/.blitz-version-installer.tmp" "v=" VERSION_MAJOR "." VERSION_MINOR "." VERSION_PATCHREST ";"
+  !delfile "${__FILEDIR__}/.blitz-version-installer.tmp"
+  !searchreplace VERSION_PATCHREST_NODASH "${VERSION_PATCHREST}" "-" "."
+  !if "${VERSION_PATCHREST_NODASH}" == "${VERSION_PATCHREST}"
+    !define VERSION_PATCH "${VERSION_PATCHREST}"
+  !else
+    !appendfile "${__FILEDIR__}/.blitz-version-installer.tmp" "v=${VERSION_PATCHREST};"
+    !searchparse /file "${__FILEDIR__}/.blitz-version-installer.tmp" "v=" VERSION_PATCH "-" VERSION_PRE_PARSED ";"
+    !delfile "${__FILEDIR__}/.blitz-version-installer.tmp"
+    !define /redef VERSION_PRE "${VERSION_PRE_PARSED}"
+  !endif
+  !if "${VERSION_MAJOR}" == ""
+    !error "VERSION must be x.y.z or x.y.z-beta.N: ${VERSION}"
+  !endif
+  !if "${VERSION_MINOR}" == ""
+    !error "VERSION must be x.y.z or x.y.z-beta.N: ${VERSION}"
+  !endif
+  !if "${VERSION_PATCH}" == ""
+    !error "VERSION must be x.y.z or x.y.z-beta.N: ${VERSION}"
+  !endif
+  !searchreplace VERSION_PATCH_NODOT "${VERSION_PATCH}" "." ""
+  !if "${VERSION_PATCH_NODOT}" != "${VERSION_PATCH}"
+    !error "VERSION must be x.y.z or x.y.z-beta.N: ${VERSION}"
+  !endif
+  ; HY02: компоненты ядра — только цифры (2a.3.0 / 2.3.+1 = !error),
+  ; как VERSION_PRE_NUM ниже, а не только проверка >65535.
+  !searchreplace MAJOR_S0 "${VERSION_MAJOR}" "0" ""
+  !searchreplace MAJOR_S1 "${MAJOR_S0}" "1" ""
+  !searchreplace MAJOR_S2 "${MAJOR_S1}" "2" ""
+  !searchreplace MAJOR_S3 "${MAJOR_S2}" "3" ""
+  !searchreplace MAJOR_S4 "${MAJOR_S3}" "4" ""
+  !searchreplace MAJOR_S5 "${MAJOR_S4}" "5" ""
+  !searchreplace MAJOR_S6 "${MAJOR_S5}" "6" ""
+  !searchreplace MAJOR_S7 "${MAJOR_S6}" "7" ""
+  !searchreplace MAJOR_S8 "${MAJOR_S7}" "8" ""
+  !searchreplace MAJOR_S9 "${MAJOR_S8}" "9" ""
+  !if "${MAJOR_S9}" != ""
+    !error "VERSION component must be digits only: ${VERSION}"
+  !endif
+  !searchreplace MINOR_S0 "${VERSION_MINOR}" "0" ""
+  !searchreplace MINOR_S1 "${MINOR_S0}" "1" ""
+  !searchreplace MINOR_S2 "${MINOR_S1}" "2" ""
+  !searchreplace MINOR_S3 "${MINOR_S2}" "3" ""
+  !searchreplace MINOR_S4 "${MINOR_S3}" "4" ""
+  !searchreplace MINOR_S5 "${MINOR_S4}" "5" ""
+  !searchreplace MINOR_S6 "${MINOR_S5}" "6" ""
+  !searchreplace MINOR_S7 "${MINOR_S6}" "7" ""
+  !searchreplace MINOR_S8 "${MINOR_S7}" "8" ""
+  !searchreplace MINOR_S9 "${MINOR_S8}" "9" ""
+  !if "${MINOR_S9}" != ""
+    !error "VERSION component must be digits only: ${VERSION}"
+  !endif
+  !searchreplace PATCH_S0 "${VERSION_PATCH}" "0" ""
+  !searchreplace PATCH_S1 "${PATCH_S0}" "1" ""
+  !searchreplace PATCH_S2 "${PATCH_S1}" "2" ""
+  !searchreplace PATCH_S3 "${PATCH_S2}" "3" ""
+  !searchreplace PATCH_S4 "${PATCH_S3}" "4" ""
+  !searchreplace PATCH_S5 "${PATCH_S4}" "5" ""
+  !searchreplace PATCH_S6 "${PATCH_S5}" "6" ""
+  !searchreplace PATCH_S7 "${PATCH_S6}" "7" ""
+  !searchreplace PATCH_S8 "${PATCH_S7}" "8" ""
+  !searchreplace PATCH_S9 "${PATCH_S8}" "9" ""
+  !if "${PATCH_S9}" != ""
+    !error "VERSION component must be digits only: ${VERSION}"
+  !endif
+  !searchreplace VERSION_MAJOR_LZ "X${VERSION_MAJOR}" "X0" "Y"
+  !if "${VERSION_MAJOR_LZ}" != "X${VERSION_MAJOR}"
+    !if "${VERSION_MAJOR}" != "0"
+      !error "VERSION component has leading zero: ${VERSION}"
+    !endif
+  !endif
+  !searchreplace VERSION_MINOR_LZ "X${VERSION_MINOR}" "X0" "Y"
+  !if "${VERSION_MINOR_LZ}" != "X${VERSION_MINOR}"
+    !if "${VERSION_MINOR}" != "0"
+      !error "VERSION component has leading zero: ${VERSION}"
+    !endif
+  !endif
+  !searchreplace VERSION_PATCH_LZ "X${VERSION_PATCH}" "X0" "Y"
+  !if "${VERSION_PATCH_LZ}" != "X${VERSION_PATCH}"
+    !if "${VERSION_PATCH}" != "0"
+      !error "VERSION component has leading zero: ${VERSION}"
+    !endif
+  !endif
+  !if ${VERSION_MAJOR} > 65535
+    !error "VERSION component >65535: ${VERSION}"
+  !endif
+  !if ${VERSION_MINOR} > 65535
+    !error "VERSION component >65535: ${VERSION}"
+  !endif
+  !if ${VERSION_PATCH} > 65535
+    !error "VERSION component >65535: ${VERSION}"
+  !endif
+  !if "${VERSION_PRE}" != ""
+    !appendfile "${__FILEDIR__}/.blitz-version-installer.tmp" "v=${VERSION_PRE};"
+    !searchparse /file "${__FILEDIR__}/.blitz-version-installer.tmp" "v=" VERSION_PRE_NAME "." VERSION_PRE_NUM ";"
+    !delfile "${__FILEDIR__}/.blitz-version-installer.tmp"
+    !if "${VERSION_PRE_NAME}" != "alpha"
+      !if "${VERSION_PRE_NAME}" != "beta"
+        !if "${VERSION_PRE_NAME}" != "rc"
+          !error "VERSION prerelease must be alpha.N, beta.N or rc.N: ${VERSION}"
+        !endif
+      !endif
+    !endif
+    !if "${VERSION_PRE_NUM}" == ""
+      !error "VERSION prerelease must be alpha.N, beta.N or rc.N: ${VERSION}"
+    !endif
+    !searchreplace VERSION_PRE_NUM_NODOT "${VERSION_PRE_NUM}" "." ""
+    !if "${VERSION_PRE_NUM_NODOT}" != "${VERSION_PRE_NUM}"
+      !error "VERSION prerelease must be alpha.N, beta.N or rc.N: ${VERSION}"
+    !endif
+    !searchreplace VERSION_PRE_NUM_LZ "X${VERSION_PRE_NUM}" "X0" "Y"
+    !if "${VERSION_PRE_NUM_LZ}" != "X${VERSION_PRE_NUM}"
+      !if "${VERSION_PRE_NUM}" != "0"
+        !error "VERSION prerelease number has leading zero: ${VERSION}"
+      !endif
+    !endif
+    !searchreplace VERSION_PRE_S0 "${VERSION_PRE_NUM}" "0" ""
+    !searchreplace VERSION_PRE_S1 "${VERSION_PRE_S0}" "1" ""
+    !searchreplace VERSION_PRE_S2 "${VERSION_PRE_S1}" "2" ""
+    !searchreplace VERSION_PRE_S3 "${VERSION_PRE_S2}" "3" ""
+    !searchreplace VERSION_PRE_S4 "${VERSION_PRE_S3}" "4" ""
+    !searchreplace VERSION_PRE_S5 "${VERSION_PRE_S4}" "5" ""
+    !searchreplace VERSION_PRE_S6 "${VERSION_PRE_S5}" "6" ""
+    !searchreplace VERSION_PRE_S7 "${VERSION_PRE_S6}" "7" ""
+    !searchreplace VERSION_PRE_S8 "${VERSION_PRE_S7}" "8" ""
+    !searchreplace VERSION_PRE_S9 "${VERSION_PRE_S8}" "9" ""
+    !if "${VERSION_PRE_S9}" != ""
+      !error "VERSION prerelease number must be digits: ${VERSION}"
+    !endif
+    !if ${VERSION_PRE_NUM} > 65535
+      !error "VERSION prerelease number >65535: ${VERSION}"
+    !endif
+  !endif
+  !define /redef VERSION_NUMERIC "${VERSION_MAJOR}.${VERSION_MINOR}.${VERSION_PATCH}"
+!endif
+BrandingText "Blitz Stats ${VERSION}"
 ; ПБК5-230: VersionInfo установщика (AV/SmartScreen смотрят метаданные;
 ; пустой VersionInfo у Setup.exe — лишний повод для эвристики).
 !if "${VERSION}" != "0.0.0-dev"
-  VIProductVersion "${VERSION}.0"
+  VIProductVersion "${VERSION_NUMERIC}.0"
   VIAddVersionKey /LANG=1049 "ProductName" "${APPNAME}"
   VIAddVersionKey /LANG=1049 "CompanyName" "${COMPANY}"
   VIAddVersionKey /LANG=1049 "FileDescription" "${APPNAME} Setup"
-  VIAddVersionKey /LANG=1049 "FileVersion" "${VERSION}.0"
-  VIAddVersionKey /LANG=1049 "ProductVersion" "${VERSION}.0"
+  VIAddVersionKey /LANG=1049 "FileVersion" "${VERSION_NUMERIC}.0"
+  VIAddVersionKey /LANG=1049 "ProductVersion" "${VERSION}"
+  VIAddVersionKey /LANG=1049 "OriginalFilename" "BlitzStats-Setup-${VERSION}.exe"
   VIAddVersionKey /LANG=1049 "LegalCopyright" "${COMPANY}"
+  VIAddVersionKey /LANG=1049 "InternalName" "BlitzStats-Setup"
+  VIAddVersionKey /LANG=1049 "Comments" "Blitz Stats installer"
+  ; П24BJ-NE04: VersionInfo и для английской локали, как в portable.
+  VIAddVersionKey /LANG=1033 "ProductName" "${APPNAME}"
+  VIAddVersionKey /LANG=1033 "CompanyName" "${COMPANY}"
+  VIAddVersionKey /LANG=1033 "FileDescription" "${APPNAME} Setup"
+  VIAddVersionKey /LANG=1033 "FileVersion" "${VERSION_NUMERIC}.0"
+  VIAddVersionKey /LANG=1033 "ProductVersion" "${VERSION}"
+  VIAddVersionKey /LANG=1033 "OriginalFilename" "BlitzStats-Setup-${VERSION}.exe"
+  VIAddVersionKey /LANG=1033 "LegalCopyright" "${COMPANY}"
+  VIAddVersionKey /LANG=1033 "InternalName" "BlitzStats-Setup"
+  VIAddVersionKey /LANG=1033 "Comments" "Blitz Stats installer"
+  ; П29RX29-RX02: VersionInfo и для украинской локали (1058), как portable.
+  VIAddVersionKey /LANG=1058 "ProductName" "${APPNAME}"
+  VIAddVersionKey /LANG=1058 "CompanyName" "${COMPANY}"
+  VIAddVersionKey /LANG=1058 "FileDescription" "${APPNAME} Setup"
+  VIAddVersionKey /LANG=1058 "FileVersion" "${VERSION_NUMERIC}.0"
+  VIAddVersionKey /LANG=1058 "ProductVersion" "${VERSION}"
+  VIAddVersionKey /LANG=1058 "OriginalFilename" "BlitzStats-Setup-${VERSION}.exe"
+  VIAddVersionKey /LANG=1058 "LegalCopyright" "${COMPANY}"
+  VIAddVersionKey /LANG=1058 "InternalName" "BlitzStats-Setup"
+  VIAddVersionKey /LANG=1058 "Comments" "Blitz Stats installer"
 !endif
 ; 2.1.11: non-solid LZMA — the /SOLID stream crashes makensis (SIGBUS/SIGSEGV)
 ; on this low-memory Linux VM when it buffers the 201 MB app exe
@@ -48,6 +246,12 @@ SetCompressor lzma
 !include "LogicLib.nsh"
 !include "FileFunc.nsh"
 !include "x64.nsh"
+!include "WordFunc.nsh"
+!insertmacro VersionCompare
+!insertmacro GetFileVersion
+!insertmacro GetSize
+!insertmacro GetTime
+!include "nsDialogs.nsh" ; DH1629-KM12 страница выбора ярлыка
 
 ; 2.1.9 FIX — the branded icon: a plain `Icon` directive above is NOT
 ; enough. MUI2 defines its own default MUI_ICON (the stock NSIS
@@ -57,8 +261,9 @@ SetCompressor lzma
 ; integrity check. Defining MUI_ICON / MUI_UNINSTALLICON here (before the
 ; first MUI page macro) makes makensis embed the branded icon at compile
 ; time — no post-processing of the finished installer, ever.
-!define MUI_ICON "${__FILEDIR__}\src\assets\icon.ico"
-!define MUI_UNINSTALLICON "${__FILEDIR__}\src\assets\icon.ico"
+!define MUI_ABORTWARNING
+!define MUI_ICON "${__FILEDIR__}\src-build\assets\icon.ico"
+!define MUI_UNINSTALLICON "${__FILEDIR__}\src-build\assets\icon.ico"
 ; ПИ 2.2.8: весь установщик в фирменном дизайне EMBERCHARGE (приказ
 ; пользователя 12 Dec 07:50 «смени на наш логотип и фон»): sidebar
 ; 164x314 с эмблемой на emblem background — приветствие/завершение и
@@ -69,43 +274,313 @@ SetCompressor lzma
 ; 3.13 (Chocolatey) всё равно говорит "no files found" для относительных
 ; путей в макросе MUI. Поэтому все пути к файлам здесь — АБСОЛЮТНЫЕ через
 ; ${__FILEDIR__} (каталог самого installer.nsi): они не зависят от того,
-; относительно чего makensis резолвит пути. Проверено на Linux makensis 3.11
-; и на Windows-сборке 2.2.5 #7. 2.2.6: этот фикс был утерян при синке из
-; autobuild (там лежала старая версия) — run #10 упал точно так же, как #5/#6.
-!define MUI_WELCOMEFINISHPAGE_BITMAP "${__FILEDIR__}\src\assets\install-welcome.bmp"
+; относительно чего makensis резолвит пути. Проверено на Linux makensis 3.11.
+!define MUI_WELCOMEFINISHPAGE_BITMAP "${__FILEDIR__}\src-build\assets\install-welcome.bmp"
 !define MUI_HEADERIMAGE
-!define MUI_HEADERIMAGE_BITMAP "${__FILEDIR__}\src\assets\install-header.bmp"
+!define MUI_HEADERIMAGE_BITMAP "${__FILEDIR__}\src-build\assets\install-header.bmp"
 ; ПИ 2.2.8: NOSTRETCH у header-битмапа убран — дока MUI прямо
 ; запрещает его для битмапа точного размера: при кастомном DPI поле
 ; заголовка другого размера и картинка не встанет по полю.
-!define MUI_UNWELCOMEFINISHPAGE_BITMAP "${__FILEDIR__}\src\assets\install-welcome.bmp"
-!define MUI_HEADERIMAGE_UNBITMAP "${__FILEDIR__}\src\assets\install-header.bmp"
+!define MUI_UNWELCOMEFINISHPAGE_BITMAP "${__FILEDIR__}\src-build\assets\install-welcome.bmp"
+!define MUI_HEADERIMAGE_UNBITMAP "${__FILEDIR__}\src-build\assets\install-header.bmp"
 
 
 Var SafeDir
+; ПDH0529D16-VV03: кэша ACL нет — каждая проверка (включая секцию
+; Install после страницы каталога) смотрит ACL заново, TOCTOU закрыт.
+; ПDH0529D16-VV02: ACL проверяется у ближайшего существующего предка
+; и у parent существующего INSTDIR (запись в parent позволяет
+; переименовать папку целиком). $3 = папка, отказ = Return.
+!macro AclCheckDir LABEL
+  System::Call 'kernel32::SetEnvironmentVariableW(w "BLITZ_ACL_DIR", w "$3")'
+  ClearErrors
+  nsExec::ExecToStack '"$WINDIR\System32\WindowsPowerShell\v1.0\powershell.exe" -NoProfile -NonInteractive -Command "$$j=Start-Job -ScriptBlock { try { $$mask=278 -bor 65536 -bor 262144 -bor 524288; $$ok=@('S-1-5-18','S-1-5-32-544'); $$isOk={ param($$x) ($$ok -contains $$x) -or ($$x -like 'S-1-5-80-*') -or ($$x -match '-(512|519)$$') }; $$acl=Get-Acl -LiteralPath $$env:BLITZ_ACL_DIR; try { $$owner=$$acl.Owner.Translate([System.Security.Principal.SecurityIdentifier]).Value } catch { exit 2 }; if (-not (& $$isOk $$owner)) { exit 1 }; foreach ($$r in $$acl.Access) { if ($$r.AccessControlType -ne 'Allow') { continue }; if (([int]$$r.PropagationFlags -band 2) -ne 0) { continue }; if (([int]$$r.FileSystemRights -band $$mask) -eq 0) { continue }; try { $$sid=$$r.IdentityReference.Translate([System.Security.Principal.SecurityIdentifier]).Value } catch { exit 2 }; if (-not (& $$isOk $$sid)) { exit 1 } }; exit 0 } catch { exit 2 } }; if (Wait-Job $$j -Timeout 10) { exit (Receive-Job $$j) } else { Stop-Job $$j -Force; exit 2 }"'
+  Pop $6
+  Pop $7
+  ${If} $6 != 0
+    Return
+  ${EndIf}
+!macroend
+
+; HY03: разворачивание 8.3 fail-closed: несуществующий лист (свежая
+; установка) разворачивается по существующему предку + суффикс, а
+; невозможность развернуть даже корень = отказ (Return из вызывающей
+; функции), не fail-open с коротким путём мимо запретов профиля.
+!macro ExpandLongPath LABEL
+  StrCpy $7 ""
+  ${LABEL}_long_loop:
+  System::Call 'kernel32::GetLongPathNameW(w "$0", w .r1, i 1024) i.r2'
+  ${If} $2 == 0
+    ${GetParent} "$0" $6
+    ${If} $6 == ""
+    ${OrIf} $6 == $0
+      Return
+    ${EndIf}
+    StrLen $5 $6
+    StrCpy $5 $0 "" $5
+    StrCpy $7 "$5$7"
+    StrCpy $0 $6
+    Goto ${LABEL}_long_loop
+  ${EndIf}
+  StrCpy $0 "$1$7"
+!macroend
 
 ; ПИНСТ230: безопасный INSTDIR — не корень диска, не UNC, не системные/
 ; пользовательские каталоги сами по себе и не внутри Windows/System32.
 ; $0 = кандидат, результат $SafeDir (1/0).
 Function IsSafeInstDir
   StrCpy $SafeDir 0
-  StrLen $1 $0
-  ${If} $1 < 4
-    Return
-  ${EndIf}
+  ; ПBI17-230: канонизация до сравнений — trailing slash, "..",
+  ; относительные и drive-relative пути больше не обходят guard.
+  ; Абсолютный путь обязан быть вида X:\... (UNC запрещён ниже).
   StrCpy $1 $0 2
   ${If} $1 == "\\"
     Return
   ${EndIf}
+  StrCpy $1 $0 1 1
+  ${If} $1 != ":"
+    Return
+  ${EndIf}
+  StrCpy $1 $0 1 2
+  ${If} $1 != "\"
+    Return
+  ${EndIf}
+  GetFullPathName $0 $0
+  ; CW07-230: 8.3 short-name (C:\PROGRA~1) разворачивается в длинный
+  ; путь до сравнений; junction/reparse в любом существующем предке
+  ; запрещён — иначе junction в профиль обходит запрет поддерева
+  ; профиля и elevated Uninstall.exe оказывается в записываемом месте.
+  !insertmacro ExpandLongPath isafe
+  StrLen $1 $0
+  ${If} $1 < 4
+    Return
+  ${EndIf}
+  ; CW31-230: бюджет длины INSTDIR: глубокие пути
+  ; resources\app.asar.unpacked\node_modules\... обязаны влезать в
+  ; MAX_PATH 240 с запасом на staging/backup соседей.
+  ${If} $1 > 200
+    Return
+  ${EndIf}
+  StrCpy $3 $0
+  isafe_reparse_loop:
+    System::Call 'kernel32::GetFileAttributesW(w "$3") i.r4'
+    ${If} $4 != -1
+      IntOp $5 $4 & 1024
+      ${If} $5 != 0
+        Return
+      ${EndIf}
+    ${EndIf}
+    ${GetParent} "$3" $6
+    ${If} $6 == ""
+    ${OrIf} $6 == $3
+      Goto isafe_reparse_done
+    ${EndIf}
+    StrCpy $3 $6
+    Goto isafe_reparse_loop
+  isafe_reparse_done:
   ${If} $0 == $WINDIR
   ${OrIf} $0 == $SYSDIR
   ${OrIf} $0 == $PROGRAMFILES
+  ${OrIf} $0 == $PROGRAMFILES64
   ${OrIf} $0 == $PROFILE
   ${OrIf} $0 == $DOCUMENTS
   ${OrIf} $0 == $DESKTOP
   ${OrIf} $0 == $TEMP
   ${OrIf} $0 == $APPDATA
   ${OrIf} $0 == $LOCALAPPDATA
+    Return
+  ${EndIf}
+  ; CW08-230: чувствительные родители сами по себе — не INSTDIR:
+  ; C:\Users и чужие профили, ProgramData (PROGRAMDATA), Common Files.
+  ReadEnvStr $2 ProgramData
+  ${If} $2 != ""
+    ${If} $0 == $2
+      Return
+    ${EndIf}
+    ; HY11: поддерево ProgramData ("$2\\") запрещено как профиль:
+    ; ACL позволяет user'у владеть подпапкой, elevated Uninstall.exe
+    ; там подменяется.
+    StrLen $3 $2
+    IntOp $3 $3 + 1
+    StrCpy $1 $0 $3
+    ${If} $1 == "$2\"
+      Return
+    ${EndIf}
+  ${EndIf}
+  ${If} $0 == $COMMONFILES
+    Return
+  ${EndIf}
+  StrLen $3 $COMMONFILES
+  IntOp $3 $3 + 1
+  StrCpy $1 $0 $3
+  ${If} $1 == "$COMMONFILES\"
+    Return
+  ${EndIf}
+  ReadEnvStr $2 "CommonProgramFiles"
+  ${If} $2 != ""
+  ${AndIf} $0 == $2
+    Return
+  ${EndIf}
+  ReadEnvStr $2 "CommonProgramFiles(x86)"
+  ${If} $2 != ""
+  ${AndIf} $0 == $2
+    Return
+  ${EndIf}
+  ReadEnvStr $2 SystemDrive
+  ${If} $2 != ""
+    ${If} $0 == "$2\Users"
+      Return
+    ${EndIf}
+    StrLen $3 $2
+    IntOp $3 $3 + 7
+    StrCpy $1 $0 $3
+    ${If} $1 == "$2\Users\"
+      Return
+    ${EndIf}
+  ${EndIf}
+  ; ПBI17b-230: поддерево профиля запрещено для установки
+  ; (префиксы "$PROFILE\\", "$LOCALAPPDATA\\", "$APPDATA\\") — elevated
+  ; Uninstall.exe в user-writable папке подменяется user-level малварью
+  ; и запускается из ARP с правами админа. (Деинсталлятор ниже мягче:
+  ; уже установленное в профиль должно уметь удалиться.)
+  StrLen $2 $PROFILE
+  IntOp $2 $2 + 1
+  StrCpy $1 $0 $2
+  ${If} $1 == "$PROFILE\"
+    Return
+  ${EndIf}
+  StrLen $2 $LOCALAPPDATA
+  IntOp $2 $2 + 1
+  StrCpy $1 $0 $2
+  ${If} $1 == "$LOCALAPPDATA\"
+    Return
+  ${EndIf}
+  StrLen $2 $APPDATA
+  IntOp $2 $2 + 1
+  StrCpy $1 $0 $2
+  ${If} $1 == "$APPDATA\"
+    Return
+  ${EndIf}
+  StrLen $2 $WINDIR
+  IntOp $2 $2 + 1
+  StrCpy $1 $0 $2
+  ${If} $1 == "$WINDIR\"
+    Return
+  ${EndIf}
+  StrLen $2 $SYSDIR
+  IntOp $2 $2 + 1
+  StrCpy $1 $0 $2
+  ${If} $1 == "$SYSDIR\"
+    Return
+  ${EndIf}
+  ; DH2024-B2 + П28JM-ZW09: ACL ближайшего предка вне Program Files:
+  ; владелец и любой Allow Write/Modify/WRITE_DAC/TakeOwnership (не
+  ; inherit-only) — только SYSTEM/Administrators/службы/доменные
+  ; админы, не конкретный обычный пользователь: elevated Uninstall.exe
+  ; и refresh-taskbar-icon.ps1 там подменяются user-level кодом.
+  ; Program Files/Program Files (x86) — доверенные корни Windows.
+  StrLen $3 $PROGRAMFILES64
+  IntOp $3 $3 + 1
+  StrCpy $1 $0 $3
+  StrLen $4 $PROGRAMFILES
+  IntOp $4 $4 + 1
+  StrCpy $2 $0 $4
+  ${If} $1 != "$PROGRAMFILES64\"
+  ${AndIf} $2 != "$PROGRAMFILES\"
+    StrCpy $3 $0
+    isafe_acl_find:
+      IfFileExists "$3\*.*" isafe_acl_found
+      ${GetParent} "$3" $6
+      ${If} $6 == ""
+      ${OrIf} $6 == $3
+        Return
+      ${EndIf}
+      StrCpy $3 $6
+      Goto isafe_acl_find
+    isafe_acl_found:
+    !insertmacro AclCheckDir isafe_acl_self
+    ${If} $3 == $0
+      ${GetParent} "$3" $6
+      ; parent ACL существующего INSTDIR — тем же правилом (VV02)
+      ${If} $6 != ""
+      ${AndIf} $6 != $3
+        StrCpy $3 $6
+        !insertmacro AclCheckDir isafe_acl_parent
+      ${EndIf}
+    ${EndIf}
+  ${EndIf}
+  StrCpy $SafeDir 1
+FunctionEnd
+
+; Та же проверка для деинсталлятора (un.-функции), но без запрета
+; поддерева профиля: установленное туда старыми версиями должно удаляться.
+Function un.IsSafeInstDir
+  StrCpy $SafeDir 0
+  StrCpy $1 $0 2
+  ${If} $1 == "\\"
+    Return
+  ${EndIf}
+  StrCpy $1 $0 1 1
+  ${If} $1 != ":"
+    Return
+  ${EndIf}
+  StrCpy $1 $0 1 2
+  ${If} $1 != "\"
+    Return
+  ${EndIf}
+  GetFullPathName $0 $0
+  !insertmacro ExpandLongPath un_isafe
+  StrLen $1 $0
+  ${If} $1 < 4
+    Return
+  ${EndIf}
+  ${If} $1 > 200
+    Return
+  ${EndIf}
+  StrCpy $1 $0 2
+  ${If} $1 == "\\"
+    Return
+  ${EndIf}
+  ; HY13: паритет с IsSafeInstDir — reparse в предках запрещён и в
+  ; деинсталляторе (junction под корнем PF не ведёт RMDir в чужое).
+  StrCpy $3 $0
+  un_isafe_reparse_loop:
+    System::Call 'kernel32::GetFileAttributesW(w "$3") i.r4'
+    ${If} $4 != -1
+      IntOp $5 $4 & 1024
+      ${If} $5 != 0
+        Return
+      ${EndIf}
+    ${EndIf}
+    ${GetParent} "$3" $6
+    ${If} $6 == ""
+    ${OrIf} $6 == $3
+      Goto un_isafe_reparse_done
+    ${EndIf}
+    StrCpy $3 $6
+    Goto un_isafe_reparse_loop
+  un_isafe_reparse_done:
+  ${If} $0 == $WINDIR
+  ${OrIf} $0 == $SYSDIR
+  ${OrIf} $0 == $PROGRAMFILES
+  ${OrIf} $0 == $PROGRAMFILES64
+  ${OrIf} $0 == $COMMONFILES
+  ${OrIf} $0 == $PROFILE
+  ${OrIf} $0 == $DOCUMENTS
+  ${OrIf} $0 == $DESKTOP
+  ${OrIf} $0 == $TEMP
+  ${OrIf} $0 == $APPDATA
+  ${OrIf} $0 == $LOCALAPPDATA
+    Return
+  ${EndIf}
+  ReadEnvStr $2 ProgramData
+  ${If} $2 != ""
+  ${AndIf} $0 == $2
+    Return
+  ${EndIf}
+  ReadEnvStr $2 SystemDrive
+  ${If} $2 != ""
+  ${AndIf} $0 == "$2\Users"
     Return
   ${EndIf}
   StrLen $2 $WINDIR
@@ -123,44 +598,293 @@ Function IsSafeInstDir
   StrCpy $SafeDir 1
 FunctionEnd
 
-; Та же проверка для деинсталлятора (un.-функции).
-Function un.IsSafeInstDir
-  StrCpy $SafeDir 0
-  StrLen $1 $0
-  ${If} $1 < 4
+; CW09-230: downgrade проверяется по всем кустам/видам реестра, где
+; могла зарегистрироваться более новая версия (HKLM/HKCU x 32/64).
+; $9 = DisplayVersion кандидата; Abort, если новее установщика.
+!macro RankPrerelease NAME OUT
+  StrCpy ${OUT} 0
+  ${If} ${NAME} == "alpha"
+    StrCpy ${OUT} 1
+  ${ElseIf} ${NAME} == "beta"
+    StrCpy ${OUT} 2
+  ${ElseIf} ${NAME} == "rc"
+    StrCpy ${OUT} 3
+  ${EndIf}
+!macroend
+; П28LK28-LN01: номер prerelease нормализуется как десятичная строка
+; (только цифры, ведущие нули срезаны); пустой/нецифровой — порядок не
+; доказан, fail-closed на civ_downgrade вызывающей функции.
+!macro NormalizePreNum VALUE OUT TAG
+  StrCpy ${OUT} ${VALUE}
+  StrCpy $0 0
+  civ_norm_${TAG}_loop:
+    StrCpy $2 ${OUT} 1 $0
+    ${If} $2 == ""
+      Goto civ_norm_${TAG}_done
+    ${EndIf}
+    ${If} $2 != "0"
+    ${AndIf} $2 != "1"
+    ${AndIf} $2 != "2"
+    ${AndIf} $2 != "3"
+    ${AndIf} $2 != "4"
+    ${AndIf} $2 != "5"
+    ${AndIf} $2 != "6"
+    ${AndIf} $2 != "7"
+    ${AndIf} $2 != "8"
+    ${AndIf} $2 != "9"
+      Goto civ_downgrade
+    ${EndIf}
+    IntOp $0 $0 + 1
+    Goto civ_norm_${TAG}_loop
+  civ_norm_${TAG}_done:
+  ${If} $0 == 0
+    Goto civ_downgrade
+  ${EndIf}
+  civ_norm_${TAG}_strip:
+    StrCpy $2 ${OUT} 1
+    StrLen $1 ${OUT}
+    ${If} $2 == "0"
+    ${AndIf} $1 > 1
+      StrCpy ${OUT} ${OUT} "" 1
+      Goto civ_norm_${TAG}_strip
+    ${EndIf}
+!macroend
+Var OtaUpdated ; П28LE28-LE01: объявлена до CheckInstalledVersion
+Var PrevInstallLocation ; ПDH0529D16-VV01 объявлена до CheckInstalledVersion
+Var PrevRelaunchDir ; ПDH0529D16-VV01 объявлена до CheckInstalledVersion
+Function CheckInstalledVersion
+  ${If} $9 == ""
     Return
   ${EndIf}
-  StrCpy $1 $0 2
-  ${If} $1 == "\\"
-    Return
+  Push $0
+  Push $1
+  Push $2
+  Push $3
+  Push $4
+  Push $5
+  Push $6
+  Push $7
+  Push $R0
+  Push $R1
+  Push $R2
+  Push $R3
+  Push $R4
+  Push $R5
+  Push $R6
+  ; П28JM-ZW08: semver целиком — ядро и prerelease alpha/beta/rc.
+  ; $R0/$R1 = ядро/prerelease установленной, $R2 = VERSION_PRE установщика.
+  StrCpy $R0 ""
+  StrCpy $R1 ""
+  StrCpy $0 0
+  StrCpy $1 0
+  civ_parse_loop:
+    StrCpy $2 $9 1 $0
+    ${If} $2 == ""
+    ${OrIf} $2 == " "
+    ${OrIf} $2 == "$\r"
+    ${OrIf} $2 == "$\n"
+      Goto civ_parse_done
+    ${EndIf}
+    ${If} $2 == "-"
+    ${AndIf} $1 == 0
+      StrCpy $1 1
+      Goto civ_parse_next
+    ${EndIf}
+    ${If} $1 == 0
+      StrCpy $R0 "$R0$2"
+    ${Else}
+      StrCpy $R1 "$R1$2"
+    ${EndIf}
+    civ_parse_next:
+    IntOp $0 $0 + 1
+    Goto civ_parse_loop
+  civ_parse_done:
+  ; Ядро — только цифры и точки; мусорная версия — прежний VersionCompare.
+  StrCpy $0 0
+  StrCpy $1 0
+  civ_core_loop:
+    StrCpy $2 $R0 1 $0
+    ${If} $2 == ""
+      Goto civ_core_done
+    ${EndIf}
+    ${If} $2 == "0"
+    ${OrIf} $2 == "1"
+    ${OrIf} $2 == "2"
+    ${OrIf} $2 == "3"
+    ${OrIf} $2 == "4"
+    ${OrIf} $2 == "5"
+    ${OrIf} $2 == "6"
+    ${OrIf} $2 == "7"
+    ${OrIf} $2 == "8"
+    ${OrIf} $2 == "9"
+      StrCpy $1 1
+    ${ElseIf} $2 != "."
+      Goto civ_fallback
+    ${EndIf}
+    IntOp $0 $0 + 1
+    Goto civ_core_loop
+  civ_core_done:
+  ${If} $1 == 0
+    Goto civ_fallback
   ${EndIf}
-  ${If} $0 == $WINDIR
-  ${OrIf} $0 == $SYSDIR
-  ${OrIf} $0 == $PROGRAMFILES
-  ${OrIf} $0 == $PROFILE
-  ${OrIf} $0 == $DOCUMENTS
-  ${OrIf} $0 == $DESKTOP
-  ${OrIf} $0 == $TEMP
-  ${OrIf} $0 == $APPDATA
-  ${OrIf} $0 == $LOCALAPPDATA
-    Return
+  ${VersionCompare} "$R0" "${VERSION_NUMERIC}" $8
+  StrCpy $R2 "${VERSION_PRE}"
+  ${If} $8 == 1
+    Goto civ_downgrade
   ${EndIf}
-  StrLen $2 $WINDIR
-  IntOp $2 $2 + 1
-  StrCpy $1 $0 $2
-  ${If} $1 == "$WINDIR\"
-    Return
+  ${If} $8 == 2
+    Goto civ_ok
   ${EndIf}
-  StrLen $2 $SYSDIR
-  IntOp $2 $2 + 1
-  StrCpy $1 $0 $2
-  ${If} $1 == "$SYSDIR\"
-    Return
+  ; Ядро то же: stable новее любого prerelease, prerelease старше stable.
+  ${If} $R1 == ""
+  ${AndIf} $R2 != ""
+    Goto civ_downgrade
   ${EndIf}
-  StrCpy $SafeDir 1
+  ${If} $R1 != ""
+  ${AndIf} $R2 == ""
+    Goto civ_ok
+  ${EndIf}
+  ${If} $R1 == ""
+    Goto civ_ok
+  ${EndIf}
+  ; Оба prerelease: имя alpha<beta<rc, затем номер; неизвестное имя
+  ; при другом имени установщика — fail-closed, порядок не доказан.
+  StrCpy $R3 $R1
+  StrCpy $R4 "0"
+  StrCpy $0 0
+  civ_pre1_loop:
+    StrCpy $2 $R1 1 $0
+    ${If} $2 == ""
+      Goto civ_pre1_done
+    ${EndIf}
+    ${If} $2 == "."
+      StrCpy $R3 $R1 $0
+      IntOp $0 $0 + 1
+      StrCpy $R4 $R1 "" $0
+      Goto civ_pre1_done
+    ${EndIf}
+    IntOp $0 $0 + 1
+    Goto civ_pre1_loop
+  civ_pre1_done:
+  StrCpy $R5 $R2
+  StrCpy $R6 "0"
+  StrCpy $0 0
+  civ_pre2_loop:
+    StrCpy $2 $R2 1 $0
+    ${If} $2 == ""
+      Goto civ_pre2_done
+    ${EndIf}
+    ${If} $2 == "."
+      StrCpy $R5 $R2 $0
+      IntOp $0 $0 + 1
+      StrCpy $R6 $R2 "" $0
+      Goto civ_pre2_done
+    ${EndIf}
+    IntOp $0 $0 + 1
+    Goto civ_pre2_loop
+  civ_pre2_done:
+  !insertmacro RankPrerelease $R3 $3
+  !insertmacro RankPrerelease $R5 $4
+  ${If} $3 == 0
+  ${AndIf} $R3 != $R5
+    Goto civ_downgrade
+  ${EndIf}
+  ${If} $3 > $4
+    Goto civ_downgrade
+  ${EndIf}
+  ${If} $3 < $4
+    Goto civ_ok
+  ${EndIf}
+  ; П28LK28-LN01: сравнение номеров — десятичными строками (длина без
+  ; ведущих нулей, затем лексикографически при равной длине), а не
+  ; 32-битным IntOp: beta.4294967297 переполнялась в 1 и downgrade на
+  ; beta.2 разрешался поверх более новой beta.
+  !insertmacro NormalizePreNum $R4 $5 inst
+  !insertmacro NormalizePreNum $R6 $6 setup
+  StrLen $7 $5
+  StrLen $1 $6
+  ${If} $7 > $1
+    Goto civ_downgrade
+  ${EndIf}
+  ${If} $7 < $1
+    Goto civ_ok
+  ${EndIf}
+  ; П28OR28-OR02: равная длина — лексикографически по цифрам
+  ; (StrCmp знает только равенство: beta.9 поверх beta.2 не downgrade
+  ; в обратную сторону, установленная beta.9 при setup beta.2 — отказ).
+  StrCmp $5 $6 civ_ok
+  StrCpy $0 0
+  civ_prenum_loop:
+    StrCpy $2 $5 1 $0
+    StrCpy $7 $6 1 $0
+    ${If} $2 == ""
+      Goto civ_ok
+    ${EndIf}
+    ${If} $2 > $7
+      Goto civ_downgrade
+    ${EndIf}
+    ${If} $2 < $7
+      Goto civ_ok
+    ${EndIf}
+    IntOp $0 $0 + 1
+    Goto civ_prenum_loop
+  civ_fallback:
+  ${VersionCompare} "$9" "${VERSION}" $8
+  ${If} $8 == 1
+    Goto civ_downgrade
+  ${EndIf}
+  civ_ok:
+  Pop $R6
+  Pop $R5
+  Pop $R4
+  Pop $R3
+  Pop $R2
+  Pop $R1
+  Pop $R0
+  Pop $7
+  Pop $6
+  Pop $5
+  Pop $4
+  Pop $3
+  Pop $2
+  Pop $1
+  Pop $0
+  Return
+  civ_downgrade:
+  MessageBox MB_OK|MB_ICONSTOP "$(MsgDowngrade)" /SD IDOK
+  ; П28LE28-LE01: OTA закрыл приложение ради обновления — при отказе
+  ; downgrade прежняя (более новая) версия перезапускается.
+  ${If} $OtaUpdated == 1
+    ; ПDH0529D16-VV01: перезапуск из зарегистрированной прежней папки
+    ; (PrevRelaunchDir/PrevInstallLocation, заполнены в .onInit до
+    ; downgrade-проверок и в TryPrevDir по маркеру), а не из $INSTDIR
+    ; до TryPrevDir (значение по умолчанию или /D=). $INSTDIR — только
+    ; fallback с маркером установки внутри.
+    StrCpy $0 $PrevRelaunchDir
+    ${If} $0 == ""
+      StrCpy $0 $PrevInstallLocation
+    ${EndIf}
+    ${If} $0 != ""
+    ${AndIf} ${FileExists} "$0\${APPNAME}.exe"
+      IfFileExists "$0\.blitz-stats-install" civ_relaunch_prev 0
+      IfFileExists "$0\Uninstall.exe" civ_relaunch_prev civ_relaunch_fallback
+      civ_relaunch_prev:
+        Exec '"$WINDIR\explorer.exe" "$0\${APPNAME}.exe"'
+        Goto civ_relaunch_done
+    ${EndIf}
+    civ_relaunch_fallback:
+    IfFileExists "$INSTDIR\.blitz-stats-install" 0 civ_relaunch_done
+      IfFileExists "$INSTDIR\${APPNAME}.exe" 0 civ_relaunch_done
+        Exec '"$WINDIR\explorer.exe" "$INSTDIR\${APPNAME}.exe"'
+    civ_relaunch_done:
+  ${EndIf}
+  Abort
 FunctionEnd
 
 Var PrevFound
+Var PrevTrusted ; DH2146D16-ZJF01 результат IsTrustedPrevDir
+Var CmdInstDir
+Var CmdInstDirExplicit
 Var UninstHive
 Var UninstHiveIdx
 
@@ -183,7 +907,25 @@ Function TryPrevDir
     Return
   ${EndIf}
   IfFileExists "$0\Blitz Stats.exe" 0 try_prev_done
-  IfFileExists "$0\.blitz-stats-install" try_prev_ok 0
+  IfFileExists "$0\.blitz-stats-install" 0 try_prev_legacy
+  ; ПBI17b-230: содержимое маркера проверяется, а не только наличие —
+  ; подложенная папка с пустым/чужим маркером не принимается.
+  ClearErrors
+  FileOpen $3 "$0\.blitz-stats-install" r
+  IfErrors try_prev_done
+  FileRead $3 $4
+  FileClose $3
+  StrCpy $5 $4 12
+  ${If} $5 != "Blitz Stats "
+    Goto try_prev_done
+  ${EndIf}
+  ; HY14: версия из маркера сравнивается как DisplayVersion —
+  ; downgrade без ключа ARP (ключ снесён) тоже запрещён.
+  StrCpy $9 $4 "" 12
+  StrCpy $PrevRelaunchDir $0 ; ПDH0529D16-VV01 кандидат с маркером — прежняя папка для перезапуска при downgrade-Abort
+  Call CheckInstalledVersion
+  Goto try_prev_ok
+  try_prev_legacy:
   IfFileExists "$0\Uninstall.exe" 0 try_prev_done
   try_prev_ok:
     StrCpy $INSTDIR "$0"
@@ -191,17 +933,688 @@ Function TryPrevDir
   try_prev_done:
 FunctionEnd
 
+; DH2146D16-ZJF01: прежняя копия из любого куста (включая HKCU)
+; принимается только тем же стражем, что TryPrevDir: IsSafeInstDir
+; (безопасный путь, reparse, ACL ближайшего предка), наш exe и маркер
+; .blitz-stats-install с содержимым «Blitz Stats …» либо legacy
+; Uninstall.exe. $0 = кандидат, на выходе $0 каноничен, $PrevTrusted.
+Function IsTrustedPrevDir
+  StrCpy $PrevTrusted 0
+  ${If} $0 == ""
+    Return
+  ${EndIf}
+  Call IsSafeInstDir
+  ${If} $SafeDir == 0
+    Return
+  ${EndIf}
+  IfFileExists "$0\Blitz Stats.exe" 0 trusted_prev_done
+  IfFileExists "$0\.blitz-stats-install" 0 trusted_prev_legacy
+  ClearErrors
+  FileOpen $3 "$0\.blitz-stats-install" r
+  IfErrors trusted_prev_done
+  FileRead $3 $4
+  FileClose $3
+  StrCpy $5 $4 12
+  ${If} $5 != "Blitz Stats "
+    Goto trusted_prev_done
+  ${EndIf}
+  StrCpy $PrevTrusted 1
+  Return
+  trusted_prev_legacy:
+  IfFileExists "$0\Uninstall.exe" 0 trusted_prev_done
+  StrCpy $PrevTrusted 1
+  trusted_prev_done:
+FunctionEnd
+
 ; Ручной выбор папки на первой установке — та же валидация.
 Function .onVerifyInstDir
   StrCpy $0 $INSTDIR
   Call IsSafeInstDir
   ${If} $SafeDir == 0
+    ; ПDIFFA9-230: отказ не молчаливый. Диалог здесь спамил бы на
+    ; каждый ввод символа (функция зовётся при валидации страницы),
+    ; поэтому причина — текстом страницы каталога (MUI_DIRECTORYPAGE_
+    ; TEXT_TOP ниже) + DetailPrint в журнал установки.
+    DetailPrint "Папка $INSTDIR недопустима: профиль пользователя, junction, системная папка или слишком длинный путь. Выберите папку вида C:\Program Files\Blitz Stats. / Invalid folder: user profile, junction, system folder or path too long."
     Abort
+  ${EndIf}
+  StrCpy $INSTDIR $0
+FunctionEnd
+
+Var OtaForceRun
+Var AppRunning
+Var StagingDir
+Var BackupDir
+Var AppLaunched
+Var BackupKeep
+Var PrevDisplayVersion
+Var PrevUninstallString
+Var PrevDisplayIcon
+Var PrevEstimatedSize
+Var PrevInstallDate
+Var RegOwnsZBB ; результат стража владения (макрос портит $R3-$R9)
+Var ArpKeyLocationZHH ; DH1914D16-ZHH02 InstallLocation проверяемого ключа ARP
+Var AssocReplayOwnsZHH ; DH1914D16-ZHH04 владение ассоциацией .wotbreplay отдельно
+Var AssocLicenseOwnsZHH ; DH1914D16-ZHH04 владение ассоциацией .blitz-license отдельно
+Var AppPathsOwnsZHH ; DH1914D16-ZHH04 владение App Paths отдельно от протокола
+Var ProtocolOwnsZHH ; DH1914D16-ZHH04 владение HKLM-протоколом отдельно
+Var PrevAppPath
+Var PrevDesktopShortcut
+Var PrevStartShortcut
+Var PrevStartShortcutArgs
+Var PrevStartShortcutPerUser
+Var RelaunchFailed
+Var RunArgsPreserved
+Var PrevDesktopShortcutArgs
+Var PrevRegDisplayVersion
+Var DesktopShortcut
+Var DesktopShortcutCtl
+Var LangChosen
+Var PrevRunElectron
+Var PrevRunApp
+Var PrevProtocolCmd
+Var PrevReplayCmd
+Var PrevLicenseCmd
+Var PrevProtocolProgIdCmd
+Var PrevHklmProtocolCmd
+Var PrevAppPathDir
+Var PrevAssocSnapshot
+Var RunExePreserved
+Var WipeData
+Var RegWriteFailed
+Var UpdateAttemptId
+Var UpdateAttemptValid
+Var UpdateMarkerDirReady
+; ПIMAX230 (diffA/MAXC): перезапись Run/протокола проверяется явным
+; флагом, а не error-flag: опциональные ReadRegStr отсутствующих
+; значений и EnumRegKey в конце HKU-цикла ставят error-flag, и свежий
+; покупатель без автозапуска получал rollback успешной установки.
+!macro WriteRegStrChecked ROOT KEY NAME VALUE
+  ClearErrors
+  WriteRegStr ${ROOT} "${KEY}" "${NAME}" "${VALUE}"
+  IfErrors 0 +2
+    StrCpy $RegWriteFailed 1
+  ClearErrors
+!macroend
+Var UninstOwnsRun
+Var UninstOwnsProtocol
+Var UninstOwnsAssoc
+Var UninstReplayOurs
+Var UninstLicenseOurs
+; HO01-230 (остаток EB03): ассоциации .wotbreplay/.blitz-license
+; объявлены в package.json, но сборка electron-builder только --dir,
+; поэтому реестр пишет кастомный NSIS: свой ProgId + OpenWithProgids
+; (расширение у игры не крадём); значением по умолчанию становимся
+; только если его нет или оно уже наше. Удаление — только свои ключи
+; по владению командой (UnDeleteFileAssoc ниже).
+!macro RegisterFileAssoc EXT PROGID DESC LABEL
+  ; ПDH0529D16-VV04: ProgId перезаписывается только при владении/
+  ; устаревании по CheckRewriteOurs, как протокол и Run: живая чужая
+  ; копия ассоциацию не теряет.
+  ReadRegStr $0 HKLM "Software\Classes\${PROGID}\shell\open\command" ""
+  StrCpy $R2 0
+  ${If} $0 == ""
+    StrCpy $R2 1
+  ${Else}
+    StrCpy $R3 $0
+    !insertmacro CheckRewriteOurs $R2 ${LABEL}
+  ${EndIf}
+  ${If} $R2 == 1
+    !insertmacro WriteRegStrChecked HKLM "Software\Classes\${PROGID}" "" "${DESC}"
+    !insertmacro WriteRegStrChecked HKLM "Software\Classes\${PROGID}\DefaultIcon" "" "$INSTDIR\icon.ico"
+    !insertmacro WriteRegStrChecked HKLM "Software\Classes\${PROGID}\shell\open\command" "" "$\"$INSTDIR\${APPNAME}.exe$\" $\"%1$\""
+    !insertmacro WriteRegStrChecked HKLM "Software\Classes\.${EXT}\OpenWithProgids" "${PROGID}" ""
+    ReadRegStr $0 HKLM "Software\Classes\.${EXT}" ""
+    ${If} $0 == ""
+    ${OrIf} $0 == "${PROGID}"
+      !insertmacro WriteRegStrChecked HKLM "Software\Classes\.${EXT}" "" "${PROGID}"
+    ${EndIf}
+  ${EndIf}
+!macroend
+; DH1914D16-ZHH02: ключ ARP сносится только призрак (InstallLocation
+; пуст или exe нет) или своя копия ($INSTDIR); живая вторая копия в
+; HKCU/64-битном виде регистрацию не теряет при установке/удалении первой.
+!macro DeleteGhostOrOwnArpKey HIVE
+  ReadRegStr $ArpKeyLocationZHH ${HIVE} "${UNINST_KEY}" "InstallLocation"
+  ${If} $ArpKeyLocationZHH == ""
+  ${OrIf} $ArpKeyLocationZHH == $INSTDIR
+    DeleteRegKey ${HIVE} "${UNINST_KEY}"
+  ${ElseIfNot} ${FileExists} "$ArpKeyLocationZHH\Blitz Stats.exe"
+    DeleteRegKey ${HIVE} "${UNINST_KEY}"
+  ${EndIf}
+!macroend
+Var UninstProfilesDir
+Var UninstProfileHandle
+Var UninstProfileName
+
+; ПBI21-230: запущенное приложение — по процессу (tasklist), а не только
+; по заголовку окна текущей сессии: чужая сессия (fast user switching)
+; и чужое окно с тем же заголовком больше не обманывают проверку.
+; CW10-230: запущенное приложение — по ExecutablePath процесса
+; (Get-Process .Path == $INSTDIR\Blitz Stats.exe), не по заголовку
+; окна и не по имени образа: чужое окно и portable из TEMP установку
+; установленной копии больше не блокируют. Путь передаётся через
+; окружение, не интерполяцией в командную строку (CW06).
+; Журнал попытки OTA: приложение передаёт только валидированный
+; attemptId, никогда путь. Marker пишется в фиксированный INSTDIR/
+; staging после проверки папки; elevated NSIS не пишет по чужому пути.
+Function ValidateUpdateAttemptId
+  StrCpy $UpdateAttemptValid 0
+  StrLen $0 $UpdateAttemptId
+  ${If} $0 < 8
+    Return
+  ${EndIf}
+  ${If} $0 > 64
+    Return
+  ${EndIf}
+  StrCpy $1 0
+  update_attempt_validate_loop:
+    ${If} $1 >= $0
+      StrCpy $UpdateAttemptValid 1
+      Return
+    ${EndIf}
+    StrCpy $2 $UpdateAttemptId 1 $1
+    StrCpy $3 0
+    ; П25CN-PX08: первый символ — только буква или цифра, как
+    ; cleanAttemptId в JS; "-" и "_" допустимы со второго символа.
+    ${If} $1 == 0
+      StrCpy $5 "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789"
+    ${Else}
+      StrCpy $5 "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789_-"
+    ${EndIf}
+    update_attempt_alphabet_loop:
+      StrCpy $4 $5 1 $3
+      StrCmp $4 "" update_attempt_invalid
+      StrCmp $2 $4 update_attempt_validate_next
+      IntOp $3 $3 + 1
+      Goto update_attempt_alphabet_loop
+    update_attempt_validate_next:
+    IntOp $1 $1 + 1
+    Goto update_attempt_validate_loop
+  update_attempt_invalid:
+FunctionEnd
+; П28JM-ZW03/ZW05: аргументы ярлыка читаются PowerShell job с
+; таймаутом 10 с (зависший COM не вешает установку/OTA); таймаут или
+; ошибка — честно пустые аргументы. $R9 = путь ярлыка, $R8 = аргументы.
+Function ReadShortcutArgs
+  ; Цель ярлыка сверяется с прежним/новым exe (TargetPath), аргументы
+  ; проходят белый список как Run: только --hidden и --portable-exe=,
+  ; флаги вида --remote-debugging-port=/--inspect= не сохраняются и
+  ; чужой ярлык не превращается в all-users ярлык с чужими флагами.
+  ; DH2229D16-ZJU03 regex без якоря конца строки: пара --hidden +
+  ; --portable-exe= сохраняется целиком в любом порядке.
+  StrCpy $R8 ""
+  System::Call 'kernel32::SetEnvironmentVariableW(w "BLITZ_LNK_PATH", w "$R9")'
+  System::Call 'kernel32::SetEnvironmentVariableW(w "BLITZ_INSTDIR", w "$INSTDIR")'
+  ClearErrors
+  nsExec::ExecToStack '"$WINDIR\System32\WindowsPowerShell\v1.0\powershell.exe" -NoProfile -NonInteractive -Command "$$j=Start-Job -ScriptBlock { try { $$s=(New-Object -ComObject WScript.Shell).CreateShortcut($$env:BLITZ_LNK_PATH); $$t=[string]$$s.TargetPath; if ([IO.Path]::GetFileName($$t) -ne $\'Blitz Stats.exe$\') { $$null } else { $$d=[IO.Path]::GetDirectoryName($$t); $$mk=Join-Path $$d $\'.blitz-stats-install$\'; $$mkOk=(Test-Path $$mk) -and ((Get-Content $$mk -TotalCount 1 -ErrorAction SilentlyContinue) -like $\'Blitz Stats *$\'); if ($$d -ne $$env:BLITZ_INSTDIR -and -not $$mkOk -and -not (Test-Path (Join-Path $$d $\'Uninstall.exe$\'))) { $$null } else { $$a=[string]$$s.Arguments; $$keep=@(); if ($$a -match $\'(?<!\S)--hidden(?!\S)\') { $$keep+=$\'--hidden$\' }; $$m=[regex]::Match($$a,$\'(?<!\S)--portable-exe=(?:' + [char]34 + $\'([^' + [char]34 + $\']+)' + [char]34 + $\'|(\S+))\'); if ($$m.Success) { $$p=$$m.Groups[1].Value; if (-not $$p) { $$p=$$m.Groups[2].Value }; if ($$p -match $\'^[A-Za-z]:\\[^<>|*?%\x22]+\.exe$$\') { $$keep+=($\'--portable-exe=$\' + [char]34 + $$p + [char]34) } }; $$keep -join $\' $\' } } } catch { $$null } }; if (Wait-Job $$j -Timeout 10) { $$a=Receive-Job $$j; if ($$null -eq $$a) { exit 2 }; [Console]::Out.Write([string]$$a); exit 0 } else { Stop-Job $$j -Force; exit 2 }"'
+  Pop $0
+  Pop $R8
+  ${If} $0 != 0
+    StrCpy $R8 ""
+  ${EndIf}
+  ; Хвостовой CRLF вывода PowerShell — не часть аргументов.
+  rsa_trim_loop:
+    StrLen $0 $R8
+    ${If} $0 == 0
+      Return
+    ${EndIf}
+    IntOp $0 $0 - 1
+    StrCpy $1 $R8 1 $0
+    ${If} $1 == "$\r"
+    ${OrIf} $1 == "$\n"
+      StrCpy $R8 $R8 $0
+      Goto rsa_trim_loop
+    ${EndIf}
+FunctionEnd
+; $R9 = фаза, $R8 = exitCode JSON (число или null), $R7 = папка.
+Function WriteUpdateAttemptMarkerTo
+  ${If} $UpdateAttemptValid != 1
+    Return
+  ${EndIf}
+  ${If} $R7 == ""
+    Return
+  ${EndIf}
+  IfFileExists "$R7" 0 update_marker_done
+  ClearErrors
+  ; П25CN-PX07: маркер пишется во временный файл рядом и
+  ; переименовывается — падение посреди записи не оставляет
+  ; обрезанный JSON по конечному пути.
+  FileOpen $6 "$R7\.blitz-update-result-$UpdateAttemptId.json.tmp" w
+  IfErrors update_marker_done
+  ClearErrors
+  FileWrite $6 '{"schemaVersion":1,"attemptId":"$UpdateAttemptId","toVersion":"${VERSION}","phase":"$R9","exitCode":$R8}'
+  IfErrors update_marker_write_failed
+  FileClose $6
+  IfErrors update_marker_write_failed
+  Goto update_marker_replace
+  update_marker_write_failed:
+  ; П28JM-ZW07: обрезанный JSON прежний хороший маркер не заменяет.
+  FileClose $6
+  Delete "$R7\.blitz-update-result-$UpdateAttemptId.json.tmp"
+  Goto update_marker_done
+  update_marker_replace:
+  ; П25CS-QG08: атомарная замена MoveFileEx REPLACE_EXISTING|WRITE_THROUGH
+  ; (1|8) — окна отсутствия конечного маркера нет, прежний или новый.
+  ClearErrors
+  System::Call 'kernel32::MoveFileExW(w "$R7\.blitz-update-result-$UpdateAttemptId.json.tmp", w "$R7\.blitz-update-result-$UpdateAttemptId.json", i 9) i.r6'
+  StrCmp $6 "0" 0 update_marker_done
+  Delete "$R7\.blitz-update-result-$UpdateAttemptId.json.tmp"
+  update_marker_done:
+  ClearErrors
+FunctionEnd
+Function WriteUpdateAttemptMarker
+  ${If} $UpdateMarkerDirReady != 1
+    Return
+  ${EndIf}
+  StrCpy $R7 $INSTDIR
+  Call WriteUpdateAttemptMarkerTo
+FunctionEnd
+Function .onInstSuccess
+  ; П28LE28-LE02: провал обязательного перезапуска не переписывается
+  ; в completed финальным колбэком.
+  ${If} $RelaunchFailed == 1
+    StrCpy $R9 "failed"
+    StrCpy $R8 "3"
+    Call WriteUpdateAttemptMarker
+    Return
+  ${EndIf}
+  StrCpy $R9 "completed"
+  StrCpy $R8 "0"
+  Call WriteUpdateAttemptMarker
+FunctionEnd
+Function .onInstFailed
+  StrCpy $R9 "failed"
+  StrCpy $R8 "null"
+  Call WriteUpdateAttemptMarker
+FunctionEnd
+Function CheckAppRunning
+  StrCpy $AppRunning 0
+  System::Call 'kernel32::SetEnvironmentVariableW(w "BLITZ_EXE_PATH", w "$INSTDIR\Blitz Stats.exe")'
+  ClearErrors
+  ; HY20: PowerShell с timeout (job 4 c, DH2146D16-ZJF03) + fallback tasklist:
+  ; зависший/заблокированный PowerShell не вешает установку навсегда.
+  nsExec::ExecToStack '"$WINDIR\System32\WindowsPowerShell\v1.0\powershell.exe" -NoProfile -NonInteractive -Command "$$j=Start-Job -ScriptBlock { $$p=@(Get-Process -Name 'Blitz Stats' -ErrorAction SilentlyContinue); if ($$p | Where-Object { $$_.Path -eq $$env:BLITZ_EXE_PATH }) {1} elseif ($$p | Where-Object { $$null -eq $$_.Path }) {2} else {0} }; if (Wait-Job $$j -Timeout 4) { exit (Receive-Job $$j) } else { Stop-Job $$j -Force; exit 2 }"'
+  Pop $0
+  Pop $1
+  ${If} $0 != 0
+  ${AndIf} $0 != 1
+    ; П28JM-ZW04: fallback тоже с таймаутом job 4 с; таймаут/ошибка
+    ; = 2 «проверка недоступна» по существующей ветке ниже.
+    System::Call 'kernel32::SetEnvironmentVariableW(w "BLITZ_TASKLIST_EXE", w "$WINDIR\System32\tasklist.exe")'
+    ClearErrors
+    nsExec::ExecToStack '"$WINDIR\System32\WindowsPowerShell\v1.0\powershell.exe" -NoProfile -NonInteractive -Command "$$j=Start-Job -ScriptBlock { try { $$o=& $$env:BLITZ_TASKLIST_EXE /FI 'IMAGENAME eq Blitz Stats.exe' /NH; if ($$LASTEXITCODE -ne 0) { exit 2 }; if ($$o -match '^Blitz Stats\.exe') { exit 2 } else { exit 0 } } catch { exit 2 } }; if (Wait-Job $$j -Timeout 4) { exit (Receive-Job $$j) } else { Stop-Job $$j -Force; exit 2 }"'
+    Pop $0
+    Pop $1
+    ${If} $0 != 0
+    ${AndIf} $0 != 1
+      StrCpy $0 2
+    ${EndIf}
+  ${EndIf}
+  ; 1 = доказано эта копия (Path == INSTDIR), 2 = процесс есть, но
+  ; Path недоступен или проверка недоступна: отдельный исход, не
+  ; доказанная эта копия — чужой/portable процесс другого
+  ; пользователя установку не блокирует, залоченные файлы ловит
+  ; staging/rollback.
+  ${If} $0 == 1
+    StrCpy $AppRunning 1
+  ${ElseIf} $0 == 2
+    StrCpy $AppRunning 2
   ${EndIf}
 FunctionEnd
 
+Function un.CheckAppRunning
+  StrCpy $AppRunning 0
+  System::Call 'kernel32::SetEnvironmentVariableW(w "BLITZ_EXE_PATH", w "$INSTDIR\Blitz Stats.exe")'
+  ClearErrors
+  ; HY20: PowerShell с timeout (job 4 c, DH2146D16-ZJF03) + fallback tasklist:
+  ; зависший/заблокированный PowerShell не вешает установку навсегда.
+  nsExec::ExecToStack '"$WINDIR\System32\WindowsPowerShell\v1.0\powershell.exe" -NoProfile -NonInteractive -Command "$$j=Start-Job -ScriptBlock { $$p=@(Get-Process -Name 'Blitz Stats' -ErrorAction SilentlyContinue); if ($$p | Where-Object { $$_.Path -eq $$env:BLITZ_EXE_PATH }) {1} elseif ($$p | Where-Object { $$null -eq $$_.Path }) {2} else {0} }; if (Wait-Job $$j -Timeout 4) { exit (Receive-Job $$j) } else { Stop-Job $$j -Force; exit 2 }"'
+  Pop $0
+  Pop $1
+  ${If} $0 != 0
+  ${AndIf} $0 != 1
+    ; П28JM-ZW04: fallback тоже с таймаутом job 4 с; таймаут/ошибка
+    ; = 2 «проверка недоступна» по существующей ветке ниже.
+    System::Call 'kernel32::SetEnvironmentVariableW(w "BLITZ_TASKLIST_EXE", w "$WINDIR\System32\tasklist.exe")'
+    ClearErrors
+    nsExec::ExecToStack '"$WINDIR\System32\WindowsPowerShell\v1.0\powershell.exe" -NoProfile -NonInteractive -Command "$$j=Start-Job -ScriptBlock { try { $$o=& $$env:BLITZ_TASKLIST_EXE /FI 'IMAGENAME eq Blitz Stats.exe' /NH; if ($$LASTEXITCODE -ne 0) { exit 2 }; if ($$o -match '^Blitz Stats\.exe') { exit 2 } else { exit 0 } } catch { exit 2 } }; if (Wait-Job $$j -Timeout 4) { exit (Receive-Job $$j) } else { Stop-Job $$j -Force; exit 2 }"'
+    Pop $0
+    Pop $1
+    ${If} $0 != 0
+    ${AndIf} $0 != 1
+      StrCpy $0 2
+    ${EndIf}
+  ${EndIf}
+  ${If} $0 == 1
+    StrCpy $AppRunning 1
+  ${ElseIf} $0 == 2
+    StrCpy $AppRunning 2
+  ${EndIf}
+FunctionEnd
+
+
+; Skip the directory page entirely on reinstall (Abort in the PRE function
+; makes MUI move on to the next page). First install shows it as before.
+; ПБК6-230: первый запуск НЕ elevated: установщик admin, и прямой RUN
+; запустил бы приложение с правами админа (userData с чужим ACL, хоткеи
+; и вотчер в другом integrity level). Запуск через explorer.exe — процесс
+; получает токен пользователя, как в integrity repair (main.js).
+!define MUI_FINISHPAGE_RUN
+!define MUI_FINISHPAGE_RUN_FUNCTION LaunchAppRunAsUser
+!define MUI_FINISHPAGE_RUN_TEXT "$(MsgFinishRun)" ; П24BJ-NE04: LangString RU/EN ниже, как остальные Msg*
+Function LaunchAppRunAsUser
+  ; --force-run уже запустил приложение в секции: finish-page не плодит второй старт.
+  ${If} $AppLaunched == 1
+    Return
+  ${EndIf}
+  ClearErrors
+  Exec '"$WINDIR\explorer.exe" "$INSTDIR\${APPNAME}.exe"'
+  IfErrors launch_fallback
+  StrCpy $AppLaunched 1
+  Return
+  launch_fallback:
+  ClearErrors
+  Exec '"$INSTDIR\${APPNAME}.exe"'
+  IfErrors launch_failed
+  StrCpy $AppLaunched 1
+  launch_failed:
+FunctionEnd
+; ПDT3-230: проприетарная LICENSE показывается и принимается явно.
+; ПLIC-NSIS-230: для NSIS — LICENSE-nsis.txt (UTF-16LE BOM+CRLF, текст равен
+; LICENSE); сам LICENSE остаётся UTF-8 для репозитория/приложения.
+!define MUI_CUSTOMFUNCTION_ABORT onUserAbort
+; DH2024-B9: отмена мастера не оставляет ключ Uninstall только с
+; InstallerLanguage (призрак ARP без DisplayName/DisplayVersion).
+Function CleanupInstallerLanguageOnly
+  ReadRegStr $0 HKLM "${UNINST_KEY}" "DisplayVersion"
+  ReadRegStr $1 HKLM "${UNINST_KEY}" "InstallLocation"
+  ${If} $0 == ""
+  ${AndIf} $1 == ""
+    DeleteRegValue HKLM "${UNINST_KEY}" "InstallerLanguage"
+    DeleteRegKey /ifempty HKLM "${UNINST_KEY}"
+  ${EndIf}
+FunctionEnd
+Function onUserAbort
+  ; Журнал попытки OTA: отмена подтверждена MUI-предупреждением.
+  StrCpy $R9 "cancelled"
+  StrCpy $R8 "null"
+  Call WriteUpdateAttemptMarker
+  Call CleanupInstallerLanguageOnly
+FunctionEnd
+; DH1629-KM12: выбор ярлыка рабочего стола при первой установке и
+; ручной переустановке (П24BJ-NE06). OTA/тихая страница не показывает:
+; прежнее отсутствие ярлыка уважается (DesktopShortcut = Prev при прежней).
+Function DesktopShortcutPageCreate
+  ${If} $OtaUpdated == 1
+    Abort
+  ${EndIf}
+  IfSilent desktop_page_skip
+  ; П24BJ-NE06: ручная переустановка поверх прежней версии страницу
+  ; показывает с предвыбором по прежнему ярлыку ($DesktopShortcut из
+  ; .onInit); пропускают только OTA и тихая установка выше.
+  nsDialogs::Create 1018
+  Pop $0
+  ${If} $0 == error
+    Abort
+  ${EndIf}
+  ${NSD_CreateLabel} 0 0 100% 36u "Ярлык на рабочем столе / Desktop shortcut / Ярлик на робочому столі: приложение также доступно из меню «Пуск» и трея. Снимите галочку, если ярлык не нужен — обновление его не вернёт. / The app is also available from the Start menu and tray. Uncheck if you do not need the shortcut — updates will not restore it. / Застосунок також доступний із меню «Пуск» і трея. Зніміть позначку, якщо ярлик не потрібен — оновлення його не поверне."
+  Pop $1
+  ${NSD_CreateCheckbox} 0 44u 100% 14u "Создать ярлык рабочего стола / Create desktop shortcut / Створити ярлик робочого столу"
+  Pop $DesktopShortcutCtl
+  ${If} $DesktopShortcut != 0
+    ${NSD_Check} $DesktopShortcutCtl
+  ${EndIf}
+  nsDialogs::Show
+  Return
+  desktop_page_skip:
+  Abort
+FunctionEnd
+Function DesktopShortcutPageLeave
+  ${NSD_GetState} $DesktopShortcutCtl $DesktopShortcut
+FunctionEnd
+!insertmacro MUI_PAGE_WELCOME
+!insertmacro MUI_PAGE_LICENSE "${__FILEDIR__}\LICENSE-nsis.txt"
+!define MUI_PAGE_CUSTOMFUNCTION_PRE SkipDirPage
+; ПDIFFA9-230: причина, по которой кнопка «Далее» может быть неактивна.
+!define MUI_DIRECTORYPAGE_TEXT_TOP "Выберите папку установки. Недопустимы: папка профиля пользователя, junction/симлинк, системные папки и слишком длинные пути — кнопка «Далее» останется неактивной, пока папка не станет допустимой (например, C:\Program Files\Blitz Stats). / Choose the install folder. User-profile folders, junctions, system folders and over-long paths are rejected. / Виберіть папку встановлення. Неприпустимі: папка профілю користувача, junction/симлінк, системні папки та задовгі шляхи."
+!insertmacro MUI_PAGE_DIRECTORY
+Page custom DesktopShortcutPageCreate DesktopShortcutPageLeave
+!insertmacro MUI_PAGE_INSTFILES
+!insertmacro MUI_PAGE_FINISH
+; ПИ 2.2.8: деинсталлятор — те же эмблема/фон, что у установщика
+; (раньше страниц MUI у него не было вовсе — голый диалог NSIS).
+!insertmacro MUI_UNPAGE_CONFIRM
+!insertmacro MUI_UNPAGE_INSTFILES
+!insertmacro MUI_UNPAGE_FINISH
+; ПEF-TOPA-230 (№130): выбранный язык пишется в реестр, чтобы
+; деинсталлятор (MUI_UNGETLANGUAGE в un.onInit) говорил на нём же.
+!define MUI_LANGDLL_REGISTRY_ROOT "HKLM"
+!define MUI_LANGDLL_REGISTRY_KEY "${UNINST_KEY}"
+!define MUI_LANGDLL_REGISTRY_VALUENAME "InstallerLanguage"
+!insertmacro MUI_LANGUAGE "Russian"
+!insertmacro MUI_LANGUAGE "English"
+!insertmacro MUI_LANGUAGE "Ukrainian" ; П29PS29-PS07
+; ПSKILL2-230 (A-N03): один установщик/деинсталлятор за раз. Ручной
+; Setup и OTA-Setup (--updated) раньше могли идти параллельно и
+; разрушать общие staging/backup друг друга. Kernel mutex через
+; System-плагин: CreateMutexW (Unicode-сборка, не A), ?e кладёт
+; GetLastError на стек. ERROR_ALREADY_EXISTS=183 — уже запущен;
+; DH1146D16-ZCC11 прочие ошибки (ERROR_ACCESS_DENIED=5 от чужой
+; сессии/DACL) и нулевой handle — честный отказ, а не тихий пропуск
+; guard: без mutex ручной и OTA Setup разрушают общие staging.
+; Handle намеренно
+; НЕ закрываем: mutex живёт весь процесс, освобождает его выход.
+; Global\ — одна копия на всю машину, не на сессию: OTA под админом и
+; ручной Setup из другой сессии тоже не пересекутся. Имя общее у
+; установщика и деинсталлятора: uninstall во время install запрещён.
+Var InstallerMutexHandle
+!macro AcquireInstallerMutex
+  System::Call 'kernel32::CreateMutexW(p 0, i 0, w "Global\BlitzStats-Setup-SingleInstance") p .r1 ?e'
+  Pop $0
+  StrCpy $InstallerMutexHandle $1
+  ${If} $0 == 183
+    MessageBox MB_OK|MB_ICONEXCLAMATION "$(MsgSetupRunning)" /SD IDOK
+    SetErrorLevel 2
+    Abort
+  ${EndIf}
+  ${If} $1 == 0
+  ${OrIf} $0 != 0
+    MessageBox MB_OK|MB_ICONSTOP "$(MsgSetupMutexFail)" /SD IDOK
+    SetErrorLevel 2
+    Abort
+  ${EndIf}
+!macroend
+
 Function .onInit
+  !insertmacro AcquireInstallerMutex
   StrCpy $PrevFound 0
+  ; ПDIFFA5-230: явный /D=путь (последний параметр, без кавычек — так
+  ; требует NSIS) уже записан NSIS в $INSTDIR до .onInit. Раньше
+  ; TryPrevDir перезаписывал его папкой из реестра и /D= игнорировался.
+  ; Сохраняем и восстанавливаем после поиска прежней установки (поиск
+  ; нужен для downgrade-проверки маркера/реестра, а не для выбора папки).
+  StrCpy $CmdInstDir $INSTDIR
+  StrCpy $CmdInstDirExplicit 0
+  ${GetParameters} $R0
+  ClearErrors
+  ${GetOptions} $R0 "/D=" $R1
+  ${IfNot} ${Errors}
+    StrCpy $CmdInstDirExplicit 1
+  ${EndIf}
+  ${If} $CmdInstDir != "$PROGRAMFILES64\${APPNAME}"
+    StrCpy $CmdInstDirExplicit 1
+  ${EndIf}
+  StrCpy $OtaUpdated 0
+  StrCpy $DesktopShortcut 1
+  StrCpy $LangChosen 0
+  StrCpy $OtaForceRun 0
+  StrCpy $AppLaunched 0
+  StrCpy $RelaunchFailed 0
+  StrCpy $PrevRelaunchDir ""
+  StrCpy $PrevStartShortcutPerUser 0
+  ; ПBI14-230: OTA-аргументы electron-builder конвенции: main.js спавнит
+  ; Setup с --updated --force-run и закрывается — установщик обязан
+  ; ставиться тихо и гарантированно перезапускать приложение, а не
+  ; открывать полный мастер поверх закрытого приложения.
+  ${GetParameters} $R0
+  ClearErrors
+  ${GetOptions} $R0 "--updated" $R1
+  ${IfNot} ${Errors}
+    StrCpy $OtaUpdated 1
+    SetSilent silent
+  ${EndIf}
+  ClearErrors
+  ${GetOptions} $R0 "--force-run" $R1
+  ${IfNot} ${Errors}
+    StrCpy $OtaForceRun 1
+  ${EndIf}
+  StrCpy $UpdateAttemptId ""
+  StrCpy $UpdateAttemptValid 0
+  StrCpy $UpdateMarkerDirReady 0
+  ClearErrors
+  ${GetOptions} $R0 "--blitz-update-attempt=" $UpdateAttemptId
+  ${IfNot} ${Errors}
+    Call ValidateUpdateAttemptId
+    ${If} $UpdateAttemptValid != 1
+      StrCpy $UpdateAttemptId ""
+    ${EndIf}
+  ${EndIf}
+  ${If} $OtaUpdated == 0
+    StrCpy $UpdateAttemptId ""
+    StrCpy $UpdateAttemptValid 0
+  ${EndIf}
+  ${If} $OtaUpdated == 0
+    ; CW32-230: ручной Setup /S тоже тихий — LangDLL в silent не показываем.
+    IfSilent langdll_skip
+    ; Выбор языка (RU/EN) — вручную через LangDLL: макрос
+    ; MUI_LANGDLL_DISPLAY нельзя вставить до MUI_LANGUAGE, а .onInit
+    ; определён раньше страниц.
+    ; ПEF-TOPA-230 (№130): LangDLL требует список языков в стеке:
+    ; Push <lang id>, Push "<имя>" на каждый язык, затем Push A.
+    ; Без списка диалог показывал пустой/первый язык, а отмена
+    ; (Pop = "cancel") не проверялась — установка шла дальше.
+    ; DH1629-KM08: сохранённый язык предвыбирается, диалог не спрашивает заново.
+    ReadRegStr $LANGUAGE HKLM "${UNINST_KEY}" "InstallerLanguage"
+    ${If} $LANGUAGE != 1049
+    ${AndIf} $LANGUAGE != 1033
+    ${AndIf} $LANGUAGE != 1058
+      StrCpy $LANGUAGE 1049
+    ${EndIf}
+    Push 1058 ; Ukrainian LCID (П29PS29-PS07)
+    Push "Українська"
+    Push 1033 ; English LCID (${LANG_ENGLISH} ещё не определён здесь)
+    Push "English"
+    Push 1049 ; Russian LCID
+    Push "Русский"
+    Push A
+    LangDLL::LangDialog "Язык установщика / Installer language / Мова встановлювача" "Выберите язык / Please select a language / Виберіть мову"
+    Pop $LANGUAGE
+    StrCmp $LANGUAGE "cancel" 0 langdll_ok
+    SetErrorLevel 2
+    Abort
+    langdll_ok:
+    ; DH1629-KM08: язык в реестр НЕ пишем здесь — проверки отказа ниже
+    ; (64-бит, понижение версии) не должны оставлять призрак и менять
+    ; язык деинсталлятора прерванной установкой. Запись после проверок.
+    StrCpy $LangChosen 1
+    langdll_skip:
+  ${EndIf}
+  ${IfNot} ${RunningX64}
+    MessageBox MB_OK|MB_ICONSTOP "$(MsgNeed64)" /SD IDOK
+    Abort
+  ${EndIf}
+  ; ПDIFFA6-230: призрачные ключи HKCU/64-битного вида без живой
+  ; установки (InstallLocation пуст или exe нет) убираются ДО
+  ; downgrade-проверки: раньше устаревший DisplayVersion призрака
+  ; навсегда блокировал установку, а чистка была только после swap.
+  ; Живая старая установка (exe на месте) не трогается: её версия
+  ; проверяется ниже, папка находится TryPrevDir, ключ чистит секция.
+  ReadRegStr $0 HKCU "${UNINST_KEY}" "InstallLocation"
+  ${If} $0 == ""
+    DeleteRegKey HKCU "${UNINST_KEY}"
+  ${Else}
+    IfFileExists "$0\Blitz Stats.exe" +2 0
+      DeleteRegKey HKCU "${UNINST_KEY}"
+  ${EndIf}
+  ; ПE4-230: собственный куст установщика — HKLM default (32-битный)
+  ; вид: призрак там (exe снесён вручную, DisplayVersion остался)
+  ; раньше не чистился и навсегда блокировал установку как downgrade.
+  ; Гард DisplayVersion: ключ только с InstallerLanguage от LangDLL
+  ; выше — не призрак, язык установщика не сносим до секции.
+  ReadRegStr $0 HKLM "${UNINST_KEY}" "InstallLocation"
+  ReadRegStr $1 HKLM "${UNINST_KEY}" "DisplayVersion"
+  ReadRegStr $2 HKLM "${UNINST_KEY}" "InstallerLanguage"
+  ${If} $1 != ""
+    ${If} $0 == ""
+      DeleteRegKey HKLM "${UNINST_KEY}"
+      ${If} $2 != ""
+        WriteRegStr HKLM "${UNINST_KEY}" "InstallerLanguage" $2
+      ${EndIf}
+    ${ElseIfNot} ${FileExists} "$0\Blitz Stats.exe"
+      DeleteRegKey HKLM "${UNINST_KEY}"
+      ${If} $2 != ""
+        WriteRegStr HKLM "${UNINST_KEY}" "InstallerLanguage" $2
+      ${EndIf}
+    ${EndIf}
+  ${EndIf}
+  ${If} ${RunningX64}
+    SetRegView 64
+    ReadRegStr $0 HKCU "${UNINST_KEY}" "InstallLocation"
+    ${If} $0 == ""
+      DeleteRegKey HKCU "${UNINST_KEY}"
+    ${Else}
+      IfFileExists "$0\Blitz Stats.exe" +2 0
+        DeleteRegKey HKCU "${UNINST_KEY}"
+    ${EndIf}
+    ReadRegStr $0 HKLM "${UNINST_KEY}" "InstallLocation"
+    ${If} $0 == ""
+      DeleteRegKey HKLM "${UNINST_KEY}"
+    ${Else}
+      IfFileExists "$0\Blitz Stats.exe" +2 0
+        DeleteRegKey HKLM "${UNINST_KEY}"
+    ${EndIf}
+    SetRegView 32
+  ${EndIf}
+  ; ПBI20-230: downgrade поверх более новой версии запрещён (схема
+  ; store/лицензии новее установщика) — DisplayVersion читается и
+  ; сравнивается, а не только пишется.
+  ; ПDH0529D16-VV01: зарегистрированная прежняя папка — до
+  ; downgrade-проверок, чтобы Abort перезапускал именно её.
+  ReadRegStr $PrevRelaunchDir HKLM "${UNINST_KEY}" "InstallLocation"
+  IfFileExists "$PrevRelaunchDir\${APPNAME}.exe" vv01_prev_dir_done 0
+    ReadRegStr $PrevRelaunchDir HKCU "${UNINST_KEY}" "InstallLocation"
+    IfFileExists "$PrevRelaunchDir\${APPNAME}.exe" vv01_prev_dir_done 0
+      StrCpy $PrevRelaunchDir ""
+  vv01_prev_dir_done:
+  ; DH2146D16-ZJF01: папка перезапуска из HKCU — только доверенная
+  ; прежняя копия (IsSafeInstDir/ACL/маркер), не произвольный exe.
+  ${If} $PrevRelaunchDir != ""
+    StrCpy $0 $PrevRelaunchDir
+    Call IsTrustedPrevDir
+    ${If} $PrevTrusted == 1
+      StrCpy $PrevRelaunchDir $0
+    ${Else}
+      StrCpy $PrevRelaunchDir ""
+    ${EndIf}
+  ${EndIf}
+  ReadRegStr $9 HKLM "${UNINST_KEY}" "DisplayVersion"
+  Call CheckInstalledVersion
+  ReadRegStr $9 HKCU "${UNINST_KEY}" "DisplayVersion"
+  Call CheckInstalledVersion
+  ${If} ${RunningX64}
+    SetRegView 64
+    ReadRegStr $9 HKLM "${UNINST_KEY}" "DisplayVersion"
+    Call CheckInstalledVersion
+    ReadRegStr $9 HKCU "${UNINST_KEY}" "DisplayVersion"
+    Call CheckInstalledVersion
+    SetRegView 32
+  ${EndIf}
+  ; DH1629-KM08: все проверки отказа .onInit пройдены — теперь язык
+  ; пишется для MUI_UNGETLANGUAGE деинсталлятора.
+  ${If} $LangChosen == 1
+    WriteRegStr HKLM "${UNINST_KEY}" "InstallerLanguage" $LANGUAGE
+  ${EndIf}
   ; 1) InstallLocation, HKLM then HKCU (default registry view — the same
   ;    view this installer writes to, so a previous install by this
   ;    installer is found here first).
@@ -243,6 +1656,22 @@ Function .onInit
     SetRegView 64
     ReadRegStr $0 HKLM "${UNINST_KEY}" "InstallLocation"
     Call TryPrevDir
+    ; HY04: HKCU вид 64 тоже ищется — иначе старая копия осиротеет
+    ; без ARP после чистки призраков в секции.
+    ReadRegStr $0 HKCU "${UNINST_KEY}" "InstallLocation"
+    Call TryPrevDir
+    ReadRegStr $0 HKCU "${UNINST_KEY}" "UninstallString"
+    ${If} $0 != ""
+      StrCpy $1 $0 1
+      ${If} $1 == '"'
+        StrCpy $0 $0 "" 1
+        StrLen $1 $0
+        IntOp $1 $1 - 1
+        StrCpy $0 $0 $1
+      ${EndIf}
+      ${GetParent} "$0" $0
+      Call TryPrevDir
+    ${EndIf}
     ReadRegStr $0 HKLM "${UNINST_KEY}" "UninstallString"
     ${If} $0 != ""
       ; ПБК4-230: UninstallString теперь в кавычках — снять их перед GetParent.
@@ -260,143 +1689,1920 @@ Function .onInit
   ${EndIf}
   ; If nothing was found, $INSTDIR stays at the default
   ; ($PROGRAMFILES\Blitz Stats) and $PrevFound stays 0.
+  ; ПDIFFA5-230: явный /D= побеждает папку из реестра; страница каталога
+  ; при этом не пропускается (PrevFound сброшен), секция проверит папку
+  ; тем же IsSafeInstDir/маркером, что и ручной выбор.
+  ${If} $CmdInstDirExplicit == 1
+    StrCpy $INSTDIR $CmdInstDir
+    StrCpy $PrevFound 0
+  ${EndIf}
+  ; П25DF-RL01: снимок прежнего ярлыка и прежней версии — в .onInit ДО
+  ; страниц: предвыбор страницы по прежнему состоянию, а не всегда «вкл»;
+  ; OTA/тихая установка (страница не показана) сохраняют этот предвыбор,
+  ; ручная переустановка — выбор пользователя со страницы. Секция Install
+  ; выбор больше не затирает прежним значением.
+  StrCpy $PrevDesktopShortcut 0
+  SetShellVarContext all
+  IfFileExists "$DESKTOP\${APPNAME}.lnk" 0 +2
+    StrCpy $PrevDesktopShortcut 1
+  SetShellVarContext current
+  IfFileExists "$DESKTOP\${APPNAME}.lnk" 0 +2
+    StrCpy $PrevDesktopShortcut 1
+  ReadRegStr $9 HKLM "${UNINST_KEY}" "DisplayVersion"
+  ${If} $9 == ""
+    ReadRegStr $9 HKCU "${UNINST_KEY}" "DisplayVersion"
+  ${EndIf}
+  ${If} $9 == ""
+  ${AndIf} ${RunningX64}
+    SetRegView 64
+    ReadRegStr $9 HKLM "${UNINST_KEY}" "DisplayVersion"
+    ${If} $9 == ""
+      ReadRegStr $9 HKCU "${UNINST_KEY}" "DisplayVersion"
+    ${EndIf}
+    SetRegView 32
+  ${EndIf}
+  ${If} $9 != ""
+    ${If} $PrevDesktopShortcut == 1
+      StrCpy $DesktopShortcut 1
+    ${Else}
+      StrCpy $DesktopShortcut 0
+    ${EndIf}
+  ${EndIf}
 FunctionEnd
 
-; Skip the directory page entirely on reinstall (Abort in the PRE function
-; makes MUI move on to the next page). First install shows it as before.
+; ПSKILL2-230: деинсталлятор берёт тот же mutex, что установщик
+; (макрос выше): параллельные install/uninstall не разрушают папку.
 Function SkipDirPage
   ${If} $PrevFound == 1
     Abort
   ${EndIf}
 FunctionEnd
 
-; ПБК6-230: первый запуск НЕ elevated: установщик admin, и прямой RUN
-; запустил бы приложение с правами админа (userData с чужим ACL, хоткеи
-; и вотчер в другом integrity level). Запуск через explorer.exe — процесс
-; получает токен пользователя, как в integrity repair (main.js).
-!define MUI_FINISHPAGE_RUN_FUNCTION LaunchAppRunAsUser
-!define MUI_FINISHPAGE_RUN_TEXT "Запустить Blitz Stats"
-Function LaunchAppRunAsUser
-  Exec '"$WINDIR\explorer.exe" "$INSTDIR\${APPNAME}.exe"'
+Function un.onInit
+  !insertmacro AcquireInstallerMutex
+  ; ПEF-TOPA-230 (№130): деинсталлятор на языке установки, а не
+  ; всегда RU: язык читается из реестра (MUI_LANGDLL_REGISTRY_*).
+  !insertmacro MUI_UNGETLANGUAGE
 FunctionEnd
-!insertmacro MUI_PAGE_WELCOME
-!insertmacro MUI_PAGE_LICENSE "src\LICENSE"
-!define MUI_PAGE_CUSTOMFUNCTION_PRE SkipDirPage
-!insertmacro MUI_PAGE_DIRECTORY
-!insertmacro MUI_PAGE_INSTFILES
-!insertmacro MUI_PAGE_FINISH
-; ПИ 2.2.8: деинсталлятор — те же эмблема/фон, что у установщика
-; (раньше страниц MUI у него не было вовсе — голый диалог NSIS).
-!insertmacro MUI_UNPAGE_CONFIRM
-!insertmacro MUI_UNPAGE_INSTFILES
-!insertmacro MUI_UNPAGE_FINISH
-!insertmacro MUI_LANGUAGE "Russian"
+LangString MsgFinishRun ${LANG_RUSSIAN} "Запустить Blitz Stats"
+LangString MsgFinishRun ${LANG_ENGLISH} "Run Blitz Stats"
+LangString MsgFinishRun ${LANG_UKRAINIAN} "Запустити Blitz Stats" ; П29PS29-PS07
+LangString MsgSafeDir ${LANG_RUSSIAN} "Недопустимая папка установки: $INSTDIR"
+LangString MsgSafeDir ${LANG_ENGLISH} "Invalid install folder: $INSTDIR"
+LangString MsgSafeDir ${LANG_UKRAINIAN} "Неприпустима папка встановлення: $INSTDIR" ; П29PS29-PS07
+LangString MsgForeignDir ${LANG_RUSSIAN} "Папка $INSTDIR не пуста и не является установкой Blitz Stats. Выберите пустую папку, чтобы чужие файлы не были затронуты."
+LangString MsgForeignDir ${LANG_ENGLISH} "Folder $INSTDIR is not empty and is not a Blitz Stats installation. Choose an empty folder so foreign files are not touched."
+LangString MsgForeignDir ${LANG_UKRAINIAN} "Папка $INSTDIR не порожня і не є встановленням Blitz Stats. Виберіть порожню папку, щоб чужі файли не було зачеплено." ; П29PS29-PS07
+LangString MsgRunning ${LANG_RUSSIAN} "Blitz Stats запущен. Закройте приложение и нажмите «Повторить»."
+LangString MsgRunning ${LANG_ENGLISH} "Blitz Stats is running. Close the app and click Retry."
+LangString MsgRunning ${LANG_UKRAINIAN} "Blitz Stats запущено. Закрийте застосунок і натисніть «Повторити»." ; П29PS29-PS07
+LangString MsgCopyFailed ${LANG_RUSSIAN} "Копирование файлов не удалось (нет места или файл занят). Установка отменена, прежняя версия не зарегистрирована как обновлённая."
+LangString MsgCopyFailed ${LANG_ENGLISH} "Copying files failed (disk full or file locked). Install cancelled."
+LangString MsgCopyFailed ${LANG_UKRAINIAN} "Копіювання файлів не вдалося (немає місця або файл зайнятий). Встановлення скасовано, попередню версію не зареєстровано як оновлену." ; П29PS29-PS07
+LangString MsgVersionMismatch ${LANG_RUSSIAN} "Версия файлов приложения не совпадает с версией установщика (${VERSION}). Установка отменена."
+LangString MsgVersionMismatch ${LANG_ENGLISH} "App files version does not match installer version (${VERSION}). Install cancelled."
+LangString MsgVersionMismatch ${LANG_UKRAINIAN} "Версія файлів застосунку не збігається з версією встановлювача (${VERSION}). Встановлення скасовано." ; П29PS29-PS07
+; FH06: все пользовательские сообщения и ярлык удаления — по языку MUI.
+LangString MsgUninstallLnk ${LANG_RUSSIAN} "Удалить ${APPNAME}"
+LangString MsgUninstallLnk ${LANG_ENGLISH} "Uninstall ${APPNAME}"
+LangString MsgUninstallLnk ${LANG_UKRAINIAN} "Видалити ${APPNAME}" ; П29PS29-PS07
+LangString MsgStagingForeign ${LANG_RUSSIAN} "Папка $StagingDir уже существует и не является staging Blitz Stats. Установка отменена."
+LangString MsgStagingForeign ${LANG_ENGLISH} "Folder $StagingDir already exists and is not a Blitz Stats staging folder. Install cancelled."
+LangString MsgStagingForeign ${LANG_UKRAINIAN} "Папка $StagingDir вже існує і не є staging Blitz Stats. Встановлення скасовано." ; П29PS29-PS07
+LangString MsgBackupLeft ${LANG_RUSSIAN} "В папке $BackupDir остались файлы прежней установки, которые не удалось вернуть автоматически. Установка отменена, файлы сохранены в $BackupDir."
+LangString MsgBackupLeft ${LANG_ENGLISH} "Folder $BackupDir still contains files from the previous install that could not be restored automatically. Install cancelled, files kept in $BackupDir."
+LangString MsgBackupLeft ${LANG_UKRAINIAN} "У папці $BackupDir залишилися файли попереднього встановлення, які не вдалося повернути автоматично. Встановлення скасовано, файли збережено в $BackupDir." ; П29PS29-PS07
+LangString MsgBackupForeign ${LANG_RUSSIAN} "Папка $BackupDir уже существует и не является backup Blitz Stats. Установка отменена."
+LangString MsgBackupForeign ${LANG_ENGLISH} "Folder $BackupDir already exists and is not a Blitz Stats backup folder. Install cancelled."
+LangString MsgBackupForeign ${LANG_UKRAINIAN} "Папка $BackupDir вже існує і не є backup Blitz Stats. Встановлення скасовано." ; П29PS29-PS07
+LangString MsgBadUninstallDir ${LANG_RUSSIAN} "Недопустимая папка удаления: $INSTDIR"
+LangString MsgBadUninstallDir ${LANG_ENGLISH} "Invalid uninstall folder: $INSTDIR"
+LangString MsgBadUninstallDir ${LANG_UKRAINIAN} "Неприпустима папка видалення: $INSTDIR" ; П29PS29-PS07
+LangString MsgNoMarker ${LANG_RUSSIAN} "В папке $INSTDIR нет маркера установки Blitz Stats — удаление отменено."
+LangString MsgNoMarker ${LANG_ENGLISH} "Folder $INSTDIR has no Blitz Stats install marker — uninstall cancelled."
+LangString MsgNoMarker ${LANG_UKRAINIAN} "У папці $INSTDIR немає маркера встановлення Blitz Stats — видалення скасовано." ; П29PS29-PS07
+LangString MsgNotFullyRemoved ${LANG_RUSSIAN} "Папка $INSTDIR не удалена полностью (в ней остались файлы). Удалите её вручную, если она не нужна."
+LangString MsgNotFullyRemoved ${LANG_ENGLISH} "Folder $INSTDIR was not fully removed (files remain). Delete it manually if you no longer need it."
+LangString MsgNotFullyRemoved ${LANG_UKRAINIAN} "Папку $INSTDIR не видалено повністю (у ній залишилися файли). Видаліть її вручну, якщо вона не потрібна." ; П29PS29-PS07
+LangString MsgDeleteBackup ${LANG_RUSSIAN} "Удалить также резервную копию прежней версии $BackupDir? В ней могут быть файлы, не возвращённые при обновлении."
+LangString MsgDeleteBackup ${LANG_ENGLISH} "Also delete the backup of the previous version $BackupDir? It may contain files that were not restored during the update."
+LangString MsgDeleteBackup ${LANG_UKRAINIAN} "Видалити також резервну копію попередньої версії $BackupDir? У ній можуть бути файли, не повернуті під час оновлення." ; П29PS29-PS07
+LangString MsgDeleteData ${LANG_RUSSIAN} "Удалить также данные приложения (настройки, ключи, лицензия, история и логи) всех профилей Windows на этом компьютере (папки $APPDATA\${APPNAME} каждого пользователя)? Привязка ключа и использованный триал на сервере этим не сбрасываются: для переноса сначала деактивируйте ключ в приложении (вкладка «Лицензия»). Это действие нельзя отменить."
+LangString MsgDeleteData ${LANG_ENGLISH} "Also delete app data (settings, keys, licence, history and logs) for all Windows user profiles on this computer (each user's $APPDATA\${APPNAME} folder)? This does not release the key seat or reset a used trial on the server: deactivate the key in the app first (License tab) to move it. This cannot be undone."
+LangString MsgDeleteData ${LANG_UKRAINIAN} "Видалити також дані застосунку (налаштування, ключі, ліцензія, історія та логи) усіх профілів Windows на цьому комп’ютері (папки $APPDATA\${APPNAME} кожного користувача)? Прив’язка ключа та використаний тріал на сервері цим не скидаються: для перенесення спочатку деактивуйте ключ у застосунку (вкладка «Ліцензія»). Цю дію не можна скасувати." ; П29PS29-PS07
+LangString MsgDowngrade ${LANG_RUSSIAN} "Уже установлена более новая версия Blitz Stats ($9). Установка ${VERSION} отменена."
+LangString MsgDowngrade ${LANG_ENGLISH} "A newer version of Blitz Stats ($9) is already installed. Installing ${VERSION} was cancelled."
+LangString MsgDowngrade ${LANG_UKRAINIAN} "Уже встановлено новішу версію Blitz Stats ($9). Встановлення ${VERSION} скасовано."
+LangString MsgNeed64 ${LANG_RUSSIAN} "Blitz Stats требует 64-битную Windows."
+LangString MsgNeed64 ${LANG_ENGLISH} "Blitz Stats requires 64-bit Windows."
+LangString MsgNeed64 ${LANG_UKRAINIAN} "Blitz Stats потребує 64-бітну Windows."
+LangString MsgSetupRunning ${LANG_RUSSIAN} "Blitz Stats уже устанавливается или удаляется. Дождитесь завершения и запустите снова. / Blitz Stats setup is already running. Wait for it to finish and try again. / Blitz Stats уже встановлюється або видаляється. Дочекайтеся завершення і запустіть знову."
+LangString MsgSetupRunning ${LANG_ENGLISH} "Blitz Stats уже устанавливается или удаляется. Дождитесь завершения и запустите снова. / Blitz Stats setup is already running. Wait for it to finish and try again. / Blitz Stats уже встановлюється або видаляється. Дочекайтеся завершення і запустіть знову."
+LangString MsgSetupRunning ${LANG_UKRAINIAN} "Blitz Stats уже устанавливается или удаляется. Дождитесь завершения и запустите снова. / Blitz Stats setup is already running. Wait for it to finish and try again. / Blitz Stats уже встановлюється або видаляється. Дочекайтеся завершення і запустіть знову."
+LangString MsgSetupMutexFail ${LANG_RUSSIAN} "Не удалось проверить, что Blitz Stats не устанавливается в другой сессии (код $0). Установка остановлена, чтобы не повредить файлы. Запустите установщик ещё раз. / Could not verify that Blitz Stats setup is not running in another session (code $0). Setup was stopped to avoid corrupting files. Run setup again. / Не вдалося перевірити, що Blitz Stats не встановлюється в іншій сесії (код $0). Встановлення зупинено, щоб не пошкодити файли. Запустіть встановлювач ще раз."
+LangString MsgSetupMutexFail ${LANG_ENGLISH} "Не удалось проверить, что Blitz Stats не устанавливается в другой сессии (код $0). Установка остановлена, чтобы не повредить файлы. Запустите установщик ещё раз. / Could not verify that Blitz Stats setup is not running in another session (code $0). Setup was stopped to avoid corrupting files. Run setup again. / Не вдалося перевірити, що Blitz Stats не встановлюється в іншій сесії (код $0). Встановлення зупинено, щоб не пошкодити файли. Запустіть встановлювач ще раз."
+LangString MsgSetupMutexFail ${LANG_UKRAINIAN} "Не удалось проверить, что Blitz Stats не устанавливается в другой сессии (код $0). Установка остановлена, чтобы не повредить файлы. Запустите установщик ещё раз. / Could not verify that Blitz Stats setup is not running in another session (code $0). Setup was stopped to avoid corrupting files. Run setup again. / Не вдалося перевірити, що Blitz Stats не встановлюється в іншій сесії (код $0). Встановлення зупинено, щоб не пошкодити файли. Запустіть встановлювач ще раз."
 
+; CW04-230: откат swap'а: новая папка уезжает в staging и удаляется,
+; backup прежней версии возвращается на место INSTDIR.
+; ПDT3-230: каждый Rename проверяется IfErrors; реестр/ярлыки,
+; записанные до отката, тоже откатываются: свежая установка не
+; оставляет ghost-ARP/ярлыки на удалённый INSTDIR, обновление
+; возвращает прежний DisplayVersion. Неудачный Rename backup'а не
+; удаляет ни staging, ни backup (INSTDIR не теряется целиком).
+; HY05: Run/протокол откатываются к snapshot'у до секции, а не
+; остаются указывать на удалённый INSTDIR после rollback'а.
+
+; DH2024-B3: значение Run/протокола наше для перезаписи, только если
+; указывает на Blitz Stats.exe установленной копии (маркер/Uninstall.exe
+; рядом), на текущий INSTDIR или на уже отсутствующий exe (устаревшее).
+; Живая чужая копия (portable без маркера) автозапуск не теряет.
+; VALUE в $R3 на входе (макрос портит $R3-$R9), результат OUTVAR 0/1.
+!macro CheckRewriteOurs OUTVAR LABEL
+  StrCpy ${OUTVAR} 0
+  StrCpy $R4 $R3 1
+  ${If} $R4 == '"'
+    StrCpy $R3 $R3 "" 1
+  ${EndIf}
+  StrLen $R8 $R3
+  StrCpy $R9 0
+  ${LABEL}_scan:
+    IntOp $R7 $R9 + 16
+    ${If} $R7 > $R8
+      Goto ${LABEL}_done
+    ${EndIf}
+    StrCpy $R6 $R3 16 $R9
+    ${If} $R6 == "\Blitz Stats.exe"
+      Goto ${LABEL}_found
+    ${EndIf}
+    IntOp $R9 $R9 + 1
+    Goto ${LABEL}_scan
+  ${LABEL}_found:
+  IntOp $R7 $R9 + 16
+  StrCpy $R5 $R3 $R7
+  ${GetParent} "$R5" $R4
+  ${If} $R4 == $INSTDIR
+    StrCpy ${OUTVAR} 1
+    Goto ${LABEL}_done
+  ${EndIf}
+  IfFileExists "$R4\.blitz-stats-install" 0 ${LABEL}_no_marker
+    ClearErrors
+    FileOpen $R6 "$R4\.blitz-stats-install" r
+    IfErrors ${LABEL}_no_marker
+    FileRead $R6 $R7
+    FileClose $R6
+    StrCpy $R6 $R7 12
+    StrCmp $R6 "Blitz Stats " 0 ${LABEL}_no_marker
+    StrCpy ${OUTVAR} 1
+    Goto ${LABEL}_done
+  ${LABEL}_no_marker:
+  IfFileExists "$R4\Uninstall.exe" 0 ${LABEL}_no_uninst
+    StrCpy ${OUTVAR} 1
+    Goto ${LABEL}_done
+  ${LABEL}_no_uninst:
+  IfFileExists "$R5" ${LABEL}_done 0
+    StrCpy ${OUTVAR} 1
+  ${LABEL}_done:
+!macroend
+
+; П28LE28-LE05: аргументы существующего значения Run сохраняются при
+; перезаписи exe (как argsForWrite приложения: --hidden гарантирован,
+; остальные аргументы пользователя не сбрасываются). Вход $0 — исходное
+; значение, выход $RunArgsPreserved с ведущим пробелом. Портит $R3-$R9.
+!macro ExtractRunArgs LABEL
+  StrCpy $RunArgsPreserved " --hidden" ; DH0744D16-WY03 белый список как safeRunArgs приложения: только --hidden и --portable-exe=, флаги вида --remote-debugging-port=/--inspect/--proxy-server= не сохраняются
+  StrCpy $RunExePreserved ""
+  StrCpy $R3 $0
+  StrLen $R8 $R3
+  StrCpy $R9 0
+  ${LABEL}_scan:
+    IntOp $R7 $R9 + 16
+    ${If} $R7 > $R8
+      Goto ${LABEL}_done
+    ${EndIf}
+    StrCpy $R6 $R3 16 $R9
+    ${If} $R6 == "\Blitz Stats.exe"
+      Goto ${LABEL}_found
+    ${EndIf}
+    IntOp $R9 $R9 + 1
+    Goto ${LABEL}_scan
+  ${LABEL}_found:
+  IntOp $R7 $R9 + 16
+  StrCpy $RunExePreserved $R3 $R7
+  StrCpy $R6 $RunExePreserved 1
+  ${If} $R6 == '"'
+    StrCpy $RunExePreserved $RunExePreserved "" 1
+  ${EndIf}
+  StrCpy $R5 $R3 "" $R7
+  StrLen $R8 $R5
+  StrCpy $R9 0
+  ${LABEL}_pscan:
+    IntOp $R7 $R9 + 15
+    ${If} $R7 > $R8
+      Goto ${LABEL}_done
+    ${EndIf}
+    StrCpy $R6 $R5 15 $R9
+    ${If} $R6 == "--portable-exe="
+      Goto ${LABEL}_pfound
+    ${EndIf}
+    IntOp $R9 $R9 + 1
+    Goto ${LABEL}_pscan
+  ${LABEL}_pfound:
+  IntOp $R7 $R9 + 15
+  StrCpy $R5 $R5 "" $R7
+  StrCpy $R6 $R5 1
+  ${If} $R6 == '"'
+    StrCpy $R5 $R5 "" 1
+    StrLen $R8 $R5
+    StrCpy $R9 0
+    ${LABEL}_qscan:
+      ${If} $R9 >= $R8
+        Goto ${LABEL}_pvalidate
+      ${EndIf}
+      StrCpy $R6 $R5 1 $R9
+      ${If} $R6 == '"'
+        StrCpy $R5 $R5 $R9
+        Goto ${LABEL}_pvalidate
+      ${EndIf}
+      IntOp $R9 $R9 + 1
+      Goto ${LABEL}_qscan
+  ${Else}
+    StrLen $R8 $R5
+    StrCpy $R9 0
+    ${LABEL}_fscan:
+      IntOp $R7 $R9 + 3
+      ${If} $R7 > $R8
+        Goto ${LABEL}_pvalidate
+      ${EndIf}
+      StrCpy $R6 $R5 3 $R9
+      ${If} $R6 == " --"
+        StrCpy $R5 $R5 $R9
+        Goto ${LABEL}_pvalidate
+      ${EndIf}
+      IntOp $R9 $R9 + 1
+      Goto ${LABEL}_fscan
+  ${EndIf}
+  ${LABEL}_pvalidate:
+  ${LABEL}_ptrim:
+    StrLen $R8 $R5
+    ${If} $R8 == 0
+      Goto ${LABEL}_done
+    ${EndIf}
+    IntOp $R7 $R8 - 1
+    StrCpy $R6 $R5 1 $R7
+    ${If} $R6 == " "
+      StrCpy $R5 $R5 $R7
+      Goto ${LABEL}_ptrim
+    ${EndIf}
+  StrLen $R8 $R5
+  ${If} $R8 < 8
+  ${OrIf} $R8 > 512
+    Goto ${LABEL}_done
+  ${EndIf}
+  StrCpy $R6 $R5 1 1
+  ${If} $R6 != ":"
+    Goto ${LABEL}_done
+  ${EndIf}
+  StrCpy $R6 $R5 1 2
+  ${If} $R6 != "\"
+    Goto ${LABEL}_done
+  ${EndIf}
+  IntOp $R7 $R8 - 4
+  StrCpy $R6 $R5 4 $R7
+  ${If} $R6 != ".exe"
+    Goto ${LABEL}_done
+  ${EndIf}
+  StrCpy $R9 0
+  ${LABEL}_vscan:
+    ${If} $R9 >= $R8
+      Goto ${LABEL}_pkeep
+    ${EndIf}
+    StrCpy $R6 $R5 1 $R9
+    ${If} $R6 == '"'
+    ${OrIf} $R6 == "<"
+    ${OrIf} $R6 == ">"
+    ${OrIf} $R6 == "|"
+    ${OrIf} $R6 == "*"
+    ${OrIf} $R6 == "?"
+    ${OrIf} $R6 == "%"
+      Goto ${LABEL}_done
+    ${EndIf}
+    IntOp $R9 $R9 + 1
+    Goto ${LABEL}_vscan
+  ${LABEL}_pkeep:
+  StrCpy $RunArgsPreserved " --hidden --portable-exe=$\"$R5$\""
+  ${LABEL}_done:
+!macroend
+; П28LE28-LE05: откат HKU-значения Run, переписанного секцией на
+; INSTDIR: путь возвращается на прежнюю папку с теми же аргументами
+; (обратное преобразование, снимок чужих кустов не нужен), при свежей
+; установке значение удаляется, при той же папке не трогается —
+; независимо от наличия exe после отката.
+!macro RestoreHkuRunValue LABEL VALUENAME
+  ReadRegStr $R3 HKU "$UninstHive\Software\Microsoft\Windows\CurrentVersion\Run" "${VALUENAME}"
+  ${If} $R3 != ""
+    StrCpy $0 $R3
+    StrCpy $R4 $R3 1
+    ${If} $R4 == '"'
+      StrCpy $R3 $R3 "" 1
+    ${EndIf}
+    StrLen $R4 $INSTDIR
+    StrCpy $R5 $R3 $R4
+    StrCpy $R6 $R3 1 $R4
+    ${If} $R5 == $INSTDIR
+    ${AndIf} $R6 == "\"
+      ${If} $PrevInstallLocation != ""
+      ${AndIf} $PrevInstallLocation != $INSTDIR
+        !insertmacro ExtractRunArgs ${LABEL}_args
+        WriteRegStr HKU "$UninstHive\Software\Microsoft\Windows\CurrentVersion\Run" "${VALUENAME}" "$\"$PrevInstallLocation\${APPNAME}.exe$\"$RunArgsPreserved"
+      ${ElseIf} $PrevInstallLocation == ""
+        DeleteRegValue HKU "$UninstHive\Software\Microsoft\Windows\CurrentVersion\Run" "${VALUENAME}"
+      ${EndIf}
+    ${EndIf}
+  ${EndIf}
+!macroend
+!macro RestoreHkuProtocol LABEL
+  ReadRegStr $R3 HKU "$UninstHive\Software\Classes\blitz-stats\shell\open\command" ""
+  ${If} $R3 != ""
+    StrCpy $R4 $R3 1
+    ${If} $R4 == '"'
+      StrCpy $R3 $R3 "" 1
+    ${EndIf}
+    StrLen $R4 $INSTDIR
+    StrCpy $R5 $R3 $R4
+    StrCpy $R6 $R3 1 $R4
+    ${If} $R5 == $INSTDIR
+    ${AndIf} $R6 == "\"
+      ${If} $PrevInstallLocation != ""
+      ${AndIf} $PrevInstallLocation != $INSTDIR
+        WriteRegStr HKU "$UninstHive\Software\Classes\blitz-stats\shell\open\command" "" "$\"$PrevInstallLocation\${APPNAME}.exe$\" $\"%1$\""
+      ${ElseIf} $PrevInstallLocation == ""
+        DeleteRegKey HKU "$UninstHive\Software\Classes\blitz-stats"
+      ${EndIf}
+    ${EndIf}
+  ${EndIf}
+!macroend
+!macro RestoreRunProtocol LABEL ; П28LE28: метки уникальны на вставку
+  ${If} $PrevRunElectron != ""
+    StrCpy $0 $PrevRunElectron
+    !insertmacro ExtractRunArgs ${LABEL}_run_electron
+    ${If} $RunExePreserved != ""
+      WriteRegStr HKCU "Software\Microsoft\Windows\CurrentVersion\Run" "electron.app.${APPNAME}" "$\"$RunExePreserved$\"$RunArgsPreserved" ; DH0744D16-WY03 снимок Run возвращается белым списком аргументов
+    ${Else}
+      WriteRegStr HKCU "Software\Microsoft\Windows\CurrentVersion\Run" "electron.app.${APPNAME}" "$PrevRunElectron"
+    ${EndIf}
+  ${Else}
+    DeleteRegValue HKCU "Software\Microsoft\Windows\CurrentVersion\Run" "electron.app.${APPNAME}"
+  ${EndIf}
+  ${If} $PrevRunApp != ""
+    StrCpy $0 $PrevRunApp
+    !insertmacro ExtractRunArgs ${LABEL}_run_app
+    ${If} $RunExePreserved != ""
+      WriteRegStr HKCU "Software\Microsoft\Windows\CurrentVersion\Run" "${APPNAME}" "$\"$RunExePreserved$\"$RunArgsPreserved" ; DH0744D16-WY03 снимок Run возвращается белым списком аргументов
+    ${Else}
+      WriteRegStr HKCU "Software\Microsoft\Windows\CurrentVersion\Run" "${APPNAME}" "$PrevRunApp"
+    ${EndIf}
+  ${Else}
+    DeleteRegValue HKCU "Software\Microsoft\Windows\CurrentVersion\Run" "${APPNAME}"
+  ${EndIf}
+  ${If} $PrevProtocolCmd != ""
+    StrCpy $0 $PrevProtocolCmd
+    !insertmacro ExtractRunArgs ${LABEL}_proto_cmd
+    ${If} $RunExePreserved != ""
+      WriteRegStr HKCU "Software\Classes\blitz-stats\shell\open\command" "" "$\"$RunExePreserved$\" $\"%1$\"" ; DH0744D16-WY03 команда протокола без чужих флагов
+    ${Else}
+      WriteRegStr HKCU "Software\Classes\blitz-stats\shell\open\command" "" "$PrevProtocolCmd"
+    ${EndIf}
+  ${Else}
+    DeleteRegKey HKCU "Software\Classes\blitz-stats"
+  ${EndIf}
+  ; DH2024-B3 + П28LE28-LE05: откат покрывает HKU независимо от
+  ; наличия exe: значения, переписанные секцией на INSTDIR,
+  ; возвращаются на прежнюю папку с сохранёнными аргументами
+  ; каждого пользователя (не снимком HKCU администратора).
+  StrCpy $UninstHiveIdx 0
+  ${Do}
+    EnumRegKey $UninstHive HKU "" $UninstHiveIdx
+    ${If} $UninstHive == ""
+      ${ExitDo}
+    ${EndIf}
+    !insertmacro RestoreHkuRunValue ${LABEL}_electron "electron.app.${APPNAME}"
+    !insertmacro RestoreHkuRunValue ${LABEL}_app "${APPNAME}"
+    !insertmacro RestoreHkuProtocol ${LABEL}_proto
+    IntOp $UninstHiveIdx $UninstHiveIdx + 1
+  ${Loop}
+  ; HO01-230: свежая установка откатилась и exe на месте нет —
+  ; ассоциации на несуществующий exe не остаются (свои/устаревшие
+  ; по CheckRewriteOurs; живая чужая копия не трогается). Backup
+  ; вернулся и exe на месте — ассоциации валидны, не трогаем.
+  IfFileExists "$INSTDIR\${APPNAME}.exe" ${LABEL}_assoc_done 0
+    ReadRegStr $R3 HKLM "Software\Classes\BlitzStats.Replay\shell\open\command" ""
+    StrCpy $R2 0
+    ${If} $R3 != ""
+      !insertmacro CheckPointsInstDir ${LABEL}_rw_replay $R2 ; DH0744D16-WY02 восстановленная прежняя ассоциация не сносится
+    ${EndIf}
+    ${If} $R2 == 1
+      DeleteRegKey HKLM "Software\Classes\BlitzStats.Replay"
+      DeleteRegValue HKLM "Software\Classes\.wotbreplay\OpenWithProgids" "BlitzStats.Replay"
+      ReadRegStr $R3 HKLM "Software\Classes\.wotbreplay" ""
+      ${If} $R3 == "BlitzStats.Replay"
+        DeleteRegValue HKLM "Software\Classes\.wotbreplay" ""
+      ${EndIf}
+    ${EndIf}
+    ReadRegStr $R3 HKLM "Software\Classes\BlitzStats.License\shell\open\command" ""
+    StrCpy $R2 0
+    ${If} $R3 != ""
+      !insertmacro CheckPointsInstDir ${LABEL}_rw_license $R2 ; DH0744D16-WY02 восстановленная прежняя ассоциация не сносится
+    ${EndIf}
+    ${If} $R2 == 1
+      DeleteRegKey HKLM "Software\Classes\BlitzStats.License"
+      DeleteRegValue HKLM "Software\Classes\.blitz-license\OpenWithProgids" "BlitzStats.License"
+      ReadRegStr $R3 HKLM "Software\Classes\.blitz-license" ""
+      ${If} $R3 == "BlitzStats.License"
+        DeleteRegValue HKLM "Software\Classes\.blitz-license" ""
+      ${EndIf}
+    ${EndIf}
+  ${LABEL}_assoc_done:
+!macroend
+; Значение в $R3 указывает именно на exe этой установки (или сама
+; папка INSTDIR для App Paths Path): секция его и записала.
+!macro CheckPointsInstDir LABEL OUTVAR
+  StrCpy ${OUTVAR} 0
+  StrCpy $R4 $R3 1
+  ${If} $R4 == '"'
+    StrCpy $R3 $R3 "" 1
+  ${EndIf}
+  StrLen $R4 $INSTDIR
+  StrCpy $R5 $R3 $R4
+  StrCpy $R6 $R3 15 $R4
+  ${If} $R5 == $INSTDIR
+  ${AndIf} $R6 == "\Blitz Stats.exe"
+    StrCpy ${OUTVAR} 1
+  ${EndIf}
+  ${If} $R3 == $INSTDIR
+    StrCpy ${OUTVAR} 1
+  ${EndIf}
+!macroend
+!macro RestorePrevCmd LABEL REGKEY VALUENAME PREVVAR
+  ${If} $PrevAssocSnapshot == 1
+    ReadRegStr $R3 HKLM "${REGKEY}" "${VALUENAME}"
+    ${If} ${PREVVAR} != ""
+      ${If} $R3 != ${PREVVAR}
+        StrCpy $R2 0
+        ${If} $R3 != ""
+          !insertmacro CheckRewriteOurs $R2 ${LABEL}_rw
+          ReadRegStr $R3 HKLM "${REGKEY}" "${VALUENAME}"
+          !insertmacro CheckPointsInstDir ${LABEL}_pi $R7
+          ${If} $R7 == 1
+            StrCpy $R2 1
+          ${EndIf}
+        ${EndIf}
+        ${If} $R2 == 1
+        ${OrIf} $R3 == ""
+          WriteRegStr HKLM "${REGKEY}" "${VALUENAME}" ${PREVVAR} ; DH0744D16-WY02 снимок прежнего значения, только поверх своего/пустого
+        ${EndIf}
+      ${EndIf}
+    ${ElseIf} $R3 != ""
+      !insertmacro CheckPointsInstDir ${LABEL}_pi $R2
+      ${If} $R2 == 1
+        DeleteRegValue HKLM "${REGKEY}" "${VALUENAME}" ; DH0744D16-WY02 регистрации раньше не было — созданную секцией не оставляем
+      ${EndIf}
+    ${EndIf}
+  ${EndIf}
+!macroend
+; DH1629-KM02: откат при переезде в новую папку восстанавливает прежнюю
+; регистрацию и ярлыки старой копии, а не сносит ключ удаления целиком.
+!macro RestorePrevRegistration
+  ${If} $PrevRegDisplayVersion != ""
+    StrCpy $PrevDisplayVersion $PrevRegDisplayVersion
+  ${EndIf}
+  ${If} $PrevInstallLocation != ""
+  ${AndIf} $PrevInstallLocation != $INSTDIR
+  ${AndIf} ${FileExists} "$PrevInstallLocation\${APPNAME}.exe"
+    WriteRegStr HKLM "${UNINST_KEY}" "DisplayName" "${APPNAME} $PrevDisplayVersion"
+    ; DH2146D16-ZJF01: UninstallString/DisplayIcon пересобираются из
+    ; проверенной папки прежней копии, дословно из реестра (тем более
+    ; HKCU) в HKLM не копируются.
+    WriteRegStr HKLM "${UNINST_KEY}" "UninstallString" "$\"$PrevInstallLocation\Uninstall.exe$\""
+    WriteRegStr HKLM "${UNINST_KEY}" "QuietUninstallString" "$\"$PrevInstallLocation\Uninstall.exe$\" /S"
+    WriteRegStr HKLM "${UNINST_KEY}" "InstallLocation" "$PrevInstallLocation"
+    WriteRegStr HKLM "${UNINST_KEY}" "DisplayIcon" "$PrevInstallLocation\icon.ico"
+    WriteRegStr HKLM "${UNINST_KEY}" "DisplayVersion" "$PrevDisplayVersion"
+    WriteRegStr HKLM "${UNINST_KEY}" "Publisher" "${COMPANY}"
+    WriteRegDWORD HKLM "${UNINST_KEY}" "NoModify" 1
+    WriteRegDWORD HKLM "${UNINST_KEY}" "NoRepair" 1
+    ${If} $PrevInstallDate != ""
+      WriteRegStr HKLM "${UNINST_KEY}" "InstallDate" "$PrevInstallDate"
+    ${EndIf}
+    ${If} $PrevEstimatedSize != 0
+      WriteRegDWORD HKLM "${UNINST_KEY}" "EstimatedSize" $PrevEstimatedSize
+    ${EndIf}
+    !insertmacro RestorePrevCmd wy02_apppath "Software\Microsoft\Windows\CurrentVersion\App Paths\${APPNAME}.exe" "" $PrevAppPath ; DH0744D16-WY02 RestorePrevCmd пишет снимок только поверх своего по CheckRewriteOurs/пустого
+    !insertmacro RestorePrevCmd wy02_apppathdir "Software\Microsoft\Windows\CurrentVersion\App Paths\${APPNAME}.exe" "Path" $PrevAppPathDir
+    !insertmacro RestorePrevCmd wy02_replay "Software\Classes\BlitzStats.Replay\shell\open\command" "" $PrevReplayCmd
+    !insertmacro RestorePrevCmd wy02_license "Software\Classes\BlitzStats.License\shell\open\command" "" $PrevLicenseCmd
+    !insertmacro RestorePrevCmd wy02_protocol "Software\Classes\BlitzStats.Protocol\shell\open\command" "" $PrevProtocolProgIdCmd
+    !insertmacro RestorePrevCmd wy02_hklm_proto "Software\Classes\blitz-stats\shell\open\command" "" $PrevHklmProtocolCmd ; DH0744D16-WY02 + ПDH0529D16-VV05 HKLM-протокол прежней копии снимком, чужая живая копия не теряется
+    SetShellVarContext all
+    SetOutPath "$PrevInstallLocation"
+    ${If} $PrevDesktopShortcut == 1
+      CreateShortcut "$DESKTOP\${APPNAME}.lnk" "$PrevInstallLocation\${APPNAME}.exe" "$PrevDesktopShortcutArgs" "$PrevInstallLocation\icon.ico" 0
+    ${Else}
+      Delete "$DESKTOP\${APPNAME}.lnk"
+    ${EndIf}
+    CreateDirectory "$SMPROGRAMS\${APPNAME}"
+    CreateShortcut "$SMPROGRAMS\${APPNAME}\${APPNAME}.lnk" "$PrevInstallLocation\${APPNAME}.exe" "$PrevStartShortcutArgs" "$PrevInstallLocation\icon.ico" 0
+    CreateShortcut "$SMPROGRAMS\${APPNAME}\$(MsgUninstallLnk).lnk" "$PrevInstallLocation\Uninstall.exe" "" "$PrevInstallLocation\icon.ico" 0
+    ; П28LE28-LE04: per-user «Пуск» прежней копии при откате переезда.
+    ${If} $PrevStartShortcutPerUser == 1
+      SetShellVarContext current
+      CreateDirectory "$SMPROGRAMS\${APPNAME}"
+      CreateShortcut "$SMPROGRAMS\${APPNAME}\${APPNAME}.lnk" "$PrevInstallLocation\${APPNAME}.exe" "$PrevStartShortcutArgs" "$PrevInstallLocation\icon.ico" 0
+      CreateShortcut "$SMPROGRAMS\${APPNAME}\$(MsgUninstallLnk).lnk" "$PrevInstallLocation\Uninstall.exe" "" "$PrevInstallLocation\icon.ico" 0 ; DH0744D16-WY06 per-user ярлык удаления прежней копии возвращается при откате
+      SetShellVarContext all
+    ${EndIf}
+    ; П24BJ-NE07: пересозданные при откате ярлыки получают AUMID тем же
+    ; refresh-taskbar-icon.ps1 прежней копии, что успешная установка
+    ; (KM01); best effort, откат из-за него не падает.
+    System::Call 'kernel32::SetEnvironmentVariableW(w "BLITZ_REFRESH_PS1", w "$PrevInstallLocation\refresh-taskbar-icon.ps1")'
+    System::Call 'kernel32::SetEnvironmentVariableW(w "BLITZ_REFRESH_EXE", w "$PrevInstallLocation\${APPNAME}.exe")'
+    System::Call 'kernel32::SetEnvironmentVariableW(w "BLITZ_SHORTCUT_DESKTOP", w "$DESKTOP\${APPNAME}.lnk")'
+    System::Call 'kernel32::SetEnvironmentVariableW(w "BLITZ_SHORTCUT_START", w "$SMPROGRAMS\${APPNAME}\${APPNAME}.lnk")'
+    ; П28KA28-KL05: ";" легален в именах папок Windows, пути ярлыков не
+    ; склеиваются разделителем; BLITZ_SHORTCUT_PATHS — только один путь
+    ; рабочего стола для прежнего refresh-taskbar-icon.ps1 при откате.
+    System::Call 'kernel32::SetEnvironmentVariableW(w "BLITZ_SHORTCUT_PATHS", w "$DESKTOP\${APPNAME}.lnk")'
+    ClearErrors
+    nsExec::ExecToStack '"$WINDIR\System32\WindowsPowerShell\v1.0\powershell.exe" -NoProfile -NonInteractive -Command "$$j=Start-Job -ScriptBlock { & ([ScriptBlock]::Create([IO.File]::ReadAllText($$env:BLITZ_REFRESH_PS1).TrimStart([char]0xFEFF))) $$env:BLITZ_REFRESH_EXE }; if (Wait-Job $$j -Timeout 20) { Receive-Job $$j; exit 0 } else { Stop-Job $$j -Force; exit 124 }"' ; DH2146D16-ZJF02 скрытый nsExec без аргумента политики, скрипт проверенной папки
+    Pop $0
+    Pop $1
+    System::Call "shell32::SHChangeNotify(i 0x8000000, i 0, i 0, i 0)"
+  ${EndIf}
+!macroend
+Function RollbackSwap
+  ; Откат также: HKCU Software\Microsoft\Windows\CurrentVersion\Run
+  ; и Software\Classes\blitz-stats (макрос RestoreRunProtocol выше).
+  IfFileExists "$BackupDir\.blitz-stats-backup" 0 rollback_no_backup
+    ClearErrors
+    Rename "$INSTDIR" "$StagingDir"
+    IfErrors rollback_failed
+    ClearErrors
+    Rename "$BackupDir" "$INSTDIR"
+    IfErrors rollback_restore_staging
+    Delete "$INSTDIR\.blitz-stats-backup"
+    RMDir /r "$StagingDir"
+    ${If} $PrevDisplayVersion != ""
+      WriteRegStr HKLM "${UNINST_KEY}" "DisplayVersion" "$PrevDisplayVersion"
+      WriteRegStr HKLM "${UNINST_KEY}" "DisplayName" "${APPNAME} $PrevDisplayVersion"
+    ${EndIf}
+    ; П25CD-OR06 (остаток KM12/NE07): откат с backup восстанавливает
+    ; ярлык рабочего стола прежней версии по PrevDesktopShortcut —
+    ; снятая в упавшей установке галочка ярлык прежней не хоронит.
+    SetShellVarContext all
+    SetOutPath "$INSTDIR"
+    ${If} $PrevDesktopShortcut == 1
+      CreateShortcut "$DESKTOP\${APPNAME}.lnk" "$INSTDIR\${APPNAME}.exe" "$PrevDesktopShortcutArgs" "$INSTDIR\icon.ico" 0
+    ${Else}
+      Delete "$DESKTOP\${APPNAME}.lnk"
+    ${EndIf}
+    ; П28LE28-LE04: per-user ярлык «Пуск», удалённый секцией,
+    ; восстанавливается при откате с прежними аргументами.
+    ${If} $PrevStartShortcutPerUser == 1
+      SetShellVarContext current
+      CreateDirectory "$SMPROGRAMS\${APPNAME}"
+      CreateShortcut "$SMPROGRAMS\${APPNAME}\${APPNAME}.lnk" "$INSTDIR\${APPNAME}.exe" "$PrevStartShortcutArgs" "$INSTDIR\icon.ico" 0
+      CreateShortcut "$SMPROGRAMS\${APPNAME}\$(MsgUninstallLnk).lnk" "$INSTDIR\Uninstall.exe" "" "$INSTDIR\icon.ico" 0 ; DH0744D16-WY06 per-user ярлык удаления возвращается при откате с backup
+      SetShellVarContext all
+    ${EndIf}
+    ; П26DU-TD03: пересозданные откатом ярлыки (рабочий стол и меню
+    ; «Пуск», который упавшая секция могла пересоздать до refresh-шага)
+    ; получают AUMID тем же скриптом восстановленной копии, что
+    ; успешная секция и RestorePrevRegistration; best effort.
+    System::Call 'kernel32::SetEnvironmentVariableW(w "BLITZ_REFRESH_PS1", w "$INSTDIR\refresh-taskbar-icon.ps1")'
+    System::Call 'kernel32::SetEnvironmentVariableW(w "BLITZ_REFRESH_EXE", w "$INSTDIR\${APPNAME}.exe")'
+    System::Call 'kernel32::SetEnvironmentVariableW(w "BLITZ_SHORTCUT_DESKTOP", w "$DESKTOP\${APPNAME}.lnk")'
+    System::Call 'kernel32::SetEnvironmentVariableW(w "BLITZ_SHORTCUT_START", w "$SMPROGRAMS\${APPNAME}\${APPNAME}.lnk")'
+    ; П28KA28-KL05: ";" легален в именах папок Windows, пути ярлыков не
+    ; склеиваются разделителем; BLITZ_SHORTCUT_PATHS — только один путь
+    ; рабочего стола для прежнего refresh-taskbar-icon.ps1 при откате.
+    System::Call 'kernel32::SetEnvironmentVariableW(w "BLITZ_SHORTCUT_PATHS", w "$DESKTOP\${APPNAME}.lnk")'
+    ClearErrors
+    nsExec::ExecToStack '"$WINDIR\System32\WindowsPowerShell\v1.0\powershell.exe" -NoProfile -NonInteractive -Command "$$j=Start-Job -ScriptBlock { & ([ScriptBlock]::Create([IO.File]::ReadAllText($$env:BLITZ_REFRESH_PS1).TrimStart([char]0xFEFF))) $$env:BLITZ_REFRESH_EXE }; if (Wait-Job $$j -Timeout 20) { Receive-Job $$j; exit 0 } else { Stop-Job $$j -Force; exit 124 }"' ; DH2146D16-ZJF02 скрытый nsExec без аргумента политики, скрипт проверенной папки
+    Pop $0
+    Pop $1
+    System::Call "shell32::SHChangeNotify(i 0x8000000, i 0, i 0, i 0)"
+    !insertmacro RestoreRunProtocol rrp_backup
+    Return
+  rollback_restore_staging:
+    ClearErrors
+    Rename "$StagingDir" "$INSTDIR"
+    IfErrors rollback_failed
+    DetailPrint "Откат: backup не вернулся на место, сохранён в $BackupDir"
+    Return
+  rollback_no_backup:
+    ClearErrors
+    Rename "$INSTDIR" "$StagingDir"
+    IfErrors rollback_failed
+    RMDir /r "$StagingDir"
+    ; DH1629-KM02: прежняя копия в другой папке — её регистрация и
+    ; ярлыки восстанавливаются; свежая установка — прежняя чистка.
+    ${If} $PrevInstallLocation != ""
+    ${AndIf} $PrevInstallLocation != $INSTDIR
+    ${AndIf} ${FileExists} "$PrevInstallLocation\${APPNAME}.exe"
+      !insertmacro RestorePrevRegistration
+    ${Else}
+      DeleteRegKey HKLM "${UNINST_KEY}"
+      DeleteRegKey HKCU "${UNINST_KEY}"
+      ${If} ${RunningX64}
+        SetRegView 64
+        DeleteRegKey HKLM "${UNINST_KEY}"
+        DeleteRegKey HKCU "${UNINST_KEY}"
+        SetRegView 32
+      ${EndIf}
+      ReadRegStr $0 HKLM "Software\Microsoft\Windows\CurrentVersion\App Paths\${APPNAME}.exe" ""
+      ${If} $0 == "$INSTDIR\${APPNAME}.exe"
+        DeleteRegKey HKLM "Software\Microsoft\Windows\CurrentVersion\App Paths\${APPNAME}.exe"
+      ${EndIf}
+      ReadRegStr $R3 HKLM "Software\Classes\BlitzStats.Protocol\shell\open\command" ""
+      StrCpy $R2 0
+      ${If} $R3 != ""
+        !insertmacro CheckPointsInstDir rw_rollback_caps $R2
+      ${EndIf}
+      ${If} $R2 == 1
+      ${OrIf} $R3 == ""
+        DeleteRegValue HKLM "Software\RegisteredApplications" "${APPNAME}"
+        DeleteRegKey HKLM "Software\BlitzStats\Capabilities"
+      ${EndIf}
+      ; ПDH0529D16-VV05: откат свежей установки снимает HKLM-протокол,
+      ; записанный секцией, по владению командой (чужая копия цела).
+      ReadRegStr $R3 HKLM "Software\Classes\blitz-stats\shell\open\command" ""
+      StrCpy $R2 0
+      ${If} $R3 != ""
+        !insertmacro CheckPointsInstDir rw_rollback_proto $R2 ; DH0744D16-WY02 чужая установленная копия протокол не теряет
+      ${EndIf}
+      ${If} $R2 == 1
+        DeleteRegKey HKLM "Software\Classes\blitz-stats"
+      ${EndIf}
+      ReadRegStr $R3 HKLM "Software\Classes\BlitzStats.Protocol\shell\open\command" ""
+      StrCpy $R2 0
+      ${If} $R3 != ""
+        !insertmacro CheckPointsInstDir rw_rollback_protocol $R2 ; DH0744D16-WY02 чужая установленная копия ProgId не теряет
+      ${EndIf}
+      ${If} $R2 == 1
+        DeleteRegKey HKLM "Software\Classes\BlitzStats.Protocol"
+      ${EndIf}
+      Delete "$DESKTOP\${APPNAME}.lnk"
+      Delete "$SMPROGRAMS\${APPNAME}\${APPNAME}.lnk"
+      Delete "$SMPROGRAMS\${APPNAME}\$(MsgUninstallLnk).lnk"
+      Delete "$SMPROGRAMS\${APPNAME}\Удалить ${APPNAME}.lnk" ; DH2024-B6: известные имена, не wildcard
+      Delete "$SMPROGRAMS\${APPNAME}\Uninstall ${APPNAME}.lnk"
+Delete "$SMPROGRAMS\${APPNAME}\Видалити ${APPNAME}.lnk" ; ПDH0626D16-XE01 украинский ярлык
+      RMDir "$SMPROGRAMS\${APPNAME}"
+    ${EndIf}
+    !insertmacro RestoreRunProtocol rrp_nobackup
+    Return
+  rollback_failed:
+    DetailPrint "Откат не удался: папки сохранены ($INSTDIR, $StagingDir, $BackupDir)"
+FunctionEnd
+
+; Не-коллидирующие файлы пользователя из backup возвращаются в новый
+; INSTDIR (установка поверх раньше их не трогала). По одному за проход
+; с перезапуском перечисления: Rename во время FindNext может
+; пропускать записи. Не удалось вернуть — backup сохраняется целиком.
+; ПDT3-230: файлы пользователя внутри resources/locales/swiftshader
+; MoveBackExtras не возвращает (поддеревья приложения). Неизвестный
+; файл там = BackupKeep=1: backup не удаляется молча с чужими данными.
+Function CheckBackupSubtreeExtras
+  ; resources: известны app.asar, app.asar.unpacked, elevate.exe,
+  ; app-update.yml, integrity.json, integrity-manifest.json(.sig)
+  ; (FH02/HO03: каждая установка; без них BackupKeep=1 навсегда и
+  ; второй upgrade подряд Abort; список сверяется с dist в
+  ; build-makensis checkBackupKnownList)
+  FindFirst $8 $9 "$BackupDir\resources\*.*"
+  check_res_loop:
+    StrCmp $9 "" check_res_done
+    StrCmp $9 "." check_res_next
+    StrCmp $9 ".." check_res_next
+    StrCmp $9 "app.asar" check_res_next
+    StrCmp $9 "app.asar.unpacked" check_res_next
+    StrCmp $9 "elevate.exe" check_res_next
+    StrCmp $9 "app-update.yml" check_res_next
+    StrCmp $9 "integrity.json" check_res_next
+    StrCmp $9 "integrity-manifest.json" check_res_next
+    StrCmp $9 "integrity-manifest.json.sig" check_res_next
+    StrCpy $BackupKeep 1
+    DetailPrint "В backup\resources есть файл пользователя $9; backup сохранён: $BackupDir"
+    check_res_next:
+    FindNext $8 $9
+    Goto check_res_loop
+  check_res_done:
+  FindClose $8
+  ; locales: известны только *.pak
+  FindFirst $8 $9 "$BackupDir\locales\*.*"
+  check_loc_loop:
+    StrCmp $9 "" check_loc_done
+    StrCmp $9 "." check_loc_next
+    StrCmp $9 ".." check_loc_next
+    StrCpy $7 $9 "" -4
+    StrCmp $7 ".pak" check_loc_next
+    StrCpy $BackupKeep 1
+    DetailPrint "В backup\locales есть файл пользователя $9; backup сохранён: $BackupDir"
+    check_loc_next:
+    FindNext $8 $9
+    Goto check_loc_loop
+  check_loc_done:
+  FindClose $8
+  ; HY07: swiftshader — известны только DLL/ICD Electron; чужой файл
+  ; там не удаляется молча с backup'ом.
+  FindFirst $8 $9 "$BackupDir\swiftshader\*.*"
+  check_swift_loop:
+    StrCmp $9 "" check_swift_done
+    StrCmp $9 "." check_swift_next
+    StrCmp $9 ".." check_swift_next
+    StrCmp $9 "libEGL.dll" check_swift_next
+    StrCmp $9 "libGLESv2.dll" check_swift_next
+    StrCmp $9 "vk_swiftshader.dll" check_swift_next
+    StrCmp $9 "vk_swiftshader_icd.json" check_swift_next
+    StrCmp $9 "vulkan-1.dll" check_swift_next
+    StrCpy $BackupKeep 1
+    DetailPrint "В backup\swiftshader есть файл пользователя $9; backup сохранён: $BackupDir"
+    check_swift_next:
+    FindNext $8 $9
+    Goto check_swift_loop
+  check_swift_done:
+  FindClose $8
+  ; HY07: вложенный resources\app.asar.unpacked\ — известны
+  ; traineddata OCR и node_modules; остальное = файл пользователя.
+  ; П28OB28-OB01: верхние записи всех asarUnpack-паттернов поименно
+  ; (worker/replay-модули и каталог renderer из П26DR-SQ01), иначе
+  ; BackupKeep=1 и второй upgrade подряд Abort. Список сверяется с
+  ; asarUnpack и реальным dist в build-makensis checkBackupKnownList.
+  FindFirst $8 $9 "$BackupDir\resources\app.asar.unpacked\*.*"
+  check_unpacked_loop:
+    StrCmp $9 "" check_unpacked_done
+    StrCmp $9 "." check_unpacked_next
+    StrCmp $9 ".." check_unpacked_next
+    StrCmp $9 "eng.traineddata" check_unpacked_next
+    StrCmp $9 "rus.traineddata" check_unpacked_next
+    StrCmp $9 "ocr-worker-entry.js" check_unpacked_next
+    StrCmp $9 "replay-worker230.js" check_unpacked_next
+    StrCmp $9 "replay-parser-core2.js" check_unpacked_next
+    StrCmp $9 "replay-parser-core3.js" check_unpacked_next
+    StrCmp $9 "replay-parser.js" check_unpacked_next
+    StrCmp $9 "replay-pickle230.js" check_unpacked_next
+    StrCmp $9 "replay-source-core230.js" check_unpacked_next
+    StrCmp $9 "replay-source230.js" check_unpacked_next
+    StrCmp $9 "renderer" check_unpacked_next
+    StrCmp $9 "node_modules" check_unpacked_next
+    StrCmp $9 "assets" check_unpacked_next
+    StrCpy $BackupKeep 1
+    DetailPrint "В backup\resources\app.asar.unpacked есть файл пользователя $9; backup сохранён: $BackupDir"
+    check_unpacked_next:
+    FindNext $8 $9
+    Goto check_unpacked_loop
+  check_unpacked_done:
+  FindClose $8
+FunctionEnd
+
+Function MoveBackExtras
+  StrCpy $BackupKeep 0
+  move_extras_again:
+  StrCpy $7 0
+  FindFirst $0 $1 "$BackupDir\*.*"
+  move_extras_loop:
+    StrCmp $1 "" move_extras_done
+    StrCmp $1 "." move_extras_next
+    StrCmp $1 ".." move_extras_next
+    StrCmp $1 ".blitz-stats-backup" move_extras_next
+    StrCpy $8 $1 21
+    StrCmp $8 ".blitz-update-result-" move_extras_next
+    ; П28OB28-OB03: остаток set-fuses прежней сборки не файл
+    ; пользователя — в новый INSTDIR не возвращается.
+    StrCpy $8 $1 26
+    StrCmp $8 "Blitz Stats.exe.fuses-bak-" move_extras_next
+    ; Известные файлы приложения/legacy не возвращаются: свежая папка
+    ; уже содержит актуальные, а отсутствующие в новой версии —
+    ; остатки прошлых версий (ПР 2.2.8 п.9), не файлы пользователя.
+    StrCmp $1 "Blitz Stats.exe" move_extras_next
+    StrCmp $1 "Uninstall.exe" move_extras_next
+    StrCmp $1 "icon.ico" move_extras_next
+    StrCmp $1 "refresh-taskbar-icon.ps1" move_extras_next
+    StrCmp $1 ".blitz-stats-install" move_extras_next
+    StrCmp $1 "chrome_100_percent.pak" move_extras_next
+    StrCmp $1 "chrome_200_percent.pak" move_extras_next
+    StrCmp $1 "d3dcompiler_47.dll" move_extras_next
+    StrCmp $1 "ffmpeg.dll" move_extras_next
+    StrCmp $1 "icudtl.dat" move_extras_next
+    StrCmp $1 "libEGL.dll" move_extras_next
+    StrCmp $1 "libGLESv2.dll" move_extras_next
+    StrCmp $1 "LICENSE.electron.txt" move_extras_next
+    StrCmp $1 "LICENSES.chromium.html" move_extras_next
+    StrCmp $1 "resources.pak" move_extras_next
+    StrCmp $1 "snapshot_blob.bin" move_extras_next
+    StrCmp $1 "v8_context_snapshot.bin" move_extras_next
+    StrCmp $1 "vk_swiftshader.dll" move_extras_next
+    StrCmp $1 "vk_swiftshader_icd.json" move_extras_next
+    StrCmp $1 "vulkan-1.dll" move_extras_next
+    StrCmp $1 "resources" move_extras_next
+    StrCmp $1 "locales" move_extras_next
+    StrCmp $1 "swiftshader" move_extras_next
+    ; HY12: неизвестные исполняемые не возвращаются в новый INSTDIR
+    ; (sideload version.dll/.exe/.ps1 из записываемой старой папки) —
+    ; карантин в backup'е, BackupKeep=1.
+    ; ПME10-230: неизвестный каталог верхнего уровня целиком не
+    ; возвращаем (вложенный exe/dll не проверен) — карантин в backup.
+    System::Call 'kernel32::GetFileAttributesW(w "$BackupDir\$1") i.r2'
+    IntOp $3 $2 & 16
+    ${If} $3 != 0
+      StrCpy $BackupKeep 1
+      DetailPrint "Каталог $1 не возвращён в $INSTDIR (содержимое не проверено); backup сохранён: $BackupDir"
+      Goto move_extras_next
+    ${EndIf}
+    StrCpy $8 $1 "" -4
+    StrCpy $6 $1 "" -5
+    StrCmp $6 ".node" move_extras_quarantine
+    StrCmp $6 ".psm1" move_extras_quarantine
+    StrCmp $8 ".dll" move_extras_quarantine
+    StrCmp $8 ".exe" move_extras_quarantine
+    StrCmp $8 ".ps1" move_extras_quarantine
+    StrCmp $8 ".bat" move_extras_quarantine
+    StrCmp $8 ".cmd" move_extras_quarantine
+    StrCmp $8 ".com" move_extras_quarantine
+    StrCmp $8 ".scr" move_extras_quarantine
+    StrCmp $8 ".msi" move_extras_quarantine
+    StrCmp $8 ".vbs" move_extras_quarantine
+    StrCmp $8 ".js" move_extras_quarantine
+    StrCmp $8 ".hta" move_extras_quarantine
+    StrCmp $8 ".lnk" move_extras_quarantine
+    StrCmp $8 ".reg" move_extras_quarantine
+    StrCmp $8 ".cpl" move_extras_quarantine
+    StrCmp $8 ".ocx" move_extras_quarantine
+    StrCmp $8 ".jse" move_extras_quarantine
+    StrCmp $8 ".vbe" move_extras_quarantine
+    StrCmp $8 ".wsf" move_extras_quarantine
+    StrCmp $8 ".wsh" move_extras_quarantine
+    StrCmp $8 ".msc" move_extras_quarantine
+    StrCmp $8 ".msp" move_extras_quarantine
+    StrCmp $8 ".jar" move_extras_quarantine
+    StrCmp $8 ".sys" move_extras_quarantine
+    StrCmp $8 ".drv" move_extras_quarantine
+    StrCmp $8 ".xll" move_extras_quarantine
+    StrCmp $8 ".wll" move_extras_quarantine
+    Goto move_extras_ext_ok
+    move_extras_quarantine:
+    StrCpy $BackupKeep 1
+    DetailPrint "Исполняемый файл $1 не возвращён в $INSTDIR; backup сохранён: $BackupDir"
+    Goto move_extras_next
+    move_extras_ext_ok:
+    IfFileExists "$INSTDIR\$1" move_extras_next
+    FindClose $0
+    ClearErrors
+    Rename "$BackupDir\$1" "$INSTDIR\$1"
+    IfErrors move_extras_failed
+    StrCpy $7 1
+    Goto move_extras_again
+    move_extras_next:
+    FindNext $0 $1
+    Goto move_extras_loop
+  move_extras_failed:
+    StrCpy $BackupKeep 1
+    DetailPrint "Не удалось вернуть файл $1 из прежней папки; backup сохранён: $BackupDir"
+    Return
+  move_extras_done:
+  FindClose $0
+  Call CheckBackupSubtreeExtras
+FunctionEnd
+
+; П28JM-ZW06: снимок прежней регистрации из того же куста/вида, где
+; нашлась прежняя копия (HKLM/HKCU x вид по умолчанию/64), а не только
+; HKLM вида по умолчанию; поля берутся из одного куста целиком.
+!macro SnapshotPrevInstallLocation ROOT SUFFIX
+  ${If} $PrevInstallLocation == ""
+    ReadRegStr $PrevInstallLocation ${ROOT} "${UNINST_KEY}" "InstallLocation"
+    ReadRegStr $PrevUninstallString ${ROOT} "${UNINST_KEY}" "UninstallString"
+    ${If} $PrevInstallLocation == ""
+    ${AndIf} $PrevUninstallString != ""
+      StrCpy $0 $PrevUninstallString
+      StrCpy $1 $0 1
+      ${If} $1 == '"'
+        StrCpy $0 $0 "" 1
+        StrLen $1 $0
+        IntOp $1 $1 - 1
+        StrCpy $0 $0 $1
+      ${EndIf}
+      ${GetParent} "$0" $0
+      ${If} ${FileExists} "$0\${APPNAME}.exe"
+        StrCpy $PrevInstallLocation $0
+      ${EndIf}
+    ${EndIf}
+    ; DH2146D16-ZJF01: снимок любого куста (HKCU включительно) проходит
+    ; IsTrustedPrevDir — IsSafeInstDir с ACL-проверкой, exe и маркер
+    ; .blitz-stats-install с содержимым; недоверенная папка снимком не
+    ; становится и не ведёт откат в HKLM/elevated PowerShell, поиск
+    ; продолжается следующим кустом. UninstallString пересобирается.
+    ${If} $PrevInstallLocation != ""
+      StrCpy $0 $PrevInstallLocation
+      Call IsTrustedPrevDir
+      ${If} $PrevTrusted == 1
+        StrCpy $PrevInstallLocation $0
+        StrCpy $PrevUninstallString "$\"$PrevInstallLocation\Uninstall.exe$\""
+        ReadRegStr $PrevDisplayIcon ${ROOT} "${UNINST_KEY}" "DisplayIcon"
+        ${If} $PrevDisplayIcon != "$PrevInstallLocation\icon.ico"
+          StrCpy $PrevDisplayIcon ""
+        ${EndIf}
+        ReadRegStr $PrevInstallDate ${ROOT} "${UNINST_KEY}" "InstallDate"
+        StrLen $1 $PrevInstallDate
+        ${If} $1 != 8
+          StrCpy $PrevInstallDate ""
+        ${EndIf}
+        ReadRegStr $PrevRegDisplayVersion ${ROOT} "${UNINST_KEY}" "DisplayVersion"
+        StrLen $1 $PrevRegDisplayVersion
+        ${If} $1 > 32
+          StrCpy $PrevRegDisplayVersion ""
+        ${EndIf}
+        ClearErrors
+        ReadRegDWORD $PrevEstimatedSize ${ROOT} "${UNINST_KEY}" "EstimatedSize"
+        IfErrors 0 +2
+          StrCpy $PrevEstimatedSize 0
+        ${If} $PrevEstimatedSize < 0
+        ${OrIf} $PrevEstimatedSize > 10000000
+          StrCpy $PrevEstimatedSize 0
+        ${EndIf}
+        ReadRegStr $PrevAppPath ${ROOT} "Software\Microsoft\Windows\CurrentVersion\App Paths\${APPNAME}.exe" ""
+        ${If} $PrevAppPath != "$PrevInstallLocation\${APPNAME}.exe"
+          StrCpy $PrevAppPath ""
+        ${EndIf}
+      ${Else}
+        StrCpy $PrevInstallLocation ""
+        StrCpy $PrevUninstallString ""
+      ${EndIf}
+    ${Else}
+      StrCpy $PrevUninstallString ""
+    ${EndIf}
+  ${EndIf}
+!macroend
+; DH2146D16-ZJF01: команда регистрации из снимка принимается только
+; указывающей на exe проверенной прежней папки (в кавычках или без);
+; чужая команда в HKLM при откате не восстанавливается.
+!macro ValidatePrevCmd VAR
+  ${If} ${VAR} != ""
+    ${If} $PrevInstallLocation == ""
+      StrCpy ${VAR} ""
+    ${Else}
+      StrLen $0 $PrevInstallLocation
+      IntOp $0 $0 + 2
+      StrCpy $1 ${VAR} $0
+      IntOp $0 $0 - 1
+      StrCpy $2 ${VAR} $0
+      ${If} $1 != "$\"$PrevInstallLocation\"
+      ${AndIf} $2 != "$PrevInstallLocation\"
+        StrCpy ${VAR} ""
+      ${EndIf}
+    ${EndIf}
+  ${EndIf}
+!macroend
 Section "Install"
+  ; ПDT3-230: прежняя версия для отката реестра + место под staging:
+  ; пик = старая папка + staging (2 копии), NSIS считает одну File-копию.
+  ReadRegStr $PrevDisplayVersion HKLM "${UNINST_KEY}" "DisplayVersion"
+  ${If} $PrevDisplayVersion == ""
+    ReadRegStr $PrevDisplayVersion HKCU "${UNINST_KEY}" "DisplayVersion"
+  ${EndIf}
+  ${If} $PrevDisplayVersion == ""
+  ${AndIf} ${RunningX64}
+    SetRegView 64
+    ReadRegStr $PrevDisplayVersion HKLM "${UNINST_KEY}" "DisplayVersion"
+    ${If} $PrevDisplayVersion == ""
+      ReadRegStr $PrevDisplayVersion HKCU "${UNINST_KEY}" "DisplayVersion"
+    ${EndIf}
+    SetRegView 32
+  ${EndIf}
+  ; HY05: snapshot Run/протокола до перезаписи в секции.
+  ReadRegStr $PrevRunElectron HKCU "Software\Microsoft\Windows\CurrentVersion\Run" "electron.app.${APPNAME}"
+  ReadRegStr $PrevRunApp HKCU "Software\Microsoft\Windows\CurrentVersion\Run" "${APPNAME}"
+  ReadRegStr $PrevProtocolCmd HKCU "Software\Classes\blitz-stats\shell\open\command" ""
+  ; FH05: AddSize = измеренный размер dist/win-unpacked (KB), пик
+  ; upgrade = старая папка + staging; build-makensis проверяет
+  ; отклонение от реального dist (>20% — сборка останавливается).
+  AddSize 334579
   ; Ярлыки — для всех пользователей (установка в Program Files, admin).
   SetShellVarContext all
+  ; DH1629-KM02/KM12: snapshot прежней регистрации и ярлыков ДО
+  ; перезаписи реестра/ярлыков — откат и уважение отсутствия ярлыка.
+  StrCpy $PrevInstallLocation ""
+  StrCpy $PrevRegDisplayVersion ""
+  !insertmacro SnapshotPrevInstallLocation HKLM hklm32
+  !insertmacro SnapshotPrevInstallLocation HKCU hkcu32
+  ${If} ${RunningX64}
+    SetRegView 64
+    !insertmacro SnapshotPrevInstallLocation HKLM hklm64
+    !insertmacro SnapshotPrevInstallLocation HKCU hkcu64
+    SetRegView 32
+  ${EndIf}
+  StrCpy $PrevAssocSnapshot 1
+  ReadRegStr $PrevReplayCmd HKLM "Software\Classes\BlitzStats.Replay\shell\open\command" ""
+  ReadRegStr $PrevLicenseCmd HKLM "Software\Classes\BlitzStats.License\shell\open\command" ""
+  ReadRegStr $PrevProtocolProgIdCmd HKLM "Software\Classes\BlitzStats.Protocol\shell\open\command" ""
+  ReadRegStr $PrevHklmProtocolCmd HKLM "Software\Classes\blitz-stats\shell\open\command" ""
+  ReadRegStr $PrevAppPathDir HKLM "Software\Microsoft\Windows\CurrentVersion\App Paths\${APPNAME}.exe" "Path" ; DH0744D16-WY02 снимок регистрации до перезаписи секцией
+  !insertmacro ValidatePrevCmd $PrevReplayCmd ; DH2146D16-ZJF01
+  !insertmacro ValidatePrevCmd $PrevLicenseCmd
+  !insertmacro ValidatePrevCmd $PrevProtocolProgIdCmd
+  !insertmacro ValidatePrevCmd $PrevHklmProtocolCmd
+  ${If} $PrevAppPathDir != $PrevInstallLocation
+    StrCpy $PrevAppPathDir ""
+  ${EndIf}
+  StrCpy $PrevDesktopShortcut 0
+  IfFileExists "$DESKTOP\${APPNAME}.lnk" 0 +2
+    StrCpy $PrevDesktopShortcut 1
+  ; П25CH-OY02: ярлык мог быть только per-user (2.2.7/2.2.8 или
+  ; ручной) — снимок смотрит оба рабочих стола, иначе обновление
+  ; теряло ярлык, который пользователь не убирал.
+  SetShellVarContext current
+  IfFileExists "$DESKTOP\${APPNAME}.lnk" 0 +2
+    StrCpy $PrevDesktopShortcut 1
+  SetShellVarContext all
+  StrCpy $PrevStartShortcut 0
+  StrCpy $PrevStartShortcutPerUser 0
+  StrCpy $PrevStartShortcutArgs ""
+  StrCpy $PrevDesktopShortcutArgs ""
+  IfFileExists "$SMPROGRAMS\${APPNAME}\${APPNAME}.lnk" 0 +2
+    StrCpy $PrevStartShortcut 1
+  ; П28LE28-LE04: ярлык «Пуск» мог быть только per-user — снимок
+  ; смотрит оба меню, как рабочий стол выше.
+  SetShellVarContext current
+  IfFileExists "$SMPROGRAMS\${APPNAME}\${APPNAME}.lnk" 0 +3
+    StrCpy $PrevStartShortcut 1
+    StrCpy $PrevStartShortcutPerUser 1
+  SetShellVarContext all
+  ; П26EF-UJ06 + П28JM-ZW05: аргументы обоих ярлыков сохраняются до
+  ; пересоздания (рабочий стол — all-users, иначе per-user копия).
+  ${If} $PrevDesktopShortcut == 1
+    SetShellVarContext all
+    ${If} ${FileExists} "$DESKTOP\${APPNAME}.lnk"
+      StrCpy $R9 "$DESKTOP\${APPNAME}.lnk"
+      Call ReadShortcutArgs
+      StrCpy $PrevDesktopShortcutArgs $R8
+    ${EndIf}
+    ${If} $PrevDesktopShortcutArgs == ""
+      SetShellVarContext current
+      ${If} ${FileExists} "$DESKTOP\${APPNAME}.lnk"
+        StrCpy $R9 "$DESKTOP\${APPNAME}.lnk"
+        Call ReadShortcutArgs
+        StrCpy $PrevDesktopShortcutArgs $R8
+      ${EndIf}
+    ${EndIf}
+    SetShellVarContext all
+  ${EndIf}
+  ${If} $PrevStartShortcut == 1
+    SetShellVarContext all
+    ${If} ${FileExists} "$SMPROGRAMS\${APPNAME}\${APPNAME}.lnk"
+      StrCpy $R9 "$SMPROGRAMS\${APPNAME}\${APPNAME}.lnk"
+      Call ReadShortcutArgs
+      StrCpy $PrevStartShortcutArgs $R8
+    ${EndIf}
+    ${If} $PrevStartShortcutArgs == ""
+      SetShellVarContext current
+      ${If} ${FileExists} "$SMPROGRAMS\${APPNAME}\${APPNAME}.lnk"
+        StrCpy $R9 "$SMPROGRAMS\${APPNAME}\${APPNAME}.lnk"
+        Call ReadShortcutArgs
+        StrCpy $PrevStartShortcutArgs $R8
+      ${EndIf}
+    ${EndIf}
+    SetShellVarContext all
+  ${EndIf}
+  ; П28LE28-LE01: папка прежней версии для перезапуска при OTA-отказе:
+  ; зарегистрированная, иначе INSTDIR с нашим маркером и exe.
+  StrCpy $PrevRelaunchDir $PrevInstallLocation
+  ${If} $PrevRelaunchDir == ""
+  ${AndIf} ${FileExists} "$INSTDIR\.blitz-stats-install"
+  ${AndIf} ${FileExists} "$INSTDIR\${APPNAME}.exe"
+    StrCpy $PrevRelaunchDir $INSTDIR
+  ${EndIf}
+  ; П25DF-RL01: $DesktopShortcut здесь НЕ затирается прежним значением:
+  ; он уже предвыбран в .onInit по снимку (OTA/тихая) или выбран
+  ; пользователем на странице (ручная переустановка).
   StrCpy $0 $INSTDIR
   Call IsSafeInstDir
   ${If} $SafeDir == 0
-    MessageBox MB_OK|MB_ICONSTOP "Недопустимая папка установки: $INSTDIR"
+    MessageBox MB_OK|MB_ICONSTOP "$(MsgSafeDir)" /SD IDOK
+    ; П28LE28-LE01: OTA закрыл приложение — прежняя версия перезапускается.
+    ${If} $OtaUpdated == 1
+    ${AndIf} $PrevRelaunchDir != ""
+      IfFileExists "$PrevRelaunchDir\${APPNAME}.exe" 0 +2
+        Exec '"$WINDIR\explorer.exe" "$PrevRelaunchDir\${APPNAME}.exe"'
+    ${EndIf}
     Abort
   ${EndIf}
+  StrCpy $INSTDIR $0
+  ; ПIMAX230: существующая папка — пустая или наша (маркер с версией
+  ; или legacy exe+Uninstall.exe). Чужая непустая папка при ручном
+  ; выборе не поглощается swap'ом, а версия из маркера проверяется
+  ; на downgrade и здесь (TryPrevDir покрывает только реестр).
+  IfFileExists "$INSTDIR" 0 instdir_guard_done
+    System::Call 'kernel32::GetFileAttributesW(w "$INSTDIR") i.r2'
+    ${If} $2 != -1
+      IntOp $3 $2 & 16
+      ${If} $3 == 0
+        Goto instdir_foreign
+      ${EndIf}
+    ${EndIf}
+    IfFileExists "$INSTDIR\.blitz-stats-install" 0 instdir_guard_legacy
+      ClearErrors
+      FileOpen $3 "$INSTDIR\.blitz-stats-install" r
+      IfErrors instdir_foreign
+      FileRead $3 $4
+      FileClose $3
+      StrCpy $5 $4 12
+      ${If} $5 != "Blitz Stats "
+        Goto instdir_foreign
+      ${EndIf}
+      StrCpy $9 $4 "" 12
+      Call CheckInstalledVersion
+      Goto instdir_guard_done
+    instdir_guard_legacy:
+    IfFileExists "$INSTDIR\Blitz Stats.exe" 0 instdir_guard_empty
+    IfFileExists "$INSTDIR\Uninstall.exe" instdir_guard_done instdir_foreign
+    instdir_guard_empty:
+    FindFirst $R7 $R8 "$INSTDIR\*.*"
+    instdir_guard_loop:
+      ${If} $R8 == ""
+        Goto instdir_guard_empty_done
+      ${EndIf}
+      ${If} $R8 != "."
+      ${AndIf} $R8 != ".."
+        FindClose $R7
+        Goto instdir_foreign
+      ${EndIf}
+      FindNext $R7 $R8
+      Goto instdir_guard_loop
+    instdir_guard_empty_done:
+    FindClose $R7
+    Goto instdir_guard_done
+    instdir_foreign:
+    MessageBox MB_OK|MB_ICONSTOP "$(MsgForeignDir)" /SD IDOK
+    ; П28LE28-LE01: OTA закрыл приложение — прежняя версия перезапускается.
+    ${If} $OtaUpdated == 1
+    ${AndIf} $PrevRelaunchDir != ""
+      IfFileExists "$PrevRelaunchDir\${APPNAME}.exe" 0 +2
+        Exec '"$WINDIR\explorer.exe" "$PrevRelaunchDir\${APPNAME}.exe"'
+    ${EndIf}
+    Abort
+  instdir_guard_done:
+  ; DH2146D16-ZJF03: журнал попытки — installer-started до ожидания
+  ; закрытия при OTA, а не после него (тихий OTA виден в журнале).
+  StrCpy $UpdateMarkerDirReady 1
+  StrCpy $R9 "installer-started"
+  StrCpy $R8 "null"
+  Call WriteUpdateAttemptMarker
   ; ПИНСТ230: запущенное приложение не перезаписываем (залоченные
   ; файлы = полуобновление при новой записи в реестре).
   check_running:
-  FindWindow $0 "" "Blitz Stats"
-  ${If} $0 != 0
-    MessageBox MB_RETRYCANCEL|MB_ICONEXCLAMATION "Blitz Stats запущен. Закройте приложение и нажмите «Повторить»." IDRETRY check_running
+  Call CheckAppRunning
+  ${If} $AppRunning == 1
+    ; OTA: приложение само закрывается после спавна установщика — ждём
+    ; вместо диалога в тихом режиме. DH2146D16-ZJF03: общий дедлайн
+    ; 20 секунд от старта ожидания, включая время самих проверок
+    ; CheckAppRunning (job+fallback по 4 с), а не счётчик итераций.
+    ${If} $OtaUpdated == 1
+      StrCpy $6 0
+      ota_wait:
+      Sleep 500
+      IntOp $6 $6 + 500
+      System::Call "kernel32::GetTickCount()i.r8"
+      Call CheckAppRunning
+      System::Call "kernel32::GetTickCount()i.r9"
+      IntOp $9 $9 - $8
+      ${If} $9 > 0
+        IntOp $6 $6 + $9
+      ${EndIf}
+      ${If} $AppRunning != 1
+        Goto running_ok
+      ${EndIf}
+      ${If} $6 < 20000
+        Goto ota_wait
+      ${EndIf}
+      ; CW11-230: OTA не дождалась закрытия: приложение, закрытое
+      ; main ради обновления, перезапускаем, а не оставляем закрытым.
+      ClearErrors
+      Exec '"$WINDIR\explorer.exe" "$INSTDIR\${APPNAME}.exe"'
+      IfErrors ota_relaunch_fallback
+      Abort
+      ota_relaunch_fallback:
+      Exec '"$INSTDIR\${APPNAME}.exe"'
+      Abort
+    ${EndIf}
+    MessageBox MB_RETRYCANCEL|MB_ICONEXCLAMATION "$(MsgRunning)" /SD IDCANCEL IDRETRY check_running
     Abort
   ${EndIf}
-  SetOutPath "$INSTDIR"
-  ; ПР 2.2.8 п.9: остатки прошлых версий не должны переживать установку
-  ; поверх (целостность честно желтела на «лишних» файлах). Удаляем
-  ; известные legacy-файлы ДО копирования: если текущий состав их
-  ; содержит (GPU-библиотеки Electron), File /r ниже вернёт свежие.
-  Delete "$INSTDIR\resources\integrity.json"
-  Delete "$INSTDIR\resources\elevate.exe"
-  Delete "$INSTDIR\libEGL.dll"
-  Delete "$INSTDIR\libGLESv2.dll"
-  RMDir /r "$INSTDIR\resources\app.asar.unpacked\node_modules\@oxc-parser"
-  File /r "${__FILEDIR__}\dist\win-unpacked\*"
-  ; Ship the single branded icon file and point every shortcut at it, so the
-  ; Desktop / Start Menu shortcuts always show the branded icon, never a
-  ; generic one — even if Windows caches the target exe's icon differently.
-  File "${__FILEDIR__}\src\assets\icon.ico"
-  File "${__FILEDIR__}\src\tools\refresh-taskbar-icon.ps1"
-  WriteUninstaller "$INSTDIR\Uninstall.exe"
-  ; Маркер нашей установки: следующий установщик/деинсталлятор
-  ; проверяет его, а не верит реестру на слово (ПИНСТ230).
-  FileOpen $0 "$INSTDIR\.blitz-stats-install" w
-  FileWrite $0 "Blitz Stats ${VERSION}"
+  running_ok:
+  StrCpy $UpdateMarkerDirReady 1
+  StrCpy $R9 "installer-started"
+  StrCpy $R8 "null"
+  Call WriteUpdateAttemptMarker
+  ; CW04-230: атомарная установка через staging/rollback. Новые файлы
+  ; распаковываются и проверяются в соседней staging-папке; прежняя
+  ; версия не трогается до swap'а Rename'ами на том же томе. Ошибка
+  ; копирования/версии оставляет прежнюю установку целой, ошибка после
+  ; swap'а откатывает папку из backup.
+  StrCpy $StagingDir "$INSTDIR.blitz-staging"
+  StrCpy $BackupDir "$INSTDIR.blitz-backup"
+  StrCpy $BackupKeep 0
+  ; Остатки прерванной установки: только наши (маркер), чужие папки с
+  ; такими именами не удаляем рекурсивно — честный Abort.
+  IfFileExists "$StagingDir" 0 staging_absent
+    IfFileExists "$StagingDir\.blitz-stats-staging" 0 staging_foreign
+    ; ПDT3-230: содержимое маркера, а не только существование: пустой
+    ; подложенный маркер в чужой папке не авторизует RMDir /r как admin.
+    ClearErrors
+    FileOpen $3 "$StagingDir\.blitz-stats-staging" r
+    IfErrors staging_foreign
+    FileRead $3 $4
+    FileClose $3
+    StrCpy $5 $4 20
+    ${If} $5 != "Blitz Stats staging "
+      Goto staging_foreign
+    ${EndIf}
+    ; HY16: junction staging не ведёт RMDir /r в цель как admin.
+    System::Call 'kernel32::GetFileAttributesW(w "$StagingDir") i.r2'
+    ${If} $2 != -1
+      IntOp $3 $2 & 1024
+      ${If} $3 != 0
+        Goto staging_foreign
+      ${EndIf}
+    ${EndIf}
+    RMDir /r "$StagingDir"
+    Goto staging_absent
+    staging_foreign:
+    MessageBox MB_OK|MB_ICONSTOP "$(MsgStagingForeign)" /SD IDOK
+    ; П28LE28-LE01: OTA закрыл приложение — прежняя версия перезапускается.
+    ${If} $OtaUpdated == 1
+    ${AndIf} $PrevRelaunchDir != ""
+      IfFileExists "$PrevRelaunchDir\${APPNAME}.exe" 0 +2
+        Exec '"$WINDIR\explorer.exe" "$PrevRelaunchDir\${APPNAME}.exe"'
+    ${EndIf}
+    Abort
+  staging_absent:
+  IfFileExists "$BackupDir" 0 backup_absent
+    IfFileExists "$BackupDir\.blitz-stats-backup" 0 backup_foreign
+    ClearErrors
+    FileOpen $3 "$BackupDir\.blitz-stats-backup" r
+    IfErrors backup_foreign
+    FileRead $3 $4
+    FileClose $3
+    StrCpy $5 $4 19
+    ${If} $5 != "Blitz Stats backup "
+      Goto backup_foreign
+    ${EndIf}
+    System::Call 'kernel32::GetFileAttributesW(w "$BackupDir") i.r2'
+    ${If} $2 != -1
+      IntOp $3 $2 & 1024
+      ${If} $3 != 0
+        Goto backup_foreign
+      ${EndIf}
+    ${EndIf}
+    IfFileExists "$INSTDIR\Blitz Stats.exe" backup_stale
+      ; Swap прервался между Rename'ами: прежняя версия только в backup.
+      ClearErrors
+      Rename "$BackupDir" "$INSTDIR"
+      IfErrors backup_foreign
+      Delete "$INSTDIR\.blitz-stats-backup"
+      Goto backup_absent
+    backup_stale:
+    ; ПDT3-230: crash после swap, до MoveBackExtras: сначала попытка
+    ; вернуть файлы пользователя, и только потом удаление backup.
+    ; Не вернулось (BackupKeep) — установка останавливается, backup
+    ; с файлами пользователя не удаляется молча.
+    Call MoveBackExtras
+    ${If} $BackupKeep == 1
+      MessageBox MB_OK|MB_ICONSTOP "$(MsgBackupLeft)" /SD IDOK
+      ; П28LE28-LE01: OTA закрыл приложение — прежняя версия перезапускается.
+      ${If} $OtaUpdated == 1
+      ${AndIf} $PrevRelaunchDir != ""
+        IfFileExists "$PrevRelaunchDir\${APPNAME}.exe" 0 +2
+          Exec '"$WINDIR\explorer.exe" "$PrevRelaunchDir\${APPNAME}.exe"'
+      ${EndIf}
+      Abort
+    ${EndIf}
+    RMDir /r "$BackupDir"
+    Goto backup_absent
+    backup_foreign:
+    MessageBox MB_OK|MB_ICONSTOP "$(MsgBackupForeign)" /SD IDOK
+    ; П28LE28-LE01: OTA закрыл приложение — прежняя версия перезапускается.
+    ${If} $OtaUpdated == 1
+    ${AndIf} $PrevRelaunchDir != ""
+      IfFileExists "$PrevRelaunchDir\${APPNAME}.exe" 0 +2
+        Exec '"$WINDIR\explorer.exe" "$PrevRelaunchDir\${APPNAME}.exe"'
+    ${EndIf}
+    Abort
+  backup_absent:
+  ClearErrors
+  CreateDirectory "$StagingDir"
+  IfErrors staging_failed
+  ClearErrors
+  FileOpen $0 "$StagingDir\.blitz-stats-staging" w
+  IfErrors staging_failed
+  ClearErrors
+  FileWrite $0 "Blitz Stats staging ${VERSION}"
+  IfErrors staging_failed
   FileClose $0
-  ; ПИ 2.2.8: ярлыки пересоздаются с нуля (Delete + Create), а не
-  ; перезаписываются поверх: Windows кэширует иконку ярлыка по пути
-  ; icon.ico, и старая иконка может держаться кэшем после обновления.
-  ; Пересоздание + SHChangeNotify ниже + ie4uinit — всё, что установщик
-  ; может сделать сам; закреплённый ярлык панели задач пересоздаёт
-  ; refresh-taskbar-icon.ps1. Полный сброс кэша иконок Windows
-  ; установщику недоступен (нужен перезапуск Explorer/перелогин).
-  Delete "$DESKTOP\${APPNAME}.lnk"
-  CreateShortcut "$DESKTOP\${APPNAME}.lnk" "$INSTDIR\${APPNAME}.exe" "" "$INSTDIR\icon.ico" 0
+  SetOutPath "$StagingDir"
+  ClearErrors
+  File /r /x .blitz-stats-install /x .blitz-stats-staging /x .blitz-stats-backup "${__FILEDIR__}\dist\win-unpacked\*" ; DH1946D16-ZHS02 маркеры установки из dist в staging не едут, как portable
+  IfErrors copy_failed
+  IfFileExists "$StagingDir\Blitz Stats.exe" 0 staging_failed
+  ; ПBI12-230: версия скопированного exe сверяется с VERSION до swap'а
+  ; и записи реестра — устаревший dist не уедет под чужой версией.
+  ${GetFileVersion} "$StagingDir\Blitz Stats.exe" $0
+  ${If} "${VERSION}" != "0.0.0-dev"
+    ${If} $0 != "${VERSION_NUMERIC}.0"
+      RMDir /r "$StagingDir"
+      MessageBox MB_OK|MB_ICONSTOP "$(MsgVersionMismatch)" /SD IDOK
+      ; П28LE28-LE01: OTA закрыл приложение — прежняя версия перезапускается.
+      ${If} $OtaUpdated == 1
+      ${AndIf} $PrevRelaunchDir != ""
+        IfFileExists "$PrevRelaunchDir\${APPNAME}.exe" 0 +2
+          Exec '"$WINDIR\explorer.exe" "$PrevRelaunchDir\${APPNAME}.exe"'
+      ${EndIf}
+      Abort
+    ${EndIf}
+  ${EndIf}
+  ClearErrors
+  File "${__FILEDIR__}\src-build\assets\icon.ico"
+  IfErrors staging_failed
+  ClearErrors
+  File "${__FILEDIR__}\src-build\tools\refresh-taskbar-icon.ps1"
+  IfErrors staging_failed
+  ClearErrors
+  WriteUninstaller "$StagingDir\Uninstall.exe"
+  IfErrors staging_failed
+  ; Маркер нашей установки: следующий установщик/деинсталлятор
+  ; проверяет его содержимое, а не верит реестру на слово (ПИНСТ230).
+  ClearErrors
+  FileOpen $0 "$StagingDir\.blitz-stats-install" w
+  IfErrors staging_failed
+  ClearErrors
+  FileWrite $0 "Blitz Stats ${VERSION}"
+  IfErrors staging_failed
+  FileClose $0
+  ; HY06: read-back маркера до swap'а — пустой маркер не уедет в INSTDIR.
+  ClearErrors
+  FileOpen $0 "$StagingDir\.blitz-stats-install" r
+  IfErrors staging_failed
+  FileRead $0 $4
+  FileClose $0
+  StrCpy $5 $4 12
+  ${If} $5 != "Blitz Stats "
+    Goto staging_failed
+  ${EndIf}
+  Goto staging_ready
+  copy_failed:
+  staging_failed:
+    RMDir /r "$StagingDir"
+    MessageBox MB_OK|MB_ICONSTOP "$(MsgCopyFailed)" /SD IDOK
+    ; DH2024-B1: OTA закрыл приложение ради обновления — при ошибке
+    ; прежняя версия перезапускается (не elevated, через explorer.exe).
+    ${If} $OtaUpdated == 1
+      IfFileExists "$INSTDIR\${APPNAME}.exe" 0 +2
+        Exec '"$WINDIR\explorer.exe" "$INSTDIR\${APPNAME}.exe"'
+    ${EndIf}
+    Abort
+  staging_ready:
+  StrCpy $R9 "staging-ready"
+  StrCpy $R8 "null"
+  StrCpy $R7 $StagingDir
+  Call WriteUpdateAttemptMarkerTo
+  ; Swap: прежняя папка -> backup (с нашим маркером), staging -> INSTDIR.
+  IfFileExists "$INSTDIR" 0 swap_fresh
+    ClearErrors
+    FileOpen $0 "$INSTDIR\.blitz-stats-backup" w
+    IfErrors swap_failed
+    ClearErrors
+    FileWrite $0 "Blitz Stats backup ${VERSION}"
+    IfErrors swap_failed
+    FileClose $0
+    ClearErrors
+    Rename "$INSTDIR" "$BackupDir"
+    IfErrors swap_failed
+    ClearErrors
+    Rename "$StagingDir" "$INSTDIR"
+    IfErrors swap_rollback
+    Goto swap_done
+    swap_rollback:
+    ClearErrors
+    Rename "$BackupDir" "$INSTDIR"
+    IfErrors swap_rollback_keep_backup
+    ; ПDIFFA10-230: маркер backup не остаётся в восстановленной папке.
+    Delete "$INSTDIR\.blitz-stats-backup"
+    swap_rollback_keep_backup:
+    RMDir /r "$StagingDir"
+    MessageBox MB_OK|MB_ICONSTOP "$(MsgCopyFailed)" /SD IDOK
+    ; DH2024-B1: OTA закрыл приложение ради обновления — при ошибке
+    ; прежняя версия перезапускается (не elevated, через explorer.exe).
+    ${If} $OtaUpdated == 1
+      IfFileExists "$INSTDIR\${APPNAME}.exe" 0 +2
+        Exec '"$WINDIR\explorer.exe" "$INSTDIR\${APPNAME}.exe"'
+    ${EndIf}
+    Abort
+  swap_fresh:
+    ClearErrors
+    Rename "$StagingDir" "$INSTDIR"
+    IfErrors swap_failed
+    Goto swap_done
+  swap_failed:
+    Delete "$INSTDIR\.blitz-stats-backup"
+    RMDir /r "$StagingDir"
+    MessageBox MB_OK|MB_ICONSTOP "$(MsgCopyFailed)" /SD IDOK
+    ; DH2024-B1: OTA закрыл приложение ради обновления — при ошибке
+    ; прежняя версия перезапускается (не elevated, через explorer.exe).
+    ${If} $OtaUpdated == 1
+      IfFileExists "$INSTDIR\${APPNAME}.exe" 0 +2
+        Exec '"$WINDIR\explorer.exe" "$INSTDIR\${APPNAME}.exe"'
+    ${EndIf}
+    Abort
+  swap_done:
+  ; ПBI16-230: exe обязан существовать в INSTDIR после swap'а, иначе
+  ; откат — успех не объявляется для сломанной установки.
+  IfFileExists "$INSTDIR\Blitz Stats.exe" +2 0
+    Goto install_failed_rollback
+  Delete "$INSTDIR\.blitz-stats-staging"
+  Delete "$INSTDIR\.blitz-stats-backup" ; DH1946D16-ZHS02 установленная копия не помечена backup
+  StrCpy $R9 "swapped"
+  StrCpy $R8 "null"
+  Call WriteUpdateAttemptMarker
+  SetOutPath "$INSTDIR"
+  ; CW05-230: каждая критическая запись после swap'а проверяется
+  ; IfErrors; успех не объявляется без Uninstall.exe/маркера/ярлыков/
+  ; реестра, ошибка откатывает папку из backup.
   CreateDirectory "$SMPROGRAMS\${APPNAME}"
   Delete "$SMPROGRAMS\${APPNAME}\${APPNAME}.lnk"
-  CreateShortcut "$SMPROGRAMS\${APPNAME}\${APPNAME}.lnk" "$INSTDIR\${APPNAME}.exe" "" "$INSTDIR\icon.ico" 0
-  Delete "$SMPROGRAMS\${APPNAME}\Удалить ${APPNAME}.lnk"
-  CreateShortcut "$SMPROGRAMS\${APPNAME}\Удалить ${APPNAME}.lnk" "$INSTDIR\Uninstall.exe" "" "$INSTDIR\icon.ico" 0
+  Delete "$SMPROGRAMS\${APPNAME}\$(MsgUninstallLnk).lnk"
+  Delete "$SMPROGRAMS\${APPNAME}\Удалить ${APPNAME}.lnk" ; DH2024-B6: известные имена, не wildcard
+  Delete "$SMPROGRAMS\${APPNAME}\Uninstall ${APPNAME}.lnk"
+Delete "$SMPROGRAMS\${APPNAME}\Видалити ${APPNAME}.lnk" ; ПDH0626D16-XE01 украинский ярлык
+  ; П26EF-UJ06: all-users ярлык сносится только если он был нашим
+  ; прежним; ручной ярлык при прежнем отсутствии не трогаем.
+  ${If} $PrevDesktopShortcut == 1
+    Delete "$DESKTOP\${APPNAME}.lnk"
+  ${EndIf}
+  ; DH1629-KM12: ярлык рабочего стола — по выбору первой установки,
+  ; обновление уважает прежнее отсутствие.
+  ${If} $DesktopShortcut == 1
+    ClearErrors
+    CreateShortcut "$DESKTOP\${APPNAME}.lnk" "$INSTDIR\${APPNAME}.exe" "$PrevDesktopShortcutArgs" "$INSTDIR\icon.ico" 0
+    IfErrors install_failed_rollback
+  ${EndIf}
+  ClearErrors
+  CreateShortcut "$SMPROGRAMS\${APPNAME}\${APPNAME}.lnk" "$INSTDIR\${APPNAME}.exe" "$PrevStartShortcutArgs" "$INSTDIR\icon.ico" 0 ; П26EF-UJ06 аргументы сохранены
+  IfErrors install_failed_rollback
+  ClearErrors
+  CreateShortcut "$SMPROGRAMS\${APPNAME}\$(MsgUninstallLnk).lnk" "$INSTDIR\Uninstall.exe" "" "$INSTDIR\icon.ico" 0
+  IfErrors install_failed_rollback
+  ; ПDIFFA4-230: ярлыки 2.2.7/2.2.8 были per-user, теперь all-users:
+  ; per-user копии текущего пользователя убираем, иначе дубли на
+  ; рабочем столе и битые ярлыки после переезда папки. Чужие профили
+  ; не трогаем (admin не обязан иметь к ним доступ).
+  SetShellVarContext current
+  ; П25CH-OY02: per-user ярлык удаляется только когда создан
+  ; all-users (DesktopShortcut=1); без замены он остаётся.
+  ${If} $DesktopShortcut == 1
+    Delete "$DESKTOP\${APPNAME}.lnk"
+  ${EndIf}
+  ; П28LE28-LE04: per-user «Пуск» удаляется только когда его
+  ; аргументы сняты в снимок (PrevStartShortcut) и all-users замена
+  ; с ними создана выше; при свежей установке чужой ярлык не трогаем.
+  ${If} $PrevStartShortcut == 1
+  ${AndIf} $PrevInstallLocation != ""
+    Delete "$SMPROGRAMS\${APPNAME}\${APPNAME}.lnk"
+  ${EndIf}
+  ${If} $PrevStartShortcut == 1
+  ${AndIf} $PrevInstallLocation != ""
+    Delete "$SMPROGRAMS\${APPNAME}\Удалить ${APPNAME}.lnk" ; DH2024-B6 + DH0744D16-WY06 только при снимке прежней установки
+    Delete "$SMPROGRAMS\${APPNAME}\Uninstall ${APPNAME}.lnk"
+    Delete "$SMPROGRAMS\${APPNAME}\Видалити ${APPNAME}.lnk" ; ПDH0626D16-XE01 украинский ярлык
+    RMDir "$SMPROGRAMS\${APPNAME}"
+  ${EndIf}
+  SetShellVarContext all
   System::Call "shell32::SHChangeNotify(i 0x8000000, i 0, i 0, i 0)"
+  ClearErrors
   WriteRegStr HKLM "${UNINST_KEY}" "DisplayName" "${APPNAME} ${VERSION}"
-  ; ПБК4-230: кавычки обязательны — путь с пробелами (Program Files)
-  ; без них Windows/ARP режет команду по первому пробелу.
   WriteRegStr HKLM "${UNINST_KEY}" "UninstallString" "$\"$INSTDIR\Uninstall.exe$\""
   WriteRegStr HKLM "${UNINST_KEY}" "QuietUninstallString" "$\"$INSTDIR\Uninstall.exe$\" /S"
-  ; InstallLocation is what the NEXT installer (2.1.9+) reads in .onInit to
-  ; find this folder again — without it, reinstall auto-detection cannot work.
   WriteRegStr HKLM "${UNINST_KEY}" "InstallLocation" "$INSTDIR"
   WriteRegStr HKLM "${UNINST_KEY}" "DisplayIcon" "$INSTDIR\icon.ico"
   WriteRegStr HKLM "${UNINST_KEY}" "DisplayVersion" "${VERSION}"
   WriteRegStr HKLM "${UNINST_KEY}" "Publisher" "${COMPANY}"
-  ; ПБК4-230: EstimatedSize (КБ) для ARP — реальный размер папки после
-  ; установки, а не константа, которая врёт после каждой версии.
+  WriteRegDWORD HKLM "${UNINST_KEY}" "NoModify" 1
+  WriteRegDWORD HKLM "${UNINST_KEY}" "NoRepair" 1
+  WriteRegStr HKLM "${UNINST_KEY}" "URLInfoAbout" "https://blitz-stats.pages.dev"
+  WriteRegStr HKLM "${UNINST_KEY}" "HelpLink" "https://blitz-stats.pages.dev/help"
+  ${GetTime} "" "L" $0 $1 $2 $3 $4 $5 $6
+  WriteRegStr HKLM "${UNINST_KEY}" "InstallDate" "$2$1$0" ; DH1629-KM04 ГГГГММДД
+  IfErrors install_failed_rollback
+  ; DH1914D16-ZHH02: призраки ARP из HKCU и 64-битного вида убираются,
+  ; канонический ключ один (HKLM 32-битный вид этого установщика), но
+  ; живая вторая копия регистрацию не теряет.
+  !insertmacro DeleteGhostOrOwnArpKey HKCU
+  ${If} ${RunningX64}
+    SetRegView 64
+    !insertmacro DeleteGhostOrOwnArpKey HKLM
+    !insertmacro DeleteGhostOrOwnArpKey HKCU
+    SetRegView 32
+  ${EndIf}
+  StrCpy $RegWriteFailed 0
+  ; ПBI24-230: установка в новую папку переписывает автозапуск на новый
+  ; DH2024-B3: только своих значений — CheckRewriteOurs проверяет
+  ; владение и границу каталога (StrCpy $R6 в макросе выше).
+  ; exe (только если запись уже была — не включаем автозапуск сами).
+  ; ПE3-230 + П28LE28-LE05: перезапись гарантирует --hidden (без него
+  ; автозапуск открывал полное окно вместо трея), но остальные
+  ; аргументы существующей записи сохраняются (ExtractRunArgs).
+  ; ПIMAX230: записи — WriteRegStrChecked (явный флаг), чтения
+  ; опциональны и error-flag не определяют исход установки.
+  ReadRegStr $0 HKCU "Software\Microsoft\Windows\CurrentVersion\Run" "electron.app.${APPNAME}"
+  ${If} $0 != ""
+    StrCpy $R3 $0
+    !insertmacro CheckRewriteOurs $R2 rw_hkcu_electron
+    ${If} $R2 == 1
+      !insertmacro ExtractRunArgs le05_hkcu_electron
+      !insertmacro WriteRegStrChecked HKCU "Software\Microsoft\Windows\CurrentVersion\Run" "electron.app.${APPNAME}" "$\"$INSTDIR\${APPNAME}.exe$\"$RunArgsPreserved"
+    ${EndIf}
+  ${EndIf}
+  ReadRegStr $0 HKCU "Software\Microsoft\Windows\CurrentVersion\Run" "${APPNAME}"
+  ${If} $0 != ""
+    StrCpy $R3 $0
+    !insertmacro CheckRewriteOurs $R2 rw_hkcu_app
+    ${If} $R2 == 1
+      !insertmacro ExtractRunArgs le05_hkcu_app
+      !insertmacro WriteRegStrChecked HKCU "Software\Microsoft\Windows\CurrentVersion\Run" "${APPNAME}" "$\"$INSTDIR\${APPNAME}.exe$\"$RunArgsPreserved"
+    ${EndIf}
+  ${EndIf}
+  ; CW30-230: протокол blitz-stats:// тоже переписывается на новый exe,
+  ; если был зарегистрирован (иначе deep-link ведёт в старую папку).
+  ReadRegStr $0 HKCU "Software\Classes\blitz-stats\shell\open\command" ""
+  StrCpy $R2 0
+  ${If} $0 != ""
+    StrCpy $R3 $0
+    !insertmacro CheckRewriteOurs $R2 rw_hkcu_proto
+  ${EndIf}
+  ${If} $R2 == 1
+    !insertmacro WriteRegStrChecked HKCU "Software\Classes\blitz-stats" "" "URL:Blitz Stats Protocol"
+    !insertmacro WriteRegStrChecked HKCU "Software\Classes\blitz-stats" "URL Protocol" ""
+    !insertmacro WriteRegStrChecked HKCU "Software\Classes\blitz-stats\DefaultIcon" "" "$INSTDIR\icon.ico"
+    !insertmacro WriteRegStrChecked HKCU "Software\Classes\blitz-stats\shell\open\command" "" "$\"$INSTDIR\${APPNAME}.exe$\" $\"%1$\""
+  ${EndIf}
+  ; HY15: Run/протокол переписываются и для остальных пользователей
+  ; (HKU), не только HKCU admin'а — как деинсталлятор их чистит.
+  StrCpy $UninstHiveIdx 0
+  ${Do}
+    EnumRegKey $UninstHive HKU "" $UninstHiveIdx
+    ${If} $UninstHive == ""
+      ${ExitDo}
+    ${EndIf}
+    ReadRegStr $0 HKU "$UninstHive\Software\Microsoft\Windows\CurrentVersion\Run" "electron.app.${APPNAME}"
+    ${If} $0 != ""
+      StrCpy $R3 $0
+      !insertmacro CheckRewriteOurs $R2 rw_hku_electron
+      ${If} $R2 == 1
+        !insertmacro ExtractRunArgs le05_hku_electron
+        !insertmacro WriteRegStrChecked HKU "$UninstHive\Software\Microsoft\Windows\CurrentVersion\Run" "electron.app.${APPNAME}" "$\"$INSTDIR\${APPNAME}.exe$\"$RunArgsPreserved"
+      ${EndIf}
+    ${EndIf}
+    ReadRegStr $0 HKU "$UninstHive\Software\Microsoft\Windows\CurrentVersion\Run" "${APPNAME}"
+    ${If} $0 != ""
+      StrCpy $R3 $0
+      !insertmacro CheckRewriteOurs $R2 rw_hku_app
+      ${If} $R2 == 1
+        !insertmacro ExtractRunArgs le05_hku_app
+        !insertmacro WriteRegStrChecked HKU "$UninstHive\Software\Microsoft\Windows\CurrentVersion\Run" "${APPNAME}" "$\"$INSTDIR\${APPNAME}.exe$\"$RunArgsPreserved"
+      ${EndIf}
+    ${EndIf}
+    ReadRegStr $0 HKU "$UninstHive\Software\Classes\blitz-stats\shell\open\command" ""
+    ${If} $0 != ""
+      StrCpy $R3 $0
+      !insertmacro CheckRewriteOurs $R2 rw_hku_proto
+      ${If} $R2 == 1
+        ; П26EF-UJ05: HKU-протокол восстанавливается целиком, как HKCU.
+        !insertmacro WriteRegStrChecked HKU "$UninstHive\Software\Classes\blitz-stats" "" "URL:Blitz Stats Protocol"
+        !insertmacro WriteRegStrChecked HKU "$UninstHive\Software\Classes\blitz-stats" "URL Protocol" ""
+        !insertmacro WriteRegStrChecked HKU "$UninstHive\Software\Classes\blitz-stats\DefaultIcon" "" "$INSTDIR\icon.ico"
+        !insertmacro WriteRegStrChecked HKU "$UninstHive\Software\Classes\blitz-stats\shell\open\command" "" "$\"$INSTDIR\${APPNAME}.exe$\" $\"%1$\""
+      ${EndIf}
+    ${EndIf}
+    IntOp $UninstHiveIdx $UninstHiveIdx + 1
+  ${Loop}
+  ; HO01-230: ассоциации файлов регистрирует установщик (см.
+  ; RegisterFileAssoc выше); ошибка записи — тот же rollback.
+  !insertmacro RegisterFileAssoc wotbreplay BlitzStats.Replay "Реплей боя World of Tanks Blitz" rw_assoc_replay
+  StrCpy $AssocReplayOwnsZHH $R2 ; DH1914D16-ZHH04 владение каждой ассоциацией запоминается отдельно
+  !insertmacro RegisterFileAssoc blitz-license BlitzStats.License "Резервная копия лицензии Blitz Stats" rw_assoc_license
+  StrCpy $AssocLicenseOwnsZHH $R2 ; DH1914D16-ZHH04
+  ; DH1914D16-ZHH04: владение каждой регистрацией отдельно — App Paths,
+  ; протокол и Capabilities не привязаны общим флагом: существующие
+  ; записи пусты, мертвы или наши (CheckRewriteOurs), чужую не крадём.
+  ReadRegStr $0 HKLM "Software\Microsoft\Windows\CurrentVersion\App Paths\${APPNAME}.exe" ""
+  StrCpy $AppPathsOwnsZHH 0 ; DH1914D16-ZHH04
+  ${If} $0 == ""
+    StrCpy $AppPathsOwnsZHH 1
+  ${Else}
+    StrCpy $R3 $0
+    !insertmacro CheckRewriteOurs $AppPathsOwnsZHH rw_apppath_guard
+  ${EndIf}
+  ReadRegStr $0 HKLM "Software\Classes\blitz-stats\shell\open\command" ""
+  StrCpy $ProtocolOwnsZHH 1 ; DH1914D16-ZHH04 пустой протокол — наш для записи, чужой живой не крадём
+  ${If} $0 != ""
+    StrCpy $R3 $0
+    !insertmacro CheckRewriteOurs $ProtocolOwnsZHH rw_hklm_proto
+  ${EndIf}
+  ; DH1629-KM05: App Paths — запуск по имени (Win+R), переезд переписывает.
+  ${If} $AppPathsOwnsZHH == 1
+    !insertmacro WriteRegStrChecked HKLM "Software\Microsoft\Windows\CurrentVersion\App Paths\${APPNAME}.exe" "" "$INSTDIR\${APPNAME}.exe"
+    !insertmacro WriteRegStrChecked HKLM "Software\Microsoft\Windows\CurrentVersion\App Paths\${APPNAME}.exe" "Path" "$INSTDIR"
+  ${EndIf}
+  ; DH1629-KM11: протокол машинно при свежей установке, чужой не крадём.
+  ${If} $ProtocolOwnsZHH == 1 ; DH1914D16-ZHH04
+    !insertmacro WriteRegStrChecked HKLM "Software\Classes\blitz-stats" "" "URL:Blitz Stats Protocol"
+    !insertmacro WriteRegStrChecked HKLM "Software\Classes\blitz-stats" "URL Protocol" ""
+    !insertmacro WriteRegStrChecked HKLM "Software\Classes\blitz-stats\DefaultIcon" "" "$INSTDIR\icon.ico"
+    !insertmacro WriteRegStrChecked HKLM "Software\Classes\blitz-stats\shell\open\command" "" "$\"$INSTDIR\${APPNAME}.exe$\" $\"%1$\""
+    !insertmacro WriteRegStrChecked HKLM "Software\Classes\BlitzStats.Protocol" "" "URL:Blitz Stats Protocol"
+    !insertmacro WriteRegStrChecked HKLM "Software\Classes\BlitzStats.Protocol" "URL Protocol" ""
+    !insertmacro WriteRegStrChecked HKLM "Software\Classes\BlitzStats.Protocol\DefaultIcon" "" "$INSTDIR\icon.ico"
+    !insertmacro WriteRegStrChecked HKLM "Software\Classes\BlitzStats.Protocol\shell\open\command" "" "$\"$INSTDIR\${APPNAME}.exe$\" $\"%1$\""
+  ${EndIf}
+  ; DH1629-KM06: Capabilities + RegisteredApplications — страница
+  ; «Приложения по умолчанию» видит приложение со своими типами.
+  ${If} $AssocReplayOwnsZHH == 1 ; DH1914D16-ZHH04 Capabilities заявляют только свои ассоциации и свой протокол
+  ${OrIf} $AssocLicenseOwnsZHH == 1
+  ${OrIf} $ProtocolOwnsZHH == 1
+    !insertmacro WriteRegStrChecked HKLM "Software\BlitzStats\Capabilities" "ApplicationName" "${APPNAME}"
+    !insertmacro WriteRegStrChecked HKLM "Software\BlitzStats\Capabilities" "ApplicationDescription" "Статистика World of Tanks Blitz"
+    ${If} $AssocReplayOwnsZHH == 1
+      !insertmacro WriteRegStrChecked HKLM "Software\BlitzStats\Capabilities\FileAssociations" ".wotbreplay" "BlitzStats.Replay"
+    ${EndIf}
+    ${If} $AssocLicenseOwnsZHH == 1
+      !insertmacro WriteRegStrChecked HKLM "Software\BlitzStats\Capabilities\FileAssociations" ".blitz-license" "BlitzStats.License"
+    ${EndIf}
+    ${If} $ProtocolOwnsZHH == 1
+      !insertmacro WriteRegStrChecked HKLM "Software\BlitzStats\Capabilities\URLAssociations" "blitz-stats" "BlitzStats.Protocol"
+    ${EndIf}
+    !insertmacro WriteRegStrChecked HKLM "Software\RegisteredApplications" "${APPNAME}" "Software\BlitzStats\Capabilities"
+  ${EndIf}
+  System::Call "shell32::SHChangeNotify(i 0x8000000, i 0, i 0, i 0)"
+  ClearErrors
+  ${If} $RegWriteFailed == 1
+    Goto install_failed_rollback
+  ${EndIf}
+  ; Файлы пользователя из прежней папки — обратно, затем backup удаляется.
+  IfFileExists "$BackupDir\.blitz-stats-backup" 0 backup_done
+    Call MoveBackExtras
+    ${If} $BackupKeep == 0
+      RMDir /r "$BackupDir"
+    ${EndIf}
+  backup_done:
+  ; ПБК4-230: EstimatedSize (КБ) для ARP — реальный размер папки.
   ${GetSize} "$INSTDIR" "/S=0K" $0 $1 $2
+  ClearErrors
   WriteRegDWORD HKLM "${UNINST_KEY}" "EstimatedSize" $0
-  ; 2.2.1: taskbar icon — ie4uinit -show alone did not work: Windows keeps
-  ; the pinned shortcut's icon separately and cache rebuilds do not touch it.
-  ; So the installer (best-effort, never aborts the install) recreates the
-  ; pinned TaskBar shortcut with the new icon, then clears and rebuilds the
-  ; icon cache. The app itself does the same on first launch of 2.2.1 and via
-  ; the Settings button «Обновить значок на панели задач».
-  ; ПБК3/5-230: PowerShell абсолютным путём System32 (не PATH/CWD) и без
-  ; Bypass-политики: локальный скрипт без Mark-of-the-Web идёт RemoteSigned.
-  ExecWait '"$WINDIR\System32\WindowsPowerShell\v1.0\powershell.exe" -NoProfile -NonInteractive -ExecutionPolicy RemoteSigned -File "$INSTDIR\refresh-taskbar-icon.ps1" "$INSTDIR\${APPNAME}.exe"'
-  IfFileExists "$WINDIR\System32\ie4uinit.exe" 0 +3
-    Exec '"$WINDIR\System32\ie4uinit.exe" -ClearIconCache'
-    Exec '"$WINDIR\System32\ie4uinit.exe" -show'
+  IfErrors 0 estimated_ok
+    DetailPrint "EstimatedSize не записан (некритично)"
+  estimated_ok:
+  Goto install_writes_done
+  install_failed_rollback:
+    Call RollbackSwap
+    MessageBox MB_OK|MB_ICONSTOP "$(MsgCopyFailed)" /SD IDOK
+    ; DH2024-B1: OTA закрыл приложение ради обновления — при ошибке
+    ; прежняя версия перезапускается (не elevated, через explorer.exe).
+    ${If} $OtaUpdated == 1
+      IfFileExists "$INSTDIR\${APPNAME}.exe" 0 +2
+        Exec '"$WINDIR\explorer.exe" "$INSTDIR\${APPNAME}.exe"'
+    ${EndIf}
+    Abort
+  install_writes_done:
+  ; П28LE28-LE02: маркер completed пишется только после обязательного
+  ; перезапуска ниже; провал перезапуска — failed, а не completed.
+  ; Taskbar icon refresh — best-effort. CW06-230: пути передаются через
+  ; окружение, не интерполяцией в -Command: апостроф/$(...) в имени
+  ; папки больше не ломает и не выполняет код в elevated PowerShell.
+  System::Call 'kernel32::SetEnvironmentVariableW(w "BLITZ_REFRESH_PS1", w "$INSTDIR\refresh-taskbar-icon.ps1")'
+  System::Call 'kernel32::SetEnvironmentVariableW(w "BLITZ_REFRESH_EXE", w "$INSTDIR\${APPNAME}.exe")'
+  ; DH1629-KM01: ярлыки установщика получают AUMID тем же скриптом.
+  SetShellVarContext all
+  System::Call 'kernel32::SetEnvironmentVariableW(w "BLITZ_SHORTCUT_DESKTOP", w "$DESKTOP\${APPNAME}.lnk")'
+  System::Call 'kernel32::SetEnvironmentVariableW(w "BLITZ_SHORTCUT_START", w "$SMPROGRAMS\${APPNAME}\${APPNAME}.lnk")'
+  ; П28KA28-KL05: ";" легален в именах папок Windows, пути ярлыков не
+  ; склеиваются разделителем; BLITZ_SHORTCUT_PATHS — только один путь
+  ; рабочего стола для прежнего refresh-taskbar-icon.ps1 при откате.
+  System::Call 'kernel32::SetEnvironmentVariableW(w "BLITZ_SHORTCUT_PATHS", w "$DESKTOP\${APPNAME}.lnk")'
+  ClearErrors
+    nsExec::ExecToStack '"$WINDIR\System32\WindowsPowerShell\v1.0\powershell.exe" -NoProfile -NonInteractive -Command "$$j=Start-Job -ScriptBlock { & ([ScriptBlock]::Create([IO.File]::ReadAllText($$env:BLITZ_REFRESH_PS1).TrimStart([char]0xFEFF))) $$env:BLITZ_REFRESH_EXE }; if (Wait-Job $$j -Timeout 20) { Receive-Job $$j; exit 0 } else { Stop-Job $$j -Force; exit 124 }"' ; DH2146D16-ZJF02 скрытый nsExec без аргумента политики, скрипт проверенной папки
+    Pop $0
+    Pop $1
+  ${If} $0 != 0
+    DetailPrint "refresh-taskbar-icon.ps1: exit $0 (best effort, установка продолжается)"
+  ${EndIf}
+  ; П28JM-ZW02: обновление кэша иконок — best-effort с таймаутом job
+  ; 10 с; зависший ie4uinit не держит mutex и OTA-перезапуск ниже.
+  IfFileExists "$WINDIR\System32\ie4uinit.exe" 0 ie4_done
+    System::Call 'kernel32::SetEnvironmentVariableW(w "BLITZ_IE4_EXE", w "$WINDIR\System32\ie4uinit.exe")'
+    ClearErrors
+    nsExec::ExecToStack '"$WINDIR\System32\WindowsPowerShell\v1.0\powershell.exe" -NoProfile -NonInteractive -Command "$$j=Start-Job -ScriptBlock { & $$env:BLITZ_IE4_EXE -ClearIconCache; & $$env:BLITZ_IE4_EXE -show }; if (Wait-Job $$j -Timeout 10) { Receive-Job $$j; exit 0 } else { Stop-Job $$j -Force; exit 124 }"'
+    Pop $1
+    Pop $2
+  ie4_done:
+  ; ПBI14-230: OTA гарантированно перезапускает приложение (не elevated).
+  ; П28LE28-LE02: exe проверяется до запуска; провал обоих Exec —
+  ; маркер failed и ненулевой код выхода, не completed/0.
+  StrCpy $RelaunchFailed 0
+  ${If} $OtaForceRun == 1
+  ${OrIf} $OtaUpdated == 1
+    IfFileExists "$INSTDIR\${APPNAME}.exe" ota_exe_ok 0
+      StrCpy $RelaunchFailed 1
+      Goto ota_launch_done
+    ota_exe_ok:
+    ClearErrors
+    Exec '"$WINDIR\explorer.exe" "$INSTDIR\${APPNAME}.exe"'
+    IfErrors ota_launch_fallback
+    StrCpy $AppLaunched 1
+    Goto ota_launch_done
+    ota_launch_fallback:
+    ClearErrors
+    Exec '"$INSTDIR\${APPNAME}.exe"'
+    IfErrors ota_launch_failed
+    StrCpy $AppLaunched 1
+    Goto ota_launch_done
+    ota_launch_failed:
+    StrCpy $RelaunchFailed 1
+    ota_launch_done:
+  ${EndIf}
+  ${If} $RelaunchFailed == 1
+    DetailPrint "Приложение установлено, но перезапуск не удался: $INSTDIR\${APPNAME}.exe"
+    StrCpy $R9 "failed"
+    StrCpy $R8 "3"
+    Call WriteUpdateAttemptMarker
+    SetErrorLevel 3
+  ${Else}
+    StrCpy $R9 "completed"
+    StrCpy $R8 "0"
+    Call WriteUpdateAttemptMarker
+  ${EndIf}
 SectionEnd
+
+; ПDT4-230: Run/протокол удаляются, только если значение указывает
+; именно на этот INSTDIR (префикс после снятия кавычки) — вторая
+; установка/portable не теряет свой автозапуск при чужой деинсталляции.
+; OUTVAR вызывающий сбрасывает в 0; макрос только ставит 1.
+!macro UnCheckValueOurs ROOTKEY REGKEY VALUENAME OUTVAR
+  ReadRegStr $R3 ${ROOTKEY} "${REGKEY}" "${VALUENAME}"
+  StrCpy $R4 $R3 1
+  ${If} $R4 == '"'
+    StrCpy $R3 $R3 "" 1
+  ${EndIf}
+  StrLen $R4 $INSTDIR
+  StrCpy $R5 $R3 $R4
+  ; ПME1-230: граница каталога обязательна — "Blitz Stats 2" не наша
+  ; для INSTDIR "Blitz Stats": следующий символ только разделитель.
+  StrCpy $R6 $R3 1 $R4
+  IntOp $R7 $R4 + 1
+  StrCpy $R8 $R3 15 $R7
+  IntOp $R7 $R4 + 16
+  StrCpy $R9 $R3 1 $R7
+  ${If} $R5 == $INSTDIR
+  ${AndIf} $R6 == "\"
+  ${AndIf} $R8 == "Blitz Stats.exe"
+    ${If} $R9 == ""
+    ${OrIf} $R9 == " "
+    ${OrIf} $R9 == '"'
+      StrCpy ${OUTVAR} 1 ; DH0744D16-WY05 владение — именно Blitz Stats.exe, не любой файл папки
+    ${EndIf}
+  ${EndIf}
+!macroend
+; ПME1-230: удаление по-значению: своё имя Run + его StartupApproved,
+; чужие имена той же группы не трогаются.
+!macro UnDeleteRunValueOurs ROOTKEY PREFIX VALUENAME
+  StrCpy $UninstOwnsRun 0
+  !insertmacro UnCheckValueOurs ${ROOTKEY} "${PREFIX}Software\Microsoft\Windows\CurrentVersion\Run" "${VALUENAME}" $UninstOwnsRun
+  ${If} $UninstOwnsRun == 1
+    DeleteRegValue ${ROOTKEY} "${PREFIX}Software\Microsoft\Windows\CurrentVersion\Run" "${VALUENAME}"
+    DeleteRegValue ${ROOTKEY} "${PREFIX}Software\Microsoft\Windows\CurrentVersion\Explorer\StartupApproved\Run" "${VALUENAME}"
+  ${EndIf}
+!macroend
+!macro UnDeleteRunOurs ROOTKEY PREFIX
+  !insertmacro UnDeleteRunValueOurs ${ROOTKEY} "${PREFIX}" "electron.app.${APPNAME}"
+  !insertmacro UnDeleteRunValueOurs ${ROOTKEY} "${PREFIX}" "electron.app.blitz-stats"
+  !insertmacro UnDeleteRunValueOurs ${ROOTKEY} "${PREFIX}" "${APPNAME}"
+  !insertmacro UnDeleteRunValueOurs ${ROOTKEY} "${PREFIX}" "blitz-stats"
+!macroend
+!macro UnCheckProtocolOurs ROOTKEY PREFIX OUTVAR
+  !insertmacro UnCheckValueOurs ${ROOTKEY} "${PREFIX}Software\Classes\blitz-stats\shell\open\command" "" ${OUTVAR}
+!macroend
+; HO01-230: ассоциация удаляется только если команда ProgId ведёт в
+; этот INSTDIR (граница каталога UnCheckValueOurs); чужое значение по
+; умолчанию расширения и чужие OpenWithProgids не трогаются.
+!macro UnDeleteFileAssoc ROOTKEY PREFIX EXT PROGID
+  StrCpy $UninstOwnsAssoc 0
+  !insertmacro UnCheckValueOurs ${ROOTKEY} "${PREFIX}Software\Classes\${PROGID}\shell\open\command" "" $UninstOwnsAssoc
+  ${If} $UninstOwnsAssoc == 1
+    DeleteRegKey ${ROOTKEY} "${PREFIX}Software\Classes\${PROGID}"
+    DeleteRegValue ${ROOTKEY} "${PREFIX}Software\Classes\.${EXT}\OpenWithProgids" "${PROGID}"
+    ReadRegStr $R3 ${ROOTKEY} "${PREFIX}Software\Classes\.${EXT}" ""
+    ${If} $R3 == "${PROGID}"
+      DeleteRegValue ${ROOTKEY} "${PREFIX}Software\Classes\.${EXT}" ""
+    ${EndIf}
+  ${EndIf}
+!macroend
+!macro UnDeleteFileAssocs ROOTKEY PREFIX
+  !insertmacro UnDeleteFileAssoc ${ROOTKEY} "${PREFIX}" wotbreplay BlitzStats.Replay
+  !insertmacro UnDeleteFileAssoc ${ROOTKEY} "${PREFIX}" blitz-license BlitzStats.License
+!macroend
+!macro UnCleanFileExts ROOTKEY PREFIX KEY PROGID OWNS
+  ${If} ${OWNS} == 1
+    ReadRegStr $R3 ${ROOTKEY} "${PREFIX}${KEY}\UserChoice" "ProgId"
+    ${If} $R3 == "${PROGID}"
+      DeleteRegKey ${ROOTKEY} "${PREFIX}${KEY}\UserChoice" ; DH0744D16-WY01 выбор по умолчанию на удалённый ProgId не остаётся
+    ${EndIf}
+    ReadRegStr $R3 ${ROOTKEY} "${PREFIX}${KEY}\UserChoiceLatest" "ProgId"
+    ${If} $R3 == "${PROGID}"
+      DeleteRegKey ${ROOTKEY} "${PREFIX}${KEY}\UserChoiceLatest"
+    ${EndIf}
+    DeleteRegValue ${ROOTKEY} "${PREFIX}${KEY}\OpenWithProgids" "${PROGID}"
+    StrCpy $R8 "abcdefghijklmnopqrstuvwxyz"
+    StrCpy $R9 0
+    ${Do}
+      ${If} $R9 >= 26
+        ${ExitDo}
+      ${EndIf}
+      StrCpy $R7 $R8 1 $R9
+      ReadRegStr $R3 ${ROOTKEY} "${PREFIX}${KEY}\OpenWithList" $R7
+      ${If} $R3 == "${PROGID}"
+        DeleteRegValue ${ROOTKEY} "${PREFIX}${KEY}\OpenWithList" $R7
+      ${EndIf}
+      IntOp $R9 $R9 + 1
+    ${Loop}
+    ReadRegStr $R3 ${ROOTKEY} "${PREFIX}${KEY}\OpenWithList" "MRUList"
+    ${If} $R3 != ""
+      StrCpy $R4 ""
+      StrLen $R5 $R3
+      StrCpy $R9 0
+      ${Do}
+        ${If} $R9 >= $R5
+          ${ExitDo}
+        ${EndIf}
+        StrCpy $R7 $R3 1 $R9
+        ReadRegStr $R6 ${ROOTKEY} "${PREFIX}${KEY}\OpenWithList" $R7
+        ${If} $R6 != ""
+          StrCpy $R4 "$R4$R7"
+        ${EndIf}
+        IntOp $R9 $R9 + 1
+      ${Loop}
+      ${If} $R4 == ""
+        DeleteRegValue ${ROOTKEY} "${PREFIX}${KEY}\OpenWithList" "MRUList"
+      ${Else}
+        WriteRegStr ${ROOTKEY} "${PREFIX}${KEY}\OpenWithList" "MRUList" $R4
+      ${EndIf}
+    ${EndIf}
+  ${EndIf}
+!macroend
+!macro UnCleanFileExtsBoth ROOTKEY PREFIX
+  !insertmacro UnCleanFileExts ${ROOTKEY} "${PREFIX}" "Software\Microsoft\Windows\CurrentVersion\Explorer\FileExts\.wotbreplay" BlitzStats.Replay $UninstReplayOurs
+  !insertmacro UnCleanFileExts ${ROOTKEY} "${PREFIX}" "Software\Microsoft\Windows\CurrentVersion\Explorer\FileExts\.blitz-license" BlitzStats.License $UninstLicenseOurs
+!macroend
 
 Section "Uninstall"
   SetShellVarContext all
   StrCpy $0 $INSTDIR
   Call un.IsSafeInstDir
   ${If} $SafeDir == 0
-    MessageBox MB_OK|MB_ICONSTOP "Недопустимая папка удаления: $INSTDIR"
+    MessageBox MB_OK|MB_ICONSTOP "$(MsgBadUninstallDir)" /SD IDOK
     Abort
   ${EndIf}
-  IfFileExists "$INSTDIR\.blitz-stats-install" un_marker_ok 0
+  ; CW12-230: содержимое маркера проверяется, как в TryPrevDir:
+  ; подложенный пустой маркер в чужой папке не разрешает RMDir /r.
+  IfFileExists "$INSTDIR\.blitz-stats-install" 0 un_marker_legacy
+    ClearErrors
+    FileOpen $3 "$INSTDIR\.blitz-stats-install" r
+    IfErrors un_marker_bad
+    FileRead $3 $4
+    FileClose $3
+    StrCpy $5 $4 12
+    ${If} $5 == "Blitz Stats "
+      Goto un_marker_ok
+    ${EndIf}
+    Goto un_marker_bad
+  un_marker_legacy:
   IfFileExists "$INSTDIR\Blitz Stats.exe" 0 un_marker_bad
   IfFileExists "$INSTDIR\Uninstall.exe" un_marker_ok un_marker_bad
   un_marker_bad:
-    MessageBox MB_OK|MB_ICONSTOP "В папке $INSTDIR нет маркера установки Blitz Stats — удаление отменено."
+    MessageBox MB_OK|MB_ICONSTOP "$(MsgNoMarker)" /SD IDOK
     Abort
   un_marker_ok:
   ; ПБК4-230: запущенное приложение не удаляем — залоченные файлы
   ; остались бы residue при уже снесённой записи в реестре. Тихая
   ; деинсталляция при запущенном приложении честно прерывается.
   un_check_running:
-  FindWindow $0 "" "Blitz Stats"
-  ${If} $0 != 0
-    MessageBox MB_RETRYCANCEL|MB_ICONEXCLAMATION "Blitz Stats запущен. Закройте приложение и нажмите «Повторить»." /SD IDCANCEL IDRETRY un_check_running
+  Call un.CheckAppRunning
+  ${If} $AppRunning == 1
+    MessageBox MB_RETRYCANCEL|MB_ICONEXCLAMATION "$(MsgRunning)" /SD IDCANCEL IDRETRY un_check_running
     Abort
   ${EndIf}
   ; 2.2.7 пакет 6д: автозапуск не переживает удаление приложения.
@@ -406,33 +3612,24 @@ Section "Uninstall"
   ; (productName «Blitz Stats» и dev-имя «blitz-stats» из
   ; package.json), иначе после удаления Windows каждый вход
   ; пытается запустить удалённый exe (битая запись в автозагрузке).
-  DeleteRegValue HKCU "Software\Microsoft\Windows\CurrentVersion\Run" "electron.app.${APPNAME}"
-  DeleteRegValue HKCU "Software\Microsoft\Windows\CurrentVersion\Run" "electron.app.blitz-stats"
-  DeleteRegValue HKCU "Software\Microsoft\Windows\CurrentVersion\Run" "${APPNAME}"
-  DeleteRegValue HKCU "Software\Microsoft\Windows\CurrentVersion\Run" "blitz-stats"
-  DeleteRegValue HKCU "Software\Microsoft\Windows\CurrentVersion\Explorer\StartupApproved\Run" "electron.app.${APPNAME}"
-  DeleteRegValue HKCU "Software\Microsoft\Windows\CurrentVersion\Explorer\StartupApproved\Run" "electron.app.blitz-stats"
-  DeleteRegValue HKCU "Software\Microsoft\Windows\CurrentVersion\Explorer\StartupApproved\Run" "${APPNAME}"
-  DeleteRegValue HKCU "Software\Microsoft\Windows\CurrentVersion\Explorer\StartupApproved\Run" "blitz-stats"
-  ; HKLM — на случай машинной записи; оба вида реестра (32/64).
-  DeleteRegValue HKLM "Software\Microsoft\Windows\CurrentVersion\Run" "electron.app.${APPNAME}"
-  DeleteRegValue HKLM "Software\Microsoft\Windows\CurrentVersion\Run" "electron.app.blitz-stats"
-  DeleteRegValue HKLM "Software\Microsoft\Windows\CurrentVersion\Run" "${APPNAME}"
-  DeleteRegValue HKLM "Software\Microsoft\Windows\CurrentVersion\Run" "blitz-stats"
-  DeleteRegValue HKLM "Software\Microsoft\Windows\CurrentVersion\Explorer\StartupApproved\Run" "electron.app.${APPNAME}"
-  DeleteRegValue HKLM "Software\Microsoft\Windows\CurrentVersion\Explorer\StartupApproved\Run" "electron.app.blitz-stats"
-  DeleteRegValue HKLM "Software\Microsoft\Windows\CurrentVersion\Explorer\StartupApproved\Run" "${APPNAME}"
-  DeleteRegValue HKLM "Software\Microsoft\Windows\CurrentVersion\Explorer\StartupApproved\Run" "blitz-stats"
+  StrCpy $UninstReplayOurs 0
+  StrCpy $UninstLicenseOurs 0
+  !insertmacro UnCheckValueOurs HKLM "Software\Classes\BlitzStats.Replay\shell\open\command" "" $UninstReplayOurs
+  !insertmacro UnCheckValueOurs HKLM "Software\Classes\BlitzStats.License\shell\open\command" "" $UninstLicenseOurs
+  !insertmacro UnCheckValueOurs HKCU "Software\Classes\BlitzStats.Replay\shell\open\command" "" $UninstReplayOurs
+  !insertmacro UnCheckValueOurs HKCU "Software\Classes\BlitzStats.License\shell\open\command" "" $UninstLicenseOurs
   ${If} ${RunningX64}
     SetRegView 64
-    DeleteRegValue HKLM "Software\Microsoft\Windows\CurrentVersion\Run" "electron.app.${APPNAME}"
-    DeleteRegValue HKLM "Software\Microsoft\Windows\CurrentVersion\Run" "electron.app.blitz-stats"
-    DeleteRegValue HKLM "Software\Microsoft\Windows\CurrentVersion\Run" "${APPNAME}"
-    DeleteRegValue HKLM "Software\Microsoft\Windows\CurrentVersion\Run" "blitz-stats"
-    DeleteRegValue HKLM "Software\Microsoft\Windows\CurrentVersion\Explorer\StartupApproved\Run" "electron.app.${APPNAME}"
-    DeleteRegValue HKLM "Software\Microsoft\Windows\CurrentVersion\Explorer\StartupApproved\Run" "electron.app.blitz-stats"
-    DeleteRegValue HKLM "Software\Microsoft\Windows\CurrentVersion\Explorer\StartupApproved\Run" "${APPNAME}"
-    DeleteRegValue HKLM "Software\Microsoft\Windows\CurrentVersion\Explorer\StartupApproved\Run" "blitz-stats"
+    !insertmacro UnCheckValueOurs HKLM "Software\Classes\BlitzStats.Replay\shell\open\command" "" $UninstReplayOurs
+    !insertmacro UnCheckValueOurs HKLM "Software\Classes\BlitzStats.License\shell\open\command" "" $UninstLicenseOurs
+    SetRegView 32
+  ${EndIf} ; DH0744D16-WY01 владение ProgId снято до чистки, FileExts всех кустов чистятся по нему
+  !insertmacro UnDeleteRunOurs HKCU ""
+  ; HKLM — на случай машинной записи; оба вида реестра (32/64).
+  !insertmacro UnDeleteRunOurs HKLM ""
+  ${If} ${RunningX64}
+    SetRegView 64
+    !insertmacro UnDeleteRunOurs HKLM ""
     SetRegView 32
   ${EndIf}
   ; Деинсталлятор с повышением: HKCU выше — куст админа, а
@@ -446,63 +3643,273 @@ Section "Uninstall"
     ${If} $UninstHive == ""
       ${ExitDo}
     ${EndIf}
-    DeleteRegValue HKU "$UninstHive\Software\Microsoft\Windows\CurrentVersion\Run" "electron.app.${APPNAME}"
-    DeleteRegValue HKU "$UninstHive\Software\Microsoft\Windows\CurrentVersion\Run" "electron.app.blitz-stats"
-    DeleteRegValue HKU "$UninstHive\Software\Microsoft\Windows\CurrentVersion\Run" "${APPNAME}"
-    DeleteRegValue HKU "$UninstHive\Software\Microsoft\Windows\CurrentVersion\Run" "blitz-stats"
-    DeleteRegValue HKU "$UninstHive\Software\Microsoft\Windows\CurrentVersion\Explorer\StartupApproved\Run" "electron.app.${APPNAME}"
-    DeleteRegValue HKU "$UninstHive\Software\Microsoft\Windows\CurrentVersion\Explorer\StartupApproved\Run" "electron.app.blitz-stats"
-    DeleteRegValue HKU "$UninstHive\Software\Microsoft\Windows\CurrentVersion\Explorer\StartupApproved\Run" "${APPNAME}"
-    DeleteRegValue HKU "$UninstHive\Software\Microsoft\Windows\CurrentVersion\Explorer\StartupApproved\Run" "blitz-stats"
+    !insertmacro UnDeleteRunOurs HKU "$UninstHive\"
+    StrCpy $UninstOwnsProtocol 0
+    !insertmacro UnCheckProtocolOurs HKU "$UninstHive\" $UninstOwnsProtocol
     ; ПБК4-230: протокол blitz-stats:// регистрируется приложением
     ; (setAsDefaultProtocolClient) в Classes — без чистки ссылка после
     ; удаления ведёт в несуществующий exe.
-    DeleteRegKey HKU "$UninstHive\Software\Classes\blitz-stats"
+    ${If} $UninstOwnsProtocol == 1
+      DeleteRegKey HKU "$UninstHive\Software\Classes\blitz-stats"
+      DeleteRegKey HKU "$UninstHive\Software\Microsoft\Windows\Shell\Associations\UrlAssociations\blitz-stats"
+    ${EndIf}
+    !insertmacro UnDeleteFileAssocs HKU "$UninstHive\"
+    !insertmacro UnCleanFileExtsBoth HKU "$UninstHive\"
     IntOp $UninstHiveIdx $UninstHiveIdx + 1
   ${Loop}
   ; ПИНСТ230: удаляем только известные файлы/подкаталоги приложения,
   ; а не рекурсивно всё содержимое INSTDIR (чужие данные не трогаем).
-  Delete "$INSTDIR\Blitz Stats.exe"
-  Delete "$INSTDIR\Uninstall.exe"
-  Delete "$INSTDIR\icon.ico"
-  Delete "$INSTDIR\refresh-taskbar-icon.ps1"
-  Delete "$INSTDIR\.blitz-stats-install"
-  Delete "$INSTDIR\chrome_100_percent.pak"
-  Delete "$INSTDIR\chrome_200_percent.pak"
-  Delete "$INSTDIR\d3dcompiler_47.dll"
-  Delete "$INSTDIR\ffmpeg.dll"
-  Delete "$INSTDIR\icudtl.dat"
-  Delete "$INSTDIR\libEGL.dll"
-  Delete "$INSTDIR\libGLESv2.dll"
-  Delete "$INSTDIR\LICENSE.electron.txt"
-  Delete "$INSTDIR\LICENSES.chromium.html"
-  Delete "$INSTDIR\resources.pak"
-  Delete "$INSTDIR\snapshot_blob.bin"
-  Delete "$INSTDIR\v8_context_snapshot.bin"
-  Delete "$INSTDIR\vk_swiftshader.dll"
-  Delete "$INSTDIR\vk_swiftshader_icd.json"
-  Delete "$INSTDIR\vulkan-1.dll"
-  RMDir /r "$INSTDIR\resources"
-  RMDir /r "$INSTDIR\locales"
-  RMDir /r "$INSTDIR\swiftshader"
+  Delete /REBOOTOK "$INSTDIR\Blitz Stats.exe"
+  Delete /REBOOTOK "$INSTDIR\Blitz Stats.exe.fuses-bak-*" ; П28OB28-OB03
+  Delete /REBOOTOK "$INSTDIR\Uninstall.exe"
+  Delete /REBOOTOK "$INSTDIR\icon.ico"
+  Delete /REBOOTOK "$INSTDIR\refresh-taskbar-icon.ps1"
+  Delete /REBOOTOK "$INSTDIR\.blitz-stats-install"
+  Delete /REBOOTOK "$INSTDIR\.blitz-stats-staging" ; П25CW-QS01
+  Delete /REBOOTOK "$INSTDIR\.blitz-stats-backup" ; П25CW-QS01
+  Delete /REBOOTOK "$INSTDIR\.blitz-update-result-*.json"
+  Delete /REBOOTOK "$INSTDIR\.blitz-update-result-*.json.tmp" ; П25CS-QG02
+  Delete /REBOOTOK "$INSTDIR\chrome_100_percent.pak"
+  Delete /REBOOTOK "$INSTDIR\chrome_200_percent.pak"
+  Delete /REBOOTOK "$INSTDIR\d3dcompiler_47.dll"
+  Delete /REBOOTOK "$INSTDIR\ffmpeg.dll"
+  Delete /REBOOTOK "$INSTDIR\icudtl.dat"
+  Delete /REBOOTOK "$INSTDIR\libEGL.dll"
+  Delete /REBOOTOK "$INSTDIR\libGLESv2.dll"
+  Delete /REBOOTOK "$INSTDIR\LICENSE.electron.txt"
+  Delete /REBOOTOK "$INSTDIR\LICENSES.chromium.html"
+  Delete /REBOOTOK "$INSTDIR\resources.pak"
+  Delete /REBOOTOK "$INSTDIR\snapshot_blob.bin"
+  Delete /REBOOTOK "$INSTDIR\v8_context_snapshot.bin"
+  Delete /REBOOTOK "$INSTDIR\vk_swiftshader.dll"
+  Delete /REBOOTOK "$INSTDIR\vk_swiftshader_icd.json"
+  Delete /REBOOTOK "$INSTDIR\vulkan-1.dll"
+  System::Call 'kernel32::GetFileAttributesW(w "$INSTDIR\resources") i.r2'
+  IntOp $3 $2 & 1024
+  ${If} $3 == 0
+    RMDir /r /REBOOTOK "$INSTDIR\resources"
+  ${EndIf}
+  System::Call 'kernel32::GetFileAttributesW(w "$INSTDIR\locales") i.r2'
+  IntOp $3 $2 & 1024
+  ${If} $3 == 0
+    RMDir /r /REBOOTOK "$INSTDIR\locales"
+  ${EndIf}
+  System::Call 'kernel32::GetFileAttributesW(w "$INSTDIR\swiftshader") i.r2'
+  IntOp $3 $2 & 1024
+  ${If} $3 == 0
+    RMDir /r /REBOOTOK "$INSTDIR\swiftshader"
+  ${EndIf}
+  ClearErrors
   RMDir "$INSTDIR"
+  IfErrors 0 un_rmdir_ok
+  IfFileExists "$INSTDIR\*.*" 0 un_rmdir_ok
+  MessageBox MB_OK|MB_ICONEXCLAMATION "$(MsgNotFullyRemoved)" /SD IDOK
+  un_rmdir_ok:
+  ; ПDT4-230: соседи staging/backup (полная копия приложения) не
+  ; переживают деинсталляцию; удаляем только с проверенным содержимым
+  ; маркера, чужие папки с такими именами не трогаем.
+  StrCpy $StagingDir "$INSTDIR.blitz-staging"
+  StrCpy $BackupDir "$INSTDIR.blitz-backup"
+  IfFileExists "$StagingDir\.blitz-stats-staging" 0 un_staging_done
+    ClearErrors
+    FileOpen $3 "$StagingDir\.blitz-stats-staging" r
+    IfErrors un_staging_done
+    FileRead $3 $4
+    FileClose $3
+    StrCpy $5 $4 20
+    System::Call 'kernel32::GetFileAttributesW(w "$StagingDir") i.r2'
+    IntOp $3 $2 & 1024
+    ${If} $5 == "Blitz Stats staging "
+    ${AndIf} $3 == 0
+      RMDir /r /REBOOTOK "$StagingDir"
+    ${EndIf}
+  un_staging_done:
+  IfFileExists "$BackupDir\.blitz-stats-backup" 0 un_backup_done
+    ClearErrors
+    FileOpen $3 "$BackupDir\.blitz-stats-backup" r
+    IfErrors un_backup_done
+    FileRead $3 $4
+    FileClose $3
+    StrCpy $5 $4 19
+    System::Call 'kernel32::GetFileAttributesW(w "$BackupDir") i.r2'
+    IntOp $3 $2 & 1024
+    ${If} $5 == "Blitz Stats backup "
+    ${AndIf} $3 == 0
+      ; HY08: тихая деинсталляция backup сохраняет (/SD IDNO, как данные).
+      MessageBox MB_YESNO|MB_ICONQUESTION "$(MsgDeleteBackup)" /SD IDNO IDYES un_backup_delete IDNO un_backup_done
+      un_backup_delete:
+      RMDir /r /REBOOTOK "$BackupDir"
+    ${EndIf}
+  un_backup_done:
   Delete "$DESKTOP\${APPNAME}.lnk"
   Delete "$SMPROGRAMS\${APPNAME}\${APPNAME}.lnk"
-  Delete "$SMPROGRAMS\${APPNAME}\Удалить ${APPNAME}.lnk"
+  Delete "$SMPROGRAMS\${APPNAME}\$(MsgUninstallLnk).lnk"
+  Delete "$SMPROGRAMS\${APPNAME}\Удалить ${APPNAME}.lnk" ; DH2024-B6: известные имена, не wildcard
+  Delete "$SMPROGRAMS\${APPNAME}\Uninstall ${APPNAME}.lnk"
+Delete "$SMPROGRAMS\${APPNAME}\Видалити ${APPNAME}.lnk" ; ПDH0626D16-XE01 украинский ярлык
   RMDir "$SMPROGRAMS\${APPNAME}"
-  DeleteRegKey HKLM "${UNINST_KEY}"
-  DeleteRegKey HKCU "Software\Classes\blitz-stats"
+  !insertmacro DeleteGhostOrOwnArpKey HKLM ; DH1914D16-ZHH02 деинсталлятор не сносит регистрацию живой второй копии
+  !insertmacro DeleteGhostOrOwnArpKey HKCU ; DH1914D16-ZHH02
+  ${If} ${RunningX64}
+    SetRegView 64
+    !insertmacro DeleteGhostOrOwnArpKey HKLM ; DH1914D16-ZHH02
+    !insertmacro DeleteGhostOrOwnArpKey HKCU ; DH1914D16-ZHH02
+    StrCpy $UninstOwnsProtocol 0
+    !insertmacro UnCheckProtocolOurs HKLM "" $UninstOwnsProtocol
+    ${If} $UninstOwnsProtocol == 1
+      DeleteRegKey HKLM "Software\Classes\blitz-stats"
+    ${EndIf}
+    !insertmacro UnDeleteFileAssocs HKLM ""
+    SetRegView 32
+  ${EndIf}
+  StrCpy $UninstOwnsProtocol 0
+  !insertmacro UnCheckProtocolOurs HKCU "" $UninstOwnsProtocol
+  ${If} $UninstOwnsProtocol == 1
+    DeleteRegKey HKCU "Software\Classes\blitz-stats"
+    ; ПBI19-230: UserChoice протокола не переживает удаление.
+    DeleteRegKey HKCU "Software\Microsoft\Windows\Shell\Associations\UrlAssociations\blitz-stats"
+  ${EndIf}
+  !insertmacro UnDeleteFileAssocs HKCU ""
+  !insertmacro UnCleanFileExtsBoth HKCU ""
+  StrCpy $UninstOwnsProtocol 0
+  !insertmacro UnCheckProtocolOurs HKLM "" $UninstOwnsProtocol
+  ${If} $UninstOwnsProtocol == 1
+    DeleteRegKey HKLM "Software\Classes\blitz-stats"
+  ${EndIf}
+  !insertmacro UnDeleteFileAssocs HKLM ""
+  ; DH1629-KM05/KM06/KM11: App Paths, Capabilities и ProgId протокола
+  ; снимаются только свои (значение ведёт в этот INSTDIR / наша ссылка).
+  ReadRegStr $0 HKLM "Software\Microsoft\Windows\CurrentVersion\App Paths\${APPNAME}.exe" ""
+  ${If} $0 == "$INSTDIR\${APPNAME}.exe"
+    DeleteRegKey HKLM "Software\Microsoft\Windows\CurrentVersion\App Paths\${APPNAME}.exe"
+  ${EndIf}
+  ReadRegStr $0 HKLM "Software\RegisteredApplications" "${APPNAME}"
+  StrCpy $UninstOwnsAssoc 0
+  !insertmacro UnCheckValueOurs HKLM "Software\Classes\BlitzStats.Protocol\shell\open\command" "" $UninstOwnsAssoc
+  ${If} $UninstOwnsAssoc == 0 ; DH1914D16-ZHH04 Capabilities могли писаться только за свои файловые ассоциации без протокола
+    !insertmacro UnCheckValueOurs HKLM "Software\Classes\BlitzStats.Replay\shell\open\command" "" $UninstOwnsAssoc
+  ${EndIf}
+  ${If} $UninstOwnsAssoc == 0
+    !insertmacro UnCheckValueOurs HKLM "Software\Classes\BlitzStats.License\shell\open\command" "" $UninstOwnsAssoc
+  ${EndIf}
+  ${If} $0 == "Software\BlitzStats\Capabilities"
+  ${AndIf} $UninstOwnsAssoc == 1
+    DeleteRegValue HKLM "Software\RegisteredApplications" "${APPNAME}"
+    DeleteRegKey HKLM "Software\BlitzStats\Capabilities"
+    DeleteRegKey /ifempty HKLM "Software\BlitzStats"
+  ${EndIf}
+  StrCpy $UninstOwnsAssoc 0
+  !insertmacro UnCheckValueOurs HKLM "Software\Classes\BlitzStats.Protocol\shell\open\command" "" $UninstOwnsAssoc ; DH0744D16-WY05 лишняя пустая вставка ломала компиляцию NSIS
+  ${If} $UninstOwnsAssoc == 1
+    DeleteRegKey HKLM "Software\Classes\BlitzStats.Protocol"
+  ${EndIf}
   ; Y10: папка данных (%APPDATA%\Blitz Stats: настройки, ключи, лицензия,
   ; история, логи, очереди, Crashpad) не удаляется молча и не остаётся
   ; молча — спрашиваем. Тихая деинсталляция (/S) данные сохраняет (/SD IDNO).
   SetShellVarContext current
-  ; ПБК4-230: закреплённый ярлык панели задач/меню «Пуск» текущего
-  ; пользователя не переживает удаление (иначе битый ярлык на панели).
+  ; ПDIFFA4-230: per-user ярлыки старых версий при удалении тоже уходят.
+  Delete "$DESKTOP\${APPNAME}.lnk"
+  Delete "$SMPROGRAMS\${APPNAME}\${APPNAME}.lnk"
+  Delete "$SMPROGRAMS\${APPNAME}\Удалить ${APPNAME}.lnk" ; DH2024-B6
+  Delete "$SMPROGRAMS\${APPNAME}\Uninstall ${APPNAME}.lnk"
+Delete "$SMPROGRAMS\${APPNAME}\Видалити ${APPNAME}.lnk" ; ПDH0626D16-XE01 украинский ярлык
+  RMDir "$SMPROGRAMS\${APPNAME}"
   Delete "$APPDATA\Microsoft\Internet Explorer\Quick Launch\User Pinned\TaskBar\${APPNAME}.lnk"
   Delete "$APPDATA\Microsoft\Internet Explorer\Quick Launch\User Pinned\StartMenu\${APPNAME}.lnk"
-  MessageBox MB_YESNO|MB_ICONQUESTION "Удалить также данные приложения (настройки, ключи, лицензия, история и логи) из папки $APPDATA\${APPNAME}? Это действие нельзя отменить." /SD IDNO IDYES un_wipe_data IDNO un_keep_data
+  System::Call 'kernel32::GetFileAttributesW(w "$LOCALAPPDATA\blitz-stats") i.r2'
+  IntOp $3 $2 & 1024
+  ${If} $3 == 0
+    RMDir /r "$LOCALAPPDATA\blitz-stats"
+  ${EndIf}
+  StrCpy $WipeData 0
+  MessageBox MB_YESNO|MB_ICONQUESTION "$(MsgDeleteData)" /SD IDNO IDYES un_wipe_data IDNO un_keep_data
   un_wipe_data:
-    RMDir /r "$APPDATA\${APPNAME}"
+    StrCpy $WipeData 1
+    System::Call 'kernel32::GetFileAttributesW(w "$APPDATA\${APPNAME}") i.r2'
+    IntOp $3 $2 & 1024
+    ${If} $3 == 0
+      RMDir /r "$APPDATA\${APPNAME}"
+    ${EndIf}
   un_keep_data:
+  ; HY19-230: pinned/кэш всех профилей уходят всегда (как у текущего),
+  ; данные — только при том же согласии выше (тихая /S = /SD IDNO,
+  ; данные всех профилей сохраняются). Профили — из ProfileList,
+  ; junction/reparse и служебные папки не трогаем.
+  ReadRegStr $UninstProfilesDir HKLM "SOFTWARE\Microsoft\Windows NT\CurrentVersion\ProfileList" "ProfilesDirectory"
+  ExpandEnvStrings $UninstProfilesDir $UninstProfilesDir
+  ${If} $UninstProfilesDir != ""
+  ${AndIf} ${FileExists} "$UninstProfilesDir\*.*"
+    FindFirst $UninstProfileHandle $UninstProfileName "$UninstProfilesDir\*.*"
+    un_profile_loop:
+      StrCmp $UninstProfileName "" un_profiles_done
+      StrCmp $UninstProfileName "." un_profile_next
+      StrCmp $UninstProfileName ".." un_profile_next
+      StrCmp $UninstProfileName "Default" un_profile_next
+      StrCmp $UninstProfileName "Default User" un_profile_next
+      StrCmp $UninstProfileName "Public" un_profile_next
+      StrCmp $UninstProfileName "All Users" un_profile_next
+      System::Call 'kernel32::GetFileAttributesW(w "$UninstProfilesDir\$UninstProfileName") i.r2'
+      IntOp $3 $2 & 1024
+      IntOp $4 $2 & 16
+      ${If} $3 == 0
+      ${AndIf} $4 != 0
+        ; Per-user ярлыки профиля чистит known-folders проход ниже
+        ; (User Shell Folders куста профиля, OneDrive KFM и Folder
+        ; Redirection не оставляют битый ярлык).
+        System::Call 'kernel32::GetFileAttributesW(w "$UninstProfilesDir\$UninstProfileName\AppData\Local\blitz-stats") i.r2'
+        IntOp $3 $2 & 1024
+        ${If} $3 == 0
+          RMDir /r "$UninstProfilesDir\$UninstProfileName\AppData\Local\blitz-stats"
+        ${EndIf}
+        ${If} $WipeData == 1
+          System::Call 'kernel32::GetFileAttributesW(w "$UninstProfilesDir\$UninstProfileName\AppData\Roaming\${APPNAME}") i.r2'
+          IntOp $3 $2 & 1024
+          ${If} $3 == 0
+            RMDir /r "$UninstProfilesDir\$UninstProfileName\AppData\Roaming\${APPNAME}"
+          ${EndIf}
+        ${EndIf}
+      ${EndIf}
+      un_profile_next:
+      FindNext $UninstProfileHandle $UninstProfileName
+      Goto un_profile_loop
+    un_profiles_done:
+    FindClose $UninstProfileHandle
+  ${EndIf}
+  ; Known folders всех профилей: Desktop/Programs/AppData берутся из
+  ; User Shell Folders куста каждого профиля (загруженного или
+  ; NTUSER.DAT через reg load), а не жёстким путём профиля.
+  ; DH2146D16-ZJF04: reg.exe — абсолютный System32 через окружение,
+  ; elevated деинсталлятор не ищет исполняемый файл по PATH.
+  System::Call 'kernel32::SetEnvironmentVariableW(w "BLITZ_REG_EXE", w "$WINDIR\System32\reg.exe")'
+  ClearErrors
+  nsExec::ExecToStack '"$WINDIR\System32\WindowsPowerShell\v1.0\powershell.exe" -NoProfile -NonInteractive -Command "$$j=Start-Job -ScriptBlock { $$names=@($\'Blitz Stats.lnk$\'); $$unNames=@($\'Blitz Stats.lnk$\',$\'Удалить Blitz Stats.lnk$\',$\'Uninstall Blitz Stats.lnk$\',$\'Видалити Blitz Stats.lnk$\'); $$expand={ param($$v,$$prof) if (-not $$v) { $$null } else { [Environment]::ExpandEnvironmentVariables(([string]$$v).Replace($\'%USERPROFILE%$\',$$prof)) } }; $$list=Get-ChildItem $\'Registry::HKEY_LOCAL_MACHINE\SOFTWARE\Microsoft\Windows NT\CurrentVersion\ProfileList$\' -ErrorAction SilentlyContinue; foreach ($$key in $$list) { try { $$sid=$$key.PSChildName; $$prof=[Environment]::ExpandEnvironmentVariables([string](Get-ItemProperty $$key.PSPath -ErrorAction SilentlyContinue).ProfileImagePath); if (-not $$prof -or -not (Test-Path $$prof)) { continue }; $$hive=$\'Registry::HKEY_USERS\$\' + $$sid; $$loaded=$false; if (-not (Test-Path $$hive)) { $$dat=Join-Path $$prof $\'NTUSER.DAT$\'; if (Test-Path $$dat) { & $$env:BLITZ_REG_EXE load ($\'HKU\BlitzUninst-$\' + $$sid) $$dat | Out-Null; if (Test-Path ($\'Registry::HKEY_USERS\BlitzUninst-$\' + $$sid)) { $$hive=$\'Registry::HKEY_USERS\BlitzUninst-$\' + $$sid; $$loaded=$true } } }; $$usf=Get-ItemProperty ($$hive + $\'\Software\Microsoft\Windows\CurrentVersion\Explorer\User Shell Folders$\') -ErrorAction SilentlyContinue; $$desktop=& $$expand $$usf.Desktop $$prof; if (-not $$desktop) { $$desktop=Join-Path $$prof $\'Desktop$\' }; $$programs=& $$expand $$usf.Programs $$prof; if (-not $$programs) { $$programs=Join-Path $$prof $\'AppData\Roaming\Microsoft\Windows\Start Menu\Programs$\' }; $$appdata=& $$expand $$usf.AppData $$prof; if (-not $$appdata) { $$appdata=Join-Path $$prof $\'AppData\Roaming$\' }; foreach ($$n in $$names) { Remove-Item (Join-Path $$desktop $$n) -Force -ErrorAction SilentlyContinue }; foreach ($$n in $$unNames) { Remove-Item (Join-Path (Join-Path $$programs $\'Blitz Stats$\') $$n) -Force -ErrorAction SilentlyContinue }; Remove-Item (Join-Path $$programs $\'Blitz Stats$\') -Force -ErrorAction SilentlyContinue; foreach ($$pin in @($\'Microsoft\Internet Explorer\Quick Launch\User Pinned\TaskBar\Blitz Stats.lnk$\',$\'Microsoft\Internet Explorer\Quick Launch\User Pinned\StartMenu\Blitz Stats.lnk$\')) { Remove-Item (Join-Path $$appdata $$pin) -Force -ErrorAction SilentlyContinue }; if ($$loaded) { [gc]::Collect(); & $$env:BLITZ_REG_EXE unload ($\'HKU\BlitzUninst-$\' + $$sid) | Out-Null } } catch { } } }; if (Wait-Job $$j -Timeout 30) { exit 0 } else { Stop-Job $$j -Force; exit 2 }"'
+  Pop $0
+  Pop $1
+  ; DH1629-KM07: по согласию на удаление данных чистятся настройки
+  ; уведомлений и список переходов своего AUMID по всем профилям;
+  ; тихая деинсталляция (/SD IDNO) следы осознанно сохраняет.
+  ${If} $WipeData == 1
+    DeleteRegKey HKCU "Software\Microsoft\Windows\CurrentVersion\Notifications\Settings\com.blitzstats.app"
+    StrCpy $UninstHiveIdx 0
+    ${Do}
+      EnumRegKey $UninstHive HKU "" $UninstHiveIdx
+      ${If} $UninstHive == ""
+        ${ExitDo}
+      ${EndIf}
+      DeleteRegKey HKU "$UninstHive\Software\Microsoft\Windows\CurrentVersion\Notifications\Settings\com.blitzstats.app"
+      IntOp $UninstHiveIdx $UninstHiveIdx + 1
+    ${Loop}
+    System::Call 'kernel32::SetEnvironmentVariableW(w "BLITZ_UNINST_EXE", w "$INSTDIR\${APPNAME}.exe")'
+    ; П24BJ-NE05: профили — тот же ProfilesDirectory из ProfileList, что
+    ; у остальных профильных остатков (перенесённая папка профилей на
+    ; другом диске находится), и оба каталога списка переходов:
+    ; CustomDestinations и AutomaticDestinations.
+    System::Call 'kernel32::SetEnvironmentVariableW(w "BLITZ_PROFILES_DIR", w "$UninstProfilesDir")'
+    nsExec::ExecToStack '"$WINDIR\System32\WindowsPowerShell\v1.0\powershell.exe" -NoProfile -NonInteractive -Command "$$j=Start-Job -ScriptBlock { $$roots=@($$env:BLITZ_PROFILES_DIR, (Join-Path $$env:SystemDrive 'Users')) | Where-Object { $$_ -and (Test-Path $$_) } | Select-Object -Unique; foreach ($$root in $$roots) { foreach ($$pat in @('CustomDestinations\*.customDestinations-ms','AutomaticDestinations\*.automaticDestinations-ms')) { Get-ChildItem (Join-Path $$root ('*\AppData\Roaming\Microsoft\Windows\Recent\' + $$pat)) -ErrorAction SilentlyContinue | ForEach-Object { try { $$t=[Text.Encoding]::Unicode.GetString([IO.File]::ReadAllBytes($$_.FullName)); if ($$t.Contains($$env:BLITZ_UNINST_EXE)) { Remove-Item $$_.FullName -Force -ErrorAction SilentlyContinue } } catch { } } } } }; if (Wait-Job $$j -Timeout 15) { exit 0 } else { Stop-Job $$j -Force; exit 2 }"'
+    Pop $0
+    Pop $1
+  ${EndIf}
   SetShellVarContext all
+  ; DH1629-KM03: оболочка уведомляется об ассоциациях/ярлыках, как при установке.
+  System::Call "shell32::SHChangeNotify(i 0x8000000, i 0, i 0, i 0)"
 SectionEnd

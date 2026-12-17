@@ -86,11 +86,28 @@ test('п.90: mastery — есть/нет/противоречие/неизвес
   assert.equal(W.masteryVerdict({ statsMark: 0, achMark: 0, achKnown: true }).state, 'none');
   // E 75: в игре Мастер, tanks/stats даёт 0, achievements — 4.
   const contra = W.masteryVerdict({ statsMark: 0, achMark: 4, achKnown: true });
-  assert.equal(contra.state, 'contradiction');
+  // ПК-230: отстающий источник — не конфликт, истина максимум.
+  assert.equal(contra.state, 'has');
+  assert.equal(contra.sourcesDiffer, true);
   assert.equal(contra.mark, 4);
-  assert.deepEqual(contra.raw, { stats: 0, achievements: 4, achievementsKnown: true });
+  assert.deepEqual(contra.raw, {
+    stats: 0,
+    achievements: 4,
+    achievementsKnown: true,
+    replay: null,
+  });
   // Второй источник не загрузился: 0 в stats — не доказательство «нет».
   assert.equal(W.masteryVerdict({ statsMark: 0, achKnown: false }).state, 'unknown');
+  // Реплей (досье 150.21): Master-счётчик > 0 доказывает Мастера при
+  // API-нулях (E 75/IS-7/Object 704); replay 0 знак не отменяет.
+  assert.equal(
+    W.masteryVerdict({ statsMark: 0, achMark: 0, achKnown: true, replayMark: 4 }).mark,
+    4,
+  );
+  assert.equal(
+    W.masteryVerdict({ statsMark: 3, achMark: 3, achKnown: true, replayMark: 0 }).mark,
+    3,
+  );
 });
 
 test('п.91: дедуп по (tank_id, battles, last_battle_time)', () => {
@@ -109,8 +126,8 @@ test('п.91: агрегат пропущенных, стрик, таймаут 3
   const hist = [
     { battles: 3, wins: 2, damage: 6000 },
     { battles: 1, wins: 1, damage: 2000 },
-    { battles: 1, wins: 0, damage: 1000 },
-    { battles: 1, wins: 0, damage: 500 },
+    { battles: 1, wins: 0, losses: 1, damage: 1000 },
+    { battles: 1, wins: 0, losses: 1, damage: 500 },
   ];
   const agg = W.missedBattlesAggregate(hist);
   assert.equal(agg.battles, 3);
@@ -129,7 +146,7 @@ test('п.91: агрегат пропущенных, стрик, таймаут 3
   );
   const vs = W.sessionVsCareer(
     { battles: 12, winrate: 66.67, avgDamage: 2000 },
-    { winrate: 61.95, avgDamage: 1841 },
+    { battles: 29209, winrate: 61.95, avgDamage: 1841 },
   );
   assert.equal(vs.winrateDeltaPct, 4.72);
   assert.equal(vs.avgDamageDelta, 159);
@@ -140,11 +157,17 @@ test('п.92: возраст данных и границы периода по �
   assert.equal(W.dataAgeBadge(now - 5 * 60000, now).label, 'данные сервера: 5 мин назад');
   assert.equal(W.dataAgeBadge(now - 2 * 3600000, now).stale, true);
   const snaps = [{ date: '2026-12-01' }, { date: '2026-12-05' }, { date: '2026-12-12' }];
+  // П28LY28-MB01: 7 дней включая сегодня — начало 2026-12-06; снимка
+  // на границе нет, ближайший раньше (12-05) — exact честно false.
   assert.deepEqual(W.periodBounds(snaps, 7, '2026-12-12'), {
     fromDate: '2026-12-05',
     toDate: '2026-12-12',
-    exact: true,
+    exact: false,
   });
+  assert.deepEqual(
+    W.periodBounds([...snaps, { date: '2026-12-06', kind: 'start' }], 7, '2026-12-12'), // exact — снимок начала дня
+    { fromDate: '2026-12-06', toDate: '2026-12-12', exact: true },
+  );
   assert.equal(W.periodBounds(snaps, 30, '2026-12-12'), null); // нет ограничивающего — «—»
 });
 
@@ -199,13 +222,19 @@ test('п.95/96: клан отдельно, рейтинг честно без п
   assert.equal(clan.winrate, 65);
   assert.equal(clan.avgDamage, 1800);
   const rating = W.ratingView({
-    mm_rating: 2345.5,
+    mm_rating: -65.5 /* П24AF: сырой индекс, рейтинг 2345 */,
     current_season: 7,
     calibration_battles_left: 3,
     is_recalibration: true,
   });
   assert.equal(rating.league, null); // ПТОЧ: калибровка не завершена — лиги нет
-  assert.equal(W.ratingView({ mm_rating: 2345.5, calibration_battles_left: 0 }).league, 'Серебро');
+  assert.equal(
+    W.ratingView({
+      mm_rating: -65.5 /* П24AF: сырой индекс, рейтинг 2345 */,
+      calibration_battles_left: 0,
+    }).league,
+    'Серебро',
+  );
   assert.equal(rating.currentSeason, 7);
   assert.equal(rating.calibrationBattlesLeft, 3);
   assert.equal(rating.isRecalibration, true);
@@ -294,11 +323,19 @@ test('п.101/102: vehicleprofile и турниры на фикстурах', () 
   assert.equal(W.parseVehicleProfile({ data: {} }, 1), null);
   const tour = W.parseTournamentTeams(
     {
-      data: [{ team_id: 5, name: 'Команда', battles: 2969, wins: 1800 }],
+      data: { 596244581: [{ team_id: 5, name: 'Команда', battles: 2969, wins: 1800 }] },
     },
     596244581,
   );
   assert.equal(tour.tournamentBattles, 2969);
+  // FJ03-230: data-массив не привязан к accountId — сумма не утверждается.
+  assert.equal(
+    W.parseTournamentTeams(
+      { data: [{ team_id: 5, name: 'Команда', battles: 2969, wins: 1800 }] },
+      596244581,
+    ).tournamentBattles,
+    null,
+  );
   assert.equal(W.parseTournamentTeams({ data: [{ team_id: 5 }] }, 1).tournamentBattles, null);
 });
 
@@ -318,4 +355,16 @@ test('п.103: battle_life_time — токен, сессия или честно�
   });
   assert.equal(noToken.source, 'session'); // без токена карьерное не показываем
   assert.equal(W.battleLifeTimeView({ hasToken: false }).avgSec, null);
+});
+
+test('ПРЕЗ-230 ПАИ5/ПАИ6: min=0 enough по победам, флаг vs ноль счётчика', () => {
+  assert.equal(
+    W.aggregateExpected([{ tankId: 7, battles: 1, wins: 1 }], { minBattlesPerTank: 0 })[0].enough,
+    true,
+  );
+  assert.equal(
+    W.aggregateExpected([{ tankId: 7, battles: 10 }], { minBattlesPerTank: 0 })[0].enough,
+    false,
+  );
+  assert.equal(W.sessionStreak([{ battles: 1, win: true, wins: 0 }]).kind, null);
 });

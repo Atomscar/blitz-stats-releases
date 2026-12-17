@@ -23,8 +23,12 @@ test('ПН строки: фиксированные виды честно не �
   assert.equal(R.rowVisibleInView('damage', 'mini'), true);
   assert.equal(R.rowVisibleInView('accuracy', 'mini'), false);
   assert.equal(R.rowVisibleInView('нет-такой', 'main'), false);
-  assert.match(R.constructorHint(), /Минимум/);
-  assert.match(R.constructorHint(), /—/);
+  assert.match(R.constructorHint(), /Вид «Минимум» показывает винрейт и урон из конструктора/); // ПDH1649D16-ZFJ01 содержание, не только слово
+  assert.doesNotMatch(
+    R.constructorHint(),
+    /«Минимум», «До боя» и «После боя» набор цифр фиксированный/,
+  );
+  assert.match(R.constructorHint(), /В видах «До боя» и «После боя» набор цифр фиксированный/);
 });
 
 test('ПН превью: включение строки переключает вид туда, где она видна', () => {

@@ -9,6 +9,10 @@ const path = require('node:path');
 const ROOT = path.join(__dirname, '..');
 const tc = require(path.join(ROOT, 'trial-client.js'));
 const sm = require(path.join(ROOT, 'trial-state-machine.js'));
+const Fingerprint = require(path.join(ROOT, 'fingerprint.js'));
+// Фаза31: fingerprint = combinedHash(components) (OZ06/ZCD01).
+const FP_COMPONENTS = { board: 'a'.repeat(64), disk: 'b'.repeat(64), uuid: 'c'.repeat(64) };
+const FP_HASH = Fingerprint._combinedHash(FP_COMPONENTS);
 const DAY = 86400000;
 const { publicKey, privateKey } = crypto.generateKeyPairSync('ed25519');
 const jwk = JSON.stringify(publicKey.export({ format: 'jwk' }));
@@ -26,18 +30,36 @@ const storage = (init) => {
     },
   };
 };
-const fp = async () => ({ fingerprint: 'f'.repeat(64), components: {}, available: 3 });
+// EU13-230: komponenty to hashe rdzenia, nie puste {} przy available:3.
+const fp = async () => ({
+  fingerprint: FP_HASH,
+  components: FP_COMPONENTS,
+  available: 3,
+});
 const NOW = 1800000000000;
 
 test('ПТРИАЛ откат часов до старта не растягивает триал офлайн', async () => {
-  const token = sign({ issuedAt: NOW, endsAt: NOW + 3 * DAY, graceEndsAt: NOW + 5 * DAY });
+  const token = sign({
+    typ: 'trial',
+    aud: 'blitz-stats-trial',
+    plan: 'trial',
+    kid: 'ed25519-1',
+    issuedAt: NOW,
+    endsAt: NOW + 3 * DAY,
+    graceEndsAt: NOW + 5 * DAY,
+    fingerprint: FP_HASH,
+    components: FP_COMPONENTS,
+  });
   const st = storage();
   await tc.startTrial('a@b.co', {
     getFingerprint: fp,
     storage: st,
     publicKeyJwk: jwk,
     now: () => NOW - 10 * DAY,
+    // KO11-230: настоящий fetch всегда несёт status; mock без него —
+    // битый ответ, а не успешный старт (якорь тогда честно не пишется).
     fetchImpl: async () => ({
+      status: 200,
       json: async () => ({ ok: true, trial: { endsAt: NOW + 3 * DAY }, token }),
     }),
   });
@@ -47,7 +69,17 @@ test('ПТРИАЛ откат часов до старта не растягив
 });
 
 test('ПТРИАЛ битый ok:true не затирает хороший токен', async () => {
-  const good = sign({ issuedAt: NOW - DAY, endsAt: NOW + 2 * DAY, graceEndsAt: NOW + 4 * DAY });
+  const good = sign({
+    typ: 'trial',
+    aud: 'blitz-stats-trial',
+    plan: 'trial',
+    kid: 'ed25519-1',
+    issuedAt: NOW - DAY,
+    endsAt: NOW + 2 * DAY,
+    graceEndsAt: NOW + 4 * DAY,
+    fingerprint: FP_HASH,
+    components: FP_COMPONENTS,
+  });
   const st = storage({
     trialToken: good,
     trialLastServerTime: NOW - DAY,
@@ -59,6 +91,7 @@ test('ПТРИАЛ битый ok:true не затирает хороший то�
     publicKeyJwk: jwk,
     now: () => NOW,
     fetchImpl: async () => ({
+      status: 200,
       json: async () => ({ ok: true, endsAt: NOW + 2 * DAY, token: 'bad.bad' }),
     }),
   });
@@ -68,7 +101,7 @@ test('ПТРИАЛ битый ok:true не затирает хороший то�
     storage: storage(),
     publicKeyJwk: jwk,
     now: () => NOW,
-    fetchImpl: async () => ({ json: async () => ({ ok: true, token: 'garbage' }) }),
+    fetchImpl: async () => ({ status: 200, json: async () => ({ ok: true, token: 'garbage' }) }),
   });
   assert.equal(r.proAllowed, false);
 });
@@ -116,7 +149,17 @@ test('ПТРИАЛ formatDaysLeft честен на мусоре', () => {
 });
 
 test('ПТРИАЛ rate_limited при валидном токене сохраняет Pro, fetch с таймаутом', async () => {
-  const good = sign({ issuedAt: NOW - DAY, endsAt: NOW + 2 * DAY, graceEndsAt: NOW + 4 * DAY });
+  const good = sign({
+    typ: 'trial',
+    aud: 'blitz-stats-trial',
+    plan: 'trial',
+    kid: 'ed25519-1',
+    issuedAt: NOW - DAY,
+    endsAt: NOW + 2 * DAY,
+    graceEndsAt: NOW + 4 * DAY,
+    fingerprint: FP_HASH,
+    components: FP_COMPONENTS,
+  });
   const st = storage({
     trialToken: good,
     trialLastServerTime: NOW - DAY,
@@ -127,7 +170,10 @@ test('ПТРИАЛ rate_limited при валидном токене сохра�
     storage: st,
     publicKeyJwk: jwk,
     now: () => NOW,
-    fetchImpl: async () => ({ json: async () => ({ ok: false, reason: 'rate_limited' }) }),
+    fetchImpl: async () => ({
+      status: 429,
+      json: async () => ({ ok: false, reason: 'rate_limited' }),
+    }),
   });
   assert.equal(r.proAllowed, true);
   const hung = await Promise.race([

@@ -6,6 +6,7 @@
 
 const test = require('node:test');
 const assert = require('node:assert/strict');
+const { capFor } = require('./ratchet-cap230.cjs'); // фаза32
 const fs = require('node:fs');
 const path = require('node:path');
 const { createRequire } = require('node:module');
@@ -22,7 +23,7 @@ test('ПТОЧ фаза 1 свежий store/дефолты: пусто — че
   assert.equal(W.ratingView(null).league, null);
   assert.equal(
     W.ratingView({ mm_rating: 0, calibration_battles_left: 7 }).leagueLabel,
-    'калибровка',
+    null, // Ф31: mm 0 без боёв сезона — прочерк
   );
   assert.deepEqual(W.sessionStreak(store.battleHistory), { kind: null, count: 0, brokenBy: null });
   assert.equal(W.missedBattlesAggregate([]).battles, 0);
@@ -32,16 +33,17 @@ test('ПТОЧ фаза 1 свежий store/дефолты: пусто — че
   assert.equal(Extra.num('3'), 3); // хелпер один раз в shared-модуле
 });
 
-test('ПТОЧ лига: калибровка/0/минус — без лиги, границы шкалы точны', () => {
+test('ПТОЧ лига: калибровка — без лиги, границы шкалы точны (П24AF: вход — сырой mm_rating)', () => {
   assert.equal(W.ratedLeague(0, 7), null);
-  assert.equal(W.ratedLeague(2345, 3), null); // калибровка не завершена
-  assert.equal(W.ratedLeague(2345, 0), 'Серебро');
-  assert.equal(W.ratedLeague(2345, null), 'Серебро');
-  assert.equal(W.ratedLeague(-50, null), null);
-  assert.equal(W.ratedLeague(1999, 0), 'Бронза');
-  assert.equal(W.ratedLeague(2000, 0), 'Серебро');
-  assert.equal(W.ratedLeague(5000, 0), 'Алмаз');
-  const r = W.ratingView({ mm_rating: 2345, calibration_battles_left: 3 });
+  assert.equal(W.ratedLeague(-65.5, 3), null); // калибровка не завершена, рейтинг был бы 2345
+  assert.equal(W.ratedLeague(-65.5, 0), 'Серебро');
+  assert.equal(W.ratedLeague(-65.5, null), 'Серебро');
+  assert.equal(W.ratedLeague(-155.5, null), 'Бронза'); // П24AF: минус — норма, рейтинг 1445
+  assert.equal(W.ratedLeague(-301, null), null); // ниже сырого диапазона
+  assert.equal(W.ratedLeague(-100.1, 0), 'Бронза'); // рейтинг 1999
+  assert.equal(W.ratedLeague(-100, 0), 'Серебро'); // рейтинг 2000
+  assert.equal(W.ratedLeague(200, 0), 'Бриллиантовая'); // рейтинг 5000
+  const r = W.ratingView({ mm_rating: -65.5, calibration_battles_left: 3 });
   assert.equal(r.league, null);
   assert.equal(r.leagueComputed, false);
   assert.equal(r.calibrating, true);
@@ -90,23 +92,28 @@ test('ПТОЧ мастерство: все значения знака, unknown
     const v = W.masteryVerdict({ statsMark: bad, achKnown: false });
     assert.equal(v.state, 'unknown');
     assert.equal(v.mark, null);
-    assert.equal(v.raw.stats, bad);
+    assert.equal(v.raw.stats, bad === 2.5 ? null : bad); // Ф31: дробный знак не сырой факт
     assert.equal(typeof v.label, 'string');
   }
   assert.equal(W.masteryVerdict({ statsMark: 5, achMark: 4, achKnown: true }).state, 'unknown');
   assert.equal(W.masteryVerdict({ statsMark: 0, achMark: null, achKnown: true }).state, 'unknown');
   assert.equal(W.masteryVerdict({ statsMark: 0, achKnown: false }).state, 'unknown');
+  // ПК-230: отстающий источник — не противоречие, истина максимум.
   const contra = W.masteryVerdict({ statsMark: 0, achMark: 4, achKnown: true });
-  assert.equal(contra.state, 'contradiction');
+  assert.equal(contra.state, 'has');
   assert.equal(contra.mark, 4);
+  assert.equal(contra.sourcesDiffer, true);
+  const lag = W.masteryVerdict({ statsMark: 4, achMark: 1, achKnown: true, replayMark: 4 });
+  assert.equal(lag.state, 'has');
+  assert.equal(lag.mark, 4);
+  assert.equal(lag.label, 'Мастер');
   // popup-card: mark 5 не превращается в Мастера clamp'ом.
   const id = PC.identifyBattleTank(
-    { 1: { battles: 10, mastery: 3 } },
-    { 1: { battles: 11, mastery: 5 } },
+    { 1: { battles: 10, mastery: 3, lastBattleTime: 1000 } },
+    { 1: { battles: 11, mastery: 5, lastBattleTime: 2000 } }, // Ф31: время
   );
   // Невалидный знак 5 — null («неизвестно»), не 0 и не clamp в Мастера.
-  assert.equal(id.masteryAfter, null);
-  assert.equal(id.masteryGained, false);
+  assert.equal(id, null); // Ф31: битый знак танк не подтверждает
 });
 
 test('ПТОЧ рекорды: max(api, история), источник и противоречие честны', () => {
@@ -130,16 +137,17 @@ test('ПТОЧ рекорды: max(api, история), источник и п�
 
 test('ПТОЧ серия: агрегат/ничья/смена режима/неизвестное рвут, подряд считается точно', () => {
   const win = { battles: 1, wins: 1 };
-  const loss = { battles: 1, wins: 0 };
+  const loss = { battles: 1, wins: 0, losses: 1 }; // ПCV24-230: wins:0 без losses — неизвестно, не поражение
   assert.equal(W.sessionStreak([win, { battles: 5, wins: 0 }, win]).count, 1);
   assert.deepEqual(W.sessionStreak([loss, win, win]), { kind: 'win', count: 2, brokenBy: 'loss' });
-  assert.equal(W.sessionStreak([win, { battles: 1, wins: 0, losses: 0 }, win]).count, 1);
-  assert.equal(W.sessionStreak([{ battles: 1, wins: 0, losses: 0 }]).kind, 'draw');
+  assert.equal(W.sessionStreak([win, { battles: 1, wins: 0, losses: 0, draws: 1 }, win]).count, 1);
+  assert.equal(W.sessionStreak([{ battles: 1, wins: 0, losses: 0, draws: 1 }]).kind, 'draw');
+  assert.equal(W.sessionStreak([{ battles: 1, wins: 0 }]).kind, 'loss'); // Ф31: 1 бой 0 побед — поражение
   const rated = { battles: 1, wins: 1, mode: 'rated' };
   const regular = { battles: 1, wins: 1, mode: 'regular' };
   assert.equal(W.sessionStreak([regular, rated, rated]).count, 2);
   assert.equal(W.sessionStreak([win, { battles: 1 }]).kind, null);
-  assert.equal(W.sessionStreak([{ battles: 3, wins: 3 }]).count, 0);
+  assert.equal(W.sessionStreak([{ battles: 3, wins: 3 }]).count, 3); // Ф31: агрегат побед
 });
 
 test('ПТОЧ фаза 2 старый store: строковые battles — число, подпись понятна', () => {
@@ -186,7 +194,7 @@ test('ПТОЧ танк боя: без роста времени не утвер
     { 1: { battles: 10, lastBattleTime: 1000 } },
     { 1: { battles: 10, lastBattleTime: 1000 }, 2: { battles: 1, lastBattleTime: 2000 } },
   );
-  assert.equal(fresh.tankId, 2); // первый бой на новом танке
+  assert.equal(fresh.tankId, null); // Ф31: новый танк без baseline не утверждается
   const absent = W.identifyBattleTankByTime(
     { 1: { battles: 10, lastBattleTime: 1000 } },
     { 1: { battles: 10, lastBattleTime: 1000 }, 2: { battles: 300, lastBattleTime: 2000 } },
@@ -299,11 +307,17 @@ test('ПТОЧ пробник: auth ≠ maintenance, причины и backoff �
 
 test('ПТОЧ вызывающие: main/рендерер не обходят честность модуля', () => {
   const main = src('main.js');
-  assert.match(main, /ratedLeague\(rating\.mm_rating, rating\.calibration_battles_left\)/);
-  assert.match(main, /Math\.max\(c\.recordXp \|\| 0, c\.apiMaxXp\)/);
-  assert.match(main, /byTime\.reason === 'no-baseline'/);
-  assert.match(main, /WgAccuracy\.replayDedupKey\(\{ arenaId: b\.id/);
-  assert.doesNotMatch(main, /Math\.min\(4, Math\.max\(0, Math\.max\(Number\(x\.mark_of_mastery\)/);
+  // Распил main.js порция 2 (2.3.0): buildCareer/ratedLeague дословно
+  // в main-core2-230.js — вызывающие проверяются по main + core2.
+  const mainAll = main + src('main-core2-230.js');
+  assert.match(mainAll, /function ratedLeague\(mm, calibrationBattlesLeft/); // Ф31
+  assert.match(mainAll, /Math\.max\(c\.recordXp \|\| 0, c\.apiMaxXp\)/);
+  assert.match(mainAll, /byTime\.reason === 'no-baseline'/);
+  assert.match(mainAll, /WgAccuracy\.replayDedupKey\(\{ arenaId: b\.id/);
+  assert.doesNotMatch(
+    mainAll,
+    /Math\.min\(4, Math\.max\(0, Math\.max\(Number\(x\.mark_of_mastery\)/,
+  );
   const html = src('renderer/index.html');
   assert.match(html, /лига: калибровка/);
   assert.match(html, /максимум из официальных данных и истории/);
@@ -311,11 +325,11 @@ test('ПТОЧ вызывающие: main/рендерер не обходят �
   assert.ok(pkg.build.files.includes('wg-accuracy-extra.js'));
   assert.ok(
     fs.readFileSync(path.join(__dirname, '..', 'wg-accuracy.js'), 'utf8').split('\n').length - 1 <=
-      600,
-  );
+      capFor('wg-accuracy.js', 600),
+  ); // фаза32
   assert.ok(
     fs.readFileSync(path.join(__dirname, '..', 'wg-accuracy-extra.js'), 'utf8').split('\n').length -
       1 <=
-      600,
-  );
+      capFor('wg-accuracy-extra.js', 600),
+  ); // фаза32
 });

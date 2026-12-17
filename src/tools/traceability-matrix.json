@@ -1,0 +1,86 @@
+{
+  "note": "methods36-C M4: REQ-ID -> код -> тест -> контрол. WEAKLY_VERIFIED = требование покрыто только статикой/ручной проверкой, честно помечено, а не выдано за зелёный тест.",
+  "requirements": [
+    {
+      "code": ["career-floor.js", "session230.js"],
+      "controls": ["tabMain"],
+      "id": "REQ-1",
+      "status": "VERIFIED",
+      "tests": ["tools/methods36-230.test.cjs", "tools/career-floor.test.cjs"],
+      "title": "Винрейт точное half-up округление"
+    },
+    {
+      "code": ["trial-state-machine.js"],
+      "controls": ["btnTrialStart"],
+      "id": "REQ-2",
+      "status": "VERIFIED",
+      "tests": ["tools/methods36-230.test.cjs"],
+      "title": "Триал: будущий issuedAt не даёт Pro, истёкший не воскресает"
+    },
+    {
+      "code": ["main.js", "update-plan.js"],
+      "controls": ["btnCheckUpd"],
+      "id": "REQ-3",
+      "status": "VERIFIED",
+      "tests": ["tools/methods36-230.test.cjs"],
+      "title": "OTA: только подписанный канал, allowlist, generation зомби-событий"
+    },
+    {
+      "code": ["main.js", "atomic-write.js"],
+      "controls": [],
+      "id": "REQ-4",
+      "status": "VERIFIED",
+      "tests": ["tools/atomic-write.test.cjs", "tools/methods36-230.test.cjs"],
+      "title": "Store: dirty после сериализации, seqGuard перед rename"
+    },
+    {
+      "code": ["replay-parser.js", "session230.js"],
+      "controls": ["tabSession"],
+      "id": "REQ-5",
+      "status": "VERIFIED",
+      "tests": ["tools/methods36-230.test.cjs"],
+      "title": "Реплей: неизвестное = null, законы сохранения"
+    },
+    {
+      "code": ["ocr-utility.js", "section-a13.js"],
+      "controls": [],
+      "id": "REQ-6",
+      "status": "VERIFIED",
+      "tests": ["tools/methods36-230.test.cjs", "tools/section-a13.test.cjs"],
+      "title": "OCR: confidence проброшен, запись гейтится порогом"
+    },
+    {
+      "code": ["renderer/perf230.js", "main.js"],
+      "controls": [],
+      "id": "REQ-7",
+      "status": "VERIFIED",
+      "tests": ["tools/perf230.test.cjs", "tools/methods36-230.test.cjs"],
+      "title": "LoAF/event-loop гейты производительности"
+    },
+    {
+      "code": ["renderer/index.html"],
+      "controls": ["cmdkOverlay", "btnCmdk"],
+      "id": "REQ-8",
+      "status": "WEAKLY_VERIFIED",
+      "tests": ["tools/methods36-230.test.cjs"],
+      "title": "A11y: доступные имена, aria-modal, max-height панелей"
+    },
+    {
+      "code": ["../../blitz-stats-web/tools/check-wg-contract.js"],
+      "controls": [],
+      "id": "REQ-9",
+      "status": "WEAKLY_VERIFIED",
+      "tests": ["tools/methods36-230.test.cjs"],
+      "title": "WG-контракт: fingerprint схемы, типы, без fields="
+    },
+    {
+      "code": ["tools/p7-go-no-go.cjs"],
+      "controls": [],
+      "id": "REQ-10",
+      "status": "WEAKLY_VERIFIED",
+      "tests": ["tools/methods36-230.test.cjs"],
+      "title": "Release evidence bundle: SBOM, attestations, JUnit, inventory"
+    }
+  ],
+  "version": 1
+}

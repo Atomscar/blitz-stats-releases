@@ -1,16 +1,18 @@
-// pm228.js — пакет ПМ 2.2.8: хвост мега-аудита 12 Dec 2026 (пп.2–9),
-// clamp'ы аудита П5 и находки 07:26 (импорт настроек, CSV).
-// Чистые функции без Electron/DOM: main.js и section-a4.js только
-// вызывают их на границах. Правила директивы 07:21: модуль ≤600 строк,
-// невозможное значение — честный null/«—» + флаг противоречия, а не
-// clamp, рисующий правдоподобную цифру; ручной/файловый ввод не
-// мутирует официальную статистику и не включает consent-переключатели.
+// biome-ignore-all format: уплотнённый grandfathered-модуль (636 строк, ratchet); формат разворачивает сверх baseline, линт включён. П28OC28DH
+// pm228.js — пакет ПМ 2.2.8 (пп.2–9), чистые функции без Electron/DOM; модуль ≤600 строк по директиве, невозможное —
+// честный null/«—» + contradiction, а не clamp; файловый ввод не мутирует статистику
+// и не включает consent. Импорт и честная дельта — pm228-core.js, реэкспорт ниже.
 
-const SettingsValidate = require('./settings-validate.js');
-const { strictNum, strictInt, strictCount, normalizeId, validDateStr } =
-  require('./strict-num230.js');
-const Hotkeys = require('./hotkeys.js'); // ПХОТ229: импорт валидируется тем же validateAccelerator
-const WidgetLayout = require('./widget-layout.js'); // ПJ-ИМПОРТ230: legacy размер/шрифт сворачиваются в масштаб тем же fold, что миграция
+const { strictNum, normalizeId, validDateStr } = require('./strict-num230.js');
+const { validateAiLongText } = require('./pm228-ai230.js');
+const {
+  CONSENT_FIELDS,
+  sanitizeImportedSettings,
+  sanitizeImportedSession,
+  sanitizeImportedDailyGoals,
+  honestDelta,
+  deltaView,
+} = require('./pm228-core.js');
 
 // ---------- п.2: account-scoped reset ----------
 // Поля, принадлежащие аккаунту: при смене владельца очищаются целиком,
@@ -23,8 +25,12 @@ const ACCOUNT_SCOPED_FIELDS = Object.freeze({
   masterySnapshots: {},
   tankSnapshots: {},
   achievements: null,
+  achMeta: null, achSections: null, achMetaRegion: null, achMetaAt: null, achMetaLang: null, /* DH1829D16-ZGP10 */
+  achSectionsRegion: null, achSectionsAt: null, achSectionsLang: null, achSectionsFailKey: null, achSectionsFailUntil: null,
   medalsFull: null,
   replayFeed: [],
+  replayMasteryByTank: {},
+  replayMasteryMeta: null,
   snapshots: [],
   dailyBase: null,
   lastBattle: null,
@@ -46,21 +52,98 @@ const ACCOUNT_SCOPED_FIELDS = Object.freeze({
   aiCoach: null,
   lastBattleTime: null,
   lastServerSnapsFetchAt: null,
+  serverSnapsStatus: null, // ID05-230: статус снимков — тоже аккаунтный
+  // ПCG5-230: топ танков и сессия принадлежат аккаунту, как история.
+  topTanks: [],
+  sessionBattles: [],
+  session: null, sessionSnapshot: null, // П29RC29-RC01 снимок сессии принадлежит аккаунту
+  // ПDH0846-BX01: цели принадлежат аккаунту, как история.
+  goals: [],
+  dailyGoals: { targetBattles: 0, targetWinrate: 0 },
+  // П25BO-230: второй аккаунт не наследует архив/карантин/источники
+  // реплеев, рекорды, базу танков сессии и ИИ-анализ прежнего
+  // (clear-account/logout их чистили, смена аккаунта — нет).
+  replayArchive: [],
+  replayQuarantine: [],
+  replayStreamSources: {},
+  maxBattleFrags: 0,
+  maxBattleXp: 0,
+  sessionTanksBase: null,
+  aiTankAnalysis: null,
+  aiTankError: null,
+  // П25CV-QO05/QO06: журнал экономики OCR, противоречия знаков,
+  // playlist и турниры принадлежат аккаунту, как история боёв.
+  ocrEconomy: [],
+  masteryContradictions: [],
+  playlist: null,
+  tournaments: null,
+  // П26DL-230: диагностика знаков прежнего аккаунта (статистика его
+  // танков) второму не переезжает — паритет с web-сменой.
+  lastMasteryDiag: null,
+  lastMasteryDiagCache: null,
+  customPeriod: null, // П26DS-TA03 даты произвольного периода — аккаунтные
+  watchlist: [], // П28KC28-KN03 вотчлист — аккаунтный, как история (паритет web)
+  // П28MN28-MN03: свежесть/ошибка/повтор прежнего аккаунта новому не переезжают.
+  lastApiError: null,
+  refreshRetryAt: null,
+  refreshRetryAttempt: 0,
+  lastGoodDataAt: null,
+  lastFetchAt: null,
 });
-function ownerOf(value) {
-  if (!value || typeof value !== 'object') return null;
-  const id = value.accountId != null ? value.accountId : value.account_id;
-  return id == null || id === '' ? null : String(id);
+// ПDO12-230: значения-шаблоны ([]/{}) тоже заморожены — push в экспорт
+// не отравляет emptyScoped следующих сбросов.
+for (const v of Object.values(ACCOUNT_SCOPED_FIELDS)) {
+  if (v && typeof v === 'object') Object.freeze(v);
 }
-// Сброс при выборе аккаунта newId. Владелец известен (метка
-// accountScopedOwnerId или прежний store.account) и другой — scoped-
-// поля очищаются. Владелец неизвестен (legacy store без метки и без
-// аккаунта) — данные усыновляются первым аккаунтом, а не стираются:
-// это тот же игрок после выхода/переввода ключа. Поля с собственным
-// чужим accountId чистятся всегда, даже при усыновлении.
+// JV10-230: бросающий геттер store не роняет сброс аккаунта.
+function safeGet(obj, key) {
+  try {
+    return obj != null ? obj[key] : undefined;
+  } catch (_e) {
+    return undefined;
+  }
+}
+/* DH1829D16-ZGP02: один канон владельца — ID из четырёх форм,
+   регион из трёх; конфликт/битая форма — воздержание (чужой sentinel),
+   а не усыновление первым значением. */
+function ownerCanonPM(value) {
+  if (!value || typeof value !== 'object') return { given: false, key: null, conflict: false };
+  const raws = ['accountId', 'account_id', 'ownerAccountId', 'owner_account_id']
+    .map((k) => safeGet(value, k))
+    .filter((x) => x != null && !(typeof x === 'string' && !x.trim()));
+  const keys = new Set(raws.map((x) => normalizeId(x)).filter((x) => x != null).map(String));
+  return {
+    given: raws.length > 0,
+    key: keys.size === 1 && raws.every((x) => normalizeId(x) != null) ? [...keys][0] : null,
+    conflict: raws.length > 0 && !(keys.size === 1 && raws.every((x) => normalizeId(x) != null)),
+  };
+}
+function regionCanonPM(value) {
+  if (!value || typeof value !== 'object') return { given: false, key: null, conflict: false };
+  const raws = ['region', 'ownerRegion', 'owner_region']
+    .map((k) => safeGet(value, k))
+    .filter((x) => x != null && !(typeof x === 'string' && !x.trim()));
+  const norm = (x) => {
+    const r = typeof x === 'string' ? x.trim().toLowerCase().replace(/^com$/, 'na') : '';
+    return ['eu', 'na', 'asia', 'ru'].includes(r) ? r : null; /* DH1906D16-ZHE01 */
+  };
+  const keys = new Set(raws.map(norm).filter(Boolean));
+  return {
+    given: raws.length > 0,
+    key: keys.size === 1 && raws.every((x) => norm(x)) ? [...keys][0] : null,
+    conflict: raws.length > 0 && !(keys.size === 1 && raws.every((x) => norm(x))),
+  };
+}
+function ownerOf(value) {
+  const o = ownerCanonPM(value);
+  return o.conflict ? '__conflict__' : o.key;
+}
+// Сброс при выборе аккаунта newId: известный другой владелец — scoped-поля очищаются;
+// неизвестный (legacy без метки/аккаунта) — данные усыновляются первым аккаунтом, а не
+// стираются (тот же игрок после перевывода ключа). Чужие accountId чистятся всегда.
 function emptyScoped(field) {
   const empty = ACCOUNT_SCOPED_FIELDS[field];
-  return Array.isArray(empty) ? [] : empty && typeof empty === 'object' ? {} : empty;
+  return Array.isArray(empty) ? [] : empty && typeof empty === 'object' ? { ...empty } : empty; // ПDH0846-BX01 шаблон с дефолтами не теряет поля
 }
 function scopedOwners(value, out) {
   // Полный обход в глубину (чужая метка может лежать глубоко в
@@ -74,80 +157,181 @@ function scopedOwners(value, out) {
     seen.add(cur);
     const own = ownerOf(cur);
     if (own) out.add(own);
-    if (Array.isArray(cur)) {
-      for (const item of cur) if (item && typeof item === 'object') stack.push(item);
-    } else {
-      for (const item of Object.values(cur)) {
-        if (item && typeof item === 'object') stack.push(item);
-      }
+    const keys = Array.isArray(cur) ? cur.keys() : Object.keys(cur);
+    for (const k of keys) {
+      const item = safeGet(cur, k);
+      if (item && typeof item === 'object') stack.push(item);
     }
   }
   return out;
 }
-// Коллекции истории: чужая метка внутри любой из них доказывает, что
-// весь набор scoped-данных чужой (усыновление legacy не должно отдать
-// новому аккаунту чужие history/tankSnapshots/season/preliminary).
+// Коллекции истории: чужая метка внутри любой доказывает, что весь набор scoped чужой.
 const SCOPED_COLLECTIONS = [
   'battleHistory',
   'tankSnapshots',
   'masteryByTank',
   'masterySnapshots',
   'replayFeed',
+  'replayArchive',
+  'replayQuarantine',
   'snapshots',
   'preliminaryBattles',
   'seasonArchive',
   'sessionArchive',
   'celebrated',
+  'topTanks',
+  'sessionBattles', // ПDO16-230: топ/сессия — тоже
+  'ocrEconomy', // П25CV-QO05
+  'masteryContradictions', // П25CV-QO06
 ];
-function resetAccountScoped(store, newId) {
+function normRegionQO(v) {
+  const r = typeof v === 'string' ? v.trim().toLowerCase().replace(/^com$/, 'na') : '';
+  return ['eu', 'na', 'asia', 'ru'].includes(r) ? r : null; /* DH1906D16-ZHE01 */
+}
+// П25CV-QO01: владелец scoped-полей — пара ID+регион. Legacy без
+// региона усыновляется только первым известным регионом.
+function resetAccountScoped(store, newId, newRegion) {
   const s = store && typeof store === 'object' ? store : {};
   const id = normalizeId(newId);
   if (id == null) return { changed: false, cleared: [] };
   const next = String(id);
-  const knownRaw =
-    s.accountScopedOwnerId != null
-      ? s.accountScopedOwnerId
-      : s.account && s.account.account_id != null
-        ? s.account.account_id
-        : null;
+  const ownerMark = safeGet(s, 'accountScopedOwnerId');
+  const accountCanonPM = ownerCanonPM(safeGet(s, 'account'));
+  const knownRaw = ownerMark != null ? ownerMark : accountCanonPM.key;
   const knownId = normalizeId(knownRaw);
-  const known = knownId != null ? String(knownId) : null;
+  const known = accountCanonPM.conflict && ownerMark == null ? '__conflict__' : knownId != null ? String(knownId) : null;
+  const nextRegion = normRegionQO(newRegion);
+  const knownRegion =
+    normRegionQO(safeGet(s, 'accountScopedOwnerRegion')) ||
+    regionCanonPM(safeGet(s, 'account')).key;
+  const regionChanged = !!(
+    known &&
+    known === next &&
+    knownRegion &&
+    nextRegion &&
+    knownRegion !== nextRegion
+  );
   const cleared = [];
+  // ES22: cleared только за реально применившуюся запись (frozen store
+  // в не-strict модуле молча глотал присваивания — false-green).
+  const setField = (field, value) => {
+    try {
+      s[field] = value;
+    } catch (_e) {
+      return false;
+    }
+    return safeGet(s, field) === value;
+  };
   const clearAll = () => {
     for (const field of Object.keys(ACCOUNT_SCOPED_FIELDS)) {
-      s[field] = emptyScoped(field);
-      cleared.push(field);
+      if (field === 'seasonArchive') continue; // П28JC-ZS06 архив переживает смену туда-обратно, вид/экспорт фильтруют по ID+региону
+      if (setField(field, emptyScoped(field))) cleared.push(field);
     }
   };
-  if (known && known !== next) {
+  // ПDO17-230: чужие метки чистятся всегда, включая known===next:
+  // коллекции — по глубокому обходу (массив сначала фильтруется по
+  // записям, остаток чужой глубины — поле целиком), одиночные поля —
+  // по собственной метке (duo/clan/cmp внутри законно чужие id).
+  const hasForeignRegionLabel = (value) => {
+    if (!nextRegion) return false;
+    const seen = new Set();
+    const stack = [value];
+    while (stack.length) {
+      const cur = stack.pop();
+      if (!cur || typeof cur !== 'object' || seen.has(cur)) continue;
+      seen.add(cur);
+      const regCanon = regionCanonPM(cur);
+      const reg = regCanon.key;
+      const own = ownerOf(cur);
+      if ((regCanon.conflict || (reg && reg !== nextRegion)) && (own === next || !own)) return true; /* DH1829D16-ZGP02 */
+      for (const k of Array.isArray(cur) ? cur.keys() : Object.keys(cur)) {
+        const item = safeGet(cur, k);
+        if (item && typeof item === 'object') stack.push(item);
+      }
+    }
+    return false;
+  };
+  const cleanForeignLabels = () => {
+    for (const field of Object.keys(ACCOUNT_SCOPED_FIELDS)) {
+      if (field === 'seasonArchive') continue; // П28JC-ZS06 чужие записи архива не показываются видом, но не стираются
+      // П28KC28-KN03: записи вотчлиста законно чужие (наблюдаемые
+      // игроки) — свой вотчлист при повторном выборе себя не чистят;
+      // смена владельца чистит его через clearAll целиком.
+      if (field === 'watchlist') continue;
+      const fieldValue = safeGet(s, field);
+      if (SCOPED_COLLECTIONS.includes(field)) {
+        const owners = scopedOwners(fieldValue, new Set());
+        if (![...owners].some((o) => o !== next)) {
+          if (hasForeignRegionLabel(fieldValue) && setField(field, emptyScoped(field)))
+            cleared.push(field);
+          continue;
+        }
+        let done = false;
+        if (Array.isArray(fieldValue)) {
+          done = setField(
+            field,
+            fieldValue.filter((e) => {
+              const own = ownerOf(e);
+              if (own && own !== next) return false;
+              const rc = regionCanonPM(e);
+              return !rc.conflict && !(nextRegion && rc.key && rc.key !== nextRegion);
+            }),
+          ); /* DH1829D16-ZGP02 */
+          const rest = scopedOwners(safeGet(s, field), new Set());
+          if ([...rest].some((o) => o !== next)) done = setField(field, emptyScoped(field)) || done;
+        } else {
+          done = setField(field, emptyScoped(field));
+        }
+        if (done) cleared.push(field);
+      } else {
+        const owner = ownerOf(fieldValue);
+        if ((owner && owner !== next) || hasForeignRegionLabel(fieldValue)) {
+          if (setField(field, emptyScoped(field))) cleared.push(field);
+        }
+      }
+    }
+  };
+  if ((known && known !== next) || regionChanged) {
     clearAll();
+    // П25CV-QO01: legacy пол по голому ID при смене региона не
+    // усыновляется чужим регионом (парный ключ прежнего региона цел).
+    if (regionChanged) {
+      const floors = safeGet(s, 'careerFloorByAccount');
+      if (floors && typeof floors === 'object') {
+        try {
+          delete floors[next];
+        } catch (_e) { if (globalThis.__blitzNoteSwallowed) globalThis.__blitzNoteSwallowed(_e); }
+      }
+    }
+  } else if (known === next) {
+    cleanForeignLabels();
   } else if (!known) {
-    const foreignInCollections = SCOPED_COLLECTIONS.some((field) => {
-      const owners = scopedOwners(s[field], new Set());
-      return [...owners].some((o) => o !== next);
-    });
+    const foreignInCollections = SCOPED_COLLECTIONS.filter((f) => f !== 'seasonArchive').some(
+      (field) => {
+        // П28JC-ZS06
+        const owners = scopedOwners(safeGet(s, field), new Set());
+        return [...owners].some((o) => o !== next);
+      },
+    );
     if (foreignInCollections) {
       clearAll();
     } else {
       // Чистое legacy-усыновление: свои/немеченые данные остаются,
-      // помеченные чужие одиночные поля чистятся по одному.
-      for (const field of Object.keys(ACCOUNT_SCOPED_FIELDS)) {
-        const owner = ownerOf(s[field]);
-        if (owner && owner !== next) {
-          s[field] = emptyScoped(field);
-          cleared.push(field);
-        }
-      }
-      for (const field of ['snapshots', 'replayFeed', 'preliminaryBattles', 'seasonArchive']) {
-        if (!Array.isArray(s[field])) continue;
-        const before = s[field].length;
-        s[field] = s[field].filter((e) => !ownerOf(e) || ownerOf(e) === next);
-        if (s[field].length !== before && !cleared.includes(field)) cleared.push(field);
-      }
+      // помеченные чужие поля чистятся по одному (ПDO16/17-230).
+      cleanForeignLabels();
     }
   }
-  s.accountScopedOwnerId = id;
-  return { changed: cleared.length > 0, cleared: cleared, adopted: !known };
+  const ownerChanged =
+    safeGet(s, 'accountScopedOwnerId') !== id && setField('accountScopedOwnerId', id);
+  const regionMarkChanged =
+    !!nextRegion &&
+    safeGet(s, 'accountScopedOwnerRegion') !== nextRegion &&
+    setField('accountScopedOwnerRegion', nextRegion);
+  return {
+    changed: cleared.length > 0 || ownerChanged || regionMarkChanged,
+    cleared: cleared,
+    adopted: !known,
+  };
 }
 
 // ---------- п.3: кэш averages, единая схема ----------
@@ -162,24 +346,70 @@ function normalizeAveragesCache(raw) {
   if (
     typeof raw.time !== 'string' ||
     !Number.isFinite(Date.parse(raw.time)) ||
+    (/^\d{4}-\d{2}-\d{2}/.test(raw.time) && !validDateStr(raw.time.slice(0, 10))) || // CM25
     !data ||
     typeof data !== 'object' ||
     Array.isArray(data) ||
     !Object.keys(data).length
   )
     return null;
+  // FY29-230: data — глубокая копия: мутация возвращённого кэша не
+  // правит исходный store-объект (aliasing). Кэш по построению JSON.
+  // П29PZ29DH2106-PZ10: кап числа эталонов до глубокой копии.
+  const cappedData = {};
+  for (const k of Object.keys(data).slice(0, 5000)) cappedData[k] = data[k];
+  let dataCopy;
+  try {
+    dataCopy = JSON.parse(JSON.stringify(cappedData));
+  } catch (_e) {
+    return null; // несериализуемый кэш — не кэш
+  }
+  // JV16-230: невозможные эталоны (winrate 999, урон -5) в кэш не живут.
+  const badAvg = (v, hi) => v != null && (strictNum(v) == null || v < 0 || v > hi);
+  for (const k of Object.keys(dataCopy)) {
+    const e = dataCopy[k];
+    const muVals = e && typeof e === 'object' && e.mu && typeof e.mu === 'object' && !Array.isArray(e.mu) ? Object.values(e.mu) : [];
+    const hasMuNumber = muVals.some((v) => typeof v === 'number' && Number.isFinite(v) && v >= 0); // ПDH1849D16-ZGW05 компактная запись без числа в mu — не эталон
+    const hasLegacyNumber = e && typeof e === 'object' && ((typeof e.winrate === 'number' && Number.isFinite(e.winrate)) || (typeof e.avgDamage === 'number' && Number.isFinite(e.avgDamage)));
+    if (
+      !e ||
+      typeof e !== 'object' ||
+      Array.isArray(e) ||
+      badAvg(e.winrate, 100) ||
+      badAvg(e.avgDamage, 20000) ||
+      (!hasMuNumber && !hasLegacyNumber)
+    )
+      delete dataCopy[k];
+  }
+  if (!Object.keys(dataCopy).length) return null;
+  const fetchedRaw = strictNum(raw.fetchedAt);
   return {
     time: raw.time,
-    data: data,
-    fetchedAt: strictNum(raw.fetchedAt) != null && raw.fetchedAt >= 0 ? raw.fetchedAt : 0,
-    from: raw.from === 'live' || raw.from === 'bundled' ? raw.from : 'live',
+    data: dataCopy,
+    // JV16-230: fetchedAt — целая метка мс, не дробная.
+    fetchedAt: fetchedRaw != null && fetchedRaw >= 0 ? Math.floor(fetchedRaw) : 0,
+    // П28MN28-MN07: явное неизвестное/cache-stale происхождение — короткий TTL, не живой; legacy без from — прежний live.
+    from:
+      raw.from === 'bundled'
+        ? 'bundled'
+        : raw.from == null || raw.from === 'live'
+          ? 'live'
+          : 'cache-stale',
   };
 }
 function averagesCacheFresh(raw, now) {
   const c = normalizeAveragesCache(raw);
   const nowMs = strictNum(now);
   if (!c || nowMs == null) return null;
-  const ttl = c.from === 'bundled' ? AVERAGES_BUNDLED_TTL_MS : AVERAGES_LIVE_TTL_MS;
+  // ПDJ4-230: эталон из 2999 года — не свежий кэш.
+  // ES03: fetchedAt из абсурдного будущего и эталон старше года
+  // относительно now — не свежий, даже если пара согласована.
+  // П28JK-ZU06: дата эталона из будущего сверх скоса часов (2 дня
+  // на пояс/генерацию) — не свежий эталон, как у остальных меток.
+  if (Date.parse(c.time) > nowMs + 2 * 86400000) return null;
+  if (c.fetchedAt > Date.now() + 366 * 86400000) return null;
+  if (nowMs - Date.parse(c.time) > 366 * 86400000) return null;
+  const ttl = c.from === 'live' ? AVERAGES_LIVE_TTL_MS : AVERAGES_BUNDLED_TTL_MS; // П28MN28-MN07
   // ПО-230: fetchedAt в будущем (скачок часов назад после записи) —
   // кэш НЕ свежий на TTL+skew, а протухший: перечитаем эталон.
   if (c.fetchedAt > nowMs) return null;
@@ -190,8 +420,8 @@ function writeAveragesCache(compact, fetchedAt, from) {
   const out = {
     time: c.time,
     data: c.tanks,
-    fetchedAt: strictNum(fetchedAt) != null && fetchedAt >= 0 ? fetchedAt : 0,
-    from: from === 'bundled' ? 'bundled' : 'live',
+    fetchedAt: strictNum(fetchedAt) >= 0 ? Math.floor(fetchedAt) : 0, // JV16-230 целая метка
+    from: from === 'bundled' ? 'bundled' : from === 'live' ? 'live' : 'cache-stale', // П28MN28-MN07 запись неизвестного происхождения не штампуется живой
   };
   // Битый compact не штампуем свежим: мусор с fetchedAt=now выглядел
   // бы живым кэшем весь TTL.
@@ -200,12 +430,23 @@ function writeAveragesCache(compact, fetchedAt, from) {
 }
 // Bundled не вытесняет живой кэш с тем же или более свежим эталоном.
 function bundledMayReplace(raw, bundledTime) {
+  // FY06-230: 2026-02-31 не перекатывается на 3 марта и не вытесняет живой.
+  if (
+    typeof bundledTime === 'string' &&
+    /^\d{4}-\d{2}-\d{2}/.test(bundledTime) &&
+    !validDateStr(bundledTime.slice(0, 10))
+  )
+    return false;
   const c = normalizeAveragesCache(raw);
   if (!c) return true;
   if (c.from !== 'live') return true;
   const have = new Date(c.time).getTime();
   const offer = new Date(bundledTime).getTime();
-  return Number.isFinite(offer) && (!Number.isFinite(have) || offer > have);
+  // ПDJ4-230: bundled из далёкого будущего живой кэш не вытесняет;
+  // живой из далёкого будущего — битый, его заменить можно.
+  const absurdFuture = Date.now() + 2 * 86400000; // П28JK-ZU06 скос часов, не год
+  if (!Number.isFinite(offer) || offer > absurdFuture) return false;
+  return !Number.isFinite(have) || have > absurdFuture || offer > have;
 }
 
 // ---------- п.4: пустой тик без saveStore/broadcast ----------
@@ -215,7 +456,7 @@ function bundledMayReplace(raw, bundledTime) {
 const EMPTY_TICK_BROADCAST_MS = 60 * 1000;
 function emptyTickAction(state, now) {
   const s = state || {};
-  const material = !s.wasSkipped || s.hadError || s.wasOffline;
+  const material = s.wasSkipped === false || s.hadError === true || s.wasOffline === true; // ES21: только boolean, 'false' не truthy-строка
   const last = strictNum(s.lastBroadcastAt);
   const nowMs = strictNum(now);
   const stale =
@@ -227,53 +468,6 @@ function emptyTickAction(state, now) {
   return { save: material || stale, broadcast: material || stale, material: material };
 }
 
-// ---------- clamp'ы П5: честная дельта вместо clamp ----------
-// Дельта счётчиков: отрицательная или победы > боёв — противоречие
-// источников (устаревшая база/правка WG). Значение не подрезается:
-// производные null («—» в UI) + флаг contradiction с причиной.
-function honestDelta(cur, base) {
-  if (cur == null || base == null) return { value: null, contradiction: false };
-  const c = strictCount(cur);
-  const b = strictCount(base);
-  if (c == null || b == null) return { value: null, contradiction: true, reason: 'не счётчик' };
-  const d = c - b;
-  if (d < 0) return { value: null, contradiction: true, reason: 'счётчик уменьшился' };
-  return { value: d, contradiction: false };
-}
-function deltaView(cur, base) {
-  const b = honestDelta(cur && cur.battles, base && base.battles);
-  const w = honestDelta(cur && cur.wins, base && base.wins);
-  const dmg = honestDelta(cur && cur.damage, base && base.damage);
-  let contradiction = b.contradiction || w.contradiction || dmg.contradiction;
-  let wins = w.value;
-  let damage = dmg.value;
-  if (wins != null && b.value != null && wins > b.value) {
-    contradiction = true;
-    wins = null;
-  }
-  // 0 боёв при уроне/победах — противоречие, а не тихий 0.
-  if (b.value === 0 && ((wins != null && wins > 0) || (damage != null && damage > 0))) {
-    contradiction = true;
-    wins = wins === 0 ? wins : null;
-    damage = damage === 0 ? damage : null;
-  }
-  // Боёв дельта невозможна — зависимые победы/урон тоже скрыты, а не
-  // показаны частично поверх противоречия.
-  if (b.contradiction) {
-    wins = null;
-    damage = null;
-  }
-  const battles = b.value;
-  return {
-    battles: battles,
-    wins: wins,
-    damage: damage,
-    winrate: battles && wins != null ? +((100 * wins) / battles).toFixed(2) : null,
-    avgDamage: battles && damage != null ? Math.round(damage / battles) : null,
-    contradiction: contradiction,
-    note: contradiction ? 'Цифры источников расходятся — значение скрыто, а не подогнано.' : null,
-  };
-}
 // Доля part/whole в процентах: part > whole — противоречие, не 100%.
 // NaN/строка/bool — тоже противоречие, не тихий null без флага.
 function honestPct(part, whole) {
@@ -283,137 +477,45 @@ function honestPct(part, whole) {
   if (p == null || w == null || w < 0) return { value: null, contradiction: true };
   if (w === 0) return { value: null, contradiction: p !== 0 };
   if (p < 0 || p > w) return { value: null, contradiction: true };
-  return { value: +((p / w) * 100).toFixed(2), contradiction: false };
+  // ES27: 99,999% не становится 100 (граница цвета/сообщения), и
+  // ненулевая доля не становится 0.
+  // П26DW-TJ03: точное half-up по целым счётчикам (BigInt), float
+  // toFixed на границе половины расходился с карьерой/сессией.
+  let value =
+    Number.isSafeInteger(p) && Number.isSafeInteger(w)
+      ? Number((10000n * BigInt(p) * 2n + BigInt(w)) / (2n * BigInt(w))) / 100
+      : +((p / w) * 100).toFixed(2);
+  if (p < w && value >= 100) value = 99.99;
+  if (p > 0 && value <= 0) value = 0.01;
+  return { value: value, contradiction: false };
+}
+// ПDH1049D15-YR06: среднее до сотых из целых счётчиков — точный
+// half-up (BigInt), не float toFixed (107/40=2,675 -> 2,68, не 2,67).
+function ratio2(num, den) {
+  if (!Number.isSafeInteger(num) || !Number.isSafeInteger(den) || num < 0 || den <= 0)
+    return typeof num === 'number' && typeof den === 'number' && den > 0 && num >= 0
+      ? +(num / den).toFixed(2)
+      : null;
+  return Number((200n * BigInt(num) + BigInt(den)) / (2n * BigInt(den))) / 100;
 }
 
-// ---------- п.5: валидатор цифр длинных ИИ-разборов ----------
-// Разрешены числа из промпта (данные + структура ответа), их округления
-// и дополнение до 100; малые целые 0–10 — счёт
-// советов/боёв. URL и markdown запрещены. Число вне списка = выдумано:
-// разбор не показывается и не кэшируется, остаётся локальный.
-function extractNumbers(text) {
-  const out = [];
-  // ПАИК230: русский формат тысяч «1 841» / «29 209» (пробел/NBSP) —
-  // одно число, а не «1» и выдуманное «841».
-  const re = /-?\d{1,3}(?:[  ]\d{3})+(?:[.,]\d+)?|-?\d+(?:[.,]\d+)?(?:[eE][+-]?\d+)?/g;
-  const src = String(text || '');
-  let m = re.exec(src);
-  while (m) {
-    out.push({
-      raw: m[0],
-      index: m.index,
-      value: Number(m[0].replace(/[  ]/g, '').replace(',', '.')),
-    });
-    m = re.exec(src);
-  }
-  return out;
-}
-function allowedNumberSet(promptText) {
-  const base = extractNumbers(promptText).map((n) => n.value);
-  const allowed = new Set(base);
-  for (const v of base) {
-    allowed.add(Math.round(v));
-    allowed.add(Math.round(v * 10) / 10);
-    allowed.add(Math.round(v * 100) / 100);
-    if (v >= 0 && v <= 100) allowed.add(+(100 - v).toFixed(2));
-  }
-  return allowed;
-}
-// ПАИК230: разность пары чисел — честный вывод только когда текст
-// явно называет её разностью («выше на 109», «разница 109»). Без
-// обозначения та же разность — выдуманный факт (бои−победы=11114
-// как «средний урон» больше не проходит).
-function differenceNumberSet(promptText) {
-  const base = extractNumbers(promptText).map((n) => n.value);
-  const diffs = new Set();
-  const uniq = Array.from(new Set(base)).slice(0, 120);
-  for (const a of uniq) {
-    for (const b of uniq) {
-      diffs.add(+(a - b).toFixed(2));
-      diffs.add(Math.round(a - b));
-    }
-  }
-  return diffs;
-}
-function validateAiLongText(text, promptText) {
-  const t = String(text || '').trim();
-  const prompt = String(promptText || '');
-  const reasons = [];
-  if (!t) reasons.push('пустой ответ');
-  // Длинный разбор не бывает «Ок.»: минимум длины, цифра и русский.
-  if (t && t.length < 80) reasons.push('слишком короткий разбор');
-  if (t && !/\d/.test(t)) reasons.push('нет цифр из данных');
-  const letters = t.match(/[A-Za-zА-Яа-яЁё]/g) || [];
-  const cyr = t.match(/[А-Яа-яЁё]/g) || [];
-  if (letters.length > 0 && cyr.length / letters.length < 0.5) reasons.push('не русский текст');
-  if (/https?:\/\/|www\.|\b[a-z0-9-]+\.(?:com|net|org|ru|example|io|dev|gg)\b/i.test(t))
-    reasons.push('URL в ответе');
-  if (/<\/?[a-z][^>]*>/i.test(t)) reasons.push('HTML в ответе');
-  if (/\*\*|__|^#{1,6}\s/m.test(t)) reasons.push('markdown в ответе');
-  // Сущности, которых нет в данных, не выдумываются даже без чисел:
-  // карта/фраги/кредиты/медали/захват в ответе при отсутствии в
-  // промпте — выдумка (в реальном промпте запрет их упоминает, и
-  // тогда основа есть в промпте и проверка не срабатывает ложно).
-  const lowerText = t.toLowerCase();
-  const lowerPrompt = prompt.toLowerCase();
-  for (const stem of ['карт', 'фраг', 'кредит', 'медал', 'захват баз', 'противник']) {
-    if (lowerText.includes(stem) && !lowerPrompt.includes(stem))
-      reasons.push('выдуманная сущность: ' + stem);
-  }
-  // Числа прописью крупного порядка («сто тысяч») — та же выдуманная
-  // цифра, что и 100000: в данных их нет — разбор отклоняется.
-  const spelled =
-    /(?<![A-Za-zА-Яа-яЁё])(сто|двести|триста|четыреста|пятьсот|шестьсот|семьсот|восемьсот|девятьсот|тысяча|тысячи|тысяч|миллион[а-яё]*|миллиард[а-яё]*)(?![A-Za-zА-Яа-яЁё])/iu;
-  const spelledMatch = t.match(spelled);
-  if (spelledMatch && !lowerPrompt.includes(spelledMatch[1].toLowerCase()))
-    reasons.push('число прописью не из данных: ' + spelledMatch[1]);
-  const allowed = allowedNumberSet(prompt);
-  const diffs = differenceNumberSet(prompt);
-  const bad = [];
-  for (const n of extractNumbers(t)) {
-    const v = n.value;
-    if (Number.isInteger(v) && v >= 0 && v <= 10) continue;
-    if (allowed.has(v)) continue;
-    const before = t.slice(Math.max(0, n.index - 40), n.index).toLowerCase();
-    if (
-      diffs.has(v) &&
-      /(выше|ниже|больше|меньше|разниц|прирост|отста|опережа|добавил|потерял|на\s*$|\+$|-$)/.test(
-        before,
-      )
-    )
-      continue;
-    // Округление модели разрешено только в сторону меньшей точности:
-    // целое от разрешённого или 1 знак от разрешённого с 2+ знаками.
-    // 62,4 при данных 62,0 округлением не является.
-    const isRounding = [...allowed].some(
-      (a) =>
-        (Number.isInteger(v) && Math.round(a) === v) ||
-        (Math.round(v * 10) / 10 === v && Math.round(a * 10) / 10 === v && a !== v),
-    );
-    if (isRounding) continue;
-    bad.push(n.raw);
-  }
-  if (bad.length) reasons.push('числа не из данных: ' + bad.slice(0, 5).join(', '));
-  return { ok: reasons.length === 0, reasons: reasons, badNumbers: bad };
-}
-
-// ---------- 07:26 (б): CSV для Excel RU ----------
-// BOM (кириллица не кракозябры), разделитель ';', десятичная запятая
-// у чисел, нейтрализация формульных префиксов текстовых ячеек (OWASP).
+const canonLangOC = (l) => { const b = typeof l === 'string' ? l.trim().toLowerCase().split(/[-_]/)[0] : l; return b === 'ua' ? 'uk' : b; }; // П28OC28DH-OC15 канон языка CSV
+const safeLenOC = (a) => { try { return a.length; } catch (_e) { return 0; } }; // П28OC28DH-OC11 бросающий length; BOM, разделитель, нейтрализация формул ниже
 // 1e-21 -> 0.000...001 точной развёрткой экспоненты, а не toFixed(20),
 // который превращал малое число в ложный 0.
 function expandExponential(s) {
   const m = /^(-?)(\d+)(?:\.(\d+))?[eE]([+-]?\d+)$/.exec(s);
   if (!m) return s;
   const digits = m[2] + (m[3] || '');
-  const point = m[2].length + Number(m[4]);
+  const point = m[2].length + +m[4]; // regex-группа: [+-]?цифры
   let out;
   if (point <= 0) out = '0.' + '0'.repeat(-point) + digits;
   else if (point >= digits.length) out = digits + '0'.repeat(point - digits.length);
   else out = digits.slice(0, point) + '.' + digits.slice(point);
   return m[1] + out;
 }
-function csvCell(value) {
+function csvCell(value, lang) {
+  lang = canonLangOC(lang); // П28OC28DH-OC15
   if (value == null) return '""';
   if (typeof value === 'number' && !Number.isFinite(value)) return '""'; // NaN/Infinity — пусто
   if (typeof value === 'number' && Number.isFinite(value)) {
@@ -421,370 +523,136 @@ function csvCell(value) {
     // Excel RU иначе не применяет десятичную запятую.
     let s = String(value);
     if (/e/i.test(s)) s = expandExponential(s);
-    return '"' + s.replace('.', ',') + '"';
+    return '"' + (lang === 'en' ? s : s.replace('.', ',')) + '"';
+  }
+  // JV24-230: бросающий toString — пустая ячейка, не падение экспорта.
+  let rawText;
+  try {
+    rawText = String(value);
+  } catch (_e) {
+    return '""';
   }
   // Формула после BOM/ZWSP — та же формула: невидимый префикс срезаем.
-  let s = String(value).replace(/^[\ufeff\u200b-\u200f\u202a-\u202e\u2060\u2066-\u2069]+/, '');
-  if (/^\s*[=+\-@\t\r|]/.test(s)) s = "'" + s;
+  /* П25CI-PF05: кап ячейки 10000, как spreadsheetXml, с пометкой */
+  const rawCapped =
+    rawText.length > 10000
+      ? rawText.slice(0, 10000).replace(/[\uD800-\uDBFF]$/, '') + (lang === 'en' ? '…[truncated]' : lang === 'uk' ? '…[обрізано]' : '…[обрезано]') /* DH0746D16-WV01 маркер обрезки по языку экспорта */
+      : rawText;
+  let s = rawCapped.replace(
+    /^(?:[\ufeff\u00ad\u061c\u180e\u200b-\u200f\u202a-\u202e\u2060-\u2064\u2066-\u206f\u0085\u115f\u1160\u2800\u3164\uffa0]|[\ufe00-\ufe0f]|\u034f|\u17b4|\u17b5|\u{E0001}|[\u{E0020}-\u{E007F}]|[\u{E0100}-\u{E01EF}])+/u,
+    '',
+  ); // DY08
+  // П23U-BF2: % — формульный префикс; пробелы/невидимки/управляющие в
+  // любом порядке перед формулой её не прячут (таблицы их срезают).
+  // П23BC-ET05: управляющие внутри ячейки вырезаются (таб/переводы строк в кавычках сохраняются)
+  // biome-ignore lint/suspicious/noControlCharactersInRegex: управляющие вырезаются намеренно
+  s = s.replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f-\u009f\u200b\u061c\u200e\u200f\u202a-\u202e\u2060-\u2064\u2066-\u206f]/g, ''); // ПDH0559D16-WB03 единый канон C1+ZWSP, как web; ПDH0129D17-ZLS02 внутренний bidi вырезается целиком, как spreadsheetXml
+  if (
+    // biome-ignore lint/suspicious/noControlCharactersInRegex: управляющие перед формулой проверяются намеренно
+    /^(?:[\s\u0000-\u001f\u007f-\u009f\ufeff\u00ad\u061c\u180e\u200b-\u200f\u202a-\u202e\u2060-\u2064\u2066-\u206f\u115f\u1160\u2800\u3164\uffa0]|[\ufe00-\ufe0f]|\u034f|\u17b4|\u17b5|\u{E0001}|[\u{E0020}-\u{E007F}]|[\u{E0100}-\u{E01EF}])*[=+\-@|%\uff1d\uff0b\uff0d\uff20\uff5c\uff05\u2212]/u.test(
+      s,
+    )
+  )
+    s = "'" + s;
   return '"' + s.replace(/"/g, '""') + '"';
 }
-function buildCsv(rows) {
-  const lines = (Array.isArray(rows) ? rows : []).map((row) =>
-    (Array.isArray(row) ? row : row == null ? [] : [row]).map(csvCell).join(';'),
-  );
-  return '\ufeff' + lines.join('\r\n') + '\r\n';
-}
-
-// ---------- 07:26 (а): импорт настроек — белый список ----------
-// Consent-переключатели файл не меняет никогда: канал обновлений,
-// автозапуск, отправка отчётов/аналитики, аппаратное ускорение и
-// ручной режим обновления (0) включаются только руками в UI.
-// Остальное — та же валидация, что save-settings: тип/диапазон/enum,
-// мусор пропускается с честным списком, прежнее значение сохраняется.
-// ПИМП230: consent-функции файл не включает никогда — только руками
-// в UI: детект игры, OCR-попап, вотч реплеев, Discord, речь, ИИ,
-// click-through/content-protection виджета, онбординг/тур.
-const CONSENT_FIELDS = [
-  'betaChannel',
-  'betaChannelChoice',
-  'autostart',
-  'autostartPath',
-  'autostartExplicitOffAt',
-  'errorReporting',
-  'analyticsOptIn',
-  'gpuSafeMode',
-  'autoDetectGame',
-  'autoSessionOnGameLaunch',
-  'ocrResultPopup',
-  'replayWatch',
-  'discordEnabled',
-  'speechEnabled',
-  'aiEnabled',
-  'widgetClickThrough',
-  'widgetContentProtection',
-  'onboardingDone',
-  'tourDone',
-];
-const BOOL_FIELDS = [
-  'ollama',
-  'notifyAfterBattle',
-  'battlePopups',
-  'popupModel',
-  'popupAdvice',
-  'confetti',
-  'colorblind',
-  'animatedBg',
-  'widgetShowSession',
-  'widgetShowTank',
-  'widgetLocked',
-  'widgetIcons',
-  'widgetTiltFree',
-  'widgetOnboarded',
-  'widgetAutoPhase',
-  'widgetDocked',
-  'widgetAutoShow',
-  'widgetAutoHide',
-  'widgetPulse',
-  'widgetAiAdvice',
-  'widgetTiltWarning',
-  'widgetAutoCompact',
-  'widgetSnapEdges',
-  'widgetGoalShow',
-  'widgetSparkline',
-  'widgetCountUp',
-];
-const ENUM_FIELDS = {
-  aiProvider: ['pollinations', 'deepseek', 'openrouter'],
-  theme: [
-    'battle',
-    'metal',
-    'sunset',
-    'classic',
-    'emblem',
-    'dawn_battle',
-    'winter_battle',
-    'desert_battle',
-    'night_city_ruins',
-    'hangar',
-    'forest_fog',
-    'night_explosions',
-    'coast_battle',
-    'thunderstorm',
-    'mountain_sunset',
-    'city_day',
-    'autumn_forest',
-    'swamp_fog',
-    'steppe',
-    'industrial',
-    'river_bridge',
-    'snow_mountains',
-    'airfield',
-    'castle_ruins',
-    'aurora',
-  ],
-  uiTheme: ['premium', 'military', 'neon', 'light', 'emerald', 'ice'],
-  accent: ['orange', 'blue', 'green', 'purple', 'red'],
-  widgetAccent: ['', 'orange', 'blue', 'green', 'purple', 'red'],
-  uiStyle: ['classic', 'rounded', 'strict'],
-  colorScheme: ['dark', 'light'],
-  bgFxVariant: ['off', 'sparks', 'fire', 'smoke', 'snow', 'rain', 'aurora'],
-  widgetSize: ['compact', 'medium', 'wide'],
-  widgetFontSize: ['small', 'medium', 'large'], // ПJ-ИМПОРТ230: после миграции размера сворачиваются в widgetScale (см. конец sanitize)
-  widgetBg: ['dark', 'transparent', 'tank'],
-  popupTemplate: ['always', 'win', 'record', 'streak', 'off'],
-  popupPosition: ['bottom-right', 'bottom-left', 'top-right', 'top-left', 'widget-display'],
-  soundTheme: ['off', 'classic', 'soft', 'arcade'],
-  language: ['ru', 'en', 'uk'],
-  closeBehavior: ['tray', 'exit', 'ask'],
-  sessionModes: ['all', 'regular', 'rated'],
-};
-// ПJ-ИМПОРТ230: удалённые управления (ПЧ-дубли) импортом не воскресают
-// и не числятся applied — честный skipped.
-const DEAD_IMPORT_FIELDS = ['popupPreset', 'widgetHoverDimLevel', 'widgetHoverDim'];
-const INT_RANGE_FIELDS = new Set(['sessionAutoResetHour', 'popupDurationSec']);
-const RANGE_FIELDS = {
-  widgetOpacity: [0, 1],
-  widgetStatsOpacity: [0, 1],
-  speechRate: [0.5, 2],
-  popupDurationSec: [0, 120],
-  widgetScale: [0.5, 2],
-  widgetTextScale: [0.8, 1.4],
-  sessionAutoResetHour: [0, 23],
-};
-const TEXT_FIELDS = { aiModel: 128, widgetDisplay: 64, replayDir: 512, widgetFontFamily: 64 };
-const IMPORT_REFRESH_INTERVALS = [1000, 5000, 30000, 60000, 120000, 300000];
-function sanitizeImportedSettings(input, current) {
-  const src = input && typeof input === 'object' && !Array.isArray(input) ? input : {};
-  const out = Object.assign({}, current || {});
-  const applied = [];
-  const skipped = [];
-  const skip = (field, reason) => skipped.push({ field: field, reason: reason });
-  for (const field of Object.keys(src)) {
-    const v = src[field];
-    if (DEAD_IMPORT_FIELDS.includes(field)) {
-      skip(field, 'управление удалено — значение не применяется');
-    } else if (CONSENT_FIELDS.includes(field)) {
-      skip(field, 'включается только вручную в настройках');
-    } else if (BOOL_FIELDS.includes(field)) {
-      if (typeof v === 'boolean') {
-        out[field] = v;
-        applied.push(field);
-      } else skip(field, 'нужен boolean');
-    } else if (Object.hasOwn(ENUM_FIELDS, field)) {
-      if (typeof v === 'string' && ENUM_FIELDS[field].includes(v)) {
-        out[field] = v;
-        applied.push(field);
-      } else skip(field, 'значение вне списка');
-    } else if (Object.hasOwn(RANGE_FIELDS, field)) {
-      const r = RANGE_FIELDS[field];
-      if (
-        typeof v === 'number' &&
-        Number.isFinite(v) &&
-        v >= r[0] &&
-        v <= r[1] &&
-        (!INT_RANGE_FIELDS.has(field) || Number.isInteger(v))
-      ) {
-        out[field] = v;
-        applied.push(field);
-      } else skip(field, 'число вне диапазона ' + r[0] + '–' + r[1]);
-    } else if (Object.hasOwn(TEXT_FIELDS, field)) {
-      const t = SettingsValidate.validateShortText(v, TEXT_FIELDS[field]);
-      if (t != null) {
-        out[field] = t;
-        applied.push(field);
-      } else skip(field, 'нужна строка');
-    } else if (field === 'nickname') {
-      const nick = SettingsValidate.validateNickname(v);
-      if (nick) {
-        out.nickname = nick;
-        applied.push(field);
-      } else skip(field, 'невалидный ник');
-    } else if (field === 'region') {
-      const region = SettingsValidate.validateRegion(v);
-      if (region) {
-        out.region = region;
-        applied.push(field);
-      } else skip(field, 'регион вне eu/na/asia');
-    } else if (field === 'refreshIntervalMs') {
-      if (IMPORT_REFRESH_INTERVALS.includes(v)) {
-        out.refreshIntervalMs = v;
-        applied.push(field);
-      } else skip(field, 'интервал вне списка (ручной режим — только в UI)');
-    } else if (field === 'widgetHotkey' || field === 'widgetViewHotkey') {
-      // ПХОТ229: тот же validateAccelerator, что в настройках: валидная
-      // Ctrl+Shift+, проходит, Shift+B/Cmd+B/мусор — нет. Пустая = выкл.
-      if (v === '') {
-        out[field] = '';
-        applied.push(field);
-      } else if (typeof v === 'string' && v.length <= 64) {
-        const hv = Hotkeys.validateAccelerator(v);
-        if (hv.ok) {
-          out[field] = hv.accelerator;
-          applied.push(field);
-        } else skip(field, 'невалидная горячая клавиша: ' + hv.message);
-      } else skip(field, 'невалидная горячая клавиша');
-    } else if (field === 'widgetStats') {
-      const known = ['winrate', 'damage', 'battles', 'survival'];
-      if (
-        v &&
-        typeof v === 'object' &&
-        !Array.isArray(v) &&
-        known.some((k) => typeof v[k] === 'boolean')
-      ) {
-        const cur = out.widgetStats && typeof out.widgetStats === 'object' ? out.widgetStats : {};
-        const curBool = (x, def) =>
-          x === true || x === 'true' || x === 1
-            ? true
-            : x === false || x === 'false' || x === 0
-              ? false
-              : def;
-        out.widgetStats = {
-          winrate: typeof v.winrate === 'boolean' ? v.winrate : curBool(cur.winrate, true),
-          damage: typeof v.damage === 'boolean' ? v.damage : curBool(cur.damage, true),
-          battles: typeof v.battles === 'boolean' ? v.battles : curBool(cur.battles, true),
-          survival: typeof v.survival === 'boolean' ? v.survival : curBool(cur.survival, false),
-        };
-        applied.push(field);
-      } else skip(field, 'нужен объект хотя бы с одним известным флагом');
-    } else if (field === 'widgetRows') {
-      const ROW_IDS = [
-        'winrate',
-        'damage',
-        'battles',
-        'survival',
-        'streak',
-        'sessionBattles',
-        'accuracy',
-        'frags',
-        'lifetime',
-        'xp',
-        'spotted',
-        'battleDamage',
-        'battleAssist',
-        'battleBlocked',
-      ];
-      const seenRows = new Set();
-      const rowsOk =
-        Array.isArray(v) &&
-        v.length > 0 &&
-        v.length <= ROW_IDS.length &&
-        v.every((x) => {
-          if (!x || typeof x !== 'object' || Array.isArray(x)) return false;
-          if (!ROW_IDS.includes(x.id) || seenRows.has(x.id)) return false;
-          if (x.on != null && typeof x.on !== 'boolean') return false;
-          if (x.sep != null && typeof x.sep !== 'boolean') return false;
-          seenRows.add(x.id);
-          return true;
-        });
-      if (rowsOk) {
-        out.widgetRows = v.map((x) => ({ id: x.id, on: x.on !== false, sep: x.sep === true }));
-        applied.push(field);
-      } else skip(field, 'строки виджета вне белого списка или с дублями');
-    } else if (
-      field === 'widgetViewsEnabled' ||
-      field === 'widgetColorThresholds' ||
-      field === 'questsUnlocked'
-    ) {
-      skip(field, 'сложная структура импортом не переносится');
-    } else if (field === 'widgetProfiles') {
-      skip(field, 'профили виджета импортом не переносятся');
-    } else {
-      skip(field, 'поле не в белом списке импорта');
+function buildCsv(rows, lang) {
+  // П23BC-ET06: en Excel — разделитель-запятая; ru/uk — точка с запятой
+  // ПBQ-GA13: кап строк с честным признаком обрезки (как spreadsheetXml).
+  lang = canonLangOC(lang); const sep = lang === 'en' ? ',' : ';'; // П28OC28DH-OC15
+  const all = Array.isArray(rows) ? rows : []; const allLenOC = safeLenOC(all); // П28OC28DH-OC11
+  const capped = [];
+  for (let ci2 = 0; ci2 < Math.min(allLenOC, 5000); ci2++) {
+    try {
+      capped.push(all[ci2]);
+    } catch (_e) {
+      capped.push(null);
     }
-  }
-  // ПJ-ИМПОРТ230: импорт согласован с normalize — семантика, а не
-  // applied-отчёт при мёртвом значении.
-  // B1: widgetBg='transparent' = «фона нет»: dark + opacity 0, иначе
-  // normalize молча делал dark при opacity 0.8 и вид менялся.
-  if (src.widgetBg === 'transparent' && applied.includes('widgetBg')) {
-    out.widgetBg = 'dark';
-    out.widgetOpacity = 0;
-    const oi = applied.indexOf('widgetOpacity');
-    if (oi >= 0) {
-      applied.splice(oi, 1);
-      skip('widgetOpacity', 'transparent означает фон 0% — непрозрачность задана им');
+  } // DH1649-KZ02 slice дёргал getter строки
+  if (allLenOC > capped.length)
+    capped.push([
+      lang === 'en'
+        ? 'Shown rows: ' + capped.length.toLocaleString('en-US') + ' of ' + allLenOC.toLocaleString('en-US') + ' — the rest are truncated' /* ПDH0544D16-VY06 группировка тысяч CSV */
+        : lang === 'uk'
+          ? 'Показано рядків: ' + capped.length.toLocaleString('uk-UA') + ' з ' + allLenOC.toLocaleString('uk-UA') + ' — решта обрізана' /* ПDH0544D16-VY06 */
+          : 'Показано строк: ' + capped.length.toLocaleString('ru-RU') + ' из ' + allLenOC.toLocaleString('ru-RU') + ' — остальные обрезаны', /* ПDH0544D16-VY06 */
+    ]);
+  // DH1649-KZ02: бросающий getter строки/ячейки — пустая строка/ячейка,
+  // не падение всего экспорта (как spreadsheetXml).
+  const lines = [];
+  let truncatedNote = false;
+  let totalCapHit = false; /* П26EE-UG10: счёт показанных строк при суммарном капе */
+  let shownRows = 0;
+  let totalChars = 0;
+  for (let ri = 0; ri < capped.length; ri++) {
+    let row = null;
+    try {
+      row = capped[ri];
+    } catch (_e) {
+      row = null;
     }
+    const cells = Array.isArray(row) ? row : row == null ? [] : [row]; const cellsLenOC = safeLenOC(cells); // П28OC28DH-OC11
+    /* П25CI-PF05: кап ширины 64 колонки, как spreadsheetXml */
+    if (cellsLenOC > 64) truncatedNote = true;
+    // DH2219-PU09: кап ячейки 10000 ставит итоговую пометку обрезки.
+    for (let cci = 0; cci < Math.min(cellsLenOC, 64); cci++) {
+      try {
+        if (typeof cells[cci] === 'string' && cells[cci].length > 10000) truncatedNote = true;
+      } catch (_e) { if (globalThis.__blitzNoteSwallowed) globalThis.__blitzNoteSwallowed(_e);
+        /* getter — пустая ячейка ниже */
+      }
+    }
+    const parts = [];
+    for (let ci = 0; ci < Math.min(cellsLenOC, 64); ci++) {
+      let v = '';
+      try {
+        v = cells[ci];
+      } catch (_e) {
+        v = '';
+      }
+      parts.push(csvCell(v, lang));
+    }
+    const line = parts.join(sep);
+    /* П25CI-PF05: суммарный бюджет выхода ~10 МБ, как spreadsheetXml */
+    if (totalChars + line.length > 9999000) {
+      truncatedNote = true;
+      totalCapHit = true; /* П26EE-UG10 */
+      break;
+    }
+    totalChars += line.length + 2;
+    lines.push(line);
+    if (ri < Math.min(allLenOC, 5000)) shownRows += 1;
   }
-  // B3: размер/шрифт после выполненной миграции размера — мёртвые
-  // контролы: сворачиваем в widgetScale тем же fold, что миграция и
-  // save-settings, и сбрасываем legacy-значения в medium.
-  const sizeGuardDone =
-    out.widgetSizeControlsMigratedPv228 === true ||
-    out.widgetSizeControlsMigratedPv228 === 1 ||
-    out.widgetSizeControlsMigratedPv228 === 'true';
-  if (sizeGuardDone && (applied.includes('widgetSize') || applied.includes('widgetFontSize'))) {
-    out.widgetScale = WidgetLayout.foldSizeControls(
-      typeof out.widgetScale === 'number' ? out.widgetScale : 1,
-      applied.includes('widgetSize') ? out.widgetSize : 'medium',
-      applied.includes('widgetFontSize') ? out.widgetFontSize : 'medium',
-      1,
+  if (truncatedNote)
+    lines.push(
+      csvCell(
+        totalCapHit
+          ? lang === 'en'
+            ? 'Shown rows: ' +
+              shownRows.toLocaleString('en-US') +
+              ' of ' +
+              allLenOC.toLocaleString('en-US') + /* ПDH0544D16-VY06 */
+              ' — truncated: cell/column/total size cap'
+            : lang === 'uk'
+              ? 'Показано рядків: ' +
+                shownRows.toLocaleString('uk-UA') +
+                ' з ' +
+                allLenOC.toLocaleString('uk-UA') + /* ПDH0544D16-VY06 */
+                ' — обрізано: кап ячейки/колонок/розміру'
+              : 'Показано строк: ' +
+                shownRows.toLocaleString('ru-RU') +
+                ' из ' +
+                allLenOC.toLocaleString('ru-RU') + /* ПDH0544D16-VY06 */
+                ' — обрезано: кап ячейки, колонок или суммарного размера'
+          : lang === 'en'
+            ? 'Truncated: cell/column/total size cap'
+            : lang === 'uk'
+              ? 'Обрізано: кап ячейки/колонок/розміру'
+              : 'Обрезано: кап ячейки, колонок или суммарного размера',
+        lang,
+      ),
     );
-    out.widgetSize = 'medium';
-    out.widgetFontSize = 'medium';
-    if (!applied.includes('widgetScale')) applied.push('widgetScale');
-  }
-  // B5: одна правда попапов — шаблон 'off' выключает тумблер,
-  // выключенный тумблер форсит шаблон 'off' (как normalizePopupSettings).
-  if (applied.includes('battlePopups') || applied.includes('popupTemplate')) {
-    if (out.popupTemplate === 'off') out.battlePopups = false;
-    else if (out.battlePopups === false) out.popupTemplate = 'off';
-  }
-  return { settings: out, applied: applied, skipped: skipped };
-}
-// Сессия/цели/вотчлист из файла: только числовые/строковые поля
-// известной формы, иначе блок пропускается целиком (официальная
-// статистика файлом не мутирует — это локальные базы, но мусор в них
-// даёт ложные дельты, поэтому та же честность).
-function sanitizeImportedSession(v) {
-  if (!v || typeof v !== 'object' || Array.isArray(v)) return null;
-  const numFields = [
-    'baseBattles',
-    'baseDamage',
-    'baseWins',
-    'battles',
-    'damage',
-    'wins',
-    'baseFrags',
-    'baseXp',
-    'baseSpotted',
-    'baseHits',
-    'baseShots',
-    'baseSurvived',
-    'baseBattleTime',
-    'baseDroppedCapture',
-  ];
-  const out = {};
-  for (const f of numFields) {
-    if (v[f] == null) continue;
-    if (strictCount(v[f]) == null) return null;
-    out[f] = v[f];
-  }
-  const pairOk = (a, b) => out[a] == null || out[b] == null || out[a] <= out[b];
-  if (!pairOk('wins', 'battles')) return null;
-  if (!pairOk('baseWins', 'baseBattles')) return null;
-  if (!pairOk('baseHits', 'baseShots')) return null;
-  if (!pairOk('baseSurvived', 'baseBattles')) return null;
-  if (out.baseFrags != null && out.baseBattles != null && out.baseFrags > 7 * out.baseBattles)
-    return null;
-  if (typeof v.startedAt !== 'string') return null;
-  const startedMs = Date.parse(v.startedAt);
-  if (!Number.isFinite(startedMs) || startedMs > Date.now() + 5 * 60 * 1000) return null;
-  out.startedAt = new Date(startedMs).toISOString();
-  if (v.gameDay != null) {
-    if (!validDateStr(v.gameDay)) return null;
-    const tomorrow = new Date(Date.now() + 86400000).toISOString().slice(0, 10);
-    if (v.gameDay > tomorrow) return null;
-    out.gameDay = v.gameDay;
-  }
-  return out;
-}
-function sanitizeImportedDailyGoals(v) {
-  if (!v || typeof v !== 'object') return null;
-  const b = strictInt(v.targetBattles);
-  const w = strictNum(v.targetWinrate);
-  if (b == null || b < 0 || b > 1000) return null;
-  if (w == null || w < 0 || w > 100) return null;
-  return { targetBattles: b, targetWinrate: w };
+  return '\ufeff' + lines.join('\r\n') + '\r\n';
 }
 
 module.exports = {
@@ -800,6 +668,7 @@ module.exports = {
   honestDelta: honestDelta,
   deltaView: deltaView,
   honestPct: honestPct,
+  ratio2: ratio2,
   validateAiLongText: validateAiLongText,
   buildCsv: buildCsv,
   csvCell: csvCell,
