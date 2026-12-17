@@ -7,7 +7,7 @@
 // выдумывает (tournamentBattles: 0), поэтому totalBattles = 36 102,
 // а не 39 071 из профиля. Это честно и задокументировано.
 'use strict';
-const assert = require('assert');
+const assert = require('node:assert');
 const C = require('./blitz-core.js');
 
 let n = 0;

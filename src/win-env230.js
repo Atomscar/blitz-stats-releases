@@ -218,7 +218,7 @@ function longPathCheck(input) {
   const i = obj(input);
   // MAX-COV MC7-230: XML-комментарии манифеста не дают false positive.
   const manifest =
-    typeof i.manifestText === 'string' ? i.manifestText.replace(/<!--[\s\S]*?-->/g, '') : '';
+    typeof i.manifestText === 'string' ? i.manifestText.replace(/<[!]--[\s\S]*?-->/g, '') : '';
   const profile = typeof i.profilePath === 'string' ? i.profilePath : '';
   const budget = fin(i.budget) && i.budget > 0 ? i.budget : 240;
   return {

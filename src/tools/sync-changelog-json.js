@@ -16,8 +16,8 @@
 // Запуск (из src-build/): node tools/sync-changelog-json.js
 // После каждой правки changelog.json (новый релиз) — запустить снова.
 
-const fs = require('fs');
-const path = require('path');
+const fs = require('node:fs');
+const path = require('node:path');
 
 const root = path.join(__dirname, '..');
 const jsonPath = path.join(root, 'changelog.json');

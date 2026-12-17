@@ -27,8 +27,8 @@
 //     таймаутом 30 с (ready-to-show), каждый шаг пишется в driver.log
 //     с меткой времени — в артефактах видно, на каком шаге всё встало.
 const { _electron: electron } = require('@playwright/test');
-const fs = require('fs');
-const path = require('path');
+const fs = require('node:fs');
+const path = require('node:path');
 
 const CANDIDATES = [
   'C:\\Program Files\\Blitz Stats\\Blitz Stats.exe',

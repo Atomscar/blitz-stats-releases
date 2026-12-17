@@ -8,9 +8,9 @@
 // ассетов без перегенерации краснит гейт, ручная правка манифеста запрещена.
 // Выход 0 — все круги зелёные, иначе 1. Сеть не используется.
 
-const fs = require('fs');
-const path = require('path');
-const crypto = require('crypto');
+const fs = require('node:fs');
+const path = require('node:path');
+const crypto = require('node:crypto');
 
 const ROOT = path.join(__dirname, '..');
 const OFF = path.join(ROOT, 'assets', 'offline');

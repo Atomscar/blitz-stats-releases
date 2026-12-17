@@ -26,9 +26,9 @@
 // checkout стейджинга node_modules ещё нет (npm ci в CI).
 // Запуск: node tools/pack-completeness.js [корень приложения] [зеркало package.json]
 
-const fs = require('fs');
-const path = require('path');
-const crypto = require('crypto');
+const fs = require('node:fs');
+const path = require('node:path');
+const crypto = require('node:crypto');
 const {
   maskNonSpec,
   extractModuleSpecs,
@@ -321,7 +321,7 @@ function checkPackCompleteness(rootDir, mirrorPkgPath) {
         else escapes++;
       } else if (seg && seg !== '.') norm.push(seg);
     }
-    if (/^(?:\/|[A-Za-z]:[\/])/.test(bare) || escapes) {
+    if (/^(?:\/|[A-Za-z]:[/\\])/.test(bare) || escapes) {
       errors.push('build.files: паттерн выходит за корень: ' + pattern);
     }
     // HE08-230: литеральное исключение несуществующего файла — опечатка

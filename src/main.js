@@ -36,14 +36,14 @@ const AUDIT_ERRS_JS = "if (!window.__errsInstalled) { window.__errsInstalled = t
 // покупателя не должен действовать раньше гейта (повторная вычистка ниже
 // идемпотентна и страхует остальные чтения).
 try { const __appQO = require('electron').app; if (__appQO && __appQO.isPackaged) { for (const k of Object.keys(process.env)) { if (k.startsWith('BLITZ_') && k !== 'BLITZ_ENABLE_SANDBOX') delete process.env[k]; } } } catch (e) { noteSwallowedError(e); }
-const Startup230 = require('./startup230.js'); try { Startup230.enableNodeCompileCache({ dir: require('path').join(require('electron').app.getPath('userData'), 'compile-cache') }); } catch (e) { noteSwallowedError(e); } const { performance } = require('node:perf_hooks'); // 2.3.0 п.155: compile cache до остальных локальных require
+const Startup230 = require('./startup230.js'); try { Startup230.enableNodeCompileCache({ dir: require('node:path').join(require('electron').app.getPath('userData'), 'compile-cache') }); } catch (e) { noteSwallowedError(e); } const { performance } = require('node:perf_hooks'); // 2.3.0 п.155: compile cache до остальных локальных require
 performance.mark('blitz-start');
 // 2.2.6 smoke #9 (11 Dec 2026): ранний лог запуска — если Playwright снова
 // зависнет на electron.launch, в логе будет видно, дошёл ли main.js до старта.
 try { console.log('[BOOT] Blitz Stats main.js start pid=' + process.pid + ' platform=' + process.platform); } catch (e) { noteSwallowedError(e);}
 const { app, BrowserWindow, ipcMain, dialog, globalShortcut, Tray, Menu, clipboard, ClipboardItem, nativeImage, shell, screen, safeStorage, crashReporter, session, nativeTheme, powerMonitor, utilityProcess, desktopCapturer, net: electronNet } = require('electron'); if (app.isPackaged) { for (const k of Object.keys(process.env)) { if (k.startsWith('BLITZ_') && k !== 'BLITZ_ENABLE_SANDBOX') delete process.env[k]; } } // safeStorage — шифрование ключей (dev-security P0); ПБК2-230 + фаза23-C: упакованная сборка вычищает все BLITZ_* (кроме BLITZ_ENABLE_SANDBOX — только усиливает песочницу) ДО первого чтения и загрузки остальных модулей: BLITZ_TEST_* (FEED_URL/ICON_CMD/INTEGRITY_PUBKEY/AI_GATEWAY_URL) и нетестовые BLITZ_PERF/BLITZ_SHOTS, чьи TEST ONLY блоки перезаписывали apiKey/аккаунт/сессию и закрывали приложение, с ПК покупателя не действуют; dev/xvfb хуки сохраняют; main не растёт — одна строка
-const path = require('path');
-const fs = require('fs');
+const path = require('node:path');
+const fs = require('node:fs');
 // Распил main.js порция 1 (2.3.0): чистые функции/константы — в
 // main-core230.js, имена в main прежние (деструктуризация).
 const { safeFilePart, escapeHtmlText, plural, localAchPath, ACH_IMG_FALLBACK, achNameRu, achDescRu, FULL_W, FULL_H, WIDGET_H, WIDGET_SIZES, WIDGET_SCALE_MIN, WIDGET_SCALE_MAX, clampWidgetScale, scaledWidgetSize, WIDGET_ROW_DEFS, WIDGET_ROW_IDS,
@@ -67,7 +67,7 @@ const { eventOrderMonitor, inputJournal, eventLoopDelay, eventLoopDelaySummary, 
 // Распил волна 103: OTA-чистые функции/состояние — main-core4-230.js.
 const { otaOpState, beginOtaOp, endOtaOp, otaEventIsCurrent, withTimeout, updateInfoToState: updateInfoToStateCore, createDownloadOpener } = require('./main-core4-230.js'); const Keyboard230 = require('./keyboard230.js'); // фронт L фазы 23: клавиатура/контекстное меню/Ctrl+F/F5 (модуль в build.files)
 const PreloadError230 = require('./preload-error230.js'); // useful №1272 фаза 24 фронт I: слепая зона preload-error (модуль в build.files)
-const https = require('https');
+const https = require('node:https');
 const Celebrate = require('./celebrate.js'); // конфетти: чистая логика событий (залпы, дедупликация); CW-DP03-230: eager после startup230/compile-cache, модуль малый и чистый
 const PopupCard = lazyRequire('./popup-card.js'); // 2.2.7 пакет 4: шаблоны попапа после боя + карточка сессии PNG (чистый модуль)
 const P1Features = lazyRequire('./renderer/p1-features.js'); // п.304: WN8/процентили/«средний игрок» — общий модуль с сайтом, без зависимостей
@@ -141,8 +141,8 @@ let a12svcCache = null; function a12svc() { if (!a12svcCache) a12svcCache = A12M
 const Farm = lazyRequire('./farm.js'); // 2.2.6 (№24): фарм по опыту; кредиты за бой API не отдаёт
 const TrialClient = lazyRequire('./trial-client.js'); // 2.2.6: серверный триал (trial-state-machine.js внутри); сервер пока не настроен — честный отказ, локальный триал не тронут
 const BlitzkitAverages = lazyRequire('./blitzkit-averages.json'); // 2.2.8 (п.45): 181 КБ JSON парсится при первом сравнении, не на старте (FL16-230: размер актуализирован)
-const http = require('http');
-const crypto = require('crypto');
+const http = require('node:http');
+const crypto = require('node:crypto');
 const Diagnostics = require('./diagnostics.js');
 const LiveDiag = lazyRequire('./live-diag230.js');
 const AiMonitoring230 = require('./ai-monitoring230.js');
@@ -179,8 +179,8 @@ const WidgetLayout = require('./widget-layout.js'); const WidgetLayoutCore = req
 const ServerSnapshots = lazyRequire('./server-snapshots.js');
 const CareerFloor = lazyRequire('./career-floor.js');
 const WgAccuracy = lazyRequire('./wg-accuracy.js'); const Pm228 = lazyRequire('./pm228.js'); const AiGrounding230 = lazyRequire('./ai-grounding230.js'); /* факты ПК 15:33: grounding ИИ */ const AiMax230 = lazyRequire('./ai-max230.js'); /* ИИ-МАКС230: цепочка провайдеров/события сессии/breaker (чистый модуль, в build.files) */ const Pr228 = lazyRequire('./pr228.js'); const Ps228 = lazyRequire('./ps228.js'); // ПС 2.2.8: снимки/периоды // ПР 2.2.8: дефекты со скриншотов ПК (чистый модуль) // ПМ 2.2.8: мега-аудит пп.2-9, clamp'ы, импорт/CSV (чистый модуль) // 2.2.8 (П5, А5 п.88–103): точность статистики WG (чистый модуль) // 2.2.7 (K+D2): high-water mark карьеры // 2.2.3: серверные снимки периодов (без ключа — только публичная статистика из канала)
-const { spawn } = require('child_process'); // nosemgrep: blitz-no-shell-open-unchecked -- импорт; все вызовы ниже с проверенными путями/аргументами
-const os = require('os');
+const { spawn } = require('node:child_process'); // nosemgrep: blitz-no-shell-open-unchecked -- импорт; вызовы ниже с проверенными путями
+const os = require('node:os');
 const { autoUpdater } = require('electron-updater');
 const parseJsonSafe = (s) => { try { return JSON.parse(s); } catch (_e) { return null; } }; const parseJsonOrThrow = (s) => { const v = parseJsonSafe(s); if (v === null && String(s).trim() !== 'null') throw new Error('json-parse'); return v; }; const testJson = parseJsonOrThrow; // ППЕРФ230: битый JSON сети/файла — null/честный throw теста, не сырой SyntaxError
 // 2.2.6 (D-M1, Q02): тестовый режим (любой BLITZ_TEST_*) — диалоги об ошибках и перезагрузке в нём не показываются, чтобы автотесты под
@@ -363,7 +363,7 @@ const systemRepairRange = (url, start, end) => systemRepairBuffer(url, { rangeSt
 // 2.2.8 (п.80): deep-link blitz-stats:// — регистрация протокола и маршрутизация. Параметры валидирует SectionA4.parseDeepLink (белый
 // список вкладок, tankId только цифры), чужое молча игнорируется. DH17: очередь deep-link, а не одна ссылка — вторая до ready-to-show не
 // перезаписывает первую, порядок сохраняется.
-{ for (const link of SectionA4.deepLinksFromArgv(process.argv)) { if (pendingDeepLinks.length < 20) pendingDeepLinks.push({ link: link, silent: startHidden }); } } // П23S-BD10 + ПDH0009D16-SD02: silent каждой ссылки хранится в очереди
+for (const link of SectionA4.deepLinksFromArgv(process.argv)) { if (pendingDeepLinks.length < 20) pendingDeepLinks.push({ link: link, silent: startHidden }); } // П23S-BD10 + ПDH0009D16-SD02: silent каждой ссылки хранится в очереди
 let protocolRegistered = null; // П27ET-VM08: true/false честно в диагностике, null — portable/неизвестно, не «рабочий»
 try {
   // Не перехватываем ассоциацию на каждом старте (две копии приложения воевали за протокол): регистрируемся, только если ещё не мы. В
@@ -802,7 +802,7 @@ app.on('render-process-gone', (_e, _wc, details) => {
         setTimeout(() => { try { if (!quitting && widgetSettingsWin && !widgetSettingsWin.isDestroyed() && widgetSettingsWin.webContents === _wc) widgetSettingsWin.webContents.reload(); } catch (e2) { noteSwallowedError(e2); } }, decision.delayMs);
       } else if (decision.action !== 'ignore') {
         widgetSettingsLoadFailed = true;
-        try { { try { widgetSettingsWin.setAlwaysOnTop(false); } catch (e) { noteSwallowedError(e); } widgetSettingsWin.hide(); } /* ПDH0406D16-UQ07 */; } catch (e2) { noteSwallowedError(e2); }
+        try { try { widgetSettingsWin.setAlwaysOnTop(false); } catch (e) { noteSwallowedError(e); } widgetSettingsWin.hide(); ; } catch (e2) { noteSwallowedError(e2); }
       }
       return;
     }
@@ -2322,7 +2322,7 @@ function migrateStore221() {
   try {
     // ПDV5-230: сброс периода — одноразовая миграция с guard, а не
     // каждый старт: выбор периода переживает перезапуск.
-    if (!!(store.periodMigrated221==null||store.periodMigrated221===false||store.periodMigrated221===0||store.periodMigrated221===0n||(typeof store.periodMigrated221==='string'&&['','false','0','no','n','off','нет','не','выкл','выключено', 'disabled'].includes(store.periodMigrated221.trim().toLowerCase())))) { // П28NT28-NT01
+    if ((store.periodMigrated221==null||store.periodMigrated221===false||store.periodMigrated221===0||store.periodMigrated221===0n||(typeof store.periodMigrated221==='string'&&['','false','0','no','n','off','нет','не','выкл','выключено', 'disabled'].includes(store.periodMigrated221.trim().toLowerCase())))) { // П28NT28-NT01
       const curPeriod = store.period;
       if (curPeriod !== 'all') setStoreField('period', 'all');
       setStoreField('periodMigrated221', true);
@@ -10484,7 +10484,7 @@ async function askOpenAiCompatStep(base, model, apiKey, prompt, maxTokens, timeo
     // шага (fallthrough), не сырой JSON как совет. Plain-text — только
     // Pollinations и только если тело не похоже на JSON/HTML.
     const rawBody = String(r.body || '').trim();
-    if (!plainTextOk || /^[\[{<]/.test(rawBody)) throw aiStepError('api-error', 'битый JSON ответа провайдера');
+    if (!plainTextOk || /^[[{<]/.test(rawBody)) throw aiStepError('api-error', 'битый JSON ответа провайдера');
     text = rawBody;
   }
   if (!text) throw aiStepError('empty', 'пустой ответ провайдера');
@@ -11912,7 +11912,7 @@ async function startWgLogin(region) {
     return already;
   }
   wgAuthStarting = true;
-  const http = require('http');
+  const http = require('node:http');
   const reg = (region == null || region === '' ? store.settings.region || 'eu' : region) /* DH2319D16-ZKJ02 falsy-регион не тихий EU */;
   if (!wotApiHost(reg)) { wgAuthStarting = false; return { ok: false, reason: 'bad-region', message: 'Неизвестный регион входа Wargaming — выберите EU, NA или Asia в настройках и повторите вход.' }; } /* DH1106D16-ZBM07 */
   // TEST ONLY: BLITZ_TEST_WG_AUTH serves a mock WG login page (no real
@@ -16998,7 +16998,7 @@ app.whenReady().then(() => {
       const bg = widgetWin ? await widgetWin.webContents.executeJavaScript(`getComputedStyle(document.body).backgroundColor`) : null;
       console.log('[TEST] widget opacity=0.7 ->', 'windowOpacity=', widgetWin ? widgetWin.getOpacity() : null, 'bodyBg=', bg, 'stored=', JSON.stringify({ size: store.settings.widgetSize, opacity: store.settings.widgetOpacity }));
       saveStore();
-      const saved = testJson(require('fs').readFileSync(storePath, 'utf8'));
+      const saved = testJson(require('node:fs').readFileSync(storePath, 'utf8'));
       console.log('[TEST] widget persisted=', JSON.stringify({ size: saved.settings.widgetSize, opacity: saved.settings.widgetOpacity }));
       app.quit();
     }, 2000);
@@ -17033,7 +17033,7 @@ app.whenReady().then(() => {
       await sleep(900);
       console.log('[TEST] gear panel closed=', await js(`!!document.querySelector('.w-settings')`), 'height=', widgetWin ? widgetWin.getSize() : null);
       saveStore();
-      const saved = testJson(require('fs').readFileSync(storePath, 'utf8'));
+      const saved = testJson(require('node:fs').readFileSync(storePath, 'utf8'));
       console.log('[TEST] gear persisted=', JSON.stringify({ size: saved.settings.widgetSize, opacity: saved.settings.widgetOpacity, statsOpacity: saved.settings.widgetStatsOpacity, view: saved.widgetView }));
       app.quit();
     }, 2000);
@@ -17603,7 +17603,7 @@ app.whenReady().then(() => {
       await js(`window.blitz.saveSettings({accent: 'blue', colorScheme: 'light', uiStyle: 'rounded'});`); await sleep(900);
       console.log('[TEST] 2.2.0 appearance=', await js(`JSON.stringify({accent: document.body.dataset.accent, scheme: document.body.dataset.scheme, uiStyle: document.body.dataset.uiStyle})`));
       saveStore();
-      const saved = testJson(require('fs').readFileSync(storePath, 'utf8'));
+      const saved = testJson(require('node:fs').readFileSync(storePath, 'utf8'));
       console.log('[TEST] 2.2.0 appearance-persisted=', JSON.stringify({ accent: saved.settings.accent, scheme: saved.settings.colorScheme, uiStyle: saved.settings.uiStyle, interval: saved.settings.refreshIntervalMs }));
       await js(`window.blitz.saveSettings({accent: 'orange', colorScheme: 'dark', uiStyle: 'classic', refreshIntervalMs: 60000});`); await sleep(600);
       await js(`document.getElementById('tabMain').click();`); await sleep(900);

@@ -646,7 +646,7 @@ function scrubText(text, liveSecrets) {
   /* DH1304D16-ZDD01..ZDD05 типографские кавычки/фигурные скобки вокруг подписи, стрелка и обратный слэш как разделители, голые схемы Bearer./Bearer_/Digest, словарь 2fa/dsn/connection_string/recovery/md5/sha256/secret question, координаты парой без двоеточия и по-русски */
   out = out
     .replace(
-      /(?<![A-Za-z0-9_-])([«»“”„"'`{\[(]?(?:api[-_]?key|access[-_]?token|refresh[-_]?token|private[-_]?key|token|secret|password|passwd|passphrase|passcode|credential|auth|cookie|session|jwt|bearer|licen[cs]e(?:[-_]?key)?|pin|otp(?:[-_]?code)?|totp(?:[-_]?code)?|2fa(?:[-_]?code)?|mfa(?:[-_]?code)?|dsn|connection[-_]?string|recovery(?:[-_ ]?(?:code|key|phrase))?|md5|sha(?:1|224|256|384|512)|secret[-_ ]?question|security[-_ ]?question)[»“”"'`}\])]?)(\s*(?:→|->|=>|\\|[:=])\s*)(?!(?:\[)?(?:скрыто|not\b|no\b|missing\b|empty\b))("[^"]*"|'[^']*'|[^\s"',;&}\]]+)/gi,
+      /(?<![A-Za-z0-9_-])([«»“”„"'`{[(]?(?:api[-_]?key|access[-_]?token|refresh[-_]?token|private[-_]?key|token|secret|password|passwd|passphrase|passcode|credential|auth|cookie|session|jwt|bearer|licen[cs]e(?:[-_]?key)?|pin|otp(?:[-_]?code)?|totp(?:[-_]?code)?|2fa(?:[-_]?code)?|mfa(?:[-_]?code)?|dsn|connection[-_]?string|recovery(?:[-_ ]?(?:code|key|phrase))?|md5|sha(?:1|224|256|384|512)|secret[-_ ]?question|security[-_ ]?question)[»“”"'`}\])]?)(\s*(?:→|->|=>|\\|[:=])\s*)(?!(?:\[)?(?:скрыто|not\b|no\b|missing\b|empty\b))("[^"]*"|'[^']*'|[^\s"',;&}\]]+)/gi,
       '$1$2[скрыто]',
     )
     .replace(

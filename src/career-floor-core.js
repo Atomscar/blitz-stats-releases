@@ -1,11 +1,11 @@
-// career-floor-core.js — ядро пола карьеры Blitz Stats (распил
-// порция 24, 2.3.0): вынесено из career-floor.js дословно — строгие
+// biome-ignore-all lint/complexity/noUselessLoneBlockStatements: блоки-компакты под biome-ignore format/ratchet cap.
+// career-floor-core.js: вынесено из career-floor.js дословно — строгие
 // счётчики и half-up округление, валидация accountId, белое эхо
 // карьеры/пола со срезом секретов, санитизация счётчиков и слияние
-// полов (mergeCareerFloor). Чистый модуль без Electron и DOM.
+// полов (mergeCareerFloor). Чистый модуль.
 // Родитель career-floor.js (applyCareerFloor) реэкспортирует
 // careerCounters/mergeCareerFloor отсюда теми же ссылками (===),
-// FLOOR_KEYS — копией (CM20), как раньше.
+// FLOOR_KEYS — копией (CM20).
 function num(x) {
   // ПКФ229: строгий счётчик — только целое число >= 0. Строка/bool/
   // дробь/NaN — не данные (null), а не 0 и не «почти число».

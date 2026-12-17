@@ -40,9 +40,9 @@
 // подписано и самопроверено; 1 — ошибка подписи/самопроверки;
 // 2 — нет ключа или неверные аргументы.
 
-const fs = require('fs');
-const path = require('path');
-const crypto = require('crypto');
+const fs = require('node:fs');
+const path = require('node:path');
+const crypto = require('node:crypto');
 
 function arg(name) {
   const i = process.argv.indexOf(name);

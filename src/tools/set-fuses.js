@@ -37,9 +37,9 @@
 // flipFuses идемпотентен — повторный прогон безопасен.
 // Подпись кода — только после первых денег, НЕ делать сейчас.
 
-const fs = require('fs');
-const path = require('path');
-const crypto = require('crypto');
+const fs = require('node:fs');
+const path = require('node:path');
+const crypto = require('node:crypto');
 const { flipFuses, getCurrentFuseWire, FuseVersion, FuseV1Options } = require('@electron/fuses');
 
 // @electron/fuses 2.1.3 (ESM-only; require(esm) — Node >=22.12, ровно

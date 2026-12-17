@@ -5,10 +5,10 @@
 // (это Electron-приложение) — тестируется алгоритм один в один.
 // Запуск: node tools/test-store-backup-exe.js  (код 0 = всё зелёное)
 
-const assert = require('assert');
-const fs = require('fs');
-const os = require('os');
-const path = require('path');
+const assert = require('node:assert');
+const fs = require('node:fs');
+const os = require('node:os');
+const path = require('node:path');
 
 function tmpdir() {
   return fs.mkdtempSync(path.join(os.tmpdir(), 'blitz-store-test-'));

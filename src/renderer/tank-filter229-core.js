@@ -179,7 +179,7 @@
         '',
       )
       .replace(/[\p{Cc}\u007f-\u009f]/gu, (c) => (c === '\t' || c === '\n' || c === '\r' ? c : ''))
-      .replace(/[&<>\"'`]/g, (c) => map[c]);
+      .replace(/[&<>"'`]/g, (c) => map[c]);
   }
   function strictTier(v) {
     const n = strictNum(v);

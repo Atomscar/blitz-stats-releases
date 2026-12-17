@@ -2,8 +2,8 @@
 // Чистый Node, без Electron и без сети. Проверяет все 9 новых модулей.
 // Выход 0 — всё зелёное. Запускать 3 раза подряд (флаки — в отчёт).
 
-const assert = require('assert');
-const path = require('path');
+const assert = require('node:assert');
+const path = require('node:path');
 const SB = path.join(__dirname, '..');
 
 const discord = require(path.join(SB, 'discord-rpc.js'));

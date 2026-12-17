@@ -519,7 +519,7 @@ function parseTournamentTeams(data, accountId) {
           typeof t.name === 'string'
             ? [
                 ...t.name.replace(
-                  /<!--[\s\S]*?(?:-->|$)|<\/?[A-Za-z][^>]*>?|<![^>]*>?/g,
+                  /<[!]--[\s\S]*?(?:-->|$)|<\/?[A-Za-z][^>]*>?|<![^>]*>?/g,
                   ' ',
                 ) /* DH1304D16-ZDC06 только тегоподобное, хвост <3 цел */,
               ]

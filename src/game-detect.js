@@ -13,7 +13,7 @@
 // точное имя на конкретном ПК подтверждает первый запуск вотчера
 // (он пишет его в лог), список легко расширить в KNOWN_NAMES.
 
-const { execFile } = require('child_process'); // nosemgrep: blitz-no-shell-open-unchecked -- импорт; единственный вызов ниже с абсолютным System32 tasklist
+const { execFile } = require('node:child_process'); // nosemgrep: blitz-no-shell-open-unchecked -- импорт; единственный вызов ниже с абсолютным System32 tasklist
 function noteSwallowed(e) {
   // ПDH2254D16-ZJZ01 бросающий hook не роняет вотчер
   try {

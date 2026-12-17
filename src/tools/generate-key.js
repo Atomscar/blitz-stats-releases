@@ -6,9 +6,9 @@
 // принимать новый формат до выдачи ключей — см. отчёт фронта HS.
 // Выданные ключи пишутся в blitz-license-signing/licenses.json вне дерева приложения.
 
-const fs = require('fs');
-const path = require('path');
-const crypto = require('crypto');
+const fs = require('node:fs');
+const path = require('node:path');
+const crypto = require('node:crypto');
 
 const ALPHABET = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
 const RANDOM_CHARS = 20; // 20 * log2(32) = 100 бит >= 80

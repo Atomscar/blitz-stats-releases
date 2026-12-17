@@ -34,10 +34,10 @@
 //     --url https://github.com/Atomscar/blitz-stats-releases/releases/download/v2.2.4/BlitzStats-Setup-2.2.4.exe \
 //     --out latest.yml [--version 2.2.4]
 
-const fs = require('fs');
-const path = require('path');
-const crypto = require('crypto');
-const { execFileSync } = require('child_process');
+const fs = require('node:fs');
+const path = require('node:path');
+const crypto = require('node:crypto');
+const { execFileSync } = require('node:child_process');
 const { appBuilderPath } = require('app-builder-bin');
 
 // CW15-230: неизвестные/дублирующиеся аргументы и флаг без значения —

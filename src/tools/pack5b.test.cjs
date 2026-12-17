@@ -5,10 +5,10 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const { capFor } = require('./ratchet-cap230.cjs'); // фаза32: капы из baseline
-const fs = require('fs');
-const os = require('os');
-const path = require('path');
-const vm = require('vm');
+const fs = require('node:fs');
+const os = require('node:os');
+const path = require('node:path');
+const vm = require('node:vm');
 const { createRequire } = require('node:module');
 
 const requireHere = createRequire(__filename);

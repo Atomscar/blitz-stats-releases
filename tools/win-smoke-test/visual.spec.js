@@ -6,9 +6,9 @@
 // Обновление baseline: BLITZ_VISUAL_UPDATE=1 npx playwright test visual.spec.js --update-snapshots
 // (только на Windows-раннере/реальном Windows, затем коммит снимков).
 
-const fs = require('fs');
-const os = require('os');
-const path = require('path');
+const fs = require('node:fs');
+const os = require('node:os');
+const path = require('node:path');
 const { test, expect, _electron: electron } = require('@playwright/test');
 
 const APP_DIR = path.resolve(

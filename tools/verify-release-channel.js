@@ -24,10 +24,10 @@
 // Зависимостей нет (только встроенные node: fs/crypto/https). Секретов
 // не требует: релиз к этому моменту уже опубликован, ассет публичный.
 
-const fs = require('fs');
-const os = require('os');
-const path = require('path');
-const crypto = require('crypto');
+const fs = require('node:fs');
+const os = require('node:os');
+const path = require('node:path');
+const crypto = require('node:crypto');
 
 function arg(name) {
   const i = process.argv.indexOf(name);

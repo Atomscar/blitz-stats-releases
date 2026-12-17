@@ -8,8 +8,8 @@
 // Значения — float64 (wire type 1); декодер принимает и float32 upstream.
 // Запуск: node tools/build-averages-pb.cjs [json] [out.pb]
 'use strict';
-const fs = require('fs');
-const path = require('path');
+const fs = require('node:fs');
+const path = require('node:path');
 const root = path.join(__dirname, '..');
 const jsonPath = process.argv[2] || path.join(root, 'blitzkit-averages.json');
 const outPath = process.argv[3] || path.join(root, 'assets', 'averages.pb');

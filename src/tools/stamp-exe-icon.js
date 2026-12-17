@@ -5,9 +5,9 @@
 // Version is read from ../package.json (single source of truth).
 // !! NEVER run on an NSIS installer/launcher — see fix-icon.js (2.1.8) !!
 
-const fs = require('fs');
-const path = require('path');
-const crypto = require('crypto');
+const fs = require('node:fs');
+const path = require('node:path');
+const crypto = require('node:crypto');
 const ResEdit = require('resedit');
 
 const exePath = process.argv[2];

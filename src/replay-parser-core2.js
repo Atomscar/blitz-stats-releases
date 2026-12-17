@@ -1,4 +1,4 @@
-// replay-parser-core2.js — 2.3.0, распил порция 1 replay-parser.js (1353 строки, факт выше baseline 1336) ради ratchet: справочники
+// replay-parser-core2.js — 2.3.0, распил порция 1 replay-parser.js ради ratchet: справочники
 // карт/режимов, очистка строк, CRC32/ZIP, pickle-glue, protobuf- примитивы и капы, teamDamage/sanitizeMeta/resultRu вынесены
 // дословно, без изменения поведения. UMD как родитель: в браузере
 // грузится ПЕРЕД replay-parser.js (root.BlitzReplayParserCore2),
@@ -100,7 +100,7 @@
   try {
     // ПРЕП-СКОРОСТЬ230: native zlib.crc32 (Node>=20.15/Electron) в
     // разы быстрее JS-цикла по мегабайтам data.wotreplay.
-    if (typeof require === 'function') nativeCrc32 = require('zlib').crc32 || null;
+    if (typeof require === 'function') nativeCrc32 = require('node:zlib').crc32 || null;
   } catch (_e) {
     nativeCrc32 = null;
     if (globalThis.__blitzNoteSwallowed) globalThis.__blitzNoteSwallowed(_e);
@@ -137,7 +137,7 @@
     // памяти под результат (zip-bomb с врущим заголовком).
     var limit = typeof cap === 'number' && cap >= 0 ? cap : ZIP_MAX_ENTRY_BYTES;
     if (typeof require === 'function' && typeof Buffer !== 'undefined') {
-      var zlib = require('zlib');
+      var zlib = require('node:zlib');
       // ПРЕП-СКОРОСТЬ230: sync inflateRaw измеренно быстрее async
       // под CPU-квотой (A/B на корпусе: async в ~2,5 раза медленнее,
       // threadpool голодает); параллелизм даёт пул импорта на

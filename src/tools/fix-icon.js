@@ -19,9 +19,9 @@
 // ("NullsoftInst") and must be used ONLY on the unpacked Electron exe
 // (dist/win-unpacked/Blitz Stats.exe), which has no such integrity check.
 
-const fs = require('fs');
-const path = require('path');
-const crypto = require('crypto');
+const fs = require('node:fs');
+const path = require('node:path');
+const crypto = require('node:crypto');
 const { NtExecutable, NtExecutableResource, Resource, Data } = require('resedit');
 
 const exePath = process.argv[2];

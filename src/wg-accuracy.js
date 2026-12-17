@@ -449,7 +449,7 @@ function recordsView(input) {
     const rawAchName = Ids.safeField(a, 'name');
     const cleanName =
       typeof rawAchName === 'string'
-        ? [...rawAchName.replace(/<!--[\s\S]*?(?:-->|$)|<\/?[A-Za-z][^>]*>?|<![^>]*>?/g, ' ') /* DH1304D16-ZDC06 только тегоподобное, хвост <3 цел */.replace(/\p{Cf}/gu, '')]
+        ? [...rawAchName.replace(/<[!]--[\s\S]*?(?:-->|$)|<\/?[A-Za-z][^>]*>?|<![^>]*>?/g, ' ') /* DH1304D16-ZDC06 только тегоподобное, хвост <3 цел */.replace(/\p{Cf}/gu, '')]
             .map((ch) => (ch.codePointAt(0) < 32 || ch.codePointAt(0) === 127 ? ' ' : ch))
             .slice(0, 128)
             .join('')

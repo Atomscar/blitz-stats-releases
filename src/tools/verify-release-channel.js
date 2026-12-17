@@ -24,11 +24,11 @@
 // Зависимостей нет (только встроенные node: fs/crypto/https). Секретов
 // не требует: релиз к этому моменту уже опубликован, ассет публичный.
 
-const fs = require('fs');
-const os = require('os');
-const path = require('path');
-const crypto = require('crypto');
-const zlib = require('zlib');
+const fs = require('node:fs');
+const os = require('node:os');
+const path = require('node:path');
+const crypto = require('node:crypto');
+const zlib = require('node:zlib');
 
 // CW18/CW29-230: неизвестные/дублирующиеся аргументы — ошибка usage,
 // а не молча проигнорированная опечатка в CI.

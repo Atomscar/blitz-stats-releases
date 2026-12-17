@@ -3,8 +3,8 @@
 // версии↔синхронность, формулы↔фазз), а не повтор широкого поиска.
 // Живых запросов к воркерам/WG нет; секреты/лицензии не читаются.
 
-const fs = require('fs');
-const path = require('path');
+const fs = require('node:fs');
+const path = require('node:path');
 const ROOT = '/home/hatch/workspace';
 const EXE = path.join(ROOT, 'blitz-stats-exe-v2/src-build');
 const WEB = path.join(ROOT, 'blitz-stats-web');

@@ -23,9 +23,9 @@
 // Минификация НЕ ломает OTA: канал и подписи не зависят от JS.
 // Usage: node tools/minify-stage.js <stage-dir>
 
-const fs = require('fs');
-const path = require('path');
-const crypto = require('crypto'); // П25DB-RG02
+const fs = require('node:fs');
+const path = require('node:path');
+const crypto = require('node:crypto'); // П25DB-RG02
 const { minify } = require('terser');
 
 const SENSITIVE = [

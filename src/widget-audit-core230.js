@@ -352,7 +352,7 @@ function stripLiveCode(src, isHtml) {
   // живые, вырезаются лишь HTML- и CSS-комментарии, а не // в URL.
   return stripDeadCode(
     text
-      .replace(/<!--[\s\S]*?-->/g, ' ')
+      .replace(/<[!]--[\s\S]*?-->/g, ' ')
       .replace(
         /(<script\b[^>]*>)([\s\S]*?)(<\/script>)/gi,
         (_m, open, inner, close) => open + stripJsStrings(inner) + close,

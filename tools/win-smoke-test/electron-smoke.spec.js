@@ -34,9 +34,9 @@
 // Таймауты — разумные, с диагностикой: firstWindow 30 с (ready-to-show),
 // ожидание ошибки API — до 60 с с поллингом, а не 180 с вслепую.
 
-const fs = require('fs');
-const os = require('os');
-const path = require('path');
+const fs = require('node:fs');
+const os = require('node:os');
+const path = require('node:path');
 const { test, expect, _electron: electron } = require('@playwright/test');
 
 const APP_DIR = path.resolve(

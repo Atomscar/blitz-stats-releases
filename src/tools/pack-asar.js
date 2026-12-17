@@ -14,11 +14,11 @@ if (process.argv.length > 2) {
   process.exit(2);
 }
 
-const fs = require('fs');
+const fs = require('node:fs');
 const os = require('node:os');
-const path = require('path');
-const crypto = require('crypto');
-const { spawnSync } = require('child_process');
+const path = require('node:path');
+const crypto = require('node:crypto');
+const { spawnSync } = require('node:child_process');
 const asar = require('@electron/asar');
 
 const ROOT = path.join(__dirname, '..');

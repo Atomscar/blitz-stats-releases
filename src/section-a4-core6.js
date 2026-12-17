@@ -3,7 +3,7 @@
 // (распил п.68, core3 ужат до ≤560), п.80 deep-link и п.81
 // сезон дословно из section-a4-core4.js (core4 ужат до ≤540);
 // API прежний — реэкспорт из core3/core4 и section-a4.js (===).
-const nodePath = require('path');
+const nodePath = require('node:path');
 const { validDateStr } = require('./strict-num230.js');
 const { num } = require('./section-a4-core2.js'); // распил порция 1: общие хелперы
 

@@ -25,11 +25,11 @@
 // (по умолчанию win-smoke-results/channel-check.json) и в stdout.
 // Секретов нет, ключа Wargaming не нужно.
 
-const fs = require('fs');
-const path = require('path');
-const crypto = require('crypto');
-const https = require('https');
-const zlib = require('zlib');
+const fs = require('node:fs');
+const path = require('node:path');
+const crypto = require('node:crypto');
+const https = require('node:https');
+const zlib = require('node:zlib');
 
 function parseArgs(argv) {
   const o = {

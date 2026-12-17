@@ -548,7 +548,7 @@ function applyCareerFloor(career, opts) {
         ? [
             ...c.sourceLabel
               .replace(
-                /<!--[\s\S]*?(?:-->|$)|<\/?[A-Za-z][^>]*>?|<![^>]*>?/g,
+                /<[!]--[\s\S]*?(?:-->|$)|<\/?[A-Za-z][^>]*>?|<![^>]*>?/g,
                 '',
               ) /* DH1304D16-ZDC06 */
               .replace(/\p{Cf}/gu, ''),

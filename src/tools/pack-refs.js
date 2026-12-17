@@ -1,8 +1,8 @@
 // pack-refs.js — HTML/CSS-ссылки и build-конфиг для pack-completeness
 // (AX7/HE05/HE10-230, вынесено ради лимита строк). Инструмент сборки,
 // в поставку не едет (tools/ вне build.files).
-const fs = require('fs');
-const path = require('path');
+const fs = require('node:fs');
+const path = require('node:path');
 
 function checkHtmlCssRefs(rootDir, patterns, coveredByFiles, errors) {
   const rendererDir = path.join(rootDir, 'renderer');
