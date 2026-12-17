@@ -1,5 +1,7 @@
 // Blitz Stats — раздел А4, ядро 3: п.68 экспорт/импорт настроек и сессий без секретов; API прежний — реэкспорт из section-a4.js (===).
 // biome-ignore-all format: уплотнённое ядро (лимит 600 строк, ratchet)
+const { normalizeResult } = require('./strict-num230.js'); // Ф38-A дедуп словаря исхода
+const { hideLabelledZJR230 } = require('./diagnostics-scrub230.js'); // Ф38-A дедуп hideLabelled
 const Pm228 = require('./pm228.js'); // ПМ 07:26: белый список импорта настроек
 const { isObj, num } = require('./section-a4-core2.js'); // распил порция 1: общие хелперы
 const { hasDuplicateJsonKeys, normalizeImportText, shrinkBackupDoc } = require('./section-a4-core6.js');
@@ -94,40 +96,6 @@ function normalizeSecretNameForms(str) { /* П24AX-LT04: percent/entity толь
    Digest-поля response/cnonce/opaque и пунктуационные разделители
    ~/# у подписей секретов. Статусное слово после подписи — проза
    диагностики, сохраняется. Паритет exe+web+воркер приёмника. */
-function hideLabelledZJR230(out) {
-  const statusZJR =
-    /^(?:unknown|missing|none|null|empty|error|errors|failed|failure|invalid|required|expired|declined|accepted|rejected|locked|blocked|active|inactive|valid|correct|wrong|changed|saved|stored|entered|shown|visible|hidden|enabled|disabled|received|sent|done|complete|completed|pending|timeout|ok|true|false|yes|no|неизвестно|неизвестен|неизвестна|отсутствует|пусто|пустой|ошибка|ошибки|неверн\p{L}*|ист[её]к\p{L}*|скрыто)$/iu;
-  const keepZJR = (v) =>
-    statusZJR.test(
-      String(v)
-        .replace(/^["']/, '')
-        .split(/[\s"']+/)[0]
-        .replace(/[.,;]+$/, ''),
-    );
-  const hideZJR = (m, label, sep, v) => (keepZJR(v) ? m : label + sep + '[скрыто]');
-  return out
-    .replace(/(?<![A-Za-z0-9_-])((?:seed|mnemonic|recovery)[-_ ]?phrase|mnemonic)(["']?\s*(?:[:=~#]|->|=>)\s*|\s+)(?!(?:\[)?(?:скрыто|redacted|not\b|no\b|missing\b|empty\b))([^\r\n;]+)/gi, hideZJR) /* DH2306D16-ZKD01 фраза целиком, не первое слово */
-    .replace(
-      /(?<![A-Za-z0-9_-])((?:[A-Za-z][A-Za-z0-9_-]{0,32}[-_]?)?(?:latitude|longitude)(?:[-_]?(?:deg(?:rees)?|rad|value))?|gps[-_]?(?:lat|lon|lng)|(?:lat|lon|lng)[-_]?(?:deg(?:rees)?|rad))(["']?\s*(?:[:=~#]|->|=>)\s*|\s+)-?\d{1,3}(?:[.,]\d+)?/gi,
-      '$1$2[скрыто]',
-    )
-    .replace(
-      /(?<![A-Za-z0-9_-])(gps)(["']?\s*(?:[:=~#]|->|=>)\s*|\s+)-?\d{1,3}[.,]\d+\s*[,; ]\s*-?\d{1,3}[.,]\d+/gi,
-      '$1$2[скрыто]',
-    )
-    .replace(
-      /(?<![A-Za-z0-9_-])((?:home|residential|postal|street|mailing)[-_ ]?address)(["']?\s*(?:[:=]|->|=>)\s*)(?!(?:\[)?скрыто)("[^"]*"|'[^']*'|[^\r\n;]+)/gi,
-      hideZJR,
-    )
-    .replace(
-      /(?<![A-Za-z0-9_-])((?:wg|wargaming|ssh)[-_ ]?key|seed[-_ ]?phrase|mnemonic(?:[-_ ]?phrase)?|recovery[-_ ]?phrase|webhook(?:[-_ ]?(?:url|uri|endpoint))?|hook[-_ ]?(?:url|uri|endpoint)|private[-_ ]?key[-_ ]?pem|(?:(?:wifi|wlan|wireless)[-_ ]?)?ssid(?:[-_ ]?name)?|(?:home|residential|postal|street|mailing)[-_ ]?address|birth[-_ ]?date|date[-_ ]?of[-_ ]?birth|dob|response|cnonce|opaque)(["']?\s*(?:[:=~#]|->|=>)\s*|\s+)(?!(?:\[)?(?:скрыто|not\b|no\b|missing\b|empty\b))("[^"]*"|'[^']*'|[^\s"',;&}\]]+)/gi,
-      hideZJR,
-    )
-    .replace(
-      /(?<![A-Za-z0-9_-])([A-Za-z0-9_-]{0,64}(?:api[-_]?key|access[-_]?token|refresh[-_]?token|token|secret|password|passwd|passphrase|passcode|cookie|session|jwt|credential|private[-_]?key|auth|bearer|signature|csrf|hmac|webhook|authorization|licen[cs]e(?:[-_]?key)?|response|cnonce|opaque|nonce)[A-Za-z0-9_-]{0,64})(["']?\s*[~#]\s*)(?!(?:\[)?(?:скрыто|not\b|no\b|missing\b|empty\b))("[^"]*"|'[^']*'|[^\s"',;&}\]]+)/gi,
-      hideZJR,
-    );
-}
 function stripSecrets(value, depth, state) {
   const d = depth || 0;
   if (d > 200) return null; // ПCY05-230: глубина 40 не режется молча
@@ -788,7 +756,7 @@ function applySettingsBackup(store, parsed) {
     // согласована, противоречие — честный unknown, не молчаливая потеря).
     const canonOutcomePN = (b) => {
       const raw = typeof b.result === 'string' ? b.result.trim().toLowerCase() : '';
-      const byResult = ['win', 'wins', 'won', 'victory', 'победа', 'победы', 'побед', 'победил', 'выиграл', 'перемога', 'перемоги', 'перемог', 'виграв'].includes(raw) /* DH0026D17-ZKY02 словарь исхода ядра */ ? 'win' : ['loss', 'losses', 'defeat', 'lost', 'lose', 'поражение', 'поражения', 'поражений', 'проиграл', 'поразка', 'поразки', 'поразок', 'програв'].includes(raw) /* DH0026D17-ZKY02 */ ? 'loss' : ['draw', 'draws', 'drawn', 'ничья', 'ничьи', 'ничей', 'нічия', 'нічиї'].includes(raw) ? 'draw' : null; /* DH0026D17-ZKY02 */
+      const byResult = normalizeResult(raw) === 'win' /* DH0026D17-ZKY02 словарь исхода ядра */ ? 'win' : normalizeResult(raw) === 'loss' /* DH0026D17-ZKY02 */ ? 'loss' : normalizeResult(raw) === 'draw' ? 'draw' : null; /* DH0026D17-ZKY02 */
       const byFlag = b.win === true ? 'win' : b.win === false ? 'loss' : null;
       const result = byResult && byFlag && byResult !== byFlag && !(byResult === 'draw' && b.win === false) ? null : byResult || byFlag;
       return { result, win: result === 'win' ? true : result === 'loss' ? false : null };

@@ -23,6 +23,7 @@ const {
   ownGet,
   tankName,
 } = require('./tank-compare-format.js');
+const { safeGet } = require('./strict-num230.js'); // Ф38-A дедуп safeGet
 const ATTRIBUTION =
   'ТТХ: базовые значения из файлов игры (без экипажа и оборудования). Средние по серверу: эталонные значения.';
 // biome-ignore format: компактно (лимит 600); П27GX-YA05 ненулевое среднее — не ложный 0
@@ -104,14 +105,6 @@ function normalizeTankId(v) {
       n = Number(t);
   }
   return Number.isSafeInteger(n) && n > 0 ? n : null;
-}
-function safeGet(o, k) {
-  try {
-    return o == null ? undefined : o[k];
-  } catch (e) {
-    if (globalThis.__blitzNoteSwallowed) globalThis.__blitzNoteSwallowed(e);
-    return undefined;
-  }
 }
 function specOf(specs, tankId) {
   const id = normalizeTankId(tankId); /* DH2206D16-ZJK01 */

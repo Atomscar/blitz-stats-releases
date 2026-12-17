@@ -947,6 +947,7 @@ module.exports = {
   offlineGraceAllowsLocalBinding,
   b64urlToBuffer,
   hasDuplicateJsonKeys,
+  readBodyCappedJson, // Ф38-A дедуп чтения тела с капом
   verifyOfflineToken,
   postJson,
   safeStoreRemove,

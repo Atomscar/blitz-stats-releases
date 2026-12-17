@@ -11,6 +11,7 @@
 'use strict';
 const fs = require('node:fs');
 const path = require('node:path');
+const { argValue } = require('./cli-args230.cjs');
 
 function validateCandidate(manifest) {
   const problems = [];
@@ -30,10 +31,7 @@ function validateCandidate(manifest) {
 
 if (require.main === module) {
   const args = process.argv.slice(2);
-  const get = (flag) => {
-    const i = args.indexOf(flag);
-    return i >= 0 ? args[i + 1] : null;
-  };
+  const get = (flag) => argValue(args, flag);
   const candidate = get('--candidate');
   const reviewedBy = get('--reviewed-by');
   const out = get('--out') || path.join(__dirname, 'buyer-audit-etalons.json');

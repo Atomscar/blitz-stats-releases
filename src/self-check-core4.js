@@ -8,6 +8,7 @@
 const Trend = require('./trend.js');
 const { isNum, isPlainObj, safeGetSC, scrubTrendMessage } = require('./self-check-core2.js');
 const { roundTo, snapshotDayMs } = require('./self-check-core3.js');
+const { compareTankId } = require('./strict-num230.js'); // Ф38-A дедуп тай-брейка tankId
 // ---------- 1б. Санитизация производных представлений (пакет 5б) ----------
 // history chart / quests / farm / trend раньше читали сырые производные
 // данные в обход validateStats: невозможное значение (винрейт 200%,
@@ -275,32 +276,7 @@ function sanitizeFarm(raw) {
         b.xpScore - a.xpScore ||
         b.xpPerBattle - a.xpPerBattle ||
         b.battles - a.battles ||
-        ((x, y) => {
-          const s = (v) => {
-            const t =
-              typeof v === 'bigint'
-                ? v.toString()
-                : typeof v === 'number' && Number.isInteger(v)
-                  ? BigInt(v).toString()
-                  : typeof v === 'string'
-                    ? v.trim()
-                    : '';
-            return /^\+?\d+$/.test(t) ? t.replace(/^\+/, '').replace(/^0+(?=\d)/, '') : '';
-          };
-          const sx = s(x),
-            sy = s(y);
-          return sx === sy
-            ? 0
-            : !sx
-              ? 1
-              : !sy
-                ? -1
-                : sx.length !== sy.length
-                  ? sx.length - sy.length
-                  : sx < sy
-                    ? -1
-                    : 1;
-        })(a.tankId, b.tankId), // П29SX29-SX05 финальный ключ tankId
+        compareTankId(a.tankId, b.tankId), // П29SX29-SX05 финальный ключ tankId
     );
     // ПBM36: один танк — одна строка (лучшая по счёту).
     const seenTank = new Set();

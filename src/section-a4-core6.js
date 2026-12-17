@@ -4,7 +4,7 @@
 // сезон дословно из section-a4-core4.js (core4 ужат до ≤540);
 // API прежний — реэкспорт из core3/core4 и section-a4.js (===).
 const nodePath = require('node:path');
-const { validDateStr } = require('./strict-num230.js');
+const { validDateStr, tankIdValue } = require('./strict-num230.js');
 const { num } = require('./section-a4-core2.js'); // распил порция 1: общие хелперы
 
 // DY09: дубли ключей JSON отклоняем; сканер учитывает строки/экранирование,
@@ -166,19 +166,7 @@ function parseDeepLink(url) {
   if (host === 'tank' && seg.length === 1 && /^[1-9]\d{0,8}$/.test(seg[0])) {
     return {
       action: 'tank',
-      tankId: ((v) => {
-        const t =
-          typeof v === 'bigint'
-            ? v.toString()
-            : typeof v === 'number' && Number.isInteger(v)
-              ? BigInt(v).toString()
-              : typeof v === 'string'
-                ? v.trim()
-                : String(v);
-        const c = /^\+?\d+$/.test(t) ? t.replace(/^\+/, '').replace(/^0+(?=\d)/, '') : t;
-        const n = Number(c);
-        return Number.isSafeInteger(n) && String(n) === c ? n : c;
-      })(seg[0]),
+      tankId: tankIdValue(seg[0]),
     };
   }
   if (host === 'widget' && seg.length === 0) return { action: 'widget' };

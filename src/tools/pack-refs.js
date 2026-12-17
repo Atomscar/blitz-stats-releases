@@ -4,6 +4,23 @@
 const fs = require('node:fs');
 const path = require('node:path');
 
+// Фаза 38: вид записи каталога с разыменованием симлинка — один
+// на pack-refs и pack-completeness; битый симлинк — null (пропуск).
+function entryKind(e, full) {
+  let isDir = e.isDirectory();
+  let isFile = e.isFile();
+  if (e.isSymbolicLink()) {
+    try {
+      const st = fs.statSync(full);
+      isDir = st.isDirectory();
+      isFile = st.isFile();
+    } catch {
+      return null;
+    }
+  }
+  return { isDir, isFile };
+}
+
 function checkHtmlCssRefs(rootDir, patterns, coveredByFiles, errors) {
   const rendererDir = path.join(rootDir, 'renderer');
   let checkedCount = 0;
@@ -41,17 +58,9 @@ function checkHtmlCssRefs(rootDir, patterns, coveredByFiles, errors) {
       for (const e of fs.readdirSync(dir, { withFileTypes: true })) {
         const r = rel ? rel + '/' + e.name : e.name;
         const full = path.join(dir, e.name);
-        let isDir = e.isDirectory();
-        let isFile = e.isFile();
-        if (e.isSymbolicLink()) {
-          try {
-            const st = fs.statSync(full);
-            isDir = st.isDirectory();
-            isFile = st.isFile();
-          } catch {
-            continue;
-          }
-        }
+        const kind = entryKind(e, full);
+        if (!kind) continue;
+        const { isDir, isFile } = kind;
         if (isDir) collectHtml(full, r);
         else if (isFile && /\.(html|css)$/i.test(e.name)) htmlFiles.push(r);
       }
@@ -563,6 +572,7 @@ function coveredByFiles(rel, patterns) {
   return covered;
 }
 module.exports = {
+  entryKind,
   checkHtmlCssRefs,
   checkBuildConfig,
   coveredByFiles,

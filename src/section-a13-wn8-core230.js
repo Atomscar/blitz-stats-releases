@@ -5,7 +5,17 @@
 // прежний), WN8/expected/захват/пара OCR-API остались в нём.
 const KeyLayout = require('./key-layout.js');
 const SectionA = require('./section-a.js'); // EY02-230: parseBattleResultText для детекта
-const { strictNum, strictCount, strictId, normalizeId } = require('./strict-num230.js');
+const {
+  strictNum,
+  strictCount,
+  strictId,
+  normalizeId,
+  normalizeResult,
+  TANK_TRANSLIT,
+  looseBool,
+} = require('./strict-num230.js');
+const { MEDAL_GROUP_BY_NAME } = require('./medals-catalog230.js'); // Ф38-A дедуп группы медали
+const { OCR_MIXED_FOLD } = require('./ocr-consensus230.js'); // Ф38-A дедуп OCR fold
 
 function isObj(v) {
   return !!v && typeof v === 'object' && !Array.isArray(v);
@@ -73,15 +83,7 @@ function safeGet(obj, key) {
 function truthyFlag(v) {
   // П30VJ01: полный словарь loose-bool, как нормализация store
   // (да/вкл/включено/enabled), а не узкий список потребителя.
-  return (
-    v === true ||
-    v === 1 ||
-    v === 1n ||
-    (typeof v === 'string' &&
-      ['true', '1', 'yes', 'y', 'on', 'enabled', 'да', 'вкл', 'включено'].includes(
-        v.trim().toLowerCase(),
-      ))
-  );
+  return looseBool(v) === true;
 }
 function onboardingState(settings, account, profile) {
   const s = settings || {};
@@ -195,21 +197,6 @@ const RESULT_MARKERS = [
 // HP1339-03-230: тот же фолдинг смешанных слов, что в section-a
 // (латинский гомоглиф внутри кириллического слова), для маркеров,
 // ничьей и гипотетического исхода; чистую латиницу не трогаем.
-const OCR_MIXED_FOLD = {
-  a: 'а',
-  b: 'в',
-  c: 'с',
-  e: 'е',
-  h: 'н',
-  k: 'к',
-  m: 'м',
-  n: 'и',
-  o: 'о',
-  p: 'р',
-  t: 'т',
-  x: 'х',
-  y: 'у',
-};
 function foldMixedOcrWords(s) {
   return String(s)
     .replace(/[\uFF01-\uFF5E]/g, (ch) =>
@@ -325,22 +312,6 @@ function detectResultScreen(text) {
 // в проверке совместимости дедупа: «Воин» и «Warrior» того же экрана
 // не дают разных отпечатков и дубля записи сессии. Неизвестная
 // медаль — прежнее написание в нижнем регистре.
-// biome-ignore format: компактная таблица (лимит строк модуля)
-const MEDAL_GROUP_BY_NAME = {
-  воин: 'warrior', воина: 'warrior', воїн: 'warrior', warrior: 'warrior', warriors: 'warrior',
-  снайпер: 'sniper', снайпера: 'sniper', sniper: 'sniper',
-  'стальная стена': 'steel-wall', 'стальной стены': 'steel-wall',
-  'стальную стену': 'steel-wall', 'стальной стеной': 'steel-wall',
-  'сталева стіна': 'steel-wall', 'steel wall': 'steel-wall',
-  'основной калибр': 'high-caliber', 'основного калибра': 'high-caliber',
-  'основному калибру': 'high-caliber', 'основным калибром': 'high-caliber',
-  'основний калібр': 'high-caliber', 'high caliber': 'high-caliber',
-  мастер: 'mastery', майстер: 'mastery', mastery: 'mastery',
-  поддержка: 'support', поддержки: 'support', поддержку: 'support',
-  підтримка: 'support', support: 'support',
-  'танкист-снайпер': 'tank-sniper', 'танкиста-снайпера': 'tank-sniper',
-  'танкіст-снайпер': 'tank-sniper', 'tank sniper': 'tank-sniper',
-};
 function canonicalMedalGroup(name) {
   // ПDH0109D17-ZLP09: bidi/управляющие символы не живут в группе
   // медали и отпечатке — тот же бой с чистой медалью тот же отпечаток.
@@ -403,22 +374,7 @@ function preliminaryFingerprint(pIn) {
   const outcomePart =
     typeof p.win === 'boolean'
       ? String(p.win)
-      : [
-            'win',
-            'wins',
-            'won',
-            'victory',
-            'победа',
-            'победы',
-            'побед',
-            'победил',
-            'выиграл',
-            'перемога',
-            'перемоги',
-            'перемог',
-            'виграв',
-          ] /* DH0026D17-ZKY02 */
-            .includes(resCanon)
+      : normalizeResult(resCanon) === 'win'
         ? 'true'
         : ['loss', 'lose', 'defeat', 'lost'].includes(resCanon)
           ? 'false'
@@ -472,14 +428,6 @@ function foldOcrHomoglyphs(v) {
 // П28KV28-KX13: транслитерация названия танка — тот же танк: список
 // топ-танков и экран могут быть на разных языках (ИС-7/IS-7,
 // КВ-1/KV-1, Объект 704/Object 704, Об. 704/Obj. 704).
-// biome-ignore format: компактная таблица (лимит строк модуля)
-const TANK_TRANSLIT = {
-  а: 'a', б: 'b', в: 'v', г: 'g', д: 'd', е: 'e', ё: 'e', ж: 'zh', з: 'z',
-  и: 'i', й: 'y', к: 'k', л: 'l', м: 'm', н: 'n', о: 'o', п: 'p', р: 'r',
-  с: 's', т: 't', у: 'u', ф: 'f', х: 'kh', ц: 'ts', ч: 'ch', ш: 'sh',
-  щ: 'shch', ъ: '', ы: 'y', ь: '', э: 'e', ю: 'yu', я: 'ya',
-  і: 'i', ї: 'yi', є: 'ye', ґ: 'g',
-};
 function translitTankName(v) {
   return String(v)
     .replace(/[а-яёіїєґ]/gi, (ch) => {

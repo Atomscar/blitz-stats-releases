@@ -221,6 +221,12 @@ test('ПОТА2: sign-latest-yml подписывает фикстуру; tamper
     path.join(__dirname, 'sign-latest-yml.js'),
     path.join(dir, 'tools', 'sign-latest-yml.js'),
   );
+  // Фаза 38: decodeYamlKey вынесен в yaml-key230.cjs — фикстура
+  // копирует зависимость рядом со скриптом, как в дереве.
+  fs.copyFileSync(
+    path.join(__dirname, 'yaml-key230.cjs'),
+    path.join(dir, 'tools', 'yaml-key230.cjs'),
+  );
   const publicPem = publicKey.export({ type: 'spki', format: 'pem' });
   fs.writeFileSync(
     path.join(dir, 'main.js'),

@@ -10,6 +10,7 @@
 'use strict';
 const fs = require('node:fs');
 const path = require('node:path');
+const { argValue } = require('./cli-args230.cjs');
 
 function checkJscpd(report, baseline) {
   const total = report?.statistics?.total;
@@ -86,10 +87,7 @@ function checkDepcruise(report, baseline) {
 
 if (require.main === module) {
   const args = process.argv.slice(2);
-  const get = (flag) => {
-    const i = args.indexOf(flag);
-    return i >= 0 ? args[i + 1] : null;
-  };
+  const get = (flag) => argValue(args, flag);
   const baseline = JSON.parse(
     fs.readFileSync(
       get('--baseline') || path.join(__dirname, 'code-quality-baseline.json'),

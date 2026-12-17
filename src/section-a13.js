@@ -1,5 +1,6 @@
 // Blitz Stats — раздел А13 (п.152–156, 159/162 реэкспорт), чистое ядро без Electron. Распил порция 17: пара/TTL, захват, онбординг и WN8 — section-a13-wn8.js дословно; здесь экран результатов, медали, танк, калибровка, предварительная запись и сверка с API.
 
+const { OCR_MIXED_FOLD } = require('./ocr-consensus230.js'); // Ф38-A дедуп OCR fold
 const SectionA = require('./section-a.js');
 const SectionA13Wn8 = require('./section-a13-wn8.js');
 // EY01/EY02/EY04-230 headroom: детект экрана и отпечаток боя — в wn8-core (лимит 600).
@@ -12,7 +13,13 @@ const {
 } = require('./section-a13-wn8-core230.js'); // П26DS-SZ07+П28KV28-KX02+П29RW29-RW03
 const SessionState = require('./session-state.js'); // П10 п.159/162/176
 
-const { strictNum, strictCount, normalizeId, strictIsoMs } = require('./strict-num230.js');
+const {
+  strictNum,
+  strictCount,
+  normalizeId,
+  strictIsoMs,
+  normalizeResult,
+} = require('./strict-num230.js');
 
 // ПЧИС230: null/''/true/'5' — не числа; счётчики целые >= 0.
 const escapeRe = (t) => String(t).replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
@@ -90,7 +97,6 @@ const MEDAL_GROUPS = {
 };
 // HP1339-03-230: латинский гомоглиф внутри кириллического названия медали («Вoин») сворачивается, как подписи/исход в section-a; чисто латинские названия (Warrior) не трогаем.
 // biome-ignore format: компактная таблица (лимит модуля)
-const OCR_MIXED_FOLD = { a: 'а', b: 'в', c: 'с', e: 'е', h: 'н', k: 'к', m: 'м', n: 'и', o: 'о', p: 'р', t: 'т', x: 'х', y: 'у' };
 function foldMixedOcrWords(s) {
   // DH1814-MQ05: цифра 0 вместо буквы о внутри кириллического слова («П0беда», «Ур0н», «0пыт») сворачивается до парсинга подписей; числа (0 рядом с цифрой) не трогаются.
   const zeroAsO = String(s)
@@ -627,41 +633,12 @@ function buildPreliminaryEntry(parsedIn, nowIso) {
   // настоящей датой. Мусор не становится записью с wins=0.
   /* DH1144D16-ZBY02: формы victory/defeat/won/lost — тот же исход, что канонизирует отпечаток (RW07) и словарь сессии. */
   const resCanonZB = typeof parsed.result === 'string' ? parsed.result.trim().toLowerCase() : null;
-  const resultWinZB = [
-    'win',
-    'wins',
-    'won',
-    'victory',
-    'победа',
-    'победы',
-    'побед',
-    'победил',
-    'выиграл',
-    'перемога',
-    'перемоги',
-    'перемог',
-    'виграв',
-  ] /* DH0026D17-ZKY02 */
-    .includes(resCanonZB)
-    ? true
-    : [
-          'loss',
-          'losses',
-          'defeat',
-          'lost',
-          'lose',
-          'поражение',
-          'поражения',
-          'поражений',
-          'проиграл',
-          'поразка',
-          'поразки',
-          'поразок',
-          'програв',
-        ] /* DH0026D17-ZKY02 */
-          .includes(resCanonZB)
-      ? false
-      : null;
+  const resultWinZB =
+    normalizeResult(resCanonZB) === 'win'
+      ? true
+      : normalizeResult(resCanonZB) === 'loss'
+        ? false
+        : null;
   const isDraw =
     parsed.win == null && resultWinZB == null && (resCanonZB === 'draw' || parsed.draws === 1);
   if (parsed.draws === 1 && resultWinZB != null) return null;
@@ -841,39 +818,9 @@ function reconcilePreliminary(entryIn, apiIn) {
   /* DH1144D16-ZBY01: явный исход API (result draw/victory/defeat/won/lost, draws=1 при battles=1) старше агрегата wins: ничья подтверждается, поражение против ничьей — mismatch. */
   const canonOutcomeZB = (r) => {
     const t = typeof r === 'string' ? r.trim().toLowerCase() : null;
-    return [
-      'win',
-      'wins',
-      'won',
-      'victory',
-      'победа',
-      'победы',
-      'побед',
-      'победил',
-      'выиграл',
-      'перемога',
-      'перемоги',
-      'перемог',
-      'виграв',
-    ] /* DH0026D17-ZKY02 */
-      .includes(t)
+    return normalizeResult(t) === 'win'
       ? 'win'
-      : [
-            'loss',
-            'losses',
-            'defeat',
-            'lost',
-            'lose',
-            'поражение',
-            'поражения',
-            'поражений',
-            'проиграл',
-            'поразка',
-            'поразки',
-            'поразок',
-            'програв',
-          ] /* DH0026D17-ZKY02 */
-            .includes(t)
+      : normalizeResult(t) === 'loss'
         ? 'loss'
         : t === 'draw'
           ? 'draw'

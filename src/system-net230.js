@@ -28,6 +28,27 @@ const { joinInflight, joinExtraInflight, joinLiveExtra } = require('./net-fetch-
 function gateDeadlineZCF(deadlineAt) { const remain = deadlineAt - Date.now(); const reserve = Math.min(2000, Math.max(50, Math.floor(remain / 4))); return remain - reserve > 0 ? Date.now() + remain - reserve : null; } // ПDH1149D16-ZCF04 гейт с резервом на запрос, как primary waitRateGate
 function localGateErrorZCF() { const e = new Error('HTTP 429: local rate gate queue'); e.code = 'WG_RATE_LIMIT_LOCAL'; e.statusCode = 429; e.retryAfterMs = 22000; return e; } // ПDH1149D16-ZCF04 бюджета гейта нет — честный локальный лимит, слот не сжигается
 function canonPathZDK(u) { u.pathname = u.pathname.replace(/%([0-9A-Fa-f]{2})/g, (_m, hex) => { const ch = String.fromCharCode(parseInt(hex, 16)); return /[A-Za-z0-9._~-]/.test(ch) ? ch : '%' + hex.toUpperCase(); }); } /* DH1334D16-ZDK01 unreserved percent — тот же путь дедупа, как primary */
+// Ф38-A дедуп: WG rate-gate одним путём для fetchJson и postForm.
+async function passRateGateZCF(d, deadlineAt, gateSignal, externalSignal) {
+  const gateAtZCF = gateDeadlineZCF(deadlineAt); if (gateAtZCF === null) throw localGateErrorZCF(); // ПDH1149D16-ZCF04
+  const granted = await d.rateGate(gateAtZCF, gateSignal); // ПDH1149D16-ZCF04 дедлайн гейта с резервом
+  if (granted === false && externalSignal && externalSignal.aborted) { const e = new Error('aborted'); e.name = 'AbortError'; e.code = 'ABORT_ERR'; throw e; /* ПDH0126D16-TC01 */ } // П28OO28-OO02 отмена — не 429
+  if (
+    granted === false ||
+    (granted && typeof granted === 'object' && (granted.pausedUntil > Date.now() || granted.queueRetryAfterMs > 0))
+  ) {
+    const e = new Error('HTTP 429: local rate gate queue');
+    e.code = 'WG_RATE_LIMIT_LOCAL';
+    e.statusCode = 429;
+    e.retryAfterMs =
+      granted && granted.pausedUntil
+        ? Math.min(granted.pausedUntil - Date.now(), 300000)
+        : granted && granted.queueRetryAfterMs > 0
+          ? Math.min(granted.queueRetryAfterMs, 300000)
+          : 22000; // DH1619-KF03 + дренаж полной очереди
+    throw e;
+  }
+}
 function timeoutOr(v, def) {
   return typeof v === 'number' && Number.isFinite(v) && v > 0 ? Math.min(v, 2147483647) : def;
 }
@@ -200,24 +221,7 @@ function createSystemFetchJson(deps) {
     const isWg = /^api\.(wotblitz|worldoftanks)\.(eu|com|asia|ru)$/.test(host);
     if (d.rateGate && isWg) {
       // AB04: не-WG не тратит слот WG-гейта Системный путь WG rate-gate не обходит: слот — до запроса.
-      const gateAtZCF = gateDeadlineZCF(deadlineMs); if (gateAtZCF === null) throw localGateErrorZCF(); // ПDH1149D16-ZCF04
-      const granted = await d.rateGate(gateAtZCF, externalSignal); // ПDH1149D16-ZCF04 дедлайн гейта с резервом
-      if (granted === false && externalSignal && externalSignal.aborted) { const e = new Error('aborted'); e.name = 'AbortError'; e.code = 'ABORT_ERR'; throw e; /* ПDH0126D16-TC01 */ } // П28OO28-OO02 отмена — не 429
-      if (
-        granted === false ||
-        (granted && typeof granted === 'object' && (granted.pausedUntil > Date.now() || granted.queueRetryAfterMs > 0))
-      ) {
-        const e = new Error('HTTP 429: local rate gate queue');
-        e.code = 'WG_RATE_LIMIT_LOCAL';
-        e.statusCode = 429;
-        e.retryAfterMs =
-          granted && granted.pausedUntil
-            ? Math.min(granted.pausedUntil - Date.now(), 300000)
-            : granted && granted.queueRetryAfterMs > 0
-              ? Math.min(granted.queueRetryAfterMs, 300000)
-              : 22000; // DH1619-KF03 + дренаж полной очереди
-        throw e;
-      }
+      await passRateGateZCF(d, deadlineMs, externalSignal, externalSignal);
     }
     // DH2034-F4: бюджет общий (гейт+запрос): остаток после гейта и жёсткий дедлайн гонкой — зависший системный fetch не держит вызывающего дольше timeoutMs, даже если сигнал
     // проигнорирован.
@@ -543,24 +547,7 @@ function createSystemPostForm(deps) {
       (deadlineSignal) => d.primary(url, params, Math.max(1, deadlineAt - Date.now()), combineSignals(deadlineSignal, externalSignal)), /* ПDH1546D16-ZEZ03 */
       async (deadlineSignal) => {
         if (d.rateGate) {
-          const gateAtZCF = gateDeadlineZCF(deadlineAt); if (gateAtZCF === null) throw localGateErrorZCF(); // ПDH1149D16-ZCF04
-          const granted = await d.rateGate(gateAtZCF, combineSignals(deadlineSignal, externalSignal)); // ПDH1149D16-ZCF04 дедлайн гейта с резервом
-          if (granted === false && externalSignal && externalSignal.aborted) { const e = new Error('aborted'); e.name = 'AbortError'; e.code = 'ABORT_ERR'; throw e; /* ПDH0126D16-TC01 */ } // П28OO28-OO02 классом
-          if (
-            granted === false ||
-            (granted && typeof granted === 'object' && (granted.pausedUntil > Date.now() || granted.queueRetryAfterMs > 0))
-          ) {
-            const e = new Error('HTTP 429: local rate gate queue');
-            e.code = 'WG_RATE_LIMIT_LOCAL';
-            e.statusCode = 429;
-            e.retryAfterMs =
-              granted && granted.pausedUntil
-                ? Math.min(granted.pausedUntil - Date.now(), 300000)
-                : granted && granted.queueRetryAfterMs > 0
-                  ? Math.min(granted.queueRetryAfterMs, 300000)
-                  : 22000; // DH1619-KF03 + дренаж полной очереди
-            throw e;
-          }
+          await passRateGateZCF(d, deadlineAt, combineSignals(deadlineSignal, externalSignal), externalSignal);
         }
         const res = await systemRequest(
           d,

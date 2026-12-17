@@ -181,6 +181,99 @@ function pluralRu(n, one, few, many) {
   return many;
 }
 
+// Ф38-A дедуп: единый словарь loose-bool продукта (KP08) дословно из
+// pm228-core.js impBool: мусор — null, не истина по truthiness.
+function looseBool(v) {
+  if (v === true || v === 1 || v === 1n) return true;
+  if (v === false || v === 0 || v === 0n) return false;
+  if (typeof v === 'string') {
+    const t = v.trim().toLowerCase();
+    if (['true', '1', 'yes', 'y', 'on', 'enabled', 'да', 'вкл', 'включено'].includes(t))
+      return true;
+    if (['false', '0', 'no', 'n', 'off', 'disabled', 'нет', 'не', 'выкл', 'выключено'].includes(t))
+      return false;
+  }
+  return null;
+}
+// Ф38-A дедуп: транслит-карта названия танка (ИС-7 == IS-7), дословно
+// из section-a13-wn8-core230.js; потребители держат свои replace-правила.
+// biome-ignore format: компактная таблица
+const TANK_TRANSLIT = Object.freeze({
+  а: 'a', б: 'b', в: 'v', г: 'g', д: 'd', е: 'e', ё: 'e', ж: 'zh', з: 'z',
+  и: 'i', й: 'y', к: 'k', л: 'l', м: 'm', н: 'n', о: 'o', п: 'p', р: 'r',
+  с: 's', т: 't', у: 'u', ф: 'f', х: 'kh', ц: 'ts', ч: 'ch', ш: 'sh',
+  щ: 'shch', ъ: '', ы: 'y', ь: '', э: 'e', ю: 'yu', я: 'ya',
+  і: 'i', ї: 'yi', є: 'ye', ґ: 'g',
+});
+// Ф38-A дедуп: числовая форма синка/импорта дословно из
+// pm228-session230.js canonNumZLX ('+10', '10.0', '61,5', экспонента;
+// тысячная точка '10.000' неоднозначна — не число).
+function canonNumZLX(v) {
+  if (typeof v === 'number') return Number.isFinite(v) ? v : null;
+  if (typeof v === 'bigint')
+    return v <= 9007199254740991n && v >= -9007199254740991n ? Number(v) : null;
+  if (
+    typeof v !== 'string' ||
+    !/^[+-]?(\d+([.,]\d*)?|[.,]\d+)([eE][+-]?\d+)?$/.test(v.trim()) ||
+    /^[+-]?0*[1-9]\d*\.000$/.test(v.trim())
+  )
+    return null;
+  const n = Number(v.trim().replace(',', '.'));
+  return Number.isFinite(n) ? n : null;
+}
+// Ф38-A дедуп: id числом, огромный — точной строкой (period-tanks230).
+function tankIdValue(v) {
+  const t =
+    typeof v === 'bigint'
+      ? v.toString()
+      : typeof v === 'number' && Number.isInteger(v)
+        ? BigInt(v).toString()
+        : typeof v === 'string'
+          ? v.trim()
+          : String(v);
+  const c = /^\+?\d+$/.test(t) ? t.replace(/^\+/, '').replace(/^0+(?=\d)/, '') : t;
+  const n = Number(c);
+  return Number.isSafeInteger(n) && String(n) === c ? n : c;
+}
+// Ф38-A дедуп: safeGet дословно из obs-card.js (канон бросающего
+// getter'а: отсутствующее значение, не throw; хук диагностики тот же).
+function safeGet(o, k) {
+  try {
+    return o == null ? undefined : o[k];
+  } catch (_e) {
+    if (globalThis.__blitzNoteSwallowed) globalThis.__blitzNoteSwallowed(_e);
+    return undefined;
+  }
+}
+// Ф38-A дедуп: финальный тай-брейк сортировки по tankId дословно из
+// farm.js/period-tanks230.js (огромный id точной строкой, мусор — в конец).
+function compareTankId(x, y) {
+  const s = (v) => {
+    const t =
+      typeof v === 'bigint'
+        ? v.toString()
+        : typeof v === 'number' && Number.isInteger(v)
+          ? BigInt(v).toString()
+          : typeof v === 'string'
+            ? v.trim()
+            : '';
+    return /^\+?\d+$/.test(t) ? t.replace(/^\+/, '').replace(/^0+(?=\d)/, '') : '';
+  };
+  const sx = s(x),
+    sy = s(y);
+  return sx === sy
+    ? 0
+    : !sx
+      ? 1
+      : !sy
+        ? -1
+        : sx.length !== sy.length
+          ? sx.length - sy.length
+          : sx < sy
+            ? -1
+            : 1;
+}
+
 // JZ13-230: exports заморожен, как у ipc-* модулей.
 module.exports = Object.freeze({
   strictNum,
@@ -197,4 +290,10 @@ module.exports = Object.freeze({
   normalizeResult,
   parseWinBool,
   pluralRu,
+  safeGet,
+  compareTankId,
+  TANK_TRANSLIT,
+  looseBool,
+  canonNumZLX,
+  tankIdValue,
 });

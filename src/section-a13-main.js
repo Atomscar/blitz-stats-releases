@@ -7,7 +7,7 @@ const Shot230 = require('./screenshot230.js');
 const OcrConsensus230 = require('./ocr-consensus230.js'); // П26DX-230 TL06
 const { createA13MainCore } = require('./section-a13-main-core.js');
 const { screenOwnerVerdict } = require('./section-a13-wn8-core230.js'); // П29QY29-QY01
-const { normalizeId } = require('./strict-num230.js'); // П29QY29-QY02
+const { normalizeId, TANK_TRANSLIT } = require('./strict-num230.js'); // П29QY29-QY02
 
 function createA13(deps) {
   const d = deps || {};
@@ -638,49 +638,7 @@ function createA13(deps) {
             ? x.tank
                 .trim()
                 .toLowerCase()
-                .replace(
-                  /[а-яёіїєґ]/g,
-                  (c) =>
-                    ({
-                      а: 'a',
-                      б: 'b',
-                      в: 'v',
-                      г: 'g',
-                      д: 'd',
-                      е: 'e',
-                      ё: 'e',
-                      ж: 'zh',
-                      з: 'z',
-                      и: 'i',
-                      й: 'y',
-                      к: 'k',
-                      л: 'l',
-                      м: 'm',
-                      н: 'n',
-                      о: 'o',
-                      п: 'p',
-                      р: 'r',
-                      с: 's',
-                      т: 't',
-                      у: 'u',
-                      ф: 'f',
-                      х: 'kh',
-                      ц: 'ts',
-                      ч: 'ch',
-                      ш: 'sh',
-                      щ: 'shch',
-                      ъ: '',
-                      ы: 'y',
-                      ь: '',
-                      э: 'e',
-                      ю: 'yu',
-                      я: 'ya',
-                      і: 'i',
-                      ї: 'yi',
-                      є: 'ye',
-                      ґ: 'g',
-                    })[c] ?? c,
-                )
+                .replace(/[а-яёіїєґ]/g, (c) => TANK_TRANSLIT[c] ?? c)
                 .replace(/(?<![\p{L}\d])obekt(?![\p{L}\d])/gu, 'object')
                 .replace(/(?<![\p{L}\d])ob(?=[\s\-_.()/_]*\d)/gu, 'obj')
                 .replace(/[\s\-_.()[\]]+/g, '')
@@ -731,49 +689,7 @@ function createA13(deps) {
           ? v
               .trim()
               .toLowerCase()
-              .replace(
-                /[а-яёіїєґ]/g,
-                (c) =>
-                  ({
-                    а: 'a',
-                    б: 'b',
-                    в: 'v',
-                    г: 'g',
-                    д: 'd',
-                    е: 'e',
-                    ё: 'e',
-                    ж: 'zh',
-                    з: 'z',
-                    и: 'i',
-                    й: 'y',
-                    к: 'k',
-                    л: 'l',
-                    м: 'm',
-                    н: 'n',
-                    о: 'o',
-                    п: 'p',
-                    р: 'r',
-                    с: 's',
-                    т: 't',
-                    у: 'u',
-                    ф: 'f',
-                    х: 'kh',
-                    ц: 'ts',
-                    ч: 'ch',
-                    ш: 'sh',
-                    щ: 'shch',
-                    ъ: '',
-                    ы: 'y',
-                    ь: '',
-                    э: 'e',
-                    ю: 'yu',
-                    я: 'ya',
-                    і: 'i',
-                    ї: 'yi',
-                    є: 'ye',
-                    ґ: 'g',
-                  })[c] ?? c,
-              )
+              .replace(/[а-яёіїєґ]/g, (c) => TANK_TRANSLIT[c] ?? c)
               .replace(/(?<![\p{L}\d])obekt(?![\p{L}\d])/gu, 'object')
               .replace(/(?<![\p{L}\d])ob(?=[\s\-_.()/_]*\d)/gu, 'obj')
               .replace(/[\s\-_.()[\]]+/g, '')
