@@ -464,6 +464,7 @@
       "glob": "^14.0.6"
     },
     "semver": "7.8.6",
+    "zod": "^4.6.7",
     "builder-util-runtime": "9.7.1"
   }
 }
