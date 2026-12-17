@@ -102,7 +102,11 @@ test('5. в модулях HWID нет MAC/hostname/username: grep по исхо
     key: 'K',
     fingerprint: {
       components: { board: 'a'.repeat(64), disk: 'b'.repeat(64) },
-      fingerprint: 'c'.repeat(64),
+      // EU05-230: hwidHash zwiazany z komponentami (combinedHash).
+      fingerprint: fingerprint._combinedHash({
+        board: 'a'.repeat(64),
+        disk: 'b'.repeat(64),
+      }),
       version: 'hwid-v1',
       available: 2,
     },
@@ -229,12 +233,35 @@ test('12. офлайн-токен: живой — валиден, истёкши
   const kp = crypto.generateKeyPairSync('ed25519');
   const jwk = kp.publicKey.export({ format: 'jwk' });
   const now = Date.now();
-  const live = signToken({ plan: 'pro', keyId: 'test', iat: now, exp: now + 14 * 86400000 }, kp);
+  const live = signToken(
+    {
+      typ: 'license',
+      aud: 'blitz-stats-license',
+      kid: 'ed25519-1',
+      fingerprint: 'a'.repeat(64),
+      plan: 'pro',
+      keyId: '0123456789abcdef' /* фаза31: keyId сервера — 16 hex (OE08) */,
+      iat: now,
+      exp: now + 14 * 86400000,
+      expiresAt: null,
+    },
+    kp,
+  );
   const vLive = serverLicense.verifyOfflineToken(live, jwk);
   assert.equal(vLive.valid, true);
   assert.equal(vLive.payload.plan, 'pro');
   const expired = signToken(
-    { plan: 'pro', keyId: 'test', iat: now - 20 * 86400000, exp: now - 1000 },
+    {
+      typ: 'license',
+      aud: 'blitz-stats-license',
+      kid: 'ed25519-1',
+      fingerprint: 'a'.repeat(64),
+      plan: 'pro',
+      keyId: '0123456789abcdef' /* фаза31: keyId сервера — 16 hex (OE08) */,
+      iat: now - 20 * 86400000,
+      exp: now - 1000,
+      expiresAt: null,
+    },
     kp,
   );
   const vExp = serverLicense.verifyOfflineToken(expired, jwk);

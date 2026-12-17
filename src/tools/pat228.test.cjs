@@ -104,8 +104,10 @@ test('ПАТ-2 краш-точка fallback: прямая запись упал�
     badFs.renameSync = () => {
       throw err('EPERM');
     };
-    badFs.writeFileSync = () => {
-      throw err('EACCES');
+    // IB11-230: fallback пишет через fd — отказ инжектится в open цели.
+    badFs.openSync = (fp, ...rest) => {
+      if (fp === p) throw err('EACCES');
+      return fs.openSync(fp, ...rest);
     };
     assert.throws(
       () => AtomicWrite.writeAtomicSync(badFs, p, '{"new":2}', { retries: 0 }),
@@ -215,8 +217,10 @@ test('ПАТ-2 async fallback упал — tmp с новыми данными с
     bad.rename = async () => {
       throw err('EPERM');
     };
-    bad.writeFile = async () => {
-      throw err('EACCES');
+    // IB11-230: fallback пишет через handle — отказ в open цели.
+    bad.open = async (fp, ...rest) => {
+      if (fp === p) throw err('EACCES');
+      return fs.promises.open(fp, ...rest);
     };
     await assert.rejects(
       AtomicWrite.writeAtomicAsync(bad, p, 'NEW-DATA', { retries: 0 }),

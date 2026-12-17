@@ -56,7 +56,17 @@ function makeToken(payload, privateKey) {
 test('99: офлайн-токен лицензии — срок, подмена времени, чужая подпись', () => {
   const { privateKey, publicKey } = crypto.generateKeyPairSync('ed25519');
   const jwk = publicKey.export({ format: 'jwk' });
-  const payload = { keyId: 'p7', plan: 'pro', iat: T0, exp: T0 + 14 * DAY, expiresAt: null };
+  const payload = {
+    typ: 'license',
+    aud: 'blitz-stats-license',
+    kid: 'ed25519-1',
+    fingerprint: 'a'.repeat(64),
+    keyId: '0123456789abcdef', // фаза31: keyId сервера — 16 hex (OE08), 'p7' честно режется
+    plan: 'pro',
+    iat: T0,
+    exp: T0 + 14 * DAY,
+    expiresAt: null,
+  };
   const token = makeToken(payload, privateKey);
   assert.equal(Lic.verifyOfflineToken(token, jwk, T0 + DAY).valid, true);
   assert.equal(Lic.verifyOfflineToken(token, jwk, T0 + 15 * DAY).reason, 'token_expired');

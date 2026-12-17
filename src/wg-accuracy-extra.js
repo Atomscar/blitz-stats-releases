@@ -1,50 +1,65 @@
-// Blitz Stats — точность статистики WG, чистое ядро (2.2.8, ПТОЧ):
-// вынесено из wg-accuracy.js, чтобы оба модуля были ≤600 строк.
-// Хелперы num/counter/chunkIds живут здесь один раз (shared).
-// ПТОЧ2-230 (2.3.0): невозможное — null, не 0/1/кламп. num — корень:
-// раньше num(' ')=0, num(true)=1, num([])=0, counter('0x10')=16, и все
-// потребители наследовали мусор как честные числа.
+const Ids = require('./wg-accuracy-ids.js'); // HT17-21: canonical/diff/rollback там (ratchet)
+const { num, counter, replayDedupKey, dataAgeBadge } = require('./wg-accuracy-extra-core230.js'); // headroom: ядро перед родителем
 const SESSION_IDLE_MS = 30 * 60 * 1000; // п.91: таймаут сессии 30 мин
 const WG_ID_BATCH = 100; // п.89: WG принимает до 100 id в одном запросе
-function num(v) {
-  if (typeof v === 'number') return Number.isFinite(v) ? v : null;
-  if (typeof v === 'string' && /^-?\d+(\.\d+)?$/.test(v.trim())) {
-    const n = Number(v);
-    return Number.isFinite(n) ? n : null; // '9'*400 — не Infinity-лига/бюджет
-  }
-  return null;
-}
-function counter(v) {
+const epochMs29 = (v) => {
   const n = num(v);
-  return n != null && Number.isSafeInteger(n) && n >= 0 ? n : null;
-}
-// Внутренние статистики сессии/карьеры — только настоящие числа:
-// строка/bool здесь означает битый объект, а не данные WG.
+  return n != null && n >= 1e9 && n < 1e11 ? n * 1000 : n;
+}; // П29QS29: epoch-секунды парных полей — тот же момент, что мс
 function statNum(v) {
   return typeof v === 'number' && Number.isFinite(v) ? v : null;
 }
+function canonId(v) {
+  // DH0109D17-ZLO04: WG account_id — 32-битный, выше 2147483647 не аккаунт
+  // (тот же кап, что samplingPlan KB08b), в пакет запроса не едет.
+  if (typeof v === 'number') return Number.isSafeInteger(v) && v > 0 && v <= 2147483647 ? v : null;
+  if (typeof v === 'string' && /^\+?\d+(\.(?:0|00|0{4,}))?$/.test(v.trim())) {
+    const n = Number(v.trim());
+    return Number.isSafeInteger(n) && n > 0 && n <= 2147483647 ? n : null;
+  }
+  return null;
+}
 function chunkIds(ids, size) {
-  // Дробный размер (2.5) давал батчи 2/3/1 — невозможное заменяется
-  // дефолтом целиком, а не округляется в «почти верный» размер.
   const n = Number.isSafeInteger(size) && size > 0 ? Math.min(WG_ID_BATCH, size) : WG_ID_BATCH;
-  // В WG-запрос — только валидные id без дублей: 0/-1/2.5/'x' раньше
-  // уезжали в account_id= как есть, дубль тратил слот батча.
   const list = Array.from(
-    new Set(
-      (Array.isArray(ids) ? ids : []).map((x) => counter(x)).filter((x) => x != null && x > 0),
-    ),
+    new Set((Array.isArray(ids) ? ids : []).map((x) => canonId(x)).filter((x) => x != null)),
   );
   const out = [];
   for (let i = 0; i < list.length; i += n) out.push(list.slice(i, i + n));
   return out;
 }
 function sessionIdleState(session, lastBattleAtMs, nowMs) {
-  const now = num(nowMs) > 0 ? num(nowMs) : Date.now();
-  const last = num(lastBattleAtMs);
-  const started = session && session.startedAt ? Date.parse(session.startedAt) : null;
-  // Правдоподобие метки: сессия/бой раньше 2010 или «пауза» дольше года —
-  // битый store, не idle в десятилетия (startedAt=1970 давал 57 лет).
-  const plausible = (v) => v != null && v >= Date.UTC(2010, 0, 1) && now - v <= 366 * 86400000;
+  if (nowMs != null && !(epochMs29(nowMs) > 0)) {
+    return { idle: false, idleMs: null, clockSkew: false, label: null };
+  }
+  if (
+    nowMs != null &&
+    (epochMs29(nowMs) < Date.UTC(2010, 0, 1) || epochMs29(nowMs) > Date.UTC(2100, 0, 1))
+  ) {
+    return {
+      idle: false,
+      idleMs: null,
+      clockSkew: true,
+      label: 'время из будущего — проверьте часы',
+    };
+  }
+  const now = epochMs29(nowMs) > 0 ? epochMs29(nowMs) : Date.now();
+  const last = epochMs29(lastBattleAtMs);
+  const startedRaw = session ? session.startedAt : null;
+  const started =
+    typeof startedRaw === 'number' && Number.isFinite(startedRaw)
+      ? startedRaw < 1e11
+        ? startedRaw * 1000
+        : startedRaw
+      : typeof startedRaw === 'string' && /^\d+(\.\d+)?$/.test(startedRaw.trim())
+        ? epochMs29(Number(startedRaw.trim()))
+        : startedRaw
+          ? Date.parse(startedRaw)
+          : null;
+  // П23AV-EA03: верхняя граница — будущий lastBattleTime не маскирует
+  // валидный старт (допуск skew 60 с, как ниже).
+  const plausible = (v) =>
+    v != null && v >= Date.UTC(2010, 0, 1) && now - v <= 366 * 86400000 && v <= now + 60000;
   const ref = plausible(last) ? last : plausible(started) ? started : null;
   if (ref == null) {
     const future = last != null && last > now + 60000;
@@ -56,8 +71,6 @@ function sessionIdleState(session, lastBattleAtMs, nowMs) {
     };
   }
   if (ref > now) {
-    // Последний бой «из будущего»: не молчаливая свежесть idleMs=0, а
-    // честный clockSkew (как dataAgeBadge); малый сдвиг — ещё не idle.
     const skewMs = ref - now;
     return {
       idle: false,
@@ -77,85 +90,213 @@ function sessionIdleState(session, lastBattleAtMs, nowMs) {
 }
 function sessionVsCareer(session, career) {
   if (!session || !career || typeof session !== 'object' || typeof career !== 'object') return null;
+  // DH0206D17-ZLZ14: метки владельца обеих сторон сверяются парой
+  // id+region: сессия чужого аккаунта с карьерой текущего не сравнивается.
+  if (Ids.foreignOwnerRow(session, career) || Ids.foreignOwnerRow(career, session)) {
+    const labeledZLZ = (o) =>
+      [
+        'accountId',
+        'account_id',
+        'ownerAccountId',
+        'owner_account_id',
+        'region',
+        'ownerRegion',
+        'owner_region',
+      ].some((k) => {
+        const v = Ids.safeField(o, k);
+        return v != null && v !== '';
+      });
+    if (labeledZLZ(session) && labeledZLZ(career)) return null;
+  }
+  // DH0206D17-ZLZ14: снимок полей один раз — бросающий геттер не роняет дельты.
+  const snapZLZ = (o, keys) => Object.fromEntries(keys.map((k) => [k, Ids.safeField(o, k)]));
+  session = snapZLZ(session, ['battles', 'winrate', 'avgDamage', 'wins', 'damage']);
+  career = snapZLZ(career, [
+    'regularBattles',
+    'battles',
+    'winrate',
+    'avgDamage',
+    'wins',
+    'damageDealt',
+    'damage',
+  ]);
   const battles =
-    Number.isSafeInteger(session.battles) && session.battles > 0 ? session.battles : null;
+    Number.isSafeInteger(session.battles) && session.battles > 0 && session.battles <= 10000000
+      ? session.battles
+      : null; // HT08: 1e12 боёв сессии — не факт
   if (battles == null) return null;
-  // Винрейт вне 0..100 и отрицательный урон — невозможное: null, не
-  // дельта +90 и не NaN (avgDamage='x' раньше давал avgDamageDelta=NaN).
   const pct = (v) => {
     const n = statNum(v);
     return n != null && n >= 0 && n <= 100 ? n : null;
   };
-  const dmg = (v) => {
+  const dmg = (v, b) => {
     const n = statNum(v);
-    // Средний урон за бой >20000 невозможен (пул HP команды меньше):
-    // 1e21 — битый объект, не дельта.
-    return n != null && n >= 0 && n <= 20000 ? n : null;
+    return n != null && n >= 0 && b > 0 && n <= Math.max(20000, 50000 / b)
+      ? n
+      : null; /* DH0029D17-ZLC02 среднее одного боя до 50000 */
   };
+  // IT04-230: без боёв карьеры дельты — не факт. ПАИ15-230: прод-карьера
+  // (main getState) несёт regularBattles, а не battles — знаменатель
+  // винрейта именно regular; totalBattles (с рейтинговыми) не подставляем.
+  const careerBattlesRaw = career.regularBattles != null ? career.regularBattles : career.battles;
+  const careerBattles =
+    Number.isSafeInteger(careerBattlesRaw) && careerBattlesRaw > 0 && careerBattlesRaw <= 10000000
+      ? careerBattlesRaw
+      : null;
   const sWr = pct(session.winrate);
   const cWr = pct(career.winrate);
-  const sDmg = dmg(session.avgDamage);
-  const cDmg = dmg(career.avgDamage);
+  const sDmg = dmg(session.avgDamage, battles);
+  const cDmg = dmg(career.avgDamage, careerBattles);
+  // KB04-230: сессия больше карьеры — невозможная пара, дельты не факт;
+  // KB04b-230: винрейт достижим целыми победами (Ids.wrReachable).
+  const pairOk = careerBattles != null && battles <= careerBattles;
+  const wrOk = pairOk && Ids.wrReachable(sWr, battles) && Ids.wrReachable(cWr, careerBattles);
+  const cntOk = (v, hi) => {
+    const n = typeof v === 'string' && /^\d+$/.test(v.trim()) ? Number(v.trim()) : v;
+    return Number.isSafeInteger(n) && n >= 0 && n <= hi ? n : null;
+  }; // ПDH0759D16-YB01 + DH0109D17-ZLO05 строковый счётчик — тот же факт
+  const sWins = cntOk(session.wins, battles);
+  const cWins = careerBattles != null ? cntOk(career.wins, careerBattles) : null;
+  const sDmgTotal = cntOk(session.damage, battles * 50000);
+  const cDmgTotalRaw = career.damageDealt != null ? career.damageDealt : career.damage;
+  const cDmgTotal =
+    careerBattles != null
+      ? cntOk(cDmgTotalRaw, Math.max(careerBattles * 20000, 50000))
+      : null; /* DH0029D17-ZLC02 */
+  const exactWrDelta =
+    pairOk && sWins != null && cWins != null
+      ? Number(
+          (() => {
+            const n =
+              10000n * (BigInt(sWins) * BigInt(careerBattles) - BigInt(cWins) * BigInt(battles));
+            const d = BigInt(battles) * BigInt(careerBattles);
+            const q = n / d;
+            const r = n % d;
+            const absR = r < 0n ? -r : r;
+            return absR * 2n >= d ? q + (n < 0n ? -1n : 1n) : q;
+          })(),
+        ) / 100
+      : null; // ПDH0759D16-YB01 винрейт BigInt сотыми одним округлением
+  const exactDmgDelta =
+    pairOk && sDmgTotal != null && cDmgTotal != null
+      ? Math.round(sDmgTotal / battles - cDmgTotal / careerBattles) || 0
+      : null; // ПDH0759D16-YB01 дельта урона из точных итогов целым
   return {
     battles,
     winrate: sWr,
     careerWinrate: cWr,
-    // 3 знака: -0.001 не теряется в 0, float-шум 0.45600000000000307
-    // не выдаётся за точность.
-    winrateDeltaPct: sWr != null && cWr != null ? +(sWr - cWr).toFixed(3) : null,
+    // DH0109D17-ZLO05: присутствующие невозможные точные победы (11 при 10
+    // боях) — противоречие, дельта честно null, не цифра из округлённых полей.
+    winrateDeltaPct:
+      (session.wins != null && sWins == null) || (career.wins != null && cWins == null)
+        ? null
+        : exactWrDelta != null
+          ? exactWrDelta
+          : wrOk
+            ? +(sWr - cWr).toFixed(2) || 0
+            : null, // П24BC-MJ07: два знака, как pct вокруг
     avgDamage: sDmg,
     careerAvgDamage: cDmg,
-    avgDamageDelta: sDmg != null && cDmg != null ? +(sDmg - cDmg).toFixed(3) : null,
+    avgDamageDelta:
+      (session.damage != null && sDmgTotal == null) || (cDmgTotalRaw != null && cDmgTotal == null)
+        ? null // DH0109D17-ZLO05 тот же класс для точного урона
+        : exactDmgDelta != null
+          ? exactDmgDelta
+          : pairOk && sDmg != null && cDmg != null
+            ? +(sDmg - cDmg).toFixed(3) || 0
+            : null,
   };
 }
 function sessionSnapshot(session, career, nowMs) {
   if (!session || typeof session !== 'object') return null;
+  const now =
+    epochMs29(nowMs) > 0 && epochMs29(nowMs) <= 8640000000000000 ? epochMs29(nowMs) : Date.now();
+  const st = session.startedAt;
+  const stMs = // П29QS29: epoch-строка секунд и ISO с зоной — старт; наивное время и мусор — нет
+    typeof st === 'string' && st.trim().length <= 64
+      ? /^\d+(\.\d+)?$/.test(st.trim())
+        ? epochMs29(Number(st.trim()))
+        : /^\d{4}-\d{2}-\d{2}(?:[Tt ]\d{2}:\d{2}(?::\d{2}(?:\.\d{1,9})?)?(?:[Zz]|[+-]\d{2}:?\d{2}))?$/ /* DH0206D17-ZLZ08 */
+              .test(st.trim()) && normalizeDate(st.trim().slice(0, 10))
+          ? Date.parse(st.trim().replace(' ', 'T'))
+          : null
+      : Number.isFinite(st)
+        ? epochMs29(st)
+        : null;
+  // HT13/14: победы без боёв — неизвестно, не факт.
+  const winsOk = (w, b) => (w == null || b == null || w > b ? null : w);
+  const battlesCap = (v) => (counter(v) != null && counter(v) <= 10000000 ? counter(v) : null);
+  const baseBattles = battlesCap(session.baseBattles);
+  const dmgRaw = counter(session.baseDamage);
+  const careerBattles = career ? battlesCap(career.regularBattles) : null;
   return {
-    // nowMs вне диапазона Date (1e20) раньше ронял toISOString.
-    at: new Date(
-      num(nowMs) > 0 && num(nowMs) <= 8640000000000000 ? num(nowMs) : Date.now(),
-    ).toISOString(),
-    startedAt: session.startedAt || null,
-    gameDay: session.gameDay || null,
-    baseBattles: counter(session.baseBattles),
-    baseWins: counter(session.baseWins),
-    baseDamage: counter(session.baseDamage),
-    careerBattles: career ? counter(career.regularBattles) : null,
-    careerWins: career ? counter(career.wins) : null,
+    at: new Date(now).toISOString(),
+    startedAt: stMs != null && stMs >= Date.UTC(2010, 0, 1) && stMs <= now + 300000 ? st : '',
+    gameDay: normalizeDate(session.gameDay) || '',
+    baseBattles: baseBattles,
+    baseWins: winsOk(counter(session.baseWins), baseBattles),
+    baseDamage:
+      dmgRaw != null &&
+      baseBattles != null &&
+      dmgRaw <= Math.max(baseBattles * 20000, baseBattles > 0 ? 50000 : 0)
+        ? dmgRaw
+        : null /* DH0029D17-ZLC02 */,
+    careerBattles: careerBattles,
+    careerWins: career ? winsOk(counter(career.wins), careerBattles) : null,
   };
 }
 function sessionCounterGuard(snapshot, career) {
   if (!snapshot || !career) return { ok: true, reason: null };
-  const rolled = (base, cur) => base != null && cur != null && cur < base;
+  const garbage = (obj, fields) => fields.some((f) => obj[f] != null && counter(obj[f]) == null);
+  const impossible = (b, w, d) =>
+    (b != null && b > 10000000) ||
+    (b != null && w != null && w > b) ||
+    (b != null && d != null && d > Math.max(b * 20000, b > 0 ? 50000 : 0)); /* DH0029D17-ZLC02 */
+  const sb = counter(snapshot.baseBattles);
+  const sw = counter(snapshot.baseWins);
+  const sd = counter(snapshot.baseDamage);
+  const cb = counter(career.regularBattles);
+  const cw = counter(career.wins);
+  const cd = counter(career.damageDealt);
+  // HT15: победы/урон без боёв — неполный снимок, не ok.
+  const orphan =
+    (sw != null && sb == null) ||
+    (sd != null && sb == null) ||
+    (cw != null && cb == null) ||
+    (cd != null && cb == null);
   if (
-    rolled(counter(snapshot.baseBattles), counter(career.regularBattles)) ||
-    rolled(counter(snapshot.baseWins), counter(career.wins)) ||
-    rolled(counter(snapshot.baseDamage), counter(career.damageDealt))
+    orphan ||
+    garbage(snapshot, ['baseBattles', 'baseWins', 'baseDamage']) ||
+    garbage(career, ['regularBattles', 'wins', 'damageDealt']) ||
+    impossible(sb, sw, sd) ||
+    impossible(cb, cw, cd)
   ) {
+    return { ok: false, reason: 'snapshot-invalid' };
+  }
+  const rolled = (base, cur) => base != null && cur != null && cur < base;
+  if (rolled(sb, cb) || rolled(sw, cw) || rolled(sd, cd)) {
     return { ok: false, reason: 'counter-rollback' };
   }
   return { ok: true, reason: null };
 }
-// Дата строго YYYY-MM-DD и реально существующая; ISO-datetime снапшота
-// нормализуется к его дню (лексикографика '2026-12-05T…' > '2026-12-05'
-// раньше теряла снапшот того же дня). Мусор — null, не 1970.
 function normalizeDate(value) {
   if (typeof value !== 'string') return null;
   const m = value
     .trim()
     .match(
-      /^(\d{4})-(\d{2})-(\d{2})(?:[T ](\d{2}):(\d{2})(?::(\d{2})(?:\.\d{1,9})?)?(?:Z|[+-]\d{2}(?::?\d{2})?)?)?$/,
+      /^(\d{4})-(\d{2})-(\d{2})(?:[Tt ](\d{2}):(\d{2})(?::(\d{2})(?:\.\d{1,9})?)?(?:[Zz]|([+-])(\d{2})(?::?(\d{2}))?)?)?$/ /* DH0206D17-ZLZ08 */,
     );
-  if (!m) return null; // мусорный хвост (' hello', 'T99:99garbage') — не дата
-  if (
-    m[4] != null &&
-    (Number(m[4]) > 23 || Number(m[5]) > 59 || (m[6] != null && Number(m[6]) > 59))
-  ) {
+  if (!m || m[4] != null) return null; // П29QS29: дата-только; время/зона не отбрасываются молча в чужой день
+  if (m[4] != null && (+m[4] > 23 || +m[5] > 59 || (m[6] != null && +m[6] > 59))) {
     return null;
   }
-  const y = Number(m[1]);
-  const mo = Number(m[2]);
-  const d = Number(m[3]);
+  // CI28: offset зоны вне +-14:00 / минут >59 — не дата.
+  if (m[8] != null && (+m[8] > 14 || (m[9] != null && +m[9] > 59))) return null;
+  if (m[8] != null && +m[8] === 14 && m[9] != null && +m[9] > 0) return null;
+  if (m[7] === '-' && (+m[8] > 12 || (+m[8] === 12 && m[9] != null && +m[9] > 0))) return null;
+  const y = +m[1];
+  const mo = +m[2];
+  const d = +m[3];
   const dt = new Date(Date.UTC(2000, mo - 1, d));
   dt.setUTCFullYear(y);
   if (dt.getUTCFullYear() !== y || dt.getUTCMonth() !== mo - 1 || dt.getUTCDate() !== d) {
@@ -165,15 +306,13 @@ function normalizeDate(value) {
 }
 function shiftDate(dateStr, days) {
   const base = normalizeDate(dateStr);
-  // Абсурдный сдвиг (1e15 дней) — мусор входа: честный null, не
-  // '0NaN-NaN-NaN'. Представимый диапазон YYYY-MM-DD: 0000..9999;
-  // сдвиг за его край насыщается на границе, а не форматирует
-  // отрицательный год мусором ('00-1-12-31').
+  // Абсурдный сдвиг (1e15 дней) — мусор входа: честный null, не '0NaN-NaN-NaN'. Представимый диапазон YYYY-MM-DD: 0000..9999;
+  // сдвиг за его край насыщается на границе, а не форматирует отрицательный год мусором ('00-1-12-31').
   if (!base || !Number.isSafeInteger(days) || Math.abs(days) > 3652500) return null;
   const p = base.split('-');
-  const dt = new Date(Date.UTC(2000, Number(p[1]) - 1, Number(p[2])));
+  const dt = new Date(Date.UTC(2000, +p[1] - 1, +p[2]));
   // setUTCFullYear: год 99 не превращается в 1999, как в конструкторе Date.
-  dt.setUTCFullYear(Number(p[0]));
+  dt.setUTCFullYear(+p[0]);
   dt.setUTCDate(dt.getUTCDate() + days);
   const y = dt.getUTCFullYear();
   if (y < 0) return '0000-01-01';
@@ -189,46 +328,152 @@ function periodBounds(snapshots, days, todayStr) {
     .filter((x) => x && x.date)
     .sort((a, b) => (a.date < b.date ? -1 : a.date > b.date ? 1 : 0));
   if (!list.length) return null;
-  const target = shiftDate(today, -days);
+  // П28LY28-MB01: снимок exe — начало игрового дня, период из `days`
+  // дней включая сегодня начинается с today-(days-1), как база
+  // periodDelta в том же payload; today-days — семантика конца дня web
+  // и называла границу на день раньше при том же exact=true.
+  const target = shiftDate(today, days >= 1 ? -(days - 1) : 0);
   if (!target) return null; // huge days: границы периода не существует
   let from = null;
-  for (const item of list) if (item.date <= target) from = item;
+  // DH0029D17-ZLC07: дубли одной даты решает содержимое, не порядок входа:
+  // снимок начала дня важнее конца дня, среди начал — консервативно тот,
+  // чьё первое наблюдение позже/битое (exact не заявляется по удачной копии).
+  const rankZLC = (item) => {
+    const first = item.snap.firstAt;
+    const ms =
+      first == null || first === ''
+        ? null
+        : typeof first === 'number' ||
+            (typeof first === 'string' && /^\d+(\.\d+)?$/.test(first.trim()))
+          ? epochMs29(first)
+          : Date.parse(first);
+    const tz = item.snap.tzOffsetMin;
+    const late =
+      first != null &&
+      first !== '' &&
+      (!Number.isFinite(ms) ||
+        !Number.isInteger(tz) ||
+        tz < -720 ||
+        tz > 840 ||
+        ms < Date.parse(item.date + 'T05:00:00Z') - tz * 60000 ||
+        ms > Date.parse(item.date + 'T06:00:00Z') - tz * 60000);
+    return [
+      item.snap.kind === 'start' ? 1 : 0,
+      late ? 1 : 0,
+      Number.isFinite(ms) ? ms : 0,
+      String(item.snap.kind || ''),
+    ];
+  };
+  for (const item of list) {
+    if (item.date > target) continue;
+    if (!from || item.date > from.date) {
+      from = item;
+      continue;
+    }
+    if (item.date === from.date) {
+      const a = rankZLC(item);
+      const b = rankZLC(from);
+      for (let i = 0; i < a.length; i++) {
+        if (a[i] === b[i]) continue;
+        if (a[i] > b[i]) from = item;
+        break;
+      }
+    }
+  }
   if (!from) return null;
-  return { fromDate: from.date, toDate: today, exact: from.date === target };
+  // exact — как periodDelta: только снимок начала дня на границе и
+  // первое наблюдение в первый час игрового дня, legacy/позднее — нет.
+  const firstRaw = from.snap.firstAt; // П29QS29: битое firstAt — время неизвестно, exact не заявляется
+  const firstMs =
+    firstRaw == null || firstRaw === ''
+      ? null
+      : typeof firstRaw === 'number' ||
+          (typeof firstRaw === 'string' && /^\d+(\.\d+)?$/.test(firstRaw.trim()))
+        ? epochMs29(firstRaw)
+        : Date.parse(firstRaw);
+  // DH1006D16-ZAP02: окно первого наблюдения 05:00–06:00 — по поясу
+  // снимка с обеими границами, как lateFirstOf в periodDelta, а не по
+  // локальному времени текущей машины без нижней границы.
+  const tzFirstZAP = from.snap.tzOffsetMin;
+  const lateFirst =
+    firstRaw != null &&
+    firstRaw !== '' &&
+    (!Number.isFinite(firstMs) ||
+      !Number.isInteger(tzFirstZAP) ||
+      tzFirstZAP < -720 ||
+      tzFirstZAP > 840 ||
+      firstMs < Date.parse(from.date + 'T05:00:00Z') - tzFirstZAP * 60000 ||
+      firstMs > Date.parse(from.date + 'T06:00:00Z') - tzFirstZAP * 60000);
+  return {
+    fromDate: from.date,
+    toDate: today,
+    exact: from.date === target && from.snap.kind === 'start' && !lateFirst,
+  };
 }
 function encyclopediaInvalidation(prev, next) {
   if (!prev || !next) return { invalidate: false, reason: null };
-  if (prev.gameVersion && next.gameVersion && prev.gameVersion !== next.gameVersion) {
+  // IT31-230: gameVersion-объект — явный invalid, не вечный game_version.
+  const gvOk = (v) =>
+    v == null ||
+    (typeof v === 'string' && v.trim() !== '') ||
+    (typeof v === 'number' && Number.isFinite(v));
+  if (!gvOk(prev.gameVersion) || !gvOk(next.gameVersion))
+    return { invalidate: true, reason: 'game_version_invalid' };
+  // DH0029D17-ZLC08: версия числом 2.3 и строкой «2.3» — одна версия,
+  // как маркер tanksUpdatedAt рядом; две строки сравниваются дословно
+  // («2.10» не сливается с «2.1»).
+  const gvCanonZLC = (v) =>
+    typeof v === 'number' && Number.isFinite(v)
+      ? String(v)
+      : typeof v === 'string'
+        ? v.trim()
+        : null;
+  const gvPrevZLC = gvCanonZLC(prev.gameVersion);
+  const gvNextZLC = gvCanonZLC(next.gameVersion);
+  if (gvPrevZLC && gvNextZLC && gvPrevZLC !== gvNextZLC) {
     return { invalidate: true, reason: 'game_version' };
   }
-  const a = prev.tanksUpdatedAt == null ? null : String(prev.tanksUpdatedAt);
-  const b = next.tanksUpdatedAt == null ? null : String(next.tanksUpdatedAt);
+  // ПET3-230 (ET15): маркер-объект — не "[object Object]": свежесть не доказать.
+  const marker = (v) =>
+    v == null
+      ? null
+      : typeof v === 'number' && Number.isFinite(v)
+        ? String(v)
+        : typeof v === 'string' && v.trim()
+          ? v.trim()
+          : 'invalid-marker';
+  const a = marker(prev.tanksUpdatedAt);
+  const b = marker(next.tanksUpdatedAt);
+  if (a === 'invalid-marker' || b === 'invalid-marker') {
+    return { invalidate: true, reason: 'tanks_updated_at_invalid' };
+  }
   if (a != null && b != null && a !== b) {
     return { invalidate: true, reason: 'tanks_updated_at' };
   }
-  // Поле исчезло из info — свежесть кэша больше не доказать: инвалидация,
-  // иначе энциклопедия stale навсегда.
+  // Поле исчезло из info — свежесть кэша больше не доказать: инвалидация, иначе энциклопедия stale навсегда.
   if (a != null && b == null) return { invalidate: true, reason: 'tanks_updated_at_missing' };
-  if (prev.gameVersion && !next.gameVersion) {
-    return { invalidate: true, reason: 'game_version_missing' };
+  if (gvPrevZLC && !gvNextZLC) {
+    return {
+      invalidate: true,
+      reason: 'game_version_missing',
+    }; /* DH0029D17-ZLC08 версия 0 — присутствующая, не отсутствующая */
   }
-  // Поле появилось при пустом prev: кэш строился без маркера свежести,
-  // его актуальность не доказать — инвалидация, как при исчезновении.
-  if (!prev.gameVersion && next.gameVersion) {
-    return { invalidate: true, reason: 'game_version_appeared' };
+  // Поле появилось при пустом prev: кэш строился без маркера свежести, его актуальность не доказать — инвалидация, как при исчезновении.
+  if (!gvPrevZLC && gvNextZLC) {
+    return { invalidate: true, reason: 'game_version_appeared' }; /* DH0029D17-ZLC08 */
   }
   if (a == null && b != null) return { invalidate: true, reason: 'tanks_updated_at_appeared' };
   return { invalidate: false, reason: null };
 }
 function samplingPlan(input) {
   const o = input || {};
-  // В план запросов к WG попадают только валидные id: counter > 0.
-  // -5/1.5/0 раньше оставались в плане как настоящие аккаунты.
+  // Только валидные id: KB08-230 канонизация как chunkIds ('+7'=7);
+  // KB08b-230: id выше 32-битного WG account_id — не аккаунт.
   const ids = Array.from(
     new Set(
       (Array.isArray(o.accountIds) ? o.accountIds : [])
-        .map((x) => counter(x))
-        .filter((x) => x != null && x > 0),
+        .map((x) => canonId(x))
+        .filter((x) => x != null && x <= 2147483647),
     ),
   );
   const batches = chunkIds(ids, WG_ID_BATCH);
@@ -242,99 +487,88 @@ function samplingPlan(input) {
     note: 'фундамент: живые запросы с ключом — только в П8 (№155)',
   };
 }
-function vehicleProfileFields() {
-  return (
-    'tank_id,modules,default_profile.hp,default_profile.speed_forward,' +
-    'default_profile.gun.fire_rate,default_profile.gun.reload_time,' +
-    'default_profile.turret.view_range,default_profile.engine.power,' +
-    'default_profile.weight,default_profile.armor.hull,' +
-    'default_profile.armor.turret'
-  );
-}
-function parseVehicleProfile(data, tankId) {
-  const id = counter(tankId);
-  if (id == null || id <= 0) return null;
-  const entry = data && data.data ? data.data[id] : null;
-  const plain = (v) => !!v && typeof v === 'object' && !Array.isArray(v);
-  if (!plain(entry)) return null;
-  const dp = plain(entry.default_profile) ? entry.default_profile : {};
-  const gun = plain(dp.gun) ? dp.gun : {};
-  // Верхние границы паспорта с запасом: weight=1e21/hp=1e21 — не ТТХ.
-  const positive = (v, max) => {
-    const n = num(v);
-    return n != null && n > 0 && n <= max ? n : null;
-  };
-  const nonNegative = (v, max) => {
-    const n = num(v);
-    return n != null && n >= 0 && n <= max ? n : null;
-  };
-  // modules — объект id->модуль; массив раньше выдумывал id из индексов.
-  const modules = plain(entry.modules)
-    ? Object.keys(entry.modules)
-        .map((k) => {
-          const m = entry.modules[k] || {};
-          const moduleId = counter(k);
-          return {
-            id: moduleId != null && moduleId > 0 ? moduleId : null,
-            type: m.type || null,
-            name: m.name || null,
-          };
-        })
-        .filter((m) => m.id != null)
-    : [];
-  // ПТОЧ2-230: armor.hull/turret запрашиваются в fields — обязаны
-  // попадать в результат, а не теряться молча. hp=0 — не данные.
-  const armorRaw = plain(dp.armor) ? dp.armor : null;
-  // Броня — объект {front,sides,rear} с числами мм; массив [1,2] или
-  // мусорные значения — не паспорт.
-  const armorPart = (v) => {
-    if (!plain(v)) return null;
-    const vals = Object.values(v);
-    return vals.length && vals.every((x) => num(x) != null && num(x) >= 0 && num(x) <= 1000)
-      ? v
-      : null;
-  };
-  const armor = armorRaw
-    ? { hull: armorPart(armorRaw.hull), turret: armorPart(armorRaw.turret) }
-    : null;
-  const hp = positive(dp.hp, 100000);
-  return {
-    tankId: id,
-    hp,
-    speed: nonNegative(dp.speed_forward, 200),
-    fireRate: positive(gun.fire_rate, 1000),
-    reload: positive(gun.reload_time, 600),
-    viewRange: positive(plain(dp.turret) ? dp.turret.view_range : null, 1000),
-    enginePower: positive(plain(dp.engine) ? dp.engine.power : null, 10000),
-    weight: positive(dp.weight, 1000000),
-    armor,
-    modules: modules,
-    hasData: hp != null || modules.length > 0,
-  };
-}
 function parseTournamentTeams(data, accountId) {
   const raw = data && data.data ? data.data : null;
-  const list = Array.isArray(raw)
-    ? raw
-    : raw && Array.isArray(raw[accountId])
-      ? raw[accountId]
-      : [];
+  // FJ03-230: data-массив не привязан к accountId — сумма не утверждается
+  // (команды парсятся для отображения, tournamentBattles честно null).
+  const arrayShape = Array.isArray(raw);
+  // HT24: accountId-объект не превращается в ключ '[object Object]'.
+  const accId = canonId(accountId);
+  let accList = [];
+  if (!arrayShape && raw && typeof raw === 'object' && accId != null) {
+    // IT07-230: ключ '007'/'+7' — тот же аккаунт. DH1749D16-ZGD03:
+    // все канонические дубли ключа сливаются, пустой дубль не
+    // заслоняет непустой, порядок ключей итог не решает.
+    for (const k of Object.keys(raw)) {
+      if (canonId(k) === accId && Array.isArray(raw[k])) accList = accList.concat(raw[k]);
+    }
+  }
+  const list = arrayShape ? raw : accList;
+  // FJ02-230: отброшенные не-объекты делают сумму неполной.
+  const dropped = list.some((t) => !t || typeof t !== 'object' || Array.isArray(t));
   const teams = list
-    .filter((t) => t && typeof t === 'object')
+    // KB12-230: массив-элемент — не команда (сумма неполна: dropped).
+    .filter((t) => t && typeof t === 'object' && !Array.isArray(t))
     .map((t) => {
       const teamId = counter(t.team_id != null ? t.team_id : t.id);
       return {
         teamId: teamId != null && teamId > 0 ? teamId : null,
-        name: t.name || null,
-        battles: counter(t.battles),
-        wins: counter(t.wins),
+        // DM23-230: имя — только строка с cap без Cf, не объект.
+        // HT25: имя из одних пробелов — null, не '   '.
+        name:
+          typeof t.name === 'string'
+            ? [
+                ...t.name.replace(
+                  /<!--[\s\S]*?(?:-->|$)|<\/?[A-Za-z][^>]*>?|<![^>]*>?/g,
+                  ' ',
+                ) /* DH1304D16-ZDC06 только тегоподобное, хвост <3 цел */,
+              ]
+                .filter(
+                  (ch) =>
+                    !/\p{Cf}/u.test(ch) &&
+                    ch.codePointAt(0) >= 32 &&
+                    !(ch.codePointAt(0) >= 127 && ch.codePointAt(0) <= 159),
+                )
+                .slice(0, 128)
+                .join('')
+                .trim()
+                // IT08-230: имя из одних combining — невидимое.
+                .replace(/^\p{M}+$/u, '') || null
+            : null,
+        // GJ06/HT26: lifetime-кап; победы без боёв — не факт.
+        battles: counter(t.battles) <= 10000000 ? counter(t.battles) : null,
+        wins:
+          counter(t.battles) != null &&
+          counter(t.battles) <= 10000000 &&
+          counter(t.wins) <= 10000000
+            ? counter(t.wins)
+            : null,
       };
     });
   // ПТОЧ2-230: неполные/невозможные данные — tournamentBattles null,
   // не частичная сумма из мусора: battles=-5, wins>battles и дубль
   // team_id (суммировался дважды) раньше давали число.
   const seen = new Set();
-  let complete = teams.length > 0;
+  const seenTeamSig =
+    new Map(); /* DH1749D16-ZGD03 одинаковая команда из дублей ключа — одна, конфликт фактов — неполнота ниже */
+  for (let i = teams.length - 1; i >= 0; i--) {
+    const t = teams[i];
+    if (t.teamId == null) continue;
+    const sig = JSON.stringify([t.name, t.battles, t.wins]);
+    if (seenTeamSig.has(t.teamId) && seenTeamSig.get(t.teamId) === sig) teams.splice(i, 1);
+    else if (!seenTeamSig.has(t.teamId)) seenTeamSig.set(t.teamId, sig);
+  }
+  let complete =
+    (teams.length > 0 ||
+      (accId != null &&
+        !arrayShape &&
+        raw &&
+        typeof raw === 'object' &&
+        Object.keys(raw).some(
+          (k) => canonId(k) === accId && Array.isArray(raw[k]) && raw[k].length === 0,
+        ))) &&
+    !dropped &&
+    !arrayShape; // П25CJ-PI03: явный пустой список команд = честные 0, не null
   for (const t of teams) {
     if (
       t.teamId == null ||
@@ -352,7 +586,7 @@ function parseTournamentTeams(data, accountId) {
   return {
     teams: teams,
     // Сумма за safe integer — не точное число, а честный null.
-    tournamentBattles: total != null && Number.isSafeInteger(total) ? total : null,
+    tournamentBattles: total != null && total <= 10000000 ? total : null,
   };
 }
 function battleLifeTimeView(input) {
@@ -367,13 +601,19 @@ function battleLifeTimeView(input) {
   if (
     hasToken &&
     total != null &&
+    Number.isSafeInteger(
+      total,
+    ) /* DH0029D17-ZLC09 счётчик секунд API целый, дробная сумма — не факт */ &&
     total > 0 &&
     battles != null &&
     Number.isSafeInteger(battles) &&
-    battles > 0
+    battles > 0 &&
+    battles <= 10000000 // IT24 lifetime-кап
   ) {
+    // FV10: правдоподобие по сырому среднему: 3600.4/0.6 округлением
+    // не становятся 3600/1 available.
     const avgSec = Math.round(total / battles);
-    if (plausibleAvg(avgSec)) {
+    if (plausibleAvg(total / battles)) {
       return {
         available: true,
         source: 'token',
@@ -383,12 +623,16 @@ function battleLifeTimeView(input) {
     }
   }
   const sesAvg = statNum(o.sessionAvgBattleTime);
-  if (plausibleAvg(sesAvg)) {
+  if (plausibleAvg(sesAvg) && Math.round(sesAvg) >= 1) {
     return {
       available: true,
       source: 'session',
-      avgSec: sesAvg,
-      label: 'среднее время боя — по сессии (карьерное время даёт только вход через аккаунт)',
+      // FJ15-230: целые секунды как token-путь; при живом токене подпись
+      // не утверждает, что карьерное даёт «только вход».
+      avgSec: Math.round(sesAvg),
+      label: hasToken
+        ? 'среднее время боя — по сессии (карьерное API не назвало)'
+        : 'среднее время боя — по сессии (карьерное время даёт только вход через аккаунт)',
     };
   }
   return {
@@ -402,57 +646,31 @@ function battleLifeTimeView(input) {
       : 'время жизни в бою API без входа через аккаунт не публикует',
   };
 }
-function tankBattleDiff(prev, cur) {
-  const rows = [];
-  if (!cur || typeof cur !== 'object') return rows;
-  const before = prev && typeof prev === 'object' ? prev : {};
-  for (const id of Object.keys(cur)) {
-    if (!/^[1-9]\d*$/.test(id) || !Number.isSafeInteger(Number(id))) continue;
-    const c = cur[id] && typeof cur[id] === 'object' ? cur[id] : null;
-    if (!c) continue;
-    const baselineMissing = !Object.hasOwn(before, id);
-    const p = baselineMissing
-      ? {}
-      : before[id] && typeof before[id] === 'object'
-        ? before[id]
-        : null;
-    if (!p) continue;
-    const curBattles = counter(c.battles);
-    const prevBattles = baselineMissing ? 0 : counter(p.battles);
-    if (curBattles == null || prevBattles == null) continue;
-    const db = curBattles - prevBattles;
-    if (db <= 0) continue;
-    rows.push({
-      tankId: Number(id),
-      battles: db,
-      lastBattleTime: counter(c.lastBattleTime),
-      prevLastBattleTime: baselineMissing ? null : counter(p.lastBattleTime),
-      baselineMissing,
-    });
-  }
-  rows.sort((a, b) => b.battles - a.battles || a.tankId - b.tankId);
-  return rows;
-}
-function hasTankRollback(prev, cur) {
-  if (!prev || typeof prev !== 'object' || !cur || typeof cur !== 'object') return false;
-  for (const id of Object.keys(prev)) {
-    // Танк исчез из текущего снимка — сигнал расхождения, не «всё цело»:
-    // утверждать бой по такому baseline нельзя.
-    if (!Object.hasOwn(cur, id)) return true;
-    const p = prev[id] && typeof prev[id] === 'object' ? prev[id] : null;
-    const c = cur[id] && typeof cur[id] === 'object' ? cur[id] : null;
-    if (!p || !c) return true;
-    const pb = counter(p.battles);
-    const cb = counter(c.battles);
-    if (pb != null && cb == null) return true; // бои стали мусором
-    const pt = counter(p.lastBattleTime);
-    const ct = counter(c.lastBattleTime);
-    if ((pb != null && cb != null && cb < pb) || (pt != null && ct != null && ct < pt)) return true;
-  }
-  return false;
-}
 function streakKind(e) {
-  if (!e || counter(e.battles) !== 1) return null; // агрегат/битая запись рвёт серию
+  // П29RH29-RH04: агрегат из одних побед/поражений/ничьих — точный исход, как celebrate NH06; смешанный агрегат серию рвёт.
+  if (e && counter(e.battles) > 1) {
+    const bA = counter(e.battles);
+    if (
+      counter(e.wins) === bA &&
+      (e.losses == null || counter(e.losses) === 0) &&
+      (e.draws == null || counter(e.draws) === 0)
+    )
+      return 'win';
+    if (
+      counter(e.losses) === bA &&
+      (e.wins == null || counter(e.wins) === 0) &&
+      (e.draws == null || counter(e.draws) === 0)
+    )
+      return 'loss';
+    if (
+      counter(e.draws) === bA &&
+      (e.wins == null || counter(e.wins) === 0) &&
+      (e.losses == null || counter(e.losses) === 0)
+    )
+      return 'draw';
+    return null;
+  }
+  if (!e || counter(e.battles) !== 1) return null; // битая запись рвёт серию
   const w = counter(e.wins);
   const l = counter(e.losses);
   const d = counter(e.draws);
@@ -466,24 +684,28 @@ function streakKind(e) {
   // Противоречие счётчиков (wins=1 и losses=1 при одном бое) — неизвестно,
   // не «победа» по первому попавшемуся полю.
   if ((w || 0) + (l || 0) + (d || 0) > 1) return null;
+  // GJ03: result регистронезависим и без пробелов, как quests/trend.
+  const resultNorm = typeof e.result === 'string' ? e.result.trim().toLowerCase() : null;
   let kind = null;
   if (w === 1) kind = 'win';
   else if (l === 1) kind = 'loss';
-  else if (d === 1 || e.result === 'draw') kind = 'draw';
-  else if (w === 0 && l === 0 && e.draws == null) kind = 'draw';
-  else if (w === 0 && e.losses == null) kind = 'loss';
+  else if (d === 1 || resultNorm === 'draw') kind = 'draw';
+  // ПCV24-230: нули без явной единицы — неизвестно симметрично:
+  // wins:0 не доказывает поражение (мог быть draw/неполный счётчик),
+  // losses:0 не доказывает победу, все нули — не draw.
+  // DM22-230: victory/defeat — те же исходы, что знают trend/quests.
+  const flagMap = { win: 'win', victory: 'win', loss: 'loss', defeat: 'loss', draw: 'draw' };
   const flagKind =
-    e.result === 'win' || e.result === 'loss' || e.result === 'draw'
-      ? e.result
-      : e.win === true
-        ? 'win'
-        : e.win === false
-          ? 'loss'
-          : null;
+    (resultNorm && Object.hasOwn(flagMap, resultNorm) ? flagMap[resultNorm] : null) ||
+    (e.win === true ? 'win' : e.win === false ? 'loss' : null);
   if (kind && flagKind && kind !== flagKind) return null;
+  // ПАИ6: флаг исхода противоречит явному нулю своего счётчика
+  // (win=true при wins=0) — запись битая, серия не утверждается.
+  if (flagKind === 'win' && w === 0) return null;
+  if (flagKind === 'loss' && l === 0) return null;
+  if (flagKind === 'draw' && d === 0) return null;
   return kind || flagKind;
 }
-
 // Код WG — целый токен (или токен с суффиксом _...), а не подстрока:
 // NOT_MAINTENANCE_MODE — не техработы, ACCOUNT_ID_LIST_LIMIT_EXCEEDED —
 // не rate-limit.
@@ -493,7 +715,14 @@ function hasWgCode(msg, codes) {
     .split(/[^A-Z0-9_]+/)
     .filter(Boolean);
   // Только точный токен: INVALID_FIELD_X — не INVALID_FIELD.
-  return codes.some((c) => tokens.includes(c));
+  if (!Array.isArray(codes)) return false; // IT29
+  return codes.some(
+    (c) =>
+      typeof c === 'string' &&
+      (tokens.includes(c) ||
+        (c === 'REQUEST_LIMIT_EXCEEDED' &&
+          tokens.some((t) => /^REQUEST_LIMIT_EXCEEDED(_[A-Z0-9]+)+$/.test(t)))),
+  );
 }
 const WG_AUTH_CODES = [
   'INVALID_APPLICATION_ID',
@@ -504,76 +733,16 @@ const WG_AUTH_CODES = [
   'AUTHENTICATION',
   'UNAUTHORIZED',
 ];
-
-function replayDedupKey(replay) {
-  if (!replay || typeof replay !== 'object') return null;
-  const arena =
-    replay.arenaId != null
-      ? replay.arenaId
-      : replay.arena_id != null
-        ? replay.arena_id
-        : replay.arenaUniqueId != null
-          ? replay.arenaUniqueId
-          : null;
-  // arenaId 0/отрицательный/мусор — не ключ: раньше все такие бои
-  // схлопывались в один 'arena|0'. Большой id строкой (>2^53) сохраняем.
-  if (typeof arena === 'string' && /^[1-9]\d*$/.test(arena.trim())) {
-    return 'arena|' + arena.trim();
-  }
-  if (typeof arena === 'number' && Number.isSafeInteger(arena) && arena > 0) {
-    return 'arena|' + arena;
-  }
-  const ts = num(replay.timestampSecs != null ? replay.timestampSecs : replay.timestamp_secs);
-  if (ts == null || ts <= 0) return null;
-  const tankId = replay.tankId == null ? null : counter(replay.tankId);
-  if (replay.tankId != null && (tankId == null || tankId <= 0)) return null;
-  return [ts, tankId == null ? '' : tankId].join('|');
-}
-
-function dataAgeBadge(updatedAtMs, nowMs) {
-  const at = num(updatedAtMs);
-  // Метка раньше 2010 (updatedAt=1) — не «20799 дн назад», а неизвестно.
-  if (at == null || at < Date.UTC(2010, 0, 1)) {
-    return { ageMs: null, stale: false, clockSkew: false, label: 'дата данных сервера неизвестна' };
-  }
-  // Явно переданный мусорный now не подменяется Date.now молча.
-  const now = nowMs == null ? Date.now() : num(nowMs);
-  if (now == null || now < Date.UTC(2010, 0, 1)) {
-    return { ageMs: null, stale: false, clockSkew: false, label: 'дата данных сервера неизвестна' };
-  }
-  const diff = now - at;
-  if (diff < 0) {
-    // Метка из будущего: малый сдвиг часов (≤60 с) — «только что» с флагом,
-    // большой — честно неизвестно, не выдуманная свежесть и не минус.
-    if (diff >= -60000) {
-      return { ageMs: 0, stale: false, clockSkew: true, label: 'данные сервера: только что' };
-    }
-    return {
-      ageMs: null,
-      stale: true,
-      clockSkew: true,
-      label: 'данные сервера: время из будущего — проверьте часы',
-    };
-  }
-  const min = Math.floor(diff / 60000);
-  const label =
-    min < 1
-      ? 'данные сервера: только что'
-      : min < 60
-        ? 'данные сервера: ' + min + ' мин назад'
-        : min < 48 * 60
-          ? 'данные сервера: ' + Math.floor(min / 60) + ' ч назад'
-          : 'данные сервера: ' + Math.floor(min / (24 * 60)) + ' дн назад';
-  return { ageMs: diff, stale: diff > 30 * 60000, clockSkew: false, label: label };
-}
 module.exports = {
-  tankBattleDiff,
-  hasTankRollback,
+  tankBattleDiff: Ids.tankBattleDiff,
+  canonicalEntries: Ids.canonicalEntries,
+  hasTankRollback: Ids.hasTankRollback,
   SESSION_IDLE_MS,
   WG_ID_BATCH,
   num,
   counter,
   chunkIds,
+  canonId,
   sessionIdleState,
   sessionVsCareer,
   sessionSnapshot,
@@ -583,8 +752,6 @@ module.exports = {
   normalizeDate,
   encyclopediaInvalidation,
   samplingPlan,
-  vehicleProfileFields,
-  parseVehicleProfile,
   parseTournamentTeams,
   battleLifeTimeView,
   streakKind,
@@ -592,4 +759,8 @@ module.exports = {
   WG_AUTH_CODES,
   replayDedupKey,
   dataAgeBadge,
+  // Совместимость после выноса в wg-accuracy-vehicle.js (лениво: без цикла).
+  parseVehicleProfile: (data, tankId) =>
+    require('./wg-accuracy-vehicle.js').parseVehicleProfile(data, tankId),
+  vehicleProfileFields: () => require('./wg-accuracy-vehicle.js').vehicleProfileFields(),
 };

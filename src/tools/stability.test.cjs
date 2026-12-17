@@ -227,11 +227,11 @@ test('33: границы после мутационного прогона (Str
   // dipWindowSize: крошечная workArea не сжимает ниже пригодного
   // минимума 100x28 (2.2.9 ПСТАБ), запас ровно 8.
   assert.deepEqual(S.dipWindowSize(340, 48, 1, { width: 16, height: 16 }), {
-    width: 100,
-    height: 28,
+    width: 8,
+    height: 8, // Ф31: окно внутри крошечной области
   });
   assert.deepEqual(S.dipWindowSize(340, 48, 1, { width: 17, height: 100 }), {
-    width: 100,
+    width: 9,
     height: 48,
   });
   assert.deepEqual(S.dipWindowSize(340, 100, 1, { width: 1000, height: 60 }), {
@@ -370,5 +370,16 @@ test('2.2.9 ПСТАБ: residual — согласие на дамп, мета, H
   );
   assert.ok(Number.isFinite(S.dipWindowSize(NaN, NaN, 1, null).width));
   assert.ok(Number.isFinite(S.dipWindowSize(480, 256, Infinity, null).width));
-  assert.ok(S.dipWindowSize(480, 256, 1, { width: 20, height: 20 }).width >= 100);
+  assert.equal(S.dipWindowSize(480, 256, 1, { width: 20, height: 20 }).width, 12); // Ф31
+});
+
+test('ПРЕЗ-230 AM07/AM19: staging отступ/BOM/вложенность, checksum NaN!=null', () => {
+  assert.equal(S.parseStagingPercentage('\ufeffstagingPercentage: 0\n'), 0);
+  assert.equal(S.parseStagingPercentage('  stagingPercentage: 0\n'), 0);
+  assert.equal(S.parseStagingPercentage('foo:\n  stagingPercentage: 0\n'), null);
+  assert.equal(S.parseStagingPercentage('stagingPercentage: 150\nstagingPercentage: 50\n'), null);
+  assert.equal(S.parseStagingPercentage('stagingPercentage: 0\nstagingPercentage: 101\n'), 0);
+  assert.notEqual(S.withChecksum({ a: NaN })._checksum, S.withChecksum({ a: null })._checksum);
+  assert.doesNotThrow(() => S.withChecksum({ a: 10n }));
+  assert.notEqual(S.checksumOf(/x/), S.checksumOf({}));
 });

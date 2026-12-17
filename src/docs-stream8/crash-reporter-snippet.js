@@ -15,7 +15,8 @@ function initCrashReporter(app) {
     try {
       console.error('[crash] render-process-gone:', details.reason, 'exitCode:', details.exitCode);
     } catch (_) {
-      /* лог краша best-effort: сам обработчик падать не должен */
+      // Лог краша best-effort: сам обработчик падать не должен.
+      void _;
     }
   });
 }

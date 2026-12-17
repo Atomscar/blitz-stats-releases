@@ -237,8 +237,16 @@ test('ПА-7: store-corruption — checksum ловит порчу, legacy при
 
 test('ПА-8: dataStatusText — статус и свежесть вместо сырой ошибки', () => {
   const at = new Date(2026, 11, 12, 7, 5).getTime();
-  const text = A.dataStatusText({ message: 'ENOTFOUND', lastGoodAt: at });
+  const sameDay = new Date(2026, 11, 12, 9, 0).getTime();
+  const text = A.dataStatusText({ message: 'ENOTFOUND', lastGoodAt: at, nowMs: sameDay });
   assert.match(text, /Нет связи — данные на 07:05/);
+  // Не сегодняшние данные — с датой, иначе выглядят свежими (ПЛОК4).
+  const stale = A.dataStatusText({
+    message: 'ENOTFOUND',
+    lastGoodAt: at,
+    nowMs: new Date(2026, 11, 13, 9, 0).getTime(),
+  });
+  assert.match(stale, /Нет связи — данные на 12\.12 07:05/);
   assert.doesNotMatch(text, /ENOTFOUND/);
   assert.match(A.dataStatusText({ message: 'timeout' }), /сохранённых данных пока нет/);
 });
@@ -257,7 +265,9 @@ test('ПА-3: реестр инцидентов — у каждого класс
 test('ПА-3: миграция widgetShowTank одноразовая, безусловного сброса нет', () => {
   const main = fs.readFileSync(path.join(SRC, 'main.js'), 'utf8');
   // widgetShowTankRepaired226 — guard одноразового ремонта.
-  assert.match(main, /widgetShowTank === false && !store\.settings\.widgetShowTankRepaired226/);
+  // ПDV4-230: guard в любом регистре ('TRUE' из синка), ремонт один раз.
+  assert.match(main, /!guardOn\(st\.widgetShowTankRepaired226\)/);
+  assert.match(main, /st\.widgetShowTank === false\) st\.widgetShowTank = true/);
   // Единственное присваивание false — в selftest миграции, не в проде.
   const assigns = main.match(/settings\.widgetShowTank = false/g) || [];
   assert.equal(assigns.length, 1);
@@ -285,14 +295,19 @@ test('ПА-3: wgBase обычный режим — настоящий URL без
     assert.ok(line, name + ' найден в main.js');
     return line;
   };
-  const src = [grab('isTestMode'), grab('apiHost'), grab('wgBase')].join('\n');
+  // Фаза31: wgBase зовёт testOverride — извлекаем и его, как в main.
+  const src = [grab('isTestMode'), grab('testOverride'), grab('apiHost'), grab('wgBase')].join(
+    '\n',
+  );
   assert.doesNotMatch(grab('wgBase'), /: wgBase\(/);
   const saved = { ...process.env };
   try {
     for (const k of Object.keys(process.env)) {
       if (k.startsWith('BLITZ_TEST')) delete process.env[k];
     }
-    const wgBase = new Function(src + '\n; return wgBase;')(); // nosemgrep: blitz-no-eval -- тест: извлечение функции из исходника main.js
+    // Фаза31: isTestMode/wgBase читают app.isPackaged (тестовый режим
+    // в packaged не включается средой) — harness даёт app как в main.
+    const wgBase = new Function('app', src + '\n; return wgBase;')({ isPackaged: false }); // nosemgrep: blitz-no-eval blitz-new-function -- тест: извлечение функции из исходника main.js
     assert.equal(wgBase('eu'), 'https://api.wotblitz.eu');
     assert.equal(wgBase('na'), 'https://api.wotblitz.com');
     assert.equal(wgBase('asia'), 'https://api.wotblitz.asia');
@@ -310,7 +325,7 @@ test('ПА-3: wgBase обычный режим — настоящий URL без
 // --- ПА2 2.2.9: остаточные дефекты deep-analysis 12 Dec 11:46 ---
 test('ПА2: rollout не воскресает из стопа/мусора, битая выборка — hold', () => {
   const ready = { hoursAtStage: 999, reportingInstalls: 999 };
-  assert.equal(A.rolloutDecision({ currentPct: 0, ...ready }).action, 'hold');
+  assert.equal(A.rolloutDecision({ currentPct: 0, ...ready }).action, 'stop'); // CD-HB01: 0% блокирует и ручную загрузку
   assert.equal(A.rolloutDecision({ currentPct: 0, ...ready }).nextPct, 0);
   assert.equal(A.rolloutDecision({ currentPct: 'junk', ...ready }).action, 'hold');
   assert.equal(A.rolloutDecision({ currentPct: 5, ...ready }).action, 'hold');
@@ -366,7 +381,10 @@ test('ПА2: триаж по контексту, а не по подстрока
   );
   assert.notEqual(A.classifyIncident({ message: 'пробный бой не засчитан' }).class, 'licence');
   assert.equal(A.classifyIncident({ message: 'пробный период закончился' }).class, 'licence');
-  assert.equal(A.classifyIncident({ statusCode: '429' }).class, 'api');
+  assert.equal(A.classifyIncident({ statusCode: 429 }).class, 'api');
+  // CW-D16: строковый/дробный статус — не код HTTP.
+  assert.notEqual(A.classifyIncident({ statusCode: '429' }).class, 'api');
+  assert.notEqual(A.classifyIncident({ statusCode: 401.9 }).class, 'api');
 });
 
 test('ПА2: triage headline по тяжести, дубли id, widget/cache не crash/integrity', () => {

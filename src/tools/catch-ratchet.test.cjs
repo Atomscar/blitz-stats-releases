@@ -1,6 +1,6 @@
 // catch-ratchet.test.cjs — ПКАТЧ230 (2.3.0): пустой catch запрещён,
 // счётчик в gates (unit-шаг подхватывает tools/*.test.cjs) только вниз.
-// Было: main 126 пустых + 217 comment-only + 52 .catch(()=>{}),
+// Было: main 126 пустых + 217 comment-only + 52 пустых .catch,
 // index 38 + 16 + 1. Живые заменены на noteSwallowedError(e):
 // проглоченная ошибка считается и видна в диагностике, а не молчит.
 // Подсчёт текстовый и честно назван таковым: совпадение внутри строки
@@ -20,17 +20,75 @@ const baseline = JSON.parse(
 );
 
 function countCatches(text) {
-  const count = (re) => (text.match(re) || []).length;
-  return {
-    empty: count(/catch\s*(?:\([^)]*\))?\s*\{\s*\}/g),
-    commentOnly: count(/catch\s*(?:\([^)]*\))?\s*\{\s*\/\*[^*]*\*\/\s*\}/g),
-    promiseEmpty: count(/\.catch\(\(\)\s*=>\s*\{\}\)/g),
+  const t = String(text || '');
+  // ПIC8-230: семантически пустое тело — только комментарии, ';',
+  // голый return, void <ident> или голый <ident>: ошибка проглочена
+  // так же молча, как пустым {}. return <значение> — не пустое.
+  const semanticEmpty = (body) => {
+    const stripped = body
+      .replace(/\/\*[\s\S]*?\*\//g, '')
+      .replace(/\/\/[^\n]*/g, '')
+      .replace(/;/g, ' ')
+      .trim()
+      .replace(/\s+/g, ' ');
+    return /^(return|void [A-Za-z_$][\w$]*)?$/.test(stripped);
   };
+  // ПDB17-230 + ПIC8-230: promiseEmpty — любая пустая форма обработчика:
+  // async-стрелка, comment-only тело, () => undefined, function-форма.
+  // () => null не считается: это осознанный fallback-результат, не молчание.
+  let promiseEmpty = 0;
+  const handlerRe =
+    /\.catch\(\s*(?:async\s+)?(?:function\s*)?(?:\([^)]*\)|[A-Za-z_$][\w$]*)\s*(?:=>\s*)?(\{[^{}]*\}|undefined)\s*\)/g;
+  for (const m of t.matchAll(handlerRe)) {
+    if (m[1] === 'undefined' || semanticEmpty(m[1].slice(1, -1))) promiseEmpty += 1;
+  }
+  let empty = 0;
+  let commentOnly = 0;
+  for (const m of t.matchAll(/catch\s*(?:\([^)]*\))?\s*\{([^{}]*)\}/g)) {
+    const body = m[1];
+    if (semanticEmpty(body)) {
+      if (/\/\*|\/\//.test(body)) commentOnly += 1;
+      else empty += 1;
+    }
+  }
+  return { empty, commentOnly, promiseEmpty };
 }
 
-test('ПКАТЧ230: пустые catch не растут и baseline не протух', () => {
+// ПDB17-230 + ПIC8-230: покрытие — всё прод-дерево рекурсивно, включая
+// .cjs/.mjs и подкаталоги renderer/корня; не прод: node_modules, tools
+// (гейты/тесты), tests, assets, docs — там пустой catch не поставляется.
+function prodFiles() {
+  const skipDirs = new Set(['node_modules', 'tools', 'tests', 'assets', 'docs', 'docs-stream8']);
+  const files = [];
+  const walk = (dir, rel) => {
+    for (const e of fs.readdirSync(dir, { withFileTypes: true })) {
+      const r = rel ? rel + '/' + e.name : e.name;
+      if (e.isDirectory()) {
+        if (!skipDirs.has(e.name)) walk(path.join(dir, e.name), r);
+      } else if (/\.(js|cjs|mjs|html)$/.test(e.name)) {
+        files.push(r);
+      }
+    }
+  };
+  walk(SRC, '');
+  return files.sort();
+}
+
+test('ПКАТЧ230/ПDB17: пустые catch не растут, baseline не протух, покрытие полное', () => {
   const violations = [];
+  const prod = prodFiles();
+  for (const file of prod) {
+    if (!baseline.files[file]) {
+      violations.push(file + ': нет записи в catch-ratchet-baseline.json — добавь факт замера');
+    }
+  }
+  for (const file of Object.keys(baseline.files)) {
+    if (!prod.includes(file)) {
+      violations.push(file + ': запись baseline без прод-файла — убери протухшую запись');
+    }
+  }
   for (const [file, cap] of Object.entries(baseline.files)) {
+    if (!fs.existsSync(path.join(SRC, file))) continue;
     const actual = countCatches(fs.readFileSync(path.join(SRC, file), 'utf8'));
     for (const kind of Object.keys(cap)) {
       if (actual[kind] > cap[kind]) {

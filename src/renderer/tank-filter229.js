@@ -10,244 +10,259 @@
 // последних 50 боёв на танке из реплеев, средний боевой XP, выпадающий
 // (самый старый) бой и нужный XP следующего боя для удержания среднего;
 // официальный процент отметок не выдумывается (пороги WG в реплее нет).
+// Распил 2.3.0: константы и фильтр — tank-filter229-core.js (грузится
+// перед этим файлом в браузере, в Node подключается require ниже),
+// здесь gun-marks трекер и прежний публичный API (реэкспорт ===).
 ((root, factory) => {
-  if (typeof module === 'object' && module.exports) module.exports = factory();
-  else root.TankFilter229 = factory();
-})(typeof self !== 'undefined' ? self : this, () => {
-  const ROMAN = {
-    1: 'I',
-    2: 'II',
-    3: 'III',
-    4: 'IV',
-    5: 'V',
-    6: 'VI',
-    7: 'VII',
-    8: 'VIII',
-    9: 'IX',
-    10: 'X',
-    11: 'XI',
-    12: 'XII',
-    13: 'XIII',
-    14: 'XIV',
-    15: 'XV',
-  };
-  const TIERS = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12];
-  const NATIONS = [
-    'ussr',
-    'germany',
-    'usa',
-    'uk',
-    'france',
-    'china',
-    'japan',
-    'czech',
-    'sweden',
-    'poland',
-    'italy',
-    'european',
-    'other',
-  ];
-  const TYPES = ['heavyTank', 'mediumTank', 'lightTank', 'AT-SPG', 'SPG'];
-  const ROLES = [
-    { key: 'assault', label: 'Штурмовой' },
-    { key: 'positional', label: 'Позиционный' },
-    { key: 'cavalry', label: 'Кавалерия' },
-    { key: 'universal', label: 'Универсальный' },
-    { key: 'scout', label: 'Разведчик' },
-    { key: 'sniper', label: 'Снайпер' },
-    { key: 'destroyer', label: 'Истребитель' },
-    { key: 'support', label: 'Поддержка' },
-  ];
-  const MASTERY = {
-    1: { label: 'Знак классности 3-й степени', short: 'III', icon: 'markOfMasteryIII.webp' },
-    2: { label: 'Знак классности 2-й степени', short: 'II', icon: 'markOfMasteryII.webp' },
-    3: { label: 'Знак классности 1-й степени', short: 'I', icon: 'markOfMasteryI.webp' },
-    4: { label: 'Знак классности «Мастер»', short: 'Мастер', icon: 'markOfMastery.webp' },
-  };
-  function masteryInfo(m) {
-    if (typeof m === 'boolean' || m == null || m === '') return null;
-    const v = Number(m);
-    return Number.isInteger(v) && MASTERY[v] ? Object.assign({ value: v }, MASTERY[v]) : null;
-  }
-  // ПBC3-230: строгая цифра — null/''/true/'x' не числа (Number(null)=0 и
-  // Number(true)=1 выдумывали роль/уровень). Числовая строка из store — ок.
-  function strictNum(v) {
-    if (typeof v === 'number') return Number.isFinite(v) ? v : null;
-    if (typeof v === 'string' && v.trim() !== '') {
-      const n = Number(v);
-      return Number.isFinite(n) ? n : null;
-    }
-    return null;
-  }
-  function strictTier(v) {
-    const n = strictNum(v);
-    return Number.isInteger(n) && n >= 1 && n <= 15 ? n : null;
-  }
-  // specs: строка tank-specs [hp, speed, view, alpha, pen, reload, dpm, ...]
-  function roleOf(row, spec) {
-    const type = row?.type;
-    const speed = Array.isArray(spec) ? strictNum(spec[1]) : null;
-    const alpha = Array.isArray(spec) ? strictNum(spec[3]) : null;
-    if (type === 'lightTank') return 'scout';
-    if (type === 'SPG') return 'support';
-    if (!Array.isArray(spec)) return null; // без ТТХ роль не выдумываем
-    const tier = strictTier(row?.tier) ?? strictTier(spec[10]);
-    if (type === 'AT-SPG') {
-      // Без уровня/альфы порог неизвестен — роль не угадываем.
-      if (tier == null || alpha == null || alpha <= 0) return null;
-      return alpha >= 50 * tier ? 'destroyer' : 'sniper';
-    }
-    // Без известной скорости ТТ/СТ роль не выдумываем (не positional/universal).
-    if (type === 'heavyTank') {
-      if (speed == null || speed <= 0) return null;
-      return speed < 40 ? 'positional' : 'assault';
-    }
-    if (type === 'mediumTank') {
-      if (speed == null || speed <= 0) return null;
-      return speed >= 55 ? 'cavalry' : 'universal';
-    }
-    return null;
-  }
-  function emptyFilter() {
-    return { tiers: [], nations: [], types: [], roles: [], mastery: [] };
-  }
-  function cleanList(v, allowed, strictAllowed) {
-    if (!Array.isArray(v)) return [];
-    const out = [];
-    for (const x of v) {
-      if (typeof x === 'boolean' || x == null || x === '') continue;
-      const k = allowed === TIERS || allowed === 'mastery' ? strictNum(x) : String(x);
-      // Новое в игре (нация/тип/уровень XII+) фильтруется, а не молча
-      // отбрасывается: токен — безопасный идентификатор, уровень 1..15.
-      // Роли — наши, список закрытый: 'bogus' из битого localStorage дал бы
-      // активный фильтр без кнопки выключения (фильтр-призрак), поэтому строго.
-      const ok =
-        allowed === 'mastery'
-          ? [0, 1, 2, 3, 4].includes(k)
-          : allowed === TIERS
-            ? Number.isInteger(k) && k >= 1 && k <= 15
-            : strictAllowed
-              ? allowed.includes(k)
-              : /^[A-Za-z0-9_-]{1,32}$/.test(k);
-      if (ok && !out.includes(k)) out.push(k);
-    }
-    return out;
-  }
-  function normalizeFilter(raw) {
-    const f = raw && typeof raw === 'object' ? raw : {};
-    // Совместимость со старым vehFilter {nation,tier,type} (одно значение).
-    const tiers = cleanList(f.tiers, TIERS);
-    if (!tiers.length && f.tier) tiers.push(...cleanList([f.tier], TIERS));
-    const nations = cleanList(f.nations, NATIONS);
-    if (!nations.length && f.nation) nations.push(...cleanList([f.nation], NATIONS));
-    const types = cleanList(f.types, TYPES);
-    if (!types.length && f.type) types.push(...cleanList([f.type], TYPES));
-    return {
-      tiers,
-      nations,
-      types,
-      roles: cleanList(
-        f.roles,
-        ROLES.map((r) => r.key),
-        true,
-      ),
-      mastery: cleanList(f.mastery, 'mastery'),
-    };
-  }
-  function toggleFilter(filter, group, value) {
-    const f = normalizeFilter(filter);
-    if (!Object.hasOwn(f, group)) return f;
-    const v = group === 'tiers' || group === 'mastery' ? strictNum(value) : String(value);
-    const i = f[group].indexOf(v);
-    if (i >= 0) f[group].splice(i, 1);
-    else f[group].push(v);
-    return normalizeFilter(f);
-  }
-  function isActive(filter) {
-    const f = normalizeFilter(filter);
-    return (
-      f.tiers.length + f.nations.length + f.types.length + f.roles.length + f.mastery.length > 0
-    );
-  }
-  // specOf(row) -> строка ТТХ или null; masteryOf(row) -> 0..4|null.
-  function matches(row, filter, specOf, masteryOf) {
-    if (!row) return false;
-    const f = normalizeFilter(filter);
-    if (f.tiers.length && !f.tiers.includes(strictTier(row.tier))) return false;
-    if (f.nations.length && !f.nations.includes(String(row.nation || ''))) return false;
-    if (f.types.length && !f.types.includes(String(row.type || ''))) return false;
-    if (f.roles.length) {
-      const role = roleOf(row, typeof specOf === 'function' ? specOf(row) : null);
-      if (!role || !f.roles.includes(role)) return false;
-    }
-    if (f.mastery.length) {
-      const m = typeof masteryOf === 'function' ? masteryOf(row) : row.mastery;
-      if (typeof m === 'boolean' || m == null || m === '') return false; // неизвестно != без знака
-      const v = Number(m);
-      if (!Number.isInteger(v) || v < 0 || v > 4 || !f.mastery.includes(v)) return false;
-    }
-    return true;
-  }
-  function applyFilter(rows, filter, specOf, masteryOf) {
-    return (Array.isArray(rows) ? rows : []).filter((r) => matches(r, filter, specOf, masteryOf));
-  }
-  // Список опций сравнения/Tankopedia: фильтр применяется, но выбранный
-  // танк остаётся в списке всегда — обновление/фильтр выбор не сбрасывает.
-  function keepSelected(rows, filter, selectedId, specOf, masteryOf) {
-    const list = Array.isArray(rows) ? rows : [];
-    const kept = applyFilter(list, filter, specOf, masteryOf);
-    if (
-      selectedId != null &&
-      selectedId !== '' &&
-      !kept.some((r) => String(r.tankId != null ? r.tankId : r.id) === String(selectedId))
-    ) {
-      const sel = list.find(
-        (r) => String(r.tankId != null ? r.tankId : r.id) === String(selectedId),
-      );
-      if (sel) return [sel].concat(kept);
-    }
-    return kept;
-  }
+  if (typeof module === 'object' && module.exports)
+    module.exports = factory(require('./tank-filter229-core.js'));
+  else root.TankFilter229 = factory(root.TankFilter229Core);
+})(typeof self !== 'undefined' ? self : this, (Core) => {
+  const {
+    ROMAN,
+    TIERS,
+    MAX_TIER,
+    TIER_XI_TANKS,
+    NATIONS,
+    TYPES,
+    ROLES,
+    MASTERY,
+    masteryInfo,
+    roleOf,
+    emptyFilter,
+    normalizeFilter,
+    toggleFilter,
+    isActive,
+    matches,
+    applyFilter,
+    keepSelected,
+    strictNum,
+    safeGet,
+    escName,
+    strictTier,
+  } = Core;
   // Gun-marks трекер по реплеям одного танка. battles: [{xp|baseXp, ts|date}]
   // в любом порядке. Окно — последние 50 боёв с известным боевым XP.
   // neededNextXp: XP следующего боя, чтобы средний окна не упал после
   // выпадения самого старого боя окна (null — окно ещё не полное).
   function pluralBattles(n) {
-    const d = n % 10,
-      h = n % 100;
-    return d === 1 && h !== 11 ? 'боя' : d >= 2 && d <= 4 && (h < 12 || h > 14) ? 'боёв' : 'боёв';
+    // П23J-AZ: дробное — «боя», отрицательное по модулю, bool/мусор — «боёв».
+    if (typeof n !== 'number' || !Number.isFinite(n)) return 'боёв';
+    if (!Number.isInteger(n)) return 'боя';
+    const d = Math.abs(n) % 10,
+      h = Math.abs(n) % 100;
+    return d === 1 && h !== 11 ? 'бой' : d >= 2 && d <= 4 && (h < 12 || h > 14) ? 'боя' : 'боёв';
   }
   // Отметки считаются только по случайным соло-боям: roomTypeId=1 и без взвода.
   function gunMarkEligibleBattle(b) {
     if (!b || typeof b !== 'object') return false;
     // ПBC2-230: roomTypeId=true — не random (Number(true)=1 врал);
     // platoon='0' из store/JSON — соло, бой не исключаем.
-    if (b.roomTypeId != null && strictNum(b.roomTypeId) !== 1) return false;
-    if (b.platoon != null && b.platoon !== false && strictNum(b.platoon) !== 0) return false;
-    const platoonSize = strictNum(b.platoonSize);
+    const roomTypeId = safeGet(b, 'roomTypeId');
+    const platoon = safeGet(b, 'platoon');
+    const cntCanon = (v) =>
+      typeof v === 'string' && /^\+?\d+(?:\.(?:0|00|0{4,}))?$/.test(v.trim())
+        ? Number(v.trim())
+        : strictNum(v); /* DH2349D16-ZKP12 '+1'/'+0' — канон счётчиков */ /* DH2349D16-ZKP12 */
+    if (roomTypeId != null && cntCanon(roomTypeId) !== 1) return false;
+    if (platoon != null && platoon !== false && cntCanon(platoon) !== 0) return false;
+    if (platoon === false || (platoon != null && cntCanon(platoon) === 0))
+      return true; /* DH0949D16-ZAI01 явное соло platoon=0 сильнее legacy platoonSize, посчитанного по нулям */
+    let platoonSizeRaw;
+    try {
+      platoonSizeRaw = b.platoonSize;
+    } catch {
+      return false; // П27FQ-XI07-класс: бросающий getter — взвод неизвестен
+    }
+    const platoonSize =
+      typeof platoonSizeRaw === 'string' &&
+      /^\+?\d+(?:\.(?:0|00|0{4,}))?$/.test(platoonSizeRaw.trim())
+        ? Number(platoonSizeRaw.trim())
+        : strictNum(platoonSizeRaw); /* DH2349D16-ZKP12 */
     if (platoonSize != null && platoonSize > 1) return false;
+    // П23AB-BT02 + П27FQ-XI04: platoonSize записан явно, но не число
+    // (null — автор реплея не найден; 'x'/{} /true/'' — мусор) — взвод
+    // неизвестен, бой не считается случайным соло для gun-marks, как
+    // мусорный platoon выше. Legacy-записи без поля (undefined) не трогаем.
+    if (platoonSizeRaw !== undefined && platoonSize == null) return false;
+    if (platoonSize != null && (!Number.isInteger(platoonSize) || platoonSize < 0)) return false;
     return true;
+  }
+  // П27FQ-XI01/XI03: точная строковая идентичность id. Цифровая строка
+  // канонизируется trim+ведущими нулями ('007'/' 7 '/7 — один бой, как
+  // singles50 трекера знаков); id выше safe-integer строкой не
+  // округляется через Number и не сливает разные танки/бои, а число
+  // выше safe-integer уже округлено источником — не факт идентичности.
+  function canonBattleId(v) {
+    if (typeof v === 'number') return Number.isSafeInteger(v) && v >= 0 ? String(v) : null;
+    if (typeof v === 'string') {
+      const t = v.trim();
+      if (!t) return null;
+      if (/^[+-]?0*[1-9]\d*\.000$/.test(t)) return null; /* Ф31-ZLJ01 «10.000» карантин */
+      return /^\d+$/.test(t) ? t.replace(/^0+(?=\d)/, '') : t;
+    }
+    return null;
+  }
+  function canonTankId(v) {
+    /* DH2206D16-ZJK01 канон id как TankSpecs.get */
+    if (typeof v === 'number') return Number.isSafeInteger(v) && v > 0 ? String(v) : null;
+    if (typeof v === 'bigint') return v > 0n && v <= 9007199254740991n ? v.toString() : null;
+    if (typeof v === 'string') {
+      const t = v.trim();
+      if (/^[+]?0(?:[xX][0-9a-fA-F]+|[bB][01]+|[oO][0-7]+)$/.test(t)) {
+        const b = BigInt(t.replace(/^[+]/, ''));
+        return b > 0n && b <= 9007199254740991n ? b.toString() : null;
+      }
+      const m = /^[+]?(\d+)(?:\.(?:0|00|0{4,}))?$/.exec(t);
+      if (m) {
+        const c = m[1].replace(/^0+(?=\d)/, '');
+        return c === '0' || !Number.isSafeInteger(Number(c)) ? null : c;
+      }
+      if (/^[+]?(\d+(\.\d*)?|\.\d+)([eE][+-]?\d+)?$/.test(t) && t.replace(/\D/g, '').length <= 15) {
+        const n = Number(t);
+        return Number.isSafeInteger(n) && n > 0 ? String(n) : null;
+      }
+    }
+    return null;
+  }
+  // Числовое значение id, когда оно точно; огромный id отдаётся точной
+  // строкой, а не округлённым числом чужого танка.
+  function tankIdOfRecordZGA(r) {
+    const ids = [
+      canonTankId(safeGet(r, 'tankId')),
+      canonTankId(safeGet(r, 'tank_id')),
+    ] /* id записи реплея — бой, не танк */
+      .filter((x) => x != null);
+    const uniq = [...new Set(ids)];
+    return uniq.length === 1 ? uniq[0] : null;
+  }
+  function tankIdValue(idStr) {
+    // DH1746D16-ZGA04 формы id реплея, конфликт — карантин
+    const n = Number(idStr);
+    return Number.isSafeInteger(n) ? n : idStr;
   }
   function gunMarksWindow(battles, windowSize) {
     const size = Number.isInteger(windowSize) && windowSize > 0 ? windowSize : 50;
+    // II11/12/19/20-230: снимок полей через safeGet (бросающий getter
+    // baseXp / toString arenaId не throw); идентичность — только
+    // строка/число; сортировка ДО дедупа с детерминированным
+    // tie-break (ts, arenaId, xp) — результат не зависит от порядка
+    // входа, дубликат arenaId берётся самый ранний.
+    const mapped = [];
+    if (Array.isArray(battles))
+      for (let i = 0; i < battles.length; i++) {
+        const b = safeGet(battles, i);
+        if (!gunMarkEligibleBattle(b)) continue;
+        // DH2349D16-ZKP01: битая форма алиаса не прячет валидную,
+        // конфликт двух валидных форм — карантин, не молчаливый выбор.
+        const xpCanon = (v) => {
+          const n =
+            typeof v === 'string' && /^\+?\d+(?:\.(?:0|00|0{4,}))?$/.test(v.trim())
+              ? Number(v.trim())
+              : typeof v === 'bigint'
+                ? Number(v)
+                : strictNum(v);
+          return Number.isInteger(n) && n >= 0 && n <= 5000 ? n : null;
+        }; /* DH2349D16-ZKP01 */
+        const xpForms = [xpCanon(safeGet(b, 'baseXp')), xpCanon(safeGet(b, 'xp'))].filter(
+          (x) => x != null,
+        );
+        if (!xpForms.length || new Set(xpForms).size > 1) continue;
+        const xp = xpForms[0];
+        // DH2349D16-ZKP02: arena_id — та же идентичность, что arenaId/id;
+        // конфликт форм идентичности — карантин боя.
+        const aidForms = [
+          canonBattleId(safeGet(b, 'arenaId')),
+          canonBattleId(safeGet(b, 'arena_id')),
+          canonBattleId(safeGet(b, 'id')),
+        ].filter((x) => x != null); /* DH2349D16-ZKP02 */
+        if (new Set(aidForms).size > 1) continue;
+        const aid = aidForms.length ? aidForms[0] : null;
+        // ПEY2-230 (EY03): ts секунды->мс; будущий бой окно не отравляет.
+        const tsRaw = safeGet(b, 'ts');
+        const dateRaw = safeGet(b, 'date');
+        // DH1519-JB07: только строгая ISO-дата с календарной проверкой;
+        // словесная 'Feb 31 2026' не перекатывается в март.
+        const strictDateMs = (s) => {
+          // П27FQ-XI05: время без зоны — не момент (как трекер знаков
+          // UR04), зона обязательна при времени; date-only допустим.
+          const m =
+            /^(\d{4})-(\d{2})-(\d{2})(?:[T ](\d{2}):(\d{2})(?::(\d{2})(?:\.\d{1,3})?)?(Z|[+-]\d{2}:?\d{2}))?$/.exec(
+              s.trim(),
+            );
+          if (!m) return NaN;
+          const chk = new Date(Date.UTC(2000, +m[2] - 1, +m[3]));
+          chk.setUTCFullYear(+m[1]);
+          if (
+            chk.getUTCFullYear() !== +m[1] ||
+            chk.getUTCMonth() !== +m[2] - 1 ||
+            chk.getUTCDate() !== +m[3]
+          )
+            return NaN;
+          if (m[4] != null && (+m[4] > 23 || +m[5] > 59 || (m[6] != null && +m[6] > 59)))
+            return NaN;
+          if (m[7] && m[7] !== 'Z') {
+            const off = /^[+-](\d{2}):?(\d{2})$/.exec(m[7]);
+            const mins = +off[1] * 60 + +off[2];
+            if (+off[2] > 59 || mins > (m[7][0] === '+' ? 840 : 720)) return NaN;
+          }
+          return Date.parse(s);
+        };
+        let ts =
+          tsRaw != null
+            ? strictNum(tsRaw)
+            : typeof dateRaw === 'string'
+              ? strictDateMs(dateRaw)
+              : NaN;
+        if (Number.isFinite(ts) && ts > 0 && ts < 100000000000) ts *= 1000;
+        // GT20 + DH1519-JB07: ts=0 без arenaId — не факт боя; П28KB28-KM04: до эпохи Blitz (2014, как трекер знаков) — вне окна.
+        if (!Number.isFinite(ts) || ts < Date.UTC(2014, 0, 1) || ts > Date.now() + 300000) continue;
+        mapped.push({
+          xp,
+          ts,
+          aid,
+          coarseDay:
+            tsRaw == null &&
+            typeof dateRaw === 'string' &&
+            /^\d{4}-\d{2}-\d{2}$/.test(dateRaw.trim()),
+        }); /* DH1326D16-ZDI03 date-only — день, не момент */
+      }
+    // П28OB28DH-OB06: цифровой arenaId сравнивается численно
+    // (длина+лексикографика точной строки), не лексикографически:
+    // 10 новее 3 при равном времени; нецифровой id — прежний порядок.
+    const aidCmp = (x, y) => {
+      const a = String(x || '');
+      const b = String(y || '');
+      if (/^\d+$/.test(a) && /^\d+$/.test(b))
+        return a.length - b.length || (a < b ? -1 : a > b ? 1 : 0);
+      return a.localeCompare(b, 'ru', { numeric: true }); // П29SX29-SX08 sweep
+    };
+    mapped.sort((a, b) => a.ts - b.ts || aidCmp(a.aid, b.aid) || a.xp - b.xp);
+    // П27FQ-XI02: конфликтный дубль одного arenaId (разный XP одного
+    // боя) исключается целиком, как карантин singles50 RO10: какой
+    // дубль настоящий — неизвестно, минимум/первый не выдумываем.
+    const xpByAid = new Map();
+    const conflictAids = new Set();
+    for (const r of mapped) {
+      if (!r.aid) continue;
+      if (xpByAid.has(r.aid) && xpByAid.get(r.aid) !== r.xp) conflictAids.add(r.aid);
+      else xpByAid.set(r.aid, r.xp);
+    }
     const seen = new Set();
-    const rows = (Array.isArray(battles) ? battles : [])
-      .filter(gunMarkEligibleBattle)
-      .map((b) => {
-        const raw = b.baseXp != null ? b.baseXp : b.xp;
-        if (typeof raw === 'boolean' || raw == null || raw === '') return null;
-        const xp = Number(raw);
-        if (!Number.isFinite(xp) || xp < 0 || xp > 5000) return null; // выброс/опечатка не травит среднее
-        const aid = b.arenaId != null ? String(b.arenaId) : b.id != null ? String(b.id) : null;
-        if (aid) {
-          if (seen.has(aid)) return null;
-          seen.add(aid);
-        }
-        const ts = b.ts != null ? strictNum(b.ts) : Date.parse(b.date || '');
-        return { xp, ts: Number.isFinite(ts) ? ts : 0 };
-      })
-      .filter(Boolean)
-      .sort((a, b) => a.ts - b.ts);
+    const rows = mapped.filter((r) => {
+      if (r.aid && conflictAids.has(r.aid)) return false;
+      const k = r.aid
+        ? 'a:' + r.aid
+        : r.coarseDay
+          ? null
+          : r.ts > 0
+            ? 'x:' + r.ts + '|' + r.xp
+            : null; /* DH1326D16-ZDI03 разные бои одного дня не схлопываются */
+      if (!k) return true;
+      if (seen.has(k)) return false;
+      seen.add(k);
+      return true;
+    });
     const win = rows.slice(-size);
     const n = win.length;
     const sum = win.reduce((s, b) => s + b.xp, 0);
@@ -259,15 +274,18 @@
       totalBattles: rows.length,
       full: n === size,
       avgXp: avgXp == null ? null : Math.round(avgXp * 10) / 10,
+      xpSum: sum /* ПDH0544D16-VZ01 точная сумма XP окна для сортировки, округление только показ */,
       droppingXp: dropping ? dropping.xp : null,
       neededNextXp: dropping ? dropping.xp : null,
       lastXp: n ? win[n - 1].xp : null,
       note:
-        'Простое среднее боевого XP за последние ' +
+        (n === 1
+          ? 'Простое среднее боевого XP за последний '
+          : 'Простое среднее боевого XP за последние ') /* П30VI04 */ /* П29TH29-TH02 */ +
         n +
         ' ' +
         pluralBattles(n) +
-        ' (случайные соло-бои из реплеев). Игра считает взвешенное среднее (свежие бои важнее), поэтому цифра — ориентир, не официальный процент: пороги WG меняются ежедневно и в реплее отсутствуют. Отметки доступны на танках IX–X уровня при 5000+ боёв на аккаунте.',
+        ' (случайные соло-бои из реплеев). Игра считает взвешенное среднее (свежие бои важнее), поэтому цифра — ориентир, не официальный процент: пороги WG меняются ежедневно и в реплее отсутствуют. Отметки доступны на танках IX–XI уровня при 5000+ боёв на аккаунте.',
     };
   }
   // Retention ленты: окно 50 на танк не должно резаться глобальным капом.
@@ -278,37 +296,146 @@
   // сверх этого окна. Если сумма гарантированных окон больше cap,
   // лента честно превышает cap: окно важнее капа (иначе танк теряет
   // все бои для отметок), а лишнее сверх окна не хранится.
-  function retainReplayFeed(feed, perTank, globalCap) {
-    const per = Number.isInteger(perTank) && perTank > 0 ? perTank : 60;
-    const cap = Number.isInteger(globalCap) && globalCap > 0 ? globalCap : 600;
-    const floor = Math.min(per, 50);
-    const counts = {};
-    const candidates = [];
-    for (const r of Array.isArray(feed) ? feed : []) {
-      const rawId = r && typeof r === 'object' ? strictNum(r.tankId) : null;
-      const id = rawId != null ? String(rawId) : '?';
-      counts[id] = (counts[id] || 0) + 1;
-      if (counts[id] <= per) candidates.push({ r, rank: counts[id] });
+  // Лента может содержать чужие реплеи (импорт файла другого игрока):
+  // окно gun-marks владельца чужие бои не отравляют. Записи без
+  // accountId (старый импорт) не выбрасываем — происхождение неизвестно.
+  // П25CE-OU06: accountId канонизируется численно, как tankId в этом
+  // модуле: '0123', ' 123 ' и 123 — один аккаунт, свои бои не
+  // выбрасываются как чужие по форме записи id.
+  function canonAccountId(v) {
+    if (typeof v === 'number' && Number.isSafeInteger(v) && v > 0) return 'n:' + v;
+    if (
+      typeof v === 'string' &&
+      /^[+]?(?:0(?:[xX][0-9a-fA-F]+|[bB][01]+|[oO][0-7]+)|\d+(?:\.(?:0|00|0{4,}))?)$/.test(v.trim())
+    ) {
+      const t = BigInt(v.trim().replace(/^[+]/, '').replace(/\.0+$/, '')).toString(); // DH1109D16-ZBM02 формы id владельца ленты — тот же аккаунт
+      return t === '0' ? null : 'n:' + t;
     }
-    if (candidates.length <= cap) return candidates.map((c) => c.r);
-    const guaranteed = candidates.filter((c) => c.rank <= floor);
-    const extraBudget = Math.max(0, cap - guaranteed.length);
-    let extraLeft = extraBudget;
-    const out = [];
-    for (const c of candidates) {
-      if (c.rank <= floor) out.push(c.r);
-      else if (extraLeft > 0) {
-        out.push(c.r);
-        extraLeft -= 1;
+    if (
+      typeof v === 'string' &&
+      /^[+]?(\d+(\.\d*)?|\.\d+)([eE][+-]?\d+)?$/.test(v.trim()) &&
+      v.replace(/\D/g, '').length <= 15
+    ) {
+      const n = Number(v.trim());
+      return Number.isSafeInteger(n) && n > 0 ? 'n:' + n : null;
+    }
+    return null;
+  }
+  function ownerCanon230(r) {
+    const vals = ['accountId', 'account_id', 'ownerAccountId', 'owner_account_id']
+      .map((k) => safeGet(r, k))
+      .filter((v) => v != null && v !== '');
+    if (!vals.length) return null;
+    const cs = vals.map(canonAccountId);
+    return cs.every((c) => c != null && c === cs[0]) ? cs[0] : false;
+  } /* DH1814D16-ZGH03 все формы владельца, конфликт/битая — false */
+  function ownAccountFeed(feed, accountId) {
+    const list = Array.isArray(feed) ? feed : [];
+    if (accountId == null || accountId === '') return list.slice();
+    const own = canonAccountId(accountId);
+    // П25CG-PB03: невалидный accountId (мусор/0/отрицательное) — чужая
+    // лента закрыта пустым результатом, как replayDegreeMarks, а не
+    // вся лента целиком.
+    if (own == null) return [];
+    return list.filter((r) => {
+      if (!r || typeof r !== 'object') return false;
+      const oc = ownerCanon230(r);
+      return (
+        oc === own || oc === null
+      ); /* DH2209D16-ZJN01 без метки — legacy свои, конфликт false режется */
+    });
+  }
+  // П23AB-BT01: степени знаков I–III/Master из уже импортированных
+  // реплеев (лента + архив): максимум по танку, только свой аккаунт.
+  // Знак показывается настоящей иконкой один раз через masteryVerdict —
+  // здесь только источник степени, не вторая плашка.
+  function replayDegreeMarks(feed, archive, accountId) {
+    const out = {};
+    if (accountId == null || accountId === '') return out;
+    const own = canonAccountId(accountId); // П25CE-OU06
+    if (own == null) return out;
+    for (const list of [feed, archive]) {
+      if (!Array.isArray(list)) continue;
+      for (let i = 0; i < list.length; i++) {
+        const r = safeGet(list, i);
+        if (!r || typeof r !== 'object') continue;
+        const ocZJN = ownerCanon230(r);
+        if (ocZJN !== own && ocZJN !== null)
+          continue; /* DH2209D16-ZJN01 legacy-степень своя, чужая/конфликт — нет */
+        // П25CE-OU05: строковые tankId и степень знака из store — тот
+        // же факт, что принимают gunMarksByTank/retainReplayFeed:
+        // строгая числовая канонизация, знак I/II/III/Мастер не теряется.
+        const degInfo = masteryInfo(safeGet(r, 'masteryDegree'));
+        const deg = degInfo ? degInfo.value : null; // DH2209D16-ZJN02 «4.0»/«+4» — знак, как трекер/фильтр
+        const k = tankIdOfRecordZGA(r); // DH1746D16-ZGA04 tank_id принимается, конфликт форм — карантин
+        if (!Number.isInteger(deg) || deg < 1 || deg > 4) continue;
+        if (k == null) continue;
+        if (!out[k] || deg > out[k]) out[k] = deg;
       }
     }
     return out;
   }
+  function retainReplayFeed(feed, perTank, globalCap) {
+    const per = Number.isInteger(perTank) && perTank > 0 ? perTank : 60;
+    const cap = Number.isInteger(globalCap) && globalCap > 0 ? globalCap : 600;
+    // DH0949D16-ZAI02: капы считаются по аккаунтам — чужие бои не вытесняют
+    // свои ни из per-tank окна, ни из общего окна ленты; жёсткий потолок
+    // cap*4 защищает store от флуда многими аккаунтами.
+    const counts = {};
+    const tankCountsByAcc = {};
+    const candidates = [];
+    for (let i = 0; Array.isArray(feed) && i < feed.length; i++) {
+      const r = safeGet(feed, i); /* II13-230 элементы и tankId через safeGet */
+      const id =
+        r && typeof r === 'object' ? tankIdOfRecordZGA(r) || '?' : null; /* DH1746D16-ZGA04 */
+      if (id == null) continue;
+      const ocRet = ownerCanon230(r);
+      const acc =
+        ocRet === false
+          ? '!conflict'
+          : ocRet || '?'; /* DH2209D16-ZJN04 конфликт не делит ведро и кап с legacy */
+      const key = acc + '|' + id;
+      counts[key] = (counts[key] || 0) + 1;
+      if (counts[key] === 1) tankCountsByAcc[acc] = (tankCountsByAcc[acc] || 0) + 1;
+      if (counts[key] <= per) candidates.push({ r, rank: counts[key], acc });
+    }
+    const byAcc = {};
+    for (const c of candidates) {
+      if (!byAcc[c.acc]) byAcc[c.acc] = [];
+      byAcc[c.acc].push(c);
+    }
+    const keep = new Set();
+    for (const acc of Object.keys(byAcc)) {
+      const list = byAcc[acc];
+      if (list.length <= cap) {
+        for (const c of list) keep.add(c);
+        continue;
+      }
+      let floor = Math.min(per, 50); /* П25BZ-OD07 гарантия ужимается под кап аккаунта ниже */
+      const tankCount = tankCountsByAcc[acc] || 0;
+      if (tankCount > 0) floor = Math.min(floor, Math.floor(cap / tankCount));
+      const guaranteed = list.filter((c) => c.rank <= floor);
+      let extraLeft = Math.max(0, cap - guaranteed.length);
+      for (const c of list) if (c.rank <= floor) keep.add(c);
+      /* DH2034D16-ZIJ02 остаток капа — по рангу внутри танка (rank=floor+1 всем), не первому танку ленты */
+      const extraByRank = list.filter((c) => c.rank > floor).sort((a, b) => a.rank - b.rank);
+      for (const c of extraByRank) {
+        if (extraLeft <= 0) break;
+        keep.add(c);
+        extraLeft -= 1;
+      }
+    }
+    const out = candidates.filter((c) => keep.has(c)).map((c) => c.r);
+    return out.length > cap * 4 ? out.slice(0, cap * 4) : out;
+  }
   // ПСКАЛ3-230: кэш по идентичности ленты + сигнатуре (как analytics):
   // getState не пересчитывает окна отметок каждый broadcast.
   const gunMarksCache = typeof WeakMap === 'function' ? new WeakMap() : null;
+  // U06-230: хэши строк сигнатуры между getState, кап со сбросом.
+  const gunMarksStrHashCache = new Map();
   function gunMarksByTank(feed, windowSize) {
     let cacheKey = null;
+    let cacheValidUntil = Infinity;
     if (gunMarksCache && Array.isArray(feed) && feed.length) {
       // ПBC2-230: сигнатура по всем полям, влияющим на результат
       // (baseXp/roomTypeId/platoon/tier/arenaId/...), а не только
@@ -323,57 +450,189 @@
         h1 = Math.imul(h1 ^ c, 16777619);
         h2 = Math.imul(h2, 33) ^ c;
       };
-      const mixVal = (v) => {
-        if (v == null) return mixCode(0);
-        if (typeof v === 'number') {
-          mixCode(1);
-          mixCode(v | 0);
-          mixCode(Math.floor(v / 4294967296) | 0);
-          if (!Number.isInteger(v)) mixCode(Math.round((v - Math.floor(v)) * 1e9));
+      const strHashCache = gunMarksStrHashCache;
+      // HZ04: точные биты float64 — 0/NaN/1e-10/-0 различаются.
+      const f64 = new DataView(new ArrayBuffer(8));
+      const mixNumExact = (v) => {
+        // U06-230: целое |v|<2^53 — пара low/high различает значения
+        // точно, без DataView на каждое числовое поле; float/NaN/
+        // Infinity/-0 — прежние точные биты float64 (HZ04).
+        if (Number.isInteger(v) && !Object.is(v, -0) && Math.abs(v) < 9007199254740992) {
+          h1 = Math.imul(h1 ^ (v | 0) ^ 0x9e3779b9, 16777619);
+          h2 = Math.imul(h2, 33) ^ (v | 0);
+          const hi = Math.floor(v / 4294967296) | 0;
+          h1 = Math.imul(h1 ^ hi, 16777619);
+          h2 = Math.imul(h2, 33) ^ hi;
           return;
         }
-        const str = typeof v === 'string' ? v : String(v);
-        mixCode(typeof v === 'string' ? 2 : 7);
-        for (let i = 0; i < str.length; i++) mixCode(str.charCodeAt(i));
-        mixCode(3);
+        f64.setFloat64(0, v);
+        h1 = Math.imul(h1 ^ f64.getUint32(0) ^ 0x9e3779b9, 16777619);
+        h2 = Math.imul(h2, 33) ^ f64.getUint32(0);
+        h1 = Math.imul(h1 ^ f64.getUint32(4), 16777619);
+        h2 = Math.imul(h2, 33) ^ f64.getUint32(4);
+      };
+      // HD-230 (U06): mixCode инлайн — те же хэши, меньше вызовов.
+      const mixVal = (v) => {
+        if (v == null) {
+          h1 = Math.imul(h1 ^ 0, 16777619);
+          h2 = Math.imul(h2, 33) ^ 0;
+          return;
+        }
+        if (typeof v === 'number') {
+          mixNumExact(v);
+          return;
+        }
+        // II14-230: объект с бросающим toString не сериализуем.
+        const str =
+          typeof v === 'string'
+            ? v
+            : typeof v === 'number' || typeof v === 'boolean' || typeof v === 'bigint'
+              ? String(v)
+              : typeof v;
+        let sh = strHashCache.get(str);
+        if (sh === undefined) {
+          sh = 2 ^ str.length;
+          for (let i = 0; i < str.length; i += 2)
+            sh = Math.imul(
+              sh ^ (str.charCodeAt(i) | ((str.charCodeAt(i + 1) || 0) << 16)),
+              16777619,
+            );
+          if (strHashCache.size >= 8192) strHashCache.clear();
+          strHashCache.set(str, sh);
+        }
+        const tagged = sh ^ (typeof v === 'string' ? 0 : 5);
+        h1 = Math.imul(h1 ^ tagged, 16777619);
+        h2 = Math.imul(h2, 33) ^ tagged;
+        h1 = Math.imul(h1 ^ 3, 16777619);
+        h2 = Math.imul(h2, 33) ^ 3;
       };
       mixVal(windowSize || null);
-      for (const r of feed) {
+      const nowMs = Date.now(); // U06-230: не 600 вызовов в цикле
+      const numOrNull = (v) => v == null || typeof v === 'number';
+      const mixNumOrNull = (v) => {
+        if (v == null) mixCode(0x51ab51ab);
+        else mixNumExact(v);
+      };
+      for (let fi = 0; fi < feed.length; fi++) {
+        const r = safeGet(feed, fi); // II14-230
         if (r && typeof r === 'object') {
-          mixVal(r.tankId);
-          mixVal(r.tankName);
-          mixVal(r.tier);
-          mixVal(r.tankTier);
-          mixVal(r.xp);
-          mixVal(r.baseXp);
-          mixVal(r.ts);
-          mixVal(r.date);
-          mixVal(r.roomTypeId);
-          mixVal(r.platoon);
-          mixVal(r.platoonSize);
-          mixVal(r.arenaId);
-          mixVal(r.id);
+          // U06-230: локальные вместо snap-объекта и массива nums на
+          // строку; порядок полей в хэше и safeGet-семантика те же.
+          const sTankId = safeGet(r, 'tankId');
+          const sTankIdAlt = safeGet(r, 'tank_id'); // DH1746D16-ZGA04 подпись кэша видит форму id
+          const sTankName = safeGet(r, 'tankName');
+          const sTier = safeGet(r, 'tier');
+          const sTankTier = safeGet(r, 'tankTier');
+          const sXp = safeGet(r, 'xp');
+          const sBaseXp = safeGet(r, 'baseXp');
+          const sTs = safeGet(r, 'ts');
+          const sDate = safeGet(r, 'date');
+          const sRoomTypeId = safeGet(r, 'roomTypeId');
+          const sPlatoon = safeGet(r, 'platoon');
+          const sPlatoonSize = safeGet(r, 'platoonSize');
+          const sArenaId = safeGet(r, 'arenaId');
+          const sId = safeGet(r, 'id');
+          let rts =
+            sTs != null ? strictNum(sTs) : typeof sDate === 'string' ? Date.parse(sDate) : NaN;
+          if (Number.isFinite(rts) && rts > 0 && rts < 100000000000) rts *= 1000;
+          if (Number.isFinite(rts) && rts > nowMs + 300000)
+            cacheValidUntil = Math.min(cacheValidUntil, rts - 300000);
+          // U06-230: числовые поля — одним chain-миксом; не-число в
+          // любом поле — прежний путь по одному с тегами типа.
+          if (
+            numOrNull(sTankId) &&
+            numOrNull(sTankIdAlt) && // DH1746D16-ZGA04
+            numOrNull(sTier) &&
+            numOrNull(sTankTier) &&
+            numOrNull(sXp) &&
+            numOrNull(sBaseXp) &&
+            numOrNull(sTs) &&
+            numOrNull(sRoomTypeId) &&
+            numOrNull(sPlatoonSize)
+          ) {
+            mixNumOrNull(sTankId);
+            mixNumOrNull(sTankIdAlt); // DH1746D16-ZGA04
+            mixNumOrNull(sTier);
+            mixNumOrNull(sTankTier);
+            mixNumOrNull(sXp);
+            mixNumOrNull(sBaseXp);
+            mixNumOrNull(sTs);
+            mixNumOrNull(sRoomTypeId);
+            mixNumOrNull(sPlatoonSize);
+            mixVal(sTankName);
+            mixVal(sDate);
+            mixVal(sPlatoon);
+            mixVal(sArenaId);
+            mixVal(sId);
+          } else {
+            mixVal(sTankId);
+            mixVal(sTankIdAlt); // DH1746D16-ZGA04
+            mixVal(sTankName);
+            mixVal(sTier);
+            mixVal(sTankTier);
+            mixVal(sXp);
+            mixVal(sBaseXp);
+            mixVal(sTs);
+            mixVal(sDate);
+            mixVal(sRoomTypeId);
+            mixVal(sPlatoon);
+            mixVal(sPlatoonSize);
+            mixVal(sArenaId);
+            mixVal(sId);
+          }
         } else mixCode(4);
         mixCode(6);
       }
       cacheKey = feed.length + '|' + (h1 >>> 0) + '|' + (h2 >>> 0);
       const hit = gunMarksCache.get(feed);
-      if (hit && hit.key === cacheKey) return hit.result.map((row) => Object.assign({}, row));
+      // GT21: кэш жив, пока будущий бой не вошёл в окно +5 мин.
+      if (hit && hit.key === cacheKey && Date.now() < hit.validUntil)
+        return hit.result.map((row) => Object.assign({}, row));
     }
     const byTank = {};
-    for (const r of Array.isArray(feed) ? feed : []) {
+    for (let i = 0; Array.isArray(feed) && i < feed.length; i++) {
+      const r = safeGet(feed, i); // II14-230
       if (!r || typeof r !== 'object') continue;
-      // Идентичность танка числовая: '001' и 1 — один танк, не два.
-      const tankId = strictNum(r.tankId);
-      if (!Number.isInteger(tankId) || tankId <= 0) continue;
-      const id = String(tankId);
-      if (!byTank[id]) byTank[id] = { tankId, tankName: null, tier: null, battles: [] };
+      // Идентичность танка точная: '001' и 1 — один танк, не два;
+      // огромный id строкой не округляется в чужой (П27FQ-XI03).
+      const id = tankIdOfRecordZGA(r); // DH1746D16-ZGA04
+      if (id == null) continue;
+      if (!byTank[id])
+        byTank[id] = {
+          tankId: tankIdValue(id),
+          tankName: null,
+          tier: null,
+          tierConflict: false,
+          battles: [],
+        };
       byTank[id].battles.push(r);
-      if (!byTank[id].tankName && typeof r.tankName === 'string' && r.tankName)
-        byTank[id].tankName = r.tankName;
+      const tankNameRaw = safeGet(r, 'tankName');
+      // П25CG-PB06: имя из одних пробелов — безымянный танк, настоящее
+      // имя из поздней записи дозаполняется (как витрина Мастеров).
+      // П27HQ-YK04 (класс XI08): при конфликтных именах одного танка
+      // выбирается детерминированный минимум по кодовым единицам,
+      // а не первое по порядку ленты — перестановка боёв имя не меняет.
+      if (typeof tankNameRaw === 'string' && tankNameRaw.trim()) {
+        const candName = escName(tankNameRaw.trim()); // II33-230
+        if (!byTank[id].tankName || candName < byTank[id].tankName) byTank[id].tankName = candName;
+      }
       // Уровень до-заполняется из поздней записи, как имя: первая запись
       // без tier не делает eligible=null навсегда.
-      if (byTank[id].tier == null) byTank[id].tier = strictTier(r.tier) ?? strictTier(r.tankTier);
+      const tierAZGA = strictTier(safeGet(r, 'tier'));
+      const tierBZGA = strictTier(safeGet(r, 'tankTier'));
+      const tierConflictZGA = tierAZGA != null && tierBZGA != null && tierAZGA !== tierBZGA;
+      const rowTier = tierConflictZGA ? null : (tierAZGA ?? tierBZGA);
+      if (tierConflictZGA) {
+        byTank[id].tier = null;
+        byTank[id].tierConflict = true;
+      } // DH1746D16-ZGA03 конфликт tier/tankTier одной записи
+      // GT22: конфликт уровней — eligible честно null, не first-wins.
+      if (rowTier != null && byTank[id].tier != null && rowTier !== byTank[id].tier) {
+        byTank[id].tier = null;
+        byTank[id].tierConflict = true;
+      } else if (byTank[id].tier == null && !byTank[id].tierConflict) {
+        byTank[id].tier = rowTier;
+      }
     }
     const result = Object.values(byTank)
       .map((t) =>
@@ -382,22 +641,42 @@
             tankId: t.tankId,
             tankName: t.tankName,
             tier: t.tier,
-            eligible: t.tier == null ? null : t.tier >= 9 && t.tier <= 10,
+            eligible: t.tier == null ? null : t.tier >= 9 && t.tier <= 11, // UP-H1-230: eligible-окно знаков включает XI
           },
           gunMarksWindow(t.battles, windowSize),
         ),
       )
-      .sort((a, b) => b.battles - a.battles || (b.avgXp || 0) - (a.avgXp || 0));
+      .sort(
+        (a, b) =>
+          b.battles - a.battles ||
+          (b.battles ? (b.xpSum || 0) / b.battles : 0) -
+            (a.battles
+              ? (a.xpSum || 0) / a.battles
+              : 0) /* ПDH0544D16-VZ01 сортировка по точному среднему XP */ ||
+          String(a.tankId).length - String(b.tankId).length ||
+          (String(a.tankId) < String(b.tankId) ? -1 : String(a.tankId) > String(b.tankId) ? 1 : 0),
+      ); // П27FQ-XI06-класс: порядок не решает при равенстве
     if (cacheKey)
       gunMarksCache.set(feed, {
         key: cacheKey,
+        validUntil: cacheValidUntil,
         result: result.map((row) => Object.assign({}, row)),
       });
     return result;
   }
-  return {
+  // GT23: экспорты заморожены — внешняя мутация не ломает фильтр.
+  for (const arr of [TIERS, NATIONS, TYPES, ROLES]) {
+    for (const item of arr) if (item && typeof item === 'object') Object.freeze(item);
+    Object.freeze(arr);
+  }
+  for (const v of Object.values(MASTERY)) Object.freeze(v);
+  Object.freeze(MASTERY);
+  Object.freeze(ROMAN);
+  return Object.freeze({
     ROMAN,
     TIERS,
+    MAX_TIER,
+    TIER_XI_TANKS,
     NATIONS,
     TYPES,
     ROLES,
@@ -415,5 +694,8 @@
     gunMarksByTank,
     gunMarkEligibleBattle,
     retainReplayFeed,
-  };
+    ownAccountFeed,
+    ownerCanon230 /* DH1814D16-ZGH03 */,
+    replayDegreeMarks,
+  });
 });

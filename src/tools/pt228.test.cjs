@@ -167,8 +167,11 @@ test('ПТ-3: нет детальных счётчиков при боях — �
   assert.equal(Pt.columnValue(Pt.BY_KEY.accuracy, t), null);
   assert.equal(Pt.columnValue(Pt.BY_KEY.avgXp, t), null);
   assert.equal(Pt.columnValue(Pt.BY_KEY.winrate, t), 40);
+  // CY05-230: известный урон при отсутствующих остальных деталях —
+  // деталь частично есть, «—» только у отсутствующих счётчиков.
   const min = Pt.honestTotals({ battles: 50, wins: 20, damage: 90000 });
-  assert.equal(min.detailMissing, true);
+  assert.equal(min.detailMissing, false);
+  assert.equal(min.damage, 90000);
   assert.equal(Pt.columnValue(Pt.BY_KEY.survival, min), null);
 });
 
@@ -186,12 +189,16 @@ test('ПТ-3: деталь есть, выживаний реально 0 — н�
   assert.equal(t.detailMissing, false);
   assert.equal(Pt.columnValue(Pt.BY_KEY.survival, t), 0);
   assert.equal(Pt.columnValue(Pt.BY_KEY.avgDamage, t), 800);
-  assert.equal(Pt.columnValue(Pt.BY_KEY.fragsPerBattle, t), 0.33);
+  assert.equal(Pt.columnValue(Pt.BY_KEY.fragsPerBattle, t), 1 / 3); // DH0804-BK09: истинное значение, показ округляет сам
 });
 
 test('ПТ-3: источник починен — spotted не выбрасывается, тоталы в строке', () => {
-  assert.ok(main.includes('spotted: num(st.spotted)'), 'tankStatsEntry сохраняет spotted');
-  assert.ok(main.includes("'battleTime', 'spotted'"), 'TRACK_STAT_KEYS включает spotted');
+  // Распил main.js порция 3 (2.3.0): tankStatsEntry дословно в main-core3-230.js.
+  const core3 = fs.readFileSync(path.join(__dirname, '..', 'main-core3-230.js'), 'utf8');
+  assert.ok(core3.includes('spotted: capped(st.spotted'), 'tankStatsEntry сохраняет spotted'); // Ф31
+  // Распил main.js порция 2 (2.3.0): TRACK_STAT_KEYS дословно в main-core2-230.js.
+  const core2 = fs.readFileSync(path.join(__dirname, '..', 'main-core2-230.js'), 'utf8');
+  assert.ok(core2.includes("'battleTime', 'spotted'"), 'TRACK_STAT_KEYS включает spotted');
   assert.ok(main.includes('Pt228.honestTotals(s)'), 'строки техники через honestTotals');
   assert.ok(html.includes('detailMissing'), 'честная подпись о танках без детали');
 });
@@ -234,7 +241,10 @@ test('ПТ-4: тик без изменений = 0 перерисовок стр
 
 // --- П.5: строгая сетка ---
 test('ПТ-5: фиксированные ширины, слот пилюли, скролл с max-height, липкая шапка', () => {
-  assert.ok(html.includes('.veh-scroll{overflow:auto;max-height:72vh'));
+  assert.ok(
+    html.includes('.veh-scroll{overflow:auto;max-height:calc(72vh / var(--ui-zoom,1))'),
+    'ПED8-230: vh-cap компенсирован зумом',
+  );
   assert.ok(
     html.includes('.veh-pill-slot{display:block;height:18px;margin-top:2px;text-align:right}'),
   );
@@ -253,7 +263,7 @@ test('ПТ-6: правила сохранения полей — select/текс
   assert.equal(Pt.shouldPreserveField({ id: 'x', tag: 'INPUT', type: 'hidden' }), false);
   assert.equal(Pt.shouldPreserveField({ tag: 'SELECT' }), false);
   assert.ok(html.includes('let cmpTankA'), 'состояние выбора сравнения');
-  assert.ok(html.includes('tankDirectoryOpts(cmpTankA)'), 'selected в опциях сравнения');
+  assert.ok(html.includes('tankDirectoryOpts(cmpTankA,'), 'selected в опциях сравнения'); // Ф31
   assert.ok(html.includes('tankDirectoryOpts(tankopediaTankId)'), 'selected в Tankopedia');
   assert.ok(
     html.includes('snapshotFormState') && html.includes('restoreFormState'),
@@ -263,7 +273,9 @@ test('ПТ-6: правила сохранения полей — select/текс
 
 // --- Упаковка и размер модуля ---
 test('ПТ: модуль в build.files, ≤600 строк, скрипт подключён', () => {
-  assert.ok(pkg.build.files.includes('renderer/pt228.js'));
+  assert.ok(
+    pkg.build.files.includes('renderer/**/*') /* CW33: renderer/pt228.js покрыт renderer-glob */,
+  );
   assert.ok(html.includes('<script src="pt228.js" defer></script>'));
   const lines = fs.readFileSync(path.join(root, 'renderer', 'pt228.js'), 'utf8').split('\n').length;
   assert.ok(lines <= 600, 'строк: ' + lines);

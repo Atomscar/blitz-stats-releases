@@ -1,0 +1,10 @@
+# Semgrep/Opengrep: не сканируем зависимости и сгенерированные
+# артефакты — они не поставляются. Поставляемый код (src/)
+# сканируется полностью, включая main.js (--max-target-bytes в workflow).
+node_modules/
+src/node_modules/
+test-results/
+src/test-results/
+dist/
+*.min.js
+*.raw

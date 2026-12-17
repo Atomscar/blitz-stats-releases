@@ -7,7 +7,7 @@
    - tilt / glare / параллакс / hover-подъём — ТОЛЬКО при
      (hover:hover) and (pointer:fine), т.е. десктоп с мышью;
    - ВСЁ отключается при (prefers-reduced-motion: reduce);
-   - статичная 3D-глубина (кольцо винрейта, объём медалей) видна везде,
+   - статичная 3D-глубина (объём медалей) видна везде,
      анимация в ней — только один переход .8s при отрисовке. */
 
 /* ---------- 1. 3D-tilt + блик: только карточки статистики ---------- */
@@ -37,8 +37,7 @@
   .cards .card.tilt-3d:hover::after { opacity: 1; }
   /* Слои внутри карточки приподняты над плоскостью (глубина). */
   .cards .card.tilt-3d .lab,
-  .cards .card.tilt-3d .val,
-  .cards .card.tilt-3d .wr-ring { transform: translateZ(14px); }
+  .cards .card.tilt-3d .val { transform: translateZ(14px); }
 
   /* ---------- 4a. Параллакс иконки танка в строке (без наклона строки) ---------- */
   .tank .tank-cell img,
@@ -85,68 +84,9 @@
   50%      { background-position: 0 0; opacity: 1; }
 }
 
-/* ---------- 2b. Сплэш .exe: 3D-появление логотипа (без таймеров, без min-длительности) ---------- */
-.splash-logo-wrap {
-  animation: splashLogoIn .7s cubic-bezier(.2, .7, .3, 1.15) both;
-  transform-style: preserve-3d;
-}
-@keyframes splashLogoIn {
-  from { opacity: 0; transform: perspective(600px) rotateY(-38deg) translateY(8px) scale(.92); }
-  to   { opacity: 1; transform: perspective(600px) rotateY(0deg) translateY(0) scale(1); }
-}
-.splash-logo-3d { animation: blitzLogoSway 7s ease-in-out .8s infinite; }
+/* ПDIFFC4-230: мёртвый splash-CSS удалён (разметки splash нет). */
 
-/* ---------- 4b. 3D-кольцо винрейта (SVG + CSS, без библиотек) ---------- */
-.wr-ring {
-  position: relative;
-  width: 104px;
-  height: 104px;
-  margin: 6px auto 2px;
-  transform-style: preserve-3d;
-  transform: perspective(520px) rotateX(6deg);
-}
-.wr-ring svg {
-  width: 100%;
-  height: 100%;
-  display: block;
-  /* Старт дуги сверху (структурный поворот, не анимация). */
-  transform: rotate(-90deg);
-  filter: drop-shadow(0 6px 14px rgba(0, 0, 0, .45));
-}
-.wr-ring-track { fill: none; stroke: rgba(127, 140, 160, .28); stroke-width: 9; }
-.wr-ring-rim   { fill: none; stroke: rgba(127, 140, 160, .35); stroke-width: 2; }
-.wr-ring-val {
-  fill: none;
-  stroke-width: 9;
-  stroke-linecap: round;
-  /* pathLength="100" в разметке: --p = винрейт 0..100. */
-  stroke-dasharray: 100 100;
-  stroke-dashoffset: calc(100 - var(--p, 0));
-  transition: stroke-dashoffset .8s cubic-bezier(.2, .7, .3, 1);
-}
-.wr-ring-num {
-  position: absolute;
-  inset: 0;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  font-size: 21px;
-  font-weight: 800;
-  font-variant-numeric: tabular-nums;
-  transform: translateZ(18px);
-}
-/* «Пол» под кольцом — тень, заземляющая 3D. */
-.wr-ring::after {
-  content: "";
-  position: absolute;
-  left: 12%;
-  right: 12%;
-  bottom: -8px;
-  height: 10px;
-  border-radius: 50%;
-  background: radial-gradient(ellipse at center, rgba(0, 0, 0, .5), transparent 70%);
-  pointer-events: none;
-}
+/* IE08-230: мёртвое кольцо винрейта удалено (разметку не эмитит никто, pct-ring заменил). */
 
 /* ---------- 4c. Объёмные бейджи медалей (CSS-градиенты/тени, без картинок) ---------- */
 .ach-item {
@@ -170,33 +110,16 @@
   box-shadow: inset 0 1px 0 rgba(255, 255, 255, .12), 0 2px 5px rgba(0, 0, 0, .3);
 }
 
-/* ---------- Ссылка «3D ↗» на BlitzKit (в строках танков) ---------- */
-.tank-3d-link {
-  min-height: 24px;
-  font-size: 11px;
-  font-weight: 700;
-  white-space: nowrap;
-  color: var(--accent-soft, #ffb347);
-  text-decoration: none;
-  border: 1px solid rgba(255, 255, 255, .18);
-  border-radius: 20px;
-  padding: 2px 8px;
-  margin-left: 6px;
-  vertical-align: middle;
-}
-.tank-3d-link:hover { text-decoration: underline; }
+/* ПEZ5-230: мёртвая внешняя ссылка удалена — свой 3D viewer. */
 
 /* ---------- reduced-motion: всё движение выключено ---------- */
 @media (prefers-reduced-motion: reduce) {
+  .wr-ring-val,
+  .pct-ring-val,
   .cards .card.tilt-3d,
   .cards .card.tilt-3d .lab,
   .cards .card.tilt-3d .val,
-  .cards .card.tilt-3d .wr-ring,
-  .wr-ring,
-  .wr-ring-num,
   #logoHome.logo-3d img,
-  .splash-logo-wrap,
-  .splash-logo-3d,
   .tank .tank-cell img,
   .tank .tank-cell > span,
   .ach-item,
@@ -207,5 +130,23 @@
   }
   .cards .card.tilt-3d::after,
   #logoHome.logo-3d::after { display: none !important; }
-  /* Кольцо и медали остаются видимыми как плоская статика. */
+  /* Медали остаются видимыми как плоская статика. */
+}
+
+/* FK13-230: бесконечное покачивание логотипа и блик встают на паузу,
+ * когда окно скрыто/не в фокусе (body.anim-paused ставит JS). */
+body.anim-paused #logoHome.logo-3d img,
+body.anim-paused #logoHome.logo-3d::after { animation-play-state: paused !important; }
+
+/* FK21-230: forced-colors — блик/градиенты/тени убраны, медали
+ * переведены на системные цвета. */
+@media (forced-colors: active) {
+  #logoHome.logo-3d::after,
+  .cards .card.tilt-3d::after { display: none !important; }
+  .ach-item, .ach-item .ach-count {
+    background-image: none;
+    box-shadow: none;
+    border: 1px solid CanvasText;
+  }
+  .ach-item img { filter: none; }
 }

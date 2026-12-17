@@ -268,9 +268,26 @@ test('ПЭК-2: проводка — одна карточка, дубль rpEco
     'старая карточка заменена, не продублирована',
   );
   assert.ok(html.includes('<script src="pek228.js"'));
-  assert.ok(main.includes("require('./renderer/pek228.js')"));
+  // ОПТ230: main грузит pek228 лениво (lazyRequire-прокси, настоящий
+  // require — при первом обращении Pek228.economyModel внутри
+  // обработчика), а не eager require при старте: первый экран модуль
+  // не ждёт. Проверяем именно эту проводку, а не форму записи:
+  // спецификатор видит pack-completeness (упоминание в комментарии
+  // достижимостью не считается, прецедент pack5b), build.files реально
+  // покрывает файл тем же матчером с порядком '!'-исключений.
+  assert.ok(main.includes("const Pek228 = lazyRequire('./renderer/pek228.js')"));
+  const { moduleSpecs, coveredByFiles } = require('./pack-completeness.js');
+  assert.ok(moduleSpecs(path.join(root, 'main.js')).includes('./renderer/pek228.js'));
+  assert.equal(coveredByFiles('renderer/pek228.js', pkg.build.files), true);
+  assert.equal(
+    coveredByFiles('renderer/pek228.js', ['renderer/**/*', '!renderer/pek228.js']),
+    false,
+    'матчер не ослаблен: позднее исключение снимает покрытие',
+  );
   assert.ok(main.includes('Pek228.economyModel'));
   assert.ok(main.includes('freeXp: b.freeXp'), 'freeXp реплея сохраняется при импорте');
-  assert.ok(pkg.build.files.includes('renderer/pek228.js'));
+  assert.ok(
+    pkg.build.files.includes('renderer/**/*') /* CW33: renderer/pek228.js покрыт renderer-glob */,
+  );
   assert.equal(pkg.version, '2.3.0');
 });

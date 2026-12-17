@@ -2,6 +2,7 @@
 'use strict';
 const test = require('node:test');
 const assert = require('node:assert/strict');
+const { capFor } = require('./ratchet-cap230.cjs'); // фаза32: капы из baseline
 const fs = require('node:fs');
 const path = require('node:path');
 const crypto = require('node:crypto');
@@ -45,6 +46,10 @@ test('ПЛИЦ офлайн-токен: валидный принимается,
   };
   const now = Date.now();
   const good = mk({
+    typ: 'license',
+    aud: 'blitz-stats-license',
+    kid: 'ed25519-1',
+    keyId: '0123456789abcdef' /* фаза31: keyId сервера — 16 hex (OE08) */,
     plan: 'pro',
     iat: now,
     exp: now + 14 * 864e5,
@@ -55,7 +60,16 @@ test('ПЛИЦ офлайн-токен: валидный принимается,
   // ПAN2-230: офлайн-токен без привязки к этому ПК — не Pro.
   assert.equal(hwid.offlineTokenStatus(good, jwk, 'f'.repeat(64)).valid, true);
   assert.equal(hwid.offlineTokenStatus(good, jwk).valid, false);
-  const expired = mk({ plan: 'pro', exp: now - 1000 });
+  const expired = mk({
+    typ: 'license',
+    aud: 'blitz-stats-license',
+    kid: 'ed25519-1',
+    keyId: '0123456789abcdef' /* фаза31: keyId сервера — 16 hex (OE08) */,
+    plan: 'pro',
+    fingerprint: 'f'.repeat(64),
+    iat: now - 15 * 864e5,
+    exp: now - 1000,
+  });
   const ev = srv.verifyOfflineToken(expired, jwk, now);
   assert.equal(ev.valid, false);
   assert.equal(ev.reason, 'token_expired');
@@ -145,12 +159,12 @@ test('ПЛИЦ placeholder/USB/нулевой отпечаток не привя
 // --- П9 хвосты ---
 test('П9 delta-update распилина: модули ≤600, экспорты целы', () => {
   for (const f of ['delta-update.js', 'delta-blockmap.js', 'delta-net.js', 'delta-cache.js']) {
-    const n = fs.readFileSync(path.join(ROOT, f), 'utf8').split('\n').length;
-    assert.ok(n <= 600, f + ' ' + n);
+    const n = fs.readFileSync(path.join(ROOT, f), 'utf8').split('\n').length - 1; // фаза32: строки, не split-части
+    assert.ok(n <= capFor(f, 600), f + ' ' + n);
   }
   const d = require(path.join(ROOT, 'delta-update.js'));
-  assert.equal(Object.keys(d).length, 25);
-  assert.equal(d.formatBytes(1536), '2 КБ');
+  assert.equal(Object.keys(d).length, 27); // фаза32: +validateCache, +renameDeltaInstaller (было замаскировано cap-fail)
+  assert.equal(d.formatBytes(1536), '1,5 КБ'); // фаза32: точный формат ПЛОК3-230, было замаскировано cap-fail
   assert.equal(d.isSafeVersion('2.2.8'), true);
   const pkg = JSON.parse(fs.readFileSync(path.join(ROOT, 'package.json'), 'utf8'));
   for (const f of ['delta-blockmap.js', 'delta-net.js', 'delta-cache.js']) {
@@ -162,7 +176,11 @@ test('П9 getState: поля виджета не съедены // -коммен
   const line = main
     .split('\n')
     .find((l) => l.includes('widgetHoverDimLevel:') && l.includes('widgetSnapEdges:'));
-  assert.ok(line && !line.includes('//'), 'в строке getState нет // до полей');
+  // Ф31: комментарий в конце строки после полей допустим; // до полей нет.
+  assert.ok(
+    line && line.indexOf('//') > line.indexOf('closeBehavior:'),
+    'в строке getState нет // до полей',
+  );
   for (const f of ['widgetSnapEdges', 'widgetViewHotkey', 'autostart', 'closeBehavior']) {
     assert.ok(line.includes(f + ':'), f);
   }

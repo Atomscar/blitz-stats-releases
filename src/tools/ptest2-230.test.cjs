@@ -215,7 +215,14 @@ if (!fc) {
         const out = Charts.fmtPct(v);
         assert.ok(!out.includes('NaN') && !out.includes('undefined'), out);
         if (typeof v === 'number' && Number.isFinite(v) && v >= 0 && v <= 100) {
-          assert.equal(out, v.toFixed(2).replace('.', ',') + '%');
+          assert.equal(
+            out,
+            v > 0 && v < 0.005
+              ? '<0,01%'
+              : v > 99.995 && v < 100
+                ? '99,99%'
+                : v.toFixed(2).replace('.', ',') + '%',
+          ); // Ф31: честные края
         } else {
           assert.equal(out, '—', 'тип входа: ' + typeof v);
         }

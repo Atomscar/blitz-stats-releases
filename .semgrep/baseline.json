@@ -1,0 +1,11 @@
+{
+  "measuredAt": "2026-12-13",
+  "tool": "opengrep 2.1.0 локально (semgrep-совместимый JSON), правила .semgrep/blitz.yml, --max-target-bytes=3000000",
+  "note": "Потолок WARNING суммарно и по классам, только вниз. ERROR потолок 0. В CI тот же гейт по JSON semgrep 1.189.0 (tools/semgrep-gate.cjs).",
+  "warningCeiling": 673,
+  "warningsByRule": {
+    "blitz-no-console-in-main": 593,
+    "blitz-no-http-api": 17,
+    "blitz-no-shell-open-unchecked": 63
+  }
+}

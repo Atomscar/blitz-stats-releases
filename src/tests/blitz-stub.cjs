@@ -134,7 +134,7 @@ function stubState() {
       widgetAccent: '',
       widgetBg: 'dark',
       widgetShowSession: true,
-      widgetShowTank: false,
+      widgetShowTank: true, // EE10 fresh-store default
       notifyAfterBattle: true,
       battlePopups: true,
       discordEnabled: false,
@@ -151,7 +151,7 @@ function stubState() {
       widgetRows: null,
       widgetIcons: false,
       widgetTiltFree: false,
-      widgetOnboarded: true,
+      widgetOnboarded: false, // EE10 fresh-store default
       widgetAutoPhase: false,
       widgetDisplay: '',
       widgetContentProtection: false,

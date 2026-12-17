@@ -1,0 +1,164 @@
+{
+  "verdict": "LOCAL_GREEN_WINDOWS_NOT_MEASURED",
+  "pot1": {
+    "archivePairs": {
+      "installers": 19,
+      "pairs": 18,
+      "medianDownloadPercent": 72.54,
+      "maxDownloadPercent": 100,
+      "worstPair": "2.1.7->2.1.8",
+      "sizeBudgetViolations": [],
+      "problems": []
+    },
+    "asarCensus": {
+      "files": 1718,
+      "bytes": 44227413,
+      "extensions": 26,
+      "preCompressedMatched": [],
+      "preCompressedMatchedBytes": 0,
+      "verdict": "NSIS 7z-payload: normal и maximum оба -mx=9, maximum размер не меняет. preCompressed расширений в payload нет — эффекта нет.",
+      "problems": []
+    },
+    "archiveJs": {
+      "ok": true,
+      "status": "MEASURED",
+      "problems": [],
+      "detail": "7z-payload (NSIS): -mx=9 и при normal, и при maximum; maximum меняет только zip 7->9"
+    },
+    "cdcAsar": {
+      "ok": true,
+      "problems": [],
+      "asarBytes": 34416973,
+      "params": {
+        "min": 4096,
+        "avg": 8192,
+        "max": 16384
+      },
+      "sameLengthEdit": {
+        "oldChunks": 3164,
+        "newChunks": 3164,
+        "changedChunks": 1,
+        "downloadBytes": 16384,
+        "downloadPercentOfFull": 0.05
+      },
+      "insertionShift": {
+        "oldChunks": 3164,
+        "newChunks": 3164,
+        "changedChunks": 1,
+        "downloadBytes": 8684,
+        "downloadPercentOfFull": 0.03
+      },
+      "detail": "CDC 4/8/16 KiB ресинхронизируется после вставки; фиксированные блоки давали 98-100% на той же модели"
+    },
+    "residual": "пара установщиков 2.3.0 (CI Windows) NOT_MEASURED"
+  },
+  "prun5": {
+    "budgets": {
+      "ok": true,
+      "problems": []
+    },
+    "sizeLimitWeb": {
+      "ok": true,
+      "entries": 49,
+      "problems": []
+    },
+    "windowsEvidence": {
+      "ok": false,
+      "notMeasured": [
+        "desktop.startupP95",
+        "desktop.privateBytes",
+        "desktop.idleCpu",
+        "desktop.ipcP99",
+        "desktop.ocrTotal",
+        "desktop.sizeDeltaPct"
+      ],
+      "rows": [
+        {
+          "id": "desktop.startupP95",
+          "ok": false,
+          "status": "NOT_MEASURED"
+        },
+        {
+          "id": "desktop.privateBytes",
+          "ok": false,
+          "status": "NOT_MEASURED"
+        },
+        {
+          "id": "desktop.idleCpu",
+          "ok": false,
+          "status": "NOT_MEASURED"
+        },
+        {
+          "id": "desktop.ipcP99",
+          "ok": false,
+          "status": "NOT_MEASURED"
+        },
+        {
+          "id": "desktop.ocrTotal",
+          "ok": false,
+          "status": "NOT_MEASURED"
+        },
+        {
+          "id": "desktop.sizeDeltaPct",
+          "ok": false,
+          "status": "NOT_MEASURED"
+        }
+      ],
+      "detail": "NOT_MEASURED: desktop.startupP95, desktop.privateBytes, desktop.idleCpu, desktop.ipcP99, desktop.ocrTotal, desktop.sizeDeltaPct — зелёным не заявляется"
+    },
+    "residual": "старт p95/private bytes/CPU idle/IPC p99/OCR на Windows NOT_MEASURED"
+  },
+  "prun8": {
+    "wgHarReplay": {
+      "ok": true,
+      "problems": [],
+      "entries": 5,
+      "redactions": {
+        "params": 10,
+        "headers": 10,
+        "cookies": 5,
+        "bodyFields": 0,
+        "unparsedUrls": 0
+      },
+      "negativeControl": true
+    },
+    "compat": {
+      "ok": true,
+      "problems": [],
+      "rows": [
+        {
+          "root": "/home/hatch/workspace/blitz-stats-exe-v2/src-build/renderer",
+          "files": 53,
+          "guarded": 0,
+          "ok": true
+        },
+        {
+          "root": "/home/hatch/workspace/blitz-stats-web",
+          "files": 89,
+          "guarded": 1,
+          "ok": true
+        }
+      ],
+      "floor": "Baseline 2022 (widely available)"
+    },
+    "throttling": {
+      "ok": true,
+      "payloads": [
+        {
+          "id": "web-bundle",
+          "bytes": 290623
+        },
+        {
+          "id": "wg-account-info",
+          "bytes": 382
+        },
+        {
+          "id": "wg-tanks-stats",
+          "bytes": 244
+        }
+      ],
+      "problems": []
+    },
+    "residual": "живой HAR с ПК владельца и contentTracing на Windows NOT_MEASURED"
+  }
+}

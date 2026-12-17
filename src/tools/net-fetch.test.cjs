@@ -186,7 +186,9 @@ test('postForm: норма, обрыв посреди тела, drip', async () 
 
 // Доказательство цепочки «флаги/автообновление/ошибка»: тот же паттерн,
 // что refreshStats в main.js (apiInFlight=true -> try/catch recordApiError
-// -> finally apiInFlight=false), поверх живого fetchJson. Статически
+// -> finally сбрасывает флаг ТОЛЬКО своё поколение: myGen===refreshGen,
+// watchdog-инвалидация зависшего опроса не даёт старому finally погасить
+// новый опрос, СВЕЖЕСТЬ230), поверх живого fetchJson. Статически
 // проверяем, что в main.js паттерн именно такой.
 test('после обрыва флаг сбрасывается, ошибка честная, следующий цикл жив', async () => {
   let mode = 'abort';
@@ -201,10 +203,11 @@ test('после обрыва флаг сбрасывается, ошибка ч
     }
   });
   // Мини-модель refreshStats: флаг, запись ошибки для UI, finally.
-  const state = { inFlight: false, lastError: null, refreshes: 0 };
+  const state = { inFlight: false, lastError: null, refreshes: 0, gen: 0 };
   async function refreshCycle() {
     if (state.inFlight) return { ok: false, reason: 'already-fetching' };
     state.inFlight = true;
+    const myGen = ++state.gen; // как myGen = ++refreshGen в main.js
     try {
       const body = await fetchJson(srv.base + '/', 5000);
       state.lastError = null;
@@ -218,7 +221,7 @@ test('после обрыва флаг сбрасывается, ошибка ч
       };
       return { ok: false, reason: 'api-error', message: 'Не удалось обновить: ' + e.message };
     } finally {
-      state.inFlight = false;
+      if (myGen === state.gen) state.inFlight = false; // чужое поколение флаг не гасит
     }
   }
   try {
@@ -234,6 +237,15 @@ test('после обрыва флаг сбрасывается, ошибка ч
     assert.equal(r2.ok, true, 'следующий цикл автообновления не мёртв');
     assert.equal(state.inFlight, false);
     assert.equal(state.lastError, null);
+    // СВЕЖЕСТЬ230: watchdog сменил поколение, пока опрос летел, и новый
+    // опрос владеет флагом — finally старого флаг НЕ гасит.
+    const stale = refreshCycle();
+    state.gen += 1; // watchdog: refreshGen += 1, apiInFlight = false...
+    state.inFlight = true; // ...и новый опрос поднял флаг
+    const r3 = await stale;
+    assert.equal(r3.ok, true);
+    assert.equal(state.inFlight, true, 'finally старого поколения не погасил новый опрос');
+    state.inFlight = false;
   } finally {
     await srv.close();
   }
@@ -241,8 +253,14 @@ test('после обрыва флаг сбрасывается, ошибка ч
   const main = fs.readFileSync(path.join(__dirname, '..', 'main.js'), 'utf8');
   assert.match(
     main,
-    /finally \{ apiInFlight = false; \}/,
-    'refreshStats finally сбрасывает apiInFlight',
+    /finally \{ if \(myGen === refreshGen\) \{ apiInFlight = false; if \(statsPendingForce\)/, // П25CV-QP01
+    'refreshStats finally сбрасывает apiInFlight только своего поколения',
+  );
+  assert.match(main, /const myGen = \+\+refreshGen/, 'поколение захватывается до try');
+  assert.match(
+    main,
+    /if \(a\.resetInFlight\) \{ apiInFlight = false; refreshGen \+= 1; \}/,
+    'watchdog инвалидирует зависший опрос сменой поколения',
   );
   assert.match(
     main,
@@ -367,10 +385,11 @@ test('ПНЕТ Retry-After: потолок 5 мин, секунды и HTTP-да
   assert.equal(parse('Wed, 01 Jan 2025 00:02:00 GMT', now), 120000, 'HTTP-дата в будущем');
   assert.equal(
     parse('Tue, 31 Dec 2024 23:00:00 GMT', now),
-    1000,
-    'HTTP-дата в прошлом — пол 1 с, не мгновенный retry в лимит',
+    0,
+    'П28NM28-NM10 HTTP-дата в прошлом — «уже можно», как числовой Retry-After: 0',
   );
-  assert.equal(parse('Wed, 01 Jan 2035 00:00:00 GMT', now), 300000, 'дата через 10 лет — потолок');
+  // GF19-230: 01 Jan 2035 — понедельник; неверный weekday теперь null.
+  assert.equal(parse('Mon, 01 Jan 2035 00:00:00 GMT', now), 300000, 'дата через 10 лет — потолок');
   assert.equal(parse('soon'), null);
   assert.equal(parse('-5'), null);
   assert.equal(parse(''), null);
@@ -523,7 +542,7 @@ test('ПНЕТ postForm: гейт, undefined/null пропущены, пусто
       srv.base + '/wot/auth/prolongate/',
       {
         application_id: 'FAKE',
-        access_token: 'tok en',
+        access_token: 'token',
         expires_at: 123,
         skip_me: undefined,
         also_skip: null,
@@ -538,7 +557,7 @@ test('ПНЕТ postForm: гейт, undefined/null пропущены, пусто
       'гейту передан дедлайн внутри timeoutMs',
     );
     assert.ok(!/undefined|null/.test(postBody), 'undefined/null не отправлены: ' + postBody);
-    assert.match(postBody, /access_token=tok\+en/, 'пробел закодирован формой');
+    assert.match(postBody, /access_token=token/, 'токен без пробелов отправлен как есть');
     assert.match(postBody, /expires_at=123/);
     assert.match(
       postBody,
@@ -608,15 +627,20 @@ test('ПНЕТ timeoutMs — общий бюджет: медленный гей�
     if (req.method === 'GET') res.end('{"status":"ok"}');
   });
   try {
+    // ПЛИМ230: слот не достался в бюджете — честный локальный
+    // rate-limit в срок, а не отправка без слота (шторм 429 от WG).
     const t0 = Date.now();
-    assert.equal(await nf.fetchJson(srv.base + '/', 300), '{"status":"ok"}');
+    await assert.rejects(
+      () => nf.fetchJson(srv.base + '/', 300),
+      (e) => e.code === 'WG_RATE_LIMIT_LOCAL' && e.statusCode === 429 && e.retryAfterMs > 0,
+    );
     const ms = Date.now() - t0;
     assert.ok(ms < 3000, 'fetchJson уложился в бюджет при гейте 1500 мс: ' + ms + ' мс');
     assert.ok(gateDeadline <= t0 + 300, 'дедлайн гейта внутри timeoutMs');
     const t1 = Date.now();
-    assert.equal(
-      await nf.postForm(srv.base + '/', { application_id: 'FAKE' }, 300),
-      '{"status":"ok"}',
+    await assert.rejects(
+      () => nf.postForm(srv.base + '/', { application_id: 'FAKE' }, 300),
+      (e) => e.code === 'WG_RATE_LIMIT_LOCAL',
     );
     assert.ok(Date.now() - t1 < 3000, 'postForm уложился в бюджет');
   } finally {
@@ -635,20 +659,26 @@ test('ПНЕТ timeoutMs — общий бюджет: медленный гей�
 
 test('ПНЕТ вызывающие в main.js: auth-хост в гейте, дедлайн гейта, общий потолок Retry-After', () => {
   const main = fs.readFileSync(path.join(__dirname, '..', 'main.js'), 'utf8');
+  // Распил main.js порция 3 (2.3.0): isWgUrl/wgRateGate дословно в main-core3-230.js.
+  const mainAll = main + fs.readFileSync(path.join(__dirname, '..', 'main-core3-230.js'), 'utf8');
   assert.match(
-    main,
+    mainAll,
     /\(wotblitz\|worldoftanks\)/,
     'isWgUrl покрывает api.worldoftanks.* (auth prolongate/logout)',
   );
   assert.match(
-    main,
-    /new URL\(String\(url\)\)\.hostname/,
+    mainAll,
+    /new URL\(String\(url\)\)[\s\S]{0,120}\.hostname\.toLowerCase\(\)/, // Ф31: credentials отбрасываются до hostname
     'isWgUrl по hostname, не подстрокой в пути',
   );
-  assert.match(main, /wgRateGate\(gateDeadlineAt\)/, 'дедлайн гейта проброшен в wgRateGate');
   assert.match(
-    main,
-    /Date\.now\(\) >= gateDeadlineAt\) return false/,
+    mainAll,
+    /wgRateGate\(gateDeadlineAt, \(\) => autoRefreshPausedUntil, signal\)/, // Ф31: сигнал отмены третьим
+    'дедлайн гейта и пауза лимита проброшены в wgRateGate (DH1619-KF03)',
+  );
+  assert.match(
+    mainAll,
+    /gateDeadlineMs && Date\.now\(\) >= gateDeadlineMs\) return false/, // Ф31: дедлайн числом
     'просроченный гейт не тратит слот',
   );
   assert.match(
@@ -656,9 +686,10 @@ test('ПНЕТ вызывающие в main.js: auth-хост в гейте, д�
     /NetFetch\.parseRetryAfterMs\(ra\)/,
     'приёмник отчётов — общий parseRetryAfterMs с потолком',
   );
+  // DH2034-F5: сохранённый retryAfterMs режется потолком (фактическая форма в main).
   assert.match(
     main,
-    /Math\.min\(\(store\.lastApiError && store\.lastApiError\.retryAfterMs\)[^)]*NetFetch\.RETRY_AFTER_CAP_MS\)/,
+    /const retryAfter = Math\.min\(Math\.max\(Number\.isFinite\(retryAfterRaw\) \? retryAfterRaw : 0, 0\), NetFetch\.RETRY_AFTER_CAP_MS\)/,
     'scheduleStatsRetry режет и старое сохранённое значение',
   );
 });

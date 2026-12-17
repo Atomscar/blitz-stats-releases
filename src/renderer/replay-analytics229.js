@@ -8,678 +8,46 @@
 // «наблюдаемые позиции». Выстрелы по пакетам не выдумываем: хитлог —
 // из итогов боя (выстрелы/попадания/пробития), таймлайн — старт,
 // падения ХП и смерти. Всё остальное — агрегаты ленты реплеев.
+// Распил 2.3.0: лента/агрегаты/карты/тильт —
+// replay-analytics229-core.js, поток боя и карточка —
+// replay-analytics229-stream.js (грузятся перед этим файлом в
+// браузере, в Node подключаются require ниже), здесь кэш аналитики
+// (сигнатура ленты, клон результата), analytics и прежний публичный
+// API (реэкспорт ===, порядок ключей прежний).
 ((root, factory) => {
-  if (typeof module === 'object' && module.exports) module.exports = factory();
-  else root.ReplayAnalytics229 = factory();
-})(typeof self !== 'undefined' ? self : this, () => {
-  const TYPE_LABELS = {
-    heavyTank: 'ТТ',
-    mediumTank: 'СТ',
-    lightTank: 'ЛТ',
-    'AT-SPG': 'ПТ-САУ',
-    SPG: 'САУ',
-  };
-  function num(v) {
-    if (typeof v === 'number') return Number.isFinite(v) ? v : null;
-    if (typeof v === 'string' && v.trim() !== '') {
-      // ПBB-230: только десятичная запись; '0x7d0' — не 2000 урона.
-      const text = v.trim().replace(',', '.');
-      if (!/^[+-]?(\d+(\.\d*)?|\.\d+)([eE][+-]?\d+)?$/.test(text)) return null;
-      const n = Number(text);
-      return Number.isFinite(n) ? n : null;
-    }
-    return null;
-  }
-  function tsOf(r) {
-    let t = num(r && r.ts);
-    if (t == null && r && r.date) t = Date.parse(r.date);
-    if (!Number.isFinite(t) || t <= 0) return null;
-    // Unix-секунды (1.7e9) не должны молча становиться 1970 годом.
-    if (t < 100000000000) t *= 1000;
-    return t;
-  }
-  function dedupeRows(rows) {
-    const seen = new Set();
-    return (Array.isArray(rows) ? rows : []).filter((r) => {
-      if (!r || typeof r !== 'object') return false;
-      const id = r.arenaId == null || r.arenaId === '' ? null : String(r.arenaId);
-      if (!id) return true;
-      if (seen.has(id)) return false;
-      seen.add(id);
-      return true;
-    });
-  }
-  function cleanFeed(feed) {
-    return dedupeRows(feed).filter((r) => tsOf(r) != null);
-  }
-  function sorted(feed, desc) {
-    return cleanFeed(feed)
-      .slice()
-      .sort((a, b) => (desc ? tsOf(b) - tsOf(a) : tsOf(a) - tsOf(b)));
-  }
-  function round1(v) {
-    return v == null ? null : Math.round(v * 10) / 10;
-  }
-  function aggregate(rows, deduped) {
-    // ПРЕЗ-230: deduped — строки уже прошли cleanFeed/dedupe у вызывающего
-    // (подмножество чистой ленты): повторный dedupe на каждый агрегат
-    // стоил дороже самих сумм.
-    const list = deduped ? rows : dedupeRows(rows);
-    let wins = 0;
-    let losses = 0;
-    let draws = 0;
-    const sums = { damage: 0, frags: 0, xp: 0, credits: 0 };
-    const counts = { damage: 0, frags: 0, xp: 0, credits: 0 };
-    let shots = 0;
-    let hits = 0;
-    let shotsInvalid = false;
-    let survived = 0;
-    let survivedN = 0;
-    let duration = 0;
-    let durationDamage = 0;
-    let durationN = 0;
-    for (const r of list) {
-      if (r.result === 'win') wins++;
-      else if (r.result === 'loss') losses++;
-      else if (r.result === 'draw') draws++;
-      for (const key of ['damage', 'frags', 'xp', 'credits']) {
-        const v = num(r[key]);
-        // ПBB-230: счётчики боя целые; 2,5 фрага — битые данные, не среднее.
-        if (v != null && Number.isInteger(v) && (key === 'credits' || v >= 0)) {
-          sums[key] += v;
-          counts[key]++;
-        }
-      }
-      const sh = num(r.shots);
-      const hi = num(r.hits);
-      const shOk = sh != null && Number.isInteger(sh) && sh >= 0;
-      const hiOk = hi != null && Number.isInteger(hi) && hi >= 0;
-      if (shOk && hiOk && hi > sh) shotsInvalid = true;
-      if (shOk) {
-        shots += sh;
-        if (hiOk && hi <= sh) hits += hi;
-      }
-      if (typeof r.survived === 'boolean') {
-        survivedN++;
-        if (r.survived) survived++;
-      }
-      const dur = num(r.durationSecs);
-      const dmg = num(r.damage);
-      if (dur != null && dur > 0 && dmg != null && Number.isInteger(dmg) && dmg >= 0) {
-        duration += dur;
-        durationDamage += dmg;
-        durationN++;
-      }
-    }
-    const b = list.length;
-    const known = wins + losses + draws;
-    const avg = (key, digits) =>
-      counts[key]
-        ? digits
-          ? round1(sums[key] / counts[key])
-          : Math.round(sums[key] / counts[key])
-        : null;
-    return {
-      battles: b,
-      wins,
-      losses,
-      draws,
-      unknownResults: b - known,
-      knownResults: known,
-      winrate: known ? round1((100 * wins) / known) : null,
-      avgDamage: avg('damage'),
-      avgFrags: avg('frags', 1),
-      avgXp: avg('xp'),
-      avgCredits: avg('credits'),
-      accuracy: shots && !shotsInvalid ? round1((100 * hits) / shots) : null,
-      survival: survivedN ? round1((100 * survived) / survivedN) : null,
-      avgDurationSecs: durationN ? Math.round(duration / durationN) : null,
-      damagePerMin: durationN && duration > 0 ? Math.round((durationDamage / duration) * 60) : null,
-    };
-  }
-  function searchHistory(feed, query, opts) {
-    const o = opts || {};
-    const tokens = String(query || '')
-      .toLowerCase()
-      .split(/\s+/)
-      .filter(Boolean);
-    let rows = sorted(feed, true).filter((r) => {
-      if (o.map && r.map !== o.map) return false;
-      if (o.mode && r.mode !== o.mode) return false;
-      if (o.result && r.result !== o.result) return false;
-      if (o.tankId != null && String(r.tankId) !== String(o.tankId)) return false;
-      if (!tokens.length) return true;
-      const resultRu =
-        { win: 'победа выиграл', loss: 'поражение проиграл', draw: 'ничья' }[r.result] || '';
-      // ПBB-230: токен исхода матчится по полю исхода, а не подстрокой
-      // всей строки: 'win' не находит карту Winter у поражения.
-      const resultWords = [r.result].concat(resultRu.split(' ')).filter(Boolean);
-      const resultTokens = [
-        'win',
-        'loss',
-        'draw',
-        'победа',
-        'выиграл',
-        'поражение',
-        'проиграл',
-        'ничья',
-      ];
-      const hay = [r.map, r.mode, r.roomType, r.tankName]
-        .concat((Array.isArray(r.players) ? r.players : []).map((p) => p && (p.nickname || p.name)))
-        .join(' ')
-        .toLowerCase();
-      // Префикс слова исхода ('побед', 'win') — тоже поиск по исходу;
-      // 'winter' префиксом не является и ищется по карте как раньше.
-      return tokens.every((t) =>
-        t.length >= 2 && resultTokens.some((w) => w.startsWith(t))
-          ? resultWords.some((w) => w.startsWith(t))
-          : hay.includes(t),
-      );
-    });
-    const key = { damage: 'damage', xp: 'xp', credits: 'credits', frags: 'frags' }[o.sort];
-    if (key)
-      rows = rows
-        .slice()
-        .sort(
-          (a, b) =>
-            (num(b[key]) == null ? -Infinity : num(b[key])) -
-            (num(a[key]) == null ? -Infinity : num(a[key])),
-        );
-    const limit = Math.max(1, Math.min(200, Number(o.limit) || 50));
-    return { rows: rows.slice(0, limit), total: rows.length, summary: aggregate(rows, true) };
-  }
-  function groupStats(feed, keyFn, minBattles, clean) {
-    const map = new Map();
-    for (const r of clean ? feed : cleanFeed(feed)) {
-      const k = keyFn(r);
-      if (k == null || k === '') continue;
-      if (!map.has(k)) map.set(k, []);
-      map.get(k).push(r);
-    }
-    return [...map.entries()]
-      .map(([key, rows]) => Object.assign({ key }, aggregate(rows, true)))
-      .filter((r) => r.battles >= (minBattles || 1))
-      .sort((a, b) => b.battles - a.battles || (b.winrate || 0) - (a.winrate || 0));
-  }
-  function mapsModesClasses(feed, typeByTank) {
-    const typeOf = (r) =>
-      r.tankType || (typeByTank && (typeByTank[r.tankId] || typeByTank[String(r.tankId)])) || null;
-    const clean = cleanFeed(feed);
-    const combos = groupStats(
-      clean,
-      (r) =>
-        r.map && r.mode && typeOf(r)
-          ? r.map + ' · ' + r.mode + ' · ' + (TYPE_LABELS[typeOf(r)] || typeOf(r))
-          : null,
-      2,
-      true,
-    ).slice(0, 12);
-    // Усадка к 50% (приор 20 боёв): 5/5 не бьёт 90/100 сырым винрейтом.
-    const rankedMaps = groupStats(clean, (r) => r.map, 5, true)
-      .filter((m) => m.knownResults >= 5)
-      .map((m) =>
-        Object.assign({}, m, {
-          winrateShrunk: round1((100 * (m.wins + 10)) / (m.knownResults + 20)),
-        }),
-      )
-      .sort((a, b) => b.winrateShrunk - a.winrateShrunk || b.knownResults - a.knownResults);
-    return {
-      maps: groupStats(clean, (r) => r.map, 1, true).slice(0, 12),
-      modes: groupStats(clean, (r) => r.mode, 1, true).slice(0, 12),
-      classes: groupStats(
-        clean,
-        (r) => {
-          const t = typeOf(r);
-          return t ? TYPE_LABELS[t] || t : null;
-        },
-        1,
-        true,
-      ),
-      combos,
-      bestMap: rankedMaps[0] || null,
-      worstMap:
-        rankedMaps.length > 1
-          ? rankedMaps
-              .slice()
-              .reverse()
-              .find((m) => m.key !== rankedMaps[0].key) || null
-          : null,
-    };
-  }
-  function periodVsCareer(feed, career, now) {
-    const t = Number(now) || Date.now();
-    const rows = cleanFeed(feed);
-    const rawWr = career ? num(career.winrate) : null;
-    const careerWr = rawWr != null && rawWr >= 0 && rawWr <= 100 ? rawWr : null;
-    const rawDmg = career ? num(career.avgDamage) : null;
-    const careerDmg = rawDmg != null && rawDmg >= 0 ? rawDmg : null;
-    const past = rows.filter((r) => tsOf(r) <= t + 300000);
-    return [7, 30, 90, 0].map((days) => {
-      const part = days ? past.filter((r) => tsOf(r) >= t - days * 86400000) : past;
-      const s = aggregate(part, true);
-      return Object.assign(
-        {
-          days: days || null,
-          label: days ? days + ' дн.' : 'Все реплеи',
-          winrateDelta: s.winrate != null && careerWr != null ? round1(s.winrate - careerWr) : null,
-          avgDamageDelta: s.avgDamage != null && careerDmg != null ? s.avgDamage - careerDmg : null,
-          enough: s.battles >= 20,
-        },
-        s,
-      );
-    });
-  }
-  function sessionArchive(feed, gapMs) {
-    const gap = Number(gapMs) > 0 ? Number(gapMs) : 3 * 3600000;
-    const asc = sorted(feed, false);
-    const sessions = [];
-    let cur = [];
-    for (const r of asc) {
-      if (cur.length && tsOf(r) - tsOf(cur[cur.length - 1]) > gap) {
-        sessions.push(cur);
-        cur = [];
-      }
-      cur.push(r);
-    }
-    if (cur.length) sessions.push(cur);
-    return sessions
-      .map((rows) =>
-        Object.assign(
-          {
-            startedAt: tsOf(rows[0]),
-            endedAt: tsOf(rows[rows.length - 1]),
-            tanks: [...new Set(rows.map((r) => r.tankName).filter(Boolean))].slice(0, 6),
-            bestDamage: (() => {
-              // ПBB-230: Math.max(...300k) — RangeError по стеку.
-              let best = null;
-              for (const r of rows) {
-                const v = num(r.damage);
-                if (v != null && Number.isInteger(v) && v >= 0 && (best == null || v > best))
-                  best = v;
-              }
-              return best;
-            })(),
-          },
-          aggregate(rows, true),
-        ),
-      )
-      .reverse()
-      .slice(0, 30);
-  }
-  function streaks(asc) {
-    let bestWin = 0;
-    let bestLoss = 0;
-    let curWin = 0;
-    let curLoss = 0;
-    for (const r of asc) {
-      curWin = r.result === 'win' ? curWin + 1 : 0;
-      curLoss = r.result === 'loss' ? curLoss + 1 : 0;
-      bestWin = Math.max(bestWin, curWin);
-      bestLoss = Math.max(bestLoss, curLoss);
-    }
-    return { bestWin, bestLoss, currentWin: curWin, currentLoss: curLoss };
-  }
-  function styleTilt(feed, nowMs) {
-    const asc = sorted(feed, false);
-    const s = aggregate(asc, true);
-    if (asc.length < 10) {
-      return {
-        enough: false,
-        battles: asc.length,
-        note: 'Профиль стиля появится после 10 импортированных реплеев.',
-        summary: s,
-      };
-    }
-    const afterLoss = [];
-    const afterWin = [];
-    for (let i = 1; i < asc.length; i++) {
-      if (asc[i - 1].result === 'loss') afterLoss.push(asc[i]);
-      else if (asc[i - 1].result === 'win') afterWin.push(asc[i]);
-    }
-    // ПРЕЗ-230: нужна только длина последней сессии — хвостовой скан
-    // по разрыву >3ч вместо полного sessionArchive с агрегатами.
-    let latestSessionBattles = 0;
-    for (let i = asc.length - 1; i >= 0; i--) {
-      if (i < asc.length - 1 && tsOf(asc[i + 1]) - tsOf(asc[i]) > 3 * 3600000) break;
-      latestSessionBattles++;
-    }
-    const late = [];
-    const early = [];
-    // Поздние бои сессии — индекс >=10 внутри своей сессии (усталость/тильт).
-    let idx = 0;
-    for (let i = 0; i < asc.length; i++) {
-      if (i && tsOf(asc[i]) - tsOf(asc[i - 1]) > 3 * 3600000) idx = 0;
-      (idx >= 10 ? late : early).push(asc[i]);
-      idx++;
-    }
-    let supportSum = 0;
-    let supportDamage = 0;
-    let supportN = 0;
-    for (const r of asc) {
-      const dmg = num(r.damage);
-      const assisted = num(r.assisted);
-      const blocked = num(r.blocked);
-      if (dmg != null && dmg >= 0 && (assisted != null || blocked != null)) {
-        supportDamage += dmg;
-        supportSum += Math.max(0, assisted || 0) + Math.max(0, blocked || 0);
-        supportN++;
-      }
-    }
-    const support = supportN && supportDamage > 0 ? Math.min(10, supportSum / supportDamage) : null;
-    const st = streaks(asc);
-    const al = aggregate(afterLoss, true);
-    const aw = aggregate(afterWin, true);
-    const lateS = aggregate(late, true);
-    const earlyS = aggregate(early, true);
-    let tilt = 0;
-    const reasons = [];
-    const now = num(nowMs) != null ? num(nowMs) : Date.now();
-    const stale = now - tsOf(asc[asc.length - 1]) > 24 * 3600000;
-    if (!stale && st.currentLoss >= 3) {
-      tilt += 35;
-      reasons.push('серия поражений: ' + st.currentLoss);
-    }
-    if (
-      !stale &&
-      al.knownResults >= 5 &&
-      aw.knownResults >= 5 &&
-      al.winrate != null &&
-      aw.winrate != null &&
-      aw.winrate - al.winrate >= 10
-    ) {
-      tilt += 25;
-      reasons.push('после поражения винрейт ниже на ' + round1(aw.winrate - al.winrate) + '%');
-    }
-    if (
-      !stale &&
-      lateS.knownResults >= 5 &&
-      earlyS.knownResults >= 5 &&
-      lateS.winrate != null &&
-      earlyS.winrate != null &&
-      earlyS.winrate - lateS.winrate >= 8
-    ) {
-      tilt += 25;
-      reasons.push('поздние бои сессии слабее ранних');
-    }
-    if (!stale && latestSessionBattles >= 25) {
-      tilt += 15;
-      reasons.push('длинная текущая сессия: ' + latestSessionBattles + ' боёв');
-    }
-    const style =
-      s.damagePerMin != null && s.damagePerMin >= 900
-        ? 'Агрессивный темп'
-        : support != null && support >= 0.35
-          ? 'Командная поддержка'
-          : s.survival != null && s.survival >= 50
-            ? 'Осторожный, доживает до конца'
-            : 'Сбалансированный';
-    return {
-      enough: true,
-      battles: asc.length,
-      summary: s,
-      style,
-      supportRatio: support == null ? null : round1(support * 100),
-      streaks: st,
-      afterLoss: al,
-      afterWin: aw,
-      lateSession: lateS,
-      earlySession: earlyS,
-      tiltRisk: Math.min(100, tilt),
-      tiltReasons: reasons,
-      stale,
-      advice: stale
-        ? 'Последний реплей старше суток: текущий тильт по старой серии не считаем.'
-        : tilt >= 50
-          ? 'Риск тильта высокий: перерыв 15–20 минут честнее следующего боя.'
-          : tilt >= 25
-            ? 'Есть признаки тильта: проверь последние бои перед продолжением.'
-            : 'Признаков тильта по реплеям не видно.',
-    };
-  }
-  function findNick(payload, names) {
-    // Точная граница 05 <len> <ник UTF-8>: подстрока внутри чужого ника
-    // (Play внутри PlayerX) владельцем не считается.
-    for (const name of names) {
-      if (!name) continue;
-      let bytes;
-      try {
-        bytes = Array.from(new TextEncoder().encode(name));
-      } catch {
-        bytes = [];
-        const encoded = unescape(encodeURIComponent(name));
-        for (let i = 0; i < encoded.length; i++) bytes.push(encoded.charCodeAt(i) & 0xff);
-      }
-      if (!bytes.length || bytes.length > 255) continue;
-      outer: for (let i = 0; i + 2 + bytes.length <= payload.length; i++) {
-        if (payload[i] !== 5 || payload[i + 1] !== bytes.length) continue;
-        for (let j = 0; j < bytes.length; j++) {
-          if (payload[i + 2 + j] !== bytes[j]) continue outer;
-        }
-        return name;
-      }
-    }
-    return null;
-  }
-  function parseStream(input, players, ownerName) {
-    const d = input instanceof Uint8Array ? input : new Uint8Array(input || []);
-    if (d.length < 64) return null;
-    let off = -1;
-    for (let i = 12; i < Math.min(d.length, 256); i++) {
-      if (d[i] === 10) {
-        off = i + 1;
-        break;
-      }
-    }
-    if (off < 0) return null;
-    const view = new DataView(d.buffer, d.byteOffset, d.byteLength);
-    const teamByNick = {};
-    const names = [];
-    for (const p of Array.isArray(players) ? players : []) {
-      const n = p && (p.nickname || p.name);
-      if (n) {
-        names.push(n);
-        teamByNick[n] = p.team || null;
-      }
-    }
-    if (ownerName && !names.includes(ownerName)) names.push(ownerName);
-    const nickByEntity = {};
-    const hpByEntity = {};
-    const deadEntities = new Set();
-    const lastPosAt = {};
-    const points = [];
-    const timeline = [];
-    let startAt = null;
-    let endAt = 0;
-    let packets = 0;
-    let ownerEntity = null;
-    while (off + 12 <= d.length && packets < 2000000) {
-      const len = view.getUint32(off, true);
-      const type = view.getUint32(off + 4, true);
-      const t = view.getFloat32(off + 8, true);
-      if (len > 1048576 || off + 12 + len > d.length) break;
-      const pOff = off + 12;
-      packets++;
-      // ПBB-230: отрицательное/нечисловое время пакета — мусор,
-      // startAt=-5 и события до старта не выдумываем.
-      if (!Number.isFinite(t) || t < 0) {
-        off += 12 + len;
-        continue;
-      }
-      if (t > endAt && t < 3600) endAt = t;
-      if (type === 17 && startAt == null) {
-        startAt = t;
-        timeline.push({ t: round1(t), kind: 'start', label: 'Старт боя' });
-      } else if (type === 5 && len > 100) {
-        const entity = view.getUint32(pOff, true);
-        if (!nickByEntity[entity]) {
-          const nick = findNick(d.subarray(pOff, pOff + len), names);
-          if (nick) {
-            nickByEntity[entity] = nick;
-            if (nick === ownerName) ownerEntity = entity;
-          }
-        }
-      } else if (type === 10 && len >= 24) {
-        const entity = view.getUint32(pOff, true);
-        const x = view.getFloat32(pOff + 12, true);
-        const z = view.getFloat32(pOff + 20, true);
-        if (
-          Number.isFinite(x) &&
-          Number.isFinite(z) &&
-          Math.abs(x) < 2000 &&
-          Math.abs(z) < 2000 &&
-          (lastPosAt[entity] == null || t - lastPosAt[entity] >= 1)
-        ) {
-          lastPosAt[entity] = t;
-          points.push({ entity, x, z, t });
-        }
-      } else if (type === 7 && len >= 14) {
-        const entity = view.getUint32(pOff, true);
-        const prop = view.getUint32(pOff + 4, true);
-        if (prop === 3 && !deadEntities.has(entity)) {
-          const hp = view.getUint16(pOff + 12, true);
-          const prev = hpByEntity[entity];
-          if (prev != null && hp < prev) {
-            const nick = nickByEntity[entity] || null;
-            timeline.push({
-              t: round1(t),
-              kind: hp === 0 ? 'death' : 'hp',
-              entity,
-              nick,
-              team: nick ? teamByNick[nick] || null : null,
-              hpFrom: prev,
-              hpTo: hp,
-              damage: prev - hp,
-              mine: entity === ownerEntity,
-              label:
-                hp === 0
-                  ? 'Смерть: ' + (nick || 'машина')
-                  : (entity === ownerEntity
-                      ? 'Получен урон '
-                      : 'Потеря ХП: ' + (nick || 'машина') + ' −') +
-                    (prev - hp),
-            });
-          }
-          hpByEntity[entity] = hp;
-          // ПBB-230: одна машина умирает один раз; ХП после смерти
-          // (500 после 0) — не воскрешение и не вторая смерть.
-          if (hp === 0) deadEntities.add(entity);
-        }
-      }
-      off += 12 + len;
-    }
-    if (!packets) return null;
-    const gridSize = 16;
-    const grids = {
-      mine: new Array(gridSize * gridSize).fill(0),
-      allies: new Array(gridSize * gridSize).fill(0),
-      enemies: new Array(gridSize * gridSize).fill(0),
-      observed: new Array(gridSize * gridSize).fill(0),
-    };
-    let bound = 300;
-    for (const p of points) bound = Math.max(bound, Math.abs(p.x), Math.abs(p.z));
-    bound = Math.min(800, Math.ceil(bound / 50) * 50);
-    const ownerTeam = ownerName ? teamByNick[ownerName] : null;
-    for (const p of points) {
-      const gx = Math.max(
-        0,
-        Math.min(gridSize - 1, Math.floor(((p.x + bound) / (2 * bound)) * gridSize)),
-      );
-      const gz = Math.max(
-        0,
-        Math.min(gridSize - 1, Math.floor(((p.z + bound) / (2 * bound)) * gridSize)),
-      );
-      const cell = gz * gridSize + gx;
-      grids.observed[cell]++;
-      const nick = nickByEntity[p.entity];
-      if (p.entity === ownerEntity) grids.mine[cell]++;
-      else if (nick && ownerTeam && teamByNick[nick] === ownerTeam) grids.allies[cell]++;
-      else if (nick && ownerTeam && teamByNick[nick]) grids.enemies[cell]++;
-    }
-    timeline.sort((a, b) => a.t - b.t);
-    return {
-      packets,
-      startAt: startAt == null ? null : round1(startAt),
-      durationSecs: round1(endAt),
-      ownerEntity,
-      entities: Object.keys(nickByEntity).length,
-      deaths: timeline.filter((e) => e.kind === 'death').length,
-      timeline: timeline.slice(0, 300),
-      // ПBB-230: урезание таймлайна раскрыто, потребитель не думает,
-      // что видит весь бой.
-      timelineTotal: timeline.length,
-      timelineTruncated: timeline.length > 300,
-      heatmap: { size: gridSize, bound, grids, points: points.length },
-      note: 'Позиции врагов — только наблюдаемые в засвете; выстрелы по пакетам не восстанавливаются.',
-    };
-  }
-  function battleCard(entry, feed) {
-    if (!entry) return null;
-    // ПBB-230: счётчики целые неотрицательные; неизвестное — null,
-    // а не 0, невозможное (пробитий больше попаданий) — null, не clamp.
-    const counter = (v) => {
-      const n = num(v);
-      return n != null && Number.isInteger(n) && n >= 0 ? n : null;
-    };
-    const nonNeg = (v) => {
-      const n = num(v);
-      return n != null && n >= 0 ? n : null;
-    };
-    const shots = counter(entry.shots);
-    const hits = counter(entry.hits);
-    const pens = counter(entry.penetrations);
-    const dmg = counter(entry.damage);
-    const sameTank = cleanFeed(feed).filter((r) => String(r.tankId) === String(entry.tankId));
-    const selfIdx = sameTank.findIndex(
-      (r) =>
-        r === entry ||
-        (entry.arenaId != null &&
-          entry.arenaId !== '' &&
-          String(r.arenaId) === String(entry.arenaId)) ||
-        (tsOf(r) === tsOf(entry) &&
-          num(r.damage) === num(entry.damage) &&
-          r.result === entry.result),
+  if (typeof module === 'object' && module.exports)
+    module.exports = factory(
+      require('./replay-analytics229-core.js'),
+      require('./replay-analytics229-stream.js'),
     );
-    if (selfIdx >= 0) sameTank.splice(selfIdx, 1);
-    const mine = aggregate(sameTank);
-    return {
-      entry,
-      hitlog: {
-        shots,
-        hits,
-        penetrations: pens,
-        frags: counter(entry.frags),
-        damage: dmg,
-        accuracy: shots && hits != null && hits <= shots ? round1((100 * hits) / shots) : null,
-        penRate: hits && pens != null && pens <= hits ? round1((100 * pens) / hits) : null,
-        damagePerPen: pens && dmg != null ? Math.round(dmg / pens) : null,
-        blocked: nonNeg(entry.blocked),
-        assisted: nonNeg(entry.assisted),
-      },
-      timeline: entry.stream && entry.stream.timeline ? entry.stream.timeline : [],
-      heatmap: entry.stream ? entry.stream.heatmap : null,
-      streamNote: entry.stream
-        ? entry.stream.note
-        : 'Поток боя появится после повторного импорта реплея.',
-      tankAverage: mine,
-      damageDelta: mine.avgDamage != null && dmg != null ? dmg - mine.avgDamage : null,
-      teams: [1, 2].map((team) => ({
-        team,
-        players: (Array.isArray(entry.players) ? entry.players : [])
-          .filter((p) => p.team === team)
-          .slice()
-          .sort(
-            (a, b) =>
-              (num(b.damage) == null ? -Infinity : num(b.damage)) -
-              (num(a.damage) == null ? -Infinity : num(a.damage)),
-          ),
-      })),
-    };
-  }
+  else
+    root.ReplayAnalytics229 = factory(root.ReplayAnalytics229Core, root.ReplayAnalytics229Stream);
+})(typeof self !== 'undefined' ? self : this, (Core, Stream) => {
+  const {
+    TYPE_LABELS,
+    tsOf,
+    normNow, // П28LY28-MB04
+    sorted,
+    aggregate,
+    searchHistory,
+    groupStats,
+    mapsModesClasses,
+    periodVsCareer,
+    sessionArchive,
+    styleTilt,
+    isTraining,
+    isUnknownRoom,
+    isAnomalousRV,
+  } = Core;
+  const { parseStream, battleCard } = Stream;
   // ПСКАЛ3-230: аналитика ленты кэшируется по идентичности ленты +
   // сигнатуре (длина/суммы/крайние бои) и опциям: getState считает её
   // каждый broadcast, лента меняется только при импорте. now
   // округляется до минуты (периоды/тильт не зависят от секунд).
   const analyticsCache = typeof WeakMap === 'function' ? new WeakMap() : null;
+  // U06-230: хэши строк сигнатуры живут между getState (ники/карты/
+  // даты повторяются), кап со сбросом вместо роста без предела.
+  const analyticsStrHashCache = new Map();
   function feedSig(feed) {
     // ПBB-230: сигнатура по полям, которые аналитика реально читает.
     // Раньше мутация result win->loss / map A->B при тех же damage/ts
@@ -689,69 +57,384 @@
     // String на каждую строку и каждого игрока (9000 join на ленту
     // 600×14 стоили дороже самой аналитики). Чувствительность к тем
     // же полям сохранена; тип значения тоже различается.
+    const g = (o, k) => {
+      try {
+        return o == null ? undefined : o[k];
+      } catch {
+        return undefined;
+      }
+    }; /* DH1126D16-ZBR02 бросающий геттер теряет поле, не аналитику */
     let h1 = 2166136261;
     let h2 = 5381;
     const mixCode = (c) => {
       h1 = Math.imul(h1 ^ c, 16777619);
       h2 = Math.imul(h2, 33) ^ c;
     };
+    const strHashCache = analyticsStrHashCache;
+    const f64 = new DataView(new ArrayBuffer(8)); // HZ16 точные биты float64
+    const mixNumExact = (v) => {
+      // U06-230: целое |v|<2^53 — пара low/high различает значения
+      // точно, без DataView на каждое из ~13 числовых полей строки;
+      // float/NaN/Infinity/-0 — прежние точные биты float64.
+      if (Number.isInteger(v) && !Object.is(v, -0) && Math.abs(v) < 9007199254740992) {
+        h1 = Math.imul(h1 ^ (v | 0) ^ 0x9e3779b9, 16777619);
+        h2 = Math.imul(h2, 33) ^ (v | 0);
+        const hi = Math.floor(v / 4294967296) | 0;
+        h1 = Math.imul(h1 ^ hi, 16777619);
+        h2 = Math.imul(h2, 33) ^ hi;
+        return;
+      }
+      f64.setFloat64(0, v);
+      h1 = Math.imul(h1 ^ f64.getUint32(0) ^ 0x9e3779b9, 16777619);
+      h2 = Math.imul(h2, 33) ^ f64.getUint32(0);
+      h1 = Math.imul(h1 ^ f64.getUint32(4), 16777619);
+      h2 = Math.imul(h2, 33) ^ f64.getUint32(4);
+    };
+    // HD-230 (U06): mixCode инлайн в mixVal — те же хэши, без вложенных
+    // вызовов на каждое из ~45 тыс. полей ленты.
     const mixVal = (v) => {
       if (v == null) {
-        mixCode(0);
+        h1 = Math.imul(h1 ^ 0, 16777619);
+        h2 = Math.imul(h2, 33) ^ 0;
+        return;
+      }
+      // GU24-230: тип значения в сигнатуре: survived true != 'true'.
+      if (typeof v === 'boolean') {
+        const c = v ? 21 : 22;
+        h1 = Math.imul(h1 ^ c, 16777619);
+        h2 = Math.imul(h2, 33) ^ c;
         return;
       }
       if (typeof v === 'number') {
-        // Целые и дробные: младшие/старшие биты + масштаб для дробей.
-        mixCode(1);
-        mixCode(v | 0);
-        mixCode(Math.floor(v / 4294967296) | 0);
-        if (!Number.isInteger(v)) mixCode(Math.round((v - Math.floor(v)) * 1e9));
+        mixNumExact(v);
         return;
       }
-      const str = typeof v === 'string' ? v : String(v);
-      mixCode(2);
-      for (let i = 0; i < str.length; i++) mixCode(str.charCodeAt(i));
-      mixCode(3);
+      h1 = Math.imul(h1 ^ 24, 16777619);
+      h2 = Math.imul(h2, 33) ^ 24;
+      const str =
+        typeof v === 'string'
+          ? v
+          : (() => {
+              try {
+                return String(v);
+              } catch {
+                return '\0obj';
+              }
+            })(); /* DH1126D16-ZBR02 */
+      // ПU6-230: повторяющиеся строки ленты (ники игроков, карты,
+      // режимы) хэшируются один раз на сигнатуру.
+      let sh = strHashCache.get(str);
+      if (sh === undefined) {
+        sh = 2 ^ str.length;
+        for (let i = 0; i < str.length; i += 2)
+          sh = Math.imul(sh ^ (str.charCodeAt(i) | ((str.charCodeAt(i + 1) || 0) << 16)), 16777619);
+        if (strHashCache.size >= 8192) strHashCache.clear();
+        strHashCache.set(str, sh);
+      }
+      h1 = Math.imul(h1 ^ sh, 16777619);
+      h2 = Math.imul(h2, 33) ^ sh;
+      h1 = Math.imul(h1 ^ 3, 16777619);
+      h2 = Math.imul(h2, 33) ^ 3;
     };
-    for (const r of feed) {
+    // U06-230: числовые поля строки — одним chain-миксом вместо 13
+    // mixVal; не-число в любом поле — прежний путь с тегами типа.
+    const numOrNull = (v) => v == null || typeof v === 'number';
+    let feedLen = 0;
+    try {
+      feedLen = feed.length;
+    } catch {
+      feedLen = 0;
+    } /* DH1126D16-ZBR02 */
+    for (let fi = 0; fi < feedLen; fi++) {
+      const r = g(feed, fi);
       if (!r || typeof r !== 'object') {
         mixCode(4);
         continue;
       }
-      mixVal(r.arenaId);
-      mixVal(r.ts);
-      mixVal(r.date);
-      mixVal(r.result);
-      mixVal(r.map);
-      mixVal(r.mode);
-      mixVal(r.roomType);
-      mixVal(r.tankId);
-      mixVal(r.tankName);
-      mixVal(r.tankType);
-      mixVal(r.damage);
-      mixVal(r.frags);
-      mixVal(r.xp);
-      mixVal(r.credits);
-      mixVal(r.shots);
-      mixVal(r.hits);
-      mixVal(r.penetrations);
-      mixVal(r.survived);
-      mixVal(r.durationSecs);
-      mixVal(r.assisted);
-      mixVal(r.blocked);
-      mixVal(r.stream?.timeline ? r.stream.timeline.length : null);
-      mixVal(r.stream?.heatmap ? r.stream.heatmap.points : null);
-      if (Array.isArray(r.players)) {
+      if (
+        numOrNull(g(r, 'arenaId')) &&
+        numOrNull(g(r, 'ts')) &&
+        numOrNull(g(r, 'tankId')) &&
+        numOrNull(g(r, 'damage')) &&
+        numOrNull(g(r, 'frags')) &&
+        numOrNull(g(r, 'xp')) &&
+        numOrNull(g(r, 'credits')) &&
+        numOrNull(g(r, 'shots')) &&
+        numOrNull(g(r, 'hits')) &&
+        numOrNull(g(r, 'penetrations')) &&
+        numOrNull(g(r, 'durationSecs')) &&
+        numOrNull(g(r, 'assisted')) &&
+        numOrNull(g(r, 'blocked'))
+      ) {
+        if (g(r, 'arenaId') == null) mixCode(0x51ab51ab);
+        else mixNumExact(g(r, 'arenaId'));
+        if (g(r, 'ts') == null) mixCode(0x51ab51ab);
+        else mixNumExact(g(r, 'ts'));
+        if (g(r, 'tankId') == null) mixCode(0x51ab51ab);
+        else mixNumExact(g(r, 'tankId'));
+        if (g(r, 'damage') == null) mixCode(0x51ab51ab);
+        else mixNumExact(g(r, 'damage'));
+        if (g(r, 'frags') == null) mixCode(0x51ab51ab);
+        else mixNumExact(g(r, 'frags'));
+        if (g(r, 'xp') == null) mixCode(0x51ab51ab);
+        else mixNumExact(g(r, 'xp'));
+        if (g(r, 'credits') == null) mixCode(0x51ab51ab);
+        else mixNumExact(g(r, 'credits'));
+        if (g(r, 'shots') == null) mixCode(0x51ab51ab);
+        else mixNumExact(g(r, 'shots'));
+        if (g(r, 'hits') == null) mixCode(0x51ab51ab);
+        else mixNumExact(g(r, 'hits'));
+        if (g(r, 'penetrations') == null) mixCode(0x51ab51ab);
+        else mixNumExact(g(r, 'penetrations'));
+        if (g(r, 'durationSecs') == null) mixCode(0x51ab51ab);
+        else mixNumExact(g(r, 'durationSecs'));
+        if (g(r, 'assisted') == null) mixCode(0x51ab51ab);
+        else mixNumExact(g(r, 'assisted'));
+        if (g(r, 'blocked') == null) mixCode(0x51ab51ab);
+        else mixNumExact(g(r, 'blocked'));
+        mixVal(g(r, 'date'));
+        mixVal(g(r, 'result'));
+        mixVal(g(r, 'map'));
+        mixVal(g(r, 'mode'));
+        mixVal(g(r, 'roomType'));
+        mixVal(g(r, 'tankName'));
+        mixVal(g(r, 'tankType'));
+        mixVal(g(r, 'survived'));
+      } else {
+        mixVal(g(r, 'arenaId'));
+        mixVal(g(r, 'ts'));
+        mixVal(g(r, 'date'));
+        mixVal(g(r, 'result'));
+        mixVal(g(r, 'map'));
+        mixVal(g(r, 'mode'));
+        mixVal(g(r, 'roomType'));
+        mixVal(g(r, 'tankId'));
+        mixVal(g(r, 'tankName'));
+        mixVal(g(r, 'tankType'));
+        mixVal(g(r, 'damage'));
+        mixVal(g(r, 'frags'));
+        mixVal(g(r, 'xp'));
+        mixVal(g(r, 'credits'));
+        mixVal(g(r, 'shots'));
+        mixVal(g(r, 'hits'));
+        mixVal(g(r, 'penetrations'));
+        mixVal(g(r, 'survived'));
+        mixVal(g(r, 'durationSecs'));
+        mixVal(g(r, 'assisted'));
+        mixVal(g(r, 'blocked'));
+      }
+      // Статус потока — часть подписи: pending->unavailable без stream
+      // иначе не пробивал кэш и история показывала устаревший статус.
+      mixVal(g(r, 'streamStatus') || null);
+      mixVal(g(r, 'foreign') === true); // DH1029-EW09
+      mixVal(g(r, 'accountId') == null ? null : g(r, 'accountId')); // П29RV29-RV05 дедуп конфликта читает accountId
+      mixVal(g(r, 'region') == null ? null : g(r, 'region')); // П29RV29-RV05
+      mixVal(g(r, 'roomTypeId') == null ? null : g(r, 'roomTypeId')); // DH1029-EW08
+      for (const af of [
+        'mastery',
+        'masteryDegree',
+        'baseXp',
+        'freeXp',
+        'accuracy',
+        'win',
+        'spotted',
+        'hitpointsLeft',
+        'hitpointsMax',
+        'creditsSpent',
+        'consumablesCost',
+        'repairCost',
+        'ammoCost',
+      ])
+        mixVal(g(r, af) ?? null); /* DH1126D16-ZBR01 поля карантина аномальности в сигнатуре */
+      mixVal(g(r, 'streamUnavailableReason') || null);
+      mixVal(g(r, 'streamPending') === true);
+      mixVal(
+        Array.isArray(g(g(r, 'stream'), 'timeline')) ? g(g(r, 'stream'), 'timeline').length : null,
+      );
+      mixVal(g(g(g(r, 'stream'), 'heatmap'), 'points') ?? null);
+      // CP23: содержимое потока, не только длины. П27GR-XO04: все поля,
+      // которые читает карточка (damage/hp/команда, heatmap целиком,
+      // флаги обрезки), иначе кэш отдаёт старые цифры.
+      mixVal(g(g(r, 'stream'), 'note') || null);
+      mixVal(g(g(r, 'stream'), 'truncated') === true);
+      mixVal(g(g(r, 'stream'), 'corrupt') === true);
+      mixVal(g(g(r, 'stream'), 'timelineTotal') ?? null);
+      mixVal(g(g(r, 'stream'), 'timelineTruncated') === true);
+      mixVal(g(g(g(r, 'stream'), 'heatmap'), 'size') ?? null);
+      mixVal(g(g(g(r, 'stream'), 'heatmap'), 'bound') ?? null);
+      mixVal(g(g(g(r, 'stream'), 'heatmap'), 'pointsTotal') ?? null);
+      mixVal(g(g(g(r, 'stream'), 'heatmap'), 'truncated') === true);
+      const gridsZBR = g(g(g(r, 'stream'), 'heatmap'), 'grids');
+      if (gridsZBR && typeof gridsZBR === 'object')
+        for (const gk of (() => {
+          try {
+            return Object.keys(gridsZBR).sort();
+          } catch {
+            return [];
+          }
+        })()) {
+          mixVal(gk);
+          const gridVal = g(gridsZBR, gk);
+          if (Array.isArray(gridVal))
+            for (const gv of gridVal) {
+              if (typeof gv === 'number') mixNumExact(gv);
+              else mixVal(gv);
+            }
+          else mixVal(gridVal ?? null);
+        }
+      if (Array.isArray(g(g(r, 'stream'), 'timeline'))) {
+        for (const e of g(g(r, 'stream'), 'timeline')) {
+          mixVal(g(e, 't'));
+          mixVal(g(e, 'kind'));
+          mixVal(g(e, 'label'));
+          mixVal(g(e, 'nick'));
+          mixVal(g(e, 'damage') ?? null);
+          mixVal(g(e, 'hpFrom') ?? null);
+          mixVal(g(e, 'hpTo') ?? null);
+          mixVal(g(e, 'entity') ?? null);
+          mixVal(g(e, 'team') ?? null);
+          mixVal(g(e, 'mine') === true);
+        }
+      }
+      if (Array.isArray(g(r, 'players'))) {
         mixCode(5);
-        for (const pl of r.players) {
-          mixVal(pl?.nickname || pl?.name);
-          mixVal(pl?.team);
-          mixVal(pl?.damage);
+        for (const pl of g(r, 'players')) {
+          mixVal(g(pl, 'nickname') || g(pl, 'name'));
+          // U06-230: числовые team/damage/frags (GU24) — одним точным
+          // миксом; не-числа идут прежним путём с тегом типа.
+          if (
+            pl &&
+            typeof g(pl, 'team') === 'number' &&
+            typeof g(pl, 'damage') === 'number' &&
+            typeof g(pl, 'frags') === 'number'
+          ) {
+            mixNumExact(g(pl, 'team'));
+            mixNumExact(g(pl, 'damage'));
+            mixNumExact(g(pl, 'frags'));
+          } /* DH1126D16-ZBR10 точная подпись игрока без коллизий суммы */ else {
+            mixVal(g(pl, 'team'));
+            mixVal(g(pl, 'damage'));
+            mixVal(g(pl, 'frags'));
+          }
+          // П27GR-XO04: остальные поля игрока, которые читает карточка.
+          mixVal(g(pl, 'clanTag') || null);
+          for (const pf of [
+            'assisted',
+            'blocked',
+            'shots',
+            'hits',
+            'penetrations',
+            'xp',
+            'credits',
+          ]) {
+            const pv = g(pl, pf);
+            if (typeof pv === 'number') mixNumExact(pv);
+            else mixVal(pv ?? null);
+          }
         }
       }
       mixCode(6);
     }
-    return feed.length + '|' + (h1 >>> 0) + '|' + (h2 >>> 0);
+    return feedLen + '|' + (h1 >>> 0) + '|' + (h2 >>> 0);
+  }
+  const cloneFallback = { cloneFallback: true };
+  const sgClone = (o, k) => {
+    try {
+      return o[k];
+    } catch {
+      return undefined;
+    }
+  }; /* DH1126D16-ZBR02 клон теряет бросающее поле, не аналитику */
+  function cloneFast(v, depth) {
+    // U06-230: strict-клон через slice/Object.assign (история 50×14
+    // игроков: ~0,2 мс против ~1,4 у clonePlain с Map, замер 13 Dec
+    // 2026). Цикл/глубина/не-plain/функция/symbol-ключи — sentinel,
+    // наверху structuredClone с прежней семантикой.
+    if (!v || typeof v !== 'object') {
+      if (typeof v === 'function' || typeof v === 'symbol') throw cloneFallback;
+      return v;
+    }
+    if (depth > 64 || Object.getOwnPropertySymbols(v).length) throw cloneFallback;
+    if (Array.isArray(v)) {
+      const o = [];
+      for (let i = 0; i < v.length; i++) {
+        if (!(i in v)) throw cloneFallback; // дыры — structuredClone
+        const vi = sgClone(v, i);
+        o[i] = vi && typeof vi === 'object' ? cloneFast(vi, depth + 1) : vi;
+        if (typeof vi === 'function' || typeof vi === 'symbol') throw cloneFallback;
+      }
+      for (const k in v) {
+        if (k === '__proto__') throw cloneFallback;
+        const n = +k;
+        if (!(Number.isInteger(n) && n >= 0 && n < v.length && String(n) === k))
+          o[k] = cloneFast(sgClone(v, k), depth + 1); // доп. ключи массива (archive.total)
+      }
+      return o;
+    }
+    const proto = Object.getPrototypeOf(v);
+    if (proto !== Object.prototype && proto !== null) throw cloneFallback;
+    if (Object.hasOwn(v, '__proto__')) throw cloneFallback;
+    const o = {};
+    for (const k in v) {
+      const vk = sgClone(v, k);
+      if (vk !== undefined) o[k] = vk;
+    }
+    for (const k in o) {
+      if (o[k] && typeof o[k] === 'object') o[k] = cloneFast(o[k], depth + 1);
+      else if (typeof o[k] === 'function' || typeof o[k] === 'symbol') throw cloneFallback;
+    }
+    return o;
+  }
+  function clonePlain(v, map, strict) {
+    if (strict) return cloneFast(v, 0);
+    if (!v || typeof v !== 'object') return v;
+    if (map.has(v)) return map.get(v);
+    const isArr = Array.isArray(v);
+    const proto = isArr ? null : Object.getPrototypeOf(v);
+    if (strict && !isArr && proto !== Object.prototype && proto !== null) throw cloneFallback;
+    const o = isArr ? [] : {};
+    map.set(v, o);
+    let keysClone = [];
+    try {
+      keysClone = Object.keys(v);
+    } catch {
+      keysClone = [];
+    }
+    for (const k of keysClone) {
+      if (strict && k === '__proto__') throw cloneFallback;
+      const vk = sgClone(v, k);
+      if (vk !== undefined) {
+        // Фаза31: собственный __proto__ — defineProperty, как web-клон:
+        // обычное присваивание ставит прототип и ключ теряется
+        // (structuredClone выше его тоже не сохраняет).
+        if (k === '__proto__')
+          Object.defineProperty(o, k, {
+            value: clonePlain(vk, map, strict),
+            enumerable: true,
+            writable: true,
+            configurable: true,
+          });
+        else o[k] = clonePlain(vk, map, strict);
+      }
+    }
+    if (strict && isArr && o.length !== v.length) throw cloneFallback;
+    return o;
+  }
+  function cloneResult(v) {
+    try {
+      return clonePlain(v, new Map(), true); // HD-230: Map быстрее WeakMap на дереве результата
+    } catch (e) {
+      if (e !== cloneFallback && globalThis.__blitzNoteSwallowed)
+        globalThis.__blitzNoteSwallowed(e);
+    }
+    if (typeof structuredClone === 'function') {
+      try {
+        return structuredClone(v);
+      } catch (e) {
+        if (globalThis.__blitzNoteSwallowed) globalThis.__blitzNoteSwallowed(e);
+      }
+    }
+    return clonePlain(v, new Map(), false);
   }
   function analytics(feed, opts) {
     const o = opts || {};
@@ -780,25 +463,50 @@
               .join(',')
           : '') +
         '|' +
-        Math.floor((o.now || Date.now()) / 60000);
+        (o.now != null ? normNow(o.now) : Math.floor(normNow(o.now) / 60000)); // П28LY28-MB04 + П29RV29-RV05 явный now — точный ключ, минутный бакет отдавал устаревший excludedFuture
       const hit = analyticsCache.get(feed);
-      if (hit && hit.key === cacheKey) return hit.result;
+      // ПCX2-230: потребитель мутирует результат — кэш не отравляется,
+      // наружу всегда копия.
+      if (hit && hit.key === cacheKey) return cloneResult(hit.result);
     }
     const rows = sorted(feed, true);
+    const archiveRows = sessionArchive(rows);
+    // П27GR-XO13: итоги/карты/периоды/стиль — только свои прошлые бои;
+    // чужие и будущие отдельными счётчиками, история/архив прежние.
+    const nowA = normNow(o.now); // П28LY28-MB04
+    const ownPast = rows.filter((r) => r.foreign !== true && tsOf(r) <= nowA + 300000);
     const result = {
       total: rows.length,
-      summary: aggregate(rows, true),
+      excludedForeign: rows.filter((r) => r.foreign === true).length,
+      excludedFuture: rows.filter((r) => tsOf(r) > nowA + 300000).length,
+      summary: aggregate(ownPast, true),
       history: searchHistory(rows, o.query || '', { limit: 50 }),
-      mapsModesClasses: mapsModesClasses(rows, o.typeByTank),
-      periods: periodVsCareer(rows, o.career, o.now),
-      archive: sessionArchive(rows),
-      styleTilt: styleTilt(rows, o.now),
-      latestCard: rows.length ? battleCard(rows[0], rows) : null,
+      mapsModesClasses: mapsModesClasses(ownPast, o.typeByTank),
+      periods: periodVsCareer(ownPast, o.career, o.now),
+      archive: archiveRows,
+      // ПDH0519-AY02: total/truncated отдельными полями — свойства массива
+      // теряются при клоне/IPC, счётчик обрезки в UI был недостижим.
+      archiveTotal: archiveRows.total != null ? archiveRows.total : archiveRows.length,
+      archiveTruncated: archiveRows.truncated === true,
+      styleTilt: styleTilt(ownPast, o.now), // П27GR-XO13
+      latestCard: (() => {
+        const nowMs = normNow(o.now); // П28LY28-MB04
+        const past = rows.filter((r) => tsOf(r) <= nowMs + 300000); // CP15
+        // DH1029-EW08/EW09: последний бой — не тренировка и не чужой реплей.
+        const latest = past.find(
+          (r) =>
+            !(isTraining && isTraining(r)) &&
+            !(isUnknownRoom && isUnknownRoom(r)) &&
+            !(isAnomalousRV && isAnomalousRV(r)) &&
+            r.foreign !== true,
+        ); // П29RV29-RV01/RV02
+        return latest ? battleCard(latest, rows) : null;
+      })(),
     };
     if (cacheKey) analyticsCache.set(feed, { key: cacheKey, result: result });
-    return result;
+    return cloneResult(result);
   }
-  return {
+  return Object.freeze({
     aggregate,
     searchHistory,
     groupStats,
@@ -809,6 +517,6 @@
     parseStream,
     battleCard,
     analytics,
-    TYPE_LABELS,
-  };
+    TYPE_LABELS: Object.assign({}, TYPE_LABELS), // CP22 копия
+  });
 });

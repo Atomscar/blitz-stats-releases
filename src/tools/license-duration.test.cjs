@@ -15,6 +15,11 @@ const { createRequire } = require('node:module');
 const requireHere = createRequire(__filename);
 const serverLicense = requireHere('../server-license-v2.js');
 const hwid = requireHere('../hwid-license.js');
+const Fingerprint = requireHere('../fingerprint.js');
+// Фаза31: fingerprint фикстуры = combinedHash(components), иначе
+// несогласованная идентичность честно режется как слабый отпечаток (OZ06).
+const FP_COMPONENTS = { board: 'b'.repeat(64), disk: 'c'.repeat(64), uuid: 'd'.repeat(64) };
+const FP_HASH = Fingerprint._combinedHash(FP_COMPONENTS);
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 // «Сейчас» — реальное время загрузки теста: activateViaServer/
@@ -41,10 +46,17 @@ function signToken(payload) {
 }
 function tokenPayload(expiresAt, expOffsetMs, plan) {
   return {
+    typ: 'license',
+    aud: 'blitz-stats-license',
     kid: 'ed25519-1',
-    keyId: 'testkeyid0000001',
+    keyId: crypto
+      .createHash('sha256')
+      .update('license-key:' + FAKE_KEY.toUpperCase().replace(/[^A-Z0-9]/g, ''), 'utf8')
+      .digest('hex')
+      .slice(0, 16),
     plan: plan || 'pro',
-    fingerprint: 'test-fingerprint',
+    fingerprint: FP_HASH,
+    components: FP_COMPONENTS,
     iat: NOW,
     exp: NOW + (expOffsetMs !== undefined ? expOffsetMs : 14 * DAY_MS),
     expiresAt: expiresAt === undefined ? null : expiresAt,
@@ -69,12 +81,20 @@ function mockDeps(responses) {
       },
     },
     fs: require('node:fs'),
-    fingerprint: { fingerprint: 'test-fingerprint', components: {} },
+    fingerprint: {
+      fingerprint: FP_HASH,
+      components: FP_COMPONENTS,
+      available: 3,
+    },
     publicKeyJwk: pubJwk,
     _store: store,
   };
 }
-const FP = { fingerprint: 'test-fingerprint', components: { board: 'b', disk: 'd', uuid: 'u' } };
+const FP = {
+  fingerprint: FP_HASH,
+  components: FP_COMPONENTS,
+  available: 3,
+};
 
 // ---------- 1. daysLeftUntil: математика остатка -----------------------------
 test('1. daysLeftUntil: +30д=30, +5ч=1, +25ч=2, прошлое=0, null=null', () => {
@@ -225,7 +245,8 @@ test('5. activateViaServer: 30 дней → keyExpiresAt/daysLeft; expired → �
   assert.equal(r30.plan, 'pro-30');
   assert.equal(r30.keyExpiresAt, exp30);
   assert.equal(r30.daysLeft, 30);
-  assert.equal(deps30._store[serverLicense.OFFLINE_TOKEN_KEY], tok30); // токен сохранён
+  assert.equal(r30.token, tok30); // CJ03: токен пишет вызывающий, не модуль
+  assert.equal(deps30._store[serverLicense.OFFLINE_TOKEN_KEY], undefined);
 
   const depsExp = mockDeps({
     '/license/activate': { ok: false, reason: 'expired', expiresAt: NOW - DAY_MS },
@@ -311,7 +332,9 @@ test('6. checkLicenseAtStartup: живой токен → offline_token с keyEx
   };
   const st4 = await serverLicense.checkLicenseAtStartup(depsDead, FAKE_KEY, FP);
   assert.equal(st4.source, 'offline_no_token');
-  assert.equal(st4.pro, false);
+  // Фаза31: HL06/YP01 — неопределённость (нет сети, токен мёртв) это
+  // pro:null, не жёсткий отказ ключа; Pro при этом не даётся.
+  assert.equal(st4.pro, null);
 });
 
 // ---------- 7. expired — жёсткий отказ, без fallback -------------------------

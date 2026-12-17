@@ -109,9 +109,9 @@ test('ПИ installer.nsi: DPI, без NOSTRETCH, брендинг всех эк�
 test('ПИ ярлыки: пересоздание, иконка icon.ico везде, включая «Удалить»', () => {
   for (const needle of [
     'Delete "$DESKTOP\\${APPNAME}.lnk"',
-    'CreateShortcut "$DESKTOP\\${APPNAME}.lnk" "$INSTDIR\\${APPNAME}.exe" "" "$INSTDIR\\icon.ico" 0',
-    'CreateShortcut "$SMPROGRAMS\\${APPNAME}\\${APPNAME}.lnk" "$INSTDIR\\${APPNAME}.exe" "" "$INSTDIR\\icon.ico" 0',
-    'CreateShortcut "$SMPROGRAMS\\${APPNAME}\\Удалить ${APPNAME}.lnk" "$INSTDIR\\Uninstall.exe" "" "$INSTDIR\\icon.ico" 0',
+    'CreateShortcut "$DESKTOP\\${APPNAME}.lnk" "$INSTDIR\\${APPNAME}.exe" "$PrevDesktopShortcutArgs" "$INSTDIR\\icon.ico" 0', // Ф31: аргументы сохранены
+    'CreateShortcut "$SMPROGRAMS\\${APPNAME}\\${APPNAME}.lnk" "$INSTDIR\\${APPNAME}.exe" "$PrevStartShortcutArgs" "$INSTDIR\\icon.ico" 0',
+    'CreateShortcut "$SMPROGRAMS\\${APPNAME}\\$(MsgUninstallLnk).lnk" "$INSTDIR\\Uninstall.exe" "" "$INSTDIR\\icon.ico" 0', // FH06: ярлык по языку MUI
     'WriteRegStr HKLM "${UNINST_KEY}" "DisplayIcon" "$INSTDIR\\icon.ico"',
     'SHChangeNotify',
   ])
@@ -120,7 +120,7 @@ test('ПИ ярлыки: пересоздание, иконка icon.ico вез�
 
 test('ПИ portable.nsi: абсолютные пути, иконка, защита запущенного экземпляра', () => {
   assert.match(portable, /Icon "\$\{__FILEDIR__\}[^"]*icon\.ico"/);
-  assert.match(portable, /File \/r "\$\{__FILEDIR__\}\\dist\\win-unpacked\\\*"/);
+  assert.match(portable, /File \/r .*win-unpacked/); // Ф31: исключения маркеров
   assert.doesNotMatch(portable, /"(src|src-build)\/assets/);
   assert.match(portable, /FindWindow \$0 "" "Blitz Stats"/);
 });

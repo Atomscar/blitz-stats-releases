@@ -35,8 +35,8 @@ function findPlaywright() {
   for (const name of ['playwright', '@playwright/test', 'playwright-core']) {
     try {
       return { name: name, path: require.resolve(name) };
-    } catch {
-      // нет пакета — следующая кандидатура; отсутствие всех = честный skip
+    } catch (resolveError) {
+      void resolveError; // нет пакета — следующая кандидатура; отсутствие всех = честный skip
     }
   }
   return null;

@@ -9,20 +9,55 @@ const fs = require('node:fs');
 const path = require('node:path');
 const Lib = require('./p7-lib.cjs');
 
-const TEXT_RE = /\.(js|cjs|json|html|css|md|txt|yml|yaml)$/i;
+// ПLT9-230: .mjs и .js.map — тоже текст со секретами, не бинарь.
+const TEXT_RE = /\.(js|mjs|cjs|json|html|css|md|txt|yml|yaml|map|ts|tsx|xml|svg)$/i;
+
+// ПDB7-230: текстовый файл сканируется целиком независимо от размера
+// (раньше >=8 MB — только по имени, секрет в конце большого бандла
+// проходил). Чтение чанками с перекрытием, чтобы не держать десятки
+// мегабайт строкой и не разрезать паттерн на границе чанка.
+function scanTextFile(full, rel) {
+  const fd = fs.openSync(full, 'r');
+  try {
+    const hits = [];
+    const seen = new Set();
+    const CHUNK = 1024 * 1024;
+    const OVERLAP = 4096;
+    const buf = Buffer.alloc(CHUNK);
+    let carry = '';
+    let pos = 0;
+    for (;;) {
+      const read = fs.readSync(fd, buf, 0, CHUNK, pos);
+      if (read === 0) break;
+      pos += read;
+      const text = carry + buf.toString('latin1', 0, read);
+      for (const h of Lib.scanText(rel, text)) {
+        const key = h.kind + '|' + h.file;
+        if (!seen.has(key)) {
+          seen.add(key);
+          hits.push(h);
+        }
+      }
+      carry = text.slice(-OVERLAP);
+    }
+    if (pos === 0) hits.push(...Lib.scanText(rel, ''));
+    return hits;
+  } finally {
+    fs.closeSync(fd);
+  }
+}
+
 function scanDir(dir, base) {
   const hits = [];
   for (const name of fs.readdirSync(dir)) {
-    if (name === 'node_modules') continue;
+    // ПDB6-230: node_modules НЕ пропускается — упакованные зависимости
+    // (в build.files ~30 записей) раньше никогда не сканировались.
     const full = path.join(dir, name);
     const rel = path.relative(base, full).replace(/\\/g, '/');
     const st = fs.statSync(full);
     if (st.isDirectory()) hits.push(...scanDir(full, base));
-    else if (TEXT_RE.test(name) && st.size < 8 * 1024 * 1024) {
-      hits.push(...Lib.scanText(rel, fs.readFileSync(full, 'utf8')));
-    } else {
-      hits.push(...Lib.scanText(rel, ''));
-    }
+    else if (TEXT_RE.test(name)) hits.push(...scanTextFile(full, rel));
+    else hits.push(...Lib.scanText(rel, ''));
   }
   return hits;
 }
@@ -31,17 +66,74 @@ function scanPackaged(root) {
   const files = (pkg.build && pkg.build.files) || [];
   const hits = [];
   let scanned = 0;
-  for (const entry of files) {
-    if (entry.startsWith('!') || entry.includes('node_modules')) continue;
+  // ПLT9-230: пустой/битый build.files — находка, не OK на 0 записей.
+  if (
+    !Array.isArray(files) ||
+    files.filter((e) => typeof e === 'string' && !e.startsWith('!')).length === 0
+  ) {
+    hits.push({ file: 'package.json', kind: 'empty-build-files' });
+  }
+  for (const entry of Array.isArray(files) ? files : []) {
+    if (typeof entry !== 'string' || !entry) {
+      hits.push({ file: 'package.json', kind: 'bad-build-file-entry' });
+      continue;
+    }
+    if (entry.startsWith('!')) continue; // исключение electron-builder — не файл
+    // Фаза 31 (17 Dec 2026): glob в последнем сегменте (js-yaml/index.*,
+    // zlibjs/bin/node-zlib.*) electron-builder разворачивает в реальные
+    // файлы, а сканер искал файл с буквальной звёздочкой и давал ложный
+    // missing-build-file. Разворачиваем сами и сканируем совпадения;
+    // ноль совпадений — по-прежнему находка missing-build-file.
+    if (/[*?]/.test(entry) && !entry.endsWith('/**/*') && !entry.endsWith('/*')) {
+      const slash = entry.lastIndexOf('/');
+      const dirRel = slash < 0 ? '.' : entry.slice(0, slash);
+      const pat = slash < 0 ? entry : entry.slice(slash + 1);
+      const re = new RegExp(
+        '^' +
+          pat
+            .split('')
+            .map((c) =>
+              c === '*' ? '[^/]*' : c === '?' ? '[^/]' : c.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'),
+            )
+            .join('') +
+          '$',
+      );
+      let matched = [];
+      try {
+        matched = fs.readdirSync(path.join(root, dirRel)).filter((n) => re.test(n));
+      } catch (_e) {
+        matched = [];
+      }
+      if (!matched.length) {
+        hits.push({ file: entry, kind: 'missing-build-file' });
+        continue;
+      }
+      for (const name of matched.sort()) {
+        const relM = (dirRel === '.' ? name : dirRel + '/' + name).replace(/\\/g, '/');
+        const fullM = path.join(root, relM);
+        if (fs.statSync(fullM).isDirectory()) hits.push(...scanDir(fullM, root));
+        else if (TEXT_RE.test(relM)) hits.push(...scanTextFile(fullM, relM));
+        else hits.push(...Lib.scanText(relM, ''));
+        scanned += 1;
+      }
+      continue;
+    }
     const rel = entry.replace(/\/\*\*\/\*$/, '').replace(/\/\*$/, '');
     const full = path.join(root, rel);
-    if (!fs.existsSync(full)) continue;
+    // ПDB6-230: отсутствующий файл из build.files — находка, а не тихий
+    // continue: установщик с таким списком падает или теряет модуль.
+    if (!fs.existsSync(full)) {
+      hits.push({ file: rel, kind: 'missing-build-file' });
+      continue;
+    }
     if (fs.statSync(full).isDirectory()) {
-      const sub = scanDir(full, root);
-      hits.push(...sub);
+      hits.push(...scanDir(full, root));
       scanned += 1;
     } else if (TEXT_RE.test(rel)) {
-      hits.push(...Lib.scanText(rel, fs.readFileSync(full, 'utf8')));
+      hits.push(...scanTextFile(full, rel));
+      scanned += 1;
+    } else {
+      hits.push(...Lib.scanText(rel, ''));
       scanned += 1;
     }
   }

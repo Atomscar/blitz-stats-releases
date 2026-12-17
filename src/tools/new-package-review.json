@@ -1,0 +1,9 @@
+{
+  "_note": "methods36-C M6: блокирующий review нового пакета — запись обязана нести license, ageDays>=30, weeklyDownloads>=1000 и кто проверил. Пустой объект = новых пакетов без review не принимаем.",
+  "@pact-foundation/pact": {
+    "license": "MIT",
+    "ageDays": 3293,
+    "weeklyDownloads": 982180,
+    "reviewedBy": "methods36-C 12 Dec 2026, npm registry: created 2017-12-06, downloads 2026-12-05..11"
+  }
+}

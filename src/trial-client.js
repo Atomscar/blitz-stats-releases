@@ -1,387 +1,114 @@
-// КОПИЯ 10.12.2026 из ~/workspace/github-ops13/trial-antiabuse/ (trial-client.js).
-// В живом дереве — без правок логики; wiring — в hwid-license.js.
-// Blitz Stats — клиент пробного периода для .exe (только main-процесс).
-// Версия схемы: trial-v1. Ноль зависимостей, только node:crypto и fetch.
-// НЕ вызывать из renderer: renderer получает только готовый статус и текст.
-//
-// Что делает модуль:
-//   startTrial(email) — первый запуск триала: отпечаток (fingerprint.js,
-//     порог 2 из 3) + email → сервер; сохраняет подписанный Ed25519-токен.
-//   checkTrial() — при каждом запуске: спрашивает сервер, действует ли
-//     триал; офлайн — проверяет подпись сохранённого токена.
-//   getStatus() — чистое решение: Pro разрешён или нет (см.
-//     trial-state-machine.js evaluateTrial) + готовый русский текст для UI.
-//
-// Что модуль НЕ делает (намеренно):
-//   - НЕ решает по локальным файлам, действует ли триал: локальные файлы
-//     — только кэш токена; истина — сервер. Удаление файлов, переустановка
-//     приложения или Windows триал НЕ обнуляют: при следующем запуске
-//     checkTrial() найдёт запись по тому же отпечатку и вернёт тот же
-//     endsAt (или duplicate_hwid при попытке начать заново).
-//   - НЕ отправляет сырые серийники, MAC, hostname, имя пользователя:
-//     на сервер уходят только SHA-256-хэши компонентов и SHA-256 email
-//     (ПТРИАЛ230: сырой email ПК не покидает, как обещает UI; сервер
-//     обязан принимать emailHash — см. остаток в отчёте фронта F).
-//   - НЕ хранит приватных ключей: публичный ключ Ed25519 вшит ниже
-//     (живой продакшен-JWK, не секрет).
-//
-// Зависимости инжектятся для тестов (deps): getFingerprint, fetchImpl,
-// storage { get, set }, publicKeyJwk, now(). Без deps модуль пытается
-// require('./fingerprint.js') и использует глобальный fetch.
-
+// КОПИЯ 10.12.2026 из ~/workspace/github-ops13/trial-antiabuse/ (trial-client.js). НЕ вызывать из renderer: renderer получает только
+// готовый статус и текст. (ПТРИАЛ230: сырой email ПК не покидает, как обещает UI; сервер 2.3.0, распил порция 16: ядро
+// (константы/тексты/подпись/ хранилище) — trial-client-core.js дословно; здесь остались start/check/getStatus и публичный API прежним
+// (реэкспорт ===).
 const crypto = require('node:crypto');
+const { domainToASCII } = require('node:url'); // П26EN-VA10 IDN-домен
 const sm = require('./trial-state-machine');
-
-const TRIAL_WORKER_URL = 'https://blitz-stats-trial.atomscar1.workers.dev/trial'; // живой Worker триала (с путём /trial!)
-const PUBLIC_KEY_JWK =
-  '{"kty":"OKP","crv":"Ed25519","x":"jL1r68UXkGGMEADY2uGxpSoNP35H3N4FuqsOD5zCqM0"}'; // публичный ключ (JSON-СТРОКА, не секрет)
-
-// --- тексты UI (русский, точные формулировки) ------------------------------
-const TRIAL_UI_TEXTS = Object.freeze({
-  // Экран начала триала (когда триала ещё не было).
-  startTitle: 'Попробуйте Pro бесплатно — 3 дня',
-  startSubtitle:
-    'Полный доступ ко всем Pro-функциям на 3 дня. Карта не нужна, оплата не списывается.',
-  startEmailLabel: 'Электронная почта',
-  startEmailHint:
-    'Один пробный период — на один компьютер и одну почту. Почта нужна, чтобы триал нельзя было перезапустить с другого адреса.',
-  startButton: 'Начать пробный период',
-  startPrivacyShort:
-    'Отправляются только хэши: отпечаток компьютера и адрес почты превращаются в необратимые хэши (SHA-256) на вашем компьютере. Сырые серийные номера, MAC-адрес, имя компьютера и имя пользователя не отправляются. Подробнее — в Политике конфиденциальности.',
-  // Триал активен.
-  activeTitle: (daysLeft) => `Pro · пробный период — осталось ${formatDaysLeft(daysLeft)}`,
-  activeSubtitle:
-    'Все Pro-функции включены. После окончания триала приложение вернётся в бесплатный режим — данные и настройки останутся.',
-  activeWarnTitle: (daysLeft) =>
-    `Pro · пробный период заканчивается — осталось ${formatDaysLeft(daysLeft)}`,
-  activeWarnSubtitle:
-    'Успейте оценить Pro. Купить можно в любой момент — триал не продлевается автоматически и ничего не списывает.',
-  // Офлайн-льгота после конца триала (grace 2 дня, честно названа льготой).
-  graceTitle: 'Pro · пробный период закончился, но интернет недоступен',
-  graceSubtitle:
-    'Даём ещё до 2 дней Pro, пока нет связи с сервером. Подключитесь к интернету — триал уже закончился, и Pro перейдёт в бесплатный режим.',
-  // Триал закончился.
-  expiredTitle: 'Пробный период закончился',
-  expiredSubtitle:
-    'Спасибо, что попробовали Pro! Бесплатные функции работают как раньше, а Pro-функции — статистика, советы и виджет — закрыты до покупки.',
-  buyButton: 'Купить Pro',
-  // Повторный триал отклонён сервером.
-  duplicateTitle: 'Пробный период уже был использован',
-  duplicateSubtitle:
-    'На этом компьютере или с этой почтой пробный период уже брали. Один компьютер и одна почта — один пробный период, переустановка приложения его не обнуляет.',
-  // Прочие состояния.
-  revokedTitle: 'Пробный период аннулирован',
-  revokedSubtitle:
-    'Если вы считаете это ошибкой — напишите в поддержку, указав адрес почты, с которой начинали триал.',
-  noTrialTitle: 'Пробный период не начат',
-  noTrialSubtitle: 'Начните бесплатный пробный период на 3 дня или купите Pro сразу.',
-  networkTitle: 'Не удалось проверить пробный период',
-  networkSubtitle:
-    'Проверьте интернет — приложение повторит проверку автоматически. Ваши данные на месте.',
-  weakFingerprintTitle: 'Не удалось определить компьютер',
-  weakFingerprintSubtitle:
-    'Триал привязывается к компьютеру, а его не удалось опознать. Перезапустите приложение; если не помогло — напишите в поддержку.',
-});
-
-function pluralRu(n, one, few, many) {
-  const mod10 = n % 10;
-  const mod100 = n % 100;
-  if (mod10 === 1 && mod100 !== 11) return one;
-  if (mod10 >= 2 && mod10 <= 4 && (mod100 < 12 || mod100 > 14)) return few;
-  return many;
+const { TRIAL_WORKER_URL, PUBLIC_KEY_JWK, TRIAL_UI_TEXTS, formatDaysLeft } =
+  require('./trial-client-core.js');
+const {
+  statusText,
+  verifyTrialToken,
+  verifyStoredTrialToken,
+  safeNow,
+  defaultFingerprint,
+  postTrial,
+} = require('./trial-client-core.js');
+const { loadStored, serverAnchor, tokenInfoOf, tombstoneResult, saveStoredSafe } =
+  require('./trial-client-core.js');
+const { applyTombstone, badOkAnswer, saveStored, weakExpectedResult } =
+  require('./trial-client-core.js');
+// П25CA-OG02: свежевыданный сервером токен судится по подписанному
+// issuedAt как серверному якорю, не локальными часами: часы вперёд >3д
+// раньше давали TRIAL_EXPIRED только что выданному триалу, назад >14д —
+// NETWORK_ERROR, а триал на сервере уже сгорал. Локальные часы внутри
+// окна токена остаются оценкой текущего момента (check старого триала).
+function freshTrialNowMs(now, payload) {
+  const issuedAt = payload && payload.issuedAt;
+  const endsAt = payload && payload.endsAt;
+  if (!Number.isFinite(issuedAt) || !Number.isFinite(endsAt)) return now;
+  return now >= issuedAt - 12 * 60 * 60 * 1000 && now < endsAt ? now : issuedAt;
 }
-function formatDaysLeft(daysLeft) {
-  if (daysLeft === null || daysLeft === undefined || !Number.isFinite(daysLeft)) {
-    return 'несколько дней';
-  }
-  if (daysLeft <= 0) return '0 дней';
-  if (daysLeft >= 1) {
-    const d = Math.ceil(daysLeft);
-    return `${d} ${pluralRu(d, 'день', 'дня', 'дней')}`;
-  }
-  const hours = Math.max(1, Math.ceil(daysLeft * 24));
-  // ПЛОК4-230: 0,99 дня — это «1 день», а не «24 часа».
-  if (hours >= 24) return '1 день';
-  return `${hours} ${pluralRu(hours, 'час', 'часа', 'часов')}`;
-}
-
-function statusText(state, daysLeft) {
-  switch (state) {
-    case 'TRIAL_ACTIVE':
-      return daysLeft !== null && daysLeft <= sm.WARN_AFTER_DAYS
-        ? {
-            title: TRIAL_UI_TEXTS.activeWarnTitle(daysLeft),
-            subtitle: TRIAL_UI_TEXTS.activeWarnSubtitle,
-          }
-        : { title: TRIAL_UI_TEXTS.activeTitle(daysLeft), subtitle: TRIAL_UI_TEXTS.activeSubtitle };
-    case 'TRIAL_GRACE':
-      return { title: TRIAL_UI_TEXTS.graceTitle, subtitle: TRIAL_UI_TEXTS.graceSubtitle };
-    case 'TRIAL_EXPIRED':
-      return { title: TRIAL_UI_TEXTS.expiredTitle, subtitle: TRIAL_UI_TEXTS.expiredSubtitle };
-    case 'TRIAL_DENIED_DUPLICATE':
-      return { title: TRIAL_UI_TEXTS.duplicateTitle, subtitle: TRIAL_UI_TEXTS.duplicateSubtitle };
-    case 'TRIAL_REVOKED':
-      return { title: TRIAL_UI_TEXTS.revokedTitle, subtitle: TRIAL_UI_TEXTS.revokedSubtitle };
-    case 'NETWORK_ERROR':
-      return { title: TRIAL_UI_TEXTS.networkTitle, subtitle: TRIAL_UI_TEXTS.networkSubtitle };
-    case 'NO_TRIAL':
-    default:
-      return { title: TRIAL_UI_TEXTS.noTrialTitle, subtitle: TRIAL_UI_TEXTS.noTrialSubtitle };
-  }
-}
-
-// --- проверка подписи токена (Ed25519, WebCrypto-формат Worker) -------------
-function b64urlToBuffer(s) {
-  s = s.replace(/-/g, '+').replace(/_/g, '/');
-  while (s.length % 4) s += '=';
-  return Buffer.from(s, 'base64');
-}
-
-/**
- * verifyTrialToken(token, publicKeyJwk) → { valid, payload }.
- * Токен: base64url(JSON payload).base64url(Ed25519-подпись).
- * Проверяется подпись И наличие endsAt/graceEndsAt. Подпись неверна —
- * токен не существует (никакого grace для подделки).
- */
-function verifyTrialToken(token, publicKeyJwk, expectedFingerprint, nowMs, opts) {
-  if (!token || typeof token !== 'string') return { valid: false, payload: null };
-  const parts = token.split('.');
-  if (parts.length !== 2) return { valid: false, payload: null };
-  try {
-    const payload = JSON.parse(b64urlToBuffer(parts[0]).toString('utf8'));
-    // ПAN5-230: ключ — и JSON-строка, и JWK-объект (как в server-license).
-    const jwk = typeof publicKeyJwk === 'string' ? JSON.parse(publicKeyJwk) : publicKeyJwk;
-    const key = crypto.createPublicKey({ key: jwk, format: 'jwk' });
-    const ok = crypto.verify(null, Buffer.from(parts[0], 'utf8'), key, b64urlToBuffer(parts[1]));
-    if (!ok) return { valid: false, payload: null };
-    // Санитарные границы дат: подпись защищает от подделки, но битый ответ
-    // сервера не должен давать вечный триал или мёртвый grace.
-    const { issuedAt, endsAt, graceEndsAt } = payload;
-    if (![issuedAt, endsAt, graceEndsAt].every(Number.isFinite)) {
-      return { valid: false, payload: null };
-    }
-    const SKEW_MS = 12 * 60 * 60 * 1000;
-    // ПAN5-230: сохранённый токен «из будущего» ещё не выдан — не действует.
-    // Исключение — свежий ответ сервера (allowFutureIssued): issuedAt там
-    // серверное время, а часы ПК могли откатить назад; якорь serverAnchor
-    // не даст триалу растянуться, длина токена капится ниже как обычно.
-    const nowRef = Number.isFinite(nowMs) ? nowMs : Date.now();
-    if (!(opts && opts.allowFutureIssued) && issuedAt > nowRef + SKEW_MS) {
-      return { valid: false, payload: null };
-    }
-    if (endsAt <= issuedAt || endsAt - issuedAt > sm.TRIAL_DAYS * sm.DAY_MS + SKEW_MS) {
-      return { valid: false, payload: null };
-    }
-    if (
-      graceEndsAt < endsAt ||
-      graceEndsAt - endsAt > sm.TRIAL_OFFLINE_GRACE_DAYS * sm.DAY_MS + SKEW_MS
-    ) {
-      return { valid: false, payload: null };
-    }
-    // ПТРИАЛ230: токен с fingerprint привязан к ПК. Без ожидаемого
-    // отпечатка или при несовпадении — невалиден (чужая копия не работает).
-    // Токены без fingerprint (старый формат сервера) принимаются как раньше.
-    // ПAN5-230: fingerprint:'' — битая привязка, а не «без привязки для
-    // любого ПК»; привязка обязана быть SHA-256 хэшем.
-    if ('fingerprint' in payload || 'hwidHash' in payload) {
-      const boundTo = payload.fingerprint || payload.hwidHash;
-      if (typeof boundTo !== 'string' || !/^[0-9a-f]{64}$/i.test(boundTo)) {
-        return { valid: false, payload: null };
-      }
-      const expectedHash =
-        typeof expectedFingerprint === 'string'
-          ? expectedFingerprint
-          : expectedFingerprint && expectedFingerprint.fingerprint;
-      const exact = !!expectedHash && String(expectedHash).toLowerCase() === boundTo.toLowerCase();
-      // ПAN5-230: замена 1 компонента переживается по 2-of-3, если
-      // компоненты есть и в токене, и у текущего ПК.
-      let byComponents = false;
-      if (!exact && payload.components && expectedFingerprint && expectedFingerprint.components) {
-        try {
-          byComponents = require('./fingerprint.js').matchFingerprints(
-            { components: payload.components },
-            { components: expectedFingerprint.components },
-          ).match;
-        } catch {
-          byComponents = false;
-        }
-      }
-      if (!exact && !byComponents) return { valid: false, payload: null };
-    }
-    return { valid: true, payload };
-  } catch {
-    return { valid: false, payload: null };
-  }
-}
-
-// --- клиент ----------------------------------------------------------------
-function defaultFingerprint(deps) {
-  if (deps.getFingerprint) return deps.getFingerprint();
-  try {
-    // eslint-disable-next-line global-require
-    const fp = require('./fingerprint.js');
-    return fp.getFingerprint();
-  } catch {
-    return { fingerprint: '', components: {}, available: 0, weak: true };
-  }
-}
-
-async function postTrial(deps, body) {
-  const fetchImpl = deps.fetchImpl || fetch;
-  const url = deps.workerUrl || TRIAL_WORKER_URL;
-  const timeoutMs = Number.isFinite(deps.timeoutMs) && deps.timeoutMs > 0 ? deps.timeoutMs : 10000;
-  const controller = typeof AbortController === 'function' ? new AbortController() : null;
-  let timer = null;
-  const timeout = new Promise((_, reject) => {
-    timer = setTimeout(() => {
-      if (controller) controller.abort();
-      reject(new Error('trial_timeout'));
-    }, timeoutMs);
-  });
-  try {
-    // ПAN5-230: таймаут покрывает и res.json() — зависшее тело ответа
-    // (captive-portal) не вешает checkTrial/startTrial навсегда.
-    return await Promise.race([
-      (async () => {
-        const res = await fetchImpl(url, {
-          method: 'POST',
-          headers: { 'content-type': 'application/json' },
-          body: JSON.stringify(body),
-          signal: controller ? controller.signal : undefined,
-        });
-        const answer = await res.json();
-        // ПТРИАЛ230: HTTP-статус — часть вердикта. 5xx/403/404 (прокси,
-        // captive-portal, битый воркер) — не вердикт о триале.
-        const status = res && Number.isFinite(res.status) ? res.status : 200;
-        if (![200, 201, 400, 409, 422, 429].includes(status)) {
-          const e = new Error('trial_http_' + status);
-          e.status = status;
-          throw e;
-        }
-        return answer;
-      })(),
-      timeout,
-    ]);
-  } finally {
-    if (timer) clearTimeout(timer);
-  }
-}
-
-function loadStored(deps) {
-  const s = deps.storage || {};
-  const get = (k) => (typeof s.get === 'function' ? s.get(k, null) : s[k] || null);
-  const num = (v) => (Number.isFinite(v) ? v : null);
-  return {
-    token: get('trialToken'),
-    tombstone: get('trialTombstone'),
-    fingerprint: get('trialFingerprint'),
-    lastCheckAt: num(get('trialLastCheckAt')),
-    lastServerTime: num(get('trialLastServerTime')),
-    anchorLocalAt: num(get('trialAnchorLocalAt')),
-  };
-}
-
-// Якорь времени — подписанное серверное issuedAt, никогда локальные часы
-// и никогда назад (high-water mark): откат часов ПК триал не растягивает.
-function serverAnchor(stored, payload) {
-  const prev = Number.isFinite(stored?.lastServerTime) ? stored.lastServerTime : 0;
-  return Math.max(prev, payload.issuedAt);
-}
-function tokenInfoOf(verified) {
-  return verified?.valid
-    ? {
-        validSignature: true,
-        issuedAt: verified.payload.issuedAt,
-        endsAt: verified.payload.endsAt,
-        graceEndsAt: verified.payload.graceEndsAt,
-      }
-    : null;
-}
-// ПТРИАЛ230 tombstone: серверный revoked/expired фиксируется локально и
-// токен удаляется — офлайн-запуск отозванный триал не воскрешает.
-// Снимается только новым валидным серверным токеном (answer.ok).
-function tombstoneResult(stored) {
-  const t = stored && stored.tombstone;
-  if (!t || typeof t !== 'object') return null;
-  if (t.reason !== 'revoked' && t.reason !== 'expired') return null;
-  const state = t.reason === 'revoked' ? 'TRIAL_REVOKED' : 'TRIAL_EXPIRED';
-  return {
-    state,
-    daysLeft: 0,
-    warn: false,
-    clockSkew: false,
-    detail: t.reason,
-    proAllowed: false,
-    ...statusText(state, 0),
-  };
-}
-function applyTombstone(deps, reason, now) {
-  if (reason !== 'revoked' && reason !== 'expired') return;
-  saveStored(deps, {
-    trialToken: null,
-    trialTombstone: { reason, at: now },
-  });
-}
-// Битый ok:true (нет валидного подписанного токена): старый токен не затираем,
-// Pro — только по ранее сохранённому валидному токену, иначе NETWORK_ERROR.
-function badOkAnswer(deps, now, stored) {
+// П28JT-KE03: replay токена, выданного до tombstone (revoked/expired/
+// duplicate), tombstone не снимает и триал не воскрешает; токен новее
+// tombstone — честная повторная выдача сервера, она проходит. Древний
+// токен (grace кончился >366 дн. назад по локальным часам) — тоже replay,
+// а не свежий ответ; скос часов OG02 (±30 дн.) границу не задевает.
+function staleTrialAnswer(stored, payload, now) {
   const tomb = tombstoneResult(stored);
-  if (tomb) return tomb;
-  const t = verifyTrialToken(
-    stored.token,
-    deps.publicKeyJwk || PUBLIC_KEY_JWK,
-    deps.expectedFingerprint || stored.fingerprint,
-    now,
-  );
-  if (!t.valid) {
-    return {
-      state: 'NETWORK_ERROR',
-      daysLeft: null,
-      warn: false,
-      clockSkew: false,
-      detail: 'bad_server_answer',
-      proAllowed: false,
-      ...statusText('NETWORK_ERROR', null),
-    };
+  if (tomb && payload && Number.isFinite(payload.issuedAt)) {
+    let at = null;
+    try {
+      at = stored.tombstone.at;
+    } catch {
+      at = null;
+    }
+    const atMs = typeof at === 'string' && /^\d+(\.\d+)?$/.test(at.trim()) ? Number(at) : at;
+    const atNorm = Number.isFinite(atMs)
+      ? atMs >= 1e9 && atMs < 1e11
+        ? atMs * 1000
+        : atMs
+      : Date.parse(at);
+    if (Number.isFinite(atNorm) && payload.issuedAt < atNorm) return tomb;
   }
-  const ev = sm.evaluateTrial({
-    now,
-    token: tokenInfoOf(t),
-    lastSuccessfulCheckAt: stored.lastCheckAt,
-    lastServerTime: stored.lastServerTime,
-    anchorLocalAt: stored.anchorLocalAt,
-    serverAnswer: null,
-  });
-  return { ...ev, ...statusText(ev.state, ev.daysLeft), detail: 'bad_server_answer' };
+  if (payload && Number.isFinite(payload.graceEndsAt) && payload.graceEndsAt < now - 366 * 86400000)
+    return 'ancient';
+  return null;
 }
-function saveStored(deps, patch) {
-  const s = deps.storage || {};
-  if (typeof s.set === 'function') {
-    for (const [k, v] of Object.entries(patch)) s.set(k, v);
-  } else {
-    Object.assign(s, patch);
+const isContradictoryOk = // DH1009-EL01: ok:true+не-ok причина — противоречие
+  (a) =>
+    a?.ok === true &&
+    ![undefined, null, '', 'ok', 'active', 'trial_active', 'started', 'valid'].includes(
+      typeof a.reason === 'string' ? a.reason.trim().toLowerCase() : a.reason,
+    );
+// ПAN5-230: слабый отпечаток (нет хэша / <2 ядерных компонентов) EU13-230: sanityzacja komponentow jak licencja — tylko SHA-256
+function sanitizedTrialComponents(fp) {
+  const src = fp && fp.components && typeof fp.components === 'object' ? fp.components : null;
+  if (!src) return null;
+  const out = {};
+  for (const k of Object.keys(src)) {
+    if (k === 'diskAlt') {
+      // DH0106D17-ZLN53: хэши всех дисков на сервер триала не уезжают.
+      if (!Array.isArray(src.diskAlt)) return null;
+    } else if (['board', 'disk', 'uuid', 'fallback'].includes(k)) {
+      const v = src[k]; // KA07-230: снимок один раз, как в лицензии
+      if (v == null) out[k] = null;
+      // DH1804D16-ZGE01: хэш заглушки на сервер триала не уезжает.
+      else if (typeof v === 'string' && /^[0-9a-f]{64}$/i.test(v))
+        out[k] = require('./fingerprint.js').isPlaceholderHash(k, v) ? null : v.toLowerCase();
+      else return null;
+    } else return null;
   }
+  return out;
 }
-
-// ПAN5-230: слабый отпечаток (нет хэша / <2 ядерных компонентов)
-// решается локально — пустой HWID на сервер не отправляем.
 function isWeakFingerprint(fp) {
   if (!fp || typeof fp.fingerprint !== 'string' || !/^[0-9a-f]{64}$/i.test(fp.fingerprint))
     return true;
   if (fp.weak === true) return true;
-  if (Number.isFinite(fp.available) && fp.available < 2) return true;
-  return false;
+  let comps = null;
+  try {
+    comps = sanitizedTrialComponents(fp);
+  } catch {
+    comps = null;
+  }
+  if (comps === null) return true;
+  // DH1804D16-ZGE01: слаб — по настоящим ядрам, заглушки не ядро.
+  return require('./fingerprint.js').realCoreCount(comps) < 2;
 }
 // Офлайн-решение по сохранённому токену (общий путь weak/bad_email/сети).
 function storedOfflineResult(deps, now, stored, expectedFingerprint, detail) {
   const tomb = tombstoneResult(stored);
   if (tomb) return detail ? { ...tomb, detail } : tomb;
-  const t = verifyTrialToken(
-    stored.token,
-    deps.publicKeyJwk || PUBLIC_KEY_JWK,
-    expectedFingerprint || stored.fingerprint,
+  // П23CM-HL01: токен сверяется только с текущим не-слабым ПК, не с stored.
+  const weak = weakExpectedResult(stored, expectedFingerprint);
+  if (weak) return detail ? { ...weak, detail } : weak;
+  const t = verifyStoredTrialToken(
+    deps,
+    stored,
+    expectedFingerprint,
     now,
-  );
+  ); /* DH1354D16-ZDS01 эффективное время якоря */
   const ev = sm.evaluateTrial({
     now,
     token: tokenInfoOf(t),
@@ -390,17 +117,206 @@ function storedOfflineResult(deps, now, stored, expectedFingerprint, detail) {
     anchorLocalAt: stored.anchorLocalAt,
     serverAnswer: null,
   });
-  return { ...ev, ...statusText(ev.state, ev.daysLeft), ...(detail ? { detail } : {}) };
+  return {
+    ...ev,
+    ...statusText(ev.state, ev.daysLeft, ev.detail) /* П28NW28-NW01 */,
+    ...(detail ? { detail } : {}),
+  };
 }
 
-/**
- * startTrial(email, deps) — начать триал. Возвращает
- * { state, daysLeft, proAllowed, title, subtitle, detail }.
- * Дубликат (тот же ПК или та же почта) — TRIAL_DENIED_DUPLICATE, а не
- * новый триал: сервер — единственный источник истины.
- */
+// П26EN-VA10: международный домен канонизируется в punycode —
+// проверка, дедуп старта и хэш почты видят один адрес в обеих
+// формах, а не «опечатку» для IDN и второй триал для punycode.
+function canonicalEmail(email) {
+  // П29RL29-RL07 (остаток QL03): почта из почтового клиента в угловых
+  // скобках (<user@example.com> или «Имя <user@example.com>») — тот же
+  // адрес и тот же хэш триала, а не опечатка.
+  const rawRL = String(email || '')
+    .trim()
+    .normalize('NFKC'); // DH1529D16-ZET04 полноширинная local-часть/@/скобки — тот же адрес и хэш, что ASCII
+  const angleRL = /^[^<>@]*<([^<>\s]+)>$/.exec(rawRL);
+  const s = (angleRL ? angleRL[1] : rawRL).trim().normalize('NFC').toLowerCase(); // П30UX05 EAI: composed/decomposed — один хэш
+  const at = s.indexOf('@');
+  if (at <= 0 || at !== s.lastIndexOf('@')) return s;
+  const ascii = domainToASCII(s.slice(at + 1).replace(/\.$/, '')); // П28NK28 (NK05): FQDN-точка — тот же адрес/хэш
+  if (!ascii) return s;
+  // П29OZ29 (OZ03): алиасы одной почты — один хэш триала: +tag
+  // отрезается у всех доменов, точки в local-части и googlemail —
+  // только у Gmail, где они гарантированно тот же ящик (у прочих
+  // провайдеров точки могут различать ящики).
+  let local = s.slice(0, at).split('+')[0];
+  let domain = ascii;
+  if (domain === 'gmail.com' || domain === 'googlemail.com') {
+    local = local.replace(/\./g, '');
+    domain = 'gmail.com';
+  }
+  // ПDH1249D16-ZDA01 + DH1804D16-ZGE10: yahoo-алиас через дефис —
+  // только точный список настоящих доменов Yahoo, как gmail и как
+  // normEmail воркера лицензии; yahoo.evil.com — чужой домен.
+  if (['yahoo.com', 'ymail.com', 'rocketmail.com'].includes(domain)) local = local.split('-')[0];
+  return local + '@' + domain;
+}
+// ПDK2-230 (DK22): email по меткам, а не «что-то@что-то.что-то»:
+function isValidEmail(email) {
+  // ПDH0024D16-SG02/SG04: синтаксис судится по сырому адресу (точки
+  // Gmail по краям/«..» — опечатка, канон их прятал), длина — по адресу
+  // внутри угловых скобок, а не по имени отправителя; сырьё капится от мегабайта.
+  if (typeof email !== 'string' || email.length < 3 || email.length > 4096) return false;
+  const rawTrim = email.trim();
+  const angle = /^[^<>@]*<([^<>\s]+)>$/.exec(rawTrim);
+  const rawAddr = angle ? angle[1] : rawTrim;
+  if (rawAddr.length > 254) return false;
+  const rawAt = rawAddr.indexOf('@');
+  if (rawAt > 0 && rawAt === rawAddr.lastIndexOf('@')) {
+    const rawLocal = rawAddr.slice(0, rawAt);
+    const rawBase = rawLocal.split('+')[0];
+    if (
+      rawLocal.length > 64 ||
+      !rawBase ||
+      rawBase.startsWith('.') ||
+      rawBase.endsWith('.') ||
+      rawLocal.includes('..') ||
+      rawLocal.startsWith('.') ||
+      rawLocal.endsWith('.')
+    )
+      return false;
+  }
+  const canon = canonicalEmail(email);
+  if (canon.length > 254) return false;
+  const at = canon.indexOf('@');
+  if (at <= 0 || at !== canon.lastIndexOf('@')) return false;
+  const local = canon.slice(0, at);
+  const domain = canon.slice(at + 1);
+  if (Buffer.byteLength(local, 'utf8') > 64) return false; // П30UX05 лимит local — 64 октета
+  if (local.startsWith('.') || local.endsWith('.') || local.includes('..')) return false;
+  if (!/^[\p{L}\p{N}.!#$%&'*+/=?^_`{|}~-]+$/u.test(local)) return false; // П30UX05 unicode local (EAI): на сервер уходит только хэш
+  const labels = domain.split('.');
+  if (labels.length < 2) return false;
+  for (const label of labels) {
+    if (!label || label.length > 63) return false;
+    if (!/^[A-Za-z0-9](?:[A-Za-z0-9-]*[A-Za-z0-9])?$/.test(label)) return false;
+  }
+  return /^(?:[A-Za-z]{2,}|xn--[A-Za-z0-9-]+)$/i.test(labels[labels.length - 1]);
+}
+
+// startTrial(email, deps) → {state, daysLeft, proAllowed, title, subtitle, detail}. ПDK2-230 (DK06): in-flight — на пару (email, deps), а
+// не глобальный: HM01-230: общее поколение start/check на storage: поздний ok
+const trialGenByStorage = new WeakMap();
+let trialGenFallback = 0;
+function bumpTrialGen(deps) {
+  const key =
+    deps.storage && (typeof deps.storage === 'object' || typeof deps.storage === 'function')
+      ? deps.storage
+      : null;
+  let gen;
+  if (key) {
+    gen = (trialGenByStorage.get(key) || 0) + 1;
+    trialGenByStorage.set(key, gen);
+  } else gen = ++trialGenFallback;
+  return () => (key ? trialGenByStorage.get(key) !== gen : gen !== trialGenFallback);
+}
+const startTrialInFlight = new Map();
+const depsIds = new WeakMap();
+let depsSeq = 0;
+function depField(deps, k) {
+  try {
+    return deps[k];
+  } catch {
+    return undefined;
+  }
+}
+function jwkKeyPart(deps) {
+  const jwk = depField(deps, 'publicKeyJwk');
+  if (typeof jwk === 'string') return jwk;
+  try {
+    return JSON.stringify(jwk || null);
+  } catch {
+    return 'circular:' + depsKeyPart(jwk); // HM08-230: circular JWK — не throw
+  }
+}
+function depsKeyPart(v) {
+  if (!v || (typeof v !== 'object' && typeof v !== 'function')) return 'none';
+  if (!depsIds.has(v)) depsIds.set(v, ++depsSeq);
+  return String(depsIds.get(v));
+}
 async function startTrial(email, deps = {}) {
-  const now = (deps.now || Date.now)();
+  deps = deps && typeof deps === 'object' ? deps : {}; // KA14-230
+  // CJ11/DH2249-AL05: двойной старт того же email — один запрос; идентичности storage/getFingerprint в ключ не входят (обход дедупа).
+  const key = [
+    canonicalEmail(email), // П26EN-VA10
+    depsKeyPart(depField(deps, 'fetchImpl')),
+    // EU16-230: inny Worker/JWK to inny start, nie wynik pierwszego. GC20-230: отсутствие workerUrl == явный дефолтный Worker.
+    String(depField(deps, 'workerUrl') || TRIAL_WORKER_URL).replace(/\/+$/, ''),
+    jwkKeyPart(deps),
+  ].join('|');
+  // П25BZ-OE06: дедуп — один запрос, но результат применяется в
+  // хранилище каждого участника: второй вызывающий не получает
+  // активный триал при пустом своём хранилище.
+  const existing = startTrialInFlight.get(key);
+  if (existing) {
+    if (!existing.participants.includes(deps)) existing.participants.push(deps);
+    // П27FG-VY10: результат участника — свой, а не первого: активный
+    // триал возвращается только тому, в чьё хранилище токен реально
+    // записан (отпечаток подошёл). Чужой ПК получает честную сетевую
+    // ошибку, а не Pro по токену другого железа.
+    return existing.run.then((r) => {
+      if (!r || r.proAllowed !== true) return r;
+      // DH1354D16-ZDS02: активный результат — только участнику, в чьё
+      // хранилище записан именно выданный токен и он валиден для его ПК;
+      // старый чужой/битый токен в хранилище владельцем не делает.
+      if (existing.issuedTo && existing.issuedTo.has(deps)) return r;
+      return {
+        state: 'NETWORK_ERROR',
+        daysLeft: null,
+        warn: false,
+        clockSkew: false,
+        detail: 'trial_bound_to_other_pc',
+        proAllowed: false,
+        ...statusText('NETWORK_ERROR', null),
+      };
+    });
+  }
+  const participants = [deps];
+  const issuedTo = new Set(); /* DH1354D16-ZDS02 */
+  const run = startTrialInner(email, deps, participants, issuedTo).finally(() => {
+    if (startTrialInFlight.get(key)?.run === run) startTrialInFlight.delete(key);
+  });
+  startTrialInFlight.set(key, { run, participants, issuedTo });
+  return run;
+}
+async function startTrialInner(email, deps = {}, participants = [deps], issuedTo = new Set()) {
+  // П25BZ-OE06
+  const stale = bumpTrialGen(deps);
+  // CJ26: пустой/битый email отклоняется локально, без хэша пустой строки.
+  const emailNorm = String(email || '').trim();
+  if (!isValidEmail(emailNorm)) {
+    // ПAN31-230: опечатка в email при старте не гасит уже активный
+    try {
+      const nowBad = safeNow(deps);
+      const offline = storedOfflineResult(deps, nowBad, loadStored(deps), null, 'bad_email');
+      if (
+        offline.proAllowed ||
+        offline.state === 'TRIAL_REVOKED' ||
+        offline.state === 'TRIAL_EXPIRED'
+      )
+        return { ...offline, serverReason: 'bad_email' };
+    } catch (e) {
+      /* нет сохранённого триала — обычный отказ ниже */
+      if (globalThis.__blitzNoteSwallowed) globalThis.__blitzNoteSwallowed(e);
+    }
+    return {
+      state: 'NO_TRIAL',
+      daysLeft: null,
+      warn: false,
+      clockSkew: false,
+      detail: 'bad_email',
+      proAllowed: false,
+      title: 'Проверьте адрес почты',
+      subtitle: 'Похоже, в адресе опечатка. Исправьте его и попробуйте ещё раз.',
+      serverReason: 'bad_email',
+    };
+  }
+  const now = safeNow(deps);
   const fp = await defaultFingerprint(deps);
   if (isWeakFingerprint(fp)) {
     const stored = loadStored(deps);
@@ -427,36 +343,31 @@ async function startTrial(email, deps = {}) {
   let networkOk = true;
   try {
     // ПТРИАЛ230/ПСЕКР230: как обещает UI — на сервер уходит только
-    // SHA-256 хэш нормализованного email, сырой адрес не покидает ПК.
+    // П26DX-230 TK10-0326: медленный scrypt с доменной солью вместо голого
+    // SHA-256 — словарный перебор адресов на сервере на порядки дороже.
     const emailHash = crypto
-      .createHash('sha256')
-      .update(
-        String(email || '')
-          .trim()
-          .toLowerCase(),
-        'utf8',
+      .scryptSync(
+        canonicalEmail(email), // П26EN-VA10
+        'blitz-stats-trial-email-v2',
+        32,
+        { N: 16384, r: 8, p: 1 },
       )
-      .digest('hex');
+      .toString('hex');
     answer = await postTrial(deps, {
       action: 'start',
-      email: emailHash,
       emailHash,
       fingerprint: fp.fingerprint,
-      components: fp.components,
+      components: sanitizedTrialComponents(fp),
     });
   } catch {
     networkOk = false;
   }
+  if (stale()) return storedOfflineResult(deps, now, loadStored(deps), fp, 'superseded');
   if (!networkOk || !answer) {
     const stored = loadStored(deps);
     const tomb = tombstoneResult(stored);
     if (tomb) return { ...tomb, detail: 'network_error_start' };
-    const t = verifyTrialToken(
-      stored.token,
-      deps.publicKeyJwk || PUBLIC_KEY_JWK,
-      fp.fingerprint || stored.fingerprint,
-      now,
-    );
+    const t = verifyStoredTrialToken(deps, stored, fp, now); /* DH1354D16-ZDS01 */
     const ev = sm.evaluateTrial({
       now,
       token: tokenInfoOf(t),
@@ -465,19 +376,18 @@ async function startTrial(email, deps = {}) {
       anchorLocalAt: stored.anchorLocalAt,
       serverAnswer: null,
     });
-    const text = statusText(ev.state, ev.daysLeft);
+    const text = statusText(ev.state, ev.daysLeft, ev.detail) /* П28NW28-NW01 */;
     return { ...ev, ...text, detail: 'network_error_start' };
   }
-  if (answer.ok) {
+  if (answer.ok === true && !isContradictoryOk(answer)) {
     // Сначала подпись и форма, только потом сохранение: битый ok:true
-    // не затирает хороший токен и не даёт Pro.
     const t = verifyTrialToken(answer.token, deps.publicKeyJwk || PUBLIC_KEY_JWK, fp, now, {
       allowFutureIssued: true,
     });
-    if (!t.valid) return badOkAnswer(deps, now, loadStored(deps));
+    if (!t.valid) return badOkAnswer(deps, now, loadStored(deps), fp); // П23CM-HL01: текущий ПК явно
     // ПAN5-230: ok:true с уже прошедшим endsAt токен не сохраняет и
-    // tombstone не снимает — иначе офлайн-grace воскрешал истёкший триал.
-    if (t.payload.endsAt <= now) {
+    if (t.payload.endsAt <= t.payload.issuedAt) {
+      // П25CA-OG02: свежий токен — по issuedAt, не локальным часам
       const tomb = tombstoneResult(loadStored(deps));
       if (tomb) return tomb;
       return {
@@ -490,40 +400,94 @@ async function startTrial(email, deps = {}) {
         ...statusText('TRIAL_EXPIRED', 0),
       };
     }
+    const staleAns = staleTrialAnswer(loadStored(deps), t.payload, now); // П28JT-KE03
+    if (staleAns === 'ancient') return badOkAnswer(deps, now, loadStored(deps), fp);
+    if (staleAns) return staleAns;
     const anchor = serverAnchor(loadStored(deps), t.payload);
-    saveStored(deps, {
-      trialToken: answer.token,
-      trialTombstone: null,
-      trialFingerprint: fp.fingerprint || null,
-      trialLastCheckAt: now,
-      trialLastServerTime: anchor,
-      trialAnchorLocalAt: now,
-    });
+    // П25BZ-OE06: токен пишется каждому участнику дедупа после сверки
+    // с его отпечатком; чужому ПК токен в хранилище не кладётся.
+    let saved = false;
+    const seenStorages = new Set();
+    for (const pDeps of participants) {
+      const storageId = depField(pDeps, 'storage');
+      if (storageId && typeof storageId === 'object') {
+        if (seenStorages.has(storageId)) continue;
+        seenStorages.add(storageId);
+      }
+      let pFp = fp;
+      if (pDeps !== deps) {
+        try {
+          pFp = await defaultFingerprint(pDeps);
+        } catch {
+          pFp = null;
+        }
+        if (
+          !pFp ||
+          !verifyTrialToken(answer.token, pDeps.publicKeyJwk || PUBLIC_KEY_JWK, pFp, now, {
+            allowFutureIssued: true,
+          }).valid
+        )
+          continue;
+      }
+      if (staleTrialAnswer(loadStored(pDeps), t.payload, now)) continue; // П28JT-KE03
+      const okSave = await saveStoredSafe(pDeps, {
+        trialToken: answer.token,
+        trialTombstone: null,
+        trialFingerprint: (pFp && pFp.fingerprint) || fp.fingerprint || null,
+        trialLastCheckAt: freshTrialNowMs(now, t.payload), // П25CT-QI02 штамп в серверной шкале токена, не сырыми часами ПК
+        trialLastServerTime: serverAnchor(loadStored(pDeps), t.payload),
+        trialAnchorLocalAt: now,
+      });
+      if (pDeps === deps) saved = okSave;
+      // DH1354D16-ZDS02: участник — владелец только при равенстве
+      // сохранённого токена выданному и валидности для его отпечатка.
+      try {
+        if (
+          loadStored(pDeps).token === answer.token &&
+          verifyTrialToken(answer.token, pDeps.publicKeyJwk || PUBLIC_KEY_JWK, pFp, now, {
+            allowFutureIssued: true,
+          }).valid
+        )
+          issuedTo.add(pDeps);
+      } catch (_e) {
+        if (globalThis.__blitzNoteSwallowed) globalThis.__blitzNoteSwallowed(_e); /* не владелец */
+      }
+    }
     const ev = sm.evaluateTrial({
-      now,
+      now: freshTrialNowMs(now, t.payload), // П25CA-OG02
       token: tokenInfoOf(t),
-      lastSuccessfulCheckAt: now,
+      lastSuccessfulCheckAt: freshTrialNowMs(now, t.payload), // П25CT-QI02
       lastServerTime: anchor,
+      anchorLocalAt: freshTrialNowMs(now, t.payload), // П25CA-OG02: локальный момент якоря в той же шкале, что now
       serverAnswer: { ok: true, endsAt: t.payload.endsAt },
     });
-    const text = statusText(ev.state, ev.daysLeft);
-    return { ...ev, ...text };
+    const text = statusText(ev.state, ev.daysLeft, ev.detail) /* П28NW28-NW01 */;
+    return { ...ev, ...text, ...(saved ? {} : { storageError: true }) };
   }
   // Сервер отказал (дубликат / плохой email / слабый отпечаток):
-  // локальный токен, если был, НЕ трогаем — отказ не стирает старый триал.
   const reasonMap = {
     duplicate_hwid: 'duplicate_hwid',
     duplicate_email: 'duplicate_email',
+    already_used: 'duplicate_hwid', // ПBJ3-230: сервер не раскрывает email/железо
     bad_email: 'no_trial',
     weak_fingerprint: 'weak_fingerprint',
     rate_limited: 'rate_limited',
     revoked: 'revoked',
     expired: 'expired',
+    // П26EN-VA12: старт знает те же жёсткие причины, что проверка
+    // триала, а не называет их сетевой ошибкой.
+    hardware_changed: 'hardware_changed',
+    no_trial: 'no_trial',
+    turnstile_failed: 'turnstile_failed', // ПDH1149D16-ZCD04
+    server_not_configured: 'server_not_configured', // ПDH1149D16-ZCD04
+    unknown_status: 'unknown_status', // ПDH1149D16-ZCD07
   };
-  applyTombstone(deps, answer.reason, now);
+  // П25BZ-OE06: отказ сервера — тоже каждому участнику дедупа.
+  // П26EN-VA12: жёсткий список старта — как проверки (hardware_changed
+  // и no_trial пишут tombstone).
+  for (const pDeps of participants) await applyTombstone(pDeps, answer.reason, now, true);
   const storedRefusal = loadStored(deps);
   // ПAN5-230: bad_email/weak_fingerprint — не вердикт о существующем
-  // триале: активный сохранённый триал не гасится ошибкой ввода.
   if (answer.reason === 'bad_email' || answer.reason === 'weak_fingerprint') {
     const offline = storedOfflineResult(deps, now, storedRefusal, fp, answer.reason);
     if (offline.proAllowed) {
@@ -543,12 +507,12 @@ async function startTrial(email, deps = {}) {
   const ev = sm.evaluateTrial({
     now,
     token: tokenInfoOf(
-      verifyTrialToken(
-        storedRefusal.token,
-        deps.publicKeyJwk || PUBLIC_KEY_JWK,
-        fp.fingerprint || storedRefusal.fingerprint,
+      verifyStoredTrialToken(
+        deps,
+        storedRefusal,
+        fp && fp.components ? fp : storedRefusal.fingerprint,
         now,
-      ),
+      ) /* DH1354D16-ZDS01; П25CT-QI08 сверка по компонентам 2 из 3 */,
     ),
     lastSuccessfulCheckAt: storedRefusal.lastCheckAt,
     lastServerTime: storedRefusal.lastServerTime,
@@ -567,22 +531,80 @@ async function startTrial(email, deps = {}) {
             title: TRIAL_UI_TEXTS.weakFingerprintTitle,
             subtitle: TRIAL_UI_TEXTS.weakFingerprintSubtitle,
           }
-        : statusText(ev.state, ev.daysLeft);
+        : statusText(ev.state, ev.daysLeft, answer.reason); // П28NK28 (NK04)
   return { ...ev, ...text, serverReason: answer.reason };
 }
 
-/**
- * checkTrial(deps) — проверка при запуске. Онлайн — сервер решает;
- * офлайн — подписанный токен (до endsAt, потом grace 2 дня).
- * Возвращает то же, что startTrial, плюс поле offline (bool).
- */
+// checkTrial(deps): онлайн — сервер, офлайн — подписанный токен + grace. EU15-230: generacja per storage — rownolegly check na innym
+// storage EX17: параллельные checkTrial с теми же deps — один запрос
+const checkTrialInFlight = new Map();
 async function checkTrial(deps = {}) {
-  const now = (deps.now || Date.now)();
+  deps = deps && typeof deps === 'object' ? deps : {}; // KA14-230
+  // EB02: стартовая проверка без локального триала не ходит в сеть и
+  if (deps.startup === true) {
+    const stored = loadStored(deps);
+    if (!stored.token && !stored.tombstone)
+      return {
+        state: 'NO_TRIAL',
+        daysLeft: null,
+        warn: false,
+        clockSkew: false,
+        detail: 'never_checked',
+        proAllowed: false,
+        ...statusText('NO_TRIAL', null),
+        offline: true,
+      };
+  }
+  const key = [
+    depsKeyPart(depField(deps, 'storage')),
+    depsKeyPart(depField(deps, 'fetchImpl')),
+    depsKeyPart(depField(deps, 'getFingerprint')),
+    // ПJL-230 (JL09): отсутствие workerUrl == явный дефолтный Worker (как GC20 в startTrial) — параллельные check дедупятся.
+    String(depField(deps, 'workerUrl') || TRIAL_WORKER_URL).replace(/\/+$/, ''),
+    jwkKeyPart(deps),
+    deps.startup === true ? 'startup' : 'manual',
+  ].join('|');
+  if (checkTrialInFlight.has(key)) return checkTrialInFlight.get(key);
+  const run = checkTrialInner(deps).finally(() => {
+    if (checkTrialInFlight.get(key) === run) checkTrialInFlight.delete(key);
+  });
+  checkTrialInFlight.set(key, run);
+  return run;
+}
+async function checkTrialInner(deps = {}) {
+  // CJ10: поколение — старый ответ не перезаписывает новый вердикт.
+  const stale = bumpTrialGen(deps);
+  const now = safeNow(deps);
   const stored = loadStored(deps);
+  // EB02: автоматическая проверка при старте не отправляет HWID+
+  if (!stored.token && !stored.tombstone && deps.startup === true) {
+    return {
+      state: 'NO_TRIAL',
+      daysLeft: null,
+      warn: false,
+      clockSkew: false,
+      detail: 'never_checked',
+      proAllowed: false,
+      ...statusText('NO_TRIAL', null),
+      offline: true,
+    };
+  }
   const fp = await defaultFingerprint(deps);
   // ПAN5-230: слабый отпечаток — офлайн-решение без отправки пустого HWID.
   if (isWeakFingerprint(fp)) {
-    return { ...storedOfflineResult(deps, now, stored, null), offline: true };
+    // KA13-230: текущий ПК не опознан — сохранённый fingerprint сам по себе Pro не даёт (tombstone при этом сохраняется).
+    const tomb = tombstoneResult(stored);
+    if (tomb) return { ...tomb, offline: true };
+    return {
+      state: 'NETWORK_ERROR',
+      daysLeft: null,
+      warn: false,
+      clockSkew: false,
+      detail: 'weak_fingerprint',
+      proAllowed: false,
+      offline: true,
+      ...statusText('NETWORK_ERROR', null, 'weak_fingerprint'),
+    };
   }
   let answer = null;
   let networkOk = true;
@@ -590,17 +612,23 @@ async function checkTrial(deps = {}) {
     answer = await postTrial(deps, {
       action: 'check',
       fingerprint: fp.fingerprint,
-      components: fp.components,
+      components: sanitizedTrialComponents(fp),
     });
   } catch {
     networkOk = false;
   }
-  const verified = verifyTrialToken(
-    stored.token,
-    deps.publicKeyJwk || PUBLIC_KEY_JWK,
-    fp.fingerprint ? fp : stored.fingerprint,
+  // HM01-230: пока ждали сеть, start мог записать revoked-tombstone —
+  if (stale())
+    return {
+      ...storedOfflineResult(deps, now, loadStored(deps), fp, 'superseded'),
+      offline: false,
+    };
+  const verified = verifyStoredTrialToken(
+    deps,
+    stored,
+    fp,
     now,
-  );
+  ); /* DH1354D16-ZDS01; П23CM-HL01 только текущий ПК */
   const tokenInfo = tokenInfoOf(verified);
 
   if (!networkOk || !answer) {
@@ -614,17 +642,17 @@ async function checkTrial(deps = {}) {
       anchorLocalAt: stored.anchorLocalAt,
       serverAnswer: null,
     });
-    const text = statusText(ev.state, ev.daysLeft);
+    const text = statusText(ev.state, ev.daysLeft, ev.detail) /* П28NW28-NW01 */;
     return { ...ev, ...text, offline: true };
   }
-  if (answer.ok) {
+  if (answer.ok === true && !isContradictoryOk(answer)) {
     const t = verifyTrialToken(answer.token, deps.publicKeyJwk || PUBLIC_KEY_JWK, fp, now, {
       allowFutureIssued: true,
     });
-    if (!t.valid) return { ...badOkAnswer(deps, now, stored), offline: false };
+    if (!t.valid) return { ...badOkAnswer(deps, now, stored, fp), offline: false }; // П23CM-HL01
     // ПAN5-230: ok:true с прошедшим endsAt не сохраняет токен и не
-    // снимает tombstone (офлайн-grace истёкший триал не воскрешает).
-    if (t.payload.endsAt <= now) {
+    if (t.payload.endsAt <= t.payload.issuedAt) {
+      // П25CA-OG02: свежий токен — по issuedAt, не локальным часам
       const tomb = tombstoneResult(stored);
       if (tomb) return { ...tomb, offline: false };
       return {
@@ -638,73 +666,138 @@ async function checkTrial(deps = {}) {
         offline: false,
       };
     }
+    const staleAns = staleTrialAnswer(stored, t.payload, now); // П28JT-KE03
+    if (staleAns === 'ancient') return { ...badOkAnswer(deps, now, stored, fp), offline: false };
+    if (staleAns) return { ...staleAns, offline: false };
     const anchor = serverAnchor(stored, t.payload);
-    saveStored(deps, {
-      trialToken: answer.token,
-      trialTombstone: null,
-      trialFingerprint: fp.fingerprint || null,
-      trialLastCheckAt: now,
-      trialLastServerTime: anchor,
-      trialAnchorLocalAt: now,
-    });
+    let saved = true;
+    if (!stale())
+      saved = await saveStoredSafe(deps, {
+        trialToken: answer.token,
+        trialTombstone: null,
+        trialFingerprint: fp.fingerprint || null,
+        trialLastCheckAt: freshTrialNowMs(now, t.payload), // П25CT-QI02 штамп в серверной шкале токена, не сырыми часами ПК
+        trialLastServerTime: anchor,
+        trialAnchorLocalAt: now,
+      });
     const ev = sm.evaluateTrial({
-      now,
+      now: freshTrialNowMs(now, t.payload), // П25CA-OG02
       token: tokenInfoOf(t),
-      lastSuccessfulCheckAt: now,
+      lastSuccessfulCheckAt: freshTrialNowMs(now, t.payload), // П25CT-QI02
       lastServerTime: anchor,
+      anchorLocalAt: freshTrialNowMs(now, t.payload), // П25CA-OG02: локальный момент якоря в той же шкале, что now
       serverAnswer: { ok: true, endsAt: t.payload.endsAt },
     });
-    const text = statusText(ev.state, ev.daysLeft);
-    return { ...ev, ...text, offline: false };
+    const text = statusText(ev.state, ev.daysLeft, ev.detail) /* П28NW28-NW01 */;
+    return { ...ev, ...text, offline: false, ...(saved ? {} : { storageError: true }) };
+  }
+  // П28JT-KE05: weak_fingerprint/bad_email в check — не вердикт о живом
+  // триале (как AN31 в start): подписанный живой токен сохраняет Pro и
+  // честный заголовок, а не «Пробный период не начат».
+  if (answer.reason === 'weak_fingerprint' || answer.reason === 'bad_email') {
+    const offline = storedOfflineResult(deps, now, stored, fp, answer.reason);
+    if (
+      offline.proAllowed ||
+      offline.state === 'TRIAL_REVOKED' ||
+      offline.state === 'TRIAL_EXPIRED'
+    )
+      return { ...offline, offline: false, serverReason: answer.reason };
   }
   // ПТРИАЛ230: серверный revoked/expired — tombstone + удаление токена,
-  // иначе следующий офлайн-запуск воскрешал отозванный триал в Pro.
   const ev = sm.evaluateTrial({
     now,
     token: tokenInfo,
     lastSuccessfulCheckAt: stored.lastCheckAt,
     lastServerTime: stored.lastServerTime,
+    anchorLocalAt:
+      stored.anchorLocalAt /* DH1354D16-ZDS01 отказная ветка тем же якорем, что остальные */,
     serverAnswer: { ok: false, reason: answer.reason },
   });
-  applyTombstone(deps, answer.reason, now);
-  const text = statusText(ev.state, ev.daysLeft);
+  if (!stale()) await applyTombstone(deps, answer.reason, now, true);
+  const text = statusText(ev.state, ev.daysLeft, answer.reason); // П28NK28 (NK04)
   return { ...ev, ...text, offline: false, serverReason: answer.reason };
 }
 
 /** getStatus(deps) — локальное решение без сети (для UI между проверками). */
 function getStatus(deps = {}) {
-  const now = (deps.now || Date.now)();
+  deps = deps && typeof deps === 'object' ? deps : {}; // KA14-230
+  const now = safeNow(deps);
   const stored = loadStored(deps);
+  const weakExpected = weakExpectedResult(stored, deps.expectedFingerprint); // DH1009-EL02
+  if (weakExpected) return weakExpected;
   // High-water ratchet: якорь продвигается за реально прошедшим временем
-  // (не чаще раза в 5 минут записи), чтобы перевод часов вперёд-назад
-  // не возвращал уже прошедшее время триала.
   if (stored.lastServerTime !== null && stored.anchorLocalAt !== null) {
-    const eff = stored.lastServerTime + Math.max(0, now - stored.anchorLocalAt);
     // ПAN5-230: ratchet с капом — мгновенный скачок часов за пределы
-    // grace токена (+12ч скос) якорь не двигает: после коррекции часов
-    // триал не убит навсегда. Реальное истечение и так видит raw now.
     const anchorToken = verifyTrialToken(
       stored.token,
       deps.publicKeyJwk || PUBLIC_KEY_JWK,
       deps.expectedFingerprint || stored.fingerprint,
       stored.lastServerTime,
     );
-    const cap = anchorToken.valid ? anchorToken.payload.graceEndsAt + 12 * 60 * 60 * 1000 : null;
-    if (eff - stored.lastServerTime > 5 * 60 * 1000 && (cap === null || eff <= cap)) {
-      saveStored(deps, { trialLastServerTime: eff, trialAnchorLocalAt: now });
+    // GC15-230: без валидного токена якорь не продвигается вовсе:
+    const cap = anchorToken.valid
+      ? anchorToken.payload.graceEndsAt + 12 * 60 * 60 * 1000
+      : stored.lastServerTime;
+    const rollbackMs = stored.anchorLocalAt - now;
+    const endsAtAnchor =
+      anchorToken.valid && Number.isFinite(anchorToken.payload.endsAt)
+        ? anchorToken.payload.endsAt
+        : null;
+    /* П26EC-UB06: откат >12 ч продвигает и сохраняет якорь на величину
+       отката (кап — конец триала/grace), локальный момент якоря
+       переставляется на откаченные часы: реальное время дальше
+       двигает eff, заморозки остатка нет. */
+    // П27FG-VY01: штраф за откат не капится концом триала (как
+    // evaluateTrial VB04): кап ровно endsAt обменивал остаток на
+    // офлайн-льготу. Верхняя граница — cap (grace+скос) в eff ниже;
+    // якорь уже в grace откат дальше не толкает.
+    const effRaw =
+      rollbackMs > 12 * 60 * 60 * 1000 && anchorToken.valid
+        ? endsAtAnchor !== null && stored.lastServerTime >= endsAtAnchor
+          ? stored.lastServerTime + 12 * 60 * 60 * 1000
+          : stored.lastServerTime + rollbackMs
+        : stored.lastServerTime + Math.max(0, now - stored.anchorLocalAt);
+    // AN34: скачок часов далеко за cap (grace+скос) — не реальное
+    const eff =
+      rollbackMs > 12 * 60 * 60 * 1000
+        ? Math.min(effRaw, cap)
+        : effRaw > cap + 12 * 60 * 60 * 1000
+          ? stored.lastServerTime
+          : Math.min(effRaw, cap);
+    if (eff - stored.lastServerTime > 5 * 60 * 1000) {
+      try {
+        const r = saveStored(deps, { trialLastServerTime: eff, trialAnchorLocalAt: now });
+        if (r && typeof r.catch === 'function')
+          r.catch((e) => {
+            if (globalThis.__blitzNoteSwallowed) globalThis.__blitzNoteSwallowed(e);
+          });
+      } catch (e) {
+        /* CJ14: storage best-effort в getStatus */ if (globalThis.__blitzNoteSwallowed)
+          globalThis.__blitzNoteSwallowed(e);
+      }
       stored.lastServerTime = eff;
       stored.anchorLocalAt = now;
     }
   }
   const tomb = tombstoneResult(stored);
   if (tomb) return tomb;
+  // DH2249-AL11: токен по max(часы ПК, серверный якорь); якорь доверяется только при валидном по нему токене (ratchet выше).
+  let nowEff = now;
+  if (stored.lastServerTime !== null && stored.lastServerTime > now) {
+    const anchorCheck = verifyTrialToken(
+      stored.token,
+      deps.publicKeyJwk || PUBLIC_KEY_JWK,
+      deps.expectedFingerprint || stored.fingerprint,
+      stored.lastServerTime,
+    );
+    if (anchorCheck.valid) nowEff = stored.lastServerTime;
+  }
   // ПAN5-230: токен сверяется с текущим ПК (expectedFingerprint),
-  // а не с сохранённым trialFingerprint — копия store на чужом ПК не Pro.
   const verified = verifyTrialToken(
     stored.token,
     deps.publicKeyJwk || PUBLIC_KEY_JWK,
     deps.expectedFingerprint || stored.fingerprint,
-    now,
+    nowEff,
   );
   const ev = sm.evaluateTrial({
     now,
@@ -714,10 +807,10 @@ function getStatus(deps = {}) {
     anchorLocalAt: stored.anchorLocalAt,
     serverAnswer: null,
   });
-  return { ...ev, ...statusText(ev.state, ev.daysLeft) };
+  return { ...ev, ...statusText(ev.state, ev.daysLeft, ev.detail) /* П28NW28-NW01 */ };
 }
 
-module.exports = {
+module.exports = Object.freeze({
   TRIAL_WORKER_URL,
   TRIAL_UI_TEXTS,
   formatDaysLeft,
@@ -725,5 +818,6 @@ module.exports = {
   verifyTrialToken,
   startTrial,
   checkTrial,
+  isValidEmail, // П29QL29-QL04 единый арбитр почты main+клиент
   getStatus,
-};
+});

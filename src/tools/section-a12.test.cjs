@@ -7,6 +7,7 @@ const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
 const A12 = require('../section-a12.js');
+const A12Main = require('../section-a12-main.js');
 const ReplayParser = require('../replay-parser.js');
 
 function varint(n) {
@@ -77,10 +78,10 @@ function syntheticReplay() {
     ...players,
     ...results,
   ]);
-  // pickle protocol 2: PROTO, LONG1 arena id, BINBYTES pb, TUPLE2, STOP
+  // pickle protocol 2: PROTO, LONG1 arena id, BINSTRING pb, TUPLE2, STOP
   const arena = Buffer.from([0x80, 0x02, 0x8a, 0x04, 0x39, 0x30, 0x00, 0x00]);
   const pbHead = Buffer.alloc(5);
-  pbHead[0] = 0x42;
+  pbHead[0] = 0x54; // BINSTRING: реальный PROTO2 battle_results.dat
   pbHead.writeInt32LE(pb.length, 1);
   const dat = Buffer.concat([arena, pbHead, pb, Buffer.from([0x86, 0x2e])]);
   const meta = Buffer.from(
@@ -156,6 +157,20 @@ test('свежие дефолты А12: автосброс 06:00, watcher вык
     6,
   );
   assert.strictEqual(A12.normalizeA12Settings({ sessionAutoResetHour: 4 }).sessionAutoResetHour, 4);
+});
+
+test('UP-H1: лента реплеев tier 10/11 сохраняется, 12 — null', () => {
+  const feed = A12Main.normalizeFeed([
+    { id: 't10', tier: 10, damage: 2000 },
+    { id: 't11', tier: 11, damage: 2000 },
+    { id: 't12', tier: 12, damage: 2000 },
+  ]);
+  assert.deepStrictEqual(
+    feed.map((r) => r.tier),
+    [10, 11, null],
+  );
+  // 12+ не роняет запись целиком: остальные поля факта на месте.
+  assert.strictEqual(feed[2].damage, 2000);
 });
 
 test('синтетический реплей: парсер даёт урон/ассист/блок/14 игроков/клан', async () => {
@@ -252,7 +267,13 @@ test('сессия/стрики/тильт/фазы/рекорды/истори�
 });
 
 test('автосброс в настраиваемый час и архив отдельно от счётчика', () => {
-  const session = { startedAt: new Date(2026, 11, 11, 23, 0).toISOString(), battles: 10, wins: 6 };
+  const session = {
+    accountId: 42,
+    startedAt: new Date(2026, 11, 11, 23, 0).toISOString(),
+    battles: 10,
+    wins: 6,
+    avgDamage: 1900,
+  };
   const now = new Date(2026, 11, 12, 7, 0).getTime();
   assert.strictEqual(A12.autoResetDue({ sessionAutoResetHour: 6 }, session, now), true);
   assert.strictEqual(A12.autoResetDue({ sessionAutoResetHour: 8 }, session, now), false);
@@ -260,7 +281,13 @@ test('автосброс в настраиваемый час и архив от
   assert.strictEqual(arch.archived, true);
   assert.strictEqual(arch.archive[0].winrate, 60);
   assert.strictEqual(
-    A12.sessionVsPrevious(arch.archive, { winrate: 70, avgDamage: 2000 }).winrateDelta,
+    A12.sessionVsPrevious(arch.archive, {
+      battles: 10,
+      wins: 7,
+      winrate: 70,
+      avgDamage: 2000,
+      accountId: 42,
+    }).winrateDelta,
     10,
   );
 });
@@ -329,4 +356,38 @@ test('a12State + self-check производных', () => {
   assert.strictEqual(state.counters.session.combined, null);
   assert.strictEqual(state.counters.last.combined, 2700);
   assert.deepStrictEqual(A12.selfCheckA12(state), { ok: true, problems: [] });
+});
+
+test('AO50: вечно меняющийся файл получает failed по лимиту замеров, не висит pending', async () => {
+  let tick = 0;
+  const mockFs = {
+    existsSync: () => true,
+    watch: () => ({ close() {}, on() {} }),
+    readdirSync: () => ['c.wotbreplay'],
+    statSync: () => {
+      tick += 1;
+      return { size: 100 + tick, mtimeMs: tick };
+    },
+  };
+  const w = A12.createReplayWatcher({
+    fs: mockFs,
+    debounceMs: 1,
+    stableMs: 5,
+    batchMs: 1,
+    retryMs: 5,
+    maxAttempts: 3,
+    log: () => {},
+    onFiles: async () => ({ failed: [] }),
+  });
+  w.start('/d');
+  try {
+    const deadline = Date.now() + 5000;
+    while (!w.status().failedFiles.length && Date.now() < deadline) {
+      await new Promise((r) => setTimeout(r, 10));
+    }
+    assert.strictEqual(w.status().failedFiles.length, 1);
+    assert.strictEqual(w.status().pending, 0);
+  } finally {
+    w.stop();
+  }
 });

@@ -17,6 +17,8 @@ test('normalize: свежий store — always/bottom-right/6с; старый ba
     durationSec: 6,
     model: true,
     advice: true,
+    popupModel: true,
+    popupAdvice: true, // Ф31
   });
   assert.deepEqual(PC.normalizePopupSettings(null), {
     template: 'always',
@@ -24,6 +26,8 @@ test('normalize: свежий store — always/bottom-right/6с; старый ba
     durationSec: 6,
     model: true,
     advice: true,
+    popupModel: true,
+    popupAdvice: true,
   });
   assert.equal(PC.normalizePopupSettings({ battlePopups: false }).template, 'off');
   assert.equal(
@@ -126,11 +130,11 @@ test('sessionCardData: цифры сида без изменений, пуста
       winrate: 66.67,
       avgDamage: 2500,
       damage: 30000,
-      startedAt: '2026-12-12T01:05:00',
+      startedAt: '2026-12-12T01:05:00Z',
     },
     nickname: 'KoJlu6pu_B_qpoKyce_',
     sessionTankRows: [{ name: 'ИС-7', battles: 5, wins: 4, winrate: 80, avgDamage: 3100 }],
-    generatedAt: '2026-12-12T02:30:00',
+    generatedAt: '2026-12-12T02:30:00Z', // Ф31: зона
   });
   assert.equal(d.empty, false);
   assert.equal(d.battles, 12);
@@ -159,11 +163,11 @@ test('SVG карточки: цифры сида, дата/время, лучши
       winrate: 66.67,
       avgDamage: 2500,
       damage: 30000,
-      startedAt: '2026-12-12T01:05:00',
+      startedAt: '2026-12-12T01:05:00Z',
     },
     nickname: 'Test<Nick>',
     sessionTankRows: [{ name: 'ИС-7', battles: 5, wins: 4, winrate: 80, avgDamage: 3100 }],
-    generatedAt: '2026-12-12T02:30:00',
+    generatedAt: '2026-12-12T02:30:00Z', // Ф31: зона
   });
   const svg = PC.renderSessionCardSvg(d);
   assert.ok(svg.includes('width="1200"') && svg.includes('height="630"'));
@@ -185,9 +189,9 @@ test('SVG карточки: цифры сида, дата/время, лучши
         winrate: 33.33,
         avgDamage: 1500,
         damage: 4500,
-        startedAt: '2026-12-12T01:05:00',
+        startedAt: '2026-12-12T01:05:00Z',
       },
-      generatedAt: '2026-12-12T02:30:00',
+      generatedAt: '2026-12-12T02:30:00Z', // Ф31: зона
     }),
   );
   assert.ok(noTank.includes('не определён'));
@@ -283,7 +287,7 @@ test('2.2.8 battleStreak/dailyGoalProgress/vsAveragePills: честные null �
     done: false,
   });
   assert.equal(PC.dailyGoalProgress({ battles: 7 }, {}), null);
-  assert.equal(PC.dailyGoalProgress({ winrate: null }, { targetWinrate: 60 }), null);
+  assert.equal(PC.dailyGoalProgress({ battles: 5, winrate: null }, { targetWinrate: 60 }), null);
   assert.deepEqual(
     PC.vsAveragePills({ damage: 2500, frags: 2, xp: 900 }, { damage: 1800, frags: 1.1, xp: 750 }),
     { damage: 700, frags: 0.9, xp: 150 },
