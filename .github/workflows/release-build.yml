@@ -85,8 +85,29 @@ jobs:
           # postinstall в релизной сборке не выполняются.
           node tools/ci-retry.cjs -- npm ci --ignore-scripts --no-audit --no-fund
           node node_modules/electron/install.js
+      # Фаза 36 фронт B: тот же класс, что красный fuses-readback в
+      # gate/all #18 — npm run build тянет gates.cjs, которому в
+      # CI-checkout не хватало предпосылок: actionlint/gitleaks нет
+      # (.tools/ в .gitignore, отсутствие = FAIL), e2e SKIP без
+      # playwright-core (SKIP = красный итог gates). Релизный gates
+      # не ослабляем — ставим закреплённые предпосылки поименно.
+      - name: Gate tools (actionlint/gitleaks, закреплённые SHA-256)
+        working-directory: src
+        run: node tools/install-gate-tools.cjs
+      - name: Playwright-core for gates e2e (pinned, CI temp only)
+        shell: pwsh
+        run: |
+          node src/tools/ci-retry.cjs -- npm install --prefix "$env:RUNNER_TEMP\pw" --ignore-scripts --no-audit --no-fund playwright-core@1.65.2
+          $chrome = @(
+            "C:\Program Files\Google\Chrome\Application\chrome.exe",
+            "C:\Program Files (x86)\Google\Chrome\Application\chrome.exe"
+          ) | Where-Object { Test-Path $_ } | Select-Object -First 1
+          if (-not $chrome) { Write-Host "::error::Chrome на раннере не найден — gates e2e не выполнен"; exit 1 }
+          "BLITZ_CHROME_PATH=$chrome" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
       - name: Build packed app (gates + prepackage + electron-builder + pack-asar)
         working-directory: src
+        env:
+          BLITZ_PLAYWRIGHT_CORE: ${{ runner.temp }}\pw\node_modules\playwright-core
         run: npm run build
       # П24BA-MD04: подписанный integrity-манифест после pack-asar
       # (exe финален, fuses применены) и до makensis; ключ — только

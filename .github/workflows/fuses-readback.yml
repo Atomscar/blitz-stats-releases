@@ -63,7 +63,19 @@ jobs:
           node tools/ci-retry.cjs -- npm ci --no-audit --no-fund
       - name: Build packed app (electron-builder dir + pack-asar fuses)
         working-directory: src
-        run: npm run build
+        # Фаза 36 фронт B: НЕ npm run build. Скрипт build тянет весь
+        # gates.cjs (biome+unit+e2e+actionlint+gitleaks+prepackage),
+        # который в CI-зеркале структурно красный: e2e SKIP без
+        # соседнего blitz-stats-web, actionlint/gitleaks нет в
+        # checkout (.tools/ в .gitignore), а biome format на Windows
+        # падал от CRLF-checkout (аннотации корневых конфигов,
+        # gate/all #18). Gates покрыты отдельными job gate/all
+        # (unit/security/workflow-hardening/code-quality/e2e), здесь
+        # цель — упакованный exe и fuses, как в buyer-audit build-once
+        # и build-release: electron-builder + pack-asar напрямую.
+        run: |
+          npx electron-builder --win --dir --x64
+          node tools/pack-asar.js
       - name: Independent fuses readback on packed exe
         working-directory: src
         run: node tools/set-fuses.js --verify "../dist/win-unpacked/Blitz Stats.exe"
