@@ -1,4 +1,4 @@
-// server-license-core.js — 2.3.0, распил server-license-v2.js (1105 строк): константы сервера/публичного ключа, срок ключа,
+// server-license-core.js — 2.3.0, распил server-license-v2.js: константы сервера/ключа, срок ключа,
 const crypto = require('node:crypto');
 const Fingerprint = require('./fingerprint.js'); // ПAN3-230: token 2-of-3
 
@@ -947,7 +947,7 @@ module.exports = {
   offlineGraceAllowsLocalBinding,
   b64urlToBuffer,
   hasDuplicateJsonKeys,
-  readBodyCappedJson, // Ф38-A дедуп чтения тела с капом
+  readBodyCappedJson,
   verifyOfflineToken,
   postJson,
   safeStoreRemove,

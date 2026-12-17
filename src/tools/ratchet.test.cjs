@@ -83,6 +83,21 @@ test('С4/ПIC9: grandfathered cap = факт, новые модули ≤600 с
     const lines = countLines(filePath);
     const cap = capFor(rel);
     if (cap !== undefined) {
+      // Ф39-A: byteCap=факт и у grandfathered. Раньше точная проверка
+      // была только в ветке ≤600, поэтому дедуп Ф38 поднял каноны
+      // (diagnostics-scrub230 +2549 байт) мимо ratchet.test, а упал
+      // только П25BS-01. Люфт на regrow запрещён и по байтам.
+      const byteCapG = (baseline.byteCaps || {})[rel];
+      if (byteCapG !== undefined && fs.statSync(filePath).size !== byteCapG) {
+        violations.push(
+          rel +
+            ': ' +
+            fs.statSync(filePath).size +
+            ' байт != byteCap ' +
+            byteCapG +
+            ' (cap = факт)',
+        );
+      }
       if (lines > cap) violations.push(rel + ': ' + lines + ' > baseline ' + cap);
       else if (lines < cap) {
         violations.push(

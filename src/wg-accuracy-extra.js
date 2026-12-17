@@ -1,5 +1,6 @@
 const Ids = require('./wg-accuracy-ids.js'); // HT17-21: canonical/diff/rollback там (ratchet)
 const { num, counter, replayDedupKey, dataAgeBadge } = require('./wg-accuracy-extra-core230.js'); // headroom: ядро перед родителем
+const Vehicle = require('./wg-accuracy-vehicle.js'); // Ф39-B: vehicle тянет num/counter из extra-core, цикла нет
 const SESSION_IDLE_MS = 30 * 60 * 1000; // п.91: таймаут сессии 30 мин
 const WG_ID_BATCH = 100; // п.89: WG принимает до 100 id в одном запросе
 const epochMs29 = (v) => {
@@ -759,8 +760,7 @@ module.exports = {
   WG_AUTH_CODES,
   replayDedupKey,
   dataAgeBadge,
-  // Совместимость после выноса в wg-accuracy-vehicle.js (лениво: без цикла).
-  parseVehicleProfile: (data, tankId) =>
-    require('./wg-accuracy-vehicle.js').parseVehicleProfile(data, tankId),
-  vehicleProfileFields: () => require('./wg-accuracy-vehicle.js').vehicleProfileFields(),
+  // Совместимость после выноса в wg-accuracy-vehicle.js (те же ссылки ===).
+  parseVehicleProfile: Vehicle.parseVehicleProfile,
+  vehicleProfileFields: Vehicle.vehicleProfileFields,
 };

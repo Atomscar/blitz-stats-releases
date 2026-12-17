@@ -550,7 +550,7 @@ function applyCareerFloor(career, opts) {
               .replace(
                 /<[!]--[\s\S]*?(?:-->|$)|<\/?[A-Za-z][^>]*>?|<![^>]*>?/g,
                 '',
-              ) /* DH1304D16-ZDC06 */
+              ) /*DH1304D16-ZDC06*/
               .replace(/\p{Cf}/gu, ''),
           ]
             .slice(0, 128)

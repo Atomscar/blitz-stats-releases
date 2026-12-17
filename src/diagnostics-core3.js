@@ -1,6 +1,5 @@
-// diagnostics-core3.js — дедуп/гейт/очередь error-отчётов (распил
-// diagnostics.js, порция 2): API родителя прежний (===), validateReport —
-// в core4 ленивым require через родителя; супрессор — core7.
+// diagnostics-core3.js — дедуп/гейт/очередь error-отчётов (распил diagnostics.js, порция 2): API родителя прежний (===),
+// validateReport — прямым require из core4 (Ф39-B: цикл core3<->core4 убран, core4 берёт MAX_REPORT_BYTES из core7); супрессор — core7.
 const AtomicWrite = require('./atomic-write.js');
 const DiagCore2 = require('./diagnostics-core2.js');
 const { scrubText, errorFingerprint, DEVICE_KEY_NAME_RE } = DiagCore2;
@@ -9,7 +8,7 @@ const { ERROR_DEDUP_MAX_ENTRIES, ERROR_LOG_REPEAT_MS, LogRepeatSuppressor } = Di
 const { readNow, capNum, capInt, MAX_QUEUE, MAX_REPORT_BYTES } = DiagCore7;
 const { ERROR_DEDUP_WINDOW_MS, ERROR_REPORT_MAX_PER_HOUR } = DiagCore7;
 const { FLUSH_BACKOFF_BASE_MS, FLUSH_BACKOFF_MAX_MS } = DiagCore7; // группа E: константы в core7
-const validateReport = (r) => require('./diagnostics.js').validateReport(r);
+const { validateReport } = require('./diagnostics-core4.js'); // Ф39-B: та же функция, что реэкспортирует diagnostics.js (===)
 const ReportGuard = require('./report-guard230.js'); // DH1149D16-ZCE01 строгий env-detail очереди — тот же критерий, что allowlist/validate
 
 // ---------- Дедупликация error-отчётов (пакет 6б) ----------

@@ -68,7 +68,7 @@ test('П25BS-03: API родителей после распила прежний
   assert.equal(ota.compareVersions('2.3.0', '2.2.9'), 1);
   assert.equal(ota.isAllowedChannelDownloadUrl('https://evil.example/x.exe'), false);
   const diag = require(path.join(EXE, 'diagnostics-core2.js'));
-  assert.equal(Object.keys(diag).length, 13);
+  assert.equal(Object.keys(diag).length, 14); // Ф39-A: +scrubErr канон дедупа Ф38
   assert.ok(!diag.scrubText('api_key=SECRET123456').includes('SECRET123456'));
   const upd = require(path.join(EXE, 'update-attempts230.js'));
   assert.equal(Object.keys(upd).length, 12);

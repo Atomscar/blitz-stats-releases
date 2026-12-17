@@ -47,42 +47,11 @@ const { readAsarIndex, writeAsar, foldRelPath } = Core2;
 const Core5 = require('./integrity-core5.js');
 const { MANIFEST_REL, MANIFEST_SIG_REL, MANIFEST_EXEMPT, KEY_FILES } = Core5;
 const { checkManifestFreshness, verifyInstall, integrityDetail } = Core5;
+const Core7 = require('./integrity-core7.js'); // Ф39-B: walkInstallDir/repairReportText определены в core7
+const { walkInstallDir, repairReportText } = Core7;
 // ---------- Манифест: сборка, подпись, валидация ----------
-function walkInstallDir(appDir) {
-  const out = [];
-  const walk = (dir, prefix) => {
-    let names;
-    try {
-      names = fs.readdirSync(dir).sort();
-    } catch (_e) {
-      if (globalThis.__blitzNoteSwallowed) globalThis.__blitzNoteSwallowed(_e);
-      // DH0106D17-ZLN15: недоступный каталог — видимый маркер extra,
-      // а не молчаливая пустота.
-      out.push((prefix ? prefix + '/' : '') + '.blitz-unreadable-dir');
-      return;
-    }
-    for (const name of names) {
-      const full = path.join(dir, name);
-      const rel = prefix ? prefix + '/' + name : name;
-      let st;
-      try {
-        st = fs.lstatSync(full);
-      } catch (_e) {
-        out.push(rel + '.blitz-unreadable'); /* DH0106D17-ZLN15 */
-        continue;
-      }
-      if (st.isDirectory() && !st.isSymbolicLink()) walk(full, rel);
-      // (junction на Windows lstat может показать и каталогом, и
-      // симлинком одновременно — за ним не ходим никогда.)
-      // Симлинки/junction и прочее не-файлы тоже перечисляются (не
-      // следуя за ними): extra-скан обязан называть их лишними, а не
-      // делать невидимыми. В поставке их быть не должно.
-      else out.push(rel);
-    }
-  };
-  walk(appDir, '');
-  return out;
-}
+// Ф39-B: walkInstallDir переехал в integrity-core7.js дословно (core5
+// тянул его ленивым require через родителя — цикл integrity<->core5).
 // Собирает ВСЕ поставляемые файлы: каталог установки целиком плюс
 // каждая упакованная запись asar. extraFiles — файлы, которые NSIS
 // докладывает в каталог установки не из win-unpacked
@@ -487,9 +456,7 @@ function buildSwapScript(plan, opts) {
   lines.push('}');
   return lines.join('\r\n') + '\r\n';
 }
-// Распил порция 6 (2.3.0): текст отчёта о ремонте — в integrity-core7.js дословно, API прежний.
-const Core7 = require('./integrity-core7.js');
-const { repairReportText } = Core7;
+// Распил порция 6 (2.3.0): текст отчёта о ремонте — в integrity-core7.js дословно, API прежний (require Core7 выше, Ф39-B).
 
 module.exports = {
   MANIFEST_REL,

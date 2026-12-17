@@ -64,7 +64,7 @@
     if (typeof v !== 'string') return null;
     const clean = [
       ...v.replace(/<[!]--[\s\S]*?(?:-->|$)|<\/?[A-Za-z][^>]*>?|<![^>]*>?/g, ' '),
-    ] /* DH1814D16-ZGH02 только тегоподобное */
+    ] /*DH1814D16-ZGH02 только тегоподобное*/
       .filter((ch) => !/\p{Cf}/u.test(ch))
       .map((ch) => (ch.codePointAt(0) < 32 || ch.codePointAt(0) === 127 ? ' ' : ch))
       .join('')

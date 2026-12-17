@@ -1,12 +1,12 @@
-// diagnostics-core4.js — отчёты самодиагностики (распил
-// diagnostics.js, порция 3, 13 Dec 2026): константы отчётов,
-// CHECK_DEFS и блок validateReport/buildReport дословно, без
-// изменения поведения; API родителя прежний (===).
+// diagnostics-core4.js — отчёты самодиагностики (распил diagnostics.js, порция 3, 13 Dec 2026): константы отчётов,
+// CHECK_DEFS и блок validateReport/buildReport дословно, без изменения поведения; API родителя прежний (===).
 const ReportGuard = require('./report-guard230.js'); // 2.3.0 пакет 2: allowlist/ack/кнопки/окружение
 const DiagCore2 = require('./diagnostics-core2.js'); // распил порция 1: scrub/статусы
 const { scrubText, isValidStatus } = DiagCore2;
-const DiagCore3 = require('./diagnostics-core3.js'); // распил порция 2: лимит размера отчёта
-const { MAX_REPORT_BYTES } = DiagCore3;
+// Ф39-B: MAX_REPORT_BYTES живёт в core7; тянуть его через core3 нельзя —
+// core3 нужен validateReport отсюда, пара core3<->core4 давала цикл
+// (madge supply-chain), маскировавшийся ленивым require через родителя.
+const { MAX_REPORT_BYTES } = require('./diagnostics-core7.js');
 
 const ERROR_REPORT_URL_PLACEHOLDER = '__ERROR_REPORT_URL__';
 const MAX_MASTERY_DIAG_BYTES = 8 * 1024; // диагностика знаков — не больше 8 КиБ

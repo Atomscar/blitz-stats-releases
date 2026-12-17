@@ -64,15 +64,23 @@ test('реэкспорт из integrity.js — та же ссылка (===), API
   // Группа E: + свежесть/cleanReportLine/подпись из core5/core6 (лимиты строк).
   // Ремонт LU-MF: + validateRepairPlan из core3 (628 > 600); публичный
   // API integrity.js выше прежний (40 ключей), помощник наружу не реэкспортируется.
+  // Ф39-B: + KEY_FILES/walkInstallDir/parseManifest (madge sweep: циклы
+  // integrity<->core5 и core5<->core6 через ленивые require родителя).
   assert.deepEqual(Object.keys(Core).sort(), [
+    'KEY_FILES',
     'checkManifestFreshness',
     'cleanReportLine',
+    'parseManifest',
     'repairReportText',
     'safeReportField',
     'signManifest',
     'validateRepairPlan',
     'verifyManifestSignature',
+    'walkInstallDir',
   ]);
+  assert.equal(Integrity.walkInstallDir, Core.walkInstallDir);
+  assert.equal(Integrity.parseManifest, Core.parseManifest);
+  assert.deepEqual(Integrity.KEY_FILES, Core.KEY_FILES.slice());
   assert.equal(Integrity.validateRepairPlan, undefined);
   assert.equal(Integrity.checkManifestFreshness, Core.checkManifestFreshness);
   assert.equal(Integrity.signManifest, Core.signManifest);

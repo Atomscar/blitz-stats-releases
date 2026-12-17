@@ -3,7 +3,7 @@
 const A12 = require('./section-a12.js');
 const A4 = require('./section-a4.js'); // ПCY07-230: stripSecrets для ленты
 const { strictIsoMs, strictCount } = require('./strict-num230.js');
-const { scrubErr: scrubLog } = require('./diagnostics-scrub230.js'); // Ф38-A дедуп scrubErr
+const { scrubErr: scrubLog } = require('./diagnostics-core2.js'); // Ф38-A дедуп, Ф39-A дом канона
 
 function feedId(v) {
   // DH1504-IY05: одна канонизация arena id во всех путях ленты: '007', 7 и ' 7 ' — один бой; 0 и отрицательные — не идентичность.

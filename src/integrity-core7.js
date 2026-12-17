@@ -1,9 +1,16 @@
 // integrity-core7.js — текст отчёта о ремонте (распил порция 6 integrity.js, 2.3.0): дословно, API прежний (===).
+let fs;
+try {
+  fs = require('original-fs');
+} catch (_e) {
+  fs = require('node:fs');
+}
 const crypto = require('node:crypto');
 const path = require('node:path');
 const Core2 = require('./integrity-core2.js');
 const { bytesWord } = require('./delta-blockmap-core230.js'); // П28OH28
-const { ASAR_REL, isAsarEntryPath, isSafeRelPath, isInsideDir } = Core2;
+const { ASAR_REL, ASAR_PREFIX, isAsarEntryPath, isSafeRelPath, isInsideDir } = Core2;
+const { hasDuplicateJsonKeys } = Core2; // Ф39-B: parseManifest
 const { lstatSafe, hasSymlinkComponent, sha256FileRange, foldRelPath } = Core2;
 // Группа E 2.3.0: свежесть манифеста, cleanReportLine и подпись
 // манифеста переехали сюда из core5/core6 (лимиты строк ≤550),
@@ -383,6 +390,158 @@ async function validateRepairPlan(paths, manifest, stagingDir, appDir) {
   }
   return { asarPaths, outsidePaths };
 }
+// Ф39-B (madge sweep supply-chain): KEY_FILES, walkInstallDir и
+// parseManifest живут здесь дословно — core5/core6/integrity тянули их
+// ленивыми require через родителя, что давало циклы integrity<->core5
+// и core5<->core6. core7 зависит только от core2, граф стал DAG;
+// core5/core6/integrity реэкспортируют те же ссылки (===).
+// Ключевые файлы: проверяются первыми при каждом запуске (порядок проверки).
+const KEY_FILES = Object.freeze([
+  'Blitz Stats.exe',
+  ASAR_REL,
+  ASAR_PREFIX + 'main.js',
+  ASAR_PREFIX + 'preload.js',
+  ASAR_PREFIX + 'diagnostics.js',
+  ASAR_PREFIX + 'integrity.js',
+  ASAR_PREFIX + 'package.json',
+  ASAR_PREFIX + 'renderer/index.html',
+  'resources/app-update.yml',
+]);
+function walkInstallDir(appDir) {
+  const out = [];
+  const walk = (dir, prefix) => {
+    let names;
+    try {
+      names = fs.readdirSync(dir).sort();
+    } catch (_e) {
+      if (globalThis.__blitzNoteSwallowed) globalThis.__blitzNoteSwallowed(_e);
+      // DH0106D17-ZLN15: недоступный каталог — видимый маркер extra,
+      // а не молчаливая пустота.
+      out.push((prefix ? prefix + '/' : '') + '.blitz-unreadable-dir');
+      return;
+    }
+    for (const name of names) {
+      const full = path.join(dir, name);
+      const rel = prefix ? prefix + '/' + name : name;
+      let st;
+      try {
+        st = fs.lstatSync(full);
+      } catch (_e) {
+        out.push(rel + '.blitz-unreadable'); /* DH0106D17-ZLN15 */
+        continue;
+      }
+      if (st.isDirectory() && !st.isSymbolicLink()) walk(full, rel);
+      // (junction на Windows lstat может показать и каталогом, и
+      // симлинком одновременно — за ним не ходим никогда.)
+      // Симлинки/junction и прочее не-файлы тоже перечисляются (не
+      // следуя за ними): extra-скан обязан называть их лишними, а не
+      // делать невидимыми. В поставке их быть не должно.
+      else out.push(rel);
+    }
+  };
+  walk(appDir, '');
+  return out;
+}
+function parseManifest(bytes) {
+  if (bytes == null) throw new Error('не манифест целостности Blitz Stats');
+  let m;
+  const text = Buffer.from(bytes).toString('utf8');
+  // KA23-230: дубли ключей — не last-wins, лишние поля — не манифест.
+  if (hasDuplicateJsonKeys(text)) throw new Error('манифест: дублирующиеся ключи');
+  try {
+    m = JSON.parse(text);
+  } catch (e) {
+    throw new Error('манифест целостности не JSON (' + (e?.message || 'ошибка разбора') + ')');
+  }
+  if (!m || m.app !== 'blitz-stats' || m.kind !== 'integrity-manifest') {
+    throw new Error('не манифест целостности Blitz Stats');
+  }
+  for (const k of Object.keys(m)) {
+    if (!['app', 'kind', 'version', 'generatedAt', 'files', 'sequence', 'expiresAt'].includes(k))
+      throw new Error('манифест: лишнее поле ' + k);
+  }
+  if (
+    typeof m.version !== 'string' ||
+    !/^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)(?:-(?:0|[1-9]\d*|\d*[a-zA-Z-][0-9a-zA-Z-]*)(?:\.(?:0|[1-9]\d*|\d*[a-zA-Z-][0-9a-zA-Z-]*))*)?(?:\+[0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*)?$/.test(
+      m.version,
+    )
+  ) {
+    // EQ09: semver prerelease
+    throw new Error('манифест без версии');
+  }
+  if (!m.files || typeof m.files !== 'object' || Array.isArray(m.files)) {
+    throw new Error('манифест без списка файлов');
+  }
+  if (!Object.keys(m.files).length) {
+    // Пустой манифест с валидной подписью дал бы «всё цело» при
+    // непроверенной установке: это не манифест, а дыра.
+    throw new Error('манифест с пустым списком файлов');
+  }
+  if (m.sequence != null && (!Number.isSafeInteger(m.sequence) || m.sequence < 0)) {
+    // ПDH1226D16-ZCN03
+    throw new Error('манифест: sequence');
+  }
+  for (const field of ['generatedAt', 'expiresAt']) {
+    if (m[field] == null) continue;
+    // ПDK4-230 (DK15): дата манифеста — только ISO-строка; число 123
+    // через String()+Date.parse раньше проходило как год 123.
+    if (typeof m[field] !== 'string') throw new Error('манифест: ' + field);
+    // CT36-230: несуществующая дата (2026-02-31) не откатывается Date.
+    const v = m[field];
+    // IO32-230: строгий ISO целиком — пробел вместо T и хвост-мусор
+    // не проходят.
+    const dm =
+      /^(\d{4})-(\d{2})-(\d{2})(?:T(\d{2}):(\d{2})(?::(\d{2})(?:\.\d+)?)?(Z|[+-]\d{2}:?\d{2}))?$/.exec(
+        v,
+      );
+    let valid = !!dm && !Number.isNaN(Date.parse(v));
+    if (dm) {
+      const y = +dm[1];
+      const mo = +dm[2];
+      const day = +dm[3];
+      const leap = y % 4 === 0 && (y % 100 !== 0 || y % 400 === 0);
+      const dim = [31, leap ? 29 : 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31];
+      valid =
+        valid &&
+        mo >= 1 &&
+        mo <= 12 &&
+        day >= 1 &&
+        day <= dim[mo - 1] &&
+        (dm[4] == null || (+dm[4] <= 23 && +dm[5] <= 59 && (dm[6] == null || +dm[6] <= 59))) &&
+        !(
+          dm[7] &&
+          dm[7] !== 'Z' &&
+          (+dm[7].slice(-2) > 59 ||
+            +dm[7].slice(1, 3) * 60 + +dm[7].slice(-2) > (dm[7][0] === '+' ? 840 : 720))
+        ); // П28KY28-LB класс: время манифеста только с зоной -12:00..+14:00
+    }
+    if (!valid) throw new Error('манифест: ' + field);
+  }
+  if (m.generatedAt && m.expiresAt && Date.parse(m.expiresAt) <= Date.parse(m.generatedAt)) {
+    throw new Error('манифест: expiresAt не позже generatedAt');
+  }
+  const seenFold = new Set();
+  for (const rel of Object.keys(m.files)) {
+    // ПBM09: A.js/a.js в манифесте — коллизия на Windows FS.
+    if (seenFold.has(foldRelPath(rel))) throw new Error('манифест: дублирующийся путь ' + rel);
+    seenFold.add(foldRelPath(rel));
+    const f = m.files[rel] || {};
+    for (const k of Object.keys(f)) {
+      if (k !== 'size' && k !== 'sha256') throw new Error('манифест: лишнее поле файла ' + rel);
+    }
+    if (!isSafeRelPath(rel)) throw new Error('манифест: небезопасный путь ' + rel);
+    if (!Number.isSafeInteger(f.size) || f.size < 0) throw new Error('манифест: размер ' + rel); // ПDH1226D16-ZCN03
+    if (!/^[0-9a-f]{64}$/.test(String(f.sha256 || ''))) {
+      throw new Error('манифест: sha256 ' + rel);
+    }
+  }
+  // DH0106D17-ZLN03: частичный манифест — не манифест; полнота после путей/форм.
+  const missingKeyParse230 = KEY_FILES.filter((p) => !Object.hasOwn(m.files, p));
+  if (missingKeyParse230.length)
+    throw new Error('манифест: нет ключевых файлов поставки: ' + missingKeyParse230.join(', '));
+  return m;
+}
+
 module.exports = {
   repairReportText,
   safeReportField,
@@ -391,4 +550,7 @@ module.exports = {
   signManifest,
   verifyManifestSignature,
   validateRepairPlan,
+  KEY_FILES,
+  walkInstallDir,
+  parseManifest,
 };

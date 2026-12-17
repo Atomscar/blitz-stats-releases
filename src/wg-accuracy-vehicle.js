@@ -1,9 +1,9 @@
 // wg-accuracy-vehicle.js — вынесено из wg-accuracy-extra.js (ratchet
 // ≤600): поля и разбор профиля танка энциклопедии. API wg-accuracy.js
 // не меняется (реэкспорт).
-const Extra = require('./wg-accuracy-extra.js');
 const { safeGet } = require('./strict-num230.js'); // Ф38-A дедуп safeGet
-const { num, counter } = Extra;
+// Ф39-B: num/counter — из ядра extra-core напрямую; через extra был цикл extra<->vehicle (madge sweep).
+const { num, counter } = require('./wg-accuracy-extra-core230.js');
 function vehicleProfileFields() {
   return (
     'tank_id,modules,default_profile.hp,default_profile.speed_forward,' +

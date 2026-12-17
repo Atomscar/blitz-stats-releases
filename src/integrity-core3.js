@@ -1,5 +1,5 @@
 // integrity-core3.js — применение ремонта (распил порция 2 integrity.js,
-// 2.3.0): блок дословно; API прежний (===), verifyStagedAsar — ленивым require.
+// 2.3.0): блок дословно; API прежний (===), verifyStagedAsar — прямым require из core5 (Ф39-B).
 let fs;
 try {
   fs = require('original-fs');
@@ -12,7 +12,7 @@ const { ASAR_REL, ASAR_PREFIX, isSafeRelPath, isInsideDir } = Core2;
 const { lstatSafe, hasSymlinkComponent, repairTmpPath, writeTmpExclusiveSync } = Core2;
 const { copyTmpExclusiveSync, makeBackupSync, isRepairBackupPath, pathEndsWithRel } = Core2;
 const { sha256Buffer, sha256FileRange, readAsarIndex, writeAsar } = Core2;
-const verifyStagedAsar = (a, m) => require('./integrity.js').verifyStagedAsar(a, m);
+const { verifyStagedAsar } = require('./integrity-core5.js'); // Ф39-B: напрямую из core5, не лениво через родителя (цикл)
 const { validateRepairPlan } = require('./integrity-core7.js');
 
 // ---------- Применение ремонта ----------

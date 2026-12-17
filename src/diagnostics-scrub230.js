@@ -1,5 +1,5 @@
 // diagnostics-scrub230.js — чистка секретов (вынесено из diagnostics-core2.js, фаза 25 BS: родитель 797 строк > 600).
-// scrubText/scrubObject дословно, поведение не меняется; diagnostics-core2.js ре-экспортирует прежний API 1:1.
+// scrubText/scrubObject дословно; diagnostics-core2.js ре-экспортирует API 1:1. Ф39-A: у byteCap.
 // ---------- Чистка секретов ---------- Те же правила, что redactSecrets в main.js, плюс: - UUID (сырые machine id / SMBIOS UUID) — скрыты; - ключи лицензии XXXX-XXXX-XXXX-XXXX и BS-… — скрыты; - буквальные значения живых секретов из liveSecrets — скрыты. Имя секрета — подстрокой (паттерн Sentry): auth/token/secret/password/ cookie/session/jwt/credential/api-key в любом составном имени, включая JSON-форму "имя": "значение" и заголовки x-*-api-key.
 // П29QV29-QV04: прямая зависимость builder-util-runtime реально используется
 // как второй детектор секретных имён полей (allowlist ниже её перекрывает).
@@ -1613,28 +1613,4 @@ function scrubObject(value, liveSecrets, depth, seen) { // П28NH28-NH10: memo �
   let result; try { result = scrubObjectInner230(value, liveSecrets, depth, st); } catch { result = '[скрыто: getter]'; }
   if (isObj) { st.anc.delete(value); if (!st.done) st.done = new WeakSet(); st.done.add(value); } return result;
 }
-// Ф38-A дедуп: scrubErr дословно из replay-stream230.js/section-a12-main.js.
-function scrubErr(e) {
-  let s = '';
-  try {
-    s = String(e && e.message ? e.message : e == null ? '' : e).slice(0, 2000);
-  } catch (_e) {
-    s = 'неизвестная ошибка';
-  }
-  return s
-    .replace(
-      /(?<![\p{L}\d_-])(?!(?:author(?:[_-]?name|s)?|token[_-]?count|hotkeys?|keyboard|keybinds?|monkey|hockey|donkey|turkey)["']?\s*(?:[:=]|\s))((?:ключ(?:\s+(?:активации|лицензии|доступа|wg|wargaming|api|ssh))?|лицензионный\s+ключ|секретный\s+ключ|код(?:\s+активации)?|токен|секрет|пароль|логин|никнейм|ник|[A-Za-z0-9_-]{0,64}(?:api[-_]?key|access[-_]?token|refresh[-_]?token|licen[cs]e(?:[-_]?key)?|activation(?:[-_]?key|[-_]?code)?|private[-_]?key|secret(?:[-_]?key)?|token|password|passwd|passphrase|credential|auth|cookie|session|bearer|jwt|key|code|login|username)[A-Za-z0-9_-]{0,64}))["']?\s*(?:(?:это|is)\s+|[:=]\s*|->\s*|=>\s*|\s+-\s+|\s+)["'(`[]?(?:(?:BS[-_ ])?[A-Za-z0-9]{4}(?:(?:\s+|[-_.]\s*)[A-Za-z0-9]{4}){3,}|(?:[A-Z0-9]{4,8}|(?=[a-z0-9]*\d)[a-z0-9]{4,8})(?:(?:\s+|[-_.]\s*)(?:[A-Z0-9]{4,8}|(?=[a-z0-9]*\d)[a-z0-9]{4,8})){2,})(?![A-Za-z0-9])/giu,
-      '$1=[скрыто]',
-    ) // DH0814D16-ZD01 групповой ключ после подписи целиком, хвост групп не остаётся
-    .replace(
-      /(?<![A-Za-z0-9])(?:BS[-_ ])?[A-Za-z0-9]{4}(?:(?:\s+|[-_.]\s*)[A-Za-z0-9]{4}){3,}(?![A-Za-z0-9])|(?<![A-Za-z0-9])BS[-_][A-Za-z0-9]{4}(?:[-_][A-Za-z0-9]{1,4})+(?![A-Za-z0-9])|(?<![A-Za-z0-9])(?:[0-9a-fA-F]{8}(?:\s+|[-_.]\s*)){3}[0-9a-fA-F]{8}(?![A-Za-z0-9])/g,
-      '[скрыто: ключ]',
-    ) // DH0814D16-ZD01 голый групповой ключ целиком, паритет поверхностей
-    .replace(
-      /(?<![A-Za-z0-9_-])(?!(?:author(?:[_-]?name|s)?|token[_-]?count|hotkey|hotkeys|keyboard|keybinds?|monkey|hockey|donkey|turkey)["']?(?:\s*(?:[:=]|->|=>)|\s+is\s|\s))([A-Za-z0-9_-]{0,64}(?:authorization|access[-_]?token|refresh[-_]?token|api[-_]?key|apiToken|token|secret|password|passwd|pwd|hwid|session|application[-_]?id|licen[cs]e[-_]?key|cookie|bearer|jwt|auth|key)[A-Za-z0-9_-]{0,64})(["']?\s*(?:[:=]|->|=>)\s*["']?|\s+is\s+|\s+)(?:bearer\s+)?[^\s"',;\]}]+/gi, // KX15-230
-      '$1=[скрыто]',
-    )
-    .replace(/\bBearer\s+\S+/gi, 'Bearer [скрыто]')
-    .slice(0, 500);
-}
-module.exports = { scrubText, scrubObject, DEVICE_KEY_NAME_RE, hideLabelledZJR230, scrubErr }; // Ф38-A дедуп hideLabelled
+module.exports = { scrubText, scrubObject, DEVICE_KEY_NAME_RE, hideLabelledZJR230 };

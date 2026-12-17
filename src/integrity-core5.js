@@ -2,29 +2,22 @@
 // integrity.js, 2.3.0): свежесть/verifyInstall/деталь дословно, API прежний (===).
 const path = require('node:path');
 const Core2 = require('./integrity-core2.js');
-const { checkManifestFreshness, cleanReportLine } = require('./integrity-core7.js'); // группа E: лимит строк
+const {
+  checkManifestFreshness,
+  cleanReportLine,
+  KEY_FILES,
+  walkInstallDir,
+  parseManifest,
+  verifyManifestSignature,
+} = require('./integrity-core7.js'); // группа E + Ф39-B: без ленивых require через родителя
 const { ASAR_REL, ASAR_PREFIX, isAsarEntryPath, isSafeRelPath, foldRelPath } = Core2; // DH1404D16-ZDV04
 const { lstatSafe, readAsarIndex, sha256FileRange } = Core2;
-const walkInstallDir = (...a) => require('./integrity.js').walkInstallDir(...a);
-const parseManifest = (b) => require('./integrity.js').parseManifest(b);
-const verifyManifestSignature = (...a) => require('./integrity.js').verifyManifestSignature(...a);
 const MANIFEST_REL = 'resources/integrity-manifest.json';
 const MANIFEST_SIG_REL = 'resources/integrity-manifest.json.sig';
 // Файлы вне манифеста (заморожен; наружу родитель отдаёт копию).
 // biome-ignore format: компактно (лимит строк); .blitz-stats-install пишет NSIS после манифеста (П25CS-QG01)
 const MANIFEST_EXEMPT = Object.freeze([MANIFEST_REL, MANIFEST_SIG_REL, 'Uninstall.exe', '.blitz-stats-install', '.blitz-stats-staging', '.blitz-stats-backup']); // П25CW-QS01 собственные маркеры NSIS после падения не чужие файлы
-// Ключевые файлы: проверяются первыми при каждом запуске (порядок проверки).
-const KEY_FILES = Object.freeze([
-  'Blitz Stats.exe',
-  ASAR_REL,
-  ASAR_PREFIX + 'main.js',
-  ASAR_PREFIX + 'preload.js',
-  ASAR_PREFIX + 'diagnostics.js',
-  ASAR_PREFIX + 'integrity.js',
-  ASAR_PREFIX + 'package.json',
-  ASAR_PREFIX + 'renderer/index.html',
-  'resources/app-update.yml',
-]);
+// Ф39-B: KEY_FILES определён в integrity-core7.js, здесь реэкспорт той же ссылки.
 // ---------- Проверка установки по манифесту ----------
 // mode 'key' — только ключевые файлы (быстрая проверка при запуске);
 // mode 'full' — все файлы манифеста + поиск лишних файлов.

@@ -1,20 +1,22 @@
 {
   "$schema": "https://knip.dev/schema.json",
-  "entry": ["web-blitz.js", "server-snapshots.js"],
-  "project": [
-    "blitz-db.js",
-    "blitz-store-backup.js",
-    "commitlint.config.js",
-    "diagnostics-web.js",
-    "game-features.js",
-    "lint-staged.config.js",
-    "p1-features.js",
-    "premium-look.js",
-    "server-snapshots.js",
-    "sw.js",
-    "tank-specs.js",
+  "entry": [
     "web-blitz.js",
-    "web-features.js",
-    "web-ideas.js"
-  ]
+    "tools/heartbeat-ping.js",
+    "tools/lockfile-audit.cjs",
+    "tools/server-snapshots.js",
+    "tools/wg-probe.cjs",
+    "tools/crash-receiver/worker.js",
+    "tools/crash-receiver/worker.test.mjs",
+    "tools/feedback-receiver/worker.js",
+    "eslint.security.config.cjs"
+  ],
+  "project": [
+    "tools/*.{js,cjs}",
+    "tools/crash-receiver/*.{js,mjs}",
+    "tools/feedback-receiver/*.js"
+  ],
+  "ignoreDependencies": ["@commitlint/cli", "eslint", "husky", "lint-staged"],
+  "ignoreBinaries": ["commitlint", "lint-staged", "husky"],
+  "github-actions": false
 }

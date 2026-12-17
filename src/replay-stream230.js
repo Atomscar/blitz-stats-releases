@@ -19,7 +19,7 @@
 const fs = require('node:fs');
 const path = require('node:path');
 const Source = require('./replay-source230.js');
-const { scrubErr } = require('./diagnostics-scrub230.js'); // Ф38-A дедуп scrubErr
+const { scrubErr } = require('./diagnostics-core2.js'); // Ф38-A дедуп, Ф39-A дом канона
 const { cleanStreamValue } = require('./replay-parser-core3.js'); // П28MU28-MU01
 // fillStreams подгружается лениво в refillPendingStreams: модуль
 // лёгкий и require-ится в main при старте, а пул воркеров/парсер
