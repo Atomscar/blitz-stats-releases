@@ -19,13 +19,22 @@ const { createRequire } = require('node:module');
 
 const requireHere = createRequire(__filename);
 const Lic = requireHere('../server-license-v2.js');
+const Fingerprint = requireHere('../fingerprint.js');
 
 const TEST_KEY = 'BS-TEST-0000-1111-2222-3333';
 const BAD_KEY = 'BS-BAD-0000-0000-0000-0000';
-const KEY_ID = 'test-key-0001';
+// GX04: реальный Worker выдаёт keyId=sha256('license-key:'+norm)[:16].
+const KEY_ID = crypto
+  .createHash('sha256')
+  .update('license-key:' + TEST_KEY.toUpperCase().replace(/[^A-Z0-9]/g, ''), 'utf8')
+  .digest('hex')
+  .slice(0, 16);
+// Фаза31: fingerprint = combinedHash(components) (OZ06/ZCD01).
+const FP_COMPONENTS = { board: 'b'.repeat(64), disk: 'c'.repeat(64), uuid: 'd'.repeat(64) };
 const FP = {
-  fingerprint: 'test-hwid-' + 'a'.repeat(16),
-  components: { cpu: 'test-cpu', board: 'test-board', disk: 'test-disk' },
+  fingerprint: Fingerprint._combinedHash(FP_COMPONENTS),
+  components: FP_COMPONENTS,
+  available: 3,
 };
 const GRACE_MS = 14 * 24 * 60 * 60 * 1000;
 
@@ -49,12 +58,16 @@ function makeMockServer() {
   function issueToken() {
     const now = Date.now();
     return signToken({
+      typ: 'license',
+      aud: 'blitz-stats-license',
+      kid: 'ed25519-1',
       keyId: KEY_ID,
       plan: 'pro',
       exp: now + GRACE_MS,
       expiresAt: null,
       iat: now,
       fingerprint: FP.fingerprint,
+      components: FP.components,
     });
   }
   const server = http.createServer((req, res) => {
@@ -67,7 +80,7 @@ function makeMockServer() {
       try {
         body = JSON.parse(raw || '{}');
       } catch (_e) {
-        /* пустое/битое тело — как неизвестный ключ */
+        void _e; // пустое/битое тело — как неизвестный ключ
       }
       const send = (obj) => {
         res.writeHead(200, { 'content-type': 'application/json' });
@@ -180,7 +193,9 @@ test('баг 10: активация -> рестарт -> PRO (офлайн-то�
   assert.equal(act.plan, 'pro', 'план должен быть pro');
   assert.equal(typeof act.token, 'string', 'токен должен вернуться');
   assert.equal(act.token.split('.').length, 2, 'токен вида payload.sig');
-  // Токен сохранён в safeStorage (файл) — именно это терялось в баге 10.
+  // CJ03: токен пишет вызывающий (main) после принятия вердикта —
+  // модуль сам store не трогает (поздний ответ после таймаута).
+  deps1.safeStorage.set(Lic.OFFLINE_TOKEN_KEY, act.token);
   const stored = readStore(storeFile)[Lic.OFFLINE_TOKEN_KEY];
   assert.equal(stored, act.token, 'токен должен лечь в safeStorage');
   // Подпись токена проверяется тестовым публичным ключом.
@@ -207,6 +222,7 @@ test('баг 10: активация -> рестарт -> PRO (офлайн-то�
   const viaServer = await Lic.checkLicenseAtStartup(deps3, TEST_KEY, FP);
   assert.equal(viaServer.source, 'server', 'источник — сервер');
   assert.equal(viaServer.pro, true, 'онлайн-валидация даёт PRO');
+  deps3.safeStorage.set(Lic.OFFLINE_TOKEN_KEY, viaServer.token);
   assert.equal(
     readStore(storeFile)[Lic.OFFLINE_TOKEN_KEY] !== undefined,
     true,
@@ -248,6 +264,11 @@ test('verifyOfflineToken: подделка, просрочка, мусор', () 
 
   // Просроченный токен (подписан, но exp в прошлом).
   const expired = mock.signToken({
+    typ: 'license',
+    aud: 'blitz-stats-license',
+    kid: 'ed25519-1',
+    fingerprint: FP.fingerprint,
+    iat: Date.now() - GRACE_MS - 1000,
     keyId: KEY_ID,
     plan: 'pro',
     exp: Date.now() - 1000,

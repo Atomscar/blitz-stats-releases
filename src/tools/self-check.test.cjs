@@ -532,3 +532,65 @@ test('2.2.9 ПСЕЛФ: residual — пакет, AI-фильтр, история
   q = SelfCheck.sanitizeQuests([{ target: 10, progress: 0, unlockedAt: '2999-01-01' }]);
   assert.equal(q[0].done, false);
 });
+
+test('KV-230: аномалии без боёв, layout strict/scrub, career/session residual', () => {
+  assert.equal(
+    SelfCheck.detectAnomalies([{ date: '2026-12-01', wins: 999, damage: 999999 }]).ok,
+    false,
+  );
+  const lay = SelfCheck.analyzeLayout([
+    {
+      scope: 's token=FAKESECRET1',
+      elements: [
+        {
+          x: 0,
+          y: 0,
+          width: 10,
+          height: 10,
+          position: 'STATIC',
+          parentKey: 'p',
+          label: 'btn token=FAKESECRET1',
+          interactive: true,
+          disabled: 'false',
+        },
+        {
+          x: 0,
+          y: 0,
+          width: 10,
+          height: 10,
+          position: 'STATIC',
+          parentKey: 'p',
+          label: 'b',
+        },
+      ],
+    },
+  ]);
+  assert.equal(lay.counts.smallTargets, 1);
+  assert.equal(lay.counts.overlaps, 1);
+  assert.ok(!JSON.stringify(lay).includes('FAKESECRET1'));
+  assert.equal(SelfCheck.contrastRatio('rgb(0x10,0,0)', 'rgb(0,0,0)'), null);
+  const r = SelfCheck.validateStats({
+    career: { battles: 10, wins: 999, losses: 999, apiMaxFrags: 999, survived: 10.5 },
+    session: { battles: 10, wins: 5, contradiction: 'false', startedAt: NaN },
+    dynamics: {
+      today: {
+        hasData: false,
+        battles: 100,
+        wins: 10,
+        damage: 1000,
+        winrate: 99,
+        avgDamage: 9999,
+        fromDate: '2099-01-01',
+        toDate: '2020-01-01',
+      },
+    },
+  });
+  assert.equal(r.sanitized.career.wins, null);
+  assert.equal(r.sanitized.career.apiMaxFrags, null);
+  assert.equal(r.sanitized.career.survived, null);
+  assert.equal(r.sanitized.session.contradiction, null);
+  assert.equal(r.sanitized.session.startedAt, null);
+  assert.equal(r.sanitized.dynamics.today.winrate, 10);
+  assert.equal(r.sanitized.dynamics.today.avgDamage, 10);
+  assert.equal(r.sanitized.dynamics.today.fromDate, null);
+});

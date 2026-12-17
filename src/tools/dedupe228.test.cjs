@@ -7,7 +7,10 @@ const fs = require('node:fs');
 const path = require('node:path');
 const D = require('../dedupe228.js');
 
-const html = fs.readFileSync(path.join(__dirname, '..', 'renderer', 'index.html'), 'utf8');
+// Фронт B 2в: widgetPanelHtml вынесена в renderer/widget-panel230.js.
+const html =
+  fs.readFileSync(path.join(__dirname, '..', 'renderer', 'index.html'), 'utf8') +
+  fs.readFileSync(path.join(__dirname, '..', 'renderer', 'widget-panel230.js'), 'utf8');
 
 test('ПЧ свежий store: дефолты без дублей, миграция только guard', () => {
   const fresh = {
@@ -102,18 +105,24 @@ test('ПЧ UI: шапка без дублей домой/проблемы, на�
   assert.ok(!html.includes('id="btnHome"'), 'Главная дублировала логотип и вкладку');
   assert.ok(!html.includes('id="btnReportHeaderExe"'), 'Проблема дублировала Диагностику');
   assert.ok(html.includes('id="btnDiagDot"'));
-  for (const id of [
-    'btnReportExe',
-    'btnReportSettingsExe',
-    'btnReportBug',
-    'btnBetaExe',
-    'btnWhatsNew"',
-  ]) {
+  for (const id of ['btnReportExe', 'btnReportSettingsExe', 'btnReportBug', 'btnBetaExe']) {
     assert.ok(!html.includes(`id="${id}`), id + ' убран');
   }
   assert.ok(html.includes('id="btnWhatsNewMain"'), 'Что нового в шапке осталось');
+  // Фаза31: CC08-230 — «Что нового» в настройках возвращено намеренно
+  // (история версий из настроек, как web), ровно одна такая кнопка.
+  assert.equal(
+    (html.match(/id="btnWhatsNew"/g) || []).length,
+    1,
+    'Что нового в настройках ровно одна',
+  );
   assert.ok(html.includes('id="inBetaChannel"'), 'бета-канал одной галочкой остался');
-  assert.ok(html.includes('id="inDiagReport"'), 'форма отчёта в диагностике осталась');
+  const diagLicense = fs.readFileSync(
+    path.join(__dirname, '..', 'renderer', 'diag-license230.js'),
+    'utf8',
+  );
+  const reportForms = (html + diagLicense).split('id="inDiagReport"').length - 1;
+  assert.equal(reportForms, 1, 'форма отчёта в диагностике ровно одна (diag-license230.js)');
 });
 
 test('ПЧ UI: пресета попапа нет — шаблон и время показа остались', () => {
@@ -125,4 +134,23 @@ test('ПЧ UI: пресета попапа нет — шаблон и время
 test('ПЧ UI: фона «Прозрачный» нет — непрозрачность 0% делает то же', () => {
   assert.ok(!html.includes("['transparent', 'Прозрачный']"));
   assert.ok(html.includes("['tank', 'С картинкой танка']"));
+});
+
+test('ПРЕЗ-230 AZ18: воскрешение hoverDim — полный fold, мёртвый ключ — без сброса opacity', () => {
+  const r = D.migrateDedupe({
+    dedupeMigrated228: true,
+    widgetHoverDim: true,
+    widgetBg: 'transparent',
+    widgetOpacity: 0.8,
+  });
+  assert.equal(r.settings.widgetHoverDim, false);
+  assert.equal(r.settings.widgetBg, 'dark');
+  assert.equal(r.settings.widgetOpacity, 0);
+  const dead = D.migrateDedupe({
+    dedupeMigrated228: true,
+    popupPreset: 'x',
+    widgetBg: 'transparent',
+    widgetOpacity: 0.8,
+  });
+  assert.equal(dead.settings.widgetOpacity, 0.8);
 });

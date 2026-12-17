@@ -104,7 +104,7 @@ test('событие совета: рекорд > тильт > бой; агре�
     null,
   );
   const ev = WA.adviceEvent({
-    lastBattle: { id: 3, battles: 1, win: true, damage: 3200 },
+    lastBattle: { battles: 1, win: true, damage: 3200 }, // FB06: id только у lb != тот же бой
     results,
   });
   assert.equal(ev.kind, 'record');
@@ -120,7 +120,7 @@ test('событие совета: рекорд > тильт > бой; агре�
   );
   assert.equal(
     WA.adviceEvent({
-      lastBattle: { id: 4, battles: 1, win: false, damage: 700 },
+      lastBattle: { battles: 1, win: false, damage: 700 },
       results: tiltResults,
     }).kind,
     'tilt',
@@ -132,8 +132,7 @@ test('событие совета: рекорд > тильт > бой; агре�
   // Первый бой сессии — не «рекорд».
   const first = WA.sessionResults([], hist([[true, 5000]]), null);
   assert.equal(
-    WA.adviceEvent({ lastBattle: { id: 6, battles: 1, win: true, damage: 5000 }, results: first })
-      .kind,
+    WA.adviceEvent({ lastBattle: { battles: 1, win: true, damage: 5000 }, results: first }).kind,
     'battle',
   );
 });
@@ -161,8 +160,8 @@ function factsFor(kind) {
         );
   const lb =
     kind === 'tilt'
-      ? { id: 1, battles: 1, win: false, damage: 700 }
-      : { id: 2, battles: 1, win: true, damage: 2500 };
+      ? { battles: 1, win: false, damage: 700 }
+      : { battles: 1, win: true, damage: 2500 };
   const ev = WA.adviceEvent({ lastBattle: lb, results });
   return WA.adviceFacts({
     event: ev,
@@ -180,8 +179,8 @@ test('локальный совет: одна строка, реальные ц�
     assert.ok(!/выводов нет/i.test(text), text);
   }
   assert.match(WA.localAdvice(factsFor('tilt')), /3 поражения подряд/);
-  assert.match(WA.localAdvice(factsFor('battle')), /2500/);
-  assert.match(WA.localAdvice(factsFor('battle')), /2650/); // ПИИ: цель выше темпа 2500, не среднее карьеры 1841
+  assert.match(WA.localAdvice(factsFor('battle')), /2[\s\u00a0]500/);
+  assert.match(WA.localAdvice(factsFor('battle')), /2[\s\u00a0]650/); // ПИИ: цель выше темпа 2500, не среднее карьеры 1841
 });
 
 test('валидация совета шлюза: валидный проходит, выдуманные цифры отклоняются', () => {
@@ -274,9 +273,9 @@ test('ПИИ сильная сессия 2/2821/100% Charlemagne VIII: цель 
   assert.equal(f.targetDamage, 2950); // 2821*1.05=2962 -> 2950, выше темпа
   const text = WA.localAdvice(f);
   assert.match(text, /Сильный старт на Charlemagne \(VIII\)/);
-  assert.match(text, /2 боя, винрейт 100%, ср\. урон 2821/);
+  assert.match(text, /2 боя, винрейт 100%, ср\. урон 2[\s\u00a0]821/);
   assert.match(text, /Выборка мала/);
-  assert.match(text, /Цель — 2950/);
+  assert.match(text, /Цель — 2[\s\u00a0]950/);
   assert.ok(!/1538/.test(text), text);
   assert.ok(text.length <= WA.ADVICE_MAX_CHARS && !/[*#\n]/.test(text), text);
 });
@@ -285,10 +284,10 @@ test('ПИИ валидатор ловит плохой совет «не мен
   const f = STRONG();
   const bad = WA.validateAdvice('Следующий бой постарайся нанести не менее 1538 урона.', f);
   assert.equal(bad.ok, false);
-  assert.match(bad.reason, /target-below-pace:1538/);
+  assert.match(bad.reason, /target-not-fact:1538/); // явная цель != targetDamage — точнее below-pace
   assert.equal(WA.validateAdvice('Цель на бой — 1538 урона, так держать.', f).ok, false);
   const good = WA.validateAdvice(
-    'Сильный старт на Charlemagne (VIII): ср. урон 2821, цель — не ниже 2950.',
+    'Сильный старт на Charlemagne (VIII): ср. урон 2821, выборка мала, цель — не ниже 2950.', // П28JV-KG15,
     f,
   );
   assert.equal(good.ok, true, JSON.stringify(good));
@@ -311,10 +310,10 @@ test('ПИИ слабая сессия: честно, конкретное де�
   const text = WA.localAdvice(f);
   assert.match(
     text,
-    /Сессия проседает на Charlemagne \(VIII\): ср\. урон 900, среднее на танке 1900/,
+    /Сессия проседает на Charlemagne \(VIII\): ср\. урон 900, среднее танка 1[\s\u00a0]900/,
   );
   assert.match(text, /Не выезжай первым \(выживаемость 20%\)/);
-  assert.match(text, /Цель — 1300/);
+  assert.match(text, /Цель — 1[\s\u00a0]300/);
   assert.ok(text.length <= WA.ADVICE_MAX_CHARS, text);
 });
 
@@ -332,7 +331,7 @@ test('ПИИ слабая точность и танк без среднего: 
     tank: { name: 'Type 59', tier: 8, type: 'mediumTank', avgDamage: null },
   });
   assert.equal(noAvg.baselineKind, 'career');
-  assert.match(WA.localAdvice(noAvg), /среднее карьеры 1841/);
+  assert.match(WA.localAdvice(noAvg), /среднее карьеры 1[\s\u00a0]841/);
   assert.match(WA.localAdvice(noAvg), /Вторая линия, меняй фланг после выстрела/);
   assert.match(WA.advicePromptText(noAvg), /среднего урона на танке нет/);
 });
@@ -353,7 +352,7 @@ test('ПИИ мало боёв и нет сессии: оговорка выбо
   });
   assert.match(
     WA.localAdvice(none),
-    /Сессии пока нет\. Цель на первый бой — не ниже 1850 урона на ИС-7 \(X\)/,
+    /Сессии пока нет\. Цель на первый бой — не ниже 1[\s\u00a0]850 урона на ИС-7 \(X\)/,
   );
   const empty = piiFacts({ lastBattle: {}, session: { battles: 0 }, career: {} });
   assert.equal(empty.targetDamage, null);
@@ -363,11 +362,11 @@ test('ПИИ мало боёв и нет сессии: оговорка выбо
 test('ПИИ промпт шлюза/ключей: сессия, танк, уровень, запрет цели ниже темпа', () => {
   const text = WA.advicePromptText(STRONG());
   assert.match(text, /Танк: Charlemagne, уровень 8/);
-  assert.match(text, /Сессия: боёв 2, побед 2, винрейт 100%, средний урон 2821/);
+  assert.match(text, /Сессия: боёв 2, побед 2, винрейт 100%, средний урон 2[\s\u00a0]821/);
   assert.match(text, /СИЛЬНАЯ сессия/);
-  assert.match(text, /цель ниже темпа 2821 ЗАПРЕЩЕНА/);
+  assert.match(text, /цель ниже темпа 2[\s\u00a0]821 ЗАПРЕЩЕНА/);
   assert.match(text, /Выборка мала \(2 боя\)/);
-  assert.match(text, /Цель по урону на следующий бой: 2950/);
+  assert.match(text, /Цель по урону на следующий бой: 2[\s\u00a0]950/);
   assert.match(text, /Побед подряд: 2/);
 });
 

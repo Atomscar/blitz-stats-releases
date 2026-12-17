@@ -1,0 +1,106 @@
+{
+  "date": "2026-12-13",
+  "artifact": "dist/win-unpacked/resources/app.asar",
+  "note": "реальный asar; пара смоделирована правкой внутри store-asar, не два релиза; brotli-11 пропущен (минуты CPU на 34МБ), полный замер отдельным прогоном",
+  "sameLengthEdit": {
+    "oldBytes": 34416973,
+    "newBytes": 34416973,
+    "chunkBytes": 8388608,
+    "oldBlocks": 5,
+    "newBlocks": 5,
+    "plan": {
+      "copyBytes": 26028365,
+      "changedBlocks": 1,
+      "totalBlocks": 5,
+      "downloadOps": 1
+    },
+    "downloadBytes": 8388608,
+    "downloadPercentOfFull": 24.37,
+    "compressionNew": [
+      {
+        "name": "store",
+        "bytes": 34416973,
+        "ms": 0,
+        "ratioPercent": 100
+      },
+      {
+        "name": "gzip-9",
+        "bytes": 19933264,
+        "ms": 5901,
+        "ratioPercent": 57.92
+      },
+      {
+        "name": "zstd-19",
+        "bytes": 16386765,
+        "ms": 47330,
+        "ratioPercent": 47.61
+      }
+    ]
+  },
+  "insertionShift": {
+    "oldBytes": 34416973,
+    "newBytes": 34417005,
+    "chunkBytes": 8388608,
+    "oldBlocks": 5,
+    "newBlocks": 5,
+    "plan": {
+      "copyBytes": 0,
+      "changedBlocks": 5,
+      "totalBlocks": 5,
+      "downloadOps": 1
+    },
+    "downloadBytes": 34417005,
+    "downloadPercentOfFull": 100,
+    "compressionNew": [
+      {
+        "name": "store",
+        "bytes": 34417005,
+        "ms": 0,
+        "ratioPercent": 100
+      },
+      {
+        "name": "gzip-9",
+        "bytes": 19933304,
+        "ms": 7249,
+        "ratioPercent": 57.92
+      },
+      {
+        "name": "zstd-19",
+        "bytes": 16387201,
+        "ms": 42219,
+        "ratioPercent": 47.61
+      }
+    ]
+  },
+  "chunkSweep": [
+    {
+      "chunkBytes": 65536,
+      "sameLengthDownloadBytes": 65536,
+      "sameLengthPercent": 0.19,
+      "insertionDownloadBytes": 32844141,
+      "insertionPercent": 95.43
+    },
+    {
+      "chunkBytes": 262144,
+      "sameLengthDownloadBytes": 262144,
+      "sameLengthPercent": 0.76,
+      "insertionDownloadBytes": 32844141,
+      "insertionPercent": 95.43
+    },
+    {
+      "chunkBytes": 1048576,
+      "sameLengthDownloadBytes": 1048576,
+      "sameLengthPercent": 3.05,
+      "insertionDownloadBytes": 33368429,
+      "insertionPercent": 96.95
+    },
+    {
+      "chunkBytes": 8388608,
+      "sameLengthDownloadBytes": 8388608,
+      "sameLengthPercent": 24.37,
+      "insertionDownloadBytes": 34417005,
+      "insertionPercent": 100
+    }
+  ],
+  "conclusion": "Фиксированные блоки: правка той же длины дёшева на мелком chunk, вставка со сдвигом хвоста убивает дельту (95-100%) при любом chunk. Выигрыш compression payload: gzip-9 57.92%, zstd-19 47.61% от store. Решение maximum+preCompressed — только по паре релизных установщиков CI Windows."
+}

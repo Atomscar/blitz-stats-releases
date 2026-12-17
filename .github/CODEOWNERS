@@ -1,0 +1,9 @@
+# BV33: изменения workflow и CI-конфигов — только с ревью владельца.
+/.github/workflows/ @Atomscar
+/.github/CODEOWNERS @Atomscar
+# ПDT7-230: release-критичные файлы — ревью владельца, не только workflows.
+/installer.nsi @Atomscar
+/portable.nsi @Atomscar
+/biome.json @Atomscar
+/src/package.json @Atomscar
+/src/tools/ @Atomscar

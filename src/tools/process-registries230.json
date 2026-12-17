@@ -1,0 +1,75 @@
+{
+  "note": "ППРОЦ8: support mining + bus-factor реестры. Класс обращений x>=3 без gateRef = красный; критичная система с одним владельцем без runbook = красный (process-gates230 checkTree).",
+  "systems": [
+    {
+      "name": "OTA-канал",
+      "critical": true,
+      "owners": ["владелец"],
+      "runbook": "docs/runbooks-230.md#runbook-плохой-ota-релиз"
+    },
+    {
+      "name": "лицензионный сервер",
+      "critical": true,
+      "owners": ["владелец"],
+      "runbook": "docs/runbooks-230.md"
+    },
+    {
+      "name": "AI-шлюз",
+      "critical": true,
+      "owners": ["владелец"],
+      "runbook": "docs/runbooks-230.md#runbook-ai-шлюз--llm-советы-деградировали"
+    },
+    {
+      "name": "релизная сборка",
+      "critical": true,
+      "owners": ["владелец"],
+      "runbook": "docs/runbooks-230.md#prr-production-readiness-review-перед-релизом"
+    }
+  ],
+  "support": [],
+  "reviewedAt": "2026-12-13",
+  "prr": [
+    {
+      "id": "gate-all-green",
+      "owner": "владелец",
+      "gateRef": "gate/all (exe+web) required check"
+    },
+    {
+      "id": "attestations-verify",
+      "owner": "владелец",
+      "gateRef": "av-release-gate gh attestation verify"
+    },
+    {
+      "id": "stryker-break",
+      "owner": "владелец",
+      "gateRef": "mutation nightly + process-gates230 --stryker-break"
+    },
+    {
+      "id": "libyears-eol",
+      "owner": "владелец",
+      "gateRef": "process-nightly --fill-libyears + --libyears"
+    },
+    {
+      "id": "pc-smoke-buyer-audit",
+      "owner": "владелец",
+      "gateRef": "buyer-audit + smoke на ПК владельца (свежий профиль)"
+    },
+    {
+      "id": "rollback-ready",
+      "owner": "владелец",
+      "gateRef": "runbooks-230 откат OTA, rehearsal с замером времени"
+    }
+  ],
+  "naiveUser": {
+    "status": "не выполнен: нужен живой человек без контекста с владельцем",
+    "rounds": []
+  },
+  "busDrill": {
+    "status": "не выполнен: второй человек по runbook ещё не делал откат/проверку аттестаций",
+    "lastDrill": null
+  },
+  "strykerBreak": {
+    "pending": true,
+    "reason": "первый ночной замер не выполнен; break ставится по score (floor-5), дальше только вверх"
+  }
+}

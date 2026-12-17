@@ -36,206 +36,20 @@
 //  - Триал нельзя «перезапустить» локально: удаление файлов/переустановка
 //    не создаёт новый триал — сервер помнит HWID и email (см. trial-server).
 
-const TRIAL_DAYS = 3;
-const TRIAL_OFFLINE_GRACE_DAYS = 2;
-const WARN_AFTER_DAYS = 1;
-const DAY_MS = 24 * 60 * 60 * 1000;
-
-const STATES = Object.freeze([
-  'NO_TRIAL',
-  'TRIAL_ACTIVE',
-  'TRIAL_GRACE',
-  'TRIAL_EXPIRED',
-  'TRIAL_DENIED_DUPLICATE',
-  'TRIAL_REVOKED',
-  'NETWORK_ERROR',
-]);
-
-/**
- * evaluateTrial({ now, token, lastSuccessfulCheckAt, lastServerTime, serverAnswer })
- *   now — ms (системные часы); token — null | { validSignature, endsAt, graceEndsAt };
- *   lastSuccessfulCheckAt — ms последней успешной онлайн-проверки (или null);
- *   lastServerTime — серверное время, увиденное при последней проверке (или null);
- *   serverAnswer — null (нет ответа) | { ok:true, endsAt } | { ok:false, reason }.
- * reason сервера: 'expired' | 'revoked' | 'duplicate_hwid' | 'duplicate_email' |
- *   'no_trial' | 'rate_limited' | 'weak_fingerprint'.
- * Возвращает { state, daysLeft, warn, clockSkew, detail, proAllowed }.
- * daysLeft — дней триала осталось (может быть дробным; null, когда неприменимо).
- * proAllowed — разрешены ли Pro-функции в этом состоянии (единственное место,
- * где это решается: UI только читает флаг).
- */
-function evaluateTrial(input = {}) {
-  // Битое время (NaN/Infinity/строка из повреждённого store) — никогда не Pro:
-  // невозможное честно называем сетевой ошибкой, а не активным триалом.
-  if (input.now !== undefined && input.now !== null && !Number.isFinite(input.now)) {
-    return {
-      state: 'NETWORK_ERROR',
-      daysLeft: null,
-      warn: false,
-      clockSkew: false,
-      detail: 'bad_now',
-      proAllowed: false,
-    };
-  }
-  const rawNow = Number.isFinite(input.now) ? input.now : Date.now();
-  const lastServerTime = Number.isFinite(input.lastServerTime) ? input.lastServerTime : null;
-  const token = input.token || null;
-  let ans = input.serverAnswer || null;
-
-  // Часы назад: эффективное время не может быть раньше последнего
-  // серверного времени — иначе перевод часов назад продлевал бы триал.
-  const clockSkew = lastServerTime !== null && rawNow < lastServerTime;
-  // Эффективное время: не раньше серверного якоря и с учётом реально
-  // прошедшего времени от локального момента якоря — иначе откат часов
-  // замораживал бы триал на issuedAt и растягивал его офлайн.
-  let now = rawNow;
-  if (lastServerTime !== null) {
-    now = Math.max(now, lastServerTime);
-    if (Number.isFinite(input.anchorLocalAt)) {
-      now = Math.max(now, lastServerTime + Math.max(0, rawNow - input.anchorLocalAt));
-    }
-  }
-
-  const out = (state, daysLeft, warn, detail, proAllowed) => ({
-    state,
-    daysLeft,
-    warn,
-    clockSkew,
-    detail,
-    proAllowed,
-  });
-
-  // 1. Явный ответ сервера — высший приоритет.
-  // Исключение: rate_limited — это не вердикт о триале, а «попробуй
-  // позже». При валидном токене падаем в офлайн-ветку по токену
-  // (пользователя не выкидывает из Pro на минуту из-за лимита);
-  // без токена — NETWORK_ERROR, а не NO_TRIAL.
-  if (ans && ans.ok === false && ans.reason === 'rate_limited') {
-    // ПAN4-230: validSignature — строго boolean true, строка 'false' не Pro.
-    if (token && token.validSignature === true) ans = null;
-    else return out('NETWORK_ERROR', null, false, 'rate_limited', false);
-  }
-  if (ans && ans.ok === false) {
-    switch (ans.reason) {
-      case 'revoked':
-        return out('TRIAL_REVOKED', 0, false, 'revoked', false);
-      case 'expired':
-        return out('TRIAL_EXPIRED', 0, false, 'expired', false);
-      case 'duplicate_hwid':
-        return out('TRIAL_DENIED_DUPLICATE', 0, false, 'duplicate_hwid', false);
-      case 'duplicate_email':
-        return out('TRIAL_DENIED_DUPLICATE', 0, false, 'duplicate_email', false);
-      case 'no_trial':
-        return out('NO_TRIAL', null, false, 'no_trial', false);
-      case 'weak_fingerprint':
-        return out('NO_TRIAL', null, false, 'weak_fingerprint', false);
-      default:
-        return out('NETWORK_ERROR', null, false, 'unknown_reason', false);
-    }
-  }
-  if (ans && ans.ok === true) {
-    // ПТРИАЛ230: ok:true без валидного подписанного токена — не доказательство
-    // триала: неподписанный endsAt из ответа Pro не даёт.
-    if (!token || token.validSignature !== true) {
-      return out('NETWORK_ERROR', null, false, 'ok_without_valid_token', false);
-    }
-    const endsAt = cappedEndsAt(token);
-    if (endsAt === null) return out('NETWORK_ERROR', null, false, 'ok_without_ends', false);
-    if (endsAt <= now) return out('TRIAL_EXPIRED', 0, false, 'check_ok_past_ends', false);
-    const daysLeft = (endsAt - now) / DAY_MS;
-    return out('TRIAL_ACTIVE', daysLeft, daysLeft <= WARN_AFTER_DAYS, 'check_ok', true);
-  }
-
-  // 2. Нет ответа сервера — офлайн-ветка по подписанному токену.
-  if (!token || token.validSignature !== true) {
-    // Токена нет или подпись не сошлась: grace не даём. Если когда-то
-    // была успешная проверка, но токен потерян/подделан — это не триал.
-    return out('NO_TRIAL', null, false, token ? 'token_invalid' : 'never_checked', false);
-  }
-  const endsAt = cappedEndsAt(token);
-  if (!Number.isFinite(endsAt)) {
-    return out('NO_TRIAL', null, false, 'token_no_expiry', false);
-  }
-  // ПТРИАЛ230: grace дольше 2 дней (+12ч skew) — невалидный токен
-  // целиком, а не обрезанный: graceEndsAt через 10 лет Pro не даёт.
-  const graceCap = endsAt + TRIAL_OFFLINE_GRACE_DAYS * DAY_MS + 12 * 60 * 60 * 1000;
-  if (Number.isFinite(token.graceEndsAt) && token.graceEndsAt > graceCap) {
-    return out('NO_TRIAL', null, false, 'token_bad_grace', false);
-  }
-  const graceEndsAt = Number.isFinite(token.graceEndsAt)
-    ? token.graceEndsAt
-    : endsAt + TRIAL_OFFLINE_GRACE_DAYS * DAY_MS;
-  if (graceEndsAt < endsAt) {
-    return out('NO_TRIAL', null, false, 'token_bad_grace', false);
-  }
-  if (now < endsAt) {
-    const daysLeft = (endsAt - now) / DAY_MS;
-    return out('TRIAL_ACTIVE', daysLeft, daysLeft <= WARN_AFTER_DAYS, 'offline_token_valid', true);
-  }
-  if (now < graceEndsAt) {
-    // Льгота: интернет пропал до конца триала, токен честный, сервер
-    // недоступен — Pro живёт до graceEndsAt, потом честно заканчивается.
-    // NB: grace НЕ продлевает триал онлайн — при первой же проверке
-    // сервер скажет expired, и это состояние закончится сразу.
-    const daysLeft = 0;
-    return out('TRIAL_GRACE', daysLeft, true, 'offline_grace_after_trial', true);
-  }
-  return out('TRIAL_EXPIRED', 0, false, 'trial_and_grace_over', false);
-}
-
-// Событийная обёртка для main-процесса: какой переход совершить по событию.
-// Возвращает новый state; чистая функция, состояние хранит вызывающий код.
-// Кап endsAt по issuedAt: триал длиннее TRIAL_DAYS (+12ч skew) невозможен.
-function cappedEndsAt(token) {
-  if (!token || !Number.isFinite(token.endsAt)) return null;
-  // ПAN4-230: без issuedAt длину триала не проверить — endsAt через
-  // 10 лет без даты выдачи Pro не даёт.
-  if (!Number.isFinite(token.issuedAt)) return null;
-  const cap = token.issuedAt + TRIAL_DAYS * DAY_MS + 12 * 60 * 60 * 1000;
-  if (token.endsAt > cap) return null;
-  if (token.endsAt <= token.issuedAt) return null;
-  return token.endsAt;
-}
-
-function transition(state, event) {
-  // ПТРИАЛ230: отозванный/дубликат — терминальные: CHECK_OK/TRIAL_STARTED
-  // их не воскрешают (новый триал возможен только новым серверным токеном
-  // через evaluateTrial, а не локальным переходом).
-  // ПAN4-230: терминальность полная — и PURCHASED не переводит revoked
-  // в NO_TRIAL с последующим локальным TRIAL_STARTED в активный триал;
-  // истёкший триал CHECK_OK/TRIAL_STARTED тоже не воскрешают.
-  if (state === 'TRIAL_REVOKED' || state === 'TRIAL_DENIED_DUPLICATE') {
-    return state;
-  }
-  if (
-    state === 'TRIAL_EXPIRED' &&
-    (event === 'CHECK_OK' || event === 'TRIAL_STARTED' || event === 'CHECK_OFFLINE')
-  ) {
-    return state;
-  }
-  switch (event) {
-    case 'TRIAL_STARTED':
-      return 'TRIAL_ACTIVE';
-    case 'CHECK_OK':
-      return 'TRIAL_ACTIVE';
-    case 'CHECK_EXPIRED':
-      return 'TRIAL_EXPIRED';
-    case 'CHECK_REVOKED':
-      return 'TRIAL_REVOKED';
-    case 'CHECK_DUPLICATE':
-      return 'TRIAL_DENIED_DUPLICATE';
-    case 'CHECK_NO_TRIAL':
-      return 'NO_TRIAL';
-    case 'CHECK_OFFLINE': // сеть пропала — итог решает evaluateTrial() по токену
-      return state === 'TRIAL_ACTIVE' ? 'TRIAL_ACTIVE' : state;
-    case 'GRACE_EXPIRED':
-      return 'TRIAL_EXPIRED';
-    case 'PURCHASED':
-      return 'NO_TRIAL'; // триал закрыт покупкой Pro (дальше — лицензия)
-    default:
-      return state;
-  }
-}
+// Распил 2.3.0: ядро триала (константы, evaluateTrial с серверным
+// якорем, transition) — в trial-state-machine-core.js дословно; здесь
+// JSON-контракт состояний доступа (п.145), API прежний, реэкспорт
+// ядра — те же ссылки (===).
+const { parseServerTsMs } = require('./server-license-core.js'); // ПDH1646D16-ZFH05 единый строгий разбор момента, модуль уже в build.files
+const {
+  TRIAL_DAYS,
+  TRIAL_OFFLINE_GRACE_DAYS,
+  WARN_AFTER_DAYS,
+  DAY_MS,
+  STATES,
+  evaluateTrial,
+  transition,
+} = require('./trial-state-machine-core.js');
 
 // ---------- 2.3.0 (П11, п.145): JSON-контракт состояний доступа ----------
 // Единый сериализуемый контракт для UI/IPC/диагностики: триал и
@@ -255,6 +69,9 @@ const ACCESS_STATES = Object.freeze([
   'license_offline_grace',
   'license_expired',
   'license_revoked',
+  'license_frozen',
+  'license_deactivated',
+  'license_blocked',
   'license_bound_other_pc',
   'unknown',
 ]);
@@ -264,6 +81,21 @@ const ACCESS_PRO_STATES = Object.freeze([
   'license_active',
   'license_offline_grace',
 ]);
+// ПDK5-230 (DK18/DK19): капы контракта доступа. Лицензия — максимум
+// ~10 лет дней (план pro-3650), триал — его длина + grace/skew; reason —
+// короткая строка, checkedAt — не из 1970 и не из далёкого будущего.
+const MAX_CONTRACT_DAYS_LEFT = 3660;
+// П28LI28 (LL02): кап дней по состоянию, не общий 3+2+1: активный
+// триал не шире его длины, льгота — не шире льготы; +0,5 — допуск
+// skew 12ч, как cappedEndsAt/graceCap ядра.
+const trialDaysCap = (s) =>
+  s === 'trial_active'
+    ? TRIAL_DAYS + 0.5
+    : s === 'trial_grace'
+      ? TRIAL_OFFLINE_GRACE_DAYS + 0.5
+      : null;
+const MAX_CONTRACT_REASON = 256;
+const MIN_CONTRACT_CHECKED_AT = Date.UTC(2020, 0, 1);
 const TRIAL_TO_ACCESS = Object.freeze({
   NO_TRIAL: 'free',
   TRIAL_ACTIVE: 'trial_active',
@@ -281,66 +113,198 @@ const TRIAL_TO_ACCESS = Object.freeze({
 // 'uncertain'. Приоритет: подтверждённый вердикт лицензии (включая
 // жёсткий отказ) > триал > неопределённость. Неподтверждённая
 // лицензия Pro не даёт и триал не перекрывает.
-function buildAccessContract(input) {
+// DH1804D16-ZGE07: одна нормализация proAllowed для триала и лицензии:
+// признанные формы разрешения/запрета, непризнанная — null
+// (неопределённость без Pro), отсутствие — undefined.
+function normProAllowed230(pa) {
+  if (pa === undefined) return undefined;
+  if (pa === true || pa === 1) return true;
+  if (pa === false || pa === 0) return false;
+  if (typeof pa === 'string') {
+    const t = pa.trim().toLowerCase();
+    if (['true', '1', 'yes', 'y', 'on', 'enabled', 'да', 'вкл', 'включено'].includes(t))
+      return true;
+    if (['false', '0', 'no', 'n', 'off', 'disabled', 'нет', 'не', 'выкл', 'выключено'].includes(t))
+      return false;
+  }
+  return null;
+}
+function buildAccessContractInner(input) {
   const inp = input && typeof input === 'object' ? input : {};
   // ПAN4-230: now вне диапазона Date (9e15) — не RangeError в toISOString.
-  const now = Number.isFinite(inp.now) && Math.abs(inp.now) <= 8.64e15 ? inp.now : Date.now();
+  // GX08-230: now из далёкого будущего (2099) не эмитится в checkedAt —
+  // контракт обязан проходить собственную валидацию (checkedAt-in-future).
+  const nowParsedZFH = parseServerTsMs(inp.now); // ПDH1646D16-ZFH05 секунды/строка/ISO — тот же момент
+  const now =
+    Number.isFinite(nowParsedZFH) &&
+    nowParsedZFH >= MIN_CONTRACT_CHECKED_AT &&
+    nowParsedZFH <= Date.now() + 24 * 60 * 60 * 1000
+      ? nowParsedZFH
+      : Date.now();
   const lic = inp.license && typeof inp.license === 'object' ? inp.license : null;
   const trial = inp.trial && typeof inp.trial === 'object' ? inp.trial : null;
-  const make = (state, certainty, reason, daysLeft, proGate) => ({
-    version: ACCESS_CONTRACT_VERSION,
-    state: state,
-    // ПТРИАЛ230: отрицательные дни — срок вышел, Pro нет, как ни назови состояние.
-    // ПAN4-230: явный proAllowed:false источника (триала) не перекрывается
-    // самим названием состояния.
-    proAllowed:
+  const make = (rawState, certainty, reason, daysLeft, proGate, perpetual) => {
+    // CD-HB06: offline-вердикт не повышается до confirmed: активная
+    // лицензия без подтверждения сервера — честный offline_grace.
+    const state =
+      rawState === 'license_active' && certainty === 'offline' ? 'license_offline_grace' : rawState;
+    // M12c: контракт обязан проходить собственную валидацию: дни
+    // клампятся в диапазон, pro-состояние без Pro при положительных
+    // днях не эмитится (gate закрыт — состояние free/unknown).
+    let days = Number.isFinite(daysLeft)
+      ? Math.max(0, Math.min(MAX_CONTRACT_DAYS_LEFT, daysLeft))
+      : null;
+    if (trialDaysCap(state) != null && days != null) days = Math.min(days, trialDaysCap(state));
+    const proAllowed =
       ACCESS_PRO_STATES.includes(state) &&
       certainty !== 'uncertain' &&
       proGate !== false &&
-      !(Number.isFinite(daysLeft) && daysLeft < 0),
-    certainty: certainty,
-    reason: reason || null,
-    daysLeft: Number.isFinite(daysLeft) ? daysLeft : null,
-    checkedAt: new Date(now).toISOString(),
-  });
+      // GC18-230 + П26EC-UB03: активный триал/лицензия с daysLeft=0 —
+      // срок вышел; оба grace с 0/null — легитимная льгота (остаток
+      // основного срока, льготное окно отдельное).
+      !(
+        // П28LI28 (LL01): понижение license_active→offline_grace не
+        // воскрешает истёкший остаток: ноль судится по исходному
+        // состоянию, прямая льгота с нулём по-прежнему легитимна.
+        (rawState === 'license_active' ||
+          (state !== 'trial_grace' && state !== 'license_offline_grace')) &&
+        Number.isFinite(daysLeft) &&
+        daysLeft <= 0
+      ) &&
+      // GX07-230: Pro без daysLeft — не Pro, кроме KA02-230 бессрочной
+      // лицензии и grace-состояний.
+      !(
+        ACCESS_PRO_STATES.includes(state) &&
+        daysLeft == null &&
+        !perpetual &&
+        state !== 'trial_grace' &&
+        // DH1804D16-ZGE08: понижение license_active в offline_grace
+        // без остатка и без бессрочности льготу не создаёт — отсутствие
+        // остатка судится по исходному состоянию, как ноль LL01;
+        // прямая льгота с null по-прежнему легитимна.
+        (rawState === 'license_active' || state !== 'license_offline_grace')
+      ) &&
+      !(daysLeft != null && !Number.isFinite(daysLeft)) &&
+      !(Number.isFinite(daysLeft) && daysLeft < 0) &&
+      !(Number.isFinite(daysLeft) && daysLeft > MAX_CONTRACT_DAYS_LEFT) &&
+      !(trialDaysCap(state) != null && Number.isFinite(daysLeft) && daysLeft > trialDaysCap(state));
+    // ПJL-230 (JL07): *_active без положительных дней — не active:
+    // license_active с daysLeft 0/null раньше проходил собственную
+    // валидацию. Grace-состояния с 0/null легитимны (льгота/токен).
+    /* П26EC-UB03: Pro-состояние без Pro не эмитится никогда; понижение
+       сохраняет офлайн-честность, абсурдные дни — unknown. */
+    const effState =
+      // П28MH28 (MH08): явная неопределённость активного триала/льготы
+      // (и лицензии) — unknown/uncertain, а не подтверждённый free:
+      // неопределённость не перекрывает повторный старт/проверку.
+      ACCESS_PRO_STATES.includes(state) && certainty === 'uncertain'
+        ? 'unknown'
+        : ACCESS_PRO_STATES.includes(state) && !proAllowed
+          ? state.startsWith('trial_')
+            ? certainty === 'offline'
+              ? 'trial_expired'
+              : 'free'
+            : Number.isFinite(daysLeft) && daysLeft > MAX_CONTRACT_DAYS_LEFT
+              ? 'unknown'
+              : 'license_expired'
+          : state;
+    // M12c/GC19-230: дни живут только у Pro-состояний. Понижение в
+    // free/unknown (и прямые expired/revoked с чужими днями) не несёт
+    // daysLeft>0 — иначе собственный validateAccessContract режет
+    // контракт как daysLeft-without-pro-state.
+    if (!ACCESS_PRO_STATES.includes(effState)) days = null;
+    // ПEF-TOPA-230 (№68 M12c): certainty нормализуется под итоговое
+    // состояние, как требует validateAccessContract (KA31): free —
+    // только confirmed (битый trial NO_TRIAL с detail
+    // offline_token_valid давал free+offline и собственный validate
+    // резал контракт), license_active — confirmed,
+    // license_offline_grace — offline, unknown — uncertain.
+    const CERTAINTY_OK = {
+      free: ['confirmed'],
+      trial_active: ['confirmed', 'offline'],
+      trial_grace: ['confirmed', 'offline'],
+      trial_expired: ['confirmed', 'offline'],
+      trial_duplicate: ['confirmed', 'offline'],
+      trial_revoked: ['confirmed', 'offline'],
+      license_active: ['confirmed'],
+      license_offline_grace: ['offline'],
+      license_expired: ['confirmed', 'offline'],
+      license_revoked: ['confirmed', 'offline', 'uncertain'],
+      license_frozen: ['confirmed', 'offline', 'uncertain'],
+      license_deactivated: ['confirmed', 'offline', 'uncertain'],
+      license_blocked: ['confirmed', 'offline', 'uncertain'],
+      license_bound_other_pc: ['confirmed', 'offline', 'uncertain'],
+      unknown: ['uncertain'],
+    };
+    const okCert = CERTAINTY_OK[effState] || ['confirmed'];
+    const effCertainty = okCert.includes(certainty) ? certainty : okCert[0];
+    return {
+      version: ACCESS_CONTRACT_VERSION,
+      state: effState,
+      proAllowed: proAllowed,
+      certainty: effCertainty,
+      // GC19-230: reason — только код из allowlist-формы, не текст с секретом.
+      reason: typeof reason === 'string' && /^[A-Za-z0-9_-]{1,256}$/.test(reason) ? reason : null,
+      daysLeft: days,
+      checkedAt: new Date(now).toISOString(),
+    };
+  };
   if (lic && ACCESS_STATES.includes(lic.state) && lic.state.startsWith('license_')) {
     if (lic.certainty === 'confirmed' || lic.certainty === 'offline') {
-      return make(lic.state, lic.certainty, lic.reason, lic.daysLeft);
+      return make(
+        lic.state,
+        lic.certainty,
+        lic.reason,
+        lic.daysLeft,
+        // DH1804D16-ZGE07: явный запрет лицензии любой формы побеждает
+        // состояние, непризнанная форма — без Pro.
+        normProAllowed230(lic.proAllowed) === undefined
+          ? undefined
+          : normProAllowed230(lic.proAllowed) === true,
+        lic.perpetual === true,
+      );
     }
     if (!trial) return make('unknown', 'uncertain', lic.reason || 'license-uncertain', null);
   }
-  if (trial && TRIAL_TO_ACCESS[trial.state]) {
+  if (trial && Object.hasOwn(TRIAL_TO_ACCESS, trial.state)) {
     const state = TRIAL_TO_ACCESS[trial.state];
     if (state === 'unknown') return make('unknown', 'uncertain', trial.detail, null);
+    // П28MH28 (MH08): явная неопределённость любого состояния триала —
+    // unknown/uncertain: NO_TRIAL/EXPIRED с uncertain не превращается
+    // в подтверждённое отсутствие/истечение (free/confirmed).
+    if (trial.certainty === 'uncertain') return make('unknown', 'uncertain', trial.detail, null);
     // proAllowed триала перепроверяем по состоянию: битый объект с
     // proAllowed:true при истёкшем триале контракт не пропустит.
-    const certainty =
-      trial.detail === 'offline_token_valid' || trial.detail === 'offline_grace_after_trial'
+    const certainty = ['confirmed', 'offline', 'uncertain'].includes(trial.certainty)
+      ? trial.certainty /* П26EC-UB02 явная certainty не теряется */
+      : trial.detail === 'offline_token_valid' || trial.detail === 'offline_grace_after_trial'
         ? 'offline'
         : 'confirmed';
-    return make(state, certainty, trial.detail, trial.daysLeft, trial.proAllowed === true);
+    return make(
+      state,
+      certainty,
+      trial.detail,
+      trial.daysLeft,
+      normProAllowed230(trial.proAllowed) === true /* DH1804D16-ZGE07 */,
+    );
   }
+  // П29OZ29 (OZ08): прямой free/confirmed из licenseAccessInput —
+  // free, не unknown (триал выше уже имел приоритет, если был).
+  if (lic && lic.state === 'free' && lic.certainty === 'confirmed')
+    return make('free', 'confirmed', lic.reason, null);
   if (lic) return make('unknown', 'uncertain', lic.reason || 'license-uncertain', null);
   return make('free', 'confirmed', 'no-trial-no-license', null);
 }
 
 // Валидация контракта (IPC/диагностика): схема, типы, согласованность
 // proAllowed с состоянием и JSON-сериализуемость без потерь.
-function validateAccessContract(contract) {
+function validateAccessContractInner(contract) {
   const errors = [];
-  const c = contract;
-  if (!c || typeof c !== 'object' || Array.isArray(c)) return { ok: false, errors: ['not-object'] };
-  if (c.version !== ACCESS_CONTRACT_VERSION) errors.push('bad-version');
-  if (!ACCESS_STATES.includes(c.state)) errors.push('bad-state');
-  if (typeof c.proAllowed !== 'boolean') errors.push('bad-proAllowed');
-  if (!['confirmed', 'offline', 'uncertain'].includes(c.certainty)) errors.push('bad-certainty');
-  if (c.proAllowed === true && !ACCESS_PRO_STATES.includes(c.state))
-    errors.push('pro-without-pro-state');
-  if (c.proAllowed === true && c.certainty === 'uncertain') errors.push('pro-from-uncertainty');
-  if (c.daysLeft !== null && !Number.isFinite(c.daysLeft)) errors.push('bad-daysLeft');
-  if (c.proAllowed === true && Number.isFinite(c.daysLeft) && c.daysLeft < 0)
-    errors.push('pro-with-negative-days');
-  // Строгая схема: лишние поля (секреты в контракте) запрещены.
+  if (!contract || typeof contract !== 'object' || Array.isArray(contract))
+    return { ok: false, errors: ['not-object'] };
+  // ПJL-230 (JL15): снимок полей один раз — меняющийся getter не
+  // проходит валидацию одним значением, а потребителю отдаёт другое
+  // (state читался 9 раз). Дальше валидируется только снимок.
   const allowed = [
     'version',
     'state',
@@ -350,23 +314,198 @@ function validateAccessContract(contract) {
     'daysLeft',
     'checkedAt',
   ];
-  for (const k of Object.keys(c)) if (!allowed.includes(k)) errors.push('extra-field:' + k);
+  const c = {};
+  for (const k of allowed) {
+    try {
+      c[k] = contract[k];
+    } catch {
+      c[k] = undefined;
+      errors.push('unreadable-field:' + k);
+    }
+    // ПJL-230 (JL07): строгая схема — поле обязано присутствовать
+    // (reason:null легитимен, отсутствующий reason — нет).
+    if (!Object.hasOwn(contract, k)) errors.push('missing-field:' + k);
+  }
+  if (c.version !== ACCESS_CONTRACT_VERSION) errors.push('bad-version');
+  if (!ACCESS_STATES.includes(c.state)) errors.push('bad-state');
+  if (typeof c.proAllowed !== 'boolean') errors.push('bad-proAllowed');
+  if (!['confirmed', 'offline', 'uncertain'].includes(c.certainty)) errors.push('bad-certainty');
+  if (c.proAllowed === true && !ACCESS_PRO_STATES.includes(c.state))
+    errors.push('pro-without-pro-state');
+  if (c.proAllowed === true && c.certainty === 'uncertain') errors.push('pro-from-uncertainty');
+  // KA31-230: certainty согласована с состоянием (license_active —
+  // только confirmed, offline_grace — только offline, unknown — uncertain).
+  const CERTAINTY_BY_STATE = {
+    free: ['confirmed'],
+    trial_active: ['confirmed', 'offline'],
+    trial_grace: ['confirmed', 'offline'],
+    trial_expired: ['confirmed', 'offline'],
+    trial_duplicate: ['confirmed', 'offline'],
+    trial_revoked: ['confirmed', 'offline'],
+    license_active: ['confirmed'],
+    license_offline_grace: ['offline'],
+    license_expired: ['confirmed', 'offline'],
+    license_revoked: ['confirmed', 'offline', 'uncertain'],
+    license_bound_other_pc: ['confirmed', 'offline', 'uncertain'],
+    unknown: ['uncertain'],
+  };
+  if (CERTAINTY_BY_STATE[c.state] && !CERTAINTY_BY_STATE[c.state].includes(c.certainty))
+    errors.push('certainty-state-mismatch');
+  if (c.daysLeft !== null && !Number.isFinite(c.daysLeft)) errors.push('bad-daysLeft');
+  // ПDK5-230 (DK19): капы daysLeft/reason/checkedAt — контракт с
+  // daysLeft=99999, reason на 5000 символов или checkedAt из 1970 битый.
+  if (Number.isFinite(c.daysLeft) && Math.abs(c.daysLeft) > MAX_CONTRACT_DAYS_LEFT)
+    errors.push('daysLeft-out-of-range');
+  if (
+    trialDaysCap(c.state) != null &&
+    Number.isFinite(c.daysLeft) &&
+    c.daysLeft > trialDaysCap(c.state)
+  )
+    errors.push('trial-daysLeft-out-of-range');
+  if (typeof c.reason === 'string' && c.reason.length > MAX_CONTRACT_REASON)
+    errors.push('reason-too-long');
+  if (c.proAllowed === true && Number.isFinite(c.daysLeft) && c.daysLeft < 0)
+    errors.push('pro-with-negative-days');
+  // EX05: Pro-состояние с proAllowed:false и положительными днями —
+  // противоречивый контракт; отрицательные дни вне expired — тоже.
+  if (ACCESS_PRO_STATES.includes(c.state) && c.proAllowed === false)
+    errors.push('pro-state-without-pro'); /* П26EC-UB03 при любом остатке */
+  if (
+    Number.isFinite(c.daysLeft) &&
+    c.daysLeft < 0 &&
+    c.state !== 'trial_expired' &&
+    c.state !== 'license_expired'
+  )
+    errors.push('negative-daysLeft');
+  // GC19-230: reason-секрет и дни у не-Pro состояний — битый контракт.
+  if (typeof c.reason === 'string' && !/^[A-Za-z0-9_-]{1,256}$/.test(c.reason))
+    errors.push('bad-reason-format');
+  if (
+    [
+      'free',
+      'trial_expired',
+      'trial_duplicate',
+      'trial_revoked',
+      'license_expired',
+      'license_revoked',
+      'license_frozen',
+      'license_deactivated',
+      'license_blocked',
+      'license_bound_other_pc',
+      'unknown',
+    ].includes(c.state) &&
+    Number.isFinite(c.daysLeft) &&
+    c.daysLeft > 0
+  )
+    errors.push('daysLeft-without-pro-state');
+  if (
+    c.proAllowed === true &&
+    ((c.state !== 'trial_grace' &&
+      c.state !== 'license_offline_grace' &&
+      Number.isFinite(c.daysLeft) &&
+      c.daysLeft <= 0) ||
+      // KA02-230 + П26EC-UB03: grace и бессрочная лицензия без дней легитимны.
+      ((c.daysLeft === null || c.daysLeft === undefined) &&
+        c.state !== 'license_active' &&
+        c.state !== 'license_offline_grace' &&
+        c.state !== 'trial_grace'))
+  )
+    errors.push('pro-without-days');
+  // ПJL-230 (JL07): *_active обязан нести положительные дни при
+  // любом proAllowed; grace с 0/null легитимен.
+  if (
+    (c.state === 'trial_active' ||
+      (c.state === 'license_active' && !(c.proAllowed === true && c.daysLeft === null))) &&
+    !(Number.isFinite(c.daysLeft) && c.daysLeft > 0)
+  )
+    errors.push('active-without-days');
+  // Строгая схема: лишние поля (секреты в контракте) запрещены.
+  for (const k of Object.getOwnPropertyNames(contract))
+    if (!allowed.includes(k)) errors.push('extra-field:' + k);
+  // ПDV6-230: symbol-поле — тоже лишнее поле строгой схемы (Object.keys его не видит).
+  if (Object.getOwnPropertySymbols(contract).length) errors.push('extra-field:symbol');
   // ПAN4-230: reason — только строка/null (объект мог нести секреты),
   // checkedAt — не из далёкого будущего.
-  if (c.reason !== null && c.reason !== undefined && typeof c.reason !== 'string')
-    errors.push('bad-reason');
-  if (typeof c.checkedAt !== 'string' || !Number.isFinite(Date.parse(c.checkedAt)))
-    errors.push('bad-checkedAt');
+  // П28NK28 (NK03): reason:undefined — не null: JSON поле теряет, потребитель получает контракт без поля.
+  if (c.reason !== null && typeof c.reason !== 'string') errors.push('bad-reason');
+  // ПJL-230 (JL07): checkedAt — строгий ISO с реальным календарём,
+  // '13 Dec 2026' Date.parse глотал как валидную дату контракта.
+  const isoM =
+    typeof c.checkedAt === 'string'
+      ? /^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2}):(\d{2})(?:\.\d{1,9})?(Z|[+-]\d{2}:?\d{2})$/.exec(
+          c.checkedAt,
+        )
+      : null;
+  const isoProbe = isoM ? new Date(Date.UTC(2000, +isoM[2] - 1, +isoM[3])) : null;
+  if (isoProbe) isoProbe.setUTCFullYear(+isoM[1]);
+  // П28LI28 (LL04): смещение зоны только -12:00..+14:00, как
+  // parseServerTsMs ядра; +15:00 — битый контракт, не момент.
+  const zoneOk =
+    isoM &&
+    (isoM[7] === 'Z' ||
+      (+isoM[7].slice(-2) <= 59 &&
+        +isoM[7].slice(1, 3) * 60 + +isoM[7].slice(-2) <= (isoM[7][0] === '+' ? 840 : 720)));
+  const isoOk =
+    isoM &&
+    zoneOk &&
+    isoProbe.getUTCFullYear() === +isoM[1] &&
+    isoProbe.getUTCMonth() === +isoM[2] - 1 &&
+    isoProbe.getUTCDate() === +isoM[3] &&
+    +isoM[4] <= 23 &&
+    +isoM[5] <= 59 &&
+    +isoM[6] <= 59 &&
+    Number.isFinite(Date.parse(c.checkedAt));
+  if (!isoOk) errors.push('bad-checkedAt');
   else if (Date.parse(c.checkedAt) > Date.now() + 24 * 60 * 60 * 1000)
     errors.push('checkedAt-in-future');
+  else if (Date.parse(c.checkedAt) < MIN_CONTRACT_CHECKED_AT) errors.push('checkedAt-too-old');
   try {
-    const round = JSON.parse(JSON.stringify(c));
-    if (round.state !== c.state || round.proAllowed !== c.proAllowed)
+    // GX09-230: сериализуется ОРИГИНАЛ, не снимок: прототипный toJSON
+    // подменял daysLeft при JSON.stringify у потребителя, а снимок
+    // plain-объекта расхождения не видел.
+    const round = JSON.parse(JSON.stringify(contract));
+    // Сверяются все поля контракта, не только state/proAllowed.
+    if (
+      round.version !== c.version ||
+      round.state !== c.state ||
+      round.proAllowed !== c.proAllowed ||
+      round.certainty !== c.certainty ||
+      (round.reason ?? null) !== (c.reason ?? null) ||
+      (round.daysLeft ?? null) !== (c.daysLeft ?? null) ||
+      round.checkedAt !== c.checkedAt
+    )
       errors.push('json-roundtrip-loss');
   } catch {
     errors.push('not-json-serializable');
   }
   return { ok: errors.length === 0, errors: errors };
+}
+
+// ПDV6-230: бросающие геттеры входа не роняют контракт CJ21
+// («null/мусор — не throw»): неопределённость никогда не даёт Pro.
+function buildAccessContract(input) {
+  try {
+    return buildAccessContractInner(input);
+  } catch (e) {
+    if (globalThis.__blitzNoteSwallowed) globalThis.__blitzNoteSwallowed(e);
+    return {
+      version: ACCESS_CONTRACT_VERSION,
+      state: 'unknown',
+      proAllowed: false,
+      certainty: 'uncertain',
+      reason: 'input-unreadable',
+      daysLeft: null,
+      checkedAt: new Date().toISOString(),
+    };
+  }
+}
+function validateAccessContract(contract) {
+  try {
+    return validateAccessContractInner(contract);
+  } catch (e) {
+    if (globalThis.__blitzNoteSwallowed) globalThis.__blitzNoteSwallowed(e);
+    return { ok: false, errors: ['input-unreadable'] };
+  }
 }
 
 module.exports = {

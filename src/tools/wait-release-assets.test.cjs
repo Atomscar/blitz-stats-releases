@@ -13,13 +13,17 @@ const requireHere = createRequire(__filename);
 const Wait = requireHere('./wait-release-assets.js');
 
 function assetsFor(version, names) {
-  return names.map((name) => ({ name: name, size: 1000, state: 'uploaded' }));
+  // Реалистичные размеры: 1-байтный ассет wait больше не засчитывает (HE18).
+  const sizeOf = (name) =>
+    name.endsWith('.exe') ? 90000000 : name.endsWith('.zip') ? 5000000 : 1000;
+  return names.map((name) => ({ name: name, size: sizeOf(name), state: 'uploaded' }));
 }
 
-test('ожидаемые ассеты: Setup exe + blockmap + repair zip', () => {
+test('ожидаемые ассеты: Setup exe + blockmap + Portable + repair zip', () => {
   assert.deepEqual(Wait.expectedAssetNames('2.2.8'), [
     'BlitzStats-Setup-2.2.8.exe',
     'BlitzStats-Setup-2.2.8.exe.blockmap',
+    'BlitzStats-Portable-2.2.8.exe', // П25CW-QS04
     'BlitzStats-Repair-2.2.8.zip',
   ]);
   assert.deepEqual(Wait.expectedAssetNames('v2.2.8'), Wait.expectedAssetNames('2.2.8'));
@@ -30,8 +34,8 @@ test('missingAssets: нет ассетов / догружается / нулев
   assert.deepEqual(Wait.missingAssets([], expected), expected);
   assert.deepEqual(Wait.missingAssets(null, expected), expected);
   const partial = assetsFor('2.2.8', [expected[0]]);
-  assert.deepEqual(Wait.missingAssets(partial, expected), [expected[1], expected[2]]);
-  const uploading = expected.map((name) => ({ name: name, size: 1000, state: 'starter' }));
+  assert.deepEqual(Wait.missingAssets(partial, expected), [expected[1], expected[2], expected[3]]); // П25CW-QS04 Portable
+  const uploading = assetsFor('2.2.8', expected).map((a) => ({ ...a, state: 'starter' }));
   assert.deepEqual(Wait.missingAssets(uploading, expected), expected);
   const zero = expected.map((name) => ({ name: name, size: 0, state: 'uploaded' }));
   assert.deepEqual(Wait.missingAssets(zero, expected), expected);

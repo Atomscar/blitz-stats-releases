@@ -7,7 +7,43 @@
 const fs = require('node:fs');
 const path = require('node:path');
 const { spawnSync } = require('node:child_process');
-const Lib = require('./p7-lib.cjs');
+
+const MODULE_TESTS = [
+  [/^main\.js$/, ['buyer-audit229', 'ratchet', 'integrity'], 100],
+  [/^(server-license-v2|hwid-license|trial-)/, ['license-sim', 'p7-license-time'], 95],
+  [/^net-fetch\.js$/, ['net-fetch', 'p7-chaos'], 90],
+  [/^replay-parser\.js$/, ['p7-property', 'replay-analytics229'], 90],
+  [/^(trend|analytics229)\.js$/, ['trend', 'analytics229', 'p7-property'], 80],
+  [/^stability\.js$/, ['stability', 'p7-property'], 80],
+  [/^settings-validate\.js$/, ['settings-validate', 'p7-fuzz'], 70],
+  [/^diagnostics\.js$/, ['diagnostics', 'p7-journal-invariants'], 70],
+  [/^renderer\//, ['buyer-audit229', 'widget-layout'], 60],
+  [/^tools\//, ['p7-release'], 50],
+];
+function prioritizeTests(changedFiles, allTests) {
+  const score = new Map();
+  for (const file of changedFiles || []) {
+    const base = String(file)
+      .replace(/\\/g, '/')
+      .replace(/^src\//, '');
+    let matched = false;
+    for (const [re, tests, risk] of MODULE_TESTS) {
+      if (re.test(base)) {
+        matched = true;
+        for (const t of tests) score.set(t, Math.max(score.get(t) || 0, risk));
+      }
+    }
+    // Изменённый тест запускается первым среди равных.
+    const m = base.match(/tools\/(.+)\.test\.cjs$/);
+    if (m) score.set(m[1], Math.max(score.get(m[1]) || 0, 85));
+    if (!matched && /\.js$/.test(base)) {
+      for (const t of allTests || []) score.set(t, Math.max(score.get(t) || 0, 10));
+    }
+  }
+  return [...score.entries()]
+    .sort((x, y) => y[1] - x[1] || x[0].localeCompare(y[0]))
+    .map(([name, risk]) => ({ name, risk }));
+}
 
 function allTests() {
   return fs
@@ -27,7 +63,7 @@ function changedFromGit() {
 }
 function plan(changed) {
   const tests = allTests();
-  const ranked = Lib.prioritizeTests(changed, tests);
+  const ranked = prioritizeTests(changed, tests);
   const seen = new Set(ranked.map((r) => r.name));
   const rest = tests.filter((t) => !seen.has(t)).map((name) => ({ name, risk: 0 }));
   return ranked.concat(rest);
@@ -45,8 +81,10 @@ function main(argv) {
       cwd: path.join(__dirname, '..'),
       stdio: 'inherit',
     });
-    process.exit(res.status || 0);
+    // BX13: spawn fail / сигнал (status null) — провал, не exit 0.
+    if (res.error) console.error('[p7-prioritize] spawn failed: ' + res.error.message);
+    process.exit(res.status == null ? 1 : res.status);
   }
 }
 if (require.main === module) main(process.argv.slice(2));
-module.exports = { plan, allTests };
+module.exports = { plan, allTests, prioritizeTests };

@@ -26,25 +26,39 @@ test('81/119: все хаос-сценарии wg-mock завершаются в
   const mock = createWgMock();
   const base = await mock.listen();
   try {
+    const handled = [];
     for (const sc of A4.CHAOS_SCENARIOS) {
       mock.setChaos(sc.id);
       const r = await timed(fetchJson(base + PATH, 600));
       assert.ok(r.ms < 3000, sc.id + ': завершился за ' + r.ms + ' мс, не завис');
       if (sc.id === 'timeout' || sc.id === 'offline') {
+        handled.push(sc.id);
         assert.ok(r.error, sc.id + ': ожидался reject');
       } else if (sc.id === 'http-429') {
+        handled.push(sc.id);
         assert.ok(r.error && r.error.statusCode === 429, '429 виден вызывающему');
         assert.ok(r.error.retryAfterMs >= 1000, 'Retry-After распарсен с полом');
       } else if (sc.id === 'http-500') {
+        handled.push(sc.id);
         assert.ok(r.error && r.error.statusCode === 500);
       } else if (sc.id === 'bad-json') {
+        handled.push(sc.id);
         assert.throws(() => JSON.parse(r.value), SyntaxError);
       } else if (sc.id === 'wg-error') {
+        handled.push(sc.id);
         assert.equal(JSON.parse(r.value).status, 'error');
       } else if (sc.id === 'slow-drip') {
-        assert.equal(JSON.parse(r.value).status, 'ok');
+        handled.push(sc.id);
+        // BX8: drip 2000 мс при дедлайне 600 — клиент обязан отвалиться
+        // по таймауту, а не получить ответ за прижатые 100 мс.
+        assert.ok(r.error, 'slow-drip: ожидался reject по дедлайну');
+        assert.ok(r.ms >= 500, 'slow-drip реально медленный: ' + r.ms + ' мс');
+      } else {
+        assert.fail('сценарий без ветки ассертов: ' + sc.id);
       }
     }
+    // BX7: страж покрытия — каждый сценарий матрицы обработан веткой.
+    assert.deepEqual(handled.slice().sort(), A4.CHAOS_SCENARIOS.map((x) => x.id).sort());
     // Восстановление: хаос выключен — обычная фикстура снова отдаётся.
     mock.setChaos(null);
     const ok = JSON.parse(await fetchJson(base + PATH, 2000));

@@ -7,13 +7,18 @@
 //   freeDiskBytes, outboxSummary, outboxReports, log}
 
 const Session230 = require('./session230.js');
+const TankFilter229 = require('./renderer/tank-filter229.js'); // RI02-0026: ownAccountFeed, модуль уже в renderer/** build.files
 const Coach230 = require('./coach230.js');
-const Health230 = require('./health230.js');
+const Stats230 = require('./stats230.js'); // ПАН1/ПКОН2: эпохи урона, индекс боя
+const Resilience230 = require('./resilience230.js'); // ПРОДУКТ A: MAD+EWMA аномалии урона
+const PpOcr230 = require('./ppocr230.js'); // ПО1: честное состояние моделей PP-OCR
 const SessionState = require('./session-state.js');
 const ObsOverlay = require('./obs-overlay.js');
 const ReportOutbox = require('./report-outbox.js');
 const UpdatePlan = require('./update-plan.js');
 const Automation = require('./automation.js'); // ПJ-АПД230: rolloutDecision гейтит авто-скачивание
+const AtomicWrite = require('./atomic-write.js'); // П23S-BE01: карточка — атомарно; уже в build.files
+const { isWholePng } = require('./png-whole230.js'); /* П25CI-PF03: целый PNG, не сигнатура */
 
 function isObj(v) {
   return !!v && typeof v === 'object' && !Array.isArray(v);
@@ -23,375 +28,257 @@ const {
   sanitizeFilePart,
   diagAiStoreStateOf,
   rolloutStateFromFlagsRaw,
+  safeGet,
+  trySet,
+  timeMs,
+  scrubErrorText,
+  exportWriteErrorMessage,
+  ensureExtTarget, // ПDH0144D16-TD01
+  createGateHeal230,
 } = require('./wiring-diag230.js');
+const { createObsWiring230 } = require('./wiring-obs230.js');
+const { createWiringHealth230 } = require('./wiring230-core.js');
 
 function createWiring230(deps) {
   const d = deps || {};
   const log = typeof d.log === 'function' ? d.log : () => {};
   let automaton = SessionState.createSessionState(Date.now());
-  let obs = null;
-  let obsStarting = null;
-  let obsStartingGen = -1;
-  let obsGen = 0; // AF08: поколение запуска; opt-out/ротация его инвалидируют
   let cardIpcRegistered = false; // AU27: повторная регистрация — no-op
+  const cardIpcChannels = new Set(); // ПCG7-230: частичная регистрация повторяема
+  let cardIpcFailureSurfaced = false;
+  let cardDeps = null; // HA13: retry обновляет deps уже зарегистрированных handler'ов
 
   function store() {
-    return d.getStore() || {};
+    // CW-D34: без getStore — честный пустой store, а не throw в payload.
+    if (typeof d.getStore !== 'function') return {};
+    let s = null;
+    try {
+      s = d.getStore();
+    } catch (e) {
+      if (globalThis.__blitzNoteSwallowed) globalThis.__blitzNoteSwallowed(e);
+      return {};
+    }
+    return isObj(s) ? s : {};
   }
   function settings() {
-    return store().settings || {};
+    const s = safeGet(store(), 'settings');
+    return isObj(s) ? s : {};
   }
-  function sessionRows() {
-    const s = store();
-    // Бои сессии для тренера/алертов: sessionBattles ({win,damage,tank,at});
-    // если их нет, а реплеи есть — реплеи текущей сессии по времени старта.
-    const started = s.session && s.session.startedAt ? Date.parse(s.session.startedAt) : null;
-    const hasStart = started != null && Number.isFinite(started);
-    // AU24: бои до старта текущей сессии (устаревший sessionBattles
-    // после сброса/перезапуска) — не тренерская сессия. Строка без
-    // времени не доказана устаревшей и остаётся.
-    const rows = (Array.isArray(s.sessionBattles) ? s.sessionBattles.filter(isObj) : []).filter(
-      (r) => {
-        if (!hasStart) return true;
-        const at = r.at != null ? Date.parse(r.at) : num(r.ts);
-        return at == null || !Number.isFinite(at) || at >= started;
-      },
-    );
-    if (rows.length) return rows;
-    // ПJ-СЕС230: нет сессии — нет тренерской «сессии» из старых реплеев.
-    if (started == null || !Number.isFinite(started)) return [];
-    const feed = Array.isArray(s.replayFeed) ? s.replayFeed.filter(isObj) : [];
-    return feed
-      .filter((r) => num(r.ts) != null && num(r.ts) >= started)
-      .slice()
-      .reverse();
+  // EO02-EO04: сырой store без подмены null/мусора временным {} —
+  // запись в такой объект теряется, а отчёт врёт «ok/сохранено».
+  function rawStore() {
+    if (typeof d.getStore !== 'function') return null;
+    let s = null;
+    try {
+      s = d.getStore();
+    } catch (e) {
+      if (globalThis.__blitzNoteSwallowed) globalThis.__blitzNoteSwallowed(e);
+      return null;
+    }
+    return isObj(s) ? s : null;
   }
-  function alerts() {
-    const s = store();
-    const career = s.career || {};
-    return ObsOverlay.streamAlerts(sessionRows(), {
-      careerAvgDamage: num(career.avgDamage),
-      // AF11: идентичность сессии/аккаунта в ключах алертов.
-      sessionKey:
-        ((s.account && (s.account.account_id || s.account.nickname)) || '') +
-        '|' +
-        ((s.session && s.session.startedAt) || ''),
+  // HA14: frozen settings — замена объекта настроек копией; иначе false.
+  function setSetting(key, value) {
+    const raw = rawStore();
+    if (!raw) return false;
+    const cur = safeGet(raw, 'settings');
+    if (isObj(cur) && trySet(cur, key, value)) return true;
+    let copy;
+    try {
+      copy = Object.assign({}, isObj(cur) ? cur : {}, { [key]: value });
+    } catch (e) {
+      if (globalThis.__blitzNoteSwallowed) globalThis.__blitzNoteSwallowed(e);
+      return false;
+    }
+    return trySet(raw, 'settings', copy) && safeGet(copy, key) === value;
+  }
+  // OBS/настройки — wiring-obs230.js (распил порция 10); функции
+  // возвращаются наружу без обёрток, состояние OBS — в той фабрике.
+  const { sessionRows, alerts, obsStatus, syncObs, rotateToken, applySettings } =
+    createObsWiring230({
+      getStore: d.getStore,
+      saveStore: d.saveStore,
+      sessionStats: d.sessionStats,
+      store,
+      settings,
+      setSetting,
+      log,
     });
-  }
-  function obsState() {
-    const s = store();
-    const ses = typeof d.sessionStats === 'function' ? d.sessionStats() || {} : {};
-    return {
-      nickname: (s.account && s.account.nickname) || settings().nickname || null,
-      session: {
-        battles: num(ses.battles),
-        wins: num(ses.wins),
-        winrate: num(ses.winrate),
-        avgDamage: num(ses.avgDamage),
-        startedAt: s.session && s.session.startedAt ? s.session.startedAt : null,
-      },
-      lastBattle: s.lastBattle || null,
-      alerts: alerts(),
-      // AF10: возраст данных от источника, страница помечает stale.
-      updatedAt: (() => {
-        const raw = s.lastGoodDataAt || s.lastFetchAt || (s.career && s.career.updatedAt) || null;
-        const ms = typeof raw === 'number' ? raw : raw ? Date.parse(raw) : NaN;
-        return Number.isFinite(ms) && ms > 0 ? new Date(ms).toISOString() : null;
-      })(),
-      stale: (() => {
-        const raw = s.lastGoodDataAt || s.lastFetchAt || (s.career && s.career.updatedAt) || null;
-        const ms = typeof raw === 'number' ? raw : raw ? Date.parse(raw) : NaN;
-        // AU33: updatedAt из будущего (скачок часов) — тоже stale,
-        // а не «свежие данные навсегда».
-        return (
-          !Number.isFinite(ms) || ms <= 0 || ms > Date.now() + 300000 || Date.now() - ms > 600000
-        );
-      })(),
-    };
-  }
-  function obsStatus() {
-    const st = obs ? obs.status() : { running: false, port: null, url: null, error: null };
-    return Object.assign({ enabled: settings().obsOverlayEnabled === true }, st);
-  }
-  async function syncObs() {
-    const s = settings();
-    if (s.obsOverlayEnabled !== true) {
-      obsGen += 1; // AF08: идущий старт после await сам себя погасит
-      if (obs) {
-        const o = obs;
-        obs = null;
-        await o.stop();
-      }
-      return obsStatus();
-    }
-    if (obs && obs.status().running) return obsStatus();
-    if (obsStarting) {
-      // Старт прошлого поколения сам погасится — после него стартуем заново.
-      if (obsStartingGen !== obsGen) return obsStarting.then(() => syncObs());
-      return obsStarting;
-    }
-    const gen = obsGen;
-    obsStartingGen = gen;
-    const stillWanted = () => gen === obsGen && settings().obsOverlayEnabled === true;
-    obsStarting = (async () => {
-      // Токен живёт в настройках (в экспорт настроек не попадает:
-      // stripSecrets режет *token*), порт по умолчанию фиксированный —
-      // URL в OBS не меняется между запусками; занят — свободный порт.
-      // AF09: слабый/старый токен перевыпускаем, а не живём с ним вечно.
-      if (!ObsOverlay.isStrongToken(s.obsToken)) {
-        s.obsToken = ObsOverlay.generateToken();
-        if (typeof d.saveStore === 'function') d.saveStore();
-      }
-      const wantPort =
-        Number.isInteger(s.obsPort) && s.obsPort > 0 && s.obsPort <= 65535 ? s.obsPort : 17321;
-      let mine = ObsOverlay.createObsOverlay({
-        getState: obsState,
-        token: s.obsToken,
-        port: wantPort,
-      });
-      obs = mine;
-      let st = await mine.start();
-      // AF08: opt-out во время старта (в т.ч. на занятом порте) не
-      // воскрешает сервер fallback'ом на свободном порту.
-      if (!stillWanted()) {
-        if (obs === mine) obs = null;
-        await mine.stop();
-        return obsStatus();
-      }
-      if (!st.running) {
-        log('[obs] порт ' + wantPort + ' занят (' + (st.error || '?') + '), беру свободный');
-        mine = ObsOverlay.createObsOverlay({ getState: obsState, token: s.obsToken, port: 0 });
-        obs = mine;
-        st = await mine.start();
-        if (!stillWanted()) {
-          if (obs === mine) obs = null;
-          await mine.stop();
-          return obsStatus();
-        }
-      }
-      if (st.running) log('[obs] оверлей на 127.0.0.1:' + st.port);
-      else log('[obs] оверлей не запустился: ' + (st.error || 'неизвестная ошибка'));
-      return obsStatus();
-    })().finally(() => {
-      obsStarting = null;
-    });
-    return obsStarting;
-  }
-  // AF09: ротация токена — старый URL сразу перестаёт работать.
-  async function rotateToken() {
-    const s = settings();
-    obsGen += 1;
-    s.obsToken = ObsOverlay.generateToken();
-    if (typeof d.saveStore === 'function') d.saveStore();
-    if (obs) {
-      const o = obs;
-      obs = null;
-      await o.stop();
-    }
-    if (obsStarting)
-      await obsStarting.catch((e) => {
-        log('[wiring] ' + ((e && e.message) || e));
-      });
-    if (s.obsOverlayEnabled === true) return syncObs();
-    return obsStatus();
-  }
-
-  function applySettings(s) {
-    // AU31: отказ виден вызывающему ({ok:false, rejected:[...]}),
-    // а не молча проглатывается.
-    if (!isObj(s)) return { ok: false, rejected: ['settings'] };
-    const cur = settings();
-    const rejected = [];
-    // AU23: ротация токена не отбрасывает остальные настройки того
-    // же payload — сначала применяем всё, ротируем в конце.
-    if (s.obsOverlayEnabled !== undefined && typeof s.obsOverlayEnabled !== 'boolean') {
-      rejected.push('obsOverlayEnabled');
-    } else if (typeof s.obsOverlayEnabled === 'boolean') {
-      cur.obsOverlayEnabled = s.obsOverlayEnabled;
-      if (!s.obsOverlayEnabled) obsGen += 1; // AF08
-    }
-    // ПJ-ЗДОР230: рендерер шлёт весь объект настроек — OBS перезапускаем
-    // только при реальной смене порта, не на каждое сохранение.
-    if (
-      s.obsPort !== undefined &&
-      !(Number.isInteger(s.obsPort) && s.obsPort > 0 && s.obsPort <= 65535)
-    ) {
-      rejected.push('obsPort');
-    } else if (
-      Number.isInteger(s.obsPort) &&
-      s.obsPort > 0 &&
-      s.obsPort <= 65535 &&
-      s.obsPort !== cur.obsPort
-    ) {
-      cur.obsPort = s.obsPort;
-      obsGen += 1;
-      if (obs) {
-        const o = obs;
-        obs = null;
-        o.stop()
-          .then(() => syncObs())
-          .catch((e) => {
-            log('[wiring] ' + ((e && e.message) || e));
-          });
-      }
-    }
-    if (s.updateDeferDuringGame !== undefined && typeof s.updateDeferDuringGame !== 'boolean') {
-      rejected.push('updateDeferDuringGame');
-    } else if (typeof s.updateDeferDuringGame === 'boolean') {
-      cur.updateDeferDuringGame = s.updateDeferDuringGame;
-    }
-    if (s.updateMeteredConnection !== undefined && typeof s.updateMeteredConnection !== 'boolean') {
-      rejected.push('updateMeteredConnection');
-    } else if (typeof s.updateMeteredConnection === 'boolean') {
-      cur.updateMeteredConnection = s.updateMeteredConnection;
-    }
-    if (s.obsTokenRotate === true) {
-      rotateToken().catch((e) => {
-        log('[wiring] ' + ((e && e.message) || e));
-      });
-    } else if (typeof s.obsOverlayEnabled === 'boolean') {
-      syncObs().catch((e) => {
-        log('[wiring] ' + ((e && e.message) || e));
-      });
-    }
-    return { ok: rejected.length === 0, rejected };
-  }
   function observe(screenName, confidence, atMs) {
+    // CW-D32: отсутствие timestamp не фабрикуется Date.now() — автомат
+    // честно игнорирует наблюдение без времени (no-timestamp).
     automaton = SessionState.stepSession(automaton, {
       screen: screenName,
       confidence: num(confidence),
-      at: num(atMs) == null ? Date.now() : num(atMs),
+      at: num(atMs),
     });
     return automaton;
   }
-  function healthView(diagChecks) {
-    const s = store();
-    const checks = Array.isArray(diagChecks) ? diagChecks : [];
-    const byId = Object.create(null);
-    const rank = { ok: 0, warn: 1, fail: 2 };
-    for (const c of checks) {
-      // AU30: дубль id — побеждает худший статус, поздний ok не
-      // маскирует ранний fail.
-      if (c && typeof c.id === 'string' && Object.hasOwn(rank, c.status)) {
-        if (byId[c.id] === undefined || rank[c.status] > rank[byId[c.id]]) byId[c.id] = c.status;
-      }
-    }
-    const heal = Health230.selfHealNext({
-      cacheBroken: byId.cache === 'fail',
-      aiDead: byId.ai === 'fail',
-      widgetDead: byId.widget === 'fail',
-      channelDead: byId['update-channel'] === 'fail',
-      storeBroken: byId.store === 'fail',
-      attempts: isObj(s.selfHealAttempts) ? s.selfHealAttempts : {},
-    });
-    return {
-      storeShape: Health230.validateStoreShape(s, {
-        version: num(s.schemaVersion) || 1,
-        required: { settings: 'object', schemaVersion: 'number' },
-      }),
-      unknownTags: Health230.unknownTagStats(Array.isArray(s.replayFeed) ? s.replayFeed : []),
-      historyTrend: Health230.healthTrend(
-        Array.isArray(s.healthHistory230) ? s.healthHistory230 : [],
-      ),
-      selfHeal: heal,
-      wgSchemaBaseline: Health230.schemaFingerprint(isObj(s.career) ? s.career : {}),
-    };
-  }
-  // После прогона диагностики: дневной снапшот здоровья (п.77) в store.
-  function noteDiagnostics(result) {
-    if (!result || !Array.isArray(result.checks)) return false;
-    const s = store();
-    const now = new Date();
-    // ПЧАС4-230: игровой день 05:00, как везде, не календарный.
-    now.setHours(now.getHours() - 5);
-    const day =
-      String(now.getFullYear()).padStart(4, '0') +
-      '-' +
-      String(now.getMonth() + 1).padStart(2, '0') +
-      '-' +
-      String(now.getDate()).padStart(2, '0');
-    const checks = Object.create(null);
-    const rank = { ok: 0, warn: 1, fail: 2 };
-    // AU32: worst считается из самих проверок; заявленный worst=fail
-    // при всех ok не пишет ложный fail в историю.
-    let worst = null;
-    for (const c of result.checks) {
-      if (c && typeof c.id === 'string' && c.id && Object.hasOwn(rank, c.status)) {
-        if (checks[c.id] === undefined || rank[c.status] > rank[checks[c.id]]) {
-          checks[c.id] = c.status;
-        }
-        if (worst == null || rank[c.status] > rank[worst]) worst = c.status;
-      }
-    }
-    // ПJ-ЗДОР230: пустой/unknown прогон не пишется в историю как warn.
-    if (worst == null) return false;
-    const before = JSON.stringify(s.healthHistory230 || []);
-    s.healthHistory230 = Health230.healthHistoryAppend(s.healthHistory230, {
-      day,
-      status: worst,
-      checks,
-    });
-    if (JSON.stringify(s.healthHistory230) !== before) {
-      if (typeof d.saveStore === 'function') d.saveStore();
-      return true;
-    }
-    return false;
-  }
+  // Здоровье/история — wiring230-core.js (headroom-распил);
+  // функции возвращаются наружу без обёрток.
+  const { healthView, noteDiagnostics } = createWiringHealth230({
+    store,
+    rawStore,
+    log,
+    deps: d,
+  });
   function updatePlan(manual) {
     const s = store();
-    const upd = isObj(s.updateAvailable) ? s.updateAvailable : {};
+    const upd = isObj(safeGet(s, 'updateAvailable')) ? safeGet(s, 'updateAvailable') : {};
     // ПJ-АПД230: состояние канарейки из канала (store.rolloutState,
     // пишет main из flags.json) — stop/hold гейтят скачивание.
-    const rollout = isObj(s.rolloutState) ? Automation.rolloutDecision(s.rolloutState) : null;
+    let rollout = null;
+    try {
+      rollout = isObj(safeGet(s, 'rolloutState'))
+        ? Automation.rolloutDecision(safeGet(s, 'rolloutState'))
+        : null;
+    } catch (e) {
+      if (globalThis.__blitzNoteSwallowed) globalThis.__blitzNoteSwallowed(e);
+    }
+    // JI13/JI14: бросающие deps — неизвестность, а не throw payload'а:
+    // игра не доказана запущенной, свободное место неизвестно (null).
+    const dep = (fn, fallback) => {
+      if (typeof fn !== 'function') return fallback;
+      try {
+        return fn();
+      } catch (e) {
+        if (globalThis.__blitzNoteSwallowed) globalThis.__blitzNoteSwallowed(e);
+        return fallback;
+      }
+    };
     return UpdatePlan.updateDownloadPlan({
-      rolloutAction: rollout ? rollout.action : null,
+      rolloutAction: rollout ? safeGet(rollout, 'action') : null,
       manual: manual === true,
-      gameRunning: typeof d.gameRunning === 'function' ? !!d.gameRunning() : false,
-      deferDuringGame: settings().updateDeferDuringGame !== false,
-      metered: settings().updateMeteredConnection === true,
+      gameRunning: (() => {
+        const gr = dep(d.gameRunning, 'unknown');
+        return gr === undefined ? 'unknown' : gr;
+      })(), // ПDH1306D16-ZDC07 сбой чтения игры — неизвестность для плана, не «игры нет»
+      deferDuringGame: safeGet(settings(), 'updateDeferDuringGame') !== false,
+      metered: safeGet(settings(), 'updateMeteredConnection') === true,
       allowMetered: false,
-      freeDiskBytes: typeof d.freeDiskBytes === 'function' ? d.freeDiskBytes() : null,
-      downloadBytes: num(upd.size),
+      freeDiskBytes: dep(d.freeDiskBytes, null),
+      downloadBytes: num(safeGet(upd, 'size')),
     });
+  }
+  let payloadMemoPpOcr230 =
+    null; /* DH1026D16-ZAU03 probe моделей — TTL-кэш, не синхронный FS на каждый broadcast */
+  function ppOcrProbeMemo230() {
+    const now230 = Date.now();
+    if (payloadMemoPpOcr230 && now230 - payloadMemoPpOcr230.at < 30000)
+      return payloadMemoPpOcr230.value;
+    const value = PpOcr230.probe();
+    payloadMemoPpOcr230 = { at: now230, value };
+    return value;
   }
   function payload(diagChecks) {
     const s = store();
-    const feed = Array.isArray(s.replayFeed) ? s.replayFeed : [];
-    const career = isObj(s.career) ? s.career : {};
+    const feed = Array.isArray(safeGet(s, 'replayFeed')) ? safeGet(s, 'replayFeed') : [];
+    // RI02-0026: сводка и сверка — только свой аккаунт и своя сессия,
+    // как остальные потребители ленты (CA08-230/П23AB-BT04).
+    const accountId = isObj(safeGet(s, 'account'))
+      ? safeGet(safeGet(s, 'account'), 'account_id')
+      : null;
+    const ownFeed = TankFilter229.ownAccountFeed(feed, accountId);
+    const sessionStartedMs = timeMs(
+      safeGet(isObj(safeGet(s, 'session')) ? safeGet(s, 'session') : {}, 'startedAt'),
+    );
+    const career = isObj(safeGet(s, 'career')) ? safeGet(s, 'career') : {};
     const rows = sessionRows();
-    const goals = isObj(s.dailyGoals)
-      ? { battles: num(s.dailyGoals.targetBattles), winrate: num(s.dailyGoals.targetWinrate) }
+    const dailyGoals = safeGet(s, 'dailyGoals');
+    const goals = isObj(dailyGoals)
+      ? {
+          battles: num(safeGet(dailyGoals, 'targetBattles')),
+          winrate: num(safeGet(dailyGoals, 'targetWinrate')),
+        }
       : {};
     return {
-      replaySummary: Session230.replaySessionSummary(feed),
+      // ПDH0846-BY09: расходы боя пробрасываются из ленты как есть (null = неизвестно, не 0).
+      replaySummary: Session230.replaySessionSummary(
+        ownFeed.map((r) =>
+          r && typeof r === 'object'
+            ? Object.assign({}, r, {
+                creditsSpent: safeGet(r, 'creditsSpent') ?? null,
+                repairCost: safeGet(r, 'repairCost') ?? null,
+                ammoCost: safeGet(r, 'ammoCost') ?? null,
+                consumablesCost: safeGet(r, 'consumablesCost') ?? null,
+              })
+            : r,
+        ),
+        {
+          accountId,
+          region: isObj(safeGet(s, 'account')) ? safeGet(safeGet(s, 'account'), 'region') : null,
+          sinceMs: sessionStartedMs,
+        }, // П26EK-UZ03 пара ID+регион
+      ),
       apiVsReplay: (() => {
         // ПГ-ВИР230: только дельта сессии (карьера минус база сессии)
         // против реплеев той же сессии. Нет базы — неизвестно, не lifetime.
-        const ses = isObj(s.session) ? s.session : {};
+        const ses = isObj(safeGet(s, 'session')) ? safeGet(s, 'session') : {};
         const delta = (cur, base) => {
           const c = strictCount(cur);
           const b = strictCount(base);
           return c != null && b != null && c >= b ? c - b : null;
         };
-        const started = ses.startedAt ? Date.parse(ses.startedAt) : null;
+        const started = timeMs(safeGet(ses, 'startedAt'));
         const scopedFeed =
-          started != null && Number.isFinite(started)
-            ? feed.filter((r) => isObj(r) && num(r.ts) != null && num(r.ts) >= started)
+          started != null
+            ? ownFeed /* DH1026D16-ZAU03 своя лента уже отфильтрована выше, второй проход не нужен */
+                .filter((r) => {
+                  if (!isObj(r)) return false;
+                  const ms =
+                    timeMs(safeGet(r, 'ts')) ??
+                    timeMs(safeGet(r, 'at')) ??
+                    timeMs(safeGet(r, 'date')); // ПDH0759D16-YB08 один канон ts/at/date, как сводка SE01
+                  return ms != null && ms >= started;
+                })
+                .map((r) => {
+                  const ms =
+                    timeMs(safeGet(r, 'ts')) ??
+                    timeMs(safeGet(r, 'at')) ??
+                    timeMs(safeGet(r, 'date')); // ПDH0759D16-YB08
+                  // Копия с ts в мс: summary карантинит секунды как pastTs,
+                  // а store не мутируем.
+                  return ms != null && ms !== safeGet(r, 'ts')
+                    ? Object.assign({}, r, { ts: ms })
+                    : r;
+                })
             : [];
         return Session230.apiVsReplay(
           {
-            battles: delta(career.regularBattles, ses.baseBattles),
-            wins: delta(career.wins, ses.baseWins),
-            damage: delta(career.damageDealt, ses.baseDamage),
-            xp: delta(career.xp, ses.baseXp),
-            masteryByTank: isObj(s.masteryByTank) ? s.masteryByTank : null,
+            battles: delta(safeGet(career, 'regularBattles'), safeGet(ses, 'baseBattles')),
+            wins: delta(safeGet(career, 'wins'), safeGet(ses, 'baseWins')),
+            damage: delta(safeGet(career, 'damageDealt'), safeGet(ses, 'baseDamage')),
+            xp: delta(safeGet(career, 'xp'), safeGet(ses, 'baseXp')),
+            masteryByTank: isObj(safeGet(s, 'masteryByTank')) ? safeGet(s, 'masteryByTank') : null,
           },
           scopedFeed,
-          { replayMastery: isObj(s.replayMasteryByTank) ? s.replayMasteryByTank : null },
+          {
+            accountId,
+            replayMastery: isObj(safeGet(s, 'replayMasteryByTank'))
+              ? safeGet(s, 'replayMasteryByTank')
+              : null,
+          },
         );
       })(),
       coachPlan: Coach230.sessionPlan(rows, goals, { nowMs: Date.now() }),
-      battleClusters: Coach230.clusterBattles(rows, num(career.avgDamage)),
+      battleClusters: Coach230.clusterBattles(rows, num(safeGet(career, 'avgDamage'))),
+      stats230: {
+        damageEras: Stats230.peltEras(rows.map((r) => safeGet(r, 'damage'))),
+        lastBattleIndex: rows.length
+          ? Stats230.battleIndex(rows[rows.length - 1], num(safeGet(career, 'avgDamage')))
+          : { ok: false, index: null, note: 'Боёв сессии ещё нет.' },
+        mapsModes: Stats230.mapsModesBreakdown(rows),
+        // ПРОДУКТ A: поля считались/существовали, но в UI не попадали.
+        damageDescribe: Stats230.describeStats(rows.map((r) => safeGet(r, 'damage'))),
+        damageAnomalies: Resilience230.madEwmaAnomalies(rows.map((r) => safeGet(r, 'damage'))),
+        tournaments: Stats230.tournamentSummary(
+          isObj(safeGet(s, 'tournaments')) &&
+            Array.isArray(safeGet(safeGet(s, 'tournaments'), 'teams'))
+            ? safeGet(safeGet(s, 'tournaments'), 'teams')
+            : [],
+        ),
+        ppOcr: ppOcrProbeMemo230() /* DH1026D16-ZAU03 */,
+      },
       alerts: alerts(),
       health: healthView(diagChecks),
       sessionState: {
@@ -406,17 +293,31 @@ function createWiring230(deps) {
   }
   // Диагностика: без URL/токена OBS и без тел отчётов — только сводки,
   // предпросмотр последнего отчёта очереди и метрики качества (п.114).
+  function sessionStateOnly() {
+    return automaton.state;
+  } // П26EL-VD02 presence без сборки diagExtra
   function diagExtra(diagChecks) {
-    const reports = typeof d.outboxReports === 'function' ? d.outboxReports() : [];
-    const last = Array.isArray(reports) && reports.length ? reports[reports.length - 1] : null;
+    // JI15: бросающие outbox-deps — пустая сводка, не throw диагностики.
+    const dep = (fn, fallback) => {
+      if (typeof fn !== 'function') return fallback;
+      try {
+        return fn();
+      } catch (e) {
+        if (globalThis.__blitzNoteSwallowed) globalThis.__blitzNoteSwallowed(e);
+        return fallback;
+      }
+    };
+    const reportsRaw = dep(d.outboxReports, []);
+    const reports = Array.isArray(reportsRaw) ? reportsRaw : [];
+    const last = reports.length ? safeGet(reports, reports.length - 1) : null;
     const obsSt = obsStatus();
     return {
       health230: healthView(diagChecks),
       sessionState: automaton.state,
       obs: { enabled: obsSt.enabled, running: obsSt.running, port: obsSt.port, error: obsSt.error },
-      outbox: typeof d.outboxSummary === 'function' ? d.outboxSummary() : null,
-      reportPreview: last ? ReportOutbox.reportPreview(last) : null,
-      reportQuality: ReportOutbox.reportQualityStats(reports),
+      outbox: dep(d.outboxSummary, null),
+      reportPreview: last ? dep(() => ReportOutbox.reportPreview(last), null) : null,
+      reportQuality: dep(() => ReportOutbox.reportQualityStats(reports), null),
       updatePlan: updatePlan(false),
     };
   }
@@ -427,232 +328,375 @@ function createWiring230(deps) {
   //  BrowserWindow, renderSvgImage, sessionCardData, renderSessionCardImage,
   //  accountCardData, renderAccountCardSvg, testSavePath}
   function registerCardIpc(c) {
-    // AU27: ipcMain.handle на тот же канал второй раз бросает —
-    // повторный вызов идемпотентен, обработчики остаются первые.
+    // AU27: повторная регистрация идемпотентна; HA13: deps обновляются
+    // (mutable holder), handler'ы не живут на старых deps.
+    if (isObj(c)) cardDeps = c;
     if (cardIpcRegistered) return false;
-    async function deliver(opts, data, render, fileBase, emptyMsg, emptyReason) {
-      const mode = opts && opts.mode === 'save' ? 'save' : 'copy';
-      if (!data || data.empty)
-        return { ok: false, reason: emptyReason || 'empty', message: emptyMsg };
+    // П25CX-QW01: один in-flight рендер карточки — повторные клики не
+    // плодят параллельные скрытые окна и не гоняются за буфером:
+    // запросы идут очередью в порядке нажатия.
+    function deliver(opts, data, render, fileBase, emptyMsg, emptyReason) {
+      /* DH1026D16-ZAT02 очередь карточек ограничена и устаревает: кап
+         глубины, дедлайн ожидания и снимок владельца на постановке;
+         deliverInner перед рендером/буфером сверяет владельца, чтобы
+         карточка прежнего аккаунта не перезаписала буфер позже. */
+      const CARD_QUEUE_MAX230 = 4;
+      const CARD_QUEUE_DEADLINE_MS230 = 120000;
+      const depth230 = globalThis.__blitzCardQueueDepth230 || 0;
+      if (depth230 >= CARD_QUEUE_MAX230)
+        return Promise.resolve({
+          ok: false,
+          reason: 'card-queue-full',
+          message: 'Уже выполняется несколько карточек — дождитесь их и повторите.',
+        });
+      const acc230 = safeGet(store(), 'account');
+      const queued230 = {
+        at: Date.now(),
+        deadlineMs: CARD_QUEUE_DEADLINE_MS230,
+        accountId: safeGet(acc230, 'account_id') ?? safeGet(acc230, 'accountId') ?? null,
+        region:
+          typeof safeGet(acc230, 'region') === 'string'
+            ? safeGet(acc230, 'region').trim().toLowerCase().replace(/^com$/, 'na')
+            : null,
+      };
+      const run = () =>
+        deliverInner(opts, data, render, fileBase, emptyMsg, emptyReason, queued230);
+      const cardQueue = globalThis.__blitzCardQueue230 || Promise.resolve(); // ПDH0629D16-WI10 общая очередь с p6-карточками
+      globalThis.__blitzCardQueueDepth230 = depth230 + 1;
+      const p = cardQueue.then(run, run);
+      globalThis.__blitzCardQueue230 = p.then(
+        () => {
+          globalThis.__blitzCardQueueDepth230 = Math.max(
+            0,
+            (globalThis.__blitzCardQueueDepth230 || 1) - 1,
+          );
+        },
+        () => {
+          globalThis.__blitzCardQueueDepth230 = Math.max(
+            0,
+            (globalThis.__blitzCardQueueDepth230 || 1) - 1,
+          );
+        },
+      );
+      return p;
+    }
+    async function deliverInner(opts, data, render, fileBase, emptyMsg, emptyReason, queued230) {
+      let mode = 'copy';
       try {
+        // HA12: opts.mode/data.empty getter'ы — {ok:false}, не reject IPC.
+        mode = safeGet(opts, 'mode') === 'save' ? 'save' : 'copy';
+        const staleCard230 = () => {
+          if (queued230 && Date.now() - queued230.at > queued230.deadlineMs)
+            return {
+              ok: false,
+              reason: 'stale-card-queue',
+              message: 'Карточка ждала слишком долго и устарела — нажмите ещё раз.',
+            }; /* DH1026D16-ZAT02 дедлайн очереди */
+          if (queued230 && queued230.accountId != null) {
+            const curAcc230 = safeGet(store(), 'account');
+            const curId230 =
+              safeGet(curAcc230, 'account_id') ?? safeGet(curAcc230, 'accountId') ?? null;
+            const curRegion230 =
+              typeof safeGet(curAcc230, 'region') === 'string'
+                ? safeGet(curAcc230, 'region').trim().toLowerCase().replace(/^com$/, 'na')
+                : null;
+            if (
+              String(curId230) !== String(queued230.accountId) ||
+              curRegion230 !== queued230.region
+            )
+              return {
+                ok: false,
+                reason: 'stale-account',
+                message: 'Аккаунт сменился, пока карточка ждала очереди, — нажмите ещё раз.',
+              }; /* DH1026D16-ZAT02 владелец сверяется перед записью */
+          }
+          return null;
+        };
+        const staleAtStart230 = staleCard230();
+        if (staleAtStart230) return staleAtStart230;
+        if (!data || safeGet(data, 'empty'))
+          return { ok: false, reason: emptyReason || 'empty', message: emptyMsg };
         const img = await render(data);
-        const size = img.getSize();
+        // ПAJ-CR07: пустой захват/битый PNG — честный отказ до записи
+        // в буфер или файл, не ok:true с пустой картинкой.
+        let imgEmpty = !img;
+        try {
+          if (img && typeof img.isEmpty === 'function' && img.isEmpty()) imgEmpty = true;
+        } catch {
+          imgEmpty = true;
+        }
+        const pngBuf = !imgEmpty && typeof img.toPNG === 'function' ? img.toPNG() : null;
+        if (imgEmpty || !isWholePng(pngBuf))
+          /* П25CI-PF03 */
+          return {
+            ok: false,
+            reason: 'render-empty',
+            message: 'Не удалось сделать карточку: пустая картинка.',
+          };
+        // JI31/JI32: размер — только метаданные ответа; null/throw
+        // getSize не отменяет уже сделанные copy/save и не даёт
+        // ok:false после побочного эффекта.
+        let size = null;
+        try {
+          size = typeof safeGet(img, 'getSize') === 'function' ? img.getSize() : null;
+        } catch (e) {
+          if (globalThis.__blitzNoteSwallowed) globalThis.__blitzNoteSwallowed(e);
+        }
+        const width = num(safeGet(size, 'width'));
+        const height = num(safeGet(size, 'height'));
+        const staleBeforeWrite230 = staleCard230();
+        if (staleBeforeWrite230 && staleBeforeWrite230.reason === 'stale-account')
+          return staleBeforeWrite230; /* DH1026D16-ZAT02 владелец ещё раз перед буфером/файлом */
         if (mode === 'save') {
           let filePath = null;
-          const testPath = typeof c.testSavePath === 'function' ? c.testSavePath(opts) : null;
+          const testPath =
+            typeof cardDeps.testSavePath === 'function' ? cardDeps.testSavePath(opts) : null;
           if (testPath) filePath = testPath;
           else {
-            const win = c.BrowserWindow.getFocusedWindow() || c.getMainWin();
+            const win =
+              cardDeps.getMainWin(); /* DH1026D16-ZAT06 родитель — главное окно-инициатор, не текущий фокус после очереди */
             const openDialog = () =>
-              c.dialog.showSaveDialog(win, {
+              cardDeps.dialog.showSaveDialog(win, {
                 title: 'Сохранить карточку',
                 defaultPath: fileBase + '.png',
                 filters: [{ name: 'PNG', extensions: ['png'] }],
               });
             const r =
-              typeof c.dialogGuard === 'function'
-                ? await c.dialogGuard(openDialog)
+              typeof cardDeps.dialogGuard === 'function'
+                ? await cardDeps.dialogGuard(openDialog)
                 : await openDialog();
-            if (r.canceled || !r.filePath) return { ok: false, reason: 'cancelled' };
-            filePath = r.filePath;
+            if (r.canceled || !r.filePath)
+              return r.reason === 'dialog-in-flight'
+                ? {
+                    ok: false,
+                    reason: 'dialog-in-flight',
+                    message: 'Диалог уже открыт — завершите его и повторите.',
+                  } // ПBQ-GA06
+                : { ok: false, reason: 'cancelled' };
+            {
+              const __etTD = ensureExtTarget(r.filePath, 'png', (p) => cardDeps.fs.existsSync(p));
+              if (__etTD.needsConfirm)
+                return { ok: false, reason: 'overwrite-not-confirmed', message: __etTD.message };
+              filePath = __etTD.path;
+            } // ПDH0144D16-TD01
           }
-          const buf = img.toPNG();
-          c.fs.writeFileSync(filePath, buf);
+          if (
+            typeof cardDeps.isOwnAppFilePath === 'function' &&
+            cardDeps.isOwnAppFilePath(filePath)
+          )
+            return {
+              ok: false,
+              reason: 'own-app-file',
+              message:
+                'Выбранный файл — служебный файл Blitz Stats (живые данные приложения). Экспорт туда запрещён: выберите другое имя или папку.',
+            }; /* DH1054D16-ZBK06 */
+          const buf = pngBuf; // ПAJ-CR07: уже проверенный PNG
+          AtomicWrite.writeAtomicSync(cardDeps.fs, filePath, buf); // П23S-BE01
           return {
             ok: true,
             mode,
             path: filePath,
             bytes: buf.length,
-            width: size.width,
-            height: size.height,
+            width,
+            height,
           };
         }
-        if (typeof c.clipboard.writeImage === 'function') c.clipboard.writeImage(img);
+        if (typeof cardDeps.clipboard.writeImage === 'function')
+          await Resilience230.writeClipboard230(cardDeps.clipboard, 'image', img); // DH0944D16-ZAC01
         else {
-          await c.clipboard.write([
-            new c.ClipboardItem({ 'image/png': new Blob([img.toPNG()], { type: 'image/png' }) }),
+          await Resilience230.writeClipboard230(cardDeps.clipboard, 'write', [
+            new cardDeps.ClipboardItem({
+              'image/png': new Blob([pngBuf], { type: 'image/png' }),
+            }),
           ]);
         }
-        return { ok: true, mode, width: size.width, height: size.height };
+        return { ok: true, mode, width, height };
       } catch (err) {
         return {
           ok: false,
           reason: 'render-failed',
-          message: 'Не удалось сделать карточку: ' + (err && err.message ? err.message : 'ошибка'),
+          message:
+            err && err.code
+              ? exportWriteErrorMessage(err)
+              : 'Не удалось сделать карточку: ' + scrubErrorText(err), // П26EM-VF09
         };
       }
     }
-    c.ipcMain.handle('session-card-png', async (e, opts) => {
-      const data = c.sessionCardData();
+    const cardFileBase = (kind, data) => {
+      // ПDH0804D16-YE05 имя карточки ник+регион+id
+      const acc = safeGet(store(), 'account');
+      const nick =
+        safeGet(data, 'nickname') || safeGet(acc, 'nickname') || safeGet(settings(), 'nickname');
+      const regionRaw = String(
+        safeGet(data, 'region') || safeGet(acc, 'region') || safeGet(settings(), 'region') || '',
+      )
+        .trim()
+        .toLowerCase()
+        .replace(/^com$/, 'na');
+      const region = ['eu', 'na', 'asia', 'ru'].includes(regionRaw) ? regionRaw : 'no-region';
+      const idRaw = safeGet(acc, 'account_id') ?? safeGet(acc, 'accountId') ?? safeGet(acc, 'id');
+      const id =
+        (typeof idRaw === 'number' && Number.isSafeInteger(idRaw) && idRaw > 0) ||
+        (typeof idRaw === 'string' && /^\d+$/.test(idRaw.trim()))
+          ? String(idRaw)
+              .trim()
+              .replace(/^0+(?=\d)/, '')
+          : 'no-id';
+      let base =
+        'blitz-stats-' + kind + '-' + sanitizeFilePart(nick, kind) + '-' + region + '-' + id;
+      if (kind === 'battle') {
+        const at = safeGet(data, 'battleAt') || safeGet(data, 'generatedAt');
+        const d = typeof at === 'string' ? new Date(at) : null;
+        if (d && !Number.isNaN(d.getTime())) base += '-' + d.toISOString().slice(0, 10);
+      } else {
+        /* DH1119D16-ZBO02 дата формирования в имени карточек сессии и аккаунта, как остальные экспорты */
+        const at = safeGet(data, 'generatedAt');
+        const d = typeof at === 'string' ? new Date(at) : null;
+        base +=
+          '-' +
+          (d && !Number.isNaN(d.getTime()) ? d : new Date())
+            .toISOString()
+            .slice(0, 10); /* DH1119D16-ZBO02 */
+      }
+      return base;
+    };
+    // ПCG7-230: каждый канал отдельно: сбой одного не делает регистрацию
+    // необратимой, повтор дорегистрирует недостающие и не трогает готовые.
+    const failures = [];
+    const hadRegistered = cardIpcChannels.size > 0;
+    const registerChannel = (name, handler) => {
+      if (cardIpcChannels.has(name)) return;
+      try {
+        c.ipcMain.handle(name, handler);
+        cardIpcChannels.add(name);
+      } catch (e) {
+        failures.push(e);
+        log('[card-ipc] ' + name + ': ' + scrubErrorText(e));
+      }
+    };
+    registerChannel('session-card-png', async (e, opts) => {
+      let data;
+      try {
+        data = cardDeps.sessionCardData();
+      } catch (err) {
+        // EO22: провайдер данных бросает — {ok:false}, не reject IPC.
+        return {
+          ok: false,
+          reason: 'card-data-failed',
+          message:
+            err && err.code
+              ? exportWriteErrorMessage(err)
+              : 'Не удалось сделать карточку: ' + scrubErrorText(err), // П26EM-VF09
+        };
+      }
       return deliver(
         opts,
         data,
-        (dd) => c.renderSessionCardImage(dd),
-        'blitz-stats-session-' + sanitizeFilePart(data && data.nickname, 'session'),
+        (dd) => cardDeps.renderSessionCardImage(dd),
+        cardFileBase('session', data), // ПDH0804D16-YE05
         'В сессии пока нет боёв — карточка появится после первого боя.',
         'empty-session',
       );
     });
-    c.ipcMain.handle('account-card-png', async (e, opts) =>
-      deliver(
+    registerChannel('account-card-png', async (e, opts) => {
+      let data;
+      try {
+        data = cardDeps.accountCardData();
+      } catch (err) {
+        return {
+          ok: false,
+          reason: 'card-data-failed',
+          message:
+            err && err.code
+              ? exportWriteErrorMessage(err)
+              : 'Не удалось сделать карточку: ' + scrubErrorText(err), // П26EM-VF09
+        };
+      }
+      return deliver(
         opts,
-        c.accountCardData(),
-        (dd) => c.renderSvgImage(c.renderAccountCardSvg(dd), 800, 450),
-        'blitz-stats-card',
+        data,
+        (dd) => cardDeps.renderSvgImage(cardDeps.renderAccountCardSvg(dd), 800, 450),
+        cardFileBase('card', data), // ПDH0804D16-YE05
         'Пока нет статистики для карточки.',
-      ),
-    );
+      );
+    });
     // п.49: карточка последнего боя из реплея (или последнего боя API,
     // если реплеев нет — цифры только те, что реально известны).
-    c.ipcMain.handle('battle-card-png', async (e, opts) => {
+    registerChannel('battle-card-png', async (e, opts) => {
       const s = store();
-      const feed = Array.isArray(s.replayFeed) ? s.replayFeed : [];
-      const battle = feed.length ? feed[0] : s.lastBattle;
-      const data = ObsOverlay.battleCardData(battle, {
-        nickname: (s.account && s.account.nickname) || settings().nickname || '',
-      });
+      const feed = Array.isArray(safeGet(s, 'replayFeed')) ? safeGet(s, 'replayFeed') : [];
+      // ПDH1119D15-ZC03: первый бой своего аккаунта (id+регион).
+      const accId = safeGet(safeGet(s, 'account'), 'account_id');
+      const accRegion = safeGet(safeGet(s, 'account'), 'region');
+      const picked = ObsOverlay.pickBattleCardBattle(
+        feed,
+        accId,
+        accRegion,
+        safeGet(s, 'lastBattle'),
+      );
+      const battle = picked.battle;
+      let data;
+      try {
+        data = ObsOverlay.battleCardData(battle, {
+          generatedAt: new Date().toISOString(), // ПDH0629D16-WI05
+          ownerVerified: picked.ownerVerified,
+          accountId: accId,
+          region: accRegion,
+          nickname:
+            (typeof safeGet(safeGet(s, 'account'), 'nickname') === 'string'
+              ? safeGet(safeGet(s, 'account'), 'nickname')
+              : '') ||
+            (typeof safeGet(settings(), 'nickname') === 'string'
+              ? safeGet(settings(), 'nickname')
+              : ''),
+        });
+      } catch (err) {
+        return {
+          ok: false,
+          reason: 'card-data-failed',
+          message:
+            err && err.code
+              ? exportWriteErrorMessage(err)
+              : 'Не удалось сделать карточку: ' + scrubErrorText(err), // П26EM-VF09
+        };
+      }
       return deliver(
         opts,
         data,
         (dd) =>
-          c.renderSvgImage(
+          cardDeps.renderSvgImage(
             ObsOverlay.renderBattleCardSvg(dd),
             ObsOverlay.CARD_W,
             ObsOverlay.CARD_H,
           ),
-        'blitz-stats-battle',
+        cardFileBase('battle', data), // ПDH0804D16-YE05
         'Боя пока нет — карточка появится после первого боя или импорта реплея.',
       );
     });
-    cardIpcRegistered = true;
-    return true;
-  }
-  // ПJ-АПД230: авто-путь обновления потребляет updatePlan(false):
-  // defer (игра/лимит/rollout) откладывает уведомление и скачивание.
-  function autoUpdateGate(upd, manual) {
-    const s = store();
-    // AU25: отложенное состояние персистится сразу, а не живёт только
-    // в памяти до следующего случайного saveStore.
-    const persist = () => {
-      if (typeof d.saveStore === 'function') d.saveStore();
-    };
-    if (manual) {
-      s.updateDeferred = null;
-      persist();
-      return { deferred: false };
-    }
-    const plan = updatePlan(false);
-    if (plan.action !== 'download') {
-      s.updateDeferred = {
-        version: upd && upd.version,
-        reason: plan.reason,
-        message: plan.message,
-        at: new Date().toISOString(),
-      };
-      log('[update] auto deferred: ' + plan.reason + ' version=' + (upd && upd.version));
-      persist();
-      return { deferred: true, reason: plan.reason, message: plan.message };
-    }
-    s.updateDeferred = null;
-    persist();
-    return { deferred: false };
-  }
-  // Игра закрыта: отложенное обновление отпускается, если план разрешает.
-  function releaseDeferredUpdate() {
-    const s = store();
-    if (!s.updateDeferred || !s.updateAvailable) return null;
-    // AU26: отпускается только та версия, что была отложена; новая
-    // доступная версия проходит свой гейт, а не чужой.
-    if (
-      s.updateDeferred.version == null ||
-      String(s.updateDeferred.version) !== String(s.updateAvailable.version)
-    ) {
-      return null;
-    }
-    if (updatePlan(false).action !== 'download') return null;
-    s.updateDeferred = null;
-    s.lastUpdateCheckMessage = 'Найдена версия ' + s.updateAvailable.version + '!';
-    if (typeof d.saveStore === 'function') d.saveStore();
-    return s.updateAvailable;
-  }
-  // Исполнители лестницы: шаг не только считается, но и выполняется.
-  // Main может переопределить любой шаг через deps.selfHealActions
-  // (widget-recreate/store-restore-backup живут в main: окна и файлы);
-  // остальные выполняются здесь над store.
-  function executeSelfHeal(action) {
-    const s = store();
-    const custom = isObj(d.selfHealActions) ? d.selfHealActions[action] : null;
-    if (typeof custom === 'function') return custom();
-    if (action === 'rebuild-cache') {
-      s.averagesCache = null;
-      s.diagExplainCache = {};
-      s.featureFlagsCache = null;
-      s.lastMasteryDiagCache = null;
+    if (cardIpcChannels.size >= 3) {
+      cardIpcRegistered = true;
       return true;
     }
-    if (action === 'ai-local-fallback') {
-      // Сетевой ИИ мёртв: на 30 минут только локальный разбор, потом
-      // диагностика снова проверит сеть (aiNetworkEnabled в main).
-      s.aiLocalFallbackUntil = Date.now() + 30 * 60 * 1000;
-      return true;
+    // Первый сбой всплывает честно; повторный вызов завершает доступное
+    // без повторного throw по уже известному сбою.
+    if (failures.length && !hadRegistered && !cardIpcFailureSurfaced) {
+      cardIpcFailureSurfaced = true;
+      throw failures[0];
     }
-    if (action === 'channel-retry-later') {
-      s.updateRetryAfter = Date.now() + 60 * 60 * 1000;
-      return true;
-    }
-    // widget-recreate / store-restore-backup без main-исполнителя не
-    // выдумываем: честный false в selfHealLast, лестница идёт дальше.
-    return false;
+    return cardIpcChannels.size > 0;
   }
-  // ПJ-ЗДОР230: попытки лестницы продвигаются по прогону диагностики,
-  // give-up достижим; здоровье сбрасывает счётчики. Возвращает attempts.
-  function recordSelfHeal(checks) {
-    const s = store();
-    const heal = healthView(checks).selfHeal;
-    if (!isObj(s.selfHealAttempts)) s.selfHealAttempts = {};
-    if (heal.action === 'none') s.selfHealAttempts = {};
-    else if (heal.action !== 'give-up') {
-      const cur = s.selfHealAttempts[heal.action];
-      s.selfHealAttempts[heal.action] = (typeof cur === 'number' ? cur : 0) + 1;
-      let ok = false;
-      let error = null;
-      try {
-        ok = executeSelfHeal(heal.action) !== false;
-      } catch (e) {
-        error = String((e && e.message) || e);
-      }
-      // Исполнитель мог восстановить store из бэкапа и затереть
-      // счётчики — пишем результат в актуальный store заново.
-      const after = store();
-      if (!isObj(after.selfHealAttempts)) after.selfHealAttempts = s.selfHealAttempts;
-      after.selfHealLast = { action: heal.action, at: new Date().toISOString(), ok, error };
-      log(
-        '[self-heal] ' +
-          heal.action +
-          ' attempt ' +
-          after.selfHealAttempts[heal.action] +
-          ' ok=' +
-          ok +
-          (error ? ' error=' + error : ''),
-      );
-      if (typeof d.saveStore === 'function') d.saveStore();
-      return after.selfHealAttempts;
-    }
-    if (heal.action === 'give-up') {
-      // AU29: лестница исчерпана — selfHealLast честно give-up, а не
-      // устаревший ok от давней попытки.
-      s.selfHealLast = {
-        action: 'give-up',
-        at: new Date().toISOString(),
-        ok: false,
-        error: heal.label || 'лестница исчерпана — нужна диагностика',
-      };
-    }
-    if (typeof d.saveStore === 'function') d.saveStore();
-    return s.selfHealAttempts;
-  }
+  const { autoUpdateGate, releaseDeferredUpdate, recordSelfHeal } = createGateHeal230({
+    rawStore,
+    saveStore: d.saveStore,
+    log,
+    healthView,
+    updatePlan,
+    selfHealActions: d.selfHealActions,
+  });
   function diagAiStoreState(aiEnabled) {
-    return diagAiStoreStateOf(store(), aiEnabled);
+    // EO02: null/мусор store — skip из diagAiStoreStateOf, а не ok
+    // по подменённому пустому объекту.
+    return diagAiStoreStateOf(rawStore(), aiEnabled);
   }
   return {
     autoUpdateGate,
@@ -662,6 +706,7 @@ function createWiring230(deps) {
     payload,
     registerCardIpc,
     diagExtra,
+    sessionStateOnly,
     applySettings,
     rotateToken,
     syncObs,
@@ -672,7 +717,19 @@ function createWiring230(deps) {
     alerts,
     battleCard: (battle) =>
       ObsOverlay.battleCardData(battle, {
-        nickname: (store().account && store().account.nickname) || settings().nickname || '',
+        generatedAt: new Date().toISOString(), // ПDH0629D16-WI05
+        // ПDH1119D15-ZC03: владелец текущего аккаунта для сверки боя.
+        accountId:
+          safeGet(safeGet(store(), 'account'), 'account_id') ??
+          safeGet(safeGet(store(), 'account'), 'accountId'),
+        region: safeGet(safeGet(store(), 'account'), 'region'),
+        nickname:
+          (typeof safeGet(safeGet(store(), 'account'), 'nickname') === 'string'
+            ? safeGet(safeGet(store(), 'account'), 'nickname')
+            : '') ||
+          (typeof safeGet(settings(), 'nickname') === 'string'
+            ? safeGet(settings(), 'nickname')
+            : ''),
       }),
   };
 }

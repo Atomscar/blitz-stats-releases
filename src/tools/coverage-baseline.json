@@ -1,0 +1,9 @@
+{
+  "files": 290,
+  "floorPercent": 78,
+  "linesFound": 118884,
+  "linesHit": 94479,
+  "measuredAt": "2026-12-13",
+  "measuredPercent": 79.47,
+  "tool": "node --experimental-test-coverage --test-reporter=lcov (tools/*.test.cjs, полный прогон локально)"
+}

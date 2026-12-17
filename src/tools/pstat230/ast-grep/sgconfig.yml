@@ -1,6 +1,12 @@
 # ПСТАТ230 (2.3.0): ast-grep конфиг. Запуск (если ast-grep есть):
 #   ast-grep scan --config tools/pstat230/ast-grep/sgconfig.yml .
+# ПSKILL4-230: скан гейта идёт через tools/pstat230-scan.cjs с
+# --inspect entity по явному списку прод-.js: пропущенный файл =
+# красный гейт, а не тихий SKIP при exit 0. Тесты правил:
+#   ast-grep test --skip-snapshot-tests  (из этого каталога)
 # ВНИМАНИЕ: /usr/bin/sg на Linux — util-linux sg, НЕ ast-grep; сканер
 # tools/pstat230-scan.cjs проверяет вывод --version и честно пишет skip.
 ruleDirs:
   - rules
+testConfigs:
+  - testDir: rule-tests

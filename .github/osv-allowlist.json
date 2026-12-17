@@ -1,0 +1,4 @@
+{
+  "note": "ПTRUFFLE7-230 закрыт: overrides tar ^8.1.8, minimatch@9/@10 -> ^11.0.13 (+scoped stryker), qs ^6.17.2, glob@10 -> ^14, @electron/asar ^4.3.4, @electron/universal ^3.0.6, rimraf@2 -> vendored tools/vendor/rimraf-compat; license-checker -> license-checker-rseidelsohn ^4.4.2. OSV-Scanner 2.7.1 по src-build/package-lock.json — No issues. Allowlist пуст: новая уязвимость = красный гейт.",
+  "entries": []
+}

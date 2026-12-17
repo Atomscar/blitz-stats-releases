@@ -214,8 +214,9 @@ test('ПАВ: активная запись с чужими аргументам
   for (let launch = 0; launch < 3; launch++) {
     const plan = reconcile(win, true, INSTALLED, INSTALLED);
     assert.equal(plan.action, 'none');
-    assert.equal(plan.state, 'on');
-    assert.equal(plan.reason, 'args-preserved');
+    // Видимый старт без --hidden называется честно on-visible.
+    assert.equal(plan.state, 'on-visible');
+    assert.equal(plan.reason, 'args-preserved-visible');
   }
   assert.equal(win.reg.setCalls.length, 0, 'реестр каждый старт не трогаем');
   assert.deepEqual(win.reg.run.args, ['--my-flag'], 'аргументы пользователя сохранены');
@@ -293,18 +294,58 @@ test('installer.nsi: Uninstall удаляет Run и StartupApproved для вс
   const nsi = readRepo('installer.nsi');
   const uninstall = nsi.slice(nsi.indexOf('Section "Uninstall"'));
   assert.ok(uninstall.length > 0, 'секция Uninstall найдена');
-  for (const name of A.RUN_VALUE_NAMES) {
-    const nsiName = name.replace('Blitz Stats', '${APPNAME}');
+  // Две честные формы одного удаления: литеральные DeleteRegValue в
+  // Uninstall (канал) или макросы UnDeleteRunOurs/UnDeleteRunValueOurs
+  // (desktop, ПDT4/ПME1-230: удаляется только значение, указывающее на
+  // этот INSTDIR, — чужая установка автозапуск не теряет). В обеих
+  // формах каждое имя из RUN_VALUE_NAMES обязано чиститься в обоих
+  // ключах (Run + StartupApproved) и в HKCU/HKLM/HKU.
+  const macroForm = nsi.includes('!macro UnDeleteRunOurs');
+  if (macroForm) {
+    const valueMacro = nsi.slice(
+      nsi.indexOf('!macro UnDeleteRunValueOurs'),
+      nsi.indexOf('!macro UnDeleteRunOurs'),
+    );
     for (const key of ['CurrentVersion\\Run', 'CurrentVersion\\Explorer\\StartupApproved\\Run']) {
       const needle =
-        'DeleteRegValue HKCU "Software\\Microsoft\\Windows\\' + key + '" "' + nsiName + '"';
-      assert.ok(uninstall.includes(needle), 'нет в Uninstall: ' + needle);
+        'DeleteRegValue ${ROOTKEY} "${PREFIX}Software\\Microsoft\\Windows\\' +
+        key +
+        '" "${VALUENAME}"';
+      assert.ok(valueMacro.includes(needle), 'нет в UnDeleteRunValueOurs: ' + needle);
     }
+    const oursMacro = nsi.slice(
+      nsi.indexOf('!macro UnDeleteRunOurs'),
+      nsi.indexOf('!macro UnCheckProtocolOurs'),
+    );
+    for (const name of A.RUN_VALUE_NAMES) {
+      const nsiName = name.replace('Blitz Stats', '${APPNAME}');
+      assert.ok(
+        oursMacro.includes(
+          '!insertmacro UnDeleteRunValueOurs ${ROOTKEY} "${PREFIX}" "' + nsiName + '"',
+        ),
+        'имя не в UnDeleteRunOurs: ' + nsiName,
+      );
+    }
+    assert.ok(uninstall.includes('!insertmacro UnDeleteRunOurs HKCU ""'), 'HKCU чистка');
+    assert.ok(uninstall.includes('!insertmacro UnDeleteRunOurs HKLM ""'), 'HKLM чистка');
+    assert.ok(
+      uninstall.includes('!insertmacro UnDeleteRunOurs HKU "$UninstHive\\"'),
+      'HKU чистка по кустам',
+    );
+  } else {
+    for (const name of A.RUN_VALUE_NAMES) {
+      const nsiName = name.replace('Blitz Stats', '${APPNAME}');
+      for (const key of ['CurrentVersion\\Run', 'CurrentVersion\\Explorer\\StartupApproved\\Run']) {
+        const needle =
+          'DeleteRegValue HKCU "Software\\Microsoft\\Windows\\' + key + '" "' + nsiName + '"';
+        assert.ok(uninstall.includes(needle), 'нет в Uninstall: ' + needle);
+      }
+    }
+    assert.ok(uninstall.includes('DeleteRegValue HKLM'), 'HKLM чистка');
+    assert.ok(uninstall.includes('DeleteRegValue HKU "$UninstHive\\'), 'HKU чистка по кустам');
   }
-  // Повышенный деинсталлятор: кусты других пользователей (HKU) и HKLM.
+  // Повышенный деинсталлятор: кусты других пользователей (HKU).
   assert.ok(uninstall.includes('EnumRegKey $UninstHive HKU'), 'HKU-обход кустов');
-  assert.ok(uninstall.includes('DeleteRegValue HKLM'), 'HKLM чистка');
-  assert.ok(uninstall.includes('DeleteRegValue HKU "$UninstHive\\'), 'HKU чистка по кустам');
 });
 
 test('portable.nsi: пробрасывает --portable-exe=$EXEPATH и командную строку', () => {
@@ -317,10 +358,16 @@ test('main.js: нет слепого re-assert, есть reconcile и честн
   const main = fs.readFileSync(path.join(ROOT, 'main.js'), 'utf8');
   assert.ok(!main.includes('re-assert the login item each launch'), 'слепой re-assert убран');
   assert.ok(main.includes('reconcileAutostart();'), 'reconcile при запуске');
-  assert.ok(main.includes("require('./autostart.js')"), 'модуль подключён');
+  assert.ok(
+    main.includes("require('./autostart.js')") || main.includes("lazyRequire('./autostart.js')"),
+    'модуль подключён',
+  );
   assert.ok(main.includes('autostartState: autostartUiState()'), 'состояние уходит в UI');
   assert.ok(main.includes('executableWillLaunchAtLogin'), 'деактивация в Windows проверяется');
-  const renderer = fs.readFileSync(path.join(ROOT, 'renderer', 'index.html'), 'utf8');
+  // Фронт B 2в: подсказка автозапуска — в widget-panel230.js.
+  const renderer =
+    fs.readFileSync(path.join(ROOT, 'renderer', 'index.html'), 'utf8') +
+    fs.readFileSync(path.join(ROOT, 'renderer', 'widget-panel230.js'), 'utf8');
   assert.ok(renderer.includes('disabled-in-windows'), 'рендерер показывает отключение в Windows');
   assert.ok(renderer.includes('Автозапуск отключён в Windows'), 'честная подсказка пользователю');
   assert.ok(
@@ -513,12 +560,18 @@ test('ПАВ: невалидная подсказка и portable без под�
 
 test('ПАВ: аргументы переносятся при переезде, а не сбрасываются', () => {
   const win = fakeWindows();
-  win.set({ openAtLogin: true, path: PORTABLE, args: ['--my-flag', '--lang=ru'] });
+  // EQ01: переносятся только известные флаги приложения (whitelist);
+  // произвольные --my-flag/--lang в Run больше не пишутся.
+  win.set({
+    openAtLogin: true,
+    path: PORTABLE,
+    args: ['--hidden', '--portable-exe=' + PORTABLE, '--my-flag'],
+  });
   const plan = reconcile(win, true, INSTALLED, PORTABLE);
   assert.equal(plan.action, 'write-on');
   assert.equal(plan.reason, 'path-moved');
   assert.equal(win.reg.run.path, INSTALLED);
-  assert.deepEqual(win.reg.run.args, ['--my-flag', '--lang=ru']);
+  assert.deepEqual(win.reg.run.args, ['--hidden', '--portable-exe=' + PORTABLE]);
 });
 
 test('ПАВ: верификация после записи ловит расхождение с реестром', () => {
@@ -550,7 +603,7 @@ test('ПАВ: верификация после записи ловит расх
     exePath: INSTALLED,
     recordedPath: INSTALLED,
   });
-  assert.deepEqual([okVerdict.ok, okVerdict.state], [true, 'on']);
+  assert.deepEqual([okVerdict.ok, okVerdict.state], [true, 'on-visible']);
 });
 
 test('ПАВ: импорт настроек автозапуск и tombstone не меняет (consent ПМ)', () => {

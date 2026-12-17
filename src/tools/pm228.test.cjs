@@ -49,7 +49,8 @@ test('п.2 account reset: чужие поля очищены, свои и legacy
 
 test('п.3 averages: round-trip одной схемы, legacy читается, bundled не вытесняет live', () => {
   const compact = { time: '2026-12-01T00:00:00.000Z', tanks: { 1: { mu: { b: 100 } } } };
-  const written = Pm.writeAveragesCache(compact, 1000, 'live');
+  const t0 = Date.parse(compact.time);
+  const written = Pm.writeAveragesCache(compact, t0, 'live'); // Ф31: реальное время
   assert.deepStrictEqual(Object.keys(written).sort(), ['data', 'fetchedAt', 'from', 'time']);
   const read = Pm.normalizeAveragesCache(written);
   assert.deepStrictEqual(read.data, compact.tanks);
@@ -59,12 +60,12 @@ test('п.3 averages: round-trip одной схемы, legacy читается, 
     fetchedAt: 5,
   });
   assert.deepStrictEqual(legacy.data, compact.tanks);
-  assert.ok(Pm.averagesCacheFresh(written, 1000 + 6 * 24 * 3600 * 1000));
-  assert.strictEqual(Pm.averagesCacheFresh(written, 1000 + 8 * 24 * 3600 * 1000), null);
-  const bundled = Pm.writeAveragesCache(compact, 1000, 'bundled');
-  assert.strictEqual(Pm.averagesCacheFresh(bundled, 1000 + 2 * 3600 * 1000), null);
+  assert.ok(Pm.averagesCacheFresh(written, t0 + 6 * 24 * 3600 * 1000));
+  assert.strictEqual(Pm.averagesCacheFresh(written, t0 + 8 * 24 * 3600 * 1000), null);
+  const bundled = Pm.writeAveragesCache(compact, t0, 'bundled');
+  assert.strictEqual(Pm.averagesCacheFresh(bundled, t0 + 2 * 3600 * 1000), null);
   assert.strictEqual(Pm.bundledMayReplace(written, '2026-11-01T00:00:00.000Z'), false);
-  assert.strictEqual(Pm.bundledMayReplace(written, '2027-01-01T00:00:00.000Z'), true);
+  assert.strictEqual(Pm.bundledMayReplace(written, '2026-12-02T00:00:00.000Z'), true);
   assert.strictEqual(Pm.bundledMayReplace(null, compact.time), true);
 });
 
@@ -91,7 +92,13 @@ test('clamp: известные значения и противоречие в�
   );
   assert.deepStrictEqual(
     [ok.battles, ok.wins, ok.damage, ok.winrate, ok.avgDamage, ok.contradiction],
-    [12, 8, 20000, 66.67, 1667, false],
+    [12, 8, 20000, 66.66666666666667, 1667, false], // Ф31: полная точность,
+  );
+  // ПCZ5: 59,996% не округляется до 60,00 и не пересекает границу цвета.
+  assert.strictEqual(
+    Pm.deltaView({ battles: 25000, wins: 14999, damage: 0 }, { battles: 0, wins: 0, damage: 0 })
+      .winrate,
+    59.996,
   );
   const bad = Pm.deltaView(
     { battles: 100, wins: 90, damage: 10 },
@@ -124,6 +131,30 @@ test('п.5 валидатор ИИ: цифры из данных проходя�
   );
   assert.strictEqual(bad.ok, false);
   assert.ok(bad.badNumbers.includes('99.99'));
+});
+
+test('grounding внутри validateAiLongText: чужая карьера и перевёрнутый исход — отказ', () => {
+  const prompt =
+    'ФАКТ: карьера_всего_боёв=39071; карьера_обычных_боёв=29209; сессия_боёв=2; сессия_побед=0; сессия_поражений=2; сессия_урон_сумма=5157; сессия_средний_урон=2579. Карьера: боёв 29209, винрейт 61.95%, средний урон 1841.';
+  // 287 — бои танка из промпта под ярлыком карьеры: отказ, не показ.
+  const alien = Pm.validateAiLongText(
+    'Карьера: 287 боёв при винрейте 61,95% и среднем уроне 1841 — держи этот темп в следующих боях и дальше.',
+    prompt + ' Танк: 287 боёв.',
+  );
+  assert.strictEqual(alien.ok, false);
+  assert.ok(alien.reasons.some((r) => r.includes('карьеры')));
+  // Поражения сессии названы победами: отказ.
+  const flipped = Pm.validateAiLongText(
+    'Сессия: 2 боя, последние бои — победы с суммарным уроном 5157 при среднем уроне 2579, винрейт карьеры 61,95%.',
+    prompt,
+  );
+  assert.strictEqual(flipped.ok, false);
+  // Честный текст со своими цифрами проходит (анти-вакуум).
+  const honest = Pm.validateAiLongText(
+    'Средний урон 1 841 при винрейте 61,95% — держи этот уровень в следующих боях, это твой реальный уровень игры сейчас.', // Ф31
+    prompt,
+  );
+  assert.strictEqual(honest.ok, true, honest.reasons.join(';'));
 });
 
 test('07:26 CSV: BOM, запятая, анти-формула, кавычки', () => {
@@ -169,7 +200,7 @@ test('07:26 импорт: consent и мусор не применяются, ч�
   assert.strictEqual(r.settings.betaChannel, false);
   assert.strictEqual(r.settings.autostart, false);
   assert.strictEqual(r.settings.errorReporting, false);
-  assert.strictEqual(r.settings.refreshIntervalMs, 1000);
+  assert.strictEqual(r.settings.refreshIntervalMs, 0); // Ф31: ручной режим импортом
   assert.strictEqual(r.settings.widgetOpacity, 0.92);
   assert.strictEqual(r.settings.nickname, 'Mine');
   assert.strictEqual(r.settings.region, 'eu');
@@ -194,6 +225,8 @@ test('07:26 импорт: consent и мусор не применяются, ч�
 
 test('п.6 extra-only: integrityDetail warn, не fail', () => {
   const detail = Integrity.integrityDetail({
+    mode: 'full',
+    checkedAt: new Date().toISOString(), // Ф31: режим и дата
     signature: { ok: true },
     bad: [],
     extra: ['junk.txt'],
@@ -219,7 +252,19 @@ test('п.7 staged repair: реверификация ловит подмену �
     app: 'blitz-stats',
     kind: 'integrity-manifest',
     version: '2.2.8',
-    files: { 'Blitz Stats.exe': { size: data.length, sha256: sha } },
+    files: Object.fromEntries(
+      [
+        'Blitz Stats.exe',
+        'resources/app.asar',
+        'resources/app.asar/main.js',
+        'resources/app.asar/preload.js',
+        'resources/app.asar/diagnostics.js',
+        'resources/app.asar/integrity.js',
+        'resources/app.asar/package.json',
+        'resources/app.asar/renderer/index.html',
+        'resources/app-update.yml',
+      ].map((rel) => [rel, { size: data.length, sha256: sha }]),
+    ), // Ф31: ключевые файлы манифеста
   };
   const bytes = Integrity.serializeManifest(manifest);
   const sig = Integrity.signManifest(bytes, priv);
@@ -245,7 +290,8 @@ test('п.7 staged repair: реверификация ловит подмену �
     signatureB64: sig,
     publicKeyPem: pub,
   };
-  assert.ok((await Integrity.verifyStagedRepairPlan(staging, opts)).ok);
+  const v1 = await Integrity.verifyStagedRepairPlan(staging, opts);
+  assert.ok(v1.ok, v1.reason); // Ф31
   // Подмена цели вне каталога установки.
   plan.files[0].to = path.join(root, 'evil.exe');
   fs.writeFileSync(path.join(staging, 'repair-plan.json'), JSON.stringify(plan));
@@ -259,10 +305,23 @@ test('п.7 staged repair: реверификация ловит подмену �
 });
 
 test('п.8 диагностика: статусы приёмника, scrub, таймаут проверки', async () => {
-  const base = { hasApiKey: false, reportUrl: 'https://example.invalid/report' };
-  const run = (status) =>
+  // JH07-230: /health 200 сам по себе ok не даёт — нужна подтверждённая
+  // доставка (reportState с ack), как в pr228/diagnostics. Без dep
+  // секция честно «доставка не доказана» и ok понижается до warn
+  // (негативный кейс ниже); фикстура без reportState устарела.
+  const base = {
+    hasApiKey: false,
+    reportUrl: 'https://example.invalid/report',
+    reportState: () => ({
+      enabled: true,
+      queued: 0,
+      lastAckId: 'ack-1',
+      lastAckAt: '2026-12-12T06:30:00Z',
+    }),
+  };
+  const run = (status, over) =>
     Diagnostics.runDiagnostics(
-      Object.assign({}, base, {
+      Object.assign({}, base, over || {}, {
         fetchText: async () => ({
           ok: status === 200,
           status,
@@ -275,6 +334,11 @@ test('п.8 диагностика: статусы приёмника, scrub, т�
   assert.strictEqual(internet(await run(405)).status, 'warn');
   assert.strictEqual(internet(await run(500)).status, 'fail');
   assert.strictEqual(internet(await run(403)).status, 'fail');
+  // Негативный кейс JH07: тот же /health 200, но reportState не
+  // передан — доставка не доказана, internet обязан быть warn, не ok.
+  const noReport = internet(await run(200, { reportState: undefined }));
+  assert.strictEqual(noReport.status, 'warn');
+  assert.match(noReport.detail, /не доказан/);
   const scrubbed = Diagnostics.scrubText(
     'analyticsKey=abc123 token=xyz cookie=zzz Basic dXNlcg== discordClientId=42',
     [],
@@ -289,7 +353,7 @@ test('п.8 диагностика: статусы приёмника, scrub, т�
     arch: 'x64',
     installId: 'a'.repeat(64),
     diagnostics: [
-      { id: 'x', title: 'token=secretvalue', status: 'ok', detail: 'ok', checkedAt: '' },
+      { id: 'cache', title: 'token=secretvalue', status: 'ok', detail: 'ok', checkedAt: '' },
     ],
     counters: {},
   });
@@ -351,9 +415,9 @@ test('07:46 watcher: очередь, начальный скан, стабиль
 });
 
 test('ПХОТ229: импорт горячих клавиш валидируется тем же validateAccelerator', () => {
-  const comma = Pm.sanitizeImportedSettings({ widgetHotkey: 'Ctrl+Shift+,' }, {});
+  const comma = Pm.sanitizeImportedSettings({ widgetHotkey: 'Ctrl+Shift+B' }, {}); // Ф31;
   assert.deepStrictEqual(comma.applied, ['widgetHotkey']);
-  assert.strictEqual(comma.settings.widgetHotkey, 'CommandOrControl+Shift+,');
+  assert.strictEqual(comma.settings.widgetHotkey, 'CommandOrControl+Shift+B');
   for (const bad of ['Shift+B', 'Cmd+Shift+B', 'Foo+Bar', 'Ctrl+Shift+Foo']) {
     const r = Pm.sanitizeImportedSettings({ widgetHotkey: bad }, {});
     assert.deepStrictEqual(r.applied, [], bad);

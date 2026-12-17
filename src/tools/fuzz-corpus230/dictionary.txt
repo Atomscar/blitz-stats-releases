@@ -1,0 +1,17 @@
+__proto__
+constructor.prototype
+../
+..\
+%2e%2e%2f
+{"__proto__":{"polluted":1}}
+NaN
+Infinity
+-0
+1e999
+PK
+meta.json
+battle_results.dat
+data.wotreplay
+KoJlu6pu_B_qpoKyce_
+license:activate
+state:get

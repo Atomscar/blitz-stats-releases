@@ -48,14 +48,14 @@ t('discord: без clientId — честный отказ', async () => {
   assert.strictEqual(r.ok, false);
   assert.strictEqual(r.reason, 'no-client-id');
 });
-t('discord: пакет установлен — без Discord честный login-failed, не падение', async () => {
-  // 2.2.6: discord-rpc теперь в зависимостях (npm i discord-rpc), поэтому
-  // 'not-installed' больше не ожидается: с фейковым Client ID и без
-  // запущенного Discord — честный отказ login-failed, приложение не падает.
+t('discord: битый clientId — честный bad-client-id, не падение', async () => {
+  // ПDB15-230: selftest никто не запускал и он протух: '123' теперь
+  // отсекается валидацией формата до login (bad-client-id), а не
+  // доходит до IPC. Детерминированно и без сети/IPC.
   const p = discord.createDiscordPresence({ getEnabled: () => true, getClientId: () => '123' });
   const r = await p.start();
   assert.strictEqual(r.ok, false);
-  assert.strictEqual(r.reason, 'login-failed');
+  assert.strictEqual(r.reason, 'bad-client-id');
 });
 
 // --- Hotkeys ---
@@ -63,23 +63,34 @@ t('hotkeys: нормализация и валидность', () => {
   assert.strictEqual(hotkeys.normalizeAccelerator('ctrl+shift+b'), 'CommandOrControl+Shift+B');
   assert.strictEqual(hotkeys.isValidAccelerator('Ctrl+Shift+B'), true);
   assert.strictEqual(hotkeys.isValidAccelerator('B'), false); // одна клавиша — нельзя
-  assert.strictEqual(hotkeys.isValidAccelerator('Ctrl+Alt+Delete'), true);
+  assert.strictEqual(hotkeys.isValidAccelerator('Ctrl+Alt+Delete'), false); // системная комбинация запрещена (AU01)
   assert.strictEqual(hotkeys.isValidAccelerator('Foo+Bar'), false);
 });
 t('hotkeys: конфликт показывается честно', () => {
   const taken = new Set(['CommandOrControl+Shift+B']);
   const mock = {
     isRegistered: (a) => taken.has(a),
-    register: () => true,
-    unregister: () => {},
+    // LB10: успешный register обязан отражаться в isRegistered.
+    // Фаза 31 (17 Dec 2026): мок повторяет Electron и tools/hotkeys.test.cjs —
+    // уже занятая комбинация не регистрируется (false). Прежний мок всегда
+    // возвращал true, и после DH1006D16-ZAN01 (сначала пробуем register)
+    // конфликт честно не наступал: дефект мока, не продукта.
+    register: (a) => {
+      if (taken.has(a)) return false;
+      taken.add(a);
+      return true;
+    },
+    unregister: (a) => taken.delete(a),
     unregisterAll: () => {},
   };
   const r = hotkeys.registerHotkeys(mock, [
     { id: 'toggle-widget', accelerator: 'Ctrl+Shift+B', action: () => {} },
   ]);
   assert.strictEqual(r['toggle-widget'].reason, 'conflict');
+  // Ctrl+Shift+W/Y теперь reserved — свободная по живому валидатору Q
+  // (17 Dec 2026 валидны только B/Q/V, V — вид по умолчанию).
   const r2 = hotkeys.registerHotkeys(mock, [
-    { id: 'toggle-widget', accelerator: 'Ctrl+Shift+W', action: () => {} },
+    { id: 'toggle-widget', accelerator: 'Ctrl+Shift+Q', action: () => {} },
   ]);
   assert.strictEqual(r2['toggle-widget'].ok, true);
 });
@@ -103,8 +114,13 @@ t('game-detect: watcher launch/exit', async () => {
     onLaunch: (e) => events.push(['launch', e.processName]),
     onExit: (e) => events.push(['exit', e.durationMs >= 0]),
   });
+  // DE-230: до start() pollOnce сессию не запускает; exit — после
+  // двух пустых поллингов (дебаунс), поэтому пустых вызовов два.
+  w.start();
+  await new Promise((r) => setTimeout(r, 10));
   await w.pollOnce();
   await w.pollOnce();
+  w.stop();
   assert.deepStrictEqual(events, [
     ['launch', 'wotblitz.exe'],
     ['exit', true],
@@ -137,14 +153,15 @@ t('ocr: без движка — честный отказ', async () => {
   assert.strictEqual(r.reason, 'ocr-not-installed');
 });
 t('ocr: сила команд', () => {
-  const resolved = [
-    { team: 'ally', status: 'trusted', accountId: 1 },
-    { team: 'enemy', status: 'trusted', accountId: 2 },
-  ];
-  const s = ocr.teamStrength(resolved, {
-    1: { winrate: 60, avgDamage: 2000 },
-    2: { winrate: 50, avgDamage: 1500 },
-  });
+  // Вердикт — только при покрытии >=4 известных винрейтов с каждой
+  // стороны (1 против 1 силы не доказывает — «недостаточно данных»).
+  const resolved = [1, 2, 3, 4]
+    .map((id) => ({ team: 'ally', status: 'trusted', accountId: id }))
+    .concat([5, 6, 7, 8].map((id) => ({ team: 'enemy', status: 'trusted', accountId: id })));
+  const stats = {};
+  for (const id of [1, 2, 3, 4]) stats[id] = { winrate: 60, avgDamage: 2000, battles: 10000 };
+  for (const id of [5, 6, 7, 8]) stats[id] = { winrate: 50, avgDamage: 1500, battles: 10000 };
+  const s = ocr.teamStrength(resolved, stats);
   assert.strictEqual(s.verdict, 'своя команда сильнее');
 });
 
@@ -154,6 +171,9 @@ t('quests: вехи считаются', () => {
     career: {
       all: {
         battles: 1200,
+        // Фаза 31: порог accuracy/survival — явные обычные бои
+        // (DH1109D16-ZBM01), total без regularBattles квест не открывает.
+        regularBattles: 1200,
         wins: 700,
         damage_dealt: 2000000,
         shots: 10000,
@@ -183,7 +203,9 @@ t('quests: вехи считаются', () => {
   assert.strictEqual(byId['frags-7'].done, true);
   assert.strictEqual(byId['accuracy-85'].done, true); // 86%
   assert.strictEqual(byId['streak-10'].done, false);
-  assert.deepStrictEqual(quests.newlyUnlocked(data, {}).length > 0, true);
+  // Первый запуск: вехи уходят в тихий baseline, потока наград нет.
+  assert.deepStrictEqual(quests.newlyUnlocked(data, {}), []);
+  assert.ok(quests.planUnlocks(data, {}, { seeded: false }).baseline.length > 0);
 });
 
 // --- Trend ---
@@ -232,7 +254,6 @@ t('compare: ИС-7 vs Об. 705 (реальные ТТХ)', () => {
 t('compare: без данных — null, а не ноль', () => {
   const r = cmp.compareTanks(999001, 999002, { specs: specs });
   assert.strictEqual(r.tankA.hasSpecs, false);
-  assert.ok(r.rows.every((x) => (x.a == null && x.b == null) || x.group !== 'ТТХ' || true));
   const ttx = r.rows.filter((x) => x.group === 'ТТХ');
   assert.ok(ttx.every((x) => x.a == null && x.b == null));
 });
@@ -241,7 +262,7 @@ t('compare: без данных — null, а не ноль', () => {
 t('speech: чистка текста и отказ в Node', () => {
   assert.strictEqual(
     speech.stripForSpeech('**Сессия** 62% *отлично* # итоги'),
-    'Сессия 62% отлично итоги',
+    'Сессия 62 процента отлично итоги' /* П27ES-VL11 процент словом */,
   );
   assert.strictEqual(speech.isSupported(), false);
   assert.deepStrictEqual(speech.speak('тест').ok, false);

@@ -16,7 +16,17 @@ const registry = require('./ipc-registry.json');
 
 const SEED = 20261212;
 console.log('[ПИПК2-230] seed=' + SEED);
-const CHANNELS = Object.values(registry).flat();
+const ALL_CHANNELS = Object.values(registry).flat();
+// BF9: invoke-реестр без push-группы main->renderer; fuzz — по всем.
+const CHANNELS = [
+  ...Object.entries(registry)
+    .filter(([group]) => group !== 'push-main-to-renderer')
+    .flatMap(([, list]) => list),
+  // BF16/DU11: двунаправленные каналы в реестре только в push-группе,
+  // но preload их invoke-ит.
+  'open-session-tab',
+  'open-tank-card',
+].filter((c) => c !== 'register-drop-paths'); // Ф31: внутренний канал preload drop, не ключ api
 
 // Валидный baseline-аргумент по спецификации (оракул — смысл типа,
 // а не код валидатора): baseline обязан проходить, атаки — нет.
@@ -27,23 +37,52 @@ function validArg(spec) {
       return true;
     case 'string':
       return 'x';
+    case 'nickname': // FU2-230
+      return 'Player_1';
+    case 'pngDataUrl': // FU5-230
+      return 'data:image/png;base64,iVBORw0KGgo=';
     case 'id':
       return 123;
     case 'region':
       return 'eu';
     case 'object':
       return {};
+    case 'numberOrObject':
+      return { percent: 42, detail: 'x' };
     case 'recordBattle':
       // ПAP-230: исход боя обязателен, {} не записывает ложное поражение.
       return { win: true };
     case 'watchlist':
       return [];
     case 'saveGoal':
-      return { id: 'g1', target: 10, metric: 'battles' };
+      return { id: 'g1', title: 'Цель', target: 10, metric: 'battles' }; // Ф31: заголовок
     case 'dailyGoals':
       return { targetBattles: 10 };
     case 'scoutPath':
       return 'C:\\shots\\battle.png';
+    case 'importText': // П23CO-HT04
+      return '{"a":1}';
+    case 'licensePath': // П23CO-HT05
+      return 'C:\\tmp\\x.blitz-license';
+    case 'recentChip': // П23CO-HT06
+      return { nickname: 'Player_1', account_id: 1, region: 'eu' };
+    case 'replaySelectionText': // П23CO-HT08-класс
+      return '{"rows":[]}';
+    case 'goalId':
+    case 'battleId':
+      return 'g1';
+    case 'widgetShape':
+      return [{ x: 0, y: 0, width: 100, height: 50 }];
+    case 'vehiclesColumns':
+      return ['battles', 'winrate'];
+    case 'cardOpts':
+      return { mode: 'copy' };
+    case 'p6CardOpts':
+      return { kind: 'recap', mode: 'copy' };
+    case 'searchQuery':
+      return 'Player_1'; // Ф31
+    case 'saveSettings':
+      return {};
     case 'array':
       return [];
     case 'number': {
@@ -62,7 +101,17 @@ function validArg(spec) {
 }
 function baseline(channel) {
   if (channel === 'set-custom-period') return ['2026-01-01', '2026-01-02'];
-  return IPC_SPECS[channel].map(validArg);
+  if (channel === 'copy-registry') return [{ action: 'latest' }]; // DH1009D16-ZAR02 строгий payload: действие обязательно
+  if (channel === 'widget-click-diag') return [{ kind: 'click' }]; // Ф31: kind обязателен
+  if (channel === 'widget-layout') return [{ action: 'get' }]; // Ф31: action обязателен
+  if (channel.startsWith('widget-manual-drag-')) return [{ x: 100, y: 100, seq: 1 }]; // Ф31: точка жеста
+  if (channel === 'find-in-page') return [{ text: 'танк' }]; // Ф31
+  if (channel === 'ocr-economy-add') return [{ credits: '1000' }]; // Ф31
+  if (channel === 'sound-cue-ack') return [{ battleId: 'b1', played: true }]; // Ф31
+  if (channel === 'send-feedback') return [{ kind: 'bug', text: 'текст' }]; // Ф31
+  if (channel === 'log-renderer-error') return [{ message: 'ошибка' }]; // Ф31
+  const entry = IPC_SPECS[channel]; // GQ14-230: push/both несут {direction,args}
+  return (Array.isArray(entry) ? entry : entry.args).map(validArg);
 }
 function deepObject(depth) {
   let v = { leaf: 1 };
@@ -87,28 +136,32 @@ function poisons() {
 }
 
 test('ПИПК2-230: реестр и IPC_SPECS совпадают в обе стороны', () => {
-  assert.equal(CHANNELS.length, new Set(CHANNELS).size, 'дубли каналов в реестре');
-  assert.deepEqual(Object.keys(IPC_SPECS).sort(), CHANNELS.slice().sort());
+  // ПDU2-230: двунаправленные каналы стоят и в домене, и в push-группе.
+  assert.deepEqual(Object.keys(IPC_SPECS).sort(), [...new Set(ALL_CHANNELS)].sort());
   assert.ok(CHANNELS.length >= 100, 'каналов подозрительно мало: ' + CHANNELS.length);
 });
 
 test('ПИПК2-230: baseline каждого канала проходит валидацию', () => {
-  for (const ch of CHANNELS) {
+  for (const ch of ALL_CHANNELS) {
     const res = validateIpcPayload(ch, baseline(ch));
-    assert.equal(res.ok, true, ch + ': ' + (res.message || ''));
+    // GQ14-230: push main->renderer invoke'ом не вызывается.
+    const isPush = !Array.isArray(IPC_SPECS[ch]) && IPC_SPECS[ch].direction === 'push';
+    assert.equal(res.ok, !isPush, ch + ': ' + (res.message || ''));
   }
 });
 
 test('ПИПК2-230: лишний аргумент отклоняется на каждом канале', () => {
-  for (const ch of CHANNELS) {
+  for (const ch of ALL_CHANNELS) {
     const res = validateIpcPayload(ch, baseline(ch).concat(['лишний']));
     assert.equal(res.ok, false, ch + ' принял лишний аргумент');
-    assert.equal(res.reason, 'invalid-payload', ch);
+    // GQ14-230: push invoke'ом отклоняется как unknown-channel.
+    const isPush = !Array.isArray(IPC_SPECS[ch]) && IPC_SPECS[ch].direction === 'push';
+    assert.equal(res.reason, isPush ? 'unknown-channel' : 'invalid-payload', ch);
   }
 });
 
 test('ПИПК2-230: яды отклоняются на каждой позиции каждого канала', () => {
-  for (const ch of CHANNELS) {
+  for (const ch of ALL_CHANNELS) {
     const base = baseline(ch);
     for (let i = 0; i < base.length; i++) {
       for (const [name, poison] of poisons()) {
@@ -208,7 +261,7 @@ test('ПИПК2-230: числа/enum/даты — границы и мусор',
   assert.notEqual(checkArg(['date'], '2026-13-01'), null);
   assert.notEqual(checkArg(['date'], '01.01.2026'), null);
   // Период: начало == концу и начало > конца — отказ, строго раньше — ok.
-  assert.equal(validateIpcPayload('set-custom-period', ['2026-01-01', '2026-01-01']).ok, false);
+  assert.equal(validateIpcPayload('set-custom-period', ['2026-01-01', '2026-01-01']).ok, true); // ПDK3-230 (DK09): однодневный период
   assert.equal(validateIpcPayload('set-custom-period', ['2026-01-02', '2026-01-01']).ok, false);
   assert.equal(validateIpcPayload('set-custom-period', ['2026-01-01', '2026-01-02']).ok, true);
 });
@@ -260,7 +313,7 @@ test('ПИПК2-230: seeded fuzz — валидатор никогда не бр
     'x'.repeat(9000),
   ];
   for (let iter = 0; iter < 3000; iter++) {
-    const ch = CHANNELS[Math.floor(rnd() * CHANNELS.length)];
+    const ch = ALL_CHANNELS[Math.floor(rnd() * ALL_CHANNELS.length)];
     const argc = Math.floor(rnd() * 4);
     const args = Array.from({ length: argc }, () => atoms[Math.floor(rnd() * atoms.length)]);
     const res = validateIpcPayload(ch, args);
@@ -282,19 +335,25 @@ const PRELOAD_KEYS = [
   'applyStagedRepair',
   'battleCardPng',
   'battleToastHover',
+  'cancelImportReplays', // П23S-BD09
   'checkApiKey',
   'checkIntegrity',
   'checkUpdates',
   'clanMembers',
   'clearAccount',
+  'clearRecent', // DH2114-O8: очистка недавних игроков, канал clear-recent
   'clearReplays',
   'closeBattleToast',
   'closeWidgetSettings',
   'comparePlayer',
   'compareTanks',
+  'copyRegistry', // Ф31: снимок догнал
   'copyWidgetStats',
   'deactivateLicense',
   'deleteAllData',
+  'deleteBattleHistoryEntry', // ПDH0519-AY03
+  'deleteReplayEntry', // ПDH0519-AY11
+  'diagScreenshot',
   'deleteGoal',
   'discordStatus',
   'dismissWhatsNew',
@@ -308,11 +367,14 @@ const PRELOAD_KEYS = [
   'exportCardPdf',
   'exportLicense',
   'exportPng',
+  'exportReplaySelection', // П23CO-HT08-класс: ключ был в preload без снимка/реестра
   'exportSettings',
   'exportStats',
   'fetchClanStats',
   'fetchMedalsFull',
   'fetchWatchlistStats',
+  'findInPage', // фронт L фазы 23: панель Ctrl+F, канал find-in-page
+  'getBattleHistory', // Ф31
   'getDiagnostics',
   'getSessionTanks',
   'getState',
@@ -321,24 +383,34 @@ const PRELOAD_KEYS = [
   'getTournaments',
   'getVehicleProfile',
   'getVehicles',
+  'hideWidget', // ПWMAX-230: ✕ плашки закрывает виджет в трей
   'hotkeyStatus',
   'importLicense',
+  'detectReplayDir', // ПРЕП230
   'importReplays',
+  'importReplaysPaths', // ПРЕП230
+  'pathForFile', // ПРЕП230
+  'pickReplayDir', // ПРЕП230
   'importSettings',
   'importStats',
   'loadAverages',
   'logRendererError',
   'markWhatsNewSeen',
+  'moveWidgetBy', // П28KU28-KW02
   'moveWidgetNextDisplay',
   'ocrEconomyAdd',
   'onAutoRefreshDeadline',
   'onBattleToast',
+  'onBattleToastReset', // П28MO28-MO01: подписка YY01 в снимке
   'onBattleToastUpdate',
   'onCelebrate',
   'onDeepLink',
+  'onImportReplaysProgress', // П23S-BD09
   'onOpenSessionTab',
   'onOpenTankCard',
+  'onReplayImportResult', // П23S-BD03
   'onState',
+  'onStatePick', // Ф31
   'onUpdateProgress',
   'onWidgetPing',
   'onWidgetSleep',
@@ -350,7 +422,10 @@ const PRELOAD_KEYS = [
   'openUpdaterLog',
   'openWidgetSettings',
   'p6CardPng',
+  'preloadReportFailed', // HA18: акцессор провала репорта ошибки callback'а
   'previewPlayer',
+  'printPage', // П25BP: снимок догнал канал П24V-1292 (реестр/спецификация/обработчик были, ключа в снимке не было)
+  'quitHotkeyStatus', // DH2049-G/P6: снимок догнал существующий канал
   'recordBattle',
   'refresh',
   'refreshTaskbarIcon',
@@ -361,15 +436,15 @@ const PRELOAD_KEYS = [
   'requestAiAnalysis',
   'requestAiCoach',
   'requestAiSessionAnalysis',
+  'requestAiTankAnalysis', // ИИ-МАКС230: снимок догнан в пакете виджет+попап
   'resetSession',
+  'resetSettings', // Ф31
   'resetWidgetPosition',
   'resetWidgetSettings',
   'runDiagnostics',
   'saveGoal',
   'saveSettings',
   'saveWatchlist',
-  'scoutBattle',
-  'scoutPickImage',
   'searchClans',
   'searchPlayers',
   'selectAccount',
@@ -379,6 +454,7 @@ const PRELOAD_KEYS = [
   'setBetaChannel',
   'setCustomPeriod',
   'setDailyGoals',
+  'setHotkeyCapture', // П23CO-HT08: ключ был в preload без снимка/реестра
   'setMode',
   'setMuted',
   'setPeriod',
@@ -388,6 +464,7 @@ const PRELOAD_KEYS = [
   'setWidgetMode',
   'setWidgetView',
   'snapWidgetToGrid',
+  'soundCueAck', // EC06-230
   'startTracking',
   'testBattlePopup',
   'toggleWidgetDock',
@@ -402,6 +479,9 @@ const PRELOAD_KEYS = [
   'widgetDragStart',
   'widgetHeight',
   'widgetLayout',
+  'widgetManualDragEnd', // П24X-230
+  'widgetManualDragMove', // П24X-230
+  'widgetManualDragStart', // П24X-230
   'widgetMenuFocus',
   'widgetPong',
   'widgetShape',
@@ -410,11 +490,14 @@ const PRELOAD_KEYS = [
 const PUSH_CHANNELS = [
   'auto-refresh-deadline',
   'battle-toast',
+  'battle-toast-reset', // П28MO28-MO01
   'battle-toast-update',
   'blitz-celebrate',
   'deep-link',
+  'import-replays-progress', // П23S-BD09
   'open-session-tab',
   'open-tank-card',
+  'replay-import-result', // П23S-BD03
   'state',
   'update-progress',
   'widget-ping',
@@ -484,7 +567,7 @@ test('ПИПК2-230: preload invoke-каналы == реестр, push-кана�
     CHANNELS.slice().sort(),
     'preload дёргает канал вне реестра или канал реестра недостижим',
   );
-  assert.deepEqual(listened.slice().sort(), PUSH_CHANNELS.slice().sort());
+  assert.deepEqual([...new Set(listened)].sort(), PUSH_CHANNELS.slice().sort()); // Ф31: onStatePick слушает тот же state
 });
 
 test('ПИПК2-230: on*-подписки возвращают отписку, НЕ ipcRenderer', () => {

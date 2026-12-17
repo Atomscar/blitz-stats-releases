@@ -1,0 +1,48 @@
+{
+  "_note": "methods36-C M23 Pact consumer contracts: поля, которые клиент реально читает у каждого Worker-эндпоинта. Provider verification — blitz-stats-license-server/licenses/provider-contract.test.cjs и trial/provider-contract.test.cjs; @pact-foundation/pact закреплён в blitz-stats-web devDependencies.",
+  "consumer": "blitz-stats-desktop",
+  "contracts": [
+    {
+      "endpoint": "POST /report",
+      "provider": "error-reports",
+      "requestFields": ["kind", "message", "appVersion"],
+      "responseFields": ["ok"]
+    },
+    {
+      "endpoint": "POST /ai/advise",
+      "provider": "ai-gateway",
+      "requestFields": ["hwid", "prompt"],
+      "responseFields": ["ok", "advice"]
+    },
+    {
+      "endpoint": "POST /crash",
+      "provider": "crash-reports",
+      "requestFields": ["kind", "stack", "appVersion"],
+      "responseFields": ["ok"]
+    },
+    {
+      "endpoint": "POST /trial",
+      "provider": "trial",
+      "requestFields": ["action", "fingerprint"],
+      "responseFields": ["ok", "status", "expiresAt", "serverTime"]
+    },
+    {
+      "endpoint": "POST /license/validate",
+      "provider": "licenses",
+      "requestFields": ["key", "fingerprint"],
+      "responseFields": ["ok", "status", "plan", "graceMs", "expiresAt", "daysLeft", "serverTime"]
+    },
+    {
+      "endpoint": "GET /health",
+      "provider": "licenses",
+      "requestFields": [],
+      "responseFields": ["ok", "kid", "graceDays"]
+    },
+    {
+      "endpoint": "GET /trial?health=1",
+      "provider": "trial",
+      "requestFields": [],
+      "responseFields": ["ok", "kid", "trialDays"]
+    }
+  ]
+}

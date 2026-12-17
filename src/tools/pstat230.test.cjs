@@ -52,6 +52,22 @@ test('ПСТАТ230: чистый код счётчик не штрафует', 
   assert.equal(c.innerHtmlOther, 0);
 });
 
+test('ПСТАТ230 группа E: комментарии не вызовы, литеральный innerHTML безопасен', () => {
+  const c = Scan.countText(
+    [
+      '// Number(null)=0 врал, eval(x) запрещён',
+      ' * Number(true)=1 в блок-комментарии',
+      'const v = Number(x); // хвостовой комментарий код не прячет',
+      'el.innerHTML = \'<div class="hint">Ищу…</div>\';',
+      "el.innerHTML = '<div>' + nick + '</div>';",
+      'el.innerHTML = `<b>${nick}</b>`;',
+    ].join('\n'),
+  );
+  assert.equal(c.numberCall, 1);
+  assert.equal(c.evalCall, 0);
+  assert.equal(c.innerHtmlOther, 2, 'литерал+переменная и шаблон с nick — Other');
+});
+
 test('ПСТАТ230: semgrep-правила содержат 4 обязательных запрета', () => {
   const yml = fs.readFileSync(path.join(RULES, 'semgrep.yml'), 'utf8');
   for (const id of [

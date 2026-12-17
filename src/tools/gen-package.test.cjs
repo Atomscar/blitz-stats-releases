@@ -48,6 +48,19 @@ test('С5: повторная генерация и плохое имя — от
   assert.throws(() => createPackage(root, '../evil'), /kebab-case/);
 });
 
+test('П29PP29-PP01: зеркало ASAR_ORDERING startup230 равно asar-ordering.txt поименно и по порядку', () => {
+  const root = path.join(__dirname, '..');
+  const ordering = fs
+    .readFileSync(path.join(root, 'asar-ordering.txt'), 'utf8')
+    .split(/\r?\n/)
+    .map((s) => s.trim())
+    .filter(Boolean);
+  const startup = fs.readFileSync(path.join(root, 'startup230.js'), 'utf8');
+  const block = startup.slice(startup.indexOf('const ASAR_ORDERING'));
+  const mirror = [...block.slice(0, block.indexOf(']);')).matchAll(/'([^']+)'/g)].map((m) => m[1]);
+  assert.deepEqual(mirror, ordering);
+});
+
 test('С5: запись, уже стоящая в build.files, не дублируется', () => {
   const text = '{\n  "build": {\n    "files": [\n      "main.js",\n      "x.js"\n    ]\n  }\n}\n';
   assert.equal(insertIntoBuildFiles(text, 'x.js'), null);

@@ -1,108 +1,27 @@
-// report-outbox.js — 2.3.0 пакет П8: п.111 офлайн-outbox отчётов
-// (дисковая очередь с idempotency-ключом каждой записи, попытками и
-// backoff; переживает перезапуск и краш) и п.114 качество отчётов
-// (предпросмотр отправки и метрики полноты контекста).
-// Заменяет Diagnostics.ReportQueue в main тем же интерфейсом
-// (size/enqueue/clear/flush), но файл хранит записи
-// {id, report, attempts, enqueuedAt, nextRetryAt}, а не голые отчёты.
-// Старый формат (массив отчётов reports-queue.json) мигрирует при
-// загрузке без потери. Idempotency-ключ — SHA-256 канонического тела
-// отчёта без sentAt: повторная постановка того же отчёта не плодит
-// дубль, а приёмник может дедуплицировать по заголовку
-// X-Idempotency-Key (в тело отчёта поле НЕ добавляется — схема
-// приёмника строгая и отклоняет неизвестные поля).
-// Work-отчёт в очереди только последний; error с тем же отпечатком
-// заменяется свежим (позиция сохраняется) — как в ReportQueue.
-//
-// ПОТЧ230: clear/замены во время flush не воскресают (flush работает по
-// живой очереди: запись, убранная во время прохода, не отправляется и
-// не возвращается из снапшота); enqueue не врёт true без записи на диск
-// (dirty-флаг, дубль повторяет save); не-массив в файле — коррупция с
-// карантином, не тихий сброс; хранимый id всегда пересчитывается из
-// тела; ядовитый отчёт не блокирует очередь навсегда (постоянный отказ
-// 400/401/403/404/410/413/422, кап попыток и TTL с dropped-счётчиком);
-// canonical не бросает на BigInt/цикле — enqueue честно отказывает.
+// report-outbox.js — 2.3.0 пакет П8: п.111 офлайн-outbox отчётов (дисковая очередь с idempotency-ключом каждой записи, попытками и
 
-const crypto = require('node:crypto');
+const { canonical, idempotencyKey } = require('./report-canonical.js');
 const path = require('node:path');
 const AtomicWrite = require('./atomic-write.js');
 const Diagnostics = require('./diagnostics.js');
+const { reportPreview, reportQualityStats } = require('./report-preview.js');
+const {
+  BACKOFF_BASE_MS,
+  BACKOFF_MAX_MS,
+  isObj,
+  strictNum,
+  backoffMs,
+  statusOf,
+  checkOutboxFile,
+  quarantineOutboxFile,
+  clearOutboxStorage,
+} = require('./report-outbox-io.js');
 
 const MAX_OUTBOX = 20;
-const BACKOFF_BASE_MS = 60 * 1000;
-const BACKOFF_MAX_MS = 60 * 60 * 1000;
 const MAX_ATTEMPTS = 15; // после стольких неудач отчёт честно dropped, очередь не колом
 const REPORT_TTL_MS = 30 * 24 * 60 * 60 * 1000;
-const PERMANENT_STATUSES = new Set([400, 401, 403, 404, 410, 413, 422]);
-
-function isObj(v) {
-  return !!v && typeof v === 'object' && !Array.isArray(v);
-}
-function strictNum(v) {
-  return typeof v === 'number' && Number.isFinite(v) ? v : null;
-}
-// Каноническая сериализация: ключи сортируются, sentAt исключается на
-// верхнем уровне (тот же отчёт, пересобранный позже, — тот же ключ).
-// Не-JSON значения (BigInt, функция, symbol, NaN/Infinity, цикл,
-// не-plain объект) — null целиком: такой отчёт нельзя честно
-// сериализовать, enqueue откажет, а не бросит и не склеит NaN с null.
-function canonical(value, top, seen) {
-  if (value === null) return 'null';
-  const t = typeof value;
-  if (t === 'string' || t === 'boolean') return JSON.stringify(value);
-  if (t === 'number') return Number.isFinite(value) ? JSON.stringify(value) : null;
-  if (t !== 'object') return null; // undefined/bigint/function/symbol
-  const stack = seen || new Set();
-  if (stack.has(value)) return null; // цикл
-  stack.add(value);
-  try {
-    if (Array.isArray(value)) {
-      const parts = [];
-      for (const v of value) {
-        const c = canonical(v, false, stack);
-        if (c == null) return null;
-        parts.push(c);
-      }
-      return '[' + parts.join(',') + ']';
-    }
-    const proto = Object.getPrototypeOf(value);
-    if (proto !== Object.prototype && proto !== null) return null;
-    const keys = Object.keys(value)
-      .filter((k) => !(top && k === 'sentAt'))
-      .sort();
-    const parts = [];
-    for (const k of keys) {
-      const c = canonical(value[k], false, stack);
-      if (c == null) return null;
-      parts.push(JSON.stringify(k) + ':' + c);
-    }
-    return '{' + parts.join(',') + '}';
-  } finally {
-    stack.delete(value);
-  }
-}
-function idempotencyKey(report) {
-  try {
-    const body = canonical(report || {}, true);
-    if (body == null) return null;
-    return crypto.createHash('sha256').update(body).digest('hex');
-  } catch (_e) {
-    return null;
-  }
-}
-function backoffMs(attempts, retryAfterMs) {
-  const ra = strictNum(retryAfterMs);
-  if (ra != null && ra > 0) return Math.min(BACKOFF_MAX_MS, Math.max(1000, ra));
-  const n = Math.max(1, Math.floor(strictNum(attempts) || 1));
-  return Math.min(BACKOFF_MAX_MS, BACKOFF_BASE_MS * 2 ** (n - 1));
-}
-// Статус приёмника: число или числовая строка '429' — оба распознаются.
-function statusOf(res) {
-  if (!res || typeof res !== 'object') return 0;
-  if (Number.isInteger(res.status) && res.status >= 0 && res.status <= 999) return res.status;
-  if (typeof res.status === 'string' && /^\d{3}$/.test(res.status)) return Number(res.status);
-  return 0;
-}
+// Пакет 2: 404 — не ядовитый отчёт, а маршрут/деплой приёмника: отчёт остаётся в очереди и повторяется с backoff (кап попыток/TTL ограничивают).
+const PERMANENT_STATUSES = new Set([400, 401, 403, 410, 413, 415, 422]);
 
 class ReportOutbox {
   constructor(opts) {
@@ -112,6 +31,12 @@ class ReportOutbox {
     // max валидируется: отрицательный/строка ломали slice и очередь.
     this.max = Number.isInteger(o.max) && o.max >= 1 && o.max <= 1000 ? o.max : MAX_OUTBOX;
     this.onCorrupt = typeof o.onCorrupt === 'function' ? o.onCorrupt : null;
+    // DH2249-AM11: внутренний таймаут попытки flush. Вызывающий с сетевым sendFn обязан дать бюджет больше своего AbortSignal (main: 15 с
+    // при abort 10 с); дефолт — fail-fast, а не вечный hang.
+    this.sendTimeoutMs =
+      Number.isInteger(o.sendTimeoutMs) && o.sendTimeoutMs >= 10 && o.sendTimeoutMs <= 120000
+        ? o.sendTimeoutMs
+        : 100;
     this.now = typeof o.now === 'function' ? o.now : () => Date.now();
     this.entries = [];
     this.loaded = false;
@@ -120,6 +45,7 @@ class ReportOutbox {
     this._dirty = false; // память разошлась с диском, save надо повторить
     this._saveBlocked = false; // карантин не удался — исходник не затираем
     this.droppedOnLoad = 0;
+    this.droppedEvicted = 0; // EK17-230: вытеснения капом видны в summary
     this.corruptOnLoad = false;
   }
   _validReport(r) {
@@ -131,17 +57,42 @@ class ReportOutbox {
   }
   _entry(report, extra) {
     const e = extra || {};
-    const id = idempotencyKey(report);
+    // DQ-F01-230: глубокая копия тела при постановке: мутация объекта вызывающим после enqueue не меняет отправляемое тело, ключ всегда соответствует телу. IB05-230: сначала снапшот,
+    // ключ — от снапшота: flip-getter не даёт id от одного тела при сохранённом другом. IB05-230: не-JSON тело (toJSON/BigInt/цикл) по-прежнему отказ; canonical здесь только гейт, ключ
+    // ниже считается от снапшота. IU01-230: снапшот ПЕРВЫМ и валидация только снапшота: flip-getter оригинала не даёт чистую проверку при секрете в сохранённом теле.
+    let body;
+    try {
+      body = JSON.parse(JSON.stringify(report));
+    } catch (_e) {
+      return null;
+    }
+    if (!isObj(body)) return null;
+    // AR/EK-230: отсутствующие счётчики — нули, как buildReport (JH30 требует все четыре); битые/лишние отклонит валидация.
+    if (isObj(body.counters))
+      for (const k of ['battlesSeen', 'refreshes', 'errors', 'uptimeSec'])
+        if (!Object.hasOwn(body.counters, k)) body.counters[k] = 0;
+    if (!this._validReport(body)) return null;
+    const canon = canonical(body);
+    if (canon == null || canon.startsWith('<')) return null;
+    const id = idempotencyKey(body);
     if (!id) return null;
+    const nowMs = this.now();
     return {
-      // Хранимый id не доверяем: всегда пересчёт из тела, иначе два
-      // разных отчёта с одним id в файле подавят друг друга, а приёмник
-      // получит чужой X-Idempotency-Key.
+      // Хранимый id не доверяем: всегда пересчёт из тела, иначе два разных отчёта с одним id в файле подавят друг друга, а приёмник получит чужой X-Idempotency-Key.
       id,
-      report,
+      report: body,
       attempts: Number.isInteger(e.attempts) && e.attempts > 0 ? Math.min(e.attempts, 10000) : 0,
-      enqueuedAt: strictNum(e.enqueuedAt) != null && e.enqueuedAt > 0 ? e.enqueuedAt : this.now(),
-      nextRetryAt: strictNum(e.nextRetryAt) != null && e.nextRetryAt > 0 ? e.nextRetryAt : 0,
+      // ПBM23: будущее enqueuedAt/nextRetryAt за пределами backoff — битые часы/файл: отчёт не паркуется на годы, а становится due.
+      enqueuedAt:
+        strictNum(e.enqueuedAt) != null && e.enqueuedAt > 0 && e.enqueuedAt <= nowMs
+          ? e.enqueuedAt
+          : nowMs,
+      nextRetryAt:
+        strictNum(e.nextRetryAt) != null &&
+        e.nextRetryAt > 0 &&
+        e.nextRetryAt <= nowMs + BACKOFF_MAX_MS
+          ? e.nextRetryAt
+          : 0,
     };
   }
   _notifyCorrupt(err) {
@@ -150,47 +101,78 @@ class ReportOutbox {
       try {
         this.onCorrupt(err);
       } catch (_e2) {
-        /* уведомление не должно ронять очередь */
+        /* уведомление не должно ронять очередь */ if (globalThis.__blitzNoteSwallowed)
+          globalThis.__blitzNoteSwallowed(_e2);
       }
     }
   }
-  // Битый файл — в карантин рядом, а не под нож следующему save.
   _quarantine() {
-    if (!this.filePath || typeof this.fs.renameSync !== 'function') {
-      this._saveBlocked = true;
-      return;
-    }
-    try {
-      let target = this.filePath + '.corrupt';
-      if (this.fs.existsSync(target)) target += '-' + this.now();
-      this.fs.renameSync(this.filePath, target);
-    } catch (_e) {
-      this._saveBlocked = true;
-    }
+    if (quarantineOutboxFile(this.fs, this.filePath, this.now())) this._saveBlocked = true;
   }
   load() {
+    // GF13-230: наружу глубокие копии, как items (не живые записи).
+    this._ensureLoaded();
+    return this._entriesCopy();
+  }
+  _ensureLoaded() {
     if (this.loaded) return this.entries;
     this.loaded = true;
+    if (this.filePath) {
+      const fileCheck = checkOutboxFile(this.fs, this.filePath, this.max);
+      if (fileCheck !== 'ok') {
+        this.entries = [];
+        if (fileCheck === 'too-large') this._quarantine();
+        this._notifyCorrupt(
+          new Error(
+            fileCheck === 'too-large'
+              ? 'outbox file too large'
+              : 'outbox path is not a regular file',
+          ),
+        );
+        return this.entries;
+      }
+    }
     if (this.filePath) {
       try {
         AtomicWrite.recoverStaleTmpSync(this.fs, this.filePath, (raw) => {
           try {
-            return Array.isArray(JSON.parse(raw));
+            return Array.isArray(JSON.parse(String(raw).replace(/^\uFEFF+/, '')));
           } catch (_e) {
             return false;
           }
         });
         AtomicWrite.pruneStaleTmpSync(this.fs, this.filePath, { onlyOwn: true });
       } catch (_e) {
-        /* восстановление tmp не должно ронять загрузку очереди */
+        /* восстановление tmp не должно ронять загрузку очереди */ if (
+          globalThis.__blitzNoteSwallowed
+        )
+          globalThis.__blitzNoteSwallowed(_e);
       }
     }
     try {
       if (this.filePath && this.fs.existsSync(this.filePath)) {
-        const parsed = JSON.parse(this.fs.readFileSync(this.filePath, 'utf8'));
+        // IU18-230: open+fstat+read на одном fd (O_NONBLOCK): подмена файла на FIFO после check не вешает load.
+        let rawText;
+        if (typeof this.fs.openSync === 'function' && typeof this.fs.fstatSync === 'function') {
+          const nonBlock = this.fs.constants?.O_NONBLOCK || 0;
+          const fd = this.fs.openSync(this.filePath, nonBlock);
+          try {
+            const fst = this.fs.fstatSync(fd);
+            if (!fst.isFile() || fst.size > this.max * 72 * 1024)
+              throw new Error('outbox path is not a regular file');
+            rawText = this.fs.readFileSync(fd, 'utf8');
+          } finally {
+            try {
+              this.fs.closeSync(fd);
+            } catch (_e) {
+              if (globalThis.__blitzNoteSwallowed) globalThis.__blitzNoteSwallowed(_e);
+            }
+          }
+        } else rawText = this.fs.readFileSync(this.filePath, 'utf8');
+        // DH0854-CT02: BOM (Блокнот/синхронизация) — не битая очередь.
+        const parsed = JSON.parse(String(rawText).replace(/^\uFEFF+/, ''));
         if (!Array.isArray(parsed)) {
-          // Не-массив — коррупция, а не пустая очередь: уведомляем и
-          // карантиним исходник, следующий save его не затрёт молча.
+          // Не-массив — коррупция, а не пустая очередь: уведомляем и карантиним исходник, следующий save его не затрёт молча.
           this.entries = [];
           this._quarantine();
           this._notifyCorrupt(new Error('outbox file is not an array'));
@@ -199,12 +181,14 @@ class ReportOutbox {
         const out = [];
         const seen = new Set();
         let transformed = false;
+        let invalidDropped = 0; // FQ25-230
         for (const item of parsed) {
           // Новый формат записи или legacy голый отчёт.
           const isWrapped = isObj(item) && isObj(item.report);
           const report = isWrapped ? item.report : item;
           if (!this._validReport(report)) {
             this.droppedOnLoad += 1;
+            invalidDropped += 1;
             transformed = true;
             continue;
           }
@@ -218,14 +202,43 @@ class ReportOutbox {
           seen.add(entry.id);
           out.push(entry);
         }
+        // ПBM22: инварианты очереди действуют и при load: work только последний, error по отпечатку — только последний.
+        {
+          const lastWork = [...out].reverse().find((e) => e.report.kind === 'work');
+          const seenFp = new Set();
+          const keptRev = [];
+          for (const e of [...out].reverse()) {
+            if (e.report.kind === 'work' && e !== lastWork) {
+              this.droppedOnLoad += 1;
+              transformed = true;
+              continue;
+            }
+            if (e.report.kind === 'error' && e.report.error) {
+              const fp = Diagnostics.errorFingerprint(e.report.error);
+              if (seenFp.has(fp)) {
+                this.droppedOnLoad += 1;
+                transformed = true;
+                continue;
+              }
+              seenFp.add(fp);
+            }
+            keptRev.push(e);
+          }
+          out.length = 0;
+          out.push(...keptRev.reverse());
+        }
         if (out.length > this.max) {
           this.droppedOnLoad += out.length - this.max;
           transformed = true;
         }
         this.entries = out.slice(-this.max);
-        // Миграция/пересчёт id/отбросы должны долететь до диска при
-        // следующем действии, а не жить только в памяти.
+        // Миграция/пересчёт id/отбросы должны долететь до диска при следующем действии, а не жить только в памяти.
         if (transformed) this._dirty = true;
+        // FQ25-230: частично битый файл — карантин оригинала и флаг коррупции, иначе следующий save молча сотрёт битые записи.
+        if (invalidDropped > 0) {
+          this._quarantine();
+          this._notifyCorrupt(new Error('outbox file has invalid entries'));
+        }
       }
     } catch (e) {
       this.entries = [];
@@ -234,9 +247,11 @@ class ReportOutbox {
     }
     return this.entries;
   }
+  _entriesCopy() {
+    return this.entries.map((e) => JSON.parse(JSON.stringify(e)));
+  }
   saveSync() {
-    // Без filePath очередь намеренно только в памяти — это не «врёт про
-    // персистентность», персистентности никто не обещал.
+    // Без filePath очередь намеренно только в памяти — это не «врёт про персистентность», персистентности никто не обещал.
     if (!this.filePath) {
       this._dirty = false;
       return true;
@@ -256,37 +271,59 @@ class ReportOutbox {
     }
   }
   size() {
-    this.load();
+    this._ensureLoaded();
     return this.entries.length;
   }
   // Совместимость со старым интерфейсом: голые отчёты очереди.
   get items() {
-    this.load();
-    return this.entries.map((e) => e.report);
+    this._ensureLoaded();
+    // FQ22-230: копии — мутация через items не меняет тело под ключом.
+    return this.entries.map((e) => JSON.parse(JSON.stringify(e.report)));
   }
   enqueue(report) {
     try {
-      this.load();
-      if (!this._validReport(report)) return false;
-      const entry = this._entry(report);
+      this._ensureLoaded();
+      // ПBM24: save-fail откатывает мутацию памяти — отчёт не уйдёт при следующем flush вопреки возвращённому false.
+      const beforeEntries = this.entries;
+      const beforeDirty = this._dirty;
+      const beforeDropped = this.droppedOnLoad;
+      const beforeEvicted = this.droppedEvicted;
+      const saveOrRollback = () => {
+        const ok = this.saveSync();
+        if (!ok) {
+          this.entries = beforeEntries;
+          this._dirty = beforeDirty;
+          this.droppedOnLoad = beforeDropped;
+          this.droppedEvicted = beforeEvicted;
+        }
+        return ok;
+      };
+      const entry = this._entry(report); // IU01: валидация внутри, по снапшоту
       if (!entry) return false; // не-JSON тело (BigInt/цикл) — честный отказ
-      // Тот же idempotency-ключ уже в очереди — дубль не плодим, но если
-      // прошлая запись не долетела до диска, повторяем save и возвращаем
-      // его результат, а не врём true.
+      // Тот же idempotency-ключ уже в очереди — дубль не плодим, но если прошлая запись не долетела до диска, повторяем save и возвращаем его результат, а не врём true.
       const dup = this.entries.findIndex((e) => e.id === entry.id);
       if (dup !== -1) return this._dirty ? this.saveSync() : true;
-      if (report.kind === 'work') {
-        // ПAR230: замена сохраняет attempts/backoff, иначе свежий work
-        // каждый раз обходил MAX_ATTEMPTS и долбил приёмник без паузы.
-        const prevWork = [...this.entries].reverse().find((e) => e.report.kind === 'work');
-        if (prevWork) {
+      if (entry.report.kind === 'work') {
+        // IB05-230: вид из снапшота ПAR230: замена сохраняет attempts/backoff, иначе свежий work каждый раз обходил MAX_ATTEMPTS и долбил приёмник без паузы.
+        const prevWorkIdx = this.entries.findIndex((e) => e.report.kind === 'work');
+        if (prevWorkIdx !== -1) {
+          const prevWork = this.entries[prevWorkIdx];
           entry.attempts = prevWork.attempts;
           entry.nextRetryAt = prevWork.nextRetryAt;
-          entry.enqueuedAt = prevWork.enqueuedAt;
+          // ПBM26: enqueuedAt свежего work не наследуется — иначе TTL выбрасывает его до первой отправки. FQ23-230: замена во время flush — superseded, как error.
+          if (this._flushPromise || this._flushing) {
+            if (!this._flushSuperseded) this._flushSuperseded = new Set();
+            this._flushSuperseded.add(entry);
+          }
+          // FQ27-230: позиция work сохраняется, а не уезжает за error.
+          this.entries = this.entries.filter(
+            (e, i) => e.report.kind !== 'work' || i === prevWorkIdx,
+          );
+          this.entries[this.entries.indexOf(prevWork)] = entry;
+          return saveOrRollback();
         }
-        this.entries = this.entries.filter((e) => e.report.kind !== 'work');
-      } else if (report.kind === 'error' && report.error) {
-        const fp = Diagnostics.errorFingerprint(report.error);
+      } else if (entry.report.kind === 'error' && entry.report.error) {
+        const fp = Diagnostics.errorFingerprint(entry.report.error);
         const idx = this.entries.findIndex(
           (e) =>
             e.report.kind === 'error' &&
@@ -294,33 +331,53 @@ class ReportOutbox {
             Diagnostics.errorFingerprint(e.report.error) === fp,
         );
         if (idx !== -1) {
-          // ПAR230: attempts/nextRetryAt переживают замену по отпечатку —
-          // повторяющаяся ошибка не сбрасывает кап попыток и backoff.
-          entry.enqueuedAt = this.entries[idx].enqueuedAt;
+          // ПAR230: attempts/nextRetryAt переживают замену по отпечатку — повторяющаяся ошибка не сбрасывает кап попыток и backoff.
           entry.attempts = this.entries[idx].attempts;
           entry.nextRetryAt = this.entries[idx].nextRetryAt;
+          // ПBM25: замена во время flush помечается: если старая запись уйдёт успешно, замена не отправится второй раз.
+          if (this._flushPromise || this._flushing) {
+            if (!this._flushSuperseded) this._flushSuperseded = new Set();
+            this._flushSuperseded.add(entry);
+          }
+          this.entries = this.entries.slice();
           this.entries[idx] = entry;
-          return this.saveSync();
+          return saveOrRollback();
         }
       }
-      this.entries.push(entry);
-      if (this.entries.length > this.max) this.entries = this.entries.slice(-this.max);
-      return this.saveSync();
+      this.entries = this.entries.concat(entry);
+      if (this.entries.length > this.max) {
+        // EK17-230: вытеснение старейшего капoм — не молча: счётчики в summary.
+        const evicted = this.entries.length - this.max;
+        this.droppedEvicted += evicted;
+        this.droppedOnLoad += evicted;
+        this.entries = this.entries.slice(-this.max);
+      }
+      return saveOrRollback();
     } catch (_e) {
       return false; // enqueue никогда не бросает в вызывающий код
     }
   }
+  // biome-ignore format: компактно (лимит строк модуля) DH1624-KK05: только queued work
+  removeQueuedWork() {
+    try { this._ensureLoaded(); const before = this.entries;
+      if (!before.some((e) => e.report.kind === 'work')) return true;
+      this.entries = before.filter((e) => e.report.kind !== 'work');
+      if (!this.saveSync()) { this.entries = before; return false; } return true;
+    } catch (_e) { return false; } }
   clear() {
-    this.load();
+    this._ensureLoaded();
     this.entries = [];
     this.loaded = true;
-    // Неудачный save: dirty, повтор при следующем действии; после
-    // перезапуска отчёты могут воскреснуть — но clear честно вернул false.
-    return this.saveSync();
+    // П28KG28-KO02: отзыв согласия стирает и карантинные тела, и сам
+    // файл очереди (blocked-карантин clear больше не блокирует); после
+    // успешной чистки save пишет честную пустую очередь.
+    const wiped = clearOutboxStorage(this.fs, this.filePath);
+    if (wiped) this._saveBlocked = false;
+    return this.saveSync() && wiped;
   }
   // Сводка для диагностики/UI без тел отчётов.
   summary() {
-    this.load();
+    this._ensureLoaded();
     const now = this.now();
     const future = this.entries.map((e) => e.nextRetryAt).filter((t) => t > 0);
     return {
@@ -328,26 +385,21 @@ class ReportOutbox {
       work: this.entries.filter((e) => e.report.kind === 'work').length,
       errors: this.entries.filter((e) => e.report.kind === 'error').length,
       oldestAt: this.entries.length ? Math.min(...this.entries.map((e) => e.enqueuedAt)) : null,
-      // Минимум среди положительных: due-запись (0) не превращает
-      // будущее время следующей попытки в null.
+      // Минимум среди положительных: due-запись (0) не превращает будущее время следующей попытки в null.
       nextRetryAt: future.length ? Math.min(...future) : null,
       due: this.entries.filter((e) => !e.nextRetryAt || e.nextRetryAt <= now).length,
       maxAttempts: this.entries.reduce((m, e) => Math.max(m, e.attempts), 0),
       droppedOnLoad: this.droppedOnLoad,
+      droppedEvicted: this.droppedEvicted,
       corruptOnLoad: this.corruptOnLoad,
       dirty: this._dirty,
     };
   }
-  // sendFn(report, {idempotencyKey, attempts}) ->
-  // Promise<boolean | {ok, status, retryAfterMs, permanent}>.
-  // Как ReportQueue: первая временная неудача останавливает проход,
-  // постоянный отказ выбрасывает только этот отчёт. Запись, чей
-  // nextRetryAt ещё не наступил, пропускается без попытки
-  // (opts.force — игнорировать backoff, фатальный путь конвейера).
-  // Второй flush(force) во время идущего не игнорируется: он встанет
-  // следом со своим sendFn.
+  // sendFn(report, {idempotencyKey, attempts}) -> Promise<boolean | {ok, status, retryAfterMs, permanent}>. Как ReportQueue: первая временная неудача останавливает проход, постоянный
+  // отказ выбрасывает только этот отчёт. Запись, чей nextRetryAt ещё не наступил, пропускается без попытки (opts.force — игнорировать backoff, фатальный путь конвейера). Второй
+  // flush(force) во время идущего не игнорируется: он встанет следом со своим sendFn.
   async flush(sendFn, opts) {
-    const force = !!(opts && opts.force);
+    const force = !!opts?.force;
     if (this._flushPromise) {
       if (force && !this._flushForce) {
         return this._flushPromise.then(() => this.flush(sendFn, opts));
@@ -355,15 +407,17 @@ class ReportOutbox {
       return this._flushPromise;
     }
     this._flushForce = force;
+    this._flushing = true;
     this._flushPromise = this._flushOnce(sendFn, opts).finally(() => {
       this._flushPromise = null;
       this._flushForce = false;
+      this._flushing = false;
     });
     return this._flushPromise;
   }
   async _flushOnce(sendFn, opts) {
-    this.load();
-    const force = !!(opts && opts.force);
+    this._ensureLoaded();
+    const force = !!opts?.force;
     const empty = {
       sent: 0,
       kept: this.entries.length,
@@ -377,66 +431,150 @@ class ReportOutbox {
     if (typeof sendFn !== 'function') return empty;
     let sent = 0;
     let dropped = 0;
+    let sentWork = 0; // DH2249-AM08: ack именно work-отчёта
+    let droppedWork = 0;
     let failed = false;
     let lastStatus = 0;
     let retryAfterMs = 0;
     let stopped = false;
     const snapshot = [...this.entries];
     const remove = new Set(); // объекты записей: отправлены/выброшены
+    const resolvedFp = new Set(); // ПBM25: отпечатки, закрытые этим проходом
+    let resolvedWork = false; // FQ23-230
+    const markResolved = (entry) => {
+      if (entry.report.kind === 'work') resolvedWork = true;
+      if (entry.report.kind === 'error' && entry.report.error) {
+        resolvedFp.add(Diagnostics.errorFingerprint(entry.report.error));
+      }
+    };
     for (const entry of snapshot) {
-      // Запись убрали во время flush (clear, замена work/error, кап) —
-      // не отправляем и не воскрешаем из снапшота.
+      // Запись убрали во время flush (clear, замена work/error, кап) — не отправляем и не воскрешаем из снапшота.
       if (!this.entries.includes(entry)) continue;
-      if (stopped) continue;
       const now = this.now();
-      // Ядовитый отчёт: кап попыток и TTL — честный dropped, очередь
-      // за ним не встаёт колом навсегда.
+      // Ядовитый отчёт: кап попыток и TTL — честный dropped, очередь за ним не встаёт колом навсегда. FQ26-230: ядовитый за stopped тоже выбрасывается в этом проходе.
       if (entry.attempts >= MAX_ATTEMPTS || now - entry.enqueuedAt > REPORT_TTL_MS) {
         dropped += 1;
+        if (entry.report.kind === 'work') droppedWork += 1;
         remove.add(entry);
+        // IU02/03: TTL/кап старого не закрывает замену — она не отправлялась.
         continue;
       }
+      if (stopped) continue;
       if (!force && entry.nextRetryAt && entry.nextRetryAt > now) continue;
       let res = null;
       try {
-        res = await sendFn(entry.report, {
-          idempotencyKey: entry.id,
-          attempts: entry.attempts,
-        });
+        // DQ-F01-230: sendFn получает копию — его мутация не меняет тело повторной попытки под тем же ключом. DH2249-AM11: зависший sendFn
+        // — временная неудача по таймауту с backoff ниже, _flushPromise не вешается навсегда.
+        const timeoutMs =
+          Number.isInteger(opts?.timeoutMs) && opts.timeoutMs >= 10 && opts.timeoutMs <= 120000
+            ? opts.timeoutMs
+            : this.sendTimeoutMs;
+        let timer = null;
+        const sendPromise = Promise.resolve(
+          sendFn(JSON.parse(JSON.stringify(entry.report)), {
+            idempotencyKey: entry.id,
+            attempts: entry.attempts,
+          }),
+        );
+        sendPromise.catch((e) => {
+          if (globalThis.__blitzNoteSwallowed) globalThis.__blitzNoteSwallowed(e);
+        }); // поздний отказ после таймаута
+        res = await Promise.race([
+          sendPromise,
+          new Promise((resolve) => {
+            timer = setTimeout(() => resolve(null), timeoutMs);
+            if (timer.unref) timer.unref();
+          }),
+        ]).finally(() => clearTimeout(timer));
       } catch (_e) {
         res = null;
       }
-      const ok = res === true || !!(res && res.ok);
+      // GF14-230: бросающий getter ответа не вываливает весь flush.
+      let ok = false;
+      let status = 0;
+      let permanent = false;
+      let ra = null;
+      try {
+        ok = res === true || !!(res && res.ok === true); // CT31-230
+        if (!ok) {
+          status = statusOf(res);
+          permanent = !!(res && res.permanent === true) || PERMANENT_STATUSES.has(status); // CT32-230
+          ra = res && strictNum(res.retryAfterMs);
+        }
+      } catch (_e) {
+        // Частично прочитанный ответ не доверяем: временная неудача.
+        if (globalThis.__blitzNoteSwallowed) globalThis.__blitzNoteSwallowed(_e);
+        ok = false;
+        permanent = false;
+        ra = null;
+      }
       if (ok) {
         sent += 1;
+        if (entry.report.kind === 'work') sentWork += 1;
         remove.add(entry);
+        markResolved(entry);
         continue;
       }
-      const status = statusOf(res);
-      const permanent = !!(res && res.permanent) || PERMANENT_STATUSES.has(status);
       if (permanent) {
         dropped += 1;
+        if (entry.report.kind === 'work') droppedWork += 1;
         remove.add(entry);
+        // IU02/03: permanent старого не закрывает замену (superseded подавляется только после delivered).
         continue;
       }
       failed = true;
       lastStatus = status;
-      const ra = res && strictNum(res.retryAfterMs);
-      retryAfterMs = ra != null && ra > 0 ? Math.min(BACKOFF_MAX_MS, ra) : 0;
       entry.attempts += 1;
-      entry.nextRetryAt = this.now() + backoffMs(entry.attempts, retryAfterMs);
+      // CT30-230: отсутствующий retryAfter — не явный 0: без него работает экспоненциальный backoff, явный 0 — повтор сразу. DQ-F10-230:
+      // возвращаемый retryAfterMs — фактическая задержка до nextRetryAt (с min-clamp backoff), а не сырой 1 мс.
+      retryAfterMs = backoffMs(entry.attempts, ra != null ? ra : null);
+      entry.nextRetryAt = this.now() + retryAfterMs;
+      // FQ24-230: запись заменена во время flush — неудача и backoff переходят замене, а не теряются на старом объекте.
+      if (!this.entries.includes(entry)) {
+        const fp =
+          entry.report.kind === 'error' && entry.report.error
+            ? Diagnostics.errorFingerprint(entry.report.error)
+            : null;
+        const replacement = this.entries.find(
+          (e) =>
+            e !== entry &&
+            ((entry.report.kind === 'work' && e.report.kind === 'work') ||
+              (fp &&
+                e.report.kind === 'error' &&
+                e.report.error &&
+                Diagnostics.errorFingerprint(e.report.error) === fp)),
+        );
+        if (replacement) {
+          replacement.attempts = Math.max(replacement.attempts, entry.attempts);
+          replacement.nextRetryAt = Math.max(replacement.nextRetryAt, entry.nextRetryAt);
+        }
+      }
       stopped = true;
     }
-    // Слияние с живой очередью: что clear/замены убрали во время
-    // прохода — убрано; что enqueue добавил — осталось; отправленное и
-    // выброшенное убираем по идентичности объекта, не по id (тот же
-    // отчёт, поставленный заново после clear, не трогаем).
-    this.entries = this.entries.filter((e) => !remove.has(e)).slice(-this.max);
+    // Слияние с живой очередью: что clear/замены убрали во время прохода — убрано; что enqueue добавил — осталось; отправленное и
+    // выброшенное убираем по идентичности объекта, не по id (тот же отчёт, поставленный заново после clear, не трогаем).
+    this.entries = this.entries
+      .filter((e) => {
+        if (remove.has(e)) return false;
+        // ПBM25: замена, пришедшая во время flush и закрытая отправкой старой записи, второй раз не уходит.
+        if (
+          this._flushSuperseded?.has(e) &&
+          ((e.report.kind === 'work' && resolvedWork) ||
+            (e.report.kind === 'error' &&
+              e.report.error &&
+              resolvedFp.has(Diagnostics.errorFingerprint(e.report.error))))
+        )
+          return false;
+        return true;
+      })
+      .slice(-this.max);
+    this._flushSuperseded = null;
     const saved = this.saveSync();
-    // ПAR230: провал записи на диск виден в результате flush, а не
-    // прячется за sent>0 (память разошлась с диском — dirty).
+    // ПAR230: провал записи на диск виден в результате flush, а не прячется за sent>0 (память разошлась с диском — dirty).
     return {
       sent,
+      sentWork,
+      droppedWork,
       kept: this.entries.length,
       dropped,
       failed,
@@ -446,110 +584,6 @@ class ReportOutbox {
       saveFailed: !saved,
     };
   }
-}
-
-// ---------- п.114: предпросмотр и качество отчёта ----------
-// Что реально уйдёт разработчику: вид, версия, платформа, проверки,
-// счётчики, размер. Текст ошибки очищается прямо здесь через
-// Diagnostics.scrubText (секрет в URL не проходит, даже если вызывающий
-// забыл scrub при сборке) и обрезается; берём только белый список полей,
-// installId в предпросмотр не попадает.
-function counterOrNull(v) {
-  // ПAR230: счётчик — безопасное целое >= 0: 1e308 и 2.5 не счётчики.
-  return Number.isSafeInteger(v) && v >= 0 ? v : null;
-}
-function scrubSlice(v, max) {
-  if (typeof v !== 'string') return '';
-  try {
-    return Diagnostics.scrubText(v).slice(0, max);
-  } catch (_e) {
-    return v.slice(0, max);
-  }
-}
-function reportPreview(report) {
-  if (!isObj(report)) return null;
-  const checks = Array.isArray(report.diagnostics) ? report.diagnostics : [];
-  const counters = isObj(report.counters) ? report.counters : {};
-  let bytes = null;
-  try {
-    const json = JSON.stringify(report);
-    bytes = typeof json === 'string' ? Buffer.byteLength(json, 'utf8') : null;
-  } catch (_e) {
-    bytes = null;
-  }
-  const isError = report.kind === 'error';
-  const fields = {
-    version: typeof report.version === 'string' && !!report.version,
-    platform: typeof report.platform === 'string' && !!report.platform,
-    arch: typeof report.arch === 'string' && !!report.arch,
-    installIdHash: /^[0-9a-f]{64}$/.test(String(report.installId || '')),
-    diagnostics: checks.length > 0,
-    counters: Object.keys(counters).length > 0,
-  };
-  // error/logTail — полнота только error-отчёта; work ими не раздуваем.
-  if (isError) {
-    fields.error = !!(
-      report.error &&
-      typeof report.error.message === 'string' &&
-      report.error.message
-    );
-    fields.logTail = Array.isArray(report.logTail);
-  }
-  const present = Object.values(fields).filter(Boolean).length;
-  const total = Object.keys(fields).length;
-  let valid = false;
-  try {
-    valid = Diagnostics.validateReport(report).length === 0;
-  } catch (_e) {
-    valid = false;
-  }
-  return {
-    // Неизвестный kind показываем как есть, не подписываем error.
-    kind:
-      report.kind === 'work' || isError
-        ? report.kind
-        : scrubSlice(String(report.kind || 'unknown'), 40) || 'unknown',
-    version: scrubSlice(report.version, 40),
-    platform: scrubSlice(report.platform, 40),
-    arch: scrubSlice(report.arch, 40),
-    sentAt: scrubSlice(report.sentAt, 40),
-    checksTotal: checks.length,
-    checksFailed: checks.filter((c) => c && c.status === 'fail').length,
-    checksWarn: checks.filter((c) => c && c.status === 'warn').length,
-    counters: {
-      battlesSeen: counterOrNull(counters.battlesSeen),
-      refreshes: counterOrNull(counters.refreshes),
-      errors: counterOrNull(counters.errors),
-      uptimeSec: counterOrNull(counters.uptimeSec),
-    },
-    errorName: isError && report.error ? scrubSlice(String(report.error.name || ''), 120) : null,
-    errorMessage:
-      isError && report.error ? scrubSlice(String(report.error.message || ''), 300) : null,
-    logTailLines: Array.isArray(report.logTail) ? report.logTail.length : 0,
-    bytes,
-    completeness: Math.round((100 * present) / total),
-    missing: Object.keys(fields).filter((k) => !fields[k]),
-    valid,
-  };
-}
-
-// Метрики качества по набору отчётов (очередь/история): средняя
-// полнота, доля валидных, средний размер. Пустой набор — null, не 0%.
-// bytes=null исключается из среднего, а не считается нулём.
-function reportQualityStats(reports) {
-  const list = (Array.isArray(reports) ? reports : []).filter(isObj);
-  if (!list.length) return null;
-  const previews = list.map(reportPreview).filter(Boolean);
-  if (!previews.length) return null;
-  const avg = (xs) => Math.round((xs.reduce((s, x) => s + x, 0) / xs.length) * 10) / 10;
-  const sizes = previews.map((p) => p.bytes).filter((b) => b != null);
-  return {
-    reports: previews.length,
-    avgCompleteness: avg(previews.map((p) => p.completeness)),
-    validShare: Math.round((100 * previews.filter((p) => p.valid).length) / previews.length),
-    avgBytes: sizes.length ? Math.round(avg(sizes)) : null,
-    withDiagnostics: previews.filter((p) => p.checksTotal > 0).length,
-  };
 }
 
 module.exports = {

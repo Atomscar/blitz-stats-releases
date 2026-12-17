@@ -42,11 +42,13 @@ test('агрегат честный: ничья не победа, точнос�
     battle(0, { result: 'draw', shots: 5, hits: 9 }),
     battle(1, { result: 'win' }),
   ]);
-  assert.equal(s.draws, 1);
-  assert.equal(s.winrate, 50);
-  // ПРЕЗ-230: hits>shots в бое — битые данные, точность честно null
-  // (BB10), а не кап попаданий до выстрелов с выдуманными 86.7%.
-  assert.equal(s.accuracy, null);
+  // П29RV29-RV02: hits>shots — аномальный бой в карантине, как сводка
+  // сессии: не в боях/ничьих/винрейте, назван excludedAnomalous.
+  assert.equal(s.draws, 0);
+  assert.equal(s.battles, 1);
+  assert.equal(s.excludedAnomalous, 1);
+  assert.equal(s.winrate, 100);
+  assert.equal(s.accuracy, 80);
   assert.equal(RA.aggregate([]).winrate, null);
 });
 
@@ -62,7 +64,17 @@ test('карты×режимы×классы и лучшая/худшая кар
   const mmc = RA.mapsModesClasses(FEED, { 1: 'heavyTank', 2: 'mediumTank' });
   assert.equal(mmc.classes.length, 2);
   assert.ok(mmc.combos.length >= 2);
-  assert.ok(mmc.bestMap && mmc.worstMap);
+  // CA06-230: карты фикстуры равны (обе 66,7%) — «худшей» нет.
+  assert.ok(mmc.bestMap && mmc.worstMap === null);
+  const unequal = RA.mapsModesClasses(
+    [
+      ...Array.from({ length: 5 }, (_, i) => battle(i, { map: 'A', result: 'win' })),
+      ...Array.from({ length: 5 }, (_, i) => battle(10 + i, { map: 'B', result: 'loss' })),
+    ],
+    {},
+  );
+  assert.equal(unequal.bestMap.key, 'A');
+  assert.equal(unequal.worstMap.key, 'B');
   assert.ok(mmc.combos[0].key.includes('·'));
 });
 
@@ -183,10 +195,14 @@ test('analytics бандл и wiring в обоих деревьях провер
   // require стоит после '; ' в той же строке — это код, не комментарий;
   // страж ниже ловит именно закомментированный вариант.
   assert.ok(
-    /(^|; )const ReplayAnalytics229 = require/m.test(main),
+    /(^|; )const ReplayAnalytics229 = (lazyRequire|require)/m.test(main),
     'require не должен быть внутри комментария',
   );
-  assert.ok(pkg.build.files.includes('renderer/replay-analytics229.js'));
+  assert.ok(
+    pkg.build.files.includes(
+      'renderer/**/*',
+    ) /* CW33: renderer/replay-analytics229.js покрыт renderer-glob */,
+  );
 });
 
 test('ПРЕПЛ2: неизвестный исход/null/дубли/периоды/карты/тильт честные', () => {

@@ -1,6 +1,8 @@
-// 2.2.9: попап после боя (renderer/toast.html) — canvas-вращение,
-// конфетти, дым, count-up и CSS-анимации уважают prefers-reduced-motion,
-// включая смену настройки при живом окне попапа.
+// 2.2.9: попап после боя (renderer/toast.html) — конфетти, дым,
+// count-up и CSS-анимации уважают prefers-reduced-motion, включая
+// смену настройки при живом окне попапа. 2.3.0: canvas-вращения
+// схематичной 3D-модели больше нет — в попапе картинка танка как в
+// виджете сессии (tank-image230.js), вращать нечего.
 'use strict';
 const test = require('node:test');
 const assert = require('node:assert/strict');
@@ -16,11 +18,12 @@ test('попап: CSS-анимации выключены при reduced-motion'
   assert.ok(media.includes('.goalbar i { transition: none; }'));
 });
 
-test('попап: canvas вращается только без reduced-motion, статический кадр есть всегда', () => {
+test('попап: картинки танка вместо canvas-модели, вращения нет', () => {
   assert.ok(toast.includes("matchMedia('(prefers-reduced-motion: reduce)')"));
-  const draw = toast.slice(toast.indexOf('function drawModel'));
-  assert.ok(draw.indexOf('draw();') < draw.indexOf('if (!reduced)'));
-  assert.ok(draw.includes('rotTimer = setInterval'));
+  assert.ok(toast.includes('TankImage230.popupTankVisual'));
+  assert.ok(!toast.includes('tankCanvas'));
+  assert.ok(!toast.includes('rotTimer'));
+  assert.ok(!toast.includes('tank3d-model'));
 });
 
 test('попап: конфетти, дым и count-up gated reduced', () => {
@@ -30,9 +33,9 @@ test('попап: конфетти, дым и count-up gated reduced', () => {
   assert.ok(toast.includes('if (!el || to == null || reduced) return;')); // countUp
 });
 
-test('попап: смена настройки при живом окне останавливает вращение, закрытие без задержки', () => {
+test('попап: смена настройки при живом окне обновляет reduced, закрытие без задержки', () => {
   assert.ok(toast.includes("reducedMq.addEventListener('change'"));
-  assert.ok(toast.includes('if (reduced) stopRot();'));
+  assert.ok(toast.includes('reduced = !!e.matches;'));
   assert.ok(toast.includes('reduced ? 0 : 350'));
 });
 
@@ -70,7 +73,7 @@ test('все кнопки: reduced-motion глобально гасит transfor
   assert.ok(index.includes('button,.btn{font-variant-numeric:tabular-nums}'));
   // Tilt карточек танков: живой гейт, не снимок при загрузке.
   assert.ok(index.includes("tiltMq.addEventListener('change', reset)"));
-  assert.ok(index.includes('if (tiltMq.matches) { reset(); return; }'));
+  assert.ok(index.includes('if (tiltMq.matches || !fineMq.matches) { reset(); return; }')); // Ф31
   for (const f of ['toast.html']) {
     // splash.html удалён (мёртвое окно)
     const html = fs.readFileSync(path.join(__dirname, '..', 'renderer', f), 'utf8');

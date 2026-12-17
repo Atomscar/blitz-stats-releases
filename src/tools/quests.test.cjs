@@ -64,7 +64,10 @@ test('достижение после baseline — новое, с фанфара
     topTanks: [{ battles: 2000 }],
     sessionBattles: [],
   };
-  const plan = Q.planUnlocks(later, unlocked, { seeded: true });
+  const plan = Q.planUnlocks(later, unlocked, {
+    seeded: true,
+    observed: { 'battles-50000': 25000 },
+  }); // DH1009D16-ZAS01 fresh — только наблюдённое пересечение
   assert.deepEqual(plan.baseline, []);
   assert.ok(plan.fresh.includes('battles-50000'), 'новая веха после baseline — fresh');
 });

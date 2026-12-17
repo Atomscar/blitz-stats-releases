@@ -6,6 +6,7 @@
 
 const test = require('node:test');
 const assert = require('node:assert/strict');
+const { capFor } = require('./ratchet-cap230.cjs'); // фаза32: капы из baseline
 const fs = require('node:fs');
 const path = require('node:path');
 const { createRequire } = require('node:module');
@@ -85,7 +86,8 @@ test('ПГ 1 точка 100%/3 056: компактно, подпись знач�
   assert.match(wr, /11\.12/);
   assert.match(wr, /История копится — пока один день с боями: 11\.12\.2026, 100,00% за 7 боёв/);
   assert.ok(!wr.includes('<path'), 'линии из одной точки нет');
-  assert.equal((wr.match(/<circle/g) || []).length, 1);
+  // Ф31: точка + хит-зона 24px (П28KU28-KW06) — два circle.
+  assert.equal((wr.match(/<circle/g) || []).length, 2);
   // Сетка подписана минимум тремя делениями, домен не уже 20 п.п.
   const lay = Charts.layoutSeries(ONE_DAY, 'winrate');
   assert.ok(lay.domain.hi - lay.domain.lo >= 20);
@@ -252,7 +254,7 @@ test('ПГ календарь: 1 день не растягивает 12 нед�
   const html = SectionP6Ui.calendarHtml(ctx, cal);
   const cellCount = (html.match(/border-radius:6px/g) || []).length;
   assert.ok(cellCount <= 14, 'показано недель с данными + запас, ячеек: ' + cellCount);
-  assert.match(html, /11\.12: 7/);
+  assert.match(html, /11\.12\.2026: 7/); // Ф31: полная дата в aria-label ячейки
   const empty = SectionP6Ui.calendarHtml(ctx, SectionP6.calendarModel([], TODAY, 84));
   assert.match(empty, /Нет данных — история копится/);
   assert.ok(!empty.includes('display:grid'));
@@ -366,4 +368,93 @@ test('ПГРАФ229 остатки charts228: честные цифры, дуб�
     Charts.seriesChartHtml([d('2026-12-01'), d('2026-12-02', { wins: 6, winrate: 62 })], {}),
     /Ось винрейта усечена/,
   );
+});
+
+test('распил 2.3.0: charts228-core ≤600, регистрация, реэкспорт ===, порядок загрузки', () => {
+  const Core = requireHere('../renderer/charts228-core.js');
+  const root = path.join(__dirname, '..');
+  for (const k of [
+    'esc',
+    'validDate',
+    'shiftDate',
+    'fmtDate',
+    'fmtDateFull',
+    'fmtInt',
+    'fmtPct',
+    'domainFor',
+    'ticksFor',
+    'normalizePoints',
+    'layoutSeries',
+  ])
+    assert.equal(Charts[k], Core[k], k);
+  for (const k of ['isNum', 'plural', 'dayOrdinal'])
+    assert.equal(k in Charts, false, 'внутренние хелперы не в публичном API: ' + k);
+  // Ф31: donutSvg из charts228-evo (П28KW28-KY07), порядок ключей родителя.
+  assert.deepEqual(Object.keys(Charts), [
+    'esc',
+    'fmtPct',
+    'donutSvg',
+    'trendSparkHtml',
+    'evolutionFromDays',
+    'validDate',
+    'shiftDate',
+    'fmtDate',
+    'fmtDateFull',
+    'fmtInt',
+    'domainFor',
+    'ticksFor',
+    'normalizePoints',
+    'layoutSeries',
+    'seriesChartHtml',
+    'seriesSig',
+    'trendSparkFromDays',
+  ]);
+  for (const f of ['charts228.js', 'charts228-core.js']) {
+    const src = fs.readFileSync(path.join(root, 'renderer', f), 'utf8');
+    assert.ok(src.split('\n').length - 1 <= capFor(f, 600), f + ' ≤600 строк');
+  }
+  const indexHtml = fs.readFileSync(path.join(root, 'renderer', 'index.html'), 'utf8');
+  assert.ok(
+    indexHtml.indexOf('charts228-core.js') < indexHtml.indexOf('charts228.js'),
+    'core грузится перед родителем',
+  );
+  const pkg = JSON.parse(fs.readFileSync(path.join(root, 'package.json'), 'utf8'));
+  assert.ok(pkg.build.files.includes('renderer/**/*'), 'core покрыт renderer-glob build.files');
+  const ordering = fs.readFileSync(path.join(root, 'asar-ordering.txt'), 'utf8').split('\n');
+  assert.ok(
+    ordering.indexOf('renderer/charts228-core.js') < ordering.indexOf('renderer/charts228.js'),
+  );
+  const startup = fs.readFileSync(path.join(root, 'startup230.js'), 'utf8');
+  assert.ok(
+    startup.indexOf("'renderer/charts228-core.js'") < startup.indexOf("'renderer/charts228.js'"),
+  );
+  const catchBaseline = JSON.parse(
+    fs.readFileSync(path.join(__dirname, 'catch-ratchet-baseline.json'), 'utf8'),
+  );
+  assert.deepEqual(catchBaseline.files['renderer/charts228-core.js'], {
+    commentOnly: 0,
+    empty: 0,
+    promiseEmpty: 0,
+  });
+  const ratchet = JSON.parse(
+    fs.readFileSync(path.join(__dirname, 'ratchet-baseline.json'), 'utf8'),
+  );
+  assert.ok(
+    !('charts228.js' in ratchet.grandfatheredRenderer) ||
+      ratchet.grandfatheredRenderer['charts228.js'] > 600,
+    'grandfatheredRenderer только для >600: charts228.js',
+  ); // фаза32
+  // Браузерный глобал: core+родитель без module, как defer-скрипты.
+  const vm = require('node:vm');
+  const ctx = { console };
+  ctx.self = ctx;
+  vm.createContext(ctx);
+  vm.runInContext(fs.readFileSync(path.join(root, 'renderer', 'charts228-core.js'), 'utf8'), ctx);
+  // ПDA0926-XM/GP: evo-модуль распила грузится между core и родителем, как в index.html.
+  vm.runInContext(fs.readFileSync(path.join(root, 'renderer', 'charts228-evo.js'), 'utf8'), ctx);
+  vm.runInContext(fs.readFileSync(path.join(root, 'renderer', 'charts228.js'), 'utf8'), ctx);
+  assert.equal(typeof ctx.Charts228.seriesChartHtml, 'function');
+  assert.equal(ctx.Charts228.layoutSeries, ctx.Charts228Core.layoutSeries);
+  assert.match(ctx.Charts228.seriesChartHtml(ONE_DAY, { metric: 'winrate' }), /100,00%/);
+  assert.equal(ctx.Charts228.fmtPct(150), '—');
 });

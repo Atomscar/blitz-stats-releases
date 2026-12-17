@@ -24,7 +24,7 @@ function cleanup(dir) {
   try {
     fs.rmSync(dir, { recursive: true, force: true });
   } catch (_e) {
-    /* временный каталог ОС доберёт сама */
+    void _e; // временный каталог ОС доберёт сама
   }
 }
 

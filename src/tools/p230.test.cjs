@@ -108,18 +108,28 @@ test('п.110 карантин: невозможное с причиной, ре�
     { arenaId: 'd', result: 'win', damage: 12000 }, // обычный дубль
   ];
   const q = S.quarantineBattles(bad, { nowMs: 1700000000000 });
-  assert.equal(q.clean.length, 1);
-  assert.equal(q.clean[0].damage, 12000);
-  assert.equal(q.quarantined.length, 4);
-  assert.equal(q.duplicates, 1);
+  // Ф31: спорный id карантинится целиком, порядок не решает (DH1719-LQ01):
+  // рекордная копия того же arenaId не прячется и не побеждает молча.
+  assert.equal(q.clean.length, 0);
+  assert.equal(q.quarantined.length, 6);
+  assert.equal(q.duplicates, 0);
   assert.deepEqual(
     q.quarantined.map((x) => x.reasons[0].code),
-    ['negative', 'hitsGtShots', 'survivedHp0', 'dupConflict'],
+    [
+      'negative',
+      'hitsGtShots',
+      'survivedHp0',
+      'dupConflictFields',
+      'dupConflict',
+      'dupConflictFields',
+    ],
   );
+  // Рекорд сам по себе чист.
+  assert.equal(S.quarantineBattles([bad[3]], { nowMs: 1700000000000 }).clean[0].damage, 12000);
   assert.ok(q.quarantined[0].reasons[0].reason.length > 0);
   const s = S.replaySessionSummary(bad, { nowMs: 1700000000000 });
-  assert.equal(s.battles, 1);
-  assert.equal(s.quarantined.length, 4);
+  assert.equal(s.battles, 0);
+  assert.equal(s.quarantined.length, 6);
 });
 
 test('п.8 API↔реплей: противоречия, api-gap знака, неизвестное не тревога', () => {
@@ -250,7 +260,9 @@ test('п.74 миграции: цепочка, одноразовость, отк
 });
 
 test('п.76 лестница самовосстановления: порядок, кап, give-up', () => {
-  assert.equal(H.selfHealNext({}).action, 'none');
+  // Ф31: ни одного явного флага — состояние не доказано, не «всё здорово» (DH0106D17-ZLN46).
+  assert.equal(H.selfHealNext({}).action, 'give-up');
+  assert.equal(H.selfHealNext({ cacheBroken: false, widgetDead: false }).action, 'none');
   assert.equal(H.selfHealNext({ cacheBroken: true, widgetDead: true }).action, 'rebuild-cache');
   assert.equal(
     H.selfHealNext({ cacheBroken: true, widgetDead: true, attempts: { 'rebuild-cache': 3 } })
@@ -264,10 +276,24 @@ test('п.76 лестница самовосстановления: порядо�
 });
 
 test('п.77 история здоровья: день-дедуп, кап, тренд', () => {
+  const fmtDay = (d) =>
+    String(d.getFullYear()).padStart(4, '0') +
+    '-' +
+    String(d.getMonth() + 1).padStart(2, '0') +
+    '-' +
+    String(d.getDate()).padStart(2, '0');
+  const today = new Date();
+  const yesterday = new Date(today);
+  yesterday.setDate(yesterday.getDate() - 1);
   let hist = [];
-  hist = H.healthHistoryAppend(hist, { day: '2026-12-10', status: 'ok' });
-  hist = H.healthHistoryAppend(hist, { day: '2026-12-11', status: 'warn' });
-  hist = H.healthHistoryAppend(hist, { day: '2026-12-11', status: 'ok' });
+  // Ф31: ok без checks — warn (DH0106D17-ZLN19); доказанный ok несёт checks.
+  hist = H.healthHistoryAppend(hist, {
+    day: fmtDay(yesterday),
+    status: 'ok',
+    checks: { files: 'ok' },
+  });
+  hist = H.healthHistoryAppend(hist, { day: fmtDay(today), status: 'warn' });
+  hist = H.healthHistoryAppend(hist, { day: fmtDay(today), status: 'ok', checks: { files: 'ok' } });
   hist = H.healthHistoryAppend(hist, { day: 'bad', status: 'ok' });
   assert.equal(hist.length, 2);
   const trend = H.healthTrend(hist);
@@ -286,7 +312,8 @@ test('п.78 неизвестные теги: счётчик, топ, верси�
   assert.equal(st.replays, 4);
   assert.equal(st.withUnknown, 2);
   assert.equal(st.rate, 0.5);
-  assert.deepEqual(st.top[0], { tag: '42', count: 3 });
+  // ПDI2-230 DI12: дубль тега в одном реплее считается один раз.
+  assert.deepEqual(st.top[0], { tag: '42', count: 2 });
   assert.equal(st.byVersion['11.0'], 1);
   assert.equal(H.unknownTagStats([]).rate, null);
   // ПРЕЗ-230 (AI22): числовой тег — реальный protobuf field number;

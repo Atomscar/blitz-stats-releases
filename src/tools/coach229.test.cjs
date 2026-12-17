@@ -2,6 +2,7 @@
 'use strict';
 const test = require('node:test');
 const assert = require('node:assert/strict');
+const { capFor } = require('./ratchet-cap230.cjs'); // фаза32: капы из baseline
 const fs = require('node:fs');
 const path = require('node:path');
 const C = require('../renderer/coach229.js');
@@ -109,7 +110,9 @@ test('попап: без three.js честный canvas, reduced-motion без �
 
 test('модуль в build.files и подключён в index.html', () => {
   const pkg = JSON.parse(fs.readFileSync(path.join(SRC, 'package.json'), 'utf8'));
-  assert.ok(pkg.build.files.includes('renderer/coach229.js'));
+  assert.ok(
+    pkg.build.files.includes('renderer/**/*') /* CW33: renderer/coach229.js покрыт renderer-glob */,
+  );
   const html = fs.readFileSync(path.join(SRC, 'renderer/index.html'), 'utf8');
   assert.ok(html.includes('coach229.js'));
   assert.ok(html.includes('coach229Html'));
@@ -165,7 +168,9 @@ test('shape за флагом: default выкл, реестр и safe-mode со�
 test('exact-кэш ИИ подключён в сетевые вызовы до кулдауна, force обходит', () => {
   const main = fs.readFileSync(path.join(SRC, 'main.js'), 'utf8');
   assert.ok(main.includes("require('./renderer/coach229.js')"));
-  assert.ok(main.includes('Coach229.createAiExact'));
+  // Распил main.js порция 3 (2.3.0): aiExact дословно в main-core3-230.js.
+  const core3 = fs.readFileSync(path.join(SRC, 'main-core3-230.js'), 'utf8');
+  assert.ok(core3.includes('Coach229.createAiExact'));
   assert.ok(main.includes('Coach229.createShapeApplier'));
   for (const [fn, kind] of [
     ['requestAiAnalysis', 'battle'],
@@ -174,17 +179,21 @@ test('exact-кэш ИИ подключён в сетевые вызовы до �
   ]) {
     const s = main.slice(main.indexOf('async function ' + fn));
     const lookup = s.indexOf("aiExact.lookup('" + kind + "'");
-    const cooldown = s.indexOf("reason: 'cooldown'");
-    const network = s.indexOf('await postJson(base');
-    assert.ok(lookup > 0 && lookup < cooldown && cooldown < network, fn);
-    assert.ok(s.indexOf('aiExact.store(exact.key, cleanText)') > network, fn);
+    // ИИ-МАКС230: сеть — единая цепочка askAiChain (кулдаун Pollinations
+    // внутри неё), exact-кэш по-прежнему до сети, store — после ответа.
+    const network = s.indexOf('await askAiChain(prompt');
+    assert.ok(lookup > 0 && lookup < network, fn);
+    // DH2114-M4: store с реальным провайдером ответа.
+    assert.ok(s.indexOf('aiExact.store(exact.key, res.text, res.label)') > network, fn);
   }
   // Совет виджета: тот же snapshotHash — ключ кэша, проверка до кулдауна шлюза.
-  const adv = main.slice(main.indexOf('async function maybeWidgetAdvice'));
+  const widgetAdviceSrc = main.slice(main.indexOf('async function maybeWidgetAdvice'));
+  const getRawAt = widgetAdviceSrc.indexOf("aiExact.getRaw('widget-advice:'");
+  const cooldownAt = widgetAdviceSrc.indexOf('ADVICE_GATEWAY_COOLDOWN_MS');
+  assert.ok(getRawAt >= 0 && cooldownAt >= 0 && getRawAt < cooldownAt);
   assert.ok(
-    adv.indexOf("aiExact.getRaw('widget-advice:'") < adv.indexOf('ADVICE_GATEWAY_COOLDOWN_MS'),
+    widgetAdviceSrc.includes("aiExact.store('widget-advice:' + snapshotHash, checked.text)"),
   );
-  assert.ok(adv.includes("aiExact.store('widget-advice:' + snapshotHash, checked.text)"));
 });
 
 test('createAiExact: force обходит, тот же промпт — попадание, другой — промах', () => {
@@ -231,17 +240,23 @@ test('ПКОУЧ: ничья/неизвестный исход не пораже
     ],
     {},
   );
-  assert.equal(draw.battles, 2);
+  // П23CG-HC06: ничья — бой сессии и разрыв серии, не исключение.
+  assert.equal(draw.battles, 3);
+  assert.equal(draw.winrate, 0);
+  assert.equal(draw.streak.win, null);
   assert.ok(!draw.events.some((e) => e.type === 'tilt'));
   assert.equal(C.sessionEvents([{ damage: 1000, tank: null }], {}).battles, 0);
   // Лента не по порядку импорта: серия считается по ts.
+  // Фаза31: RN05 — ts вне эпохи Blitz (до 2014) не бой тренера,
+  // поэтому фикстура на реальных метках, порядок тот же.
+  const baseTs = Date.now() - 100000;
   const shuffled = C.sessionEvents(
     [
-      { win: false, damage: 1, ts: 3000 },
-      { win: true, damage: 1, ts: 1000 },
-      { win: false, damage: 1, ts: 4000 },
-      { win: false, damage: 1, ts: 2000 },
-      { win: false, damage: 1, ts: 5000 },
+      { win: false, damage: 1, ts: baseTs + 3000 },
+      { win: true, damage: 1, ts: baseTs + 1000 },
+      { win: false, damage: 1, ts: baseTs + 4000 },
+      { win: false, damage: 1, ts: baseTs + 2000 },
+      { win: false, damage: 1, ts: baseTs + 5000 },
     ],
     {},
   );
@@ -357,4 +372,94 @@ test('палитры применимые: paletteCssVars', () => {
   assert.equal(v['--w-pal-bg-rgb'], '11,15,30');
   assert.equal(v['--w-pal-accent'], C.PALETTES.neon.accent);
   for (const k of Object.keys(C.PALETTES)) assert.ok(C.paletteCssVars(k), k);
+});
+
+test('распил 2.3.0: два core ≤600, API/порядок прежние, реэкспорт ===, регистрация', () => {
+  const Core = require('../renderer/coach229-core.js');
+  const AiCore = require('../renderer/coach229-ai-core.js');
+  assert.deepEqual(Object.keys(C), [
+    'sessionEvents',
+    'currentScore',
+    'shouldNotify',
+    'stableStringify',
+    'cacheKey',
+    'createExactCache',
+    'fitPlatt',
+    'walkForwardPairs',
+    'dipToPhysical',
+    'physicalToDip',
+    'anchorPosition',
+    'clickShape',
+    'shapeDecision',
+    'createAiExact',
+    'createShapeApplier',
+    'PALETTES',
+    'contrastRatio',
+    'validatePalette',
+    'sanitizeCustomPalette', // фаза31: экспорт используется продуктом, список ключей обновлён
+    'paletteCssVars',
+    'WIDGET_PRESETS',
+    'applyPreset',
+    'popupModelPlan',
+  ]);
+  assert.equal(Object.isFrozen(C), true);
+  assert.equal(C.sessionEvents, Core.sessionEvents);
+  assert.equal(C.currentScore, Core.currentScore);
+  assert.equal(C.shouldNotify, Core.shouldNotify);
+  assert.equal(C.stableStringify, AiCore.stableStringify);
+  assert.equal(C.cacheKey, AiCore.cacheKey);
+  assert.equal(C.createExactCache, AiCore.createExactCache);
+  assert.equal(C.fitPlatt, AiCore.fitPlatt);
+  assert.equal(C.walkForwardPairs, AiCore.walkForwardPairs);
+  for (const f of ['coach229.js', 'coach229-core.js', 'coach229-ai-core.js']) {
+    const src = fs.readFileSync(path.join(SRC, 'renderer', f), 'utf8');
+    assert.ok(src.split('\n').length - 1 <= capFor(f, 600), f + ' ≤600 строк');
+  }
+  const html = fs.readFileSync(path.join(SRC, 'renderer', 'index.html'), 'utf8');
+  assert.ok(html.indexOf('coach229-core.js') < html.indexOf('coach229-ai-core.js'));
+  assert.ok(html.indexOf('coach229-ai-core.js') < html.indexOf('coach229.js"'));
+  const pkg = JSON.parse(fs.readFileSync(path.join(SRC, 'package.json'), 'utf8'));
+  assert.ok(pkg.build.files.includes('renderer/**/*'), 'core покрыты renderer-glob build.files');
+  const ordering = fs.readFileSync(path.join(SRC, 'asar-ordering.txt'), 'utf8').split('\n');
+  assert.ok(
+    ordering.indexOf('renderer/coach229-core.js') < ordering.indexOf('renderer/coach229.js'),
+  );
+  assert.ok(
+    ordering.indexOf('renderer/coach229-ai-core.js') < ordering.indexOf('renderer/coach229.js'),
+  );
+  const startup = fs.readFileSync(path.join(SRC, 'startup230.js'), 'utf8');
+  assert.ok(
+    startup.indexOf("'renderer/coach229-core.js'") < startup.indexOf("'renderer/coach229.js'"),
+  );
+  assert.ok(
+    startup.indexOf("'renderer/coach229-ai-core.js'") < startup.indexOf("'renderer/coach229.js'"),
+  );
+  const catchBaseline = JSON.parse(
+    fs.readFileSync(path.join(__dirname, 'catch-ratchet-baseline.json'), 'utf8'),
+  );
+  for (const f of ['renderer/coach229-core.js', 'renderer/coach229-ai-core.js'])
+    assert.deepEqual(catchBaseline.files[f], { commentOnly: 0, empty: 0, promiseEmpty: 0 });
+  const ratchet = JSON.parse(
+    fs.readFileSync(path.join(__dirname, 'ratchet-baseline.json'), 'utf8'),
+  );
+  assert.ok(
+    !('coach229.js' in ratchet.grandfatheredRenderer) ||
+      ratchet.grandfatheredRenderer['coach229.js'] > 600,
+    'grandfatheredRenderer только для >600: coach229.js',
+  ); // фаза32
+  // Браузерные глобалы: core+ai-core+родитель без module, как defer-скрипты.
+  const vm = require('node:vm');
+  const ctx = { console };
+  ctx.self = ctx;
+  vm.createContext(ctx);
+  for (const f of ['coach229-core.js', 'coach229-ai-core.js', 'coach229.js'])
+    vm.runInContext(fs.readFileSync(path.join(SRC, 'renderer', f), 'utf8'), ctx);
+  assert.equal(typeof ctx.Coach229.sessionEvents, 'function');
+  assert.equal(ctx.Coach229.sessionEvents, ctx.Coach229Core.sessionEvents);
+  assert.equal(ctx.Coach229.fitPlatt, ctx.Coach229AiCore.fitPlatt);
+  assert.equal(
+    ctx.Coach229.sessionEvents([{ win: true, damage: 1841, tank: 'IS-7' }], { avgDamage: 1841 })
+      .avgDamage,
+    1841,
+  );
 });
