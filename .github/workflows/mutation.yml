@@ -1,0 +1,96 @@
+# Адаптировано фаза 16 фронт A под releases-репо: приложение в src/.
+# Синхронизировано фаза 32 фронт F из живого дерева (src-build -> src).
+# Mutation (ПSKILL3-230): Stryker diff-only в PR, полный sweep ночью.
+# Command-runner не видит изменений тестов, поэтому и scoped, и
+# полный прогон идут с --force: свежесть даёт перепрогон, а не
+# incremental-кэш. PR без изменений в mutate-скоупе — явный NONE в
+# логе и зелёная джоба по названной причине, не тихий skip.
+# Отчёт проверяется stryker-diff.cjs --check-report: нет отчёта или
+# 0 мутантов = красный. break в конфиге пока null (до первого
+# ночного замера; дальше только вверх, цель критичные >=85).
+name: Mutation (Stryker diff / nightly force)
+
+on:
+  pull_request:
+    branches: [main]
+  schedule:
+    - cron: "17 3 * * *"
+  workflow_dispatch:
+  workflow_call:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: mutation-${{ github.workflow }}-${{ github.ref }}
+  # С6 (2.3.0): отмена только вне main — прогон main это доказательство
+  # зелёного main, он не должен исчезать от следующего пуша.
+  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
+
+
+jobs:
+  mutation:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: "22.19.0"
+          # С9: npm-кэш по lockfile (restore-keys внутри setup-node:
+          # частичное совпадение префикса восстанавливается).
+          cache: npm
+          cache-dependency-path: src/package-lock.json
+      - name: Corepack + install (lockfile, no postinstall)
+        working-directory: src
+        run: |
+          corepack enable && corepack install
+          node tools/ci-retry.cjs -- npm ci --ignore-scripts --no-audit --no-fund
+      - name: Stryker (PR diff-only scoped force / nightly full force)
+        working-directory: src
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.merge_group.base_sha || github.event.before }}
+        run: |
+          set -euo pipefail
+          # ПME6-230: через gate/all mutation зовётся и на push/
+          # merge_group — там diff-only по BASE_SHA, полный sweep
+          # только schedule/dispatch (или нет базы: первый push).
+          if { [ "${EVENT_NAME}" = "pull_request" ] || [ "${EVENT_NAME}" = "push" ] || [ "${EVENT_NAME}" = "merge_group" ]; } && [ -n "${BASE_SHA}" ] && ! printf '%s' "${BASE_SHA}" | grep -Eq '^0+$'; then
+            SCOPED="$(git -C .. diff --name-only "${BASE_SHA}...HEAD" | node tools/stryker-diff.cjs)"
+            if [ -z "${SCOPED}" ]; then
+              echo "NONE: в PR нет изменений файлов из mutate-скоупа Stryker — мутировать нечего (явно, не skip)."
+              exit 0
+            fi
+            echo "Diff-only mutate scope: ${SCOPED}"
+            ./node_modules/.bin/stryker run --configFile tools/stryker.config.json \
+              --incremental --force --mutate "${SCOPED}"
+          else
+            echo "Nightly/manual: полный sweep --incremental --force"
+            ./node_modules/.bin/stryker run --configFile tools/stryker.config.json \
+              --incremental --force
+          fi
+          node tools/stryker-diff.cjs --check-report reports/mutation/mutation.json
+          # ППРОЦ1-230: break ставится только по ночному замеру.
+          # Ночь с break=null = красный гейт с измеренным score в
+          # логе (не вечно-зелёный null и не выдуманный порог).
+          if [ "${EVENT_NAME}" = "schedule" ] || [ "${EVENT_NAME}" = "workflow_dispatch" ]; then
+            node tools/process-gates230.cjs --stryker-break reports/mutation/mutation.json
+            if grep -Eq '"break": null' tools/stryker.config.json; then
+              echo "::error::Stryker break=null после ночного замера: поставить break по score выше, дальше только вверх."
+              exit 1
+            fi
+          fi
+      - name: Mutation report artifact
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: mutation-report
+          path: |
+            src/reports/mutation/mutation.json
+            src/reports/stryker-incremental.json
+          retention-days: 30
+          if-no-files-found: warn

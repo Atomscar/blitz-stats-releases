@@ -1,0 +1,152 @@
+# Адаптировано фаза 16 фронт A под releases-репо: приложение в src/.
+# Синхронизировано фаза 32 фронт F из живого дерева (src-build -> src).
+# Buyer-audit + дымовая матрица (С10/С11/С12/С18, 2.3.0).
+# С11: сборка ОДИН раз (windows-2025) -> артефакт win-unpacked ->
+# дым/buyer-audit на windows-2022 И windows-2025 берут ТОТ ЖЕ .exe
+# (не пересобирают каждый свой). С10: fail-fast: false — оба Windows
+# видны за один ран, падение одного не прячет второй.
+# С18: compression:store ТОЛЬКО дымовая сборка (быстрее паковать/
+# распаковывать артефакт); релизный установщик этот workflow не
+# собирает и не трогает, канал не переключает.
+# С12: buyer-audit-exe230 (свежий профиль, дефолты без предвключения)
+# + скриншоты артефактом + screenshot-diff с эталонами, если манифест
+# эталонов закоммичен (src/tools/buyer-audit-etalons.json);
+# нет манифеста — честный warning, не тихий PASS diff-а.
+# Playwright ставится пин-версией во временный каталог CI, в
+# devDependencies дерева не добавляется; браузеры не нужны
+# (_electron запускает сам .exe), поэтому кэш — npm, не браузеров.
+name: Buyer-audit (build once, Windows matrix)
+
+on:
+  workflow_call: # П24BA-MD05: gate/all зовёт как reusable
+  push:
+    branches: [main]
+    paths: ["src/**", ".github/workflows/buyer-audit.yml"]
+  pull_request:
+    branches: [main]
+    paths: ["src/**", ".github/workflows/buyer-audit.yml"]
+  schedule:
+    - cron: "23 4 * * 1"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-buyer-audit-${{ github.ref }}
+  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
+
+jobs:
+  build:
+    name: build once (smoke artifact)
+    runs-on: windows-2025
+    timeout-minutes: 45
+    steps:
+      - name: Harden-Runner audit (ПСЕК8, релизный workflow)
+        uses: step-security/harden-runner@a0aec960f8e7f7f2a0335a089fb53d28a4bedeab # v2.24.0
+        with:
+          egress-policy: audit
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: "22.19.0"
+          cache: npm
+          cache-dependency-path: src/package-lock.json
+      - name: Corepack + install (lockfile, С7 retry сети)
+        working-directory: src
+        run: |
+          corepack enable
+          corepack install
+          node tools/ci-retry.cjs -- npm ci --no-audit --no-fund
+      - name: Smoke build (dir, compression store — только дым, С18)
+        working-directory: src
+        run: |
+          npx electron-builder --win --dir --x64 -c.compression=store
+          node tools/pack-asar.js
+      - name: Upload packed app artifact (С11)
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: win-unpacked-smoke
+          path: dist/win-unpacked
+          retention-days: 3
+          if-no-files-found: error
+
+  smoke:
+    name: buyer-audit ${{ matrix.os }}
+    needs: build
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    strategy:
+      # С10: оба Windows за один ран.
+      fail-fast: false
+      matrix:
+        os: [windows-2022, windows-2025]
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: "22.19.0"
+          cache: npm
+          cache-dependency-path: src/package-lock.json
+      - name: Download same artifact (С11, без пересборки)
+        # Тег вместо SHA: GitHub API для пина был rate-limited при
+        # написании; workflow-hardening честно предупредит (advisory).
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          name: win-unpacked-smoke
+          path: dist/win-unpacked
+      - name: Fuses readback on same artifact
+        working-directory: src
+        run: node tools/set-fuses.js --verify "../dist/win-unpacked/Blitz Stats.exe"
+      - name: Install Playwright (pinned, CI temp only, С7 retry)
+        run: node src/tools/ci-retry.cjs -- npm install --prefix "$env:RUNNER_TEMP\pw" --ignore-scripts --no-audit --no-fund playwright-core@1.49.0
+      - name: Buyer-audit packed exe (fresh profile, defaults)
+        working-directory: src
+        env:
+          BLITZ_E2E_STRICT: "1"
+          NODE_PATH: ${{ runner.temp }}\pw\node_modules
+        run: node tools/buyer-audit-exe230.cjs --out buyer-audit-out
+      - name: Screenshot diff vs etalons (С12)
+        working-directory: src
+        run: |
+          if (Test-Path tools/buyer-audit-etalons.json) {
+            node tools/screenshot-diff.cjs --dir buyer-audit-out --manifest tools/buyer-audit-etalons.json
+          } else {
+            # Эталоны фиксируются только после ревью реальных снимков:
+            # кандидат-манифест кладётся в артефакт, в репозиторий сам
+            # не коммитится и diff не маскирует.
+            node tools/screenshot-diff.cjs --dir buyer-audit-out --manifest buyer-audit-out/buyer-audit-etalons.candidate.json --update
+            # П25CR-QE12: diff без эталонов не выполнен — required check
+            # красный, а не warning при зелёном gate/all. Кандидат и
+            # скриншоты в артефакте для ревью и фиксации эталонов.
+            Write-Host "::error::Эталоны buyer-audit не закоммичены (tools/buyer-audit-etalons.json) — screenshot-diff не выполнен, зафиксируйте эталоны из кандидат-манифеста артефакта"
+            exit 1
+          }
+      # ПRUN3-230: план WER/ProcDump/CFA + оракул журнала событий в
+      # каждом smoke. Падение приложения/CodeIntegrity/CFA block в
+      # журнале = красный smoke; журнал не получен (exit 3) = warning
+      # с артефактом, не тихий PASS.
+      - name: PRUN plan + Event Log oracle (ПRUN1/3/4/7)
+        if: always()
+        working-directory: src
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force buyer-audit-out | Out-Null
+          node tools/prun230.cjs plan | Out-File -Encoding utf8 buyer-audit-out/prun-plan.json
+          wevtutil qe Application /c:200 /f:text | Out-File -Encoding utf8 buyer-audit-out/eventlog.txt
+          node tools/prun230.cjs eventlog buyer-audit-out/eventlog.txt
+          if ($LASTEXITCODE -eq 1) { exit 1 }
+          if ($LASTEXITCODE -eq 3) { Write-Host "::warning::Event Log оракул: журнал не получен/непонятен — проверка не выполнена, см. артефакт" }
+          exit 0
+      - name: Buyer-audit report + screenshots artifact
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: buyer-audit-${{ matrix.os }}
+          path: src/buyer-audit-out
+          retention-days: 14
+          if-no-files-found: warn

@@ -1,0 +1,48 @@
+# Адаптировано фаза 16 фронт A под releases-репо: приложение в src/.
+# Синхронизировано фаза 32 фронт F из живого дерева (src-build -> src).
+# Process nightly (ППРОЦ8-230, волна A15): libyears/EOL аудит по
+# датам публичного реестра npm. Даты не выдумываются и в репозиторий
+# не коммитятся из CI: заполненный реестр — артефакт прогона,
+# красный гейт при libyears выше бюджета или прошедшем EOL.
+# Пуша/записи нет (contents: read), daily snapshots и root
+# latest.yml этот workflow не трогает.
+name: Process nightly (libyears/EOL)
+
+on:
+  schedule:
+    - cron: "41 3 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: process-nightly-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  libyears:
+    name: libyears/EOL audit (npm registry dates)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: "22.19.0"
+      - name: Fill libyears dates from npm registry (no keys)
+        run: >-
+          node src/tools/process-ci230.cjs --fill-libyears
+          src/tools/deps-registry230.json deps-registry-filled.json
+      - name: Libyears/EOL gate (budget from registry)
+        run: node src/tools/process-gates230.cjs --libyears deps-registry-filled.json
+      - name: Filled registry artifact
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: deps-registry-filled
+          path: deps-registry-filled.json
+          retention-days: 30
+          if-no-files-found: warn

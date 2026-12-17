@@ -11,7 +11,7 @@ jobs:
   review:
     runs-on: ubuntu-latest
     steps:
-      - uses: qodo-ai/pr-agent@main
+      - uses: qodo-ai/pr-agent@main # TODO(M-230): перед включением SHA-pin; pinned SHA в репозитории нет, @main не включать как есть
         env:
           OPENAI_KEY: ${{ secrets.OPENROUTER_KEY }}
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}

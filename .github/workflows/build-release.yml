@@ -128,10 +128,7 @@ on:
         type: boolean
 
 permissions:
-  contents: write # Release + коммит latest.yml в main
-  actions: write  # запуск windows-smoke-test.yml
-  id-token: write # 2.2.8 (А2 п.38): Sigstore attestation установщика
-  attestations: write
+  contents: read
 
 env:
   CSC_IDENTITY_AUTO_DISCOVERY: 'false' # подписи нет — не искать сертификат
@@ -170,6 +167,9 @@ jobs:
   #   Всегда берётся СВЕЖЕЙШИЙ прогон по created_at: старый отменённый
   #   прогон не должен блокировать релиз, если есть более новый.
   gate:
+    permissions:
+      actions: read
+      contents: read
     runs-on: ubuntu-latest
     timeout-minutes: 25
     steps:
@@ -265,6 +265,11 @@ jobs:
           exit 1
 
   build-release:
+    permissions:
+      contents: write
+      actions: write
+      id-token: write
+      attestations: write
     needs: [gate]
     runs-on: windows-latest
     timeout-minutes: 45
@@ -273,15 +278,16 @@ jobs:
         shell: bash
     steps:
       - name: Checkout
-        uses: actions/checkout@v4
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
+          persist-credentials: false
           fetch-depth: 0 # нужен main для коммита latest.yml после релиза
           ref: ${{ inputs.tag || github.ref }}
 
       - name: Setup Node
-        uses: actions/setup-node@v4
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with:
-          node-version: '20'
+          node-version: '22.19.0'
           cache: npm
           cache-dependency-path: src/package-lock.json
 
@@ -318,18 +324,21 @@ jobs:
       # ~100 МБ бинарника заново на каждой сборке. Ключ — lockfile:
       # смена версии Electron = новый кэш, старый не подмешивается.
       - name: Кэш Electron
-        uses: actions/cache@v4
+        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
         with:
           path: |
             ~/AppData/Local/electron/Cache
             ~/AppData/Local/electron-builder/Cache
-          key: electron-${{ runner.os }}-${{ hashFiles('src/package-lock.json') }}
-          restore-keys: |
-            electron-${{ runner.os }}-
+          # Отдельный релизный кэш без restore-keys: кэш из test/PR job
+          # (npm ci с install-скриптами) в релизную сборку не подмешивается.
+          key: electron-release-${{ runner.os }}-${{ hashFiles('src/package-lock.json') }}
 
       - name: npm ci
         working-directory: src
-        run: npm ci --no-audit --no-fund
+        # --ignore-scripts: install-скрипты зависимостей в релизном job не
+        # выполняются (register-scheme — локальный stub, opencollective —
+        # только баннер; бинарь Electron качает сам electron-builder).
+        run: npm ci --ignore-scripts --no-audit --no-fund
 
       - name: electron-builder — unpacked Windows app
         working-directory: src
@@ -393,11 +402,14 @@ jobs:
             # NSIS is not preinstalled on this runner image (proven 2026-12-10:
             # build run 2 failed here with exit 127) — install it via Chocolatey.
             echo "NSIS not preinstalled on this runner — installing via Chocolatey"
-            choco install nsis -y
+            choco install nsis -y --version=3.11.0
             echo "C:/Program Files (x86)/NSIS" >> "$GITHUB_PATH"
             export PATH="$PATH:/c/Program Files (x86)/NSIS"
           fi
           makensis -VERSION
+          # ПСЕК7-230: makensis >= 3.11 — гейт, старая версия релиз не собирает.
+          MV="$(makensis -VERSION | tr -d 'v[:space:]')"
+          python3 -c "import sys; v=[int(x) for x in sys.argv[1].split('-')[0].split('.')]; sys.exit(0 if v>=[3,11] else 1)" "$MV" || { echo "::error::makensis $MV ниже требуемых 3.11"; exit 1; }
           V="${{ steps.ver.outputs.version }}"
           # Diagnostics + self-heal (build run 5 failed here: makensis said
           # src/assets/install-welcome.bmp "no files found" although the file
@@ -495,7 +507,7 @@ jobs:
           done
 
       - name: Upload build artefacts (forensics)
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         if: always()
         with:
           name: blitzstats-${{ steps.ver.outputs.version }}
@@ -525,7 +537,7 @@ jobs:
             latest-mac.yml.sig
 
       - name: Attestation установщика (Sigstore, п.38)
-        uses: actions/attest-build-provenance@v2
+        uses: actions/attest-build-provenance@e8998f949152b193b063cb0ec769d69d929409be # v2
         with:
           subject-path: BlitzStats-Setup-${{ steps.ver.outputs.version }}.exe
 
@@ -607,16 +619,20 @@ jobs:
   # молча в workflow. Опубликованный релиз проверяется по-прежнему:
   # HEAD 200 + скачивание + sha512/размер.
   verify-release:
+    permissions:
+      contents: read
     needs: [build-release]
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
-      - uses: actions/checkout@v4
-
-      - name: Node 20
-        uses: actions/setup-node@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
-          node-version: '20'
+          persist-credentials: false
+
+      - name: Node 22
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: '22.19.0'
 
       - name: Derive version from tag
         env:
@@ -626,7 +642,7 @@ jobs:
           echo "version=${TAG#v}" >> "$GITHUB_OUTPUT"
 
       - name: Download build artefacts (latest.yml)
-        uses: actions/download-artifact@v4
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
         with:
           name: blitzstats-${{ steps.ver.outputs.version }}
           path: verify-channel
@@ -671,6 +687,9 @@ jobs:
   # из latest.yml (см. патч windows-smoke-test.yml), потому что канал
   # на этот момент ещё указывает на ПРЕДЫДУЩУЮ версию.
   wait-smoke:
+    permissions:
+      actions: read
+      contents: read
     needs: [verify-release]
     runs-on: ubuntu-latest
     # C3 P2: timeout-minutes 30, а не 25 — цикл: 40 попыток x 30 с сна =
@@ -774,12 +793,15 @@ jobs:
   # новым yml хуже, чем её отсутствие (приложение с проверкой
   # отвергло бы канал целиком).
   publish-channel:
+    permissions:
+      contents: write
     needs: [wait-smoke]
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
+          persist-credentials: true # job пушит в main — токен нужен только здесь
           fetch-depth: 0
           ref: main
 
@@ -791,7 +813,7 @@ jobs:
           echo "version=${TAG#v}" >> "$GITHUB_OUTPUT"
 
       - name: Download build artefacts (latest.yml)
-        uses: actions/download-artifact@v4
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
         with:
           name: blitzstats-${{ steps.ver.outputs.version }}
           path: channel-artifact
@@ -937,11 +959,15 @@ jobs:
           } >> "$GITHUB_STEP_SUMMARY"
 
   promote-release:
+    permissions:
+      contents: write
     needs: [publish-channel]
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
       - name: Mark release as Latest after green smoke and channel publish
         env:
           TAG: ${{ inputs.tag || github.ref_name }}
@@ -961,6 +987,8 @@ jobs:
   # не создан (build-release упал ДО `gh release create`), `gh release
   # view` падает — тогда `|| exit 0`: нечего помечать, это не ошибка.
   mark-prerelease:
+    permissions:
+      contents: write
     needs: [build-release, verify-release, wait-smoke, publish-channel]
     if: always() && (needs.build-release.result == 'failure' || needs.build-release.result == 'cancelled' || needs.verify-release.result == 'failure' || needs.verify-release.result == 'cancelled' || needs.wait-smoke.result == 'failure' || needs.wait-smoke.result == 'cancelled' || needs.publish-channel.result == 'failure' || needs.publish-channel.result == 'cancelled')
     runs-on: ubuntu-latest
@@ -972,7 +1000,9 @@ jobs:
       # битый релиз 2.2.5 остался помеченным Latest, помечать
       # pre-release пришлось вручную). gh определяет репозиторий
       # по git remote из checkout.
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
 
       - name: Mark release as pre-release
         env:

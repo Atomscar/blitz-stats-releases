@@ -1,27 +1,31 @@
+# Адаптировано фаза 16 фронт A под releases-репо: приложение в src/.
+# Синхронизировано фаза 32 фронт F из живого дерева (src-build -> src).
 # Semgrep — статический анализ безопасности (бесплатный tier)
 #
-# Назначение в репозитории: Atomscar/blitz-stats-releases/.github/workflows/semgrep.yml
-# (публичный репозиторий .exe + OTA-канал)
+# Назначение: репозиторий исходников .exe/.github/workflows/semgrep.yml
+# Адаптировано из github-ops13/bug-tools/workflows/releases/semgrep.yml
+# (поток 3, п.290). Semgrep OSS бесплатен без ограничений для публичных
+# и приватных репозиториев при запуске через `semgrep scan` с локальными
+# правилами — без SEMGREP_APP_TOKEN и без облака, код не покидает раннер.
 #
-# Semgrep OSS бесплатен без ограничений на число сканирований для
-# публичных и приватных репозиториев при запуске через официальный
-# GitHub Action (semgrep/semgrep-action@v1) с правилами из локального
-# файла. Никаких секретов/токенов для базового запуска не нужно:
-# правила берутся из репозитория, а не из Semgrep Cloud.
-# (Опционально: SEMGREP_APP_TOKEN для отправки результатов в облако —
-# НЕ используется, результаты только в логе CI и в SARIF.)
-#
-# Правила: .semgrep/blitz.yml в корне репозитория (см. configs/semgrep-blitz.yml).
+# Правила: .semgrep/blitz.yml в корне репозитория
+# (скопирован из bug-tools/configs/semgrep-blitz.yml).
 # Плюс авто-правила из набора p/javascript (секреты, XSS, eval и т.п.).
-# Результаты — в Security → Code scanning alerts (SARIF) и в логе.
+#
+# Шаг upload-sarif ЗАКОММЕНТИРОВАН: SARIF в Code scanning требует
+# GitHub Advanced Security, который для приватных репо ПЛАТНЫЙ (п.539 —
+# не делать). Находки видны в логе CI, а workflow падает (--error)
+# при находках уровня error. Если репозиторий публичный или GHAS
+# включён — раскомментировать шаг ниже и вернуть permissions
+# право security-events/write (AX6: право без использования не выдаём).
 name: Semgrep
 
 on:
+  # ПSKILL6-230: reusable для агрегатора gate/all (gate-all.yml);
+  # вызов через workflow_call не подчиняется paths-фильтрам ниже.
+  workflow_call:
   push:
     branches: [main]
-    # Теги v*: gate релиза (build-release.yml) ждёт этот workflow
-    # на коммите тега (C1).
-    tags: ['v*']
   pull_request:
     branches: [main]
   schedule:
@@ -29,43 +33,62 @@ on:
 
 permissions:
   contents: read
-  security-events: write
+
+concurrency:
+  group: semgrep-${{ github.workflow }}-${{ github.ref }}
+  # С6 (2.3.0): отмена только вне main — прогон main это доказательство
+  # зелёного main, он не должен исчезать от следующего пуша.
+  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
+
 
 jobs:
   semgrep:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
 
       - name: Setup Python
-        uses: actions/setup-python@v5
+        uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5
         with:
           python-version: "3.12"
+          # С9: pip-кэш по хэш-закреплённому requirements.
+          cache: pip
+          cache-dependency-path: .github/semgrep-requirements.txt
 
-      - name: Install Semgrep (pinned)
-        # Пин версии, а не контейнер semgrep/semgrep:latest: образ latest
-        # не воспроизводится локально и его поведение в CI расходилось
-        # с локальной проверкой той же командой на том же коммите
-        # (локально semgrep 1.189.0 — exit 0, 0 findings; в контейнере
-        # 1.188.0 — exit 1; лог CI недоступен без прав админа).
-        # Пин выравнивает CI с проверенной локально версией.
-        run: pip install semgrep==1.189.0
+      - name: Install Semgrep (pinned, hash-verified)
+        # AX6+BV22 (2.3.0): не контейнер latest и не плавающие transitive —
+        # semgrep 1.189.0 и все зависимости закреплены версиями и sha256
+        # в .github/semgrep-requirements.txt, pip проверяет каждый хэш.
+        run: node src/tools/ci-retry.cjs -- pip install --require-hashes -r .github/semgrep-requirements.txt
 
       - name: Semgrep scan (p/javascript + local blitz rules)
-        # `semgrep scan` (не `ci`): работает без SEMGREP_APP_TOKEN и без
-        # облака — код не покидает раннер. --error в Semgrep означает
-        # «падать при ЛЮБЫХ находках», поэтому --severity ERROR
-        # ограничивает гейт находками уровня error (например,
-        # run-shell-injection). Warning/medium в этом запуске не
-        # выводятся (видны при локальном запуске без --severity);
-        # известные warning: 45 незапиненных action-тегов и 8
-        # path-traversal (ложные срабатывания в build/test-скриптах).
         run: |
-          semgrep scan --config auto --config .semgrep/blitz.yml \
-            --sarif --output semgrep.sarif --error --severity ERROR
+          # BV20: только локальные правила (без --config auto), метрики off.
+          # ПEF-TOPA-230 (№123): main.js 1,56 МБ > дефолтного
+          # --max-target-bytes=1000000 — SAST молча пропускал главный
+          # файл. Лимит поднят с запасом; --error: находки и ошибки
+          # парсинга = красный гейт, а не тихий пропуск.
+          # Потолок WARNING по классам (.semgrep/baseline.json,
+          # tools/semgrep-gate.cjs): ERROR=0, WARNING не выше потолка,
+          # ошибки парсинга = красный. Раньше --error ронял и WARNING
+          # вопреки комментарию правил «warning — только в отчёт».
+          semgrep scan --config .semgrep/blitz.yml --metrics=off \
+            --max-target-bytes=3000000 --timeout=120 \
+            --sarif --output semgrep.sarif
+          semgrep scan --config .semgrep/blitz.yml --metrics=off \
+            --max-target-bytes=3000000 --timeout=120 \
+            --json --output semgrep.json
+          node src/tools/semgrep-gate.cjs semgrep.json .semgrep/baseline.json
 
-      - name: Upload SARIF to code scanning
+      # BV21: SARIF — артефакт, не в мусор (Code scanning платный).
+      - name: Upload SARIF artifact
         if: always()
-        uses: github/codeql-action/upload-sarif@v3
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
-          sarif_file: semgrep.sarif
+          name: semgrep-sarif-exe
+          path: semgrep.sarif
+          retention-days: 30
+          if-no-files-found: warn

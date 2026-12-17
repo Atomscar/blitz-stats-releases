@@ -3,6 +3,10 @@ name: Windows smoke test
 permissions:
   contents: read
 
+concurrency:
+  group: windows-smoke-test-${{ github.ref }}
+  cancel-in-progress: false
+
 # Реальный тест УСТАНОВЛЕННОЙ Windows-сборки Blitz Stats на настоящей
 # Windows (GitHub Actions, бесплатно для публичного репо).
 # Матрица: windows-2022 + windows-2025, fail-fast: false — один и тот же
@@ -77,7 +81,9 @@ jobs:
     timeout-minutes: 30
     steps:
       - name: Checkout
-        uses: actions/checkout@v4
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
 
       - name: Read version (release tag > dispatch input > channel)
         id: ver
@@ -106,9 +112,9 @@ jobs:
       # ~11 с). Ждём Setup exe + blockmap + repair zip; сам дым не
       # ослаблен: битый установщик по-прежнему красный.
       - name: Setup Node (wait for release assets)
-        uses: actions/setup-node@v4
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with:
-          node-version: '20'
+          node-version: '22.19.0'
 
       - name: Wait for release assets (Setup + blockmap + repair zip)
         shell: pwsh
@@ -158,15 +164,15 @@ jobs:
           Stop-Process -Name "Blitz Stats" -Force -ErrorAction SilentlyContinue
 
       - name: Setup Node
-        uses: actions/setup-node@v4
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with:
-          node-version: '20'
+          node-version: '22.19.0'
 
       - name: Install Playwright test runner
         shell: pwsh
         run: |
           New-Item -ItemType Directory -Force -Path tools\win-smoke-test\node_modules | Out-Null
-          npm install --no-save --prefix tools\win-smoke-test @playwright/test
+          npm install --no-save --ignore-scripts --prefix tools\win-smoke-test @playwright/test@1.66.0
 
       - name: Hook pre-flight check (fail fast if hook missing)
         shell: pwsh
@@ -262,7 +268,7 @@ jobs:
           if (-not $p.WaitForExit(180000)) { Stop-Process -Id $p.Id -Force -ErrorAction SilentlyContinue }
 
       - name: Upload results
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         if: always()
         with:
           # Имя артефакта включает ОС матрицы, чтобы результаты

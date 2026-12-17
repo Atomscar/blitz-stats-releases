@@ -1,0 +1,175 @@
+# Адаптировано фаза 16 фронт A под releases-репо: приложение в src/.
+# Синхронизировано фаза 32 фронт F из живого дерева (src-build -> src).
+# NM2238-C F10: сборка установщика в CI с provenance, связывающей
+# exe с коммитом тега. Раньше provenance подписывал av-gate по
+# скачанному из Release файлу — связи с исходниками сборки не было.
+# Запуск вручную по версии: checkout тега v<version>, gates+build,
+# makensis installer+portable, attest-build-provenance в этом же
+# workflow, артефакт для загрузки в Release без пересборки.
+# OTA-канал этот workflow не переключает и Release не публикует.
+name: Release build (installer + provenance)
+
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: "Версия релиза, например 2.3.0"
+        required: true
+        type: string
+      source:
+        # Фаза 32 фронт F: branch = сборка установщика ДО тега с текущей
+        # ветки, только артефакт (Release не публикуется, канал OTA не
+        # переключается) + тихая установка/деинсталляция дымом.
+        # tag (по умолчанию) = прежний релизный путь по тегу v<version>.
+        description: "Источник: tag (релизный) или branch (до тега, только артефакт)"
+        required: false
+        default: tag
+        type: choice
+        options: [tag, branch]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release-build-${{ inputs.version }}
+  cancel-in-progress: false
+
+jobs:
+  build-installer:
+    permissions:
+      contents: read
+      id-token: write
+      attestations: write
+    runs-on: windows-2025
+    timeout-minutes: 60
+    steps:
+      - name: Harden-Runner audit
+        uses: step-security/harden-runner@a0aec960f8e7f7f2a0335a089fb53d28a4bedeab # v2.24.0
+        with:
+          egress-policy: audit
+      - name: Валидация версии до checkout
+        shell: pwsh
+        env:
+          VERSION: ${{ inputs.version }}
+        run: |
+          if ($env:VERSION -notmatch '^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)(-(alpha|beta|rc)\.(0|[1-9][0-9]*))?$') {
+            Write-Host "::error::inputs.version '$env:VERSION' — не semver"
+            exit 1
+          }
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+          ref: ${{ inputs.source == 'branch' && github.ref || format('v{0}', inputs.version) }}
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: "22.19.0" # DH1519-JD09 патч-пин; П28MV28DH-MV01: >=22.18 для @babel в lock при engine-strict
+          cache: npm
+          cache-dependency-path: src/package-lock.json
+      - name: Версия тега равна package.json
+        shell: pwsh
+        env:
+          VERSION: ${{ inputs.version }}
+        run: |
+          $pkg = Get-Content src/package.json -Raw | ConvertFrom-Json
+          if ($pkg.version -ne $env:VERSION) {
+            Write-Host "::error::package.json $($pkg.version) != inputs.version $env:VERSION"
+            exit 1
+          }
+      - name: Install (lockfile)
+        working-directory: src
+        run: |
+          corepack enable
+          corepack install
+          # DH1519-JD09: install-скрипты только по allowlist (electron —
+          # бинарник приложения); lefthook/ast-grep/winstaller/tesseract
+          # postinstall в релизной сборке не выполняются.
+          node tools/ci-retry.cjs -- npm ci --ignore-scripts --no-audit --no-fund
+          node node_modules/electron/install.js
+      - name: Build packed app (gates + prepackage + electron-builder + pack-asar)
+        working-directory: src
+        run: npm run build
+      # П24BA-MD04: подписанный integrity-манифест после pack-asar
+      # (exe финален, fuses применены) и до makensis; ключ — только
+      # из секретов репозитория в env, в логи и файлы не пишется.
+      - name: Integrity manifest (signed, before makensis)
+        working-directory: src
+        env:
+          BLITZ_CHANNEL_SIGNING_KEY: ${{ secrets.BLITZ_CHANNEL_SIGNING_KEY }}
+        run: node tools/make-integrity-manifest.js --app-dir ../dist/win-unpacked --version ${{ inputs.version }} --repair-zip ../BlitzStats-Repair-${{ inputs.version }}.zip --extra assets/icon.ico=icon.ico --extra tools/refresh-taskbar-icon.ps1=refresh-taskbar-icon.ps1
+      - name: Build installer and portable (makensis)
+        working-directory: src
+        run: npm run build:installer && npm run build:portable
+      # DH2334D16-ZKO01 полный комплект артефакта: blockmap + latest.yml
+      # + подпись генерируются в этом же workflow после makensis, а не
+      # вручную вне его (RELEASE-CHECKLIST/wait-release-assets ждут их).
+      # Канал workflow по-прежнему не переключает и Release не публикует:
+      # latest.yml в артефакте — для ручной публикации полным комплектом.
+      - name: Blockmap и latest.yml (канал не переключается)
+        shell: pwsh
+        env:
+          VERSION: ${{ inputs.version }}
+        run: |
+          node src/tools/make-latest-yml.js --installer "BlitzStats-Setup-$env:VERSION.exe" --url "https://github.com/Atomscar/blitz-stats-releases/releases/download/v$env:VERSION/BlitzStats-Setup-$env:VERSION.exe" --out latest.yml --version "$env:VERSION"
+      - name: Подпись latest.yml.sig
+        shell: pwsh
+        env:
+          BLITZ_CHANNEL_SIGNING_KEY: ${{ secrets.BLITZ_CHANNEL_SIGNING_KEY }}
+        run: node src/tools/sign-latest-yml.js --latest-yml latest.yml --out latest.yml.sig
+      - name: Тихая установка и деинсталляция (только branch, до тега)
+        if: inputs.source == 'branch'
+        shell: pwsh
+        env:
+          VERSION: ${{ inputs.version }}
+        run: |
+          $proc = Start-Process -FilePath ".\BlitzStats-Setup-$env:VERSION.exe" -ArgumentList "/S" -Wait -PassThru
+          Write-Host "installer exit=$($proc.ExitCode)"
+          if ($proc.ExitCode -ne 0) { throw "installer failed: $($proc.ExitCode)" }
+          Start-Sleep -Seconds 5
+          $candidates = @(
+            "C:\Program Files\Blitz Stats\Blitz Stats.exe",
+            "C:\Program Files (x86)\Blitz Stats\Blitz Stats.exe"
+          )
+          $exe = $candidates | Where-Object { Test-Path $_ } | Select-Object -First 1
+          if (-not $exe) { throw "installed exe not found in Program Files candidates" }
+          Write-Host "installed: $exe"
+          $dir = Split-Path $exe
+          $un = Get-ChildItem $dir -Filter "Uninstall*.exe" | Select-Object -First 1
+          if (-not $un) { throw "uninstaller not found in $dir" }
+          $uproc = Start-Process -FilePath $un.FullName -ArgumentList "/S" -Wait -PassThru
+          Write-Host "uninstaller exit=$($uproc.ExitCode)"
+          if ($uproc.ExitCode -ne 0) { throw "uninstaller failed: $($uproc.ExitCode)" }
+          Start-Sleep -Seconds 5
+          if (Test-Path $exe) { throw "exe remains after uninstall: $exe" }
+          Write-Host "silent install/uninstall smoke OK (artifact only, канал не тронут)"
+      - name: SHA-256 артефактов
+        shell: pwsh
+        env:
+          VERSION: ${{ inputs.version }}
+        run: |
+          Get-FileHash "BlitzStats-Setup-$env:VERSION.exe", "BlitzStats-Setup-$env:VERSION.exe.blockmap", "BlitzStats-Portable-$env:VERSION.exe", "BlitzStats-Repair-$env:VERSION.zip", "latest.yml", "latest.yml.sig" -Algorithm SHA256 |
+            ForEach-Object { "$($_.Hash.ToLower())  $(Split-Path $_.Path -Leaf)" } |
+            Tee-Object src/sha256.txt
+      - name: Attest build provenance (этот workflow, коммит тега)
+        uses: actions/attest-build-provenance@e8998f949152b193b063cb0ec769d69d929409be # v2
+        with:
+          subject-path: |
+            BlitzStats-Setup-${{ inputs.version }}.exe
+            BlitzStats-Setup-${{ inputs.version }}.exe.blockmap
+            BlitzStats-Portable-${{ inputs.version }}.exe
+            BlitzStats-Repair-${{ inputs.version }}.zip
+            latest.yml
+            latest.yml.sig
+      - name: Upload installer artifact (без пересборки в Release)
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: blitz-stats-${{ inputs.version }}-installer
+          path: |
+            BlitzStats-Setup-${{ inputs.version }}.exe
+            BlitzStats-Setup-${{ inputs.version }}.exe.blockmap
+            BlitzStats-Portable-${{ inputs.version }}.exe
+            BlitzStats-Repair-${{ inputs.version }}.zip
+            latest.yml
+            latest.yml.sig
+            src/sha256.txt
+          retention-days: 30
+          if-no-files-found: error

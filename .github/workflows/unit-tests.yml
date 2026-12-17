@@ -1,0 +1,90 @@
+# Адаптировано фаза 16 фронт A под releases-репо: приложение в src/.
+# Синхронизировано фаза 32 фронт F из живого дерева (src-build -> src).
+# BX1 (2.3.0): unit-тесты в CI — раньше весь набор жил только локально,
+# push с красным unit проходил CI на зелёно (только biome/audit/semgrep).
+name: Unit tests (desktop)
+
+on:
+  # ПSKILL6-230: reusable для агрегатора gate/all (gate-all.yml);
+  # вызов через workflow_call не подчиняется paths-фильтрам ниже.
+  workflow_call:
+  push:
+    branches: [main]
+    # С6: docs-only пуш не гоняет unit (gate/all всё равно зовёт
+    # этот workflow через workflow_call без paths-фильтра).
+    paths-ignore: ["**/*.md", "docs/**"]
+  pull_request:
+    branches: [main]
+    paths-ignore: ["**/*.md", "docs/**"]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: unit-${{ github.workflow }}-${{ github.ref }}
+  # С6 (2.3.0): отмена только вне main — прогон main это доказательство
+  # зелёного main, он не должен исчезать от следующего пуша.
+  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
+
+
+jobs:
+  unit:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: "22.19.0"
+          # С9: npm-кэш по lockfile (restore-keys внутри setup-node:
+          # частичное совпадение префикса восстанавливается).
+          cache: npm
+          cache-dependency-path: src/package-lock.json
+
+      - name: "Corepack: npm из packageManager (ПDT7-230)"
+        working-directory: src
+        run: corepack enable && corepack install
+
+      - name: Install dependencies (lockfile, no postinstall, С7 retry сети)
+        run: node src/tools/ci-retry.cjs --cwd src -- npm ci --ignore-scripts --no-audit --no-fund
+
+      - name: "esbuild пин-версией (фаза32 H: renderer-esbuild тест не skip в CI)"
+        # esbuild сознательно не devDependency дерева; пин как в
+        # локальном .build-tools (0.28.2), установка только в CI.
+        working-directory: src
+        run: node tools/ci-retry.cjs -- npm install --no-save --ignore-scripts --no-audit --no-fund esbuild@0.28.2
+
+      - name: "Problem matchers (С8: аннотации biome/TAP в PR)"
+        run: echo "::add-matcher::.github/problem-matchers/matchers.json"
+
+      - name: Unit tests (tools/**/*.test.cjs, per-test timeout, TAP)
+        working-directory: src
+        # П25CR-QE10: набор CI равен набору gates (рекурсивно, cjs+js).
+        run: node --test --test-timeout=120000 --test-reporter=tap "tools/**/*.test.cjs" "tools/**/*.test.js" | tee unit.tap; test ${PIPESTATUS[0]} -eq 0
+
+      - name: Gates TAP skip/todo + pack-completeness (EE04)
+        working-directory: src
+        run: |
+          node -e "const g=require('./tools/gates.cjs');const fs=require('fs');const r=g.parseUnitTap(fs.readFileSync('unit.tap','utf8'));if(!r.ok){console.error('TAP gate FAIL',r);process.exit(1)}"
+          node tools/pack-completeness.js . ../package.json
+          # Фаза32 H: второй детектор упаковки (@vercel/nft из
+          # lockfile npm ci выше) в CI, а не только локальный gates.
+          node tools/pack-nft-trace.cjs .
+          node tools/process-gates230.cjs --test-health unit.tap
+
+      - name: Аннотации падений + таблица в summary (С8)
+        if: always()
+        working-directory: src
+        run: node tools/ci-annotate.cjs --tap unit.tap --title "Unit-тесты (desktop)"
+
+      - name: "TAP-артефакт прогона (С11: тот же файл, не пересборка)"
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: unit-tap
+          path: src/unit.tap
+          retention-days: 14
+          if-no-files-found: warn

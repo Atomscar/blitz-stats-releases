@@ -1,0 +1,150 @@
+# Адаптировано фаза 16 фронт A под releases-репо: приложение в src/.
+# Синхронизировано фаза 32 фронт F из живого дерева (src-build -> src).
+# Security extra nightly 2.3.0: ПСЕК4/8/10, ПOPENGREP2/7.
+# Красный = стоп, SKIP не зелёный. Harden-Runner audit: на private-репо
+# community tier может быть no-op — честный предел, не зелёная гарантия.
+name: Security extra (artifact secrets + CI runtime + licenses + opengrep)
+on:
+  pull_request:
+    branches: [main]
+  schedule:
+    - cron: "47 3 * * *"
+    - cron: "23 5 * * 1"
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: security-extra-${{ github.ref }}
+  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
+jobs:
+  extra:
+    # Weekly cron — только Scorecard ниже; nightly/PR — этот job.
+    if: github.event.schedule != '23 5 * * 1'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    steps:
+      - name: Harden-Runner audit (ПСЕК8)
+        uses: step-security/harden-runner@a0aec960f8e7f7f2a0335a089fb53d28a4bedeab # v2.24.0
+        with:
+          egress-policy: audit
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: "22.19.0"
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5
+        with:
+          python-version: "3.12"
+      - name: Локальные гейты (html-taint/licenses/regex/ci-runtime/electron/wrangler/dast)
+        run: node src/tools/security-extra230.cjs all-local .
+      - name: Regexploit 1.0.0 по валидным regex (ПOPENGREP7, вывод = гейт)
+        run: |
+          pip install --require-hashes -r .github/regexploit-requirements.txt
+          node src/tools/security-extra230.cjs regex-list . > regex-list.txt
+          test -s regex-list.txt
+          set +e
+          regexploit -f js < regex-list.txt > regexploit.txt 2>&1
+          rc=$?; set -e
+          # ФF-230: краш инструмента — красный, не || true.
+          if [ "$rc" -ne 0 ]; then cat regexploit.txt; echo "::error::regexploit exit=$rc"; exit 1; fi
+          if grep -q '^Redos' regexploit.txt; then cat regexploit.txt; exit 1; fi
+          echo "regexploit: ReDoS не найдено, regex $(wc -l < regex-list.txt)"
+      - name: ScanCode 33.0.0 по vendor/assets (ПСЕК10)
+        run: |
+          pip install --require-hashes -r .github/scancode-requirements.txt
+          scancode --license --copyright --json-pp scancode.json src/assets src/tools/vendor tools/vendor
+          node src/tools/security-ci230.cjs scancode scancode.json
+      - name: Opengrep 2.1.0 interfile taint без main.js (ПOPENGREP7)
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          mkdir -p .opengrep-dl
+          gh release download v2.1.0 --repo opengrep/opengrep --pattern 'opengrep_linux_x86' --dir .opengrep-dl
+          bin=$(find .opengrep-dl -type f -size +1M | head -n 1)
+          test -n "$bin"
+          case "$bin" in *.tar.gz) tar xzf "$bin" -C .opengrep-dl;; *.zip) unzip -o "$bin" -d .opengrep-dl;; esac
+          exe=$(find .opengrep-dl -type f -name 'opengrep*' ! -name '*.tar.gz' ! -name '*.zip' | head -n 1)
+          test -n "$exe"; chmod +x "$exe"
+          "$exe" --version | grep -q '2.1.0'
+          # ПOPENGREP7: valid/invalid proof правил (ruleid/ok), копия в
+          # taint-tests обязана совпадать с боевыми правилами.
+          diff .semgrep/taint-interfile.yml .semgrep/taint-tests/taint-interfile.yml
+          "$exe" scan --test --config .semgrep/taint-tests .semgrep/taint-tests
+          "$exe" scan --enable-interfile --config .semgrep/taint-interfile.yml --max-target-bytes=3000000 --timeout=600 --error --exclude main.js src/*.js src/renderer/*.js
+      - name: Electronegativity 1.10.3, Electron 45.7.0 явно (ПOPENGREP7)
+        run: |
+          npm ci --prefix tools/ci-tools --ignore-scripts --no-audit --no-fund && tools/ci-tools/node_modules/.bin/electronegativity -i src -e 45.7.0 -s high -o electronegativity.csv
+          test -s electronegativity.csv
+          if grep -qE '"(HIGH|CRITICAL)"' electronegativity.csv; then cat electronegativity.csv; exit 1; fi
+          echo "electronegativity: HIGH/CRITICAL нет (MEDIUM/LOW в CSV-артефакте лога)"
+      - name: Собрать asar для скана артефакта (ПСЕК4 nightly)
+        working-directory: src
+        run: |
+          npm ci --ignore-scripts --no-audit --no-fund
+          npx electron-builder --dir --linux --x64 -c.compression=store
+      - name: TruffleHog 3.100.1 по dist/asar + свой скан (ПСЕК4, без верификации по сети)
+        run: |
+          target=dist
+          if [ ! -d "$target" ]; then echo "::error::нет dist — артефакт не собран, SKIP не зелёный"; exit 1; fi
+          # Скан блоба app.asar недостаточен: распаковываем asar
+          # (@electron/asar из lockfile) и сканируем содержимое.
+          asar_file=$(find "$target" -name app.asar -print -quit)
+          if [ -z "$asar_file" ]; then echo "::error::нет app.asar в dist — SKIP не зелёный"; exit 1; fi
+          (cd src && npx asar extract "../$asar_file" ../asar-extracted)
+          node src/tools/security-extra230.cjs artifact "$target" asar-extracted
+          curl -fsSLO https://github.com/trufflesecurity/trufflehog/releases/download/v3.100.1/trufflehog_3.100.1_linux_amd64.tar.gz
+          curl -fsSLO https://github.com/trufflesecurity/trufflehog/releases/download/v3.100.1/trufflehog_3.100.1_checksums.txt
+          sha256sum --check --ignore-missing trufflehog_3.100.1_checksums.txt
+          tar --no-same-owner -xzf trufflehog_3.100.1_linux_amd64.tar.gz trufflehog
+          # Postgres-детектор исключён: в продукте Postgres нет, находки —
+          # postgres://u:***@example.com плейсхолдеры из зависимостей (проверено локально).
+          ./trufflehog filesystem "$target" --no-verification --fail --no-update --exclude-detectors postgres
+          ./trufflehog filesystem asar-extracted --no-verification --fail --no-update --exclude-detectors postgres
+  scorecard:
+    # ПСЕК8: именно weekly (пн 05:23 UTC) + ручной запуск, не nightly.
+    if: github.event_name == 'workflow_dispatch' || github.event.schedule == '23 5 * * 1'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    permissions:
+      contents: read
+      security-events: write
+    steps:
+      - name: Harden-Runner audit (ПСЕК8)
+        uses: step-security/harden-runner@a0aec960f8e7f7f2a0335a089fb53d28a4bedeab # v2.24.0
+        with:
+          egress-policy: audit
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - name: OpenSSF Scorecard weekly (ПСЕК8)
+        uses: ossf/scorecard-action@fa7117db83c52d787ae5a89f350999701505d78e # v2.5.0
+        with:
+          results_file: scorecard.sarif
+          results_format: sarif
+          publish_results: false
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: scorecard-sarif
+          path: scorecard.sarif
+          if-no-files-found: error
+  poutine:
+    # ПСЕК8: nightly (ежедневный cron) + ручной; на PR не гоняем —
+    # security-events: write на форк-PR недоступен и красил бы гейт.
+    if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    permissions:
+      contents: read
+      security-events: write
+    steps:
+      - name: Harden-Runner audit (ПСЕК8)
+        uses: step-security/harden-runner@a0aec960f8e7f7f2a0335a089fb53d28a4bedeab # v2.24.0
+        with:
+          egress-policy: audit
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - name: poutine nightly, аудит workflow (ПСЕК8)
+        uses: boostsecurityio/poutine-action@e240ebd3eff8b2db5a8e5f6b28f58739d7db2247 # v1.1.4

@@ -1,15 +1,16 @@
-# Workflow hardening — Blitz Stats web repo
-#
-# Пункт реестра 129: SHA-пины actions, минимальные permissions, zizmor + actionlint.
-# Отличие от releases-репо: приватный репозиторий — Code scanning (SARIF)
-# ПЛАТНЫЙ (Advanced Security), поэтому upload-sarif в zizmor ВЫКЛЮЧЕН:
-# находки — только в логе CI.
-# actionlint — БЛОКИРУЮЩИЙ; zizmor — ADVISORY (continue-on-error).
-# Про SHA-пины: пины ставятся вручную при публикации после сверки SHA
-# с официальным репозиторием action'а; этот workflow сам файлы не переписывает.
+# Адаптировано фаза 16 фронт A под releases-репо: приложение в src/.
+# Синхронизировано фаза 32 фронт F из живого дерева (src-build -> src).
+# Workflow hardening — Blitz Stats exe repo (BV30, паритет с web)
+# Пункт реестра 129: SHA-пины actions, минимальные permissions,
+# actionlint + zizmor. actionlint — блокирующий; zizmor и SHA-пины —
+# advisory, пока не все actions переведены на SHA (в exe security/
+# semgrep уже SHA-пины, av-gate артефакт пока по тегу).
 name: Workflow hardening (actionlint + zizmor)
 
 on:
+  # ПSKILL6-230: reusable для агрегатора gate/all (gate-all.yml);
+  # вызов через workflow_call не подчиняется paths-фильтрам ниже.
+  workflow_call:
   push:
     branches: [main]
     paths: [".github/workflows/**"]
@@ -22,47 +23,82 @@ on:
 permissions:
   contents: read
 
+concurrency:
+  group: workflow-hardening-${{ github.workflow }}-${{ github.ref }}
+  # С6 (2.3.0): отмена только вне main — прогон main это доказательство
+  # зелёного main, он не должен исчезать от следующего пуша.
+  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
+
+
 jobs:
   actionlint:
     name: actionlint (blocking)
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     timeout-minutes: 10
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
       - name: actionlint
-        run: |
-          bash <(curl -s https://raw.githubusercontent.com/rhysd/actionlint/main/scripts/download-actionlint.bash)
-          ./actionlint -color
+        # LX-230: версия закреплена та же, что локально в .tools
+        # (install-gate-tools.cjs), а не плавающий latest внутри action.
+        uses: raven-actions/actionlint@789059c543ab20522fb3e7240794e13b0f69ad67 # v1
+        with:
+          version: "1.7.12"
 
   zizmor:
-    name: zizmor (advisory)
-    runs-on: ubuntu-latest
+    name: zizmor (blocking, ПMINI4-230)
+    runs-on: ubuntu-24.04
     timeout-minutes: 10
-    continue-on-error: true
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
       - name: zizmor — аудит workflow
-        uses: zizmorcore/zizmor-action@v0.1.0
+        uses: zizmorcore/zizmor-action@a818f16177a5395fc11d3c73577caabaa7119391 # v0.9.2
         with:
           min-severity: medium
           min-confidence: medium
-          # upload-sarif: false — приватный репо, Code scanning платно.
           upload-sarif: false
 
-  permissions-check:
-    name: "Каждый workflow — с явным permissions:"
-    runs-on: ubuntu-latest
+  permissions-and-pins-check:
+    name: "permissions: у всех + SHA-пины (BV29)"
+    runs-on: ubuntu-24.04
     timeout-minutes: 5
     steps:
-      - uses: actions/checkout@v4
-      - name: "Проверка наличия top-level permissions:"
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - name: "Проверка top-level permissions и SHA-пинов uses:"
         run: |
           FAIL=0
-          for f in .github/workflows/*.yml; do
+          # Фаза 23 фронт E: GitHub исполняет и *.yaml — цикл только по
+          # *.yml оставлял такой workflow вне проверки пинов/permissions.
+          for f in .github/workflows/*.yml .github/workflows/*.yaml; do
+            [ -e "$f" ] || continue
             if ! grep -q '^permissions:' "$f"; then
-              echo "::error::$f — нет top-level блока permissions: (минимальные права обязательны, п.129)"
+              echo "::error::$f — нет top-level permissions:"
               FAIL=1
             fi
+            if grep -qE '^permissions:[[:space:]]*(write-all|read-all)[[:space:]]*$' "$f"; then
+              echo "::error::$f — top-level permissions write-all/read-all не минимальны"
+              FAIL=1
+            fi
+            if [ "$f" = ".github/workflows/daily-snapshot.yml" ]; then
+              echo "::warning::$f: пины daily исключены поименно (PROTECT, daily не трогаем в этом пуше; actions на тегах @v4 — запинить отдельным решением владельца). Permissions проверяются как у всех."
+              continue
+            fi
+            while IFS= read -r line; do
+              [ -z "$line" ] && continue
+              ref="$(printf '%s' "$line" | sed -E 's/.*uses:[[:space:]]*//; s/[[:space:]]*#.*//')"
+              case "$ref" in
+                ./*) continue ;;
+                *@[0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f]) ;;
+                *) echo "::warning::$f: action не закреплён по SHA (40 hex): $ref"; FAIL=1 ;;
+              esac
+            done <<EOF
+          $(grep -hE '^[[:space:]]*-?[[:space:]]*uses:' "$f" || true)
+          EOF
           done
-          [ "$FAIL" = "0" ] || exit 1
-          echo "OK: во всех workflow есть явный permissions:"
+          [ "$FAIL" = "0" ] || { echo "Есть замечания hardening — см. выше (advisory до полной миграции на SHA)."; exit 1; }
+          echo "OK: permissions и sha pin в порядке"

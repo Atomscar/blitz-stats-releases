@@ -1,63 +1,27 @@
-# Security: lint + secrets + dependencies (Biome + gitleaks + npm audit)
+# Адаптировано фаза 16 фронт A под releases-репо: приложение в src/.
+# Синхронизировано фаза 32 фронт F из живого дерева (src-build -> src).
+# Security: lint + secrets + dependencies (Biome + gitleaks + npm audit + licenses)
 #
-# Назначение в репозитории: Atomscar/blitz-stats-releases/.github/workflows/security.yml
-# (публичный репозиторий .exe + OTA-канал)
+# Назначение: репозиторий исходников .exe/.github/workflows/security.yml
+# Адаптировано из github-ops13/bug-tools/workflows/releases/security.yml
+# (поток 3, п.290/460/123): отличия от шаблона для канала —
+#   • код приложения — в src/ (там же package-lock.json);
+#   • Biome-конфиг — biome.json в корне репозитория;
+#   • плюс license-checker --production --failOn GPL/AGPL/LGPL:
+#     проприетарный .exe не должен тянуть copyleft-лицензии.
 #
-# РЕШЕНИЕ ПО ЛИНТЕРУ (честно, см. ../decisions/biome-vs-eslint.md):
-# ESLint здесь НЕТ — Biome уже выбран в quality-rollout (2-lint/lint.yml,
-# biome.json.releases-repo) и делает lint + format одним бинарём без
-# плагинов. Второй линтер рядом с Biome — двойная работа, двойные
-# конфликты правил и двойное время CI. Поэтому этот workflow ПЕРЕИСПОЛЬЗУЕТ
-# biome-конфиг из quality-rollout, а не вводит ESLint.
-#
-# Что делает (бесплатно, всё на GitHub Actions):
-#   1) Biome ci — lint + format-check (без автоисправлений).
-#   2) gitleaks — поиск секретов/ключей в истории коммитов и в diff.
-#      Конфиг: ../configs/.gitleaks.toml (кладётся в корень репозитория).
-#      Gitleaks НЕ требует лицензии для публичных и приватных репо.
-#   3) npm audit — уязвимости зависимостей (только если в репозитории
-#      есть package-lock.json; в канале OTA его может не быть — тогда шаг
-#      пропускается, а не падает: см. условие if ниже).
-#
-# Триггеры: каждый push в main, каждый PR в main, еженедельно (понедельник),
-# плюс каждый push тега v* — чтобы gate релиза (build-release.yml) мог
-# дождаться именно этого прогона на коммите тега (C1: раньше security
-# на тегах не запускался вообще, и gate его не ждал).
+# Всё бесплатно: Biome, gitleaks, npm audit, license-checker — без
+# платных сканеров и без GitHub Advanced Security (п.610 — не делать).
+# Триггеры: каждый push в main, каждый PR в main, еженедельно (понедельник).
 # Права минимальные: contents: read.
-#
-# НАСТРОЙКА BIOME (biome.json, 10 Dec 2026 — почему так, а не preset как есть):
-# Кодовая база написана в стиле ES5 (var в блоках, function expressions,
-# require без node:-префикса, ленивая инициализация вида x || (x = {...})).
-# Голый recommended-пресет даёт ~300 ошибок, из которых почти все — стиль,
-# а не баги, поэтому конфиг подогнан под код, а не код под конфиг:
-#   • correctness/noInnerDeclarations: off — var в блоках (133 места),
-#     hoisting осознанный, переписывание — churn без пользы;
-#   • suspicious/noAssignInExpressions: warn — ленивая инициализация
-#     x || (x = {...}) — идиома проекта (15 мест), не баг;
-#   • overrides src/main.js: noFunctionAssign off — self-test harness
-#     внутри main.js намеренно подменяет fetchJson/postForm/postJson/
-#     checkForUpdates/downloadAndInstallUpdate стабами и возвращает обратно;
-#   • overrides src/main.js: formatter off — main.js 10 500 строк,
-#     полный рефлоу ~19 800 строк diff непропорционален пользе; lint включён;
-#   • files.includes: исключены замороженные файлы (revoked.json,
-#     tools/snapshot.js, tools/server-snapshots.js — не трогать по указанию
-#     пользователя, скрипты снимков дублируются в 3 местах и обязаны
-#     совпадать) и сгенерированные данные (src/assets/offline/data/,
-#     manifest.json, blitzkit-averages.json, changelog.json — перегенерация
-#     вернула бы diff обратно).
-# Настоящие баги, которые Biome при этом нашёл и которые ПОЧИНЕНЫ в коде
-# (а не задавлены конфигом): typeof console !== undefined → 'undefined'
-# (renderer/confetti.js), дублирующий case 0x8C в pickle-парсере
-# (replay-parser.js: LONG — это 0x4C, а 0x8C — SHORT_BINUNICODE),
-# forEach с return внутри (main.js). Тесты shared/tests/*.test.js — ESM
-# import при type:commonjs в shared/package.json: лечится отдельным
-# shared/tests/package.json с type:module, а не переименованием файлов.
-name: Security (Biome + gitleaks + npm audit)
+name: Security (Biome + gitleaks + npm audit + licenses)
 
 on:
+  # ПSKILL6-230: reusable для агрегатора gate/all (gate-all.yml);
+  # вызов через workflow_call не подчиняется paths-фильтрам ниже.
+  workflow_call:
   push:
     branches: [main]
-    tags: ['v*']
   pull_request:
     branches: [main]
   schedule:
@@ -66,43 +30,71 @@ on:
 permissions:
   contents: read
 
+concurrency:
+  group: security-${{ github.workflow }}-${{ github.ref }}
+  # С6 (2.3.0): отмена только вне main — прогон main это доказательство
+  # зелёного main, он не должен исчезать от следующего пуша.
+  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
+
+# С6: paths-ignore здесь НЕТ намеренно — gitleaks ищет секреты и в .md.
+
 jobs:
   security:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
+          persist-credentials: false
           # gitleaks сканирует историю — нужен полный клон, а не shallow.
           fetch-depth: 0
 
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with:
-          node-version: "20"
+          node-version: "22.19.0"
+          # С9: npm-кэш по lockfile (restore-keys внутри setup-node:
+          # частичное совпадение префикса восстанавливается).
+          cache: npm
+          cache-dependency-path: src/package-lock.json
+
+      - name: "Corepack: npm из packageManager (ПDT7-230)"
+        working-directory: src
+        run: corepack enable && corepack install
+
+      - name: Install dependencies (lockfile)
+        # BV24: инструменты (biome, license-checker) — devDependencies
+        # src, ставятся из lockfile, не разовая загрузка с плавающими transitive.
+        # --ignore-scripts: аудиту нужны пакеты, не postinstall (electron).
+        run: node src/tools/ci-retry.cjs --cwd src -- npm ci --ignore-scripts --no-audit --no-fund
+
+      - name: Problem matchers (С8)
+        run: echo "::add-matcher::.github/problem-matchers/matchers.json"
 
       - name: Biome check (lint + format, no autofix)
-        # biome.json — из quality-rollout/2-lint/biome.json.releases-repo,
-        # положить в корень репозитория. npx тянет @biomejs/biome без
-        # установки в зависимости проекта (ноль изменений в package.json).
-        run: npx -y @biomejs/biome@2.6.10 ci .
+        # Один biome.json в корне; линтуются поставляемые исходники
+        # src (корень живого дерева — устаревшие дубли до-src
+        # эпохи, не исходники; вложенный src/biome.json удалён AX8).
+        run: src/node_modules/.bin/biome ci src
 
       - name: gitleaks (secrets scan)
         # Gitleaks 8.x, официальный action. Сканирует весь git log.
-        # Конфиг .gitleaks.toml в корне репозитория (см. configs/).
-        # ВАЖНО: action по умолчанию сканирует только diff PR/push;
-        # здесь явно задан режим git log, чтобы ловить и старые коммиты.
-        uses: gitleaks/gitleaks-action@v3 # 2.2.8 (А2 п.27): v2 умер с Node 20 (16.09.2026)
+        # Конфиг .gitleaks.toml в корне репозитория.
+        uses: gitleaks/gitleaks-action@e0c47f4f8be36e29cdc102c57e68cb5cbf0e8d1e # v3
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           GITLEAKS_CONFIG: .gitleaks.toml
           GITLEAKS_LOG_LEVEL: warn
 
       - name: npm audit (dependencies)
-        # Только если есть lockfile В КОРНЕ. В releases-репо корневого
-        # lockfile нет (зависимости — в src/ и shared/), а `npm audit`
-        # без него падает ENOLOCK («This command requires an existing
-        # lockfile») — прежнее условие hashFiles('**/package-lock.json')
-        # срабатывало на вложенных lockfile и шаг падал всегда.
-        # Аудит зависимостей src/ живёт в security-extra.yml (шаг npm audit)
-        # и в OSV-скане того же workflow.
-        if: hashFiles('package-lock.json') != ''
+        working-directory: src
         run: npm audit --audit-level=high
+
+      - name: license-checker-rseidelsohn (no GPL/AGPL/LGPL in production deps)
+        # Версия 4.4.2 осознанно: 5.0.1 требует node>=24/npm>=11, а дерево
+        # engine-strict node ^22.18.0 || >=24.11.0/npm 10.9.4 и CI на node 22 — апгрейд
+        # только вместе с переходом всего CI на Node 24 (решение владельца).
+        # Проприетарный .exe: copyleft-лицензии запрещены (п.460).
+        # Проверено вручную 10 Dec 2026: 48 прод-пакетов, GPL/AGPL/LGPL — нет.
+        working-directory: src
+        # BV23: не только GPL-тройка — UNKNOWN/MPL/EPL/SSPL/BUSL тоже стоп.
+        run: npx license-checker-rseidelsohn --production --failOn 'GPL;AGPL;LGPL;UNKNOWN;MPL;EPL;SSPL;BUSL' --summary

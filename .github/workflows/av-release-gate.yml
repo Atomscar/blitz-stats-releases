@@ -1,0 +1,244 @@
+# Адаптировано фаза 16 фронт A под releases-репо: приложение в src/.
+# Синхронизировано фаза 32 фронт F из живого дерева (src-build -> src).
+# AV-release-gate (ПБК5-230): проверка установщика антивирусами ДО
+# переключения OTA-канала. Честный предел бесплатного: без платной
+# подписи SmartScreen/Defender репутация по хэшу сбрасывается каждой
+# версией, поэтому гейт — VirusTotal по SHA-256 + ручная отправка в
+# Microsoft Defender (Software developer submission), а не обещание
+# «предупреждений не будет».
+#
+# Запуск: вручную (workflow_dispatch) после публикации GitHub Release
+# и ДО обновления root latest.yml канала. Красный гейт = канал не трогаем.
+# Нужен секрет VT_API_KEY (бесплатный ключ VirusTotal); без него гейт
+# честно красный с инструкцией, а не зелёный по умолчанию.
+name: AV release gate (VirusTotal + Defender submission)
+
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: "Версия релиза, например 2.3.0"
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+concurrency:
+  group: av-release-gate-${{ inputs.version }}
+  cancel-in-progress: false
+
+jobs:
+  av-gate:
+    # ПSKILL9: id-token/attestations нужны только этому job'у
+    # (attest provenance+SBOM), остальным шагам workflow — нет.
+    permissions:
+      contents: read
+      id-token: write
+      attestations: write
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - name: Harden-Runner audit (ПСЕК8, релизный workflow)
+        uses: step-security/harden-runner@a0aec960f8e7f7f2a0335a089fb53d28a4bedeab # v2.24.0
+        with:
+          egress-policy: audit
+      # ПDT1-230: checkout обязателен — SBOM(path: src) и evidence
+      # берутся из репозитория; без него на runner'е src нет и
+      # гейт был зелёным без доказательства (warn маскировал пустоту).
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+          # NM2238-C F9: SBOM по исходникам тега релиза, не дерева диспатча.
+          ref: v${{ inputs.version }}
+      - name: "Валидация версии (BV13: semver до тега/паттерна)"
+        env:
+          VERSION: ${{ inputs.version }}
+        run: |
+          # ПME7-230: prerelease alpha|beta|rc.N как в installer/
+          # portable/build-makensis, не только X.Y.Z.
+          if ! printf '%s' "${VERSION}" | grep -Eq '^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)(-(alpha|beta|rc)\.(0|[1-9][0-9]*))?$'; then
+            echo "::error::inputs.version '${VERSION}' — не semver X.Y.Z[-(alpha|beta|rc).N]"
+            exit 1
+          fi
+      - name: Скачать установщик релиза и посчитать SHA-256
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ inputs.version }}
+        run: |
+          set -euo pipefail
+          # ПME7-230: сканируются оба артефакта релиза — Setup и
+          # Portable, не только установщик.
+          gh release download "v${VERSION}" \
+            --repo "${GITHUB_REPOSITORY}" \
+            --pattern "BlitzStats-Setup-${VERSION}.exe" \
+            --pattern "BlitzStats-Portable-${VERSION}.exe" \
+            --pattern "BlitzStats-Repair-${VERSION}.zip" \
+            --dir av-gate
+          sha256sum "av-gate/BlitzStats-Setup-${VERSION}.exe" "av-gate/BlitzStats-Portable-${VERSION}.exe" "av-gate/BlitzStats-Repair-${VERSION}.zip" | tee av-gate/sha256.txt
+          echo "SHA256=$(sed -n '1p' av-gate/sha256.txt | cut -d' ' -f1)" >> "${GITHUB_ENV}"
+          echo "SHA256_PORTABLE=$(sed -n '2p' av-gate/sha256.txt | cut -d' ' -f1)" >> "${GITHUB_ENV}"
+          echo "SHA256_REPAIR=$(sed -n '3p' av-gate/sha256.txt | cut -d' ' -f1)" >> "${GITHUB_ENV}"
+          {
+            echo "## AV release gate ${VERSION}"
+            echo ""
+            echo "SHA-256 установщика: \`$(cut -d' ' -f1 av-gate/sha256.txt)\`"
+            echo ""
+            echo "Ручной шаг Microsoft Defender / SmartScreen submission:"
+            echo "https://www.microsoft.com/en-us/wdsi/filesubmission"
+            echo "(Software developer, приложить этот же файл и SHA-256 выше;"
+            echo "делать до переключения канала, ответ Microsoft — в релизные заметки.)"
+          } >> "${GITHUB_STEP_SUMMARY}"
+
+      - name: Секреты в установщике до канала (ПСЕК4, TruffleHog без верификации)
+        env:
+          VERSION: ${{ inputs.version }}
+        run: |
+          set -euo pipefail
+          # ПСЕК4: NSIS сжат — скан блоба .exe секретов внутри не
+          # видит. Распаковываем 7z и сканируем содержимое; нет 7z
+          # или битая распаковка = красный гейт, не SKIP.
+          command -v 7z >/dev/null || { echo "::error::нет 7z для распаковки NSIS — гейт не выполнен"; exit 1; }
+          7z x -y -oav-gate/extracted-setup "av-gate/BlitzStats-Setup-${VERSION}.exe" >/dev/null
+          7z x -y -oav-gate/extracted-portable "av-gate/BlitzStats-Portable-${VERSION}.exe" >/dev/null
+          test -n "$(find av-gate/extracted-setup av-gate/extracted-portable -type f -print -quit)"
+          node src/tools/security-extra230.cjs artifact "av-gate/BlitzStats-Setup-${VERSION}.exe" "av-gate/BlitzStats-Portable-${VERSION}.exe" av-gate/extracted-setup av-gate/extracted-portable
+          curl -fsSLO https://github.com/trufflesecurity/trufflehog/releases/download/v3.100.1/trufflehog_3.100.1_linux_amd64.tar.gz
+          curl -fsSLO https://github.com/trufflesecurity/trufflehog/releases/download/v3.100.1/trufflehog_3.100.1_checksums.txt
+          sha256sum --check --ignore-missing trufflehog_3.100.1_checksums.txt
+          tar --no-same-owner -xzf trufflehog_3.100.1_linux_amd64.tar.gz trufflehog
+          # Postgres-детектор исключён: example.com плейсхолдеры зависимостей, Postgres в продукте нет.
+          ./trufflehog filesystem av-gate --no-verification --fail --no-update --exclude-detectors postgres
+
+      - name: VirusTotal по SHA-256 (malicious > 0 = стоп каналу)
+        env:
+          VT_API_KEY: ${{ secrets.VT_API_KEY }}
+        run: |
+          set -euo pipefail
+          if [ -z "${VT_API_KEY:-}" ]; then
+            echo "::error::Нет секрета VT_API_KEY: VirusTotal-гейт не выполнен. Добавьте бесплатный ключ VirusTotal в Secrets репозитория и перезапустите гейт до переключения канала."
+            exit 1
+          fi
+          # BV14: ключ не в argv (виден в ps) — curl --config из stdin.
+          for HASH in "${SHA256}" "${SHA256_PORTABLE}" "${SHA256_REPAIR}"; do
+          echo "VirusTotal: проверка SHA-256 ${HASH}"
+          code="$(printf 'header = "x-apikey: %s"\n' "${VT_API_KEY}" | curl -sS --max-time 30 --config - -o "vt-${HASH}.json" -w '%{http_code}' \
+            "https://www.virustotal.com/api/v3/files/${HASH}")"
+          if [ "${code}" = "404" ]; then
+            echo "::error::VirusTotal не знает этот SHA-256 (404): файл ещё не сканировался. Отправьте установщик на VirusTotal и в Microsoft Defender submission, затем перезапустите гейт."
+            exit 1
+          fi
+          if [ "${code}" != "200" ]; then
+            echo "::error::VirusTotal вернул HTTP ${code}; гейт не выполнен, канал не переключать."
+            exit 1
+          fi
+          # BV12: fail-closed — нет полей/не числа/старый скан/упавшие
+          # движки = красный гейт, а не ноль по умолчанию.
+          if ! jq -e '.data.attributes.last_analysis_stats
+              | (.malicious|type=="number") and (.suspicious|type=="number")
+              and (.timeout|type=="number") and (.failure|type=="number")
+              and (.undetected|type=="number") and (.harmless|type=="number")' vt-${HASH}.json > /dev/null; then
+            echo "::error::VirusTotal: нет/битая last_analysis_stats — гейт не выполнен, канал не переключать."
+            exit 1
+          fi
+          last_analysis_date="$(jq -r '.data.attributes.last_analysis_date // empty' vt-${HASH}.json)"
+          now="$(date +%s)"
+          if [ -z "${last_analysis_date}" ] || [ $((now - last_analysis_date)) -gt 2592000 ]; then
+            echo "::error::VirusTotal: скан старше 30 дней или без даты (last_analysis_date=${last_analysis_date:-нет}) — нужен свежий скан."
+            exit 1
+          fi
+          malicious="$(jq -r '.data.attributes.last_analysis_stats.malicious' vt-${HASH}.json)"
+          suspicious="$(jq -r '.data.attributes.last_analysis_stats.suspicious' vt-${HASH}.json)"
+          timeout_count="$(jq -r '.data.attributes.last_analysis_stats.timeout' vt-${HASH}.json)"
+          failure_count="$(jq -r '.data.attributes.last_analysis_stats.failure' vt-${HASH}.json)"
+          echo "VirusTotal: malicious=${malicious} suspicious=${suspicious} timeout=${timeout_count} failure=${failure_count} sha256=${SHA256}"
+          echo "VirusTotal: malicious=${malicious}, suspicious=${suspicious}, timeout=${timeout_count}, failure=${failure_count}" >> "${GITHUB_STEP_SUMMARY}"
+          if [ "${malicious}" -gt 0 ] || [ "${suspicious}" -gt 0 ]; then
+            echo "::error::VirusTotal: malicious=${malicious} suspicious=${suspicious}. Канал НЕ переключать: разобраться, отправить false-positive в Defender submission и вендорам."
+            exit 1
+          fi
+          if [ "${timeout_count}" -gt 0 ] || [ "${failure_count}" -gt 0 ]; then
+            echo "::error::VirusTotal: timeout=${timeout_count} failure=${failure_count} — часть движков не ответила, нужен rescan, канал не переключать."
+            exit 1
+          fi
+          done
+          cp "vt-${SHA256}.json" vt.json
+
+      - name: "Доказательство гейта (BV15: vt-${HASH}.json + sha256)"
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: av-gate-evidence
+          path: |
+            vt*.json
+            av-gate/sha256.txt
+          retention-days: 90
+          if-no-files-found: error
+
+      # methods36-C M10: release evidence — SBOM, GitHub Attestations,
+      # JUnit-артефакт go/no-go.
+      - name: "SBOM (Syft/CycloneDX)"
+        uses: anchore/sbom-action@e22c389904149dbc22b58101806040fa8d37a610 # v0
+        with:
+          path: src
+          format: cyclonedx-json
+          output-file: sbom.cdx.json
+          upload-artifact: true
+          upload-release-assets: false
+
+      - name: "Attest build provenance"
+        uses: actions/attest-build-provenance@e8998f949152b193b063cb0ec769d69d929409be # v2
+        with:
+          subject-path: |
+            av-gate/BlitzStats-Setup-${{ inputs.version }}.exe
+            av-gate/BlitzStats-Portable-${{ inputs.version }}.exe
+            av-gate/BlitzStats-Repair-${{ inputs.version }}.zip
+
+      # ПSKILL9-230: SBOM-аттестация + проверка ДО переключения канала.
+      # Сломанная/отсутствующая аттестация = красный гейт, канал не трогаем.
+      - name: "Attest SBOM"
+        uses: actions/attest-sbom@bd218ad0dbcb3e146bd073d1d9c6d78e08aa8a0b # v2
+        with:
+          subject-path: |
+            av-gate/BlitzStats-Setup-${{ inputs.version }}.exe
+            av-gate/BlitzStats-Portable-${{ inputs.version }}.exe
+            av-gate/BlitzStats-Repair-${{ inputs.version }}.zip
+          sbom-path: sbom.cdx.json
+
+      - name: "Verify attestations + SBOM (до канала, fail-closed)"
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ inputs.version }}
+        run: |
+          set -euo pipefail
+          # ПSKILL9: пин signer workflow + predicate-type — чужая
+          # аттестация того же репозитория гейт не проходит; битая/
+          # отсутствующая = красный шаг, канал не переключаем.
+          for ART in "BlitzStats-Setup-${VERSION}.exe" "BlitzStats-Portable-${VERSION}.exe" "BlitzStats-Repair-${VERSION}.zip"; do
+            gh attestation verify "av-gate/${ART}" --repo "${GITHUB_REPOSITORY}" \
+              --signer-workflow "${GITHUB_REPOSITORY}/.github/workflows/release-build.yml" \
+              --predicate-type "https://slsa.dev/provenance/v1" \
+              --deny-self-hosted-runners
+            gh attestation verify "av-gate/${ART}" --repo "${GITHUB_REPOSITORY}" \
+              --signer-workflow "${GITHUB_REPOSITORY}/.github/workflows/av-release-gate.yml" \
+              --predicate-type "https://cyclonedx.org/bom" \
+              --deny-self-hosted-runners
+          done
+          node src/tools/sbom230.cjs verify --sbom sbom.cdx.json --must-runtime
+          # ПСЕК10: OpenVEX проверяется против этого SBOM (протухшее
+          # заявление о пакете вне SBOM = красный гейт до канала).
+          node src/tools/security-ci230.cjs openvex .github/openvex.json sbom.cdx.json
+          echo "Аттестации provenance+SBOM проверены для ${VERSION}; канал переключать только после зелёного гейта целиком."
+
+      - name: "JUnit + evidence bundle артефакт"
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: release-evidence-junit
+          # ПDT1-230: go-no-go-junit/bundle генерирует p7-go-no-go, в этом
+          # workflow их нет — не заявляем несуществующее evidence.
+          path: |
+            sbom.cdx.json
+            .github/openvex.json
+          retention-days: 90
+          if-no-files-found: error

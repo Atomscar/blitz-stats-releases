@@ -1,12 +1,8 @@
-# Supply chain (non-blocking) — Blitz Stats web repo
-#
-# Пункты реестра: 355 (jscpd), 356 (dependency-cruiser/madge), 45 (Knip).
-# ВСЕ job — НЕБЛОКИРУЮЩИЕ (continue-on-error: true).
-# SBOM и Sigstore/cosign здесь НЕТ: у сайта нет публикуемых артефактов
-# (.exe подписывается в releases-репо, см. supply-chain.yml там);
-# SBOM для единственного lockfile (tests/e2e/) покрывается OSV-сканом
-# в security-extra.yml. Socket.dev здесь НЕТ: free-план — 1 репозиторий,
-# он занят releases-репо (п.48).
+# Supply chain — дубли, циклы, мёртвый код (2.3.0, фронт M).
+# Цели — реальные пути этого репозитория (web-blitz.js — веб-вход shared
+# core, src/main.js, tools/); job БЛОКИРУЮЩИЕ: jscpd падает при дублях
+# выше порога 5% (замер 12 Dec 2026: 2.49%), madge — при циклах,
+# knip — при мёртвом коде (версия из корневого lockfile, не npx @latest).
 name: Supply chain (duplicates, cycles, dead code)
 
 on:
@@ -20,47 +16,52 @@ on:
 permissions:
   contents: read
 
+concurrency:
+  group: supply-chain-${{ github.ref }}
+  cancel-in-progress: true
+
 jobs:
   duplicates-cycles:
     name: jscpd + madge (дубли и циклы)
     runs-on: ubuntu-latest
     timeout-minutes: 15
-    continue-on-error: true
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
-          node-version: "20"
-      - name: jscpd — дубли кода (только отчёт, не гейт)
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: "22.19.0"
+      - name: jscpd — дубли кода (порог 5%)
         run: |
-          npx -y jscpd@4.0.2 --min-lines 10 --min-tokens 50 \
+          npx -y jscpd@5.4.3 --min-lines 10 --min-tokens 50 --threshold 5 \
             --reporters console,json --output jscpd-report \
             --ignore "**/node_modules/**" --ignore "**/*.min.js" \
-            web-blitz.js server-snapshots.js tools/ || true
+            web-blitz.js src/server-snapshots-clean.js src/server-snapshots.js tools/
       - name: madge — циклические импорты
-        run: |
-          npx -y madge@8.0.0 --circular web-blitz.js server-snapshots.js || true
+        run: npx -y madge@8.0.0 --circular web-blitz.js src/main.js
       - name: Загрузить отчёты
         if: always()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
-          name: supply-chain-reports-web
+          name: supply-chain-reports
           path: jscpd-report/
           retention-days: 14
 
   dead-code:
-    name: Knip — мёртвый код (только отчёт, не гейт)
+    name: Knip — мёртвый код
     runs-on: ubuntu-latest
     timeout-minutes: 10
-    continue-on-error: true
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
-          node-version: "20"
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: "22.19.0"
+          cache: npm
+          cache-dependency-path: package-lock.json
+      - name: Корневые инструменты из lockfile
+        run: npm ci --ignore-scripts --no-audit --no-fund
       - name: Knip (entry points — knip.json)
-        # Отчёт Knip (dev-tools/knip-madge): на живом дереве — 0 неиспользуемых
-        # файлов/экспортов/зависимостей; 4 кандидата-функции (clickByText нет
-        # на сайте; compareVersions web-blitz.js:594, aiNum :2572,
-        # RELEASES_URL :46) — удалять только отдельным коммитом после ревью.
-        run: npx -y knip@5 --config knip.json || true
+        run: npx knip --config knip.json

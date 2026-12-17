@@ -1,8 +1,8 @@
-# SBOM + attestation (2.2.8, А2 п.38). CycloneDX из lockfile приложения
-# штатным `npm sbom` (без новых зависимостей), артефакт + GitHub
-# Attestation (Sigstore) на сам SBOM. Attestation установщика — шаг в
-# build-release.yml после сборки (subject-path установщика), здесь
-# только состав зависимостей: он доступен и без релиза.
+# SBOM + attestation (2.2.8, А2 п.38; 2.3.0 фронт M).
+# CycloneDX из lockfile приложения штатным `npm sbom` БЕЗ --omit dev:
+# состав поставки (asar) должен быть отражён целиком. Job sbom — только
+# read (работает и на PR); attestation вынесена в отдельный job с
+# id-token/attestations write, который на pull_request не запускается.
 name: SBOM (CycloneDX + attestation)
 
 on:
@@ -15,32 +15,50 @@ on:
 
 permissions:
   contents: read
-  id-token: write # Sigstore attestation
-  attestations: write
+
+concurrency:
+  group: sbom-${{ github.ref }}
+  cancel-in-progress: false
 
 jobs:
   sbom:
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
-          node-version: '20'
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: '22.19.0'
           cache: npm
           cache-dependency-path: src/package-lock.json
       - name: Зависимости приложения
         working-directory: src
         run: npm ci --ignore-scripts --no-audit --no-fund
-      - name: CycloneDX SBOM
+      - name: CycloneDX SBOM (полный состав, без --omit dev)
         working-directory: src
-        run: npm sbom --sbom-format cyclonedx --omit dev > ../sbom.cdx.json && ls -l ../sbom.cdx.json
-      - name: Attestation SBOM (Sigstore)
-        uses: actions/attest-build-provenance@v2
-        with:
-          subject-path: sbom.cdx.json
-      - uses: actions/upload-artifact@v4
+        run: npm sbom --sbom-format cyclonedx > ../sbom.cdx.json && ls -l ../sbom.cdx.json
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: sbom-cyclonedx
           path: sbom.cdx.json
           retention-days: 90
+
+  attest:
+    needs: [sbom]
+    if: github.event_name != 'pull_request'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      id-token: write
+      attestations: write
+    steps:
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          name: sbom-cyclonedx
+      - name: Attestation SBOM (Sigstore)
+        uses: actions/attest-build-provenance@e8998f949152b193b063cb0ec769d69d929409be # v2
+        with:
+          subject-path: sbom.cdx.json
