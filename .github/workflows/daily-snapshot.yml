@@ -11,33 +11,66 @@
 # WG_APPLICATION_ID (Settings → Secrets and variables → Actions).
 # В коде, в логах и в файлах снимков ключа нет — файлы снимков содержат
 # только публичную статистику.
+#
+# Фаза 34 фронт A: файл приведён к стандарту остальных workflow
+# (SHA-пины actions, Node 22.19.0 точным пином, ubuntu-24.04,
+# persist-credentials: false) и включён в зеркало. Раньше жил только
+# в remote на тегах @v4 и Node '20' — F6/checkTree падали именно на нём,
+# а workflow-hardening держал поименное исключение PROTECT.
+# ВАЖНО (PROTECT): tools/snapshot.js и snapshots/ живут только в remote
+# и в зеркало не входят — пуш зеркала не должен их удалять.
+# Push снапшотов: токен НЕ сохраняется в .git/config на время скрипта
+# со секретом WG (persist-credentials: false); авторизация выдаётся
+# только шагу коммита через extraheader из env, в argv токена нет.
 name: Daily stats snapshots
 
 on:
   schedule:
     # Каждый день в 03:00 UTC (04:00/05:00 по Варшаве).
-    - cron: '0 3 * * *'
+    - cron: "0 3 * * *"
   workflow_dispatch:
 
+# Минимально: только запись снимков в этот репозиторий.
 permissions:
   contents: write
 
+concurrency:
+  group: daily-snapshot
+  # Два одновременных прогона устроили бы гонку push в main.
+  cancel-in-progress: false
+
 jobs:
   snapshot:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
-          node-version: '20'
+          persist-credentials: false
+
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: "22.19.0"
+
       - name: Take daily snapshots
         env:
           WG_APPLICATION_ID: ${{ secrets.WG_APPLICATION_ID }}
         run: node tools/snapshot.js
+
       - name: Commit snapshots
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
         run: |
           git config user.name "blitz-stats-bot"
           git config user.email "blitz-stats-bot@users.noreply.github.com"
           git add snapshots/
-          git diff --cached --quiet || git commit -m "Daily stats snapshots $(date -u +%F)"
-          git push
+          if git diff --cached --quiet; then
+            echo "Снимки без изменений — коммит и push не нужны."
+            exit 0
+          fi
+          git commit -m "Daily stats snapshots $(date -u +%F)"
+          auth="$(printf 'x-access-token:%s' "$GITHUB_TOKEN" | base64 -w0)"
+          GIT_CONFIG_COUNT=1 \
+          GIT_CONFIG_KEY_0="http.https://github.com/.extraheader" \
+          GIT_CONFIG_VALUE_0="AUTHORIZATION: basic $auth" \
+            git push origin "HEAD:${GITHUB_REF_NAME}"

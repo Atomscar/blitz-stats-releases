@@ -83,7 +83,7 @@ jobs:
         working-directory: src
         run: |
           npm ci --ignore-scripts --no-audit --no-fund
-          npx electron-builder --dir --linux --x64 -c.compression=store
+          npx electron-builder --dir --linux --x64 "--config.compression=store"
       - name: TruffleHog 3.100.1 по dist/asar + свой скан (ПСЕК4, без верификации по сети)
         run: |
           target=dist

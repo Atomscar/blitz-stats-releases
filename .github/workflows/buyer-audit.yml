@@ -63,7 +63,20 @@ jobs:
       - name: Smoke build (dir, compression store — только дым, С18)
         working-directory: src
         run: |
-          npx electron-builder --win --dir --x64 -c.compression=store
+          # Фаза 34 фронт B: НЕ -c.compression=store. На windows-2025
+          # шаг идёт в PowerShell, npx — это npx.ps1: токен с одним
+          # дефисом PowerShell разбирает как свой параметр и режет на
+          # -c + .compression=store, electron-builder получает путь
+          # конфига ".compression=store" (ENOENT open
+          # 'src\.compression=store'). Длинная форма с двумя дефисами
+          # (как --win) параметром PowerShell не является, кавычки
+          # дополнительно фиксируют аргумент как литерал для npx.ps1.
+          # Синтаксис --config.<ключ>=<значение> — пример из
+          # electron-builder --help установленной 26.18.1
+          # (--config.nsis.unicode=false); локально проверен парсинг
+          # yargs: config={compression:"store"}, значение store есть
+          # в enum scheme.json app-builder-lib.
+          npx electron-builder --win --dir --x64 "--config.compression=store"
           node tools/pack-asar.js
       - name: Upload packed app artifact (С11)
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2

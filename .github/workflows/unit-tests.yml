@@ -57,6 +57,34 @@ jobs:
         working-directory: src
         run: node tools/ci-retry.cjs -- npm install --no-save --ignore-scripts --no-audit --no-fund esbuild@0.28.2
 
+      - name: "Biome для prepackage-фикстур (фаза34 A: 51/0 честно)"
+        # Biome уже установлен шагом npm ci выше из devDeps src
+        # (@biomejs/biome, точный пин в src/package.json + lockfile);
+        # отдельная глобальная установка дублировала бы пин и могла
+        # разойтись с lockfile. Но prepackage-check и его фикстуры
+        # ищут бинарь по sibling-пути живого дерева
+        # (../../../../blitz-stats-exe-v2/src-build/node_modules/.bin/biome
+        # от src/tools) и конфиг там же (../blitz-stats-exe-v2/biome.json);
+        # в CI такого соседа нет — 6 фикстур падали «бинарь не найден»
+        # (45/6 вместо 51/0). В PATH biome класть нельзя: ранние
+        # фикстуры без --biome подхватывают его с дефолтным конфигом
+        # и падают на 'use strict' (проверено симуляцией: 47/4).
+        # Поэтому воссоздаётся именно ожидаемая раскладка: symlink на
+        # lockfile-бинарь и на корневой biome.json репозитория.
+        # Корень-фикс на будущее (вне этой зоны): фикстура должна
+        # резолвить ../../node_modules/.bin/biome от своего дерева.
+        run: |
+          want="$(node -p "require('./src/package.json').devDependencies['@biomejs/biome']")"
+          got="$(src/node_modules/.bin/biome --version | grep -oE '[0-9]+\.[0-9]+\.[0-9]+' | head -1)"
+          echo "biome: lockfile-пин $want, бинарь $got"
+          test "$got" = "$want"
+          sibling="$(dirname "$(dirname "$GITHUB_WORKSPACE")")/blitz-stats-exe-v2"
+          mkdir -p "$sibling/src-build/node_modules/.bin"
+          ln -sfn "$GITHUB_WORKSPACE/src/node_modules/.bin/biome" \
+            "$sibling/src-build/node_modules/.bin/biome"
+          ln -sfn "$GITHUB_WORKSPACE/biome.json" "$sibling/biome.json"
+          "$sibling/src-build/node_modules/.bin/biome" --version
+
       - name: "Problem matchers (С8: аннотации biome/TAP в PR)"
         run: echo "::add-matcher::.github/problem-matchers/matchers.json"
 

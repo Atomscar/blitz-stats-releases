@@ -39,12 +39,34 @@ jobs:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
           persist-credentials: false
-      - name: actionlint
-        # LX-230: версия закреплена та же, что локально в .tools
-        # (install-gate-tools.cjs), а не плавающий latest внутри action.
-        uses: raven-actions/actionlint@789059c543ab20522fb3e7240794e13b0f69ad67 # v1
-        with:
-          version: "1.7.12"
+      - name: actionlint 1.7.12 (прямой бинарь, SHA-256 закреплён)
+        # Фаза 34 фронт C: raven-actions/actionlint (SHA-пин v1) падал
+        # до запуска линтера с ERR_PACKAGE_PATH_NOT_EXPORTED
+        # (@actions/tool-cache) — чужой JS-обёртке больше не доверяем.
+        # Прямая установка официального релиза rhysd/actionlint той же
+        # версии 1.7.12, что локально в .tools; SHA-256 архива
+        # linux/amd64 — тот же закреплённый хэш, что в
+        # src/tools/install-gate-tools.cjs (GATE_TOOLS.actionlint),
+        # сверен там с официальным checksums релиза. Несовпадение
+        # хэша = красный шаг до распаковки, не тихий пропуск.
+        # Флаги -shellcheck= -pyflakes= — как gates.cjs actionlintStep:
+        # детерминизм без зависимости от PATH раннера.
+        run: |
+          set -euo pipefail
+          archive="$RUNNER_TEMP/actionlint_1.7.12_linux_amd64.tar.gz"
+          curl -fsSL --retry 3 --retry-delay 5 -o "$archive" \
+            "https://github.com/rhysd/actionlint/releases/download/v1.7.12/actionlint_1.7.12_linux_amd64.tar.gz"
+          echo "8aca8db96f1b94770f1b0d72b6dddcb1ebb8123cb3712530b08cc387b349a3d8  $archive" | sha256sum -c -
+          mkdir -p "$RUNNER_TEMP/actionlint-1.7.12"
+          tar --no-same-owner -xzf "$archive" -C "$RUNNER_TEMP/actionlint-1.7.12"
+          "$RUNNER_TEMP/actionlint-1.7.12/actionlint" --version
+          shopt -s nullglob
+          files=(.github/workflows/*.yml .github/workflows/*.yaml)
+          if [ "${#files[@]}" -eq 0 ]; then
+            echo "::error::.github/workflows пуст — проверять нечего, это не зелёный"
+            exit 1
+          fi
+          "$RUNNER_TEMP/actionlint-1.7.12/actionlint" -shellcheck= -pyflakes= "${files[@]}"
 
   zizmor:
     name: zizmor (blocking, ПMINI4-230)
@@ -55,11 +77,25 @@ jobs:
         with:
           persist-credentials: false
       - name: zizmor — аудит workflow
+        # Фаза 34 фронт C: у zizmor-action v0.9.2 НЕТ input
+        # upload-sarif (CI: Unexpected input) — загрузка SARIF в
+        # Advanced Security управляется input advanced-security
+        # (по умолчанию true, отсюда и запрос security-events).
+        # SARIF в Code scanning нам не нужен: для приватного репо
+        # это платный GHAS (см. semgrep.yml), а при
+        # advanced-security: true находки не роняют job (exit-коды
+        # подавляются) — вопреки имени job «blocking». Поэтому
+        # advanced-security: false + annotations: true: находки в
+        # лог/аннотации, job красный по exit-коду, SARIF не
+        # грузится и permission security-events: write НЕ нужен —
+        # лишнее право без использования не выдаём (AX6, как в
+        # semgrep.yml). Top-level contents: read остаётся.
         uses: zizmorcore/zizmor-action@a818f16177a5395fc11d3c73577caabaa7119391 # v0.9.2
         with:
           min-severity: medium
           min-confidence: medium
-          upload-sarif: false
+          advanced-security: false
+          annotations: true
 
   permissions-and-pins-check:
     name: "permissions: у всех + SHA-пины (BV29)"
@@ -84,10 +120,9 @@ jobs:
               echo "::error::$f — top-level permissions write-all/read-all не минимальны"
               FAIL=1
             fi
-            if [ "$f" = ".github/workflows/daily-snapshot.yml" ]; then
-              echo "::warning::$f: пины daily исключены поименно (PROTECT, daily не трогаем в этом пуше; actions на тегах @v4 — запинить отдельным решением владельца). Permissions проверяются как у всех."
-              continue
-            fi
+            # Фаза 34: daily-snapshot.yml приведён к стандарту (SHA-пины,
+            # Node 22.19.0, persist-credentials: false), исключение PROTECT
+            # убрано — daily проверяется как все.
             while IFS= read -r line; do
               [ -z "$line" ] && continue
               ref="$(printf '%s' "$line" | sed -E 's/.*uses:[[:space:]]*//; s/[[:space:]]*#.*//')"
