@@ -9,7 +9,8 @@
     "tools/crash-receiver/worker.js",
     "tools/crash-receiver/worker.test.mjs",
     "tools/feedback-receiver/worker.js",
-    "eslint.security.config.cjs"
+    "eslint.security.config.cjs",
+    "tools/snapshot.js"
   ],
   "project": [
     "tools/*.{js,cjs}",

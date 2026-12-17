@@ -25,8 +25,21 @@ let failed = false;
 // npm audit выходит с кодом != 0 при находках: JSON ищем и в stdout
 // успешного прогона, и в stdout упавшего. Нет metadata — audit реально
 // недоступен (endpoint/синхронизация lockfile), а не «находок нет».
-function auditVulns(root) {
+// Ф40 (Lockfile #86): endpoint в CI может моргнуть транзиентно —
+// 3 попытки с паузой, причина из stderr печатается поименно, а не
+// прячется за общим «endpoint error». Strict при этом НЕ ослаблен:
+// после всех попыток недоступный audit по-прежнему красный.
+function auditReason(errText) {
+  const lines = String(errText || '')
+    .split('\n')
+    .map((l) => l.trim())
+    .filter((l) => l && !l.includes('complete log'));
+  return lines.find((l) => /audit|403|Forbidden|ENOTFOUND|ETIMEDOUT/i.test(l)) || lines.pop();
+}
+
+function auditOnce(root) {
   let out;
+  let errText = '';
   try {
     out = execFileSync('npm', ['audit', '--json', '--package-lock-only'], {
       cwd: root,
@@ -35,11 +48,41 @@ function auditVulns(root) {
     });
   } catch (e) {
     out = String(e.stdout || '');
-    if (!out) throw e;
+    errText = String(e.stderr || '');
+    if (!out) throw new Error(auditReason(errText) || e.message);
   }
-  const audit = JSON.parse(out);
-  if (audit.error || !audit.metadata) throw new Error('audit endpoint error');
+  let audit;
+  try {
+    audit = JSON.parse(out);
+  } catch {
+    throw new Error('audit JSON не парсится: ' + out.slice(0, 120));
+  }
+  if (audit.error || !audit.metadata) {
+    const why =
+      (audit.error && (audit.error.summary || audit.error.code)) ||
+      auditReason(errText) ||
+      'нет metadata';
+    throw new Error('audit endpoint error: ' + why);
+  }
   return audit.metadata.vulnerabilities || {};
+}
+
+function auditVulns(root) {
+  let last;
+  for (let attempt = 1; attempt <= 3; attempt++) {
+    try {
+      return auditOnce(root);
+    } catch (e) {
+      last = e;
+      if (attempt < 3) {
+        console.log(
+          root + ': npm audit попытка ' + attempt + ' не удалась (' + e.message + '), повтор',
+        );
+        Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 5000 * attempt);
+      }
+    }
+  }
+  throw last;
 }
 
 for (const root of roots) {
