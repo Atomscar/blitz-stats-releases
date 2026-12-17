@@ -75,11 +75,18 @@ jobs:
           # tools/semgrep-gate.cjs): ERROR=0, WARNING не выше потолка,
           # ошибки парсинга = красный. Раньше --error ронял и WARNING
           # вопреки комментарию правил «warning — только в отчёт».
+          # Фаза 35 фронт C: --timeout 120 -> 300. main.js вырос до
+          # 2,46 МБ, а правила blitz-no-eval/innerhtml после починки
+          # конфига реально заработали (раньше Rule parse error ронял
+          # их целиком) — 8 правил по главному файлу не влезали в
+          # 120 c на файл/правило под нагрузкой, Timeout в errors[]
+          # краснил гейт как «пропуск». Дольше таймаут = полнее скан,
+          # не ослабление; job timeout 20 мин не меняется.
           semgrep scan --config .semgrep/blitz.yml --metrics=off \
-            --max-target-bytes=3000000 --timeout=120 \
+            --max-target-bytes=3000000 --timeout=300 \
             --sarif --output semgrep.sarif
           semgrep scan --config .semgrep/blitz.yml --metrics=off \
-            --max-target-bytes=3000000 --timeout=120 \
+            --max-target-bytes=3000000 --timeout=300 \
             --json --output semgrep.json
           node src/tools/semgrep-gate.cjs semgrep.json .semgrep/baseline.json
 

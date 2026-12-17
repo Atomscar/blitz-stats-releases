@@ -93,9 +93,11 @@ jobs:
       # из секретов репозитория в env, в логи и файлы не пишется.
       - name: Integrity manifest (signed, before makensis)
         working-directory: src
+        shell: pwsh
         env:
           BLITZ_CHANNEL_SIGNING_KEY: ${{ secrets.BLITZ_CHANNEL_SIGNING_KEY }}
-        run: node tools/make-integrity-manifest.js --app-dir ../dist/win-unpacked --version ${{ inputs.version }} --repair-zip ../BlitzStats-Repair-${{ inputs.version }}.zip --extra assets/icon.ico=icon.ico --extra tools/refresh-taskbar-icon.ps1=refresh-taskbar-icon.ps1
+          VERSION: ${{ inputs.version }}
+        run: node tools/make-integrity-manifest.js --app-dir ../dist/win-unpacked --version "$env:VERSION" --repair-zip "../BlitzStats-Repair-$env:VERSION.zip" --extra assets/icon.ico=icon.ico --extra tools/refresh-taskbar-icon.ps1=refresh-taskbar-icon.ps1
       - name: Build installer and portable (makensis)
         working-directory: src
         run: npm run build:installer && npm run build:portable

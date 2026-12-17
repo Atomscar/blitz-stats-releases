@@ -47,4 +47,4 @@ jobs:
           persist-credentials: false
           fetch-depth: 0
       - name: Gitleaks scan
-        uses: gacts/gitleaks@cefb14c48dd747562cb3de7727c1fdb4001839ec # v1
+        uses: gacts/gitleaks@cefb14c48dd747562cb3de7727c1fdb4001839ec # v1.4.0

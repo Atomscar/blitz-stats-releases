@@ -126,7 +126,7 @@ jobs:
         # шаг visibly skipped, а не молчаливый провал. Защита от
         # устаревшего файла — rm -f osv.sarif в шаге lockfile выше.
         if: github.repository == 'Atomscar/blitz-stats-releases' && steps.lockfile.outputs.path != '' && hashFiles('osv.sarif') != ''
-        uses: github/codeql-action/upload-sarif@bd1677e6543e453c6fa94c1e3b3227af5a7d69d6 # v3
+        uses: github/codeql-action/upload-sarif@bd1677e6543e453c6fa94c1e3b3227af5a7d69d6 # v3.39.6
         with:
           sarif_file: osv.sarif
         continue-on-error: true
