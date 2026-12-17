@@ -8,10 +8,13 @@ const {
   countInt,
   safeGet,
   parseWinBool,
+  normalizeResult,
   dailyGoalProgress,
   vsAveragePills,
 } = require('./obs-card.js');
 const { embeddedIpv4s, specialIpv6 } = require('./embedded-ipv4-230.js'); // П28MH28 (MH09)
+const { MEDAL_GROUP_BY_NAME } = require('./medals-catalog230.js'); // Ф38-A дедуп группы медали
+const { tankIdValue } = require('./strict-num230.js'); // Ф38-A дедуп tankId
 const POPUP_TEMPLATES = Object.freeze(['always', 'win', 'record', 'streak', 'off']); // GL17-230
 const POPUP_POSITIONS = Object.freeze([
   'bottom-right',
@@ -420,19 +423,7 @@ function identifyBattleTank(prevTanks, curTanks) {
         : 0;
   const masteryAfter = afterRaw;
   return {
-    tankId: ((v) => {
-      const t =
-        typeof v === 'bigint'
-          ? v.toString()
-          : typeof v === 'number' && Number.isInteger(v)
-            ? BigInt(v).toString()
-            : typeof v === 'string'
-              ? v.trim()
-              : String(v);
-      const c = /^\+?\d+$/.test(t) ? t.replace(/^\+/, '').replace(/^0+(?=\d)/, '') : t;
-      const n = Number(c);
-      return Number.isSafeInteger(n) && String(n) === c ? n : c;
-    })(id),
+    tankId: tankIdValue(id),
     masteryBefore,
     masteryAfter,
     masteryGained:
@@ -479,41 +470,9 @@ function medalsGained(prevList, curList) {
           tankexpert7: 'expert7',
           tankexpert8: 'expert8',
         }[t.toLowerCase()] ||
-        ((k) =>
-          ({
-            воин: 'warrior',
-            воина: 'warrior',
-            воїн: 'warrior',
-            warrior: 'warrior',
-            warriors: 'warrior',
-            снайпер: 'sniper',
-            снайпера: 'sniper',
-            sniper: 'sniper',
-            'стальная стена': 'steel-wall',
-            'стальной стены': 'steel-wall',
-            'стальную стену': 'steel-wall',
-            'стальной стеной': 'steel-wall',
-            'сталева стіна': 'steel-wall',
-            'steel wall': 'steel-wall',
-            'основной калибр': 'high-caliber',
-            'основного калибра': 'high-caliber',
-            'основному калибру': 'high-caliber',
-            'основным калибром': 'high-caliber',
-            'основний калібр': 'high-caliber',
-            'high caliber': 'high-caliber',
-            мастер: 'mastery',
-            майстер: 'mastery',
-            mastery: 'mastery',
-            поддержка: 'support',
-            поддержки: 'support',
-            поддержку: 'support',
-            підтримка: 'support',
-            support: 'support',
-            'танкист-снайпер': 'tank-sniper',
-            'танкиста-снайпера': 'tank-sniper',
-            'танкіст-снайпер': 'tank-sniper',
-            'tank sniper': 'tank-sniper',
-          })[k] || k)(t.normalize('NFC').toLowerCase().replace(/[-_]+/g, ' ').replace(/\s+/g, ' '))
+        ((k) => MEDAL_GROUP_BY_NAME[k] || k)(
+          t.normalize('NFC').toLowerCase().replace(/[-_]+/g, ' ').replace(/\s+/g, ' '),
+        )
       );
     } /* DH0026D17-ZKY07 канон группы медали, как session-core230 */ /* DH2114D16-ZIU02 регистр id медали один канон, показ сохраняет имя записи */ // П29OP29-OP03 '01'===1; ПDH0306D16-UC01 алиасы каталога — один ключ, как celebrate
     if (typeof v === 'number' && Number.isFinite(v)) return String(v);
@@ -950,29 +909,7 @@ function battleStreak(history) {
         aggW === aggB &&
         !(aggL > 0) &&
         parseWinBool(h.win) !== false &&
-        ![
-          'loss',
-          'losses',
-          'defeat',
-          'lost',
-          'lose',
-          'поражение',
-          'поражения',
-          'поражений',
-          'проиграл',
-          'поразка',
-          'поразки',
-          'поразок',
-          'програв',
-          'draw',
-          'draws',
-          'drawn',
-          'ничья',
-          'ничьи',
-          'ничей',
-          'нічия',
-          'нічиї',
-        ].includes(aggResult)
+        !['loss', 'draw'].includes(normalizeResult(aggResult))
       )
         return {
           win: true,
@@ -982,29 +919,7 @@ function battleStreak(history) {
         aggL === aggB &&
         !(aggW > 0) &&
         parseWinBool(h.win) !== true &&
-        ![
-          'win',
-          'wins',
-          'won',
-          'victory',
-          'победа',
-          'победы',
-          'побед',
-          'победил',
-          'выиграл',
-          'перемога',
-          'перемоги',
-          'перемог',
-          'виграв',
-          'draw',
-          'draws',
-          'drawn',
-          'ничья',
-          'ничьи',
-          'ничей',
-          'нічия',
-          'нічиї',
-        ].includes(aggResult)
+        !['win', 'draw'].includes(normalizeResult(aggResult))
       )
         return { win: false, count: aggB }; /* ПDH2346D16-ZKP06 */
       return null;
@@ -1026,45 +941,10 @@ function battleStreak(history) {
     const winBool = parseWinBool(h.win); // IJ02b-230
     if (winBool != null) known.push(winBool);
     const result = typeof h.result === 'string' ? h.result.trim().toLowerCase() : null;
-    if (
-      [
-        'win',
-        'wins',
-        'won',
-        'victory',
-        'победа',
-        'победы',
-        'побед',
-        'победил',
-        'выиграл',
-        'перемога',
-        'перемоги',
-        'перемог',
-        'виграв',
-      ].includes(result)
-    )
+    if (normalizeResult(result) === 'win')
       known.push(true); /* ПDH2346D16-ZKP06/ZKQ02 словарь исхода целиком */
-    else if (
-      [
-        'loss',
-        'losses',
-        'defeat',
-        'lost',
-        'lose',
-        'поражение',
-        'поражения',
-        'поражений',
-        'проиграл',
-        'поразка',
-        'поразки',
-        'поразок',
-        'програв',
-      ].includes(result)
-    )
-      known.push(false); /* ПDH2346D16-ZKP06 */
-    else if (
-      ['draw', 'draws', 'drawn', 'ничья', 'ничьи', 'ничей', 'нічия', 'нічиї'].includes(result)
-    )
+    else if (normalizeResult(result) === 'loss') known.push(false); /* ПDH2346D16-ZKP06 */
+    else if (normalizeResult(result) === 'draw')
       return null; /* ПDH2346D16-ZKP06 ничья ru/uk серию рвёт */ // П28NY28-NY01 ничья — не серия побед/поражений и не win:null, серия честно рвётся
     if (!known.length) return null;
     return known.every((v) => v === known[0]) ? { win: known[0], count: 1 } : null; // П28NH28DH NH06

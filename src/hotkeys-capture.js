@@ -10,7 +10,8 @@ function noteSwallowed(e) {
   }
   return undefined;
 }
-function createHotkeyCapture(deps) {
+// Ф38-A дедуп: общий разбор deps фабрик hotkeys (capture+register).
+function createHotkeyDeps(deps) {
   // LB06: null/битые deps — деградированное API, не TypeError фабрики.
   let d = {};
   try {
@@ -35,6 +36,11 @@ function createHotkeyCapture(deps) {
     message: 'Комбинация не поддерживается — выберите клавишу с Ctrl',
   }));
   const formatAccelerator = depFn('formatAccelerator', (a) => (typeof a === 'string' ? a : ''));
+  return { d, depFn, noteSwallowed, normalizeAccelerator, validateAccelerator, formatAccelerator };
+}
+function createHotkeyCapture(deps) {
+  const { depFn, normalizeAccelerator, validateAccelerator, formatAccelerator } =
+    createHotkeyDeps(deps);
   const platformOf = depFn('platformOf', (platform) =>
     typeof platform === 'string' && platform
       ? platform
@@ -190,4 +196,4 @@ function createHotkeyCapture(deps) {
 
   return { acceleratorFromKeyEvent };
 }
-module.exports = { createHotkeyCapture };
+module.exports = { createHotkeyCapture, createHotkeyDeps };

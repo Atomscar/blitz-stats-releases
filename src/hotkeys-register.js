@@ -1,32 +1,12 @@
 // hotkeys-register.js — регистрация глобальных клавиш, вынесено из
 // hotkeys.js (ratchet ≤600): фабрика с инъекцией зависимостей,
 // API hotkeys.js не меняется.
-// LB07: бросающий диагностический hook не роняет обработчики.
-function noteSwallowed(e) {
-  try {
-    if (globalThis.__blitzNoteSwallowed) globalThis.__blitzNoteSwallowed(e);
-  } catch (_hookErr) {
-    return undefined;
-  }
-  return undefined;
-}
+const { createHotkeyDeps } = require('./hotkeys-capture.js'); // Ф38-A дедуп deps
 function createHotkeyRegister(deps) {
   // LB06: отсутствующие/битые deps и не-строковые DEFAULT_* —
   // деградированное API с встроенными дефолтами, не TypeError.
-  let d = {};
-  try {
-    d = deps && typeof deps === 'object' ? deps : {};
-  } catch (e) {
-    noteSwallowed(e);
-  }
-  const depFn = (name, fallback) => {
-    try {
-      return typeof d[name] === 'function' ? d[name] : fallback;
-    } catch (e) {
-      noteSwallowed(e);
-      return fallback;
-    }
-  };
+  const { d, depFn, noteSwallowed, normalizeAccelerator, validateAccelerator, formatAccelerator } =
+    createHotkeyDeps(deps);
   const depStr = (name, fallback) => {
     try {
       return typeof d[name] === 'string' && d[name] ? d[name] : fallback;
@@ -35,15 +15,6 @@ function createHotkeyRegister(deps) {
       return fallback;
     }
   };
-  const normalizeAccelerator = depFn('normalizeAccelerator', (a) =>
-    typeof a === 'string' ? a.trim() : '',
-  );
-  const validateAccelerator = depFn('validateAccelerator', () => ({
-    ok: false,
-    reason: 'invalid',
-    message: 'Комбинация не поддерживается — выберите клавишу с Ctrl',
-  }));
-  const formatAccelerator = depFn('formatAccelerator', (a) => (typeof a === 'string' ? a : ''));
   // ПDH0759-WD03: физический ключ один с загрузкой/импортом (AltGr = Ctrl+Alt).
   const physicalAcceleratorKey = depFn('physicalAcceleratorKey', (a) =>
     normalizeAccelerator(String(a || '').replace(/(^|\+)AltGr(?=\+)/, '$1CommandOrControl+Alt')),

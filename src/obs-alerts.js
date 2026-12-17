@@ -1,13 +1,4 @@
-function pluralBattlesR(n) {
-  if (typeof n !== 'number' || !Number.isFinite(n)) return 'боёв';
-  if (!Number.isInteger(n)) return 'боя'; // П25CY-RA04
-  const a = Math.abs(n) % 100,
-    b = a % 10;
-  if (a > 10 && a < 20) return 'боёв';
-  if (b > 1 && b < 5) return 'боя';
-  if (b === 1) return 'бой';
-  return 'боёв';
-} // П23R-AZ10
+const pluralBattlesR = (n) => pluralRu(n, 'бой', 'боя', 'боёв'); // П23R-AZ10
 function pluralKnownBattlesR(n) {
   // П23CO-HS01: «из 1 известного боя», «из 2/5/11 известных боёв», «из 21 известного боя».
   return pluralBattlesR(n) === 'бой' ? 'известного боя' : 'известных боёв';
@@ -28,6 +19,7 @@ const {
   parseWinBool,
   safeGet,
 } = require('./obs-card.js');
+const { pluralRu } = require('./strict-num230.js'); // Ф38-A дедуп pluralRu
 const cryptoZKF = require('node:crypto'); /* DH2310D16-ZKF03 хэш полного ключа сессии */
 // серия от 3, веха every-10, бой от +50% к карьерному среднему) ---------- CT01/CT02-230: любой конфликт win/result (включая draw) — неизвестно.
 function resultConflict(win, resultRaw) {

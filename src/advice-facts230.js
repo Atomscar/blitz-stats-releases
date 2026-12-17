@@ -1,6 +1,7 @@
 // biome-ignore-all format: компактно (лимит строк модуля)
 // advice-facts230.js — IK07-09-230: примитивы фактов совета и coherentFacts, вынесены из advice-quality.js (ratchet: grandfathered модуль не растёт, новый код — модулем ≤600 строк). Санитизация невозможных ручных фактов общая для localAdvice/prompt/rule/
 // validate/allowedNumbers: 200%, -500, уровень 99 и цель 77777 не печатаются в промпт и не легализуют числа ответа ИИ.
+const { normalizeResult, TANK_TRANSLIT } = require('./strict-num230.js'); // Ф38-A дедуп словаря исхода
 const SMALL_SAMPLE_BATTLES = 5; // меньше — честная оговорка выборки
 function safeGet(o, k) {
   try {
@@ -275,9 +276,9 @@ function currentStreak(results) {
     const rRaw = safeGet(e, 'result');
     const r = typeof rRaw === 'string' ? rRaw.trim().toLowerCase() : null;
     const res =
-      ['win', 'wins', 'won', 'victory', 'победа', 'победы', 'побед', 'победил', 'выиграл', 'перемога', 'перемоги', 'перемог', 'виграв'].includes(r) /* DH0026D17-ZKY02 словарь исхода ядра */ ? true : ['loss', 'losses', 'defeat', 'lost', 'lose', 'поражение', 'поражения', 'поражений', 'проиграл', 'поразка', 'поразки', 'поразок', 'програв'].includes(r) /* DH0026D17-ZKY02 */ ? false : null; /* DH2326D16-ZKL04 русский словарь исхода канона */
+      normalizeResult(r) === 'win' /* DH0026D17-ZKY02 словарь исхода ядра */ ? true : normalizeResult(r) === 'loss' /* DH0026D17-ZKY02 */ ? false : null; /* DH2326D16-ZKL04 русский словарь исхода канона */
     if (w != null && res != null && w !== res) return null;
-    if (['draw', 'draws', 'drawn', 'ничья', 'ничьи', 'ничей', 'нічия', 'нічиї'].includes(r) && w != null) return null; /* DH0026D17-ZKY02 */ /* DH2326D16-ZKL04 */
+    if (normalizeResult(r) === 'draw' && w != null) return null; /* DH0026D17-ZKY02 */ /* DH2326D16-ZKL04 */
     return w != null ? w : res;
   };
 // DH2246D16-ZKA04/ZKA05: копии одного боя по id — один бой (как DG31
@@ -425,7 +426,7 @@ function coherentFacts(f) {
     for (let i = 0; i < Math.min(Number(safeGet(raw.knownTankNames, 'length')) || 0, 100000) /* ZLR07 */; i++) {
       const name = cleanTankName(safeGet(raw.knownTankNames, i));
       if (!name) continue;
-      const key = name.normalize('NFC').trim().toLowerCase().replace(/[а-яёіїєґ]/g, (ch) => (ch in { а: 'a', б: 'b', в: 'v', г: 'g', д: 'd', е: 'e', ё: 'e', ж: 'zh', з: 'z', и: 'i', й: 'y', к: 'k', л: 'l', м: 'm', н: 'n', о: 'o', п: 'p', р: 'r', с: 's', т: 't', у: 'u', ф: 'f', х: 'kh', ц: 'ts', ч: 'ch', ш: 'sh', щ: 'shch', ъ: '', ы: 'y', ь: '', э: 'e', ю: 'yu', я: 'ya', і: 'i', ї: 'yi', є: 'ye', ґ: 'g' } ? { а: 'a', б: 'b', в: 'v', г: 'g', д: 'd', е: 'e', ё: 'e', ж: 'zh', з: 'z', и: 'i', й: 'y', к: 'k', л: 'l', м: 'm', н: 'n', о: 'o', п: 'p', р: 'r', с: 's', т: 't', у: 'u', ф: 'f', х: 'kh', ц: 'ts', ч: 'ch', ш: 'sh', щ: 'shch', ъ: '', ы: 'y', ь: '', э: 'e', ю: 'yu', я: 'ya', і: 'i', ї: 'yi', є: 'ye', ґ: 'g' }[ch] : ch)).replace(/[\s\-._()]+/g, '').replace(/^obekt(?=\d)/, 'object').replace(/^ob(?=\d)/, 'obj'); /* DH0026D17-ZKY08 транслит-канон известных имён */
+      const key = name.normalize('NFC').trim().toLowerCase().replace(/[а-яёіїєґ]/g, (ch) => (ch in TANK_TRANSLIT ? TANK_TRANSLIT[ch] : ch)).replace(/[\s\-._()]+/g, '').replace(/^obekt(?=\d)/, 'object').replace(/^ob(?=\d)/, 'obj'); /* DH0026D17-ZKY08 транслит-канон известных имён */
       if (knownSeen.has(key)) continue;
       knownSeen.add(key);
       knownTankNames.push(name);

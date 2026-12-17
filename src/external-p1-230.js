@@ -5,6 +5,7 @@
 // кластеры/анти-спам анализа — ai-monitoring230.js, валидатор цифр и
 // cleanTankName — advice-quality.js/advice-facts230.js; здесь только
 // то, чего там нет.
+const { safeGet } = require('./strict-num230.js'); // Ф38-A дедуп safeGet
 const AQ = require('./advice-quality.js');
 const FACTS = require('./advice-facts230.js');
 
@@ -21,14 +22,6 @@ function isNum(v) {
   return typeof v === 'number' && Number.isFinite(v);
 }
 // JA08/JA09-230: бросающий getter — отсутствующее значение, не throw.
-function safeGet(o, k) {
-  try {
-    return o == null ? undefined : o[k];
-  } catch (e) {
-    if (globalThis.__blitzNoteSwallowed) globalThis.__blitzNoteSwallowed(e);
-    return undefined;
-  }
-}
 const MEMORY_SCAN_CAP = 5000; // JA10: скан метрик ограничен, но не 200
 const SAMPLE_FUTURE_CAP_MS = 30 * 24 * 3600000; // JA14: замер из 2999 — не факт
 function fmtMB(v) {

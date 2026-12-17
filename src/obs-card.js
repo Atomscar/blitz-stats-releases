@@ -1,6 +1,7 @@
 // obs-card.js — карточка боя SVG 1200x630 и строгие числовые/текстовые помощники OBS-оверлея (вынесено из obs-overlay.js ради ratchet ≤600). Нет данных — null и «—», не 0; невозможное — null, не кламп.
 // ПKPR3-1-остаток: строгие парсеры даты/исхода/win живут в strict-num230.js (там же validDateStr/strictIsoMs), здесь реэкспорт прежним API ради ratchet ≤600.
-const { isoOrNull, normalizeResult, parseWinBool } = require('./strict-num230.js');
+const { isoOrNull, normalizeResult, parseWinBool, safeGet } = require('./strict-num230.js');
+const { hideLabelledZJR230 } = require('./diagnostics-scrub230.js'); // Ф38-A дедуп hideLabelled
 
 function strictNum(v) {
   return typeof v === 'number' && Number.isFinite(v) ? v : null;
@@ -111,43 +112,6 @@ function cleanText(v, max) {
    Digest-поля response/cnonce/opaque и пунктуационные разделители
    ~/# у подписей секретов. Статусное слово после подписи — проза
    диагностики, сохраняется. Паритет exe+web+воркер приёмника. */
-function hideLabelledZJR230(out) {
-  const statusZJR =
-    /^(?:unknown|missing|none|null|empty|error|errors|failed|failure|invalid|required|expired|declined|accepted|rejected|locked|blocked|active|inactive|valid|correct|wrong|changed|saved|stored|entered|shown|visible|hidden|enabled|disabled|received|sent|done|complete|completed|pending|timeout|ok|true|false|yes|no|неизвестно|неизвестен|неизвестна|отсутствует|пусто|пустой|ошибка|ошибки|неверн\p{L}*|ист[её]к\p{L}*|скрыто)$/iu;
-  const keepZJR = (v) =>
-    statusZJR.test(
-      String(v)
-        .replace(/^["']/, '')
-        .split(/[\s"']+/)[0]
-        .replace(/[.,;]+$/, ''),
-    );
-  const hideZJR = (m, label, sep, v) => (keepZJR(v) ? m : label + sep + '[скрыто]');
-  return out
-    .replace(
-      /(?<![A-Za-z0-9_-])((?:seed|mnemonic|recovery)[-_ ]?phrase|mnemonic)(["']?\s*(?:[:=~#]|->|=>)\s*|\s+)(?!(?:\[)?(?:скрыто|redacted|not\b|no\b|missing\b|empty\b))([^\r\n;]+)/gi,
-      hideZJR,
-    ) /* DH2306D16-ZKD01 фраза целиком, не первое слово */
-    .replace(
-      /(?<![A-Za-z0-9_-])((?:[A-Za-z][A-Za-z0-9_-]{0,32}[-_]?)?(?:latitude|longitude)(?:[-_]?(?:deg(?:rees)?|rad|value))?|gps[-_]?(?:lat|lon|lng)|(?:lat|lon|lng)[-_]?(?:deg(?:rees)?|rad))(["']?\s*(?:[:=~#]|->|=>)\s*|\s+)-?\d{1,3}(?:[.,]\d+)?/gi,
-      '$1$2[скрыто]',
-    )
-    .replace(
-      /(?<![A-Za-z0-9_-])(gps)(["']?\s*(?:[:=~#]|->|=>)\s*|\s+)-?\d{1,3}[.,]\d+\s*[,; ]\s*-?\d{1,3}[.,]\d+/gi,
-      '$1$2[скрыто]',
-    )
-    .replace(
-      /(?<![A-Za-z0-9_-])((?:home|residential|postal|street|mailing)[-_ ]?address)(["']?\s*(?:[:=]|->|=>)\s*)(?!(?:\[)?скрыто)("[^"]*"|'[^']*'|[^\r\n;]+)/gi,
-      hideZJR,
-    )
-    .replace(
-      /(?<![A-Za-z0-9_-])((?:wg|wargaming|ssh)[-_ ]?key|seed[-_ ]?phrase|mnemonic(?:[-_ ]?phrase)?|recovery[-_ ]?phrase|webhook(?:[-_ ]?(?:url|uri|endpoint))?|hook[-_ ]?(?:url|uri|endpoint)|private[-_ ]?key[-_ ]?pem|(?:(?:wifi|wlan|wireless)[-_ ]?)?ssid(?:[-_ ]?name)?|(?:home|residential|postal|street|mailing)[-_ ]?address|birth[-_ ]?date|date[-_ ]?of[-_ ]?birth|dob|response|cnonce|opaque)(["']?\s*(?:[:=~#]|->|=>)\s*|\s+)(?!(?:\[)?(?:скрыто|not\b|no\b|missing\b|empty\b))("[^"]*"|'[^']*'|[^\s"',;&}\]]+)/gi,
-      hideZJR,
-    )
-    .replace(
-      /(?<![A-Za-z0-9_-])([A-Za-z0-9_-]{0,64}(?:api[-_]?key|access[-_]?token|refresh[-_]?token|token|secret|password|passwd|passphrase|passcode|cookie|session|jwt|credential|private[-_]?key|auth|bearer|signature|csrf|hmac|webhook|authorization|licen[cs]e(?:[-_]?key)?|response|cnonce|opaque|nonce)[A-Za-z0-9_-]{0,64})(["']?\s*[~#]\s*)(?!(?:\[)?(?:скрыто|not\b|no\b|missing\b|empty\b))("[^"]*"|'[^']*'|[^\s"',;&}\]]+)/gi,
-      hideZJR,
-    );
-}
 function scrubSecretText(v) {
   if (typeof v !== 'string') return '';
   // KPR3-230: zero-width/bidi в метке и fullwidth ＝/： не обходят scrub (класс GM01/GM02, поверхность obs-card/discord).
@@ -294,14 +258,6 @@ function firstCleanText(values, max) {
 }
 
 // ---------- п.49: карточка боя (отсутствующее — null/«—», не ноль) ---------- GL18-230: бросающий getter поля — отсутствующее значение, не throw.
-function safeGet(o, k) {
-  try {
-    return o == null ? undefined : o[k];
-  } catch (_e) {
-    if (globalThis.__blitzNoteSwallowed) globalThis.__blitzNoteSwallowed(_e);
-    return undefined;
-  }
-}
 function pickBattleCardBattle(feed, accountId, region, lastBattle) {
   // П27IL-ZC03: первый бой своего аккаунта (id+регион парой, канон
   // ведущих нулей и com→na); чужой реплей карточку не захватывает.

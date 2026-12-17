@@ -9189,7 +9189,7 @@ function computeTrackingView(curTanks, career) {
   for (const k of TRACK_STAT_KEYS) {
     if ((statsCoverage[k] || 0) !== totalStats.statsBattles) delete totalStats[k];
   }
-  rows.sort((a, b) => b.battles - a.battles || String(a.name || '').localeCompare(String(b.name || ''), 'ru', { numeric: true }) || ((x, y) => { const s = (v) => { const t = typeof v === 'bigint' ? v.toString() : typeof v === 'number' && Number.isInteger(v) ? BigInt(v).toString() : typeof v === 'string' ? v.trim() : ''; return /^\+?\d+$/.test(t) ? t.replace(/^\+/, '').replace(/^0+(?=\d)/, '') : ''; }; const sx = s(x), sy = s(y); return sx === sy ? 0 : !sx ? 1 : !sy ? -1 : sx.length !== sy.length ? sx.length - sy.length : sx < sy ? -1 : 1; })(a.tankId, b.tankId)); // DH1714-LM03: второй ключ
+  rows.sort((a, b) => b.battles - a.battles || String(a.name || '').localeCompare(String(b.name || ''), 'ru', { numeric: true }) || require('./strict-num230.js').compareTankId(a.tankId, b.tankId)); // DH1714-LM03: второй ключ
   total.stats = totalStats;
   if (unknownBaseCount) { total.unknownBase = unknownBaseCount; total.contradiction = true; total.contradictionNote = 'База части танков сессии неизвестна — их карьера не показана как сессия.'; }
   // П27FD-VW06: противоречие пропущенной строки названо в итоге, сумма
@@ -9358,7 +9358,7 @@ async function fetchVehicles(force) {
         avgXp: Pt228.columnValue(Pt228.BY_KEY.avgXp, t),
         mastery: (s.mastery != null ? s.mastery : null), masteryState: s.masteryState || null, masteryRaw: s.masteryRaw || null
       }, t);
-    }).sort((a, b) => b.battles - a.battles || String(a.name || '').localeCompare(String(b.name || ''), 'ru', { numeric: true }) || ((x, y) => { const s = (v) => { const t = typeof v === 'bigint' ? v.toString() : typeof v === 'number' && Number.isInteger(v) ? BigInt(v).toString() : typeof v === 'string' ? v.trim() : ''; return /^\+?\d+$/.test(t) ? t.replace(/^\+/, '').replace(/^0+(?=\d)/, '') : ''; }; const sx = s(x), sy = s(y); return sx === sy ? 0 : !sx ? 1 : !sy ? -1 : sx.length !== sy.length ? sx.length - sy.length : sx < sy ? -1 : 1; })(a.tankId, b.tankId)); // DH1714-LM03
+    }).sort((a, b) => b.battles - a.battles || String(a.name || '').localeCompare(String(b.name || ''), 'ru', { numeric: true }) || require('./strict-num230.js').compareTankId(a.tankId, b.tankId)); // DH1714-LM03
     const detailMissing = rows.filter((r) => r.detailMissing).length;
     // П25CJ-PH02: неизменная техника не пишет store и не транслирует, как трекинг.
     const changed = !vehiclesView || vehiclesError != null || vehiclesView.detailMissing !== detailMissing || JSON.stringify(rows) !== JSON.stringify(vehiclesView.rows);
@@ -10079,7 +10079,7 @@ function cleanSessionBattlesExe(rows) {
       at: (() => { const v = x.at; const ms = typeof v === 'number' && Number.isFinite(v) ? (v > 0 && v < 1e11 ? v * 1000 : v) : typeof v === 'string' && /^-?\d+(\.\d+)?$/.test(v.trim()) ? (() => { const n = Number(v); return n > 0 && n < 1e11 ? n * 1000 : n; })() : typeof v === 'string' ? Date.parse(v) : NaN; return Number.isFinite(ms) && ms <= Date.now() + 864e5 && ms >= Date.UTC(2014, 0, 1) ? new Date(ms).toISOString() : null; })(), // П25DG-RN03 epoch-формы at
       damage: Math.round(x.damage),
       // ПDH0054D16-SO02 (остаток PN01): исход одной формой result+win, как web canonOutcomePN: victory->win, draw с win:false — ничья (win:null), конфликт result/win — исход неизвестен, не выдуман.
-      ...(() => { const raw = typeof x.result === 'string' ? x.result.trim().toLowerCase() : ''; const byResult = ['win', 'wins', 'won', 'victory', 'победа', 'победы', 'побед', 'победил', 'выиграл', 'перемога', 'перемоги', 'перемог', 'виграв'].includes(raw) /* DH0026D17-ZKY02 словарь исхода ядра */ ? 'win' : ['loss', 'losses', 'defeat', 'lost', 'lose', 'поражение', 'поражения', 'поражений', 'проиграл', 'поразка', 'поразки', 'поразок', 'програв'].includes(raw) /* DH0026D17-ZKY02 */ ? 'loss' : ['draw', 'draws', 'drawn', 'ничья', 'ничьи', 'ничей', 'нічия', 'нічиї'].includes(raw) ? 'draw' : null; /* DH0026D17-ZKY02 */ const byFlag = x.win === true ? 'win' : x.win === false ? 'loss' : null; const result = byResult && byFlag && byResult !== byFlag && !(byResult === 'draw' && x.win === false) ? null : byResult || byFlag; return { result: result, win: result === 'win' ? true : result === 'loss' ? false : null }; })(),
+      ...(() => { const raw = typeof x.result === 'string' ? x.result.trim().toLowerCase() : ''; const byResult = require('./strict-num230.js').normalizeResult(raw) === 'win' /* DH0026D17-ZKY02 словарь исхода ядра */ ? 'win' : require('./strict-num230.js').normalizeResult(raw) === 'loss' /* DH0026D17-ZKY02 */ ? 'loss' : require('./strict-num230.js').normalizeResult(raw) === 'draw' ? 'draw' : null; /* DH0026D17-ZKY02 */ const byFlag = x.win === true ? 'win' : x.win === false ? 'loss' : null; const result = byResult && byFlag && byResult !== byFlag && !(byResult === 'draw' && x.win === false) ? null : byResult || byFlag; return { result: result, win: result === 'win' ? true : result === 'loss' ? false : null }; })(),
       tank: typeof x.tank === 'string' ? x.tank.slice(0, 64) : null,
       tankId: Number.isInteger(x.tankId) && x.tankId > 0 && x.tankId <= 999999999 ? x.tankId : null,
       frags: Number.isInteger(x.frags) && x.frags >= 0 && x.frags <= 7 ? x.frags : null,

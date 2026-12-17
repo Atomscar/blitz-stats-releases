@@ -1,6 +1,22 @@
 // advice-quality.js — качество ИИ-совета: факты, локальный совет, реэкспорт API (распил 15).
 // biome-ignore format: компактно (лимит строк модуля)
-const { safeGet, pick, num, countNum, pctNum, winrateFeasible, dmgNum, cleanTankName, cleanTankType, winValue, currentStreak, SMALL_SAMPLE_BATTLES, FACT_KEYS, coherentFacts } = require('./advice-facts230.js');
+const { normalizeResult } = require('./strict-num230.js'); // Ф38-A дедуп словаря исхода
+const {
+  safeGet,
+  pick,
+  num,
+  countNum,
+  pctNum,
+  winrateFeasible,
+  dmgNum,
+  cleanTankName,
+  cleanTankType,
+  winValue,
+  currentStreak,
+  SMALL_SAMPLE_BATTLES,
+  FACT_KEYS,
+  coherentFacts,
+} = require('./advice-facts230.js');
 // biome-ignore format: компактно (лимит строк модуля)
 const { TILT_THRESHOLD, ADVICE_MAX_CHARS, STRONG_RATIO, WEAK_RATIO, targetFor, resolveTankContext, typeTactic, fmtInt, fmtPct, plural, tankLabel, fitAdvice, sampleNote, allowedNumbers, extractNumbers } = require('./advice-core230.js');
 // biome-ignore format: компактно (лимит строк модуля)
@@ -293,44 +309,17 @@ function adviceFacts(input) {
     lastWin: (() => {
       const w = winValue(lb.win);
       const r = typeof lb.result === 'string' ? lb.result.trim().toLowerCase() : null;
-      const res = [
-        'win',
-        'wins',
-        'won',
-        'victory',
-        'победа',
-        'победы',
-        'побед',
-        'победил',
-        'выиграл',
-        'перемога',
-        'перемоги',
-        'перемог',
-        'виграв',
-      ].includes(r) /* DH0026D17-ZKY02 словарь исхода ядра */
-        ? true
-        : [
-              'loss',
-              'losses',
-              'defeat',
-              'lost',
-              'lose',
-              'поражение',
-              'поражения',
-              'поражений',
-              'проиграл',
-              'поразка',
-              'поразки',
-              'поразок',
-              'програв',
-            ].includes(r) /* DH0026D17-ZKY02 */
-          ? false
-          : null; /* DH2326D16-ZKL04 */
+      const res =
+        normalizeResult(r) === 'win' /* DH0026D17-ZKY02 словарь исхода ядра */
+          ? true
+          : normalizeResult(r) === 'loss' /* DH0026D17-ZKY02 */
+            ? false
+            : null; /* DH2326D16-ZKL04 */
       const wins = countNum(lb.wins);
       const winsWin = wins === 1 ? true : wins === 0 ? false : null;
       const known = [w, res, winsWin].filter((v) => v != null);
       if (
-        ['draw', 'draws', 'drawn', 'ничья', 'ничьи', 'ничей', 'нічия', 'нічиї'].includes(r) ||
+        normalizeResult(r) === 'draw' ||
         !known.length /* DH0026D17-ZKY02 */ ||
         !known.every((v) => v === known[0])
       )
@@ -381,47 +370,11 @@ function adviceFacts(input) {
           (e &&
             typeof e === 'object' &&
             (winValue(safeGet(e, 'win')) != null ||
-              [
-                'win',
-                'wins',
-                'won',
-                'victory',
-                'победа',
-                'победы',
-                'побед',
-                'победил',
-                'выиграл',
-                'перемога',
-                'перемоги',
-                'перемог',
-                'виграв',
-                'loss',
-                'losses',
-                'defeat',
-                'lost',
-                'lose',
-                'поражение',
-                'поражения',
-                'поражений',
-                'проиграл',
-                'поразка',
-                'поразки',
-                'поразок',
-                'програв',
-                'draw',
-                'draws',
-                'drawn',
-                'ничья',
-                'ничьи',
-                'ничей',
-                'нічия',
-                'нічиї',
-              ] /* DH0026D17-ZKY02 */
-                .includes(
-                  typeof safeGet(e, 'result') === 'string'
-                    ? safeGet(e, 'result').trim().toLowerCase()
-                    : '',
-                ))),
+              normalizeResult(
+                typeof safeGet(e, 'result') === 'string'
+                  ? safeGet(e, 'result').trim().toLowerCase()
+                  : '',
+              ) != null)),
       )
         ? streak.kind === 'L'
           ? streak.n

@@ -9,7 +9,7 @@ const HITLOG_NOTE =
   'По каждому противнику урон в файле результатов реплея не хранится — ' +
   'показаны честные итоги боя без выдуманного времени выстрелов.';
 const ENEMY_NOTE = 'Панель — до/после боя по составу реплея; «навёл в бою» честно невозможно.';
-const { strictNum, strictCount, strictPct, strictId, strictIsoMs } = require('./strict-num230.js'); // ПDH0346D16-UN07
+const { strictNum, strictCount, strictPct, strictId, strictIsoMs, normalizeResult } = require('./strict-num230.js'); // ПDH0346D16-UN07
 // ПЧИС230: null/''/true/'5' — не числа; счётчики целые >=0, id >0, % 0–100.
 const count = (v) => strictCount(v);
 function pos(v) {
@@ -590,11 +590,11 @@ function battleWin(b) {
   // DA06-230: словарь исхода ET01; конфликт сигналов рвёт серию.
   const res = typeof b.result === 'string' ? b.result.trim().toLowerCase() : null;
   const byResult =
-    ['win', 'wins', 'won', 'victory', 'победа', 'победы', 'побед', 'победил', 'выиграл', 'перемога', 'перемоги', 'перемог', 'виграв'].includes(res) /* DH0026D17-ZKY02 словарь исхода ядра */
+    normalizeResult(res) === 'win' /* DH0026D17-ZKY02 словарь исхода ядра */
       ? true
-      : ['loss', 'losses', 'defeat', 'lost', 'lose', 'поражение', 'поражения', 'поражений', 'проиграл', 'поразка', 'поразки', 'поразок', 'програв'].includes(res) /* DH0026D17-ZKY02 */
+      : normalizeResult(res) === 'loss' /* DH0026D17-ZKY02 */
         ? false
-        : ['draw', 'draws', 'drawn', 'ничья', 'ничьи', 'ничей', 'нічия', 'нічиї'].includes(res) /* DH0026D17-ZKY02 */
+        : normalizeResult(res) === 'draw' /* DH0026D17-ZKY02 */
           ? 'draw'
           : null;
   const byFlag = typeof b.win === 'boolean' ? b.win : null;

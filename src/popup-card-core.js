@@ -1,6 +1,7 @@
 // popup-card-core.js — карточка сессии (распил порция 20): очистка имён, лучший танк и данные карточки, форматтеры и SVG 1200×630. Дословно из popup-card.js; публичный API прежний — реэкспорт оттуда (===), настройки/шаблон попапа и разбор боя остались в popup-card.js.
 // biome-ignore format: компактно (модуль и до фронта >600 строк, П28MV28-MV02)
-const { strictNumLoose: strictNum, countInt, safeGet, parseWinBool, scrubSecretText } = require('./obs-card.js'); // П28MV28-MV02
+const { strictNumLoose: strictNum, countInt, safeGet, parseWinBool, normalizeResult, scrubSecretText } = require('./obs-card.js'); // П28MV28-MV02
+const { TANK_TRANSLIT, pluralRu: plural } = require('./strict-num230.js'); // Ф38-A дедуп транслита
 function cleanName(v) {
   if (typeof v !== 'string') return '';
   // JP29-230: невидимый префикс не съедает ник — читаем чанками, пока не наберётся 512 видимых символов (IJ12: дальше не сканируем).
@@ -107,88 +108,7 @@ function bestSessionTank(rows, sessionBattles, maxBattles) {
       .normalize('NFC')
       .trim()
       .toLowerCase()
-      .replace(/[а-яёіїєґ]/g, (ch) =>
-        ch in
-        {
-          а: 'a',
-          б: 'b',
-          в: 'v',
-          г: 'g',
-          д: 'd',
-          е: 'e',
-          ё: 'e',
-          ж: 'zh',
-          з: 'z',
-          и: 'i',
-          й: 'y',
-          к: 'k',
-          л: 'l',
-          м: 'm',
-          н: 'n',
-          о: 'o',
-          п: 'p',
-          р: 'r',
-          с: 's',
-          т: 't',
-          у: 'u',
-          ф: 'f',
-          х: 'kh',
-          ц: 'ts',
-          ч: 'ch',
-          ш: 'sh',
-          щ: 'shch',
-          ъ: '',
-          ы: 'y',
-          ь: '',
-          э: 'e',
-          ю: 'yu',
-          я: 'ya',
-          і: 'i',
-          ї: 'yi',
-          є: 'ye',
-          ґ: 'g',
-        }
-          ? {
-              а: 'a',
-              б: 'b',
-              в: 'v',
-              г: 'g',
-              д: 'd',
-              е: 'e',
-              ё: 'e',
-              ж: 'zh',
-              з: 'z',
-              и: 'i',
-              й: 'y',
-              к: 'k',
-              л: 'l',
-              м: 'm',
-              н: 'n',
-              о: 'o',
-              п: 'p',
-              р: 'r',
-              с: 's',
-              т: 't',
-              у: 'u',
-              ф: 'f',
-              х: 'kh',
-              ц: 'ts',
-              ч: 'ch',
-              ш: 'sh',
-              щ: 'shch',
-              ъ: '',
-              ы: 'y',
-              ь: '',
-              э: 'e',
-              ю: 'yu',
-              я: 'ya',
-              і: 'i',
-              ї: 'yi',
-              є: 'ye',
-              ґ: 'g',
-            }[ch]
-          : ch,
-      )
+      .replace(/[а-яёіїєґ]/g, (ch) => (ch in TANK_TRANSLIT ? TANK_TRANSLIT[ch] : ch))
       .replace(/[\s\-._()]+/g, '')
       .replace(/^obekt(?=\d)/, 'object')
       .replace(/^ob(?=\d)/, 'obj'); /* DH0026D17-ZKY08 транслит-канон танка, как session-core230 */
@@ -298,53 +218,14 @@ function bestSessionTank(rows, sessionBattles, maxBattles) {
       // KR04-230: draw + win:false — согласованная ничья, конфликт — win:true.
       const winSignal =
         winBool === true ||
-        [
-          'win',
-          'wins',
-          'won',
-          'victory',
-          'победа',
-          'победы',
-          'побед',
-          'победил',
-          'выиграл',
-          'перемога',
-          'перемоги',
-          'перемог',
-          'виграв',
-        ].includes(res) /* DH0026D17-ZKY02 словарь исхода ядра */;
-      const lossSignal =
-        winBool === false ||
-        [
-          'loss',
-          'losses',
-          'defeat',
-          'lost',
-          'lose',
-          'поражение',
-          'поражения',
-          'поражений',
-          'проиграл',
-          'поразка',
-          'поразки',
-          'поразок',
-          'програв',
-        ].includes(res) /* DH0026D17-ZKY02 */;
+        normalizeResult(res) === 'win' /* DH0026D17-ZKY02 словарь исхода ядра */;
+      const lossSignal = winBool === false || normalizeResult(res) === 'loss' /* DH0026D17-ZKY02 */;
       const outcome =
-        ['draw', 'draws', 'drawn', 'ничья', 'ничьи', 'ничей', 'нічия', 'нічиї'].includes(res) &&
-        !winSignal /* DH0026D17-ZKY02 */
+        normalizeResult(res) === 'draw' && !winSignal /* DH0026D17-ZKY02 */
           ? 'draw'
-          : winSignal &&
-              !lossSignal &&
-              !['draw', 'draws', 'drawn', 'ничья', 'ничьи', 'ничей', 'нічия', 'нічиї'].includes(
-                res,
-              ) /* DH0026D17-ZKY02 */
+          : winSignal && !lossSignal && normalizeResult(res) !== 'draw' /* DH0026D17-ZKY02 */
             ? 'win'
-            : lossSignal &&
-                !winSignal &&
-                !['draw', 'draws', 'drawn', 'ничья', 'ничьи', 'ничей', 'нічия', 'нічиї'].includes(
-                  res,
-                ) /* DH0026D17-ZKY02 */
+            : lossSignal && !winSignal && normalizeResult(res) !== 'draw' /* DH0026D17-ZKY02 */
               ? 'loss'
               : null;
       if (bid) {
@@ -599,17 +480,6 @@ function fmtPct(v) {
   if (n < 100 && text === '100.00') text = '99.99';
   if (n > 0 && text === '0.00') text = '<0.01'; // П26DJ-RY04
   return text.replace('.', ',') + '%';
-}
-function plural(n, one, few, many) {
-  // П23J-AZ: дробное — «1,5 боя», отрицательное по модулю, bool/мусор — many.
-  if (typeof n !== 'number' || !Number.isFinite(n)) return many;
-  if (!Number.isInteger(n)) return few;
-  const a = Math.abs(n) % 100;
-  const b = a % 10;
-  if (a > 10 && a < 20) return many;
-  if (b > 1 && b < 5) return few;
-  if (b === 1) return one;
-  return many;
 }
 function fmtDateTime(iso) {
   // FB12: true/[]/{} — не epoch 1970; только строка или положительный epoch.

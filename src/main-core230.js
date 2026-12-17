@@ -1,8 +1,8 @@
 // main-core230.js — чистые функции/константы main (распил main.js
 // порция 1, 2.3.0): дословно, без Electron-состояния.
 // biome-ignore-all format: дословный вынос из main.js (formatter там выкл).
-const fs = require('node:fs');
-const path = require('node:path');
+const { normalizeResult, looseBool } = require('./strict-num230.js'); // Ф38-A дедуп словаря исхода
+const fs = require('node:fs'); const path = require('node:path');
 const noteSwallowedError = (e) => { if (globalThis.__blitzNoteSwallowed) globalThis.__blitzNoteSwallowed(e); }; // ПBF16-230
 // AC7c: ник в имени файла экспорта — только безопасные символы.
 function safeFilePart(v, fallback) {
@@ -116,7 +116,7 @@ const WIDGET_ROW_DEFS = [
 ];
 const WIDGET_ROW_IDS = WIDGET_ROW_DEFS.map((d) => d.id);
 // П25CF-OW02: defaultWidgetRows — единый источник в main-store230.js (импорт ниже).
-const widgetBoolByValue = (v, def) => v === true || v === 1 || v === 1n || (typeof v === 'string' && ['true', '1', 'yes', 'y', 'on', 'enabled', 'да', 'вкл', 'включено'].includes(v.trim().toLowerCase())) ? true : v === false || v === 0 || v === 0n || (typeof v === 'string' && ['false', '0', 'no', 'n', 'off', 'disabled', 'нет', 'не', 'выкл', 'выключено'].includes(v.trim().toLowerCase())) ? false : def; /* DH2239D16-ZJW02 единый словарь продукта (KP08) для on/sep и tiltFree */
+const widgetBoolByValue = (v, def) => { const b = looseBool(v); return b == null ? def : b; }; /* DH2239D16-ZJW02 единый словарь продукта (KP08) для on/sep и tiltFree */
 function normalizeWidgetRows(rows) {
   const boolByValue = widgetBoolByValue;
   const list = Array.isArray(rows) ? rows : [];
@@ -290,7 +290,7 @@ function sessionStreak(battles) {
   const kindOf = (b) => {
     if (!b || typeof b !== 'object') return null;
     const res = typeof b.result === 'string' ? b.result.trim().toLowerCase() : '';
-    const byResult = ['win', 'wins', 'won', 'victory', 'победа', 'победы', 'побед', 'победил', 'выиграл', 'перемога', 'перемоги', 'перемог', 'виграв'].includes(res) /* DH0026D17-ZKY02 словарь исхода ядра */ ? 'W' : ['loss', 'losses', 'defeat', 'lost', 'lose', 'поражение', 'поражения', 'поражений', 'проиграл', 'поразка', 'поразки', 'поразок', 'програв'].includes(res) /* DH0026D17-ZKY02 */ ? 'L' : ['draw', 'draws', 'drawn', 'ничья', 'ничьи', 'ничей', 'нічия', 'нічиї'].includes(res) ? 'D' : null; /* DH0026D17-ZKY02 */
+    const byResult = normalizeResult(res) === 'win' /* DH0026D17-ZKY02 словарь исхода ядра */ ? 'W' : normalizeResult(res) === 'loss' /* DH0026D17-ZKY02 */ ? 'L' : normalizeResult(res) === 'draw' ? 'D' : null; /* DH0026D17-ZKY02 */
     const byFlag = b.win === true ? 'W' : b.win === false ? 'L' : null;
     if (byResult === 'D' && b.win === false) return 'D';
     if (byResult && byFlag && byResult !== byFlag) return null;

@@ -1,6 +1,7 @@
 // pm228-core.js — ядро пакета ПМ 2.2.8 (распил pm228.js): белый список импорта настроек, санитизация сессии/целей, честная дельта clamp'ов П5. Чистые функции; pm228.js реэкспортирует API.
 
 const SettingsValidate = require('./settings-validate.js');
+const { looseBool } = require('./strict-num230.js'); // Ф38-A дедуп loose-bool
 const Hotkeys = require('./hotkeys.js'); // ПХОТ229: импорт валидируется тем же validateAccelerator
 const WidgetLayout = require('./widget-layout.js'); // ПJ-ИМПОРТ230: legacy размер/шрифт сворачиваются в масштаб тем же fold, что миграция
 
@@ -503,33 +504,7 @@ function sanitizeImportedSettings(input, current) {
         }
       }
       // П28OO28DH-OO02: единый словарь string-bool (NU01) и bigint, как загрузка.
-      const impBool = (x) =>
-        x === true ||
-        x === 1 ||
-        x === 1n ||
-        (typeof x === 'string' &&
-          ['true', '1', 'yes', 'y', 'on', 'enabled', 'да', 'вкл', 'включено'].includes(
-            x.trim().toLowerCase(),
-          ))
-          ? true
-          : x === false ||
-              x === 0 ||
-              x === 0n ||
-              (typeof x === 'string' &&
-                [
-                  'false',
-                  '0',
-                  'no',
-                  'n',
-                  'off',
-                  'disabled',
-                  'нет',
-                  'не',
-                  'выкл',
-                  'выключено',
-                ].includes(x.trim().toLowerCase()))
-            ? false
-            : null;
+      const impBool = looseBool; // Ф38-A дедуп loose-bool
       if (
         v &&
         typeof v === 'object' &&
@@ -664,33 +639,7 @@ function sanitizeImportedSettings(input, current) {
       // валидацией, что web и widget-layout, а не называет пропущенными.
       const viewIds = ['main', 'session', 'career', 'mini', 'tanks', 'pre', 'post'];
       // П28OO28DH-OO02: единый словарь string-bool (NU01) и bigint.
-      const valBool = (x) =>
-        x === true ||
-        x === 1 ||
-        x === 1n ||
-        (typeof x === 'string' &&
-          ['true', '1', 'yes', 'y', 'on', 'enabled', 'да', 'вкл', 'включено'].includes(
-            x.trim().toLowerCase(),
-          ))
-          ? true
-          : x === false ||
-              x === 0 ||
-              x === 0n ||
-              (typeof x === 'string' &&
-                [
-                  'false',
-                  '0',
-                  'no',
-                  'n',
-                  'off',
-                  'disabled',
-                  'нет',
-                  'не',
-                  'выкл',
-                  'выключено',
-                ].includes(x.trim().toLowerCase()))
-            ? false
-            : null;
+      const valBool = looseBool; // Ф38-A дедуп loose-bool
       const snapViews = SettingsValidate.snapImportFields(v, null); // П29OQ29-OQ04 снимок до валидации
       if (v === null) {
         out.widgetViewsEnabled = null; // П28NT28-NT05 null = все виды по умолчанию

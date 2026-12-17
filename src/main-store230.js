@@ -2,6 +2,7 @@
 // (вынесено из main-core230.js, фаза 25 BS: 749 строк/69КБ > лимитов).
 // Дословно, без изменения поведения; main-core230.js ре-экспортирует 1:1.
 // biome-ignore-all format: дословный вынос из main-core230.js.
+const { normalizeResult, looseBool } = require('./strict-num230.js'); // Ф38-A дедуп словаря исхода
 const SettingsValidate = require('./settings-validate.js');
 const KeyLayout = require('./key-layout.js'); // П28OO28DH-OO06 ключ при загрузке тем же fixApiKey, что сохранение (модуль уже в build.files)
 // П25CF-OW02: единый источник дефолтных строк виджета живёт здесь,
@@ -139,7 +140,7 @@ function isStoreLikeInnerZLA(v) {
   const meaningfulSection = (k, x) => {
     if (k === 'masterySnapshots' && plain(x)) return Object.entries(x).some(([date, day]) => /^\d{4}-\d{2}-\d{2}$/.test(date) && plain(day) && Object.entries(day).some(([id, val]) => /^\d+$/.test(id) && Number.isInteger(val) && val >= 0 && val <= 4)); /* DH1106D16-ZBN01 формы web */
     if (k === 'tankSnapshots' && plain(x)) return Object.entries(x).some(([date, day]) => /^\d{4}-\d{2}-\d{2}$/.test(date) && plain(day) && Object.entries(day).some(([id, row]) => /^\d+$/.test(id) && plain(row) && ['b', 'w', 'd'].some((f) => typeof row[f] === 'number' && Number.isFinite(row[f]) && row[f] >= 0)));
-    if (k === 'replayFeed' && Array.isArray(x)) return x.some((e) => plain(e) && ((typeof e.map === 'string' && e.map.trim() && ['win', 'wins', 'won', 'victory', 'победа', 'победы', 'побед', 'победил', 'выиграл', 'перемога', 'перемоги', 'перемог', 'виграв', 'loss', 'losses', 'defeat', 'lost', 'lose', 'поражение', 'поражения', 'поражений', 'проиграл', 'поразка', 'поразки', 'поразок', 'програв', 'draw', 'draws', 'drawn', 'ничья', 'ничьи', 'ничей', 'нічия', 'нічиї'] /* DH0026D17-ZKY02 */.includes(typeof e.result === 'string' ? e.result.trim().toLowerCase() : e.result) /* ПDH2009D16-ZIA07 */) || (Number.isSafeInteger(e.tankId) && e.tankId > 0 && typeof e.damage === 'number' && Number.isFinite(e.damage) && e.damage >= 0)));
+    if (k === 'replayFeed' && Array.isArray(x)) return x.some((e) => plain(e) && ((typeof e.map === 'string' && e.map.trim() && normalizeResult(typeof e.result === 'string' ? e.result.trim().toLowerCase() : e.result) != null /* ПDH2009D16-ZIA07 */) || (Number.isSafeInteger(e.tankId) && e.tankId > 0 && typeof e.damage === 'number' && Number.isFinite(e.damage) && e.damage >= 0)));
     if (k === 'vehiclesColumns' && Array.isArray(x)) return x.some((e) => typeof e === 'string' && /^[A-Za-z]+$/.test(e)); /* DH1129D16-ZBU02 */
     if (k === 'recentNicknames' && Array.isArray(x)) return x.some((e) => typeof e === 'string' && e.trim().length > 0);
     if (Array.isArray(x)) return x.some((e) => plain(e) && Object.keys(e).some((f) => /^(tankId|tank_id|id|name|battles|wins|damage|winrate|at|date|target|targetBattles|targetWinrate|nickname|account_id|accountId|win|tier)$/.test(f) && meaningfulValue(e[f])));
@@ -420,17 +421,7 @@ function migrateStore(s) {
   // drag/попап: 'enabled'/'да'/'вкл'/'включено' — истина,
   // 'disabled'/'нет'/'выкл'/'выключено' — ложь; иначе замок/док/
   // сквозной режим терялись, а сессия/танки воскресали вопреки выбору.
-  const boolVal = (v, def) => {
-    if (v === true || v === 1 || v === 1n) return true;
-    if (v === false || v === 0 || v === 0n) return false;
-    if (typeof v === 'string') {
-      const t = v.trim().toLowerCase();
-      if (['true', '1', 'yes', 'y', 'on', 'enabled', 'да', 'вкл', 'включено'].includes(t)) return true;
-      if (['false', '0', 'no', 'n', 'off', 'disabled', 'нет', 'не', 'выкл', 'выключено'].includes(t))
-        return false;
-    }
-    return def;
-  };
+  const boolVal = (v, def) => { const b = looseBool(v); return b == null ? def : b; }; // Ф38-A дедуп loose-bool
   if (!s || typeof s !== 'object' || Array.isArray(s)) return s;
   let rawSchema;
   try { rawSchema = s.schemaVersion; } catch (e) { noteSwallowedError(e); return s; }
@@ -765,7 +756,7 @@ function migrateStore(s) {
       if (t.masterySnapshots !== undefined) t.masterySnapshots = cleanSnapZIS(t.masterySnapshots, true);
       if (Array.isArray(t.topTanks)) { const byTankZIS = new Map(); const noIdZIS = []; for (const r of t.topTanks) { const rawId = r.tankId != null ? r.tankId : r.tank_id != null ? r.tank_id : r.id; const id = typeof rawId === 'string' && /^\+?\d+(?:\.(?:0|00|0{4,}))?$/.test(rawId.trim()) ? Number(rawId.trim()) : rawId; if (!Number.isSafeInteger(id) || id <= 0) { noIdZIS.push(r); continue; } const prev = byTankZIS.get(id); const score = (x) => [typeof x.battles === 'number' ? x.battles : -1, typeof x.wins === 'number' ? x.wins : -1]; if (!prev || score(r)[0] > score(prev)[0] || (score(r)[0] === score(prev)[0] && (score(r)[1] > score(prev)[1] || (score(r)[1] === score(prev)[1] && JSON.stringify(r) < JSON.stringify(prev))))) byTankZIS.set(id, r); } t.topTanks = [...byTankZIS.values(), ...noIdZIS]; } /* DH2114D16-ZIS09 дедуп топа по tankId, выживший детерминированно */
       if (Array.isArray(t.battleHistory)) { const seenHZIS = new Set(); const keysHZIS = (r) => { const ks = ['arenaId', 'arena_id', 'recordId', 'id'].map((k) => r[k]).filter((v) => v != null && !(typeof v === 'string' && !v.trim())).map((v) => { const s2 = String(v).trim(); return /^\+?\d+(\.0*)?$/.test(s2) && !/^[+]?0*[1-9]\d*\.000$/.test(s2) ? 'n:' + s2.replace(/^\+/, '').replace(/\.0*$/, '').replace(/^0+(?=\d)/, '') : 's:' + s2; }); if (!ks.length) { try { ks.push('j:' + JSON.stringify(r)); } catch (_e) { if (globalThis.__blitzNoteSwallowed) globalThis.__blitzNoteSwallowed(_e); /* пусто */ } } return ks; }; t.battleHistory = t.battleHistory.slice().reverse().filter((r) => { const ks = keysHZIS(r); if (ks.some((k) => seenHZIS.has(k))) return false; ks.forEach((k) => { seenHZIS.add(k); }); return true; }).reverse(); } /* DH2114D16-ZIS09 дедуп истории тем же каноном, что бои сессии */
-      if (Array.isArray(t.replayFeed)) t.replayFeed = t.replayFeed.filter((e) => plainZIS(e) && (e.damage == null || (typeof e.damage === 'number' && Number.isFinite(e.damage) && e.damage >= 0)) && ((typeof e.map === 'string' && e.map.trim() && ['win', 'wins', 'won', 'victory', 'победа', 'победы', 'побед', 'победил', 'выиграл', 'перемога', 'перемоги', 'перемог', 'виграв', 'loss', 'losses', 'defeat', 'lost', 'lose', 'поражение', 'поражения', 'поражений', 'проиграл', 'поразка', 'поразки', 'поразок', 'програв', 'draw', 'draws', 'drawn', 'ничья', 'ничьи', 'ничей', 'нічия', 'нічиї'] /* DH0026D17-ZKY02 */.includes(typeof e.result === 'string' ? e.result.trim().toLowerCase() : e.result)) || (Number.isSafeInteger(e.tankId) && e.tankId > 0 && typeof e.damage === 'number'))).slice(0, 100); /* DH2114D16-ZIS10 форма isStoreLike */
+      if (Array.isArray(t.replayFeed)) t.replayFeed = t.replayFeed.filter((e) => plainZIS(e) && (e.damage == null || (typeof e.damage === 'number' && Number.isFinite(e.damage) && e.damage >= 0)) && ((typeof e.map === 'string' && e.map.trim() && normalizeResult(typeof e.result === 'string' ? e.result.trim().toLowerCase() : e.result) != null) || (Number.isSafeInteger(e.tankId) && e.tankId > 0 && typeof e.damage === 'number'))).slice(0, 100); /* DH2114D16-ZIS10 форма isStoreLike */
       if (t.achievements !== undefined) { if (!plainZIS(t.achievements)) t.achievements = null; else { const seenAZIS = new Map(); const itemsZIS = (Array.isArray(t.achievements.items) ? t.achievements.items : []).filter((e) => plainZIS(e)).map((e) => { const id = typeof e.id === 'string' ? e.id.trim() : e.id; const cnt = __cnt(e.count, 1000000); if (!(typeof id === 'string' && /^[A-Za-z0-9_-]{1,64}$/.test(id)) && !(Number.isSafeInteger(id) && id > 0)) return null; if (cnt == null) return null; const key = String(id).toLowerCase(); const prev = seenAZIS.get(key); if (prev) { prev.count = Math.max(prev.count, cnt); return null; } const row = Object.assign({}, e, { id, count: cnt }); seenAZIS.set(key, row); return row; }).filter(Boolean).slice(0, 2000); const cntRawZIS = __cnt(t.achievements.count, 1000000); const totRawZIS = __cnt(t.achievements.total, 1000000); const countZIS = cntRawZIS == null ? itemsZIS.length : cntRawZIS; t.achievements = Object.assign({}, t.achievements, { items: itemsZIS, count: countZIS, total: totRawZIS == null ? Math.max(countZIS, itemsZIS.length) : Math.max(totRawZIS, countZIS), updatedAt: t.achievements.updatedAt != null && __tsMsPI(t.achievements.updatedAt) != null ? t.achievements.updatedAt : null }); } } /* DH2114D16-ZIS10 */
     }
     if (!future) { /* DH2229D16-ZJT03..ZJT07 санитизация миграции одним каноном с web/пакетом */

@@ -220,15 +220,9 @@ function fsyncDirSync(fsImpl, filePath) {
 
 // ПAP-230: fallback не пишет через симлинк-цель (жертва по ссылке не перезаписывается); существующий обычный файл — можно, отсутствующий создастся с mode вызывающего, а не 0644 по
 // умолчанию.
-function assertFallbackTargetSync(fsImpl, filePath) {
-  let st = null;
-  try {
-    st = fsImpl.lstatSync ? fsImpl.lstatSync(filePath) : null;
-  } catch (_e) {
-    // FQ02-230: только ENOENT — «цели нет»; EACCES и пр. не прячут возможный симлинк за fallback-записью.
-    if (_e && _e.code === 'ENOENT') st = null;
-    else throw _e;
-  }
+// Ф38-A дедуп: проверка цели fallback одна для sync/async; hardlink —
+// вызывающий убирает ссылку своим unlink (sync/async).
+function checkFallbackStat(st) {
   if (st?.isSymbolicLink()) {
     const e = new Error('atomic-write: целевой файл — симлинк, прямая запись запрещена');
     e.code = 'ELOOP';
@@ -240,8 +234,18 @@ function assertFallbackTargetSync(fsImpl, filePath) {
     e.code = 'EINVAL';
     throw e;
   }
-  // EK13-230: hardlink — прямая запись trunc'нула бы общий inode и чужой файл; ссылку на цель убираем, writeFile создаст новый inode.
-  if (st?.isFile() && st.nlink > 1) {
+  return st?.isFile() && st.nlink > 1;
+}
+function assertFallbackTargetSync(fsImpl, filePath) {
+  let st = null;
+  try {
+    st = fsImpl.lstatSync ? fsImpl.lstatSync(filePath) : null;
+  } catch (_e) {
+    // FQ02-230: только ENOENT — «цели нет»; EACCES и пр. не прячут возможный симлинк за fallback-записью.
+    if (_e && _e.code === 'ENOENT') st = null;
+    else throw _e;
+  }
+  if (checkFallbackStat(st)) {
     fsImpl.unlinkSync(filePath);
     return null; // EK13/FQ03: цели больше нет, chmod до записи не нужен
   }
@@ -256,19 +260,7 @@ async function assertFallbackTargetAsync(fsPromises, filePath) {
       st = null; // FQ02-230
     else throw _e;
   }
-  if (st?.isSymbolicLink()) {
-    const e = new Error('atomic-write: целевой файл — симлинк, прямая запись запрещена');
-    e.code = 'ELOOP';
-    throw e;
-  }
-  if (st && !st.isFile()) {
-    // FQ01-230
-    const e = new Error('atomic-write: целевой путь — не обычный файл, прямая запись запрещена');
-    e.code = 'EINVAL';
-    throw e;
-  }
-  // EK13-230: как в sync — hardlink убираем перед прямой записью.
-  if (st?.isFile() && st.nlink > 1 && typeof fsPromises.unlink === 'function') {
+  if (checkFallbackStat(st) && typeof fsPromises.unlink === 'function') {
     await fsPromises.unlink(filePath);
     return null;
   }

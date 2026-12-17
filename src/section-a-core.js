@@ -3,8 +3,9 @@
 // топ-танков и №11 свой архив сезонов + «где я» по mm_rating.
 // Дословно из section-a.js; публичный API прежний — реэкспорт
 // оттуда (===), мини-график/парсинг/i18n остались в section-a.js.
-const { strictNum, strictInt, strictCount, strictPct, normalizeId, validDateStr, strictIsoMs } =
+const { strictNum, strictInt, strictCount, strictPct, normalizeId, validDateStr, strictIsoMs, compareTankId } =
   require('./strict-num230.js');
+const { OCR_MIXED_FOLD } = require('./ocr-consensus230.js'); // Ф38-A дедуп OCR fold
 const CareerFloorCore = require('./career-floor-core.js'); // FR02-230: сырой сезон до пола
 
 // ПЧИС230: num — только настоящее конечное число; счётчики целые >= 0,
@@ -302,7 +303,7 @@ function forecastTopTanks(rows, opts) {
   });
   // ПCZ5-230: сортировка по сырому прогнозу, не по округлённому.
   out.sort(
-    (a, b) => b._rawForecast - a._rawForecast || b.battles - a.battles || ((x, y) => { const s = (v) => { const t = typeof v === 'bigint' ? v.toString() : typeof v === 'number' && Number.isInteger(v) ? BigInt(v).toString() : typeof v === 'string' ? v.trim() : ''; return /^\+?\d+$/.test(t) ? t.replace(/^\+/, '').replace(/^0+(?=\d)/, '') : ''; }; const sx = s(x), sy = s(y); return sx === sy ? 0 : !sx ? 1 : !sy ? -1 : sx.length !== sy.length ? sx.length - sy.length : sx < sy ? -1 : 1; })(a.tankId, b.tankId),
+    (a, b) => b._rawForecast - a._rawForecast || b.battles - a.battles || compareTankId(a.tankId, b.tankId),
   ); // П25CV-QQ06 детерминированный тай-брейк
   out.forEach((r) => {
     delete r._rawForecast;
@@ -791,21 +792,6 @@ function seasonView(career, archive, accountId, region) { // П26DM-230 SF0146-S
 // («Пoбеда», «Урoн», «Oпыт») сворачиваются в кириллицу, как уже для
 // имени танка (SHOT230). Чисто латинские слова (damage/victory) не
 // трогаем: фолдинг только смешанных слов с кириллицей.
-const OCR_MIXED_FOLD = {
-  a: 'а',
-  b: 'в',
-  c: 'с',
-  e: 'е',
-  h: 'н',
-  k: 'к',
-  m: 'м',
-  n: 'и',
-  o: 'о',
-  p: 'р',
-  t: 'т',
-  x: 'х',
-  y: 'у',
-};
 function foldMixedOcrWords(s) {
   // DH1814-MQ05: цифра 0 вместо буквы о внутри кириллического слова
   // («П0беда», «Ур0н», «0пыт») сворачивается до парсинга подписей;

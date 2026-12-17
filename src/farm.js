@@ -12,6 +12,8 @@
 // replay-parser.js). Если реплеи включены — фарм по кредитам считается
 // из них, а не из API. Этот модуль считает только API-часть (опыт).
 
+const { compareTankId } = require('./strict-num230.js'); // Ф38-A дедуп тай-брейка tankId
+
 function num(v) {
   // ПКФ229: строгий целый счётчик >= 0; строка/bool/дробь/null — null.
   // ПАГ2-230: safe-integer — 1e308 не счётчик.
@@ -298,32 +300,7 @@ function rankFarmTanks(perTank, minBattles) {
       b._score - a._score ||
       b._raw - a._raw ||
       b.battles - a.battles ||
-      ((x, y) => {
-        const s = (v) => {
-          const t =
-            typeof v === 'bigint'
-              ? v.toString()
-              : typeof v === 'number' && Number.isInteger(v)
-                ? BigInt(v).toString()
-                : typeof v === 'string'
-                  ? v.trim()
-                  : '';
-          return /^\+?\d+$/.test(t) ? t.replace(/^\+/, '').replace(/^0+(?=\d)/, '') : '';
-        };
-        const sx = s(x),
-          sy = s(y);
-        return sx === sy
-          ? 0
-          : !sx
-            ? 1
-            : !sy
-              ? -1
-              : sx.length !== sy.length
-                ? sx.length - sy.length
-                : sx < sy
-                  ? -1
-                  : 1;
-      })(a.tankId, b.tankId),
+      compareTankId(a.tankId, b.tankId),
   );
   rows.forEach((r) => {
     delete r._raw;

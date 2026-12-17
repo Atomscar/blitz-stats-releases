@@ -19,6 +19,7 @@
 const fs = require('node:fs');
 const path = require('node:path');
 const Source = require('./replay-source230.js');
+const { scrubErr } = require('./diagnostics-scrub230.js'); // Ф38-A дедуп scrubErr
 const { cleanStreamValue } = require('./replay-parser-core3.js'); // П28MU28-MU01
 // fillStreams подгружается лениво в refillPendingStreams: модуль
 // лёгкий и require-ится в main при старте, а пул воркеров/парсер
@@ -52,29 +53,6 @@ const canonIdZDL = (v) =>
           : v.trim().replace(/^0+(?=\d)/, '')
         : null; /* DH1334D16-ZDL04 arena/account: ведущие нули и тип — один id */
 // JG12/JG16-230: ошибка fill/скана в результат/лог — только scrub+cap.
-function scrubErr(e) {
-  let s = '';
-  try {
-    s = String(e && e.message ? e.message : e == null ? '' : e).slice(0, 2000);
-  } catch (_e) {
-    s = 'неизвестная ошибка';
-  }
-  return s
-    .replace(
-      /(?<![\p{L}\d_-])(?!(?:author(?:[_-]?name|s)?|token[_-]?count|hotkeys?|keyboard|keybinds?|monkey|hockey|donkey|turkey)["']?\s*(?:[:=]|\s))((?:ключ(?:\s+(?:активации|лицензии|доступа|wg|wargaming|api|ssh))?|лицензионный\s+ключ|секретный\s+ключ|код(?:\s+активации)?|токен|секрет|пароль|логин|никнейм|ник|[A-Za-z0-9_-]{0,64}(?:api[-_]?key|access[-_]?token|refresh[-_]?token|licen[cs]e(?:[-_]?key)?|activation(?:[-_]?key|[-_]?code)?|private[-_]?key|secret(?:[-_]?key)?|token|password|passwd|passphrase|credential|auth|cookie|session|bearer|jwt|key|code|login|username)[A-Za-z0-9_-]{0,64}))["']?\s*(?:(?:это|is)\s+|[:=]\s*|->\s*|=>\s*|\s+-\s+|\s+)["'(`[]?(?:(?:BS[-_ ])?[A-Za-z0-9]{4}(?:(?:\s+|[-_.]\s*)[A-Za-z0-9]{4}){3,}|(?:[A-Z0-9]{4,8}|(?=[a-z0-9]*\d)[a-z0-9]{4,8})(?:(?:\s+|[-_.]\s*)(?:[A-Z0-9]{4,8}|(?=[a-z0-9]*\d)[a-z0-9]{4,8})){2,})(?![A-Za-z0-9])/giu,
-      '$1=[скрыто]',
-    ) // DH0814D16-ZD01 групповой ключ после подписи целиком, хвост групп не остаётся
-    .replace(
-      /(?<![A-Za-z0-9])(?:BS[-_ ])?[A-Za-z0-9]{4}(?:(?:\s+|[-_.]\s*)[A-Za-z0-9]{4}){3,}(?![A-Za-z0-9])|(?<![A-Za-z0-9])BS[-_][A-Za-z0-9]{4}(?:[-_][A-Za-z0-9]{1,4})+(?![A-Za-z0-9])|(?<![A-Za-z0-9])(?:[0-9a-fA-F]{8}(?:\s+|[-_.]\s*)){3}[0-9a-fA-F]{8}(?![A-Za-z0-9])/g,
-      '[скрыто: ключ]',
-    ) // DH0814D16-ZD01 голый групповой ключ целиком, паритет поверхностей
-    .replace(
-      /(?<![A-Za-z0-9_-])(?!(?:author(?:[_-]?name|s)?|token[_-]?count|hotkey|hotkeys|keyboard|keybinds?|monkey|hockey|donkey|turkey)["']?(?:\s*(?:[:=]|->|=>)|\s+is\s|\s))([A-Za-z0-9_-]{0,64}(?:authorization|access[-_]?token|refresh[-_]?token|api[-_]?key|apiToken|token|secret|password|passwd|pwd|hwid|session|application[-_]?id|licen[cs]e[-_]?key|cookie|bearer|jwt|auth|key)[A-Za-z0-9_-]{0,64})(["']?\s*(?:[:=]|->|=>)\s*["']?|\s+is\s+|\s+)(?:bearer\s+)?[^\s"',;\]}]+/gi, // KX15-230
-      '$1=[скрыто]',
-    )
-    .replace(/\bBearer\s+\S+/gi, 'Bearer [скрыто]')
-    .slice(0, 500);
-}
 function safeGet(o, k) {
   try {
     return o == null ? undefined : o[k];

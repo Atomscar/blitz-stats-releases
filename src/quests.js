@@ -1,5 +1,6 @@
 // Blitz Stats — свои достижения/квесты (идея №13). Свои значки за вехи внутри трекера — НЕ знаки классности WG («Мастер» и т.п.), свой стиль и свои названия, чтобы не путать. Всё считается из уже имеющихся данных: карьера, сессия, топ танков. Чистые функции: evaluateQuests(data) -> [{id, title, desc, icon, done, progress, target, unlockedAt}] Хранение прогресса — в store (см. WIRING): {questId: ISO-дата открытия}.
 
+const { normalizeResult } = require('./strict-num230.js'); // Ф38-A дедуп словаря исхода
 // LA30-230: бросающий хук диагностики не роняет evaluateQuests.
 function noteSwallowed(e) {
   try {
@@ -98,52 +99,21 @@ function outcomeParts(b) {
         ? false
         : null;
   const r = typeof result === 'string' ? result.trim().toLowerCase() : null;
-  const res = [
-    'win',
-    'wins',
-    'won',
-    'victory',
-    'победа',
-    'победы',
-    'побед',
-    'победил',
-    'выиграл',
-    'перемога',
-    'перемоги',
-    'перемог',
-    'виграв',
-  ].includes(r) /* DH0026D17-ZKY02 словарь исхода ядра */
-    ? true
-    : [
-          'loss',
-          'losses',
-          'defeat',
-          'lost',
-          'lose',
-          'поражение',
-          'поражения',
-          'поражений',
-          'проиграл',
-          'поразка',
-          'поразки',
-          'поразок',
-          'програв',
-        ].includes(r) /* DH0026D17-ZKY02 */
-      ? false
-      : null;
+  const res =
+    normalizeResult(r) === 'win' /* DH0026D17-ZKY02 словарь исхода ядра */
+      ? true
+      : normalizeResult(r) === 'loss' /* DH0026D17-ZKY02 */
+        ? false
+        : null;
   return { w: w, r: r, res: res };
 }
 function battleOutcome(b) {
   const p = outcomeParts(b);
   if (!p) return null;
   if (p.w != null && p.res != null && p.w !== p.res) return null; // FV21 конфликт
-  if (
-    ['draw', 'draws', 'drawn', 'ничья', 'ничьи', 'ничей', 'нічия', 'нічиї'].includes(p.r) &&
-    p.w === true
-  )
+  if (normalizeResult(p.r) === 'draw' && p.w === true)
     return null; /* DH0026D17-ZKY02 */ /* DH1749D16-ZGB02 ничья с win:false согласована, как outcomeOf карантина */
-  if (['draw', 'draws', 'drawn', 'ничья', 'ничьи', 'ничей', 'нічия', 'нічиї'].includes(p.r))
-    return 'draw'; /* DH0026D17-ZKY02 */
+  if (normalizeResult(p.r) === 'draw') return 'draw'; /* DH0026D17-ZKY02 */
   return p.w != null ? p.w : p.res;
 }
 // JN16-230: конфликт win/result — карантин боя целиком.
@@ -152,8 +122,7 @@ function battleConflict(b) {
   return (
     !!p &&
     ((p.w != null && p.res != null && p.w !== p.res) ||
-      (['draw', 'draws', 'drawn', 'ничья', 'ничьи', 'ничей', 'нічия', 'нічиї'].includes(p.r) &&
-        p.w === true)) /* DH0026D17-ZKY02 */ /* DH1749D16-ZGB02 */
+      (normalizeResult(p.r) === 'draw' && p.w === true)) /* DH0026D17-ZKY02 */ /* DH1749D16-ZGB02 */
   );
 }
 function sessionList(d) {

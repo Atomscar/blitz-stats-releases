@@ -437,4 +437,22 @@ const ACH_DESC_RU = {
 function achDescRu(idIn) {
   const idZIU = Array.isArray(idIn) && idIn.length === 1 ? idIn[0] : idIn; const id = typeof idZIU === 'string' ? idZIU.trim() : ''; const keyZIU = id ? Object.keys(ACH_DESC_RU).find((k) => k.toLowerCase() === id.toLowerCase()) : null; return keyZIU ? ACH_DESC_RU[keyZIU] : ''; /* DH2114D16-ZIU06 тот же канон id, что achNameRu */
 }
-module.exports = { ACH_IMG_FALLBACK, ACH_NAME_RU, ACH_DESC_RU, achNameRu, achDescRu };
+// Ф38-A дедуп: группа медали по имени ru/en/uk дословно из
+// section-a13-wn8-core230.js (одна медаль — одна группа).
+// biome-ignore format: компактная таблица
+const MEDAL_GROUP_BY_NAME = Object.freeze({
+  воин: 'warrior', воина: 'warrior', воїн: 'warrior', warrior: 'warrior', warriors: 'warrior',
+  снайпер: 'sniper', снайпера: 'sniper', sniper: 'sniper',
+  'стальная стена': 'steel-wall', 'стальной стены': 'steel-wall',
+  'стальную стену': 'steel-wall', 'стальной стеной': 'steel-wall',
+  'сталева стіна': 'steel-wall', 'steel wall': 'steel-wall',
+  'основной калибр': 'high-caliber', 'основного калибра': 'high-caliber',
+  'основному калибру': 'high-caliber', 'основным калибром': 'high-caliber',
+  'основний калібр': 'high-caliber', 'high caliber': 'high-caliber',
+  мастер: 'mastery', майстер: 'mastery', mastery: 'mastery',
+  поддержка: 'support', поддержки: 'support', поддержку: 'support',
+  підтримка: 'support', support: 'support',
+  'танкист-снайпер': 'tank-sniper', 'танкиста-снайпера': 'tank-sniper',
+  'танкіст-снайпер': 'tank-sniper', 'tank sniper': 'tank-sniper',
+});
+module.exports = { ACH_IMG_FALLBACK, ACH_NAME_RU, ACH_DESC_RU, achNameRu, achDescRu, MEDAL_GROUP_BY_NAME };

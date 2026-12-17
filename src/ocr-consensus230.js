@@ -6,7 +6,58 @@
 // Расхождение движков = низкая уверенность, а не «среднее» выдуманное
 // число: экономика боя не должна получать факт из спора движков.
 
+const { safeGet } = require('./strict-num230.js'); // Ф38-A дедуп safeGet
 const MAX_FIELDS = 64;
+// Ф38-A дедуп: латинские гомоглифы внутри кириллических слов OCR.
+const OCR_MIXED_FOLD = Object.freeze({
+  a: 'а',
+  b: 'в',
+  c: 'с',
+  e: 'е',
+  h: 'н',
+  k: 'к',
+  m: 'м',
+  n: 'и',
+  o: 'о',
+  p: 'р',
+  t: 'т',
+  x: 'х',
+  y: 'у',
+});
+// Ф38-A дедуп: физические капы полей боя одной таблицей.
+const BATTLE_FIELD_CAPS_ZCX = Object.freeze({
+  damage: 50000,
+  frags: 14,
+  credits: 10000000,
+  xp: 100000,
+  baseXp: 100000,
+  freeXp: 100000,
+  assisted: 50000,
+  blocked: 50000,
+  shots: 1000,
+  hits: 1000,
+  penetrations: 1000,
+  accuracy: 100,
+  mastery: 4,
+  masteryDegree: 4,
+  hitpointsLeft: 20000,
+  hitpointsMax: 20000,
+  hpLeft: 20000,
+  hpMax: 20000,
+  creditsSpent: 10000000,
+  consumablesCost: 10000000,
+  repairCost: 10000000,
+  ammoCost: 10000000,
+  durationSecs: 3600,
+  spotted: 14,
+  droppedCapture: 100,
+  capture: 100,
+  capturePoints: 100,
+  dropped_capture_points: 100,
+  damageReceived: 50000,
+  battleTime: 3600,
+});
+
 const MAX_ROI_PIXELS = 1920 * 1200;
 
 // П25CT-QJ02: одна канонизация имени движка для дедупа и подсчёта
@@ -55,14 +106,6 @@ function canonEngineName(nm) {
 }
 function finiteNum(v) {
   return typeof v === 'number' && Number.isFinite(v) ? v : null;
-}
-function safeGet(o, k) {
-  try {
-    return o == null ? undefined : o[k];
-  } catch (e) {
-    if (globalThis.__blitzNoteSwallowed) globalThis.__blitzNoteSwallowed(e);
-    return undefined;
-  }
 }
 
 // Одно поле, голоса движков: [{ value, confidence? }, ...] или числа/null.
@@ -231,38 +274,7 @@ function consensusNumbers(engineFields, opts) {
       integer: k !== 'accuracy',
       min: 0,
     }; /* DH2319D16-ZKI04 accuracy — процент, не счётчик */
-    const capZCX = {
-      damage: 50000,
-      frags: 14,
-      credits: 10000000,
-      xp: 100000,
-      baseXp: 100000,
-      freeXp: 100000,
-      assisted: 50000,
-      blocked: 50000,
-      shots: 1000,
-      hits: 1000,
-      penetrations: 1000,
-      accuracy: 100,
-      mastery: 4,
-      masteryDegree: 4,
-      hitpointsLeft: 20000,
-      hitpointsMax: 20000,
-      hpLeft: 20000,
-      hpMax: 20000,
-      creditsSpent: 10000000,
-      consumablesCost: 10000000,
-      repairCost: 10000000,
-      ammoCost: 10000000,
-      durationSecs: 3600,
-      spotted: 14,
-      droppedCapture: 100,
-      capture: 100,
-      capturePoints: 100,
-      dropped_capture_points: 100,
-      damageReceived: 50000,
-      battleTime: 3600,
-    }[k];
+    const capZCX = BATTLE_FIELD_CAPS_ZCX[k];
     if (capZCX != null)
       /* DH1709D16-ZFR05 капы spotted/droppedCapture и соседних полей боя */ o.max =
         capZCX; /* ПDH1246D16-ZCX05 физические капы известных полей боя по умолчанию, как парсер экрана */
@@ -412,38 +424,7 @@ function consensusNumbers(engineFields, opts) {
     // DH2049-H/F04: дефолты полей боя (целые >= 0) не теряются от того,
     // что передан только tolerance; явный min/max/integer ослабляет честно.
     const fieldOpts = { integer: k !== 'accuracy', min: 0 }; /* DH2319D16-ZKI04 */
-    const capFieldZCX = {
-      damage: 50000,
-      frags: 14,
-      credits: 10000000,
-      xp: 100000,
-      baseXp: 100000,
-      freeXp: 100000,
-      assisted: 50000,
-      blocked: 50000,
-      shots: 1000,
-      hits: 1000,
-      penetrations: 1000,
-      accuracy: 100,
-      mastery: 4,
-      masteryDegree: 4,
-      hitpointsLeft: 20000,
-      hitpointsMax: 20000,
-      hpLeft: 20000,
-      hpMax: 20000,
-      creditsSpent: 10000000,
-      consumablesCost: 10000000,
-      repairCost: 10000000,
-      ammoCost: 10000000,
-      durationSecs: 3600,
-      spotted: 14,
-      droppedCapture: 100,
-      capture: 100,
-      capturePoints: 100,
-      dropped_capture_points: 100,
-      damageReceived: 50000,
-      battleTime: 3600,
-    }[k];
+    const capFieldZCX = BATTLE_FIELD_CAPS_ZCX[k];
     if (capFieldZCX != null)
       /* DH1709D16-ZFR05 */ fieldOpts.max =
         capFieldZCX; /* ПDH1246D16-ZCX05 согласие движков невозможное не легализует */
@@ -669,4 +650,4 @@ function pixelDiffRoi(a, b, frame, opts) {
   return { diffPixels: diff, totalPixels: total, ratio, changed: ratio > changedRatio };
 }
 
-module.exports = { consensusField, consensusNumbers, pixelDiffRoi };
+module.exports = { consensusField, consensusNumbers, pixelDiffRoi, OCR_MIXED_FOLD };
