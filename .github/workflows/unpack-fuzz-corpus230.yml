@@ -1,0 +1,22 @@
+name: unpack-fuzz-corpus230
+on: workflow_dispatch
+permissions:
+  contents: write
+jobs:
+  unpack:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Unpack fuzz corpus
+        run: |
+          mkdir -p src/tools/fuzz-corpus230
+          unzip -o src/tools/fuzz-corpus230.zip -d src/tools/fuzz-corpus230
+          rm src/tools/fuzz-corpus230.zip
+          ls src/tools/fuzz-corpus230 | wc -l
+      - name: Commit unpacked corpus
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add -A src/tools/fuzz-corpus230 src/tools/fuzz-corpus230.zip
+          git commit -m "Blitz Stats 2.3.0 residual212 fuzz-corpus unpacked (no tag, OTA stays 2.2.9)"
+          git push
