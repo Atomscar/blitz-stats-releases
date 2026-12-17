@@ -141,11 +141,12 @@ async function installOne(name, root) {
       { encoding: 'utf8' },
     );
   } else {
-    unpack = spawnSync('tar', ['--no-same-owner', '-xzf', archive, '-C', destDir], {
+    // biome-ignore format: nosemgrep обязан быть на строке вызова semgrep
+    unpack = spawnSync('tar', ['--no-same-owner', '-xzf', archive, '-C', destDir], { // nosemgrep: blitz-no-shell-open-unchecked -- фиксированный tar, argv-массив без shell, архив с проверенным SHA-256
       encoding: 'utf8',
     });
     if (unpack.status !== 0) {
-      unpack = spawnSync('tar', ['-xzf', archive, '-C', destDir], { encoding: 'utf8' });
+      unpack = spawnSync('tar', ['-xzf', archive, '-C', destDir], { encoding: 'utf8' }); // nosemgrep: blitz-no-shell-open-unchecked -- фиксированный tar, argv-массив без shell, архив с проверенным SHA-256
     }
   }
   if (!unpack || unpack.status !== 0) {

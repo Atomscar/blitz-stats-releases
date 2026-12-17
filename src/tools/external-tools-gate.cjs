@@ -99,7 +99,7 @@ function evaluateTool(input) {
 }
 
 function probeVersion(binPath) {
-  const r = spawnSync(binPath, ['--version'], { encoding: 'utf8', timeout: 15000 });
+  const r = spawnSync(binPath, ['--version'], { encoding: 'utf8', timeout: 15000 }); // nosemgrep: blitz-no-shell-open-unchecked -- проба версии внешнего инструмента оператора, argv фиксирован, без shell
   if (r.error || r.status !== 0) return null;
   const text = String(r.stdout || '') + String(r.stderr || '');
   const m = text.match(/\d+\.\d+\.\d+/);

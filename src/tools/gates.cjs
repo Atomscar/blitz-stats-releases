@@ -586,7 +586,7 @@ function versionTokenOk(out, version) {
 }
 function gateToolVersionOk(name, bin) {
   const args = name === 'actionlint' ? ['--version'] : ['version'];
-  const run = spawnSync(bin, args, { encoding: 'utf8', timeout: 30000 });
+  const run = spawnSync(bin, args, { encoding: 'utf8', timeout: 30000 }); // nosemgrep: blitz-no-shell-open-unchecked -- проба версии закреплённого gate-инструмента, args фиксированы по имени, без shell
   const out = String(run.stdout || '') + String(run.stderr || '');
   return run.status === 0 && versionTokenOk(out, GATE_TOOL_VERSIONS[name]);
 }

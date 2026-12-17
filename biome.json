@@ -19,7 +19,10 @@
       "!src/assets/offline/manifest.json",
       "!src/blitzkit-averages.json",
       "!src/changelog.json",
-      "!web-blitz.js"
+      "!web-blitz.js",
+      "!src/depcruise-report.json",
+      "!src/jscpd-report",
+      "!biome-report.json"
     ],
     "maxSize": 8388608
   },

@@ -13,7 +13,7 @@
 // точное имя на конкретном ПК подтверждает первый запуск вотчера
 // (он пишет его в лог), список легко расширить в KNOWN_NAMES.
 
-const { execFile } = require('child_process');
+const { execFile } = require('child_process'); // nosemgrep: blitz-no-shell-open-unchecked -- импорт; единственный вызов ниже с абсолютным System32 tasklist
 function noteSwallowed(e) {
   // ПDH2254D16-ZJZ01 бросающий hook не роняет вотчер
   try {
@@ -28,7 +28,7 @@ function pausedFlag(v) {
   if (typeof v === 'string')
     return ['true', '1', 'yes', 'y', 'on', 'enabled'].includes(v.trim().toLowerCase());
   return v === true || v === 1;
-} // nosemgrep: blitz-no-shell-open-unchecked -- импорт; единственный вызов ниже с абсолютным System32 tasklist
+}
 
 // Явные кандидаты (нижний регистр). Steam: wotblitz.exe; MS Store (UWP):
 // процесс тоже обычно называется wotblitz.exe, но встречаются варианты.

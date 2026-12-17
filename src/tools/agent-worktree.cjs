@@ -57,7 +57,7 @@ function domainsForFiles(files) {
 }
 
 function git(repoRoot, args) {
-  const r = spawnSync('git', args, { cwd: repoRoot, encoding: 'utf8' });
+  const r = spawnSync('git', args, { cwd: repoRoot, encoding: 'utf8' }); // nosemgrep: blitz-no-shell-open-unchecked -- фиксированный git, args только внутренние литералы, без shell
   return {
     code: r.status == null ? 1 : r.status,
     out: String(r.stdout || '') + String(r.stderr || ''),

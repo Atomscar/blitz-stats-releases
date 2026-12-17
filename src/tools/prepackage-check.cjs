@@ -600,7 +600,7 @@ function findBiome(opts, packageDir) {
   ];
   const found = firstExisting(candidates);
   if (found) return found;
-  const which = spawnSync('which', ['biome'], { encoding: 'utf8' });
+  const which = spawnSync('which', ['biome'], { encoding: 'utf8' }); // nosemgrep: blitz-no-shell-open-unchecked -- фиксированный which biome, argv литералами, без shell
   if (which.status === 0 && which.stdout.trim()) return which.stdout.trim().split('\n')[0];
   return null;
 }

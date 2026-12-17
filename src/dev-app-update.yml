@@ -1,0 +1,7 @@
+# dev-app-update.yml — ONLY for running from source (electron-updater reads this
+# file in dev mode). Production builds use app-update.yml embedded by
+# electron-builder (build.publish in package.json). NOT shipped in the asar.
+# Единственный канал — GitHub (dev-security P0: мёртвый Muse-URL удалён).
+provider: generic
+url: https://raw.githubusercontent.com/Atomscar/blitz-stats-releases/main
+updaterCacheDirName: blitz-stats

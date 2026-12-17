@@ -1757,7 +1757,7 @@ function serializeStoreForDisk() {
     lastSerializedStoreBakEligible230 = bakEligibleStoreObj230(store, true); // П28KL28-KQ03
     wrote = true;
     return json;
-  } catch (e) { console.error('save store failed', e); lastSaveError = { at: new Date().toISOString(), message: String((e && e.message) || e), code: (e && e.code) || null }; return null; }
+  } catch (e) { logAppError('ERROR', 'save store failed: ' + (e?.stack || e?.message || e)); lastSaveError = { at: new Date().toISOString(), message: String((e && e.message) || e), code: (e && e.code) || null }; return null; }
   finally {
     // MAXA10-230: при неудачной сериализации (wrote=false) plains+encs восстанавливаются полностью, enc-blob'ы в памяти не теряются.
     slots.forEach((slot, i) => { slot.set(plains[i]); if (!wrote || vaultAvailable !== true) slot.encSet(encs[i]); });
@@ -1794,7 +1794,7 @@ function enqueueStoreWrite(json) {
   saveStoreWritePending = saveStoreWritesActive > 0;
   saveStoreChain = saveStoreChain.then(async () => {
     try { await writeStoreFileAsync(json, seq); lastSaveError = lastBakSaveError; storeWriteRetries = 0; }
-    catch (e) { console.error('save store failed', e); lastSaveError = { at: new Date().toISOString(), message: String((e && e.message) || e), code: (e && e.code) || null }; saveStoreDirty = true; if (++storeWriteRetries <= 10) scheduleStoreWrite(Math.min(30000, 5000 * storeWriteRetries)); } // AC: ENOSPC — dirty назад, повтор сам
+    catch (e) { logAppError('ERROR', 'save store failed: ' + (e?.stack || e?.message || e)); lastSaveError = { at: new Date().toISOString(), message: String((e && e.message) || e), code: (e && e.code) || null }; saveStoreDirty = true; if (++storeWriteRetries <= 10) scheduleStoreWrite(Math.min(30000, 5000 * storeWriteRetries)); } // AC: ENOSPC — dirty назад, повтор сам
   }).catch((e) => { noteSwallowedError(e); }).finally(() => {
     saveStoreWritesActive -= 1;
     saveStoreWritePending = saveStoreWritesActive > 0;
@@ -1953,7 +1953,7 @@ function flushSaveStoreSync() { const skipBak = skipBakNextFlush; skipBakNextFlu
     if (json == null) json = pendingSaveJson; // fallback: последний снимок
     if (json == null) return; // dirty остаётся: изменение не потеряно молча
     try { writeStoreFileSync(json, { skipBak: skipBak }); saveStoreDirty = false; pendingSaveJson = null; lastSaveError = lastBakSaveError; }
-    catch (e) { saveStoreDirty = true; pendingSaveJson = json; skipBakNextFlush = skipBak; console.error('save store failed', e); lastSaveError = { at: new Date().toISOString(), message: String((e && e.message) || e), code: (e && e.code) || null }; if (++storeWriteRetries <= 10) scheduleStoreWrite(Math.min(30000, 5000 * storeWriteRetries)); } // П25CN-PY06: провал возвращает dirty и повтор, как асинхронная очередь
+    catch (e) { saveStoreDirty = true; pendingSaveJson = json; skipBakNextFlush = skipBak; logAppError('ERROR', 'save store failed: ' + (e?.stack || e?.message || e)); lastSaveError = { at: new Date().toISOString(), message: String((e && e.message) || e), code: (e && e.code) || null }; if (++storeWriteRetries <= 10) scheduleStoreWrite(Math.min(30000, 5000 * storeWriteRetries)); } // П25CN-PY06: провал возвращает dirty и повтор, как асинхронная очередь
   } catch (e) { noteSwallowedError(e); /* сброс не должен ронять выход */ }
 }
 // Асинхронный сброс — ждёт и отложенную, и уже идущую запись.
@@ -6536,7 +6536,7 @@ function startGameWatcher() {
 async function ocrEngineInProcess(imagePath, geometry, type) {
   const Tesseract = require('tesseract.js');
   if (!ocrWorkerPromise) {
-    ocrWorkerPromise = (async () => { const w = await Tesseract.createWorker(['rus', 'eng'], 1, { langPath: __dirname, cacheMethod: 'none', gzip: false, workerPath: (() => { const local = path.join(__dirname, 'ocr-worker-entry.js'); const un = local.replace(/([\\/])app\.asar([\\/])/, '$1app.asar.unpacked$2'); return un !== local && fs.existsSync(un) ? un : local; })(), errorHandler: (e) => { try { console.error('[ocr] worker error:', e); } catch (err) { noteSwallowedError(err);} } }); return w; })().catch((e) => { ocrWorkerPromise = null; ocrWorkerReady = false; throw e; });
+    ocrWorkerPromise = (async () => { const w = await Tesseract.createWorker(['rus', 'eng'], 1, { langPath: __dirname, cacheMethod: 'none', gzip: false, workerPath: (() => { const local = path.join(__dirname, 'ocr-worker-entry.js'); const un = local.replace(/([\\/])app\.asar([\\/])/, '$1app.asar.unpacked$2'); return un !== local && fs.existsSync(un) ? un : local; })(), errorHandler: (e) => { try { logAppError('ERROR', '[ocr] worker error: ' + (e?.message || e)); } catch (err) { noteSwallowedError(err);} } }); return w; })().catch((e) => { ocrWorkerPromise = null; ocrWorkerReady = false; throw e; });
     ocrWorkerPromise.then(() => { ocrWorkerReady = true; }, () => { ocrWorkerReady = false; }); // П25CA-OH09
   }
   const worker = await ocrWorkerPromise;
@@ -6618,7 +6618,7 @@ const ocrUtilityClient = SectionA4.createOcrClient({
   warmupFallback: async () => { // SPEED230: греем in-process воркер тем же путём создания
     const Tesseract = require('tesseract.js');
     if (!ocrWorkerPromise) {
-      ocrWorkerPromise = (async () => Tesseract.createWorker(['rus', 'eng'], 1, { langPath: __dirname, cacheMethod: 'none', gzip: false, workerPath: (() => { const local = path.join(__dirname, 'ocr-worker-entry.js'); const un = local.replace(/([\\/])app\.asar([\\/])/, '$1app.asar.unpacked$2'); return un !== local && fs.existsSync(un) ? un : local; })(), errorHandler: (e) => { try { console.error('[ocr] worker error:', e); } catch (err) { noteSwallowedError(err);} } }))().catch((e) => { ocrWorkerPromise = null; ocrWorkerReady = false; throw e; });
+      ocrWorkerPromise = (async () => Tesseract.createWorker(['rus', 'eng'], 1, { langPath: __dirname, cacheMethod: 'none', gzip: false, workerPath: (() => { const local = path.join(__dirname, 'ocr-worker-entry.js'); const un = local.replace(/([\\/])app\.asar([\\/])/, '$1app.asar.unpacked$2'); return un !== local && fs.existsSync(un) ? un : local; })(), errorHandler: (e) => { try { logAppError('ERROR', '[ocr] worker error: ' + (e?.message || e)); } catch (err) { noteSwallowedError(err);} } }))().catch((e) => { ocrWorkerPromise = null; ocrWorkerReady = false; throw e; });
       ocrWorkerPromise.then(() => { ocrWorkerReady = true; }, () => { ocrWorkerReady = false; }); // П25CA-OH09
     }
     await ocrWorkerPromise;
@@ -6698,11 +6698,11 @@ function trialClientStatus() {
 // Фолбэки — той же формы, что ждёт рендерер, с записью в консоль, а не молча.
 function safeQuests(sanitized) {
   try { return SelfCheck.sanitizeQuests(Quests.evaluateQuests(questData(sanitized), questRecord(false).unlocked)); }
-  catch (e) { try { console.error('[quests] evaluate failed, quests hidden: ' + ((e && e.message) || e)); } catch (e2) { noteSwallowedError(e2);} return []; }
+  catch (e) { try { logAppError('ERROR', '[quests] evaluate failed, quests hidden: ' + ((e && e.message) || e)); } catch (e2) { noteSwallowedError(e2);} return []; }
 }
 function safeFarmState(sanitized) {
   try { return farmState(sanitized); }
-  catch (e) { try { console.error('[farm] farmState failed, farm hidden: ' + ((e && e.message) || e)); } catch (e2) { noteSwallowedError(e2);} return { note: '', topByXp: [], credits: null }; }
+  catch (e) { try { logAppError('ERROR', '[farm] farmState failed, farm hidden: ' + ((e && e.message) || e)); } catch (e2) { noteSwallowedError(e2);} return { note: '', topByXp: [], credits: null }; }
 }
 
 // Пакет 5 (п.11): украшения виджета. Текущая раскладка — белый список ключей widget-layout.js (секреты/позиция вне её; пороги цветов внутри с П23BN-FU07).
@@ -7081,7 +7081,7 @@ function broadcast() {
   // умирает.
   let s;
   const mainVisible = !!(mainWin && !mainWin.isDestroyed() && mainWin.isVisible());
-  try { s = getState(mainVisible ? undefined : { widgetOnly: true, needWidgetDisplays: !!(widgetSettingsWin && !widgetSettingsWin.isDestroyed() && widgetSettingsWin.isVisible()) }); } catch (e) { try { console.error('[broadcast] getState failed: ' + ((e && e.message) || e)); } catch (e2) { noteSwallowedError(e2);} return; } // DH1504-IZ04 виджет-only не считает полный state
+  try { s = getState(mainVisible ? undefined : { widgetOnly: true, needWidgetDisplays: !!(widgetSettingsWin && !widgetSettingsWin.isDestroyed() && widgetSettingsWin.isVisible()) }); } catch (e) { try { logAppError('ERROR', '[broadcast] getState failed: ' + ((e && e.message) || e)); } catch (e2) { noteSwallowedError(e2);} return; } // DH1504-IZ04 виджет-only не считает полный state
   if (mainWin && !mainWin.isDestroyed() && mainWin.isVisible()) sendPush(mainWin, 'state', s); /* EC17-230: скрытое в трей окно не получает state */ if (widgetWin && !widgetWin.isDestroyed() && widgetWin.isVisible()) sendPush(widgetWin, 'state', StateSlice230.sliceStateForWindow(s, 'widget')); /* MAXF E2/E3: виджет — только свой срез */ if (widgetSettingsWin && !widgetSettingsWin.isDestroyed() && widgetSettingsWin.isVisible()) sendPush(widgetSettingsWin, 'state', StateSlice230.sliceStateForWindow(s, 'widget-settings')); toastSettingsSigPush230(); /* ПDH0426D16-VB02 */ /* П23AB-BR03: язык попапа без перезапуска */ soundCueToHiddenMain(); refreshTrayMenu(); /* 2.2.7 (п.4): живое превью в окне настроек — блочный комментарий: broadcast() однострочная, // съел бы остаток строки */ try { updateDiscordPresence(); } catch (e) { noteSwallowedError(e);} try { checkQuestsAndNotify(); } catch (e) { noteSwallowedError(e);} }
 
 // 2.2.7 (пакет 5а): реализация — в net-fetch.js (чистый модуль, тесты локальным сервером). Общий дедлайн timeoutMs на всю цепочку
@@ -12647,7 +12647,7 @@ autoUpdater.on('error', (e) => {
   const msgVersionsYD = [...msg.matchAll(/\b(\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?)\b/g)].map((m) => m[1]);
   if (expectedVersion && msgVersionsYD.length && !msgVersionsYD.includes(expectedVersion) && msgVersionsYD.some((v) => v !== APP_VERSION)) { logUpdater('zombie updater error ignored: version in message != expected=' + expectedVersion + ' generation=' + otaOpState.seq); return; } // ПDH0759D16-YD04 чужая версия в ошибке — зомби, lastUpdaterError не трогаем
   const humanMsg = NetFetch.humanizeNetError(msg); setStoreField('lastUpdaterError', humanMsg); saveStore(); broadcast(); // buyer-audit229: сырой net::ERR_* покупателю не показываем, в лог — как было; шаг failed ставит владелец операции
-  console.error('[updater] error:', msg);
+  logAppError('ERROR', '[updater] error: ' + msg);
 });
 
 // 2.2.5 (п.300/207): зеркало OTA-канала как fallback — ПОДГОТОВЛЕНО, НЕ

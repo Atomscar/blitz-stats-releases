@@ -210,7 +210,7 @@ function main(argv) {
     // нет git/GITHUB_SHA — честный null, а не отсутствие поля.
     let commit = process.env.GITHUB_SHA || null;
     if (!commit) {
-      const g = spawnSync('git', ['rev-parse', 'HEAD'], { cwd: ROOT, encoding: 'utf8' });
+      const g = spawnSync('git', ['rev-parse', 'HEAD'], { cwd: ROOT, encoding: 'utf8' }); // nosemgrep: blitz-no-shell-open-unchecked -- фиксированный git rev-parse, argv литералами, без shell
       commit = g.status === 0 && g.stdout.trim() ? g.stdout.trim() : null;
     }
     const bundle = {

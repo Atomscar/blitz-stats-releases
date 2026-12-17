@@ -126,7 +126,7 @@ function gitChangedFiles() {
     ['diff', '--name-only', '--cached'],
     ['ls-files', '--others', '--exclude-standard'],
   ]) {
-    const r = spawnSync('git', args, { cwd: APP_ROOT, encoding: 'utf8' });
+    const r = spawnSync('git', args, { cwd: APP_ROOT, encoding: 'utf8' }); // nosemgrep: blitz-no-shell-open-unchecked -- фиксированный git, args только литералы выше, без shell
     // ПDB4-230: ошибка git (нет репозитория/git, плохой cwd) — НЕ
     // «изменений нет». Раньше пустой список давал exit 0 без единого
     // теста: --only-changed в не-репозитории всегда был зелёным.
@@ -199,7 +199,8 @@ function main(argv) {
   }
   const watch = !args.includes('--only-changed');
   console.log('[test:watch] node --test ' + (watch ? '--watch ' : '') + testFiles.join(' '));
-  const child = spawn(process.execPath, ['--test', ...(watch ? ['--watch'] : []), ...testFiles], {
+  // biome-ignore format: nosemgrep обязан быть на строке вызова semgrep
+  const child = spawn(process.execPath, ['--test', ...(watch ? ['--watch'] : []), ...testFiles], { // nosemgrep: blitz-no-shell-open-unchecked -- текущий Node, только тесты проекта, без shell
     cwd: APP_ROOT,
     stdio: 'inherit',
   });

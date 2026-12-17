@@ -15,6 +15,7 @@ if (process.argv.length > 2) {
 }
 
 const fs = require('fs');
+const os = require('node:os');
 const path = require('path');
 const crypto = require('crypto');
 const { spawnSync } = require('child_process');
@@ -26,18 +27,18 @@ const OUT_DIR = path.join(ROOT, '..', 'dist', 'win-unpacked', 'resources');
 // удаления: только абсолютный путь, не корень/дом/дерево приложения,
 // basename обязан содержать 'stage' (защита от опечатки в env).
 const STAGE = (() => {
-  const raw = process.env.BLITZ_ASAR_STAGE || '/tmp/blitz-asar-stage-' + process.pid; // ПDT8-230: уникальный stage на процесс, параллельные build'ы не сносят друг друга
+  // Фаза 34 фронт B: дефолт через os.tmpdir(), НЕ '/tmp/...': на
+  // Windows path.resolve('/tmp/...') даёт C:\tmp\... вне os.tmpdir()
+  // (C:\Users\...\AppData\Local\Temp), и guard ниже честно отклонял
+  // собственный дефолт (BLITZ_ASAR_STAGE отклонён /tmp/blitz-asar-stage-<pid>).
+  const raw =
+    process.env.BLITZ_ASAR_STAGE || path.join(os.tmpdir(), 'blitz-asar-stage-' + process.pid); // ПDT8-230: уникальный stage на процесс, параллельные build'ы не сносят друг друга
   const resolved = path.resolve(raw);
-  const forbidden = [
-    path.parse(resolved).root,
-    require('os').homedir(),
-    ROOT,
-    path.join(ROOT, '..'),
-  ];
+  const forbidden = [path.parse(resolved).root, os.homedir(), ROOT, path.join(ROOT, '..')];
   // HS20: rmSync(recursive) — только временный каталог с точным именем
   // blitz-asar-stage[-...] внутри os.tmpdir(), а не любой путь со "stage"
   // в basename (important-stage-backup и т.п. не удаляем).
-  const tmpRoot = path.resolve(require('node:os').tmpdir());
+  const tmpRoot = path.resolve(os.tmpdir());
   const inTmp = resolved === tmpRoot || resolved.startsWith(tmpRoot + path.sep);
   const nameOk = /^blitz-asar-stage(?:-[A-Za-z0-9_-]+)?$/.test(path.basename(resolved));
   if (!path.isAbsolute(raw) || forbidden.includes(resolved) || !inTmp || !nameOk) {
@@ -161,7 +162,7 @@ async function main() {
   } finally {
     // DEFECT 2 (критик CD-T1): STAGE чистится ВСЕГДА, и на success-пути,
     // и при любом падении (раньше — только на success-пути и в начале
-    // следующего прогона; падение fuse оставляло /tmp/blitz-asar-stage
+    // следующего прогона; падение fuse оставляло blitz-asar-stage в tmpdir
     // ~132 МБ+ на tmpfs).
     removeStage();
   }
@@ -442,7 +443,7 @@ async function packAsar(pkg) {
     try {
       fs.rmSync(unpackedBackupPath, { recursive: true, force: true });
     } catch (cleanupErr) {
-      const trashPath = path.join(require('os').tmpdir(), 'blitz-asar-unpacked-bak-' + uniq);
+      const trashPath = path.join(os.tmpdir(), 'blitz-asar-unpacked-bak-' + uniq);
       try {
         fs.renameSync(unpackedBackupPath, trashPath);
         fs.rmSync(trashPath, { recursive: true, force: true });

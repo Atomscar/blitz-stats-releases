@@ -54,7 +54,7 @@ function allTests() {
 }
 function changedFromGit() {
   const root = path.join(__dirname, '..');
-  const r = spawnSync('git', ['diff', '--name-only', 'HEAD'], { cwd: root, encoding: 'utf8' });
+  const r = spawnSync('git', ['diff', '--name-only', 'HEAD'], { cwd: root, encoding: 'utf8' }); // nosemgrep: blitz-no-shell-open-unchecked -- фиксированный git diff, argv литералами, без shell
   if (r.status !== 0) return [];
   return r.stdout
     .split('\n')
@@ -77,7 +77,8 @@ function main(argv) {
   for (const r of ordered) console.log('  риск ' + String(r.risk).padStart(3) + '  ' + r.name);
   if (run) {
     const args = ordered.map((r) => path.join('tools', r.name + '.test.cjs'));
-    const res = spawnSync(process.execPath, ['--test', ...args], {
+    // biome-ignore format: nosemgrep обязан быть на строке вызова semgrep
+    const res = spawnSync(process.execPath, ['--test', ...args], { // nosemgrep: blitz-no-shell-open-unchecked -- текущий Node, только тесты проекта из allTests(), без shell
       cwd: path.join(__dirname, '..'),
       stdio: 'inherit',
     });

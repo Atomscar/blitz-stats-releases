@@ -574,7 +574,7 @@ function createWiring230(deps) {
         log('[card-ipc] ' + name + ': ' + scrubErrorText(e));
       }
     };
-    registerChannel('session-card-png', async (e, opts) => {
+    registerChannel('session-card-png', async (_e, opts) => {
       let data;
       try {
         data = cardDeps.sessionCardData();
@@ -598,7 +598,7 @@ function createWiring230(deps) {
         'empty-session',
       );
     });
-    registerChannel('account-card-png', async (e, opts) => {
+    registerChannel('account-card-png', async (_e, opts) => {
       let data;
       try {
         data = cardDeps.accountCardData();
@@ -622,7 +622,7 @@ function createWiring230(deps) {
     });
     // п.49: карточка последнего боя из реплея (или последнего боя API,
     // если реплеев нет — цифры только те, что реально известны).
-    registerChannel('battle-card-png', async (e, opts) => {
+    registerChannel('battle-card-png', async (_e, opts) => {
       const s = store();
       const feed = Array.isArray(safeGet(s, 'replayFeed')) ? safeGet(s, 'replayFeed') : [];
       // ПDH1119D15-ZC03: первый бой своего аккаунта (id+регион).
