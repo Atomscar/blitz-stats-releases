@@ -197,3 +197,101 @@ test('фаза 44 фронт B: зависание = failure с этапом, н
   );
   assert.equal(await A.withTimeout(Promise.resolve(7), 1000, 'ok'), 7);
 });
+
+test('фаза 45 фронт A: EBUSY cleanup не маскирует, launch/firstWindow диагноз (#32)', async () => {
+  const os = require('node:os');
+  const { EventEmitter } = require('node:events');
+  const config = require('./playwright.electron230.config.cjs');
+  // Windows CI launch args: GPU-путь и first-run выключены
+  for (const arg of ['--disable-gpu', '--disable-software-rasterizer', '--no-first-run']) {
+    assert.ok(config.launchArgs.includes(arg), arg);
+  }
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'buyer45-'));
+  try {
+    // seeded EBUSY: cleanup не бросает, retry-опции переданы,
+    // warning в progress, этап и исходная ошибка не затёрты
+    A.writeProgress(tmp, 'fresh:launch-failed', { error: 'исходный timeout' });
+    let rmOpts = null;
+    const res = A.cleanupProfile(path.join(tmp, 'profile'), tmp, (_dir, opts) => {
+      rmOpts = opts;
+      const err = new Error(
+        "EBUSY: resource busy or locked, unlink 'declarative_performance_observer.db'",
+      );
+      err.code = 'EBUSY';
+      throw err;
+    });
+    assert.equal(res.ok, false);
+    assert.equal(res.code, 'EBUSY');
+    assert.ok(rmOpts.maxRetries >= 3, 'maxRetries');
+    assert.ok(rmOpts.retryDelay > 0, 'retryDelay');
+    const progress = JSON.parse(
+      fs.readFileSync(path.join(tmp, 'buyer-audit-progress.json'), 'utf8'),
+    );
+    assert.equal(progress.stage, 'fresh:launch-failed');
+    assert.equal(progress.error, 'исходный timeout');
+    assert.match(progress.cleanupWarning, /EBUSY/);
+    // seeded launch timeout (app=null): исходная ошибка сохранена,
+    // честный диагноз, этап launch-failed, evidence-лог написан
+    let launchOpts = null;
+    const failLaunch = {
+      launch: async (opts) => {
+        launchOpts = opts;
+        throw new Error('seeded launch timeout 60000ms');
+      },
+    };
+    await assert.rejects(
+      A.launchApp(failLaunch, { exePath: 'x.exe' }, path.join(tmp, 'p1'), tmp, 'fresh'),
+      /fresh launch failed: seeded launch timeout 60000ms \[.*app=null/,
+    );
+    assert.equal(launchOpts.timeout, config.timeoutMs);
+    assert.ok(launchOpts.args.includes('--disable-gpu'));
+    let stage = JSON.parse(fs.readFileSync(path.join(tmp, 'buyer-audit-progress.json'), 'utf8'));
+    assert.equal(stage.stage, 'fresh:launch-failed');
+    assert.match(stage.diagnosis, /app=null/);
+    assert.match(fs.readFileSync(path.join(tmp, 'buyer-audit-app.log'), 'utf8'), /diagnosis/);
+    // seeded firstWindow hang/timeout: процесс убит, stderr в
+    // evidence, этап firstWindow-failed отделён от launch
+    const proc = new EventEmitter();
+    proc.stdout = new EventEmitter();
+    proc.stderr = new EventEmitter();
+    proc.pid = 4242;
+    let killed = false;
+    proc.kill = () => {
+      killed = true;
+      return true;
+    };
+    const fakeApp = {
+      process: () => proc,
+      firstWindow: async () => {
+        proc.stderr.emit('data', 'seeded-stderr-boom\n');
+        throw new Error('seeded firstWindow timeout');
+      },
+      close: async () => {},
+    };
+    await assert.rejects(
+      A.launchApp({ launch: async () => fakeApp }, { exePath: 'x.exe' }, 'p2', tmp, 'fixture'),
+      /fixture firstWindow failed: seeded firstWindow timeout/,
+    );
+    assert.equal(killed, true);
+    stage = JSON.parse(fs.readFileSync(path.join(tmp, 'buyer-audit-progress.json'), 'utf8'));
+    assert.equal(stage.stage, 'fixture:firstWindow-failed');
+    assert.equal(stage.killed, true);
+    assert.match(stage.appOutputTail, /seeded-stderr-boom/);
+    assert.match(
+      fs.readFileSync(path.join(tmp, 'buyer-audit-app.log'), 'utf8'),
+      /seeded-stderr-boom/,
+    );
+    // killApp(null) — честный диагноз, не throw и не тихий пропуск
+    assert.equal(A.killApp(null, 'fresh', tmp).killed, false);
+    // статика класса: голого rmSync профиля и clearTimeout(deadline)
+    // в finally больше нет, main выходит форсом
+    assert.ok(!/fs\.rmSync\(profile/.test(auditSrc), 'нет голого rmSync профиля');
+    assert.ok(!auditSrc.includes('clearTimeout(deadline)'), 'deadline не очищается до выхода');
+    assert.match(auditSrc, /maxRetries: 10/);
+    assert.match(auditSrc, /phase \+ ':launch'/);
+    assert.match(auditSrc, /phase \+ ':firstWindow'/);
+    assert.match(auditSrc, /buyer-audit-app\.log/);
+  } finally {
+    fs.rmSync(tmp, { recursive: true, force: true });
+  }
+});

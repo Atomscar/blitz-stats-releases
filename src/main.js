@@ -35,13 +35,14 @@ const AUDIT_ERRS_JS = "if (!window.__errsInstalled) { window.__errsInstalled = t
 // enableNodeCompileCache читает BLITZ_DISABLE_COMPILE_CACHE, чужой env
 // покупателя не должен действовать раньше гейта (повторная вычистка ниже
 // идемпотентна и страхует остальные чтения).
-try { const __appQO = require('electron').app; if (__appQO?.isPackaged) { for (const k of Object.keys(process.env)) { if (k.startsWith('BLITZ_') && k !== 'BLITZ_ENABLE_SANDBOX') delete process.env[k]; } } } catch (e) { noteSwallowedError(e); }
+const BLITZ_E2E_MODE = process.env.BLITZ_E2E === '1'; // Ф45-B buyer #32: единственный packaged-доступный тестовый флаг, точное '1'; захватывается ДО вычистки BLITZ_* ниже и дальше живёт только константой — env (в т.ч. BLITZ_TEST_* адреса/ключи и BLITZ_ENABLE_SANDBOX) в packaged вычищается как раньше, testOverride не открывается. Режим только гасит фоновую сеть/updater/трей/диалоги и гарантирует главное окно (см. гейты BLITZ_E2E_MODE по файлу); обычному покупателю без флага поведение не меняется.
+try { const __appQO = require('electron').app; if (__appQO?.isPackaged) { for (const k of Object.keys(process.env)) { if (k.startsWith('BLITZ_') && (BLITZ_E2E_MODE || k !== 'BLITZ_ENABLE_SANDBOX')) delete process.env[k]; } } } catch (e) { noteSwallowedError(e); }
 const Startup230 = require('./startup230.js'); try { Startup230.enableNodeCompileCache({ dir: require('node:path').join(require('electron').app.getPath('userData'), 'compile-cache') }); } catch (e) { noteSwallowedError(e); } const { performance } = require('node:perf_hooks'); // 2.3.0 п.155: compile cache до остальных локальных require
 performance.mark('blitz-start');
 // 2.2.6 smoke #9 (11 Dec 2026): ранний лог запуска — если Playwright снова
 // зависнет на electron.launch, в логе будет видно, дошёл ли main.js до старта.
 try { console.log('[BOOT] Blitz Stats main.js start pid=' + process.pid + ' platform=' + process.platform); } catch (e) { noteSwallowedError(e);}
-const { app, BrowserWindow, ipcMain, dialog, globalShortcut, Tray, Menu, clipboard, ClipboardItem, nativeImage, shell, screen, safeStorage, crashReporter, session, nativeTheme, powerMonitor, utilityProcess, desktopCapturer, net: electronNet } = require('electron'); if (app.isPackaged) { for (const k of Object.keys(process.env)) { if (k.startsWith('BLITZ_') && k !== 'BLITZ_ENABLE_SANDBOX') delete process.env[k]; } } // safeStorage — шифрование ключей (dev-security P0); ПБК2-230 + фаза23-C: упакованная сборка вычищает все BLITZ_* (кроме BLITZ_ENABLE_SANDBOX — только усиливает песочницу) ДО первого чтения и загрузки остальных модулей: BLITZ_TEST_* (FEED_URL/ICON_CMD/INTEGRITY_PUBKEY/AI_GATEWAY_URL) и нетестовые BLITZ_PERF/BLITZ_SHOTS, чьи TEST ONLY блоки перезаписывали apiKey/аккаунт/сессию и закрывали приложение, с ПК покупателя не действуют; dev/xvfb хуки сохраняют; main не растёт — одна строка
+const { app, BrowserWindow, ipcMain, dialog, globalShortcut, Tray, Menu, clipboard, ClipboardItem, nativeImage, shell, screen, safeStorage, crashReporter, session, nativeTheme, powerMonitor, utilityProcess, desktopCapturer, net: electronNet } = require('electron'); if (app.isPackaged) { for (const k of Object.keys(process.env)) { if (k.startsWith('BLITZ_') && (BLITZ_E2E_MODE || k !== 'BLITZ_ENABLE_SANDBOX')) delete process.env[k]; } } // safeStorage — шифрование ключей (dev-security P0); ПБК2-230 + фаза23-C: упакованная сборка вычищает все BLITZ_* (кроме BLITZ_ENABLE_SANDBOX — только усиливает песочницу) ДО первого чтения и загрузки остальных модулей: BLITZ_TEST_* (FEED_URL/ICON_CMD/INTEGRITY_PUBKEY/AI_GATEWAY_URL) и нетестовые BLITZ_PERF/BLITZ_SHOTS, чьи TEST ONLY блоки перезаписывали apiKey/аккаунт/сессию и закрывали приложение, с ПК покупателя не действуют; dev/xvfb хуки сохраняют; main не растёт — одна строка
 const path = require('node:path');
 const fs = require('node:fs');
 // Распил main.js порция 1 (2.3.0): чистые функции/константы — в
@@ -185,7 +186,7 @@ const { autoUpdater } = require('electron-updater');
 const parseJsonSafe = (s) => { try { return JSON.parse(s); } catch (_e) { return null; } }; const parseJsonOrThrow = (s) => { const v = parseJsonSafe(s); if (v === null && String(s).trim() !== 'null') throw new Error('json-parse'); return v; }; const testJson = parseJsonOrThrow; // ППЕРФ230: битый JSON сети/файла — null/честный throw теста, не сырой SyntaxError
 // 2.2.6 (D-M1, Q02): тестовый режим (любой BLITZ_TEST_*) — диалоги об ошибках и перезагрузке в нём не показываются, чтобы автотесты под
 // xvfb не висели в ожидании клика.
-function isTestMode() { try { return !app.isPackaged && Object.keys(process.env).some((k) => k.indexOf('BLITZ_TEST') === 0); } catch (e) { return false; } } /* DH1926D16-ZHM02 тестовый режим в packaged не включается средой */
+function isTestMode() { try { return BLITZ_E2E_MODE || (!app.isPackaged && Object.keys(process.env).some((k) => k.indexOf('BLITZ_TEST') === 0)); } catch (e) { return BLITZ_E2E_MODE; } } /* Ф45-B: в e2e модальные диалоги/отчёты подавлены тем же гейтом; адреса/ключи по-прежнему только testOverride вне packaged */ /* DH1926D16-ZHM02 тестовый режим в packaged не включается средой */
 // DH1714-LO02–LO04: единый гейт тестовых env-переопределений адресов,
 // ключей и mock-режимов — только вне packaged. Env вычищается при старте
 // упакованной сборки, но каждое место использования обязано быть закрыто
@@ -218,7 +219,7 @@ if (SectionA4.argvFlagBeforeDashDash(process.argv, '--unregister-protocol')) { /
   process.exit(removed ? 0 : 1);
 }
 // DH22: причина второго запуска передаётся первому экземпляру.
-const gotSingleInstanceLock = app.requestSingleInstanceLock({ reason: SectionA4.argvFlagBeforeDashDash(process.argv, '--hidden') ? 'hidden' : 'launch', hidden: SectionA4.argvFlagBeforeDashDash(process.argv, '--hidden') }); // П25CI-PE08
+const gotSingleInstanceLock = BLITZ_E2E_MODE ? true : app.requestSingleInstanceLock({ reason: SectionA4.argvFlagBeforeDashDash(process.argv, '--hidden') ? 'hidden' : 'launch', hidden: SectionA4.argvFlagBeforeDashDash(process.argv, '--hidden') }); // П25CI-PE08; Ф45-B: в e2e лок не запрашиваем — профиль одноразовый (--user-data-dir аудита), зависший держатель лока прошлого прогона не должен съедать окно второго экземпляра (process.exit(0) без окна = firstWindow timeout #32); покупательский лок не тронут
 // 2.2.7 (строка меню): стандартное меню Electron «Файл Правка Вид Окно Справка» не нужно — всё управление уже в интерфейсе. null убирает
 // строку меню у всех окон. Меню трея это не трогает — оно задаётся отдельно и продолжает работать.
 try {
@@ -279,7 +280,7 @@ function removeDeferredDeepLink(done) {
   try { const cur = Array.isArray(store.pendingDeepLinks) ? store.pendingDeepLinks : []; const key = JSON.stringify(done); const left = cur.filter((x) => JSON.stringify(x) !== key); if (left.length !== cur.length) { setStoreField('pendingDeepLinks', left); saveStore(); } } catch (e) { noteSwallowedError(e); }
 }
 let pendingShowOnReady = false, pendingWidgetOnReady = false; // DH0909-DF01: показ/виджет до ready откладываются в whenReady
-let startHiddenPending = startHidden; let trayRescueArmed = startHidden; // П24BC-MH09: спасение окна при мёртвом трее — только пока окно ни разу не показывалось // П23BR-GF02: скрытый старт одноразовый — потребляется первым ready-to-show, пересоздание окна по действию пользователя показывается
+let startHiddenPending = BLITZ_E2E_MODE ? false : startHidden; let trayRescueArmed = BLITZ_E2E_MODE ? false : startHidden; /* Ф45-B: --hidden в e2e не прячет главное окно */ // П24BC-MH09: спасение окна при мёртвом трее — только пока окно ни разу не показывалось // П23BR-GF02: скрытый старт одноразовый — потребляется первым ready-to-show, пересоздание окна по действию пользователя показывается
 if (!gotSingleInstanceLock) {
   // 2.2.6 smoke #11 (11 Dec 2026): второй экземпляр обязан выйти МГНОВЕННО и детерминированно. app.quit() до 'ready' ненадёжен: выход может
   // отложиться до ready, а зависший второй экземпляр выглядит в дыме ровно как зависший первый: процесс жив, inspector подключён, окна нет,
@@ -370,7 +371,7 @@ try {
   // установщике протокол также прописан через build.protocols. ПBI19-230: portable распаковывается в %TEMP% — регистрировать протокол на
   // временный exe нельзя: после уборки TEMP ссылка мертва, а ассоциация украдена у установленной копии. DH13: граница разделителя —
   // TempEvil не считается portable.
-  const protoPortable = isPortableExe(); // П25CZ-RD03: единый источник portable (guard корня TEMP и разбор значения флага), второй копии логики нет
+  const protoPortable = BLITZ_E2E_MODE ? true : isPortableExe(); // Ф45-B: в e2e регистрацию протокола и синхронный reg.exe (timeout 3 с до окна) пропускаем, protocolRegistered честно null; П25CZ-RD03: единый источник portable (guard корня TEMP и разбор значения флага), второй копии логики нет
   const isDefaultProto = protoPortable ? true
     : (protoArgs ? app.isDefaultProtocolClient('blitz-stats', process.execPath, protoArgs) : app.isDefaultProtocolClient('blitz-stats'));
   const existingHandlerZBB = () => {
@@ -643,7 +644,7 @@ try {
   // снова включены при программном рендере.
   gpuSafeModeAuto = boot.marker.gpuSafeMode === true && boot.marker.gpuSafeModeAuto === true;
   gpuSafeModeJustEnabled = boot.autoSafeMode;
-  if (boot.disableHw || consumed.disable) {
+  if (BLITZ_E2E_MODE || boot.disableHw || consumed.disable) { /* Ф45-B: CI без GPU/дисплея — программный рендер сразу, не после серии крашей; ready-to-show не ждёт GPU-процесс */
     app.disableHardwareAcceleration();
     hwAccelerationDisabled = true;
     try { console.log('[BOOT] программный рендер: gpuSafeMode=' + boot.disableHw + ' auto=' + boot.autoSafeMode + ' oneTime=' + consumed.disable + ' unstableBoots=' + boot.unstableBoots); } catch (e) { noteSwallowedError(e);}
@@ -694,7 +695,7 @@ function noteRendererCrash(kind) {
 // Windows-раннерах (процесс стартует, debugger подключается, но окно так и не появляется — 0/18 комбинаций); на Linux, где песочница не
 // включалась, тот же тест проходит 18/18. Прямой запуск на реальном ПК работает и с песочницей, и без неё. Per-window sandbox: true в окнах
 // остаётся — изоляция рендереров сохраняется. Включить обратно — только через BLITZ_ENABLE_SANDBOX=1, после зелёного дыма с песочницей.
-if (process.env.BLITZ_ENABLE_SANDBOX === '1' && process.platform === 'win32') { try { app.enableSandbox(); } catch (e) { noteSwallowedError(e); /* старые версии Electron */ } }
+if (!BLITZ_E2E_MODE && process.env.BLITZ_ENABLE_SANDBOX === '1' && process.platform === 'win32') /* Ф45-B: enableSandbox в e2e не включаем даже при env — известный hang electron.launch на Windows-раннерах (smoke #9 выше) */ { try { app.enableSandbox(); } catch (e) { noteSwallowedError(e); /* старые версии Electron */ } }
 
 // ---------- error.log + непойманные ошибки (dev-security P0) ----------
 // Реализует пакет github-ops2/error-reports (exe-error-log-addendum.md, фрагменты 1–4: error.log, IPC log-renderer-error/open-error-log,
@@ -2676,6 +2677,7 @@ function freeDiskBytesMinInner230() { const dirs = []; try { dirs.push(app.getPa
   } catch (e) { return Stability.FLAG_DEFAULTS[name] === true; }
 }
 async function refreshFeatureFlags() {
+  if (BLITZ_E2E_MODE) return false; // Ф45-B: флаги канала — фоновая сеть, в e2e выкл
   try {
     const text = await fetchJson(DIRECT_UPDATE_BASE + '/flags.json', 8000);
     const parsed = Stability.parseFeatureFlags(text);
@@ -3180,6 +3182,7 @@ function analyticsClient() {
   return analyticsClientCache;
 }
 function trackAnalytics(event, props) {
+  if (BLITZ_E2E_MODE) return; // Ф45-B: аналитика — фоновая сеть, в e2e выкл
   try {
     const client = analyticsClient();
     if (!client.track(event, props)) return;
@@ -3595,6 +3598,7 @@ function catchUpBackgroundWork230() {
   } catch (e) { noteSwallowedError(e); }
 }
 function startDiagnostics() {
+  if (BLITZ_E2E_MODE) return; // Ф45-B: самодиагностика/отчёты — фоновая сеть, в e2e выкл
   try {
     if (diagRuntime.diagIntervalTimer || !diagnosticsEnabled()) return;
     // Первый прогон — через 15 с после запуска (П25CN-PW04: таймер хранится, stop снимает).
@@ -3786,6 +3790,7 @@ async function integrityCheckForDiagnostics(forceFresh) {
 }
 // Автопроверка при запуске: ключевые файлы первыми, полная — следом в фоне (покрытие не сокращается).
 function startIntegrityChecks() {
+  if (BLITZ_E2E_MODE) return; // Ф45-B: целостность/ремонт канала — фоновая сеть и диск, в e2e выкл
   try {
     try { const journalPath = path.join(repairStagingDir(), 'repair-journal.json'); const rec = Integrity.recoverRepairJournal(journalPath, { appDir: integrityAppDir() }); if (rec?.recovered) logUpdater('integrity repair journal rolled back at launch: ' + (rec.restored || []).length + ' файлов'); } catch (e) { logUpdater('integrity journal recover error: ' + (e?.message ? e.message : e)); } // 2.2.9: оборванный ремонт откатывается по журналу
     // Подготовленный ремонт мог пережить перезапуск/отказ UAC: возвращаем кнопку применения.
@@ -4285,6 +4290,7 @@ function refreshTaskbarIconInner230(reason) {
   })();
 }
 function maybeRefreshTaskbarIconOnVersionChange() {
+  if (BLITZ_E2E_MODE) return; // Ф45-B: ie4uinit/ярлыки первого запуска в e2e не трогаем
   try {
     if (store.taskbarIconRefreshedVersion === APP_VERSION) return;
     // First launch of a new version: the saved lastVersion differs (or this is a first run, lastSeenVersion === null). Same version again
@@ -5038,7 +5044,7 @@ async function validateLicenseOnline(reason) { await keysReadyPromise; // ПК-2
   return licenseValidateInFlight;
 }
 function startLicenseValidation() {
-  if (licenseValidateTimer || quitting) return; // П27GA-XD01
+  if (BLITZ_E2E_MODE || licenseValidateTimer || quitting) return; // П27GA-XD01; Ф45-B: онлайн-валидация лицензии в e2e выкл
   validateLicenseOnline('startup').catch((e) => { noteSwallowedError(e); });
   licenseValidateTimer = setInterval(() => { if (quitting || screenLocked) return; if (!anyVisibleWindow230() && !backgroundWorkDue230(lastBackgroundLicenseAt230)) return; lastBackgroundLicenseAt230 = Date.now(); validateLicenseOnline('interval').catch((e) => { noteSwallowedError(e); }); }, LICENSE_VALIDATE_INTERVAL_MS); // DH1029D16-ZAY04 в трее/на батарее редко, tombstone цел
   if (licenseValidateTimer.unref) licenseValidateTimer.unref();
@@ -5486,6 +5492,7 @@ function applyAutostart() {
 // Запуск приложения: НЕ слепой re-assert. Пишем только когда план говорит (переезд пути, нормализация аргументов, legacy, уборка
 // деактивированного остатка при выключенной настройке); отключение в Windows не перекрываем никогда.
 function reconcileAutostart() {
+  if (BLITZ_E2E_MODE) return; // Ф45-B: автозапуск/реестр в e2e не трогаем
   try {
     const { exe, plan } = autostartPlan();
     if (plan.syncDesired !== null && store.settings && store.settings.autostart !== plan.syncDesired) {
@@ -5664,7 +5671,7 @@ function refreshTrayMenu() {
 let trayClickTimer = null; let mainShowGenerationPJ = 0; function cancelPendingTrayClickPJ() { mainShowGenerationPJ += 1; if (trayClickTimer) { clearTimeout(trayClickTimer); trayClickTimer = null; } } // П29PJ29-PJ04 явный показ/скрытие отменяет отложенный клик трея
 let trayCreateAttempts = 0;
 function createTray() {
-  if (quitting) return; // DH09: трей-призрак после will-quit не создаём
+  if (BLITZ_E2E_MODE || quitting) return; // DH09: трей-призрак после will-quit не создаём; Ф45-B: трей в e2e не создаём (Shell на CI без дисплея не блокирует и не держит процесс)
   if (tray?.isDestroyed?.()) tray = null; // DH08: Explorer restart
   if (tray) return;
   try {
@@ -6403,6 +6410,7 @@ function updateDiscordPresence() {
   } catch (e) { noteSwallowedError(e); /* Discord — best effort, не роняет broadcast */ }
 }
 async function restartDiscordPresence() {
+  if (BLITZ_E2E_MODE) return; // Ф45-B: Discord IPC в e2e выкл
   try { await discordPresence.stop(); } catch (e) { noteSwallowedError(e);}
   try { await discordPresence.start(); } catch (e) { noteSwallowedError(e);}
 }
@@ -6443,7 +6451,7 @@ function suspendHotkeys(capturing) {
   return { ok: true, capturing: isCapturingHotkey };
 }
 function startGameWatcher() {
-  if (gameWatcher) return;
+  if (BLITZ_E2E_MODE || gameWatcher) return; // Ф45-B: поллинг процессов игры в e2e выкл
   try {
     gameWatcher = GameDetect.createGameWatcher({
       pollMs: 5000,
@@ -9498,7 +9506,7 @@ async function loadAverages(force) {
   averagesLoading = loadingPromise;
   try { return await loadingPromise; } finally { if (averagesLoading === loadingPromise) averagesLoading = null; }
 }
-function maybeLoadAverages() { loadAverages(false).catch((e) => { noteSwallowedError(e); }); }
+function maybeLoadAverages() { if (BLITZ_E2E_MODE) return; loadAverages(false).catch((e) => { noteSwallowedError(e); }); } // Ф45-B: средние BlitzKit — фоновая сеть, в e2e выкл
 // Процентили и «средний игрок» по танкам (п.77/304) — зеркало сайта.
 function computePercentileView(coreStats) {
   if (!P1Features || !averagesMem?.tanks) return { available: false, rows: [], note: 'Эталонные средние ещё загружаются.' };
@@ -12724,6 +12732,7 @@ function stagingCheckGate(result) {
   return {};
 }
 async function checkForUpdates(manual, internal) {
+  if (BLITZ_E2E_MODE) { updateCheckState = { state: 'disabled', detail: 'Проверка обновлений отключена в e2e-режиме.', checkedAt: new Date().toISOString() }; return { ok: false, reason: 'e2e', message: 'Проверка обновлений отключена в e2e-режиме.' }; } // Ф45-B: updater классом выкл в e2e — старт (+8 с), интервал, wake и retry все идут сюда; ручной клик аудита получает честный отказ без сети
   if (quitting && internal !== true) return { ok: false, reason: 'quitting', message: 'Приложение завершается — проверка обновлений не запускается.' }; // П27GA-XD06: отложенный запуск и retry поверх сброса store не идут
   if (!manual && screenLocked && internal !== true) { scheduleUpdateRetry(15 * 60 * 1000); return { ok: false, reason: 'screen-locked', message: 'Экран заблокирован — автоматическая проверка обновлений отложена.' }; } // ПDH0009D16-SD03: любой авто-вызывающий классом, не только таймеры
   const __otaPlatform = OtaMax230.otaPlatformGate(process.platform, testOverride('BLITZ_TEST_FEED_URL')); // ПDIFFC1: не-Windows без запроса канала
@@ -13851,7 +13860,7 @@ function createMainWindow() {
   mainWin = new BrowserWindow({
     width: initW, height: initH, x: initX, y: initY,
     minWidth: mainWa ? Math.min(900, mainWa.width) : 900, minHeight: mainWa ? Math.min(600, mainWa.height) : 600,
-    frame: true, resizable: true, show: false, autoHideMenuBar: true, backgroundColor: windowBgColor(store.settings, nativeTheme?.shouldUseDarkColors), // П23BC-ER07 + П26DP-SM02
+    frame: true, resizable: true, show: BLITZ_E2E_MODE, autoHideMenuBar: true, /* Ф45-B: в e2e окно видимо сразу при создании, показ не зависит от ready-to-show/GPU первого кадра; покупатель — show:false + ready-to-show как раньше */ backgroundColor: windowBgColor(store.settings, nativeTheme?.shouldUseDarkColors), // П23BC-ER07 + П26DP-SM02
     title: 'Blitz Stats', icon: path.join(__dirname, 'assets', 'icon.ico'),
     // Поток 3, п.115: sandbox: true — preload.js использует только
     // contextBridge + ipcRenderer и в песочнице работает (см. шапку
@@ -13934,6 +13943,7 @@ function createMainWindow() {
     if (!isMainFrame || code === -3 || mainWin !== win || quitting || mainLoadDialogOpen) return; // EC03-230: ERR_ABORTED — reload, не ошибка
     logUpdater('main window did-fail-load: code=' + code + ' desc=' + desc);
     try { if (!win.isDestroyed() && !win.isVisible()) win.show(); } catch (e) { noteSwallowedError(e); /* ignore */ }
+    if (BLITZ_E2E_MODE) return; // Ф45-B: модальный диалог ошибки загрузки в e2e не вешает аудит, окно уже показано выше, причина в логе
     mainLoadDialogOpen = true;
     try {
       guardedMessageBox(() => dialog.showMessageBox(win && !win.isDestroyed() ? win : null, { type: 'error', title: trU('dialog.loadFailTitle'), message: trU('dialog.loadFailMsg').replace('{desc}', () => String(desc || (trU('dialog.errorWord') + ' ' + code))) /* П29QX29-QX08 $&/$' дословно */, buttons: [trU('dialog.restart'), trU('common.close')], defaultId: 0, cancelId: 1 })).then((r) => {
@@ -13992,6 +14002,7 @@ function createMainWindow() {
   });
   hardenWebContents(mainWin.webContents, 'local-main', 'главное окно'); // П26DY-TO05: защита до контента; фронт L: контекстное меню/Ctrl+F/F5
   mainWin.loadFile(path.join(__dirname, 'renderer', 'index.html'), { query: { mode: 'full' } });
+  if (BLITZ_E2E_MODE) { const e2eShowTimer = setTimeout(() => { if (!quitting && !widgetMode && mainWin === win && !win.isDestroyed() && !win.isVisible()) win.show(); }, 3000); if (e2eShowTimer.unref) e2eShowTimer.unref(); } // Ф45-B: страховка показа, если ready-to-show на CI так и не пришёл
   // П23AV-EB01: второго обработчика context-menu нет — пункты П6 №134 влиты в меню hardenWebContents выше.
   // widget-v2 p.13: --hidden (autostart) — окно не показывается вообще.
   mainWin.once('ready-to-show', () => {
@@ -15282,10 +15293,10 @@ app.whenReady().then(() => {
   deferAfterShow(() => maybeLoadAverages()); // п.304 + п.45
   try { reconcileAutostart(); } catch (e) { noteSwallowedError(e); } // пакет 6д + П27ET-VM03 изоляция шага старта
   try { removeAppMenu(null); } catch (e) { noteSwallowedError(e); } // П27ET-VM03
-  try { createMainWindow(); } catch (e) { noteSwallowedError(e); try { console.log('[BOOT] createMainWindow failed: ' + (e?.message)); } catch (e2) { noteSwallowedError(e2); } } // FT17-230: сбой окна не хоронит трей/хоткеи/таймеры
+  try { createMainWindow(); } catch (e) { noteSwallowedError(e); try { console.log('[BOOT] createMainWindow failed: ' + (e?.message)); } catch (e2) { noteSwallowedError(e2); } if (BLITZ_E2E_MODE) setTimeout(() => { if (!quitting && (!mainWin || mainWin.isDestroyed())) { createMainWindow(); if (mainWin && !mainWin.isDestroyed()) mainWin.show(); } }, 1000); } // FT17-230: сбой окна не хоронит трей/хоткеи/таймеры; Ф45-B: в e2e одна повторная попытка создания+показа через 1 с
   try { createTray(); } catch (e) { noteSwallowedError(e); /* трей — best effort */ }
   // DH0909-DF01: отложенные до ready показ/виджет (клик по значку/open-url/second-instance при скрытом автозапуске).
-  if (pendingWidgetOnReady && !quitting) { pendingWidgetOnReady = false; pendingShowOnReady = false; try { setWidgetMode(true); } catch (e) { noteSwallowedError(e); } }
+  if (!BLITZ_E2E_MODE && pendingWidgetOnReady && !quitting) { pendingWidgetOnReady = false; /* Ф45-B: виджет на старте в e2e не подменяет главное окно */ pendingShowOnReady = false; try { setWidgetMode(true); } catch (e) { noteSwallowedError(e); } }
   else if (pendingShowOnReady && !quitting) { pendingShowOnReady = false; startHiddenPending = false; /* DH1449-IU02: явный показ до ready — deep-links не silent */ try { if (mainWin && !mainWin.isDestroyed()) { if (mainWin.isMinimized()) mainWin.restore(); mainWin.show(); mainWin.focus(); } } catch (e) { noteSwallowedError(e); } }
   /* П26EC-UC06: отложенный показ прошлого выхода (свежий, до 7 дней)
      выполняется даже при скрытом автозапуске; протухший чистится молча. */
@@ -15307,7 +15318,7 @@ app.whenReady().then(() => {
   if (pendingLicensePaths.length) { const initialLic = pendingLicensePaths.splice(0); setTimeout(() => { importLicensePathsSequential(initialLic).finally(() => removeDeferredFileImports(deferredFileImportsQueued.filter((x) => x.kind === 'license'))); }, 700); } // П23AV-EB03 + П25BX-NY06 + П27ET-VM04
   // Jump List панели задач (Windows): быстрые действия через deep-link.
   try {
-    if (process.platform === 'win32' && app.setJumpList && !process.defaultApp && !isPortableExe()) jumpListOk = app.setJumpList(jumpListTasks()) === true; // EC10-230: portable/dev задачи не регистрируем
+    if (!BLITZ_E2E_MODE && process.platform === 'win32' && app.setJumpList && !process.defaultApp && !isPortableExe()) jumpListOk = app.setJumpList(jumpListTasks()) === true; // EC10-230: portable/dev задачи не регистрируем; Ф45-B: jump list в e2e не регистрируем
   } catch (e) { noteSwallowedError(e); /* jump list — best effort */ }
   try { console.log('[BOOT] main window created'); } catch (e) { noteSwallowedError(e);}
   // ПА 2.2.8: краш-луп после обновления — честный экран вместо тишины:
@@ -15329,7 +15340,7 @@ app.whenReady().then(() => {
   try { applyWidgetHotkey(); } catch (e) { noteSwallowedError(e); } // FT18-230: сбой хоткея не хоронит остальные шаги старта
   try { if (gameWatcherNeeded()) startGameWatcher(); } catch (e) { noteSwallowedError(e); } try { a13svc().syncTimer(); } catch (e) { console.log('[a13] timer: ' + (e?.message)); } try { a12svc().syncWatcher(); } catch (e) { console.log('[a12] watcher: ' + (e?.message)); } deferAfterShow(() => scheduleStreamResume({ scan: true })); // П27ET-VM03 + DH0644-VK03 + П28LL28-LO01: шаги старта не внутри комментария; ДОЗАП-СТРИМ230: прерванный fill дозаполняется фоном после первого экрана
   deferAfterShow(() => restartDiscordPresence().catch((e) => { noteSwallowedError(e); })); // п.45
-  deferAfterShow(() => { if (hwidLicense.isTrialServerConfigured(TrialClient)) { if (!licenseChangeInFlight) TrialClient.checkTrial(Object.assign({}, trialDeps(), { startup: true })).then(() => broadcast()).catch((e) => { noteSwallowedError(e); }); } }); // п.45
+  deferAfterShow(() => { if (!BLITZ_E2E_MODE && hwidLicense.isTrialServerConfigured(TrialClient)) /* Ф45-B: серверный триал на старте в e2e выкл */ { if (!licenseChangeInFlight) TrialClient.checkTrial(Object.assign({}, trialDeps(), { startup: true })).then(() => broadcast()).catch((e) => { noteSwallowedError(e); }); } }); // п.45
   deferAfterShow(() => { startDiagnostics(); wiring230().syncObs().catch((e) => { noteSwallowedError(e); }); }); // 2.2.6 + п.45: первый прогон всё равно через 15 с
   // 2.2.8 (А2 п.28/31): флаги из канала фоном; дампы — только за флагом.
   deferAfterShow(() => refreshFeatureFlags().then(() => { applyWidgetShape(); return uploadCrashDumps(); }).catch((e) => { noteSwallowedError(e); })); // п.45; флаг widgetShape из канала применяется без перезапуска

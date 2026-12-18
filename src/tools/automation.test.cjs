@@ -307,7 +307,10 @@ test('ПА-3: wgBase обычный режим — настоящий URL без
     }
     // Фаза31: isTestMode/wgBase читают app.isPackaged (тестовый режим
     // в packaged не включается средой) — harness даёт app как в main.
-    const wgBase = new Function('app', src + '\n; return wgBase;')({ isPackaged: false }); // nosemgrep: blitz-no-eval blitz-new-function -- тест: извлечение функции из исходника main.js
+    const wgBase = new Function('app', 'BLITZ_E2E_MODE', src + '\n; return wgBase;')(
+      { isPackaged: false },
+      false,
+    ); // nosemgrep: blitz-no-eval blitz-new-function -- тест: извлечение функции из исходника main.js
     assert.equal(wgBase('eu'), 'https://api.wotblitz.eu');
     assert.equal(wgBase('na'), 'https://api.wotblitz.com');
     assert.equal(wgBase('asia'), 'https://api.wotblitz.asia');

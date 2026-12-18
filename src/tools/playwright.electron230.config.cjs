@@ -18,7 +18,12 @@ module.exports = {
   // (класс ППАК230: Program Files / «C:\Пользователи\...» не должны ломать).
   freshProfile: true,
   profileDirName: 'Blitz Stats профиль e2e',
-  launchArgs: [],
+  // Фаза 45 фронт A (#32): Windows CI без реального GPU — Chromium
+  // GPU/software-rasterizer путь мог вешать первый запуск до
+  // launch/firstWindow timeout 60с; --no-first-run убирает
+  // first-run ветки Chromium. Аргументы только для аудита/smoke,
+  // покупательский запуск приложения не меняется.
+  launchArgs: ['--disable-gpu', '--disable-software-rasterizer', '--no-first-run'],
   env: { BLITZ_E2E: '1' },
   // Что smoke обязан увидеть в главном окне упакованного приложения.
   expect: {

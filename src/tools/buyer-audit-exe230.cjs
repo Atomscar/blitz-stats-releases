@@ -1,5 +1,13 @@
 // buyer-audit-exe230.cjs — С12/DEL-H2 (2.3.0): buyer-аудит
 // УПАКОВАННОГО .exe через Playwright `_electron` (executablePath).
+// Фаза 45 фронт A: корень buyer #32 — launch/firstWindow timeout 60с,
+// finally rmSync профиля бросал EBUSY (declarative_performance_
+// observer.db) и маскировал исходную ошибку, app=null не закрыт,
+// deadline очищен после throw, node висел на дочерних до step
+// timeout 12 мин. Теперь: cleanup никогда не бросает (retry +
+// warning в progress), launch/firstWindow — раздельные этапы,
+// при ошибке процесс приложения убивается, stdout/stderr — в
+// evidence buyer-audit-app.log, main выходит exit 1 форсом.
 // Фаза 1: свежий профиль, дефолты БЕЗ предвключения (урок 2.2.6),
 // welcome + настройки ключей/лицензии + инвентарь каждой контролы
 // (клик по безопасным; опасные — честный skipped-danger, не PASS).
@@ -37,10 +45,6 @@ function withTimeout(promise, ms, label) {
   });
   return Promise.race([promise, limit]).finally(() => clearTimeout(timer));
 }
-async function closeApp(app) {
-  if (!app) return;
-  await withTimeout(app.close(), 15000, 'app.close').catch(() => null);
-}
 // Прогресс пишется ДО рискованного шага: даже при убийстве job по
 // timeout артефакт называет последний этап и уже снятые скриншоты.
 function writeProgress(outDir, stage, extra) {
@@ -55,6 +59,191 @@ function writeProgress(outDir, stage, extra) {
   } catch (_) {
     /* прогресс не должен ронять аудит */
   }
+}
+// Фаза 45: stdout/stderr приложения и диагнозы запуска — в evidence
+// файл рядом с progress, чтобы следующий провал был с причиной, а
+// не голый timeout. Запись evidence никогда не роняет аудит.
+function appendAppLog(outDir, phase, stream, chunk) {
+  if (!outDir) return;
+  try {
+    fs.mkdirSync(outDir, { recursive: true });
+    fs.appendFileSync(
+      path.join(outDir, 'buyer-audit-app.log'),
+      '[' + new Date().toISOString() + '] ' + phase + ' ' + stream + ': ' + String(chunk),
+    );
+  } catch (_) {
+    /* evidence не должен ронять аудит */
+  }
+}
+// Warning cleanup пишется В progress, но этап и исходную ошибку не
+// затирает: предыдущий progress сохраняется, добавляется поле.
+function writeCleanupWarning(outDir, warning) {
+  console.error('[BUYER-AUDIT] WARNING cleanup: ' + warning);
+  if (!outDir) return;
+  try {
+    fs.mkdirSync(outDir, { recursive: true });
+    const file = path.join(outDir, 'buyer-audit-progress.json');
+    let prev = { stage: 'cleanup-warning' };
+    try {
+      prev = JSON.parse(fs.readFileSync(file, 'utf8'));
+    } catch (_) {
+      prev = { stage: 'cleanup-warning' };
+    }
+    fs.writeFileSync(
+      file,
+      JSON.stringify(
+        Object.assign({}, prev, {
+          cleanupWarning: warning,
+          cleanupWarningAt: new Date().toISOString(),
+        }),
+        null,
+        2,
+      ),
+    );
+  } catch (_) {
+    /* warning уже в консоли, progress не должен ронять аудит */
+  }
+}
+// Фаза 45 (#32): cleanup профиля НИКОГДА не бросает и не маскирует
+// исходную ошибку. EBUSY/EPERM (Chromium держит .db профиля после
+// timeout) — retry внутри rmSync, после исчерпания — warning в
+// progress, не throw. rmImpl — только для seeded proof-теста.
+function cleanupProfile(dir, outDir, rmImpl) {
+  if (config.keepProfile) return { ok: true, kept: true };
+  try {
+    (rmImpl || fs.rmSync)(dir, {
+      recursive: true,
+      force: true,
+      maxRetries: 10,
+      retryDelay: 500,
+    });
+    return { ok: true };
+  } catch (err) {
+    const code = err?.code ? err.code : '?';
+    const warning = 'профиль не удалён после retry (' + code + '): ' + dir + ' — ' + err?.message;
+    writeCleanupWarning(outDir, warning);
+    return { ok: false, warning, code };
+  }
+}
+// Фаза 45 (#32): при ошибке launch/firstWindow процесс приложения
+// убивается сразу, а не висит дочерним до step timeout. app=null
+// (launch не вернул приложение) — честный диагноз: убивать некого,
+// Playwright процесс не exposed, завершение гарантирует force
+// exit в main.
+function killApp(app, phase, outDir) {
+  if (!app) {
+    const reason = 'app=null: Playwright не вернул приложение, процесс не exposed, убивать некого';
+    appendAppLog(outDir, phase, 'diagnosis', reason + '\n');
+    return { killed: false, reason };
+  }
+  try {
+    const proc = app.process();
+    if (!proc || typeof proc.kill !== 'function') {
+      const reason = 'app.process() без kill: процесс приложения недоступен';
+      appendAppLog(outDir, phase, 'diagnosis', reason + '\n');
+      return { killed: false, reason };
+    }
+    const ok = proc.kill();
+    appendAppLog(outDir, phase, 'diagnosis', 'app process kill pid=' + (proc.pid || '?') + '\n');
+    return { killed: ok !== false, pid: proc.pid || null };
+  } catch (err) {
+    const reason = 'kill app process не удался: ' + err?.message;
+    appendAppLog(outDir, phase, 'diagnosis', reason + '\n');
+    return { killed: false, reason };
+  }
+}
+async function closeApp(app, phase, outDir) {
+  if (!app) return;
+  let closing;
+  try {
+    closing = app.close();
+  } catch (_) {
+    killApp(app, phase || 'close', outDir);
+    return;
+  }
+  await withTimeout(closing, 15000, 'app.close').catch(() =>
+    killApp(app, phase || 'close', outDir),
+  );
+}
+// Подписка на stdout/stderr сразу после launch, ДО firstWindow:
+// зависание окна тогда оставляет вывод приложения в evidence.
+function attachAppOutput(app, outDir, phase) {
+  const state = { tail: '' };
+  try {
+    const proc = app.process();
+    for (const stream of ['stdout', 'stderr']) {
+      if (typeof proc?.[stream]?.on === 'function') {
+        proc[stream].on('data', (chunk) => {
+          const text = String(chunk);
+          state.tail = (state.tail + text).slice(-8000);
+          appendAppLog(outDir, phase, stream, text);
+        });
+      }
+    }
+    if (typeof proc?.on === 'function') {
+      proc.on('exit', (code, signal) => {
+        appendAppLog(outDir, phase, 'exit', 'code=' + code + ' signal=' + signal + '\n');
+      });
+    }
+  } catch (err) {
+    appendAppLog(outDir, phase, 'diagnosis', 'stdout/stderr недоступны: ' + err?.message + '\n');
+  }
+  return state;
+}
+// Фаза 45 (#32): launch и firstWindow — РАЗДЕЛЬНЫЕ этапы progress
+// (раньше один fresh:launch на оба, место timeout не названо).
+// Ошибка любого — исходная ошибка сохранена в тексте, процесс
+// убит (если app есть), диагноз и хвост вывода — в progress/log.
+async function launchApp(_electron, env, profileDir, outDir, phase) {
+  writeProgress(outDir, phase + ':launch');
+  let app = null;
+  try {
+    app = await _electron.launch({
+      executablePath: env.exePath,
+      args: ['--user-data-dir=' + profileDir].concat(config.launchArgs),
+      env: Object.assign({}, process.env, config.env),
+      timeout: config.timeoutMs,
+    });
+  } catch (err) {
+    const message = String(err?.message || err);
+    const diagnosis =
+      'launch не вернул app (app=null): процесс приложения Playwright не exposed, ' +
+      'stdout/stderr недоступны, убивать некого; завершение — force exit в main';
+    appendAppLog(outDir, phase, 'diagnosis', diagnosis + '\n');
+    writeProgress(outDir, phase + ':launch-failed', { error: message, diagnosis });
+    throw new Error(phase + ' launch failed: ' + message + ' [' + diagnosis + ']');
+  }
+  const output = attachAppOutput(app, outDir, phase);
+  let pid = null;
+  try {
+    pid = app.process().pid || null;
+  } catch (_) {
+    pid = null;
+  }
+  writeProgress(outDir, phase + ':firstWindow', { pid });
+  let win;
+  try {
+    win = await app.firstWindow({ timeout: config.timeoutMs });
+  } catch (err) {
+    const message = String(err?.message || err);
+    const kill = killApp(app, phase, outDir);
+    writeProgress(outDir, phase + ':firstWindow-failed', {
+      error: message,
+      killed: kill.killed,
+      pid,
+      appOutputTail: output.tail.slice(-2000),
+    });
+    throw new Error(
+      phase +
+        ' firstWindow failed: ' +
+        message +
+        ' [app process kill: ' +
+        JSON.stringify(kill) +
+        ']',
+    );
+  }
+  writeProgress(outDir, phase + ':firstWindow-ok', { pid });
+  return { app, win, output };
 }
 const DANGER_RE =
   /удалить|сбросить|сброс|обновить сейчас|установить|купить|оплатить|активировать|выйти|закрыть приложение|delete|reset|uninstall|buy|pay|activate|quit/i;
@@ -327,20 +516,16 @@ function probeInPage(screenId) {
 // buyer-audit-fixture230): матрица экранов×тем + DOM-пробник каждого
 // снимка. Отсутствующая обязательная вкладка = проблема аудита.
 async function runFixturePhase(_electron, env, outDir, problems) {
-  writeProgress(outDir, 'fixture:launch');
   const profile = freshProfileDir(config.seed + '-fixture');
   writeFixtureProfile(profile.dir);
   let app = null;
+  let completed = false;
   const screenshots = [];
   const domProbes = [];
   try {
-    app = await _electron.launch({
-      executablePath: env.exePath,
-      args: ['--user-data-dir=' + profile.dir].concat(config.launchArgs),
-      env: Object.assign({}, process.env, config.env),
-      timeout: config.timeoutMs,
-    });
-    const win = await app.firstWindow({ timeout: config.timeoutMs });
+    const launched = await launchApp(_electron, env, profile.dir, outDir, 'fixture');
+    app = launched.app;
+    const win = launched.win;
     win.on('pageerror', (err) => problems.push('fixture pageerror: ' + err.message));
     await win.waitForLoadState('domcontentloaded', { timeout: config.timeoutMs });
     await win.waitForTimeout(600);
@@ -387,10 +572,14 @@ async function runFixturePhase(_electron, env, outDir, problems) {
       domProbes.push(probe);
       problems.push(...probe.problems);
     }
+    completed = true;
     return { state, screenshots, domProbes };
   } finally {
-    if (app) await closeApp(app);
-    if (!config.keepProfile) fs.rmSync(profile.dir, { recursive: true, force: true });
+    if (app) {
+      if (completed) await closeApp(app, 'fixture', outDir);
+      else killApp(app, 'fixture', outDir);
+    }
+    cleanupProfile(profile.dir, outDir);
   }
 }
 
@@ -405,15 +594,10 @@ async function runAudit(env, opts) {
   if (profile.entriesBefore.length) throw new Error('профиль не свежий: ' + profile.dir);
   const problems = [];
   let app = null;
-  writeProgress(outDir, 'fresh:launch');
   try {
-    app = await _electron.launch({
-      executablePath: env.exePath,
-      args: ['--user-data-dir=' + profile.dir].concat(config.launchArgs),
-      env: Object.assign({}, process.env, config.env),
-      timeout: config.timeoutMs,
-    });
-    const win = await app.firstWindow({ timeout: config.timeoutMs });
+    const launched = await launchApp(_electron, env, profile.dir, outDir, 'fresh');
+    app = launched.app;
+    const win = launched.win;
     win.on('pageerror', (err) => problems.push('pageerror: ' + err.message));
     await win.waitForLoadState('domcontentloaded', { timeout: config.timeoutMs });
     writeProgress(outDir, 'fresh:first-screenshot');
@@ -591,7 +775,7 @@ async function runAudit(env, opts) {
       inventory: { total: summary.total, by: summary.by, dead: summary.dead, rows: summary.rows },
       ok: summary.ok && problems.length === 0,
     };
-    await closeApp(app);
+    await closeApp(app, 'fresh', outDir);
     app = null;
     const fixture = await runFixturePhase(_electron, env, outDir, problems);
     report.fixture = fixture.state;
@@ -602,8 +786,10 @@ async function runAudit(env, opts) {
       fs.writeFileSync(path.join(outDir, 'buyer-audit.json'), JSON.stringify(report, null, 2));
     return report;
   } finally {
-    if (app) await closeApp(app);
-    if (!config.keepProfile) fs.rmSync(profile.dir, { recursive: true, force: true });
+    // app не null здесь = путь ошибки (успех закрыл и обнулил выше):
+    // убиваем процесс, а не ждём graceful close зависшего приложения.
+    if (app) killApp(app, 'fresh', outDir);
+    cleanupProfile(profile.dir, outDir);
   }
 }
 
@@ -660,11 +846,19 @@ async function main() {
     );
     process.exit(1);
   }, deadlineMs);
+  // Фаза 45 (#32): deadline НЕ очищается до выхода процесса, а
+  // ошибка аудита завершает процесс форсом exit 1 сразу: раньше
+  // finally clearTimeout снимал единственную границу и node висел
+  // на дочерних процессах Electron до step timeout 12 мин.
+  void deadline;
   let report;
   try {
     report = await runAudit(env, { outDir });
-  } finally {
-    clearTimeout(deadline);
+  } catch (err) {
+    const message = String(err?.message || err);
+    writeProgress(outDir, 'failed', { error: message });
+    console.error('[BUYER-AUDIT] FAIL: ' + message);
+    process.exit(1);
   }
   writeProgress(outDir, 'done', { screenshots: report.screenshots });
   console.log(
@@ -677,16 +871,17 @@ async function main() {
   );
   if (!report.ok) {
     console.error('[BUYER-AUDIT] FAIL: ' + JSON.stringify(report.inventory.dead));
-    process.exitCode = 1;
-    return;
+    process.exit(1);
   }
   console.log('[BUYER-AUDIT] PASS: свежий профиль, дефолты, 0 мёртвых контролов');
+  process.exit(0);
 }
 
 if (require.main === module) {
   main().catch((err) => {
     console.error('[BUYER-AUDIT] FAIL seed=' + config.seed + ': ' + err.message);
-    process.exitCode = 1;
+    // Форс: дочерние процессы Electron не должны держать аудит.
+    process.exit(1);
   });
 }
 
@@ -711,4 +906,10 @@ module.exports = {
   deadlineMsFromEnv,
   withTimeout,
   writeProgress,
+  cleanupProfile,
+  killApp,
+  closeApp,
+  launchApp,
+  attachAppOutput,
+  appendAppLog,
 };

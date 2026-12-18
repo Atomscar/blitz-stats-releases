@@ -31,7 +31,9 @@ test('ПБК3: reg.exe — абсолютный System32, не голое имя
 });
 
 test('ПБК2: packaged purge BLITZ_* (фаза23-C: и BLITZ_PERF/BLITZ_SHOTS) стоит до первого чтения хука', () => {
-  const purgeIdx = main.indexOf("k.startsWith('BLITZ_') && k !== 'BLITZ_ENABLE_SANDBOX'");
+  const purgeIdx = main.indexOf(
+    "k.startsWith('BLITZ_') && (BLITZ_E2E_MODE || k !== 'BLITZ_ENABLE_SANDBOX')",
+  );
   const firstHookIdx = main.search(/process\.env\.BLITZ_TEST_[A-Z_]/);
   assert.ok(purgeIdx > 0, 'purge найден в main.js');
   // Ф31: прямых чтений process.env.BLITZ_TEST_* нет — хуки только через
