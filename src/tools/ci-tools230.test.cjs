@@ -176,3 +176,34 @@ test('С3: имена пакетов, пути worktree, домены владе
     'renderer',
   ]);
 });
+
+test('Ф55E: renderer inline под потолком, подписи периода/формы — класс .nwl, вкладки не рвут слова', () => {
+  const fs = require('node:fs');
+  const path = require('node:path');
+  const inline = require('./renderer-inline-ratchet.cjs');
+  // Seeded: inventory считает только inline-скрипты, не внешние и не CSS.
+  const seeded = inline.inventory(
+    '<style>.nwl{white-space:nowrap}</style><script>const a=1;</script>' +
+      '<script src="x.js"></script><script>const b=22;</script>',
+  );
+  assert.equal(seeded.inlineBlocks, 2);
+  assert.equal(seeded.inlineBytes, 'const a=1;const b=22;'.length);
+  assert.deepEqual(seeded.external, ['x.js']);
+  const html = fs.readFileSync(path.join(__dirname, '..', 'renderer', 'index.html'), 'utf8');
+  const inv = inline.inventory(html);
+  assert.ok(
+    inv.inlineBytes <= inline.CEILING_INLINE_BYTES,
+    'inline ' + inv.inlineBytes + ' > потолка ' + inline.CEILING_INLINE_BYTES,
+  );
+  // Ф55D: ряд вкладок переносится целиком, слово не рвётся посредине.
+  assert.match(html, /\.tabnav\{[^}]*flex-wrap:wrap/);
+  assert.match(html, /\.tabnav \.btn\{[^}]*min-width:min-content;overflow-wrap:normal/);
+  // Ф55D/E: «Период» и «Форма по» одной строкой классом из CSS,
+  // не inline-стилем внутри шаблона (иначе inline снова вырастет).
+  assert.match(
+    html,
+    /\.nwl\{display:flex;gap:8px;align-items:center;font-size:14px;white-space:nowrap;flex:none\}/,
+  );
+  assert.equal((html.match(/<label class=nwl[ >]/g) || []).length, 2);
+  assert.ok(!html.includes('font-size:14px;white-space:nowrap;flex:none"'));
+});

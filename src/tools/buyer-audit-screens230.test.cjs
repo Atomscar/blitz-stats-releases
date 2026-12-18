@@ -1730,10 +1730,69 @@ test('Ф55C: баннер ключа стабилизируется до мат�
     { deadlineMs: 5, pollMs: 1 },
   );
   assert.equal(never.found, false);
-  // Ожидание стоит в fixture-фазе до цикла тем, проблема поименна.
-  const waitAt = auditSrc.indexOf('await waitForKeyBanner(win)');
+  // Ф55G (buyer #45): пассивное ожидание на главной баннер не
+  // ловит в принципе — он рождается от getVehicles при первом
+  // рендере «Техники» (renderer vehiclesHtml → updateMsg).
+  // Seeded-продукт: баннера нет, пока не кликнута tabVehicles;
+  // после клика появляется не сразу и переживает возврат на
+  // tabMain. Стабилизация обязана пройти этот путь до матрицы.
+  assert.match(index, /window\.blitz\.getVehicles\(false\)/);
+  const clicks = [];
+  let bannerPollsAfterVehicles = 0;
+  const productWin = {
+    evaluate: async (fn, arg) => {
+      if (fn === A.auditClickTabInPage) {
+        clicks.push(arg);
+        return true;
+      }
+      assert.equal(fn, A.keyBannerInPage);
+      if (!clicks.includes('tabVehicles')) return false;
+      bannerPollsAfterVehicles += 1;
+      return bannerPollsAfterVehicles >= 3;
+    },
+  };
+  const stabilized = await A.stabilizeKeyBanner(productWin, {
+    deadlineMs: 5000,
+    pollMs: 1,
+    mainDeadlineMs: 5000,
+  });
+  assert.equal(stabilized.found, true);
+  assert.equal(stabilized.visitedVehicles, true);
+  assert.equal(stabilized.returnedMain, true);
+  assert.deepEqual(clicks, ['tabVehicles', 'tabMain']);
+  // Вкладки «Техника» нет — found=false поименно, без ожидания.
+  const noTab = await A.stabilizeKeyBanner(
+    { evaluate: async () => false },
+    { deadlineMs: 5, pollMs: 1 },
+  );
+  assert.equal(noTab.found, false);
+  assert.equal(noTab.visitedVehicles, false);
+  assert.equal(noTab.attempts, 0);
+  // Баннер так и не появился после «Техники» — found=false, но
+  // аудит всё равно возвращается на «Статистику» поименно.
+  const noBannerClicks = [];
+  const noBanner = await A.stabilizeKeyBanner(
+    {
+      evaluate: async (fn, arg) => {
+        if (fn === A.auditClickTabInPage) {
+          noBannerClicks.push(arg);
+          return true;
+        }
+        return false;
+      },
+    },
+    { deadlineMs: 5, pollMs: 1 },
+  );
+  assert.equal(noBanner.found, false);
+  assert.equal(noBanner.visitedVehicles, true);
+  assert.equal(noBanner.returnedMain, true);
+  assert.deepEqual(noBannerClicks, ['tabVehicles', 'tabMain']);
+  // Стабилизация стоит в fixture-фазе до цикла тем, проблема
+  // поименна; голого пассивного ожидания в fixture больше нет.
+  const waitAt = auditSrc.indexOf('await stabilizeKeyBanner(win)');
   const themesAt = auditSrc.indexOf('for (const theme of AUDIT_THEMES)');
-  assert.ok(waitAt > 0 && themesAt > waitAt, 'waitForKeyBanner до матрицы тем');
+  assert.ok(waitAt > 0 && themesAt > waitAt, 'stabilizeKeyBanner до матрицы тем');
+  assert.ok(!auditSrc.includes('await waitForKeyBanner(win);'), 'пассивное ожидание убрано');
   assert.match(auditSrc, /баннер ключа «Введите ключ Wargaming API» не появился/);
   assert.match(auditSrc, /fixtureKeyBannerWait/);
 });

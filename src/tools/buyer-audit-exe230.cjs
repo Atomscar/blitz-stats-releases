@@ -2081,16 +2081,26 @@ async function waitForDomId(win, id, opts) {
   }
 }
 
-// Фаза 55 фронт C (buyer #44): баннер ключа «Введите ключ
-// Wargaming API» на fixture-профиле без ключа появляется
-// асинхронно (ответ обновления), а не с первым рендером:
-// screen-main-theme-premium был снят до баннера (виден поиск),
-// остальные 29 тематических кадров — после. Эталон такого кадра
-// зависит от тайминга, а не от продукта. Перед матрицей тем аудит
-// ждёт баннер с дедлайном поименно: не дождался — проблема аудита
-// поименно, а не тихий снимок в промежуточном состоянии. Баннер
-// не прячется и не подделывается: fixture без ключа обязан его
-// показать, ожидание только убирает гонку захвата.
+// Фаза 55 фронт C (buyer #44) + фронт G (buyer #45): баннер ключа
+// «Введите ключ Wargaming API» на fixture-профиле без ключа НЕ
+// появляется сам на вкладке «Статистика» ни за какой дедлайн
+// (buyer #45: пассивное ожидание 15 с, 58–59 попыток, found=false
+// на обоих раннерах). Корень по коду: баннер — это updateMsg из
+// ответа getVehicles (renderer vehiclesHtml: первый рендер
+// «Техники» без вида зовёт getVehicles(false), main fetchVehicles
+// без ключа возвращает requireApiKey no-key с этим текстом,
+// renderer ставит updateMsg и перерисовывается; .notice дальше
+// видна на всех вкладках). Автообновление на главной no-key в
+// updateMsg не ставит (только api-error), поэтому состояние
+// детерминированно меняется между первым кадром матрицы
+// (main/premium без баннера) и вторым (vehicles/premium с ним).
+// Честная стабилизация — не длиннее ждать, а до матрицы пройти
+// тот же покупательский путь, который матрица всё равно проходит
+// вторым кадром: вкладка «Техника» → ожидание баннера с дедлайном
+// → возврат на «Статистику» → баннер подтверждён уже на главной.
+// Баннер не прячется и не подделывается: это реальное состояние
+// fixture без ключа после посещения «Техники»; не дождались или
+// вкладки нет — проблема аудита поименно, кадры не эталоны.
 function keyBannerInPage() {
   return [...document.querySelectorAll('.notice')].some((el) => {
     const rect = el.getBoundingClientRect();
@@ -2126,6 +2136,70 @@ async function waitForKeyBanner(win, opts) {
       return { found: false, attempts, waitedMs: Date.now() - startedAt, lastError };
     await sleep(pollMs);
   }
+}
+
+function auditClickTabInPage(tabId) {
+  const tab = document.getElementById(tabId);
+  if (!tab) return false;
+  tab.click();
+  return true;
+}
+
+// Фаза 55 фронт G: стабилизация баннера ключа до матрицы тем
+// честной навигацией покупателя (см. корень выше): «Техника»
+// триггерит getVehicles/no-key, ожидание с дедлайном ловит
+// реальный баннер, возврат на «Статистику» и повторное ожидание
+// доказывают, что первый тематический кадр (main/premium) уже в
+// том же состоянии, что остальные 29. Любой шаг не удался —
+// found=false с фактами visitedVehicles/returnedMain/lastError
+// поименно, вызывающая фаза пишет проблему, а не маскирует её.
+async function stabilizeKeyBanner(win, opts) {
+  const o = opts || {};
+  const startedAt = Date.now();
+  let visitedVehicles = false;
+  let returnedMain = false;
+  let lastError = null;
+  try {
+    visitedVehicles = await evaluateWithNavigationRetry(
+      win,
+      auditClickTabInPage,
+      'tabVehicles',
+      'fixture key banner vehicles tab',
+      o,
+    );
+  } catch (err) {
+    lastError = String(err?.message || err);
+  }
+  const waited = visitedVehicles
+    ? await waitForKeyBanner(win, o)
+    : { found: false, attempts: 0, lastError };
+  if (waited.lastError) lastError = waited.lastError;
+  if (visitedVehicles) {
+    try {
+      returnedMain = await evaluateWithNavigationRetry(
+        win,
+        auditClickTabInPage,
+        'tabMain',
+        'fixture key banner main tab',
+        o,
+      );
+    } catch (err) {
+      lastError = String(err?.message || err);
+    }
+  }
+  const onMain =
+    waited.found && returnedMain
+      ? await waitForKeyBanner(win, { ...o, deadlineMs: o.mainDeadlineMs ?? 5000 })
+      : { found: false, attempts: 0, lastError: null };
+  if (onMain.lastError) lastError = onMain.lastError;
+  return {
+    found: !!(waited.found && returnedMain && onMain.found),
+    attempts: waited.attempts + onMain.attempts,
+    waitedMs: Date.now() - startedAt,
+    lastError,
+    visitedVehicles: !!visitedVehicles,
+    returnedMain: !!returnedMain,
+  };
 }
 
 // Фаза 53 (buyer #42): смена темы честным покупательским путём.
@@ -3137,17 +3211,23 @@ async function runFixturePhase(deps, env, outDir, problems) {
     }
     // Фаза 52: шапка/шестерёнка/сторож поименно и на fixture.
     problems.push(...mainScreenProblems(first, 'fixture'));
-    // Фаза 55 фронт C: баннер ключа стабилизируется до первого
-    // тематического кадра (buyer #44: premium/main снят до него,
-    // остальные после — эталон зависел от тайминга).
-    writeProgress(outDir, 'fixture:wait-key-banner', { screenshots });
-    const keyBannerWait = await waitForKeyBanner(win);
+    // Фаза 55 фронт C+G: баннер ключа стабилизируется до первого
+    // тематического кадра честной навигацией «Техника» →
+    // «Статистика» (buyer #44: premium/main снят до баннера,
+    // остальные после; buyer #45: пассивное ожидание на главной
+    // баннер не ловит в принципе — он рождается от getVehicles).
+    writeProgress(outDir, 'fixture:stabilize-key-banner', { screenshots });
+    const keyBannerWait = await stabilizeKeyBanner(win);
     if (!keyBannerWait.found)
       problems.push(
         'fixture: баннер ключа «Введите ключ Wargaming API» не появился за ' +
           keyBannerWait.waitedMs +
           'мс (попыток=' +
           keyBannerWait.attempts +
+          ', вкладка «Техника» посещена=' +
+          keyBannerWait.visitedVehicles +
+          ', возврат на «Статистику»=' +
+          keyBannerWait.returnedMain +
           (keyBannerWait.lastError ? ', последняя ошибка=' + keyBannerWait.lastError : '') +
           ') — тематические кадры сняты в нестабилизированном состоянии, эталонами не являются',
       );
@@ -3672,6 +3752,8 @@ module.exports = {
   waitForDomId,
   keyBannerInPage,
   waitForKeyBanner,
+  auditClickTabInPage,
+  stabilizeKeyBanner,
   profileEvidence,
   probeInPage,
   summarizeDomProbe,
