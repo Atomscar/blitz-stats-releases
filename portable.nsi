@@ -225,6 +225,12 @@ SilentInstall silent
 !include "LogicLib.nsh"
 !include "WordFunc.nsh"
 !insertmacro GetFileVersion
+!insertmacro GetParameters
+; Ф56U: макроса GetDiskFreeSpace в FileFunc.nsh нет (release-build
+; #13: Invalid command на строке проверки места) — свободное место
+; даёт DriveSpace /D=F, единица /S=K (КБ, как порог 362351 ниже),
+; ошибка проверки — пустая строка, ветка ниже её пропускает.
+!insertmacro DriveSpace
 
 ; HY17: сообщения portable по языку системы (RU/EN), как установщик.
 LoadLanguageFile "${NSISDIR}\Contrib\Language files\English.nlf"
@@ -312,7 +318,7 @@ Function .onInit
   ; зависший PowerShell не вешает тихий запуск portable навсегда,
   ; timeout = exit 2 -> fallback tasklist ниже. PID лаунчера — через env:
   ; внутри job $PID чужой.
-  nsExec::ExecToStack '"$WINDIR\System32\WindowsPowerShell\v1.0\powershell.exe" -NoProfile -NonInteractive -Command "$$j=Start-Job -ScriptBlock { try { $$t = $$env:BLITZ_TEMP_DIR.TrimEnd('\\'); $$i = Get-Item -LiteralPath $$t -ErrorAction SilentlyContinue; if ($$i) { $$t = $$i.FullName.TrimEnd('\\') }; $$pat = [System.Management.Automation.WildcardPattern]::Escape($$t) + '\\BlitzStats-*\\Blitz Stats.exe'; $$p = Get-Process -Name 'Blitz Stats' -ErrorAction SilentlyContinue | Where-Object { $$_.Id -ne [int]$$env:BLITZ_LAUNCHER_PID -and ($$_.Path -eq $$null -or $$_.Path -like $$pat) }; if ($$p) { exit 1 } else { exit 0 } } catch { exit 2 } }; if (Wait-Job $$j -Timeout 10) { exit (Receive-Job $$j) } else { Stop-Job $$j -Force; exit 2 }"
+  nsExec::ExecToStack '"$WINDIR\System32\WindowsPowerShell\v1.0\powershell.exe" -NoProfile -NonInteractive -Command "$$j=Start-Job -ScriptBlock { try { $$t = $$env:BLITZ_TEMP_DIR.TrimEnd($\'\\$\'); $$i = Get-Item -LiteralPath $$t -ErrorAction SilentlyContinue; if ($$i) { $$t = $$i.FullName.TrimEnd($\'\\$\') }; $$pat = [System.Management.Automation.WildcardPattern]::Escape($$t) + $\'\\BlitzStats-*\\Blitz Stats.exe$\'; $$p = Get-Process -Name $\'Blitz Stats$\' -ErrorAction SilentlyContinue | Where-Object { $$_.Id -ne [int]$$env:BLITZ_LAUNCHER_PID -and ($$_.Path -eq $$null -or $$_.Path -like $$pat) }; if ($$p) { exit 1 } else { exit 0 } } catch { exit 2 } }; if (Wait-Job $$j -Timeout 10) { exit (Receive-Job $$j) } else { Stop-Job $$j -Force; exit 2 }"'
   Pop $0
   Pop $1
   ${If} $0 != 0
@@ -322,7 +328,7 @@ Function .onInit
     ; честное «проверка недоступна» с сообщением, как прежде.
     System::Call 'kernel32::SetEnvironmentVariableW(w "BLITZ_TASKLIST_EXE", w "$WINDIR\System32\tasklist.exe")'
     ClearErrors
-    nsExec::ExecToStack '"$WINDIR\System32\WindowsPowerShell\v1.0\powershell.exe" -NoProfile -NonInteractive -Command "$$j=Start-Job -ScriptBlock { try { $$o=& $$env:BLITZ_TASKLIST_EXE /FI 'IMAGENAME eq Blitz Stats.exe' /FI ('PID ne ' + $$env:BLITZ_LAUNCHER_PID) /NH; if ($$LASTEXITCODE -ne 0) { exit 2 }; if ($$o -match '^Blitz Stats\.exe') { exit 1 } else { exit 0 } } catch { exit 2 } }; if (Wait-Job $$j -Timeout 10) { exit (Receive-Job $$j) } else { Stop-Job $$j -Force; exit 2 }"'
+    nsExec::ExecToStack '"$WINDIR\System32\WindowsPowerShell\v1.0\powershell.exe" -NoProfile -NonInteractive -Command "$$j=Start-Job -ScriptBlock { try { $$o=& $$env:BLITZ_TASKLIST_EXE /FI $\'IMAGENAME eq Blitz Stats.exe$\' /FI ($\'PID ne $\' + $$env:BLITZ_LAUNCHER_PID) /NH; if ($$LASTEXITCODE -ne 0) { exit 2 }; if ($$o -match $\'^Blitz Stats\.exe$\') { exit 1 } else { exit 0 } } catch { exit 2 } }; if (Wait-Job $$j -Timeout 10) { exit (Receive-Job $$j) } else { Stop-Job $$j -Force; exit 2 }"'
     Pop $0
     Pop $1
     ${If} $0 != 0
@@ -381,7 +387,7 @@ Section "Run"
   AddSize 362351 ; DH1914D16-ZHH05 размер распаковки назван, как у установщика
   ; DH1914D16-ZHH05: свободное место TEMP проверяется до распаковки,
   ; нехватка называется причиной, а не общим «не удалась» после паузы.
-  ${GetDiskFreeSpace} "$TEMP" $0
+  ${DriveSpace} "$TEMP" "/D=F /S=K" $0
   ${If} $0 != ""
     StrLen $1 $0
     ${If} $1 <= 6
@@ -446,7 +452,7 @@ Section "Run"
   relaunch_wait:
   ; П28JM-ZW01: проверка relaunch ограничена job 10 с, как .onInit;
   ; таймаут = exit 2, распаковка сохраняется (П26DU-TD01 ниже).
-  nsExec::ExecToStack '"$WINDIR\System32\WindowsPowerShell\v1.0\powershell.exe" -NoProfile -NonInteractive -Command "$$j=Start-Job -ScriptBlock { $$p=Get-Process -Name 'Blitz Stats' -ErrorAction SilentlyContinue | Where-Object { $$_.Id -ne [int]$$env:BLITZ_LAUNCHER_PID -and $$_.Path -eq $$env:BLITZ_EXTRACT_EXE }; if ($$p) { exit 1 } else { exit 0 } }; if (Wait-Job $$j -Timeout 10) { exit (Receive-Job $$j) } else { Stop-Job $$j -Force; exit 2 }"'
+  nsExec::ExecToStack '"$WINDIR\System32\WindowsPowerShell\v1.0\powershell.exe" -NoProfile -NonInteractive -Command "$$j=Start-Job -ScriptBlock { $$p=Get-Process -Name $\'Blitz Stats$\' -ErrorAction SilentlyContinue | Where-Object { $$_.Id -ne [int]$$env:BLITZ_LAUNCHER_PID -and $$_.Path -eq $$env:BLITZ_EXTRACT_EXE }; if ($$p) { exit 1 } else { exit 0 } }; if (Wait-Job $$j -Timeout 10) { exit (Receive-Job $$j) } else { Stop-Job $$j -Force; exit 2 }"'
   Pop $1
   Pop $2
   ${If} $1 == 1

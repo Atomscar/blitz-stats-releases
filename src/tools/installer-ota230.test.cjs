@@ -18,8 +18,13 @@ const portable = read(path.join(ROOT, 'portable.nsi'));
 const main = read(path.join(SRC, 'main.js'));
 
 test('зеркало installer/portable байт-в-байт как desktop', () => {
+  // Ф56U: единственное законное различие деревьев — путь приложения:
+  // зеркало src\, desktop src-build\ (фронт T требует именно так);
+  // всё остальное обязано совпадать байт-в-байт.
+  const fd = '$' + '{__FILEDIR__}';
+  const normalize = (t) => t.split(`${fd}\\src-build\\`).join(`${fd}\\src\\`);
   for (const f of ['installer.nsi', 'portable.nsi']) {
-    assert.equal(read(path.join(MIRROR, f)), read(path.join(ROOT, f)), f);
+    assert.equal(normalize(read(path.join(MIRROR, f))), normalize(read(path.join(ROOT, f))), f);
   }
 });
 
