@@ -18,10 +18,16 @@ const {
   diffManifest,
 } = require('./screenshot-diff.cjs');
 
+// Ф55K: aaRef-подпись кандидата (плитки 16x16, суммы нулевые —
+// валидатору важны формат и длина под размеры кадра).
+const aaRef1280x800 = require('node:zlib')
+  .deflateSync(Buffer.alloc(Math.ceil(1280 / 16) * Math.ceil(800 / 16) * 3 * 2))
+  .toString('base64');
 const good = {
   'tab-main.png': {
     sha256: 'a'.repeat(64),
     maskedSha256: 'b'.repeat(64),
+    aaRef: aaRef1280x800,
     masks: [],
     width: 1280,
     height: 800,
@@ -72,6 +78,7 @@ test('Ф55 seeded: размер чужого раннера — FAIL поиме�
     problems: [],
     changed: [],
     maskedOnly: [],
+    aaOnly: [],
     excluded: [],
   });
   // Ф55 фронт C: хэш при тех же размерах без maskedSha256 —
@@ -305,6 +312,9 @@ test('Ф55C: 01-after-clicks исключён из эталонов поимен
   const entry = {
     sha256: 'a'.repeat(64),
     maskedSha256: 'b'.repeat(64),
+    aaRef: require('node:zlib')
+      .deflateSync(Buffer.alloc(Math.ceil(1008 / 16) * Math.ceil(689 / 16) * 3 * 2))
+      .toString('base64'),
     masks: [],
     width: 1008,
     height: 689,
@@ -382,4 +392,94 @@ test('Ф55I: маски на фактических цифрах buyer #47, ма
   assert.match(auditSrc, /document\.fonts\.ready/);
   assert.match(auditSrc, /im\.decode\(\)/);
   assert.match(auditSrc, /ae\.blur\(\)/);
+});
+
+test('Ф55K seeded: антиалиас-шум зелёный, реальное изменение красный поименно', () => {
+  const D = require('./screenshot-diff.cjs');
+  const name = 'screen-main-theme-premium.png';
+  const base = D.describe(encodePng(1008, 689), name);
+  assert.ok(D.aaRefSums(base.aaRef, 1008, 689), 'aaRef подпись валидна');
+  const manifest = { [name]: base };
+  const setPx = (raw, w, x, y, delta) => {
+    const i = y * (1 + w * 3) + 1 + x * 3;
+    raw[i] += delta;
+    raw[i + 1] += delta;
+    raw[i + 2] += delta;
+  };
+  // Шум как buyer #48: 76 px, delta 1-2 по одному каналу, углы
+  // карточек — 6 плиток вне масок времени (замер #46->#48: L1<=44,
+  // плитка-канал<=5; seeded в ~2,5 раза плотнее замера) — зелёно
+  // поименно aaOnly. Пороги плиток строже худшего бюджета
+  // delta/доли: концентрированный шум ниже красный сознательно.
+  const noise = {
+    [name]: D.describe(
+      encodePng(1008, 689, (raw, w) => {
+        const corners = [
+          [100, 100],
+          [300, 100],
+          [500, 100],
+          [100, 300],
+          [300, 300],
+          [500, 300],
+        ];
+        for (let k = 0; k < 76; k++) {
+          const [cx, cy] = corners[k % corners.length];
+          const i = (cy + Math.floor(k / corners.length)) * (1 + w * 3) + 1 + cx * 3;
+          raw[i] += k % 2 ? 2 : 1;
+        }
+      }),
+      name,
+    ),
+  };
+  const noiseDiff = D.diffManifest(noise, manifest);
+  assert.deepEqual(noiseDiff.problems, []);
+  assert.deepEqual(noiseDiff.aaOnly, [name]);
+  const noiseFacts = D.aaCompare(noise[name], base);
+  assert.equal(noiseFacts.aaOnly, true);
+  assert.ok(noiseFacts.maxTileChannel <= D.AA_TILE_CHANNEL_SUM_MAX);
+  assert.ok(noiseFacts.totalL1 <= D.AA_TOTAL_L1_MAX);
+  // Реальное изменение: блок 20x20 вне масок — красный поименно.
+  const block = {
+    [name]: D.describe(
+      encodePng(1008, 689, (raw, w) => {
+        for (let y = 100; y < 120; y++) for (let x = 100; x < 120; x++) setPx(raw, w, x, y, 200);
+      }),
+      name,
+    ),
+  };
+  const blockDiff = D.diffManifest(block, manifest);
+  assert.equal(blockDiff.problems.length, 1);
+  assert.match(blockDiff.problems[0], /антиалиас-допуск не пройден: L1=/);
+  assert.deepEqual(blockDiff.changed, [name]);
+  // Сильный одиночный пиксель вне масок — тоже красный, не шум.
+  const single = {
+    [name]: D.describe(
+      encodePng(1008, 689, (raw, w) => setPx(raw, w, 500, 300, 215)),
+      name,
+    ),
+  };
+  assert.equal(D.diffManifest(single, manifest).problems.length, 1);
+  // Концентрированный шум: те же 76 px delta=2 в одной плитке —
+  // красный: допуск только на разбросанный антиалиас углов.
+  const concentrated = {
+    [name]: D.describe(
+      encodePng(1008, 689, (raw, w) => {
+        for (let k = 0; k < 76; k++) setPx(raw, w, 100 + (k % 10), 100 + Math.floor(k / 10), 2);
+      }),
+      name,
+    ),
+  };
+  assert.equal(D.diffManifest(concentrated, manifest).problems.length, 1);
+  // Эталон без aaRef (до фронта K): шум допуска не получает.
+  const oldManifest = { [name]: { ...base, aaRef: undefined } };
+  const oldDiff = D.diffManifest(noise, oldManifest);
+  assert.equal(oldDiff.problems.length, 1);
+  assert.match(oldDiff.problems[0], /aaRef отсутствует или битый/);
+  // Кандидат без aaRef accept отклоняет поименно.
+  const noAa = validateCandidate({ [name]: { ...base, aaRef: undefined } });
+  assert.ok(noAa.some((problem) => /aaRef отсутствует или битый/.test(problem)));
+  assert.deepEqual(validateCandidate({ [name]: base }), []);
+  // Пороги поименно: delta и доля — наблюдаемый шум #48.
+  assert.equal(D.AA_MAX_CHANNEL_DELTA, 2);
+  assert.equal(D.AA_MAX_PIXEL_SHARE, 0.0002);
 });

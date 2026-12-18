@@ -218,9 +218,19 @@ async function screenshotFrameProbeInPage(timeoutMs) {
   try {
     const imgs = Array.from(document.images || []);
     const waitFonts = document.fonts?.ready ? document.fonts.ready : Promise.resolve();
+    // Фаза 55 фронт K (buyer #48): фронт I пропускал decode() у
+    // complete-картинок и молча снимал по истечении timeoutMs —
+    // windows-2025 00 снова незагружен (пустая плашка, нет BLITZ
+    // STATS, байт-в-байт эталон #46), windows-2022 загружен.
+    // Картинки шапки (логотип/заголовок) декодируются поименно
+    // всегда, даже complete: complete != отрисовано. Остальные —
+    // как раньше, только незавершённые.
+    const brandImgs = Array.from(
+      document.querySelectorAll('#logoHome img, #logoHomeWelcome img, img.hdr-title-img'),
+    );
     const waitImgs = Promise.all(
       imgs.map((im) =>
-        im.complete
+        im.complete && !brandImgs.includes(im)
           ? Promise.resolve()
           : im.decode
             ? im.decode().catch(() => {})
@@ -254,6 +264,36 @@ async function screenshotFrameProbeInPage(timeoutMs) {
     };
     requestAnimationFrame(step);
   });
+  // Фаза 55 фронт K: факты шапки поименно в диагнозе каждого
+  // кадра — гонка 00 видна по frame-probe, а не только глазами
+  // по PNG после прогона.
+  let headerBrand = null;
+  try {
+    const logoBox =
+      document.getElementById('logoHomeWelcome') || document.getElementById('logoHome');
+    const logoImg = logoBox ? logoBox.querySelector('img') : null;
+    const titleImg = document.querySelector('img.hdr-title-img');
+    const titleFallback = document.querySelector('.hdr-fallback');
+    const rectOf = (el) => {
+      if (!el) return null;
+      const rect = el.getBoundingClientRect();
+      return Math.round(rect.width) + 'x' + Math.round(rect.height);
+    };
+    headerBrand =
+      'logo=' +
+      (logoBox ? logoBox.id : 'absent') +
+      '/' +
+      rectOf(logoImg) +
+      '/natural=' +
+      (logoImg ? logoImg.naturalWidth + 'x' + logoImg.naturalHeight : 'absent') +
+      ' title=' +
+      rectOf(titleImg) +
+      '/natural=' +
+      (titleImg ? titleImg.naturalWidth + 'x' + titleImg.naturalHeight : 'absent') +
+      (titleFallback ? ' titleFallback=' + (titleFallback.textContent || '').trim() : '');
+  } catch (_) {
+    headerBrand = null;
+  }
   let runningAnimations = null;
   try {
     runningAnimations = document.getAnimations().filter((a) => a.playState === 'running').length;
@@ -276,6 +316,7 @@ async function screenshotFrameProbeInPage(timeoutMs) {
     focusBlurred,
     fontsReady,
     imagesPending,
+    headerBrand,
   };
 }
 function screenshotDiagnosis(frame) {
@@ -306,7 +347,9 @@ function screenshotDiagnosis(frame) {
     ' fontsReady=' +
     frame.fontsReady +
     ' imagesPending=' +
-    frame.imagesPending
+    frame.imagesPending +
+    ' headerBrand=' +
+    frame.headerBrand
   );
 }
 // Фаза 54 (buyer #43): открытые слои поименно для закрытия перед
@@ -2157,6 +2200,178 @@ async function waitForDomId(win, id, opts) {
 // Баннер не прячется и не подделывается: это реальное состояние
 // fixture без ключа после посещения «Техники»; не дождались или
 // вкладки нет — проблема аудита поименно, кадры не эталоны.
+// Фаза 55 фронт K (buyer #48): поименное ожидание отрисовки
+// заголовка/логотипа перед 00-default-screen. Корень гонки:
+// frame-probe фронта I ждал fonts.ready и img.decode() вообще,
+// но не саму шапку поименно, пропускал decode у complete и по
+// истечении 3 с снимал молча — windows-2025 00 незагружен
+// байт-в-байт как #46 (пустая плашка, нет BLITZ STATS, кнопки
+// шапки перетекли наверх), windows-2022 загружен. Сериализуется
+// в страницу, замыканий нет: логотип (#logoHomeWelcome на
+// welcome / #logoHome с аккаунтом) и заголовок img.hdr-title-img
+// обязаны быть complete, natural>0, видимы и не меньше поименных
+// размеров (логотип 64x64, на узком окне 48x48; заголовок
+// min(370px,100%) x ~44, на узком 269x32), decode() обеих
+// картинок дожидается даже при complete, затем два rAF — кадр
+// реально отрисован. Ошибка заголовка честно даёт текстовый
+// .hdr-fallback «Blitz Stats» продукта — ready с фактом
+// titleFallback поименно, diff против эталона разберётся сам.
+async function headerBrandInPage() {
+  const logoBox = document.getElementById('logoHomeWelcome') || document.getElementById('logoHome');
+  const logoImg = logoBox ? logoBox.querySelector('img') : null;
+  const titleImg = document.querySelector('img.hdr-title-img');
+  const titleFallback = document.querySelector('.hdr-fallback');
+  const headerTitle = document.querySelector('h1.hdr-title');
+  const decodeOne = (im) =>
+    im?.decode
+      ? Promise.race([
+          im.decode().catch(() => {}),
+          new Promise((resolve) => setTimeout(resolve, 1000)),
+        ])
+      : Promise.resolve();
+  await Promise.all([decodeOne(logoImg), decodeOne(titleImg)]);
+  await new Promise((resolve) => {
+    let count = 0;
+    const timer = setTimeout(resolve, 1000);
+    const step = () => {
+      count += 1;
+      if (count >= 2) {
+        clearTimeout(timer);
+        resolve();
+        return;
+      }
+      requestAnimationFrame(step);
+    };
+    requestAnimationFrame(step);
+  });
+  const factsOf = (el) => {
+    if (!el) return null;
+    const rect = el.getBoundingClientRect();
+    const style = getComputedStyle(el);
+    return {
+      width: Math.round(rect.width),
+      height: Math.round(rect.height),
+      visible:
+        rect.width > 0 &&
+        rect.height > 0 &&
+        style.display !== 'none' &&
+        style.visibility !== 'hidden' &&
+        Number(style.opacity) > 0,
+    };
+  };
+  const logoRect = factsOf(logoImg);
+  const titleRect = factsOf(titleImg);
+  const fallbackRect = factsOf(titleFallback);
+  const missing = [];
+  if (!logoBox) missing.push('logo-absent(logoHome/logoHomeWelcome)');
+  else if (!logoImg) missing.push('logo-img-absent(' + logoBox.id + ')');
+  else {
+    if (!logoImg.complete) missing.push('logo-not-complete');
+    if (!(logoImg.naturalWidth > 0 && logoImg.naturalHeight > 0)) missing.push('logo-natural-0');
+    if (!logoRect?.visible) missing.push('logo-hidden');
+    else if (logoRect.width < 40 || logoRect.height < 40)
+      missing.push('logo-rect-small(' + logoRect.width + 'x' + logoRect.height + '<40x40)');
+  }
+  const fallbackText = titleFallback ? (titleFallback.textContent || '').trim() : '';
+  if (titleFallback && fallbackText) {
+    if (!fallbackRect?.visible) missing.push('title-fallback-hidden');
+  } else if (!titleImg) missing.push('title-img-absent(img.hdr-title-img)');
+  else {
+    if (!titleImg.complete) missing.push('title-not-complete');
+    if (!(titleImg.naturalWidth > 0 && titleImg.naturalHeight > 0)) missing.push('title-natural-0');
+    if ((titleImg.alt || '') !== 'Blitz Stats')
+      missing.push('title-alt(' + (titleImg.alt || '') + ')');
+    if (!titleRect?.visible) missing.push('title-hidden');
+    else if (titleRect.width < 180 || titleRect.height < 18)
+      missing.push('title-rect-small(' + titleRect.width + 'x' + titleRect.height + '<180x18)');
+  }
+  const headerText = headerTitle ? (headerTitle.textContent || '').trim().replace(/\s+/g, ' ') : '';
+  if (!headerText) missing.push('header-text-empty(h1.hdr-title)');
+  return {
+    ready: missing.length === 0,
+    missing,
+    logoId: logoBox ? logoBox.id : null,
+    logoRect: logoRect ? logoRect.width + 'x' + logoRect.height : null,
+    logoNatural: logoImg ? logoImg.naturalWidth + 'x' + logoImg.naturalHeight : null,
+    titleRect: titleRect ? titleRect.width + 'x' + titleRect.height : null,
+    titleNatural: titleImg ? titleImg.naturalWidth + 'x' + titleImg.naturalHeight : null,
+    titleFallback: fallbackText || null,
+    headerText: headerText.slice(0, 80),
+  };
+}
+function headerBrandDiagnosis(waited) {
+  const probe = waited?.probe || {};
+  return (
+    'ready=' +
+    !!waited?.ready +
+    ' attempts=' +
+    (waited?.attempts ?? '?') +
+    ' waitedMs=' +
+    (waited?.waitedMs ?? '?') +
+    ' missing=[' +
+    (Array.isArray(probe.missing) ? probe.missing.join(',') : '?') +
+    '] logo=' +
+    probe.logoId +
+    '/' +
+    probe.logoRect +
+    '/natural=' +
+    probe.logoNatural +
+    ' title=' +
+    probe.titleRect +
+    '/natural=' +
+    probe.titleNatural +
+    (probe.titleFallback ? ' titleFallback=' + probe.titleFallback : '') +
+    ' headerText=' +
+    JSON.stringify(probe.headerText || '') +
+    (waited?.lastError ? ' lastError=' + waited.lastError : '')
+  );
+}
+// Ожидание шапки с дедлайном поименно, как waitForKeyBanner:
+// ready обязан держаться два опроса подряд с теми же размерами
+// логотипа/заголовка — перерендер между опросами не даёт снять
+// промежуточное состояние. Не дождались — ready=false с
+// диагнозом, вызывающий пишет проблему и всё равно снимает кадр
+// как доказательство, а не маскирует гонку.
+async function waitForHeaderBrand(win, opts) {
+  const o = opts || {};
+  const deadlineMs = o.deadlineMs ?? 15000;
+  const pollMs = o.pollMs ?? 100;
+  const startedAt = Date.now();
+  let attempts = 0;
+  let lastError = null;
+  let probe = null;
+  let stableKey = null;
+  let stablePolls = 0;
+  for (;;) {
+    attempts += 1;
+    try {
+      probe = await withTimeout(
+        win.evaluate(headerBrandInPage),
+        o.evaluateTimeoutMs ?? 5000,
+        'wait header brand',
+      );
+      lastError = null;
+    } catch (err) {
+      lastError = String(err?.message || err);
+      probe = null;
+    }
+    if (probe?.ready) {
+      const key =
+        probe.logoId + '|' + probe.logoRect + '|' + probe.titleRect + '|' + probe.titleFallback;
+      stablePolls = key === stableKey ? stablePolls + 1 : 1;
+      stableKey = key;
+      if (stablePolls >= 2)
+        return { ready: true, attempts, waitedMs: Date.now() - startedAt, probe, lastError };
+    } else {
+      stableKey = null;
+      stablePolls = 0;
+    }
+    if (Date.now() - startedAt >= deadlineMs)
+      return { ready: false, attempts, waitedMs: Date.now() - startedAt, probe, lastError };
+    await sleep(pollMs);
+  }
+}
+
 function keyBannerInPage() {
   return [...document.querySelectorAll('.notice')].some((el) => {
     const rect = el.getBoundingClientRect();
@@ -3413,6 +3628,17 @@ async function runAudit(env, opts) {
           auditStateDiagnosis('fresh', defaultProbe, waitedFresh),
       );
     }
+    // Фаза 55 фронт K: перед 00 поименно дождаться отрисовки
+    // заголовка/логотипа с дедлайном; не дождались — проблема с
+    // диагнозом, кадр всё равно снимается как доказательство.
+    writeProgress(outDir, 'fresh:wait-header-brand');
+    const headerBrandWait = await waitForHeaderBrand(win);
+    if (!headerBrandWait.ready) {
+      problems.push(
+        'fresh: заголовок/логотип шапки не отрисованы перед 00-default-screen: ' +
+          headerBrandDiagnosis(headerBrandWait),
+      );
+    }
     writeProgress(outDir, 'fresh:first-screenshot');
     const screenshots = [];
     if (outDir) {
@@ -3605,6 +3831,7 @@ async function runAudit(env, opts) {
       profileEntriesBefore: profile.entriesBefore,
       defaultsUntouched: true,
       auditState,
+      headerBrandWait,
       screenshots,
       afterClicksScreenshot,
       domProbes,
@@ -3808,6 +4035,9 @@ module.exports = {
   waitForDomId,
   keyBannerInPage,
   waitForKeyBanner,
+  headerBrandInPage,
+  waitForHeaderBrand,
+  headerBrandDiagnosis,
   auditClickTabInPage,
   stabilizeKeyBanner,
   profileEvidence,

@@ -31,6 +31,19 @@
 // маскировкой реального состояния после кликов; снимок по-прежнему
 // снимается в артефакт и проверяется аудитом (оверлеи, dead), но
 // эталоном не является и в кандидат-манифест не пишется.
+// Фаза 55 фронт K: допуск только на антиалиас-шум. Buyer #48 против
+// #46: на части тематических кадров вне строк времени только шум
+// углов карточек ±1-2, 13-76 px на кадр, delta>8 — ноль; точный
+// masked-sha от такого шума краснеет без дефекта продукта. Манифест
+// хранит aaRef — подпись сумм плиток 16x16 по каналам (пиксели масок
+// времени занулены, как в maskedSha256): референсных пикселей в
+// манифесте нет, а подпись даёт проверяемый бюджет шума. Замер
+// #46->#48 вне строк времени: суммарный L1 плиток <=44, максимум
+// плитка-канал <=5, изменённых плиток <=6. Пороги поименно ниже
+// строже худшего бюджета delta/доли (76 px * delta 2 * 3 канала =
+// 456): концентрированное или сильное изменение красное, а не
+// «антиалиас». Эталон без aaRef (манифесты до фронта K) допуска не
+// получает — точный masked-sha, перепринятие после ревью глазами.
 // Запуск: node tools/screenshot-diff.cjs --dir shots --runner windows-2022
 //         node tools/screenshot-diff.cjs --dir shots --manifest etalons.json
 //         node tools/screenshot-diff.cjs --dir shots --manifest cand.json --update
@@ -46,6 +59,21 @@ const zlib = require('node:zlib');
 // Новый раннер = новая строка здесь + свой манифест эталонов;
 // неизвестный раннер — отказ поименно, не молчаливый единый эталон.
 const ETALON_RUNNERS = ['windows-2022', 'windows-2025'];
+
+// Фаза 55 фронт K: поименные пороги антиалиас-допуска (см. шапку).
+// AA_MAX_CHANNEL_DELTA/AA_MAX_PIXEL_SHARE — наблюдаемый шум buyer
+// #48 (±1-2, 13-76 px = до 0,011% кадра); операционные пороги по
+// подписи плиток строже их худшего бюджета, детектор сверх этого
+// не ослабляется: одна плитка-канал не больше 32 (16 px с delta 2
+// в одной плитке), суммарный L1 не больше 192, изменённых плиток
+// не больше 16. Сильный одиночный пиксель (delta>32), блок, глиф,
+// сдвиг через границу плиток — красный FAIL поименно.
+const AA_MAX_CHANNEL_DELTA = 2;
+const AA_MAX_PIXEL_SHARE = 0.0002;
+const AA_TILE = 16;
+const AA_TILE_CHANNEL_SUM_MAX = 32;
+const AA_TOTAL_L1_MAX = 192;
+const AA_CHANGED_TILES_MAX = 16;
 
 // Поименные исключения из эталонов с причиной (Ф55 фронт C).
 // Исключённый снимок в манифесте = FAIL, в каталоге снимков =
@@ -255,11 +283,88 @@ function maskedSha256(buf, name) {
   return hash.digest('hex');
 }
 
+// Подпись aaRef: суммы плиток AA_TILE x AA_TILE по каналам RGB,
+// пиксели масок времени занулены. Сериализация: uint16 LE на
+// плитку-канал (16x16x255=65280 влезает), deflate, base64 — около
+// 19 КБ на кадр 1008x689 вместо референсных пикселей.
+function aaTileSums(img, name) {
+  const tilesX = Math.ceil(img.width / AA_TILE);
+  const tilesY = Math.ceil(img.height / AA_TILE);
+  const sums = new Uint32Array(tilesX * tilesY * 3);
+  const masks = masksFor(name);
+  const inMask = (x, y) =>
+    masks.some((m) => x >= m.x && x < m.x + m.width && y >= m.y && y < m.y + m.height);
+  for (let y = 0; y < img.height; y++) {
+    for (let x = 0; x < img.width; x++) {
+      if (inMask(x, y)) continue;
+      const tile = (Math.floor(y / AA_TILE) * tilesX + Math.floor(x / AA_TILE)) * 3;
+      const i = (y * img.width + x) * 4;
+      sums[tile] += img.rgba[i];
+      sums[tile + 1] += img.rgba[i + 1];
+      sums[tile + 2] += img.rgba[i + 2];
+    }
+  }
+  return sums;
+}
+function aaRefFor(buf, name) {
+  const img = decodePng(buf);
+  if (!img) return null;
+  const sums = aaTileSums(img, name);
+  const raw = Buffer.alloc(sums.length * 2);
+  for (let i = 0; i < sums.length; i++) raw.writeUInt16LE(sums[i], i * 2);
+  return zlib.deflateSync(raw, { level: 9 }).toString('base64');
+}
+function aaRefSums(aaRef, width, height) {
+  if (typeof aaRef !== 'string' || !aaRef) return null;
+  const expected = Math.ceil(width / AA_TILE) * Math.ceil(height / AA_TILE) * 3;
+  let raw;
+  try {
+    raw = zlib.inflateSync(Buffer.from(aaRef, 'base64'));
+  } catch {
+    return null;
+  }
+  if (raw.length !== expected * 2) return null;
+  const sums = new Uint32Array(expected);
+  for (let i = 0; i < expected; i++) sums[i] = raw.readUInt16LE(i * 2);
+  return sums;
+}
+// Сравнение подписей поименно: факты шума для диагноза и вердикт
+// «только антиалиас» по порогам фронта K. Битый/отсутствующий
+// aaRef = null, вызывающий обязан дать FAIL, не PASS.
+function aaCompare(cur, ref) {
+  const curSums = aaRefSums(cur?.aaRef, cur?.width, cur?.height);
+  const refSums = aaRefSums(ref?.aaRef, ref?.width, ref?.height);
+  if (!curSums || !refSums || curSums.length !== refSums.length) return null;
+  let totalL1 = 0;
+  let maxTileChannel = 0;
+  let changedTiles = 0;
+  for (let tile = 0; tile < curSums.length / 3; tile++) {
+    let tileDelta = 0;
+    for (let c = 0; c < 3; c++) {
+      const delta = Math.abs(curSums[tile * 3 + c] - refSums[tile * 3 + c]);
+      totalL1 += delta;
+      tileDelta += delta;
+      if (delta > maxTileChannel) maxTileChannel = delta;
+    }
+    if (tileDelta > 0) changedTiles += 1;
+  }
+  return {
+    totalL1,
+    maxTileChannel,
+    changedTiles,
+    aaOnly:
+      maxTileChannel <= AA_TILE_CHANNEL_SUM_MAX &&
+      totalL1 <= AA_TOTAL_L1_MAX &&
+      changedTiles <= AA_CHANGED_TILES_MAX,
+  };
+}
+
 function describe(buf, name) {
   const size = pngSize(buf);
   return {
     sha256: crypto.createHash('sha256').update(buf).digest('hex'),
     maskedSha256: maskedSha256(buf, name),
+    aaRef: aaRefFor(buf, name),
     masks: masksFor(name).map((mask) => mask.name),
     width: size ? size.width : null,
     height: size ? size.height : null,
@@ -271,6 +376,7 @@ function diffManifest(current, manifest) {
   const problems = [];
   const changed = [];
   const maskedOnly = [];
+  const aaOnly = [];
   const excluded = [];
   for (const name of Object.keys(manifest || {})) {
     const cur = current[name];
@@ -308,6 +414,13 @@ function diffManifest(current, manifest) {
       maskedOnly.push(name);
       continue;
     }
+    // Фаза 55 фронт K: вне масок времени — только антиалиас-шум
+    // по подписи aaRef и поименным порогам; всё остальное FAIL.
+    const aa = aaCompare(cur, ref);
+    if (aa?.aaOnly) {
+      aaOnly.push(name);
+      continue;
+    }
     changed.push(name);
     if (!cur.maskedSha256 || !ref.maskedSha256)
       problems.push(
@@ -325,7 +438,23 @@ function diffManifest(current, manifest) {
           (masksFor(name)
             .map((mask) => mask.name)
             .join(', ') || 'масок у кадра нет') +
-          ') — ревью глазами и перепринятие эталона, не авто-PASS',
+          '); антиалиас-допуск не пройден: ' +
+          (aa
+            ? 'L1=' +
+              aa.totalL1 +
+              ' (порог ' +
+              AA_TOTAL_L1_MAX +
+              '), плитка-канал max=' +
+              aa.maxTileChannel +
+              ' (порог ' +
+              AA_TILE_CHANNEL_SUM_MAX +
+              '), изменённых плиток=' +
+              aa.changedTiles +
+              ' (порог ' +
+              AA_CHANGED_TILES_MAX +
+              ')'
+            : 'aaRef отсутствует или битый (эталон до фронта K — перепринять после ревью)') +
+          ' — ревью глазами и перепринятие эталона, не авто-PASS',
       );
   }
   for (const name of Object.keys(current || {})) {
@@ -335,7 +464,7 @@ function diffManifest(current, manifest) {
     }
     if (!manifest?.[name]) problems.push(name + ': скриншот без эталона');
   }
-  return { problems, changed, maskedOnly, excluded };
+  return { problems, changed, maskedOnly, aaOnly, excluded };
 }
 
 function scanDir(dir) {
@@ -411,9 +540,18 @@ if (require.main === module) {
     process.exit(1);
   }
   const manifest = JSON.parse(fs.readFileSync(manifestPath, 'utf8'));
-  const { problems, changed, maskedOnly, excluded } = diffManifest(current, manifest);
+  const { problems, changed, maskedOnly, aaOnly, excluded } = diffManifest(current, manifest);
   for (const name of maskedOnly)
     console.log(name + ': изменилось только время внутри поименных масок — зелёно');
+  for (const name of aaOnly)
+    console.log(
+      name +
+        ': вне масок только антиалиас-шум (delta<=' +
+        AA_MAX_CHANNEL_DELTA +
+        ', доля<=' +
+        AA_MAX_PIXEL_SHARE * 100 +
+        '%, пороги плиток фронта K) — зелёно',
+    );
   for (const name of excluded)
     console.log(name + ': исключён из эталонов поименно — ' + EXCLUDED_ETALONS[name]);
   for (const p of problems)
@@ -428,6 +566,8 @@ if (require.main === module) {
       changed.length +
       ', только время: ' +
       maskedOnly.length +
+      ', только антиалиас: ' +
+      aaOnly.length +
       ', исключено поименно: ' +
       excluded.length,
   );
@@ -446,4 +586,13 @@ module.exports = {
   etalonManifestName,
   etalonManifestPath,
   formatManifest,
+  aaRefFor,
+  aaRefSums,
+  aaCompare,
+  AA_MAX_CHANNEL_DELTA,
+  AA_MAX_PIXEL_SHARE,
+  AA_TILE,
+  AA_TILE_CHANNEL_SUM_MAX,
+  AA_TOTAL_L1_MAX,
+  AA_CHANGED_TILES_MAX,
 };

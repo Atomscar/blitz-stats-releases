@@ -26,8 +26,14 @@
 'use strict';
 const fs = require('node:fs');
 const path = require('node:path');
-const { ETALON_RUNNERS, EXCLUDED_ETALONS, etalonManifestName, masksFor, formatManifest } =
-  require('./screenshot-diff.cjs');
+const {
+  ETALON_RUNNERS,
+  EXCLUDED_ETALONS,
+  etalonManifestName,
+  masksFor,
+  formatManifest,
+  aaRefSums,
+} = require('./screenshot-diff.cjs');
 const { argValue } = require('./cli-args230.cjs');
 
 function validateCandidate(manifest) {
@@ -56,6 +62,13 @@ function validateCandidate(manifest) {
           JSON.stringify(expectedMasks),
       );
     if (!(e.width > 0) || !(e.height > 0)) problems.push(name + ': размеры не положительные');
+    // Фаза 55 фронт K: кандидат обязан нести aaRef-подпись
+    // антиалиас-допуска, иначе следующий diff снова точный
+    // masked-sha и шум углов карточек покраснеет без дефекта.
+    if (e.width > 0 && e.height > 0 && !aaRefSums(e.aaRef, e.width, e.height))
+      problems.push(
+        name + ': aaRef отсутствует или битый — кандидат до фронта K, перегенерировать из PNG',
+      );
     if (!(e.bytes > 0)) problems.push(name + ': bytes не положительный');
   }
   return problems;

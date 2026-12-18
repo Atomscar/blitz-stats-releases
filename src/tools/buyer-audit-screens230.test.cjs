@@ -255,6 +255,7 @@ test('С12: screenshot-diff — эталон, изменение хэша, пр�
     problems: [],
     changed: [],
     maskedOnly: [],
+    aaOnly: [],
     excluded: [],
   });
   assert.deepEqual(D.diffManifest({ 'a.png': D.describe(png(100, 50, 2)) }, manifest).changed, [
@@ -1795,4 +1796,68 @@ test('Ф55C: баннер ключа стабилизируется до мат�
   assert.ok(!auditSrc.includes('await waitForKeyBanner(win);'), 'пассивное ожидание убрано');
   assert.match(auditSrc, /баннер ключа «Введите ключ Wargaming API» не появился/);
   assert.match(auditSrc, /fixtureKeyBannerWait/);
+});
+
+test('Ф55K: шапка перед 00 ждётся поименно, стабильно два опроса, дедлайн с диагнозом', async () => {
+  const readyProbe = {
+    ready: true,
+    missing: [],
+    logoId: 'logoHomeWelcome',
+    logoRect: '64x64',
+    logoNatural: '104x104',
+    titleRect: '370x44',
+    titleNatural: '984x117',
+    titleFallback: null,
+    headerText: '2.3.0 FREE',
+  };
+  const unloadedProbe = {
+    ...readyProbe,
+    ready: false,
+    missing: ['logo-not-complete', 'title-not-complete'],
+    logoNatural: '0x0',
+    titleNatural: '0x0',
+  };
+  // Незагруженная шапка как buyer #48 windows-2025, затем
+  // загруженная: ожидание не снимает рано и требует стабильности.
+  const seq = [unloadedProbe, unloadedProbe, readyProbe, readyProbe];
+  const waited = await A.waitForHeaderBrand(
+    { evaluate: async () => seq.shift() },
+    { deadlineMs: 5000, pollMs: 1 },
+  );
+  assert.equal(waited.ready, true);
+  assert.equal(waited.attempts, 4);
+  // Размер дёрнулся между опросами (перерендер) — стабильность
+  // считается заново, промежуточное состояние не снимается.
+  const seq2 = [
+    readyProbe,
+    { ...readyProbe, titleRect: '269x32' },
+    { ...readyProbe, titleRect: '269x32' },
+  ];
+  const waited2 = await A.waitForHeaderBrand(
+    { evaluate: async () => seq2.shift() },
+    { deadlineMs: 5000, pollMs: 1 },
+  );
+  assert.equal(waited2.ready, true);
+  assert.equal(waited2.attempts, 3);
+  // Не дождались — ready=false, диагноз называет missing поименно.
+  const never = await A.waitForHeaderBrand(
+    { evaluate: async () => unloadedProbe },
+    { deadlineMs: 5, pollMs: 1 },
+  );
+  assert.equal(never.ready, false);
+  assert.match(A.headerBrandDiagnosis(never), /missing=\[logo-not-complete,title-not-complete\]/);
+  assert.match(A.headerBrandDiagnosis(never), /logo=logoHomeWelcome\/64x64\/natural=0x0/);
+  // Порядок в исходнике: ожидание шапки до снимка 00, проблема
+  // поименно, факт в отчёте; frame-probe декодирует шапку даже
+  // при complete и несёт headerBrand в диагнозе.
+  const waitAt = auditSrc.indexOf('await waitForHeaderBrand(win)');
+  const shotAt = auditSrc.indexOf("path.join(outDir, '00-default-screen.png')");
+  assert.ok(waitAt > 0 && shotAt > waitAt, 'waitForHeaderBrand до 00-default-screen');
+  assert.match(auditSrc, /заголовок\/логотип шапки не отрисованы перед 00-default-screen/);
+  assert.match(auditSrc, /headerBrandWait/);
+  assert.match(auditSrc, /brandImgs\.includes\(im\)/);
+  assert.match(auditSrc, /img\.hdr-title-img/);
+  assert.match(auditSrc, /logoHomeWelcome/);
+  assert.match(index, /class="hdr-title-img"/);
+  assert.match(index, /id="logoHomeWelcome"/);
 });
