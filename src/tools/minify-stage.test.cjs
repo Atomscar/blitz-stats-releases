@@ -9,6 +9,7 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
+const vm = require('node:vm');
 const { createRequire } = require('node:module');
 
 const requireHere = createRequire(__filename);
@@ -33,6 +34,11 @@ test('п.43 staged: все модули грузятся, экспорты те 
     const files = MinifyStage.stageJsFiles(SRC);
     assert.ok(files.length >= 30, 'модулей: ' + files.length);
     for (const f of files) fs.copyFileSync(path.join(SRC, f), path.join(stage, f));
+    // Фаза 52: настоящий stage содержит renderer/*.html; без них
+    // discovery корневых browser classic scripts не проверялся.
+    for (const f of ['renderer/index.html', 'renderer/toast.html']) {
+      fs.copyFileSync(path.join(SRC, f), path.join(stage, f));
+    }
     fs.copyFileSync(
       path.join(SRC, 'blitzkit-averages.json'),
       path.join(stage, 'blitzkit-averages.json'),
@@ -160,6 +166,81 @@ test('ПDT8-230: inline importmap/JSON не минифицируются, module
     assert.ok(out.includes('{"x": 1}'), 'JSON не тронут');
     assert.ok(out.includes('import'), 'module import сохранён');
     assert.ok(!out.includes('console.log( x )'), 'module минифицирован');
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+// Фаза 52, корень buyer #41: browser classic scripts делят global
+// lexical scope. Пофайловый terser mangle toplevel переименовывал
+// top-level let/const/function каждого файла в n/t/l..., второй
+// скрипт умирал SyntaxError «already declared», cross-file ссылки
+// висели, главный inline не доходил до load(). Стенд ниже исполняет
+// staged classic-файлы и inline в одном vm-контексте, как браузер.
+test('фаза52: browser classic top-level не мangle-ится, CommonJS мangle-ится', {
+  skip: !hasTerser && 'нет terser (npm ci в src)',
+}, async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'blitz-classic52-'));
+  try {
+    fs.mkdirSync(path.join(dir, 'renderer'));
+    const first = path.join(dir, 'renderer', 'first52.js');
+    const second = path.join(dir, 'analytics52.js');
+    const common = path.join(dir, 'common52.js');
+    fs.writeFileSync(
+      first,
+      'const sharedState52 = { value: 41 };\n' +
+        'function sharedHelper52() { const localLongName52 = 1; return sharedState52.value + localLongName52; }\n',
+    );
+    fs.writeFileSync(
+      second,
+      'const secondState52 = { value: sharedHelper52() };\n' +
+        'function secondHelper52() { return secondState52.value + 1; }\n',
+    );
+    fs.writeFileSync(
+      path.join(dir, 'renderer', 'index.html'),
+      '<script src="../analytics52.js" defer></script>' +
+        '<script src="https://example.invalid/x.js"></script>' +
+        '<script type="module" src="../module52.js"></script>' +
+        '<script>const inlineState52 = secondHelper52(); globalThis.__phase52 = inlineState52;</script>',
+    );
+    const classic = MinifyStage.browserClassicFiles(
+      dir,
+      ['renderer/first52.js', 'analytics52.js', 'module52.js', 'main.js'],
+      ['renderer/index.html'],
+    );
+    assert.deepEqual([...classic].sort(), ['analytics52.js', 'renderer/first52.js']);
+    await MinifyStage.processJsFile(first, false, {
+      browserClassic: true,
+      rel: 'renderer/first52.js',
+    });
+    await MinifyStage.processJsFile(second, false, {
+      browserClassic: true,
+      rel: 'analytics52.js',
+    });
+    await MinifyStage.minifyInlineScript(path.join(dir, 'renderer', 'index.html'));
+    const firstCode = fs.readFileSync(first, 'utf8');
+    const secondCode = fs.readFileSync(second, 'utf8');
+    const html = fs.readFileSync(path.join(dir, 'renderer', 'index.html'), 'utf8');
+    assert.ok(firstCode.includes('sharedState52'), 'top-level const первого файла сохранён');
+    assert.ok(firstCode.includes('sharedHelper52'), 'top-level function сохранена');
+    assert.ok(!firstCode.includes('localLongName52'), 'локальное имя всё ещё мangle-ится');
+    assert.ok(secondCode.includes('secondState52'), 'top-level const второго файла сохранён');
+    assert.ok(html.includes('inlineState52'), 'inline top-level сохранён');
+    const inline = /<script>([\s\S]*?)<\/script>/.exec(html)[1];
+    const context = vm.createContext({});
+    vm.runInContext(firstCode, context);
+    vm.runInContext(secondCode, context);
+    vm.runInContext(inline, context);
+    assert.equal(context.__phase52, 43);
+    fs.writeFileSync(
+      common,
+      'const commonLongName52 = 1; module.exports = { value: commonLongName52 };\n',
+    );
+    await MinifyStage.processJsFile(common, false);
+    assert.ok(
+      !fs.readFileSync(common, 'utf8').includes('commonLongName52'),
+      'CommonJS top-level по-прежнему мangle-ится',
+    );
   } finally {
     fs.rmSync(dir, { recursive: true, force: true });
   }

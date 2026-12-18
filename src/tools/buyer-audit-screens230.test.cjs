@@ -755,3 +755,300 @@ test('фаза 49 фронт B: ожидание рендера с дедлай�
   assert.match(auditSrc, /markerIds:/);
   assert.match(auditSrc, /overlayIds:/);
 });
+
+test('фаза 52 фронт B: inventory переживает reload сторожа, dead=0 не маскирует отсутствие экранов (buyer #41)', async () => {
+  const navError = () =>
+    new Error(
+      'page.evaluate: Execution context was destroyed, most likely because of a navigation',
+    );
+  assert.equal(A.isNavigationDestroyedError(navError()), true);
+  assert.equal(A.isNavigationDestroyedError(new Error('seeded boom')), false);
+  assert.equal(
+    A.DANGER_RE.test('Обновить окно'),
+    false,
+    'кнопка сторожа кликается и доказывает reload, а не skipped-danger',
+  );
+
+  // Повтор evaluate после навигации с дедлайном: две навигации —
+  // успех с третьей попытки; обычная ошибка — сразу, без повторов;
+  // вечная навигация — дедлайн с этапом, попытками и ошибкой.
+  let calls = 0;
+  const flaky = {
+    evaluate: async () => {
+      calls += 1;
+      if (calls < 3) throw navError();
+      return 'ok';
+    },
+  };
+  assert.equal(
+    await A.evaluateWithNavigationRetry(flaky, () => 1, undefined, 'seeded probe', {
+      pollMs: 1,
+      deadlineMs: 5000,
+    }),
+    'ok',
+  );
+  assert.equal(calls, 3);
+  let calls2 = 0;
+  await assert.rejects(
+    A.evaluateWithNavigationRetry(
+      {
+        evaluate: async () => {
+          calls2 += 1;
+          throw new Error('seeded boom');
+        },
+      },
+      () => 1,
+      undefined,
+      'seeded',
+      { pollMs: 1 },
+    ),
+    /seeded boom/,
+  );
+  assert.equal(calls2, 1);
+  await assert.rejects(
+    A.evaluateWithNavigationRetry(
+      {
+        evaluate: async () => {
+          throw navError();
+        },
+      },
+      () => 1,
+      undefined,
+      'seeded deadline',
+      { pollMs: 1, deadlineMs: 20 },
+    ),
+    /seeded deadline: навигация не завершилась за 20мс, попыток=\d+, последняя ошибка: .*Execution context was destroyed/,
+  );
+
+  // Главные экраны поименно: welcome/account здоровы — проблем
+  // нет; карточка сторожа без шапки/вкладок/шестерёнки — проблема
+  // поименно; account без одной вкладки — тоже поименно.
+  const base = {
+    tabIds: [],
+    visibleFunctionIds: [],
+    markerIds: [],
+    visibleMarkerIds: [],
+    overlayIds: [],
+    skeleton: false,
+    readyState: 'complete',
+    headings: [],
+  };
+  const welcomeProbe = {
+    ...base,
+    markerIds: ['logoHomeWelcome', 'btnSettingsWelcome', 'btnSaveKeyLogin'],
+    visibleMarkerIds: ['logoHomeWelcome', 'btnSettingsWelcome', 'btnSaveKeyLogin'],
+  };
+  assert.deepEqual(A.mainScreenProblems(welcomeProbe, 'fresh:inventory'), []);
+  const accountIds = [
+    'tabMain',
+    'tabVehicles',
+    'tabSession',
+    'tabProgress',
+    'logoHome',
+    'btnSettings',
+  ];
+  assert.deepEqual(
+    A.mainScreenProblems(
+      {
+        ...base,
+        tabIds: accountIds.slice(0, 4),
+        markerIds: accountIds,
+        visibleMarkerIds: accountIds,
+      },
+      'fixture',
+    ),
+    [],
+  );
+  const watchdogProbe = {
+    ...base,
+    markerIds: ['btnReloadAppWatch230'],
+    visibleMarkerIds: ['btnReloadAppWatch230'],
+    headings: ['⚠ Приложение не загрузилось'],
+  };
+  const watchdogProblems = A.mainScreenProblems(watchdogProbe, 'fresh:inventory');
+  assert.equal(watchdogProblems.length, 1);
+  assert.match(watchdogProblems[0], /карточка сторожа загрузки в DOM \(btnReloadAppWatch230\)/);
+  assert.match(watchdogProblems[0], /шапка \(logoHome\/logoHomeWelcome\)/);
+  assert.match(watchdogProblems[0], /шестерёнка \(btnSettings\/btnSettingsWelcome\)/);
+  assert.match(
+    watchdogProblems[0],
+    /вкладки главных экранов \(tabMain\/tabVehicles\/tabSession\/tabProgress\)/,
+  );
+  assert.match(watchdogProblems[0], /dead=0 инвентаря это не маскирует/);
+  const partialIds = accountIds.filter((id) => id !== 'tabProgress');
+  assert.match(
+    A.mainScreenProblems(
+      { ...base, tabIds: partialIds, markerIds: partialIds, visibleMarkerIds: partialIds },
+      'fixture',
+    )[0],
+    /вкладки главных экранов/,
+  );
+  // click-error — мёртвая кнопка поименно, а не alive по effect.
+  const clickErr = A.summarizeInventory([
+    {
+      tag: 'button',
+      text: 'Ломается',
+      visible: true,
+      clicked: true,
+      effect: '',
+      note: 'click-error: seeded',
+    },
+  ]);
+  assert.equal(clickErr.dead.length, 1);
+  assert.match(clickErr.dead[0].reason, /click-error: seeded/);
+
+  // Seeded inventory: симуляция навигации во время клика сторожа.
+  const desc = (id, text, extra) => ({
+    tag: 'button',
+    type: '',
+    role: '',
+    id,
+    text,
+    visible: true,
+    disabled: false,
+    href: '',
+    ...(extra || {}),
+  });
+  const fakeHandle = (descriptor, behavior) => {
+    const o = behavior || {};
+    const h = {
+      descriptor,
+      clicks: 0,
+      evaluate: async (fn) => {
+        if (fn === A.describeControlInPage) return descriptor;
+        if (fn === A.clickControlInPage) {
+          h.clicks += 1;
+          return o.click ? o.click(h) : { clicked: true, effect: 'dom-mutation', clickError: '' };
+        }
+        if (o.ping) return o.ping(h);
+        return true;
+      },
+    };
+    return h;
+  };
+  const inventoryOpts = { pollMs: 1, clickSettleMs: 1, recoveryDeadlineMs: 5000, deadlineMs: 5000 };
+
+  // Сценарий buyer #41: reload сторожа, после него снова карточка
+  // сторожа. dead=0 честно (сторож alive/navigation, онбординг
+  // кликнут после reload), но отсутствие главных экранов —
+  // проблема поименно, аудит не зелёный, сторож не кликается по
+  // кругу.
+  const watchdog1 = fakeHandle(desc('btnReloadAppWatch230', 'Обновить окно'), {
+    click: () => {
+      throw navError();
+    },
+  });
+  const onb1 = fakeHandle(desc('btnOnbNext', 'Далее'));
+  const danger = fakeHandle(desc('btnWipe', 'Удалить всё'));
+  const hidden = fakeHandle(desc('btnHidden', 'Скрытая', { visible: false }));
+  const watchdog2 = fakeHandle(desc('btnReloadAppWatch230', 'Обновить окно'), {
+    click: () => {
+      throw navError();
+    },
+  });
+  const onb2 = fakeHandle(desc('btnOnbNext', 'Далее'));
+  let snapshotN = 0;
+  const inv = await A.runInventory(
+    {
+      $$: async () => (++snapshotN === 1 ? [watchdog1, onb1, danger, hidden] : [watchdog2, onb2]),
+      evaluate: async () => watchdogProbe,
+    },
+    inventoryOpts,
+  );
+  const sum = A.summarizeInventory(inv.controls);
+  assert.equal(sum.dead.length, 0, 'dead=0 честно: сторож alive через navigation');
+  assert.equal(inv.navigations.length, 1);
+  assert.equal(inv.navigations[0].id, 'btnReloadAppWatch230');
+  assert.equal(watchdog1.clicks, 1);
+  assert.equal(watchdog2.clicks, 0, 'сторож не кликается повторно после reload');
+  assert.equal(onb2.clicks, 1, 'инвентарь продолжил после навигации');
+  assert.ok(
+    inv.problems.some(
+      (p) =>
+        /главные экраны не в порядке/.test(p) && /btnReloadAppWatch230/.test(p) && /шапка/.test(p),
+    ),
+    'отсутствие экранов — проблема поименно при dead=0: ' + inv.problems.join(' | '),
+  );
+  assert.equal(sum.ok && inv.problems.length === 0, false, 'dead=0 не маскирует: не зелёный');
+
+  // Отложенная навигация перед кликом: контрол не записывается
+  // alive, а кликается из нового снапшота; уже проверенные не
+  // кликаются второй раз; восстановление в welcome — без проблем.
+  const btnA1 = fakeHandle(desc('btnA', 'Кнопка А'));
+  const btnB1 = fakeHandle(desc('btnB', 'Кнопка Б'), {
+    ping: () => {
+      throw navError();
+    },
+  });
+  const btnA2 = fakeHandle(desc('btnA', 'Кнопка А'));
+  const btnB2 = fakeHandle(desc('btnB', 'Кнопка Б'));
+  const gear2 = fakeHandle(desc('btnSettingsWelcome', 'Настройки'));
+  let snapshotN2 = 0;
+  const inv2 = await A.runInventory(
+    {
+      $$: async () => (++snapshotN2 === 1 ? [btnA1, btnB1] : [btnA2, btnB2, gear2]),
+      evaluate: async () => welcomeProbe,
+    },
+    inventoryOpts,
+  );
+  assert.equal(btnA1.clicks, 1);
+  assert.equal(btnA2.clicks, 0, 'проверенный контрол не кликается второй раз');
+  assert.equal(btnB1.clicks, 0, 'отложенная навигация не записала контрол alive');
+  assert.equal(btnB2.clicks, 1);
+  assert.equal(gear2.clicks, 1, 'новые контролы после reload инвентаризуются');
+  assert.match(inv2.navigations[0].label, /отложенная навигация перед кликом/);
+  assert.deepEqual(inv2.problems, []);
+  assert.equal(A.summarizeInventory(inv2.controls).ok, true);
+
+  // Исчезнувший после навигации контрол — not-clicked поименно.
+  const watchdog3 = fakeHandle(desc('btnReloadAppWatch230', 'Обновить окно'), {
+    click: () => {
+      throw navError();
+    },
+  });
+  const gone1 = fakeHandle(desc('btnGone', 'Исчезнет'));
+  const gear3 = fakeHandle(desc('btnSettingsWelcome', 'Настройки'));
+  let snapshotN3 = 0;
+  const inv3 = await A.runInventory(
+    {
+      $$: async () => (++snapshotN3 === 1 ? [watchdog3, gone1] : [gear3]),
+      evaluate: async () => welcomeProbe,
+    },
+    inventoryOpts,
+  );
+  const goneRow = A.summarizeInventory(inv3.controls).rows.find((r) => r.label === 'Исчезнет');
+  assert.equal(goneRow.verdict, 'not-clicked');
+  assert.match(goneRow.reason, /исчез после навигации/);
+  assert.equal(A.summarizeInventory(inv3.controls).ok, false);
+
+  // Восстановление не удалось (вечный скелет): аудит не падает,
+  // оставшиеся — not-clicked, проблема называет дедлайн и этап.
+  const watchdog4 = fakeHandle(desc('btnReloadAppWatch230', 'Обновить окно'), {
+    click: () => {
+      throw navError();
+    },
+  });
+  const onb4 = fakeHandle(desc('btnOnbNext', 'Далее'));
+  const inv4 = await A.runInventory(
+    {
+      $$: async () => [watchdog4, onb4],
+      evaluate: async () => ({ ...base, skeleton: true }),
+    },
+    { ...inventoryOpts, recoveryDeadlineMs: 30 },
+  );
+  assert.ok(
+    inv4.problems.some((p) => /не восстановилась за 30мс/.test(p) && /Далее/.test(p)),
+    'диагноз восстановления поименно: ' + inv4.problems.join(' | '),
+  );
+  assert.equal(A.summarizeInventory(inv4.controls).by['not-clicked'], 1);
+
+  // Статика класса: инвентарь поконтрольный, evaluate/скриншоты
+  // обеих фаз повторяют после навигации, главные экраны
+  // проверяются до инвентаря и на fixture.
+  assert.match(auditSrc, /runInventory\(win\)/);
+  assert.ok(!/inventory clicks/.test(auditSrc), 'нет одного большого evaluate инвентаря');
+  assert.ok((auditSrc.match(/evaluateWithNavigationRetry\(/g) || []).length >= 6);
+  assert.ok((auditSrc.match(/screenshotWithNavigationRetry\(/g) || []).length >= 4);
+  assert.match(auditSrc, /mainScreenProblems\(preProbe, 'fresh:inventory'\)/);
+  assert.match(auditSrc, /mainScreenProblems\(first, 'fixture'\)/);
+});

@@ -87,6 +87,25 @@ function validateSessionDynamics(srcRaw, ctx, career) {
     }
     return obj;
   };
+  const {
+    validatePeriod,
+    scrubUnavailablePeriod,
+    validateSessionExtras,
+    validateDailyExtras,
+    validatePerTankPeriods,
+  } = createPeriodValidators({
+    add,
+    count,
+    percent,
+    nonNegative,
+    pair,
+    derived,
+    career,
+    pick,
+    validateBattleBlock,
+    BATTLE_FIELDS,
+    capCount,
+  });
   const session = validateBattleBlock(src.session, 'session');
   if (session) {
     percent(session, 'session', 'accuracy');
@@ -202,6 +221,7 @@ function validateSessionDynamics(srcRaw, ctx, career) {
     }
     count(session, 'session', 'droppedCapture', true);
     capCount(session, 'session', 'droppedCapture', 7000000);
+    validateSessionExtras(session); // фаза 52: владелец/ничьи/базы/gameDay поименно
     // KV12-230: startedAt — ISO-строка/эпоха в разумном диапазоне,
     // NaN/мусор — null, а не «дата».
     if (session.startedAt != null) {
@@ -232,9 +252,11 @@ function validateSessionDynamics(srcRaw, ctx, career) {
       'session',
       BATTLE_FIELDS.concat(
         (
-          'accuracy survival avgFrags avgXp avgSpotted avgBattleTime droppedCapture ' +
-          'baseBattles baseWins baseDamage beforeWinrate beforeAvgDamage beforeSurvival ' +
-          'beforeAccuracy beforeFrags beforeAvgXp beforeSpotted beforeBattleTime startedAt'
+          'accountId region draws accuracy survival avgFrags avgXp avgSpotted avgBattleTime ' +
+          'droppedCapture baseBattles baseWins baseDamage baseLosses baseFrags baseXp ' +
+          'baseSpotted baseHits baseShots baseSurvived baseBattleTime baseDroppedCapture ' +
+          'gameDay beforeWinrate beforeAvgDamage beforeSurvival beforeAccuracy beforeFrags ' +
+          'beforeAvgXp beforeSpotted beforeBattleTime startedAt'
         ).split(' '),
       ),
       ['contradiction'],
@@ -242,6 +264,7 @@ function validateSessionDynamics(srcRaw, ctx, career) {
   }
   const daily = validateBattleBlock(src.daily, 'daily');
   if (daily) {
+    validateDailyExtras(daily); // фаза 52: survival/accuracy/avgXp/fragsPerBattle
     percent(daily, 'daily', 'battlesPct');
     percent(daily, 'daily', 'targetWinrate');
     count(daily, 'daily', 'targetBattles', true);
@@ -277,7 +300,11 @@ function validateSessionDynamics(srcRaw, ctx, career) {
     pick(
       daily,
       'daily',
-      BATTLE_FIELDS.concat('date targetBattles targetWinrate battlesPct winrateMet'.split(' ')),
+      BATTLE_FIELDS.concat(
+        'date survival accuracy avgXp fragsPerBattle targetBattles targetWinrate battlesPct winrateMet'.split(
+          ' ',
+        ),
+      ),
       ['contradiction', 'winrateMet'],
     );
   }
@@ -364,16 +391,6 @@ function validateSessionDynamics(srcRaw, ctx, career) {
       ['contradiction'],
     );
   }
-  const { validatePeriod, scrubUnavailablePeriod } = createPeriodValidators({
-    add,
-    percent,
-    nonNegative,
-    derived,
-    career,
-    pick,
-    validateBattleBlock,
-    BATTLE_FIELDS,
-  });
   let dynamics = null;
   if (isPlainObj(src.dynamics)) {
     // Белый список ключей динамики: сырой chart/прочее в UI не едет (AT17).
@@ -396,6 +413,7 @@ function validateSessionDynamics(srcRaw, ctx, career) {
           'year',
           'custom',
           'snapshotsInfo',
+          'perTankPeriods',
         ].includes(key)
       ) {
         dynamics[key] = safeGetSC(src.dynamics, key); // JO22-230
@@ -424,6 +442,7 @@ function validateSessionDynamics(srcRaw, ctx, career) {
     } else if (dynamics.periods != null) {
       dynamics.periods = null;
     }
+    dynamics.perTankPeriods = validatePerTankPeriods(dynamics.perTankPeriods);
     for (const key of ['today', 'week', 'month', 'days60', 'days90', 'year', 'custom']) {
       if (dynamics[key] && safeGetSC(dynamics[key], 'hasData') === false) {
         dynamics[key] = scrubUnavailablePeriod(dynamics[key]);

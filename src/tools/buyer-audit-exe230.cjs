@@ -37,6 +37,16 @@
 // обязательные вкладки), а unknown несёт диагноз: какие маркерные
 // id реально в DOM, скелет/оверлеи/readyState. Покупательский
 // путь не меняется, только инструмент аудита.
+// Фаза 52 фронт B (buyer #41): первый рендер не произошёл,
+// карточка сторожа, клик inventory по «Обновить окно» теперь
+// реально перезагружает окно (фаза 51) — и единственный большой
+// evaluate инвентаря умирал Execution context was destroyed,
+// аудит падал без отчёта на fresh:inventory. Теперь инвентарь
+// поконтрольно через handles: навигация при клике = alive +
+// восстановление с дедлайном + повторный снапшот без повторных
+// кликов; все evaluate/скриншоты аудита повторяют после
+// навигации с дедлайном; отсутствие шапки/вкладок/шестерёнки и
+// карточка сторожа — проблема поименно даже при dead=0.
 // Фаза 1: свежий профиль, дефолты БЕЗ предвключения (урок 2.2.6),
 // welcome + настройки ключей/лицензии + инвентарь каждой контролы
 // (клик по безопасным; опасные — честный skipped-danger, не PASS).
@@ -75,6 +85,65 @@ function withTimeout(promise, ms, label) {
     timer = setTimeout(() => reject(new Error('buyer-audit timeout ' + ms + 'ms: ' + label)), ms);
   });
   return Promise.race([promise, limit]).finally(() => clearTimeout(timer));
+}
+// Фаза 52 (buyer #41): навигация/перезагрузка окна уничтожает
+// execution context evaluate — это не провал аудита и не повод
+// падать без диагноза: операция повторяется после навигации до
+// дедлайна. Только навигационный класс ошибок повторяется;
+// обычная ошибка evaluate бросается сразу, как раньше, а
+// исчерпанный дедлайн называет этап, попытки и последнюю ошибку.
+function isNavigationDestroyedError(err) {
+  return /execution context was destroyed|most likely because of a navigation|cannot find context with specified id|frame was detached|render frame was disposed|interrupted by another navigation/i.test(
+    String(err?.message || err || ''),
+  );
+}
+async function withNavigationRetry(label, thunk, opts) {
+  const o = opts || {};
+  const deadlineMs = o.deadlineMs ?? config.timeoutMs;
+  const pollMs = o.pollMs ?? 250;
+  const startedAt = Date.now();
+  let attempts = 0;
+  let navigations = 0;
+  let lastError = null;
+  for (;;) {
+    attempts += 1;
+    try {
+      const value = await thunk(attempts);
+      return { value, attempts, navigations, waitedMs: Date.now() - startedAt, lastError };
+    } catch (err) {
+      if (!isNavigationDestroyedError(err)) throw err;
+      navigations += 1;
+      lastError = String(err?.message || err);
+      if (Date.now() - startedAt >= deadlineMs) {
+        throw new Error(
+          label +
+            ': навигация не завершилась за ' +
+            deadlineMs +
+            'мс, попыток=' +
+            attempts +
+            ', последняя ошибка: ' +
+            lastError,
+        );
+      }
+      await sleep(pollMs);
+    }
+  }
+}
+async function evaluateWithNavigationRetry(win, fn, arg, label, opts) {
+  const o = opts || {};
+  const result = await withNavigationRetry(
+    label,
+    () => withTimeout(win.evaluate(fn, arg), o.evaluateTimeoutMs ?? 15000, label),
+    o,
+  );
+  return result.value;
+}
+async function screenshotWithNavigationRetry(win, file, label, opts) {
+  await withNavigationRetry(
+    label,
+    () => withTimeout(win.screenshot({ path: file }), config.timeoutMs, label),
+    opts,
+  );
 }
 // Прогресс пишется ДО рискованного шага: даже при убийстве job по
 // timeout артефакт называет последний этап и уже снятые скриншоты.
@@ -881,9 +950,18 @@ function classifyControl(c) {
     c.role === 'button' ||
     (c.tag === 'input' && ['button', 'submit', 'checkbox', 'radio'].includes(c.type));
   if (!clickable) return { label, verdict: 'input', reason: 'поле ввода, клик не требуется' };
-  if (!c.clicked) return { label, verdict: 'not-clicked', reason: 'клик не выполнен' };
+  // Фаза 52: note называет, почему клик не подтверждён (контрол
+  // исчез после навигации, дедлайн, ошибка evaluate) — честный
+  // not-clicked, а не тихий пропуск и не выдуманный alive.
+  if (!c.clicked) return { label, verdict: 'not-clicked', reason: c.note || 'клик не выполнен' };
   if (c.effect) return { label, verdict: 'alive', reason: 'клик дал видимый эффект: ' + c.effect };
-  return { label, verdict: 'dead', reason: 'клик без видимого эффекта (DOM/навигация/диалог)' };
+  return {
+    label,
+    verdict: 'dead',
+    reason: c.note
+      ? 'клик без видимого эффекта: ' + c.note
+      : 'клик без видимого эффекта (DOM/навигация/диалог)',
+  };
 }
 
 function summarizeInventory(controls) {
@@ -974,6 +1052,12 @@ const AUDIT_MARKER_IDS = Object.freeze([
   'btnSaveKeyLogin',
   'btnSearchClan',
   'stOverlay',
+  // Фаза 52: шапка и карточка сторожа поименно — отсутствие
+  // главных экранов при dead=0 не маскируется (buyer #41).
+  'logoHome',
+  'logoHomeWelcome',
+  'btnReloadAppWatch230',
+  'btnReloadApp',
 ]);
 
 // Состояние свежего профиля: вкладки статистики есть только при
@@ -1044,6 +1128,50 @@ function auditStateDiagnosis(phase, probe, wait) {
     ']' +
     waited
   );
+}
+
+// Фаза 52 (buyer #41): главные экраны поименно. Живой экран —
+// видимая шапка (logoHome/logoHomeWelcome) + видимая шестерёнка
+// + видимые обязательные вкладки (account) или welcome-маркеры.
+// Карточка/баннер сторожа (btnReloadAppWatch230/btnReloadApp в
+// DOM — они создаются только при незавершённой загрузке) —
+// проблема сама по себе: клик по «Обновить окно» честно alive и
+// dead=0, но отсутствие шапки/вкладок этим не маскируется.
+function mainScreenProblems(probe, phase) {
+  const p = probe && typeof probe === 'object' ? probe : {};
+  const markers = new Set(Array.isArray(p.markerIds) ? p.markerIds : []);
+  const visible = new Set(Array.isArray(p.visibleMarkerIds) ? p.visibleMarkerIds : []);
+  const watchdog = ['btnReloadAppWatch230', 'btnReloadApp'].filter((id) => markers.has(id));
+  const missing = [];
+  if (!visible.has('logoHome') && !visible.has('logoHomeWelcome')) {
+    missing.push('шапка (logoHome/logoHomeWelcome)');
+  }
+  if (!visible.has('btnSettings') && !visible.has('btnSettingsWelcome')) {
+    missing.push('шестерёнка (btnSettings/btnSettingsWelcome)');
+  }
+  const requiredTabs = AUDIT_SCREENS.filter((s) => s.required).map((s) => s.tabId);
+  const tabsOk = requiredTabs.every((id) => visible.has(id));
+  const welcomeOk = visible.has('btnSaveKeyLogin') || visible.has('btnSearchClan');
+  if (!tabsOk && !welcomeOk) {
+    missing.push(
+      'вкладки главных экранов (' +
+        requiredTabs.join('/') +
+        ') и welcome-маркеры (btnSaveKeyLogin/btnSearchClan)',
+    );
+  }
+  if (!watchdog.length && !missing.length) return [];
+  const parts = [];
+  if (watchdog.length) {
+    parts.push('карточка сторожа загрузки в DOM (' + watchdog.join(', ') + ')');
+  }
+  if (missing.length) parts.push('отсутствуют: ' + missing.join('; '));
+  return [
+    phase +
+      ': главные экраны не в порядке — ' +
+      parts.join('; ') +
+      '; dead=0 инвентаря это не маскирует, ' +
+      auditStateDiagnosis(phase, p, null),
+  ];
 }
 
 // План скриншотов С12: полная матрица каждый экран × каждая тема
@@ -1207,6 +1335,24 @@ function profileEvidence(dir, expectedNickname) {
 
 function probeInPage(screenId) {
   const text = document.body ? document.body.innerText || '' : '';
+  // Список дублирует AUDIT_MARKER_IDS литералом: функция
+  // сериализуется в страницу, замыканий у неё нет.
+  const markerIdList = [
+    'tabMain',
+    'tabVehicles',
+    'tabSession',
+    'tabProgress',
+    'tabGames',
+    'btnSettings',
+    'btnSettingsWelcome',
+    'btnSaveKeyLogin',
+    'btnSearchClan',
+    'stOverlay',
+    'logoHome',
+    'logoHomeWelcome',
+    'btnReloadAppWatch230',
+    'btnReloadApp',
+  ];
   return {
     screen: screenId,
     uiTheme: document.body ? document.body.dataset.uiTheme || null : null,
@@ -1236,30 +1382,8 @@ function probeInPage(screenId) {
     overlayIds: Array.from(document.querySelectorAll('.wn-overlay'))
       .map((el) => el.id || el.getAttribute('aria-label') || 'wn-overlay')
       .slice(0, 8),
-    markerIds: [
-      'tabMain',
-      'tabVehicles',
-      'tabSession',
-      'tabProgress',
-      'tabGames',
-      'btnSettings',
-      'btnSettingsWelcome',
-      'btnSaveKeyLogin',
-      'btnSearchClan',
-      'stOverlay',
-    ].filter((id) => document.getElementById(id)),
-    visibleMarkerIds: [
-      'tabMain',
-      'tabVehicles',
-      'tabSession',
-      'tabProgress',
-      'tabGames',
-      'btnSettings',
-      'btnSettingsWelcome',
-      'btnSaveKeyLogin',
-      'btnSearchClan',
-      'stOverlay',
-    ].filter((id) => {
+    markerIds: markerIdList.filter((id) => document.getElementById(id)),
+    visibleMarkerIds: markerIdList.filter((id) => {
       const el = document.getElementById(id);
       if (!el) return false;
       const rect = el.getBoundingClientRect();
@@ -1395,6 +1519,339 @@ async function waitForDomId(win, id, opts) {
   }
 }
 
+// Фаза 52 (buyer #41): инвентарь контролов поконтрольно через
+// ElementHandle, а не одним большим evaluate на весь экран.
+// Раньше клик по кнопке сторожа «Обновить окно» перезагружал
+// окно посреди evaluate, контекст умирал, и аудит падал без
+// отчёта (progress lastStage fresh:inventory). Теперь: снапшот
+// handles+описаний, клик каждого контрола отдельным evaluate
+// (handle жив и для detached-элемента после смены экрана, как
+// раньше ссылка в цикле), навигация при клике = честный alive
+// этого контрола + восстановление страницы с дедлайном +
+// повторный снапшот: уже проверенные контролы по ключу не
+// кликаются второй раз (сторож не перезагружает по кругу),
+// новые контролы после перезагрузки инвентаризуются, исчезнувшие
+// — not-clicked поименно. Ни одна ошибка инвентаря не роняет
+// аудит без диагноза: всё уходит в problems/not-clicked.
+const INVENTORY_SELECTOR = 'button, input, select, textarea, a[href], [role="button"]';
+function describeControlInPage(el) {
+  const rect = el.getBoundingClientRect();
+  const style = getComputedStyle(el);
+  return {
+    tag: el.tagName.toLowerCase(),
+    type: el.getAttribute('type') || '',
+    role: el.getAttribute('role') || '',
+    id: el.id || '',
+    text: (el.innerText || el.value || el.getAttribute('aria-label') || '').trim().slice(0, 80),
+    visible:
+      rect.width > 0 &&
+      rect.height > 0 &&
+      style.visibility !== 'hidden' &&
+      style.display !== 'none',
+    disabled: !!el.disabled,
+    href: el.getAttribute('href') || '',
+  };
+}
+async function clickControlInPage(el, arg) {
+  let mutated = false;
+  const obs = new MutationObserver(() => {
+    mutated = true;
+  });
+  obs.observe(document.body, { subtree: true, childList: true, attributes: true });
+  const urlBefore = location.href;
+  let clickError = '';
+  try {
+    el.click();
+  } catch (e) {
+    clickError = String(e?.message || e);
+  }
+  await new Promise((r) => setTimeout(r, arg.settleMs));
+  obs.disconnect();
+  let effect = '';
+  if (!clickError && mutated) effect = 'dom-mutation';
+  if (!clickError && !effect && location.href !== urlBefore) effect = 'navigation';
+  return { clicked: true, effect, clickError };
+}
+function inventoryControlBase(d) {
+  return d.id ? 'id:' + d.id : [d.tag, d.type, d.text, d.href].join('|');
+}
+function isInventoryClickable(d) {
+  return (
+    d.tag === 'button' ||
+    d.tag === 'a' ||
+    d.role === 'button' ||
+    (d.tag === 'input' && ['button', 'submit', 'checkbox', 'radio'].includes(d.type))
+  );
+}
+async function snapshotInventory(win, opts) {
+  const o = opts || {};
+  const result = await withNavigationRetry(
+    'inventory snapshot',
+    async () => {
+      const handles = await withTimeout(
+        win.$$(INVENTORY_SELECTOR),
+        o.evaluateTimeoutMs ?? 15000,
+        'inventory $$',
+      );
+      const items = [];
+      const problems = [];
+      const seenBase = new Map();
+      for (let i = 0; i < handles.length; i++) {
+        let descriptor;
+        try {
+          descriptor = await withTimeout(
+            handles[i].evaluate(describeControlInPage),
+            o.evaluateTimeoutMs ?? 15000,
+            'inventory describe #' + i,
+          );
+        } catch (err) {
+          if (isNavigationDestroyedError(err)) throw err;
+          problems.push('inventory: контрол #' + i + ' не описан: ' + String(err?.message || err));
+          continue;
+        }
+        const base = inventoryControlBase(descriptor);
+        const occurrence = seenBase.get(base) || 0;
+        seenBase.set(base, occurrence + 1);
+        items.push({ handle: handles[i], descriptor, key: base + '#' + occurrence });
+      }
+      return { items, problems };
+    },
+    o,
+  );
+  return result.value;
+}
+// Восстановление после навигации/перезагрузки: поллинг пробника
+// с дедлайном. Терминально: состояние определено, карточка
+// сторожа в DOM (первый рендер снова не произошёл — дальше ждать
+// нечего, диагноз даст mainScreenProblems) или скелета нет
+// (отрендерилось что-то неопознанное). Скелет ждём до дедлайна:
+// сторож заменяет его карточкой через 20 с, живой рендер —
+// welcome/вкладками.
+async function recoverAfterNavigation(win, label, opts) {
+  const o = opts || {};
+  const deadlineMs = o.recoveryDeadlineMs ?? config.timeoutMs;
+  const pollMs = o.pollMs ?? 250;
+  const startedAt = Date.now();
+  let attempts = 0;
+  let probe = null;
+  let state = 'unknown';
+  let lastError = null;
+  for (;;) {
+    attempts += 1;
+    try {
+      probe = await withTimeout(
+        win.evaluate(probeInPage, 'inventory:after-navigation'),
+        o.evaluateTimeoutMs ?? 5000,
+        label,
+      );
+      lastError = null;
+      state = classifyAuditState(probe.tabIds, probe.visibleFunctionIds, probe.markerIds);
+      const markers = Array.isArray(probe.markerIds) ? probe.markerIds : [];
+      const watchdog = markers.includes('btnReloadAppWatch230') || markers.includes('btnReloadApp');
+      if (state !== 'unknown' || watchdog || !probe.skeleton) {
+        return {
+          probe,
+          state,
+          attempts,
+          waitedMs: Date.now() - startedAt,
+          timedOut: false,
+          lastError,
+        };
+      }
+    } catch (err) {
+      lastError = String(err?.message || err);
+    }
+    if (Date.now() - startedAt >= deadlineMs) {
+      return {
+        probe,
+        state,
+        attempts,
+        waitedMs: Date.now() - startedAt,
+        timedOut: true,
+        lastError,
+      };
+    }
+    await sleep(pollMs);
+  }
+}
+async function runInventory(win, opts) {
+  const o = opts || {};
+  const settleMs = o.clickSettleMs ?? 700;
+  const deadlineMs = o.deadlineMs ?? 300000;
+  const startedAt = Date.now();
+  const rowsByKey = new Map();
+  const problems = [];
+  const problemSet = new Set();
+  const navigations = [];
+  let recovery = null;
+  const addProblems = (list) => {
+    for (const p of list) {
+      if (!problemSet.has(p)) {
+        problemSet.add(p);
+        problems.push(p);
+      }
+    }
+  };
+  const markRemaining = (queue, note) => {
+    const labels = [];
+    for (const item of queue) {
+      if (rowsByKey.has(item.key)) continue;
+      rowsByKey.set(item.key, { ...item.descriptor, clicked: false, effect: '', note });
+      labels.push(item.descriptor.text || item.descriptor.id || item.descriptor.tag);
+    }
+    return labels;
+  };
+  const snapshotOpts = {
+    pollMs: o.pollMs,
+    evaluateTimeoutMs: o.evaluateTimeoutMs,
+    deadlineMs: o.snapshotDeadlineMs ?? config.timeoutMs,
+  };
+  let queue;
+  try {
+    const snap = await snapshotInventory(win, snapshotOpts);
+    queue = snap.items;
+    addProblems(snap.problems);
+  } catch (err) {
+    addProblems(['inventory: снапшот контролов не получен: ' + String(err?.message || err)]);
+    return { controls: [], problems, navigations, recovery };
+  }
+  while (queue.length) {
+    if (Date.now() - startedAt >= deadlineMs) {
+      const labels = markRemaining(
+        queue,
+        'inventory: дедлайн ' + deadlineMs + 'мс исчерпан до клика',
+      );
+      addProblems([
+        'inventory: дедлайн ' +
+          deadlineMs +
+          'мс исчерпан, не проверены поименно: ' +
+          labels.join(', '),
+      ]);
+      break;
+    }
+    const item = queue.shift();
+    if (rowsByKey.has(item.key)) continue;
+    const d = item.descriptor;
+    const label = d.text || d.id || d.tag;
+    if (!d.visible || d.disabled || !isInventoryClickable(d) || DANGER_RE.test(label)) {
+      rowsByKey.set(item.key, { ...d, clicked: false, effect: '' });
+      continue;
+    }
+    // Проверка живости контекста ДО клика: отложенная навигация
+    // от предыдущего клика не должна записывать этот контрол
+    // alive/navigation, хотя его никто не нажимал.
+    let clickResult = null;
+    let clickFailure = null;
+    let clickStage = 'ping';
+    try {
+      await withTimeout(
+        item.handle.evaluate((el) => !!el),
+        o.evaluateTimeoutMs ?? 15000,
+        'inventory ping ' + label,
+      );
+      clickStage = 'click';
+      clickResult = await withTimeout(
+        item.handle.evaluate(clickControlInPage, { settleMs }),
+        o.clickTimeoutMs ?? 15000,
+        'inventory click ' + label,
+      );
+    } catch (err) {
+      clickFailure = err;
+    }
+    if (!clickFailure) {
+      rowsByKey.set(item.key, {
+        ...d,
+        clicked: !!clickResult?.clicked,
+        effect: clickResult?.effect || '',
+        note: clickResult?.clickError ? 'click-error: ' + clickResult.clickError : '',
+      });
+      continue;
+    }
+    if (!isNavigationDestroyedError(clickFailure)) {
+      rowsByKey.set(item.key, {
+        ...d,
+        clicked: false,
+        effect: '',
+        note: 'ошибка evaluate клика: ' + String(clickFailure?.message || clickFailure),
+      });
+      continue;
+    }
+    // Навигация/перезагрузка при клике (сторож «Обновить окно»):
+    // контрол честно alive, аудит не падает — восстановление с
+    // дедлайном, проверка главных экранов и повторный снапшот.
+    // Навигация на ping (отложенная, от предыдущего клика) этот
+    // контрол alive НЕ делает: он вернётся в очередь из нового
+    // снапшота или честно исчезнет поименно.
+    const remaining = clickStage === 'click' ? queue : [item, ...queue];
+    if (clickStage === 'click') {
+      rowsByKey.set(item.key, { ...d, clicked: true, effect: 'navigation' });
+      navigations.push({
+        key: item.key,
+        id: d.id || null,
+        label,
+        error: String(clickFailure?.message || clickFailure),
+      });
+    } else {
+      navigations.push({
+        key: null,
+        id: null,
+        label: 'отложенная навигация перед кликом «' + label + '»',
+        error: String(clickFailure?.message || clickFailure),
+      });
+    }
+    recovery = await recoverAfterNavigation(win, 'inventory recovery after ' + label, o);
+    addProblems(mainScreenProblems(recovery.probe, 'fresh:inventory:after-navigation'));
+    if (recovery.timedOut) {
+      const labels = markRemaining(
+        remaining,
+        'страница не восстановилась после навигации, клик не подтверждён',
+      );
+      addProblems([
+        'inventory: после навигации (' +
+          label +
+          ') страница не восстановилась за ' +
+          (o.recoveryDeadlineMs ?? config.timeoutMs) +
+          'мс, попыток=' +
+          recovery.attempts +
+          ', последняя ошибка=' +
+          (recovery.lastError || 'нет') +
+          ', не проверены поименно: ' +
+          labels.join(', '),
+      ]);
+      break;
+    }
+    let snap;
+    try {
+      snap = await snapshotInventory(win, snapshotOpts);
+    } catch (err) {
+      const labels = markRemaining(remaining, 'повторный снапшот после навигации не получен');
+      addProblems([
+        'inventory: повторный снапшот после навигации (' +
+          label +
+          ') не получен: ' +
+          String(err?.message || err) +
+          ', не проверены поименно: ' +
+          labels.join(', '),
+      ]);
+      break;
+    }
+    addProblems(snap.problems);
+    const newKeys = new Set(snap.items.map((i) => i.key));
+    for (const old of remaining) {
+      if (!rowsByKey.has(old.key) && !newKeys.has(old.key)) {
+        rowsByKey.set(old.key, {
+          ...old.descriptor,
+          clicked: false,
+          effect: '',
+          note: 'контрол исчез после навигации/перезагрузки, клик не подтверждён',
+        });
+      }
+    }
+    queue = snap.items.filter((i) => !rowsByKey.has(i.key));
+  }
+  return { controls: [...rowsByKey.values()], problems, navigations, recovery };
+}
+
 // С12: второй запуск — синтетический профиль без ключа (фикстура
 // buyer-audit-fixture230): матрица экранов×тем + DOM-пробник каждого
 // снимка. Отсутствующая обязательная вкладка = проблема аудита.
@@ -1411,7 +1868,9 @@ async function runFixturePhase(deps, env, outDir, problems) {
     app = launched.app;
     const win = launched.win;
     win.on('pageerror', (err) => problems.push('fixture pageerror: ' + err.message));
-    await win.waitForLoadState('domcontentloaded', { timeout: config.timeoutMs });
+    await withNavigationRetry('fixture domcontentloaded', () =>
+      win.waitForLoadState('domcontentloaded', { timeout: config.timeoutMs }),
+    );
     await checkPageLoaded(win, env, outDir, 'fixture');
     // Фаза 49: не 600 мс, а ожидание обязательных вкладок с
     // дедлайном; не дождались — missingRequired + диагноз DOM.
@@ -1428,31 +1887,41 @@ async function runFixturePhase(deps, env, outDir, problems) {
     if (plan.missingRequired.length || state === 'unknown') {
       problems.push(auditStateDiagnosis('fixture', first, waited));
     }
+    // Фаза 52: шапка/шестерёнка/сторож поименно и на fixture.
+    problems.push(...mainScreenProblems(first, 'fixture'));
     for (const shot of plan.shots) {
       writeProgress(outDir, 'fixture:shot:' + shot.file, { screenshots });
-      await withTimeout(
-        win.evaluate((arg) => {
+      await evaluateWithNavigationRetry(
+        win,
+        (arg) => {
           document.body.dataset.uiTheme = arg.theme;
           document.body.dataset.scheme = arg.theme === 'light' ? 'light' : 'dark';
           const tab = document.getElementById(arg.tabId);
           if (tab) tab.click();
-        }, shot),
-        config.timeoutMs,
+        },
+        shot,
         'fixture theme/tab ' + shot.file,
       );
       await win.waitForTimeout(600);
       if (outDir) {
-        await withTimeout(
-          win.screenshot({ path: path.join(outDir, shot.file) }),
-          config.timeoutMs,
-          'fixture screenshot ' + shot.file,
-        );
-        screenshots.push(shot.file);
+        try {
+          await screenshotWithNavigationRetry(
+            win,
+            path.join(outDir, shot.file),
+            'fixture screenshot ' + shot.file,
+          );
+          screenshots.push(shot.file);
+        } catch (err) {
+          problems.push(
+            'fixture: скриншот ' + shot.file + ' не снят: ' + String(err?.message || err),
+          );
+        }
       }
       const probe = summarizeDomProbe(
-        await withTimeout(
-          win.evaluate(probeInPage, 'screen:' + shot.id + ':theme:' + shot.theme),
-          config.timeoutMs,
+        await evaluateWithNavigationRetry(
+          win,
+          probeInPage,
+          'screen:' + shot.id + ':theme:' + shot.theme,
           'fixture probe ' + shot.file,
         ),
       );
@@ -1507,7 +1976,9 @@ async function runAudit(env, opts) {
     app = launched.app;
     const win = launched.win;
     win.on('pageerror', (err) => problems.push('pageerror: ' + err.message));
-    await win.waitForLoadState('domcontentloaded', { timeout: config.timeoutMs });
+    await withNavigationRetry('fresh domcontentloaded', () =>
+      win.waitForLoadState('domcontentloaded', { timeout: config.timeoutMs }),
+    );
     await checkPageLoaded(win, env, outDir, 'fresh');
     // Фаза 49 (buyer #38): первый рендер ждём с дедлайном ДО
     // скриншота и пробника — раньше снимок/пробник шли по скелету
@@ -1531,33 +2002,42 @@ async function runAudit(env, opts) {
       );
     }
     writeProgress(outDir, 'fresh:first-screenshot');
-    if (outDir)
-      await withTimeout(
-        win.screenshot({ path: path.join(outDir, '00-default-screen.png') }),
-        config.timeoutMs,
-        'screenshot 00-default-screen.png',
-      );
+    const screenshots = [];
+    if (outDir) {
+      try {
+        await screenshotWithNavigationRetry(
+          win,
+          path.join(outDir, '00-default-screen.png'),
+          'screenshot 00-default-screen.png',
+        );
+        screenshots.push('00-default-screen.png');
+      } catch (err) {
+        problems.push(
+          'fresh: скриншот 00-default-screen.png не снят: ' + String(err?.message || err),
+        );
+      }
+    }
 
     // С12: все экраны + все темы + DOM-пробник, ДО инвентаря кликов
     // (клики меняют состояние). Темы применяются dataset-ом body,
     // а не сохранением настроек: store свежего профиля не трогается,
     // дефолты для инвентаря ниже восстанавливаются явно.
     const collectProbe = (screen) =>
-      withTimeout(win.evaluate(probeInPage, screen), config.timeoutMs, 'probe ' + screen);
+      evaluateWithNavigationRetry(win, probeInPage, screen, 'probe ' + screen);
     // Свежий профиль = welcome: матрицу экранов×тем снимает второй
     // запуск с синтетическим профилем (runFixturePhase ниже), здесь
     // welcome + настройки + инвентарь дефолтов без предвключения.
     const domProbes = [summarizeDomProbe(defaultProbe)];
-    const screenshots = outDir ? ['00-default-screen.png'] : [];
     // Вернуть дефолтный вид: главная вкладка, тема premium.
-    await withTimeout(
-      win.evaluate(() => {
+    await evaluateWithNavigationRetry(
+      win,
+      () => {
         document.body.dataset.uiTheme = 'premium';
         document.body.dataset.scheme = 'dark';
         const tab = document.getElementById('tabMain');
         if (tab) tab.click();
-      }),
-      config.timeoutMs,
+      },
+      undefined,
       'restore default view',
     );
     await win.waitForTimeout(600);
@@ -1568,15 +2048,16 @@ async function runAudit(env, opts) {
     // Фаза 49: шестерёнку ждём с дедлайном, а не одним evaluate
     // после 600 мс; не появилась — проблема несёт диагноз DOM.
     const waitedGear = await waitForAuditState(win, 'main', { require: 'gear' });
-    const settingsOpened = await withTimeout(
-      win.evaluate(() => {
+    const settingsOpened = await evaluateWithNavigationRetry(
+      win,
+      () => {
         const btn =
           document.getElementById('btnSettings') || document.getElementById('btnSettingsWelcome');
         if (!btn) return false;
         btn.click();
         return true;
-      }),
-      config.timeoutMs,
+      },
+      undefined,
       'open settings',
     );
     if (!settingsOpened) {
@@ -1589,14 +2070,15 @@ async function runAudit(env, opts) {
         // Вкладка настроек рендерится асинхронно после клика по
         // шестерёнке — ожидание id с дедлайном вместо 600 мс.
         await waitForDomId(win, 'setTab-' + shot.setTab);
-        const tabClicked = await withTimeout(
-          win.evaluate((setTab) => {
+        const tabClicked = await evaluateWithNavigationRetry(
+          win,
+          (setTab) => {
             const tab = document.getElementById('setTab-' + setTab);
             if (!tab) return false;
             tab.click();
             return true;
-          }, shot.setTab),
-          config.timeoutMs,
+          },
+          shot.setTab,
           'settings tab ' + shot.setTab,
         );
         if (!tabClicked) {
@@ -1605,21 +2087,28 @@ async function runAudit(env, opts) {
         }
         await win.waitForTimeout(600);
         if (outDir) {
-          await withTimeout(
-            win.screenshot({ path: path.join(outDir, shot.file) }),
-            config.timeoutMs,
-            'screenshot ' + shot.file,
-          );
-          screenshots.push(shot.file);
+          try {
+            await screenshotWithNavigationRetry(
+              win,
+              path.join(outDir, shot.file),
+              'screenshot ' + shot.file,
+            );
+            screenshots.push(shot.file);
+          } catch (err) {
+            problems.push(
+              'fresh: скриншот ' + shot.file + ' не снят: ' + String(err?.message || err),
+            );
+          }
         }
         domProbes.push(summarizeDomProbe(await collectProbe('settings:' + shot.id)));
       }
-      await withTimeout(
-        win.evaluate(() => {
+      await evaluateWithNavigationRetry(
+        win,
+        () => {
           const close = document.getElementById('btnSetCloseX');
           if (close) close.click();
-        }),
-        config.timeoutMs,
+        },
+        undefined,
         'close settings',
       );
       await win.waitForTimeout(600);
@@ -1627,75 +2116,43 @@ async function runAudit(env, opts) {
     for (const probe of domProbes) problems.push(...probe.problems);
 
     // Инвентарь контролов дефолтного экрана + клик по безопасным.
-    // Эффект клика: мутация DOM, смена URL или диалог за 700 мс.
+    // Фаза 52 (buyer #41): перед инвентарём главные экраны
+    // проверяются поименно (шапка/вкладки/шестерёнка/сторож) —
+    // dead=0 по карточке сторожа отсутствие экранов не маскирует.
+    // Сам инвентарь поконтрольный и переживает перезагрузку окна
+    // кнопкой сторожа (runInventory), а не падает одним evaluate.
     writeProgress(outDir, 'fresh:inventory', { screenshots });
-    const controls = await withTimeout(
-      win.evaluate(async (dangerSrc) => {
-        const danger = new RegExp(dangerSrc, 'i');
-        const els = Array.from(
-          document.querySelectorAll('button, input, select, textarea, a[href], [role="button"]'),
-        );
-        const rows = [];
-        for (const el of els) {
-          const rect = el.getBoundingClientRect();
-          const style = getComputedStyle(el);
-          const visible =
-            rect.width > 0 &&
-            rect.height > 0 &&
-            style.visibility !== 'hidden' &&
-            style.display !== 'none';
-          const row = {
-            tag: el.tagName.toLowerCase(),
-            type: el.getAttribute('type') || '',
-            role: el.getAttribute('role') || '',
-            id: el.id || '',
-            text: (el.innerText || el.value || el.getAttribute('aria-label') || '')
-              .trim()
-              .slice(0, 80),
-            visible,
-            disabled: !!el.disabled,
-            href: el.getAttribute('href') || '',
-            clicked: false,
-            effect: '',
-          };
-          const label = row.text || row.id;
-          const clickable =
-            row.tag === 'button' ||
-            row.tag === 'a' ||
-            row.role === 'button' ||
-            (row.tag === 'input' && ['button', 'submit', 'checkbox', 'radio'].includes(row.type));
-          if (visible && !row.disabled && clickable && !danger.test(label)) {
-            let mutated = false;
-            const obs = new MutationObserver(() => {
-              mutated = true;
-            });
-            obs.observe(document.body, { subtree: true, childList: true, attributes: true });
-            const urlBefore = location.href;
-            try {
-              el.click();
-              row.clicked = true;
-            } catch (e) {
-              row.effect = 'click-error: ' + e.message;
-            }
-            await new Promise((r) => setTimeout(r, 700));
-            obs.disconnect();
-            if (!row.effect && mutated) row.effect = 'dom-mutation';
-            if (!row.effect && location.href !== urlBefore) row.effect = 'navigation';
-          }
-          rows.push(row);
-        }
-        return rows;
-      }, DANGER_RE.source),
-      180000,
-      'inventory clicks',
-    );
-    if (outDir) {
-      await withTimeout(
-        win.screenshot({ path: path.join(outDir, '01-after-clicks.png') }),
-        config.timeoutMs,
-        'screenshot 01-after-clicks.png',
+    try {
+      const preProbe = await evaluateWithNavigationRetry(
+        win,
+        probeInPage,
+        'fresh:inventory:pre',
+        'probe fresh:inventory:pre',
       );
-      screenshots.push('01-after-clicks.png');
+      problems.push(...mainScreenProblems(preProbe, 'fresh:inventory'));
+    } catch (err) {
+      problems.push(
+        'fresh:inventory: пробник главных экранов не получен: ' + String(err?.message || err),
+      );
+    }
+    const inventory = await runInventory(win);
+    for (const p of inventory.problems) {
+      if (!problems.includes(p)) problems.push(p);
+    }
+    const controls = inventory.controls;
+    if (outDir) {
+      try {
+        await screenshotWithNavigationRetry(
+          win,
+          path.join(outDir, '01-after-clicks.png'),
+          'screenshot 01-after-clicks.png',
+        );
+        screenshots.push('01-after-clicks.png');
+      } catch (err) {
+        problems.push(
+          'fresh: скриншот 01-after-clicks.png не снят: ' + String(err?.message || err),
+        );
+      }
     }
     const summary = summarizeInventory(controls);
     const report = {
@@ -1708,7 +2165,23 @@ async function runAudit(env, opts) {
       screenshots,
       domProbes,
       problems,
-      inventory: { total: summary.total, by: summary.by, dead: summary.dead, rows: summary.rows },
+      inventory: {
+        total: summary.total,
+        by: summary.by,
+        dead: summary.dead,
+        rows: summary.rows,
+        navigations: inventory.navigations,
+        problems: inventory.problems,
+        recovery: inventory.recovery
+          ? {
+              state: inventory.recovery.state,
+              attempts: inventory.recovery.attempts,
+              waitedMs: inventory.recovery.waitedMs,
+              timedOut: inventory.recovery.timedOut,
+              lastError: inventory.recovery.lastError,
+            }
+          : null,
+      },
       ok: summary.ok && problems.length === 0,
     };
     await closeApp(app, 'fresh', outDir);
@@ -1847,6 +2320,17 @@ module.exports = {
   AUDIT_MARKER_IDS,
   classifyAuditState,
   auditStateDiagnosis,
+  mainScreenProblems,
+  isNavigationDestroyedError,
+  withNavigationRetry,
+  evaluateWithNavigationRetry,
+  screenshotWithNavigationRetry,
+  INVENTORY_SELECTOR,
+  describeControlInPage,
+  clickControlInPage,
+  snapshotInventory,
+  recoverAfterNavigation,
+  runInventory,
   waitForAuditState,
   waitForDomId,
   profileEvidence,

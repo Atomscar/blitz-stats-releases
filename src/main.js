@@ -940,7 +940,7 @@ function hardenWebContents(wc, kind, label) {
     // setZoomFactor замок визуального зума не блокирует. WG-вход
     // (wg-auth) не запирается: там зум страницы — доступность.
     if (kind !== 'wg-auth') {
-      try { wc.setVisualZoomLevelLimits(1, 1); } catch (e) { noteSwallowedError(e); }
+      try { wc.setVisualZoomLevelLimits(1, 1).catch((e) => noteSwallowedError(e)); } catch (e) { noteSwallowedError(e); }
       wc.on('zoom-changed', (e) => { e.preventDefault(); });
     }
     // EC13-230: webview не прикрепляется ни в одном окне.
@@ -14487,7 +14487,7 @@ function createWidgetWindow() {
     if (widgetRecovery.unresponsiveTimer) { clearTimeout(widgetRecovery.unresponsiveTimer); widgetRecovery.unresponsiveTimer = null; }
     try { logAppError('ERROR', 'widget window responsive again'); } catch (e) { noteSwallowedError(e); /* ignore */ }
   });
-  try { widgetWin.webContents.setVisualZoomLevelLimits(1, 1); widgetWin.webContents.on('zoom-changed', (e) => { e.preventDefault(); }); } catch (e) { noteSwallowedError(e); } // №1272 + DH1534-JG04: визуальный зум виджета заперт, масштаб только из настроек
+  try { widgetWin.webContents.setVisualZoomLevelLimits(1, 1).catch((e) => noteSwallowedError(e)); widgetWin.webContents.on('zoom-changed', (e) => { e.preventDefault(); }); } catch (e) { noteSwallowedError(e); } // №1272: зум виджета заперт
   widgetWin.once('ready-to-show', () => { if (!widgetMode || quitting || widgetWin !== win) return; const b103=win.getBounds(); win.showInactive(); win.setBounds(b103); win.setAlwaysOnTop(true, 'screen-saver'); }); // EC02-230 MAXC4 two-pass + 2.2.7 (п.152): только showInactive
   // widget-v2 p.18: hidden widget sleeps — the renderer stops its own
   // timers/rAF on 'widget-sleep' and resumes on 'widget-wake'; main also
@@ -14781,7 +14781,7 @@ function createToastWindow() {
   try { toastWin.webContents.setZoomFactor(toastScale()); } catch (e) { noteSwallowedError(e); } // П23U-BH4
   hardenWebContents(toastWin.webContents, 'local', 'тост после боя'); // П26DY-TO05: защита до контента
   toastWin.loadFile(path.join(__dirname, 'renderer', 'toast.html'));
-  try { toastWin.webContents.setVisualZoomLevelLimits(1, 1); toastWin.webContents.on('zoom-changed', (e) => { e.preventDefault(); }); } catch (e) { noteSwallowedError(e); } // №1272 + DH1534-JG04: визуальный зум тоста заперт
+  try { toastWin.webContents.setVisualZoomLevelLimits(1, 1).catch((e) => noteSwallowedError(e)); toastWin.webContents.on('zoom-changed', (e) => { e.preventDefault(); }); } catch (e) { noteSwallowedError(e); } // №1272: зум тоста заперт
   toastWin.on('close', (e) => { if (toastWin !== toastWinRef || quitting) return; e.preventDefault(); hideBattleToast(); }); /* ПDH0406D16-UQ02: Alt+F4 прячет, не уничтожает */
   toastWin.on('closed', () => { if (toastWin === toastWinRef) { toastWin = null; toastHovering = false; toastFocused = false; lastToastSettingsSig230 = ''; } }); // DH1449-IU07: identity-guard как у остальных окон
 }

@@ -222,6 +222,15 @@ test('JG04/JG07 статика main: замок зума и moved окон', () 
   assert.ok(main.includes("if (kind !== 'wg-auth')"));
   assert.ok(main.includes('widgetWin.webContents.setVisualZoomLevelLimits(1, 1)'));
   assert.ok(main.includes('toastWin.webContents.setVisualZoomLevelLimits(1, 1)'));
+  // Фаза 52: setVisualZoomLevelLimits возвращает Promise; sync try
+  // не ловил rejection «Render frame was disposed» до loadFile.
+  assert.equal(
+    (
+      main.match(/setVisualZoomLevelLimits\(1, 1\)\.catch\(\(e\) => noteSwallowedError\(e\)\)/g) ||
+      []
+    ).length,
+    3,
+  );
   const settingsSeg = main.slice(
     main.indexOf('function createWidgetSettingsWindow'),
     main.indexOf('function createWidgetSettingsWindow') + 9000, // Ф31: функция выросла

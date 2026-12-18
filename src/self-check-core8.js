@@ -2,14 +2,15 @@
 // (распил self-check-core7.js 710-><=600, ПLR8-230, 13 Dec 2026):
 // cleanPeriodMeta/validatePeriod/scrubUnavailablePeriod вынесены
 // дословно фабрикой с deps родителя, поведение и порядок находок
-// прежние.
+// прежние. Фаза 52: сюда же вынесены session/daily extras и
+// perTankPeriods, чтобы core7 остался в ratchet ≤600 без подъёма cap.
 const { isNum, isPlainObj, safeGetSC } = require('./self-check-core2.js');
 const { snapshotDayMs } = require('./self-check-core3.js');
 const { cloneObj } = require('./self-check-core6.js');
 
 function createPeriodValidators(deps) {
-  const { add, percent, nonNegative, derived, career, pick } = deps;
-  const { validateBattleBlock, BATTLE_FIELDS } = deps;
+  const { add, count, percent, nonNegative, pair, derived, career, pick } = deps;
+  const { validateBattleBlock, BATTLE_FIELDS, capCount } = deps;
   const PERIOD_FIELDS = BATTLE_FIELDS.concat(
     (
       'days date fromDate toDate boundaryDate exact shortHistory historyDays ' +
@@ -228,7 +229,182 @@ function createPeriodValidators(deps) {
     if (bounds !== undefined) obj.bounds = bounds;
     return obj;
   };
-  return { validatePeriod, scrubUnavailablePeriod };
+  // Фаза 52: sessionStats() легитимно отдаёт владельца, ничьи, базы
+  // вторичных счётчиков и gameDay. Раньше allowlist отставал от
+  // производителя: fresh/trial давал 13 ложных raw-field, а поля
+  // вырезались из sanitized. Каждое поле валидируется типом,
+  // физическим капом и связью с базой боёв, а не просто разрешается.
+  const validateSessionExtras = (session) => {
+    count(session, 'session', 'draws', true);
+    capCount(session, 'session', 'draws', 1000000);
+    pair(session, 'session', 'draws', 'battles', null);
+    if (
+      isNum(session.battles) &&
+      isNum(session.wins) &&
+      isNum(session.losses) &&
+      isNum(session.draws) &&
+      session.wins + session.losses + session.draws > session.battles
+    ) {
+      add(
+        'impossible-record',
+        'session.draws',
+        'session.draws: победы+поражения+ничьи больше боёв',
+      );
+      session.draws = null;
+    }
+    for (const [f, max, perBattleMax] of [
+      ['baseLosses', 1000000, 1],
+      ['baseFrags', 14000000, 14],
+      ['baseXp', 10000000000, 10000],
+      ['baseSpotted', 14000000, 14],
+      ['baseHits', 1000000000, 1000],
+      ['baseShots', 1000000000, 1000],
+      ['baseSurvived', 1000000, 1],
+      ['baseBattleTime', 3600000000, 3600],
+      ['baseDroppedCapture', 100000000, 100],
+    ]) {
+      count(session, 'session', f, true);
+      capCount(session, 'session', f, max);
+      if (isNum(session[f]) && isNum(session.baseBattles)) {
+        if (session[f] > perBattleMax * session.baseBattles) {
+          add('impossible-record', 'session.' + f, 'session.' + f + ': невозможное значение');
+          session[f] = null;
+        }
+      } else if (isNum(session[f]) && session[f] > 0 && !(session.baseBattles > 0)) {
+        add('derived-without-base', 'session.' + f, 'session.' + f + ': значение без базы боёв');
+        session[f] = null;
+      }
+    }
+    pair(session, 'session', 'baseHits', 'baseShots', 'beforeAccuracy');
+    if (
+      session.accountId != null &&
+      !(
+        (Number.isSafeInteger(session.accountId) && session.accountId >= 0) ||
+        (typeof session.accountId === 'string' && /^\d{1,20}$/.test(session.accountId.trim()))
+      )
+    ) {
+      add('bad-account-id', 'session.accountId', 'session.accountId: невозможный идентификатор');
+      session.accountId = null;
+    }
+    if (session.region != null) {
+      const region = typeof session.region === 'string' ? session.region.trim().toLowerCase() : '';
+      const canonical = region === 'com' ? 'na' : region;
+      if (!region) session.region = null;
+      else if (['eu', 'na', 'asia'].includes(canonical)) session.region = canonical;
+      else {
+        add('bad-region', 'session.region', 'session.region: невозможный регион');
+        session.region = null;
+      }
+    }
+    if (
+      session.gameDay != null &&
+      !(
+        typeof session.gameDay === 'string' &&
+        snapshotDayMs(session.gameDay) != null &&
+        snapshotDayMs(session.gameDay) <= Date.now() + 86400000
+      )
+    ) {
+      add('bad-game-day', 'session.gameDay', 'session.gameDay: невозможный игровой день');
+      session.gameDay = null;
+    }
+  };
+  // Фаза 52: dailyProgress() легитимно отдаёт survival/accuracy/
+  // avgXp/fragsPerBattle; без них fresh/trial давал ещё 4 из 17.
+  const validateDailyExtras = (daily) => {
+    percent(daily, 'daily', 'survival');
+    percent(daily, 'daily', 'accuracy');
+    nonNegative(daily, 'daily', 'avgXp');
+    nonNegative(daily, 'daily', 'fragsPerBattle');
+    capCount(daily, 'daily', 'avgXp', 10000);
+    capCount(daily, 'daily', 'fragsPerBattle', 14);
+    if (!(daily.battles > 0)) {
+      for (const f of ['survival', 'accuracy', 'avgXp', 'fragsPerBattle']) {
+        if (daily[f] != null) {
+          add('derived-without-base', 'daily.' + f, 'daily.' + f + ': значение без боёв');
+          daily[f] = null;
+        }
+      }
+    }
+  };
+  // Фаза 52, тот же класс: computeDynamics() отдаёт perTankPeriods,
+  // renderer его показывает, а sanitized раньше вырезал блок целиком
+  // как raw-dynamics-field. Белый список периода и строки танка,
+  // числа/даты/bool проверяются, сырьё и секреты не едут.
+  const validatePerTankPeriods = (raw) => {
+    if (raw == null) return raw;
+    if (!Array.isArray(raw)) {
+      add('bad-per-tank-periods', 'dynamics.perTankPeriods', 'dynamics.perTankPeriods: не список');
+      return null;
+    }
+    const int = (v, max) => (Number.isSafeInteger(v) && v >= 0 && v <= max ? v : null);
+    const bool = (v) => (typeof v === 'boolean' ? v : null);
+    const day = (v) =>
+      typeof v === 'string' && snapshotDayMs(v) != null && snapshotDayMs(v) <= Date.now() + 86400000
+        ? v
+        : null;
+    return raw.slice(0, 16).map((period, i) => {
+      const p = isPlainObj(period) ? period : {};
+      const get = (k) => safeGetSC(p, k);
+      const rowsRaw = get('rows');
+      const rows = (Array.isArray(rowsRaw) ? rowsRaw.slice(0, 1000) : []).map((row) => {
+        const r = isPlainObj(row) ? row : {};
+        const rg = (k) => safeGetSC(r, k);
+        const battles = int(rg('battles'), 1000000);
+        const wins = int(rg('wins'), 1000000);
+        const winrate = rg('winrate');
+        const avgDamage = rg('avgDamage');
+        const tankId = rg('tankId');
+        const name = rg('name');
+        return {
+          tankId:
+            Number.isSafeInteger(tankId) && tankId >= 0
+              ? tankId
+              : typeof tankId === 'string' && /^\d{1,20}$/.test(tankId.trim())
+                ? tankId.trim()
+                : null,
+          name: typeof name === 'string' ? name.slice(0, 128) : null,
+          battles,
+          wins: wins != null && battles != null && wins <= battles ? wins : null,
+          winrate: isNum(winrate) && winrate >= 0 && winrate <= 100 ? winrate : null,
+          avgDamage: isNum(avgDamage) && avgDamage >= 0 && avgDamage <= 30000 ? avgDamage : null,
+        };
+      });
+      const scope = get('scope');
+      if (period != null && !isPlainObj(period)) {
+        add(
+          'bad-per-tank-period',
+          'dynamics.perTankPeriods.' + i,
+          'dynamics.perTankPeriods.' + i + ': не объект периода',
+        );
+      }
+      return {
+        days: int(get('days'), 36500),
+        available: bool(get('available')),
+        baseDate: day(get('baseDate')),
+        shortHistory: bool(get('shortHistory')),
+        baseGap: bool(get('baseGap')),
+        baseGapDays: int(get('baseGapDays'), 36500),
+        intradayUnknown: bool(get('intradayUnknown')),
+        exact: bool(get('exact')),
+        truncated: bool(get('truncated')),
+        scopeTruncated: bool(get('scopeTruncated')),
+        contradiction: bool(get('contradiction')),
+        contradictionTanks: int(get('contradictionTanks'), 100000),
+        excludedNewTanks: int(get('excludedNewTanks'), 100000),
+        excludedLifetimeBattles: int(get('excludedLifetimeBattles'), 100000000),
+        totalRows: int(get('totalRows'), 100000),
+        scope: scope === 'all' || scope === 'top6' ? scope : null,
+        rows,
+      };
+    });
+  };
+  return {
+    validatePeriod,
+    scrubUnavailablePeriod,
+    validateSessionExtras,
+    validateDailyExtras,
+    validatePerTankPeriods,
+  };
 }
 
 module.exports = { createPeriodValidators };
