@@ -449,7 +449,7 @@ test('Ф55K seeded: антиалиас-шум зелёный, реальное �
   };
   const blockDiff = D.diffManifest(block, manifest);
   assert.equal(blockDiff.problems.length, 1);
-  assert.match(blockDiff.problems[0], /антиалиас-допуск не пройден: L1=/);
+  assert.match(blockDiff.problems[0], /антиалиас-допуск не пройден: вне логотипа шапки L1=/);
   assert.deepEqual(blockDiff.changed, [name]);
   // Сильный одиночный пиксель вне масок — тоже красный, не шум.
   const single = {
@@ -553,4 +553,163 @@ test('Ф56B seeded: маска возраста под максимум суфф
   // Кандидат с maskVersion accept принимает (поле переживает
   // фиксацию эталонов, сравнение после неё снова полное).
   assert.deepEqual(validateCandidate({ [name]: base }), []);
+});
+
+test('Ф56D seeded: флип логотипа в бюджете зелёный, сверх бюджета и вне — красный поименно', () => {
+  const D = require('./screenshot-diff.cjs');
+  const name = 'screen-session-theme-ice.png';
+  // Замер buyer #54 против эталонов buyer #53: коробка логотипа
+  // x30..93/y24..87, плиточная оболочка x16..96/y16..96, флип
+  // L1=453, плитка-канал max=67, плиток=10. Глобальные пороги
+  // фронта K не подняты, бюджет логотипа поименный с запасом.
+  assert.deepEqual(D.HEADER_LOGO_BOX, { x: 30, y: 24, width: 64, height: 64 });
+  assert.deepEqual(D.HEADER_LOGO_TILE_RECT, { x: 16, y: 16, width: 80, height: 80 });
+  assert.equal(D.AA_TOTAL_L1_MAX, 192);
+  assert.equal(D.AA_TILE_CHANNEL_SUM_MAX, 32);
+  assert.equal(D.AA_CHANGED_TILES_MAX, 16);
+  assert.equal(D.LOGO_RASTER_L1_MAX, 768);
+  assert.equal(D.LOGO_RASTER_TILE_CHANNEL_MAX, 112);
+  assert.equal(D.LOGO_RASTER_CHANGED_TILES_MAX, 16);
+  assert.deepEqual(D.headerLogoTileRectFor(name), D.HEADER_LOGO_TILE_RECT);
+  assert.deepEqual(D.headerLogoTileRectFor('00-default-screen.png'), D.HEADER_LOGO_TILE_RECT);
+  // На кадрах настроек логотип закрыт модалкой — бюджета нет.
+  assert.equal(D.headerLogoTileRectFor('screen-settings-keys.png'), null);
+  assert.equal(D.headerLogoTileRectFor('tab-main.png'), null);
+  const base = D.describe(encodePng(1008, 689), name);
+  const manifest = { [name]: base };
+  const addPx = (raw, w, x, y, delta) => {
+    const i = y * (1 + w * 3) + 1 + x * 3;
+    raw[i] += delta;
+    raw[i + 1] += delta;
+    raw[i + 2] += delta;
+  };
+  // Флип как замер #54: те же 10 плиток оболочки, суммарный
+  // L1=453 одним каналом (плитка-канал max=67) — глобальный
+  // порог L1=192 превышен, зелёно только бюджетом логотипа.
+  const flipTiles = [
+    [2, 1, 67],
+    [5, 1, 58],
+    [1, 2, 12],
+    [2, 2, 5],
+    [5, 2, 10],
+    [1, 4, 40],
+    [2, 4, 5],
+    [5, 4, 34],
+    [2, 5, 12],
+    [5, 5, 210],
+  ];
+  // Последняя плитка добирает сумму до 453 тремя каналами по
+  // 70: плитка-канал max=70, рядом с замером 67.
+  const flip = (raw, w) => {
+    for (const [tx, ty, sum] of flipTiles) {
+      if (sum > 112) {
+        for (let k = 0; k < 70; k++)
+          addPx(raw, w, tx * 16 + (k % 16), ty * 16 + Math.floor(k / 16), 1);
+      } else {
+        for (let k = 0; k < sum; k++) {
+          const i = (ty * 16 + Math.floor(k / 16)) * (1 + w * 3) + 1 + (tx * 16 + (k % 16)) * 3;
+          raw[i] += 1;
+        }
+      }
+    }
+  };
+  const flipped = { [name]: D.describe(encodePng(1008, 689, flip), name) };
+  const flipFacts = D.aaCompare(flipped[name], base, name);
+  assert.equal(flipFacts.totalL1, 453);
+  assert.equal(flipFacts.maxTileChannel, 70);
+  assert.equal(flipFacts.changedTiles, 10);
+  assert.deepEqual(flipFacts.outsideLogo, { totalL1: 0, maxTileChannel: 0, changedTiles: 0 });
+  assert.equal(flipFacts.logoRaster.totalL1, 453);
+  assert.equal(flipFacts.logoRaster.withinBudget, true);
+  assert.equal(flipFacts.aaOnly, true);
+  const flipDiff = D.diffManifest(flipped, manifest);
+  assert.deepEqual(flipDiff.problems, []);
+  assert.deepEqual(flipDiff.aaOnly, [name]);
+  // Тот же флип без имени кадра бюджета не получает: прежний
+  // глобальный вердикт красный, бюджет не глобальный.
+  assert.equal(D.aaCompare(flipped[name], base).aaOnly, false);
+  // Сильный блок внутри логотипа сверх бюджета — красный
+  // поименно с бюджетом в диагнозе, логотип не маскируется.
+  const strongLogo = {
+    [name]: D.describe(
+      encodePng(1008, 689, (raw, w) => {
+        for (let y = 40; y < 60; y++) for (let x = 40; x < 60; x++) addPx(raw, w, x, y, 200);
+      }),
+      name,
+    ),
+  };
+  const strongDiff = D.diffManifest(strongLogo, manifest);
+  assert.equal(strongDiff.problems.length, 1);
+  assert.match(strongDiff.problems[0], /логотип шапки \(плитки x16\.\.96\/y16\.\.96\) L1=/);
+  assert.match(strongDiff.problems[0], /бюджет растрового флипа 768/);
+  assert.deepEqual(strongDiff.changed, [name]);
+  // Плитка-канал сверх бюджета при малом L1 — тоже красный:
+  // блок 2x2 px delta 29 по каналу даёт плитку-канал 116 > 112.
+  const tileOver = {
+    [name]: D.describe(
+      encodePng(1008, 689, (raw, w) => {
+        for (let y = 48; y < 50; y++)
+          for (let x = 48; x < 50; x++) raw[y * (1 + w * 3) + 1 + x * 3] += 29;
+      }),
+      name,
+    ),
+  };
+  const tileFacts = D.aaCompare(tileOver[name], base, name);
+  assert.equal(tileFacts.logoRaster.maxTileChannel, 116);
+  assert.equal(tileFacts.logoRaster.withinBudget, false);
+  assert.equal(D.diffManifest(tileOver, manifest).problems.length, 1);
+  // Суммарный L1 логотипа сверх бюджета при плитке в бюджете —
+  // красный: 8 плиток оболочки, L1=769 > 768.
+  const l1Over = {
+    [name]: D.describe(
+      encodePng(1008, 689, (raw, w) => {
+        const sums = [112, 112, 112, 112, 112, 112, 97, 0];
+        sums.forEach((sum, idx) => {
+          const tx = 1 + (idx % 5);
+          const ty = 1 + Math.floor(idx / 5);
+          for (let k = 0; k < sum; k++) {
+            const i = (ty * 16 + Math.floor(k / 16)) * (1 + w * 3) + 1 + (tx * 16 + (k % 16)) * 3;
+            raw[i] += 1;
+          }
+        });
+      }),
+      name,
+    ),
+  };
+  const l1Facts = D.aaCompare(l1Over[name], base, name);
+  assert.equal(l1Facts.logoRaster.totalL1, 769);
+  assert.equal(l1Facts.logoRaster.withinBudget, false);
+  assert.equal(D.diffManifest(l1Over, manifest).problems.length, 1);
+  // Блок вне логотипа — прежние глобальные пороги, красный.
+  const outside = {
+    [name]: D.describe(
+      encodePng(1008, 689, (raw, w) => {
+        for (let y = 100; y < 120; y++) for (let x = 200; x < 220; x++) addPx(raw, w, x, y, 200);
+      }),
+      name,
+    ),
+  };
+  const outsideDiff = D.diffManifest(outside, manifest);
+  assert.equal(outsideDiff.problems.length, 1);
+  assert.match(outsideDiff.problems[0], /вне логотипа шапки L1=/);
+  // Флип в бюджете + сильный блок вне — красный: бюджет
+  // логотипа не прикрывает изменение вне оболочки.
+  const flipPlusOutside = {
+    [name]: D.describe(
+      encodePng(1008, 689, (raw, w) => {
+        flip(raw, w);
+        for (let y = 100; y < 120; y++) for (let x = 200; x < 220; x++) addPx(raw, w, x, y, 200);
+      }),
+      name,
+    ),
+  };
+  assert.equal(D.diffManifest(flipPlusOutside, manifest).problems.length, 1);
+  // Тот же флип на кадре настроек (логотип закрыт модалкой) —
+  // красный: бюджета у кадра нет поименно.
+  const settingsName = 'screen-settings-keys.png';
+  const settingsBase = D.describe(encodePng(1008, 689), settingsName);
+  const settingsFlip = { [settingsName]: D.describe(encodePng(1008, 689, flip), settingsName) };
+  const settingsDiff = D.diffManifest(settingsFlip, { [settingsName]: settingsBase });
+  assert.equal(settingsDiff.problems.length, 1);
+  assert.match(settingsDiff.problems[0], /бюджета логотипа у кадра нет поименно/);
 });

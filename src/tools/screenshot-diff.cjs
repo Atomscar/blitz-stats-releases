@@ -61,6 +61,25 @@
 // плитки полосы расширения исключаются из aa-сравнения поименно
 // (aaCompare), пороги aa не подняты; после перепринятия эталонов
 // с новой версией сравнение снова полное, без исключений.
+// Фаза 56 фронт D: поименный бюджет растрового флипа логотипа
+// шапки, глобальные aa-пороги не подняты, логотип не маскируется.
+// Buyer #54 (голова f09bda9) против эталонов buyer #53: аудит
+// ok=true, windows-2025 зелёный целиком, windows-2022 красный
+// только screen-session-theme-ice.png — L1=453, плитка-канал
+// max=67, изменённых плиток=10, все плитки x16..96/y16..96.
+// Логотип welcome статичен (sway только #logoHome, в кадрах
+// #logoHomeWelcome), кропы #53/#54 визуально идентичны: это
+// флип ресемплинга webp 104->64 (sizes=64px), один кадр из 66.
+// Замер по кадрам: коробка логотипа x30..93/y24..87 (64x64,
+// .hdr-logo), пиксели флипа x31..92/y25..86; плиточная оболочка
+// коробки — x16..96/y16..96 (5x5 плиток 16x16, краевые плитки
+// содержат край логотипа и фон, плитку подпись не делит).
+// Поэтому отдельный бюджет только плиток, целиком внутри этой
+// оболочки, и только на кадрах с логотипом шапки поименно
+// (headerLogoTileRectFor; на кадрах настроек логотип закрыт
+// модалкой — бюджета там нет). Вне оболочки — прежние пороги
+// фронта K без изменений; сильное изменение внутри логотипа
+// сверх бюджета — красный поименно, не маска.
 // Запуск: node tools/screenshot-diff.cjs --dir shots --runner windows-2022
 //         node tools/screenshot-diff.cjs --dir shots --manifest etalons.json
 //         node tools/screenshot-diff.cjs --dir shots --manifest cand.json --update
@@ -91,6 +110,21 @@ const AA_TILE = 16;
 const AA_TILE_CHANNEL_SUM_MAX = 32;
 const AA_TOTAL_L1_MAX = 192;
 const AA_CHANGED_TILES_MAX = 16;
+
+// Ф56D: поименный бюджет растрового флипа логотипа шапки (см.
+// шапку). Замер флипа buyer #54: L1=453, плитка-канал max=67,
+// изменённых плиток=10. Пороги с запасом поименно под вариант
+// флипа с другой фазой ресемплинга: L1 768 = 453*1,70,
+// плитка-канал 112 = 67*1,67, плиток 16 = 10*1,6 (из 25 плиток
+// оболочки). Бюджет по-прежнему узкий против реального
+// изменения логотипа: блок 2x2 px с delta 29 по каналу даёт
+// плитку-канал 116 > 112 и краснеет, перекраска/замена логотипа
+// даёт L1 в тысячи. Глобальные пороги фронта K не тронуты.
+const HEADER_LOGO_BOX = Object.freeze({ x: 30, y: 24, width: 64, height: 64 });
+const HEADER_LOGO_TILE_RECT = Object.freeze({ x: 16, y: 16, width: 80, height: 80 });
+const LOGO_RASTER_L1_MAX = 768;
+const LOGO_RASTER_TILE_CHANNEL_MAX = 112;
+const LOGO_RASTER_CHANGED_TILES_MAX = 16;
 
 // Поименные исключения из эталонов с причиной (Ф55 фронт C).
 // Исключённый снимок в манифесте = FAIL, в каталоге снимков =
@@ -166,6 +200,20 @@ function masksFor(name) {
     { name: 'refresh-meta-server-clock-and-age', x: 480, y: 424, width: 208, height: 20 },
     { name: 'freshness-data-clock', x: 98, y: 546, width: 50, height: 20 },
   ];
+}
+
+// Ф56D: кадры, где логотип шапки виден поименно: тематические
+// кадры и 00-default (welcome-шапка, #logoHomeWelcome; на
+// main-кадрах тот же прямоугольник у #logoHome). Кадры настроек
+// сюда не входят: логотип закрыт модалкой настроек, бюджет
+// растрового флипа там маскировал бы модалку. Неизвестный кадр
+// бюджета не получает — прежние глобальные пороги.
+function headerLogoTileRectFor(name) {
+  const n = String(name || '');
+  if (n === '00-default-screen.png') return HEADER_LOGO_TILE_RECT;
+  return /^screen-(main|vehicles|session|progress|games)-theme-[a-z]+\.png$/.test(n)
+    ? HEADER_LOGO_TILE_RECT
+    : null;
 }
 
 // Фаза 55 фронт I: сериализация манифеста в biome-формате.
@@ -386,7 +434,13 @@ function aaRefSums(aaRef, width, height) {
 // геометрии, а не изменение продукта. Исключение поименное и
 // временное: эталоны, перепринятые с maskVersion=2, сравниваются
 // полностью. Пороги aa при этом не подняты.
-function aaCompare(cur, ref) {
+// Ф56D: плитки целиком внутри оболочки логотипа шапки
+// (headerLogoTileRectFor(name)) считаются отдельно поименно:
+// вне оболочки — глобальные пороги фронта K, внутри — бюджет
+// растрового флипа LOGO_RASTER_*. Без имени кадра бюджета нет,
+// поведение прежнее целиком. Итоговые totalL1/maxTileChannel/
+// changedTiles — по всему кадру, для диагноза как раньше.
+function aaCompare(cur, ref, name) {
   const curSums = aaRefSums(cur?.aaRef, cur?.width, cur?.height);
   const refSums = aaRefSums(ref?.aaRef, ref?.width, ref?.height);
   if (!curSums || !refSums || curSums.length !== refSums.length) return null;
@@ -404,33 +458,58 @@ function aaCompare(cur, ref) {
           (tileY + 1) * AA_TILE > strip.y
       : null;
   const tilesX = Math.ceil(cur.width / AA_TILE);
+  const logoRect = headerLogoTileRectFor(name);
+  const inLogoRect = logoRect
+    ? (tileX, tileY) =>
+        tileX * AA_TILE >= logoRect.x &&
+        (tileX + 1) * AA_TILE <= logoRect.x + logoRect.width &&
+        tileY * AA_TILE >= logoRect.y &&
+        (tileY + 1) * AA_TILE <= logoRect.y + logoRect.height
+    : null;
   let totalL1 = 0;
   let maxTileChannel = 0;
   let changedTiles = 0;
   let excludedTiles = 0;
+  const outsideLogo = { totalL1: 0, maxTileChannel: 0, changedTiles: 0 };
+  const logoRaster = logoRect ? { totalL1: 0, maxTileChannel: 0, changedTiles: 0 } : null;
   for (let tile = 0; tile < curSums.length / 3; tile++) {
     if (excludeStrip?.(tile % tilesX, Math.floor(tile / tilesX))) {
       excludedTiles += 1;
       continue;
     }
+    const bucket =
+      logoRaster && inLogoRect(tile % tilesX, Math.floor(tile / tilesX)) ? logoRaster : outsideLogo;
     let tileDelta = 0;
     for (let c = 0; c < 3; c++) {
       const delta = Math.abs(curSums[tile * 3 + c] - refSums[tile * 3 + c]);
       totalL1 += delta;
+      bucket.totalL1 += delta;
       tileDelta += delta;
       if (delta > maxTileChannel) maxTileChannel = delta;
+      if (delta > bucket.maxTileChannel) bucket.maxTileChannel = delta;
     }
-    if (tileDelta > 0) changedTiles += 1;
+    if (tileDelta > 0) {
+      changedTiles += 1;
+      bucket.changedTiles += 1;
+    }
   }
+  if (logoRaster)
+    logoRaster.withinBudget =
+      logoRaster.maxTileChannel <= LOGO_RASTER_TILE_CHANNEL_MAX &&
+      logoRaster.totalL1 <= LOGO_RASTER_L1_MAX &&
+      logoRaster.changedTiles <= LOGO_RASTER_CHANGED_TILES_MAX;
   return {
     totalL1,
     maxTileChannel,
     changedTiles,
     excludedTiles,
+    outsideLogo,
+    logoRaster,
     aaOnly:
-      maxTileChannel <= AA_TILE_CHANNEL_SUM_MAX &&
-      totalL1 <= AA_TOTAL_L1_MAX &&
-      changedTiles <= AA_CHANGED_TILES_MAX,
+      outsideLogo.maxTileChannel <= AA_TILE_CHANNEL_SUM_MAX &&
+      outsideLogo.totalL1 <= AA_TOTAL_L1_MAX &&
+      outsideLogo.changedTiles <= AA_CHANGED_TILES_MAX &&
+      (!logoRaster || logoRaster.withinBudget),
   };
 }
 
@@ -494,7 +573,7 @@ function diffManifest(current, manifest) {
     }
     // Фаза 55 фронт K: вне масок времени — только антиалиас-шум
     // по подписи aaRef и поименным порогам; всё остальное FAIL.
-    const aa = aaCompare(cur, ref);
+    const aa = aaCompare(cur, ref, name);
     if (aa?.aaOnly) {
       aaOnly.push(name);
       continue;
@@ -518,19 +597,42 @@ function diffManifest(current, manifest) {
             .join(', ') || 'масок у кадра нет') +
           '); антиалиас-допуск не пройден: ' +
           (aa
-            ? 'L1=' +
-              aa.totalL1 +
+            ? 'вне логотипа шапки L1=' +
+              aa.outsideLogo.totalL1 +
               ' (порог ' +
               AA_TOTAL_L1_MAX +
               '), плитка-канал max=' +
-              aa.maxTileChannel +
+              aa.outsideLogo.maxTileChannel +
               ' (порог ' +
               AA_TILE_CHANNEL_SUM_MAX +
               '), изменённых плиток=' +
-              aa.changedTiles +
+              aa.outsideLogo.changedTiles +
               ' (порог ' +
               AA_CHANGED_TILES_MAX +
-              ')'
+              ')' +
+              (aa.logoRaster
+                ? '; логотип шапки (плитки x' +
+                  HEADER_LOGO_TILE_RECT.x +
+                  '..' +
+                  (HEADER_LOGO_TILE_RECT.x + HEADER_LOGO_TILE_RECT.width) +
+                  '/y' +
+                  HEADER_LOGO_TILE_RECT.y +
+                  '..' +
+                  (HEADER_LOGO_TILE_RECT.y + HEADER_LOGO_TILE_RECT.height) +
+                  ') L1=' +
+                  aa.logoRaster.totalL1 +
+                  ' (бюджет растрового флипа ' +
+                  LOGO_RASTER_L1_MAX +
+                  '), плитка-канал max=' +
+                  aa.logoRaster.maxTileChannel +
+                  ' (бюджет ' +
+                  LOGO_RASTER_TILE_CHANNEL_MAX +
+                  '), изменённых плиток=' +
+                  aa.logoRaster.changedTiles +
+                  ' (бюджет ' +
+                  LOGO_RASTER_CHANGED_TILES_MAX +
+                  ')'
+                : '; бюджета логотипа у кадра нет поименно')
             : 'aaRef отсутствует или битый (эталон до фронта K — перепринять после ревью)') +
           ' — ревью глазами и перепринятие эталона, не авто-PASS',
       );
@@ -624,11 +726,12 @@ if (require.main === module) {
   for (const name of aaOnly)
     console.log(
       name +
-        ': вне масок только антиалиас-шум (delta<=' +
+        ': вне масок только антиалиас-шум и/или растровый флип ' +
+        'логотипа шапки в поименных бюджетах (delta<=' +
         AA_MAX_CHANNEL_DELTA +
         ', доля<=' +
         AA_MAX_PIXEL_SHARE * 100 +
-        '%, пороги плиток фронта K) — зелёно',
+        '%, пороги плиток фронта K, бюджет логотипа фронта D) — зелёно',
     );
   for (const name of excluded)
     console.log(name + ': исключён из эталонов поименно — ' + EXCLUDED_ETALONS[name]);
@@ -675,4 +778,10 @@ module.exports = {
   AA_CHANGED_TILES_MAX,
   MASK_GEOMETRY_VERSION,
   AGE_MASK_EXPANSION_STRIP,
+  HEADER_LOGO_BOX,
+  HEADER_LOGO_TILE_RECT,
+  headerLogoTileRectFor,
+  LOGO_RASTER_L1_MAX,
+  LOGO_RASTER_TILE_CHANNEL_MAX,
+  LOGO_RASTER_CHANGED_TILES_MAX,
 };
