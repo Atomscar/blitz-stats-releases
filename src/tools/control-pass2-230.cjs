@@ -282,7 +282,8 @@ check(
 const strict = require(path.join(EXE, 'strict-num230.js'));
 let nonFinite = 0,
   thrown = 0;
-for (const f of Object.keys(strict)) {
+for (const f of Object.keys(strict).filter((k) => typeof strict[k] === 'function')) {
+  // Ф50: TANK_TRANSLIT — словарь, не функция
   for (const v of [
     NaN,
     Infinity,

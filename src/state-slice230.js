@@ -46,6 +46,7 @@ const WIDGET_KEYS = Object.freeze([
   'lastError',
   'refreshRetryAt',
   'storeRestoredFromBak',
+  'stateError', // Ф50-B честная причина fallback-состояния и в виджете
   'slogan',
   'i18n',
   'trend',
@@ -347,6 +348,34 @@ function sliceStateForWindow(full, kind) {
   return out;
 }
 
+// Ф50-B (buyer #39): честное минимальное состояние, когда полный
+// getState бросил: settings/account/career из store как есть и
+// названная причина stateError, ничего не выдумывает. Раньше бросок
+// get-state превращался в envelope {ok:false} без settings (вечный
+// скелет), а broadcast при броске молча возвращался.
+function fallbackState230(err, deps) {
+  const d = deps && typeof deps === 'object' ? deps : {};
+  let license = null;
+  try {
+    license = typeof d.licenseState === 'function' ? d.licenseState() : null;
+  } catch (e) {
+    if (typeof d.noteSwallowedError === 'function') d.noteSwallowedError(e);
+  }
+  const store = d.store && typeof d.store === 'object' ? d.store : {};
+  return {
+    version: d.version,
+    settings: store.settings || {},
+    account: store.account || null,
+    career: store.career || null,
+    license: license,
+    widgetMode: d.widgetMode,
+    stateError: {
+      message: String(err?.message || err || 'getState failed').slice(0, 300),
+      at: new Date().toISOString(),
+    },
+  };
+}
+
 // JZ13-230: exports заморожен, как у ipc-* модулей.
 module.exports = Object.freeze({
   WIDGET_KEYS,
@@ -354,4 +383,5 @@ module.exports = Object.freeze({
   sliceSettings,
   thinTopTanks,
   sliceStateForWindow,
+  fallbackState230,
 });

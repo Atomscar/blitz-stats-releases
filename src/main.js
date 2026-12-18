@@ -1,10 +1,7 @@
-// Blitz Stats 2.2.6 — Electron main process. Written from scratch. Two windows: framed full window + frameless always-on-top widget window.
-// OTA: electron-updater, ЕДИНСТВЕННЫЙ канал — GitHub (DIRECT_UPDATE_BASE =
-// https://raw.githubusercontent.com/Atomscar/blitz-stats-releases/main, electron-updater appends /latest.yml). Канал Muse-discovery УДАЛЁН
-// полностью (dev-security P0, дек 2026): вместе с ним ушло скрытое окно Chromium с webSecurity:false/sandbox:false, которое рендерило чужую
-// страницу и выполняло в ней JS, и 25-секундное ожидание при проверке обновлений. Проверка отозванных ключей идёт напрямую через
-// REVOKED_KEYS_URL (тот же GitHub-канал). Only the installed NSIS build can self-update; the portable .exe offers a manual download
-// instead. No API key is embedded in this code: live Wargaming data needs a key the user enters once in Settings.
+// Blitz Stats — Electron main process: framed full window + frameless widget.
+// OTA: electron-updater, единственный канал GitHub (DIRECT_UPDATE_BASE, /latest.yml);
+// Muse-discovery удалён (dev-security P0). Отозванные ключи — REVOKED_KEYS_URL.
+// Self-update только у NSIS; portable — ручная загрузка. API-ключ вводит пользователь.
 'use strict';
 // ПКАТЧ230: пустой catch запрещён — каждая проглоченная ошибка считается здесь и видна в диагностике (diagCounters.swallowedErrors), лог —
 // первая и каждая сотая, только имя ошибки: message может нести URL с ключом, его не логируем. Счётчик пустых catch в main/index держит
@@ -170,7 +167,7 @@ const LogRotate = require('./log-rotate.js'); const DiagCore7 = require('./diagn
 const Stability = require('./stability.js');
 const Automation = require('./automation.js'); const Wiring230 = require('./wiring230.js'); const IpcValidate = lazyRequire('./ipc-validate.js'); const ReportOutbox = lazyRequire('./report-outbox.js'); // 2.3.0 П4/П5/П8/П13+wiring (модули в build.files) // ПА 2.2.8: сигнатура/триаж/rollout/флаги/безопасный режим (чистый модуль) // 2.2.8 (А2): краш-лестница/rollout/флаги/checksum/лог (чистый модуль)
 const AutoRefresh = require('./auto-refresh.js'); const Freshness230 = require('./freshness230.js'); /* СВЕЖЕСТЬ230: баннер/самовосстановление опроса (модуль в build.files) */ const TankFilter229 = lazyRequire('./renderer/tank-filter229.js'); const Coach229 = require('./renderer/coach229.js'); const ReplayAnalytics229 = lazyRequire('./renderer/replay-analytics229.js'); const ReplaySource230 = require('./replay-source230.js'); const ReplayImport230 = lazyRequire('./replay-import230.js'); // СКОРОСТЬ-РЕП230: пул воркеров + ленивый stream (модули в build.files) // ПРЕП230: откуда брать/где хранятся реплеи (модуль в build.files) // 2.2.9: exact-кэш ИИ/shape + аналитика реплеев (оба модуля в build.files)
-// ДОЗАП-СТРИМ230: дозаполнение stream после прерывания fill (модуль в build.files, главный процесс — asarUnpack не нужен). Catch-заглушка: модуль недоступен — импорт жив, записи честно остаются pending, а не падают вместе с приложением.
+// ДОЗАП-СТРИМ230: дозаполнение stream после прерывания fill; модуль недоступен — записи остаются pending.
 let ReplayStream230;
 try { ReplayStream230 = require('./replay-stream230.js'); } catch (e) { console.error('[replay-stream] модуль недоступен, дозаполнение stream отключено: ' + (e?.message)); ReplayStream230 = { needsStream: (r) => !!r && !r.stream && r.streamPending === true, ownerNameOf: () => null, pruneStreamSources: () => ({}), applyStreamFill: () => ({ changed: 0, filled: 0, failed: 0, empty: 0 }), refillPendingStreams: async () => ({ ok: false, error: 'replay-stream230 недоступен', changed: false, filled: 0, unavailable: 0, sources: {} }) }; }
 const Autostart = lazyRequire('./autostart.js'); // 2.2.7 пакет 6д: автозапуск — portable-путь, уважение отключения в Windows (чистый модуль) // 2.2.7 пакет 6г: расписание автообновления дедлайном в main (чистый модуль) // 2.2.7 (пакет 6): ротация error.log/updater.log + чистка Crashpad-дампов // 2.2.7 (пакет 5а): fetchJson/postForm с общим дедлайном — обрыв посреди тела больше не вешает промис навсегда
@@ -1247,12 +1244,11 @@ function sendPush(win, channel, payload) {
   if (!win || (typeof win.isDestroyed === 'function' && win.isDestroyed())) return false;
   const verdict = IpcValidate.validatePushPayload(channel, payload === undefined ? [] : [payload]);
   if (!verdict.ok) { pushRejectRuntime.count += 1; pushRejectRuntime.lastChannel = channel; pushRejectRuntime.lastMessage = verdict.message; pushRejectRuntime.lastAt = new Date().toISOString(); try { logAppError('ERROR', 'Push отклонён: ' + channel + ' — ' + verdict.message); } catch (e) { noteSwallowedError(e); } return false; }
-  if (payload === undefined) win.webContents.send(channel); else win.webContents.send(channel, payload);
+  // Ф50-B: неклонебельный payload не роняет вызывающего — отказ в лог/диагностику.
+  try { if (payload === undefined) win.webContents.send(channel); else win.webContents.send(channel, payload); } catch (e) { pushRejectRuntime.count += 1; pushRejectRuntime.lastChannel = channel; pushRejectRuntime.lastMessage = String((e?.message) || e).slice(0, 200); pushRejectRuntime.lastAt = new Date().toISOString(); try { logAppError('ERROR', 'Push не отправлен: ' + channel + ' — ' + pushRejectRuntime.lastMessage); } catch (e2) { noteSwallowedError(e2); } return false; }
   return true;
 }
-// П24BG-MT06: карантин битого store — redact секретов (как web) и
-// уникальное имя (штамп+pid+случайный хвост): коллизия в ту же
-// миллисекунду карантин не теряет, legacy plaintext не лежит открытым.
+// П24BG-MT06: карантин битого store — redact секретов, уникальное имя (штамп+pid+случайный хвост).
 function quarantineStoreFile() {
   const stamp = new Date().toISOString().replace(/[:.]/g, '-');
   // П28KG28-KO07: хвост непредсказуем (crypto), запись только wx+0600:
@@ -1413,7 +1409,7 @@ const mergePartialPrimaryWithBak = (primary) => {
   // копии не кладёт, ревизия после слияния не ниже копии.
   const revOf230 = (v) => (v && Number.isSafeInteger(v.storeRev) && v.storeRev > 0 && v.storeRev <= Date.now() + 12 * 3600000 ? v.storeRev : 0); // П26DX-230 TM06
   const primaryOlderGen = revOf230(primary) > 0 && revOf230(bak) > revOf230(primary);
-  // П26DT-SX01: как web — новое поколение того же аккаунта с явной пустотой побеждает старую копию (очистка/отзыв ключа не воскресают); мусорный тип раздела копию не затирает.
+  // П26DT-SX01: как web — новое поколение того же аккаунта с явной пустотой побеждает старую копию.
   const primaryNewerGen = sameIdentity && revOf230(primary) > 0 && revOf230(primary) > revOf230(bak);
   const explicitEmptyWins = sameIdentity && !primaryOlderGen && !(Number.isSafeInteger(primary.storeRev) && primary.storeRev > Date.now() + 12 * 3600000); // П26DX-230 TM01/TM06
   const sectionForeignZDQ = (kk, sec) => { if (!sec || typeof sec !== 'object' || Array.isArray(sec) || !bIdent) return false; const oid = normIdKeyEB(sec.accountId != null ? sec.accountId : sec.account_id); if (oid && bIdent.id) return oid !== bIdent.id; return !oid && ['career', 'tracking', 'duo', 'wgAuth'].includes(kk) && typeof sec.nickname === 'string' && !!sec.nickname.trim() && !!bIdent.nick && sec.nickname.trim().toLowerCase() !== bIdent.nick; }; /* DH1354D16-ZDQ03 */
@@ -2207,7 +2203,7 @@ function normalizeWidgetSettings() {
   s.animatedBg = s.bgFxVariant !== 'off';
   s.accent = wsEnum(s.accent, ['orange', 'blue', 'green', 'purple', 'red'], 'orange'); // П28KD28-KO04
   s.uiStyle = wsEnum(s.uiStyle, ['classic', 'rounded', 'strict'], 'classic'); // П28KD28-KO04
-  // П24BJ-NC01 (остаток DV16): числовая строка из синка/импорта парсится здесь, в нормализации, а не отдельной миграцией после неё: иначе migrateStore221 сбрасывала '0.5' в 0.92 до migrateStore222.
+  // П24BJ-NC01 (остаток DV16): числовая строка синка/импорта парсится в нормализации.
   const opacityNum = (v, def) => { const n = typeof v === 'number' ? v : (typeof v === 'string' && /^[+-]?(\d+(?:[.,]\d*)?|[.,]\d+)$/.test(v.trim()) ? Number(v.trim().replace(',', '.')) : NaN); return Number.isFinite(n) ? Math.max(0, Math.min(1, n)) : def; }; /* DH0944D16-ZAD05 + ПDH1649D16-ZFK03 плюс тем же каноном, что миграция */
   s.widgetStatsOpacity = opacityNum(s.widgetStatsOpacity, 1);
   s.widgetOpacity = opacityNum(s.widgetOpacity, 0.92);
@@ -5371,6 +5367,8 @@ const autoRefreshScheduler = AutoRefresh.createScheduler({
     // — сильный признак офлайна (true ничего не доказывает, вердикт по запросу).
     const retryAtMs = store.refreshRetryAt ? new Date(store.refreshRetryAt).getTime() : 0;
     if ((retryAtMs && Date.now() < Math.min(retryAtMs, Date.now() + 300000)) || (electronNet /* П29PI29-PI01 кап ожидания повтора у потребителя, как пауза VR01 */ && typeof electronNet.isOnline === 'function' && electronNet.isOnline() === false)) { scheduleAutoRefresh(); return; }
+    // Ф50-B (buyer #39): userFixable отказ перепроверяется по backoff nextCheckAt, не каждую секунду.
+    if (pollFailure && ['trial-expired', 'no-account', 'no-key'].includes(pollFailure.reason) && pollFailure.nextCheckAt && Date.now() < pollFailure.nextCheckAt) { scheduleAutoRefresh(); return; }
     const t0 = Date.now();
     // CY01-230: открытая «Техника» догоняет карьеру по автообновлению (троттл внутри fetchVehicles).
     return Promise.allSettled([refreshStats(false), refreshTracking(false), refreshDuo(false), ...(vehiclesView && vehiclesSnapshotStale() ? [fetchVehicles(false)] : [])]) /* П25CJ-PH03: техника в автоцикле только по явной свежести снимка 60 с, не каждый цикл после первого открытия вкладки; возврат на вкладку догоняет через getVehicles */.then((res) => { // DH1559-JU05: промис цикла планировщику (tickActive/детектор зависания JO06); СВЕЖЕСТЬ230: молчаливый отказ опроса записывается и повторяется, а не теряется
@@ -5386,8 +5384,8 @@ function scheduleAutoRefresh() {
   if (quitting) return null; // П27FY-WK01: расписание во время выхода не воскрешаем (отмена выхода перепланирует явно)
   return autoRefreshScheduler.schedule(refreshIntervalMs(), autoRefreshPausedUntil);
 }
-// СВЕЖЕСТЬ230: действие по результату автотика (freshness230.pollTickAction): отказ виден в баннере, зависший опрос сбрасывается, повтор — backoff-таймером; успех гасит отказ. Broadcast только при смене причины — без спама каждый тик.
-function notePollTickResult(result) { const a = Freshness230.pollTickAction(result, { now: Date.now(), intervalMs: refreshIntervalMs(), inFlightSince: apiInFlightSince, failureCount: pollFailure ? pollFailure.count : 0 }); if (a.clear && pollFailure) { pollFailure = null; broadcast(); } if (a.record) { const changed = !pollFailure || pollFailure.reason !== a.record.reason; pollFailure = a.record; if (a.resetInFlight) { apiInFlight = false; refreshGen += 1; } console.log('[freshness] poll failure ' + a.record.reason + ' x' + a.record.count); if (changed) broadcast(); } if (a.retryDelayMs) scheduleStatsRetry(a.retryDelayMs); }
+// СВЕЖЕСТЬ230: действие по результату автотика (pollTickAction); broadcast только при смене причины.
+function notePollTickResult(result) { const a = Freshness230.pollTickAction(result, { now: Date.now(), intervalMs: refreshIntervalMs(), inFlightSince: apiInFlightSince, failureCount: pollFailure ? pollFailure.count : 0, prevReason: pollFailure ? pollFailure.reason : null, prevAt: pollFailure ? pollFailure.at : null }); if (a.clear && pollFailure) { pollFailure = null; broadcast(); } if (a.suppress && pollFailure) { pollFailure.count += 1; pollFailure.nextCheckAt = Date.now() + (a.retryDelayMs || 60000); return; } if (a.record) { const changed = !pollFailure || pollFailure.reason !== a.record.reason; pollFailure = a.record; pollFailure.nextCheckAt = Date.now() + (a.retryDelayMs || 0); if (a.resetInFlight) { apiInFlight = false; refreshGen += 1; } if (changed) { console.log('[freshness] poll failure ' + a.record.reason + ' x' + a.record.count); broadcast(); } } if (a.retryDelayMs && !(a.record && ['trial-expired', 'no-account', 'no-key'].includes(a.record.reason))) scheduleStatsRetry(a.retryDelayMs); } // Ф50-B: лог+broadcast один раз на смену причины
 
 // Shows the result of an update check (tray menu / app menu).
 let updateResultDialogOpen = false; function showUpdateCheckResult(r) { // DH0514-AW03: один диалог результата за раз, отказ обработан
@@ -6173,7 +6171,7 @@ async function fetchTankProfileInner(id) {
     // Поля, которые API не отдало, добираются из локальной таблицы ТТХ (ПЭ, Pe228.mergeProfile); у автозарядки перезарядки нет — честный
     // null, а не 0. Кэшируется только профиль энциклопедии.
     const merged = Pe228.mergeProfile(Object.assign({ source: 'api' }, out), local());
-    // П26EL-VC03: DPM после слияния не синтезируется из полей разных комплектаций — только DPM одного источника (api до слияния или локальной таблицы), иначе честное «—».
+    // П26EL-VC03: DPM после слияния не синтезируется из полей разных комплектаций.
     merged.cachedAt = Date.now(); // П25CQ-QB05
     Object.freeze(merged); // П29PZ29DH2106-PZ05 мутация результата кэш не отравляет
     if (cacheGenQP === tankProfileCacheGenQP && Pe228.shouldCacheProfile(merged)) { tankProfileCache[cacheKey] = merged; const __keys = Object.keys(tankProfileCache); if (__keys.length > 512) for (const __k of __keys.slice(0, __keys.length - 512)) delete tankProfileCache[__k]; } // AF4: кап; QP04: поколение кэша
@@ -7020,6 +7018,8 @@ function getState(opts) {
     a12: widgetOnly ? null : (() => { try { return a12svc().state(coreStats); } catch (e) { console.log('[a12] state: ' + (e?.message)); return null; } })(), wgAccuracy: widgetOnly ? null : { dataAge: WgAccuracy.dataAgeBadge(coreStats.career ? coreStats.career.updatedAt : null, Date.now()), sessionIdle: WgAccuracy.sessionIdleState(store.session, store.lastBattleTime, Date.now()), sessionVsCareer: WgAccuracy.sessionVsCareer(coreStats.session, coreStats.career), streak: histDerived.streak, missed: histDerived.missed, records: histDerived.records, clanStats: coreStats.career ? (coreStats.career.clanStats || null) : null, rating: coreStats.career ? (coreStats.career.ratingView || null) : null, battleLife: WgAccuracy.battleLifeTimeView({ hasToken: !!wgValidToken(), careerBattleTime: coreStats.career ? coreStats.career.battleTime : null, careerBattles: coreStats.career ? coreStats.career.regularBattles : null, sessionAvgBattleTime: coreStats.session ? coreStats.session.avgBattleTime : null }), tournaments: store.tournaments && store.account && [store.tournaments.accountId, store.tournaments.account_id, store.tournaments.ownerAccountId, store.tournaments.owner_account_id].filter((v) => v != null && v !== '').length && [store.tournaments.accountId, store.tournaments.account_id, store.tournaments.ownerAccountId, store.tournaments.owner_account_id].filter((v) => v != null && v !== '').every((v) => String(v) === String(store.account.account_id != null ? store.account.account_id : store.account.accountId)) && [store.tournaments.region, store.tournaments.ownerRegion, store.tournaments.owner_region].filter((v) => v != null && String(v).trim() !== '').every((v) => { const r = String(v).trim().toLowerCase().replace(/^com$/, 'na'); const own = store.account.region ? String(store.account.region).trim().toLowerCase().replace(/^com$/, 'na') : null; return ['eu', 'na', 'asia', 'ru'].includes(r) && (!own || r === own); }) ? store.tournaments : null, masteryContradictions: /* П25CJ-PI01: чужие турниры не отдаются */ store.masteryContradictions || [], sessionGuard: WgAccuracy.sessionCounterGuard(store.sessionSnapshot, coreStats.career), budget: WgAccuracy.requestBudget({ intervalMs: refreshIntervalMs(), requestsPerCycle: 1 }) }, v230: widgetOnly ? null : (() => { try { return wiring230().payload(diagRuntime.lastRun ? diagRuntime.lastRun.checks : []); } catch (e) { console.log('[v230] payload: ' + (e?.message)); return null; } })() // 2.3.0 wiring: session230/coach230/health230/автомат/OBS/алерты/план обновления
   };
 }
+// Ф50-B (buyer #39): fallback-состояние со stateError при броске getState — реализация в state-slice230.js.
+function fallbackState230(err) { return StateSlice230.fallbackState230(err, { version: APP_VERSION, store: store, licenseState: licenseState, widgetMode: widgetMode, noteSwallowedError: noteSwallowedError }); }
 let broadcastCount = 0; // 2.2.3: счётчик рассылок состояния (диагностика производительности)
 // CB02-230: главное окно скрыто (трей или виджет поверх) — звук боя/
 // обновления всё равно в момент события: лёгкий soundCue-payload только
@@ -7082,12 +7082,10 @@ function broadcast() {
   broadcastCount++;
   const anyVisible = [mainWin, widgetWin, widgetSettingsWin].some((w) => w && !w.isDestroyed() && w.isVisible()); // AF1
   if (!anyVisible) { soundCueToHiddenMain(); toastSettingsSigPush230(); /* ПDH0426D16-VB02 */ /* П23AB-BR03 */ refreshTrayMenu(); try { updateDiscordPresence(); } catch (e) { noteSwallowedError(e); } try { checkQuestsAndNotify(); } catch (e) { noteSwallowedError(e); } return; }
-  // 2.2.6 (D-M1-fix, R-PERF-01): getState() без try здесь ронял бы весь broadcast (а внутри refreshStats — маскировался бы под ошибку API).
-  // Ленивые места внутри getState() уже обёрнуты (safeQuests / safeFarmState), это — второй рубеж: UI просто не обновляется раз, а не
-  // умирает.
+  // 2.2.6 (D-M1-fix, R-PERF-01): бросок getState не роняет broadcast — второй рубеж после safeQuests/safeFarmState.
   let s;
   const mainVisible = !!(mainWin && !mainWin.isDestroyed() && mainWin.isVisible());
-  try { s = getState(mainVisible ? undefined : { widgetOnly: true, needWidgetDisplays: !!(widgetSettingsWin && !widgetSettingsWin.isDestroyed() && widgetSettingsWin.isVisible()) }); } catch (e) { try { logAppError('ERROR', '[broadcast] getState failed: ' + ((e?.message) || e)); } catch (e2) { noteSwallowedError(e2);} return; } // DH1504-IZ04 виджет-only не считает полный state
+  try { s = getState(mainVisible ? undefined : { widgetOnly: true, needWidgetDisplays: !!(widgetSettingsWin && !widgetSettingsWin.isDestroyed() && widgetSettingsWin.isVisible()) }); } catch (e) { try { logAppError('ERROR', '[broadcast] getState failed: ' + ((e?.message) || e)); } catch (e2) { noteSwallowedError(e2);} s = fallbackState230(e); } // DH1504-IZ04 + Ф50-B: fallback вместо вечного скелета
   if (mainWin && !mainWin.isDestroyed() && mainWin.isVisible()) sendPush(mainWin, 'state', s); /* EC17-230: скрытое в трей окно не получает state */ if (widgetWin && !widgetWin.isDestroyed() && widgetWin.isVisible()) sendPush(widgetWin, 'state', StateSlice230.sliceStateForWindow(s, 'widget')); /* MAXF E2/E3: виджет — только свой срез */ if (widgetSettingsWin && !widgetSettingsWin.isDestroyed() && widgetSettingsWin.isVisible()) sendPush(widgetSettingsWin, 'state', StateSlice230.sliceStateForWindow(s, 'widget-settings')); toastSettingsSigPush230(); /* ПDH0426D16-VB02 */ /* П23AB-BR03: язык попапа без перезапуска */ soundCueToHiddenMain(); refreshTrayMenu(); /* 2.2.7 (п.4): живое превью в окне настроек — блочный комментарий: broadcast() однострочная, // съел бы остаток строки */ try { updateDiscordPresence(); } catch (e) { noteSwallowedError(e);} try { checkQuestsAndNotify(); } catch (e) { noteSwallowedError(e);} }
 
 // 2.2.7 (пакет 5а): реализация — в net-fetch.js (чистый модуль, тесты локальным сервером). Общий дедлайн timeoutMs на всю цепочку
@@ -7145,7 +7143,7 @@ function searchBodyError(d, what) {
 }
 const apiKeyGenNM = new Map(); let apiKeyGenSeqNM = 0; let apiKeyGenCurNM = null; // П28NM28-NM03 + П28OI28-OI03: только текущее поколение, сырые ключи в карте не держатся
 function apiKeyHash230(keyOpt) { // DH0824D16-ZJ02 поколение именно переданного ключа, как web П25CQ-QB03
-  // DH0844-CK10: поколение ключа для coalesce — не сам ключ. П28NM28-NM03: 32-битный FNV делил кэш при коллизии разных ключей одной длины; поколение — монотонный счётчик процесса, разные ключи одно поколение не получают, сам ключ в ключ кэша не кладётся, держится только текущее поколение без истории сырых ключей (П28OI28-OI03).
+  // DH0844-CK10 + П28NM28-NM03 + П28OI28-OI03: поколение ключа — монотонный счётчик процесса, не сам ключ и не FNV.
   const k = typeof keyOpt === 'string' ? keyOpt : store?.settings && typeof store.settings.apiKey === 'string' ? store.settings.apiKey : ''; // DH1709-LJ07 + DH0824D16-ZJ02
   if (apiKeyGenCurNM !== k) { apiKeyGenCurNM = k; apiKeyGenSeqNM += 1; apiKeyGenNM.clear(); apiKeyGenNM.set('g' + apiKeyGenSeqNM, k.length); } // П28OI28-OI03: прежний ключ отпускается, история сырых ключей не копится; возврат к старому ключу — новое поколение, coalesce не делит чужой запрос
   return 'g' + apiKeyGenSeqNM + ':' + k.length;
@@ -13920,7 +13918,7 @@ function createMainWindow() {
     if (boundsSaveTimer.unref) boundsSaveTimer.unref();
   };
   mainWin.on('resize', persistMainWinBounds);
-  try { mainWin.webContents.once('did-finish-load', () => { if (pendingReplayImportResult) { const pendingRes = pendingReplayImportResult; pendingReplayImportResult = null; notifyReplayImportResult(pendingRes); } }); } catch (e) { noteSwallowedError(e); } // П23AQ-DL11
+  try { mainWin.webContents.once('did-finish-load', () => { try { broadcast(); } catch (e) { noteSwallowedError(e); } if (pendingReplayImportResult) { const pendingRes = pendingReplayImportResult; pendingReplayImportResult = null; notifyReplayImportResult(pendingRes); } }); } catch (e) { noteSwallowedError(e); } // П23AQ-DL11 + Ф50-B: первый broadcast после загрузки renderer
   mainWin.on('move', persistMainWinBounds);
   // ПAJ-CP09: ручной переезд на больший монитор восстанавливает
   // проектный минимум (ужатый спасением на маленьком дисплее);
@@ -21321,7 +21319,7 @@ ipcMain.handle = (channel, listener) => __origIpcHandle(channel, async (e, ...ar
   try { return await __runIpc230(); } finally { if (__big) __big.release(); }
 });
 // BQ05: срез тоста несёт uiTheme/accent/colorScheme — попап следует теме.
-ipcMain.handle('get-state', (e) => { const kind = senderWindowKind(e); if (kind === 'toast') { const st = (store?.settings) || {}; const popup = PopupCard.normalizePopupSettings(st); return { settings: { confetti: st.confetti !== false, language: SectionA.normalizeLang(st.language), popupTemplate: popup.template, popupPosition: popup.position, popupDurationSec: popup.durationSec, popupModel: popup.model, popupAdvice: popup.advice, colorblind: st.colorblind === true || st.colorblind === 1 || st.colorblind === 1n || (typeof st.colorblind === 'string' && ['true', '1', 'yes', 'y', 'on', 'enabled', 'да', 'вкл', 'включено'].includes(st.colorblind.trim().toLowerCase())), /* DH2106D16-ZIP06 */ uiTheme: st.uiTheme, accent: st.accent, colorScheme: st.colorScheme, uiStyle: st.uiStyle } }; } return StateSlice230.sliceStateForWindow(getState(), kind); }); // DH2024-A3: попап применяет режим дальтоников // ПDU1-230 + MAXF E2/E3: widget/widget-settings — срез, main — полный: тост получает только свои настройки, не весь state
+ipcMain.handle('get-state', (e) => { const kind = senderWindowKind(e); if (kind === 'toast') { const st = (store?.settings) || {}; const popup = PopupCard.normalizePopupSettings(st); return { settings: { confetti: st.confetti !== false, language: SectionA.normalizeLang(st.language), popupTemplate: popup.template, popupPosition: popup.position, popupDurationSec: popup.durationSec, popupModel: popup.model, popupAdvice: popup.advice, colorblind: st.colorblind === true || st.colorblind === 1 || st.colorblind === 1n || (typeof st.colorblind === 'string' && ['true', '1', 'yes', 'y', 'on', 'enabled', 'да', 'вкл', 'включено'].includes(st.colorblind.trim().toLowerCase())), /* DH2106D16-ZIP06 */ uiTheme: st.uiTheme, accent: st.accent, colorScheme: st.colorScheme, uiStyle: st.uiStyle } }; } try { return StateSlice230.sliceStateForWindow(getState(), kind); } catch (e) { try { logAppError('ERROR', '[get-state] getState failed: ' + ((e?.message) || e)); } catch (e2) { noteSwallowedError(e2); } return StateSlice230.sliceStateForWindow(fallbackState230(e), kind); } }); // Ф50-B честный fallback вместо envelope ok:false; DH2024-A3: попап применяет режим дальтоников // ПDU1-230 + MAXF E2/E3: widget/widget-settings — срез, main — полный: тост получает только свои настройки, не весь state
 // 2.2.6: самодиагностика — состояние для экрана «Диагностика» и ручной прогон.
 ipcMain.handle('get-diagnostics', () => diagStateForUi());
 // П29RW29-RW01: журнал боёв по запросу (QG08) — обработчик, которого не
@@ -22065,7 +22063,7 @@ ipcMain.handle('save-settings', async (_e, s) => {
       setStoreField('sessionBattles', []); setStoreField('lastBattle', null); // battleHistory/snapshots сохранены (архив выше), не стёрты
       setStoreField('dailyBase', null); setStoreField('aiAnalysis', null); setStoreField('aiAnalysisError', null); setStoreField('aiSessionAnalysis', null); setStoreField('aiSessionError', null); setStoreField('aiAccountAnalysis', null); setStoreField('aiAccountError', null); setStoreField('aiCoach', null); setStoreField('aiTankAnalysis', null); setStoreField('aiTankError', null); resetAiSessionWatcher(); // П23BH-FF03 смена ключа
       store.settings.nickname = ''; setStoreField('wgAuth', null);
-      // П29RC29-RC02: смена ключа — полный сброс прежнего аккаунта, как clear-account (архив по ID выше сохранён): поколения гасят pending-выбор, активные scoped-поля гостю не уходят.
+      // П29RC29-RC02: смена ключа — полный сброс прежнего аккаунта, как clear-account.
       accountGen++; sessionGen++; topTanksGen++; hideBattleToast(); pendingCelebrations = []; toastPreliminaryShown = null; closeAllAccountToastsZAK(); store.settings.accountId = null; /* ПDH0959D16-ZAK08 смена ключа закрывает живые тосты прежнего */ store.settings.questsUnlocked = {}; setStoreField('accountScopedOwnerId', null); setStoreField('accountScopedOwnerRegion', null);
       for (const __f of ['battleHistory', 'snapshots', 'watchlist', 'goals', 'replayFeed', 'replayArchive', 'replayQuarantine', 'sessionArchive', 'seasonArchive', 'ocrEconomy', 'masteryContradictions', 'preliminaryBattles']) setStoreField(__f, []);
       for (const __f of ['tankSnapshots', 'masterySnapshots', 'masteryByTank', 'replayMasteryByTank', 'replayStreamSources', 'celebrated']) setStoreField(__f, {});
