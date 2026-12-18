@@ -1969,3 +1969,219 @@ test('Ф55M: захват до оседания растра фона, деко�
   for (const f of [file1, file2, file3])
     fs.rmSync(path.dirname(f), { recursive: true, force: true });
 });
+
+test('Ф56A: заморозка анимаций перед каждым захватом, фаза логотипа не ломает эталоны (buyer #51)', async () => {
+  const os = require('node:os');
+  // Семантика заморозки в странице: бесконечные sway+glare
+  // (псевдоэлемент поименно) — pause+currentTime=0; конечная
+  // модалка и transition — finish (конечное состояние, не
+  // прозрачное начало); idle не трогается; бросающая
+  // (scroll-timeline) и игнорирующая pause — поименно в фактах.
+  const mkAnim = (name, iterations, extra) => {
+    const anim = {
+      animationName: name,
+      playState: 'running',
+      currentTime: 3456,
+      effect: {
+        pseudoElement: extra?.pseudo || null,
+        getTiming: () => ({ iterations }),
+      },
+      pause() {
+        if (!extra?.ignorePause) this.playState = 'paused';
+      },
+      finish() {
+        this.playState = 'finished';
+        this.currentTime = 300;
+      },
+    };
+    if (extra?.throwOnSet) {
+      Object.defineProperty(anim, 'currentTime', {
+        get: () => 3456,
+        set: () => {
+          throw new Error('scroll timeline');
+        },
+      });
+    }
+    return anim;
+  };
+  const sway = mkAnim('blitzLogoSway', Infinity);
+  const glare = mkAnim('blitzLogoGlare', Infinity, { pseudo: '::after' });
+  const modal = mkAnim('wnModalIn', 1);
+  const idle = { ...mkAnim('cancelled', Infinity), playState: 'idle' };
+  const scroll = mkAnim('scrollDriven', Infinity, { throwOnSet: true });
+  const stubborn = mkAnim('stubbornPulse', Infinity, { ignorePause: true });
+  const animations = [sway, glare, modal, idle, scroll, stubborn];
+  const prevDocument = global.document;
+  const prevRaf = global.requestAnimationFrame;
+  global.document = { getAnimations: () => animations };
+  global.requestAnimationFrame = (cb) => setTimeout(cb, 0);
+  let freezeFacts;
+  try {
+    freezeFacts = await A.freezeAnimationsInPage(50);
+  } finally {
+    global.document = prevDocument;
+    global.requestAnimationFrame = prevRaf;
+  }
+  assert.equal(sway.playState, 'paused');
+  assert.equal(sway.currentTime, 0, 'бесконечная sway заморожена на фазе 0');
+  assert.equal(glare.playState, 'paused');
+  assert.equal(glare.currentTime, 0, 'блик ::after заморожен на фазе 0');
+  assert.equal(modal.playState, 'finished', 'конечная — finish, не начало');
+  assert.deepEqual(freezeFacts.frozenInfinite, [
+    'blitzLogoSway',
+    'blitzLogoGlare::after',
+    'stubbornPulse',
+  ]);
+  assert.deepEqual(freezeFacts.finishedFinite, ['wnModalIn']);
+  assert.ok(
+    freezeFacts.stillRunning.some((n) => /stubbornPulse@running/.test(n)),
+    'не замёрзшая поименно: ' + freezeFacts.stillRunning.join(','),
+  );
+  assert.ok(
+    freezeFacts.errors.some((e) => /scrollDriven: scroll timeline/.test(e)),
+    'бросающая поименно: ' + freezeFacts.errors.join(','),
+  );
+
+  // Захват классом: Playwright после снимка возобновляет
+  // анимации и фаза уходит (seeded-семантика buyer #51) —
+  // заморозка обязана стоять перед КАЖДЫМ захватом, включая
+  // stability-повтор, иначе соседние кадры различаются фазой.
+  const frameOk = {
+    frames: 2,
+    frameWaitMs: 16,
+    visibilityState: 'visible',
+    hasFocus: true,
+    innerWidth: 1008,
+    innerHeight: 681,
+    devicePixelRatio: 1,
+    runningAnimations: 1,
+    overlayIds: [],
+    uiTheme: 'premium',
+  };
+  const opts = {
+    screenshotTimeoutMs: 1000,
+    frameTimeoutMs: 50,
+    captureStabilityWaitMs: 1,
+    captureStabilityAttempts: 3,
+    freezeFrameWaitMs: 1,
+  };
+  const tmpFile = () => path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'f56a-')), 'shot.png');
+  const file1 = tmpFile();
+  const app = { phase: 3456, freezeCalls: 0, captures: [] };
+  const win = {
+    evaluate: async (fn) => {
+      if (fn === A.freezeAnimationsInPage) {
+        app.freezeCalls += 1;
+        app.phase = 0;
+        return {
+          total: 2,
+          passes: 1,
+          framesWaited: 2,
+          frozenInfinite: ['blitzLogoSway', 'blitzLogoGlare::after'],
+          finishedFinite: [],
+          stillRunning: [],
+          errors: [],
+        };
+      }
+      return { ...frameOk };
+    },
+    bringToFront: async () => {},
+    screenshot: async (options) => {
+      app.captures.push(app.phase);
+      fs.writeFileSync(options.path, 'logo-phase-' + app.phase);
+      // Playwright возобновляет анимации после снимка, фаза уходит.
+      app.phase += 1750;
+    },
+  };
+  const shot = await A.screenshotWithNavigationRetry(
+    win,
+    file1,
+    'screenshot screen-main-theme-premium.png',
+    opts,
+  );
+  assert.deepEqual(app.captures, [0, 0], 'каждый захват на фазе 0, включая stability-повтор');
+  assert.equal(app.freezeCalls, 2, 'заморозка перед каждым захватом, не один раз');
+  assert.equal(shot.captureStable, true);
+  assert.deepEqual(shot.animationProblems, []);
+  assert.match(
+    A.screenshotDiagnosis(shot.frame),
+    /animationFreeze=total=2 frozenInfinite=\[blitzLogoSway,blitzLogoGlare::after\]/,
+  );
+
+  // Seeded возврат корня buyer #51: заморозка не сработала
+  // (анимация осталась running) — проблема поименно у
+  // вызывающего, снимок всё равно снят доказательством, а не
+  // тихий красный diff фазы против эталона.
+  const file2 = tmpFile();
+  const stuckWin = {
+    evaluate: async (fn) => {
+      if (fn === A.freezeAnimationsInPage) {
+        return {
+          total: 1,
+          passes: 3,
+          framesWaited: 2,
+          frozenInfinite: [],
+          finishedFinite: [],
+          stillRunning: ['blitzLogoSway@running'],
+          errors: [],
+        };
+      }
+      return { ...frameOk };
+    },
+    bringToFront: async () => {},
+    screenshot: async (options) => fs.writeFileSync(options.path, 'phase-unknown'),
+  };
+  const stuckShot = await A.screenshotWithNavigationRetry(
+    stuckWin,
+    file2,
+    'screenshot screen-main-theme-ice.png',
+    opts,
+  );
+  assert.ok(fs.existsSync(file2), 'снимок-доказательство снят при провале заморозки');
+  assert.ok(
+    stuckShot.animationProblems.some(
+      (p) => /анимации не заморожены перед захватом поименно/.test(p) && /blitzLogoSway/.test(p),
+    ),
+    'seeded проблема поименно: ' + stuckShot.animationProblems.join(' | '),
+  );
+
+  // Seeded: сам evaluate заморозки падает — поименно, не пропуск.
+  const file3 = tmpFile();
+  const brokenWin = {
+    evaluate: async (fn) => {
+      if (fn === A.freezeAnimationsInPage) throw new Error('seeded freeze evaluate failed');
+      return { ...frameOk };
+    },
+    bringToFront: async () => {},
+    screenshot: async (options) => fs.writeFileSync(options.path, 'phase-unknown'),
+  };
+  const brokenShot = await A.screenshotWithNavigationRetry(
+    brokenWin,
+    file3,
+    'screenshot 00.png',
+    opts,
+  );
+  assert.ok(
+    brokenShot.animationProblems.some((p) =>
+      /заморозка анимаций перед захватом не выполнена: seeded freeze evaluate failed/.test(p),
+    ),
+    'seeded провал evaluate поименно: ' + brokenShot.animationProblems.join(' | '),
+  );
+
+  // Статика класса: заморозка в обоих путях захвата (первый и
+  // stability-повтор), проблемы пробрасываются всем вызывающим,
+  // reducedMotion-эмуляция не используется (aurora под ним
+  // пере-включается, кадр маскировал бы рендер по умолчанию).
+  assert.ok(
+    (auditSrc.match(/freezeAnimationsBeforeCapture\(win, label, o\)/g) || []).length >= 2,
+    'заморозка перед первым и повторным захватом',
+  );
+  assert.ok(
+    (auditSrc.match(/animationProblems \|\| \[\]/g) || []).length >= 4,
+    'проблемы заморозки у всех вызывающих поименно',
+  );
+  assert.ok(!/\.emulateMedia\(/.test(auditSrc), 'reducedMotion-эмуляция не выбрана');
+  assert.match(auditSrc, /document\.getAnimations\(\)/);
+  for (const f of [file1, file2, file3])
+    fs.rmSync(path.dirname(f), { recursive: true, force: true });
+});

@@ -44,6 +44,23 @@
 // 456): концентрированное или сильное изменение красное, а не
 // «антиалиас». Эталон без aaRef (манифесты до фронта K) допуска не
 // получает — точный masked-sha, перепринятие после ревью глазами.
+// Фаза 56 фронт B: маска возраста расширена классом, эталоны не
+// переприняты. Buyer #51 против эталонов buyer #49: возраст перешёл
+// минуту («(1 мин назад)» вместо «(только что)»), суффикс вышел за
+// прежний край маски x632 — L1 ~18600-19900 на части кадров при
+// зелёном аудите. Маска названа server-clock-and-age, но возраст
+// покрывала только до «только что» (и то край глифов x637 был за
+// маской, совпадение с эталоном это прятало). Новая ширина — под
+// максимальный суффикс возраста поименно (замер ниже у masksFor).
+// Совместимость с эталонами прежней геометрии: aaRef эталона
+// посчитан с узкой маской, полоса расширения в нём — фон и глифы
+// эталона, у текущего кадра она занулена; наивное расширение
+// против текущих эталонов L1 не убирает, а растит (замер buyer
+// #51: 19618 -> 36871 уже при крае x648). Поэтому манифест несёт
+// maskVersion геометрии масок: против эталона другой версии
+// плитки полосы расширения исключаются из aa-сравнения поименно
+// (aaCompare), пороги aa не подняты; после перепринятия эталонов
+// с новой версией сравнение снова полное, без исключений.
 // Запуск: node tools/screenshot-diff.cjs --dir shots --runner windows-2022
 //         node tools/screenshot-diff.cjs --dir shots --manifest etalons.json
 //         node tools/screenshot-diff.cjs --dir shots --manifest cand.json --update
@@ -105,6 +122,36 @@ const EXCLUDED_ETALONS = Object.freeze({
 // своя координата той же поименной области. Маски только у
 // screen-*-theme-*.png: на 00/настройках часов в кадре нет
 // (ревью buyer #44), там любое изменение пикселей — вне масок.
+// Ф56B: ширина server-clock-and-age — под максимальный суффикс
+// возраста dataAgeBadge (wg-accuracy-extra-core230.js, строка
+// #refreshMeta: «данные сервера: HH:MM:SS (возраст)»). Варианты
+// поименно: «только что», «N мин назад» (N=1..59), «H ч [M мин]
+// назад» (H=1..47, M=1..59), дальше «D дн … назад». Замер по
+// кадрам buyer #51 (оба раннера, глифы строки y428..439): часы
+// сервера x500..556, «(только что)» x562..637, «(1 мин назад)»
+// x562..647. Advance по метрикам бандленного Inter 13px с
+// tabular-цифрами (8,2 px/цифра) сверен с замером: «(только
+// что)» 77,9 px, «(1 мин назад)» 87,0, «(59 мин назад)» 95,2,
+// максимум часов «(47 ч 59 мин назад)» 126,4 px от начала
+// суффикса x~561 — глифы до x~686. Край маски x688 (width 208)
+// накрывает максимум с запасом ~2 px и не заходит на соседний
+// текст строки: необязательный суффикс « · новых боёв нет» /
+// « · жду свежие данные…» при максимальном возрасте начинается
+// правее x688 (в кадрах buyer #51 его нет, за возрастом фон);
+// при коротком возрасте его начало левее — позиция соседа сама
+// зависит от длины возраста, уже маску под максимум не сделать.
+// Дни: «(365 дн 23 ч назад)» 124,5 px — внутри того же края;
+// возраст в годы в buyer-audit невозможен (updatedAt мока —
+// старт аудита). Ошибочные метки «дата данных сервера
+// неизвестна» / «время из будущего…» маской сознательно НЕ
+// накрыты: это продуктовое состояние, а не время, diff обязан
+// их видеть.
+const MASK_GEOMETRY_VERSION = 2;
+// Полоса расширения маски возраста Ф56B: симметричная разность
+// геометрии v1 (x480 width 152, край 632) и v2 (width 208, край
+// 688). Только плитки этой полосы исключаются из aa-сравнения
+// против эталона другой версии геометрии (см. aaCompare).
+const AGE_MASK_EXPANSION_STRIP = Object.freeze({ x: 632, y: 424, width: 56, height: 20 });
 function masksFor(name) {
   const m = /^screen-(main|vehicles|session|progress|games)-theme-[a-z]+\.png$/.exec(
     String(name || ''),
@@ -116,7 +163,7 @@ function masksFor(name) {
   return [
     countdown,
     { name: 'refresh-meta-checked-clock', x: 312, y: 424, width: 72, height: 20 },
-    { name: 'refresh-meta-server-clock-and-age', x: 480, y: 424, width: 152, height: 20 },
+    { name: 'refresh-meta-server-clock-and-age', x: 480, y: 424, width: 208, height: 20 },
     { name: 'freshness-data-clock', x: 98, y: 546, width: 50, height: 20 },
   ];
 }
@@ -331,14 +378,41 @@ function aaRefSums(aaRef, width, height) {
 // Сравнение подписей поименно: факты шума для диагноза и вердикт
 // «только антиалиас» по порогам фронта K. Битый/отсутствующий
 // aaRef = null, вызывающий обязан дать FAIL, не PASS.
+// Ф56B: версии геометрии масок cur/ref разные (эталон без
+// maskVersion = v1) и кадр несёт маску возраста — плитки полосы
+// расширения AGE_MASK_EXPANSION_STRIP из сравнения исключены:
+// в aaRef эталона там фон/глифы узкой маски, у текущего кадра
+// полоса занулена широкой, дельта плиток — артефакт смены
+// геометрии, а не изменение продукта. Исключение поименное и
+// временное: эталоны, перепринятые с maskVersion=2, сравниваются
+// полностью. Пороги aa при этом не подняты.
 function aaCompare(cur, ref) {
   const curSums = aaRefSums(cur?.aaRef, cur?.width, cur?.height);
   const refSums = aaRefSums(ref?.aaRef, ref?.width, ref?.height);
   if (!curSums || !refSums || curSums.length !== refSums.length) return null;
+  const curVersion = cur.maskVersion || 1;
+  const refVersion = ref.maskVersion || 1;
+  const hasAgeMask = (entry) =>
+    Array.isArray(entry.masks) && entry.masks.includes('refresh-meta-server-clock-and-age');
+  const strip = AGE_MASK_EXPANSION_STRIP;
+  const excludeStrip =
+    curVersion !== refVersion && hasAgeMask(cur) && hasAgeMask(ref)
+      ? (tileX, tileY) =>
+          tileX * AA_TILE < strip.x + strip.width &&
+          (tileX + 1) * AA_TILE > strip.x &&
+          tileY * AA_TILE < strip.y + strip.height &&
+          (tileY + 1) * AA_TILE > strip.y
+      : null;
+  const tilesX = Math.ceil(cur.width / AA_TILE);
   let totalL1 = 0;
   let maxTileChannel = 0;
   let changedTiles = 0;
+  let excludedTiles = 0;
   for (let tile = 0; tile < curSums.length / 3; tile++) {
+    if (excludeStrip?.(tile % tilesX, Math.floor(tile / tilesX))) {
+      excludedTiles += 1;
+      continue;
+    }
     let tileDelta = 0;
     for (let c = 0; c < 3; c++) {
       const delta = Math.abs(curSums[tile * 3 + c] - refSums[tile * 3 + c]);
@@ -352,6 +426,7 @@ function aaCompare(cur, ref) {
     totalL1,
     maxTileChannel,
     changedTiles,
+    excludedTiles,
     aaOnly:
       maxTileChannel <= AA_TILE_CHANNEL_SUM_MAX &&
       totalL1 <= AA_TOTAL_L1_MAX &&
@@ -366,6 +441,9 @@ function describe(buf, name) {
     maskedSha256: maskedSha256(buf, name),
     aaRef: aaRefFor(buf, name),
     masks: masksFor(name).map((mask) => mask.name),
+    // Ф56B: версия геометрии масок, с которой посчитаны
+    // maskedSha256/aaRef; эталоны без поля — v1 (см. aaCompare).
+    maskVersion: MASK_GEOMETRY_VERSION,
     width: size ? size.width : null,
     height: size ? size.height : null,
     bytes: buf.length,
@@ -595,4 +673,6 @@ module.exports = {
   AA_TILE_CHANNEL_SUM_MAX,
   AA_TOTAL_L1_MAX,
   AA_CHANGED_TILES_MAX,
+  MASK_GEOMETRY_VERSION,
+  AGE_MASK_EXPANSION_STRIP,
 };

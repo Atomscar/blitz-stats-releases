@@ -483,3 +483,74 @@ test('Ф55K seeded: антиалиас-шум зелёный, реальное �
   assert.equal(D.AA_MAX_CHANNEL_DELTA, 2);
   assert.equal(D.AA_MAX_PIXEL_SHARE, 0.0002);
 });
+
+test('Ф56B seeded: маска возраста под максимум суффикса, legacy-эталон без большого L1', () => {
+  const D = require('./screenshot-diff.cjs');
+  const name = 'screen-main-theme-ice.png';
+  const masks = Object.fromEntries(D.masksFor(name).map((m) => [m.name, m]));
+  const age = masks['refresh-meta-server-clock-and-age'];
+  // Замер buyer #51: «(только что)» глифы x562..637, «(1 мин
+  // назад)» x562..647; максимум dataAgeBadge «(47 ч 59 мин
+  // назад)» по advance Inter 13px tabular — глифы до x~686.
+  // Маска накрывает максимум и не заходит правее x688, где при
+  // максимальном возрасте начинается соседний суффикс строки.
+  assert.equal(age.x, 480);
+  assert.equal(age.x + age.width, 688);
+  assert.equal(D.MASK_GEOMETRY_VERSION, 2);
+  assert.deepEqual(D.AGE_MASK_EXPANSION_STRIP, { x: 632, y: 424, width: 56, height: 20 });
+  const base = D.describe(encodePng(1008, 689), name);
+  assert.equal(base.maskVersion, 2);
+  // Legacy-эталон v1: aaRef посчитан узкой маской (край 632),
+  // полоса расширения в подписи — фон 40 encodePng; maskVersion
+  // в манифесте нет. Собираем подпись v1 из подписи v2 честно:
+  // добавляем фон полосы по плиткам.
+  const sums = D.aaRefSums(base.aaRef, 1008, 689);
+  const strip = D.AGE_MASK_EXPANSION_STRIP;
+  const tilesX = Math.ceil(1008 / D.AA_TILE);
+  for (let y = strip.y; y < strip.y + strip.height; y++)
+    for (let x = strip.x; x < strip.x + strip.width; x++) {
+      const tile = (Math.floor(y / D.AA_TILE) * tilesX + Math.floor(x / D.AA_TILE)) * 3;
+      sums[tile] += 40;
+      sums[tile + 1] += 40;
+      sums[tile + 2] += 40;
+    }
+  const rawSums = Buffer.alloc(sums.length * 2);
+  for (let i = 0; i < sums.length; i++) rawSums.writeUInt16LE(sums[i], i * 2);
+  const legacy = {
+    ...base,
+    // maskedSha256 эталона v1 посчитан узкой маской и с текущим
+    // v2-хэшем не совпадёт даже при том же времени — вердикт
+    // даёт aa-сравнение с исключением полосы, не maskedOnly.
+    maskedSha256: 'c'.repeat(64),
+    aaRef: require('node:zlib').deflateSync(rawSums, { level: 9 }).toString('base64'),
+    maskVersion: undefined,
+  };
+  const block = (x0, y0, w, h) => (raw, width) => {
+    for (let y = y0; y < y0 + h; y++) for (let x = x0; x < x0 + w; x++) setPixel(raw, width, x, y);
+  };
+  // Возраст перешёл минуту: глифы в полосе расширения x640..680
+  // (за прежним краем 632, внутри новой маски) против legacy-
+  // эталона — зелёно, большой L1 полосы не считается.
+  const aged = { [name]: D.describe(encodePng(1008, 689, block(640, 428, 40, 12)), name) };
+  const agedDiff = D.diffManifest(aged, { [name]: legacy });
+  assert.deepEqual(agedDiff.problems, []);
+  assert.deepEqual(agedDiff.aaOnly, [name]);
+  const agedFacts = D.aaCompare(aged[name], legacy);
+  assert.equal(agedFacts.totalL1, 0);
+  assert.ok(agedFacts.excludedTiles > 0, 'плитки полосы исключены поименно');
+  // Тот же кадр против эталона новой версии: полоса внутри маски,
+  // изменение только времени — maskedOnly, исключений нет.
+  const sameVersion = D.diffManifest(aged, { [name]: base });
+  assert.deepEqual(sameVersion.problems, []);
+  assert.deepEqual(sameVersion.maskedOnly, [name]);
+  assert.equal(D.aaCompare(aged[name], base).excludedTiles, 0);
+  // Соседний текст правее маски (x700) против legacy-эталона —
+  // красный поименно: исключение полосы детектор не глушит.
+  const neighbor = { [name]: D.describe(encodePng(1008, 689, block(700, 428, 20, 12)), name) };
+  const neighborDiff = D.diffManifest(neighbor, { [name]: legacy });
+  assert.equal(neighborDiff.problems.length, 1);
+  assert.match(neighborDiff.problems[0], /изменение вне масок времени/);
+  // Кандидат с maskVersion accept принимает (поле переживает
+  // фиксацию эталонов, сравнение после неё снова полное).
+  assert.deepEqual(validateCandidate({ [name]: base }), []);
+});

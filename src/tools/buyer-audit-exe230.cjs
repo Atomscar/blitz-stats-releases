@@ -91,6 +91,34 @@
 // между взаимоисключающими, «Пропустить» последним с проверкой
 // сохранённого пропуска). Не доказан эффект — dead поименно,
 // детектор не ослаблен и контролы из inventory не убраны.
+// Фаза 56 фронт A (buyer #51, голова 36b7a50): аудит зелёный на
+// обоих раннерах, красный только screenshot-diff — малый L1
+// ~340–460, 10–16 плиток x16–96/y16–96 на всех тёмных темах:
+// бесконечная анимация логотипа #logoHome.logo-3d img
+// (blitzLogoSway 7s) + блик ::after (blitzLogoGlare 7s,
+// renderer/3d-effects.css:63-84), фаза зависит от времени
+// прогона, эталоны buyer #49 не повторяются; light зелёная по
+// фазе случайно. animations=disabled класс не закрывает: у
+// CDP-захвата fromSurface=false (фаза 54) такой опции нет вовсе,
+// а Playwright после снимка возобновляет анимации (проверено на
+// локальном Chromium: paused@0 → после screenshot running@0),
+// поэтому повторные stability-захваты и следующие снимки снова
+// ловят произвольную фазу; runningAnimations=1 в buyer-audit.json
+// — анимация жива в момент захвата. Теперь перед КАЖДЫМ захватом
+// (playwright, CDP и stability-повторы) WAAPI-заморозка классом:
+// бесконечные pause+currentTime=0 (фаза 0, как cancel у
+// animations=disabled), конечные finish (конечное состояние, как
+// fast-forward у animations=disabled — вход модалки не снимается
+// в прозрачном начале), не замёрзло — проблема поименно, снимок
+// всё равно снимается доказательством. emulateMedia
+// reducedMotion отклонён: продуктовая aurora при явном включении
+// пере-включается бесконечной под reduced-motion
+// (renderer/index.html, data-bgfx-explicit !important) — класс не
+// закрыт; matchMedia-слушатели продукта (3d-effects, фон,
+// закрытие оверлеев) меняют покупательский путь аудита; кадр
+// стал бы reduced-motion покупателем (логотип плоский, блик
+// display:none) и маскировал рендер по умолчанию. Продукт не
+// меняется, детектор diff не ослаблен, эталоны не переприняты.
 // Фаза 1: свежий профиль, дефолты БЕЗ предвключения (урок 2.2.6),
 // welcome + настройки ключей/лицензии + инвентарь каждой контролы
 // (клик по безопасным; опасные — честный skipped-danger, не PASS).
@@ -395,8 +423,191 @@ function screenshotDiagnosis(frame) {
     ' captureStable=' +
     (frame.captureStable ?? '?') +
     ' captureAttempts=' +
-    (frame.captureAttempts ?? '?')
+    (frame.captureAttempts ?? '?') +
+    ' animationFreeze=' +
+    animationFreezeDiagnosis(frame.animationFreeze)
   );
+}
+// Фаза 56 фронт A (buyer #51): заморозка анимаций перед захватом.
+// Сериализуется в страницу, замыканий нет. Классом по всем
+// document.getAnimations() (CSS-анимации, включая псевдоэлементы
+// ::after блика логотипа — проверено на Chromium, transitions и
+// WAAPI), а не по имени blitzLogoSway: следующая бесконечная
+// анимация (aurora, shimmer, пульс) не должна снова ломать
+// эталоны. Бесконечная (iterations=Infinity) — pause +
+// currentTime=0: детерминированная фаза 0 при живом продуктовом
+// CSS (логотип наклонён как в начале цикла, блик opacity=0).
+// Конечная — finish(): конечное состояние, та же семантика, что
+// fast-forward у Playwright animations=disabled; заморозка
+// конечной на 0 снимала бы вход модалки/карточек в прозрачном
+// начале и маскировала экран. Idle/finished не трогаем: эффекта
+// на кадре нет. После прохода — ожидание двух rAF с дедлайном
+// (замороженный кадр обязан дойти до compositor-а), но кадры
+// могут стоять (buyer #43) — дедлайн не вешает захват, CDP
+// fromSurface=false произведёт кадр сам. Анимации, рождённые во
+// время ожидания (animationend-цепочки), добираются повторными
+// проходами, максимум 3; что осталось running/pending или
+// бросило (scroll-timeline currentTime и т.п.) — поименно в
+// фактах, а не молчаливый снимок произвольной фазы.
+async function freezeAnimationsInPage(timeoutMs) {
+  const nameOf = (a) => {
+    const base = a.animationName || a.transitionProperty || a.id || 'waapi';
+    const pseudo = a.effect?.pseudoElement || '';
+    return base + pseudo;
+  };
+  const frozenInfinite = [];
+  const finishedFinite = [];
+  const errors = [];
+  let total = 0;
+  let passes = 0;
+  let framesWaited = 0;
+  const waitFrames = () =>
+    new Promise((resolve) => {
+      let count = 0;
+      const timer = setTimeout(() => resolve(count), timeoutMs);
+      const step = () => {
+        count += 1;
+        if (count >= 2) {
+          clearTimeout(timer);
+          resolve(count);
+          return;
+        }
+        requestAnimationFrame(step);
+      };
+      requestAnimationFrame(step);
+    });
+  for (let pass = 0; pass < 3; pass += 1) {
+    passes += 1;
+    let animations = [];
+    try {
+      animations = document.getAnimations();
+    } catch (err) {
+      errors.push('getAnimations: ' + String(err?.message || err));
+      break;
+    }
+    total = animations.length;
+    let acted = 0;
+    for (const a of animations) {
+      if (a.playState === 'idle' || a.playState === 'finished') continue;
+      let iterations = null;
+      try {
+        iterations = a.effect?.getTiming?.().iterations ?? null;
+      } catch (_) {
+        iterations = null;
+      }
+      try {
+        if (iterations === Infinity) {
+          a.pause();
+          a.currentTime = 0;
+          if (!frozenInfinite.includes(nameOf(a))) frozenInfinite.push(nameOf(a));
+        } else {
+          a.finish();
+          if (!finishedFinite.includes(nameOf(a))) finishedFinite.push(nameOf(a));
+        }
+        acted += 1;
+      } catch (err) {
+        errors.push(nameOf(a) + ': ' + String(err?.message || err));
+      }
+    }
+    framesWaited = await waitFrames();
+    let still = [];
+    try {
+      still = document
+        .getAnimations()
+        .filter((a) => a.playState === 'running' || a.playState === 'pending');
+    } catch (_) {
+      still = [];
+    }
+    if (!still.length || !acted) break;
+  }
+  let stillRunning = [];
+  try {
+    stillRunning = document
+      .getAnimations()
+      .filter((a) => a.playState === 'running' || a.playState === 'pending')
+      .map((a) => nameOf(a) + '@' + a.playState);
+  } catch (err) {
+    errors.push('getAnimations-verify: ' + String(err?.message || err));
+  }
+  return {
+    total,
+    passes,
+    framesWaited,
+    frozenInfinite: frozenInfinite.slice(0, 12),
+    finishedFinite: finishedFinite.slice(0, 12),
+    stillRunning: stillRunning.slice(0, 12),
+    errors: errors.slice(0, 12),
+  };
+}
+function animationFreezeDiagnosis(freeze) {
+  if (!freeze || typeof freeze !== 'object') return '?';
+  const list = (value) => '[' + (Array.isArray(value) ? value.join(',') : '?') + ']';
+  return (
+    'total=' +
+    (freeze.total ?? '?') +
+    ' frozenInfinite=' +
+    list(freeze.frozenInfinite) +
+    ' finishedFinite=' +
+    list(freeze.finishedFinite) +
+    ' stillRunning=' +
+    list(freeze.stillRunning) +
+    ' errors=' +
+    list(freeze.errors) +
+    ' passes=' +
+    (freeze.passes ?? '?') +
+    ' framesWaited=' +
+    (freeze.framesWaited ?? '?') +
+    (freeze.error ? ' error=' + freeze.error : '')
+  );
+}
+// Фаза 56: обёртка заморозки для захвата. Навигация пробрасывается
+// (withNavigationRetry повторит снимок целиком), прочий провал
+// заморозки не отменяет снимок-доказательство, но становится
+// проблемой поименно у вызывающего: кадр произвольной фазы не
+// должен тихо сравниваться с эталоном как дефект продукта.
+async function freezeAnimationsBeforeCapture(win, label, opts) {
+  const o = opts || {};
+  const timeoutMs = o.freezeTimeoutMs ?? 5000;
+  const frameWaitMs = o.freezeFrameWaitMs ?? 500;
+  try {
+    const freeze = await withTimeout(
+      win.evaluate(freezeAnimationsInPage, frameWaitMs),
+      timeoutMs,
+      label + ' animation-freeze',
+    );
+    const facts = freeze && typeof freeze === 'object' ? freeze : {};
+    const problems = [];
+    if (Array.isArray(facts.stillRunning) && facts.stillRunning.length) {
+      problems.push(
+        label +
+          ': анимации не заморожены перед захватом поименно: [' +
+          facts.stillRunning.join(',') +
+          '] — фаза кадра недетерминирована, diff против эталона не является дефектом продукта',
+      );
+    }
+    if (Array.isArray(facts.errors) && facts.errors.length) {
+      problems.push(
+        label +
+          ': заморозка анимаций перед захватом с ошибками поименно: [' +
+          facts.errors.join(',') +
+          ']',
+      );
+    }
+    return { ...facts, ok: problems.length === 0, problems };
+  } catch (err) {
+    if (isNavigationDestroyedError(err)) throw err;
+    const message = String(err?.message || err);
+    return {
+      total: null,
+      frozenInfinite: [],
+      finishedFinite: [],
+      stillRunning: [],
+      errors: [message],
+      error: message,
+      ok: false,
+      problems: [label + ': заморозка анимаций перед захватом не выполнена: ' + message],
+    };
+  }
 }
 // Фаза 54 (buyer #43): открытые слои поименно для закрытия перед
 // снимком. Сериализуется в страницу, замыканий нет. Классом, а не
@@ -719,6 +930,14 @@ async function screenshotWithNavigationRetry(win, file, label, opts) {
         frame = { frames: 0, probeError: String(err?.message || err) };
       }
     }
+    // Фаза 56 фронт A (buyer #51): заморозка анимаций классом
+    // непосредственно перед захватом, каким бы путём он ни пошёл:
+    // у CDP fromSurface=false опции animations=disabled нет, а
+    // Playwright после снимка анимации возобновляет. Факты и
+    // проблемы поименно — в frame/результат, снимок при провале
+    // заморозки всё равно снимается доказательством.
+    const animationFreeze = await freezeAnimationsBeforeCapture(win, label, o);
+    if (frame && typeof frame === 'object') frame.animationFreeze = animationFreeze;
     // Фаза 54 (buyer #43): кадры не производятся даже после
     // bringToFront — Playwright-захват поверхности зависнет до
     // timeout (20с×2 в buyer #43). Сначала названный CDP-захват
@@ -728,7 +947,14 @@ async function screenshotWithNavigationRetry(win, file, label, opts) {
     if (!frame || frame.frames < 2) {
       try {
         const cdp = await cdpCaptureScreenshot(win, file, label, o);
-        return stabilizeCapture({ frame, method: cdp.method, cdpBytes: cdp.bytes, cdpError: null });
+        return stabilizeCapture({
+          frame,
+          method: cdp.method,
+          cdpBytes: cdp.bytes,
+          cdpError: null,
+          animationFreeze,
+          animationProblems: [...animationFreeze.problems],
+        });
       } catch (err) {
         if (isNavigationDestroyedError(err)) throw err;
         cdpError = String(err?.message || err);
@@ -750,9 +976,16 @@ async function screenshotWithNavigationRetry(win, file, label, opts) {
       err.auditFrame = frame;
       err.auditAttempt = attempt;
       err.auditCdpError = cdpError;
+      err.auditAnimationProblems = [...animationFreeze.problems];
       throw err;
     }
-    return stabilizeCapture({ frame, method: 'playwright', cdpError });
+    return stabilizeCapture({
+      frame,
+      method: 'playwright',
+      cdpError,
+      animationFreeze,
+      animationProblems: [...animationFreeze.problems],
+    });
   };
   // Повторный захват тем же путём, что первый (playwright/CDP),
   // без нового frame-probe: probe уже доказал состояние, здесь
@@ -762,8 +995,21 @@ async function screenshotWithNavigationRetry(win, file, label, opts) {
     let prevHash = fileHash();
     let captures = 1;
     let stable = prevHash === null ? null : false;
+    const animationProblems = [...(first.animationProblems || [])];
+    let animationFreeze = first.animationFreeze || null;
     while (prevHash !== null && captures < stabilityAttempts) {
       await new Promise((resolve) => setTimeout(resolve, stabilityWaitMs));
+      // Фаза 56 фронт A (buyer #51): повторный захват — снова
+      // заморозка. Playwright после предыдущего снимка возобновил
+      // анимации, пауза stabilityWaitMs увела фазу логотипа, и без
+      // повторной заморозки соседние кадры различались бы фазой, а
+      // не растром: стабильность не наступала или наступала на
+      // произвольной фазе против эталона.
+      animationFreeze = await freezeAnimationsBeforeCapture(win, label, o);
+      animationProblems.push(...animationFreeze.problems);
+      if (first.frame && typeof first.frame === 'object') {
+        first.frame.animationFreeze = animationFreeze;
+      }
       try {
         if (first.method === 'playwright') {
           await withTimeout(
@@ -782,6 +1028,7 @@ async function screenshotWithNavigationRetry(win, file, label, opts) {
         }
       } catch (err) {
         err.auditFrame = first.frame;
+        err.auditAnimationProblems = [...animationProblems];
         throw err;
       }
       captures += 1;
@@ -796,7 +1043,13 @@ async function screenshotWithNavigationRetry(win, file, label, opts) {
       first.frame.captureStable = stable;
       first.frame.captureAttempts = captures;
     }
-    return { ...first, captureStable: stable, captureAttempts: captures };
+    return {
+      ...first,
+      captureStable: stable,
+      captureAttempts: captures,
+      animationFreeze,
+      animationProblems,
+    };
   };
   const result = await withNavigationRetry(
     label,
@@ -834,6 +1087,10 @@ async function screenshotWithNavigationRetry(win, file, label, opts) {
             ...shot,
             overlayClose,
             firstError: String(err?.message || err),
+            animationProblems: [
+              ...(err.auditAnimationProblems || []),
+              ...(shot.animationProblems || []),
+            ],
           };
         } catch (err2) {
           if (isNavigationDestroyedError(err2)) throw err2;
@@ -861,6 +1118,10 @@ async function screenshotWithNavigationRetry(win, file, label, opts) {
                 : ''),
           );
           failure.auditOverlayClose = overlayClose;
+          failure.auditAnimationProblems = [
+            ...(err.auditAnimationProblems || []),
+            ...(err2.auditAnimationProblems || []),
+          ];
           throw failure;
         }
       }
@@ -3640,13 +3901,17 @@ async function runFixturePhase(deps, env, outDir, problems) {
         await win.waitForTimeout(600);
         if (outDir) {
           try {
-            await screenshotWithNavigationRetry(
+            const fixtureShot = await screenshotWithNavigationRetry(
               win,
               path.join(outDir, shot.file),
               'fixture screenshot ' + shot.file,
             );
             screenshots.push(shot.file);
+            // Фаза 56 (buyer #51): не замёрзшая анимация — проблема
+            // поименно, а не красный diff фазы логотипа.
+            problems.push(...(fixtureShot.animationProblems || []));
           } catch (err) {
+            problems.push(...(err.auditAnimationProblems || []));
             problems.push(
               'fixture: скриншот ' + shot.file + ' не снят: ' + String(err?.message || err),
             );
@@ -3753,13 +4018,15 @@ async function runAudit(env, opts) {
     const screenshots = [];
     if (outDir) {
       try {
-        await screenshotWithNavigationRetry(
+        const defaultShot = await screenshotWithNavigationRetry(
           win,
           path.join(outDir, '00-default-screen.png'),
           'screenshot 00-default-screen.png',
         );
         screenshots.push('00-default-screen.png');
+        problems.push(...(defaultShot.animationProblems || []));
       } catch (err) {
+        problems.push(...(err.auditAnimationProblems || []));
         problems.push(
           'fresh: скриншот 00-default-screen.png не снят: ' + String(err?.message || err),
         );
@@ -3837,13 +4104,15 @@ async function runAudit(env, opts) {
         await win.waitForTimeout(600);
         if (outDir) {
           try {
-            await screenshotWithNavigationRetry(
+            const settingsShot = await screenshotWithNavigationRetry(
               win,
               path.join(outDir, shot.file),
               'screenshot ' + shot.file,
             );
             screenshots.push(shot.file);
+            problems.push(...(settingsShot.animationProblems || []));
           } catch (err) {
+            problems.push(...(err.auditAnimationProblems || []));
             problems.push(
               'fresh: скриншот ' + shot.file + ' не снят: ' + String(err?.message || err),
             );
@@ -3912,8 +4181,10 @@ async function runAudit(env, opts) {
           overlayClose: shot.overlayClose || null,
           cdpError: shot.cdpError || null,
           firstError: shot.firstError || null,
+          animationFreeze: shot.animationFreeze || null,
         };
         if (shot.overlayClose) problems.push(...shot.overlayClose.problems);
+        problems.push(...(shot.animationProblems || []));
         if (shot.method !== 'playwright') {
           console.log(
             '[BUYER-AUDIT] 01-after-clicks снят методом ' +
@@ -3928,6 +4199,7 @@ async function runAudit(env, opts) {
           problems.push(...err.auditOverlayClose.problems);
           afterClicksScreenshot = { method: null, overlayClose: err.auditOverlayClose };
         }
+        problems.push(...(err.auditAnimationProblems || []));
         problems.push(
           'fresh: скриншот 01-after-clicks.png не снят: ' + String(err?.message || err),
         );
@@ -4109,6 +4381,9 @@ module.exports = {
   screenshotWithNavigationRetry,
   screenshotFrameProbeInPage,
   screenshotDiagnosis,
+  freezeAnimationsInPage,
+  freezeAnimationsBeforeCapture,
+  animationFreezeDiagnosis,
   overlayStateInPage,
   clickOverlayCloseInPage,
   closeOverlaysBeforeScreenshot,
