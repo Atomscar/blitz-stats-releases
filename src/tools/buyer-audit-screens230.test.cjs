@@ -1668,9 +1668,15 @@ test('фаза 54 фронт A: оверлеи перед 01-after-clicks зак
       ),
       'seeded: незакрывшиеся оверлеи поименно: ' + stuckShot.overlayClose.problems.join(' | '),
     );
-    assert.equal(stuck.app.cdpSends.length, 1);
-    assert.equal(stuck.app.cdpSends[0].method, 'Page.captureScreenshot');
-    assert.equal(stuck.app.cdpSends[0].params.fromSurface, false);
+    // Ф55M: второй CDP-захват — проверка оседания растра тем же
+    // путём; байты fake одинаковы, кадр стабилен поименно.
+    assert.equal(stuck.app.cdpSends.length, 2);
+    assert.equal(stuckShot.captureStable, true);
+    assert.equal(stuckShot.captureAttempts, 2);
+    for (const send of stuck.app.cdpSends) {
+      assert.equal(send.method, 'Page.captureScreenshot');
+      assert.equal(send.params.fromSurface, false);
+    }
     const png = fs.readFileSync(stuckFile);
     assert.deepEqual([...png.subarray(0, 4)], [0x89, 0x50, 0x4e, 0x47], 'CDP файл — PNG');
   } finally {
@@ -1860,4 +1866,106 @@ test('Ф55K: шапка перед 00 ждётся поименно, стаби�
   assert.match(auditSrc, /logoHomeWelcome/);
   assert.match(index, /class="hdr-title-img"/);
   assert.match(index, /id="logoHomeWelcome"/);
+});
+
+test('Ф55M: захват до оседания растра фона, декод background в probe (buyer #50)', async () => {
+  const os = require('node:os');
+  const frameOk = {
+    frames: 2,
+    frameWaitMs: 16,
+    visibilityState: 'visible',
+    hasFocus: true,
+    innerWidth: 1008,
+    innerHeight: 681,
+    devicePixelRatio: 1,
+    runningAnimations: 1,
+    overlayIds: [],
+    uiTheme: 'premium',
+    bgImagesDecoded: '1/1',
+  };
+  const opts = {
+    screenshotTimeoutMs: 1000,
+    frameTimeoutMs: 50,
+    captureStabilityWaitMs: 1,
+    captureStabilityAttempts: 3,
+  };
+  const tmpFile = () => path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'f55m-')), 'shot.png');
+
+  // Seeded корень buyer #50: первый захват — промежуточный растр
+  // фонового фото, второй/третий — финальный. Аудит обязан
+  // оставить финальный кадр и назвать стабильность поименно, а
+  // не красный diff против эталона без дефекта продукта.
+  const file1 = tmpFile();
+  const seq1 = ['raster-approx', 'raster-final', 'raster-final'];
+  let calls1 = 0;
+  const settling = {
+    evaluate: async () => ({ ...frameOk }),
+    bringToFront: async () => {},
+    screenshot: async (options) => {
+      fs.writeFileSync(options.path, seq1[Math.min(calls1, seq1.length - 1)]);
+      calls1 += 1;
+    },
+  };
+  const shot1 = await A.screenshotWithNavigationRetry(
+    settling,
+    file1,
+    'screenshot screen-main-theme-premium.png',
+    opts,
+  );
+  assert.equal(fs.readFileSync(file1, 'utf8'), 'raster-final', 'остаётся осевший кадр');
+  assert.equal(shot1.captureStable, true);
+  assert.equal(shot1.captureAttempts, 3);
+  assert.equal(calls1, 3);
+  assert.match(A.screenshotDiagnosis(shot1.frame), /captureStable=true/);
+  assert.match(A.screenshotDiagnosis(shot1.frame), /bgImagesDecoded=1\/1/);
+
+  // Уже осевший кадр: два одинаковых захвата, третьего нет.
+  const file2 = tmpFile();
+  let calls2 = 0;
+  const settled = {
+    evaluate: async () => ({ ...frameOk }),
+    bringToFront: async () => {},
+    screenshot: async (options) => {
+      fs.writeFileSync(options.path, 'raster-final');
+      calls2 += 1;
+    },
+  };
+  const shot2 = await A.screenshotWithNavigationRetry(settled, file2, 'screenshot 00.png', opts);
+  assert.equal(shot2.captureStable, true);
+  assert.equal(shot2.captureAttempts, 2);
+  assert.equal(calls2, 2);
+
+  // Seeded никогда не оседает (тикающий обратный отсчёт): цикл
+  // ограничен, остаётся последний кадр, факт поименно false —
+  // не бесконечный захват и не молчаливый PASS.
+  const file3 = tmpFile();
+  let calls3 = 0;
+  const ticking = {
+    evaluate: async () => ({ ...frameOk }),
+    bringToFront: async () => {},
+    screenshot: async (options) => {
+      calls3 += 1;
+      fs.writeFileSync(options.path, 'tick-' + calls3);
+    },
+  };
+  const shot3 = await A.screenshotWithNavigationRetry(
+    ticking,
+    file3,
+    'screenshot screen-main-theme-premium.png',
+    opts,
+  );
+  assert.equal(shot3.captureStable, false);
+  assert.equal(shot3.captureAttempts, 3);
+  assert.equal(fs.readFileSync(file3, 'utf8'), 'tick-3', 'остаётся последний кадр');
+  assert.match(A.screenshotDiagnosis(shot3.frame), /captureStable=false/);
+
+  // Статика класса: probe декодирует background-image body
+  // поименно (document.images фон не содержит), стабильность —
+  // в захвате классом, а не в одном снимке buyer #50.
+  assert.match(auditSrc, /bgImagesDecoded/);
+  assert.match(auditSrc, /getComputedStyle\(document\.body\)\.backgroundImage/);
+  assert.match(auditSrc, /captureStabilityAttempts/);
+  assert.match(auditSrc, /stabilizeCapture/);
+  for (const f of [file1, file2, file3])
+    fs.rmSync(path.dirname(f), { recursive: true, force: true });
 });

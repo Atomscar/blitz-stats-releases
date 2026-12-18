@@ -250,6 +250,45 @@ async function screenshotFrameProbeInPage(timeoutMs) {
     fontsReady = null;
     imagesPending = null;
   }
+  // Фаза 55 фронт M (buyer #50, windows-2025): фоновая фотография
+  // темы (body background emblem_4k.jpg, cover) не входит в
+  // document.images — probe её не ждал. Первый кадр фазы снят до
+  // финального растра фона: screen-main-theme-premium delta 1..7
+  // по 70 398 px текстуры звезды при целой геометрии/тексте, та же
+  // полоса под модалкой в settings-keys/license (delta 1..2,
+  // 8 610 px, diff обоих кадров байт-в-байт одинаков); остальные
+  // 29 тематических кадров чисты, windows-2022 чист. Декодируем
+  // url(...) из computed background-image body поименно с тем же
+  // дедлайном; факт bgImagesDecoded в диагнозе кадра.
+  let bgImagesDecoded = null;
+  try {
+    const bg = document.body ? getComputedStyle(document.body).backgroundImage || '' : '';
+    const urls = Array.from(bg.matchAll(/url\(["']?([^"')]+)["']?\)/g))
+      .map((m) => m[1])
+      .filter((u) => u && !u.startsWith('data:'));
+    let decoded = 0;
+    await Promise.race([
+      Promise.all(
+        urls.map((u) => {
+          const im = new Image();
+          im.src = u;
+          const done = im.decode
+            ? im.decode().catch(() => {})
+            : new Promise((resolve) => {
+                im.addEventListener('load', resolve, { once: true });
+                im.addEventListener('error', resolve, { once: true });
+              });
+          return done.then(() => {
+            decoded += 1;
+          });
+        }),
+      ),
+      new Promise((resolve) => setTimeout(resolve, timeoutMs)),
+    ]);
+    bgImagesDecoded = decoded + '/' + urls.length;
+  } catch (_) {
+    bgImagesDecoded = null;
+  }
   const frames = await new Promise((resolve) => {
     let count = 0;
     const timer = setTimeout(() => resolve(count), timeoutMs);
@@ -317,6 +356,7 @@ async function screenshotFrameProbeInPage(timeoutMs) {
     fontsReady,
     imagesPending,
     headerBrand,
+    bgImagesDecoded,
   };
 }
 function screenshotDiagnosis(frame) {
@@ -349,7 +389,13 @@ function screenshotDiagnosis(frame) {
     ' imagesPending=' +
     frame.imagesPending +
     ' headerBrand=' +
-    frame.headerBrand
+    frame.headerBrand +
+    ' bgImagesDecoded=' +
+    (frame.bgImagesDecoded ?? '?') +
+    ' captureStable=' +
+    (frame.captureStable ?? '?') +
+    ' captureAttempts=' +
+    (frame.captureAttempts ?? '?')
   );
 }
 // Фаза 54 (buyer #43): открытые слои поименно для закрытия перед
@@ -624,6 +670,26 @@ async function screenshotWithNavigationRetry(win, file, label, opts) {
   const o = opts || {};
   const shotTimeoutMs = o.screenshotTimeoutMs ?? 20000;
   const frameTimeoutMs = o.frameTimeoutMs ?? 3000;
+  // Фаза 55 фронт M (buyer #50): один захват может поймать
+  // промежуточный растр фонового фото (см. bgImagesDecoded в
+  // frame-probe) — кадр честный, но не финальный, diff против
+  // эталона красный без дефекта продукта. Классом для всех
+  // снимков: захват повторяется с паузой, пока два соседних
+  // кадра не станут байт-в-байт одинаковы (растр осел), максимум
+  // captureStabilityAttempts захватов; не осел (тикающие часы
+  // обратного отсчёта на тематических кадрах) — остаётся
+  // последний кадр, факт captureStable=false поименно в диагнозе,
+  // не молчаливый PASS и не бесконечный цикл. Файл не читается
+  // (fake в тестах) — стабильность неизвестна, один захват.
+  const stabilityAttempts = o.captureStabilityAttempts ?? 3;
+  const stabilityWaitMs = o.captureStabilityWaitMs ?? 300;
+  const fileHash = () => {
+    try {
+      return crypto.createHash('sha256').update(fs.readFileSync(file)).digest('hex');
+    } catch (_) {
+      return null;
+    }
+  };
   const captureOnce = async (attempt) => {
     let frame = null;
     try {
@@ -662,7 +728,7 @@ async function screenshotWithNavigationRetry(win, file, label, opts) {
     if (!frame || frame.frames < 2) {
       try {
         const cdp = await cdpCaptureScreenshot(win, file, label, o);
-        return { frame, method: cdp.method, cdpBytes: cdp.bytes, cdpError: null };
+        return stabilizeCapture({ frame, method: cdp.method, cdpBytes: cdp.bytes, cdpError: null });
       } catch (err) {
         if (isNavigationDestroyedError(err)) throw err;
         cdpError = String(err?.message || err);
@@ -686,7 +752,51 @@ async function screenshotWithNavigationRetry(win, file, label, opts) {
       err.auditCdpError = cdpError;
       throw err;
     }
-    return { frame, method: 'playwright', cdpError };
+    return stabilizeCapture({ frame, method: 'playwright', cdpError });
+  };
+  // Повторный захват тем же путём, что первый (playwright/CDP),
+  // без нового frame-probe: probe уже доказал состояние, здесь
+  // доказывается только оседание растра. Timeout повторного
+  // захвата — честная ошибка попытки с диагнозом, как первый.
+  const stabilizeCapture = async (first) => {
+    let prevHash = fileHash();
+    let captures = 1;
+    let stable = prevHash === null ? null : false;
+    while (prevHash !== null && captures < stabilityAttempts) {
+      await new Promise((resolve) => setTimeout(resolve, stabilityWaitMs));
+      try {
+        if (first.method === 'playwright') {
+          await withTimeout(
+            win.screenshot({
+              path: file,
+              animations: 'disabled',
+              caret: 'hide',
+              scale: 'css',
+              timeout: shotTimeoutMs,
+            }),
+            shotTimeoutMs + 5000,
+            label + ' stability capture ' + (captures + 1),
+          );
+        } else {
+          await cdpCaptureScreenshot(win, file, label, o);
+        }
+      } catch (err) {
+        err.auditFrame = first.frame;
+        throw err;
+      }
+      captures += 1;
+      const hash = fileHash();
+      if (hash !== null && hash === prevHash) {
+        stable = true;
+        break;
+      }
+      prevHash = hash;
+    }
+    if (first.frame && typeof first.frame === 'object') {
+      first.frame.captureStable = stable;
+      first.frame.captureAttempts = captures;
+    }
+    return { ...first, captureStable: stable, captureAttempts: captures };
   };
   const result = await withNavigationRetry(
     label,
