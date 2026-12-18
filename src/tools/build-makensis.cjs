@@ -223,15 +223,21 @@ function checkIntegrityManifest(rootDir, pkg, appRoot) {
 // extra-файлы манифеста (icon.ico, refresh-taskbar-icon.ps1) и маркеры
 // установщика; всё остальное — громкий отказ до makensis.
 // biome-ignore format: белый список уплотнён по три имени в строке (лимит 600)
+// Ф56O: Electron 45 win-dist штатно несёт dxcompiler.dll (DirectX
+// Shader Compiler для Chromium WebGPU/Dawn) и electron_wer.dll
+// (Windows Error Reporting helper), который electron-builder
+// переименовывает в <exe>_wer.dll рядом с exe; список был составлен
+// по dist без них, и release-build падал на штатных файлах.
 const DIST_TOP_LEVEL_KNOWN = new Set([
-  'Blitz Stats.exe', 'LICENSE.electron.txt', 'LICENSES.chromium.html',
-  'chrome_100_percent.pak', 'chrome_200_percent.pak', 'd3dcompiler_47.dll',
-  'ffmpeg.dll', 'icudtl.dat', 'libEGL.dll',
-  'libGLESv2.dll', 'locales', 'resources',
-  'resources.pak', 'snapshot_blob.bin', 'swiftshader',
-  'v8_context_snapshot.bin', 'vk_swiftshader.dll', 'vk_swiftshader_icd.json',
-  'vulkan-1.dll', 'icon.ico', 'refresh-taskbar-icon.ps1',
-  '.blitz-stats-install', '.blitz-stats-staging', '.blitz-stats-backup',
+  'Blitz Stats.exe', 'Blitz Stats_wer.dll', 'LICENSE.electron.txt',
+  'LICENSES.chromium.html', 'chrome_100_percent.pak', 'chrome_200_percent.pak',
+  'd3dcompiler_47.dll', 'dxcompiler.dll', 'ffmpeg.dll',
+  'icudtl.dat', 'libEGL.dll', 'libGLESv2.dll',
+  'locales', 'resources', 'resources.pak',
+  'snapshot_blob.bin', 'swiftshader', 'v8_context_snapshot.bin',
+  'vk_swiftshader.dll', 'vk_swiftshader_icd.json', 'vulkan-1.dll',
+  'icon.ico', 'refresh-taskbar-icon.ps1', '.blitz-stats-install',
+  '.blitz-stats-staging', '.blitz-stats-backup',
 ]);
 function checkDistTopLevel(rootDir) {
   const distDir = path.join(rootDir, 'dist', 'win-unpacked');
@@ -244,6 +250,26 @@ function checkDistTopLevel(rootDir) {
         ' — убери мусор (например, .fuses-bak-* после падения set-fuses) ' +
         'или добавь известный файл в белый список поименно',
     );
+  }
+  // Ф56O: известное имя dll не доказательство происхождения: каждая
+  // штатная dll верхнего уровня обязана быть PE x64 (подмена мусором
+  // или x86-сборкой красная поименно); содержимое сверх того покрыто
+  // sha256 подписанного манифеста в checkIntegrityManifest.
+  for (const name of shipped.filter((n) => n.endsWith('.dll'))) {
+    const file = path.join(distDir, name);
+    const head = Buffer.alloc(4096);
+    const fd = fs.openSync(file, 'r');
+    let read = 0;
+    try {
+      read = fs.readSync(fd, head, 0, head.length, 0);
+    } finally {
+      fs.closeSync(fd);
+    }
+    const peOff = isPeExecutable(head.subarray(0, read)) ? head.readUInt32LE(0x3c) : 0;
+    if (!peOff || peOff + 6 > read || head.readUInt16LE(peOff + 4) !== 0x8664)
+      throw new Error(
+        'штатная dll dist/win-unpacked не PE x64: ' + name + ' — пересобери dist (Electron 45)',
+      );
   }
   return { shipped };
 }

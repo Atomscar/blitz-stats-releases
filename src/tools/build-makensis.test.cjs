@@ -70,3 +70,30 @@ test('ПME11: expectedOutFile версионный, verifyArtifact ловит о
   ); /* DH2026D16-ZIG04 */
   fs.rmSync(dir, { recursive: true, force: true });
 });
+
+test('Ф56O: штатные dll Electron 45 зелёные, чужой dll и подмена красные поименно', () => {
+  const fs = require('node:fs');
+  const os = require('node:os');
+  const { checkDistTopLevel } = require('./build-makensis.cjs');
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'makensis-top-'));
+  const dist = path.join(dir, 'dist', 'win-unpacked');
+  fs.mkdirSync(dist, { recursive: true });
+  const pe64 = makePeVersionBuffer({ machine: 0x8664 });
+  fs.writeFileSync(path.join(dist, 'Blitz Stats_wer.dll'), pe64);
+  fs.writeFileSync(path.join(dist, 'dxcompiler.dll'), pe64);
+  assert.deepEqual(checkDistTopLevel(dir).shipped.sort(), [
+    'Blitz Stats_wer.dll',
+    'dxcompiler.dll',
+  ]);
+  // Чужой dll даже с валидным PE — посторонний, красный поименно.
+  fs.writeFileSync(path.join(dist, 'evil.dll'), pe64);
+  assert.throws(() => checkDistTopLevel(dir), /посторонние файлы.*evil\.dll/);
+  fs.rmSync(path.join(dist, 'evil.dll'));
+  // Известное имя с мусором внутри — не доказательство происхождения.
+  fs.writeFileSync(path.join(dist, 'dxcompiler.dll'), 'не PE');
+  assert.throws(() => checkDistTopLevel(dir), /не PE x64: dxcompiler\.dll/);
+  // x86-подмена штатной dll тоже красная.
+  fs.writeFileSync(path.join(dist, 'dxcompiler.dll'), makePeVersionBuffer({ machine: 0x14c }));
+  assert.throws(() => checkDistTopLevel(dir), /не PE x64: dxcompiler\.dll/);
+  fs.rmSync(dir, { recursive: true, force: true });
+});

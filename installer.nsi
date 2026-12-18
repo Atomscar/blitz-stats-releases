@@ -2491,6 +2491,8 @@ Function MoveBackExtras
     StrCmp $1 "chrome_100_percent.pak" move_extras_next
     StrCmp $1 "chrome_200_percent.pak" move_extras_next
     StrCmp $1 "d3dcompiler_47.dll" move_extras_next
+    StrCmp $1 "dxcompiler.dll" move_extras_next
+    StrCmp $1 "Blitz Stats_wer.dll" move_extras_next
     StrCmp $1 "ffmpeg.dll" move_extras_next
     StrCmp $1 "icudtl.dat" move_extras_next
     StrCmp $1 "libEGL.dll" move_extras_next
@@ -3672,6 +3674,8 @@ Section "Uninstall"
   Delete /REBOOTOK "$INSTDIR\chrome_100_percent.pak"
   Delete /REBOOTOK "$INSTDIR\chrome_200_percent.pak"
   Delete /REBOOTOK "$INSTDIR\d3dcompiler_47.dll"
+  Delete /REBOOTOK "$INSTDIR\dxcompiler.dll"
+  Delete /REBOOTOK "$INSTDIR\Blitz Stats_wer.dll"
   Delete /REBOOTOK "$INSTDIR\ffmpeg.dll"
   Delete /REBOOTOK "$INSTDIR\icudtl.dat"
   Delete /REBOOTOK "$INSTDIR\libEGL.dll"
