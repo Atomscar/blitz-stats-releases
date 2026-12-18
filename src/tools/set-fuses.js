@@ -14,6 +14,10 @@
 //     есть. Fuse покупателю НЕ ослаблять ради тестов.
 //   EnableCookieEncryption=true — куки шифруются (DPAPI на Windows)
 //   OnlyLoadAppFromAsar=true — код приложения грузится только из app.asar
+//   GrantFileProtocolExtraPrivileges=true — фаза 48: false в Electron 45
+//     ломает file:// изнутри app.asar (ERR_FILE_NOT_FOUND на
+//     существующий renderer/index.html, buyer #36/#37); true = дефолт
+//     Electron и поведение 2.2.9, false только с app:// в 2.3.1.
 // EnableEmbeddedAsarIntegrityValidation НЕ включён (оценка — пакет 6в,
 // находка #102): fuse безопасен только с ручным встраиванием хэша
 // заголовка asar в ресурсы exe ПОСЛЕ финальной упаковки (pack-asar
@@ -57,10 +61,17 @@ const FUSES = {
   [FuseV1Options.EnableNodeOptionsEnvironmentVariable]: false,
   [FuseV1Options.EnableNodeCliInspectArguments]: false,
   [FuseV1Options.OnlyLoadAppFromAsar]: true,
-  // ПDT2-230: явные false, а не дефолты Electron: file:// без
-  // экстра-привилегий, браузерный V8-snapshot не грузится.
+  // ПDT2-230: явный false, а не дефолт Electron: браузерный
+  // V8-snapshot не грузится.
   [FuseV1Options.LoadBrowserProcessSpecificV8Snapshot]: false,
-  [FuseV1Options.GrantFileProtocolExtraPrivileges]: false,
+  // Фаза 48 (buyer #36/#37): GrantFileProtocolExtraPrivileges=false
+  // в Electron 45 ломает загрузку file:// изнутри app.asar —
+  // ERR_FILE_NOT_FOUND на существующий renderer/index.html
+  // (воспроизведено стендом: один этот fuse, без guard/query,
+  // даёт -6; файл вне asar грузится). Явный true = дефолт Electron
+  // и поведение выпущенной 2.2.9; остальные fuse не ослаблены.
+  // false возможен только с кастомным app:// протоколом — 2.3.1.
+  [FuseV1Options.GrantFileProtocolExtraPrivileges]: true,
   // ПСЕК6-230: явно false, а не дефолт: readback доказывает состояние.
   // Включение — только после Windows tamper-теста (см. шапку), вслепую
   // не включать: класс аварии «релиз не запускается».

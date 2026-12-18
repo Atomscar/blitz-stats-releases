@@ -781,6 +781,27 @@ async function launchApp(deps, env, profileDir, outDir, phase, opts) {
     const message = String(err?.message || err);
     const diagnosis = 'страница приложения в CDP не появилась, дерево процесса убито';
     appendAppLog(outDir, phase, 'diagnosis', diagnosis + '\n');
+    // Фаза 48 (buyer #37): страница не появилась — watch/checkPageLoaded
+    // не запускались и evidence фазы 47 в артефакте не было. Пишем
+    // evidence здесь: код/URL из хвоста вывода приложения, иначе
+    // известная цель главного окна поименно.
+    let evidenceFile = null;
+    try {
+      const tail = String(output.tail || '');
+      const urlMatch = tail.match(/file:\/\/[^\s"']*renderer\/index\.html[^\s"']*/);
+      const codeMatch = tail.match(/\bERR_[A-Z_]+\b/);
+      const evidence = collectLoadFailureEvidence({
+        exePath: env.exePath,
+        url: urlMatch ? urlMatch[0] : null,
+        stage: phase + ':firstWindow-failed',
+        phase,
+        errorCode: codeMatch ? codeMatch[0] : null,
+      });
+      const written = writeLoadFailureEvidence(outDir, evidence);
+      evidenceFile = written ? path.basename(written) : null;
+    } catch (_) {
+      /* evidence не маскирует исходную ошибку firstWindow */
+    }
     const kill = await killApp(handle, phase, outDir, o);
     writeProgress(outDir, phase + ':firstWindow-failed', {
       error: message,
@@ -789,6 +810,7 @@ async function launchApp(deps, env, profileDir, outDir, phase, opts) {
       pid,
       port,
       endpoint,
+      evidenceFile,
       appOutputTail: output.tail.slice(-2000),
     });
     throw new Error(

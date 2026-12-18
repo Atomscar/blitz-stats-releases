@@ -57,6 +57,11 @@ test('ПSKILL5: fuseMismatches — совпадение, откат, мусор�
   // WasmTrapHandlers (8) явно включён (wasm-OCR), version='1' — не fuse,
   // чужая версия и неизвестный включённый индекс — mismatch.
   assert.equal(FUSES[8], true, 'WasmTrapHandlers явно true');
+  // Фаза 48 (buyer #36/#37): GrantFileProtocolExtraPrivileges (7)
+  // обязан быть true — false в Electron 45 даёт ERR_FILE_NOT_FOUND
+  // на существующий renderer/index.html внутри app.asar.
+  assert.equal(FUSES[7], true, 'GrantFileProtocolExtraPrivileges явно true (фаза 48)');
+  assert.equal(FUSES[3], false, 'EnableNodeCliInspectArguments не ослаблен');
   assert.deepEqual(fuseMismatches({ ...good, version: '1' }), []);
   assert.ok(fuseMismatches({ ...good, version: '2' }).length > 0, 'чужая версия провода');
   assert.ok(fuseMismatches({ ...good, 9: 0x31 }).length > 0, 'неизвестный включённый fuse');
