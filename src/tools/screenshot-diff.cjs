@@ -80,6 +80,33 @@
 // модалкой — бюджета там нет). Вне оболочки — прежние пороги
 // фронта K без изменений; сильное изменение внутри логотипа
 // сверх бюджета — красный поименно, не маска.
+// Фаза 56 фронт L: поименный класс «растровый ресемпл фона»
+// (gate/all #70 против эталонов, buyer #62 зелёный на той же
+// голове). Два кадра windows-2025: screen-main-theme-premium.png
+// L1 вне логотипа 109694/плиток 1921/плитка-канал max 693 и
+// screen-progress-theme-neon.png L1 9602/плиток 1273/max 22;
+// остальные 31 кадр попиксельно равны зелёному buyer #62 вне
+// масок. Попиксельный разбор gate70 против buyer62: сдвиг 0
+// (корреляция сдвигов ±1/±2 хуже на два порядка), контент/текст/
+// геометрия те же, дельта premium <=10 (99% изменённых px <=2),
+// neon ровно 1; изменены фоновая картинка темы (emblem/
+// night_city_ruins, cover-ресемпл 1920x1080 -> 1008x681) и
+// транслюцентные слои над ней, края звезды emblem — самые
+// большие дельты. Вариант стабилен внутри запуска (captureChain
+// фронта E переживает прогрев и 4 захвата) и умирает к
+// следующему экрану: это второй детерминированный вариант
+// ресемпла фона при перерастре слоя, а не дефект продукта и не
+// текст. Глобальные пороги фронта K не подняты; вместо бюджета
+// L1 — форма подписи ресемпла по плиточным суммам aaRef:
+// изменение глобальное (плиток >=256), среднее L1 на плитку
+// <=64, плитка-канал <=768 и, главное, знаковый баланс плиток
+// по каждому каналу >=0,35 при |net|/abs <=0,25 (замер gate70:
+// баланс 0,45-0,50, |net|/abs <=0,16). Реальная перекраска/
+// альфа/акцент даёт дельты одного знака (баланс ~0, |net|/abs
+// ~1) и краснеет; локальное изменение текста/кнопки краснеет
+// по числу плиток и плитка-каналу. Вердикт поименно
+// bgResampleOnly, в diffManifest — отдельный список bgResample,
+// не тихий aaOnly.
 // Запуск: node tools/screenshot-diff.cjs --dir shots --runner windows-2022
 //         node tools/screenshot-diff.cjs --dir shots --manifest etalons.json
 //         node tools/screenshot-diff.cjs --dir shots --manifest cand.json --update
@@ -125,6 +152,19 @@ const HEADER_LOGO_TILE_RECT = Object.freeze({ x: 16, y: 16, width: 80, height: 8
 const LOGO_RASTER_L1_MAX = 768;
 const LOGO_RASTER_TILE_CHANNEL_MAX = 112;
 const LOGO_RASTER_CHANGED_TILES_MAX = 16;
+
+// Ф56L: форма подписи растрового ресемпла фона (см. шапку).
+// Замер gate70: premium плиток 1921, среднее L1/плитку 57,1,
+// плитка-канал max 693, баланс знаков 0,46-0,50, |net|/abs
+// <=0,075; neon плиток 1273, среднее 7,5, max 22, баланс
+// 0,45-0,48, |net|/abs <=0,16. Пороги с запасом под вариант
+// ресемпла другого фона/экрана, но форма строгая: локальное
+// или одно-знаковое изменение класс не проходит.
+const BG_RESAMPLE_MIN_CHANGED_TILES = 256;
+const BG_RESAMPLE_AVG_TILE_L1_MAX = 64;
+const BG_RESAMPLE_TILE_CHANNEL_MAX = 768;
+const BG_RESAMPLE_SIGN_BALANCE_MIN = 0.35;
+const BG_RESAMPLE_NET_RATIO_MAX = 0.25;
 
 // Поименные исключения из эталонов с причиной (Ф55 фронт C).
 // Исключённый снимок в манифесте = FAIL, в каталоге снимков =
@@ -470,7 +510,17 @@ function aaCompare(cur, ref, name) {
   let maxTileChannel = 0;
   let changedTiles = 0;
   let excludedTiles = 0;
-  const outsideLogo = { totalL1: 0, maxTileChannel: 0, changedTiles: 0 };
+  const outsideLogo = {
+    totalL1: 0,
+    maxTileChannel: 0,
+    changedTiles: 0,
+    // Ф56L: знаковая форма плиток вне логотипа для класса
+    // растрового ресемпла фона (см. шапку).
+    posTiles: [0, 0, 0],
+    negTiles: [0, 0, 0],
+    netByChannel: [0, 0, 0],
+    absByChannel: [0, 0, 0],
+  };
   const logoRaster = logoRect ? { totalL1: 0, maxTileChannel: 0, changedTiles: 0 } : null;
   for (let tile = 0; tile < curSums.length / 3; tile++) {
     if (excludeStrip?.(tile % tilesX, Math.floor(tile / tilesX))) {
@@ -481,12 +531,19 @@ function aaCompare(cur, ref, name) {
       logoRaster && inLogoRect(tile % tilesX, Math.floor(tile / tilesX)) ? logoRaster : outsideLogo;
     let tileDelta = 0;
     for (let c = 0; c < 3; c++) {
-      const delta = Math.abs(curSums[tile * 3 + c] - refSums[tile * 3 + c]);
+      const signed = curSums[tile * 3 + c] - refSums[tile * 3 + c];
+      const delta = Math.abs(signed);
       totalL1 += delta;
       bucket.totalL1 += delta;
       tileDelta += delta;
       if (delta > maxTileChannel) maxTileChannel = delta;
       if (delta > bucket.maxTileChannel) bucket.maxTileChannel = delta;
+      if (bucket === outsideLogo && signed !== 0) {
+        if (signed > 0) bucket.posTiles[c] += 1;
+        else bucket.negTiles[c] += 1;
+        bucket.netByChannel[c] += signed;
+        bucket.absByChannel[c] += delta;
+      }
     }
     if (tileDelta > 0) {
       changedTiles += 1;
@@ -498,6 +555,31 @@ function aaCompare(cur, ref, name) {
       logoRaster.maxTileChannel <= LOGO_RASTER_TILE_CHANNEL_MAX &&
       logoRaster.totalL1 <= LOGO_RASTER_L1_MAX &&
       logoRaster.changedTiles <= LOGO_RASTER_CHANGED_TILES_MAX;
+  // Ф56L: класс растрового ресемпла фона поименно (см. шапку).
+  // Только тематические кадры с фоном-картинкой темы и бюджетом
+  // логотипа (headerLogoTileRectFor): на кадрах настроек/00
+  // глобальное изменение обязано краснеть как раньше.
+  const signBalance = outsideLogo.posTiles.map((pos, c) => {
+    const total = pos + outsideLogo.negTiles[c];
+    return total ? Math.min(pos, outsideLogo.negTiles[c]) / total : 0;
+  });
+  const netRatio = outsideLogo.netByChannel.map((net, c) =>
+    outsideLogo.absByChannel[c] ? Math.abs(net) / outsideLogo.absByChannel[c] : 0,
+  );
+  const bgResample = {
+    signBalance,
+    netRatio,
+    avgTileL1: outsideLogo.changedTiles ? outsideLogo.totalL1 / outsideLogo.changedTiles : 0,
+  };
+  const bgResampleOnly = !!(
+    logoRect &&
+    logoRaster.withinBudget &&
+    outsideLogo.changedTiles >= BG_RESAMPLE_MIN_CHANGED_TILES &&
+    outsideLogo.maxTileChannel <= BG_RESAMPLE_TILE_CHANNEL_MAX &&
+    bgResample.avgTileL1 <= BG_RESAMPLE_AVG_TILE_L1_MAX &&
+    signBalance.every((value) => value >= BG_RESAMPLE_SIGN_BALANCE_MIN) &&
+    netRatio.every((value) => value <= BG_RESAMPLE_NET_RATIO_MAX)
+  );
   return {
     totalL1,
     maxTileChannel,
@@ -505,11 +587,14 @@ function aaCompare(cur, ref, name) {
     excludedTiles,
     outsideLogo,
     logoRaster,
+    bgResample,
+    bgResampleOnly,
     aaOnly:
-      outsideLogo.maxTileChannel <= AA_TILE_CHANNEL_SUM_MAX &&
-      outsideLogo.totalL1 <= AA_TOTAL_L1_MAX &&
-      outsideLogo.changedTiles <= AA_CHANGED_TILES_MAX &&
-      (!logoRaster || logoRaster.withinBudget),
+      (outsideLogo.maxTileChannel <= AA_TILE_CHANNEL_SUM_MAX &&
+        outsideLogo.totalL1 <= AA_TOTAL_L1_MAX &&
+        outsideLogo.changedTiles <= AA_CHANGED_TILES_MAX &&
+        (!logoRaster || logoRaster.withinBudget)) ||
+      bgResampleOnly,
   };
 }
 
@@ -534,6 +619,7 @@ function diffManifest(current, manifest) {
   const changed = [];
   const maskedOnly = [];
   const aaOnly = [];
+  const bgResample = [];
   const excluded = [];
   for (const name of Object.keys(manifest || {})) {
     const cur = current[name];
@@ -574,6 +660,11 @@ function diffManifest(current, manifest) {
     // Фаза 55 фронт K: вне масок времени — только антиалиас-шум
     // по подписи aaRef и поименным порогам; всё остальное FAIL.
     const aa = aaCompare(cur, ref, name);
+    if (aa?.bgResampleOnly) {
+      // Ф56L: растровый ресемпл фона поименно, не тихий aaOnly.
+      bgResample.push(name);
+      continue;
+    }
     if (aa?.aaOnly) {
       aaOnly.push(name);
       continue;
@@ -644,7 +735,7 @@ function diffManifest(current, manifest) {
     }
     if (!manifest?.[name]) problems.push(name + ': скриншот без эталона');
   }
-  return { problems, changed, maskedOnly, aaOnly, excluded };
+  return { problems, changed, maskedOnly, aaOnly, bgResample, excluded };
 }
 
 function scanDir(dir) {
@@ -720,7 +811,10 @@ if (require.main === module) {
     process.exit(1);
   }
   const manifest = JSON.parse(fs.readFileSync(manifestPath, 'utf8'));
-  const { problems, changed, maskedOnly, aaOnly, excluded } = diffManifest(current, manifest);
+  const { problems, changed, maskedOnly, aaOnly, bgResample, excluded } = diffManifest(
+    current,
+    manifest,
+  );
   for (const name of maskedOnly)
     console.log(name + ': изменилось только время внутри поименных масок — зелёно');
   for (const name of aaOnly)
@@ -732,6 +826,13 @@ if (require.main === module) {
         ', доля<=' +
         AA_MAX_PIXEL_SHARE * 100 +
         '%, пороги плиток фронта K, бюджет логотипа фронта D) — зелёно',
+    );
+  for (const name of bgResample)
+    console.log(
+      name +
+        ': вне масок только растровый ресемпл фона темы в поименной ' +
+        'знаковой форме фронта L (глобально, баланс знаков плиток, ' +
+        'среднее L1/плитку и плитка-канал в порогах класса) — зелёно',
     );
   for (const name of excluded)
     console.log(name + ': исключён из эталонов поименно — ' + EXCLUDED_ETALONS[name]);
@@ -749,6 +850,8 @@ if (require.main === module) {
       maskedOnly.length +
       ', только антиалиас: ' +
       aaOnly.length +
+      ', только ресемпл фона: ' +
+      bgResample.length +
       ', исключено поименно: ' +
       excluded.length,
   );
@@ -784,4 +887,9 @@ module.exports = {
   LOGO_RASTER_L1_MAX,
   LOGO_RASTER_TILE_CHANNEL_MAX,
   LOGO_RASTER_CHANGED_TILES_MAX,
+  BG_RESAMPLE_MIN_CHANGED_TILES,
+  BG_RESAMPLE_AVG_TILE_L1_MAX,
+  BG_RESAMPLE_TILE_CHANNEL_MAX,
+  BG_RESAMPLE_SIGN_BALANCE_MIN,
+  BG_RESAMPLE_NET_RATIO_MAX,
 };

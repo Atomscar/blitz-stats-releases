@@ -79,6 +79,7 @@ test('Ф55 seeded: размер чужого раннера — FAIL поиме�
     changed: [],
     maskedOnly: [],
     aaOnly: [],
+    bgResample: [],
     excluded: [],
   });
   // Ф55 фронт C: хэш при тех же размерах без maskedSha256 —
@@ -484,6 +485,101 @@ test('Ф55K seeded: антиалиас-шум зелёный, реальное �
   assert.equal(D.AA_MAX_PIXEL_SHARE, 0.0002);
 });
 
+test('Ф56L seeded: ресемпл фона зелёный поименно, глобальная перекраска красная', () => {
+  const D = require('./screenshot-diff.cjs');
+  const name = 'screen-main-theme-premium.png';
+  const base = D.describe(encodePng(1008, 681), name);
+  const manifest = { [name]: base };
+  // Ресемпл как gate70: глобально, дельты плиток обоих знаков
+  // поровну (шахматка плиток 16x16, 16 px delta=1 на плитку),
+  // среднее L1/плитку и плитка-канал внутри формы класса.
+  const resample = {
+    [name]: D.describe(
+      encodePng(1008, 681, (raw, w) => {
+        for (let ty = 0; ty < 681; ty += 16) {
+          for (let tx = 0; tx < 1008; tx += 16) {
+            if (tx < 96 && ty < 96) continue;
+            const delta = (tx / 16 + ty / 16) % 2 ? 1 : -1;
+            for (let k = 0; k < 16; k++) {
+              const i = (ty + k) * (1 + w * 3) + 1 + tx * 3;
+              raw[i] += delta;
+              raw[i + 1] += delta;
+              raw[i + 2] += delta;
+            }
+          }
+        }
+      }),
+      name,
+    ),
+  };
+  const facts = D.aaCompare(resample[name], base, name);
+  assert.equal(facts.bgResampleOnly, true, JSON.stringify(facts.bgResample));
+  assert.ok(facts.outsideLogo.changedTiles >= D.BG_RESAMPLE_MIN_CHANGED_TILES);
+  assert.ok(facts.bgResample.signBalance.every((v) => v >= D.BG_RESAMPLE_SIGN_BALANCE_MIN));
+  assert.ok(facts.bgResample.netRatio.every((v) => v <= D.BG_RESAMPLE_NET_RATIO_MAX));
+  const resampleDiff = D.diffManifest(resample, manifest);
+  assert.deepEqual(resampleDiff.problems, []);
+  assert.deepEqual(resampleDiff.bgResample, [name]);
+  assert.deepEqual(resampleDiff.aaOnly, []);
+  // Глобальная перекраска той же плотности, но одного знака
+  // (альфа/акцент/яркость темы): баланс знаков 0 — красный
+  // поименно, класс ресемпла реальное изменение не маскирует.
+  const brighten = {
+    [name]: D.describe(
+      encodePng(1008, 681, (raw, w) => {
+        for (let ty = 0; ty < 681; ty += 16) {
+          for (let tx = 0; tx < 1008; tx += 16) {
+            if (tx < 96 && ty < 96) continue;
+            for (let k = 0; k < 16; k++) {
+              const i = (ty + k) * (1 + w * 3) + 1 + tx * 3;
+              raw[i] += 1;
+              raw[i + 1] += 1;
+              raw[i + 2] += 1;
+            }
+          }
+        }
+      }),
+      name,
+    ),
+  };
+  const brightenFacts = D.aaCompare(brighten[name], base, name);
+  assert.equal(brightenFacts.bgResampleOnly, false);
+  assert.equal(brightenFacts.aaOnly, false);
+  assert.equal(D.diffManifest(brighten, manifest).problems.length, 1);
+  // Тот же ресемпл на кадре настроек (без фона-темы и бюджета
+  // логотипа) класса не получает — глобальное изменение там
+  // красное как раньше.
+  const settingsName = 'screen-settings-keys.png';
+  const settingsBase = D.describe(encodePng(1008, 681), settingsName);
+  const settingsResample = {
+    [settingsName]: D.describe(
+      encodePng(1008, 681, (raw, w) => {
+        for (let ty = 0; ty < 681; ty += 16) {
+          for (let tx = 0; tx < 1008; tx += 16) {
+            if (tx < 96 && ty < 96) continue;
+            const delta = (tx / 16 + ty / 16) % 2 ? 1 : -1;
+            for (let k = 0; k < 16; k++) {
+              const i = (ty + k) * (1 + w * 3) + 1 + tx * 3;
+              raw[i] += delta;
+              raw[i + 1] += delta;
+              raw[i + 2] += delta;
+            }
+          }
+        }
+      }),
+      settingsName,
+    ),
+  };
+  assert.equal(
+    D.aaCompare(settingsResample[settingsName], settingsBase, settingsName).bgResampleOnly,
+    false,
+  );
+  assert.equal(
+    D.diffManifest(settingsResample, { [settingsName]: settingsBase }).problems.length,
+    1,
+  );
+});
+
 test('Ф56B seeded: маска возраста под максимум суффикса, legacy-эталон без большого L1', () => {
   const D = require('./screenshot-diff.cjs');
   const name = 'screen-main-theme-ice.png';
@@ -618,7 +714,15 @@ test('Ф56D seeded: флип логотипа в бюджете зелёный, 
   assert.equal(flipFacts.totalL1, 453);
   assert.equal(flipFacts.maxTileChannel, 70);
   assert.equal(flipFacts.changedTiles, 10);
-  assert.deepEqual(flipFacts.outsideLogo, { totalL1: 0, maxTileChannel: 0, changedTiles: 0 });
+  assert.deepEqual(flipFacts.outsideLogo, {
+    totalL1: 0,
+    maxTileChannel: 0,
+    changedTiles: 0,
+    posTiles: [0, 0, 0],
+    negTiles: [0, 0, 0],
+    netByChannel: [0, 0, 0],
+    absByChannel: [0, 0, 0],
+  });
   assert.equal(flipFacts.logoRaster.totalL1, 453);
   assert.equal(flipFacts.logoRaster.withinBudget, true);
   assert.equal(flipFacts.aaOnly, true);

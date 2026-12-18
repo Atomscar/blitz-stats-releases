@@ -111,6 +111,7 @@ test('С12: screenshot-diff размеры=FAIL, хэш=changed, пропуск=
     changed: [],
     maskedOnly: [],
     aaOnly: [],
+    bgResample: [],
     excluded: [],
   });
   // Ф55 фронт C: изменение вне масок времени — FAIL, не warning.

@@ -322,6 +322,7 @@ test('С12: screenshot-diff — эталон, изменение хэша, пр�
     changed: [],
     maskedOnly: [],
     aaOnly: [],
+    bgResample: [],
     excluded: [],
   });
   assert.deepEqual(D.diffManifest({ 'a.png': D.describe(png(100, 50, 2)) }, manifest).changed, [
@@ -1403,6 +1404,10 @@ test('фаза 53 фронт A: тема через настройки поим�
       tileClicks: [],
       handleCount: 0,
       lostClicks: b.lostClicks || 0,
+      closeReopens: b.closeReopens || 0,
+      closeNever: !!b.closeNever,
+      closeClicks: 0,
+      escapePresses: 0,
       overlayAttempts: b.overlayAttempts || 0,
       render() {
         app.datasetTheme = app.savedTheme;
@@ -1450,6 +1455,20 @@ test('фаза 53 фронт A: тема через настройки поим�
           dispose: async () => {},
         };
       },
+      keyboard: {
+        press: async (key) => {
+          assert.equal(key, 'Escape');
+          app.escapePresses += 1;
+          if (app.closeNever) return;
+          if (app.closeReopens > 0) {
+            app.closeReopens -= 1;
+            return;
+          }
+          app.settingsOpen = false;
+          app.appearanceOpen = false;
+          app.render();
+        },
+      },
       evaluate: async (fn, arg) => {
         if (fn === A.auditThemeStateInPage) {
           return {
@@ -1470,6 +1489,14 @@ test('фаза 53 фронт A: тема через настройки поим�
         if (fn === A.auditThemeTilePresentInPage) return app.appearanceOpen;
         if (fn === A.auditCloseSettingsInPage) {
           if (!app.settingsOpen) return false;
+          app.closeClicks += 1;
+          if (app.closeNever) return true;
+          if (app.closeReopens > 0) {
+            // Ф56L seeded buyer #62: перерендер сохранения темы
+            // переоткрыл оверлей во время анимации закрытия.
+            app.closeReopens -= 1;
+            return true;
+          }
           app.settingsOpen = false;
           app.appearanceOpen = false;
           app.render();
@@ -1571,6 +1598,48 @@ test('фаза 53 фронт A: тема через настройки поим�
   assert.match(afterOverlay.clickAttempts[0].error, /центр плитки перекрыт: div#tipOverlay/);
   assert.deepEqual(overlaid.app.tileClicks, ['light'], 'сквозь оверлей клика не было');
   assert.equal(afterOverlay.clickAttempts[1].uiThemeAfter, 'light');
+
+  // Ф56L seeded buyer #62: первое закрытие переоткрыто
+  // перерендером сохранения темы — вторая попытка Escape
+  // настоящей клавишей закрывает, факты попыток поименно.
+  const reopened = fakeApp(true, { closeReopens: 1 });
+  const afterReopen = await A.applyThemeViaSettings(reopened.win, 'light', {
+    ...themeOpts,
+    settingsCloseWaitMs: 30,
+  });
+  assert.equal(afterReopen.ok, true, afterReopen.problems.join(' | '));
+  assert.equal(reopened.app.settingsOpen, false);
+  assert.equal(afterReopen.closeAttempts.length, 2);
+  assert.equal(afterReopen.closeAttempts[0].settingsOpenAfter, true);
+  assert.equal(afterReopen.closeAttempts[1].method, 'Escape');
+  assert.equal(afterReopen.closeAttempts[1].settingsOpenAfter, false);
+  assert.equal(reopened.app.escapePresses, 1);
+
+  // Ф56L seeded: настройки не закрываются никогда — все 3
+  // попытки (крестик, Escape, крестик) сделаны и названы в
+  // проблеме поименно, закрытие не маскируется паузой.
+  const neverCloses = fakeApp(true, { closeNever: true });
+  const stuck = await A.applyThemeViaSettings(neverCloses.win, 'light', {
+    ...themeOpts,
+    settingsCloseWaitMs: 30,
+  });
+  assert.equal(stuck.ok, false, 'seeded: незакрывшиеся настройки — красный аудит');
+  assert.equal(stuck.closeAttempts.length, 3);
+  assert.deepEqual(
+    stuck.closeAttempts.map((a) => a.method),
+    ['крестик-синтетический', 'Escape', 'крестик-синтетический'],
+  );
+  assert.ok(
+    stuck.problems.some(
+      (p) =>
+        /настройки остались открыты поверх экрана после закрытия \(3 попыток/.test(p) &&
+        /попытка 1: метод=крестик/.test(p) &&
+        /попытка 2: метод=Escape/.test(p) &&
+        /попытка 3:/.test(p) &&
+        /факт=settingsOpen=true/.test(p),
+    ),
+    'seeded диагноз закрытия поименно: ' + stuck.problems.join(' | '),
+  );
 
   // Screenshot: опции захвата классом, frame-probe, повтор после
   // bringToFront при timeout, финальный диагноз поименно.

@@ -1388,7 +1388,7 @@ async function screenshotWithNavigationRetry(win, file, label, opts) {
     const aa = aaCompare(cur, prev, shotName);
     if (!aa) return { verdict: 'aa-uncomparable', equal: false };
     return {
-      verdict: aa.aaOnly ? 'aa-only' : 'differs',
+      verdict: aa.bgResampleOnly ? 'bg-resample' : aa.aaOnly ? 'aa-only' : 'differs',
       equal: aa.aaOnly,
       totalL1: aa.totalL1,
       changedTiles: aa.changedTiles,
@@ -3812,6 +3812,190 @@ function auditCloseSettingsInPage() {
   close.click();
   return true;
 }
+// Ф56L (buyer #62, windows-2022): закрытие настроек после смены
+// темы классом, а не один синтетический клик + фиксированные
+// 600 мс + одна проверка. Тема применилась за 4 мс по dataset, но
+// сохранение/перерендер ещё в полёте: load() во время анимации
+// закрытия (350 мс страховка closeModalAnimated) пересоздаёт
+// оверлей открытым, пока setOpen не сброшен в done(), и проверка
+// через 600 мс на медленном раннере ловила переоткрытые настройки
+// — аудит красный без дефекта закрытия у покупателя. Теперь как
+// покупатель и как клик плитки Ф56H: до 3 попыток, каждая —
+// честное действие (свежий handle крестика с пробником
+// видимости/хита, затем Escape настоящей клавишей, затем снова
+// крестик) и ожидание исчезновения оверлея поллингом с
+// дедлайном попытки; факты каждой попытки поименно в диагноз и
+// в fixtureThemeAttempts.closeAttempts. Не закрылось за все
+// попытки — проблема с диагнозом, не маскируется.
+async function waitForSettingsClosed(win, opts) {
+  const o = opts || {};
+  const deadlineMs = o.deadlineMs ?? 3000;
+  const pollMs = o.pollMs ?? 250;
+  const startedAt = Date.now();
+  let attempts = 0;
+  let state = null;
+  let lastError = null;
+  for (;;) {
+    attempts += 1;
+    try {
+      state = await withTimeout(
+        win.evaluate(auditThemeStateInPage),
+        o.evaluateTimeoutMs ?? 5000,
+        'wait settings closed',
+      );
+      lastError = null;
+      if (!state.settingsOpen) {
+        return { ok: true, state, attempts, waitedMs: Date.now() - startedAt, timedOut: false };
+      }
+    } catch (err) {
+      lastError = String(err?.message || err);
+    }
+    if (Date.now() - startedAt >= deadlineMs) {
+      return {
+        ok: false,
+        state,
+        attempts,
+        waitedMs: Date.now() - startedAt,
+        timedOut: true,
+        lastError,
+      };
+    }
+    await sleep(pollMs);
+  }
+}
+async function clickSettingsCloseHonest(win, opts) {
+  const o = opts || {};
+  const record = { method: 'крестик', clicked: false };
+  if (win && typeof win.$ === 'function') {
+    let handle = null;
+    try {
+      handle = await withTimeout(
+        win.$('#btnSetCloseX'),
+        o.evaluateTimeoutMs ?? 5000,
+        'settings close handle',
+      );
+    } catch (err) {
+      record.error = 'свежий handle крестика не получен: ' + String(err?.message || err);
+      return record;
+    }
+    if (handle) {
+      try {
+        const probe = await withTimeout(
+          handle.evaluate(auditThemeTileProbeInPage),
+          o.evaluateTimeoutMs ?? 5000,
+          'settings close probe',
+        );
+        record.visible = !!probe?.visible;
+        record.hitOk = !!probe?.hitOk;
+        record.hit = probe?.hitOk ? 'крестик' : probe?.hit || 'нет';
+        record.disabled = !!probe?.disabled;
+        if (!record.visible || !record.hitOk || record.disabled) {
+          record.error = record.disabled
+            ? 'крестик disabled/aria-disabled, клик не сделан'
+            : !record.visible
+              ? 'крестик не видим (rect/display/visibility/viewport), клик не сделан'
+              : 'центр крестика перекрыт: ' + record.hit + ', клик сквозь оверлей не сделан';
+          return record;
+        }
+        const clickTimeoutMs = o.tileClickTimeoutMs ?? 5000;
+        await withTimeout(
+          handle.click({ timeout: clickTimeoutMs }),
+          clickTimeoutMs + 5000,
+          'settings close click',
+        );
+        record.clicked = true;
+        return record;
+      } catch (err) {
+        record.error = String(err?.message || err);
+        return record;
+      } finally {
+        if (typeof handle.dispose === 'function') {
+          try {
+            await handle.dispose();
+          } catch (_) {
+            /* handle уже мёртв после перерендера — попытка записана выше */
+          }
+        }
+      }
+    }
+  }
+  // Handle недоступен (фейк теста/старый путь): синтетический клик
+  // поименно как запасной метод, а не молчаливая замена честного.
+  record.method = 'крестик-синтетический';
+  try {
+    record.clicked = !!(await evaluateWithNavigationRetry(
+      win,
+      auditCloseSettingsInPage,
+      undefined,
+      'close settings synthetic',
+      o,
+    ));
+    if (!record.clicked) record.error = 'кнопка закрытия настроек (btnSetCloseX) не найдена';
+  } catch (err) {
+    record.error = String(err?.message || err);
+  }
+  return record;
+}
+function settingsCloseDiagnosis(attempts) {
+  return (attempts || [])
+    .map(
+      (a) =>
+        'попытка ' +
+        a.attempt +
+        ': метод=' +
+        a.method +
+        ', действие=' +
+        (a.clicked ? 'да' : 'нет') +
+        (a.hit ? ', хит=' + a.hit : '') +
+        ', ожидание=' +
+        (a.waitedMs ?? 0) +
+        'мс/проб=' +
+        (a.pollAttempts ?? 0) +
+        ', факт=settingsOpen=' +
+        (a.settingsOpenAfter === null || a.settingsOpenAfter === undefined
+          ? 'нет'
+          : String(a.settingsOpenAfter)) +
+        (a.error ? ', ошибка=' + a.error : ''),
+    )
+    .join('; ');
+}
+async function closeSettingsHonest(win, label, opts) {
+  const o = opts || {};
+  const maxAttempts = Math.max(1, o.settingsCloseAttempts ?? 3);
+  const attemptWaitMs = o.settingsCloseWaitMs ?? 3000;
+  const closeAttempts = [];
+  let state = await evaluateWithNavigationRetry(
+    win,
+    auditThemeStateInPage,
+    undefined,
+    label + ' close state',
+    o,
+  );
+  for (let attempt = 1; attempt <= maxAttempts && state.settingsOpen; attempt++) {
+    let record;
+    if (attempt === 2 && win.keyboard && typeof win.keyboard.press === 'function') {
+      record = { method: 'Escape', clicked: false };
+      try {
+        await withTimeout(win.keyboard.press('Escape'), 5000, label + ' close Escape');
+        record.clicked = true;
+      } catch (err) {
+        record.error = String(err?.message || err);
+      }
+    } else {
+      record = await clickSettingsCloseHonest(win, o);
+    }
+    record.attempt = attempt;
+    const waited = await waitForSettingsClosed(win, { ...o, deadlineMs: attemptWaitMs });
+    record.waitedMs = waited.waitedMs;
+    record.pollAttempts = waited.attempts;
+    record.settingsOpenAfter = waited.state ? waited.state.settingsOpen : null;
+    if (waited.lastError && !record.error) record.error = waited.lastError;
+    closeAttempts.push(record);
+    state = waited.state || state;
+    if (waited.ok) break;
+  }
+  return { ok: !state.settingsOpen, state, closeAttempts };
+}
 // Ожидание фактической темы/схемы с дедлайном: плитка сохраняет
 // настройку асинхронно и перерисовывает экран, фиксированная
 // пауза классом не является. Не дождались — timedOut и последний
@@ -3894,7 +4078,7 @@ async function applyThemeViaSettings(win, theme, opts) {
     o,
   );
   if (state.uiTheme === theme && state.scheme === expectedSchemeForTheme(theme)) {
-    return { ok: true, problems, state, clickedTile: false, clickAttempts: [] };
+    return { ok: true, problems, state, clickedTile: false, clickAttempts: [], closeAttempts: [] };
   }
   // Настройки могли остаться открыты после сбоя закрытия на
   // предыдущей теме: повторный клик по шестерёнке мог бы закрыть
@@ -3905,7 +4089,7 @@ async function applyThemeViaSettings(win, theme, opts) {
   if (!gearClicked) {
     problems.push(label + ': шестерёнка не найдена, тема не применена поименно');
     problems.push(...themeProblems(theme, state, label));
-    return { ok: false, problems, state, clickedTile: false, clickAttempts: [] };
+    return { ok: false, problems, state, clickedTile: false, clickAttempts: [], closeAttempts: [] };
   }
   await waitForDomId(win, 'setTab-appearance', o);
   const tabClicked = await evaluateWithNavigationRetry(
@@ -3998,30 +4182,30 @@ async function applyThemeViaSettings(win, theme, opts) {
     problems.push(...themeProblems(theme, state, label));
   }
   // Настройки закрываются тем же путём, что у покупателя; открытая
-  // модалка поверх экрана снимок матрицы не даёт.
-  const closeClicked = await evaluateWithNavigationRetry(
-    win,
-    auditCloseSettingsInPage,
-    undefined,
-    label + ' close settings',
-    o,
-  );
-  if (!closeClicked) {
-    problems.push(label + ': кнопка закрытия настроек (btnSetCloseX) не найдена');
-  }
-  await sleep(o.settleMs ?? 600);
-  state = await evaluateWithNavigationRetry(
-    win,
-    auditThemeStateInPage,
-    undefined,
-    label + ' final state',
-    o,
-  );
-  if (state.settingsOpen) {
-    problems.push(label + ': настройки остались открыты поверх экрана после закрытия');
+  // модалка поверх экрана снимок матрицы не даёт. Ф56L: закрытие
+  // классом closeSettingsHonest (честный клик/Escape + ожидание
+  // исчезновения с дедлайном + повтор при переоткрытии
+  // перерендером), а не один клик и фиксированная пауза.
+  const closed = await closeSettingsHonest(win, label, o);
+  state = closed.state || state;
+  if (!closed.ok) {
+    problems.push(
+      label +
+        ': настройки остались открыты поверх экрана после закрытия (' +
+        closed.closeAttempts.length +
+        ' попыток честного закрытия): ' +
+        settingsCloseDiagnosis(closed.closeAttempts),
+    );
   }
   problems.push(...themeProblems(theme, state, label + ' после закрытия настроек'));
-  return { ok: problems.length === 0, problems, state, clickedTile, clickAttempts };
+  return {
+    ok: problems.length === 0,
+    problems,
+    state,
+    clickedTile,
+    clickAttempts,
+    closeAttempts: closed.closeAttempts,
+  };
 }
 
 // Фаза 52 (buyer #41): инвентарь контролов поконтрольно через
@@ -5037,7 +5221,12 @@ async function runFixturePhase(deps, env, outDir, problems) {
       problems.push(...applied.problems);
       // Ф56H: попытки клика по плитке поименно в отчёте и при
       // восстановлении повторным кликом — след не теряется.
-      themeAttempts.push({ theme, ok: applied.ok, attempts: applied.clickAttempts || [] });
+      themeAttempts.push({
+        theme,
+        ok: applied.ok,
+        attempts: applied.clickAttempts || [],
+        closeAttempts: applied.closeAttempts || [],
+      });
       for (const shot of themeShots) {
         writeProgress(outDir, 'fixture:shot:' + shot.file, { screenshots });
         await evaluateWithNavigationRetry(
@@ -5614,6 +5803,10 @@ module.exports = {
   clickThemeTileHonest,
   themeAttemptDiagnosis,
   auditCloseSettingsInPage,
+  waitForSettingsClosed,
+  clickSettingsCloseHonest,
+  settingsCloseDiagnosis,
+  closeSettingsHonest,
   waitForTheme,
   waitForThemeTile,
   applyThemeViaSettings,
