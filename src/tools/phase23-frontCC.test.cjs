@@ -5,7 +5,6 @@ const test = require('./neighbour-test230.cjs'); // фаза32 H: соседне
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
-const crypto = require('node:crypto');
 const root = path.join(__dirname, '..');
 const read = (f) => fs.readFileSync(path.join(root, f), 'utf8');
 const webRead = (f) => fs.readFileSync(path.join(root, '..', '..', 'blitz-stats-web', f), 'utf8');
@@ -24,14 +23,17 @@ test('GZ01: sync скачивания запинен на свой репози�
 test('GZ02/GZ03: гейт канала сверяет checksums с байтами и режет будущую дату', () => {
   const verify = read('tools/verify-release-channel.js');
   assert.match(verify, /bf\.checksums\.every/);
-  assert.match(verify, /crypto\.createHash\('sha256'\)/);
+  // Ф57-N: checksum блока — blake2b-18 app-builder, а не sha256
+  // (sha256 падал на реальном артефакте Build & release #33, блок #0).
+  assert.match(verify, /function blake2b18\(\)/);
+  assert.ok(!/crypto\.createHash\('sha256'\)/.test(verify), 'sha256 блока вернулся');
   assert.match(verify, /Date\.parse\(rd\[1\]\) > Date\.now\(\)/);
-  // Seeded negative: мусорный checksum той же формы не равен sha256 блока.
-  const block = Buffer.from('installer-block-bytes');
-  const real = crypto.createHash('sha256').update(block).digest('base64');
+  // Seeded negative: мусорный checksum той же формы не равен blake2b-18
+  // блока (вектор посчитан независимым hashlib.blake2b digest_size=18).
+  const real = 'gj9BcbjCrFRYBbtwWiKZ977m'; // blake2b-18('installer-block-bytes')
   const garbage = 'A'.repeat(24);
-  assert.ok(real.startsWith(real.slice(0, 24)));
-  assert.ok(!real.startsWith(garbage));
+  assert.equal(real.length, 24);
+  assert.notEqual(real, garbage);
 });
 
 test('GZ04: будущие/обратные метки журнала — аномалия часов с пометкой', () => {
