@@ -495,6 +495,7 @@ Section "Run"
   Goto extract_ok
   extract_failed:
     MessageBox MB_OK|MB_ICONSTOP "$(MsgPortableExtract)"
+    SetOutPath "$TEMP" ; Ф56Z: cwd=INSTDIR, иначе RMDir оставит пустую папку
     RMDir /r "$INSTDIR"
     Abort
   extract_ok:
@@ -540,6 +541,10 @@ Section "Run"
     ${EndIf}
   ${EndIf}
   StrCpy $ExtractTry 0
+  ; Ф56Z: cwd=INSTDIR распаковки (SetOutPath перед File /r) —
+  ; RMDir /r сносил содержимое, но не саму папку. Выходим в TEMP,
+  ; родителя распаковки, до цикла уборки.
+  SetOutPath "$TEMP"
   cleanup_retry:
   ; Cleanup только своей папки распаковки в TEMP (VERSION валидирована
   ; без символов пути, имя задано в .onInit).

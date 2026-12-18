@@ -298,6 +298,7 @@ Var InstallerLogPath
 Var InstallerLogMsg
 Var InstallerAdmin ; Ф56W: IsUserAnAdmin в стартовой строке лога
 Var StagingPhase ; Ф56W: поименная фаза staging для fv_copy_failed
+Var SwapPhase ; Ф56Z: поименная фаза swap для fv_swap_failed/fv_swap_rollback
 !macro InstallerLogLine LABEL TEXT
   StrCpy $InstallerLogMsg "${TEXT}"
   DetailPrint "$InstallerLogMsg"
@@ -2432,6 +2433,13 @@ LangString MsgSetupMutexFail ${LANG_UKRAINIAN} "Не удалось провер
   ${EndIf}
 !macroend
 Function RollbackSwap
+  ; Ф56Z (release-build #18): SetOutPath меняет и текущий каталог
+  ; процесса, а Windows не переименовывает и не удаляет текущий
+  ; каталог. Откат зовётся после SetOutPath "$INSTDIR", поэтому
+  ; Rename "$INSTDIR" "$StagingDir" падал всегда. Выходим из папок
+  ; swap'а до первого Rename/RMDir; ярлыки ниже ставят свой
+  ; SetOutPath заново.
+  SetOutPath "$WINDIR"
   ; Откат также: HKCU Software\Microsoft\Windows\CurrentVersion\Run
   ; и Software\Classes\blitz-stats (макрос RestoreRunProtocol выше).
   IfFileExists "$BackupDir\.blitz-stats-backup" 0 rollback_no_backup
@@ -3109,6 +3117,11 @@ Section "Install"
   StrCpy $StagingDir "$INSTDIR.blitz-staging"
   StrCpy $BackupDir "$INSTDIR.blitz-backup"
   StrCpy $BackupKeep 0
+  ; Ф56Z: текущий каталог унаследован от запускающего процесса и
+  ; мог оказаться внутри INSTDIR/staging/backup (запуск установщика
+  ; из папки приложения): Rename/RMDir текущего каталога Windows
+  ; запрещает. Выходим до чистки остатков и восстановления backup.
+  SetOutPath "$WINDIR"
   ; Остатки прерванной установки: только наши (маркер), чужие папки с
   ; такими именами не удаляем рекурсивно — честный Abort.
   IfFileExists "$StagingDir" 0 staging_absent
@@ -3235,6 +3248,7 @@ Section "Install"
     ; по-прежнему Abort.
     ${If} $0 != "${VERSION}"
     ${AndIf} $0 != "${VERSION_NUMERIC}.0"
+      SetOutPath "$WINDIR" ; Ф56Z: cwd=staging, иначе RMDir оставит пустую папку
       RMDir /r "$StagingDir"
       MessageBox MB_OK|MB_ICONSTOP "$(MsgVersionMismatch)" /SD IDOK
       ; П28LE28-LE01: OTA закрыл приложение — прежняя версия перезапускается.
@@ -3284,6 +3298,16 @@ Section "Install"
   Goto staging_ready
   copy_failed:
   staging_failed:
+    ; Ф56Z: cwd=staging (SetOutPath перед File /r): RMDir /r сносил
+    ; содержимое, но не саму папку — оставалась пустая staging без
+    ; маркера, и следующий запуск отказывал как по чужой папке.
+    ; Открытый хэндл маркера (провал FileWrite) закрывается поименно
+    ; по фазе, иначе файл маркера не удаляется.
+    ${If} $StagingPhase == "write-staging-marker"
+    ${OrIf} $StagingPhase == "write-install-marker"
+      FileClose $0
+    ${EndIf}
+    SetOutPath "$WINDIR"
     RMDir /r "$StagingDir"
     MessageBox MB_OK|MB_ICONSTOP "$(MsgCopyFailed)" /SD IDOK
     ; DH2024-B1: OTA закрыл приложение ради обновления — при ошибке
@@ -3301,22 +3325,36 @@ Section "Install"
   StrCpy $R7 $StagingDir
   Call WriteUpdateAttemptMarkerTo
   ; Swap: прежняя папка -> backup (с нашим маркером), staging -> INSTDIR.
+  ; Ф56Z (release-build #18, свежая установка exit=2): SetOutPath
+  ; "$StagingDir" перед File /r сделал staging текущим каталогом
+  ; процесса, а Windows не переименовывает текущий каталог —
+  ; Rename "$StagingDir" "$INSTDIR" падал всегда: при свежей
+  ; установке в swap_failed (RMDir /r при том же cwd снёс
+  ; содержимое, но оставил пустую staging — подпись в логе #18),
+  ; при upgrade — в swap_rollback. Выходим из staging до первого
+  ; Rename; после swap секция ставит SetOutPath "$INSTDIR" заново.
+  SetOutPath "$WINDIR"
   IfFileExists "$INSTDIR" 0 swap_fresh
+    StrCpy $SwapPhase "open-backup-marker"
     ClearErrors
     FileOpen $0 "$INSTDIR\.blitz-stats-backup" w
     IfErrors swap_failed
+    StrCpy $SwapPhase "write-backup-marker"
     ClearErrors
     FileWrite $0 "Blitz Stats backup ${VERSION}"
     IfErrors swap_failed
     FileClose $0
+    StrCpy $SwapPhase "rename-instdir-to-backup"
     ClearErrors
     Rename "$INSTDIR" "$BackupDir"
     IfErrors swap_failed
+    StrCpy $SwapPhase "rename-staging-to-instdir"
     ClearErrors
     Rename "$StagingDir" "$INSTDIR"
     IfErrors swap_rollback
     Goto swap_done
     swap_rollback:
+    StrCpy $SwapPhase "rename-backup-to-instdir-rollback"
     ClearErrors
     Rename "$BackupDir" "$INSTDIR"
     IfErrors swap_rollback_keep_backup
@@ -3331,14 +3369,19 @@ Section "Install"
       IfFileExists "$INSTDIR\${APPNAME}.exe" 0 +2
         Exec '"$WINDIR\explorer.exe" "$INSTDIR\${APPNAME}.exe"'
     ${EndIf}
-    !insertmacro InstallerLogLine fv_swap_rollback "Отказ установщика: swap staging в $INSTDIR не удался, прежняя папка возвращена из backup, exit 2"
+    !insertmacro InstallerLogLine fv_swap_rollback "Отказ установщика: swap staging в $INSTDIR не удался, фаза=$SwapPhase, прежняя папка возвращена из backup, StagingDir=$StagingDir, BackupDir=$BackupDir, exit 2"
     Abort
   swap_fresh:
+    ; Свежая установка: INSTDIR нет, backup не нужен — один Rename.
+    StrCpy $SwapPhase "rename-staging-to-instdir-fresh"
     ClearErrors
     Rename "$StagingDir" "$INSTDIR"
     IfErrors swap_failed
     Goto swap_done
   swap_failed:
+    ${If} $SwapPhase == "write-backup-marker"
+      FileClose $0 ; Ф56Z: открытый маркер не даст Delete ниже
+    ${EndIf}
     Delete "$INSTDIR\.blitz-stats-backup"
     RMDir /r "$StagingDir"
     MessageBox MB_OK|MB_ICONSTOP "$(MsgCopyFailed)" /SD IDOK
@@ -3348,7 +3391,7 @@ Section "Install"
       IfFileExists "$INSTDIR\${APPNAME}.exe" 0 +2
         Exec '"$WINDIR\explorer.exe" "$INSTDIR\${APPNAME}.exe"'
     ${EndIf}
-    !insertmacro InstallerLogLine fv_swap_failed "Отказ установщика: swap в $INSTDIR не удался, exit 2"
+    !insertmacro InstallerLogLine fv_swap_failed "Отказ установщика: swap в $INSTDIR не удался, фаза=$SwapPhase, StagingDir=$StagingDir, BackupDir=$BackupDir, exit 2"
     Abort
   swap_done:
   !insertmacro InstallerLogLine fv_swap_done "Swap staging в INSTDIR выполнен: INSTDIR=$INSTDIR"
@@ -3801,6 +3844,11 @@ SectionEnd
 !macroend
 
 Section "Uninstall"
+  ; Ф56Z: текущий каталог унаследован от запускающего процесса и
+  ; мог быть самим $INSTDIR (запуск Uninstall.exe из папки
+  ; приложения): RMDir текущего каталога Windows запрещает, пустая
+  ; папка оставалась после деинсталляции. Выходим сразу.
+  SetOutPath "$WINDIR"
   !insertmacro InstallerLogLine fv_un_section_start "Секция Uninstall начата: INSTDIR=$INSTDIR, admin=$InstallerAdmin"
   SetShellVarContext all
   StrCpy $0 $INSTDIR
