@@ -184,6 +184,31 @@
 // узел (для уже выбранного RU состояние само по себе эффект не
 // доказывает — доказывает замена узла). Не переключился за
 // дедлайн — dead поименно с диагнозом, кнопка не маскируется.
+// Фаза 56 фронт I (buyer #59, голова af439aa): аудит ok=true на
+// обоих раннерах, красный только screenshot-diff — кадры neon и
+// emerald всех экранов с тултипом «Вкладка «Прогресс»» поверх,
+// L1 ~1,6–3,2 млн. Корень — настоящий handle.click плитки темы
+// фронта H: мышь остаётся над плиткой, настройки закрываются
+// синтетическим кликом, под неподвижным курсором оказывается
+// вкладка «Прогресс» (data-tip), Chromium честно показывает
+// hover-тултип продукта, а синтетические клики по вкладкам мышь
+// не двигают — тултип живёт на всех экранах темы. Продукт прав:
+// покупатель с курсором на вкладке видит ту же подсказку.
+// Теперь перед КАЖДЫМ захватом классом (первый, warmup,
+// stability-повторы, CDP и повтор после bringToFront) мышь
+// уводится настоящей mouse.move в нейтральную точку поименно
+// (угол/край viewport, под курсором нет [data-tip] и
+// интерактива — пробник elementFromPoint, предпочтительно
+// body/html), затем аудит дожидается исчезновения тултипа и
+// hover-состояния ([data-tip]:hover и интерактив:hover) с
+// дедлайном: грейс скрытия продукта 350 мс не обходится
+// удалением DOM и не маскируется — не исчезло за дедлайн,
+// проблема поименно с текстом тултипа, hover-элементом и
+// точкой, кадр всё равно снимается доказательством. Фокус,
+// держащий тултип, снимает frame-probe (blur поименно, фронт
+// 55I) до увода мыши; порядок захвата: frame-probe → увод мыши
+// → заморозка анимаций → захват, чтобы hover-transition ухода
+// курсора тоже заморозился в финальном состоянии.
 // Фаза 1: свежий профиль, дефолты БЕЗ предвключения (урок 2.2.6),
 // welcome + настройки ключей/лицензии + инвентарь каждой контролы
 // (клик по безопасным; опасные — честный skipped-danger, не PASS).
@@ -239,6 +264,14 @@ const FIRST_FIXTURE_CAPTURE_WARMUP_WAIT_MS = 3500;
 const FIRST_FIXTURE_CAPTURE_REQUIRED_CONSECUTIVE = 4;
 const FIRST_FIXTURE_CAPTURE_MAX_ATTEMPTS = 9;
 const FIRST_FIXTURE_CAPTURE_WAIT_MS = 1000;
+// Ф56I поименно: дедлайн ожидания исчезновения тултипа/hover
+// после увода мыши в нейтральную точку. Грейс скрытия тултипа
+// продукта — 350 мс (scheduleTipHide в renderer), плюс перерендер
+// экрана под курсором и медленный CI: 5 с с поллингом 100 мс —
+// запас на порядок, но вечного ожидания нет: не исчезло —
+// проблема поименно, кадр-доказательство снимается как есть.
+const HOVER_PARK_DEADLINE_MS = 5000;
+const HOVER_PARK_POLL_MS = 100;
 // Кнопки, которые аудит не нажимает: разрушительные/внешние/платёжные.
 // Попадание сюда — не PASS, а явный skipped-danger в отчёте.
 // Фаза 44 фронт B: корень cancelled buyer-audit #30 — job timeout
@@ -550,7 +583,9 @@ function screenshotDiagnosis(frame) {
     captureStabilityChain(frame.captureStabilityFacts) +
     ']' +
     ' animationFreeze=' +
-    animationFreezeDiagnosis(frame.animationFreeze)
+    animationFreezeDiagnosis(frame.animationFreeze) +
+    ' hoverPark=' +
+    hoverParkDiagnosis(frame.hoverPark)
   );
 }
 // Фаза 56 фронт A (buyer #51): заморозка анимаций перед захватом.
@@ -733,6 +768,283 @@ async function freezeAnimationsBeforeCapture(win, label, opts) {
       problems: [label + ': заморозка анимаций перед захватом не выполнена: ' + message],
     };
   }
+}
+// Фаза 56 фронт I (buyer #59): состояние тултипа/hover поименно.
+// Сериализуется в страницу, замыканий нет. Тултип продукта —
+// общий #tooltip (data-tip, hover/focus, грейс скрытия 350 мс);
+// видимость — не класс hidden и реальный rect/display/visibility/
+// opacity, а не факт наличия узла. Hover классом: [data-tip]:hover
+// (источник подсказки) и любой интерактив:hover (кнопка/ссылка/
+// поле/роль — hover-стиль в кадре тоже недетерминирован), плюс
+// фокус на [data-tip] (тултип может держать фокус, а не мышь —
+// диагноз обязан различать). Текст тултипа обрезан: диагноз
+// называет подсказку, а не копирует экран в отчёт.
+function hoverStateInPage() {
+  const describe = (el) => {
+    if (!el?.tagName) return null;
+    const cls = String(el.className || '')
+      .split(/\s+/)
+      .filter(Boolean)
+      .slice(0, 2)
+      .join('.');
+    const text =
+      el === document.body || el === document.documentElement
+        ? ''
+        : String(el.textContent || '')
+            .replace(/\s+/g, ' ')
+            .trim()
+            .slice(0, 40);
+    return (
+      String(el.tagName).toLowerCase() +
+      (el.id ? '#' + el.id : '') +
+      (cls ? '.' + cls : '') +
+      (text ? ' «' + text + '»' : '')
+    );
+  };
+  const tip = document.getElementById('tooltip');
+  let tooltipVisible = false;
+  let tooltipText = '';
+  if (tip) {
+    const rect = tip.getBoundingClientRect();
+    const style = getComputedStyle(tip);
+    tooltipVisible = !!(
+      !tip.classList.contains('hidden') &&
+      rect.width > 0 &&
+      rect.height > 0 &&
+      style.display !== 'none' &&
+      style.visibility !== 'hidden' &&
+      style.opacity !== '0'
+    );
+    tooltipText = String(tip.textContent || '')
+      .replace(/\s+/g, ' ')
+      .trim()
+      .slice(0, 80);
+  }
+  const hoverTipEl = document.querySelector('[data-tip]:hover');
+  const hoverInteractiveEl = document.querySelector(
+    'button:hover, a:hover, input:hover, select:hover, textarea:hover, ' +
+      '[role="button"]:hover, [role="tab"]:hover',
+  );
+  const hovered = Array.from(document.querySelectorAll(':hover'));
+  const active = document.activeElement;
+  const activeTipEl = active?.closest ? active.closest('[data-tip]') : null;
+  return {
+    tooltipVisible,
+    tooltipText,
+    hoverTip: describe(hoverTipEl),
+    hoverInteractive: describe(hoverInteractiveEl),
+    hoverDeepest: describe(hovered[hovered.length - 1] || null),
+    activeTip: describe(activeTipEl),
+    innerWidth: window.innerWidth || null,
+    innerHeight: window.innerHeight || null,
+  };
+}
+// Ф56I: нейтральная точка увода мыши поименно. Кандидаты — углы и
+// середины краёв viewport: там фон приложения, а не контролы.
+// Точка годна, только если elementFromPoint не даёт [data-tip],
+// интерактив или сам #tooltip ни в элементе, ни в предках:
+// увод мыши на другую кнопку с подсказкой класс не закрывает.
+// Предпочтение body/html (чистый фон) перед обычным контейнером
+// (подложка оверлея настроек, фоновая декорация): hover-стиль
+// карточки под курсором в кадр не попадает. Ни одного годного
+// кандидата — x=null и отклонённые поименно, а не тихий (0,0).
+// Сериализуется в страницу, замыканий нет.
+function hoverNeutralPointInPage() {
+  const describe = (el) => {
+    if (!el?.tagName) return 'нет элемента';
+    const cls = String(el.className || '')
+      .split(/\s+/)
+      .filter(Boolean)
+      .slice(0, 2)
+      .join('.');
+    return String(el.tagName).toLowerCase() + (el.id ? '#' + el.id : '') + (cls ? '.' + cls : '');
+  };
+  const w = window.innerWidth || 0;
+  const h = window.innerHeight || 0;
+  const candidates = [
+    { name: 'левый верхний угол', x: 2, y: 2 },
+    { name: 'правый верхний угол', x: Math.max(2, w - 3), y: 2 },
+    { name: 'левый нижний угол', x: 2, y: Math.max(2, h - 3) },
+    { name: 'правый нижний угол', x: Math.max(2, w - 3), y: Math.max(2, h - 3) },
+    { name: 'левый край, середина', x: 2, y: Math.round(h / 2) },
+    { name: 'правый край, середина', x: Math.max(2, w - 3), y: Math.round(h / 2) },
+    { name: 'верхний край, середина', x: Math.round(w / 2), y: 2 },
+    { name: 'нижний край, середина', x: Math.round(w / 2), y: Math.max(2, h - 3) },
+  ];
+  const rejected = [];
+  let best = null;
+  for (const candidate of candidates) {
+    const el = document.elementFromPoint(candidate.x, candidate.y);
+    if (!el) {
+      rejected.push(candidate.name + ': нет элемента');
+      continue;
+    }
+    const bad = el.closest?.(
+      '[data-tip], button, a, input, select, textarea, [role="button"], [role="tab"], #tooltip',
+    );
+    if (bad) {
+      rejected.push(candidate.name + ': ' + describe(bad));
+      continue;
+    }
+    const score = el === document.body || el === document.documentElement ? 0 : 1;
+    if (!best || score < best.score) {
+      best = { ...candidate, under: describe(el), score };
+      if (score === 0) break;
+    }
+  }
+  if (!best) return { x: null, y: null, name: null, under: null, rejected };
+  return { x: best.x, y: best.y, name: best.name, under: best.under, rejected };
+}
+function hoverParkDiagnosis(park) {
+  if (!park || typeof park !== 'object') return '?';
+  const point = park.point
+    ? park.point.name + '(' + park.point.x + ',' + park.point.y + ',под=' + park.point.under + ')'
+    : 'нет';
+  const state = (s) =>
+    s
+      ? 'tooltip=' +
+        (s.tooltipVisible ? 'виден «' + (s.tooltipText || '') + '»' : 'скрыт') +
+        '/hoverTip=' +
+        (s.hoverTip || 'нет') +
+        '/hoverInteractive=' +
+        (s.hoverInteractive || 'нет') +
+        '/activeTip=' +
+        (s.activeTip || 'нет')
+      : '?';
+  return (
+    'точка=' +
+    point +
+    ' moved=' +
+    !!park.moved +
+    ' clean=' +
+    !!park.clean +
+    ' waitedMs=' +
+    (park.waitedMs ?? '?') +
+    ' попыток=' +
+    (park.attempts ?? '?') +
+    ' до=[' +
+    state(park.initial) +
+    '] после=[' +
+    state(park.final) +
+    ']' +
+    (park.error ? ' error=' + park.error : '')
+  );
+}
+// Ф56I: увод мыши перед захватом классом. Настоящая mouse.move
+// (CDP Input, как рука покупателя), а не синтетический mouseout и
+// не правка DOM: продукт сам прячет тултип по своему грейсу
+// 350 мс, аудит только дожидается и доказывает исчезновение
+// пробником. Чисто = тултип не виден, [data-tip]:hover нет,
+// интерактива:hover нет. Не чисто за дедлайн, нет нейтральной
+// точки, нет mouse.move или пробник сломан — проблема поименно у
+// вызывающего, снимок всё равно снимается доказательством, а не
+// тихим кадром с подсказкой против эталона. Навигация
+// пробрасывается: withNavigationRetry повторит снимок целиком.
+async function parkMouseBeforeCapture(win, label, opts) {
+  const o = opts || {};
+  const deadlineMs = o.hoverParkDeadlineMs ?? HOVER_PARK_DEADLINE_MS;
+  const pollMs = o.hoverParkPollMs ?? o.pollMs ?? HOVER_PARK_POLL_MS;
+  const evaluateTimeoutMs = o.evaluateTimeoutMs ?? 5000;
+  const startedAt = Date.now();
+  const problems = [];
+  let initial = null;
+  let final = null;
+  let point = null;
+  let moved = false;
+  let attempts = 0;
+  let error = null;
+  const isClean = (s) => !!s && s.tooltipVisible === false && !s.hoverTip && !s.hoverInteractive;
+  const probe = async (stage) => {
+    attempts += 1;
+    const state = await withTimeout(
+      win.evaluate(hoverStateInPage),
+      evaluateTimeoutMs,
+      label + ' hover-probe ' + stage,
+    );
+    if (!state || typeof state.tooltipVisible !== 'boolean') {
+      throw new Error('hover-пробник вернул состояние без tooltipVisible');
+    }
+    return state;
+  };
+  try {
+    initial = await probe('initial');
+    const found = await withTimeout(
+      win.evaluate(hoverNeutralPointInPage),
+      evaluateTimeoutMs,
+      label + ' hover-neutral-point',
+    );
+    if (!found || found.x == null || found.y == null) {
+      problems.push(
+        label +
+          ': нейтральная точка для увода мыши перед снимком не найдена поименно: кандидаты отклонены [' +
+          (Array.isArray(found?.rejected) ? found.rejected.join('; ') : 'пробник без кандидатов') +
+          '] — мышь не уведена, hover-тултип может попасть в кадр',
+      );
+    } else {
+      point = { name: found.name, x: found.x, y: found.y, under: found.under };
+      if (!win.mouse || typeof win.mouse.move !== 'function') {
+        problems.push(
+          label +
+            ': win.mouse.move недоступен, мышь перед снимком не уведена в нейтральную точку ' +
+            point.name +
+            ' (' +
+            point.x +
+            ',' +
+            point.y +
+            ', под курсором ' +
+            point.under +
+            ')',
+        );
+      } else {
+        await withTimeout(win.mouse.move(point.x, point.y), 5000, label + ' mouse park');
+        moved = true;
+      }
+    }
+    // Дожидаемся исчезновения, а не фиксированной паузы: тултип
+    // уже скрыт и hover чист — один подтверждающий пробник после
+    // увода; виден — поллинг до грейса продукта и перерендера.
+    final = await probe('after-park');
+    while (!isClean(final) && Date.now() - startedAt < deadlineMs) {
+      await sleep(pollMs);
+      final = await probe('wait-hide');
+    }
+    if (!isClean(final)) {
+      problems.push(
+        label +
+          ': тултип/hover не исчез за ' +
+          deadlineMs +
+          'мс после увода мыши в нейтральную точку ' +
+          (point ? point.name + ' (' + point.x + ',' + point.y + ')' : 'нет') +
+          ' поименно: ' +
+          hoverParkDiagnosis({
+            point,
+            moved,
+            clean: false,
+            initial,
+            final,
+            waitedMs: Date.now() - startedAt,
+            attempts,
+          }) +
+          ' — кадр снят доказательством, diff против эталона не является дефектом продукта',
+      );
+    }
+  } catch (err) {
+    if (isNavigationDestroyedError(err)) throw err;
+    error = String(err?.message || err);
+    problems.push(label + ': увод мыши перед снимком не выполнен: ' + error);
+  }
+  return {
+    ok: problems.length === 0 && isClean(final),
+    clean: isClean(final),
+    moved,
+    point,
+    initial,
+    final,
+    attempts,
+    waitedMs: Date.now() - startedAt,
+    error,
+    problems,
+  };
 }
 // Фаза 54 (buyer #43): открытые слои поименно для закрытия перед
 // снимком. Сериализуется в страницу, замыканий нет. Классом, а не
@@ -1100,6 +1412,16 @@ async function screenshotWithNavigationRetry(win, file, label, opts) {
         frame = { frames: 0, probeError: String(err?.message || err) };
       }
     }
+    // Фаза 56 фронт I (buyer #59): увод мыши в нейтральную точку
+    // и ожидание исчезновения тултипа/hover классом перед каждым
+    // захватом, каким бы путём он ни пошёл (playwright/CDP,
+    // warmup, повтор после bringToFront). После frame-probe:
+    // его blur уже снял фокус, держащий тултип, осталась мышь
+    // настоящего клика по плитке темы над вкладкой под курсором.
+    // До заморозки: hover-transition ухода курсора заморозка
+    // доводит до финального состояния, а не снимает середину.
+    const hoverPark = await parkMouseBeforeCapture(win, label, o);
+    if (frame && typeof frame === 'object') frame.hoverPark = hoverPark;
     // Фаза 56 фронт A (buyer #51): заморозка анимаций классом
     // непосредственно перед захватом, каким бы путём он ни пошёл:
     // у CDP fromSurface=false опции animations=disabled нет, а
@@ -1124,6 +1446,8 @@ async function screenshotWithNavigationRetry(win, file, label, opts) {
           cdpError: null,
           animationFreeze,
           animationProblems: [...animationFreeze.problems],
+          hoverPark,
+          hoverProblems: [...hoverPark.problems],
         };
         return stabilize === false ? raw : stabilizeCapture(raw);
       } catch (err) {
@@ -1148,6 +1472,7 @@ async function screenshotWithNavigationRetry(win, file, label, opts) {
       err.auditAttempt = attempt;
       err.auditCdpError = cdpError;
       err.auditAnimationProblems = [...animationFreeze.problems];
+      err.auditHoverProblems = [...hoverPark.problems];
       throw err;
     }
     const raw = {
@@ -1156,6 +1481,8 @@ async function screenshotWithNavigationRetry(win, file, label, opts) {
       cdpError,
       animationFreeze,
       animationProblems: [...animationFreeze.problems],
+      hoverPark,
+      hoverProblems: [...hoverPark.problems],
     };
     return stabilize === false ? raw : stabilizeCapture(raw);
   };
@@ -1169,6 +1496,15 @@ async function screenshotWithNavigationRetry(win, file, label, opts) {
   const stabilizeCapture = async (first) => {
     const animationProblems = [...(first.animationProblems || [])];
     let animationFreeze = first.animationFreeze || null;
+    const hoverProblems = [...(first.hoverProblems || [])];
+    // Факт увода мыши снимка: initial — состояние до первого
+    // захвата (тултип buyer #59 виден именно там), clean/final —
+    // по всем захватам цепочки: вернувшаяся между повторами
+    // подсказка не прячется за чистым первым уводом.
+    let hoverPark = first.hoverPark || null;
+    let hoverParkClean = hoverPark ? !!hoverPark.clean : false;
+    let hoverParkWaitedMs = hoverPark?.waitedMs || 0;
+    let hoverParkAttempts = hoverPark?.attempts || 0;
     const facts = [];
     let prev = captureSignature();
     facts.push({
@@ -1182,6 +1518,29 @@ async function screenshotWithNavigationRetry(win, file, label, opts) {
     let stable = consecutive >= stabilityRequired;
     while (!stable && captures < stabilityMaxAttempts) {
       await new Promise((resolve) => setTimeout(resolve, stabilityWaitMs));
+      // Фаза 56 фронт I (buyer #59): повторный захват — снова увод
+      // мыши и проверка тултипа/hover. Пауза стабильности и
+      // перерендер экрана под неподвижным курсором могли вернуть
+      // подсказку между захватами; нейтральная точка та же, мышь
+      // уже там, подтверждающий пробник дешёв, а кадр с тултипом
+      // не объявляется стабильным эталоном молча.
+      const repeatPark = await parkMouseBeforeCapture(win, label, o);
+      hoverProblems.push(...repeatPark.problems);
+      hoverParkClean = hoverParkClean && !!repeatPark.clean;
+      hoverParkWaitedMs += repeatPark.waitedMs || 0;
+      hoverParkAttempts += repeatPark.attempts || 0;
+      hoverPark = hoverPark
+        ? {
+            ...hoverPark,
+            clean: hoverParkClean,
+            final: repeatPark.final,
+            waitedMs: hoverParkWaitedMs,
+            attempts: hoverParkAttempts,
+          }
+        : repeatPark;
+      if (first.frame && typeof first.frame === 'object') {
+        first.frame.hoverPark = hoverPark;
+      }
       // Фаза 56 фронт A (buyer #51): повторный захват — снова
       // заморозка. Playwright после предыдущего снимка возобновил
       // анимации, пауза stabilityWaitMs увела фазу логотипа, и без
@@ -1212,6 +1571,7 @@ async function screenshotWithNavigationRetry(win, file, label, opts) {
       } catch (err) {
         err.auditFrame = first.frame;
         err.auditAnimationProblems = [...animationProblems];
+        err.auditHoverProblems = [...hoverProblems];
         throw err;
       }
       captures += 1;
@@ -1266,6 +1626,8 @@ async function screenshotWithNavigationRetry(win, file, label, opts) {
       captureProblems,
       animationFreeze,
       animationProblems,
+      hoverPark,
+      hoverProblems,
     };
   };
   const result = await withNavigationRetry(
@@ -1297,6 +1659,7 @@ async function screenshotWithNavigationRetry(win, file, label, opts) {
               waitMs: warmupWaitMs,
               method: warm.method,
               animationProblems: [...(warm.animationProblems || [])],
+              hoverProblems: [...(warm.hoverProblems || [])],
             };
           } finally {
             try {
@@ -1319,6 +1682,9 @@ async function screenshotWithNavigationRetry(win, file, label, opts) {
               ...(captureWarmup?.animationProblems || []),
               ...(shot.animationProblems || []),
             ]),
+          ],
+          hoverProblems: [
+            ...new Set([...(captureWarmup?.hoverProblems || []), ...(shot.hoverProblems || [])]),
           ],
         };
       } catch (err) {
@@ -1347,6 +1713,7 @@ async function screenshotWithNavigationRetry(win, file, label, opts) {
               ...(err.auditAnimationProblems || []),
               ...(shot.animationProblems || []),
             ],
+            hoverProblems: [...(err.auditHoverProblems || []), ...(shot.hoverProblems || [])],
           };
         } catch (err2) {
           if (isNavigationDestroyedError(err2)) throw err2;
@@ -1377,6 +1744,10 @@ async function screenshotWithNavigationRetry(win, file, label, opts) {
           failure.auditAnimationProblems = [
             ...(err.auditAnimationProblems || []),
             ...(err2.auditAnimationProblems || []),
+          ];
+          failure.auditHoverProblems = [
+            ...(err.auditHoverProblems || []),
+            ...(err2.auditHoverProblems || []),
           ];
           throw failure;
         }
@@ -4553,6 +4924,25 @@ function captureShotFacts(file, shot) {
         }
       : null,
     captureStabilityFacts: shot.captureStabilityFacts || [],
+    // Ф56I: увод мыши поименно в отчёте каждого снимка — точка,
+    // что было под курсором, тултип/hover до и чистота после;
+    // красный diff с подсказкой в кадре диагностируется по факту,
+    // а не догадкой по PNG.
+    hoverPark: shot.hoverPark
+      ? {
+          point: shot.hoverPark.point || null,
+          moved: !!shot.hoverPark.moved,
+          clean: !!shot.hoverPark.clean,
+          waitedMs: shot.hoverPark.waitedMs ?? null,
+          attempts: shot.hoverPark.attempts ?? null,
+          initialTooltipVisible: shot.hoverPark.initial?.tooltipVisible ?? null,
+          initialTooltipText: shot.hoverPark.initial?.tooltipText || null,
+          initialHoverTip: shot.hoverPark.initial?.hoverTip || null,
+          finalTooltipVisible: shot.hoverPark.final?.tooltipVisible ?? null,
+          finalHoverTip: shot.hoverPark.final?.hoverTip || null,
+          finalHoverInteractive: shot.hoverPark.final?.hoverInteractive || null,
+        }
+      : null,
   };
 }
 
@@ -4668,11 +5058,13 @@ async function runFixturePhase(deps, env, outDir, problems) {
             // Фаза 56 (buyer #51): не замёрзшая анимация — проблема
             // поименно, а не красный diff фазы логотипа.
             problems.push(...(fixtureShot.animationProblems || []));
+            problems.push(...(fixtureShot.hoverProblems || []));
             // Ф56E: не стабилизировавшийся кадр — проблема поименно,
             // кадр-доказательство уже сохранён захватом.
             problems.push(...(fixtureShot.captureProblems || []));
           } catch (err) {
             problems.push(...(err.auditAnimationProblems || []));
+            problems.push(...(err.auditHoverProblems || []));
             problems.push(
               'fixture: скриншот ' + shot.file + ' не снят: ' + String(err?.message || err),
             );
@@ -4805,9 +5197,11 @@ async function runAudit(env, opts) {
         screenshots.push('00-default-screen.png');
         captureShots.push(captureShotFacts('00-default-screen.png', defaultShot));
         problems.push(...(defaultShot.animationProblems || []));
+        problems.push(...(defaultShot.hoverProblems || []));
         problems.push(...(defaultShot.captureProblems || []));
       } catch (err) {
         problems.push(...(err.auditAnimationProblems || []));
+        problems.push(...(err.auditHoverProblems || []));
         problems.push(
           'fresh: скриншот 00-default-screen.png не снят: ' + String(err?.message || err),
         );
@@ -4893,9 +5287,11 @@ async function runAudit(env, opts) {
             screenshots.push(shot.file);
             captureShots.push(captureShotFacts(shot.file, settingsShot));
             problems.push(...(settingsShot.animationProblems || []));
+            problems.push(...(settingsShot.hoverProblems || []));
             problems.push(...(settingsShot.captureProblems || []));
           } catch (err) {
             problems.push(...(err.auditAnimationProblems || []));
+            problems.push(...(err.auditHoverProblems || []));
             problems.push(
               'fresh: скриншот ' + shot.file + ' не снят: ' + String(err?.message || err),
             );
@@ -4966,9 +5362,11 @@ async function runAudit(env, opts) {
           cdpError: shot.cdpError || null,
           firstError: shot.firstError || null,
           animationFreeze: shot.animationFreeze || null,
+          hoverPark: shot.hoverPark || null,
         };
         if (shot.overlayClose) problems.push(...shot.overlayClose.problems);
         problems.push(...(shot.animationProblems || []));
+        problems.push(...(shot.hoverProblems || []));
         problems.push(...(shot.captureProblems || []));
         if (shot.method !== 'playwright') {
           console.log(
@@ -4985,6 +5383,7 @@ async function runAudit(env, opts) {
           afterClicksScreenshot = { method: null, overlayClose: err.auditOverlayClose };
         }
         problems.push(...(err.auditAnimationProblems || []));
+        problems.push(...(err.auditHoverProblems || []));
         problems.push(
           'fresh: скриншот 01-after-clicks.png не снят: ' + String(err?.message || err),
         );
@@ -5182,6 +5581,12 @@ module.exports = {
   freezeAnimationsInPage,
   freezeAnimationsBeforeCapture,
   animationFreezeDiagnosis,
+  hoverStateInPage,
+  hoverNeutralPointInPage,
+  parkMouseBeforeCapture,
+  hoverParkDiagnosis,
+  HOVER_PARK_DEADLINE_MS,
+  HOVER_PARK_POLL_MS,
   overlayStateInPage,
   clickOverlayCloseInPage,
   closeOverlaysBeforeScreenshot,

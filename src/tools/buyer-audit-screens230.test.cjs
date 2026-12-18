@@ -2879,3 +2879,204 @@ test('Ф56G: первый тематический кадр прогрет до�
 
   for (const f of [file1, file2]) fs.rmSync(path.dirname(f), { recursive: true, force: true });
 });
+
+test('Ф56I: мышь уводится в нейтральную точку перед каждым захватом, тултип дожидается (buyer #59)', async () => {
+  const os = require('node:os');
+  const frameOk = {
+    frames: 2,
+    frameWaitMs: 16,
+    visibilityState: 'visible',
+    hasFocus: true,
+    innerWidth: 1008,
+    innerHeight: 681,
+    devicePixelRatio: 1,
+    runningAnimations: 1,
+    overlayIds: [],
+    uiTheme: 'neon',
+  };
+  const opts = {
+    screenshotTimeoutMs: 1000,
+    frameTimeoutMs: 50,
+    captureStabilityWaitMs: 1,
+    freezeFrameWaitMs: 1,
+    hoverParkDeadlineMs: 2000,
+    hoverParkPollMs: 1,
+  };
+  const tmpFile = () => path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'f56i-')), 'shot.png');
+  // Fake-мир buyer #59: настоящий клик по плитке темы оставил мышь
+  // над вкладкой «Прогресс» (data-tip) после закрытия настроек,
+  // тултип продукта виден. Увод мыши прячет его не мгновенно, а по
+  // грейсу продукта: первый пробник после увода ещё видит тултип,
+  // следующий — уже нет. Захват обязан дождаться, а не снять кадр
+  // с подсказкой и не удалить DOM тултипа.
+  const makeWorld = (behavior) => {
+    const app = {
+      tooltipVisible: true,
+      probesAfterPark: 0,
+      mouseMoves: [],
+      capturesWithTooltip: 0,
+      captures: 0,
+    };
+    const win = {
+      evaluate: async (fn) => {
+        if (fn === A.hoverStateInPage) {
+          if (app.mouseMoves.length && app.tooltipVisible && !behavior.stuck) {
+            app.probesAfterPark += 1;
+            if (app.probesAfterPark >= 2) app.tooltipVisible = false;
+          }
+          return {
+            tooltipVisible: app.tooltipVisible,
+            tooltipText: app.tooltipVisible
+              ? 'Вкладка «Прогресс» Эволюция, оценка эффективности, коуч'
+              : '',
+            hoverTip: app.tooltipVisible ? 'button#tabProgress.btn «Прогресс»' : null,
+            hoverInteractive: app.tooltipVisible ? 'button#tabProgress.btn «Прогресс»' : null,
+            hoverDeepest: app.tooltipVisible ? 'button#tabProgress.btn «Прогресс»' : 'body',
+            activeTip: null,
+            innerWidth: 1008,
+            innerHeight: 681,
+          };
+        }
+        if (fn === A.hoverNeutralPointInPage) {
+          return behavior.noNeutral
+            ? {
+                x: null,
+                y: null,
+                name: null,
+                under: null,
+                rejected: ['левый верхний угол: button#logoHome', 'правый нижний угол: a.skip'],
+              }
+            : { x: 2, y: 2, name: 'левый верхний угол', under: 'body', rejected: [] };
+        }
+        if (fn === A.freezeAnimationsInPage) {
+          return {
+            total: 1,
+            passes: 1,
+            framesWaited: 2,
+            frozenInfinite: ['blitzLogoSway'],
+            finishedFinite: [],
+            stillRunning: [],
+            errors: [],
+          };
+        }
+        return { ...frameOk };
+      },
+      mouse: {
+        move: async (x, y) => {
+          app.mouseMoves.push([x, y]);
+        },
+      },
+      bringToFront: async () => {},
+      screenshot: async (options) => {
+        app.captures += 1;
+        if (app.tooltipVisible) app.capturesWithTooltip += 1;
+        fs.writeFileSync(options.path, plainPng());
+      },
+    };
+    return { app, win };
+  };
+
+  // Здоровый путь: тултип виден до увода, мышь уводится поименно
+  // перед каждым из 3 захватов стабильности, все кадры чистые.
+  const file1 = tmpFile();
+  const healthy = makeWorld({});
+  const shot = await A.screenshotWithNavigationRetry(
+    healthy.win,
+    file1,
+    'screenshot screen-main-theme-neon.png',
+    opts,
+  );
+  assert.equal(shot.captureStable, true);
+  assert.equal(shot.captureAttempts, 3);
+  assert.deepEqual(shot.hoverProblems, []);
+  assert.equal(healthy.app.capturesWithTooltip, 0, 'ни один захват не снят с тултипом');
+  assert.ok(
+    healthy.app.mouseMoves.length >= 3,
+    'увод мыши перед каждым захватом, включая stability-повторы: ' + healthy.app.mouseMoves.length,
+  );
+  assert.ok(
+    healthy.app.mouseMoves.every(([x, y]) => x === 2 && y === 2),
+    'мышь уводится в нейтральную точку поименно, а не куда попало',
+  );
+  assert.equal(shot.hoverPark.clean, true);
+  assert.equal(shot.hoverPark.moved, true);
+  assert.equal(shot.hoverPark.point.name, 'левый верхний угол');
+  assert.equal(shot.hoverPark.point.under, 'body');
+  assert.equal(shot.hoverPark.initial.tooltipVisible, true);
+  assert.match(shot.hoverPark.initial.tooltipText, /Вкладка «Прогресс»/);
+  assert.match(A.screenshotDiagnosis(shot.frame), /hoverPark=точка=левый верхний угол\(2,2/);
+  const facts = A.captureShotFacts('screen-main-theme-neon.png', shot);
+  assert.equal(facts.hoverPark.clean, true);
+  assert.equal(facts.hoverPark.initialHoverTip, 'button#tabProgress.btn «Прогресс»');
+
+  // Seeded тултип не исчезает (фокус/продукт держит подсказку):
+  // дедлайн ограничен, проблема поименно с текстом тултипа,
+  // hover-элементом и нейтральной точкой, кадр-доказательство снят.
+  const file2 = tmpFile();
+  const stuck = makeWorld({ stuck: true });
+  const stuckShot = await A.screenshotWithNavigationRetry(
+    stuck.win,
+    file2,
+    'screenshot screen-main-theme-emerald.png',
+    { ...opts, hoverParkDeadlineMs: 30 },
+  );
+  assert.ok(fs.existsSync(file2), 'кадр-доказательство снят при неисчезнувшем тултипе');
+  assert.equal(stuckShot.hoverPark.clean, false);
+  assert.ok(
+    stuckShot.hoverProblems.some(
+      (p) =>
+        /тултип\/hover не исчез за 30мс/.test(p) &&
+        /левый верхний угол \(2,2\)/.test(p) &&
+        /Вкладка «Прогресс»/.test(p) &&
+        /tabProgress/.test(p),
+    ),
+    'seeded проблема поименно: ' + stuckShot.hoverProblems.join(' | '),
+  );
+
+  // Seeded нейтральной точки нет (все углы/края заняты
+  // интерактивом): мышь не уводится на чужую кнопку, отклонённые
+  // кандидаты поименно, а не тихий снимок с hover.
+  const file3 = tmpFile();
+  const noNeutral = makeWorld({ noNeutral: true });
+  noNeutral.app.tooltipVisible = false;
+  const noNeutralShot = await A.screenshotWithNavigationRetry(
+    noNeutral.win,
+    file3,
+    'screenshot 00-default-screen.png',
+    opts,
+  );
+  assert.equal(noNeutral.app.mouseMoves.length, 0, 'мышь не уводится на интерактив');
+  assert.ok(
+    noNeutralShot.hoverProblems.some(
+      (p) => /нейтральная точка/.test(p) && /button#logoHome/.test(p),
+    ),
+    'seeded кандидаты поименно: ' + noNeutralShot.hoverProblems.join(' | '),
+  );
+
+  // Статика класса: увод мыши в обоих путях захвата (первый и
+  // stability-повтор), проблемы у всех четырёх вызывающих и в
+  // catch-ветках, настоящий клик плитки фронта H не откачен,
+  // продукт не маскируется удалением/скрытием DOM тултипа.
+  assert.ok(
+    (auditSrc.match(/parkMouseBeforeCapture\(win, label, o\)/g) || []).length >= 2,
+    'увод мыши перед первым и повторным захватом',
+  );
+  assert.ok(
+    (auditSrc.match(/hoverProblems \|\| \[\]/g) || []).length >= 4,
+    'проблемы увода мыши у всех вызывающих поименно',
+  );
+  assert.ok(
+    (auditSrc.match(/auditHoverProblems \|\| \[\]/g) || []).length >= 4,
+    'проблемы увода мыши в catch-ветках поименно',
+  );
+  assert.match(auditSrc, /win\.mouse\.move\(point\.x, point\.y\)/);
+  assert.match(auditSrc, /handle\.click\(\{ timeout: clickTimeoutMs \}\)/);
+  assert.ok(
+    !/getElementById\('tooltip'\)[\s\S]{0,200}classList\.add\('hidden'\)/.test(auditSrc),
+    'аудит не прячет тултип продукта напрямую',
+  );
+  assert.match(index, /id="tooltip"/);
+  assert.match(index, /data-tip="\$\{tr\('tip\.tabProgress'/);
+  for (const f of [file1, file2, file3])
+    fs.rmSync(path.dirname(f), { recursive: true, force: true });
+});
