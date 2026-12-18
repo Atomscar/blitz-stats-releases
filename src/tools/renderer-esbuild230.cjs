@@ -64,7 +64,7 @@ function parseScripts(html) {
   const scripts = [];
   const re = /<script([^>]*)>([\s\S]*?)<\/script>/gi;
   let m;
-  while ((m = re.exec(String(html || ''))) !== null) {
+  for (m = re.exec(String(html || '')); m !== null; m = re.exec(String(html || ''))) {
     const attrs = m[1] || '';
     const srcMatch = attrs.match(/\bsrc="([^"]+)"/);
     scripts.push({
@@ -104,7 +104,7 @@ function planChunks(scripts, sizes) {
     partBytes = 0;
   };
   for (const src of defer) {
-    const size = (sizes && sizes[src]) || 0;
+    const size = sizes?.[src] || 0;
     if (part.length && partBytes + size > DEFER_CHUNK_TARGET_BYTES) flush();
     part.push(src);
     partBytes += size;

@@ -114,7 +114,7 @@ function pbkRemainder(opts) {
 // ПОТ1: конфиг сжатия. maximum+preCompressed меняет размер и время
 // дельты; включать без замера на реальной паре релизов нельзя.
 function pot1Config(pkg, evidence) {
-  const build = (pkg && pkg.build) || {};
+  const build = pkg?.build || {};
   const ev = evidence && typeof evidence === 'object' ? evidence : {};
   const compression = build.compression || 'normal (по умолчанию electron-builder)';
   const preCompressed = build.preCompressed === true;
@@ -178,7 +178,7 @@ if (require.main === module) {
   // Красный только при нарушении гейтов 2.3.0: asar fuse включён или
   // compression maximum без замера. Остатки 1.0/Windows названы, не прячутся.
   const pbk7 = report.pbk.find((i) => i.id === 'PBK7-asar-integrity-fuse');
-  process.exit(report.pot1.ok && pbk7 && pbk7.ok ? 0 : 1);
+  process.exit(report.pot1.ok && pbk7?.ok ? 0 : 1);
 }
 
 module.exports = {

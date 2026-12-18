@@ -644,7 +644,7 @@ const displacedByWin = new WeakMap();
 // а не ручной переезд: вызывающий не персистит её поверх ручной.
 function isDisplacedClamped(win, bounds) {
   const entry = win ? displacedByWin.get(win) : null;
-  if (!entry || !entry.clamped || !bounds) return false;
+  if (!entry?.clamped || !bounds) return false;
   const c = entry.clamped;
   return (
     Math.abs(bounds.x - c.x) <= 2 &&
@@ -788,7 +788,7 @@ function rescueWindowsInner(deps) {
       (b.x + b.width / 2 - (x.x + x.width / 2)) ** 2 +
       (b.y + b.height / 2 - (x.y + x.height / 2)) ** 2;
     const fitWa = displays
-      .map((x) => x && x.workArea)
+      .map((x) => x?.workArea)
       .filter((x) => x && x.width >= b.width && x.height >= b.height)
       .sort((a2, b2) => centerDist(a2) - centerDist(b2))[0];
     const w = fitWa ? b.width : Math.min(b.width, wa.width);
@@ -1053,8 +1053,8 @@ function ensureWidgetVisibleInner(deps) {
     !displays.some(
       (x) => canonDisplayId(safeGet(x, 'id')) === canonDisplayId(safeGet(d, 'prefDisplayId')),
     ) && // П29OP29-OP07
-    ((safeGet(d, 'posByDisplay') || {})[canonDisplayId(safeGet(d, 'prefDisplayId'))] ||
-      (safeGet(d, 'posByDisplay') || {})[
+    (safeGet(d, 'posByDisplay')?.[canonDisplayId(safeGet(d, 'prefDisplayId'))] ||
+      safeGet(d, 'posByDisplay')?.[
         Object.keys(safeGet(d, 'posByDisplay') || {}).find(
           (k) => canonDisplayId(k) === canonDisplayId(safeGet(d, 'prefDisplayId')),
         )

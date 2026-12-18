@@ -58,7 +58,7 @@ for (const vi of vis) {
   vi.setFileVersion(parts[0], parts[1], parts[2], parts[3], 1033);
   vi.setProductVersion(parts[0], parts[1], parts[2], parts[3], 1033);
   const langs = vi.getAvailableLanguages();
-  const lang = (langs && langs[0]) || { lang: 1033, codepage: 1200 };
+  const lang = langs?.[0] || { lang: 1033, codepage: 1200 };
   const values = vi.getStringValues(lang);
   values.FileDescription = 'Blitz Stats';
   values.ProductName = 'Blitz Stats';

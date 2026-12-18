@@ -44,7 +44,7 @@ function parseCensusOutput(text) {
 }
 
 function census(pids, opts) {
-  const platform = (opts && opts.platform) || process.platform;
+  const platform = opts?.platform || process.platform;
   if (platform !== 'win32') return Promise.resolve({ supported: false, rows: [] });
   const script = buildCensusScript(pids);
   return new Promise((resolve) => {

@@ -290,5 +290,5 @@ test('ПКЛ1: дашборд клана — светофор, невозмож�
     require('node:path').join(__dirname, '..', 'main.js'),
     'utf8',
   );
-  assert.match(main, /tag: \(mem\.clan && mem\.clan\.tag\)/);
+  assert.match(main, /tag: \(mem\.clan\?\.tag\)/);
 });

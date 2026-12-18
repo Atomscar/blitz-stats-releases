@@ -71,7 +71,7 @@ async function runTrace(rootDir) {
   if (!entries.length) throw new Error('точки входа main.js/preload.js не найдены в ' + rootDir);
   const { fileList } = await nodeFileTrace(entries, { base: rootDir });
   const pkg = JSON.parse(fs.readFileSync(path.join(rootDir, 'package.json'), 'utf8'));
-  const patterns = (pkg.build && pkg.build.files) || [];
+  const patterns = pkg.build?.files || [];
   return { entries, ...compareTrace([...fileList], patterns) };
 }
 
@@ -95,7 +95,7 @@ if (require.main === module) {
       console.log('pack-nft-trace: OK');
     })
     .catch((e) => {
-      console.error('pack-nft-trace: FAIL ' + ((e && e.message) || e));
+      console.error('pack-nft-trace: FAIL ' + (e?.message || e));
       process.exit(1);
     });
 }

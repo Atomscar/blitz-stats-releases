@@ -278,7 +278,7 @@ function auditWidgetDrag(html, mainJs, preloadJs, validator) {
     const ok = forms.every(([ch, payload]) => {
       try {
         const r = validate(ch, [payload]);
-        return !!(r && r.ok);
+        return !!r?.ok;
       } catch {
         return false;
       }
@@ -287,7 +287,7 @@ function auditWidgetDrag(html, mainJs, preloadJs, validator) {
     // Seeded-контракт: лишнее поле по-прежнему отказ, не «всё разрешено».
     try {
       const bad = validate('widget-manual-drag-start', [{ x: 1, y: 2, seq: 1, evil: 1 }]);
-      if (bad && bad.ok) problems.push('drag-payload-extra-field-allowed');
+      if (bad?.ok) problems.push('drag-payload-extra-field-allowed');
     } catch (_e) {
       if (globalThis.__blitzNoteSwallowed) globalThis.__blitzNoteSwallowed(_e);
       /* отказ исключением — тоже отказ */

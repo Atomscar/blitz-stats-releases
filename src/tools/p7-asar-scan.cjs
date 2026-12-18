@@ -63,7 +63,7 @@ function scanDir(dir, base) {
 }
 function scanPackaged(root) {
   const pkg = JSON.parse(fs.readFileSync(path.join(root, 'package.json'), 'utf8'));
-  const files = (pkg.build && pkg.build.files) || [];
+  const files = pkg.build?.files || [];
   const hits = [];
   let scanned = 0;
   // ПLT9-230: пустой/битый build.files — находка, не OK на 0 записей.

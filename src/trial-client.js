@@ -25,8 +25,8 @@ const { applyTombstone, badOkAnswer, saveStored, weakExpectedResult } =
 // NETWORK_ERROR, а триал на сервере уже сгорал. Локальные часы внутри
 // окна токена остаются оценкой текущего момента (check старого триала).
 function freshTrialNowMs(now, payload) {
-  const issuedAt = payload && payload.issuedAt;
-  const endsAt = payload && payload.endsAt;
+  const issuedAt = payload?.issuedAt;
+  const endsAt = payload?.endsAt;
   if (!Number.isFinite(issuedAt) || !Number.isFinite(endsAt)) return now;
   return now >= issuedAt - 12 * 60 * 60 * 1000 && now < endsAt ? now : issuedAt;
 }
@@ -64,7 +64,7 @@ const isContradictoryOk = // DH1009-EL01: ok:true+не-ok причина — п�
     );
 // ПAN5-230: слабый отпечаток (нет хэша / <2 ядерных компонентов) EU13-230: sanityzacja komponentow jak licencja — tylko SHA-256
 function sanitizedTrialComponents(fp) {
-  const src = fp && fp.components && typeof fp.components === 'object' ? fp.components : null;
+  const src = fp?.components && typeof fp.components === 'object' ? fp.components : null;
   if (!src) return null;
   const out = {};
   for (const k of Object.keys(src)) {
@@ -260,11 +260,11 @@ async function startTrial(email, deps = {}) {
     // записан (отпечаток подошёл). Чужой ПК получает честную сетевую
     // ошибку, а не Pro по токену другого железа.
     return existing.run.then((r) => {
-      if (!r || r.proAllowed !== true) return r;
+      if (r?.proAllowed !== true) return r;
       // DH1354D16-ZDS02: активный результат — только участнику, в чьё
       // хранилище записан именно выданный токен и он валиден для его ПК;
       // старый чужой/битый токен в хранилище владельцем не делает.
-      if (existing.issuedTo && existing.issuedTo.has(deps)) return r;
+      if (existing.issuedTo?.has(deps)) return r;
       return {
         state: 'NETWORK_ERROR',
         daysLeft: null,
@@ -433,7 +433,7 @@ async function startTrialInner(email, deps = {}, participants = [deps], issuedTo
       const okSave = await saveStoredSafe(pDeps, {
         trialToken: answer.token,
         trialTombstone: null,
-        trialFingerprint: (pFp && pFp.fingerprint) || fp.fingerprint || null,
+        trialFingerprint: pFp?.fingerprint || fp.fingerprint || null,
         trialLastCheckAt: freshTrialNowMs(now, t.payload), // П25CT-QI02 штамп в серверной шкале токена, не сырыми часами ПК
         trialLastServerTime: serverAnchor(loadStored(pDeps), t.payload),
         trialAnchorLocalAt: now,
@@ -510,7 +510,7 @@ async function startTrialInner(email, deps = {}, participants = [deps], issuedTo
       verifyStoredTrialToken(
         deps,
         storedRefusal,
-        fp && fp.components ? fp : storedRefusal.fingerprint,
+        fp?.components ? fp : storedRefusal.fingerprint,
         now,
       ) /* DH1354D16-ZDS01; П25CT-QI08 сверка по компонентам 2 из 3 */,
     ),

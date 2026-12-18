@@ -653,7 +653,7 @@ function maxnextStep() {
     run: () => {
       const g = require('./maxnext-gates230.cjs');
       const pkg = JSON.parse(fs.readFileSync(path.join(APP_ROOT, 'package.json'), 'utf8'));
-      const ver = (pkg.devDependencies && pkg.devDependencies.electron) || '';
+      const ver = pkg.devDependencies?.electron || '';
       const today = new Date().toISOString().slice(0, 10);
       const fresh = g.electronFreshness(ver, g.ELECTRON_TABLE, today);
       if (!fresh.ok) {
@@ -726,7 +726,7 @@ function main() {
     try {
       step = make();
     } catch (e) {
-      console.log('[gates] FAIL ' + name + ' make: ' + String((e && e.message) || e));
+      console.log('[gates] FAIL ' + name + ' make: ' + String(e?.message || e));
       results.push({ name, status: 'FAIL', ms: 0, note: 'make() бросил' });
       continue;
     }
@@ -745,7 +745,7 @@ function main() {
       try {
         verdict = step.run();
       } catch (e) {
-        verdict = { ok: false, note: String((e && e.message) || e) };
+        verdict = { ok: false, note: String(e?.message || e) };
       }
       const msRun = Date.now() - t0;
       console.log(

@@ -18,11 +18,11 @@ function countByConstructor(snapshot) {
     }
     return counts;
   }
-  const meta = snapshot.snapshot && snapshot.snapshot.meta;
-  const fields = (meta && meta.node_fields) || [];
+  const meta = snapshot.snapshot?.meta;
+  const fields = meta?.node_fields || [];
   const typeIdx = fields.indexOf('type');
   const nameIdx = fields.indexOf('name');
-  const types = (meta && meta.node_types && meta.node_types[typeIdx]) || [];
+  const types = meta?.node_types?.[typeIdx] || [];
   const nodes = snapshot.nodes || [];
   const strings = snapshot.strings || [];
   const stride = fields.length || 1;

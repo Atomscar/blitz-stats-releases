@@ -71,7 +71,7 @@ async function minifyCode(src, file, opts) {
     compress: {},
     mangle: { toplevel: true },
     format: { comments: false },
-    module: Boolean(opts && opts.module),
+    module: Boolean(opts?.module),
   });
   if (out.error) throw new Error(file + ': ' + out.error);
   return out.code;

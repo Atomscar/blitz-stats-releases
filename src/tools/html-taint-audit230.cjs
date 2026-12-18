@@ -283,7 +283,7 @@ function sanitizerGaps(body, prefix) {
   )
     return [];
   const cls = body.match(/\/\[([^\]]+)\]\/g/);
-  if (cls && cls.some((c) => ['&', '<', '>', '"', "'"].every((ch) => c.includes(ch)))) return [];
+  if (cls?.some((c) => ['&', '<', '>', '"', "'"].every((ch) => c.includes(ch)))) return [];
   const checks = [
     ['&', /\/&\/|\[&/.test(body) || body.includes('&amp;')],
     ['<', /\/</.test(body) || body.includes('&lt;')],

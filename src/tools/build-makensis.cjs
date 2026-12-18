@@ -281,7 +281,7 @@ function checkBackupKnownList(rootDir) {
   const srcPkgPath = path.join(rootDir, 'src-build', 'package.json');
   if (fs.existsSync(srcPkgPath)) {
     const srcPkg = JSON.parse(fs.readFileSync(srcPkgPath, 'utf8'));
-    for (const pat of (srcPkg.build && srcPkg.build.asarUnpack) || []) {
+    for (const pat of srcPkg.build?.asarUnpack || []) {
       if (pat.startsWith('node_modules/')) expectedUnpacked.add('node_modules');
       else if (pat === '*.traineddata') {
         expectedUnpacked.add('eng.traineddata');

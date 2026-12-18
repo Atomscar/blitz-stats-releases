@@ -17,7 +17,7 @@ async function ping(url, fetchImpl) {
     });
     return { skipped: false, ok: !!res.ok, status: res.status };
   } catch (e) {
-    return { skipped: false, ok: false, status: 0, error: String((e && e.message) || e) };
+    return { skipped: false, ok: false, status: 0, error: String(e?.message || e) };
   }
 }
 

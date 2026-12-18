@@ -52,7 +52,7 @@ function editDistance(a, b) {
 
 function packageNames(lock) {
   const names = new Set();
-  for (const key of Object.keys((lock && lock.packages) || {})) {
+  for (const key of Object.keys(lock?.packages || {})) {
     const m = /(?:^|\/)node_modules\/((?:@[^/]+\/)?[^/]+)$/.exec(key);
     if (m) names.add(m[1]);
   }
@@ -67,7 +67,7 @@ function slopsquatSuspects(name) {
 // ПIC7-230: review — строгие типы и reviewedBy: строка '9999' не возраст,
 // license числом не лицензия, анонимное review не блокирующее.
 function reviewOk(review, name) {
-  const entry = review && review[name];
+  const entry = review?.[name];
   return (
     !!entry &&
     typeof entry.license === 'string' &&
@@ -139,7 +139,7 @@ function checkLockfileDiff(oldLock, newLock, review) {
       ) {
         problems.push(key + ': новый пакет без version/resolved/integrity sha512');
       }
-      const rev = review && review[name];
+      const rev = review?.[name];
       if (
         rev &&
         ((rev.version != null && rev.version !== entry.version) ||
@@ -171,7 +171,7 @@ function checkLockfileDiff(oldLock, newLock, review) {
         url = null;
       }
       // ПLT6-230: http:// — downgrade, review его не лечит.
-      if (!url || url.protocol !== 'https:') {
+      if (url?.protocol !== 'https:') {
         problems.push(key + ': resolved не https (' + entry.resolved + ')');
       } else if (url.host !== 'registry.npmjs.org' && !reviewed) {
         problems.push(key + ': resolved вне registry.npmjs.org (' + entry.resolved + ')');

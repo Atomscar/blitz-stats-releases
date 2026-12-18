@@ -34,11 +34,11 @@ async function handle(request, env) {
   } catch (_e) {
     meta = null;
   }
-  if (!meta || meta.kind !== 'crash-dump' || typeof meta.version !== 'string') {
+  if (meta?.kind !== 'crash-dump' || typeof meta.version !== 'string') {
     return json({ ok: false, error: 'bad_meta' }, 400);
   }
   // In-Worker rate-limit (п.30): KV-счётчик по IP+день, если биндинг задан.
-  if (env && env.RATE_KV) {
+  if (env?.RATE_KV) {
     const ip = request.headers.get('cf-connecting-ip') || 'unknown';
     const day = new Date().toISOString().slice(0, 10);
     const key = 'crash:' + day + ':' + ip;
@@ -46,7 +46,7 @@ async function handle(request, env) {
     if (count >= RATE_LIMIT_PER_DAY) return json({ ok: false, error: 'rate_limited' }, 429);
     await env.RATE_KV.put(key, String(count + 1), { expirationTtl: 2 * 24 * 3600 });
   }
-  if (!env || !env.CRASH_BUCKET) return json({ ok: false, error: 'not_configured' }, 503);
+  if (!env?.CRASH_BUCKET) return json({ ok: false, error: 'not_configured' }, 503);
   const body = await request.arrayBuffer();
   if (body.byteLength !== len || body.byteLength > MAX_DUMP_BYTES) {
     return json({ ok: false, error: 'bad_size' }, 413);

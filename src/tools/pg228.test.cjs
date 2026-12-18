@@ -263,7 +263,7 @@ test('ПГ календарь: 1 день не растягивает 12 нед�
 test('ПГ спарклайн виджета: 1 бой — точка, 2 — линия, 0 — нет', () => {
   assert.equal(WidgetExtras.sparklineSvg([]), null);
   const one = WidgetExtras.sparklineSvg([{ win: true }]);
-  assert.ok(one && one.svg.includes('<circle'));
+  assert.ok(one?.svg.includes('<circle'));
   assert.ok(!one.svg.includes('<polyline'), 'линии из одного боя нет');
   assert.equal(one.data.winrate, 100);
   const two = WidgetExtras.sparklineSvg([{ win: true }, { win: false }]);

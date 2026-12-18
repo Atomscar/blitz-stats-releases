@@ -53,8 +53,8 @@ function tokenEffectiveNowMs(deps, token) {
   const anchorCap = Date.now() + 12 * 60 * 60 * 1000;
   return Math.max(
     Date.now(),
-    Math.min(sanitizeServerTime(deps && deps.serverAnchorMs) || 0, anchorCap),
-    Math.min(sanitizeServerTime(deps && deps.licenseLastServerTime) || 0, anchorCap),
+    Math.min(sanitizeServerTime(deps?.serverAnchorMs) || 0, anchorCap),
+    Math.min(sanitizeServerTime(deps?.licenseLastServerTime) || 0, anchorCap),
     // П28MH28 (MH02): подписанный iat сам себя не удостоверяет из
     // будущего: вклад iat капится локальными часами, скос +12ч даёт
     // только verifyOfflineToken один раз. Независимый серверный
@@ -102,7 +102,7 @@ function exportLicenseFile(depsIn, filePath, _keyId, token) {
       message: 'Эта резервная копия выдана другому компьютеру.',
     };
   }
-  if (!deps || !deps.fs || typeof deps.fs.writeFileSync !== 'function') {
+  if (!deps?.fs || typeof deps.fs.writeFileSync !== 'function') {
     return {
       ok: false,
       reason: 'write_failed',
@@ -262,7 +262,7 @@ function decodeLicenseText(raw) {
 /** Импорт .blitz-license: возвращает токен (проверяется при запуске). */
 function importLicenseFile(depsIn, filePath) {
   const deps = snapshotDeps(depsIn);
-  if (!deps || !deps.fs) {
+  if (!deps?.fs) {
     return { ok: false, reason: 'bad_file', message: 'Не удалось прочитать файл резервной копии.' };
   }
   let data;
@@ -294,7 +294,7 @@ function importLicenseFile(depsIn, filePath) {
   } catch (_e) {
     return { ok: false, reason: 'bad_file', message: 'Не удалось прочитать файл резервной копии.' };
   }
-  const effNow = tokenEffectiveNowMs(deps, data && data.token); // П25CA-OG05
+  const effNow = tokenEffectiveNowMs(deps, data?.token); // П25CA-OG05
   if (
     !data ||
     typeof data !== 'object' ||

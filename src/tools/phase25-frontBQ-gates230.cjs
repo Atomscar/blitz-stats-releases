@@ -35,7 +35,7 @@ function parseGateCode(code, filename) {
     new vm.Script(String(code), { filename: filename || 'inline.js' });
     return { ok: true, filename: filename || 'inline.js' };
   } catch (e) {
-    return { ok: false, filename: filename || 'inline.js', error: String(e && e.message) };
+    return { ok: false, filename: filename || 'inline.js', error: String(e?.message) };
   }
 }
 
@@ -52,7 +52,7 @@ function parseGateHtml(html, filename) {
     try {
       new vm.Script(s.code, { filename: filename || 'index.html', lineOffset: s.lineOffset });
     } catch (e) {
-      failures.push({ index: i, lineOffset: s.lineOffset, error: String(e && e.message) });
+      failures.push({ index: i, lineOffset: s.lineOffset, error: String(e?.message) });
     }
   });
   return { ok: failures.length === 0, scripts: scripts.length, failures };
@@ -130,10 +130,10 @@ function proofFormat(record) {
   const runs = Array.isArray(r.positiveRuns) ? r.positiveRuns : [];
   if (runs.length !== 2) problems.push('positive: нужно ровно 2 прогона');
   runs.forEach((run, i) => {
-    if (!run || run.exit !== 0) problems.push(`positive[${i}]: exit не 0`);
+    if (run?.exit !== 0) problems.push(`positive[${i}]: exit не 0`);
     if (!run || !(run.pass > 0) || run.fail !== 0)
       problems.push(`positive[${i}]: не PASS>0 FAIL=0`);
-    if (!run || run.stderr !== '') problems.push(`positive[${i}]: stderr не пуст`);
+    if (run?.stderr !== '') problems.push(`positive[${i}]: stderr не пуст`);
   });
   if (runs.length === 2 && runs[0].output !== runs[1].output) {
     problems.push('positive: diff выводов не пуст');

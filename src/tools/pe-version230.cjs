@@ -25,7 +25,7 @@ function isPeExecutable(buf) {
 // подстрокой где угодно в файле ('12.3.0' в оверлее — не версия).
 // DH1146D16-ZCC10: все языковые записи RT_VERSION, не последняя.
 function peVersionInfo(buf, opts) {
-  const strictPe = !opts || opts.strictPe !== false;
+  const strictPe = opts?.strictPe !== false;
   if (strictPe) {
     if (!isPeExecutable(buf)) return null;
   } else if (!Buffer.isBuffer(buf) || buf.length < 0x40 || buf[0] !== 0x4d || buf[1] !== 0x5a) {
@@ -112,7 +112,7 @@ function peVersionInfo(buf, opts) {
 }
 
 function peEntriesContainVersion(entries, version, matchMode) {
-  if (!entries || !entries.length) return false;
+  if (!entries?.length) return false;
   const want = String(version);
   const matchWant =
     matchMode === 'zero'
@@ -143,7 +143,7 @@ function peEntriesContainVersion(entries, version, matchMode) {
 }
 
 function peBufferContainsVersion(buf, version, opts) {
-  return peEntriesContainVersion(peVersionInfo(buf, opts), version, opts && opts.matchMode);
+  return peEntriesContainVersion(peVersionInfo(buf, opts), version, opts?.matchMode);
 }
 
 function peFileContainsVersion(file, version, opts) {

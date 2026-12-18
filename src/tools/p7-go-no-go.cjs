@@ -31,7 +31,7 @@ function goNoGo(steps) {
     if (s && s.status === 'OK') continue;
     if (s && s.status === 'SKIP' && s.required !== false) skippedRequired.push(s.name);
     else if (s && s.status === 'SKIP') skippedOptional.push(s.name);
-    else failed.push(s && s.name ? s.name : 'шаг без имени/статуса');
+    else failed.push(s?.name ? s.name : 'шаг без имени/статуса');
   }
   const go = failed.length === 0 && skippedRequired.length === 0;
   return { verdict: go ? 'GO' : 'NO-GO', failed, skippedRequired, skippedOptional };

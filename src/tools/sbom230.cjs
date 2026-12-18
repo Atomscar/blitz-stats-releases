@@ -24,10 +24,10 @@ function sha256File(file) {
 // Компоненты — только реальные пакеты с версией; integrity из lock
 // кладётся как хэш SHA-512 (base64 -> hex), если разбирается.
 function componentsFromLock(lock) {
-  const pkgs = (lock && lock.packages) || {};
+  const pkgs = lock?.packages || {};
   const out = [];
   for (const [key, info] of Object.entries(pkgs)) {
-    if (!key || !info || !info.version) continue;
+    if (!key || !info?.version) continue;
     const name = key.replace(/^.*node_modules\//, '');
     const comp = {
       type: 'library',
@@ -52,14 +52,14 @@ function componentsFromLock(lock) {
 
 function buildSbom(lock, opts) {
   const o = opts || {};
-  const root = (lock && lock.packages && lock.packages['']) || {};
+  const root = lock?.packages?.[''] || {};
   const metadata = {
     timestamp: o.timestamp || new Date().toISOString(),
     tools: [{ vendor: 'Blitz Stats', name: 'sbom230', version: '1' }],
     component: {
       type: 'application',
-      name: root.name || (lock && lock.name) || 'blitz-stats',
-      version: root.version || (lock && lock.version) || '0.0.0',
+      name: root.name || lock?.name || 'blitz-stats',
+      version: root.version || lock?.version || '0.0.0',
     },
   };
   if (o.subjectSha256) {
@@ -84,7 +84,7 @@ function buildSbom(lock, opts) {
 function verifySbom(sbom, opts) {
   const o = opts || {};
   const problems = [];
-  if (!sbom || sbom.bomFormat !== 'CycloneDX') problems.push('не CycloneDX SBOM');
+  if (sbom?.bomFormat !== 'CycloneDX') problems.push('не CycloneDX SBOM');
   const comps = sbom && Array.isArray(sbom.components) ? sbom.components : [];
   if (!comps.length) problems.push('SBOM без компонентов');
   for (const c of comps) {
@@ -104,7 +104,7 @@ function verifySbom(sbom, opts) {
     if (!names.includes(must)) problems.push('в SBOM нет обязательного компонента ' + must);
   }
   if (o.subjectSha256) {
-    const props = (sbom && sbom.metadata && sbom.metadata.properties) || [];
+    const props = sbom?.metadata?.properties || [];
     const bound = props.find((p) => p.name === 'blitz:subject-sha256');
     if (!bound) problems.push('SBOM не привязан к хэшу установщика');
     else if (bound.value !== o.subjectSha256) {

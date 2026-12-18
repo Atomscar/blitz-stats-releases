@@ -272,8 +272,7 @@ function requestBudget(opts) {
 }
 const MASTERY_LABELS = ['нет знака', 'III класс', 'II класс', 'I класс', 'Мастер'];
 function masteryVerdict(input) {
-  // DH0206D17-ZLZ12: поля читаются один раз через safeField —
-  // бросающий/flip геттер знака даёт unknown, не исключение.
+  // DH0206D17-ZLZ12: поля читаются один раз через safeField — бросающий/flip геттер знака даёт unknown, не исключение.
   const srcZLZ = input && typeof input === 'object' ? input : {};
   const o = {
     statsMark: Ids.safeField(srcZLZ, 'statsMark'),
@@ -284,8 +283,7 @@ function masteryVerdict(input) {
   /* DH1146D16-ZCA05 строгая форма знака: целое или цифровая строка,
      «4.0»/«+4»/true — не знак, как web resolveMastery. */
   const strictMarkZCA = (v) => {
-    // DH0109D17-ZLO09: канон знака один везде (ZJN02): целое, строка
-    // «4»/«+4»/«4.0»/«4,0», bigint 0..4; «4.5»/true — не знак.
+    // DH0109D17-ZLO09: канон знака один везде (ZJN02): целое, строка «4»/«+4»/«4.0»/«4,0», bigint 0..4; «4.5»/true — не знак.
     const x =
       typeof v === 'string' && /^\+?\d+(?:[.,]0+)?$/.test(v.trim())
         ? Number(v.trim().replace(',', '.'))
@@ -344,7 +342,7 @@ function sessionStreak(history, owner) {
   // часов), хронология по at, а не по порядку массива импорта/синка,
   // режим строкой и числом — один режим.
   const atMsOf = (e) => {
-    const v = e && e.at;
+    const v = e?.at;
     if (typeof v === 'number' && Number.isFinite(v) && v > 0)
       return Math.round(v < 100000000000 ? v * 1000 : v);
     if (typeof v === 'string' && v.trim()) {
@@ -665,7 +663,7 @@ function ratingView(rating) {
 }
 function aggregateExpected(samples, opts) {
   // Явный minBattlesPerTank=0 не заменяется молча на 100; мусор — 100.
-  const minIn = counter(opts && opts.minBattlesPerTank);
+  const minIn = counter(opts?.minBattlesPerTank);
   const minBattles = minIn != null ? minIn : 100;
   // Дедуп как ПА13: один (accountId,tankId) — один сэмпл, побеждает больший по боям (при равенстве — последний); без accountId — один
   // анонимный на танк, отдельных игроков не выдумываем.
@@ -755,9 +753,9 @@ function aggregateExpected(samples, opts) {
   for (const s of deduped.values()) {
     const b = counter(s.battles);
     const tankId = counter(s.tankId);
-    const t =
-      byTank[tankId] ||
-      (byTank[tankId] = {
+    let t = byTank[tankId];
+    if (!t) {
+      t = {
         tankId: tankId,
         battles: 0,
         players: 0,
@@ -768,7 +766,9 @@ function aggregateExpected(samples, opts) {
         frags: 0,
         fragsBattles: 0,
         overflow: false,
-      });
+      };
+      byTank[tankId] = t;
+    }
     // FV07: сумма за safe-integer — не выдуманное точное число:
     // battles насыщается на границе, метрики честно unknown (null).
     const addSafe = (cur, add) => {

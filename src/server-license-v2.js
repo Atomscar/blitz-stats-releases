@@ -15,11 +15,11 @@ const { exportLicenseFile, importLicenseFile } = require('./server-license-core2
 // П25CA-OG01: свежий токен из онлайн-ответа судится серверным временем того же ответа, а не локальными часами ПК (скос >12ч раньше давал bad_server_token оплаченному ключу). Нет serverTime — подписанный iat как якорь: подпись и окно exp-iat проверяет verifyOfflineToken, чужой
 // и поддельный токен по-прежнему отказ. Сохранённый офлайн-токен здесь не судится — для него локальные часы + якорь в main.
 function freshTokenNowMs(data, deps) {
-  const st = sanitizeServerTime(data && data.serverTime);
+  const st = sanitizeServerTime(data?.serverTime);
   let payload = null;
   try {
     payload = JSON.parse(
-      Buffer.from(String((data && data.token) || '').split('.')[0], 'base64url').toString('utf8'),
+      Buffer.from(String(data?.token || '').split('.')[0], 'base64url').toString('utf8'),
     );
   } catch (_e) {
     if (globalThis.__blitzNoteSwallowed) globalThis.__blitzNoteSwallowed(_e);
@@ -27,9 +27,9 @@ function freshTokenNowMs(data, deps) {
   }
   // П28JT-KE04: replay старого токена — не свежий ответ: давность окна >366 дн. или iat раньше якоря минус grace (не кап скоса, OG01 ±30 дн. живы).
   const norm = (v) => (Number.isFinite(v) ? (v >= 1e9 && v < 1e11 ? v * 1000 : v) : NaN);
-  const iat = norm(payload && payload.iat);
-  const exp = norm(payload && payload.exp);
-  const anchor = sanitizeServerTime(deps && deps.licenseLastServerTime);
+  const iat = norm(payload?.iat);
+  const exp = norm(payload?.exp);
+  const anchor = sanitizeServerTime(deps?.licenseLastServerTime);
   const anchorEff = anchor === null ? null : Math.min(anchor, Date.now() + 12 * 3600000);
   if (
     (Number.isFinite(exp) && exp < Date.now() - 366 * DAY_MS) ||
@@ -254,10 +254,7 @@ async function checkLicenseAtStartup(deps, key, fingerprint) {
   // временем (серверный якорь с капом now+12ч), не сырыми часами ПК.
   const effNow230 = Math.max(
     Date.now(),
-    Math.min(
-      sanitizeServerTime(deps && deps.licenseLastServerTime) || 0,
-      Date.now() + 12 * 3600000,
-    ),
+    Math.min(sanitizeServerTime(deps?.licenseLastServerTime) || 0, Date.now() + 12 * 3600000),
   );
   if (stored && !isWeakFp(fingerprint)) {
     const v = verifyOfflineToken(stored, deps.publicKeyJwk || PUBLIC_KEY_JWK, effNow230);
@@ -373,7 +370,7 @@ async function validateLicenseOnline(deps, key, fingerprint) {
     const data = serverAnswer(
       await postJson(deps, '/license/validate', {
         key: key.trim(), // KA06-230
-        fingerprint: fingerprint && fingerprint.fingerprint,
+        fingerprint: fingerprint?.fingerprint,
         components: sanitizedComponents(fingerprint),
       }),
     );

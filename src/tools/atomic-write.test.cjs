@@ -74,7 +74,7 @@ test('EPERM навсегда: честный fallback на прямую запи
     },
   });
   assert.equal(r.atomic, false, 'fallback честно помечен неатомарным');
-  assert.equal(fallbackErr && fallbackErr.code, 'EBUSY', 'вызывающий уведомлён, не молча');
+  assert.equal(fallbackErr?.code, 'EBUSY', 'вызывающий уведомлён, не молча');
   assert.equal(fs.readFileSync(p, 'utf8'), 'new', 'данные всё равно записаны');
   assert.deepEqual(fs.readdirSync(d), ['store.json'], 'tmp убран и при fallback');
   fs.rmSync(d, { recursive: true, force: true });

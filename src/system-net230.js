@@ -41,7 +41,7 @@ async function passRateGateZCF(d, deadlineAt, gateSignal, externalSignal) {
     e.code = 'WG_RATE_LIMIT_LOCAL';
     e.statusCode = 429;
     e.retryAfterMs =
-      granted && granted.pausedUntil
+      granted?.pausedUntil
         ? Math.min(granted.pausedUntil - Date.now(), 300000)
         : granted && granted.queueRetryAfterMs > 0
           ? Math.min(granted.queueRetryAfterMs, 300000)
@@ -101,7 +101,7 @@ async function readErrorBody(res, maxBytes, deadlineAt) {
     for (;;) {
       const { done, value } = await reader.read();
       if (done) break;
-      if (value && value.byteLength) {
+      if (value?.byteLength) {
         const room = maxBytes - total;
         total += value.byteLength;
         if (room > 0) chunks.push(Buffer.from(value.subarray ? value.subarray(0, room) : value));
@@ -110,7 +110,7 @@ async function readErrorBody(res, maxBytes, deadlineAt) {
     }
   } finally {
     clearTimeout(timer);
-    if (capped) { try { const c = reader.cancel(); if (c && c.catch) c.catch(noteSwallowed); } catch (e) { noteSwallowed(e); } }
+    if (capped) { try { const c = reader.cancel(); if (c?.catch) c.catch(noteSwallowed); } catch (e) { noteSwallowed(e); } }
     try { reader.releaseLock(); } catch (e) { noteSwallowed(e); }
   }
   if (timedOut && !capped) throw new Error('error body budget');
@@ -370,7 +370,7 @@ function createSystemFetchJson(deps) {
     urlObj.hostname = urlObj.hostname.replace(/\.$/, ''); canonPathZDK(urlObj); /* DH1334D16-ZDK01 */ // П29RR29-RR03 хвостовая точка — тот же хост дедупа GET
     const key = urlObj.toString();
     const timeout = timeoutOr(timeoutMs, 12000);
-    if (signal && signal.aborted) {
+    if (signal?.aborted) {
       const e = new Error('aborted');
       e.name = 'AbortError';
       e.code = 'ABORT_ERR'; // ПDH0126D16-TC01
@@ -450,7 +450,7 @@ function createSystemPostJson(deps) {
           status: res && typeof res.status === 'number' ? res.status : 0,
           body,
           retryAfter:
-            res && res.headers && typeof res.headers.get === 'function'
+            res?.headers && typeof res.headers.get === 'function'
               ? res.headers.get('retry-after')
               : null,
         }; // П24BL-NJ07
@@ -611,7 +611,7 @@ function createSystemPostForm(deps) {
     const key = urlObj.toString() + '\n' + new URLSearchParams(sortedForm).toString();
     const timeout = timeoutOr(timeoutMs, 12000);
     const entry = inflightWrapperPost.get(key);
-    if (signal && signal.aborted) { const e = new Error('aborted'); e.name = 'AbortError'; e.code = 'ABORT_ERR'; throw e; } /* ПDH1546D16-ZEZ03 */
+    if (signal?.aborted) { const e = new Error('aborted'); e.name = 'AbortError'; e.code = 'ABORT_ERR'; throw e; } /* ПDH1546D16-ZEZ03 */
     if (!entry || entry.dead) { const liveExtraZCF = joinLiveExtra(inflightWrapperPostExtra, key, timeout, signal); if (liveExtraZCF) return liveExtraZCF; } // ПDH1149D16-ZCF03
     if (entry && !entry.dead) {
       if (Date.now() + timeout > entry.deadlineAt + 50)

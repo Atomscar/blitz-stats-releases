@@ -57,7 +57,7 @@ test('116/BX4: 3000 битых входов через ipc-validate/settings/sta
     const channel =
       rng() < 0.7
         ? channels[Fixtures.randInt(rng, 0, channels.length - 1)]
-        : String(input && input.channel ? input.channel : input);
+        : String(input?.channel ? input.channel : input);
     let verdict;
     assert.doesNotThrow(() => {
       verdict = IpcValidate.validateIpcPayload(channel, [input]);

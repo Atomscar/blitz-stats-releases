@@ -515,10 +515,9 @@ function createWiring230(deps) {
         return {
           ok: false,
           reason: 'render-failed',
-          message:
-            err && err.code
-              ? exportWriteErrorMessage(err)
-              : 'Не удалось сделать карточку: ' + scrubErrorText(err), // П26EM-VF09
+          message: err?.code
+            ? exportWriteErrorMessage(err)
+            : 'Не удалось сделать карточку: ' + scrubErrorText(err), // П26EM-VF09
         };
       }
     }
@@ -584,10 +583,9 @@ function createWiring230(deps) {
           result: {
             ok: false,
             reason: 'card-data-failed',
-            message:
-              err && err.code
-                ? exportWriteErrorMessage(err)
-                : 'Не удалось сделать карточку: ' + scrubErrorText(err), // П26EM-VF09
+            message: err?.code
+              ? exportWriteErrorMessage(err)
+              : 'Не удалось сделать карточку: ' + scrubErrorText(err), // П26EM-VF09
           },
         };
       }
@@ -651,10 +649,9 @@ function createWiring230(deps) {
         return {
           ok: false,
           reason: 'card-data-failed',
-          message:
-            err && err.code
-              ? exportWriteErrorMessage(err)
-              : 'Не удалось сделать карточку: ' + scrubErrorText(err), // П26EM-VF09
+          message: err?.code
+            ? exportWriteErrorMessage(err)
+            : 'Не удалось сделать карточку: ' + scrubErrorText(err), // П26EM-VF09
         };
       }
       return deliver(

@@ -194,7 +194,7 @@ test('проводка: main не вырос, grounding в build.files, пуст
   assert.match(main, /Pm228\.validateAiLongText\(text, prompt, uiLang\(\)\)/); // DH2114-M1
   assert.match(main, /история копится, периоды 7\/30\/90 ещё не накоплены/);
   const pkg = JSON.parse(fs.readFileSync(path.join(SRC, 'package.json'), 'utf8'));
-  const files = JSON.stringify(pkg.build && pkg.build.files);
+  const files = JSON.stringify(pkg.build?.files);
   assert.match(files, /ai-grounding230\.js/);
   for (const rel of ['ai-grounding230.js', 'section-a12.js', 'section-a12-core.js']) {
     const src = fs.readFileSync(path.join(SRC, rel), 'utf8');

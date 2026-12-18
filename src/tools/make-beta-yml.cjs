@@ -54,13 +54,7 @@ function makeBetaYml(latestText, betaVersion, nowIso, betaMeta) {
   // П26DU-TD05: форма строго x.y.z-beta.N без ведущих нулей, как
   // обещает текст ошибки и принимает установщик; foo/alpha/rc и
   // beta без номера канал не получают.
-  if (
-    !beta ||
-    !beta.pre ||
-    beta.pre.length !== 2 ||
-    beta.pre[0] !== 'beta' ||
-    !/^(0|[1-9]\d*)$/.test(beta.pre[1])
-  ) {
+  if (beta.pre?.length !== 2 || beta.pre[0] !== 'beta' || !/^(0|[1-9]\d*)$/.test(beta.pre[1])) {
     throw new Error(
       'бета-версия должна быть prerelease вида 2.2.8-beta.1 (строгий semver, без leading-zero), получено: ' +
         betaVersion,

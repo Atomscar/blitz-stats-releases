@@ -39,14 +39,14 @@ async function fuzz(data) {
   let result = null;
   let errorText = '';
   try {
-    result = IpcValidate.validateIpcPayload(channel, parsed && parsed.args ? parsed.args : parsed);
+    result = IpcValidate.validateIpcPayload(channel, parsed?.args ? parsed.args : parsed);
   } catch (e) {
-    errorText = e && e.message ? e.message : String(e);
+    errorText = e?.message ? e.message : String(e);
   }
   try {
     Pickle.parsePickleTuple(new Uint8Array(data));
   } catch (e) {
-    errorText += ' ' + (e && e.message ? e.message : String(e));
+    errorText += ' ' + (e?.message ? e.message : String(e));
   }
   const violations = Oracles.checkAll(result, errorText, { prototypeBefore: before });
   if (violations.length > 0) {

@@ -387,8 +387,8 @@ function writeEvidenceBundle(dir, opts) {
     debugId:
       f.debugId ||
       (Buffer.isBuffer(f.bytes)
-        ? (symModuleDebugId(f.bytes.toString('utf8', 0, Math.min(f.bytes.length, 4096))) || {})
-            .debugId || null
+        ? symModuleDebugId(f.bytes.toString('utf8', 0, Math.min(f.bytes.length, 4096)))?.debugId ||
+          null
         : null),
     sha256:
       f.sha256 ||

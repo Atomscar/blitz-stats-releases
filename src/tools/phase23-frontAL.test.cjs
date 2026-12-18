@@ -38,7 +38,7 @@ function extractCarry(html) {
     'window',
     html.slice(a, b) + '\n}; return carryDragHtml;',
   )(
-    (t) => (t && t.tankId) || null,
+    (t) => t?.tankId || null,
     (v) => String(v == null ? '' : v),
     (t) => t.name,
     () => '',

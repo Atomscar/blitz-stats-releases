@@ -323,6 +323,6 @@ async function main() {
 }
 
 main().catch((e) => {
-  console.error('[integrity] ОШИБКА: ' + ((e && e.message) || e));
+  console.error('[integrity] ОШИБКА: ' + (e?.message || e));
   process.exit(1);
 });

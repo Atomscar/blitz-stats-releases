@@ -186,7 +186,7 @@ async function applyFusesFailHard() {
   const { setFuses } = require('./set-fuses.js');
   try {
     const res = await setFuses(exePath);
-    if (res && res.skipped) {
+    if (res?.skipped) {
       // exe существует, но setFuses его пропустил — не должно случаться;
       // считаем это ошибкой, а не молчаливым пропуском.
       throw new Error('setFuses вернул skipped при существующем exe: ' + exePath);

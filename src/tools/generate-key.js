@@ -194,6 +194,6 @@ function main() {
 try {
   process.exit(main());
 } catch (e) {
-  console.error('ОШИБКА: ' + (e && e.message ? e.message : e));
+  console.error('ОШИБКА: ' + (e?.message ? e.message : e));
   process.exit(1);
 }

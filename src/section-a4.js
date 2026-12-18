@@ -394,7 +394,7 @@ function renderAccountCardSvg(data) {
     })
     .join('');
   // П23AV-DZ02: «1 бой / 2 боя / 5 боёв», не фиксированное «боёв».
-  const sesBattles = Number(d.session && d.session.battles);
+  const sesBattles = Number(d.session?.battles);
   const sesWord =
     Number.isInteger(sesBattles) && sesBattles % 10 === 1 && sesBattles % 100 !== 11
       ? 'бой'
@@ -634,7 +634,7 @@ function createNotifier(deps) {
       }
       if (failed) return null; // ПDH0314D16-UG01 синхронный failed — не «показано»: вызывающий не ставит отметку и не удаляет pending
       if (syncCloseZBV) { callOnFailed(); return null; } /* DH1129D16-ZBV01 синхронный close при show — не показано, дедуп не ставится, повтор взводится */
-      if (!released) { while (live.size >= 20) { let victim = null; for (const [old, rec] of live) if (!(rec && rec.keep)) { victim = old; break; } evict(victim != null ? victim : live.keys().next().value); } live.set(n, { at: nowMs, keep: !!(dedupeKey && dedupeKey.startsWith('event:update:')) }); } // DH1109D16-ZBL05 кап live вытесняет сначала не-keep, тост обновления бережётся как в closeAll
+      if (!released) { while (live.size >= 20) { let victim = null; for (const [old, rec] of live) if (!(rec?.keep)) { victim = old; break; } evict(victim != null ? victim : live.keys().next().value); } live.set(n, { at: nowMs, keep: !!(dedupeKey?.startsWith('event:update:')) }); } // DH1109D16-ZBL05 кап live вытесняет сначала не-keep, тост обновления бережётся как в closeAll
       if (dedupeKey) {
         // П25DI-RW05: кап вытесняет сначала короткоживущие записи;
         // 12-часовые итоги/обновление держатся до своего срока.
@@ -657,7 +657,7 @@ function createNotifier(deps) {
   };
   notify.closeAll = () => {
     for (const [n, rec] of [...live]) {
-      if (rec && rec.keep) continue;
+      if (rec?.keep) continue;
       live.delete(n);
       closedByUs.add(n);
       try {

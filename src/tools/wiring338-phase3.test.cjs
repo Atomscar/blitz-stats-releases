@@ -21,7 +21,7 @@ test('338 проводка: обёртка IPC стоит до регистра�
   const early = [...before.matchAll(/ipcMain\.handle\('([^']+)'/g)].map((m) => m[1]);
   assert.deepEqual(early, ['widget-pong']);
   assert.ok(before.includes("validateIpcPayload('widget-pong'"));
-  assert.ok(before.includes('e.senderFrame'));
+  assert.ok(before.includes('e?.senderFrame'));
 });
 
 test('338 проводка: нет ipcMain.on/once мимо обёртки', () => {
@@ -32,7 +32,7 @@ test('338 проводка: нет ipcMain.on/once мимо обёртки', () 
 });
 
 test('338 безопасность: senderFrame+payload+permission deny-all в main', () => {
-  assert.ok(main.includes('e.senderFrame && e.senderFrame.url'));
+  assert.ok(main.includes('e?.senderFrame?.url'));
   // DH1926D16-ZHM03: точный каталог renderer, не любой file://.
   assert.ok(main.includes('PermissionPolicy230.isLocalOrigin(u)'));
   assert.ok(!main.includes("u.startsWith('file://')"));

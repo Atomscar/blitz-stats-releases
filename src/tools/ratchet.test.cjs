@@ -52,7 +52,7 @@ function capFor(rel) {
   if (baseline.grandfathered[rel] !== undefined) return baseline.grandfathered[rel];
   if (rel.startsWith('renderer/')) {
     const name = rel.slice('renderer/'.length);
-    if (!name.includes('/')) return (baseline.grandfatheredRenderer || {})[name];
+    if (!name.includes('/')) return baseline.grandfatheredRenderer?.[name];
   }
   return undefined;
 }
@@ -87,7 +87,7 @@ test('С4/ПIC9: grandfathered cap = факт, новые модули ≤600 с
       // была только в ветке ≤600, поэтому дедуп Ф38 поднял каноны
       // (diagnostics-scrub230 +2549 байт) мимо ratchet.test, а упал
       // только П25BS-01. Люфт на regrow запрещён и по байтам.
-      const byteCapG = (baseline.byteCaps || {})[rel];
+      const byteCapG = baseline.byteCaps?.[rel];
       if (byteCapG !== undefined && fs.statSync(filePath).size !== byteCapG) {
         violations.push(
           rel +
@@ -117,7 +117,7 @@ test('С4/ПIC9: grandfathered cap = факт, новые модули ≤600 с
       // Фаза 32: byteCaps — поименные капы байт модулей ≤600 строк,
       // но >40000 байт (решение владельца 17 Dec 2026, cap = факт,
       // дальше только вниз; общий лимит 40000 не поднят).
-      const byteCap = (baseline.byteCaps || {})[rel];
+      const byteCap = baseline.byteCaps?.[rel];
       if (byteCap !== undefined) {
         if (bytes !== byteCap) {
           violations.push(rel + ': ' + bytes + ' байт != byteCap ' + byteCap + ' (cap = факт)');

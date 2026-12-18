@@ -52,7 +52,7 @@ function checkBadFixProtocol(body, opts) {
   if (!hasPositive(text, /соседн.*инвариант|neighbour|neighbor.*invariant/i)) {
     problems.push('нет теста соседних инвариантов');
   }
-  const golden = (opts && opts.changedGolden) || [];
+  const golden = opts?.changedGolden || [];
   if (golden.length && !/golden/i.test(text)) {
     problems.push('golden изменились (' + golden.join(', ') + '), а в PR про golden ни слова');
   }

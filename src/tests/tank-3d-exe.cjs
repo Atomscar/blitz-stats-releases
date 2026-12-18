@@ -127,7 +127,7 @@ function check(name, ok, extra) {
         .catch(() => '');
       throw new Error(
         '#tabMain не появился за 60 c (' +
-          String(e && e.message ? e.message : e).slice(0, 120) +
+          String(e?.message ? e.message : e).slice(0, 120) +
           '); ошибки страницы: ' +
           (errs.slice(0, 3).join(' | ') || 'нет') +
           '; текст страницы: ' +
@@ -156,7 +156,7 @@ function check(name, ok, extra) {
     const src = await img.getAttribute('src');
     check(
       'референс-фото — локальный офлайн-файл',
-      src && src.includes('assets/offline/tanks/big/1.webp'),
+      src?.includes('assets/offline/tanks/big/1.webp'),
       'src=' + src,
     );
     const natW = await img.evaluate((el) => el.naturalWidth);

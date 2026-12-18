@@ -255,7 +255,7 @@ async function launchApp(opts = {}) {
   if (!rmOn) throw new Error('reduced-motion не включился в дыме');
   await mainPage.waitForLoadState('domcontentloaded');
   await dismissWhatsNew(mainPage);
-  if (opts.seed && opts.seed.account) {
+  if (opts.seed?.account) {
     const nick = await mainPage.evaluate(() =>
       window.blitz.getState().then((s) => (s.account ? s.account.nickname : null)),
     );

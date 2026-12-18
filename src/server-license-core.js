@@ -252,7 +252,7 @@ function hasDuplicateJsonKeys(text) {
       let k = j + 1;
       while (k < text.length && /\s/.test(text[k])) k++;
       const top = stack[stack.length - 1];
-      if (top && top.obj && text[k] === ':') {
+      if (top?.obj && text[k] === ':') {
         let key;
         try {
           key = JSON.parse(text.slice(i, j + 1));
@@ -393,7 +393,7 @@ function verifyOfflineToken(token, publicKeyJwk, nowMs) {
       payload.aud !== 'blitz-stats-license' ||
       typeof payload.kid !== 'string' ||
       !payload.kid ||
-      (publicKeyJwk && publicKeyJwk.kid && payload.kid !== publicKeyJwk.kid) ||
+      (publicKeyJwk?.kid && payload.kid !== publicKeyJwk.kid) ||
       typeof payload.keyId !== 'string' ||
       !/^[0-9a-f]{16}$/.test(payload.keyId) || // П25BZ-OE08 keyId сервера — 16 hex, не 4000 символов
       typeof payload.plan !== 'string' ||
@@ -496,7 +496,7 @@ function verifyOfflineToken(token, publicKeyJwk, nowMs) {
 const MAX_BODY_BYTES = 65536;
 async function readBodyCappedJson(res) {
   const reader =
-    res && res.body && typeof res.body.getReader === 'function' ? res.body.getReader() : null;
+    res?.body && typeof res.body.getReader === 'function' ? res.body.getReader() : null;
   if (!reader) {
     if (res && typeof res.text === 'function') {
       const text = await res.text();
@@ -551,7 +551,7 @@ async function postJson(deps, path, body, timeoutMs) {
     2147483647, // ПDU-CZAS4-230: потолок setTimeout
     Number.isFinite(timeoutMs) && timeoutMs > 0
       ? timeoutMs
-      : Number.isFinite(deps && deps.timeoutMs) && deps.timeoutMs > 0
+      : Number.isFinite(deps?.timeoutMs) && deps.timeoutMs > 0
         ? deps.timeoutMs
         : 8000,
   );
@@ -783,10 +783,10 @@ function tokenMatchesPcInner(payload, fingerprint) {
   // DH1009-EL03: слабый отпечаток токен не оживляет даже по точному
   // хэшу (тот же гейт, что checkLicenseAtStartup GX03).
   if (fingerprint && typeof fingerprint === 'object' && isWeakFp(fingerprint)) return false;
-  const want = payload && payload.fingerprint;
+  const want = payload?.fingerprint;
   // ПЛИЦ2-230: fingerprint в токене обязателен — токен без привязки чужому ПК не подходит (импорт чужой резервной копии закрыт).
   if (!want || typeof want !== 'string' || !/^[0-9a-f]{64}$/i.test(want)) return false;
-  if (!tokenComponentsWellFormed(payload && payload.components)) return false; // ПDH1149D16-ZCD01 сырой набор не подходит ни одному ПК
+  if (!tokenComponentsWellFormed(payload?.components)) return false; // ПDH1149D16-ZCD01 сырой набор не подходит ни одному ПК
   // DH1804D16-ZGE01/ZGE03: компоненты токена без двух настоящих ядер
   // (пустые, заглушки, fallback-only) не подходят ни одному ПК и по
   // точному хэшу; константа пустого набора — не идентичность.
@@ -803,11 +803,10 @@ function tokenMatchesPcInner(payload, fingerprint) {
     !tokenComponentsConsistent(want, payload.components)
       ? Fingerprint._combinedHash(payload.components).toLowerCase()
       : want; // ПDH1149D16-ZCD01 дрейф: эффективная идентичность — компоненты
-  const have =
-    typeof fingerprint === 'string' ? fingerprint : fingerprint && fingerprint.fingerprint;
+  const have = typeof fingerprint === 'string' ? fingerprint : fingerprint?.fingerprint;
   if (have && String(have).toLowerCase() === wantEff.toLowerCase()) return true; // ПDH1149D16-ZCD01
   // ПAN3-230: замена одного компонента (диск/плата) не убивает токен: если в подписанном payload есть компоненты, действует правило 2-of-3,
-  const wantComps = payload && payload.components;
+  const wantComps = payload?.components;
   const haveComps = fingerprint && typeof fingerprint === 'object' && fingerprint.components;
   if (wantComps && haveComps) {
     // KO06-230 + DH1804D16-ZGE01: один хэш ×3 и хэши заглушек — не
@@ -872,7 +871,7 @@ function sanitizedComponents(fingerprint) {
 }
 function sanitizedComponentsInner(fingerprint) {
   const src =
-    fingerprint && fingerprint.components && typeof fingerprint.components === 'object'
+    fingerprint?.components && typeof fingerprint.components === 'object'
       ? fingerprint.components
       : null;
   if (!src) return {};

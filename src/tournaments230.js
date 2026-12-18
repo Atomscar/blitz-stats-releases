@@ -18,8 +18,7 @@ const statusOfKF = (e) => {
   return Number.isInteger(n) ? n : null;
 };
 const terminal4xxKF = (e) => {
-  if (e && e.wgBodyError)
-    return true; /* DH1334D16-ZDK02 детерминированная ошибка телом не ретраится */
+  if (e?.wgBodyError) return true; /* DH1334D16-ZDK02 детерминированная ошибка телом не ретраится */
   const st = statusOfKF(e);
   return st != null && st >= 400 && st < 500 && st !== 408 && st !== 429;
 };
@@ -178,7 +177,7 @@ function createTournamentLoader(deps) {
       return {
         ok: false,
         state: 'no-source',
-        message: 'Не удалось прочитать аккаунт/ключ: ' + scrubMsg(e && e.message),
+        message: 'Не удалось прочитать аккаунт/ключ: ' + scrubMsg(e?.message),
       };
     }
     const accountId = account ? canonIdKF(account.account_id) : null;
@@ -228,7 +227,7 @@ function createTournamentLoader(deps) {
       let curKey = '';
       try {
         const kr = typeof d.requireApiKey === 'function' ? d.requireApiKey() : null;
-        curKey = kr && kr.ok && typeof kr.key === 'string' ? kr.key.trim() : '';
+        curKey = kr?.ok && typeof kr.key === 'string' ? kr.key.trim() : '';
       } catch (_e) {
         curKey = '';
       }
@@ -311,7 +310,7 @@ function createTournamentLoader(deps) {
       try {
         nowAccount = typeof d.getAccount === 'function' ? d.getAccount() : null;
         const kr2 = typeof d.requireApiKey === 'function' ? d.requireApiKey() : null;
-        nowKey = kr2 && kr2.ok && typeof kr2.key === 'string' ? kr2.key.trim() : '';
+        nowKey = kr2?.ok && typeof kr2.key === 'string' ? kr2.key.trim() : '';
       } catch (_e) {
         nowAccount = null;
       }
@@ -385,8 +384,7 @@ function createTournamentLoader(deps) {
         return {
           ok: false,
           state: 'save-failed',
-          message:
-            'Турниры загружены, но не сохранились: ' + scrubMsg(saveError && saveError.message),
+          message: 'Турниры загружены, но не сохранились: ' + scrubMsg(saveError?.message),
           tournaments: value,
         };
       return { ok: true, state: 'loaded', tournaments: value };

@@ -302,7 +302,7 @@ function checkPackCompleteness(rootDir, mirrorPkgPath) {
   const pkgPath = path.join(rootDir, 'package.json');
   const pkg = JSON.parse(fs.readFileSync(pkgPath, 'utf8'));
   // HE12-230: нестроковый/не-массив build.files — ok:false, не throw.
-  const rawPatterns = pkg.build && pkg.build.files;
+  const rawPatterns = pkg.build?.files;
   const patterns = [];
   if (!Array.isArray(rawPatterns)) errors.push('build.files не массив в ' + pkgPath);
   for (const pattern of Array.isArray(rawPatterns) ? rawPatterns : []) {
@@ -700,7 +700,7 @@ function checkPackCompleteness(rootDir, mirrorPkgPath) {
     // CW28-230: корневой package.json-делегат без build — зеркало только
     // по версии (дрейф версии ловится ниже), build.files сравниваем
     // только когда у зеркала он есть.
-    const mirrorFiles = mirror.build && mirror.build.files;
+    const mirrorFiles = mirror.build?.files;
     const a = patterns.slice().sort();
     const b = (mirrorFiles || []).slice().sort();
     if (mirrorFiles && JSON.stringify(a) !== JSON.stringify(b)) {

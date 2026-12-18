@@ -726,7 +726,7 @@ function applySettingsBackup(store, parsed) {
       region: docRegion, /* DH1054D16-ZBK02 регион только из файла */
     };
   }
-  if (boundOk && isObj(next.settings.questsByAccount) /* П29PC29-PC02 только запись владельца привязки, чужие названы пропуском */ && clean.applied.includes('questsByAccount')) { const ownIdPC = docCanonId != null ? docCanonId : curCanonId; const ownRegPC = docRegion || curRegion; const keptPC = {}; let alienPC = 0; for (const k of Object.keys(next.settings.questsByAccount)) { const km = /^(\d{1,16})(?::([a-z]+))?$/.exec(k); const kReg = km && km[2] ? km[2].replace(/^com$/, 'na') : 'eu'; if (ownIdPC != null && km && canonAccountId230(km[1]) === ownIdPC && (!ownRegPC || kReg === ownRegPC)) defData(keptPC, km[2] ? ownIdPC + ':' + kReg : String(ownIdPC), next.settings.questsByAccount[k]); else alienPC++; } next.settings.questsByAccount = keptPC; if (alienPC) skipped.push({ field: 'questsByAccount', reason: 'записи квестов чужих аккаунтов не применены: ' + alienPC }); }
+  if (boundOk && isObj(next.settings.questsByAccount) /* П29PC29-PC02 только запись владельца привязки, чужие названы пропуском */ && clean.applied.includes('questsByAccount')) { const ownIdPC = docCanonId != null ? docCanonId : curCanonId; const ownRegPC = docRegion || curRegion; const keptPC = {}; let alienPC = 0; for (const k of Object.keys(next.settings.questsByAccount)) { const km = /^(\d{1,16})(?::([a-z]+))?$/.exec(k); const kReg = km?.[2] ? km[2].replace(/^com$/, 'na') : 'eu'; if (ownIdPC != null && km && canonAccountId230(km[1]) === ownIdPC && (!ownRegPC || kReg === ownRegPC)) defData(keptPC, km[2] ? ownIdPC + ':' + kReg : String(ownIdPC), next.settings.questsByAccount[k]); else alienPC++; } next.settings.questsByAccount = keptPC; if (alienPC) skipped.push({ field: 'questsByAccount', reason: 'записи квестов чужих аккаунтов не применены: ' + alienPC }); }
   const sessionRaw = Pm228.sanitizeImportedSession(doc.session);
   // П28JN-ZX03 + П28MR28-MR03 (остаток MG01/ZX03): владелец внутри
   // файла — каноном пакетного валидатора; чужие не применяются.
@@ -981,7 +981,7 @@ function applySettingsBackup(store, parsed) {
   // совпадении привязки; формы валидируются белым списком, битое — skipped.
   if (doc.vehiclesColumns !== undefined && doc.vehiclesColumns !== null) { /* ПDH2009D16-ZIB01 */
     const colsQF = cleanColsRP(doc.vehiclesColumns); // П29RP29-RP02 белый список как web
-    if ((Array.isArray(doc.vehiclesColumns) && doc.vehiclesColumns.length === 0) || (colsQF && colsQF.length)) { next.vehiclesColumns = Array.isArray(doc.vehiclesColumns) && doc.vehiclesColumns.length === 0 ? null : colsQF; /* ПDH2009D16-ZIB01 null QF = отсутствует */ applied.push('vehiclesColumns'); if (Array.isArray(doc.vehiclesColumns) && colsQF.length < new Set(doc.vehiclesColumns).size) skipped.push({ field: 'vehiclesColumns', reason: 'отброшено неизвестных/лишних колонок ' + (new Set(doc.vehiclesColumns).size - colsQF.length) + ' (белый список, кап 24)' }); } // П29RP29-RP04
+    if ((Array.isArray(doc.vehiclesColumns) && doc.vehiclesColumns.length === 0) || (colsQF?.length)) { next.vehiclesColumns = Array.isArray(doc.vehiclesColumns) && doc.vehiclesColumns.length === 0 ? null : colsQF; /* ПDH2009D16-ZIB01 null QF = отсутствует */ applied.push('vehiclesColumns'); if (Array.isArray(doc.vehiclesColumns) && colsQF.length < new Set(doc.vehiclesColumns).size) skipped.push({ field: 'vehiclesColumns', reason: 'отброшено неизвестных/лишних колонок ' + (new Set(doc.vehiclesColumns).size - colsQF.length) + ' (белый список, кап 24)' }); } // П29RP29-RP04
     else skipped.push({ field: 'vehiclesColumns', reason: 'битый выбор колонок техники в файле' });
   }
   if (doc.muted !== undefined) { if (typeof doc.muted === 'boolean') { next.muted = doc.muted; applied.push('muted'); } else skipped.push({ field: 'muted', reason: 'небулев muted в файле' }); }
@@ -989,7 +989,7 @@ function applySettingsBackup(store, parsed) {
   if (boundOk && doc.dailyBase !== undefined && doc.dailyBase !== null) { /* ПDH2009D16-ZIB01 */
     const dbQF = doc.dailyBase;
     const dbCleanRP = dbQF && !alienMR3(dbQF) ? cleanDailyBaseRP(dbQF) : null; // П29RP29-RP01 реальная дата, не будущее, wins<=battles, урон>=0
-    if (dbCleanRP) { next.dailyBase = dbCleanRP.out; /* ПDH2009D16-ZIB01 */ applied.push('dailyBase'); if (dbCleanRP && dbCleanRP.dropped) skipped.push({ field: 'dailyBase', reason: 'отброшено невалидных полей базы дня ' + dbCleanRP.dropped }); }
+    if (dbCleanRP) { next.dailyBase = dbCleanRP.out; /* ПDH2009D16-ZIB01 */ applied.push('dailyBase'); if (dbCleanRP?.dropped) skipped.push({ field: 'dailyBase', reason: 'отброшено невалидных полей базы дня ' + dbCleanRP.dropped }); }
     else skipped.push({ field: 'dailyBase', reason: 'битая или чужая база дня в файле' });
   }
   if (boundOk && doc.celebrated !== undefined) {

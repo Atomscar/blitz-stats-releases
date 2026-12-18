@@ -103,7 +103,7 @@ function maskNonSpec(src) {
             const dot = skipWsBack(id.start - 1);
             if (out[dot] === '.') {
               const owner = identAt(skipWsBack(dot - 1));
-              if (owner && owner.word.endsWith('require')) return true;
+              if (owner?.word.endsWith('require')) return true;
             }
           }
         }
@@ -111,7 +111,7 @@ function maskNonSpec(src) {
       // __dirname \s* + \s*$
       if (out[p] === '+') {
         const id = identAt(skipWsBack(p - 1));
-        if (id && id.word.endsWith('__dirname')) return true;
+        if (id?.word.endsWith('__dirname')) return true;
       }
       const tail = identAt(p);
       if (tail) {
@@ -542,7 +542,7 @@ function extractModuleSpecs(src) {
     'g',
   );
   let m;
-  while ((m = callRe.exec(src)) !== null) {
+  for (m = callRe.exec(src); m !== null; m = callRe.exec(src)) {
     let i = callRe.lastIndex;
     let depth = 1;
     let quote = null;
@@ -608,7 +608,7 @@ function extractJoinDirnameLiterals(src) {
     'g',
   );
   let m;
-  while ((m = callRe.exec(src)) !== null) {
+  for (m = callRe.exec(src); m !== null; m = callRe.exec(src)) {
     // Сбалансированный скан вызова от '(' после имени; для
     // require('path').join — от скобки join, не require. /* DH1829D16-ZGO06 */
     let i = src.indexOf('(', m.index + m[0].lastIndexOf('__dirname') - 1);

@@ -34,7 +34,7 @@ function createRecorder(deps) {
     }
   }
   function readMarker(attempt) {
-    if (!attempt || !attempt.attemptId || !d.installDir) return null;
+    if (!attempt?.attemptId || !d.installDir) return null;
     const fileName = Core.markerFileName(attempt.attemptId);
     if (!fileName) return null;
     // П25CD-OR03: маркер backup по построению NSIS — снимок
@@ -76,7 +76,7 @@ function createRecorder(deps) {
         }
         if (!best || (phaseRank[marker.phase] || 0) > (phaseRank[best.phase] || 0)) best = marker;
       } catch (e) {
-        if (!e || e.code !== 'ENOENT') note(e);
+        if (e?.code !== 'ENOENT') note(e);
       }
     }
     // П25CS-QG03: разные терминальные фазы — спор доказательств,
@@ -100,7 +100,7 @@ function createRecorder(deps) {
     }
   }
   function removeMarkers(attempt) {
-    if (!attempt || !attempt.attemptId || !d.installDir) return;
+    if (!attempt?.attemptId || !d.installDir) return;
     if (!journalSaved()) return;
     const fileName = Core.markerFileName(attempt.attemptId);
     if (!fileName) return;
@@ -113,7 +113,7 @@ function createRecorder(deps) {
       try {
         fs.unlinkSync(markerPath);
       } catch (e) {
-        if (!e || e.code !== 'ENOENT') note(e);
+        if (e?.code !== 'ENOENT') note(e);
       }
     }
   }
@@ -188,9 +188,9 @@ function createRecorder(deps) {
           ' -> ' +
           last.toVersion +
           ' outcome=' +
-          (classified && classified.outcome) +
+          classified?.outcome +
           ' installerPhase=' +
-          ((classified && classified.installerPhase) || 'none'),
+          (classified?.installerPhase || 'none'),
       );
       if (
         classified &&

@@ -357,7 +357,7 @@ if (betaYmlPath || betaSigPath) {
       const betaCapZCC =
         betaM &&
         ([betaM[1], betaM[2], betaM[3]].some((n) => Number(n) > 65535) || Number(betaM[5]) > 65535);
-      if (!betaM || !betaM[4] || !betaM[4].startsWith('beta.'))
+      if (!betaM?.[4]?.startsWith('beta.'))
         fail(`beta.yml: version=${betaVer || '(нет)'} — нужна x.y.z-beta.N`);
       else if (betaCapZCC)
         fail(`beta.yml: версия ${betaVer} вне капа 65535 ядра/prerelease установщика`);
@@ -903,6 +903,6 @@ async function main() {
 main()
   .then((code) => process.exit(code || 0))
   .catch((e) => {
-    console.error(`FAIL: неожиданная ошибка: ${e && e.stack ? e.stack : e}`);
+    console.error(`FAIL: неожиданная ошибка: ${e?.stack ? e.stack : e}`);
     process.exit(1);
   });

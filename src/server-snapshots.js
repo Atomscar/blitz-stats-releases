@@ -18,8 +18,8 @@
   function pctEdgeCount(wins, battles) { if (typeof wins !== 'number' || typeof battles !== 'number' || !Number.isFinite(wins) || !Number.isFinite(battles) || battles <= 0 || wins < 0 || wins > battles) return null; var v = round2((100 * wins) / battles); return wins < battles && v >= 100 ? 99.99 : wins > 0 && v <= 0 ? 0.01 : v; }
   var { snapshotEntry, propOrThrow, PROP_THROW } = Clean;
   // П28LB28-LH06: зануление по дельте не уничтожает сырое значение (secondaryRaw): следующий merge восстанавливает и пересчитывает по полному набору — группировка слияний итог не меняет.
-  var SEC_LB = ['frags', 'xp', 'shots', 'hits', 'survived']; var stashSecLB = function (e, k) { if (e && e[k] != null) { e.secondaryRaw = e.secondaryRaw || {}; e.secondaryRaw[k] = e[k]; e[k] = null; } }; var restoreSecLB = function (e) { if (e && e.secondaryRaw) { var hadHitsOS = e.hits != null; SEC_LB.forEach((k) => { if (e[k] == null && e.secondaryRaw[k] != null) e[k] = e.secondaryRaw[k]; }); if (e.hits != null && e.shots != null && e.hits > e.shots) stashSecLB(e, hadHitsOS ? 'shots' : 'hits'); } return e; }; /* П28OS28-OS03 пара hits<=shots и после восстановления secondaryRaw: невозможная пара не показывается, сырое значение сохраняется */ var clearSecLB = function (e) { if (e && e.secondaryRaw) { SEC_LB.forEach((k) => { if (e[k] != null) delete e.secondaryRaw[k]; }); if (!Object.keys(e.secondaryRaw).length) delete e.secondaryRaw; } };
-  function canonRegionSnap(v) { var r = typeof v === 'string' ? v.trim().toLowerCase() : ''; return r === 'com' ? 'na' : ['eu', 'na', 'asia', 'ru'].includes(r) ? r : null; /* DH1906D16-ZHE01 */ /* П28NP28-NP04 неизвестный регион — неизвестная метка */ } var oneRegionSeries = function (out, keepRegion) { var dates = Object.keys(out).sort(), keep = canonRegionSnap(keepRegion); /* П28NS28-NS05 регион потребителя главнее свежайшей записи */ for (var i = dates.length - 1; i >= 0 && !keep; i--) keep = canonRegionSnap(out[dates[i]] && out[dates[i]].region); if (keep) dates.forEach((d) => { var r = canonRegionSnap(out[d] && out[d].region); if (r && r !== keep) delete out[d]; }); return out; } // П28JZ-KK03/KK04 серия одного региона (свежайший известный), legacy без региона живёт
+  var SEC_LB = ['frags', 'xp', 'shots', 'hits', 'survived']; var stashSecLB = function (e, k) { if (e && e[k] != null) { e.secondaryRaw = e.secondaryRaw || {}; e.secondaryRaw[k] = e[k]; e[k] = null; } }; var restoreSecLB = function (e) { if (e?.secondaryRaw) { var hadHitsOS = e.hits != null; SEC_LB.forEach((k) => { if (e[k] == null && e.secondaryRaw[k] != null) e[k] = e.secondaryRaw[k]; }); if (e.hits != null && e.shots != null && e.hits > e.shots) stashSecLB(e, hadHitsOS ? 'shots' : 'hits'); } return e; }; /* П28OS28-OS03 пара hits<=shots и после восстановления secondaryRaw: невозможная пара не показывается, сырое значение сохраняется */ var clearSecLB = function (e) { if (e?.secondaryRaw) { SEC_LB.forEach((k) => { if (e[k] != null) delete e.secondaryRaw[k]; }); if (!Object.keys(e.secondaryRaw).length) delete e.secondaryRaw; } };
+  function canonRegionSnap(v) { var r = typeof v === 'string' ? v.trim().toLowerCase() : ''; return r === 'com' ? 'na' : ['eu', 'na', 'asia', 'ru'].includes(r) ? r : null; /* DH1906D16-ZHE01 */ /* П28NP28-NP04 неизвестный регион — неизвестная метка */ } var oneRegionSeries = function (out, keepRegion) { var dates = Object.keys(out).sort(), keep = canonRegionSnap(keepRegion); /* П28NS28-NS05 регион потребителя главнее свежайшей записи */ for (var i = dates.length - 1; i >= 0 && !keep; i--) keep = canonRegionSnap(out[dates[i]] && out[dates[i]].region); if (keep) dates.forEach((d) => { var r = canonRegionSnap(out[d]?.region); if (r && r !== keep) delete out[d]; }); return out; } // П28JZ-KK03/KK04 серия одного региона (свежайший известный), legacy без региона живёт
   function urlFor(accountId) {
     // AL34: невалидный id — null, а не snapshots/null.json или ../
     var id = accountIdOf(accountId);
@@ -165,7 +165,7 @@
       var mi = spaced ? +spaced[2].slice(3, 5) : isoLike ? +isoLike[3] : 99;
       var ss = spaced ? +spaced[2].slice(6, 8) : isoLike ? +isoLike[4] : 99;
       // П25BX-NZ02: смещение вне реальных зон (-12:00..+14:00) — не момент.
-      var zonePart = isoLike && isoLike[6] && isoLike[6] !== 'Z' ? isoLike[6] : null;
+      var zonePart = isoLike?.[6] && isoLike[6] !== 'Z' ? isoLike[6] : null;
       var zoneOk =
         !zonePart ||
         (() => {
@@ -516,7 +516,7 @@
         if (v.damage != null) copy.damage = v.damage + 0;
         // IA19-230: валидированный accountId сохраняется, иначе merge выбросит запись как безымянную при известном аккаунте.
         if (ownId != null) copy.accountId = ownId;
-        if (canonRegionSnap(v.region)) copy.region = canonRegionSnap(v.region); /* П28OS28-OS02 */ const stamps = cleanEntry({ battles: 0, wins: 0, damage: 0, firstAt: v.firstAt, lastAt: v.lastAt, tzOffsetMin: v.tzOffsetMin, tzOffsetEndMin: v.tzOffsetEndMin }); if (stamps && stamps.firstAt) copy.firstAt = stamps.firstAt; if (stamps && stamps.lastAt) copy.lastAt = stamps.lastAt; if (stamps && stamps.tzOffsetMin != null) copy.tzOffsetMin = stamps.tzOffsetMin; if (stamps && stamps.tzOffsetEndMin != null) copy.tzOffsetEndMin = stamps.tzOffsetEndMin; /* DH1006D16-ZAP01 */ // ПDH0214D16-TM06 // П28JK-ZU07/ZU08
+        if (canonRegionSnap(v.region)) copy.region = canonRegionSnap(v.region); /* П28OS28-OS02 */ const stamps = cleanEntry({ battles: 0, wins: 0, damage: 0, firstAt: v.firstAt, lastAt: v.lastAt, tzOffsetMin: v.tzOffsetMin, tzOffsetEndMin: v.tzOffsetEndMin }); if (stamps?.firstAt) copy.firstAt = stamps.firstAt; if (stamps?.lastAt) copy.lastAt = stamps.lastAt; if (stamps && stamps.tzOffsetMin != null) copy.tzOffsetMin = stamps.tzOffsetMin; if (stamps && stamps.tzOffsetEndMin != null) copy.tzOffsetEndMin = stamps.tzOffsetEndMin; /* DH1006D16-ZAP01 */ // ПDH0214D16-TM06 // П28JK-ZU07/ZU08
         out[d] = copy;
       }
     }
@@ -535,7 +535,7 @@
   // Форма приложения (.exe): снимок — элемент массива {date, ...}. Сырые счётчики едут в exe-форме тоже: круг web->exe->web их не теряет.
   function toExeEntry(date, webEntry) {
     var webSnap = snapshotEntry(webEntry);
-    var e = cleanEntry(webSnap, webSnap && webSnap.accountId);
+    var e = cleanEntry(webSnap, webSnap?.accountId);
     // CR27/DQ-F21-230: будущая дата — не снимок, как в merge/prune/ normalize (завтрашний снимок не исчезает молча после merge). FP16-230: до 2014 снимков Blitz не существует.
     if (!e || !isCalendarDate(date) || date < '2014-01-01' || date > datePlusDays(todayUtc(), 1))
       return null; // ПDU-CZAS1-230

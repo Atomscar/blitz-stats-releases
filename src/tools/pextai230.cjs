@@ -73,7 +73,7 @@ function prioritizePackages(packages) {
   for (const pkg of Array.isArray(packages) ? packages : []) {
     const s = packageScore(pkg);
     if (s) scored.push(s);
-    else invalid.push(pkg && pkg.id ? String(pkg.id) : '(без id)');
+    else invalid.push(pkg?.id ? String(pkg.id) : '(без id)');
   }
   scored.sort((a, b) => b.score - a.score || a.id.localeCompare(b.id));
   // Пакет без id не теряется молча: он в invalid, очередь обязана
@@ -99,10 +99,10 @@ function evidenceStep(name, evidence, expect, nowMs) {
   const now = Number.isFinite(nowMs) ? nowMs : Date.now();
   if (at > now + 5 * 60 * 1000) return step('FAIL', 'доказательство из будущего');
   if (now - at > EVIDENCE_MAX_AGE_MS) return step('SKIP', 'доказательство устарело (>7 дней)');
-  if (expect && expect.version && evidence.version !== expect.version) {
+  if (expect?.version && evidence.version !== expect.version) {
     return step('SKIP', 'доказательство другой версии: ' + String(evidence.version));
   }
-  if (expect && expect.commit && evidence.commit && evidence.commit !== expect.commit) {
+  if (expect?.commit && evidence.commit && evidence.commit !== expect.commit) {
     return step('SKIP', 'доказательство другого коммита');
   }
   if (evidence.pass !== true) return step('FAIL', 'доказательство не pass');
@@ -196,7 +196,7 @@ function promotionGate(state) {
 // всех проверок; план — данные, исполнение вручную/CI.
 function promotionPlan(state) {
   const gate = promotionGate(state);
-  const target = RINGS[ringIndex(state && state.targetRing)] || null;
+  const target = RINGS[ringIndex(state?.targetRing)] || null;
   if (!gate.allowed || !target) return { allowed: false, reasons: gate.reasons, steps: [] };
   return {
     allowed: true,
@@ -257,7 +257,7 @@ function rollbackPlan(currentVersion, previousVersion) {
 
 // Синтетический сценарий целиком: стоп на staging -> откат.
 function stopAndRollback(state, currentVersion, previousVersion) {
-  const verdict = ringVerdict(state && state.metrics, state && state.limits);
+  const verdict = ringVerdict(state?.metrics, state?.limits);
   if (verdict.verdict !== 'stop') {
     return { action: 'none', verdict, rollback: null };
   }

@@ -58,7 +58,7 @@ function testStub(name) {
 // всего package.json. Возвращает новый текст или null, если запись уже есть.
 function insertIntoBuildFiles(pkgText, entry) {
   const pkg = JSON.parse(pkgText);
-  const files = (pkg.build && pkg.build.files) || [];
+  const files = pkg.build?.files || [];
   // П25CD-OR01 (остаток JD10/С5): запись уже в списке, но позднее
   // исключение !entry её отменяет — модуль в пакет не едет (класс
   // 2.2.6). null только при реальном покрытии coveredByFiles;
@@ -123,9 +123,7 @@ function writeAtomic(filePath, text) {
 function prepareOrdering(rootDir, pkgText, entry) {
   const pkg = JSON.parse(pkgText);
   const declared =
-    pkg.build && pkg.build.asar && typeof pkg.build.asar.ordering === 'string'
-      ? pkg.build.asar.ordering
-      : null;
+    pkg.build?.asar && typeof pkg.build.asar.ordering === 'string' ? pkg.build.asar.ordering : null;
   const rel =
     declared ||
     (fs.existsSync(path.join(rootDir, 'asar-ordering.txt')) ? 'asar-ordering.txt' : null);
@@ -308,7 +306,7 @@ if (require.main === module) {
   if (args.length !== 1 || !name || name.startsWith('-')) {
     if (args.length > 1)
       console.error('[gen-package] лишние аргументы: ' + args.slice(1).join(' '));
-    if (name && name.startsWith('-')) console.error('[gen-package] неизвестный флаг: ' + name);
+    if (name?.startsWith('-')) console.error('[gen-package] неизвестный флаг: ' + name);
     console.error('Использование: npm run gen:package -- <имя-модуля>  (например session-export)');
     process.exit(2);
   }

@@ -286,6 +286,6 @@ t('farm: опыт за бой, кредиты — честный отказ', ()
 });
 
 runAll().catch((e) => {
-  console.error('SELFTEST FAILED: ' + ((e && e.stack) || e));
+  console.error('SELFTEST FAILED: ' + (e?.stack || e));
   process.exit(1);
 });

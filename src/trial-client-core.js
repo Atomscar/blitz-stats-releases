@@ -85,7 +85,7 @@ function verifyTrialToken(token, publicKeyJwk, expectedFingerprint, nowMs, opts)
       payload.plan !== 'trial' ||
       typeof payload.kid !== 'string' ||
       !payload.kid ||
-      (jwk && jwk.kid && payload.kid !== jwk.kid) ||
+      (jwk?.kid && payload.kid !== jwk.kid) ||
       (payload.alg !== undefined && payload.alg !== 'Ed25519') ||
       (payload.fingerprint &&
         payload.hwidHash &&
@@ -121,7 +121,7 @@ function verifyTrialToken(token, publicKeyJwk, expectedFingerprint, nowMs, opts)
     if (issuedAt < Date.UTC(2020, 0, 1) || issuedAt > Date.UTC(2100, 0, 1)) {
       return { valid: false, payload: null };
     }
-    const futureLimit = opts && opts.allowFutureIssued ? Infinity : SKEW_MS;
+    const futureLimit = opts?.allowFutureIssued ? Infinity : SKEW_MS;
     if (issuedAt > nowRef + futureLimit) {
       return { valid: false, payload: null };
     }
@@ -137,7 +137,7 @@ function verifyTrialToken(token, publicKeyJwk, expectedFingerprint, nowMs, opts)
     // П24BM-NM02: скос один раз — остаток с льготой от текущего момента
     // не шире 3+2 дня плюс скос (allowFutureIssued судит evaluateTrial).
     const graceCapMs = (sm.TRIAL_DAYS + sm.TRIAL_OFFLINE_GRACE_DAYS) * sm.DAY_MS + SKEW_MS;
-    if (!(opts && opts.allowFutureIssued) && graceEndsAt - nowRef > graceCapMs)
+    if (!opts?.allowFutureIssued && graceEndsAt - nowRef > graceCapMs)
       return { valid: false, payload: null };
     if (
       (payload.exp !== undefined &&
@@ -200,7 +200,7 @@ function verifyTrialToken(token, publicKeyJwk, expectedFingerprint, nowMs, opts)
       const expectedHash =
         typeof expectedFingerprint === 'string'
           ? expectedFingerprint
-          : expectedFingerprint && expectedFingerprint.fingerprint;
+          : expectedFingerprint?.fingerprint;
       // П29OZ29 (OZ06): текущий отпечаток с компонентами, не сходя-
       // щимися с его хэшем, токен не оживляет даже по точному хэшу.
       if (
@@ -216,7 +216,7 @@ function verifyTrialToken(token, publicKeyJwk, expectedFingerprint, nowMs, opts)
         !!expectedHash && String(expectedHash).toLowerCase() === boundEffZCD.toLowerCase(); // ПDH1149D16-ZCD01
       // ПAN5-230: замена 1 компонента переживается по 2-of-3, если
       let byComponents = false;
-      if (!exact && payload.components && expectedFingerprint && expectedFingerprint.components) {
+      if (!exact && payload.components && expectedFingerprint?.components) {
         try {
           // DH1009-EL07 + DH1804D16-ZGE03: один хэш x3 и заглушки —
           // не 2-of-3, настоящие ядра каноном fingerprint.
@@ -244,12 +244,12 @@ function verifyTrialToken(token, publicKeyJwk, expectedFingerprint, nowMs, opts)
 // сервера при выдаче не гасят живой триал в check/start/badOk. Якорь
 // правдоподобен по канону evaluateTrial (скос до 90 дней).
 function verifyStoredTrialToken(deps, stored, expectedFingerprint, now) {
-  const jwk = (deps && deps.publicKeyJwk) || PUBLIC_KEY_JWK;
-  const token = stored && stored.token;
+  const jwk = deps?.publicKeyJwk || PUBLIC_KEY_JWK;
+  const token = stored?.token;
   const first = verifyTrialToken(token, jwk, expectedFingerprint, now);
   if (first.valid) return first;
-  const lst = stored && stored.lastServerTime;
-  const anchor = stored && stored.anchorLocalAt;
+  const lst = stored?.lastServerTime;
+  const anchor = stored?.anchorLocalAt;
   if (
     Number.isFinite(lst) &&
     Number.isFinite(anchor) &&
@@ -415,8 +415,7 @@ async function postTrial(deps, body) {
     parsedUrl = null;
   }
   if (
-    !parsedUrl ||
-    parsedUrl.protocol !== 'https:' ||
+    parsedUrl?.protocol !== 'https:' ||
     !parsedUrl.hostname ||
     parsedUrl.username ||
     parsedUrl.password ||
@@ -523,7 +522,7 @@ function storedTsMs(v) {
   return Number.isFinite(n) ? n : null;
 }
 function loadStored(deps) {
-  const s = (deps && deps.storage) || {}; // KA14-230
+  const s = deps?.storage || {}; // KA14-230
   // CJ14: ошибка storage — null, не throw из getStatus.
   const get = (k) => {
     try {
@@ -579,7 +578,7 @@ function tokenInfoOf(verified) {
 }
 // ПТРИАЛ230 tombstone: серверный revoked/expired фиксируется локально и
 function tombstoneResult(stored) {
-  const t = stored && stored.tombstone;
+  const t = stored?.tombstone;
   if (!t || typeof t !== 'object') return null;
   let reason;
   let at;
@@ -690,7 +689,7 @@ function badOkAnswer(deps, now, stored, expectedFingerprint) {
   return { ...ev, ...statusText(ev.state, ev.daysLeft), detail: 'bad_server_answer' };
 }
 function saveStored(deps, patch) {
-  const s = (deps && deps.storage) || {}; // KA14-230
+  const s = deps?.storage || {}; // KA14-230
   if (typeof s.set === 'function') {
     // CJ13: атомарно насколько возможно — при ошибке откатываем уже
     const entries = Object.entries(patch);

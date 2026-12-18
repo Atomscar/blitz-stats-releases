@@ -540,8 +540,7 @@ function normalizeLayout(input, strict) {
       wrN &&
       wrN.every((v) => typeof v === 'number' && Number.isFinite(v) && v >= 0 && v <= 100) &&
       desc(wrN) &&
-      dmN &&
-      dmN.every((v) => Number.isInteger(v) && v >= 0 && v <= 30000) &&
+      dmN?.every((v) => Number.isInteger(v) && v >= 0 && v <= 30000) &&
       desc(dmN);
     if (thOk) out.widgetColorThresholds = { winrate: wrN, damage: dmN };
     else if (strict) return fail('Битые пороги цветов виджета');

@@ -91,12 +91,12 @@ const TOTAL_WAIT_MS = Number(process.env.BLITZ_TOTAL_WAIT_MS || 180000);
       env: { ...process.env, BLITZ_TEST_WIDGET_EMPTY: '1', ELECTRON_ENABLE_LOGGING: '1' },
     });
     const child = app.process();
-    if (child && child.stdout)
+    if (child?.stdout)
       child.stdout.on('data', (d) => {
         buf += d.toString();
         process.stdout.write(d);
       });
-    if (child && child.stderr)
+    if (child?.stderr)
       child.stderr.on('data', (d) => {
         process.stderr.write(d);
       });
@@ -108,7 +108,7 @@ const TOTAL_WAIT_MS = Number(process.env.BLITZ_TOTAL_WAIT_MS || 180000);
       step('main window appeared (title=' + (await win.title().catch(() => '?')) + ')');
     } catch (e) {
       reason = 'no-window';
-      step('FAIL: no window in 30s (app did not start?): ' + ((e && e.message) || e));
+      step('FAIL: no window in 30s (app did not start?): ' + (e?.message || e));
       try {
         fs.writeFileSync(
           path.join(OUT, 'widget-empty-results.json'),
@@ -222,10 +222,7 @@ const TOTAL_WAIT_MS = Number(process.env.BLITZ_TOTAL_WAIT_MS || 180000);
       step('app self-exit: ' + exited);
     }
     const bad = results.filter(
-      (r) =>
-        r.stripOverflow ||
-        (r.overlaps && r.overlaps.length) ||
-        (r.items || []).some((i) => i.overflow),
+      (r) => r.stripOverflow || r.overlaps?.length || (r.items || []).some((i) => i.overflow),
     );
     const report = {
       exe: EXE,
@@ -259,7 +256,7 @@ const TOTAL_WAIT_MS = Number(process.env.BLITZ_TOTAL_WAIT_MS || 180000);
     process.exitCode = 0;
   } catch (e) {
     reason = reason || 'driver-error';
-    step('FAIL: driver error: ' + ((e && e.stack) || e));
+    step('FAIL: driver error: ' + (e?.stack || e));
     try {
       fs.writeFileSync(
         path.join(OUT, 'widget-empty-results.json'),

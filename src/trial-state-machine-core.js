@@ -329,7 +329,7 @@ function evaluateTrialInner(input) {
   if (ans && ans.ok === true) {
     // ПТРИАЛ230: ok:true без валидного подписанного токена — не доказательство
     // триала: неподписанный endsAt из ответа Pro не даёт.
-    if (!token || token.validSignature !== true) {
+    if (token?.validSignature !== true) {
       return out('NETWORK_ERROR', null, false, 'ok_without_valid_token', false);
     }
     if (tokenFromFuture) return out('NETWORK_ERROR', null, false, 'token_from_future', false);
@@ -353,7 +353,7 @@ function evaluateTrialInner(input) {
   }
 
   // 2. Нет ответа сервера — офлайн-ветка по подписанному токену.
-  if (!token || token.validSignature !== true) {
+  if (token?.validSignature !== true) {
     // Токена нет или подпись не сошлась: grace не даём. Если когда-то
     // была успешная проверка, но токен потерян/подделан — это не триал.
     return out('NO_TRIAL', null, false, token ? 'token_invalid' : 'never_checked', false);

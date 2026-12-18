@@ -39,7 +39,7 @@ test('ПИДЕАЛ-18: все классы Blitz дают модель с кат
   for (const t of ['heavyTank', 'mediumTank', 'lightTank', 'AT-SPG']) {
     // SPG в Blitz нет
     const m = M.buildModel(t, 8, { damage: 400 });
-    assert.ok(m && m.faces.length > 150, t + ': граней ' + (m && m.faces.length));
+    assert.ok(m && m.faces.length > 150, t + ': граней ' + m?.faces.length);
     assert.ok(m.meta.wheels >= 10, t + ': катков ' + m.meta.wheels);
     assert.ok(m.meta.barrelTo[2] > m.meta.barrelFrom[2] + 1, t + ': ствол длинный');
   }

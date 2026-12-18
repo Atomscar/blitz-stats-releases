@@ -301,6 +301,6 @@ function sha512File(file) {
   );
   process.exitCode = ok ? 0 : 1;
 })().catch((e) => {
-  console.error('[CHANNEL-CHECK] FAIL: ' + ((e && e.stack) || e));
+  console.error('[CHANNEL-CHECK] FAIL: ' + (e?.stack || e));
   process.exitCode = 1;
 });

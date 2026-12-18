@@ -187,7 +187,7 @@ async function setFuses(exePath) {
 // молчаливый skipped отправлял бы exe без fuse (RunAsNode и т.д.) при
 // зелёном логе. Ручной CLI-вызов setFuses() сохраняет мягкий skip.
 async function afterPack(context) {
-  const dir = (context && context.appOutDir) || '';
+  const dir = context?.appOutDir || '';
   const exe = path.join(dir, 'Blitz Stats.exe');
   if (!dir || !fs.existsSync(exe)) {
     throw new Error('[fuses] afterPack: exe не найден, fuse не применены: ' + exe);

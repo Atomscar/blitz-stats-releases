@@ -264,7 +264,7 @@ function normalizeAttempt(raw) {
   // beta.1 (как compareVersions ota-max230), честный апгрейд не partial.
   const preOf = (v) => {
     const core = verCore(v);
-    return core && core.includes('-') ? core.slice(core.indexOf('-') + 1).split('.') : null;
+    return core?.includes('-') ? core.slice(core.indexOf('-') + 1).split('.') : null;
   };
   const preCmp = (a, b) => {
     if (!a && !b) return 0;

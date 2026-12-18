@@ -17,12 +17,12 @@ function capFor(rel, fallback) {
     .split('\\')
     .join('/');
   if (baseline.grandfathered[name] !== undefined) return baseline.grandfathered[name];
-  if (!name.includes('/') && (baseline.grandfatheredRenderer || {})[name] !== undefined) {
+  if (!name.includes('/') && baseline.grandfatheredRenderer?.[name] !== undefined) {
     return baseline.grandfatheredRenderer[name];
   }
   if (name.startsWith('renderer/')) {
     const base = name.slice('renderer/'.length);
-    if (!base.includes('/') && (baseline.grandfatheredRenderer || {})[base] !== undefined) {
+    if (!base.includes('/') && baseline.grandfatheredRenderer?.[base] !== undefined) {
       return baseline.grandfatheredRenderer[base];
     }
   }
@@ -37,8 +37,8 @@ function byteCapFor(rel, fallback) {
   const name = String(rel || '')
     .split('\\')
     .join('/');
-  if ((baseline.byteCaps || {})[name] !== undefined) return baseline.byteCaps[name];
-  if (!name.includes('/') && (baseline.byteCaps || {})['renderer/' + name] !== undefined) {
+  if (baseline.byteCaps?.[name] !== undefined) return baseline.byteCaps[name];
+  if (!name.includes('/') && baseline.byteCaps?.['renderer/' + name] !== undefined) {
     return baseline.byteCaps['renderer/' + name];
   }
   return fallback === undefined ? 40000 : fallback;

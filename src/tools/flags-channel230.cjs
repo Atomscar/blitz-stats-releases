@@ -154,7 +154,7 @@ function validateFlagsChannel(doc) {
   }
   /* DH1829D16-ZGO01/ZGO03: собственная валидация инструмента видит
      битый rollout и мусорный enabled, а не только парсер приложения. */
-  if (doc && doc.flags && typeof doc.flags === 'object') {
+  if (doc?.flags && typeof doc.flags === 'object') {
     for (const name of Object.keys(doc.flags)) {
       const v = doc.flags[name];
       if (!v || typeof v !== 'object' || Array.isArray(v) || typeof v.enabled !== 'boolean') {
@@ -174,9 +174,9 @@ function validateFlagsChannel(doc) {
   } else {
     problems.push('flags канала — не объект');
   }
-  problems.push(...rolloutProblems(doc && doc.rollout));
+  problems.push(...rolloutProblems(doc?.rollout));
   try {
-    Automation.rolloutDecision(doc && doc.rollout);
+    Automation.rolloutDecision(doc?.rollout);
   } catch (e) {
     problems.push('rolloutDecision бросил: ' + e.message);
   }

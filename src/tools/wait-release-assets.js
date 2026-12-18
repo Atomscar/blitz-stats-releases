@@ -45,11 +45,11 @@ function minAssetSize(name) {
 function missingAssets(assets, expected) {
   const byName = new Map();
   (Array.isArray(assets) ? assets : []).forEach((a) => {
-    if (a && a.name) byName.set(a.name, a);
+    if (a?.name) byName.set(a.name, a);
   });
   return (expected || []).filter((name) => {
     const a = byName.get(name);
-    return !a || a.state !== 'uploaded' || !(Number(a.size) >= minAssetSize(name));
+    return a?.state !== 'uploaded' || !(Number(a.size) >= minAssetSize(name));
   });
 }
 const SEMVER_RE = /^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)(?:-(alpha|beta|rc)\.(0|[1-9]\d*))?$/;
@@ -308,7 +308,7 @@ async function main() {
 
 if (require.main === module) {
   main().catch((e) => {
-    console.error('::error::wait-release-assets: ' + String((e && e.message) || e));
+    console.error('::error::wait-release-assets: ' + String(e?.message || e));
     process.exit(1);
   });
 }

@@ -170,7 +170,7 @@ test('контекстное меню: редактирование, выдел�
   assert.ok(labels.includes('Обновить данные (F5)'));
   assert.ok(!roles.includes('reload'));
   // Клик «Найти» открывает панель рендерера фиксированной строкой.
-  sink.template.find((i) => i.label && i.label.startsWith('Найти')).click();
+  sink.template.find((i) => i.label?.startsWith('Найти')).click();
   assert.deepEqual(wc.calls[0], [
     'executeJavaScript',
     'window.__blitzFindOpen && window.__blitzFindOpen()',

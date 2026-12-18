@@ -55,13 +55,13 @@ function validateLedger(ledger) {
   if (!Array.isArray(ledger.defects)) problems.push('defects не массив');
   const ids = new Set();
   for (const d of Array.isArray(ledger.defects) ? ledger.defects : []) {
-    if (!d || !d.id || !d.version) problems.push('дефект без id/version: ' + JSON.stringify(d));
+    if (!d?.id || !d.version) problems.push('дефект без id/version: ' + JSON.stringify(d));
     else if (ids.has(d.id)) problems.push('дубль id дефекта: ' + d.id);
     else ids.add(d.id);
     if (d && d.phase !== 'pre' && d.phase !== 'escaped') {
-      problems.push('дефект ' + (d && d.id) + ': phase должна быть pre|escaped');
+      problems.push('дефект ' + d?.id + ': phase должна быть pre|escaped');
     }
-    if (d && d.cls && !DEFECT_CLASSES.includes(d.cls)) {
+    if (d?.cls && !DEFECT_CLASSES.includes(d.cls)) {
       problems.push('дефект ' + d.id + ': cls вне таксономии ПLEARN1: ' + d.cls);
     }
     if (d && d.foundAt != null && !isIsoDate(d.foundAt)) {
@@ -74,7 +74,7 @@ function validateLedger(ledger) {
   }
   const relVersions = new Set();
   for (const r of Array.isArray(ledger.releases) ? ledger.releases : []) {
-    if (!r || !r.version || !isIsoDate(r.releasedAt)) {
+    if (!r?.version || !isIsoDate(r.releasedAt)) {
       problems.push('релиз без version/releasedAt: ' + JSON.stringify(r));
     } else if (relVersions.has(r.version)) {
       // ПLT10-230: дубль версии релиза — две даты одного окна.

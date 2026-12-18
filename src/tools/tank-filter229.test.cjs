@@ -69,7 +69,7 @@ test('нации, классы и роли по ТТХ', () => {
 test('все знаки I II III Master + без знака, иконки из комплекта', () => {
   for (const v of [1, 2, 3, 4]) {
     const info = TF.masteryInfo(v);
-    assert.ok(info && info.icon.endsWith('.webp'), 'знак ' + v);
+    assert.ok(info?.icon.endsWith('.webp'), 'знак ' + v);
     assert.ok(
       fs.existsSync(path.join(root, 'assets/offline/achievements/wikia', info.icon)),
       info.icon,

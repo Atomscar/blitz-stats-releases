@@ -28,7 +28,7 @@ function createP6(deps) {
      владельцем, как авто-OCR. Конфликт форм владельца — не свой. */
   const canonEconRegionZEM = (v) => { const r = typeof v === 'string' ? v.trim().toLowerCase() : ''; return r === 'com' ? 'na' : ['eu', 'na', 'asia'].includes(r) ? r : null; };
   const econOwnerZEM = (store) => {
-    const a = store && store.account && typeof store.account === 'object' ? store.account : null;
+    const a = store?.account && typeof store.account === 'object' ? store.account : null;
     if (!a) return null;
     const ids = [a.account_id, a.accountId].filter((x) => x != null && String(x).trim() !== '').map(String);
     if (!ids.length || ids.some((x) => x !== ids[0])) return null;
@@ -191,7 +191,7 @@ function createP6(deps) {
     try {
       store = d.getStore() || {};
     } catch (e) {
-      log('[p6] store: ' + (e && e.message));
+      log('[p6] store: ' + (e?.message));
     }
     if (!store || typeof store !== 'object') store = {};
     const core = coreStats && typeof coreStats === 'object' ? coreStats : {};
@@ -199,7 +199,7 @@ function createP6(deps) {
       try {
         return fn();
       } catch (e) {
-        log('[p6] ' + name + ': ' + (e && e.message));
+        log('[p6] ' + name + ': ' + (e?.message));
         return null;
       }
     };
@@ -460,7 +460,7 @@ function createP6(deps) {
       }
     } else if (id === 'copy-page-stats') {
       // MAXR2-T8: пустая/невозможная статистика буфер не затирает.
-      const text = copyPageStatsText(store, store && store.settings ? store.settings.language : null);
+      const text = copyPageStatsText(store, store?.settings ? store.settings.language : null);
       // П28KN28-KS05: пустая статистика — видимый отказ класса BQ-GA05, не тишина; буфер не трогается.
       if (!text) await showMessageBoxZX(win, { type: 'info', title: 'Blitz Stats', message: 'Пока нет статистики для копирования — сначала загрузите статистику игрока.' });
       else if (!(await writeClipboardText(d, text))) throw new Error('copy-page-stats: clipboard refused'); // ПBQ-GA05: отказ — в диалог
@@ -472,7 +472,7 @@ function createP6(deps) {
   // MAXR2-T8: текст копирования только из физически возможных цифр.
   function copyPageStatsText(st, lang) {
     const copyLang = (() => { const l = typeof lang === 'string' ? lang.trim().toLowerCase().split(/[-_]/)[0] : ''; return l === 'ua' ? 'uk' : l === 'en' || l === 'uk' || l === 'ru' ? l : 'ru'; })(); // ПDH0144D17-ZLV02
-    const c = st && st.career && typeof st.career === 'object' ? st.career : {};
+    const c = st?.career && typeof st.career === 'object' ? st.career : {};
     const cnt = (v) => (Number.isSafeInteger(v) && v >= 0 && v <= 1000000 ? v : null);
     const dmg = cnt(c.regularBattles) > 0 && typeof c.avgDamage === 'number' && Number.isFinite(c.avgDamage) && c.avgDamage >= 0 && c.avgDamage <= Math.max(20000, 50000 / c.regularBattles) ? c.avgDamage : null; // П28OC28DH-OC01/OC02 динамический кап и знаменатель боёв
     // П23CO-HS02: русский формат как в интерфейсе (запятая, группировка, склонение).
@@ -483,7 +483,7 @@ function createP6(deps) {
     // DH1604-JW08: винрейт пересчётом из wins/battles; ник — ＠ вместо @, markdown экранирован, как buildStatsText.
     const wins = cnt(c.wins); const battles = cnt(c.regularBattles);
     const winrate = battles != null && battles > 0 && wins != null && wins <= battles ? (100 * wins) / battles : null;
-    const nickRaw = st && st.account && typeof st.account.nickname === 'string' ? st.account.nickname : null;
+    const nickRaw = st?.account && typeof st.account.nickname === 'string' ? st.account.nickname : null;
     // П27FV-XB06: ник чистится тем же классом, что cleanTextLine виджета
     // (widget-stats-text.js): bidi/zero-width/C1/невидимки/одиночные
     // суррогаты срезаются, схема URL и www. не автолинкуются, markdown
@@ -575,8 +575,8 @@ function createP6(deps) {
         if (mode === 'save') {
           const win = d.getMainWin(); /* DH1026D16-ZAT06 родитель — главное окно-инициатор, не текущий фокус после очереди */
           const cardDay = (() => { const n = new Date(); return n.getFullYear() + '-' + String(n.getMonth() + 1).padStart(2, '0') + '-' + String(n.getDate()).padStart(2, '0'); })();
-          const cardNick = cleanName(cardOwner && cardOwner.nickname) || kind;
-          const cardRegion = ['eu', 'na', 'asia', 'ru'].includes(cardOwner && cardOwner.region) ? cardOwner.region : 'no-region';
+          const cardNick = cleanName(cardOwner?.nickname) || kind;
+          const cardRegion = ['eu', 'na', 'asia', 'ru'].includes(cardOwner?.region) ? cardOwner.region : 'no-region';
           const cardId = /^[1-9]\d{0,15}$/.test(String(cardOwner && cardOwner.accountId != null ? cardOwner.accountId : '')) ? String(cardOwner.accountId) : 'no-id';
           const openDialog = () =>
             d.dialog.showSaveDialog(win, {
@@ -672,7 +672,7 @@ function createP6(deps) {
         try {
           return d.SectionP6.economyModel(ownEconomyZEM(store)); /* DH1506D16-ZEM04 */
         } catch (e) {
-          log('[p6-economy] model: ' + (e && e.message));
+          log('[p6-economy] model: ' + (e?.message));
           return null;
         }
       };

@@ -326,7 +326,7 @@ function periodBounds(snapshots, days, todayStr) {
   if (!today || !Number.isSafeInteger(days) || days < 0) return null;
   const list = (Array.isArray(snapshots) ? snapshots : [])
     .map((s) => (s && typeof s === 'object' ? { snap: s, date: normalizeDate(s.date) } : null))
-    .filter((x) => x && x.date)
+    .filter((x) => x?.date)
     .sort((a, b) => (a.date < b.date ? -1 : a.date > b.date ? 1 : 0));
   if (!list.length) return null;
   // П28LY28-MB01: снимок exe — начало игрового дня, период из `days`
@@ -489,7 +489,7 @@ function samplingPlan(input) {
   };
 }
 function parseTournamentTeams(data, accountId) {
-  const raw = data && data.data ? data.data : null;
+  const raw = data?.data ? data.data : null;
   // FJ03-230: data-массив не привязан к accountId — сумма не утверждается
   // (команды парсятся для отображения, tournamentBattles честно null).
   const arrayShape = Array.isArray(raw);

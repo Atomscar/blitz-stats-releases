@@ -80,7 +80,7 @@ function tmpRecorder() {
     currentVersion: '2.3.0',
     installDir,
     log: () => {},
-    note: (e) => notes.push(String(e && e.message ? e.message : e)),
+    note: (e) => notes.push(String(e?.message ? e.message : e)),
     getContext: () => ({
       fromVersion: '2.2.8',
       toVersion: '2.3.0',
@@ -317,7 +317,7 @@ test('OB06 exe период: средний опыт и фраги из сним
     hits: 4620,
   };
   const per = Ps.periodDelta(snaps, cur, 7, '2026-12-14');
-  assert.ok(per && per.hasData);
+  assert.ok(per?.hasData);
   assert.strictEqual(per.battles, 100);
   assert.strictEqual(per.avgXp, 950);
   assert.strictEqual(per.fragsPerBattle, 1.1);

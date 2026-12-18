@@ -268,7 +268,7 @@ function sessionResults(sessionBattles, battleHistory, sessionStartedAt, owner) 
           : null;
     // DH0206D17-ZLX02: заданный, но невозможный/конфликтный владелец —
     // fail-closed (серии нет), а не «владелец не задан» с чужими боями.
-    if (want && want.bad) return [];
+    if (want?.bad) return [];
     const withOwner = snaps.map((snap, idx) => ({
       snap,
       idx,

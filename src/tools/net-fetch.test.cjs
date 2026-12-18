@@ -229,7 +229,7 @@ test('после обрыва флаг сбрасывается, ошибка ч
     assert.equal(r1.ok, false);
     assert.equal(state.inFlight, false, 'apiInFlight сброшен после обрыва');
     assert.ok(
-      state.lastError && state.lastError.retryable,
+      state.lastError?.retryable,
       'честная retryable-ошибка для UI: ' + JSON.stringify(state.lastError),
     );
     mode = 'ok'; // сеть вернулась — автообновление продолжает работать

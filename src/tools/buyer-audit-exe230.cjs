@@ -24,9 +24,9 @@ const DANGER_RE =
 // Чистая классификация одной контролы из инвентаря страницы.
 // c: {tag,type,id,text,visible,disabled,href,clicked,effect}
 function classifyControl(c) {
-  const text = String((c && c.text) || '').trim();
-  const label = text || String((c && c.id) || '') || String((c && c.tag) || '?');
-  if (!c || !c.visible) return { label, verdict: 'hidden', reason: 'не видна на дефолтном экране' };
+  const text = String(c?.text || '').trim();
+  const label = text || String(c?.id || '') || String(c?.tag || '?');
+  if (!c?.visible) return { label, verdict: 'hidden', reason: 'не видна на дефолтном экране' };
   if (c.disabled) return { label, verdict: 'disabled', reason: 'выключена в дефолтном состоянии' };
   const href = String(c.href || '');
   if (/^javascript:\s*(void|;|$)/i.test(href)) {

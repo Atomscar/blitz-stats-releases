@@ -469,7 +469,7 @@ function checkTreeExtra(exeRoot, webRoot) {
         failures.push('web CSP hash: ' + f);
     } catch (e) {
       failures.push(
-        'web CSP hash: проверка значений недоступна: ' + String(e && e.message ? e.message : e),
+        'web CSP hash: проверка значений недоступна: ' + String(e?.message ? e.message : e),
       );
     }
   }
@@ -487,7 +487,7 @@ function checkTreeExtra(exeRoot, webRoot) {
         failures.push('web vercel: ' + f);
     } catch (e) {
       failures.push(
-        'web vercel: проверка зеркала недоступна: ' + String(e && e.message ? e.message : e),
+        'web vercel: проверка зеркала недоступна: ' + String(e?.message ? e.message : e),
       );
     }
     // П28MV28DH-MV05: husky-хуки исполняемы, иначе git молча их не зовёт.
@@ -519,7 +519,7 @@ function checkTreeExtra(exeRoot, webRoot) {
     }
   } catch (e) {
     failures.push(
-      'exe CSP hash: проверка значений недоступна: ' + String(e && e.message ? e.message : e),
+      'exe CSP hash: проверка значений недоступна: ' + String(e?.message ? e.message : e),
     );
   }
   return failures;

@@ -149,8 +149,8 @@ async function installOne(name, root) {
       unpack = spawnSync('tar', ['-xzf', archive, '-C', destDir], { encoding: 'utf8' }); // nosemgrep: blitz-no-shell-open-unchecked -- фиксированный tar, argv-массив без shell, архив с проверенным SHA-256
     }
   }
-  if (!unpack || unpack.status !== 0) {
-    throw new Error(name + ': распаковка упала: ' + String((unpack && unpack.stderr) || ''));
+  if (unpack?.status !== 0) {
+    throw new Error(name + ': распаковка упала: ' + String(unpack?.stderr || ''));
   }
   const checked = checkBinary(name, root);
   if (!checked.ok)
@@ -178,7 +178,7 @@ async function main() {
 
 if (require.main === module) {
   main().catch((e) => {
-    console.error('[gate-tools] FAIL: ' + String((e && e.message) || e));
+    console.error('[gate-tools] FAIL: ' + String(e?.message || e));
     process.exitCode = 1;
   });
 }

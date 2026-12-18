@@ -515,7 +515,7 @@ function createCrashMarkerStore(deps) {
         d.noteRecovery('crash-marker-write-failed');
       }
       state.writeFailed = true;
-      state.writeError = (e && e.code) || String((e && e.message) || e);
+      state.writeError = e?.code || String(e?.message || e);
       if (typeof d.note === 'function') d.note(e); // маркер не роняет запуск
       return false;
     }

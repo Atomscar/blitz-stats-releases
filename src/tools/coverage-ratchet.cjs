@@ -53,11 +53,11 @@ function checkCoverage(stats, baseline) {
     problems.push('coverage: lcov битый (дубль SF или LH>LF) — покрытие не доказано');
   // П25CR-QE04: объём сверяется с baseline: обрезанный lcov из пары
   // файлов не зеленит процент. Пол объёма — 90% baseline.
-  if (baseline && baseline.files && stats.files < Math.floor(baseline.files * 0.9))
+  if (baseline?.files && stats.files < Math.floor(baseline.files * 0.9))
     problems.push(
       'coverage: файлов ' + stats.files + ' < 90% baseline ' + baseline.files + ' — lcov обрезан',
     );
-  if (baseline && baseline.linesFound && stats.linesFound < Math.floor(baseline.linesFound * 0.9))
+  if (baseline?.linesFound && stats.linesFound < Math.floor(baseline.linesFound * 0.9))
     problems.push(
       'coverage: строк ' +
         stats.linesFound +

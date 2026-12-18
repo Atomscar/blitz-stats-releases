@@ -277,7 +277,7 @@ function runRound(n) {
   const badSizes = [];
   for (const f of bgFiles) {
     const s = jpegSize(fs.readFileSync(path.join(OFF, 'backgrounds', f)));
-    if (!s || s.w !== 1920 || s.h !== 1080) {
+    if (s?.w !== 1920 || s.h !== 1080) {
       badBg++;
       badSizes.push(f);
     }
@@ -335,7 +335,7 @@ function runRound(n) {
   res.dataJson = check(
     'data',
     'averages.json: 742 танка в data (655 BlitzKit + 87 estimated ПCA1-230)',
-    avgJson && avgJson.data && Object.keys(avgJson.data).length === 742,
+    avgJson?.data && Object.keys(avgJson.data).length === 742,
   );
   const tanksPb = fs.statSync(path.join(OFF, 'data', 'tanks.pb'));
   res.dataTanksPb = check(

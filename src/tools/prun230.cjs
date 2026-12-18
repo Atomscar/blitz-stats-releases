@@ -193,7 +193,7 @@ function avMatrixVerdict(binaries, results, maxSubmitBytes) {
   if (!list.length) problems.push('список внутренних бинарей пуст');
   if (!limit) problems.push('предел размера отправки в AV не зафиксирован');
   for (const b of list) {
-    const name = b && b.name;
+    const name = b?.name;
     if (!name || !Number.isSafeInteger(b.size) || b.size <= 0) {
       problems.push('бинарь без имени/размера: ' + String(name));
       continue;

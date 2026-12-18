@@ -85,7 +85,7 @@ function createJournal(options) {
             }
             fd = null;
           }
-          if (!e || e.code !== 'EEXIST') throw e;
+          if (e?.code !== 'EEXIST') throw e;
         }
       }
       if (fd == null) throw Object.assign(new Error('tmp exists'), { code: 'EEXIST' });
@@ -103,12 +103,12 @@ function createJournal(options) {
       saveError = null;
       return true;
     } catch (e) {
-      saveError = cleanCode(e && e.code) || 'save-failed';
+      saveError = cleanCode(e?.code) || 'save-failed';
       try {
         // П25DE-RM05: чужой подложенный путь не трогаем даже unlink-ом.
         if (tmpPath && typeof fsys.unlinkSync === 'function') {
           const lst = typeof fsys.lstatSync === 'function' ? fsys.lstatSync(tmpPath) : null;
-          if (!lst || !lst.isSymbolicLink()) fsys.unlinkSync(tmpPath);
+          if (!lst?.isSymbolicLink()) fsys.unlinkSync(tmpPath);
         }
       } catch (e2) {
         if (globalThis.__blitzNoteSwallowed) globalThis.__blitzNoteSwallowed(e2);
@@ -169,7 +169,7 @@ function createJournal(options) {
           if (typeof fsys.chmodSync === 'function') fsys.chmodSync(cand, 0o600);
           copyPath = cand;
         } catch (e) {
-          if (!e || e.code !== 'EEXIST') throw e;
+          if (e?.code !== 'EEXIST') throw e;
         }
       }
       if (!copyPath) return;
@@ -224,7 +224,7 @@ function createJournal(options) {
       // Кап до чтения: гигантский битый журнал не читаем целиком в память.
       if (typeof fsys.statSync === 'function') {
         const st = fsys.statSync(filePath);
-        if (st && st.isFile && st.isFile() && st.size > MAX_JOURNAL_BYTES) {
+        if (st?.isFile?.() && st.size > MAX_JOURNAL_BYTES) {
           loadError = 'corrupt-journal';
           attempts = [];
           // В карантин — только голова файла в пределах капа, не целиком.
@@ -248,7 +248,7 @@ function createJournal(options) {
       text = fsys.readFileSync(filePath, 'utf8');
     } catch (e) {
       if (e && e.code === 'ENOENT') return;
-      loadError = cleanCode(e && e.code) || 'read-failed';
+      loadError = cleanCode(e?.code) || 'read-failed';
       return;
     }
     try {

@@ -152,7 +152,7 @@ test('PI11: длительность без паузы блокировки', as
     await watcher.pollOnce();
     await watcher.pollOnce();
     watcher.stop();
-    assert.ok(exitEv && exitEv.durationMs < 60000, String(exitEv && exitEv.durationMs));
+    assert.ok(exitEv && exitEv.durationMs < 60000, String(exitEv?.durationMs));
   } finally {
     Date.now = realNow;
   }

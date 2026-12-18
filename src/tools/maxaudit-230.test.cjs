@@ -55,7 +55,7 @@ test('MAXA5: снимки двух аккаунтов в один день не 
 });
 
 test('MAXA6/7/8/9: taskbar только ok, whats-new не на свежей установке, cooldown и region валидны', () => {
-  assert.match(main, /\.then\(\(result\) => \{ if \(result && result\.ok\)/);
+  assert.match(main, /\.then\(\(result\) => \{ if \(result\?\.ok\)/);
   assert.match(main, /changelog\.find\(\(c\) => c && typeof c === 'object'/);
   assert.match(main, /typeof store\.lastSeenVersion === 'string'/);
   assert.match(main, /function aiLastAtMs\(\)/);

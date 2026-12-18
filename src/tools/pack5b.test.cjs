@@ -214,7 +214,7 @@ test('XSS-гейт: интерполяции nickname/message/provider/role то
   html.split('\n').forEach((line, i) => {
     const re = /\$\{([^{}]*)\}/g;
     let m;
-    while ((m = re.exec(line)) !== null) {
+    for (m = re.exec(line); m !== null; m = re.exec(line)) {
       const e = m[1];
       if (
         /(nickname|\.message|provider|\.role|lastApiError|updateMsg|activationMsg\.text|releaseNotes)/.test(

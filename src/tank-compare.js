@@ -532,28 +532,28 @@ function compareTanks(aId, bId, rawOpts) {
       label: 'Мой средний урон',
       unit: '',
       better: 'high',
-      get: (p) => p && p.avgDamage,
+      get: (p) => p?.avgDamage,
     },
     {
       key: 'myWinrate',
       label: 'Мой винрейт',
       unit: '%',
       better: 'high',
-      get: (p) => p && p.winrate,
+      get: (p) => p?.winrate,
     },
     {
       key: 'mySurvival',
       label: 'Моя выживаемость',
       unit: '%',
       better: 'high',
-      get: (p) => p && p.survival,
+      get: (p) => p?.survival,
     },
     {
       key: 'myAvgXp',
       label: 'Мой опыт за бой',
       unit: '',
       better: 'high',
-      get: (p) => p && p.avgXp,
+      get: (p) => p?.avgXp,
     },
     {
       key: 'myBattles',
@@ -561,7 +561,7 @@ function compareTanks(aId, bId, rawOpts) {
       unit: '',
       // ПАГ5-230: число боёв — не качество: better нет.
       better: null,
-      get: (p) => p && p.battles,
+      get: (p) => p?.battles,
     },
   ].forEach((f) => {
     const a = f.get(psA),
@@ -587,14 +587,14 @@ function compareTanks(aId, bId, rawOpts) {
       label: 'Средний урон (сервер)',
       unit: '',
       better: 'high',
-      get: (p) => p && p.avgDamage,
+      get: (p) => p?.avgDamage,
     },
     {
       key: 'srvWinrate',
       label: 'Винрейт (сервер)',
       unit: '%',
       better: 'high',
-      get: (p) => p && p.winrate,
+      get: (p) => p?.winrate,
     },
   ].forEach((f) => {
     const a = f.get(avA),
@@ -608,8 +608,8 @@ function compareTanks(aId, bId, rawOpts) {
       b: b == null ? null : b,
       // DH2144-U: оценочные средние помечены в строке сравнения.
       // П29RK29-RK05 (остаток DR04): бейдж «оценка» только при показанном значении, не рядом с «—».
-      estimatedA: !!(avA && avA.estimated && a != null),
-      estimatedB: !!(avB && avB.estimated && b != null),
+      estimatedA: !!(avA?.estimated && a != null),
+      estimatedB: !!(avB?.estimated && b != null),
       // CR31: минимальная выборка серверных средних (mu.b).
       better:
         avA && avB && avA.battles >= 10 && avB.battles >= 10 ? betterOf(a, b, f.better) : null,
@@ -618,9 +618,9 @@ function compareTanks(aId, bId, rawOpts) {
   return {
     sameTank: aId != null && aId === bId, // DH0929-DR06: танк против себя назван честно
     // biome-ignore format: компактно (лимит 600 строк модуля)
-    tankA: { id: aId, name: nameA, hasSpecs: hasValidSpec(specA), estimated: !!(avA && avA.estimated && (avA.avgDamage != null || avA.winrate != null)) }, // П29RK29-RK05
+    tankA: { id: aId, name: nameA, hasSpecs: hasValidSpec(specA), estimated: !!(avA?.estimated && (avA.avgDamage != null || avA.winrate != null)) }, // П29RK29-RK05
     // biome-ignore format: компактно (лимит 600 строк модуля)
-    tankB: { id: bId, name: nameB, hasSpecs: hasValidSpec(specB), estimated: !!(avB && avB.estimated && (avB.avgDamage != null || avB.winrate != null)) }, // П29RK29-RK05
+    tankB: { id: bId, name: nameB, hasSpecs: hasValidSpec(specB), estimated: !!(avB?.estimated && (avB.avgDamage != null || avB.winrate != null)) }, // П29RK29-RK05
     rows: rows,
     attribution: ATTRIBUTION,
   };

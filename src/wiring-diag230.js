@@ -501,7 +501,7 @@ function createGateHeal230(deps) {
 // П26EM-VF09: человеческая причина ошибки записи без сырого английского
 // кода и полного пути профиля; общий помощник экспортов и карточек.
 function exportWriteErrorMessage(err) {
-  const code = err && err.code;
+  const code = err?.code;
   const hint =
     code === 'ENOSPC' || code === 'EDQUOT'
       ? 'на диске нет места — освободите место и повторите'
