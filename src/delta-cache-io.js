@@ -209,7 +209,10 @@ function compareSafeVersions(a, b) {
 
 function fsyncFile(filePath) {
   assertRegularFile(filePath); // JM24-230: тот же FIFO-класс
-  const fd = fs.openSync(filePath, 'r');
+  // Ф56K: Windows fsyncSync по read-only fd = EPERM (release-build #2
+  // not ok 376/393/1917-1919, весь storeCache падал). Файл здесь всегда
+  // наш tmp перед rename — открываем 'r+' (запись не делается).
+  const fd = fs.openSync(filePath, 'r+');
   try {
     fs.fsyncSync(fd);
   } finally {

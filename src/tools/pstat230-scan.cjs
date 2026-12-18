@@ -116,6 +116,19 @@ function scanTree(root) {
   return { totals, perFile };
 }
 
+// Кандидаты локального ast-grep поименно по платформе (Ф56K).
+function astGrepCandidates(root, platform) {
+  const win = (platform || process.platform) === 'win32';
+  const out = [];
+  if (win) {
+    for (const pkg of ['cli-win32-x64-msvc', 'cli-win32-arm64-msvc', 'cli-win32-ia32-msvc']) {
+      out.push(path.join(root, 'node_modules', '@ast-grep', pkg, 'ast-grep.exe'));
+    }
+  }
+  out.push(path.join(root, 'node_modules', '.bin', win ? 'ast-grep.cmd' : 'ast-grep'));
+  return out;
+}
+
 // Движки: версия из --version; sg засчитывается только если это ast-grep.
 function detectEngines() {
   const probe = (cmd) => {
@@ -128,12 +141,20 @@ function detectEngines() {
     );
   };
   const semgrep = probe('semgrep');
-  // ППРОЦ1-230: движок из devDependencies (node_modules/.bin), а не
-  // глобальная установка в CI; PATH — только запасной вариант.
-  const localBin = path.join(__dirname, '..', 'node_modules', '.bin', 'ast-grep');
+  // ППРОЦ1-230: движок из devDependencies, а не глобальная установка
+  // в CI; PATH — только запасной вариант. Ф56K: на Windows
+  // .bin/ast-grep без расширения spawnSync не запускает (SKIP
+  // release-build #2 при установленном @ast-grep/cli) — первым
+  // настоящий ast-grep.exe из @ast-grep/cli-win32-*-msvc, затем .cmd.
   let astGrepBin = null;
-  let astGrep = probe(localBin);
-  if (astGrep) astGrepBin = localBin;
+  let astGrep = null;
+  for (const cand of astGrepCandidates(path.join(__dirname, '..'), process.platform)) {
+    astGrep = probe(cand);
+    if (astGrep) {
+      astGrepBin = cand;
+      break;
+    }
+  }
   if (!astGrep) {
     astGrep = probe('ast-grep');
     if (astGrep) astGrepBin = 'ast-grep';
@@ -357,6 +378,7 @@ function main() {
 if (require.main === module) main();
 
 module.exports = {
+  astGrepCandidates,
   countText,
   prodFiles,
   scanTree,

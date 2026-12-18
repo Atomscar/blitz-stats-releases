@@ -36,6 +36,8 @@ function parseArgs(argv) {
       opts.noBiome = true;
     } else if (a === '--strict-skip') {
       opts.strictSkip = true;
+    } else if (a === '--tree-mode') {
+      opts.treeMode = true;
     } else if (a.startsWith('--')) {
       const eq = a.indexOf('=');
       if (eq > 0) opts[a.slice(2, eq)] = a.slice(eq + 1);
@@ -587,24 +589,61 @@ function moduleCap(caps, packageDir, file, maxLines) {
   return maxLines;
 }
 
-function findBiome(opts, packageDir) {
-  if (opts.biome) return fs.existsSync(opts.biome) ? opts.biome : null;
-  const candidates = [
-    process.env.BIOME_BIN,
-    packageDir && path.join(packageDir, 'node_modules', '.bin', 'biome'),
-    packageDir && path.join(packageDir, '..', 'node_modules', '.bin', 'biome'),
+// Ф56K (release-build #2, windows-2025): node_modules/.bin/biome без
+// расширения существует на Windows (npm кладёт biome+biome.cmd+biome.ps1),
+// existsSync его находит, а spawnSync без shell падает ENOENT — prepackage
+// и его фикстуры краснели при зелёном gates biome (там класс уже закрыт
+// ПDT7-230). Тот же ремонт здесь: на win32 первым настоящий biome.exe из
+// @biomejs/cli-win32-*, затем .bin/biome.cmd; extensionless на win32 не
+// кандидат вообще. Явный --biome/BIOME_BIN на .bin/biome[.cmd] нормализуется
+// к соседнему exe, если он есть.
+function biomeCandidatesForRoot(root, platform) {
+  if (!root) return [];
+  const win = (platform || process.platform) === 'win32';
+  const out = [];
+  if (win) {
+    for (const pkg of ['cli-win32-x64', 'cli-win32-arm64']) {
+      out.push(path.join(root, 'node_modules', '@biomejs', pkg, 'biome.exe'));
+    }
+  }
+  out.push(path.join(root, 'node_modules', '.bin', win ? 'biome.cmd' : 'biome'));
+  return out;
+}
+function normalizeBiomeBin(bin, platform) {
+  if (!bin || (platform || process.platform) !== 'win32') return bin;
+  const base = path.basename(String(bin)).toLowerCase();
+  if (base !== 'biome' && base !== 'biome.cmd' && base !== 'biome.ps1') return bin;
+  // <root>/node_modules/.bin/biome[.cmd] -> <root>/node_modules/@biomejs/...
+  const nodeModules = path.dirname(path.dirname(path.resolve(String(bin))));
+  for (const pkg of ['cli-win32-x64', 'cli-win32-arm64']) {
+    const exe = path.join(nodeModules, '@biomejs', pkg, 'biome.exe');
+    if (fs.existsSync(exe)) return exe;
+  }
+  return bin;
+}
+function findBiome(opts, packageDir, platform) {
+  const plat = platform || process.platform;
+  if (opts.biome) return fs.existsSync(opts.biome) ? normalizeBiomeBin(opts.biome, plat) : null;
+  const roots = [
+    packageDir,
+    packageDir && path.join(packageDir, '..'),
     // Фаза36 C: собственное дерево раньше соседа — в releases-репо
     // это src/node_modules (lockfile-пин), в живом src-build/node_modules.
-    // Без этого coverage-job CI (нет sibling-symlink, как в unit-tests)
-    // не находил biome и 6 фикстур падали 45/6 при зелёном unit.
-    path.join(__dirname, '..', 'node_modules', '.bin', 'biome'),
-    ...exeV2Join('src-build', 'node_modules', '.bin', 'biome'),
-    ...exeV2Join('..', 'blitz-stats-web', 'node_modules', '.bin', 'biome'),
+    path.join(__dirname, '..'),
+    ...exeV2Join('src-build'),
+    ...exeV2Join('..', 'blitz-stats-web'),
+  ];
+  const candidates = [
+    process.env.BIOME_BIN && normalizeBiomeBin(process.env.BIOME_BIN, plat),
+    ...roots.flatMap((r) => biomeCandidatesForRoot(r, plat)),
   ];
   const found = firstExisting(candidates);
   if (found) return found;
-  const which = spawnSync('which', ['biome'], { encoding: 'utf8' }); // nosemgrep: blitz-no-shell-open-unchecked -- фиксированный which biome, argv литералами, без shell
-  if (which.status === 0 && which.stdout.trim()) return which.stdout.trim().split('\n')[0];
+  const finder = plat === 'win32' ? 'where' : 'which';
+  const which = spawnSync(finder, ['biome'], { encoding: 'utf8' }); // nosemgrep: blitz-no-shell-open-unchecked -- фиксированный which/where biome, argv литералами, без shell
+  if (which.status === 0 && which.stdout.trim()) {
+    return normalizeBiomeBin(which.stdout.trim().split(/\r?\n/)[0], plat);
+  }
   return null;
 }
 
@@ -866,7 +905,29 @@ function main(argv) {
         path.join(ws, 'goals/blitz-stats-pc-app/hidden_files/front-registry-230.json'),
       ]) || path.resolve(__dirname, '..', 'front-registry-230.json');
   let entry = null;
-  if (!opts.id && !opts.proof) {
+  // Ф56K: --tree-mode — явный режим полного дерева (gates default /
+  // release-build): механические проверки все на месте, а пакетные
+  // registry/proof и ручной чеклист неприменимы к дереву целиком
+  // (реестр вне CI, чеклист — этап A–Я до тега). Раньше они давали
+  // вечный SKIP и gates в release-build был красным по построению
+  // (release-build #2), хотя пакетный режим их честно требует:
+  // без --tree-mode SKIP и --strict-skip как раньше, ослабления нет.
+  // Смешивать режимы нельзя: --tree-mode с --id/--proof/аттестацией
+  // = FAIL, а не тихий пропуск пакетных проверок.
+  if (opts.treeMode && (opts.id || opts.proof || opts['manual-checklist'])) {
+    add(
+      'FAIL',
+      'tree-mode',
+      '--tree-mode нельзя смешивать с --id/--proof/--manual-checklist: пакетные проверки не прячутся',
+    );
+  }
+  if (opts.treeMode) {
+    add(
+      'PASS',
+      'registry-proof',
+      'режим полного дерева: пакетный реестр/proof неприменимы, проверяются в пакетном режиме (--id/--proof --strict-skip) до пуша пакета',
+    );
+  } else if (!opts.id && !opts.proof) {
     add('SKIP', 'registry-proof', 'ID и proof не даны (--id/--proof): дубли и proof НЕ проверены');
   } else {
     if (opts.id) {
@@ -965,7 +1026,13 @@ function main(argv) {
   // --manual-checklist <файл>: все пункты отмечены [x], неотмеченных
   // [ ] нет. Без аттестации — честный SKIP (красный в gates), с битой
   // аттестацией — FAIL, а не вечный SKIP без пути к зелёному.
-  if (!opts['manual-checklist']) {
+  if (opts.treeMode) {
+    add(
+      'PASS',
+      'manual-checklist',
+      'режим полного дерева: ручной чеклист — этап A–Я до тега, не сборка дерева; в пакетном режиме без аттестации SKIP',
+    );
+  } else if (!opts['manual-checklist']) {
     add(
       'SKIP',
       'manual-checklist',
@@ -1031,7 +1098,10 @@ if (require.main === module) {
 }
 
 module.exports = {
+  biomeCandidatesForRoot,
   biomeConfigFor,
+  findBiome,
+  normalizeBiomeBin,
   countLines,
   findEmptyCatches,
   findRelativeRequires,

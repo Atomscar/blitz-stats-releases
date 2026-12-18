@@ -26,6 +26,15 @@ test('1278 compareTrace: покрытое и явные исключения н�
   assert.deepEqual(v.excluded, ['assets/offline/data/tanks.pb']);
 });
 
+test('Ф56K nft: cross-drive asset вне base игнорируется, локальный — нет', () => {
+  // release-build #2: base D:\\a\\..., asset C:\\Users\\runneradmin\\AppData\\Local
+  assert.equal(tool.isOutsideBaseRel('C:\\Users\\runneradmin\\AppData\\Local'), true);
+  assert.equal(tool.isOutsideBaseRel('/home/runner/AppData/Local'), true);
+  assert.equal(tool.isOutsideBaseRel('main.js'), false);
+  assert.equal(tool.isOutsideBaseRel('tools\\vendor\\register-scheme\\index.js'), false);
+  assert.equal(tool.isOutsideBaseRel('..\\outside.js'), false, "'..' отсекает сам nft");
+});
+
 test('1278 seeded: убранный из build.files модуль красный поименно', () => {
   const v = tool.compareTrace(['main.js', 'diagnostics.js'], ['main.js']);
   assert.deepEqual(v.uncovered, ['diagnostics.js']);

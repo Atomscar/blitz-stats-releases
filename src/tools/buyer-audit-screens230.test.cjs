@@ -6,6 +6,7 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
+const os = require('node:os');
 const path = require('node:path');
 
 const A = require('./buyer-audit-exe230.cjs');
@@ -1592,6 +1593,11 @@ test('фаза 53 фронт A: тема через настройки поим�
     frameTimeoutMs: 50,
     captureStabilityWaitMs: 1,
   };
+  // Ф56K: '/tmp/...' на Windows = D:\\tmp (нет каталога, ENOENT
+  // release-build #2 not ok 246/247) — только os.tmpdir().
+  const shotDir = fs.mkdtempSync(path.join(os.tmpdir(), 'phase53-'));
+  const shotFile = path.join(shotDir, 'phase53-shot.png');
+  assert.ok(shotFile.startsWith(os.tmpdir()), 'снимок в os.tmpdir(), не в /tmp');
   const seenOptions = [];
   const healthyShot = {
     evaluate: async () => frameOk,
@@ -1603,7 +1609,7 @@ test('фаза 53 фронт A: тема через настройки поим�
   };
   const shot = await A.screenshotWithNavigationRetry(
     healthyShot,
-    '/tmp/phase53-shot.png',
+    shotFile,
     'screenshot seeded-ok.png',
     shotOpts,
   );
@@ -1615,7 +1621,7 @@ test('фаза 53 фронт A: тема через настройки поим�
   assert.deepEqual(
     seenOptions,
     [0, 1, 2].map(() => ({
-      path: '/tmp/phase53-shot.png',
+      path: shotFile,
       animations: 'disabled',
       caret: 'hide',
       scale: 'css',
@@ -1642,7 +1648,7 @@ test('фаза 53 фронт A: тема через настройки поим�
   };
   const recovered = await A.screenshotWithNavigationRetry(
     occludedShot,
-    '/tmp/phase53-shot.png',
+    shotFile,
     'screenshot 01-after-clicks.png',
     shotOpts,
   );
@@ -1659,12 +1665,7 @@ test('фаза 53 фронт A: тема через настройки поим�
     },
   };
   await assert.rejects(
-    A.screenshotWithNavigationRetry(
-      hungShot,
-      '/tmp/phase53-shot.png',
-      'screenshot hung.png',
-      shotOpts,
-    ),
+    A.screenshotWithNavigationRetry(hungShot, shotFile, 'screenshot hung.png', shotOpts),
     (err) => {
       assert.match(err.message, /скриншот не снят за 2 попытки/);
       assert.match(err.message, /animations=disabled/);
@@ -1775,10 +1776,12 @@ test('фаза 54 фронт A: оверлеи перед 01-after-clicks зак
 
   // Здоровый путь buyer #43: два Escape закрывают оба оверлея
   // поименно, кадры пошли, снимок обычным playwright-захватом.
+  const shotDir54 = fs.mkdtempSync(path.join(os.tmpdir(), 'phase54-'));
+  const afterClicksFile = path.join(shotDir54, 'phase54-after-clicks.png');
   const healthy = fakeWin({ escapeWorks: true, closeClickWorks: true, cdpWorks: true });
   const shot = await A.screenshotWithNavigationRetry(
     healthy.win,
-    '/tmp/phase54-after-clicks.png',
+    afterClicksFile,
     'screenshot 01-after-clicks.png',
     { ...opts, closeOverlaysBeforeCapture: true },
   );
@@ -1815,7 +1818,7 @@ test('фаза 54 фронт A: оверлеи перед 01-after-clicks зак
   // Seeded корень buyer #43: оверлей не закрывается ни Escape, ни
   // крестиком, кадры стоят. Снимок снимает CDP fromSurface=false,
   // но незакрывшийся оверлей — проблема поименно, не пропуск.
-  const stuckFile = '/tmp/phase54-stuck.png';
+  const stuckFile = path.join(shotDir54, 'phase54-stuck.png');
   const stuck = fakeWin({ escapeWorks: false, closeClickWorks: false, cdpWorks: true });
   try {
     const stuckShot = await A.screenshotWithNavigationRetry(
@@ -1863,7 +1866,7 @@ test('фаза 54 фронт A: оверлеи перед 01-after-clicks зак
   await assert.rejects(
     A.screenshotWithNavigationRetry(
       hung.win,
-      '/tmp/phase54-hung.png',
+      path.join(shotDir54, 'phase54-hung.png'),
       'screenshot 01-after-clicks.png',
       { ...opts, closeOverlaysBeforeCapture: true },
     ),

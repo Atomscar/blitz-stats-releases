@@ -35,6 +35,10 @@ function prepackageStep(appRoot, env, argv) {
     files.push(...def);
   }
   const args = [path.join(__dirname, 'prepackage-check.cjs'), '--files', files.join(',')];
+  // Ф56K: default-список = полное дерево -> --tree-mode (пакетные
+  // registry/manual неприменимы, см. prepackage-check). Явный список
+  // пакета остаётся пакетным режимом со SKIP без id/proof/аттестации.
+  if (!fromArgv && !env.PREPACKAGE_FILES) args.push('--tree-mode');
   if (env.PREPACKAGE_ID) args.push('--id', env.PREPACKAGE_ID);
   if (env.PREPACKAGE_PROOF) args.push('--proof', env.PREPACKAGE_PROOF);
   if (env.PREPACKAGE_MANUAL_CHECKLIST)

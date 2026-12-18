@@ -122,3 +122,13 @@ test('ПСТАТ230: движки определяются честно (sg util
   }
   if (engines.astGrep) assert.ok(/ast-grep|sg/i.test(engines.astGrep));
 });
+
+test('Ф56K ast-grep: win32 кандидаты — exe первым, extensionless нет', () => {
+  const win = Scan.astGrepCandidates('C:\\repo\\src', 'win32').map((c) => c.replace(/\\/g, '/'));
+  assert.ok(
+    win[0].endsWith('node_modules/@ast-grep/cli-win32-x64-msvc/ast-grep.exe'),
+    win.join('|'),
+  );
+  assert.ok(win.at(-1).endsWith('node_modules/.bin/ast-grep.cmd'), win.join('|'));
+  assert.ok(!win.some((c) => c.endsWith('/.bin/ast-grep')), 'extensionless на win32 не кандидат');
+});

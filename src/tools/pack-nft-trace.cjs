@@ -63,13 +63,29 @@ function compareTrace(fileList, patterns) {
   return { local, uncovered, excluded };
 }
 
+// Ф56K: nft ignoreFn отсекает только '..\\' относительные пути.
+// Cross-drive на Windows (base D:\\a\\..., asset C:\\Users\\...\\AppData\\Local
+// из path.join(os.homedir(), 'AppData', 'Local') в main.js) даёт
+// path.relative = АБСОЛЮТНЫЙ путь, nft считает его внутри base и
+// emitDependency падает 'File ... does not exist' на каталоге.
+// Абсолютный относительный-от-base путь = вне base по определению
+// (внутри base relative всегда относителен) — игнорируем поименно
+// только такие, локальные файлы трейса не трогаем.
+function isOutsideBaseRel(relPath) {
+  const p = String(relPath || '');
+  return path.win32.isAbsolute(p) || path.posix.isAbsolute(p);
+}
+
 async function runTrace(rootDir) {
   const { nodeFileTrace } = require('@vercel/nft');
   const entries = ['main.js', 'preload.js']
     .map((f) => path.join(rootDir, f))
     .filter((f) => fs.existsSync(f));
   if (!entries.length) throw new Error('точки входа main.js/preload.js не найдены в ' + rootDir);
-  const { fileList } = await nodeFileTrace(entries, { base: rootDir });
+  const { fileList } = await nodeFileTrace(entries, {
+    base: rootDir,
+    ignore: (relPath) => isOutsideBaseRel(relPath),
+  });
   const pkg = JSON.parse(fs.readFileSync(path.join(rootDir, 'package.json'), 'utf8'));
   const patterns = pkg.build?.files || [];
   return { entries, ...compareTrace([...fileList], patterns) };
@@ -100,4 +116,4 @@ if (require.main === module) {
     });
 }
 
-module.exports = { compareTrace, runTrace, VENDOR_MAP, EXCLUDED_ALLOWLIST };
+module.exports = { compareTrace, runTrace, isOutsideBaseRel, VENDOR_MAP, EXCLUDED_ALLOWLIST };

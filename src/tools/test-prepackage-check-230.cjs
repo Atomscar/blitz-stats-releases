@@ -286,8 +286,21 @@ try {
   // живое: src-build/node_modules) — сосед exe-v2 только fallback.
   // Раньше в CI без sibling-symlink (coverage-job) бинарь не находился,
   // --biome не передавался и 6 проверок падали при зелёном unit.
+  // Ф56K: на Windows .bin/biome без расширения spawnSync не запускает
+  // (ENOENT release-build #2) — первым настоящий biome.exe.
   const biomeBin = [
-    path.resolve(__dirname, '..', 'node_modules', '.bin', 'biome'),
+    ...(process.platform === 'win32'
+      ? ['cli-win32-x64', 'cli-win32-arm64'].map((pkg) =>
+          path.resolve(__dirname, '..', 'node_modules', '@biomejs', pkg, 'biome.exe'),
+        )
+      : []),
+    path.resolve(
+      __dirname,
+      '..',
+      'node_modules',
+      '.bin',
+      process.platform === 'win32' ? 'biome.cmd' : 'biome',
+    ),
     path.resolve(
       __dirname,
       '..',
