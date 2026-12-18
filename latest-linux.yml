@@ -1,9 +1,1 @@
-version: 2.2.9
-files:
-  - url: https://github.com/Atomscar/blitz-stats-releases/releases/download/v2.2.9/BlitzStats-Setup-2.2.9.exe
-    sha512: QbDQKUMWnPXLjrcZ1P1vhcldDr598zyTC9C7jd1NUKguleBCWTC264s90ytr0P8S4xWDmaV820o54VCydOlxlA==
-    size: 137343534
-    blockMapSize: 145694
-path: BlitzStats-Setup-2.2.9.exe
-sha512: QbDQKUMWnPXLjrcZ1P1vhcldDr598zyTC9C7jd1NUKguleBCWTC264s90ytr0P8S4xWDmaV820o54VCydOlxlA==
-releaseDate: '2026-12-12T17:47:12.912Z'
+archived: true
