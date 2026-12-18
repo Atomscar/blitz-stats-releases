@@ -283,6 +283,7 @@ SetCompressor lzma
 
 
 Var SafeDir
+Var SafeDirReason ; Ф56X: поименная причина отказа IsSafeInstDir/un.IsSafeInstDir в логе
 
 ; Ф56V (release-build #14): тихая установка на чистом раннере дала
 ; installer exit=2 за ~1 с без поименной причины. Диагноз обязан быть
@@ -317,7 +318,22 @@ Var StagingPhase ; Ф56W: поименная фаза staging для fv_copy_fai
   ClearErrors
   FileOpen $0 "$InstallerLogPath" a
   IfErrors ${LABEL}_log_done
-  FileWrite $0 "$InstallerLogMsg$\r$\n"
+  ; Ф56X (release-build #16, exit=2): FileOpen "a" в NSIS — НЕ
+  ; append в конец: содержимое сохраняется, но указатель ставится
+  ; в начало файла, поэтому каждая строка лога затирала предыдущие
+  ; с нулевого смещения (fv_failed из .onInstFailed затёр поименную
+  ; причину отказа, от стартовой строки остался хвост с байта 103,
+  ; файл — 258 байт). FileSeek в конец обязателен перед записью.
+  ; FileWrite пишет ANSI через системную ACP: кириллица на en-US
+  ; раннере превращалась в "?". Лог — UTF-16LE с BOM (BOM только в
+  ; пустой файл, позиция после FileSeek в $1): Get-Content в CI и
+  ; блокнот покупателя читают его без указания кодировки.
+  FileSeek $0 0 END $1
+  ${If} $1 == 0
+    FileWriteByte $0 255
+    FileWriteByte $0 254
+  ${EndIf}
+  FileWriteUTF16LE $0 "$InstallerLogMsg$\r$\n"
   FileClose $0
   ${LABEL}_log_done:
   ClearErrors
@@ -400,6 +416,7 @@ Var StagingPhase ; Ф56W: поименная фаза staging для fv_copy_fai
 ; $0 = кандидат, результат $SafeDir (1/0).
 Function IsSafeInstDir
   StrCpy $SafeDir 0
+  StrCpy $SafeDirReason "not-absolute-or-unc"
   ; ПBI17-230: канонизация до сравнений — trailing slash, "..",
   ; относительные и drive-relative пути больше не обходят guard.
   ; Абсолютный путь обязан быть вида X:\... (UNC запрещён ниже).
@@ -415,12 +432,14 @@ Function IsSafeInstDir
   ${If} $1 != "\"
     Return
   ${EndIf}
+  StrCpy $SafeDirReason "expand-long-path"
   GetFullPathName $0 $0
   ; CW07-230: 8.3 short-name (C:\PROGRA~1) разворачивается в длинный
   ; путь до сравнений; junction/reparse в любом существующем предке
   ; запрещён — иначе junction в профиль обходит запрет поддерева
   ; профиля и elevated Uninstall.exe оказывается в записываемом месте.
   !insertmacro ExpandLongPath isafe
+  StrCpy $SafeDirReason "too-short-or-too-long"
   StrLen $1 $0
   ${If} $1 < 4
     Return
@@ -431,6 +450,7 @@ Function IsSafeInstDir
   ${If} $1 > 200
     Return
   ${EndIf}
+  StrCpy $SafeDirReason "reparse-ancestor"
   StrCpy $3 $0
   isafe_reparse_loop:
     System::Call 'kernel32::GetFileAttributesW(w "$3") i.r4'
@@ -448,6 +468,7 @@ Function IsSafeInstDir
     StrCpy $3 $6
     Goto isafe_reparse_loop
   isafe_reparse_done:
+  StrCpy $SafeDirReason "system-or-user-folder"
   ${If} $0 == $WINDIR
   ${OrIf} $0 == $SYSDIR
   ${OrIf} $0 == $PROGRAMFILES
@@ -462,6 +483,7 @@ Function IsSafeInstDir
   ${EndIf}
   ; CW08-230: чувствительные родители сами по себе — не INSTDIR:
   ; C:\Users и чужие профили, ProgramData (PROGRAMDATA), Common Files.
+  StrCpy $SafeDirReason "programdata-or-commonfiles-or-users"
   ReadEnvStr $2 ProgramData
   ${If} $2 != ""
     ${If} $0 == $2
@@ -513,6 +535,7 @@ Function IsSafeInstDir
   ; Uninstall.exe в user-writable папке подменяется user-level малварью
   ; и запускается из ARP с правами админа. (Деинсталлятор ниже мягче:
   ; уже установленное в профиль должно уметь удалиться.)
+  StrCpy $SafeDirReason "profile-subtree"
   StrLen $2 $PROFILE
   IntOp $2 $2 + 1
   StrCpy $1 $0 $2
@@ -531,6 +554,7 @@ Function IsSafeInstDir
   ${If} $1 == "$APPDATA\"
     Return
   ${EndIf}
+  StrCpy $SafeDirReason "windows-or-system-subtree"
   StrLen $2 $WINDIR
   IntOp $2 $2 + 1
   StrCpy $1 $0 $2
@@ -549,6 +573,7 @@ Function IsSafeInstDir
   ; админы, не конкретный обычный пользователь: elevated Uninstall.exe
   ; и refresh-taskbar-icon.ps1 там подменяются user-level кодом.
   ; Program Files/Program Files (x86) — доверенные корни Windows.
+  StrCpy $SafeDirReason "acl-untrusted-or-unavailable"
   StrLen $3 $PROGRAMFILES64
   IntOp $3 $3 + 1
   StrCpy $1 $0 $3
@@ -579,6 +604,7 @@ Function IsSafeInstDir
       ${EndIf}
     ${EndIf}
   ${EndIf}
+  StrCpy $SafeDirReason ""
   StrCpy $SafeDir 1
 FunctionEnd
 
@@ -586,6 +612,7 @@ FunctionEnd
 ; поддерева профиля: установленное туда старыми версиями должно удаляться.
 Function un.IsSafeInstDir
   StrCpy $SafeDir 0
+  StrCpy $SafeDirReason "not-absolute-or-unc"
   StrCpy $1 $0 2
   ${If} $1 == "\\"
     Return
@@ -598,8 +625,10 @@ Function un.IsSafeInstDir
   ${If} $1 != "\"
     Return
   ${EndIf}
+  StrCpy $SafeDirReason "expand-long-path"
   GetFullPathName $0 $0
   !insertmacro ExpandLongPath un_isafe
+  StrCpy $SafeDirReason "too-short-or-too-long-or-unc"
   StrLen $1 $0
   ${If} $1 < 4
     Return
@@ -613,6 +642,7 @@ Function un.IsSafeInstDir
   ${EndIf}
   ; HY13: паритет с IsSafeInstDir — reparse в предках запрещён и в
   ; деинсталляторе (junction под корнем PF не ведёт RMDir в чужое).
+  StrCpy $SafeDirReason "reparse-ancestor"
   StrCpy $3 $0
   un_isafe_reparse_loop:
     System::Call 'kernel32::GetFileAttributesW(w "$3") i.r4'
@@ -630,6 +660,7 @@ Function un.IsSafeInstDir
     StrCpy $3 $6
     Goto un_isafe_reparse_loop
   un_isafe_reparse_done:
+  StrCpy $SafeDirReason "system-or-user-folder"
   ${If} $0 == $WINDIR
   ${OrIf} $0 == $SYSDIR
   ${OrIf} $0 == $PROGRAMFILES
@@ -643,6 +674,7 @@ Function un.IsSafeInstDir
   ${OrIf} $0 == $LOCALAPPDATA
     Return
   ${EndIf}
+  StrCpy $SafeDirReason "programdata-or-users"
   ReadEnvStr $2 ProgramData
   ${If} $2 != ""
   ${AndIf} $0 == $2
@@ -653,6 +685,7 @@ Function un.IsSafeInstDir
   ${AndIf} $0 == "$2\Users"
     Return
   ${EndIf}
+  StrCpy $SafeDirReason "windows-or-system-subtree"
   StrLen $2 $WINDIR
   IntOp $2 $2 + 1
   StrCpy $1 $0 $2
@@ -665,6 +698,7 @@ Function un.IsSafeInstDir
   ${If} $1 == "$SYSDIR\"
     Return
   ${EndIf}
+  StrCpy $SafeDirReason ""
   StrCpy $SafeDir 1
 FunctionEnd
 
@@ -1046,7 +1080,7 @@ Function .onVerifyInstDir
     ; каждый ввод символа (функция зовётся при валидации страницы),
     ; поэтому причина — текстом страницы каталога (MUI_DIRECTORYPAGE_
     ; TEXT_TOP ниже) + DetailPrint в журнал установки.
-    DetailPrint "Папка $INSTDIR недопустима: профиль пользователя, junction, системная папка или слишком длинный путь. Выберите папку вида C:\Program Files\Blitz Stats. / Invalid folder: user profile, junction, system folder or path too long."
+    DetailPrint "Папка $INSTDIR недопустима ($SafeDirReason): профиль пользователя, junction, системная папка или слишком длинный путь. Выберите папку вида C:\Program Files\Blitz Stats. / Invalid folder: user profile, junction, system folder or path too long."
     Abort
   ${EndIf}
   StrCpy $INSTDIR $0
@@ -1842,6 +1876,7 @@ Function .onInit
       StrCpy $DesktopShortcut 0
     ${EndIf}
   ${EndIf}
+  !insertmacro InstallerLogLine fv_oninit_done "Подготовка установщика завершена (.onInit): INSTDIR=$INSTDIR, PrevFound=$PrevFound, admin=$InstallerAdmin"
 FunctionEnd
 
 ; ПSKILL2-230: деинсталлятор берёт тот же mutex, что установщик
@@ -2778,6 +2813,7 @@ FunctionEnd
   ${EndIf}
 !macroend
 Section "Install"
+  !insertmacro InstallerLogLine fv_section_start "Секция Install начата: INSTDIR=$INSTDIR, admin=$InstallerAdmin"
   ; ПDT3-230: прежняя версия для отката реестра + место под staging:
   ; пик = старая папка + staging (2 копии), NSIS считает одну File-копию.
   ReadRegStr $PrevDisplayVersion HKLM "${UNINST_KEY}" "DisplayVersion"
@@ -2908,7 +2944,7 @@ Section "Install"
       IfFileExists "$PrevRelaunchDir\${APPNAME}.exe" 0 +2
         Exec '"$WINDIR\explorer.exe" "$PrevRelaunchDir\${APPNAME}.exe"'
     ${EndIf}
-    !insertmacro InstallerLogLine fv_safe_dir "Отказ установщика: недопустимая папка установки $INSTDIR, exit 2"
+    !insertmacro InstallerLogLine fv_safe_dir "Отказ установщика: недопустимая папка установки $INSTDIR, причина=$SafeDirReason, exit 2"
     Abort
   ${EndIf}
   StrCpy $INSTDIR $0
@@ -3017,6 +3053,7 @@ Section "Install"
     Abort
   ${EndIf}
   running_ok:
+  !insertmacro InstallerLogLine fv_running_ok "Проверка запущенного приложения пройдена: AppRunning=$AppRunning, INSTDIR=$INSTDIR"
   StrCpy $UpdateMarkerDirReady 1
   StrCpy $R9 "installer-started"
   StrCpy $R8 "null"
@@ -3215,6 +3252,7 @@ Section "Install"
     !insertmacro InstallerLogLine fv_copy_failed "Отказ установщика: staging не готов, фаза=$StagingPhase, admin=$InstallerAdmin, INSTDIR=$INSTDIR, StagingDir=$StagingDir, exit 2"
     Abort
   staging_ready:
+  !insertmacro InstallerLogLine fv_staging_ready "Staging готов: StagingDir=$StagingDir, INSTDIR=$INSTDIR"
   StrCpy $R9 "staging-ready"
   StrCpy $R8 "null"
   StrCpy $R7 $StagingDir
@@ -3270,6 +3308,7 @@ Section "Install"
     !insertmacro InstallerLogLine fv_swap_failed "Отказ установщика: swap в $INSTDIR не удался, exit 2"
     Abort
   swap_done:
+  !insertmacro InstallerLogLine fv_swap_done "Swap staging в INSTDIR выполнен: INSTDIR=$INSTDIR"
   ; ПBI16-230: exe обязан существовать в INSTDIR после swap'а, иначе
   ; откат — успех не объявляется для сломанной установки.
   IfFileExists "$INSTDIR\Blitz Stats.exe" +2 0
@@ -3719,11 +3758,12 @@ SectionEnd
 !macroend
 
 Section "Uninstall"
+  !insertmacro InstallerLogLine fv_un_section_start "Секция Uninstall начата: INSTDIR=$INSTDIR, admin=$InstallerAdmin"
   SetShellVarContext all
   StrCpy $0 $INSTDIR
   Call un.IsSafeInstDir
   ${If} $SafeDir == 0
-    !insertmacro InstallerLogLine fv_un_bad_dir "Отказ деинсталлятора: недопустимая папка удаления $INSTDIR, exit 2"
+    !insertmacro InstallerLogLine fv_un_bad_dir "Отказ деинсталлятора: недопустимая папка удаления $INSTDIR, причина=$SafeDirReason, exit 2"
     MessageBox MB_OK|MB_ICONSTOP "$(MsgBadUninstallDir)" /SD IDOK
     Abort
   ${EndIf}

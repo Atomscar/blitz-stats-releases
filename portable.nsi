@@ -294,7 +294,22 @@ Var InstallerLogMsg
   ClearErrors
   FileOpen $0 "$InstallerLogPath" a
   IfErrors ${LABEL}_log_done
-  FileWrite $0 "$InstallerLogMsg$\r$\n"
+  ; Ф56X (release-build #16, exit=2): FileOpen "a" в NSIS — НЕ
+  ; append в конец: содержимое сохраняется, но указатель ставится
+  ; в начало файла, поэтому каждая строка лога затирала предыдущие
+  ; с нулевого смещения (fv_failed из .onInstFailed затёр поименную
+  ; причину отказа, от стартовой строки остался хвост с байта 103,
+  ; файл — 258 байт). FileSeek в конец обязателен перед записью.
+  ; FileWrite пишет ANSI через системную ACP: кириллица на en-US
+  ; раннере превращалась в "?". Лог — UTF-16LE с BOM (BOM только в
+  ; пустой файл, позиция после FileSeek в $1): Get-Content в CI и
+  ; блокнот покупателя читают его без указания кодировки.
+  FileSeek $0 0 END $1
+  ${If} $1 == 0
+    FileWriteByte $0 255
+    FileWriteByte $0 254
+  ${EndIf}
+  FileWriteUTF16LE $0 "$InstallerLogMsg$\r$\n"
   FileClose $0
   ${LABEL}_log_done:
   ClearErrors
