@@ -2715,10 +2715,24 @@ test('Ф56G: первый тематический кадр прогрет до�
       },
     };
   };
+  // Ф56J (gate #68): время прогрева фейковое классом — часы
+  // двигает только запрошенная пауза. Прежний ассерт
+  // waitedMs >= 5 по реальным Date.now/setTimeout ложно краснел
+  // под нагрузкой CI (таймер чуть раньше срока + усечение
+  // миллисекунд), хотя ожидание было честным. Теперь пауза и
+  // waitedMs доказываются поименно и точно, без реального
+  // времени: возврат/урезание паузы в аудите краснит тест
+  // детерминированно, а не по везению планировщика.
+  const warmupClock = { nowMs: 1000, sleeps: [] };
   const firstShotOpts = {
     screenshotTimeoutMs: 1000,
     frameTimeoutMs: 50,
     captureWarmupWaitMs: 5,
+    captureWarmupNow: () => warmupClock.nowMs,
+    captureWarmupSleep: async (ms) => {
+      warmupClock.sleeps.push(ms);
+      warmupClock.nowMs += ms;
+    },
     captureStabilityRequired: A.FIRST_FIXTURE_CAPTURE_REQUIRED_CONSECUTIVE,
     captureStabilityAttempts: A.FIRST_FIXTURE_CAPTURE_MAX_ATTEMPTS,
     captureStabilityWaitMs: 1,
@@ -2745,10 +2759,12 @@ test('Ф56G: первый тематический кадр прогрет до�
   assert.ok(!fs.existsSync(file1 + '.warmup.png'), 'throwaway-файл удалён');
   assert.equal(shot1.captureWarmup.waitMs, 5);
   assert.equal(shot1.captureWarmup.method, 'playwright');
-  assert.ok(shot1.captureWarmup.waitedMs >= 5, 'ожидание прогрева фактическое');
+  assert.deepEqual(warmupClock.sleeps, [5], 'пауза прогрева запрошена поименно один раз');
+  assert.equal(shot1.captureWarmup.waitedMs, 5, 'ожидание прогрева фактическое по фейковым часам');
   assert.deepEqual(shot1.captureProblems, []);
   const facts1 = A.captureShotFacts('screen-main-theme-premium.png', shot1);
   assert.equal(facts1.captureWarmup.waitMs, 5, 'прогрев поименно в фактах отчёта');
+  assert.equal(facts1.captureWarmup.waitedMs, 5, 'фактическое ожидание поименно в фактах отчёта');
   assert.equal(facts1.captureStabilityWaitMs, 1);
 
   // Seeded вечный флип первого кадра: максимум поименно,

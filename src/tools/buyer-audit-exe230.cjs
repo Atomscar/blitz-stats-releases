@@ -1351,6 +1351,19 @@ async function screenshotWithNavigationRetry(win, file, label, opts) {
   // в отдельный файл + ожидание дольше жизни флипа gate #65 до
   // зачётных захватов. 0/нет опции — прежний путь всех снимков.
   const warmupWaitMs = Math.max(0, Math.round(o.captureWarmupWaitMs ?? 0));
+  // Ф56J (gate #68): инъекция времени прогрева только для
+  // детерминированного теста. По умолчанию прежние Date.now и
+  // setTimeout — поведение аудита не меняется; тест подставляет
+  // фейковые часы/ожидание и доказывает запрошенную паузу
+  // поименно, а не фактические миллисекунды: реальный setTimeout
+  // может сработать чуть раньше срока, а усечение Date.now до
+  // целых миллисекунд даёт waitedMs меньше запрошенного под
+  // нагрузкой CI (ложный красный при честном ожидании).
+  const warmupNow = typeof o.captureWarmupNow === 'function' ? o.captureWarmupNow : Date.now;
+  const warmupSleep =
+    typeof o.captureWarmupSleep === 'function'
+      ? o.captureWarmupSleep
+      : (ms) => new Promise((resolve) => setTimeout(resolve, ms));
   const shotName = path.basename(file);
   // Подпись кадра вне масок времени по имени файла (маски
   // screenshot-diff привязаны к имени снимка). null-подпись =
@@ -1652,7 +1665,7 @@ async function screenshotWithNavigationRetry(win, file, label, opts) {
       try {
         if (warmupWaitMs > 0) {
           const warmupFile = file + '.warmup.png';
-          const warmupStartedAt = Date.now();
+          const warmupStartedAt = warmupNow();
           try {
             const warm = await captureOnce(0, warmupFile, false);
             captureWarmup = {
@@ -1668,8 +1681,8 @@ async function screenshotWithNavigationRetry(win, file, label, opts) {
               /* throwaway не должен ронять аудит при удалении */
             }
           }
-          await new Promise((resolve) => setTimeout(resolve, warmupWaitMs));
-          captureWarmup.waitedMs = Date.now() - warmupStartedAt;
+          await warmupSleep(warmupWaitMs);
+          captureWarmup.waitedMs = warmupNow() - warmupStartedAt;
         }
         const shot = await captureOnce(1);
         return {
