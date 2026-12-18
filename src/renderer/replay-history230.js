@@ -487,7 +487,7 @@
         excludedAnomalous /* DH2034D16-ZIK02 */,
       };
     }
-    function sessionArchive(feed, gapMs) {
+    function sessionArchivePage(feed, gapMs) {
       // П28OU28-OU09: строгая цифра num: true/Infinity/'0x..' — не
       // 1 мс и не бесконечность, а дефолтные 3 часа; потолок 7 суток
       // не склеивает месяц в одну сессию молча.
@@ -555,10 +555,16 @@
         )
         .reverse()
         .slice(0, 30);
-      archive.total = totalSessions; // CP17
-      archive.truncated = totalSessions > archive.length;
-      return archive;
+      // Ф51-A (buyer #40): total/truncated — полями страницы рядом
+      // с rows, НЕ свойствами массива: IPC-валидатор state режет
+      // лишние свойства массива и весь push (первый рендер умирал),
+      // а structuredClone их всё равно теряет. CP17 сохранён.
+      return { rows: archive, total: totalSessions, truncated: totalSessions > archive.length };
     }
-    return { searchHistory, sessionArchive };
+    // Прежний API: чистый массив сессий без лишних свойств.
+    function sessionArchive(feed, gapMs) {
+      return sessionArchivePage(feed, gapMs).rows;
+    }
+    return { searchHistory, sessionArchive, sessionArchivePage };
   };
 });

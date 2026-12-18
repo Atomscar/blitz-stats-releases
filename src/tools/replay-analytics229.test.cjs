@@ -234,3 +234,38 @@ test('ПРЕПЛ2: неизвестный исход/null/дубли/перио�
   const one = battle(0, { damage: 3000 });
   assert.equal(RA.battleCard(one, [one]).damageDelta, null);
 });
+
+test('Ф51-A buyer #40: archive без свойств массива, state проходит IPC push', () => {
+  const { validatePushPayload } = require('../ipc-validate.js');
+  // 40 сессий с паузой 4 часа: архив режется до 30, total честный.
+  const feed = Array.from({ length: 40 }, (_, i) => battle(0, { ts: now - i * 4 * 3600000 }));
+  const page = RA.sessionArchivePage(feed);
+  assert.equal(page.rows.length, 30);
+  assert.equal(page.total, 40);
+  assert.equal(page.truncated, true);
+  const arch = RA.sessionArchive(feed);
+  assert.deepEqual(
+    Object.keys(arch).filter((k) => !/^\d+$/.test(k)),
+    [],
+  );
+  const a = RA.analytics(feed, {});
+  assert.equal(a.archive.length, 30);
+  assert.equal(a.archiveTotal, 40);
+  assert.equal(a.archiveTruncated, true);
+  assert.deepEqual(
+    Object.keys(a.archive).filter((k) => !/^\d+$/.test(k)),
+    [],
+  );
+  // Кэш-хит аналитики — та же чистая форма.
+  const a2 = RA.analytics(feed, {});
+  assert.deepEqual(
+    Object.keys(a2.archive).filter((k) => !/^\d+$/.test(k)),
+    [],
+  );
+  // Легитимный state с total соседним полем — зелёный push.
+  assert.equal(validatePushPayload('state', [{ replay: { analytics: a } }]).ok, true);
+  const empty = RA.analytics([], {});
+  assert.equal(empty.archiveTotal, 0);
+  assert.equal(empty.archiveTruncated, false);
+  assert.equal(validatePushPayload('state', [{ replay: { analytics: empty } }]).ok, true);
+});

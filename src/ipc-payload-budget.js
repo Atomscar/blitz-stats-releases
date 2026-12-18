@@ -55,7 +55,15 @@ function enumScanFlooded(scan, budgetMs) {
 // structuredClone сохраняет, а бюджет по индексам их не видел —
 // мегабайт и __proto__-ключи обходили анти-DoS. Неиндексное свойство
 // массива в JSON-контракте IPC — отказ целиком.
-function arrayExtraPropError(v, maxArray) {
+// Ф51-A (buyer #40): в relaxed push-контракте main->renderer
+// поименно допустимы только скалярные метаданные пагинации на
+// массиве: total (safe integer >= 0) и truncated (boolean),
+// собственные enumerable data-свойства. Производитель теперь
+// кладёт их соседними полями (archiveTotal/archiveTruncated),
+// но легитимный total на массиве больше не убивает весь state
+// и первый рендер. Invoke-путь и всё прочее (evil/__proto__/
+// constructor/функции/огромные значения/акцессоры) — отказ.
+function arrayExtraPropError(v, maxArray, relaxedMeta) {
   // JB05-230: не-массив — честная ошибка, не throw на null.length.
   if (!Array.isArray(v)) return 'ожидался массив в payload';
   const cap = typeof maxArray === 'number' && maxArray > 0 ? maxArray : MAX_ARRAY;
@@ -69,7 +77,16 @@ function arrayExtraPropError(v, maxArray) {
   if (Object.getOwnPropertySymbols(v).length) return 'лишнее свойство массива в payload';
   for (const k of Object.getOwnPropertyNames(v)) {
     if (k === 'length') continue;
-    if (/^(0|[1-9]\d*)$/.test(k) && Number(k) < v.length) continue;
+    if (/^(0|[1-9]\d*)$/.test(k) && +k < v.length) continue;
+    if (relaxedMeta && (k === 'total' || k === 'truncated')) {
+      const desc = Object.getOwnPropertyDescriptor(v, k);
+      const val = desc && !desc.get && !desc.set ? desc.value : undefined;
+      const okMeta =
+        desc &&
+        desc.enumerable === true &&
+        (k === 'total' ? Number.isSafeInteger(val) && val >= 0 : typeof val === 'boolean');
+      if (okMeta) continue;
+    }
     return 'лишнее свойство массива в payload: ' + msgLabel(k);
   }
   return null;
@@ -145,7 +162,7 @@ function payloadBudgetErrorInner(root, opts) {
       return 'неконечное число в payload';
     if (Array.isArray(v)) {
       if (v.length > lim.array) return 'массив длиннее ' + lim.array;
-      const extra = arrayExtraPropError(v, lim.array);
+      const extra = arrayExtraPropError(v, lim.array, relaxed); // Ф51-A
       if (extra) return extra;
       for (let i = v.length - 1; i >= 0; i--) {
         if (strictJson && !(i in v)) return 'sparse-массив в payload';

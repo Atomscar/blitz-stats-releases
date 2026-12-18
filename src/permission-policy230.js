@@ -117,6 +117,46 @@ function isAppFileUrl(url, appDir) {
   return !!root && !!target && (target === root || target.startsWith(root + '/'));
 }
 
+// Фаза 51 фронт B (buyer #40): кнопка сторожа «Обновить окно»
+// (btnReloadAppWatch230, а также btnReloadApp ошибки загрузки) делает
+// location.reload() собственного file:// renderer, а guardNavigation в
+// main блокировал ЛЮБУЮ навигацию локальных окон — кнопка была dead.
+// Разрешена только перезагрузка того же файла главного фрейма: тот же
+// путь внутри каталога renderer приложения (isLocalOrigin обоих URL),
+// тот же query (?mode=full/widget/... не переключается навигацией),
+// hash может отличаться (reload после pushState #tab=..., skip-link).
+// Внешние URL, другой локальный файл, чужой каталог, wg-auth — отказ:
+// их по-прежнему режет guardNavigation/windowOpenHandler.
+function isSelfReloadNavigation(kind, targetUrl, currentUrl) {
+  if (kind === 'wg-auth' || typeof targetUrl !== 'string' || typeof currentUrl !== 'string')
+    return false;
+  if (!isLocalOrigin(targetUrl) || !isLocalOrigin(currentUrl)) return false;
+  let t;
+  let c;
+  try {
+    t = new URL(targetUrl);
+    c = new URL(currentUrl);
+  } catch (_e) {
+    return false;
+  }
+  if (t.username || t.password || c.username || c.password) return false;
+  if (t.search !== c.search) return false;
+  const normPath = (u) => {
+    let p;
+    try {
+      p = decodeURIComponent(u.pathname || '');
+    } catch (_e) {
+      return null;
+    }
+    p = p.replace(/\\/g, '/');
+    // Windows-путь (/C:/...) — регистронезависимая ФС; POSIX — точный.
+    return /^\/[a-zA-Z]:\//.test(p) ? p.toLowerCase() : p;
+  };
+  const tp = normPath(t);
+  const cp = normPath(c);
+  return !!tp && tp === cp;
+}
+
 function isPermissionAllowed(permission, originOrUrl) {
   return permission === 'clipboard-sanitized-write' && isLocalOrigin(originOrUrl);
 }
@@ -437,6 +477,7 @@ module.exports = {
   isPermissionAllowed,
   isLocalOrigin /* DH1926D16-ZHM03 точный каталог renderer для IPC */,
   isAppFileUrl,
+  isSelfReloadNavigation, // фаза 51 фронт B: reload своего renderer не dead
   installPermissionPolicy,
   installPermissionPolicyOnAll,
   windowOpenHandler,

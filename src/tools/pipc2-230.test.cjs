@@ -589,3 +589,99 @@ test('ПИПК2-230: preload исходник — только electron, без 
   assert.deepEqual(requires, ['electron']);
   assert.equal(src.includes('exposeInMainWorld'), true);
 });
+
+test('Ф51-A buyer #40: total/truncated на массиве в push зелёные, опасное красное', () => {
+  const { validatePushPayload } = require('../ipc-validate.js');
+  const okArr = [{ battles: 1 }];
+  okArr.total = 40;
+  okArr.truncated = true;
+  assert.equal(validatePushPayload('state', [{ archive: okArr }]).ok, true);
+  assert.equal(
+    validatePushPayload('state', [{ archive: [1], archiveTotal: 40, archiveTruncated: true }]).ok,
+    true,
+  );
+  const bad = (mutate) => {
+    const arr = [1];
+    mutate(arr);
+    return validatePushPayload('state', [{ archive: arr }]).ok;
+  };
+  assert.equal(
+    bad((a) => {
+      a.evil = 'x';
+    }),
+    false,
+  );
+  assert.equal(
+    bad((a) => {
+      a.total = '40';
+    }),
+    false,
+  );
+  assert.equal(
+    bad((a) => {
+      a.total = -1;
+    }),
+    false,
+  );
+  assert.equal(
+    bad((a) => {
+      a.total = 1e308;
+    }),
+    false,
+  );
+  assert.equal(
+    bad((a) => {
+      a.total = () => 1;
+    }),
+    false,
+  );
+  assert.equal(
+    bad((a) => {
+      a.total = { deep: 'x'.repeat(100000) };
+    }),
+    false,
+  );
+  assert.equal(
+    bad((a) => {
+      a.truncated = 'yes';
+    }),
+    false,
+  );
+  assert.equal(
+    bad((a) => {
+      a.constructor = {};
+    }),
+    false,
+  );
+  assert.equal(
+    bad((a) => {
+      a.prototype = {};
+    }),
+    false,
+  );
+  assert.equal(
+    bad((a) => Object.defineProperty(a, '__proto__', { value: { polluted: 1 }, enumerable: true })),
+    false,
+  );
+  assert.equal({}.polluted, undefined);
+  assert.equal(
+    bad((a) => {
+      a[Symbol('s')] = 1;
+    }),
+    false,
+  );
+  assert.equal(
+    bad((a) => Object.defineProperty(a, 'total', { get: () => 40, enumerable: true })),
+    false,
+  );
+  assert.equal(
+    bad((a) => Object.defineProperty(a, 'total', { value: 40, enumerable: false })),
+    false,
+  );
+  // Invoke-путь строгий: total на массиве аргумента не проходит.
+  const { payloadBudgetError } = require('../ipc-payload-budget.js');
+  const inv = [1];
+  inv.total = 40;
+  assert.notEqual(payloadBudgetError({ archive: inv }), null);
+  assert.equal(payloadBudgetError({ archive: inv }, { relaxed: true }), null);
+});

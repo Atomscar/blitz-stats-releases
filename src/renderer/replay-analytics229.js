@@ -34,6 +34,7 @@
     mapsModesClasses,
     periodVsCareer,
     sessionArchive,
+    sessionArchivePage, // Ф51-A
     styleTilt,
     isTraining,
     isUnknownRoom,
@@ -363,12 +364,9 @@
         o[i] = vi && typeof vi === 'object' ? cloneFast(vi, depth + 1) : vi;
         if (typeof vi === 'function' || typeof vi === 'symbol') throw cloneFallback;
       }
-      for (const k in v) {
-        if (k === '__proto__') throw cloneFallback;
-        const n = +k;
-        if (!(Number.isInteger(n) && n >= 0 && n < v.length && String(n) === k))
-          o[k] = cloneFast(sgClone(v, k), depth + 1); // доп. ключи массива (archive.total)
-      }
+      // Ф51-A: лишние свойства массива НЕ копируются (раньше
+      // archive.total/truncated уезжали в state и IPC-валидатор
+      // резал весь push); метаданные — только соседними полями.
       return o;
     }
     const proto = Object.getPrototypeOf(v);
@@ -402,6 +400,8 @@
     }
     for (const k of keysClone) {
       if (strict && k === '__proto__') throw cloneFallback;
+      // Ф51-A: у массива клонируются только индексы, не метаданные.
+      if (isArr && !(/^(0|[1-9]\d*)$/.test(k) && Number(k) < v.length)) continue;
       const vk = sgClone(v, k);
       if (vk !== undefined) {
         // Фаза31: собственный __proto__ — defineProperty, как web-клон:
@@ -420,6 +420,32 @@
     if (strict && isArr && o.length !== v.length) throw cloneFallback;
     return o;
   }
+  // Ф51-A: structuredClone сохраняет лишние свойства массивов —
+  // срезать их и в fallback-пути, иначе state снова не пройдёт IPC.
+  function stripArrayExtras(rootV) {
+    const seen = new WeakSet();
+    const stack = [rootV];
+    while (stack.length) {
+      const v = stack.pop();
+      if (!v || typeof v !== 'object' || seen.has(v)) continue;
+      seen.add(v);
+      if (Array.isArray(v)) {
+        for (const k of Object.getOwnPropertyNames(v)) {
+          if (k === 'length') continue;
+          if (/^(0|[1-9]\d*)$/.test(k) && +k < v.length) continue;
+          try {
+            delete v[k];
+          } catch (_e) {
+            if (globalThis.__blitzNoteSwallowed) globalThis.__blitzNoteSwallowed(_e);
+          }
+        }
+        for (const item of v) stack.push(item);
+      } else {
+        for (const k of Object.keys(v)) stack.push(v[k]);
+      }
+    }
+    return rootV;
+  }
   function cloneResult(v) {
     try {
       return clonePlain(v, new Map(), true); // HD-230: Map быстрее WeakMap на дереве результата
@@ -429,7 +455,7 @@
     }
     if (typeof structuredClone === 'function') {
       try {
-        return structuredClone(v);
+        return stripArrayExtras(structuredClone(v)); // Ф51-A
       } catch (e) {
         if (globalThis.__blitzNoteSwallowed) globalThis.__blitzNoteSwallowed(e);
       }
@@ -470,7 +496,8 @@
       if (hit && hit.key === cacheKey) return cloneResult(hit.result);
     }
     const rows = sorted(feed, true);
-    const archiveRows = sessionArchive(rows);
+    const archivePage = sessionArchivePage(rows); // Ф51-A
+    const archiveRows = archivePage.rows;
     // П27GR-XO13: итоги/карты/периоды/стиль — только свои прошлые бои;
     // чужие и будущие отдельными счётчиками, история/архив прежние.
     const nowA = normNow(o.now); // П28LY28-MB04
@@ -486,8 +513,8 @@
       archive: archiveRows,
       // ПDH0519-AY02: total/truncated отдельными полями — свойства массива
       // теряются при клоне/IPC, счётчик обрезки в UI был недостижим.
-      archiveTotal: archiveRows.total != null ? archiveRows.total : archiveRows.length,
-      archiveTruncated: archiveRows.truncated === true,
+      archiveTotal: archivePage.total,
+      archiveTruncated: archivePage.truncated === true,
       styleTilt: styleTilt(ownPast, o.now), // П27GR-XO13
       latestCard: (() => {
         const nowMs = normNow(o.now); // П28LY28-MB04
@@ -510,6 +537,7 @@
     mapsModesClasses,
     periodVsCareer,
     sessionArchive,
+    sessionArchivePage, // Ф51-A
     styleTilt,
     parseStream,
     battleCard,

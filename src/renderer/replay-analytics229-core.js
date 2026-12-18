@@ -248,7 +248,7 @@
   // П29PY10: присутствующий, но неизвестный тип комнаты — не обычный бой.
   const KNOWN_ROOM_IDS = new Set([0, 1, 2, 4, 5, 7, 8, 22, 23, 24, 25, 26, 54]);
   const isUnknownRoom = (r) => { const rawRoom = safeGet(r, 'roomTypeId'); const id = num(rawRoom); return ((rawRoom != null && rawRoom !== '' && id == null) || (id != null && !KNOWN_ROOM_IDS.has(id))) /* ПDH0126D16-TB04 */ || /^Тип \d+$/.test(safeStr(safeGet(r, 'roomType')).trim()); };
-  // П29RV29-RV02: аномальный бой — карантин, как сводка сессии (п.110): невозможные счётчики/капы/противоречия не входят в бои и винрейт ни одного потребителя.
+  // П29RV29-RV02: аномальный бой — карантин (п.110): невозможные счётчики не входят в бои/винрейт.
   const isAnomalousRV = (r) => { const g = (k) => safeGet(r, k); const n = (k) => num(g(k)); const caps = { damage: 50000, blocked: 50000, assisted: 50000, xp: 100000, baseXp: 100000, freeXp: 100000, credits: 10000000, creditsSpent: 10000000, consumablesCost: 10000000, repairCost: 10000000, ammoCost: 10000000, shots: 10000, hits: 10000, penetrations: 10000, hitpointsLeft: 10000, hitpointsMax: 10000, frags: 14, losses: 1, draws: 1, battleTime: 3600, winSurvived: 1 }; for (const k of Object.keys(caps)) /* DH1749D16-ZGB08 зеркало карантина: поля cmpFields валидируются и в истории */ { const raw = g(k); if (raw == null) continue; const v = n(k); if (v == null || !Number.isInteger(v) || v > caps[k] || (k === 'credits' ? v < -caps[k] : v < 0)) return true; } const sh = n('shots'); const hi = n('hits'); const pe = n('penetrations'); if ((sh != null && hi != null && hi > sh) || (hi != null && pe != null && pe > hi) || (sh != null && pe != null && pe > sh)) return true; const acc = g('accuracy'); if (acc != null && (typeof acc !== 'number' || !Number.isFinite(acc) || acc < 0 || acc > 100)) return true; const sv = g('survived'); if (sv != null && typeof sv !== 'boolean') return true; const hp = n('hitpointsLeft'); const hm = n('hitpointsMax'); if ((sv === true && hp === 0) || (sv === false && hp != null && hp > 0) || (hp != null && hm != null && hp > hm) || (hm != null && hm <= 0)) return true; /* ПDH0126D16-TB08 */ if (g('durationSecs') != null) { const dv = n('durationSecs'); if (dv == null || !Number.isInteger(dv) || dv < 1 || dv > 3600) return true; } if (n('xp') != null && n('baseXp') != null && n('xp') < n('baseXp')) return true; for (const [k, lo, hi2] of [['mastery', 0, 4], ['masteryDegree', 1, 4], ['spotted', 0, 14]]) { const raw = g(k); if (raw == null || raw === '') continue; const v = n(k); if (v == null || !Number.isInteger(v) || v < lo || v > hi2) return true; } const win = g('win'); if (win != null && typeof win !== 'boolean') return true; const byRes = normResultRaw(r); return !!(byRes && typeof win === 'boolean' && byRes !== (win ? 'win' : 'loss') && !(byRes === 'draw' && win === false)); }; /* DH1749D16-ZGB04 конфликт result/win — карантин истории */
   const isFutureRV = (r) => { const t = tsOf(r); return t != null && t > Date.now() + 3600000; }; // П29RV29-RV06 льгота карантина сессии 1ч
   function aggregate(rows, deduped) {
@@ -603,7 +603,7 @@
             : 'Признаков тильта по реплеям не видно.',
     };
   }
-  const { searchHistory, sessionArchive } = createHistory({
+  const { searchHistory, sessionArchive, sessionArchivePage } = createHistory({
     safeStr,
     safeGet,
     foldRu,
@@ -633,7 +633,7 @@
     groupStats,
     mapsModesClasses,
     periodVsCareer,
-    sessionArchive,
+    sessionArchive, sessionArchivePage,
     styleTilt,
   });
 });
