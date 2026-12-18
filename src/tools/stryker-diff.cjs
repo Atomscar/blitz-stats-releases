@@ -4,7 +4,7 @@
 // перепрогон изменённого), полный sweep ночью — тоже --force.
 // Использование:
 //   git diff --name-only <base>...HEAD | node tools/stryker-diff.cjs
-//     -> печатает --mutate список (../a.js,../b.js) или пустую строку,
+//     -> печатает --mutate список (a.js,b.js) или пустую строку,
 //        если изменённых файлов из mutate-скоупа нет (честный NONE
 //        в workflow, не тихий пропуск гейта).
 //   node tools/stryker-diff.cjs --check-report reports/mutation/mutation.json
@@ -27,7 +27,7 @@ function normalize(p) {
 }
 
 // Изменённые пути (от корня репозитория или src-build) -> подсписок
-// mutate-паттернов конфига в исходной форме (../<модуль>).
+// mutate-паттернов конфига в исходной форме (<модуль>; Stryker 10.x резолвит --mutate от cwd, ../ даёт 0 файлов — Ф57-M).
 function scopedMutate(changed, mutateList) {
   const changedSet = new Set((changed || []).map(normalize).filter(Boolean));
   return (mutateList || []).filter((entry) => {

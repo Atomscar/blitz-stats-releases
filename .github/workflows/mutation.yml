@@ -66,11 +66,11 @@ jobs:
               exit 0
             fi
             echo "Diff-only mutate scope: ${SCOPED}"
-            ./node_modules/.bin/stryker run --configFile tools/stryker.config.json \
+            ./node_modules/.bin/stryker run tools/stryker.config.json \
               --incremental --force --mutate "${SCOPED}"
           else
             echo "Nightly/manual: полный sweep --incremental --force"
-            ./node_modules/.bin/stryker run --configFile tools/stryker.config.json \
+            ./node_modules/.bin/stryker run tools/stryker.config.json \
               --incremental --force
           fi
           node tools/stryker-diff.cjs --check-report reports/mutation/mutation.json

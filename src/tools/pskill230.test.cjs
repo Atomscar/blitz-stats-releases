@@ -166,9 +166,9 @@ test('ПSKILL4: require-engines и Number() ratchet-счётчик', () => {
 // --- ПSKILL3: Stryker diff / nightly ---
 test('ПSKILL3: scopedMutate только изменённые из скоупа; отчёт без мутантов красный', () => {
   const S = require('./stryker-diff.cjs');
-  const mutate = ['../stability.js', '../trend.js', '../integrity.js'];
-  assert.deepEqual(S.scopedMutate(['src-build/trend.js', 'README.md'], mutate), ['../trend.js']);
-  assert.deepEqual(S.scopedMutate(['stability.js'], mutate), ['../stability.js']);
+  const mutate = ['stability.js', 'trend.js', 'integrity.js'];
+  assert.deepEqual(S.scopedMutate(['src-build/trend.js', 'README.md'], mutate), ['trend.js']);
+  assert.deepEqual(S.scopedMutate(['stability.js'], mutate), ['stability.js']);
   assert.deepEqual(S.scopedMutate(['src-build/main.js'], mutate), []);
   assert.equal(S.reportVerdict(null, null).ok, false);
   assert.equal(S.reportVerdict({ files: {} }, null).ok, false);
@@ -177,11 +177,22 @@ test('ПSKILL3: scopedMutate только изменённые из скоупа
   assert.equal(S.reportVerdict(rep, 85).ok, false, 'break гейтит, когда включён');
   const cfg = JSON.parse(read(path.join(__dirname, 'stryker.config.json')));
   assert.equal(cfg.incremental, true);
+  // Ф57-M: mutate cwd-относительно; ../ из src-build даёт 0 файлов (ложный dry-run).
+  assert.ok(
+    cfg.mutate.every((m) => !m.startsWith('../')),
+    'mutate без ../: ' + cfg.mutate.join(','),
+  );
   assert.ok(cfg.reporters.includes('json'));
   const wf = read(path.join(ROOT, '.github', 'workflows', 'mutation.yml'));
   assert.ok(wf.includes('--incremental --force --mutate'), 'PR diff-only scoped force');
   assert.ok(wf.includes('cron:'), 'ночной полный sweep');
   assert.ok(wf.includes('--check-report'), 'отчёт проверяется, 0 мутантов не зелёный');
+  // Ф57-M: Stryker 10.x — configFile позиционный аргумент, флага --configFile нет (gate/all #102).
+  assert.ok(
+    !wf.includes('--configFile'),
+    'mutation.yml: --configFile не существует в Stryker 10.x',
+  );
+  assert.ok(wf.includes('stryker run tools/stryker.config.json'), 'конфиг позиционным аргументом');
 });
 
 // --- ПSKILL6: gate/all ---
