@@ -41,7 +41,7 @@ jobs:
       - name: Taint scan (границы WG/ник/replay/IPC/URL/секрет, max-target поднят)
         run: semgrep scan --config .semgrep/taint-blitz.yml --metrics=off --max-target-bytes=3000000 --timeout=180 --error
       - name: OSV-Scanner (все lockfile дерева, блокирующий)
-        uses: google/osv-scanner-action@32d3cd482bdadfb38b186c0ad1b031902d55d932 # v2.7.1
+        uses: google/osv-scanner-action/osv-scanner-action@32d3cd482bdadfb38b186c0ad1b031902d55d932 # v2.7.1
         with:
           scan-args: |-
             --lockfile=src/package-lock.json

@@ -39,7 +39,7 @@ jobs:
       - name: Jazzer.js спайк, coverage-guided 60с (ПФАЗЗ1, OSS архивирован — пин)
         working-directory: src
         run: |
-          npm i --no-save @jazzer.js/core@2.2.0
+          npm i --no-save @jazzer.js/core@2.1.0
           npx jazzer tools/jazzer-target230.cjs tools/fuzz-corpus230 -- -max_total_time=60
       - name: fast-check scheduler сессия/OTA/refresh (ПФАЗЗ3)
         working-directory: src

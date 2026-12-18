@@ -15,7 +15,7 @@ exit 3, а не притворяются пройденными. Baseline не �
 | Gremlins.js | 2.2.0 | ночной workflow, `tools/gremlins230.js` |
 | Quint | @informalsystems/quint 0.35.0 | `tools/models230/license-store.qnt` typecheck+run |
 | Alloy | Analyzer + Java | ночной CI, `tools/models230/license-store.als` |
-| Jazzer.js | @jazzer.js/core 2.2.0 | спайк: OSS архивирован, в зависимости не добавляется |
+| Jazzer.js | @jazzer.js/core 2.1.0 | спайк: OSS архивирован, в зависимости не добавляется |
 
 ## Jazzer.js спайк (ПФАЗЗ1)
 
