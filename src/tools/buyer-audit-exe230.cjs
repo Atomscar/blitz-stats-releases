@@ -158,6 +158,32 @@
 // вызывающего, последний кадр сохраняется доказательством, а не
 // тихим эталоном. CDP-запасной захват стабилизируется тем же
 // путём, что первый. Продукт и эталоны не меняются.
+// Фаза 56 фронт G (gate/all #65, голова 1cd8334): два остатка
+// класса, не продукта. (1) Первый тематический кадр снова флип:
+// windows-2025 screen-main-theme-premium.png diff L1 вне логотипа
+// 109710, а цепочка захватов фронта E честно стабильна — все 3
+// захвата (2 паузы по 500 мс) сняли один и тот же флип-вариант
+// (attempt2 aa-only L1=401, attempt3 masked-equal), следующий
+// экран нормальный. Buyer #55 тот же флип пережил 2 захвата
+// внутри секунды. Отрезок стабильности ~1 с короче жизни флипа:
+// первый fixture-снимок теперь прогревается throwaway-захватом
+// (растр/шрифт композитора рождается на нём, файл удаляется),
+// ждёт поименно дольше наблюдаемой жизни флипа и доказывает
+// повторение на отрезке >=3 с пауз; diff и пороги не ослаблены,
+// остальные снимки прежним путём. (2) windows-2022 inventory
+// dead=[EN]: та же кнопка жива на windows-2025 того же gate и
+// на обеих ногах buyer #57 — не мёртвая кнопка, а детектор:
+// обработчик языка асинхронный (await сохранения настроек
+// IPC в main, затем load() перерисовывает экран), а общий
+// детектор ждал DOM-мутацию только settleMs=700 и отключал
+// observer до перерисовки на медленном раннере; handle к тому же
+// был из исходного снапшота, RU перед EN экран перерисовал.
+// Теперь RU/EN/UK классом — поименный эффект, как виджет/плашка:
+// свежий handle по data-lang, маркер на узле до клика, поллинг
+// с дедлайном поименно docLang + aria-pressed + перерисованный
+// узел (для уже выбранного RU состояние само по себе эффект не
+// доказывает — доказывает замена узла). Не переключился за
+// дедлайн — dead поименно с диагнозом, кнопка не маскируется.
 // Фаза 1: свежий профиль, дефолты БЕЗ предвключения (урок 2.2.6),
 // welcome + настройки ключей/лицензии + инвентарь каждой контролы
 // (клик по безопасным; опасные — честный skipped-danger, не PASS).
@@ -195,6 +221,24 @@ const { describe: describeScreenshot, aaCompare } = require('./screenshot-diff.c
 const CAPTURE_STABILITY_REQUIRED_CONSECUTIVE = 3;
 const CAPTURE_STABILITY_MAX_ATTEMPTS = 7;
 const CAPTURE_STABILITY_WAIT_MS = 500;
+// Ф56G поименно: первый fixture-снимок (первый тематический
+// кадр матрицы). Флип buyer #55 пережил 2 захвата внутри
+// секунды, флип gate/all #65 — все 3 захвата фронта E на отрезке
+// 2 пауз по 500 мс, следующий экран уже нормальный: жизнь флипа
+// дольше ~1 с отрезка, но короче пути до следующего экрана.
+// Поэтому первый кадр: throwaway-захват (флип рождается на нём,
+// а не на эталонном), ожидание 3500 мс после него и только
+// потом зачётные захваты — 4 подряд с паузой 1000 мс, повторение
+// на отрезке >=3 с пауз; суммарно от throwaway до объявления
+// стабильности >=6,5 с пауз, кратно дольше наблюдаемой жизни
+// флипа. Максимум 9 зачётных захватов: флип, переживший прогрев
+// и первые зачётные кадры, успевает осесть и доказать 4 подряд,
+// вечный флип упирается в максимум поименно проблемой, а не
+// тихим diff. Цена — только первый снимок матрицы, ~+7 с.
+const FIRST_FIXTURE_CAPTURE_WARMUP_WAIT_MS = 3500;
+const FIRST_FIXTURE_CAPTURE_REQUIRED_CONSECUTIVE = 4;
+const FIRST_FIXTURE_CAPTURE_MAX_ATTEMPTS = 9;
+const FIRST_FIXTURE_CAPTURE_WAIT_MS = 1000;
 // Кнопки, которые аудит не нажимает: разрушительные/внешние/платёжные.
 // Попадание сюда — не PASS, а явный skipped-danger в отчёте.
 // Фаза 44 фронт B: корень cancelled buyer-audit #30 — job timeout
@@ -990,14 +1034,19 @@ async function screenshotWithNavigationRetry(win, file, label, opts) {
     ),
   );
   const stabilityWaitMs = o.captureStabilityWaitMs ?? CAPTURE_STABILITY_WAIT_MS;
+  // Ф56G: прогрев первого тематического кадра поименно опцией
+  // вызывающего (только первый fixture-снимок): throwaway-захват
+  // в отдельный файл + ожидание дольше жизни флипа gate #65 до
+  // зачётных захватов. 0/нет опции — прежний путь всех снимков.
+  const warmupWaitMs = Math.max(0, Math.round(o.captureWarmupWaitMs ?? 0));
   const shotName = path.basename(file);
   // Подпись кадра вне масок времени по имени файла (маски
   // screenshot-diff привязаны к имени снимка). null-подпись =
   // повторение этим захватом не доказать поименно.
-  const captureSignature = () => {
+  const captureSignature = (targetFile) => {
     let buf;
     try {
-      buf = fs.readFileSync(file);
+      buf = fs.readFileSync(targetFile || file);
     } catch (_) {
       return { signature: null, verdict: 'unreadable' };
     }
@@ -1021,7 +1070,8 @@ async function screenshotWithNavigationRetry(win, file, label, opts) {
       maxTileChannel: aa.maxTileChannel,
     };
   };
-  const captureOnce = async (attempt) => {
+  const captureOnce = async (attempt, targetFile, stabilize) => {
+    const shotFile = targetFile || file;
     let frame = null;
     try {
       frame = await withTimeout(
@@ -1066,15 +1116,16 @@ async function screenshotWithNavigationRetry(win, file, label, opts) {
     let cdpError = null;
     if (!frame || frame.frames < 2) {
       try {
-        const cdp = await cdpCaptureScreenshot(win, file, label, o);
-        return stabilizeCapture({
+        const cdp = await cdpCaptureScreenshot(win, shotFile, label, o);
+        const raw = {
           frame,
           method: cdp.method,
           cdpBytes: cdp.bytes,
           cdpError: null,
           animationFreeze,
           animationProblems: [...animationFreeze.problems],
-        });
+        };
+        return stabilize === false ? raw : stabilizeCapture(raw);
       } catch (err) {
         if (isNavigationDestroyedError(err)) throw err;
         cdpError = String(err?.message || err);
@@ -1083,7 +1134,7 @@ async function screenshotWithNavigationRetry(win, file, label, opts) {
     try {
       await withTimeout(
         win.screenshot({
-          path: file,
+          path: shotFile,
           animations: 'disabled',
           caret: 'hide',
           scale: 'css',
@@ -1099,13 +1150,14 @@ async function screenshotWithNavigationRetry(win, file, label, opts) {
       err.auditAnimationProblems = [...animationFreeze.problems];
       throw err;
     }
-    return stabilizeCapture({
+    const raw = {
       frame,
       method: 'playwright',
       cdpError,
       animationFreeze,
       animationProblems: [...animationFreeze.problems],
-    });
+    };
+    return stabilize === false ? raw : stabilizeCapture(raw);
   };
   // Повторный захват тем же путём, что первый (playwright/CDP),
   // без нового frame-probe: probe уже доказал состояние, здесь
@@ -1209,6 +1261,7 @@ async function screenshotWithNavigationRetry(win, file, label, opts) {
       captureAttempts: captures,
       captureRequiredConsecutive: stabilityRequired,
       captureMaxAttempts: stabilityMaxAttempts,
+      captureStabilityWaitMs: stabilityWaitMs,
       captureStabilityFacts: facts,
       captureProblems,
       animationFreeze,
@@ -1227,9 +1280,47 @@ async function screenshotWithNavigationRetry(win, file, label, opts) {
       const overlayClose = o.closeOverlaysBeforeCapture
         ? await closeOverlaysBeforeScreenshot(win, label, o)
         : null;
+      // Ф56G: throwaway-прогрев до зачётных захватов. Файл
+      // прогрева удаляется в любом исходе и в артефакт/эталоны не
+      // попадает; ожидание после него — поименно в фактах снимка.
+      // Провал прогрева не маскируется: он уходит в тот же
+      // timeout-повтор после bringToFront, что и провал захвата,
+      // а его ошибка названа в результате/диагнозе.
+      let captureWarmup = null;
       try {
+        if (warmupWaitMs > 0) {
+          const warmupFile = file + '.warmup.png';
+          const warmupStartedAt = Date.now();
+          try {
+            const warm = await captureOnce(0, warmupFile, false);
+            captureWarmup = {
+              waitMs: warmupWaitMs,
+              method: warm.method,
+              animationProblems: [...(warm.animationProblems || [])],
+            };
+          } finally {
+            try {
+              fs.rmSync(warmupFile, { force: true });
+            } catch (_) {
+              /* throwaway не должен ронять аудит при удалении */
+            }
+          }
+          await new Promise((resolve) => setTimeout(resolve, warmupWaitMs));
+          captureWarmup.waitedMs = Date.now() - warmupStartedAt;
+        }
         const shot = await captureOnce(1);
-        return { attempts: 1, ...shot, overlayClose };
+        return {
+          attempts: 1,
+          ...shot,
+          overlayClose,
+          captureWarmup,
+          animationProblems: [
+            ...new Set([
+              ...(captureWarmup?.animationProblems || []),
+              ...(shot.animationProblems || []),
+            ]),
+          ],
+        };
       } catch (err) {
         err.auditOverlayClose = overlayClose;
         if (isNavigationDestroyedError(err)) throw err;
@@ -1250,6 +1341,7 @@ async function screenshotWithNavigationRetry(win, file, label, opts) {
             attempts: 2,
             ...shot,
             overlayClose,
+            captureWarmup,
             firstError: String(err?.message || err),
             animationProblems: [
               ...(err.auditAnimationProblems || []),
@@ -3386,6 +3478,9 @@ function describeControlInPage(el) {
       style.display !== 'none',
     disabled: !!el.disabled,
     href: el.getAttribute('href') || '',
+    // Ф56G: кнопки языка шапки (data-lang ru/en/uk, id нет) —
+    // поименный эффект языка ниже, а не общий DOM-детектор.
+    lang: el.getAttribute('data-lang') || '',
   };
 }
 async function clickControlInPage(el, arg) {
@@ -3409,7 +3504,12 @@ async function clickControlInPage(el, arg) {
   return { clicked: true, effect, clickError };
 }
 function inventoryControlBase(d) {
-  return d.id ? 'id:' + d.id : [d.tag, d.type, d.text, d.href].join('|');
+  if (d.id) return 'id:' + d.id;
+  // Ф56G: ключ кнопки языка стабилен между перерисовками экрана
+  // (текст RU/EN/UK тот же, узел новый) — повторный снапшот не
+  // кликает уже проверенный язык второй раз.
+  if (d.lang) return 'lang:' + d.lang;
+  return [d.tag, d.type, d.text, d.href].join('|');
 }
 function isInventoryClickable(d) {
   return (
@@ -3467,11 +3567,46 @@ async function snapshotInventory(win, opts) {
 // порядок снапшота (стабильная сортировка).
 const WIDGET_CONTROL_IDS = Object.freeze(['btnWidget', 'btnWidgetWelcome']);
 const INVITE_CONTROL_IDS = Object.freeze(['a4InviteAction', 'a4InviteLater', 'a4InviteDismiss']);
+// Ф56G (gate/all #65): кнопки языка шапки. Обработчик в продукте
+// асинхронный: await сохранения языка — IPC в
+// main и запись store, затем load() перерисовывает экран. Общий
+// детектор ждал DOM-мутацию settleMs=700 и отключал observer:
+// на медленном windows-2022 перерисовка EN пришла позже окна и
+// живая кнопка названа dead (на windows-2025 того же gate и на
+// обеих ногах buyer #57 EN alive). Классом все три языка —
+// поименный эффект с дедлайном, как виджет/плашка.
+const LANGUAGE_CONTROL_LANGS = Object.freeze(['ru', 'en', 'uk']);
 function inventoryEffectKind(d) {
+  if (d?.lang && LANGUAGE_CONTROL_LANGS.includes(d.lang)) return 'language';
   if (!d?.id) return '';
   if (WIDGET_CONTROL_IDS.includes(d.id)) return 'widget';
   if (INVITE_CONTROL_IDS.includes(d.id)) return 'invite';
   return '';
+}
+// Сериализуется в страницу, замыканий нет. Пробник языка поименно:
+// docLang документа, aria-pressed кнопки языка и маркер аудита
+// на узле до клика. Перерисовка load() заменяет узел шапки —
+// маркер исчезает; для уже выбранного языка (RU первым) именно
+// замена узла доказывает, что клик дошёл до обработчика, а не
+// само состояние «язык и так ru».
+function languageProbeInPage(lang) {
+  const btn = document.querySelector('[data-lang="' + lang + '"]');
+  return {
+    present: !!btn,
+    docLang: document.documentElement.lang || '',
+    pressed: btn ? btn.getAttribute('aria-pressed') : null,
+    marked: btn ? btn.hasAttribute('data-buyer-audit-lang-marker') : false,
+  };
+}
+function markLanguageNodeInPage(lang) {
+  const btn = document.querySelector('[data-lang="' + lang + '"]');
+  if (btn) btn.setAttribute('data-buyer-audit-lang-marker', '1');
+  return {
+    present: !!btn,
+    docLang: document.documentElement.lang || '',
+    pressed: btn ? btn.getAttribute('aria-pressed') : null,
+    marked: btn ? btn.hasAttribute('data-buyer-audit-lang-marker') : false,
+  };
 }
 function inventoryClickRank(d) {
   const kind = inventoryEffectKind(d);
@@ -3596,8 +3731,8 @@ async function clickNamedEffectControl(win, item, opts, snapshotOpts, addProblem
   const settleMs = o.clickSettleMs ?? 700;
   const pollMs = o.pollMs ?? 250;
   const evalTimeoutMs = o.evaluateTimeoutMs ?? 15000;
-  const evaluate = (fn, stage) =>
-    withTimeout(win.evaluate(fn), evalTimeoutMs, 'inventory ' + stage + ' ' + label);
+  const evaluate = (fn, stage, arg) =>
+    withTimeout(win.evaluate(fn, arg), evalTimeoutMs, 'inventory ' + stage + ' ' + label);
   if (kind === 'invite') {
     // Каждая кнопка тройки кликается на живой плашке: предыдущий
     // клик плашку удалил — reload возвращает приглашение (пока
@@ -3660,13 +3795,18 @@ async function clickNamedEffectControl(win, item, opts, snapshotOpts, addProblem
       }
     }
   }
-  // Свежий handle по id: исходный мог отсоединиться рендерами и
-  // reload-ами предыдущих кликов, клик по нему эффект не докажет.
+  // Свежий handle по id (язык — по data-lang, id у него нет):
+  // исходный мог отсоединиться рендерами и reload-ами предыдущих
+  // кликов, клик по нему эффект не докажет. Ф56G: именно так EN
+  // кликался после перерисовки RU из исходного снапшота.
   let fresh;
   try {
     const snap = await snapshotInventory(win, snapshotOpts);
     addProblems(snap.problems);
-    fresh = snap.items.find((entry) => entry.descriptor.id === d.id) || null;
+    fresh =
+      snap.items.find((entry) =>
+        kind === 'language' ? entry.descriptor.lang === d.lang : entry.descriptor.id === d.id,
+      ) || null;
   } catch (err) {
     return {
       clicked: false,
@@ -3679,8 +3819,42 @@ async function clickNamedEffectControl(win, item, opts, snapshotOpts, addProblem
     return {
       clicked: false,
       effect: '',
-      note: 'контрол ' + d.id + ' («' + label + '») не найден в свежем снапшоте перед кликом',
+      note:
+        'контрол ' +
+        (kind === 'language' ? 'data-lang=' + d.lang : d.id) +
+        ' («' +
+        label +
+        '») не найден в свежем снапшоте перед кликом',
     };
+  }
+  // Ф56G: маркер на текущем узле кнопки языка до клика —
+  // перерисовка load() после сохранения языка заменяет узел, и
+  // исчезновение маркера вместе с docLang/aria-pressed доказывает
+  // эффект поименно даже для уже выбранного языка.
+  let languageBefore = null;
+  if (kind === 'language') {
+    try {
+      languageBefore = await evaluate(markLanguageNodeInPage, 'language mark', d.lang);
+    } catch (err) {
+      return {
+        clicked: false,
+        effect: '',
+        note:
+          'пробник языка перед кликом «' + label + '» не получен: ' + String(err?.message || err),
+      };
+    }
+    if (!languageBefore?.present || !languageBefore?.marked) {
+      return {
+        clicked: false,
+        effect: '',
+        note:
+          'кнопка языка data-lang=' +
+          d.lang +
+          ' («' +
+          label +
+          '») не найдена в DOM перед кликом, клик не подтверждён',
+      };
+    }
   }
   let beforePersisted = null;
   if (kind === 'invite' && d.id === 'a4InviteDismiss') {
@@ -3706,6 +3880,55 @@ async function clickNamedEffectControl(win, item, opts, snapshotOpts, addProblem
   }
   if (clickResult?.clickError) {
     return { clicked: true, effect: '', note: 'click-error: ' + clickResult.clickError };
+  }
+  // Ф56G: эффект языка поименно с дедлайном, а не мутация за
+  // settleMs: сохранение языка — IPC в main, перерисовка после
+  // него на медленном раннере позже 700 мс (gate #65 EN dead при
+  // живой кнопке). Доказательство: узел перерисован (маркер
+  // исчез), docLang равен выбранному, aria-pressed=true. Не
+  // дождались — dead поименно с фактическим состоянием, мёртвая
+  // кнопка и отказ сохранения не маскируются.
+  if (kind === 'language') {
+    const effectMs = o.languageEffectMs ?? 10000;
+    const waited = await pollInventoryProbe(
+      async () => {
+        const probe = await evaluate(languageProbeInPage, 'language effect probe', d.lang);
+        return {
+          ...probe,
+          done: !!(
+            probe.present &&
+            !probe.marked &&
+            probe.docLang === d.lang &&
+            probe.pressed === 'true'
+          ),
+        };
+      },
+      effectMs,
+      pollMs,
+    );
+    if (waited.value) return { clicked: true, effect: 'language-' + d.lang, note: '' };
+    const last = waited.last || {};
+    return {
+      clicked: true,
+      effect: '',
+      note:
+        'язык не переключился на ' +
+        d.lang +
+        ' за ' +
+        effectMs +
+        'мс после клика «' +
+        label +
+        '» (до клика docLang=' +
+        (languageBefore?.docLang || '?') +
+        ', после docLang=' +
+        (last.docLang || 'нет данных') +
+        ', aria-pressed=' +
+        (last.pressed ?? 'нет данных') +
+        ', узел перерисован=' +
+        (last.present ? (last.marked ? 'нет' : 'да') : 'кнопка исчезла') +
+        (waited.lastError ? ', ошибка пробника: ' + waited.lastError : '') +
+        ') — сохранение/перерисовка языка не завершились, кнопка не доказана живой',
+    };
   }
   if (kind === 'invite') {
     const effectMs = o.inviteEffectMs ?? 10000;
@@ -4125,6 +4348,17 @@ function captureShotFacts(file, shot) {
     captureAttempts: shot.captureAttempts ?? null,
     captureRequiredConsecutive: shot.captureRequiredConsecutive ?? null,
     captureMaxAttempts: shot.captureMaxAttempts ?? null,
+    captureStabilityWaitMs: shot.captureStabilityWaitMs ?? null,
+    // Ф56G: прогрев первого тематического кадра поименно в
+    // отчёте (метод throwaway-захвата и фактическое ожидание),
+    // у остальных снимков null — прежний путь виден по факту.
+    captureWarmup: shot.captureWarmup
+      ? {
+          waitMs: shot.captureWarmup.waitMs ?? null,
+          waitedMs: shot.captureWarmup.waitedMs ?? null,
+          method: shot.captureWarmup.method || null,
+        }
+      : null,
     captureStabilityFacts: shot.captureStabilityFacts || [],
   };
 }
@@ -4194,6 +4428,10 @@ async function runFixturePhase(deps, env, outDir, problems) {
     // вкладке после применения — проверка класса buyer #42:
     // перерендер из настроек тему не затирает, а пробник каждого
     // снимка сверяет ожидаемую тему с фактической поименно.
+    // Ф56G: первый снимок матрицы — первый тематический кадр,
+    // именно он флипил в buyer #55 и gate/all #65; только он
+    // получает прогрев и длинный отрезок стабильности поименно.
+    let firstFixtureShot = true;
     for (const theme of AUDIT_THEMES) {
       const themeShots = plan.shots.filter((shot) => shot.theme === theme);
       if (!themeShots.length) continue;
@@ -4219,6 +4457,14 @@ async function runFixturePhase(deps, env, outDir, problems) {
               win,
               path.join(outDir, shot.file),
               'fixture screenshot ' + shot.file,
+              firstFixtureShot
+                ? {
+                    captureWarmupWaitMs: FIRST_FIXTURE_CAPTURE_WARMUP_WAIT_MS,
+                    captureStabilityRequired: FIRST_FIXTURE_CAPTURE_REQUIRED_CONSECUTIVE,
+                    captureStabilityAttempts: FIRST_FIXTURE_CAPTURE_MAX_ATTEMPTS,
+                    captureStabilityWaitMs: FIRST_FIXTURE_CAPTURE_WAIT_MS,
+                  }
+                : undefined,
             );
             screenshots.push(shot.file);
             captureShots.push(captureShotFacts(shot.file, fixtureShot));
@@ -4235,6 +4481,7 @@ async function runFixturePhase(deps, env, outDir, problems) {
             );
           }
         }
+        firstFixtureShot = false;
         const probe = summarizeDomProbe(
           await evaluateWithNavigationRetry(
             win,
@@ -4728,6 +4975,10 @@ module.exports = {
   CAPTURE_STABILITY_REQUIRED_CONSECUTIVE,
   CAPTURE_STABILITY_MAX_ATTEMPTS,
   CAPTURE_STABILITY_WAIT_MS,
+  FIRST_FIXTURE_CAPTURE_WARMUP_WAIT_MS,
+  FIRST_FIXTURE_CAPTURE_REQUIRED_CONSECUTIVE,
+  FIRST_FIXTURE_CAPTURE_MAX_ATTEMPTS,
+  FIRST_FIXTURE_CAPTURE_WAIT_MS,
   screenshotFrameProbeInPage,
   screenshotDiagnosis,
   freezeAnimationsInPage,
@@ -4754,7 +5005,10 @@ module.exports = {
   snapshotInventory,
   WIDGET_CONTROL_IDS,
   INVITE_CONTROL_IDS,
+  LANGUAGE_CONTROL_LANGS,
   inventoryEffectKind,
+  languageProbeInPage,
+  markLanguageNodeInPage,
   orderInventoryQueue,
   inviteProbeInPage,
   invitePersistedInPage,

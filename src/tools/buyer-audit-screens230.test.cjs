@@ -2569,3 +2569,223 @@ test('Ф56E: кадр обязан повторяться вне масок вр
   for (const f of [file1, file2, file3, file4])
     fs.rmSync(path.dirname(f), { recursive: true, force: true });
 });
+
+test('Ф56G: первый тематический кадр прогрет дольше флипа, язык доказан поименно (gate #65)', async () => {
+  const os = require('node:os');
+  // Константы поименно: отрезок зачётной стабильности первого
+  // кадра >=3 с пауз, прогрев+отрезок >=6,5 с — кратно дольше
+  // жизни флипа gate #65 (все 3 захвата на отрезке ~1 с пауз) и
+  // buyer #55 (2 захвата внутри секунды). Diff не ослаблен:
+  // обычные снимки прежними константами фронта E.
+  assert.equal(A.FIRST_FIXTURE_CAPTURE_WARMUP_WAIT_MS, 3500);
+  assert.equal(A.FIRST_FIXTURE_CAPTURE_REQUIRED_CONSECUTIVE, 4);
+  assert.equal(A.FIRST_FIXTURE_CAPTURE_WAIT_MS, 1000);
+  assert.equal(A.FIRST_FIXTURE_CAPTURE_MAX_ATTEMPTS, 9);
+  assert.ok(
+    (A.FIRST_FIXTURE_CAPTURE_REQUIRED_CONSECUTIVE - 1) * A.FIRST_FIXTURE_CAPTURE_WAIT_MS >= 3000,
+    'отрезок стабильности первого кадра >=3 с',
+  );
+  assert.ok(
+    A.FIRST_FIXTURE_CAPTURE_WARMUP_WAIT_MS +
+      (A.FIRST_FIXTURE_CAPTURE_REQUIRED_CONSECUTIVE - 1) * A.FIRST_FIXTURE_CAPTURE_WAIT_MS >=
+      6500,
+    'прогрев + отрезок дольше наблюдаемой жизни флипа',
+  );
+  assert.equal(A.CAPTURE_STABILITY_REQUIRED_CONSECUTIVE, 3, 'обычные снимки не изменены');
+  assert.match(auditSrc, /captureWarmupWaitMs: FIRST_FIXTURE_CAPTURE_WARMUP_WAIT_MS/);
+  assert.match(auditSrc, /firstFixtureShot/);
+
+  const frameOk = {
+    frames: 2,
+    frameWaitMs: 16,
+    visibilityState: 'visible',
+    hasFocus: true,
+    innerWidth: 1008,
+    innerHeight: 681,
+    devicePixelRatio: 1,
+    runningAnimations: 1,
+    overlayIds: [],
+    uiTheme: 'premium',
+    bgImagesDecoded: '1/1',
+  };
+  const flip = themedPng({ flip: true });
+  const normal = themedPng({});
+  const tmpFile = (name) => path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'f56g-')), name);
+  const seqWin = (seq) => {
+    const paths = [];
+    return {
+      paths,
+      win: {
+        evaluate: async () => ({ ...frameOk }),
+        bringToFront: async () => {},
+        screenshot: async (options) => {
+          paths.push(options.path);
+          fs.writeFileSync(options.path, seq[Math.min(paths.length - 1, seq.length - 1)]);
+        },
+      },
+    };
+  };
+  const firstShotOpts = {
+    screenshotTimeoutMs: 1000,
+    frameTimeoutMs: 50,
+    captureWarmupWaitMs: 5,
+    captureStabilityRequired: A.FIRST_FIXTURE_CAPTURE_REQUIRED_CONSECUTIVE,
+    captureStabilityAttempts: A.FIRST_FIXTURE_CAPTURE_MAX_ATTEMPTS,
+    captureStabilityWaitMs: 1,
+  };
+
+  // Seeded корень gate #65: флип пережил throwaway и первые три
+  // зачётных захвата (прежний отрезок фронта E объявил бы его
+  // стабильным), затем осел. Сохраняется нормальный кадр,
+  // throwaway-файл удалён и в зачёт не попал.
+  const file1 = tmpFile('screen-main-theme-premium.png');
+  const seeded1 = seqWin([flip, flip, flip, flip, normal, normal, normal, normal]);
+  const shot1 = await A.screenshotWithNavigationRetry(
+    seeded1.win,
+    file1,
+    'fixture screenshot screen-main-theme-premium.png',
+    firstShotOpts,
+  );
+  assert.equal(shot1.captureStable, true);
+  assert.equal(shot1.captureAttempts, 7, 'флип не объявлен стабильным на коротком отрезке');
+  assert.equal(shot1.captureRequiredConsecutive, 4);
+  assert.ok(fs.readFileSync(file1).equals(normal), 'сохранён осевший кадр, не флип');
+  assert.equal(seeded1.paths.length, 8, 'throwaway + 7 зачётных захватов');
+  assert.match(seeded1.paths[0], /\.warmup\.png$/, 'первый захват — throwaway поименно');
+  assert.ok(!fs.existsSync(file1 + '.warmup.png'), 'throwaway-файл удалён');
+  assert.equal(shot1.captureWarmup.waitMs, 5);
+  assert.equal(shot1.captureWarmup.method, 'playwright');
+  assert.ok(shot1.captureWarmup.waitedMs >= 5, 'ожидание прогрева фактическое');
+  assert.deepEqual(shot1.captureProblems, []);
+  const facts1 = A.captureShotFacts('screen-main-theme-premium.png', shot1);
+  assert.equal(facts1.captureWarmup.waitMs, 5, 'прогрев поименно в фактах отчёта');
+  assert.equal(facts1.captureStabilityWaitMs, 1);
+
+  // Seeded вечный флип первого кадра: максимум поименно,
+  // проблема поименно, кадр-доказательство сохранён.
+  const file2 = tmpFile('screen-main-theme-premium.png');
+  const seeded2 = seqWin([flip, normal, flip, normal, flip, normal, flip]);
+  const shot2 = await A.screenshotWithNavigationRetry(
+    seeded2.win,
+    file2,
+    'fixture screenshot screen-main-theme-premium.png',
+    { ...firstShotOpts, captureStabilityAttempts: 5 },
+  );
+  assert.equal(shot2.captureStable, false);
+  assert.equal(shot2.captureAttempts, 5);
+  assert.ok(shot2.captureProblems.some((p) => /не стабилизировался за 5 захватов/.test(p)));
+  assert.ok(fs.existsSync(file2), 'кадр-доказательство сохранён');
+  assert.ok(!fs.existsSync(file2 + '.warmup.png'), 'throwaway удалён и при вечном флипе');
+
+  // Язык классом: только RU/EN/UK получают поименный эффект.
+  assert.deepEqual(A.LANGUAGE_CONTROL_LANGS, ['ru', 'en', 'uk']);
+  assert.equal(A.inventoryEffectKind({ lang: 'en', text: 'EN' }), 'language');
+  assert.equal(A.inventoryEffectKind({ lang: 'ru', text: 'RU' }), 'language');
+  assert.equal(A.inventoryEffectKind({ lang: 'uk', text: 'UK' }), 'language');
+  assert.equal(A.inventoryEffectKind({ id: 'btnSettingsWelcome', lang: '' }), '');
+
+  // Fake-мир gate #65: обработчик языка асинхронный — сохранение
+  // и перерисовка приходят позже окна DOM-детектора (settleMs=1
+  // в тесте, 700 мс в аудите), DOM-мутации внутри окна нет.
+  // Поименный поллинг обязан дождаться docLang/aria-pressed и
+  // перерисованного узла; уже выбранный RU доказывается заменой
+  // узла, а не состоянием «язык и так ru».
+  const langDesc = (lang, text) => ({
+    tag: 'button',
+    type: '',
+    role: '',
+    id: '',
+    text,
+    visible: true,
+    disabled: false,
+    href: '',
+    lang,
+  });
+  const makeLangWorld = (broken) => {
+    const world = { docLang: 'ru', pressedLang: 'ru', marked: {}, clicks: [] };
+    const handleFor = (descriptor) => ({
+      evaluate: async (fn) => {
+        if (fn === A.describeControlInPage) return descriptor;
+        if (fn === A.clickControlInPage) {
+          world.clicks.push(descriptor.lang);
+          if (broken !== descriptor.lang) {
+            setTimeout(() => {
+              world.docLang = descriptor.lang;
+              world.pressedLang = descriptor.lang;
+              world.marked = {};
+            }, 30);
+          }
+          return { clicked: true, effect: '', clickError: '' };
+        }
+        return true;
+      },
+    });
+    const probe = (lang) => ({
+      present: true,
+      docLang: world.docLang,
+      pressed: world.pressedLang === lang ? 'true' : 'false',
+      marked: !!world.marked[lang],
+    });
+    const win = {
+      $$: async () =>
+        [langDesc('ru', 'RU'), langDesc('en', 'EN'), langDesc('uk', 'UK')].map(handleFor),
+      evaluate: async (fn, arg) => {
+        if (fn === A.markLanguageNodeInPage) {
+          world.marked[arg] = true;
+          return probe(arg);
+        }
+        if (fn === A.languageProbeInPage) return probe(arg);
+        return true;
+      },
+    };
+    return { world, win };
+  };
+  const langOpts = {
+    pollMs: 1,
+    clickSettleMs: 1,
+    deadlineMs: 5000,
+    languageEffectMs: 2000,
+    evaluateTimeoutMs: 1000,
+  };
+  const happy = makeLangWorld('');
+  const inv = await A.runInventory(happy.win, langOpts);
+  const sum = A.summarizeInventory(inv.controls);
+  assert.equal(sum.total, 3, 'кнопки языка из inventory не убраны');
+  assert.equal(sum.dead.length, 0, 'dead=0: ' + JSON.stringify(sum.dead));
+  assert.deepEqual(happy.world.clicks, ['ru', 'en', 'uk'], 'каждый язык кликнут ровно раз');
+  assert.deepEqual(
+    inv.controls.map((c) => c.effect),
+    ['language-ru', 'language-en', 'language-uk'],
+    'эффект каждого языка поименно',
+  );
+  assert.deepEqual(inv.problems, []);
+
+  // Seeded мёртвый EN: переключения нет — dead поименно с
+  // диагнозом состояния, поименная проверка не маскирует.
+  const brokenEn = makeLangWorld('en');
+  const sumEn = A.summarizeInventory(
+    (await A.runInventory(brokenEn.win, { ...langOpts, languageEffectMs: 60 })).controls,
+  );
+  assert.deepEqual(
+    sumEn.dead.map((r) => r.label),
+    ['EN'],
+  );
+  assert.match(sumEn.dead[0].reason, /язык не переключился на en за 60мс/);
+  assert.match(sumEn.dead[0].reason, /docLang=ru/);
+  assert.match(sumEn.dead[0].reason, /узел перерисован=нет/);
+
+  // Seeded мёртвый уже выбранный RU: состояние docLang=ru до и
+  // после, но узел не перерисован — dead поименно, а не alive по
+  // предсостоянию.
+  const brokenRu = makeLangWorld('ru');
+  const sumRu = A.summarizeInventory(
+    (await A.runInventory(brokenRu.win, { ...langOpts, languageEffectMs: 60 })).controls,
+  );
+  assert.deepEqual(
+    sumRu.dead.map((r) => r.label),
+    ['RU'],
+  );
+  assert.match(sumRu.dead[0].reason, /язык не переключился на ru за 60мс/);
+
+  for (const f of [file1, file2]) fs.rmSync(path.dirname(f), { recursive: true, force: true });
+});
