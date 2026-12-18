@@ -107,9 +107,14 @@ test('Ф57-P: smoke-драйвер и артефакт согласованы с
   const d = fs.readFileSync(driver, 'utf8');
   assert.ok(d.includes("BLITZ_TEST_WIDGET_EMPTY: '1'"), 'драйвер ставит точное 1');
   const w = fs.readFileSync(workflow, 'utf8');
+  // Фаза 57 фронт Q: wildcard по профилям ронял upload (EPERM на
+  // Default User, smoke #65) — скриншоты копируются из $env:TEMP
+  // своего пользователя в workspace и грузятся относительным путём.
   assert.ok(
-    w.includes('C:/Users/*/AppData/Local/Temp/widget-empty/'),
-    'upload-артефакт смотрит в %TEMP%\\widget-empty (os.tmpdir на Windows)',
+    w.includes('Join-Path $env:TEMP "widget-empty"') &&
+      w.includes('win-smoke-results\\widget-empty'),
+    'скриншоты виджета: %TEMP%\\widget-empty -> workspace -> артефакт',
   );
+  assert.ok(!w.includes('C:/Users/*/'), 'wildcard по профилям в upload нет');
   assert.ok(!w.includes('C:/tmp/widget-empty/'), 'старого C:/tmp пути в артефакте нет');
 });

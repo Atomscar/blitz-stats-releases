@@ -29,10 +29,11 @@
 //   4) кнопка «Обновить» не роняет приложение (без ключа);
 //   5) настройки открываются и закрываются;
 //   6) виджет открывается плашкой и возвращается двойным кликом;
-//   7) fake-key: обновление с неверным ключом даёт честную ошибку
-//      (lastApiError), а не зависание и не падение;
+//   7) fake-key: поиск по нику с неверным ключом даёт честную ошибку
+//      bad-key (refresh без триала отказывает до сети — ПJ-ТРИАЛ230),
+//      а не зависание и не падение;
 //   8) offline (только при BLITZ_SMOKE_OFFLINE=1): при недоступном API
-//      приложение не виснет — getState отвечает, ошибка показана;
+//      поиск завершается честной ошибкой, getState отвечает;
 //   9) версия приложения == BLITZ_EXPECTED_VERSION (если задан).
 //
 // Таймауты — разумные, с диагностикой: первое окно 30 с,
@@ -339,7 +340,9 @@ test.describe('smoke установленного .exe: главное окно'
       await expect(page.locator('#inNick')).toBeVisible();
       await expect(page.locator('#btnSearchNick')).toBeVisible();
       await expect(page.locator('#btnSettingsWelcome')).toBeVisible();
-      await expect(page.locator('#btnWidget')).toBeVisible();
+      // DEL-H1-230: на экране входа кнопка виджета — #btnWidgetWelcome,
+      // #btnWidget живёт только в шапке полного окна (с аккаунтом).
+      await expect(page.locator('#btnWidgetWelcome')).toBeVisible();
       await expect(page.locator('#tabMain')).toHaveCount(0);
     } finally {
       await closeApp(ctx);
@@ -444,7 +447,10 @@ test.describe('smoke установленного .exe: главное окно'
       const page = ctx.mainPage;
       await page.locator('#btnSettingsWelcome').click();
       await expect(page.locator('#stOverlay')).toBeVisible();
-      await expect(page.locator('#stOverlay h2')).toContainText('Настройки');
+      // В оверлее два h2: заголовок «⚙ Настройки» и секция h2.lab
+      // «Точность статистики» (diag-license230) — голый '#stOverlay h2'
+      // даёт strict mode violation, заголовок берём без .lab.
+      await expect(page.locator('#stOverlay h2:not(.lab)')).toContainText('Настройки');
       await expect(page.locator('#stOverlay button[data-settab="appearance"]')).toBeVisible();
       await page.locator('#btnSetCloseX').click();
       await expect(page.locator('#stOverlay')).toHaveCount(0);
@@ -476,6 +482,17 @@ test.describe('smoke установленного .exe: главное окно'
         return out;
       };
       await expect.poll(async () => (await winStates()).length).toBe(2);
+      // Фаза 57 фронт Q: Playwright через CDP включает focus emulation —
+      // document.visibilityState скрытого главного окна остаётся
+      // 'visible' (smoke #65: visible=2 при mainWin.hide() в
+      // setWidgetMode). Выключаем эмуляцию на главной странице, чтобы
+      // visibilityState был настоящим; само скрытие не ослабляем:
+      // ниже по-прежнему требуем ровно одно видимое окно.
+      const cdpMain = await page.context().newCDPSession(page);
+      await cdpMain.send('Emulation.setFocusEmulationEnabled', { enabled: false });
+      await expect
+        .poll(async () => page.evaluate(() => window.blitz.getState().then((st) => st.widgetMode)))
+        .toBe(true);
       // Виджет появляется не мгновенно: на медленных раннерах Windows
       // окно создаётся дольше 5 с (таймаут по умолчанию) — 15 с.
       await expect
@@ -517,6 +534,9 @@ test.describe('smoke установленного .exe: главное окно'
         )
         .toBe(true);
       await expect(page.locator('#tabSession')).toBeVisible();
+      await expect
+        .poll(async () => page.evaluate(() => window.blitz.getState().then((st) => st.widgetMode)))
+        .toBe(false);
     } finally {
       await closeApp(ctx);
     }
@@ -546,24 +566,25 @@ test.describe('smoke установленного .exe: ключ и сеть', (
     try {
       const page = ctx.mainPage;
       await expect(page.locator('#btnRefresh')).toBeVisible();
+      // Фаза 57 фронт Q: refreshStats в 2.3.0 сначала проверяет
+      // лицензию/триал (ПJ-ТРИАЛ230) и без активного триала честно
+      // отказывает ДО запроса к WG — lastApiError при этом не пишется,
+      // и старый поллинг по нему ждал впустую все 60 с (smoke #65).
+      // Сид не может подделать серверный триал-токен, поэтому неверный
+      // ключ проверяем путём без лицензионного гейта: поиск по нику
+      // (searchPlayersOnce: только requireApiKey, дальше настоящий
+      // запрос к WG). Кнопку «Обновить» при этом тоже жмём: приложение
+      // обязано остаться живым и показать честный отказ, а не зависнуть.
       await page.locator('#btnRefresh').click();
-      // До 60 с поллинга: либо lastApiError, либо плашка ошибки в UI.
-      // Приложение при этом обязано оставаться живым (getState отвечает).
-      let sawError = false;
-      for (let i = 0; i < 30; i++) {
-        const s = await page.evaluate(() => window.blitz.getState());
-        if (s.lastApiError) {
-          sawError = true;
-          break;
-        }
-        const notice = await page.locator('text=Последняя ошибка обновления').count();
-        if (notice > 0) {
-          sawError = true;
-          break;
-        }
-        await page.waitForTimeout(2000);
-      }
-      expect(sawError).toBe(true);
+      await page.waitForTimeout(2000);
+      const alive = await page.evaluate(() => window.blitz.getState());
+      expect(alive.account.nickname).toBe('KoJlu6pu_B_qpoKyce_');
+      const res = await page.evaluate(() =>
+        window.blitz.searchPlayers('KoJlu6pu_B_qpoKyce_', 'eu'),
+      );
+      expect(res.ok).toBe(false);
+      expect(res.reason).toBe('bad-key');
+      expect(String(res.message || '')).toContain('Ключ Wargaming API неверный');
       const wins = ctx.app.pages();
       expect(wins.length).toBeGreaterThanOrEqual(1);
     } finally {
@@ -583,26 +604,24 @@ test.describe('smoke установленного .exe: ключ и сеть', (
     try {
       const page = ctx.mainPage;
       await expect(page.locator('#btnRefresh')).toBeVisible();
-      await page.locator('#btnRefresh').click();
-      // Главный критерий offline — отсутствие зависания: getState
-      // отвечает быстро на всём протяжении ожидания ошибки.
-      let responsive = true;
-      let sawError = false;
-      for (let i = 0; i < 30; i++) {
-        const t0 = Date.now();
-        const s = await page.evaluate(() => window.blitz.getState());
-        if (Date.now() - t0 > 10000) {
-          responsive = false;
-          break;
-        }
-        if (s.lastApiError) {
-          sawError = true;
-          break;
-        }
-        await page.waitForTimeout(2000);
-      }
-      expect(responsive).toBe(true);
-      expect(sawError).toBe(true);
+      // Фаза 57 фронт Q: тот же класс, что fake-key, — refreshStats без
+      // активного триала отказывает до сети и lastApiError не пишет,
+      // поэтому недоступность API проверяем поиском по нику (без
+      // лицензионного гейта): при firewall-блокировке запрос обязан
+      // завершиться честной ошибкой за ограниченное время, а getState
+      // — отвечать до и после, без зависания приложения.
+      const t0 = Date.now();
+      const res = await page.evaluate(() =>
+        window.blitz.searchPlayers('KoJlu6pu_B_qpoKyce_', 'eu'),
+      );
+      const elapsedMs = Date.now() - t0;
+      expect(res.ok).toBe(false);
+      expect(String(res.message || '').length).toBeGreaterThan(0);
+      expect(elapsedMs).toBeLessThan(60000);
+      const t1 = Date.now();
+      const state = await page.evaluate(() => window.blitz.getState());
+      expect(Date.now() - t1).toBeLessThan(10000);
+      expect(state.account.nickname).toBe('KoJlu6pu_B_qpoKyce_');
     } finally {
       await closeApp(ctx);
     }
