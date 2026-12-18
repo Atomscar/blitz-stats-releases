@@ -1,5 +1,5 @@
 <!doctype html>
-<html lang="ru"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'sha256-Rm7PPR+bnXDCYG3b5M1TpXZYThC+e5xuqGfmC1zYF6g=' 'sha256-U2Dxf14chNrVgQidwsUOVQdaaaw4niTgcdAqDxA15bE='; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self' data:; connect-src 'none'; media-src 'self' data: blob:; worker-src 'self' blob:; object-src 'none'; base-uri 'none'; form-action 'none'; frame-src 'none'">
+<html lang="ru"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'sha256-Rm7PPR+bnXDCYG3b5M1TpXZYThC+e5xuqGfmC1zYF6g=' 'sha256-N6ofzggO8tYEGoigC//Jv2SkPayRBHcI/WdsXHT6+Fc='; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self' data:; connect-src 'none'; media-src 'self' data: blob:; worker-src 'self' blob:; object-src 'none'; base-uri 'none'; form-action 'none'; frame-src 'none'">
 <title>Blitz Stats</title>
 <link rel="preload" href="../assets/fonts/inter-cyrillic.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="preload" href="../assets/fonts/inter-latin.woff2" as="font" type="font/woff2" crossorigin>
@@ -1877,16 +1877,15 @@ function p6Ctx(){ return { fmt, pct, plural, esc: escHtml, deltaPillHtml, winrat
 // 2.2.0: «я» в сравнении — всегда текущий аккаунт (смену убрали, как на сайте).
 let updateDismissedVersion = (() => { try { return localStorage.getItem('blitzUpdateDismissedVersion') || null; } catch (e) { return null; } })(); // П29RI29-RI02 скрытие до следующей версии переживает перезапуск, как обещает подпись
 let updateDownloadInFlight = false; // двойной клик/перерисовка не запускают вторую загрузку
-let sessionTanksHidden = false; // 2.1.9: таблица танков сессии свёрнута во вкладке «Сессия»
-let sessionTanksMsg = ''; // 2.2.1: результат кнопки «Обновить» в «Сессии по танкам» — виден под таблицей
+let sessionTanksHidden = false; // 2.1.9: танки сессии свёрнуты
+let sessionTanksMsg = ''; // 2.2.1: итог «Обновить» под таблицей
 let sessionTanksHiddenFor = '', sessionTanksMsgFor = ''; // DH1446D16-ZEH06 идентичность аккаунта/сессии transient-состояния
 function sessionTanksIdentity(){ return ((typeof S!=='undefined'&&S&&S.account&&S.account.account_id)||'')+'|'+String((typeof S!=='undefined'&&S&&S.account&&S.account.region)||'').trim().toLowerCase().replace(/^com$/,'na')+'|'+((typeof S!=='undefined'&&S&&S.session&&S.session.startedAt)||''); } // DH1446D16-ZEH06
-let lastClanMembersMain = null, lastClanRegionMain = 'eu', lastClanMembersDroppedWelcome = 0; // DH1814-MR08 // 2.1.9: состав клана на главном экране
+let lastClanMembersMain = null, lastClanRegionMain = 'eu', lastClanMembersDroppedWelcome = 0; // DH1814-MR08
 let clanPreviewWelcome = null, lastClanMembersWelcome = null, lastClanRegionWelcome = 'eu', lastClanNameWelcome = '', lastClanNoteWelcome = ''; // 2.1.9 + П27GM-WS01
 function el(html){ const d=document.createElement('div'); d.innerHTML=html; return d.firstElementChild; }
-function hintEl230(text){ const d=document.createElement('div'); d.className='hint'; d.textContent=text; return d; } // фаза57 фронтE: статичная подсказка DOM-узлом, не HTML-строкой (ратчет ПOPENGREP2)
-// 2.2.4: игровой день — с 05:00 местного времени (как в main.js).
-// Календарь и «сегодня» считаются по игровому дню, а не по UTC.
+function hintEl230(text){ const d=document.createElement('div'); d.className='hint'; d.textContent=text; return d; } // фаза57E: подсказка DOM-узлом (ПOPENGREP2)
+// 2.2.4: игровой день с 05:00 местного (как main.js), не UTC.
 function gameDayStr(ms){ /* П27FN-WF01: страж как main/web (UR06) — мусор пусто, год 4 цифры */ if (ms != null && (typeof ms !== 'number' || !Number.isFinite(ms))) return ''; var d=new Date(ms==null?Date.now():ms); if (!Number.isFinite(d.getTime())) return ''; d.setHours(d.getHours()-5); if (!Number.isFinite(d.getTime()) || d.getFullYear() < 0 || d.getFullYear() > 9999) return ''; return String(d.getFullYear()).padStart(4,'0')+'-'+String(d.getMonth()+1).padStart(2,'0')+'-'+String(d.getDate()).padStart(2,'0'); }
 // ПК4-230: NaN/Infinity/строка/мусор — «—», не «NaN%» и не TypeError всего рендера.
 function fmt(n){

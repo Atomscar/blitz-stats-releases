@@ -1,6 +1,5 @@
 // biome-ignore-all format: компактно (лимит строк модуля)
-// advice-facts230.js — IK07-09-230: примитивы фактов совета и coherentFacts, вынесены из advice-quality.js (ratchet: grandfathered модуль не растёт, новый код — модулем ≤600 строк). Санитизация невозможных ручных фактов общая для localAdvice/prompt/rule/
-// validate/allowedNumbers: 200%, -500, уровень 99 и цель 77777 не печатаются в промпт и не легализуют числа ответа ИИ.
+// advice-facts230.js — IK07-09-230: факты совета и coherentFacts из advice-quality.js (ratchet: не растёт, новый код — модулем ≤600 строк). Санитизация невозможных фактов общая: 200%, -500, уровень 99, цель 77777 не в промпт и не легализуют ответ ИИ.
 const { normalizeResult, TANK_TRANSLIT } = require('./strict-num230.js'); // Ф38-A дедуп словаря исхода
 const SMALL_SAMPLE_BATTLES = 5; // меньше — честная оговорка выборки
 function safeGet(o, k) {
@@ -653,7 +652,7 @@ function metricFieldViolation(text, f, parseGoalToken, wordAlt) { text = String(
     const deltaDmgZIA = (() => { const before = text.slice(Math.max(0, pm.index - 64), pm.index).toLowerCase(); const after = text.slice(pm.index + pm[0].length, pm.index + pm[0].length + 40).toLowerCase(); if (!/(?:на\s*$|выше|ниже|больше|меньше)/.test(before) && !/^\s*(?:выше|ниже|больше|меньше)/.test(after)) return false; const higher = /(?:выше|больше)/.test(after) || /(?:выше|больше)[^.!?]{0,24}на\s*$/.test(before); const lower = /(?:ниже|меньше)/.test(after) || /(?:ниже|меньше)[^.!?]{0,24}на\s*$/.test(before); if (!higher && !lower) return false; const near = (d) => Math.abs(Math.round(d * 100) / 100 - v) < 0.005 || Math.abs(Math.round(d * 10) / 10 - v) < 0.005 || Math.abs(Math.round(d) - v) < 0.005; const pairs = [[num(f.pace), num(f.baseline)], [num(f.sessionAvgDamage), num(f.careerAvgDamage)], [num(f.sessionAvgDamage), num(f.tankAvgDamage)], [num(f.pace), num(f.careerAvgDamage)], [num(f.pace), num(f.tankAvgDamage)]]; return pairs.some(([a, b]) => a != null && b != null && b > 0 && near(Math.abs(((a - b) / b) * 100)) && (higher ? a > b : a < b)); })(); /* ПDH2009D16-ZIA01 честная относительная дельта урона — не выдуманный процент */
     if (!okPct && !((deltaWin || deltaDmgZIA) && !combinedZFM)) return 'invented-percent:' + v;
     if ((deltaWin || deltaDmgZIA) && !combinedZFM && !okPct) { pm = pctRe.exec(text); continue; }
-    // JA05-230 + П23CC-HA02: процент сверяется со СВОИМ полем и объёмом: ближайший ярлык метрики, объём после ярлыка винрейта («винрейт карьеры», эллипсис «…, сессии 55%») или вплотную перед ним («Сессия: винрейт»); «среднее карьеры 1841, винрейт 33%» — объём чужой метрики, пул. Подмена объёма пулом не легализуется.
+    // JA05-230 + П23CC-HA02: процент — со СВОИМ полем/объёмом (ближайший ярлык; объём после/перед ним); объём чужой метрики — пул, подмена не легализуется.
 
     // biome-ignore format: компактно (лимит строк модуля)
     const pairSubjectZCW = /^\s*(?:против|vs\.?)(?![а-яёa-z])/i.test(text.slice(pm.index + pm[0].length, pm.index + pm[0].length + 24)) && scopeAfterFirst; const winScopeKind = (pairSubjectZCW ? scopeAfterFirst : scopeAfter) || /* ПDH1246D16-ZCW02 дельта первой: «65% против 60%» — первый процент субъекта, второй карьеры */ (scopeBeforeList.length >= 2 && /(?:сильнее|слабее|выше|ниже|лучше|хуже|сильніше|слабше|вище|нижче|stronger|weaker|higher|lower)/.test(labelWindow.slice(scopeBeforeList[0].end, winMetricAt)) ? scopeBeforeList[0].kind : scopeBefore && (/^[\s:—-]*(?:(?:игрока|гравця|player)[\s:—-]*)?$/.test(labelWindow.slice(scopeBefore.end, winMetricAt)) || /^\s*[:—-](?:[^.!?;]|\.(?=\d)){0,56}?,\s*$/.test(labelWindow.slice(scopeBefore.end, winMetricAt)) || /^[\s:—-]*\d+\s*(?:боёв|боя|бой|бої|battles?|games?)[\s,;]*$/.test(labelWindow.slice(scopeBefore.end, winMetricAt))) ? scopeBefore.kind : null);
@@ -673,7 +672,7 @@ function metricFieldViolation(text, f, parseGoalToken, wordAlt) { text = String(
     }
     pm = pctRe.exec(text);
   }
-  // JA06-230 + П23CC-HA03/HA04: «средний урон 60» — число другого поля не факт урона; объём у ярлыка сужает пул до своего поля (сессии/карьеры/танка/последнего боя, эллипсис «…, карьеры 2000», «при карьере 2000»), число — токеном тысяч цели: «средний урон 2 000» честный.
+  // JA06-230 + П23CC-HA03/HA04: «средний урон 60» — число другого поля не факт; объём у ярлыка сужает пул до своего поля, «2 000» — честный токен тысяч.
   // biome-ignore format: компактно (лимит строк модуля)
   const dmgToken = '(\\d{1,3}(?:,\\d{3})+(?:\\.\\d+)?|\\d{1,3}(?:[ \\u00a0\\u2007\\u2009\\u202f.]\\d{3})+(?:,\\d+)?|\\d+(?:[.,]\\d+)?)';
   // biome-ignore format: компактно (лимит строк модуля)

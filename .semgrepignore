@@ -8,3 +8,5 @@ src/test-results/
 dist/
 *.min.js
 *.raw
+# Фикстуры taint-тестов намеренно содержат ruleid-примеры.
+.semgrep/taint-tests/
