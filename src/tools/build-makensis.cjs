@@ -391,6 +391,23 @@ function peContainsVersion(file, version) {
   return peFileContainsVersion(file, version, { matchMode: 'zero' });
 }
 
+// Ф56P: фактические значения ресурса в тексте отказа — «не несёт
+// версию» без них отправляло пересобирать исправный dist.
+function peVersionActual(file) {
+  try {
+    const entries = peVersionInfo(fs.readFileSync(file));
+    if (!entries?.length) return 'version-resource не читается';
+    return entries
+      .map(
+        (e) =>
+          'FileVersion=' + (e.FileVersion ?? '—') + ', ProductVersion=' + (e.ProductVersion ?? '—'),
+      )
+      .join('; ');
+  } catch {
+    return 'version-resource не читается';
+  }
+}
+
 function checkDistExeVersion(distExe, version) {
   // HO05-230: архитектура x64 проверяется у exe приложения в dist,
   // а не у NSIS-стаба установщика (стаб стандартно I386).
@@ -410,7 +427,9 @@ function checkDistExeVersion(distExe, version) {
     throw new Error(
       'dist/win-unpacked exe не несёт версию ' +
         version +
-        ' (VERSION_NUMERIC/version-resource расходится с package.json) — пересобери dist',
+        ' (фактически: ' +
+        peVersionActual(distExe) +
+        ') — пересобери dist',
     );
   }
   return true;
@@ -443,7 +462,14 @@ function verifyArtifact(file, startedAtMs, expectedVersion) {
     throw new Error('артефакт не PE-exe (нет MZ/PE-сигнатуры): ' + file);
   }
   if (expectedVersion && !peContainsVersion(file, expectedVersion)) {
-    throw new Error('артефакт не несёт версию ' + expectedVersion + ': ' + file);
+    throw new Error(
+      'артефакт не несёт версию ' +
+        expectedVersion +
+        ' (фактически: ' +
+        peVersionActual(file) +
+        '): ' +
+        file,
+    );
   }
   return { file, size: st.size, mtimeMs: st.mtimeMs };
 }

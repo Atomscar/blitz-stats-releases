@@ -97,3 +97,41 @@ test('Ф56O: штатные dll Electron 45 зелёные, чужой dll и п
   assert.throws(() => checkDistTopLevel(dir), /не PE x64: dxcompiler\.dll/);
   fs.rmSync(dir, { recursive: true, force: true });
 });
+test('Ф56P: Electron-форма VS_VERSION_INFO зелёная, seeded чужая версия красная', () => {
+  const fs = require('node:fs');
+  const os = require('node:os');
+  const { checkDistExeVersion, peContainsVersion } = require('./build-makensis.cjs');
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'makensis-ver-'));
+  const exe = path.join(dir, 'Blitz Stats.exe');
+  // Реальная форма electron-builder 26/resedit: ключ VS_VERSION_INFO,
+  // FileVersion ровно 2.3.0, ProductVersion 2.3.0.0.
+  fs.writeFileSync(
+    exe,
+    makePeVersionBuffer({ machine: 0x8664, fileVersion: '2.3.0', productVersion: '2.3.0.0' }),
+  );
+  assert.equal(checkDistExeVersion(exe, '2.3.0'), true);
+  // Seeded: чужая версия красная, фактические значения в тексте.
+  assert.throws(
+    () => checkDistExeVersion(exe, '2.3.1'),
+    /не несёт версию 2\.3\.1 \(фактически: FileVersion=2\.3\.0, ProductVersion=2\.3\.0\.0\)/,
+  );
+  // Прежняя форма ключа VS_VERSIONINFO тоже честная.
+  fs.writeFileSync(
+    exe,
+    makePeVersionBuffer({ machine: 0x8664, versionKey: 'VS_VERSIONINFO', version: '2.3.0.0' }),
+  );
+  assert.equal(checkDistExeVersion(exe, '2.3.0'), true);
+  // Seeded: битый ключ и .1 в ProductVersion гейт не проходят.
+  fs.writeFileSync(
+    exe,
+    makePeVersionBuffer({ machine: 0x8664, versionKey: 'VS_VERSION_INF0', version: '2.3.0.0' }),
+  );
+  assert.equal(peContainsVersion(exe, '2.3.0'), false);
+  assert.throws(() => checkDistExeVersion(exe, '2.3.0'), /version-resource не читается/);
+  fs.writeFileSync(
+    exe,
+    makePeVersionBuffer({ machine: 0x8664, fileVersion: '2.3.0', productVersion: '2.3.0.1' }),
+  );
+  assert.equal(peContainsVersion(exe, '2.3.0'), false);
+  fs.rmSync(dir, { recursive: true, force: true });
+});

@@ -31,8 +31,15 @@ function makePeVersionBuffer(opts) {
   resDir(0x400, 16, 0x80000018); // RT_VERSION
   resDir(0x418, 1, 0x80000030);
   resDir(0x430, 0x409, 0x48);
-  const parts = [Buffer.from('VS_VERSIONINFO\0', 'utf16le')];
-  let len = parts[0].length;
+  // Ф56P: настоящая структура ресурса: wLength/wValueLength/wType,
+  // затем ключ; по умолчанию VS_VERSION_INFO, как Electron/resedit
+  // (прежняя фикстура без заголовка и с VS_VERSIONINFO маскировала
+  // отказ парсера на реальном exe). o.versionKey — форма ключа,
+  // o.fileVersion/o.productVersion — значения по отдельности.
+  const header = Buffer.alloc(6);
+  const keyPart = Buffer.from((o.versionKey || 'VS_VERSION_INFO') + '\0', 'utf16le');
+  const parts = [header, keyPart];
+  let len = header.length + keyPart.length;
   for (const key of ['FileVersion', 'ProductVersion']) {
     const kb = Buffer.from(key + '\0', 'utf16le');
     parts.push(kb);
@@ -40,11 +47,18 @@ function makePeVersionBuffer(opts) {
     const pad = (4 - (len % 4)) % 4;
     if (pad) parts.push(Buffer.alloc(pad));
     len += pad;
-    const vb = Buffer.from((o.version || '2.3.0.0') + '\0', 'utf16le');
+    const value =
+      key === 'FileVersion'
+        ? o.fileVersion || o.version || '2.3.0.0'
+        : o.productVersion || o.version || '2.3.0.0';
+    const vb = Buffer.from(value + '\0', 'utf16le');
     parts.push(vb);
     len += vb.length;
   }
   const versionData = Buffer.concat(parts);
+  versionData.writeUInt16LE(versionData.length, 0); // wLength
+  versionData.writeUInt16LE(0x34, 2); // wValueLength: VS_FIXEDFILEINFO
+  versionData.writeUInt16LE(0, 4); // wType: binary
   versionData.copy(buf, 0x500);
   buf.writeUInt32LE(0x1100, 0x448);
   buf.writeUInt32LE(versionData.length, 0x44c);

@@ -21,9 +21,24 @@ function isPeExecutable(buf) {
 }
 
 // DH1519-JD06: версия читается именно из version-resource
-// (VS_VERSIONINFO StringFileInfo FileVersion/ProductVersion), а не
+// (StringFileInfo FileVersion/ProductVersion), а не
 // подстрокой где угодно в файле ('12.3.0' в оверлее — не версия).
 // DH1146D16-ZCC10: все языковые записи RT_VERSION, не последняя.
+// Ф56P: ключ ресурса — VS_VERSION_INFO (Electron/Chromium и resedit
+// electron-builder 26 пишут именно так) или VS_VERSIONINFO (прежняя
+// форма); обе — честные формы одного VS_VERSIONINFO-ресурса. Ключ
+// обязан стоять на своём месте структуры (offset 6, после
+// wLength/wValueLength/wType): подстрока где угодно не доказательство,
+// прежний includes('VS_VERSIONINFO') реальный Electron exe отвергал.
+function hasVersionInfoKey(versionData) {
+  if (!Buffer.isBuffer(versionData) || versionData.length < 6) return false;
+  const keyAt6 = (key) => {
+    const kb = Buffer.from(key + '\0', 'utf16le');
+    return versionData.length >= 6 + kb.length && versionData.subarray(6, 6 + kb.length).equals(kb);
+  };
+  return keyAt6('VS_VERSION_INFO') || keyAt6('VS_VERSIONINFO');
+}
+
 function peVersionInfo(buf, opts) {
   const strictPe = opts?.strictPe !== false;
   if (strictPe) {
@@ -90,7 +105,7 @@ function peVersionInfo(buf, opts) {
     if (!versionEntries.length) return null;
     const parsed = [];
     for (const versionData of versionEntries) {
-      if (!versionData.includes(Buffer.from('VS_VERSIONINFO', 'utf16le'))) return null;
+      if (!hasVersionInfoKey(versionData)) return null;
       const out = {};
       for (const key of ['FileVersion', 'ProductVersion']) {
         const keyBuf = Buffer.from(key + '\0', 'utf16le');
@@ -151,6 +166,7 @@ function peFileContainsVersion(file, version, opts) {
 }
 
 module.exports = {
+  hasVersionInfoKey,
   isPeExecutable,
   peVersionInfo,
   peEntriesContainVersion,

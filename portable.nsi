@@ -416,7 +416,12 @@ Section "Run"
   IfFileExists "$INSTDIR\Blitz Stats.exe" 0 extract_failed
   ${GetFileVersion} "$INSTDIR\Blitz Stats.exe" $0
   ${If} "${VERSION}" != "0.0.0-dev"
-    ${If} $0 != "${VERSION_NUMERIC}.0"
+    ; Ф56P: electron-builder 26 (resedit) пишет FileVersion строкой
+    ; ровно VERSION (2.3.0, для beta — полная), rcedit писал
+    ; VERSION_NUMERIC.0; обе формы — та же версия, чужая (.1 и т.п.)
+    ; по-прежнему отказ.
+    ${If} $0 != "${VERSION}"
+    ${AndIf} $0 != "${VERSION_NUMERIC}.0"
       Goto extract_failed
     ${EndIf}
   ${EndIf}

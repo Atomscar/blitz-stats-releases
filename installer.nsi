@@ -3017,7 +3017,12 @@ Section "Install"
   ; и записи реестра — устаревший dist не уедет под чужой версией.
   ${GetFileVersion} "$StagingDir\Blitz Stats.exe" $0
   ${If} "${VERSION}" != "0.0.0-dev"
-    ${If} $0 != "${VERSION_NUMERIC}.0"
+    ; Ф56P: electron-builder 26 (resedit) пишет FileVersion строкой
+    ; ровно VERSION (2.3.0, для beta — полная), rcedit писал
+    ; VERSION_NUMERIC.0; обе формы — та же версия, чужая (.1 и т.п.)
+    ; по-прежнему Abort.
+    ${If} $0 != "${VERSION}"
+    ${AndIf} $0 != "${VERSION_NUMERIC}.0"
       RMDir /r "$StagingDir"
       MessageBox MB_OK|MB_ICONSTOP "$(MsgVersionMismatch)" /SD IDOK
       ; П28LE28-LE01: OTA закрыл приложение — прежняя версия перезапускается.
