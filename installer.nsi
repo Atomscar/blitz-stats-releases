@@ -388,27 +388,72 @@ Var StagingPhase ; Ф56W: поименная фаза staging для fv_copy_fai
   ${EndIf}
 !macroend
 
-; HY03: разворачивание 8.3 fail-closed: несуществующий лист (свежая
-; установка) разворачивается по существующему предку + суффикс, а
-; невозможность развернуть даже корень = отказ (Return из вызывающей
-; функции), не fail-open с коротким путём мимо запретов профиля.
+; HY03 + Ф56Y (release-build #17, exit=2, причина=expand-long-path на
+; C:\Program Files\Blitz Stats при PrevFound=0): канонизация и
+; разворачивание 8.3 fail-closed. Корень отказа свежей установки:
+; NSIS GetFullPathName требует существования указанного пути (нет
+; path portion — результат пустой и error flag), а GetLongPathNameW
+; по документации Microsoft возвращает 0 для несуществующего пути.
+; Лист свежей установки ещё не существует, поэтому прежняя пара
+; GetFullPathName + ExpandLongPath получала пустой/несуществующий
+; путь и отказывала до проверок папки. Ремонт классом, защита не
+; ослаблена: (1) канонизация "."/".."/двойных слешей — Win32
+; GetFullPathNameW, он существования не требует и 8.3 не трогает;
+; (2) 8.3 разворачивается по ближайшему существующему предку +
+; буквальный суффикс несуществующих компонентов (существовать они
+; не могут, алиасом существующего быть не могут); (3) корень диска
+; X:\ и X: (GetParent даёт X:) — длинная форма сам корень, вызов
+; GetLongPathNameW("X:") запрещён: это drive-relative текущий
+; каталог диска, а не корень; (4) возврат >= NSIS_MAX_STRLEN
+; (буфер мал) и пустой результат — не успех, а отказ/подъём к
+; предку; (5) вход System::Call — регистр r0, как в официальном
+; примере NSIS, а не кавычечная строка с пробелами пути.
+; Невозможность развернуть даже корень = Return из вызывающей
+; функции (SafeDir=0), не fail-open с коротким путём мимо запретов
+; профиля; junction/reparse по-прежнему ловит цикл предков ниже.
 !macro ExpandLongPath LABEL
+  System::Call 'kernel32::GetFullPathNameW(w r0, i ${NSIS_MAX_STRLEN}, w .r1, p 0) i .r2'
+  ${If} $2 == 0
+  ${OrIf} $2 >= ${NSIS_MAX_STRLEN}
+  ${OrIf} $1 == ""
+    Return
+  ${EndIf}
+  StrCpy $0 $1
   StrCpy $7 ""
   ${LABEL}_long_loop:
-  System::Call 'kernel32::GetLongPathNameW(w "$0", w .r1, i 1024) i.r2'
-  ${If} $2 == 0
-    ${GetParent} "$0" $6
-    ${If} $6 == ""
-    ${OrIf} $6 == $0
-      Return
+  StrLen $5 $0
+  ${If} $5 <= 3
+    StrCpy $1 $0 1 1
+    ${If} $1 == ":"
+      ${If} $7 == ""
+        ${If} $5 == 2
+          StrCpy $0 "$0\"
+        ${EndIf}
+      ${Else}
+        StrCpy $1 $0 2
+        StrCpy $0 "$1$7"
+      ${EndIf}
+      Goto ${LABEL}_long_done
     ${EndIf}
-    StrLen $5 $6
-    StrCpy $5 $0 "" $5
-    StrCpy $7 "$5$7"
-    StrCpy $0 $6
-    Goto ${LABEL}_long_loop
   ${EndIf}
-  StrCpy $0 "$1$7"
+  System::Call 'kernel32::GetLongPathNameW(w r0, w .r1, i ${NSIS_MAX_STRLEN}) i .r2'
+  ${If} $2 != 0
+  ${AndIf} $2 < ${NSIS_MAX_STRLEN}
+  ${AndIf} $1 != ""
+    StrCpy $0 "$1$7"
+    Goto ${LABEL}_long_done
+  ${EndIf}
+  ${GetParent} "$0" $6
+  ${If} $6 == ""
+  ${OrIf} $6 == $0
+    Return
+  ${EndIf}
+  StrLen $5 $6
+  StrCpy $5 $0 "" $5
+  StrCpy $7 "$5$7"
+  StrCpy $0 $6
+  Goto ${LABEL}_long_loop
+  ${LABEL}_long_done:
 !macroend
 
 ; ПИНСТ230: безопасный INSTDIR — не корень диска, не UNC, не системные/
@@ -433,7 +478,6 @@ Function IsSafeInstDir
     Return
   ${EndIf}
   StrCpy $SafeDirReason "expand-long-path"
-  GetFullPathName $0 $0
   ; CW07-230: 8.3 short-name (C:\PROGRA~1) разворачивается в длинный
   ; путь до сравнений; junction/reparse в любом существующем предке
   ; запрещён — иначе junction в профиль обходит запрет поддерева
@@ -626,7 +670,6 @@ Function un.IsSafeInstDir
     Return
   ${EndIf}
   StrCpy $SafeDirReason "expand-long-path"
-  GetFullPathName $0 $0
   !insertmacro ExpandLongPath un_isafe
   StrCpy $SafeDirReason "too-short-or-too-long-or-unc"
   StrLen $1 $0
