@@ -247,7 +247,7 @@ test('OP02: агрегат очереди попапа не выдумывает
   assert.strictEqual(sumKnownQ(-5, 250), null);
   assert.strictEqual(sumKnownQ(null, 250), null);
   // Канон battleId в toast: 1, '01', '1.0' — один бой.
-  const cm = toast.match(/function canonicalBattleId\(idRaw\)\{[\s\S]*?\n  \}/);
+  const cm = toast.match(/function canonicalBattleId\(idRaw\)\{[\s\S]*?\n {2}\}/);
   assert.ok(cm);
   const canonicalBattleId = new vm.Script(
     '(' + cm[0].replace('function canonicalBattleId', 'function') + ')',

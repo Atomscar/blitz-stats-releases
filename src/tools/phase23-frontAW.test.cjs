@@ -100,7 +100,7 @@ test('EB кэш: in-flight наград, топ после успеха, achMeta
   assert.match(webJs, /averagesForceQueued/);
   assert.match(exeMain, /averagesForceQueued/);
   assert.match(webJs, /AVERAGES_BUNDLED_TTL_MS/);
-  assert.doesNotMatch(webJs, /if \(averagesLoading\) return averagesLoading;\n  averagesLoading/);
+  assert.doesNotMatch(webJs, /if \(averagesLoading\) return averagesLoading;\n {2}averagesLoading/);
   assert.match(webJs, /\.slice\(0, 1000\); \/\/ П23AW-EB08/);
   assert.match(webJs, /st\.achMeta = null;/);
   assert.match(webJs, /next\.tanksUpdatedAt !== cur\.tanksUpdatedAt/);

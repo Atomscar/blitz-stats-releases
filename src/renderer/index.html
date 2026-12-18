@@ -1,5 +1,5 @@
 <!doctype html>
-<html lang="ru"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'sha256-6fkbPp4kHPX7XMcRVQVo7lVusaTGNpUOu1xwatG4YhY=' 'sha256-HFORkRzI4b8lGi/yyUXWZHuiXdM3aGbr5OwfosBCBEc='; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self' data:; connect-src 'none'; media-src 'self' data: blob:; worker-src 'self' blob:; object-src 'none'; base-uri 'none'; form-action 'none'; frame-src 'none'">
+<html lang="ru"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'sha256-6fkbPp4kHPX7XMcRVQVo7lVusaTGNpUOu1xwatG4YhY=' 'sha256-nDE235VZxZHIP+SG197W/AWUr4Zgh9A0Tn633FWwbW4='; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self' data:; connect-src 'none'; media-src 'self' data: blob:; worker-src 'self' blob:; object-src 'none'; base-uri 'none'; form-action 'none'; frame-src 'none'">
 <title>Blitz Stats</title>
 <link rel="preload" href="../assets/fonts/inter-cyrillic.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="preload" href="../assets/fonts/inter-latin.woff2" as="font" type="font/woff2" crossorigin>
@@ -10381,7 +10381,7 @@ function achImgUrl(u){
   if(m && /^[A-Za-z0-9._-]+\.(?:png|jpe?g|webp)$/i.test(m[1]) && m[1].indexOf('..') === -1) return '../assets/offline/achievements/wg/' + m[1]; // П25CY-QY03 имя файла без traversal
   return null;
 }
-function achFirstImgSrc230(){ for(const u of arguments){ const s = safeImgSrc(u || ''); if(s && s !== TANK_PLACEHOLDER) return s; } return ''; } // П27IB-YS02 первый безопасный адрес медали: запрещённый imageBig не блокирует рабочие image/fbImage
+function achFirstImgSrc230(...urls){ for(const u of urls){ const s = safeImgSrc(u || ''); if(s && s !== TANK_PLACEHOLDER) return s; } return ''; } // П27IB-YS02 первый безопасный адрес медали: запрещённый imageBig не блокирует рабочие image/fbImage
 function achImgErr(img){
   const cur = img.src || '';
   // П27IB-YS01: попробованные адреса помнятся на элементе — два разных
@@ -12151,10 +12151,10 @@ function bindWidgetPanel() {
 // контенте 92px держалась до первого saveSettings). Таймер на 60мс —
 // страховка, срабатывает ровно один из двух.
 let pendingWidgetMeasureQG = null; // П29QG29-QG05 коалесценция замеров виджета
-function scheduleWidgetMeasure(fn) {
+function scheduleWidgetMeasure(fn, kind) {
   /* DH0729D16-WU01: дедуп по виду замера (height/width, второй
      аргумент) внутри кадра: повтор того же вида — no-op, пара цела. */
-  const keyQG = arguments[1] || 'measure';
+  const keyQG = kind || 'measure';
   if (pendingWidgetMeasureQG) {
     if (!pendingWidgetMeasureQG.kindsQG.has(keyQG)) {
       pendingWidgetMeasureQG.kindsQG.add(keyQG);

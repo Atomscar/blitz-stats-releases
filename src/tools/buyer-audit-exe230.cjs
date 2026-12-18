@@ -18,6 +18,44 @@ const { checkEnvironment } = require('./pe2e230-electron-smoke.cjs');
 const { writeFixtureProfile } = require('./buyer-audit-fixture230.cjs');
 // Кнопки, которые аудит не нажимает: разрушительные/внешние/платёжные.
 // Попадание сюда — не PASS, а явный skipped-danger в отчёте.
+// Фаза 44 фронт B: корень cancelled buyer-audit #30 — job timeout
+// 30 мин был ЕДИНСТВЕННОЙ границей: evaluate/screenshot/app.close
+// без таймаута висели до отмены job GitHub-ом (conclusion cancelled,
+// артефакт только prun/eventlog, этап зависания не назван). Теперь:
+// внутренний дедлайн процесса, прогресс-файл перед каждым рискованным
+// await и ограниченные evaluate/screenshot/close. Дедлайн = честный
+// exit 1 (failure с названным этапом), а не cancelled без диагноза.
+function deadlineMsFromEnv(env) {
+  const raw = Number((env || process.env).BLITZ_BUYER_AUDIT_DEADLINE_MS);
+  if (!Number.isFinite(raw) || raw <= 0) return 600000;
+  return Math.max(30000, Math.min(900000, Math.round(raw)));
+}
+function withTimeout(promise, ms, label) {
+  let timer = null;
+  const limit = new Promise((_, reject) => {
+    timer = setTimeout(() => reject(new Error('buyer-audit timeout ' + ms + 'ms: ' + label)), ms);
+  });
+  return Promise.race([promise, limit]).finally(() => clearTimeout(timer));
+}
+async function closeApp(app) {
+  if (!app) return;
+  await withTimeout(app.close(), 15000, 'app.close').catch(() => null);
+}
+// Прогресс пишется ДО рискованного шага: даже при убийстве job по
+// timeout артефакт называет последний этап и уже снятые скриншоты.
+function writeProgress(outDir, stage, extra) {
+  console.log('[BUYER-AUDIT] stage=' + stage);
+  if (!outDir) return;
+  try {
+    fs.mkdirSync(outDir, { recursive: true });
+    fs.writeFileSync(
+      path.join(outDir, 'buyer-audit-progress.json'),
+      JSON.stringify(Object.assign({ stage, at: new Date().toISOString() }, extra || {}), null, 2),
+    );
+  } catch (_) {
+    /* прогресс не должен ронять аудит */
+  }
+}
 const DANGER_RE =
   /удалить|сбросить|сброс|обновить сейчас|установить|купить|оплатить|активировать|выйти|закрыть приложение|delete|reset|uninstall|buy|pay|activate|quit/i;
 
@@ -289,6 +327,7 @@ function probeInPage(screenId) {
 // buyer-audit-fixture230): матрица экранов×тем + DOM-пробник каждого
 // снимка. Отсутствующая обязательная вкладка = проблема аудита.
 async function runFixturePhase(_electron, env, outDir, problems) {
+  writeProgress(outDir, 'fixture:launch');
   const profile = freshProfileDir(config.seed + '-fixture');
   writeFixtureProfile(profile.dir);
   let app = null;
@@ -305,7 +344,11 @@ async function runFixturePhase(_electron, env, outDir, problems) {
     win.on('pageerror', (err) => problems.push('fixture pageerror: ' + err.message));
     await win.waitForLoadState('domcontentloaded', { timeout: config.timeoutMs });
     await win.waitForTimeout(600);
-    const first = await win.evaluate(probeInPage, 'fixture:main');
+    const first = await withTimeout(
+      win.evaluate(probeInPage, 'fixture:main'),
+      config.timeoutMs,
+      'fixture probe',
+    );
     const state = classifyAuditState(first.tabIds, first.visibleFunctionIds);
     const plan = planScreenshots(first.tabIds);
     for (const id of plan.missingRequired) {
@@ -314,26 +357,39 @@ async function runFixturePhase(_electron, env, outDir, problems) {
       );
     }
     for (const shot of plan.shots) {
-      await win.evaluate((arg) => {
-        document.body.dataset.uiTheme = arg.theme;
-        document.body.dataset.scheme = arg.theme === 'light' ? 'light' : 'dark';
-        const tab = document.getElementById(arg.tabId);
-        if (tab) tab.click();
-      }, shot);
+      writeProgress(outDir, 'fixture:shot:' + shot.file, { screenshots });
+      await withTimeout(
+        win.evaluate((arg) => {
+          document.body.dataset.uiTheme = arg.theme;
+          document.body.dataset.scheme = arg.theme === 'light' ? 'light' : 'dark';
+          const tab = document.getElementById(arg.tabId);
+          if (tab) tab.click();
+        }, shot),
+        config.timeoutMs,
+        'fixture theme/tab ' + shot.file,
+      );
       await win.waitForTimeout(600);
       if (outDir) {
-        await win.screenshot({ path: path.join(outDir, shot.file) });
+        await withTimeout(
+          win.screenshot({ path: path.join(outDir, shot.file) }),
+          config.timeoutMs,
+          'fixture screenshot ' + shot.file,
+        );
         screenshots.push(shot.file);
       }
       const probe = summarizeDomProbe(
-        await win.evaluate(probeInPage, 'screen:' + shot.id + ':theme:' + shot.theme),
+        await withTimeout(
+          win.evaluate(probeInPage, 'screen:' + shot.id + ':theme:' + shot.theme),
+          config.timeoutMs,
+          'fixture probe ' + shot.file,
+        ),
       );
       domProbes.push(probe);
       problems.push(...probe.problems);
     }
     return { state, screenshots, domProbes };
   } finally {
-    if (app) await app.close().catch(() => null);
+    if (app) await closeApp(app);
     if (!config.keepProfile) fs.rmSync(profile.dir, { recursive: true, force: true });
   }
 }
@@ -349,6 +405,7 @@ async function runAudit(env, opts) {
   if (profile.entriesBefore.length) throw new Error('профиль не свежий: ' + profile.dir);
   const problems = [];
   let app = null;
+  writeProgress(outDir, 'fresh:launch');
   try {
     app = await _electron.launch({
       executablePath: env.exePath,
@@ -359,13 +416,20 @@ async function runAudit(env, opts) {
     const win = await app.firstWindow({ timeout: config.timeoutMs });
     win.on('pageerror', (err) => problems.push('pageerror: ' + err.message));
     await win.waitForLoadState('domcontentloaded', { timeout: config.timeoutMs });
-    if (outDir) await win.screenshot({ path: path.join(outDir, '00-default-screen.png') });
+    writeProgress(outDir, 'fresh:first-screenshot');
+    if (outDir)
+      await withTimeout(
+        win.screenshot({ path: path.join(outDir, '00-default-screen.png') }),
+        config.timeoutMs,
+        'screenshot 00-default-screen.png',
+      );
 
     // С12: все экраны + все темы + DOM-пробник, ДО инвентаря кликов
     // (клики меняют состояние). Темы применяются dataset-ом body,
     // а не сохранением настроек: store свежего профиля не трогается,
     // дефолты для инвентаря ниже восстанавливаются явно.
-    const collectProbe = (screen) => win.evaluate(probeInPage, screen);
+    const collectProbe = (screen) =>
+      withTimeout(win.evaluate(probeInPage, screen), config.timeoutMs, 'probe ' + screen);
     const defaultProbe = await collectProbe('main');
     const auditState = classifyAuditState(defaultProbe.tabIds, defaultProbe.visibleFunctionIds);
     // Свежий профиль = welcome: матрицу экранов×тем снимает второй
@@ -374,113 +438,143 @@ async function runAudit(env, opts) {
     const domProbes = [summarizeDomProbe(defaultProbe)];
     const screenshots = outDir ? ['00-default-screen.png'] : [];
     // Вернуть дефолтный вид: главная вкладка, тема premium.
-    await win.evaluate(() => {
-      document.body.dataset.uiTheme = 'premium';
-      document.body.dataset.scheme = 'dark';
-      const tab = document.getElementById('tabMain');
-      if (tab) tab.click();
-    });
+    await withTimeout(
+      win.evaluate(() => {
+        document.body.dataset.uiTheme = 'premium';
+        document.body.dataset.scheme = 'dark';
+        const tab = document.getElementById('tabMain');
+        if (tab) tab.click();
+      }),
+      config.timeoutMs,
+      'restore default view',
+    );
     await win.waitForTimeout(600);
     // DEL-H2/С12: настройки «Ключи» и «Лицензия» скриншотами +
     // пробник дублей функций. Шестерёнка есть и на welcome, и при
     // аккаунте; отсутствие кнопки — честная проблема, не пропуск.
-    const settingsOpened = await win.evaluate(() => {
-      const btn =
-        document.getElementById('btnSettings') || document.getElementById('btnSettingsWelcome');
-      if (!btn) return false;
-      btn.click();
-      return true;
-    });
+    writeProgress(outDir, 'fresh:settings');
+    const settingsOpened = await withTimeout(
+      win.evaluate(() => {
+        const btn =
+          document.getElementById('btnSettings') || document.getElementById('btnSettingsWelcome');
+        if (!btn) return false;
+        btn.click();
+        return true;
+      }),
+      config.timeoutMs,
+      'open settings',
+    );
     if (!settingsOpened) {
       problems.push('настройки: кнопка шестерёнки не найдена, экраны ключей/лицензии не сняты');
     } else {
       await win.waitForTimeout(600);
       for (const shot of planSettingsScreenshots()) {
-        const tabClicked = await win.evaluate((setTab) => {
-          const tab = document.getElementById('setTab-' + setTab);
-          if (!tab) return false;
-          tab.click();
-          return true;
-        }, shot.setTab);
+        const tabClicked = await withTimeout(
+          win.evaluate((setTab) => {
+            const tab = document.getElementById('setTab-' + setTab);
+            if (!tab) return false;
+            tab.click();
+            return true;
+          }, shot.setTab),
+          config.timeoutMs,
+          'settings tab ' + shot.setTab,
+        );
         if (!tabClicked) {
           problems.push('настройки: вкладка ' + shot.setTab + ' не найдена');
           continue;
         }
         await win.waitForTimeout(600);
         if (outDir) {
-          await win.screenshot({ path: path.join(outDir, shot.file) });
+          await withTimeout(
+            win.screenshot({ path: path.join(outDir, shot.file) }),
+            config.timeoutMs,
+            'screenshot ' + shot.file,
+          );
           screenshots.push(shot.file);
         }
         domProbes.push(summarizeDomProbe(await collectProbe('settings:' + shot.id)));
       }
-      await win.evaluate(() => {
-        const close = document.getElementById('btnSetCloseX');
-        if (close) close.click();
-      });
+      await withTimeout(
+        win.evaluate(() => {
+          const close = document.getElementById('btnSetCloseX');
+          if (close) close.click();
+        }),
+        config.timeoutMs,
+        'close settings',
+      );
       await win.waitForTimeout(600);
     }
     for (const probe of domProbes) problems.push(...probe.problems);
 
     // Инвентарь контролов дефолтного экрана + клик по безопасным.
     // Эффект клика: мутация DOM, смена URL или диалог за 700 мс.
-    const controls = await win.evaluate(async (dangerSrc) => {
-      const danger = new RegExp(dangerSrc, 'i');
-      const els = Array.from(
-        document.querySelectorAll('button, input, select, textarea, a[href], [role="button"]'),
-      );
-      const rows = [];
-      for (const el of els) {
-        const rect = el.getBoundingClientRect();
-        const style = getComputedStyle(el);
-        const visible =
-          rect.width > 0 &&
-          rect.height > 0 &&
-          style.visibility !== 'hidden' &&
-          style.display !== 'none';
-        const row = {
-          tag: el.tagName.toLowerCase(),
-          type: el.getAttribute('type') || '',
-          role: el.getAttribute('role') || '',
-          id: el.id || '',
-          text: (el.innerText || el.value || el.getAttribute('aria-label') || '')
-            .trim()
-            .slice(0, 80),
-          visible,
-          disabled: !!el.disabled,
-          href: el.getAttribute('href') || '',
-          clicked: false,
-          effect: '',
-        };
-        const label = row.text || row.id;
-        const clickable =
-          row.tag === 'button' ||
-          row.tag === 'a' ||
-          row.role === 'button' ||
-          (row.tag === 'input' && ['button', 'submit', 'checkbox', 'radio'].includes(row.type));
-        if (visible && !row.disabled && clickable && !danger.test(label)) {
-          let mutated = false;
-          const obs = new MutationObserver(() => {
-            mutated = true;
-          });
-          obs.observe(document.body, { subtree: true, childList: true, attributes: true });
-          const urlBefore = location.href;
-          try {
-            el.click();
-            row.clicked = true;
-          } catch (e) {
-            row.effect = 'click-error: ' + e.message;
+    writeProgress(outDir, 'fresh:inventory', { screenshots });
+    const controls = await withTimeout(
+      win.evaluate(async (dangerSrc) => {
+        const danger = new RegExp(dangerSrc, 'i');
+        const els = Array.from(
+          document.querySelectorAll('button, input, select, textarea, a[href], [role="button"]'),
+        );
+        const rows = [];
+        for (const el of els) {
+          const rect = el.getBoundingClientRect();
+          const style = getComputedStyle(el);
+          const visible =
+            rect.width > 0 &&
+            rect.height > 0 &&
+            style.visibility !== 'hidden' &&
+            style.display !== 'none';
+          const row = {
+            tag: el.tagName.toLowerCase(),
+            type: el.getAttribute('type') || '',
+            role: el.getAttribute('role') || '',
+            id: el.id || '',
+            text: (el.innerText || el.value || el.getAttribute('aria-label') || '')
+              .trim()
+              .slice(0, 80),
+            visible,
+            disabled: !!el.disabled,
+            href: el.getAttribute('href') || '',
+            clicked: false,
+            effect: '',
+          };
+          const label = row.text || row.id;
+          const clickable =
+            row.tag === 'button' ||
+            row.tag === 'a' ||
+            row.role === 'button' ||
+            (row.tag === 'input' && ['button', 'submit', 'checkbox', 'radio'].includes(row.type));
+          if (visible && !row.disabled && clickable && !danger.test(label)) {
+            let mutated = false;
+            const obs = new MutationObserver(() => {
+              mutated = true;
+            });
+            obs.observe(document.body, { subtree: true, childList: true, attributes: true });
+            const urlBefore = location.href;
+            try {
+              el.click();
+              row.clicked = true;
+            } catch (e) {
+              row.effect = 'click-error: ' + e.message;
+            }
+            await new Promise((r) => setTimeout(r, 700));
+            obs.disconnect();
+            if (!row.effect && mutated) row.effect = 'dom-mutation';
+            if (!row.effect && location.href !== urlBefore) row.effect = 'navigation';
           }
-          await new Promise((r) => setTimeout(r, 700));
-          obs.disconnect();
-          if (!row.effect && mutated) row.effect = 'dom-mutation';
-          if (!row.effect && location.href !== urlBefore) row.effect = 'navigation';
+          rows.push(row);
         }
-        rows.push(row);
-      }
-      return rows;
-    }, DANGER_RE.source);
+        return rows;
+      }, DANGER_RE.source),
+      180000,
+      'inventory clicks',
+    );
     if (outDir) {
-      await win.screenshot({ path: path.join(outDir, '01-after-clicks.png') });
+      await withTimeout(
+        win.screenshot({ path: path.join(outDir, '01-after-clicks.png') }),
+        config.timeoutMs,
+        'screenshot 01-after-clicks.png',
+      );
       screenshots.push('01-after-clicks.png');
     }
     const summary = summarizeInventory(controls);
@@ -497,7 +591,7 @@ async function runAudit(env, opts) {
       inventory: { total: summary.total, by: summary.by, dead: summary.dead, rows: summary.rows },
       ok: summary.ok && problems.length === 0,
     };
-    await app.close().catch(() => null);
+    await closeApp(app);
     app = null;
     const fixture = await runFixturePhase(_electron, env, outDir, problems);
     report.fixture = fixture.state;
@@ -508,7 +602,7 @@ async function runAudit(env, opts) {
       fs.writeFileSync(path.join(outDir, 'buyer-audit.json'), JSON.stringify(report, null, 2));
     return report;
   } finally {
-    if (app) await app.close().catch(() => null);
+    if (app) await closeApp(app);
     if (!config.keepProfile) fs.rmSync(profile.dir, { recursive: true, force: true });
   }
 }
@@ -555,7 +649,24 @@ async function main() {
     if (config.strict) process.exitCode = 2;
     return;
   }
-  const report = await runAudit(env, { outDir });
+  const deadlineMs = deadlineMsFromEnv(process.env);
+  writeProgress(outDir, 'start', { deadlineMs });
+  const deadline = setTimeout(() => {
+    writeProgress(outDir, 'deadline-exceeded', { deadlineMs });
+    console.error(
+      '[BUYER-AUDIT] FAIL: внутренний дедлайн ' +
+        deadlineMs +
+        'ms исчерпан, этап см. buyer-audit-progress.json',
+    );
+    process.exit(1);
+  }, deadlineMs);
+  let report;
+  try {
+    report = await runAudit(env, { outDir });
+  } finally {
+    clearTimeout(deadline);
+  }
+  writeProgress(outDir, 'done', { screenshots: report.screenshots });
   console.log(
     '[BUYER-AUDIT] контролов=' +
       report.inventory.total +
@@ -597,4 +708,7 @@ module.exports = {
   artifactVerdict,
   hashFile,
   freshProfileDir,
+  deadlineMsFromEnv,
+  withTimeout,
+  writeProgress,
 };

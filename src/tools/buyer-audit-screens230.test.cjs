@@ -173,3 +173,27 @@ test('С12: screenshot-diff — эталон, изменение хэша, пр�
     1,
   );
 });
+
+test('фаза 44 фронт B: зависание = failure с этапом, не cancelled job (#30)', async () => {
+  // step timeouts ниже job timeout 30: шаг назван, always-артефакт жив
+  assert.match(workflow, /Buyer-audit packed exe[\s\S]{0,200}timeout-minutes: 12/);
+  assert.match(workflow, /Install Playwright[\s\S]{0,200}timeout-minutes: 5/);
+  assert.match(workflow, /timeout-minutes: 30/);
+  // evidence пишет Node в UTF-8, пайпа PowerShell Out-File нет
+  assert.match(workflow, /prun230\.cjs plan --out buyer-audit-out\/prun-plan\.json/);
+  assert.match(workflow, /prun230\.cjs eventlog-capture buyer-audit-out\/eventlog\.txt/);
+  assert.ok(!/prun230\.cjs plan \| Out-File/.test(workflow), 'нет Out-File пайпа плана');
+  assert.ok(!/wevtutil[^\n]*Out-File/.test(workflow), 'нет Out-File пайпа eventlog');
+  // внутренний дедлайн и прогресс до рискованных await
+  assert.equal(A.deadlineMsFromEnv({}), 600000);
+  assert.equal(A.deadlineMsFromEnv({ BLITZ_BUYER_AUDIT_DEADLINE_MS: '1' }), 30000);
+  assert.match(auditSrc, /buyer-audit-progress\.json/);
+  assert.match(auditSrc, /deadline-exceeded/);
+  assert.ok(!/await app\.close\(\)/.test(auditSrc), 'close только через closeApp с таймаутом');
+  // seeded: зависший await отклоняется по таймауту с именем этапа
+  await assert.rejects(
+    A.withTimeout(new Promise(() => {}), 20, 'seeded-hang'),
+    /buyer-audit timeout 20ms: seeded-hang/,
+  );
+  assert.equal(await A.withTimeout(Promise.resolve(7), 1000, 'ok'), 7);
+});

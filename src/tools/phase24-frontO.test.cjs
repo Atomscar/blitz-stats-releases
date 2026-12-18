@@ -115,7 +115,7 @@ test('IY03/IY04/IY05 игровой день DST, 3440x1440, канон id ле�
 test('IZ01/IZ03/IZ04/IZ05 memo истории, кэш техники, лёгкий виджет, тур по событию', () => {
   const main = read('main.js');
   assert.ok(main.includes('battleHistoryMemo') && main.includes('function battleHistoryDerived'));
-  assert.ok(main.includes('const widgetOnly = !!(arguments[0]?.widgetOnly)')); // Ф31: лёгкий путь
+  assert.ok(main.includes('const widgetOnly = !!(opts?.widgetOnly)')); // Ф31: лёгкий путь
   const idx = read('renderer/index.html');
   assert.ok(idx.includes('vehRowsCache') && idx.includes('decorated.sort'));
   assert.ok(!idx.includes('const av = sortVal(a), bv = sortVal(b);'));

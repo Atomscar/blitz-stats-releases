@@ -175,8 +175,8 @@ test('IQ04/IQ06/IQ07 попап: длительность, отложенное 
   assert.ok(upd.includes('wasMasteryGained'));
   assert.ok(toast.includes('maybeConfetti(cur, true)'));
   const conf = toast.slice(
-    toast.indexOf('function maybeConfetti(d)'),
-    toast.indexOf('function maybeConfetti(d)') + 2600,
+    toast.indexOf('function maybeConfetti(d, masteryOnly)'),
+    toast.indexOf('function maybeConfetti(d, masteryOnly)') + 2600,
   );
   assert.ok(conf.includes('closing'));
   assert.ok(conf.slice(conf.indexOf('setTimeout')).includes('getState'));

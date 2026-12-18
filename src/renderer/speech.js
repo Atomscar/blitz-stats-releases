@@ -725,8 +725,8 @@
       };
     } catch (_e) {
       // ПАW8-230: бросок utterance посреди чанков — очередь отменяется, interval чистится.
-      // biome-ignore format: компактно (лимит строк модуля)
-      settleActive('error', { error: 'speak-failed' }), globalThis.__blitzNoteSwallowed?.(_e); // П28OF28-OF08 сырой текст — только в диагностику
+      // biome-ignore format: компактно, порядок слева направо
+      [settleActive('error', { error: 'speak-failed' }), globalThis.__blitzNoteSwallowed?.(_e)]; // П28OF28-OF08 сырой текст — в диагностику
       clearResumeTimer();
       try {
         if (isSupported()) window.speechSynthesis.cancel();

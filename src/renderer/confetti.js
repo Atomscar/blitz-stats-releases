@@ -691,8 +691,8 @@
       }
       return defaultFire;
     }
-    module.exports = function () {
-      return getDefaultFire().apply(this, arguments);
+    module.exports = function (...args) {
+      return getDefaultFire().apply(this, args);
     };
     // FW-230: reset до первого залпа ничего не создаёт.
     module.exports.reset = () => {

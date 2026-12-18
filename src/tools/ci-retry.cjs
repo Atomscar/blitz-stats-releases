@@ -62,13 +62,24 @@ function runWithRetry(opts, runner) {
   const run =
     runner ||
     ((cmd) => {
+      // Фаза 44 фронт B: без timeout зависший npm ci съедал весь
+      // job timeout buyer-audit (cancelled без названного шага).
+      // Попытка ограничена; ETIMEDOUT честно попадает в сетевой
+      // ретрай, внешний step timeout остаётся последней границей.
+      const timeoutMs =
+        Number(opts.timeoutMs) || Number(process.env.BLITZ_CI_RETRY_TIMEOUT_MS) || 240000;
       const r = spawnSync(cmd[0], cmd.slice(1), {
         cwd: opts.cwd || undefined,
         encoding: 'utf8',
         shell: process.platform === 'win32',
         maxBuffer: 64 * 1024 * 1024,
+        timeout: timeoutMs,
       });
-      const output = String(r.stdout || '') + String(r.stderr || '');
+      const timedOut = r.error && r.error.code === 'ETIMEDOUT';
+      const output =
+        String(r.stdout || '') +
+        String(r.stderr || '') +
+        (timedOut ? '\nETIMEDOUT ci-retry attempt timeout ' + timeoutMs + 'ms' : '');
       process.stdout.write(output);
       return { code: r.status == null ? 1 : r.status, output };
     });

@@ -676,17 +676,17 @@
       creditNote: NO_DATA.creditCoefficient,
     };
   }
-
   // HN24-230: бросающие gettery/toString входа не вываливают прямые
   // экспорты — честный fallback формы каждой функции.
-  var safeExport = (fn, fallback) =>
-    function () {
+  function safeExport(fn, fallback) {
+    return (...args) => {
       try {
-        return fn.apply(null, arguments);
+        return fn.apply(null, args);
       } catch {
         return typeof fallback === 'function' ? fallback() : fallback;
       }
     };
+  }
   return {
     NO_DATA,
     UPDATE_2_0,

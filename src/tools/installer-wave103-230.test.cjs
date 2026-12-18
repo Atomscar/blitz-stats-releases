@@ -214,3 +214,37 @@ test('карта волны: все назначенные пакеты имею
   ];
   assert.equal(assigned.length, 16);
 });
+
+test('фаза 44 фронт B: prun-plan UTF-8 без mojibake, eventlog без NUL', () => {
+  const os = require('node:os');
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'prun44-'));
+  try {
+    const planFile = path.join(dir, 'prun-plan.json');
+    prun.writePlan(planFile);
+    const raw = fs.readFileSync(planFile);
+    assert.ok(!raw.includes(0), 'нет NUL в prun-plan.json');
+    const parsed = JSON.parse(raw.toString('utf8'));
+    assert.match(JSON.stringify(parsed), /версия|нет пути/, 'русский читается как UTF-8');
+    assert.ok(!raw.toString('utf8').includes('╨'), 'нет mojibake ╨');
+    // seeded: NUL в экспорте wevtutil не ломает оракул и не прячет краш
+    const dirty =
+      'Event[0]:\r\n  Log Name: Application\x00\r\n  Source: Application Error\x00\r\n' +
+      '  Event ID: 1000\r\n  Blitz Stats.exe fault\x00\r\n';
+    assert.equal(prun.cleanEventLogText('a\x00b'), 'ab');
+    assert.equal(prun.parseEventLogOracle(dirty).status, 'fail');
+    const logFile = path.join(dir, 'eventlog.txt');
+    const verdict = prun.captureEventLog(logFile, () => ({
+      stdout: Buffer.from(dirty, 'utf8'),
+    }));
+    assert.equal(verdict.status, 'fail');
+    assert.ok(!fs.readFileSync(logFile).includes(0), 'eventlog.txt без NUL');
+    // seeded: wevtutil упал — честный unknown, файл всё равно есть
+    const v2 = prun.captureEventLog(logFile, () => {
+      throw new Error('wevtutil seeded fail');
+    });
+    assert.equal(v2.status, 'unknown');
+    assert.ok(fs.existsSync(logFile));
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});

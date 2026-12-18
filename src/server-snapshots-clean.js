@@ -310,7 +310,7 @@
         : ['eu', 'na', 'asia', 'ru'].includes(regionKey)
           ? regionKey
           : null; /* DH1906D16-ZHE01 */
-    var cleanInstant = function (v) {
+    var cleanInstant = (v) => {
       if (typeof v !== 'string') return null;
       // biome-ignore format: компактно (лимит строк модуля)
       const m = /^\d{4}-\d{2}-\d{2}T(\d{2}):(\d{2})(?::(\d{2})(?:\.\d{1,9})?)?(Z|[+-]\d{2}:?\d{2})$/.exec(v);
@@ -329,7 +329,7 @@
     var rawSecIn = safeProp(e, 'secondaryRaw');
     var secondaryRaw = null;
     // biome-ignore format: компактно (лимит строк модуля)
-    if (isObj(rawSecIn)) { var secCapsLB = { survived: battles, frags: battles * 14, xp: battles * 10000 /* DH1746D16-ZFZ04 */, shots: battles * 1000, hits: battles * 1000 }; var secCurLB = { survived: survived, frags: frags, xp: xp, shots: shots, hits: hits }; Object.keys(secCapsLB).forEach(function (k) { var rv = count(safeProp(rawSecIn, k)); if (rv != null && rv <= secCapsLB[k] && rv !== secCurLB[k]) { secondaryRaw = secondaryRaw || {}; secondaryRaw[k] = rv; } }); }
+    if (isObj(rawSecIn)) { var secCapsLB = { survived: battles, frags: battles * 14, xp: battles * 10000 /* DH1746D16-ZFZ04 */, shots: battles * 1000, hits: battles * 1000 }; var secCurLB = { survived: survived, frags: frags, xp: xp, shots: shots, hits: hits }; Object.keys(secCapsLB).forEach((k) => { var rv = count(safeProp(rawSecIn, k)); if (rv != null && rv <= secCapsLB[k] && rv !== secCurLB[k]) { secondaryRaw = secondaryRaw || {}; secondaryRaw[k] = rv; } }); }
     var firstAt = cleanInstant(safeProp(e, 'firstAt'));
     var lastAt = cleanInstant(safeProp(e, 'lastAt'));
     if (firstAt && lastAt && Date.parse(firstAt) > Date.parse(lastAt)) {

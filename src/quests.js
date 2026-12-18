@@ -455,11 +455,11 @@ function sessionList(d) {
   return out;
 }
 // ПАГ1-230: первое ВАЛИДНОЕ значение из альтернатив поля. Битый totalBattles:'50000' не касует живой regularBattles:50000, битый recordDamage не касует max_damage. cap — физический предел рекорда за бой (урон <=50000 П28LD28-LD02, фраги <=7 в бою 7x7): невозможное — не рекорд.
-function pickNum(cap) {
+function pickNum(cap, ...vals) {
   // CI10: 0 — placeholder, а не значение: не блокирует живую альтернативу (totalBattles:0 при regularBattles:50000).
   let sawZero = false;
-  for (let i = 1; i < arguments.length; i++) {
-    const v = arguments[i];
+  for (let i = 0; i < vals.length; i++) {
+    const v = vals[i];
     if (typeof v === 'number' && Number.isSafeInteger(v) && v >= 0 && (cap == null || v <= cap)) {
       if (v > 0) return v;
       sawZero = true;

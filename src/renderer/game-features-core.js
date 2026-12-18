@@ -7,8 +7,8 @@
   var isInt = Number.isInteger;
   var isSafeInt = Number.isSafeInteger;
   var oKeys = Object.keys;
-  // JC3-230: percentileForTanks зовёт hasOwn — алиас обязан существовать,
-  // иначе ReferenceError глотается safeExport и процентиль мёртв целиком.
+  // JC3-230: percentileForTanks зовёт hasOwn — алиас обязателен,
+  // иначе процентиль мёртв целиком.
   // ПLS31-230: fallback для движков без Object.hasOwn (Safari <15.4).
   var hasOwn = (o, k) => Object.hasOwn(o, k);
   var mRound = Math.round;
@@ -330,11 +330,10 @@
     }
     return p1Cache;
   }
-  var p1Fn = (name) =>
-    function () {
-      var m = p1();
-      return m?.[name] ? m[name].apply(null, arguments) : null;
-    };
+  function p1Fn(name) {
+    // biome-ignore format: компактно (лимит строк)
+    return (...args) => { var m = p1(); return m?.[name] ? m[name].apply(null, args) : null; };
+  }
   var normalCdf = p1Fn('normalCdf');
   var percentileApprox = p1Fn('percentileApprox');
   // averagesByTank: { id: { expDmg, expWr, sigmaDmg, sigmaWr } } — адаптер

@@ -269,7 +269,11 @@ function mockMapShortcut(external) {
   return {
     reg,
     isRegistered: (a) => reg.has(a),
-    register: (a, fn) => (reg.has(a) ? false : (reg.set(a, fn), true)),
+    register: (a, fn) => {
+      if (reg.has(a)) return false;
+      reg.set(a, fn);
+      return true;
+    },
     unregister: (a) => reg.delete(a),
     unregisterAll: () => reg.clear(),
   };

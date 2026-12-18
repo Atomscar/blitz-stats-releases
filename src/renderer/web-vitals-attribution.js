@@ -58,7 +58,7 @@
       if (!el?.tagName) return '';
       // YC09 (паритет GN21): id/class с секретными именами или длинными
       // токенами не едут в диагностику.
-      var sensitive = function (v) {
+      var sensitive = (v) => {
         return (
           /(token|secret|api[-_]?key|password|passwd|auth|session|cookie|bearer|jwt|credential)/i.test(
             v,
@@ -71,7 +71,7 @@
         var classes = el.className
           .trim()
           .split(/\s+/)
-          .filter(function (c) {
+          .filter((c) => {
             return !sensitive(c);
           })
           .slice(0, 3);
@@ -94,7 +94,7 @@
     if (prev && prev.cb === cb) return prev.handle;
     if (prev) prev.disconnectObserver();
     var entry = { cb: cb, po: null, handle: null, disconnectObserver: null };
-    entry.disconnectObserver = function () {
+    entry.disconnectObserver = () => {
       entry.dead = true;
       if (entry.po && typeof entry.po.disconnect === 'function') {
         try {
@@ -108,12 +108,12 @@
     // GZ17-230: handle создаётся ДО start — синхронная доставка и
     // реентерабельная подписка тем же cb получают handle, не null.
     entry.handle = {
-      disconnect: function () {
+      disconnect: () => {
         if (subscriptions[name] === entry) delete subscriptions[name];
         entry.disconnectObserver();
       },
     };
-    entry.po = start(function (metric) {
+    entry.po = start((metric) => {
       if (subscriptions[name] === entry) cb(metric);
     });
     api.measured[name] = !!entry.po;
@@ -259,7 +259,7 @@
       });
       if (!changed) return;
       if (shifts.length > 1000) shifts.splice(0, shifts.length - 1000);
-      shifts.sort(function (a, b) {
+      shifts.sort((a, b) => {
         return a.t - b.t;
       });
       var winStart = null;
@@ -269,7 +269,7 @@
       var winCulpritValue = -1;
       var windowBest = 0;
       var windowCulprit = '';
-      shifts.forEach(function (sh) {
+      shifts.forEach((sh) => {
         if (winStart == null || sh.t - winLast > 1000 || sh.t - winStart >= 5000) {
           winStart = sh.t;
           winSum = sh.value;

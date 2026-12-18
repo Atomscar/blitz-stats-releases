@@ -8,6 +8,7 @@
  * Секреты не читаются, сеть не используется, канал OTA не трогается.
  */
 const fs = require('node:fs');
+const { spawnSync } = require('node:child_process');
 const path = require('node:path');
 const { electronVersionProblems } = require('./minidump230.cjs');
 
@@ -87,8 +88,47 @@ function procdumpCommand(opts) {
 // CFA audit 1124 — предупреждение: в AuditMode блокировки ещё нет, но
 // при включении CFA сценарий сломается. Пустой/непонятный вход —
 // unknown, не «чисто».
-function parseEventLogOracle(text) {
-  if (typeof text !== 'string' || !text.trim()) {
+// Фаза 44 фронт B: wevtutil/Node stdout через PowerShell Out-File
+// давал mojibake русского (UTF-8, прочитанный как OEM-кодовая
+// страница) и NUL-байты в eventlog.txt (артефакт buyer-audit #30).
+// Файлы evidence пишет сам Node в UTF-8, пайп PowerShell не участвует.
+function cleanEventLogText(text) {
+  return String(text == null ? '' : text).replace(/\0/g, '');
+}
+function decodeEventLogBuffer(buf) {
+  const b = Buffer.isBuffer(buf) ? buf : Buffer.from(String(buf || ''), 'utf8');
+  if (b.length >= 2 && b[0] === 0xff && b[1] === 0xfe)
+    return cleanEventLogText(b.toString('utf16le'));
+  return cleanEventLogText(b.toString('utf8'));
+}
+function writePlan(outFile) {
+  const data = plan();
+  fs.mkdirSync(path.dirname(path.resolve(outFile)), { recursive: true });
+  fs.writeFileSync(outFile, JSON.stringify(data, null, 2) + '\n', 'utf8');
+  return data;
+}
+function captureEventLog(outFile, runner) {
+  const run =
+    runner ||
+    (() =>
+      spawnSync('wevtutil', ['qe', 'Application', '/c:200', '/f:text'], {
+        maxBuffer: 64 * 1024 * 1024,
+      }));
+  let text = '';
+  try {
+    const r = run();
+    text = decodeEventLogBuffer(r?.stdout);
+    if (!text.trim() && r?.error) text = 'wevtutil error: ' + r.error.message + '\n';
+  } catch (e) {
+    text = 'wevtutil error: ' + e.message + '\n';
+  }
+  fs.mkdirSync(path.dirname(path.resolve(outFile)), { recursive: true });
+  fs.writeFileSync(outFile, text, 'utf8');
+  return parseEventLogOracle(text);
+}
+function parseEventLogOracle(rawText) {
+  const text = cleanEventLogText(rawText);
+  if (typeof rawText !== 'string' || !text.trim()) {
     return { status: 'unknown', ok: false, findings: ['журнал событий не получен'] };
   }
   const findings = [];
@@ -247,8 +287,15 @@ function plan() {
 
 if (require.main === module) {
   const cmd = process.argv[2];
-  if (cmd === 'plan') {
+  if (cmd === 'plan' && process.argv[3] === '--out' && process.argv[4]) {
+    writePlan(process.argv[4]);
+    console.log('prun-plan written: ' + process.argv[4]);
+  } else if (cmd === 'plan') {
     console.log(JSON.stringify(plan(), null, 2));
+  } else if (cmd === 'eventlog-capture' && process.argv[3]) {
+    const verdict = captureEventLog(process.argv[3]);
+    console.log(JSON.stringify(verdict));
+    process.exit(verdict.status === 'fail' ? 1 : verdict.status === 'unknown' ? 3 : 0);
   } else if (cmd === 'eventlog' && process.argv[3]) {
     const verdict = parseEventLogOracle(fs.readFileSync(process.argv[3], 'utf8'));
     console.log(JSON.stringify(verdict));
@@ -258,7 +305,9 @@ if (require.main === module) {
     console.log(JSON.stringify(verdict));
     process.exit(verdict.ok ? 0 : 1);
   } else {
-    console.error('usage: node tools/prun230.cjs plan|eventlog <file>|matrix <evidence.json>');
+    console.error(
+      'usage: node tools/prun230.cjs plan [--out <file>]|eventlog <file>|eventlog-capture <file>|matrix <evidence.json>',
+    );
     process.exit(2);
   }
 }
@@ -269,6 +318,10 @@ module.exports = {
   werLocalDumpsPlan,
   procdumpCommand,
   parseEventLogOracle,
+  cleanEventLogText,
+  decodeEventLogBuffer,
+  writePlan,
+  captureEventLog,
   cfaVerdict,
   GPU_DPI_MATRIX,
   matrixVerdict,

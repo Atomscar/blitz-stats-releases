@@ -6840,8 +6840,8 @@ function battleHistoryDerived(coreStats) {
   }
   return battleHistoryMemo;
 }
-function getState() {
-  const widgetOnly = !!(arguments[0]?.widgetOnly); // DH1504-IZ04 лёгкий путь виджета
+function getState(opts) {
+  const widgetOnly = !!(opts?.widgetOnly); // DH1504-IZ04 лёгкий путь виджета
   // 2.1.10: heal the daily base and take today's snapshot on load, even without a fresh API call — otherwise «Сегодня» and the 7/30-day
   // periods have no starting point until the next refresh (same fix as web 2.1.9.2/2.1.9.3). Both run at most once a day (valid base /
   // existing snapshot short-circuit), so getState stays cheap. 2.2.4: автосброс сессии при смене игрового дня — до ensureDailyBase, чтобы
@@ -6882,7 +6882,7 @@ function getState() {
   // только главному окну/панели настроек, не каждому broadcast виджета.
   const popupSettingsOnce = PopupCard.normalizePopupSettings(store.settings);
   const seasonalSessionOnce = widgetOnly ? null : sessionStats() || {};
-  const needWidgetDisplays = !widgetOnly || !!(arguments[0]?.needWidgetDisplays);
+  const needWidgetDisplays = !widgetOnly || !!(opts?.needWidgetDisplays);
   return {
     version: APP_VERSION, schemaVersion: store.schemaVersion || 1, account: store.account || null, career: coreStats.career, session: sessionSnap.session, sessionSync: sessionSnap.sync, dataIssues: checkedStats.violations,
     sessionBattles: store.sessionBattles.slice(-30), topTanks: topTanksForUi, achievements: (() => { const a = store.achievements; const acc = store.account; const canonIdYL = (v) => (typeof v === 'number' && Number.isSafeInteger(v) && v > 0 ? String(v) : typeof v === 'string' && /^\d+$/.test(v.trim()) ? v.trim().replace(/^0+/, '') || null : null); const canonRegYL = (v) => (typeof v === 'string' && ['eu', 'na', 'asia'].includes(v.trim().toLowerCase().replace(/^com$/, 'na')) ? v.trim().toLowerCase().replace(/^com$/, 'na') : null); return a && acc && canonIdYL(a.accountId != null ? a.accountId : a.account_id) != null && canonIdYL(a.accountId != null ? a.accountId : a.account_id) === canonIdYL(acc.account_id) && (a.region == null || (canonRegYL(a.region) != null && canonRegYL(a.region) === canonRegYL(acc.region))) ? a : null; })(), percentiles: percentileOnceSH, averagesMeta: store.averagesMeta || null,
@@ -9205,7 +9205,7 @@ function computeTrackingView(curTanks, career) {
   if (missingTankIds.length) {
     const rowsBattles = rows.reduce((sum, r) => sum + r.battles, 0);
     const diffBattles = (total.battles || 0) - rowsBattles;
-    missingTank = { tankIds: missingTankIds, battles: diffBattles > 0 ? diffBattles : 0 };
+    missingTank = { tankIds: missingTankIds, battles: Math.max(diffBattles || 0, 0) };
     total.missingTank = missingTank;
     if (diffBattles > 0) rows.push({ tankId: 0, name: 'Неизвестный танк (исчез из ответа API)', unknown: true, unknownTank: true, missingTank: true, tier: '', nation: '', type: '', image: '', imageLarge: '', battles: diffBattles, wins: null, winrate: null, damage: null, avgDamage: null, contradiction: false, mastery: null, masteryState: null, masteryRaw: null, stats: { battles: diffBattles, wins: null, damage: null } });
   }
@@ -11629,8 +11629,8 @@ async function maybeWidgetAdvice(lastBattle, opts) {
 // а не только с текущим store.account: выбор другого аккаунта (или
 // того же ID другого региона) до мутации store не уносит чужой токен
 // и private-поля в чужой запрос. Без acc — текущий аккаунт той же парой.
-function wgValidToken() {
-  const acc = arguments[0]; // целевой аккаунт запроса, если назван
+function wgValidToken(acc) {
+  // acc — целевой аккаунт запроса, если назван
   const a = store.wgAuth;
   if (!a || typeof a.access_token !== 'string' || !a.access_token || a.access_token.length > 512) return null;
   const canonRegTC01 = (r) => {
@@ -15121,7 +15121,7 @@ function showBattleToast(data) {
     return true;
   } catch (e) { /* toast must never break the refresh path */ return false; }
 }
-function setWidgetMode(on) { if (quitting) return false; // EC12-230: хоткей/IPC во время выхода окна не создаёт
+function setWidgetMode(on, optsIn) { if (quitting) return false; // EC12-230: хоткей/IPC во время выхода окна не создаёт
   // DH0909-DF01: до ready намерение откладывается в whenReady, widgetMode без окна не ставится.
   if (!app.isReady()) { pendingWidgetOnReady = !!on; if (on) pendingShowOnReady = false; else pendingShowOnReady = true; return true; } /* ПDH0509D16-VQ03 */
   // П25DC-RJ05: скрытие/показ сессию жеста сбрасывают (конец жеста мог не
@@ -15131,7 +15131,7 @@ function setWidgetMode(on) { if (quitting) return false; // EC12-230: хотке
   const prevWidgetMode = widgetMode;
   widgetMode = !!on; if (on) { startWidgetHeartbeat(); ensureGameTopmostTimer(); } else { stopWidgetHeartbeat(); if (!gameTopmostHasConsumer()) stopGameTopmostTimer(); } /* DH0744D16-YA01 */ // ПDH0246D16-TW04 /* П28NB28-NB06: heartbeat только в режиме виджета */
   try {
-  const opts = arguments[1] || {}; // {quiet:true} — возврат без кражи фокуса (выход из игры)
+  const opts = optsIn || {}; // {quiet:true} — возврат без кражи фокуса (выход из игры)
   if (!on) widgetAutoShown = false; // 2.2.7 (п.1): ручное скрытие сбрасывает флаг авто-показа.
   if (on) {
     // Окно настроек виджета не остаётся focusable поверх игры.
