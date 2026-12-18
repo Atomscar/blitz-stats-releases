@@ -362,6 +362,11 @@ if (latestLinuxYmlPath) {
       !/^(?:version|files|path|sha512|releaseDate)\s*:/m.test(linuxYml)
     ) {
       /* ПDH0529D16-VV06: archived-заглушка допустима только без payload/version/files; с живым payload это живой канал и ему нужна подпись ниже, а не заглушечный OK. */
+      /* Ф57-K: подпись заглушки, если передана, проверяется тем же
+         вшитым ключом: publish-channel требует latest-linux.yml.sig,
+         и битая/чужая подпись не должна проходить зелёным verify. */
+      if (latestLinuxSigPath)
+        verifyChannelSignature(latestLinuxYmlPath, latestLinuxSigPath, 'latest-linux.yml.sig');
       ok('latest-linux.yml — archived-заглушка, Linux OTA честно отключён');
     } else if (!/\.(AppImage|deb|rpm|tar\.gz)\b/.test(linuxYml)) {
       fail(

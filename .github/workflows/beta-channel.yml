@@ -38,12 +38,19 @@ jobs:
         run: |
           if [ -z "$BLITZ_CHANNEL_SIGNING_KEY" ]; then echo "::error::нет секрета BLITZ_CHANNEL_SIGNING_KEY"; exit 1; fi
           node src/tools/sign-latest-yml.js --latest-yml beta.yml --out beta.yml.sig
+          # Ф57-K: не-Windows бета-каналы — archived-заглушки тем же
+          # ключом, не копия Windows beta.yml с Setup.exe и не
+          # устаревший файл в main от прошлых публикаций.
+          for STUB in beta-linux.yml beta-mac.yml; do
+            printf 'archived: true\n' > "$STUB"
+            node src/tools/sign-latest-yml.js --latest-yml "$STUB" --out "$STUB.sig"
+          done
       - name: Опубликовать только beta-файлы
         env:
           VERSION: ${{ inputs.version }}
         run: |
           git config user.name "github-actions[bot]"
           git config user.email "github-actions[bot]@users.noreply.github.com"
-          git add beta.yml beta.yml.sig
+          git add beta.yml beta.yml.sig beta-linux.yml beta-linux.yml.sig beta-mac.yml beta-mac.yml.sig
           git commit -m "chore: beta channel $VERSION"
           git push

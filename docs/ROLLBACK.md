@@ -6,9 +6,9 @@
 | Файл | Что это |
 | --- | --- |
 | `latest.yml` | Текущий канал: версия, `files[].url` (ПОЛНЫЙ URL ассета релиза), `sha512`, `size`, `releaseDate`, опционально `stagingPercentage` |
-| `latest-linux.yml` | Байт-копия `latest.yml`; electron-updater на Linux читает именно её (на Windows — `latest.yml`) |
+| `latest-linux.yml` / `latest-mac.yml` / `beta-linux.yml` / `beta-mac.yml` | Archived-заглушки ровно `archived: true` без payload (Ф57-K): Linux/macOS-сборки нет, копия Windows `latest.yml` с Setup.exe в не-Windows канале запрещена; приложение на не-Windows канал не запрашивает (`otaPlatformGate`) |
 | `latest.yml.sig` | Подпись Ed25519 байтов `latest.yml` (base64), если канал подписан; создаётся `src/tools/sign-latest-yml.js` из секрета `BLITZ_CHANNEL_SIGNING_KEY` |
-| `latest-linux.yml.sig` | Подпись Ed25519 байтов `latest-linux.yml` (base64) — отдельный файл, хотя байты равны `latest.yml`; без него приложение 2.2.6+ на Linux блокирует OTA fail-closed |
+| `latest-linux.yml.sig` (+ `.sig` остальных заглушек) | Подпись Ed25519 байтов заглушки (base64) тем же ключом канала; verify-release проверяет её вшитым публичным ключом |
 | `beta.yml` / `beta.yml.sig` (+ `beta-linux.yml` / `beta-mac.yml` с `.sig`) | Бета-канал (если выпускается): те же правила подписи, что и у stable; пока сборка бета-файлы не производит |
 | `channel-archive/latest-X.Y.Z.yml` | Архив предыдущих версий канала (R-OTA-03). Создаётся автоматически job'ом `publish-channel` в `build-release.yml` при каждой публикации канала |
 
@@ -74,14 +74,12 @@ cp "$ARCHIVE" latest.yml
 # Проверка, что скопировался именно канал версии $PREV, а не что-то другое:
 ACTUAL="$(grep '^version:' latest.yml | awk '{print $2}' || true)"
 [ "$ACTUAL" = "$PREV" ] || { echo "ОШИБКА: после копирования latest.yml имеет версию '$ACTUAL', ожидалось '$PREV' — откат прерван, ничего не коммитим" >&2; exit 1; }
-cp latest.yml latest-linux.yml
+for STUB in latest-linux.yml latest-mac.yml beta-linux.yml beta-mac.yml; do printf 'archived: true\n' > "$STUB"; done
 # Если канал подписан — переподписать КАЖДЫЙ канальный файл (старая .sig
 # от сломанной версии рядом с откаченным yml ХУЖЕ, чем её отсутствие:
-# приложение с проверкой отвергнет канал целиком). latest-linux.yml —
-# байт-копия latest.yml, поэтому её подпись побайтово равна подписи
-# latest.yml, но лежит отдельным файлом latest-linux.yml.sig: без него
-# приложение 2.2.6+ на Linux заблокирует OTA fail-closed даже после
-# отката (дыра найдена глубоким анализом 11.12.2026):
+# приложение с проверкой отвергнет канал целиком). Не-Windows каналы —
+# archived-заглушки без payload (Ф57-K), каждая подписывается тем же
+# ключом отдельным .sig рядом:
 if [ -n "${BLITZ_CHANNEL_SIGNING_KEY:-}" ]; then
   node src/tools/sign-latest-yml.js --latest-yml latest.yml --out latest.yml.sig
   node src/tools/sign-latest-yml.js --latest-yml latest-linux.yml --out latest-linux.yml.sig
@@ -104,7 +102,7 @@ elif [ -f latest.yml.sig ] || [ -f latest-linux.yml.sig ]; then
     git rm -qf "$SIG" 2>/dev/null || rm -f "$SIG"
   done
 fi
-git add latest.yml latest-linux.yml
+git add latest.yml latest-linux.yml latest-mac.yml beta-linux.yml beta-mac.yml
 for SIG in latest.yml.sig latest-linux.yml.sig beta.yml.sig beta-linux.yml.sig beta-mac.yml.sig latest-mac.yml.sig; do
   if [ -f "$SIG" ]; then git add "$SIG"; fi
 done

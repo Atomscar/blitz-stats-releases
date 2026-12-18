@@ -158,11 +158,20 @@ jobs:
           VERSION: ${{ inputs.version }}
         run: |
           node src/tools/make-latest-yml.js --installer "BlitzStats-Setup-$env:VERSION.exe" --url "https://github.com/Atomscar/blitz-stats-releases/releases/download/v$env:VERSION/BlitzStats-Setup-$env:VERSION.exe" --out latest.yml --version "$env:VERSION"
-      - name: Подпись latest.yml.sig
+      - name: Подпись latest.yml.sig и archived-заглушек не-Windows каналов
         shell: pwsh
         env:
           BLITZ_CHANNEL_SIGNING_KEY: ${{ secrets.BLITZ_CHANNEL_SIGNING_KEY }}
-        run: node src/tools/sign-latest-yml.js --latest-yml latest.yml --out latest.yml.sig
+        run: |
+          node src/tools/sign-latest-yml.js --latest-yml latest.yml --out latest.yml.sig
+          # Ф57-K: полный комплект для ручной публикации включает
+          # archived-заглушки не-Windows каналов тем же ключом, а не
+          # копию Windows latest.yml с Setup.exe.
+          foreach ($stub in @('latest-linux.yml','latest-mac.yml','beta-linux.yml','beta-mac.yml')) {
+            [System.IO.File]::WriteAllText((Join-Path $PWD $stub), "archived: true`n", [System.Text.UTF8Encoding]::new($false))
+            node src/tools/sign-latest-yml.js --latest-yml $stub --out "$stub.sig"
+            if ($LASTEXITCODE -ne 0) { throw "sign $stub failed" }
+          }
       - name: Тихая установка и деинсталляция (только branch, до тега)
         if: inputs.source == 'branch'
         shell: pwsh
@@ -273,7 +282,7 @@ jobs:
         env:
           VERSION: ${{ inputs.version }}
         run: |
-          Get-FileHash "BlitzStats-Setup-$env:VERSION.exe", "BlitzStats-Setup-$env:VERSION.exe.blockmap", "BlitzStats-Portable-$env:VERSION.exe", "BlitzStats-Repair-$env:VERSION.zip", "latest.yml", "latest.yml.sig" -Algorithm SHA256 |
+          Get-FileHash "BlitzStats-Setup-$env:VERSION.exe", "BlitzStats-Setup-$env:VERSION.exe.blockmap", "BlitzStats-Portable-$env:VERSION.exe", "BlitzStats-Repair-$env:VERSION.zip", "latest.yml", "latest.yml.sig", "latest-linux.yml", "latest-linux.yml.sig", "latest-mac.yml", "latest-mac.yml.sig", "beta-linux.yml", "beta-linux.yml.sig", "beta-mac.yml", "beta-mac.yml.sig" -Algorithm SHA256 |
             ForEach-Object { "$($_.Hash.ToLower())  $(Split-Path $_.Path -Leaf)" } |
             Tee-Object src/sha256.txt
       - name: Attest build provenance (этот workflow, коммит тега)
@@ -286,6 +295,14 @@ jobs:
             BlitzStats-Repair-${{ inputs.version }}.zip
             latest.yml
             latest.yml.sig
+            latest-linux.yml
+            latest-linux.yml.sig
+            latest-mac.yml
+            latest-mac.yml.sig
+            beta-linux.yml
+            beta-linux.yml.sig
+            beta-mac.yml
+            beta-mac.yml.sig
       - name: Upload installer artifact (без пересборки в Release)
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
@@ -297,6 +314,14 @@ jobs:
             BlitzStats-Repair-${{ inputs.version }}.zip
             latest.yml
             latest.yml.sig
+            latest-linux.yml
+            latest-linux.yml.sig
+            latest-mac.yml
+            latest-mac.yml.sig
+            beta-linux.yml
+            beta-linux.yml.sig
+            beta-mac.yml
+            beta-mac.yml.sig
             src/sha256.txt
           retention-days: 30
           if-no-files-found: error

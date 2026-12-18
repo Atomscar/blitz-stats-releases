@@ -213,63 +213,72 @@ const data = fs.readFileSync(latestYmlPath);
     'releaseDate',
   ]);
   const allowedFile = new Set(['url', 'sha512', 'size', 'blockMapSize']);
-  const bad = !text.trim()
-    ? 'файл пуст'
-    : dup(topKeys)
-      ? 'duplicate ключ ' + dup(topKeys)
-      : dup(fileKeys)
-        ? 'duplicate ключ files[].' + dup(fileKeys)
-        : topKeys.some((k) => !allowedTop.has(k))
-          ? 'неизвестный ключ верхнего уровня'
-          : fileKeys.some((k) => !allowedFile.has(k))
-            ? 'неизвестный ключ files[]'
-            : !vm ||
-                [vm[1], vm[2], vm[3]].some((n) => Number(n) > 65535) ||
-                // П28LK28-LN01: pre-номер ≤65535, как установщик.
-                (vm[4] || '').split('.').some((id) => /^\d+$/.test(id) && Number(id) > 65535)
-              ? 'нет строгого version: X.Y.Z[-prerelease]'
-              : url !== expectedUrl
-                ? 'files[].url не равен ассету репозитория ' + expectedUrl
-                : pathVal !== installerName
-                  ? 'path не равен ' + installerName
-                  : shas.length !== 2 || !SHA512_RE.test(shas[0]) || shas[0] !== shas[1]
-                    ? 'sha512: нужны строгие совпадающие files[].sha512 и верхний'
-                    : !size ||
-                        !Number.isSafeInteger(Number(size)) ||
-                        Number(size) <= 50_000_000 ||
-                        Number(size) > 2_000_000_000 /* DH1146D16-ZCC08 как verify */
-                      ? 'files[].size вне 50 МБ..2 ГБ установщика'
-                      : !blockMapSize ||
-                          !Number.isSafeInteger(Number(blockMapSize)) ||
-                          Number(blockMapSize) <= 0 ||
-                          Number(blockMapSize) > 16 * 1024 * 1024 /* DH1146D16-ZCC08 */
-                        ? 'files[].blockMapSize вне 1..16 МБ'
-                        : !releaseDate ||
-                            !Number.isFinite(Date.parse(releaseDate)) ||
-                            Date.parse(releaseDate) >
-                              Date.now() +
-                                24 *
-                                  60 *
-                                  60 *
-                                  1000 /* DH0026D17-ZKZ02 дата из будущего, как verify */ ||
-                            !/^\d{4}-(0[1-9]|1[0-2])-(0[1-9]|[12]\d|3[01])/.test(releaseDate) ||
-                            (() => {
-                              const m = /^(\d{4})-(\d{2})-(\d{2})/.exec(releaseDate);
-                              const d = new Date(Date.UTC(2000, +m[2] - 1, +m[3]));
-                              d.setUTCFullYear(+m[1]);
-                              return !(
-                                d.getUTCFullYear() === +m[1] &&
-                                d.getUTCMonth() === +m[2] - 1 &&
-                                d.getUTCDate() === +m[3]
-                              );
-                            })() /* ПDH0246D16-TX10 класс */
-                          ? 'нет валидного releaseDate'
-                          : stagingPresent && staging === undefined
-                            ? 'stagingPercentage в неподдерживаемой форме'
-                            : staging !== undefined &&
-                                (!/^\d+$/.test(staging) || Number(staging) > 100)
-                              ? 'stagingPercentage вне 0..100'
-                              : null;
+  // Ф57-K: archived-заглушка не-Windows канала (latest-linux.yml /
+  // latest-mac.yml / beta-linux.yml / beta-mac.yml) подписывается тем
+  // же ключом, но только в канонической форме без payload: ровно
+  // 'archived: true' + перевод строки. Любой payload рядом с archived
+  // (version/files/url/.exe) — не заглушка, а живой канал, и он обязан
+  // пройти полную проверку ниже (и упадёт на неизвестном ключе).
+  const archivedStub = text === 'archived: true\n' || text === 'archived: true';
+  const bad = archivedStub
+    ? null
+    : !text.trim()
+      ? 'файл пуст'
+      : dup(topKeys)
+        ? 'duplicate ключ ' + dup(topKeys)
+        : dup(fileKeys)
+          ? 'duplicate ключ files[].' + dup(fileKeys)
+          : topKeys.some((k) => !allowedTop.has(k))
+            ? 'неизвестный ключ верхнего уровня'
+            : fileKeys.some((k) => !allowedFile.has(k))
+              ? 'неизвестный ключ files[]'
+              : !vm ||
+                  [vm[1], vm[2], vm[3]].some((n) => Number(n) > 65535) ||
+                  // П28LK28-LN01: pre-номер ≤65535, как установщик.
+                  (vm[4] || '').split('.').some((id) => /^\d+$/.test(id) && Number(id) > 65535)
+                ? 'нет строгого version: X.Y.Z[-prerelease]'
+                : url !== expectedUrl
+                  ? 'files[].url не равен ассету репозитория ' + expectedUrl
+                  : pathVal !== installerName
+                    ? 'path не равен ' + installerName
+                    : shas.length !== 2 || !SHA512_RE.test(shas[0]) || shas[0] !== shas[1]
+                      ? 'sha512: нужны строгие совпадающие files[].sha512 и верхний'
+                      : !size ||
+                          !Number.isSafeInteger(Number(size)) ||
+                          Number(size) <= 50_000_000 ||
+                          Number(size) > 2_000_000_000 /* DH1146D16-ZCC08 как verify */
+                        ? 'files[].size вне 50 МБ..2 ГБ установщика'
+                        : !blockMapSize ||
+                            !Number.isSafeInteger(Number(blockMapSize)) ||
+                            Number(blockMapSize) <= 0 ||
+                            Number(blockMapSize) > 16 * 1024 * 1024 /* DH1146D16-ZCC08 */
+                          ? 'files[].blockMapSize вне 1..16 МБ'
+                          : !releaseDate ||
+                              !Number.isFinite(Date.parse(releaseDate)) ||
+                              Date.parse(releaseDate) >
+                                Date.now() +
+                                  24 *
+                                    60 *
+                                    60 *
+                                    1000 /* DH0026D17-ZKZ02 дата из будущего, как verify */ ||
+                              !/^\d{4}-(0[1-9]|1[0-2])-(0[1-9]|[12]\d|3[01])/.test(releaseDate) ||
+                              (() => {
+                                const m = /^(\d{4})-(\d{2})-(\d{2})/.exec(releaseDate);
+                                const d = new Date(Date.UTC(2000, +m[2] - 1, +m[3]));
+                                d.setUTCFullYear(+m[1]);
+                                return !(
+                                  d.getUTCFullYear() === +m[1] &&
+                                  d.getUTCMonth() === +m[2] - 1 &&
+                                  d.getUTCDate() === +m[3]
+                                );
+                              })() /* ПDH0246D16-TX10 класс */
+                            ? 'нет валидного releaseDate'
+                            : stagingPresent && staging === undefined
+                              ? 'stagingPercentage в неподдерживаемой форме'
+                              : staging !== undefined &&
+                                  (!/^\d+$/.test(staging) || Number(staging) > 100)
+                                ? 'stagingPercentage вне 0..100'
+                                : null;
   if (bad) {
     console.error('ERROR: ' + latestYmlPath + ' — не latest.yml канала: ' + bad);
     process.exit(1);

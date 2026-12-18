@@ -30,11 +30,13 @@ name: Build & release .exe
 #      резолвится против raw.githubusercontent.com и даёт 404 в electron-updater.
 #   5a) подпись канала Ed25519 — src/tools/sign-latest-yml.js пишет
 #      <файл>.sig (base64) для КАЖДОГО канального файла, который
-#      публикуется: latest.yml, latest-linux.yml (байт-копия latest.yml —
-#      её читает electron-updater на Linux), а также beta.yml /
-#      beta-linux.yml / beta-mac.yml / latest-mac.yml, если сборка
-#      их произвела (сегодня не производит — подписываются только
-#      существующие файлы). Приватный ключ — ТОЛЬКО секрет репозитория
+#      публикуется: latest.yml (Windows), а также archived-заглушки
+#      не-Windows каналов latest-linux.yml / latest-mac.yml /
+#      beta-linux.yml / beta-mac.yml (ровно 'archived: true', без
+#      payload: Linux/macOS-сборки нет, копия Windows latest.yml с
+#      Setup.exe в них запрещена — verify-release её отвергает,
+#      Ф57-K) и beta.yml, если сборка её произвела (сегодня не
+#      производит). Приватный ключ — ТОЛЬКО секрет репозитория
 #      BLITZ_CHANNEL_SIGNING_KEY; секрет не настроен — шаг пропускается
 #      с WARNING, сборка НЕ падает (подписи появятся, когда владелец
 #      добавит секрет). Все .sig публикуются в main вместе с yml
@@ -489,13 +491,16 @@ jobs:
         # в src/main.js): на Linux это latest-linux.yml.sig, на бета-канале —
         # beta.yml.sig / beta-linux.yml.sig. Подпись только latest.yml
         # оставляла Linux-stable и всех бета-пользователей без OTA.
-        # latest-linux.yml — байт-копия latest.yml (создаётся здесь же,
-        # всегда — не только при подписи); её подпись побайтово равна
-        # подписи latest.yml, но лежит отдельным файлом
-        # latest-linux.yml.sig — так требует приложение.
-        # beta.yml / beta-linux.yml / beta-mac.yml / latest-mac.yml
-        # подписываются, только если сборка их произвела (сегодня —
-        # нет: make-latest-yml.js пишет только latest.yml).
+        # Ф57-K: latest-linux.yml / latest-mac.yml / beta-linux.yml /
+        # beta-mac.yml — archived-заглушки (ровно 'archived: true'),
+        # создаются здесь же всегда и подписываются тем же ключом:
+        # Linux/macOS-сборки нет, а байт-копия Windows latest.yml с
+        # Setup.exe в не-Windows канале — ложь, verify-release её
+        # отвергает поименно. Приложение на не-Windows канал вообще
+        # не запрашивает (otaPlatformGate в main.js).
+        # beta.yml подписывается, только если сборка её произвела
+        # (сегодня — нет: make-latest-yml.js пишет только latest.yml,
+        # beta.yml публикует отдельный beta-channel.yml).
         # Приватный ключ — ТОЛЬКО секрет репозитория BLITZ_CHANNEL_SIGNING_KEY
         # (Settings → Secrets and variables → Actions → New repository secret,
         # значение — PEM приватного ключа Ed25519; сгенерировать:
@@ -509,9 +514,12 @@ jobs:
         env:
           BLITZ_CHANNEL_SIGNING_KEY: ${{ secrets.BLITZ_CHANNEL_SIGNING_KEY }}
         run: |
-          # latest-linux.yml — байт-копия latest.yml (её читает updater на Linux);
-          # создаётся всегда, чтобы артефакт был полным и без подписи.
-          cp latest.yml latest-linux.yml
+          # Ф57-K: не-Windows каналы — archived-заглушки без payload,
+          # НЕ копия Windows latest.yml. Создаются всегда, чтобы
+          # артефакт был полным; подписываются ниже тем же ключом.
+          for STUB in latest-linux.yml latest-mac.yml beta-linux.yml beta-mac.yml; do
+            printf 'archived: true\n' > "$STUB"
+          done
           if [ -z "$BLITZ_CHANNEL_SIGNING_KEY" ]; then
             echo "::error::Секрет BLITZ_CHANNEL_SIGNING_KEY не настроен — подписанный канал обязателен, релиз запрещён."
             exit 1
@@ -840,8 +848,11 @@ jobs:
 
       - name: Require signed channel artefacts
         run: |
-          for SIG in latest.yml.sig latest-linux.yml.sig; do
+          for SIG in latest.yml.sig latest-linux.yml.sig latest-mac.yml.sig beta-linux.yml.sig beta-mac.yml.sig; do
             test -s "channel-artifact/$SIG" || { echo "::error::нет подписанного канального файла channel-artifact/$SIG — публикация канала запрещена"; exit 1; }
+          done
+          for STUB in latest-linux.yml latest-mac.yml beta-linux.yml beta-mac.yml; do
+            grep -qx 'archived: true' "channel-artifact/$STUB" || { echo "::error::channel-artifact/$STUB — не archived-заглушка, публикация канала запрещена (Ф57-K)"; exit 1; }
           done
 
       # R-OTA-03 (11.12.2026): архив предыдущего канала + guard против
@@ -919,13 +930,13 @@ jobs:
           # кладём поверх версии из main (канал не указывал в пустоту,
           # потому что релиз уже существует — см. шаги выше).
           cp "channel-artifact/latest.yml" latest.yml
-          # latest-linux.yml — из артефакта, если сборка его произвела
-          # (и подписала); иначе копия latest.yml, как раньше.
-          # Байты в обоих случаях идентичны.
+          # Ф57-K: latest-linux.yml — archived-заглушка из артефакта;
+          # fallback без артефакта — та же заглушка, НЕ копия
+          # Windows latest.yml (Setup.exe в Linux-канале запрещён).
           if [ -f "channel-artifact/latest-linux.yml" ]; then
             cp "channel-artifact/latest-linux.yml" latest-linux.yml
           else
-            cp latest.yml latest-linux.yml
+            printf 'archived: true\n' > latest-linux.yml
           fi
           git add latest.yml latest-linux.yml
           # Остальные канальные файлы (бета/мак) — только если сборка
@@ -955,8 +966,8 @@ jobs:
               git rm -q "$YML.sig"
             fi
           done
-          if [ "$SIGNED" -eq 0 ] || [ ! -f latest.yml.sig ] || [ ! -f latest-linux.yml.sig ]; then
-            echo "::error::подписанный канал неполон (нужны latest.yml.sig и latest-linux.yml.sig) — публикация запрещена"
+          if [ "$SIGNED" -eq 0 ] || [ ! -f latest.yml.sig ] || [ ! -f latest-linux.yml.sig ] || [ ! -f latest-mac.yml.sig ] || [ ! -f beta-linux.yml.sig ] || [ ! -f beta-mac.yml.sig ]; then
+            echo "::error::подписанный канал неполон (нужны latest.yml.sig, latest-linux.yml.sig, latest-mac.yml.sig, beta-linux.yml.sig, beta-mac.yml.sig) — публикация запрещена"
             exit 1
           fi
           if git diff --cached --quiet; then
@@ -973,7 +984,7 @@ jobs:
             echo "## Канал OTA обновлён до $V"
             echo ""
             echo "- latest.yml в main: version $V, files[].url — полный URL ассета"
-            echo "- Канальные файлы: latest.yml, latest-linux.yml"
+            echo "- Канальные файлы: latest.yml (Windows), latest-linux.yml/latest-mac.yml/beta-linux.yml/beta-mac.yml (archived-заглушки)"
             for SIG in latest.yml.sig latest-linux.yml.sig beta.yml.sig beta-linux.yml.sig beta-mac.yml.sig latest-mac.yml.sig; do if [ -f "$SIG" ]; then echo "- Подпись: $SIG"; fi; done
             echo "- Релиз: https://github.com/Atomscar/blitz-stats-releases/releases/tag/v$V"
           } >> "$GITHUB_STEP_SUMMARY"
