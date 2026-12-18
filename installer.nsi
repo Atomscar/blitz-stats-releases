@@ -283,6 +283,64 @@ SetCompressor lzma
 
 
 Var SafeDir
+
+; Ф56V (release-build #14): тихая установка на чистом раннере дала
+; installer exit=2 за ~1 с без поименной причины. Диагноз обязан быть
+; в логе установщика: DetailPrint (журнал страницы установки) плюс
+; файл $TEMP\BlitzStats-Setup-<версия>-<pid>-<tick>.log (имя
+; непредсказуемо, reparse по этому пути не пишем). Каждая ветка
+; отказа перед Abort называет себя поименно через InstallerLogLine;
+; Abort пропуска страницы (SkipDirPage/DesktopShortcutPageCreate) и
+; валидации папки (.onVerifyInstDir, там DetailPrint) отказом не
+; являются и в файл не пишутся.
+Var InstallerLogPath
+Var InstallerLogMsg
+!macro InstallerLogLine LABEL TEXT
+  StrCpy $InstallerLogMsg "${TEXT}"
+  DetailPrint "$InstallerLogMsg"
+  Push $0
+  Push $1
+  ${If} $InstallerLogPath == ""
+    Goto ${LABEL}_log_done
+  ${EndIf}
+  System::Call 'kernel32::GetFileAttributesW(w "$InstallerLogPath") i.r1'
+  ${If} $1 == -1
+    StrCpy $1 0
+  ${Else}
+    IntOp $1 $1 & 1024
+  ${EndIf}
+  ${If} $1 != 0
+    Goto ${LABEL}_log_done
+  ${EndIf}
+  ClearErrors
+  FileOpen $0 "$InstallerLogPath" a
+  IfErrors ${LABEL}_log_done
+  FileWrite $0 "$InstallerLogMsg$\r$\n"
+  FileClose $0
+  ${LABEL}_log_done:
+  ClearErrors
+  Pop $1
+  Pop $0
+!macroend
+; Ф56V: корень exit=2. Установщик запускается промежуточным
+; процессом из PowerShell 7 (шаг CI под pwsh, покупатель из терминала
+; pwsh): дочерний Windows PowerShell 5.1 наследует PSModulePath
+; PowerShell 7, автозагрузка встроенных модулей 5.1 ломается
+; (CommandNotFound), проверка запущенного приложения падала с
+; общим кодом PowerShell 1, а протокол проверки читал 1 как
+; «приложение запущено» — тихий Abort. Проверки установщика
+; используют только встроенные командлеты 5.1, поэтому
+; PSModulePath закрепляется только на системных модулях 5.1, а
+; WinPSModulePath (модификация pwsh) убирается. Проверка для
+; покупателя не ослаблена: тот же Get-Process/tasklist/ACL, без
+; пользовательских модулей в elevated процессе.
+!macro InitInstallerDiagnostics
+  System::Call 'kernel32::SetEnvironmentVariableW(w "PSModulePath", w "$WINDIR\System32\WindowsPowerShell\v1.0\Modules")'
+  System::Call 'kernel32::SetEnvironmentVariableW(w "WinPSModulePath", p 0)'
+  System::Call "kernel32::GetCurrentProcessId()i.r0"
+  System::Call "kernel32::GetTickCount()i.r1"
+  StrCpy $InstallerLogPath "$TEMP\BlitzStats-Setup-${VERSION}-$0-$1.log"
+!macroend
 ; ПDH0529D16-VV03: кэша ACL нет — каждая проверка (включая секцию
 ; Install после страницы каталога) смотрит ACL заново, TOCTOU закрыт.
 ; ПDH0529D16-VV02: ACL проверяется у ближайшего существующего предка
@@ -291,10 +349,16 @@ Var SafeDir
 !macro AclCheckDir LABEL
   System::Call 'kernel32::SetEnvironmentVariableW(w "BLITZ_ACL_DIR", w "$3")'
   ClearErrors
-  nsExec::ExecToStack '"$WINDIR\System32\WindowsPowerShell\v1.0\powershell.exe" -NoProfile -NonInteractive -Command "$$j=Start-Job -ScriptBlock { try { $$mask=278 -bor 65536 -bor 262144 -bor 524288; $$ok=@($\'S-1-5-18$\',$\'S-1-5-32-544$\'); $$isOk={ param($$x) ($$ok -contains $$x) -or ($$x -like $\'S-1-5-80-*$\') -or ($$x -match $\'-(512|519)$$$\') }; $$acl=Get-Acl -LiteralPath $$env:BLITZ_ACL_DIR; try { $$owner=$$acl.Owner.Translate([System.Security.Principal.SecurityIdentifier]).Value } catch { exit 2 }; if (-not (& $$isOk $$owner)) { exit 1 }; foreach ($$r in $$acl.Access) { if ($$r.AccessControlType -ne $\'Allow$\') { continue }; if (([int]$$r.PropagationFlags -band 2) -ne 0) { continue }; if (([int]$$r.FileSystemRights -band $$mask) -eq 0) { continue }; try { $$sid=$$r.IdentityReference.Translate([System.Security.Principal.SecurityIdentifier]).Value } catch { exit 2 }; if (-not (& $$isOk $$sid)) { exit 1 } }; exit 0 } catch { exit 2 } }; if (Wait-Job $$j -Timeout 10) { exit (Receive-Job $$j) } else { Stop-Job $$j -Force; exit 2 }"'
+  nsExec::ExecToStack '"$WINDIR\System32\WindowsPowerShell\v1.0\powershell.exe" -NoProfile -NonInteractive -Command "$$j=Start-Job -ScriptBlock { try { $$mask=278 -bor 65536 -bor 262144 -bor 524288; $$ok=@($\'S-1-5-18$\',$\'S-1-5-32-544$\'); $$isOk={ param($$x) ($$ok -contains $$x) -or ($$x -like $\'S-1-5-80-*$\') -or ($$x -match $\'-(512|519)$$$\') }; $$acl=Get-Acl -LiteralPath $$env:BLITZ_ACL_DIR; try { $$owner=$$acl.Owner.Translate([System.Security.Principal.SecurityIdentifier]).Value } catch { return 20 }; if (-not (& $$isOk $$owner)) { return 10 }; foreach ($$r in $$acl.Access) { if ($$r.AccessControlType -ne $\'Allow$\') { continue }; if (([int]$$r.PropagationFlags -band 2) -ne 0) { continue }; if (([int]$$r.FileSystemRights -band $$mask) -eq 0) { continue }; try { $$sid=$$r.IdentityReference.Translate([System.Security.Principal.SecurityIdentifier]).Value } catch { return 20 }; if (-not (& $$isOk $$sid)) { return 10 } }; return 0 } catch { return 20 } }; if (Wait-Job $$j -Timeout 10) { $$a=Receive-Job $$j; if ($$null -eq $$a) {exit 20}; exit $$a } else { Stop-Job $$j -Force; exit 20 }"'
   Pop $6
   Pop $7
+  ; Ф56V: 0 = ACL доверен, 10 = владелец/доступ не доверен,
+  ; 20 и любой прочий код (общий 1 PowerShell включительно) =
+  ; проверка недоступна; оба отказа fail-closed, причина в логе.
+  ; exit внутри job раньше не возвращался Receive-Job (null),
+  ; внешний exit получал 0 — ACL фактически пропускался.
   ${If} $6 != 0
+    !insertmacro InstallerLogLine ${LABEL}_acl_deny "ACL папки $3 не доверен или проверка недоступна: PowerShell код $6 (10=не доверен, 20=ошибка проверки, прочее=ошибка PowerShell)"
     Return
   ${EndIf}
 !macroend
@@ -875,6 +939,7 @@ Function CheckInstalledVersion
         Exec '"$WINDIR\explorer.exe" "$INSTDIR\${APPNAME}.exe"'
     civ_relaunch_done:
   ${EndIf}
+  !insertmacro InstallerLogLine fv_downgrade "Отказ установщика: уже установлена более новая версия $9, установщик ${VERSION}, downgrade запрещён, exit 2"
   Abort
 FunctionEnd
 
@@ -1207,6 +1272,7 @@ Function WriteUpdateAttemptMarker
   Call WriteUpdateAttemptMarkerTo
 FunctionEnd
 Function .onInstSuccess
+  !insertmacro InstallerLogLine fv_success "Установка ${VERSION} завершена успешно: INSTDIR=$INSTDIR"
   ; П28LE28-LE02: провал обязательного перезапуска не переписывается
   ; в completed финальным колбэком.
   ${If} $RelaunchFailed == 1
@@ -1220,6 +1286,7 @@ Function .onInstSuccess
   Call WriteUpdateAttemptMarker
 FunctionEnd
 Function .onInstFailed
+  !insertmacro InstallerLogLine fv_failed "Установка ${VERSION} не завершена: INSTDIR=$INSTDIR, причина поименно выше в этом логе"
   StrCpy $R9 "failed"
   StrCpy $R8 "null"
   Call WriteUpdateAttemptMarker
@@ -1230,31 +1297,43 @@ Function CheckAppRunning
   ClearErrors
   ; HY20: PowerShell с timeout (job 4 c, DH2146D16-ZJF03) + fallback tasklist:
   ; зависший/заблокированный PowerShell не вешает установку навсегда.
-  nsExec::ExecToStack '"$WINDIR\System32\WindowsPowerShell\v1.0\powershell.exe" -NoProfile -NonInteractive -Command "$$j=Start-Job -ScriptBlock { $$p=@(Get-Process -Name $\'Blitz Stats$\' -ErrorAction SilentlyContinue); if ($$p | Where-Object { $$_.Path -eq $$env:BLITZ_EXE_PATH }) {1} elseif ($$p | Where-Object { $$null -eq $$_.Path }) {2} else {0} }; if (Wait-Job $$j -Timeout 4) { exit (Receive-Job $$j) } else { Stop-Job $$j -Force; exit 2 }"'
+  ; Ф56V: протокол кодов 10/20/0, а не 1/2/0: общий код ошибки
+  ; PowerShell равен 1 и раньше читался как «эта копия запущена»
+  ; (тихий Abort на чистом Windows, release-build #14). 10 = доказано
+  ; эта копия (Path == INSTDIR), 20 = процесс есть, но Path
+  ; недоступен или проверка недоступна, 0 = не запущена; любой
+  ; другой код (1, error, пустой Receive-Job) — ошибка проверки,
+  ; fallback tasklist, а не доказанный запуск. Результат job —
+  ; значение (return/вывод), не exit внутри job: exit дочернего
+  ; процесса Receive-Job не возвращает, внешний exit получал null.
+  nsExec::ExecToStack '"$WINDIR\System32\WindowsPowerShell\v1.0\powershell.exe" -NoProfile -NonInteractive -Command "$$j=Start-Job -ScriptBlock { try { $$p=@(Get-Process -Name $\'Blitz Stats$\' -ErrorAction SilentlyContinue); if ($$p | Where-Object { $$_.Path -eq $$env:BLITZ_EXE_PATH }) {10} elseif ($$p | Where-Object { $$null -eq $$_.Path }) {20} else {0} } catch {20} }; if (Wait-Job $$j -Timeout 4) { $$a=Receive-Job $$j; if ($$null -eq $$a) {exit 20}; exit $$a } else { Stop-Job $$j -Force; exit 20 }"'
   Pop $0
   Pop $1
+  !insertmacro InstallerLogLine fv_check_primary "Проверка запущенного приложения (CheckAppRunning): PowerShell код $0, INSTDIR=$INSTDIR (10=эта копия запущена, 20=не доказано, 0=не запущена, прочее=ошибка проверки)"
   ${If} $0 != 0
-  ${AndIf} $0 != 1
+  ${AndIf} $0 != 10
+  ${AndIf} $0 != 20
     ; П28JM-ZW04: fallback тоже с таймаутом job 4 с; таймаут/ошибка
-    ; = 2 «проверка недоступна» по существующей ветке ниже.
+    ; = 20 «проверка недоступна» по существующей ветке ниже.
+    ; Ф56V: tasklist по имени образа запуск именно этой копии не
+    ; доказывает: найденный образ и ошибка — 20, нет образа — 0.
     System::Call 'kernel32::SetEnvironmentVariableW(w "BLITZ_TASKLIST_EXE", w "$WINDIR\System32\tasklist.exe")'
     ClearErrors
-    nsExec::ExecToStack '"$WINDIR\System32\WindowsPowerShell\v1.0\powershell.exe" -NoProfile -NonInteractive -Command "$$j=Start-Job -ScriptBlock { try { $$o=& $$env:BLITZ_TASKLIST_EXE /FI $\'IMAGENAME eq Blitz Stats.exe$\' /NH; if ($$LASTEXITCODE -ne 0) { exit 2 }; if ($$o -match $\'^Blitz Stats\.exe$\') { exit 2 } else { exit 0 } } catch { exit 2 } }; if (Wait-Job $$j -Timeout 4) { exit (Receive-Job $$j) } else { Stop-Job $$j -Force; exit 2 }"'
+    nsExec::ExecToStack '"$WINDIR\System32\WindowsPowerShell\v1.0\powershell.exe" -NoProfile -NonInteractive -Command "$$j=Start-Job -ScriptBlock { try { $$o=& $$env:BLITZ_TASKLIST_EXE /FI $\'IMAGENAME eq Blitz Stats.exe$\' /NH; if ($$LASTEXITCODE -ne 0) {return 20}; if ($$o -match $\'^Blitz Stats\.exe$\') {return 20} else {return 0} } catch {return 20} }; if (Wait-Job $$j -Timeout 4) { $$a=Receive-Job $$j; if ($$null -eq $$a) {exit 20}; exit $$a } else { Stop-Job $$j -Force; exit 20 }"'
     Pop $0
     Pop $1
+    !insertmacro InstallerLogLine fv_check_fallback "Проверка запущенного приложения (CheckAppRunning): fallback tasklist код $0 (0=образа нет, прочее=не доказано)"
     ${If} $0 != 0
-    ${AndIf} $0 != 1
-      StrCpy $0 2
+      StrCpy $0 20
     ${EndIf}
   ${EndIf}
-  ; 1 = доказано эта копия (Path == INSTDIR), 2 = процесс есть, но
-  ; Path недоступен или проверка недоступна: отдельный исход, не
-  ; доказанная эта копия — чужой/portable процесс другого
-  ; пользователя установку не блокирует, залоченные файлы ловит
-  ; staging/rollback.
-  ${If} $0 == 1
+  ; 10 = доказано эта копия, 20 и любой прочий ненулевой код =
+  ; не доказано: чужой/portable процесс другого пользователя и
+  ; ошибка проверки установку не блокируют, залоченные файлы
+  ; ловит staging/rollback.
+  ${If} $0 == 10
     StrCpy $AppRunning 1
-  ${ElseIf} $0 == 2
+  ${ElseIf} $0 != 0
     StrCpy $AppRunning 2
   ${EndIf}
 FunctionEnd
@@ -1265,26 +1344,43 @@ Function un.CheckAppRunning
   ClearErrors
   ; HY20: PowerShell с timeout (job 4 c, DH2146D16-ZJF03) + fallback tasklist:
   ; зависший/заблокированный PowerShell не вешает установку навсегда.
-  nsExec::ExecToStack '"$WINDIR\System32\WindowsPowerShell\v1.0\powershell.exe" -NoProfile -NonInteractive -Command "$$j=Start-Job -ScriptBlock { $$p=@(Get-Process -Name $\'Blitz Stats$\' -ErrorAction SilentlyContinue); if ($$p | Where-Object { $$_.Path -eq $$env:BLITZ_EXE_PATH }) {1} elseif ($$p | Where-Object { $$null -eq $$_.Path }) {2} else {0} }; if (Wait-Job $$j -Timeout 4) { exit (Receive-Job $$j) } else { Stop-Job $$j -Force; exit 2 }"'
+  ; Ф56V: протокол кодов 10/20/0, а не 1/2/0: общий код ошибки
+  ; PowerShell равен 1 и раньше читался как «эта копия запущена»
+  ; (тихий Abort на чистом Windows, release-build #14). 10 = доказано
+  ; эта копия (Path == INSTDIR), 20 = процесс есть, но Path
+  ; недоступен или проверка недоступна, 0 = не запущена; любой
+  ; другой код (1, error, пустой Receive-Job) — ошибка проверки,
+  ; fallback tasklist, а не доказанный запуск. Результат job —
+  ; значение (return/вывод), не exit внутри job: exit дочернего
+  ; процесса Receive-Job не возвращает, внешний exit получал null.
+  nsExec::ExecToStack '"$WINDIR\System32\WindowsPowerShell\v1.0\powershell.exe" -NoProfile -NonInteractive -Command "$$j=Start-Job -ScriptBlock { try { $$p=@(Get-Process -Name $\'Blitz Stats$\' -ErrorAction SilentlyContinue); if ($$p | Where-Object { $$_.Path -eq $$env:BLITZ_EXE_PATH }) {10} elseif ($$p | Where-Object { $$null -eq $$_.Path }) {20} else {0} } catch {20} }; if (Wait-Job $$j -Timeout 4) { $$a=Receive-Job $$j; if ($$null -eq $$a) {exit 20}; exit $$a } else { Stop-Job $$j -Force; exit 20 }"'
   Pop $0
   Pop $1
+  !insertmacro InstallerLogLine fv_un_check_primary "Проверка запущенного приложения (un.CheckAppRunning): PowerShell код $0, INSTDIR=$INSTDIR (10=эта копия запущена, 20=не доказано, 0=не запущена, прочее=ошибка проверки)"
   ${If} $0 != 0
-  ${AndIf} $0 != 1
+  ${AndIf} $0 != 10
+  ${AndIf} $0 != 20
     ; П28JM-ZW04: fallback тоже с таймаутом job 4 с; таймаут/ошибка
-    ; = 2 «проверка недоступна» по существующей ветке ниже.
+    ; = 20 «проверка недоступна» по существующей ветке ниже.
+    ; Ф56V: tasklist по имени образа запуск именно этой копии не
+    ; доказывает: найденный образ и ошибка — 20, нет образа — 0.
     System::Call 'kernel32::SetEnvironmentVariableW(w "BLITZ_TASKLIST_EXE", w "$WINDIR\System32\tasklist.exe")'
     ClearErrors
-    nsExec::ExecToStack '"$WINDIR\System32\WindowsPowerShell\v1.0\powershell.exe" -NoProfile -NonInteractive -Command "$$j=Start-Job -ScriptBlock { try { $$o=& $$env:BLITZ_TASKLIST_EXE /FI $\'IMAGENAME eq Blitz Stats.exe$\' /NH; if ($$LASTEXITCODE -ne 0) { exit 2 }; if ($$o -match $\'^Blitz Stats\.exe$\') { exit 2 } else { exit 0 } } catch { exit 2 } }; if (Wait-Job $$j -Timeout 4) { exit (Receive-Job $$j) } else { Stop-Job $$j -Force; exit 2 }"'
+    nsExec::ExecToStack '"$WINDIR\System32\WindowsPowerShell\v1.0\powershell.exe" -NoProfile -NonInteractive -Command "$$j=Start-Job -ScriptBlock { try { $$o=& $$env:BLITZ_TASKLIST_EXE /FI $\'IMAGENAME eq Blitz Stats.exe$\' /NH; if ($$LASTEXITCODE -ne 0) {return 20}; if ($$o -match $\'^Blitz Stats\.exe$\') {return 20} else {return 0} } catch {return 20} }; if (Wait-Job $$j -Timeout 4) { $$a=Receive-Job $$j; if ($$null -eq $$a) {exit 20}; exit $$a } else { Stop-Job $$j -Force; exit 20 }"'
     Pop $0
     Pop $1
+    !insertmacro InstallerLogLine fv_un_check_fallback "Проверка запущенного приложения (un.CheckAppRunning): fallback tasklist код $0 (0=образа нет, прочее=не доказано)"
     ${If} $0 != 0
-    ${AndIf} $0 != 1
-      StrCpy $0 2
+      StrCpy $0 20
     ${EndIf}
   ${EndIf}
-  ${If} $0 == 1
+  ; 10 = доказано эта копия, 20 и любой прочий ненулевой код =
+  ; не доказано: чужой/portable процесс другого пользователя и
+  ; ошибка проверки установку не блокируют, залоченные файлы
+  ; ловит staging/rollback.
+  ${If} $0 == 10
     StrCpy $AppRunning 1
-  ${ElseIf} $0 == 2
+  ${ElseIf} $0 != 0
     StrCpy $AppRunning 2
   ${EndIf}
 FunctionEnd
@@ -1406,16 +1502,27 @@ Page custom DesktopShortcutPageCreate DesktopShortcutPageLeave
 ; установщика и деинсталлятора: uninstall во время install запрещён.
 Var InstallerMutexHandle
 !macro AcquireInstallerMutex
+  ; Ф56V: диагностика (PSModulePath/лог) — внутри mutex-макроса до
+  ; CreateMutexW: mutex остаётся первым в .onInit/un.onInit
+  ; (ПSKILL2), а отказ по mutex уже пишется в файл лога поименно.
+  !insertmacro InitInstallerDiagnostics
+  ${If} ${Silent}
+    !insertmacro InstallerLogLine fv_start_silent "Старт установщика/деинсталлятора ${VERSION}: тихий режим, INSTDIR=$INSTDIR, лог=$InstallerLogPath"
+  ${Else}
+    !insertmacro InstallerLogLine fv_start_gui "Старт установщика/деинсталлятора ${VERSION}: обычный режим, INSTDIR=$INSTDIR, лог=$InstallerLogPath"
+  ${EndIf}
   System::Call 'kernel32::CreateMutexW(p 0, i 0, w "Global\BlitzStats-Setup-SingleInstance") p .r1 ?e'
   Pop $0
   StrCpy $InstallerMutexHandle $1
   ${If} $0 == 183
+    !insertmacro InstallerLogLine fv_mutex_running "Отказ установщика: другой установщик/деинсталлятор уже работает (mutex 183), exit 2"
     MessageBox MB_OK|MB_ICONEXCLAMATION "$(MsgSetupRunning)" /SD IDOK
     SetErrorLevel 2
     Abort
   ${EndIf}
   ${If} $1 == 0
   ${OrIf} $0 != 0
+    !insertmacro InstallerLogLine fv_mutex_fail "Отказ установщика: mutex не создан, код $0, handle $1, exit 2"
     MessageBox MB_OK|MB_ICONSTOP "$(MsgSetupMutexFail)" /SD IDOK
     SetErrorLevel 2
     Abort
@@ -1507,6 +1614,7 @@ Function .onInit
     LangDLL::LangDialog "Язык установщика / Installer language / Мова встановлювача" "Выберите язык / Please select a language / Виберіть мову"
     Pop $LANGUAGE
     StrCmp $LANGUAGE "cancel" 0 langdll_ok
+    !insertmacro InstallerLogLine fv_lang_cancel "Отказ установщика: выбор языка отменён пользователем, exit 2"
     SetErrorLevel 2
     Abort
     langdll_ok:
@@ -1517,6 +1625,7 @@ Function .onInit
     langdll_skip:
   ${EndIf}
   ${IfNot} ${RunningX64}
+    !insertmacro InstallerLogLine fv_need64 "Отказ установщика: нужна 64-битная Windows, exit 2"
     MessageBox MB_OK|MB_ICONSTOP "$(MsgNeed64)" /SD IDOK
     Abort
   ${EndIf}
@@ -2790,6 +2899,7 @@ Section "Install"
       IfFileExists "$PrevRelaunchDir\${APPNAME}.exe" 0 +2
         Exec '"$WINDIR\explorer.exe" "$PrevRelaunchDir\${APPNAME}.exe"'
     ${EndIf}
+    !insertmacro InstallerLogLine fv_safe_dir "Отказ установщика: недопустимая папка установки $INSTDIR, exit 2"
     Abort
   ${EndIf}
   StrCpy $INSTDIR $0
@@ -2845,6 +2955,7 @@ Section "Install"
       IfFileExists "$PrevRelaunchDir\${APPNAME}.exe" 0 +2
         Exec '"$WINDIR\explorer.exe" "$PrevRelaunchDir\${APPNAME}.exe"'
     ${EndIf}
+    !insertmacro InstallerLogLine fv_foreign_dir "Отказ установщика: папка $INSTDIR не пуста и не является установкой Blitz Stats, exit 2"
     Abort
   instdir_guard_done:
   ; DH2146D16-ZJF03: журнал попытки — installer-started до ожидания
@@ -2885,11 +2996,14 @@ Section "Install"
       ClearErrors
       Exec '"$WINDIR\explorer.exe" "$INSTDIR\${APPNAME}.exe"'
       IfErrors ota_relaunch_fallback
+      !insertmacro InstallerLogLine fv_ota_wait_a "Отказ установщика: OTA не дождалась закрытия приложения за 20 с, прежняя версия перезапущена, exit 2"
       Abort
       ota_relaunch_fallback:
       Exec '"$INSTDIR\${APPNAME}.exe"'
+      !insertmacro InstallerLogLine fv_ota_wait_b "Отказ установщика: OTA не дождалась закрытия приложения за 20 с, прежняя версия перезапущена, exit 2"
       Abort
     ${EndIf}
+    !insertmacro InstallerLogLine fv_running "Blitz Stats запущен из $INSTDIR: установка ждёт закрытия, в тихом режиме отказ exit 2"
     MessageBox MB_RETRYCANCEL|MB_ICONEXCLAMATION "$(MsgRunning)" /SD IDCANCEL IDRETRY check_running
     Abort
   ${EndIf}
@@ -2939,6 +3053,7 @@ Section "Install"
       IfFileExists "$PrevRelaunchDir\${APPNAME}.exe" 0 +2
         Exec '"$WINDIR\explorer.exe" "$PrevRelaunchDir\${APPNAME}.exe"'
     ${EndIf}
+    !insertmacro InstallerLogLine fv_staging_foreign "Отказ установщика: папка $StagingDir существует и не является staging Blitz Stats, exit 2"
     Abort
   staging_absent:
   IfFileExists "$BackupDir" 0 backup_absent
@@ -2980,6 +3095,7 @@ Section "Install"
         IfFileExists "$PrevRelaunchDir\${APPNAME}.exe" 0 +2
           Exec '"$WINDIR\explorer.exe" "$PrevRelaunchDir\${APPNAME}.exe"'
       ${EndIf}
+      !insertmacro InstallerLogLine fv_backup_left "Отказ установщика: в $BackupDir остались невозвращённые файлы прежней установки, exit 2"
       Abort
     ${EndIf}
     RMDir /r "$BackupDir"
@@ -2992,6 +3108,7 @@ Section "Install"
       IfFileExists "$PrevRelaunchDir\${APPNAME}.exe" 0 +2
         Exec '"$WINDIR\explorer.exe" "$PrevRelaunchDir\${APPNAME}.exe"'
     ${EndIf}
+    !insertmacro InstallerLogLine fv_backup_foreign "Отказ установщика: папка $BackupDir существует и не является backup Blitz Stats, exit 2"
     Abort
   backup_absent:
   ClearErrors
@@ -3027,6 +3144,7 @@ Section "Install"
         IfFileExists "$PrevRelaunchDir\${APPNAME}.exe" 0 +2
           Exec '"$WINDIR\explorer.exe" "$PrevRelaunchDir\${APPNAME}.exe"'
       ${EndIf}
+      !insertmacro InstallerLogLine fv_version_mismatch "Отказ установщика: версия файлов приложения $0 не совпадает с версией установщика ${VERSION}, exit 2"
       Abort
     ${EndIf}
   ${EndIf}
@@ -3069,6 +3187,7 @@ Section "Install"
       IfFileExists "$INSTDIR\${APPNAME}.exe" 0 +2
         Exec '"$WINDIR\explorer.exe" "$INSTDIR\${APPNAME}.exe"'
     ${EndIf}
+    !insertmacro InstallerLogLine fv_copy_failed "Отказ установщика: staging не готов, копирование файлов не удалось, INSTDIR=$INSTDIR, exit 2"
     Abort
   staging_ready:
   StrCpy $R9 "staging-ready"
@@ -3106,6 +3225,7 @@ Section "Install"
       IfFileExists "$INSTDIR\${APPNAME}.exe" 0 +2
         Exec '"$WINDIR\explorer.exe" "$INSTDIR\${APPNAME}.exe"'
     ${EndIf}
+    !insertmacro InstallerLogLine fv_swap_rollback "Отказ установщика: swap staging в $INSTDIR не удался, прежняя папка возвращена из backup, exit 2"
     Abort
   swap_fresh:
     ClearErrors
@@ -3122,6 +3242,7 @@ Section "Install"
       IfFileExists "$INSTDIR\${APPNAME}.exe" 0 +2
         Exec '"$WINDIR\explorer.exe" "$INSTDIR\${APPNAME}.exe"'
     ${EndIf}
+    !insertmacro InstallerLogLine fv_swap_failed "Отказ установщика: swap в $INSTDIR не удался, exit 2"
     Abort
   swap_done:
   ; ПBI16-230: exe обязан существовать в INSTDIR после swap'а, иначе
@@ -3380,6 +3501,7 @@ Delete "$SMPROGRAMS\${APPNAME}\Видалити ${APPNAME}.lnk" ; ПDH0626D16-XE
       IfFileExists "$INSTDIR\${APPNAME}.exe" 0 +2
         Exec '"$WINDIR\explorer.exe" "$INSTDIR\${APPNAME}.exe"'
     ${EndIf}
+    !insertmacro InstallerLogLine fv_install_rollback "Отказ установщика: запись после swap не удалась, выполнен откат папки, INSTDIR=$INSTDIR, exit 2"
     Abort
   install_writes_done:
   ; П28LE28-LE02: маркер completed пишется только после обязательного
@@ -3576,6 +3698,7 @@ Section "Uninstall"
   StrCpy $0 $INSTDIR
   Call un.IsSafeInstDir
   ${If} $SafeDir == 0
+    !insertmacro InstallerLogLine fv_un_bad_dir "Отказ деинсталлятора: недопустимая папка удаления $INSTDIR, exit 2"
     MessageBox MB_OK|MB_ICONSTOP "$(MsgBadUninstallDir)" /SD IDOK
     Abort
   ${EndIf}
@@ -3596,6 +3719,7 @@ Section "Uninstall"
   IfFileExists "$INSTDIR\Blitz Stats.exe" 0 un_marker_bad
   IfFileExists "$INSTDIR\Uninstall.exe" un_marker_ok un_marker_bad
   un_marker_bad:
+    !insertmacro InstallerLogLine fv_un_no_marker "Отказ деинсталлятора: в папке $INSTDIR нет маркера установки Blitz Stats, exit 2"
     MessageBox MB_OK|MB_ICONSTOP "$(MsgNoMarker)" /SD IDOK
     Abort
   un_marker_ok:
@@ -3605,6 +3729,7 @@ Section "Uninstall"
   un_check_running:
   Call un.CheckAppRunning
   ${If} $AppRunning == 1
+    !insertmacro InstallerLogLine fv_un_running "Blitz Stats запущен из $INSTDIR: деинсталляция ждёт закрытия, в тихом режиме отказ exit 2"
     MessageBox MB_RETRYCANCEL|MB_ICONEXCLAMATION "$(MsgRunning)" /SD IDCANCEL IDRETRY un_check_running
     Abort
   ${EndIf}

@@ -262,7 +262,55 @@ Var RelaunchWaitTry ; П25DF-RL02: ожидание relaunch-экземпляр�
 Var ExtractMutexZHH ; DH1914D16-ZHH05 mutex распаковки: повторный запуск не плодит вторую распаковку
 Var ExtractMutexTryZHH ; DH1914D16-ZHH05
 
+; Ф56V: тот же класс, что установщик (release-build #14): portable
+; из PowerShell 7 передавал дочернему Windows PowerShell 5.1
+; PSModulePath PowerShell 7, автозагрузка модулей 5.1 ломалась,
+; общий код ошибки PowerShell 1 читался протоколом проверки как
+; «экземпляр запущен». PSModulePath закрепляется только на
+; системных модулях 5.1, WinPSModulePath убирается; протокол
+; проверки 10/20/0, результат job — значение (return), не exit
+; внутри job (Receive-Job его не возвращает). Лог — только при
+; ошибке/отказе, не на каждый запуск:
+; $TEMP\BlitzStats-Portable-<версия>-<pid>-<tick>.log.
+Var InstallerLogPath
+Var InstallerLogMsg
+!macro InstallerLogLine LABEL TEXT
+  StrCpy $InstallerLogMsg "${TEXT}"
+  DetailPrint "$InstallerLogMsg"
+  Push $0
+  Push $1
+  ${If} $InstallerLogPath == ""
+    Goto ${LABEL}_log_done
+  ${EndIf}
+  System::Call 'kernel32::GetFileAttributesW(w "$InstallerLogPath") i.r1'
+  ${If} $1 == -1
+    StrCpy $1 0
+  ${Else}
+    IntOp $1 $1 & 1024
+  ${EndIf}
+  ${If} $1 != 0
+    Goto ${LABEL}_log_done
+  ${EndIf}
+  ClearErrors
+  FileOpen $0 "$InstallerLogPath" a
+  IfErrors ${LABEL}_log_done
+  FileWrite $0 "$InstallerLogMsg$\r$\n"
+  FileClose $0
+  ${LABEL}_log_done:
+  ClearErrors
+  Pop $1
+  Pop $0
+!macroend
+!macro InitInstallerDiagnostics
+  System::Call 'kernel32::SetEnvironmentVariableW(w "PSModulePath", w "$WINDIR\System32\WindowsPowerShell\v1.0\Modules")'
+  System::Call 'kernel32::SetEnvironmentVariableW(w "WinPSModulePath", p 0)'
+  System::Call "kernel32::GetCurrentProcessId()i.r0"
+  System::Call "kernel32::GetTickCount()i.r1"
+  StrCpy $InstallerLogPath "$TEMP\BlitzStats-Portable-${VERSION}-$0-$1.log"
+!macroend
+
 Function .onInit
+  !insertmacro InitInstallerDiagnostics
   ; ПDIFFA5-230: /D=путь portable сознательно НЕ поддерживает: распаковка
   ; только в свежую непредсказуемую папку %TEMP% (подложенный exe/DLL и
   ; RMDir /r по чужому пути — риск), поэтому $INSTDIR задаётся ниже и
@@ -316,28 +364,32 @@ Function .onInit
   System::Call 'kernel32::SetEnvironmentVariableW(w "BLITZ_LAUNCHER_PID", w "$PID")'
   ; DH2024-B7: проверка ограничена по времени (job 10 c, как установщик):
   ; зависший PowerShell не вешает тихий запуск portable навсегда,
-  ; timeout = exit 2 -> fallback tasklist ниже. PID лаунчера — через env:
+  ; timeout = exit 20 -> fallback tasklist ниже. PID лаунчера — через env:
   ; внутри job $PID чужой.
-  nsExec::ExecToStack '"$WINDIR\System32\WindowsPowerShell\v1.0\powershell.exe" -NoProfile -NonInteractive -Command "$$j=Start-Job -ScriptBlock { try { $$t = $$env:BLITZ_TEMP_DIR.TrimEnd($\'\\$\'); $$i = Get-Item -LiteralPath $$t -ErrorAction SilentlyContinue; if ($$i) { $$t = $$i.FullName.TrimEnd($\'\\$\') }; $$pat = [System.Management.Automation.WildcardPattern]::Escape($$t) + $\'\\BlitzStats-*\\Blitz Stats.exe$\'; $$p = Get-Process -Name $\'Blitz Stats$\' -ErrorAction SilentlyContinue | Where-Object { $$_.Id -ne [int]$$env:BLITZ_LAUNCHER_PID -and ($$_.Path -eq $$null -or $$_.Path -like $$pat) }; if ($$p) { exit 1 } else { exit 0 } } catch { exit 2 } }; if (Wait-Job $$j -Timeout 10) { exit (Receive-Job $$j) } else { Stop-Job $$j -Force; exit 2 }"'
+  nsExec::ExecToStack '"$WINDIR\System32\WindowsPowerShell\v1.0\powershell.exe" -NoProfile -NonInteractive -Command "$$j=Start-Job -ScriptBlock { try { $$t = $$env:BLITZ_TEMP_DIR.TrimEnd($\'\\$\'); $$i = Get-Item -LiteralPath $$t -ErrorAction SilentlyContinue; if ($$i) { $$t = $$i.FullName.TrimEnd($\'\\$\') }; $$pat = [System.Management.Automation.WildcardPattern]::Escape($$t) + $\'\\BlitzStats-*\\Blitz Stats.exe$\'; $$p = Get-Process -Name $\'Blitz Stats$\' -ErrorAction SilentlyContinue | Where-Object { $$_.Id -ne [int]$$env:BLITZ_LAUNCHER_PID -and ($$_.Path -eq $$null -or $$_.Path -like $$pat) }; if ($$p) { return 10 } else { return 0 } } catch { return 20 } }; if (Wait-Job $$j -Timeout 10) { $$a=Receive-Job $$j; if ($$null -eq $$a) {exit 20}; exit $$a } else { Stop-Job $$j -Force; exit 20 }"'
   Pop $0
   Pop $1
+  ; Ф56V: 10 = экземпляр из TEMP доказан, 0 = нет, прочее
+  ; (20, общий 1 PowerShell, error) = проверка недоступна.
   ${If} $0 != 0
-  ${AndIf} $0 != 1
+  ${AndIf} $0 != 10
+    !insertmacro InstallerLogLine fv_portable_primary "Portable: проверка запущенного экземпляра PowerShell код $0, fallback tasklist (10=запущен, 0=нет, прочее=ошибка проверки)"
     StrCpy $2 "error"
     ; П28JM-ZW04: fallback с таймаутом job 10 с; таймаут/ошибка —
     ; честное «проверка недоступна» с сообщением, как прежде.
     System::Call 'kernel32::SetEnvironmentVariableW(w "BLITZ_TASKLIST_EXE", w "$WINDIR\System32\tasklist.exe")'
     ClearErrors
-    nsExec::ExecToStack '"$WINDIR\System32\WindowsPowerShell\v1.0\powershell.exe" -NoProfile -NonInteractive -Command "$$j=Start-Job -ScriptBlock { try { $$o=& $$env:BLITZ_TASKLIST_EXE /FI $\'IMAGENAME eq Blitz Stats.exe$\' /FI ($\'PID ne $\' + $$env:BLITZ_LAUNCHER_PID) /NH; if ($$LASTEXITCODE -ne 0) { exit 2 }; if ($$o -match $\'^Blitz Stats\.exe$\') { exit 1 } else { exit 0 } } catch { exit 2 } }; if (Wait-Job $$j -Timeout 10) { exit (Receive-Job $$j) } else { Stop-Job $$j -Force; exit 2 }"'
+    nsExec::ExecToStack '"$WINDIR\System32\WindowsPowerShell\v1.0\powershell.exe" -NoProfile -NonInteractive -Command "$$j=Start-Job -ScriptBlock { try { $$o=& $$env:BLITZ_TASKLIST_EXE /FI $\'IMAGENAME eq Blitz Stats.exe$\' /FI ($\'PID ne $\' + $$env:BLITZ_LAUNCHER_PID) /NH; if ($$LASTEXITCODE -ne 0) { return 20 }; if ($$o -match $\'^Blitz Stats\.exe$\') { return 10 } else { return 0 } } catch { return 20 } }; if (Wait-Job $$j -Timeout 10) { $$a=Receive-Job $$j; if ($$null -eq $$a) {exit 20}; exit $$a } else { Stop-Job $$j -Force; exit 20 }"'
     Pop $0
     Pop $1
     ${If} $0 != 0
-    ${AndIf} $0 != 1
+    ${AndIf} $0 != 10
+      !insertmacro InstallerLogLine fv_portable_check_error "Отказ portable: проверка запущенного экземпляра недоступна, fallback tasklist код $0, запуск отменён"
       MessageBox MB_OK|MB_ICONSTOP "$(MsgPortableCheckError)"
       Abort
     ${EndIf}
   ${EndIf}
-  ${If} $0 == 1
+  ${If} $0 == 10
   ${AndIf} $CmdParams == ""
     FindWindow $0 "" "Blitz Stats"
     ${If} $0 != 0
@@ -451,11 +503,11 @@ Section "Run"
   StrCpy $RelaunchWaitTry 0
   relaunch_wait:
   ; П28JM-ZW01: проверка relaunch ограничена job 10 с, как .onInit;
-  ; таймаут = exit 2, распаковка сохраняется (П26DU-TD01 ниже).
-  nsExec::ExecToStack '"$WINDIR\System32\WindowsPowerShell\v1.0\powershell.exe" -NoProfile -NonInteractive -Command "$$j=Start-Job -ScriptBlock { $$p=Get-Process -Name $\'Blitz Stats$\' -ErrorAction SilentlyContinue | Where-Object { $$_.Id -ne [int]$$env:BLITZ_LAUNCHER_PID -and $$_.Path -eq $$env:BLITZ_EXTRACT_EXE }; if ($$p) { exit 1 } else { exit 0 } }; if (Wait-Job $$j -Timeout 10) { exit (Receive-Job $$j) } else { Stop-Job $$j -Force; exit 2 }"'
+  ; таймаут = exit 20, распаковка сохраняется (П26DU-TD01 ниже).
+  nsExec::ExecToStack '"$WINDIR\System32\WindowsPowerShell\v1.0\powershell.exe" -NoProfile -NonInteractive -Command "$$j=Start-Job -ScriptBlock { $$p=Get-Process -Name $\'Blitz Stats$\' -ErrorAction SilentlyContinue | Where-Object { $$_.Id -ne [int]$$env:BLITZ_LAUNCHER_PID -and $$_.Path -eq $$env:BLITZ_EXTRACT_EXE }; if ($$p) { return 10 } else { return 0 } }; if (Wait-Job $$j -Timeout 10) { $$a=Receive-Job $$j; if ($$null -eq $$a) {exit 20}; exit $$a } else { Stop-Job $$j -Force; exit 20 }"'
   Pop $1
   Pop $2
-  ${If} $1 == 1
+  ${If} $1 == 10
     IntOp $RelaunchWaitTry $RelaunchWaitTry + 1
     ${If} $RelaunchWaitTry > 43200
       Goto cleanup_done
@@ -465,9 +517,10 @@ Section "Run"
   ${Else}
     ${If} $1 != 0
       ; П26DU-TD01: ошибка проверки (PowerShell недоступен, сбой
-      ; Get-Process, любой код кроме доказанных 1/0) — НЕ «процесса
+      ; Get-Process, любой код кроме доказанных 10/0) — НЕ «процесса
       ; нет»: распаковка сохраняется, уборка под возможным живым
       ; relaunch-экземпляром не делается.
+      !insertmacro InstallerLogLine fv_portable_relaunch_error "Portable: проверка relaunch-экземпляра код $1, распаковка $INSTDIR сохранена без уборки"
       Goto cleanup_done
     ${EndIf}
   ${EndIf}
