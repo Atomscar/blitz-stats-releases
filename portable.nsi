@@ -19,8 +19,11 @@ Unicode true
 ; end-to-end: OutFile/DisplayVersion/маркер — полная версия,
 ; VIProductVersion и версия exe — числовое ядро VERSION_NUMERIC.
 ; VERSION regex: ^\d+\.\d+\.\d+$ или с prerelease -beta.N, компоненты <=65535, без leading zero.
-; Разбор на этапе сборки через !searchparse /file (препроцессор NSIS
-; не умеет split строки напрямую); временный файл удаляется до !error.
+; Разбор на этапе сборки по строке, без временного файла:
+; на Windows-раннере временный файл разбора VERSION не удалялся
+; после файлового чтения (release-build #12, installer.nsi:70).
+; Строковый разбор файлов не создаёт: класс handle/антивирус/
+; read-only убран целиком, проверки VERSION ниже без ослабления.
 !define VERSION_NUMERIC "0.0.0"
 !define VERSION_PRE ""
 !if "${VERSION}" != "0.0.0-dev"
@@ -40,19 +43,12 @@ Unicode true
   !if "${VERSION_NOSPACE}" != "${VERSION}"
     !error "VERSION must not contain $ or spaces: ${VERSION}"
   !endif
-  !if /FileExists "${__FILEDIR__}/.blitz-version-portable.tmp"
-    !delfile "${__FILEDIR__}/.blitz-version-portable.tmp"
-  !endif
-  !appendfile "${__FILEDIR__}/.blitz-version-portable.tmp" "v=${VERSION};"
-  !searchparse /file "${__FILEDIR__}/.blitz-version-portable.tmp" "v=" VERSION_MAJOR "." VERSION_MINOR "." VERSION_PATCHREST ";"
-  !delfile "${__FILEDIR__}/.blitz-version-portable.tmp"
+  !searchparse "v=${VERSION};" "v=" VERSION_MAJOR "." VERSION_MINOR "." VERSION_PATCHREST ";"
   !searchreplace VERSION_PATCHREST_NODASH "${VERSION_PATCHREST}" "-" "."
   !if "${VERSION_PATCHREST_NODASH}" == "${VERSION_PATCHREST}"
     !define VERSION_PATCH "${VERSION_PATCHREST}"
   !else
-    !appendfile "${__FILEDIR__}/.blitz-version-portable.tmp" "v=${VERSION_PATCHREST};"
-    !searchparse /file "${__FILEDIR__}/.blitz-version-portable.tmp" "v=" VERSION_PATCH "-" VERSION_PRE_PARSED ";"
-    !delfile "${__FILEDIR__}/.blitz-version-portable.tmp"
+    !searchparse "v=${VERSION_PATCHREST};" "v=" VERSION_PATCH "-" VERSION_PRE_PARSED ";"
     !define /redef VERSION_PRE "${VERSION_PRE_PARSED}"
   !endif
   !if "${VERSION_MAJOR}" == ""
@@ -137,9 +133,7 @@ Unicode true
     !error "VERSION component >65535: ${VERSION}"
   !endif
   !if "${VERSION_PRE}" != ""
-    !appendfile "${__FILEDIR__}/.blitz-version-portable.tmp" "v=${VERSION_PRE};"
-    !searchparse /file "${__FILEDIR__}/.blitz-version-portable.tmp" "v=" VERSION_PRE_NAME "." VERSION_PRE_NUM ";"
-    !delfile "${__FILEDIR__}/.blitz-version-portable.tmp"
+    !searchparse "v=${VERSION_PRE};" "v=" VERSION_PRE_NAME "." VERSION_PRE_NUM ";"
     !if "${VERSION_PRE_NAME}" != "alpha"
       !if "${VERSION_PRE_NAME}" != "beta"
         !if "${VERSION_PRE_NAME}" != "rc"
