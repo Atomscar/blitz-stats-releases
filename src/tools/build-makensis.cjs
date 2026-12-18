@@ -60,10 +60,26 @@ function parseMakensisVersion(text) {
   return m ? [Number(m[1]), Number(m[2])] : null;
 }
 
+// Ф56Q (release-build #10): ENOENT называл только факт, не действие —
+// на windows-2025 NSIS не предустановлен, и по логу не было видно, чем
+// чинить. Отказ при ENOENT обязан называть установку закреплённого
+// NSIS 3.11 (tools/install-nsis.cjs, в CI каталог уходит в GITHUB_PATH).
+function makensisSpawnErrorMessage(error) {
+  const base = 'makensis не запускается: ' + (error?.message || String(error));
+  if (error?.code !== 'ENOENT') return base;
+  return (
+    base +
+    ' — makensis нет в PATH: поставь закреплённый NSIS 3.11 командой' +
+    ' node tools/install-nsis.cjs (в CI шаг release-build добавляет' +
+    ' каталог makensis.exe в PATH через GITHUB_PATH), локально добавь' +
+    ' каталог makensis.exe в PATH и проверь makensis -VERSION'
+  );
+}
+
 function checkMakensisVersion(spawn) {
   const run = spawn || spawnSync;
   const res = run('makensis', ['-VERSION'], { encoding: 'utf8', timeout: 30000 });
-  if (res.error) throw new Error('makensis не запускается: ' + res.error.message);
+  if (res.error) throw new Error(makensisSpawnErrorMessage(res.error));
   // ПLT11-230: exit != 0 — версия из stderr не доказана.
   if (res.status !== 0) {
     throw new Error('makensis -VERSION завершился с кодом ' + res.status);
@@ -551,7 +567,9 @@ function main(argv) {
     const { version, ok } = checkMakensisVersion();
     if (!ok) {
       // ПСЕК7-230: makensis >= 3.11 — гейт, а не предупреждение
-      // (CI ставит 3.11.0 через Chocolatey). Локальная VM с 3.09 —
+      // (CI: release-build ставит закреплённый 3.11 через
+      // tools/install-nsis.cjs, build-release — Chocolatey 3.11.0).
+      // Локальная VM с 3.09 —
       // только явный BLITZ_ALLOW_OLD_MAKENSIS=1, релиз так не собирается.
       const msg = '[makensis] makensis ' + version.join('.') + ' ниже требуемых 3.11 — обнови NSIS';
       if (process.env.BLITZ_ALLOW_OLD_MAKENSIS === '1') {
@@ -572,7 +590,7 @@ function main(argv) {
     timeout: 30 * 60 * 1000,
   });
   if (res.error) {
-    console.error('[makensis] spawn: ' + res.error.message);
+    console.error('[makensis] ' + makensisSpawnErrorMessage(res.error));
     process.exit(1);
   }
   if (res.status !== 0) process.exit(res.status === null ? 1 : res.status);
@@ -598,6 +616,7 @@ module.exports = {
   parseArgs,
   parseMakensisVersion,
   checkMakensisVersion,
+  makensisSpawnErrorMessage,
   checkAddSize,
   distSizeKB,
   expectedOutFile,

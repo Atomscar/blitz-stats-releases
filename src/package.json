@@ -20,6 +20,7 @@
     "build:installer": "node tools/build-makensis.cjs installer",
     "build:portable": "node tools/build-makensis.cjs portable",
     "gates:tools": "node tools/install-gate-tools.cjs",
+    "nsis:install": "node tools/install-nsis.cjs",
     "hooks:install": "lefthook install",
     "gates:process": "node tools/process-gates230.cjs --check-tree"
   },

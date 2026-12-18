@@ -135,3 +135,15 @@ test('Ф56P: Electron-форма VS_VERSION_INFO зелёная, seeded чужа
   assert.equal(peContainsVersion(exe, '2.3.0'), false);
   fs.rmSync(dir, { recursive: true, force: true });
 });
+
+test('Ф56Q: ENOENT makensis называет действие install-nsis, не только факт', () => {
+  const { checkMakensisVersion, makensisSpawnErrorMessage } = require('./build-makensis.cjs');
+  const enoent = Object.assign(new Error('spawnSync makensis ENOENT'), { code: 'ENOENT' });
+  assert.throws(
+    () => checkMakensisVersion(() => ({ error: enoent, status: null })),
+    /ENOENT.*node tools\/install-nsis\.cjs.*GITHUB_PATH/s,
+  );
+  assert.match(makensisSpawnErrorMessage(enoent), /NSIS 3\.11/);
+  const other = Object.assign(new Error('spawnSync makensis EACCES'), { code: 'EACCES' });
+  assert.doesNotMatch(makensisSpawnErrorMessage(other), /install-nsis/);
+});
