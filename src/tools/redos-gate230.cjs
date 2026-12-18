@@ -120,16 +120,36 @@ function regexploitVerdict(run) {
   const findings = out
     .split('\n')
     .filter((l) => /Worst-case complexity|Redos\(starriness/i.test(l));
+  // Ф57-F: одна находка Regexploit = две строки (Redos(...) +
+  // Worst-case); раньше гейт считал строки и удваивал число
+  // (346 строк = 173 записи). Считаем записи по Redos-строкам.
+  const records = findings.filter((l) => /Redos\(starriness/i.test(l)).length;
+  const recordCount = records || findings.length;
+  // Ф57-F: паттерны, которые Regexploit не смог распарсить, раньше
+  // молча выпадали из проверки; число видно в отчёте гейта.
+  const parseErrors = out.split('\n').filter((l) => /Error parsing:/.test(l)).length;
   if (!Number.isInteger(r.count) || r.count <= 0)
-    return { ok: false, findings, reason: '0 regex-литералов — проверять нечего, SKIP не зелёный' };
+    return {
+      ok: false,
+      findings,
+      parseErrors,
+      reason: '0 regex-литералов — проверять нечего, SKIP не зелёный',
+    };
   if (r.status !== 0)
     return {
       ok: false,
       findings,
+      parseErrors,
       reason: 'regexploit exit=' + String(r.status) + ' — краш не PASS',
     };
-  if (findings.length) return { ok: false, findings, reason: 'находки ReDoS: ' + findings.length };
-  return { ok: true, findings, reason: 'Regexploit чист по ' + r.count + ' литералам' };
+  if (findings.length)
+    return { ok: false, findings, parseErrors, reason: 'находки ReDoS: ' + recordCount };
+  return {
+    ok: true,
+    findings,
+    parseErrors,
+    reason: 'Regexploit чист по ' + r.count + ' литералам',
+  };
 }
 
 function main() {
@@ -159,7 +179,11 @@ function main() {
   for (const s of suspects)
     console.log('[redos] suspect ' + s.file + ' /' + s.pattern + '/' + s.flags);
   const bin = process.env.REGEXPLOIT_BIN || 'regexploit';
-  const input = all.map((r) => '/' + r.pattern + '/' + r.flags).join('\n') + '\n';
+  // Ф57-F: Regexploit ждёт сам паттерн; раньше подавался литерал
+  // /паттерн/флаги целиком — слэши и буквы флагов становились
+  // обязательными символами паттерна и плодили ложные находки
+  // (128 из 173 записей — артефакт хвоста /gi у dirPairZ).
+  const input = all.map((r) => r.pattern).join('\n') + '\n';
   const run = spawnSync(bin, ['-f', 'js'], { input, encoding: 'utf8', timeout: 300000 });
   if (run.error && run.error.code === 'ENOENT') {
     console.error('[redos] SKIP: regexploit не найден (pip install regexploit), гейт НЕ зелёный');
@@ -176,6 +200,14 @@ function main() {
     count: all.length,
   });
   for (const line of verdict.findings.slice(0, 50)) console.log('[redos] ' + line.trim());
+  if (verdict.parseErrors)
+    console.log(
+      '[redos] предупреждение: Regexploit не распарсил паттернов: ' +
+        verdict.parseErrors +
+        ' из ' +
+        all.length +
+        ' (они гейтом не проверены)',
+    );
   // Эвристика — только пре-фильтр для глаз; вердикт даёт Regexploit.
   if (!verdict.ok) {
     console.error('[redos] FAIL: ' + verdict.reason + ', baseline не поднимается без разбора');

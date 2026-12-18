@@ -25,6 +25,11 @@
       "name": "es5-ext",
       "expires": "2027-01-13",
       "reason": "Dev-only транзитив electronegativity-цепочки в tools/ci-tools: CI ставит --ignore-scripts (code-quality/security-extra-nightly), install-скрипт не исполняется, в установщик не попадает; новый скрипт вне списка = красный гейт"
+    },
+    {
+      "name": "fsevents",
+      "expires": "2027-01-13",
+      "reason": "Фаза57 фронтE: shared/package-lock.json, optionalDependency vite 8.4.2 (vitest 4.1.12, dev-only тесты shared), os=darwin, в установщик не попадает; install-скрипт — node-gyp rebuild нативного watcher только на macOS. Замена — апгрейдом vite/vitest, новый install-скрипт вне списка = красный гейт"
     }
   ]
 }

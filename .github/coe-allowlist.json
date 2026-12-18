@@ -1,4 +1,20 @@
 {
   "note": "Allowlist с датой истечения (ПСЕК1/ПTRUFFLE): истёкшая запись = красный гейт, не вечное исключение.",
-  "entries": []
+  "entries": [
+    {
+      "name": "pr-checks.yml:2",
+      "expires": "2027-01-13",
+      "reason": "Фаза57 фронтE: оба job advisory по решению в шапке workflow (п.38/39): commitlint и semantic PR title не блокируют мерж, коммиты свободные на русском; перевод в гейт — conventional стабильно 3+ месяца + ренумерация 1.0.0 + решение владельца. Маскирует только advisory-сигнал, релизный гейт не зависит"
+    },
+    {
+      "name": "security-extra.yml:2",
+      "expires": "2027-01-13",
+      "reason": "Фаза57 фронтE: ровно 2 coe поименно — шаг OSV-Scanner (exit 1 при находках, SARIF пишется и загружается следующим шагом; блокирующий OSV по src lockfile — security-nightly) и advisory npm audit полного dev-дерева src (блокирующий audit shipped/root/shared — соседний строгий шаг). Workflow информационный, в релизный гейт не входит (P2 (b)); coe у upload-sarif и betterleaks убраны как маскирующие инфра-провалы"
+    },
+    {
+      "name": "windows-smoke-test.yml:1",
+      "expires": "2027-01-13",
+      "reason": "Фаза57 фронтE: единственный coe — шаг Main-window screenshots (visual, no verdict, if: always): провал скриншотов не должен менять вердикт smoke; все содержательные шаги (install/E2E/offline/channel) строгие"
+    }
+  ]
 }

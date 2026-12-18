@@ -117,6 +117,23 @@ test('F4 redos verdict: exit!=0 и 0 литералов — не PASS', () => {
     false,
   );
   assert.equal(regexploitVerdict({ status: 0, stdout: '', stderr: '', count: 10 }).ok, true);
+  // Ф57-F: одна находка = две строки вывода, счёт — записи, не строки.
+  const oneRecord = regexploitVerdict({
+    status: 0,
+    stdout: 'Redos(starriness=3)\nWorst-case complexity: 3 (cubic)',
+    stderr: '',
+    count: 10,
+  });
+  assert.equal(oneRecord.ok, false);
+  assert.match(oneRecord.reason, /находки ReDoS: 1$/);
+  // Ф57-F: нераспарсенные паттерны считаются и видны, не молчат.
+  const withParse = regexploitVerdict({
+    status: 0,
+    stdout: 'Error parsing: (?<name>a)\nError parsing: \\p{L}',
+    stderr: '',
+    count: 10,
+  });
+  assert.equal(withParse.parseErrors, 2);
 });
 
 test('F5 collectReplayPaths: symlink-папка наружу и >64МБ не берутся', () => {

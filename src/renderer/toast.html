@@ -1105,7 +1105,7 @@ document.addEventListener('error', function (e) {
     if (countUpTimer) { clearInterval(countUpTimer); countUpTimer = null; }
     var liveEl = document.getElementById('live'); // П28JJ-ZT03: live прежнего аккаунта не объявляется
     if (liveEl) liveEl.textContent = '';
-    toast.innerHTML = ''; toast.className = ''; // П28MW28-MW10: DOM прежнего аккаунта/боя не остаётся
+    toast.replaceChildren(); toast.className = ''; // П28MW28-MW10: DOM прежнего аккаунта/боя не остаётся
     toast.title = '';
     if (window.confetti && window.confetti.reset) { try { window.confetti.reset(); } catch (e) { if (globalThis.__blitzNoteSwallowed) globalThis.__blitzNoteSwallowed(e); } }
   }

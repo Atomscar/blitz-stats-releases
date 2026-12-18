@@ -70,6 +70,11 @@
       "name": "whatwg-encoding",
       "expires": "2027-01-13",
       "reason": "Dev-only цепочка electronegativity 1.10.3 (последняя версия, пинит eslint ^7) в tools/ci-tools: в установщик не попадает, CI ставит --ignore-scripts; замена — апгрейдом electronegativity, новая deprecated вне списка = красный гейт"
+    },
+    {
+      "name": "git-raw-commits",
+      "expires": "2027-01-13",
+      "reason": "Фаза57 фронтE: корневой package-lock.json, транзитив @commitlint/read 20.5.0 (@commitlint/cli 20.5.3, dev-only инструменты репозитория), в установщик не попадает; deprecated в пользу @conventional-changelog/git-client, замена — апгрейдом commitlint upstream, новая deprecated вне списка = красный гейт"
     }
   ]
 }

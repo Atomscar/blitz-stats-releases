@@ -16,8 +16,9 @@
 # Code scanning в приватном репо требует платный Advanced Security).
 #
 # P2 (b) (11.12.2026, честно): этот workflow — ИНФОРМАЦИОННЫЙ, а не
-# гейт релиза: все его содержательные шаги стоят на continue-on-error
-# (см. ниже, node-tar), поэтому job зеленеет всегда и в gate
+# гейт релиза: находки OSV и полного dev-audit стоят на continue-on-error
+# поименно в .github/coe-allowlist.json (фаза57 фронтE; upload-sarif и
+# betterleaks инфра-провалы больше не маскируют), и в gate
 # build-release.yml он НЕ входит (там ждут только test.yml,
 # security.yml, gitleaks.yml и semgrep.yml). Вернуть его в гейт можно
 # только когда шаги станут строгими (см. комментарий у npm audit).
@@ -129,7 +130,9 @@ jobs:
         uses: github/codeql-action/upload-sarif@bd1677e6543e453c6fa94c1e3b3227af5a7d69d6 # v3.39.6
         with:
           sarif_file: osv.sarif
-        continue-on-error: true
+        # Фаза57 фронтE: continue-on-error убран — условие выше уже
+        # гарантирует файл и репозиторий, провал загрузки SARIF реальный
+        # и обязан краснеть, а не маскироваться.
 
       - name: npm audit — shipped/root/shared (High блокирует)
         # ИЗМЕНЕНИЕ ГЕЙТА (10 Dec 2026, честно и явно): шаг переведён
@@ -166,14 +169,15 @@ jobs:
   betterleaks:
     runs-on: ubuntu-latest
     timeout-minutes: 10
-    continue-on-error: true
+    # Фаза57 фронтE: job-level continue-on-error убран (дублировал
+    # step-level и маскировал checkout); находки скана advisory через
+    # || true в шаге, инфра-провалы (curl/sha256/tar) краснеют видимо.
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
           persist-credentials: false
           fetch-depth: 0
       - name: Betterleaks (advisory, сравнение с gitleaks)
-        continue-on-error: true
         run: |
           VERSION=1.10.1
           curl -sSfL "https://github.com/betterleaks/betterleaks/releases/download/v${VERSION}/betterleaks_${VERSION}_linux_x64.tar.gz" -o /tmp/betterleaks.tar.gz
