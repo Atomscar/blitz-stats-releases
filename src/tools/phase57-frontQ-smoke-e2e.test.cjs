@@ -101,11 +101,18 @@ test('Ф57-Q: спек использует актуальные локатор�
   assert.ok(spec.includes("locator('#btnWidgetWelcome')"), 'без ключа — welcome-кнопка');
   assert.ok(spec.includes("locator('#stOverlay h2:not(.lab)')"), 'заголовок настроек без .lab');
   assert.ok(!spec.includes("locator('#stOverlay h2')"), 'голый h2-селектор убран');
+  // Фронт R заменил выключение focus emulation (не удержалось в
+  // smoke #66) на main-процессный признак видимости поименно.
   assert.ok(
-    spec.includes("Emulation.setFocusEmulationEnabled', { enabled: false }"),
-    'focus emulation выключена для честного visibilityState',
+    !spec.includes('setFocusEmulationEnabled'),
+    'выключение focus emulation как признак убрано (фронт R)',
   );
-  assert.ok(spec.includes('.toBe(1);'), 'требование одного видимого окна не ослаблено');
+  assert.ok(
+    spec.includes(
+      'toEqual({ widgetMode: true, mainWindowVisible: false, widgetWindowVisible: true })',
+    ),
+    'плашка видима, главное скрыто — поименно, не ослаблено',
+  );
   assert.ok(spec.includes("res.reason).toBe('bad-key')"), 'fake-key ассертит bad-key');
   assert.ok(
     (spec.match(/searchPlayers\('KoJlu6pu_B_qpoKyce_', 'eu'\)/g) || []).length >= 2,

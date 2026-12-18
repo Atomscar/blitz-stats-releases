@@ -426,16 +426,14 @@ test.describe('smoke установленного .exe: главное окно'
       // По заголовку считать НЕЛЬЗЯ: после загрузки страницы <title>
       // «Blitz Stats» перетирает BrowserWindow title у обоих окон,
       // а порядок getAllWindows() зависит от платформы.
-      // CDP без main-процесса: окна = страницы контекста, видимость —
-      // document.visibilityState рендерера (скрытое окно = hidden).
-      const allWins = [];
-      for (const p of ctx.app.pages()) {
-        allWins.push({
-          visible: await p.evaluate(() => document.visibilityState === 'visible'),
-        });
-      }
-      expect(allWins).toHaveLength(1);
-      expect(allWins[0].visible).toBe(true);
+      // Фаза 57 фронт R: видимость — правда main-процесса
+      // (getState().mainWindowVisible = BrowserWindow.isVisible),
+      // а не document.visibilityState: под CDP focus emulation
+      // Playwright скрытое окно остаётся 'visible' (smoke #66).
+      expect(ctx.app.pages()).toHaveLength(1);
+      const visState = await page.evaluate(() => window.blitz.getState());
+      expect(visState.mainWindowVisible).toBe(true);
+      expect(visState.widgetWindowVisible).toBe(false);
     } finally {
       await closeApp(ctx);
     }
@@ -466,38 +464,27 @@ test.describe('smoke установленного .exe: главное окно'
     try {
       const page = ctx.mainPage;
       await page.locator('#btnWidget').click();
-      // CDP: состояние окон через страницы (title/visibilityState/
-      // innerWidth), main-процесса в CDP нет.
-      const winStates = async () => {
-        const out = [];
-        for (const p of ctx.app.pages()) {
-          out.push(
-            await p.evaluate(() => ({
-              title: document.title,
-              visible: document.visibilityState === 'visible',
-              bounds: { width: window.innerWidth },
-            })),
-          );
-        }
-        return out;
-      };
-      await expect.poll(async () => (await winStates()).length).toBe(2);
-      // Фаза 57 фронт Q: Playwright через CDP включает focus emulation —
-      // document.visibilityState скрытого главного окна остаётся
-      // 'visible' (smoke #65: visible=2 при mainWin.hide() в
-      // setWidgetMode). Выключаем эмуляцию на главной странице, чтобы
-      // visibilityState был настоящим; само скрытие не ослабляем:
-      // ниже по-прежнему требуем ровно одно видимое окно.
-      const cdpMain = await page.context().newCDPSession(page);
-      await cdpMain.send('Emulation.setFocusEmulationEnabled', { enabled: false });
+      // Фаза 57 фронт R: видимость окон — только правда main-процесса
+      // (getState().mainWindowVisible/widgetWindowVisible =
+      // BrowserWindow.isVisible). document.visibilityState под CDP
+      // focus emulation Playwright врёт: smoke #65/#66 на обеих
+      // ногах держал visible=2 все 15 с при mainWin.hide() в
+      // setWidgetMode, а выключение эмуляции фронтом Q не удержалось
+      // (Playwright возвращает её своими действиями). Требование не
+      // ослаблено, а усилено поименно: ровно две страницы, плашка
+      // видима, главное окно скрыто — каждое по отдельному признаку.
+      const winVis = () =>
+        page.evaluate(() =>
+          window.blitz.getState().then((st) => ({
+            widgetMode: st.widgetMode,
+            mainWindowVisible: st.mainWindowVisible,
+            widgetWindowVisible: st.widgetWindowVisible,
+          })),
+        );
+      await expect.poll(async () => ctx.app.pages().length, { timeout: 15000 }).toBe(2);
       await expect
-        .poll(async () => page.evaluate(() => window.blitz.getState().then((st) => st.widgetMode)))
-        .toBe(true);
-      // Виджет появляется не мгновенно: на медленных раннерах Windows
-      // окно создаётся дольше 5 с (таймаут по умолчанию) — 15 с.
-      await expect
-        .poll(async () => (await winStates()).filter((w) => w.visible).length, { timeout: 15000 })
-        .toBe(1);
+        .poll(winVis, { timeout: 15000 })
+        .toEqual({ widgetMode: true, mainWindowVisible: false, widgetWindowVisible: true });
       // Гонка: BrowserWindow уже существует (полл выше видит 2 окна),
       // а его CDP-цель ещё не подключена — app.windows() может вернуть
       // только главное окно, и widget окажется undefined (TypeError на
@@ -518,25 +505,12 @@ test.describe('smoke установленного .exe: главное окно'
       // гонка: на Linux успевает (тест зелёный), на Windows CI — нет
       // (main.visible остаётся false). .w-item — всегда не-кнопка.
       await widget.locator('.w-item').first().dblclick();
+      // Двойной клик возвращает главное окно и прячет плашку — тот же
+      // main-процессный признак поименно, не visibilityState.
       await expect
-        .poll(
-          async () => {
-            const states = await winStates();
-            // Главное окно — по размеру (1120×780), НЕ по заголовку: после
-            // загрузки страницы <title> «Blitz Stats» стоит у обоих окон
-            // (в 2.2.5 виджет ставит свой заголовок, но на 2.2.4 его нет),
-            // а find по заголовку возвращает первое окно в списке, порядок
-            // которого зависит от платформы/фокуса — это и роняло тест.
-            const main = states.find((w) => w.bounds && w.bounds.width >= 1000);
-            return main ? main.visible : false;
-          },
-          { timeout: 15000 },
-        )
-        .toBe(true);
+        .poll(winVis, { timeout: 15000 })
+        .toEqual({ widgetMode: false, mainWindowVisible: true, widgetWindowVisible: false });
       await expect(page.locator('#tabSession')).toBeVisible();
-      await expect
-        .poll(async () => page.evaluate(() => window.blitz.getState().then((st) => st.widgetMode)))
-        .toBe(false);
     } finally {
       await closeApp(ctx);
     }

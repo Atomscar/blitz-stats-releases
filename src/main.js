@@ -6998,7 +6998,7 @@ function getState(opts) {
     }), // ПDH1119D15-ZC01
     slogan: P1Features.SLOGAN,
     lestaNote: P1Features.LESTA_NOTE,
-    widgetMode,
+    widgetMode, mainWindowVisible: !!(mainWin && !mainWin.isDestroyed() && mainWin.isVisible()), widgetWindowVisible: !!(widgetWin && !widgetWin.isDestroyed() && widgetWin.isVisible()), // Ф57-R
     quests: widgetOnly ? null : safeQuests(coreStats),
     // Пакет 6е: только снимки своего аккаунта (локальные+серверные) и
     // игровой день вместо UTC-отсечки; санитизация пакета 5б сохранена.

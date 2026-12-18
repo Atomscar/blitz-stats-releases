@@ -4408,8 +4408,27 @@ async function invitePersistedInPage() {
     return { onboardingShow: null, tourDone: false, error: String(e?.message || e) };
   }
 }
-function pageVisibilityInPage() {
-  return { hidden: document.hidden, visibilityState: document.visibilityState };
+async function pageVisibilityInPage() {
+  // Фаза 57 фронт R: видимость окон — правда main-процесса
+  // (getState().mainWindowVisible/widgetWindowVisible), а не
+  // document.hidden: под CDP focus emulation скрытое главное окно
+  // остаётся 'visible' (smoke #66), и mainHidden/restore врали.
+  // document.hidden остаётся только fallback для старого exe без полей.
+  let mainWindowVisible = null;
+  let widgetWindowVisible = null;
+  try {
+    const s = await window.blitz.getState();
+    if (typeof s?.mainWindowVisible === 'boolean') mainWindowVisible = s.mainWindowVisible;
+    if (typeof s?.widgetWindowVisible === 'boolean') widgetWindowVisible = s.widgetWindowVisible;
+  } catch (_) {
+    /* fallback ниже */
+  }
+  return {
+    hidden: document.hidden,
+    visibilityState: document.visibilityState,
+    mainWindowVisible,
+    widgetWindowVisible,
+  };
 }
 async function restoreMainWindowInPage() {
   try {
@@ -4774,14 +4793,25 @@ async function clickNamedEffectControl(win, item, opts, snapshotOpts, addProblem
             evalTimeoutMs,
             'inventory widget visibility ' + label,
           );
-          widgetHidden = !!vis?.hidden;
+          widgetHidden =
+            vis?.widgetWindowVisible === false
+              ? true
+              : vis?.widgetWindowVisible === true
+                ? false
+                : !!vis?.hidden;
         } catch (_) {
           widgetHidden = null;
         }
       }
       let mainHidden = null;
       try {
-        mainHidden = !!(await evaluate(pageVisibilityInPage, 'main visibility'))?.hidden;
+        const mainVis = await evaluate(pageVisibilityInPage, 'main visibility');
+        mainHidden =
+          mainVis?.mainWindowVisible === false
+            ? true
+            : mainVis?.mainWindowVisible === true
+              ? false
+              : !!mainVis?.hidden;
       } catch (_) {
         mainHidden = null;
       }
@@ -4826,7 +4856,17 @@ async function clickNamedEffectControl(win, item, opts, snapshotOpts, addProblem
       const back = await pollInventoryProbe(
         async () => {
           const vis = await evaluate(pageVisibilityInPage, 'main visibility after restore');
-          return { done: vis?.hidden === false, hidden: vis?.hidden ?? null };
+          return {
+            done:
+              vis?.mainWindowVisible === true ||
+              (vis?.mainWindowVisible == null && vis?.hidden === false),
+            hidden:
+              vis?.mainWindowVisible === false
+                ? true
+                : vis?.mainWindowVisible === true
+                  ? false
+                  : (vis?.hidden ?? null),
+          };
         },
         restoreMs,
         pollMs,
