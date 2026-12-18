@@ -580,6 +580,116 @@ test('Ф56L seeded: ресемпл фона зелёный поименно, г�
   );
 });
 
+test('Ф56M seeded: светлый перекошенный ресемпл зелёный поименно, перекраска и локальное красные', () => {
+  const D = require('./screenshot-diff.cjs');
+  // Перекос как gate72 light: плитки обоих знаков 7:3 (баланс
+  // ~0,30, |net|/abs ~0,40), величина малая (3 px delta=1 на
+  // плитку: среднее L1/плитку ~9, плитка-канал 3).
+  const skewed = (name, pxPerTile) => ({
+    [name]: D.describe(
+      encodePng(1008, 681, (raw, w) => {
+        for (let ty = 0; ty < 681; ty += 16) {
+          for (let tx = 0; tx < 1008; tx += 16) {
+            if (tx < 96 && ty < 96) continue;
+            const tileIndex = (ty / 16) * 63 + tx / 16;
+            const delta = tileIndex % 10 < 7 ? 1 : -1;
+            for (let k = 0; k < pxPerTile; k++) {
+              const i = (ty + k) * (1 + w * 3) + 1 + tx * 3;
+              raw[i] += delta;
+              raw[i + 1] += delta;
+              raw[i + 2] += delta;
+            }
+          }
+        }
+      }),
+      name,
+    ),
+  });
+  const lightName = 'screen-main-theme-light.png';
+  const lightBase = D.describe(encodePng(1008, 681), lightName);
+  assert.equal(D.bgResampleLightFrameFor(lightName), true);
+  assert.equal(D.bgResampleLightFrameFor('screen-main-theme-premium.png'), false);
+  const lightSkewed = skewed(lightName, 3);
+  const facts = D.aaCompare(lightSkewed[lightName], lightBase, lightName);
+  // Форма фронта L перекос не проходит (баланс и net вне её
+  // порогов), светлая форма M — проходит поименно.
+  assert.ok(facts.bgResample.signBalance.some((v) => v < D.BG_RESAMPLE_SIGN_BALANCE_MIN));
+  assert.ok(facts.bgResample.netRatio.some((v) => v > D.BG_RESAMPLE_NET_RATIO_MAX));
+  assert.ok(
+    facts.bgResample.signBalance.every((v) => v >= D.BG_RESAMPLE_LIGHT_SIGN_BALANCE_MIN),
+    JSON.stringify(facts.bgResample),
+  );
+  assert.ok(facts.bgResample.netRatio.every((v) => v <= D.BG_RESAMPLE_LIGHT_NET_RATIO_MAX));
+  assert.ok(facts.bgResample.avgTileL1 <= D.BG_RESAMPLE_LIGHT_AVG_TILE_L1_MAX);
+  assert.ok(facts.outsideLogo.maxTileChannel <= D.BG_RESAMPLE_LIGHT_TILE_CHANNEL_MAX);
+  assert.equal(facts.bgResampleOnly, true);
+  assert.equal(facts.bgResample.form, 'light-skewed');
+  const lightDiff = D.diffManifest(lightSkewed, { [lightName]: lightBase });
+  assert.deepEqual(lightDiff.problems, []);
+  assert.deepEqual(lightDiff.bgResample, [lightName]);
+  // Перекраска одного знака той же плотности на light (альфа
+  // вуали/яркость): баланс 0, |net|/abs 1 — красная поименно,
+  // светлая форма реальное изменение не маскирует.
+  const brighten = {
+    [lightName]: D.describe(
+      encodePng(1008, 681, (raw, w) => {
+        for (let ty = 0; ty < 681; ty += 16) {
+          for (let tx = 0; tx < 1008; tx += 16) {
+            if (tx < 96 && ty < 96) continue;
+            for (let k = 0; k < 3; k++) {
+              const i = (ty + k) * (1 + w * 3) + 1 + tx * 3;
+              raw[i] += 1;
+              raw[i + 1] += 1;
+              raw[i + 2] += 1;
+            }
+          }
+        }
+      }),
+      lightName,
+    ),
+  };
+  const brightenFacts = D.aaCompare(brighten[lightName], lightBase, lightName);
+  assert.equal(brightenFacts.bgResampleOnly, false);
+  assert.equal(brightenFacts.bgResample.form, null);
+  assert.equal(D.diffManifest(brighten, { [lightName]: lightBase }).problems.length, 1);
+  // Тот же перекос на тёмной теме: светлой формы там нет,
+  // форма L перекос не пропускает — красный как раньше.
+  const premiumName = 'screen-main-theme-premium.png';
+  const premiumBase = D.describe(encodePng(1008, 681), premiumName);
+  const premiumSkewed = skewed(premiumName, 3);
+  assert.equal(
+    D.aaCompare(premiumSkewed[premiumName], premiumBase, premiumName).bgResampleOnly,
+    false,
+  );
+  assert.equal(D.diffManifest(premiumSkewed, { [premiumName]: premiumBase }).problems.length, 1);
+  // Перекос сильнее светлой величины (16 px/плитку: среднее
+  // L1/плитку ~48 > 16) на light — красный: компенсация
+  // величиной обязательна, не декорация.
+  const strongSkewed = skewed(lightName, 16);
+  const strongFacts = D.aaCompare(strongSkewed[lightName], lightBase, lightName);
+  assert.ok(strongFacts.bgResample.avgTileL1 > D.BG_RESAMPLE_LIGHT_AVG_TILE_L1_MAX);
+  assert.equal(strongFacts.bgResampleOnly, false);
+  assert.equal(D.diffManifest(strongSkewed, { [lightName]: lightBase }).problems.length, 1);
+  // Локальное изменение на light (блок 32x32 вне масок) —
+  // красное по числу плиток, класс его не накрывает.
+  const local = {
+    [lightName]: D.describe(
+      encodePng(1008, 681, (raw, w) => {
+        for (let y = 300; y < 332; y++)
+          for (let x = 300; x < 332; x++) {
+            const i = y * (1 + w * 3) + 1 + x * 3;
+            raw[i] = 200;
+            raw[i + 1] = 200;
+            raw[i + 2] = 200;
+          }
+      }),
+      lightName,
+    ),
+  };
+  assert.equal(D.aaCompare(local[lightName], lightBase, lightName).bgResampleOnly, false);
+  assert.equal(D.diffManifest(local, { [lightName]: lightBase }).problems.length, 1);
+});
+
 test('Ф56B seeded: маска возраста под максимум суффикса, legacy-эталон без большого L1', () => {
   const D = require('./screenshot-diff.cjs');
   const name = 'screen-main-theme-ice.png';

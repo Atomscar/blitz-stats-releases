@@ -107,6 +107,34 @@
 // по числу плиток и плитка-каналу. Вердикт поименно
 // bgResampleOnly, в diffManifest — отдельный список bgResample,
 // не тихий aaOnly.
+// Фаза 56 фронт M: светлая форма того же класса поименно
+// только для кадров темы light (gate/all #72 против эталонов,
+// buyer #64 зелёный на той же голове 44e191d, аудит ok=true).
+// Один кадр windows-2025 screen-main-theme-light.png: вне
+// логотипа L1=14805, плиток 1466, плитка-канал max=50, среднее
+// L1/плитку 10,1 — глобальность и величина формы фронта L
+// пройдены, но баланс знаков плиток 0,302/0,353/0,307 (порог
+// 0,35) и |net|/abs 0,445/0,373/0,402 (порог 0,25) — нет.
+// Попиксельно против зелёного buyer #64: изменено 19156 px вне
+// масок, все дельты ровно 1, оба знака (плюс/минус по каналам
+// примерно 4789/2473, 4305/2556, 4573/2600), сдвиг 0
+// (корреляция ±1 px хуже на три порядка), изменения в светлой
+// зоне фона (яркость 192..255: 19062 из 19156 px), тёмный
+// текст и белые карточки неизменны. Фон light — city_day_4k
+// под белой вуалью rgba(238,241,245,.80-.92): от картинки
+// остаётся 8-20%, ресемпл даёт только delta=1, а округление
+// вуали перекашивает знаки в плюс — у тёмных тем такого
+// перекоса нет (premium того же gate #72: баланс 0,456-0,497,
+// |net|/abs <=0,075, форма L зелёная как раньше). Поэтому не
+// подъём порогов формы L, а вторая поименная форма только
+// theme-light с компенсацией величиной: среднее L1/плитку
+// <=16 и плитка-канал <=64 (в разы строже формы L: 64 и 768)
+// при балансе >=0,25 и |net|/abs <=0,50. Перекраска одного
+// знака (баланс ~0, |net|/abs ~1) краснеет и на light;
+// перекошенная форма на тёмной теме краснеет поименно;
+// локальное изменение краснеет по числу плиток/плитка-каналу.
+// Форма вердикта названа в bgResample.form: balanced (L) или
+// light-skewed (M).
 // Запуск: node tools/screenshot-diff.cjs --dir shots --runner windows-2022
 //         node tools/screenshot-diff.cjs --dir shots --manifest etalons.json
 //         node tools/screenshot-diff.cjs --dir shots --manifest cand.json --update
@@ -165,6 +193,17 @@ const BG_RESAMPLE_AVG_TILE_L1_MAX = 64;
 const BG_RESAMPLE_TILE_CHANNEL_MAX = 768;
 const BG_RESAMPLE_SIGN_BALANCE_MIN = 0.35;
 const BG_RESAMPLE_NET_RATIO_MAX = 0.25;
+
+// Ф56M: светлая форма класса только для кадров theme-light
+// (см. шапку). Замер gate72: плиток 1466, среднее L1/плитку
+// 10,1, плитка-канал max=50, баланс знаков 0,302-0,353,
+// |net|/abs 0,373-0,445. Перекос знаков компенсирован
+// величиной в разы строже формы L (среднее 16 против 64,
+// плитка-канал 64 против 768); пороги формы L не подняты.
+const BG_RESAMPLE_LIGHT_AVG_TILE_L1_MAX = 16;
+const BG_RESAMPLE_LIGHT_TILE_CHANNEL_MAX = 64;
+const BG_RESAMPLE_LIGHT_SIGN_BALANCE_MIN = 0.25;
+const BG_RESAMPLE_LIGHT_NET_RATIO_MAX = 0.5;
 
 // Поименные исключения из эталонов с причиной (Ф55 фронт C).
 // Исключённый снимок в манифесте = FAIL, в каталоге снимков =
@@ -254,6 +293,16 @@ function headerLogoTileRectFor(name) {
   return /^screen-(main|vehicles|session|progress|games)-theme-[a-z]+\.png$/.test(n)
     ? HEADER_LOGO_TILE_RECT
     : null;
+}
+
+// Ф56M: кадры светлой формы ресемпла поименно — только тема
+// light (белая вуаль над city_day, см. шапку). Тёмные темы
+// светлой формы не получают: их ресемпл сбалансирован и
+// обязан проходить форму фронта L как раньше.
+function bgResampleLightFrameFor(name) {
+  return /^screen-(main|vehicles|session|progress|games)-theme-light\.png$/.test(
+    String(name || ''),
+  );
 }
 
 // Фаза 55 фронт I: сериализация манифеста в biome-формате.
@@ -570,16 +619,34 @@ function aaCompare(cur, ref, name) {
     signBalance,
     netRatio,
     avgTileL1: outsideLogo.changedTiles ? outsideLogo.totalL1 / outsideLogo.changedTiles : 0,
+    form: null,
   };
-  const bgResampleOnly = !!(
+  // Ф56M: две поименные формы одного класса (см. шапку):
+  // balanced фронта L для всех тематических кадров и
+  // light-skewed только theme-light с величиной в разы
+  // строже. Глобальность и бюджет логотипа общие.
+  const bgResampleGlobal = !!(
     logoRect &&
     logoRaster.withinBudget &&
-    outsideLogo.changedTiles >= BG_RESAMPLE_MIN_CHANGED_TILES &&
+    outsideLogo.changedTiles >= BG_RESAMPLE_MIN_CHANGED_TILES
+  );
+  const bgResampleBalanced = !!(
+    bgResampleGlobal &&
     outsideLogo.maxTileChannel <= BG_RESAMPLE_TILE_CHANNEL_MAX &&
     bgResample.avgTileL1 <= BG_RESAMPLE_AVG_TILE_L1_MAX &&
     signBalance.every((value) => value >= BG_RESAMPLE_SIGN_BALANCE_MIN) &&
     netRatio.every((value) => value <= BG_RESAMPLE_NET_RATIO_MAX)
   );
+  const bgResampleLightSkewed = !!(
+    bgResampleGlobal &&
+    bgResampleLightFrameFor(name) &&
+    outsideLogo.maxTileChannel <= BG_RESAMPLE_LIGHT_TILE_CHANNEL_MAX &&
+    bgResample.avgTileL1 <= BG_RESAMPLE_LIGHT_AVG_TILE_L1_MAX &&
+    signBalance.every((value) => value >= BG_RESAMPLE_LIGHT_SIGN_BALANCE_MIN) &&
+    netRatio.every((value) => value <= BG_RESAMPLE_LIGHT_NET_RATIO_MAX)
+  );
+  bgResample.form = bgResampleBalanced ? 'balanced' : bgResampleLightSkewed ? 'light-skewed' : null;
+  const bgResampleOnly = bgResampleBalanced || bgResampleLightSkewed;
   return {
     totalL1,
     maxTileChannel,
@@ -831,7 +898,7 @@ if (require.main === module) {
     console.log(
       name +
         ': вне масок только растровый ресемпл фона темы в поименной ' +
-        'знаковой форме фронта L (глобально, баланс знаков плиток, ' +
+        'знаковой форме фронтов L/M (глобально, баланс знаков плиток, ' +
         'среднее L1/плитку и плитка-канал в порогах класса) — зелёно',
     );
   for (const name of excluded)
@@ -892,4 +959,9 @@ module.exports = {
   BG_RESAMPLE_TILE_CHANNEL_MAX,
   BG_RESAMPLE_SIGN_BALANCE_MIN,
   BG_RESAMPLE_NET_RATIO_MAX,
+  BG_RESAMPLE_LIGHT_AVG_TILE_L1_MAX,
+  BG_RESAMPLE_LIGHT_TILE_CHANNEL_MAX,
+  BG_RESAMPLE_LIGHT_SIGN_BALANCE_MIN,
+  BG_RESAMPLE_LIGHT_NET_RATIO_MAX,
+  bgResampleLightFrameFor,
 };
