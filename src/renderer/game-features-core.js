@@ -320,7 +320,7 @@
   var p1Cache = null;
   function p1() {
     if (p1Cache) return p1Cache;
-    if (root && root.P1Features) p1Cache = root.P1Features;
+    if (root?.P1Features) p1Cache = root.P1Features;
     else if (typeof require === 'function') {
       try {
         p1Cache = require('./p1-features.js');
@@ -333,7 +333,7 @@
   var p1Fn = (name) =>
     function () {
       var m = p1();
-      return m && m[name] ? m[name].apply(null, arguments) : null;
+      return m?.[name] ? m[name].apply(null, arguments) : null;
     };
   var normalCdf = p1Fn('normalCdf');
   var percentileApprox = p1Fn('percentileApprox');

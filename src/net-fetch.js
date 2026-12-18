@@ -64,7 +64,7 @@ function createNetFetch(deps) {
     // П26DO-SK01: отмена во время ожидания гейта прерывает ожидание
     // до резерва слота; гейт получает сигнал третьим аргументом и
     // в токене дедлайна (обёртки вида (u, deadline) его не теряют).
-    if (signal && signal.aborted) throw abortedError();
+    if (signal?.aborted) throw abortedError();
     if (!rateGate) return;
     let limited;
     try {
@@ -96,7 +96,7 @@ function createNetFetch(deps) {
         if (onPredAbort && signal && typeof signal.removeEventListener === 'function')
           signal.removeEventListener('abort', onPredAbort);
       }
-      if (signal && signal.aborted) throw abortedError(); // DH1404D16-ZDU02
+      if (signal?.aborted) throw abortedError(); // DH1404D16-ZDU02
     } catch (e) {
       // JP01-230: фейковый timeout с секретом в detail — не наш: наш timeout чист, грязный заменяем чистым timeout.
       if (e && e.code === 'ETIMEDOUT' && e.message === 'timeout')
@@ -148,7 +148,7 @@ function createNetFetch(deps) {
       if (onGateAbort && signal && typeof signal.removeEventListener === 'function')
         signal.removeEventListener('abort', onGateAbort);
     }
-    if (signal && signal.aborted) throw abortedError(); // П26DO-SK01
+    if (signal?.aborted) throw abortedError(); // П26DO-SK01
     // ПЛИМ230: false от гейта (дедлайн очереди) и истечение бюджета — один честный отказ, а не отправка без слота.
     if (granted === false) throw localRateLimitError();
     if (granted && typeof granted === 'object' && granted.queueRetryAfterMs > 0)
@@ -226,17 +226,17 @@ function createNetFetch(deps) {
           resRef = res;
           // Обрыв посреди тела: 'end' не придёт, req 'error' может не сработать, а сокетный таймаут на уничтоженном сокете не выстрелит — без этих обработчиков промис висел навсегда.
           res.on('error', (e) => {
-            if (errorResponseFail && !(opts.signal && opts.signal.aborted)) errorResponseFail();
-            else fail(e && e.message ? e : bodyAbortedError());
+            if (errorResponseFail && !opts.signal?.aborted) errorResponseFail();
+            else fail(e?.message ? e : bodyAbortedError());
           }); // обрыв тела ошибки — статус и Retry-After целы
           res.on('aborted', () => {
-            if (errorResponseFail && !(opts.signal && opts.signal.aborted)) errorResponseFail();
-            else fail(opts.signal && opts.signal.aborted ? abortedError() : bodyAbortedError());
+            if (errorResponseFail && !opts.signal?.aborted) errorResponseFail();
+            else fail(opts.signal?.aborted ? abortedError() : bodyAbortedError());
           });
           res.on('close', () => {
             if (!settled && !res.complete) {
-              if (errorResponseFail && !(opts.signal && opts.signal.aborted)) errorResponseFail();
-              else fail(opts.signal && opts.signal.aborted ? abortedError() : bodyAbortedError());
+              if (errorResponseFail && !opts.signal?.aborted) errorResponseFail();
+              else fail(opts.signal?.aborted ? abortedError() : bodyAbortedError());
             }
           });
           if (
@@ -264,7 +264,7 @@ function createNetFetch(deps) {
           if (
             !(res.statusCode >= 200 && res.statusCode < 300) ||
             res.statusCode === 206 ||
-            (res.headers && res.headers['content-range'])
+            res.headers?.['content-range']
           ) {
             // Тело ошибки читаем ограниченно и РАСПАКОВЫВАЕМ как успешное: gzip-429 раньше терял код WG (REQUEST_LIMIT_EXCEEDED) и классификатор видел голый 'HTTP 429'.
             let errDecoders = [];
@@ -327,7 +327,7 @@ function createNetFetch(deps) {
           }
           // 200 text/html (логин/капча прокси) и пустой 204 — не JSON: честная parse-ошибка, а не мусор в JSON.parse вызывающего. FQ20-230:
           // media type — до ';': note="text/html" у JSON не отказ.
-          const ctype = String((res.headers && res.headers['content-type']) || '')
+          const ctype = String(res.headers?.['content-type'] || '')
             .toLowerCase()
             .split(';')[0]
             .trim();
@@ -416,13 +416,13 @@ function createNetFetch(deps) {
           globalThis.__blitzNoteSwallowed(_e);
       }
       req.on('error', (e) => {
-        if (errorResponseFail && !(opts.signal && opts.signal.aborted)) errorResponseFail();
+        if (errorResponseFail && !opts.signal?.aborted) errorResponseFail();
         else fail(e);
       });
       req.on('close', () => {
         // Сокет закрылся до ответа и без 'error' — тоже завершаем промис.
         if (!settled && !gotResponse)
-          fail(opts.signal && opts.signal.aborted ? abortedError() : bodyAbortedError()); // ПDH0126D16-TC01
+          fail(opts.signal?.aborted ? abortedError() : bodyAbortedError()); // ПDH0126D16-TC01
       });
       if (opts.method === 'POST') {
         try {
@@ -442,7 +442,7 @@ function createNetFetch(deps) {
     for (let depth = 0; ; depth++) {
       // NM2238-C F7: один логический запрос — один слот гейта; редирект того же origin слот заново не тратит.
       if (depth === 0) await waitRateGate(current.toString(), deadlineAt, signal); // П26DO-SK01
-      if (signal && signal.aborted) throw abortedError(); // DH1504-IZ06
+      if (signal?.aborted) throw abortedError(); // DH1504-IZ06
       if (Date.now() >= deadlineAt) throw timeoutError();
       const r = await requestOnce(
         {
@@ -503,7 +503,7 @@ function createNetFetch(deps) {
       typeof timeoutMs === 'number' && timeoutMs > 0 && Number.isFinite(timeoutMs)
         ? Math.min(timeoutMs, 2147483647)
         : 12000;
-    if (signal && signal.aborted) throw abortedError(); // DH1619-KF02: отменённый не создаёт и не присоединяется
+    if (signal?.aborted) throw abortedError(); // DH1619-KF02: отменённый не создаёт и не присоединяется
     const entry = inflightGet.get(key);
     if (!entry || entry.dead) {
       const liveExtraZCF = joinLiveExtra(inflightGetExtra, key, timeout, signal);
@@ -635,7 +635,7 @@ function createNetFetch(deps) {
     const deadlineAt = deadlineFor(timeoutMs);
     const urlObj = parseHttpUrl(url);
     await waitRateGate(urlObj.toString(), deadlineAt, signal); // П26DO-SK01
-    if (signal && signal.aborted) throw abortedError(); // П26DN-SG02
+    if (signal?.aborted) throw abortedError(); // П26DN-SG02
     if (Date.now() >= deadlineAt) throw timeoutError();
     const r = await requestOnce(
       {
@@ -682,7 +682,7 @@ function createNetFetch(deps) {
       typeof timeoutMs === 'number' && timeoutMs > 0 && Number.isFinite(timeoutMs)
         ? Math.min(timeoutMs, 2147483647)
         : 12000;
-    if (signal && signal.aborted)
+    if (signal?.aborted)
       throw abortedError(); /* ПDH1546D16-ZEZ03 отменённый не создаёт и не присоединяется */
     const entry = inflightPost.get(key);
     if (!entry || entry.dead) {

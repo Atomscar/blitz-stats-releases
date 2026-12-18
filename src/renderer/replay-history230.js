@@ -424,14 +424,14 @@
           excludedTraining++;
           return false;
         }
-        if (isUnknownRoom && isUnknownRoom(r)) {
+        if (isUnknownRoom?.(r)) {
           excludedUnknownRoom++;
           return false;
         }
         /* DH2034D16-ZIK02: аномальный бой исключён из rows/total тем же
            счётчиком, что aggregate итога, — экран не показывает два
            разных числа боёв без объяснения. */
-        if (isAnomalousRV && isAnomalousRV(r)) {
+        if (isAnomalousRV?.(r)) {
           excludedAnomalous++;
           return false;
         }
@@ -499,8 +499,8 @@
       const asc = sorted(feed, false).filter(
         (r) =>
           !isTraining(r) &&
-          !(isUnknownRoom && isUnknownRoom(r)) &&
-          !(isAnomalousRV && isAnomalousRV(r)) &&
+          !isUnknownRoom?.(r) &&
+          !isAnomalousRV?.(r) &&
           safeGet(r, 'foreign') !== true &&
           tsOf(r) <= nowMs + 300000 /* DH1126D16-ZBR03 аномальный бой не мостит архив сессий */,
       ); // П24BL-NK01 чужие бои не своя сессия

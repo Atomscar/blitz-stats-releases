@@ -94,7 +94,7 @@
         var k = el.getAttribute('data-flash-key');
         if (k) return k;
       }
-      if (el && el.id) return '#' + el.id;
+      if (el?.id) return '#' + el.id;
     } catch (_e) {
       /* нет DOM */ noteSwallowed(_e);
     }
@@ -119,7 +119,7 @@
     return out;
   }
   function flashChanged(doc, prev) {
-    if (!prev || !prev.length) return 0;
+    if (!prev?.length) return 0;
     var n = 0;
     try {
       var nodes = doc.querySelectorAll('.val');
@@ -276,7 +276,7 @@
           // ПАW6-230: catch на всех трёх промисах VT, включая
           // updateCallbackDone — иначе unhandled rejection.
           ['ready', 'finished', 'updateCallbackDone'].forEach((name) => {
-            if (vt && vt[name] && typeof vt[name].catch === 'function')
+            if (vt?.[name] && typeof vt[name].catch === 'function')
               vt[name].catch(() => {
                 bumpSwallowed();
               });

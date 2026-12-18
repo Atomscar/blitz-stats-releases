@@ -365,7 +365,7 @@ function pickGameWindowSource(sources) {
     if (clean[0] !== exact[0] && cleanArea > 0 && cleanArea >= exactArea * 2) return clean[0].s;
     return exact[0].s;
   }
-  return (exact[0] || clean[0] || {}).s || null;
+  return (exact[0] || clean[0])?.s || null;
 }
 
 // Качество кадра по bitmap (BGRA): пустой/чёрный/однотонный кадр —

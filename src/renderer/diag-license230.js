@@ -51,11 +51,10 @@ window.diagnosticsHtml = function diagnosticsHtml() {
     Array.isArray(d.recoveryNotices) && d.recoveryNotices.length
       ? `<div class="hint" style="margin-top:8px">${d.recoveryNotices.map((x) => '✓ ' + escHtml(x)).join('<br>')}</div>`
       : '';
-  const safeHtml =
-    d.safeMode && d.safeMode.active
-      ? `<div class="hint" style="margin-top:8px">⚠ ${escHtml(d.safeMode.userText || '')}</div>`
-      : '';
-  const expl = d.explanation && d.explanation.explanation ? d.explanation : null;
+  const safeHtml = d.safeMode?.active
+    ? `<div class="hint" style="margin-top:8px">⚠ ${escHtml(d.safeMode.userText || '')}</div>`
+    : '';
+  const expl = d.explanation?.explanation ? d.explanation : null;
   const explHtml = expl
     ? `<div class="card" style="margin-top:10px;padding:10px 12px">
     <div class="lab">Объяснение диагноза ${expl.source === 'local' ? '· локально по правилам' : expl.source === 'cache' ? '· из кэша' : '· ИИ-шлюз'}</div>
@@ -116,9 +115,9 @@ window.diagnosticsHtml = function diagnosticsHtml() {
             ': знак ' +
             fmt(x.mark) +
             ', сырые значения — tanks/stats: ' +
-            fmt(x.raw && x.raw.stats) +
+            fmt(x.raw?.stats) +
             ', достижения: ' +
-            fmt(x.raw && x.raw.achievements) +
+            fmt(x.raw?.achievements) +
             '</div>',
         )
         .join('');
@@ -147,7 +146,7 @@ window.diagnosticsHtml = function diagnosticsHtml() {
                 ' команд.</div>'
               : '')
           : '') +
-        (w.missed && w.missed.entries
+        (w.missed?.entries
           ? '<div class="hint" style="margin-top:6px">' +
             escHtml(w.missed.label) +
             ': ' +
@@ -204,7 +203,7 @@ window.diagnosticsHtml = function diagnosticsHtml() {
     <div id="integrityBlock">${integrityHtml(d)}</div>
     <div class="hint" style="margin-top:6px">«Объясни диагноз» отправляет только очищенный технический пакет без ключей, ника и личных данных. Если ИИ выключен или шлюз недоступен — объяснение соберётся локально по правилам.</div>
     ${explHtml}
-    <div class="hint" style="margin-top:6px">Графика: <b>${d.graphics && d.graphics.hwAccelerationDisabled ? 'программный рендер (аппаратное ускорение отключено' + (d.graphics.autoSafeMode ? ' автоматически после серии падений' : '') + ')' : 'аппаратное ускорение включено'}</b>. Переключатель — в Настройки → Остальное.</div>
+    <div class="hint" style="margin-top:6px">Графика: <b>${d.graphics?.hwAccelerationDisabled ? 'программный рендер (аппаратное ускорение отключено' + (d.graphics.autoSafeMode ? ' автоматически после серии падений' : '') + ')' : 'аппаратное ускорение включено'}</b>. Переключатель — в Настройки → Остальное.</div>
     <div class="lab" style="margin-top:14px">Отчёты разработчику</div>
     <div class="hint" style="margin-top:6px">Отправка отчётов: <b>${S.settings.errorReporting === true ? 'включена' : 'выключена'}</b> (галочка — во вкладке «Остальное»). ${d.endpointSet ? 'Приёмник отчётов настроен — отчёты уходят разработчику.' : 'Приёмник отчётов пока не настроен — отчёты копятся на этом ПК и уйдут после настройки.'} В очереди сейчас: <b>${fmt(d.queued || 0)}</b>.${(() => {
       const v = d.v230 || {};
@@ -237,9 +236,7 @@ window.diagnosticsHtml = function diagnosticsHtml() {
           (pv.truncated ? ' (список в предпросмотре обрезан)' : '') /* DH0814D16-ZF05 */ +
           ', полнота контекста ' +
           pct(pv.completeness) +
-          (pv.missing && pv.missing.length
-            ? ' (не хватает: ' + pv.missing.map(escHtml).join(', ') + ')'
-            : '') +
+          (pv.missing?.length ? ' (не хватает: ' + pv.missing.map(escHtml).join(', ') + ')' : '') +
           ', размер ' +
           fmt(pv.bytes) + // П30XM04
           ' ' +
@@ -252,10 +249,10 @@ window.diagnosticsHtml = function diagnosticsHtml() {
           ', валидных ' +
           pct(q.validShare) +
           '.';
-      const ht = v.health230 && v.health230.historyTrend;
+      const ht = v.health230?.historyTrend;
       if (ht) h += ' История здоровья: ' + ht.days + ' дн., подряд ok: ' + ht.streakOkDays + '.';
-      const ut = v.health230 && v.health230.unknownTags;
-      if (ut && ut.withUnknown)
+      const ut = v.health230?.unknownTags;
+      if (ut?.withUnknown)
         h +=
           ' Неизвестных тегов реплеев: ' +
           fmt(ut.totalTags) +

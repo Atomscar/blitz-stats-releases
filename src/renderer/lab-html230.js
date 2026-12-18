@@ -36,7 +36,7 @@
       battlesPerDay: st.labSub.battles,
     });
     const scheme = L.armorScheme({ armorHull: { front: st.labArmor } }, st.labAngle);
-    const schemeFront = scheme && scheme.hull ? scheme.hull.front : null;
+    const schemeFront = scheme?.hull ? scheme.hull.front : null;
     return `<div class="card"><h2 style="margin-top:0">🧪 Конфигуратор, броня и калькуляторы <span class="hint" style="font-size:12px;border:1px solid currentColor;border-radius:999px;padding:1px 8px;vertical-align:middle">Лаборатория · экспериментально</span></h2>
   <div class="hint">Лаборатория — экспериментальный раздел только приложения: цифры здесь — оценка и модель, а не точные ТТХ из игры; основные данные и статистика от лаборатории не меняются.</div>
   <div class="hint">Сборка: базовые ТТХ из файлов игры + редактируемые проценты-оценка (точные значения оборудования игра в API не отдаёт). Броня: приведённая = номинальная/cos(угол), шанс — модель разброса пробития ±25%.</div>

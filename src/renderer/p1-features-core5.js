@@ -161,7 +161,7 @@
     };
   }
   function periodVsCareer(period, career) {
-    if (!period || period.hasData !== true)
+    if (period?.hasData !== true)
       // biome-ignore format: компактно (лимит 550 строк ядра)
       return { available: false, note: 'Нет данных за период — сравнение появится, когда накопятся снимки.' };
     if (!career) return { available: false, note: 'Нет данных карьеры.' };
@@ -546,7 +546,7 @@
       var id = canonId(a.achievement_id != null ? a.achievement_id : a.id);
       if (id == null) return;
       encIdsTL.add(id);
-      var nameRaw = a.name_ru || a.nameRu || (a.name_i18n && a.name_i18n.ru) || a.name;
+      var nameRaw = a.name_ru || a.nameRu || (a.name_i18n?.ru) || a.name;
       // biome-ignore format: компактно (лимит 550 строк ядра)
       var cleaned = typeof nameRaw === 'string' && nameRaw.trim() ? cleanTankNameForPrompt(nameRaw).replace(/(?:[\p{Cc}\p{Cf}\p{Co}\u00ad\u061c\u180e\u2060\u115f\u1160\u2800\u3164\u2028\u2029\uffa0]|[\ufe00-\ufe0f]|\u034f|\u17b4|\u17b5)/gu, '').trim() : null; // П29OY29-OY05 невидимки имени медали вырезаны
       var name = cleaned && !(cleaned === 'Танк' && nameRaw.replace(/(?:[\p{Cc}\p{Cf}\p{Co}\u00ad\u061c\u180e\u2060\u115f\u1160\u2800\u3164\u2028\u2029\uffa0]|[\ufe00-\ufe0f]|\u034f|\u17b4|\u17b5)/gu, '').trim() !== 'Танк') ? cleaned : null;

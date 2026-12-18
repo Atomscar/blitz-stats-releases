@@ -122,7 +122,7 @@
       var re = /-?\d{1,3}(?:[ \u00a0]\d{3})+(?:[.,]\d+)?|-?\d+(?:[.,]\d+)?(?:[eE][+-]?\d+)?/g;
       var out = [];
       var m;
-      while ((m = re.exec(src))) {
+      for (m = re.exec(src); m; m = re.exec(src)) {
         var value = Number(m[0].replace(/[  ]/g, '').replace(',', '.'));
         // GU01-230: «90-99%» — диапазон, второе число не минус 99.
         if (m[0][0] === '-' && /\d/.test(src[m.index - 1] || '')) value = Math.abs(value);
@@ -202,7 +202,7 @@
       var re = /\b([IVXLCDM]{2,})\b/g;
       var m;
       var vals = { I: 1, V: 5, X: 10, L: 50, C: 100, D: 500, M: 1000 };
-      while ((m = re.exec(src))) {
+      for (m = re.exec(src); m; m = re.exec(src)) {
         var rest = src.slice(m.index + m[0].length);
         if (!/^\s*(?:%|процент|проц(?:\.|(?![а-яёa-z])))/i.test(rest)) continue;
         var value = 0;

@@ -28,7 +28,7 @@ var __pow = Math.pow;
         var k = j + 1;
         while (k < n && /\s/.test(text[k])) k++;
         var top = stack[stack.length - 1];
-        if (top && top.obj && text[k] === ':') {
+        if (top?.obj && text[k] === ':') {
           var key;
           try {
             key = JSON.parse(text.slice(i, j + 1));
@@ -383,7 +383,7 @@ var __pow = Math.pow;
     } // DH0109D17-ZLO07
   }
   function averagesFromJson(doc) {
-    if (!doc || !doc.data || typeof doc.data !== 'object' || isArr(doc.data))
+    if (!doc?.data || typeof doc.data !== 'object' || isArr(doc.data))
       return { ok: false, time: null, tanks: {}, error: 'нет данных averages' };
     var tanks = /* @__PURE__ */ Object.create(null),
       avgConflictJson = new Set(); // П28LO28 LU03
@@ -584,7 +584,7 @@ var __pow = Math.pow;
     return isNum(wn8) && wn8 >= 0 && wn8 <= 2e4 ? wn8 : null;
   }
   function wn8ForTank(tank, avg) {
-    if (!avg || !avg.mu) return { wn8: null, reason: 'нет ожидаемых значений для этого танка' };
+    if (!avg?.mu) return { wn8: null, reason: 'нет ожидаемых значений для этого танка' };
     if (!(avg.mu.battles > 0))
       return { wn8: null, reason: 'нет ожидаемых значений для этого танка' };
     if (tank == null || !(tank.battles > 0)) return { wn8: null, reason: 'нет боёв на танке' };

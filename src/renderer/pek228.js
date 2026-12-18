@@ -502,7 +502,7 @@
   const fmtSigned = (ctx, v) =>
     typeof v === 'number' && Number.isFinite(v) && v < 0 ? '−' + ctx.fmt(-v) : ctx.fmt(v);
   function aggLine(ctx, a) {
-    if (!a || !a.battles) return 'нет боёв с данными';
+    if (!a?.battles) return 'нет боёв с данными';
     const parts = [
       ctx.fmt(a.battles) + ' ' + ctx.plural(a.battles, 'бой', 'боя', 'боёв'),
       'кредиты ' + fmtSigned(ctx, a.credits),
@@ -566,9 +566,9 @@
     const journal =
       '<div style="margin-top:14px"><b>Журнал боя (вручную / OCR)</b></div>' +
       (journalHtml || '<div class="hint">Журнал недоступен.</div>');
-    if (!m || !m.available) {
+    if (!m?.available) {
       const snap =
-        m && m.snapshotXpWeek && !m.snapshotXpWeek.contradiction
+        m?.snapshotXpWeek && !m.snapshotXpWeek.contradiction
           ? kv(
               ctx,
               'Опыт по снимкам с ' + fmtDayRu230(m.snapshotXpWeek.fromDate), // ПDH0546D16-VY02

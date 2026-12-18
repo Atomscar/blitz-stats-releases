@@ -499,7 +499,7 @@ async function collectReplayPathsAsync(paths, fs, opts) {
   const o = opts && typeof opts === 'object' ? opts : {};
   const timeoutMs =
     typeof o.timeoutMs === 'number' && o.timeoutMs > 0 ? Math.min(o.timeoutMs, 60000) : 10000;
-  const fsp = fs && fs.promises ? fs.promises : null;
+  const fsp = fs?.promises ? fs.promises : null;
   if (!fsp)
     return { files: [], ignored: Array.isArray(paths) ? paths.length : 0, truncatedDirs: 0 };
   const totalMs =

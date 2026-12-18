@@ -186,7 +186,7 @@
     const sched = e.scheduler;
     // FW-230: уже отменённый signal не запускает задачу ни на одном
     // пути, включая scheduler.postTask.
-    if (o.signal && o.signal.aborted) {
+    if (o.signal?.aborted) {
       return Promise.reject(o.signal.reason || new Error('AbortError'));
     }
     // ПАW1-230: delay > 2^31-1 режется на чанки через setTimeout,
@@ -200,7 +200,7 @@
       let ran = false;
       const guarded = () => {
         if (ran) return undefined;
-        if (o.signal && o.signal.aborted) throw o.signal.reason || new Error('AbortError');
+        if (o.signal?.aborted) throw o.signal.reason || new Error('AbortError');
         ran = true;
         return fn();
       };
@@ -237,15 +237,14 @@
             }
             fn2(v);
           };
-          const onAbort = () =>
-            done(reject, (o.signal && o.signal.reason) || new Error('AbortError'));
+          const onAbort = () => done(reject, o.signal?.reason || new Error('AbortError'));
           if (o.signal && typeof o.signal.addEventListener === 'function') {
             o.signal.addEventListener('abort', onAbort, { once: true });
           }
           scheduled.then(
             (v) => done(resolve, v),
             (err) => {
-              if (ran || (o.signal && o.signal.aborted)) done(reject, err);
+              if (ran || o.signal?.aborted) done(reject, err);
               else {
                 try {
                   done(resolve, guarded());
@@ -258,7 +257,7 @@
           try {
             timer = e.setTimeout(
               () => {
-                if (o.signal && o.signal.aborted) return onAbort();
+                if (o.signal?.aborted) return onAbort();
                 try {
                   done(resolve, guarded());
                 } catch (err) {
@@ -281,7 +280,7 @@
     }
     if (!e.setTimeout) {
       return Promise.resolve().then(() => {
-        if (o.signal && o.signal.aborted) throw o.signal.reason || new Error('AbortError');
+        if (o.signal?.aborted) throw o.signal.reason || new Error('AbortError');
         return fn();
       });
     }
@@ -307,7 +306,7 @@
               globalThis.__blitzNoteSwallowed(_err); /* DH0944D16-ZAB07 снятие тем же env */
           }
         }
-        reject((o.signal && o.signal.reason) || new Error('AbortError'));
+        reject(o.signal?.reason || new Error('AbortError'));
       };
       if (o.signal && typeof o.signal.addEventListener === 'function') {
         o.signal.addEventListener('abort', onAbort, { once: true });
@@ -315,7 +314,7 @@
       const schedule = (remaining) => {
         timer = e.setTimeout(
           () => {
-            if (o.signal && o.signal.aborted) return onAbort();
+            if (o.signal?.aborted) return onAbort();
             if (remaining > MAX_TIMEOUT_MS) {
               schedule(remaining - MAX_TIMEOUT_MS);
               return;

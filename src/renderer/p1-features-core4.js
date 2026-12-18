@@ -207,12 +207,12 @@
   function coachPrompt(input) {
     input = snapInputZLU(input); // ПDH0144D17-ZLU04 sweep HN24
     // biome-ignore format: компактно (лимит 550 строк ядра)
-    var safeInput = Object.assign({}, input || {}, { topTanks: (isArr(input && input.topTanks) ? input.topTanks : []).filter(function (t) { return t && typeof t === 'object'; }).map(function (t) { return Object.assign({}, t, { name: cleanTankNameForPrompt(t.name) }); }) });
+    var safeInput = Object.assign({}, input || {}, { topTanks: (isArr(input?.topTanks) ? input.topTanks : []).filter(function (t) { return t && typeof t === 'object'; }).map(function (t) { return Object.assign({}, t, { name: cleanTankNameForPrompt(t.name) }); }) });
     var plan = coachPlan(safeInput);
     // DH2114-M2: язык задаёт вызывающий; localStorage — fallback веба.
     // biome-ignore format: компактно (лимит 550 строк ядра)
-    var langPhrase = (function () { var l = input && input.lang; if (l !== 'en' && l !== 'uk' && l !== 'ru') { try { l = JSON.parse(localStorage.getItem('blitz-ideas-lang-v1') || '"ru"'); } catch (_e) { l = 'ru'; } } return l === 'en' ? 'in English' : l === 'uk' ? 'українською' : 'по-русски'; })();
-    var c = (input && input.career) || {};
+    var langPhrase = (function () { var l = input?.lang; if (l !== 'en' && l !== 'uk' && l !== 'ru') { try { l = JSON.parse(localStorage.getItem('blitz-ideas-lang-v1') || '"ru"'); } catch (_e) { l = 'ru'; } } return l === 'en' ? 'in English' : l === 'uk' ? 'українською' : 'по-русски'; })();
+    var c = input?.career || {};
     var fmtNum = function (v, lo, hi, suffix) {
       // HN28-230: в промпт — округлённое значение, не 50.123456789.
       return numIn(v, lo, hi) != null
@@ -522,7 +522,7 @@
       if (t === k) return true;
       var re = new RegExp('(^|[^a-zа-яё])(' + classRes[k] + ')([^a-zа-яё]|$)', 'g');
       var m;
-      while ((m = re.exec(t))) {
+      for (m = re.exec(t); m; m = re.exec(t)) {
         var before = t.slice(0, m.index + m[1].length);
         var clause = before.split(/[,;]|\s+(?:а|но|but)\s+/).pop();
         if (!/(^|[^a-zа-яё])(not|no|не|нет)([^a-zа-яё]|$)/.test(clause)) return true;
@@ -623,7 +623,7 @@
     var masters = (isArr(input.topTanks) ? input.topTanks : []).filter(function (t) {
       // DH1734-LV04: канонический id ('049'==49, tank_id) и строгий знак ('4'/{m:4}).
       var ownerZCA = ownerFromInputZCA(input, career); /* DH1146D16-ZCA02 */
-      var battlesZCA = typeof t && t && typeof t.battles === 'string' && /^\d+$/.test(t.battles.trim()) ? Number(t.battles.trim()) : t && t.battles;
+      var battlesZCA = typeof t && t && typeof t.battles === 'string' && /^\d+$/.test(t.battles.trim()) ? Number(t.battles.trim()) : t?.battles;
       var battlesBadZCA = t && t.battles != null && t.battles !== '' && !(isInt(battlesZCA) && battlesZCA >= 1 && battlesZCA <= 1000000); /* DH1146D16-ZCA10 бои 0/-5/1.5 — не веха, неизвестные бои знак не отменяют */
       if (!t || zeroBattlesNS || battlesBadZCA || foreignMarkOwnerZCA(t, ownerZCA) || foreignMarkOwnerZCA(t.mastery, ownerZCA) || markOf230(t.mastery) !== 4) return false; // П28NS28-NS07 + DH1146D16-ZCA02/ZCA10
       var cid = canonTankId230(t.tankId != null ? t.tankId : t.tank_id);
@@ -1161,7 +1161,7 @@
             battles: input.career.regularBattles,
             winrate: input.career.winrate,
           })
-        : pctOrNull(input.career && input.career.winrate); /* DH1926D16-ZHL03 */
+        : pctOrNull(input.career?.winrate); /* DH1926D16-ZHL03 */
     // biome-ignore format: компактно, лимит 550 строк ядра
     var shrunkWr = function (t) { var wrVZ = exactWrPL(t); return wrVZ == null ? -Infinity : (wrVZ * t.battles + 50 * 30) / (t.battles + 30); }; /* ПDH0544D16-VZ02 + DH1926D16-ZHL03 */
     var ownerZCA = ownerFromInputZCA(input, input.career); /* DH1146D16-ZCA01 sweep плейлиста */

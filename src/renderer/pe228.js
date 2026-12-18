@@ -213,7 +213,7 @@
       seenIds.add(k);
       return true;
     });
-    const table = (specs && specs.tanks) || {};
+    const table = specs?.tanks || {};
     const without = rows.filter((t) => !hasValidSpecRow(specRowOf(table, t.id))); // WM10
     return {
       total: rows.length,
@@ -236,7 +236,7 @@
     // пустая мета {} — не данные, hasData честно false.
     const id = canonId(tankId);
     const m = meta && typeof meta === 'object' && !Array.isArray(meta) ? meta : null;
-    const sRaw = spec && spec.available ? spec : null;
+    const sRaw = spec?.available ? spec : null;
     const sId = sRaw && sRaw.tankId != null ? canonId(sRaw.tankId) : null;
     const s = sRaw && (sRaw.tankId == null || (id != null && sId === id)) ? sRaw : null; // WM02 чужой tankId не подмешивается
     const metaHasData = !!(
@@ -313,7 +313,7 @@
     'armorTurret',
   ];
   function mergeProfile(api, local) {
-    if (!api || !api.hasData) return local;
+    if (!api?.hasData) return local;
     const POS_FIELDS = new Set([
       'hp',
       'speed',
@@ -386,8 +386,7 @@
     const apiId = canonId(api.tankId);
     const localId = local ? canonId(local.tankId) : null;
     if (
-      !local ||
-      !local.hasData ||
+      !local?.hasData ||
       (apiId == null) !== (localId == null) ||
       (apiId != null && apiId !== localId)
     ) {
@@ -436,8 +435,7 @@
     // ПЭ-2: api+local кэшируется — энциклопедия уже получена, локальные поля статичны; не кэшируется только чисто локальный профиль. CQ10: api+local не кэшируем — локальные дополнения
     // должны освежиться из энциклопедии, а не замёрзнуть навсегда.
     return !!(
-      profile &&
-      profile.hasData &&
+      profile?.hasData &&
       profile.source === 'api' &&
       PROFILE_FIELDS.some((f) => profile[f] != null && profile[f] !== '')
     ); // WM01 пустой профиль не кэшируется
@@ -452,7 +450,7 @@
   // biome-ignore format: компактно (лимит 600); П29RA29-RA05/06/07
   function directoryRows(metaMap, specs, played) {
     const meta = metaMap && typeof metaMap === 'object' ? metaMap : {};
-    const table = (specs && specs.tanks) || {};
+    const table = (specs?.tanks) || {};
     const playedById = {};
     // DH2144-U: бои на танке выше lifetime-капа 1e9 — не факт (null).
     const battlesOrNull = (v) => (Number.isSafeInteger(v) && v >= 0 && v <= 1000000000 ? v : null);
@@ -525,14 +523,14 @@
   // biome-ignore format: компактно (лимит 600); П29RA29-RA04
   function tankopediaRows(spec, profile, labels) {
     const canonNums = (o, fields) => { if (!o || typeof o !== 'object') return o; const c = Object.assign({}, o); for (const f of fields) if (typeof c[f] === 'string' && /^-?\d+(\.\d+)?$/.test(c[f].trim())) c[f] = Number(c[f].trim()); return c; }; // WM05 строгие строковые числа
-    const s0 = spec && spec.available ? canonNums(spec, ['hp', 'speed', 'viewRange', 'damage', 'penetration', 'reload', 'dpm', 'price', 'priceType', 'tier']) : null;
+    const s0 = spec?.available ? canonNums(spec, ['hp', 'speed', 'viewRange', 'damage', 'penetration', 'reload', 'dpm', 'price', 'priceType', 'tier']) : null;
     const sHas = !!(s0 && (['hp', 'speed', 'viewRange', 'damage', 'penetration', 'reload', 'dpm'].some((f) => posOrNull(s0[f], FIELD_CAPS[f]) != null) || (isNum(s0.price) && s0.price >= 0 && s0.price <= 1e9 && (s0.priceType === 0 || s0.priceType === 1)) || tierOrNull(s0.tier) != null || (s0.tankTypeRu && s0.tankTypeRu !== '—') || (s0.gunTypeRu && s0.gunTypeRu !== '—'))); // WM12 available без значений — не данные
     const s = sHas ? s0 : null;
-    const p = profile && profile.hasData ? canonNums(profile, ['hp', 'speed', 'viewRange', 'damage', 'penetration', 'reload', 'dpm', 'aimTime', 'dispersion', 'enginePower', 'weight', 'depression', 'elevation']) : null; // WM05
+    const p = profile?.hasData ? canonNums(profile, ['hp', 'speed', 'viewRange', 'damage', 'penetration', 'reload', 'dpm', 'aimTime', 'dispersion', 'enginePower', 'weight', 'depression', 'elevation']) : null; // WM05
     const lab = labels || {};
     const rows = [];
     const head = [
-      lab.name || (p && p.name) || '',
+      lab.name || (p?.name) || '',
       lab.tierRu || '',
       lab.nationRu || '',
       lab.typeRu || '',

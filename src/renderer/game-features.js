@@ -1,8 +1,5 @@
-// Blitz Stats — игровые фичи (game-features), общий модуль для сайта и .exe.
-// UMD: браузер (window.GameFeatures) + Node (module.exports). Без зависимостей,
-// без ключей, без сети. Только чистые функции над данными, которые уже есть
-// в приложении/на сайте. Версия модуля: 1.0.0 (10.12.2026).
-//
+// Blitz Stats — игровые фичи (game-features), общий модуль для сайта и .exe. UMD: браузер (window.GameFeatures) + Node (module.exports). Без зависимостей,
+// без ключей, без сети. Только чистые функции над данными, которые уже есть в приложении/на сайте. Версия модуля: 1.0.0 (10.12.2026).
 // ФИЛЬТР КАЧЕСТВА (указание пользователя 10.12.2026: «делай всё без потери
 // качества»): каждая функция ниже либо считает честно из имеющихся данных,
 // либо возвращает hasData:false с причиной — и никогда не подставляет
@@ -87,18 +84,21 @@
     var cnt = (v) => (isSafeInt(v) && v >= 0 ? v : null);
     var cntBattles = (v) => (isSafeInt(v) && v >= 1 && v <= 100000 ? v : null); // ПDH1109D16-ZBN05 кап боёв записи/строки дня как web battleCounts, миллиард — не факт
     var daysMap = {};
-    var dayOf = (date, source) =>
-      daysMap[date] ||
-      (daysMap[date] = {
-        date,
-        battles: 0,
-        wins: 0,
-        winsKnown: true,
-        damage: 0,
-        damageBattles: 0,
-        tanks: [],
-        source,
-      });
+    var dayOf = (date, source) => {
+      if (!daysMap[date]) {
+        daysMap[date] = {
+          date,
+          battles: 0,
+          wins: 0,
+          winsKnown: true,
+          damage: 0,
+          damageBattles: 0,
+          tanks: [],
+          source,
+        };
+      }
+      return daysMap[date];
+    };
     // HN15-230: точная копия записи истории — один день/бой, не двойной.
     var seenHistory = new Set();
     // Ключ дубля каноничен: то же время ISO/epoch-ms/epoch-sec и те же
@@ -109,7 +109,7 @@
       return isSafeInt(n) && n >= 0 ? n : null;
     };
     arrOrEmpty(input.battleHistory).forEach((e) => {
-      if (!e || !e.at) return;
+      if (!e?.at) return;
       var atMs = dateMs(e.at);
       var histKey = jStr([
         fin(atMs) ? Math.round(atMs) : e.at,

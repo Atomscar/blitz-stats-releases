@@ -623,9 +623,7 @@ function winStreak(battles) {
         const probe = dm ? new Date(Date.UTC(2000, +dm[2] - 1, +dm[3])) : null;
         if (probe) probe.setUTCFullYear(+dm[1]);
         const off =
-          dm && dm[7] && dm[7] !== 'Z' && dm[7] !== 'z'
-            ? /^[+-](\d{2}):?(\d{2})$/.exec(dm[7])
-            : null;
+          dm?.[7] && dm[7] !== 'Z' && dm[7] !== 'z' ? /^[+-](\d{2}):?(\d{2})$/.exec(dm[7]) : null;
         const strictOk =
           dm &&
           probe.getUTCFullYear() === +dm[1] &&

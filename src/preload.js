@@ -259,10 +259,9 @@ function invokeOnce(channel, start) {
   // П25CV-QP07: таймаут рендерера запись не снимает — вторая
   // деструктивная операция поверх живой первой в main не стартует,
   // повтор получает тот же исход; запись живёт до settle invoke.
-  const underlying =
-    inFlightPromise && inFlightPromise.__blitzUnderlying
-      ? inFlightPromise.__blitzUnderlying
-      : inFlightPromise;
+  const underlying = inFlightPromise?.__blitzUnderlying
+    ? inFlightPromise.__blitzUnderlying
+    : inFlightPromise;
   underlying.then(clear, clear);
   if (underlying !== inFlightPromise)
     inFlightPromise.then(
@@ -574,9 +573,9 @@ contextBridge.exposeInMainWorld('blitz', {
   // biome-ignore format: ratchet ≤600, pick-форма компактно
   onStatePick: (cb) =>
     onEvent('state', cb, (v) => ({
-      account: !!(v && v.account),
-      tourDone: !!(v && v.tourDone),
-      a13: { onboarding: { show: !!(v && v.a13 && v.a13.onboarding && v.a13.onboarding.show) } },
+      account: !!(v?.account),
+      tourDone: !!(v?.tourDone),
+      a13: { onboarding: { show: !!(v?.a13?.onboarding?.show) } },
     }), 'state-pick'),
   onAutoRefreshDeadline: (cb) => onEvent('auto-refresh-deadline', cb), // пакет 6г: дедлайн следующего автоцикла из main
   onUpdateProgress: (cb) => onEvent('update-progress', cb),

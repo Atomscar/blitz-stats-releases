@@ -355,7 +355,7 @@ function parseBatchFast(items, opts) {
       const r = results[i];
       // ПPERF230: дубликат hash внутри батча — skippedKnown, как раньше
       // синхронный дедуп, но без хэширования в main.
-      if (r && r.ok && r.hash && !r.skippedKnown) {
+      if (r?.ok && r.hash && !r.skippedKnown) {
         // AE: дубль битого файла — не skippedKnown
         if (seenHashes.has(canonHashZKD(r.hash) || r.hash)) {
           r.skippedKnown = true;

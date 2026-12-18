@@ -380,7 +380,7 @@ function createA12(deps) {
   // новая сессия стартует от текущей карьеры через deps.resetSession.
   function maybeAutoReset(nowMs) {
     const store = safeStore();
-    if (!store || !store.session || !store.career) return false;
+    if (!store?.session || !store.career) return false;
     if (!A12.autoResetDue(store.settings, store.session, nowMs)) return false;
     let summary = null;
     try {

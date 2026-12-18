@@ -95,7 +95,7 @@
       // HD23-230: бросающий getter координаты — дефолт, залп живёт.
       var coord = (name, def) => {
         try {
-          return finiteOpt(origin && origin[name], def, -0.5, 1.5);
+          return finiteOpt(origin?.[name], def, -0.5, 1.5);
         } catch (_e) {
           return def;
         }

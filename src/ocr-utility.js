@@ -137,7 +137,7 @@ function getWorker(langPath) {
     while (workerCache.size > 2) {
       const oldestKey = [...workerCache.keys()].find((k) => {
         const p = workerCache.get(k);
-        return p && p.__done230;
+        return p?.__done230;
       });
       if (oldestKey === undefined) break;
       const oldest = workerCache.get(oldestKey);

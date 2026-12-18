@@ -272,7 +272,7 @@ function reportPreviewInner(report) {
         const probs = Diagnostics.masteryDiagProblems
           ? Diagnostics.masteryDiagProblems(masteryRaw)
           : null;
-        if (!isObj(masteryRaw) || (probs && probs.length)) extraOk = false;
+        if (!isObj(masteryRaw) || probs?.length) extraOk = false;
       } catch {
         extraOk = false;
       }

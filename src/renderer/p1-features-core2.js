@@ -30,12 +30,12 @@
     };
     var avgByCanon = new Map();
     var avgConflict = new Set(); // DH1114-FK08: '049'/'49' с разным mu — конфликт, не first-wins
-    if (averages && averages.tanks && typeof averages.tanks === 'object') {
+    if (averages?.tanks && typeof averages.tanks === 'object') {
       oKeys(averages.tanks).forEach((k) => {
         var cid = canonTankId(k);
         if (cid == null) return;
-        if (!avgByCanon.has(cid)) { avgByCanon.set(cid, averages.tanks[k]); return; } var muA = (avgByCanon.get(cid) || {}).mu || {}, muB = (averages.tanks[k] || {}).mu || {};
-        if (!['battles', 'damage_dealt', 'spotted', 'frags', 'dropped_capture_points', 'wins'].every((f) => muA[f] === muB[f]) || !!(avgByCanon.get(cid) || {}).estimated !== !!(averages.tanks[k] || {}).estimated) avgConflict.add(cid); // П28LO28 LU02/LU03
+        if (!avgByCanon.has(cid)) { avgByCanon.set(cid, averages.tanks[k]); return; } var muA = avgByCanon.get(cid)?.mu || {}, muB = averages.tanks[k]?.mu || {};
+        if (!['battles', 'damage_dealt', 'spotted', 'frags', 'dropped_capture_points', 'wins'].every((f) => muA[f] === muB[f]) || !!avgByCanon.get(cid)?.estimated !== !!averages.tanks[k]?.estimated) avgConflict.add(cid); // П28LO28 LU02/LU03
       });
     }
     tanks.forEach((t) => {
@@ -74,7 +74,7 @@
       // DH1719-LQ08: равные бои и разные счётчики одного танка —
       // конфликт: танк исключается целиком, порядок строк не решает WN8.
       if (prevRow && rowValid(t) && rowValid(prevRow) && t.battles === prevRow.battles && ['wins', 'damage', 'spotted', 'frags', 'droppedCapture'].some((f) => t[f] !== prevRow[f])) { byTankId.set(normId, Object.assign({}, t, { __canonId: normId, __conflictTank: true })); return; }
-      if (prevRow && prevRow.__conflictTank) return;
+      if (prevRow?.__conflictTank) return;
       if (!prevRow || (rowValid(t) && !rowValid(prevRow)) || (rowValid(t) === rowValid(prevRow) && t.battles > prevRow.battles))
         byTankId.set(normId, Object.assign({}, t, { __canonId: normId }));
     });
@@ -95,7 +95,7 @@
       if (t.__conflictTank) { conflictTank++; noAvg++; return; } // DH1719-LQ08
       if (avgConflict.has(t.__canonId)) { conflictAvg++; noAvg++; return; } // DH1114-FK08
       var avg = avgByCanon.get(t.__canonId);
-      if (!avg || !avg.mu || !(avg.mu.battles > 0)) {
+      if (!avg?.mu || !(avg.mu.battles > 0)) {
         noAvg++;
         return;
       }
@@ -245,18 +245,18 @@
     var canon =
       typeof tankId === 'string' && /^\d+$/.test(tankId.trim()) ? Number(tankId.trim()) : tankId;
     var avg = null, avgConflictRow = false; // DH1114-FK08
-    if (averages && averages.tanks && Number.isSafeInteger(canon) && canon > 0) {
+    if (averages?.tanks && Number.isSafeInteger(canon) && canon > 0) {
       oKeys(averages.tanks).forEach((k) => {
         var kk = typeof k === 'string' && /^\d+$/.test(k.trim()) ? Number(k.trim()) : k;
         if (kk !== canon) return;
         var cand = averages.tanks[k];
         if (!avg) { avg = cand; return; }
-        var muA2 = (avg || {}).mu || {}, muB2 = (cand || {}).mu || {};
-        if (!['battles', 'damage_dealt', 'spotted', 'frags', 'dropped_capture_points', 'wins'].every((f) => muA2[f] === muB2[f]) || !!(avg || {}).estimated !== !!(cand || {}).estimated) avgConflictRow = true; // П28LO28 LU02/LU03
+        var muA2 = avg?.mu || {}, muB2 = cand?.mu || {};
+        if (!['battles', 'damage_dealt', 'spotted', 'frags', 'dropped_capture_points', 'wins'].every((f) => muA2[f] === muB2[f]) || !!avg?.estimated !== !!cand?.estimated) avgConflictRow = true; // П28LO28 LU02/LU03
       });
     }
     if (avgConflictRow) return { available: false, reason: 'противоречивые дубли эталонных значений для этого танка' };
-    if (!avg || !avg.mu)
+    if (!avg?.mu)
       return { available: false, reason: 'нет эталонных значений для этого танка' };
     var e = expectedPerBattle(avg.mu);
     // Невозможный эталон карточку не открывает: средний урон от 100,
@@ -442,7 +442,7 @@
     return pluralRu(n, 'бой', 'боя', 'боёв');
   }
   function evolutionSvg(points, opts) {
-    opts = Object.assign({}, opts || {}, { lang: normLangZLV0144(opts && opts.lang) }); // ПDH0144D17-ZLV02 все opts.lang ниже каноничны
+    opts = Object.assign({}, opts || {}, { lang: normLangZLV0144(opts?.lang) }); // ПDH0144D17-ZLV02 все opts.lang ниже каноничны
     if (points && !isArr(points) && isArr(points.points)) {
       // HN09-230: available:'false' — нет данных, не график.
       if (points.available != null && points.available !== true)
@@ -552,7 +552,7 @@
         : typeof globalThis !== 'undefined'
           ? globalThis.Charts228
           : null;
-    if (charts && charts.seriesChartHtml) {
+    if (charts?.seriesChartHtml) {
       var chartHtml = charts.seriesChartHtml(points || [], {
         metric: opts.key === 'avgDamage' ? 'avgDamage' : 'winrate',
         title: evoText(opts.lang).title,
@@ -561,7 +561,7 @@
       // HN12-230: async Charts228 (Promise) — рисуем собственный SVG ниже.
       if (typeof chartHtml === 'string' && chartHtml) return chartHtml;
     }
-    if (!points || !points.length) return '<div class="hint" style="margin-top:6px">' + evoText(opts.lang).empty + '</div>';
+    if (!points?.length) return '<div class="hint" style="margin-top:6px">' + evoText(opts.lang).empty + '</div>';
     var key1 = opts.key === 'avgDamage' ? 'avgDamage' : 'winrate', valid1 = (p) => { var v = p ? p[key1] : null; return isNum(v) && (key1 === 'winrate' ? v >= 0 && v <= 100 : v >= 0 && v <= 2e4) ? v : null; }, validPts = points.filter((p) => valid1(p) != null); // DH1046-FC06
     if (!validPts.length) return '<div class="hint" style="margin-top:6px">' + evoText(opts.lang).empty + '</div>';
     if (validPts.length === 1) { var p1 = validPts[0], rangeOk = p1.spanDays > 1 && p1.startDate && p1.endDate && p1.startDate >= '2014-01-01' && p1.startDate <= p1.date && p1.date <= p1.endDate && p1.startDate <= p1.endDate && isPastDateStr(p1.endDate) /* DH0006D17-ZKS04/ZKS05 */, /* ПDA0926-XM04 */ q1 = String(rangeOk ? p1.startDate : p1.date).split('-'), q2 = String(rangeOk ? p1.endDate : p1.date).split('-'), f1 = (q) => q.length === 3 ? (opts.lang === 'en' ? q[1] + '/' + q[2] + '/' + q[0] : q[2] + '.' + q[1] + '.' + q[0]) : ''; return '<div class="hint" style="margin-top:6px">' + evoText(opts.lang).history + (rangeOk ? evoText(opts.lang).onePeriod : evoText(opts.lang).oneDay) + ': ' + (key1 === 'winrate' ? evoPct(valid1(p1), opts.lang) : mRound(valid1(p1))) + ' (' + f1(q1) + (rangeOk ? ' – ' + f1(q2) : '') + ')' + evoText(opts.lang).lineLater + '</div>'; } // П24BB-ME09: обратный интервал не печатается как факт (KC03)

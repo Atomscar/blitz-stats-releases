@@ -458,7 +458,7 @@ function streaksTilt(battles) {
 // ---------- п.142: автосброс сессии и архив ----------
 function autoResetDue(settings, session, nowMs) {
   const cfg = normalizeA12Settings(settings);
-  if (!session || !session.startedAt) return false;
+  if (!session?.startedAt) return false;
   // DA10-230: startedAt epoch-секундами/цифровой строкой нормализуется.
   const startedRaw = session.startedAt;
   const startedNum =
@@ -552,8 +552,8 @@ function battleTimeMs(b) {
   let rawTs;
   let at;
   try {
-    rawTs = b && b.ts;
-    at = b && b.at;
+    rawTs = b?.ts;
+    at = b?.at;
   } catch (_e) {
     return null;
   }

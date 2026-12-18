@@ -40,7 +40,7 @@
     // modeMapId: младшие 16 бит — карта, следующий байт — режим. map=0 — «карты нет», а не «Карта #0»: берём meta; мусор в старшем байте не должен перекрывать карту из meta.
     var mapLow = br.modeMapId != null ? br.modeMapId & 0xffff : null;
     if (br.modeMapId != null && br.modeMapId >>> 24 !== 0) anomalies.push('mode-map-high-byte');
-    var metaMapId = meta && meta.mapId ? meta.mapId : null;
+    var metaMapId = meta?.mapId ? meta.mapId : null;
     // EM13-230: meta.mapId противоречит карте из результатов — аномалия.
     if (mapLow && metaMapId && mapLow !== metaMapId) anomalies.push('meta-map-id-mismatch');
     var mapId = mapLow ? mapLow : metaMapId;
@@ -220,14 +220,9 @@
     if (enemyCount > 0 && authorStats.frags != null && authorStats.frags > enemyCount)
       anomalies.push('frags-above-enemy-count');
     // Meta не побеждает pickle: id дедупа и личность — из результатов; расхождение meta помечается, а не подменяет бой.
-    if (
-      meta &&
-      meta.arenaUniqueId &&
-      arenaId != null &&
-      String(meta.arenaUniqueId) !== String(arenaId)
-    )
+    if (meta?.arenaUniqueId && arenaId != null && String(meta.arenaUniqueId) !== String(arenaId))
       anomalies.push('meta-arena-id-mismatch');
-    if (meta && meta.playerName && me && meta.playerName !== me.nickname)
+    if (meta?.playerName && me && meta.playerName !== me.nickname)
       anomalies.push('meta-player-name-mismatch');
     var metaTankMismatch =
       meta &&
@@ -239,8 +234,7 @@
       anomalies.push(
         'meta-tank-unverified',
       ); /* DH2310D16-ZKG04 танк только из meta помечен, как имя PY11 */
-    var entryId =
-      arenaId != null ? String(arenaId) : meta && meta.arenaUniqueId ? meta.arenaUniqueId : '';
+    var entryId = arenaId != null ? String(arenaId) : meta?.arenaUniqueId ? meta.arenaUniqueId : '';
     var entryPlayerName = me ? me.nickname : null; // П29PY11 имя из непроверенной meta автором не выдаётся
     if (!me && meta && meta.playerName) anomalies.push('meta-player-name-unverified');
     var safeFileName = null;
@@ -268,7 +262,7 @@
     };
     // IQ19-230: meta battleStartTime далеко от protobuf timestamp — аномалия.
     var pbTs = saneTs(br.timestampSecs);
-    var metaTs = saneTs(meta && meta.battleStartTime);
+    var metaTs = saneTs(meta?.battleStartTime);
     if (pbTs && metaTs && Math.abs(pbTs - metaTs) > 3600000)
       anomalies.push('meta-timestamp-mismatch');
     // П29PY09: конец боя в будущем — бой ещё не завершён, порядок сессии не врёт.
@@ -279,7 +273,7 @@
     var entry = {
       // Id дедупа — arena id из pickle, даже без meta.json.
       id: entryId,
-      ts: saneTs(br.timestampSecs) || saneTs(meta && meta.battleStartTime) || null,
+      ts: saneTs(br.timestampSecs) || saneTs(meta?.battleStartTime) || null,
       result: result,
       roomType: br.roomType != null ? ROOM_TYPES[br.roomType] || 'Тип ' + br.roomType : null,
       roomTypeId: br.roomType,

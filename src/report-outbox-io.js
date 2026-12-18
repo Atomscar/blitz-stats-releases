@@ -51,7 +51,7 @@ function checkOutboxFile(fsImpl, filePath, max) {
     const lst = typeof fsImpl.lstatSync === 'function' ? fsImpl.lstatSync(filePath) : null;
     if (lst && !lst.isFile() && !lst.isSymbolicLink()) return 'not-file';
     const st =
-      lst && lst.isSymbolicLink() && typeof fsImpl.statSync === 'function'
+      lst?.isSymbolicLink() && typeof fsImpl.statSync === 'function'
         ? fsImpl.statSync(filePath)
         : lst;
     if (st && !st.isFile()) return 'not-file';
@@ -59,7 +59,7 @@ function checkOutboxFile(fsImpl, filePath, max) {
   } catch (_e) {
     if (globalThis.__blitzNoteSwallowed) globalThis.__blitzNoteSwallowed(_e);
     // JC20-230: ELOOP/EACCES — не ok; только ENOENT идёт обычным путём.
-    if (!_e || _e.code !== 'ENOENT') return 'not-file';
+    if (_e?.code !== 'ENOENT') return 'not-file';
   }
   return 'ok';
 }
@@ -117,7 +117,7 @@ function clearOutboxStorage(fsImpl, filePath) {
   try {
     fsImpl.unlinkSync(filePath);
   } catch (e) {
-    if (!e || e.code !== 'ENOENT') ok = false;
+    if (e?.code !== 'ENOENT') ok = false;
   }
   const left = quarantineCopies(fsImpl, filePath);
   return ok && !!left && left.length === 0;
@@ -209,7 +209,7 @@ function quarantineOutboxFile(fsImpl, filePath, nowMs) {
     }
     return true; // IU17: кап коллизий — blocked
   } catch (_e) {
-    return !_e || _e.code !== 'ENOENT';
+    return _e?.code !== 'ENOENT';
   }
 }
 

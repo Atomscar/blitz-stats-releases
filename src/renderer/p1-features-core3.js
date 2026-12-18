@@ -86,7 +86,7 @@
   var battlesPrep230 = function (n) { var a = Math.abs(n) % 100; return a % 10 === 1 && !(a > 10 && a < 20) ? 'бое' : 'боях'; };
   var anonSeqZBZ = 0; var anonIdsZBZ = typeof WeakMap === 'function' ? new WeakMap() : null; var anonIdZBZ = function (m) { if (!anonIdsZBZ) return ++anonSeqZBZ; if (!anonIdsZBZ.has(m)) anonIdsZBZ.set(m, ++anonSeqZBZ); return anonIdsZBZ.get(m); }; /* DH1144D16-ZBZ07 аноним — личность объекта, не совпадение счётчиков */
   function clanAverages(memberCareersIn) {
-    var sgZIU = function (o, k) { try { return o == null ? undefined : o[k]; } catch (_e) { return undefined; } }; var cntZIU = function (v) { return typeof v === 'string' && /^\d+(?:\.(?:0|00|0{4,}))?$/.test(v.trim()) ? Number(v.trim()) : v; }; var decZIU = function (v) { return typeof v === 'string' && /^\d+(?:\.\d+)?$/.test(v.trim()) ? Number(v.trim()) : v; }; var memoZIU = typeof WeakMap === 'function' ? new WeakMap() : null; var memberCareers = (isArr(memberCareersIn) ? memberCareersIn : []).map(function (m) { if (!m || typeof m !== 'object') return m; if (memoZIU && memoZIU.has(m)) return memoZIU.get(m); var out = {}; ['nickname', 'nick', 'playerName', 'account_id', 'accountId', 'ownerAccountId', 'owner_account_id', 'region', 'ownerRegion', 'owner_region'].forEach(function (k) { out[k] = sgZIU(m, k); }); out.battles = cntZIU(sgZIU(m, 'battles')); out.wins = cntZIU(sgZIU(m, 'wins')); out.damage = cntZIU(sgZIU(m, 'damage')); out.winrate = decZIU(sgZIU(m, 'winrate')); out.avgDamage = decZIU(sgZIU(m, 'avgDamage')); if (memoZIU) memoZIU.set(m, out); return out; }); /* DH2114D16-ZIU07 строковые счётчики участника — тот же факт, снимок безопасным чтением */
+    var sgZIU = function (o, k) { try { return o == null ? undefined : o[k]; } catch (_e) { return undefined; } }; var cntZIU = function (v) { return typeof v === 'string' && /^\d+(?:\.(?:0|00|0{4,}))?$/.test(v.trim()) ? Number(v.trim()) : v; }; var decZIU = function (v) { return typeof v === 'string' && /^\d+(?:\.\d+)?$/.test(v.trim()) ? Number(v.trim()) : v; }; var memoZIU = typeof WeakMap === 'function' ? new WeakMap() : null; var memberCareers = (isArr(memberCareersIn) ? memberCareersIn : []).map(function (m) { if (!m || typeof m !== 'object') return m; if (memoZIU?.has(m)) return memoZIU.get(m); var out = {}; ['nickname', 'nick', 'playerName', 'account_id', 'accountId', 'ownerAccountId', 'owner_account_id', 'region', 'ownerRegion', 'owner_region'].forEach(function (k) { out[k] = sgZIU(m, k); }); out.battles = cntZIU(sgZIU(m, 'battles')); out.wins = cntZIU(sgZIU(m, 'wins')); out.damage = cntZIU(sgZIU(m, 'damage')); out.winrate = decZIU(sgZIU(m, 'winrate')); out.avgDamage = decZIU(sgZIU(m, 'avgDamage')); if (memoZIU) memoZIU.set(m, out); return out; }); /* DH2114D16-ZIU07 строковые счётчики участника — тот же факт, снимок безопасным чтением */
     // П26DZ-TQ05: участник — пара ID+регион; конфликтный дубль одного
     // ключа (равные бои, разные счётчики) исключается целиком, порядок
     // входа среднее не решает (класс TJ04).
@@ -130,7 +130,7 @@
       else byMemberKey.set(k, sig);
     });
     var seenMembers = /* @__PURE__ */ new Set();
-    var list = (isArr(memberCareers) ? memberCareers.slice() : []).sort((x, y) => { try { return String((x && x.nickname) || '').localeCompare(String((y && y.nickname) || ''), 'ru', { numeric: true }) || String(JSON.stringify(x)).localeCompare(String(JSON.stringify(y))); } catch (_e) { return 0; } }) /* П28LV28-LY05 дубль с равными счётчиками: канонический ник, порядок входа топ не решает */.filter((m) => {
+    var list = (isArr(memberCareers) ? memberCareers.slice() : []).sort((x, y) => { try { return String((x?.nickname) || '').localeCompare(String((y?.nickname) || ''), 'ru', { numeric: true }) || String(JSON.stringify(x)).localeCompare(String(JSON.stringify(y))); } catch (_e) { return 0; } }) /* П28LV28-LY05 дубль с равными счётчиками: канонический ник, порядок входа топ не решает */.filter((m) => {
       // HN24-230: бросающий геттер участника — пропуск, не падение экспорта.
       try {
         if (!m || !isInt(m.battles) || m.battles <= 0 || m.battles > 1e6) return false;
@@ -290,7 +290,7 @@
     var snapSideZLU = (s) => { if (!s || typeof s !== 'object') return s; var o = {}; ['available', 'avgWinrate', 'avgDamage', 'winrateBattles', 'winrateMembers', 'damageBattles', 'damageMembers', 'totalBattles', 'members', 'expectedMembers', 'incomplete', 'truncated'].forEach((k) => { try { o[k] = s[k]; } catch (_e) { o[k] = undefined; } }); return o; };
     a = snapSideZLU(a); b = snapSideZLU(b);
     // HN09-230: available:'false' — не true (строковый bool из импорта).
-    if (!a || a.available !== true || !b || b.available !== true)
+    if (a?.available !== true || !b || b.available !== true)
       return {
         available: false,
         note: 'Нужны средние двух кланов — загрузите состав и статистику обоих.',
@@ -355,7 +355,7 @@
     var f2 = (v) => (isNum(v) ? mRound(v).toLocaleString('ru-RU') : '—'); // П28KX28-LA10
     // KY10-230: невозможные значения (винрейт 150%, урон -5, дробные бои)
     // не показываются и не побеждают.
-    var pctV = (v, s) => { var p = pctOrNull(v); if (p == null) return null; var den = cntV0(s && s.winrateBattles, 1e9); if (den == null || den <= 0) return p; var dec = /e/i.test(String(v)) ? 10 : (String(v).split('.')[1] || '').replace(/0+$/, '').length; var wZFO = Math.min(den, Math.max(0, Math.round((p * den) / 100))); var exactZFO = (100 * wZFO) / den; return Math.abs(exactZFO - p) <= 0.5 * 10 ** -dec + 1e-9 || p === Math.round(exactZFO * 100) / 100 ? p : null; }; /* DH1706D16-ZFO07 недостижимый средний винрейт при знаменателе — прочерк без победителя */
+    var pctV = (v, s) => { var p = pctOrNull(v); if (p == null) return null; var den = cntV0(s?.winrateBattles, 1e9); if (den == null || den <= 0) return p; var dec = /e/i.test(String(v)) ? 10 : (String(v).split('.')[1] || '').replace(/0+$/, '').length; var wZFO = Math.min(den, Math.max(0, Math.round((p * den) / 100))); var exactZFO = (100 * wZFO) / den; return Math.abs(exactZFO - p) <= 0.5 * 10 ** -dec + 1e-9 || p === Math.round(exactZFO * 100) / 100 ? p : null; }; /* DH1706D16-ZFO07 недостижимый средний винрейт при знаменателе — прочерк без победителя */
     var dmgV = (v, s) => numIn(v, 0, s && s.damageBattles > 0 ? Math.max(2e4, 5e4 / s.damageBattles) : 5e4); /* DH0006D17-ZKT03 sweep clanCompare */
     var cntV = cntV0; var cntT = (s) => { var t = cntV(s.totalBattles, 1e9); var m = cntV(s.members, 1000); return t != null && m != null && t > m * 1e6 ? null : t; }; // П28OT28-OT04 невозможные счётчики — «—», не факт
     return {
@@ -767,7 +767,7 @@
     });
     var longRe = /[A-Za-z0-9+/_=-]{40,}/g;
     var m;
-    while ((m = longRe.exec(s)) !== null) if (/[A-Za-z]/.test(m[0]) && /\d/.test(m[0])) consider(m);
+    for (m = longRe.exec(s); m !== null; m = longRe.exec(s)) if (/[A-Za-z]/.test(m[0]) && /\d/.test(m[0])) consider(m);
     return cuts.length ? Math.min.apply(null, cuts) : -1;
   }
   function cleanNicknameDisplay(v) { /* DH1354D16-ZDR08 ник чистится как ник (невидимки/bidi, NFC, кап 64), а не танковым чистильщиком: апостроф и хвостовой дефис целы */

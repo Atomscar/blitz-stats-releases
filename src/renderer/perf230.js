@@ -232,7 +232,7 @@
       return handle;
     } catch (err) {
       if (typeof collector.markLoafMeasured === 'function') collector.markLoafMeasured(false);
-      return { ok: false, reason: String((err && err.message) || err).slice(0, 120) };
+      return { ok: false, reason: String(err?.message || err).slice(0, 120) };
     }
   }
   // web-vitals инжектится (attribution-сборка даёт metric.attribution);
@@ -270,7 +270,7 @@
       if (typeof fn !== 'function') continue;
       // ПBU-230: уже подписанные метрики не дублируются, а упавшие при
       // прошлой попытке — подписываются повторно (retry недостающих).
-      if (done && done.has(map[fnName])) continue;
+      if (done?.has(map[fnName])) continue;
       attempted++;
       try {
         fn((metric) => collector.recordWebVital(metric));
@@ -285,7 +285,7 @@
       if (typeof collector.markVitalsMeasured === 'function') collector.markVitalsMeasured(true);
       return { ok: true, wired: Array.from(done), already: true };
     }
-    const okWire = wired.length > 0 || !!(done && done.size);
+    const okWire = wired.length > 0 || !!done?.size;
     if (typeof collector.markVitalsMeasured === 'function') collector.markVitalsMeasured(okWire);
     return { ok: okWire, wired: wired };
   }
@@ -301,7 +301,7 @@
     const failRaw = num(o.failMs) == null || num(o.failMs) <= 0 ? 3000 : num(o.failMs);
     const warnMs = Math.min(warnRaw, failRaw);
     const failMs = Math.max(warnRaw, failRaw);
-    const open = (summary && summary.open) || {};
+    const open = summary?.open || {};
     let status = 'skip';
     // GU16-230: count — только положительное целое; 0.5 замера нет.
     if (
@@ -315,7 +315,7 @@
     // methods36-C M8: LoAF гейтит сам по себе — заморозка рендера при
     // быстром открытии не зелёная. Худший кадр >1000мс или суммарный
     // blocking >2000мс — fail; >200/>500 — warn.
-    const loaf = (summary && summary.loaf) || {};
+    const loaf = summary?.loaf || {};
     // ПEZ2/GU16-230: count — только положительное целое; строка '5' и
     // дробный count без кадров не дают ни ok, ни warn/fail по LoAF.
     const loafCountValid = Number.isSafeInteger(loaf.count) && loaf.count > 0;
@@ -336,11 +336,11 @@
     if (loafStatus && rank[loafStatus] > rank[status]) status = loafStatus;
     if (status === 'skip' && loafCountValid && !loafUnknownSeverity) status = 'ok';
     // YC03: LoAF не измерен — проверка не зелёная по умолчанию.
-    const loafMeasuredChk = loaf.measured != null ? loaf.measured : summary && summary.loafMeasured;
+    const loafMeasuredChk = loaf.measured != null ? loaf.measured : summary?.loafMeasured;
     if (loafMeasuredChk === false && status === 'ok') status = 'warn';
     // HR17-230: web-vitals гейтят сами по себе — poor LCP/INP/CLS при
     // быстром открытии не зелёные. Rating пересчитываем из значения.
-    const vitalsIn = (summary && summary.vitals) || {};
+    const vitalsIn = summary?.vitals || {};
     let vitalStatus = null;
     for (const name of VITAL_NAMES) {
       const v = vitalsIn[name];
@@ -378,7 +378,7 @@
   // ---------- п.153: пайплайн иконок ----------
   const ICON_PRIORITY_RANK = { critical: 0, high: 1, normal: 2, low: 3 };
   function iconRank(icon) {
-    const p = icon && icon.priority;
+    const p = icon?.priority;
     return Object.hasOwn(ICON_PRIORITY_RANK, p) ? ICON_PRIORITY_RANK[p] : 2;
   }
   // Атрибуты <img> по приоритету: главная иконка — high/eager, видимые —
@@ -400,7 +400,7 @@
     const idleBatch = Math.max(1, Math.floor(num(o.idleBatch) || 8)); // ПАW3-230: пакеты не больше floor(batch)
     const byUrl = new Map();
     for (const icon of Array.isArray(icons) ? icons : []) {
-      if (!icon || !icon.url) continue;
+      if (!icon?.url) continue;
       const url = String(icon.url);
       const prev = byUrl.get(url);
       if (!prev) {
@@ -512,7 +512,7 @@
         while (next < list.length) {
           const icon = list[next++];
           const ok = await decodeOne(
-            icon && icon.url,
+            icon?.url,
             ImageCtor,
             decodeTimeoutMs,
             st,

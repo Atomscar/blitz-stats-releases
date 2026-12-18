@@ -63,7 +63,7 @@ function createA13(deps) {
         }
       }
     } catch (e) {
-      log('[a13] stale tmp scan: ' + (e && e.message));
+      log('[a13] stale tmp scan: ' + e?.message);
     }
     if (staleFailed) log('[a13] stale tmp cleanup: не удалено кадров: ' + staleFailed);
     return removed;
@@ -95,7 +95,7 @@ function createA13(deps) {
         }
       }
     } catch (e) {
-      log('[a13] diag prune at start scan: ' + (e && e.message));
+      log('[a13] diag prune at start scan: ' + e?.message);
       return;
     }
     if (removedZN || failedZN)
@@ -171,7 +171,7 @@ function createA13(deps) {
         status.tmpCleanupPending = pendingTmpCleanup.size;
       }
     } catch (e) {
-      log('[a13] tmp cap scan: ' + (e && e.message));
+      log('[a13] tmp cap scan: ' + e?.message);
     }
     if (failed)
       log(
@@ -232,7 +232,7 @@ function createA13(deps) {
       const store = typeof d.getStore === 'function' ? d.getStore() : null;
       return (store && typeof store === 'object' && store.settings) || {};
     } catch (e) {
-      log('[a13] settings: ' + (e && e.message));
+      log('[a13] settings: ' + e?.message);
       return {};
     }
   }
@@ -241,7 +241,7 @@ function createA13(deps) {
       if (typeof d.saveStore === 'function') d.saveStore();
       return true;
     } catch (e) {
-      log('[a13] save: ' + (e && e.message));
+      log('[a13] save: ' + e?.message);
       return false;
     }
   }
@@ -250,7 +250,7 @@ function createA13(deps) {
     try {
       return settings().ocrResultPopup === true;
     } catch (e) {
-      log('[a13] enabled: ' + (e && e.message));
+      log('[a13] enabled: ' + e?.message);
       return false;
     }
   }
@@ -260,7 +260,7 @@ function createA13(deps) {
       const st = typeof d.getStore === 'function' ? d.getStore() : null;
       return st && typeof st === 'object' && !Array.isArray(st) ? st : null;
     } catch (e) {
-      log('[a13] store: ' + (e && e.message));
+      log('[a13] store: ' + e?.message);
       return null;
     }
   }
@@ -269,7 +269,7 @@ function createA13(deps) {
     try {
       return typeof d.knownTankNames === 'function' ? d.knownTankNames() || [] : [];
     } catch (e) {
-      log('[a13] tank names: ' + (e && e.message));
+      log('[a13] tank names: ' + e?.message);
       return [];
     }
   }
@@ -291,7 +291,7 @@ function createA13(deps) {
           try {
             return typeof d.isGameRunning === 'function' ? !!d.isGameRunning() : false;
           } catch (e) {
-            log('[a13] isGameRunning: ' + (e && e.message));
+            log('[a13] isGameRunning: ' + e?.message);
             return false;
           }
         })(),
@@ -300,7 +300,7 @@ function createA13(deps) {
           try {
             return typeof d.isScreenLocked === 'function' ? !!d.isScreenLocked() : false;
           } catch (e) {
-            log('[a13] isScreenLocked: ' + (e && e.message));
+            log('[a13] isScreenLocked: ' + e?.message);
             return false;
           }
         })(), // ED02-230
@@ -440,7 +440,7 @@ function createA13(deps) {
       // SPEED230 probe-гейт: уменьшенный кадр 960px JPEG распознаётся первым; full OCR 1920 PNG — только при маркерах результата. Боевой кадр (меняется каждый опрос) full OCR не гоняет, опрос 2с не грузит игру. Нет resize у источника — сразу full, как
       // раньше. Промах probe по статичному кадру страхует staticFullCheck.
       const thumb = src.thumbnail;
-      const thumbWidth = typeof thumb.getSize === 'function' ? (thumb.getSize() || {}).width : null;
+      const thumbWidth = typeof thumb.getSize === 'function' ? thumb.getSize()?.width : null;
       let probeParsed = null; // П26DX-230 TL06
       const forcedFullCheck = probeMissCount >= 3 && now - lastForcedFullAt >= 60000;
       let fullSizeVA = null; // ПDH0426D16-VA01
@@ -488,18 +488,18 @@ function createA13(deps) {
           noteProbeMissVA(now); // ПDH0426D16-VA01
           return { ok: false, reason: 'ocr-params-failed' };
         }
-        probeParsed = A13.parseResultScreen(probe && probe.text, {
+        probeParsed = A13.parseResultScreen(probe?.text, {
           knownTankNames: knownTankNames(),
           ocrConfidence: probe ? probe.confidence : null,
         });
-        if (Shot230.probeLooksLikeResult(probe && probe.text)) {
+        if (Shot230.probeLooksLikeResult(probe?.text)) {
           probeMissCount = 0;
           resetProbeBackoffVA(); // ПDH0426D16-VA01 маркеры результата сбрасывают серию
         }
-        if (!Shot230.probeLooksLikeResult(probe && probe.text)) {
+        if (!Shot230.probeLooksLikeResult(probe?.text)) {
           // П29PV29-PV10: близкий промах (2 маркера из 3) на меняющемся
           // кадре — счётчик к принудительному full, не вечный probe.
-          if (Shot230.probeMarkerScore(probe && probe.text) >= 2) {
+          if (Shot230.probeMarkerScore(probe?.text) >= 2) {
             probeMissCount += 1;
           } else {
             probeMissCount = 0;
@@ -581,7 +581,7 @@ function createA13(deps) {
         status.message = 'OCR не применил параметры распознавания — запись не делаем.';
         return { ok: false, reason: 'ocr-params-failed' };
       }
-      const parsed = A13.parseResultScreen(ocr && ocr.text, {
+      const parsed = A13.parseResultScreen(ocr?.text, {
         knownTankNames: knownTankNames(),
         ocrConfidence: ocr ? ocr.confidence : null,
       });
@@ -607,7 +607,7 @@ function createA13(deps) {
       // П26DX-230 (TL06): consensusNumbers реально в потоке — probe и
       // full одного Tesseract сверяются по числовым полям; спор полей
       // честно в статус, запись — по full-кадру, high не фабрикуется.
-      if (probeParsed && probeParsed.isResult) {
+      if (probeParsed?.isResult) {
         const fieldsOf = (x) => ({
           damage: x.damage,
           credits: x.credits,
@@ -663,7 +663,7 @@ function createA13(deps) {
       }
       // DH0644-VK04: уверенность именно слов-цифр доходит до гейта:
       // подписи уверенные, а цифры нет — число фактом не становится.
-      const digitConf = A13.digitWordConfidence(parsed, ocr && ocr.words);
+      const digitConf = A13.digitWordConfidence(parsed, ocr?.words);
       if (digitConf != null && digitConf < A13.OCR_CONFIDENCE_THRESHOLD) {
         status.lastCaptureOk = false;
         status.message = 'OCR прочитал цифры боя неуверенно — запись не делаем, итог покажет API.';
@@ -733,7 +733,7 @@ function createA13(deps) {
           'Идентификатор аккаунта в приложении повреждён — бой с экрана не записан, итог покажет API.';
         return { ok: false, reason: 'account-id-invalid', parsed: parsed };
       }
-      if (screenOwnerVerdict(ocr && ocr.text, curNickAtCapture, knownTankNames()) === 'foreign') {
+      if (screenOwnerVerdict(ocr?.text, curNickAtCapture, knownTankNames()) === 'foreign') {
         status.lastCaptureOk = false;
         status.message =
           'На экране результатов ник другого аккаунта — бой не записан своему аккаунту, итог покажет API.';
@@ -880,7 +880,7 @@ function createA13(deps) {
           d.addEconomyEntry(entry);
           saveQuiet(); // экономика тоже на диск; сбой не отменяет бой
         } catch (e) {
-          log('[a13] economy: ' + (e && e.message));
+          log('[a13] economy: ' + e?.message);
         }
       }
       // ПCG7-230: сбой broadcast после сохранения не отменяет успешный
@@ -888,7 +888,7 @@ function createA13(deps) {
       try {
         d.broadcast();
       } catch (e) {
-        log('[a13] broadcast: ' + (e && e.message));
+        log('[a13] broadcast: ' + e?.message);
       }
       if (typeof d.showBattleToast === 'function') {
         try {
@@ -926,7 +926,7 @@ function createA13(deps) {
     } catch (e) {
       // П23S-BE05: ошибка записи кадра называется честно, с подсказкой
       // про диск/права, а не «ошибкой распознавания».
-      if (e && e.frameWrite) {
+      if (e?.frameWrite) {
         const code = e.code || 'IO';
         status.message =
           'Не удалось записать кадр экрана на диск (' +
@@ -936,7 +936,7 @@ function createA13(deps) {
         return { ok: false, reason: 'frame-write-failed', message: status.message };
       }
       status.message =
-        'Распознавание экрана не удалось: ' + Shot230.scrubScreenshotText((e && e.message) || e); // П29QY29-QY07
+        'Распознавание экрана не удалось: ' + Shot230.scrubScreenshotText(e?.message || e); // П29QY29-QY07
       log('[a13] capture: ' + status.message);
       return { ok: false, reason: 'capture-failed', message: status.message };
     } finally {
@@ -964,7 +964,7 @@ function createA13(deps) {
     const on = enabled();
     if (on && !timer) {
       timer = setInterval(() => {
-        captureOnce().catch((e) => log('[a13] tick: ' + (e && e.message)));
+        captureOnce().catch((e) => log('[a13] tick: ' + e?.message));
       }, A13.CAPTURE_INTERVAL_MS);
       if (timer.unref) timer.unref();
       status.message = 'Ждём экран результатов боя (игра должна быть запущена).';
@@ -973,10 +973,9 @@ function createA13(deps) {
       if (typeof d.warmOcr === 'function') {
         try {
           const w = d.warmOcr();
-          if (w && typeof w.catch === 'function')
-            w.catch((e) => log('[a13] warm: ' + (e && e.message)));
+          if (w && typeof w.catch === 'function') w.catch((e) => log('[a13] warm: ' + e?.message));
         } catch (e) {
-          log('[a13] warm: ' + (e && e.message));
+          log('[a13] warm: ' + e?.message);
         }
       }
     } else if (!on && timer) {
@@ -1001,7 +1000,7 @@ function createA13(deps) {
       if (!store.settings || typeof store.settings !== 'object' || Array.isArray(store.settings))
         store.settings = {};
     } catch (e) {
-      log('[a13] applySettings store: ' + (e && e.message));
+      log('[a13] applySettings store: ' + e?.message);
       return false;
     }
     // GA19/JC27-230: каждое поле читается один раз и безопасно —
@@ -1011,7 +1010,7 @@ function createA13(deps) {
       try {
         return s && typeof s === 'object' ? s[k] : undefined;
       } catch (e) {
-        log('[a13] applySettings ' + k + ': ' + (e && e.message));
+        log('[a13] applySettings ' + k + ': ' + e?.message);
         return undefined;
       }
     };

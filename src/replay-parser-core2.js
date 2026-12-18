@@ -1,5 +1,4 @@
-// replay-parser-core2.js — 2.3.0, распил порция 1 replay-parser.js ради ratchet: справочники
-// карт/режимов, очистка строк, CRC32/ZIP, pickle-glue, protobuf- примитивы и капы, teamDamage/sanitizeMeta/resultRu вынесены
+// replay-parser-core2.js — 2.3.0, распил порция 1 replay-parser.js ради ratchet: справочники карт/режимов, очистка строк, CRC32/ZIP, pickle-glue, protobuf- примитивы и капы, teamDamage/sanitizeMeta/resultRu вынесены
 // дословно, без изменения поведения. UMD как родитель: в браузере
 // грузится ПЕРЕД replay-parser.js (root.BlitzReplayParserCore2),
 // в Node replay-parser.js требует его сам; публичный API и порядок
@@ -481,7 +480,7 @@
         continue;
       }
       // IQ09-11-230: per-entry cap проверяется по заголовку ДО inflate.
-      var entryCap = opts && opts.caps ? opts.caps[wantedName || canonName] : null;
+      var entryCap = opts?.caps ? opts.caps[wantedName || canonName] : null;
       if (
         entryCap != null &&
         !(typeof entryCap === 'number' && Number.isFinite(entryCap) && entryCap >= 0)
@@ -602,7 +601,8 @@
       // FR07/FR08-230: wire-type сохраняется на значении: LEN из 4 байт
       // и fixed64 не должны притворяться fixed32 (mmRating).
       if (val instanceof Uint8Array) val.wireType = wire;
-      (out[field] = out[field] || []).push(val);
+      if (!out[field]) out[field] = [];
+      out[field].push(val);
     }
     return out;
   }
@@ -610,7 +610,7 @@
     // Сингулярное поле: семантика protobuf — побеждает последнее
     // значение, а не первое (дубль winnerTeam не воскрешает старое).
     var arr = msg[tag];
-    return arr && arr.length ? arr[arr.length - 1] : undefined;
+    return arr?.length ? arr[arr.length - 1] : undefined;
   }
   function asSigned(v) {
     if (typeof v !== 'bigint' && typeof v !== 'number') return null;

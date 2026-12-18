@@ -55,7 +55,7 @@
   }
   function elName(el) {
     try {
-      if (!el || !el.tagName) return '';
+      if (!el?.tagName) return '';
       // YC09 (паритет GN21): id/class с секретными именами или длинными
       // токенами не едут в диагностику.
       var sensitive = function (v) {
@@ -244,7 +244,7 @@
           changed = true;
           if (Array.isArray(e.sources)) {
             for (var si = 0; si < e.sources.length; si++) {
-              var node = e.sources[si] && e.sources[si].node;
+              var node = e.sources[si]?.node;
               var name = elName(node);
               if (name) {
                 shift.culprit = name;
@@ -308,7 +308,7 @@
       (entries) => {
         var changed = false;
         entries.forEach((e) => {
-          if (!e || !e.interactionId || !isFinite(e.duration) || e.duration < 0) return;
+          if (!e?.interactionId || !isFinite(e.duration) || e.duration < 0) return;
           var prev = byInteraction.get(e.interactionId);
           if (!prev || e.duration > prev.duration) {
             byInteraction.set(e.interactionId, e);

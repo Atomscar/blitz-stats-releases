@@ -228,7 +228,7 @@ function widgetPanelHtml(
     ]
       .map(
         ([k, l]) =>
-          `<button aria-pressed="${k === ((S.settings && S.settings.widgetPalette) || '')}" data-wpalette-set="${k}" class="${k === ((S.settings && S.settings.widgetPalette) || '') ? 'on' : ''}" title="Палитра плашки виджета${k === 'light' || (k === 'custom' && wCustomLight) ? ' (светлая палитра с фоном «С картинкой танка» не применяется — картинка тёмная)' : ''}">${l}</button>`,
+          `<button aria-pressed="${k === (S.settings?.widgetPalette || '')}" data-wpalette-set="${k}" class="${k === (S.settings?.widgetPalette || '') ? 'on' : ''}" title="Палитра плашки виджета${k === 'light' || (k === 'custom' && wCustomLight) ? ' (светлая палитра с фоном «С картинкой танка» не применяется — картинка тёмная)' : ''}">${l}</button>`,
       )
       .join('')}</div>
     ${wBg === 'tank' && wPalLight ? '<div class="hint" role="status">Светлая палитра с фоном-картинкой танка не применяется: картинка тёмная. Выберите тёмный фон плашки или тёмную палитру — выбранные цвета сохранены и вернутся.</div>' : ''}

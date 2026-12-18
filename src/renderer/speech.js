@@ -466,7 +466,7 @@
     ensureVoicesListener();
     // HR15-230: без voiceschanged кэш не держим — иначе список голосов
     // вечно не свежий; с слушателем кэш сбрасывает событие.
-    if (voicesListenerOn && voicesCache && voicesCache.length) return voicesCache.slice();
+    if (voicesListenerOn && voicesCache?.length) return voicesCache.slice();
     try {
       const raw = window.speechSynthesis.getVoices();
       // HR13-230: getVoices() не массив (строка/мусор) — пустой список.
@@ -726,7 +726,7 @@
     } catch (_e) {
       // ПАW8-230: бросок utterance посреди чанков — очередь отменяется, interval чистится.
       // biome-ignore format: компактно (лимит строк модуля)
-      settleActive('error', { error: 'speak-failed' }), globalThis.__blitzNoteSwallowed && globalThis.__blitzNoteSwallowed(_e); // П28OF28-OF08 сырой текст — только в диагностику
+      settleActive('error', { error: 'speak-failed' }), globalThis.__blitzNoteSwallowed?.(_e); // П28OF28-OF08 сырой текст — только в диагностику
       clearResumeTimer();
       try {
         if (isSupported()) window.speechSynthesis.cancel();

@@ -312,7 +312,7 @@ function parseBattleResultText(text) {
             'giu',
           );
       for (let m = re.exec(lower); m !== null; m = re.exec(lower)) {
-        if (mixedRanges && mixedRanges.some((r) => m.index >= r.start && m.index < r.end))
+        if (mixedRanges?.some((r) => m.index >= r.start && m.index < r.end))
           continue; /* П26EF-UK01 */
         // AE/HP1339-02-230+П28JP-KA04: квалифицированные значения
         // («средний/заблокированный урон», «помощь уроном», «свободный/

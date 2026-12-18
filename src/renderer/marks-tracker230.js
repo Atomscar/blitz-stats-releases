@@ -445,7 +445,7 @@
         };
       }
     }
-    if (own && own.badId) return []; // ПDH1714D15-NJ07 fail-closed, как квесты LD03
+    if (own?.badId) return []; // ПDH1714D15-NJ07 fail-closed, как квесты LD03
     const scoped =
       own && own.id != null
         ? valid.filter(
@@ -648,7 +648,7 @@
     // DH1734-LV08 (остаток AQ8): осиротевший знак (только карта, без
     // имени и боёв) остаётся в counts/unknownBattleMarks (LB01: знак
     // не исчезает), но не в витрине, кандидатах и знаменателе доли.
-    const eligible = rows.filter((r) => r.name && r.name.trim() && r.battles > 0); // П24BL-NK05 имя из пробелов — безымянный
+    const eligible = rows.filter((r) => r.name?.trim() && r.battles > 0); // П24BL-NK05 имя из пробелов — безымянный
     // Знаменатель доли: знак известен и бои известны (безымянный танк
     // с боями и танк с 0 боёв без знака — известные, HU08/GQ07).
     const eligibleKnown = rows.filter((r) => r.mastery != null && r.battles != null);
@@ -661,7 +661,7 @@
     // counts и доле, но не в витрине — назван отдельным счётчиком, а не
     // молча вне витрины (как знаки без боёв).
     const unnamedMarks = rows.filter(
-      (r) => r.mastery > 0 && r.battles > 0 && !(r.name && r.name.trim()),
+      (r) => r.mastery > 0 && r.battles > 0 && !r.name?.trim(),
     ).length;
     const eligibleClass1 = eligible.filter((r) => r.mastery === 3);
     const byBattles = (a, b) =>

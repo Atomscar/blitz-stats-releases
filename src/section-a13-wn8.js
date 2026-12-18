@@ -43,7 +43,7 @@ function expirePreliminary(list, nowMs) {
   let expired = 0;
   for (let i = 0; i < (Array.isArray(list) ? list.length : 0); i++) {
     const e = list[i];
-    if (!e || e.status !== 'preliminary') continue;
+    if (e?.status !== 'preliminary') continue;
     const at = entryTimeMs(e);
     // EW16-230: wpis z przyszlosci (skew zegara) tez wygasa, nie czeka
     // na sparowanie z cudzym bojem jutro.
@@ -78,13 +78,13 @@ function pickPreliminaryForApi(list, apiEntry) {
   // цепляется к сегодняшнему бою по одному танку.
   // FY25-230: пара из будущего (api at 2099) не выбирается.
   if (apiAt == null || apiAt > Date.now() + 5 * 60 * 1000) return null;
-  const k = strictCount(apiEntry && apiEntry.battles);
+  const k = strictCount(apiEntry?.battles);
   if (k == null || k < 1) return null;
   const order = entries
     .map((e, i) => ({ e, i, at: e ? entryTimeMs(e) : null }))
     .sort((a, b) => (a.at == null ? Infinity : a.at) - (b.at == null ? Infinity : b.at)); // AE: ранняя запись окна
   for (const { e, i } of order) {
-    if (!e || e.status !== 'preliminary') continue;
+    if (e?.status !== 'preliminary') continue;
     const at = entryTimeMs(e);
     if (at == null || at > Date.now() + 5 * 60 * 1000) continue;
     // AO35: запись OCR делается ПОСЛЕ боя; запись заметно раньше боя
@@ -99,7 +99,7 @@ function pickPreliminaryForApi(list, apiEntry) {
           .toLowerCase(),
       ).replace(/[\s_.()[\]-]+/g, ''); // П29RW29-RW03 ИС-7 == IS-7 в паре
     const ot = tankKeyRW(e.tank);
-    const at2 = tankKeyRW(apiEntry && apiEntry.tank);
+    const at2 = tankKeyRW(apiEntry?.tank);
     // JS13-230: агрегат другого танка не выгасает запись OCR: танк
     // проверяется до ветки k>1, а не после неё.
     if (ot && at2 && ot !== at2) continue;
@@ -148,9 +148,7 @@ function pickPreliminaryForApi(list, apiEntry) {
 function pickCaptureSource(sources, gameDisplayId) {
   const list = (Array.isArray(sources) ? sources : []).filter((s) => {
     try {
-      return (
-        s && s.thumbnail && typeof s.thumbnail.isEmpty === 'function' && !s.thumbnail.isEmpty()
-      );
+      return s?.thumbnail && typeof s.thumbnail.isEmpty === 'function' && !s.thumbnail.isEmpty();
     } catch (_e) {
       return false; // ПDJ2-230: бросающий isEmpty — источник недоступен
     }
@@ -564,20 +562,20 @@ function wn8ForTankOwn(tank, table) {
       approximate: true,
       reason:
         'собственная выборка мала (' +
-        ((table && table.totalPlayers) || 0) +
+        (table?.totalPlayers || 0) +
         ' ' +
-        playersWordR((table && table.totalPlayers) || 0) +
+        playersWordR(table?.totalPlayers || 0) +
         ') — WN8 пока не считается',
     };
   const row =
     table.tanks && tank && normalizeId(tank.tankId) != null
       ? table.tanks[String(normalizeId(tank.tankId))]
       : null;
-  if (!row || !row.expected)
+  if (!row?.expected)
     return {
       wn8: null,
       approximate: true,
-      reason: (row && row.reason) || 'нет expected для этого танка в нашей таблице',
+      reason: row?.reason || 'нет expected для этого танка в нашей таблице',
     };
   const b = tank ? strictCount(tank.battles) : null;
   const wins = tank ? strictCount(tank.wins) : null;

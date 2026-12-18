@@ -30,7 +30,7 @@
     document.__blitzCalKeysEA = true;
     document.addEventListener('keydown', (e) => {
       var wrap =
-        e.target && e.target.closest
+        e.target?.closest
           ? e.target.closest('[role="region"][aria-label^="Календарь активности по дням"],[role="region"][aria-label^="Календарь боёв по дням"]') // ПDH0214D16-TO01 оба календаря дней
           : null;
       if (!wrap || e.ctrlKey || e.metaKey || e.altKey || e.shiftKey || e.isComposing) return;
@@ -50,7 +50,7 @@
         // ячейки при разрыве — ближайшая в той же колонке дальше по
         // направлению, нет и её — честная остановка на месте.
         var ord = (c) => {
-          var s = c.getAttribute && c.getAttribute('data-cal-date');
+          var s = c.getAttribute?.('data-cal-date');
           return s && /^\d{4}-\d{2}-\d{2}$/.test(s)
             ? Date.UTC(+s.slice(0, 4), +s.slice(5, 7) - 1, +s.slice(8, 10)) / 864e5
             : null;
@@ -247,7 +247,7 @@
         // ПГ: оттенки затемнены до контраста белого текста ≥4.5:1.
         // П26EB-230 (TX04-0406): режим дальтонизма — небесно-голубой/
         // вермильон вместо зелёный/красный, как цифры и пилюли.
-        const cbEB = !!(ctx && ctx.colorblind);
+        const cbEB = !!(ctx?.colorblind);
         const col =
           wr == null
             ? '#1a2230'
@@ -369,7 +369,7 @@
       '<div class="hint" style="margin-top:6px">Цвет — винрейт дня: ' +
       // П26EB-230 (TX04+TY05-0406): легенда называет фактическую палитру
       // и покрывает дробные значения (50–<60, не 50–59).
-      (ctx && ctx.colorblind
+      (ctx?.colorblind
         ? 'небесно-голубой ≥60%, голубой 50–&lt;60%, светлый 40–&lt;50%, вермильон &lt;40%'
         : 'зелёный ≥60%, синий 50–&lt;60%, светлый 40–&lt;50%, красный &lt;40%') +
       ', тёмный — нет снимка, тёмный с обводкой — 0 боёв по снимку, штриховой — период между снимками (бои за весь период, по дням неизвестно).' +

@@ -52,7 +52,7 @@ function deltaFields(cur, base) {
 }
 
 // ПDH0214D16-TM06: первый час дня — по поясу снятия снимка (tzOffsetMin), не текущему; без пояса exact не доказан.
-const lateFirstOf = (base) => !base || !base.firstAt || !Number.isFinite(Date.parse(base.firstAt)) || !Number.isInteger(base.tzOffsetMin) || base.tzOffsetMin < -720 || base.tzOffsetMin > 840 || Date.parse(base.firstAt) < Date.parse(base.date + 'T05:00:00Z') - base.tzOffsetMin * 60000 || Date.parse(base.firstAt) > Date.parse(base.date + 'T06:00:00Z') - base.tzOffsetMin * 60000; // ПDH0314D16-UE01 окно первого наблюдения 05:00–06:00 дня границы: вечер накануне — не exact
+const lateFirstOf = (base) => !base?.firstAt || !Number.isFinite(Date.parse(base.firstAt)) || !Number.isInteger(base.tzOffsetMin) || base.tzOffsetMin < -720 || base.tzOffsetMin > 840 || Date.parse(base.firstAt) < Date.parse(base.date + 'T05:00:00Z') - base.tzOffsetMin * 60000 || Date.parse(base.firstAt) > Date.parse(base.date + 'T06:00:00Z') - base.tzOffsetMin * 60000; // ПDH0314D16-UE01 окно первого наблюдения 05:00–06:00 дня границы: вечер накануне — не exact
 
 // Период последних `days` игровых дней, включая сегодня.
 function periodDelta(list, career, days, today) {
@@ -334,7 +334,7 @@ function archiveAccount(store, ownerId, region) {
         : prev.cmpSnapshots;
     if (!src || typeof src !== 'object' || Array.isArray(src)) return null;
     const dateMs = (k) => { // П26DJ-RY07 валидированная дата + тай-брейк ключом
-      const m = /^(\d{4})-(\d{1,2})-(\d{1,2})$/.exec(String((src[k] || {}).date || ''));
+      const m = /^(\d{4})-(\d{1,2})-(\d{1,2})$/.exec(String(src[k]?.date || ''));
       if (!m) return -Infinity;
       const t = Date.UTC(+m[1], +m[2] - 1, +m[3]);
       const dt = new Date(t);
@@ -377,7 +377,7 @@ function archiveAccount(store, ownerId, region) {
       if (typeof entry.archivedAt === 'number') return entry.archivedAt;
       const list = Array.isArray(entry.snapshots) ? entry.snapshots : [];
       const last = list.length ? list[list.length - 1] : null;
-      const t = last && last.date ? Date.parse(last.date) : 0;
+      const t = last?.date ? Date.parse(last.date) : 0;
       return Number.isFinite(t) ? t : 0;
     };
     keys
@@ -435,7 +435,7 @@ function restoreAccount(store, accountId, region) {
         : {};
     const mergedCmp = Object.assign({}, cloneJson(archCmp));
     const cmpKeys = Object.keys(mergedCmp) /* DH0746D16-WV06 архив — та же валидированная сортировка, что основная копия выше */
-      .sort((a, b) => { const msWV = (k) => { const m = /^(\d{4})-(\d{1,2})-(\d{1,2})$/.exec(String((mergedCmp[k] || {}).date || '')); if (!m) return -Infinity; const tt = Date.UTC(+m[1], +m[2] - 1, +m[3]); const dt = new Date(tt); return dt.getUTCFullYear() === +m[1] && dt.getUTCMonth() === +m[2] - 1 && dt.getUTCDate() === +m[3] ? tt : -Infinity; }; return msWV(a) - msWV(b) || String(a).localeCompare(String(b)); })
+      .sort((a, b) => { const msWV = (k) => { const m = /^(\d{4})-(\d{1,2})-(\d{1,2})$/.exec(String(mergedCmp[k]?.date || '')); if (!m) return -Infinity; const tt = Date.UTC(+m[1], +m[2] - 1, +m[3]); const dt = new Date(tt); return dt.getUTCFullYear() === +m[1] && dt.getUTCMonth() === +m[2] - 1 && dt.getUTCDate() === +m[3] ? tt : -Infinity; }; return msWV(a) - msWV(b) || String(a).localeCompare(String(b)); })
       .slice(-50);
     const cappedCmp = {};
     cmpKeys.forEach((k) => {

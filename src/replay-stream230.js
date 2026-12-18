@@ -431,7 +431,7 @@ async function planPendingRefill(opts) {
   let jobBytes = 0;
   const deferred = [];
   const tryPushJob = (job) => {
-    const len = job && job.buffer ? job.buffer.length : 0;
+    const len = job?.buffer ? job.buffer.length : 0;
     if (jobs.length && jobBytes + len > JOB_BYTE_BUDGET) return false;
     jobBytes += len;
     jobs.push(job);
@@ -454,7 +454,7 @@ async function planPendingRefill(opts) {
     return true;
   });
   for (const rec of needy) {
-    if (isCancelled && isCancelled()) {
+    if (isCancelled?.()) {
       scanCancelled = true;
       break;
     }
@@ -587,7 +587,7 @@ async function planPendingRefill(opts) {
     let scanErrors = 0;
     for (const name of names) {
       if (!wanted.size) break;
-      if (isCancelled && isCancelled()) {
+      if (isCancelled?.()) {
         scanCancelled = true;
         break;
       }
@@ -768,16 +768,13 @@ async function refillPendingStreamsOnce(opts) {
           ? o.fillStreams
           : require('./replay-import230.js').fillStreams;
       // JG09-230: зависший fill ограничен дедлайном по объёму jobs.
-      const totalBytes = plan.jobs.reduce(
-        (sum, j) => sum + (j && j.buffer ? j.buffer.length : 0),
-        0,
-      );
+      const totalBytes = plan.jobs.reduce((sum, j) => sum + (j?.buffer ? j.buffer.length : 0), 0);
       const filled = await withDeadline(
         fill(plan.jobs, { workers: o.workers }),
         deadlineForBytes(totalBytes) + Math.max(0, plan.jobs.length - 1) * 250,
         'fill stream',
       );
-      applied = applyStreamFill(feed, filled && filled.results);
+      applied = applyStreamFill(feed, filled?.results);
     } catch (e) {
       // JG12-230: секрет из ошибки fill в результат не едет.
       error = scrubErr(e);

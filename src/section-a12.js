@@ -490,7 +490,7 @@ function a12State(input) {
         ? battlesIn[battlesIn.length - 1].at || ''
         : '',
       hashKeyValue(o.sessionArchive || []), // HB09-230: содержимое, не длина
-      o.session && o.session.startedAt ? o.session.startedAt : '',
+      o.session?.startedAt ? o.session.startedAt : '',
       o.sessionStartedAt || '',
       hashKeyValue(o.settings || {}),
       o.watcherStatus ? hashKeyValue(o.watcherStatus) : '',
@@ -503,7 +503,7 @@ function a12State(input) {
         (acc, b) =>
           acc +
           (b && b.win === true ? 1 : b && b.win === false ? 2 : 0) +
-          (Number(b && b.damage) || 0),
+          (Number(b?.damage) || 0),
         0,
       ),
       o.forecastTank ? o.forecastTank.tankId || '' : '',
@@ -734,7 +734,7 @@ function selfCheckA12(state) {
   if (s.winrate != null && recomputed != null && Math.abs(s.winrate - recomputed) > 0.01) {
     problems.push('session-winrate-mismatch');
   }
-  const c = state.counters && state.counters.session;
+  const c = state.counters?.session;
   if (c && c.combined != null && c.damage + c.assisted + c.blocked !== c.combined) {
     problems.push('combined-mismatch');
   }

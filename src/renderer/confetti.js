@@ -9,10 +9,8 @@
       global.Promise &&
       global.OffscreenCanvas &&
       global.OffscreenCanvasRenderingContext2D &&
-      global.HTMLCanvasElement &&
-      global.HTMLCanvasElement.prototype.transferControlToOffscreen &&
-      global.URL &&
-      global.URL.createObjectURL
+      global.HTMLCanvasElement?.prototype.transferControlToOffscreen &&
+      global.URL?.createObjectURL
     );
     var canUsePaths = typeof Path2D === 'function' && typeof DOMMatrix === 'function';
     var canDrawBitmap = (() => {
@@ -238,7 +236,7 @@
           workerUrl = null;
         }
       }
-      if (typeof window !== 'undefined' && window.addEventListener) {
+      if (window?.addEventListener) {
         window.addEventListener('pagehide', disposeWorker);
         // ПDH0949-YD11: bfcache-восстановление — dispose не навсегда,
         // следующий залп создаёт свежий worker (пушка сбрасывает мёртвый).
@@ -291,7 +289,8 @@
             '}',
           ].join('\n');
           try {
-            worker = new Worker((workerUrl = URL.createObjectURL(new Blob([code]))));
+            workerUrl = URL.createObjectURL(new Blob([code]));
+            worker = new Worker(workerUrl);
           } catch (e) {
             if (workerUrl) URL.revokeObjectURL(workerUrl); // ПDH1939D16-ZHQ03 бросок конструктора Worker не течёт blob URL: следующая попытка не перезаписывает живой адрес
             workerUrl = null;
@@ -533,7 +532,7 @@
           // сброс ссылки и переданного ему canvas, залп идёт свежим путём.
           if (
             worker &&
-            ((getWorker.isDisposed && getWorker.isDisposed()) ||
+            (getWorker.isDisposed?.() ||
               (getWorker.generation && getWorker.generation() !== workerGen))
           ) {
             worker = null;
@@ -700,7 +699,7 @@
       if (defaultFire) defaultFire.reset();
     };
     module.exports.dispose = () => {
-      if (defaultFire && defaultFire.dispose) defaultFire.dispose();
+      if (defaultFire?.dispose) defaultFire.dispose();
     }; // ПDH1439IQ09: до первого залпа ничего не создаёт
     module.exports.create = confettiCannon;
     module.exports.shapeFromPath = shapeFromPath;

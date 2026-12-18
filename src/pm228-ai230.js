@@ -314,7 +314,7 @@ function validateAiLongText(text, promptText, lang) {
   const claimNumRF = (re, fact, label) => {
     const g = new RegExp(re.source, 'gi');
     let m;
-    while ((m = g.exec(lowerText)) !== null) {
+    for (m = g.exec(lowerText); m !== null; m = g.exec(lowerText)) {
       const v = Number(
         String(m[1])
           .replace(/[\s\u00a0\u202f]/g, '')
@@ -549,7 +549,7 @@ function validateAiLongText(text, promptText, lang) {
   const streakClaimRe =
     /сери[а-яё]*\s+(побед|поражений)\s*[:—-]?\s*(\d+)|(\d+)\s+(побед|поражений)\s+подряд|(побед|поражений)\s+подряд\s*[:—-]?\s*(\d+)/gi;
   let scm;
-  while ((scm = streakClaimRe.exec(lowerText)) !== null) {
+  for (scm = streakClaimRe.exec(lowerText); scm !== null; scm = streakClaimRe.exec(lowerText)) {
     const kind = (scm[1] || scm[4] || scm[5] || '').startsWith('поб') ? 'побед' : 'поражений';
     const n = scm[2] || scm[3] || scm[6];
     const inPrompt = new RegExp(

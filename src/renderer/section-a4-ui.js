@@ -70,12 +70,7 @@
           : null;
     });
     back.addEventListener('pointerup', (ev) => {
-      upOnBack = !!(
-        downOnBack &&
-        downOnBack.on &&
-        ev.pointerId === downOnBack.id &&
-        ev.target === back
-      );
+      upOnBack = !!(downOnBack?.on && ev.pointerId === downOnBack.id && ev.target === back);
     });
     back.addEventListener('pointercancel', (ev) => {
       if (downOnBack && ev.pointerId === downOnBack.id) {
@@ -326,7 +321,7 @@
         closeModal();
       } else {
         var inv = document.getElementById('a4Invite');
-        if (inv && inv.contains(document.activeElement)) {
+        if (inv?.contains(document.activeElement)) {
           ev.stopImmediatePropagation?.();
           inv.remove();
           var appEl = document.getElementById('app'); // П25CX-QU01

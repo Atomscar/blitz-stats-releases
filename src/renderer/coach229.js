@@ -594,7 +594,7 @@
   function applyPreset(current, presetKey) {
     // ПCX1-230: '__proto__'/'constructor' из битого store — не пресет.
     const preset = Object.hasOwn(WIDGET_PRESETS, presetKey) ? WIDGET_PRESETS[presetKey] : null;
-    if (!preset || !preset.settings) return null;
+    if (!preset?.settings) return null;
     // GV09: массив/не-plain current не разворачивается в settings.
     const curProto =
       current && typeof current === 'object' && !Array.isArray(current)

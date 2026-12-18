@@ -502,7 +502,7 @@ function searchTankName(s, ownFrom, knownTankNames, canon) {
     if (m && ownFrom >= 0) {
       const g = new RegExp(re.source, 'giu');
       let om;
-      while ((om = g.exec(s)) !== null) {
+      for (om = g.exec(s); om !== null; om = g.exec(s)) {
         if (om.index < ownFrom) continue;
         if (om.index - ownFrom > 64 || /[.!?;\n]/.test(s.slice(ownFrom, om.index))) break;
         if (

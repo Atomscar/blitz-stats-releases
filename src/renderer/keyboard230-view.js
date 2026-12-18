@@ -354,7 +354,7 @@
     (e) => {
       // DH1519-JC03: поле захвата хоткея получает клавиши первым —
       // Ctrl+F/F3 там назначаются, а не открывают поиск.
-      var tid = e.target && e.target.id;
+      var tid = e.target?.id;
       if (tid === 'inWidgetHotkey' || tid === 'inWidgetViewHotkey' || tid === 'inWidgetQuitHotkey')
         return;
       // code, а не key: в русской раскладке Ctrl+F даёт key «а».

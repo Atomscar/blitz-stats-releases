@@ -1,5 +1,4 @@
-// Blitz Stats — экраны раздела А4 (2.2.8, П4): тур первого запуска
-// (п.63), онбординг покупателя (п.153), справка и обратная связь/
+// Blitz Stats — экраны раздела А4 (2.2.8, П4): тур первого запуска (п.63), онбординг покупателя (п.153), справка и обратная связь/
 // голосование (п.73/75). Выделено из section-a4-ui.js распилом
 // ≤600 строк (2.3.0) дословно; ядро (модалка, плашка, кнопки,
 // MutationObserver, deep-link) осталось в section-a4-ui.js и
@@ -73,7 +72,8 @@
     );
     a.onclick = (e) => {
       e.preventDefault();
-      var copyGenZAC = (a._bsCopyGen = (a._bsCopyGen || 0) + 1); /* DH0944D16-ZAC08 */
+      a._bsCopyGen = (a._bsCopyGen || 0) + 1;
+      var copyGenZAC = a._bsCopyGen; /* DH0944D16-ZAC08 */
       var done = (ok) => {
         if (a._bsCopyGen !== copyGenZAC) return;
         a.textContent = ok
@@ -336,7 +336,7 @@
           if (!window.blitz?.saveSettings) throw new Error('saveSettings unavailable');
           var r = await window.blitz.saveSettings({ nickname: nickLatin, onboardingStarted: true }); // П23BJ-FH05
           // HR27-230: ok:'false' строкой — porażka, нужен строгий true.
-          if (!r || r.ok !== true) throw new Error('saveSettings failed');
+          if (r?.ok !== true) throw new Error('saveSettings failed');
         } catch (_e) {
           nextBtn.removeAttribute('aria-disabled');
           nextBtn.removeAttribute('aria-busy');
@@ -474,7 +474,7 @@
           widgetBtn.removeAttribute('aria-busy');
           widgetMsg.textContent =
             'Не удалось включить виджет: ' +
-            (e && e.message ? e.message : 'ошибка приложения') +
+            (e?.message ? e.message : 'ошибка приложения') +
             '. Настройка не помечена завершённой — виджет можно включить позже в настройках.';
         };
         try {

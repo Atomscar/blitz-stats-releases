@@ -286,7 +286,7 @@ function normalizeRecent(list) {
       // ПDH1129D15-ZK03: сырой ник отличался только невидимками.
       entry._invZK = stripNickChars(nickRaw) !== nickRaw.trim();
     }
-    if (!entry || !entry.nickname) continue;
+    if (!entry?.nickname) continue;
     // Дедуп по ID, а без ID — по точному нику (подчёркивания важны:
     // ник без _ и с _ — разные записи, обе остаются).
     // JV19-230: дубль того же ID — побеждает поздняя (свежая) запись

@@ -495,10 +495,7 @@
         // DH1029-EW08/EW09: последний бой — не тренировка и не чужой реплей.
         const latest = past.find(
           (r) =>
-            !(isTraining && isTraining(r)) &&
-            !(isUnknownRoom && isUnknownRoom(r)) &&
-            !(isAnomalousRV && isAnomalousRV(r)) &&
-            r.foreign !== true,
+            !isTraining?.(r) && !isUnknownRoom?.(r) && !isAnomalousRV?.(r) && r.foreign !== true,
         ); // П29RV29-RV01/RV02
         return latest ? battleCard(latest, rows) : null;
       })(),

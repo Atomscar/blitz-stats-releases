@@ -6,7 +6,7 @@
 (() => {
   // GZ12-230: повторная загрузка скрипта не плодит второй набор
   // слушателей, который destroy первой копии не снимет.
-  if (window.Blitz3D && window.Blitz3D.__blitz3dSingleton) return;
+  if (window.Blitz3D?.__blitz3dSingleton) return;
   var MAX_TILT = 7; /* градусов, карточки статистики */
   var MAX_PX = 4,
     MAX_PY = 3; /* px, параллакс иконки танка */
@@ -32,7 +32,7 @@
   function isEnabled() {
     // GZ13-230: бросающий getter matches — эффекты выключены, не краш.
     try {
-      return !!(fineMq && fineMq.matches) && !(reducedMq && reducedMq.matches);
+      return !!fineMq?.matches && !reducedMq?.matches;
     } catch (_e) {
       if (globalThis.__blitzNoteSwallowed) globalThis.__blitzNoteSwallowed(_e);
       return false;
@@ -50,7 +50,7 @@
   function setVar(el, name, value) {
     // ПEZ1-230: элемент без style / бросающий setProperty не роняет rAF.
     try {
-      if (el && el.style && typeof el.style.setProperty === 'function')
+      if (el?.style && typeof el.style.setProperty === 'function')
         el.style.setProperty(name, value);
     } catch (_e) {
       if (globalThis.__blitzNoteSwallowed) globalThis.__blitzNoteSwallowed(_e);
@@ -71,7 +71,7 @@
 
   function applyEvent(e) {
     try {
-      var t = e.target && e.target.closest ? e.target.closest('.tilt-3d') : null;
+      var t = e.target?.closest ? e.target.closest('.tilt-3d') : null;
       if (t !== lastTilt) {
         resetTilt(lastTilt);
         lastTilt = t;
@@ -101,7 +101,7 @@
       }
       // П26DV-TG01: строки .tank[data-tilt] ведёт встроенный bindTankTilt
       // (tilt+блик+параллакс в одном rAF и одном rect), модуль их не трогает.
-      var row = e.target && e.target.closest ? e.target.closest('.tank:not([data-tilt])') : null;
+      var row = e.target?.closest ? e.target.closest('.tank:not([data-tilt])') : null;
       if (row !== lastRow) {
         resetRow(lastRow);
         lastRow = row;
@@ -221,11 +221,11 @@
           window.addEventListener('scroll', onLeave, { passive: true, capture: true }),
         ) && ok;
     }
-    if (reducedMq && reducedMq.addEventListener) {
+    if (reducedMq?.addEventListener) {
       ok =
         addOnceFn('mq:reduced', () => reducedMq.addEventListener('change', onReducedChange)) && ok;
     }
-    if (fineMq && fineMq.addEventListener) {
+    if (fineMq?.addEventListener) {
       ok = addOnceFn('mq:fine', () => fineMq.addEventListener('change', onReducedChange)) && ok;
     }
     init.done = ok;
@@ -249,9 +249,9 @@
       removals.push(() => window.removeEventListener('blur', onLeave));
       removals.push(() => window.removeEventListener('scroll', onLeave, { capture: true }));
     }
-    if (reducedMq && reducedMq.removeEventListener)
+    if (reducedMq?.removeEventListener)
       removals.push(() => reducedMq.removeEventListener('change', onReducedChange));
-    if (fineMq && fineMq.removeEventListener)
+    if (fineMq?.removeEventListener)
       removals.push(() => fineMq.removeEventListener('change', onReducedChange));
     removals.forEach((fn) => {
       try {

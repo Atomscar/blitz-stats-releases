@@ -398,7 +398,7 @@ function tankAverage(averages, tankId) {
   // П28KP28-KU03: выживаемость — mu.v; mu.s — засветы, не survival.
   const survived = strictNum(mu.v);
   // DH0929-DR08: оценочность среднего не теряется (как tank-compare).
-  const estList = averages && averages.estimatedTanks;
+  const estList = averages?.estimatedTanks;
   const estimated =
     (e && e.estimated === true) ||
     (Array.isArray(estList) &&

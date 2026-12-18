@@ -67,7 +67,7 @@ function checkWgPayload(endpoint, payload, accountId) {
     const sig = 'wg-fields:' + endpoint + ':' + fnv1a(endpoint + '|data.<account>:semantic');
     return { endpoint: endpoint, status: 'fail', issues: issues, signature: sig };
   }
-  if (!payload || payload.status !== 'ok') {
+  if (payload?.status !== 'ok') {
     return { endpoint: endpoint, status: 'skip', issues: [], signature: null };
   }
   // LA17-230: status ok без данных — слом ответа, не skip из диагностики.
@@ -377,7 +377,7 @@ function createAnalyticsClient(opts) {
     !!String(o.projectKey || '').trim();
   if (active()) {
     try {
-      const saved = o.storage && o.storage.load ? o.storage.load() : null;
+      const saved = o.storage?.load ? o.storage.load() : null;
       if (Array.isArray(saved))
         queue = dropClearedAnalytics(
           saved
@@ -392,7 +392,7 @@ function createAnalyticsClient(opts) {
   const unsavedSigs = new Set();
   const persist = () => {
     try {
-      if (o.storage && o.storage.save) {
+      if (o.storage?.save) {
         o.storage.save(queue);
         // AC: глотающий save (catch внутри) не считается успехом — перечитываем и сверяем сигнатуры, иначе событие терялось.
         if (o.storage.load && queue.length) {
@@ -547,7 +547,7 @@ function createAnalyticsClient(opts) {
       analyticsConsentGen += 1; // останавливает flush всех прежних клиентов
       for (const e of queue) analyticsClearedSigs.add(analyticsEventSig(e));
       try {
-        const saved = o.storage && o.storage.load ? o.storage.load() : null;
+        const saved = o.storage?.load ? o.storage.load() : null;
         if (Array.isArray(saved))
           for (const raw of saved) {
             const e = sanitizeQueuedEvent(raw, o.appVersion, safeNowMs(o.now));

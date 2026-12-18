@@ -79,7 +79,7 @@ const attached = new WeakSet();
 function attachPreloadErrorHandler(wc, kind, deps) {
   let onFn;
   try {
-    onFn = wc && wc.on;
+    onFn = wc?.on;
   } catch {
     return false;
   } /* DH1814D16-ZGI12 */

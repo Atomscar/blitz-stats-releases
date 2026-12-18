@@ -42,7 +42,7 @@ function createA13MainCore(ctx) {
     try {
       return o && typeof o === 'object' ? o[k] : undefined;
     } catch (e) {
-      log('[a13] field ' + k + ': ' + (e && e.message));
+      log('[a13] field ' + k + ': ' + e?.message);
       return undefined;
     }
   };
@@ -53,7 +53,7 @@ function createA13MainCore(ctx) {
     try {
       return reconcileInner(apiEntry);
     } catch (e) {
-      log('[a13] reconcile: ' + (e && e.message));
+      log('[a13] reconcile: ' + e?.message);
       return null;
     }
   }
@@ -63,7 +63,7 @@ function createA13MainCore(ctx) {
     try {
       store = typeof d.getStore === 'function' ? d.getStore() : null;
     } catch (e) {
-      log('[a13] reconcile store: ' + (e && e.message));
+      log('[a13] reconcile store: ' + e?.message);
       return null;
     }
     if (!store || typeof store !== 'object' || Array.isArray(store)) return null;
@@ -80,7 +80,7 @@ function createA13MainCore(ctx) {
         return true;
       } catch (e) {
         store.preliminaryBattles = prevList;
-        log('[a13] reconcile save: ' + (e && e.message));
+        log('[a13] reconcile save: ' + e?.message);
         status.message = 'Сверка не сохранена на диск — запись сохранена для повтора.';
         return false;
       }
@@ -161,7 +161,7 @@ function createA13MainCore(ctx) {
       let closed = 0;
       for (let i = 0; i < list.length; i++) {
         const e = list[i];
-        if (!e || e.status !== 'preliminary' || foreignOwner(e)) continue; // П28JP-KA05
+        if (e?.status !== 'preliminary' || foreignOwner(e)) continue; // П28JP-KA05
         const at = e.at ? Date.parse(e.at) : NaN;
         if (!Number.isFinite(at) || at > battleAt + 5 * 60 * 1000) continue;
         list[i] = Object.assign({}, e, {
@@ -235,7 +235,7 @@ function createA13MainCore(ctx) {
     try {
       consent = Shot230.screenshotConsent(settings());
     } catch (e) {
-      log('[a13] diag settings: ' + (e && e.message));
+      log('[a13] diag settings: ' + e?.message);
       status.diagLastOk = false;
       status.diagMessage = 'Настройки недоступны — диагностический снимок не сделан.';
       return { ok: false, reason: 'settings-error', message: status.diagMessage };
@@ -258,7 +258,7 @@ function createA13MainCore(ctx) {
       try {
         consentAfter = Shot230.screenshotConsent(settings());
       } catch (e) {
-        log('[a13] diag consent recheck: ' + (e && e.message));
+        log('[a13] diag consent recheck: ' + e?.message);
         consentAfter = false;
       }
       if (!consentAfter) {
@@ -308,7 +308,7 @@ function createA13MainCore(ctx) {
           d.fs.linkSync(tmpPath, finalPath);
           d.fs.unlinkSync(tmpPath);
         } else if (typeof d.fs.renameSync === 'function') {
-          if (d.fs.existsSync && d.fs.existsSync(finalPath)) {
+          if (d.fs.existsSync?.(finalPath)) {
             const raceErr = new Error('diag-shot: финальное имя уже занято');
             raceErr.code = 'EEXIST';
             throw raceErr;
@@ -319,7 +319,7 @@ function createA13MainCore(ctx) {
         try {
           if (typeof d.fs.unlinkSync === 'function') d.fs.unlinkSync(tmpPath);
         } catch (e2) {
-          log('[a13] diag tmp cleanup: ' + (e2 && e2.message));
+          log('[a13] diag tmp cleanup: ' + e2?.message);
         }
         throw e;
       }
@@ -329,11 +329,11 @@ function createA13MainCore(ctx) {
           try {
             d.fs.unlinkSync(dir + '/' + old);
           } catch (e) {
-            log('[a13] diag prune: ' + (e && e.message));
+            log('[a13] diag prune: ' + e?.message);
           }
         }
       } catch (e) {
-        log('[a13] diag prune scan: ' + (e && e.message));
+        log('[a13] diag prune scan: ' + e?.message);
       }
       status.diagLastAt = new Date().toISOString();
       status.diagLastOk = true;
@@ -351,7 +351,7 @@ function createA13MainCore(ctx) {
     } catch (e) {
       status.diagLastOk = false;
       status.diagMessage =
-        'Диагностический снимок не удался: ' + Shot230.scrubScreenshotText((e && e.message) || e);
+        'Диагностический снимок не удался: ' + Shot230.scrubScreenshotText(e?.message || e);
       log('[a13] diag snapshot: ' + status.diagMessage);
       return { ok: false, reason: 'capture-failed', message: status.diagMessage };
     }
@@ -436,7 +436,7 @@ function createA13MainCore(ctx) {
               try {
                 m = medalsRaw[i];
               } catch (err) {
-                log('[a13] medal: ' + (err && err.message));
+                log('[a13] medal: ' + err?.message);
                 continue;
               }
               const cleaned = str(m, 64);
@@ -451,7 +451,7 @@ function createA13MainCore(ctx) {
               try {
                 x = diffsRaw[i];
               } catch (err) {
-                log('[a13] diff: ' + (err && err.message));
+                log('[a13] diff: ' + err?.message);
                 continue;
               }
               if (!x || typeof x !== 'object') continue;
@@ -529,7 +529,7 @@ function createA13MainCore(ctx) {
       try {
         t = rowsArr[i];
       } catch (e) {
-        log('[a13] wn8 row: ' + (e && e.message));
+        log('[a13] wn8 row: ' + e?.message);
         continue;
       }
       if (!t || typeof t !== 'object') continue;
@@ -564,7 +564,7 @@ function createA13MainCore(ctx) {
       );
       const row = table.tanks[String(t.tankId)];
       const battlesCount = strictCount(t.battles);
-      const expRow = row && row.expected ? row.expected : null; // П28LO28 LU01
+      const expRow = row?.expected ? row.expected : null; // П28LO28 LU01
       return {
         tankId: t.tankId,
         // JC25-230: имя капится и чистится от bidi/control.
@@ -589,7 +589,7 @@ function createA13MainCore(ctx) {
       let used = 0;
       for (const t of list) {
         const row = table.tanks[String(t.tankId)];
-        if (!row || !row.expected) continue;
+        if (!row?.expected) continue;
         // ПDJ3-230: строки-числа не выдумывают overall WN8/coverage.
         const b = strictCount(t.battles);
         const wins = strictCount(t.wins);

@@ -183,7 +183,7 @@ function installPermissionPolicy(ses) {
       // requestingUrl судится по своему origin, не по главному окну.
       return isPermissionAllowed(
         permission,
-        (details && details.requestingUrl) ||
+        details?.requestingUrl ||
           requestingOrigin ||
           (details && details.isMainFrame === false
             ? null
@@ -262,7 +262,7 @@ function installPermissionPolicyOnAll(deps) {
 function windowOpenHandler(wc, kind, args, deps) {
   const d = deps || {};
   const note = typeof d.note === 'function' ? d.note : () => {};
-  const url = args && args.url;
+  const url = args?.url;
   try {
     if (
       kind === 'wg-auth' &&

@@ -121,7 +121,7 @@
     };
     var entries = [];
     arrOrEmpty(history).forEach((e) => {
-      if (!e || !e.at) return;
+      if (!e?.at) return;
       var t = dateMs(e.at);
       if (!fin(t) || t < MIN_BATTLE_MS || t > nowMs() + 300000) return; /* П26EH-UR03 будущий бой — не серия, льгота только на сдвиг часов */
       var b = canonCountStreak(e.battles);
@@ -428,7 +428,7 @@
         return;
       }
       if (!prev || t.battles > prev.battles) {
-        var marks = [ownMarkOf(prev && prev.mastery), ownMarkOf(t.mastery)].filter((m) => m != null);
+        var marks = [ownMarkOf(prev?.mastery), ownMarkOf(t.mastery)].filter((m) => m != null);
         byTankKey.set(key, { ...t, mastery: marks.length ? Math.max(...marks) : t.mastery });
       } else if (ownMarkOf(t.mastery) != null && ownMarkOf(t.mastery) > (ownMarkOf(prev.mastery) ?? -1))
         byTankKey.set(key, { ...prev, mastery: ownMarkOf(t.mastery) });
@@ -581,7 +581,7 @@
     oKeys(journalDays || {}).forEach((date) => {
       if (!isValidDay(date) || date > maxDay) return;
       arrOrEmpty(journalDays[date]).forEach((row) => {
-        if (!row || !row.name) return;
+        if (!row?.name) return;
         if (!intIn(row.battles, 1, 1e5)) return;
         if (numIn(row.avgDamage, 0, Math.max(2e4, 5e4 / row.battles)) == null) return; // ПDH0409D16-UU09 пол капа урона 50000, как TO01
         var cleanName = cleanReplayName(row.name);

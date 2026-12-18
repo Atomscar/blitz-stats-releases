@@ -516,7 +516,7 @@ function updateSeasonArchive(archive, career, accountId, nowIso, region) {
       ? validWins(
           seasonB != null
             ? career.ratedWinsSeason
-            : rb === (rawSeason && rawSeason.battles)
+            : rb === (rawSeason?.battles)
               ? rawSeason.wins
               : career.ratedWins,
           rb,
@@ -683,7 +683,7 @@ function seasonView(career, archive, accountId, region) { // П26DM-230 SF0146-S
       ? mmIn
       : null; /* П25CI-PG03 */
   const id = normalizeId(accountId);
-  const viewReg = canonArchiveRegion(region) || (careerForeignNA ? null : [career && career.region, career && career.ownerRegion, career && career.owner_region].map((v) => canonArchiveRegion(v)).find(Boolean) || null); /* ПDH1246D16-ZCX03 */ // П28NA28-NA01
+  const viewReg = canonArchiveRegion(region) || (careerForeignNA ? null : [career?.region, career?.ownerRegion, career?.owner_region].map((v) => canonArchiveRegion(v)).find(Boolean) || null); /* ПDH1246D16-ZCX03 */ // П28NA28-NA01
   const mine = (Array.isArray(archive) ? archive : [])
     .filter((e) => e && typeof e === 'object' && id != null && [e.accountId, e.account_id, e.ownerAccountId, e.owner_account_id].map((v) => normalizeId(v)).filter((v) => v != null).length && [e.accountId, e.account_id, e.ownerAccountId, e.owner_account_id].map((v) => normalizeId(v)).filter((v) => v != null).every((v) => v === id) && seasonRegionMatchesKC28([e.region, e.ownerRegion, e.owner_region].find((v) => v != null && String(v).trim() !== ''), viewReg)) /* ПDH1246D16-ZCX03 */ // П26DM-230 SF0146-SF03 + П28KC28-KN04 вид по паре ID+регион, legacy без региона — eu
     /* DH0709D16-WQ04: порядок — по дате начала (новейший первым), а не
