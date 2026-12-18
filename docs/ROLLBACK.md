@@ -15,7 +15,7 @@
 Предыдущие версии канала живут в ДВУХ местах (брать ту, что новее по времени):
 
 1. `channel-archive/latest-X.Y.Z.yml` в `main` — архивная копия того, что было опубликовано как канал версии X.Y.Z.
-2. GitHub Release `vX.Y.Z` — ассеты релиза (`BlitzStats-Setup-X.Y.Z.exe` + `.blockmap`) никуда не деваются; `latest.yml` для версии можно перегенерировать из релиза, если архивной копии нет. СНАЧАЛА скачать Setup exe локально (со страницы релиза `vX.Y.Z` или `gh release download vX.Y.Z -p 'BlitzStats-Setup-*.exe'`), и только потом запускать генерацию: `node src/tools/make-latest-yml.js --installer ./BlitzStats-Setup-X.Y.Z.exe --url <полный URL ассета релиза> --out latest.yml` — скрипту нужен ЛОКАЛЬНЫЙ файл установщика (`--installer`), он считает из него sha512/size и построит blockmap; без скачанного exe генерация невозможна.
+2. GitHub Release `vX.Y.Z` — ассеты релиза поименно (`BlitzStats-Setup-X.Y.Z.exe`, `.exe.blockmap`, `BlitzStats-Portable-X.Y.Z.exe`, `BlitzStats-Repair-X.Y.Z.zip`) никуда не деваются; `latest.yml` для версии можно перегенерировать из релиза, если архивной копии нет. СНАЧАЛА скачать Setup exe локально (со страницы релиза `vX.Y.Z` или `gh release download vX.Y.Z -p 'BlitzStats-Setup-*.exe'`), и только потом запускать генерацию: `node src/tools/make-latest-yml.js --installer ./BlitzStats-Setup-X.Y.Z.exe --url <полный URL ассета релиза> --out latest.yml` — скрипту нужен ЛОКАЛЬНЫЙ файл установщика (`--installer`), он считает из него sha512/size и построит blockmap; без скачанного exe генерация невозможна.
 
 ## Правило fix-forward (обязательно)
 

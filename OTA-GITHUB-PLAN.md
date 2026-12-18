@@ -21,8 +21,10 @@
 2. Сгенерировать blockmap + `latest.yml` из финального установщика:
    `node src-build/tools/make-latest-yml.js --installer BlitzStats-Setup-<версия>.exe --url https://github.com/Atomscar/blitz-stats-releases/releases/download/v<версия>/BlitzStats-Setup-<версия>.exe --out latest.yml`
    (переменных окружения инструмент не читает — только флаги).
-3. Создать GitHub Release `v<версия>` с ассетами: Setup `.exe`,
-   `.exe.blockmap`, `latest.yml`.
+3. Создать GitHub Release `v<версия>` с ассетами поименно (4): Setup
+   `.exe`, `.exe.blockmap`, Portable `.exe`,
+   `BlitzStats-Repair-<версия>.zip` (latest.yml в Release не кладётся:
+   канал — корневой `latest.yml` в main, шаг 4).
 4. Обновить корневой `latest.yml` в репозитории канала на тот же файл
    (полный URL ассета из шага 2). Это и есть переключение канала.
 5. Проверка после: установленная предыдущая версия находит обновление,

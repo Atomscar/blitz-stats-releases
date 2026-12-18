@@ -18,8 +18,11 @@ name: Build & release .exe
 #      (сам set-fuses.js идемпотентен, повторный прогон безопасен).
 #      Запасной путь — вызов из pack-asar.js (в живом дереве есть,
 #      но non-fatal warn); явный шаг в CI — основной.
-#   4) makensis installer.nsi — NSIS Setup (тот же скрипт, что и вручную:
-#      автоопределение прошлой папки, брендированные битмапы, ярлыки);
+#   4) makensis installer.nsi + portable.nsi — NSIS Setup и Portable
+#      (те же скрипты, что и вручную/release-build: автоопределение
+#      прошлой папки, брендированные битмапы, ярлыки; Portable —
+#      обязательный ассет релиза, его требует verify-release-channel
+#      и wait-release-assets, фаза 57 фронт J);
 #   5) blockmap + latest.yml — tools/make-latest-yml.js. ВНИМАНИЕ (урок 2.1.15):
 #      files[].url — ПОЛНЫЙ URL ассета релиза
 #      https://github.com/Atomscar/blitz-stats-releases/releases/download/v<V>/
@@ -38,7 +41,8 @@ name: Build & release .exe
 #      (job publish-channel). Без latest-linux.yml.sig приложение
 #      2.2.6+ на Linux блокирует OTA fail-closed — подписывать только
 #      latest.yml НЕДОСТАТОЧНО (дыра найдена глубоким анализом 11.12.2026).
-#   6) GitHub Release с ассетами (installer + .blockmap);
+#   6) GitHub Release с ассетами поименно: Setup, Setup.blockmap,
+#      Portable, Repair zip (4 ассета, как wait-release-assets);
 #   7) проверка: скачанный ассет релиза сверяется по sha512 с latest.yml;
 #   8) job verify-release: latest.yml содержит ПОЛНЫЙ URL ассета (урок
 #      2.1.15); если релиз ОПУБЛИКОВАН — files[].url открывается (HEAD 200),
@@ -317,6 +321,7 @@ jobs:
           grep -Fq "const APP_VERSION = '$V'" src/main.js || { echo "::error::src/main.js: APP_VERSION не равен '$V' (захардкоженная константа). Поправьте и переставьте тег, либо примените src/main.js.patch (app.getVersion())."; exit 1; }
           node -p "JSON.parse(require('fs').readFileSync('src/changelog.json','utf8'))[0].version" | grep -qx "$V" || { echo "::warning::В src/changelog.json нет записи для $V — окно «Что нового» покажет пустоту. Не критично для сборки."; }
           grep -Fq '!ifndef VERSION' installer.nsi || { echo "::error::installer.nsi должен принимать версию через makensis /DVERSION (блок !ifndef VERSION отсутствует)"; exit 1; }
+          grep -Fq '!ifndef VERSION' portable.nsi || { echo "::error::portable.nsi должен принимать версию через makensis /DVERSION (блок !ifndef VERSION отсутствует)"; exit 1; }
           echo "OK: package.json=$PKG_V, APP_VERSION=$V, tag=v$V"
 
 
@@ -385,7 +390,7 @@ jobs:
           test -f "BlitzStats-Repair-$V.zip" || { echo "::error::нет ремонтного zip"; exit 1; }
           ls -l "BlitzStats-Repair-$V.zip" dist/win-unpacked/resources/integrity-manifest.json
 
-      - name: NSIS installer (makensis)
+      - name: NSIS installer + portable (makensis)
         # NOTE: the version define MUST use the dash form -DVERSION, not /DVERSION.
         # Git Bash (MSYS) rewrites a /D... argument into a Windows path
         # (C:/Program Files/Git/DVERSION=2.2.5) and makensis then fails with
@@ -429,6 +434,17 @@ jobs:
           ls -l "BlitzStats-Setup-$V.exe"
           SIZE="$(stat -c%s "BlitzStats-Setup-$V.exe")"
           [ "$SIZE" -gt 50000000 ] || { echo "::error::установщик подозрительно мал: $SIZE байт (ожидалось ~90 МБ)"; exit 1; }
+          # Фаза 57 фронт J: Portable тем же makensis-паттерном и из того
+          # же dist/win-unpacked (после fuses и подписанного манифеста),
+          # что Setup выше и что release-build.yml (npm run build:portable
+          # = makensis -DVERSION=<package.json> portable.nsi в корне).
+          # Без него verify-release-channel падает на скачивании
+          # BlitzStats-Portable-<V>.exe из Release (ассета не было).
+          makensis "-DVERSION=$V" portable.nsi
+          test -f "BlitzStats-Portable-$V.exe" || { echo "::error::portable не собран"; exit 1; }
+          ls -l "BlitzStats-Portable-$V.exe"
+          PSIZE="$(stat -c%s "BlitzStats-Portable-$V.exe")"
+          [ "$PSIZE" -gt 50000000 ] || { echo "::error::portable подозрительно мал: $PSIZE байт (verify требует >50 МБ)"; exit 1; }
 
       - name: blockmap + latest.yml
         run: |
@@ -522,6 +538,7 @@ jobs:
           path: |
             BlitzStats-Setup-${{ steps.ver.outputs.version }}.exe
             BlitzStats-Setup-${{ steps.ver.outputs.version }}.exe.blockmap
+            BlitzStats-Portable-${{ steps.ver.outputs.version }}.exe
             BlitzStats-Repair-${{ steps.ver.outputs.version }}.zip
             latest.yml
             latest.yml.sig
@@ -536,27 +553,29 @@ jobs:
             latest-mac.yml
             latest-mac.yml.sig
 
-      - name: Attestation установщика (Sigstore, п.38)
+      - name: Attestation установщика и portable (Sigstore, п.38)
         uses: actions/attest-build-provenance@e8998f949152b193b063cb0ec769d69d929409be # v2
         with:
-          subject-path: BlitzStats-Setup-${{ steps.ver.outputs.version }}.exe
+          subject-path: |
+            BlitzStats-Setup-${{ steps.ver.outputs.version }}.exe
+            BlitzStats-Portable-${{ steps.ver.outputs.version }}.exe
 
       - name: Create / update GitHub Release
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           V="${{ steps.ver.outputs.version }}"
-          node -e "const c=JSON.parse(require('fs').readFileSync('src/changelog.json','utf8'))[0]; if(!c||c.version!==process.argv[1]||!Array.isArray(c.items)||!c.items.length) process.exit(1); require('fs').writeFileSync('release-notes.md', '## Blitz Stats '+c.version+'\n\n'+c.items.map((x)=>'- '+x).join('\n')+'\n\nУстановщик: BlitzStats-Setup-'+c.version+'.exe (Windows x64, NSIS).\n')" "$V"
+          node -e "const c=JSON.parse(require('fs').readFileSync('src/changelog.json','utf8'))[0]; if(!c||c.version!==process.argv[1]||!Array.isArray(c.items)||!c.items.length) process.exit(1); require('fs').writeFileSync('release-notes.md', '## Blitz Stats '+c.version+'\n\n'+c.items.map((x)=>'- '+x).join('\n')+'\n\nУстановщик: BlitzStats-Setup-'+c.version+'.exe (Windows x64, NSIS).\nPortable без установки: BlitzStats-Portable-'+c.version+'.exe.\n')" "$V"
           if gh release view "v$V" >/dev/null 2>&1; then
             echo "Релиз v$V уже есть — перезаливаю ассеты (повторный прогон)"
             gh release edit "v$V" --title "Blitz Stats $V" --notes-file release-notes.md --prerelease
-            gh release upload "v$V" "BlitzStats-Setup-$V.exe" "BlitzStats-Setup-$V.exe.blockmap" "BlitzStats-Repair-$V.zip" --clobber
+            gh release upload "v$V" "BlitzStats-Setup-$V.exe" "BlitzStats-Setup-$V.exe.blockmap" "BlitzStats-Portable-$V.exe" "BlitzStats-Repair-$V.zip" --clobber
           else
             gh release create "v$V" \
               --prerelease \
               --title "Blitz Stats $V" \
               --notes-file release-notes.md \
-              "BlitzStats-Setup-$V.exe" "BlitzStats-Setup-$V.exe.blockmap" "BlitzStats-Repair-$V.zip"
+              "BlitzStats-Setup-$V.exe" "BlitzStats-Setup-$V.exe.blockmap" "BlitzStats-Portable-$V.exe" "BlitzStats-Repair-$V.zip"
           fi
 
       - name: Verify release asset == latest.yml (sha512)
@@ -593,6 +612,7 @@ jobs:
             echo ""
             echo "- Релиз: https://github.com/Atomscar/blitz-stats-releases/releases/tag/v$V"
             echo "- Установщик: BlitzStats-Setup-$V.exe ($(stat -c%s "BlitzStats-Setup-$V.exe") байт)"
+            echo "- Portable: BlitzStats-Portable-$V.exe ($(stat -c%s "BlitzStats-Portable-$V.exe") байт)"
             SIGNED=0
             for SIG in latest.yml.sig latest-linux.yml.sig beta.yml.sig beta-linux.yml.sig beta-mac.yml.sig latest-mac.yml.sig; do if [ -f "$SIG" ]; then echo "- Подпись канала: $SIG создана (Ed25519)"; SIGNED=1; fi; done
             if [ "$SIGNED" -eq 0 ]; then echo "- Подпись канала: НЕТ (секрет BLITZ_CHANNEL_SIGNING_KEY не настроен — см. warning шага подписи)"; fi
@@ -653,7 +673,7 @@ jobs:
         run: |
           V="${{ steps.ver.outputs.version }}"
           ASSETS="$(gh release view "v$V" --json assets --jq '.assets[].name')"
-          for ASSET in "BlitzStats-Setup-$V.exe" "BlitzStats-Setup-$V.exe.blockmap" "BlitzStats-Repair-$V.zip"; do
+          for ASSET in "BlitzStats-Setup-$V.exe" "BlitzStats-Setup-$V.exe.blockmap" "BlitzStats-Portable-$V.exe" "BlitzStats-Repair-$V.zip"; do
             echo "$ASSETS" | grep -qx "$ASSET" || { echo "::error::в релизе v$V нет ассета $ASSET"; exit 1; }
           done
           node src/tools/verify-release-channel.js --latest-yml "verify-channel/latest.yml" --latest-sig "verify-channel/latest.yml.sig" --latest-linux-yml "verify-channel/latest-linux.yml" --latest-linux-sig "verify-channel/latest-linux.yml.sig" --version "$V" --local-installer "verify-channel/BlitzStats-Setup-$V.exe"

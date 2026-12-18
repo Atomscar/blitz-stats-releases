@@ -10,16 +10,16 @@
 //      raw.githubusercontent.com и даёт 404 — так сломалась OTA в 2.1.15);
 //   2) files[].url открывается: HEAD-запрос возвращает 200 (следуя
 //      редиректам GitHub на объектное хранилище);
-//   3) скачанный по files[].url установщик совпадает по sha512 и размеру
-//      с latest.yml (и files[0].sha512, и верхнеуровневый sha512).
+//   3) установщик совпадает по sha512 и размеру с latest.yml: скачанный
+//      по files[].url, а с --local-installer — локальный файл артефакта
+//      (скачивание пропущено, HEAD 200 по URL сохраняется).
 // Если хоть одна проверка красная — скрипт падает (exit 1), канал НЕ
 // обновляется, а релиз помечается pre-release (см. build-release.yml,
 // job mark-prerelease).
 //
 // Использование:
-//   node src/tools/verify-release-channel.js --latest-yml latest.yml --version 2.2.4
-//   node src/tools/verify-release-channel.js --latest-yml latest.yml --version 2.2.4 \
-//        --repo Atomscar/blitz-stats-releases
+//   node src/tools/verify-release-channel.js --latest-yml latest.yml --latest-sig latest.yml.sig --version 2.2.4 \
+//        [--local-installer BlitzStats-Setup-2.2.4.exe] [--repo Atomscar/blitz-stats-releases]
 //
 // Зависимости: встроенные node: fs/crypto/https + tools/pe-version230.cjs
 // и tools/yaml-key230.cjs рядом (фаза 38). Секретов
@@ -44,6 +44,7 @@ const KNOWN_ARGS = [
   '--beta-sig',
   '--version',
   '--repo',
+  '--local-installer',
 ];
 const argValues = new Map();
 {
@@ -76,13 +77,14 @@ const betaYmlPath = arg('--beta-yml');
 const betaSigPath = arg('--beta-sig'); // ПDH0206D16-TN03 beta-пара проверяется до публикации
 const version = arg('--version');
 const repo = arg('--repo') || 'Atomscar/blitz-stats-releases';
+const localInstallerPath = arg('--local-installer'); // Ф57-I: артефакт сборки вместо скачивания
 // ПEF-TOPA-230 (№138): Linux-сборки нет — пара linux-аргументов
 // необязательна (честно отключённый OTA на не-Windows), но если
 // latest-linux.yml передан, он НЕ может быть копией Windows-канала
 // с Setup.exe (раньше verify требовал именно байт-копию).
 if (!latestYmlPath || !latestSigPath || !version) {
   console.error(
-    'usage: node verify-release-channel.js --latest-yml <latest.yml> --latest-sig <latest.yml.sig> [--latest-linux-yml <latest-linux.yml> [--latest-linux-sig <latest-linux.yml.sig>]] [--beta-yml <beta.yml> --beta-sig <beta.yml.sig>] --version <X.Y.Z> [--repo <owner/repo>]',
+    'usage: node verify-release-channel.js --latest-yml <latest.yml> --latest-sig <latest.yml.sig> [--latest-linux-yml <latest-linux.yml> [--latest-linux-sig <latest-linux.yml.sig>]] [--beta-yml <beta.yml> --beta-sig <beta.yml.sig>] --version <X.Y.Z> [--repo <owner/repo>] [--local-installer <Setup.exe>]',
   );
   process.exit(2);
 }
@@ -257,6 +259,58 @@ else if (!(expectedSize > 50_000_000) || expectedSize > 2_000_000_000)
   /* DH1146D16-ZCC08 кап GitHub asset */
   fail(`latest.yml: подозрительный размер установщика ${expectedSize} байт (ожидалось ~90 МБ)`);
 else ok(`files[].size=${expectedSize} байт`);
+
+// Ф57-I: --local-installer (артефакт build-release) сверяется с
+// latest.yml поименно до сети: отсутствие/пустота/расхождение sha512
+// или размера — FAIL, а не молчаливый пропуск. HEAD 200 по files[].url
+// и PE/blockmap-проверки байтов в main() сохраняются, скачивание
+// установщика при этом не делается.
+if (localInstallerPath) {
+  let localStat = null;
+  try {
+    localStat = fs.statSync(localInstallerPath);
+  } catch {}
+  if (!localStat?.isFile())
+    fail(`--local-installer '${localInstallerPath}': файл отсутствует или не файл`);
+  else if (localStat.size === 0)
+    fail(`--local-installer '${localInstallerPath}': файл пустой (0 байт)`);
+  else if (fileSha && expectedSize) {
+    const hash = crypto.createHash('sha512');
+    let fd;
+    try {
+      fd = fs.openSync(localInstallerPath, 'r');
+    } catch (e) {
+      fail(`--local-installer '${localInstallerPath}': не удалось открыть: ${e.message}`);
+    }
+    if (fd !== undefined) {
+      const buf = Buffer.alloc(1024 * 1024);
+      let bytes = 0;
+      try {
+        let n = fs.readSync(fd, buf, 0, buf.length, null);
+        while (n > 0) {
+          hash.update(buf.subarray(0, n));
+          bytes += n;
+          n = fs.readSync(fd, buf, 0, buf.length, null);
+        }
+      } finally {
+        fs.closeSync(fd);
+      }
+      const gotSha = hash.digest('base64');
+      if (gotSha !== fileSha)
+        fail(
+          `sha512 локального установщика '${localInstallerPath}' НЕ совпадает с latest.yml (локально ${gotSha}, в канале ${fileSha})`,
+        );
+      else if (bytes !== expectedSize)
+        fail(
+          `размер локального установщика '${localInstallerPath}' ${bytes} != ${expectedSize} в latest.yml`,
+        );
+      else
+        ok(
+          `локальный установщик '${localInstallerPath}': sha512 и размер ${bytes} байт совпадают с latest.yml`,
+        );
+    }
+  }
+}
 
 // Подписи канала проверяются тем же публичным ключом, который вшит в
 // приложение. Наличие секрета в CI само по себе ничего не доказывает:
@@ -649,56 +703,60 @@ async function main() {
   // --- 3) Скачивание по files[].url и сверка sha512/размера ---
   // Стриминг: sha512 считается на лету, 92 МБ не держатся в памяти.
   const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'blitz-verify-'));
-  const tmp = path.join(tmpDir, `blitz-verify-${version}.exe`);
+  const tmp = localInstallerPath || path.join(tmpDir, `blitz-verify-${version}.exe`);
   // CW29-230: tmp с установщиком убирается и при FAIL (finally), а не
   // только на success-пути; process.exit внутри main заменён return.
   try {
-    console.log(`Скачиваю ${expectedUrl} ...`);
-    const res = await fetch(expectedUrl, {
-      redirect: 'follow',
-      signal: AbortSignal.timeout(600000),
-    });
-    if (!res.ok) {
-      fail(`GET ${expectedUrl} вернул HTTP ${res.status}`);
-      return 1;
-    }
-    const hash = crypto.createHash('sha512');
-    let bytes = 0;
-    const out = fs.createWriteStream(tmp);
-    const done = new Promise((resolve, reject) => {
-      out.on('finish', resolve);
-      out.on('error', reject);
-    });
-    // res.body — web ReadableStream: читается через async-iteration.
-    for await (const chunk of res.body) {
-      bytes += chunk.length;
-      if (bytes > expectedSize) {
-        out.destroy();
-        fail(`скачанный установщик больше размера из latest.yml (${bytes} > ${expectedSize})`);
+    if (localInstallerPath) {
+      ok('скачивание установщика пропущено: --local-installer уже сверён с latest.yml');
+    } else {
+      console.log(`Скачиваю ${expectedUrl} ...`);
+      const res = await fetch(expectedUrl, {
+        redirect: 'follow',
+        signal: AbortSignal.timeout(600000),
+      });
+      if (!res.ok) {
+        fail(`GET ${expectedUrl} вернул HTTP ${res.status}`);
         return 1;
       }
-      hash.update(chunk);
-      if (!out.write(chunk)) await new Promise((r) => out.once('drain', r));
+      const hash = crypto.createHash('sha512');
+      let bytes = 0;
+      const out = fs.createWriteStream(tmp);
+      const done = new Promise((resolve, reject) => {
+        out.on('finish', resolve);
+        out.on('error', reject);
+      });
+      // res.body — web ReadableStream: читается через async-iteration.
+      for await (const chunk of res.body) {
+        bytes += chunk.length;
+        if (bytes > expectedSize) {
+          out.destroy();
+          fail(`скачанный установщик больше размера из latest.yml (${bytes} > ${expectedSize})`);
+          return 1;
+        }
+        hash.update(chunk);
+        if (!out.write(chunk)) await new Promise((r) => out.once('drain', r));
+      }
+      out.end();
+      await done;
+      const gotSha = hash.digest('base64');
+      if (gotSha !== fileSha) {
+        fail(
+          `sha512 скачанного установщика НЕ совпадает с latest.yml (скачано ${gotSha}, в канале ${fileSha})`,
+        );
+        return 1;
+      }
+      ok(`sha512 скачанного установщика совпадает с latest.yml`);
+      if (bytes !== expectedSize) {
+        fail(`размер скачанного установщика ${bytes} != ${expectedSize} в latest.yml`);
+        return 1;
+      }
+      ok(`размер скачанного установщика ${bytes} байт совпадает`);
     }
-    out.end();
-    await done;
-    const gotSha = hash.digest('base64');
-    if (gotSha !== fileSha) {
-      fail(
-        `sha512 скачанного установщика НЕ совпадает с latest.yml (скачано ${gotSha}, в канале ${fileSha})`,
-      );
-      return 1;
-    }
-    ok(`sha512 скачанного установщика совпадает с latest.yml`);
-    if (bytes !== expectedSize) {
-      fail(`размер скачанного установщика ${bytes} != ${expectedSize} в latest.yml`);
-      return 1;
-    }
-    ok(`размер скачанного установщика ${bytes} байт совпадает`);
     // DH1519-JD08: самосогласованный канал на чужой exe не пройдёт —
     // версия внутри Setup сверяется с ожидаемой.
     if (!peContainsVersion(tmp, version)) {
-      fail(`version-resource скачанного Setup не несёт версию ${version}`);
+      fail(`version-resource Setup не несёт версию ${version}`);
       return 1;
     }
     ok(`version-resource Setup несёт версию ${version}`);

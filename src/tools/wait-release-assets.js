@@ -286,7 +286,7 @@ async function waitForAssets(opts, deps) {
           ' не появились за ' +
           opts.timeoutSec +
           ' с. Это не битый установщик, а незавершённая публикация: ' +
-          'проверьте, что build-release загрузил Setup exe, blockmap и repair zip, ' +
+          'проверьте, что build-release загрузил Setup exe, blockmap, Portable exe и repair zip, ' +
           'и перезапустите workflow вручную.',
       );
     }
