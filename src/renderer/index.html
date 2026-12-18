@@ -1,5 +1,5 @@
 <!doctype html>
-<html lang="ru"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'sha256-Rm7PPR+bnXDCYG3b5M1TpXZYThC+e5xuqGfmC1zYF6g=' 'sha256-QOPnU5AX3D31T6Vf4KCsxVto0IuH+zibXfNFD3FpGF8='; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self' data:; connect-src 'none'; media-src 'self' data: blob:; worker-src 'self' blob:; object-src 'none'; base-uri 'none'; form-action 'none'; frame-src 'none'">
+<html lang="ru"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'sha256-Rm7PPR+bnXDCYG3b5M1TpXZYThC+e5xuqGfmC1zYF6g=' 'sha256-KO1ELwI35+2qyPC8v0AgQLN4Bm1bXxT4saM4tiu5wbs='; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self' data:; connect-src 'none'; media-src 'self' data: blob:; worker-src 'self' blob:; object-src 'none'; base-uri 'none'; form-action 'none'; frame-src 'none'">
 <title>Blitz Stats</title>
 <link rel="preload" href="../assets/fonts/inter-cyrillic.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="preload" href="../assets/fonts/inter-latin.woff2" as="font" type="font/woff2" crossorigin>
@@ -888,7 +888,13 @@ body:has(.wn-overlay:not(.hidden),.pd-backdrop,.cmdk-overlay:not(.hidden)) .to-t
 .colsel{width:auto;min-width:0;background:#0f1620;border:1px solid #2c3a4d;color:#9aa7b5;border-radius:6px;padding:3px 4px;font-size:11px;min-height:24px;text-transform:uppercase;letter-spacing:.4px;margin:0}
 .colsel:hover{border-color:var(--accent);color:#e8edf3}
 /* ---- vehicles tab ---- */
-.tabnav{display:flex;gap:8px;margin-top:14px}
+/* Фаза 55 фронт D: вкладки не рвут слова посредине. Корень: .tabnav без
+   flex-wrap сжимал кнопки в модалке 640px, а overflow-wrap:anywhere
+   наследовался от .card — «Оформле/ние», «Диагности/ка». Класс: ряд
+   переносится целиком, кнопка не уже самого длинного слова, перенос
+   только по пробелам («Виджет: клавиши»), без дефисов и разрыва слова. */
+.tabnav{display:flex;gap:8px;margin-top:14px;flex-wrap:wrap}
+.tabnav .btn{flex:0 1 auto;min-width:min-content;overflow-wrap:normal;word-break:normal;hyphens:none;text-align:center}
 .tabnav .btn.on{background:var(--accent-btn,var(--accent));color:var(--on-accent);font-weight:700;border-color:var(--accent-btn,var(--accent))}
 /* ---- compare / duo alignment (2.1.9) ---- */
 /* Both cards stretch to the same height; the intro block has one fixed
@@ -5558,7 +5564,7 @@ function renderInner(){
       <button aria-pressed="${!!(S.mode==='regular')}" data-m="regular" class="${S.mode==='regular'?'on':''}">Обычные бои</button>
       <button aria-pressed="${!!(S.mode==='rated')}" data-m="rated" class="${S.mode==='rated'?'on':''}">Рейтинговые бои</button>
     </div>
-    <label style="display:flex;gap:8px;align-items:center;font-size:14px">
+    <label style="display:flex;gap:8px;align-items:center;font-size:14px;white-space:nowrap;flex:none">
       Период
       <select id="inPeriodTop" data-tip="<b>Период</b><br>За какой период показана статистика. «Сессия» — бои с начала сессии. «Сегодня» — с 05:00. «7/30/60 дней» и «Год» — прирост за период по снимкам статистики. «Всё время» — вся карьера. «Свой период» — произвольные даты начала и конца." style="margin:0;min-width:150px">
         ${[['session','Сессия'],['today','Сегодня'],['week','7 дней'],['month','30 дней'],['days60','60 дней'],['days90','90 дней'],['year','Год'],['all','Всё время'],['custom','Свой период']].map(([v,l])=>`<option value="${v}" ${S.period===v?'selected':''}>${l}</option>`).join('')}
@@ -5569,7 +5575,8 @@ function renderInner(){
       <input type="date" id="inPeriodTo" value="${S.customPeriod&&S.customPeriod.to?escHtml(S.customPeriod.to):''}" aria-label="Период по" style="margin:0">
       <button class="btn small" id="btnCustomPeriod">Применить период</button><span class="hint" id="periodMsg" role="status"></span>
     </span>
-    <label style="display:flex;gap:8px;align-items:center;font-size:14px" data-tip="<b>Последние бои</b><br>Сколько последних боёв учитывает блок формы.">
+    <!-- Фаза 55 фронт D: «Форма по» одной строкой: подпись не рвётся на две строки, весь контрол переносится целиком (nowrap + flex:none, как «Период»). -->
+    <label style="display:flex;gap:8px;align-items:center;font-size:14px;white-space:nowrap;flex:none" data-tip="<b>Последние бои</b><br>Сколько последних боёв учитывает блок формы.">
       Форма по
       <select id="inRecentN" style="margin:0;min-width:110px">
         ${[50,100,500,1000].map((v)=>`<option value="${v}" ${numOr0(S.recentN||100)===v?'selected':''}>${v} ${plural(v, 'бой', 'боя', 'боёв')}</option>`).join('')}

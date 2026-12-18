@@ -9,9 +9,10 @@
 # распаковывать артефакт); релизный установщик этот workflow не
 # собирает и не трогает, канал не переключает.
 # С12: buyer-audit-exe230 (свежий профиль, дефолты без предвключения)
-# + скриншоты артефактом + screenshot-diff с эталонами, если манифест
-# эталонов закоммичен (src/tools/buyer-audit-etalons.json);
-# нет манифеста — честный warning, не тихий PASS diff-а.
+# + скриншоты артефактом + screenshot-diff с эталонами СВОЕГО
+# раннера (src/tools/buyer-audit-etalons-<runner>.json, Ф55:
+# 1008x689 windows-2022 против 1008x681 windows-2025); нет
+# манифеста раннера — красный шаг поименно, не тихий PASS diff-а.
 # Playwright ставится пин-версией во временный каталог CI, в
 # devDependencies дерева не добавляется; браузеры не нужны
 # (exe спавнится напрямую, подключение по CDP connectOverCDP,
@@ -142,21 +143,30 @@ jobs:
           BLITZ_E2E_STRICT: "1"
           NODE_PATH: ${{ runner.temp }}\pw\node_modules
         run: node tools/buyer-audit-exe230.cjs --out buyer-audit-out
-      - name: Screenshot diff vs etalons (С12)
+      - name: Screenshot diff vs etalons (С12, эталоны по раннерам Ф55)
         timeout-minutes: 3
         working-directory: src
         run: |
-          if (Test-Path tools/buyer-audit-etalons.json) {
-            node tools/screenshot-diff.cjs --dir buyer-audit-out --manifest tools/buyer-audit-etalons.json
+          # Фаза 55 фронт A: эталоны ПО РАННЕРАМ. Buyer #44: тот же
+          # .exe дал 1008x689 на windows-2022 и 1008x681 на
+          # windows-2025 — единый манифест ронял вторую ногу по
+          # размеру без дефекта продукта. Каждая нога сверяется со
+          # своим tools/buyer-audit-etalons-<runner>.json; размерное
+          # расхождение внутри раннера — FAIL поименно как раньше.
+          $etalons = "tools/buyer-audit-etalons-${{ matrix.os }}.json"
+          if (Test-Path $etalons) {
+            node tools/screenshot-diff.cjs --dir buyer-audit-out --runner "${{ matrix.os }}"
           } else {
             # Эталоны фиксируются только после ревью реальных снимков:
-            # кандидат-манифест кладётся в артефакт, в репозиторий сам
-            # не коммитится и diff не маскирует.
-            node tools/screenshot-diff.cjs --dir buyer-audit-out --manifest buyer-audit-out/buyer-audit-etalons.candidate.json --update
+            # кандидат-манифест этого раннера кладётся в артефакт, в
+            # репозиторий сам не коммитится и diff не маскирует.
+            node tools/screenshot-diff.cjs --dir buyer-audit-out --manifest "buyer-audit-out/buyer-audit-etalons-${{ matrix.os }}.candidate.json" --update
             # П25CR-QE12: diff без эталонов не выполнен — required check
             # красный, а не warning при зелёном gate/all. Кандидат и
-            # скриншоты в артефакте для ревью и фиксации эталонов.
-            Write-Host "::error::Эталоны buyer-audit не закоммичены (tools/buyer-audit-etalons.json) — screenshot-diff не выполнен, зафиксируйте эталоны из кандидат-манифеста артефакта"
+            # скриншоты в артефакте buyer-audit-${{ matrix.os }} для
+            # ревью; фиксация: buyer-audit-etalons-accept.cjs
+            # --runner ${{ matrix.os }} --candidate <кандидат> --reviewed-by "<кто>".
+            Write-Host "::error::Эталоны buyer-audit для ${{ matrix.os }} не закоммичены ($etalons) — screenshot-diff не выполнен, зафиксируйте эталоны этого раннера из кандидат-манифеста артефакта buyer-audit-${{ matrix.os }}"
             exit 1
           }
       # ПRUN3-230: план WER/ProcDump/CFA + оракул журнала событий в

@@ -109,10 +109,13 @@ test('С12: screenshot-diff размеры=FAIL, хэш=changed, пропуск=
   assert.deepEqual(shot.diffManifest({ 'a.png': shot.describe(fakePng(800, 600, 1)) }, manifest), {
     problems: [],
     changed: [],
+    maskedOnly: [],
+    excluded: [],
   });
+  // Ф55 фронт C: изменение вне масок времени — FAIL, не warning.
   const changed = shot.diffManifest({ 'a.png': shot.describe(fakePng(800, 600, 2)) }, manifest);
   assert.deepEqual(changed.changed, ['a.png']);
-  assert.equal(changed.problems.length, 0);
+  assert.equal(changed.problems.length, 1);
   assert.equal(
     shot.diffManifest({ 'a.png': shot.describe(fakePng(1024, 600, 1)) }, manifest).problems.length,
     1,

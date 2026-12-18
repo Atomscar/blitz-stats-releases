@@ -178,14 +178,18 @@ test('С12: аудит не сохраняет настройки и возвр�
   assert.match(auditSrc, /freshProfileDir/);
 });
 
-test('С12: CI workflow — buyer-audit + screenshot-diff с эталонами, warning без манифеста', () => {
+test('С12/Ф55: CI workflow — buyer-audit + screenshot-diff с эталонами СВОЕГО раннера', () => {
   assert.match(workflow, /buyer-audit-exe230\.cjs --out buyer-audit-out/);
-  assert.match(workflow, /screenshot-diff\.cjs --dir buyer-audit-out/);
-  assert.match(workflow, /buyer-audit-etalons\.json/);
+  assert.match(workflow, /screenshot-diff\.cjs --dir buyer-audit-out --runner/);
+  // Фаза 55: манифест поименно по matrix.os, единого эталона нет —
+  // 1008x689 (windows-2022) против 1008x681 (windows-2025) ронял
+  // вторую ногу без дефекта продукта.
+  assert.match(workflow, /buyer-audit-etalons-\$\{\{ matrix\.os \}\}\.json/);
+  assert.ok(!workflow.includes('tools/buyer-audit-etalons.json'), 'единый манифест запрещён');
   // Фаза31: workflow ужесточён до ::error:: (без эталонов diff не
   // выполнен — это провал, а не предупреждение).
-  assert.match(workflow, /::error::Эталоны buyer-audit не закоммичены/);
-  assert.match(workflow, /buyer-audit-etalons\.candidate\.json --update/);
+  assert.match(workflow, /::error::Эталоны buyer-audit для \$\{\{ matrix\.os \}\} не закоммичены/);
+  assert.match(workflow, /buyer-audit-etalons-\$\{\{ matrix\.os \}\}\.candidate\.json" --update/);
   assert.match(workflow, /BLITZ_E2E_STRICT: "1"/);
 });
 
@@ -250,6 +254,8 @@ test('С12: screenshot-diff — эталон, изменение хэша, пр�
   assert.deepEqual(D.diffManifest({ 'a.png': D.describe(png(100, 50, 1)) }, manifest), {
     problems: [],
     changed: [],
+    maskedOnly: [],
+    excluded: [],
   });
   assert.deepEqual(D.diffManifest({ 'a.png': D.describe(png(100, 50, 2)) }, manifest).changed, [
     'a.png',
@@ -1711,4 +1717,23 @@ test('фаза 54 фронт A: оверлеи перед 01-after-clicks зак
     !/overlayClose[\s\S]{0,200}innerHTML\s*=\s*''/.test(auditSrc),
     'аудит не удаляет DOM оверлеев напрямую',
   );
+});
+
+test('Ф55C: баннер ключа стабилизируется до матрицы тем, не дождались — поименно', async () => {
+  const seq = [false, false, true];
+  const win = { evaluate: async () => seq.shift() };
+  const waited = await A.waitForKeyBanner(win, { deadlineMs: 5000, pollMs: 1 });
+  assert.equal(waited.found, true);
+  assert.equal(waited.attempts, 3);
+  const never = await A.waitForKeyBanner(
+    { evaluate: async () => false },
+    { deadlineMs: 5, pollMs: 1 },
+  );
+  assert.equal(never.found, false);
+  // Ожидание стоит в fixture-фазе до цикла тем, проблема поименна.
+  const waitAt = auditSrc.indexOf('await waitForKeyBanner(win)');
+  const themesAt = auditSrc.indexOf('for (const theme of AUDIT_THEMES)');
+  assert.ok(waitAt > 0 && themesAt > waitAt, 'waitForKeyBanner до матрицы тем');
+  assert.match(auditSrc, /баннер ключа «Введите ключ Wargaming API» не появился/);
+  assert.match(auditSrc, /fixtureKeyBannerWait/);
 });

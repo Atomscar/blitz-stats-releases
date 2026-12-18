@@ -2081,6 +2081,53 @@ async function waitForDomId(win, id, opts) {
   }
 }
 
+// Фаза 55 фронт C (buyer #44): баннер ключа «Введите ключ
+// Wargaming API» на fixture-профиле без ключа появляется
+// асинхронно (ответ обновления), а не с первым рендером:
+// screen-main-theme-premium был снят до баннера (виден поиск),
+// остальные 29 тематических кадров — после. Эталон такого кадра
+// зависит от тайминга, а не от продукта. Перед матрицей тем аудит
+// ждёт баннер с дедлайном поименно: не дождался — проблема аудита
+// поименно, а не тихий снимок в промежуточном состоянии. Баннер
+// не прячется и не подделывается: fixture без ключа обязан его
+// показать, ожидание только убирает гонку захвата.
+function keyBannerInPage() {
+  return [...document.querySelectorAll('.notice')].some((el) => {
+    const rect = el.getBoundingClientRect();
+    return (
+      rect.width > 0 &&
+      rect.height > 0 &&
+      (el.textContent || '').includes('Введите ключ Wargaming API')
+    );
+  });
+}
+
+async function waitForKeyBanner(win, opts) {
+  const o = opts || {};
+  const deadlineMs = o.deadlineMs ?? 15000;
+  const pollMs = o.pollMs ?? 250;
+  const startedAt = Date.now();
+  let attempts = 0;
+  let lastError = null;
+  for (;;) {
+    attempts += 1;
+    try {
+      const found = await withTimeout(
+        win.evaluate(keyBannerInPage),
+        o.evaluateTimeoutMs ?? 5000,
+        'wait key banner',
+      );
+      lastError = null;
+      if (found) return { found: true, attempts, waitedMs: Date.now() - startedAt, lastError };
+    } catch (err) {
+      lastError = String(err?.message || err);
+    }
+    if (Date.now() - startedAt >= deadlineMs)
+      return { found: false, attempts, waitedMs: Date.now() - startedAt, lastError };
+    await sleep(pollMs);
+  }
+}
+
 // Фаза 53 (buyer #42): смена темы честным покупательским путём.
 // Корень: аудит ставил dataset.uiTheme напрямую, затем кликал
 // вкладку; render() приложения ставит dataset из сохранённых
@@ -3090,6 +3137,20 @@ async function runFixturePhase(deps, env, outDir, problems) {
     }
     // Фаза 52: шапка/шестерёнка/сторож поименно и на fixture.
     problems.push(...mainScreenProblems(first, 'fixture'));
+    // Фаза 55 фронт C: баннер ключа стабилизируется до первого
+    // тематического кадра (buyer #44: premium/main снят до него,
+    // остальные после — эталон зависел от тайминга).
+    writeProgress(outDir, 'fixture:wait-key-banner', { screenshots });
+    const keyBannerWait = await waitForKeyBanner(win);
+    if (!keyBannerWait.found)
+      problems.push(
+        'fixture: баннер ключа «Введите ключ Wargaming API» не появился за ' +
+          keyBannerWait.waitedMs +
+          'мс (попыток=' +
+          keyBannerWait.attempts +
+          (keyBannerWait.lastError ? ', последняя ошибка=' + keyBannerWait.lastError : '') +
+          ') — тематические кадры сняты в нестабилизированном состоянии, эталонами не являются',
+      );
     // Фаза 53: матрица исполняется по темам, а не по экранам:
     // тема применяется один раз честным путём через настройки
     // (applyThemeViaSettings), затем снимаются все экраны этой
@@ -3144,7 +3205,7 @@ async function runFixturePhase(deps, env, outDir, problems) {
       }
     }
     completed = true;
-    result = { state, screenshots, domProbes };
+    result = { state, screenshots, domProbes, keyBannerWait };
     return result;
   } finally {
     if (app) {
@@ -3445,6 +3506,7 @@ async function runAudit(env, opts) {
     }
     const fixture = await runFixturePhase(deps, env, outDir, problems);
     report.fixture = fixture.state;
+    report.fixtureKeyBannerWait = fixture.keyBannerWait || null;
     report.fixtureProfileEvidence = fixture.profileEvidence || null;
     report.screenshots.push(...fixture.screenshots);
     report.domProbes.push(...fixture.domProbes);
@@ -3608,6 +3670,8 @@ module.exports = {
   runInventory,
   waitForAuditState,
   waitForDomId,
+  keyBannerInPage,
+  waitForKeyBanner,
   profileEvidence,
   probeInPage,
   summarizeDomProbe,

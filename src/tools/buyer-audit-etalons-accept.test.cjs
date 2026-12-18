@@ -1,11 +1,33 @@
-// Тесты фиксации эталонов buyer-audit (фаза 32 фронт F): валидация
-// кандидата, пустой/битый кандидат не становится эталоном.
+// Тесты фиксации эталонов buyer-audit (фаза 32 фронт F, фаза 55
+// фронт A — эталоны по раннерам): валидация кандидата, пустой/битый
+// кандидат не становится эталоном, манифест раннера поименно,
+// размерное расхождение внутри раннера — FAIL поименно, набор
+// скриншотов между раннерами не дрейфует.
 'use strict';
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const { validateCandidate } = require('./buyer-audit-etalons-accept.cjs');
+const fs = require('node:fs');
+const os = require('node:os');
+const path = require('node:path');
+const { spawnSync } = require('node:child_process');
+const { validateCandidate, crossRunnerProblems } = require('./buyer-audit-etalons-accept.cjs');
+const {
+  ETALON_RUNNERS,
+  etalonManifestName,
+  etalonManifestPath,
+  diffManifest,
+} = require('./screenshot-diff.cjs');
 
-const good = { 'tab-main.png': { sha256: 'a'.repeat(64), width: 1280, height: 800, bytes: 12345 } };
+const good = {
+  'tab-main.png': {
+    sha256: 'a'.repeat(64),
+    maskedSha256: 'b'.repeat(64),
+    masks: [],
+    width: 1280,
+    height: 800,
+    bytes: 12345,
+  },
+};
 
 test('валидный кандидат проходит', () => {
   assert.deepEqual(validateCandidate(good), []);
@@ -15,9 +37,300 @@ test('пустой кандидат отклоняется', () => {
 });
 test('битый sha256 и размеры отклоняются поименно', () => {
   const bad = { 'x.png': { sha256: 'zz', width: 0, height: -1, bytes: 0 } };
-  assert.equal(validateCandidate(bad).length, 3);
+  assert.equal(validateCandidate(bad).length, 5); // + maskedSha256 и маски (Ф55C)
 });
 test('не-объект отклоняется', () => {
   assert.ok(validateCandidate(null).length > 0);
   assert.ok(validateCandidate([]).length > 0);
+});
+
+// Фаза 55: buyer #44 — 1008x689 (windows-2022) против 1008x681
+// (windows-2025). Каждый раннер — свой манифест поименно.
+test('Ф55: манифесты раннеров поименно и различны, неизвестный раннер — null', () => {
+  assert.deepEqual(ETALON_RUNNERS, ['windows-2022', 'windows-2025']);
+  assert.equal(etalonManifestName('windows-2022'), 'buyer-audit-etalons-windows-2022.json');
+  assert.equal(etalonManifestName('windows-2025'), 'buyer-audit-etalons-windows-2025.json');
+  assert.equal(etalonManifestName('windows-2019'), null);
+  assert.equal(etalonManifestName(undefined), null);
+  assert.notEqual(etalonManifestPath('windows-2022'), etalonManifestPath('windows-2025'));
+});
+
+test('Ф55 seeded: размер чужого раннера — FAIL поименно, свой размер — чисто', () => {
+  const shot2025 = {
+    '00-default-screen.png': { sha256: 'b'.repeat(64), width: 1008, height: 681, bytes: 10 },
+  };
+  const etalon2022 = {
+    '00-default-screen.png': { sha256: 'b'.repeat(64), width: 1008, height: 689, bytes: 10 },
+  };
+  const etalon2025 = {
+    '00-default-screen.png': { sha256: 'b'.repeat(64), width: 1008, height: 681, bytes: 10 },
+  };
+  const wrong = diffManifest(shot2025, etalon2022);
+  assert.equal(wrong.problems.length, 1);
+  assert.match(wrong.problems[0], /00-default-screen\.png: размеры 1008x681 != эталон 1008x689/);
+  assert.deepEqual(diffManifest(shot2025, etalon2025), {
+    problems: [],
+    changed: [],
+    maskedOnly: [],
+    excluded: [],
+  });
+  // Ф55 фронт C: хэш при тех же размерах без maskedSha256 —
+  // изменение нельзя отнести к времени, FAIL поименно (раньше
+  // warning; детектор усилен, не ослаблен).
+  const visual = diffManifest(shot2025, {
+    '00-default-screen.png': { sha256: 'c'.repeat(64), width: 1008, height: 681, bytes: 10 },
+  });
+  assert.deepEqual(visual.changed, ['00-default-screen.png']);
+  assert.equal(visual.problems.length, 1);
+  assert.match(visual.problems[0], /maskedSha256 отсутствует/);
+});
+
+test('Ф55: набор скриншотов между раннерами не дрейфует поименно', () => {
+  const cand = { 'a.png': good['tab-main.png'], 'b.png': good['tab-main.png'] };
+  const sib = { 'a.png': good['tab-main.png'], 'c.png': good['tab-main.png'] };
+  const problems = crossRunnerProblems(cand, sib, 'windows-2025', 'windows-2022');
+  assert.equal(problems.length, 2);
+  assert.match(problems[0], /c\.png.*windows-2022.*windows-2025/);
+  assert.match(problems[1], /b\.png.*windows-2025.*windows-2022/);
+  assert.deepEqual(crossRunnerProblems(cand, cand, 'windows-2025', 'windows-2022'), []);
+});
+
+function pngHeader(width, height) {
+  const buf = Buffer.alloc(33);
+  Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]).copy(buf, 0);
+  buf.writeUInt32BE(13, 8);
+  buf.write('IHDR', 12, 'ascii');
+  buf.writeUInt32BE(width, 16);
+  buf.writeUInt32BE(height, 20);
+  return buf;
+}
+function runTool(script, args) {
+  return spawnSync(process.execPath, [path.join(__dirname, script), ...args], {
+    encoding: 'utf8',
+  });
+}
+
+test('Ф55 CLI seeded: accept без --runner и с чужим --out — отказ, со своим — пишет манифест раннера', () => {
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'etalons55-'));
+  try {
+    const cand = path.join(tmp, 'buyer-audit-etalons-windows-2025.candidate.json');
+    fs.writeFileSync(cand, JSON.stringify(good));
+    const noRunner = runTool('buyer-audit-etalons-accept.cjs', [
+      '--candidate',
+      cand,
+      '--reviewed-by',
+      'тест',
+    ]);
+    assert.equal(noRunner.status, 2);
+    assert.match(noRunner.stderr, /--runner/);
+    const wrongOut = runTool('buyer-audit-etalons-accept.cjs', [
+      '--runner',
+      'windows-2025',
+      '--candidate',
+      cand,
+      '--reviewed-by',
+      'тест',
+      '--out',
+      path.join(tmp, 'buyer-audit-etalons-windows-2022.json'),
+    ]);
+    assert.equal(wrongOut.status, 2);
+    assert.match(wrongOut.stderr, /windows-2025/);
+    const ok = runTool('buyer-audit-etalons-accept.cjs', [
+      '--runner',
+      'windows-2025',
+      '--candidate',
+      cand,
+      '--reviewed-by',
+      'тест',
+      '--out',
+      path.join(tmp, 'buyer-audit-etalons-windows-2025.json'),
+    ]);
+    assert.equal(ok.status, 0, ok.stderr);
+    assert.match(ok.stdout, /\[windows-2025\]/);
+    // Второй раннер с другим набором имён рядом с первым — отказ поименно.
+    const cand2 = path.join(tmp, 'cand2.json');
+    fs.writeFileSync(cand2, JSON.stringify({ 'other.png': good['tab-main.png'] }));
+    const drift = runTool('buyer-audit-etalons-accept.cjs', [
+      '--runner',
+      'windows-2022',
+      '--candidate',
+      cand2,
+      '--reviewed-by',
+      'тест',
+      '--out',
+      path.join(tmp, 'buyer-audit-etalons-windows-2022.json'),
+    ]);
+    assert.equal(drift.status, 1);
+    assert.match(drift.stderr, /other\.png/);
+    assert.match(drift.stderr, /tab-main\.png/);
+  } finally {
+    fs.rmSync(tmp, { recursive: true, force: true });
+  }
+});
+
+test('Ф55 CLI seeded: screenshot-diff --runner ловит размер поименно, --update с --runner запрещён', () => {
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'shotdiff55-'));
+  try {
+    fs.writeFileSync(path.join(tmp, '00-default-screen.png'), pngHeader(1008, 681));
+    const manifest = path.join(tmp, 'buyer-audit-etalons-windows-2025.json');
+    fs.writeFileSync(
+      manifest,
+      JSON.stringify({
+        '00-default-screen.png': { sha256: 'd'.repeat(64), width: 1008, height: 689, bytes: 33 },
+      }),
+    );
+    const seeded = runTool('screenshot-diff.cjs', ['--dir', tmp, '--manifest', manifest]);
+    assert.equal(seeded.status, 1);
+    assert.match(seeded.stderr, /00-default-screen\.png: размеры 1008x681 != эталон 1008x689/);
+    const unknown = runTool('screenshot-diff.cjs', ['--dir', tmp, '--runner', 'windows-2019']);
+    assert.equal(unknown.status, 2);
+    assert.match(unknown.stderr, /windows-2019/);
+    const upd = runTool('screenshot-diff.cjs', [
+      '--dir',
+      tmp,
+      '--runner',
+      'windows-2025',
+      '--update',
+    ]);
+    assert.equal(upd.status, 2);
+    assert.match(upd.stderr, /--update с --runner запрещён/);
+  } finally {
+    fs.rmSync(tmp, { recursive: true, force: true });
+  }
+});
+
+// Фаза 55 фронт C: маски времени и исключение 01-after-clicks.
+// Настоящий PNG (RGB, filter 0) собирается здесь же: seeded пиксель
+// внутри поименной маски времени — зелёно, вне маски — красный.
+function encodePng(width, height, mutate) {
+  const zlib = require('node:zlib');
+  const crcTable = [];
+  for (let n = 0; n < 256; n++) {
+    let c = n;
+    for (let k = 0; k < 8; k++) c = c & 1 ? 0xedb88320 ^ (c >>> 1) : c >>> 1;
+    crcTable[n] = c >>> 0;
+  }
+  const crc32 = (buf) => {
+    let c = 0xffffffff;
+    for (const byte of buf) c = crcTable[(c ^ byte) & 0xff] ^ (c >>> 8);
+    return (c ^ 0xffffffff) >>> 0;
+  };
+  const chunk = (type, data) => {
+    const len = Buffer.alloc(4);
+    len.writeUInt32BE(data.length);
+    const body = Buffer.concat([Buffer.from(type, 'ascii'), data]);
+    const crc = Buffer.alloc(4);
+    crc.writeUInt32BE(crc32(body));
+    return Buffer.concat([len, body, crc]);
+  };
+  const ihdr = Buffer.alloc(13);
+  ihdr.writeUInt32BE(width, 0);
+  ihdr.writeUInt32BE(height, 4);
+  ihdr[8] = 8;
+  ihdr[9] = 2;
+  const raw = Buffer.alloc(height * (1 + width * 3), 40);
+  for (let y = 0; y < height; y++) raw[y * (1 + width * 3)] = 0;
+  if (mutate) mutate(raw, width);
+  return Buffer.concat([
+    Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]),
+    chunk('IHDR', ihdr),
+    chunk('IDAT', zlib.deflateSync(raw)),
+    chunk('IEND', Buffer.alloc(0)),
+  ]);
+}
+function setPixel(raw, width, x, y) {
+  const i = y * (1 + width * 3) + 1 + x * 3;
+  raw[i] = 255;
+  raw[i + 1] = 0;
+  raw[i + 2] = 0;
+}
+
+test('Ф55C seeded: изменение внутри маски времени зелёно, вне маски — FAIL поименно', () => {
+  const D = require('./screenshot-diff.cjs');
+  const name = 'screen-main-theme-premium.png';
+  const base = D.describe(encodePng(1008, 689), name);
+  assert.deepEqual(base.masks, [
+    'refresh-countdown',
+    'refresh-meta-checked-clock',
+    'refresh-meta-server-clock-and-age',
+    'freshness-data-clock',
+  ]);
+  assert.match(base.maskedSha256, /^[0-9a-f]{64}$/);
+  const manifest = { [name]: base };
+  // Внутри каждой поименной маски: часы, обратный отсчёт, баннер.
+  for (const [x, y] of [
+    [920, 195],
+    [400, 430],
+    [620, 430],
+    [120, 552],
+  ]) {
+    const cur = {
+      [name]: D.describe(
+        encodePng(1008, 689, (raw, w) => setPixel(raw, w, x, y)),
+        name,
+      ),
+    };
+    const diff = D.diffManifest(cur, manifest);
+    assert.deepEqual(diff.problems, [], 'пиксель ' + x + ',' + y + ' внутри маски');
+    assert.deepEqual(diff.maskedOnly, [name]);
+  }
+  // Вне масок: угол кадра и сразу за краем маски часов.
+  for (const [x, y] of [
+    [10, 10],
+    [462, 430],
+    [500, 300],
+  ]) {
+    const cur = {
+      [name]: D.describe(
+        encodePng(1008, 689, (raw, w) => setPixel(raw, w, x, y)),
+        name,
+      ),
+    };
+    const diff = D.diffManifest(cur, manifest);
+    assert.equal(diff.problems.length, 1, 'пиксель ' + x + ',' + y + ' вне маски');
+    assert.match(diff.problems[0], /изменение вне масок времени/);
+    assert.deepEqual(diff.changed, [name]);
+  }
+  // «Игры»: строки #refreshMeta нет, баннер свежести выше.
+  assert.deepEqual(
+    D.masksFor('screen-games-theme-ice.png').map((mask) => mask.name),
+    ['refresh-countdown', 'freshness-data-clock'],
+  );
+  assert.deepEqual(D.masksFor('00-default-screen.png'), []);
+  assert.deepEqual(D.masksFor('screen-settings-keys.png'), []);
+});
+
+test('Ф55C: 01-after-clicks исключён из эталонов поименно, кандидат старого формата отказ', () => {
+  const D = require('./screenshot-diff.cjs');
+  const entry = {
+    sha256: 'a'.repeat(64),
+    maskedSha256: 'b'.repeat(64),
+    masks: [],
+    width: 1008,
+    height: 689,
+    bytes: 10,
+  };
+  const diff = D.diffManifest(
+    { '00-default-screen.png': entry, '01-after-clicks.png': entry },
+    { '00-default-screen.png': entry },
+  );
+  assert.deepEqual(diff.problems, []);
+  assert.deepEqual(diff.excluded, ['01-after-clicks.png']);
+  const inManifest = D.diffManifest(
+    { '01-after-clicks.png': entry },
+    { '01-after-clicks.png': entry },
+  );
+  assert.equal(inManifest.problems.length, 1);
+  assert.match(inManifest.problems[0], /01-after-clicks\.png: исключён из эталонов поименно/);
+  assert.match(validateCandidate({ '01-after-clicks.png': entry })[0], /исключён из эталонов/);
+  const oldFormat = validateCandidate({
+    'screen-main-theme-premium.png': {
+      sha256: 'a'.repeat(64),
+      width: 1008,
+      height: 689,
+      bytes: 10,
+    },
+  });
+  assert.ok(oldFormat.some((problem) => /maskedSha256/.test(problem)));
+  assert.ok(oldFormat.some((problem) => /маски времени/.test(problem)));
 });
