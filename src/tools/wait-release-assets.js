@@ -13,7 +13,18 @@
 //   node src/tools/wait-release-assets.js --tag v2.2.8
 //   node src/tools/wait-release-assets.js            (последний релиз)
 // Опции: --timeout-sec N (по умолчанию 900), --interval-sec N (15),
-//        --repo owner/name (по умолчанию Atomscar/blitz-stats-releases).
+//        --repo owner/name (по умолчанию Atomscar/blitz-stats-releases),
+//        --allow-prerelease (только этап smoke, см. ниже).
+//
+// Фаза 57 фронт O (deadlock smoke/prerelease): build-release создаёт
+// stable-релиз как prerelease=true, smoke идёт ДО publish/promote,
+// а promote (prerelease=false) — только ПОСЛЕ зелёного smoke. Без
+// явного флага ожидание требовало prerelease=false для stable и
+// smoke никогда не мог стартовать (smoke #61/#62/#63). Флаг разрешает
+// ровно это состояние и только вызывающему, который его явно передал
+// (windows-smoke-test.yml); дефолт строгий, size-limit и прочие
+// вызовы не ослаблены. Draft не засчитывается и с флагом: ассеты
+// draft снаружи не скачиваются.
 // GH_TOKEN/GITHUB_TOKEN из окружения, если есть, уходит в API (лимиты).
 
 const DEFAULT_REPO = 'Atomscar/blitz-stats-releases';
@@ -77,6 +88,7 @@ function parseArgs(argv) {
     repo: DEFAULT_REPO,
     timeoutSec: DEFAULT_TIMEOUT_SEC,
     intervalSec: DEFAULT_INTERVAL_SEC,
+    allowPrerelease: false,
     unknownArgs: [],
   };
   const args = Array.isArray(argv) ? argv : [];
@@ -100,11 +112,21 @@ function parseArgs(argv) {
       }
       return String(v);
     };
-    if (['--version', '--tag', '--repo', '--timeout-sec', '--interval-sec'].includes(a)) {
+    if (
+      [
+        '--version',
+        '--tag',
+        '--repo',
+        '--timeout-sec',
+        '--interval-sec',
+        '--allow-prerelease',
+      ].includes(a)
+    ) {
       if (seen.has(a)) throw new Error('аргумент повторяется: ' + a);
       seen.add(a);
     }
-    if (a === '--version') out.version = next().replace(/^v/, '');
+    if (a === '--allow-prerelease') out.allowPrerelease = true;
+    else if (a === '--version') out.version = next().replace(/^v/, '');
     else if (a === '--tag') out.tag = next();
     else if (a === '--repo') out.repo = next();
     else if (a === '--timeout-sec') out.timeoutSec = parseSec(next(), 86400, a);
@@ -217,8 +239,14 @@ async function waitForAssets(opts, deps) {
       // stable с prerelease=true GitHub последним stable не считает,
       // beta с prerelease=false висит как последний релиз. Ассеты есть,
       // состояние ещё не то — ждём, как draft.
+      // Фаза 57 фронт O: единственное исключение — явный
+      // --allow-prerelease на этапе smoke: stable-релиз до promote
+      // законно prerelease=true, иначе deadlock (promote после smoke).
+      // Обратное послабление (beta с prerelease=false) флаг НЕ даёт.
       const wantPrerelease = version.includes('-');
-      if ((release.prerelease === true) !== wantPrerelease) {
+      const prereleaseAllowed =
+        opts.allowPrerelease === true && release.prerelease === true && !wantPrerelease;
+      if ((release.prerelease === true) !== wantPrerelease && !prereleaseAllowed) {
         log(
           '[wait-assets] релиз ' +
             (release.tag_name || opts.tag) +
@@ -251,7 +279,10 @@ async function waitForAssets(opts, deps) {
             ', все ассеты на месте (' +
             expected.join(', ') +
             '), попыток: ' +
-            attempt,
+            attempt +
+            (prereleaseAllowed
+              ? ' (prerelease разрешён флагом --allow-prerelease, этап smoke)'
+              : ''),
         );
         return { ok: true, tag: release.tag_name || opts.tag, version: version, attempts: attempt };
       }

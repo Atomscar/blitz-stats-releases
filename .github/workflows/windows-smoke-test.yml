@@ -110,8 +110,14 @@ jobs:
 
       # 2.2.8 (П0): гонка публикации — release:published/prereleased
       # срабатывает до загрузки ассетов (2.2.7: smoke #25/#26 падали за
-      # ~11 с). Ждём Setup exe + blockmap + repair zip; сам дым не
-      # ослаблен: битый установщик по-прежнему красный.
+      # ~11 с). Ждём Setup exe + blockmap + Portable + repair zip; сам
+      # дым не ослаблен: битый установщик по-прежнему красный.
+      # Фаза 57 фронт O: --allow-prerelease обязателен именно здесь.
+      # build-release создаёт stable-релиз prerelease=true, smoke идёт
+      # до publish/promote, а prerelease=false ставит promote ПОСЛЕ
+      # зелёного smoke — без флага ожидание ждало prerelease=false и
+      # smoke не стартовал никогда (deadlock, smoke #61/#62/#63).
+      # Draft флаг не засчитывает; size-limit флаг не получает.
       - name: Setup Node (wait for release assets)
         uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with:
@@ -122,7 +128,7 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          node src/tools/wait-release-assets.js --version "${{ steps.ver.outputs.version }}" --timeout-sec 900 --interval-sec 15
+          node src/tools/wait-release-assets.js --version "${{ steps.ver.outputs.version }}" --allow-prerelease --timeout-sec 900 --interval-sec 15
           if ($LASTEXITCODE -ne 0) { throw "release assets did not appear in time (see wait-assets log above)" }
 
       - name: Download Setup from release

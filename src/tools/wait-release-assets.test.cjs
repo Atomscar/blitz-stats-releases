@@ -117,3 +117,77 @@ test('waitForAssets: ассетов нет до таймаута — понят�
   assert.ok(res.message.includes('незавершённая публикация'), res.message);
   assert.ok(res.message.includes('перезапустите workflow'), res.message);
 });
+
+// Фаза 57 фронт O: deadlock smoke/prerelease. Stable-релиз до promote
+// законно prerelease=true; smoke получает явный --allow-prerelease,
+// дефолт строгий, draft не засчитывается и с флагом.
+async function waitOnce(release, extraOpts) {
+  let now = 0;
+  return Wait.waitForAssets(
+    {
+      version: '2.3.0',
+      tag: 'v2.3.0',
+      repo: 'Atomscar/blitz-stats-releases',
+      timeoutSec: 30,
+      intervalSec: 15,
+      ...(extraOpts || {}),
+    },
+    {
+      fetchFn: async () => ({ status: 200, ok: true, json: async () => release }),
+      sleepFn: async (ms) => {
+        now += ms;
+      },
+      nowFn: () => now,
+      log: () => {},
+    },
+  );
+}
+
+function releaseFixture(extra) {
+  return {
+    tag_name: 'v2.3.0',
+    draft: false,
+    prerelease: true,
+    assets: assetsFor('2.3.0', Wait.expectedAssetNames('2.3.0')),
+    ...(extra || {}),
+  };
+}
+
+test('parseArgs: --allow-prerelease по умолчанию выключен, дубль — ошибка', () => {
+  assert.equal(Wait.parseArgs(['--version', '2.3.0']).allowPrerelease, false);
+  assert.equal(Wait.parseArgs(['--version', '2.3.0', '--allow-prerelease']).allowPrerelease, true);
+  assert.throws(() => Wait.parseArgs(['--allow-prerelease', '--allow-prerelease']), /повторяется/);
+});
+
+test('waitForAssets: stable prerelease=true + --allow-prerelease — OK (этап smoke)', async () => {
+  const res = await waitOnce(releaseFixture(), { allowPrerelease: true });
+  assert.equal(res.ok, true);
+  assert.equal(res.version, '2.3.0');
+});
+
+test('waitForAssets: stable prerelease=true без флага — красный (дефолт строгий)', async () => {
+  const res = await waitOnce(releaseFixture());
+  assert.equal(res.ok, false);
+  assert.ok(res.message.includes('prerelease'), res.message);
+});
+
+test('waitForAssets: draft + --allow-prerelease — красный, draft не засчитывается', async () => {
+  const res = await waitOnce(releaseFixture({ draft: true }), { allowPrerelease: true });
+  assert.equal(res.ok, false);
+});
+
+test('waitForAssets: флаг не ослабляет обратное — beta с prerelease=false красный', async () => {
+  const beta = {
+    tag_name: 'v2.3.0-beta.1',
+    draft: false,
+    prerelease: false,
+    assets: assetsFor('2.3.0-beta.1', Wait.expectedAssetNames('2.3.0-beta.1')),
+  };
+  const res = await waitOnce(beta, {
+    version: '2.3.0-beta.1',
+    tag: 'v2.3.0-beta.1',
+    allowPrerelease: true,
+  });
+  assert.equal(res.ok, false);
+  assert.ok(res.message.includes('prerelease'), res.message);
+});
