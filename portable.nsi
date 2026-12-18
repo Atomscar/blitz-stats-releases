@@ -242,9 +242,9 @@ LangString MsgPortableTemp 1058 "Не вдалося створити тимча
 LangString MsgPortableExtract 1033 "Extracting Blitz Stats failed."
 LangString MsgPortableExtract 1049 "Распаковка Blitz Stats не удалась."
 LangString MsgPortableExtract 1058 "Розпакування Blitz Stats не вдалося." ; П29PS29-PS07
-LangString MsgPortableNoSpace 1033 "Not enough free space in the temporary folder to extract Blitz Stats (about 354 MB needed). Free up space and run it again." ; DH1914D16-ZHH05
-LangString MsgPortableNoSpace 1049 "Недостаточно свободного места во временной папке для распаковки Blitz Stats (нужно около 354 МБ). Освободите место и запустите ещё раз." ; DH1914D16-ZHH05
-LangString MsgPortableNoSpace 1058 "Недостатньо вільного місця у тимчасовій папці для розпакування Blitz Stats (потрібно близько 354 МБ). Звільніть місце і запустіть ще раз." ; DH1914D16-ZHH05
+LangString MsgPortableNoSpace 1033 "Not enough free space in the temporary folder to extract Blitz Stats (about 362 MB needed). Free up space and run it again." ; DH1914D16-ZHH05
+LangString MsgPortableNoSpace 1049 "Недостаточно свободного места во временной папке для распаковки Blitz Stats (нужно около 362 МБ). Освободите место и запустите ещё раз." ; DH1914D16-ZHH05
+LangString MsgPortableNoSpace 1058 "Недостатньо вільного місця у тимчасовій папці для розпакування Blitz Stats (потрібно близько 362 МБ). Звільніть місце і запустіть ще раз." ; DH1914D16-ZHH05
 LangString MsgPortableLaunch 1033 "Failed to launch Blitz Stats. Your antivirus may have blocked it."
 LangString MsgPortableLaunch 1049 "Не удалось запустить Blitz Stats. Возможно, запуск заблокировал антивирус."
 LangString MsgPortableLaunch 1058 "Не вдалося запустити Blitz Stats. Можливо, запуск заблокував антивірус." ; П29PS29-PS07
