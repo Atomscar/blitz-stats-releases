@@ -259,9 +259,9 @@ test('Ф55C seeded: изменение внутри маски времени з
   const manifest = { [name]: base };
   // Внутри каждой поименной маски: часы, обратный отсчёт, баннер.
   for (const [x, y] of [
-    [920, 195],
-    [400, 430],
-    [620, 430],
+    [920, 215],
+    [340, 430],
+    [550, 430],
     [120, 552],
   ]) {
     const cur = {
@@ -333,4 +333,53 @@ test('Ф55C: 01-after-clicks исключён из эталонов поимен
   });
   assert.ok(oldFormat.some((problem) => /maskedSha256/.test(problem)));
   assert.ok(oldFormat.some((problem) => /маски времени/.test(problem)));
+});
+
+test('Ф55I: маски на фактических цифрах buyer #47, манифест в biome-формате', () => {
+  const D = require('./screenshot-diff.cjs');
+  const masks = Object.fromEntries(
+    D.masksFor('screen-main-theme-premium.png').map((m) => [m.name, m]),
+  );
+  // Замер по кадрам #47: checked-цифры x319..369, server+возраст
+  // x486..624, freshness-цифры x104..138 y551..563, кнопка
+  // «Обновить» y201..237. Маска обязана накрывать цифры целиком
+  // и не залезать на неподвижный суффикс дальше запаса.
+  const covers = (m, x0, x1, y0, y1) =>
+    m.x <= x0 && m.x + m.width >= x1 && m.y <= y0 && m.y + m.height >= y1;
+  assert.ok(covers(masks['refresh-meta-checked-clock'], 319, 369, 428, 440));
+  assert.ok(covers(masks['refresh-meta-server-clock-and-age'], 486, 624, 428, 440));
+  assert.ok(covers(masks['freshness-data-clock'], 104, 138, 551, 563));
+  assert.ok(covers(masks['refresh-countdown'], 900, 955, 210, 228));
+  assert.ok(
+    masks['refresh-meta-checked-clock'].x + masks['refresh-meta-checked-clock'].width < 400,
+  );
+  const games = Object.fromEntries(
+    D.masksFor('screen-games-theme-ice.png').map((m) => [m.name, m]),
+  );
+  assert.ok(covers(games['freshness-data-clock'], 104, 138, 462, 474));
+  // Сериализатор: masks одной строкой (biome format), roundtrip.
+  const manifest = {
+    'screen-main-theme-premium.png': D.describe(
+      encodePng(1008, 689),
+      'screen-main-theme-premium.png',
+    ),
+  };
+  const text = D.formatManifest(manifest);
+  // 4 маски в строку шире 80 — biome оставляет многострочно,
+  // 2 маски игр сворачиваются в одну строку.
+  assert.match(text, /"masks": \[\n\s*"refresh-countdown",/);
+  const gamesText = D.formatManifest({
+    'screen-games-theme-ice.png': D.describe(encodePng(1008, 689), 'screen-games-theme-ice.png'),
+  });
+  assert.match(gamesText, /"masks": \["refresh-countdown", "freshness-data-clock"\]/);
+  assert.deepEqual(JSON.parse(text), manifest);
+  // Продукт: тикающие часы tabular, аудит: фокус/шрифты/картинки
+  // стабилизируются до захвата классом, не по кадрам.
+  const indexHtml = fs.readFileSync(path.join(__dirname, '..', 'renderer', 'index.html'), 'utf8');
+  assert.match(indexHtml, /#refreshMeta\{[^}]*font-variant-numeric:tabular-nums/);
+  assert.match(indexHtml, /#freshnessBanner\{font-variant-numeric:tabular-nums\}/);
+  const auditSrc = fs.readFileSync(path.join(__dirname, 'buyer-audit-exe230.cjs'), 'utf8');
+  assert.match(auditSrc, /document\.fonts\.ready/);
+  assert.match(auditSrc, /im\.decode\(\)/);
+  assert.match(auditSrc, /ae\.blur\(\)/);
 });

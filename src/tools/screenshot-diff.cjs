@@ -61,9 +61,18 @@ const EXCLUDED_ETALONS = Object.freeze({
 // Координаты абсолютные, от левого верхнего угла: шапка и баннеры
 // привязаны к верху окна, разница высоты раннеров (689/681) уходит
 // в низ кадра; размерное расхождение внутри раннера ловится раньше
-// масок. Прямоугольники замерены по кадрам buyer #44 (1008 px
-// ширина): обратный отсчёт в кнопке «Обновить (N с)», два времени
-// строки #refreshMeta и «данные от HH:MM» баннера свежести. На
+// масок. Прямоугольники перемерены по кадрам buyer #46/#47 (1008 px
+// ширина, фаза 55 фронт I): маски фронта C были сдвинуты на
+// +50..+100 px от фактических цифр (checked 365 вместо 319,
+// server 585 вместо 486, freshness x103..161 при цифрах
+// 104..138, countdown y182 при кнопке y201..237) — цифры
+// частично вне масок. Плюс пропорциональные цифры сдвигали
+// суффикс строки («07:11» уже «07:21»: весь хвост баннера и
+// #refreshMeta уезжал на ~3 px) — продукт получил tabular-nums
+// на #refreshMeta/#freshnessBanner, суффикс неподвижен, маски
+// снова только на цифрах. Обратный отсчёт в кнопке «Обновить
+// (N с)», два времени строки #refreshMeta и «данные от HH:MM»
+// баннера свежести. На
 // «Играх» строки периода/#refreshMeta нет, баннер свежести выше —
 // своя координата той же поименной области. Маски только у
 // screen-*-theme-*.png: на 00/настройках часов в кадре нет
@@ -73,15 +82,43 @@ function masksFor(name) {
     String(name || ''),
   );
   if (!m) return [];
-  const countdown = { name: 'refresh-countdown', x: 895, y: 182, width: 70, height: 32 };
+  const countdown = { name: 'refresh-countdown', x: 888, y: 204, width: 76, height: 30 };
   if (m[1] === 'games')
-    return [countdown, { name: 'freshness-data-clock', x: 103, y: 457, width: 58, height: 20 }];
+    return [countdown, { name: 'freshness-data-clock', x: 98, y: 458, width: 50, height: 20 }];
   return [
     countdown,
-    { name: 'refresh-meta-checked-clock', x: 365, y: 424, width: 95, height: 20 },
-    { name: 'refresh-meta-server-clock-and-age', x: 585, y: 424, width: 190, height: 20 },
-    { name: 'freshness-data-clock', x: 103, y: 546, width: 58, height: 20 },
+    { name: 'refresh-meta-checked-clock', x: 312, y: 424, width: 72, height: 20 },
+    { name: 'refresh-meta-server-clock-and-age', x: 480, y: 424, width: 152, height: 20 },
+    { name: 'freshness-data-clock', x: 98, y: 546, width: 50, height: 20 },
   ];
+}
+
+// Фаза 55 фронт I: сериализация манифеста в biome-формате.
+// JSON.stringify(...,2) пишет masks многострочно, biome format
+// хочет короткий массив в одну строку — Security #326 и Code
+// quality #45 краснели ровно на двух манифестах эталонов
+// (error:format=2 при потолке 0). Генератор и accept пишут
+// только через formatManifest, baseline не поднят.
+function formatManifest(manifest) {
+  return (
+    JSON.stringify(manifest, null, 2).replace(
+      /^(\s*)"masks": \[\n\s*([^\]]*?)\n\s*\]/gm,
+      (all, indent, inner) => {
+        const line =
+          indent +
+          '"masks": [' +
+          inner
+            .split(',')
+            .map((part) => part.trim())
+            .filter(Boolean)
+            .join(', ') +
+          '],';
+        // Biome сворачивает массив, только если строка влезает
+        // в ширину 80: 2 маски игр — да, 4 маски остальных — нет.
+        return line.length <= 80 ? line.slice(0, -1) : all;
+      },
+    ) + '\n'
+  );
 }
 
 function etalonManifestName(runner) {
@@ -360,7 +397,7 @@ if (require.main === module) {
       }
       candidate[name] = current[name];
     }
-    fs.writeFileSync(manifestPath, JSON.stringify(candidate, null, 2) + '\n');
+    fs.writeFileSync(manifestPath, formatManifest(candidate));
     console.log('эталоны обновлены: ' + Object.keys(candidate).length + ' скриншотов');
     process.exit(0);
   }
@@ -408,4 +445,5 @@ module.exports = {
   EXCLUDED_ETALONS,
   etalonManifestName,
   etalonManifestPath,
+  formatManifest,
 };

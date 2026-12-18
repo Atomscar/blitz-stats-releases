@@ -10,10 +10,7 @@
   "screen-games-theme-emerald.png": {
     "sha256": "6d80bc08e158f4711afdd12da902f3cdbd1342a7fd0112210b479701be48894a",
     "maskedSha256": "7f09569fe58d8af2c28573046260c41828e3a0a51cd3995f51591966e23a5e1a",
-    "masks": [
-      "refresh-countdown",
-      "freshness-data-clock"
-    ],
+    "masks": ["refresh-countdown", "freshness-data-clock"],
     "width": 1008,
     "height": 681,
     "bytes": 445319
@@ -21,10 +18,7 @@
   "screen-games-theme-ice.png": {
     "sha256": "a9d22e7e9aa2189cb13302cdfe36540fb3180508ae876e93c7cee42a250e908c",
     "maskedSha256": "3d287bc5d25aad1265db74fbfb4bbf207cf7c75f281d7ed657bc925dda7f4f64",
-    "masks": [
-      "refresh-countdown",
-      "freshness-data-clock"
-    ],
+    "masks": ["refresh-countdown", "freshness-data-clock"],
     "width": 1008,
     "height": 681,
     "bytes": 431563
@@ -32,10 +26,7 @@
   "screen-games-theme-light.png": {
     "sha256": "c5b5c6a843635a5c7e1efe7e811c9f2181b0d7ce5f22af914866d49f94b65e93",
     "maskedSha256": "ce4566a99aaaf560c18b10516d99e7232d211017c7cc978c2b4b4519aed92d50",
-    "masks": [
-      "refresh-countdown",
-      "freshness-data-clock"
-    ],
+    "masks": ["refresh-countdown", "freshness-data-clock"],
     "width": 1008,
     "height": 681,
     "bytes": 315495
@@ -43,10 +34,7 @@
   "screen-games-theme-military.png": {
     "sha256": "a93a2390c1fe57743494acadf14ddd21fc3f3e919c259803c95197e3b9ecc28a",
     "maskedSha256": "638c2f12eedee13d5abe7d6f5482b99751c4bdf1db38c3e9929b86728fdea1ed",
-    "masks": [
-      "refresh-countdown",
-      "freshness-data-clock"
-    ],
+    "masks": ["refresh-countdown", "freshness-data-clock"],
     "width": 1008,
     "height": 681,
     "bytes": 458068
@@ -54,10 +42,7 @@
   "screen-games-theme-neon.png": {
     "sha256": "142ed05436407954814514a3fbbb114dedddcfd99fe8645a3efb9f4385129761",
     "maskedSha256": "bf91dffc0d33554983b33ec199b6ce7259afec9c05f29246e69c91d8b7303386",
-    "masks": [
-      "refresh-countdown",
-      "freshness-data-clock"
-    ],
+    "masks": ["refresh-countdown", "freshness-data-clock"],
     "width": 1008,
     "height": 681,
     "bytes": 408216
@@ -65,10 +50,7 @@
   "screen-games-theme-premium.png": {
     "sha256": "47784f4613ac4571161716ecca277a50aeb283ba681f785f72a36a88c40ecaa9",
     "maskedSha256": "1cf70cee5e39d59e54f21bd6223760db5d4fe4e346c7b968bf3ebe502b6c93c1",
-    "masks": [
-      "refresh-countdown",
-      "freshness-data-clock"
-    ],
+    "masks": ["refresh-countdown", "freshness-data-clock"],
     "width": 1008,
     "height": 681,
     "bytes": 441965

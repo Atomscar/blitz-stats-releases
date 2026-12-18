@@ -193,6 +193,53 @@ async function evaluateWithNavigationRetry(win, fn, arg, label, opts) {
 // rasterizer CI), открытые оверлеи.
 async function screenshotFrameProbeInPage(timeoutMs) {
   const startedAt = Date.now();
+  // Фаза 55 фронт I (buyer #47 против эталонов #46): кадр обязан
+  // быть детерминированным состоянием, а не гонкой загрузки.
+  // 00-default #46 снят до декодирования логотипа/заголовка
+  // (пустая плашка, нет BLITZ STATS), #47 после — 353 тыс.
+  // пикселей diff без дефекта продукта. Тематические кадры
+  // windows-2025 #47 несли focus-outline секции (3 px по
+  // x15..17 от y365) после клика по вкладке, #46 нет. Перед
+  // захватом классом: снять фокус, дождаться шрифтов и
+  // декодирования картинок с дедлайном timeoutMs; не дождались
+  // — факты поименно в диагнозе, захват не маскируется.
+  let focusBlurred = false;
+  try {
+    const ae = document.activeElement;
+    if (ae && ae !== document.body && typeof ae.blur === 'function') {
+      ae.blur();
+      focusBlurred = true;
+    }
+  } catch (_) {
+    focusBlurred = false;
+  }
+  let fontsReady = null;
+  let imagesPending = null;
+  try {
+    const imgs = Array.from(document.images || []);
+    const waitFonts = document.fonts?.ready ? document.fonts.ready : Promise.resolve();
+    const waitImgs = Promise.all(
+      imgs.map((im) =>
+        im.complete
+          ? Promise.resolve()
+          : im.decode
+            ? im.decode().catch(() => {})
+            : new Promise((resolve) => {
+                im.addEventListener('load', resolve, { once: true });
+                im.addEventListener('error', resolve, { once: true });
+              }),
+      ),
+    );
+    await Promise.race([
+      Promise.all([waitFonts, waitImgs]),
+      new Promise((resolve) => setTimeout(resolve, timeoutMs)),
+    ]);
+    fontsReady = document.fonts ? document.fonts.status === 'loaded' : null;
+    imagesPending = imgs.filter((im) => !im.complete).length;
+  } catch (_) {
+    fontsReady = null;
+    imagesPending = null;
+  }
   const frames = await new Promise((resolve) => {
     let count = 0;
     const timer = setTimeout(() => resolve(count), timeoutMs);
@@ -226,6 +273,9 @@ async function screenshotFrameProbeInPage(timeoutMs) {
       .map((el) => el.id || el.getAttribute('aria-label') || 'wn-overlay')
       .slice(0, 8),
     uiTheme: document.body ? document.body.dataset.uiTheme || null : null,
+    focusBlurred,
+    fontsReady,
+    imagesPending,
   };
 }
 function screenshotDiagnosis(frame) {
@@ -250,7 +300,13 @@ function screenshotDiagnosis(frame) {
     ' overlays=[' +
     (Array.isArray(frame.overlayIds) ? frame.overlayIds.join(',') : '?') +
     '] uiTheme=' +
-    frame.uiTheme
+    frame.uiTheme +
+    ' focusBlurred=' +
+    frame.focusBlurred +
+    ' fontsReady=' +
+    frame.fontsReady +
+    ' imagesPending=' +
+    frame.imagesPending
   );
 }
 // Фаза 54 (buyer #43): открытые слои поименно для закрытия перед

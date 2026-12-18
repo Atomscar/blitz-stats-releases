@@ -26,7 +26,7 @@
 'use strict';
 const fs = require('node:fs');
 const path = require('node:path');
-const { ETALON_RUNNERS, EXCLUDED_ETALONS, etalonManifestName, masksFor } =
+const { ETALON_RUNNERS, EXCLUDED_ETALONS, etalonManifestName, masksFor, formatManifest } =
   require('./screenshot-diff.cjs');
 const { argValue } = require('./cli-args230.cjs');
 
@@ -146,7 +146,7 @@ if (require.main === module) {
   }
   const sorted = {};
   for (const name of Object.keys(manifest).sort()) sorted[name] = manifest[name];
-  fs.writeFileSync(out, JSON.stringify(sorted, null, 2) + '\n');
+  fs.writeFileSync(out, formatManifest(sorted));
   console.log(
     'эталоны зафиксированы [' +
       runner +
