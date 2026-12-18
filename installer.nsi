@@ -2686,7 +2686,7 @@ Section "Install"
   ; FH05: AddSize = измеренный размер dist/win-unpacked (KB), пик
   ; upgrade = старая папка + staging; build-makensis проверяет
   ; отклонение от реального dist (>20% — сборка останавливается).
-  AddSize 334579
+  AddSize 362351
   ; Ярлыки — для всех пользователей (установка в Program Files, admin).
   SetShellVarContext all
   ; DH1629-KM02/KM12: snapshot прежней регистрации и ярлыков ДО
