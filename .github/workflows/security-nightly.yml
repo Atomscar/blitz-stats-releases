@@ -45,11 +45,21 @@ jobs:
         with:
           scan-args: |-
             --lockfile=src/package-lock.json
+      # npm audit signatures проверяет подписи УСТАНОВЛЕННЫХ пакетов:
+      # без установки падает «found no dependencies to audit» (nightly #12).
+      # npm ci строго по lockfile, --ignore-scripts: install-скрипты
+      # зависимостей в security-job не выполняются.
+      - name: Install dependencies for signature audit (npm ci, без скриптов)
+        working-directory: src
+        run: npm ci --ignore-scripts
       - name: npm audit signatures (ПСЕК3)
         working-directory: src
         run: npm audit signatures
       - name: gitleaks (конфиг явно, ПTRUFFLE3/4)
         uses: gitleaks/gitleaks-action@e0c47f4f8be36e29cdc102c57e68cb5cbf0e8d1e # v3
         env:
+          # Как в security.yml: без токена action на pull_request не может
+          # прочитать коммиты PR через API (nightly триггерится и на PR).
+          GITHUB_TOKEN: ${{ github.token }}
           GITLEAKS_CONFIG: .gitleaks.toml
           GITLEAKS_LOG_LEVEL: warn

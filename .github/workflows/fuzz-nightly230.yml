@@ -62,14 +62,29 @@ jobs:
         run: node --test tools/replay-tree-mutator230.test.cjs
       - name: Quint typecheck + симуляция инварианта (ПФАЗЗ7, пин 0.35.0)
         working-directory: src
+        env:
+          # Токен на будущее: Quint 0.35.0 его НЕ читает (quint-co/quint#2126:
+          # GitHubClient.fetch без Authorization, GITHUB_TOKEN/GH_TOKEN не
+          # консультируются) — сам по себе env rate-limit не чинит, см. ниже.
+          GITHUB_TOKEN: ${{ github.token }}
+          GH_TOKEN: ${{ github.token }}
         run: |
           npm i --no-save @informalsystems/quint@0.35.0
+          # Fuzz nightly #4: первый quint run качал Rust evaluator v0.8.0 через
+          # api.github.com без авторизации — 60/час на общий IP раннера,
+          # QNT516 rate limit exceeded. Качаем ассет напрямую с
+          # releases/download (без API-квоты) в QUINT_HOME до quint run —
+          # Quint находит бинарь на месте и fetch пропускает (#2126 workaround).
+          # Раннер ubuntu-24.04 = linux x86_64, ассет под него.
+          mkdir -p "${QUINT_HOME:-$HOME/.quint}/rust-evaluator-v0.8.0"
+          curl -fsSL --retry 3 --retry-delay 5 "https://github.com/quint-co/quint/releases/download/evaluator/v0.8.0/quint_evaluator-x86_64-unknown-linux-gnu.tar.gz" | tar -xzf - -C "${QUINT_HOME:-$HOME/.quint}/rust-evaluator-v0.8.0/"
+          test -x "${QUINT_HOME:-$HOME/.quint}/rust-evaluator-v0.8.0/quint_evaluator"
           npx quint typecheck tools/models230/license-store.qnt
           npx quint run tools/models230/license-store.qnt --invariant=inv --max-steps=30 --max-samples=200
       - name: Alloy check лицензии/store (ПФАЗЗ7, Java)
         working-directory: src
         run: |
-          curl -fsSL -o /tmp/alloy.jar https://github.com/AlloyTools/org.alloytools.alloy/releases/download/v6.2.0/org.alloytools.alloy.dist.jar
+          curl -fsSL --retry 3 --retry-delay 5 -o /tmp/alloy.jar https://github.com/AlloyTools/org.alloytools.alloy/releases/download/v6.2.0/org.alloytools.alloy.dist.jar
           # A15: несколько -c Alloy 6.2.0 не принимает («Option can
           # only occur once»), а exit code 0 даже при SAT-контрпримере
           # check — ложно-зелёный CI. Гоняем все команды файла и
