@@ -1,5 +1,5 @@
 <!doctype html>
-<html lang="ru"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'sha256-Rm7PPR+bnXDCYG3b5M1TpXZYThC+e5xuqGfmC1zYF6g=' 'sha256-r8s+vSg+bK3uQ7jMhx7CMrmOW0lE3Fzc8R5Pzva5fjM='; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self' data:; connect-src 'none'; media-src 'self' data: blob:; worker-src 'self' blob:; object-src 'none'; base-uri 'none'; form-action 'none'; frame-src 'none'">
+<html lang="ru"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'sha256-Rm7PPR+bnXDCYG3b5M1TpXZYThC+e5xuqGfmC1zYF6g=' 'sha256-QOPnU5AX3D31T6Vf4KCsxVto0IuH+zibXfNFD3FpGF8='; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self' data:; connect-src 'none'; media-src 'self' data: blob:; worker-src 'self' blob:; object-src 'none'; base-uri 'none'; form-action 'none'; frame-src 'none'">
 <title>Blitz Stats</title>
 <link rel="preload" href="../assets/fonts/inter-cyrillic.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="preload" href="../assets/fonts/inter-latin.woff2" as="font" type="font/woff2" crossorigin>
@@ -148,6 +148,7 @@ header .btn{flex:none}
 .logo img{width:100%;height:100%;object-fit:cover;display:block}
 h1{font-size:26px;letter-spacing:.5px}
 .sub{color:#9aa7b5;font-size:13px}
+#refreshMeta{display:inline-flex;align-items:center;min-height:24px} /* Ф53: фокусируемая цель подсказки не меньше 24px */
 /* 2.2.7: шапка «Metallic Gold» — золотая надпись, эмблема, плашка версии. */
 .logo.hdr-logo{width:64px;height:64px;border-radius:16px;border:1px solid rgba(255,199,95,.5);background:linear-gradient(145deg,#2b3038,#14171c);box-shadow:0 2px 10px rgba(0,0,0,.55),inset 0 1px 0 rgba(255,255,255,.09)}
 .hdr-title{display:flex;align-items:center;gap:10px;line-height:1.1;flex-wrap:wrap} /* DH1714-LN01: плашки не режутся на узком окне/зуме 200% */
@@ -7385,11 +7386,10 @@ async function pickMainInner(id, nick, region){
 // вынесены в отдельную функцию и вызываются и из bindFull, и из
 // bindWelcome. Иначе кнопки настроек на экране входа были мёртвыми.
 let __setModalDelegated = false;
-// Пакет 2: реестр кнопок настроек с обработчиком в делегированном switch
-// ниже. Самопроверка (__blitzUiSelfCheck) сверяет кнопки вкладок с этим
-// реестром: кнопка без case и без data-действия — мёртвая (fail с именем),
-// а не тихий ok. Реестр обязан совпадать с case — это проверяет proof.
-const SETTINGS_HANDLED_BUTTONS = ['btnCheckKey','btnClearHotkey','btnClearViewHotkey','btnDeleteAllData','btnResetSettings','btnDiagExplain','btnDiagRefresh','btnDiagRun','btnDiagScreenshot','btnDiagSendReport','btnIntegrityApply','btnIntegrityCheck','btnIntegrityRepair','btnLicActivate','btnLicDeactivate','btnLicExport','btnLicImport','btnLoadTournaments','btnOpenErrorLog','btnRefreshTaskbarIcon','btnResetHotkey','btnResetViewHotkey','btnSaveAi','btnSaveAnalytics','btnDeleteAnalytics','btnSaveDiscord','btnSaveGemini','btnSaveHotkey','btnSaveKey','btnSaveViewHotkey','btnSaveQuitHotkey','btnResetQuitHotkey','btnClearQuitHotkey','btnTestPopup','btnTestSound','btnDetectReplayDir','btnPickReplayDir','btnTrialCheck','btnTrialStart','btnTrialStatus','btnWgLogout'];
+// Пакет 2: реестр кнопок настроек с case в делегированном switch ниже.
+// Самопроверка сверяет кнопки с реестром: без case/data-действия —
+// мёртвая (fail с именем). Реестр обязан совпадать с case (proof, Ф53).
+const SETTINGS_HANDLED_BUTTONS = ['btnWhatsNew','btnCheckKey','btnClearHotkey','btnClearViewHotkey','btnDeleteAllData','btnResetSettings','btnDiagExplain','btnDiagRefresh','btnDiagRun','btnDiagScreenshot','btnDiagSendReport','btnIntegrityApply','btnIntegrityCheck','btnIntegrityRepair','btnLicActivate','btnLicDeactivate','btnLicExport','btnLicImport','btnLoadTournaments','btnOpenErrorLog','btnRefreshTaskbarIcon','btnResetHotkey','btnResetViewHotkey','btnSaveAi','btnSaveAnalytics','btnDeleteAnalytics','btnSaveDiscord','btnSaveGemini','btnSaveHotkey','btnSaveKey','btnSaveViewHotkey','btnSaveQuitHotkey','btnResetQuitHotkey','btnClearQuitHotkey','btnTestPopup','btnTestSound','btnDetectReplayDir','btnPickReplayDir','btnTrialCheck','btnTrialStart','btnTrialStatus','btnWgLogout'];
 function bindSettingsModal(){
   // 2.2.5: ДЕЛЕГИРОВАННЫЕ привязки — один раз на #setModal (сам элемент
   // переживает пересоздание innerHTML при каждом render(), а узлы внутри —
@@ -8080,7 +8080,7 @@ window.__blitzUiSelfCheck = function () {
     const dead = []; const unchecked = []; let settingsButtons = 0;
     const handlerAlive = __setModalDelegated === true;
     if (root && root.innerHTML) {
-      const actionAttrs = ['settab','schemeBtn','colorblindBtn','themeTile','bgfx','accentBtn','styleBtn','uiThemeBtn'];
+      const actionAttrs = ['settab','schemeBtn','colorblindBtn','themeTile','bgfx','accentBtn','styleBtn','uiThemeBtn','uiZoomBtn'];
       root.querySelectorAll('button').forEach(function (b) {
         settingsButtons += 1;
         if (b.onclick) return;
@@ -8094,11 +8094,8 @@ window.__blitzUiSelfCheck = function () {
     return { buttons: buttons, tabs: tabs, disabled: disabled, missing: missing, dead: dead, unchecked: unchecked, settingsButtons: settingsButtons, handlerAlive: handlerAlive };
   } catch (e) { return { buttons: 0, tabs: null, disabled: [], missing: ['selfcheck-error'] }; }
 };
-// 2.2.7: DOM-пробник раскладки для диагностики. Рендерер только
-// собирает геометрию видимых элементов главного окна/виджета; вердикт
-// (наложения, обрезки, цели <24×24, контраст <4,5:1) считает
-// self-check.js в main-процессе. Текст элементов не отправляется —
-// только тег/id/классы, чтобы в отчёт не попал ник или личные данные.
+// 2.2.7: DOM-пробник раскладки: геометрия видимых элементов, вердикт
+// считает self-check.js в main. Текст не отправляется — тег/id/классы.
 window.__blitzLayoutProbe = function (scope) {
   try {
     const vw = window.innerWidth || document.documentElement.clientWidth || 0;
@@ -8143,7 +8140,7 @@ window.__blitzLayoutProbe = function (scope) {
       if (elements.length >= 900) break;
       const tag = String(el.tagName || '').toLowerCase();
       if (skipTags.has(tag)) continue;
-      if (el.closest && el.closest('[aria-hidden="true"]')) continue;
+      if (el.closest && el.closest('[aria-hidden="true"],.sr-only')) continue; // Ф53: sr-only скрыт визуально по дизайну, не обрезка
       const rect = el.getBoundingClientRect();
       if (!rect || rect.width <= 0 || rect.height <= 0) continue;
       if (rect.right < 0 || rect.bottom < 0 || rect.left > vw || rect.top > vh) continue;

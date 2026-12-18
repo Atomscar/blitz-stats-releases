@@ -166,7 +166,14 @@ test('С12: DOM-пробник — известные значения', () => {
 
 test('С12: аудит не сохраняет настройки и возвращает дефолт перед инвентарём', () => {
   assert.ok(!auditSrc.includes('saveSettings'), 'нет saveSettings в аудите');
-  assert.match(auditSrc, /dataset\.uiTheme = 'premium'/);
+  // Фаза 53 (buyer #42): прямой записи dataset.uiTheme/scheme в
+  // аудите нет — render приложения затирал её из настроек, все
+  // темы снимались premium. Тема меняется только плиткой
+  // настроек, дефолт свежего профиля аудит не трогает.
+  assert.ok(!/dataset\.uiTheme\s*=/.test(auditSrc), 'нет прямой записи dataset.uiTheme');
+  assert.ok(!/dataset\.scheme\s*=/.test(auditSrc), 'нет прямой записи dataset.scheme');
+  assert.match(auditSrc, /data-ui-theme-btn/);
+  assert.match(auditSrc, /applyThemeViaSettings\(win, theme\)/);
   assert.match(auditSrc, /defaultsUntouched: true/);
   assert.match(auditSrc, /freshProfileDir/);
 });
@@ -1051,4 +1058,228 @@ test('фаза 52 фронт B: inventory переживает reload сторо
   assert.ok((auditSrc.match(/screenshotWithNavigationRetry\(/g) || []).length >= 4);
   assert.match(auditSrc, /mainScreenProblems\(preProbe, 'fresh:inventory'\)/);
   assert.match(auditSrc, /mainScreenProblems\(first, 'fixture'\)/);
+});
+
+test('фаза 53 фронт A: тема через настройки поименно, screenshot без голого timeout (buyer #42)', async () => {
+  // Ожидаемая тема/схема против фактической — проблема поименно.
+  assert.equal(A.expectedSchemeForTheme('light'), 'light');
+  assert.equal(A.expectedSchemeForTheme('neon'), 'dark');
+  assert.deepEqual(A.themeProblems('light', { uiTheme: 'light', scheme: 'light' }, 'x'), []);
+  const seededTheme = A.summarizeDomProbe(
+    {
+      screen: 'screen:main:theme:light',
+      uiTheme: 'premium',
+      scheme: 'dark',
+      controls: 40,
+      horizontalOverflowPx: 0,
+    },
+    'light',
+  );
+  assert.equal(seededTheme.ok, false, 'seeded: тема не применилась — пробник красный');
+  assert.equal(seededTheme.expectedTheme, 'light');
+  assert.equal(seededTheme.uiTheme, 'premium');
+  assert.ok(
+    seededTheme.problems.some(
+      (p) =>
+        /тема не применилась/.test(p) &&
+        /ожидалась uiTheme=light/.test(p) &&
+        /фактически uiTheme=premium/.test(p),
+    ),
+    'проблема называет ожидаемую и фактическую тему: ' + seededTheme.problems.join(' | '),
+  );
+  assert.ok(seededTheme.problems.some((p) => /схема темы не применилась/.test(p)));
+
+  // Fake-приложение с семантикой renderer: dataset — производное
+  // сохранённой настройки, перерендер (клик вкладки/закрытие
+  // настроек) ставит dataset из настройки. Плитка меняет
+  // настройку (здоровый путь) либо не меняет (seeded buyer #42).
+  const fakeApp = (tileWorks) => {
+    const app = {
+      savedTheme: 'premium',
+      datasetTheme: 'premium',
+      datasetScheme: 'dark',
+      settingsOpen: false,
+      appearanceOpen: false,
+      tileClicks: [],
+      render() {
+        app.datasetTheme = app.savedTheme;
+        app.datasetScheme = app.savedTheme === 'light' ? 'light' : 'dark';
+      },
+    };
+    const win = {
+      evaluate: async (fn, arg) => {
+        if (fn === A.auditThemeStateInPage) {
+          return {
+            uiTheme: app.datasetTheme,
+            scheme: app.datasetScheme,
+            settingsOpen: app.settingsOpen,
+          };
+        }
+        if (fn === A.auditClickGearInPage) {
+          app.settingsOpen = true;
+          return true;
+        }
+        if (fn === A.auditClickSettingsTabInPage) {
+          if (!app.settingsOpen || arg !== 'appearance') return false;
+          app.appearanceOpen = true;
+          return true;
+        }
+        if (fn === A.auditThemeTilePresentInPage) return app.appearanceOpen;
+        if (fn === A.auditClickThemeTileInPage) {
+          if (!app.appearanceOpen) return false;
+          app.tileClicks.push(arg);
+          if (tileWorks) {
+            app.savedTheme = arg;
+            app.render();
+          }
+          return true;
+        }
+        if (fn === A.auditCloseSettingsInPage) {
+          if (!app.settingsOpen) return false;
+          app.settingsOpen = false;
+          app.appearanceOpen = false;
+          app.render();
+          return true;
+        }
+        // waitForDomId: setTab-appearance есть при открытых настройках.
+        return app.settingsOpen;
+      },
+    };
+    return { app, win };
+  };
+  const themeOpts = { pollMs: 1, deadlineMs: 200, settleMs: 1, evaluateTimeoutMs: 1000 };
+
+  // Здоровый путь: premium уже фактическая — без кликов; light
+  // применяется плиткой и переживает закрытие настроек/перерендер.
+  const healthy = fakeApp(true);
+  const already = await A.applyThemeViaSettings(healthy.win, 'premium', themeOpts);
+  assert.equal(already.ok, true);
+  assert.equal(already.clickedTile, false);
+  const applied = await A.applyThemeViaSettings(healthy.win, 'light', themeOpts);
+  assert.equal(applied.ok, true, applied.problems.join(' | '));
+  assert.equal(applied.clickedTile, true);
+  assert.deepEqual(healthy.app.tileClicks, ['light']);
+  assert.equal(healthy.app.datasetTheme, 'light');
+  assert.equal(healthy.app.datasetScheme, 'light');
+  assert.equal(healthy.app.settingsOpen, false);
+  const back = await A.applyThemeViaSettings(healthy.win, 'ice', themeOpts);
+  assert.equal(back.ok, true, back.problems.join(' | '));
+  assert.equal(healthy.app.datasetTheme, 'ice');
+  assert.equal(healthy.app.datasetScheme, 'dark');
+
+  // Seeded возврат корня buyer #42: плитка настройку не меняет
+  // (как прямая правка dataset до фазы 53) — аудит красный
+  // поименно, а не снимок premium под именем light.
+  const seeded = fakeApp(false);
+  const seededResult = await A.applyThemeViaSettings(seeded.win, 'light', themeOpts);
+  assert.equal(seededResult.ok, false, 'seeded: неприменение темы — красный аудит');
+  assert.ok(
+    seededResult.problems.some(
+      (p) =>
+        /fixture тема light/.test(p) &&
+        /ожидалась uiTheme=light/.test(p) &&
+        /фактически uiTheme=premium/.test(p),
+    ),
+    'seeded проблема поименно: ' + seededResult.problems.join(' | '),
+  );
+
+  // Screenshot: опции захвата классом, frame-probe, повтор после
+  // bringToFront при timeout, финальный диагноз поименно.
+  const frameOk = {
+    frames: 2,
+    frameWaitMs: 16,
+    visibilityState: 'visible',
+    hasFocus: true,
+    innerWidth: 1280,
+    innerHeight: 800,
+    devicePixelRatio: 1,
+    runningAnimations: 3,
+    overlayIds: [],
+    uiTheme: 'premium',
+  };
+  const shotOpts = { pollMs: 1, deadlineMs: 5000, screenshotTimeoutMs: 1000, frameTimeoutMs: 50 };
+  const seenOptions = [];
+  const healthyShot = {
+    evaluate: async () => frameOk,
+    bringToFront: async () => {},
+    screenshot: async (options) => {
+      seenOptions.push(options);
+    },
+  };
+  const shot = await A.screenshotWithNavigationRetry(
+    healthyShot,
+    '/tmp/phase53-shot.png',
+    'screenshot seeded-ok.png',
+    shotOpts,
+  );
+  assert.equal(shot.attempts, 1);
+  assert.deepEqual(seenOptions, [
+    {
+      path: '/tmp/phase53-shot.png',
+      animations: 'disabled',
+      caret: 'hide',
+      scale: 'css',
+      timeout: 1000,
+    },
+  ]);
+
+  // Seeded корень buyer #42: первый захват виснет до timeout
+  // (окно перекрыто после кликов), bringToFront + повтор снимает.
+  let frontCalls = 0;
+  let shotCalls = 0;
+  const occludedShot = {
+    evaluate: async () => ({ ...frameOk, frames: frontCalls ? 2 : 0, hasFocus: !!frontCalls }),
+    bringToFront: async () => {
+      frontCalls += 1;
+    },
+    screenshot: async () => {
+      shotCalls += 1;
+      if (shotCalls === 1) {
+        throw new Error('page.screenshot: Timeout 30000ms exceeded. - fonts loaded');
+      }
+    },
+  };
+  const recovered = await A.screenshotWithNavigationRetry(
+    occludedShot,
+    '/tmp/phase53-shot.png',
+    'screenshot 01-after-clicks.png',
+    shotOpts,
+  );
+  assert.equal(recovered.attempts, 2, 'timeout захвата повторяется после bringToFront');
+  assert.ok(frontCalls >= 1);
+  assert.match(recovered.firstError, /Timeout 30000ms/);
+
+  // Вечный timeout: не голый Timeout, а диагноз обеих попыток.
+  const hungShot = {
+    evaluate: async () => ({ ...frameOk, frames: 0, visibilityState: 'hidden', hasFocus: false }),
+    bringToFront: async () => {},
+    screenshot: async () => {
+      throw new Error('page.screenshot: Timeout 30000ms exceeded. - fonts loaded');
+    },
+  };
+  await assert.rejects(
+    A.screenshotWithNavigationRetry(
+      hungShot,
+      '/tmp/phase53-shot.png',
+      'screenshot hung.png',
+      shotOpts,
+    ),
+    (err) => {
+      assert.match(err.message, /скриншот не снят за 2 попытки/);
+      assert.match(err.message, /animations=disabled/);
+      assert.match(err.message, /frames=0/);
+      assert.match(err.message, /visibility=hidden/);
+      assert.match(err.message, /runningAnimations=3/);
+      return true;
+    },
+  );
+
+  // Статика класса: голого screenshot без опций нет, тема fixture
+  // применяется по темам через настройки, пробник сверяет тему.
+  assert.ok(!/win\.screenshot\(\{ path: file \}\)/.test(auditSrc), 'нет голого screenshot');
+  assert.match(auditSrc, /animations: 'disabled'/);
+  assert.match(auditSrc, /bringToFront/);
+  assert.match(auditSrc, /screenshotFrameProbeInPage/);
+  assert.match(auditSrc, /for \(const theme of AUDIT_THEMES\)/);
+  assert.match(auditSrc, /summarizeDomProbe\([\s\S]*?shot\.theme,\s*\)/);
 });

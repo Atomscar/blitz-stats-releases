@@ -73,7 +73,7 @@ window.diagnosticsHtml = function diagnosticsHtml() {
     <div id="diagRows" role="listbox" aria-label="Проверки диагностики" style="margin-top:6px">${rows}</div></div>
     ${updAttemptHtml}${triHtml}${monHtml}${osRegHtml}${recHtml}${safeHtml}${(() => {
       const w = S.wgAccuracy || {};
-      // П25CJ-PI01: турниры чужого account_id/региона не показываются.
+      // П25CJ-PI01: чужие турниры не показываются; Ф53 guard null.
       if (w.tournaments) {
         const canonRegDiag = (v) => {
           const r = typeof v === 'string' ? v.trim().toLowerCase() : '';
@@ -140,7 +140,7 @@ window.diagnosticsHtml = function diagnosticsHtml() {
             ' · винрейт ' +
             pct(w.clanStats.winrate) +
             '</div>' +
-            (w.tournaments.teams.length > 50
+            (w.tournaments?.teams?.length > 50
               ? '<div class="hint">Показаны первые 50 из ' +
                 fmt(w.tournaments.teams.length) +
                 ' команд.</div>'
@@ -154,7 +154,7 @@ window.diagnosticsHtml = function diagnosticsHtml() {
             ' · винрейт ' +
             pct(w.missed.winrate) +
             '</div>' +
-            (w.tournaments.teams.length > 50
+            (w.tournaments?.teams?.length > 50
               ? '<div class="hint">Показаны первые 50 из ' +
                 fmt(w.tournaments.teams.length) +
                 ' команд.</div>'

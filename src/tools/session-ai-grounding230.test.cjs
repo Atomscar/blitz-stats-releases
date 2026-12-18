@@ -130,17 +130,19 @@ test('прогноз: ожидаемый урон 0 — нет данных, н�
 });
 
 test('история по дням: 2 боя из журнала, агрегат не теряется', () => {
-  const now = Date.now();
+  // Фаза 53: фиксированный полдень одного игрового дня (сброс 05:00) —
+  // относительные now-1ч/now-30мин пересекали сброс и тест падал час в сутки.
+  const noon = new Date(2026, 11, 10, 12, 0, 0).getTime();
   const hist = A12.historyByDays([
     {
-      at: new Date(now - 3600e3).toISOString(),
+      at: new Date(noon).toISOString(),
       battles: 1,
       wins: 0,
       damage: 2244,
       tank: 'Charlemagne',
     },
     {
-      at: new Date(now - 1800e3).toISOString(),
+      at: new Date(noon + 1800e3).toISOString(),
       battles: 1,
       wins: 0,
       damage: 2913,
@@ -153,7 +155,7 @@ test('история по дням: 2 боя из журнала, агрегат
   assert.equal(hist[0].winrate, 0);
   assert.equal(hist[0].avgDamage, 2579);
   const agg = A12.historyByDays([
-    { at: new Date(now - 3600e3).toISOString(), battles: 2, wins: 0, damage: 5157 },
+    { at: new Date(noon).toISOString(), battles: 2, wins: 0, damage: 5157 },
   ]);
   assert.equal(agg[0].battles, 2);
   assert.equal(agg[0].avgDamage, 2579);

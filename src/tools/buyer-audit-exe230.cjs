@@ -47,6 +47,22 @@
 // кликов; все evaluate/скриншоты аудита повторяют после
 // навигации с дедлайном; отсутствие шапки/вкладок/шестерёнки и
 // карточка сторожа — проблема поименно даже при dead=0.
+// Фаза 53 фронт A (buyer #42): темы fixture ставились прямым
+// dataset.uiTheme, а клик по вкладке перерисовывал экран из
+// настроек (premium) и затирал dataset — все 30 снимков были
+// premium, аудит этого не ловил. Теперь тема меняется честным
+// покупательским путём (шестерёнка → «Оформление» → плитка темы,
+// renderer сам сохраняет настройку и перерисовывается), а пробник
+// каждого снимка сверяет ожидаемую тему/схему с фактическими
+// поименно. Скриншот 01-after-clicks висел Timeout 30000ms после
+// fonts loaded: голый screenshot без опций ждал кадр compositor-а
+// при бесконечных анимациях фона и возможном перекрытии главного
+// окна дочерними окнами/оверлеями после кликов инвентаря, а
+// внутренний таймаут Playwright (30с) не совпадал с обёрткой.
+// Теперь все снимки: animations disabled + caret hide + scale css
+// + явный таймаут, frame-probe до захвата (visibility/focus/
+// размер/анимации/оверлеи, ожидание rAF с дедлайном), при timeout
+// один повтор после bringToFront, финальная ошибка несёт диагноз.
 // Фаза 1: свежий профиль, дефолты БЕЗ предвключения (урок 2.2.6),
 // welcome + настройки ключей/лицензии + инвентарь каждой контролы
 // (клик по безопасным; опасные — честный skipped-danger, не PASS).
@@ -138,12 +154,186 @@ async function evaluateWithNavigationRetry(win, fn, arg, label, opts) {
   );
   return result.value;
 }
-async function screenshotWithNavigationRetry(win, file, label, opts) {
-  await withNavigationRetry(
-    label,
-    () => withTimeout(win.screenshot({ path: file }), config.timeoutMs, label),
-    opts,
+// Фаза 53 (buyer #42): frame-probe перед захватом. Сериализуется
+// в страницу, замыканий нет. Ждёт два rAF с дедлайном: кадр
+// compositor-а реально производится, а не только fonts loaded.
+// Факты для диагноза timeout: visibility/focus (окно перекрыто
+// дочерним окном виджета/входа после кликов инвентаря — Chromium
+// останавливает кадры occluded-окна), размер/DPR (captureBeyond-
+// Viewport не нужен, снимок viewport в css-масштабе), число
+// запущенных анимаций (бесконечные aurora/mesh фона на software-
+// rasterizer CI), открытые оверлеи.
+async function screenshotFrameProbeInPage(timeoutMs) {
+  const startedAt = Date.now();
+  const frames = await new Promise((resolve) => {
+    let count = 0;
+    const timer = setTimeout(() => resolve(count), timeoutMs);
+    const step = () => {
+      count += 1;
+      if (count >= 2) {
+        clearTimeout(timer);
+        resolve(count);
+        return;
+      }
+      requestAnimationFrame(step);
+    };
+    requestAnimationFrame(step);
+  });
+  let runningAnimations = null;
+  try {
+    runningAnimations = document.getAnimations().filter((a) => a.playState === 'running').length;
+  } catch (_) {
+    runningAnimations = null;
+  }
+  return {
+    frames,
+    frameWaitMs: Date.now() - startedAt,
+    visibilityState: document.visibilityState || null,
+    hasFocus: typeof document.hasFocus === 'function' ? document.hasFocus() : null,
+    innerWidth: window.innerWidth || null,
+    innerHeight: window.innerHeight || null,
+    devicePixelRatio: window.devicePixelRatio || null,
+    runningAnimations,
+    overlayIds: Array.from(document.querySelectorAll('.wn-overlay'))
+      .map((el) => el.id || el.getAttribute('aria-label') || 'wn-overlay')
+      .slice(0, 8),
+    uiTheme: document.body ? document.body.dataset.uiTheme || null : null,
+  };
+}
+function screenshotDiagnosis(frame) {
+  if (!frame || typeof frame !== 'object') return 'frame-probe не получен';
+  return (
+    'frames=' +
+    frame.frames +
+    ' frameWaitMs=' +
+    frame.frameWaitMs +
+    ' visibility=' +
+    frame.visibilityState +
+    ' hasFocus=' +
+    frame.hasFocus +
+    ' viewport=' +
+    frame.innerWidth +
+    'x' +
+    frame.innerHeight +
+    '@' +
+    frame.devicePixelRatio +
+    ' runningAnimations=' +
+    frame.runningAnimations +
+    ' overlays=[' +
+    (Array.isArray(frame.overlayIds) ? frame.overlayIds.join(',') : '?') +
+    '] uiTheme=' +
+    frame.uiTheme
   );
+}
+// Фаза 53: захват классом для ВСЕХ снимков аудита, не только
+// 01-after-clicks. Корень buyer #42: голый win.screenshot({path})
+// — animations allow (бесконечные анимации фона держат compositor
+// занятым на --disable-gpu/--disable-software-rasterizer CI),
+// неявный внутренний таймаут Playwright 30000ms при обёртке 60с,
+// ни frame-probe, ни bringToFront при перекрытии главного окна
+// дочерними окнами после кликов инвентаря. Теперь: animations
+// disabled (детерминированные эталоны), caret hide, scale css,
+// явный таймаут захвата, frame-probe до захвата; кадра нет или
+// захват timeout — один повтор после bringToFront (покупатель
+// так же выводит окно вперёд; DOM-состояние не меняется);
+// финальная ошибка называет попытки и диагноз frame-probe, а не
+// голый Timeout 30000ms. Таймаут не поднят: 20с на попытку.
+async function screenshotWithNavigationRetry(win, file, label, opts) {
+  const o = opts || {};
+  const shotTimeoutMs = o.screenshotTimeoutMs ?? 20000;
+  const frameTimeoutMs = o.frameTimeoutMs ?? 3000;
+  const captureOnce = async (attempt) => {
+    let frame = null;
+    try {
+      frame = await withTimeout(
+        win.evaluate(screenshotFrameProbeInPage, frameTimeoutMs),
+        frameTimeoutMs + 5000,
+        label + ' frame-probe',
+      );
+    } catch (err) {
+      if (isNavigationDestroyedError(err)) throw err;
+      frame = { frames: 0, probeError: String(err?.message || err) };
+    }
+    if ((!frame || frame.frames < 2) && typeof win.bringToFront === 'function') {
+      try {
+        await withTimeout(win.bringToFront(), 5000, label + ' bringToFront');
+      } catch (err) {
+        if (isNavigationDestroyedError(err)) throw err;
+      }
+      try {
+        frame = await withTimeout(
+          win.evaluate(screenshotFrameProbeInPage, frameTimeoutMs),
+          frameTimeoutMs + 5000,
+          label + ' frame-probe after bringToFront',
+        );
+      } catch (err) {
+        if (isNavigationDestroyedError(err)) throw err;
+        frame = { frames: 0, probeError: String(err?.message || err) };
+      }
+    }
+    try {
+      await withTimeout(
+        win.screenshot({
+          path: file,
+          animations: 'disabled',
+          caret: 'hide',
+          scale: 'css',
+          timeout: shotTimeoutMs,
+        }),
+        shotTimeoutMs + 5000,
+        label,
+      );
+    } catch (err) {
+      err.auditFrame = frame;
+      err.auditAttempt = attempt;
+      throw err;
+    }
+    return frame;
+  };
+  const result = await withNavigationRetry(
+    label,
+    async () => {
+      try {
+        const frame = await captureOnce(1);
+        return { attempts: 1, frame };
+      } catch (err) {
+        if (isNavigationDestroyedError(err)) throw err;
+        if (!/timeout/i.test(String(err?.message || err))) throw err;
+        // Один повтор после bringToFront: перекрытое/потерявшее
+        // фокус окно снова производит кадры. Второй timeout —
+        // честная проблема с диагнозом обеих попыток.
+        if (typeof win.bringToFront === 'function') {
+          try {
+            await withTimeout(win.bringToFront(), 5000, label + ' bringToFront retry');
+          } catch (_) {
+            /* диагноз даст frame-probe повторной попытки */
+          }
+        }
+        try {
+          const frame = await captureOnce(2);
+          return { attempts: 2, frame, firstError: String(err?.message || err) };
+        } catch (err2) {
+          if (isNavigationDestroyedError(err2)) throw err2;
+          throw new Error(
+            label +
+              ': скриншот не снят за 2 попытки (таймаут захвата ' +
+              shotTimeoutMs +
+              'мс, animations=disabled, scale=css); попытка1: ' +
+              String(err?.message || err) +
+              ' [' +
+              screenshotDiagnosis(err.auditFrame) +
+              ']; попытка2 после bringToFront: ' +
+              String(err2?.message || err2) +
+              ' [' +
+              screenshotDiagnosis(err2.auditFrame) +
+              ']',
+          );
+        }
+      }
+    },
+    o,
+  );
+  return result.value;
 }
 // Прогресс пишется ДО рискованного шага: даже при убийстве job по
 // timeout артефакт называет последний этап и уже снятые скриншоты.
@@ -1214,12 +1404,56 @@ function expectedScreenshotFiles() {
   ];
 }
 
+// Фаза 53 (buyer #42): ожидаемая схема темы. Плитка «Светлая»
+// ставит colorScheme=light, остальные тёмные темы — dark
+// (system сохраняется только если был выбран до аудита; fixture
+// стартует с dark, свежий профиль — premium+dark по умолчанию).
+function expectedSchemeForTheme(theme) {
+  return theme === 'light' ? 'light' : 'dark';
+}
+// Неприменение темы — проблема поименно: ожидаемая тема/схема
+// против фактических из пробника. До фазы 53 пробник только
+// записывал uiTheme=premium для каждой темы и аудит молчал.
+function themeProblems(expectedTheme, probe, label) {
+  if (!expectedTheme) return [];
+  const p = probe && typeof probe === 'object' ? probe : {};
+  const where = label || p.screen || '?';
+  const problems = [];
+  if (p.uiTheme !== expectedTheme) {
+    problems.push(
+      where +
+        ': тема не применилась — ожидалась uiTheme=' +
+        expectedTheme +
+        ', фактически uiTheme=' +
+        (p.uiTheme || 'нет') +
+        ' (снимок не той темы, эталоном не является)',
+    );
+  }
+  const expectedScheme = expectedSchemeForTheme(expectedTheme);
+  if (p.scheme !== expectedScheme) {
+    problems.push(
+      where +
+        ': схема темы не применилась — для uiTheme=' +
+        expectedTheme +
+        ' ожидалась scheme=' +
+        expectedScheme +
+        ', фактически scheme=' +
+        (p.scheme || 'нет'),
+    );
+  }
+  return problems;
+}
+
 // DOM-пробник одного экрана: чистый вердикт по собранным фактам.
 // probe: {screen, uiTheme, scheme, tabIds, controls, headings,
 //   horizontalOverflowPx, undefinedHits, brokenImages}
-function summarizeDomProbe(probe) {
+// expectedTheme (фаза 53): тема, которая обязана быть на снимке;
+// расхождение — проблема поименно, а не тихая запись в отчёт.
+function summarizeDomProbe(probe, expectedTheme) {
   const p = probe && typeof probe === 'object' ? probe : {};
+  const expected = expectedTheme || p.expectedTheme || null;
   const problems = [];
+  problems.push(...themeProblems(expected, p, p.screen));
   if (!p.controls) problems.push(p.screen + ': 0 контролов в DOM');
   if (p.horizontalOverflowPx > 1) {
     problems.push(p.screen + ': горизонтальный перелив ' + p.horizontalOverflowPx + 'px');
@@ -1232,6 +1466,9 @@ function summarizeDomProbe(probe) {
   return {
     screen: p.screen || '?',
     uiTheme: p.uiTheme || null,
+    scheme: p.scheme || null,
+    expectedTheme: expected,
+    expectedScheme: expected ? expectedSchemeForTheme(expected) : null,
     // Фаза 49: факты DOM в отчёте, чтобы unknown/пропавший экран
     // диагностировался по артефакту, а не догадками.
     markerIds: Array.isArray(p.markerIds) ? p.markerIds : [],
@@ -1517,6 +1754,220 @@ async function waitForDomId(win, id, opts) {
     if (Date.now() - startedAt >= deadlineMs) return false;
     await sleep(pollMs);
   }
+}
+
+// Фаза 53 (buyer #42): смена темы честным покупательским путём.
+// Корень: аудит ставил dataset.uiTheme напрямую, затем кликал
+// вкладку; render() приложения ставит dataset из сохранённых
+// настроек (fixture premium) и затирал чужую правку — все темы
+// снимались premium. Приложение право: тема живёт в настройках,
+// dataset — производное рендера. Теперь аудит, как покупатель:
+// шестерёнка → вкладка «Оформление» (setTab-appearance) → плитка
+// [data-ui-theme-btn] → renderer сам сохраняет настройку и
+// перерисовывается (load) → ожидание фактической темы/схемы с
+// дедлайном → закрыть настройки. Прямой записи dataset и прямого
+// сохранения настроек из аудита нет. In-page функции
+// сериализуются, замыканий нет.
+function auditThemeStateInPage() {
+  const overlay = document.getElementById('stOverlay');
+  const overlayRect = overlay ? overlay.getBoundingClientRect() : null;
+  return {
+    uiTheme: document.body ? document.body.dataset.uiTheme || null : null,
+    scheme: document.body ? document.body.dataset.scheme || null : null,
+    settingsOpen: !!(
+      overlay &&
+      overlayRect &&
+      overlayRect.width > 0 &&
+      overlayRect.height > 0 &&
+      getComputedStyle(overlay).display !== 'none'
+    ),
+  };
+}
+function auditClickGearInPage() {
+  const btn =
+    document.getElementById('btnSettings') || document.getElementById('btnSettingsWelcome');
+  if (!btn) return false;
+  btn.click();
+  return true;
+}
+function auditClickSettingsTabInPage(setTab) {
+  const tab = document.getElementById('setTab-' + setTab);
+  if (!tab) return false;
+  tab.click();
+  return true;
+}
+function auditThemeTilePresentInPage(theme) {
+  return !!document.querySelector('[data-ui-theme-btn="' + theme + '"]');
+}
+function auditClickThemeTileInPage(theme) {
+  const tile = document.querySelector('[data-ui-theme-btn="' + theme + '"]');
+  if (!tile) return false;
+  tile.click();
+  return true;
+}
+function auditCloseSettingsInPage() {
+  const close = document.getElementById('btnSetCloseX');
+  if (!close) return false;
+  close.click();
+  return true;
+}
+// Ожидание фактической темы/схемы с дедлайном: плитка сохраняет
+// настройку асинхронно и перерисовывает экран, фиксированная
+// пауза классом не является. Не дождались — timedOut и последний
+// фактический пробник для проблемы поименно.
+async function waitForTheme(win, theme, opts) {
+  const o = opts || {};
+  const deadlineMs = o.deadlineMs ?? 15000;
+  const pollMs = o.pollMs ?? 250;
+  const startedAt = Date.now();
+  let attempts = 0;
+  let state = null;
+  let lastError = null;
+  for (;;) {
+    attempts += 1;
+    try {
+      state = await withTimeout(
+        win.evaluate(auditThemeStateInPage),
+        o.evaluateTimeoutMs ?? 5000,
+        'wait theme ' + theme,
+      );
+      lastError = null;
+      if (state.uiTheme === theme && state.scheme === expectedSchemeForTheme(theme)) {
+        return { ok: true, state, attempts, waitedMs: Date.now() - startedAt, timedOut: false };
+      }
+    } catch (err) {
+      lastError = String(err?.message || err);
+    }
+    if (Date.now() - startedAt >= deadlineMs) {
+      return {
+        ok: false,
+        state,
+        attempts,
+        waitedMs: Date.now() - startedAt,
+        timedOut: true,
+        lastError,
+      };
+    }
+    await sleep(pollMs);
+  }
+}
+async function waitForThemeTile(win, theme, opts) {
+  const o = opts || {};
+  const deadlineMs = o.deadlineMs ?? 15000;
+  const pollMs = o.pollMs ?? 250;
+  const startedAt = Date.now();
+  for (;;) {
+    try {
+      const present = await withTimeout(
+        win.evaluate(auditThemeTilePresentInPage, theme),
+        o.evaluateTimeoutMs ?? 5000,
+        'wait theme tile ' + theme,
+      );
+      if (present) return true;
+    } catch (_) {
+      /* перерендер/навигация — продолжаем до дедлайна */
+    }
+    if (Date.now() - startedAt >= deadlineMs) return false;
+    await sleep(pollMs);
+  }
+}
+// Применить тему через настройки; возвращает {ok, problems,
+// state, clickedTile}. Тема уже фактическая (premium fixture по
+// умолчанию) — кликов нет, но факт проверяется тем же пробником.
+// Любой шаг не удался — проблема поименно с ожидаемой/фактической
+// темой, аудит не маскирует это снимком чужой темы.
+async function applyThemeViaSettings(win, theme, opts) {
+  const o = opts || {};
+  const problems = [];
+  const label = 'fixture тема ' + theme;
+  let state = await evaluateWithNavigationRetry(
+    win,
+    auditThemeStateInPage,
+    undefined,
+    label + ' state',
+    o,
+  );
+  if (state.uiTheme === theme && state.scheme === expectedSchemeForTheme(theme)) {
+    return { ok: true, problems, state, clickedTile: false };
+  }
+  // Настройки могли остаться открыты после сбоя закрытия на
+  // предыдущей теме: повторный клик по шестерёнке мог бы закрыть
+  // модалку вместо открытия — открытую не трогаем.
+  const gearClicked =
+    state.settingsOpen ||
+    (await evaluateWithNavigationRetry(win, auditClickGearInPage, undefined, label + ' gear', o));
+  if (!gearClicked) {
+    problems.push(label + ': шестерёнка не найдена, тема не применена поименно');
+    problems.push(...themeProblems(theme, state, label));
+    return { ok: false, problems, state, clickedTile: false };
+  }
+  await waitForDomId(win, 'setTab-appearance', o);
+  const tabClicked = await evaluateWithNavigationRetry(
+    win,
+    auditClickSettingsTabInPage,
+    'appearance',
+    label + ' appearance tab',
+    o,
+  );
+  if (!tabClicked) {
+    problems.push(label + ': вкладка настроек «Оформление» (setTab-appearance) не найдена');
+  }
+  const tilePresent = tabClicked && (await waitForThemeTile(win, theme, o));
+  let clickedTile = false;
+  if (!tilePresent) {
+    problems.push(
+      label + ': плитка темы [data-ui-theme-btn="' + theme + '"] не найдена в настройках',
+    );
+  } else {
+    clickedTile = await evaluateWithNavigationRetry(
+      win,
+      auditClickThemeTileInPage,
+      theme,
+      label + ' tile',
+      o,
+    );
+    if (!clickedTile) {
+      problems.push(label + ': плитка темы исчезла до клика, тема не применена поименно');
+    }
+  }
+  const waited = await waitForTheme(win, theme, o);
+  state = waited.state || state;
+  if (!waited.ok) {
+    problems.push(
+      label +
+        ': после клика по плитке тема не применилась за ' +
+        (o.deadlineMs ?? 15000) +
+        'мс, попыток=' +
+        waited.attempts +
+        (waited.lastError ? ', последняя ошибка=' + waited.lastError : ''),
+    );
+    problems.push(...themeProblems(theme, state, label));
+  }
+  // Настройки закрываются тем же путём, что у покупателя; открытая
+  // модалка поверх экрана снимок матрицы не даёт.
+  const closeClicked = await evaluateWithNavigationRetry(
+    win,
+    auditCloseSettingsInPage,
+    undefined,
+    label + ' close settings',
+    o,
+  );
+  if (!closeClicked) {
+    problems.push(label + ': кнопка закрытия настроек (btnSetCloseX) не найдена');
+  }
+  await sleep(o.settleMs ?? 600);
+  state = await evaluateWithNavigationRetry(
+    win,
+    auditThemeStateInPage,
+    undefined,
+    label + ' final state',
+    o,
+  );
+  if (state.settingsOpen) {
+    problems.push(label + ': настройки остались открыты поверх экрана после закрытия');
+  }
+  problems.push(...themeProblems(theme, state, label + ' после закрытия настроек'));
+  return { ok: problems.length === 0, problems, state, clickedTile };
 }
 
 // Фаза 52 (buyer #41): инвентарь контролов поконтрольно через
@@ -1889,44 +2340,58 @@ async function runFixturePhase(deps, env, outDir, problems) {
     }
     // Фаза 52: шапка/шестерёнка/сторож поименно и на fixture.
     problems.push(...mainScreenProblems(first, 'fixture'));
-    for (const shot of plan.shots) {
-      writeProgress(outDir, 'fixture:shot:' + shot.file, { screenshots });
-      await evaluateWithNavigationRetry(
-        win,
-        (arg) => {
-          document.body.dataset.uiTheme = arg.theme;
-          document.body.dataset.scheme = arg.theme === 'light' ? 'light' : 'dark';
-          const tab = document.getElementById(arg.tabId);
-          if (tab) tab.click();
-        },
-        shot,
-        'fixture theme/tab ' + shot.file,
-      );
-      await win.waitForTimeout(600);
-      if (outDir) {
-        try {
-          await screenshotWithNavigationRetry(
-            win,
-            path.join(outDir, shot.file),
-            'fixture screenshot ' + shot.file,
-          );
-          screenshots.push(shot.file);
-        } catch (err) {
-          problems.push(
-            'fixture: скриншот ' + shot.file + ' не снят: ' + String(err?.message || err),
-          );
-        }
-      }
-      const probe = summarizeDomProbe(
+    // Фаза 53: матрица исполняется по темам, а не по экранам:
+    // тема применяется один раз честным путём через настройки
+    // (applyThemeViaSettings), затем снимаются все экраны этой
+    // темы. Имена файлов и состав матрицы не меняются. Клик по
+    // вкладке после применения — проверка класса buyer #42:
+    // перерендер из настроек тему не затирает, а пробник каждого
+    // снимка сверяет ожидаемую тему с фактической поименно.
+    for (const theme of AUDIT_THEMES) {
+      const themeShots = plan.shots.filter((shot) => shot.theme === theme);
+      if (!themeShots.length) continue;
+      writeProgress(outDir, 'fixture:theme:' + theme, { screenshots });
+      const applied = await applyThemeViaSettings(win, theme);
+      problems.push(...applied.problems);
+      for (const shot of themeShots) {
+        writeProgress(outDir, 'fixture:shot:' + shot.file, { screenshots });
         await evaluateWithNavigationRetry(
           win,
-          probeInPage,
-          'screen:' + shot.id + ':theme:' + shot.theme,
-          'fixture probe ' + shot.file,
-        ),
-      );
-      domProbes.push(probe);
-      problems.push(...probe.problems);
+          (arg) => {
+            const tab = document.getElementById(arg.tabId);
+            if (tab) tab.click();
+            return !!tab;
+          },
+          shot,
+          'fixture tab ' + shot.file,
+        );
+        await win.waitForTimeout(600);
+        if (outDir) {
+          try {
+            await screenshotWithNavigationRetry(
+              win,
+              path.join(outDir, shot.file),
+              'fixture screenshot ' + shot.file,
+            );
+            screenshots.push(shot.file);
+          } catch (err) {
+            problems.push(
+              'fixture: скриншот ' + shot.file + ' не снят: ' + String(err?.message || err),
+            );
+          }
+        }
+        const probe = summarizeDomProbe(
+          await evaluateWithNavigationRetry(
+            win,
+            probeInPage,
+            'screen:' + shot.id + ':theme:' + shot.theme,
+            'fixture probe ' + shot.file,
+          ),
+          shot.theme,
+        );
+        domProbes.push(probe);
+        problems.push(...probe.problems);
+      }
     }
     completed = true;
     result = { state, screenshots, domProbes };
@@ -2019,21 +2484,22 @@ async function runAudit(env, opts) {
     }
 
     // С12: все экраны + все темы + DOM-пробник, ДО инвентаря кликов
-    // (клики меняют состояние). Темы применяются dataset-ом body,
-    // а не сохранением настроек: store свежего профиля не трогается,
-    // дефолты для инвентаря ниже восстанавливаются явно.
+    // (клики меняют состояние). Фаза 53: на свежем профиле аудит
+    // тему не трогает вообще — дефолт premium+dark проверяется
+    // пробником поименно, матрицу тем честным путём через
+    // настройки снимает fixture-фаза.
     const collectProbe = (screen) =>
       evaluateWithNavigationRetry(win, probeInPage, screen, 'probe ' + screen);
     // Свежий профиль = welcome: матрицу экранов×тем снимает второй
     // запуск с синтетическим профилем (runFixturePhase ниже), здесь
     // welcome + настройки + инвентарь дефолтов без предвключения.
-    const domProbes = [summarizeDomProbe(defaultProbe)];
-    // Вернуть дефолтный вид: главная вкладка, тема premium.
+    const domProbes = [summarizeDomProbe(defaultProbe, 'premium')];
+    // Вернуть дефолтный вид: только главная вкладка. Тему аудит
+    // не правит: dataset — производное рендера из настроек
+    // (фаза 53, buyer #42), правка dataset перерендером затирается.
     await evaluateWithNavigationRetry(
       win,
       () => {
-        document.body.dataset.uiTheme = 'premium';
-        document.body.dataset.scheme = 'dark';
         const tab = document.getElementById('tabMain');
         if (tab) tab.click();
       },
@@ -2100,7 +2566,7 @@ async function runAudit(env, opts) {
             );
           }
         }
-        domProbes.push(summarizeDomProbe(await collectProbe('settings:' + shot.id)));
+        domProbes.push(summarizeDomProbe(await collectProbe('settings:' + shot.id), 'premium'));
       }
       await evaluateWithNavigationRetry(
         win,
@@ -2325,6 +2791,19 @@ module.exports = {
   withNavigationRetry,
   evaluateWithNavigationRetry,
   screenshotWithNavigationRetry,
+  screenshotFrameProbeInPage,
+  screenshotDiagnosis,
+  expectedSchemeForTheme,
+  themeProblems,
+  auditThemeStateInPage,
+  auditClickGearInPage,
+  auditClickSettingsTabInPage,
+  auditThemeTilePresentInPage,
+  auditClickThemeTileInPage,
+  auditCloseSettingsInPage,
+  waitForTheme,
+  waitForThemeTile,
+  applyThemeViaSettings,
   INVENTORY_SELECTOR,
   describeControlInPage,
   clickControlInPage,

@@ -4,7 +4,7 @@
 // дословно фабрикой с deps родителя, поведение и порядок находок
 // прежние. Фаза 52: сюда же вынесены session/daily extras и
 // perTankPeriods, чтобы core7 остался в ratchet ≤600 без подъёма cap.
-const { isNum, isPlainObj, safeGetSC } = require('./self-check-core2.js');
+const { isNum, isPlainObj, safeGetSC, scrubTrendMessage } = require('./self-check-core2.js');
 const { snapshotDayMs } = require('./self-check-core3.js');
 const { cloneObj } = require('./self-check-core6.js');
 
@@ -15,7 +15,7 @@ function createPeriodValidators(deps) {
     (
       'days date fromDate toDate boundaryDate exact shortHistory historyDays ' +
       'coveredDays baseLabel available hasData periodWinrate periodAvgDamage ' +
-      'winrateDelta avgDamageDelta bounds'
+      'winrateDelta avgDamageDelta bounds survival accuracy avgXp fragsPerBattle'
     ).split(' '),
   );
   const PERIOD_BOOLS = ['contradiction', 'exact', 'shortHistory', 'available', 'hasData'];
@@ -141,6 +141,22 @@ function createPeriodValidators(deps) {
           : null;
       derived(obj, path, 'avgDamageDelta', want, 0.51, 0);
     }
+    // Фаза 53: computeDynamics легитимно отдаёт survival/accuracy/
+    // avgXp/fragsPerBattle периода; валидация как daily фазы 52.
+    percent(obj, path, 'survival');
+    percent(obj, path, 'accuracy');
+    nonNegative(obj, path, 'avgXp');
+    nonNegative(obj, path, 'fragsPerBattle');
+    capCount(obj, path, 'avgXp', 10000);
+    capCount(obj, path, 'fragsPerBattle', 14);
+    if (!(obj.battles > 0)) {
+      for (const f of ['survival', 'accuracy', 'avgXp', 'fragsPerBattle']) {
+        if (obj[f] != null) {
+          add('derived-without-base', path + '.' + f, path + '.' + f + ': значение без боёв');
+          obj[f] = null;
+        }
+      }
+    }
     cleanPeriodMeta(obj, path);
     const bounds = obj.bounds;
     pick(obj, path, PERIOD_FIELDS, PERIOD_BOOLS);
@@ -196,6 +212,18 @@ function createPeriodValidators(deps) {
     )
       obj.avgDamageDelta = null;
     if (isNum(obj.damage) && obj.damage > 15000 * 1000000) obj.damage = null;
+    // Фаза 53: недоступный период — те же границы, без нарушений.
+    for (const f of ['survival', 'accuracy']) {
+      if (obj[f] != null && (!isNum(obj[f]) || obj[f] < 0 || obj[f] > 100 || !(obj.battles > 0)))
+        obj[f] = null;
+    }
+    for (const [f, max] of [
+      ['avgXp', 10000],
+      ['fragsPerBattle', 14],
+    ]) {
+      if (obj[f] != null && (!isNum(obj[f]) || obj[f] < 0 || obj[f] > max || !(obj.battles > 0)))
+        obj[f] = null;
+    }
     // KV14-230: derived недоступного периода пересчитывается из
     // счётчиков (winrate 99 при 10/100 не живёт), без базы — null.
     const wrRaw =
@@ -407,4 +435,165 @@ function createPeriodValidators(deps) {
   };
 }
 
-module.exports = { createPeriodValidators };
+function validateCareerExtras(career, ctx) {
+  if (!career) return career;
+  const { add, derived, ratioPct } = ctx;
+  // Фаза 53: легитимные поля buildCareer (nickname/sourceLabel,
+  // clanId, сезонные rated*, ratedLeague, ratingView, clanStats,
+  // createdAt, region) валидируются типом/капом/связями; раньше
+  // живая карьера давала 15 ложных raw-career-field и data:fail.
+  const badExtra = (f) => {
+    add('impossible-record', 'career.' + f, 'career.' + f + ': невозможное значение');
+    career[f] = null;
+  };
+  for (const f of ['nickname', 'sourceLabel']) {
+    if (career[f] != null && typeof career[f] !== 'string') badExtra(f);
+  }
+  if (
+    career.clanId != null &&
+    !(Number.isInteger(career.clanId) && career.clanId > 0 && career.clanId <= 1e12)
+  )
+    badExtra('clanId');
+  for (const f of ['clanIdKnown', 'ratedIsRecalibration']) {
+    if (career[f] != null && typeof career[f] !== 'boolean') badExtra(f);
+  }
+  for (const [f, max] of [
+    ['ratedBattlesSeason', 1e6],
+    ['ratedWinsSeason', 1e6],
+    ['ratedCalibrationLeft', 1000],
+    ['ratedCurrentSeason', 10000],
+  ]) {
+    const v = career[f];
+    if (v != null && !(Number.isSafeInteger(v) && v >= 0 && v <= max)) badExtra(f);
+  }
+  const gt = (a, b) => isNum(career[a]) && isNum(career[b]) && career[a] > career[b];
+  if (gt('ratedWinsSeason', 'ratedBattlesSeason') || gt('ratedWinsSeason', 'ratedWins'))
+    badExtra('ratedWinsSeason');
+  if (gt('ratedBattlesSeason', 'ratedBattles')) {
+    badExtra('ratedBattlesSeason');
+    career.ratedWinsSeason = null;
+  }
+  if (career.ratedMmScale != null && career.ratedMmScale !== 'display') badExtra('ratedMmScale');
+  const LEAGUES =
+    'Бронза Серебро Золото Платина Бриллиантовая Bronze Silver Gold Platinum Diamond'.split(' ');
+  if (career.ratedLeague != null && !LEAGUES.includes(career.ratedLeague)) badExtra('ratedLeague');
+  if (career.region != null) {
+    const region = typeof career.region === 'string' ? career.region.trim().toLowerCase() : '';
+    const canonical = region === 'com' ? 'na' : region;
+    if (!region) career.region = null;
+    else if (['eu', 'na', 'asia'].includes(canonical)) career.region = canonical;
+    else {
+      add('bad-region', 'career.region', 'career.region: невозможный регион');
+      career.region = null;
+    }
+  }
+  const cleanNested = (f, fields, check) => {
+    if (career[f] == null) return;
+    if (!isPlainObj(career[f])) {
+      badExtra(f);
+      return;
+    }
+    const out = {};
+    for (const k of Object.keys(career[f])) {
+      if (!fields.includes(k)) {
+        add(
+          'raw-career-field',
+          'career.' + f + '.' + k,
+          'сырое поле карьеры: career.' + f + '.' + k,
+        );
+      } else out[k] = safeGetSC(career[f], k);
+    }
+    check(out);
+    career[f] = out;
+  };
+  const nestedBad = (f, k, out) => {
+    add(
+      'impossible-record',
+      'career.' + f + '.' + k,
+      'career.' + f + '.' + k + ': невозможное значение',
+    );
+    out[k] = null;
+  };
+  cleanNested(
+    'ratingView',
+    'mmRating league leagueComputed leagueLabel calibrating contradiction currentSeason calibrationBattlesLeft isRecalibration position positionLabel'.split(
+      ' ',
+    ),
+    (out) => {
+      if (
+        out.mmRating != null &&
+        !(isNum(out.mmRating) && out.mmRating > 0 && out.mmRating <= 20000)
+      )
+        nestedBad('ratingView', 'mmRating', out);
+      if (out.league != null && !LEAGUES.includes(out.league))
+        nestedBad('ratingView', 'league', out);
+      if (
+        out.leagueLabel != null &&
+        out.leagueLabel !== 'калибровка' &&
+        !LEAGUES.includes(out.leagueLabel)
+      )
+        nestedBad('ratingView', 'leagueLabel', out);
+      for (const k of ['leagueComputed', 'calibrating', 'isRecalibration']) {
+        if (out[k] != null && typeof out[k] !== 'boolean') nestedBad('ratingView', k, out);
+      }
+      if (
+        out.contradiction != null &&
+        !['season-battles-out-of-range', 'rating-out-of-range'].includes(out.contradiction)
+      )
+        nestedBad('ratingView', 'contradiction', out);
+      if (
+        out.currentSeason != null &&
+        !(
+          Number.isSafeInteger(out.currentSeason) &&
+          out.currentSeason >= 0 &&
+          out.currentSeason <= 10000
+        )
+      )
+        nestedBad('ratingView', 'currentSeason', out);
+      if (
+        out.calibrationBattlesLeft != null &&
+        !(
+          Number.isSafeInteger(out.calibrationBattlesLeft) &&
+          out.calibrationBattlesLeft >= 0 &&
+          out.calibrationBattlesLeft <= 1000
+        )
+      )
+        nestedBad('ratingView', 'calibrationBattlesLeft', out);
+      // Место API не публикует: выдуманная позиция не едет в UI.
+      if (out.position != null) nestedBad('ratingView', 'position', out);
+      out.positionLabel =
+        typeof out.positionLabel === 'string'
+          ? scrubTrendMessage(out.positionLabel).slice(0, 64)
+          : null;
+    },
+  );
+  cleanNested('clanStats', 'battles wins winrate avgDamage contradiction'.split(' '), (out) => {
+    for (const k of ['battles', 'wins']) {
+      if (out[k] != null && !(Number.isSafeInteger(out[k]) && out[k] >= 0 && out[k] <= 1e7))
+        nestedBad('clanStats', k, out);
+    }
+    if (isNum(out.wins) && isNum(out.battles) && out.wins > out.battles)
+      nestedBad('clanStats', 'wins', out);
+    if (out.winrate != null && !(isNum(out.winrate) && out.winrate >= 0 && out.winrate <= 100))
+      nestedBad('clanStats', 'winrate', out);
+    if (isNum(out.winrate) && isNum(out.wins) && isNum(out.battles) && out.battles > 0) {
+      derived(out, 'career.clanStats', 'winrate', ratioPct(out.wins, out.battles), 0.011, 2);
+    } else if (out.winrate != null && !(out.battles > 0)) nestedBad('clanStats', 'winrate', out);
+    if (
+      out.avgDamage != null &&
+      !(isNum(out.avgDamage) && out.avgDamage >= 0 && out.avgDamage <= 50000)
+    )
+      nestedBad('clanStats', 'avgDamage', out);
+    if (out.avgDamage != null && !(out.battles > 0)) nestedBad('clanStats', 'avgDamage', out);
+    if (
+      out.contradiction != null &&
+      !'wins-invalid damage-invalid battles-out-of-range wins>battles damage<0 damage-without-battles damage-out-of-range'
+        .split(' ')
+        .includes(out.contradiction)
+    )
+      nestedBad('clanStats', 'contradiction', out);
+  });
+  return career;
+}
+
+module.exports = { createPeriodValidators, validateCareerExtras };

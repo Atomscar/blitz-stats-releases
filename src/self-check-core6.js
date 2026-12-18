@@ -456,63 +456,35 @@ function validateCareer(raw, ctx) {
         career.accountId = null;
       }
     }
-    // EQ28: белый список полей карьеры — apiKey/nested и прочий сырой
+    // EQ28: белый список полей карьеры — apiKey и прочий сырой
     // мусор в sanitized/UI не едут.
-    const CAREER_FIELDS = new Set([
-      'totalBattles',
-      'regularBattles',
-      'ratedBattles',
-      'ratedWins',
-      'ratedLosses',
-      'ratedLosses',
-      'tournamentBattles',
-      'wins',
-      'losses',
-      'deaths',
-      'hits',
-      'shots',
-      'frags',
-      'spotted',
-      'xp',
-      'recordFrags',
-      'wins365',
-      'battles365',
-      'damageDealt',
-      'damageReceived',
-      'ratedDamageDealt',
-      'avgDamage',
-      'ratedAvgDamage',
-      'avgXp',
-      'avgSpotted',
-      'fragsPerBattle',
-      'damageRatio',
-      'destructionRatio',
-      'recordDamage',
-      'recordXp',
-      'battleTime',
-      'avgBattleTime',
-      'wn8',
-      'winrate',
-      'ratedWinrate',
-      'hitRate',
-      'accuracy',
-      'survival',
-      'winrate365',
-      'survived',
-      'droppedCapture',
-      'apiMaxFrags',
-      'apiMaxXp',
-      'ratedMmRating',
-      'lastBattleTime',
-      'updatedAt',
-      'accountId',
-      'battles',
-    ]);
+    const CAREER_FIELDS = new Set(
+      (
+        'totalBattles regularBattles ratedBattles ratedWins ratedLosses tournamentBattles ' +
+        'wins losses deaths hits shots frags spotted xp recordFrags wins365 battles365 ' +
+        'damageDealt damageReceived ratedDamageDealt avgDamage ratedAvgDamage avgXp ' +
+        'avgSpotted fragsPerBattle damageRatio destructionRatio recordDamage recordXp ' +
+        'battleTime avgBattleTime wn8 winrate ratedWinrate hitRate accuracy survival ' +
+        'winrate365 survived droppedCapture apiMaxFrags apiMaxXp ratedMmRating ' +
+        'lastBattleTime updatedAt accountId battles nickname sourceLabel clanId ' +
+        'clanIdKnown ratedBattlesSeason ratedWinsSeason ratedCalibrationLeft ' +
+        'ratedCurrentSeason ratedIsRecalibration ratedMmScale ratedLeague ratingView ' +
+        'clanStats createdAt region'
+      ).split(' '),
+    );
     for (const key of Object.keys(career)) {
       if (!CAREER_FIELDS.has(key)) {
         add('raw-career-field', 'career.' + key, 'сырое поле карьеры: career.' + key);
         delete career[key];
-      } else if (career[key] != null && typeof career[key] === 'object') {
+      } else if (
+        career[key] != null &&
+        typeof career[key] === 'object' &&
+        key !== 'ratingView' &&
+        key !== 'clanStats'
+      ) {
+        // Фаза 53: объект в скалярном поле — невозможное поименно,
+        // не тихий null (nickname-объект молча исчезал).
+        add('impossible-record', 'career.' + key, 'career.' + key + ': невозможное значение');
         career[key] = null;
       } else if (typeof career[key] === 'string') {
         career[key] = scrubTrendMessage(career[key]).slice(0, 64);
@@ -538,7 +510,7 @@ function validateCareer(raw, ctx) {
       (!isNum(career.ratedMmRating) || career.ratedMmRating < 0 || career.ratedMmRating > 20000)
     )
       badField('ratedMmRating');
-    for (const f of ['lastBattleTime', 'updatedAt']) {
+    for (const f of ['lastBattleTime', 'updatedAt', 'createdAt']) {
       if (career[f] == null) continue;
       const v = career[f];
       const maxMs = Date.now() + 86400000;

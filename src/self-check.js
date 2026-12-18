@@ -44,6 +44,7 @@ const {
 const { analyzeLayout, contrastRatio } = require('./self-check-core5.js');
 const { cloneObj, createValidateContext, validateCareer } = require('./self-check-core6.js');
 const { validateSessionDynamics } = require('./self-check-core7.js');
+const { validateCareerExtras } = require('./self-check-core8.js'); // фаза 53: легитимные поля buildCareer
 // ---------- 1. Проверка данных ----------
 function validateStats(input) {
   // FW15-230: снимок известных ключей через safeGet — бросающий
@@ -71,7 +72,7 @@ function validateStats(input) {
   const ctx = createValidateContext();
   const { violations, add, count, percent, nonNegative, pair } = ctx;
   const { winsLosses, derived, ratioPct, perBattle } = ctx;
-  const career = validateCareer(src.career, ctx);
+  const career = validateCareerExtras(validateCareer(src.career, ctx), ctx);
   const { session, daily, recentPerf, dynamics, validateBattleBlock } = validateSessionDynamics(
     src,
     ctx,
@@ -103,7 +104,7 @@ function validateStats(input) {
     'battles wins losses damage damageTotal avgDamage winrate mastery masteryState ' +
     'masteryRaw masteryVer spotted frags droppedCapture survived winSurvived xp ' +
     'shots hits capture battleTime lastBattleTime accuracy survival avgXp ' +
-    'detailMissing contradiction stats accountId nickname region clanTag wn8'
+    'detailMissing contradiction stats accountId account_id nickname region clanTag wn8'
   ).split(' ');
   const STATS_FIELDS = (
     'battles wins losses survived winSurvived shots hits damage frags spotted xp ' +
@@ -134,6 +135,38 @@ function validateStats(input) {
     if (row.avgDamage != null && row.avgDamage > 15000) {
       add('impossible-record', path + '.avgDamage', path + '.avgDamage: невозможное значение');
       row.avgDamage = null;
+    }
+    // Фаза 53: строка клана производителя несёт account_id/region/
+    // survival/accuracy, строка танка — avgXp; белый список резал
+    // account_id как raw-field, а проценты/avgXp не проверялись.
+    percent(row, path, 'survival');
+    percent(row, path, 'accuracy');
+    nonNegative(row, path, 'avgXp');
+    if (isNum(row.avgXp) && row.avgXp > 10000) {
+      add('impossible-record', path + '.avgXp', path + '.avgXp: невозможное значение');
+      row.avgXp = null;
+    }
+    for (const f of ['accountId', 'account_id']) {
+      if (
+        row[f] != null &&
+        !(
+          (Number.isSafeInteger(row[f]) && row[f] > 0 && row[f] <= 1e12) ||
+          (typeof row[f] === 'string' && /^[1-9]\d{0,11}$/.test(row[f].trim()))
+        )
+      ) {
+        add('bad-account-id', path + '.' + f, path + '.' + f + ': невозможный идентификатор');
+        row[f] = null;
+      }
+    }
+    if (row.region != null) {
+      const region = typeof row.region === 'string' ? row.region.trim().toLowerCase() : '';
+      const canonical = region === 'com' ? 'na' : region;
+      if (!region) row.region = null;
+      else if (['eu', 'na', 'asia'].includes(canonical)) row.region = canonical;
+      else {
+        add('bad-region', path + '.region', path + '.region: невозможный регион');
+        row.region = null;
+      }
     }
     if (
       row.mastery != null &&

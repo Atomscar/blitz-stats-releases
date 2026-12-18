@@ -309,3 +309,213 @@ test('фаза52: fresh/trial self-check 0 нарушений, seeded сырьё
   assert.equal(seeded.sanitized.dynamics.perTankPeriods[0].rows[0].avgDamage, null);
   assert.ok(!JSON.stringify(seeded.sanitized).includes('SECRET52'));
 });
+
+// Фаза 53 фронт B: fixture buyer #42 давал violations=43 и
+// diagnostics ui/layout/data fail. Поименно: 32 dynamics
+// survival/accuracy/avgXp/fragsPerBattle (легитимные поля
+// computeDynamics, валидатор отставал), career nickname/
+// sourceLabel (легитимные buildCareer; тем же sweep живая карьера
+// давала 15 ложных raw-career-field), career avgXp/hitRate/
+// avgSpotted и clanCareers avgDamage derived-without-base
+// (fixture без тоталов — починен честно формой производителя),
+// clanCareers account_id (легитимное поле производителя клана).
+// ui:fail — реестр самопроверки не знал btnWhatsNew (case есть) и
+// data-ui-zoom-btn (обработчик есть). layout:fail — sr-only
+// считался обрезкой, refreshMeta цель 16px.
+test('фаза53: fixture-форма производителей 0 нарушений, seeded режется поименно', () => {
+  const fs = require('node:fs');
+  const path = require('node:path');
+  const fixture = require('./buyer-audit-fixture230.cjs');
+  const store = fixture.fixtureStore(new Date().toISOString());
+  const today = new Date().toISOString().slice(0, 10);
+  const period = (days) => ({
+    days,
+    coveredDays: 1,
+    available: true,
+    date: today,
+    exact: false,
+    shortHistory: true,
+    historyDays: 0,
+    baseLabel: 'история ещё не накоплена',
+    battles: 0,
+    wins: 0,
+    damage: 0,
+    winrate: null,
+    avgDamage: null,
+    survival: null,
+    accuracy: null,
+    winrateDelta: null,
+    avgDamageDelta: null,
+    periodWinrate: null,
+    periodAvgDamage: null,
+    contradiction: false,
+  });
+  const week = {
+    hasData: true,
+    days: 7,
+    battles: 10,
+    wins: 6,
+    losses: 4,
+    damage: 18000,
+    winrate: 60,
+    avgDamage: 1800,
+    survival: 50,
+    accuracy: 80,
+    avgXp: 700,
+    fragsPerBattle: 1.1,
+    contradiction: false,
+    contradictionNote: null,
+  };
+  const clean = SelfCheck.validateStats({
+    career: store.career,
+    clanCareers: store.clanStats.careers,
+    dynamics: {
+      periods: [7, 30, 60, 90, 365].map(period),
+      today: { ...period(1), hasData: true, exact: true, shortHistory: false },
+      week,
+      month: week,
+      days60: week,
+      days90: week,
+      year: week,
+      custom: { hasData: false, survival: 101, avgXp: 99999 },
+    },
+  });
+  assert.deepEqual(clean.violations, []);
+  assert.equal(clean.sanitized.career.nickname, 'BuyerAudit');
+  assert.equal(clean.sanitized.career.sourceLabel, 'Синтетический профиль buyer-audit');
+  assert.equal(clean.sanitized.career.ratingView.position, null);
+  assert.equal(clean.sanitized.clanCareers[0].account_id, 900000001);
+  assert.equal(clean.sanitized.clanCareers[0].avgDamage, 1800);
+  assert.equal(clean.sanitized.dynamics.week.survival, 50);
+  assert.equal(clean.sanitized.dynamics.week.fragsPerBattle, 1.1);
+  // Недоступный период: невозможное молча null, не факт и не raw-field.
+  assert.equal(clean.sanitized.dynamics.custom.survival, null);
+  assert.equal(clean.sanitized.dynamics.custom.avgXp, null);
+
+  const seeded = SelfCheck.validateStats({
+    career: {
+      ...store.career,
+      nickname: { evil: true },
+      sourceLabel: 42,
+      clanId: -1,
+      clanIdKnown: 'yes',
+      ratedBattlesSeason: 5,
+      ratedWinsSeason: 6,
+      ratedCalibrationLeft: 1001,
+      ratedMmScale: 'raw',
+      ratedLeague: 'Алмазная',
+      region: 'xx',
+      ratingView: { ...store.career.ratingView, position: 641, apiKey: 'SECRET53' },
+      clanStats: { battles: 10, wins: 5, winrate: 99, avgDamage: 99999, contradiction: 'invented' },
+    },
+    clanCareers: [
+      {
+        account_id: { evil: true },
+        region: 'xx',
+        nickname: 'Seeded',
+        battles: 10,
+        wins: 5,
+        winrate: 50,
+        avgDamage: 1800,
+        survival: 101,
+        accuracy: -1,
+      },
+    ],
+    dynamics: {
+      week: { ...week, survival: 101, accuracy: -1, avgXp: 10001, fragsPerBattle: 15 },
+      month: { ...week, battles: 0, wins: 0, losses: 0, damage: 0, winrate: null, avgDamage: null },
+    },
+  });
+  const paths = seeded.violations.map((v) => v.path);
+  for (const p of [
+    'career.nickname',
+    'career.sourceLabel',
+    'career.clanId',
+    'career.clanIdKnown',
+    'career.ratedWinsSeason',
+    'career.ratedCalibrationLeft',
+    'career.ratedMmScale',
+    'career.ratedLeague',
+    'career.region',
+    'career.ratingView.position',
+    'career.ratingView.apiKey',
+    'career.clanStats.winrate',
+    'career.clanStats.avgDamage',
+    'career.clanStats.contradiction',
+    'clanCareers.0.account_id',
+    'clanCareers.0.region',
+    'clanCareers.0.survival',
+    'clanCareers.0.accuracy',
+    'clanCareers.0.avgDamage',
+    'dynamics.week.survival',
+    'dynamics.week.accuracy',
+    'dynamics.week.avgXp',
+    'dynamics.week.fragsPerBattle',
+    'dynamics.month.survival',
+    'dynamics.month.avgXp',
+  ]) {
+    assert.ok(paths.includes(p), p + ' в ' + paths.join(','));
+  }
+  assert.equal(seeded.sanitized.career.nickname, null);
+  assert.equal(seeded.sanitized.career.ratingView.position, null);
+  assert.equal(seeded.sanitized.clanCareers[0].account_id, null);
+  assert.equal(seeded.sanitized.dynamics.week.survival, null);
+  assert.ok(!JSON.stringify(seeded.sanitized).includes('SECRET53'));
+
+  // ui/layout корни статически: реестр = case кнопок, actionAttrs =
+  // data-действия обработчика, sr-only не собирается пробником,
+  // refreshMeta цель не меньше 24px.
+  const html = fs.readFileSync(path.join(__dirname, '..', 'renderer', 'index.html'), 'utf8');
+  const registry = [
+    ...html.match(/SETTINGS_HANDLED_BUTTONS = \[(.*?)\];/s)[1].matchAll(/'([^']+)'/g),
+  ].map((m) => m[1]);
+  const seg = html.slice(
+    html.indexOf('function bindSettingsModal'),
+    html.indexOf('window.__blitzUiSelfCheck'),
+  );
+  const btnCases = [...seg.matchAll(/case '(btn[^']+)':/g)].map((m) => m[1]);
+  assert.deepEqual(
+    btnCases.filter((c) => !registry.includes(c)),
+    [],
+  );
+  assert.deepEqual(
+    registry.filter((r) => !btnCases.includes(r)),
+    [],
+  );
+  const actionAttrs = [...html.match(/actionAttrs = \[(.*?)\];/s)[1].matchAll(/'([^']+)'/g)].map(
+    (m) => m[1],
+  );
+  const datasetActions = [
+    ...new Set([...seg.matchAll(/t\.dataset\.(\w+Btn|settab|bgfx)/g)].map((m) => m[1])),
+  ];
+  assert.deepEqual(
+    datasetActions.filter((a) => !actionAttrs.includes(a)),
+    [],
+  );
+  assert.ok(html.includes('closest(\'[aria-hidden="true"],.sr-only\')'));
+  assert.ok(/#refreshMeta\{[^}]*min-height:24px/.test(html));
+  // Ф53: clanStats карьеры теперь доходит до wgAccuracy; настройки
+  // не падают на tournaments=null (guard в обоих местах).
+  const diagLic = fs.readFileSync(
+    path.join(__dirname, '..', 'renderer', 'diag-license230.js'),
+    'utf8',
+  );
+  assert.equal(diagLic.split('w.tournaments?.teams?.length > 50').length - 1, 2);
+  // Ф53: ui-вердикт при закрытых настройках (settingsButtons из
+  // detached DOM больше buttons главного окна) — ok, не вечный warn;
+  // мёртвая кнопка по-прежнему fail поименно.
+  const { uiCheckVerdict } = require('../report-guard230.js');
+  const uiBase = {
+    buttons: 29,
+    tabs: 6,
+    disabled: [],
+    missing: [],
+    dead: [],
+    unchecked: [],
+    settingsButtons: 97,
+    handlerAlive: true,
+  };
+  assert.equal(uiCheckVerdict(uiBase).status, 'ok');
+  assert.equal(uiCheckVerdict({ ...uiBase, dead: ['btnWhatsNew'] }).status, 'fail');
+  assert.equal(uiCheckVerdict({ ...uiBase, settingsButtons: 10001 }).status, 'warn');
+});

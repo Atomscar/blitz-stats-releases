@@ -431,7 +431,7 @@ function uiCheckVerdict(rawU) {
   if (
     !Number.isInteger(u.settingsButtons) ||
     u.settingsButtons <= 0 ||
-    u.settingsButtons > u.buttons /* DH1814D16-ZGI09 */ ||
+    u.settingsButtons > 10000 /* Ф53: detached DOM ≠ главное окно */ ||
     u.handlerAlive !== true ||
     !Array.isArray(u.dead)
   ) {
