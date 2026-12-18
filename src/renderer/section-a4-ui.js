@@ -149,7 +149,7 @@
   function saveSettingsSafe(patch) {
     // П23BX-GS08: Promise<boolean> — успех подтверждён, не предположен.
     // biome-ignore format: компактно (лимит 600 строк ядра)
-    try { var r = window.blitz?.saveSettings?.(patch); var note = (e) => typeof noteSwallowedError === 'function' && noteSwallowedError(e);
+    try { var r = window.blitz?.saveSettings?.(patch); var note = (e) => typeof noteSwallowedError === 'function' && noteSwallowedError(e); if (r === undefined) { note(new Error('saveSettings unavailable')); return Promise.resolve(false); }
       return Promise.resolve(r).then((res) => { if (res && res.ok === false) { note(new Error(res.message || 'saveSettings refused')); return false; } return true; }, (e) => { note(e); return false; });
     } catch (_e) { if (globalThis.__blitzNoteSwallowed) globalThis.__blitzNoteSwallowed(_e); return Promise.resolve(false); }
   }

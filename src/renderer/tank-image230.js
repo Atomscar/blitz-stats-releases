@@ -62,12 +62,12 @@
       .trim()
       .replace(/\s+/g, ' ')
       .toLowerCase();
-    var slug = Object.prototype.hasOwnProperty.call(XI_SLUGS, key) ? XI_SLUGS[key] : null; // DH1746D16-ZGA01 словарь только по собственному ключу
+    var slug = Object.hasOwn(XI_SLUGS, key) ? XI_SLUGS[key] : null; // DH1746D16-ZGA01 словарь только по собственному ключу
     if (!slug) {
       var compact = key.replace(/ä/g, 'a').replace(/[\s_-]+/g, '');
       for (var k in XI_SLUGS) {
         if (
-          Object.prototype.hasOwnProperty.call(XI_SLUGS, k) &&
+          Object.hasOwn(XI_SLUGS, k) &&
           k.replace(/ä/g, 'a').replace(/[\s_-]+/g, '') === compact
         ) {
           // DH1746D16-ZGA01

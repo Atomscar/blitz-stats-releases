@@ -94,7 +94,7 @@ ITEMS_FILE="$(mktemp)"
 printf '%s\n' "$ITEMS" | sed '/^$/d' > "$ITEMS_FILE"
 
 node - "$NEW" "$DATE" "$ITEMS_FILE" <<'EOF'
-const fs = require('fs');
+const fs = require('node:fs');
 const [,, ver, date, itemsFile] = process.argv;
 const items = fs.readFileSync(itemsFile, 'utf8').split('\n').filter((s) => s.length > 0);
 // Предпроверка до любых записей: bump не должен оставлять полуподнятую версию.

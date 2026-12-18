@@ -149,7 +149,7 @@
     // ПDU-CZAS8-230: updated_at числом (секунды WG; мс — если похоже на мс) и 'YYYY-MM-DD HH:mm:ss' (UTC, не локальное время) тоже принимаются и нормализуются в ISO Z.
     var updatedRawIn = updatedAtIn != null ? updatedAtIn : updatedAtAltIn;
     var updatedRaw = null;
-    if (typeof updatedRawIn === 'number' && isFinite(updatedRawIn) && updatedRawIn > 0) {
+    if (typeof updatedRawIn === 'number' && Number.isFinite(updatedRawIn) && updatedRawIn > 0) {
       var numMs = updatedRawIn > 1e12 ? updatedRawIn : updatedRawIn * 1000;
       // JF08-230: instant из будущего (+23 ч) — не свежесть; допуск на skew — час.
       if (numMs <= Date.now() + 3600e3) updatedRaw = new Date(numMs).toISOString();
@@ -183,7 +183,7 @@
     }
     var updatedMs = updatedRaw ? Date.parse(updatedRaw) : NaN;
     // EX09/EX10: канонический ISO Z и нижняя граница свежести файла.
-    if (isFinite(updatedMs) && updatedMs >= Date.UTC(2020, 0, 1)) {
+    if (Number.isFinite(updatedMs) && updatedMs >= Date.UTC(2020, 0, 1)) {
       updatedRaw = new Date(updatedMs).toISOString();
     } else {
       updatedRaw = null;
@@ -201,7 +201,7 @@
       })(),
       // AL32/JF08: будущее — не свежесть. DU12: старая дата не теряется. JF08b: но старше окна истории (KEEP_DAYS до последнего снимка) противоречит файлу (снимки сегодня, «обновлено» в 2020) — null.
       updatedAt:
-        isFinite(updatedMs) &&
+        Number.isFinite(updatedMs) &&
         updatedMs <= Date.now() + 3600e3 &&
         updatedMs >= Date.parse(keptDates[keptDates.length - 1]) - KEEP_DAYS * 86400e3
           ? updatedRaw
@@ -450,7 +450,7 @@
   function pruneSnapshots(map, keepDays, todayStr) {
     var keep =
       typeof keepDays === 'number' &&
-      isFinite(keepDays) &&
+      Number.isFinite(keepDays) &&
       Math.floor(keepDays) === keepDays &&
       keepDays >= 1 &&
       keepDays <= 3650
@@ -498,7 +498,7 @@
         ) &&
         (v.winrate == null ||
           (typeof v.winrate === 'number' &&
-            isFinite(v.winrate) &&
+            Number.isFinite(v.winrate) &&
             v.winrate >= 0 &&
             v.winrate <= 100));
       if (

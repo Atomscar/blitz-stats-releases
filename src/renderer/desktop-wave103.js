@@ -282,7 +282,7 @@
     // наивное время, 24:00 и смещение вне -12:00..+14:00 не факт.
     const updForm = typeof get(c, 'updatedAt') === 'string' ? /^(\d{4})-(\d{2})-(\d{2})(?:T(\d{2}):(\d{2})(?::(\d{2})(?:\.\d{1,9})?)?(Z|([+-])(\d{2}):(\d{2})))?$/.exec(c.updatedAt.trim()) : null;
     const updFormOk = !!updForm && (updForm[4] == null || (+updForm[4] <= 23 && +updForm[5] <= 59 && (updForm[6] == null || +updForm[6] <= 59) && (updForm[7] === 'Z' || (+updForm[10] <= 59 && (updForm[8] === '+' ? +updForm[9] * 60 + +updForm[10] <= 840 : +updForm[9] * 60 + +updForm[10] <= 720)))));
-    const updOk = updCal && updFormOk && isFinite(updMs) && updMs >= Date.UTC(2014, 0, 1) && updMs <= Date.now() + 5 * 60 * 1000;
+    const updOk = updCal && updFormOk && Number.isFinite(updMs) && updMs >= Date.UTC(2014, 0, 1) && updMs <= Date.now() + 5 * 60 * 1000;
     // biome-ignore format: компактно (лимит модуля 600 строк)
     // ПDH0954D15-YF02/YF08/YF09: own по паре clan_id+регион с каноном ID; участники — валидные уникальные строки; неполнота и покрытие средних названы, как основная карточка.
     const canonIdHF = (v) => { if (Number.isSafeInteger(v) && v > 0) return v; if (typeof v !== 'string') return null; const t = v.trim(); if (!/^\+?(?:0[xX][0-9a-fA-F]+|0[bB][01]+|0[oO][0-7]+|\d+(?:\.(?:0|00|0{4,}))?)$/.test(t)) return null; try { const bn = BigInt(t.replace(/^\+/, '').replace(/\.0+$/, '')); return bn > 0n && bn <= BigInt(Number.MAX_SAFE_INTEGER) ? Number(bn) : null; } catch { return null; } };

@@ -65,7 +65,7 @@ else
 fi
 
 if [ -f src/changelog.json ]; then
-  CL_V="$(node -p "JSON.parse(require('fs').readFileSync('./src/changelog.json','utf8'))[0].version")"
+  CL_V="$(node -p "JSON.parse(require('node:fs').readFileSync('./src/changelog.json','utf8'))[0].version")"
   [ "$CL_V" = "$VER" ] && say_ok "src/changelog.json — первая запись $CL_V" || say_bad "src/changelog.json: первая запись $CL_V, а version.json — $VER"
 else
   say_warn "src/changelog.json отсутствует: CHANGELOG пока живёт в src/main.js (п.99/294 — вынос из бандла не применён, патчи version-source требуют пересборки под живое дерево). Проверку CHANGELOG делает tools/check-version-sync.sh."

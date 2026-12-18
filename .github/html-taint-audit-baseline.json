@@ -1,11 +1,11 @@
 {
-  "comment": "ПOPENGREP2-230: потолки HTML-taint аудита, только вниз. raw = динамическое значение в sink без экранирования, builder = HTML собран в другом месте, handlersAttr/Generated = inline-обработчики, inlineBytes = байты inline-скриптов .html, incompleteSanitizers = определения esc без полного набора &<>\"'. Фаза 32, 17 Dec 2026, решение владельца: потолки пересняты по факту замороженного дерева после поименной проверки raw-мест (внешних неэкранированных значений не найдено: escHtml/внутренние константы/числа/копия innerHTML) и ремонта детектора incompleteSanitizers (0, не подъём); handlersGenerated снижен до факта 0. Дальше только вниз. Зеркало канала (фаза32 фронт H, 17 Dec 2026): incompleteSanitizers=1 поименно — vendored копия web-blitz.js в корне (esc без кавычек, линтуется и чинится в web-репозитории, здесь не правится по AGENTS.md зеркала); код приложения src/ — 0, как в живом дереве. Дальше только вниз.",
+  "comment": "ПOPENGREP2-230: потолки HTML-taint аудита, только вниз. raw = динамическое значение в sink без экранирования, builder = HTML собран в другом месте, handlersAttr/Generated = inline-обработчики, inlineBytes = байты inline-скриптов .html, incompleteSanitizers = определения esc без полного набора &<>\"'. Фаза 32, 17 Dec 2026, решение владельца: потолки пересняты по факту замороженного дерева после поименной проверки raw-мест (внешних неэкранированных значений не найдено: escHtml/внутренние константы/числа/копия innerHTML) и ремонта детектора incompleteSanitizers (0, не подъём); handlersGenerated снижен до факта 0. Дальше только вниз. Зеркало канала (фаза32 фронт H, 17 Dec 2026): incompleteSanitizers=1 поименно — vendored копия web-blitz.js в корне (esc без кавычек, линтуется и чинится в web-репозитории, здесь не правится по AGENTS.md зеркала); код приложения src/ — 0, как в живом дереве. Дальше только вниз. Фаза 43 фронт D, 18 Dec 2026: inlineBytes факт 1665075 после sweep фронта A ужат кодом без подъёма потолка — те же 27 замен Number(x) на +x в renderer/index.html дали -182 байта inline, факт 1664893, потолок снижен 1664951->1664893 до факта. Дальше только вниз.",
   "ceilings": {
     "raw": 13,
     "builder": 45,
     "handlersAttr": 0,
     "handlersGenerated": 0,
-    "inlineBytes": 1664951,
+    "inlineBytes": 1664893,
     "incompleteSanitizers": 1
   }
 }

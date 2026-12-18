@@ -600,7 +600,7 @@
     if (!c || typeof c !== 'object') return null;
     const b = Number(c.regularBattles),
       w = Number(c.wins);
-    if (!isFinite(b) || !isFinite(w) || b <= 0 || w < 0 || w > b) return null;
+    if (!Number.isFinite(b) || !Number.isFinite(w) || b <= 0 || w < 0 || w > b) return null;
     if (typeof c.date !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(c.date)) return null;
     return c;
   }
@@ -780,7 +780,7 @@
   function aiNum(v, digits) {
     if (v == null) return null;
     const n = Number(v);
-    if (!isFinite(n)) return null;
+    if (!Number.isFinite(n)) return null;
     return digits == null ? n.toLocaleString('ru-RU') : n.toFixed(digits).replace('.', ',');
   }
 
@@ -1627,7 +1627,7 @@
   function parseLastBattleTime(info) {
     if (!info) return null;
     const v = Number(info.last_battle_time);
-    return isFinite(v) && v > 0 ? v : null;
+    return Number.isFinite(v) && v > 0 ? v : null;
   }
 
   /**
@@ -1642,7 +1642,7 @@
   function shouldSkipHeavyRefresh(storedLbt, fetchedLbt) {
     const s = Number(storedLbt),
       f = Number(fetchedLbt);
-    if (!isFinite(s) || !isFinite(f) || s <= 0 || f <= 0) return false;
+    if (!Number.isFinite(s) || !Number.isFinite(f) || s <= 0 || f <= 0) return false;
     return s === f;
   }
 

@@ -48,7 +48,7 @@ fi
 #    (ленивая загрузка из main.js); старый встроенный массив в main.js
 #    — только fallback, если json ещё не создан.
 if [ -f src/changelog.json ]; then
-  CL_V="$(node -p "JSON.parse(require('fs').readFileSync('./src/changelog.json','utf8'))[0].version")"
+  CL_V="$(node -p "JSON.parse(require('node:fs').readFileSync('./src/changelog.json','utf8'))[0].version")"
   CL_WHERE="src/changelog.json"
 else
   CL_V="$(awk '/^const CHANGELOG = \[/{f=1} f && /version: .[0-9]+\.[0-9]+\.[0-9]+./{print; exit}' src/main.js | grep -o "[0-9][0-9.]*" | head -1 || true)"
@@ -65,7 +65,7 @@ fi
 # 3a) «Что нового» не должно быть TODO/пустым: иначе bump без пунктов
 # проходил все гейты и пользователь видел заглушку.
 if [ -f src/changelog.json ]; then
-  if node -e "const c=JSON.parse(require('fs').readFileSync('./src/changelog.json','utf8'))[0]; process.exit(c && Array.isArray(c.items) && c.items.length && c.items.every((x)=>String(x).trim() && !/^TODO\b/i.test(String(x).trim())) ? 0 : 1)"; then
+  if node -e "const c=JSON.parse(require('node:fs').readFileSync('./src/changelog.json','utf8'))[0]; process.exit(c && Array.isArray(c.items) && c.items.length && c.items.every((x)=>String(x).trim() && !/^TODO\b/i.test(String(x).trim())) ? 0 : 1)"; then
     say_ok "src/changelog.json: пункты «Что нового» заполнены"
   else
     say_bad "src/changelog.json: пункты «Что нового» пустые или содержат TODO"

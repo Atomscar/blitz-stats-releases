@@ -51,10 +51,9 @@ const COMMON_INVISIBLE = '\\u200b-\\u200f\\u2060\\ufeff';
 const COMMON_INVISIBLE_RE = new RegExp('[' + COMMON_INVISIBLE + ']', 'g');
 // Полный класс видимых для запасного пути (явные диапазоны Cf/Co:
 // \p-классы на мегабайтах заметно медленнее).
-const VISIBLE_CHUNK_RE = new RegExp(
-  '[^\\u0000-\\u001f\\u007f-\\u009f\\u00ad\\u034f\\u0600-\\u0605\\u061c\\u06dd\\u070f\\u0890\\u0891\\u08e2\\u115f\\u1160\\u17b4\\u17b5\\u180e\\u200b-\\u200f\\u2028\\u2029\\u202a-\\u202e\\u2060-\\u2064\\u2066-\\u206f\\u2800\\u3164\\ufe00-\\ufe0f\\ufeff\\uffa0\\ufff9-\\ufffb\\ue000-\\uf8ff\\ud800-\\udfff\\u{110bd}\\u{110cd}\\u{13430}-\\u{1343f}\\u{1bca0}-\\u{1bca3}\\u{1d173}-\\u{1d17a}\\u{e0000}-\\u{e01ef}\\u{f0000}-\\u{ffffd}\\u{100000}-\\u{10fffd}]+',
-  'gu',
-);
+const VISIBLE_CHUNK_RE =
+  // biome-ignore lint/suspicious/noControlCharactersInRegex lint/suspicious/noMisleadingCharacterClass: управляющие/невидимые символы исключаются намеренно (класс видимых)
+  /[^\u0000-\u001f\u007f-\u009f\u00ad\u034f\u0600-\u0605\u061c\u06dd\u070f\u0890\u0891\u08e2\u115f\u1160\u17b4\u17b5\u180e\u200b-\u200f\u2028\u2029\u202a-\u202e\u2060-\u2064\u2066-\u206f\u2800\u3164\ufe00-\ufe0f\ufeff\uffa0\ufff9-\ufffb\ue000-\uf8ff\ud800-\udfff\u{110bd}\u{110cd}\u{13430}-\u{1343f}\u{1bca0}-\u{1bca3}\u{1d173}-\u{1d17a}\u{e0000}-\u{e01ef}\u{f0000}-\u{ffffd}\u{100000}-\u{10fffd}]+/gu;
 
 function collectNick(input) {
   let collected = '';

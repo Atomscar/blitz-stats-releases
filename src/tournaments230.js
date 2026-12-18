@@ -79,7 +79,6 @@ function validateParsedTournaments(parsed) {
       // ZDO07: имя команды на границе без bidi/control/format — как
       // чистит парсер (DM23), валидатор не пропускает сырьё в хранилище.
       // Длинное имя чистится капом 512, а не отклоняет всю загрузку.
-      // biome-ignore lint/suspicious/noControlCharactersInRegex: управляющие символы запрещены намеренно
       const cleanName =
         typeof t.name === 'string'
           ? t.name

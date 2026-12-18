@@ -382,7 +382,7 @@
             /* П30UM08 дата+исход одним запросом и в реплеях; DH0709D16-WR03 год отдельным токеном — та же дата, числовое имя танка/карты при этом не теряется */ const dUM =
               new Date(tsOf(r));
             const pUM = (n) => String(n).padStart(2, '0');
-            const datesUM = isFinite(dUM.getTime())
+            const datesUM = Number.isFinite(dUM.getTime())
               ? [
                   pUM(dUM.getDate()) + '.' + pUM(dUM.getMonth() + 1) + '.' + dUM.getFullYear(),
                   dUM.getDate() + '.' + (dUM.getMonth() + 1) + '.' + dUM.getFullYear(),

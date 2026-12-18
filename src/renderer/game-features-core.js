@@ -19,7 +19,7 @@
   var str = String;
   var num = Number;
   var nowMs = Date.now;
-  var fin = isFinite;
+  var fin = Number.isFinite;
   var arrFrom = Array.from;
   /* П26EH-UR03: строгий момент боя классом — epoch-секунды/миллисекунды
      числом и строкой, ISO только с зоной и реальным календарём;

@@ -373,8 +373,8 @@ function renderObsHtml() {
     'el.style.display="block";',
     /* П26EE-UI04: таймер показа ждёт видимости, алерт не гаснет в скрытой сцене */
     'var remaining=8000;var deadline=Date.now()+remaining;var hideAlert=function(){if(document.hidden){remaining=Math.max(1,deadline-Date.now());pendingHide=function(){deadline=Date.now()+remaining;setTimeout(hideAlert,remaining)};return}pendingHide=null;el.style.display="none";showing=false;showNext()};setTimeout(hideAlert,remaining);}', // ПDH1059D15-YV04 + П29SY29-SY06: остаток показа сохраняется при скрытии, возврат доживает его, а не гаснет сразу
-    'function fmt(n){return n==null||typeof n!=="number"||!isFinite(n)||n<0||n>1e12?"—":n>0&&n<0.5?"<1":Math.round(n).toLocaleString("ru-RU")}', // П25BW-NP02: группировка тысяч; ПDH1659D15-NF08 класс: отрицательное — «—», малое среднее — «<1»
-    'function pluralBattles(n){if(typeof n!=="number"||!isFinite(n)||n<0||n>1e12)return"боёв";var r=Math.round(n),a=r%100,b=a%10;if(a>10&&a<20)return"боёв";if(b>1&&b<5)return"боя";if(b===1)return"бой";return"боёв"}', // П25BW-NP02: плюрализация
+    'function fmt(n){return n==null||typeof n!=="number"||!Number.isFinite(n)||n<0||n>1e12?"—":n>0&&n<0.5?"<1":Math.round(n).toLocaleString("ru-RU")}', // П25BW-NP02: группировка тысяч; ПDH1659D15-NF08 класс: отрицательное — «—», малое среднее — «<1»
+    'function pluralBattles(n){if(typeof n!=="number"||!Number.isFinite(n)||n<0||n>1e12)return"боёв";var r=Math.round(n),a=r%100,b=a%10;if(a>10&&a<20)return"боёв";if(b>1&&b<5)return"боя";if(b===1)return"бой";return"боёв"}', // П25BW-NP02: плюрализация
     // AF14: один запрос за раз + AbortController-таймаут: висящие fetch не накладываются, ответы не приходят вне очереди.
     'function tick(){if(document.hidden)return;if(inFlight)return;inFlight=true;', // П26DJ-SC05 скрытая страница не опрашивает
     'var ctl=typeof AbortController!=="undefined"?new AbortController():null;',
@@ -394,12 +394,12 @@ function renderObsHtml() {
     // AF10: устаревшие данные помечены, а не выглядят свежими.
     'var staleEl=document.getElementById("stale");',
     'var upd=s.updatedAt?Date.parse(s.updatedAt):NaN;',
-    'var isStale=s.stale===true||!isFinite(upd)||Date.now()-upd>600000||upd-Date.now()>300000;', // ПBO3-230
+    'var isStale=s.stale===true||!Number.isFinite(upd)||Date.now()-upd>600000||upd-Date.now()>300000;', // ПBO3-230
     'var staleDisplay=isStale?"block":"none";',
     'if(staleEl.style.display!==staleDisplay)staleEl.style.display=staleDisplay;',
-    'var staleKey=isStale?(isFinite(upd)&&upd>0?upd:0):-1;',
+    'var staleKey=isStale?(Number.isFinite(upd)&&upd>0?upd:0):-1;',
     'if(staleKey!==lastStaleKey){lastStaleKey=staleKey;',
-    'lastStaleText=isStale?("данные устарели"+(isFinite(upd)&&upd>0?" · обновлено "+new Date(upd).toLocaleDateString(document.documentElement.lang||"ru-RU")+" "+new Date(upd).toLocaleTimeString(document.documentElement.lang||"ru-RU"):"")):"";}',
+    'lastStaleText=isStale?("данные устарели"+(Number.isFinite(upd)&&upd>0?" · обновлено "+new Date(upd).toLocaleDateString(document.documentElement.lang||"ru-RU")+" "+new Date(upd).toLocaleTimeString(document.documentElement.lang||"ru-RU"):"")):"";}',
     'if(staleEl.textContent!==lastStaleText)staleEl.textContent=lastStaleText;',
     // Очередь: несколько свежих алертов показываются по одному по 8 с, таймер первого не прячет второй раньше времени. seen с капом.
     // П25CC-OM03: seen только принятым в очередь/показ; сверх ёмкости

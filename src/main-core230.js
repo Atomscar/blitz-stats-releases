@@ -91,7 +91,7 @@ const WIDGET_SCALE_MIN = 0.9, WIDGET_SCALE_MAX = 2.0; // UX владельца 1
 function clampWidgetScale(v) {
   // ПВИД2-229: null/''/bool — не 0 (Number(null)=0 сжимал виджет до 0.5).
   const n = typeof v === 'number' ? v : typeof v === 'bigint' ? (v <= 9007199254740991n && v >= -9007199254740991n ? Number(v) : NaN) : typeof v === 'string' && /^[+-]?(\d+(?:[.,]\d*)?|[.,]\d+)$/.test(v.trim()) ? Number(v.trim().replace(',', '.')) : NaN; // П25CW-QR03 + ПDH1649D16-ZFK03 запятая тем же каноном, hex-строка не масштаб
-  if (!isFinite(n)) return 1;
+  if (!Number.isFinite(n)) return 1;
   return Math.min(WIDGET_SCALE_MAX, Math.max(WIDGET_SCALE_MIN, Math.round(n * 100) / 100 /* П25CL-PN01 шаг ползунка 1% */));
 }
 function scaledWidgetSize(baseW, baseH, scale) {

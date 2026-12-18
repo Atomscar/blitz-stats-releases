@@ -306,7 +306,7 @@
       };
     }
     // HD07-230: запись из будущего не принимается (допуск на часы ПК).
-    if (typeof nowIso === 'string' && isFinite(Date.parse(nowIso))) {
+    if (typeof nowIso === 'string' && Number.isFinite(Date.parse(nowIso))) {
       if (Date.parse(nowIso) > Date.now() + 5 * 60000)
         return { ok: false, reason: 'date-future', message: 'Дата записи — в будущем.' };
     }
@@ -316,7 +316,7 @@
       entry: {
         // FE08: мусорный nowIso не записывается как дата записи.
         at:
-          typeof nowIso === 'string' && isFinite(Date.parse(nowIso))
+          typeof nowIso === 'string' && Number.isFinite(Date.parse(nowIso))
             ? nowIso
             : new Date().toISOString(),
         tank: trunc(strOr(i.tank, ''), 48) || null, // HD19-230: объект — не имя танка

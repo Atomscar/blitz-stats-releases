@@ -2,7 +2,7 @@
 <html lang="ru">
 <head>
 <meta charset="utf-8">
-<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'sha256-W58gU0Vz/x1PHAFZB0FQRV1cLCZSJx5IwC/e2KUDs3Y=' 'sha256-6A00R7YZ0cXpNh6IGlAo3afHCEFBzjgBtnB8PVKwhXY='; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self' data:; connect-src 'none'; media-src 'self' data: blob:; worker-src 'self' blob:; object-src 'none'; base-uri 'none'; form-action 'none'; frame-src 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'sha256-W58gU0Vz/x1PHAFZB0FQRV1cLCZSJx5IwC/e2KUDs3Y=' 'sha256-jLU67bXY50hahNh45kgWzpodNDFNTx/Gbt8/mhWO0zM='; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self' data:; connect-src 'none'; media-src 'self' data: blob:; worker-src 'self' blob:; object-src 'none'; base-uri 'none'; form-action 'none'; frame-src 'none'">
 <title>Blitz Stats</title>
 <link rel="stylesheet" href="fonts.css">
 <style>
@@ -320,8 +320,8 @@ document.addEventListener('error', function (e) {
   // попапа (en — точка и группировка en-US), края pct не врут
   // (99,999 не «100,00%», 0,001 не «0,00%» — как в главном окне).
   function toastLocale(){ return toastLang === 'en' ? 'en-US' : toastLang === 'uk' ? 'uk-UA' : 'ru-RU'; }
-  function fmtDec2(n){ if (typeof n !== 'number' || !isFinite(n) || n < 0 || n > 100) return null; if (n > 0 && n < 0.005) return '<0' + (toastLang === 'en' ? '.' : ',') + '01'; /* DH1506D16-ZEN05 малое ненулевое — не точный ноль */ var s = String(n); var m = /^(\d+)(?:\.(\d+))?$/.exec(s); var t; if (!m) t = n.toFixed(2); else { var frac = (m[2] || '') + '000'; var cents = Number(m[1]) * 100 + Number(frac.slice(0, 2)); if (frac[2] >= '5') cents += 1; t = Math.floor(cents / 100) + '.' + String(cents % 100).padStart(2, '0'); } if (n < 100 && t === '100.00') t = '99.99'; /* DH1726D16-ZFT05 меньше 100 не печатается 100,00, как pct() */ return t.replace('.', toastLang === 'en' ? '.' : ','); }
-  function fmt(n){ if (typeof n !== 'number' || !isFinite(n) || n < 0 || n > 1e12) return '—'; if (n > 0 && n < 0.5) return '<1'; return Math.round(n).toLocaleString(toastLocale()); } // ПDH1659D15-NF08 класс: малое ненулевое среднее — не ложный ноль
+  function fmtDec2(n){ if (typeof n !== 'number' || !Number.isFinite(n) || n < 0 || n > 100) return null; if (n > 0 && n < 0.005) return '<0' + (toastLang === 'en' ? '.' : ',') + '01'; /* DH1506D16-ZEN05 малое ненулевое — не точный ноль */ var s = String(n); var m = /^(\d+)(?:\.(\d+))?$/.exec(s); var t; if (!m) t = n.toFixed(2); else { var frac = (m[2] || '') + '000'; var cents = Number(m[1]) * 100 + Number(frac.slice(0, 2)); if (frac[2] >= '5') cents += 1; t = Math.floor(cents / 100) + '.' + String(cents % 100).padStart(2, '0'); } if (n < 100 && t === '100.00') t = '99.99'; /* DH1726D16-ZFT05 меньше 100 не печатается 100,00, как pct() */ return t.replace('.', toastLang === 'en' ? '.' : ','); }
+  function fmt(n){ if (typeof n !== 'number' || !Number.isFinite(n) || n < 0 || n > 1e12) return '—'; if (n > 0 && n < 0.5) return '<1'; return Math.round(n).toLocaleString(toastLocale()); } // ПDH1659D15-NF08 класс: малое ненулевое среднее — не ложный ноль
   // П25CD-OP01 (остаток HI03/FM06): battleId сравнивается каноном
   // popup-card-core canonicalBattleId — 1, '01' и '1.0' один бой;
   // String-сравнение обогащение/закрытие такого боя отбрасывало.
@@ -329,7 +329,7 @@ document.addEventListener('error', function (e) {
     /* П28JJ-ZT07: канон как normId session-core230 — bigint и
        hex/bin/oct тот же бой, что десятичная форма. */
     if (typeof idRaw === 'bigint') return idRaw > 0n ? 'n:' + idRaw.toString() : null; // ПDH0759D16-YB02/YB03 паритет с ядром
-    var t = typeof idRaw === 'string' ? idRaw.trim() : (typeof idRaw === 'number' && isFinite(idRaw) ? String(idRaw) : '');
+    var t = typeof idRaw === 'string' ? idRaw.trim() : (typeof idRaw === 'number' && Number.isFinite(idRaw) ? String(idRaw) : '');
     if (!t || /^(unknown|null|undefined|none|n\/a|na|-|placeholder|missing)$/i.test(t)) return null;
     if (/^[+-]?0(?:[xX][0-9a-fA-F]+|[bB][01]+|[oO][0-7]+)$/.test(t)) { try { var rn = BigInt(t.replace(/^[+-]/, '')); return t[0] !== '-' && rn > 0n ? 'n:' + rn.toString() : null; } catch (e) { if (globalThis.__blitzNoteSwallowed) globalThis.__blitzNoteSwallowed(e); } }
     if (/^[+-]?0*[1-9]\d*\.000$/.test(t)) return null; /* Ф31-ZLJ01 «10.000» не 10, как ядро */
@@ -340,19 +340,19 @@ document.addEventListener('error', function (e) {
     return 's:' + t; // ПDH0759D16-YB03 нецелое/1e-9999 — строковая идентичность, не n:0
   }
   function sameBattleId(a, b){ var ca = canonicalBattleId(a), cb = canonicalBattleId(b); return ca != null && cb != null && ca === cb; }
-  function pct(v){ if (typeof v !== 'number' || !isFinite(v) || v < 0 || v > 100) return '—'; var t = (()=>{ const s=String(Math.abs(v)); const m=/^(\d+)(?:\.(\d+))?$/.exec(s); if(!m) return Math.abs(v).toFixed(2); const frac=(m[2]||'')+'000'; let cents=Number(m[1])*100+Number(frac.slice(0,2)); if(frac[2]>='5') cents+=1; return Math.floor(cents/100)+'.'+String(cents%100).padStart(2,'0'); })(); /* П27HJ-ZC01 десятичный half-up */ if (v < 100 && t === '100.00') t = '99.99'; if (v > 0 && t === '0.00') t = '<0.01'; return t.replace('.', toastLang === 'en' ? '.' : ',') + '%'; } // П26DJ-RY04
+  function pct(v){ if (typeof v !== 'number' || !Number.isFinite(v) || v < 0 || v > 100) return '—'; var t = (()=>{ const s=String(Math.abs(v)); const m=/^(\d+)(?:\.(\d+))?$/.exec(s); if(!m) return Math.abs(v).toFixed(2); const frac=(m[2]||'')+'000'; let cents=Number(m[1])*100+Number(frac.slice(0,2)); if(frac[2]>='5') cents+=1; return Math.floor(cents/100)+'.'+String(cents%100).padStart(2,'0'); })(); /* П27HJ-ZC01 десятичный half-up */ if (v < 100 && t === '100.00') t = '99.99'; if (v > 0 && t === '0.00') t = '<0.01'; return t.replace('.', toastLang === 'en' ? '.' : ',') + '%'; } // П26DJ-RY04
   // Дельта только из настоящих чисел: вычитание строк приводило типы и
   // пилюля +10% висела рядом с «—». max — кап операндов (винрейт 100).
   function deltaOf(after, before, max){
     if (typeof after !== 'number' || typeof before !== 'number') return null;
-    if (!isFinite(after) || !isFinite(before) || after < 0 || before < 0) return null;
+    if (!Number.isFinite(after) || !Number.isFinite(before) || after < 0 || before < 0) return null;
     if (max != null && (after > max || before > max)) return null;
     return after - before;
   }
   function goalSane(g){ // невозможная дневная цель не печатается как факт
     if (!g || typeof g !== 'object') return false;
     if (typeof g.cur !== 'number' || typeof g.target !== 'number') return false;
-    if (!isFinite(g.cur) || !isFinite(g.target) || g.cur < 0 || g.target <= 0) return false;
+    if (!Number.isFinite(g.cur) || !Number.isFinite(g.target) || g.cur < 0 || g.target <= 0) return false;
     if (g.kind === 'winrate' && (g.cur > 100 || g.target > 100)) return false;
     if (g.kind === 'battles' && (!Number.isInteger(g.cur) || !Number.isInteger(g.target) || g.cur > 1000000 || g.target > 1000000)) return false; // П28LU28-LX05+П28MW28-MW13: бои целые и до капа создания 1e6
     return g.kind === 'battles' || g.kind === 'winrate';
@@ -373,7 +373,7 @@ document.addEventListener('error', function (e) {
       // П28LU28-LX04: ключ типизирован — id=0 не имя, '0' не 0; объектный
       // id дедупится только по той же ссылке, разные объекты не склеиваются.
       var id = copy.id, key = null;
-      if (typeof id === 'number' && isFinite(id)) key = 'id:number:' + id;
+      if (typeof id === 'number' && Number.isFinite(id)) key = 'id:number:' + id;
       else if (typeof id === 'string' && id.trim()) key = 'id:string:' + id.trim().slice(0, 256); // П28MW28-MW08
       else if (typeof id === 'boolean' || typeof id === 'bigint') key = 'id:' + typeof id + ':' + String(id);
       else if (id && (typeof id === 'object' || typeof id === 'function')) {
@@ -388,7 +388,7 @@ document.addEventListener('error', function (e) {
   }
   function deltaPill(v, kind, title){
     // FE26: строка — не дельта; кап по виду (винрейт не прыгает на 1e12%).
-    if (typeof v !== 'number' || !isFinite(v)) return '';
+    if (typeof v !== 'number' || !Number.isFinite(v)) return '';
     var cap = kind === 'pct' || kind === 'dec2' ? 100 : 100000;
     if (Math.abs(v) > cap) return '';
     var r = (kind === 'pct' || kind === 'dec2') ? Math.sign(v) * Number((function(){ var s=String(Math.abs(v)); var m=/^(\d+)(?:\.(\d+))?$/.exec(s); if(!m) return Math.abs(v).toFixed(2); var frac=(m[2]||'')+'000'; var cents=Number(m[1])*100+Number(frac.slice(0,2)); if(frac[2]>='5') cents+=1; return Math.floor(cents/100)+'.'+String(cents%100).padStart(2,'0'); })()) : Math.sign(v) * Math.round(Math.abs(v)); // П28MB28-ME03 десятичный half-up, как главное окно ZC01: 1,005 -> +1,01%
@@ -473,7 +473,7 @@ document.addEventListener('error', function (e) {
     if (window.blitz && window.blitz.getState) window.blitz.getState().then(applyToastState).catch((e) => { if (globalThis.__blitzNoteSwallowed) globalThis.__blitzNoteSwallowed(e); });
     if (window.blitz && window.blitz.onState) window.blitz.onState(applyToastState);
   } catch (e) { if (globalThis.__blitzNoteSwallowed) globalThis.__blitzNoteSwallowed(e); }
-  function plural(n, one, few, many){ if(typeof n!=='number'||!isFinite(n)) return many; if(!Number.isInteger(n)) return few; n = Math.abs(n); var a = n % 100, b = a % 10; if (a > 10 && a < 20) return many; if (b > 1 && b < 5) return few; if (b === 1) return one; return many; } // П23J-AZ
+  function plural(n, one, few, many){ if(typeof n!=='number'||!Number.isFinite(n)) return many; if(!Number.isInteger(n)) return few; n = Math.abs(n); var a = n % 100, b = a % 10; if (a > 10 && a < 20) return many; if (b > 1 && b < 5) return few; if (b === 1) return one; return many; } // П23J-AZ
   function esc(s){ return String(s==null?'':s).replace(/(?:[\u00ad\u061c\u061d\u115f\u1160\u180e\u200b\u200e\u200f\u2028\u2029\u202a-\u202e\u2060-\u2064\u2066-\u206f\u2800\u3164\ufeff\uffa0\ufff9-\ufffb]|\u034f|\u17b4|\u17b5|[\u180b-\u180d]|[\ufe00-\ufe0f]|\u{e0001}|[\u{e0020}-\u{e007f}]|[\u{e0100}-\u{e01ef}])/gu /* DH1529D16-ZER01 невидимки как cleanNicknameDisplay */,'').split('').filter(c=>c==='\t'||c==='\n'||c==='\r'||(c.charCodeAt(0)>=32&&!(c.charCodeAt(0)>=127&&c.charCodeAt(0)<=159))).join('').replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;').replace(/'/g,'&#39;').replace(/`/g,'&#96;'); } // П28JF-ZP01
   // 2.3.0: метка свежести фактов совета (freshnessLabel из main,
   // external-p1-230 adviceFreshness). Печатаем только известные формы
@@ -507,7 +507,7 @@ document.addEventListener('error', function (e) {
         if (!m[2] && !m[3]) return toastLabel('freshnessAt').replace('{time}', locTime);
         var locAge = toastLang === 'en' ? 'en-US' : toastLang === 'uk' ? 'uk-UA' : 'ru-RU';
         var unitOf = function (u) { return u === 'мин' ? toastLabel('ageMin') : u === 'ч' ? toastLabel('ageHour') : u === 'с' ? toastLabel('ageSec') : toastLabel('ageDay'); };
-        var numOf = function (x) { var n = Number(String(x).replace(/[\s\u00A0\u202F]/g, '')); return isFinite(n) ? n.toLocaleString(locAge) : x; };
+        var numOf = function (x) { var n = Number(String(x).replace(/[\s\u00A0\u202F]/g, '')); return Number.isFinite(n) ? n.toLocaleString(locAge) : x; };
         var ageTxt = m[2]
           ? (toastLang === 'en' ? 'less than 1 ' + toastLabel('ageSec') : toastLang === 'uk' ? 'менше 1 ' + toastLabel('ageSec') : 'меньше 1 ' + toastLabel('ageSec'))
           : numOf(m[3]) + ' ' + unitOf(m[4]) + (m[5] ? ' ' + numOf(m[5]) + ' ' + unitOf(m[6]) : '');
@@ -847,7 +847,7 @@ document.addEventListener('error', function (e) {
     render(d, false);
     if (window.confetti && window.confetti.reset) { try { window.confetti.reset(); } catch (e) { if (globalThis.__blitzNoteSwallowed) globalThis.__blitzNoteSwallowed(e); } } // ПИДЕАЛ: конфетти прошлого боя не висит над поражением
     maybeConfetti(d);
-    var ms = (typeof d.durationMs === 'number' && isFinite(d.durationMs) && d.durationMs === 0) ? 0 : ((typeof d.durationMs === 'number' && d.durationMs >= 3000 && d.durationMs <= 15000) ? d.durationMs : 6000); // ПBO6-230: строка — не длительность
+    var ms = (typeof d.durationMs === 'number' && Number.isFinite(d.durationMs) && d.durationMs === 0) ? 0 : ((typeof d.durationMs === 'number' && d.durationMs >= 3000 && d.durationMs <= 15000) ? d.durationMs : 6000); // ПBO6-230: строка — не длительность
     armTimer(ms);
   }
   function update(u){
@@ -867,7 +867,7 @@ document.addEventListener('error', function (e) {
     // duration-only update при обоих null не обогащение чужого боя.
     if ('durationMs' in u && Object.keys(u).every(function(k){ return k === 'battleId' || k === 'durationMs' || k === 'remainingMs'; }) && u.battleId == null && cur.battleId == null) {
       /* П26ED-UE08: взводится остаток от фактического начала, не полный срок. */
-      if (typeof u.durationMs === 'number' && isFinite(u.durationMs) && u.durationMs >= 0) armTimer(u.durationMs === 0 ? 0 : Math.max(1, Math.min(15000, typeof u.remainingMs === 'number' && isFinite(u.remainingMs) ? u.remainingMs : u.durationMs)));
+      if (typeof u.durationMs === 'number' && Number.isFinite(u.durationMs) && u.durationMs >= 0) armTimer(u.durationMs === 0 ? 0 : Math.max(1, Math.min(15000, typeof u.remainingMs === 'number' && Number.isFinite(u.remainingMs) ? u.remainingMs : u.durationMs)));
       return;
     }
     if (u.battleId == null || cur.battleId == null || !sameBattleId(u.battleId, cur.battleId)) return; // DH2049-I+П23CK-HI03+П25CD-OP01: 1, '01', '1.0' — один бой
@@ -897,10 +897,10 @@ document.addEventListener('error', function (e) {
     // ПDH1439IQ04: битая длительность обновления (NaN/Infinity/отрицательная)
     // игнорируется целиком — не «вечный попап» и не молчаливое продление.
     if ('durationMs' in u) {
-      if (typeof u.durationMs === 'number' && isFinite(u.durationMs) && u.durationMs >= 0) {
+      if (typeof u.durationMs === 'number' && Number.isFinite(u.durationMs) && u.durationMs >= 0) {
         /* П26ED-UE08: остаток, если main его прислал; обогащение без
            остатка продлевает показ прежним минимумом 3 с. */
-        armTimer(u.durationMs === 0 ? 0 : Math.max(1, Math.min(15000, typeof u.remainingMs === 'number' && isFinite(u.remainingMs) ? u.remainingMs : Math.max(3000, u.durationMs))));
+        armTimer(u.durationMs === 0 ? 0 : Math.max(1, Math.min(15000, typeof u.remainingMs === 'number' && Number.isFinite(u.remainingMs) ? u.remainingMs : Math.max(3000, u.durationMs))));
       }
     } else if (remaining != null) {
       var leftMs = (hovering || focused) ? remaining : Math.min(armedMs || 15000, Math.max(0, deadline - Date.now())); // ID02-230

@@ -580,7 +580,7 @@ function rememberPosByDisplay(byDisplay, displayId, pos, cap) {
         if (globalThis.__blitzNoteSwallowed)
           globalThis.__blitzNoteSwallowed(_e); /* замороженная запись */
       }
-      if (Object.prototype.hasOwnProperty.call(byDisplay, k)) stuckAliases.push(k);
+      if (Object.hasOwn(byDisplay, k)) stuckAliases.push(k);
     }
   const entry = { x: Math.round(px), y: Math.round(py), t: maxT + 1 };
   if (stuckAliases.length) {

@@ -1,5 +1,5 @@
 <!doctype html>
-<html lang="ru"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'sha256-6fkbPp4kHPX7XMcRVQVo7lVusaTGNpUOu1xwatG4YhY=' 'sha256-+3S1V9PENmY5z7obqdaffiemr+a3NwEbPOYDeuWPra4='; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self' data:; connect-src 'none'; media-src 'self' data: blob:; worker-src 'self' blob:; object-src 'none'; base-uri 'none'; form-action 'none'; frame-src 'none'">
+<html lang="ru"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'sha256-6fkbPp4kHPX7XMcRVQVo7lVusaTGNpUOu1xwatG4YhY=' 'sha256-HFORkRzI4b8lGi/yyUXWZHuiXdM3aGbr5OwfosBCBEc='; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self' data:; connect-src 'none'; media-src 'self' data: blob:; worker-src 'self' blob:; object-src 'none'; base-uri 'none'; form-action 'none'; frame-src 'none'">
 <title>Blitz Stats</title>
 <link rel="preload" href="../assets/fonts/inter-cyrillic.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="preload" href="../assets/fonts/inter-latin.woff2" as="font" type="font/woff2" crossorigin>
@@ -1599,7 +1599,7 @@ document.addEventListener('error', function (e) {
   if (!kind) return;
   if (kind === 'tank' && typeof tankImgErr === 'function') tankImgErr(t);
   else if (kind === 'ach' && typeof achImgErr === 'function') achImgErr(t);
-  else if (kind === 'mastery' && typeof masteryImgErr === 'function') masteryImgErr(t, Number(t.dataset.mastery));
+  else if (kind === 'mastery' && typeof masteryImgErr === 'function') masteryImgErr(t, +t.dataset.mastery);
   else if (kind === 'remove') t.remove();
   else if (kind === 'hide') t.style.display = 'none';
   else if (kind === 'title') t.style.display = 'none'; /* ПDH0244D16-TY01 декоративный логотип не дублирует заголовок текстом */
@@ -1851,7 +1851,7 @@ function tankDirectoryOpts(selectedId, selectedIds) {
   let rest = tankDirectory.filter((t) => { if (!t || typeof t !== 'object') return false; const id = idOfUB04(t); if (id == null || playedIds.has(id) || seenTank.has(id)) return false; seenTank.add(id); return true; }); // П24BI-NA02 + ПDH0304D16-UB04 канонический id и в остатке справочника
   if (tf) rest = keepAll230(rest).filter((t) => !playedIds.has(idOfUB04(t))); // П28LQ28-LQ01 + П29PA29-PA04 сверка по готовому множеству id, без квадратичного played.some
   const tierKeyTJ = (t) => (Number.isInteger(t) && t >= 1 && t <= 15 ? t : 99); rest = rest.slice().sort((a, b) => (tierKeyTJ(a.tier) - tierKeyTJ(b.tier)) || vehCollator().compare(String(a.name || ''), String(b.name || '')) || cmpTankId230(idOfUB04(a), idOfUB04(b))); // П28LA28-LG05 + П29TJ29-TJ05 + ПDH0304D16-UB04 строгий уровень 1..15, мусорный tier в конец, не NaN
-  const restOpts = rest.map((t) => { const id = idOfUB04(t); return /* ПDH0304D16-UB04 */ `<option value="${escHtml(String(id))}"${sel(id)}>${escHtml(t.name)}${tierLabel230(t.tier) ? ' · ' + tierLabel230(t.tier) + ' ур.' : ''}${t.nation ? ' · ' + escHtml((Object.prototype.hasOwnProperty.call(NATION_NAMES, t.nation) ? NATION_NAMES[t.nation] : null) || t.nation) : ''}${t.type ? ' · ' + escHtml((Object.prototype.hasOwnProperty.call(TYPE_NAMES, t.type) ? TYPE_NAMES[t.type] : null) || t.type) : ''}${t.tankType === 2 ? ' · коллекционный' : t.isPremium || t.tankType === 1 ? ' · премиум' : ''}</option>`; }).join(''); // П29RA29-RA06 + ПDH0449D16-VK01 hasOwnProperty-guard нации/класса
+  const restOpts = rest.map((t) => { const id = idOfUB04(t); return /* ПDH0304D16-UB04 */ `<option value="${escHtml(String(id))}"${sel(id)}>${escHtml(t.name)}${tierLabel230(t.tier) ? ' · ' + tierLabel230(t.tier) + ' ур.' : ''}${t.nation ? ' · ' + escHtml((Object.hasOwn(NATION_NAMES, t.nation) ? NATION_NAMES[t.nation] : null) || t.nation) : ''}${t.type ? ' · ' + escHtml((Object.hasOwn(TYPE_NAMES, t.type) ? TYPE_NAMES[t.type] : null) || t.type) : ''}${t.tankType === 2 ? ' · коллекционный' : t.isPremium || t.tankType === 1 ? ' · премиум' : ''}</option>`; }).join(''); // П29RA29-RA06 + ПDH0449D16-VK01 hasOwnProperty-guard нации/класса
   return playedOpts + restOpts;
 }
 // Transient main-screen UI state (survives re-renders, not persisted):
@@ -1873,13 +1873,13 @@ let clanPreviewWelcome = null, lastClanMembersWelcome = null, lastClanRegionWelc
 function el(html){ const d=document.createElement('div'); d.innerHTML=html; return d.firstElementChild; }
 // 2.2.4: игровой день — с 05:00 местного времени (как в main.js).
 // Календарь и «сегодня» считаются по игровому дню, а не по UTC.
-function gameDayStr(ms){ /* П27FN-WF01: страж как main/web (UR06) — мусор пусто, год 4 цифры */ if (ms != null && (typeof ms !== 'number' || !isFinite(ms))) return ''; var d=new Date(ms==null?Date.now():ms); if (!isFinite(d.getTime())) return ''; d.setHours(d.getHours()-5); if (!isFinite(d.getTime()) || d.getFullYear() < 0 || d.getFullYear() > 9999) return ''; return String(d.getFullYear()).padStart(4,'0')+'-'+String(d.getMonth()+1).padStart(2,'0')+'-'+String(d.getDate()).padStart(2,'0'); }
+function gameDayStr(ms){ /* П27FN-WF01: страж как main/web (UR06) — мусор пусто, год 4 цифры */ if (ms != null && (typeof ms !== 'number' || !Number.isFinite(ms))) return ''; var d=new Date(ms==null?Date.now():ms); if (!Number.isFinite(d.getTime())) return ''; d.setHours(d.getHours()-5); if (!Number.isFinite(d.getTime()) || d.getFullYear() < 0 || d.getFullYear() > 9999) return ''; return String(d.getFullYear()).padStart(4,'0')+'-'+String(d.getMonth()+1).padStart(2,'0')+'-'+String(d.getDate()).padStart(2,'0'); }
 // ПК4-230: NaN/Infinity/строка/мусор — «—», не «NaN%» и не TypeError всего рендера.
 function fmt(n){
   // ПDVN2-230: строка — только десятичная ('0x10' не 16), -0 не печатаем,
   // счётчик за пределами safe integer — невозможный, честное «—».
   const v = (typeof n === 'string' && /^[+-]?(\d+(\.\d*)?|\.\d+)$/.test(n.trim())) ? Number(n) : n;
-  if (typeof v !== 'number' || !isFinite(v)) return '—';
+  if (typeof v !== 'number' || !Number.isFinite(v)) return '—';
   if (v < 0) return '—'; // П27IL-ZC04: счётчик/среднее отрицательным не бывает — невозможное «—», не факт на PNG и экране
   if (v > 0 && v < 0.5) return '<1'; // ПDH1659D15-NF08: малое ненулевое среднее — не ложный ноль, как в тексте статистики
   const r = Math.round(v);
@@ -1890,26 +1890,26 @@ function pct(n){
   // ПDVN1/2-230: разделитель по локали (en — точка), края не врут:
   // 99,999 не «100,00%», 0,001 не «0,00%» (как discord DE-230).
   const v = (typeof n === 'string' && /^[+-]?(\d+(\.\d*)?|\.\d+)$/.test(n.trim())) ? Number(n) : n;
-  if (typeof v !== 'number' || !isFinite(v) || v < 0 || v > 100) return '—';
-  let t = (()=>{ const s=String(Math.abs(v)); const m=/^(\d+)(?:\.(\d+))?$/.exec(s); if(!m) return Math.abs(v).toFixed(2); const frac=(m[2]||'')+'000'; let cents=Number(m[1])*100+Number(frac.slice(0,2)); if(frac[2]>='5') cents+=1; return Math.floor(cents/100)+'.'+String(cents%100).padStart(2,'0'); })(); // П27HJ-ZC01: десятичный half-up, не двоичный toFixed
+  if (typeof v !== 'number' || !Number.isFinite(v) || v < 0 || v > 100) return '—';
+  let t = (()=>{ const s=String(Math.abs(v)); const m=/^(\d+)(?:\.(\d+))?$/.exec(s); if(!m) return Math.abs(v).toFixed(2); const frac=(m[2]||'')+'000'; let cents=+m[1]*100+ +frac.slice(0,2); if(frac[2]>='5') cents+=1; return Math.floor(cents/100)+'.'+String(cents%100).padStart(2,'0'); })(); // П27HJ-ZC01: десятичный half-up, не двоичный toFixed
   if (v < 100 && t === '100.00') t = '99.99';
   // П25DE-RK05: малый ненулевой процент честно «<0,01%», как pctN web, а не
   // завышение округлением в ровно 0,01% (в сто раз на 0,0001%).
   if (v > 0 && t === '0.00') return '<0' + (uiLocale() === 'en-US' ? '.' : ',') + '01%';
   return t.replace('.', uiLocale() === 'en-US' ? '.' : ',') + '%';
 }
-function pctTarget230(t){ if(typeof t!=='number'||!isFinite(t)||t<0||t>100) return '—'; const h=Math.floor(t*100)/100; return Math.abs(h-t)<1e-9?pct(t):pct(h); } function pctVsTarget230(v,t){ if(typeof v!=='number'||!isFinite(v)||v<0||v>100) return '—'; const s=pct(v); return v<t&&s===pctTarget230(t)?pct(Math.max(0,Math.floor(t*100)/100-0.01)):s; } function numVsTarget230(v,t){ if(typeof v!=='number'||!isFinite(v)) return '—'; return v<t&&Math.round(v)>=Math.round(t)?fmtDec230(v,2,true):fmt(v); } function numTarget230(t){ return typeof t==='number'&&isFinite(t)&&!Number.isInteger(t)?fmtDec230(t,2,true):fmt(t); } /* DH1009D16-ZAS03 подпись не округляется до цели/в ноль, цель не округляется вверх */
+function pctTarget230(t){ if(typeof t!=='number'||!Number.isFinite(t)||t<0||t>100) return '—'; const h=Math.floor(t*100)/100; return Math.abs(h-t)<1e-9?pct(t):pct(h); } function pctVsTarget230(v,t){ if(typeof v!=='number'||!Number.isFinite(v)||v<0||v>100) return '—'; const s=pct(v); return v<t&&s===pctTarget230(t)?pct(Math.max(0,Math.floor(t*100)/100-0.01)):s; } function numVsTarget230(v,t){ if(typeof v!=='number'||!Number.isFinite(v)) return '—'; return v<t&&Math.round(v)>=Math.round(t)?fmtDec230(v,2,true):fmt(v); } function numTarget230(t){ return typeof t==='number'&&Number.isFinite(t)&&!Number.isInteger(t)?fmtDec230(t,2,true):fmt(t); } /* DH1009D16-ZAS03 подпись не округляется до цели/в ноль, цель не округляется вверх */
 function pctTenths230(v){
   // Десятые процента: строковый half-up и честные края — малое ненулевое
   // «<0,1», неидеальное не округляется в «100», ложного «0» нет.
-  if (typeof v !== 'number' || !isFinite(v) || v < 0 || v > 100) return '—';
+  if (typeof v !== 'number' || !Number.isFinite(v) || v < 0 || v > 100) return '—';
   const sep = uiLocale() === 'en-US' ? '.' : ',';
   if (v > 0 && v < 0.05) return '<0' + sep + '1';
   const s = String(Number(Math.abs(v).toFixed(10)));
   const m = /^(\d+)(?:\.(\d+))?$/.exec(s);
   if (!m) return fmtDec230(v, 1, true);
   const frac = (m[2] || '') + '00';
-  let tenths = Number(m[1]) * 10 + Number(frac[0]);
+  let tenths = +m[1] * 10 + +frac[0];
   if (frac[1] >= '5') tenths += 1;
   if (v < 100 && tenths > 999) tenths = 999;
   return Math.floor(tenths / 10) + (tenths % 10 ? sep + (tenths % 10) : '');
@@ -1918,7 +1918,7 @@ function pctTenths230(v){
 function fmtSmallLab230(v){
   // ПDH1659D15-NF07: потолок как у соседних форматтеров (1e12) — абсурд
   // «—», не экспонента «1e+21»; группировка тысяч по локали.
-  if (typeof v !== 'number' || !isFinite(v) || Math.abs(v) > 1e12) return '—';
+  if (typeof v !== 'number' || !Number.isFinite(v) || Math.abs(v) > 1e12) return '—';
   const sep = uiLocale() === 'en-US' ? '.' : ',';
   if (v > 0 && v < 0.01) return '<0' + sep + '01';
   if (v < 0 && v > -0.01) return '>-0' + sep + '01';
@@ -1933,7 +1933,7 @@ function fmtSmallLab230(v){
       const a = kept.split('');
       let i = a.length - 1;
       while (i >= 0 && a[i] === '9') { a[i] = '0'; i--; }
-      if (i < 0) a.unshift('1'); else a[i] = String(Number(a[i]) + 1);
+      if (i < 0) a.unshift('1'); else a[i] = String(+a[i] + 1);
       kept = a.join('');
     }
     r = Number((smUN09[1] || '') + (kept.slice(0, -3) || '0') + '.' + kept.slice(-3));
@@ -1946,7 +1946,7 @@ function fmtDec230(n, digits, trim){
   // DH0926-DN04: единый десятичный форматтер — числовая строка как у fmt/pct,
   // конечность, потолок 100000 (как deltaPill dec2), -0 без знака, локаль.
   const v = (typeof n === 'string' && /^[+-]?(\d+(\.\d*)?|\.\d+)$/.test(n.trim())) ? Number(n) : n;
-  if (typeof v !== 'number' || !isFinite(v) || Math.abs(v) > 100000) return '—';
+  if (typeof v !== 'number' || !Number.isFinite(v) || Math.abs(v) > 100000) return '—';
   // П27FN-WF05: digits вне 0..100 — «—», не RangeError всего рендера.
   if (digits != null && (!Number.isInteger(digits) || digits < 0 || digits > 100)) return '—';
   // П27HJ-ZC01: десятичный half-up по строковой форме (1.025 -> 1,03),
@@ -1961,7 +1961,7 @@ function fmtDec230(n, digits, trim){
       const a = kept.split('');
       let i = a.length - 1;
       while (i >= 0 && a[i] === '9') { a[i] = '0'; i--; }
-      if (i < 0) a.unshift('1'); else a[i] = String(Number(a[i]) + 1);
+      if (i < 0) a.unshift('1'); else a[i] = String(+a[i] + 1);
       kept = a.join('');
     }
     const intPart = dg ? kept.slice(0, -dg) || '0' : kept;
@@ -1974,20 +1974,20 @@ function fmtDec230(n, digits, trim){
   return numFmt230(uiLocale(), trim ? 0 : dg, dg).format(r === 0 ? 0 : r);
 }
 // ПCX-i18n: дата из store/sync может быть битой — «—», не Invalid Date.
-function fmtDateTime(v, opts){ const only=typeof v==='string'&&/^\d{4}-\d{2}-\d{2}$/.test(v.trim()); const dt=(()=>{ if(v==null||typeof v==='boolean'||v===''||(typeof v!=='number'&&typeof v!=='string'&&!(v instanceof Date))) return null; let x=typeof v==='string'?v.trim():v; if(typeof x==='string'&&/^-?\d+(?:\.\d+)?$/.test(x)) x=Number(x); if(typeof x==='number'||x instanceof Date){ const d=x instanceof Date?x:new Date(x>=1e9&&x<1e11?x*1000:x); const y=d.getFullYear(); return isFinite(d.getTime())&&y>=2010&&y<=2100?d:null; } const m=/^(\d{4})-(\d{2})-(\d{2})(?:[T ](\d{2}):(\d{2})(?::(\d{2})(?:\.\d{1,9})?)?\s*(Z|[+-]\d{2}:?\d{2}))?$/.exec(x); if(!m) return null; const y=+m[1]; if(y<2010||y>2100) return null; const p=new Date(Date.UTC(y,+m[2]-1,+m[3])); if(p.getUTCFullYear()!==y||p.getUTCMonth()!==+m[2]-1||p.getUTCDate()!==+m[3]) return null; if(m[4]==null) return new Date(y,+m[2]-1,+m[3]); if(+m[4]>23||+m[5]>59||(m[6]!=null&&+m[6]>59)) return null; if(m[7]!=='Z'){ const oh=+m[7].slice(1,3),om=+m[7].slice(-2); if(om>59||oh>(m[7][0]==='-'?12:14)||(oh===(m[7][0]==='-'?12:14)&&om>0)) return null; } const d=new Date(x.replace(/\s+(Z|[+-]\d{2}:?\d{2})$/,'$1').replace(' ','T')); /* ПDH0214D16-TM02 пробел перед зоной */ return isFinite(d.getTime())?d:null; })(); const o=only?(opts?Object.fromEntries(Object.entries(opts).filter(([k])=>!['hour','minute','second','timeZoneName','dayPeriod','timeZone'].includes(k) /* ПDH0214D16-TM07 у даты-дня пояса нет */)):{year:'numeric',month:'numeric',day:'numeric'}):opts; return dt?dateFmt230(uiLocale(),only?'date':'dt',o).format(dt):'—'; } /* П27HJ-ZC05+П28LR28-LR03 дата-день без выдуманной полуночи */
-function fmtTimeOfDay(v, opts){ if(typeof v==='string'&&/^\d{4}-\d{2}-\d{2}$/.test(v.trim())) return '—'; /* П28LR28-LR03 у даты-дня времени нет */ const dt=(()=>{ if(v==null||typeof v==='boolean'||v===''||(typeof v!=='number'&&typeof v!=='string'&&!(v instanceof Date))) return null; let x=typeof v==='string'?v.trim():v; if(typeof x==='string'&&/^-?\d+(?:\.\d+)?$/.test(x)) x=Number(x); if(typeof x==='number'||x instanceof Date){ const d=x instanceof Date?x:new Date(x>=1e9&&x<1e11?x*1000:x); const y=d.getFullYear(); return isFinite(d.getTime())&&y>=2010&&y<=2100?d:null; } const m=/^(\d{4})-(\d{2})-(\d{2})(?:[T ](\d{2}):(\d{2})(?::(\d{2})(?:\.\d{1,9})?)?\s*(Z|[+-]\d{2}:?\d{2}))?$/.exec(x); if(!m) return null; const y=+m[1]; if(y<2010||y>2100) return null; const p=new Date(Date.UTC(y,+m[2]-1,+m[3])); if(p.getUTCFullYear()!==y||p.getUTCMonth()!==+m[2]-1||p.getUTCDate()!==+m[3]) return null; if(m[4]==null) return new Date(y,+m[2]-1,+m[3]); if(+m[4]>23||+m[5]>59||(m[6]!=null&&+m[6]>59)) return null; if(m[7]!=='Z'){ const oh=+m[7].slice(1,3),om=+m[7].slice(-2); if(om>59||oh>(m[7][0]==='-'?12:14)||(oh===(m[7][0]==='-'?12:14)&&om>0)) return null; } const d=new Date(x.replace(/\s+(Z|[+-]\d{2}:?\d{2})$/,'$1').replace(' ','T')); /* ПDH0214D16-TM02 пробел перед зоной */ return isFinite(d.getTime())?d:null; })(); return dt?dateFmt230(uiLocale(),'time',opts).format(dt):'—'; } /* П27HJ-ZC05 */
-function fmtDateOnly(v, opts){ const dt=(()=>{ if(v==null||typeof v==='boolean'||v===''||(typeof v!=='number'&&typeof v!=='string'&&!(v instanceof Date))) return null; let x=typeof v==='string'?v.trim():v; if(typeof x==='string'&&/^-?\d+(?:\.\d+)?$/.test(x)) x=Number(x); if(typeof x==='number'||x instanceof Date){ const d=x instanceof Date?x:new Date(x>=1e9&&x<1e11?x*1000:x); const y=d.getFullYear(); return isFinite(d.getTime())&&y>=2010&&y<=2100?d:null; } const m=/^(\d{4})-(\d{2})-(\d{2})(?:[T ](\d{2}):(\d{2})(?::(\d{2})(?:\.\d{1,9})?)?\s*(Z|[+-]\d{2}:?\d{2})?)?$/.exec(x); if(!m) return null; const y=+m[1]; if(y<2010||y>2100) return null; const p=new Date(Date.UTC(y,+m[2]-1,+m[3])); if(p.getUTCFullYear()!==y||p.getUTCMonth()!==+m[2]-1||p.getUTCDate()!==+m[3]) return null; if(m[4]==null) return new Date(y,+m[2]-1,+m[3]); if(+m[4]>23||+m[5]>59||(m[6]!=null&&+m[6]>59)) return null; if(m[7]==null) return +m[4]===0&&+m[5]===0&&(m[6]==null||+m[6]===0)&&!/\.\d*[1-9]/.test(x)?new Date(y,+m[2]-1,+m[3]):null; /* DH1924D16-ZHK01 наивная полночь — дата-день локально; прочее время без зоны по-прежнему честно отклоняется (ZC05) */ if(m[7]!=='Z'){ const oh=+m[7].slice(1,3),om=+m[7].slice(-2); if(om>59||oh>(m[7][0]==='-'?12:14)||(oh===(m[7][0]==='-'?12:14)&&om>0)) return null; } const d=new Date(x.replace(/\s+(Z|[+-]\d{2}:?\d{2})$/,'$1').replace(' ','T')); /* ПDH0214D16-TM02 пробел перед зоной */ return isFinite(d.getTime())?d:null; })(); const oDO=(typeof v==='string'&&/^\d{4}-\d{2}-\d{2}(?:[T ]00:00(?::00(?:\.0{1,9})?)?)?$/.test(v.trim())&&opts) /* DH1924D16-ZHK01 */?Object.fromEntries(Object.entries(opts).filter(([k])=>!['hour','minute','second','timeZoneName','dayPeriod','timeZone'].includes(k))):opts; return dt?dateFmt230(uiLocale(),'date',oDO).format(dt):'—'; } /* П27HJ-ZC05+ПDH0214D16-TM07 дата-день локально и без чужого пояса */
-function fmtTimeWithDate(v){ const only=typeof v==='string'&&/^\d{4}-\d{2}-\d{2}$/.test(v.trim()); const dt=(()=>{ if(v==null||typeof v==='boolean'||v===''||(typeof v!=='number'&&typeof v!=='string'&&!(v instanceof Date))) return null; let x=typeof v==='string'?v.trim():v; if(typeof x==='string'&&/^-?\d+(?:\.\d+)?$/.test(x)) x=Number(x); if(typeof x==='number'||x instanceof Date){ const d=x instanceof Date?x:new Date(x>=1e9&&x<1e11?x*1000:x); const y=d.getFullYear(); return isFinite(d.getTime())&&y>=2010&&y<=2100?d:null; } const m=/^(\d{4})-(\d{2})-(\d{2})(?:[T ](\d{2}):(\d{2})(?::(\d{2})(?:\.\d{1,9})?)?\s*(Z|[+-]\d{2}:?\d{2}))?$/.exec(x); if(!m) return null; const y=+m[1]; if(y<2010||y>2100) return null; const p=new Date(Date.UTC(y,+m[2]-1,+m[3])); if(p.getUTCFullYear()!==y||p.getUTCMonth()!==+m[2]-1||p.getUTCDate()!==+m[3]) return null; if(m[4]==null) return new Date(y,+m[2]-1,+m[3]); if(+m[4]>23||+m[5]>59||(m[6]!=null&&+m[6]>59)) return null; if(m[7]!=='Z'){ const oh=+m[7].slice(1,3),om=+m[7].slice(-2); if(om>59||oh>(m[7][0]==='-'?12:14)||(oh===(m[7][0]==='-'?12:14)&&om>0)) return null; } const d=new Date(x.replace(/\s+(Z|[+-]\d{2}:?\d{2})$/,'$1').replace(' ','T')); /* ПDH0214D16-TM02 пробел перед зоной */ return isFinite(d.getTime())?d:null; })(); /* П27HJ-ZC05 */ if(!dt) return '—'; if(only) return dateFmt230(uiLocale(),'date',{day:'2-digit',month:'2-digit',year:'numeric'}).format(dt); /* П28LR28-LR03 */ const n=new Date(); const same=dt.getFullYear()===n.getFullYear()&&dt.getMonth()===n.getMonth()&&dt.getDate()===n.getDate(); const sameYear=dt.getFullYear()===n.getFullYear(); return same?fmtTimeOfDay(dt.getTime()):dateFmt230(uiLocale(),'date',sameYear?{day:'2-digit',month:'2-digit'}:{day:'2-digit',month:'2-digit',year:'numeric'}).format(dt)+' '+fmtTimeOfDay(dt.getTime()); } // ID03-230+ПDH1439IR03: мусор — одно «—», формат даты паритет web fmtDataAt; П26DQ-SU01
+function fmtDateTime(v, opts){ const only=typeof v==='string'&&/^\d{4}-\d{2}-\d{2}$/.test(v.trim()); const dt=(()=>{ if(v==null||typeof v==='boolean'||v===''||(typeof v!=='number'&&typeof v!=='string'&&!(v instanceof Date))) return null; let x=typeof v==='string'?v.trim():v; if(typeof x==='string'&&/^-?\d+(?:\.\d+)?$/.test(x)) x=Number(x); if(typeof x==='number'||x instanceof Date){ const d=x instanceof Date?x:new Date(x>=1e9&&x<1e11?x*1000:x); const y=d.getFullYear(); return Number.isFinite(d.getTime())&&y>=2010&&y<=2100?d:null; } const m=/^(\d{4})-(\d{2})-(\d{2})(?:[T ](\d{2}):(\d{2})(?::(\d{2})(?:\.\d{1,9})?)?\s*(Z|[+-]\d{2}:?\d{2}))?$/.exec(x); if(!m) return null; const y=+m[1]; if(y<2010||y>2100) return null; const p=new Date(Date.UTC(y,+m[2]-1,+m[3])); if(p.getUTCFullYear()!==y||p.getUTCMonth()!==+m[2]-1||p.getUTCDate()!==+m[3]) return null; if(m[4]==null) return new Date(y,+m[2]-1,+m[3]); if(+m[4]>23||+m[5]>59||(m[6]!=null&&+m[6]>59)) return null; if(m[7]!=='Z'){ const oh=+m[7].slice(1,3),om=+m[7].slice(-2); if(om>59||oh>(m[7][0]==='-'?12:14)||(oh===(m[7][0]==='-'?12:14)&&om>0)) return null; } const d=new Date(x.replace(/\s+(Z|[+-]\d{2}:?\d{2})$/,'$1').replace(' ','T')); /* ПDH0214D16-TM02 пробел перед зоной */ return Number.isFinite(d.getTime())?d:null; })(); const o=only?(opts?Object.fromEntries(Object.entries(opts).filter(([k])=>!['hour','minute','second','timeZoneName','dayPeriod','timeZone'].includes(k) /* ПDH0214D16-TM07 у даты-дня пояса нет */)):{year:'numeric',month:'numeric',day:'numeric'}):opts; return dt?dateFmt230(uiLocale(),only?'date':'dt',o).format(dt):'—'; } /* П27HJ-ZC05+П28LR28-LR03 дата-день без выдуманной полуночи */
+function fmtTimeOfDay(v, opts){ if(typeof v==='string'&&/^\d{4}-\d{2}-\d{2}$/.test(v.trim())) return '—'; /* П28LR28-LR03 у даты-дня времени нет */ const dt=(()=>{ if(v==null||typeof v==='boolean'||v===''||(typeof v!=='number'&&typeof v!=='string'&&!(v instanceof Date))) return null; let x=typeof v==='string'?v.trim():v; if(typeof x==='string'&&/^-?\d+(?:\.\d+)?$/.test(x)) x=Number(x); if(typeof x==='number'||x instanceof Date){ const d=x instanceof Date?x:new Date(x>=1e9&&x<1e11?x*1000:x); const y=d.getFullYear(); return Number.isFinite(d.getTime())&&y>=2010&&y<=2100?d:null; } const m=/^(\d{4})-(\d{2})-(\d{2})(?:[T ](\d{2}):(\d{2})(?::(\d{2})(?:\.\d{1,9})?)?\s*(Z|[+-]\d{2}:?\d{2}))?$/.exec(x); if(!m) return null; const y=+m[1]; if(y<2010||y>2100) return null; const p=new Date(Date.UTC(y,+m[2]-1,+m[3])); if(p.getUTCFullYear()!==y||p.getUTCMonth()!==+m[2]-1||p.getUTCDate()!==+m[3]) return null; if(m[4]==null) return new Date(y,+m[2]-1,+m[3]); if(+m[4]>23||+m[5]>59||(m[6]!=null&&+m[6]>59)) return null; if(m[7]!=='Z'){ const oh=+m[7].slice(1,3),om=+m[7].slice(-2); if(om>59||oh>(m[7][0]==='-'?12:14)||(oh===(m[7][0]==='-'?12:14)&&om>0)) return null; } const d=new Date(x.replace(/\s+(Z|[+-]\d{2}:?\d{2})$/,'$1').replace(' ','T')); /* ПDH0214D16-TM02 пробел перед зоной */ return Number.isFinite(d.getTime())?d:null; })(); return dt?dateFmt230(uiLocale(),'time',opts).format(dt):'—'; } /* П27HJ-ZC05 */
+function fmtDateOnly(v, opts){ const dt=(()=>{ if(v==null||typeof v==='boolean'||v===''||(typeof v!=='number'&&typeof v!=='string'&&!(v instanceof Date))) return null; let x=typeof v==='string'?v.trim():v; if(typeof x==='string'&&/^-?\d+(?:\.\d+)?$/.test(x)) x=Number(x); if(typeof x==='number'||x instanceof Date){ const d=x instanceof Date?x:new Date(x>=1e9&&x<1e11?x*1000:x); const y=d.getFullYear(); return Number.isFinite(d.getTime())&&y>=2010&&y<=2100?d:null; } const m=/^(\d{4})-(\d{2})-(\d{2})(?:[T ](\d{2}):(\d{2})(?::(\d{2})(?:\.\d{1,9})?)?\s*(Z|[+-]\d{2}:?\d{2})?)?$/.exec(x); if(!m) return null; const y=+m[1]; if(y<2010||y>2100) return null; const p=new Date(Date.UTC(y,+m[2]-1,+m[3])); if(p.getUTCFullYear()!==y||p.getUTCMonth()!==+m[2]-1||p.getUTCDate()!==+m[3]) return null; if(m[4]==null) return new Date(y,+m[2]-1,+m[3]); if(+m[4]>23||+m[5]>59||(m[6]!=null&&+m[6]>59)) return null; if(m[7]==null) return +m[4]===0&&+m[5]===0&&(m[6]==null||+m[6]===0)&&!/\.\d*[1-9]/.test(x)?new Date(y,+m[2]-1,+m[3]):null; /* DH1924D16-ZHK01 наивная полночь — дата-день локально; прочее время без зоны по-прежнему честно отклоняется (ZC05) */ if(m[7]!=='Z'){ const oh=+m[7].slice(1,3),om=+m[7].slice(-2); if(om>59||oh>(m[7][0]==='-'?12:14)||(oh===(m[7][0]==='-'?12:14)&&om>0)) return null; } const d=new Date(x.replace(/\s+(Z|[+-]\d{2}:?\d{2})$/,'$1').replace(' ','T')); /* ПDH0214D16-TM02 пробел перед зоной */ return Number.isFinite(d.getTime())?d:null; })(); const oDO=(typeof v==='string'&&/^\d{4}-\d{2}-\d{2}(?:[T ]00:00(?::00(?:\.0{1,9})?)?)?$/.test(v.trim())&&opts) /* DH1924D16-ZHK01 */?Object.fromEntries(Object.entries(opts).filter(([k])=>!['hour','minute','second','timeZoneName','dayPeriod','timeZone'].includes(k))):opts; return dt?dateFmt230(uiLocale(),'date',oDO).format(dt):'—'; } /* П27HJ-ZC05+ПDH0214D16-TM07 дата-день локально и без чужого пояса */
+function fmtTimeWithDate(v){ const only=typeof v==='string'&&/^\d{4}-\d{2}-\d{2}$/.test(v.trim()); const dt=(()=>{ if(v==null||typeof v==='boolean'||v===''||(typeof v!=='number'&&typeof v!=='string'&&!(v instanceof Date))) return null; let x=typeof v==='string'?v.trim():v; if(typeof x==='string'&&/^-?\d+(?:\.\d+)?$/.test(x)) x=Number(x); if(typeof x==='number'||x instanceof Date){ const d=x instanceof Date?x:new Date(x>=1e9&&x<1e11?x*1000:x); const y=d.getFullYear(); return Number.isFinite(d.getTime())&&y>=2010&&y<=2100?d:null; } const m=/^(\d{4})-(\d{2})-(\d{2})(?:[T ](\d{2}):(\d{2})(?::(\d{2})(?:\.\d{1,9})?)?\s*(Z|[+-]\d{2}:?\d{2}))?$/.exec(x); if(!m) return null; const y=+m[1]; if(y<2010||y>2100) return null; const p=new Date(Date.UTC(y,+m[2]-1,+m[3])); if(p.getUTCFullYear()!==y||p.getUTCMonth()!==+m[2]-1||p.getUTCDate()!==+m[3]) return null; if(m[4]==null) return new Date(y,+m[2]-1,+m[3]); if(+m[4]>23||+m[5]>59||(m[6]!=null&&+m[6]>59)) return null; if(m[7]!=='Z'){ const oh=+m[7].slice(1,3),om=+m[7].slice(-2); if(om>59||oh>(m[7][0]==='-'?12:14)||(oh===(m[7][0]==='-'?12:14)&&om>0)) return null; } const d=new Date(x.replace(/\s+(Z|[+-]\d{2}:?\d{2})$/,'$1').replace(' ','T')); /* ПDH0214D16-TM02 пробел перед зоной */ return Number.isFinite(d.getTime())?d:null; })(); /* П27HJ-ZC05 */ if(!dt) return '—'; if(only) return dateFmt230(uiLocale(),'date',{day:'2-digit',month:'2-digit',year:'numeric'}).format(dt); /* П28LR28-LR03 */ const n=new Date(); const same=dt.getFullYear()===n.getFullYear()&&dt.getMonth()===n.getMonth()&&dt.getDate()===n.getDate(); const sameYear=dt.getFullYear()===n.getFullYear(); return same?fmtTimeOfDay(dt.getTime()):dateFmt230(uiLocale(),'date',sameYear?{day:'2-digit',month:'2-digit'}:{day:'2-digit',month:'2-digit',year:'numeric'}).format(dt)+' '+fmtTimeOfDay(dt.getTime()); } // ID03-230+ПDH1439IR03: мусор — одно «—», формат даты паритет web fmtDataAt; П26DQ-SU01
 
 // 2.2.7: дельта-пилюля «+0,02% ↗» / «−15 ↘» (как в виджете). kind 'pct' —
 // процентные пункты с «%» (никогда «п.п.»), иначе целое число. Ноль после
 // округления, null и NaN — пустая строка: пилюли нет, цифра не врёт.
 function deltaPillHtml(v, kind, title, small, opts){ // П23BF-FB10: opts.neutral/diff — разница без цвета и «роста»
-  if (typeof v !== 'number' || !isFinite(v)) return '';
+  if (typeof v !== 'number' || !Number.isFinite(v)) return '';
   if (kind === 'pct' && Math.abs(v) > 100) return '';
   if (kind === 'dec2' && Math.abs(v) > 100000) return ''; // не «+1e+21»
   if (kind !== 'pct' && kind !== 'dec2' && Math.abs(v) > 1000000) return ''; // П23BW-GU03: целая дельта вне физического капа — не «+— ↗»
-  let r = (kind === 'pct' || kind === 'dec2') ? Math.sign(v) * Number((()=>{ const s=String(Math.abs(v)); const m=/^(\d+)(?:\.(\d+))?$/.exec(s); if(!m) return Math.abs(v).toFixed(2); const frac=(m[2]||'')+'000'; let cents=Number(m[1])*100+Number(frac.slice(0,2)); if(frac[2]>='5') cents+=1; return Math.floor(cents/100)+'.'+String(cents%100).padStart(2,'0'); })()) : Math.sign(v) * Math.round(Math.abs(v)); // П27HJ-ZC01/ZB07 десятичный half-up
+  let r = (kind === 'pct' || kind === 'dec2') ? Math.sign(v) * Number((()=>{ const s=String(Math.abs(v)); const m=/^(\d+)(?:\.(\d+))?$/.exec(s); if(!m) return Math.abs(v).toFixed(2); const frac=(m[2]||'')+'000'; let cents=+m[1]*100+ +frac.slice(0,2); if(frac[2]>='5') cents+=1; return Math.floor(cents/100)+'.'+String(cents%100).padStart(2,'0'); })()) : Math.sign(v) * Math.round(Math.abs(v)); // П27HJ-ZC01/ZB07 десятичный half-up
   if (kind === 'pct' && Math.abs(r) >= 100 && Math.abs(v) < 100) r = Math.sign(v) * 99.99; // П23BW-GU03: 99,999 — не «+100,00%»
   const smallZEN = !r && v !== 0; /* DH1506D16-ZEN06 малая ненулевая дельта пилюли видима со знаком и %, как fmtDelta */
   if (!r && !smallZEN) return '';
@@ -2015,15 +2015,15 @@ function numFmt230(loc,min,max){ var c=numFmt230.__c||(numFmt230.__c={}); var k=
 // значение, мусор/null/true — 0. plural ниже САМОДОСТАТОЧНА (та же
 // строгая конверсия инлайн): её вырезают в extracted/i18n-контекст
 // без numOr0 (BJ/CX/DN/DVnum ReferenceError), зависеть нельзя.
-function numOr0(v){ if(typeof v==='number') return isFinite(v)?v:0; if(typeof v==='string'){ const raw=v.trim(); const grouped=/^[+-]?\d{1,3}([ \u00a0\u202f\u2009]\d{3})+([.,]\d*)?$/.test(raw); const t=(grouped?raw.replace(/[ \u00a0\u202f\u2009]/g,''):raw).replace(',','.'); if(/^[+-]?(\d+(\.\d*)?|\.\d+)$/.test(t)) return +t; } return 0; } // П23V-INPUT230 + П25CM-PR01: сгруппированное fmt-число («2 000») читается обратно, мусорная группировка («2 00») — 0
+function numOr0(v){ if(typeof v==='number') return Number.isFinite(v)?v:0; if(typeof v==='string'){ const raw=v.trim(); const grouped=/^[+-]?\d{1,3}([ \u00a0\u202f\u2009]\d{3})+([.,]\d*)?$/.test(raw); const t=(grouped?raw.replace(/[ \u00a0\u202f\u2009]/g,''):raw).replace(',','.'); if(/^[+-]?(\d+(\.\d*)?|\.\d+)$/.test(t)) return +t; } return 0; } // П23V-INPUT230 + П25CM-PR01: сгруппированное fmt-число («2 000») читается обратно, мусорная группировка («2 00») — 0
 function safeId230(v){ return Number.isSafeInteger(v)&&v>0?v:0; } // П28OC28: id в HTML — только safe integer, не сырой из API/store
 function numVal230(v,min,max,fallback,zeroOk){ return typeof v==='number'&&Number.isFinite(v)&&v>=min&&v<=max&&(zeroOk||v!==0)?v:fallback; } // П28OC28: числовая настройка в value — только конечное число в диапазоне поля
-function numOrNull230(v){ if(typeof v==='number') return isFinite(v)?v:null; if(typeof v==='string'&&v.trim()!==''){ const raw=v.trim(); if(/^[+-]?(\d+|\d{1,3}([ \u00a0\u202f\u2009]\d{3})+)([.,]\d*)?$/.test(raw)||/^[+-]?\.\d+$/.test(raw)) return numOr0(raw); } return null; } // П27GB-XE03/XE04: пусто/мусор — null («—»/отказ), не молчаливый 0
-function plural(n, one, few, many){ n = (typeof n==='number'&&isFinite(n)?n:(typeof n==='string'&&/^[+-]?(\d+(\.\d*)?|\.\d+)$/.test(n.trim())?+n.trim():null)); if(n===null) return many; if(!Number.isInteger(n)) return few; n = Math.abs(n); var a = n % 100, b = a % 10; if (a > 10 && a < 20) return many; if (b > 1 && b < 5) return few; if (b === 1) return one; return many; } // П23J-AZ
+function numOrNull230(v){ if(typeof v==='number') return Number.isFinite(v)?v:null; if(typeof v==='string'&&v.trim()!==''){ const raw=v.trim(); if(/^[+-]?(\d+|\d{1,3}([ \u00a0\u202f\u2009]\d{3})+)([.,]\d*)?$/.test(raw)||/^[+-]?\.\d+$/.test(raw)) return numOr0(raw); } return null; } // П27GB-XE03/XE04: пусто/мусор — null («—»/отказ), не молчаливый 0
+function plural(n, one, few, many){ n = (typeof n==='number'&&Number.isFinite(n)?n:(typeof n==='string'&&/^[+-]?(\d+(\.\d*)?|\.\d+)$/.test(n.trim())?+n.trim():null)); if(n===null) return many; if(!Number.isInteger(n)) return few; n = Math.abs(n); var a = n % 100, b = a % 10; if (a > 10 && a < 20) return many; if (b > 1 && b < 5) return few; if (b === 1) return one; return many; } // П23J-AZ
 // П25CM-PR04: относительное время полными формами со склонением,
 // получас не теряется («1 час 30 минут назад», не «1 ч назад»).
 function relAgoText230(ms, lang){ /* DH0746D16-WV04 язык интерфейса, не всегда русский */
-  if (typeof ms !== 'number' || !isFinite(ms) || ms < 0) return '';
+  if (typeof ms !== 'number' || !Number.isFinite(ms) || ms < 0) return '';
   const language = typeof lang === 'string' ? lang.trim().toLowerCase().split(/[-_]/)[0] : (typeof uiLocale === 'function' ? String(uiLocale()).slice(0, 2) : 'ru');
   const L = language === 'ua' ? 'uk' : language;
   if (ms < 6e4) return L === 'en' ? 'just now' : L === 'uk' ? 'щойно' : 'только что';
@@ -2066,7 +2066,7 @@ function ensureTankSpecs(){ if (typeof window !== 'undefined' && window.TankSpec
 // D-R1a Q31: единая форма интервала автообновления везде — «раз в …»,
 // считается из refreshIntervalMs (S.settings.refreshIntervalLabel из
 // main не используется: его форма «каждые 5 секунд» расходилась с «1 минута» в селектах).
-function refreshIntervalLabelRu(ms){ if (ms == null) ms = 1000; if (ms === 0) return 'вручную'; if (typeof ms !== 'number' || !isFinite(ms) || ms < 0) return 'вручную'; if (ms === 1000) return 'раз в 1 секунду'; if (ms === 5000) return 'раз в 5 секунд'; if (ms === 30000) return 'раз в 30 секунд'; if (ms === 60000) return 'раз в 1 минуту'; if (ms === 120000) return 'раз в 2 минуты'; if (ms === 300000) return 'раз в 5 минут'; if (ms < 1) return 'раз в меньше 1 мс'; /* ПDH1439IR06: 0,4 мс — не «0 мс» */ if (ms < 1000) return Math.round(ms) >= 1000 ? 'раз в 1 секунду' : 'раз в ' + Math.round(ms) + ' мс'; /* П23R-AZ07: не «0 с»; ПDH1659D15-NF03: 999,6 мс — промоция в секунду, не «1000 мс» */ if (ms < 59500) return 'раз в ' + String(Math.round(ms / 100) / 10).replace('.', ',').replace(/,0$/, '') + ' с'; if (ms < 60500) return 'раз в 1 минуту'; /* DH1529D16-ZER04 граница минуты как баннер свежести */ if (ms < 3600000) { const mtWV = Math.round(ms / 6000) / 10; if (Number.isInteger(mtWV) && mtWV * 60000 > ms && ms >= 600000) return 'раз в ' + String(Math.floor(ms / 6000) / 10).replace('.', ',') + ' мин'; /* DH0146D17-ZLU04 sweep целые минуты не заявляются раньше срока, как баннер */ if (Number.isInteger(mtWV) && ms !== mtWV * 60000 && ms < 600000) return 'раз в ' + String(Math.round(ms / 100) / 10).replace('.', ',').replace(/,0$/, '') + ' с'; /* DH1529D16-ZER04 округление десятых как баннер: 119999 — «120 с» в обоих местах */ return 'раз в ' + String(mtWV >= 60 ? Math.floor(ms / 6000) / 10 : mtWV).replace('.', ',').replace(/,0$/, '') + ' мин'; } /* ПDH1439IR06: 75 с — «1,3 мин», не «1 минуту»; ПDH1659D15-NF03: 3599999 — «59,9 мин», не недостигнутые 60 */ if (ms < 86400000) { if (ms === 3600000) return 'раз в 1 час'; /* DH0146D17-ZLU04 ровно час — часом, как баннер */ const htRawWV = Math.round(ms / 360000) / 10; const htWV = htRawWV >= 24 || (Number.isInteger(htRawWV) && htRawWV * 3600000 > ms) ? Math.floor(ms / 360000) / 10 : htRawWV; return 'раз в ' + (htWV === 1 ? '1,0' : String(htWV).replace('.', ',').replace(/,0$/, '')) + ' ч'; } /* DH1529D16-ZER04 часы той же арифметикой десятых, что баннер (7199999 — «2 ч» в обоих) */ /* ПDH1659D15-NF03: часы, не «60/90 мин» и не недостигнутые 24 ч */ if (ms > 3660 * 86400000) return 'реже раза в 10 лет'; /* DH0146D17-ZLU05 кап длины подписи, как баннер */ const dRawWV = Math.round(ms / 8640000) / 10; const dWV = Number.isInteger(dRawWV) && dRawWV * 86400000 > ms ? Math.floor(ms / 8640000) / 10 : dRawWV; return ms === 86400000 ? 'раз в 1 день' : 'раз в ' + dWV.toLocaleString('ru-RU', { minimumFractionDigits: dWV === 1 ? 1 : 0, maximumFractionDigits: 1 }) + ' дн.'; /* П28OQ28-OQ01: точный день только при ровно сутках, 1,04 суток — «1,0 дн.»; ПDH1659D15-NF03 группировка тысяч дней */ }
+function refreshIntervalLabelRu(ms){ if (ms == null) ms = 1000; if (ms === 0) return 'вручную'; if (typeof ms !== 'number' || !Number.isFinite(ms) || ms < 0) return 'вручную'; if (ms === 1000) return 'раз в 1 секунду'; if (ms === 5000) return 'раз в 5 секунд'; if (ms === 30000) return 'раз в 30 секунд'; if (ms === 60000) return 'раз в 1 минуту'; if (ms === 120000) return 'раз в 2 минуты'; if (ms === 300000) return 'раз в 5 минут'; if (ms < 1) return 'раз в меньше 1 мс'; /* ПDH1439IR06: 0,4 мс — не «0 мс» */ if (ms < 1000) return Math.round(ms) >= 1000 ? 'раз в 1 секунду' : 'раз в ' + Math.round(ms) + ' мс'; /* П23R-AZ07: не «0 с»; ПDH1659D15-NF03: 999,6 мс — промоция в секунду, не «1000 мс» */ if (ms < 59500) return 'раз в ' + String(Math.round(ms / 100) / 10).replace('.', ',').replace(/,0$/, '') + ' с'; if (ms < 60500) return 'раз в 1 минуту'; /* DH1529D16-ZER04 граница минуты как баннер свежести */ if (ms < 3600000) { const mtWV = Math.round(ms / 6000) / 10; if (Number.isInteger(mtWV) && mtWV * 60000 > ms && ms >= 600000) return 'раз в ' + String(Math.floor(ms / 6000) / 10).replace('.', ',') + ' мин'; /* DH0146D17-ZLU04 sweep целые минуты не заявляются раньше срока, как баннер */ if (Number.isInteger(mtWV) && ms !== mtWV * 60000 && ms < 600000) return 'раз в ' + String(Math.round(ms / 100) / 10).replace('.', ',').replace(/,0$/, '') + ' с'; /* DH1529D16-ZER04 округление десятых как баннер: 119999 — «120 с» в обоих местах */ return 'раз в ' + String(mtWV >= 60 ? Math.floor(ms / 6000) / 10 : mtWV).replace('.', ',').replace(/,0$/, '') + ' мин'; } /* ПDH1439IR06: 75 с — «1,3 мин», не «1 минуту»; ПDH1659D15-NF03: 3599999 — «59,9 мин», не недостигнутые 60 */ if (ms < 86400000) { if (ms === 3600000) return 'раз в 1 час'; /* DH0146D17-ZLU04 ровно час — часом, как баннер */ const htRawWV = Math.round(ms / 360000) / 10; const htWV = htRawWV >= 24 || (Number.isInteger(htRawWV) && htRawWV * 3600000 > ms) ? Math.floor(ms / 360000) / 10 : htRawWV; return 'раз в ' + (htWV === 1 ? '1,0' : String(htWV).replace('.', ',').replace(/,0$/, '')) + ' ч'; } /* DH1529D16-ZER04 часы той же арифметикой десятых, что баннер (7199999 — «2 ч» в обоих) */ /* ПDH1659D15-NF03: часы, не «60/90 мин» и не недостигнутые 24 ч */ if (ms > 3660 * 86400000) return 'реже раза в 10 лет'; /* DH0146D17-ZLU05 кап длины подписи, как баннер */ const dRawWV = Math.round(ms / 8640000) / 10; const dWV = Number.isInteger(dRawWV) && dRawWV * 86400000 > ms ? Math.floor(ms / 8640000) / 10 : dRawWV; return ms === 86400000 ? 'раз в 1 день' : 'раз в ' + dWV.toLocaleString('ru-RU', { minimumFractionDigits: dWV === 1 ? 1 : 0, maximumFractionDigits: 1 }) + ' дн.'; /* П28OQ28-OQ01: точный день только при ровно сутках, 1,04 суток — «1,0 дн.»; ПDH1659D15-NF03 группировка тысяч дней */ }
 // 2.2.7 (п.9): пороги цветов виджета — из настроек (null = дефолты).
 // Действуют только в виджете/его настройках, не в полном окне.
 function widgetColorThresholds(kind, def) {
@@ -2075,7 +2075,7 @@ function widgetColorThresholds(kind, def) {
     const t = S && S.settings && S.settings.widgetColorThresholds;
     if (!t || !Array.isArray(t[kind]) || t[kind].length !== 4) return def;
     const v = t[kind].slice(); /* DH0006D17-ZKS10 false/''/строка — не порог 0 */
-    if (v.some((x) => typeof x !== 'number' || !isFinite(x) || x < 0 || x > (kind === 'damage' ? 30000 : 100) || (kind === 'damage' && !Number.isInteger(x)))) return def;
+    if (v.some((x) => typeof x !== 'number' || !Number.isFinite(x) || x < 0 || x > (kind === 'damage' ? 30000 : 100) || (kind === 'damage' && !Number.isInteger(x)))) return def;
     // ПDN3-230: пороги обязаны строго убывать, иначе шкала цветов
     // врёт (фиолетовый с 10%) — возвращаем дефолты.
     if (!(v[0] > v[1] && v[1] > v[2] && v[2] > v[3])) return def;
@@ -2147,10 +2147,10 @@ function scaleInk(c){
 }
 function winrateColor(w){
   const th = widgetColorThresholds('winrate', [70, 60, 50, 40]);
-  if (typeof w !== 'number' || !isFinite(w) || w < 0 || w > 100) return scaleInk('#e8edf3'); // ПDN3-230 + DH0909-DG07: Infinity/bool/>100% — нейтральный
+  if (typeof w !== 'number' || !Number.isFinite(w) || w < 0 || w > 100) return scaleInk('#e8edf3'); // ПDN3-230 + DH0909-DG07: Infinity/bool/>100% — нейтральный
   // DH1719-LQ06: цвет по показанной цифре (pct, 2 знака с защитой краёв):
   // 59,996 печатается «60,00%» и красится полосой 60, а не 50.
-  if (w < 100) w = Math.min(99.99, Number(fmtDec230(w, 2).replace(/^[<>]/, '').replace(',', '.')) /* DH2006D16-ZHX03 */); // П29RG29-RG06 цвет по напечатанной цифре: десятичный half-up, не двоичный toFixed
+  if (w < 100) w = Math.min(99.99, +fmtDec230(w, 2).replace(/^[<>]/, '').replace(',', '.') /* DH2006D16-ZHX03 */); // П29RG29-RG06 цвет по напечатанной цифре: десятичный half-up, не двоичный toFixed
   if (typeof PremiumLook!=='undefined' && typeof S!=='undefined' && S && S.settings && S.settings.colorblind) return scaleInk(PremiumLook.cbScale(w, th, effectiveColorScheme())); // П28JI-ZS01 cb-цифры подгоняются к фону своей палитры до 4,5:1
   if (w>=th[0]) return scaleInk('#b07dff');
   if (w>=th[1]) return scaleInk('#5aa2ff');
@@ -2166,7 +2166,7 @@ function winrateColor(w){
 // бои 50000/30000/10000/1000 (меньше 1000 — красный).
 function damageColor(d){
   const th = widgetColorThresholds('damage', [2200, 1800, 1400, 1000]);
-  if (typeof d !== 'number' || !isFinite(d) || d < 0 || d > 20000) return scaleInk('#e8edf3'); // ПDN3-230 + DH0909-DG07
+  if (typeof d !== 'number' || !Number.isFinite(d) || d < 0 || d > 20000) return scaleInk('#e8edf3'); // ПDN3-230 + DH0909-DG07
   d = Math.round(d); // П25BX-NZ01: цвет по напечатанной цифре, как винрейт LQ06
   if (typeof PremiumLook!=='undefined' && typeof S!=='undefined' && S && S.settings && S.settings.colorblind) return scaleInk(PremiumLook.cbScale(d, th, effectiveColorScheme())); // П28JI-ZS01 cb-цифры подгоняются к фону своей палитры до 4,5:1
   if (d>=th[0]) return scaleInk('#b07dff');
@@ -2176,7 +2176,7 @@ function damageColor(d){
   return scaleInk('#ff6b6b');
 }
 function battlesColor(b){
-  if (typeof b !== 'number' || !isFinite(b) || b < 0) return scaleInk('#e8edf3'); // Infinity/строка/bool — нейтральный, не фиолетовый рекорд
+  if (typeof b !== 'number' || !Number.isFinite(b) || b < 0) return scaleInk('#e8edf3'); // Infinity/строка/bool — нейтральный, не фиолетовый рекорд
   b = Math.round(b); if (b > Number.MAX_SAFE_INTEGER) return scaleInk('#e8edf3'); // DH2226D16-ZJS01 цвет по напечатанной цифре fmt, прочерк нейтрален
   if (typeof PremiumLook!=='undefined' && typeof S!=='undefined' && S && S.settings && S.settings.colorblind) return scaleInk(PremiumLook.cbScale(b, [50000, 30000, 10000, 1000], effectiveColorScheme())); // П28JI-ZS01 cb-цифры подгоняются к фону своей палитры до 4,5:1
   if (b>=50000) return scaleInk('#b07dff');
@@ -2186,8 +2186,8 @@ function battlesColor(b){
   return scaleInk('#ff6b6b');
 }
 function accColor(a){
-  if (typeof a !== 'number' || !isFinite(a) || a < 0 || a > 100) return scaleInk('#e8edf3'); // точность >100% невозможна
-  if (a < 100) a = Math.min(99.99, Number(fmtDec230(a, 2).replace(/^[<>]/, '').replace(',', '.')) /* DH2006D16-ZHX03 */); // П25BX-NZ01 + П29RG29-RG06
+  if (typeof a !== 'number' || !Number.isFinite(a) || a < 0 || a > 100) return scaleInk('#e8edf3'); // точность >100% невозможна
+  if (a < 100) a = Math.min(99.99, +fmtDec230(a, 2).replace(/^[<>]/, '').replace(',', '.') /* DH2006D16-ZHX03 */); // П25BX-NZ01 + П29RG29-RG06
   if (typeof PremiumLook!=='undefined' && typeof S!=='undefined' && S && S.settings && S.settings.colorblind) return scaleInk(PremiumLook.cbScale(a, [85, 80, 70, 60], effectiveColorScheme())); // П28JI-ZS01 cb-цифры подгоняются к фону своей палитры до 4,5:1
   if (a>=85) return scaleInk('#b07dff');
   if (a>=80) return scaleInk('#5aa2ff');
@@ -2196,8 +2196,8 @@ function accColor(a){
   return scaleInk('#ff6b6b');
 }
 function survColor(v){
-  if (typeof v !== 'number' || !isFinite(v) || v < 0 || v > 100) return scaleInk('#e8edf3'); // выживаемость >100% невозможна
-  if (v < 100) v = Math.min(99.99, Number(fmtDec230(v, 2).replace(/^[<>]/, '').replace(',', '.')) /* DH2006D16-ZHX03 */); // П25BX-NZ01 + П29RG29-RG06
+  if (typeof v !== 'number' || !Number.isFinite(v) || v < 0 || v > 100) return scaleInk('#e8edf3'); // выживаемость >100% невозможна
+  if (v < 100) v = Math.min(99.99, +fmtDec230(v, 2).replace(/^[<>]/, '').replace(',', '.') /* DH2006D16-ZHX03 */); // П25BX-NZ01 + П29RG29-RG06
   if (typeof PremiumLook!=='undefined' && typeof S!=='undefined' && S && S.settings && S.settings.colorblind) return scaleInk(PremiumLook.cbScale(v, [55, 50, 45, 35], effectiveColorScheme())); // П28JI-ZS01 cb-цифры подгоняются к фону своей палитры до 4,5:1
   if (v>=55) return scaleInk('#b07dff');
   if (v>=50) return scaleInk('#5aa2ff');
@@ -2336,7 +2336,7 @@ function soundSeenGet(k){ try { return localStorage.getItem('blitzSoundSeen:' + 
 function soundSeenSet(k, v){ try { localStorage.setItem('blitzSoundSeen:' + k, String(v)); } catch(e){ noteSwallowedError(e); } }
 // AB26: переживает перезагрузку рендерера — звук боя/обновления не повторяется.
 let lastSoundUpdateVersion = soundSeenGet('update');
-let lastBattleId = Number(soundSeenGet('battle')) || 0;
+let lastBattleId = +soundSeenGet('battle') || 0;
 // CB01/CB02/CB10-230: звук боя/обновления играет только главное окно
 // (soundOwner), сразу при приходе state, а не в render(): виджет и его
 // настройки не дублируют звук, открытая модалка не задерживает cue,
@@ -2695,7 +2695,7 @@ function modalFocusableExe(open){
     });
 }
 document.addEventListener('keydown', (e) => { const itemVT = e.target && e.target.closest ? e.target.closest('.ach-item') : null; if (!itemVT || e.ctrlKey || e.metaKey || e.altKey || e.shiftKey || e.isComposing) return; const gridVT = itemVT.closest('.ach-grid'); if (!gridVT) return; const itemsVT = Array.from(gridVT.querySelectorAll('.ach-item')); const iVT = itemsVT.indexOf(itemVT); if (iVT < 0) return; const colsVT = Math.max(1, itemsVT.filter((x) => x.offsetTop === itemsVT[0].offsetTop).length); const stepVT = { ArrowRight: 1, ArrowLeft: -1, ArrowDown: colsVT, ArrowUp: -colsVT, PageDown: 10, PageUp: -10 }[e.key]; if (stepVT == null && e.key !== 'Home' && e.key !== 'End') return; e.preventDefault(); const nextVT = itemsVT[e.key === 'Home' ? 0 : e.key === 'End' ? itemsVT.length - 1 : Math.max(0, Math.min(itemsVT.length - 1, iVT + stepVT))]; itemsVT.forEach((x) => { x.tabIndex = x === nextVT ? 0 : -1; }); nextVT.focus(); }); /* ПDH0526D16-VT02 одна Tab-остановка на сетку медалей, стрелки/Home/End/PageUp/PageDown по медалям */
-document.addEventListener('keydown', (e) => { const gridHW = e.target && e.target.closest ? e.target.closest('.heat-pos-grid') : null; if (!gridHW || e.ctrlKey || e.metaKey || e.altKey || e.shiftKey || e.isComposing) return; const cellsHW = Array.from(gridHW.querySelectorAll('[data-heatmap-cell]')); if (!cellsHW.length) return; const colsHW = Math.max(1, Number(gridHW.dataset.heatCols) || Math.round(Math.sqrt(cellsHW.length)) || 1); const stepHW = { ArrowRight: 1, ArrowLeft: -1, ArrowDown: colsHW, ArrowUp: -colsHW }[e.key]; if (stepHW == null && e.key !== 'Home' && e.key !== 'End') return; e.preventDefault(); const iHW = cellsHW.indexOf(document.activeElement); const nextHW = e.key === 'Home' ? 0 : e.key === 'End' ? cellsHW.length - 1 : iHW < 0 ? (stepHW > 0 ? 0 : cellsHW.length - 1) : Math.max(0, Math.min(cellsHW.length - 1, iHW + stepHW)); cellsHW[nextHW].focus(); }); /* DH0746D16-WW03 roving focus теплокарты позиций, как календарь web */
+document.addEventListener('keydown', (e) => { const gridHW = e.target && e.target.closest ? e.target.closest('.heat-pos-grid') : null; if (!gridHW || e.ctrlKey || e.metaKey || e.altKey || e.shiftKey || e.isComposing) return; const cellsHW = Array.from(gridHW.querySelectorAll('[data-heatmap-cell]')); if (!cellsHW.length) return; const colsHW = Math.max(1, +gridHW.dataset.heatCols || Math.round(Math.sqrt(cellsHW.length)) || 1); const stepHW = { ArrowRight: 1, ArrowLeft: -1, ArrowDown: colsHW, ArrowUp: -colsHW }[e.key]; if (stepHW == null && e.key !== 'Home' && e.key !== 'End') return; e.preventDefault(); const iHW = cellsHW.indexOf(document.activeElement); const nextHW = e.key === 'Home' ? 0 : e.key === 'End' ? cellsHW.length - 1 : iHW < 0 ? (stepHW > 0 ? 0 : cellsHW.length - 1) : Math.max(0, Math.min(cellsHW.length - 1, iHW + stepHW)); cellsHW[nextHW].focus(); }); /* DH0746D16-WW03 roving focus теплокарты позиций, как календарь web */
 document.addEventListener('focusin', (e) => { const itemVT = e.target && e.target.closest ? e.target.closest('.ach-item') : null; if (!itemVT) return; const gridVT = itemVT.closest('.ach-grid'); if (gridVT) gridVT.querySelectorAll('.ach-item').forEach((x) => { x.tabIndex = x === itemVT ? 0 : -1; }); }); /* ПDH0526D16-VT02 roving следует за фокусом медали */
 // ПZ2-230: Escape закрывает только верхний слой стека, не всё сразу.
 function closeTopModalExe(){
@@ -3098,7 +3098,7 @@ function persistUiZoom230(){
 function syncUiZoomFromSettings230(){
   if (!(typeof MODE !== 'undefined' && MODE === 'full')) return; // П28NI28-NI01
   const v = S && S.settings ? S.settings.uiZoom : null;
-  if (typeof v === 'number' && isFinite(v) && v >= 0.5 && v <= 2) { if (Math.round(v * 100) / 100 !== __uiZoom) applyUiZoom(v, false); }
+  if (typeof v === 'number' && Number.isFinite(v) && v >= 0.5 && v <= 2) { if (Math.round(v * 100) / 100 !== __uiZoom) applyUiZoom(v, false); }
   else persistUiZoom230(); // legacy: локальный масштаб принимается в settings, а не сбрасывается
 }
 function applyUiNarrow(){
@@ -3120,7 +3120,7 @@ function applyUiZoom(z, announce){
   const __zp = document.getElementById('btnUiZoomPlus'); if (__zp) setAriaDisabled(__zp, __uiZoom >= 2);
   const __zr = document.getElementById('btnUiZoomReset'); if (__zr) setAriaDisabled(__zr, __uiZoom === 1);
   // DH1534-JG02: смена зума окна настроек перекомпенсирует превью виджета.
-  try { const __sc = document.getElementById('wSetScale'); const __app = document.getElementById('app'); if (__sc && __app && typeof IS_WIDGET_SETTINGS !== 'undefined' && IS_WIDGET_SETTINGS) __app.style.zoom = String((Number(__sc.value) / 100) / (__uiZoom || 1)); } catch (e) { noteSwallowedError(e); }
+  try { const __sc = document.getElementById('wSetScale'); const __app = document.getElementById('app'); if (__sc && __app && typeof IS_WIDGET_SETTINGS !== 'undefined' && IS_WIDGET_SETTINGS) __app.style.zoom = String((+__sc.value / 100) / (__uiZoom || 1)); } catch (e) { noteSwallowedError(e); }
 }
 if (typeof MODE !== 'undefined') {
   if (MODE !== 'widget') applyUiZoom(__uiZoom, false); // DH1029D16-ZAW05 плашка масштабируется widgetScale, не uiZoom
@@ -3190,7 +3190,7 @@ document.addEventListener('keydown', (e)=>{
   if (e.key !== 'Enter' || e.keyCode === 229 || e.isComposing || /* П29QM29-QM01 IME */ e.ctrlKey || e.metaKey || e.altKey || e.shiftKey || e.repeat) return; // DH1519-JC05
   const t = e.target;
   if (t && t.closest && (t.closest('[data-th]') || /^inLab/.test(t.id || ''))) { e.preventDefault(); t.blur(); return; } // ПDH0244D16-TZ03 Enter подтверждает пороги и лабораторию коммитом blur/change
-  const btnId = t && t.id && Object.prototype.hasOwnProperty.call(ENTER_SEARCH_MAP, t.id) ? ENTER_SEARCH_MAP[t.id] : null;
+  const btnId = t && t.id && Object.hasOwn(ENTER_SEARCH_MAP, t.id) ? ENTER_SEARCH_MAP[t.id] : null;
   if (btnId === '') { e.preventDefault(); t.blur(); return; } // П28OG28-OG04: Enter подтверждает поле, change сохраняет как blur
   if (!btnId) return;
   if (btnId[0] === '@') { const f = document.getElementById(btnId.slice(1)); if (f) { e.preventDefault(); f.focus(); } return; } // П29SR29-SR02 Enter в уроне — фокус на выбор победы/поражения, результат не угадывается
@@ -3198,8 +3198,8 @@ document.addEventListener('keydown', (e)=>{
   if (btn && !isAriaDisabled(btn)) { e.preventDefault(); btn.click(); }
 });
 // ---- time formatting ----
-function fmtTime(s){ const v=(typeof s==='string'&&/^[+-]?(\d+(\.\d*)?|\.\d+)$/.test(s.trim()))?Number(s):s; if(typeof v!=='number'||!isFinite(v)) return '—'; if(v<0||v>=86400) return '—'; const t=Math.floor(v); /* П28LR28-LR04 граница суток до округления, 3599,6 не «60:00» */ return Math.floor(t/60) /* П25CY-RA10 сутки не 1440:00 */+':'+String(t%60).padStart(2,'0'); } // ПDH1439IR08: строгая строка как fmt, потолок суток — год секунд не «525600:00»
-function fmtDur(s){ const v=(typeof s==='string'&&/^[+-]?(\d+(\.\d*)?|\.\d+)$/.test(s.trim()))?Number(s):s; if(typeof v!=='number'||!isFinite(v)) return '—'; if(v<0||v>7*86400) return '—'; const t=Math.floor(v); /* П28LR28-LR04 тот же класс fmtDur */ const h=Math.floor(t/3600); return h+':'+String(Math.floor(t%3600/60)).padStart(2,'0')+':'+String(t%60).padStart(2,'0'); } // ПDH1439IR08: строгая строка как fmt, потолок недели сессии
+function fmtTime(s){ const v=(typeof s==='string'&&/^[+-]?(\d+(\.\d*)?|\.\d+)$/.test(s.trim()))?Number(s):s; if(typeof v!=='number'||!Number.isFinite(v)) return '—'; if(v<0||v>=86400) return '—'; const t=Math.floor(v); /* П28LR28-LR04 граница суток до округления, 3599,6 не «60:00» */ return Math.floor(t/60) /* П25CY-RA10 сутки не 1440:00 */+':'+String(t%60).padStart(2,'0'); } // ПDH1439IR08: строгая строка как fmt, потолок суток — год секунд не «525600:00»
+function fmtDur(s){ const v=(typeof s==='string'&&/^[+-]?(\d+(\.\d*)?|\.\d+)$/.test(s.trim()))?Number(s):s; if(typeof v!=='number'||!Number.isFinite(v)) return '—'; if(v<0||v>7*86400) return '—'; const t=Math.floor(v); /* П28LR28-LR04 тот же класс fmtDur */ const h=Math.floor(t/3600); return h+':'+String(Math.floor(t%3600/60)).padStart(2,'0')+':'+String(t%60).padStart(2,'0'); } // ПDH1439IR08: строгая строка как fmt, потолок недели сессии
 // ---- tank icons ---- Проверено 2026-12-09: BlitzKit big.webp — цветной
 // 3D-рендер всех 742 танков; small.webp — тёмный силуэт, не показывать.
 // WG hd_thumbnail есть только у 547 из 742. Цепочка: картинка WG ->
@@ -3288,7 +3288,7 @@ function nationFlagSvg(nation){
     other: '<rect width="18" height="12" fill="#292b2f"/><g stroke="#fbb814" stroke-width=".45"><line x1="0" y1="4.37" x2="18" y2="4.37"/><line x1="0" y1="5.74" x2="18" y2="5.74"/><line x1="0" y1="7.11" x2="18" y2="7.11"/><line x1="5.33" y1="0" x2="5.33" y2="12"/><line x1="6.53" y1="0" x2="6.53" y2="12"/><line x1="7.73" y1="0" x2="7.73" y2="12"/></g><path d="M 9 1.71 L 12.38 4.74 L 12.38 8.8 L 9 11.83 L 5.62 8.8 L 5.62 4.74 Z" fill="#292b2f" stroke="#fbb814" stroke-width=".45"/><path d="M 9.83 3.69 L 7.88 7.23 L 9.08 7.23 L 8.4 10.29 L 10.58 6.6 L 9.38 6.6 Z" fill="#fbb814"/>',
     unknown: '<rect width="18" height="12" fill="#5a6b7d"/><text x="9" y="9.5" font-size="8" font-weight="bold" fill="#fff" text-anchor="middle">?</text>'
   };
-  const natCanonZZ = typeof nation === 'string' ? nation.trim().toLowerCase() : nation; return '<svg class="tank-flag" viewBox="0 0 18 12" aria-hidden="true">' + t + (Object.prototype.hasOwnProperty.call(f, natCanonZZ) ? f[natCanonZZ] : f.unknown) + '</svg>'; // DH0926D16-ZZ04 // П23BC-ES04: прототипные ключи — unknown
+  const natCanonZZ = typeof nation === 'string' ? nation.trim().toLowerCase() : nation; return '<svg class="tank-flag" viewBox="0 0 18 12" aria-hidden="true">' + t + (Object.hasOwn(f, natCanonZZ) ? f[natCanonZZ] : f.unknown) + '</svg>'; // DH0926D16-ZZ04 // П23BC-ES04: прототипные ключи — unknown
 }
 // 2.2.0: значок класса техники — фигура как в игре:
 // ЛТ — ромб (контур), СТ — квадрат, ТТ — заполненный ромб,
@@ -3302,7 +3302,7 @@ function classIconSvg(type){
     SPG: '<rect x="2" y="2" width="10" height="10" fill="none" stroke="currentColor" stroke-width="1.8"/><circle cx="7" cy="7" r="1.8" fill="currentColor"/>'
   };
   const typeCanonZZ = typeof type === 'string' ? (Object.keys(shapes).find((k) => k.toLowerCase() === type.trim().toLowerCase()) || type) : type; // DH0926D16-ZZ04
-  const shape = (Object.prototype.hasOwnProperty.call(shapes, typeCanonZZ) ? shapes[typeCanonZZ] : null) || '<circle cx="7" cy="7" r="5" fill="none" stroke="currentColor" stroke-width="1.8"/>';
+  const shape = (Object.hasOwn(shapes, typeCanonZZ) ? shapes[typeCanonZZ] : null) || '<circle cx="7" cy="7" r="5" fill="none" stroke="currentColor" stroke-width="1.8"/>';
   return '<svg class="tank-class" viewBox="0 0 14 14" aria-hidden="true">' + shape + '</svg>'; // buyer-audit229: без <title> — не двоит текст чипа
 }
 // 2.2.0: знак классности (mark_of_mastery из tanks/stats) —
@@ -3346,10 +3346,10 @@ function masteryBadgeHtml(m, state, decorative){ // П23BC-ES06: decorative — 
   return `<img draggable="false" class="mastery-ic" src="${MASTERY_ICONS[v]}" alt="" role="img" aria-label="${escHtml(titles[v] + (state === 'contradiction' ? ' (второй источник API отстаёт — знак по максимуму источников, сырые значения в Настройки → Диагностика)' : ''))}" title="${escHtml(titles[v] + (state === 'contradiction' ? ' (второй источник API отстаёт — знак по максимуму источников, сырые значения в Настройки → Диагностика)' : ''))}" data-img-err="mastery" data-mastery="${v}">`;
 }
 function masteryStaleHtml(r){ if(!r || !r.masteryStale) return ''; const d = r.masteryAt ? fmtDateOnly(r.masteryAt) : '—'; const when = d && d !== '—' ? d : 'ранее'; const label = 'Последний известный знак от ' + when + ' — живые данные сейчас недоступны'; return ' <span style="color:var(--warn-ink)" title="' + escHtml(label) + '"><span aria-hidden="true">~</span><span class="sr-only">' + escHtml(label) + '</span></span>'; } // ПDH1226D16-ZCM04 устаревший знак помечен в exe и web одинаково
-function tankNationClassText(r){ if(!r) return ''; const own=(o,k)=>Object.prototype.hasOwnProperty.call(o,k)?o[k]:null; const natZZ=typeof r.nation==='string'?r.nation.trim().toLowerCase():r.nation; const tnZZ={heavyTank:'ТТ — тяжёлый танк',mediumTank:'СТ — средний танк',lightTank:'ЛТ — лёгкий танк','AT-SPG':'ПТ — противотанковая САУ',SPG:'САУ — артиллерия'}; const typeZZ=typeof r.type==='string'?(Object.keys(tnZZ).find((k)=>k.toLowerCase()===r.type.trim().toLowerCase())||r.type):r.type; return [r.nation?(own(NATION_NAMES,natZZ)||r.nation):'', r.type?(own(tnZZ,typeZZ)||r.type):''].filter(Boolean).join(' · '); } // П29PZ29DH2104-PZ04 + DH0926D16-ZZ04
+function tankNationClassText(r){ if(!r) return ''; const own=(o,k)=>Object.hasOwn(o,k)?o[k]:null; const natZZ=typeof r.nation==='string'?r.nation.trim().toLowerCase():r.nation; const tnZZ={heavyTank:'ТТ — тяжёлый танк',mediumTank:'СТ — средний танк',lightTank:'ЛТ — лёгкий танк','AT-SPG':'ПТ — противотанковая САУ',SPG:'САУ — артиллерия'}; const typeZZ=typeof r.type==='string'?(Object.keys(tnZZ).find((k)=>k.toLowerCase()===r.type.trim().toLowerCase())||r.type):r.type; return [r.nation?(own(NATION_NAMES,natZZ)||r.nation):'', r.type?(own(tnZZ,typeZZ)||r.type):''].filter(Boolean).join(' · '); } // П29PZ29DH2104-PZ04 + DH0926D16-ZZ04
 function tankBadgesHtml(r){
   if(!r || (!r.nation && !r.type)) return '';
-  const ownE = (o, k) => Object.prototype.hasOwnProperty.call(o, k) ? o[k] : null; // П23BC-ES04
+  const ownE = (o, k) => Object.hasOwn(o, k) ? o[k] : null; // П23BC-ES04
   const natZZ = typeof r.nation === 'string' ? r.nation.trim().toLowerCase() : r.nation; // DH0926D16-ZZ04 канон регистра один раз
   const typeNamesZZ = {heavyTank:'ТТ — тяжёлый танк',mediumTank:'СТ — средний танк',lightTank:'ЛТ — лёгкий танк','AT-SPG':'ПТ — противотанковая САУ',SPG:'САУ — артиллерия'};
   const typeZZ = typeof r.type === 'string' ? (Object.keys(typeNamesZZ).find((k) => k.toLowerCase() === r.type.trim().toLowerCase()) || r.type) : r.type;
@@ -3382,14 +3382,14 @@ function tankSubHtml(r){
   const parts = [];
   // П28LQ28-LQ06: нация/класс/уровень/id канонизируются, как фильтр и ТТХ: USSR/HeavyTank — именами, уровень вне 1..11 не печатается, тип — по каноническому id (049/tank_id/id).
   const natKey230 = typeof r.nation === 'string' ? r.nation.trim().toLowerCase() : r.nation;
-  if(r.nation) parts.push((Object.prototype.hasOwnProperty.call(NATION_NAMES, natKey230) ? NATION_NAMES[natKey230] : null)||r.nation); // П23BC-ES04
+  if(r.nation) parts.push((Object.hasOwn(NATION_NAMES, natKey230) ? NATION_NAMES[natKey230] : null)||r.nation); // П23BC-ES04
   let tier230 = typeof r.tier === 'number' ? r.tier : (typeof r.tier === 'string' && /^\d+$/.test(r.tier.trim()) ? Number(r.tier.trim()) : NaN);
   // П29PF29-PF06: известный по id танк берёт уровень из локальных ТТХ,
   // подпись не врёт «нет данных в энциклопедии» при частичной строке.
   if(!(Number.isInteger(tier230) && tier230 >= 1 && tier230 <= 15 /* DH0824D16-ZJ06 */)) { const kidT=tankIdFirstValidUU(r); /* DH1746D16-ZGA02 конфликт id — карантин */ const spT=(typeof window!=='undefined'&&window.TankSpecs&&window.TankSpecs.tanks&&kidT!=null&&Array.isArray(window.TankSpecs.tanks[kidT]))?window.TankSpecs.tanks[kidT]:null; const stT=spT?(typeof spT[10]==='number'?spT[10]:(typeof spT[10]==='string'&&/^\d+$/.test(spT[10].trim())?Number(spT[10].trim()):NaN)):NaN; if(Number.isInteger(stT)&&stT>=1&&stT<=15) tier230=stT; }
   if(Number.isInteger(tier230) && tier230 >= 1 && tier230 <= 15 /* DH0824D16-ZJ06 */) parts.push(ROMAN[tier230]||tier230);
   const typeKey230 = typeof r.type === 'string' ? (Object.keys(TYPE_NAMES).find((k) => k.toLowerCase() === r.type.trim().toLowerCase()) || r.type) : r.type;
-  if(r.type) parts.push((Object.prototype.hasOwnProperty.call(TYPE_NAMES, typeKey230) ? TYPE_NAMES[typeKey230] : null)||r.type);
+  if(r.type) parts.push((Object.hasOwn(TYPE_NAMES, typeKey230) ? TYPE_NAMES[typeKey230] : null)||r.type);
   const kindId230 = tankIdFirstValidUU(r); // DH1746D16-ZGA02
   const kindIC = (typeof window !== 'undefined' && window.TankSpecs && window.TankSpecs.tanks && kindId230 != null && Array.isArray(window.TankSpecs.tanks[kindId230])) ? window.TankSpecs.tanks[kindId230][11] : null; if(kindIC === 2) parts.push('коллекционный'); else if(kindIC === 1 || r.isPremium === true) parts.push('премиумный'); // П23BH-FD01 + ПDH1059D15-YT03: коллекционный не подписывается премиумным
   if(parts.length) return escHtml(parts.join(' · '));
@@ -3413,8 +3413,8 @@ function tankFilterBarHtml(scope){
   const f = tfNorm();
   const btn = (group, value, inner, title) => `<button type="button" class="tf-btn" data-tf-group="${group}" data-tf-value="${escHtml(String(value))}" data-tf-scope="${escHtml(scope || '')}" aria-pressed="${f[group].map(String).includes(String(value))}" aria-label="${escHtml(title)}" title="${escHtml(title)}">${inner}</button>`; // П26EB-230 (TY03): доступное имя кнопки фильтра, паритет web
   const tiers = TankFilter229.TIERS.map((t) => btn('tiers', t, ROMAN[t], 'Уровень ' + ROMAN[t])).join('');
-  const nations = TankFilter229.NATIONS.map((n) => btn('nations', n, (['china','european','france','germany','japan','other','uk','usa','ussr'].includes(n) ? '<img draggable="false" class="tank-flag" src="' + OFFLINE_FLAG(n) + '" alt="" width="18" height="12" data-img-err="remove">' : nationFlagSvg(n)) + escHtml((Object.prototype.hasOwnProperty.call(NATION_NAMES, n) ? NATION_NAMES[n] : null) || n), 'Нация: ' + ((Object.prototype.hasOwnProperty.call(NATION_NAMES, n) ? NATION_NAMES[n] : null) || n))).join('');
-  const types = TankFilter229.TYPES.map((t) => btn('types', t, classIconSvg(t) + escHtml((Object.prototype.hasOwnProperty.call(TYPE_NAMES, t) ? TYPE_NAMES[t] : null) || t), 'Класс: ' + ((Object.prototype.hasOwnProperty.call(TYPE_NAMES, t) ? TYPE_NAMES[t] : null) || t))).join('');
+  const nations = TankFilter229.NATIONS.map((n) => btn('nations', n, (['china','european','france','germany','japan','other','uk','usa','ussr'].includes(n) ? '<img draggable="false" class="tank-flag" src="' + OFFLINE_FLAG(n) + '" alt="" width="18" height="12" data-img-err="remove">' : nationFlagSvg(n)) + escHtml((Object.hasOwn(NATION_NAMES, n) ? NATION_NAMES[n] : null) || n), 'Нация: ' + ((Object.hasOwn(NATION_NAMES, n) ? NATION_NAMES[n] : null) || n))).join('');
+  const types = TankFilter229.TYPES.map((t) => btn('types', t, classIconSvg(t) + escHtml((Object.hasOwn(TYPE_NAMES, t) ? TYPE_NAMES[t] : null) || t), 'Класс: ' + ((Object.hasOwn(TYPE_NAMES, t) ? TYPE_NAMES[t] : null) || t))).join('');
   const roles = TankFilter229.ROLES.map((r) => btn('roles', r.key, escHtml(r.label), 'Роль по ТТХ (оценка): ' + r.label)).join('');
   const marks = [4, 3, 2, 1, 0].map((m) => btn('mastery', m, m ? masteryBadgeHtml(m, null, true) : 'Без знака', m ? TankFilter229.masteryInfo(m).label : 'Танки без знака классности')).join('');
   // Активный токен без статической кнопки (уровень XII+, будущая нация
@@ -3422,7 +3422,7 @@ function tankFilterBarHtml(scope){
   // чипом в своей строке и выключается тем же кликом — фильтр не
   // действует призраком, видимый только по кнопке сброса (паритет web).
   const extraTiers = f.tiers.filter((t) => !TankFilter229.TIERS.includes(t)).map((t) => btn('tiers', t, escHtml(ROMAN[t] || String(t)), 'Уровень ' + (ROMAN[t] || t) + ' (активный фильтр без кнопки в списке)')).join('');
-  const extraNations = f.nations.filter((n) => !TankFilter229.NATIONS.includes(n)).map((n) => btn('nations', n, escHtml((Object.prototype.hasOwnProperty.call(NATION_NAMES, n) ? NATION_NAMES[n] : null) || n), 'Нация: ' + ((Object.prototype.hasOwnProperty.call(NATION_NAMES, n) ? NATION_NAMES[n] : null) || n) + ' (активный фильтр без кнопки в списке)')).join('');
+  const extraNations = f.nations.filter((n) => !TankFilter229.NATIONS.includes(n)).map((n) => btn('nations', n, escHtml((Object.hasOwn(NATION_NAMES, n) ? NATION_NAMES[n] : null) || n), 'Нация: ' + ((Object.hasOwn(NATION_NAMES, n) ? NATION_NAMES[n] : null) || n) + ' (активный фильтр без кнопки в списке)')).join('');
   const extraTypes = f.types.filter((t) => !TankFilter229.TYPES.includes(t)).map((t) => { const typeKey = Object.keys(TYPE_NAMES).find((k) => k.toLowerCase() === String(t).toLowerCase()); const typeLabel = (typeKey && TYPE_NAMES[typeKey]) || t; return btn('types', t, escHtml(typeLabel), 'Класс: ' + typeLabel + ' (активный фильтр без кнопки в списке)'); }).join('');
   const queryActive = scope === 'vehicles' && typeof vehQuery !== 'undefined' && vehQuery.replace(/[^\p{L}\p{N}]/gu, '').replace(/[ьъ]/g, '') !== ''; // CY02-230 П27GK-XJ12: пробелы/пунктуация/«ь» — не активный поиск
   const active = TankFilter229.isActive(f) || queryActive;
@@ -3477,8 +3477,8 @@ function coach229Html(){
       const useSes=ses.filter(r=>typeof r.win==='boolean').length>=10||!results.some(r=>typeof r.win==='boolean');
       const known=(useSes?ses:results).filter(r=>typeof r.win==='boolean').slice().sort((a,b)=>(a.ts||0)-(b.ts||0));
       const wins=known.filter(r=>r.win).length;
-      let priorRaw=(S.career&&typeof S.career.winrate==='number'&&isFinite(S.career.winrate))?S.career.winrate/100:(S.career&&S.career.wins!=null&&(S.career.regularBattles||S.career.battles))?S.career.wins/(S.career.regularBattles||S.career.battles):null;
-      const priorIsCareer=priorRaw!=null && isFinite(priorRaw);
+      let priorRaw=(S.career&&typeof S.career.winrate==='number'&&Number.isFinite(S.career.winrate))?S.career.winrate/100:(S.career&&S.career.wins!=null&&(S.career.regularBattles||S.career.battles))?S.career.wins/(S.career.regularBattles||S.career.battles):null;
+      const priorIsCareer=priorRaw!=null && Number.isFinite(priorRaw);
       let prior=priorIsCareer?Math.min(0.99,Math.max(0.01,priorRaw)):0.5;
       const bayes=known.length?A.bayesShrinkRate(wins,known.length,{priorRate:prior,priorWeight:30}):null;
       const cusum=known.length?A.cusumWinShift(known.map(r=>r.win),{baseline:prior}):null;
@@ -3758,7 +3758,7 @@ function kpiNum(txt){
     norm = /^\d{1,3}(\.\d{3}){2,}$/.test(tok) ? tok.replace(/\./g, '') : tok;
   } else norm = tok;
   const n = sign * parseFloat(norm);
-  return isFinite(n) ? n : null;
+  return Number.isFinite(n) ? n : null;
 }
 function snapshotKpi(){
   if(afxReduced()) return null;
@@ -3989,7 +3989,7 @@ function showLoadError(msg){
 }
 let lastRenderedStateSig = null; // 2.2.6: подпись последнего отрендеренного состояния — пропуск пустой перерисовки (см. stateSig перед requestRender).
 window.blitz.onState((s)=>{ if (s && s.soundCue) { maybePlaySoundCues(s).then((played)=>{ try { if (window.blitz.soundCueAck) window.blitz.soundCueAck({ battleId: s.lastBattle && s.lastBattle.id ? s.lastBattle.id : null, updateVersion: s.updateAvailable && s.updateAvailable.version ? s.updateAvailable.version : null, playedBattle: played ? played.battle : null, playedUpdate: played ? played.update : null /* DH0624-VH02: null/defer не схлопываются в false */ }); } catch(e){ noteSwallowedError(e); } }); return; } /* EC06-230: ack доставки трей-cue */ maybePlaySoundCues(s); stateLoadGen += 1; if(document.hidden && !IS_WIDGET && !IS_WIDGET_SETTINGS){ globalThis.__nb28PendingState = s; if(!renderDeferred) renderDeferredAt = Date.now(); renderDeferred = true; return; } /* П28NB28-NB07: скрытое главное окно подпись/derive откладывает, звук выше сохранён */ globalThis.__nb28PendingState = null; S=mergeHeavyQG(applyRendererOffline(deriveTopTanks(s))); /* П29QG29-QG07/QG08 */ /* П26EJ-UV09 */ vehResetForAccount(S); applyWindowTitle(); try{ wZoneInteractive = null; wSyncClickThroughZone(wLastPointerEvent); }catch(e){ noteSwallowedError(e); } /* DH1544-JM01: main переприменяет ignore на всё окно при любом applyWidgetSettings (док/масштаб/дисплеи), а не только при смене click-through/прозрачности — кэш зоны сбрасываем на каждый broadcast, иначе кнопки мертвы под неподвижным курсором */ /* DH0804-BJ01: main переприменил ignoreMouseEvents — кэш зоны не врёт */ if(IS_WIDGET || IS_WIDGET_SETTINGS){ try{ const __opEu05 = S.widgetOpacity; const __hoverOpEu05 = wHover ? 1 : __opEu05; applyWidgetBackground(__hoverOpEu05 === 1 && __opEu05 > 0 && __opEu05 < 1 && !widgetSettingsOpen && !w2ReducedMotion() && !(S.settings && S.settings.widgetClickThrough) ? 1 : __opEu05); /* DH1029-EU05 hover не сбрасывается broadcast */ applyWidgetStatsOpacity(S.settings && S.settings.widgetStatsOpacity); }catch(e){ noteSwallowedError(e);} if (IS_WIDGET) widgetAutoPhaseTick(); } /* 2.2.7 (п.4): окно настроек — то же превью, без авто-фазы — блочный комментарий: строка однострочная */ const __sig = stateSig(s); if(lastRenderedStateSig !== null && __sig !== '' && __sig === lastRenderedStateSig){ updateVolatileTimes(); applyBgFx(); return; } if (tryPatchVehiclesTick(__sig)) { applyBgFx(); ensureHeavyQG(); return; } if(tryPatchDiagnosticsLive()){ if(!renderDeferred) renderDeferredAt=Date.now(); renderDeferred=true; applyBgFx(); ensureHeavyQG(); return; } requestRender(__sig); applyBgFx(); ensureHeavyQG(); });
-window.blitz.onUpdateProgress((p)=>{ const upPct=(p&&typeof p==='object')?p.percent:p; const b=document.getElementById('updBar'); const upClamped=(typeof upPct==='number'&&isFinite(upPct)?Math.max(0, Math.min(100, upPct)):0); if(b) b.style.width=upClamped+'%'; const upProg=document.getElementById('updProg'); if(upProg) upProg.setAttribute('aria-valuenow', String(Math.round(upClamped*10)/10)); /* П29SB29-SB07 */ const t=document.getElementById('updPct'); const upTxt=(typeof upPct==='number'&&isFinite(upPct))?String(Math.round(upPct*10)/10).replace('.', uiLocale() === 'en-US' ? '.' : ',')+'%':'—'; if(t) t.textContent=(p&&typeof p==='object'&&p.detail)?(p.detail+' — '+upTxt):('Скачивание обновления: '+upTxt); });
+window.blitz.onUpdateProgress((p)=>{ const upPct=(p&&typeof p==='object')?p.percent:p; const b=document.getElementById('updBar'); const upClamped=(typeof upPct==='number'&&Number.isFinite(upPct)?Math.max(0, Math.min(100, upPct)):0); if(b) b.style.width=upClamped+'%'; const upProg=document.getElementById('updProg'); if(upProg) upProg.setAttribute('aria-valuenow', String(Math.round(upClamped*10)/10)); /* П29SB29-SB07 */ const t=document.getElementById('updPct'); const upTxt=(typeof upPct==='number'&&Number.isFinite(upPct))?String(Math.round(upPct*10)/10).replace('.', uiLocale() === 'en-US' ? '.' : ',')+'%':'—'; if(t) t.textContent=(p&&typeof p==='object'&&p.detail)?(p.detail+' — '+upTxt):('Скачивание обновления: '+upTxt); });
 
 let wnOpen = false; let wnOpenGen = 0; // ПDH0849-WM08 поколение открытия // transient: "Что нового" history modal open
 let setOpen = false; let setOpenGen = 0; // ПDH0849-WM08 // transient: settings modal open (gear in the header)
@@ -4154,7 +4154,7 @@ function stateSig(s){
     const hashDeep = (v, h, depth) => {
       if (v == null || depth > 6) return Math.imul(h ^ 0x9e37, 0x01000193) >>> 0;
       if (typeof v !== 'object') { // П25CJ-PH04: хэш примитива без промежуточной строки
-        if (typeof v === 'number') { h = Math.imul(h ^ 0x6e, 0x01000193) >>> 0; if (Number.isNaN(v)) return Math.imul(h ^ 0x7f01, 0x01000193) >>> 0; if (!isFinite(v)) return Math.imul(h ^ (v > 0 ? 0x7f02 : 0x7f03), 0x01000193) >>> 0; if (Object.is(v, -0)) return Math.imul(h ^ 0x7f04, 0x01000193) >>> 0; const iv = Math.trunc(v); h = Math.imul(h ^ (iv >>> 0), 0x01000193) >>> 0; h = Math.imul(h ^ (Math.floor(Math.abs(iv) / 4294967296) >>> 0), 0x01000193) >>> 0; const frac = Math.round(Math.abs(v - iv) * 1e9); return Math.imul(h ^ frac ^ (v < 0 ? 0x8000 : 0), 0x01000193) >>> 0; }
+        if (typeof v === 'number') { h = Math.imul(h ^ 0x6e, 0x01000193) >>> 0; if (Number.isNaN(v)) return Math.imul(h ^ 0x7f01, 0x01000193) >>> 0; if (!Number.isFinite(v)) return Math.imul(h ^ (v > 0 ? 0x7f02 : 0x7f03), 0x01000193) >>> 0; if (Object.is(v, -0)) return Math.imul(h ^ 0x7f04, 0x01000193) >>> 0; const iv = Math.trunc(v); h = Math.imul(h ^ (iv >>> 0), 0x01000193) >>> 0; h = Math.imul(h ^ (Math.floor(Math.abs(iv) / 4294967296) >>> 0), 0x01000193) >>> 0; const frac = Math.round(Math.abs(v - iv) * 1e9); return Math.imul(h ^ frac ^ (v < 0 ? 0x8000 : 0), 0x01000193) >>> 0; }
         if (typeof v === 'boolean') return Math.imul(h ^ (v ? 0x62 : 0x63), 0x01000193) >>> 0;
         const str = typeof v === 'string' ? v : String(v); h = Math.imul(h ^ (0x73 + str.length), 0x01000193) >>> 0; for (let i = 0; i < str.length; i++) h = Math.imul(h ^ str.charCodeAt(i), 0x01000193) >>> 0; return h;
       }
@@ -4167,7 +4167,7 @@ function stateSig(s){
       const step = (x) => { h1 = Math.imul(h1 ^ x, 0x01000193) >>> 0; h2 = Math.imul(h2 ^ x, 0x01000193) >>> 0; };
       if (v == null || depth > 6) { step(0x9e37); return [h1, h2]; }
       if (typeof v !== 'object') {
-        if (typeof v === 'number') { step(0x6e); if (Number.isNaN(v)) { step(0x7f01); return [h1, h2]; } if (!isFinite(v)) { step(v > 0 ? 0x7f02 : 0x7f03); return [h1, h2]; } if (Object.is(v, -0)) { step(0x7f04); return [h1, h2]; } const iv = Math.trunc(v); step(iv >>> 0); step(Math.floor(Math.abs(iv) / 4294967296) >>> 0); step(Math.round(Math.abs(v - iv) * 1e9) ^ (v < 0 ? 0x8000 : 0)); return [h1, h2]; }
+        if (typeof v === 'number') { step(0x6e); if (Number.isNaN(v)) { step(0x7f01); return [h1, h2]; } if (!Number.isFinite(v)) { step(v > 0 ? 0x7f02 : 0x7f03); return [h1, h2]; } if (Object.is(v, -0)) { step(0x7f04); return [h1, h2]; } const iv = Math.trunc(v); step(iv >>> 0); step(Math.floor(Math.abs(iv) / 4294967296) >>> 0); step(Math.round(Math.abs(v - iv) * 1e9) ^ (v < 0 ? 0x8000 : 0)); return [h1, h2]; }
         if (typeof v === 'boolean') { step(v ? 0x62 : 0x63); return [h1, h2]; }
         const str = typeof v === 'string' ? v : String(v); step(0x73 + str.length); for (let i = 0; i < str.length; i++) step(str.charCodeAt(i)); return [h1, h2];
       }
@@ -4710,13 +4710,13 @@ function ringAnimCls(key){
   return ' ring-anim';
 }
 function pctRingHtml(v, color, label, size, extraCls){
-  const has = typeof v === 'number' && isFinite(v) && v >= 0 && v <= 100;
+  const has = typeof v === 'number' && Number.isFinite(v) && v >= 0 && v <= 100;
   if (!has) return ''; // нет данных — кольца нет, а не пустой трек
   // П23BR-GE04: цвет — только валидный (hex/rgb/hsl/имя/var), размер —
   // конечное число в разумном диапазоне; сырьё в атрибуты не идёт.
   const colOk = (c) => { if (typeof c !== 'string') return false; const t = c.trim(); if (/^transparent$/i.test(t)) return false; const rgb = /^rgba?\(\s*((?:[0-9]+(?:\.[0-9]+)?|\.[0-9]+)%?)(\s*,\s*|\s+)((?:[0-9]+(?:\.[0-9]+)?|\.[0-9]+)%?)(\s*,\s*|\s+)((?:[0-9]+(?:\.[0-9]+)?|\.[0-9]+)%?)(?:(\s*,\s*|\s*\/\s*)((?:[0-9]+(?:\.[0-9]+)?|\.[0-9]+)%?))?\s*\)$/i.exec(t); /* П29OV29-OV04 + DH1954D16-ZHU02 грамматика CSS: разделители одного синтаксиса, единицы одного вида */ if (rgb) return rgb[2].includes(',') === rgb[4].includes(',') && (rgb[6] == null || rgb[2].includes(',') === rgb[6].includes(',')) && rgb[1].endsWith('%') === rgb[3].endsWith('%') && rgb[3].endsWith('%') === rgb[5].endsWith('%') && [rgb[1], rgb[3], rgb[5]].every((x) => x.endsWith('%') ? parseFloat(x) <= 100 : parseFloat(x) <= 255) && (rgb[7] == null || (rgb[7].endsWith('%') ? parseFloat(rgb[7]) >= 5 && parseFloat(rgb[7]) <= 100 : parseFloat(rgb[7]) >= 0.05 && parseFloat(rgb[7]) <= 1)) /* П29RD29-RD02 */; const hsl = /^hsla?\(\s*[+-]?(?:[0-9]+(?:\.[0-9]+)?|\.[0-9]+)(?:e[+-]?[0-9]+)?(?:deg|grad|rad|turn)?(\s*,\s*|\s+)((?:[0-9]+(?:\.[0-9]+)?|\.[0-9]+))%(\s*,\s*|\s+)((?:[0-9]+(?:\.[0-9]+)?|\.[0-9]+))%(?:(\s*,\s*|\s*\/\s*)((?:[0-9]+(?:\.[0-9]+)?|\.[0-9]+)%?))?\s*\)$/i.exec(t); /* П29OV29-OV04 + DH1954D16-ZHU02 */ if (hsl) return hsl[1].includes(',') === hsl[3].includes(',') && (hsl[5] == null || hsl[1].includes(',') === hsl[5].includes(',')) && parseFloat(hsl[2]) <= 100 && parseFloat(hsl[4]) <= 100 && (hsl[6] == null || (hsl[6].endsWith('%') ? parseFloat(hsl[6]) >= 5 && parseFloat(hsl[6]) <= 100 : parseFloat(hsl[6]) >= 0.05 && parseFloat(hsl[6]) <= 1)) /* П29RD29-RD02 */; return (/^(#(?:[0-9a-fA-F]{3}|[0-9a-fA-F]{6})|var\(--[a-zA-Z0-9-]+\))$/.test(t) || (/^#(?:[0-9a-fA-F]{4}|[0-9a-fA-F]{8})$/.test(t) && (t.length === 5 ? parseInt(t[4], 16) >= 1 : parseInt(t.slice(7), 16) >= 13) /* П29RD29-RD02 */)) /* ПDH2104D15-QB01 альфа 0 — невидимая дуга */ || 'aliceblue antiquewhite aqua aquamarine azure beige bisque black blanchedalmond blue blueviolet brown burlywood cadetblue chartreuse chocolate coral cornflowerblue cornsilk crimson cyan darkblue darkcyan darkgoldenrod darkgray darkgreen darkgrey darkkhaki darkmagenta darkolivegreen darkorange darkorchid darkred darksalmon darkseagreen darkslateblue darkslategray darkslategrey darkturquoise darkviolet deeppink deepskyblue dimgray dimgrey dodgerblue firebrick floralwhite forestgreen fuchsia gainsboro ghostwhite gold goldenrod gray green greenyellow grey honeydew hotpink indianred indigo ivory khaki lavender lavenderblush lawngreen lemonchiffon lightblue lightcoral lightcyan lightgoldenrodyellow lightgray lightgreen lightgrey lightpink lightsalmon lightseagreen lightskyblue lightslategray lightslategrey lightsteelblue lightyellow lime limegreen linen magenta maroon mediumaquamarine mediumblue mediumorchid mediumpurple mediumseagreen mediumslateblue mediumspringgreen mediumturquoise mediumvioletred midnightblue mintcream mistyrose moccasin navajowhite navy oldlace olive olivedrab orange orangered orchid palegoldenrod palegreen paleturquoise palevioletred papayawhip peachpuff peru pink plum powderblue purple rebeccapurple red rosybrown royalblue saddlebrown salmon sandybrown seagreen seashell sienna silver skyblue slateblue slategray slategrey snow springgreen steelblue tan teal thistle tomato turquoise violet wheat white whitesmoke yellow yellowgreen'.split(' ').includes(t.toLowerCase()); }; // П24AS-LE11 + П24BB-ME11: banana/none и hsla-альфа>1 — не цвет дуги
   const col = colOk(color) ? color.trim() : '#5aa2ff';
-  const sz = typeof size === 'number' && isFinite(size) && size >= 16 && size <= 256 ? Math.round(size) : 64;
+  const sz = typeof size === 'number' && Number.isFinite(size) && size >= 16 && size <= 256 ? Math.round(size) : 64;
   const r = 26, c = 2 * Math.PI * r;
   const p = Math.max(0, Math.min(100, v));
   const off = p >= 100 ? 0 : c - (c * p / 100 <= 7 ? c * p / 100 : c * p / 100 - 7); // П29RD29-RD01 round-cap (7) в длине дуги, малая дуга butt ниже
@@ -4735,7 +4735,7 @@ function winrateRingHtml(wr){
 function gpiTripleRingHtml(g){
   if (!g || !Array.isArray(g.dimensions)) return '';
   // AR17-230: вне 0–100 — невозможное, кольца/цифры нет (как pctRingHtml), а не кламп 150→100.
-  const valid100 = (v) => (typeof v === 'number' && isFinite(v) && v >= 0 && v <= 100) ? v : null;
+  const valid100 = (v) => (typeof v === 'number' && Number.isFinite(v) && v >= 0 && v <= 100) ? v : null;
   const gpiVal = valid100(g.gpi);
   const dim = (id) => g.dimensions.find((d) => d && d.id === id);
   const dupDims = ['damage', 'survival'].filter((id) => g.dimensions.filter((d) => d && d.id === id).length > 1); // П24AS-LE12
@@ -4747,7 +4747,7 @@ function gpiTripleRingHtml(g){
   ].map((x) => Object.assign({}, x, { v: valid100(x.v) })).filter((x) => x.v != null);
   if (!rings.length) return '';
   const arc = (x) => { const c = 2 * Math.PI * x.r; const track = `<circle class="gpi-track" cx="48" cy="48" r="${x.r}" fill="none" stroke="#6b7f99" stroke-width="${x.w}"/>`; if (!(x.v > 0)) return track; /* П26EB-230 (TY03-0406): 0 без точки */ if (x.v < 0.5) return track + `<circle class="${x.cls}" cx="48" cy="${48 - x.r}" r="${x.w / 2}" fill="${x.color}"/>`; /* ZO01 */ /* П29OV29-OV07: <0,5 — осознанный маркер как pctRingHtml, не round-cap на проценты кольца */ const cap = c * x.v / 100 < x.w ? 'butt' : 'round'; /* П29OV29-OV07: cap не раздувает малую дугу */ return track + `<circle class="${x.cls}" cx="48" cy="48" r="${x.r}" fill="none" stroke="${x.color}" stroke-width="${x.w}" stroke-linecap="${cap}" stroke-dasharray="${c.toFixed(1)}" stroke-dashoffset="${(x.v >= 100 ? 0 : c - (c * x.v / 100 <= x.w ? c * x.v / 100 : c * x.v / 100 - x.w)).toFixed(2)}" transform="rotate(-90 48 48)"/>`; };
-  const legend = rings.map((x) => `<span><span class="${x.dot}" style="color:${x.color}">●</span> ${escHtml(x.label)}: <b>${(typeof x.v === 'number' && isFinite(x.v) && x.v >= 0 && x.v <= 100) ? fmt1(x.v) : '—'}</b></span>`).join(' · ');
+  const legend = rings.map((x) => `<span><span class="${x.dot}" style="color:${x.color}">●</span> ${escHtml(x.label)}: <b>${(typeof x.v === 'number' && Number.isFinite(x.v) && x.v >= 0 && x.v <= 100) ? fmt1(x.v) : '—'}</b></span>`).join(' · ');
   return `<div class="card" style="margin-top:14px"><h2 class="lab">🎯 GPI — индекс мастерства</h2><div style="display:flex;gap:14px;align-items:center;margin-top:10px"><svg class="gpi-rings" width="96" height="96" viewBox="0 0 96 96" role="img" aria-label="${rings.map((x) => x.label + ' ' + fmt1(x.v)).join(', ')}${dupDims.length ? ' (дубль измерения: ' + dupDims.join(', ') + ' — показано первое)' : ''}">${rings.map(arc).join('')}<text x="48" y="52" text-anchor="middle" fill="currentColor" font-size="${(gpiVal == null ? '—' : fmt1(gpiVal)).length >= 5 ? 10 : (gpiVal == null ? '—' : fmt1(gpiVal)).length === 4 ? 12 : 15}" font-weight="700">${(gpiVal == null ? '—' : fmt1(gpiVal))}</text></svg><div><div style="font-size:14px">${legend}</div><div class="hint" style="margin-top:6px">${rings.length === 3 ? 'Три кольца: общий индекс, урон и выживание' : 'Кольца: ' + rings.map((x) => x.label.toLowerCase()).join(', ')} (0–100). Данные — из GPI-модуля; нет данных — кольцо не показывается.</div></div></div></div>`;
 }
 
@@ -5329,8 +5329,8 @@ function renderInner(){
   // Боёв в сессии 0 — пилюль нет вообще.
   const sesPillOn = !rated && S.period === 'all' && ses && ses.battles > 0;
   // П23BW-GU10: пилюля только при известном итоге и физической базе.
-  const pctBaseOk = (v) => typeof v === 'number' && isFinite(v) && v >= 0 && v <= 100;
-  const capBaseOk = (v, cap) => typeof v === 'number' && isFinite(v) && v >= 0 && v <= cap;
+  const pctBaseOk = (v) => typeof v === 'number' && Number.isFinite(v) && v >= 0 && v <= 100;
+  const capBaseOk = (v, cap) => typeof v === 'number' && Number.isFinite(v) && v >= 0 && v <= cap;
   const heroWrPill = (sesPillOn && pctBaseOk(careerWinrate) && typeof ses.beforeWinrate === 'number' && ses.beforeWinrate >= 0 && ses.beforeWinrate <= 100) ? deltaPillHtml(careerWinrate - ses.beforeWinrate, 'pct', 'Изменение винрейта с начала сессии') : '';
   const heroBattlesPill = (sesPillOn && battlesCardValue != null) ? deltaPillHtml(ses.battles, 'int', 'Боёв сыграно в этой сессии') : '';
   const heroDmgPill = (sesPillOn && capBaseOk(careerDmg, 20000) && capBaseOk(ses.beforeAvgDamage, 20000)) ? deltaPillHtml(careerDmg - ses.beforeAvgDamage, 'int', 'Изменение среднего урона с начала сессии') : '';
@@ -6015,8 +6015,8 @@ function clanPreviewCardHtml(p){
 function bindClanMemberButtons(box, region, handlers){
   if(!box || !handlers) return;
   const clanGroupBusy = async (key, x, fn) => { if(guardedClickBusy.has(key) || isAriaDisabled(x)) return; guardedClickBusy.add(key); const group=[...box.querySelectorAll('button[data-id], button[data-view-id]')]; group.forEach(y=>setAriaDisabled(y, true)); try { await fn(); } finally { guardedClickBusy.delete(key); group.forEach(y=>{ if(y.isConnected) setAriaDisabled(y, false); }); } };
-  box.querySelectorAll('button[data-id]').forEach(x=>x.onclick=()=>clanGroupBusy('clan-pick', x, ()=>handlers.pick(Number(x.dataset.id), x.dataset.nick, region)));
-  box.querySelectorAll('button[data-view-id]').forEach(x=>x.onclick=()=>clanGroupBusy('clan-view', x, async()=>{ const t=x.textContent; x.textContent='…'; try { await handlers.view(Number(x.dataset.viewId), x.dataset.viewNick, region); } finally { x.textContent=t; } }));
+  box.querySelectorAll('button[data-id]').forEach(x=>x.onclick=()=>clanGroupBusy('clan-pick', x, ()=>handlers.pick(+x.dataset.id, x.dataset.nick, region)));
+  box.querySelectorAll('button[data-view-id]').forEach(x=>x.onclick=()=>clanGroupBusy('clan-view', x, async()=>{ const t=x.textContent; x.textContent='…'; try { await handlers.view(+x.dataset.viewId, x.dataset.viewNick, region); } finally { x.textContent=t; } }));
   box.querySelectorAll('button[data-copy-nick]').forEach(x=>x.onclick=()=>copyNick(x.dataset.copyNick, x));
   box.querySelectorAll('button[data-close-clan]').forEach(x=>x.onclick=()=>handlers.close());
   box.querySelectorAll('button[data-close-preview]').forEach(x=>x.onclick=()=>handlers.closePreview());
@@ -6223,7 +6223,7 @@ function progressHtmlExe(){
   const pr = S.progress || {};
   const ev = pr.evolution || null;
   const sc = pr.performance || null;
-  const scScore = (sc && typeof sc.score === 'number' && isFinite(sc.score) && sc.score >= 0 && sc.score <= 100) ? sc.score : null; // DH0926-DN09
+  const scScore = (sc && typeof sc.score === 'number' && Number.isFinite(sc.score) && sc.score >= 0 && sc.score <= 100) ? sc.score : null; // DH0926-DN09
   const wn = pr.wn8 || null;
   const pc = pr.percentile || null;
   const coach = pr.coach || null;
@@ -6237,7 +6237,7 @@ function progressHtmlExe(){
   const evoTxt = (ev && ev.available) ? `<div class="p1-kv"><span>Винрейт за период снимков</span><b style="color:${winrateColor(evTr.winrate)}">${evTr.winrate != null ? pct(evTr.winrate) : '—'}</b></div><div class="p1-kv"><span>Ср. урон за период снимков</span><b style="color:${damageColor(evTr.avgDamage)}">${evTr.avgDamage != null ? fmt(evTr.avgDamage) : '—'}</b></div><div class="p1-mut" style="margin-top:6px">Период ${evTr.from ? fmtDateOnly(evTr.from) : '—'} – ${evTr.to ? fmtDateOnly(evTr.to) : '—'} · по дням с боями: ${evTr.days || 0} дн. · ${fmt(evTr.battles || 0)} ${plural(evTr.battles || 0, 'бой', 'боя', 'боёв')}. WN8-эволюция недоступна: снимки не хранят spotted/фраги по танкам.</div>${ev.note ? `<div class="p1-mut" style="margin-top:6px">${esc(ev.note)}</div>` : ''}` : `<div class="hint">${esc((ev && ev.note) || 'Нет данных — история копится: эволюция появится после первого дня с боями и снимком.')}</div>`;
   const radarSvg = (P && c.winrate != null) ? P.radarSvg({ winrate: c.winrate, avgDamage: c.avgDamage, survival: c.survival, accuracy: c.hitRate != null ? c.hitRate : c.accuracy, frags: c.fragsPerBattle, battles: c.totalBattles }, { winrate: 50, avgDamage: 1400, survival: 40, accuracy: 75, frags: 0.8, battles: 5000 }, 'Вы vs условный ориентир (не средний игрок: винрейт 50%, урон 1400, выживаемость 40%, точность 75%, фраги 0,8, бои 5000)') /* П27GK-XK06 */ : '';
   const pctRows = (pc && pc.rows) ? (`<div class="p1-mut">показано ${Math.min(8, pc.rows.length)} из ${pc.rows.length}</div>`) + pc.rows.slice(0, 8).map(r=>`<div class="p1-kv"><span>${esc(r.name || ('Танк ' + r.tankId))}</span><b style="display:inline-flex;align-items:center;gap:5px">${pctRingHtml(r.percentileDamage, r.percentileDamage>=50?'#2ee66b':'#ff9d9d', 'Перцентиль урона ' + (r.name || r.tankId || ''), 30)}<span>${r.avgDamage != null ? fmt(r.avgDamage) : '—'}${(r.avgDamage != null && r.expDamage != null) ? deltaPillHtml(r.avgDamage - r.expDamage, 'int', 'Ваш средний урон против эталона среднего игрока', true) : ''} · эталон ${r.expDamage != null ? fmt(r.expDamage) : '—'}${r.estimated ? ' (оценка)' : ''} · перцентиль ${pct(r.percentileDamage)}</span></b></div>`).join('') : `<div class="hint">Перцентили появятся после загрузки эталонных значений.</div>`;
-  const msVal = (m) => { if (m.kind === 'last' && m.value) { return fmtDateOnly(m.value); } if (m.kind === 'time') { if (!(typeof m.value === 'number' && isFinite(m.value) && m.value > 0)) return '—'; const totalMin = Math.floor(m.value / 60); if (!totalMin) return m.value < 1 ? '<1 с' : Math.floor(m.value) + ' с'; /* ПDH0214D16-TM04 секунды не прячутся, сутки не раньше срока */ const d = Math.floor(totalMin / 1440); const h = Math.floor((totalMin % 1440) / 60); const mi = totalMin % 60; return [d ? fmt(d) + ' ' + plural(d, 'день', 'дня', 'дней') : '', h ? h + ' ч' : '', mi ? mi + ' мин' : ''].filter(Boolean).join(' ') || '—'; } /* П25CY-RA08 без 0 ч, сутки в днях, неизвестное — тире */ return (typeof m.value === 'number') ? fmt(m.value) : esc(String(m.value == null ? '' : m.value)); };
+  const msVal = (m) => { if (m.kind === 'last' && m.value) { return fmtDateOnly(m.value); } if (m.kind === 'time') { if (!(typeof m.value === 'number' && Number.isFinite(m.value) && m.value > 0)) return '—'; const totalMin = Math.floor(m.value / 60); if (!totalMin) return m.value < 1 ? '<1 с' : Math.floor(m.value) + ' с'; /* ПDH0214D16-TM04 секунды не прячутся, сутки не раньше срока */ const d = Math.floor(totalMin / 1440); const h = Math.floor((totalMin % 1440) / 60); const mi = totalMin % 60; return [d ? fmt(d) + ' ' + plural(d, 'день', 'дня', 'дней') : '', h ? h + ' ч' : '', mi ? mi + ' мин' : ''].filter(Boolean).join(' ') || '—'; } /* П25CY-RA08 без 0 ч, сутки в днях, неизвестное — тире */ return (typeof m.value === 'number') ? fmt(m.value) : esc(String(m.value == null ? '' : m.value)); };
   const ms = (pr.milestones && pr.milestones.feed && pr.milestones.feed.length) ? `<div class="p1-mut">показано ${Math.min(8, pr.milestones.feed.length)} из ${pr.milestones.total || pr.milestones.feed.length}</div><ul class="p1-list">${pr.milestones.feed.slice(0, 8).map(m=>`<li>${esc(m.title || '')}: <b>${msVal(m)}</b></li>`).join('')}</ul>` : `<div class="hint">Рекорды и вехи — по замеченным боям и карьере. Пока пусто.</div>`;
   const masteryLbl = (v) => (v === 0 ? 'нет' : (masteryBadgeHtml(v) || '—')); // П25CA-OI02: степень реальной иконкой один раз, sr-подпись в aria-label бейджа
   const mpRows230 = pr.masteryProgress && pr.masteryProgress.available ? pr.masteryProgress.rows : null; /* П27GK-XK08: один снимок — не прогресс */
@@ -6253,8 +6253,8 @@ function progressHtmlExe(){
   const clanOwn = (() => { const canonId = (v) => (Number.isSafeInteger(v) && v > 0 ? v : typeof v === 'string' && /^\d+$/.test(v.trim()) && Number.isSafeInteger(Number(v.trim())) && Number(v.trim()) > 0 ? Number(v.trim()) : null); const canonReg = (v) => { const r = typeof v === 'string' ? v.trim().toLowerCase() : ''; return r === 'com' ? 'na' : ['eu', 'na', 'asia'].includes(r) ? r : null; }; const loadedId = S.clan ? canonId(S.clan.clanId) : null; const careerId = canonId(c.clanId); const loadedReg = S.clan ? canonReg(S.clan.region) : null; const careerReg = canonReg(c.region) || (S.account ? canonReg(S.account.region) : null); return !S.clan || c.clanIdKnown !== true || loadedId == null /* П28NA28-NA05 */ ? null : c.clanId == null ? false : careerId == null ? null : careerId !== loadedId ? false : loadedReg && careerReg ? loadedReg === careerReg : !loadedReg && !careerReg ? true : null; })(); // ПDH0954D15-YF12/YF02
   const clanOwnLabel = clanOwn === true ? 'Ваш клан' : clanOwn === false ? 'Загруженный клан (не ваш)' : 'Клан';
   const clanAgeMs = S.clan && S.clan.updatedAt ? Date.now() - Date.parse(S.clan.updatedAt) : NaN;
-  const clanStale = isFinite(clanAgeMs) && clanAgeMs > 48 * 36e5;
-  const clanAgeText = !isFinite(clanAgeMs) || clanAgeMs < 0 ? '' : ' · ' + ((S.settings && S.settings.language) === 'en' ? 'updated ' : (S.settings && S.settings.language) === 'uk' ? 'оновлено ' : 'обновлено ') + relAgoText230(clanAgeMs, S.settings && S.settings.language); /* DH0746D16-WV04 подпись и время по языку */
+  const clanStale = Number.isFinite(clanAgeMs) && clanAgeMs > 48 * 36e5;
+  const clanAgeText = !Number.isFinite(clanAgeMs) || clanAgeMs < 0 ? '' : ' · ' + ((S.settings && S.settings.language) === 'en' ? 'updated ' : (S.settings && S.settings.language) === 'uk' ? 'оновлено ' : 'обновлено ') + relAgoText230(clanAgeMs, S.settings && S.settings.language); /* DH0746D16-WV04 подпись и время по языку */
   // П27GM-WS02/WS06/WS07: счётчики карточки валидируются, знаменатели
   // средних и неполнота названы, будущая дата — не факт.
   const clanCnt = (v) => (Number.isSafeInteger(v) && v >= 0 && v <= 100000 ? v : null);
@@ -6279,9 +6279,9 @@ function progressHtmlExe(){
   if (clanDuplicates > 0) clanIncompleteParts.push('дублей состава: ' + clanDuplicates);
   if (clanWrM != null && clanMembersLen != null) clanIncompleteParts.push('винрейт по ' + clanWrM + ' из ' + clanMembersLen);
   if (clanDmgM != null && clanMembersLen != null) clanIncompleteParts.push('урон по ' + clanDmgM + ' из ' + clanMembersLen);
-  const clanDateOk = isFinite(clanAgeMs) && clanAgeMs >= -5 * 60e3 && Date.parse(S.clan && S.clan.updatedAt) >= Date.UTC(2014, 0, 1);
+  const clanDateOk = Number.isFinite(clanAgeMs) && clanAgeMs >= -5 * 60e3 && Date.parse(S.clan && S.clan.updatedAt) >= Date.UTC(2014, 0, 1);
   const clanNoteHtml = typeof clanAvg.note === 'string' && clanAvg.note.trim() ? '<div class="p1-mut" style="margin-top:6px">' + esc(clanAvg.note.trim()) + '</div>' : '';
-  const clanAvgDamageSH = S.clan && S.clan.averages && typeof S.clan.averages.avgDamage === 'number' && isFinite(S.clan.averages.avgDamage) && S.clan.averages.avgDamage >= 0 && S.clan.averages.avgDamage <= 20000 ? Math.round(S.clan.averages.avgDamage) : null; const clanRegionSH = (() => { const r = S.clan && typeof S.clan.region === 'string' ? S.clan.region.trim().toLowerCase() : ''; return r === 'com' ? 'NA' : ['eu', 'na', 'asia'].includes(r) ? r.toUpperCase() : '—'; })(); // ПDH0024D16-SH04 кап урона и регион белым списком, как дашборд
+  const clanAvgDamageSH = S.clan && S.clan.averages && typeof S.clan.averages.avgDamage === 'number' && Number.isFinite(S.clan.averages.avgDamage) && S.clan.averages.avgDamage >= 0 && S.clan.averages.avgDamage <= 20000 ? Math.round(S.clan.averages.avgDamage) : null; const clanRegionSH = (() => { const r = S.clan && typeof S.clan.region === 'string' ? S.clan.region.trim().toLowerCase() : ''; return r === 'com' ? 'NA' : ['eu', 'na', 'asia'].includes(r) ? r.toUpperCase() : '—'; })(); // ПDH0024D16-SH04 кап урона и регион белым списком, как дашборд
   const clanHtml = S.clan ? `<div class="p1-kv"><span>${clanOwnLabel}</span><b><bdi>${esc((S.clan.tag ? '[' + S.clan.tag + '] ' : '') + (S.clan.name || S.clan.tag || ('#' + S.clan.clanId)))}</bdi></b></div><div class="p1-kv"><span>Участников</span><b>${clanMembersLen != null ? clanMembersLen : '—'}</b></div><div class="p1-kv"><span>Ср. винрейт клана</span><b>${S.clan.averages && S.clan.averages.avgWinrate != null ? pct(S.clan.averages.avgWinrate) : '—'}</b></div><div class="p1-kv"><span>Ср. урон клана</span><b>${clanAvgDamageSH != null ? fmt(clanAvgDamageSH) : '—'}</b></div><div class="p1-kv"><span>Средние по участникам</span><b>${clanAvgMembers != null && clanMembersLen != null ? clanAvgMembers + ' из ' + clanMembersLen : '—'}</b></div><div class="p1-kv"><span>Регион · обновлено</span><b>${esc(clanRegionSH)} · ${clanDateOk ? fmtDateTime(S.clan.updatedAt) : '— (дата обновления неизвестна)'}${clanDateOk ? clanAgeText : ''}${clanDateOk && clanStale ? ' · данные устарели — обновите клан' : ''}</b></div>${clanIncomplete?`<div class="p1-kv"><span>Данные неполные</span><b>${esc(clanIncompleteParts.join(' · ') || 'состав или карьеры неполны')}</b></div>`:''}${clanNoteHtml}<div class="p1-mut" style="margin-top:6px">Средние — по участникам с доступной статистикой. API не отдаёт прошлое других игроков, история клана не накапливается.</div>` : `<div class="hint">Клан не загружен — введите тег клана и нажмите «Загрузить клан». ${esc(S.lestaNote || '')}</div>`;
   const wl = S.watchlistView || null;
   // П23AT-DU03: удаление записи; до обновления список — из сохранённого.
@@ -6394,7 +6394,7 @@ function bindProgressExe(){
     box.innerHTML = '<div class="hint">Загружаю…</div>'; announceLive('Загружаю характеристики танка…'); /* DH1009D16-ZAQ03 */
     try {
       await ensureTankSpecs();
-      const p = await window.blitz.getTankProfile(Number(id));
+      const p = await window.blitz.getTankProfile(+id);
       if (tankopediaReqSeq !== tankopediaSeq || String(tankopediaTankId) !== String(id)) return;
       const P1 = window.P1Features;
       // ПЭ: ТТХ — P1.tankSpec по таблице tank-specs.js (раньше здесь
@@ -6407,8 +6407,8 @@ function bindProgressExe(){
       const view = window.Pe228.tankopediaRows(spec, p, {
         name: (meta && meta.name) || (p && p.name) || '',
         tierRu: tierLabel230(tier) ? tierLabel230(tier) + ' уровень' : '', /* П28OH28 */
-        nationRu: Object.prototype.hasOwnProperty.call(NATION_NAMES, (meta && meta.nation) || (p && p.nation)) ? NATION_NAMES[(meta && meta.nation) || (p && p.nation)] : '', // П23BZ-GY04
-        typeRu: Object.prototype.hasOwnProperty.call(TYPE_NAMES, (meta && meta.type) || (p && p.type)) ? TYPE_NAMES[(meta && meta.type) || (p && p.type)] : '',
+        nationRu: Object.hasOwn(NATION_NAMES, (meta && meta.nation) || (p && p.nation)) ? NATION_NAMES[(meta && meta.nation) || (p && p.nation)] : '', // П23BZ-GY04
+        typeRu: Object.hasOwn(TYPE_NAMES, (meta && meta.type) || (p && p.type)) ? TYPE_NAMES[(meta && meta.type) || (p && p.type)] : '',
       });
       let html = view.rows.map((r) => `<div class="p1-kv"><span>${escHtml(r[0])}</span><b>${escHtml(r[1])}</b></div>`).join('');
       if (view.note) html += `<div class="p1-mut" style="margin-top:6px">${escHtml(view.note)}</div>`;
@@ -6649,7 +6649,7 @@ function coach230Html(){
     const cov=(g.known!=null&&g.battles!=null&&g.known<g.battles)?` (данные по ${fmt(g.known)}/${fmt(g.battles)} ${plural(g.battles, 'бой', 'боя', 'боёв')})`:'';
     return `<div class="hint">${lab}: <b>${escHtml(cur)} / ${escHtml(fmtGoalTarget(g.target))}</b> ${g.done?'✓':'· осталось '+escHtml(fmtLeft(g.left))}${escHtml(cov)}</div>`;
   }).join('');
-  const cl=clusters.length?`<div style="margin-top:8px">${clusters.map(b=>`<div class="hint">${escHtml(b.label||b.type||'—')}: <b>${fmt(b.battles)}</b> ${plural(b.battles,'бой','боя','боёв')} (${b.share==null||typeof b.share!=='number'||!isFinite(b.share)||b.share<0||b.share>1?'—':fmtDec230(b.share>0&&Math.round(b.share*1000)/10===0?0.1:b.share<1&&Math.round(b.share*1000)/10>=100?99.9:Math.round(b.share*1000)/10,1,true)+'%'}) /* П27FN-WF08: доля не округляется в ложные 0%/100% */ · винрейт ${b.winrate==null?'—':pct(b.winrate)}${b.known!=null&&b.known<b.battles?' (исход известен по '+fmt(b.known)+'/'+fmt(b.battles)+')':''} /* П27FN-WF08 группировка */ · ср. урон ${b.avgDamage==null?'—':fmt(b.avgDamage)}${b.damageKnown!=null&&b.damageKnown<b.battles?' (урон известен по '+fmt(b.damageKnown)+'/'+fmt(b.battles)+')':''}</div>`).join('')}</div>`:'';
+  const cl=clusters.length?`<div style="margin-top:8px">${clusters.map(b=>`<div class="hint">${escHtml(b.label||b.type||'—')}: <b>${fmt(b.battles)}</b> ${plural(b.battles,'бой','боя','боёв')} (${b.share==null||typeof b.share!=='number'||!Number.isFinite(b.share)||b.share<0||b.share>1?'—':fmtDec230(b.share>0&&Math.round(b.share*1000)/10===0?0.1:b.share<1&&Math.round(b.share*1000)/10>=100?99.9:Math.round(b.share*1000)/10,1,true)+'%'}) /* П27FN-WF08: доля не округляется в ложные 0%/100% */ · винрейт ${b.winrate==null?'—':pct(b.winrate)}${b.known!=null&&b.known<b.battles?' (исход известен по '+fmt(b.known)+'/'+fmt(b.battles)+')':''} /* П27FN-WF08 группировка */ · ср. урон ${b.avgDamage==null?'—':fmt(b.avgDamage)}${b.damageKnown!=null&&b.damageKnown<b.battles?' (урон известен по '+fmt(b.damageKnown)+'/'+fmt(b.battles)+')':''}</div>`).join('')}</div>`:'';
   return `<div class="card" style="margin-top:14px"><h2 class="lab">🧭 План тренера сессии</h2>`
     +`<div class="hint" style="margin-top:6px"><b>${escHtml(actionLab)}</b> — ${escHtml(plan.reason||'')}</div>`
     +`<div class="hint">Боёв без перерыва: <b>${fmt(plan.sinceBreak)}</b> · серия поражений: <b>${fmt(plan.lossStreak)}</b> · серия побед: <b>${fmt(plan.winStreak)}</b>${plan.nextCheckpointIn?` · следующая проверка плана через ${fmt(plan.nextCheckpointIn)} ${plural(plan.nextCheckpointIn,'бой','боя','боёв')}`:''}</div>`
@@ -6663,7 +6663,7 @@ function replay230Html(){
   if(!rs||typeof rs!=='object'||!rs.battles) return '';
   const avgDmg=rs.fields&&rs.fields.damage?rs.fields.damage.avg:null;
   const eco=rs.economy||{};
-  const fmtSignedCredits=(v)=>v!=null&&typeof v==='number'&&isFinite(v)&&v<0?'−'+fmt(-v):fmt(v); /* П29PL29-PL01 отрицательные кредиты — числом, не «—» */ const grossTxt=eco.grossCredits!=null ? 'валовые кредиты: <b>'+fmtSignedCredits(eco.grossCredits)+'</b>'+(rs.fields&&rs.fields.credits&&rs.fields.credits.known<rs.battles?' (известны по '+rs.fields.credits.known+' из '+rs.battles+')':'')+' · ' : '';
+  const fmtSignedCredits=(v)=>v!=null&&typeof v==='number'&&Number.isFinite(v)&&v<0?'−'+fmt(-v):fmt(v); /* П29PL29-PL01 отрицательные кредиты — числом, не «—» */ const grossTxt=eco.grossCredits!=null ? 'валовые кредиты: <b>'+fmtSignedCredits(eco.grossCredits)+'</b>'+(rs.fields&&rs.fields.credits&&rs.fields.credits.known<rs.battles?' (известны по '+rs.fields.credits.known+' из '+rs.battles+')':'')+' · ' : '';
   const ecoTxt=grossTxt+(eco.complete&&eco.netCredits!=null
     ? 'чистые кредиты: <b>'+fmtSignedCredits(eco.netCredits)+'</b>'
     : 'чистые кредиты не считаются: '+escHtml(eco.note||'расходы известны не по всем боям'));
@@ -6689,7 +6689,7 @@ function sessionHtml(c, ses){
   const sesTanksIdentity = ((S.account && S.account.account_id) || '') + '|' + String((S.account && S.account.region) || '').trim().toLowerCase().replace(/^com$/, 'na') + '|' + ((S.session && S.session.startedAt) || ''); // DH1446D16-ZEH06 transient привязан к аккаунту/сессии
   const sesTanksHiddenNow = sessionTanksHidden && (typeof sessionTanksHiddenFor === 'undefined' || !sessionTanksHiddenFor || sessionTanksHiddenFor === sesTanksIdentity); // DH1446D16-ZEH06
   const sesTanksMsgNow = sessionTanksMsg && (typeof sessionTanksMsgFor === 'undefined' || !sessionTanksMsgFor || sessionTanksMsgFor === sesTanksIdentity) ? sessionTanksMsg : ''; // DH1446D16-ZEH06
-  const atMsSes = (v) => { const n = typeof v === 'number' ? v : typeof v === 'string' && /^-?\d+(\.\d+)?$/.test(v.trim()) ? Number(v) : NaN; if (isFinite(n)) return n > 0 && n < 1e11 ? n * 1000 : n; const t = new Date(v).getTime(); return isFinite(t) ? t : 0; }; // DH1446D16-ZEH10 epoch-секунды как ISO
+  const atMsSes = (v) => { const n = typeof v === 'number' ? v : typeof v === 'string' && /^-?\d+(\.\d+)?$/.test(v.trim()) ? Number(v) : NaN; if (Number.isFinite(n)) return n > 0 && n < 1e11 ? n * 1000 : n; const t = new Date(v).getTime(); return Number.isFinite(t) ? t : 0; }; // DH1446D16-ZEH10 epoch-секунды как ISO
   const sessionTankRow230 = (r) => `<tr><td>${tankCellHtml(r)}</td><td>${(masteryBadgeHtml(tfMasteryOf(r), r.masteryState) + masteryStaleHtml(r))||'—'}</td><td>${fmt(r.battles)}</td><td style="color:${winrateColor(r.winrate)};font-weight:700"><span class="veh-val">${pct(r.winrate)}</span><span class="veh-pill-slot">${(c && (Number.isFinite(c.winrate) && c.winrate >= 0 && c.winrate <= 100) && (Number.isFinite(r.winrate) && r.winrate >= 0 && r.winrate <= 100)) ? deltaPillHtml(r.winrate - c.winrate /* П25BY-OB05 домен операндов */, 'pct', 'Винрейт танка в сессии против вашего карьерного', true) : ''}</span></td><td>${fmt(r.wins)}</td><td>${fmt(r.damage)}</td><td style="color:${damageColor(r.avgDamage)};font-weight:700"><span class="veh-val">${r.avgDamage!=null?fmt(r.avgDamage):'—'}</span><span class="veh-pill-slot">${(c && (Number.isFinite(c.avgDamage) && c.avgDamage >= 0 && c.avgDamage <= 20000) && (Number.isFinite(r.avgDamage) && r.avgDamage >= 0 && r.avgDamage <= 20000)) ? deltaPillHtml(r.avgDamage - c.avgDamage, 'int', 'Средний урон танка в сессии против вашего карьерного', true) : ''}</span></td></tr>`;
   return `
   <div class="card session-card">
@@ -6741,7 +6741,7 @@ function sessionHtml(c, ses){
     <div><h2>История боёв</h2><div class="card" id="battleHistList">
       ${S.lastBattle && !S.lastBattle.late && Date.now() - new Date(S.lastBattle.at).getTime() < 10 * 60 * 1000 /* П25CY-QZ01 */ && Date.now() - new Date(S.lastBattle.at).getTime() >= -60 * 1000 ? `<div class="notice">${(typeof PremiumLook!=='undefined' ? PremiumLook.lucide('gamepad-2',16) : '')} После боя: ${S.lastBattle.battles > 1 ? S.lastBattle.battles + ' ' + plural(S.lastBattle.battles, 'бой', 'боя', 'боёв') + ', урона ' + fmt(S.lastBattle.totalDamage) : (S.lastBattle.win === true ? 'Победа' : S.lastBattle.win === false ? 'Поражение' : 'Бой') + ' · урон ' + fmt(S.lastBattle.damage)}${S.lastBattle.record ? ' · ' + (typeof PremiumLook!=='undefined' ? PremiumLook.lucide('trophy',16) : '🏆') + ' Новый рекорд урона за бой!' : ''}${sesAvgDamageDeltaHtml(S)}</div>` : ''}
       ${(S.battleHistory && S.battleHistory.length) ? '<input id="inBattleHistSearch229" maxlength="128" autocapitalize="off" autocorrect="off" spellcheck="false" autocomplete="off" enterkeyhint="search" placeholder="Поиск по журналу: танк, победа, поражение" aria-label="Поиск по журналу боёв" value="' + escHtml(battleHistQuery229) + '" style="width:100%;margin:0 0 8px">' : ''}
-      ${(()=>{ const dupIdx229=new Map(); const seenAt229={}; for(const x of (S.battleHistory||[])){ if(!x) continue; const k=''+x.at; seenAt229[k]=(seenAt229[k]||0)+1; dupIdx229.set(x,seenAt229[k]); } const atMs229=(v)=>{const n=typeof v==='number'?v:typeof v==='string'&&/^-?\d+(\.\d+)?$/.test(v.trim())?Number(v):NaN; if(isFinite(n)) return n>0&&n<1e11?n*1000:n; const t=new Date(v).getTime(); return isFinite(t)?t:0;}; /* П29QN29-QN05 epoch-секунды как web sortByAt230 */ const lastAt229=S.lastBattle?atMs229(S.lastBattle.at):0; const allSorted229=(S.battleHistory||[]).map((h,i)=>[atMs229(h&&h.at),i,h]).sort((a,b)=>b[0]-a[0]||a[1]-b[1]).map(pair=>pair[2]); /* П29QN29-QN04 равный at — исходный порядок, как web */ const q=battleHistQuery229.trim().toLowerCase().replace(/ё/g,'е'); const all=q?allSorted229:allSorted229.filter(h=>!(S.lastBattle && Date.now() - lastAt229 < 10 * 60 * 1000 && Date.now() - lastAt229 >= -60 * 1000 && h.at === S.lastBattle.at)); const totalHist229=(S.battleHistory||[]).length; const hiddenHist229=totalHist229-allSorted229.filter(h=>!(S.lastBattle && Date.now() - lastAt229 < 10 * 60 * 1000 && Date.now() - lastAt229 >= -60 * 1000 && h.at === S.lastBattle.at)).length; /* П29TJ29-TJ04 всего — исходные записи, скрытый дубль назван, поиск его видит */ const found=q?all.filter(h=>journalMatch229(h,battleHistQuery229) || fmtDateTime(h.at).toLowerCase().includes(q)):all; /* П23AP-DI01 */ const shown=found.slice(0,battleHistShown229); return (shown.length?shown.map(h=>{ const bZBN=Number.isSafeInteger(h.battles)&&h.battles>=1&&h.battles<=100000?h.battles:null; const wZBN=Number.isInteger(h.wins)&&h.wins>=0&&(bZBN!=null?h.wins<=bZBN:h.battles==null&&h.wins<=100000)?h.wins:null; const dmgZBN=Number.isSafeInteger(h.damage)&&h.damage>=0&&h.damage<=20000*(bZBN||1)?fmt(h.damage):'—'; const tankZBN=typeof h.tank==='string'?h.tank:''; /* ПDH1109D16-ZBN01/ZBN06 журнал exe валидирует бои/победы/урон как web battleCounts/battleDamageText, сырой store в HTML не идёт */ 
+      ${(()=>{ const dupIdx229=new Map(); const seenAt229={}; for(const x of (S.battleHistory||[])){ if(!x) continue; const k=''+x.at; seenAt229[k]=(seenAt229[k]||0)+1; dupIdx229.set(x,seenAt229[k]); } const atMs229=(v)=>{const n=typeof v==='number'?v:typeof v==='string'&&/^-?\d+(\.\d+)?$/.test(v.trim())?Number(v):NaN; if(Number.isFinite(n)) return n>0&&n<1e11?n*1000:n; const t=new Date(v).getTime(); return Number.isFinite(t)?t:0;}; /* П29QN29-QN05 epoch-секунды как web sortByAt230 */ const lastAt229=S.lastBattle?atMs229(S.lastBattle.at):0; const allSorted229=(S.battleHistory||[]).map((h,i)=>[atMs229(h&&h.at),i,h]).sort((a,b)=>b[0]-a[0]||a[1]-b[1]).map(pair=>pair[2]); /* П29QN29-QN04 равный at — исходный порядок, как web */ const q=battleHistQuery229.trim().toLowerCase().replace(/ё/g,'е'); const all=q?allSorted229:allSorted229.filter(h=>!(S.lastBattle && Date.now() - lastAt229 < 10 * 60 * 1000 && Date.now() - lastAt229 >= -60 * 1000 && h.at === S.lastBattle.at)); const totalHist229=(S.battleHistory||[]).length; const hiddenHist229=totalHist229-allSorted229.filter(h=>!(S.lastBattle && Date.now() - lastAt229 < 10 * 60 * 1000 && Date.now() - lastAt229 >= -60 * 1000 && h.at === S.lastBattle.at)).length; /* П29TJ29-TJ04 всего — исходные записи, скрытый дубль назван, поиск его видит */ const found=q?all.filter(h=>journalMatch229(h,battleHistQuery229) || fmtDateTime(h.at).toLowerCase().includes(q)):all; /* П23AP-DI01 */ const shown=found.slice(0,battleHistShown229); return (shown.length?shown.map(h=>{ const bZBN=Number.isSafeInteger(h.battles)&&h.battles>=1&&h.battles<=100000?h.battles:null; const wZBN=Number.isInteger(h.wins)&&h.wins>=0&&(bZBN!=null?h.wins<=bZBN:h.battles==null&&h.wins<=100000)?h.wins:null; const dmgZBN=Number.isSafeInteger(h.damage)&&h.damage>=0&&h.damage<=20000*(bZBN||1)?fmt(h.damage):'—'; const tankZBN=typeof h.tank==='string'?h.tank:''; /* ПDH1109D16-ZBN01/ZBN06 журнал exe валидирует бои/победы/урон как web battleCounts/battleDamageText, сырой store в HTML не идёт */ 
         return `<div class="hist-row" data-at="${escHtml(String(h.at))}"><span>${fmtDateTime(h.at)} · ${escHtml(tankZBN || ((S.tracking&&S.tracking.rows&&S.tracking.rows.length===1&&S.tracking.rows[0].battles>=(S.session?S.session.battles:0)&&S.session&&S.session.startedAt&&atMsSes(h.at)>=atMsSes(S.session.startedAt)&&(!S.tracking.startedAt||atMsSes(h.at)>=atMsSes(S.tracking.startedAt))) ? S.tracking.rows[0].name+' (по сессии)' : 'танк не записан (API не отдаёт танк боя)') /* FG04-230: вывод танка только внутри окна сессии/трекинга */)}${h.late ? ' · замечено позже' : ''}${bZBN > 1 ? ' · ' + fmt(bZBN) + ' ' + plural(bZBN, 'бой', 'боя', 'боёв') : ''}</span><span>${wZBN==null ? '— · урон ' + dmgZBN : bZBN > 1 ? 'урон ' + dmgZBN + ' · побед ' + fmt(wZBN) : (wZBN===1 ? '✓ Победа' : h.losses===1 ? '✗ Поражение' : (h.draws===1||h.draw===1) ? 'Ничья' : 'Поражение или ничья') + ' · урон ' + dmgZBN} <button class="btn small" data-del-hist="${escHtml('' + h.at + '#' + (dupIdx229.get(h)||1))}" title="Удалить запись журнала от ${escHtml(fmtDateTime(h.at))}${tankZBN ? ', танк ' + escHtml(tankZBN) : ''}" aria-label="Удалить запись журнала от ${escHtml(fmtDateTime(h.at))}${tankZBN ? ', танк ' + escHtml(tankZBN) : ''}">✕</button></span></div>`; }).join(''):(q?'<div class="hint">' + 'По поиску в журнале ничего не найдено.' + '</div>':'')) /* П26DX-230 TL02 */ + (found.length?`<div class="hint" style="margin-top:8px">Журнал: показано ${fmt(shown.length)} из ${fmt(found.length)}${q?' найденных':''} (всего записей ${fmt(totalHist229)}${hiddenHist229?', из них скрыт дубль последнего боя: '+fmt(hiddenHist229):''}). Хранится 120 дней и до 2000 записей; «замечено позже» — бои, обнаруженные после перерыва в опросах.</div>`:'') + ((found.length>shown.length&&shown.length<300)||battleHistShown229>30?'<div style="margin-top:8px;display:flex;gap:8px;flex-wrap:wrap">'+(found.length>shown.length&&shown.length<300?'<button class="btn small" id="btnBattleHistMore229" aria-controls="battleHistList" aria-label="Показать ещё записи журнала: показано ' + fmt(shown.length) + ' из ' + fmt(found.length) + '">Показать ещё</button>':'')+(battleHistShown229>30?'<button class="btn small" id="btnBattleHistLess229" aria-controls="battleHistList" aria-label="Свернуть журнал боёв к первым 30 записям">Свернуть</button>':'')+'</div>':''); /* П28JI-ZS02 парное сворачивание журнала к 30 */ })()}
       ${!(S.battleHistory && S.battleHistory.length) ? '<div class="hint">История пока пуста — бои появятся после обновления статистики.</div>' : ''}
       <!-- 2.2.3: график винрейта по дням переехал в карточку «Динамика»
@@ -7058,11 +7058,11 @@ function longCheckFail(st, now, msg){ st.phase = 'error'; st.finishedAt = now; s
 function longCheckDurText(st, now){
   // ПDH1439IR07: битое начало — пусто, не «NaN с»; длительность
   // минутами/часами/днями со склонением, десятичный разделитель по локали.
-  const start = Number(st && st.startedAt);
+  const start = +(st && st.startedAt);
   const end = Number(st && st.phase === 'running' ? (now || Date.now()) : st && st.finishedAt);
-  if (!isFinite(start) || !isFinite(end) || !start || !end) return '';
+  if (!Number.isFinite(start) || !Number.isFinite(end) || !start || !end) return '';
   const sec = Math.max(0, (end - start) / 1000);
-  if (!isFinite(sec)) return '';
+  if (!Number.isFinite(sec)) return '';
   if (sec < 9.95) { const sepD = uiLocale() === 'en-US' ? '.' : ','; if (sec > 0 && sec < 0.05) return '<0' + sepD + '1 с'; const sD = String(Number(sec.toFixed(10))); const mD = /^(\d+)(?:\.(\d+))?$/.exec(sD); const tD = mD ? Number(mD[1]) * 10 + Number(((mD[2] || '') + '00')[0]) + (((mD[2] || '') + '00')[1] >= '5' ? 1 : 0) : Math.round(sec * 10); return Math.floor(tD / 10) + sepD + (tD % 10) + ' с'; } // П27FN-WF04: 9,96 с не печатается «10,0 с» через границу ветки
   const whole = sec < 60 ? Math.min(59, Math.round(sec)) : Math.floor(sec); // ПDH0214D16-TM03 минута/час/день не заявляются до достижения
   if (whole < 60) return whole + ' с';
@@ -7228,7 +7228,7 @@ function diagRowHtml(c, anomalyIds, first){ // ПDH1439IP04: roving tabindex lis
   const statusText=st==='ok'?'в порядке':st==='warn'?'предупреждение':st==='fail'?'проблема':'не проверено';
   const anomaly=anomalyIds&&anomalyIds.has(c.id);
   const sel=__diagSelectedId===c.id;
-  const action=c.action||(Object.prototype.hasOwnProperty.call(DIAG_CHECK_ACTIONS,c.id)?DIAG_CHECK_ACTIONS[c.id]:'')||'';
+  const action=c.action||(Object.hasOwn(DIAG_CHECK_ACTIONS,c.id)?DIAG_CHECK_ACTIONS[c.id]:'')||'';
   return '<div data-diag-id="'+escHtml(c.id)+'" tabindex="'+((sel||(first&&__diagSelectedId==null))?'0':'-1')+'" role="option" aria-selected="'+(sel?'true':'false')+'" style="display:flex;gap:8px;align-items:baseline;padding:6px 4px;border-bottom:1px solid rgba(128,128,128,.25);cursor:pointer;'+(anomaly?'background:rgba(255,179,71,.14);border-left:3px solid #ffb347;':'')+(sel?'outline:2px solid #f7c948;outline-offset:-2px;':'')+'"><span data-diag-dot aria-hidden="true" style="font-size:16px">'+dot+'</span><div style="flex:1"><b>'+escHtml(c.title||c.id)+'</b> <span class="hint" data-diag-status>— '+statusText+(anomaly?' · ⚠ аномалия цифр/логики':'')+'</span><div class="hint" data-diag-detail style="margin-top:2px">'+escHtml(c.detail||'')+'</div>'+(st!=='ok'&&action?'<div data-diag-action style="margin-top:2px">Что сделать: '+escHtml(action)+'</div>':'<div data-diag-action style="margin-top:2px;display:none"></div>')+'</div></div>';
 }
 function diagHistoryHtml(d){
@@ -7266,7 +7266,7 @@ function tryPatchDiagnosticsLive(){
       const stEl=el.querySelector('[data-diag-status]'); if(stEl) stEl.textContent='— '+(st==='ok'?'в порядке':st==='warn'?'предупреждение':st==='fail'?'проблема':'не проверено')+(anomaly?' · ⚠ аномалия цифр/логики':'');
       const detEl=el.querySelector('[data-diag-detail]'); if(detEl&&detEl.textContent!==(c.detail||'')) detEl.textContent=c.detail||'';
       const actEl=el.querySelector('[data-diag-action]');
-      const action=c.action||(Object.prototype.hasOwnProperty.call(DIAG_CHECK_ACTIONS,c.id)?DIAG_CHECK_ACTIONS[c.id]:'')||'';
+      const action=c.action||(Object.hasOwn(DIAG_CHECK_ACTIONS,c.id)?DIAG_CHECK_ACTIONS[c.id]:'')||'';
       if(actEl){ if(st!=='ok'&&action){ actEl.textContent='Что сделать: '+action; actEl.style.display=''; } else actEl.style.display='none'; }
       el.style.background=anomaly?'rgba(255,179,71,.14)':'';
       el.style.borderLeft=anomaly?'3px solid #ffb347':'';
@@ -7432,7 +7432,7 @@ function bindSettingsModal(){
     if(t.dataset.bgfx){ await saveSettingsOptimistic({bgFxVariant:t.dataset.bgfx}); load(); return; }
     if(t.dataset.accentBtn){ await saveSettingsOptimistic({accent:t.dataset.accentBtn}); load(); return; }
     if(t.dataset.styleBtn){ await saveSettingsOptimistic({uiStyle:t.dataset.styleBtn}); load(); return; }
-    if(t.dataset.uiZoomBtn){ const d = Number(t.dataset.uiZoomBtn); applyUiZoom(d === 0 ? 1 : __uiZoom + d * 0.1, true); return; } /* П25BX-NX04: на границе клик честно объявляет максимум/минимум, фокус цел */ // П23U-BH5
+    if(t.dataset.uiZoomBtn){ const d = +t.dataset.uiZoomBtn; applyUiZoom(d === 0 ? 1 : __uiZoom + d * 0.1, true); return; } /* П25BX-NX04: на границе клик честно объявляет максимум/минимум, фокус цел */ // П23U-BH5
     if(t.dataset.uiThemeBtn){ const cur=(S.settings&&S.settings.uiTheme)||'premium'; const prevDark=t.dataset.uiThemeBtn==='light'?(cur!=='light'?cur:((S.settings&&S.settings.prevDarkUiTheme)||'premium')):t.dataset.uiThemeBtn; await saveSettingsOptimistic({uiTheme:t.dataset.uiThemeBtn, colorScheme:t.dataset.uiThemeBtn==='light'?'light':((S.settings&&S.settings.colorScheme)==='system'?'system':'dark') /* П23BW-GT07 */, prevDarkUiTheme:prevDark}); try{ localStorage.setItem('blitzPrevDarkUiTheme', prevDark); }catch(e){ noteSwallowedError(e); } load(); return; } /* DH2126D16-ZIV01 зеркало prevDark после успеха, отказ не оставляет чужую тему */
     switch(t.id){
       case 'btnWhatsNew': { setOpen=false; wnOpen=true; wnOpenGen++; load(); break; } // П29RI29-RI01 «Что нового» настроек жива и с экрана входа (делегирование, не только bindFull)
@@ -7877,7 +7877,7 @@ function bindSettingsModal(){
       case 'inOllama': await saveSettingsOptimistic({ollama: t.checked}); load(); break;
       case 'inBetaChannel': { const r=await window.blitz.setBetaChannel(t.checked); if(r&&!r.ok){ updateMsg=r.message||'Канал сейчас сменить нельзя.'; announceLive(updateMsg); } load(); break; } // CH07-230: отказ смены канала виден, галочка вернётся по load()
       case 'inRefreshIntervalSet':
-        await saveSettingsOptimistic({refreshIntervalMs:Number(t.value)});
+        await saveSettingsOptimistic({refreshIntervalMs:+t.value});
         updateMsg='Интервал автообновления: '+(t.options[t.selectedIndex].text||'')+'.'; load();
         break;
       case 'inNotifyAfterBattle': await saveSettingsOptimistic({notifyAfterBattle:t.checked}); load(); break; /* DH1006D16-ZAO04 отказ сохранения откатывает галочку, load перечитывает состояние */
@@ -8011,11 +8011,11 @@ function fmtHotkey(acc){
   const parts=String(acc).split('+').map(function(p){ return p.trim(); }).filter(Boolean);
   if(!parts.length) return '';
   const mods=[]; const unknown=[];
-  parts.slice(0,-1).forEach(function(p){ const m=Object.prototype.hasOwnProperty.call(aliases,p.toLowerCase())?aliases[p.toLowerCase()]:null; if(m){ if(!mods.includes(m)) mods.push(m); } else if(!unknown.includes(p)) unknown.push(p); });
+  parts.slice(0,-1).forEach(function(p){ const m=Object.hasOwn(aliases,p.toLowerCase())?aliases[p.toLowerCase()]:null; if(m){ if(!mods.includes(m)) mods.push(m); } else if(!unknown.includes(p)) unknown.push(p); });
   mods.sort(function(a,b){ return order.indexOf(a)-order.indexOf(b); });
   const clean=function(p){ return p.replace(/^[a-z0-9]$/i,function(c){ return c.toUpperCase(); }).replace(/^f(?:[1-9]|1[0-9]|2[0-4])$/i,function(c){ return c.toUpperCase(); }).replace(/^num([0-9])$/i,'Num $1').replace(/[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]/gu,'?'); };
   const rawKey=parts[parts.length-1];
-  const key=Object.prototype.hasOwnProperty.call(keys,rawKey.toLowerCase())?keys[rawKey.toLowerCase()]:clean(rawKey);
+  const key=Object.hasOwn(keys,rawKey.toLowerCase())?keys[rawKey.toLowerCase()]:clean(rawKey);
   return unknown.map(clean).concat(mods,[key]).join(' + ');
 }
 // 2.2.7: самопроверка интерфейса для диагностики (main-процесс зовёт
@@ -8335,7 +8335,7 @@ function bindFull(c, ses){
       /* П26EH-UQ07: отложенный поиск применён кликом — первая страница нового запроса, не страница старого списка. */
       if (applyPendingVehSearchExe()) { vehPage = 1; vehHighlightTankId = null; load(); return; }
       const p = Number(pgEl.dataset.vehPage);
-      if(!isFinite(p) || p < 1 || p === vehPage) return;
+      if(!Number.isFinite(p) || p < 1 || p === vehPage) return;
       vehPagerRestore = { y: window.scrollY || 0, key: String(p) };
       vehPage = p; vehHighlightTankId = null; // П23BZ-GY02: ручная страница снимает подсветку
       const prev = vehFlipSnapshot();
@@ -8975,15 +8975,15 @@ function cmpTableHtml(r){
     { label: 'Винрейт', key: 'winrate', me: me.winrate, op: op.winrate, fmt: (v)=>v==null||v<0||v>100?'—':pct(v), color: true },
     { label: 'Бои', key: 'battles', me: me.regularBattles, op: op.regularBattles, fmt: (v)=>Number.isInteger(v)&&v>=0&&v<=1000000?fmt(v):'—' }, // справочно, не «лучше»; П30ZBE05 невозможный счётчик — «—»
     { label: 'Победы', key: 'wins', me: me.wins, op: op.wins, fmt: (v)=>Number.isInteger(v)&&v>=0&&v<=1000000?fmt(v):'—' }, // П30ZBE05
-    { label: 'Средний урон', key: 'avgDamage', me: me.avgDamage, op: op.avgDamage, fmt: (v,side)=>{ const b=(side==='me'?me:op).regularBattles; const cap=b>0?Math.max(20000,50000/b):20000; return v==null||typeof v!=='number'||!isFinite(v)||v<0||v>cap?'—':fmt(v); } }, /* DH2124D16-ZJA04 пол капа 50000 по боям стороны */
+    { label: 'Средний урон', key: 'avgDamage', me: me.avgDamage, op: op.avgDamage, fmt: (v,side)=>{ const b=(side==='me'?me:op).regularBattles; const cap=b>0?Math.max(20000,50000/b):20000; return v==null||typeof v!=='number'||!Number.isFinite(v)||v<0||v>cap?'—':fmt(v); } }, /* DH2124D16-ZJA04 пол капа 50000 по боям стороны */
     { label: 'Точность', key: 'accuracy', me: me.hitRate, op: op.hitRate, fmt: (v)=>v==null||v<0||v>100?'—':pct(v) },
     { label: 'Выживаемость', key: 'survival', me: me.survival, op: op.survival, fmt: (v)=>v==null||v<0||v>100?'—':pct(v) },
-    { label: 'Средний опыт', key: 'avgXp', me: me.avgXp, op: op.avgXp, fmt: (v)=>v==null||typeof v!=='number'||!isFinite(v)||v<0||v>10000?'—':fmt(v) }, // П30ZBE05 кап 10000 при показе
+    { label: 'Средний опыт', key: 'avgXp', me: me.avgXp, op: op.avgXp, fmt: (v)=>v==null||typeof v!=='number'||!Number.isFinite(v)||v<0||v>10000?'—':fmt(v) }, // П30ZBE05 кап 10000 при показе
   ];
   // П23BV-GO08: fallback — те же гейты, что основная модель: точность
   // только при shots>=300 с обеих сторон, проценты в [0,100], урон/опыт
   // в капах, победы не больше боёв; невозможное ✓ не получает, 0 — факт.
-  const best = (row) => { if (row.key === 'battles') return ''; if (row.key === 'wins' && me.regularBattles !== op.regularBattles) return ''; if (!(me.regularBattles>=30 && op.regularBattles>=30)) return ''; if (row.key === 'accuracy' && !(me.shots>=300 && op.shots>=300)) return ''; const cap = row.key === 'avgDamage' ? 20000 : row.key === 'avgXp' ? 10000 : row.key === 'wins' ? 1000000 : 100; const a=row.me, b=row.op; const okV=(v)=>typeof v==='number'&&isFinite(v)&&v>=0&&v<=cap&&(row.key!=='wins'||Number.isInteger(v)); if (!okV(a) || !okV(b)) return ''; if (row.key==='wins' && (a>me.regularBattles || b>op.regularBattles)) return ''; return a>b ? 'me' : (b>a ? 'op' : ''); }; // BM08 + DH0929-DR01 малая выборка без winner
+  const best = (row) => { if (row.key === 'battles') return ''; if (row.key === 'wins' && me.regularBattles !== op.regularBattles) return ''; if (!(me.regularBattles>=30 && op.regularBattles>=30)) return ''; if (row.key === 'accuracy' && !(me.shots>=300 && op.shots>=300)) return ''; const cap = row.key === 'avgDamage' ? 20000 : row.key === 'avgXp' ? 10000 : row.key === 'wins' ? 1000000 : 100; const a=row.me, b=row.op; const okV=(v)=>typeof v==='number'&&Number.isFinite(v)&&v>=0&&v<=cap&&(row.key!=='wins'||Number.isInteger(v)); if (!okV(a) || !okV(b)) return ''; if (row.key==='wins' && (a>me.regularBattles || b>op.regularBattles)) return ''; return a>b ? 'me' : (b>a ? 'op' : ''); }; // BM08 + DH0929-DR01 малая выборка без winner
   // 2.2.3: динамика соперника с прошлого замера (см. comparePlayer).
   // prevSnap undefined — просмотр игрока клана (preview, снимок не
   // сохраняется): строку динамики не показываем вообще.
@@ -9138,7 +9138,7 @@ function vehCompute(){
 function vehPillHtml(col, row, ses){
   if (typeof Pt228 === 'undefined' || !ses) return '';
   const d = Pt228.columnDelta(col, row, ses);
-  if (!d || typeof d.v !== 'number' || !isFinite(d.v)) return '';
+  if (!d || typeof d.v !== 'number' || !Number.isFinite(d.v)) return '';
   if (d.kind === 'pct' && Math.abs(d.v) > 100) return '';
   const r = (d.kind === 'pct' || d.kind === 'dec2') ? Math.sign(d.v) * Math.round(Math.abs(d.v) * 100) / 100 : Math.sign(d.v) * Math.round(Math.abs(d.v));
   const smallZEN = !r && d.v !== 0; /* DH1506D16-ZEN06 малая дельта колонки видима со знаком и % */
@@ -9169,7 +9169,7 @@ function vehCellHtml(col, row, ses){
     else text = fmt(val);
   }
   const style = col.key === 'winrate' && val != null ? ` style="color:${winrateColor(val)};font-weight:700"` : '';
-  const ring = col.key === 'winrate' && val != null && isFinite(val) ? pctRingHtml(val, winrateColor(val), 'Винрейт танка', 26) : ''; // П24BG-MU07: кольцо винрейта в таблице, как web
+  const ring = col.key === 'winrate' && val != null && Number.isFinite(Number(val)) ? pctRingHtml(val, winrateColor(val), 'Винрейт танка', 26) : ''; // П24BG-MU07: кольцо винрейта в таблице, как web
   return `<span class="veh-val"${style}>${ring}${text}</span><span class="veh-pill-slot">${vehPillHtml(col, row, ses)}</span>`;
 }
 function vehRowCellsHtml(row, view){
@@ -9215,9 +9215,9 @@ function vehBreakdownHtml(rows){
   const tbl = (title, groups, labelFn, scrollKey) => groups.length ? `<div style="flex:1;min-width:min(230px,100%)"><b>${title}</b><div class="table-wrap" tabindex="0" role="region" data-scroll-key="${scrollKey}" aria-label="Разбивка: ${title}"><table class="trk" style="margin-top:6px"><thead><tr><th scope="col"></th><th scope="col">Танков</th><th scope="col">Бои</th><th scope="col">Винрейт</th><th scope="col">Ср. урон</th></tr></thead><tbody>${groups.map(g=>row(g,labelFn)).join('')}</tbody></table></div></div>` : '';
   const countedBd = agg((r)=>r.type).reduce((s,g)=>s+g.n,0);
   return `<div class="hint" style="margin-top:12px">Разбивка по отфильтрованным танкам (${rows.length})${countedBd < rows.length ? ' · в агрегатах ' + countedBd + ' из ' + rows.length + ': строки с противоречивыми счётчиками исключены' : ''}</div><div style="display:flex;gap:18px;flex-wrap:wrap;margin-top:6px">
-    ${tbl('По классам', agg((r)=>{ const t = typeof r.type === 'string' ? r.type.trim() : r.type; if (typeof t !== 'string' || !t) return t; const legacyZEX = { heavy: 'heavyTank', medium: 'mediumTank', light: 'lightTank' }[t.toLowerCase()]; return legacyZEX || ((typeof TYPE_NAMES!=='undefined'?Object.keys(TYPE_NAMES):[]).find((k) => k.toLowerCase() === t.toLowerCase()) || t.toLowerCase()); }) /* ПDH1546D16-ZEX04 legacy-класс тем же каноном, что фильтр VZ11 */, (k)=>k==='__unknown__'?'неизвестно':((typeof TYPE_NAMES!=='undefined'&&Object.prototype.hasOwnProperty.call(TYPE_NAMES,k)&&TYPE_NAMES[k])||k), 'breakdown-type' /* П28LQ28-LQ03 канонический ключ класса; П23BZ-GY04 + П27FW-XC02/XC07 */)}
+    ${tbl('По классам', agg((r)=>{ const t = typeof r.type === 'string' ? r.type.trim() : r.type; if (typeof t !== 'string' || !t) return t; const legacyZEX = { heavy: 'heavyTank', medium: 'mediumTank', light: 'lightTank' }[t.toLowerCase()]; return legacyZEX || ((typeof TYPE_NAMES!=='undefined'?Object.keys(TYPE_NAMES):[]).find((k) => k.toLowerCase() === t.toLowerCase()) || t.toLowerCase()); }) /* ПDH1546D16-ZEX04 legacy-класс тем же каноном, что фильтр VZ11 */, (k)=>k==='__unknown__'?'неизвестно':((typeof TYPE_NAMES!=='undefined'&&Object.hasOwn(TYPE_NAMES,k)&&TYPE_NAMES[k])||k), 'breakdown-type' /* П28LQ28-LQ03 канонический ключ класса; П23BZ-GY04 + П27FW-XC02/XC07 */)}
     ${tbl('По уровням', agg((r)=>{ const t = typeof r.tier === 'number' ? r.tier : (typeof r.tier === 'string' && /^\d+$/.test(r.tier.trim()) ? Number(r.tier.trim()) : null); return Number.isInteger(t) && t >= 1 && t <= 15 ? t : null; }), (k)=>k==='__unknown__'?'неизвестно':tierLabel230(k)+' уровень' /* ПDH1546D16-ZEX04 уровни XII–XV, как фильтр */, 'breakdown-tier' /* П28LQ28-LQ03 уровень 10 и '10' — одна группа, невозможный — неизвестно */)}
-    ${tbl('По нациям', agg((r)=>{ const nZEX = typeof r.nation === 'string' && r.nation.trim() ? r.nation.trim().toLowerCase() : r.nation; return ['czech', 'sweden', 'poland', 'italy'].includes(nZEX) ? 'european' : nZEX; }) /* ПDH1546D16-ZEX04 legacy-нация тем же каноном, что фильтр */, (k)=>k==='__unknown__'?'неизвестно':((typeof NATION_NAMES!=='undefined'&&Object.prototype.hasOwnProperty.call(NATION_NAMES,k)&&NATION_NAMES[k])||k), 'breakdown-nation' /* П28LQ28-LQ03 канонический ключ нации; П23BZ-GY04 */)}
+    ${tbl('По нациям', agg((r)=>{ const nZEX = typeof r.nation === 'string' && r.nation.trim() ? r.nation.trim().toLowerCase() : r.nation; return ['czech', 'sweden', 'poland', 'italy'].includes(nZEX) ? 'european' : nZEX; }) /* ПDH1546D16-ZEX04 legacy-нация тем же каноном, что фильтр */, (k)=>k==='__unknown__'?'неизвестно':((typeof NATION_NAMES!=='undefined'&&Object.hasOwn(NATION_NAMES,k)&&NATION_NAMES[k])||k), 'breakdown-nation' /* П28LQ28-LQ03 канонический ключ нации; П23BZ-GY04 */)}
   </div>`;
 }
 function vehiclesHtml(){
@@ -9319,7 +9319,7 @@ function encycloFreshHtml(){
   const e = (S && S.encyclo) || null;
   const gv = e && typeof e.gameVersion === 'string' && /^[0-9][0-9A-Za-z._-]{0,31}$/.test(e.gameVersion) ? e.gameVersion : null;
   const upd = e && Number.isInteger(e.tanksUpdatedAt) && e.tanksUpdatedAt > 0 ? new Date(e.tanksUpdatedAt * 1000) : null;
-  const updTxt = upd && isFinite(upd.getTime()) ? dateFmt230(uiLocale(),'date').format(upd) : null;
+  const updTxt = upd && Number.isFinite(upd.getTime()) ? dateFmt230(uiLocale(),'date').format(upd) : null;
   const localVer = (typeof window !== 'undefined' && window.TankSpecs && typeof window.TankSpecs.version === 'string') ? window.TankSpecs.version : null;
   if (!gv && !localVer) return '';
   const cmpVer = (a, b) => { // П26DJ-RY13 prerelease старше релиза той же базы
@@ -9344,14 +9344,14 @@ function tankCardHtml(p, row){
   const title = p.name || (row && row.name) || ('Танк ' + (tankIdFirstValidUU(p) || tankIdFirstValidUU(row) || '')); // ПDH0409D16-UU05
   // П29PF29-PF04/PF05: канонизация нации/класса как подпись строки
   // (CHINA/MediumTank) + тип танка по локальным ТТХ (карточка и 3D).
-  const natOf230 = (o) => { const k = o && typeof o.nation === 'string' ? o.nation.trim().toLowerCase() : null; return k && Object.prototype.hasOwnProperty.call(NATION_NAMES, k) ? NATION_NAMES[k] : ''; };
+  const natOf230 = (o) => { const k = o && typeof o.nation === 'string' ? o.nation.trim().toLowerCase() : null; return k && Object.hasOwn(NATION_NAMES, k) ? NATION_NAMES[k] : ''; };
   const typeOf230 = (o) => { if (!o || typeof o.type !== 'string') return ''; const k = Object.keys(TYPE_NAMES).find((x) => x.toLowerCase() === o.type.trim().toLowerCase()); return k ? TYPE_NAMES[k] : ''; };
   const kindOf230 = (() => { const cidK=(v)=>typeof v==='string'&&/^\d+$/.test(v.trim())&&v.trim().replace(/^0+(?=\d)/,'')!=='0'?v.trim().replace(/^0+(?=\d)/,''):(typeof v==='number'&&Number.isSafeInteger(v)&&v>0?String(v):null); const idsK=[p,row].flatMap((o)=>o?[cidK(o.tankId),cidK(o.tank_id),cidK(o.id)]:[]).filter((x)=>x!=null); const uniqK=[...new Set(idsK)]; const kidK=uniqK.length===1?uniqK[0]:null; /* DH1746D16-ZGA02 конфликт форм id профиля/строки — карантин */ const spK=(typeof window!=='undefined'&&window.TankSpecs&&window.TankSpecs.tanks&&kidK!=null&&Array.isArray(window.TankSpecs.tanks[kidK]))?window.TankSpecs.tanks[kidK]:null; const codeK=spK?(typeof spK[11]==='string'&&/^\d+$/.test(spK[11].trim())?Number(spK[11].trim()):spK[11]):null; return codeK===2?'коллекционный':(codeK===1||(p&&p.isPremium===true)||(row&&row.isPremium===true)?'премиумный':''); })();
   const sub = [tierLabel230(p && p.tier) ? tierLabel230(p.tier) + ' уровень' : (tierLabel230(row && row.tier) ? tierLabel230(row.tier) + ' уровень' : ''),
     natOf230(p) || natOf230(row), typeOf230(p) || typeOf230(row), kindOf230].filter(Boolean).join(' · ');
   const spec = (label, val) => `<tr><td>${escHtml(label)}</td><td><b>${escHtml(val)}</b></td></tr>`; // DH1604-JX01: экранирование как web
   const armor = (a) => a ? `${fmtDec230(a.front, 1, true)} / ${fmtDec230(a.sides ?? a.side, 1, true)} / ${fmtDec230(a.rear, 1, true)} мм` : '—'; // П24BC-MJ02: броня через форматтер по локали + DH0904-DD02 алиас side
-  const arcDeg = (v, neg) => { if (v == null || !isFinite(v)) return '—'; const r = Number((()=>{ const s=String(Math.abs(v)); const m=/^(\d+)(?:\.(\d+))?$/.exec(s); if(!m) return Math.abs(v).toFixed(2); const frac=(m[2]||'')+'000'; let cents=Number(m[1])*100+Number(frac.slice(0,2)); if(frac[2]>='5') cents+=1; return Math.floor(cents/100)+'.'+String(cents%100).padStart(2,'0'); })()); if (r === 0) return '0°'; /* П27HJ-ZC01 half-up */ return ((v < 0 || neg) ? '−' : '+') + numFmt230(uiLocale(), 0, 2).format(r) + '°'; }; // П24BC-MJ01: угол по локали, без экспоненты и float-хвоста, ноль без знака
+  const arcDeg = (v, neg) => { if (v == null || !Number.isFinite(Number(v))) return '—'; const r = Number((()=>{ const s=String(Math.abs(v)); const m=/^(\d+)(?:\.(\d+))?$/.exec(s); if(!m) return Math.abs(v).toFixed(2); const frac=(m[2]||'')+'000'; let cents=+m[1]*100+ +frac.slice(0,2); if(frac[2]>='5') cents+=1; return Math.floor(cents/100)+'.'+String(cents%100).padStart(2,'0'); })()); if (r === 0) return '0°'; /* П27HJ-ZC01 half-up */ return ((v < 0 || neg) ? '−' : '+') + numFmt230(uiLocale(), 0, 2).format(r) + '°'; }; // П24BC-MJ01: угол по локали, без экспоненты и float-хвоста, ноль без знака
   const penChance = (pen) => {
     if (pen == null || !(pen > 0)) return '—';
     const ch = (plate) => Math.max(0, Math.min(1, (1.25 * pen - plate) / (0.5 * pen)));
@@ -9560,7 +9560,7 @@ function tank3dHtml(p, row, id, notice){
   const name = (p && p.name) || (row && row.name) || ('Танк ' + id);
   // П29PF29-PF04/PF05: канонизация нации/класса как подпись строки
   // (CHINA/MediumTank) + тип танка по локальным ТТХ (карточка и 3D).
-  const natOf230 = (o) => { const k = o && typeof o.nation === 'string' ? o.nation.trim().toLowerCase() : null; return k && Object.prototype.hasOwnProperty.call(NATION_NAMES, k) ? NATION_NAMES[k] : ''; };
+  const natOf230 = (o) => { const k = o && typeof o.nation === 'string' ? o.nation.trim().toLowerCase() : null; return k && Object.hasOwn(NATION_NAMES, k) ? NATION_NAMES[k] : ''; };
   const typeOf230 = (o) => { if (!o || typeof o.type !== 'string') return ''; const k = Object.keys(TYPE_NAMES).find((x) => x.toLowerCase() === o.type.trim().toLowerCase()); return k ? TYPE_NAMES[k] : ''; };
   const kindOf230 = (() => { const cidK=(v)=>typeof v==='string'&&/^\d+$/.test(v.trim())&&v.trim().replace(/^0+(?=\d)/,'')!=='0'?v.trim().replace(/^0+(?=\d)/,''):(typeof v==='number'&&Number.isSafeInteger(v)&&v>0?String(v):null); const idsK=[p,row].flatMap((o)=>o?[cidK(o.tankId),cidK(o.tank_id),cidK(o.id)]:[]).filter((x)=>x!=null); const uniqK=[...new Set(idsK)]; const kidK=uniqK.length===1?uniqK[0]:null; /* DH1746D16-ZGA02 конфликт форм id профиля/строки — карантин */ const spK=(typeof window!=='undefined'&&window.TankSpecs&&window.TankSpecs.tanks&&kidK!=null&&Array.isArray(window.TankSpecs.tanks[kidK]))?window.TankSpecs.tanks[kidK]:null; const codeK=spK?(typeof spK[11]==='string'&&/^\d+$/.test(spK[11].trim())?Number(spK[11].trim()):spK[11]):null; return codeK===2?'коллекционный':(codeK===1||(p&&p.isPremium===true)||(row&&row.isPremium===true)?'премиумный':''); })();
   const sub = [tierLabel230(p && p.tier) ? tierLabel230(p.tier) + ' уровень' : (tierLabel230(row && row.tier) ? tierLabel230(row.tier) + ' уровень' : ''),
@@ -9742,8 +9742,8 @@ window.__openTank3d = openTank3d;
 // ---- Export to PNG (2.2.0, как на сайте) ----
 // 2.1.10.2: акцент картинки экспорта следует выбранному цвету акцента.
 const ACCENT_COLORS_LIGHT = { orange: '#c2410c', blue: '#1d4ed8', green: '#15803d', purple: '#6d28d9', red: '#b91c1c' }; // П24BD-ML08: контраст >=4,5:1 на светлой карточке #f4f6f8
-function siteAccent(){ const ut=(S && S.settings && S.settings.uiTheme) || 'premium'; if (ut === 'military') return '#c9b458'; if (ut === 'neon') return '#22d3ee'; if (ut === 'emerald') return '#34d399'; if (ut === 'ice') return '#7dd3fc'; const k=(S && S.settings && S.settings.accent) || 'orange'; return Object.prototype.hasOwnProperty.call(ACCENT_COLORS, k) ? ACCENT_COLORS[k] : '#ff7a1a'; } // П24BD-ML05 + П27GW-WZ05: отложенный акцент не применяется в темах, где акцент задаёт сама тема
-function cardAccent(){ const ut=(S && S.settings && S.settings.uiTheme) || 'premium'; if (typeof pngTheme !== 'undefined' && pngTheme === 'light' && ut !== 'premium' && ut !== 'light') return ut === 'military' ? '#806a1f' : ut === 'neon' ? '#0e7490' : ut === 'emerald' ? '#047857' : ut === 'ice' ? '#0369a1' : ACCENT_COLORS_LIGHT.orange; const k=(S && S.settings && S.settings.accent) || 'orange'; if (typeof pngTheme !== 'undefined' && pngTheme === 'light') return Object.prototype.hasOwnProperty.call(ACCENT_COLORS_LIGHT, k) ? ACCENT_COLORS_LIGHT[k] : ACCENT_COLORS_LIGHT.orange; return siteAccent(); } // П24BD-ML08 + П27GW-WZ05: светлая карточка в отложенных темах — тёмный вариант акцента темы
+function siteAccent(){ const ut=(S && S.settings && S.settings.uiTheme) || 'premium'; if (ut === 'military') return '#c9b458'; if (ut === 'neon') return '#22d3ee'; if (ut === 'emerald') return '#34d399'; if (ut === 'ice') return '#7dd3fc'; const k=(S && S.settings && S.settings.accent) || 'orange'; return Object.hasOwn(ACCENT_COLORS, k) ? ACCENT_COLORS[k] : '#ff7a1a'; } // П24BD-ML05 + П27GW-WZ05: отложенный акцент не применяется в темах, где акцент задаёт сама тема
+function cardAccent(){ const ut=(S && S.settings && S.settings.uiTheme) || 'premium'; if (typeof pngTheme !== 'undefined' && pngTheme === 'light' && ut !== 'premium' && ut !== 'light') return ut === 'military' ? '#806a1f' : ut === 'neon' ? '#0e7490' : ut === 'emerald' ? '#047857' : ut === 'ice' ? '#0369a1' : ACCENT_COLORS_LIGHT.orange; const k=(S && S.settings && S.settings.accent) || 'orange'; if (typeof pngTheme !== 'undefined' && pngTheme === 'light') return Object.hasOwn(ACCENT_COLORS_LIGHT, k) ? ACCENT_COLORS_LIGHT[k] : ACCENT_COLORS_LIGHT.orange; return siteAccent(); } // П24BD-ML08 + П27GW-WZ05: светлая карточка в отложенных темах — тёмный вариант акцента темы
 // 2.1.9.6: превью оформления картинки экспорта — те же цвета, что и в PNG.
 // Единый PNG_THEMES для превью и экспорта (расхождений нет).
 const PNG_THEMES = {
@@ -9786,9 +9786,9 @@ const EXAMPLE_SESSION_TANKS = [
 // ПEA5-230: текст карточки обрезается по measureText с многоточием —
 // длинное название танка/ник не налезает на колонку статистики.
 function cleanPngText230(text){ return String(text == null ? '' : text).replace(/(?<![A-Za-z0-9])(?:BS[-_ ])?[A-Za-z0-9]{4}(?:(?:\s+|[-_.]\s*)[A-Za-z0-9]{4}){3,}(?![A-Za-z0-9])|(?<![A-Za-z0-9])BS[-_][A-Za-z0-9]{4}(?:[-_][A-Za-z0-9]{1,4})+(?![A-Za-z0-9])|(?<![A-Za-z0-9])(?:[0-9a-fA-F]{8}(?:\s+|[-_.]\s*)){3}[0-9a-fA-F]{8}(?![A-Za-z0-9])/g, '[скрыто: ключ]').replace(/(?<![\p{L}\d_-])((?:ключ(?:\s+(?:активации|лицензии|доступа|wg|wargaming|api|ssh))?|код(?:\s+активации)?|токен|секрет|пароль|api[-_]?key|access[-_]?token|refresh[-_]?token|licen[cs]e(?:[-_]?key)?|activation(?:[-_]?key|[-_]?code)?|private[-_]?key|secret(?:[-_]?key)?|token|password|passwd|passphrase|credential|auth|cookie|session|bearer|jwt|key|code)["']?\s*(?:[:=]|->|=>|\s+(?:is|это)\s+|\s+))(?!(?:required|needed|invalid|missing|expired|not|no|unknown|hidden|true|false|yes|не|нет|требуется|скрыто)(?![\p{L}\d]))("[^"]*"|'[^']*'|[^\s"',;&}\]]+)/giu, '$1[скрыто]') /* DH2229D16-ZJV04 секрет в нике/танке не рисуется в PNG */ .replace(/[\u0000-\u001f\u007f-\u009f\u00ad\u061c\u180e\u200b\u200e\u200f\u2028\u2029\u202a-\u202e\u2060-\u206f\ufeff]/g, ''); } // П28NT28DH-NT10 bidi/управляющие/невидимки не рисуются в canvas
-function fmtPngCap230(v, cap){ if (cap === 1000000) return Number.isSafeInteger(v) && v >= 0 && v <= cap ? fmt(v) : '—'; const n = (typeof v === 'string' && /^[+-]?(\d+(\.\d*)?|\.\d+)$/.test(v.trim())) ? Number(v) : v; return (typeof n === 'number' && isFinite(n) && n >= 0 && n <= cap) ? fmt(n) : '—'; } // П28OC28DH-OC14 счётчик боёв — только целое число, не дробь/строка // П28NT28DH-NT07 физические капы только PNG-точек; общий fmt экрана суммарный урон/цены не режет
+function fmtPngCap230(v, cap){ if (cap === 1000000) return Number.isSafeInteger(v) && v >= 0 && v <= cap ? fmt(v) : '—'; const n = (typeof v === 'string' && /^[+-]?(\d+(\.\d*)?|\.\d+)$/.test(v.trim())) ? Number(v) : v; return (typeof n === 'number' && Number.isFinite(n) && n >= 0 && n <= cap) ? fmt(n) : '—'; } // П28OC28DH-OC14 счётчик боёв — только целое число, не дробь/строка // П28NT28DH-NT07 физические капы только PNG-точек; общий fmt экрана суммарный урон/цены не режет
 function pngCareerOk230(c){ return !!(c && Number.isSafeInteger(c.regularBattles) && c.regularBattles > 0 && c.regularBattles <= 1000000); } // ПDH0804D16-YE01 знаменатель карьеры известен и в капе
-function pngPctReachOk230(v, b){ const n = (typeof v === 'string' && /^[+-]?(\d+(\.\d*)?|\.\d+)$/.test(v.trim())) ? Number(v) : v; return Number.isSafeInteger(b) && b > 0 && b <= 1000000 && typeof n === 'number' && isFinite(n) && n >= 0 && n <= 100 && Math.abs((n * b) / 100 - Math.round((n * b) / 100)) <= (b * 0.005) / 100 + 1e-9; } // ПDH0804D16-YE02 процент достижим при числе боёв
+function pngPctReachOk230(v, b){ const n = (typeof v === 'string' && /^[+-]?(\d+(\.\d*)?|\.\d+)$/.test(v.trim())) ? Number(v) : v; return Number.isSafeInteger(b) && b > 0 && b <= 1000000 && typeof n === 'number' && Number.isFinite(n) && n >= 0 && n <= 100 && Math.abs((n * b) / 100 - Math.round((n * b) / 100)) <= (b * 0.005) / 100 + 1e-9; } // ПDH0804D16-YE02 процент достижим при числе боёв
 function pngPctReach230(v, b){ return pngPctReachOk230(v, b) ? pct(v) : '—'; } // ПDH0804D16-YE02
 function fitPngText(x, text, maxWidth){
   const s = cleanPngText230(text); // П28NT28DH-NT10
@@ -9816,13 +9816,13 @@ function pngPreviewHtml(){
   const c = (typeof S !== 'undefined' && S) ? S.career : null;
   const ses = (typeof S !== 'undefined' && S) ? S.session : null;
   // ПК6-230: «демо-цифры» при любом fallback показанного поля, не только без аккаунта.
-  const demo = !c || [[pngSel.winrate, c && c.winrate], [pngSel.battles, c && c.regularBattles], [pngSel.avgDamage, c && c.avgDamage], [pngSel.accuracy, c && c.hitRate], [pngSel.survival, c && c.survival], [pngSel.avgXp, c && c.avgXp]].some(([sel, v]) => sel && (v == null || !isFinite(Number(v)))) || (!!c && !pngCareerOk230(c) && (pngSel.winrate || pngSel.avgDamage || pngSel.accuracy || pngSel.survival || pngSel.avgXp)); // ПDH0804D16-YE01 без знаменателя превью не факт
-  const num = (v, d) => (v == null || !isFinite(Number(v))) ? d : fmt(v);
-  const pc = (v, d) => (v == null || !isFinite(Number(v))) ? d : pct(v);
+  const demo = !c || [[pngSel.winrate, c && c.winrate], [pngSel.battles, c && c.regularBattles], [pngSel.avgDamage, c && c.avgDamage], [pngSel.accuracy, c && c.hitRate], [pngSel.survival, c && c.survival], [pngSel.avgXp, c && c.avgXp]].some(([sel, v]) => sel && (v == null || !Number.isFinite(Number(v)))) || (!!c && !pngCareerOk230(c) && (pngSel.winrate || pngSel.avgDamage || pngSel.accuracy || pngSel.survival || pngSel.avgXp)); // ПDH0804D16-YE01 без знаменателя превью не факт
+  const num = (v, d) => (v == null || !Number.isFinite(Number(v))) ? d : fmt(v);
+  const pc = (v, d) => (v == null || !Number.isFinite(Number(v))) ? d : pct(v);
   const stats = [];
   const careerOkYE = pngCareerOk230(c); // ПDH0804D16-YE01 превью как экспорт: без знаменателя средние/проценты не факт
   if (pngSel.winrate) stats.push(['Винрейт', !c ? '61,95%' : careerOkYE && pngPctReachOk230(c.winrate, c.regularBattles) ? pct(c.winrate) : '—']); // ПDH0804D16-YE01
-  if (pngSel.battles) stats.push(['Боёв', (c && c.regularBattles != null && isFinite(Number(c.regularBattles))) ? fmtPngCap230(c.regularBattles, 1000000) : '29 209']); // П23AV-DZ07 + П28NT28DH-NT07
+  if (pngSel.battles) stats.push(['Боёв', (c && c.regularBattles != null && Number.isFinite(Number(c.regularBattles))) ? fmtPngCap230(c.regularBattles, 1000000) : '29 209']); // П23AV-DZ07 + П28NT28DH-NT07
   if (pngSel.avgDamage) stats.push(['Средний урон', !c ? '1 840' : careerOkYE ? fmtPngCap230(c.avgDamage, Math.max(20000, 50000 / c.regularBattles)) : '—']); // ПDH0804D16-YE01
   if (pngSel.accuracy) stats.push(['Точность', !c ? '83,86%' : careerOkYE ? pc(c.hitRate, '—') : '—']); // ПDH0804D16-YE01
   if (pngSel.survival) stats.push(['Выживаемость', !c ? '45,05%' : careerOkYE ? pc(c.survival, '—') : '—']); // ПDH0804D16-YE01
@@ -10096,13 +10096,13 @@ function localAnalysisText(){
   // а не винрейт за период (83.62% — не «вырос на 83.62%»).
   const dyn = m30 ? { month: { hasData: true, winrate: m30.winrateDelta, avgDamage: m30.avgDamageDelta } } : null;
   const good = [], fix = [];
-  const fmtN = (v)=>((typeof v==='number'&&isFinite(v))?numFmt230(uiLocale()).format(Math.round(v)===0?0:Math.round(v)):'—');
+  const fmtN = (v)=>((typeof v==='number'&&Number.isFinite(v))?numFmt230(uiLocale()).format(Math.round(v)===0?0:Math.round(v)):'—');
   const pc = (v)=>pct(v);
-  if(lb && lb.battles === 1 && typeof lb.damage === 'number' && isFinite(lb.damage)){
+  if(lb && lb.battles === 1 && typeof lb.damage === 'number' && Number.isFinite(lb.damage)){
     const res = lb.win === true ? 'Победа' : lb.win === false ? 'Поражение' : 'Бой';
     let line = '**Последний бой:** ' + res + ', урон ' + fmtN(lb.damage);
     if(lb.tank) line += ' на танке ' + lb.tank;
-    if(typeof c.avgDamage === 'number' && isFinite(c.avgDamage) && c.avgDamage > 0){
+    if(typeof c.avgDamage === 'number' && Number.isFinite(c.avgDamage) && c.avgDamage > 0){
       const d = Math.round(100 * (lb.damage - c.avgDamage) / c.avgDamage);
       line += ' — это ' + (d >= 0 ? '+' : '') + d + '% к твоему среднему урону (' + fmtN(c.avgDamage) + ')';
       if(d >= 20) good.push('Урон в последнем бою заметно выше среднего — так держать.');
@@ -10202,8 +10202,8 @@ function localAnalysisText(){
 function fmtDelta(v, suffix){
   // ПDVN3-230: как web — тип number и конечность, группировка тысяч,
   // разделитель по локали, ноль после округления без знака и без «-0».
-  if (typeof v !== 'number' || !isFinite(v) || Math.abs(v) > 1e15) return '—'; // 1e21: toFixed — экспонента, рендер падал
-  const r = Math.sign(v) * Number((()=>{ const s=String(Math.abs(v)); const m=/^(\d+)(?:\.(\d+))?$/.exec(s); if(!m) return Math.abs(v).toFixed(2); const frac=(m[2]||'')+'000'; let cents=Number(m[1])*100+Number(frac.slice(0,2)); if(frac[2]>='5') cents+=1; return Math.floor(cents/100)+'.'+String(cents%100).padStart(2,'0'); })()); // П27HJ-ZB07 десятичный half-up
+  if (typeof v !== 'number' || !Number.isFinite(v) || Math.abs(v) > 1e15) return '—'; // 1e21: toFixed — экспонента, рендер падал
+  const r = Math.sign(v) * Number((()=>{ const s=String(Math.abs(v)); const m=/^(\d+)(?:\.(\d+))?$/.exec(s); if(!m) return Math.abs(v).toFixed(2); const frac=(m[2]||'')+'000'; let cents=+m[1]*100+ +frac.slice(0,2); if(frac[2]>='5') cents+=1; return Math.floor(cents/100)+'.'+String(cents%100).padStart(2,'0'); })()); // П27HJ-ZB07 десятичный half-up
   const sep = uiLocale() === 'en-US' ? '.' : ',';
   if (r === 0) return v !== 0 ? (v > 0 ? '<+0' : '>-0') + sep + '01' + (suffix || '') : '0' + (suffix || ''); // П29QJ29-QJ06 + ПDH0114D16-SU03: малая дельта любого суффикса честно со знаком, процентная — с «%» как требует владелец
   const parts = Math.abs(r).toFixed(2).split('.');
@@ -10224,7 +10224,7 @@ function fmtDelta(v, suffix){
 function dynamicsHtml(){
   const d = S.dynamics;
   if(!d) return '';
-  const num = (v) => (typeof v === 'number' && isFinite(v) ? v : null);
+  const num = (v) => (typeof v === 'number' && Number.isFinite(v) ? v : null);
   const periods = [
     ['week', 'За неделю', d.week],
     ['month', 'За месяц', d.month],
@@ -10239,7 +10239,7 @@ function dynamicsHtml(){
   }
   if (hist == null && d.snapshotsInfo && d.snapshotsInfo.firstDate && d.snapshotsInfo.lastDate) {
     const span = Math.round((Date.parse(d.snapshotsInfo.lastDate) - Date.parse(d.snapshotsInfo.firstDate)) / 86400000);
-    if (isFinite(span) && span >= 0) hist = span;
+    if (Number.isFinite(span) && span >= 0) hist = span;
   }
   const sig = (x) => [x.date, x.battles, x.winrate, x.avgDamage].join('|');
   const seen = new Set();
@@ -10315,13 +10315,13 @@ function calendarHtml(){
     if (!p) { cellPlayed.push(false); cells.push(`<div tabindex="-1" data-cal-cell="1" data-cal-date="${key}" role="img" aria-label="${escHtml(label + ': нет данных за день')}" title="${escHtml(label + ': нет данных за день')}" style="background:#1a2230;color:#9fb0c3;border-radius:6px;padding:6px 2px;text-align:center;font-size:11px">${d.getDate()}</div>`); continue; }
     // ПDVN5-230: день с winrate=null не роняет календарь — нейтральный
     // цвет и честное «—» вместо TypeError на toFixed.
-    const wr = (typeof p.winrate === 'number' && isFinite(p.winrate) && p.winrate >= 0 && p.winrate <= 100) ? p.winrate : null;
+    const wr = (typeof p.winrate === 'number' && Number.isFinite(p.winrate) && p.winrate >= 0 && p.winrate <= 100) ? p.winrate : null;
     const cbEB = !!(S && S.settings && S.settings.colorblind); // П26EB-230 (TX04-0406)
     const col = wr == null ? '#334155' : cbEB ? (wr >= 60 ? '#0072b2' : wr >= 50 ? '#56b4e9' : wr >= 40 ? '#c7d2de' : '#a31621') : wr >= 60 ? '#1e7a34' : wr >= 50 ? '#2563eb' : wr >= 40 ? '#c7d2de' : '#c92a2a'; // ПГ: оттенки затемнены до контраста белого текста ≥4.5:1
     const fg = wr != null && ((wr >= 40 && wr < 50) || (cbEB && wr >= 50 && wr < 60)) ? '#0f141c' : '#fff';
     // FK09-230: данные дня — не только title: ячейка фокусируема и
     // подписана aria-label для клавиатуры и скринридера.
-    const dayText = `${p.spanDays > 1 ? 'период с ' + label + ' (' + p.spanDays + ' дн.)' : label}: ${fmt(p.battles)} ${plural(p.battles, 'бой', 'боя', 'боёв')} · винрейт ${wr == null ? '—' : pct(wr)} · ср. урон ${(typeof p.avgDamage === 'number' && isFinite(p.avgDamage)) ? fmt(p.avgDamage) : '—'}`;
+    const dayText = `${p.spanDays > 1 ? 'период с ' + label + ' (' + p.spanDays + ' дн.)' : label}: ${fmt(p.battles)} ${plural(p.battles, 'бой', 'боя', 'боёв')} · винрейт ${wr == null ? '—' : pct(wr)} · ср. урон ${(typeof p.avgDamage === 'number' && Number.isFinite(p.avgDamage)) ? fmt(p.avgDamage) : '—'}`;
     cellPlayed.push(true); cells.push(`<div tabindex="-1" data-cal-cell="1" data-cal-date="${key}" role="img" aria-label="${escHtml(dayText)}" title="${escHtml(dayText)}" style="background:${col};color:${fg};border-radius:6px;padding:6px 2px;text-align:center;font-size:11px;font-weight:700">${d.getDate()}</div>`);
   }
   let firstWeek = 0; while (cells.length - firstWeek > 14 && !cellPlayed.slice(firstWeek, firstWeek + 7).some(Boolean)) firstWeek += 7; // ПГ: пустые недели до первого дня не растягивают календарь
@@ -10348,7 +10348,7 @@ function streaksHtml(){
 const escHtml = (x)=>String(x==null?'':x).replace(/(?:[\u00ad\u061c\u061d\u115f\u1160\u180e\u200b\u200e\u200f\u2028\u2029\u202a-\u202e\u2060-\u2064\u2066-\u206f\u2800\u3164\ufeff\uffa0\ufff9-\ufffb]|\u034f|\u17b4|\u17b5|[\u180b-\u180d]|[\ufe00-\ufe0f]|\u{e0001}|[\u{e0020}-\u{e007f}]|[\u{e0100}-\u{e01ef}])/gu /* DH1529D16-ZER01 невидимки как cleanNicknameDisplay */,'').replace(/[\p{Cc}\u007f-\u009f]/gu,(c)=>(c==='\t'||c==='\n'||c==='\r'?c:'')).replace(/[&<>"'`]/g,(c)=>'&'+({'&':'amp','<':'lt','>':'gt','"':'quot',"'":'#39','`':'#96'})[c]+String.fromCharCode(59)); // ПDH2354D15-RZ01 control+backtick
 // 2.2.8 (П1, №17): словарь приходит из main (section-a.js), RU — дефолт
 // и фолбэк каждого ключа; нет словаря — русские подписи как раньше.
-function tr(key, ru){ const d = (S && S.i18n && S.i18n.dict) || null; const v = d && Object.prototype.hasOwnProperty.call(d, key) ? d[key] : null; return (typeof v === 'string' && v) || ru || key; } // П24AS-LD08: hasOwn+тип, прототип не отдаётся
+function tr(key, ru){ const d = (S && S.i18n && S.i18n.dict) || null; const v = d && Object.hasOwn(d, key) ? d[key] : null; return (typeof v === 'string' && v) || ru || key; } // П24AS-LD08: hasOwn+тип, прототип не отдаётся
 // 2.2.0: награды/медали — из Wargaming API (account/achievements +
 // encyclopedia/achievements): иконка, название, количество и макс. серия.
 // Группировка по разделам. Цифры не выдумываются: нет данных — честное
@@ -10509,7 +10509,7 @@ function carryDragHtml(rows, minBattles, scopeLabel){
   // 1 бой при 100% не выше 100 боёв при 60%. Сторона определяется
   // сравнением сырого винрейта со средним по выборке: равные среднему
   // не получают противоположных подписей «тащат/тянут».
-  const list = (rows || []).filter(t => t && Number.isInteger(t.battles) && t.battles >= minBattles && t.battles <= 1000000 && typeof t.winrate === 'number' && isFinite(t.winrate) && t.winrate >= 0 && t.winrate <= 100); // П23CK-HJ03: бои — конечное целое в капе, как винрейт
+  const list = (rows || []).filter(t => t && Number.isInteger(t.battles) && t.battles >= minBattles && t.battles <= 1000000 && typeof t.winrate === 'number' && Number.isFinite(t.winrate) && t.winrate >= 0 && t.winrate <= 100); // П23CK-HJ03: бои — конечное целое в капе, как винрейт
   if(list.length < 2) return '';
   const totalBattles = list.reduce((s, t) => s + t.battles, 0);
   const meanWr = totalBattles ? list.reduce((s, t) => s + t.winrate * t.battles, 0) / totalBattles : 50;
@@ -12089,7 +12089,7 @@ function bindWidgetPanel() {
     // порог печатается в интерфейсе), как дневная цель «10 000».
     if (!/^(?:\d+|\d{1,3}(?:[ \u00a0\u202f\u2009]\d{3})+)(?:[.,]\d*)?$/.test(rawTh)) /* DH0944D16-ZAD04 */ { inp.value = th[kind][i]; announceLive('Порог не изменён: введите число, например 61,5 для винрейта или 2 200 для урона (группировка только по три цифры). Прежнее значение сохранено.'); return; }
     const v = Number(rawTh.replace(/[ \u00a0\u202f\u2009]/g, '').replace(',', '.'));
-    if (!isFinite(v) || v < 0 || (kind === 'winrate' && v > 100) || (kind === 'damage' && v > 30000) || (kind === 'damage' && !Number.isInteger(v))) { inp.value = th[kind][i]; announceLive(kind === 'damage' ? 'Порог урона не изменён: целое число от 0 до 30000. Прежнее значение сохранено.' : 'Порог винрейта не изменён: число от 0 до 100. Прежнее значение сохранено.'); return; }
+    if (!Number.isFinite(v) || v < 0 || (kind === 'winrate' && v > 100) || (kind === 'damage' && v > 30000) || (kind === 'damage' && !Number.isInteger(v))) { inp.value = th[kind][i]; announceLive(kind === 'damage' ? 'Порог урона не изменён: целое число от 0 до 30000. Прежнее значение сохранено.' : 'Порог винрейта не изменён: число от 0 до 100. Прежнее значение сохранено.'); return; }
     th[kind][i] = v;
     if (!(th[kind][0] > th[kind][1] && th[kind][1] > th[kind][2] && th[kind][2] > th[kind][3])) { inp.value = (cur && Array.isArray(cur[kind])) ? cur[kind][i] : (kind === 'damage' ? [2200, 1800, 1400, 1000] : [70, 60, 50, 40])[i]; announceLive('Пороги должны строго убывать: фиолетовый выше синего, синий выше зелёного, зелёный выше белого. Прежний порог сохранён.'); return; } // ФРОНТ-A-230
     await saveSettingsCaught({ widgetColorThresholds: th });
@@ -12292,11 +12292,11 @@ let wLastBattleId = undefined, wPrevSession = null, wPulse = null, wPulseTimer =
 const W_PILL_KIND = { winrate: 'pct', accuracy: 'pct', survival: 'pct', frags: 'dec2', spotted: 'dec2', lifetime: 'time' };
 let wCurrentPills = {}; // key -> html постоянной пилюли (для patch-ветки)
 function wPillHtml(v, kind, pulse) {
-  if (typeof v !== 'number' || !isFinite(v)) return '';
+  if (typeof v !== 'number' || !Number.isFinite(v)) return '';
   if (kind === 'pct' && Math.abs(v) > 100) return '';
   if (kind === 'dec2' && Math.abs(v) > 100000) return ''; // не «+1e+21»
   if (kind !== 'pct' && kind !== 'dec2' && Math.abs(v) > 1000000) return ''; // П23BW-GU03: целая дельта вне физического капа — не «+— ↗»
-  let r = (kind === 'pct' || kind === 'dec2') ? Math.sign(v) * Number((()=>{ const s=String(Math.abs(v)); const m=/^(\d+)(?:\.(\d+))?$/.exec(s); if(!m) return Math.abs(v).toFixed(2); const frac=(m[2]||'')+'000'; let cents=Number(m[1])*100+Number(frac.slice(0,2)); if(frac[2]>='5') cents+=1; return Math.floor(cents/100)+'.'+String(cents%100).padStart(2,'0'); })()) : Math.sign(v) * Math.round(Math.abs(v)); // П27HJ-ZC01/ZB07 десятичный half-up
+  let r = (kind === 'pct' || kind === 'dec2') ? Math.sign(v) * Number((()=>{ const s=String(Math.abs(v)); const m=/^(\d+)(?:\.(\d+))?$/.exec(s); if(!m) return Math.abs(v).toFixed(2); const frac=(m[2]||'')+'000'; let cents=+m[1]*100+ +frac.slice(0,2); if(frac[2]>='5') cents+=1; return Math.floor(cents/100)+'.'+String(cents%100).padStart(2,'0'); })()) : Math.sign(v) * Math.round(Math.abs(v)); // П27HJ-ZC01/ZB07 десятичный half-up
   if (kind === 'pct' && Math.abs(r) >= 100 && Math.abs(v) < 100) r = Math.sign(v) * 99.99; // П23BW-GU03: 99,999 — не «+100,00%»
   const smallZEN = !r && v !== 0; /* DH1506D16-ZEN06 малая ненулевая дельта пилюли видима со знаком и %, как fmtDelta */
   if (!r && !smallZEN) return '';
@@ -12321,7 +12321,7 @@ function wItemPillHtml(key) {
 // Дельта пульса — только из настоящего числа в допустимом диапазоне:
 // строка/150% винрейта вычитанием давала пилюлю рядом с «—».
 function wPulseNum(v, max) {
-  if (typeof v !== 'number' || !isFinite(v) || v < 0) return null;
+  if (typeof v !== 'number' || !Number.isFinite(v) || v < 0) return null;
   if (max != null && v > max) return null;
   return v;
 }
@@ -12420,7 +12420,7 @@ function syncPulseDom() {
 // accColor; у фрагов/опыта/засвета/времени жизни шкалы в приложении нет —
 // нейтральный цвет цифры (логику цветов не меняем, решение 00:52).
 const W_NEUTRAL = '#e8edf3';
-const wDec2 = (v) => (typeof v !== 'number' || !isFinite(v) || v < 0 || v > 100000) ? '—' : fmtDec230(v, 2); // ПDN3-230 + П25CM-PR05 группировка тысяч
+const wDec2 = (v) => (typeof v !== 'number' || !Number.isFinite(v) || v < 0 || v > 100000) ? '—' : fmtDec230(v, 2); // ПDN3-230 + П25CM-PR05 группировка тысяч
 function pushCareerMetrics(itemsArr, item, c) {
   if (!c) return;
   itemsArr.push(item('accuracy', 'Точность', c.hitRate == null ? '—' : pct(c.hitRate), accColor(c.hitRate)));
@@ -12473,7 +12473,7 @@ function wParseCountValue(text) {
   const decimals = m[3] ? m[3].length : 0;
   if (decimals > 100) return null;
   const value = (m[1] === '-' || m[1] === '\u2212' ? -1 : 1) * Number(intPart + (m[3] ? '.' + m[3] : ''));
-  if (!isFinite(value) || Math.abs(value) >= 1e21) return null;
+  if (!Number.isFinite(value) || Math.abs(value) >= 1e21) return null;
   return { value: value, decimals: decimals, suffix: m[4] || '', plus: m[1] === '+', en: !!(enGrouped || enDecimal) }; // ПDH0546D16-VX02 формат кадра следует финалу, не локали
 }
 function wHalfUpFixed(v, dec) {
@@ -12489,7 +12489,7 @@ function wHalfUpFixed(v, dec) {
   return (v < 0 ? '-' : '') + body; // ПDH0546D16-VX02 half-up по десятичной записи, как модуль MX07: 2,675 -> 2,68
 }
 function wFormatCountValue(value, decimals, suffix, en) {
-  if (typeof value !== 'number' || !isFinite(value) || Math.abs(value) >= 1e21) return '—';
+  if (typeof value !== 'number' || !Number.isFinite(value) || Math.abs(value) >= 1e21) return '—';
   const decRaw = typeof decimals === 'bigint' ? (decimals >= 0n && decimals <= 100n ? Number(decimals) : null) : typeof decimals === 'string' && /^\+?\d+(?:\.0+)?$/.test(decimals.trim()) ? Number(decimals.trim()) : decimals;
   let dec = (typeof decRaw === 'number' && Number.isSafeInteger(decRaw) && decRaw >= 0) ? Math.min(100, decRaw) : 0;
   const rawFixed = wHalfUpFixed(value, dec); // ПDH0546D16-VX02
@@ -12615,7 +12615,7 @@ function renderWidget(c, ses, rated, careerBattles, careerWinrate, careerDmg){
   // П29QA29DH2106-QA06: подпись клавиши панели — по активному статусу
   // регистрации, не по желаемой настройке: конфликт не обещает клавишу.
   const hotkeyLabelQA = (st, desired) => { if (st && st.disabled) return 'выключена'; if (st && st.ok) return fmtHotkey(st.activeAccelerator || st.accelerator || '') || 'выключена'; if (st && !st.ok) return st.activeAccelerator ? fmtHotkey(st.activeAccelerator) + ' (желаемая занята)' : 'не зарегистрирована — комбинация занята'; return fmtHotkey(desired || '') || 'выключена'; };
-  const w2 = { scale: (S.settings && S.settings.widgetScale) || 1, locked: !!(S.settings && S.settings.widgetLocked), rows: w2VisibleRowsAll(), icons: !!(S.settings && S.settings.widgetIcons), tilt: !!(S.settings && S.settings.widgetTiltFree), autoPhase: !!(S.settings && S.settings.widgetAutoPhase), displays: (S.settings && S.settings.widgetDisplays) || [], display: (S.settings && S.settings.widgetDisplay) || '', docked: !!(S.settings && S.settings.widgetDocked), gridCell: (S.settings && Number.isInteger(S.settings.widgetGridCell) && S.settings.widgetGridCell >= 0 && S.settings.widgetGridCell <= 8) ? S.settings.widgetGridCell : null, /* П25BU-NW04 */ autostart: !!(S.settings && S.settings.autostart), autostartState: (S.settings && S.settings.autostartState) || 'unknown', autostartDesired: !!(S.settings && S.settings.autostartDesired), /* П29QA29DH2106-QA05 */ prot: !!(S.settings && S.settings.widgetContentProtection), closeBeh: (S.settings && S.settings.closeBehavior) || 'exit', minimizeToTray: !!(S.settings && S.settings.minimizeToTray), clickThrough: !!(S.settings && S.settings.widgetClickThrough), autoShow: !(S.settings && S.settings.widgetAutoShow === false), autoHide: !(S.settings && S.settings.widgetAutoHide === false), pulse: !(S.settings && S.settings.widgetPulse === false), aiAdvice: !(S.settings && S.settings.widgetAiAdvice === false), tiltWarning: !(S.settings && S.settings.widgetTiltWarning === false), autoCompact: !(S.settings && S.settings.widgetAutoCompact === false), autoCompactActive: !!(S.settings && S.settings.widgetAutoCompactActive), snapEdges: !(S.settings && S.settings.widgetSnapEdges === false), goalShow: !(S.settings && S.settings.widgetGoalShow === false), sparkline: !(S.settings && S.settings.widgetSparkline === false), viewsEnabled: wViewsEnabledNorm(), viewHotkeyLabel: hotkeyLabelQA(S.viewHotkeyStatus, (S.settings && S.settings.widgetViewHotkey) || ''), toggleHotkeyLabel: hotkeyLabelQA(S.hotkeyStatus, S.settings && S.settings.widgetHotkey === undefined ? 'CommandOrControl+Shift+B' : (S.settings && S.settings.widgetHotkey) || ''), quitHotkeyLabel: hotkeyLabelQA(S.quitHotkeyStatus, S.settings && S.settings.widgetQuitHotkey === undefined ? 'CommandOrControl+Shift+Q' : (S.settings && S.settings.widgetQuitHotkey) || ''), /* П25CW-QR02 + QA06 */ fontFamily: (S.settings && S.settings.widgetFontFamily) || 'default', textScale: (S.settings && typeof S.settings.widgetTextScale === 'number') ? S.settings.widgetTextScale : 1, countUp: !(S.settings && S.settings.widgetCountUp === false), profiles: (S.settings && Array.isArray(S.settings.widgetProfiles)) ? S.settings.widgetProfiles : [], layoutUi: (S.settings && S.settings.widgetLayoutUi) || { presets: [], fonts: [], textScales: [1], activePreset: null, activeProfile: null }, layoutMsg: window.__wLayoutMsg || '', layoutMsgErr: !!window.__wLayoutMsgErr, layoutText: window.__wLayoutText || '', profileName: window.__wProfileName || '', renameId: window.__wRenameId || '', thresholds: (function () { const t = S.settings && S.settings.widgetColorThresholds; const ok = (a, d) => (Array.isArray(a) && a.length === 4 && a.every((x) => typeof x === 'number' && isFinite(x) && x >= 0) && a[0] > a[1] && a[1] > a[2] && a[2] > a[3]) ? a.slice() : d; /* DH0006D17-ZKS10 inline-копия порогов тем же строгим типом */ return { winrate: ok(t && t.winrate, [70, 60, 50, 40]), damage: ok(t && t.damage, [2200, 1800, 1400, 1000]) }; })() };
+  const w2 = { scale: (S.settings && S.settings.widgetScale) || 1, locked: !!(S.settings && S.settings.widgetLocked), rows: w2VisibleRowsAll(), icons: !!(S.settings && S.settings.widgetIcons), tilt: !!(S.settings && S.settings.widgetTiltFree), autoPhase: !!(S.settings && S.settings.widgetAutoPhase), displays: (S.settings && S.settings.widgetDisplays) || [], display: (S.settings && S.settings.widgetDisplay) || '', docked: !!(S.settings && S.settings.widgetDocked), gridCell: (S.settings && Number.isInteger(S.settings.widgetGridCell) && S.settings.widgetGridCell >= 0 && S.settings.widgetGridCell <= 8) ? S.settings.widgetGridCell : null, /* П25BU-NW04 */ autostart: !!(S.settings && S.settings.autostart), autostartState: (S.settings && S.settings.autostartState) || 'unknown', autostartDesired: !!(S.settings && S.settings.autostartDesired), /* П29QA29DH2106-QA05 */ prot: !!(S.settings && S.settings.widgetContentProtection), closeBeh: (S.settings && S.settings.closeBehavior) || 'exit', minimizeToTray: !!(S.settings && S.settings.minimizeToTray), clickThrough: !!(S.settings && S.settings.widgetClickThrough), autoShow: !(S.settings && S.settings.widgetAutoShow === false), autoHide: !(S.settings && S.settings.widgetAutoHide === false), pulse: !(S.settings && S.settings.widgetPulse === false), aiAdvice: !(S.settings && S.settings.widgetAiAdvice === false), tiltWarning: !(S.settings && S.settings.widgetTiltWarning === false), autoCompact: !(S.settings && S.settings.widgetAutoCompact === false), autoCompactActive: !!(S.settings && S.settings.widgetAutoCompactActive), snapEdges: !(S.settings && S.settings.widgetSnapEdges === false), goalShow: !(S.settings && S.settings.widgetGoalShow === false), sparkline: !(S.settings && S.settings.widgetSparkline === false), viewsEnabled: wViewsEnabledNorm(), viewHotkeyLabel: hotkeyLabelQA(S.viewHotkeyStatus, (S.settings && S.settings.widgetViewHotkey) || ''), toggleHotkeyLabel: hotkeyLabelQA(S.hotkeyStatus, S.settings && S.settings.widgetHotkey === undefined ? 'CommandOrControl+Shift+B' : (S.settings && S.settings.widgetHotkey) || ''), quitHotkeyLabel: hotkeyLabelQA(S.quitHotkeyStatus, S.settings && S.settings.widgetQuitHotkey === undefined ? 'CommandOrControl+Shift+Q' : (S.settings && S.settings.widgetQuitHotkey) || ''), /* П25CW-QR02 + QA06 */ fontFamily: (S.settings && S.settings.widgetFontFamily) || 'default', textScale: (S.settings && typeof S.settings.widgetTextScale === 'number') ? S.settings.widgetTextScale : 1, countUp: !(S.settings && S.settings.widgetCountUp === false), profiles: (S.settings && Array.isArray(S.settings.widgetProfiles)) ? S.settings.widgetProfiles : [], layoutUi: (S.settings && S.settings.widgetLayoutUi) || { presets: [], fonts: [], textScales: [1], activePreset: null, activeProfile: null }, layoutMsg: window.__wLayoutMsg || '', layoutMsgErr: !!window.__wLayoutMsgErr, layoutText: window.__wLayoutText || '', profileName: window.__wProfileName || '', renameId: window.__wRenameId || '', thresholds: (function () { const t = S.settings && S.settings.widgetColorThresholds; const ok = (a, d) => (Array.isArray(a) && a.length === 4 && a.every((x) => typeof x === 'number' && Number.isFinite(x) && x >= 0) && a[0] > a[1] && a[1] > a[2] && a[2] > a[3]) ? a.slice() : d; /* DH0006D17-ZKS10 inline-копия порогов тем же строгим типом */ return { winrate: ok(t && t.winrate, [70, 60, 50, 40]), damage: ok(t && t.damage, [2200, 1800, 1400, 1000]) }; })() };
   const wpalette = (S.settings && S.settings.widgetPalette) || ''; // П23BN-FU09: палитра в подписи панели
   const panelSig = widgetSettingsOpen ? [v, wSize, wOp.toFixed(4), wStatsOp.toFixed(4), JSON.stringify((S.settings && S.settings.widgetCustomPalette) || null), JSON.stringify(wStats), fontSize, wAccent, wpalette, wBg, showSes, showTank, JSON.stringify(w2)].join('|') : 'closed';
   const panelRoot = document.getElementById('wPanelRoot');
@@ -12815,8 +12815,8 @@ function renderWidget(c, ses, rated, careerBattles, careerWinrate, careerDmg){
     // П28JA-ZQ02 (класс OB05): доменные гарды операндов, как пилюли
     // героев (pctBaseOk/capBaseOk) — операнд вне домена, пилюли нет.
     // Средний урон сессии из малого числа боёв — кап боя 50000 (YZ08).
-    const pctBaseOk = (x) => typeof x === 'number' && isFinite(x) && x >= 0 && x <= 100;
-    const capBaseOk = (x, cap) => typeof x === 'number' && isFinite(x) && x >= 0 && x <= cap;
+    const pctBaseOk = (x) => typeof x === 'number' && Number.isFinite(x) && x >= 0 && x <= 100;
+    const capBaseOk = (x, cap) => typeof x === 'number' && Number.isFinite(x) && x >= 0 && x <= cap;
     const diffPct = (a, b) => (pctBaseOk(a) && pctBaseOk(b)) ? a - b : null;
     const diffCap = (a, b, capA, capB) => (capBaseOk(a, capA == null ? capB : capA) && capBaseOk(b, capB)) ? a - b : null;
     const sesDmgCap = ses.battles > 0 ? Math.max(20000, 50000 / ses.battles) : 20000;
@@ -12835,7 +12835,7 @@ function renderWidget(c, ses, rated, careerBattles, careerWinrate, careerDmg){
     };
     for (const k of Object.keys(vals)) wCurrentPills[k] = wPillHtml(vals[k], W_PILL_KIND[k] || 'int', false);
   }
-  const item = (key, lab, val, color) => { const goto = IS_WIDGET_SETTINGS ? null : wGotoViewFor(key, v); const gotoName = goto ? (W_ALL_VIEWS.find(([id]) => id === goto) || [])[1] : ''; const pctNum = (key === 'winrate' || key === 'survival' || key === 'accuracy') ? parseFloat(String(val).replace(',', '.')) : null; const ring = pctNum != null && isFinite(pctNum) ? pctRingHtml(pctNum, color, lab, 24) : ''; return { key, lab, val, color, html: `<span class="w-item${goto ? ' w-goto' : ''}" data-wkey="${key}"${goto ? ` data-goto="${goto}" role="button" tabindex="0" aria-label="${escHtml(lab + ': ' + val + ' · вид «' + gotoName + '»')}"` : ''} data-tip="${lab}: ${val}${goto ? ' · нажмите — вид «' + gotoName + '»' : ''}"><span class="lab">${iconsOn ? rowDef(key).icon : lab}</span><span class="w-valrow">${ring}<span class="val"${color ? ` style="color:${color}"` : ''}>${val}</span></span>${wItemPillHtml(key)}</span>` }; }; // пакет 4б (п.20): клик по цифре ведёт в вид; ПИДЕАЛ: кольцо на процентах
+  const item = (key, lab, val, color) => { const goto = IS_WIDGET_SETTINGS ? null : wGotoViewFor(key, v); const gotoName = goto ? (W_ALL_VIEWS.find(([id]) => id === goto) || [])[1] : ''; const pctNum = (key === 'winrate' || key === 'survival' || key === 'accuracy') ? parseFloat(String(val).replace(',', '.')) : null; const ring = pctNum != null && Number.isFinite(pctNum) ? pctRingHtml(pctNum, color, lab, 24) : ''; return { key, lab, val, color, html: `<span class="w-item${goto ? ' w-goto' : ''}" data-wkey="${key}"${goto ? ` data-goto="${goto}" role="button" tabindex="0" aria-label="${escHtml(lab + ': ' + val + ' · вид «' + gotoName + '»')}"` : ''} data-tip="${lab}: ${val}${goto ? ' · нажмите — вид «' + gotoName + '»' : ''}"><span class="lab">${iconsOn ? rowDef(key).icon : lab}</span><span class="w-valrow">${ring}<span class="val"${color ? ` style="color:${color}"` : ''}>${val}</span></span>${wItemPillHtml(key)}</span>` }; }; // пакет 4б (п.20): клик по цифре ведёт в вид; ПИДЕАЛ: кольцо на процентах
   const sep = '<span class="w-sep"></span>';
   // ПН: один источник правды — конструктор строк (widgetRows). Раньше
   // второй гейт widgetStats («быстрые галочки») и вид резали строки
@@ -13001,7 +13001,7 @@ function renderWidget(c, ses, rated, careerBattles, careerWinrate, careerDmg){
     if(st && st.rows && st.rows.length){
       const shown = st.rows.slice(0, 8); // П28NI28-NI02: показ — восемь, звезда лучшего — по всем строкам сессии
       const bestTank = st.rows.reduce((b, r) => ((r.avgDamage || 0) > ((b && b.avgDamage) || 0) ? r : b), null); // 2.2.7 (п.9): лучший танк сессии — по ср. урону.
-      tanksBlock = `<div class="w-tanks w-size-${wSize}"${IS_WIDGET_SETTINGS ? ' aria-hidden="true"' : ' tabindex="0" role="region" aria-labelledby="wTanksTitleQR"'}><span class="sr-only" id="wTanksTitleQR">${escHtml(tr('widget.sessionTanks','Танки сессии'))}</span>${shown.map(r=>`<div class="w-tank-row"${tankIdFirstValidUU(r) && !IS_WIDGET_SETTINGS ? ` data-tank-card="${escHtml(tankIdFirstValidUU(r))}" role="button" tabindex="0" aria-label="Открыть карточку танка ${escHtml(r.name||'Неизвестный танк')}${tankNationClassText(r)?' — '+escHtml(tankNationClassText(r)):''}${bestTank && tankIdFirstValidUU(r) && tankIdFirstValidUU(r) === tankIdFirstValidUU(bestTank) ? ', лучший танк сессии' : ''}${tfMasteryOf(r) ? ', знак классности: ' + ['','3-я степень','2-я степень','1-я степень','Мастер'][tfMasteryOf(r)] : r.masteryState === 'unknown' ? ', знак классности неизвестен' : ''}: ${fmt(r.battles)} ${plural(r.battles, 'бой', 'боя', 'боёв')}, винрейт ${pct(r.winrate)}, средний урон ${r.avgDamage!=null?fmt(r.avgDamage):'—'}" data-tip="Открыть карточку танка"` : ''}><img draggable="false" src="${escHtml(tankImg(r))}" alt="" decoding="async" data-img-err="tank" data-tid="${escHtml(tankIdFirstValidUU(r)||'')}" data-tname="${escHtml(r.name||'')}"><span class="nm"${IS_WIDGET_SETTINGS ? '' : ' tabindex="0"'} data-tip="${escTipHtml(r.name||'Неизвестный танк')}">${tankBadgesHtml(r)}${escHtml(r.name)}<small>${escHtml([r.nation ? ((Object.prototype.hasOwnProperty.call(NATION_NAMES, r.nation) ? NATION_NAMES[r.nation] : null)||r.nation) : '', r.tier ? ('Уровень '+r.tier) : '', r.type ? ((Object.prototype.hasOwnProperty.call(TYPE_NAMES, r.type) ? TYPE_NAMES[r.type] : null)||r.type) : '' /* П23BZ-GY04 */].filter(Boolean).join(' · ') || 'нет данных в энциклопедии')}</small></span>${bestTank && tankIdFirstValidUU(r) && tankIdFirstValidUU(r) === tankIdFirstValidUU(bestTank) ? '<span class="w-tank-best"' + (IS_WIDGET_SETTINGS ? '' : ' tabindex="0"') + ' data-tip="Лучший танк сессии">★</span>' : ''}${(masteryBadgeHtml(tfMasteryOf(r), r.masteryState) + masteryStaleHtml(r))||''}<span class="num"${IS_WIDGET_SETTINGS ? '' : ' tabindex="0"'} data-tip="Бои на танке за сессию" style="color:${battlesColor(r.battles)}">${fmt(r.battles)} ${plural(r.battles, 'бой', 'боя', 'боёв')}</span><span class="num"${IS_WIDGET_SETTINGS ? '' : ' tabindex="0"'} data-tip="Винрейт на танке за сессию" style="color:${winrateColor(r.winrate)}">${pct(r.winrate)}</span><span class="num num-dmg"${IS_WIDGET_SETTINGS ? '' : ' tabindex="0"'} data-tip="Средний урон на танке за сессию" style="color:${damageColor(r.avgDamage)}">${r.avgDamage!=null?fmt(r.avgDamage):'—'}</span></div>`).join('')}${st.rows.length>8?`<div class="w-tank-more">…и ещё ${st.rows.length-8} ${plural(st.rows.length-8, 'танк', 'танка', 'танков')} — полная таблица на главном экране</div>`:''}</div>`;
+      tanksBlock = `<div class="w-tanks w-size-${wSize}"${IS_WIDGET_SETTINGS ? ' aria-hidden="true"' : ' tabindex="0" role="region" aria-labelledby="wTanksTitleQR"'}><span class="sr-only" id="wTanksTitleQR">${escHtml(tr('widget.sessionTanks','Танки сессии'))}</span>${shown.map(r=>`<div class="w-tank-row"${tankIdFirstValidUU(r) && !IS_WIDGET_SETTINGS ? ` data-tank-card="${escHtml(tankIdFirstValidUU(r))}" role="button" tabindex="0" aria-label="Открыть карточку танка ${escHtml(r.name||'Неизвестный танк')}${tankNationClassText(r)?' — '+escHtml(tankNationClassText(r)):''}${bestTank && tankIdFirstValidUU(r) && tankIdFirstValidUU(r) === tankIdFirstValidUU(bestTank) ? ', лучший танк сессии' : ''}${tfMasteryOf(r) ? ', знак классности: ' + ['','3-я степень','2-я степень','1-я степень','Мастер'][tfMasteryOf(r)] : r.masteryState === 'unknown' ? ', знак классности неизвестен' : ''}: ${fmt(r.battles)} ${plural(r.battles, 'бой', 'боя', 'боёв')}, винрейт ${pct(r.winrate)}, средний урон ${r.avgDamage!=null?fmt(r.avgDamage):'—'}" data-tip="Открыть карточку танка"` : ''}><img draggable="false" src="${escHtml(tankImg(r))}" alt="" decoding="async" data-img-err="tank" data-tid="${escHtml(tankIdFirstValidUU(r)||'')}" data-tname="${escHtml(r.name||'')}"><span class="nm"${IS_WIDGET_SETTINGS ? '' : ' tabindex="0"'} data-tip="${escTipHtml(r.name||'Неизвестный танк')}">${tankBadgesHtml(r)}${escHtml(r.name)}<small>${escHtml([r.nation ? ((Object.hasOwn(NATION_NAMES, r.nation) ? NATION_NAMES[r.nation] : null)||r.nation) : '', r.tier ? ('Уровень '+r.tier) : '', r.type ? ((Object.hasOwn(TYPE_NAMES, r.type) ? TYPE_NAMES[r.type] : null)||r.type) : '' /* П23BZ-GY04 */].filter(Boolean).join(' · ') || 'нет данных в энциклопедии')}</small></span>${bestTank && tankIdFirstValidUU(r) && tankIdFirstValidUU(r) === tankIdFirstValidUU(bestTank) ? '<span class="w-tank-best"' + (IS_WIDGET_SETTINGS ? '' : ' tabindex="0"') + ' data-tip="Лучший танк сессии">★</span>' : ''}${(masteryBadgeHtml(tfMasteryOf(r), r.masteryState) + masteryStaleHtml(r))||''}<span class="num"${IS_WIDGET_SETTINGS ? '' : ' tabindex="0"'} data-tip="Бои на танке за сессию" style="color:${battlesColor(r.battles)}">${fmt(r.battles)} ${plural(r.battles, 'бой', 'боя', 'боёв')}</span><span class="num"${IS_WIDGET_SETTINGS ? '' : ' tabindex="0"'} data-tip="Винрейт на танке за сессию" style="color:${winrateColor(r.winrate)}">${pct(r.winrate)}</span><span class="num num-dmg"${IS_WIDGET_SETTINGS ? '' : ' tabindex="0"'} data-tip="Средний урон на танке за сессию" style="color:${damageColor(r.avgDamage)}">${r.avgDamage!=null?fmt(r.avgDamage):'—'}</span></div>`).join('')}${st.rows.length>8?`<div class="w-tank-more">…и ещё ${st.rows.length-8} ${plural(st.rows.length-8, 'танк', 'танка', 'танков')} — полная таблица на главном экране</div>`:''}</div>`;
     } else if(S.sessionTanksError){
       tanksBlock = `<div class="w-tanks w-size-${wSize}"${IS_WIDGET_SETTINGS ? ' aria-hidden="true"' : ` tabindex="0" role="region" aria-label="${escHtml(tr('widget.sessionTanks','Танки сессии'))}"`}><div class="w-tank-more">${escHtml(S.sessionTanksError)}</div></div>`;
     } else {
@@ -13089,7 +13089,7 @@ function autoRefreshCountdownSec(nowMs){
   const ivMs = autoRefreshIvMs();
   if(!(ivMs>0)) return null; // ручной режим/мусорный интервал — отсчёта нет
   const deadline = autoRefreshDeadline();
-  if(typeof deadline !== 'number' || !isFinite(deadline)) return null; // ПBQ1-230: дедлайна нет — честный null контракта модуля, не вечный полный интервал
+  if(typeof deadline !== 'number' || !Number.isFinite(deadline)) return null; // ПBQ1-230: дедлайна нет — честный null контракта модуля, не вечный полный интервал
   /* DH2146D16-ZJG07/08: потолок — выбранный интервал+30 с, копия
      countdownSec; отрицательное время — честный null. */
   const nowWA = typeof nowMs === 'number' && nowMs > 0 && nowMs < 1e11 ? nowMs * 1000 : (typeof nowMs === 'number' ? nowMs : Date.now());

@@ -18,11 +18,11 @@
       FCP: [1800, 3000],
       TTFB: [800, 1800],
     }[name];
-    if (!t || !isFinite(value)) return null;
+    if (!t || !Number.isFinite(Number(value))) return null;
     return value <= t[0] ? 'good' : value <= t[1] ? 'needs-improvement' : 'poor';
   }
   function emit(cb, name, value, attribution) {
-    if (!isFinite(value) || value < 0) return;
+    if (!Number.isFinite(Number(value)) || value < 0) return;
     try {
       cb({ name: name, value: value, rating: rating(name, value), attribution: attribution || {} });
     } catch (_e) {
@@ -129,7 +129,8 @@
   function scrubUrl(u) {
     // GZ19-230: управляющие символы (ANSI/newline) — log injection, режутся.
     var s = String(u == null ? '' : u)
-      .replace(new RegExp('[\\u0000-\\u001f\\u007f]', 'g'), '')
+      // biome-ignore lint/suspicious/noControlCharactersInRegex: управляющие символы вырезаются намеренно (log injection)
+      .replace(/[\u0000-\u001f\u007f]/g, '')
       .trim();
     if (!s) return '';
     // YC10 (паритет GN20): только http/https/protocol-relative/relative;
@@ -156,7 +157,7 @@
           try {
             var e = entries[i];
             // FK16-230: responseStart=0 — нет данных, а не TTFB=0 «good».
-            if (e && e.responseStart > 0 && isFinite(e.responseStart)) {
+            if (e && e.responseStart > 0 && Number.isFinite(Number(e.responseStart))) {
               emit(fn, 'TTFB', e.responseStart, { navigationType: e.type || '' });
               return;
             }
@@ -194,7 +195,7 @@
         if (e) {
           var times = [e.renderTime, e.loadTime, e.startTime];
           for (var ti = 0; ti < times.length; ti++) {
-            if (isFinite(times[ti]) && times[ti] > 0) {
+            if (Number.isFinite(Number(times[ti])) && times[ti] > 0) {
               value = times[ti];
               break;
             }
@@ -233,8 +234,8 @@
                 ? Number(rawVal.trim())
                 : NaN;
           // GZ15-230: сдвиг >10 невозможен; overflow глушил CLS навсегда.
-          if (!isFinite(val) || val < 0 || val > 10) return;
-          var t = isFinite(e.startTime)
+          if (!Number.isFinite(val) || val < 0 || val > 10) return;
+          var t = Number.isFinite(Number(e.startTime))
             ? e.startTime
             : shifts.length
               ? shifts[shifts.length - 1].t
@@ -308,7 +309,7 @@
       (entries) => {
         var changed = false;
         entries.forEach((e) => {
-          if (!e?.interactionId || !isFinite(e.duration) || e.duration < 0) return;
+          if (!e?.interactionId || !Number.isFinite(Number(e.duration)) || e.duration < 0) return;
           var prev = byInteraction.get(e.interactionId);
           if (!prev || e.duration > prev.duration) {
             byInteraction.set(e.interactionId, e);

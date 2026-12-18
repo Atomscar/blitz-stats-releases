@@ -23,7 +23,7 @@
   // strictNum: только конечное число. Number(x) запрещён: он выдумывает
   // 0 из null/''/[]/false и 1 из true.
   function strictNum(x) {
-    return typeof x === 'number' && isFinite(x) ? x : null;
+    return typeof x === 'number' && Number.isFinite(x) ? x : null;
   }
   function nonNeg(x) {
     var n = strictNum(x);
@@ -318,7 +318,8 @@
       if (!m || +m[1] > 23 || +m[2] > 59 || (m[3] != null && +m[3] > 59) || (m[4] && m[4] !== 'Z' && (+m[4].slice(-2) > 59 || +m[4].slice(1, 3) * 60 + +m[4].slice(-2) > (m[4][0] === '+' ? 840 : 720)))) return null; // П28KY28-LB класс: момент только с зоной -12:00..+14:00
       if (!isCalendarDate(v.slice(0, 10))) return null;
       var t = Date.parse(v);
-      if (!isFinite(t) || t < Date.UTC(2014, 0, 1) || t > Date.now() + 5 * 60 * 1000) return null;
+      if (!Number.isFinite(t) || t < Date.UTC(2014, 0, 1) || t > Date.now() + 5 * 60 * 1000)
+        return null;
       return new Date(t).toISOString();
     };
     // П28LB28-LH06: secondaryRaw — сырые вторичные счётчики, занулённые

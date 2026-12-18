@@ -134,9 +134,16 @@ test('ПЛИЦ placeholder/USB/нулевой отпечаток не привя
     'FFFFFFFFFFFFFFFF',
     '123456789',
     'N/A',
+    // Ф43A: хвосты-цифры у заглушек (\d в строке RegExp был 'd' — QWERTY123456/TEST123 не ловились)
+    'QWERTY123456',
+    'TEST123',
+    'VMWARE12',
+    'PASSWORD123',
   ]) {
     assert.equal(fp._normalizeComponent(s), null, s);
   }
+  // Ф43A: TEST12345678 — серийник, не заглушка (хвост длиннее капа 6 цифр)
+  assert.equal(fp._normalizeComponent('TEST12345678'), 'TEST12345678');
   assert.equal(
     fp._pickSystemDisk([{ type: 'SSD', interfaceType: 'USB', serialNum: 'USB123456' }]),
     null,

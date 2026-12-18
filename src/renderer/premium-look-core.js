@@ -181,12 +181,12 @@
   function cbBand(v, bands, low, scheme) {
     var c = cbColors(scheme);
     // ПBU-230: только конечное число — Infinity/строка/boolean нейтральны.
-    if (typeof v !== 'number' || !isFinite(v)) return c.neutral;
+    if (typeof v !== 'number' || !Number.isFinite(v)) return c.neutral;
     // ПАW6-230: bands/low могут быть null/битыми — нейтральный цвет, не бросок.
     var list = Array.isArray(bands) ? bands : [];
     for (var i = 0; i < list.length; i++) {
       var b = list[i];
-      if (!Array.isArray(b) || typeof b[0] !== 'number' || !isFinite(b[0])) continue;
+      if (!Array.isArray(b) || typeof b[0] !== 'number' || !Number.isFinite(b[0])) continue;
       if (v >= b[0]) {
         var col = isLightScheme(scheme) ? b[2] : b[1];
         return safeCssColor(col, c.neutral);
@@ -209,7 +209,7 @@
     if (
       !Array.isArray(thresholds) ||
       thresholds.length < 4 ||
-      thresholds.slice(0, 4).some((t) => typeof t !== 'number' || !isFinite(t))
+      thresholds.slice(0, 4).some((t) => typeof t !== 'number' || !Number.isFinite(t))
     )
       thresholds = [70, 60, 50, 40];
     // ПАW6-230: пороги нормализуются по убыванию — [40,50,60,70] та же шкала.
@@ -244,7 +244,8 @@
     return cbBand(v, bands, CB_LOW, scheme);
   }
   function cbWinrate(w, scheme) {
-    if (typeof w !== 'number' || !isFinite(w) || w < 0 || w > 100) return cbColors(scheme).neutral;
+    if (typeof w !== 'number' || !Number.isFinite(w) || w < 0 || w > 100)
+      return cbColors(scheme).neutral;
     return cbScale(w, [70, 60, 50, 40], scheme);
   }
 
@@ -322,7 +323,7 @@
     var s =
       num === Infinity
         ? 64
-        : isFinite(num) && num > 0
+        : Number.isFinite(num) && num > 0
           ? Math.min(64, Math.max(8, Math.round(num)))
           : 16;
     return (

@@ -115,7 +115,7 @@ var __pow = Math.pow;
   var CREDIT_NOTE =
     'Кредитный коэффициент танка нигде не публикуется. Прибыльность считается только из ваших реплеев (кредиты за бой) — без реплеев честное «нет данных».';
   function isNum(v) {
-    return typeof v === 'number' && isFinite(v);
+    return typeof v === 'number' && Number.isFinite(v);
   }
   // П24M-1275: категория CLDR через Intl.PluralRules (класс IR04/IV08); NaN/мусор отсекаются ДО select, дробное — other -> few, знак — модуль.
   var pluralRulesRu = null;
@@ -211,7 +211,7 @@ var __pow = Math.pow;
   function isValidDateStr(d) {
     if (typeof d !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(d)) return false;
     var dt = /* @__PURE__ */ new Date(d + 'T12:00:00Z');
-    return isFinite(dt.getTime()) && dt.toISOString().slice(0, 10) === d;
+    return Number.isFinite(dt.getTime()) && dt.toISOString().slice(0, 10) === d;
   }
   function isPastDateStr(d) {
     if (!isValidDateStr(d)) return false;
@@ -229,7 +229,7 @@ var __pow = Math.pow;
     return obj != null && Object.hasOwn(obj, key) ? obj[key] : void 0;
   }
   function normalCdf(z) {
-    if (typeof z !== 'number' || !isFinite(z)) return null;
+    if (typeof z !== 'number' || !Number.isFinite(z)) return null;
     var t = 1 / (1 + 0.2316419 * mAbs(z));
     var d = 0.3989423 * Math.exp((-z * z) / 2);
     var p =
@@ -340,7 +340,7 @@ var __pow = Math.pow;
       for (var ti = 0; ti < top.length; ti++) if (top[ti][0] === 3) timeField = top[ti];
       var timeRaw = timeField && timeField[1] === 0 ? timeField[2] : null;
       // biome-ignore format: компактное ядро (лимит 550 строк)
-      var timeMsPb = timeRaw == null || !isFinite(timeRaw) || timeRaw < 0 ? null : timeRaw > 1e12 ? timeRaw : timeRaw * 1e3;
+      var timeMsPb = timeRaw == null || !Number.isFinite(timeRaw) || timeRaw < 0 ? null : timeRaw > 1e12 ? timeRaw : timeRaw * 1e3;
       var time =
         timeMsPb != null && timeMsPb >= Date.UTC(2014, 0, 1) && timeMsPb <= Date.now() + 86400000
           ? timeMsPb
@@ -449,7 +449,7 @@ var __pow = Math.pow;
     return {
       ok: true,
       time:
-        isFinite(timeMs) && timeMs >= Date.UTC(2014, 0, 1) && timeMs <= Date.now() + 86400000
+        Number.isFinite(timeMs) && timeMs >= Date.UTC(2014, 0, 1) && timeMs <= Date.now() + 86400000
           ? timeMs
           : null,
       // KY01-230: source — только строка, объект в UI не едет.
@@ -525,7 +525,7 @@ var __pow = Math.pow;
     [0, 'Очень плохо'],
   ];
   function wn8Label(v) {
-    if (typeof v !== 'number' || !isFinite(v) || v < 0 || v > 2e4) return null; // П28KX28-LA08: ярлык не шире капа WN8
+    if (typeof v !== 'number' || !Number.isFinite(v) || v < 0 || v > 2e4) return null; // П28KX28-LA08: ярлык не шире капа WN8
     for (var i = 0; i < WN8_SCALE.length; i++) if (v >= WN8_SCALE[i][0]) return WN8_SCALE[i][1];
     return 'Очень плохо';
   }

@@ -104,10 +104,10 @@ const RU_PLACEHOLDER_RE230 = new RegExp(
   'u',
 );
 const VM_PLACEHOLDER_RE230 = new RegExp(
-  '^(' + PLACEHOLDER_PREFIXES230.vm.join('|') + ')(?:[A-Z]{1,2}|\d{1,6})?$',
+  '^(' + PLACEHOLDER_PREFIXES230.vm.join('|') + ')(?:[A-Z]{1,2}|\\d{1,6})?$',
 ); /* DH0106D17-ZLN59 TEST12345678 — серийник, не заглушка */
 const KEYBOARD_PLACEHOLDER_RE230 = new RegExp(
-  '^(' + PLACEHOLDER_PREFIXES230.keyboard.join('|') + ')[A-Z]*\d*$',
+  '^(' + PLACEHOLDER_PREFIXES230.keyboard.join('|') + ')[A-Z]*\\d*$',
 );
 function normalizeComponent(raw) {
   // ПЛИЦ: только строки; 0/true — мусор, не компонент.

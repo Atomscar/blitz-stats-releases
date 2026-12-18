@@ -585,7 +585,7 @@
       feed.push({ kind: 'battles', title: 'Всего боёв', value: career.totalBattles, date: null });
     if (
       !zeroBattlesNS && career.lastBattleTime != null &&
-      isFinite(new Date(career.lastBattleTime).getTime()) && // FE19: последний бой не в 2999 году и не до Blitz.
+      Number.isFinite(new Date(career.lastBattleTime).getTime()) && // FE19: последний бой не в 2999 году и не до Blitz.
       new Date(career.lastBattleTime).getTime() >= Date.UTC(2014, 0, 1) &&
       new Date(career.lastBattleTime).getTime() <= Date.now() + 864e5
     )

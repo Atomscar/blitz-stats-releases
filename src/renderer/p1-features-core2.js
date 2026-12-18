@@ -276,7 +276,7 @@
         ', expected ' +
         // ПMA3-230: дата эталона не из будущего и не до выхода Blitz.
         (isNum(averages.time) &&
-        isFinite(new Date(averages.time).getTime()) &&
+        Number.isFinite(new Date(averages.time).getTime()) &&
         averages.time >= Date.UTC(2014, 0, 1) &&
         averages.time <= Date.now() + 864e5
           ? new Date(averages.time).toISOString().slice(0, 10)
@@ -591,7 +591,7 @@
     const valuedIdxWE = points.map((p, i) => (validVal(p) != null ? i : -1)).filter((i) => i >= 0);
     var t0 = valuedIdxWE.length ? Math.min.apply(null, valuedIdxWE.map((i) => startMs[i]).filter((v) => v != null)) : startMs[0],
       t1 = valuedIdxWE.length ? Math.max.apply(null, valuedIdxWE.map((i) => dayMs[i]).filter((v) => v != null)) : dayMs[dayMs.length - 1];
-    var byDate = t0 != null && t1 != null && isFinite(t0) && isFinite(t1) && t1 > t0 && valuedIdxWE.every((i) => dayMs[i] != null && midMs[i] != null);
+    var byDate = t0 != null && t1 != null && Number.isFinite(t0) && Number.isFinite(t1) && t1 > t0 && valuedIdxWE.every((i) => dayMs[i] != null && midMs[i] != null);
     var xs = (i) =>
       PL +
       (points.length === 1

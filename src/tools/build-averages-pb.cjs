@@ -40,7 +40,7 @@ function stats(obj, map) {
   return Buffer.concat(
     Object.keys(map).map((k) => {
       const v = obj ? obj[k] : null;
-      if (typeof v !== 'number' || !isFinite(v) || v < 0)
+      if (typeof v !== 'number' || !Number.isFinite(v) || v < 0)
         throw new Error('averages: плохое значение ' + k + '=' + v);
       return f64(map[k], v);
     }),
@@ -100,7 +100,7 @@ const parts = ids.map((id) => {
   return bytes(1, entry);
 });
 const timeSec = Math.floor(new Date(doc.time).getTime() / 1000);
-if (!isFinite(timeSec) || timeSec <= 0) throw new Error('averages: плохое time ' + doc.time);
+if (!Number.isFinite(timeSec) || timeSec <= 0) throw new Error('averages: плохое time ' + doc.time);
 if (timeSec > Math.floor(Date.now() / 1000) + 3600)
   throw new Error('averages: time из будущего ' + doc.time);
 parts.push(Buffer.concat([tag(3, 0), varint(timeSec)]));

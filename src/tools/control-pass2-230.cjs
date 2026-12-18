@@ -303,7 +303,7 @@ for (const f of Object.keys(strict)) {
   ]) {
     try {
       const r = strict[f](v);
-      if (typeof r === 'number' && !isFinite(r)) nonFinite++;
+      if (typeof r === 'number' && !Number.isFinite(r)) nonFinite++;
     } catch {
       thrown++;
     }
@@ -324,7 +324,7 @@ check(
 const avg = JSON.parse(read(path.join(EXE, 'blitzkit-averages.json')));
 const dataKeys = Object.keys(avg.data || {});
 const nonFiniteAvg = Object.values(avg.data || {}).filter(
-  (r) => r && Object.values(r).some((v) => typeof v === 'number' && !isFinite(v)),
+  (r) => r && Object.values(r).some((v) => typeof v === 'number' && !Number.isFinite(v)),
 ).length;
 check(
   '16 данные/формулы/периоды',
