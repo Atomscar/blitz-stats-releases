@@ -16,7 +16,8 @@ concurrency:
 #   1) установка из Setup (правильный путь NSIS 32-бит: Program Files (x86));
 #   2) хук BLITZ_TEST_WIDGET_EMPTY — 18 комбинаций виджета без наложений
 #      (драйвер tools/win-smoke-test/test-widget.js);
-#   3) главное окно — Playwright _electron E2E против установленного .exe:
+#   3) главное окно — Playwright E2E против установленного .exe
+#      (spawn exe + CDP connectOverCDP, фаза 46; не Node-инспектор):
 #      вкладки Сессия / Статистика / Техника, настройки, интервал
 #      автообновления 5 секунд, кнопка «Обновить», виджет, версия в UI
 #      (спек tools/win-smoke-test/electron-smoke.spec.js);

@@ -20,6 +20,13 @@
 // дерево процесса exe убивается явно (browser.close() в CDP exe не
 // убивает) с ожиданием exit, stdout/stderr — в evidence
 // buyer-audit-app.log, main выходит exit 1 форсом.
+// Фаза 47 фронт B (buyer #36): CDP подключился, окно создано, но
+// renderer/index.html дал ERR_FILE_NOT_FOUND — артефакт не называл ни
+// URL ошибки, ни содержимое app.asar, диагноз строился на догадках.
+// Теперь did-fail-load класс ловится состоянием страницы (текст
+// ERR_*), событием requestfailed навигации и проверкой цели URL в
+// заголовке app.asar; evidence buyer-audit-load-failure.json несёт
+// URL ошибки, этап progress и renderer/* поименно (или их отсутствие).
 // Фаза 1: свежий профиль, дефолты БЕЗ предвключения (урок 2.2.6),
 // welcome + настройки ключей/лицензии + инвентарь каждой контролы
 // (клик по безопасным; опасные — честный skipped-danger, не PASS).
@@ -117,6 +124,24 @@ function writeCleanupWarning(outDir, warning) {
   } catch (_) {
     /* warning уже в консоли, progress не должен ронять аудит */
   }
+}
+// Фаза 47: этап, на котором аудит умер, не затирается финальным
+// 'failed'/'deadline-exceeded': предыдущий stage сохраняется как
+// lastStage, иначе артефакт красного рана не называет место провала.
+function readProgressStage(outDir) {
+  if (!outDir) return null;
+  try {
+    const prev = JSON.parse(
+      fs.readFileSync(path.join(outDir, 'buyer-audit-progress.json'), 'utf8'),
+    );
+    return typeof prev.stage === 'string' ? prev.stage : null;
+  } catch (_) {
+    return null;
+  }
+}
+function writeFailedProgress(outDir, stage, error, extra) {
+  const lastStage = readProgressStage(outDir);
+  writeProgress(outDir, stage, Object.assign({ error, lastStage }, extra || {}));
 }
 // Фаза 45 (#32): cleanup профиля НИКОГДА не бросает и не маскирует
 // исходную ошибку. EBUSY/EPERM (Chromium держит .db профиля после
@@ -374,6 +399,277 @@ async function waitFirstWindow(browser, proc, output, timeoutMs, pollMs) {
     'окно приложения не появилось за ' + timeoutMs + 'ms, страницы CDP: ' + seen.join(', '),
   );
 }
+// Фаза 47 (buyer #36): evidence падения загрузки главного фрейма
+// (did-fail-load класс: ERR_FILE_NOT_FOUND renderer/index.html при
+// живом CDP и созданном окне). Список app.asar читается из заголовка
+// asar напрямую (plain Node внутрь .asar fs-ом не ходит): pickle
+// [4][размер заголовка][размер строки][длина JSON], JSON дерева
+// files с offset 16. Битый/отсутствующий asar — поименованная
+// причина в evidence, не throw и не пустой список молча.
+function listAsarEntries(asarPath) {
+  let stat;
+  try {
+    stat = fs.statSync(asarPath);
+  } catch (err) {
+    return { exists: false, bytes: null, entries: [], error: String(err?.code || err) };
+  }
+  try {
+    const fd = fs.openSync(asarPath, 'r');
+    try {
+      const head = Buffer.alloc(16);
+      if (fs.readSync(fd, head, 0, 16, 0) < 16) throw new Error('asar короче заголовка');
+      const jsonLen = head.readUInt32LE(12);
+      if (!jsonLen || jsonLen > stat.size) throw new Error('asar: длина JSON заголовка вне файла');
+      const jsonBuf = Buffer.alloc(jsonLen);
+      if (fs.readSync(fd, jsonBuf, 0, jsonLen, 16) < jsonLen) {
+        throw new Error('asar: JSON заголовка обрезан');
+      }
+      const header = JSON.parse(jsonBuf.toString('utf8'));
+      const entries = [];
+      const walk = (node, prefix) => {
+        for (const [name, child] of Object.entries(node?.files || {})) {
+          const rel = prefix ? prefix + '/' + name : name;
+          if (child?.files) walk(child, rel);
+          else entries.push(rel);
+        }
+      };
+      walk(header, '');
+      entries.sort();
+      return { exists: true, bytes: stat.size, entries, error: null };
+    } finally {
+      fs.closeSync(fd);
+    }
+  } catch (err) {
+    return { exists: true, bytes: stat.size, entries: [], error: String(err?.message || err) };
+  }
+}
+// Цель loadFile из URL ошибки: .../resources/app.asar/renderer/
+// index.html?mode=full -> renderer/index.html. URL без app.asar —
+// не упакованная цель, asar-вердикт по ней не выносится.
+function asarTargetFromUrl(url) {
+  const clean = String(url || '').split(/[?#]/)[0];
+  const marker = '/app.asar/';
+  const at = clean.replace(/\\/g, '/').indexOf(marker);
+  if (at < 0) return null;
+  let target = clean.replace(/\\/g, '/').slice(at + marker.length);
+  try {
+    target = decodeURIComponent(target);
+  } catch (_) {
+    /* битый %-escape в URL — цель как есть, evidence честен */
+  }
+  return target || null;
+}
+function collectLoadFailureEvidence(input) {
+  const exePath = input.exePath || null;
+  const asarPath = exePath ? path.join(path.dirname(exePath), 'resources', 'app.asar') : null;
+  const asar = asarPath
+    ? listAsarEntries(asarPath)
+    : { exists: false, bytes: null, entries: [], error: 'exePath не задан' };
+  const rendererEntries = asar.entries.filter((e) => e.startsWith('renderer/'));
+  const targetEntry = asarTargetFromUrl(input.url);
+  let resourcesEntries = null;
+  if (asarPath) {
+    try {
+      resourcesEntries = fs.readdirSync(path.dirname(asarPath)).sort();
+    } catch (err) {
+      resourcesEntries = ['<не читается: ' + String(err?.code || err) + '>'];
+    }
+  }
+  return {
+    at: new Date().toISOString(),
+    phase: input.phase || null,
+    stage: input.stage || null,
+    errorCode: input.errorCode || null,
+    errorUrl: input.url || null,
+    pageTitle: input.page?.title || null,
+    pageTextSnippet: input.page?.text ? String(input.page.text).slice(0, 500) : null,
+    exePath,
+    asarPath,
+    asarExists: asar.exists,
+    asarBytes: asar.bytes,
+    asarParseError: asar.error,
+    asarTotalEntries: asar.entries.length,
+    targetEntry,
+    targetPresent: targetEntry ? asar.entries.includes(targetEntry) : null,
+    rendererAbsent: rendererEntries.length === 0,
+    rendererEntries,
+    resourcesEntries,
+  };
+}
+// Evidence пишется в отдельный артефакт + диагноз в app.log; запись
+// никогда не роняет аудит и не маскирует исходную ошибку загрузки.
+function writeLoadFailureEvidence(outDir, evidence) {
+  appendAppLog(
+    outDir,
+    evidence.phase || 'load',
+    'diagnosis',
+    'load-failure stage=' +
+      evidence.stage +
+      ' code=' +
+      evidence.errorCode +
+      ' url=' +
+      evidence.errorUrl +
+      ' target=' +
+      evidence.targetEntry +
+      ' targetPresent=' +
+      evidence.targetPresent +
+      ' asarExists=' +
+      evidence.asarExists +
+      ' asarParseError=' +
+      evidence.asarParseError +
+      ' rendererEntries=' +
+      evidence.rendererEntries.length +
+      (evidence.rendererAbsent
+        ? ' (renderer/* в app.asar ОТСУТСТВУЮТ)'
+        : ': ' + evidence.rendererEntries.join(', ')) +
+      '\n',
+  );
+  if (!outDir) return null;
+  try {
+    fs.mkdirSync(outDir, { recursive: true });
+    const file = path.join(outDir, 'buyer-audit-load-failure.json');
+    let history = [];
+    try {
+      const prev = JSON.parse(fs.readFileSync(file, 'utf8'));
+      history = Array.isArray(prev.history) ? prev.history : [prev];
+    } catch (_) {
+      history = [];
+    }
+    history.push(evidence);
+    fs.writeFileSync(file, JSON.stringify({ ...evidence, history }, null, 2));
+    return file;
+  } catch (_) {
+    return null;
+  }
+}
+// Состояние страницы через CDP: страница ошибки Chromium несёт
+// ERR_* текстом, приложение — маркеры welcome/вкладок. Только
+// положительный ERR_* или отсутствие цели в распарсенном asar —
+// вердикт падения; медленная загрузка без маркеров не фейлится.
+async function inspectPageLoad(win) {
+  if (!win || typeof win.evaluate !== 'function') return null;
+  try {
+    return await withTimeout(
+      win.evaluate(() => ({
+        href: location.href,
+        title: document.title || '',
+        readyState: document.readyState,
+        text: document.body ? (document.body.textContent || '').slice(0, 1000) : '',
+        hasAppMarker: !!document.querySelector(
+          '#tabMain, #btnSaveKeyLogin, #btnSearchClan, #btnSettingsWelcome',
+        ),
+      })),
+      5000,
+      'inspect page load',
+    );
+  } catch (_) {
+    return null;
+  }
+}
+function loadFailureVerdict(page, evidence) {
+  const errMatch = String(page?.text || page?.title || '').match(/\bERR_[A-Z_]+\b/);
+  if (errMatch) return errMatch[0];
+  if (evidence.asarExists && !evidence.asarParseError && evidence.targetPresent === false) {
+    return 'ERR_FILE_NOT_FOUND';
+  }
+  return null;
+}
+// Полный диагноз падения загрузки: evidence в артефакт, progress
+// этапом <phase>:load-failed (stage обнаружения внутри evidence),
+// ошибка называет код, URL и цель в asar — без догадок по логам CI.
+function failLoad(outDir, phase, stage, url, page, exePath, errorCode) {
+  const evidence = collectLoadFailureEvidence({
+    exePath,
+    url,
+    stage,
+    phase,
+    page,
+    errorCode,
+  });
+  const file = writeLoadFailureEvidence(outDir, evidence);
+  writeProgress(outDir, phase + ':load-failed', {
+    errorCode: evidence.errorCode,
+    errorUrl: evidence.errorUrl,
+    detectedAtStage: stage,
+    targetEntry: evidence.targetEntry,
+    targetPresent: evidence.targetPresent,
+    asarExists: evidence.asarExists,
+    asarParseError: evidence.asarParseError,
+    rendererAbsent: evidence.rendererAbsent,
+    rendererEntries: evidence.rendererEntries,
+    evidenceFile: file ? path.basename(file) : null,
+  });
+  return new Error(
+    phase +
+      ' load failed: ' +
+      evidence.errorCode +
+      ' url=' +
+      evidence.errorUrl +
+      ' target=' +
+      evidence.targetEntry +
+      ' targetPresent=' +
+      evidence.targetPresent +
+      ' renderer/* в app.asar: ' +
+      (evidence.rendererAbsent
+        ? 'отсутствуют'
+        : evidence.rendererEntries.length + ' поименно в buyer-audit-load-failure.json'),
+  );
+}
+// requestfailed навигации главного фрейма = did-fail-load через CDP:
+// evidence пишется сразу по событию (этап — текущий progress), даже
+// если падение случилось после первой инспекции страницы. Сбои
+// подресурсов — только строка в app.log, не вердикт загрузки окна.
+function attachLoadFailureWatch(win, env, outDir, phase) {
+  if (!win || typeof win.on !== 'function') return;
+  try {
+    win.on('requestfailed', (req) => {
+      try {
+        const url = typeof req.url === 'function' ? req.url() : String(req.url || '');
+        const failure = typeof req.failure === 'function' ? req.failure()?.errorText : req.failure;
+        const isNavigation =
+          typeof req.isNavigationRequest === 'function' ? req.isNavigationRequest() : false;
+        if (!isNavigation) {
+          appendAppLog(outDir, phase, 'diagnosis', 'requestfailed ' + failure + ' ' + url + '\n');
+          return;
+        }
+        const code = String(failure || '').match(/\bERR_[A-Z_]+\b/)?.[0] || 'ERR_FAILED';
+        const evidence = collectLoadFailureEvidence({
+          exePath: env?.exePath,
+          url,
+          stage: readProgressStage(outDir) || phase + ':watch',
+          phase,
+          errorCode: code,
+        });
+        writeLoadFailureEvidence(outDir, evidence);
+      } catch (_) {
+        /* watch не должен ронять аудит */
+      }
+    });
+  } catch (_) {
+    /* страница без событий — инспекция состояния остаётся */
+  }
+}
+// Проверка после domcontentloaded: страница ошибки к этому моменту
+// закоммичена, ERR_* виден текстом. Приложение без маркеров, но и
+// без ERR_* здесь не фейлится — его диагноз дадут следующие этапы.
+async function checkPageLoaded(win, env, outDir, phase) {
+  const page = await inspectPageLoad(win);
+  if (!page) return;
+  const url = page.href || (typeof win.url === 'function' ? win.url() : null);
+  const probe = collectLoadFailureEvidence({ exePath: env?.exePath, url, phase });
+  const code = loadFailureVerdict(page, probe);
+  if (code) {
+    throw failLoad(
+      outDir,
+      phase,
+      readProgressStage(outDir) || phase + ':domcontentloaded',
+      url,
+      page,
+      env?.exePath,
+      code,
+    );
+  }
+}
 // Фаза 46 (buyer #34, опция B): spawn exe + CDP вместо Electron-
 // launch через Node-инспектор. Этапы launch (spawn) / cdp
 // (endpoint + connectOverCDP) / firstWindow (страница приложения)
@@ -503,6 +799,29 @@ async function launchApp(deps, env, profileDir, outDir, phase, opts) {
         JSON.stringify(kill) +
         ']',
     );
+  }
+  // Фаза 47 (#36): окно создано != renderer загрузился. Watch на
+  // requestfailed навигации + инспекция состояния: ERR_* текстом
+  // страницы ошибки или цель URL отсутствует в распарсенном asar —
+  // фейл этапа load с полным evidence, а не загадочный провал
+  // инвентаря пустой страницы ошибки этапами позже. Поллинг короткий:
+  // маркер приложения или ERR_* останавливают его сразу, отсутствие
+  // обоих за окно инспекции загрузку не фейлит (медленный CI).
+  attachLoadFailureWatch(win, env, outDir, phase);
+  const inspectDeadline = Date.now() + (o.loadInspectMs ?? 5000);
+  for (;;) {
+    const page = await inspectPageLoad(win);
+    if (!page) break;
+    const url = page.href || win.url();
+    const probe = collectLoadFailureEvidence({ exePath: env.exePath, url, phase });
+    const code = loadFailureVerdict(page, probe);
+    if (code) {
+      const err = failLoad(outDir, phase, phase + ':firstWindow', url, page, env.exePath, code);
+      await killApp(handle, phase, outDir, o);
+      throw err;
+    }
+    if (page.hasAppMarker || Date.now() >= inspectDeadline) break;
+    await sleep(o.pollMs || 250);
   }
   writeProgress(outDir, phase + ':firstWindow-ok', { pid, port, endpoint, url: win.url() });
   return { app: handle, win, output, browser: handle.browser, proc, port, endpoint };
@@ -790,6 +1109,7 @@ async function runFixturePhase(deps, env, outDir, problems) {
     const win = launched.win;
     win.on('pageerror', (err) => problems.push('fixture pageerror: ' + err.message));
     await win.waitForLoadState('domcontentloaded', { timeout: config.timeoutMs });
+    await checkPageLoaded(win, env, outDir, 'fixture');
     await win.waitForTimeout(600);
     const first = await withTimeout(
       win.evaluate(probeInPage, 'fixture:main'),
@@ -863,6 +1183,7 @@ async function runAudit(env, opts) {
     const win = launched.win;
     win.on('pageerror', (err) => problems.push('pageerror: ' + err.message));
     await win.waitForLoadState('domcontentloaded', { timeout: config.timeoutMs });
+    await checkPageLoaded(win, env, outDir, 'fresh');
     writeProgress(outDir, 'fresh:first-screenshot');
     if (outDir)
       await withTimeout(
@@ -1101,7 +1422,9 @@ async function main() {
   const deadlineMs = deadlineMsFromEnv(process.env);
   writeProgress(outDir, 'start', { deadlineMs });
   const deadline = setTimeout(() => {
-    writeProgress(outDir, 'deadline-exceeded', { deadlineMs });
+    writeFailedProgress(outDir, 'deadline-exceeded', 'дедлайн ' + deadlineMs + 'ms исчерпан', {
+      deadlineMs,
+    });
     console.error(
       '[BUYER-AUDIT] FAIL: внутренний дедлайн ' +
         deadlineMs +
@@ -1119,7 +1442,7 @@ async function main() {
     report = await runAudit(env, { outDir });
   } catch (err) {
     const message = String(err?.message || err);
-    writeProgress(outDir, 'failed', { error: message });
+    writeFailedProgress(outDir, 'failed', message);
     console.error('[BUYER-AUDIT] FAIL: ' + message);
     process.exit(1);
   }
@@ -1181,4 +1504,12 @@ module.exports = {
   waitFirstWindow,
   waitForExit,
   killProcessTree,
+  listAsarEntries,
+  asarTargetFromUrl,
+  collectLoadFailureEvidence,
+  writeLoadFailureEvidence,
+  attachLoadFailureWatch,
+  checkPageLoaded,
+  readProgressStage,
+  writeFailedProgress,
 };

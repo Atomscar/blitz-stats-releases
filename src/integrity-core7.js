@@ -405,6 +405,10 @@ const KEY_FILES = Object.freeze([
   ASAR_PREFIX + 'integrity.js',
   ASAR_PREFIX + 'package.json',
   ASAR_PREFIX + 'renderer/index.html',
+  // Фаза 47 (buyer #36 класс): toast — цель loadFile наравне с
+  // index; без него в KEY_FILES манифест без toast.html проходил
+  // startup integrity, а окно тостов умирало ERR_FILE_NOT_FOUND.
+  ASAR_PREFIX + 'renderer/toast.html',
   'resources/app-update.yml',
 ]);
 function walkInstallDir(appDir) {

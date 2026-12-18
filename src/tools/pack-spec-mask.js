@@ -646,4 +646,55 @@ function extractJoinDirnameLiterals(src) {
   return out;
 }
 
-module.exports = { maskNonSpec, extractModuleSpecs, extractJoinDirnameLiterals };
+// Фаза 47 (buyer #36): цели loadFile — отдельный класс поставки:
+// окно создаётся, CDP жив, а renderer/index.html нет в asar
+// (ERR_FILE_NOT_FOUND). Формы: path.join(__dirname, ...) любой
+// alias-формы (dirnameExprRel), голый строковый литерал/
+// конкатенация/шаблон без подстановок, всё остальное — dynamic:
+// покрытие build.files для него не проверить, детектор обязан
+// падать, а не молчать (класс нестатического require).
+function extractLoadFileTargets(src) {
+  const out = [];
+  const aliases = pathAliases(src);
+  const re = /\.loadFile\s*\(/g;
+  let m;
+  for (m = re.exec(src); m !== null; m = re.exec(src)) {
+    let i = src.indexOf('(', m.index);
+    let depth = 0;
+    let quote = null;
+    const start = i;
+    while (i < src.length) {
+      const c = src[i];
+      if (quote) {
+        if (c === '\\') i++;
+        else if (c === quote) quote = null;
+      } else if (c === "'" || c === '"' || c === '`') quote = c;
+      else if (c === '(') depth++;
+      else if (c === ')') {
+        depth--;
+        if (depth === 0) break;
+      }
+      i++;
+    }
+    const arg = splitTop(src.slice(start + 1, i), ',')[0] || '';
+    const rel = dirnameExprRel(arg, aliases);
+    if (rel != null) {
+      out.push({ rel: rel.replace(/^\.\//, ''), form: 'dirname' });
+      continue;
+    }
+    const lit = evalLiteralExpr(arg);
+    if (lit != null) {
+      out.push({ rel: lit.replace(/^\.\//, ''), form: 'literal' });
+      continue;
+    }
+    out.push({ rel: null, form: 'dynamic', arg: arg.trim().slice(0, 80) });
+  }
+  return out;
+}
+
+module.exports = {
+  maskNonSpec,
+  extractModuleSpecs,
+  extractJoinDirnameLiterals,
+  extractLoadFileTargets,
+};

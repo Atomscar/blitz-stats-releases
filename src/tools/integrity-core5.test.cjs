@@ -60,7 +60,7 @@ test('константы манифеста: значения, заморозк�
   assert.equal(Object.isFrozen(Core.MANIFEST_EXEMPT), true);
   assert.equal(Object.isFrozen(Core.KEY_FILES), true);
   assert.equal(Core.KEY_FILES[0], 'Blitz Stats.exe');
-  assert.equal(Core.KEY_FILES.length, 9);
+  assert.equal(Core.KEY_FILES.length, 10); // фаза 47: + renderer/toast.html (цель loadFile)
   Integrity.MANIFEST_EXEMPT.push('evil.dll');
   assert.equal(Integrity.MANIFEST_EXEMPT.includes('evil.dll'), false);
 });

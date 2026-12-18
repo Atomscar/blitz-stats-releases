@@ -4,12 +4,14 @@
 const fs = require('node:fs');
 const path = require('node:path');
 
-// Фаза 38: вид записи каталога с разыменованием симлинка — один
-// на pack-refs и pack-completeness; битый симлинк — null (пропуск).
-function entryKind(e, full) {
-  let isDir = e.isDirectory();
-  let isFile = e.isFile();
-  if (e.isSymbolicLink()) {
+// Фаза 47: зеркальный pack-completeness (дедуп) импортировал
+// entryKind отсюда, а экспорта не было — детектор зеркала падал
+// TypeError на любом вызове. Вид записи каталога с разыменованием
+// symlink; битая ссылка — null (пропуск вызывающим), не throw.
+function entryKind(entry, full) {
+  let isDir = entry.isDirectory();
+  let isFile = entry.isFile();
+  if (entry.isSymbolicLink()) {
     try {
       const st = fs.statSync(full);
       isDir = st.isDirectory();
@@ -58,9 +60,17 @@ function checkHtmlCssRefs(rootDir, patterns, coveredByFiles, errors) {
       for (const e of fs.readdirSync(dir, { withFileTypes: true })) {
         const r = rel ? rel + '/' + e.name : e.name;
         const full = path.join(dir, e.name);
-        const kind = entryKind(e, full);
-        if (!kind) continue;
-        const { isDir, isFile } = kind;
+        let isDir = e.isDirectory();
+        let isFile = e.isFile();
+        if (e.isSymbolicLink()) {
+          try {
+            const st = fs.statSync(full);
+            isDir = st.isDirectory();
+            isFile = st.isFile();
+          } catch {
+            continue;
+          }
+        }
         if (isDir) collectHtml(full, r);
         else if (isFile && /\.(html|css)$/i.test(e.name)) htmlFiles.push(r);
       }
@@ -502,6 +512,10 @@ function globToRegExp(glob) {
 }
 function patternMatches(rel, pattern) {
   if (typeof rel !== 'string' || typeof pattern !== 'string') return false;
+  // Фаза 47 фронт A (buyer #36): rel с Windows-разделителями
+  // (renderer\index.html) не совпадал ни с одним posix-паттерном
+  // build.files — нормализуем rel так же, как паттерн ниже.
+  rel = rel.replace(/\\/g, '/');
   for (const raw of expandBraces(pattern)) {
     // Зеркало normalizePattern builder-а целиком:
     // backslash -> '/', posix.normalize (//, ./, sub/../ схлопываются).
@@ -542,6 +556,7 @@ const BUILDER_EXCLUDED_EXTS = (
 ).split(',');
 function builderExcluded(rel) {
   if (typeof rel !== 'string' || !rel) return false;
+  rel = rel.replace(/\\/g, '/'); // Фаза 47 фронт A: Windows-rel как posix
   const base = rel.split('/').pop();
   if (BUILDER_EXCLUDED_NAMES.has(base)) return true;
   if (base.startsWith('._')) return true;

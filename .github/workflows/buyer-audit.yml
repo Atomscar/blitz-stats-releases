@@ -14,7 +14,8 @@
 # нет манифеста — честный warning, не тихий PASS diff-а.
 # Playwright ставится пин-версией во временный каталог CI, в
 # devDependencies дерева не добавляется; браузеры не нужны
-# (_electron запускает сам .exe), поэтому кэш — npm, не браузеров.
+# (exe спавнится напрямую, подключение по CDP connectOverCDP,
+# фаза 46), поэтому кэш — npm, не браузеров.
 name: Buyer-audit (build once, Windows matrix)
 
 on:

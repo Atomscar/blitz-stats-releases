@@ -34,6 +34,7 @@ const ASAR_FILES = {
   'integrity.js': '// integrity\n'.repeat(30),
   'package.json': '{"name":"blitz-stats","version":"2.2.7"}\n',
   'renderer/index.html': '<html>Blitz Stats</html>\n'.repeat(40),
+  'renderer/toast.html': '<html>toast</html>\n'.repeat(20),
   'assets/logo.png': Buffer.from([0x89, 0x50, 0x4e, 0x47, 1, 2, 3, 4, 5]),
 };
 

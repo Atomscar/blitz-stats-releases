@@ -21,7 +21,9 @@
 //   7) отсутствующем build.afterPack / win.icon / asar.ordering или
 //      asarUnpack без покрытия build.files (AX7);
 //   8) require распакованного воркера (asarUnpack) на файл вне
-//      asarUnpack — транзитивное замыкание (ПDH1109D15-ZA04).
+//      asarUnpack — транзитивное замыкание (ПDH1109D15-ZA04);
+//   9) цели loadFile (index/toast) отсутствуют, не покрыты
+//      build.files или заданы нестатически (фаза 47, buyer #36).
 // node_modules-паттерны по существованию не проверяются: в чистом
 // checkout стейджинга node_modules ещё нет (npm ci в CI).
 // Запуск: node tools/pack-completeness.js [корень приложения] [зеркало package.json]
@@ -33,6 +35,7 @@ const {
   maskNonSpec,
   extractModuleSpecs,
   extractJoinDirnameLiterals,
+  extractLoadFileTargets,
 } = require('./pack-spec-mask.js');
 const {
   checkHtmlCssRefs,
@@ -79,7 +82,11 @@ function maskedFile(filePath) {
   let hit = specCache.get(hash);
   if (!hit) {
     const src = maskNonSpec(raw);
-    hit = { specs: extractModuleSpecs(src), joinLits: extractJoinDirnameLiterals(src) };
+    hit = {
+      specs: extractModuleSpecs(src),
+      joinLits: extractJoinDirnameLiterals(src),
+      loadTargets: extractLoadFileTargets(src),
+    };
     if (specCache.size >= 256) specCache.clear();
     specCache.set(hash, hit);
   }
@@ -93,6 +100,9 @@ function bareRequires(filePath) {
 }
 function joinDirnameLiterals(filePath) {
   return maskedFile(filePath).joinLits.slice();
+}
+function loadFileTargets(filePath) {
+  return maskedFile(filePath).loadTargets.slice();
 }
 function localRequires(filePath) {
   return moduleSpecs(filePath).filter((x) => x.startsWith('.'));
@@ -568,6 +578,42 @@ function checkPackCompleteness(rootDir, mirrorPkgPath) {
       }
     }
   }
+  // 1б2) Фаза 47 (buyer #36): КАЖДАЯ цель loadFile (главное окно,
+  // виджет, настройки виджета, toast) обязана существовать и быть
+  // покрыта build.files поименно. Join-форма дублирует проверку
+  // литералов выше сознательно: регресс экстрактора join не должен
+  // снова сделать loadFile невидимым. Голый литерал Electron
+  // разрешает от корня приложения, dynamic-форма не проверяется —
+  // ошибка, а не молчаливый пропуск.
+  for (const file of entryFiles) {
+    for (const target of loadFileTargets(file)) {
+      checked += 1;
+      const from = path.relative(rootDir, file);
+      if (target.form === 'dynamic' || !target.rel) {
+        errors.push(
+          from +
+            ': loadFile с нестатическим путём (' +
+            (target.arg || '?') +
+            ') — покрытие build.files не проверить (класс buyer #36)',
+        );
+        continue;
+      }
+      const resolved =
+        target.form === 'literal'
+          ? path.resolve(rootDir, target.rel)
+          : path.resolve(path.dirname(file), target.rel);
+      const rel = path.relative(rootDir, resolved).split(path.sep).join('/');
+      if (rel.startsWith('../')) {
+        errors.push(from + ": loadFile -> '" + target.rel + "' выходит за корень приложения");
+      } else if (!fs.existsSync(resolved)) {
+        errors.push(from + ": loadFile -> '" + target.rel + "' нет на диске: " + rel);
+      } else if (!coveredByFiles(rel, patterns)) {
+        errors.push(
+          from + ": loadFile -> '" + target.rel + "' (" + rel + ') НЕ покрыт build.files',
+        );
+      }
+    }
+  }
   // 1в) bare require('pkg'): пакет обязан быть в dependencies и покрыт
   // node_modules-паттерном build.files (electron/original-fs даёт рантайм).
   const RUNTIME_BARE = new Set(['electron', 'original-fs']);
@@ -792,4 +838,5 @@ module.exports = {
   globToRegExp,
   expandBraces,
   moduleSpecs,
+  loadFileTargets,
 };

@@ -209,6 +209,7 @@ test('ПР9: манифест покрывает libEGL/elevate/integrity.json/@
         'integrity.js',
         'package.json',
         'renderer/index.html',
+        'renderer/toast.html', // фаза 47: KEY_FILES поименно
       ].map((name) => ({
         path: name,
         size: Buffer.byteLength('fixture:' + name),

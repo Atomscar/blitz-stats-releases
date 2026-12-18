@@ -449,3 +449,81 @@ test('группа E: flashChanged CK23 vs KU09 — новый безключе�
   assert.equal(PremiumLook.flashChanged(doc([node('200', 'a')]), [{ k: '#a', t: '100' }]), 1);
   assert.equal(PremiumLook.flashChanged(doc([node('100', 'a')]), [{ k: '#a', t: '100' }]), 0);
 });
+
+test('фаза 47 фронт B: каждая цель loadFile покрыта build.files и в KEY_FILES (#36)', () => {
+  const { loadFileTargets } = requireHere('./pack-completeness.js');
+  const Integrity = requireHere('../integrity.js');
+  const pkg = JSON.parse(read('package.json'));
+  const targets = loadFileTargets(path.join(ROOT, 'main.js'));
+  // Главное окно, виджет и настройки виджета — index; тосты — toast.
+  assert.deepEqual(targets.map((t) => t.rel).sort(), [
+    'renderer/index.html',
+    'renderer/index.html',
+    'renderer/index.html',
+    'renderer/toast.html',
+  ]);
+  for (const rel of new Set(targets.map((t) => t.rel))) {
+    assert.ok(fs.existsSync(path.join(ROOT, rel)), rel + ' существует');
+    assert.ok(coveredByFiles(rel, pkg.build.files), rel + ' покрыт build.files');
+    assert.ok(
+      Integrity.KEY_FILES.includes('resources/app.asar/' + rel),
+      rel + ' в startup integrity KEY_FILES',
+    );
+  }
+  // Seeded: цель есть на диске, но вне build.files — детектор падает
+  // поименно; цели нет на диске — падает; dynamic-путь — падает.
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'pack47-'));
+  try {
+    fs.mkdirSync(path.join(dir, 'renderer'));
+    fs.writeFileSync(path.join(dir, 'renderer', 'index.html'), '<html/>\n');
+    fs.writeFileSync(
+      path.join(dir, 'main.js'),
+      "win.loadFile(path.join(__dirname, 'renderer', 'index.html'));\n",
+    );
+    fs.writeFileSync(
+      path.join(dir, 'package.json'),
+      JSON.stringify({ version: '0.0.0', build: { files: ['main.js'] } }),
+    );
+    let res = checkPackCompleteness(dir, null);
+    assert.equal(res.ok, false);
+    assert.ok(
+      res.errors.some((e) => e.includes('loadFile') && e.includes('renderer/index.html')),
+      res.errors.join('; '),
+    );
+    fs.writeFileSync(
+      path.join(dir, 'main.js'),
+      "win.loadFile(path.join(__dirname, 'renderer', 'toast.html'));\n",
+    );
+    fs.writeFileSync(
+      path.join(dir, 'package.json'),
+      JSON.stringify({ version: '0.0.0', build: { files: ['main.js', 'renderer/**/*'] } }),
+    );
+    res = checkPackCompleteness(dir, null);
+    assert.equal(res.ok, false);
+    assert.ok(
+      res.errors.some((e) => e.includes('loadFile') && e.includes('toast.html')),
+      res.errors.join('; '),
+    );
+    fs.writeFileSync(path.join(dir, 'main.js'), 'win.loadFile(pagePath);\n');
+    res = checkPackCompleteness(dir, null);
+    assert.equal(res.ok, false);
+    assert.ok(
+      res.errors.some((e) => e.includes('loadFile') && e.includes('нестатическим')),
+      res.errors.join('; '),
+    );
+    // Голый литерал вне build.files — та же поименная ошибка.
+    fs.writeFileSync(path.join(dir, 'main.js'), "win.loadFile('renderer/index.html');\n");
+    fs.writeFileSync(
+      path.join(dir, 'package.json'),
+      JSON.stringify({ version: '0.0.0', build: { files: ['main.js'] } }),
+    );
+    res = checkPackCompleteness(dir, null);
+    assert.equal(res.ok, false);
+    assert.ok(
+      res.errors.some((e) => e.includes('loadFile') && e.includes('renderer/index.html')),
+      res.errors.join('; '),
+    );
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});

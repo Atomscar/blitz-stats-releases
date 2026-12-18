@@ -6,7 +6,9 @@
 // app-update.yml is written next to it in resources/ — exactly where
 // electron-builder would put it for a generic-provider build.
 // Usage: node tools/pack-asar.js   (run from src-build/)
-if (process.argv.length > 2) {
+// Фаза 47 фронт A: модуль импортируется unit-тестом детектора —
+// argv-гейт и main() только при прямом запуске, не при require.
+if (require.main === module && process.argv.length > 2) {
   /* DH2026D16-ZIG05 лишние аргументы — ошибка до мутаций, не тихая упаковка */
   console.error(
     'usage: node tools/pack-asar.js (без аргументов); получено: ' + process.argv.slice(2).join(' '),
@@ -101,6 +103,78 @@ function walkFiles(srcDir, relBase, out, seenReal) {
     walkFiles(path.join(srcDir, e), relBase ? relBase + '/' + e : e, out, seenReal);
   }
   return out;
+}
+
+// Фаза 47 фронт A (buyer #36): CDP подключился, окно создано, а
+// renderer/index.html в app.asar дал ERR_FILE_NOT_FOUND — упаковка
+// нигде поименно не проверяла обязательные файлы, потеря на
+// Windows (разделители stage/ordering/unpack/crawl) молча уезжала
+// в артефакт и краснела только buyer-таймаутом 60 с. Теперь класс
+// закрыт на каждой границе: rel всегда posix (pack-refs нормализует
+// обратные слеши), dest собирается по сегментам, ordering пишется
+// во временный файл с разделителем ОС (asar режет ordering по
+// path.sep), src для crawl — posix, а обязательные файлы поименно
+// проверяются в stage после минификации и в готовом asar ДО swap:
+// нет файла / пустой / unpacked вместо packed — сборка падает в
+// pack-шаге с именем файла, артефакт не публикуется.
+const REQUIRED_ASAR_ENTRIES = [
+  'renderer/index.html',
+  'renderer/toast.html',
+  'main.js',
+  'preload.js',
+];
+function normalizeAsarEntry(entry) {
+  // listPackage на Windows отдаёт \renderer\index.html (path.join).
+  return String(entry).replace(/\\/g, '/').replace(/^\//, '');
+}
+function assertRequiredStageEntries(stageDir, staged) {
+  const missing = REQUIRED_ASAR_ENTRIES.filter(
+    (rel) => !staged.has(rel) || !fs.existsSync(path.join(stageDir, ...rel.split('/'))),
+  );
+  if (missing.length) {
+    throw new Error(
+      'pack-asar: в stage нет обязательных файлов поименно: ' +
+        missing.join(', ') +
+        ' — упаковка остановлена до asar/swap',
+    );
+  }
+}
+function assertRequiredAsarEntries(asarPath) {
+  const entries = new Set(asar.listPackage(asarPath).map(normalizeAsarEntry));
+  const missing = REQUIRED_ASAR_ENTRIES.filter((rel) => !entries.has(rel));
+  if (missing.length) {
+    throw new Error(
+      'pack-asar: в app.asar нет обязательных файлов поименно: ' +
+        missing.join(', ') +
+        ' (entries=' +
+        entries.size +
+        ') — сборка остановлена до swap/публикации артефакта',
+    );
+  }
+  for (const rel of REQUIRED_ASAR_ENTRIES) {
+    const stat = asar.statFile(asarPath, rel);
+    if (stat.unpacked) {
+      throw new Error(
+        'pack-asar: обязательный файл помечен unpacked вместо packed в app.asar: ' + rel,
+      );
+    }
+    if (!stat.size) {
+      throw new Error('pack-asar: обязательный файл пуст в app.asar: ' + rel);
+    }
+    const data = asar.extractFile(asarPath, rel);
+    if (data.length !== stat.size) {
+      throw new Error(
+        'pack-asar: обязательный файл не читается из app.asar целиком: ' +
+          rel +
+          ' (' +
+          data.length +
+          ' != ' +
+          stat.size +
+          ')',
+      );
+    }
+  }
+  return entries.size;
 }
 async function main() {
   // Пакет 5б (2.2.7): ОДИН источник истины упаковки — src-build/package.json
@@ -225,8 +299,8 @@ async function packAsar(pkg) {
   const staged = new Set();
   const stageFile = (rel) => {
     if (staged.has(rel)) return;
-    const src = path.join(ROOT, rel);
-    const dest = path.join(STAGE, rel);
+    const src = path.join(ROOT, ...rel.split('/'));
+    const dest = path.join(STAGE, ...rel.split('/'));
     fs.mkdirSync(path.dirname(dest), { recursive: true });
     // Симлинк-файл внутри дерева: копируем содержимое цели.
     const real = fs.realpathSync(src);
@@ -240,7 +314,7 @@ async function packAsar(pkg) {
   const unstageMatching = (pattern) => {
     for (const rel of [...staged]) {
       if (patternMatches(rel, pattern)) {
-        fs.rmSync(path.join(STAGE, rel), { force: true });
+        fs.rmSync(path.join(STAGE, ...rel.split('/')), { force: true });
         staged.delete(rel);
       }
     }
@@ -301,7 +375,7 @@ async function packAsar(pkg) {
   // electron-builder.yml и т.д. в asar не едут, как у builder-а).
   for (const rel of [...staged]) {
     if (builderExcluded(rel)) {
-      fs.rmSync(path.join(STAGE, rel), { force: true });
+      fs.rmSync(path.join(STAGE, ...rel.split('/')), { force: true });
       staged.delete(rel);
     }
   }
@@ -349,6 +423,14 @@ async function packAsar(pkg) {
   if (minifyRes.status !== 0) {
     throw new Error('pack-asar: minify-stage упал (status=' + minifyRes.status + ')');
   }
+  // Фаза 47 фронт A: обязательные файлы поименно в stage ПОСЛЕ
+  // минификации — потеря на staging/minify называется здесь, а не
+  // buyer-таймаутом по готовому артефакту.
+  assertRequiredStageEntries(STAGE, staged);
+  console.log(
+    '[pack-asar] обязательные файлы в stage поименно OK:',
+    REQUIRED_ASAR_ENTRIES.join(', '),
+  );
   // Пакет 6в: подписанный манифест ВСЕХ поставляемых файлов здесь НЕ
   // пишется: он генерируется tools/make-integrity-manifest.js ПОСЛЕ
   // set-fuses (exe финален) и ДО makensis, вместе с ремонтным zip.
@@ -387,11 +469,36 @@ async function packAsar(pkg) {
   const ymlPath = path.join(OUT_DIR, 'app-update.yml');
   const ymlTmpPath = ymlPath + '.tmp-' + uniq;
   fs.writeFileSync(ymlTmpPath, yml, { flag: 'wx' });
+  // Фаза 47 фронт A: ordering во временный файл с разделителем ОС:
+  // @electron/asar режет строки ordering по path.sep, а файл в
+  // репозитории posix (renderer/index.html) — на Windows запись не
+  // делилась на компоненты и совпадала только через join-нормализацию.
+  const orderingTmpPath = orderingPath
+    ? path.join(OUT_DIR, '.asar-ordering-' + uniq + '.txt')
+    : null;
+  if (orderingTmpPath) {
+    const orderingLines = fs
+      .readFileSync(orderingPath, 'utf8')
+      .split(/\r?\n/)
+      .map((line) => line.trim())
+      .filter(Boolean)
+      .map((line) => line.split('/').join(path.sep));
+    fs.writeFileSync(orderingTmpPath, orderingLines.join('\n') + '\n', { flag: 'wx' });
+  }
   try {
-    await asar.createPackageWithOptions(STAGE, asarTmpPath, {
-      ordering: orderingPath || undefined,
+    await asar.createPackageWithOptions(STAGE.split(path.sep).join('/'), asarTmpPath, {
+      ordering: orderingTmpPath || undefined,
       unpack: unpackGlob,
     });
+    // Фаза 47 фронт A: listPackage готового asar поименно ДО swap —
+    // нет renderer/index.html/toast.html/main.js/preload.js, файл
+    // пуст, unpacked или не читается — сборка падает здесь, старый
+    // asar цел, артефакт не публикуется.
+    const requiredEntries = assertRequiredAsarEntries(asarTmpPath);
+    console.log(
+      '[pack-asar] обязательные файлы в app.asar поименно OK (entries=' + requiredEntries + '):',
+      REQUIRED_ASAR_ENTRIES.join(', '),
+    );
     // ПDT8-230: asarUnpack настроен, а unpacked не создан/пуст —
     // tesseract/traineddata мертвы в runtime при зелёном build'е.
     // Падаем ДО swap'а, старый asar+unpacked целы.
@@ -461,7 +568,8 @@ async function packAsar(pkg) {
       }
     }
   } catch (e) {
-    for (const tmpPath of [ymlTmpPath, asarTmpPath, unpackedTmpPath]) {
+    for (const tmpPath of [ymlTmpPath, asarTmpPath, unpackedTmpPath, orderingTmpPath]) {
+      if (!tmpPath) continue;
       try {
         fs.rmSync(tmpPath, { recursive: true, force: true });
       } catch {
@@ -469,6 +577,8 @@ async function packAsar(pkg) {
       }
     }
     throw e;
+  } finally {
+    if (orderingTmpPath) fs.rmSync(orderingTmpPath, { force: true });
   }
   console.log(
     'asar ordering applied:',
@@ -496,7 +606,15 @@ async function packAsar(pkg) {
   console.log('app-update.yml written:\n' + yml);
   // STAGE чистится в finally у main() — здесь rmSync больше нет.
 }
-main().catch((e) => {
-  console.error(e);
-  process.exit(1);
-});
+if (require.main === module) {
+  main().catch((e) => {
+    console.error(e);
+    process.exit(1);
+  });
+}
+module.exports = {
+  REQUIRED_ASAR_ENTRIES,
+  normalizeAsarEntry,
+  assertRequiredStageEntries,
+  assertRequiredAsarEntries,
+};

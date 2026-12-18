@@ -262,6 +262,7 @@ test('п.7 staged repair: реверификация ловит подмену �
         'resources/app.asar/integrity.js',
         'resources/app.asar/package.json',
         'resources/app.asar/renderer/index.html',
+        'resources/app.asar/renderer/toast.html',
         'resources/app-update.yml',
       ].map((rel) => [rel, { size: data.length, sha256: sha }]),
     ), // Ф31: ключевые файлы манифеста

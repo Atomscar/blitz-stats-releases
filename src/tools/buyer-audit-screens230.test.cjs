@@ -444,3 +444,149 @@ test('фаза 46 фронт A: buyer через CDP, fuse покупателю 
     fs.rmSync(tmp, { recursive: true, force: true });
   }
 });
+
+test('фаза 47 фронт B: ERR_FILE_NOT_FOUND evidence — asar renderer/*, URL, stage (#36)', async () => {
+  const os = require('node:os');
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'buyer47-'));
+  // Фейковый app.asar по формату заголовка: renderer/index.html в
+  // нём НЕТ (buyer #36), toast есть — evidence обязан назвать оба
+  // факта поименно, а не «окно не загрузилось».
+  const writeAsar = (file, names) => {
+    const files = {};
+    for (const name of names) {
+      const parts = name.split('/');
+      let node = files;
+      for (const part of parts.slice(0, -1)) {
+        if (!node[part]) node[part] = { files: {} };
+        node = node[part].files;
+      }
+      node[parts[parts.length - 1]] = { size: 1, offset: '0' };
+    }
+    const json = Buffer.from(JSON.stringify({ files }), 'utf8');
+    const head = Buffer.alloc(16);
+    head.writeUInt32LE(4, 0);
+    head.writeUInt32LE(json.length + 8, 4);
+    head.writeUInt32LE(json.length + 4, 8);
+    head.writeUInt32LE(json.length, 12);
+    fs.writeFileSync(file, Buffer.concat([head, json, Buffer.from('x')]));
+  };
+  try {
+    const appDir = path.join(tmp, 'win-unpacked');
+    fs.mkdirSync(path.join(appDir, 'resources'), { recursive: true });
+    const exePath = path.join(appDir, 'Blitz Stats.exe');
+    fs.writeFileSync(exePath, 'exe');
+    const asarPath = path.join(appDir, 'resources', 'app.asar');
+    writeAsar(asarPath, ['main.js', 'renderer/toast.html']);
+    const listed = A.listAsarEntries(asarPath);
+    assert.equal(listed.exists, true);
+    assert.deepEqual(listed.entries, ['main.js', 'renderer/toast.html']);
+    assert.equal(A.listAsarEntries(path.join(tmp, 'нет.asar')).exists, false);
+    fs.writeFileSync(path.join(tmp, 'битый.asar'), 'не asar');
+    assert.ok(A.listAsarEntries(path.join(tmp, 'битый.asar')).error, 'битый asar назван');
+    assert.equal(
+      A.asarTargetFromUrl('file:///C:/app/resources/app.asar/renderer/index.html?mode=full'),
+      'renderer/index.html',
+    );
+    assert.equal(A.asarTargetFromUrl('file:///C:/app/renderer/index.html'), null);
+
+    // Страница ошибки Chromium: окно создано, CDP жив, текст ERR_*.
+    const errorUrl =
+      'file:///' + appDir.replace(/\\/g, '/') + '/resources/app.asar/renderer/index.html?mode=full';
+    const events = [];
+    const bad = fakeCdpDeps(events, {
+      pages: [
+        {
+          url: () => errorUrl,
+          on: () => {},
+          evaluate: async () => ({
+            href: errorUrl,
+            title: 'Blitz Stats',
+            readyState: 'complete',
+            text: 'ERR_FILE_NOT_FOUND',
+            hasAppMarker: false,
+          }),
+        },
+      ],
+    });
+    await assert.rejects(
+      A.launchApp(bad.deps, { exePath }, path.join(tmp, 'profile'), tmp, 'fresh', {
+        ...CDP_TEST_OPTS,
+        loadInspectMs: 100,
+      }),
+      /fresh load failed: ERR_FILE_NOT_FOUND .*renderer\/index\.html.*targetPresent=false/,
+    );
+    assert.ok(events.includes('proc.kill'), 'exe убит после load-failed');
+    const evidence = JSON.parse(
+      fs.readFileSync(path.join(tmp, 'buyer-audit-load-failure.json'), 'utf8'),
+    );
+    assert.equal(evidence.errorCode, 'ERR_FILE_NOT_FOUND');
+    assert.equal(evidence.errorUrl, errorUrl);
+    assert.equal(evidence.stage, 'fresh:firstWindow');
+    assert.equal(evidence.targetEntry, 'renderer/index.html');
+    assert.equal(evidence.targetPresent, false);
+    assert.equal(evidence.rendererAbsent, false);
+    assert.deepEqual(evidence.rendererEntries, ['renderer/toast.html']);
+    assert.equal(evidence.asarExists, true);
+    assert.ok(evidence.resourcesEntries.includes('app.asar'));
+    let stage = JSON.parse(fs.readFileSync(path.join(tmp, 'buyer-audit-progress.json'), 'utf8'));
+    assert.equal(stage.stage, 'fresh:load-failed');
+    assert.equal(stage.detectedAtStage, 'fresh:firstWindow');
+    assert.deepEqual(stage.rendererEntries, ['renderer/toast.html']);
+    assert.match(
+      fs.readFileSync(path.join(tmp, 'buyer-audit-app.log'), 'utf8'),
+      /load-failure .*ERR_FILE_NOT_FOUND.*renderer\/toast\.html/,
+    );
+    // Финальный failed не затирает этап провала.
+    A.writeFailedProgress(tmp, 'failed', 'seeded');
+    stage = JSON.parse(fs.readFileSync(path.join(tmp, 'buyer-audit-progress.json'), 'utf8'));
+    assert.equal(stage.stage, 'failed');
+    assert.equal(stage.lastStage, 'fresh:load-failed');
+
+    // requestfailed навигации после инспекции — evidence по событию
+    // с текущим этапом progress; подресурс вердиктом не становится.
+    const handlers = {};
+    const watchWin = { on: (name, fn) => (handlers[name] = fn) };
+    A.writeProgress(tmp, 'fresh:inventory');
+    A.attachLoadFailureWatch(watchWin, { exePath }, tmp, 'fresh');
+    handlers.requestfailed({
+      url: () => errorUrl,
+      failure: () => ({ errorText: 'net::ERR_FILE_NOT_FOUND' }),
+      isNavigationRequest: () => true,
+    });
+    const afterWatch = JSON.parse(
+      fs.readFileSync(path.join(tmp, 'buyer-audit-load-failure.json'), 'utf8'),
+    );
+    assert.equal(afterWatch.stage, 'fresh:inventory');
+    assert.equal(afterWatch.history.length, 2);
+    // Целый asar + маркер приложения — загрузка не фейлится.
+    writeAsar(asarPath, ['main.js', 'renderer/index.html', 'renderer/toast.html']);
+    const okEvents = [];
+    const ok = fakeCdpDeps(okEvents, {
+      pages: [
+        {
+          url: () => errorUrl,
+          on: () => {},
+          evaluate: async () => ({
+            href: errorUrl,
+            title: 'Blitz Stats',
+            readyState: 'complete',
+            text: 'Статистика',
+            hasAppMarker: true,
+          }),
+        },
+      ],
+    });
+    const launched = await A.launchApp(
+      ok.deps,
+      { exePath },
+      path.join(tmp, 'profile2'),
+      tmp,
+      'fresh',
+      { ...CDP_TEST_OPTS, loadInspectMs: 100 },
+    );
+    assert.equal(launched.win.url(), errorUrl);
+    await A.closeApp(launched.app, 'fresh', tmp, { platform: 'linux' });
+  } finally {
+    fs.rmSync(tmp, { recursive: true, force: true });
+  }
+});
