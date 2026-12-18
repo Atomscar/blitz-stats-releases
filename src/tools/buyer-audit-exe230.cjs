@@ -63,6 +63,34 @@
 // + явный таймаут, frame-probe до захвата (visibility/focus/
 // размер/анимации/оверлеи, ожидание rAF с дедлайном), при timeout
 // один повтор после bringToFront, финальная ошибка несёт диагноз.
+// Фаза 54 фронт A (buyer #43): темы и diagnostics закрыты, но
+// 01-after-clicks снова Timeout 20с×2: frames=0 за 3с frame-probe
+// при visibility=visible и фокусе, overlays=[wnOverlayHist,
+// stOverlay] открыты после кликов инвентаря («Что нового» +
+// настройки), runningAnimations 10→4 при animations=disabled.
+// Кадры останавливаются при открытых оверлеях, bringToFront не
+// помог. Теперь перед 01-after-clicks (только он: снимки настроек
+// оверлей требуют открытым) аудит закрывает оверлеи честным
+// покупательским путём — Escape по одному слою (семантика
+// приложения), при застревании Escape клик крестика оверлея
+// поименно; не закрылось — проблема поименно в отчёте, не
+// молчаливый пропуск и не удаление DOM. Кадры всё равно стоят —
+// CDP Page.captureScreenshot fromSurface=false как названный в
+// отчёте запасной захват, а не тихая подмена канона снимков.
+// Фаза 54 фронт B (buyer #43): inventory dead=3 поименно —
+// «Виджет», «Позже», «Пропустить» — не мёртвые кнопки приложения,
+// а детектор эффекта только по DOM главного окна. «Виджет»
+// (btnWidget/btnWidgetWelcome) через IPC показывает отдельное
+// окно виджета и прячет главное: в DOM главного окна мутации
+// нет. Плашка приглашения (a4InviteAction/Later/Dismiss) —
+// взаимоисключающая тройка: первый клик удаляет плашку, клики
+// по остальным шли по отсоединённым узлам и честно ничего не
+// делали. Теперь аудит доказывает реальный эффект поименно:
+// виджет — видимая CDP-страница ?mode=widget + возврат главного
+// окна; каждая кнопка плашки кликается на свежей плашке (reload
+// между взаимоисключающими, «Пропустить» последним с проверкой
+// сохранённого пропуска). Не доказан эффект — dead поименно,
+// детектор не ослаблен и контролы из inventory не убраны.
 // Фаза 1: свежий профиль, дефолты БЕЗ предвключения (урок 2.2.6),
 // welcome + настройки ключей/лицензии + инвентарь каждой контролы
 // (клик по безопасным; опасные — честный skipped-danger, не PASS).
@@ -225,6 +253,261 @@ function screenshotDiagnosis(frame) {
     frame.uiTheme
   );
 }
+// Фаза 54 (buyer #43): открытые слои поименно для закрытия перед
+// снимком. Сериализуется в страницу, замыканий нет. Классом, а не
+// двумя id из buyer #43: подтверждение, палитра, a4 и любой
+// .wn-overlay (wnOverlayHist, stOverlay, карточка танка, smart…).
+// Скрытые (hidden/display/visibility/нулевой размер) не считаются
+// открытыми; .wn-closing честно помечается — анимация закрытия
+// уже идёт, DOM уберёт animationend или страховка приложения.
+function overlayStateInPage() {
+  const visible = (el) => {
+    if (!el || el.classList.contains('hidden')) return false;
+    const rect = el.getBoundingClientRect();
+    const style = getComputedStyle(el);
+    return (
+      rect.width > 0 && rect.height > 0 && style.display !== 'none' && style.visibility !== 'hidden'
+    );
+  };
+  const layers = [];
+  const push = (el, kind) => {
+    if (!visible(el)) return;
+    const close = el.querySelector ? el.querySelector('.wn-close') : null;
+    layers.push({
+      id:
+        el.id ||
+        (el.parentElement?.id ? el.parentElement.id + ':overlay' : null) ||
+        el.getAttribute('aria-label') ||
+        kind,
+      kind,
+      closing: el.classList.contains('wn-closing'),
+      closeButtonId: close ? close.id || null : null,
+      hasCloseButton: !!close,
+    });
+  };
+  push(document.getElementById('pdConfirm'), 'pdConfirm');
+  push(document.getElementById('cmdkOverlay'), 'cmdkOverlay');
+  push(document.getElementById('a4Modal'), 'a4Modal');
+  document.querySelectorAll('.wn-overlay').forEach((el) => {
+    push(el, 'wn-overlay');
+  });
+  return layers;
+}
+// Фаза 54: клик крестика конкретного оверлея поименно — тот же
+// честный покупательский путь, что клики инвентаря/настроек
+// аудита (el.click в странице). DOM аудит не удаляет и состояние
+// приложения напрямую не правит: закрывает обработчик приложения.
+function clickOverlayCloseInPage(overlayId) {
+  const overlays = Array.from(document.querySelectorAll('.wn-overlay'));
+  const el = overlays.find(
+    (o) =>
+      (o.id ||
+        (o.parentElement?.id ? o.parentElement.id + ':overlay' : null) ||
+        o.getAttribute('aria-label')) === overlayId,
+  );
+  if (!el) return { clicked: false, error: 'оверлей не найден: ' + overlayId };
+  const btn = el.querySelector('.wn-close');
+  if (!btn) {
+    return {
+      clicked: false,
+      error: 'кнопка закрытия (.wn-close) не найдена в оверлее ' + overlayId,
+    };
+  }
+  btn.click();
+  return { clicked: true, buttonId: btn.id || null };
+}
+// Фаза 54 (buyer #43): закрыть оверлеи перед снимком честным
+// путём. Escape — реальная клавиша (CDP Input), приложение само
+// закрывает верхний слой: один Escape = один слой, поэтому цикл
+// с ожиданием уменьшения списка, а не одна клавиша на всё.
+// Escape может честно съесться верхним слоем без модалки
+// (тултип/список select/грязная правка поля) — два застревания
+// подряд переключают на клик крестика поименно, по одному
+// оверлею. Не закрылось за дедлайн — проблема поименно с шагами:
+// снимок дальше всё равно пытаются снять (evidence), но аудит
+// красный, а не молчаливый пропуск.
+async function closeOverlaysBeforeScreenshot(win, label, opts) {
+  const o = opts || {};
+  const deadlineMs = o.overlayCloseDeadlineMs ?? 10000;
+  const stepWaitMs = o.overlayStepWaitMs ?? 2000;
+  const pollMs = o.pollMs ?? 100;
+  const evaluateTimeoutMs = o.evaluateTimeoutMs ?? 5000;
+  const startedAt = Date.now();
+  const steps = [];
+  const problems = [];
+  const triedClicks = new Set();
+  let initial = null;
+  let remaining = [];
+  const probe = async () => {
+    const layers = await withTimeout(
+      win.evaluate(overlayStateInPage),
+      evaluateTimeoutMs,
+      label + ' overlay-probe',
+    );
+    return Array.isArray(layers) ? layers : [];
+  };
+  const ids = (layers) => layers.map((l) => l.id);
+  const waitDecrease = async (beforeIds) => {
+    const until = Math.min(Date.now() + stepWaitMs, startedAt + deadlineMs);
+    for (;;) {
+      const layers = await probe();
+      const afterIds = ids(layers);
+      if (afterIds.length < beforeIds.length || beforeIds.some((id) => !afterIds.includes(id))) {
+        return layers;
+      }
+      if (Date.now() >= until) return layers;
+      await sleep(pollMs);
+    }
+  };
+  try {
+    let layers = await probe();
+    initial = ids(layers);
+    remaining = initial;
+    let escapeStalls = 0;
+    while (layers.length && Date.now() - startedAt < deadlineMs && steps.length < 16) {
+      const before = ids(layers);
+      if (escapeStalls < 2 && win.keyboard && typeof win.keyboard.press === 'function') {
+        await withTimeout(win.keyboard.press('Escape'), 5000, label + ' Escape');
+        layers = await waitDecrease(before);
+        const after = ids(layers);
+        steps.push({ action: 'escape', before, after });
+        escapeStalls = after.length < before.length ? 0 : escapeStalls + 1;
+        remaining = after;
+        continue;
+      }
+      const target = layers.find((l) => l.kind === 'wn-overlay' && !triedClicks.has(l.id));
+      if (!target) {
+        problems.push(
+          label +
+            ': Escape не закрыл слои и кнопки закрытия (.wn-close) нет у поименно: [' +
+            before.join(',') +
+            ']',
+        );
+        break;
+      }
+      triedClicks.add(target.id);
+      const res = await withTimeout(
+        win.evaluate(clickOverlayCloseInPage, target.id),
+        evaluateTimeoutMs,
+        label + ' close-click ' + target.id,
+      );
+      if (!res?.clicked) {
+        steps.push({
+          action: 'close-click',
+          target: target.id,
+          before,
+          after: before,
+          error: res?.error || 'клик закрытия не выполнен',
+        });
+        continue;
+      }
+      layers = await waitDecrease(before);
+      const after = ids(layers);
+      steps.push({
+        action: 'close-click',
+        target: target.id,
+        buttonId: res.buttonId || null,
+        before,
+        after,
+      });
+      if (after.length < before.length) escapeStalls = 0;
+      remaining = after;
+    }
+  } catch (err) {
+    if (isNavigationDestroyedError(err)) throw err;
+    problems.push(
+      label + ': закрытие оверлеев перед снимком не выполнено: ' + String(err?.message || err),
+    );
+  }
+  const closed = (initial || []).filter((id) => !remaining.includes(id));
+  if (remaining.length) {
+    problems.push(
+      label +
+        ': оверлеи не закрылись честным путём (Escape/клик закрытия) поименно: [' +
+        remaining.join(',') +
+        ']; было=[' +
+        (initial || []).join(',') +
+        ']; шаги=' +
+        steps
+          .map(
+            (s) =>
+              s.action +
+              (s.target ? ':' + s.target : '') +
+              ' [' +
+              s.before.join(',') +
+              ']->[' +
+              s.after.join(',') +
+              ']' +
+              (s.error ? ' ошибка=' + s.error : ''),
+          )
+          .join(' -> '),
+    );
+  }
+  return {
+    ok: problems.length === 0 && remaining.length === 0,
+    initial: initial || [],
+    closed,
+    remaining,
+    steps,
+    problems,
+    waitedMs: Date.now() - startedAt,
+  };
+}
+// Фаза 54 (buyer #43): кадры остановлены (frames=0 при visible и
+// фокусе), Playwright-захват ждёт поверхность compositor-а до
+// timeout. Запасной захват — CDP Page.captureScreenshot с
+// fromSurface=false: кадр производит renderer, а не поверхность
+// окна, перекрытие/остановка compositor-а его не держит. Это не
+// канон animations=disabled: метод поименно возвращается
+// вызывающему и пишется в отчёт, тихой подмены нет. Пустой/не-PNG
+// ответ — ошибка поименно, файл не пишется.
+async function cdpCaptureScreenshot(win, file, label, opts) {
+  const o = opts || {};
+  const timeoutMs = o.cdpTimeoutMs ?? o.screenshotTimeoutMs ?? 20000;
+  if (!win || typeof win.context !== 'function') {
+    throw new Error('CDP capture недоступен: у окна нет context()');
+  }
+  const context = win.context();
+  if (!context || typeof context.newCDPSession !== 'function') {
+    throw new Error('CDP capture недоступен: context без newCDPSession');
+  }
+  const session = await withTimeout(context.newCDPSession(win), 5000, label + ' CDP session');
+  try {
+    const result = await withTimeout(
+      session.send('Page.captureScreenshot', {
+        format: 'png',
+        fromSurface: false,
+        captureBeyondViewport: false,
+      }),
+      timeoutMs,
+      label + ' CDP Page.captureScreenshot',
+    );
+    const data = result?.data;
+    if (!data || typeof data !== 'string') {
+      throw new Error('CDP Page.captureScreenshot вернул пустые данные');
+    }
+    const buf = Buffer.from(data, 'base64');
+    if (
+      buf.length < 8 ||
+      buf[0] !== 0x89 ||
+      buf[1] !== 0x50 ||
+      buf[2] !== 0x4e ||
+      buf[3] !== 0x47
+    ) {
+      throw new Error('CDP Page.captureScreenshot вернул не PNG (' + buf.length + ' байт)');
+    }
+    fs.writeFileSync(file, buf);
+    return { bytes: buf.length, method: 'cdp-fromSurface-false' };
+  } finally {
+    if (session && typeof session.detach === 'function') {
+      try {
+        await session.detach();
+      } catch (_) {
+        /* сессия CDP не должна ронять аудит при отцеплении */
+      }
+    }
+  }
+}
 // Фаза 53: захват классом для ВСЕХ снимков аудита, не только
 // 01-after-clicks. Корень buyer #42: голый win.screenshot({path})
 // — animations allow (бесконечные анимации фона держат compositor
@@ -271,6 +554,21 @@ async function screenshotWithNavigationRetry(win, file, label, opts) {
         frame = { frames: 0, probeError: String(err?.message || err) };
       }
     }
+    // Фаза 54 (buyer #43): кадры не производятся даже после
+    // bringToFront — Playwright-захват поверхности зависнет до
+    // timeout (20с×2 в buyer #43). Сначала названный CDP-захват
+    // fromSurface=false; не вышло — обычный захват всё равно
+    // пробуется, его timeout/ошибка и CDP-ошибка обе в диагнозе.
+    let cdpError = null;
+    if (!frame || frame.frames < 2) {
+      try {
+        const cdp = await cdpCaptureScreenshot(win, file, label, o);
+        return { frame, method: cdp.method, cdpBytes: cdp.bytes, cdpError: null };
+      } catch (err) {
+        if (isNavigationDestroyedError(err)) throw err;
+        cdpError = String(err?.message || err);
+      }
+    }
     try {
       await withTimeout(
         win.screenshot({
@@ -286,17 +584,28 @@ async function screenshotWithNavigationRetry(win, file, label, opts) {
     } catch (err) {
       err.auditFrame = frame;
       err.auditAttempt = attempt;
+      err.auditCdpError = cdpError;
       throw err;
     }
-    return frame;
+    return { frame, method: 'playwright', cdpError };
   };
   const result = await withNavigationRetry(
     label,
     async () => {
+      // Фаза 54: закрытие оверлеев — только по явному флагу
+      // вызывающего (01-after-clicks после инвентаря). Снимки
+      // настроек/матрицы оверлей требуют открытым, их не трогаем.
+      // Результат закрытия возвращается поименно и при успехе, и
+      // при провале захвата (auditOverlayClose на ошибке):
+      // незакрывшийся оверлей — проблема вызывающего, не пропуск.
+      const overlayClose = o.closeOverlaysBeforeCapture
+        ? await closeOverlaysBeforeScreenshot(win, label, o)
+        : null;
       try {
-        const frame = await captureOnce(1);
-        return { attempts: 1, frame };
+        const shot = await captureOnce(1);
+        return { attempts: 1, ...shot, overlayClose };
       } catch (err) {
+        err.auditOverlayClose = overlayClose;
         if (isNavigationDestroyedError(err)) throw err;
         if (!/timeout/i.test(String(err?.message || err))) throw err;
         // Один повтор после bringToFront: перекрытое/потерявшее
@@ -310,11 +619,16 @@ async function screenshotWithNavigationRetry(win, file, label, opts) {
           }
         }
         try {
-          const frame = await captureOnce(2);
-          return { attempts: 2, frame, firstError: String(err?.message || err) };
+          const shot = await captureOnce(2);
+          return {
+            attempts: 2,
+            ...shot,
+            overlayClose,
+            firstError: String(err?.message || err),
+          };
         } catch (err2) {
           if (isNavigationDestroyedError(err2)) throw err2;
-          throw new Error(
+          const failure = new Error(
             label +
               ': скриншот не снят за 2 попытки (таймаут захвата ' +
               shotTimeoutMs +
@@ -322,12 +636,23 @@ async function screenshotWithNavigationRetry(win, file, label, opts) {
               String(err?.message || err) +
               ' [' +
               screenshotDiagnosis(err.auditFrame) +
+              (err.auditCdpError ? '; CDP: ' + err.auditCdpError : '') +
               ']; попытка2 после bringToFront: ' +
               String(err2?.message || err2) +
               ' [' +
               screenshotDiagnosis(err2.auditFrame) +
-              ']',
+              (err2.auditCdpError ? '; CDP: ' + err2.auditCdpError : '') +
+              ']' +
+              (overlayClose
+                ? '; оверлеи до закрытия=[' +
+                  overlayClose.initial.join(',') +
+                  '] осталось=[' +
+                  overlayClose.remaining.join(',') +
+                  ']'
+                : ''),
           );
+          failure.auditOverlayClose = overlayClose;
+          throw failure;
         }
       }
     },
@@ -2071,6 +2396,416 @@ async function snapshotInventory(win, opts) {
   );
   return result.value;
 }
+// Фаза 54 (buyer #43): контролы, чей реальный эффект детектор
+// «DOM-мутация главного окна за settleMs» не видит поименно.
+// Виджет: эффект вне DOM (отдельное окно + главное спрятано).
+// Плашка приглашения: взаимоисключающая тройка на одной плашке,
+// первый клик её удаляет. Порядок кликов инвентаря: обычные,
+// затем action/later плашки, затем виджет, «Пропустить»
+// последним (он персистентно гасит приглашение, после него
+// плашку reload-ом уже не вернуть). Внутри ранга — исходный
+// порядок снапшота (стабильная сортировка).
+const WIDGET_CONTROL_IDS = Object.freeze(['btnWidget', 'btnWidgetWelcome']);
+const INVITE_CONTROL_IDS = Object.freeze(['a4InviteAction', 'a4InviteLater', 'a4InviteDismiss']);
+function inventoryEffectKind(d) {
+  if (!d?.id) return '';
+  if (WIDGET_CONTROL_IDS.includes(d.id)) return 'widget';
+  if (INVITE_CONTROL_IDS.includes(d.id)) return 'invite';
+  return '';
+}
+function inventoryClickRank(d) {
+  const kind = inventoryEffectKind(d);
+  if (kind === 'widget') return 2;
+  if (kind === 'invite') return d.id === 'a4InviteDismiss' ? 3 : 1;
+  return 0;
+}
+function orderInventoryQueue(items) {
+  return (Array.isArray(items) ? items : [])
+    .map((item, index) => ({ item, index }))
+    .sort(
+      (a, b) =>
+        inventoryClickRank(a.item.descriptor) - inventoryClickRank(b.item.descriptor) ||
+        a.index - b.index,
+    )
+    .map((entry) => entry.item);
+}
+// Сериализуется в страницу, замыканий нет.
+function inviteProbeInPage() {
+  return {
+    bar: !!document.getElementById('a4Invite'),
+    action: !!document.getElementById('a4InviteAction'),
+    later: !!document.getElementById('a4InviteLater'),
+    dismiss: !!document.getElementById('a4InviteDismiss'),
+    modal: !!document.getElementById('a4Modal'),
+  };
+}
+// Сохранённый пропуск поименно: онбординг больше не предлагается
+// (a13.onboarding.show=false) или тур помечен пройденным.
+async function invitePersistedInPage() {
+  try {
+    const s = await window.blitz.getState();
+    return {
+      onboardingShow: s?.a13?.onboarding?.show ?? null,
+      tourDone: s?.tourDone === true,
+    };
+  } catch (e) {
+    return { onboardingShow: null, tourDone: false, error: String(e?.message || e) };
+  }
+}
+function pageVisibilityInPage() {
+  return { hidden: document.hidden, visibilityState: document.visibilityState };
+}
+async function restoreMainWindowInPage() {
+  try {
+    const r = await window.blitz.setWidgetMode(false);
+    return { ok: r !== false };
+  } catch (e) {
+    return { ok: false, error: String(e?.message || e) };
+  }
+}
+function isWidgetPageUrl(url) {
+  return /[?&]mode=widget\b/.test(String(url || ''));
+}
+function safePageUrl(page) {
+  try {
+    return page.url();
+  } catch (_) {
+    return '';
+  }
+}
+// Все CDP-страницы приложения: контекст главного окна плюс все
+// контексты браузера (окно виджета может жить в своём).
+function collectAuditPages(win, opts) {
+  const o = opts || {};
+  const pages = [];
+  const seen = new Set();
+  const add = (page) => {
+    if (page && !seen.has(page)) {
+      seen.add(page);
+      pages.push(page);
+    }
+  };
+  try {
+    for (const context of o.browser?.contexts ? o.browser.contexts() : []) {
+      for (const page of context.pages ? context.pages() : []) add(page);
+    }
+  } catch (_) {
+    /* контекст главного окна ниже — запасной путь */
+  }
+  try {
+    const context = win?.context ? win.context() : null;
+    for (const page of context?.pages ? context.pages() : []) add(page);
+  } catch (_) {
+    /* нет контекста — виджет поименно не докажется, не маскируем */
+  }
+  add(win);
+  return pages;
+}
+async function pollInventoryProbe(check, deadlineMs, pollMs) {
+  const startedAt = Date.now();
+  let last = null;
+  let lastError = null;
+  for (;;) {
+    try {
+      last = await check();
+      lastError = null;
+      if (last?.done) return { value: last, last, lastError, waitedMs: Date.now() - startedAt };
+    } catch (err) {
+      lastError = String(err?.message || err);
+    }
+    if (Date.now() - startedAt >= deadlineMs) {
+      return { value: null, last, lastError, waitedMs: Date.now() - startedAt };
+    }
+    await sleep(pollMs);
+  }
+}
+function inviteProbeKey(id) {
+  if (id === 'a4InviteAction') return 'action';
+  if (id === 'a4InviteLater') return 'later';
+  return 'dismiss';
+}
+// Клик контрола с поименной проверкой реального эффекта.
+// Возвращает {clicked, effect, note} в форме строки inventory:
+// effect пуст — classifyControl честно назовёт контрол dead с
+// note поименно; clicked=false — not-clicked, тоже не PASS.
+async function clickNamedEffectControl(win, item, opts, snapshotOpts, addProblems) {
+  const o = opts || {};
+  const d = item.descriptor;
+  const label = d.text || d.id || d.tag;
+  const kind = inventoryEffectKind(d);
+  const settleMs = o.clickSettleMs ?? 700;
+  const pollMs = o.pollMs ?? 250;
+  const evalTimeoutMs = o.evaluateTimeoutMs ?? 15000;
+  const evaluate = (fn, stage) =>
+    withTimeout(win.evaluate(fn), evalTimeoutMs, 'inventory ' + stage + ' ' + label);
+  if (kind === 'invite') {
+    // Каждая кнопка тройки кликается на живой плашке: предыдущий
+    // клик плашку удалил — reload возвращает приглашение (пока
+    // пропуск не сохранён; поэтому dismiss кликается последним).
+    let probe = null;
+    try {
+      probe = await evaluate(inviteProbeInPage, 'invite probe');
+    } catch (err) {
+      if (!isNavigationDestroyedError(err)) {
+        return {
+          clicked: false,
+          effect: '',
+          note: 'пробник плашки приглашения не получен: ' + String(err?.message || err),
+        };
+      }
+    }
+    const key = inviteProbeKey(d.id);
+    if (!probe?.bar || !probe[key]) {
+      try {
+        await withTimeout(
+          win.reload({ waitUntil: 'domcontentloaded' }),
+          o.reloadTimeoutMs ?? 30000,
+          'inventory invite reload ' + label,
+        );
+      } catch (err) {
+        return {
+          clicked: false,
+          effect: '',
+          note:
+            'плашка приглашения не восстановлена reload-ом перед кликом «' +
+            label +
+            '»: ' +
+            String(err?.message || err),
+        };
+      }
+      const restoreMs = o.inviteRestoreMs ?? 30000;
+      const waited = await pollInventoryProbe(
+        async () => {
+          const p = await evaluate(inviteProbeInPage, 'invite restore probe');
+          return { ...p, done: !!(p.bar && p[key]) };
+        },
+        restoreMs,
+        pollMs,
+      );
+      if (!waited.value) {
+        const last = waited.last || {};
+        const note =
+          'плашка приглашения не вернулась после reload за ' +
+          restoreMs +
+          'мс перед кликом «' +
+          label +
+          '» (bar=' +
+          !!last.bar +
+          ', modal=' +
+          !!last.modal +
+          (waited.lastError ? ', ошибка: ' + waited.lastError : '') +
+          '), клик не подтверждён';
+        addProblems(['inventory: ' + note]);
+        return { clicked: false, effect: '', note };
+      }
+    }
+  }
+  // Свежий handle по id: исходный мог отсоединиться рендерами и
+  // reload-ами предыдущих кликов, клик по нему эффект не докажет.
+  let fresh;
+  try {
+    const snap = await snapshotInventory(win, snapshotOpts);
+    addProblems(snap.problems);
+    fresh = snap.items.find((entry) => entry.descriptor.id === d.id) || null;
+  } catch (err) {
+    return {
+      clicked: false,
+      effect: '',
+      note:
+        'свежий снапшот перед кликом «' + label + '» не получен: ' + String(err?.message || err),
+    };
+  }
+  if (!fresh) {
+    return {
+      clicked: false,
+      effect: '',
+      note: 'контрол ' + d.id + ' («' + label + '») не найден в свежем снапшоте перед кликом',
+    };
+  }
+  let beforePersisted = null;
+  if (kind === 'invite' && d.id === 'a4InviteDismiss') {
+    try {
+      beforePersisted = await evaluate(invitePersistedInPage, 'invite persisted before');
+    } catch (_) {
+      beforePersisted = null;
+    }
+  }
+  let clickResult;
+  try {
+    clickResult = await withTimeout(
+      fresh.handle.evaluate(clickControlInPage, { settleMs }),
+      o.clickTimeoutMs ?? 15000,
+      'inventory click ' + label,
+    );
+  } catch (err) {
+    return {
+      clicked: false,
+      effect: '',
+      note: 'ошибка evaluate клика: ' + String(err?.message || err),
+    };
+  }
+  if (clickResult?.clickError) {
+    return { clicked: true, effect: '', note: 'click-error: ' + clickResult.clickError };
+  }
+  if (kind === 'invite') {
+    const effectMs = o.inviteEffectMs ?? 10000;
+    const waited = await pollInventoryProbe(
+      async () => {
+        const p = await evaluate(inviteProbeInPage, 'invite effect probe');
+        let persisted = null;
+        if (d.id === 'a4InviteDismiss') {
+          persisted = await evaluate(invitePersistedInPage, 'invite persisted after');
+        }
+        const barGone = !p.bar;
+        const modalOk = d.id !== 'a4InviteAction' || p.modal;
+        let persistOk = true;
+        if (d.id === 'a4InviteDismiss') {
+          const afterDone =
+            !!persisted && (persisted.tourDone || persisted.onboardingShow === false);
+          const changed =
+            !beforePersisted ||
+            persisted?.tourDone !== beforePersisted.tourDone ||
+            persisted?.onboardingShow !== beforePersisted.onboardingShow;
+          persistOk = afterDone && changed;
+        }
+        return {
+          ...p,
+          persisted,
+          barGone,
+          modalOk,
+          persistOk,
+          done: barGone && modalOk && persistOk,
+        };
+      },
+      effectMs,
+      pollMs,
+    );
+    if (waited.value) {
+      const effect =
+        d.id === 'a4InviteAction'
+          ? 'invite-modal'
+          : d.id === 'a4InviteLater'
+            ? 'invite-bar-removed'
+            : 'invite-dismiss-persisted';
+      return { clicked: true, effect, note: '' };
+    }
+    const last = waited.last || {};
+    const missing = [];
+    if (!last.barGone) missing.push('плашка не исчезла');
+    if (d.id === 'a4InviteAction' && !last.modalOk)
+      missing.push('модалка онбординга/тура не открылась');
+    if (d.id === 'a4InviteDismiss' && !last.persistOk) {
+      missing.push(
+        'пропуск не сохранён (onboardingShow=' +
+          (last.persisted?.onboardingShow ?? 'нет данных') +
+          ', tourDone=' +
+          !!last.persisted?.tourDone +
+          ')',
+      );
+    }
+    return {
+      clicked: true,
+      effect: '',
+      note:
+        'эффект «' +
+        label +
+        '» не доказан за ' +
+        effectMs +
+        'мс: ' +
+        (missing.join(', ') || waited.lastError || 'пробник не получен'),
+    };
+  }
+  // Виджет: реальный эффект — видимое отдельное окно виджета
+  // (CDP-страница ?mode=widget), а не мутация DOM главного окна.
+  const widgetMs = o.widgetEffectMs ?? 15000;
+  const waited = await pollInventoryProbe(
+    async () => {
+      const pages = collectAuditPages(win, o);
+      const widgetPage = pages.find((page) => isWidgetPageUrl(safePageUrl(page))) || null;
+      let widgetHidden = null;
+      if (widgetPage) {
+        try {
+          const vis = await withTimeout(
+            widgetPage.evaluate(pageVisibilityInPage),
+            evalTimeoutMs,
+            'inventory widget visibility ' + label,
+          );
+          widgetHidden = !!vis?.hidden;
+        } catch (_) {
+          widgetHidden = null;
+        }
+      }
+      let mainHidden = null;
+      try {
+        mainHidden = !!(await evaluate(pageVisibilityInPage, 'main visibility'))?.hidden;
+      } catch (_) {
+        mainHidden = null;
+      }
+      return {
+        done: !!(widgetPage && widgetHidden === false),
+        widgetUrl: widgetPage ? safePageUrl(widgetPage) : null,
+        widgetHidden,
+        mainHidden,
+      };
+    },
+    widgetMs,
+    pollMs,
+  );
+  let effect = '';
+  let note = '';
+  if (waited.value) {
+    effect = 'widget-window';
+  } else {
+    const last = waited.last || {};
+    note =
+      'окно виджета не стало видимым за ' +
+      widgetMs +
+      'мс после клика «' +
+      label +
+      '» (widgetPage=' +
+      (last.widgetUrl || 'нет') +
+      ', widgetHidden=' +
+      last.widgetHidden +
+      ', mainHidden=' +
+      last.mainHidden +
+      '), эффект вне DOM не доказан';
+  }
+  // Возврат главного окна в любом исходе: спрятанное главное окно
+  // отравляет остаток инвентаря и снимок после кликов.
+  let restoreNote = '';
+  try {
+    const restored = await evaluate(restoreMainWindowInPage, 'widget restore');
+    if (restored?.ok === false) {
+      restoreNote = 'setWidgetMode(false) отказал: ' + (restored.error || 'без причины');
+    } else {
+      const restoreMs = o.widgetRestoreMs ?? 10000;
+      const back = await pollInventoryProbe(
+        async () => {
+          const vis = await evaluate(pageVisibilityInPage, 'main visibility after restore');
+          return { done: vis?.hidden === false, hidden: vis?.hidden ?? null };
+        },
+        restoreMs,
+        pollMs,
+      );
+      if (!back.value) {
+        restoreNote =
+          'главное окно не стало видимым за ' +
+          restoreMs +
+          'мс после setWidgetMode(false) (hidden=' +
+          (back.last?.hidden ?? 'нет данных') +
+          (back.lastError ? ', ошибка: ' + back.lastError : '') +
+          ')';
+      }
+    }
+  } catch (err) {
+    restoreNote = 'возврат главного окна не выполнен: ' + String(err?.message || err);
+  }
+  if (restoreNote) {
+    addProblems(['inventory: после клика «' + label + '» ' + restoreNote]);
+    note = note ? note + '; ' + restoreNote : restoreNote;
+  }
+  return { clicked: true, effect, note };
+}
 // Восстановление после навигации/перезагрузки: поллинг пробника
 // с дедлайном. Терминально: состояние определено, карточка
 // сторожа в DOM (первый рендер снова не произошёл — дальше ждать
@@ -2160,7 +2895,10 @@ async function runInventory(win, opts) {
   let queue;
   try {
     const snap = await snapshotInventory(win, snapshotOpts);
-    queue = snap.items;
+    // Фаза 54: взаимоисключающие и режимные контролы кликаются
+    // последними поименно (см. orderInventoryQueue), обычные —
+    // в исходном порядке на видимом главном окне.
+    queue = orderInventoryQueue(snap.items);
     addProblems(snap.problems);
   } catch (err) {
     addProblems(['inventory: снапшот контролов не получен: ' + String(err?.message || err)]);
@@ -2186,6 +2924,18 @@ async function runInventory(win, opts) {
     const label = d.text || d.id || d.tag;
     if (!d.visible || d.disabled || !isInventoryClickable(d) || DANGER_RE.test(label)) {
       rowsByKey.set(item.key, { ...d, clicked: false, effect: '' });
+      continue;
+    }
+    // Фаза 54 (buyer #43): виджет и плашка приглашения — эффект
+    // доказывается поименно, а не DOM-мутацией главного окна.
+    if (inventoryEffectKind(d)) {
+      const named = await clickNamedEffectControl(win, item, o, snapshotOpts, addProblems);
+      rowsByKey.set(item.key, {
+        ...d,
+        clicked: named.clicked,
+        effect: named.effect,
+        note: named.note || '',
+      });
       continue;
     }
     // Проверка живости контекста ДО клика: отложенная навигация
@@ -2298,7 +3048,7 @@ async function runInventory(win, opts) {
         });
       }
     }
-    queue = snap.items.filter((i) => !rowsByKey.has(i.key));
+    queue = orderInventoryQueue(snap.items.filter((i) => !rowsByKey.has(i.key)));
   }
   return { controls: [...rowsByKey.values()], problems, navigations, recovery };
 }
@@ -2601,20 +3351,50 @@ async function runAudit(env, opts) {
         'fresh:inventory: пробник главных экранов не получен: ' + String(err?.message || err),
       );
     }
-    const inventory = await runInventory(win);
+    const inventory = await runInventory(win, { browser: launched.browser });
     for (const p of inventory.problems) {
       if (!problems.includes(p)) problems.push(p);
     }
     const controls = inventory.controls;
+    // Фаза 54 (buyer #43): клики инвентаря оставили оверлеи
+    // открытыми (wnOverlayHist+stOverlay), кадры остановились и
+    // захват висел Timeout 20с×2. Перед снимком главного экрана
+    // оверлеи закрываются честным путём (Escape/крестик), метод
+    // захвата и закрытие поименно — в отчёт; не закрылось —
+    // проблема поименно даже если снимок снят CDP-захватом.
+    let afterClicksScreenshot = null;
     if (outDir) {
       try {
-        await screenshotWithNavigationRetry(
+        const shot = await screenshotWithNavigationRetry(
           win,
           path.join(outDir, '01-after-clicks.png'),
           'screenshot 01-after-clicks.png',
+          { closeOverlaysBeforeCapture: true },
         );
         screenshots.push('01-after-clicks.png');
+        afterClicksScreenshot = {
+          method: shot.method,
+          attempts: shot.attempts,
+          frame: shot.frame,
+          overlayClose: shot.overlayClose || null,
+          cdpError: shot.cdpError || null,
+          firstError: shot.firstError || null,
+        };
+        if (shot.overlayClose) problems.push(...shot.overlayClose.problems);
+        if (shot.method !== 'playwright') {
+          console.log(
+            '[BUYER-AUDIT] 01-after-clicks снят методом ' +
+              shot.method +
+              ' (кадры остановлены: ' +
+              screenshotDiagnosis(shot.frame) +
+              ')',
+          );
+        }
       } catch (err) {
+        if (err.auditOverlayClose) {
+          problems.push(...err.auditOverlayClose.problems);
+          afterClicksScreenshot = { method: null, overlayClose: err.auditOverlayClose };
+        }
         problems.push(
           'fresh: скриншот 01-after-clicks.png не снят: ' + String(err?.message || err),
         );
@@ -2629,6 +3409,7 @@ async function runAudit(env, opts) {
       defaultsUntouched: true,
       auditState,
       screenshots,
+      afterClicksScreenshot,
       domProbes,
       problems,
       inventory: {
@@ -2793,6 +3574,10 @@ module.exports = {
   screenshotWithNavigationRetry,
   screenshotFrameProbeInPage,
   screenshotDiagnosis,
+  overlayStateInPage,
+  clickOverlayCloseInPage,
+  closeOverlaysBeforeScreenshot,
+  cdpCaptureScreenshot,
   expectedSchemeForTheme,
   themeProblems,
   auditThemeStateInPage,
@@ -2808,6 +3593,17 @@ module.exports = {
   describeControlInPage,
   clickControlInPage,
   snapshotInventory,
+  WIDGET_CONTROL_IDS,
+  INVITE_CONTROL_IDS,
+  inventoryEffectKind,
+  orderInventoryQueue,
+  inviteProbeInPage,
+  invitePersistedInPage,
+  pageVisibilityInPage,
+  restoreMainWindowInPage,
+  isWidgetPageUrl,
+  collectAuditPages,
+  clickNamedEffectControl,
   recoverAfterNavigation,
   runInventory,
   waitForAuditState,

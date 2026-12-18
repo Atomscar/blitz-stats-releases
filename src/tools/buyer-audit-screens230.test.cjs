@@ -1052,12 +1052,238 @@ test('фаза 52 фронт B: inventory переживает reload сторо
   // Статика класса: инвентарь поконтрольный, evaluate/скриншоты
   // обеих фаз повторяют после навигации, главные экраны
   // проверяются до инвентаря и на fixture.
-  assert.match(auditSrc, /runInventory\(win\)/);
+  assert.match(auditSrc, /runInventory\(win, \{ browser: launched\.browser \}\)/);
   assert.ok(!/inventory clicks/.test(auditSrc), 'нет одного большого evaluate инвентаря');
   assert.ok((auditSrc.match(/evaluateWithNavigationRetry\(/g) || []).length >= 6);
   assert.ok((auditSrc.match(/screenshotWithNavigationRetry\(/g) || []).length >= 4);
   assert.match(auditSrc, /mainScreenProblems\(preProbe, 'fresh:inventory'\)/);
   assert.match(auditSrc, /mainScreenProblems\(first, 'fixture'\)/);
+});
+
+test('фаза 54 фронт B: dead=3 поименно — виджет вне DOM, плашка взаимоисключающая (buyer #43)', async () => {
+  // Классификация поименно: только виджет и тройка плашки получают
+  // поименную проверку эффекта, остальные — прежний DOM-детектор.
+  assert.equal(A.inventoryEffectKind({ id: 'btnWidget' }), 'widget');
+  assert.equal(A.inventoryEffectKind({ id: 'btnWidgetWelcome' }), 'widget');
+  assert.equal(A.inventoryEffectKind({ id: 'a4InviteAction' }), 'invite');
+  assert.equal(A.inventoryEffectKind({ id: 'a4InviteLater' }), 'invite');
+  assert.equal(A.inventoryEffectKind({ id: 'a4InviteDismiss' }), 'invite');
+  assert.equal(A.inventoryEffectKind({ id: 'btnSettingsWelcome' }), '');
+  assert.equal(A.isWidgetPageUrl('file:///app/renderer/index.html?mode=widget'), true);
+  assert.equal(A.isWidgetPageUrl('file:///app/renderer/index.html'), false);
+  // Порядок: обычные, action/later плашки, виджет, dismiss последним
+  // (dismiss персистентно гасит приглашение).
+  const ordered = A.orderInventoryQueue(
+    ['btnWidgetWelcome', 'a4InviteDismiss', 'btnNormal', 'a4InviteAction', 'a4InviteLater'].map(
+      (id) => ({ descriptor: { id } }),
+    ),
+  ).map((item) => item.descriptor.id);
+  assert.deepEqual(ordered, [
+    'btnNormal',
+    'a4InviteAction',
+    'a4InviteLater',
+    'btnWidgetWelcome',
+    'a4InviteDismiss',
+  ]);
+
+  // Fake-мир buyer #43: клик виджета показывает отдельное окно и
+  // прячет главное без DOM-мутации главного; первый клик плашки её
+  // удаляет, остальные кнопки плашки на отсоединённой плашке ничего
+  // не делают; reload возвращает плашку, пока пропуск не сохранён.
+  const desc = (id, text) => ({
+    tag: 'button',
+    type: '',
+    role: '',
+    id,
+    text,
+    visible: true,
+    disabled: false,
+    href: '',
+  });
+  const makeWorld = (broken) => {
+    const world = {
+      bar: true,
+      modal: false,
+      persisted: false,
+      widget: false,
+      mainHidden: false,
+      reloads: 0,
+      restores: 0,
+      clicks: [],
+    };
+    const handleFor = (descriptor) => ({
+      evaluate: async (fn) => {
+        if (fn === A.describeControlInPage) return descriptor;
+        if (fn === A.clickControlInPage) {
+          world.clicks.push(descriptor.id);
+          if (descriptor.id === 'btnNormal') {
+            return { clicked: true, effect: 'dom-mutation', clickError: '' };
+          }
+          if (descriptor.id === 'a4InviteAction' && world.bar) {
+            world.bar = false;
+            world.modal = true;
+          }
+          if (descriptor.id === 'a4InviteLater' && world.bar && broken !== 'later') {
+            world.bar = false;
+          }
+          if (descriptor.id === 'a4InviteDismiss' && world.bar) {
+            world.bar = false;
+            if (broken !== 'dismiss-persist') world.persisted = true;
+          }
+          if (descriptor.id === 'btnWidgetWelcome' && broken !== 'widget') {
+            world.widget = true;
+            world.mainHidden = true;
+          }
+          // DOM-детектор эффекта не видит: доказательство только поименное.
+          return { clicked: true, effect: '', clickError: '' };
+        }
+        return true;
+      },
+    });
+    const widgetPage = {
+      url: () => 'file:///app/renderer/index.html?mode=widget',
+      evaluate: async (fn) => {
+        if (fn === A.pageVisibilityInPage) {
+          return { hidden: !world.widget, visibilityState: world.widget ? 'visible' : 'hidden' };
+        }
+        return true;
+      },
+    };
+    const win = {
+      $$: async () =>
+        [
+          desc('btnWidgetWelcome', 'Виджет'),
+          desc('btnNormal', 'Обычная'),
+          desc('a4InviteAction', 'Начать настройку'),
+          desc('a4InviteLater', 'Позже'),
+          desc('a4InviteDismiss', 'Пропустить'),
+        ].map(handleFor),
+      reload: async () => {
+        world.reloads += 1;
+        world.modal = false;
+        if (broken !== 'invite-restore' && !world.persisted) world.bar = true;
+      },
+      context: () => ({ pages: () => [win, ...(world.widget ? [widgetPage] : [])] }),
+      url: () => 'file:///app/renderer/index.html',
+      evaluate: async (fn) => {
+        if (fn === A.inviteProbeInPage) {
+          return {
+            bar: world.bar,
+            action: world.bar,
+            later: world.bar,
+            dismiss: world.bar,
+            modal: world.modal,
+          };
+        }
+        if (fn === A.invitePersistedInPage) {
+          return { onboardingShow: !world.persisted, tourDone: false };
+        }
+        if (fn === A.pageVisibilityInPage) {
+          return {
+            hidden: world.mainHidden,
+            visibilityState: world.mainHidden ? 'hidden' : 'visible',
+          };
+        }
+        if (fn === A.restoreMainWindowInPage) {
+          world.restores += 1;
+          world.widget = false;
+          world.mainHidden = false;
+          return { ok: true };
+        }
+        return true;
+      },
+    };
+    return { world, win };
+  };
+  const opts = {
+    pollMs: 1,
+    clickSettleMs: 1,
+    deadlineMs: 5000,
+    recoveryDeadlineMs: 1000,
+    inviteRestoreMs: 60,
+    inviteEffectMs: 60,
+    widgetEffectMs: 60,
+    widgetRestoreMs: 60,
+    evaluateTimeoutMs: 1000,
+  };
+
+  // Сценарий buyer #43 целиком: dead=0 доказан поименно, а не
+  // ослаблением детектора; главное окно возвращено после виджета.
+  const happy = makeWorld('');
+  const inv = await A.runInventory(happy.win, opts);
+  const sum = A.summarizeInventory(inv.controls);
+  assert.equal(sum.total, 5, 'контролы из inventory не убраны');
+  assert.equal(sum.dead.length, 0, 'dead=0: ' + JSON.stringify(sum.dead));
+  assert.equal(sum.ok, true);
+  assert.deepEqual(happy.world.clicks, [
+    'btnNormal',
+    'a4InviteAction',
+    'a4InviteLater',
+    'btnWidgetWelcome',
+    'a4InviteDismiss',
+  ]);
+  const effectById = Object.fromEntries(inv.controls.map((c) => [c.id, c.effect]));
+  assert.equal(effectById.a4InviteAction, 'invite-modal');
+  assert.equal(effectById.a4InviteLater, 'invite-bar-removed');
+  assert.equal(effectById.btnWidgetWelcome, 'widget-window');
+  assert.equal(effectById.a4InviteDismiss, 'invite-dismiss-persisted');
+  assert.equal(
+    happy.world.reloads,
+    2,
+    'плашка возвращена reload-ом перед «Позже» и перед «Пропустить»',
+  );
+  assert.equal(happy.world.restores, 1, 'главное окно возвращено после виджета');
+  assert.equal(happy.world.mainHidden, false);
+  assert.deepEqual(inv.problems, []);
+
+  // Seeded поименно: каждая сломанная кнопка снова dead с причиной,
+  // а не маскируется поименной проверкой.
+  const seededWidget = makeWorld('widget');
+  const sumWidget = A.summarizeInventory((await A.runInventory(seededWidget.win, opts)).controls);
+  assert.deepEqual(
+    sumWidget.dead.map((r) => r.label),
+    ['Виджет'],
+  );
+  assert.match(sumWidget.dead[0].reason, /окно виджета не стало видимым/);
+
+  const seededLater = makeWorld('later');
+  const sumLater = A.summarizeInventory((await A.runInventory(seededLater.win, opts)).controls);
+  assert.deepEqual(
+    sumLater.dead.map((r) => r.label),
+    ['Позже'],
+  );
+  assert.match(sumLater.dead[0].reason, /плашка не исчезла/);
+
+  const seededDismiss = makeWorld('dismiss-persist');
+  const sumDismiss = A.summarizeInventory((await A.runInventory(seededDismiss.win, opts)).controls);
+  assert.deepEqual(
+    sumDismiss.dead.map((r) => r.label),
+    ['Пропустить'],
+  );
+  assert.match(sumDismiss.dead[0].reason, /пропуск не сохранён/);
+
+  // Плашка не вернулась после reload: not-clicked поименно и
+  // проблема, а не выдуманный alive и не тихий пропуск.
+  const seededRestore = makeWorld('invite-restore');
+  const invRestore = await A.runInventory(seededRestore.win, opts);
+  const sumRestore = A.summarizeInventory(invRestore.controls);
+  assert.equal(sumRestore.dead.length, 0);
+  assert.equal(sumRestore.by['not-clicked'], 2);
+  assert.equal(sumRestore.ok, false, 'невозврат плашки не маскируется');
+  assert.ok(
+    invRestore.problems.some((p) => /плашка приглашения не вернулась после reload/.test(p)),
+    'проблема поименно: ' + invRestore.problems.join(' | '),
+  );
+
+  // Статика класса: селектор inventory не сужен, browser проброшен
+  // для поиска окна виджета по всем контекстам CDP.
+  assert.ok(
+    auditSrc.includes(
+      'const INVENTORY_SELECTOR = \'button, input, select, textarea, a[href], [role="button"]\';',
+    ),
+    'селектор inventory не сужен',
+  );
+  assert.match(auditSrc, /runInventory\(win, \{ browser: launched\.browser \}\)/);
 });
 
 test('фаза 53 фронт A: тема через настройки поименно, screenshot без голого timeout (buyer #42)', async () => {
@@ -1282,4 +1508,207 @@ test('фаза 53 фронт A: тема через настройки поим�
   assert.match(auditSrc, /screenshotFrameProbeInPage/);
   assert.match(auditSrc, /for \(const theme of AUDIT_THEMES\)/);
   assert.match(auditSrc, /summarizeDomProbe\([\s\S]*?shot\.theme,\s*\)/);
+});
+
+test('фаза 54 фронт A: оверлеи перед 01-after-clicks закрываются честно, CDP при frames=0 (buyer #43)', async () => {
+  const frameBase = {
+    frameWaitMs: 3000,
+    visibilityState: 'visible',
+    hasFocus: true,
+    innerWidth: 1280,
+    innerHeight: 800,
+    devicePixelRatio: 1,
+    runningAnimations: 4,
+    uiTheme: 'premium',
+  };
+  const opts = {
+    pollMs: 1,
+    deadlineMs: 5000,
+    screenshotTimeoutMs: 1000,
+    frameTimeoutMs: 50,
+    overlayCloseDeadlineMs: 2000,
+    overlayStepWaitMs: 30,
+    evaluateTimeoutMs: 1000,
+  };
+  const layer = (id, closeButtonId) => ({
+    id,
+    kind: 'wn-overlay',
+    closing: false,
+    closeButtonId,
+    hasCloseButton: true,
+  });
+  // Fake-приложение с семантикой buyer #43: после инвентаря
+  // открыты wnOverlayHist+stOverlay, кадры стоят (frames=0), пока
+  // оверлеи открыты. Escape закрывает один верхний слой за раз
+  // (сначала wn, как closeTopModalExe приложения).
+  const fakeWin = (behavior) => {
+    const app = {
+      overlays: [layer('wnOverlayHist', 'btnWnClose2X'), layer('stOverlay', 'btnSetCloseX')],
+      escapes: 0,
+      closeClicks: [],
+      cdpSends: [],
+    };
+    const win = {
+      evaluate: async (fn, arg) => {
+        if (fn === A.overlayStateInPage) return app.overlays.map((l) => ({ ...l }));
+        if (fn === A.clickOverlayCloseInPage) {
+          app.closeClicks.push(arg);
+          const target = app.overlays.find((l) => l.id === arg);
+          if (!target) return { clicked: false, error: 'оверлей не найден: ' + arg };
+          if (behavior.closeClickWorks) {
+            app.overlays = app.overlays.filter((l) => l.id !== arg);
+          }
+          return { clicked: true, buttonId: target.closeButtonId };
+        }
+        // screenshotFrameProbeInPage
+        return {
+          ...frameBase,
+          frames: app.overlays.length || behavior.framesStopped ? 0 : 2,
+          overlayIds: app.overlays.map((l) => l.id),
+        };
+      },
+      keyboard: {
+        press: async (key) => {
+          assert.equal(key, 'Escape');
+          app.escapes += 1;
+          if (behavior.escapeWorks && app.overlays.length) app.overlays.shift();
+        },
+      },
+      bringToFront: async () => {},
+      screenshot: async () => {
+        if (app.overlays.length || behavior.framesStopped) {
+          throw new Error('page.screenshot: Timeout 20000ms exceeded.');
+        }
+      },
+      context: () => ({
+        newCDPSession: async () => ({
+          send: async (method, params) => {
+            app.cdpSends.push({ method, params });
+            if (!behavior.cdpWorks) throw new Error('CDP seeded: capture failed');
+            // Минимальный валидный PNG-заголовок + payload.
+            return {
+              data: Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 1]).toString(
+                'base64',
+              ),
+            };
+          },
+          detach: async () => {},
+        }),
+      }),
+    };
+    return { app, win };
+  };
+
+  // Здоровый путь buyer #43: два Escape закрывают оба оверлея
+  // поименно, кадры пошли, снимок обычным playwright-захватом.
+  const healthy = fakeWin({ escapeWorks: true, closeClickWorks: true, cdpWorks: true });
+  const shot = await A.screenshotWithNavigationRetry(
+    healthy.win,
+    '/tmp/phase54-after-clicks.png',
+    'screenshot 01-after-clicks.png',
+    { ...opts, closeOverlaysBeforeCapture: true },
+  );
+  assert.equal(shot.method, 'playwright');
+  assert.equal(shot.attempts, 1);
+  assert.equal(healthy.app.escapes, 2, 'один Escape = один слой, два оверлея = два Escape');
+  assert.deepEqual(shot.overlayClose.initial, ['wnOverlayHist', 'stOverlay']);
+  assert.deepEqual(shot.overlayClose.closed, ['wnOverlayHist', 'stOverlay']);
+  assert.deepEqual(shot.overlayClose.remaining, []);
+  assert.deepEqual(shot.overlayClose.problems, []);
+  assert.deepEqual(
+    shot.overlayClose.steps.map((s) => s.action),
+    ['escape', 'escape'],
+  );
+
+  // Escape застревает (тултип/грязная правка съедают клавишу):
+  // после двух застреваний — клик крестика поименно.
+  const stalled = fakeWin({ escapeWorks: false, closeClickWorks: true, cdpWorks: true });
+  const closedByClick = await A.closeOverlaysBeforeScreenshot(
+    stalled.win,
+    'screenshot 01-after-clicks.png',
+    opts,
+  );
+  assert.equal(closedByClick.ok, true, closedByClick.problems.join(' | '));
+  assert.deepEqual(closedByClick.remaining, []);
+  // После закрытия кликом следующий слой снова сначала пробуется
+  // Escape (покупательский путь), затем крестиком поименно.
+  assert.deepEqual(
+    closedByClick.steps.map((s) => s.action),
+    ['escape', 'escape', 'close-click', 'escape', 'escape', 'close-click'],
+  );
+  assert.deepEqual(stalled.app.closeClicks, ['wnOverlayHist', 'stOverlay']);
+
+  // Seeded корень buyer #43: оверлей не закрывается ни Escape, ни
+  // крестиком, кадры стоят. Снимок снимает CDP fromSurface=false,
+  // но незакрывшийся оверлей — проблема поименно, не пропуск.
+  const stuckFile = '/tmp/phase54-stuck.png';
+  const stuck = fakeWin({ escapeWorks: false, closeClickWorks: false, cdpWorks: true });
+  try {
+    const stuckShot = await A.screenshotWithNavigationRetry(
+      stuck.win,
+      stuckFile,
+      'screenshot 01-after-clicks.png',
+      { ...opts, closeOverlaysBeforeCapture: true },
+    );
+    assert.equal(stuckShot.method, 'cdp-fromSurface-false');
+    assert.deepEqual(stuckShot.overlayClose.remaining, ['wnOverlayHist', 'stOverlay']);
+    assert.ok(
+      stuckShot.overlayClose.problems.some(
+        (p) =>
+          /оверлеи не закрылись честным путём/.test(p) &&
+          /wnOverlayHist/.test(p) &&
+          /stOverlay/.test(p),
+      ),
+      'seeded: незакрывшиеся оверлеи поименно: ' + stuckShot.overlayClose.problems.join(' | '),
+    );
+    assert.equal(stuck.app.cdpSends.length, 1);
+    assert.equal(stuck.app.cdpSends[0].method, 'Page.captureScreenshot');
+    assert.equal(stuck.app.cdpSends[0].params.fromSurface, false);
+    const png = fs.readFileSync(stuckFile);
+    assert.deepEqual([...png.subarray(0, 4)], [0x89, 0x50, 0x4e, 0x47], 'CDP файл — PNG');
+  } finally {
+    fs.rmSync(stuckFile, { force: true });
+  }
+
+  // Seeded полный провал: оверлеи закрыты, но кадры стоят, CDP
+  // падает и playwright-захват виснет — ошибка называет обе
+  // попытки, frames=0, CDP-причину и состояние оверлеев.
+  const hung = fakeWin({
+    escapeWorks: true,
+    closeClickWorks: true,
+    cdpWorks: false,
+    framesStopped: true,
+  });
+  await assert.rejects(
+    A.screenshotWithNavigationRetry(
+      hung.win,
+      '/tmp/phase54-hung.png',
+      'screenshot 01-after-clicks.png',
+      { ...opts, closeOverlaysBeforeCapture: true },
+    ),
+    (err) => {
+      assert.match(err.message, /скриншот не снят за 2 попытки/);
+      assert.match(err.message, /frames=0/);
+      assert.match(err.message, /CDP: CDP seeded: capture failed/);
+      assert.match(err.message, /оверлеи до закрытия=\[wnOverlayHist,stOverlay\] осталось=\[\]/);
+      assert.deepEqual(err.auditOverlayClose.remaining, []);
+      return true;
+    },
+  );
+
+  // Статика класса: закрытие оверлеев включено ровно для
+  // 01-after-clicks (снимки настроек оверлей требуют открытым),
+  // честный путь — Escape/крестик, DOM аудит не удаляет.
+  assert.equal(
+    (auditSrc.match(/closeOverlaysBeforeCapture: true/g) || []).length,
+    1,
+    'закрытие оверлеев только перед 01-after-clicks',
+  );
+  assert.match(auditSrc, /win\.keyboard\.press\('Escape'\)/);
+  assert.match(auditSrc, /clickOverlayCloseInPage/);
+  assert.match(auditSrc, /fromSurface: false/);
+  assert.ok(
+    !/overlayClose[\s\S]{0,200}innerHTML\s*=\s*''/.test(auditSrc),
+    'аудит не удаляет DOM оверлеев напрямую',
+  );
 });
