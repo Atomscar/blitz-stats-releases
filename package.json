@@ -2,12 +2,12 @@
   "description": "Blitz Stats — репозиторий .exe и OTA-канала (исходники приложения — в src/, shared-модуль — в shared/). Корневой package.json — ТОЛЬКО для инструментов репозитория (Biome, Knip, commitlint); сборка .exe идёт из src/ (см. .github/workflows/build-release.yml). Версия здесь — копия version.json (единый источник), сверяется tools/check-version-source.sh.",
   "devDependencies": {
     "@biomejs/biome": "2.6.10",
-    "@commitlint/cli": "20.5.3",
-    "@commitlint/config-conventional": "20.5.3",
+    "@commitlint/cli": "21.3.0",
+    "@commitlint/config-conventional": "21.3.0",
     "eslint": "10.17.0",
     "eslint-plugin-security": "4.2.1",
     "husky": "9.1.7",
-    "knip": "5.88.1",
+    "knip": "6.55.0",
     "lint-staged": "17.7.0"
   },
   "name": "blitz-stats-releases",
