@@ -119,7 +119,17 @@ test('С12: синтетический профиль без ключа, деф�
   const store = F.fixtureStore('2026-12-13T00:00:00.000Z');
   assert.equal(store.settings.apiKey, '');
   assert.equal(store.settings.uiTheme, 'premium');
+  // Фаза 49 (Buyer #38): без пройденных onboarding/tour синтетический
+  // профиль не попадал на главные экраны (welcome/onboarding шаг 1/3,
+  // шестерёнка не найдена). Полный экран — account+career, плашки
+  // онбординга/тура гасят именно эти два флага.
+  assert.equal(store.settings.onboardingDone, true);
+  assert.equal(store.settings.tourDone, true);
   assert.equal(store.account.nickname, 'BuyerAudit');
+  assert.equal(store.account.account_id, 900000001);
+  assert.equal(store.career.nickname, 'BuyerAudit');
+  assert.equal(store.career.accountId, 900000001);
+  assert.ok(store.career.regularBattles > 0);
   assert.equal(store.clanStats.tag, 'AUDIT');
   assert.equal(store.clanStats.careers.length, 3);
   assert.ok(!('widgetShowTank' in store.settings));
@@ -589,4 +599,159 @@ test('фаза 47 фронт B: ERR_FILE_NOT_FOUND evidence — asar renderer/*,
   } finally {
     fs.rmSync(tmp, { recursive: true, force: true });
   }
+});
+
+test('фаза 49 фронт B: ожидание рендера с дедлайном, диагноз unknown, профиль-доказательство (#38)', async () => {
+  const os = require('node:os');
+  // classify не врёт: welcome под модалкой (маркеры в DOM, видимых
+  // функций нет) — welcome; одинокий btnSettings без вкладок —
+  // unknown, а не выдуманный account.
+  assert.equal(A.classifyAuditState([], [], ['btnSettingsWelcome', 'stOverlay']), 'welcome');
+  assert.equal(A.classifyAuditState([], ['btnSettingsWelcome'], []), 'welcome');
+  assert.equal(A.classifyAuditState([], [], ['btnSettings']), 'unknown');
+  assert.equal(A.classifyAuditState(['tabMain'], [], ['btnSettingsWelcome']), 'account');
+
+  const skeleton = {
+    screen: 'main',
+    tabIds: [],
+    visibleFunctionIds: [],
+    markerIds: [],
+    visibleMarkerIds: [],
+    overlayIds: [],
+    skeleton: true,
+    readyState: 'complete',
+    headings: [],
+    controls: 0,
+  };
+  const welcome = {
+    ...skeleton,
+    visibleFunctionIds: ['btnSaveKeyLogin', 'btnSearchClan'],
+    markerIds: ['btnSettingsWelcome', 'btnSaveKeyLogin', 'btnSearchClan'],
+    visibleMarkerIds: ['btnSettingsWelcome'],
+    skeleton: false,
+    controls: 20,
+  };
+  const seqWin = (seq) => {
+    let n = 0;
+    return { evaluate: async () => seq[Math.min(n++, seq.length - 1)] };
+  };
+  // seeded медленный рендер buyer #38: скелет, скелет, welcome —
+  // ожидание дожидается шестерёнки, а не сдаётся на 600 мс.
+  const waited = await A.waitForAuditState(seqWin([skeleton, skeleton, welcome]), 'main', {
+    require: 'gear',
+    pollMs: 5,
+    deadlineMs: 5000,
+  });
+  assert.equal(waited.state, 'welcome');
+  assert.equal(waited.timedOut, false);
+  assert.equal(waited.attempts, 3);
+  // seeded fixture: вкладки появляются позже первого пробника.
+  const account = {
+    ...skeleton,
+    tabIds: ['tabMain', 'tabVehicles', 'tabSession', 'tabProgress', 'tabGames'],
+    markerIds: ['tabMain', 'tabVehicles', 'tabSession', 'tabProgress', 'btnSettings'],
+    skeleton: false,
+    controls: 80,
+  };
+  const waitedTabs = await A.waitForAuditState(seqWin([skeleton, account]), 'fixture:main', {
+    require: 'tabs',
+    pollMs: 5,
+    deadlineMs: 5000,
+  });
+  assert.equal(waitedTabs.state, 'account');
+  assert.equal(waitedTabs.attempts, 2);
+  // seeded вечный скелет: дедлайн, unknown и диагноз поименно —
+  // какие id в DOM, каких нет, скелет и ожидание названы.
+  const timedOut = await A.waitForAuditState(seqWin([skeleton]), 'fixture:main', {
+    require: 'tabs',
+    pollMs: 5,
+    deadlineMs: 30,
+  });
+  assert.equal(timedOut.state, 'unknown');
+  assert.equal(timedOut.timedOut, true);
+  const diagnosis = A.auditStateDiagnosis('fixture', timedOut.probe, timedOut);
+  assert.match(diagnosis, /markerIds=\[нет\]/);
+  assert.match(diagnosis, /отсутствуют=\[tabMain,tabVehicles,tabSession,tabProgress/);
+  assert.match(diagnosis, /btnSettingsWelcome/);
+  assert.match(diagnosis, /skeleton=true/);
+  assert.match(diagnosis, /дедлайн-исчерпан/);
+  // ошибка evaluate при перерендере не роняет ожидание.
+  let calls = 0;
+  const flaky = {
+    evaluate: async () => {
+      calls += 1;
+      if (calls === 1) throw new Error('seeded context destroyed');
+      return welcome;
+    },
+  };
+  const recovered = await A.waitForAuditState(flaky, 'main', {
+    require: 'gear',
+    pollMs: 5,
+    deadlineMs: 5000,
+  });
+  assert.equal(recovered.state, 'welcome');
+  assert.equal(recovered.attempts, 2);
+  // waitForDomId: id появляется со второй попытки; отсутствующий
+  // честно false по дедлайну, без throw.
+  let idCalls = 0;
+  assert.equal(
+    await A.waitForDomId({ evaluate: async () => ++idCalls >= 2 }, 'setTab-keys', {
+      pollMs: 5,
+      deadlineMs: 5000,
+    }),
+    true,
+  );
+  assert.equal(
+    await A.waitForDomId({ evaluate: async () => false }, 'setTab-нет', {
+      pollMs: 5,
+      deadlineMs: 30,
+    }),
+    false,
+  );
+
+  // profileEvidence: каталог только с исходным store.json =
+  // профиль приложением не использован; с файлами Chromium и
+  // переписанным store — использован, ник фикстуры подтверждён.
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'buyer49-'));
+  try {
+    const F = require('./buyer-audit-fixture230.cjs');
+    F.writeFixtureProfile(tmp);
+    const untouched = A.profileEvidence(tmp, 'BuyerAudit');
+    assert.deepEqual(untouched.entries, ['store.json']);
+    assert.equal(untouched.accountIsExpected, true);
+    assert.equal(untouched.onboardingDone, true);
+    assert.equal(untouched.tourDone, true);
+    fs.writeFileSync(path.join(tmp, 'Local State'), '{}');
+    fs.mkdirSync(path.join(tmp, 'Cache'));
+    const used = A.profileEvidence(tmp, 'BuyerAudit');
+    assert.equal(used.entriesCount, 3);
+    assert.equal(used.storePresent, true);
+    assert.ok(used.storeBytes > 0);
+    assert.equal(A.profileEvidence(path.join(tmp, 'нет'), null).entriesCount, 0);
+  } finally {
+    fs.rmSync(tmp, { recursive: true, force: true });
+  }
+
+  // Статика класса: обе фазы ждут рендер с дедлайном, скриншот
+  // fresh после ожидания, unknown/шестерёнка/профиль — проблемы с
+  // диагнозом, а не тихий пропуск; фиксированного ожидания
+  // первого пробника fixture больше нет.
+  assert.match(auditSrc, /waitForAuditState\(win, 'main', \{ require: 'gear' \}\)/);
+  assert.match(auditSrc, /waitForAuditState\(win, 'fixture:main', \{ require: 'tabs' \}\)/);
+  assert.ok(
+    auditSrc.indexOf("writeProgress(outDir, 'fresh:wait-render')") <
+      auditSrc.indexOf("writeProgress(outDir, 'fresh:first-screenshot')"),
+    'скриншот fresh после ожидания рендера',
+  );
+  assert.ok(
+    !/checkPageLoaded\(win, env, outDir, 'fixture'\);\s*await win\.waitForTimeout\(600\)/.test(
+      auditSrc,
+    ),
+  );
+  assert.match(auditSrc, /auditState=unknown/);
+  assert.match(auditSrc, /auditStateDiagnosis\('fresh:settings', waitedGear\.probe, waitedGear\)/);
+  assert.match(auditSrc, /каталог профиля не использован приложением/);
+  assert.match(auditSrc, /каталог профиля пуст после закрытия/);
+  assert.match(auditSrc, /markerIds:/);
+  assert.match(auditSrc, /overlayIds:/);
 });

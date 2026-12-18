@@ -27,6 +27,16 @@
 // ERR_*), событием requestfailed навигации и проверкой цели URL в
 // заголовке app.asar; evidence buyer-audit-load-failure.json несёт
 // URL ошибки, этап progress и renderer/* поименно (или их отсутствие).
+// Фаза 49 фронт B (buyer #38): страница загрузилась, но fresh-
+// пробник шёл сразу после domcontentloaded, а fixture ждал
+// фиксированные 600 мс — на холодном Windows CI первый рендер
+// (скелет «Загрузка статистики…» → welcome/вкладки) позже, итог
+// auditState/fixture=unknown и «шестерёнка не найдена» при живом
+// приложении (inventory dead=0). Теперь ожидание рендера с
+// дедлайном и поллингом пробника (fresh — шестерёнка, fixture —
+// обязательные вкладки), а unknown несёт диагноз: какие маркерные
+// id реально в DOM, скелет/оверлеи/readyState. Покупательский
+// путь не меняется, только инструмент аудита.
 // Фаза 1: свежий профиль, дефолты БЕЗ предвключения (урок 2.2.6),
 // welcome + настройки ключей/лицензии + инвентарь каждой контролы
 // (клик по безопасным; опасные — честный skipped-danger, не PASS).
@@ -950,16 +960,90 @@ function duplicateFunctionProblems(screen, visibleIds) {
   return problems;
 }
 
+// Маркеры экрана для диагноза unknown (фаза 49): какие из этих id
+// реально в DOM. Список дублируется литералом в probeInPage —
+// функция сериализуется в страницу, замыканий у неё нет.
+const AUDIT_MARKER_IDS = Object.freeze([
+  'tabMain',
+  'tabVehicles',
+  'tabSession',
+  'tabProgress',
+  'tabGames',
+  'btnSettings',
+  'btnSettingsWelcome',
+  'btnSaveKeyLogin',
+  'btnSearchClan',
+  'stOverlay',
+]);
+
 // Состояние свежего профиля: вкладки статистики есть только при
 // выбранном аккаунте; без него — welcome. Аудит не маскирует это
 // PASS-ом: экраны без аккаунта честно остаются проблемой (нужен
 // синтетический фикстурный профиль в CI, а не ключ владельца).
-function classifyAuditState(tabIds, visibleIds) {
+// Фаза 49: welcome определяется и по присутствию маркеров в DOM
+// (markerIds), а не только по видимости — welcome под модалкой
+// онбординга/«Что нового» это welcome, а не unknown; видимость
+// при этом честно остаётся отдельным фактом диагноза. Одинокий
+// btnSettings без tabMain аккаунтом не называется: unknown.
+function classifyAuditState(tabIds, visibleIds, markerIds) {
   const tabs = new Set(Array.isArray(tabIds) ? tabIds : []);
   const visible = new Set(Array.isArray(visibleIds) ? visibleIds : []);
+  const markers = new Set(Array.isArray(markerIds) ? markerIds : []);
   if (tabs.has('tabMain')) return 'account';
-  if (visible.has('btnSaveKeyLogin') || visible.has('btnSearchClan')) return 'welcome';
+  if (
+    visible.has('btnSaveKeyLogin') ||
+    visible.has('btnSearchClan') ||
+    visible.has('btnSettingsWelcome') ||
+    markers.has('btnSettingsWelcome') ||
+    markers.has('btnSaveKeyLogin') ||
+    markers.has('btnSearchClan')
+  ) {
+    return 'welcome';
+  }
   return 'unknown';
+}
+
+// Честный диагноз состояния/unknown одной строкой для problems:
+// какие маркерные id в DOM и каких нет, видимые функции, скелет
+// загрузки, открытые оверлеи, readyState и заголовки. Без этого
+// buyer #38 давал голый unknown без причины.
+function auditStateDiagnosis(phase, probe, wait) {
+  const p = probe && typeof probe === 'object' ? probe : {};
+  const markers = Array.isArray(p.markerIds) ? p.markerIds : [];
+  const absent = AUDIT_MARKER_IDS.filter((id) => !markers.includes(id));
+  const list = (value) => (Array.isArray(value) && value.length ? value.join(',') : 'нет');
+  const waited =
+    wait && typeof wait === 'object'
+      ? ' ожидание=' +
+        Math.round(wait.waitedMs || 0) +
+        'мс попыток=' +
+        (wait.attempts || 0) +
+        (wait.timedOut ? ' дедлайн-исчерпан' : '') +
+        (wait.lastError ? ' последняя-ошибка=' + wait.lastError : '')
+      : '';
+  return (
+    phase +
+    ': диагноз DOM markerIds=[' +
+    list(markers) +
+    '] отсутствуют=[' +
+    list(absent) +
+    '] tabIds=[' +
+    list(p.tabIds) +
+    '] visibleFunctionIds=[' +
+    list(p.visibleFunctionIds) +
+    '] visibleMarkerIds=[' +
+    list(p.visibleMarkerIds) +
+    '] skeleton=' +
+    !!p.skeleton +
+    ' overlays=[' +
+    list(p.overlayIds) +
+    '] readyState=' +
+    (p.readyState || '?') +
+    ' headings=[' +
+    list(p.headings) +
+    ']' +
+    waited
+  );
 }
 
 // План скриншотов С12: полная матрица каждый экран × каждая тема
@@ -1017,7 +1101,19 @@ function summarizeDomProbe(probe) {
   }
   if (p.brokenImages > 0) problems.push(p.screen + ': битых картинок ' + p.brokenImages);
   problems.push(...duplicateFunctionProblems(p.screen || '?', p.visibleFunctionIds));
-  return { screen: p.screen || '?', uiTheme: p.uiTheme || null, problems, ok: !problems.length };
+  return {
+    screen: p.screen || '?',
+    uiTheme: p.uiTheme || null,
+    // Фаза 49: факты DOM в отчёте, чтобы unknown/пропавший экран
+    // диагностировался по артефакту, а не догадками.
+    markerIds: Array.isArray(p.markerIds) ? p.markerIds : [],
+    visibleMarkerIds: Array.isArray(p.visibleMarkerIds) ? p.visibleMarkerIds : [],
+    overlayIds: Array.isArray(p.overlayIds) ? p.overlayIds : [],
+    skeleton: !!p.skeleton,
+    readyState: p.readyState || null,
+    problems,
+    ok: !problems.length,
+  };
 }
 
 // Сверка артефакта с каналом: sha512 (base64) из latest.yml и/или
@@ -1061,6 +1157,54 @@ function freshProfileDir(seed) {
   return { dir, entriesBefore: fs.readdirSync(dir) };
 }
 
+// Фаза 49 (подсказка фронта A, buyer #38): шаг 1 онбординга
+// возможен только без ника/аккаунта, т.е. store фикстуры мог не
+// дойти до приложения. Доказательство использования профиля
+// снимается аудитом после закрытия приложения, до cleanup: если
+// --user-data-dir дошёл до app.getPath('userData'), каталог полон
+// файлов Chromium, а store.json переписан приложением; если в
+// каталоге только исходный store.json (fixture) или пусто (fresh)
+// — профиль приложением не использован, и это называется поименно,
+// а не выводится из unknown. Секреты не читаются: только факт
+// совпадения ника фикстуры и флаги онбординга.
+function profileEvidence(dir, expectedNickname) {
+  let entries = [];
+  try {
+    entries = fs.readdirSync(dir).sort();
+  } catch (_) {
+    entries = [];
+  }
+  const evidence = {
+    entries: entries.slice(0, 40),
+    entriesCount: entries.length,
+    storePresent: entries.includes('store.json'),
+    storeBytes: null,
+    storeParseError: false,
+    accountIsExpected: null,
+    settingsNicknameIsExpected: null,
+    onboardingDone: null,
+    tourDone: null,
+  };
+  if (evidence.storePresent) {
+    try {
+      const raw = fs.readFileSync(path.join(dir, 'store.json'), 'utf8');
+      evidence.storeBytes = Buffer.byteLength(raw);
+      const store = JSON.parse(raw);
+      if (expectedNickname) {
+        evidence.accountIsExpected = store?.account?.nickname === expectedNickname;
+        evidence.settingsNicknameIsExpected = store?.settings?.nickname === expectedNickname;
+      }
+      evidence.onboardingDone =
+        typeof store?.settings?.onboardingDone === 'boolean' ? store.settings.onboardingDone : null;
+      evidence.tourDone =
+        typeof store?.settings?.tourDone === 'boolean' ? store.settings.tourDone : null;
+    } catch (_) {
+      evidence.storeParseError = true;
+    }
+  }
+  return evidence;
+}
+
 function probeInPage(screenId) {
   const text = document.body ? document.body.innerText || '' : '';
   return {
@@ -1084,6 +1228,49 @@ function probeInPage(screenId) {
     brokenImages: Array.from(document.images).filter(
       (img) => img.complete && img.naturalWidth === 0 && img.src,
     ).length,
+    // Фаза 49: маркеры экрана поименно (присутствие и видимость —
+    // разные факты: модалка поверх welcome не делает его unknown),
+    // скелет загрузки и открытые оверлеи для диагноза unknown.
+    readyState: document.readyState,
+    skeleton: !!document.querySelector('.skel, [aria-busy="true"]'),
+    overlayIds: Array.from(document.querySelectorAll('.wn-overlay'))
+      .map((el) => el.id || el.getAttribute('aria-label') || 'wn-overlay')
+      .slice(0, 8),
+    markerIds: [
+      'tabMain',
+      'tabVehicles',
+      'tabSession',
+      'tabProgress',
+      'tabGames',
+      'btnSettings',
+      'btnSettingsWelcome',
+      'btnSaveKeyLogin',
+      'btnSearchClan',
+      'stOverlay',
+    ].filter((id) => document.getElementById(id)),
+    visibleMarkerIds: [
+      'tabMain',
+      'tabVehicles',
+      'tabSession',
+      'tabProgress',
+      'tabGames',
+      'btnSettings',
+      'btnSettingsWelcome',
+      'btnSaveKeyLogin',
+      'btnSearchClan',
+      'stOverlay',
+    ].filter((id) => {
+      const el = document.getElementById(id);
+      if (!el) return false;
+      const rect = el.getBoundingClientRect();
+      const style = getComputedStyle(el);
+      return (
+        rect.width > 0 &&
+        rect.height > 0 &&
+        style.visibility !== 'hidden' &&
+        style.display !== 'none'
+      );
+    }),
     // DEL-H2: видимые контроли функций этого экрана. Панели
     // настроек с display:none и скрытые ветки не считаются:
     // rect 0 или visibility/display скрывают контрол честно.
@@ -1115,6 +1302,99 @@ function probeInPage(screenId) {
   };
 }
 
+// Фаза 49 (buyer #38): ожидание первого рендера с дедлайном вместо
+// фиксированных 600 мс / пробника сразу после domcontentloaded.
+// Готовность по требованию фазы: 'gear' — состояние определено и
+// шестерёнка (btnSettings|btnSettingsWelcome) в DOM; 'tabs' —
+// состояние account и все обязательные вкладки в DOM; 'state' —
+// только определённое состояние. Поллинг пробника, ошибка
+// evaluate (навигация/перерендер) не роняет ожидание, а пишется
+// в lastError; по дедлайну возвращается последний пробник и
+// timedOut=true — вердикт и диагноз даёт вызывающая фаза, аудит
+// не маскирует медленный рендер ни PASS-ом, ни голым unknown.
+async function waitForAuditState(win, screen, opts) {
+  const o = opts || {};
+  const requireKind = o.require || 'state';
+  const deadlineMs = o.deadlineMs ?? config.timeoutMs;
+  const pollMs = o.pollMs ?? 250;
+  const startedAt = Date.now();
+  const requiredTabs = AUDIT_SCREENS.filter((s) => s.required).map((s) => s.tabId);
+  let attempts = 0;
+  let probe = null;
+  let state = 'unknown';
+  let lastError = null;
+  for (;;) {
+    attempts += 1;
+    try {
+      probe = await withTimeout(
+        win.evaluate(probeInPage, screen),
+        o.evaluateTimeoutMs ?? 5000,
+        'probe ' + screen,
+      );
+      lastError = null;
+    } catch (err) {
+      lastError = String(err?.message || err);
+    }
+    if (probe) {
+      state = classifyAuditState(probe.tabIds, probe.visibleFunctionIds, probe.markerIds);
+      const markers = Array.isArray(probe.markerIds) ? probe.markerIds : [];
+      const tabs = Array.isArray(probe.tabIds) ? probe.tabIds : [];
+      const ready =
+        state !== 'unknown' &&
+        (requireKind === 'state' ||
+          (requireKind === 'gear' &&
+            (markers.includes('btnSettings') || markers.includes('btnSettingsWelcome'))) ||
+          (requireKind === 'tabs' && requiredTabs.every((id) => tabs.includes(id))));
+      if (ready) {
+        return {
+          probe,
+          state,
+          attempts,
+          waitedMs: Date.now() - startedAt,
+          timedOut: false,
+          lastError,
+        };
+      }
+    }
+    if (Date.now() - startedAt >= deadlineMs) {
+      return {
+        probe,
+        state,
+        attempts,
+        waitedMs: Date.now() - startedAt,
+        timedOut: true,
+        lastError,
+      };
+    }
+    await sleep(pollMs);
+  }
+}
+
+// Фаза 49: ожидание конкретного id с дедлайном (вкладки настроек
+// после клика по шестерёнке рендерятся асинхронно; фиксированные
+// 600 мс — тот же класс, что buyer #38). Возвращает факт наличия,
+// не бросает: отсутствие называет вызывающая фаза в problems.
+async function waitForDomId(win, id, opts) {
+  const o = opts || {};
+  const deadlineMs = o.deadlineMs ?? 15000;
+  const pollMs = o.pollMs ?? 250;
+  const startedAt = Date.now();
+  for (;;) {
+    try {
+      const present = await withTimeout(
+        win.evaluate((targetId) => !!document.getElementById(targetId), id),
+        o.evaluateTimeoutMs ?? 5000,
+        'wait id ' + id,
+      );
+      if (present) return true;
+    } catch (_) {
+      /* перерендер/навигация — продолжаем до дедлайна */
+    }
+    if (Date.now() - startedAt >= deadlineMs) return false;
+    await sleep(pollMs);
+  }
+}
+
 // С12: второй запуск — синтетический профиль без ключа (фикстура
 // buyer-audit-fixture230): матрица экранов×тем + DOM-пробник каждого
 // снимка. Отсутствующая обязательная вкладка = проблема аудита.
@@ -1123,6 +1403,7 @@ async function runFixturePhase(deps, env, outDir, problems) {
   writeFixtureProfile(profile.dir);
   let app = null;
   let completed = false;
+  let result = null;
   const screenshots = [];
   const domProbes = [];
   try {
@@ -1132,18 +1413,20 @@ async function runFixturePhase(deps, env, outDir, problems) {
     win.on('pageerror', (err) => problems.push('fixture pageerror: ' + err.message));
     await win.waitForLoadState('domcontentloaded', { timeout: config.timeoutMs });
     await checkPageLoaded(win, env, outDir, 'fixture');
-    await win.waitForTimeout(600);
-    const first = await withTimeout(
-      win.evaluate(probeInPage, 'fixture:main'),
-      config.timeoutMs,
-      'fixture probe',
-    );
-    const state = classifyAuditState(first.tabIds, first.visibleFunctionIds);
+    // Фаза 49: не 600 мс, а ожидание обязательных вкладок с
+    // дедлайном; не дождались — missingRequired + диагноз DOM.
+    writeProgress(outDir, 'fixture:wait-render');
+    const waited = await waitForAuditState(win, 'fixture:main', { require: 'tabs' });
+    const first = waited.probe || { tabIds: [], visibleFunctionIds: [], markerIds: [] };
+    const state = waited.state;
     const plan = planScreenshots(first.tabIds);
     for (const id of plan.missingRequired) {
       problems.push(
         'экран отсутствует на синтетическом профиле: ' + id + ' (состояние: ' + state + ')',
       );
+    }
+    if (plan.missingRequired.length || state === 'unknown') {
+      problems.push(auditStateDiagnosis('fixture', first, waited));
     }
     for (const shot of plan.shots) {
       writeProgress(outDir, 'fixture:shot:' + shot.file, { screenshots });
@@ -1177,11 +1460,31 @@ async function runFixturePhase(deps, env, outDir, problems) {
       problems.push(...probe.problems);
     }
     completed = true;
-    return { state, screenshots, domProbes };
+    result = { state, screenshots, domProbes };
+    return result;
   } finally {
     if (app) {
       if (completed) await closeApp(app, 'fixture', outDir);
       else await killApp(app, 'fixture', outDir);
+    }
+    // Фаза 49: доказательство, что store фикстуры дошёл до
+    // приложения (см. profileEvidence), — до cleanup профиля.
+    if (result) {
+      const evidence = profileEvidence(profile.dir, 'BuyerAudit');
+      result.profileEvidence = evidence;
+      if (evidence.entriesCount <= 1) {
+        problems.push(
+          'fixture: каталог профиля не использован приложением ' +
+            '(--user-data-dir не дошёл до userData приложения): entries=[' +
+            evidence.entries.join(',') +
+            '] storePresent=' +
+            evidence.storePresent +
+            ' accountIsFixture=' +
+            evidence.accountIsExpected +
+            ' profileDir=' +
+            profile.dir,
+        );
+      }
     }
     cleanupProfile(profile.dir, outDir);
   }
@@ -1206,6 +1509,27 @@ async function runAudit(env, opts) {
     win.on('pageerror', (err) => problems.push('pageerror: ' + err.message));
     await win.waitForLoadState('domcontentloaded', { timeout: config.timeoutMs });
     await checkPageLoaded(win, env, outDir, 'fresh');
+    // Фаза 49 (buyer #38): первый рендер ждём с дедлайном ДО
+    // скриншота и пробника — раньше снимок/пробник шли по скелету
+    // загрузки, состояние честно называлось unknown, а шестерёнка
+    // через 600 мс ещё не существовала. Не дождались — unknown
+    // остаётся проблемой с диагнозом DOM, не маскируется.
+    writeProgress(outDir, 'fresh:wait-render');
+    const waitedFresh = await waitForAuditState(win, 'main', { require: 'gear' });
+    const defaultProbe = waitedFresh.probe || {
+      screen: 'main',
+      tabIds: [],
+      visibleFunctionIds: [],
+      markerIds: [],
+      controls: 0,
+    };
+    const auditState = waitedFresh.state;
+    if (auditState === 'unknown') {
+      problems.push(
+        'состояние свежего профиля не определено (auditState=unknown), ' +
+          auditStateDiagnosis('fresh', defaultProbe, waitedFresh),
+      );
+    }
     writeProgress(outDir, 'fresh:first-screenshot');
     if (outDir)
       await withTimeout(
@@ -1220,8 +1544,6 @@ async function runAudit(env, opts) {
     // дефолты для инвентаря ниже восстанавливаются явно.
     const collectProbe = (screen) =>
       withTimeout(win.evaluate(probeInPage, screen), config.timeoutMs, 'probe ' + screen);
-    const defaultProbe = await collectProbe('main');
-    const auditState = classifyAuditState(defaultProbe.tabIds, defaultProbe.visibleFunctionIds);
     // Свежий профиль = welcome: матрицу экранов×тем снимает второй
     // запуск с синтетическим профилем (runFixturePhase ниже), здесь
     // welcome + настройки + инвентарь дефолтов без предвключения.
@@ -1243,6 +1565,9 @@ async function runAudit(env, opts) {
     // пробник дублей функций. Шестерёнка есть и на welcome, и при
     // аккаунте; отсутствие кнопки — честная проблема, не пропуск.
     writeProgress(outDir, 'fresh:settings');
+    // Фаза 49: шестерёнку ждём с дедлайном, а не одним evaluate
+    // после 600 мс; не появилась — проблема несёт диагноз DOM.
+    const waitedGear = await waitForAuditState(win, 'main', { require: 'gear' });
     const settingsOpened = await withTimeout(
       win.evaluate(() => {
         const btn =
@@ -1255,10 +1580,15 @@ async function runAudit(env, opts) {
       'open settings',
     );
     if (!settingsOpened) {
-      problems.push('настройки: кнопка шестерёнки не найдена, экраны ключей/лицензии не сняты');
+      problems.push(
+        'настройки: кнопка шестерёнки не найдена, экраны ключей/лицензии не сняты, ' +
+          auditStateDiagnosis('fresh:settings', waitedGear.probe, waitedGear),
+      );
     } else {
-      await win.waitForTimeout(600);
       for (const shot of planSettingsScreenshots()) {
+        // Вкладка настроек рендерится асинхронно после клика по
+        // шестерёнке — ожидание id с дедлайном вместо 600 мс.
+        await waitForDomId(win, 'setTab-' + shot.setTab);
         const tabClicked = await withTimeout(
           win.evaluate((setTab) => {
             const tab = document.getElementById('setTab-' + setTab);
@@ -1383,8 +1713,19 @@ async function runAudit(env, opts) {
     };
     await closeApp(app, 'fresh', outDir);
     app = null;
+    // Фаза 49: свежий каталог после закрытия пуст = --user-data-dir
+    // не дошёл до userData, «свежий профиль» аудита был не тот.
+    report.profileEvidence = profileEvidence(profile.dir, null);
+    if (report.profileEvidence.entriesCount === 0) {
+      problems.push(
+        'fresh: каталог профиля пуст после закрытия приложения ' +
+          '(--user-data-dir не дошёл до userData приложения): profileDir=' +
+          profile.dir,
+      );
+    }
     const fixture = await runFixturePhase(deps, env, outDir, problems);
     report.fixture = fixture.state;
+    report.fixtureProfileEvidence = fixture.profileEvidence || null;
     report.screenshots.push(...fixture.screenshots);
     report.domProbes.push(...fixture.domProbes);
     report.ok = summary.ok && problems.length === 0;
@@ -1503,7 +1844,13 @@ module.exports = {
   expectedScreenshotFiles,
   planSettingsScreenshots,
   duplicateFunctionProblems,
+  AUDIT_MARKER_IDS,
   classifyAuditState,
+  auditStateDiagnosis,
+  waitForAuditState,
+  waitForDomId,
+  profileEvidence,
+  probeInPage,
   summarizeDomProbe,
   classifyControl,
   summarizeInventory,

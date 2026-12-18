@@ -3,7 +3,11 @@
 // аккаунта показывает только welcome, поэтому вкладки/темы/клановый
 // дашборд снимаются вторым запуском с этим store. Ключа Wargaming
 // здесь нет (apiKey пуст), сети аудит не требует, настройки — только
-// идентичность и дефолтные тема/схема/язык: переключатели НЕ
+// идентичность, дефолтные тема/схема/язык и пройденные
+// onboarding/tour (фаза 49, Buyer #38: без флагов профиль оставался
+// на welcome/onboarding, главные экраны и шестерёнка не находились;
+// полный экран renderer даёт при account+career, плашки онбординга/
+// тура гасят onboardingDone/tourDone): переключатели НЕ
 // предвключаются (урок 2.2.6), остальные дефолты подставляет main.
 'use strict';
 const fs = require('node:fs');
@@ -48,6 +52,8 @@ function fixtureStore(nowIso) {
       uiTheme: 'premium',
       colorScheme: 'dark',
       language: 'ru',
+      onboardingDone: true,
+      tourDone: true,
     },
     account: { account_id: 900000001, nickname: FIXTURE_NICKNAME, region: 'eu' },
     career: {
