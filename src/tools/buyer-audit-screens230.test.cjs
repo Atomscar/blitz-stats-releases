@@ -2185,3 +2185,130 @@ test('Ф56A: заморозка анимаций перед каждым зах�
   for (const f of [file1, file2, file3])
     fs.rmSync(path.dirname(f), { recursive: true, force: true });
 });
+
+test('Ф56C: плашка #a4Invite перед 00 ждётся видимой и стабильной, отсутствие — проблема поименно (buyer #52)', async () => {
+  const absentProbe = {
+    ready: false,
+    present: false,
+    visible: false,
+    rect: null,
+    text: '',
+    missing: ['a4Invite-absent'],
+    overlayIds: [],
+  };
+  const readyProbe = {
+    ready: true,
+    present: true,
+    visible: true,
+    rect: '560x74',
+    text: 'Добро пожаловать в Blitz Stats. Приложение уже доступно, настройка займёт минуту.',
+    missing: [],
+    overlayIds: [],
+  };
+  // Seeded гонка buyer #52: плашки ещё нет (таймер 1500 мс не
+  // сработал), затем появилась — ожидание не снимает кадр рано и
+  // требует стабильности два опроса; пробник только читает DOM
+  // поименно (evaluate с invitePlaqueInPage), кликов/удалений нет.
+  const seenFns = [];
+  const seq = [absentProbe, absentProbe, readyProbe, readyProbe];
+  const waited = await A.waitForInvitePlaque(
+    {
+      evaluate: async (fn) => {
+        seenFns.push(fn);
+        return seq.shift();
+      },
+    },
+    { deadlineMs: 5000, pollMs: 1 },
+  );
+  assert.equal(waited.ready, true);
+  assert.equal(waited.attempts, 4);
+  assert.ok(
+    seenFns.every((fn) => fn === A.invitePlaqueInPage),
+    'только чтение пробника',
+  );
+  assert.match(A.invitePlaqueDiagnosis(waited), /present=true visible=true rect=560x74/);
+  assert.match(A.invitePlaqueDiagnosis(waited), /Добро пожаловать/);
+  // Размер дёрнулся между опросами (пересоздание плашки) —
+  // стабильность считается заново, промежуточный кадр не снимается.
+  const seq2 = [readyProbe, { ...readyProbe, rect: '520x98' }, { ...readyProbe, rect: '520x98' }];
+  const waited2 = await A.waitForInvitePlaque(
+    { evaluate: async () => seq2.shift() },
+    { deadlineMs: 5000, pollMs: 1 },
+  );
+  assert.equal(waited2.ready, true);
+  assert.equal(waited2.attempts, 3);
+  // Плашка видима, но кнопки нет — не ready, missing поименно.
+  const noDismiss = {
+    ...readyProbe,
+    ready: false,
+    missing: ['a4InviteDismiss-absent'],
+  };
+  const waited3 = await A.waitForInvitePlaque(
+    { evaluate: async () => noDismiss },
+    { deadlineMs: 5, pollMs: 1 },
+  );
+  assert.equal(waited3.ready, false);
+  assert.match(A.invitePlaqueDiagnosis(waited3), /missing=\[a4InviteDismiss-absent\]/);
+  // Не появилась за дедлайн (оверлей держит показ) — ready=false,
+  // диагноз называет отсутствие и блокирующий слой поименно, а не
+  // тихий снимок гонки.
+  const blocked = { ...absentProbe, overlayIds: ['wnOverlayHist'] };
+  const never = await A.waitForInvitePlaque(
+    { evaluate: async () => blocked },
+    { deadlineMs: 5, pollMs: 1 },
+  );
+  assert.equal(never.ready, false);
+  assert.match(A.invitePlaqueDiagnosis(never), /present=false visible=false/);
+  assert.match(A.invitePlaqueDiagnosis(never), /missing=\[a4Invite-absent\]/);
+  assert.match(A.invitePlaqueDiagnosis(never), /overlays=\[wnOverlayHist\]/);
+  // Ошибка evaluate при перерендере не роняет ожидание.
+  let calls = 0;
+  const recovered = await A.waitForInvitePlaque(
+    {
+      evaluate: async () => {
+        calls += 1;
+        if (calls === 1) throw new Error('seeded context destroyed');
+        return readyProbe;
+      },
+    },
+    { deadlineMs: 5000, pollMs: 1 },
+  );
+  assert.equal(recovered.ready, true);
+  assert.equal(recovered.attempts, 3);
+  assert.equal(recovered.lastError, null);
+  // Порядок в исходнике: ожидание плашки после шапки и до снимка
+  // 00, этап progress и факт в отчёте поименно, проблема поименно.
+  const headerAt = auditSrc.indexOf('await waitForHeaderBrand(win)');
+  const waitAt = auditSrc.indexOf('await waitForInvitePlaque(win)');
+  const shotAt = auditSrc.indexOf("path.join(outDir, '00-default-screen.png')");
+  const inventoryAt = auditSrc.indexOf("writeProgress(outDir, 'fresh:inventory'");
+  assert.ok(headerAt > 0 && waitAt > headerAt, 'плашка после шапки');
+  assert.ok(shotAt > waitAt, 'waitForInvitePlaque до 00-default-screen');
+  assert.ok(inventoryAt > shotAt, 'inventory после кадра 00');
+  assert.match(auditSrc, /fresh:wait-invite-plaque/);
+  assert.match(
+    auditSrc,
+    /плашка онбординга #a4Invite не появилась видимой перед 00-default-screen/,
+  );
+  assert.match(auditSrc, /invitePlaqueWait,/);
+  // До inventory плашку никто не кликает и не удаляет: в теле
+  // runAudit до fresh:inventory нет кнопок плашки поименно —
+  // inventory позже кликает их сам (фаза 54), порядок цел.
+  const beforeInventory = auditSrc.slice(auditSrc.indexOf('async function runAudit'), inventoryAt);
+  assert.ok(
+    !/a4Invite(Action|Later|Dismiss)/.test(beforeInventory),
+    'кнопки плашки до inventory не трогаются',
+  );
+  assert.ok(!/a4Invite[\s\S]{0,80}\.remove\(\)/.test(auditSrc), 'DOM плашки аудит не удаляет');
+  const ordered = A.orderInventoryQueue(
+    ['btnWidgetWelcome', 'a4InviteDismiss', 'a4InviteAction', 'a4InviteLater'].map((id) => ({
+      descriptor: { id },
+    })),
+  ).map((item) => item.descriptor.id);
+  assert.deepEqual(ordered, [
+    'a4InviteAction',
+    'a4InviteLater',
+    'btnWidgetWelcome',
+    'a4InviteDismiss',
+  ]);
+});

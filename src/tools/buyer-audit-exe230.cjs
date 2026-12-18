@@ -119,6 +119,23 @@
 // стал бы reduced-motion покупателем (логотип плоский, блик
 // display:none) и маскировал рендер по умолчанию. Продукт не
 // меняется, детектор diff не ослаблен, эталоны не переприняты.
+// Фаза 56 фронт C (buyer #52, голова 7ca4c44): аудит зелёный на
+// обоих раннерах, красный только screenshot-diff кадра
+// 00-default-screen.png, L1 ~4.6–5.2 млн: в кадре плашка
+// онбординга #a4Invite «Добро пожаловать…», в buyer #51 и
+// эталонах #49 её нет; логотипные плитки детерминированы
+// (L1 buyer51=buyer52 поименно). Корень — гонка кадра, не
+// продукт: приглашение renderer/section-a4-ui.js показывает по
+// setTimeout 1500 мс + onState, снимок 00 гонял таймер, а
+// заморозка анимаций фронта A добавила ожидание перед захватом —
+// плашка успела появиться на обоих раннерах. Установившееся
+// состояние свежего профиля — плашка видима: покупатель её
+// видит, inventory позже кликает её кнопки поименно (фаза 54).
+// Поэтому перед 00 аудит честно дожидается появления #a4Invite
+// видимой и стабильной поименно, DOM не удаляет и плашку до
+// кадра не кликает. Не появилась за дедлайн — проблема поименно
+// с диагнозом в отчёте, кадр всё равно снимается
+// доказательством, а не тихим снимком гонки.
 // Фаза 1: свежий профиль, дефолты БЕЗ предвключения (урок 2.2.6),
 // welcome + настройки ключей/лицензии + инвентарь каждой контролы
 // (клик по безопасным; опасные — честный skipped-danger, не PASS).
@@ -2743,6 +2760,139 @@ async function waitForHeaderBrand(win, opts) {
   }
 }
 
+// Фаза 56 фронт C (buyer #52): поименный пробник плашки
+// онбординга #a4Invite перед 00-default-screen. Сериализуется в
+// страницу, замыканий нет. Ready — плашка в DOM, видима
+// (размер/display/visibility/opacity), текст не пуст и все три
+// кнопки поименно на месте (a4InviteAction/Later/Dismiss — их же
+// позже кликает inventory, фаза 54). showInvite откладывает
+// показ при открытом оверлее (.wn-overlay/#a4Modal, retry 1 с) —
+// блокирующие слои поименно в фактах, чтобы отсутствие плашки по
+// дедлайну диагностировалось, а не угадывалось. Пробник ничего
+// не кликает и DOM не трогает.
+function invitePlaqueInPage() {
+  const bar = document.getElementById('a4Invite');
+  const missing = [];
+  let rect = null;
+  let visible = false;
+  let text = '';
+  if (!bar) {
+    missing.push('a4Invite-absent');
+  } else {
+    const box = bar.getBoundingClientRect();
+    const style = getComputedStyle(bar);
+    rect = Math.round(box.width) + 'x' + Math.round(box.height);
+    visible =
+      box.width > 0 &&
+      box.height > 0 &&
+      style.display !== 'none' &&
+      style.visibility !== 'hidden' &&
+      Number(style.opacity) > 0;
+    if (!visible) {
+      missing.push(
+        'a4Invite-hidden(rect=' +
+          rect +
+          ',display=' +
+          style.display +
+          ',visibility=' +
+          style.visibility +
+          ',opacity=' +
+          style.opacity +
+          ')',
+      );
+    }
+    text = (bar.getAttribute('aria-label') || bar.textContent || '').trim().replace(/\s+/g, ' ');
+    if (!text) missing.push('a4Invite-text-empty');
+    for (const id of ['a4InviteAction', 'a4InviteLater', 'a4InviteDismiss']) {
+      if (!document.getElementById(id)) missing.push(id + '-absent');
+    }
+  }
+  const overlayIds = Array.from(document.querySelectorAll('.wn-overlay'))
+    .map((el) => el.id || el.getAttribute('aria-label') || 'wn-overlay')
+    .slice(0, 8);
+  if (document.getElementById('a4Modal')) overlayIds.push('a4Modal');
+  return {
+    ready: missing.length === 0,
+    present: !!bar,
+    visible,
+    rect,
+    text: text.slice(0, 80),
+    missing,
+    overlayIds,
+  };
+}
+function invitePlaqueDiagnosis(waited) {
+  const probe = waited?.probe || {};
+  return (
+    'ready=' +
+    !!waited?.ready +
+    ' attempts=' +
+    (waited?.attempts ?? '?') +
+    ' waitedMs=' +
+    (waited?.waitedMs ?? '?') +
+    ' present=' +
+    !!probe.present +
+    ' visible=' +
+    !!probe.visible +
+    ' rect=' +
+    (probe.rect ?? 'absent') +
+    ' text=' +
+    JSON.stringify(probe.text || '') +
+    ' missing=[' +
+    (Array.isArray(probe.missing) ? probe.missing.join(',') : '?') +
+    '] overlays=[' +
+    (Array.isArray(probe.overlayIds) ? probe.overlayIds.join(',') : '?') +
+    ']' +
+    (waited?.lastError ? ' lastError=' + waited.lastError : '')
+  );
+}
+// Ожидание плашки с дедлайном поименно, как waitForHeaderBrand:
+// ready обязан держаться два опроса подряд с тем же размером и
+// текстом — перерендер/пересоздание плашки между опросами не
+// даёт снять промежуточное состояние. Дедлайн 15 с: таймер
+// приглашения 1500 мс + onState + отложенный показ при оверлее
+// (retry 1 с) укладываются с запасом, вечного ожидания нет. Не
+// дождались — ready=false с диагнозом, вызывающий пишет проблему
+// поименно и всё равно снимает кадр как доказательство.
+async function waitForInvitePlaque(win, opts) {
+  const o = opts || {};
+  const deadlineMs = o.deadlineMs ?? 15000;
+  const pollMs = o.pollMs ?? 100;
+  const startedAt = Date.now();
+  let attempts = 0;
+  let lastError = null;
+  let probe = null;
+  let stableKey = null;
+  let stablePolls = 0;
+  for (;;) {
+    attempts += 1;
+    try {
+      probe = await withTimeout(
+        win.evaluate(invitePlaqueInPage),
+        o.evaluateTimeoutMs ?? 5000,
+        'wait invite plaque',
+      );
+      lastError = null;
+    } catch (err) {
+      lastError = String(err?.message || err);
+      probe = null;
+    }
+    if (probe?.ready) {
+      const key = probe.rect + '|' + probe.text;
+      stablePolls = key === stableKey ? stablePolls + 1 : 1;
+      stableKey = key;
+      if (stablePolls >= 2)
+        return { ready: true, attempts, waitedMs: Date.now() - startedAt, probe, lastError };
+    } else {
+      stableKey = null;
+      stablePolls = 0;
+    }
+    if (Date.now() - startedAt >= deadlineMs)
+      return { ready: false, attempts, waitedMs: Date.now() - startedAt, probe, lastError };
+    await sleep(pollMs);
+  }
+}
+
 function keyBannerInPage() {
   return [...document.querySelectorAll('.notice')].some((el) => {
     const rect = el.getBoundingClientRect();
@@ -4014,6 +4164,22 @@ async function runAudit(env, opts) {
           headerBrandDiagnosis(headerBrandWait),
       );
     }
+    // Фаза 56 фронт C (buyer #52): перед 00 поименно дождаться
+    // установившегося состояния плашки онбординга #a4Invite
+    // (таймер 1500 мс + onState в section-a4-ui.js): видимая и
+    // стабильная плашка — кадр детерминирован на обоих раннерах.
+    // Плашку до кадра не кликаем и DOM не удаляем: inventory
+    // позже кликает её кнопки поименно (фаза 54), порядок цел.
+    // Не появилась за дедлайн — проблема поименно с диагнозом,
+    // кадр всё равно снимается как доказательство.
+    writeProgress(outDir, 'fresh:wait-invite-plaque');
+    const invitePlaqueWait = await waitForInvitePlaque(win);
+    if (!invitePlaqueWait.ready) {
+      problems.push(
+        'fresh: плашка онбординга #a4Invite не появилась видимой перед 00-default-screen: ' +
+          invitePlaqueDiagnosis(invitePlaqueWait),
+      );
+    }
     writeProgress(outDir, 'fresh:first-screenshot');
     const screenshots = [];
     if (outDir) {
@@ -4214,6 +4380,7 @@ async function runAudit(env, opts) {
       defaultsUntouched: true,
       auditState,
       headerBrandWait,
+      invitePlaqueWait,
       screenshots,
       afterClicksScreenshot,
       domProbes,
@@ -4423,6 +4590,9 @@ module.exports = {
   headerBrandInPage,
   waitForHeaderBrand,
   headerBrandDiagnosis,
+  invitePlaqueInPage,
+  waitForInvitePlaque,
+  invitePlaqueDiagnosis,
   auditClickTabInPage,
   stabilizeKeyBanner,
   profileEvidence,
