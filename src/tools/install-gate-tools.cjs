@@ -3,6 +3,19 @@
 // checksums-файлами релизов 13 Dec 2026); загрузка только с официальных
 // GitHub Releases, распаковка в <repo>/.tools/ (в .gitignore).
 // Использование: node tools/install-gate-tools.cjs [--check]
+//
+// Фаза 56 фронт F (release-build #1, windows-2025): шаг workflow идёт в
+// pwsh 7, PSModulePath наследуется в дочерний powershell.exe 5.1, тот
+// грузит Microsoft.PowerShell.Archive от PowerShell 7 и Expand-Archive
+// падает non-terminating ошибкой (нет 3-аргументного ExtractToDirectory
+// в .NET Framework): процесс выходит с кодом 0, ничего не распаковано, а
+// прежний код верил status===0 и докладывал общее «не установлен» без
+// причины. Ремонт классом: zip на Windows распаковывает встроенный
+// System32\tar.exe (bsdtar, честный код выхода, без PSModulePath и
+// execution policy); запасной путь — PowerShell без PSModulePath в env и
+// с $ErrorActionPreference='Stop' + -ErrorAction Stop. После каждой
+// попытки проверяется сам бинарь, а не только код выхода; каждая ошибка
+// поименна (попытка, status/signal/код spawn, stderr, содержимое каталога).
 'use strict';
 const fs = require('node:fs');
 const path = require('node:path');
@@ -58,8 +71,8 @@ function toolsRoot() {
   return path.join(root, '.tools');
 }
 
-function binaryPath(name, root) {
-  const ext = process.platform === 'win32' ? '.exe' : '';
+function binaryPath(name, root, platform) {
+  const ext = (platform || process.platform) === 'win32' ? '.exe' : '';
   return path.join(root || toolsRoot(), name + '-' + GATE_TOOLS[name].version, name + ext);
 }
 
@@ -91,27 +104,193 @@ function sha256File(file) {
   return crypto.createHash('sha256').update(fs.readFileSync(file)).digest('hex');
 }
 
-function checkBinary(name, root) {
-  const bin = binaryPath(name, root);
-  if (!fs.existsSync(bin)) return { ok: false, bin, note: 'не установлен' };
-  const run = spawnSync(bin, GATE_TOOLS[name].versionArgs, { encoding: 'utf8' });
+function excerpt(text, limit) {
+  const clean = String(text || '')
+    .replace(/\s+/g, ' ')
+    .trim();
+  return clean.length > (limit || 300) ? clean.slice(0, limit || 300) + '…' : clean;
+}
+
+// Поименное описание одного запуска: label, код выхода, сигнал, ошибка
+// spawn и вывод. Общая фраза без этих полей диагнозом не считается.
+function describeRun(label, run) {
+  if (!run) return label + ': запуск не выполнен';
+  const parts = [label + ': status=' + String(run.status)];
+  if (run.signal) parts.push('signal=' + run.signal);
+  if (run.error) {
+    parts.push('spawn-error=' + (run.error.code || '?') + ' ' + excerpt(run.error.message, 200));
+  }
+  const err = excerpt(run.stderr);
+  const out = excerpt(run.stdout);
+  if (err) parts.push('stderr="' + err + '"');
+  if (out) parts.push('stdout="' + out + '"');
+  return parts.join(' ');
+}
+
+function checkBinary(name, root, platform, spawnFn) {
+  const bin = binaryPath(name, root, platform);
+  if (!fs.existsSync(bin)) {
+    return { ok: false, bin, note: 'не установлен: нет файла ' + bin };
+  }
+  const spawn = spawnFn || spawnSync;
+  // biome-ignore format: nosemgrep обязан быть на строке вызова spawnSync
+  const run = spawn(bin, GATE_TOOLS[name].versionArgs, { encoding: 'utf8', timeout: 30000 }); // nosemgrep: blitz-no-shell-open-unchecked -- проба версии закреплённого gate-инструмента из .tools, args фиксированы по имени, без shell
   const out = String(run.stdout || '') + String(run.stderr || '');
   // Фаза 23 фронт E: точный токен версии, не подстрока (см. gates.cjs).
   const { versionTokenOk } = require('./gates.cjs');
-  const ok = run.status === 0 && versionTokenOk(out, GATE_TOOLS[name].version);
-  return {
-    ok,
-    bin,
-    note: ok ? GATE_TOOLS[name].version : 'чужая версия: ' + out.trim().slice(0, 80),
-  };
+  const ok = !run.error && run.status === 0 && versionTokenOk(out, GATE_TOOLS[name].version);
+  if (ok) return { ok, bin, note: GATE_TOOLS[name].version };
+  let note;
+  if (run.error) {
+    note =
+      'не запускается: ' +
+      bin +
+      ' (spawn-error=' +
+      (run.error.code || '?') +
+      ' ' +
+      excerpt(run.error.message, 200) +
+      ')';
+  } else if (run.status !== 0) {
+    note =
+      'проверка версии упала: ' +
+      describeRun(bin + ' ' + GATE_TOOLS[name].versionArgs.join(' '), run);
+  } else {
+    note =
+      'чужая версия: нужна ' +
+      GATE_TOOLS[name].version +
+      ', ' +
+      bin +
+      ' вывел "' +
+      excerpt(out, 120) +
+      '"';
+  }
+  return { ok, bin, note };
 }
 
-async function installOne(name, root) {
+// PowerShell single-quoted строка: апостроф удваивается (путь вида
+// C:\Users\O'Brien\... иначе ломает команду).
+function psQuote(value) {
+  return "'" + String(value).replace(/'/g, "''") + "'";
+}
+
+function expandArchiveCommand(archive, destDir) {
+  return (
+    "$ErrorActionPreference = 'Stop'; Expand-Archive -LiteralPath " +
+    psQuote(archive) +
+    ' -DestinationPath ' +
+    psQuote(destDir) +
+    ' -Force -ErrorAction Stop'
+  );
+}
+
+// PSModulePath от pwsh 7 ломает powershell.exe 5.1 (см. шапку файла):
+// дочернему Windows PowerShell env отдаётся без этой переменной, он
+// соберёт собственный путь модулей.
+function envWithoutPsModulePath(env) {
+  const clean = {};
+  for (const key of Object.keys(env || {})) {
+    if (!/^psmodulepath$/i.test(key)) clean[key] = env[key];
+  }
+  return clean;
+}
+
+function systemTarPath(env) {
+  const root = (env && (env.SystemRoot || env.WINDIR)) || 'C:\\Windows';
+  return path.win32.join(root, 'System32', 'tar.exe');
+}
+
+function listDirNames(dir, limit) {
+  let names;
+  try {
+    names = fs.readdirSync(dir, { recursive: true }).map(String);
+  } catch (e) {
+    return '(каталог не читается: ' + dir + ' — ' + (e.code || excerpt(e.message, 120)) + ')';
+  }
+  if (!names.length) return '(пусто: ' + dir + ')';
+  const shown = names.slice(0, limit || 40);
+  const tail = names.length > shown.length ? ', … ещё ' + (names.length - shown.length) : '';
+  return shown.join(', ') + tail;
+}
+
+// Распаковка с поименными попытками. Успех попытки — не status===0 сам по
+// себе (PowerShell умеет выходить с 0 без распаковки), а появившийся
+// expectedBin; иначе пробуется следующий распаковщик. Возвращает
+// { ok, via, attempts: [строки-диагнозы] } и не бросает: поименную
+// ошибку с контекстом архива/каталога собирает installOne.
+function unpackArchive(archive, destDir, expectedBin, opts) {
+  const o = opts || {};
+  const platform = o.platform || process.platform;
+  const spawn = o.spawn || spawnSync;
+  const env = o.env || process.env;
+  const existsSync = o.existsSync || fs.existsSync;
+  const attempts = [];
+  const plan = [];
+  if (archive.endsWith('.zip')) {
+    if (platform === 'win32') {
+      const tarExe = systemTarPath(env);
+      if (existsSync(tarExe)) {
+        plan.push({
+          label: 'tar.exe (System32 bsdtar)',
+          cmd: tarExe,
+          args: ['-xf', archive, '-C', destDir],
+        });
+      } else {
+        attempts.push('tar.exe (System32 bsdtar): не найден ' + tarExe + ' — попытка пропущена');
+      }
+      plan.push({
+        label: 'powershell Expand-Archive (без PSModulePath, ErrorAction Stop)',
+        cmd: 'powershell',
+        args: [
+          '-NoProfile',
+          '-NonInteractive',
+          '-ExecutionPolicy',
+          'Bypass',
+          '-Command',
+          expandArchiveCommand(archive, destDir),
+        ],
+        env: envWithoutPsModulePath(env),
+      });
+    } else {
+      plan.push({ label: 'tar -xf', cmd: 'tar', args: ['-xf', archive, '-C', destDir] });
+    }
+  } else {
+    plan.push({
+      label: 'tar --no-same-owner -xzf',
+      cmd: 'tar',
+      args: ['--no-same-owner', '-xzf', archive, '-C', destDir],
+    });
+    plan.push({ label: 'tar -xzf', cmd: 'tar', args: ['-xzf', archive, '-C', destDir] });
+  }
+  for (const step of plan) {
+    // biome-ignore format: nosemgrep обязан быть на строке вызова spawn
+    const run = spawn(step.cmd, step.args, { encoding: 'utf8', timeout: 120000, env: step.env || env }); // nosemgrep: blitz-no-shell-open-unchecked -- фиксированные распаковщики (System32 tar.exe/tar/powershell), argv-массив без shell, архив с проверенным SHA-256
+    if (!run.error && run.status === 0 && existsSync(expectedBin)) {
+      attempts.push(describeRun(step.label, run) + ' — бинарь на месте: ' + expectedBin);
+      return { ok: true, via: step.label, attempts };
+    }
+    if (!run.error && run.status === 0) {
+      attempts.push(
+        describeRun(step.label, run) +
+          ' — но ожидаемый бинарь не появился: ' +
+          expectedBin +
+          ' (тихий отказ распаковщика)',
+      );
+    } else {
+      attempts.push(describeRun(step.label, run));
+    }
+  }
+  return { ok: false, via: null, attempts };
+}
+
+async function installOne(name, root, opts) {
+  const o = opts || {};
+  const platform = o.platform || process.platform;
+  const arch = o.arch || process.arch;
   const tool = GATE_TOOLS[name];
-  const key = process.platform + '-' + process.arch;
+  const key = platform + '-' + arch;
   const asset = tool.assets[key];
   if (!asset) throw new Error(name + ': нет закреплённого ассета для ' + key);
-  const existing = checkBinary(name, root);
+  const existing = checkBinary(name, root, platform, o.spawn);
   if (existing.ok) {
     console.log('[gate-tools] ' + name + ' ' + tool.version + ' уже установлен: ' + existing.bin);
     return existing.bin;
@@ -120,42 +299,75 @@ async function installOne(name, root) {
   fs.mkdirSync(dlDir, { recursive: true });
   const archive = path.join(dlDir, asset.file);
   console.log('[gate-tools] качаю ' + tool.url(asset.file));
-  await download(tool.url(asset.file), archive);
+  await (o.downloadFn || download)(tool.url(asset.file), archive);
+  if (!fs.existsSync(archive)) {
+    throw new Error(
+      name + ': после загрузки нет архива ' + archive + ' (URL ' + tool.url(asset.file) + ')',
+    );
+  }
+  const archiveSize = fs.statSync(archive).size;
   const actual = sha256File(archive);
   if (actual !== asset.sha256) {
     fs.rmSync(archive, { force: true });
     throw new Error(
       name +
-        ': SHA-256 архива не совпал (ожидался закреплённый, получен ' +
+        ': SHA-256 архива не совпал (ожидался закреплённый ' +
+        asset.sha256 +
+        ', получен ' +
         actual +
-        ') — архив удалён',
+        ', размер ' +
+        archiveSize +
+        ' байт) — архив удалён',
     );
   }
   const destDir = path.join(root, name + '-' + tool.version);
   fs.mkdirSync(destDir, { recursive: true });
-  let unpack;
-  if (asset.file.endsWith('.zip')) {
-    unpack = spawnSync(
-      'powershell',
-      ['-NoProfile', '-Command', `Expand-Archive -Force '${archive}' '${destDir}'`],
-      { encoding: 'utf8' },
+  const bin = binaryPath(name, root, platform);
+  const unpacked = unpackArchive(archive, destDir, bin, o);
+  if (!unpacked.ok) {
+    throw new Error(
+      name +
+        ': распаковка ' +
+        asset.file +
+        ' (' +
+        archive +
+        ', ' +
+        archiveSize +
+        ' байт, SHA-256 совпал) не дала бинарь ' +
+        bin +
+        '; попытки: [' +
+        unpacked.attempts.join(' | ') +
+        ']; содержимое ' +
+        destDir +
+        ': ' +
+        listDirNames(destDir),
     );
-  } else {
-    // biome-ignore format: nosemgrep обязан быть на строке вызова semgrep
-    unpack = spawnSync('tar', ['--no-same-owner', '-xzf', archive, '-C', destDir], { // nosemgrep: blitz-no-shell-open-unchecked -- фиксированный tar, argv-массив без shell, архив с проверенным SHA-256
-      encoding: 'utf8',
-    });
-    if (unpack.status !== 0) {
-      unpack = spawnSync('tar', ['-xzf', archive, '-C', destDir], { encoding: 'utf8' }); // nosemgrep: blitz-no-shell-open-unchecked -- фиксированный tar, argv-массив без shell, архив с проверенным SHA-256
-    }
   }
-  if (unpack?.status !== 0) {
-    throw new Error(name + ': распаковка упала: ' + String(unpack?.stderr || ''));
+  const checked = checkBinary(name, root, platform, o.spawn);
+  if (!checked.ok) {
+    throw new Error(
+      name +
+        ': после установки проверка версии упала: ' +
+        checked.note +
+        '; распаковка: [' +
+        unpacked.attempts.join(' | ') +
+        ']; содержимое ' +
+        destDir +
+        ': ' +
+        listDirNames(destDir),
+    );
   }
-  const checked = checkBinary(name, root);
-  if (!checked.ok)
-    throw new Error(name + ': после установки проверка версии упала: ' + checked.note);
-  console.log('[gate-tools] ' + name + ' ' + tool.version + ' установлен: ' + checked.bin);
+  console.log(
+    '[gate-tools] ' +
+      name +
+      ' ' +
+      tool.version +
+      ' установлен: ' +
+      checked.bin +
+      ' (распаковка: ' +
+      unpacked.via +
+      ')',
+  );
   return checked.bin;
 }
 
@@ -183,4 +395,17 @@ if (require.main === module) {
   });
 }
 
-module.exports = { GATE_TOOLS, binaryPath, checkBinary, toolsRoot, sha256File };
+module.exports = {
+  GATE_TOOLS,
+  binaryPath,
+  checkBinary,
+  toolsRoot,
+  sha256File,
+  installOne,
+  unpackArchive,
+  expandArchiveCommand,
+  envWithoutPsModulePath,
+  systemTarPath,
+  describeRun,
+  listDirNames,
+};
