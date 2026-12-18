@@ -360,7 +360,7 @@ function fixedDiskSerialsOrdered(diskLayout) {
   // ПAN1-230: тип диска регистронезависим ('nvme'), SATA/ATA — тоже
   // фиксированный диск, а не «неизвестный тип» мимо выбора.
   const typeOf = (d) =>
-    String((d && d.type) || '')
+    String(d?.type || '')
       .trim()
       .toUpperCase(); // ПBR1-230: ' SSD '
   const serials = new Set();

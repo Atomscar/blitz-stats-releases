@@ -113,7 +113,7 @@ function promptFacts(promptText) {
   f.periods = {};
   const periodRe = /за\s+(?:последние\s+)?(\d+|неделю|месяц|год)\s*(?:дн\.|дней|дня|день)?(?![а-яё0-9])\s*(?:\([^)]*\))?\s*[:—-]?\s*([^.;\n]{0,140})/gi;
   let pmq;
-  while ((pmq = periodRe.exec(p)) !== null) {
+  for (pmq = periodRe.exec(p); pmq !== null; pmq = periodRe.exec(p)) {
     const days = /^\d+$/.test(pmq[1]) ? Number(pmq[1]) : { неделю: 7, месяц: 30, год: 365 }[pmq[1].toLowerCase()];
     const segP = pmq[2] || '';
     if (!days || !/(винрейт|средн[а-яё]*\s+урон|боёв|боя|бой)/i.test(segP)) continue;

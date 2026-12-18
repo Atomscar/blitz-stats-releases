@@ -36,7 +36,7 @@ function openTmpExclusive(cacheDir, prefix, suffix) {
     try {
       return { tmp, fd: fs.openSync(tmp, 'wx') };
     } catch (e) {
-      if (!e || e.code !== 'EEXIST') throw e;
+      if (e?.code !== 'EEXIST') throw e;
     }
   }
   throw deltaError('cache-dir', 'не удалось создать временный файл кэша');

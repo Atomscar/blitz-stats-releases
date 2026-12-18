@@ -608,7 +608,7 @@
           } else i++;
         }
         if (str === null) return false;
-        if (top() && top().obj && top().state === 'key') {
+        if (top()?.obj && top().state === 'key') {
           if (top().keys.has(str)) return true;
           top().keys.add(str);
           top().state = 'colon';

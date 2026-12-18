@@ -60,7 +60,7 @@ function applyGroundingClaims(ctx) {
   const pushQ = (r) => { if (!reasons.includes(r)) reasons.push(r); };
   for (const re of [/(\d+)\s+побед[а-яё]*\s+из\s+(\d+)[^.!?\n]{0,40}?(?:винрейт|доля[^.!?\n]{0,16}?)[^.!?\n\d]{0,16}?(\d+(?:[.,]\d+)?)\s*%/gi, /(?:винрейт|доля[^.!?\n]{0,16}?)[^.!?\n\d]{0,16}?(\d+(?:[.,]\d+)?)\s*%[^.!?\n]{0,40}?(\d+)\s+побед[а-яё]*\s+из\s+(\d+)/gi, /(\d+)\s+из\s+(\d+)[^.!?\n]{0,24}?(\d+(?:[.,]\d+)?)\s*%\s*побед/gi]) {
     let fmQ;
-    while ((fmQ = re.exec(t)) !== null) {
+    for (fmQ = re.exec(t); fmQ !== null; fmQ = re.exec(t)) {
       const revQ = re.source.startsWith('(?:винрейт');
       const numQ = Number(revQ ? fmQ[2] : fmQ[1]);
       const denQ = Number(revQ ? fmQ[3] : fmQ[2]);
@@ -74,14 +74,14 @@ function applyGroundingClaims(ctx) {
   // непроверяемо и отклоняется, а не проходит как «ok». Знаковая или
   // глагольная дельта сверяется с разностью периода и карьеры.
   const periodCheckQ = (days, kind, v, tol, label) => {
-    const entry = (f.periods || {})[days];
+    const entry = f.periods?.[days];
     const fact = entry ? entry[kind] : null;
     if (fact == null) pushQ(label + ' за ' + days + ' дн.: нет факта периода в промпте');
     else if (Math.abs(fact - v) > tol) pushQ(label + ' за ' + days + ' дн.: ' + v + ' вместо ' + fact);
   };
   const periodWrQ = (days, mid, raw) => {
     const v = parseFloat(raw.replace(',', '.'));
-    const entry = (f.periods || {})[days];
+    const entry = f.periods?.[days];
     const isDelta = /^[+-]/.test(raw) || /(вырос|упал|снизи|увеличи|измени|дельт|разниц|прирост|на\s*$)/i.test(mid || '');
     if (!isDelta) { periodCheckQ(days, 'winrate', v, 0.51, 'винрейт периода'); return; }
     const deltaFact = entry && entry.winrateDelta != null ? entry.winrateDelta
@@ -94,30 +94,30 @@ function applyGroundingClaims(ctx) {
   const WORDDAYSQ = { неделю: 7, месяц: 30, год: 365 };
   let pq;
   const periodWrRe1 = new RegExp('за\\s+(?:последние\\s+)?' + DAYSQ + '[^.!?\\n;]{0,48}?винрейт(?!\\s+(?:сессии|карьер[а-яё]*|танка))([^.!?\\n;]{0,24}?)([+-]?\\d+(?:[.,]\\d+)?)\\s*%', 'gi');
-  while ((pq = periodWrRe1.exec(t)) !== null) periodWrQ(Number(pq[1]), pq[2], pq[3]);
+  for (pq = periodWrRe1.exec(t); pq !== null; pq = periodWrRe1.exec(t)) periodWrQ(Number(pq[1]), pq[2], pq[3]);
   const periodWrRe2 = new RegExp('винрейт\\s+за\\s+(?:последние\\s+)?' + DAYSQ + '([^.!?\\n;]{0,24}?)([+-]?\\d+(?:[.,]\\d+)?)\\s*%', 'gi');
-  while ((pq = periodWrRe2.exec(t)) !== null) periodWrQ(Number(pq[1]), pq[2], pq[3]);
+  for (pq = periodWrRe2.exec(t); pq !== null; pq = periodWrRe2.exec(t)) periodWrQ(Number(pq[1]), pq[2], pq[3]);
   const periodWrRe3 = /за\s+(неделю|месяц|год)(?![а-яё])[^.!?\n;]{0,48}?винрейт(?!\s+(?:сессии|карьер[а-яё]*|танка))([^.!?\n;]{0,24}?)([+-]?\d+(?:[.,]\d+)?)\s*%/gi;
-  while ((pq = periodWrRe3.exec(t)) !== null) periodWrQ(WORDDAYSQ[pq[1].toLowerCase()], pq[2], pq[3]);
+  for (pq = periodWrRe3.exec(t); pq !== null; pq = periodWrRe3.exec(t)) periodWrQ(WORDDAYSQ[pq[1].toLowerCase()], pq[2], pq[3]);
   const periodWrRe4 = /винрейт\s+за\s+(неделю|месяц|год)(?![а-яё])([^.!?\n;]{0,24}?)([+-]?\d+(?:[.,]\d+)?)\s*%/gi;
-  while ((pq = periodWrRe4.exec(t)) !== null) periodWrQ(WORDDAYSQ[pq[1].toLowerCase()], pq[2], pq[3]);
+  for (pq = periodWrRe4.exec(t); pq !== null; pq = periodWrRe4.exec(t)) periodWrQ(WORDDAYSQ[pq[1].toLowerCase()], pq[2], pq[3]);
   for (const sentQ of t.split(/[.!?…\n]+/)) {
     if (!/(винрейт|динамик)/i.test(sentQ)) continue;
     const bareReQ = new RegExp('за\\s+(?:последние\\s+)?' + DAYSQ + '\\s*[:—-]?\\s*([+-]?\\d+(?:[.,]\\d+)?)\\s*%', 'gi');
     let bq;
-    while ((bq = bareReQ.exec(sentQ)) !== null) periodWrQ(Number(bq[1]), '', bq[2]);
+    for (bq = bareReQ.exec(sentQ); bq !== null; bq = bareReQ.exec(sentQ)) periodWrQ(Number(bq[1]), '', bq[2]);
   }
   const periodAvgRe2 = new RegExp('за\\s+(?:последние\\s+)?' + DAYSQ + '[^.!?\\n;]{0,40}?средн[а-яё]*\\s+урон' + VERBQ + NUMQ, 'gi');
-  while ((pq = periodAvgRe2.exec(t)) !== null) periodCheckQ(Number(pq[1]), 'avgDamage', numOf(pq[2]), 0.51, 'средний урон периода');
+  for (pq = periodAvgRe2.exec(t); pq !== null; pq = periodAvgRe2.exec(t)) periodCheckQ(Number(pq[1]), 'avgDamage', numOf(pq[2]), 0.51, 'средний урон периода');
   const periodAvgRe3 = new RegExp('средн[а-яё]*\\s+урон\\s+за\\s+(?:последние\\s+)?' + DAYSQ + VERBQ + NUMQ, 'gi');
-  while ((pq = periodAvgRe3.exec(t)) !== null) periodCheckQ(Number(pq[1]), 'avgDamage', numOf(pq[2]), 0.51, 'средний урон периода');
+  for (pq = periodAvgRe3.exec(t); pq !== null; pq = periodAvgRe3.exec(t)) periodCheckQ(Number(pq[1]), 'avgDamage', numOf(pq[2]), 0.51, 'средний урон периода');
   const periodBatRe = new RegExp('за\\s+(?:последние\\s+)?' + DAYSQ + '(?:(?![.!?\\n;]|сесси[а-яё]*|карьер[а-яё]*).){0,30}?' + NUMQ + '\\s*(?:боёв|боя|бой)(?![а-яё])', 'gi');
-  while ((pq = periodBatRe.exec(t)) !== null) periodCheckQ(Number(pq[1]), 'battles', numOf(pq[2]), 0.51, 'бои периода');
+  for (pq = periodBatRe.exec(t); pq !== null; pq = periodBatRe.exec(t)) periodCheckQ(Number(pq[1]), 'battles', numOf(pq[2]), 0.51, 'бои периода');
   // П28MQ28-MQ01: дробь исхода прописью/смешанная («выиграл девять из
   // десяти», «9 из десяти», «девять из 10») — тот же факт, что цифрами.
   const fracWordRe = new RegExp('(?<![а-яё0-9])(' + WORD.slice(1, -1) + '|\\d+)(?:\\s+(?:побед[а-яё]*|поражен[а-яё]*))?\\s+из\\s+(' + WORD.slice(1, -1) + '|\\d+)(?![а-яё0-9])', 'gi'); /* DH1709D16-ZFP05 «шесть побед из девяти» — та же дробь */
   let fwq;
-  while ((fwq = fracWordRe.exec(t)) !== null) {
+  for (fwq = fracWordRe.exec(t); fwq !== null; fwq = fracWordRe.exec(t)) {
     if (/^\d+$/.test(fwq[1]) && /^\d+$/.test(fwq[2])) continue; // цифровая дробь — fraction() выше
     const numW = /^\d+$/.test(fwq[1]) ? Number(fwq[1]) : SPELLED_SMALL[fwq[1].toLowerCase()];
     const denW = /^\d+$/.test(fwq[2]) ? Number(fwq[2]) : SPELLED_SMALL[fwq[2].toLowerCase()];
@@ -188,7 +188,7 @@ function applyGroundingClaims(ctx) {
   const promptZ = String(promptText || '');
   const promptLowZ = promptZ.toLowerCase();
   const factZ = (res) => { for (const re of res) { const m = re.exec(promptZ); if (m) return numOf(m[1]); } return null; };
-  const entityZ = (re, fact, label, tol) => { const g = new RegExp(re.source, 'gi'); let m; while ((m = g.exec(t)) !== null) { const v = numOf(m[1]); if (v == null) continue; if (fact == null) pushQ(label + ': нет факта в промпте'); else if (Math.abs(v - fact) > (tol || 0.51)) pushQ(label + ' не сходится: ' + v + ' вместо ' + fact); } }; /* DH1429D16-ZEC05/ZEC06 сущность без факта промпта — выдумка, с фактом — сверка со своим */
+  const entityZ = (re, fact, label, tol) => { const g = new RegExp(re.source, 'gi'); let m; for (m = g.exec(t); m !== null; m = g.exec(t)) { const v = numOf(m[1]); if (v == null) continue; if (fact == null) pushQ(label + ': нет факта в промпте'); else if (Math.abs(v - fact) > (tol || 0.51)) pushQ(label + ' не сходится: ' + v + ' вместо ' + fact); } }; /* DH1429D16-ZEC05/ZEC06 сущность без факта промпта — выдумка, с фактом — сверка со своим */
   entityZ(/(?:засвет[а-яё]*|урон[а-яё]*\s+по\s+засвет[а-яё]*|spotting|spotted)[^.!?\n,;]{0,24}?(\d[\d\s]*)/i, factZ([/(?:засвет[а-яё]*|spotting|spotted)[^.!?\n,;]{0,24}?(\d[\d\s]*)/i]), 'засвет');
   entityZ(/(?:ассист[а-яё]*|assist)[^.!?\n,;]{0,24}?(\d[\d\s]*)/i, factZ([/(?:ассист[а-яё]*|assist)[^.!?\n,;]{0,24}?(\d[\d\s]*)/i]), 'ассист');
   entityZ(/(?:заблокир[а-яё]*|блок[а-яё]*\s+брон[а-яё]*|blocked)[^.!?\n,;]{0,24}?(\d[\d\s]*)/i, factZ([/(?:заблокир[а-яё]*|блок[а-яё]*\s+брон[а-яё]*|blocked)[^.!?\n,;]{0,24}?(\d[\d\s]*)/i]), 'заблокированный урон');
@@ -201,17 +201,17 @@ function applyGroundingClaims(ctx) {
   entityZ(/мастерств[а-яё]*[^.!?\n,;]{0,20}?(\d+(?:[.,]\d+)?)\s*%/i, factZ([/мастерств[а-яё]*[^.!?\n,;]{0,20}?(\d+(?:[.,]\d+)?)\s*%/i]), 'мастерство');
   entityZ(/рекорд[а-яё]*\s+фрагов\s*[:—-]?\s*(\d[\d\s]*)/i, factZ([/рекорд[а-яё]*\s+фрагов\s*[:—-]?\s*(\d[\d\s]*)/i]), 'рекорд фрагов');
   if (/(?:знак[а-яё]*\s+«?мастер|классност[а-яё]*|мастерств[а-яё]*)/i.test(t) && !/(?:знак[а-яё]*\s+«?мастер|классност[а-яё]*|мастерств[а-яё]*)/i.test(promptZ)) pushQ('мастерство/классность: нет факта в промпте'); /* DH1429D16-ZEC06 */
-  const leagueZ = /лиг[а-яё]*\s+([а-яёa-z]{3,})/gi; let lgZ; while ((lgZ = leagueZ.exec(t)) !== null) { const nameZ = lgZ[1].toLowerCase(); if (['нет', 'не', 'без'].includes(nameZ)) continue; if (!promptLowZ.includes('лиг') || !promptLowZ.includes(nameZ.slice(0, 5))) pushQ('лига не сходится с фактом промпта: ' + lgZ[1]); } /* DH1429D16-ZEC06 */
-  const leagueRevZ = /(алмазн|бронзов|серебрян|золот|платинов|бриллиантов)[а-яё]*\s+лиг[а-яё]*/gi; while ((lgZ = leagueRevZ.exec(t)) !== null) { if (!promptLowZ.includes('лиг') || !promptLowZ.includes(lgZ[1].toLowerCase().slice(0, 5))) pushQ('лига не сходится с фактом промпта: ' + lgZ[0]); } /* DH1429D16-ZEC06 */
+  const leagueZ = /лиг[а-яё]*\s+([а-яёa-z]{3,})/gi; let lgZ; for (lgZ = leagueZ.exec(t); lgZ !== null; lgZ = leagueZ.exec(t)) { const nameZ = lgZ[1].toLowerCase(); if (['нет', 'не', 'без'].includes(nameZ)) continue; if (!promptLowZ.includes('лиг') || !promptLowZ.includes(nameZ.slice(0, 5))) pushQ('лига не сходится с фактом промпта: ' + lgZ[1]); } /* DH1429D16-ZEC06 */
+  const leagueRevZ = /(алмазн|бронзов|серебрян|золот|платинов|бриллиантов)[а-яё]*\s+лиг[а-яё]*/gi; for (lgZ = leagueRevZ.exec(t); lgZ !== null; lgZ = leagueRevZ.exec(t)) { if (!promptLowZ.includes('лиг') || !promptLowZ.includes(lgZ[1].toLowerCase().slice(0, 5))) pushQ('лига не сходится с фактом промпта: ' + lgZ[0]); } /* DH1429D16-ZEC06 */
   const placeFactZ = factZ([/место\s*[:#]?\s*(\d[\d\s]*)/i, /(\d[\d\s]*)\s*(?:-е\s+)?место/i]);
   entityZ(/место\s*(?:в\s+(?:лиге|таблице|команде|рейтинге)\s*)?[:#]?\s*(\d[\d\s]*)/i, placeFactZ, 'место');
   entityZ(/(\d[\d\s]*)\s*(?:-е\s+)?место(?![а-яё])/i, placeFactZ, 'место');
-  const placeWordZ = /(первое|второе|третье)\s+место/gi; while ((lgZ = placeWordZ.exec(t)) !== null) { const vZ = { первое: 1, второе: 2, третье: 3 }[lgZ[1].toLowerCase()]; if (placeFactZ == null || vZ !== placeFactZ) pushQ('место не сходится: ' + lgZ[0]); } /* DH1429D16-ZEC06 */
+  const placeWordZ = /(первое|второе|третье)\s+место/gi; for (lgZ = placeWordZ.exec(t); lgZ !== null; lgZ = placeWordZ.exec(t)) { const vZ = { первое: 1, второе: 2, третье: 3 }[lgZ[1].toLowerCase()]; if (placeFactZ == null || vZ !== placeFactZ) pushQ('место не сходится: ' + lgZ[0]); } /* DH1429D16-ZEC06 */
   const romanZ = { I: 1, II: 2, III: 3, IV: 4, V: 5, VI: 6, VII: 7, VIII: 8, IX: 9, X: 10, XI: 11 };
   const tierOfZ = (s) => { const u = String(s || '').toUpperCase(); return romanZ[u] != null ? romanZ[u] : /^\d{1,2}$/.test(u) ? Number(u) : null; };
   let tierFactZ = null; const tierPromptZ = /(?:уровень\s+танка|tier)\s*[:—-]?\s*(XI|X|IX|VIII|VII|VI|V|IV|III|II|I|\d{1,2})(?![a-zа-яё0-9])/i.exec(promptZ); if (tierPromptZ) tierFactZ = tierOfZ(tierPromptZ[1]); if (tierFactZ == null && f.tankName) { const escZ = String(f.tankName).replace(/[.*+?^${}()|[\]\\]/g, '\\$&'); const tmZ = new RegExp(escZ + '\\s*\\(?\\s*(XI|X|IX|VIII|VII|VI|V|IV|III|II|I)\\b', 'i').exec(promptZ); if (tmZ) tierFactZ = tierOfZ(tmZ[1]); } /* DH1429D16-ZEC06 уровень — факт досье танка */
-  const tierClaimZ = /(?:уровень\s+танка|танк[а-яё]*)\s*[:—-]?\s*(XI|X|IX|VIII|VII|VI|V|IV|III|II|I|\d{1,2})\s*(?:уровня|уровень)?(?![a-zа-яё0-9])/gi; while ((lgZ = tierClaimZ.exec(t)) !== null) { if (!/уров/i.test(lgZ[0])) continue; const vZ = tierOfZ(lgZ[1]); if (vZ == null) continue; if (tierFactZ == null) pushQ('уровень танка: нет факта в промпте'); else if (vZ !== tierFactZ) pushQ('уровень танка не сходится: ' + lgZ[1] + ' вместо ' + tierFactZ); } /* DH1429D16-ZEC06 */
-  const streakZ = /серия\s+(побед|поражений)\s*[:—-]?\s*(\d+)/gi; while ((lgZ = streakZ.exec(t)) !== null) { const winZ = /^побед/i.test(lgZ[1]); const promptStreakZ = factZ([new RegExp('серия\\s+' + (winZ ? 'побед' : 'поражений') + '\\s*[:—-]?\\s*(\\d+)', 'i')]); let tailZ = null; if (Array.isArray(f.lastOutcomes) && f.lastOutcomes.length) { tailZ = 0; for (let i = f.lastOutcomes.length - 1; i >= 0 && f.lastOutcomes[i] === winZ; i--) tailZ++; } const factStreakZ = promptStreakZ != null ? promptStreakZ : tailZ; if (factStreakZ == null) pushQ('серия ' + lgZ[1] + ': нет факта в промпте'); else if (Number(lgZ[2]) !== factStreakZ) pushQ('серия ' + lgZ[1] + ' не сходится: ' + lgZ[2] + ' вместо ' + factStreakZ); } /* DH1429D16-ZEC05 */
+  const tierClaimZ = /(?:уровень\s+танка|танк[а-яё]*)\s*[:—-]?\s*(XI|X|IX|VIII|VII|VI|V|IV|III|II|I|\d{1,2})\s*(?:уровня|уровень)?(?![a-zа-яё0-9])/gi; for (lgZ = tierClaimZ.exec(t); lgZ !== null; lgZ = tierClaimZ.exec(t)) { if (!/уров/i.test(lgZ[0])) continue; const vZ = tierOfZ(lgZ[1]); if (vZ == null) continue; if (tierFactZ == null) pushQ('уровень танка: нет факта в промпте'); else if (vZ !== tierFactZ) pushQ('уровень танка не сходится: ' + lgZ[1] + ' вместо ' + tierFactZ); } /* DH1429D16-ZEC06 */
+  const streakZ = /серия\s+(побед|поражений)\s*[:—-]?\s*(\d+)/gi; for (lgZ = streakZ.exec(t); lgZ !== null; lgZ = streakZ.exec(t)) { const winZ = /^побед/i.test(lgZ[1]); const promptStreakZ = factZ([new RegExp('серия\\s+' + (winZ ? 'побед' : 'поражений') + '\\s*[:—-]?\\s*(\\d+)', 'i')]); let tailZ = null; if (Array.isArray(f.lastOutcomes) && f.lastOutcomes.length) { tailZ = 0; for (let i = f.lastOutcomes.length - 1; i >= 0 && f.lastOutcomes[i] === winZ; i--) tailZ++; } const factStreakZ = promptStreakZ != null ? promptStreakZ : tailZ; if (factStreakZ == null) pushQ('серия ' + lgZ[1] + ': нет факта в промпте'); else if (Number(lgZ[2]) !== factStreakZ) pushQ('серия ' + lgZ[1] + ' не сходится: ' + lgZ[2] + ' вместо ' + factStreakZ); } /* DH1429D16-ZEC05 */
   const goalFactZ = factZ([/(?:цель\s+по\s+урону|целевой\s+урон|цель|targetDamage)[^.!?\n,;\d]{0,40}?(\d[\d\s]*)/i]);
   entityZ(/(?:цель|целевой\s+урон|задача|план|порог|планка)[^.!?\n,;\d]{0,40}?(\d[\d\s]*)(?!\s*%)/i, goalFactZ, 'цель'); /* DH1429D16-ZEC07 цель длинного разбора сверяется с целью промпта */
   entityZ(/(\d[\d\s]*)\s*(?:урона\s*)?[—–:-]\s*(?:это\s+)?цель(?![а-яё])/i, goalFactZ, 'цель');
@@ -223,7 +223,7 @@ function applyGroundingClaims(ctx) {
   for (const sentZ of String(t).split(/[.!?;\n]/)) {
     const lowSentZ = sentZ.toLowerCase();
     const bareZ = /(карьерн[а-яё]*\s+|сессионн[а-яё]*\s+)?(побед[а-яё]*|поражен[а-яё]*|ничь[а-яё]*)\s*[:—-]?\s*(\d[\d\s]*)/gi; let bmZ;
-    while ((bmZ = bareZ.exec(sentZ)) !== null) {
+    for (bmZ = bareZ.exec(sentZ); bmZ !== null; bmZ = bareZ.exec(sentZ)) {
       if (/^\s*(?:%|подряд)/.test(sentZ.slice(bmZ.index + bmZ[0].length))) continue;
       const kindZ = /^побед/i.test(bmZ[2]) ? 'wins' : /^ничь/i.test(bmZ[2]) ? 'draws' : 'losses';
       const beforeZ = lowSentZ.slice(0, bmZ.index);
@@ -234,7 +234,7 @@ function applyGroundingClaims(ctx) {
       if (!valsZ.length) pushQ('счётчик исходов: нет факта в промпте'); else if (!valsZ.includes(vZ)) pushQ('счётчик исходов не сходится: ' + bmZ[0] + ' вместо ' + valsZ.join('/'));
     } /* DH1429D16-ZEC02 голые победы/поражения/ничьи сверяются с объёмом предложения */
     const revZ = /(\d[\d\s]*)\s+(побед[а-яё]*|поражен[а-яё]*|ничь[а-яё]*)(?![а-яё])/gi;
-    while ((bmZ = revZ.exec(sentZ)) !== null) {
+    for (bmZ = revZ.exec(sentZ); bmZ !== null; bmZ = revZ.exec(sentZ)) {
       const afterZ = sentZ.slice(bmZ.index + bmZ[0].length);
       if (/^\s*(?:из|подряд)/.test(afterZ)) continue;
       const kindZ = /^побед/i.test(bmZ[2]) ? 'wins' : /^ничь/i.test(bmZ[2]) ? 'draws' : 'losses';
@@ -247,14 +247,14 @@ function applyGroundingClaims(ctx) {
     } /* DH1429D16-ZEC02 обратная форма счётчика */
   }
   const dirPairZ = /(\d+(?:[.,]\d+)?)\s*(%)?\s+(выше|ниже|больше|меньше|сильнее|слабее|лучше|хуже)\s+(карьерн[а-яё]*|сессионн[а-яё]*|карьеры|сессии)(?:\s+(?:винрейт[а-яё]*|урон[а-яё]*))?\s*[:—-]?\s*(\d+(?:[.,]\d+)?)?\s*(%)?/gi; let dmZ;
-  while ((dmZ = dirPairZ.exec(t)) !== null) {
+  for (dmZ = dirPairZ.exec(t); dmZ !== null; dmZ = dirPairZ.exec(t)) {
     const aZ = parseFloat(dmZ[1].replace(',', '.')); const upZ = /выше|больше|сильнее|лучше/.test(dmZ[3]);
     let bZ = dmZ[5] != null ? parseFloat(dmZ[5].replace(',', '.')) : null;
     if (bZ == null) { const ctxZ = t.slice(Math.max(0, dmZ.index - 48), dmZ.index).toLowerCase(); const careerScopeZ = /^карьер/.test(dmZ[4]); bZ = /урон/.test(ctxZ) && !dmZ[2] ? (careerScopeZ ? f.careerAvgDamage : f.sessionAvgDamage) : careerScopeZ ? careerWrQ : f.sessionWinrate; }
     if (bZ != null && (upZ ? !(aZ > bZ) : !(aZ < bZ))) pushQ('направление сравнения против чисел: ' + aZ + ' против ' + bZ);
   } /* DH1429D16-ZEC03 направление против чисел той же фразы */
   const deltaZ = /(?:на\s+([+-]?\d+(?:[.,]\d+)?)\s*(%)?\s+(выше|ниже|больше|меньше)|(выше|ниже|больше|меньше)\s+на\s+([+-]?\d+(?:[.,]\d+)?)\s*(%)?)/gi;
-  while ((dmZ = deltaZ.exec(t)) !== null) {
+  for (dmZ = deltaZ.exec(t); dmZ !== null; dmZ = deltaZ.exec(t)) {
     const sentStartZ = Math.max(t.lastIndexOf('.', dmZ.index), t.lastIndexOf('!', dmZ.index), t.lastIndexOf('?', dmZ.index), t.lastIndexOf('\n', dmZ.index)) + 1;
     const ctxZ = t.slice(sentStartZ, dmZ.index + dmZ[0].length + 32).toLowerCase();
     if (!/карьер|сесси/.test(ctxZ)) continue;
@@ -267,7 +267,7 @@ function applyGroundingClaims(ctx) {
     else if (!candsZ.some((x) => Math.abs(Math.round(x * 100) / 100 - vZ) <= 0.51 || Math.abs(Math.round(x) - vZ) <= 0.51)) pushQ('дельта сравнения не сходится: ' + vZ + ' вместо ' + candsZ.map((x) => Math.round(x * 100) / 100).join('/'));
   } /* DH1429D16-ZEC03 дельта «на N% выше/ниже» сверяется с разностью фактов */
   const slashZ = /(выиграно|выиграл[а-яё]*|побед[а-яё]*|проиграно|проиграл[а-яё]*|поражен[а-яё]*)[^0-9.!?\n]{0,12}?(\d+)\s*\/\s*(\d+)/gi;
-  while ((dmZ = slashZ.exec(t)) !== null) {
+  for (dmZ = slashZ.exec(t); dmZ !== null; dmZ = slashZ.exec(t)) {
     const winZ = /выигр|побед/i.test(dmZ[1]); const numZ = Number(dmZ[2]); const denZ = Number(dmZ[3]);
     const leftZ = t.slice(Math.max(0, dmZ.index - 64), dmZ.index).toLowerCase();
     const scopeZ = leftZ.lastIndexOf('карьер') > leftZ.lastIndexOf('сесси') && leftZ.includes('карьер') ? 'career' : leftZ.includes('сесси') ? 'session' : denZ === f.sessionBattles && denZ !== f.careerRegular && denZ !== f.careerTotal ? 'session' : denZ === f.careerRegular || denZ === f.careerTotal ? 'career' : null;
@@ -277,7 +277,7 @@ function applyGroundingClaims(ctx) {
     if (winsZ == null || battlesZ == null) pushQ('дробь исхода: нет факта в промпте'); else if (numZ !== winsZ || denZ !== battlesZ) pushQ('дробь исхода не сходится: ' + numZ + '/' + denZ + ' вместо ' + winsZ + '/' + battlesZ);
   } /* DH1429D16-ZEC08 цифровая дробь исхода — тот же факт, что «из» */
   const slashRevZ = /(\d+)\s*\/\s*(\d+)\s+(?:боёв\s+)?(выиграно|выиграл[а-яё]*|побед[а-яё]*|проиграно|проиграл[а-яё]*|поражен[а-яё]*)/gi;
-  while ((dmZ = slashRevZ.exec(t)) !== null) {
+  for (dmZ = slashRevZ.exec(t); dmZ !== null; dmZ = slashRevZ.exec(t)) {
     const winZ = /выигр|побед/i.test(dmZ[3]); const numZ = Number(dmZ[1]); const denZ = Number(dmZ[2]);
     const leftZ = t.slice(Math.max(0, dmZ.index - 64), dmZ.index).toLowerCase();
     const scopeZ = leftZ.lastIndexOf('карьер') > leftZ.lastIndexOf('сесси') && leftZ.includes('карьер') ? 'career' : leftZ.includes('сесси') ? 'session' : denZ === f.sessionBattles && denZ !== f.careerRegular && denZ !== f.careerTotal ? 'session' : denZ === f.careerRegular || denZ === f.careerTotal ? 'career' : null;

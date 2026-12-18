@@ -211,13 +211,13 @@ function validateKeyFormat(k) { return KeyLayout.validateLicenseKey(k); }
 // не меняя хэш обычных компонентов без | и %.
 function machinePart(v) { return String(v == null ? '' : v).replace(/%/g, '%25').replace(/\|/g, '%7C'); }
 function safeHostname() { try { return os.hostname() || ''; } catch (e) { noteSwallowedError(e); return ''; } }
-function safeUsername() { try { return (os.userInfo() && os.userInfo().username) || ''; } catch (e) { noteSwallowedError(e); return ''; } }
+function safeUsername() { try { return (os.userInfo()?.username) || ''; } catch (e) { noteSwallowedError(e); return ''; } }
 function machineId() {
   // KQ05-230: MAC выбирается детерминированно (минимум), не по порядку адаптеров.
   const macs = [];
   try {
     for (const list of Object.values(os.networkInterfaces() || {})) for (const i of (list || [])) {
-      if (i && i.mac && i.mac !== '00:00:00:00:00:00') macs.push(String(i.mac).toLowerCase());
+      if (i?.mac && i.mac !== '00:00:00:00:00:00') macs.push(String(i.mac).toLowerCase());
     }
   } catch (e) { noteSwallowedError(e); }
   macs.sort();
@@ -232,7 +232,7 @@ function machineId() {
 // остаётся записанным как второй сигнал, но сам по себе не решает.
 function machineIdStable() {
   let cpu = '';
-  try { cpu = (os.cpus()[0] && os.cpus()[0].model) || ''; } catch (e) { noteSwallowedError(e); /* ignore */ }
+  try { cpu = (os.cpus()[0]?.model) || ''; } catch (e) { noteSwallowedError(e); /* ignore */ }
   // KQ06-230: userInfo/hostname/totalmem под guard, как cpu.
   let mem = '';
   try { mem = os.totalmem(); } catch (e) { noteSwallowedError(e); }

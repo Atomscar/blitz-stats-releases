@@ -69,7 +69,7 @@ function publicCheckTitle(c, rawTitle) {
   if (t) return t;
   return c && typeof c.id === 'string' && c.id.startsWith(marker)
     ? 'Проверка без названия'
-    : publicCheckId(c && c.id);
+    : publicCheckId(c?.id);
 } // DH1746D16-ZFY01
 // Дедуп по id: худшее состояние побеждает (IX16), дубль не прячет fail.
 function dedupeChecks(checks) {
@@ -574,7 +574,7 @@ function createSyncDepRunner(deadlineAt) {
         new Promise((resolve) => {
           worker.once('message', resolve);
           worker.once('error', (e) =>
-            resolve({ ok: false, error: String((e && e.message) || e), name: e && e.name }),
+            resolve({ ok: false, error: String(e?.message || e), name: e?.name }),
           );
           worker.once('exit', (code) =>
             resolve({ ok: false, error: 'worker exit ' + code, name: 'WorkerExit' }),
@@ -592,21 +592,18 @@ function createSyncDepRunner(deadlineAt) {
         if (globalThis.__blitzNoteSwallowed)
           globalThis.__blitzNoteSwallowed(_e); /* worker уже мёртв */
       }
-      if (outcome && outcome.timedOut)
+      if (outcome?.timedOut)
         return { value: null, elapsedMs: Date.now() - t0, timedOut: true, label };
-      if (outcome && outcome.ok)
-        return { value: outcome.value, elapsedMs: Date.now() - t0, timedOut: false };
+      if (outcome?.ok) return { value: outcome.value, elapsedMs: Date.now() - t0, timedOut: false };
       if (
-        outcome &&
-        outcome.name &&
+        outcome?.name &&
         outcome.name !== 'ReferenceError' &&
         !/not defined|Cannot find|clone/i.test(outcome.error || '')
       )
         throw new Error(outcome.error || 'dep failed');
     } catch (e) {
       if (
-        e &&
-        e.message &&
+        e?.message &&
         e.message !== 'dep-too-large' &&
         !/worker|eval/i.test(e.message) &&
         Date.now() - t0 > budget

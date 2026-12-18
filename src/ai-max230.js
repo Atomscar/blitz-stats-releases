@@ -64,7 +64,7 @@
         const st = get(id);
         if (stale230(st, token)) return; /* DH1914D16-ZHF04 устаревший провал не открывает breaker заново и не сжигает чужую пробу */
         if (!token && st.probe) return; /* DH1914D16-ZHF04 провал без токена во время пробы — не владелец пробы */
-        if (token && token.probe && token.seq !== st.probeSeq) return; /* DH1914D16-ZHF04 */
+        if (token?.probe && token.seq !== st.probeSeq) return; /* DH1914D16-ZHF04 */
         // П24BL-NJ07: срок сервера (Retry-After) — пауза сразу, кап сутки.
         const ra = Number(retryAfterSec);
         if (Number.isFinite(ra) && ra > 0) {
@@ -77,7 +77,7 @@
           return;
         }
         st.fails += 1;
-        if ((token && token.probe) || st.fails >= failsLimit) {
+        if ((token?.probe) || st.fails >= failsLimit) {
           st.openUntil = now() + cooldownMs;
           st.probe = false;
           st.fails = 0;
@@ -101,8 +101,8 @@
       noteSuccess(id, token) {
         const st = get(id);
         if (stale230(st, token)) return; /* DH1914D16-ZHF04 устаревший успех не закрывает открытый breaker */
-        if (token && token.probe && token.seq !== st.probeSeq) return; /* DH1914D16-ZHF04 */
-        const wasProbe = !!(token && token.probe); /* DH1914D16-ZHF04 */
+        if (token?.probe && token.seq !== st.probeSeq) return; /* DH1914D16-ZHF04 */
+        const wasProbe = !!(token?.probe); /* DH1914D16-ZHF04 */
         st.fails = 0;
         st.openUntil = 0;
         st.probe = false;

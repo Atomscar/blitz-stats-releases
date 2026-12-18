@@ -29,9 +29,9 @@ function buildManifest(version, shippedEntries, generatedAt, opts) {
   for (const e of shippedEntries) {
     // JU32-230: path/size/sha256 снимаются один раз: flip-getter не
     // подменяет проверенное значение хранимым.
-    const ePath = e && e.path;
-    const eSize = e && e.size;
-    const eSha = e && e.sha256;
+    const ePath = e?.path;
+    const eSize = e?.size;
+    const eSha = e?.sha256;
     if (!e || !isSafeRelPath(ePath)) throw new Error('манифест: небезопасный путь ' + ePath);
     if (seenFold.has(foldRelPath(ePath))) throw new Error('манифест: дублирующийся путь ' + ePath);
     seenFold.add(foldRelPath(ePath));
@@ -93,7 +93,7 @@ function scanStagedRepairPlan(stagingDir, appVersion) {
   if (!fs.existsSync(planPath)) return { state: 'none' };
   // KL15-230: план-симлинк наружу staging — не ready.
   const planSt = lstatSafe(planPath);
-  if (!planSt || !planSt.isFile() || planSt.isSymbolicLink())
+  if (!planSt?.isFile() || planSt.isSymbolicLink())
     return { state: 'broken', reason: 'план восстановления — симлинк' };
   let plan;
   try {
@@ -296,7 +296,7 @@ async function verifyStagedRepairPlan(stagingDir, opts) {
 // атомарная замена tmp+rename, проверка хэша после, откат при ошибке.
 function applyStagedPlan(plan, opts) {
   const o = opts || {};
-  const files = (plan && plan.files) || [];
+  const files = plan?.files || [];
   // JU22-230: дубли rel/to отклоняются в предвалидации, до первой
   // замены: второй файл плана не перезаписывает первый молча.
   const seenPlanRel = new Set();
@@ -307,7 +307,7 @@ function applyStagedPlan(plan, opts) {
     // (при opts.appDir — ровно appDir/<rel>). Произвольная копия
     // from->to без хэша и границ запрещена.
     if (!f || !isSafeRelPath(f.rel) || !/^[0-9a-f]{64}$/.test(String(f.sha256 || ''))) {
-      throw new Error('repair: план без rel/sha256: ' + ((f && f.rel) || (f && f.from) || '?'));
+      throw new Error('repair: план без rel/sha256: ' + (f?.rel || f?.from || '?'));
     }
     if (seenPlanRel.has(foldRelPath(f.rel)))
       throw new Error('repair: план с дублирующимся файлом: ' + f.rel);
@@ -341,14 +341,14 @@ function applyStagedPlan(plan, opts) {
       throw new Error('repair: цель вне каталога установки: ' + f.rel);
     }
     const st = lstatSafe(f.from);
-    if (!st || !st.isFile() || st.isSymbolicLink()) {
+    if (!st?.isFile() || st.isSymbolicLink()) {
       throw new Error('repair: staged-файл отсутствует или симлинк: ' + (f.rel || f.from));
     }
     if (sha256Buffer(fs.readFileSync(f.from)) !== f.sha256) {
       throw new Error('repair: staged-файл изменён после подготовки: ' + (f.rel || f.from));
     }
     const destSt = lstatSafe(f.to);
-    if (destSt && destSt.isSymbolicLink()) {
+    if (destSt?.isSymbolicLink()) {
       throw new Error('repair: цель замены — симлинк/junction: ' + (f.rel || f.to));
     }
     // ПBM06: junction родителя цели/источника уводит запись наружу
@@ -393,7 +393,7 @@ function applyStagedPlan(plan, opts) {
     throw new Error('repair: предыдущий ремонт не откатился полностью, новый план отклонён');
   }
   const journal = {
-    version: (plan && plan.version) || '',
+    version: plan?.version || '',
     state: 'applying',
     startedAt: new Date().toISOString(),
     files: files.map((f) => {
@@ -401,7 +401,7 @@ function applyStagedPlan(plan, opts) {
       return {
         rel: f.rel || '',
         to: f.to,
-        backup: st && st.isFile() ? f.to + '.blitz-repair-bak' : null,
+        backup: st?.isFile() ? f.to + '.blitz-repair-bak' : null,
         existed: !!st,
       };
     }),
@@ -441,7 +441,7 @@ function applyStagedPlan(plan, opts) {
       }
     }
     journal.state = 'rolled-back';
-    journal.error = String((e && e.message) || e);
+    journal.error = String(e?.message || e);
     try {
       writeJournal(journalPath, journal);
     } catch (_e2) {

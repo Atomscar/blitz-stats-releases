@@ -458,7 +458,7 @@ function splitRunArgsString(s) {
   const re =
     /["']--portable-exe=(.+?)["'](?=\s|$)|--hidden(?=[\s"']|$)|--portable-exe=(?:"([^"]*)"|'([^']*)'|(.+?)(?=\s+--[a-z][a-z-]*\b|$))/g; /* DH2229D16-ZJU06 кавычки вокруг всего токена подсказку не теряют */
   let m;
-  while ((m = re.exec(s.slice(0, 4096))) && out.length < 16)
+  for (m = re.exec(s.slice(0, 4096)); m && out.length < 16; m = re.exec(s.slice(0, 4096)))
     out.push(
       m[0].includes('--hidden')
         ? '--hidden'

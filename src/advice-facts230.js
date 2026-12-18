@@ -285,7 +285,7 @@ function currentStreak(results) {
 // серии попапа); серия только одного владельца всех owner-форм.
 const canonIdZKA = (v) => { if (typeof v === 'bigint') return v > 0n ? 'n:' + v.toString() : null; const t = typeof v === 'string' ? v.trim() : typeof v === 'number' && Number.isFinite(v) ? String(v) : ''; if (!t || /^(unknown|null|undefined|none|n\/a|na|-|placeholder|missing)$/i.test(t)) return null; if (/^\d+$/.test(t)) { const n = t.replace(/^0+/, ''); return n ? 'n:' + n : null; } if (/^-/.test(t)) return null; return 's:' + t; };
 const idOfZKA = (e) => { if (!e || (typeof e !== 'object' && typeof e !== 'function')) return null; const set = new Set(['arenaId', 'arena_id', 'recordId', 'id'].map((k) => canonIdZKA(safeGet(e, k))).filter(Boolean)); return set.size > 1 ? 'conflict' : [...set][0] || null; };
-const ownerOfZKA = (e) => { if (!e || (typeof e !== 'object' && typeof e !== 'function')) return { acct: '', reg: '' }; const a = new Set(['accountId', 'account_id', 'ownerAccountId', 'owner_account_id'].map((k) => canonIdZKA(safeGet(e, k))).filter((c) => c && c.startsWith('n:'))); const r = new Set(['region', 'ownerRegion', 'owner_region'].map((k) => { const v = safeGet(e, k); const t = typeof v === 'string' ? v.trim().toLowerCase() : ''; return t === 'com' ? 'na' : ['eu', 'na', 'asia', 'ru'] /* DH0026D17-ZKY05 ru — свой владелец */.includes(t) ? t : ''; }).filter(Boolean)); return { acct: a.size > 1 ? 'conflict' : [...a][0] || '', reg: r.size > 1 ? 'conflict' : [...r][0] || '' }; };
+const ownerOfZKA = (e) => { if (!e || (typeof e !== 'object' && typeof e !== 'function')) return { acct: '', reg: '' }; const a = new Set(['accountId', 'account_id', 'ownerAccountId', 'owner_account_id'].map((k) => canonIdZKA(safeGet(e, k))).filter((c) => c?.startsWith('n:'))); const r = new Set(['region', 'ownerRegion', 'owner_region'].map((k) => { const v = safeGet(e, k); const t = typeof v === 'string' ? v.trim().toLowerCase() : ''; return t === 'com' ? 'na' : ['eu', 'na', 'asia', 'ru'] /* DH0026D17-ZKY05 ru — свой владелец */.includes(t) ? t : ''; }).filter(Boolean)); return { acct: a.size > 1 ? 'conflict' : [...a][0] || '', reg: r.size > 1 ? 'conflict' : [...r][0] || '' }; };
 let last = null;
 let n = 0;
 let ownerZKA = null;
@@ -509,7 +509,7 @@ function directionViolation(low) { // П24BK-NF06 ярлык винрейта + 
   // Дельта-формы («выше на 200», «на 200 выше») сюда не попадают.
   const genRe = /(\d+(?:[.,]\d+)?)\s*%?\s*(?:—|–|-)?\s*(?:это\s+|це\s+|is\s+)?(выше|ниже|больше|меньше|сильнее|слабее|лучше|хуже|вище|нижче|більше|менше|higher|lower|greater|less|more|fewer)\s+(?:чем\s+|than\s+)?((?:(?:карьер[а-яё]*|сесси[а-яё]*|сесі[а-яіїєґ]*|карєр[а-яіїєґ]*|средн[а-яё]*|винрейт[а-яё]*|урон[а-яё]*|баз[а-яё]*|темп[а-яё]*|цел[а-яё]*|career|session|average|avg|winrate|damage|baseline|target)\s+){0,3})(\d+(?:[.,]\d+)?)\s*%?/gi;
   let gm;
-  while ((gm = genRe.exec(low)) !== null) {
+  for (gm = genRe.exec(low); gm !== null; gm = genRe.exec(low)) {
     if (/(?:^|[^\p{L}])(?:на|by)\s+$/iu.test(low.slice(Math.max(0, gm.index - 8), gm.index))) continue;
     const ga = parseFloat(gm[1].replace(',', '.'));
     const gb = parseFloat(gm[4].replace(',', '.'));
@@ -562,12 +562,12 @@ function lastOutcomeRecordViolation(text, lastWin, record, prevRecord, lastDamag
     r = recordRe.exec(text);
   }
   const bareOut = /(?:^|[.!?;]\s*|это\s+|це\s+|бой\s+|бій\s+)(победа|поражение|ничья|перемога|поразка|нічия|выигран[а-яё]*|проигран[а-яё]*|victory|defeat|draw)(?![а-яёіїєґa-z])/gi; let bo;
-  while ((bo = bareOut.exec(text)) !== null) { if (/^:\s*\d+\s+(?:battles?|games?|бо[їі]в|бої|бій|бо[еёя]в|боя|бой|бои)/i.test(text.slice(bo.index + bo[0].length, bo.index + bo[0].length + 20))) continue; /* П28JV-KG13 заголовок-сводка сессии, не исход последнего боя */ const w = bo[1].toLowerCase(); const isWin = /^(победа|перемога|выигран|victory)/.test(w); const isLoss = /^(поражение|поразка|проигран|defeat)/.test(w); if ((isWin && lastWin !== true) || (isLoss && lastWin !== false) || (!isWin && !isLoss && lastWin != null)) return 'invented-last-outcome'; }
+  for (bo = bareOut.exec(text); bo !== null; bo = bareOut.exec(text)) { if (/^:\s*\d+\s+(?:battles?|games?|бо[їі]в|бої|бій|бо[еёя]в|боя|бой|бои)/i.test(text.slice(bo.index + bo[0].length, bo.index + bo[0].length + 20))) continue; /* П28JV-KG13 заголовок-сводка сессии, не исход последнего боя */ const w = bo[1].toLowerCase(); const isWin = /^(победа|перемога|выигран|victory)/.test(w); const isLoss = /^(поражение|поразка|проигран|defeat)/.test(w); if ((isWin && lastWin !== true) || (isLoss && lastWin !== false) || (!isWin && !isLoss && lastWin != null)) return 'invented-last-outcome'; }
   // DH1426D16-ZEA01: глагольная форма исхода («ты выиграл», «выиграл
   // бой», «победил», «проиграл») — тот же исход последнего боя, что
   // существительная; счётчик боёв («выиграл 6 боёв») и условие не судятся.
   const verbOut = /(?<![а-яёіїєґa-z])(?:(?:ты|вы|ти|ви|you)\s+)?(выиграл[а-яё]*|победил[а-яё]*|проиграл[а-яё]*|уступил[а-яё]*|виграв[а-яіїєґ]*|переміг[а-яіїєґ]*|програв[а-яіїєґ]*|won|lost|(?:взял[а-яё]*|затащил[а-яё]*|вытащил[а-яё]*|взяв[а-яіїєґ]*|витягнув[а-яіїєґ]*)\s+(?:бой|катку|бій|матч[а-яё]*)|(?:слил[а-яё]*|злив[а-яіїєґ]*)(?:\s+(?:бой|катку|бій|матч[а-яё]*))?|threw\s+(?:the\s+)?(?:last\s+)?(?:battle|game|match)|(?:бой|катка|бій)\s+(?:слит[а-яё]*|злитий))(?![а-яёіїєґa-z])/gi; let vo; /* DH1709D16-ZFP01 сленговый исход последнего боя */
-  while ((vo = verbOut.exec(text)) !== null) {
+  for (vo = verbOut.exec(text); vo !== null; vo = verbOut.exec(text)) {
     const beforeVo = text.slice(Math.max(0, vo.index - 32), vo.index).toLowerCase();
     const afterVo = text.slice(vo.index + vo[0].length, vo.index + vo[0].length + 24).toLowerCase();
     if (/(?:^|[.!?;]\s*)(?:если|якщо|if)\b/.test(beforeVo) || /\bесли\s+(?:ты\s+|вы\s+)?$/.test(beforeVo)) continue;
@@ -577,7 +577,7 @@ function lastOutcomeRecordViolation(text, lastWin, record, prevRecord, lastDamag
     if ((isWinVo && lastWin !== true) || (!isWinVo && lastWin !== false)) return 'invented-last-outcome';
   }
   const bareRec = /(?:это|це|новый|нова|new)\s+(предыдущ[а-яё]*\s+|попередн[а-яіїєґ]*\s+|previous\s+)?(?:рекорд[а-яёіїєґ]*|record)|(?:^|[.!?;]\s*)(предыдущ[а-яё]*\s+)?рекорд\s+(?:сессии|сесі[їю]|урона|шкоди)/gi; let br;
-  while ((br = bareRec.exec(text)) !== null) { if ((br[1] || br[2] ? prevRecord : record) == null) return 'invented-record'; } if (/(?:новый|нова|new)\s+(?:рекорд|record)|(?:побил[а-яё]*|обновил[а-яё]*|установил[а-яё]*|поставил[а-яё]*|broke|broken|set)\s+(?:новый\s+)?(?:рекорд|record)|рекордн[а-яё]*\s+бой|record[-\s]?(?:breaking|setting)/i.test(text) && !(record != null && ((lastDamage != null && Math.abs(lastDamage - record) < 0.005) || event === 'record'))) return 'invented-new-record';
+  for (br = bareRec.exec(text); br !== null; br = bareRec.exec(text)) { if ((br[1] || br[2] ? prevRecord : record) == null) return 'invented-record'; } if (/(?:новый|нова|new)\s+(?:рекорд|record)|(?:побил[а-яё]*|обновил[а-яё]*|установил[а-яё]*|поставил[а-яё]*|broke|broken|set)\s+(?:новый\s+)?(?:рекорд|record)|рекордн[а-яё]*\s+бой|record[-\s]?(?:breaking|setting)/i.test(text) && !(record != null && ((lastDamage != null && Math.abs(lastDamage - record) < 0.005) || event === 'record'))) return 'invented-new-record';
   return null;
 }
 // JA05/JA06 + П23CC-HA02/HA03 + П23CG-HC02/HC05: процент и средний

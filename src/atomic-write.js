@@ -674,7 +674,7 @@ async function writeAtomicAsyncRaw(fsPromises, filePath, data, opts, genCtx) {
     } catch (e) {
       if (globalThis.__blitzNoteSwallowed) globalThis.__blitzNoteSwallowed(e);
     }
-    if (!current || !current.equals(buf)) {
+    if (!current?.equals(buf)) {
       await cleanupBackup();
       return;
     }
@@ -799,11 +799,7 @@ async function writeAtomicAsyncRaw(fsPromises, filePath, data, opts, genCtx) {
         ? await fsPromises.open(filePath, C.O_RDWR | nofollow)
         : await fsPromises.open(filePath, C.O_WRONLY | C.O_CREAT | C.O_EXCL | nofollow, modeOf(o));
       const fst = await targetHandle.stat();
-      if (
-        !fst.isFile() ||
-        fst.nlink > 1 ||
-        (fallbackSt && fallbackSt.ino && fst.ino !== fallbackSt.ino)
-      ) {
+      if (!fst.isFile() || fst.nlink > 1 || (fallbackSt?.ino && fst.ino !== fallbackSt.ino)) {
         const e = new Error('atomic-write: цель подменена после проверки, запись запрещена');
         e.code = 'ELOOP';
         throw e;

@@ -80,7 +80,7 @@ function topStackFrame(stack, liveSecrets) {
   const lines = rawStack.split('\n');
   for (const raw of lines) {
     const line = raw.trim();
-    if (!line || line.indexOf('at ') !== 0) continue;
+    if (line?.indexOf('at ') !== 0) continue;
     const clean = scrubText(line, liveSecrets);
     // «at fnName (path/file.js:12:34)» / «at path/file.js:12:34».
     const m = clean.match(/^at\s+(?:([^\s(]+)\s+\()?(.+?)\)?$/);
@@ -176,7 +176,7 @@ function fetchFailReason(r) {
   const raw =
     r && typeof r.status === 'string' && /^\d+$/.test(r.status.trim())
       ? Number(r.status)
-      : r && r.status;
+      : r?.status;
   // JX29-230: HTTP-статус — целое 100..599; 200.5/99999 не факт.
   const code = Number.isInteger(raw) && raw >= 100 && raw <= 599 ? raw : 0;
   if (code) return 'сервер ответил HTTP ' + code;
@@ -251,9 +251,9 @@ async function updateChannelCheck(d, fetchText, push, verdict) {
   const base = String(d.updateBaseUrl).replace(/\/$/, '');
   const yml = await fetchText(base + '/' + channelFile, 8000);
   // HG03-230: структурный вердикт тела канала — core7 (паритет web + пин репозитория).
-  const chan = verdict(yml && yml.text);
+  const chan = verdict(yml?.text);
   const staging = chan.staging;
-  if (!yml || yml.ok !== true || typeof yml.text !== 'string' || !chan.version) {
+  if (yml?.ok !== true || typeof yml.text !== 'string' || !chan.version) {
     /* DH0106D17-ZLN33 ok только boolean */
     // GM10: HTML с 'version:' — не канал
     push(
@@ -319,7 +319,7 @@ async function updateChannelCheck(d, fetchText, push, verdict) {
 function scrubErr(e) {
   let s = '';
   try {
-    s = String(e && e.message ? e.message : e == null ? '' : e).slice(0, 2000);
+    s = String(e?.message ? e.message : e == null ? '' : e).slice(0, 2000);
   } catch (_e) {
     s = 'неизвестная ошибка';
   }

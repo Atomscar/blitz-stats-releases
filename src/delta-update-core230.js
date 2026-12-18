@@ -51,7 +51,7 @@ function prepareDeltaPartPaths(o) {
       try {
         destStat = fs.lstatSync(p);
       } catch (e) {
-        if (!e || e.code !== 'ENOENT') {
+        if (e?.code !== 'ENOENT') {
           noteSwallowedSafe(e);
         }
       }
@@ -66,12 +66,12 @@ function prepareDeltaPartPaths(o) {
       // prepare, до сети: lstat видит только ссылку. Symlink на обычный
       // файл разрешён (EG04: rename заменит ссылку, цель цела), битая
       // ссылка тоже (цели нет — rename её заменит).
-      if (destStat && destStat.isSymbolicLink()) {
+      if (destStat?.isSymbolicLink()) {
         let targetStat = null;
         try {
           targetStat = fs.statSync(p);
         } catch (e) {
-          if (!e || e.code !== 'ENOENT') noteSwallowedSafe(e);
+          if (e?.code !== 'ENOENT') noteSwallowedSafe(e);
         }
         if (targetStat && !targetStat.isFile())
           throw deltaError('bad-option', label + ' — symlink не на обычный файл');

@@ -166,7 +166,7 @@ async function runDiagnostics(deps) {
         throw Object.assign(new Error('sync-dep-timeout'), { __diagHandled: true });
       }
       const data = depRes.value;
-      if (!data || data.hasData !== true) {
+      if (data?.hasData !== true) {
         // ПBM21: без явного hasData цифры не проверены — не ok.
         push('data', 'skip', 'Аккаунт не выбран — цифр для проверки пока нет.');
       } else if (data.ok === false) {
@@ -198,8 +198,8 @@ async function runDiagnostics(deps) {
       }
     }
   } catch (e) {
-    if (!e || !e.__diagHandled)
-      push('data', 'fail', 'Проверка не выполнилась: ' + (e && e.message ? e.message : 'ошибка'));
+    if (!e?.__diagHandled)
+      push('data', 'fail', 'Проверка не выполнилась: ' + (e?.message ? e.message : 'ошибка'));
   }
 
   // 12. Аномалии: медиана/MAD по снимкам, без ИИ.
@@ -257,12 +257,8 @@ async function runDiagnostics(deps) {
       }
     }
   } catch (e) {
-    if (!e || !e.__diagHandled)
-      push(
-        'anomalies',
-        'fail',
-        'Проверка не выполнилась: ' + (e && e.message ? e.message : 'ошибка'),
-      );
+    if (!e?.__diagHandled)
+      push('anomalies', 'fail', 'Проверка не выполнилась: ' + (e?.message ? e.message : 'ошибка'));
   }
 
   // 13. Сторож полей WG API (2.2.8 п.50): main проверяет каждый живой ответ account/info и tanks/stats через section-a3.checkWgPayload и
@@ -323,7 +319,7 @@ async function runDiagnostics(deps) {
     }
   } catch (e) {
     aiWireStatus = 'fail';
-    push('ai', 'fail', 'Проверка не выполнилась: ' + (e && e.message ? e.message : 'ошибка'));
+    push('ai', 'fail', 'Проверка не выполнилась: ' + (e?.message ? e.message : 'ошибка'));
   }
 
   // 14б. ИИ-шлюз (2.3.0 пакет 1): живой probe GET /health того же origin, что /ai/advise. Зелёный — только 204 или 200 {ok:true};
@@ -387,11 +383,7 @@ async function runDiagnostics(deps) {
       }
     }
   } catch (e) {
-    push(
-      'ai-gateway',
-      'fail',
-      'Проверка не выполнилась: ' + (e && e.message ? e.message : 'ошибка'),
-    );
+    push('ai-gateway', 'fail', 'Проверка не выполнилась: ' + (e?.message ? e.message : 'ошибка'));
   }
 
   // 14в. Реплеи и OCR (2.3.0 пакет 1). deps.replayOcrState() -> {replayWatch, replayDirOk, ocrEnabled, ocrAlive}; ocrAlive=null — OCR ещё
@@ -419,11 +411,7 @@ async function runDiagnostics(deps) {
       push('replay-ocr', 'ok', 'Реплеи и OCR в порядке.');
     }
   } catch (e) {
-    push(
-      'replay-ocr',
-      'fail',
-      'Проверка не выполнилась: ' + (e && e.message ? e.message : 'ошибка'),
-    );
+    push('replay-ocr', 'fail', 'Проверка не выполнилась: ' + (e?.message ? e.message : 'ошибка'));
   }
 
   // 15. Store: форма файла настроек/данных (settings — объект, схема — целое число). Битый store — fail: лестница store-restore-backup.
@@ -436,7 +424,7 @@ async function runDiagnostics(deps) {
       else push('store', r.status, DiagCore7.cleanDetail(r.detail || '', 800)); // DH1406-IB07
     }
   } catch (e) {
-    push('store', 'fail', 'Проверка не выполнилась: ' + (e && e.message ? e.message : 'ошибка'));
+    push('store', 'fail', 'Проверка не выполнилась: ' + (e?.message ? e.message : 'ошибка'));
   }
 
   // 16. ПSKILL1-230 Smart App Control: deps.sacState инъекция для тестов, по умолчанию sac230 читает реестр сам (main не трогаем). Не
@@ -459,7 +447,7 @@ async function runDiagnostics(deps) {
     push(
       'smart-app-control',
       'skip',
-      'Проверка Smart App Control не выполнилась: ' + (e && e.message ? e.message : 'ошибка'),
+      'Проверка Smart App Control не выполнилась: ' + (e?.message ? e.message : 'ошибка'),
     );
   }
 
@@ -485,7 +473,7 @@ async function runDiagnostics(deps) {
     push(
       'memory',
       'skip',
-      'Проверка памяти не выполнилась: ' + (e && e.message ? e.message : 'ошибка'),
+      'Проверка памяти не выполнилась: ' + (e?.message ? e.message : 'ошибка'),
     );
   }
 

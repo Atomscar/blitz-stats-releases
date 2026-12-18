@@ -137,7 +137,7 @@ function verifyManifestSignature(bytes, signatureB64, publicKeyPem) {
   } catch (e) {
     let message = '';
     try {
-      message = String((e && e.message) || e);
+      message = String(e?.message || e);
     } catch {
       message = 'verify-error';
     }
@@ -347,7 +347,7 @@ async function validateRepairPlan(paths, manifest, stagingDir, appDir) {
     if (rel === ASAR_REL) continue; // контейнер пересобирается из записей
     const from = path.join(stagingDir, rel);
     const st = lstatSafe(from);
-    if (!st || !st.isFile() || st.isSymbolicLink()) {
+    if (!st?.isFile() || st.isSymbolicLink()) {
       throw new Error('repair: нет staging-файла ' + rel);
     }
     if (hasSymlinkComponent(stagingDir, path.dirname(from))) {
@@ -375,7 +375,7 @@ async function validateRepairPlan(paths, manifest, stagingDir, appDir) {
     if (hasSymlinkComponent(appDir, to)) {
       throw new Error('repair: цель замены — симлинк/junction или путь через него: ' + rel);
     }
-    if (st && st.isDirectory()) {
+    if (st?.isDirectory()) {
       throw new Error('repair: цель замены — каталог, а не файл: ' + rel);
     }
     let parent = path.dirname(to);
@@ -453,7 +453,7 @@ function parseManifest(bytes) {
   } catch (e) {
     throw new Error('манифест целостности не JSON (' + (e?.message || 'ошибка разбора') + ')');
   }
-  if (!m || m.app !== 'blitz-stats' || m.kind !== 'integrity-manifest') {
+  if (m?.app !== 'blitz-stats' || m.kind !== 'integrity-manifest') {
     throw new Error('не манифест целостности Blitz Stats');
   }
   for (const k of Object.keys(m)) {

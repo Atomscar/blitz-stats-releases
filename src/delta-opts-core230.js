@@ -62,26 +62,14 @@ function resumePlanInfo(newSize, ranges) {
   // сверка снимка NL06 давала квадрат чтений и ломала KR02. План после
   // splitRanges неизменяем по контракту выше; незамороженный план
   // по-прежнему сверяется по снимку NL06.
-  if (
-    memo &&
-    memo.valid &&
-    memo.frozen &&
-    memo.newSize === newSize &&
-    memo.length === ranges.length
-  ) {
+  if (memo?.valid && memo.frozen && memo.newSize === newSize && memo.length === ranges.length) {
     return memo;
   }
   // П28NL28-NL06: memo сверяет содержимое плана (снимок пар start/end),
   // а не только длину: мутация на месте той же длины не наследует
   // valid/hash чужой геометрии. Сравнение целых дешевле перехеша;
   // hash пересчитывается только при реальном изменении плана.
-  if (
-    memo &&
-    memo.valid &&
-    memo.newSize === newSize &&
-    memo.length === ranges.length &&
-    memo.snapshot
-  ) {
+  if (memo?.valid && memo.newSize === newSize && memo.length === ranges.length && memo.snapshot) {
     let same = true;
     for (let i = 0; i < ranges.length; i++) {
       const r = ranges[i];
@@ -157,7 +145,7 @@ function readStateTextCapped(fs, partStatePath, cap) {
     typeof fs.closeSync !== 'function'
   )
     return null;
-  const noFollow = fs.constants && fs.constants.O_NOFOLLOW ? fs.constants.O_NOFOLLOW : 0;
+  const noFollow = fs.constants?.O_NOFOLLOW ? fs.constants.O_NOFOLLOW : 0;
   const flags =
     fs.constants && fs.constants.O_RDONLY != null ? fs.constants.O_RDONLY | noFollow : 'r';
   const fd = fs.openSync(partStatePath, flags);
@@ -278,7 +266,7 @@ function writeResumeState(fs, partStatePath, expectedSha512, newSize, ranges, co
       try {
         fd = fs.openSync(tmpPath, 'wx', 0o600);
       } catch (e) {
-        if (!e || e.code !== 'EEXIST') throw e;
+        if (e?.code !== 'EEXIST') throw e;
       }
     }
     if (fd == null) throw deltaError('bad-option', 'partStatePath: tmp не создан');

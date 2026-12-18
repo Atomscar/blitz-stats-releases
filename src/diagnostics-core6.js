@@ -106,7 +106,7 @@ async function runChecksWgToUi(ctx) {
           '.json',
         8000,
       );
-      if (!r || r.ok !== true) {
+      if (r?.ok !== true) {
         /* DH0106D17-ZLN41 класс строковых флагов */
         const reason =
           Pr228.snapshotFailDetail(r.status, d.accountId) ||
@@ -219,7 +219,7 @@ async function runChecksWgToUi(ctx) {
         ? (await syncDep(() => d.cacheStat(), 'кэш')) || { exists: false, mtimeMs: null }
         : { exists: false, mtimeMs: null };
     // EU21-230: exists/mtime walidowane — garbage mtime to nie ok/Invalid Date.
-    if (!st || st.exists !== true)
+    if (st?.exists !== true)
       push('cache', 'warn', 'Локальный кэш не найден — данные загрузятся заново.');
     else if (
       st.mtimeMs != null &&
@@ -490,7 +490,7 @@ async function runChecksWgToUi(ctx) {
         'ok',
         'Окно виджета живо.' +
           (w.restarts ? ' Перезапусков после сбоев: ' + w.restarts + '.' : '') +
-          (w.clicks && w.clicks.recovered
+          (w.clicks?.recovered
             ? ' Кликов кнопок спасено самовосстановлением: ' + w.clicks.recovered + '.'
             : ''),
       );

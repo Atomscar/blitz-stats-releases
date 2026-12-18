@@ -174,7 +174,7 @@ function resolveTankContext(input) {
     const candIds = new Set(nameCands.map((t) => tankIdKey(t.tankId)).filter((x) => x != null));
     careerTank = tankId == null && candIds.size > 1 ? null : bestTop(nameCands);
   }
-  if (careerTank && cleanTankName(careerTank.name) && name && cleanTankName(careerTank.name) !== name) careerTank = null; if (!name && careerTank && cleanTankName(meta.name) && cleanTankName(careerTank.name) && cleanTankName(meta.name) !== cleanTankName(careerTank.name)) meta = {}; if (!name) name = cleanTankName(meta.name) || cleanTankName(careerTank && careerTank.name);
+  if (careerTank && cleanTankName(careerTank.name) && name && cleanTankName(careerTank.name) !== name) careerTank = null; if (!name && careerTank && cleanTankName(meta.name) && cleanTankName(careerTank.name) && cleanTankName(meta.name) !== cleanTankName(careerTank.name)) meta = {}; if (!name) name = cleanTankName(meta.name) || cleanTankName(careerTank?.name);
   if (!name) return null;
   // KG11: дубли строк одного танка суммируются и при lastBattle тоже.
   const matchRows = sessionRow
@@ -222,11 +222,11 @@ function resolveTankContext(input) {
     name,
     tier:
       tierOf(meta.tier) ||
-      tierOf(careerTank && careerTank.tier) ||
+      tierOf(careerTank?.tier) ||
       (rowTiers.length === 1 ? rowTiers[0] : null),
     type:
       cleanTankType(meta.type) ||
-      cleanTankType(careerTank && careerTank.type) ||
+      cleanTankType(careerTank?.type) ||
       (rowTypes.length === 1 ? rowTypes[0] : null),
     avgDamage: avg != null && avg > 0 ? avg : null,
     battles: careerBattles,

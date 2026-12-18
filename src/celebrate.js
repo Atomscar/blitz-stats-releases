@@ -383,7 +383,7 @@
       // battles/wins; агрегат battles>1 по-прежнему обрывает серию.
       // EF22-230: result регистронезависим ('WIN' == 'win', 'LOSS' — конфликт).
       var resultNorm =
-        e && typeof e.result === 'string' ? e.result.trim().toLowerCase() : e && e.result;
+        e && typeof e.result === 'string' ? e.result.trim().toLowerCase() : e?.result;
       var roomNumC =
         e && typeof e.roomTypeId === 'number' && Number.isFinite(e.roomTypeId)
           ? e.roomTypeId

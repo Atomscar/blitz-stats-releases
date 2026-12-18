@@ -249,7 +249,7 @@ function createLatestYml(deps) {
     const applyField = (key, value, indent) => {
       // DH1426D16-ZDZ03: повторный ключ записи (block и flow одним
       // путём) — js-yaml отвергает документ, первая пара не доверяется.
-      if (entry && entry.seen.has(key)) dupEntryKey = true;
+      if (entry?.seen.has(key)) dupEntryKey = true;
       if (!entry || entry.seen.has(key)) return;
       entry.seen.add(key);
       const target = entry;

@@ -47,7 +47,7 @@ function validateGroundedAiText(text, promptText) {
   // DH1624-KJ07: «выводов нет» — пустая фраза владельца, цифры рядом её не спасают.
   if (/выводов\s+нет|нет\s+выводов|вывод\s+сделать\s+нельзя/i.test(t))
     reasons.push('пустая фраза: выводов нет'); const claim = (re, allowed, label, tol) => {
-    let m; const g = new RegExp(re.source, 'gi'); while ((m = g.exec(t)) !== null) {
+    let m; const g = new RegExp(re.source, 'gi'); for (m = g.exec(t); m !== null; m = g.exec(t)) {
       const v = numOf(m[1]); if (v == null) continue;
       // П28LM28-LS02: производная дельта («выше карьеры на 5%») — не
       // винрейт сессии; её сверяет отдельный дельта-чек ниже, а не claim
@@ -69,7 +69,7 @@ function validateGroundedAiText(text, promptText) {
   // дельта без фактов — отказ, верная не отклоняется claim-ярлыками.
   const deltaCareerWr = f.careerWinrateFact ?? (f.careerWins != null && f.careerRegular > 0 ? (f.careerWins / f.careerRegular) * 100 : null);
   const deltaNear = (d, v) => Math.abs(Math.round(d * 100) / 100 - v) < 0.005 || Math.abs(Math.round(d * 10) / 10 - v) < 0.005 || Math.abs(Math.round(d) - v) < 0.005;
-  for (const re of [/(выше|ниже|больше|меньше|сильнее|слабее|лучше|хуже)[^.!?]{0,40}?на\s+([+-]?\d+(?:[.,]\d+)?)\s*%/gi, /(дельт[а-яё]*|разниц[а-яё]*)[^.!?\d]{0,32}?([+-]?\d+(?:[.,]\d+)?)\s*%/gi]) { let dmG; while ((dmG = re.exec(t)) !== null) { const ctxG = t.slice(Math.max(0, dmG.index - 64), dmG.index + dmG[0].length).toLowerCase(); if (!/винрейт/.test(ctxG) && !(/сесси/.test(ctxG) && /карьер/.test(ctxG))) continue; const vG = parseFloat(dmG[2].replace(',', '.')); if (f.sessionWinrate == null || deltaCareerWr == null) { const rG = 'дельта винрейта: нет факта в промпте'; if (!reasons.includes(rG)) reasons.push(rG); } else if (/^[+-]/.test(dmG[2]) ? !deltaNear(f.sessionWinrate - deltaCareerWr, vG) : !deltaNear(Math.abs(f.sessionWinrate - deltaCareerWr), Math.abs(vG))) reasons.push('дельта винрейта не сходится: ' + vG + ' вместо ' + Math.round((f.sessionWinrate - deltaCareerWr) * 100) / 100); } }
+  for (const re of [/(выше|ниже|больше|меньше|сильнее|слабее|лучше|хуже)[^.!?]{0,40}?на\s+([+-]?\d+(?:[.,]\d+)?)\s*%/gi, /(дельт[а-яё]*|разниц[а-яё]*)[^.!?\d]{0,32}?([+-]?\d+(?:[.,]\d+)?)\s*%/gi]) { let dmG; for (dmG = re.exec(t); dmG !== null; dmG = re.exec(t)) { const ctxG = t.slice(Math.max(0, dmG.index - 64), dmG.index + dmG[0].length).toLowerCase(); if (!/винрейт/.test(ctxG) && !(/сесси/.test(ctxG) && /карьер/.test(ctxG))) continue; const vG = parseFloat(dmG[2].replace(',', '.')); if (f.sessionWinrate == null || deltaCareerWr == null) { const rG = 'дельта винрейта: нет факта в промпте'; if (!reasons.includes(rG)) reasons.push(rG); } else if (/^[+-]/.test(dmG[2]) ? !deltaNear(f.sessionWinrate - deltaCareerWr, vG) : !deltaNear(Math.abs(f.sessionWinrate - deltaCareerWr), Math.abs(vG))) reasons.push('дельта винрейта не сходится: ' + vG + ' вместо ' + Math.round((f.sessionWinrate - deltaCareerWr) * 100) / 100); } }
   // Карьера: боёв — только официальные total/regular, не чужие 287. Ярлык обязан стоять прямо у числа: «сессия 12 боёв, винрейт выше карьеры» — не бои карьеры, широкое окно давало ложный отказ честному сравнению сессии с карьерой.
   // biome-ignore format: компактно (лимит строк модуля)
   claim(/карьер[а-яё]*(?:\s+игрока|\s+официальная)?\s*[:—-]?\s*(?:всего\s+)?([\d](?:[\d\s]|[.,](?=\d))*)\s*(?:боёв|боя|бой|матч[а-яё]*)/i, [f.careerTotal, f.careerRegular], 'бои карьеры не из официальной статистики');
@@ -238,7 +238,7 @@ function validateGroundedAiText(text, promptText) {
   );
   // Дробь исхода «выиграл 9 из 10»: малые целые освобождены pm228 от проверки чисел, но числитель под ярлыком побед — факт сессии (или карьеры, если знаменатель/контекст карьерный). Знаменатель чужого объёма (танк) без ярлыка сессии/карьеры не судим.
   const fraction = (re, winsOf, lossesOf) => {
-    let m; const g = new RegExp(re.source, 'gi'); while ((m = g.exec(t)) !== null) {
+    let m; const g = new RegExp(re.source, 'gi'); for (m = g.exec(t); m !== null; m = g.exec(t)) {
       const num = numOf(m[1]); const den = numOf(m[2]); if (num == null || den == null) continue;
       // П23CC-HA05: объём дроби — БЛИЖАЙШИЙ ярлык слева («в карьере выиграл 6000 из 10000, а средний урон сессии…» судилось как сессия из-за слова позже); слева нет — знаменатель, затем ближайший справа.
       const left = t.slice(Math.max(0, m.index - 60), m.index).toLowerCase();
@@ -322,7 +322,7 @@ function validateGroundedAiText(text, promptText) {
     двадцати: 20,
   }; const WORD = '(' + Object.keys(SPELLED_SMALL).join('|') + ')';
   const claimWord = (re, allowed, label) => {
-    let m; const g = new RegExp(re.source, 'gi'); while ((m = g.exec(t)) !== null) {
+    let m; const g = new RegExp(re.source, 'gi'); for (m = g.exec(t); m !== null; m = g.exec(t)) {
       const v = SPELLED_SMALL[m[1].toLowerCase()]; if (v == null) continue;
       const okVals = allowed.filter((x) => x != null); if (!okVals.length) {
         const r = label + ': нет факта в промпте'; if (!reasons.includes(r)) reasons.push(r);
@@ -367,7 +367,7 @@ function validateGroundedAiText(text, promptText) {
   const streakWordRe = new RegExp('(?<![а-яё])(' + Object.keys(SPELLED_SMALL).join('|') + '|\\d+)\\s+(побед[а-яё]*|поражен[а-яё]*)\\s+подряд', 'gi');
   let swm;
   // biome-ignore format: компактно (лимит строк модуля)
-  while ((swm = streakWordRe.exec(t)) !== null) { const n = /^\d+$/.test(swm[1]) ? +swm[1] : SPELLED_SMALL[swm[1].toLowerCase()]; const wantWin = /^побед/i.test(swm[2]); let tail = 0;
+  for (swm = streakWordRe.exec(t); swm !== null; swm = streakWordRe.exec(t)) { const n = /^\d+$/.test(swm[1]) ? +swm[1] : SPELLED_SMALL[swm[1].toLowerCase()]; const wantWin = /^побед/i.test(swm[2]); let tail = 0;
     for (let i = f.lastOutcomes.length - 1; i >= 0 && f.lastOutcomes[i] === wantWin; i--) tail++;
     if (!f.lastOutcomes.length || n !== tail) reasons.push('серия словами не сходится: ' + swm[0] + ' вместо хвостовой ' + tail); }
   claim(
@@ -425,7 +425,7 @@ function validateGroundedAiText(text, promptText) {
     }
     const lastNRe = /(последн[а-яё]*|оба|обе|эти)\s+(?:(\d+|два|две|три|четыре|пять)\s+)?(?:последн[а-яё]*\s+)?бо[яиев][^.!?\n]{0,60}?(побед[а-яё]*|поражен[а-яё]*)/gi;
     let lnM;
-    while ((lnM = lastNRe.exec(tOutcome)) !== null) {
+    for (lnM = lastNRe.exec(tOutcome); lnM !== null; lnM = lastNRe.exec(tOutcome)) {
       const tailText = tOutcome.slice(lnM.index, lnM.index + 120).split(/[.!?\n]/)[0];
       if (/побед/i.test(tailText) && /поражен/i.test(tailText)) continue;
       const wordN = { два: 2, две: 2, три: 3, четыре: 4, пять: 5 };
@@ -452,7 +452,7 @@ function validateGroundedAiText(text, promptText) {
       reasons.push('динамика периодов при короткой истории выдана за факт');
   } const periodDeltas = []; const pdRe =
     /(?:7\s*дн|недел[а-яё]*|30\s*дн|месяц|90\s*дн)[^.!?\n]{0,60}?([+-]\d+(?:[.,]\d+)?)\s*%/gi;
-  let pd; while ((pd = pdRe.exec(lower)) !== null) periodDeltas.push(pd[1].replace(',', '.'));
+  let pd; for (pd = pdRe.exec(lower); pd !== null; pd = pdRe.exec(lower)) periodDeltas.push(pd[1].replace(',', '.'));
   if (periodDeltas.length >= 3 && new Set(periodDeltas).size === 1)
     reasons.push('одинаковая динамика 7/30/90 — не факт, история копится');
   // П24AZ-LZ01/02/03/10: качественные утверждения без цифр сверяются с
@@ -475,7 +475,7 @@ function validateGroundedAiText(text, promptText) {
   if (tgDrawsF != null && tgDrawsF > 0 && /(?:ничьих\s+не\s+было|не\s+было\s+ничьих|без\s+ничьих|ни\s+одной\s+ничьей)/.test(lower)) reasons.push('отсутствие ничьих против счётчиков: ничьи есть');
   const cntOf = (w) => /^побед/.test(w) ? f.sessionWins : /^ничь/.test(w) ? f.sessionDraws : f.sessionLosses;
   const cmpRe = /(побед[а-яё]*|поражен[а-яё]*|ничь[а-яё]*)(?:\s+(?:в\s+)?сессии)?\s+(больше|меньше|выше|ниже)(?:,?\s*чем)?\s+(побед[а-яё]*|поражен[а-яё]*|ничь[а-яё]*)/g;
-  let cpm; while ((cpm = cmpRe.exec(lower)) !== null) { const a = cntOf(cpm[1]); const b = cntOf(cpm[3]);
+  let cpm; for (cpm = cmpRe.exec(lower); cpm !== null; cpm = cmpRe.exec(lower)) { const a = cntOf(cpm[1]); const b = cntOf(cpm[3]);
     if (a != null && b != null && ((/больше|выше/.test(cpm[2]) && !(a > b)) || (/меньше|ниже/.test(cpm[2]) && !(a < b))))
       reasons.push('сравнение счётчиков против фактов: ' + cpm[0]); }
   const contrib = /сесси[яю][^.!?]{0,50}?(добавила|подняла|повысила|улучшила|уронила|снизила|опустила|ухудшила|просадила)([^.!?]{0,80})/.exec(lower);

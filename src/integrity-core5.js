@@ -164,8 +164,8 @@ async function verifyInstall(opts) {
         const st = lstatSafe(full);
         // Симлинк/junction вместо поставляемого файла: хэш цели мог
         // бы сойтись, но файл установки подменён ссылкой наружу.
-        if (st && st.isSymbolicLink()) reason = 'symlink';
-        else if (!st || !st.isFile()) reason = 'missing';
+        if (st?.isSymbolicLink()) reason = 'symlink';
+        else if (!st?.isFile()) reason = 'missing';
         else if (st.size !== want.size) reason = 'mismatch';
         else actual = await sha256FileRange(full);
       }
@@ -315,7 +315,7 @@ function integrityDetailInner(result) {
     };
   // ПРЕМОНТ230: нет объекта signature — подпись не подтверждена, не ok.
   // KL03-230: signature.ok='false' (строка) — не подпись.
-  if (!result.signature || result.signature.ok !== true) {
+  if (result.signature?.ok !== true) {
     const why =
       !result.signature || result.signature.reason === 'no-signature'
         ? 'подпись манифеста отсутствует'
@@ -402,8 +402,8 @@ function integrityDetailInner(result) {
         ').',
     };
   }
-  if (result.bad && result.bad.length) {
-    const names = result.bad.slice(0, 5).map((b) => cleanReportLine(b && b.path));
+  if (result.bad?.length) {
+    const names = result.bad.slice(0, 5).map((b) => cleanReportLine(b?.path));
     const more = result.bad.length > 5 ? ' и ещё ' + (result.bad.length - 5) : '';
     return {
       status: 'fail',
@@ -420,7 +420,7 @@ function integrityDetailInner(result) {
   }
   // ПAP-230: лишние файлы не прячутся за containerDiffers — ветка
   // extra ниже называет их поименно и упоминает контейнер.
-  if (result.containerDiffers && !(result.extra && result.extra.length)) {
+  if (result.containerDiffers && !result.extra?.length) {
     return {
       status: 'warn',
       detail:
@@ -438,7 +438,7 @@ function integrityDetailInner(result) {
             '(пересобран при восстановлении) — содержимое целое.',
     };
   }
-  if (result.extra && result.extra.length) {
+  if (result.extra?.length) {
     // ПР п.9: известные остатки прошлых версий (установщик поверх
     // не чистил каталог) называются честно и отдельно от чужих
     // файлов; установщик 2.2.8 удаляет их перед копированием.
@@ -550,8 +550,7 @@ function integrityDetail(result) {
 async function verifyStagedAsar(applyRoot, manifest) {
   const files = Object.create(null);
   // KA25-230: манифест без files — пустой список, не TypeError.
-  const manifestFiles =
-    manifest && manifest.files && typeof manifest.files === 'object' ? manifest.files : {};
+  const manifestFiles = manifest?.files && typeof manifest.files === 'object' ? manifest.files : {};
   for (const [rel, f] of Object.entries(manifestFiles)) {
     if (isAsarEntryPath(rel)) files[rel] = f;
   }
@@ -560,7 +559,7 @@ async function verifyStagedAsar(applyRoot, manifest) {
     return { ok: false, bad: [], extra: [], reason: 'no-asar-entries' };
   const result = await verifyInstall({
     appDir: applyRoot,
-    manifest: { version: manifest && manifest.version, files },
+    manifest: { version: manifest?.version, files },
     mode: 'full',
     partialManifest: true /* DH0106D17-ZLN03 staged-подмножество */,
   });

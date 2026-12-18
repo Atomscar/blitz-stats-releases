@@ -162,7 +162,7 @@ function createErrorReportPipeline(opts) {
   async function reportError(err, reportOpts, internal230) {
     const ro = reportOpts || {};
     if (!isEnabled()) return { ok: false, reason: 'disabled' };
-    if (!(internal230 && internal230.retried))
+    if (!internal230?.retried)
       onErrorCount(); /* DH1914D16-ZHF03 повтор подавленного дубля — та же ошибка, счётчик не двоится */
     // Синхронно, до первого await: параллельный шторм не проскочит.
     let decision;
@@ -188,7 +188,7 @@ function createErrorReportPipeline(opts) {
     if (decisionSend === null) return { ok: false, reason: 'dedup-failed' };
     if (!decisionSend) {
       const flight230 = reportInFlight230.get(decision.fingerprint); /* DH1914D16-ZHF03 */
-      if (flight230 && !(internal230 && internal230.retried)) {
+      if (flight230 && !internal230?.retried) {
         /* DH1914D16-ZHF03 дубль подавлен в расчёте на первый вызов: при его провале с rollback повторяет сам, а не теряется */
         const outcome230 = await flight230.promise;
         if (outcome230 && outcome230.covered === false)

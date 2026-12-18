@@ -302,7 +302,7 @@ async function renameDeltaInstaller(fsImpl, tmpDest, dest, note) {
       renamed = true;
     } catch (e) {
       lastErr = e;
-      if (!['EPERM', 'EBUSY', 'EACCES'].includes(e && e.code) || attempt === 4) break;
+      if (!['EPERM', 'EBUSY', 'EACCES'].includes(e?.code) || attempt === 4) break;
       await sleepDefault(200 * (attempt + 1));
     }
   }

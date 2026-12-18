@@ -1,9 +1,15 @@
-// diagnostics-scrub230.js — чистка секретов (вынесено из diagnostics-core2.js, фаза 25 BS: родитель 797 строк > 600).
-// scrubText/scrubObject дословно; diagnostics-core2.js ре-экспортирует API 1:1. Ф39-A: у byteCap.
+// diagnostics-scrub230.js — чистка секретов (вынесено из diagnostics-core2.js, фаза 25 BS: родитель 797 строк > 600). scrubText/scrubObject дословно; diagnostics-core2.js ре-экспортирует API 1:1. Ф39-A: у byteCap.
 // ---------- Чистка секретов ---------- Те же правила, что redactSecrets в main.js, плюс: - UUID (сырые machine id / SMBIOS UUID) — скрыты; - ключи лицензии XXXX-XXXX-XXXX-XXXX и BS-… — скрыты; - буквальные значения живых секретов из liveSecrets — скрыты. Имя секрета — подстрокой (паттерн Sentry): auth/token/secret/password/ cookie/session/jwt/credential/api-key в любом составном имени, включая JSON-форму "имя": "значение" и заголовки x-*-api-key.
-// П29QV29-QV04: прямая зависимость builder-util-runtime реально используется
-// как второй детектор секретных имён полей (allowlist ниже её перекрывает).
-const BuilderUtilRuntime230 = require('builder-util-runtime');
+// Ф41: детектор свой (Lockfile #87).
+const BuilderUtilRuntime230 = {
+  isSensitiveFieldName: (k) => {
+    const n = String(k).toLowerCase().replace(/[-_]/g, '');
+    return (
+      /token|password|secret|authorization|credential|apikey|passphrase|auth/.test(n) ||
+      n.endsWith('key')
+    );
+  },
+};
 const SECRET_NAME_SRC =
   '[A-Za-z0-9_-]{0,64}(?:api[-_]?key|(?:wg|gemini|deepseek|openai|ai|anthropic|claude|openrouter|pollinations)[-_]?key|access[-_]?token|auth[-_]?token|token|secret|password|passwd|passphrase|passcode|cookie|session|jwt|credential|private[-_]?key|auth|bearer|signature|salt|csrf|hmac|mnemonic|totp|backup[-_]?code|one[-_]?time[-_]?code|webhook|hook[-_]?url|authorization|pin|otp|application[_-]?id|client[_-]?id|(?:signing|encryption|master|ssh|licen[cs]e|activation)[-_]?key|key[-_]?(?:last4|tail|suffix)|licen[cs]e[-_]?(?:last4|tail)|recovery[-_]?code|seed[-_]?phrase|verification[-_]?code|cpu[-_]?serial|mac[-_]?address|client[-_]?assertion|nickname|player[-_]?name|account[-_]?id)[A-Za-z0-9_-]{0,64}' + // DH2114-N5: ник/account_id не уезжают в отчёт; KX05-230: author/tokenCount/hotkey — allowlist ниже
   '|application_id|apiKey|aiKey|geminiKey|licen[cs]eKey|licen[cs]e|analyticsKey|discordClientId' + // DH1406-IB01 британское licence
@@ -92,17 +98,12 @@ function secretKeyName230(k) {
 const BARE_QUERY_SECRET_RE = /([?&](?:key|auth|api[-_]?key|access[-_]?token)=)[^&\s"']+/gi;
 const BARE_NAME_SECRET_RE =
   /\b(key|auth|hwid|session|jwt|credential|sid|xsrf)(?:\s*(?:=>|->)\s*|\s*[:=;|]\s*|\s+-\s+|\s+is\s+|\s*[[(]\s*|\t+\s*)(?!(?:\[)?скрыто)("[^"]*"|'[^']*'|[^\s"'\]}]+)/gi; // П28KJ28-KR02
-// Пакет 2: сырой HWID/machine-id в тексте (лог/стек) — значение после имени вырезается, даже без UUID/hex-формы; обычная фраза без
-// id-подобного значения не трогается.
+// Пакет 2: сырой HWID/machine-id в тексте (лог/стек) — значение после имени вырезается, даже без UUID/hex-формы; обычная фраза без id-подобного значения не трогается.
 const HWID_VALUE_RE =
   /\b(hwid|machine[-_]?id|device[-_]?id|serial(?:num(?:ber)?)?|board[-_]?serial|disk[-_]?serial|device[-_]?serial|uuid|checksum|fingerprint|install[-_]?id|guid)(\s*[:=]?\s*)(?!(?:\[)?скрыто)([A-Za-z0-9][A-Za-z0-9_-]{7,})/gi; // ПDH0009D16-SF07: текстовая форма не слабее объектной (DEVICE_KEY_NAME_RE) // serial/uuid в тексте — как DEVICE_KEY_NAME_RE в scrubObject, иначе серийник утекал в лог/отчёт
-// П27FP-XH04/XH06: персональные поля объекта по имени ключа — паритет
-// текстовых подписей (телефон/дата рождения/координаты/адрес/имя/клан/MAC
-// не уезжают в отчёт ни числом, ни строкой, на любой глубине).
+// П27FP-XH04/XH06: персональные поля объекта по имени ключа — паритет текстовых подписей (телефон/дата рождения/координаты/адрес/имя/клан/MAC не уезжают в отчёт ни числом, ни строкой, на любой глубине).
 const PERSONAL_KEY_NAME_RE =
-  // П27HL-YI06: объектная форма не слабее текстовой — username/login/
-  // nickname/displayName/accountId/mobileNumber/cvv и родственные
-  // имена полей режутся так же, как username=/phone=/cvv в тексте.
+  // П27HL-YI06: объектная форма не слабее текстовой — username/login/ nickname/displayName/accountId/mobileNumber/cvv и родственные имена полей режутся так же, как username=/phone=/cvv в тексте.
   /^(?:phone|mobile|cellphone|telephone|tel|dateOfBirth|date_of_birth|dob|birthDate|birth_date|birthday|lat|lon|lng|latitude|longitude|address|pesel|passport|snils|inn|ssn|socialSecurityNumber|social_security_number|taxId|tax_id|geoLocation|geo_location|location|motherMaidenName|mother_maiden_name|securityQuestion|security_question|firstName|lastName|fullName|clanTag|clan_name|clanName|clan|coords|coordinates|macAddress|mac_address|username|user_name|userName|login|logname|nickname|nick_name|nick|playerName|player_name|displayName|display_name|accountId|account_id|playerId|player_id|userId|user_id|mobileNumber|mobile_number|cellNumber|telephoneNumber|phoneNumber|phone_number|cvv|cvc|mail|e-mail|e_mail|mailAddress|mail_address|user|owner|loginName|login_name|realName|real_name)$|(?:phone|mobileNumber|pesel|passport|snils|dateOfBirth|birthDate|firstName|lastName|clanTag|clanName|macAddress|address|username|nickname|displayName|email|ssid|latitude|longitude)/i; // П29PV29-PV14 // П28KJ28-KR03 почта/хэш почты по имени ключа, любая глубина
 const DEVICE_KEY_NAME_RE =
   // П29PV29-PV13: составные серийники/UUID/keyId — объект не слабее текста.
@@ -117,9 +118,7 @@ function pctAscii230(m, h) {
   return /[A-Za-z0-9_=%:\\/-]/.test(ch) ? ch : m; // П25CX-QX05: %5C/%2F — разделители пути профиля
 }
 
-// ПDA1046D15-YN01: диакритика и невидимки-заполнители в имени секрета
-// (tokén, token+CGJ, to<U+3164>ken) сворачиваются к ASCII-корню до
-// NFKC, иначе NFKC компонует é раньше combining-правила; чистый
+// ПDA1046D15-YN01: диакритика и невидимки-заполнители в имени секрета (tokén, token+CGJ, to<U+3164>ken) сворачиваются к ASCII-корню до NFKC, иначе NFKC компонует é раньше combining-правила; чистый
 // русский текст и слова без ASCII не трогаются.
 function foldDiacriticSecretNames230(s) {
   return s
@@ -415,7 +414,7 @@ function hideZLN230(out) {
     let res = '';
     let last = 0;
     let m;
-    while ((m = re.exec(out)) !== null) {
+    for (m = re.exec(out); m !== null; m = re.exec(out)) {
       const start = m.index + m[0].length;
       const open = out[start];
       const close = open === '[' ? ']' : '}';
@@ -1609,7 +1608,7 @@ function scrubObject(value, liveSecrets, depth, seen) { // П28NH28-NH10: memo �
   const st = seen || { anc: new Set(), memo: new WeakMap(), done: new WeakSet() }; const isObj = value != null && typeof value === 'object';
   // DH0106D17-ZLN09: разделяемая ссылка второй раз — маркер, иначе
   // JSON.stringify разворачивает DAG экспоненциально.
-  if (isObj && (st.anc.has(value) || (st.done && st.done.has(value)))) return '[скрыто: повторная ссылка]'; if (isObj) st.anc.add(value);
+  if (isObj && (st.anc.has(value) || st.done?.has(value))) return '[скрыто: повторная ссылка]'; if (isObj) st.anc.add(value);
   let result; try { result = scrubObjectInner230(value, liveSecrets, depth, st); } catch { result = '[скрыто: getter]'; }
   if (isObj) { st.anc.delete(value); if (!st.done) st.done = new WeakSet(); st.done.add(value); } return result;
 }

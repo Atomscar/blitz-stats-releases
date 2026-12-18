@@ -65,7 +65,7 @@ async function collectShippedFiles(appDir, extraFiles) {
   } catch {
     appStat = null;
   }
-  if (!appStat || !appStat.isDirectory() || appStat.isSymbolicLink())
+  if (!appStat?.isDirectory() || appStat.isSymbolicLink())
     throw new Error('манифест: каталог установки не найден: ' + appDir);
   const entries = [];
   const seen = new Set();
@@ -240,8 +240,8 @@ function buildSwapScript(plan, opts) {
     !!stagingParts &&
     stagingParts.length >= 3 &&
     stagingParts[stagingParts.length - 1] === 'repair-staging' &&
-    ((plan && plan.files) || []).length > 0 &&
-    ((plan && plan.files) || []).every((f) => {
+    (plan?.files || []).length > 0 &&
+    (plan?.files || []).every((f) => {
       if (!f || !isSafeRelPath(f.rel) || !isAbsWin(f.from)) return false;
       const fromParts = winResolve(f.from);
       const want = stagingParts.concat(['apply'], f.rel.toLowerCase().split('/'));
@@ -274,7 +274,7 @@ function buildSwapScript(plan, opts) {
   // записями {rel,to,backup,existed}, recoverRepairJournal откатывает
   // оборванный swap по ним, а не гадает по одним rel.
   const swapNames = new Map();
-  for (const f of (plan && plan.files) || []) {
+  for (const f of plan?.files || []) {
     if (f && typeof f.to === 'string') {
       swapNames.set(f, {
         tmp: f.to + '.blitz-repair-tmp-' + crypto.randomBytes(8).toString('hex'),
@@ -283,7 +283,7 @@ function buildSwapScript(plan, opts) {
     }
   }
   if (stagingTrusted) {
-    const records = ((plan && plan.files) || [])
+    const records = (plan?.files || [])
       .map(
         (f) =>
           '@{ rel = ' +
@@ -305,7 +305,7 @@ function buildSwapScript(plan, opts) {
         ' -ErrorAction SilentlyContinue',
     );
   }
-  for (const f of (plan && plan.files) || []) {
+  for (const f of plan?.files || []) {
     // ПBM05: rel+sha256 обязательны — повышенный скрипт не копирует
     // произвольный файл без границы цели и хэша.
     if (
@@ -317,7 +317,7 @@ function buildSwapScript(plan, opts) {
       typeof f.to !== 'string' ||
       !f.to
     ) {
-      throw new Error('repair: план без rel/sha256: ' + ((f && f.rel) || (f && f.from) || '?'));
+      throw new Error('repair: план без rel/sha256: ' + (f?.rel || f?.from || '?'));
     }
     // ПРЕМОНТ230: цель обязана оканчиваться rel из плана (windows-пути
     // проверяются строково, скрипт строится и на Linux в тестах).

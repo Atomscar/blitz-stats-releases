@@ -70,7 +70,7 @@ function createFingerprintDrift(deps) {
     const hashOrNull = (v, name) =>
       typeof v === 'string' &&
       /^[0-9a-f]{64}$/i.test(v) &&
-      !(name && isPlaceholderHash && isPlaceholderHash(name, v)) /* DH0106D17-ZLN22 */
+      !(name && isPlaceholderHash?.(name, v)) /* DH0106D17-ZLN22 */
         ? v.toLowerCase()
         : null;
     const nowMs = Date.now();
@@ -149,11 +149,11 @@ function createFingerprintDrift(deps) {
           prev &&
           DRIFT_NAMES.every(
             (n) =>
-              (prev.components || {})[n] === (row.components || {})[n] ||
-              (!(prev.components || {})[n] && !(row.components || {})[n]),
+              prev.components?.[n] === row.components?.[n] ||
+              (!prev.components?.[n] && !row.components?.[n]),
           ) &&
-          JSON.stringify((prev.components || {}).diskAlt || []) ===
-            JSON.stringify((row.components || {}).diskAlt || []);
+          JSON.stringify(prev.components?.diskAlt || []) ===
+            JSON.stringify(row.components?.diskAlt || []);
         if (!same) out.push(row);
       }
       return out.slice(-DRIFT_HISTORY_CAP);
@@ -165,7 +165,7 @@ function createFingerprintDrift(deps) {
     if (fpAlt) comps.diskAlt = fpAlt;
     // JY05-230: пустой отпечаток не входит, но история всё равно
     // проходит finish: соседние дубли не сохраняются.
-    if (!DRIFT_NAMES.some((n) => comps[n]) && !(comps.diskAlt && comps.diskAlt.length)) {
+    if (!DRIFT_NAMES.some((n) => comps[n]) && !comps.diskAlt?.length) {
       return finish(list);
     }
     // JY11-230: явно заданное невалидное время (Infinity/строка/null)
@@ -245,17 +245,11 @@ function createFingerprintDrift(deps) {
           }
           continue;
         }
-        const a = (list[i - 1].components || {})[n];
-        const b = (list[i].components || {})[n];
+        const a = list[i - 1].components?.[n];
+        const b = list[i].components?.[n];
         // DQ-F13-230: сырые не-хэши — не события дрейфа (как weightedDrift).
-        const aReal230 =
-          typeof a === 'string' &&
-          HASH_RE.test(a) &&
-          !(isPlaceholderHash && isPlaceholderHash(n, a));
-        const bReal230 =
-          typeof b === 'string' &&
-          HASH_RE.test(b) &&
-          !(isPlaceholderHash && isPlaceholderHash(n, b));
+        const aReal230 = typeof a === 'string' && HASH_RE.test(a) && !isPlaceholderHash?.(n, a);
+        const bReal230 = typeof b === 'string' && HASH_RE.test(b) && !isPlaceholderHash?.(n, b);
         if (
           (aReal230 && bReal230 && a.toLowerCase() !== b.toLowerCase()) ||
           (aReal230 && !bReal230)
@@ -305,9 +299,7 @@ function createFingerprintDrift(deps) {
       for (const n of DRIFT_NAMES) {
         const v = safeField(c, n);
         out[n] =
-          typeof v === 'string' &&
-          HASH_RE.test(v) &&
-          !(isPlaceholderHash && isPlaceholderHash(n, v))
+          typeof v === 'string' && HASH_RE.test(v) && !isPlaceholderHash?.(n, v)
             ? v
             : null; /* ПDH2346D16-ZKR01 хэш заглушки дрейфу не stable */
       }

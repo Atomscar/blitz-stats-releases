@@ -262,7 +262,7 @@ async function runLayoutCheck(d, push, timed) {
       }
     }
   } catch (e) {
-    push('layout', 'fail', 'Проверка не выполнилась: ' + (e && e.message ? e.message : 'ошибка'));
+    push('layout', 'fail', 'Проверка не выполнилась: ' + (e?.message ? e.message : 'ошибка'));
   }
 }
 
@@ -288,7 +288,7 @@ function createErrorLog(deps) {
     try {
       const line = d.formatLine(level || 'ERROR', 'main', text);
       const r = d.append(d.path, line, d.maxBytes, d.keepBytes);
-      state.writeFailed = !(r && r.ok) || !!(r && (r.oversize || r.trimFailed)); // П26EK-VA09
+      state.writeFailed = !r?.ok || !!(r && (r.oversize || r.trimFailed)); // П26EK-VA09
     } catch (e) {
       state.writeFailed = true;
       note(e);
@@ -605,7 +605,7 @@ function writeProcessReport(opts) {
         file = candidate;
       } catch (e) {
         if (fd != null) fs.closeSync(fd);
-        if (!e || e.code !== 'EEXIST') throw e;
+        if (e?.code !== 'EEXIST') throw e;
       }
     }
     if (!file) return { ok: false, reason: 'write-failed' };

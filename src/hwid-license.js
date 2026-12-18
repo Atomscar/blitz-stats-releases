@@ -543,7 +543,7 @@ function checkLocalBinding(license, currentFp) {
   // прежний диск в diskAlt обеих сторон — не чужой ПК.
   const diskSet = (c) =>
     new Set(
-      [c && c.disk, ...(c && Array.isArray(c.diskAlt) ? c.diskAlt.slice(0, 8) : [])]
+      [c?.disk, ...(c && Array.isArray(c.diskAlt) ? c.diskAlt.slice(0, 8) : [])]
         .filter(
           (v) =>
             typeof v === 'string' &&

@@ -57,22 +57,18 @@ function writeJournal(journalPath, journal) {
 // (удаление «не существовавшего» — только trusted-откат), backup обязан
 // лежать рядом с целью (*.blitz-repair-bak) или внутри каталога журнала.
 function rollbackJournalFiles(files, opts) {
-  const trusted = !!(opts && opts.trusted);
-  const journalDir = opts && opts.journalDir ? path.resolve(opts.journalDir) : null;
+  const trusted = !!opts?.trusted;
+  const journalDir = opts?.journalDir ? path.resolve(opts.journalDir) : null;
   const restored = [];
   for (const f of (files || []).slice().reverse()) {
     try {
       if (!f || typeof f !== 'object' || typeof f.to !== 'string') continue;
       if (!trusted) {
         if (!pathEndsWithRel(f.to, f.rel)) continue;
-        if (opts && opts.appDir && !isInsideDir(opts.appDir, f.to)) continue;
+        if (opts?.appDir && !isInsideDir(opts.appDir, f.to)) continue;
         // ПBM01+: junction родителя внутри appDir уводит восстановление/
         // удаление наружу при формально верном appDir — как в BM06.
-        if (
-          opts &&
-          opts.appDir &&
-          hasSymlinkComponent(opts.appDir, path.dirname(path.resolve(f.to)))
-        )
+        if (opts?.appDir && hasSymlinkComponent(opts.appDir, path.dirname(path.resolve(f.to))))
           continue;
         if (f.backup) {
           const bakOk =
@@ -92,15 +88,12 @@ function rollbackJournalFiles(files, opts) {
       // из журнала удалена как мёртвая и опасная.
       if (f.backup && fs.existsSync(f.backup)) {
         const bakSt = lstatSafe(f.backup);
-        if (!bakSt || !bakSt.isFile() || bakSt.isSymbolicLink()) continue;
+        if (!bakSt?.isFile() || bakSt.isSymbolicLink()) continue;
         fs.mkdirSync(path.dirname(f.to), { recursive: true });
         const tmp = repairTmpPath(f.to);
         copyTmpExclusiveSync(f.backup, tmp);
         fs.renameSync(tmp, f.to);
-      } else if (
-        !f.existed &&
-        (trusted || (opts && opts.appDir && isInsideDir(opts.appDir, f.to)))
-      ) {
+      } else if (!f.existed && (trusted || (opts?.appDir && isInsideDir(opts.appDir, f.to)))) {
         // ПBM02: созданный ремонтом файл откатывается удалением в
         // границах appDir; симлинк/каталог по этому пути не трогаем.
         const st = lstatSafe(f.to);
@@ -148,7 +141,7 @@ function recoverRepairJournal(journalPath, opts) {
   }
   // ПBM01: без appDir журнал с диска не доверяем вообще — иначе
   // подброшенный журнал перезаписывает произвольный файл бэкапом.
-  if (!opts || !opts.appDir) {
+  if (!opts?.appDir) {
     return { recovered: false, state: 'applying', restored: [], reason: 'no-app-dir' };
   }
   const journalDir = path.dirname(path.resolve(journalPath));
@@ -185,7 +178,7 @@ function recoverRepairJournal(journalPath, opts) {
         .map((name) => path.join(dir, name))
         .filter((cand) => {
           const st = lstatSafe(cand);
-          return st && st.isFile() && !st.isSymbolicLink();
+          return st?.isFile() && !st.isSymbolicLink();
         });
     } catch (e) {
       if (globalThis.__blitzNoteSwallowed) globalThis.__blitzNoteSwallowed(e);
@@ -218,7 +211,7 @@ function recoverRepairJournal(journalPath, opts) {
     )
       return true; // KG17
     const bakSt = lstatSafe(f.backup);
-    return !bakSt || !bakSt.isFile() || bakSt.isSymbolicLink();
+    return !bakSt?.isFile() || bakSt.isSymbolicLink();
   });
   if (incomplete.length || ambiguous) {
     return {
@@ -230,7 +223,7 @@ function recoverRepairJournal(journalPath, opts) {
   }
   const restored = rollbackJournalFiles(files, {
     journalDir,
-    appDir: opts && opts.appDir,
+    appDir: opts?.appDir,
   });
   const expectedRestores = files.filter(
     (f) => f.noop !== true && ((f.existed === true && f.backup) || f.existed === false),
@@ -293,8 +286,7 @@ async function applyRepair(opts) {
     const st = lstatSafe(to);
     const want = manifest.files[ASAR_REL];
     if (
-      st &&
-      st.isFile() &&
+      st?.isFile() &&
       !st.isSymbolicLink() &&
       st.size === want.size &&
       (await sha256FileRange(to)) === want.sha256
@@ -384,7 +376,7 @@ async function applyRepair(opts) {
     // Пропавшие записи (кейс diagnostics.js): их нет в текущем asar,
     // добавляем из докачанных.
     for (const [inner, data] of substitutions) {
-      if (!index || !index.entries.some((e) => e.path === inner)) {
+      if (!index?.entries.some((e) => e.path === inner)) {
         entries.push({ path: inner, size: data.length, data });
       }
     }
@@ -432,7 +424,7 @@ async function applyRepair(opts) {
       const st = lstatSafe(to);
       const backup = path.join(stagingDir, 'backup', rel);
       const record = { rel, to, backup: null, existed: !!st };
-      if (st && st.isFile() && !st.isSymbolicLink()) {
+      if (st?.isFile() && !st.isSymbolicLink()) {
         assertStagingSafe(backup); // KG15
         fs.mkdirSync(path.dirname(backup), { recursive: true });
         makeBackupSync(to, backup);
@@ -504,7 +496,7 @@ async function applyRepair(opts) {
       },
     );
     journal.state = 'rolled-back';
-    journal.error = String((e && e.message) || e);
+    journal.error = String(e?.message || e);
     try {
       writeJournal(journalPath, journal);
     } catch (_e2) {
@@ -549,7 +541,7 @@ async function applyRepair(opts) {
     journal.applied = applied.slice();
     journal.staged = staged.map((f) => f.rel);
     journal.skipped = skipped.slice();
-    journal.error = String((e && e.message) || e);
+    journal.error = String(e?.message || e);
     try {
       assertStagingSafe(journalPath);
       writeJournal(journalPath, journal);

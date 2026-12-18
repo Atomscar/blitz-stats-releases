@@ -187,7 +187,7 @@ function listProcessesWindows() {
       // maxBuffer: полный список процессов на загруженной машине.
       { windowsHide: true, timeout: 10000, maxBuffer: 8 * 1024 * 1024 },
       (err, stdout) => {
-        if (err) return resolve({ ok: false, error: String((err && err.message) || err) });
+        if (err) return resolve({ ok: false, error: String((err?.message) || err) });
         resolve({ ok: true, names: parseTasklistCsv(stdout) });
       },
     );

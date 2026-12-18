@@ -40,7 +40,7 @@
   function bhFdr(pvals, q) {
     const p = cleanNums(pvals);
     const qq = q == null ? 0.05 : strictNum(q);
-    if (!p || !p.length || qq == null || qq <= 0 || qq >= 1 || p.some((x) => x < 0 || x > 1))
+    if (!p?.length || qq == null || qq <= 0 || qq >= 1 || p.some((x) => x < 0 || x > 1))
       return null; // DH1404D16-ZDT05 пустой набор гипотез — null, не «успех»
     const idx = p.map((v, i) => [v, i]).sort((a, b) => a[0] - b[0]);
     let k = -1;

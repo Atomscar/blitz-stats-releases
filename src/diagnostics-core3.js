@@ -535,10 +535,10 @@ class ReportQueue {
       // неудача с сохранением записи, не падение flush.
       let resOk, resStatus, resPermanent, resRetry;
       try {
-        resOk = res && res.ok;
-        resStatus = res && res.status;
-        resPermanent = res && res.permanent;
-        resRetry = res && res.retryAfterMs;
+        resOk = res?.ok;
+        resStatus = res?.status;
+        resPermanent = res?.permanent;
+        resRetry = res?.retryAfterMs;
       } catch {
         resOk = undefined;
         resStatus = 0;

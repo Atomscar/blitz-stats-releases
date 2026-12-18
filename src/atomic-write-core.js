@@ -81,8 +81,8 @@ function resolveSymlinkTargetSync(fsImpl, filePath) {
   const seen = new Set();
   for (let i = 0; i < 40; i++) {
     let st = null;
-    try { st = fsImpl && fsImpl.lstatSync ? fsImpl.lstatSync(cur) : null; } catch (_e) { return cur; }
-    if (!st || !st.isSymbolicLink() || typeof fsImpl.readlinkSync !== 'function') return cur;
+    try { st = fsImpl?.lstatSync ? fsImpl.lstatSync(cur) : null; } catch (_e) { return cur; }
+    if (!st?.isSymbolicLink() || typeof fsImpl.readlinkSync !== 'function') return cur;
     // Петля симлинков — честный отказ: раньше после 10 шагов rename
     // молча заменял ссылку обычным файлом и заявлял успех.
     if (seen.has(cur)) {
@@ -105,8 +105,8 @@ async function resolveSymlinkTargetAsync(fsPromises, filePath) {
   const seen = new Set();
   for (let i = 0; i < 40; i++) {
     let st = null;
-    try { st = fsPromises && fsPromises.lstat ? await fsPromises.lstat(cur) : null; } catch (_e) { return cur; }
-    if (!st || !st.isSymbolicLink() || typeof fsPromises.readlink !== 'function') return cur;
+    try { st = fsPromises?.lstat ? await fsPromises.lstat(cur) : null; } catch (_e) { return cur; }
+    if (!st?.isSymbolicLink() || typeof fsPromises.readlink !== 'function') return cur;
     if (seen.has(cur)) {
       const e = new Error('atomic-write: петля символических ссылок: ' + filePath);
       e.code = 'ELOOP';
@@ -123,7 +123,7 @@ async function resolveSymlinkTargetAsync(fsPromises, filePath) {
   throw e;
 }
 function modeOf(opts) {
-  const m = opts && opts.mode;
+  const m = opts?.mode;
   if (m == null) return 0o600;
   if (!Number.isInteger(m) || m < 0 || m > 0o777) {
     const e = new TypeError('atomic-write: mode должен быть целым 0..0o777');
@@ -287,7 +287,7 @@ function fallbackWriteSync(fsImpl, filePath, buf, o, fallbackSt) {
       if (
         !fst.isFile() ||
         fst.nlink > 1 ||
-        (fallbackSt && fallbackSt.ino && fst.ino !== fallbackSt.ino)
+        (fallbackSt?.ino && fst.ino !== fallbackSt.ino)
       ) {
         const e = new Error('atomic-write: цель подменена после проверки, запись запрещена');
         e.code = 'ELOOP';

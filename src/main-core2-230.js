@@ -257,7 +257,7 @@ function coalesceSearch(map, fn, q, region, keyGen, kind) { // П23BO-FX05: kind
   const pruneCoalesce = () => {
     for (const [k, v] of map) {
       if (map.size <= 8) break;
-      if (v && v.cached) {
+      if (v?.cached) {
         map.delete(k);
         if (v.ctrl) v.ctrl.abort();
       }
@@ -274,7 +274,7 @@ function coalesceSearch(map, fn, q, region, keyGen, kind) { // П23BO-FX05: kind
     // реально переспросить WG, а не отдать ту же пустоту 45 с.
     const emptyCountedZK = r && ((Array.isArray(r.players) && !r.players.length) || (Array.isArray(r.clans) && !r.clans.length)) && (Number(r.total) > 0 || r.emptyCounted === true || r.countMismatch === true); /* DH1749D16-ZGD09 противоречивая пустота не кэшируется обычной пустой выдачей */
     const partialZEQ = r && (r.partial === true || (typeof r.message === 'string' && /Следующая страница выдачи не загрузилась|Сервер повторил страницу выдачи|Точный запрос не удался|Точный запрос вернул повреждённые данные|Точный запрос вернул пустой список/ /* DH2106D16-ZIQ05 */.test(r.message))); /* DH1519D16-ZEQ02 частичная выдача после сбоя страницы не кэшируется, повтор переспрашивает */
-    if (r && r.ok && kind !== 'members' && !emptyCountedZK && !partialZEQ) { entry.cached = cloneResult(r); entry.expiresAt = Date.now() + 45000; } // П24BK-NG05
+    if (r?.ok && kind !== 'members' && !emptyCountedZK && !partialZEQ) { entry.cached = cloneResult(r); entry.expiresAt = Date.now() + 45000; } // П24BK-NG05
     return r;
   }).finally(() => { if (!entry.cached && map.get(key) === entry) map.delete(key); pruneCoalesce(); }); // П25CN-PW02
   entry.p = p;
@@ -292,8 +292,8 @@ function ratedLeague(mm, calibrationBattlesLeft, isRecalibration) {
 const RATED_LEAGUE_RU = { Bronze: 'Бронза', Silver: 'Серебро', Gold: 'Золото', Platinum: 'Платина', Diamond: 'Бриллиантовая' };
 function buildCareer(id, info) {
   info = info && typeof info === 'object' ? info : {};
-  const all = (info.statistics && info.statistics.all) || {};
-  const rating = (info.statistics && info.statistics.rating) || {};
+  const all = (info.statistics?.all) || {};
+  const rating = (info.statistics?.rating) || {};
   // Строгий счётчик: целое >=0 (чистая числовая строка допустима), иначе
   // null — отсутствие/мусор не превращается в 0 и не склеивается строкой.
   const cnt = (v) => {
@@ -615,7 +615,7 @@ function masteryDiagShape(d, entry) {
     // LM22-230: allowlist имён полей; секретоподобные ключи не печатаются даже именами, прочие считаются.
     const ALLOWED = new Set(['tank_id', 'achievements', 'mark_of_mastery', 'markOfMastery', 'battle_life_time', 'last_battle_time', 'all', 'statistics', 'name', 'tier', 'type', 'nation']);
     const allKeys = Object.keys(first); const keys = allKeys.filter((k) => ALLOWED.has(k)).slice(0, 8); const other = allKeys.length - keys.length;
-    return (Array.isArray(d && d.data) ? 'массив' : 'объект') + ': ' + keys.join(',') + (other > 0 ? ' (+' + other + ' прочих)' : '') + (first.achievements ? ' [+achievements]' : ' [НЕТ achievements]');
+    return (Array.isArray(d?.data) ? 'массив' : 'объект') + ': ' + keys.join(',') + (other > 0 ? ' (+' + other + ' прочих)' : '') + (first.achievements ? ' [+achievements]' : ' [НЕТ achievements]');
   } catch (e) { return null; }
 }
 function blitzkitTankIcon(id, size) {
@@ -630,7 +630,7 @@ function blitzkitTankIcon(id, size) {
 function trackingTotals(career) {
   // П25CR-QC01: неизвестный счётчик базы — null, не 0 базы.
   const t = (v) => (Number.isSafeInteger(v) && v >= 0 ? v : null);
-  return { battles: t(career && career.regularBattles), wins: t(career && career.wins), losses: t(career && career.losses), damage: t(career && career.damageDealt) }; /* DH1206D16-ZCG05 база несёт поражения для совместного капа дельты */
+  return { battles: t(career?.regularBattles), wins: t(career?.wins), losses: t(career?.losses), damage: t(career?.damageDealt) }; /* DH1206D16-ZCG05 база несёт поражения для совместного капа дельты */
 }
 // Per-field delta: undefined when either side lacks the value (field not
 // returned by the API, or snapshot taken before 2.1.7 requested it) —
@@ -645,17 +645,17 @@ const DEFAULT_TRACKING_COLUMNS = ['battles', 'winrate', 'wins', 'damage'];
 const AVERAGES_TTL_MS = 7 * 24 * 3600 * 1000;
 const BLITZKIT_AVERAGES_URL = 'https://blitz-stats.pages.dev/assets/averages.pb';
 function averagesFromCompact(doc) {
-  if (!P1Features || !P1Features.averagesFromJson) return null;
+  if (!P1Features?.averagesFromJson) return null;
   const av = P1Features.averagesFromJson(doc);
-  return av && av.ok ? av : null;
+  return av?.ok ? av : null;
 }
 function duoSideTotals(careerIn, baseIn) {
   const sgZIU = (o, k) => { try { return o == null ? undefined : o[k]; } catch (_e) { return undefined; } }; const career = careerIn && typeof careerIn === 'object' ? { regularBattles: sgZIU(careerIn, 'regularBattles'), wins: sgZIU(careerIn, 'wins'), losses: sgZIU(careerIn, 'losses'), damageDealt: sgZIU(careerIn, 'damageDealt') } : careerIn; const base = baseIn && typeof baseIn === 'object' ? { battles: sgZIU(baseIn, 'battles'), wins: sgZIU(baseIn, 'wins'), losses: sgZIU(baseIn, 'losses'), damage: sgZIU(baseIn, 'damage') } : baseIn; /* DH2114D16-ZIU04 снимок полей безопасным чтением */
   // П26DJ-RY17: счётчики только целые неотрицательные, дробные — противоречие.
-  const counters = [career && career.regularBattles, career && career.wins, career && career.losses, career && career.damageDealt, base && base.battles, base && base.wins, base && base.losses, base && base.damage]; /* DH1206D16-ZCG05 */
+  const counters = [career?.regularBattles, career?.wins, career?.losses, career?.damageDealt, base?.battles, base?.wins, base?.losses, base?.damage]; /* DH1206D16-ZCG05 */
   if (counters.some((v) => v != null && (!Number.isInteger(v) || v < 0)))
     return { battles: null, wins: null, damage: null, winrate: null, avgDamage: null, contradiction: true, contradictionNote: 'Цифры карьеры расходятся с базой взвода (счётчики не целые) — итог не считается, начните парную сессию заново.' };
-  const v = Pm228.deltaView({ battles: (career && career.regularBattles) || 0, wins: (career && career.wins) || 0, losses: career && career.losses != null ? career.losses : null, damage: (career && career.damageDealt) || 0 }, base || {}); // ПМ clamp /* DH1206D16-ZCG05 */
+  const v = Pm228.deltaView({ battles: (career?.regularBattles) || 0, wins: (career?.wins) || 0, losses: career && career.losses != null ? career.losses : null, damage: (career?.damageDealt) || 0 }, base || {}); // ПМ clamp /* DH1206D16-ZCG05 */
   return { battles: v.battles, wins: v.wins, damage: v.damage, winrate: v.winrate, avgDamage: v.avgDamage, contradiction: v.contradiction, contradictionNote: v.note };
 }
 // biome-ignore format: экспорт уплотнён (лимит ≤600).

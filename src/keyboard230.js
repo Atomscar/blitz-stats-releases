@@ -114,7 +114,7 @@ function printWithResult(wc, d) {
     note(e);
     if (typeof d?.onPrintResult === 'function') {
       try {
-        d.onPrintResult(false, String((e && e.message) || e), false);
+        d.onPrintResult(false, String(e?.message || e), false);
       } catch (e2) {
         note(e2);
       }

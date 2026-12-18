@@ -70,7 +70,7 @@ function hasDuplicateJsonKeys(text) {
       let j = i;
       while (j < text.length && /\s/.test(text[j])) j++;
       const top = overflow.length ? overflow[overflow.length - 1] : stack[stack.length - 1];
-      const topKeys = top instanceof Set ? top : top && top.obj ? top.keys : null;
+      const topKeys = top instanceof Set ? top : top?.obj ? top.keys : null;
       if (text[j] === ':' && topKeys) {
         if (topKeys.has(s)) return true;
         topKeys.add(s);

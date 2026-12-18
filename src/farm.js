@@ -39,8 +39,8 @@ function xpPerBattle(tankStats) {
   }
 }
 function xpPerBattleInner(tankStats) {
-  const b = num(tankStats && tankStats.battles);
-  const xp = num(tankStats && tankStats.xp);
+  const b = num(tankStats?.battles);
+  const xp = num(tankStats?.xp);
   if (!b || b > 10000000 || xp == null) return null; // GJ10: lifetime-кап
   if (xp / b > MAX_XP_PER_BATTLE) return null;
   return xp > 0 ? Math.max(1, Math.round(xp / b)) : 0; // опыт выше нуля не печатается нулём

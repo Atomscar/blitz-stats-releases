@@ -70,7 +70,7 @@ function hasSymlinkComponent(root, target) {
   if (rel === '..' || rel.startsWith('..' + path.sep)) return false;
   // KA21-230: сам корень-симлинк/junction — тоже компонент цепочки.
   const rootSt = lstatSafe(path.resolve(root));
-  if (rootSt && rootSt.isSymbolicLink()) return true;
+  if (rootSt?.isSymbolicLink()) return true;
   if (!rel) return false;
   let cur = path.resolve(root);
   for (const seg of rel.split(path.sep)) {
@@ -492,7 +492,7 @@ async function writeAsar(outPath, entries, opts) {
     for (const name of Object.keys(node.files)) {
       const rel = prefix ? prefix + '/' + name : name;
       const child = node.files[name];
-      if (child && child.files) {
+      if (child?.files) {
         prune(child, rel);
         if (!Object.keys(child.files).length) delete node.files[name];
       } else if (!seenPaths.has(rel)) {
@@ -574,7 +574,7 @@ function hasDuplicateJsonKeys(text) {
       let k = j + 1;
       while (k < text.length && /\s/.test(text[k])) k++;
       const top = stack[stack.length - 1];
-      if (top && top.obj && text[k] === ':') {
+      if (top?.obj && text[k] === ':') {
         let key;
         try {
           key = JSON.parse(text.slice(i, j + 1));

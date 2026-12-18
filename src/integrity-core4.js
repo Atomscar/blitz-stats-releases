@@ -371,8 +371,8 @@ async function fetchRangeChecked(fetchRange, url, start, end, timeoutMs) {
     }
   } catch (e) {
     // IO33-230: вызывающий различает ошибки по code — голый throw из fetchRange получает код, исходный код сохраняется.
-    if (e && e.code) throw e;
-    const err = new Error('Range-запрос упал: ' + String((e && e.message) || e));
+    if (e?.code) throw e;
+    const err = new Error('Range-запрос упал: ' + String(e?.message || e));
     err.code = 'range-fetch-failed';
     throw err;
   }

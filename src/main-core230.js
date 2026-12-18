@@ -185,13 +185,13 @@ function clampWidgetPos(pRaw, wRaw, hRaw, displays) {
   const p = { x: geoGet(pRaw, 'x'), y: geoGet(pRaw, 'y') }; const w = geoNum(wRaw); const h = geoNum(hRaw);
   if (!Number.isFinite(p.x) || !Number.isFinite(p.y) || !Number.isFinite(w) || !Number.isFinite(h) || w <= 0 || h <= 0 || !Array.isArray(displays)) return null;
   for (const d of displays) {
-    let wa = null; try { wa = geoWa(d && d.workArea); } catch { wa = null; }
+    let wa = null; try { wa = geoWa(d?.workArea); } catch { wa = null; }
     if (!wa) continue;
     if (p.x >= wa.x - w + 40 && p.x <= wa.x + wa.width - 40 && p.y >= wa.y - h + 20 && p.y <= wa.y + wa.height - 20) {
       return geoBoundPos({ x: Math.max(wa.x, Math.min(wa.x + wa.width - w, p.x)), y: Math.max(wa.y, Math.min(wa.y + wa.height - h, p.y)) });
     }
   }
-  if (displays.some((d) => { try { return geoWaBogusOffset(d && d.workArea); } catch { return false; } })) {
+  if (displays.some((d) => { try { return geoWaBogusOffset(d?.workArea); } catch { return false; } })) {
     const wa = { x: 0, y: 0, width: 1920, height: 1040 }; /* DH2239D16-ZJW03 астрономическая workArea — не экран, спасение в дефолтную область как сетка, не позиция 1e9 */
     return geoBoundPos({ x: Math.max(wa.x, Math.min(wa.x + Math.max(0, wa.width - w), p.x)), y: Math.max(wa.y, Math.min(wa.y + Math.max(0, wa.height - h), p.y)) });
   }
@@ -210,8 +210,8 @@ function clampWidgetPosNearest(pRaw, wRaw, hRaw, displays) {
   // событие соседнего монитора не должно прыгать видимым окном.
   // Покрытие проверяем точно: режем прямоугольник краями всех workArea,
   // центр каждой ячейки обязан лежать хоть в одной workArea.
-  let areas = displays.map((d) => { try { return geoWa(d && d.workArea); } catch { return null; } }).filter(Boolean);
-  if (!areas.length && displays.some((d) => { try { return geoWaBogusOffset(d && d.workArea); } catch { return false; } })) areas = [{ x: 0, y: 0, width: 1920, height: 1040 }]; /* DH2239D16-ZJW03 */
+  let areas = displays.map((d) => { try { return geoWa(d?.workArea); } catch { return null; } }).filter(Boolean);
+  if (!areas.length && displays.some((d) => { try { return geoWaBogusOffset(d?.workArea); } catch { return false; } })) areas = [{ x: 0, y: 0, width: 1920, height: 1040 }]; /* DH2239D16-ZJW03 */
   // П28JG-ZQ01: при p.x+w===p.x (шаг double шире окна) ячейки
   // схлопываются и covered вакуумно true — покрытие не проверяем,
   // идём в кламп к ближайшему живому дисплею.
@@ -253,7 +253,7 @@ function clampWidgetPosForDisplay(pRaw, wRaw, hRaw, displays, target) {
   const p = { x: geoGet(pRaw, 'x'), y: geoGet(pRaw, 'y') };
   const w = geoNum(wRaw); const h = geoNum(hRaw);
   let wa = null;
-  try { wa = geoWa(target && target.workArea); } catch { wa = null; }
+  try { wa = geoWa(target?.workArea); } catch { wa = null; }
   if (union && wa && Number.isFinite(p.x) && Number.isFinite(p.y) && union.x === Math.round(p.x) && union.y === Math.round(p.y)
     && p.x + w > wa.x && p.x < wa.x + wa.width && p.y + h > wa.y && p.y < wa.y + wa.height) return union;
   return clampWidgetPosNearest(pRaw, wRaw, hRaw, [target]);
@@ -301,7 +301,7 @@ function sessionStreak(battles) {
   // боя по id/at — один бой, будущее серию не образует, хронология по
   // at. Записи без id и at (голый {win}) не дедупятся и не сортируются.
   const atMsOf = (b) => {
-    const v = b && b.at;
+    const v = b?.at;
     if (typeof v === 'number' && Number.isFinite(v) && v > 0) return Math.round(v < 100000000000 ? v * 1000 : v);
     if (typeof v === 'string' && v.trim()) {
       const n0 = /^\d+(\.\d+)?$/.test(v.trim()) ? Number(v.trim()) : Date.parse(v.trim());
@@ -395,7 +395,7 @@ const { isStoreLike, assignStoreSafe, STORE_SCHEMA_VERSION, migrateStore, defaul
 // never relabelled as a key problem.
 function wgApiErrorMessage(d, what) {
   // ПDX29-wgapi: error бывает строкой, message — в нижнем регистре.
-  const rawErr = d && d.error;
+  const rawErr = d?.error;
   const e = rawErr && typeof rawErr === 'object' ? rawErr : {};
   const code = Number.isInteger(e.code) ? String(e.code) : typeof e.code === 'string' && /^\+?\d+$/.test(e.code.trim()) ? e.code.trim().replace(/^\+/, '').replace(/^0+(?=\d)/, '') : ''; /* DH1519D16-ZEQ08 код только целый/цифровая строка, массив не коэрсится в 407 */
   const msgRaw = typeof rawErr === 'string' ? rawErr : typeof e.message === 'string' ? e.message : ''; /* DH1519D16-ZEQ08 message только строка */
@@ -430,18 +430,18 @@ function wgApiErrorMessage(d, what) {
 // «лимит» — определяется по сути, а не одной фразой. kind попадает в
 // store.lastApiError и показывается в UI вместе с баннером
 // «Показаны данные от HH:MM».
-function wgApiBodyError(d, what) { const rawErr = d && d.error; const e = rawErr && typeof rawErr === 'object' ? rawErr : {}; const err = new Error(wgApiErrorMessage(d, what)); const token = (typeof rawErr === 'string' ? rawErr : typeof e.message === 'string' ? e.message : '').trim().toUpperCase(); /* DH1519D16-ZEQ08 */ if (/^[A-Z][A-Z0-9_]{2,63}$/.test(token)) err.wgErrorMessage = token; const codeNum = Number.isInteger(e.code) ? e.code : typeof e.code === 'string' && /^\+?\d+$/.test(e.code.trim()) ? Number(e.code.trim()) : NaN; if (Number.isInteger(codeNum) && codeNum >= 100 && codeNum <= 599) err.wgErrorCode = codeNum; if (typeof e.field === 'string' && /^[A-Za-z][A-Za-z0-9_.-]{0,63}$/.test(e.field.trim())) err.wgErrorField = e.field.trim(); /* DH1334D16-ZDK02 код WG тела — не HTTP-статус */ const raSec = typeof e.retry_after === 'number' ? e.retry_after : typeof e.retry_after === 'string' && /^\d+(\.\d+)?$/.test(e.retry_after.trim()) ? Number(e.retry_after.trim()) : NaN; if (Number.isFinite(raSec) && raSec >= 0) err.retryAfterMs = Math.min(raSec * 1000, 300000); err.wgBodyError = true; return err; } // ПDH1149D16-ZCF01 типизированная ошибка телом: токен/код/retry_after доходят до классификатора и паузы
+function wgApiBodyError(d, what) { const rawErr = d?.error; const e = rawErr && typeof rawErr === 'object' ? rawErr : {}; const err = new Error(wgApiErrorMessage(d, what)); const token = (typeof rawErr === 'string' ? rawErr : typeof e.message === 'string' ? e.message : '').trim().toUpperCase(); /* DH1519D16-ZEQ08 */ if (/^[A-Z][A-Z0-9_]{2,63}$/.test(token)) err.wgErrorMessage = token; const codeNum = Number.isInteger(e.code) ? e.code : typeof e.code === 'string' && /^\+?\d+$/.test(e.code.trim()) ? Number(e.code.trim()) : NaN; if (Number.isInteger(codeNum) && codeNum >= 100 && codeNum <= 599) err.wgErrorCode = codeNum; if (typeof e.field === 'string' && /^[A-Za-z][A-Za-z0-9_.-]{0,63}$/.test(e.field.trim())) err.wgErrorField = e.field.trim(); /* DH1334D16-ZDK02 код WG тела — не HTTP-статус */ const raSec = typeof e.retry_after === 'number' ? e.retry_after : typeof e.retry_after === 'string' && /^\d+(\.\d+)?$/.test(e.retry_after.trim()) ? Number(e.retry_after.trim()) : NaN; if (Number.isFinite(raSec) && raSec >= 0) err.retryAfterMs = Math.min(raSec * 1000, 300000); err.wgBodyError = true; return err; } // ПDH1149D16-ZCF01 типизированная ошибка телом: токен/код/retry_after доходят до классификатора и паузы
 function classifyApiError(err, data) {
-  const rawErr = data && data.error;
+  const rawErr = data?.error;
   const e = rawErr && typeof rawErr === 'object' ? rawErr : {};
   const errWgRaw = err && typeof err.wgErrorMessage === 'string' ? err.wgErrorMessage.trim().toUpperCase() : '';
   const errWg = /^[A-Z][A-Z0-9_]{2,63}$/.test(errWgRaw) ? errWgRaw : ''; // П25DG-RP02
   const msg = (typeof rawErr === 'string' ? rawErr : typeof e.message === 'string' && e.message ? e.message : errWg).trim().toUpperCase(); /* DH1519D16-ZEQ08 */
-  if (String((err && err.code) || '') === 'ABORT_ERR' || ((err && err.name === 'AbortError') && !/timeout|timed out/i.test(String((err && err.message) || '')))) return 'aborted'; /* DH1519D16-ZEQ07 AbortError по имени — отмена независимо от текста браузера; внутренний таймаут назван timeout в сообщении */
-  const code = Number.isInteger(e.code) ? String(e.code) : typeof e.code === 'string' && /^\+?\d+$/.test(e.code.trim()) ? e.code.trim().replace(/^\+/, '').replace(/^0+(?=\d)/, '') : Number.isInteger(err && err.wgErrorCode) ? String(err.wgErrorCode) : typeof (err && err.wgErrorCode) === 'string' && /^\+?\d+$/.test(err.wgErrorCode.trim()) ? err.wgErrorCode.trim().replace(/^\+/, '').replace(/^0+(?=\d)/, '') : ''; /* DH1519D16-ZEQ08 код тела только целый/цифровая строка */
+  if (String((err?.code) || '') === 'ABORT_ERR' || ((err && err.name === 'AbortError') && !/timeout|timed out/i.test(String((err?.message) || '')))) return 'aborted'; /* DH1519D16-ZEQ07 AbortError по имени — отмена независимо от текста браузера; внутренний таймаут назван timeout в сообщении */
+  const code = Number.isInteger(e.code) ? String(e.code) : typeof e.code === 'string' && /^\+?\d+$/.test(e.code.trim()) ? e.code.trim().replace(/^\+/, '').replace(/^0+(?=\d)/, '') : Number.isInteger(err?.wgErrorCode) ? String(err.wgErrorCode) : typeof (err?.wgErrorCode) === 'string' && /^\+?\d+$/.test(err.wgErrorCode.trim()) ? err.wgErrorCode.trim().replace(/^\+/, '').replace(/^0+(?=\d)/, '') : ''; /* DH1519D16-ZEQ08 код тела только целый/цифровая строка */
   if (/^REQUEST_LIMIT_EXCEEDED(_[A-Z0-9]+)*$/.test(msg)) return 'rate-limit'; // П29RR29-RR02
-  if (msg === 'INVALID_APPLICATION_ID' || msg === 'APPLICATION_ID_NOT_SPECIFIED' || msg === 'INVALID_ACCESS_TOKEN' || /ACCESS_TOKEN/.test(msg) || (code === '407' && (typeof e.field === 'string' ? e.field : typeof (err && err.wgErrorField) === 'string' ? err.wgErrorField : '').trim().toLowerCase() === 'application_id') /* DH1519D16-ZEQ08 */ /* DH1334D16-ZDK02 */ /* П28NM28-NM07 */) return 'bad-key'; // П28LP28-LP02 битый ключ раньше кода 504, как classifyError/wgApiErrorMessage
-  const phraseZCF = String((err && err.message) || ''); // ПDH1149D16-ZCF01 русская фраза wgApiErrorMessage вид не теряет
+  if (msg === 'INVALID_APPLICATION_ID' || msg === 'APPLICATION_ID_NOT_SPECIFIED' || msg === 'INVALID_ACCESS_TOKEN' || /ACCESS_TOKEN/.test(msg) || (code === '407' && (typeof e.field === 'string' ? e.field : typeof (err?.wgErrorField) === 'string' ? err.wgErrorField : '').trim().toLowerCase() === 'application_id') /* DH1519D16-ZEQ08 */ /* DH1334D16-ZDK02 */ /* П28NM28-NM07 */) return 'bad-key'; // П28LP28-LP02 битый ключ раньше кода 504, как classifyError/wgApiErrorMessage
+  const phraseZCF = String((err?.message) || ''); // ПDH1149D16-ZCF01 русская фраза wgApiErrorMessage вид не теряет
   if (/^Wargaming API временно ограничило запросы/.test(phraseZCF)) return 'rate-limit'; // ПDH1149D16-ZCF01
   if (/^Ключ Wargaming API неверный или отозван/.test(phraseZCF)) return 'bad-key'; // ПDH1149D16-ZCF01
   if (msg === 'SOURCE_NOT_AVAILABLE' || code === '504') return 'api-down'; // П27HP-ZE03/ZE10 код тела раньше статуса
@@ -449,9 +449,9 @@ function classifyApiError(err, data) {
   // fetchJson кладёт статус в err.statusCode и в текст 'HTTP NNN'.
   // Раньше 429 шёл в api-down, а 404/401 и любая неизвестная ошибка —
   // в no-network («Нет сети» при JSON-парсе или 404).
-  const m = String((err && err.message) || '');
+  const m = String((err?.message) || '');
   // П25DG-RP02: статус — только целое 100–599 одинаково во всех классификаторах; дробный statusCode статусом не является.
-  const httpStatus = (err && err.wgBodyError) ? 0 : (err && ((Number.isInteger(err.statusCode) /* DH1334D16-ZDK02 тело WG не HTTP */ && err.statusCode >= 100 && err.statusCode <= 599) || (typeof err.statusCode === 'string' && /^\d{3}$/.test(err.statusCode.trim()) && Number(err.statusCode.trim()) >= 100 && Number(err.statusCode.trim()) <= 599))) ? Number(String(err.statusCode).trim()) : (function () { const mm = /HTTP (\d{3})(?!\d|\.\d)/i.exec(m); const v = mm ? parseInt(mm[1], 10) : 0; return v >= 100 && v <= 599 ? v : 0; })(); // П28MD28-MG03 строковый/текстовый статус вне 100-599 и дробный — не HTTP
+  const httpStatus = (err?.wgBodyError) ? 0 : (err && ((Number.isInteger(err.statusCode) /* DH1334D16-ZDK02 тело WG не HTTP */ && err.statusCode >= 100 && err.statusCode <= 599) || (typeof err.statusCode === 'string' && /^\d{3}$/.test(err.statusCode.trim()) && Number(err.statusCode.trim()) >= 100 && Number(err.statusCode.trim()) <= 599))) ? Number(String(err.statusCode).trim()) : (function () { const mm = /HTTP (\d{3})(?!\d|\.\d)/i.exec(m); const v = mm ? parseInt(mm[1], 10) : 0; return v >= 100 && v <= 599 ? v : 0; })(); // П28MD28-MG03 строковый/текстовый статус вне 100-599 и дробный — не HTTP
   if (err instanceof SyntaxError || /не JSON|непонятный ответ|Unexpected token|is not valid JSON/i.test(m)) return 'api-error'; // парс — не сеть
   if (httpStatus === 429) return 'rate-limit';
   if (httpStatus === 408) return 'timeout'; // П26EJ-UV05: 408 — таймаут в обоих классификаторах
@@ -460,15 +460,15 @@ function classifyApiError(err, data) {
   if (httpStatus >= 400) return 'api-error'; // 404 и прочие 4xx — ошибка API, не «нет сети»
   // DH1449-IT03: Chromium-коды системного стека и err.code — та же сеть,
   // что ENOTFOUND primary; битое gzip-тело — не «Ошибка Wargaming API».
-  const errCode = String((err && err.code) || '');
+  const errCode = String((err?.code) || '');
   if (/bad compressed body/i.test(m)) return 'api-error';
-  if (String((err && err.code) || '') === 'ABORT_ERR' || ((err && err.name === 'AbortError') && !/timeout|timed out/i.test(m))) return 'aborted'; /* DH1519D16-ZEQ07 */
-  if ((err && err.name === 'TimeoutError') || /ETIMEDOUT|ERR_TIMED_OUT|timeout|timed out/i.test(m) || /^(ETIMEDOUT|ERR_TIMED_OUT)$/.test(String((err && err.code) || ''))) return 'timeout'; // П27HP-ZE03 + П28MD28-MG02 AbortError/код — таймаут, паритет classifyError/web
+  if (String((err?.code) || '') === 'ABORT_ERR' || ((err && err.name === 'AbortError') && !/timeout|timed out/i.test(m))) return 'aborted'; /* DH1519D16-ZEQ07 */
+  if ((err && err.name === 'TimeoutError') || /ETIMEDOUT|ERR_TIMED_OUT|timeout|timed out/i.test(m) || /^(ETIMEDOUT|ERR_TIMED_OUT)$/.test(String((err?.code) || ''))) return 'timeout'; // П27HP-ZE03 + П28MD28-MG02 AbortError/код — таймаут, паритет classifyError/web
   if (/ENOTFOUND|EAI_AGAIN|ECONNREFUSED|ECONNRESET|EPIPE|socket hang up|ERR_NETWORK|ENETUNREACH|EHOSTUNREACH/i.test(m)) return 'no-network';
   if (/^(ERR_CERT|ERR_NAME_NOT_RESOLVED|ERR_INTERNET_DISCONNECTED|ERR_PROXY|ERR_TUNNEL|ERR_SSL|ERR_BAD_SSL|ERR_CONNECTION|ERR_ADDRESS|ERR_TIMED_OUT|ERR_ABORTED)/.test(errCode)) return 'no-network';
   if (/^(ENOTFOUND|EAI_AGAIN|ECONNREFUSED|ECONNRESET|ETIMEDOUT|EPIPE|ENETUNREACH|EHOSTUNREACH)$/.test(errCode)) return 'no-network'; // П26EJ-UV04: код Node только в err.code
   if (/net::ERR_(CERT|NAME_NOT_RESOLVED|INTERNET_DISCONNECTED|PROXY|TUNNEL|SSL|BAD_SSL|CONNECTION|ADDRESS|TIMED_OUT|ABORTED)/i.test(m)) return 'no-network';
-  if (data && data.status && data.status !== 'ok') return 'api-error';
+  if (data?.status && data.status !== 'ok') return 'api-error';
   if (err) return 'api-error'; // неизвестная ошибка — НЕ «нет сети», а ошибка API
   return 'api-error';
 }
