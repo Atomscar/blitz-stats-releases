@@ -167,7 +167,7 @@ test('LO01: закодированный traversal вне renderer отклон�
 test('LO02-LO04: единый гейт !app.isPackaged на env-переопределения', () => {
   assert.ok(
     main.includes(
-      'function testOverride(name) { return app.isPackaged ? undefined : process.env[name]; }',
+      "function testOverride(name) { return app.isPackaged ? (name === 'BLITZ_TEST_WIDGET_EMPTY' ? WIDGET_EMPTY_HOOK : undefined) : process.env[name]; }",
     ),
   );
   assert.equal((main.match(/BLITZ_TEST_AI_GATEWAY_URL \|\| AI_GATEWAY_URL/g) || []).length, 0);

@@ -4,7 +4,7 @@
 // BLITZ_TEST_WIDGET_EMPTY=1: приложение само ставит фейковое состояние
 // (пустая сессия, 0 боёв) и меряет 18 комбинаций виджета
 // (compact/medium/wide x small/medium/large x tanks/session), пишет
-// строки [EMPTY] в stdout и скриншоты в C:\tmp\widget-empty.
+// строки [EMPTY] в stdout и скриншоты в %TEMP%\widget-empty (os.tmpdir).
 // Ключ Wargaming НЕ нужен, секретов нет.
 // Использование: node test-widget.js  (требуется @playwright/test)
 //   BLITZ_EXE — путь к установленному exe (по умолчанию Program Files)

@@ -34,13 +34,18 @@ test('ПБК2: packaged purge BLITZ_* (фаза23-C: и BLITZ_PERF/BLITZ_SHOTS) 
   const purgeIdx = main.indexOf(
     "k.startsWith('BLITZ_') && (BLITZ_E2E_MODE || k !== 'BLITZ_ENABLE_SANDBOX')",
   );
-  const firstHookIdx = main.search(/process\.env\.BLITZ_TEST_[A-Z_]/);
   assert.ok(purgeIdx > 0, 'purge найден в main.js');
-  // Ф31: прямых чтений process.env.BLITZ_TEST_* нет — хуки только через
-  // testOverride (packaged: undefined), определённый после purge.
+  // Ф31+Ф57-P: прямых чтений process.env.BLITZ_TEST_* нет, кроме одного
+  // захвата BLITZ_TEST_WIDGET_EMPTY точным '1' до purge (allowlist smoke
+  // установленного exe, как BLITZ_E2E); остальные хуки — только через
+  // testOverride после purge, в packaged undefined.
+  const directReads = [...main.matchAll(/process\.env\.(BLITZ_TEST_[A-Z_]+)/g)].map((m) => m[1]);
+  assert.deepEqual(directReads, ['BLITZ_TEST_WIDGET_EMPTY'], 'прямое чтение только allowlist-хука');
   assert.ok(
-    firstHookIdx === -1 || firstHookIdx > purgeIdx,
-    'purge раньше первого process.env.BLITZ_TEST_*',
+    main.includes(
+      "const WIDGET_EMPTY_HOOK = process.env.BLITZ_TEST_WIDGET_EMPTY === '1' ? '1' : undefined;",
+    ),
+    'захват только точным 1, значение дальше не используется как адрес/путь',
   );
   assert.ok(main.indexOf('function testOverride') > purgeIdx, 'testOverride после purge');
   const purgeLine = main.slice(main.lastIndexOf('\n', purgeIdx) + 1, main.indexOf('\n', purgeIdx));

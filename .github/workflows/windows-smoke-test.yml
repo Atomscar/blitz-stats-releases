@@ -286,4 +286,4 @@ jobs:
             win-smoke-results/
             tools/win-smoke-test/smoke-e2e-report.json
             tools/win-smoke-test/test-results/
-            C:/tmp/widget-empty/
+            C:/Users/*/AppData/Local/Temp/widget-empty/

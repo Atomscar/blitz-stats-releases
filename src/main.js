@@ -32,14 +32,14 @@ const AUDIT_ERRS_JS = "if (!window.__errsInstalled) { window.__errsInstalled = t
 // enableNodeCompileCache читает BLITZ_DISABLE_COMPILE_CACHE, чужой env
 // покупателя не должен действовать раньше гейта (повторная вычистка ниже
 // идемпотентна и страхует остальные чтения).
-const BLITZ_E2E_MODE = process.env.BLITZ_E2E === '1'; // Ф45-B buyer #32: единственный packaged-доступный тестовый флаг, точное '1'; захватывается ДО вычистки BLITZ_* ниже и дальше живёт только константой — env (в т.ч. BLITZ_TEST_* адреса/ключи и BLITZ_ENABLE_SANDBOX) в packaged вычищается как раньше, testOverride не открывается. Режим только гасит фоновую сеть/updater/трей/диалоги и гарантирует главное окно (см. гейты BLITZ_E2E_MODE по файлу); обычному покупателю без флага поведение не меняется.
+const BLITZ_E2E_MODE = process.env.BLITZ_E2E === '1'; const WIDGET_EMPTY_HOOK = process.env.BLITZ_TEST_WIDGET_EMPTY === '1' ? '1' : undefined; // Ф45-B/Ф57-P: оба флага — точное '1', захват ДО вычистки BLITZ_* ниже, дальше только константы; env в packaged вычищается как раньше. E2E гасит фоновую сеть/updater/трей/диалоги и гарантирует окно; WIDGET_EMPTY — единственный allowlist testOverride в packaged (smoke установленного exe, свежий store), адреса/ключи не открывает.
 try { const __appQO = require('electron').app; if (__appQO?.isPackaged) { for (const k of Object.keys(process.env)) { if (k.startsWith('BLITZ_') && (BLITZ_E2E_MODE || k !== 'BLITZ_ENABLE_SANDBOX')) delete process.env[k]; } } } catch (e) { noteSwallowedError(e); }
 const Startup230 = require('./startup230.js'); try { Startup230.enableNodeCompileCache({ dir: require('node:path').join(require('electron').app.getPath('userData'), 'compile-cache') }); } catch (e) { noteSwallowedError(e); } const { performance } = require('node:perf_hooks'); // 2.3.0 п.155: compile cache до остальных локальных require
 performance.mark('blitz-start');
 // 2.2.6 smoke #9 (11 Dec 2026): ранний лог запуска — если Playwright снова
 // зависнет на electron.launch, в логе будет видно, дошёл ли main.js до старта.
 try { console.log('[BOOT] Blitz Stats main.js start pid=' + process.pid + ' platform=' + process.platform); } catch (e) { noteSwallowedError(e);}
-const { app, BrowserWindow, ipcMain, dialog, globalShortcut, Tray, Menu, clipboard, ClipboardItem, nativeImage, shell, screen, safeStorage, crashReporter, session, nativeTheme, powerMonitor, utilityProcess, desktopCapturer, net: electronNet } = require('electron'); if (app.isPackaged) { for (const k of Object.keys(process.env)) { if (k.startsWith('BLITZ_') && (BLITZ_E2E_MODE || k !== 'BLITZ_ENABLE_SANDBOX')) delete process.env[k]; } } // safeStorage — шифрование ключей (dev-security P0); ПБК2-230 + фаза23-C: упакованная сборка вычищает все BLITZ_* (кроме BLITZ_ENABLE_SANDBOX — только усиливает песочницу) ДО первого чтения и загрузки остальных модулей: BLITZ_TEST_* (FEED_URL/ICON_CMD/INTEGRITY_PUBKEY/AI_GATEWAY_URL) и нетестовые BLITZ_PERF/BLITZ_SHOTS, чьи TEST ONLY блоки перезаписывали apiKey/аккаунт/сессию и закрывали приложение, с ПК покупателя не действуют; dev/xvfb хуки сохраняют; main не растёт — одна строка
+const { app, BrowserWindow, ipcMain, dialog, globalShortcut, Tray, Menu, clipboard, ClipboardItem, nativeImage, shell, screen, safeStorage, crashReporter, session, nativeTheme, powerMonitor, utilityProcess, desktopCapturer, net: electronNet } = require('electron'); if (app.isPackaged) { for (const k of Object.keys(process.env)) { if (k.startsWith('BLITZ_') && (BLITZ_E2E_MODE || k !== 'BLITZ_ENABLE_SANDBOX')) delete process.env[k]; } } // ПБК2-230+Ф23-C: packaged вычищает все BLITZ_* (кроме BLITZ_ENABLE_SANDBOX — только усиливает песочницу) до чтений/модулей: BLITZ_TEST_* и BLITZ_PERF/BLITZ_SHOTS у покупателя не действуют, dev/xvfb хуки сохраняются; одна строка — main не растёт
 const path = require('node:path');
 const fs = require('node:fs');
 // Распил main.js порция 1 (2.3.0): чистые функции/константы — в
@@ -184,11 +184,11 @@ const parseJsonSafe = (s) => { try { return JSON.parse(s); } catch (_e) { return
 // 2.2.6 (D-M1, Q02): тестовый режим (любой BLITZ_TEST_*) — диалоги об ошибках и перезагрузке в нём не показываются, чтобы автотесты под
 // xvfb не висели в ожидании клика.
 function isTestMode() { try { return BLITZ_E2E_MODE || (!app.isPackaged && Object.keys(process.env).some((k) => k.indexOf('BLITZ_TEST') === 0)); } catch (e) { return BLITZ_E2E_MODE; } } /* Ф45-B: в e2e модальные диалоги/отчёты подавлены тем же гейтом; адреса/ключи по-прежнему только testOverride вне packaged */ /* DH1926D16-ZHM02 тестовый режим в packaged не включается средой */
-// DH1714-LO02–LO04: единый гейт тестовых env-переопределений адресов,
-// ключей и mock-режимов — только вне packaged. Env вычищается при старте
-// упакованной сборки, но каждое место использования обязано быть закрыто
-// само: env, заданный после старта, packaged не подменяет.
-function testOverride(name) { return app.isPackaged ? undefined : process.env[name]; }
+// DH1714-LO02–LO04 + Ф57-P: единый гейт тестовых env-переопределений:
+// вне packaged — все, в packaged поименно только BLITZ_TEST_WIDGET_EMPTY
+// (захваченная константа, точное '1', smoke установленного exe); адреса,
+// ключи и mock-режимы в packaged по-прежнему undefined, env вычищен.
+function testOverride(name) { return app.isPackaged ? (name === 'BLITZ_TEST_WIDGET_EMPTY' ? WIDGET_EMPTY_HOOK : undefined) : process.env[name]; }
 function setTestOverride(name, value) { if (!app.isPackaged) process.env[name] = value; } /* DH1926D16-ZHM02 запись тестового env в packaged запрещена */
 function aiGatewayUrl() { return testOverride('BLITZ_TEST_AI_GATEWAY_URL') || AI_GATEWAY_URL; }
 // 2.2.6 (D-M1, Q02): было ли создано хоть одно окно — для диалога «Приложение не запустилось» (ставится в createMainWindow /
@@ -19432,7 +19432,7 @@ app.whenReady().then(() => {
     }, 2000);
   }
 
-  if (testOverride('BLITZ_TEST_WIDGET_EMPTY')) {
+  if (testOverride('BLITZ_TEST_WIDGET_EMPTY') && (!app.isPackaged || (!store.account && !store.settings.apiKey))) { // Ф57-P: фейковый сид в packaged только на свежем store smoke; аккаунт/ключ покупателя не затираются, без сида приложение работает обычно
     // TEST ONLY: пустое состояние виджета — «Ожидание боёв...» в видах
     // «Сессия» и «Сессия по танкам» на всех размерах/шрифтах. Проверяет,
     // что подпись не налезает на кнопку сброса и контролы (тот же косяк,
@@ -19441,7 +19441,7 @@ app.whenReady().then(() => {
     setTimeout(async () => {
       try {
         const fs2 = fs, path2 = path;
-        const outDir = '/tmp/widget-empty';
+        const outDir = path.join(os.tmpdir(), 'widget-empty'); // Ф57-P: '/tmp' на Windows — корень текущего диска (D:\tmp раннера), не C:\tmp; tmpdir пишется
         fs2.mkdirSync(outDir, { recursive: true });
         const wjs = async (expr) => { try { return await widgetWin.webContents.executeJavaScript(expr); } catch (e) { return 'ERR:' + (e.message || e); } };
         const sleep = (ms) => new Promise((r) => setTimeout(r, ms));

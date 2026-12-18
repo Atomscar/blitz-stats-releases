@@ -48,7 +48,8 @@ test('Ф45-B seeded: в packaged вычищаются все BLITZ_*, sandbox с
     'обе вычистки (до compile-cache и после require electron) с e2e-условием',
   );
   const stripIf = (e2e, k) => k.startsWith('BLITZ_') && (e2e || k !== 'BLITZ_ENABLE_SANDBOX');
-  // e2e: вычищается всё, включая сам флаг и sandbox; testOverride не открывается.
+  // e2e: вычищается всё, включая сам флаг и sandbox; testOverride в packaged
+  // открывает поименно только BLITZ_TEST_WIDGET_EMPTY (Ф57-P, точное '1').
   for (const k of [
     'BLITZ_E2E',
     'BLITZ_ENABLE_SANDBOX',
@@ -61,10 +62,10 @@ test('Ф45-B seeded: в packaged вычищаются все BLITZ_*, sandbox с
   assert.equal(stripIf(false, 'BLITZ_ENABLE_SANDBOX'), false);
   assert.equal(stripIf(false, 'BLITZ_TEST_WG_BASE'), true);
   assert.equal(stripIf(false, 'PATH'), false);
-  // Адреса/ключи по-прежнему только вне packaged.
+  // Адреса/ключи по-прежнему только вне packaged; allowlist — один хук виджета.
   assert.ok(
     main.includes(
-      'function testOverride(name) { return app.isPackaged ? undefined : process.env[name]; }',
+      "function testOverride(name) { return app.isPackaged ? (name === 'BLITZ_TEST_WIDGET_EMPTY' ? WIDGET_EMPTY_HOOK : undefined) : process.env[name]; }",
     ),
   );
 });
