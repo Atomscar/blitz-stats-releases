@@ -295,6 +295,8 @@ Var SafeDir
 ; являются и в файл не пишутся.
 Var InstallerLogPath
 Var InstallerLogMsg
+Var InstallerAdmin ; Ф56W: IsUserAnAdmin в стартовой строке лога
+Var StagingPhase ; Ф56W: поименная фаза staging для fv_copy_failed
 !macro InstallerLogLine LABEL TEXT
   StrCpy $InstallerLogMsg "${TEXT}"
   DetailPrint "$InstallerLogMsg"
@@ -340,6 +342,13 @@ Var InstallerLogMsg
   System::Call "kernel32::GetCurrentProcessId()i.r0"
   System::Call "kernel32::GetTickCount()i.r1"
   StrCpy $InstallerLogPath "$TEMP\BlitzStats-Setup-${VERSION}-$0-$1.log"
+  ; Ф56W (release-build #15, exit=2 повторно): стартовая строка лога
+  ; обязана различать «процесс не elevated» (первая запись в Program
+  ; Files — CreateDirectory staging) от отказа mutex/проверок: admin
+  ; по IsUserAnAdmin (1 = elevated-токен администратора, 0 = нет),
+  ; TEMP и PROGRAMFILES64 поименно в fv_start_* ниже.
+  System::Call 'shell32::IsUserAnAdmin() i.r2'
+  StrCpy $InstallerAdmin $2
 !macroend
 ; ПDH0529D16-VV03: кэша ACL нет — каждая проверка (включая секцию
 ; Install после страницы каталога) смотрит ACL заново, TOCTOU закрыт.
@@ -1507,9 +1516,9 @@ Var InstallerMutexHandle
   ; (ПSKILL2), а отказ по mutex уже пишется в файл лога поименно.
   !insertmacro InitInstallerDiagnostics
   ${If} ${Silent}
-    !insertmacro InstallerLogLine fv_start_silent "Старт установщика/деинсталлятора ${VERSION}: тихий режим, INSTDIR=$INSTDIR, лог=$InstallerLogPath"
+    !insertmacro InstallerLogLine fv_start_silent "Старт установщика/деинсталлятора ${VERSION}: тихий режим, INSTDIR=$INSTDIR, admin=$InstallerAdmin, TEMP=$TEMP, PROGRAMFILES64=$PROGRAMFILES64, лог=$InstallerLogPath"
   ${Else}
-    !insertmacro InstallerLogLine fv_start_gui "Старт установщика/деинсталлятора ${VERSION}: обычный режим, INSTDIR=$INSTDIR, лог=$InstallerLogPath"
+    !insertmacro InstallerLogLine fv_start_gui "Старт установщика/деинсталлятора ${VERSION}: обычный режим, INSTDIR=$INSTDIR, admin=$InstallerAdmin, TEMP=$TEMP, PROGRAMFILES64=$PROGRAMFILES64, лог=$InstallerLogPath"
   ${EndIf}
   System::Call 'kernel32::CreateMutexW(p 0, i 0, w "Global\BlitzStats-Setup-SingleInstance") p .r1 ?e'
   Pop $0
@@ -3111,20 +3120,30 @@ Section "Install"
     !insertmacro InstallerLogLine fv_backup_foreign "Отказ установщика: папка $BackupDir существует и не является backup Blitz Stats, exit 2"
     Abort
   backup_absent:
+  ; Ф56W: fv_copy_failed раньше сливал десять причин в одну строку
+  ; (CreateDirectory staging в Program Files — первая запись туда и
+  ; главный подозреваемый при не-elevated процессе — неотличим от
+  ; File /r). Каждая фаза называет себя в $StagingPhase до операции,
+  ; отказ в логе поименен фазой, а не общим «копирование не удалось».
+  StrCpy $StagingPhase "create-staging-dir"
   ClearErrors
   CreateDirectory "$StagingDir"
   IfErrors staging_failed
+  StrCpy $StagingPhase "open-staging-marker"
   ClearErrors
   FileOpen $0 "$StagingDir\.blitz-stats-staging" w
   IfErrors staging_failed
+  StrCpy $StagingPhase "write-staging-marker"
   ClearErrors
   FileWrite $0 "Blitz Stats staging ${VERSION}"
   IfErrors staging_failed
   FileClose $0
   SetOutPath "$StagingDir"
+  StrCpy $StagingPhase "copy-file-r"
   ClearErrors
   File /r /x .blitz-stats-install /x .blitz-stats-staging /x .blitz-stats-backup "${__FILEDIR__}\dist\win-unpacked\*" ; DH1946D16-ZHS02 маркеры установки из dist в staging не едут, как portable
   IfErrors copy_failed
+  StrCpy $StagingPhase "staging-exe-missing"
   IfFileExists "$StagingDir\Blitz Stats.exe" 0 staging_failed
   ; ПBI12-230: версия скопированного exe сверяется с VERSION до swap'а
   ; и записи реестра — устаревший dist не уедет под чужой версией.
@@ -3148,25 +3167,31 @@ Section "Install"
       Abort
     ${EndIf}
   ${EndIf}
+  StrCpy $StagingPhase "copy-icon"
   ClearErrors
   File "${__FILEDIR__}\src\assets\icon.ico"
   IfErrors staging_failed
+  StrCpy $StagingPhase "copy-refresh-taskbar-icon"
   ClearErrors
   File "${__FILEDIR__}\src\tools\refresh-taskbar-icon.ps1"
   IfErrors staging_failed
+  StrCpy $StagingPhase "write-uninstaller"
   ClearErrors
   WriteUninstaller "$StagingDir\Uninstall.exe"
   IfErrors staging_failed
   ; Маркер нашей установки: следующий установщик/деинсталлятор
   ; проверяет его содержимое, а не верит реестру на слово (ПИНСТ230).
+  StrCpy $StagingPhase "open-install-marker"
   ClearErrors
   FileOpen $0 "$StagingDir\.blitz-stats-install" w
   IfErrors staging_failed
+  StrCpy $StagingPhase "write-install-marker"
   ClearErrors
   FileWrite $0 "Blitz Stats ${VERSION}"
   IfErrors staging_failed
   FileClose $0
   ; HY06: read-back маркера до swap'а — пустой маркер не уедет в INSTDIR.
+  StrCpy $StagingPhase "readback-install-marker"
   ClearErrors
   FileOpen $0 "$StagingDir\.blitz-stats-install" r
   IfErrors staging_failed
@@ -3187,7 +3212,7 @@ Section "Install"
       IfFileExists "$INSTDIR\${APPNAME}.exe" 0 +2
         Exec '"$WINDIR\explorer.exe" "$INSTDIR\${APPNAME}.exe"'
     ${EndIf}
-    !insertmacro InstallerLogLine fv_copy_failed "Отказ установщика: staging не готов, копирование файлов не удалось, INSTDIR=$INSTDIR, exit 2"
+    !insertmacro InstallerLogLine fv_copy_failed "Отказ установщика: staging не готов, фаза=$StagingPhase, admin=$InstallerAdmin, INSTDIR=$INSTDIR, StagingDir=$StagingDir, exit 2"
     Abort
   staging_ready:
   StrCpy $R9 "staging-ready"

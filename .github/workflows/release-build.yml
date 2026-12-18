@@ -169,25 +169,104 @@ jobs:
         env:
           VERSION: ${{ inputs.version }}
         run: |
+          # Ф56W (release-build #15): installer exit=2 повторно, а лог
+          # установщика фронта V ($TEMP\BlitzStats-Setup-*.log) шаг не
+          # печатал — поименная причина оставалась на раннере. При любом
+          # failure шага печатаем поименно: пользователя/admin/TEMP шага,
+          # свободное место C:/D:, кандидатов Program Files (exe, папки,
+          # staging/backup с содержимым) и каждый лог установщика из
+          # TEMP шага, профилей пользователей и Windows\Temp (elevated
+          # процесс мог писать в чужой TEMP). Диагностика исходный
+          # failure не маскирует: своя ошибка только называется, throw
+          # после неё прежний, гейт не ослаблен.
+          function Show-SilentInstallDiagnostics {
+            param([string]$Reason)
+            try {
+              Write-Host "::group::Диагностика тихой установки: $Reason"
+              $identity = [Security.Principal.WindowsIdentity]::GetCurrent()
+              $principal = [Security.Principal.WindowsPrincipal]::new($identity)
+              $isAdmin = $principal.IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)
+              Write-Host "пользователь шага=$($identity.Name) admin=$isAdmin TEMP=$env:TEMP"
+              foreach ($driveName in @("C:\", "D:\")) {
+                try {
+                  $drive = [IO.DriveInfo]::new($driveName)
+                  Write-Host "диск $driveName свободно байт=$($drive.AvailableFreeSpace)"
+                } catch {
+                  Write-Host "диск ${driveName}: свободное место не прочитано: $($_.Exception.Message)"
+                }
+              }
+              $diagCandidates = @(
+                "C:\Program Files\Blitz Stats\Blitz Stats.exe",
+                "C:\Program Files (x86)\Blitz Stats\Blitz Stats.exe",
+                "C:\Program Files\Blitz Stats",
+                "C:\Program Files (x86)\Blitz Stats",
+                "C:\Program Files\Blitz Stats.blitz-staging",
+                "C:\Program Files\Blitz Stats.blitz-backup",
+                "C:\Program Files (x86)\Blitz Stats.blitz-staging",
+                "C:\Program Files (x86)\Blitz Stats.blitz-backup"
+              )
+              foreach ($candidate in $diagCandidates) {
+                $exists = Test-Path -LiteralPath $candidate
+                Write-Host "кандидат Program Files: $candidate существует=$exists"
+                if ($exists -and (Get-Item -LiteralPath $candidate).PSIsContainer) {
+                  Get-ChildItem -LiteralPath $candidate -ErrorAction SilentlyContinue |
+                    ForEach-Object { Write-Host "  содержимое: $($_.FullName)" }
+                }
+              }
+              $logDirs = @($env:TEMP, "$env:SystemRoot\Temp")
+              $logDirs += @(Get-ChildItem -LiteralPath "C:\Users" -Directory -ErrorAction SilentlyContinue |
+                ForEach-Object { Join-Path $_.FullName "AppData\Local\Temp" })
+              $logs = @($logDirs | Select-Object -Unique | ForEach-Object {
+                Get-ChildItem -LiteralPath $_ -Filter "BlitzStats-Setup-*.log" -File -ErrorAction SilentlyContinue
+              } | Sort-Object LastWriteTime)
+              if (-not $logs) {
+                Write-Host "логов BlitzStats-Setup-*.log не найдено: TEMP шага, профили C:\Users, Windows\Temp"
+              }
+              foreach ($log in $logs) {
+                Write-Host "--- лог установщика: $($log.FullName) ($($log.Length) байт, изменён $($log.LastWriteTime.ToString('o'))) ---"
+                Get-Content -LiteralPath $log.FullName -ErrorAction SilentlyContinue |
+                  ForEach-Object { Write-Host $_ }
+                Write-Host "--- конец лога: $($log.FullName) ---"
+              }
+              Write-Host "::endgroup::"
+            } catch {
+              Write-Host "диагностика тихой установки сама упала: $($_.Exception.Message)"
+            }
+          }
           $proc = Start-Process -FilePath ".\BlitzStats-Setup-$env:VERSION.exe" -ArgumentList "/S" -Wait -PassThru
           Write-Host "installer exit=$($proc.ExitCode)"
-          if ($proc.ExitCode -ne 0) { throw "installer failed: $($proc.ExitCode)" }
+          if ($proc.ExitCode -ne 0) {
+            Show-SilentInstallDiagnostics "installer exit=$($proc.ExitCode)"
+            throw "installer failed: $($proc.ExitCode)"
+          }
           Start-Sleep -Seconds 5
           $candidates = @(
             "C:\Program Files\Blitz Stats\Blitz Stats.exe",
             "C:\Program Files (x86)\Blitz Stats\Blitz Stats.exe"
           )
           $exe = $candidates | Where-Object { Test-Path $_ } | Select-Object -First 1
-          if (-not $exe) { throw "installed exe not found in Program Files candidates" }
+          if (-not $exe) {
+            Show-SilentInstallDiagnostics "installed exe not found in Program Files candidates"
+            throw "installed exe not found in Program Files candidates"
+          }
           Write-Host "installed: $exe"
           $dir = Split-Path $exe
           $un = Get-ChildItem $dir -Filter "Uninstall*.exe" | Select-Object -First 1
-          if (-not $un) { throw "uninstaller not found in $dir" }
+          if (-not $un) {
+            Show-SilentInstallDiagnostics "uninstaller not found in $dir"
+            throw "uninstaller not found in $dir"
+          }
           $uproc = Start-Process -FilePath $un.FullName -ArgumentList "/S" -Wait -PassThru
           Write-Host "uninstaller exit=$($uproc.ExitCode)"
-          if ($uproc.ExitCode -ne 0) { throw "uninstaller failed: $($uproc.ExitCode)" }
+          if ($uproc.ExitCode -ne 0) {
+            Show-SilentInstallDiagnostics "uninstaller exit=$($uproc.ExitCode)"
+            throw "uninstaller failed: $($uproc.ExitCode)"
+          }
           Start-Sleep -Seconds 5
-          if (Test-Path $exe) { throw "exe remains after uninstall: $exe" }
+          if (Test-Path $exe) {
+            Show-SilentInstallDiagnostics "exe remains after uninstall: $exe"
+            throw "exe remains after uninstall: $exe"
+          }
           Write-Host "silent install/uninstall smoke OK (artifact only, канал не тронут)"
       - name: SHA-256 артефактов
         shell: pwsh
