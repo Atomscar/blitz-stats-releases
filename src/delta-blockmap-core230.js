@@ -1,7 +1,7 @@
 // delta-blockmap-core230.js — вынесено из delta-blockmap.js (headroom ≤560):
 // чистый скан дублей ключей JSON (FA04), тело дословно; реэкспорт
 // из delta-blockmap.js, API родителя не меняется.
-// ---------- Blockmap ---------- gzip JSON {version:2, files:[{name, offset,
+// ---------- Blockmap ---------- gzip JSON {version:"2", files:[{name, offset,
 // checksums, sizes}]}; checksum+size адресуют блок. FA04: дубли ключей JSON.
 function hasDuplicateJsonKeys(text) {
   if (typeof text !== 'string') return false; // GK17-230: не сырой TypeError

@@ -199,8 +199,8 @@ function parseBlockMap(input) {
   }
   // KR05-230: version/offset валидируем ДО оценки размера: BigInt
   // version — blockmap-version, а не blockmap-parse от stringify;
-  // имя BigInt игнорируется ('file' ниже), не роняет parse.
-  if (version !== 2) {
+  // имя BigInt игнорируется ('file' ниже), не роняет parse. Ф57-L: app-builder пишет "2".
+  if (version !== 2 && version !== '2') {
     throw deltaError(
       'blockmap-version',
       'blockmap: version должен быть 2, получен ' +
@@ -357,8 +357,8 @@ function computePlan(oldMapIn, newMapIn, opts) {
   };
   const oldMap = snapshotMap(oldMapIn);
   const newMap = snapshotMap(newMapIn);
-  if (oldMap.version !== 2 || newMap.version !== 2) {
-    // KR04/JM16-230: чужой toString не зовём, секрет в message не несём.
+  if (![2, '2'].includes(oldMap.version) || ![2, '2'].includes(newMap.version)) {
+    // KR04/JM16-230: чужой toString не зовём, секрет в message не несём. Ф57-L: "2" ок.
     const label = (v) =>
       typeof v === 'string' || typeof v === 'number' ? String(v).slice(0, 32) : typeof v;
     throw deltaError(

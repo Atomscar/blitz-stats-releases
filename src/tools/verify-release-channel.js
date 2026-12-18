@@ -616,12 +616,13 @@ function peContainsVersion(file, version) {
 
 // Фаза 38: структура .blockmap и сверка checksums — одни на
 // latest и beta. strictCharset — прежняя дополнительная проверка
-// charset checksum только у latest; у beta её не было.
+// charset checksum только у latest; у beta её не было. Ф57-L: реальный
+// app-builder пишет version строкой "2" (ассет 2.3.0), число 2 — тоже ок.
 function blockmapFileEntry(bm, strictCharset) {
   const bf = bm && Array.isArray(bm.files) && bm.files.length === 1 ? bm.files[0] : null;
   if (
     !bf ||
-    bm.version !== 2 ||
+    (bm.version !== 2 && bm.version !== '2') ||
     bf.offset !== 0 ||
     !Array.isArray(bf.checksums) ||
     !Array.isArray(bf.sizes) ||
