@@ -3276,11 +3276,151 @@ function auditClickSettingsTabInPage(setTab) {
 function auditThemeTilePresentInPage(theme) {
   return !!document.querySelector('[data-ui-theme-btn="' + theme + '"]');
 }
-function auditClickThemeTileInPage(theme) {
-  const tile = document.querySelector('[data-ui-theme-btn="' + theme + '"]');
-  if (!tile) return false;
-  tile.click();
-  return true;
+// Ф56H (gate/all #66, windows-2022): один синтетический
+// tile.click() без проверки видимости/хита мог потеряться (панель
+// «Оформление» ещё анимируется/перерендеривается, центр плитки
+// перекрыт оверлеем), а аудит потом 15 с только поллил состояние
+// и не кликал повторно — тема light применилась уже после
+// таймаута, пробники снимков были light, но аудит красный.
+// Пробник плитки на свежем handle: scrollIntoView, видимость,
+// disabled и хит-тест центра (elementFromPoint обязан быть самой
+// плиткой или её потомком; чужой элемент поверх = оверлей поименно,
+// клик сквозь него не делается). Сериализуется, замыканий нет.
+function auditThemeTileProbeInPage(el) {
+  if (!el?.isConnected) {
+    return { present: false, visible: false, hitOk: false, hit: 'нет узла', disabled: false };
+  }
+  el.scrollIntoView({ block: 'center', inline: 'nearest' });
+  const rect = el.getBoundingClientRect();
+  const style = getComputedStyle(el);
+  const cx = rect.left + rect.width / 2;
+  const cy = rect.top + rect.height / 2;
+  const inViewport = cx >= 0 && cy >= 0 && cx < window.innerWidth && cy < window.innerHeight;
+  const hitEl = inViewport ? document.elementFromPoint(cx, cy) : null;
+  const hitOk = !!(hitEl && (hitEl === el || el.contains(hitEl)));
+  const describeHit = (node) => {
+    if (!node) return 'нет элемента в центре';
+    const cls = String(node.className || '')
+      .split(/\s+/)
+      .filter(Boolean)
+      .slice(0, 2)
+      .join('.');
+    return (
+      String(node.tagName || '?').toLowerCase() +
+      (node.id ? '#' + node.id : '') +
+      (cls ? '.' + cls : '')
+    );
+  };
+  return {
+    present: true,
+    visible:
+      rect.width > 0 &&
+      rect.height > 0 &&
+      style.display !== 'none' &&
+      style.visibility !== 'hidden' &&
+      style.opacity !== '0' &&
+      inViewport,
+    hitOk,
+    hit: hitOk ? 'плитка' : describeHit(hitEl),
+    disabled: !!el.disabled || el.getAttribute('aria-disabled') === 'true',
+    ariaPressed: el.getAttribute('aria-pressed'),
+    on: !!el.classList?.contains('on'),
+    rect: {
+      x: Math.round(rect.x),
+      y: Math.round(rect.y),
+      width: Math.round(rect.width),
+      height: Math.round(rect.height),
+    },
+  };
+}
+// Одна честная попытка клика по плитке: свежий handle на каждую
+// попытку (узел мог пересоздаться перерендером), пробник
+// видимости/оверлея, затем настоящий клик handle.click (мышь +
+// actionability Playwright), а не синтетический el.click().
+// Невидимая/перекрытая/disabled плитка не кликается сквозь
+// оверлей — попытка честно записана с причиной поименно.
+async function clickThemeTileHonest(win, theme, opts) {
+  const o = opts || {};
+  const label = 'fixture тема ' + theme + ' tile';
+  const record = { present: false, visible: false, hitOk: false, hit: 'нет', clicked: false };
+  if (!win || typeof win.$ !== 'function') {
+    record.error = 'win.$ недоступен: свежий handle плитки не получен';
+    return record;
+  }
+  let handle = null;
+  try {
+    handle = await withTimeout(
+      win.$('[data-ui-theme-btn="' + theme + '"]'),
+      o.evaluateTimeoutMs ?? 5000,
+      label + ' handle',
+    );
+  } catch (err) {
+    record.error = 'свежий handle не получен: ' + String(err?.message || err);
+    return record;
+  }
+  if (!handle) {
+    record.error = 'плитка [data-ui-theme-btn="' + theme + '"] отсутствует в DOM';
+    return record;
+  }
+  try {
+    const probe = await withTimeout(
+      handle.evaluate(auditThemeTileProbeInPage),
+      o.evaluateTimeoutMs ?? 5000,
+      label + ' probe',
+    );
+    Object.assign(record, probe || {});
+    if (!record.visible || !record.hitOk || record.disabled) {
+      record.error = record.disabled
+        ? 'плитка disabled/aria-disabled, клик не сделан'
+        : !record.visible
+          ? 'плитка не видима (rect/display/visibility/viewport), клик не сделан'
+          : 'центр плитки перекрыт: ' + record.hit + ', клик сквозь оверлей не сделан';
+      return record;
+    }
+    const clickTimeoutMs = o.tileClickTimeoutMs ?? 5000;
+    await withTimeout(handle.click({ timeout: clickTimeoutMs }), clickTimeoutMs + 5000, label);
+    record.clicked = true;
+    return record;
+  } catch (err) {
+    record.error = String(err?.message || err);
+    return record;
+  } finally {
+    if (handle && typeof handle.dispose === 'function') {
+      try {
+        await handle.dispose();
+      } catch (_) {
+        /* handle уже мёртв после перерендера — попытка записана выше */
+      }
+    }
+  }
+}
+// Поименный диагноз попыток клика: каждая попытка — клик,
+// видимость, хит, ожидание/пробы и фактическая тема после неё.
+// Неприменение после всех попыток не маскируется: этот диагноз
+// идёт в проблему вместе с ожидаемой/фактической темой.
+function themeAttemptDiagnosis(attempts) {
+  return (attempts || [])
+    .map(
+      (a) =>
+        'попытка ' +
+        a.attempt +
+        ': клик=' +
+        (a.clicked ? 'да' : 'нет') +
+        ', видимость=' +
+        (a.visible ? 'да' : 'нет') +
+        ', хит=' +
+        (a.hit || 'нет') +
+        ', ожидание=' +
+        (a.waitedMs ?? 0) +
+        'мс/проб=' +
+        (a.pollAttempts ?? 0) +
+        ', факт=uiTheme=' +
+        (a.uiThemeAfter || 'нет') +
+        '/scheme=' +
+        (a.schemeAfter || 'нет') +
+        (a.error ? ', ошибка=' + a.error : ''),
+    )
+    .join('; ');
 }
 function auditCloseSettingsInPage() {
   const close = document.getElementById('btnSetCloseX');
@@ -3349,10 +3489,15 @@ async function waitForThemeTile(win, theme, opts) {
   }
 }
 // Применить тему через настройки; возвращает {ok, problems,
-// state, clickedTile}. Тема уже фактическая (premium fixture по
-// умолчанию) — кликов нет, но факт проверяется тем же пробником.
-// Любой шаг не удался — проблема поименно с ожидаемой/фактической
-// темой, аудит не маскирует это снимком чужой темы.
+// state, clickedTile, clickAttempts}. Тема уже фактическая
+// (premium fixture по умолчанию) — кликов нет, но факт проверяется
+// тем же пробником. Ф56H: клик по плитке — до 3 честных попыток
+// (свежий handle, видимость/оверлей, настоящий клик); тема не
+// применилась за ожидание попытки — повторный клик, как покупатель,
+// а не 15 с поллинга после одного потерянного клика. После
+// последней попытки ожидание полное (deadlineMs): медленное
+// сохранение не наказывается, а неприменение после всех попыток —
+// проблема поименно с диагнозом каждой попытки, не маскируется.
 async function applyThemeViaSettings(win, theme, opts) {
   const o = opts || {};
   const problems = [];
@@ -3365,7 +3510,7 @@ async function applyThemeViaSettings(win, theme, opts) {
     o,
   );
   if (state.uiTheme === theme && state.scheme === expectedSchemeForTheme(theme)) {
-    return { ok: true, problems, state, clickedTile: false };
+    return { ok: true, problems, state, clickedTile: false, clickAttempts: [] };
   }
   // Настройки могли остаться открыты после сбоя закрытия на
   // предыдущей теме: повторный клик по шестерёнке мог бы закрыть
@@ -3376,7 +3521,7 @@ async function applyThemeViaSettings(win, theme, opts) {
   if (!gearClicked) {
     problems.push(label + ': шестерёнка не найдена, тема не применена поименно');
     problems.push(...themeProblems(theme, state, label));
-    return { ok: false, problems, state, clickedTile: false };
+    return { ok: false, problems, state, clickedTile: false, clickAttempts: [] };
   }
   await waitForDomId(win, 'setTab-appearance', o);
   const tabClicked = await evaluateWithNavigationRetry(
@@ -3386,37 +3531,85 @@ async function applyThemeViaSettings(win, theme, opts) {
     label + ' appearance tab',
     o,
   );
-  if (!tabClicked) {
-    problems.push(label + ': вкладка настроек «Оформление» (setTab-appearance) не найдена');
-  }
   const tilePresent = tabClicked && (await waitForThemeTile(win, theme, o));
-  let clickedTile = false;
-  if (!tilePresent) {
-    problems.push(
-      label + ': плитка темы [data-ui-theme-btn="' + theme + '"] не найдена в настройках',
-    );
-  } else {
-    clickedTile = await evaluateWithNavigationRetry(
-      win,
-      auditClickThemeTileInPage,
-      theme,
-      label + ' tile',
-      o,
-    );
-    if (!clickedTile) {
-      problems.push(label + ': плитка темы исчезла до клика, тема не применена поименно');
+  // Ф56H: попытки честного клика классом для всех тем. Ожидание
+  // промежуточной попытки короче полного: потерянный клик
+  // повторяется быстро, а после последней попытки тема ждётся
+  // полный deadlineMs (медленный IPC сохранения на windows-2022
+  // в gate/all #66 применил light уже после прежнего таймаута).
+  const maxClickAttempts = Math.max(1, o.themeClickAttempts ?? 3);
+  const finalWaitMs = o.deadlineMs ?? 15000;
+  const attemptWaitMs =
+    o.themeAttemptWaitMs ?? Math.min(5000, Math.max(250, Math.floor(finalWaitMs / 3)));
+  const clickAttempts = [];
+  let waited = null;
+  for (let attempt = 1; attempt <= maxClickAttempts; attempt++) {
+    if (attempt > 1) {
+      // Перед повторным кликом состояние честно перечитывается:
+      // тема могла примениться между попытками, настройки могли
+      // закрыться перерендером — тогда покупательский путь
+      // (шестерёнка → «Оформление») проходится заново поименно.
+      state = await evaluateWithNavigationRetry(
+        win,
+        auditThemeStateInPage,
+        undefined,
+        label + ' state before attempt ' + attempt,
+        o,
+      );
+      if (state.uiTheme === theme && state.scheme === expectedSchemeForTheme(theme)) break;
+      if (!state.settingsOpen) {
+        await evaluateWithNavigationRetry(
+          win,
+          auditClickGearInPage,
+          undefined,
+          label + ' gear attempt ' + attempt,
+          o,
+        );
+        await waitForDomId(win, 'setTab-appearance', o);
+      }
+      await evaluateWithNavigationRetry(
+        win,
+        auditClickSettingsTabInPage,
+        'appearance',
+        label + ' appearance tab attempt ' + attempt,
+        o,
+      );
+      await waitForThemeTile(win, theme, { ...o, deadlineMs: attemptWaitMs });
     }
+    const record = await clickThemeTileHonest(win, theme, o);
+    record.attempt = attempt;
+    waited = await waitForTheme(win, theme, {
+      ...o,
+      deadlineMs: attempt === maxClickAttempts ? finalWaitMs : attemptWaitMs,
+    });
+    record.waitedMs = waited.waitedMs;
+    record.pollAttempts = waited.attempts;
+    record.uiThemeAfter = waited.state ? waited.state.uiTheme : null;
+    record.schemeAfter = waited.state ? waited.state.scheme : null;
+    if (waited.lastError && !record.error) record.error = waited.lastError;
+    clickAttempts.push(record);
+    state = waited.state || state;
+    if (waited.ok) break;
   }
-  const waited = await waitForTheme(win, theme, o);
-  state = waited.state || state;
-  if (!waited.ok) {
+  const clickedTile = clickAttempts.some((a) => a.clicked);
+  const themeApplied = state.uiTheme === theme && state.scheme === expectedSchemeForTheme(theme);
+  if (!themeApplied) {
+    if (!tabClicked) {
+      problems.push(label + ': вкладка настроек «Оформление» (setTab-appearance) не найдена');
+    }
+    if (!tilePresent) {
+      problems.push(
+        label + ': плитка темы [data-ui-theme-btn="' + theme + '"] не найдена в настройках',
+      );
+    }
     problems.push(
       label +
-        ': после клика по плитке тема не применилась за ' +
-        (o.deadlineMs ?? 15000) +
-        'мс, попыток=' +
-        waited.attempts +
-        (waited.lastError ? ', последняя ошибка=' + waited.lastError : ''),
+        ': тема не применилась после ' +
+        clickAttempts.length +
+        ' честных попыток клика по плитке (ожидание после последней=' +
+        finalWaitMs +
+        'мс): ' +
+        themeAttemptDiagnosis(clickAttempts),
     );
     problems.push(...themeProblems(theme, state, label));
   }
@@ -3444,7 +3637,7 @@ async function applyThemeViaSettings(win, theme, opts) {
     problems.push(label + ': настройки остались открыты поверх экрана после закрытия');
   }
   problems.push(...themeProblems(theme, state, label + ' после закрытия настроек'));
-  return { ok: problems.length === 0, problems, state, clickedTile };
+  return { ok: problems.length === 0, problems, state, clickedTile, clickAttempts };
 }
 
 // Фаза 52 (buyer #41): инвентарь контролов поконтрольно через
@@ -4375,6 +4568,7 @@ async function runFixturePhase(deps, env, outDir, problems) {
   const screenshots = [];
   const captureShots = [];
   const domProbes = [];
+  const themeAttempts = [];
   try {
     const launched = await launchApp(deps, env, profile.dir, outDir, 'fixture');
     app = launched.app;
@@ -4438,6 +4632,9 @@ async function runFixturePhase(deps, env, outDir, problems) {
       writeProgress(outDir, 'fixture:theme:' + theme, { screenshots });
       const applied = await applyThemeViaSettings(win, theme);
       problems.push(...applied.problems);
+      // Ф56H: попытки клика по плитке поименно в отчёте и при
+      // восстановлении повторным кликом — след не теряется.
+      themeAttempts.push({ theme, ok: applied.ok, attempts: applied.clickAttempts || [] });
       for (const shot of themeShots) {
         writeProgress(outDir, 'fixture:shot:' + shot.file, { screenshots });
         await evaluateWithNavigationRetry(
@@ -4496,7 +4693,7 @@ async function runFixturePhase(deps, env, outDir, problems) {
       }
     }
     completed = true;
-    result = { state, screenshots, captureShots, domProbes, keyBannerWait };
+    result = { state, screenshots, captureShots, domProbes, keyBannerWait, themeAttempts };
     return result;
   } finally {
     if (app) {
@@ -4845,6 +5042,7 @@ async function runAudit(env, opts) {
     report.fixtureProfileEvidence = fixture.profileEvidence || null;
     report.screenshots.push(...fixture.screenshots);
     report.fixtureCaptureShots = fixture.captureShots || [];
+    report.fixtureThemeAttempts = fixture.themeAttempts || [];
     report.domProbes.push(...fixture.domProbes);
     report.ok = summary.ok && problems.length === 0;
     if (outDir)
@@ -4994,7 +5192,9 @@ module.exports = {
   auditClickGearInPage,
   auditClickSettingsTabInPage,
   auditThemeTilePresentInPage,
-  auditClickThemeTileInPage,
+  auditThemeTileProbeInPage,
+  clickThemeTileHonest,
+  themeAttemptDiagnosis,
   auditCloseSettingsInPage,
   waitForTheme,
   waitForThemeTile,

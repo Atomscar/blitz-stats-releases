@@ -1391,7 +1391,8 @@ test('фаза 53 фронт A: тема через настройки поим�
   // сохранённой настройки, перерендер (клик вкладки/закрытие
   // настроек) ставит dataset из настройки. Плитка меняет
   // настройку (здоровый путь) либо не меняет (seeded buyer #42).
-  const fakeApp = (tileWorks) => {
+  const fakeApp = (tileWorks, behavior) => {
+    const b = behavior || {};
     const app = {
       savedTheme: 'premium',
       datasetTheme: 'premium',
@@ -1399,12 +1400,55 @@ test('фаза 53 фронт A: тема через настройки поим�
       settingsOpen: false,
       appearanceOpen: false,
       tileClicks: [],
+      handleCount: 0,
+      lostClicks: b.lostClicks || 0,
+      overlayAttempts: b.overlayAttempts || 0,
       render() {
         app.datasetTheme = app.savedTheme;
         app.datasetScheme = app.savedTheme === 'light' ? 'light' : 'dark';
       },
     };
     const win = {
+      // Ф56H: свежий handle плитки на каждую попытку; пробник —
+      // видимость/хит, клик — настоящий handle.click. Потерянный
+      // первый клик и оверлей первой попытки — seeded gate #66.
+      $: async (selector) => {
+        const m = /data-ui-theme-btn="([^"]+)"/.exec(selector || '');
+        if (!m) return null;
+        const theme = m[1];
+        app.handleCount += 1;
+        return {
+          evaluate: async (fn) => {
+            assert.equal(fn, A.auditThemeTileProbeInPage);
+            const visible = app.settingsOpen && app.appearanceOpen;
+            const overlaid = app.overlayAttempts > 0;
+            if (overlaid) app.overlayAttempts -= 1;
+            return {
+              present: true,
+              visible,
+              hitOk: visible && !overlaid,
+              hit: overlaid ? 'div#tipOverlay' : 'плитка',
+              disabled: false,
+              ariaPressed: String(app.savedTheme === theme),
+              on: app.savedTheme === theme,
+              rect: { x: 10, y: 10, width: 120, height: 80 },
+            };
+          },
+          click: async () => {
+            if (!app.appearanceOpen) throw new Error('seeded: плитка не кликабельна');
+            app.tileClicks.push(theme);
+            if (app.lostClicks > 0) {
+              app.lostClicks -= 1;
+              return;
+            }
+            if (tileWorks) {
+              app.savedTheme = theme;
+              app.render();
+            }
+          },
+          dispose: async () => {},
+        };
+      },
       evaluate: async (fn, arg) => {
         if (fn === A.auditThemeStateInPage) {
           return {
@@ -1423,15 +1467,6 @@ test('фаза 53 фронт A: тема через настройки поим�
           return true;
         }
         if (fn === A.auditThemeTilePresentInPage) return app.appearanceOpen;
-        if (fn === A.auditClickThemeTileInPage) {
-          if (!app.appearanceOpen) return false;
-          app.tileClicks.push(arg);
-          if (tileWorks) {
-            app.savedTheme = arg;
-            app.render();
-          }
-          return true;
-        }
         if (fn === A.auditCloseSettingsInPage) {
           if (!app.settingsOpen) return false;
           app.settingsOpen = false;
@@ -1445,7 +1480,13 @@ test('фаза 53 фронт A: тема через настройки поим�
     };
     return { app, win };
   };
-  const themeOpts = { pollMs: 1, deadlineMs: 200, settleMs: 1, evaluateTimeoutMs: 1000 };
+  const themeOpts = {
+    pollMs: 1,
+    deadlineMs: 200,
+    themeAttemptWaitMs: 20,
+    settleMs: 1,
+    evaluateTimeoutMs: 1000,
+  };
 
   // Здоровый путь: premium уже фактическая — без кликов; light
   // применяется плиткой и переживает закрытие настроек/перерендер.
@@ -1457,6 +1498,11 @@ test('фаза 53 фронт A: тема через настройки поим�
   assert.equal(applied.ok, true, applied.problems.join(' | '));
   assert.equal(applied.clickedTile, true);
   assert.deepEqual(healthy.app.tileClicks, ['light']);
+  assert.equal(applied.clickAttempts.length, 1, 'здоровая тема — одна попытка клика');
+  assert.equal(applied.clickAttempts[0].clicked, true);
+  assert.equal(applied.clickAttempts[0].visible, true);
+  assert.equal(applied.clickAttempts[0].hit, 'плитка');
+  assert.equal(applied.clickAttempts[0].uiThemeAfter, 'light');
   assert.equal(healthy.app.datasetTheme, 'light');
   assert.equal(healthy.app.datasetScheme, 'light');
   assert.equal(healthy.app.settingsOpen, false);
@@ -1480,6 +1526,50 @@ test('фаза 53 фронт A: тема через настройки поим�
     ),
     'seeded проблема поименно: ' + seededResult.problems.join(' | '),
   );
+  // Ф56H seeded «тема никогда не применяется»: все 3 честные
+  // попытки сделаны свежим handle и названы в диагнозе поименно,
+  // неприменение не маскируется восстановлением/таймаутом.
+  assert.deepEqual(seeded.app.tileClicks, ['light', 'light', 'light']);
+  assert.equal(seeded.app.handleCount, 3, 'свежий handle на каждую попытку');
+  assert.equal(seededResult.clickAttempts.length, 3);
+  assert.ok(
+    seededResult.problems.some(
+      (p) =>
+        /тема не применилась после 3 честных попыток/.test(p) &&
+        /попытка 1: клик=да, видимость=да, хит=плитка/.test(p) &&
+        /попытка 2:/.test(p) &&
+        /попытка 3:/.test(p) &&
+        /факт=uiTheme=premium\/scheme=dark/.test(p),
+    ),
+    'seeded диагноз попыток поименно: ' + seededResult.problems.join(' | '),
+  );
+
+  // Ф56H seeded gate/all #66: первый клик потерян (тема осталась
+  // neon/premium), второй честный клик свежим handle применяет.
+  const lostFirst = fakeApp(true, { lostClicks: 1 });
+  const recoveredTheme = await A.applyThemeViaSettings(lostFirst.win, 'light', themeOpts);
+  assert.equal(recoveredTheme.ok, true, recoveredTheme.problems.join(' | '));
+  assert.deepEqual(lostFirst.app.tileClicks, ['light', 'light']);
+  assert.equal(lostFirst.app.handleCount, 2, 'повторный клик — свежий handle');
+  assert.equal(recoveredTheme.clickAttempts.length, 2);
+  assert.equal(recoveredTheme.clickAttempts[0].uiThemeAfter, 'premium');
+  assert.equal(recoveredTheme.clickAttempts[1].clicked, true);
+  assert.equal(recoveredTheme.clickAttempts[1].uiThemeAfter, 'light');
+  assert.equal(lostFirst.app.datasetTheme, 'light');
+  assert.equal(lostFirst.app.datasetScheme, 'light');
+
+  // Ф56H seeded оверлей: центр плитки перекрыт на первой попытке
+  // — клик сквозь оверлей не делается, причина поименно, вторая
+  // попытка после ухода оверлея применяет тему.
+  const overlaid = fakeApp(true, { overlayAttempts: 1 });
+  const afterOverlay = await A.applyThemeViaSettings(overlaid.win, 'light', themeOpts);
+  assert.equal(afterOverlay.ok, true, afterOverlay.problems.join(' | '));
+  assert.equal(afterOverlay.clickAttempts.length, 2);
+  assert.equal(afterOverlay.clickAttempts[0].clicked, false);
+  assert.equal(afterOverlay.clickAttempts[0].hit, 'div#tipOverlay');
+  assert.match(afterOverlay.clickAttempts[0].error, /центр плитки перекрыт: div#tipOverlay/);
+  assert.deepEqual(overlaid.app.tileClicks, ['light'], 'сквозь оверлей клика не было');
+  assert.equal(afterOverlay.clickAttempts[1].uiThemeAfter, 'light');
 
   // Screenshot: опции захвата классом, frame-probe, повтор после
   // bringToFront при timeout, финальный диагноз поименно.
