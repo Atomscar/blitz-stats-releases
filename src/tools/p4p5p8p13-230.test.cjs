@@ -267,7 +267,7 @@ test('п.111: outbox переживает перезапуск, idempotency де
   const box2 = new Outbox.ReportOutbox({ filePath: file });
   assert.equal(box2.size(), 2);
   const sentKeys = [];
-  const res = await box2.flush(async (report, meta) => {
+  const res = await box2.flush(async (_report, meta) => {
     sentKeys.push(meta.idempotencyKey);
     return { ok: true, status: 200 };
   });

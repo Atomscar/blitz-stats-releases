@@ -125,8 +125,8 @@ test('п.150 runChunked: бюджет 8мс, элемент 3мс — срезы
 test('п.150 bindPointerDown: pointerdown+passive, отписка, честный null без элемента', () => {
   const seen = [];
   const el = {
-    addEventListener: (type, fn, opts) => seen.push(['add', type, opts]),
-    removeEventListener: (type, fn, opts) => seen.push(['remove', type, opts]),
+    addEventListener: (type, _fn, opts) => seen.push(['add', type, opts]),
+    removeEventListener: (type, _fn, opts) => seen.push(['remove', type, opts]),
   };
   const unbind = P.bindPointerDown(el, () => {});
   assert.equal(typeof unbind, 'function');

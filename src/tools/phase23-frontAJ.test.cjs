@@ -140,7 +140,7 @@ test('CR02/CR03/CR07: PDF карточки, пустая статистика, �
     main.indexOf("ipcMain.handle('export-card-pdf'"),
     main.indexOf("ipcMain.handle('export-card-pdf'") + 6000, // Ф31: обработчик вырос (снимок аккаунта/таймер)
   );
-  assert.match(pdf, /async \(e, dataUrl, nickname, region, account_id\)/); // Ф31: снимок аккаунта в аргументах (DH0859D16-ZR02)
+  assert.match(pdf, /async \(_e, dataUrl, nickname, region, account_id\)/); // Ф31: снимок аккаунта в аргументах (DH0859D16-ZR02)
   assert.match(pdf, /cardWin\.webContents\.printToPDF/);
   assert.doesNotMatch(pdf, /win\.webContents\.printToPDF/);
   const copyWidget = main.slice(

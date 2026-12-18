@@ -45,7 +45,7 @@ function extractCarry(html) {
     () => '',
     (v) => v + '%',
     (v) => String(v),
-    (n, x, y, z) => z,
+    (_n, _x, _y, z) => z,
     {},
   );
 }

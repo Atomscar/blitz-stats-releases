@@ -18,10 +18,10 @@
 // отличаться от Tankopedia. Вторая половина таблицы, get(),
 // заморозка и публичный API — в tank-specs.js; обновление таблицы
 // — перегенерацией из свежего tanks.pb с тем же распилом пополам.
-(function (root, factory) {
+((root, factory) => {
   if (typeof module === 'object' && module.exports) module.exports = factory();
   else root.TankSpecsCore = factory();
-})(typeof self !== 'undefined' ? self : this, function () {
+})(typeof self !== 'undefined' ? self : this, () => {
   'use strict';
   var data = {
     tanks: {
@@ -399,7 +399,7 @@
     },
   };
   // KK15-230: таблица заморожена в самом core, не только в родителе.
-  Object.keys(data.tanks).forEach(function (id) {
+  Object.keys(data.tanks).forEach((id) => {
     Object.freeze(data.tanks[id]);
   });
   Object.freeze(data.tanks);

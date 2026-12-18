@@ -101,7 +101,7 @@ function forTree(tree) {
     tree === 'blitz-stats-web'
       ? 'второе дерево не найдено рядом (blitz-stats-web) — сверка только локально'
       : 'второе дерево не найдено рядом (' + tree + ')';
-  const skipped = (name, options, fn) => {
+  const skipped = (name, options, _fn) => {
     if (typeof options === 'function') return nodeTest(name, { skip: reason }, () => {});
     return nodeTest(name, { ...(options || {}), skip: reason }, () => {});
   };

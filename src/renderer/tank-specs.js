@@ -5,11 +5,11 @@
 // tank-specs-core.js (грузится перед этим файлом в браузере, в
 // Node — require ниже), здесь вторая половина, get() и прежний
 // публичный API TankSpecs.
-(function (root, factory) {
+((root, factory) => {
   if (typeof module === 'object' && module.exports)
     module.exports = factory(require('./tank-specs-core.js'));
   else root.TankSpecs = factory(root.TankSpecsCore);
-})(typeof self !== 'undefined' ? self : this, function (Core) {
+})(typeof self !== 'undefined' ? self : this, (Core) => {
   'use strict';
   // ТТХ танков для сравнения (PREMIUM P1, 10 Dec 2026).
   //
@@ -426,7 +426,7 @@
   // метода не было, spec всегда был null и ветка совета мертва.
   // Строка таблицы [hp,speed,view,damage,pen,reload,dpm,priceType,
   // price,gunType,tier,tankType] разворачивается в именованные поля.
-  TANK_SPECS_DATA.get = function (id) {
+  TANK_SPECS_DATA.get = (id) => {
     // П28OB28DH-OB08: одна канонизация id со всей поверхностью
     // (фильтр/лаборатория/трекер): '049', ' 49 ', 49 и 49n — один
     // танк; FP20/IA37 (ведущие нули/пробелы — отказ) superseded.
@@ -450,15 +450,14 @@
     if (!Number.isSafeInteger(numId) || numId <= 0) return null; // ПBU-230
     var row = TANK_SPECS_DATA.tanks[String(numId)];
     if (!Array.isArray(row) || row.length < 12) return null;
-    var judge = function (v, lo, hi, int) {
-      return typeof v === 'number' &&
-        Number.isFinite(v) &&
-        v >= lo &&
-        v <= hi &&
-        (!int || Number.isInteger(v))
+    var judge = (v, lo, hi, int) =>
+      typeof v === 'number' &&
+      Number.isFinite(v) &&
+      v >= lo &&
+      v <= hi &&
+      (!int || Number.isInteger(v))
         ? v
-        : null;
-    }; /* DH1814D16-ZGH05 */
+        : null; /* DH1814D16-ZGH05 */
     return {
       tankId: numId,
       hp: judge(row[0], 10, 10000, true) /* DH1814D16-ZGH05 */,
@@ -479,7 +478,7 @@
 
   // EI13-230: таблица заморожена — мутация строки снаружи не меняет
   // get() и не отравляет ТТХ для остальных потребителей.
-  Object.keys(TANK_SPECS_DATA.tanks).forEach(function (id) {
+  Object.keys(TANK_SPECS_DATA.tanks).forEach((id) => {
     Object.freeze(TANK_SPECS_DATA.tanks[id]);
   });
   Object.freeze(TANK_SPECS_DATA.tanks);

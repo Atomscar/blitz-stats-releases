@@ -46,13 +46,13 @@ test('SAC: включён = warn + Store-действие, не «отключи
 test('SAC: readSacState инъекция, ошибка чтения = skip', async () => {
   const ok = await Sac.readSacState({
     platform: 'win32',
-    execFile: (f, args, opts, cb) =>
+    execFile: (_f, _args, _opts, cb) =>
       cb(null, '    VerifiedAndReputablePolicyState    REG_DWORD    0x1\r\n'),
   });
   assert.equal(ok.state, 'on');
   const bad = await Sac.readSacState({
     platform: 'win32',
-    execFile: (f, args, opts, cb) => cb(new Error('нет ключа'), ''),
+    execFile: (_f, _args, _opts, cb) => cb(new Error('нет ключа'), ''),
   });
   assert.equal(bad.status, 'skip');
   assert.equal((await Sac.readSacState({ platform: 'linux' })).status, 'skip');

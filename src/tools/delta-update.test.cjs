@@ -256,7 +256,7 @@ test('downloadDelta: битый блок ловится sha512, файл уда�
   const destPath = path.join(dir, 'new.exe');
   fs.writeFileSync(oldPath, oldI.data);
   const srv = await serve(newI.data, {
-    corrupt: (start, end, body) => {
+    corrupt: (_start, _end, body) => {
       const b = Buffer.from(body);
       b[0] = b[0] ^ 0xff;
       return b;
@@ -418,7 +418,7 @@ test('downloadDelta: воркер не ретраит после firstError и �
       retryDelayMs: 50,
       deadlineMs: 1000,
       rangeTimeoutMs: 180000,
-      fetchRange: async (url, start, end, opts) => {
+      fetchRange: async (_url, start, _end, opts) => {
         timeouts.push(opts.timeoutMs);
         if (start === 0) {
           await new Promise((resolve) => setTimeout(resolve, 20));
@@ -823,7 +823,7 @@ test('ПДЕЛЬТА фаза1 defaultFetchBuffer: slow-drip режется аб
 });
 
 test('ПДЕЛЬТА фаза1 defaultFetchBuffer: битый Location/петля/чужая схема — ошибка, не crash', async () => {
-  const badLoc = await rawServer((req, res) => {
+  const badLoc = await rawServer((_req, res) => {
     res.writeHead(302, { Location: 'http://[::1' });
     res.end();
   });
@@ -835,7 +835,7 @@ test('ПДЕЛЬТА фаза1 defaultFetchBuffer: битый Location/петл�
   } finally {
     await badLoc.close();
   }
-  const loop = await rawServer((req, res) => {
+  const loop = await rawServer((_req, res) => {
     res.writeHead(302, { Location: '/f' });
     res.end();
   });
@@ -847,7 +847,7 @@ test('ПДЕЛЬТА фаза1 defaultFetchBuffer: битый Location/петл�
   } finally {
     await loop.close();
   }
-  const toFile = await rawServer((req, res) => {
+  const toFile = await rawServer((_req, res) => {
     res.writeHead(302, { Location: 'file:///etc/passwd' });
     res.end();
   });
@@ -862,7 +862,7 @@ test('ПДЕЛЬТА фаза1 defaultFetchBuffer: битый Location/петл�
 });
 
 test('ПДЕЛЬТА фаза1 defaultFetchBuffer: лимит тела и мусор опций', async () => {
-  const srv = await rawServer((req, res) => {
+  const srv = await rawServer((_req, res) => {
     res.writeHead(200, { 'Content-Length': 1000 });
     res.end(Buffer.alloc(1000, 65));
   });
@@ -953,7 +953,7 @@ test('ПДЕЛЬТА фаза1 downloadDelta: мусор опций нормал
     retryDelayMs: -5,
     mergeGapBytes: NaN,
     maxDownloadRatio: 0.9,
-    fetchRange: async (url, start, end) => ({
+    fetchRange: async (_url, start, end) => ({
       status: 206,
       buffer: Buffer.from(newI.data.subarray(start, end + 1)),
       total: newI.data.length,
@@ -1121,7 +1121,7 @@ test('ПМУТ230 D2: дельта ровно на maxDownloadRatio приним
       expectedSize: newI.data.length,
       expectedSha512: newI.sha512,
       maxDownloadRatio: 0.5,
-      fetchRange: async (url, start, end) => ({
+      fetchRange: async (_url, start, end) => ({
         status: 206,
         buffer: Buffer.from(newI.data.subarray(start, end + 1)),
         total: newI.data.length,

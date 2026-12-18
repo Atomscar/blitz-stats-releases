@@ -106,7 +106,7 @@ test('П24AD-JQ03 чужой поиск не отменяется, одинак�
   let signal = null;
   const first = Core2.coalesceSearch(
     map,
-    (q, r, s) => {
+    (_q, _r, s) => {
       signal = s;
       return new Promise((res) => setTimeout(() => res({ ok: true }), 20));
     },

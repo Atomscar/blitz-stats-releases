@@ -278,19 +278,19 @@ test('П24V-1292 printPage: успех, отмена, отказ, нет окн�
   const fake = (impl) => ({ print: impl });
   assert.deepEqual(
     await Kb.printPage(
-      fake((o, cb) => cb(true, '')),
+      fake((_o, cb) => cb(true, '')),
       () => {},
     ),
     { ok: true, cancelled: false, reason: '' },
   );
   const cancelled = await Kb.printPage(
-    fake((o, cb) => cb(false, 'Print job canceled')),
+    fake((_o, cb) => cb(false, 'Print job canceled')),
     () => {},
   );
   assert.equal(cancelled.ok, false);
   assert.equal(cancelled.cancelled, true);
   const failed = await Kb.printPage(
-    fake((o, cb) => cb(false, 'No printer')),
+    fake((_o, cb) => cb(false, 'No printer')),
     () => {},
   );
   assert.deepEqual(failed, { ok: false, cancelled: false, reason: 'No printer' });

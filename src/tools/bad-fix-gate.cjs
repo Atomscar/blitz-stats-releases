@@ -69,7 +69,7 @@ if (require.main === module) {
   // флага не обходит проверку golden молча.
   // ПLT5-230: неизвестный флаг — ошибка CLI, повторный --golden
   // аккумулируется, а не затирает первый список.
-  let changedGolden = [];
+  const changedGolden = [];
   let goldenFlagSeen = false;
   for (let i = 3; i < process.argv.length; i++) {
     const arg = process.argv[i];

@@ -751,7 +751,7 @@ function scrubScreenshotText(text) {
   // allowlist author/tokenCount в той же строке не съедается.
   s = s.replace(
     /(?<![\p{L}\p{N}_-])(?!(?:token[_-]?count|author|hotkeys?|keyboard|monkey|hockey|donkey|turkey)\b)((?:[a-z0-9_-]*?(?:token|api[_-]?key|auth|cookie|session|bearer|jwt|credential)[a-z0-9_-]*)\s*(?:[:=]|->|=>|\t|\s[—–-]\s)\s*)(?!\[скрыто\])([^\n\r]*)/giu,
-    (m, label, rest) => {
+    (_m, label, rest) => {
       const parts = rest.split(/(\s+)/);
       let i = 0;
       while (

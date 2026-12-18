@@ -115,7 +115,7 @@ test('молчащий сервер: reject по дедлайну', async () => 
 });
 
 test('429: statusCode и Retry-After сохранены, тело не ждём', async () => {
-  const srv = await startServer((req, res) => {
+  const srv = await startServer((_req, res) => {
     res.writeHead(429, { 'retry-after': '2' });
     res.write('slow down');
     // Тело не завершаем: reject обязан быть сразу по статусу.
@@ -132,7 +132,7 @@ test('429: statusCode и Retry-After сохранены, тело не ждём'
 });
 
 test('петля редиректов: предел 5, дедлайн общий', async () => {
-  const srv = await startServer((req, res) => {
+  const srv = await startServer((_req, res) => {
     res.writeHead(302, { location: '/loop' });
     res.end();
   });
@@ -287,7 +287,7 @@ const netFetchModule = require('../net-fetch.js');
 
 test('ПНЕТ редиректы: cross-origin отклонён, чужой сервер не тронут, same-origin абсолютный жив', async () => {
   let otherHits = 0;
-  const other = await startServer((req, res) => {
+  const other = await startServer((_req, res) => {
     otherHits++;
     res.end('{"from":"other"}');
   });
@@ -347,7 +347,7 @@ test('ПНЕТ редиректы: downgrade https→http отклонён (фе
   const nf = netFetchModule.createNetFetch({
     userAgent: 'test',
     https: {
-      get: (url, opts, cb) => {
+      get: (_url, _opts, cb) => {
         process.nextTick(() => cb(res));
         return req;
       },
@@ -360,7 +360,7 @@ test('ПНЕТ редиректы: downgrade https→http отклонён (фе
   assert.ok(!/FAKEKEY123/.test(r.error.message));
 
   let hits = 0;
-  const srv = await startServer((req2, res2) => {
+  const srv = await startServer((_req2, res2) => {
     hits++;
     res2.writeHead(302, { location: '/loop' });
     res2.end();
@@ -395,7 +395,7 @@ test('ПНЕТ Retry-After: потолок 5 мин, секунды и HTTP-да
   assert.equal(parse(''), null);
   assert.equal(parse(null), null);
   // Живой 429 с датой: retryAfterMs в ошибке, тело не ждём.
-  const srv = await startServer((req, res) => {
+  const srv = await startServer((_req, res) => {
     res.writeHead(429, { 'retry-after': new Date(Date.now() + 120000).toUTCString() });
     res.end('slow');
   });
@@ -519,7 +519,7 @@ test('ПНЕТ postForm: гейт, undefined/null пропущены, пусто
   let postBody = null;
   const nf = netFetchModule.createNetFetch({
     userAgent: 'test',
-    rateGate: async (url, deadlineAt) => {
+    rateGate: async (_url, deadlineAt) => {
       gateCalls++;
       gateDeadline = deadlineAt;
     },
@@ -585,7 +585,7 @@ test('ПНЕТ postForm: гейт, undefined/null пропущены, пусто
 });
 
 test('ПНЕТ ошибки без утечек: битый URL, чужая схема, credentials, плохой Location', async () => {
-  const srv = await startServer((req, res) => {
+  const srv = await startServer((_req, res) => {
     res.writeHead(302, { location: 'http://[invalid?application_id=FAKEKEY123' });
     res.end();
   });
@@ -612,7 +612,7 @@ test('ПНЕТ timeoutMs — общий бюджет: медленный гей�
   let gateDeadline = 0;
   const nf = netFetchModule.createNetFetch({
     userAgent: 'test',
-    rateGate: (url, deadlineAt) => {
+    rateGate: (_url, deadlineAt) => {
       gateDeadline = deadlineAt;
       return new Promise((r) => setTimeout(r, 1500));
     },

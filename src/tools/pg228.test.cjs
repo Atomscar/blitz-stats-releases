@@ -249,7 +249,7 @@ test('ПГ календарь: 1 день не растягивает 12 нед�
     esc: (v) => String(v),
     fmt: (v) => String(v),
     pct: (v) => String(v) + '%',
-    plural: (n, a, b, c) => (n === 1 ? a : b),
+    plural: (n, a, b, _c) => (n === 1 ? a : b),
   };
   const html = SectionP6Ui.calendarHtml(ctx, cal);
   const cellCount = (html.match(/border-radius:6px/g) || []).length;

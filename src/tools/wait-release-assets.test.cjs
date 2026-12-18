@@ -12,7 +12,7 @@ const { createRequire } = require('node:module');
 const requireHere = createRequire(__filename);
 const Wait = requireHere('./wait-release-assets.js');
 
-function assetsFor(version, names) {
+function assetsFor(_version, names) {
   // Реалистичные размеры: 1-байтный ассет wait больше не засчитывает (HE18).
   const sizeOf = (name) =>
     name.endsWith('.exe') ? 90000000 : name.endsWith('.zip') ? 5000000 : 1000;

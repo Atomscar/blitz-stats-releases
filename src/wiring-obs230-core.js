@@ -244,7 +244,7 @@ function createObsRows230(deps) {
     if (!hasStart) return [];
     const feedRaw = safeGet(s, 'replayFeed');
     const feed = tailRows(feedRaw); // KW15-230
-    return dedupeSortRows(feed, (at, atRaw, r) => {
+    return dedupeSortRows(feed, (_at, _atRaw, r) => {
       const ms = timeMs(safeGet(r, 'ts'));
       return ms != null && ms >= started;
     });

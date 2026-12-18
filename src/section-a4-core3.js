@@ -794,7 +794,7 @@ function applySettingsBackup(store, parsed) {
             : null,
         recordId: typeof b.recordId === 'string' ? b.recordId.slice(0, 64) : typeof b.recordId === 'number' && Number.isFinite(b.recordId) ? String(b.recordId) : null,
         arenaId: posBattleIdA4(b.arenaId), id: posBattleIdA4(b.id), // П28LT28-LW04
-      })).filter((b, i, arr) => { mappedBattlesZFN = arr.length; return true; })
+      })).filter((_b, _i, arr) => { mappedBattlesZFN = arr.length; return true; })
       // JS23-230+KW17-230 + П25DG-RN03: один recordId — новейшая копия (разворот: первая с конца), dedupe через Set.
       // П28LT28-LW07: равный at конфликтного дубля решает канон строки.
       .map((b) => ({ b, atMs: b.at ? Date.parse(b.at) : 0, key: JSON.stringify(b) }))

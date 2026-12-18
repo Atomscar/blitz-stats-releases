@@ -48,7 +48,7 @@ function loadWebFeatures(search, hash) {
     encodeURIComponent,
     location: loc,
     history: {
-      replaceState: (s, t, url) => {
+      replaceState: (_s, _t, url) => {
         const h = url.indexOf('#');
         loc.hash = h >= 0 ? url.slice(h) : '';
         const q = url.indexOf('?');

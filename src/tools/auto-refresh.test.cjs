@@ -313,7 +313,7 @@ test('ПАР: бросок onDeadline не съедает тик и не отм�
     now: clock.now,
     setTimeout: clock.setTimeout,
     clearTimeout: clock.clearTimeout,
-    onError: (err, where) => errors.push(where),
+    onError: (_err, where) => errors.push(where),
     onTick: () => ticks++,
     onDeadline: () => {
       calls++;

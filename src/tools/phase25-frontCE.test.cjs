@@ -256,7 +256,7 @@ test('OT02: сигнатура ONNX и словаря, файлы из букв 
   const fsBad = {
     statSync: () => ({ isFile: () => true, size: 200000 }),
     openSync: () => 1,
-    readSync: (fd, buf) => {
+    readSync: (_fd, buf) => {
       buf.fill(66);
       return 4096;
     },

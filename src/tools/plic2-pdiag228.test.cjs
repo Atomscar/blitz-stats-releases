@@ -207,7 +207,7 @@ test('ПДИАГ очередь: параллельный flush один, бит
     _d: null,
     existsSync: () => mem._d !== null,
     readFileSync: () => mem._d,
-    writeFileSync: (p, d) => {
+    writeFileSync: (_p, d) => {
       mem._d = String(d);
     },
     mkdirSync: () => {},

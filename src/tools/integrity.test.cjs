@@ -490,7 +490,7 @@ test('deflate-бомба в ремонтном zip отклонена без р�
   const zip = craftZip('a.txt', bomb, { compressed: bomb.length, uncompressed: 10 });
   const manifest = { version: '2.2.7', files: { 'a.txt': { size: 10, sha256: '0'.repeat(64) } } };
   const stagingDir = path.join(root, 'staging');
-  const fetchRange = async (url, start, end) => ({
+  const fetchRange = async (_url, start, end) => ({
     status: 206,
     buffer: zip.subarray(start, end + 1),
     total: zip.length,
@@ -520,7 +520,7 @@ test('запись с гигантским заявленным сжатым т�
   const zip = craftZip('a.txt', body, { compressed: 500 * 1024 * 1024, uncompressed: 10 });
   const manifest = { version: '2.2.7', files: { 'a.txt': { size: 10, sha256: '0'.repeat(64) } } };
   let bodyRequested = false;
-  const fetchRange = async (url, start, end) => {
+  const fetchRange = async (_url, start, end) => {
     if (start >= 30 + 'a.txt'.length) bodyRequested = true;
     return { status: 206, buffer: zip.subarray(start, end + 1), total: zip.length };
   };
