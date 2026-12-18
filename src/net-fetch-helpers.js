@@ -141,7 +141,7 @@ function httpError(res, bodyText) {
     const rawMsg =
       parsed && typeof parsed.error === 'string'
         ? parsed.error
-        : parsed && parsed.error && typeof parsed.error.message === 'string'
+        : parsed?.error && typeof parsed.error.message === 'string'
           ? parsed.error.message
           : '';
     const rawCode = rawMsg.trim().toUpperCase();
@@ -158,7 +158,7 @@ function httpError(res, bodyText) {
   const err = new Error('HTTP ' + res.statusCode + (wgCode ? ' ' + wgCode : ''));
   err.statusCode = res.statusCode;
   if (wgCode) err.wgErrorMessage = wgCode;
-  const retryAfterMs = parseRetryAfterMs(res.headers && res.headers['retry-after']);
+  const retryAfterMs = parseRetryAfterMs(res.headers?.['retry-after']);
   if (retryAfterMs != null) err.retryAfterMs = retryAfterMs;
   return err;
 }

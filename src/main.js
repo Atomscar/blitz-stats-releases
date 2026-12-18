@@ -35,7 +35,7 @@ const AUDIT_ERRS_JS = "if (!window.__errsInstalled) { window.__errsInstalled = t
 // enableNodeCompileCache читает BLITZ_DISABLE_COMPILE_CACHE, чужой env
 // покупателя не должен действовать раньше гейта (повторная вычистка ниже
 // идемпотентна и страхует остальные чтения).
-try { const __appQO = require('electron').app; if (__appQO && __appQO.isPackaged) { for (const k of Object.keys(process.env)) { if (k.startsWith('BLITZ_') && k !== 'BLITZ_ENABLE_SANDBOX') delete process.env[k]; } } } catch (e) { noteSwallowedError(e); }
+try { const __appQO = require('electron').app; if (__appQO?.isPackaged) { for (const k of Object.keys(process.env)) { if (k.startsWith('BLITZ_') && k !== 'BLITZ_ENABLE_SANDBOX') delete process.env[k]; } } } catch (e) { noteSwallowedError(e); }
 const Startup230 = require('./startup230.js'); try { Startup230.enableNodeCompileCache({ dir: require('node:path').join(require('electron').app.getPath('userData'), 'compile-cache') }); } catch (e) { noteSwallowedError(e); } const { performance } = require('node:perf_hooks'); // 2.3.0 п.155: compile cache до остальных локальных require
 performance.mark('blitz-start');
 // 2.2.6 smoke #9 (11 Dec 2026): ранний лог запуска — если Playwright снова
@@ -80,7 +80,7 @@ const ReplayParser = lazyRequire('./replay-parser.js'); // 2.2.5 (P1, п.59–60
 // opts.getEnabled / getClientId учитываются — иначе в fallback-пути UI всегда показывал бы «Client ID не задан», даже когда он задан.
 // installed=false — честно: библиотека в этом пути недоступна. DISCORD_SETUP — та же инструкция, что в discord-rpc.js.
 let DiscordRPC;
-try { DiscordRPC = require('./discord-rpc.js'); } catch (e) { DiscordRPC = { DISCORD_SETUP: ['1. Открой сайт Discord для разработчиков и нажми «New Application».', '2. Имя — «Blitz Stats». Сохрани, скопируй Application ID (это Client ID).', '3. Слева «Rich Presence» → «Art Assets»: загрузи картинку-логотип (ключ: blitz_logo, до 300 ассетов бесплатно).', '4. Вставь Client ID в настройки Blitz Stats (поле «Discord Client ID») и включи Rich Presence.', '5. Discord должен быть запущен на том же ПК. Без Discord статус просто не показывается — ошибки нет.'].join('\n'), createDiscordPresence: (opts) => { const o = opts && typeof opts === 'object' ? opts : {}; const safeStub = (fn, fb) => { try { return typeof fn === 'function' ? fn() : fb; } catch (e) { return fb; } }; const getEnabled = () => { try { return o.getEnabled; } catch (e) { return null; } }; const getClientId = () => { try { return o.getClientId; } catch (e) { return null; } }; return { status: () => ({ enabled: safeStub(getEnabled(), false) === true, hasClientId: /^[1-9]\d{16,19}$/.test(typeof safeStub(getClientId(), '') === 'string' ? safeStub(getClientId(), '').trim() : ''), installed: false, connected: false, reconnecting: false, setFailed: false }), update: () => ({ ok: false, reason: 'not-installed' }), start: async () => ({ ok: false, reason: 'not-installed' }), stop: async () => ({ ok: true, already: true }), buildActivity: () => ({ details: 'World of Tanks Blitz', state: 'Blitz Stats', largeImageKey: 'blitz_logo', largeImageText: 'Blitz Stats', smallImageKey: undefined, startTimestamp: undefined, instance: false }), DISCORD_SETUP: '' }; } /* DH1304D16-ZDC03 заглушка повторяет контракт discord-rpc: строгий enabled, snowflake, setFailed */ }; try { console.log('[discord] модуль недоступен, Rich Presence отключён: ' + (e && e.message)); } catch (e2) { noteSwallowedError(e2);} } // 2.2.6 (№3): Discord Rich Presence — без Client ID честно отключён
+try { DiscordRPC = require('./discord-rpc.js'); } catch (e) { DiscordRPC = { DISCORD_SETUP: ['1. Открой сайт Discord для разработчиков и нажми «New Application».', '2. Имя — «Blitz Stats». Сохрани, скопируй Application ID (это Client ID).', '3. Слева «Rich Presence» → «Art Assets»: загрузи картинку-логотип (ключ: blitz_logo, до 300 ассетов бесплатно).', '4. Вставь Client ID в настройки Blitz Stats (поле «Discord Client ID») и включи Rich Presence.', '5. Discord должен быть запущен на том же ПК. Без Discord статус просто не показывается — ошибки нет.'].join('\n'), createDiscordPresence: (opts) => { const o = opts && typeof opts === 'object' ? opts : {}; const safeStub = (fn, fb) => { try { return typeof fn === 'function' ? fn() : fb; } catch (e) { return fb; } }; const getEnabled = () => { try { return o.getEnabled; } catch (e) { return null; } }; const getClientId = () => { try { return o.getClientId; } catch (e) { return null; } }; return { status: () => ({ enabled: safeStub(getEnabled(), false) === true, hasClientId: /^[1-9]\d{16,19}$/.test(typeof safeStub(getClientId(), '') === 'string' ? safeStub(getClientId(), '').trim() : ''), installed: false, connected: false, reconnecting: false, setFailed: false }), update: () => ({ ok: false, reason: 'not-installed' }), start: async () => ({ ok: false, reason: 'not-installed' }), stop: async () => ({ ok: true, already: true }), buildActivity: () => ({ details: 'World of Tanks Blitz', state: 'Blitz Stats', largeImageKey: 'blitz_logo', largeImageText: 'Blitz Stats', smallImageKey: undefined, startTimestamp: undefined, instance: false }), DISCORD_SETUP: '' }; } /* DH1304D16-ZDC03 заглушка повторяет контракт discord-rpc: строгий enabled, snowflake, setFailed */ }; try { console.log('[discord] модуль недоступен, Rich Presence отключён: ' + (e?.message)); } catch (e2) { noteSwallowedError(e2);} } // 2.2.6 (№3): Discord Rich Presence — без Client ID честно отключён
 const Hotkeys = lazyRequire('./hotkeys.js'); // 2.2.6 (№4): горячие клавиши виджета, по умолчанию Ctrl+Shift+B
 const GameDetect = lazyRequire('./game-detect.js'); // 2.2.6 (№5): автодетект игры, только список процессов
 const OcrScout = lazyRequire('./ocr-scout.js'); // каркас геометрии OCR для тестов; скаут убран 13 Dec (честная игра)
@@ -92,7 +92,7 @@ try {
   const lint = require('./section-a4.js').i18nLint(SectionA.I18N);
   if (!lint.ok) console.warn('[i18nLint]', lint.problems.join('; '));
 } catch (e) { /* линт не роняет приложение */ if (globalThis.__blitzNoteSwallowed) globalThis.__blitzNoteSwallowed(e); }
-function uiLang() { return SectionA.normalizeLang(store && store.settings && store.settings.language); }
+function uiLang() { return SectionA.normalizeLang(store?.settings?.language); }
 const trU = (k) => SectionA.translate(uiLang(), k); // П25CM-PR03: диалоги main на языке интерфейса, как трей
 // П23BF-FA04: задачи jump list строятся по текущему языку; регистрация —
 // при старте и повторно при смене языка интерфейса (без перезапуска).
@@ -111,10 +111,10 @@ function wgLanguage() { return uiLang(); }
 const SectionA3 = lazyRequire('./section-a3.js');
 const SectionA4 = require('./section-a4.js'); const A12Main = lazyRequire('./section-a12-main.js'); // П7 А12 п.135–151
 const SectionP6 = lazyRequire('./renderer/section-p6.js'); const Charts228 = lazyRequire('./renderer/charts228.js'); const Pt228 = lazyRequire('./renderer/pt228.js'); const Pe228 = lazyRequire('./renderer/pe228.js'); const Pek228 = lazyRequire('./renderer/pek228.js'); const Pd228 = require('./renderer/pd228.js'); // ПД: подтверждения разрушительных действий + сброс виджета (renderer/pd228.js в build.files) // ПЭК экономика аккаунта (renderer/pek228.js в build.files) // ПЭ покрытие ТТХ (renderer/pe228.js в build.files) // ПТ таблица техники: колонки/пилюли/честные тоталы (renderer/pt228.js в build.files) // П6 №119-123,132-134; ПГ графики (renderer/**/* в build.files)
-const P6Main = require('./section-p6-main.js'); const Resilience230 = require('./resilience230.js'); /* DH0944D16-ZAC01/ZAC03 реестр буфера main */ const A13Main = lazyRequire('./section-a13-main.js'); const PermissionPolicy230 = require('./permission-policy230.js'); try { app.on('session-created', (ses) => { try { PermissionPolicy230.installPermissionPolicy(ses); } catch (e) { noteSwallowedError(e); } }); app.__blitzPermissionHook = true; } catch (e) { noteSwallowedError(e); } /* ZDP02 флаг после регистрации хука */ try { app.on('select-client-certificate', (event, _wc, url, _list, callback) => { event.preventDefault(); try { logAppError('ERROR', '[net] клиентский сертификат запрошен (' + (() => { try { return new URL(String(url)).host; } catch (_e) { return '—'; } })() + '), предъявление отклонено: приложение сертификаты пользователя не предъявляет'); } catch (e) { noteSwallowedError(e); } callback(); }); app.on('login', (event, _wc, _details, authInfo, callback) => { event.preventDefault(); const hostZAR = String((authInfo && authInfo.host) || '').replace(/[\u0000-\u001f\u007f]/g, '').slice(0, 160); const isProxyZAR = !!(authInfo && authInfo.isProxy); const msgZAR = isProxyZAR ? 'Прокси требует аутентификацию (proxy-auth' + (hostZAR ? ': ' + hostZAR : '') + ') — Blitz Stats пароль прокси не запрашивает и не хранит. Настройте доступ в системном прокси или обратитесь к администратору сети.' : 'Сервер требует базовую аутентификацию' + (hostZAR ? ' (' + hostZAR + ')' : '') + ' — Blitz Stats учётные данные не запрашивает и не хранит.'; try { logAppError('ERROR', '[net] ' + (isProxyZAR ? 'proxy-auth' : 'server-auth') + ' отклонена без запроса пароля: ' + (hostZAR || '—')); } catch (e) { noteSwallowedError(e); } try { store.lastApiError = { at: new Date().toISOString(), message: msgZAR }; broadcast(); } catch (e) { noteSwallowedError(e); } callback(); }); } catch (e) { noteSwallowedError(e); } /* DH1009D16-ZAR01/ZAR05 deny-by-default: сертификат не предъявляется, basic/proxy-auth честно названа без сбора пароля */ // фаза23-F №1204: deny-by-default разрешения на каждой сессии с момента создания, до окон/контента; main не растёт // П8 А13 п.152-156: OCR-попап/онбординг/own-WN8, main не растёт
+const P6Main = require('./section-p6-main.js'); const Resilience230 = require('./resilience230.js'); /* DH0944D16-ZAC01/ZAC03 реестр буфера main */ const A13Main = lazyRequire('./section-a13-main.js'); const PermissionPolicy230 = require('./permission-policy230.js'); try { app.on('session-created', (ses) => { try { PermissionPolicy230.installPermissionPolicy(ses); } catch (e) { noteSwallowedError(e); } }); app.__blitzPermissionHook = true; } catch (e) { noteSwallowedError(e); } /* ZDP02 флаг после регистрации хука */ try { app.on('select-client-certificate', (event, _wc, url, _list, callback) => { event.preventDefault(); try { logAppError('ERROR', '[net] клиентский сертификат запрошен (' + (() => { try { return new URL(String(url)).host; } catch (_e) { return '—'; } })() + '), предъявление отклонено: приложение сертификаты пользователя не предъявляет'); } catch (e) { noteSwallowedError(e); } callback(); }); app.on('login', (event, _wc, _details, authInfo, callback) => { event.preventDefault(); const hostZAR = String((authInfo?.host) || '').replace(/[\u0000-\u001f\u007f]/g, '').slice(0, 160); const isProxyZAR = !!(authInfo?.isProxy); const msgZAR = isProxyZAR ? 'Прокси требует аутентификацию (proxy-auth' + (hostZAR ? ': ' + hostZAR : '') + ') — Blitz Stats пароль прокси не запрашивает и не хранит. Настройте доступ в системном прокси или обратитесь к администратору сети.' : 'Сервер требует базовую аутентификацию' + (hostZAR ? ' (' + hostZAR + ')' : '') + ' — Blitz Stats учётные данные не запрашивает и не хранит.'; try { logAppError('ERROR', '[net] ' + (isProxyZAR ? 'proxy-auth' : 'server-auth') + ' отклонена без запроса пароля: ' + (hostZAR || '—')); } catch (e) { noteSwallowedError(e); } try { store.lastApiError = { at: new Date().toISOString(), message: msgZAR }; broadcast(); } catch (e) { noteSwallowedError(e); } callback(); }); } catch (e) { noteSwallowedError(e); } /* DH1009D16-ZAR01/ZAR05 deny-by-default: сертификат не предъявляется, basic/proxy-auth честно названа без сбора пароля */ // фаза23-F №1204: deny-by-default разрешения на каждой сессии с момента создания, до окон/контента; main не растёт // П8 А13 п.152-156: OCR-попап/онбординг/own-WN8, main не растёт
 let p6svcCache = null;
 function p6svc() { if (!p6svcCache) p6svcCache = P6Main.createP6({ tr: trU, gatewayRetry: { get: () => aiGatewayRetryUntil, set: (v) => { /* П25CH-OZ02: пауза коуча p6 персистится, как noteGatewayRetry остальных путей, а не живёт только в памяти до перезапуска */ const until = Number(v); aiGatewayRetryUntil = Number.isFinite(until) && until > Date.now() ? Math.min(until, Date.now() + 86400 * 1000) : 0; try { setStoreField('aiGatewayRetryUntil', aiGatewayRetryUntil); saveStore(); } catch (e) { noteSwallowedError(e); } } }, gatewayError: { set: (v) => { aiGatewayLastError = v; } }, getStore: () => store, saveStore, broadcast, computeWn8View, fetchTankStats, tankNameMap, getAverages: () => averagesMem, P1Features, SectionP6, SectionA, postJson, aiInstallId, gatewayUrl: () => aiGatewayUrl(), sha256Hex: Diagnostics.sha256Hex, historyChartData, gameDayStr, ipcMain, dialog, dialogGuard: guardedDialog, messageBoxGuard: guardedMessageBox, clipboard, ClipboardItem, nativeImage, Menu, BrowserWindow, getMainWin: () => mainWin, renderSvgImage, fs, app, isPlainObj, isOwnAppFilePath, log: (m) => { try { console.log(m); } /* DH1926D16-ZHM01 p6-экспорты той же проверкой служебных файлов */ catch (e) { noteSwallowedError(e); /* лог не роняет */ } } }); return p6svcCache; } // 2.2.8 (П4): схемы WG/бета/настройки/deep-link/справка (чистый модуль) // 2.2.8 (П3): полосы ТТХ/пробитие/среднее по уровню/сторож полей WG/аналитика opt-in // 2.2.8 (П1): прогноз топ-танков, архив сезонов, спарклайн формы, i18n
-const TankCompare = lazyRequire('./tank-compare.js'); let wiring230Cache = null; function wiring230() { if (!wiring230Cache) wiring230Cache = Wiring230.createWiring230({ getStore: () => store, saveStore, sessionStats, gameRunning: () => !!(typeof widgetAutoCompact !== 'undefined' && widgetAutoCompact && widgetAutoCompact.gameRunning), freeDiskBytes: () => freeDiskBytesMin() /* DH2144-S09 */, outboxSummary: () => diagQueue().summary(), outboxReports: () => diagQueue().items, selfHealActions: {
+const TankCompare = lazyRequire('./tank-compare.js'); let wiring230Cache = null; function wiring230() { if (!wiring230Cache) wiring230Cache = Wiring230.createWiring230({ getStore: () => store, saveStore, sessionStats, gameRunning: () => !!(widgetAutoCompact?.gameRunning), freeDiskBytes: () => freeDiskBytesMin() /* DH2144-S09 */, outboxSummary: () => diagQueue().summary(), outboxReports: () => diagQueue().items, selfHealActions: {
     'rebuild-cache': () => { averagesMem = null; setStoreField('averagesCache', null); setStoreField('diagExplainCache', {}); setStoreField('featureFlagsCache', null); setStoreField('lastMasteryDiagCache', null); return true; },
     'widget-recreate': () => { if (!widgetMode) return false; widgetRecovery.gaveUp = false; widgetRecovery.attempts = []; restartWidgetWindow('self-heal'); return true; },
     'store-restore-backup': () => {
@@ -137,7 +137,7 @@ const TankCompare = lazyRequire('./tank-compare.js'); let wiring230Cache = null;
       return true;
     },
   }, log: (m) => { try { console.log(m); } catch (e) { noteSwallowedError(e); /* лог не роняет */ } } }); return wiring230Cache; } // 2.3.0 wiring session230/coach230/health230/session-state+OBS
-let a12svcCache = null; function a12svc() { if (!a12svcCache) a12svcCache = A12Main.createA12({ getStore: () => store, saveStore, broadcast, sessionStats, fs, path, importReplays, resetSession: () => { sessionGen += 1; const c = store.career || {}; store.session = { accountId: store.account ? store.account.account_id : null, region: store.account ? store.account.region : null, /* П27GC-XF10 владелец сессии */ startedAt: new Date().toISOString(), gameDay: gameDayStr(), baseBattles: c.regularBattles != null ? c.regularBattles : null, baseDamage: c.damageDealt != null ? c.damageDealt : c.regularBattles != null && c.avgDamage != null ? c.avgDamage * c.regularBattles : null /* П30VJ03 неизвестный урон — база null, не 0 */, baseWins: c.wins != null ? c.wins : null, ...sessionMetricBase(c), battles: 0, damage: 0, wins: 0 }; store.sessionBattles = []; store.lastBattle = null; resetAiSessionWatcher(); if (store.tracking) { store.tracking.preReset = true; trackingView = null; const a12TrackingRef = store.tracking; startTracking({ force: true }).then((r) => { if (r && !r.ok && store.tracking === a12TrackingRef) { store.tracking.preReset = true; trackingView = null; saveStore(); broadcast(); } }).catch((e) => { noteSwallowedError(e); }); } /* П25CD-OQ02 единый сброс: трекинг перебазируется, не вчерашний */ }, log: (m) => { try { console.log(m); } catch (e) { noteSwallowedError(e); } } }); return a12svcCache; } let a13svcCache = null; function a13svc() { if (!a13svcCache) a13svcCache = A13Main.createA13({ getStore: () => store, saveStore, broadcast, desktopCapturer, fs, showBattleToast: (data) => showBattleToast(data), ocrRecognizeText: (imagePath) => { perfMark('ocr:start'); return ocrUtilityClient.recognizeText(imagePath).finally(() => perfMark('ocr:end')); }, warmOcr: () => ocrUtilityClient.warmup(), isGameRunning: () => ocrGameRunning || !!(widgetAutoCompact && widgetAutoCompact.gameRunning) /* DH0644-VK03 */, isScreenLocked: () => screenLocked || quitting /* ED02-230 + П27GA-XD01: захват экрана поверх before-quit flush не стартует */, knownTankNames: () => (store.topTanks || []).map((t) => t && t.name).filter(Boolean), gameDisplayId: () => { try { const all = screen.getAllDisplays(); return all.length === 1 ? all[0].id : null; } catch (e) { console.log('[a13] display: ' + (e && e.message)); return null; } } /* DH0644-VK02: дисплей игры достоверен только при одном мониторе; при нескольких fallback-экран по монитору виджета не угадываем — окно игры первым, иначе честный no-source без чужого экрана */, thumbnailSize: () => { const all = screen.getAllDisplays(); const d = all.slice().sort((a, b) => (b.size.width * b.size.height) - (a.size.width * a.size.height))[0] || screen.getPrimaryDisplay(); const sf = d.scaleFactor || 1; return require('./screenshot230.js').captureSizeFor(d.size.width, d.size.height, sf) /* DH0644-VK02: размер кадра по наибольшему дисплею с капом 1920x1200, маленький монитор виджета кадр окна игры не ужимает */; }, captureAppWindow: async () => { if (!mainWin || mainWin.isDestroyed()) throw new Error('главное окно недоступно'); let img = await mainWin.webContents.capturePage(); const sz = img.getSize(); /* П23AV-DZ05: большое окно/DSF — resize до капа, иначе PNG >8 МБ и диаг-снимок не сохранялся никогда */ if (sz.width > 1920) img = img.resize({ width: 1920 }); let png = img.toPNG(); while (png.length > 8 * 1024 * 1024 && img.getSize().width > 640) { img = img.resize({ width: Math.floor(img.getSize().width * 0.75) }); png = img.toPNG(); } return png; }, diagDir: () => path.join(app.getPath('userData'), 'diag-shots'), tmpDir: () => app.getPath('userData'), tmpImagePath: () => path.join(app.getPath('userData'), 'ocr-result-screen-' + process.pid + '-' + crypto.randomBytes(16).toString('hex') + '.png') /* П29TI29-TI02 */, addEconomyEntry: (entry) => { const v = SectionP6.validateEconomyEntry({ tank: entry.tank, credits: entry.credits, xp: entry.xp }, entry); if (v.ok) { if (!Array.isArray(store.ocrEconomy)) store.ocrEconomy = []; store.ocrEconomy = store.ocrEconomy.concat([Object.assign({}, v.entry, { source: 'ocr-auto-preliminary', accountId: entry.accountId != null ? entry.accountId : store.account ? store.account.account_id : null, region: entry.region || (store.account ? store.account.region : null) /* П26DX-230 TM01: владелец кадра, не текущий */ })]).slice(-500); /* П25CV-QO05 метка владельца ID+регион */ } }, log: (m) => { try { console.log(m); } catch (e) { noteSwallowedError(e); } } }); return a13svcCache; } // 2.2.6 (№15): сравнение танков лоб в лоб
+let a12svcCache = null; function a12svc() { if (!a12svcCache) a12svcCache = A12Main.createA12({ getStore: () => store, saveStore, broadcast, sessionStats, fs, path, importReplays, resetSession: () => { sessionGen += 1; const c = store.career || {}; store.session = { accountId: store.account ? store.account.account_id : null, region: store.account ? store.account.region : null, /* П27GC-XF10 владелец сессии */ startedAt: new Date().toISOString(), gameDay: gameDayStr(), baseBattles: c.regularBattles != null ? c.regularBattles : null, baseDamage: c.damageDealt != null ? c.damageDealt : c.regularBattles != null && c.avgDamage != null ? c.avgDamage * c.regularBattles : null /* П30VJ03 неизвестный урон — база null, не 0 */, baseWins: c.wins != null ? c.wins : null, ...sessionMetricBase(c), battles: 0, damage: 0, wins: 0 }; store.sessionBattles = []; store.lastBattle = null; resetAiSessionWatcher(); if (store.tracking) { store.tracking.preReset = true; trackingView = null; const a12TrackingRef = store.tracking; startTracking({ force: true }).then((r) => { if (r && !r.ok && store.tracking === a12TrackingRef) { store.tracking.preReset = true; trackingView = null; saveStore(); broadcast(); } }).catch((e) => { noteSwallowedError(e); }); } /* П25CD-OQ02 единый сброс: трекинг перебазируется, не вчерашний */ }, log: (m) => { try { console.log(m); } catch (e) { noteSwallowedError(e); } } }); return a12svcCache; } let a13svcCache = null; function a13svc() { if (!a13svcCache) a13svcCache = A13Main.createA13({ getStore: () => store, saveStore, broadcast, desktopCapturer, fs, showBattleToast: (data) => showBattleToast(data), ocrRecognizeText: (imagePath) => { perfMark('ocr:start'); return ocrUtilityClient.recognizeText(imagePath).finally(() => perfMark('ocr:end')); }, warmOcr: () => ocrUtilityClient.warmup(), isGameRunning: () => ocrGameRunning || !!(widgetAutoCompact?.gameRunning) /* DH0644-VK03 */, isScreenLocked: () => screenLocked || quitting /* ED02-230 + П27GA-XD01: захват экрана поверх before-quit flush не стартует */, knownTankNames: () => (store.topTanks || []).map((t) => t?.name).filter(Boolean), gameDisplayId: () => { try { const all = screen.getAllDisplays(); return all.length === 1 ? all[0].id : null; } catch (e) { console.log('[a13] display: ' + (e?.message)); return null; } } /* DH0644-VK02: дисплей игры достоверен только при одном мониторе; при нескольких fallback-экран по монитору виджета не угадываем — окно игры первым, иначе честный no-source без чужого экрана */, thumbnailSize: () => { const all = screen.getAllDisplays(); const d = all.slice().sort((a, b) => (b.size.width * b.size.height) - (a.size.width * a.size.height))[0] || screen.getPrimaryDisplay(); const sf = d.scaleFactor || 1; return require('./screenshot230.js').captureSizeFor(d.size.width, d.size.height, sf) /* DH0644-VK02: размер кадра по наибольшему дисплею с капом 1920x1200, маленький монитор виджета кадр окна игры не ужимает */; }, captureAppWindow: async () => { if (!mainWin || mainWin.isDestroyed()) throw new Error('главное окно недоступно'); let img = await mainWin.webContents.capturePage(); const sz = img.getSize(); /* П23AV-DZ05: большое окно/DSF — resize до капа, иначе PNG >8 МБ и диаг-снимок не сохранялся никогда */ if (sz.width > 1920) img = img.resize({ width: 1920 }); let png = img.toPNG(); while (png.length > 8 * 1024 * 1024 && img.getSize().width > 640) { img = img.resize({ width: Math.floor(img.getSize().width * 0.75) }); png = img.toPNG(); } return png; }, diagDir: () => path.join(app.getPath('userData'), 'diag-shots'), tmpDir: () => app.getPath('userData'), tmpImagePath: () => path.join(app.getPath('userData'), 'ocr-result-screen-' + process.pid + '-' + crypto.randomBytes(16).toString('hex') + '.png') /* П29TI29-TI02 */, addEconomyEntry: (entry) => { const v = SectionP6.validateEconomyEntry({ tank: entry.tank, credits: entry.credits, xp: entry.xp }, entry); if (v.ok) { if (!Array.isArray(store.ocrEconomy)) store.ocrEconomy = []; store.ocrEconomy = store.ocrEconomy.concat([Object.assign({}, v.entry, { source: 'ocr-auto-preliminary', accountId: entry.accountId != null ? entry.accountId : store.account ? store.account.account_id : null, region: entry.region || (store.account ? store.account.region : null) /* П26DX-230 TM01: владелец кадра, не текущий */ })]).slice(-500); /* П25CV-QO05 метка владельца ID+регион */ } }, log: (m) => { try { console.log(m); } catch (e) { noteSwallowedError(e); } } }); return a13svcCache; } // 2.2.6 (№15): сравнение танков лоб в лоб
 const Farm = lazyRequire('./farm.js'); // 2.2.6 (№24): фарм по опыту; кредиты за бой API не отдаёт
 const TrialClient = lazyRequire('./trial-client.js'); // 2.2.6: серверный триал (trial-state-machine.js внутри); сервер пока не настроен — честный отказ, локальный триал не тронут
 const BlitzkitAverages = lazyRequire('./blitzkit-averages.json'); // 2.2.8 (п.45): 181 КБ JSON парсится при первом сравнении, не на старте (FL16-230: размер актуализирован)
@@ -171,7 +171,7 @@ const Automation = require('./automation.js'); const Wiring230 = require('./wiri
 const AutoRefresh = require('./auto-refresh.js'); const Freshness230 = require('./freshness230.js'); /* СВЕЖЕСТЬ230: баннер/самовосстановление опроса (модуль в build.files) */ const TankFilter229 = lazyRequire('./renderer/tank-filter229.js'); const Coach229 = require('./renderer/coach229.js'); const ReplayAnalytics229 = lazyRequire('./renderer/replay-analytics229.js'); const ReplaySource230 = require('./replay-source230.js'); const ReplayImport230 = lazyRequire('./replay-import230.js'); // СКОРОСТЬ-РЕП230: пул воркеров + ленивый stream (модули в build.files) // ПРЕП230: откуда брать/где хранятся реплеи (модуль в build.files) // 2.2.9: exact-кэш ИИ/shape + аналитика реплеев (оба модуля в build.files)
 // ДОЗАП-СТРИМ230: дозаполнение stream после прерывания fill (модуль в build.files, главный процесс — asarUnpack не нужен). Catch-заглушка: модуль недоступен — импорт жив, записи честно остаются pending, а не падают вместе с приложением.
 let ReplayStream230;
-try { ReplayStream230 = require('./replay-stream230.js'); } catch (e) { console.error('[replay-stream] модуль недоступен, дозаполнение stream отключено: ' + (e && e.message)); ReplayStream230 = { needsStream: (r) => !!r && !r.stream && r.streamPending === true, ownerNameOf: () => null, pruneStreamSources: () => ({}), applyStreamFill: () => ({ changed: 0, filled: 0, failed: 0, empty: 0 }), refillPendingStreams: async () => ({ ok: false, error: 'replay-stream230 недоступен', changed: false, filled: 0, unavailable: 0, sources: {} }) }; }
+try { ReplayStream230 = require('./replay-stream230.js'); } catch (e) { console.error('[replay-stream] модуль недоступен, дозаполнение stream отключено: ' + (e?.message)); ReplayStream230 = { needsStream: (r) => !!r && !r.stream && r.streamPending === true, ownerNameOf: () => null, pruneStreamSources: () => ({}), applyStreamFill: () => ({ changed: 0, filled: 0, failed: 0, empty: 0 }), refillPendingStreams: async () => ({ ok: false, error: 'replay-stream230 недоступен', changed: false, filled: 0, unavailable: 0, sources: {} }) }; }
 const Autostart = lazyRequire('./autostart.js'); // 2.2.7 пакет 6д: автозапуск — portable-путь, уважение отключения в Windows (чистый модуль) // 2.2.7 пакет 6г: расписание автообновления дедлайном в main (чистый модуль) // 2.2.7 (пакет 6): ротация error.log/updater.log + чистка Crashpad-дампов // 2.2.7 (пакет 5а): fetchJson/postForm с общим дедлайном — обрыв посреди тела больше не вешает промис навсегда
 const WidgetAdvice = require('./widget-advice.js'); const StateSlice230 = lazyRequire('./state-slice230.js'); const PeriodTanks230 = lazyRequire('./period-tanks230.js'); /* MAXF E2/E3 срез state по окну + UP-H3 per-tank периоды (модули в build.files) */ const Dedupe228 = require('./dedupe228.js'); // ПЧ 2.2.8: чистка дублей, миграция с guard
 const WidgetExtras = lazyRequire('./widget-extras.js'); const WidgetSessionSync = require('./widget-session-sync230.js'); // СИНХ230: единый снимок сессии виджета (верх+танки), немедленный push после боя
@@ -258,8 +258,8 @@ function deferPendingDeepLinks(links, opts) { // DH1609-KB06: ссылка во 
       const clean = SectionA4.cleanPendingDeepLink(link); // П25CI-PE06: одна форма записи и чтения
       // DH0926D16-ZAA03: метка времени и silent хранятся с ссылкой — TTL
       // и скрытый старт следующего запуска не воскрешают её как свежую.
-      const entryZAA = { link: clean, at: Date.now(), silent: !!(opts && opts.silent) };
-      const sameZAA = (x) => JSON.stringify(x && x.link ? x.link : x) === JSON.stringify(clean);
+      const entryZAA = { link: clean, at: Date.now(), silent: !!(opts?.silent) };
+      const sameZAA = (x) => JSON.stringify(x?.link ? x.link : x) === JSON.stringify(clean);
       if (clean && deferred.length < 20 && !deferred.some(sameZAA)) deferred.push(entryZAA);
       else if (clean) { const exZAA = deferred.find(sameZAA); if (exZAA && typeof exZAA === 'object') { exZAA.link = clean; exZAA.at = entryZAA.at; exZAA.silent = entryZAA.silent; } }
     }
@@ -450,10 +450,8 @@ function sendMainWhenReady(channel, payload) {
      did-fail-load главного фрейма очередь не теряется, окно один раз
      перезагружается и push доставляется после загрузки; второй провал
      честно пишется в лог, а не молча исчезает. */
-  const pending230 =
-    sendMainWhenReady.pending230 && sendMainWhenReady.pending230.wc === wc
-      ? sendMainWhenReady.pending230
-      : (sendMainWhenReady.pending230 = { wc, items: [], retried: false, armed: false });
+  let pending230 = sendMainWhenReady.pending230?.wc === wc ? sendMainWhenReady.pending230 : null;
+  if (!pending230) { pending230 = { wc, items: [], retried: false, armed: false }; sendMainWhenReady.pending230 = pending230; }
   const key230 = channel + '|' + JSON.stringify(payload == null ? null : payload);
   if (!pending230.items.some((it) => it.key230 === key230) && pending230.items.length < 20)
     pending230.items.push({ channel, payload, key230 });
@@ -505,7 +503,7 @@ function sendMainWhenReady(channel, payload) {
 function handleDeepLink(link, opts) {
   try {
     if (!link) return;
-    const silent = !!(opts && opts.silent); // DH06: --hidden — без показа/фокуса
+    const silent = !!(opts?.silent); // DH06: --hidden — без показа/фокуса
     if (quitting) { deferPendingDeepLinks([link], { silent: silent }); if (!silent) deferPendingLaunch(); return; } // DH07 + DH0926D16-ZAA03 silent не теряется при откладывании
     // DH0909-DF01: ссылка до ready — в очередь с отложенным показом/виджетом, не в бросок окна.
     if (!app.isReady()) { if (pendingDeepLinks.length < 20) pendingDeepLinks.push({ link: link, silent: silent }); if (link.action === 'widget') { pendingWidgetOnReady = true; pendingShowOnReady = false; } else if (!silent) { pendingShowOnReady = true; pendingWidgetOnReady = false; } return; /* ПDH0509D16-VQ03 */ } /* П26EF-UJ02 + ПDH0009D16-SD02 */
@@ -557,10 +555,10 @@ function scheduleOsNotifyRetryZS(key, retryFn, guardFn) {
   try {
     if (!key || typeof retryFn !== 'function') return;
     const cur = osNotifyRetriesZS.get(key);
-    if (cur && cur.timer) { cur.retryFn = retryFn; cur.guardFn = guardFn; return; }
+    if (cur?.timer) { cur.retryFn = retryFn; cur.guardFn = guardFn; return; }
     const attempts = cur ? cur.attempts : 0;
     if (attempts >= 3) { osNotifyRetriesZS.delete(key); return; }
-    if (!cur && osNotifyRetriesZS.size >= 50) { const firstKey = osNotifyRetriesZS.keys().next().value; const first = osNotifyRetriesZS.get(firstKey); if (first && first.timer) clearTimeout(first.timer); osNotifyRetriesZS.delete(firstKey); }
+    if (!cur && osNotifyRetriesZS.size >= 50) { const firstKey = osNotifyRetriesZS.keys().next().value; const first = osNotifyRetriesZS.get(firstKey); if (first?.timer) clearTimeout(first.timer); osNotifyRetriesZS.delete(firstKey); }
     const rec = { attempts: attempts + 1, retryFn, guardFn, timer: null };
     rec.timer = setTimeout(() => {
       rec.timer = null;
@@ -589,7 +587,7 @@ function closeAllAccountToastsZAK() {
   pendingbattleToastQueueZAK = [];
   for (const [key, rec] of [...osNotifyRetriesZS]) {
     if (String(key).startsWith('update:')) continue;
-    if (rec && rec.timer) clearTimeout(rec.timer);
+    if (rec?.timer) clearTimeout(rec.timer);
     osNotifyRetriesZS.delete(key);
   }
   try { if (osNotifier && typeof osNotifier.closeAll === 'function') osNotifier.closeAll(); } catch (e) { noteSwallowedError(e); }
@@ -672,7 +670,7 @@ function maybeOfferGpuSafeMode(recentCount) {
     gpuDialogShown = true;
     // UK08 sweep: GPU-диалог — тот же общий замок, что файловые.
     guardedMessageBox(() => (quitting ? { response: 1, canceled: true } : dialog.showMessageBox(mainWin && !mainWin.isDestroyed() ? mainWin : null, { type: 'warning', title: trU('dialog.gpuTitle'), message: trU('dialog.gpuMsg'), detail: trU('dialog.gpuDetail'), buttons: [trU('dialog.gpuRestart'), trU('dialog.keepAsIs')], defaultId: 0, cancelId: 1 }))).then((r) => {
-      if (!quitting && r && !r.canceled && r.response === 0) { setGpuSafeMode(true); /* П29PJ29-PJ03 исход диалога перепроверяет выход */ try { if (store && store.settings) { store.settings.gpuSafeMode = true; saveStore(); } } catch (e) { noteSwallowedError(e);} relaunchApp(); }
+      if (!quitting && r && !r.canceled && r.response === 0) { setGpuSafeMode(true); /* П29PJ29-PJ03 исход диалога перепроверяет выход */ try { if (store?.settings) { store.settings.gpuSafeMode = true; saveStore(); } } catch (e) { noteSwallowedError(e);} relaunchApp(); }
     }).catch((e) => { noteSwallowedError(e); });
   } catch (e) { noteSwallowedError(e); /* диалог не должен ронять приложение */ }
 }
@@ -721,7 +719,7 @@ function startLogSummaryTimer() { if (logSummaryTimer) return; try { logSummaryT
 function stopLogSummaryTimer() { if (logSummaryTimer) { clearInterval(logSummaryTimer); logSummaryTimer = null; } } // П27GA-XD02
 startLogSummaryTimer();
 process.on('uncaughtException', (err) => {
-  try { logAppError('FATAL', 'uncaughtException: ' + ((err && err.stack) || (err && err.message) || String(err))); } catch (e) { noteSwallowedError(e); /* лог недоступен */ }
+  try { logAppError('FATAL', 'uncaughtException: ' + ((err?.stack) || (err?.message) || String(err))); } catch (e) { noteSwallowedError(e); /* лог недоступен */ }
   // 2.2.6: автоотчёт о падении — синхронно в очередь на диск, чтобы
   // отчёт ушёл при следующем запуске (процесс сейчас завершится).
   try { enqueueErrorReportSync(err); } catch (e) { noteSwallowedError(e); /* отчёт не должен ронять выход */ }
@@ -736,9 +734,9 @@ process.on('uncaughtException', (err) => {
 process.on('unhandledRejection', (reason) => {
   try {
     const r = reason || 'неизвестная ошибка промиса';
-    logAppError('REJECTION', 'unhandledRejection: ' + ((r && r.stack) || (r && r.message) || String(r)));
+    logAppError('REJECTION', 'unhandledRejection: ' + ((r?.stack) || (r?.message) || String(r)));
     // 2.2.6: автоотчёт — в очередь и попытка отправки (приложение живёт).
-    enqueueErrorReport(r instanceof Error ? r : new Error(String(r && r.message ? r.message : r))).catch((e) => { noteSwallowedError(e); });
+    enqueueErrorReport(r instanceof Error ? r : new Error(String(r?.message ? r.message : r))).catch((e) => { noteSwallowedError(e); });
   } catch (e) { noteSwallowedError(e); /* перехватчик не должен ронять приложение */ }
 });
 
@@ -760,13 +758,13 @@ setImmediate(() => {
   } catch (e) { noteSwallowedError(e); /* чистка дампов не должна мешать запуску */ }
 });
 app.on('render-process-gone', (_e, _wc, details) => {
-  try { logAppError('FATAL', 'render-process-gone: reason=' + (details && details.reason) + ' exitCode=' + (details && details.exitCode)); } catch (e2) { noteSwallowedError(e2);}
+  try { logAppError('FATAL', 'render-process-gone: reason=' + (details?.reason) + ' exitCode=' + (details?.exitCode)); } catch (e2) { noteSwallowedError(e2);}
   // 2.2.7 (пакет 1, стабильность): упал рендерер ВИДЖЕТА — окно само перезапускается (scheduleWidgetRecovery: лимит + backoff + отчёт),
   // диалог не нужен и только мешал бы в игре. Остальные окна — диалог ниже.
   // DH0909-DF06: скрытый тост поверх игры крашится тихо (как виджет), без модального диалога посреди игры.
   try {
     if (typeof toastWin !== 'undefined' && toastWin && !toastWin.isDestroyed() && _wc === toastWin.webContents) {
-      const r = details && details.reason;
+      const r = details?.reason;
       // П24BD-MM03: все причины как у виджета, лимит попыток и backoff-задержка
       if ((r === 'crashed' || r === 'oom' || r === 'abnormal-exit' || r === 'launch-failed' || r === 'integrity-failure') && !quitting) {
         const nowMs = Date.now();
@@ -784,7 +782,7 @@ app.on('render-process-gone', (_e, _wc, details) => {
   } catch (e2) { noteSwallowedError(e2); /* тост не роняет обработчик */ }
   try {
     if (typeof widgetWin !== 'undefined' && widgetWin && !widgetWin.isDestroyed() && _wc === widgetWin.webContents) {
-      const r = details && details.reason;
+      const r = details?.reason;
       if (r === 'crashed' || r === 'oom' || r === 'abnormal-exit' || r === 'launch-failed' || r === 'integrity-failure') {
         scheduleWidgetRecovery('render-process-gone:' + r);
       }
@@ -793,7 +791,7 @@ app.on('render-process-gone', (_e, _wc, details) => {
   } catch (e2) { noteSwallowedError(e2); /* восстановление не должно ронять обработчик */ }
   try {
     if (typeof widgetSettingsWin !== 'undefined' && widgetSettingsWin && !widgetSettingsWin.isDestroyed() && _wc === widgetSettingsWin.webContents) {
-      const r = details && details.reason;
+      const r = details?.reason;
       const nowMs = Date.now();
       widgetSettingsRecoveryAttempts = widgetSettingsRecoveryAttempts.filter((t) => t <= nowMs && nowMs - t <= Stability.CRASH_WINDOW_MS);
       const decision = Stability.recoveryDecision(r, widgetSettingsRecoveryAttempts.length);
@@ -810,7 +808,7 @@ app.on('render-process-gone', (_e, _wc, details) => {
   // 2.2.8 (А2 п.18/19): главное окно — автоперезагрузка с backoff и
   // лимитом (раньше сразу диалог), краш пишется в лестницу п.19.
   try {
-    const reason0 = details && details.reason;
+    const reason0 = details?.reason;
     if (typeof mainWin !== 'undefined' && mainWin && !mainWin.isDestroyed() && _wc === mainWin.webContents) {
       if (reason0 === 'crashed' || reason0 === 'oom' || reason0 === 'abnormal-exit') noteRendererCrash('main:' + reason0);
       const nowMs = Date.now();
@@ -830,7 +828,7 @@ app.on('render-process-gone', (_e, _wc, details) => {
   // 2.2.6 (D-M1, R-PERF-03): crashed/oom — не только запись в лог: предлагаем перезагрузить окно (данные уже в store.json, перезагрузка их
   // не теряет). Остальные причины (clean-exit, killed и т.п.) — штатные, диалог не нужен. В тестах диалог не показывается.
   try {
-    const reason = details && details.reason;
+    const reason = details?.reason;
     // П24BD-MM02: нормализация как recoveryDecision; диалог достижим для
     // abnormal-exit/launch-failed/integrity-failure/неизвестной причины,
     // а не только crashed/oom. clean-exit/killed — штатные, без диалога.
@@ -844,12 +842,12 @@ app.on('render-process-gone', (_e, _wc, details) => {
   } catch (e) { noteSwallowedError(e); /* диалог не должен ронять приложение */ }
 });
 app.on('child-process-gone', (_e, details) => {
-  try { logAppError('FATAL', 'child-process-gone: type=' + (details && details.type) + ' reason=' + (details && details.reason)); } catch (e2) { noteSwallowedError(e2);}
+  try { logAppError('FATAL', 'child-process-gone: type=' + (details?.type) + ' reason=' + (details?.reason)); } catch (e2) { noteSwallowedError(e2);}
   // 2.2.7 (пакет 1): упал GPU/Utility-процесс — плашка виджета может остаться мёртвой картинкой; перезапускаем окно виджета (тот же лимит
   // попыток, что и у краша рендерера).
   try {
-    const t = details && details.type;
-    const r = details && details.reason;
+    const t = details?.type;
+    const r = details?.reason;
     // 2.2.8 (А2 п.19): GPU-краш — в лестницу (белая полоса/драйвер).
     if (t === 'GPU' && (r === 'crashed' || r === 'oom' || r === 'abnormal-exit')) noteRendererCrash('gpu:' + r);
     if (t === 'GPU' && (r === 'crashed' || r === 'oom' || r === 'abnormal-exit') && /* DH1449-IU06: Utility (OCR) виджет не пересоздаёт и лимит не сжигает */
@@ -912,7 +910,7 @@ const __fileGuardedSessions = new WeakSet(); // П29PK29-PK02
 // пометит окно и не поставит свой allowlist (wg-auth — только вход).
 // П29PK29-PK02: file-подресурсы сессии — только внутри каталога
 // приложения (CSP 'self' на file:// каталог не ограничивает).
-try { app.on('web-contents-created', (_e, wc) => { try { wc.setWindowOpenHandler(() => ({ action: 'deny' })); wc.on('will-attach-webview', (ev) => ev.preventDefault()); const denyNav = (ev) => { if (!__hardenedWc.has(wc)) ev.preventDefault(); }; wc.on('will-navigate', denyNav); wc.on('will-redirect', denyNav); wc.on('will-frame-navigate', denyNav); const ses = wc.session; if (ses && !downloadGuardedSessions.has(ses)) { downloadGuardedSessions.add(ses); ses.on('will-download', (ev, item) => { ev.preventDefault(); try { logAppError('ERROR', 'загрузка из окна заблокирована: ' + String(item && item.getFilename ? item.getFilename() : '').slice(0, 120)); } catch (e2) { noteSwallowedError(e2); } }); } if (ses && ses.webRequest && !__fileGuardedSessions.has(ses)) { __fileGuardedSessions.add(ses); ses.webRequest.onBeforeRequest({ urls: ['file://*/*'] }, (details, cb) => cb({ cancel: !PermissionPolicy230.isAppFileUrl(details.url, __dirname) })); } } catch (e) { noteSwallowedError(e); } }); } catch (e) { noteSwallowedError(e); }
+try { app.on('web-contents-created', (_e, wc) => { try { wc.setWindowOpenHandler(() => ({ action: 'deny' })); wc.on('will-attach-webview', (ev) => ev.preventDefault()); const denyNav = (ev) => { if (!__hardenedWc.has(wc)) ev.preventDefault(); }; wc.on('will-navigate', denyNav); wc.on('will-redirect', denyNav); wc.on('will-frame-navigate', denyNav); const ses = wc.session; if (ses && !downloadGuardedSessions.has(ses)) { downloadGuardedSessions.add(ses); ses.on('will-download', (ev, item) => { ev.preventDefault(); try { logAppError('ERROR', 'загрузка из окна заблокирована: ' + String(item?.getFilename ? item.getFilename() : '').slice(0, 120)); } catch (e2) { noteSwallowedError(e2); } }); } if (ses?.webRequest && !__fileGuardedSessions.has(ses)) { __fileGuardedSessions.add(ses); ses.webRequest.onBeforeRequest({ urls: ['file://*/*'] }, (details, cb) => cb({ cancel: !PermissionPolicy230.isAppFileUrl(details.url, __dirname) })); } } catch (e) { noteSwallowedError(e); } }); } catch (e) { noteSwallowedError(e); }
 function hardenWebContents(wc, kind, label) {
   if (!wc || typeof wc.on !== 'function') return;
   __hardenedWc.add(wc); // П29PK29-PK04 свой allowlist ниже вместо default-deny
@@ -932,11 +930,11 @@ function hardenWebContents(wc, kind, label) {
       try { logAppError('ERROR', 'навигация заблокирована (' + kind + ')' + (supNav ? ' (ещё ' + supNav + ' подавлено)' : '') + ': ' + String(url).slice(0, 160)); } catch (e2) { noteSwallowedError(e2);}
     };
     wc.on('will-navigate', guardNavigation); const kbDeps = { Menu, clipboard, dialog, messageBoxGuard: guardedMessageBox, tr: trU, /* ПDH0509D16-VP01 */ // П29PS29-PS04 + П29QT29-QT01
-         note: noteSwallowedError, refreshKey: 'F5', capturing: () => isCapturingHotkey, /* П26EA-TT02 */ onRefresh: () => { scheduleAutoRefresh(); return refreshStats(true); }, onPrintResult: (success, reason, cancelled) => { if (!success && !cancelled) { try { guardedMessageBox(() => dialog.showMessageBox(BrowserWindow.fromWebContents(wc) || (mainWin && !mainWin.isDestroyed() ? mainWin : null), { type: 'warning', title: trU('dialog.printTitle'), message: trU('dialog.printMsg'), detail: trU('dialog.printDetail') + (reason ? trU('dialog.printReason') + String(reason).slice(0, 200) : '') })).catch((e) => { noteSwallowedError(e); }); } catch (e) { noteSwallowedError(e); } } }, onSavePage: async (wc) => { const win = BrowserWindow.fromWebContents(wc); const r = await guardedDialog(() => dialog.showSaveDialog(win, { title: trU('dialog.savePageTitle'), defaultPath: 'blitz-stats-' + (() => { const n = new Date(); return n.getFullYear() + '-' + String(n.getMonth() + 1).padStart(2, '0') + '-' + String(n.getDate()).padStart(2, '0'); })() + '.html' /* DH0859D16-ZR05 sweep: сохранённые страницы разных дней различимы */, filters: [{ name: 'HTML', extensions: ['html'] }] })); if (r && r.canceled && r.reason === 'dialog-in-flight') { try { await guardedMessageBox(() => dialog.showMessageBox(win && !win.isDestroyed() ? win : null, { type: 'info', title: trU('dialog.savePageTitle'), message: trU('dialog.dialogOpenMsg'), detail: trU('dialog.dialogOpenDetail') })); } catch (e) { noteSwallowedError(e); } return; } if (r && !r.canceled && r.filePath) { // ПDH1119D15-ZC02: сохранённая страница без токена локального OBS и секретов полей — scrub DOM перед savePage, восстановление после, при сбое scrub не сохраняем (fail-closed)
+         note: noteSwallowedError, refreshKey: 'F5', capturing: () => isCapturingHotkey, /* П26EA-TT02 */ onRefresh: () => { scheduleAutoRefresh(); return refreshStats(true); }, onPrintResult: (success, reason, cancelled) => { if (!success && !cancelled) { try { guardedMessageBox(() => dialog.showMessageBox(BrowserWindow.fromWebContents(wc) || (mainWin && !mainWin.isDestroyed() ? mainWin : null), { type: 'warning', title: trU('dialog.printTitle'), message: trU('dialog.printMsg'), detail: trU('dialog.printDetail') + (reason ? trU('dialog.printReason') + String(reason).slice(0, 200) : '') })).catch((e) => { noteSwallowedError(e); }); } catch (e) { noteSwallowedError(e); } } }, onSavePage: async (wc) => { const win = BrowserWindow.fromWebContents(wc); const r = await guardedDialog(() => dialog.showSaveDialog(win, { title: trU('dialog.savePageTitle'), defaultPath: 'blitz-stats-' + (() => { const n = new Date(); return n.getFullYear() + '-' + String(n.getMonth() + 1).padStart(2, '0') + '-' + String(n.getDate()).padStart(2, '0'); })() + '.html' /* DH0859D16-ZR05 sweep: сохранённые страницы разных дней различимы */, filters: [{ name: 'HTML', extensions: ['html'] }] })); if (r?.canceled && r.reason === 'dialog-in-flight') { try { await guardedMessageBox(() => dialog.showMessageBox(win && !win.isDestroyed() ? win : null, { type: 'info', title: trU('dialog.savePageTitle'), message: trU('dialog.dialogOpenMsg'), detail: trU('dialog.dialogOpenDetail') })); } catch (e) { noteSwallowedError(e); } return; } if (r && !r.canceled && r.filePath) { // ПDH1119D15-ZC02: сохранённая страница без токена локального OBS и секретов полей — scrub DOM перед savePage, восстановление после, при сбое scrub не сохраняем (fail-closed)
         const scrubObsScript = "(()=>{window.__blitzSaveScrub=[];document.querySelectorAll('.obs-stream-card').forEach((c)=>{const w=document.createTreeWalker(c,NodeFilter.SHOW_TEXT);let n;while((n=w.nextNode())){if(/127\\.0\\.0\\.1|token=/i.test(n.nodeValue)){window.__blitzSaveScrub.push([n,n.nodeValue]);n.nodeValue=n.nodeValue.replace(/https?:\\/\\/127\\.0\\.0\\.1\\S*/g,'[скрыто: локальный OBS URL с токеном]');}}});document.querySelectorAll('textarea').forEach((t)=>{window.__blitzSaveScrub.push([t,t.value,'v']);window.__blitzSaveScrub.push([t,t.textContent,'t']);t.value='';t.textContent='';});document.querySelectorAll('[contenteditable]').forEach((c)=>{window.__blitzSaveScrub.push([c,c.textContent,'t']);c.textContent='';});document.querySelectorAll('input').forEach((i)=>{if(i.value&&(i.type==='password'||/key|token|secret|password/i.test((i.id||'')+' '+(i.name||'')))){window.__blitzSaveScrub.push([i,i.value,'v']);i.value='';}});return window.__blitzSaveScrub.length;})()";
         const scrubRestoreObs = "(()=>{(window.__blitzSaveScrub||[]).forEach(([n,v,k])=>{if(k==='v')n.value=v;else if(k==='t')n.textContent=v;else n.nodeValue=v;});window.__blitzSaveScrub=null;})()"; // SK06 восстановление textarea/contenteditable
         const __etTD = ensureExtTarget(r.filePath, 'html', (p) => fs.existsSync(p)); if (isOwnAppFilePath(__etTD.path, storePath)) { try { await guardedMessageBox(() => dialog.showMessageBox(win && !win.isDestroyed() ? win : null, { type: 'warning', title: trU('dialog.savePageTitle'), message: ownAppFileMessageZBK06 })); } catch (e2) { noteSwallowedError(e2); } } else if (__etTD.needsConfirm) { /* DH1054D16-ZBK06 */ try { await guardedMessageBox(() => dialog.showMessageBox(win && !win.isDestroyed() ? win : null, { type: 'warning', title: trU('dialog.savePageTitle'), message: __etTD.message })); } catch (e2) { noteSwallowedError(e2); } } else { const __tmpSavePage = path.join(path.dirname(__etTD.path), '.blitz-savepage-' + process.pid + '-' + Date.now() + '.html'); const __tmpAssetsTD = __tmpSavePage.replace(/\.html$/i, '_files'); try { await wc.executeJavaScript(scrubObsScript); await wc.savePage(__tmpSavePage, 'HTMLComplete'); /* ПDH0144D16-TD08: пара HTML+ассеты ставится только после успеха, прежний файл при сбое цел */ const __tgtAssetsTD = __etTD.path.replace(/\.html?$/i, '_files'); const __bakAssetsTD = __tmpAssetsTD + '-old'; let __movedOldTD = false; try { if (fs.existsSync(__tgtAssetsTD)) { fs.renameSync(__tgtAssetsTD, __bakAssetsTD); __movedOldTD = true; } if (fs.existsSync(__tmpAssetsTD)) fs.renameSync(__tmpAssetsTD, __tgtAssetsTD); fs.renameSync(__tmpSavePage, __etTD.path); if (__movedOldTD) fs.rmSync(__bakAssetsTD, { recursive: true, force: true }); } catch (e) { if (__movedOldTD) { try { fs.rmSync(__tgtAssetsTD, { recursive: true, force: true }); fs.renameSync(__bakAssetsTD, __tgtAssetsTD); } catch (_e) { noteSwallowedError(_e); } } throw e; } } catch (e) { noteSwallowedError(e); try { fs.rmSync(__tmpSavePage, { force: true }); fs.rmSync(__tmpAssetsTD, { recursive: true, force: true }); } catch (_e) { noteSwallowedError(_e); } try { await guardedMessageBox(() => dialog.showMessageBox(win && !win.isDestroyed() ? win : null, { type: 'warning', title: trU('dialog.savePageTitle'), message: trU('dialog.savePageFailMsg'), detail: scrubErrorText(e) + ' Прежний файл, если он был, не изменён.' })); } catch (e2) { noteSwallowedError(e2); } } finally { try { await wc.executeJavaScript(scrubRestoreObs); } catch (e3) { noteSwallowedError(e3); } } } } }, extraContextItems: kind === 'local-main' ? (params) => SectionP6.contextMenuModel(params, !app.isPackaged, trU, [app.getAppPath(), process.resourcesPath, __dirname]) /* ПDH0609D16-WD03 корни приложения */.map((it) => ({ id: it.id, label: it.label, click: () => { const win = mainWin && !mainWin.isDestroyed() ? mainWin : null; if (win) p6svc().runMenuItem(win, params, it.id).catch((e) => noteSwallowedError(e)); } })) : null }; wc.on('before-input-event', (e, input) => Keyboard230.handleInput(wc, kind, e, input, kbDeps)); wc.on('context-menu', (_e, params) => Keyboard230.popupContextMenu(wc, kind, params, kbDeps)); wc.on('found-in-page', (_e, result) => Keyboard230.reportFound(wc, kind, result, kbDeps)); // фронт L + П23AV-EB01 + П28LL28-LO01: одно меню главного окна, F5/Ctrl+R = обновление данных (не reload рендерера), контекстное меню главного окна/настроек/WG-входа, счётчик Ctrl+F; обработчики не внутри комментария
-    wc.on('will-frame-navigate', (details) => guardNavigation(details, details && details.url)); // П25DB-RG01: Electron даёт один объект details с url, второго аргумента нет; подфреймы под тем же allowlist
+    wc.on('will-frame-navigate', (details) => guardNavigation(details, details?.url)); // П25DB-RG01: Electron даёт один объект details с url, второго аргумента нет; подфреймы под тем же allowlist
     // П23U-BH1: главное окно и настройки виджета — собственный CSS-зум
     // рендерера (__uiZoom) единственный источник правды: нативный
     // Ctrl+колесо/щипок не уводит визуальный зум в рассинхрон.
@@ -961,7 +959,7 @@ function hardenWebContents(wc, kind, label) {
         downloadGuardedSessions.add(ses);
         ses.on('will-download', (e, item) => { // П23BC-ET07: экспорт выборки реплеев (replay export) — через main IPC export-replay-selection с диалогом, не blob-загрузка рендерера
           e.preventDefault();
-          try { logAppError('ERROR', 'загрузка из окна заблокирована: ' + String(item && item.getFilename ? item.getFilename() : '').slice(0, 120)); } catch (e2) { noteSwallowedError(e2); }
+          try { logAppError('ERROR', 'загрузка из окна заблокирована: ' + String(item?.getFilename ? item.getFilename() : '').slice(0, 120)); } catch (e2) { noteSwallowedError(e2); }
         });
       }
     } catch (e) { noteSwallowedError(e); }
@@ -970,10 +968,10 @@ function hardenWebContents(wc, kind, label) {
 }
 const { isAllowedDownloadUrl, openDownloadUrl } = createDownloadOpener({ shell, log: logAppError, note: noteSwallowedError }); // фронт L: дословно в main-core4-230.js, main не растёт
 
-function derivedWidgetSizeName() { return WidgetUx.derivedSizeName(clampWidgetScale(store.settings && store.settings.widgetScale)); } // фронт L: логика в widget-ux230.js
+function derivedWidgetSizeName() { return WidgetUx.derivedSizeName(clampWidgetScale(store.settings?.widgetScale)); } // фронт L: логика в widget-ux230.js
 function effectiveWidgetSizeName() { return WidgetAdvice.effectiveWidgetSize(widgetAutoCompact, derivedWidgetSizeName()); }
 function widgetOpacity() { return WidgetUx.opacityValue(store.settings); }
-function widgetDisplayWorkArea() { return WidgetUx.displayWorkArea({ screen, settings: store.settings, widgetWin }); } function widgetActualWorkArea() { return WidgetUx.displayWorkArea({ screen, settings: store.settings, widgetWin, actualFirst: true }); } /* ПDH0246D16-TW02 фактический монитор для snap/высоты/размера */ const widgetShape = Coach229.createShapeApplier({ getWin: () => widgetWin, flagOn: () => flagEnabled('widgetShape'), scale: () => clampWidgetScale(store.settings && store.settings.widgetScale) }); function applyWidgetShape() { widgetShape.apply(); } // 2.2.9: shape виджета за флагом widgetShape (default выкл)
+function widgetDisplayWorkArea() { return WidgetUx.displayWorkArea({ screen, settings: store.settings, widgetWin }); } function widgetActualWorkArea() { return WidgetUx.displayWorkArea({ screen, settings: store.settings, widgetWin, actualFirst: true }); } /* ПDH0246D16-TW02 фактический монитор для snap/высоты/размера */ const widgetShape = Coach229.createShapeApplier({ getWin: () => widgetWin, flagOn: () => flagEnabled('widgetShape'), scale: () => clampWidgetScale(store.settings?.widgetScale) }); function applyWidgetShape() { widgetShape.apply(); } // 2.2.9: shape виджета за флагом widgetShape (default выкл)
 let widgetApplyCacheXC = null;
 function applyWidgetSettings() {
   if (!widgetWin || widgetWin.isDestroyed()) return;
@@ -984,15 +982,15 @@ function applyWidgetSettings() {
   // переразмеряет (отложенное применится на конце жеста).
   if (widgetManualDrag) return;
   // p.19: content protection for streamers (WDA_EXCLUDEFROMCAPTURE).
-  try { const cpXC = !!(store.settings && store.settings.widgetContentProtection); if (applyCacheXC.contentProtection !== cpXC) { widgetWin.setContentProtection(cpXC); applyCacheXC.contentProtection = cpXC; } } catch (e) { noteSwallowedError(e); /* old Electron */ }
-  try { const cpXC = !!(store.settings && store.settings.widgetContentProtection); if (toastWin && !toastWin.isDestroyed() && (applyCacheXC.toastWin !== toastWin || applyCacheXC.toastContentProtection !== cpXC)) { toastWin.setContentProtection(cpXC); applyCacheXC.toastWin = toastWin; applyCacheXC.toastContentProtection = cpXC; } } catch (e) { noteSwallowedError(e); /* П29QW29-QW02 смена галочки — и видимому попапу */ }
+  try { const cpXC = !!(store.settings?.widgetContentProtection); if (applyCacheXC.contentProtection !== cpXC) { widgetWin.setContentProtection(cpXC); applyCacheXC.contentProtection = cpXC; } } catch (e) { noteSwallowedError(e); /* old Electron */ }
+  try { const cpXC = !!(store.settings?.widgetContentProtection); if (toastWin && !toastWin.isDestroyed() && (applyCacheXC.toastWin !== toastWin || applyCacheXC.toastContentProtection !== cpXC)) { toastWin.setContentProtection(cpXC); applyCacheXC.toastWin = toastWin; applyCacheXC.toastContentProtection = cpXC; } } catch (e) { noteSwallowedError(e); /* П29QW29-QW02 смена галочки — и видимому попапу */ }
   // p.8: lock = window not movable (drag handle/grip disabled too).
-  try { const movableXC = !(store.settings && store.settings.widgetLocked); if (typeof widgetWin.isMovable !== 'function' || widgetWin.isMovable() !== movableXC) widgetWin.setMovable(movableXC); } catch (e) { noteSwallowedError(e); /* ignore */ }
+  try { const movableXC = !(store.settings?.widgetLocked); if (typeof widgetWin.isMovable !== 'function' || widgetWin.isMovable() !== movableXC) widgetWin.setMovable(movableXC); } catch (e) { noteSwallowedError(e); /* ignore */ }
   // 2.2.7 (п.115): click-through — плашка пропускает клики в игру, а mousemove продолжает приходить в рендерер (forward: true) — без него
   // hover/mouseleave логика виджета мертва. Выкл — окно снова принимает клики (грип, кнопки, панель настроек).
-  try { const ignoreXC = !!(store.settings && store.settings.widgetClickThrough); if (!widgetManualDrag && applyCacheXC.ignoreMouse !== ignoreXC) { widgetWin.setIgnoreMouseEvents(ignoreXC, { forward: true }); applyCacheXC.ignoreMouse = ignoreXC; } } catch (e) { noteSwallowedError(e); /* ignore */ } // П24X-230: посреди ручного drag мышь не отбираем
+  try { const ignoreXC = !!(store.settings?.widgetClickThrough); if (!widgetManualDrag && applyCacheXC.ignoreMouse !== ignoreXC) { widgetWin.setIgnoreMouseEvents(ignoreXC, { forward: true }); applyCacheXC.ignoreMouse = ignoreXC; } } catch (e) { noteSwallowedError(e); /* ignore */ } // П24X-230: посреди ручного drag мышь не отбираем
   // p.8: scale 90-200% (UX 13 Dec) — window size AND renderer zoom move together.
-  try { const zoomXC = clampWidgetScale(store.settings && store.settings.widgetScale); const curZoomXC = typeof widgetWin.webContents.getZoomFactor === 'function' ? widgetWin.webContents.getZoomFactor() : null; if (curZoomXC == null || Math.abs(curZoomXC - zoomXC) > 1e-9) widgetWin.webContents.setZoomFactor(zoomXC); } catch (e) { noteSwallowedError(e); /* ignore */ }
+  try { const zoomXC = clampWidgetScale(store.settings?.widgetScale); const curZoomXC = typeof widgetWin.webContents.getZoomFactor === 'function' ? widgetWin.webContents.getZoomFactor() : null; if (curZoomXC == null || Math.abs(curZoomXC - zoomXC) > 1e-9) widgetWin.webContents.setZoomFactor(zoomXC); } catch (e) { noteSwallowedError(e); /* ignore */ }
   // 2.2.0: фон виджета — rgba в рендерере (applyWidgetOpacity), а не setOpacity всего окна: setOpacity тускнил и цифры тоже, а ниже 0.5
   // окно становилось почти невидимым. Окно всегда непрозрачное.
   try {
@@ -1005,8 +1003,8 @@ function applyWidgetSettings() {
     // высоту сообщает рендерер (reportWidgetHeight учитывает низ панели). Ширина — max(размер по настройке, измеренный контент) × scale:
     // сброс к базовому размеру обрезал бы автоширину 2.2.5, а рендерер не пересообщает неизменную CSS-ширину (dedupe), и окно осталось бы
     // узким. В доке ширина всегда 120 × scale.
-    const sc = clampWidgetScale(store.settings && store.settings.widgetScale);
-    const docked = !!(store.settings && store.settings.widgetDocked);
+    const sc = clampWidgetScale(store.settings?.widgetScale);
+    const docked = !!(store.settings?.widgetDocked);
     const dockBase = widgetDockBaseSize();
     const baseW = docked ? dockBase.width : widgetWidth();
     // П25DC-RJ04: в доке открытое меню расширяет окно отчётами рендерера —
@@ -1264,7 +1262,7 @@ function quarantineStoreFile() {
     for (let i = 0; i < 8; i++) {
       try { fs.writeFileSync(target, text, { encoding: 'utf8', flag: 'wx', mode: 0o600 }); return; }
       catch (e) {
-        if (!e || e.code !== 'EEXIST') throw e;
+        if (e?.code !== 'EEXIST') throw e;
         target = storePath + '.corrupt-' + stamp + '-' + process.pid + '-' + crypto.randomBytes(8).toString('hex');
       }
     }
@@ -1283,7 +1281,7 @@ function quarantineStoreFile() {
     let out = '';
     let pos = 0;
     let m;
-    while ((m = keyRe.exec(raw)) !== null) {
+    for (m = keyRe.exec(raw); m !== null; m = keyRe.exec(raw)) {
       if (m.index < pos || !secretName(m[1])) continue;
       const valStart = m.index + m[0].length;
       const first = raw[valStart];
@@ -1376,7 +1374,7 @@ let storePruneNotice = null; /* П26EG-UN12 */
 // настройки primary поверх, аккаунт/данные копии не теряются и
 // следующее сохранение не перезаписывает копию частичным поколением.
 const mergePartialPrimaryWithBak = (primary) => {
-  const hasAcct = (v) => !!(v && v.account && typeof v.account === 'object' && ((typeof v.account.account_id === 'number' && Number.isSafeInteger(v.account.account_id) && v.account.account_id > 0) || (typeof v.account.account_id === 'string' && /^0*[1-9]\d{0,15}$/.test(v.account.account_id.trim())) || (typeof v.account.nickname === 'string' && v.account.nickname.trim()))); // П26EB-230 TW05/TW06: целый id, ведущие нули — тот же аккаунт
+  const hasAcct = (v) => !!(v?.account && typeof v.account === 'object' && ((typeof v.account.account_id === 'number' && Number.isSafeInteger(v.account.account_id) && v.account.account_id > 0) || (typeof v.account.account_id === 'string' && /^0*[1-9]\d{0,15}$/.test(v.account.account_id.trim())) || (typeof v.account.nickname === 'string' && v.account.nickname.trim()))); // П26EB-230 TW05/TW06: целый id, ведущие нули — тот же аккаунт
   const ACCOUNT_BOUND_COMPANIONS_ZEO = ['recentNicks', 'recentNicknames', 'achMetaRegion', 'achMetaAt', 'achMetaLang', 'achSectionsRegion', 'achSectionsAt', 'achSectionsLang', 'achSectionsFailKey', 'achSectionsFailUntil']; const ACCOUNT_BOUND_SECTIONS = ['recentNicks', 'recentNicknames', 'achMetaRegion', 'achMetaAt', 'achMetaLang', 'achSectionsRegion', 'achSectionsAt', 'achSectionsLang', 'achSectionsFailKey', 'achSectionsFailUntil', 'career', 'topTanks', 'snapshots', 'serverSnapshots', 'tankSnapshots', 'battleHistory', 'session', 'sessionBattles', 'tracking', 'goals', 'dailyGoals', 'watchlist', 'replayFeed', 'replayArchive', 'masterySnapshots', 'masteryByTank', 'achievements', 'achMeta', 'achSections', 'medalsFull', 'clanStats', 'duo', 'celebrated', 'lastBattle', 'cmpSnapshots', 'preliminaryBattles', 'seasonArchive', 'sessionArchive', 'tournaments', 'aiAnalysis', 'aiAnalysisError', 'aiAccountAnalysis', 'aiAccountError', 'aiSessionAnalysis', 'aiSessionError', 'aiTankAnalysis', 'aiTankError', 'aiCoach', 'snapshotsByAccount', 'careerFloor', 'maxBattleDamage', 'maxBattleFrags', 'maxBattleXp', 'ocrEconomy', 'replayMasteryByTank', 'playlist', 'replayStreamSources', 'replayQuarantine', 'replayMasteryMeta', 'masteryContradictions', 'dailyProgress', 'dailyBase', 'sessionTanksBase', 'customPeriod', 'lastBattleTime', 'lastServerSnapsFetchAt', 'serverSnapsStatus', 'lastMasteryDiag', 'lastMasteryDiagCache']; // П25DA-RE01 + П26DX-230 TM02: тот же список аккаунт-разделов, что web (59)
   const hasData = (v) => ACCOUNT_BOUND_SECTIONS.some((k) => v[k] && typeof v[k] === 'object' && Object.keys(v[k]).length > 0);
   // П25DB-RE02: частичный primary с аккаунтом того же игрока тоже
@@ -1391,15 +1389,15 @@ const mergePartialPrimaryWithBak = (primary) => {
   // П25BN-NS03: разные игроки (ник настроек primary против аккаунта
   // копии) не склеиваются — primary без аккаунта копии, честно в журнал.
   const nickNorm = (x) => (typeof x === 'string' && x.trim() ? x.trim().toLowerCase() : null);
-  const pNick = nickNorm(primary.settings && primary.settings.nickname) || nickNorm(primary.account && primary.account.nickname);
-  const bNick = nickNorm(bak.account && bak.account.nickname) || nickNorm(bak.career && bak.career.nickname) || nickNorm(bak.settings && bak.settings.nickname);
+  const pNick = nickNorm(primary.settings?.nickname) || nickNorm(primary.account?.nickname);
+  const bNick = nickNorm(bak.account?.nickname) || nickNorm(bak.career?.nickname) || nickNorm(bak.settings?.nickname);
   const normIdKeyEB = (v) => (typeof v === 'number' && Number.isSafeInteger(v) && v > 0 ? String(v) : typeof v === 'string' && /^0*[1-9]\d{0,15}$/.test(v.trim()) ? v.trim().replace(/^0+/, '') : null); // П26EB-230 TW05; П28LG28-LJ05 мусорный ID — не идентичность, склейку с хорошей копией не блокирует
   const pId = primary.settings && primary.settings.accountId != null ? normIdKeyEB(primary.settings.accountId) : null;
   const bId = bak.account && bak.account.account_id != null ? normIdKeyEB(bak.account.account_id) : null;
   const sameAccIdZDQ = !!(primary.account && bak.account && normIdKeyEB(primary.account.account_id) && normIdKeyEB(primary.account.account_id) === normIdKeyEB(bak.account.account_id)); /* DH1354D16-ZDQ01 переименование при том же id */
   if ((pNick && bNick && pNick !== bNick && !sameAccIdZDQ) || (pId && bId && pId !== bId)) { storePartialMergeSkipped = true; noteRecovery('store-partial-merge-identity-mismatch'); return primary; } /* DH1129D16-ZBU01 */
   // П25DB-RE02: та же идентичность — id, ник и регион не противоречат.
-  const identityOf = (v) => { const a = v && v.account && typeof v.account === 'object' ? v.account : null; if (!a) return null; const reg = typeof a.region === 'string' ? a.region.trim().toLowerCase().replace(/^com$/, 'na') : null; return { id: normIdKeyEB(a.account_id), nick: nickNorm(a.nickname), region: ['eu', 'na', 'asia', 'ru'].includes(reg) ? reg : null }; };
+  const identityOf = (v) => { const a = v?.account && typeof v.account === 'object' ? v.account : null; if (!a) return null; const reg = typeof a.region === 'string' ? a.region.trim().toLowerCase().replace(/^com$/, 'na') : null; return { id: normIdKeyEB(a.account_id), nick: nickNorm(a.nickname), region: ['eu', 'na', 'asia', 'ru'].includes(reg) ? reg : null }; };
   const pIdent = identityOf(primary); const bIdent = identityOf(bak);
   const sameIdentity = !!(pIdent && bIdent && ((pIdent.id && pIdent.id === bIdent.id) || (pIdent.nick && pIdent.nick === bIdent.nick && pIdent.region && pIdent.region === bIdent.region)) && /* DH0746D16-WX10 ник без региона копии — не доказательство */ (!pIdent.id || !bIdent.id || pIdent.id === bIdent.id) && (!pIdent.nick || !bIdent.nick || pIdent.nick === bIdent.nick || (pIdent.id && pIdent.id === bIdent.id)) /* DH1354D16-ZDQ01 */ && (!pIdent.region || !bIdent.region || pIdent.region === bIdent.region)); // П26DX-230 TM04 общее поле
   if (hasAcct(primary) && !sameIdentity) return primary; // чужая идентичность не склеивается
@@ -1431,7 +1429,7 @@ const mergePartialPrimaryWithBak = (primary) => {
   merged.account = sameIdentity && primary.account && typeof primary.account === 'object' ? Object.assign({}, bak.account, Object.fromEntries(Object.entries(primary.account).filter(([k, v]) => (k !== 'account_id' || normIdKeyEB(v) != null) && ((k !== 'nickname' && k !== 'region') || (typeof v === 'string' && v.trim()))))) : bak.account; // П25DB-RE02 + ПDH0324D16-UH06 пустые поля/дробный id копию не затирают
   const bakSettings = isPlain(bak.settings) ? bak.settings : {};
   const claimedWX = isPlain(primary.settings) && typeof primary.settings.questsLegacyClaimedBy === 'string' ? /^\s*(\d+)\s*(?::\s*(eu|na|asia|com)\s*)?$/i.exec(primary.settings.questsLegacyClaimedBy) : null; /* DH0746D16-WX02 метка legacy-владельца против аккаунта копии, как web MR06 */
-  const claimedForeignWX = !!(isPlain(primary.settings) && primary.settings.questsLegacyClaimedBy != null && (!claimedWX || !bIdent || !bIdent.id || normIdKeyEB(claimedWX[1]) !== bIdent.id || ((claimedWX[2] || 'eu').toLowerCase().replace(/^com$/, 'na') !== bIdent.region && !!bIdent.region)));
+  const claimedForeignWX = !!(isPlain(primary.settings) && primary.settings.questsLegacyClaimedBy != null && (!claimedWX || !bIdent?.id || normIdKeyEB(claimedWX[1]) !== bIdent.id || ((claimedWX[2] || 'eu').toLowerCase().replace(/^com$/, 'na') !== bIdent.region && !!bIdent.region)));
   merged.settings = Object.assign({}, bakSettings);
   if (!primaryOlderGen && isPlain(primary.settings)) for (const k of Object.keys(primary.settings)) { const v = primary.settings[k]; if (!sameIdentity && (k === 'questsByAccount' || k === 'accountId' || k === 'questsUnlocked' || k === 'questsLegacyClaimedBy')) continue; if ((k === 'questsUnlocked' || k === 'questsLegacyClaimedBy') && claimedForeignWX) continue; /* DH0746D16-WX02 зеркало квестов без идентичности копию не затирает */ /* П26DX-230 TM03 */ if (!sameIdentity && !/^(?:hotkey|keyboard|keybind|sessionAutoResetHour$|widgetShowSession$)/i.test(k) && (/token|secret|password|passwd|passphrase|passcode|credential|private|seed|mnemonic|otp|totp|cookie|jwt|webhook|hwid|licen[cs]e|recovery|backup[_-]?codes?|key[_-]?material|pin[_-]?code|bearer|signature|csrf|hmac|vault|keystore|oauth|activation|session|auth/i.test(k) || /key/i.test(k) || /(?:^enc|Enc)(?:[A-Z]|$)/.test(k) || /(?:device|install|machine|hardware)[_-]?id/i.test(k) || /* DH0204D17-ZMC02 класс экспорта ZLS06 целиком */ ['nickname', 'discordClientId', 'analyticsId', 'aiInstallId', 'recentNicknames', 'replayDir', 'autostartPath'].includes(k))) { if (JSON.stringify(v) !== JSON.stringify(bakSettings[k] == null ? null : bakSettings[k])) skippedRP.push('settings.' + k); continue; } /* DH1326D16-ZDH01 класс секретов/идентификаторов без идентичности, пропуск назван */ /* П25DA-RE01+П25DB-RE02: секреты без совпавшей идентичности не на аккаунт копии, при той же — настройки primary поверх */ if (k === 'region' && bIdent && bIdent.region && (typeof v === 'string' ? v.trim().toLowerCase().replace(/^com$/, 'na') : '') !== bIdent.region) continue; /* П25CF-OW06 + ПDH0324D16-UH08 com=na в guard */ if (!primaryNewerGen && !explicitEmptyWins && k in bakSettings && (v == null || v === '' || (typeof v === 'object' && !nonEmpty(v)))) continue; merged.settings[k] = k === 'region' && typeof v === 'string' ? v.trim().toLowerCase().replace(/^com$/, 'na') : v; } /* ПDH0324D16-UH08 */
   if ('storeRev' in merged) merged.storeRev = Math.max(revOf230(primary), revOf230(bak)); // П25DH-RT05 + ПDH0324D16-UH05 будущая ревизия не закрепляется
@@ -1562,9 +1560,9 @@ function secretSlots() {
     { id: 'ai', label: 'ключ ИИ', get: () => s.aiKey || '', set: (v) => { s.aiKey = v; }, encGet: () => s.aiKeyEnc || '', encSet: (v) => { s.aiKeyEnc = v; } },
     { id: 'gemini', label: 'ключ Gemini', get: () => s.geminiKey || '', set: (v) => { s.geminiKey = v; }, encGet: () => s.geminiKeyEnc || '', encSet: (v) => { s.geminiKeyEnc = v; } },
     { id: 'analytics', label: 'ключ аналитики', get: () => s.analyticsKey || '', set: (v) => { s.analyticsKey = v; }, encGet: () => s.analyticsKeyEnc || '', encSet: (v) => { s.analyticsKeyEnc = v; } },
-    { id: 'license', label: 'лицензионный ключ', get: () => (store.license && store.license.key) || '', set: (v) => { if (store.license) store.license.key = v; }, encGet: () => (store.license && store.license.keyEnc) || '', encSet: (v) => { if (store.license) store.license.keyEnc = v; } },
+    { id: 'license', label: 'лицензионный ключ', get: () => (store.license?.key) || '', set: (v) => { if (store.license) store.license.key = v; }, encGet: () => (store.license?.keyEnc) || '', encSet: (v) => { if (store.license) store.license.keyEnc = v; } },
     { id: 'obs', label: 'токен OBS', get: () => s.obsToken || '', set: (v) => { s.obsToken = v; }, encGet: () => s.obsTokenEnc || '', encSet: (v) => { s.obsTokenEnc = v; } }, /* П29TI29-TI01 */
-    { id: 'wgAuth', label: 'токен Wargaming', get: () => (store.wgAuth && store.wgAuth.access_token) || '', set: (v) => { if (store.wgAuth) store.wgAuth.access_token = v; }, encGet: () => (store.wgAuth && store.wgAuth.access_tokenEnc) || '', encSet: (v) => { if (store.wgAuth) store.wgAuth.access_tokenEnc = v; } },
+    { id: 'wgAuth', label: 'токен Wargaming', get: () => (store.wgAuth?.access_token) || '', set: (v) => { if (store.wgAuth) store.wgAuth.access_token = v; }, encGet: () => (store.wgAuth?.access_tokenEnc) || '', encSet: (v) => { if (store.wgAuth) store.wgAuth.access_tokenEnc = v; } },
   ];
 }
 function scheduleSecretRefresh() {
@@ -1634,7 +1632,7 @@ async function refreshKeyEncsOnceQP() {
         }
         if (slot.get() !== plain) { dirtyQP = true; continue; }
         // Битый blob при keyDecryptFailed не затираем до ввода заново.
-        if (!(keyDecryptFailed && !plain)) slot.encSet((cachedSecretEncs[slot.id] || {}).enc || '');
+        if (!(keyDecryptFailed && !plain)) slot.encSet(cachedSecretEncs[slot.id]?.enc || '');
       }
     } catch (e) { noteSwallowedError(e); /* шифрование никогда не роняет работу */ }
   }
@@ -1757,7 +1755,7 @@ function serializeStoreForDisk() {
     lastSerializedStoreBakEligible230 = bakEligibleStoreObj230(store, true); // П28KL28-KQ03
     wrote = true;
     return json;
-  } catch (e) { logAppError('ERROR', 'save store failed: ' + (e?.stack || e?.message || e)); lastSaveError = { at: new Date().toISOString(), message: String((e && e.message) || e), code: (e && e.code) || null }; return null; }
+  } catch (e) { logAppError('ERROR', 'save store failed: ' + (e?.stack || e?.message || e)); lastSaveError = { at: new Date().toISOString(), message: String((e?.message) || e), code: (e?.code) || null }; return null; }
   finally {
     // MAXA10-230: при неудачной сериализации (wrote=false) plains+encs восстанавливаются полностью, enc-blob'ы в памяти не теряются.
     slots.forEach((slot, i) => { slot.set(plains[i]); if (!wrote || vaultAvailable !== true) slot.encSet(encs[i]); });
@@ -1794,7 +1792,7 @@ function enqueueStoreWrite(json) {
   saveStoreWritePending = saveStoreWritesActive > 0;
   saveStoreChain = saveStoreChain.then(async () => {
     try { await writeStoreFileAsync(json, seq); lastSaveError = lastBakSaveError; storeWriteRetries = 0; }
-    catch (e) { logAppError('ERROR', 'save store failed: ' + (e?.stack || e?.message || e)); lastSaveError = { at: new Date().toISOString(), message: String((e && e.message) || e), code: (e && e.code) || null }; saveStoreDirty = true; if (++storeWriteRetries <= 10) scheduleStoreWrite(Math.min(30000, 5000 * storeWriteRetries)); } // AC: ENOSPC — dirty назад, повтор сам
+    catch (e) { logAppError('ERROR', 'save store failed: ' + (e?.stack || e?.message || e)); lastSaveError = { at: new Date().toISOString(), message: String((e?.message) || e), code: (e?.code) || null }; saveStoreDirty = true; if (++storeWriteRetries <= 10) scheduleStoreWrite(Math.min(30000, 5000 * storeWriteRetries)); } // AC: ENOSPC — dirty назад, повтор сам
   }).catch((e) => { noteSwallowedError(e); }).finally(() => {
     saveStoreWritesActive -= 1;
     saveStoreWritePending = saveStoreWritesActive > 0;
@@ -1874,12 +1872,12 @@ function writeStoreFileSync(json, opts) { // EE06-230: opts.skipBak — отка
   lastWrittenStoreRaw230 = json; lastWrittenStoreBakEligible230 = lastSerializedStoreBakEligible230; // П28KL28-KQ03
   try { lastWrittenStoreStatVA = storeStatKeyVA(fs.statSync(storePath)); } catch (_e) { lastWrittenStoreStatVA = null; } // ПDH0426D16-VA02
   // П26EG-UN10: fsyncError — видимая ошибка долговечности, не успех.
-  if (__primaryWrite && __primaryWrite.fsyncError) {
-    const __fsyncErr = new Error('store.json записан, но fsync не удался — при потере питания последнее сохранение может пропасть: ' + String((__primaryWrite.fsyncError && __primaryWrite.fsyncError.message) || __primaryWrite.fsyncError));
+  if (__primaryWrite?.fsyncError) {
+    const __fsyncErr = new Error('store.json записан, но fsync не удался — при потере питания последнее сохранение может пропасть: ' + String((__primaryWrite.fsyncError?.message) || __primaryWrite.fsyncError));
     __fsyncErr.code = 'EFSYNC';
     throw __fsyncErr;
   }
-  if (__prev != null && !(opts && opts.skipBak)) { try { let __bakStVA = null; try { __bakStVA = fs.statSync(storePath + '.bak'); } catch (_e) { __bakStVA = null; } if (bakUnchangedVA(__prev, __bakStVA)) { lastBakSaveError = null; } else { const __bakWrite = AtomicWrite.writeAtomicSync(fs, storePath + '.bak', __prev, { onFallback: atomicFallbackLog('store.json.bak') }); if (__bakWrite && __bakWrite.fsyncError) throw Object.assign(new Error('fsync резервной копии не удался'), { code: 'EFSYNC' }); lastWrittenBakRawVA = __prev; try { lastWrittenBakStatVA = storeStatKeyVA(fs.statSync(storePath + '.bak')); } catch (_e) { lastWrittenBakStatVA = null; } lastBakSaveError = null; } } catch (e) { lastBakSaveError = { at: new Date().toISOString(), message: 'Резервная копия store.json.bak не обновлена: ' + String((e && e.message) || e), code: (e && e.code) || null }; noteSwallowedError(e); } } // ПDH0426D16-VA02 неизменная .bak целиком не переписывается
+  if (__prev != null && !(opts?.skipBak)) { try { let __bakStVA = null; try { __bakStVA = fs.statSync(storePath + '.bak'); } catch (_e) { __bakStVA = null; } if (bakUnchangedVA(__prev, __bakStVA)) { lastBakSaveError = null; } else { const __bakWrite = AtomicWrite.writeAtomicSync(fs, storePath + '.bak', __prev, { onFallback: atomicFallbackLog('store.json.bak') }); if (__bakWrite?.fsyncError) throw Object.assign(new Error('fsync резервной копии не удался'), { code: 'EFSYNC' }); lastWrittenBakRawVA = __prev; try { lastWrittenBakStatVA = storeStatKeyVA(fs.statSync(storePath + '.bak')); } catch (_e) { lastWrittenBakStatVA = null; } lastBakSaveError = null; } } catch (e) { lastBakSaveError = { at: new Date().toISOString(), message: 'Резервная копия store.json.bak не обновлена: ' + String((e?.message) || e), code: (e?.code) || null }; noteSwallowedError(e); } } // ПDH0426D16-VA02 неизменная .bak целиком не переписывается
 }
 async function writeStoreFileAsync(json, seq) {
   if (storeWritesBlocked) throw Object.assign(new Error('запись заблокирована: store временно недоступен при запуске (П27FA-VR02)'), { code: 'ESTOREIO' });
@@ -1904,13 +1902,13 @@ async function writeStoreFileAsync(json, seq) {
   lastWrittenStoreRaw230 = json; lastWrittenStoreBakEligible230 = lastSerializedStoreBakEligible230; // П28KL28-KQ03
   try { lastWrittenStoreStatVA = storeStatKeyVA(await fs.promises.stat(storePath)); } catch (_e) { lastWrittenStoreStatVA = null; } // ПDH0426D16-VA02
   // П26EG-UN10: fsyncError асинхронной записи — та же видимая ошибка.
-  if (__primaryWriteAsync && __primaryWriteAsync.fsyncError) {
+  if (__primaryWriteAsync?.fsyncError) {
     const __fsyncErrAsync = new Error('store.json записан, но fsync не удался — при потере питания последнее сохранение может пропасть');
     __fsyncErrAsync.code = 'EFSYNC';
     throw __fsyncErrAsync;
   }
   if (__prev != null && (seq == null || seq === storeWriteSeq)) {
-    try { let __bakStVA = null; try { __bakStVA = await fs.promises.stat(storePath + '.bak'); } catch (_e) { __bakStVA = null; } if (bakUnchangedVA(__prev, __bakStVA)) { if (seq == null || seq === storeWriteSeq) lastBakSaveError = null; } else { const __bakWriteAsync = await AtomicWrite.writeAtomicAsync(fs.promises, storePath + '.bak', __prev, { onFallback: atomicFallbackLog('store.json.bak'), seqGuard: () => seq == null || seq === storeWriteSeq }); if (__bakWriteAsync && __bakWriteAsync.fsyncError) throw Object.assign(new Error('fsync резервной копии не удался'), { code: 'EFSYNC' }); if (seq == null || seq === storeWriteSeq) { lastWrittenBakRawVA = __prev; try { lastWrittenBakStatVA = storeStatKeyVA(await fs.promises.stat(storePath + '.bak')); } catch (_e) { lastWrittenBakStatVA = null; } lastBakSaveError = null; } } } catch (e) { lastBakSaveError = { at: new Date().toISOString(), message: 'Резервная копия store.json.bak не обновлена: ' + String((e && e.message) || e), code: (e && e.code) || null }; noteSwallowedError(e); } // ПDH0426D16-VA02 неизменная .bak целиком не переписывается
+    try { let __bakStVA = null; try { __bakStVA = await fs.promises.stat(storePath + '.bak'); } catch (_e) { __bakStVA = null; } if (bakUnchangedVA(__prev, __bakStVA)) { if (seq == null || seq === storeWriteSeq) lastBakSaveError = null; } else { const __bakWriteAsync = await AtomicWrite.writeAtomicAsync(fs.promises, storePath + '.bak', __prev, { onFallback: atomicFallbackLog('store.json.bak'), seqGuard: () => seq == null || seq === storeWriteSeq }); if (__bakWriteAsync?.fsyncError) throw Object.assign(new Error('fsync резервной копии не удался'), { code: 'EFSYNC' }); if (seq == null || seq === storeWriteSeq) { lastWrittenBakRawVA = __prev; try { lastWrittenBakStatVA = storeStatKeyVA(await fs.promises.stat(storePath + '.bak')); } catch (_e) { lastWrittenBakStatVA = null; } lastBakSaveError = null; } } } catch (e) { lastBakSaveError = { at: new Date().toISOString(), message: 'Резервная копия store.json.bak не обновлена: ' + String((e?.message) || e), code: (e?.code) || null }; noteSwallowedError(e); } // ПDH0426D16-VA02 неизменная .bak целиком не переписывается
   }
 }
 let saveStoreSerializeRetries = 0;
@@ -1953,7 +1951,7 @@ function flushSaveStoreSync() { const skipBak = skipBakNextFlush; skipBakNextFlu
     if (json == null) json = pendingSaveJson; // fallback: последний снимок
     if (json == null) return; // dirty остаётся: изменение не потеряно молча
     try { writeStoreFileSync(json, { skipBak: skipBak }); saveStoreDirty = false; pendingSaveJson = null; lastSaveError = lastBakSaveError; }
-    catch (e) { saveStoreDirty = true; pendingSaveJson = json; skipBakNextFlush = skipBak; logAppError('ERROR', 'save store failed: ' + (e?.stack || e?.message || e)); lastSaveError = { at: new Date().toISOString(), message: String((e && e.message) || e), code: (e && e.code) || null }; if (++storeWriteRetries <= 10) scheduleStoreWrite(Math.min(30000, 5000 * storeWriteRetries)); } // П25CN-PY06: провал возвращает dirty и повтор, как асинхронная очередь
+    catch (e) { saveStoreDirty = true; pendingSaveJson = json; skipBakNextFlush = skipBak; logAppError('ERROR', 'save store failed: ' + (e?.stack || e?.message || e)); lastSaveError = { at: new Date().toISOString(), message: String((e?.message) || e), code: (e?.code) || null }; if (++storeWriteRetries <= 10) scheduleStoreWrite(Math.min(30000, 5000 * storeWriteRetries)); } // П25CN-PY06: провал возвращает dirty и повтор, как асинхронная очередь
   } catch (e) { noteSwallowedError(e); /* сброс не должен ронять выход */ }
 }
 // Асинхронный сброс — ждёт и отложенную, и уже идущую запись.
@@ -1985,7 +1983,7 @@ function pruneStoreForSize() {
     const atMsWA = (v) => (typeof v === 'number' && Number.isFinite(v) ? (v > 0 && v < 1e11 ? v * 1000 : v) : typeof v === 'string' && /^-?\d+(\.\d+)?$/.test(v.trim()) ? (() => { const n = Number(v); return n > 0 && n < 1e11 ? n * 1000 : n; })() : new Date(v).getTime()); // ПDH0559D16-WA01 epoch-секунды/строка — тот же момент, как импорт
     if (Array.isArray(store.snapshots)) setF('snapshots', store.snapshots.filter((x) => x && validDayWA(x.date) && x.date >= cutoff400 && x.date <= tomorrow).sort((a, b) => (a.date < b.date ? -1 : a.date > b.date ? 1 : 0)).slice(-400)); // П25CZ-RC02 обрезка по дате, чужие не вытесняют свои порядком списка
     // CD03/CD04-230: хронология по at и кап 2000 новейших по времени.
-    if (Array.isArray(store.battleHistory)) setF('battleHistory', store.battleHistory.filter((e) => e && e.at && gameDayStr(atMsWA(e.at)) >= cutoff120 && gameDayStr(atMsWA(e.at)) <= tomorrow).sort((a, b) => (atMsWA(a.at) || 0) - (atMsWA(b.at) || 0)).slice(-2000));
+    if (Array.isArray(store.battleHistory)) setF('battleHistory', store.battleHistory.filter((e) => e?.at && gameDayStr(atMsWA(e.at)) >= cutoff120 && gameDayStr(atMsWA(e.at)) <= tomorrow).sort((a, b) => (atMsWA(a.at) || 0) - (atMsWA(b.at) || 0)).slice(-2000));
     if (Array.isArray(store.sessionBattles)) setF('sessionBattles', store.sessionBattles.slice(-100));
     if (Array.isArray(store.replayFeed) && store.replayFeed.length > 600) setF('replayFeed', store.replayFeed.slice(0, 600));
     if (Array.isArray(store.replayArchive) && store.replayArchive.length > 5000) setF('replayArchive', store.replayArchive.slice(0, 5000)); // DH0514-AV4: кап архива, не снимков
@@ -2009,7 +2007,7 @@ function pruneStoreForSize() {
           if (typeof entry.archivedAt === 'number') return entry.archivedAt;
           const list = Array.isArray(entry.snapshots) ? entry.snapshots : [];
           const last = list.length ? list[list.length - 1] : null;
-          const t = last && last.date ? Date.parse(last.date) : 0;
+          const t = last?.date ? Date.parse(last.date) : 0;
           return Number.isFinite(t) ? t : 0;
         };
         keys.sort((a, b) => stamp(a) - stamp(b)).slice(0, keys.length - 5)
@@ -2094,7 +2092,7 @@ function pruneOldData() {
     if (Array.isArray(store.snapshots)) { const before = store.snapshots.length; setStoreField('snapshots', store.snapshots.filter((x) => x && validDayWA(x.date) && x.date >= cutoffSnaps && x.date <= tomorrow).sort((a, b) => (a.date < b.date ? -1 : a.date > b.date ? 1 : 0)).slice(-SNAPSHOT_KEEP_DAYS)); if (store.snapshots.length !== before) changed = true; } // ПDH0559D16-WA02 сортировка по дате до капа
     if (Array.isArray(store.battleHistory)) {
       const before = store.battleHistory.length;
-      setStoreField('battleHistory', store.battleHistory.filter((e) => { if (!e || !e.at) return false; const day = gameDayStr(atMsWA(e.at)); return day >= cutoff && day <= tomorrow; }));
+      setStoreField('battleHistory', store.battleHistory.filter((e) => { if (!e?.at) return false; const day = gameDayStr(atMsWA(e.at)); return day >= cutoff && day <= tomorrow; }));
       // CD04-230: кап — новейшие по at (newest-first импорт не теряет свежие).
       if (store.battleHistory.length > BATTLE_HISTORY_MAX_ENTRIES) setStoreField('battleHistory', store.battleHistory.slice().sort((a, b) => (atMsWA(a.at) || 0) - (atMsWA(b.at) || 0)).slice(-BATTLE_HISTORY_MAX_ENTRIES));
       if (store.battleHistory.length !== before) changed = true;
@@ -2328,12 +2326,12 @@ function migrateStore221() {
       setStoreField('periodMigrated221', true);
       migrated = true;
     }
-    const wsBefore = JSON.stringify(store.settings && store.settings.widgetStats);
+    const wsBefore = JSON.stringify(store.settings?.widgetStats);
     // normalizeWidgetSettings — стартовая нормализация (дефолты и ремонт
     // мусора синка/импорта), а не миграция: она обязана бежать каждый
     // запуск, иначе битые настройки после первого старта не чинятся.
     normalizeWidgetSettings();
-    if (JSON.stringify(store.settings && store.settings.widgetStats) !== wsBefore) migrated = true;
+    if (JSON.stringify(store.settings?.widgetStats) !== wsBefore) migrated = true;
     // ПDH1109D15-ZA03: хвост 221 (очистка lastUpdaterError и fbImage)
     // одноразовый под guard tailMigrated221 в settings, как хвосты
     // 222/224 (П26EI-UT04): свежая ошибка обновления при сохранённом
@@ -2485,7 +2483,7 @@ function updaterLogLine(level, msg) {
     // 2.2.7 (пакет 6): ротация по образцу error.log — раньше updater.log
     // рос без предела, а файл игрок шлёт продавцу. Порог 500 КБ/хвост 250 КБ.
     const r = LogRotate.appendLogRotated(updaterLogPath, line, LogRotate.UPDATER_LOG_MAX_BYTES, LogRotate.UPDATER_LOG_KEEP_BYTES);
-    updaterLogWriteFailed = !(r && r.ok) || !!(r && (r.oversize || r.trimFailed)); // П23S-BE02 + П26EK-VA09
+    updaterLogWriteFailed = !(r?.ok) || !!(r && (r.oversize || r.trimFailed)); // П23S-BE02 + П26EK-VA09
     try { console.log('[updater] ' + clean); } catch (e) { noteSwallowedError(e); /* ignore */ }
   } catch (e) {
     updaterLogWriteFailed = true;
@@ -2587,7 +2585,7 @@ function redactSecrets(text) {
 function liveSecretValuesDW() {
   const live = [];
   try {
-    if (store && store.settings) {
+    if (store?.settings) {
       if (store.settings.apiKey) live.push(String(store.settings.apiKey));
       if (store.settings.aiKey) live.push(String(store.settings.aiKey));
       if (store.settings.geminiKey) live.push(String(store.settings.geminiKey));
@@ -2597,12 +2595,12 @@ function liveSecretValuesDW() {
       // живые секреты логов/диагностики наравне с ключами.
       for (const k of Object.keys(store.settings)) if (/(?:token|key)$/i.test(k) && typeof store.settings[k] === 'string' && store.settings[k]) live.push(String(store.settings[k]));
     }
-    if (store && store.license && store.license.key) live.push(String(store.license.key));
-    if (store && store.wgAuth && store.wgAuth.access_token) live.push(String(store.wgAuth.access_token));
+    if (store?.license?.key) live.push(String(store.license.key));
+    if (store?.wgAuth?.access_token) live.push(String(store.wgAuth.access_token));
     // П27EQ-DH-VI05: серверный и триальный токены — живые секреты логов
     // наравне с ключами; голое значение в тексте scrub режет по списку.
-    if (store && store.trialToken) live.push(String(store.trialToken));
-    if (store && store.serverLicenseTokenEnc) live.push(String(store.serverLicenseTokenEnc));
+    if (store?.trialToken) live.push(String(store.trialToken));
+    if (store?.serverLicenseTokenEnc) live.push(String(store.serverLicenseTokenEnc));
     try { if (typeof serverLicenseToken !== 'undefined' && serverLicenseToken) live.push(String(serverLicenseToken)); } catch (e) { noteSwallowedError(e); }
   } catch (e) { noteSwallowedError(e); /* store ещё в TDZ и т.п. — чистка по форматам всё равно работает */ }
   return live;
@@ -2652,9 +2650,9 @@ try {
     noteRecovery('flags-expired');
   }
   // ПJ-АПД230: канарейка из flags.json канала -> store.rolloutState.
-  const cachedRollout = Wiring230.rolloutStateFromFlagsRaw(store.featureFlagsCache && store.featureFlagsCache.raw);
+  const cachedRollout = Wiring230.rolloutStateFromFlagsRaw(store.featureFlagsCache?.raw);
   if (cachedRollout) setStoreField('rolloutState', cachedRollout);
-  featureFlags = Stability.parseFeatureFlags(store.featureFlagsCache && store.featureFlagsCache.raw);
+  featureFlags = Stability.parseFeatureFlags(store.featureFlagsCache?.raw);
   if (!featureFlags && store.featureFlagsCache && store.featureFlagsCache.raw) {
     // ПА 2.2.8: битый кэш флагов — сброс к безопасным defaults с записью.
     setStoreField('featureFlagsCache', null);
@@ -2740,11 +2738,11 @@ async function uploadCrashDumps() {
     }
     persistSent();
     return { sent, reason: sent ? null : firstBlockReason };
-  } catch (e) { if (sent) { try { persistSent(); } catch (e2) { noteSwallowedError(e2); } } return { sent, reason: String((e && e.message) || e) }; }
+  } catch (e) { if (sent) { try { persistSent(); } catch (e2) { noteSwallowedError(e2); } } return { sent, reason: String((e?.message) || e) }; }
 }
-function diagReportingEnabled() { return !!(store && store.settings && store.settings.errorReporting === true && store.settings.ageConfirmed === true); }
+function diagReportingEnabled() { return !!(store?.settings && store.settings.errorReporting === true && store.settings.ageConfirmed === true); }
 function stampConsent() { try { store.settings.consentAt = new Date().toISOString(); store.settings.consentVersion = CONSENT_VERSION; } catch (e) { noteSwallowedError(e); } }
-function ageConfirmedOk() { return !!(store && store.settings && store.settings.ageConfirmed === true); } // EB15
+function ageConfirmedOk() { return !!(store?.settings && store.settings.ageConfirmed === true); } // EB15
 function diagQueue() {
   if (!diagRuntime.queue) {
     diagRuntime.queue = new ReportOutbox.ReportOutbox({ filePath: path.join(app.getPath('userData'), 'reports-queue.json'), sendTimeoutMs: 15000, onCorrupt: () => noteRecovery('queue-reset') }); // DH2249-AM11: бюджет попытки > AbortSignal отправителя 10 с // п.111: outbox с idempotency, legacy-формат мигрирует
@@ -2785,7 +2783,7 @@ function diagMonitor() {
     diagRuntime.monitor = AiMonitoring230.createMonitor({
       scrub: (t) => diagScrub(t),
       fingerprint: (err) => Diagnostics.errorFingerprint(err, diagLiveSecrets()),
-      classify: (err) => Automation.classifyIncident({ name: err && err.name, message: err && err.message, code: err && err.code, statusCode: err && err.statusCode }),
+      classify: (err) => Automation.classifyIncident({ name: err?.name, message: err?.message, code: err?.code, statusCode: err?.statusCode }),
       liveSecrets: () => diagLiveSecrets(),
       enabled: () => diagReportingEnabled(),
       aiEnabled: () => aiNetworkEnabled(),
@@ -2829,13 +2827,13 @@ function integrityStatusForMonitor() {
 }
 function noteMonitoringError(err, opts) {
   try {
-    diagMonitor().observeError(err, { fatal: !!(opts && opts.fatal), screen: widgetMode ? 'widget' : 'main', version: APP_VERSION });
+    diagMonitor().observeError(err, { fatal: !!(opts?.fatal), screen: widgetMode ? 'widget' : 'main', version: APP_VERSION });
   } catch (e) { noteSwallowedError(e); /* мониторинг не роняет отчётный путь */ }
 }
 async function autoAnalyzeMonitoring(checks, monitoring) {
   // Авто-анализ только по гейту модуля (изменение/кулдаун) и только при
   // включённой самодиагностике; ручной «Объясни диагноз» — отдельный путь.
-  if (!monitoring || !monitoring.shouldAnalyze || !diagnosticsEnabled()) return;
+  if (!monitoring?.shouldAnalyze || !diagnosticsEnabled()) return;
   try {
     const r = await diagMonitor().analyze({ checks, integrity: integrityStatusForMonitor(), incidents: monitoring.incidents, version: APP_VERSION });
     diagRuntime.lastExplanation = {
@@ -2869,8 +2867,8 @@ async function diagFetchText(url, timeoutMs) {
     // потоком до буферизации, UTF-8 fatal; раздутый ответ — честная
     // ошибка, не text() целиком в память.
     const capUO06 = 1024 * 1024;
-    const declaredUO06 = Number(res.headers && res.headers.get ? res.headers.get('content-length') : NaN);
-    if (Number.isFinite(declaredUO06) && declaredUO06 > capUO06) { try { if (res.body && res.body.cancel) res.body.cancel().catch((e) => noteSwallowedError(e)); } catch (e) { noteSwallowedError(e); } return { ok: false, status: res.status, text: '', error: 'network' }; }
+    const declaredUO06 = Number(res.headers?.get ? res.headers.get('content-length') : NaN);
+    if (Number.isFinite(declaredUO06) && declaredUO06 > capUO06) { try { if (res.body?.cancel) res.body.cancel().catch((e) => noteSwallowedError(e)); } catch (e) { noteSwallowedError(e); } return { ok: false, status: res.status, text: '', error: 'network' }; }
     let text = '';
     if (res.body && typeof res.body.getReader === 'function') {
       const readerUO06 = res.body.getReader();
@@ -2932,7 +2930,7 @@ function diagOfflineBase() {
 // проверки цифр/аномалий/раскладки работают офлайн всегда.
 function aiNetworkEnabled() {
   // ПА 2.2.8: kill-switch aiAdvice — сетевой ИИ можно убить флагом без релиза.
-  return !!(store && store.settings && store.settings.aiEnabled === true) && ageConfirmedOk() && flagEnabled('aiAdvice') &&
+  return !!(store?.settings && store.settings.aiEnabled === true) && ageConfirmedOk() && flagEnabled('aiAdvice') &&
     !(store.aiLocalFallbackUntil && store.aiLocalFallbackUntil > Date.now()); // self-heal: пауза сетевого ИИ
 }
 let lastQuestSanitized = null; // П26EL-VD01 кэш sanitized для квестов по ссылкам карьеры/топа
@@ -3008,7 +3006,7 @@ async function explainDiagnostics() {
     const cache = (store.diagExplainCache && typeof store.diagExplainCache === 'object')
       ? store.diagExplainCache : {};
     const cached = aiNetworkEnabled() ? cache[signature] : null; // П23BH-FF10 кэш не раньше проверки включённости
-    if (cached && cached.explanation) {
+    if (cached?.explanation) {
       const checked = SelfCheck.validateExplanation(cached.explanation, diagScrub);
       if (checked.ok) {
         diagRuntime.lastExplanation = {
@@ -3128,7 +3126,7 @@ function noteWgPayload(endpoint, payload, accountId, opts) { // DH1429-IO02: opt
       if (schemaKind === 'tanksStats' && !v.ok) {
         // DH1429-IO02: дубль tank_id прощается только пути с собственным
         // дедупом по максимуму боёв (fetchTankStats/fetchTopTanks), не всем.
-        const dedupedPath = !!(opts && opts.deduped);
+        const dedupedPath = !!(opts?.deduped);
         v.errors = v.errors.filter((e) => e.path !== '$.meta.count' && !(dedupedPath && /^(дубль tank_id |нет валидного tank_id$)/.test(e.message || '')));
         v.ok = v.errors.length === 0;
       }
@@ -3196,9 +3194,9 @@ function diagDeps(reason) {
   return {
     now: () => new Date(),
     fetchText: diagFetchText,
-    hasApiKey: !!(store.settings && store.settings.apiKey && String(store.settings.apiKey).trim()), // П30VJ02
+    hasApiKey: !!(store.settings?.apiKey && String(store.settings.apiKey).trim()), // П30VJ02
     // Формат ключа локально, без значения в диагностику (пакет 1).
-    apiKeyFormat: (() => { try { const k = store.settings && store.settings.apiKey; if (!k) return 'missing'; return KeyLayout.fixApiKey(k).rejected ? 'bad' : 'ok'; } catch (e) { noteSwallowedError(e); return 'unknown'; } })(),
+    apiKeyFormat: (() => { try { const k = store.settings?.apiKey; if (!k) return 'missing'; return KeyLayout.fixApiKey(k).rejected ? 'bad' : 'ok'; } catch (e) { noteSwallowedError(e); return 'unknown'; } })(),
     checkApiKey: () => checkApiKey(store.settings.apiKey),
     lastRefresh: (store.lastFetchAt && !store.lastApiError) ? { ok: true, at: store.lastFetchAt } : null,
     accountId: store.account ? store.account.account_id : null, accountMismatchId: (store.account && store.career && store.career.accountId != null && String(store.career.accountId) !== String(store.account.account_id)) ? store.career.accountId : null, // ПК-230: ID карьеры != ID выбранного аккаунта
@@ -3224,9 +3222,9 @@ function diagDeps(reason) {
     existsSync: (p) => { try { return fs.existsSync(p); } catch (e) { return false; } }, statSync: (p) => fs.statSync(p), readdirSync: (p) => fs.readdirSync(p), // HG06-230: размер/непустота офлайн-файлов
     widgetState: () => {
       const rec = (typeof widgetRecovery !== 'undefined' && widgetRecovery) ? widgetRecovery : null;
-      const extra = { restarts: rec ? rec.attempts.length : 0, gaveUp: !!(rec && rec.gaveUp), lastReason: rec ? rec.lastReason : '', clicks: diagRuntime.widgetClicks }; // ПН
+      const extra = { restarts: rec ? rec.attempts.length : 0, gaveUp: !!(rec?.gaveUp), lastReason: rec ? rec.lastReason : '', clicks: diagRuntime.widgetClicks }; // ПН
       if (!gameWatcherNeeded() && gameWatcher) { gameWatcher.stop(); if (!gameTopmostHasConsumer()) stopGameTopmostTimer(); ocrGameRunning = false; } /* DH0744D16-YA01 видимый тост — потребитель */ // ПDH0246D16-TW04 // EB20 + DH0644-VK03 + П27GA-XD02: сканирование остановлено, только когда ни виджету, ни OCR не нужно
-      const auto = { autoShow: store.settings.widgetAutoShow !== false, autoDetect: store.settings.autoDetectGame !== false, gameRunning: !!(typeof widgetAutoCompact !== 'undefined' && widgetAutoCompact && widgetAutoCompact.gameRunning), gameProcessNames: GameDetect.KNOWN_NAMES };
+      const auto = { autoShow: store.settings.widgetAutoShow !== false, autoDetect: store.settings.autoDetectGame !== false, gameRunning: !!(widgetAutoCompact?.gameRunning), gameProcessNames: GameDetect.KNOWN_NAMES };
       if (!widgetMode) return Object.assign({ enabled: false, alive: false }, extra, auto);
       try { return Object.assign({ enabled: true, alive: !!(widgetWin && !widgetWin.isDestroyed() && !widgetWin.webContents.isDestroyed() && !extra.gaveUp) }, extra); } catch (e) { return Object.assign({ enabled: true, alive: false }, extra); }
     },
@@ -3246,14 +3244,14 @@ function diagDeps(reason) {
     wgFieldWatch: () => SectionA3.wgFieldCheckSummary(Object.values(store.wgFieldWatch || {})),
     aiState: () => wiring230().diagAiStoreState(aiNetworkEnabled()).ai, // ПJ-ЗДОР230
     aiGatewayUrl: aiGatewayUrl(), // пакет 1: probe /health
-    popupTrayState: () => ({ popupEnabled: store.settings.battlePopups !== false, popupAlive: !toastWin || !toastWin.isDestroyed(), trayAlive: !!(tray && !(tray.isDestroyed && tray.isDestroyed())) }),
+    popupTrayState: () => ({ popupEnabled: store.settings.battlePopups !== false, popupAlive: !toastWin?.isDestroyed(), trayAlive: !!(tray && !(tray.isDestroyed?.())) }),
     replayOcrState: () => ({ replayWatch: store.settings.replayWatch === true, replayDirOk: (() => { try { return !!(store.settings.replayDir && fs.statSync(store.settings.replayDir).isDirectory()); } catch (e) { return false; } })(), ocrEnabled: store.settings.ocrResultPopup === true, ocrAlive: ocrWorkerReady === true ? true : null }), // П25CA-OH09: каталог, не любой путь; OCR жив только после создания воркера
     reportingEnabled: diagReportingEnabled(), // тумблер выкл = ноль сети отчётов
-    screenshotState: () => { try { const a = a13svc().state(); return { enabled: a.ocrResultPopup === true, lastCaptureOk: a.screenshot.lastCaptureOk, lastCaptureAt: a.screenshot.lastCaptureAt, message: a.screenshot.message, ocrRead: !!(a.status && a.status.lastResultAt), ocrReadAt: a.status && a.status.lastResultAt }; } catch (e) { noteSwallowedError(e); return null; } },
+    screenshotState: () => { try { const a = a13svc().state(); return { enabled: a.ocrResultPopup === true, lastCaptureOk: a.screenshot.lastCaptureOk, lastCaptureAt: a.screenshot.lastCaptureAt, message: a.screenshot.message, ocrRead: !!(a.status?.lastResultAt), ocrReadAt: a.status?.lastResultAt }; } catch (e) { noteSwallowedError(e); return null; } },
     integrityState: () => { const i = integrityStateForUi(); const r = i.result || {}; const lr = i.lastRepair || {}; return { manifestMissing: i.manifestMissing === true, badCount: Array.isArray(r.bad) ? r.bad.length : null, repairRunning: i.repairRunning === true, repairNeedsRestart: lr.needsRestart === true, repairDone: !!(lr.at && !lr.needsRestart), repairAvailable: Array.isArray(r.bad) && r.bad.length > 0, rollbackAvailable: (() => { try { return fs.existsSync(path.join(repairStagingDir(), 'repair-journal.json')); } catch (e) { return null; } })() }; }, // П25CA-OH06: откат только по факту журнала на диске
-    dataQualityState: () => { const myId = store.account ? store.account.account_id : null; const srv = store.serverSnapshots; let impossible = null; try { impossible = currentStatsValidation().violations.length; } catch (e) { noteSwallowedError(e); } return { sourceOfficial: (store.career && store.lastGoodDataAt) ? true : null, /* П25CA-OH08: официальный источник — по факту ответа WG */ snapshotAt: (store.serverSnapsStatus && store.serverSnapsStatus.updatedAt) || null, impossibleCount: impossible, foreignCache: (srv && myId && srv.accountId != null) ? String(srv.accountId) !== String(myId) : null, /* П25CA-OH08: false только после сверки аккаунт+кэш */ refreshIntervalMs: refreshIntervalMs(), lastRefreshAt: store.lastFetchAt || null }; },
-    updateState: () => updateJournal().diagnosticsState({ version: APP_VERSION, channel: SectionA4.effectiveBetaChannel(store.settings, APP_VERSION) ? 'beta' : 'stable', availableVersion: store.updateAvailable && store.updateAvailable.version, lastCheckAt: store.lastUpdateCheckAt || null, lastMessage: store.lastUpdateCheckMessage || '', installFailed: store.updateInstallFailed === true }),
-    reportState: () => { const q = diagQueue().summary(); return { enabled: diagReportingEnabled(), queued: q.queued, corruptOnLoad: q.corruptOnLoad, droppedOnLoad: q.droppedOnLoad, droppedEvicted: q.droppedEvicted, dirty: q.dirty, lastAckId: diagRuntime.lastReportAck && diagRuntime.lastReportAck.ackId, lastAckAt: diagRuntime.lastReportAck && diagRuntime.lastReportAck.at }; }, // IF01-230: потери очереди в диагностику
+    dataQualityState: () => { const myId = store.account ? store.account.account_id : null; const srv = store.serverSnapshots; let impossible = null; try { impossible = currentStatsValidation().violations.length; } catch (e) { noteSwallowedError(e); } return { sourceOfficial: (store.career && store.lastGoodDataAt) ? true : null, /* П25CA-OH08: официальный источник — по факту ответа WG */ snapshotAt: (store.serverSnapsStatus?.updatedAt) || null, impossibleCount: impossible, foreignCache: (srv && myId && srv.accountId != null) ? String(srv.accountId) !== String(myId) : null, /* П25CA-OH08: false только после сверки аккаунт+кэш */ refreshIntervalMs: refreshIntervalMs(), lastRefreshAt: store.lastFetchAt || null }; },
+    updateState: () => updateJournal().diagnosticsState({ version: APP_VERSION, channel: SectionA4.effectiveBetaChannel(store.settings, APP_VERSION) ? 'beta' : 'stable', availableVersion: store.updateAvailable?.version, lastCheckAt: store.lastUpdateCheckAt || null, lastMessage: store.lastUpdateCheckMessage || '', installFailed: store.updateInstallFailed === true }),
+    reportState: () => { const q = diagQueue().summary(); return { enabled: diagReportingEnabled(), queued: q.queued, corruptOnLoad: q.corruptOnLoad, droppedOnLoad: q.droppedOnLoad, droppedEvicted: q.droppedEvicted, dirty: q.dirty, lastAckId: diagRuntime.lastReportAck?.ackId, lastAckAt: diagRuntime.lastReportAck?.at }; }, // IF01-230: потери очереди в диагностику
     // Расписание: ручной/старт — все; авто — due + backoff сети.
     schedule: (reason === 'manual' || reason === 'launch' || reason === 'self-check-test') ? null : {
       dueIds: Diagnostics.HealthChecks.dueChecks(diagRuntime.healthLastRunById, Date.now(), { networkFailStreak: diagRuntime.networkFailStreak, lastNetworkFailAt: diagRuntime.lastNetworkFailAt }),
@@ -3269,7 +3267,7 @@ function diagDeps(reason) {
       try { heap = process.memoryUsage().heapUsed; } catch (e) { noteSwallowedError(e); }
       return ExternalP1.memoryVerdict(metrics, diagRuntime.memoryHistory, { now: Date.now(), heapUsedBytes: heap, bootId: process.pid + ':' + diagRuntime.startedAt });
     },
-    storeState: () => wiring230().diagAiStoreState(aiNetworkEnabled()).store, proxyState: () => diagRuntime.proxyProbe || null, tracingState: () => { try { const ct = require('electron').contentTracing; return { available: !!(ct && ct.startRecording && ct.stopRecording) }; } catch (e) { noteSwallowedError(e); return { available: false }; } }, // MAXC5/ПRUN8: пробы прокси трёх путей и contentTracing в диагностику
+    storeState: () => wiring230().diagAiStoreState(aiNetworkEnabled()).store, proxyState: () => diagRuntime.proxyProbe || null, tracingState: () => { try { const ct = require('electron').contentTracing; return { available: !!(ct?.startRecording && ct.stopRecording) }; } catch (e) { noteSwallowedError(e); return { available: false }; } }, // MAXC5/ПRUN8: пробы прокси трёх путей и contentTracing в диагностику
   };
 }
 async function runDiagnosticsNow(reason) {
@@ -3287,7 +3285,7 @@ async function runDiagnosticsInner(reason) {
   if (!Pr228.diagShouldRun(reason, diagRuntime.lastRunAtMs || 0, Date.now(), diagMinMs)) return diagRuntime.lastRun;
   diagRuntime.runInFlight = true;
   try {
-    try { const rp = await session.defaultSession.resolveProxy('https://raw.githubusercontent.com/'); const up = await session.fromPartition('electron-updater').resolveProxy('https://raw.githubusercontent.com/'); const kind = (v) => (/^(PROXY|HTTPS|SOCKS)/i.test(String(v)) ? 'proxy' : /^DIRECT/i.test(String(v)) ? 'direct' : 'other'); diagRuntime.proxyProbe = { renderer: { ok: true }, main: { ok: !!(electronNet && electronNet.fetch) }, updater: { ok: kind(up) === kind(rp) }, decision: kind(rp) }; } catch (e) { noteSwallowedError(e); diagRuntime.proxyProbe = { renderer: { ok: false }, main: { ok: false }, updater: { ok: false }, decision: 'error' }; } const result = await Diagnostics.runDiagnostics(diagDeps(reason)); // MAXC5/A15: пробы resolveProxy defaultSession и partition 'electron-updater' без запроса в сеть, хост прокси в отчёт не попадает, расхождение решений = updater красный
+    try { const rp = await session.defaultSession.resolveProxy('https://raw.githubusercontent.com/'); const up = await session.fromPartition('electron-updater').resolveProxy('https://raw.githubusercontent.com/'); const kind = (v) => (/^(PROXY|HTTPS|SOCKS)/i.test(String(v)) ? 'proxy' : /^DIRECT/i.test(String(v)) ? 'direct' : 'other'); diagRuntime.proxyProbe = { renderer: { ok: true }, main: { ok: !!(electronNet?.fetch) }, updater: { ok: kind(up) === kind(rp) }, decision: kind(rp) }; } catch (e) { noteSwallowedError(e); diagRuntime.proxyProbe = { renderer: { ok: false }, main: { ok: false }, updater: { ok: false }, decision: 'error' }; } const result = await Diagnostics.runDiagnostics(diagDeps(reason)); // MAXC5/A15: пробы resolveProxy defaultSession и partition 'electron-updater' без запроса в сеть, хост прокси в отчёт не попадает, расхождение решений = updater красный
     diagRuntime.lastRun = result; diagRuntime.lastRunAtMs = Date.now();
     // Пакет 1: расписание/backoff/дедуп по факту прогона. Reused проверки lastRun не двигают; streak растёт на сетевом fail и сбрасывается,
     // когда приёмник снова ok.
@@ -3318,7 +3316,7 @@ async function runDiagnosticsInner(reason) {
     await sendWorkReport();
     await flushDiagQueue();
     return result;
-  } catch (e) { try { logAppError('ERROR', 'diagnostics failed: ' + (e && e.message ? e.message : e)); } catch (e2) { noteSwallowedError(e2); /* ignore */ } return diagRuntime.lastRun; }
+  } catch (e) { try { logAppError('ERROR', 'diagnostics failed: ' + (e?.message ? e.message : e)); } catch (e2) { noteSwallowedError(e2); /* ignore */ } return diagRuntime.lastRun; }
   finally { diagRuntime.runInFlight = false; }
 }
 function scheduleDiagRerun() {
@@ -3342,10 +3340,10 @@ function diagCounters() {
 async function diagSendReport(report, meta) { // meta.idempotencyKey — заголовок, не поле тела (строгая схема приёмника)
   if (!diagReportingEnabled() || !diagEndpointSet()) return { ok: false, status: 0 };
   try {
-    const headers = { 'Content-Type': 'application/json' }; const idem = (meta && meta.idempotencyKey) || ReportOutbox.idempotencyKey(report); if (/^[0-9a-f]{64}$/.test(idem || '')) headers['X-Idempotency-Key'] = idem; const res = await systemFetchMain(ERROR_REPORT_URL, { method: 'POST', headers, body: JSON.stringify(LiveDiag.allowlistReport(report, diagScrub)), signal: AbortSignal.timeout(10000) }); // allowlist: чужие поля/секреты не уезжают
+    const headers = { 'Content-Type': 'application/json' }; const idem = (meta?.idempotencyKey) || ReportOutbox.idempotencyKey(report); if (/^[0-9a-f]{64}$/.test(idem || '')) headers['X-Idempotency-Key'] = idem; const res = await systemFetchMain(ERROR_REPORT_URL, { method: 'POST', headers, body: JSON.stringify(LiveDiag.allowlistReport(report, diagScrub)), signal: AbortSignal.timeout(10000) }); // allowlist: чужие поля/секреты не уезжают
     let retryAfterMs = null; // DQ-F07-230: нет заголовка — null, явный Retry-After: 0 — 0
     try {
-      const ra = res.headers && res.headers.get ? res.headers.get('retry-after') : null;
+      const ra = res.headers?.get ? res.headers.get('retry-after') : null;
       retryAfterMs = NetFetch.parseRetryAfterMs(ra); // ПНЕТ: общий потолок 5 мин, без переполнения setTimeout
     } catch (e) { noteSwallowedError(e); /* Retry-After нечитаем — обычный backoff */ }
     const ack = Diagnostics.receiverAckVerdict(res.status, await SystemNet230.readBodyBytes(res, 65536).then((b) => b.toString('utf8')).catch((e) => { noteSwallowedError(e); return ''; })); if (ack.delivered) /* DH2114-N7: тело ack с капом 64 КБ */ diagRuntime.lastReportAck = { ackId: ack.ackId, at: new Date().toISOString() }; return { ok: ack.delivered, status: res.status, retryAfterMs, permanent: ack.permanent, ackId: ack.ackId }; // пакет 2: доставлено только по ack {ok:true,id|deduped}; 200-чужое/204/404/5xx — очередь+backoff
@@ -3411,7 +3409,7 @@ async function sendWorkReport() {
     }
   } catch (e) { noteSwallowedError(e); /* гейт недоступен — обычная прямая отправка ниже */ }
   const sendRes = await diagSendReport(built.report);
-  const sent = !!(sendRes && sendRes.ok);
+  const sent = !!(sendRes?.ok);
   // Не ушёл (нет приёмника или нет сети) — в очередь (только последний work-отчёт, дубли очередь не копит), уйдёт позже; гейт backoff
   // закрывается, чтобы flush не hammer-ил мёртвый приёмник (пакет 6б).
   if (sent) {
@@ -3429,9 +3427,9 @@ async function sendWorkReport() {
   // pending queuedSig до ack/dropped из flush (см. flushDiagQueue).
   /* DH1506D16-ZEL05 постоянный отказ work: в очередь не кладём и
      подписи не расходуем — следующий прогон попробует снова. */
-  if (sendRes && sendRes.permanent) { try { diagPipeline().gate.noteFailure(sendRes.retryAfterMs); } catch (e) { noteSwallowedError(e); } return false; }
+  if (sendRes?.permanent) { try { diagPipeline().gate.noteFailure(sendRes.retryAfterMs); } catch (e) { noteSwallowedError(e); } return false; }
   if (!diagQueue().enqueue(built.report)) return false;
-  try { diagPipeline().gate.noteFailure(sendRes && sendRes.retryAfterMs); } catch (e) { noteSwallowedError(e);}
+  try { diagPipeline().gate.noteFailure(sendRes?.retryAfterMs); } catch (e) { noteSwallowedError(e);}
   diagRuntime.lastWorkReportAt = now;
   diagRuntime.lastWorkReportSig = sig;
   diagRuntime.lastAutoFailQueuedSig = autoFail.sig;
@@ -3463,7 +3461,7 @@ async function buildErrorReport(err, opts) {
       kind: 'error', version: APP_VERSION, platform: process.platform, arch: process.arch, electron: process.versions.electron, screen: widgetMode ? 'widget' : 'main',
       installId: await diagInstallId(),
       error: { name: e.name || 'Error', message: e.message || String(err || 'неизвестная ошибка'), stack: e.stack || '' },
-      errorRepeats: (opts && opts.repeats) || 0,
+      errorRepeats: (opts?.repeats) || 0,
       errorSignatureSuffix: errorSignatureSuffix(err),
       diagnostics: diagRuntime.lastRun ? diagRuntime.lastRun.checks : [],
       counters: diagCounters(), logTail: diagErrorLogTail(), masteryDiag: store.lastMasteryDiag || null, liveSecrets: diagLiveSecrets(),
@@ -3478,10 +3476,10 @@ async function enqueueErrorReport(err, opts) {
   // повтор, выключен галочкой или не собрался.
   try {
     const r = await diagPipeline().reportError(err, {
-      fatal: !!(opts && opts.fatal),
+      fatal: !!(opts?.fatal),
       liveSecrets: diagLiveSecrets(),
     });
-    return !!(r && r.ok);
+    return !!(r?.ok);
   } catch (e) { return false; }
 }
 function enqueueErrorReportSync(err) {
@@ -3574,7 +3572,7 @@ function diagStateForUi(fullQG) {
   diagHeavyCacheQG = { key: heavyKeyQG, value: fullDiagQG };
   return fullDiagQG;
 }
-function diagnosticsEnabled() { return !(store && store.settings && store.settings.diagnosticsEnabled === false); } // EB07: отдельная настройка, по умолчанию вкл
+function diagnosticsEnabled() { return !(store?.settings && store.settings.diagnosticsEnabled === false); } // EB07: отдельная настройка, по умолчанию вкл
 // DH1029D16-ZAY01..04: единый предикат видимости/потребителя фоновой
 // работы. В трее без видимых окон диагностика/лицензия идут редко
 // (30 мин, на батарее 60 мин), догон — при показе главного окна.
@@ -3665,7 +3663,7 @@ async function loadIntegrityManifest() {
 function reportIntegrityProblem(result, outcome) {
   // Стабильная сигнатура: тот же набор битых файлов не плодит отчёты (плюс дедуп конвейера пакета 6б). Без секретов и личных данных: только
   // относительные пути файлов приложения.
-  const sig = (result.signature && result.signature.reason || '') + '|' +
+  const sig = (result.signature?.reason || '') + '|' +
     result.bad.map((b) => b.path + ':' + b.reason).join(',') + '|' + result.extra.join(',');
   if (sig === integrityRuntime.reportedSig) return;
   integrityRuntime.reportedSig = sig;
@@ -3725,7 +3723,7 @@ async function runIntegrityCheck(mode, reason) {
       });
       result.reason = reason || '';
       // ПAP-230: sequence запоминаем только от манифеста с сошедшейся подписью.
-      if (result.signature && result.signature.ok && Number.isSafeInteger(loaded.manifest.sequence) && (!Number.isSafeInteger(store.integrityManifestSequence) || loaded.manifest.sequence > store.integrityManifestSequence)) // ПDH1226D16-ZCN03 sweep { setStoreField('integrityManifestSequence', loaded.manifest.sequence); saveStore(); }
+      if (result.signature?.ok && Number.isSafeInteger(loaded.manifest.sequence) && (!Number.isSafeInteger(store.integrityManifestSequence) || loaded.manifest.sequence > store.integrityManifestSequence)) // ПDH1226D16-ZCN03 sweep { setStoreField('integrityManifestSequence', loaded.manifest.sequence); saveStore(); }
       if (loaded.manifest.version && loaded.manifest.version !== APP_VERSION && !integrityTestRoot()) {
         result.versionMismatch = loaded.manifest.version;
       }
@@ -3749,8 +3747,8 @@ async function runIntegrityCheck(mode, reason) {
       return result;
     } catch (e) {
       integrityRuntime.progress = null;
-      logUpdater('integrity check error: ' + (e && e.message ? e.message : e));
-      const err = new Error('Проверка целостности не выполнилась: ' + (e && e.message ? e.message : e));
+      logUpdater('integrity check error: ' + (e?.message ? e.message : e));
+      const err = new Error('Проверка целостности не выполнилась: ' + (e?.message ? e.message : e));
       err.name = 'IntegrityCheckError';
       enqueueErrorReport(err).catch((e) => { noteSwallowedError(e); });
       return null;
@@ -3789,7 +3787,7 @@ async function integrityCheckForDiagnostics(forceFresh) {
 // Автопроверка при запуске: ключевые файлы первыми, полная — следом в фоне (покрытие не сокращается).
 function startIntegrityChecks() {
   try {
-    try { const journalPath = path.join(repairStagingDir(), 'repair-journal.json'); const rec = Integrity.recoverRepairJournal(journalPath, { appDir: integrityAppDir() }); if (rec && rec.recovered) logUpdater('integrity repair journal rolled back at launch: ' + (rec.restored || []).length + ' файлов'); } catch (e) { logUpdater('integrity journal recover error: ' + (e && e.message ? e.message : e)); } // 2.2.9: оборванный ремонт откатывается по журналу
+    try { const journalPath = path.join(repairStagingDir(), 'repair-journal.json'); const rec = Integrity.recoverRepairJournal(journalPath, { appDir: integrityAppDir() }); if (rec?.recovered) logUpdater('integrity repair journal rolled back at launch: ' + (rec.restored || []).length + ' файлов'); } catch (e) { logUpdater('integrity journal recover error: ' + (e?.message ? e.message : e)); } // 2.2.9: оборванный ремонт откатывается по журналу
     // Подготовленный ремонт мог пережить перезапуск/отказ UAC: возвращаем кнопку применения.
     restoreStagedRepairState();
     const afterUpdate = !!(store.previousAppVersion && store.previousAppVersion !== APP_VERSION) || (store.lastSeenVersion && store.lastSeenVersion !== APP_VERSION);
@@ -3827,7 +3825,7 @@ function restoreStagedRepairState() {
     const stagingDir = repairStagingDir();
     const scan = Integrity.scanStagedRepairPlan(stagingDir, APP_VERSION);
     if (scan.state === 'ready') {
-      if (!integrityRuntime.lastRepair || !integrityRuntime.lastRepair.needsRestart) {
+      if (!integrityRuntime.lastRepair?.needsRestart) {
         integrityRuntime.lastRepair = {
           at: scan.plan.createdAt || new Date().toISOString(),
           downloaded: [], downloadedBytes: 0,
@@ -3837,7 +3835,7 @@ function restoreStagedRepairState() {
       }
     } else if (scan.state === 'stale' || scan.state === 'broken') {
       fs.rmSync(stagingDir, { recursive: true, force: true });
-      if (integrityRuntime.lastRepair && integrityRuntime.lastRepair.restored) {
+      if (integrityRuntime.lastRepair?.restored) {
         integrityRuntime.lastRepair = null;
       }
       logUpdater('integrity staged repair plan discarded: ' + scan.state +
@@ -3919,10 +3917,10 @@ async function repairIntegrity() {
         };
       } catch (e) {
         integrityRuntime.progress = null;
-        logUpdater('integrity targeted repair FAILED: ' + (e && e.message ? e.message : e));
+        logUpdater('integrity targeted repair FAILED: ' + (e?.message ? e.message : e));
         const reportErr = new Error(Integrity.repairReportText({
           version: APP_VERSION, outcome: 'целевой ремонт не удался, откат на полную переустановку',
-          bad: result.bad, extra: result.extra, error: e && e.message ? e.message : String(e),
+          bad: result.bad, extra: result.extra, error: e?.message ? e.message : String(e),
         }));
         reportErr.name = 'IntegrityRepairFailed';
         enqueueErrorReport(reportErr).catch((e) => { noteSwallowedError(e); });
@@ -4028,7 +4026,7 @@ async function applyStagedRepairAndRestart() {
     child.on('error', (e) => {
       spawnFailed = true; /* DH1906D16-ZHD02 */
       clearTimeout(timer);
-      logUpdater('integrity apply helper spawn FAILED: ' + (e && e.message ? e.message : e));
+      logUpdater('integrity apply helper spawn FAILED: ' + (e?.message ? e.message : e));
       fail('Не удалось запустить помощник восстановления — приложение не закрыто, подготовленное восстановление сохранено. Нажмите «Перезапустить и применить» ещё раз.');
     });
     child.on('exit', (code) => {
@@ -4059,7 +4057,7 @@ async function reinstallOverCurrent() {
     // downloadAndInstallUpdateInner). Второго неподписанного fetch канала больше нет: раньше regex из того же чтения давал
     // самосогласованную подмену (url+sha из одного неподписанного ответа) и spawn произвольного exe при компрометации канала между verify и
     // re-fetch.
-    if (sigCheck.ok && sigCheck.signed && sigCheck.signed.url &&
+    if (sigCheck.ok && sigCheck.signed?.url &&
         compareVersions(sigCheck.signed.version, APP_VERSION) >= 0) {
       const sg = sigCheck.signed;
       if (!DeltaUpdate.isSafeVersion(sg.version)) {
@@ -4087,7 +4085,7 @@ async function reinstallOverCurrent() {
       // fail closed. Раньше здесь был fallback на константный GitHub-URL текущей версии БЕЗ sha512, и verifyInstallerFile при sha512=null
       // пропускал файл по одному размеру: spawn exe без привязки к подписанным данным. Теперь exe качается и запускается только по
       // подписанным url+sha512; вызывающий код честно предлагает ручную установку поверх.
-      const signedVersion = sigCheck.signed && sigCheck.signed.version;
+      const signedVersion = sigCheck.signed?.version;
       return { ok: false, message: 'В подписанном канале нет установщика версии не ниже текущей (' + APP_VERSION + ')' +
         (signedVersion ? ' — канал предлагает ' + signedVersion : '') +
         ' — автоматическая переустановка остановлена для безопасности.' };
@@ -4099,7 +4097,7 @@ async function reinstallOverCurrent() {
     // П25CD-OR05: временный ремонтный установщик не остаётся в temp
     // навсегда — при любом провале до запуска файл удаляется сразу,
     // успешный убирает уборка при следующем запуске приложения.
-    const cleanupRepairDest = () => { try { fs.unlinkSync(dest); } catch (e) { if (!e || e.code !== 'ENOENT') noteSwallowedError(e); } };
+    const cleanupRepairDest = () => { try { fs.unlinkSync(dest); } catch (e) { if (e?.code !== 'ENOENT') noteSwallowedError(e); } };
     try {
       await downloadFileTo(url, dest, size);
     } catch (e) {
@@ -4117,7 +4115,7 @@ async function reinstallOverCurrent() {
     // DH1639-KS05: ремонтная установка — та же попытка журнала с attemptId,
     // что обычная OTA: marker и классификация первого запуска её видят.
     const repairAttempt = recordUpdateAttempt({ phase: 'verifying', fromVersion: APP_VERSION, toVersion: version, detail: 'Ремонтная переустановка поверх: установщик проверен по sha512, подготовка запуска.' }, true);
-    const repairAttemptId = repairAttempt && repairAttempt.attemptId;
+    const repairAttemptId = repairAttempt?.attemptId;
     observeEventOrder('installer-launched', { version });
     const launched = await launchInstallerExplicitly(dest, repairAttemptId, { sha512, size }); // ZDE01
     if (!launched.ok) {
@@ -4298,7 +4296,7 @@ function maybeRefreshTaskbarIconOnVersionChange() {
     // реализован — см. отчёт потока B: нужен сохранённый старый установщик (installer.nsi его не сохраняет) и возврат latest.yml в CI.
     // Запись previousAppVersion — задел для этого и честная диагностика («обновился с X на Y»).
     if (from !== 'first-run' && from !== APP_VERSION) setStoreField('previousAppVersion', from);
-    refreshTaskbarIcon('version-change ' + from + ' -> ' + APP_VERSION).then((result) => { if (result && result.ok) { setStoreField('taskbarIconRefreshedVersion', APP_VERSION); saveStore(); } }).catch((e) => { noteSwallowedError(e); /* MAXA6-230: сбой не помечает версию — повтор при следующем запуске */ });
+    refreshTaskbarIcon('version-change ' + from + ' -> ' + APP_VERSION).then((result) => { if (result?.ok) { setStoreField('taskbarIconRefreshedVersion', APP_VERSION); saveStore(); } }).catch((e) => { noteSwallowedError(e); /* MAXA6-230: сбой не помечает версию — повтор при следующем запуске */ });
   } catch (e) { try { logUpdater('taskbar icon refresh on version change failed: ' + (e.message || e)); } catch (e2) { noteSwallowedError(e2); /* ignore */ } }
 }
 
@@ -4374,7 +4372,7 @@ function getCachedHwidFingerprint() {
 function migrateLegacyHwidBinding() {
   try {
     const lic = store.license;
-    if (!lic || !lic.key || typeof lic.status !== 'string' || lic.status.trim().toLowerCase() !== 'active' || lic.hwidComponents) return false; /* DH1804D16-ZGE09 статус как в licenseState */
+    if (!lic?.key || typeof lic.status !== 'string' || lic.status.trim().toLowerCase() !== 'active' || lic.hwidComponents) return false; /* DH1804D16-ZGE09 статус как в licenseState */
     const fp = getCachedHwidFingerprint();
     if (!fp || fp.available === 0) return false;
     const legacyMatch = (lic.machineId === machineId()) ||
@@ -4560,7 +4558,7 @@ async function activateLicenseLocalHwid(keyInput, fp, layoutNote) {
   const anchorCandidates = [];
   if (tombAnchor) anchorCandidates.push(serverLicense.parseServerTsMs(tombAnchor.firstActivatedAt)); // П28NK28 (NK07)
   if (budgetAnchor !== null) anchorCandidates.push(budgetAnchor);
-  if (lic && lic.activatedAt && lic.serverVerified !== true) anchorCandidates.push(serverLicense.parseServerTsMs(lic.activatedAt)); // П28NK28 (NK07)
+  if (lic?.activatedAt && lic.serverVerified !== true) anchorCandidates.push(serverLicense.parseServerTsMs(lic.activatedAt)); // П28NK28 (NK07)
   const validAnchors = anchorCandidates.filter((t) => Number.isFinite(t) && t >= Date.UTC(2020, 0, 1) && t <= licenseNowEff() + 12 * 3600000); // П28NK28 (NK07) кап будущего +12ч всем кандидатам
   const futureAnchorsUX = anchorCandidates.filter((t) => Number.isFinite(t) && t > licenseNowEff() + 12 * 3600000 && t <= licenseNowEff() + 366 * 86400000); // П30UX01 откат часов: прежний якорь из будущего не даёт свежую льготу ротации ключей
   if (localRec && futureAnchorsUX.length && !(lic && lic.key === v.key && lic.serverVerified === true)) {
@@ -4651,7 +4649,7 @@ async function activateLicenseViaServer(keyInput, layoutNote) {
   // HWID-ветка — hwidComponents. Токен может не сохраниться (см. ниже), привязка — второй путь к PRO. Сервер уже привязал ключ к этому
   // HWID. expiresAt и licenseLastServerTime — логика сроков 2.2.7, сохраняется.
   let baseRec = null;
-  try { baseRec = fp && fp.components ? hwidLicense.buildLocalLicenseRecord({ key: keyInput, fingerprint: fp }) : null; } catch (e) { baseRec = null; }
+  try { baseRec = fp?.components ? hwidLicense.buildLocalLicenseRecord({ key: keyInput, fingerprint: fp }) : null; } catch (e) { baseRec = null; }
   // П24BA-MC07: без HWID-записи успеха нет — привязка не доказана,
   // Pro на одном токене покупатель потеряет без честной причины.
   const hwidFailMsg = { text: 'Сервер ключ принял, но привязку к этому ПК построить не удалось — повторите активацию.', kind: 'error', at: new Date().toISOString() };
@@ -4698,7 +4696,7 @@ async function healServerLicenseInBackground() {
     // ПDH0024D16-SG03: частичная запись с ключом без status — тоже
     // heal: сервер арбитр, отозванная запись не воскресает.
     const healStatus = lic && typeof lic.status === 'string' ? lic.status.trim().toLowerCase() : null;
-    if (!lic || !lic.key || !(healStatus === 'active' || healStatus === null || healStatus === '') || lic.revokedCheck === 'revoked') return;
+    if (!lic?.key || !(healStatus === 'active' || healStatus === null || healStatus === '') || lic.revokedCheck === 'revoked') return;
     if (licenseState().activated) return; // уже PRO — чинить нечего
     // DH1544-JL07: поколение и ключ захвата — после await heal не
     // воскрешает деактивированную и не затирает новую активацию.
@@ -4707,7 +4705,7 @@ async function healServerLicenseInBackground() {
     const fp = await getServerFingerprint();
     if (!fp || fp.available === 0) return;
     const r = await serverLicense.checkLicenseAtStartup(serverLicenseDeps(), lic.key, fp);
-    if (!r || !r.pro) return;
+    if (!r?.pro) return;
     if (healGen !== licenseGen || licenseChangeInFlight || !store.license || store.license.key !== healKey || !(typeof store.license.status !== 'string' || !store.license.status.trim() || store.license.status.trim().toLowerCase() === 'active')) return; // DH1544-JL07 + ПDH0024D16-SG03: лицензия сменилась, пока heal ждал сервер
     // Токен — на диск ДО flush, иначе гонка как при активации.
     try { if (r.token || serverLicenseToken) await persistServerLicenseToken(r.token || serverLicenseToken); } catch (e) { noteSwallowedError(e);}
@@ -4715,7 +4713,7 @@ async function healServerLicenseInBackground() {
     // деактивация/смена ключа в этом окне не воскрешается heal-ом.
     if (healGen !== licenseGen || licenseChangeInFlight || !store.license || store.license.key !== healKey || !(typeof store.license.status !== 'string' || !store.license.status.trim() || store.license.status.trim().toLowerCase() === 'active')) return; // ПDH0024D16-SG03
     let baseRec = null;
-    try { baseRec = fp && fp.components ? hwidLicense.buildLocalLicenseRecord({ key: lic.key, fingerprint: fp }) : null; } catch (e) { baseRec = null; }
+    try { baseRec = fp?.components ? hwidLicense.buildLocalLicenseRecord({ key: lic.key, fingerprint: fp }) : null; } catch (e) { baseRec = null; }
     // DH1544-JL02: ok/onlineChecked — только при реальном ответе
     // сервера; офлайн-токен сохраняет честный статус проверки.
     if (baseRec) setStoreField('license', Object.assign(baseRec, { serverVerified: true, onlineChecked: r.source === 'server' ? true : !!lic.onlineChecked, revokedCheck: r.source === 'server' ? 'ok' : (lic.revokedCheck || 'unavailable'), source: 'server', lastOnlineCheckAt: r.source === 'server' ? new Date(licenseNowEff(r.serverTime)).toISOString() : (lic.lastOnlineCheckAt || null), /* П24BI-NB06 */ activatedAt: lic.activatedAt || baseRec.activatedAt, expiresAt: (r.keyExpiresAt !== undefined && r.keyExpiresAt !== null) ? r.keyExpiresAt : (lic.expiresAt !== undefined ? lic.expiresAt : null) /* П26EC-UB07 */, ...(Number.isSafeInteger(r.seatUsed) ? { seatUsed: r.seatUsed } : {}), ...(Number.isSafeInteger(r.seatLimit) ? { seatLimit: r.seatLimit } : {}) /* П25CL-PO07 resetsLeft ниже в store */ })); // П25CA-OG06
@@ -4763,7 +4761,7 @@ function licenseStateInner230() { /* DH0126D17-ZLS07 обёртка licenseState
   // tombstoneResult: причина нормализуется по регистру/пробелам, at
   // обязан быть валидным (2020..сейчас+12ч) — мусорный at живой
   // подписанный триал не сжигает, REVOKED верхним регистром виден.
-  const trialTombAt = trialTsMs230(trialTomb && trialTomb.at); // П27FG-VY04
+  const trialTombAt = trialTsMs230(trialTomb?.at); // П27FG-VY04
   const trialTombstoned = !!trialTomb && trialTombAt !== null && trialTombAt >= Date.UTC(2020, 0, 1) && trialTombAt <= trialNowEff + 366 * 86400000 /* П26EL-VB05 */ && ['expired', 'revoked', 'duplicate_hwid', 'duplicate_email', 'already_used', 'hardware_changed', 'no_trial'] /* П25DH-RS01 словарь tombstone как ядро триала */.includes(typeof trialTomb.reason === 'string' ? trialTomb.reason.trim().toLowerCase() : trialTomb.reason);
   const trialTombReason = trialTombstoned && typeof trialTomb.reason === 'string' ? trialTomb.reason.trim().toLowerCase() : null;
   const trialProAllowed = !(lic && (lic.key || (lic.serverImported && lic.keyId))) && !trialTombstoned && (serverTrial ? serverTrial.proAllowed === true : store.trialLocalFallback === true && !localTrialExpired);
@@ -4793,7 +4791,7 @@ function licenseStateInner230() { /* DH0126D17-ZLS07 обёртка licenseState
   // П25CL-PO07: авторитетный остаток сервера не даёт подписи врать после очистки локальных данных.
   const resetsLeftServerKeyHash = typeof store.licenseResetsLeftServerKeyHash === 'string' ? store.licenseResetsLeftServerKeyHash : null;
   const resetsLeftServerAt = Number.isFinite(store.licenseResetsLeftServerAt) ? store.licenseResetsLeftServerAt : null;
-  const resetsLeftServer = Number.isSafeInteger(store.licenseResetsLeftServer) && store.licenseResetsLeftServer >= 0 && lic && lic.key && resetsLeftServerKeyHash === licenseKeyHash230(lic.key) && resetsLeftServerAt !== null && resetsLeftServerAt <= licenseNowEff() + 12 * 3600000 && licenseNowEff() - resetsLeftServerAt <= 366 * 86400000 ? store.licenseResetsLeftServer : null; // П25DH-RS03 ключ+срок годности, legacy голое число не верим
+  const resetsLeftServer = Number.isSafeInteger(store.licenseResetsLeftServer) && store.licenseResetsLeftServer >= 0 && lic?.key && resetsLeftServerKeyHash === licenseKeyHash230(lic.key) && resetsLeftServerAt !== null && resetsLeftServerAt <= licenseNowEff() + 12 * 3600000 && licenseNowEff() - resetsLeftServerAt <= 366 * 86400000 ? store.licenseResetsLeftServer : null; // П25DH-RS03 ключ+срок годности, legacy голое число не верим
   const resetsLeft = resetsLeftServer == null ? resetsLeftLocal : Math.min(resetsLeftLocal, resetsLeftServer);
   // 2.2.7: срок ключа. Эффективное время — max(системные часы, серверное время последней успешной проверки): перевод часов назад не
   // продлевает ключ (тот же приём CLOCK_SKEW, что в trial-state-machine).
@@ -4824,7 +4822,7 @@ function licenseStateInner230() { /* DH0126D17-ZLS07 обёртка licenseState
       tokenGraceUntil = v.payload.exp || null; // конец офлайн-grace (14 дн), виден в UI
     }
   }
-  const graceFields = { offlineGraceUntil: tokenGraceUntil, lastOnlineCheckAt: (lic && lic.lastOnlineCheckAt) || null, revoked: Pr228.isLicenseRevoked(lic) };
+  const graceFields = { offlineGraceUntil: tokenGraceUntil, lastOnlineCheckAt: (lic?.lastOnlineCheckAt) || null, revoked: Pr228.isLicenseRevoked(lic) };
   // DH1634-KP01: seat из сохранённого серверного ответа — в состояние
   // (самодиагностика не вечный warn); мусор — null, не факт.
   const seatFields = { seatUsed: lic && Number.isSafeInteger(lic.seatUsed) && lic.seatUsed >= 0 ? lic.seatUsed : lic && Number.isSafeInteger(lic.seatsUsed) && lic.seatsUsed >= 0 ? lic.seatsUsed : null, seatLimit: lic && Number.isSafeInteger(lic.seatLimit) && lic.seatLimit >= 0 ? lic.seatLimit : null };
@@ -4837,25 +4835,25 @@ function licenseStateInner230() { /* DH0126D17-ZLS07 обёртка licenseState
   if (graceFields.revoked) {
     // DH1544-JL02: и здесь onlineChecked не форсится — только факт
     // сохранённой проверки.
-    return { activated: false, key: '', trialDaysLeft: 0, trialExpired: true, revokedCheck: 'revoked', revokedReason: Pr228.LICENSE_REVOKE_MESSAGE, activatedAt: (lic && lic.activatedAt) || null, onlineChecked: !!(lic && lic.onlineChecked), serverEnabled: serverLicense.USE_SERVER_LICENSE, hwidShortId, resetsLeft, hwidBound: false, ...graceFields, ...seatFields, ...keyFields, ...trialFields, trialProAllowed: false, proAllowed: false };
+    return { activated: false, key: '', trialDaysLeft: 0, trialExpired: true, revokedCheck: 'revoked', revokedReason: Pr228.LICENSE_REVOKE_MESSAGE, activatedAt: (lic?.activatedAt) || null, onlineChecked: !!(lic?.onlineChecked), serverEnabled: serverLicense.USE_SERVER_LICENSE, hwidShortId, resetsLeft, hwidBound: false, ...graceFields, ...seatFields, ...keyFields, ...trialFields, trialProAllowed: false, proAllowed: false };
   }
   // 2.2.7: истёкший ключ — НЕ активен, даже если локальная привязка к железу
   // совпала: срок решает сервер, локальный fallback его не продлевает.
   if (keyExpiry.expired) {
     // ПJ-ТРИАЛ230: истёкший ключ триал не воскрешает — гейт закрыт.
-    return { activated: false, key: '', trialDaysLeft: 0, trialExpired: true, revokedCheck: (lic && lic.revokedCheck) || null, activatedAt: (lic && lic.activatedAt) || null, onlineChecked: false, serverEnabled: serverLicense.USE_SERVER_LICENSE, hwidShortId, resetsLeft, hwidBound: false, ...keyFields, ...trialFields, trialProAllowed: false, proAllowed: false };
+    return { activated: false, key: '', trialDaysLeft: 0, trialExpired: true, revokedCheck: (lic?.revokedCheck) || null, activatedAt: (lic?.activatedAt) || null, onlineChecked: false, serverEnabled: serverLicense.USE_SERVER_LICENSE, hwidShortId, resetsLeft, hwidBound: false, ...keyFields, ...trialFields, trialProAllowed: false, proAllowed: false };
   }
   if (tokenValid) {
     // DH1544-JL02: офлайн-grace по токену — не пройденная онлайн-
     // проверка: честный сохранённый статус (ok только после реальной
     // проверки, unavailable офлайн — тогда полоса покажет офлайн-
     // доступ до конца grace, подсказка достижима).
-    return { activated: true, key: maskLicenseKeyForRenderer(lic && lic.key), keyMasked: maskLicenseKeyForRenderer(lic && lic.key), trialDaysLeft, trialExpired: false, revokedCheck: (lic && lic.revokedCheck) || 'unavailable', activatedAt: (lic && lic.activatedAt) || null, onlineChecked: !!(lic && lic.onlineChecked), serverEnabled: true, serverVerified: true, hwidShortId, resetsLeft, hwidBound: true, ...graceFields, ...seatFields, ...keyFields, ...trialFields, proAllowed: true };
+    return { activated: true, key: maskLicenseKeyForRenderer(lic?.key), keyMasked: maskLicenseKeyForRenderer(lic?.key), trialDaysLeft, trialExpired: false, revokedCheck: (lic?.revokedCheck) || 'unavailable', activatedAt: (lic?.activatedAt) || null, onlineChecked: !!(lic?.onlineChecked), serverEnabled: true, serverVerified: true, hwidShortId, resetsLeft, hwidBound: true, ...graceFields, ...seatFields, ...keyFields, ...trialFields, proAllowed: true };
   }
   // 2.2.5: привязка к железу — сначала HWID (2 из 3), legacy machineId — только для записей до миграции. 'pending' (отпечаток ещё
   // считается) — лицензию НЕ отключаем. ПЛИЦМАКС-230: serverVerified-запись по локальной привязке — только внутри офлайн-grace от последней
   // онлайн-проверки (токен/revoke/ deactivate иначе офлайн не действовали никогда).
-  if (lic && lic.key && typeof lic.status === 'string' && lic.status.trim().toLowerCase() === 'active' && lic.hwidComponents && serverLicense.offlineGraceAllowsLocalBinding(lic, nowEff)) { /* DH1354D16-ZDS06 */
+  if (lic?.key && typeof lic.status === 'string' && lic.status.trim().toLowerCase() === 'active' && lic.hwidComponents && serverLicense.offlineGraceAllowsLocalBinding(lic, nowEff)) { /* DH1354D16-ZDS06 */
     const bindingVerdict = hwidLicense.checkLocalBinding(lic, getCachedHwidFingerprint());
     // CD-HB04: pending (отпечаток не посчитан/недоступен) PRO не даёт, как
     // токенный путь CJ28: копия store на чужом ПК не становится PRO.
@@ -4870,10 +4868,10 @@ function licenseStateInner230() { /* DH0126D17-ZLS07 обёртка licenseState
       return { activated: false, key: '', trialDaysLeft, trialExpired, revokedCheck: lic.revokedCheck || 'unavailable', activatedAt: lic.activatedAt || null, onlineChecked: !!lic.onlineChecked, serverEnabled: serverLicense.USE_SERVER_LICENSE, hwidShortId, resetsLeft, hwidBound: false, hwidMismatch: true, ...graceFields, ...seatFields, ...keyFields, ...trialFields, proAllowed: false };
     }
   }
-  if (lic && lic.key && typeof lic.status === 'string' && lic.status.trim().toLowerCase() === 'active' && serverLicense.offlineGraceAllowsLocalBinding(lic, nowEff) && (lic.machineId === machineId() || (lic.machineIdStable && lic.machineIdStable === machineIdStable()))) { /* DH1354D16-ZDS06 */
+  if (lic?.key && typeof lic.status === 'string' && lic.status.trim().toLowerCase() === 'active' && serverLicense.offlineGraceAllowsLocalBinding(lic, nowEff) && (lic.machineId === machineId() || (lic.machineIdStable && lic.machineIdStable === machineIdStable()))) { /* DH1354D16-ZDS06 */
     return { activated: true, key: maskLicenseKeyForRenderer(lic.key), keyMasked: maskLicenseKeyForRenderer(lic.key), trialDaysLeft, trialExpired: false, revokedCheck: lic.revokedCheck || 'unavailable', activatedAt: lic.activatedAt || null, onlineChecked: !!lic.onlineChecked, serverEnabled: serverLicense.USE_SERVER_LICENSE, hwidShortId, resetsLeft, hwidBound: false, ...graceFields, ...seatFields, ...keyFields, ...trialFields, proAllowed: true };
   }
-  return { activated: false, key: '', trialDaysLeft, trialExpired, revokedCheck: (lic && lic.revokedCheck) || null, activatedAt: null, onlineChecked: false, serverEnabled: serverLicense.USE_SERVER_LICENSE, hwidShortId, resetsLeft, hwidBound: false, ...keyFields, ...trialFields };
+  return { activated: false, key: '', trialDaysLeft, trialExpired, revokedCheck: (lic?.revokedCheck) || null, activatedAt: null, onlineChecked: false, serverEnabled: serverLicense.USE_SERVER_LICENSE, hwidShortId, resetsLeft, hwidBound: false, ...keyFields, ...trialFields };
 }
 /* DH0126D17-ZLS07: контракт доступа п.145 реально считается в продукте
    из того же состояния, что видит UI (лицензия + триал), и уезжает в
@@ -5014,7 +5012,7 @@ async function validateLicenseOnline(reason) { await keysReadyPromise; // ПК-2
         if (server.token) { try { await persistServerLicenseToken(server.token); } catch (e) { noteSwallowedError(e); /* токен в памяти */ } }
         if (!store.license || store.license.key !== key || gen !== licenseGen) return null;
       }
-      const applied = Pr228.applyLicenseValidation(store.license, outcome, licenseNowEff(server && server.serverTime)); // П25CE-OS02: штамп по серверному якорю, не сырыми часами ПК
+      const applied = Pr228.applyLicenseValidation(store.license, outcome, licenseNowEff(server?.serverTime)); // П25CE-OS02: штамп по серверному якорю, не сырыми часами ПК
       // П25CA-OG06: seat из онлайн-ответа — в запись лицензии для диагностики.
       if (server && applied.license && Number.isSafeInteger(server.seatUsed)) applied.license.seatUsed = server.seatUsed;
       if (server && applied.license && Number.isSafeInteger(server.seatLimit)) applied.license.seatLimit = server.seatLimit;
@@ -5033,7 +5031,7 @@ async function validateLicenseOnline(reason) { await keysReadyPromise; // ПК-2
       saveStore(); broadcast();
       return applied;
     } catch (e) {
-      try { console.log('[license] онлайн-проверка недоступна: ' + (e && e.message)); } catch (e2) { noteSwallowedError(e2);}
+      try { console.log('[license] онлайн-проверка недоступна: ' + (e?.message)); } catch (e2) { noteSwallowedError(e2);}
       return null;
     } finally { licenseValidateInFlight = null; }
   })();
@@ -5076,10 +5074,10 @@ async function deactivateLicense() {
   let serverDeactivateReason = null; // П24BI-NB05
   let serverDeactivationDoneReason = null; // П25CE-OS06: причина завершённой сервером отвязки
   let serverDeactivateMsg = null; // DH2059-J: честная причина сервера покупателю
-  const hadLicenseKey = !!(store.license && store.license.key);
+  const hadLicenseKey = !!(store.license?.key);
   // DH2249-AL04: импорт keyId-only — серверная отвязка без ключа
   // недоступна, serverOk по умолчанию true врал про освобождённый seat.
-  const hadImportedOnly = !hadLicenseKey && !!(store.license && store.license.serverImported && store.license.keyId);
+  const hadImportedOnly = !hadLicenseKey && !!(store.license?.serverImported && store.license.keyId);
   if (!hadLicenseKey && !hadImportedOnly) {
     // DH1634-KP07: деактивировать нечего — честный отказ, не «успех».
     return { ok: false, reason: 'no-license', message: 'Нет активной лицензии — нечего деактивировать.' };
@@ -5098,7 +5096,7 @@ async function deactivateLicense() {
       // означает, что отвязка уже была выполнена раньше и второй
       // локальный сброс привязки списывать нельзя.
       if (r && typeof r.reason === 'string') serverDeactivateReason = r.reason;
-      if (r) noteServerResetsLeft230(r.resetsLeft, store.license && store.license.key); // П25CL-PO07 + П25DH-RS03
+      if (r) noteServerResetsLeft230(r.resetsLeft, store.license?.key); // П25CL-PO07 + П25DH-RS03
       if (!serverOk && r && typeof r.message === 'string' && r.message) serverDeactivateMsg = r.message;
       // П25CE-OS06: token_remove_failed называется своим именем.
       // Сервер отвязку подтвердил — это подтверждённая отвязка со
@@ -5144,7 +5142,7 @@ async function deactivateLicense() {
   // П25CU-QM03: licenseTombstone переживает деактивацию без подтверждения
   // сервера (localFallbackAnchor с первым якорем grace); подтверждённая
   // сервером отвязка надгробие того же ключа снимает.
-  if (hadLicenseKey && store.license && store.license.key) {
+  if (hadLicenseKey && store.license?.key) {
     const serverConfirmed230 = serverOk && serverLicense.USE_SERVER_LICENSE;
     if (serverConfirmed230) {
       if (localFallbackAnchor230(store.license.key)) setStoreField('licenseTombstone', null);
@@ -5156,7 +5154,7 @@ async function deactivateLicense() {
       const prevAnchor = localFallbackAnchor230(store.license.key);
       setStoreField('licenseTombstone', {
         keyHash: licenseKeyHash230(store.license.key),
-        firstActivatedAt: (prevAnchor && prevAnchor.firstActivatedAt) || store.license.activatedAt || new Date(licenseNowEff()).toISOString(),
+        firstActivatedAt: (prevAnchor?.firstActivatedAt) || store.license.activatedAt || new Date(licenseNowEff()).toISOString(),
         deactivatedAt: new Date(licenseNowEff()).toISOString(),
         expiresAt: store.license.expiresAt !== undefined ? store.license.expiresAt : null,
         hwidHash: typeof store.license.hwidHash === 'string' ? store.license.hwidHash : null,
@@ -5229,9 +5227,9 @@ let lastWidgetCssH = WidgetLayoutCore.WIDGET_INITIAL_H, lastWidgetCssW = null; l
 let lastWidgetDockCssW = null; // ширина дока с открытым меню (отчёт рендерера), база — widgetDockBaseSize
 let lastWidgetDockCssH = null; let lastWidgetDockCssHReported = false; // высота дока отдельно от полной плашки: переключение режима чужую высоту не применяет
 function widgetDockBaseSize() {
-  const sc = clampWidgetScale(store.settings && store.settings.widgetScale);
+  const sc = clampWidgetScale(store.settings?.widgetScale);
   const comp = Math.min(1, Math.max(0.9, sc || 1));
-  const coarse = !!(store.settings && store.settings.widgetCoarsePointer);
+  const coarse = !!(store.settings?.widgetCoarsePointer);
   return { width: Math.ceil((coarse ? 156 : 120) / comp), height: Math.ceil((coarse ? 88 : 48) / comp), coarse };
 }
 function noteWidgetPointerMeta(meta) {
@@ -5298,7 +5296,7 @@ app.on('will-quit', () => { // 2.2.6: снять хоткеи, останови�
   try { stopDiagnostics(); stopLicenseValidation(); stopWidgetHeartbeat(); stopGameTopmostTimer(); stopLogSummaryTimer(); } catch (e) { noteSwallowedError(e); } // П27GA-XD02
   try { if (updateCheckRetryTimer) { clearTimeout(updateCheckRetryTimer); updateCheckRetryTimer = null; } if (updateCheckIntervalTimer) { clearInterval(updateCheckIntervalTimer); updateCheckIntervalTimer = null; } } catch (e) { noteSwallowedError(e); }
   // FT16-230: a12/a13 не создаём ради остановки — только кэш.
-  try { if (gameWatcher) gameWatcher.stop(); } catch (e) { noteSwallowedError(e);} try { if (a12svcCache) a12svcCache.stopWatcher(); } catch (e) { noteSwallowedError(e);} try { if (a13svcCache) a13svcCache.stop(); } catch (e) { console.log('[a13] stop: ' + (e && e.message)); }
+  try { if (gameWatcher) gameWatcher.stop(); } catch (e) { noteSwallowedError(e);} try { if (a12svcCache) a12svcCache.stopWatcher(); } catch (e) { noteSwallowedError(e);} try { if (a13svcCache) a13svcCache.stop(); } catch (e) { console.log('[a13] stop: ' + (e?.message)); }
   try { discordPresence.stop(); } catch (e) { noteSwallowedError(e);}
   try { if (ocrWorkerPromise) ocrWorkerPromise.then((w) => { try { w.terminate(); } catch (e2) { noteSwallowedError(e2);} }).catch((e) => { noteSwallowedError(e); }); } catch (e) { noteSwallowedError(e);}
   try { ocrUtilityClient.stop(); } catch (e) { noteSwallowedError(e);} // utility OCR не остаётся зомби после выхода
@@ -5317,7 +5315,7 @@ let lastApiFetch = 0, apiInFlight = false, statsPendingForce = false, statsPendi
 // happens only on the «Обновить» button. The choice is remembered in settings.refreshIntervalMs and applied immediately (the timer is
 // re-scheduled in save-settings). Throttles still floor at 30 s so an automatic tick can never hammer the API faster than that.
 function refreshIntervalMs() {
-  const v = (store.settings && store.settings.refreshIntervalMs);
+  const v = (store.settings?.refreshIntervalMs);
   return REFRESH_INTERVALS.includes(v) ? v : 1000; // ПJ-АПД230: нет/битый интервал — 1000, не 5000
 }
 function refreshIntervalLabel() {
@@ -5346,7 +5344,7 @@ function sendAutoRefreshDeadline() {
   try { if (widgetSettingsWin && !widgetSettingsWin.isDestroyed() && widgetSettingsWin.isVisible()) sendPush(widgetSettingsWin, 'auto-refresh-deadline', payload); } catch (e) { noteSwallowedError(e); /* см. выше */ }
 }
 const autoRefreshScheduler = AutoRefresh.createScheduler({
-  onError: (err, where) => { try { diagRuntime.counters.errors += 1; } catch (e) { noteSwallowedError(e); /* счётчик не роняет цикл */ } console.log('[auto-refresh] ' + where + ': ' + (err && err.message ? err.message : err)); }, // 2.2.9: бросок планировщика виден диагностике
+  onError: (err, where) => { try { diagRuntime.counters.errors += 1; } catch (e) { noteSwallowedError(e); /* счётчик не роняет цикл */ } console.log('[auto-refresh] ' + where + ': ' + (err?.message ? err.message : err)); }, // 2.2.9: бросок планировщика виден диагностике
   onDeadline: (d) => { nextAutoRefreshAt = d; refreshTimer = autoRefreshScheduler.timer(); sendAutoRefreshDeadline(); },
   onTick: () => {
     if (quitting) return; // П27FY-WK01: автотик во время выхода store поверх flush не пишет и цикл не воскрешает
@@ -5370,7 +5368,7 @@ const autoRefreshScheduler = AutoRefresh.createScheduler({
     const t0 = Date.now();
     // CY01-230: открытая «Техника» догоняет карьеру по автообновлению (троттл внутри fetchVehicles).
     return Promise.allSettled([refreshStats(false), refreshTracking(false), refreshDuo(false), ...(vehiclesView && vehiclesSnapshotStale() ? [fetchVehicles(false)] : [])]) /* П25CJ-PH03: техника в автоцикле только по явной свежести снимка 60 с, не каждый цикл после первого открытия вкладки; возврат на вкладку догоняет через getVehicles */.then((res) => { // DH1559-JU05: промис цикла планировщику (tickActive/детектор зависания JO06); СВЕЖЕСТЬ230: молчаливый отказ опроса записывается и повторяется, а не теряется
-      notePollTickResult(res[0].status === 'fulfilled' ? res[0].value : { ok: false, reason: 'threw', message: String((res[0].reason && res[0].reason.message) || res[0].reason || 'ошибка обновления') });
+      notePollTickResult(res[0].status === 'fulfilled' ? res[0].value : { ok: false, reason: 'threw', message: String((res[0].reason?.message) || res[0].reason || 'ошибка обновления') });
       lastRefreshCycleMs = Date.now() - t0;
       if (lastRefreshCycleMs > 10000) console.log('[perf] refresh cycle slow: ' + lastRefreshCycleMs + ' ms');
     });
@@ -5414,21 +5412,21 @@ function readAutostartOs(exePath) {
 function autostartPlan() {
   const exe = autostartExe();
   const osState = readAutostartOs(exe.path || exe.hint);
-  const desired = !!(store.settings && store.settings.autostart);
+  const desired = !!(store.settings?.autostart);
   const plan = Autostart.planReconcile({
-    desired, explicitOff: !!(store.settings && store.settings.autostartExplicitOffAt),
+    desired, explicitOff: !!(store.settings?.autostartExplicitOffAt),
     os: osState,
     exePath: exe.path || exe.hint,
-    recordedPath: (store.settings && store.settings.autostartPath) || null
+    recordedPath: (store.settings?.autostartPath) || null
   });
   // Portable без валидного пути: запись создать нельзя, план «on»
   // был бы ложью — честное состояние с подсказкой пользователю.
   if (desired && !exe.path && plan.state !== 'disabled-in-windows') {
-    plan.state = exe.source && exe.source.startsWith('portable') ? 'portable-missing' : 'path-invalid';
+    plan.state = exe.source?.startsWith('portable') ? 'portable-missing' : 'path-invalid';
     plan.reason = exe.source || 'exe-path-invalid';
     plan.action = 'none';
   } if (autostartOsCache && autostartOsCache.state === 'write-failed' && plan.reason !== 'entry-removed-externally' && !['on', 'on-visible', 'disabled-in-windows', 'portable-missing', 'path-invalid'].includes(plan.state) /* DH0846D16-ZO08 */ && !(plan.state === 'off' && plan.action === 'none' && !desired)) plan.state = 'write-failed'; // П29RF29-RF05 внешнее удаление записи честно видно, липкий write-failed его не маскирует
-  const effectiveStateVQ08 = Autostart.effectiveState({ desired, explicitOff: !!(store.settings && store.settings.autostartExplicitOffAt), os: osState, exePath: exe.path || exe.hint, recordedPath: (store.settings && store.settings.autostartPath) || null }); plan.effectiveState = effectiveStateVQ08; const planStateZDB02 = plan.state; const cacheStateZDB02 = ['on', 'on-visible'].includes(effectiveStateVQ08) || ['on', 'on-visible', 'off'].includes(planStateZDB02) ? effectiveStateVQ08 : planStateZDB02; autostartOsCache = { at: Date.now(), os: osState, state: cacheStateZDB02, reason: plan.reason }; /* DH1304D16-ZDB02 живой старт старой копии не маскируется disabled-in-windows */
+  const effectiveStateVQ08 = Autostart.effectiveState({ desired, explicitOff: !!(store.settings?.autostartExplicitOffAt), os: osState, exePath: exe.path || exe.hint, recordedPath: (store.settings?.autostartPath) || null }); plan.effectiveState = effectiveStateVQ08; const planStateZDB02 = plan.state; const cacheStateZDB02 = ['on', 'on-visible'].includes(effectiveStateVQ08) || ['on', 'on-visible', 'off'].includes(planStateZDB02) ? effectiveStateVQ08 : planStateZDB02; autostartOsCache = { at: Date.now(), os: osState, state: cacheStateZDB02, reason: plan.reason }; /* DH1304D16-ZDB02 живой старт старой копии не маскируется disabled-in-windows */
   return { exe, os: osState, plan };
 }
 // Эффективное состояние для UI/трея: 'on' | 'off' | 'disabled-in-windows' | 'unknown'. Кэш 10 с: broadcast частый, а отключение в Windows
@@ -5449,7 +5447,7 @@ function autostartEffectiveOn() {
 // Явное действие пользователя (тогл в настройках/трее): всегда пишем его выбор — он старше отключения в Windows. После записи перечитываем
 // ОС: если Windows держит деактивацию, UI честно покажет «отключено в Windows», а не галочку-ложь.
 function applyAutostart() {
-  const desired = !!(store.settings && store.settings.autostart);
+  const desired = !!(store.settings?.autostart);
   const exe = autostartExe();
   try {
     if (store.settings) store.settings.autostartExplicitOffAt = desired ? null : Date.now(); // ПАВ: tombstone явного выкл
@@ -5467,19 +5465,19 @@ function applyAutostart() {
     /* П27IQ-ZI04: запись только по валидному пути exe, а выключение —
        по записанному пути самой записи; hint/temp-process.execPath не
        цель записи, иначе старая запись старого пути живёт дальше. */
-    const writePath = exe.path || (!desired ? (store.settings && store.settings.autostartPath) || null : null);
-    if (writePath && (planNeedsWrite || !(desired && before.os && before.os.executableWillLaunchAtLogin))) {
-      app.setLoginItemSettings({ openAtLogin: desired, path: writePath, args: Autostart.argsForWrite(before.os, writePath, store.settings && store.settings.autostartPath) });
+    const writePath = exe.path || (!desired ? (store.settings?.autostartPath) || null : null);
+    if (writePath && (planNeedsWrite || !(desired && before.os?.executableWillLaunchAtLogin))) {
+      app.setLoginItemSettings({ openAtLogin: desired, path: writePath, args: Autostart.argsForWrite(before.os, writePath, store.settings?.autostartPath) });
     } else if (!writePath && planNeedsWrite) {
       console.log('[autostart] no valid or recorded path, login item not written: ' + exe.source);
     }
     if (store.settings && exe.path) store.settings.autostartPath = exe.path; // ПАВ: путь при выкл не затираем
     const after = autostartPlan();
-    const autostartVerdict = Autostart.verifyAutostart({ desired, explicitOff: !desired, os: after.os, exePath: exe.path || exe.hint, recordedPath: store.settings && store.settings.autostartPath });
+    const autostartVerdict = Autostart.verifyAutostart({ desired, explicitOff: !desired, os: after.os, exePath: exe.path || exe.hint, recordedPath: store.settings?.autostartPath });
     if (!autostartVerdict.ok && autostartOsCache) autostartOsCache.state = autostartVerdict.state; // ПАВ: расхождение с реестром — честная ошибка UI
     return autostartVerdict.ok;
   } catch (e) {
-    try { autostartPlan(); } catch (e2) { console.log('[autostart] apply failed: ' + (e && e.message)); }
+    try { autostartPlan(); } catch (e2) { console.log('[autostart] apply failed: ' + (e?.message)); }
     // П24BC-MH07: бросок записи — честное write-failed в UI/трее, не прежнее off.
     try { if (!autostartOsCache) autostartOsCache = { at: Date.now(), os: null, state: 'write-failed', reason: 'write-threw' }; else { autostartOsCache.state = 'write-failed'; autostartOsCache.reason = 'write-threw'; } } catch (e3) { noteSwallowedError(e3); }
     return false;
@@ -5505,18 +5503,18 @@ function reconcileAutostart() {
       // кроме disabled-in-windows (MW03: деактивацию текущего не трогаем).
       /* П27IQ-ZI04: тот же класс в reconcile — write-off по записанному
          пути, write-on только по валидному; hint/temp не цель. */
-      const writePath = exe.path || (plan.action === 'write-off' ? (store.settings && store.settings.autostartPath) || null : null);
-      if (plan.state !== 'disabled-in-windows' && writePath) app.setLoginItemSettings({ openAtLogin: plan.action === 'write-on', path: writePath, args: Autostart.argsForWrite(before.os, writePath, store.settings && store.settings.autostartPath) });
+      const writePath = exe.path || (plan.action === 'write-off' ? (store.settings?.autostartPath) || null : null);
+      if (plan.state !== 'disabled-in-windows' && writePath) app.setLoginItemSettings({ openAtLogin: plan.action === 'write-on', path: writePath, args: Autostart.argsForWrite(before.os, writePath, store.settings?.autostartPath) });
     } else {
-      const writePath = exe.path || (plan.action === 'write-off' ? (store.settings && store.settings.autostartPath) || null : null);
-      if (writePath) app.setLoginItemSettings({ openAtLogin: plan.action === 'write-on', path: writePath, args: Autostart.argsForWrite(before.os, writePath, store.settings && store.settings.autostartPath) });
+      const writePath = exe.path || (plan.action === 'write-off' ? (store.settings?.autostartPath) || null : null);
+      if (writePath) app.setLoginItemSettings({ openAtLogin: plan.action === 'write-on', path: writePath, args: Autostart.argsForWrite(before.os, writePath, store.settings?.autostartPath) });
     }
     if (store.settings) {
       if (exe.path) store.settings.autostartPath = exe.path; // ПАВ: путь при уборке записи не затираем
       saveStore();
     }
     const after = autostartPlan(); // ПАВ: верификация — перечитанный реестр обязан совпасть с планом
-    const autostartVerdict = Autostart.verifyAutostart({ desired: !!(store.settings && store.settings.autostart), explicitOff: !!(store.settings && store.settings.autostartExplicitOffAt), os: after.os, exePath: exe.path || exe.hint, recordedPath: store.settings && store.settings.autostartPath }); // ПDH0804D16-YF01 verify по желанию и tombstone, действие плана желанием не является
+    const autostartVerdict = Autostart.verifyAutostart({ desired: !!(store.settings?.autostart), explicitOff: !!(store.settings?.autostartExplicitOffAt), os: after.os, exePath: exe.path || exe.hint, recordedPath: store.settings?.autostartPath }); // ПDH0804D16-YF01 verify по желанию и tombstone, действие плана желанием не является
     if (!autostartVerdict.ok && autostartOsCache) autostartOsCache.state = autostartVerdict.state;
     return plan;
   } catch (e) {
@@ -5596,8 +5594,8 @@ function trayRefreshWithFeedbackZO() {
     if (!failed) return;
     if (store.settings.notifyAfterBattle === false) return; /* DH1006D16-ZAO03 выключенные уведомления ОС глушат и ошибку обновления из трея */
     const reason = failed.status === 'rejected'
-      ? String((failed.reason && failed.reason.message) || failed.reason || '')
-      : String((failed.value && failed.value.message) || '');
+      ? String((failed.reason?.message) || failed.reason || '')
+      : String((failed.value?.message) || '');
     try {
       const trayToastZS = { title: SectionA.translate(uiLang(), 'tray.refreshFailed'), body: reason || SectionA.translate(uiLang(), 'tray.refreshFailedBody'), silent: true, onFailed: () => scheduleOsNotifyRetryZS(trayToastZS.eventId, () => osNotify(trayToastZS, 'session'), () => store.settings.notifyAfterBattle !== false && !(mainWin && !mainWin.isDestroyed() && mainWin.isVisible() && mainWin.isFocused())) /* DH1006D16-ZAO03 повтор уважает переключатель */, eventId: 'tray-refresh-failed:' + Date.now() }; const shownTrayZAK = osNotify(trayToastZS, 'session'); if (shownTrayZAK) flashTaskbar(); /* ПDH0959D16-ZAK04 повтор трея не дублирует сфокусированное окно; ПDH0959D16-ZAK07 бейдж */
     } catch (e) { noteSwallowedError(e); }
@@ -5607,7 +5605,7 @@ function buildTrayMenu() {
   // EC12-230: во время выхода меню трея неактивно (клики не создают окна и не пишут store посреди before-quit flush); один
   // buildFromTemplate на всё меню трея (ПР3: меню-бара нет, шаблон только для трея). ПBJ4-230: меню трея по языку UI через
   // SectionA.translate («Показать Blitz Stats» / Show Blitz Stats / Показати Blitz Stats).
-  const s = (store && store.settings) || {};
+  const s = (store?.settings) || {};
   // П27HC-XQ02: обновление без аккаунта/триала честно выключено с
   // причиной в подписи (класс QR04), а не молча ничего не делает.
   const refreshWhy = (() => { try { const lic = licenseState(); if (!lic.activated && !lic.trialProAllowed) return 'tray.refreshTrialExpired'; } catch (e) { noteSwallowedError(e); } if (!store.account) return 'tray.refreshNoAccount'; const apiKeyZO = store.settings && typeof store.settings.apiKey === 'string' ? store.settings.apiKey.trim() : ''; return apiKeyZO ? '' : 'tray.refreshNoKey'; })(); /* DH0846D16-ZO04 отсутствие ключа — названная причина, как аккаунт и триал */
@@ -5656,7 +5654,7 @@ function refreshTrayMenu() {
   // скрывает винрейт и в трее.
   if (!tray) { if (!quitting && !trayRetryTimer) createTray(); return; } // DH0514-AW01: null-трей пересоздаём при refresh
   // DH08: мёртвый tray после рестарта Explorer пересоздаём, а не глотаем.
-  if (tray.isDestroyed && tray.isDestroyed()) { tray = null; if (!quitting) createTray(); return; }
+  if (tray.isDestroyed?.()) { tray = null; if (!quitting) createTray(); return; }
   // ПР п.20: контекст-меню трея не ставим — на Windows оно съедает
   // левый клик. Меню собирается свежим по right-click в createTray.
   // П26EL-VD07: нативный setToolTip только при смене текста.
@@ -5667,7 +5665,7 @@ let trayClickTimer = null; let mainShowGenerationPJ = 0; function cancelPendingT
 let trayCreateAttempts = 0;
 function createTray() {
   if (quitting) return; // DH09: трей-призрак после will-quit не создаём
-  if (tray && tray.isDestroyed && tray.isDestroyed()) tray = null; // DH08: Explorer restart
+  if (tray?.isDestroyed?.()) tray = null; // DH08: Explorer restart
   if (tray) return;
   try {
     const iconPath = path.join(__dirname, 'assets', 'tray-icon.png'); // ПИ 2.2.8: медальон 32px с прозрачностью, лента в трее нечитаема
@@ -5745,7 +5743,7 @@ function sessionStats() {
   // ПDH0409D16-UV10: регион только канон eu/na/asia (com — na).
   const normRegSes = (v) => { const r = typeof v === 'string' ? v.trim().toLowerCase() : ''; return r === 'com' ? 'na' : ['eu', 'na', 'asia'].includes(r) ? r : null; };
   const mySesId = store.account ? store.account.account_id : null;
-  const mySesRegion = normRegSes(store.account && store.account.region) || normRegSes(store.settings && store.settings.region);
+  const mySesRegion = normRegSes(store.account?.region) || normRegSes(store.settings?.region);
   // П27HU-YO13: владелец канонизируется текстово (ведущие нули — тот же
   // аккаунт, точность огромных id не теряется через Number).
   const canonSesId = (v) => (typeof v === 'string' && /^\d+$/.test(v.trim()) ? v.trim().replace(/^0+(?=\d)/, '') : Number.isSafeInteger(v) && v >= 0 ? String(v) : v == null ? null : String(v));
@@ -5849,7 +5847,7 @@ function dailyProgress() {
   // dailyBaseValid: база того же ID чужого региона «Сегодня» не даёт.
   // Legacy-база без региона при своём ID не сносится (ND02).
   const normRegDay = (v) => { const r = typeof v === 'string' ? v.trim().toLowerCase() : ''; return r === 'com' ? 'na' : ['eu', 'na', 'asia'].includes(r) ? r : null; }; // ПDH0409D16-UV10
-  const myRegionDay = normRegDay(store.account && store.account.region);
+  const myRegionDay = normRegDay(store.account?.region);
   const canonDayId = (v) => require('./strict-num230.js').canonIdValue(v); const baseOwnerDay = base ? (base.accountId != null ? base.accountId : base.account_id != null ? base.account_id : base.ownerAccountId != null ? base.ownerAccountId : base.owner_account_id) : null; const baseOk = base && base.date === today && !(myId && !(canonDayId(baseOwnerDay) != null && canonDayId(baseOwnerDay) === canonDayId(myId))) /* П31E-FX03 безымянная база при известном аккаунте не своя, как web EZ05 */ && !(normRegDay(base.region) && myRegionDay && normRegDay(base.region) !== myRegionDay) && !(base.region != null && String(base.region).trim() !== '' && !normRegDay(base.region)); // ПDH0409D16-UV10
   const day = baseOk ? Pm228.deltaView({ battles: c.regularBattles != null ? c.regularBattles : null, wins: c.wins != null ? c.wins : null, losses: c.losses != null ? c.losses : null, damage: c.damageDealt }, { battles: base.battles != null ? base.battles : null, wins: base.wins != null ? base.wins : null, losses: base.losses != null ? base.losses : null, damage: base.damage }) : null; /* DH1206D16-ZCG05 */ // П25CW-QT02 класс: неизвестное null, не 0
   const battles = day ? day.battles : null;
@@ -5865,7 +5863,7 @@ function dailyProgress() {
   const dFragsDay = baseOk && base.frags != null && c.frags != null && c.frags >= base.frags && Number.isSafeInteger(base.frags) && base.frags >= 0 && base.frags <= 14 * (base.battles || 0) /* DH1746D16-ZFZ02 */ ? c.frags - base.frags : null; // П25BY-OB06 + П27GC-XF06
   const secBadDayZFZ = !!(baseOk && battles != null && battles >= 0 && [[c.survived, base.survived, 1], [c.frags, base.frags, 14], [c.xp, base.xp, 10000], [c.shots, base.shots, 1000], [c.hits, base.hits, 1000]].some(([a, b, cap]) => Number.isSafeInteger(a) && Number.isSafeInteger(b) && a >= 0 && b >= 0 && (a - b < 0 || a - b > battles * cap))); // DH1746D16-ZFZ08
   return {
-    date: today, battles, wins: secBadDayZFZ ? null : wins, winrate: secBadDayZFZ ? null : winrate, contradiction: !!((day && day.contradiction) || secBadDayZFZ), contradictionNote: secBadDayZFZ ? 'Вторичные счётчики дня невозможны за это число боёв — цифры источников расходятся.' : day ? day.note : null, // DH1746D16-ZFZ08
+    date: today, battles, wins: secBadDayZFZ ? null : wins, winrate: secBadDayZFZ ? null : winrate, contradiction: !!((day?.contradiction) || secBadDayZFZ), contradictionNote: secBadDayZFZ ? 'Вторичные счётчики дня невозможны за это число боёв — цифры источников расходятся.' : day ? day.note : null, // DH1746D16-ZFZ08
     damage: dayDamage,
     avgDamage: (!secBadDayZFZ && battles && dayDamage != null && dayDamage <= Math.max(20000 * battles, 50000)) ? Math.round(dayDamage / battles) : null, // П25CR-QC07 кап 20000/бой, паритет web + DH1746D16-ZFZ08
     // DH1414-IH04: краевая защита как pctEdge в ps228 (HA03):
@@ -5884,7 +5882,7 @@ function dailyProgress() {
 // карьеры кэша, лечатся свежим ответом, если последний бой был до начала сегодняшнего дня (вчерашние бои не падают в «сегодня»).
 function lastBattleBeforeToday() {
   const c = store.career;
-  return !!(c && c.lastBattleTime && gameDayStr(c.lastBattleTime) < gameDayStr());
+  return !!(c?.lastBattleTime && gameDayStr(c.lastBattleTime) < gameDayStr());
 }
 function recordSnapshot(fresh) {
   const c = store.career; if (!c) return;
@@ -5909,7 +5907,7 @@ function snapshotInfo() {
     ? store.serverSnapshots.snapshots : null;
   return Ps228.snapshotStatus({ local: store.snapshots, server: srv, accountId: myId, region: myRegion,
     today: gameDayStr(), serverState: store.serverSnapsStatus ? store.serverSnapsStatus.state : null,
-    serverUpdatedAt: (store.serverSnapsStatus && store.serverSnapsStatus.updatedAt) || (store.serverSnapshots && store.serverSnapshots.updatedAt) || null }); /* ПDH1224D16-ZCO05 fallback на дату внутри снимков */
+    serverUpdatedAt: (store.serverSnapsStatus?.updatedAt) || (store.serverSnapshots?.updatedAt) || null }); /* ПDH1224D16-ZCO05 fallback на дату внутри снимков */
 }
 // Серверные снимки фоном, не чаще раза в час; статус честно пишется в
 // store, успех/неудача broadcast'ится в UI (раньше UI не узнавал).
@@ -5917,7 +5915,7 @@ let serverSnapsFetching = false;
 let lastServerSnapsFailAt = 0;
 async function maybeFetchServerSnapshots() {
   const acc = store.account;
-  if (!acc || !acc.account_id || serverSnapsFetching) return;
+  if (!acc?.account_id || serverSnapsFetching) return;
   const now = Date.now();
   // ПDH0519-AX7: будущая/битая метка не блокирует снимки бессрочно.
   if (store.lastServerSnapsFetchAt && store.lastServerSnapsFetchAt <= now + 300000 && (now - store.lastServerSnapsFetchAt) < 3600000) return;
@@ -5936,7 +5934,7 @@ async function maybeFetchServerSnapshots() {
       try {
         const fc = CareerFloor.careerCounters(norm.career);
         if (fc) setStoreField('careerFloor', CareerFloor.mergeCareerFloor(store.careerFloor, Object.assign({ accountId: acc.account_id }, fc)));
-      } catch (e) { console.log('[snapshots] career floor: ' + (e && e.message)); }
+      } catch (e) { console.log('[snapshots] career floor: ' + (e?.message)); }
     }
     setStoreField('lastServerSnapsFetchAt', now);
     setStoreField('serverSnapsStatus', { state: 'ok', at: new Date().toISOString(), count: Object.keys(norm.snapshots).length, updatedAt: norm.updatedAt || null });
@@ -5945,7 +5943,7 @@ async function maybeFetchServerSnapshots() {
     // П26DU-TC04: статус ошибки — только владельцу пары ID+регион.
     if (store.account && store.account.account_id === acc.account_id && store.account.region === acc.region) {
       lastServerSnapsFailAt = Date.now();
-      setStoreField('serverSnapsStatus', { state: 'error', at: new Date().toISOString(), reason: String((e && e.message) || e) });
+      setStoreField('serverSnapsStatus', { state: 'error', at: new Date().toISOString(), reason: String((e?.message) || e) });
       saveStore(); broadcast();
     }
   } finally { serverSnapsFetching = false; }
@@ -5957,10 +5955,10 @@ function dailyBaseValid(base, c, todayStr) {
   if (myId && !(require('./strict-num230.js').canonIdValue(baseOwnerDb) != null && require('./strict-num230.js').canonIdValue(baseOwnerDb) === require('./strict-num230.js').canonIdValue(myId))) return false; // П31E-FX03 безымянная база при известном аккаунте невалидна, как web EZ05
   // П24BA-MB02: регион базы дня сверяется, как у снимков.
   const normRegionDb = (v) => { const r = typeof v === 'string' ? v.trim().toLowerCase() : ''; return r === 'com' ? 'na' : ['eu', 'na', 'asia'].includes(r) ? r : null; }; // П29RS29-RS03 com→na + ПDH0409D16-UV10 канон
-  const dbRegRS = normRegionDb(base.region); const myRegRS = normRegionDb(store.account && store.account.region);
+  const dbRegRS = normRegionDb(base.region); const myRegRS = normRegionDb(store.account?.region);
   if (dbRegRS && myRegRS && dbRegRS !== myRegRS) return false; // legacy без региона своя (ND02), чужая отклоняется
   if (base.region != null && String(base.region).trim() !== '' && !dbRegRS) return false; // ПDH0409D16-UV10 мусорный регион — не legacy
-  const cb = (c && c.regularBattles) || 0, bb = base.battles || 0;
+  const cb = (c?.regularBattles) || 0, bb = base.battles || 0;
   return !(bb === 0 && cb > 0) && bb <= cb;
 }
 function ensureDailyBase(fresh) {
@@ -6052,7 +6050,7 @@ const tankProfileInFlight = new Map(); // AF4
 let tankProfileCacheGenQP = 0; // QP04 классом в exe: поколение кэша против инвалидации энциклопедии
 function tankProfileCacheKey(id) {
   const a = store.account; // SJ04 аккаунт+регион(канон)+язык+id
-  return ((a && a.account_id) || 'none') + '|' + String((a && a.region) || 'none').toLowerCase().replace(/^com$/, 'na') + '|' + wgLanguage() + '|' + apiKeyHash230() + '|' + id; /* DH0824D16-ZJ02 поколение ключа в ключе кэша/склейки профиля, как меты */
+  return ((a?.account_id) || 'none') + '|' + String((a?.region) || 'none').toLowerCase().replace(/^com$/, 'na') + '|' + wgLanguage() + '|' + apiKeyHash230() + '|' + id; /* DH0824D16-ZJ02 поколение ключа в ключе кэша/склейки профиля, как меты */
 }
 async function fetchTankProfile(tankId) {
   const id = typeof tankId === 'number' && Number.isSafeInteger(tankId) && tankId > 0 ? tankId : typeof tankId === 'string' && /^\d{1,16}$/.test(tankId.trim()) && Number.isSafeInteger(Number(tankId.trim())) && Number(tankId.trim()) > 0 ? Number(tankId.trim()) : NaN; // ПDH1226D16-ZCM03 sweep: true/hex/[49] не чужой танк
@@ -6078,9 +6076,9 @@ async function fetchTankProfileInner(id) {
   // ПЭ: энциклопедия недоступна (нет ключа/офлайн/танка нет в ней) — базовые ТТХ из локальной таблицы и каталога, существующий танк не
   // бывает пустым. Локальный и отрицательный результат НЕ кэшируются: раньше один сбой навсегда помечал танк «без данных».
   const local = () => Pe228.localProfile(id,
-    (typeof FALLBACK_TANK_META !== 'undefined' && FALLBACK_TANK_META[id]) ||
+    (FALLBACK_TANK_META?.[id]) ||
     (profileAccountQP != null && store.account && String(store.account.account_id) + '|' + String(store.account.region || '') === profileAccountQP
-      ? (store.tankMeta && store.tankMeta[id] && store.tankMeta[id].lang === wgLanguage() && store.tankMeta[id].region === ((store.account && store.account.region) || null) ? store.tankMeta[id] : null) || // П26DU-TC02
+      ? (store.tankMeta?.[id] && store.tankMeta[id].lang === wgLanguage() && store.tankMeta[id].region === ((store.account?.region) || null) ? store.tankMeta[id] : null) || // П26DU-TC02
         topTankRowCanon230(store.topTanks || [], id) || null /* ПDH0959D16-ZAM03 sweep канонического поиска строки топа */
       : null), // QP04: добор только из данных того же аккаунта
     P1Features.tankSpec(id, TankSpecs));
@@ -6126,7 +6124,7 @@ async function fetchTankProfileInner(id) {
         .sort((a, b) => typeRank[a.type] - typeRank[b.type])[0];
       const localSpec = P1Features.tankSpec(id, TankSpecs);
       const byDamage =
-        localSpec && localSpec.available && localSpec.damage != null
+        localSpec?.available && localSpec.damage != null
           ? candidates.find((s) => pos(s.damage) === localSpec.damage)
           : null;
       shells = byType || byDamage || (candidates.length === 1 ? candidates[0] : {});
@@ -6173,7 +6171,7 @@ async function fetchTankProfileInner(id) {
     Object.freeze(merged); // П29PZ29DH2106-PZ05 мутация результата кэш не отравляет
     if (cacheGenQP === tankProfileCacheGenQP && Pe228.shouldCacheProfile(merged)) { tankProfileCache[cacheKey] = merged; const __keys = Object.keys(tankProfileCache); if (__keys.length > 512) for (const __k of __keys.slice(0, __keys.length - 512)) delete tankProfileCache[__k]; } // AF4: кап; QP04: поколение кэша
     return merged;
-  } catch (e) { console.log('[tank-profile] ' + id + ': ' + (e && e.message)); return local(); }
+  } catch (e) { console.log('[tank-profile] ' + id + ': ' + (e?.message)); return local(); }
 }
 const encycloInfoInFlightMap = new Map(); // П25CB-OL04: in-flight по региону
 async function fetchEncyclopediaInfo() {
@@ -6182,7 +6180,7 @@ async function fetchEncyclopediaInfo() {
   const encycloRegion = store.account ? String(store.account.region || '').trim().toLowerCase().replace(/^com$/, 'na') || null : null; // П25CB-OL04 + SJ07 канон com->na как web
   // ПDX19-wgapi: checkedAt в будущем (сдвиг часов/правка store) не
   // замораживает проверку версии: возраст обязан быть неотрицательным.
-  const curRegionCanonSJ = cur && cur.region ? String(cur.region).trim().toLowerCase().replace(/^com$/, 'na') : null; // SJ07 legacy com в store
+  const curRegionCanonSJ = cur?.region ? String(cur.region).trim().toLowerCase().replace(/^com$/, 'na') : null; // SJ07 legacy com в store
   if (cur && curRegionCanonSJ === encycloRegion && cur.checkedAt && now - cur.checkedAt >= 0 && now - cur.checkedAt < 24 * 3600 * 1000) return cur;
   if (cur && curRegionCanonSJ === encycloRegion && Number.isFinite(cur.failUntil) && cur.failUntil > now && cur.failUntil - now <= 300000) return cur; // ПDH1149D16-ZCF02 негативная метка ошибки телом/транспорта
   const encycloKeyZBM = encycloRegion ? encycloRegion + '|' + apiKeyHash230() : null; /* DH1106D16-ZBM06 поколение ключа в склейке */
@@ -6193,7 +6191,7 @@ async function fetchEncyclopediaInfo() {
       if (!k.ok || !store.account) return cur;
       const body = await fetchJson(wgBase(encycloRegion) + '/wotb/encyclopedia/info/?application_id=' + encodeURIComponent(k.key), 10000);
       const d = JSON.parse(body);
-      if (!d || d.status !== 'ok') { const beZCF = wgApiBodyError(d, 'энциклопедия'); const waitZCF = Resilience230.safeErrNum(beZCF, 'retryAfterMs') != null && Resilience230.safeErrNum(beZCF, 'retryAfterMs') > 0 ? Math.min(Resilience230.safeErrNum(beZCF, 'retryAfterMs'), 300000) : 60000 /* ПDH1546D16-ZEZ02 */; if (classifyApiError(beZCF, null) === 'rate-limit') autoRefreshPausedUntil = Math.max(autoRefreshPausedUntil || 0, Date.now() + (Resilience230.safeErrNum(beZCF, 'retryAfterMs') != null && Resilience230.safeErrNum(beZCF, 'retryAfterMs') >= 0 ? Math.min(Resilience230.safeErrNum(beZCF, 'retryAfterMs'), 300000) : 30000 /* ПDH1546D16-ZEZ02 */)); const negZCF = { gameVersion: cur && curRegionCanonSJ === encycloRegion && typeof cur.gameVersion === 'string' ? cur.gameVersion : '', tanksUpdatedAt: cur && curRegionCanonSJ === encycloRegion && Number.isInteger(cur.tanksUpdatedAt) ? cur.tanksUpdatedAt : null, checkedAt: cur && curRegionCanonSJ === encycloRegion && Number.isFinite(cur.checkedAt) ? cur.checkedAt : 0, failUntil: Date.now() + waitZCF, region: encycloRegion }; if (encycloRegion && store.account && String(store.account.region || '').trim().toLowerCase().replace(/^com$/, 'na') === encycloRegion) { setStoreField('encycloInfo', negZCF); saveStore(); } return cur && curRegionCanonSJ === encycloRegion ? negZCF : null; } // ПDH1149D16-ZCF02 ошибка телом — негативная метка и пауза лимита
+      if (d?.status !== 'ok') { const beZCF = wgApiBodyError(d, 'энциклопедия'); const waitZCF = Resilience230.safeErrNum(beZCF, 'retryAfterMs') != null && Resilience230.safeErrNum(beZCF, 'retryAfterMs') > 0 ? Math.min(Resilience230.safeErrNum(beZCF, 'retryAfterMs'), 300000) : 60000 /* ПDH1546D16-ZEZ02 */; if (classifyApiError(beZCF, null) === 'rate-limit') autoRefreshPausedUntil = Math.max(autoRefreshPausedUntil || 0, Date.now() + (Resilience230.safeErrNum(beZCF, 'retryAfterMs') != null && Resilience230.safeErrNum(beZCF, 'retryAfterMs') >= 0 ? Math.min(Resilience230.safeErrNum(beZCF, 'retryAfterMs'), 300000) : 30000 /* ПDH1546D16-ZEZ02 */)); const negZCF = { gameVersion: cur && curRegionCanonSJ === encycloRegion && typeof cur.gameVersion === 'string' ? cur.gameVersion : '', tanksUpdatedAt: cur && curRegionCanonSJ === encycloRegion && Number.isInteger(cur.tanksUpdatedAt) ? cur.tanksUpdatedAt : null, checkedAt: cur && curRegionCanonSJ === encycloRegion && Number.isFinite(cur.checkedAt) ? cur.checkedAt : 0, failUntil: Date.now() + waitZCF, region: encycloRegion }; if (encycloRegion && store.account && String(store.account.region || '').trim().toLowerCase().replace(/^com$/, 'na') === encycloRegion) { setStoreField('encycloInfo', negZCF); saveStore(); } return cur && curRegionCanonSJ === encycloRegion ? negZCF : null; } // ПDH1149D16-ZCF02 ошибка телом — негативная метка и пауза лимита
       const info = d.data ? d.data : null;
       // ПDX20-wgapi: маркер версии — только строка версии и целый timestamp; мусор не хранится и не дёргается на каждой загрузке
       // (негативный кэш checkedAt, прежняя версия сохраняется).
@@ -6281,14 +6279,14 @@ function careerOwnerMismatch() {
   // статистикой текущего и не засевает ему достижения/сессию квестов.
   // П25DA-RG04: владелец — пара ID+регион, как пол карьеры и квесты:
   // тот же ID другого региона — чужая карьера.
-  const accId = store.account && store.account.account_id ? String(store.account.account_id) : '';
+  const accId = store.account?.account_id ? String(store.account.account_id) : '';
   const careerId = store.career && store.career.accountId != null ? String(store.career.accountId) : '';
   const canonRegion = (r) =>
     typeof r === 'string' && ['eu', 'na', 'asia'].includes(r.trim().toLowerCase().replace(/^com$/, 'na'))
       ? r.trim().toLowerCase().replace(/^com$/, 'na')
       : null;
-  const accRegion = canonRegion(store.account && store.account.region);
-  const careerRegion = canonRegion(store.career && store.career.region);
+  const accRegion = canonRegion(store.account?.region);
+  const careerRegion = canonRegion(store.career?.region);
   // П26DZ-TS04: карьера без доказанного владельца пары ID+регион —
   // чужая для квестов/достижений, а не своя по умолчанию.
   return (
@@ -6305,12 +6303,12 @@ function questData(sanitized) {
   if (careerOwnerMismatch()) return { career: null, topTanks: null, sessionBattles: null, maxBattleDamage: 0, maxBattleFrags: 0 }; // ПDH1714D15-NJ09 сессия/топ неизвестны — «—», не известный 0
   const maxBattleDamage = (typeof store.maxBattleDamage === 'number' && Number.isFinite(store.maxBattleDamage) && store.maxBattleDamage > 0) ? store.maxBattleDamage : 0;
   const maxBattleFrags = (typeof store.maxBattleFrags === 'number' && Number.isFinite(store.maxBattleFrags) && store.maxBattleFrags > 0) ? store.maxBattleFrags : 0; /* DH1009D16-ZAS06 */
-  return { accountId: store.account && store.account.account_id ? store.account.account_id : null, region: store.account ? store.account.region : null, career: core.career, topTanks: core.topTanks || [], sessionBattles: store.sessionBattles, maxBattleDamage, maxBattleFrags }; // П26DM-230 SE05 владелец ленты
+  return { accountId: store.account?.account_id ? store.account.account_id : null, region: store.account ? store.account.region : null, career: core.career, topTanks: core.topTanks || [], sessionBattles: store.sessionBattles, maxBattleDamage, maxBattleFrags }; // П26DM-230 SE05 владелец ленты
 }
 // П24AB: достижения — запись строго по аккаунту (quests.accountQuestRecord):
 // без аккаунта пусто, legacy-зеркало чужому не отдаётся и seeded не ставит.
 function questRecord(create) {
-  const accId = store.account && store.account.account_id ? store.account.account_id : '';
+  const accId = store.account?.account_id ? store.account.account_id : '';
   return Quests.accountQuestRecord(store.settings, accId, create, store.account ? store.account.region : null); // П25CV-QO02 пара ID+регион
 }
 function checkQuestsAndNotify() {
@@ -6345,7 +6343,7 @@ function checkQuestsAndNotify() {
     qr.rec.seeded = true;
     store.settings.questsUnlocked = Object.assign({}, qr.unlocked);
     // П26DS-TA02: зеркало квестов названо владельцем парой ID+регион.
-    if (store.account && store.account.account_id)
+    if (store.account?.account_id)
       store.settings.questsLegacyClaimedBy =
         String(store.account.account_id) + ':' + (store.account.region === 'com' ? 'na' : store.account.region || 'eu');
     saveStore();
@@ -6374,13 +6372,13 @@ function checkQuestsAndNotify() {
       } catch (e) { noteSwallowedError(e); if (JSON.stringify(qr.rec.questNotifyPending || []) !== JSON.stringify(allNotifyIds)) { qr.rec.questNotifyPending = allNotifyIds.slice(); saveStore(); } }
     } else if (widgetVisibleZAO && !mainFocused && (store.settings.notifyAfterBattle === true || store.settings.notifyAfterBattle === undefined)) { if (JSON.stringify(qr.rec.questNotifyPending || []) !== JSON.stringify(allNotifyIds)) { qr.rec.questNotifyPending = allNotifyIds.slice(); saveStore(); } } /* DH1006D16-ZAO01 подавленный виджетом тост не теряется: pending повторится проходом после скрытия виджета */
     else if (restNotifyIds.length) { qr.rec.questNotifyPending = restNotifyIds.slice(); saveStore(); } else if (qr.rec.questNotifyPending) { delete qr.rec.questNotifyPending; saveStore(); } // DH0624-VH03: окно в фокусе или уведомления выключены — тост не нужен; П27IQ-ZI01 остаток сверх капа живёт дальше
-  } catch (e) { console.log('[quests] check failed: ' + (e && e.message)); }
+  } catch (e) { console.log('[quests] check failed: ' + (e?.message)); }
 }
 function currentSessionTankName() {
   try {
     const sb = store.sessionBattles || [];
-    for (let i = sb.length - 1; i >= 0; i--) if (sb[i] && sb[i].tank) return String(sb[i].tank);
-    if (store.lastBattle && store.lastBattle.tank) return String(store.lastBattle.tank);
+    for (let i = sb.length - 1; i >= 0; i--) if (sb[i]?.tank) return String(sb[i].tank);
+    if (store.lastBattle?.tank) return String(store.lastBattle.tank);
   } catch (e) { noteSwallowedError(e);}
   return '';
 }
@@ -6400,8 +6398,8 @@ function updateDiscordPresence() {
   try {
     const ses = sessionStats();
     let inBattle = false;
-    try { const st = wiring230().sessionStateOnly(); inBattle = st === 'battle'; } /* П26EL-VD02 */ catch (e) { noteSwallowedError(e); inBattle = !!(typeof widgetAutoCompact !== 'undefined' && widgetAutoCompact && widgetAutoCompact.gameRunning); }
-    discordPresence.update({ lang: uiLang(), nickname: store.settings.nickname || (store.account && store.account.nickname) || '', tankName: currentSessionTankName(), session: ses, startedAt: store.session && store.session.startedAt, inBattle: inBattle }); // MAXR2-W01
+    try { const st = wiring230().sessionStateOnly(); inBattle = st === 'battle'; } /* П26EL-VD02 */ catch (e) { noteSwallowedError(e); inBattle = !!(widgetAutoCompact?.gameRunning); }
+    discordPresence.update({ lang: uiLang(), nickname: store.settings.nickname || (store.account?.nickname) || '', tankName: currentSessionTankName(), session: ses, startedAt: store.session?.startedAt, inBattle: inBattle }); // MAXR2-W01
   } catch (e) { noteSwallowedError(e); /* Discord — best effort, не роняет broadcast */ }
 }
 async function restartDiscordPresence() {
@@ -6416,9 +6414,9 @@ function applyWidgetHotkey() {
     // комбинацию не снимает прежнюю регистрацию (см. hotkeys.js).
     const res = Hotkeys.registerHotkeys(globalShortcut, Hotkeys.defaultHotkeyDefs(store.settings, { toggleWidget: () => { if (!isCapturingHotkey) setWidgetMode(!widgetMode); }, cycleWidgetView: () => { if (!quitting && !isCapturingHotkey) cycleWidgetView(); } /* П23BR-GF06 */ /* DH0846D16-ZO07 при скрытом виджете листается сохранённый вид (виден при следующем показе), клавиша не молчит */, quitApp: () => { if (isCapturingHotkey) return; quitting = true; app.quit(); } }), { owned: owned, platform: process.platform, previousById: { 'toggle-widget': registeredWidgetHotkey || '', 'cycle-widget-view': registeredViewHotkey || '', 'quit-app': registeredQuitHotkey || '' } }); /* DH2126D16-ZIX06 регистрация той же платформой, что снятие */
     hotkeyStatus = res['toggle-widget'] || (store.settings && store.settings.widgetHotkey === '' ? { ok: true, disabled: true, accelerator: '' } : null); // ПХОТ229: пустая главная = выкл
-    registeredWidgetHotkey = hotkeyStatus && hotkeyStatus.activeAccelerator ? hotkeyStatus.activeAccelerator : null;
+    registeredWidgetHotkey = hotkeyStatus?.activeAccelerator ? hotkeyStatus.activeAccelerator : null;
     viewHotkeyStatus = res['cycle-widget-view'] || (store.settings && store.settings.widgetViewHotkey === '' ? { ok: true, disabled: true, accelerator: '' } : null);
-    registeredViewHotkey = viewHotkeyStatus && viewHotkeyStatus.activeAccelerator ? viewHotkeyStatus.activeAccelerator : null; quitHotkeyStatus = res['quit-app'] || (store.settings && store.settings.widgetQuitHotkey === '' ? { ok: true, disabled: true, accelerator: '' } : null); registeredQuitHotkey = quitHotkeyStatus && quitHotkeyStatus.activeAccelerator ? quitHotkeyStatus.activeAccelerator : null; if (quitHotkeyStatus && !quitHotkeyStatus.ok) console.log('[hotkeys] выход: ' + (quitHotkeyStatus.message || quitHotkeyStatus.reason));
+    registeredViewHotkey = viewHotkeyStatus?.activeAccelerator ? viewHotkeyStatus.activeAccelerator : null; quitHotkeyStatus = res['quit-app'] || (store.settings && store.settings.widgetQuitHotkey === '' ? { ok: true, disabled: true, accelerator: '' } : null); registeredQuitHotkey = quitHotkeyStatus?.activeAccelerator ? quitHotkeyStatus.activeAccelerator : null; if (quitHotkeyStatus && !quitHotkeyStatus.ok) console.log('[hotkeys] выход: ' + (quitHotkeyStatus.message || quitHotkeyStatus.reason));
     if (hotkeyStatus && !hotkeyStatus.ok) console.log('[hotkeys] ' + (hotkeyStatus.message || hotkeyStatus.reason));
     if (viewHotkeyStatus && !viewHotkeyStatus.ok) console.log('[hotkeys] вид: ' + (viewHotkeyStatus.message || viewHotkeyStatus.reason));
   } catch (e) { const failYF = (reg) => ({ ok: false, reason: 'register-failed', message: 'Не удалось зарегистрировать горячие клавиши.', activeAccelerator: reg || '', rolledBack: !!reg }); hotkeyStatus = failYF(registeredWidgetHotkey); viewHotkeyStatus = failYF(registeredViewHotkey); quitHotkeyStatus = failYF(registeredQuitHotkey); noteSwallowedError(e); } // ПDH0804D16-YF08 все три статуса честно, без сырого e.message
@@ -6455,11 +6453,11 @@ function startGameWatcher() {
         ocrGameRunning = true; // DH0644-VK03: OCR видит игру и при выключенном автоопределении виджета
         if (!store.settings.autoDetectGame) { detectedLaunch = false; return; }
         detectedLaunch = true; // П25CJ-PI10
-        console.log('[game-detect] игра запущена: ' + (ev && ev.processName)); try { wiring230().observe('hangar', 0.95, Date.now()); } catch (e) { noteSwallowedError(e); /* автомат сессии */ }
+        console.log('[game-detect] игра запущена: ' + (ev?.processName)); try { wiring230().observe('hangar', 0.95, Date.now()); } catch (e) { noteSwallowedError(e); /* автомат сессии */ }
         // DH1649-KX01: автозапуск не перебазирует трекинг той же сессии
         // (перезапуск игры после вылета посреди сессии): старт только
         // когда трекинга нет, он чужого аккаунта или старше сессии.
-        if (store.settings.autoSessionOnGameLaunch) { const trk = store.tracking; const sesStart = store.session && store.session.startedAt ? Date.parse(store.session.startedAt) : NaN; const trkStart = trk && trk.startedAt ? Date.parse(trk.startedAt) : NaN; const sameSessionTracking = !!(trk && store.account && String(trk.accountId) === String(store.account.account_id) && (!Number.isFinite(sesStart) || !Number.isFinite(trkStart) || trkStart >= sesStart)); if (!sameSessionTracking) { try { const r = startTracking(); if (r && r.catch) r.catch((e) => { noteSwallowedError(e); }); } catch (e) { noteSwallowedError(e);} } }
+        if (store.settings.autoSessionOnGameLaunch) { const trk = store.tracking; const sesStart = store.session?.startedAt ? Date.parse(store.session.startedAt) : NaN; const trkStart = trk?.startedAt ? Date.parse(trk.startedAt) : NaN; const sameSessionTracking = !!(trk && store.account && String(trk.accountId) === String(store.account.account_id) && (!Number.isFinite(sesStart) || !Number.isFinite(trkStart) || trkStart >= sesStart)); if (!sameSessionTracking) { try { const r = startTracking(); if (r?.catch) r.catch((e) => { noteSwallowedError(e); }); } catch (e) { noteSwallowedError(e);} } }
         // 2.2.7 (п.1): авто-показ виджета при запуске игры (без кражи фокуса — setWidgetMode использует showInactive). Активное главное
         // окно не прячем из-под пользователя: авто- виджет только когда окно не в фокусе.
         // DH1029-EU02: видимое главное окно (даже без фокуса, второй монитор) не прячем.
@@ -6479,7 +6477,7 @@ function startGameWatcher() {
           const ses = sessionStats(); try { wiring230().observe('unknown', 0.95, Date.now()); } catch (e) { noteSwallowedError(e); /* автомат сессии */ }
           // ПJ-АПД230: игра закрыта — отложенное обновление отпускается.
           try { const rel = wiring230().releaseDeferredUpdate(); if (rel) { notifyUpdateAvailable(rel); broadcast(); } else retrySuppressedUpdateToast(); } catch (e) { noteSwallowedError(e); } // ПDH0009D16-SD04: выход из игры повторяет и подавленный виджетом тост, не только deferred
-          console.log('[game-detect] игра закрыта, длилась ' + ((ev && ev.durationLabel) || '—') + '; сессия: ' + ses.battles /* ПDH0346D16-UN05 */ + ' ' + plural(ses.battles, 'бой', 'боя', 'боёв') /* П29TH29-sweep */);
+          console.log('[game-detect] игра закрыта, длилась ' + ((ev?.durationLabel) || '—') + '; сессия: ' + ses.battles /* ПDH0346D16-UN05 */ + ' ' + plural(ses.battles, 'бой', 'боя', 'боёв') /* П29TH29-sweep */);
           // BP04: итоги сессии при видимом главном окне — дубль тоста (DH1006D16-ZAO02: видимость, не только фокус).
           if ((store.settings.notifyAfterBattle === true || store.settings.notifyAfterBattle === undefined)) { /* DH1006D16-ZAO02 видимое главное окно без фокуса итоги уже показывает — гейт ниже по mainVisible, подсказка widgetStays сохраняется */
             // ПВИД230 (факт владельца 13 Dec 15:29 «не закрылось»): если авто-скрытие выключено и виджет остался на рабочем столе — честно
@@ -6496,16 +6494,16 @@ function startGameWatcher() {
             const body = tr('notify.sessionBody')
               // ПDH0346D16-UN05: подпись длительности по языку тоста из
               // точного durationMs, не целые минуты округлением.
-              .replace('{dur}', GameDetect.durationLabelUN05(ev && ev.durationMs, uiLang()))
+              .replace('{dur}', GameDetect.durationLabelUN05(ev?.durationMs, uiLang()))
               .replace('{battles}', fmtIntLang(uiLang(), ses.battles)) // ПDH0546D16-VY04 sweep: итоги сессии тем же форматом
               .replace('{battlesWord}', battlesWordLang(uiLang(), ses.battles))
               .replace('{wr}', ses.winrate == null ? '—' : fmtPctLang(uiLang(), ses.winrate))
               .replace('{dmg}', ses.avgDamage == null ? '—' : fmtIntLang(uiLang(), ses.avgDamage))
               + (widgetStays ? tr('notify.widgetStays') : '');
             const mainVisibleAtSend = !!(mainWin && !mainWin.isDestroyed() && mainWin.isVisible() && !mainWin.isMinimized()); /* DH1006D16-ZAO02 видимость перепроверяется перед отправкой */
-            const sessionToastZS = { title: tr('notify.sessionTitle'), body: body, silent: true, icon: path.join(__dirname, 'assets', 'icon.png'), onFailed: () => scheduleOsNotifyRetryZS(sessionToastZS.eventId, () => osNotify(sessionToastZS, 'session'), sessionOwnerStillZS), eventId: 'session:' + (store.account ? String(store.account.account_id || 'none') + ':' + (store.account.region === 'com' ? 'na' : store.account.region || 'eu') : 'none') + ':' + ((store.session && store.session.startedAt) || 'unknown') + ':' + ses.battles + ':' + (ses.wins || 0) + ':' + (ev && ev.durationMs) + ':' + (ses.avgDamage == null ? 'na' : ses.avgDamage) + ':' + (ses.winrate == null ? 'na' : ses.winrate) + ':' + (widgetStays ? 'stays' : 'gone') /* П27IP-ZI03R: винрейт и подсказка виджета тела тоста тоже в ключе; П27IL-ZD08 владелец в ключе итогов сессии; П27IQ-ZI03 длительность и урон тела тоста в ключе — изменённые итоги не глушатся дедупом 12 ч */ }; if (!mainVisibleAtSend) { const shownSessionZAK = osNotify(sessionToastZS, 'session'); if (shownSessionZAK) flashTaskbar(); } // итоги сессии, DH1006D16-ZAO02 финальный гейт видимости перед отправкой /* ПDH0959D16-ZAK07 бейдж итогов */
+            const sessionToastZS = { title: tr('notify.sessionTitle'), body: body, silent: true, icon: path.join(__dirname, 'assets', 'icon.png'), onFailed: () => scheduleOsNotifyRetryZS(sessionToastZS.eventId, () => osNotify(sessionToastZS, 'session'), sessionOwnerStillZS), eventId: 'session:' + (store.account ? String(store.account.account_id || 'none') + ':' + (store.account.region === 'com' ? 'na' : store.account.region || 'eu') : 'none') + ':' + ((store.session?.startedAt) || 'unknown') + ':' + ses.battles + ':' + (ses.wins || 0) + ':' + (ev?.durationMs) + ':' + (ses.avgDamage == null ? 'na' : ses.avgDamage) + ':' + (ses.winrate == null ? 'na' : ses.winrate) + ':' + (widgetStays ? 'stays' : 'gone') /* П27IP-ZI03R: винрейт и подсказка виджета тела тоста тоже в ключе; П27IL-ZD08 владелец в ключе итогов сессии; П27IQ-ZI03 длительность и урон тела тоста в ключе — изменённые итоги не глушатся дедупом 12 ч */ }; if (!mainVisibleAtSend) { const shownSessionZAK = osNotify(sessionToastZS, 'session'); if (shownSessionZAK) flashTaskbar(); } // итоги сессии, DH1006D16-ZAO02 финальный гейт видимости перед отправкой /* ПDH0959D16-ZAK07 бейдж итогов */
             } else if (widgetStays) { /* DH1006D16-ZAO02 при видимом главном окне — только подсказка про виджет, без дубля итогов */
-              const widgetToastZS = { title: tr('notify.sessionTitle'), body: tr('notify.widgetStays').replace(/^\. /, ''), silent: true, icon: path.join(__dirname, 'assets', 'icon.png'), onFailed: () => scheduleOsNotifyRetryZS(widgetToastZS.eventId, () => osNotify(widgetToastZS, 'session'), widgetOwnerStillZAK), eventId: 'session-widget:' + (store.account ? String(store.account.account_id || 'none') + ':' + (store.account.region === 'com' ? 'na' : store.account.region || 'eu') : 'none') + ':' + ((store.session && store.session.startedAt) || 'unknown') /* П27IL-ZD08 тот же класс */ }; const shownWidgetZAK = osNotify(widgetToastZS, 'session'); if (shownWidgetZAK) flashTaskbar(); /* DH0906D16-ZS03 */ // П25CY-QZ04 /* ПDH0959D16-ZAK07 бейдж подсказки виджета */
+              const widgetToastZS = { title: tr('notify.sessionTitle'), body: tr('notify.widgetStays').replace(/^\. /, ''), silent: true, icon: path.join(__dirname, 'assets', 'icon.png'), onFailed: () => scheduleOsNotifyRetryZS(widgetToastZS.eventId, () => osNotify(widgetToastZS, 'session'), widgetOwnerStillZAK), eventId: 'session-widget:' + (store.account ? String(store.account.account_id || 'none') + ':' + (store.account.region === 'com' ? 'na' : store.account.region || 'eu') : 'none') + ':' + ((store.session?.startedAt) || 'unknown') /* П27IL-ZD08 тот же класс */ }; const shownWidgetZAK = osNotify(widgetToastZS, 'session'); if (shownWidgetZAK) flashTaskbar(); /* DH0906D16-ZS03 */ // П25CY-QZ04 /* ПDH0959D16-ZAK07 бейдж подсказки виджета */
             }
           }
           // 2.2.7 (п.1): авто-скрытие виджета при выходе из игры (только если его показал авто-показ). 2.2.7 (пакет 3, п.8): игра закрыта —
@@ -6526,7 +6524,7 @@ function startGameWatcher() {
     // П26EJ-UX08: alt-tab обратно в игру — периодическое
     // переутверждение поверх игры, пока игра запущена и виджет виден.
     ensureGameTopmostTimer(); // П27GA-XD02
-  } catch (e) { console.log('[game-detect] watcher не запустился: ' + (e && e.message)); }
+  } catch (e) { console.log('[game-detect] watcher не запустился: ' + (e?.message)); }
 }
 // OCR-движок (№2): tesseract.js, локально. Один worker на приложение, распознавание по ячейкам геометрии ростера (rectangle — без кропа
 // картинки). 2.2.6: traineddata (rus/eng) лежат РЯДОМ с main.js (в asar — корень app.asar), поэтому langPath — локальный, без CDN, а
@@ -6548,10 +6546,10 @@ async function ocrEngineInProcess(imagePath, geometry, type) {
     /* DH0846D16-ZN02: fallback производит words тем же путём, что
        utility: blocks:true, слова плоско из blocks tesseract.js 7. */
     const r = await worker.recognize(imagePath, {}, { text: true, blocks: true }); // SPEED230
-    const full = String((r && r.data && r.data.text) || '');
+    const full = String((r?.data?.text) || '');
     const words = [];
     try {
-      const blocks = r && r.data && Array.isArray(r.data.blocks) ? r.data.blocks : [];
+      const blocks = r?.data && Array.isArray(r.data.blocks) ? r.data.blocks : [];
       for (const block of blocks.slice(0, 200)) {
         const paragraphs = block && Array.isArray(block.paragraphs) ? block.paragraphs : [];
         for (const paragraph of paragraphs.slice(0, 200)) {
@@ -6560,14 +6558,14 @@ async function ocrEngineInProcess(imagePath, geometry, type) {
             const lineWords = line && Array.isArray(line.words) ? line.words : [];
             for (const word of lineWords.slice(0, 1000)) {
               if (words.length >= 2000) break;
-              words.push({ text: word && typeof word.text === 'string' ? word.text.slice(0, 80) : '', confidence: Number.isFinite(word && word.confidence) ? Math.min(100, Math.max(0, word.confidence)) : null });
+              words.push({ text: word && typeof word.text === 'string' ? word.text.slice(0, 80) : '', confidence: Number.isFinite(word?.confidence) ? Math.min(100, Math.max(0, word.confidence)) : null });
             }
           }
         }
       }
     } catch (e) { noteSwallowedError(e); }
     // SPEED230: confidence/paramsOk до гейта записи, как utility-путь.
-    return { text: full.slice(0, 20000), truncated: full.length > 20000, confidence: Number.isFinite(r && r.data && r.data.confidence) ? Math.min(100, Math.max(0, r.data.confidence)) : null, paramsOk, words }; /* DH0846D16-ZN02 */
+    return { text: full.slice(0, 20000), truncated: full.length > 20000, confidence: Number.isFinite(r?.data?.confidence) ? Math.min(100, Math.max(0, r.data.confidence)) : null, paramsOk, words }; /* DH0846D16-ZN02 */
   }
   // 2.2.8 (П1, №2/№8): предобработка параметрами — одна строка ника,
   // белый список символов ника; сбой setParameters не роняет OCR.
@@ -6576,11 +6574,11 @@ async function ocrEngineInProcess(imagePath, geometry, type) {
   const rightNames = [];
   for (const row of geometry) {
     for (const side of ['left', 'right']) {
-      const cell = row && row[side];
+      const cell = row?.[side];
       if (!cell) { (side === 'left' ? leftNames : rightNames).push(''); continue; }
       try {
         const r = await worker.recognize(imagePath, { rectangle: { left: cell.x, top: cell.y, width: cell.w, height: cell.h } });
-        const line = String((r && r.data && r.data.text) || '').split('\n').map((s) => s.trim()).filter(Boolean)[0] || '';
+        const line = String((r?.data?.text) || '').split('\n').map((s) => s.trim()).filter(Boolean)[0] || '';
         (side === 'left' ? leftNames : rightNames).push(line);
       } catch (_e) {
         (side === 'left' ? leftNames : rightNames).push('');
@@ -6648,8 +6646,8 @@ function perTankStats(tankId) {
 }
 function tankNameMap() {
   const names = {};
-  try { Object.keys(FALLBACK_TANK_META || {}).forEach((id) => { if (FALLBACK_TANK_META[id] && FALLBACK_TANK_META[id].name) names[id] = FALLBACK_TANK_META[id].name; }); } catch (e) { noteSwallowedError(e);}
-  (store.topTanks || []).forEach((t) => { if (t && t.tankId && t.name) names[String(t.tankId)] = t.name; });
+  try { Object.keys(FALLBACK_TANK_META || {}).forEach((id) => { if (FALLBACK_TANK_META[id]?.name) names[id] = FALLBACK_TANK_META[id].name; }); } catch (e) { noteSwallowedError(e);}
+  (store.topTanks || []).forEach((t) => { if (t?.tankId && t.name) names[String(t.tankId)] = t.name; });
   return names;
 }
 function farmState(sanitized) {
@@ -6698,11 +6696,11 @@ function trialClientStatus() {
 // Фолбэки — той же формы, что ждёт рендерер, с записью в консоль, а не молча.
 function safeQuests(sanitized) {
   try { return SelfCheck.sanitizeQuests(Quests.evaluateQuests(questData(sanitized), questRecord(false).unlocked)); }
-  catch (e) { try { logAppError('ERROR', '[quests] evaluate failed, quests hidden: ' + ((e && e.message) || e)); } catch (e2) { noteSwallowedError(e2);} return []; }
+  catch (e) { try { logAppError('ERROR', '[quests] evaluate failed, quests hidden: ' + ((e?.message) || e)); } catch (e2) { noteSwallowedError(e2);} return []; }
 }
 function safeFarmState(sanitized) {
   try { return farmState(sanitized); }
-  catch (e) { try { logAppError('ERROR', '[farm] farmState failed, farm hidden: ' + ((e && e.message) || e)); } catch (e2) { noteSwallowedError(e2);} return { note: '', topByXp: [], credits: null }; }
+  catch (e) { try { logAppError('ERROR', '[farm] farmState failed, farm hidden: ' + ((e?.message) || e)); } catch (e2) { noteSwallowedError(e2);} return { note: '', topByXp: [], credits: null }; }
 }
 
 // Пакет 5 (п.11): украшения виджета. Текущая раскладка — белый список ключей widget-layout.js (секреты/позиция вне её; пороги цветов внутри с П23BN-FU07).
@@ -6740,7 +6738,7 @@ function applyWidgetLayout(layout) {
     if (k !== 'view') store.settings[k] = l[k];
   }
   clearWidgetAutoView(); setStoreField('widgetView', l.view); // ПН-3: пресет/профиль — явный выбор пользователя
-  const rowOn = (id) => { const r = l.widgetRows.find((x) => x.id === id); return !!(r && r.on); };
+  const rowOn = (id) => { const r = l.widgetRows.find((x) => x.id === id); return !!(r?.on); };
   store.settings.widgetStats = { winrate: rowOn('winrate'), damage: rowOn('damage'), battles: rowOn('battles'), survival: rowOn('survival') };
   if (sizeChanged) WidgetAdvice.autoCompactManualSize(widgetAutoCompact, { enabled: store.settings.widgetAutoCompact !== false });
   normalizeWidgetSettings();
@@ -6829,7 +6827,7 @@ function battleHistoryDerived(coreStats) {
   for (const entry of hist) histHash = Math.imul(histHash ^ battleEntryHashSH(entry), 16777619);
   if (store.achievements && Array.isArray(store.achievements.list)) for (const entry of store.achievements.list) histHash = Math.imul(histHash ^ battleEntryHashSH(entry), 16777619);
   const sig = [hist.length, histHash >>> 0, (store.account ? store.account.account_id : '') + ':' + (store.account ? store.account.region || '' : ''), first.at || '', last.at || '', last.id || '', last.damage || '', last.tankId || '', last.tank || '', gameDayStr(),
-    coreStats && coreStats.career ? coreStats.career.apiMaxXp : '', coreStats && coreStats.career ? coreStats.career.apiMaxFrags : ''].join('|');
+    coreStats?.career ? coreStats.career.apiMaxXp : '', coreStats?.career ? coreStats.career.apiMaxFrags : ''].join('|');
   if (battleHistoryMemo.sig !== sig) {
     if (pruneOldData()) saveStore();
     applyBattleRecords();
@@ -6843,12 +6841,12 @@ function battleHistoryDerived(coreStats) {
   return battleHistoryMemo;
 }
 function getState() {
-  const widgetOnly = !!(arguments[0] && arguments[0].widgetOnly); // DH1504-IZ04 лёгкий путь виджета
+  const widgetOnly = !!(arguments[0]?.widgetOnly); // DH1504-IZ04 лёгкий путь виджета
   // 2.1.10: heal the daily base and take today's snapshot on load, even without a fresh API call — otherwise «Сегодня» and the 7/30-day
   // periods have no starting point until the next refresh (same fix as web 2.1.9.2/2.1.9.3). Both run at most once a day (valid base /
   // existing snapshot short-circuit), so getState stays cheap. 2.2.4: автосброс сессии при смене игрового дня — до ensureDailyBase, чтобы
   // сброс не опирался на базу прошлого дня; обрезка старых снимков/истории; рекорды из истории боёв.
-  maybeResetSessionForGameDay(); try { a12svc().maybeAutoReset(); } catch (e) { console.log('[a12] auto-reset: ' + (e && e.message)); }
+  maybeResetSessionForGameDay(); try { a12svc().maybeAutoReset(); } catch (e) { console.log('[a12] auto-reset: ' + (e?.message)); }
   const histDerived = battleHistoryDerived({ career: store.career || null }); // DH1504-IZ01 battleHistoryMemo по sig истории
   // ПС: сеять базу/снимок из кэша можно, только если кэш не старше
   // вчерашнего игрового дня; древний кэш посеял бы ложное начало дня.
@@ -6866,7 +6864,7 @@ function getState() {
   const checkedStats = !widgetOnly ? currentStatsValidation() : currentStatsValidation(true); // DH1654-LC05
   const coreStats = checkedStats.sanitized;
   const trackingState = store.tracking ? (coreStats.tracking || { startedAt: store.tracking.startedAt, nickname: store.tracking.nickname, rows: [], total: { battles: 0, wins: 0, damage: 0, winrate: null, stats: { battles: 0, wins: 0, damage: 0 } }, hasBattles: false, updatedAt: null, fieldsV2: !!store.tracking.fieldsV2 }) : null;
-  const sessionTanksState = store.tracking ? (coreStats.tracking ? { startedAt: coreStats.tracking.startedAt, accountId: store.tracking.accountId != null ? store.tracking.accountId : (coreStats.tracking.accountId != null ? coreStats.tracking.accountId : null), region: store.tracking.region || coreStats.tracking.region || null, nickname: coreStats.tracking.nickname, rows: coreStats.tracking.rows, total: Object.assign({}, coreStats.tracking.total, { avgDamage: coreStats.tracking.total && coreStats.tracking.total.battles ? Math.round(coreStats.tracking.total.damage / coreStats.tracking.total.battles) : null }), hasBattles: coreStats.tracking.hasBattles, updatedAt: coreStats.tracking.updatedAt } : { startedAt: store.tracking.startedAt, accountId: store.tracking.accountId != null ? store.tracking.accountId : null, region: store.tracking.region || null, nickname: store.tracking.nickname, rows: [], total: { battles: 0, wins: 0, damage: 0, winrate: null, avgDamage: null }, hasBattles: false, updatedAt: null }) : null;
+  const sessionTanksState = store.tracking ? (coreStats.tracking ? { startedAt: coreStats.tracking.startedAt, accountId: store.tracking.accountId != null ? store.tracking.accountId : (coreStats.tracking.accountId != null ? coreStats.tracking.accountId : null), region: store.tracking.region || coreStats.tracking.region || null, nickname: coreStats.tracking.nickname, rows: coreStats.tracking.rows, total: Object.assign({}, coreStats.tracking.total, { avgDamage: coreStats.tracking.total?.battles ? Math.round(coreStats.tracking.total.damage / coreStats.tracking.total.battles) : null }), hasBattles: coreStats.tracking.hasBattles, updatedAt: coreStats.tracking.updatedAt } : { startedAt: store.tracking.startedAt, accountId: store.tracking.accountId != null ? store.tracking.accountId : null, region: store.tracking.region || null, nickname: store.tracking.nickname, rows: [], total: { battles: 0, wins: 0, damage: 0, winrate: null, avgDamage: null }, hasBattles: false, updatedAt: null }) : null;
   const sessionSnap = WidgetSessionSync.reconcileSession(coreStats.session, sessionTanksState); // СИНХ230: верх сессии и танки — один снимок, расхождение помечено
   const duoState = store.duo ? (coreStats.duo || { startedAt: store.duo.startedAt, partnerInfo: store.duo.partner, me: { battles: 0, wins: 0, damage: 0, winrate: null, avgDamage: null }, partner: { battles: 0, wins: 0, damage: 0, winrate: null, avgDamage: null }, total: { battles: 0, wins: 0, damage: 0, winrate: null, avgDamage: null }, hasBattles: false, updatedAt: null }) : null;
   const clanState = store.clanStats ? Object.assign({}, store.clanStats, { careers: coreStats.clanCareers || [] }) : null;
@@ -6884,11 +6882,11 @@ function getState() {
   // только главному окну/панели настроек, не каждому broadcast виджета.
   const popupSettingsOnce = PopupCard.normalizePopupSettings(store.settings);
   const seasonalSessionOnce = widgetOnly ? null : sessionStats() || {};
-  const needWidgetDisplays = !widgetOnly || !!(arguments[0] && arguments[0].needWidgetDisplays);
+  const needWidgetDisplays = !widgetOnly || !!(arguments[0]?.needWidgetDisplays);
   return {
     version: APP_VERSION, schemaVersion: store.schemaVersion || 1, account: store.account || null, career: coreStats.career, session: sessionSnap.session, sessionSync: sessionSnap.sync, dataIssues: checkedStats.violations,
     sessionBattles: store.sessionBattles.slice(-30), topTanks: topTanksForUi, achievements: (() => { const a = store.achievements; const acc = store.account; const canonIdYL = (v) => (typeof v === 'number' && Number.isSafeInteger(v) && v > 0 ? String(v) : typeof v === 'string' && /^\d+$/.test(v.trim()) ? v.trim().replace(/^0+/, '') || null : null); const canonRegYL = (v) => (typeof v === 'string' && ['eu', 'na', 'asia'].includes(v.trim().toLowerCase().replace(/^com$/, 'na')) ? v.trim().toLowerCase().replace(/^com$/, 'na') : null); return a && acc && canonIdYL(a.accountId != null ? a.accountId : a.account_id) != null && canonIdYL(a.accountId != null ? a.accountId : a.account_id) === canonIdYL(acc.account_id) && (a.region == null || (canonRegYL(a.region) != null && canonRegYL(a.region) === canonRegYL(acc.region))) ? a : null; })(), percentiles: percentileOnceSH, averagesMeta: store.averagesMeta || null,
-    settings: { nickname: store.settings.nickname, region: SettingsValidate.validateRegion(store.settings.region) || 'eu', /* П29RX29-RX06 com/NA честно выбран в селекте входа, store не переписывается */ searchRegion: SettingsValidate.validateRegion(store.settings.searchRegion), /* П25BZ-OF08 */ hasApiKey: !!(store.settings.apiKey && String(store.settings.apiKey).trim()), /* П30VJ02 */ keyStorage: (store.settings && store.settings.keyStorage) || 'plaintext', hasAiKey: !!((store.settings && store.settings.aiKey && String(store.settings.aiKey).trim()) || ''), /* П30VJ02 */ keyDecryptFailed: !!keyDecryptFailed, theme: store.settings.theme || 'emblem', uiTheme: store.settings.uiTheme || 'premium', prevDarkUiTheme: store.settings.prevDarkUiTheme || 'premium', refreshIntervalMs: refreshIntervalMs(), refreshIntervalLabel: refreshIntervalLabel(), accent: store.settings.accent || 'orange', uiStyle: store.settings.uiStyle || 'classic', colorScheme: store.settings.colorScheme || 'dark', colorblind: !!store.settings.colorblind, bgFxVariant: store.settings.bgFxVariant || 'off', animatedBg: !!store.settings.animatedBg, widgetSize: store.settings.widgetSize || 'medium', widgetOpacity: (typeof store.settings.widgetOpacity === 'number') ? store.settings.widgetOpacity : 0.92, widgetStatsOpacity: (typeof store.settings.widgetStatsOpacity === 'number' && Number.isFinite(store.settings.widgetStatsOpacity)) ? Math.max(0, Math.min(1, store.settings.widgetStatsOpacity)) : 1, widgetStats: (store.settings.widgetStats && typeof store.settings.widgetStats === 'object') ? store.settings.widgetStats : { winrate: true, damage: true, battles: true, survival: false }, widgetFontSize: store.settings.widgetFontSize || 'medium', widgetAccent: store.settings.widgetAccent || '', widgetPalette: store.settings.widgetPalette || '', widgetCustomPalette: store.settings.widgetCustomPalette || null, widgetBg: store.settings.widgetBg || 'dark', widgetShowSession: store.settings.widgetShowSession !== false, widgetShowTank: store.settings.widgetShowTank !== false, notifyAfterBattle: (store.settings.notifyAfterBattle === true || store.settings.notifyAfterBattle === undefined), notifyUpdate: store.settings.notifyUpdate !== false, battlePopups: store.settings.battlePopups !== false, popupTemplate: popupSettingsOnce.template, popupPosition: popupSettingsOnce.position, popupDurationSec: popupSettingsOnce.durationSec, popupModel: popupSettingsOnce.model, popupAdvice: popupSettingsOnce.advice, ocrResultPopup: store.settings.ocrResultPopup === true, onboardingDone: store.settings.onboardingDone === true, discordEnabled: store.settings.discordEnabled === true, discordClientId: store.settings.discordClientId || '', language: SectionA.normalizeLang(store.settings.language), widgetHotkey: typeof store.settings.widgetHotkey === 'string' ? store.settings.widgetHotkey : 'CommandOrControl+Shift+B', autoDetectGame: store.settings.autoDetectGame !== false, autoSessionOnGameLaunch: store.settings.autoSessionOnGameLaunch !== false, speechEnabled: !!store.settings.speechEnabled, speechRate: (typeof store.settings.speechRate === 'number' && Number.isFinite(store.settings.speechRate)) ? Math.round(Math.max(0.5, Math.min(2, store.settings.speechRate)) * 100) / 100 : 1, uiZoom: (typeof store.settings.uiZoom === 'number' && store.settings.uiZoom >= 0.5 && store.settings.uiZoom <= 2) ? store.settings.uiZoom : null, confetti: store.settings.confetti !== false, soundTheme: store.settings.soundTheme || 'off', soundVolume: (typeof store.settings.soundVolume === 'number' ? store.settings.soundVolume : 100), soundQuietHours: store.settings.soundQuietHours === true, soundQuietFrom: Number.isInteger(store.settings.soundQuietFrom) && store.settings.soundQuietFrom >= 0 && store.settings.soundQuietFrom <= 23 ? store.settings.soundQuietFrom : 23, soundQuietTo: Number.isInteger(store.settings.soundQuietTo) && store.settings.soundQuietTo >= 0 && store.settings.soundQuietTo <= 23 ? store.settings.soundQuietTo : 8 /* П28NH28DH NH05 битый час — дефолт 23/8 */, crashDumpConsent: store.settings.crashDumpConsent === true, gpuSafeMode: store.settings.gpuSafeMode === true, // DH1619-KG02: галочка видит фактический маркер (зеркало при старте)
+    settings: { nickname: store.settings.nickname, region: SettingsValidate.validateRegion(store.settings.region) || 'eu', /* П29RX29-RX06 com/NA честно выбран в селекте входа, store не переписывается */ searchRegion: SettingsValidate.validateRegion(store.settings.searchRegion), /* П25BZ-OF08 */ hasApiKey: !!(store.settings.apiKey && String(store.settings.apiKey).trim()), /* П30VJ02 */ keyStorage: (store.settings?.keyStorage) || 'plaintext', hasAiKey: !!((store.settings?.aiKey && String(store.settings.aiKey).trim()) || ''), /* П30VJ02 */ keyDecryptFailed: !!keyDecryptFailed, theme: store.settings.theme || 'emblem', uiTheme: store.settings.uiTheme || 'premium', prevDarkUiTheme: store.settings.prevDarkUiTheme || 'premium', refreshIntervalMs: refreshIntervalMs(), refreshIntervalLabel: refreshIntervalLabel(), accent: store.settings.accent || 'orange', uiStyle: store.settings.uiStyle || 'classic', colorScheme: store.settings.colorScheme || 'dark', colorblind: !!store.settings.colorblind, bgFxVariant: store.settings.bgFxVariant || 'off', animatedBg: !!store.settings.animatedBg, widgetSize: store.settings.widgetSize || 'medium', widgetOpacity: (typeof store.settings.widgetOpacity === 'number') ? store.settings.widgetOpacity : 0.92, widgetStatsOpacity: (typeof store.settings.widgetStatsOpacity === 'number' && Number.isFinite(store.settings.widgetStatsOpacity)) ? Math.max(0, Math.min(1, store.settings.widgetStatsOpacity)) : 1, widgetStats: (store.settings.widgetStats && typeof store.settings.widgetStats === 'object') ? store.settings.widgetStats : { winrate: true, damage: true, battles: true, survival: false }, widgetFontSize: store.settings.widgetFontSize || 'medium', widgetAccent: store.settings.widgetAccent || '', widgetPalette: store.settings.widgetPalette || '', widgetCustomPalette: store.settings.widgetCustomPalette || null, widgetBg: store.settings.widgetBg || 'dark', widgetShowSession: store.settings.widgetShowSession !== false, widgetShowTank: store.settings.widgetShowTank !== false, notifyAfterBattle: (store.settings.notifyAfterBattle === true || store.settings.notifyAfterBattle === undefined), notifyUpdate: store.settings.notifyUpdate !== false, battlePopups: store.settings.battlePopups !== false, popupTemplate: popupSettingsOnce.template, popupPosition: popupSettingsOnce.position, popupDurationSec: popupSettingsOnce.durationSec, popupModel: popupSettingsOnce.model, popupAdvice: popupSettingsOnce.advice, ocrResultPopup: store.settings.ocrResultPopup === true, onboardingDone: store.settings.onboardingDone === true, discordEnabled: store.settings.discordEnabled === true, discordClientId: store.settings.discordClientId || '', language: SectionA.normalizeLang(store.settings.language), widgetHotkey: typeof store.settings.widgetHotkey === 'string' ? store.settings.widgetHotkey : 'CommandOrControl+Shift+B', autoDetectGame: store.settings.autoDetectGame !== false, autoSessionOnGameLaunch: store.settings.autoSessionOnGameLaunch !== false, speechEnabled: !!store.settings.speechEnabled, speechRate: (typeof store.settings.speechRate === 'number' && Number.isFinite(store.settings.speechRate)) ? Math.round(Math.max(0.5, Math.min(2, store.settings.speechRate)) * 100) / 100 : 1, uiZoom: (typeof store.settings.uiZoom === 'number' && store.settings.uiZoom >= 0.5 && store.settings.uiZoom <= 2) ? store.settings.uiZoom : null, confetti: store.settings.confetti !== false, soundTheme: store.settings.soundTheme || 'off', soundVolume: (typeof store.settings.soundVolume === 'number' ? store.settings.soundVolume : 100), soundQuietHours: store.settings.soundQuietHours === true, soundQuietFrom: Number.isInteger(store.settings.soundQuietFrom) && store.settings.soundQuietFrom >= 0 && store.settings.soundQuietFrom <= 23 ? store.settings.soundQuietFrom : 23, soundQuietTo: Number.isInteger(store.settings.soundQuietTo) && store.settings.soundQuietTo >= 0 && store.settings.soundQuietTo <= 23 ? store.settings.soundQuietTo : 8 /* П28NH28DH NH05 битый час — дефолт 23/8 */, crashDumpConsent: store.settings.crashDumpConsent === true, gpuSafeMode: store.settings.gpuSafeMode === true, // DH1619-KG02: галочка видит фактический маркер (зеркало при старте)
       widgetScale: clampWidgetScale(store.settings.widgetScale), widgetLocked: store.settings.widgetLocked === true, widgetRows: normalizeWidgetRows(store.settings.widgetRows), widgetIcons: store.settings.widgetIcons === true, widgetTiltFree: store.settings.widgetTiltFree === true, widgetOnboarded: store.settings.widgetOnboarded === true, widgetAutoPhase: store.settings.widgetAutoPhase === true, widgetDisplay: store.settings.widgetDisplay || '', widgetContentProtection: store.settings.widgetContentProtection === true, widgetDocked: store.settings.widgetDocked === true, widgetGridCell: Number.isInteger(store.settings.widgetGridCell) && store.settings.widgetGridCell >= 0 && store.settings.widgetGridCell <= 8 ? store.settings.widgetGridCell : null, widgetClickThrough: store.settings.widgetClickThrough === true, widgetAutoShow: store.settings.widgetAutoShow !== false, widgetAutoHide: store.settings.widgetAutoHide !== false, widgetPulse: store.settings.widgetPulse !== false, widgetAiAdvice: store.settings.widgetAiAdvice !== false, widgetTiltWarning: store.settings.widgetTiltWarning !== false, widgetAutoCompact: store.settings.widgetAutoCompact !== false, widgetHoverDim: false, widgetHoverDimLevel: 0.6, widgetSnapEdges: store.settings.widgetSnapEdges !== false, widgetViewHotkey: typeof store.settings.widgetViewHotkey === 'string' ? store.settings.widgetViewHotkey : 'CommandOrControl+Shift+V', widgetQuitHotkey: typeof store.settings.widgetQuitHotkey === 'string' ? store.settings.widgetQuitHotkey : 'CommandOrControl+Shift+Q', minimizeToTray: store.settings.minimizeToTray === true, widgetViewsEnabled: WidgetExtras.normalizeViewsEnabled(store.settings.widgetViewsEnabled), widgetGoalShow: store.settings.widgetGoalShow !== false, widgetSparkline: store.settings.widgetSparkline !== false, widgetFontFamily: store.settings.widgetFontFamily || 'default', widgetTextScale: (typeof store.settings.widgetTextScale === 'number') ? store.settings.widgetTextScale : 1, widgetCountUp: store.settings.widgetCountUp !== false, widgetProfiles: WidgetLayout.normalizeProfiles(store.settings.widgetProfiles), widgetLayoutUi: widgetLayoutUi(), widgetAutoCompactActive: !!(widgetAutoCompact.active && !widgetAutoCompact.override), widgetGameRunning: !!widgetAutoCompact.gameRunning, widgetColorThresholds: store.settings.widgetColorThresholds || null, autostart: autostartEffectiveOn(), autostartState: autostartUiState(), autostartDesired: store.settings.autostart === true, closeBehavior: Pr228.normalizeCloseBehavior(store.settings.closeBehavior), // П23BS-GD01
       errorReporting: store.settings.errorReporting === true, ageConfirmed: store.settings.ageConfirmed === true, diagnosticsEnabled: store.settings.diagnosticsEnabled !== false, obsOverlayEnabled: store.settings.obsOverlayEnabled === true, updateDeferDuringGame: store.settings.updateDeferDuringGame !== false, updateMeteredConnection: store.settings.updateMeteredConnection === true, analyticsOptIn: store.settings.analyticsOptIn === true, hasAnalyticsKey: !!String(store.settings.analyticsKey || '').trim(),
       widgetDisplays: widgetOnly && !needWidgetDisplays ? [] : (() => { try { const primaryId = String(screen.getPrimaryDisplay().id); return screen.getAllDisplays().map((d) => ({ id: String(d.id), label: d.label || ('Монитор ' + d.id), bounds: d.bounds, workArea: d.workArea, scaleFactor: d.scaleFactor || 1, primary: String(d.id) === primaryId, isPrimary: String(d.id) === primaryId })); } catch (e) { return []; } })() }, // П26EJ-UX07: одинаковые мониторы различимы
@@ -6948,11 +6946,11 @@ function getState() {
     errorLogPath,
     aiAnalysis: store.aiAnalysis || null,
     aiAnalysisError: store.aiAnalysisError || null,
-    aiSessionAnalysis: store.aiSessionAnalysis ? (() => { const aiS = store.aiSessionAnalysis; const sesS = sessionStats(); const sessionSig = aiAccountIdNow() + ':' + ((store.session && store.session.startedAt) || '') + ':' + (sesS.battles || 0) + ':' + (sesS.wins || 0) + ':' + (sesS.losses != null ? sesS.losses : '—') + ':' + (sesS.draws != null ? sesS.draws : '—') + ':' + (sesS.damage != null ? sesS.damage : '—') + ':' + ((store.career && store.career.ratedBattles) || 0) + ':' + ((store.lastBattle && store.lastBattle.id) || '') + ':' + aiPromptContentSig() + ':' + uiLang(); /* ZN06 */ const ageS = Date.now() - Date.parse(aiS.at || ''); return aiS.sessionSig === sessionSig && ageS >= 0 && ageS < 24 * 3600000 ? aiS : { ...aiS, stale: true, freshnessState: 'stale' }; })() : null, // П29PW11: показ сверяет подпись сессии и срок, устаревший разбор не текущий
+    aiSessionAnalysis: store.aiSessionAnalysis ? (() => { const aiS = store.aiSessionAnalysis; const sesS = sessionStats(); const sessionSig = aiAccountIdNow() + ':' + ((store.session?.startedAt) || '') + ':' + (sesS.battles || 0) + ':' + (sesS.wins || 0) + ':' + (sesS.losses != null ? sesS.losses : '—') + ':' + (sesS.draws != null ? sesS.draws : '—') + ':' + (sesS.damage != null ? sesS.damage : '—') + ':' + ((store.career?.ratedBattles) || 0) + ':' + ((store.lastBattle?.id) || '') + ':' + aiPromptContentSig() + ':' + uiLang(); /* ZN06 */ const ageS = Date.now() - Date.parse(aiS.at || ''); return aiS.sessionSig === sessionSig && ageS >= 0 && ageS < 24 * 3600000 ? aiS : { ...aiS, stale: true, freshnessState: 'stale' }; })() : null, // П29PW11: показ сверяет подпись сессии и срок, устаревший разбор не текущий
     aiSessionError: store.aiSessionError || null,
     aiAccountAnalysis: store.aiAccountAnalysis || null,
     aiAccountError: store.aiAccountError || null,
-    aiSettings: { provider: (store.settings && store.settings.aiProvider) || 'pollinations', hasKey: !!((store.settings && store.settings.aiKey && String(store.settings.aiKey).trim()) || ''), /* П30VJ02 */ enabled: ageConfirmedOk() && (store.settings && store.settings.aiEnabled) === true, hasGeminiKey: !!((store.settings && store.settings.geminiKey && String(store.settings.geminiKey).trim()) || ''), /* П30VJ02 */ ollama: !!(store.settings && store.settings.ollama), betaChannel: SectionA4.effectiveBetaChannel(store.settings, APP_VERSION) }, /* П28NL28-NL02: галочка — эффективный канал, не сырой флаг */
+    aiSettings: { provider: (store.settings?.aiProvider) || 'pollinations', hasKey: !!((store.settings?.aiKey && String(store.settings.aiKey).trim()) || ''), /* П30VJ02 */ enabled: ageConfirmedOk() && (store.settings?.aiEnabled) === true, hasGeminiKey: !!((store.settings?.geminiKey && String(store.settings.geminiKey).trim()) || ''), /* П30VJ02 */ ollama: !!(store.settings?.ollama), betaChannel: SectionA4.effectiveBetaChannel(store.settings, APP_VERSION) }, /* П28NL28-NL02: галочка — эффективный канал, не сырой флаг */
     widgetSize: effectiveWidgetSizeName(), // пакет 3: эффективный размер (авто-компакт при игре); пользовательский — settings.widgetSize
     widgetAdvice: widgetAdviceForUi(), // пакет 3 (п.6): совет одной строкой или null
     widgetTilt: widgetTiltInfo(),
@@ -6985,10 +6983,10 @@ function getState() {
     p6: widgetOnly ? null : p6svc().p6State(coreStats), // П6 №120-123
     aiCoach: store.aiCoach || null,
     replay: replayState,
-    hasGeminiKey: !!((store.settings && store.settings.geminiKey && String(store.settings.geminiKey).trim()) || ''), // П30VJ02
-    ollama: !!(store.settings && store.settings.ollama),
+    hasGeminiKey: !!((store.settings?.geminiKey && String(store.settings.geminiKey).trim()) || ''), // П30VJ02
+    ollama: !!(store.settings?.ollama),
     betaChannel: SectionA4.effectiveBetaChannel(store.settings, APP_VERSION),
-    tourDone: !!(store.settings && store.settings.tourDone === true), a13: (() => { try { return a13svc().state(); } catch (e) { console.log('[a13] state: ' + (e && e.message)); return null; } })(), // BO03 + П28LL28-LO01: состояние a13 не внутри комментария
+    tourDone: !!(store.settings && store.settings.tourDone === true), a13: (() => { try { return a13svc().state(); } catch (e) { console.log('[a13] state: ' + (e?.message)); return null; } })(), // BO03 + П28LL28-LO01: состояние a13 не внутри комментария
     seasonal: widgetOnly ? null : SectionA4.seasonalQuests({ sessionBattles: seasonalSessionOnce.battles, sessionWins: seasonalSessionOnce.wins }),
     streamerUrl: P1Features.streamerEmbedUrl('https://blitz-stats.pages.dev/', {
       player: store.account ? store.account.nickname : null,
@@ -7011,7 +7009,7 @@ function getState() {
     trialClient: trialClientStatus(),
     discord: discordPresence.status(),
     hotkeyStatus: hotkeyStatus,
-    a12: widgetOnly ? null : (() => { try { return a12svc().state(coreStats); } catch (e) { console.log('[a12] state: ' + (e && e.message)); return null; } })(), wgAccuracy: widgetOnly ? null : { dataAge: WgAccuracy.dataAgeBadge(coreStats.career ? coreStats.career.updatedAt : null, Date.now()), sessionIdle: WgAccuracy.sessionIdleState(store.session, store.lastBattleTime, Date.now()), sessionVsCareer: WgAccuracy.sessionVsCareer(coreStats.session, coreStats.career), streak: histDerived.streak, missed: histDerived.missed, records: histDerived.records, clanStats: coreStats.career ? (coreStats.career.clanStats || null) : null, rating: coreStats.career ? (coreStats.career.ratingView || null) : null, battleLife: WgAccuracy.battleLifeTimeView({ hasToken: !!wgValidToken(), careerBattleTime: coreStats.career ? coreStats.career.battleTime : null, careerBattles: coreStats.career ? coreStats.career.regularBattles : null, sessionAvgBattleTime: coreStats.session ? coreStats.session.avgBattleTime : null }), tournaments: store.tournaments && store.account && [store.tournaments.accountId, store.tournaments.account_id, store.tournaments.ownerAccountId, store.tournaments.owner_account_id].filter((v) => v != null && v !== '').length && [store.tournaments.accountId, store.tournaments.account_id, store.tournaments.ownerAccountId, store.tournaments.owner_account_id].filter((v) => v != null && v !== '').every((v) => String(v) === String(store.account.account_id != null ? store.account.account_id : store.account.accountId)) && [store.tournaments.region, store.tournaments.ownerRegion, store.tournaments.owner_region].filter((v) => v != null && String(v).trim() !== '').every((v) => { const r = String(v).trim().toLowerCase().replace(/^com$/, 'na'); const own = store.account.region ? String(store.account.region).trim().toLowerCase().replace(/^com$/, 'na') : null; return ['eu', 'na', 'asia', 'ru'].includes(r) && (!own || r === own); }) ? store.tournaments : null, masteryContradictions: /* П25CJ-PI01: чужие турниры не отдаются */ store.masteryContradictions || [], sessionGuard: WgAccuracy.sessionCounterGuard(store.sessionSnapshot, coreStats.career), budget: WgAccuracy.requestBudget({ intervalMs: refreshIntervalMs(), requestsPerCycle: 1 }) }, v230: widgetOnly ? null : (() => { try { return wiring230().payload(diagRuntime.lastRun ? diagRuntime.lastRun.checks : []); } catch (e) { console.log('[v230] payload: ' + (e && e.message)); return null; } })() // 2.3.0 wiring: session230/coach230/health230/автомат/OBS/алерты/план обновления
+    a12: widgetOnly ? null : (() => { try { return a12svc().state(coreStats); } catch (e) { console.log('[a12] state: ' + (e?.message)); return null; } })(), wgAccuracy: widgetOnly ? null : { dataAge: WgAccuracy.dataAgeBadge(coreStats.career ? coreStats.career.updatedAt : null, Date.now()), sessionIdle: WgAccuracy.sessionIdleState(store.session, store.lastBattleTime, Date.now()), sessionVsCareer: WgAccuracy.sessionVsCareer(coreStats.session, coreStats.career), streak: histDerived.streak, missed: histDerived.missed, records: histDerived.records, clanStats: coreStats.career ? (coreStats.career.clanStats || null) : null, rating: coreStats.career ? (coreStats.career.ratingView || null) : null, battleLife: WgAccuracy.battleLifeTimeView({ hasToken: !!wgValidToken(), careerBattleTime: coreStats.career ? coreStats.career.battleTime : null, careerBattles: coreStats.career ? coreStats.career.regularBattles : null, sessionAvgBattleTime: coreStats.session ? coreStats.session.avgBattleTime : null }), tournaments: store.tournaments && store.account && [store.tournaments.accountId, store.tournaments.account_id, store.tournaments.ownerAccountId, store.tournaments.owner_account_id].filter((v) => v != null && v !== '').length && [store.tournaments.accountId, store.tournaments.account_id, store.tournaments.ownerAccountId, store.tournaments.owner_account_id].filter((v) => v != null && v !== '').every((v) => String(v) === String(store.account.account_id != null ? store.account.account_id : store.account.accountId)) && [store.tournaments.region, store.tournaments.ownerRegion, store.tournaments.owner_region].filter((v) => v != null && String(v).trim() !== '').every((v) => { const r = String(v).trim().toLowerCase().replace(/^com$/, 'na'); const own = store.account.region ? String(store.account.region).trim().toLowerCase().replace(/^com$/, 'na') : null; return ['eu', 'na', 'asia', 'ru'].includes(r) && (!own || r === own); }) ? store.tournaments : null, masteryContradictions: /* П25CJ-PI01: чужие турниры не отдаются */ store.masteryContradictions || [], sessionGuard: WgAccuracy.sessionCounterGuard(store.sessionSnapshot, coreStats.career), budget: WgAccuracy.requestBudget({ intervalMs: refreshIntervalMs(), requestsPerCycle: 1 }) }, v230: widgetOnly ? null : (() => { try { return wiring230().payload(diagRuntime.lastRun ? diagRuntime.lastRun.checks : []); } catch (e) { console.log('[v230] payload: ' + (e?.message)); return null; } })() // 2.3.0 wiring: session230/coach230/health230/автомат/OBS/алерты/план обновления
   };
 }
 let broadcastCount = 0; // 2.2.3: счётчик рассылок состояния (диагностика производительности)
@@ -7040,8 +7038,8 @@ function soundCueToHiddenMain() {
   if (!mainWin || mainWin.isDestroyed() || mainWin.isVisible()) return;
   // П26DP-SN07: в pending только неотправленные события: подтверждённый
   // бой не воскресает рядом с неподтверждённым обновлением и наоборот.
-  const bid = store.lastBattle && store.lastBattle.id && store.lastBattle.id !== lastCueBattleIdSent ? store.lastBattle.id : null;
-  const uver = store.updateAvailable && store.updateAvailable.version && store.updateAvailable.version !== lastCueUpdateVersionSent ? store.updateAvailable.version : null;
+  const bid = store.lastBattle?.id && store.lastBattle.id !== lastCueBattleIdSent ? store.lastBattle.id : null;
+  const uver = store.updateAvailable?.version && store.updateAvailable.version !== lastCueUpdateVersionSent ? store.updateAvailable.version : null;
   if ((!bid || bid === lastCueBattleIdSent) && (!uver || uver === lastCueUpdateVersionSent)) return;
   const nowMs = Date.now();
   // EC06-230: повторная отправка без ack — не чаще раза в 5 с и не дольше 10 мин.
@@ -7081,7 +7079,7 @@ function broadcast() {
   // умирает.
   let s;
   const mainVisible = !!(mainWin && !mainWin.isDestroyed() && mainWin.isVisible());
-  try { s = getState(mainVisible ? undefined : { widgetOnly: true, needWidgetDisplays: !!(widgetSettingsWin && !widgetSettingsWin.isDestroyed() && widgetSettingsWin.isVisible()) }); } catch (e) { try { logAppError('ERROR', '[broadcast] getState failed: ' + ((e && e.message) || e)); } catch (e2) { noteSwallowedError(e2);} return; } // DH1504-IZ04 виджет-only не считает полный state
+  try { s = getState(mainVisible ? undefined : { widgetOnly: true, needWidgetDisplays: !!(widgetSettingsWin && !widgetSettingsWin.isDestroyed() && widgetSettingsWin.isVisible()) }); } catch (e) { try { logAppError('ERROR', '[broadcast] getState failed: ' + ((e?.message) || e)); } catch (e2) { noteSwallowedError(e2);} return; } // DH1504-IZ04 виджет-only не считает полный state
   if (mainWin && !mainWin.isDestroyed() && mainWin.isVisible()) sendPush(mainWin, 'state', s); /* EC17-230: скрытое в трей окно не получает state */ if (widgetWin && !widgetWin.isDestroyed() && widgetWin.isVisible()) sendPush(widgetWin, 'state', StateSlice230.sliceStateForWindow(s, 'widget')); /* MAXF E2/E3: виджет — только свой срез */ if (widgetSettingsWin && !widgetSettingsWin.isDestroyed() && widgetSettingsWin.isVisible()) sendPush(widgetSettingsWin, 'state', StateSlice230.sliceStateForWindow(s, 'widget-settings')); toastSettingsSigPush230(); /* ПDH0426D16-VB02 */ /* П23AB-BR03: язык попапа без перезапуска */ soundCueToHiddenMain(); refreshTrayMenu(); /* 2.2.7 (п.4): живое превью в окне настроек — блочный комментарий: broadcast() однострочная, // съел бы остаток строки */ try { updateDiscordPresence(); } catch (e) { noteSwallowedError(e);} try { checkQuestsAndNotify(); } catch (e) { noteSwallowedError(e);} }
 
 // 2.2.7 (пакет 5а): реализация — в net-fetch.js (чистый модуль, тесты локальным сервером). Общий дедлайн timeoutMs на всю цепочку
@@ -7098,7 +7096,7 @@ let postForm = SystemNet230.createSystemPostForm({ primary: __netFetch.postForm,
 
 // ---------- Wargaming search: players, clans, account stats ----------
 function requireApiKey() {
-  const rawKey = store && store.settings ? store.settings.apiKey : '';
+  const rawKey = store?.settings ? store.settings.apiKey : '';
   const k = typeof rawKey === 'string' ? rawKey.trim() : ''; // DH1709-LJ07: не-строка в store — честный no-key, не TypeError
   if (!k) return { ok: false, reason: 'no-key', message: 'Введите ключ Wargaming API — без него поиск и статистика недоступны. Поле ключа — выше на экране входа, в «Варианте 2», инструкция получения там же; ключ хранится только на этом ПК.' }; // DH1406-IA06
   return { ok: true, key: k };
@@ -7124,7 +7122,7 @@ function searchCatchError(e, what) {
 // DH1709-LJ05: ошибка WG телом (status:error) классифицируется тем же
 // классификатором, что брошенная: reason rate-limit/bad-key и пауза лимита.
 function searchBodyError(d, what) {
-  const rawErr = d && d.error;
+  const rawErr = d?.error;
   const token = rawErr && typeof rawErr === 'object' && typeof rawErr.message === 'string' ? rawErr.message : (typeof rawErr === 'string' ? rawErr : '');
   const e = new Error(token || 'WG API error');
   e.wgErrorMessage = token;
@@ -7140,7 +7138,7 @@ function searchBodyError(d, what) {
 const apiKeyGenNM = new Map(); let apiKeyGenSeqNM = 0; let apiKeyGenCurNM = null; // П28NM28-NM03 + П28OI28-OI03: только текущее поколение, сырые ключи в карте не держатся
 function apiKeyHash230(keyOpt) { // DH0824D16-ZJ02 поколение именно переданного ключа, как web П25CQ-QB03
   // DH0844-CK10: поколение ключа для coalesce — не сам ключ. П28NM28-NM03: 32-битный FNV делил кэш при коллизии разных ключей одной длины; поколение — монотонный счётчик процесса, разные ключи одно поколение не получают, сам ключ в ключ кэша не кладётся, держится только текущее поколение без истории сырых ключей (П28OI28-OI03).
-  const k = typeof keyOpt === 'string' ? keyOpt : store && store.settings && typeof store.settings.apiKey === 'string' ? store.settings.apiKey : ''; // DH1709-LJ07 + DH0824D16-ZJ02
+  const k = typeof keyOpt === 'string' ? keyOpt : store?.settings && typeof store.settings.apiKey === 'string' ? store.settings.apiKey : ''; // DH1709-LJ07 + DH0824D16-ZJ02
   if (apiKeyGenCurNM !== k) { apiKeyGenCurNM = k; apiKeyGenSeqNM += 1; apiKeyGenNM.clear(); apiKeyGenNM.set('g' + apiKeyGenSeqNM, k.length); } // П28OI28-OI03: прежний ключ отпускается, история сырых ключей не копится; возврат к старому ключу — новое поколение, coalesce не делит чужой запрос
   return 'g' + apiKeyGenSeqNM + ':' + k.length;
 }
@@ -7156,8 +7154,8 @@ async function searchPlayersOnce(nickname, region, signal) {
   const qRaw = String(nickname).normalize('NFC').replace(/[\t\n\r\v\f]+/g, ' ').replace(/(?:[\p{Cc}\p{Cf}\p{Co}\u00ad\u061c\u180e\u2060\u115f\u1160\u2800\u3164\u2028\u2029\uffa0]|[\ufe00-\ufe0f]|\u034f|\u17b4|\u17b5)/gu, '') /* П28KR28-KW02/KW03 */.replace(/ß/g, 'ss').replace(/[æÆ]/g, (c) => (c === 'Æ' ? 'AE' : 'ae')).replace(/[œŒ]/g, (c) => (c === 'Œ' ? 'OE' : 'oe')).replace(/[øØ]/g, (c) => (c === 'Ø' ? 'O' : 'o')).replace(/[łŁ]/g, (c) => (c === 'Ł' ? 'L' : 'l')).replace(/[đĐ]/g, (c) => (c === 'Đ' ? 'D' : 'd')).replace(/[þÞ]/g,(c)=>c==='Þ'?'TH':'th').replace(/[ðÐ]/g,(c)=>c==='Ð'?'D':'d').replace(/[ħĦ]/g,(c)=>c==='Ħ'?'H':'h').replace(/[ŋŊ]/g,(c)=>c==='Ŋ'?'N':'n').replace(/ı/g,'i').normalize('NFD').replace(/([A-Za-z0-9_])[\u0300-\u036f]+/g, '$1').replace(/([А-Яа-яЁёІіЇїЄєҐґ])[\u0300\u0301]+/g, '$1') /* П28KR28-KW03 ударение после цифры/кириллицы, ё/й целы */.normalize('NFC').trim(); // П26EB-230 (TY07-0359): латинская диакритика ника складывается, кириллица цела
   const qFixed = KeyLayout.fixNickname(qRaw);
   const q = qFixed && !/^[А-Яа-яЁё0-9][А-Яа-яЁё0-9_]*$/.test(qRaw) && /^[A-Za-z0-9][A-Za-z0-9_]*$/.test(qFixed.value || '') ? qFixed.value : qRaw; // кириллица — прежний путь раскладки после пустой выдачи
-  const pasteNote = q !== qInput ? ((qFixed && qFixed.message) || ('Исправили похожие символы в нике автоматически — ищем как «' + q + '». ')) : ''; /* П27EV-VN07 диакритика/невидимки названы, как web; DH1354D16-ZDR05 подсказка и на ошибочных путях */
-  const withPasteNote = (r) => (r && pasteNote && !(typeof r.message === 'string' && r.message.includes(pasteNote.trim())) ? Object.assign(r, { layoutFixed: true, message: (r.ok && !(r.players && r.players.length) ? 'Никого не найдено. ' : '') + pasteNote + (r.message ? ' ' + r.message : '') }) : r); /* DH1354D16-ZDR05 */
+  const pasteNote = q !== qInput ? ((qFixed?.message) || ('Исправили похожие символы в нике автоматически — ищем как «' + q + '». ')) : ''; /* П27EV-VN07 диакритика/невидимки названы, как web; DH1354D16-ZDR05 подсказка и на ошибочных путях */
+  const withPasteNote = (r) => (r && pasteNote && !(typeof r.message === 'string' && r.message.includes(pasteNote.trim())) ? Object.assign(r, { layoutFixed: true, message: (r.ok && !(r.players?.length) ? 'Никого не найдено. ' : '') + pasteNote + (r.message ? ' ' + r.message : '') }) : r); /* DH1354D16-ZDR05 */
   if ([...q].length < 3) return withPasteNote({ ok: false, reason: 'bad-query', message: 'Введите минимум 3 символа ника.' }); // минимум после нормализации: ßa -> ssa, æb -> aeb
   if ([...q].length > 24) /* П27HH-ZA08: ник WG максимум 24, не режем молча */ return withPasteNote({ ok: false, reason: 'bad-query', message: 'Запрос слишком длинный: введено ' + [...qInput].length + ' символов, после нормализации ' + [...q].length + ' (максимум 24 символа ника).' });
   // DH0929-DQ04: алфавит ника проверяем локально; кириллица идёт прежним путём раскладки ниже.
@@ -7168,10 +7166,10 @@ async function searchPlayersOnce(nickname, region, signal) {
   const doSearch = async (query, typeZB) => { /* DH1144D16-ZBZ01 type=exact для точного ника за первой сотней */
     const body = await fetchJson(wgBase(playerRegion) + '/wotb/account/list/?application_id=' + encodeURIComponent(k.key) + '&search=' + encodeURIComponent(query) + '&type=' + (typeZB === 'exact' ? 'exact' : 'startswith') + '&limit=100', 10000, signal); // DH1504-IZ06 DH1634-KQ09: как кланы
     const d = parseJsonSafe(body);
-    if (!d || d.status !== 'ok') return searchBodyError(d, 'поиск игрока'); // DH1709-LJ05 // ППЕРФ230: не-JSON WG — api-error, не SyntaxError
+    if (d?.status !== 'ok') return searchBodyError(d, 'поиск игрока'); // DH1709-LJ05 // ППЕРФ230: не-JSON WG — api-error, не SyntaxError
     // ПDX7-wgapi: валидатор accountList подключён к живому ответу (диагностика дрейфа; битые строки ниже отбрасываются, а не роняют весь
     // поиск).
-    if (typeof SectionA4 !== 'undefined' && SectionA4 && SectionA4.validateWgResponse) {
+    if (SectionA4?.validateWgResponse) {
       try { SectionA4.validateWgResponse('accountList', d); } catch (e) { noteSwallowedError(e); }
     }
     // ПDX21-wgapi: null-строки, дубли account_id и нечисловые id не
@@ -7179,7 +7177,7 @@ async function searchPlayersOnce(nickname, region, signal) {
     if (!Array.isArray(d.data)) return { ok: false, reason: 'api-error', message: 'Wargaming API вернуло повреждённые данные поиска игрока — попробуйте ещё раз.' }; // DH0804-BI04
     const seenPlayers = new Set(); let dupPlayersFS = 0; let mismatchNM = 0; // П27FS-WG06 + П28NM28-NM02 чужие строки помечаются, не прячутся
     // П26EA-TV04: фильтр и дедуп по всему ответу, срез 100 — после сортировки.
-    const foldQA = (v) => typeof v === 'string' ? v.normalize('NFKC').replace(/[ΑΒΕΗΙΚΜΝΟΡΤΧΖαεικνορτυχζАВЕКМНОРСТХУавекорсхуμωвкмнт\u0455\u0405\u0458\u0408\u04bb\u04ba\u0531\u0535\u0536\u053b\u053c\u053d\u053f\u0540\u0544\u054d\u054e\u054f\u0555\u0556\u13aa\u13ac\u13a2\u13a1\u13bb\u13df\u13d6\u13eb\u0561\u0565\u0566\u056b\u056c\u056d\u056f\u0570\u0574\u057d\u057e\u057f\u0585\u0586\uab7a\uab7c\uab72\uab71\uab8b\uabaf\uaba6\uabbb]/g, (c) => 'ABEHIKMNOPTXZaeikvoptuxzABEKMHOPCTXYabekopcxyuwbkmhtsSjJhHAEZILXKHMSVTOFAEIRHCTWaezilxkhmsvtofaeirhctw'['ΑΒΕΗΙΚΜΝΟΡΤΧΖαεικνορτυχζАВЕКМНОРСТХУавекорсхуμωвкмнт\u0455\u0405\u0458\u0408\u04bb\u04ba\u0531\u0535\u0536\u053b\u053c\u053d\u053f\u0540\u0544\u054d\u054e\u054f\u0555\u0556\u13aa\u13ac\u13a2\u13a1\u13bb\u13df\u13d6\u13eb\u0561\u0565\u0566\u056b\u056c\u056d\u056f\u0570\u0574\u057d\u057e\u057f\u0585\u0586\uab7a\uab7c\uab72\uab71\uab8b\uabaf\uaba6\uabbb'.indexOf(c)] || c).replace(/ß/g, 'ss').normalize('NFD').replace(/([A-Za-z0-9_])[\u0300-\u036f]+/g, '$1').normalize('NFC').trim().toLowerCase() : ''; const players = d.data.slice().sort((a, b) => (foldQA(b && b.nickname) === foldQA(query)) - (foldQA(a && a.nickname) === foldQA(query))).filter((pl) => { // ПDH2104D15-QA02 точная строка дубля ID первой, дедуп не теряет её
+    const foldQA = (v) => typeof v === 'string' ? v.normalize('NFKC').replace(/[ΑΒΕΗΙΚΜΝΟΡΤΧΖαεικνορτυχζАВЕКМНОРСТХУавекорсхуμωвкмнт\u0455\u0405\u0458\u0408\u04bb\u04ba\u0531\u0535\u0536\u053b\u053c\u053d\u053f\u0540\u0544\u054d\u054e\u054f\u0555\u0556\u13aa\u13ac\u13a2\u13a1\u13bb\u13df\u13d6\u13eb\u0561\u0565\u0566\u056b\u056c\u056d\u056f\u0570\u0574\u057d\u057e\u057f\u0585\u0586\uab7a\uab7c\uab72\uab71\uab8b\uabaf\uaba6\uabbb]/g, (c) => 'ABEHIKMNOPTXZaeikvoptuxzABEKMHOPCTXYabekopcxyuwbkmhtsSjJhHAEZILXKHMSVTOFAEIRHCTWaezilxkhmsvtofaeirhctw'['ΑΒΕΗΙΚΜΝΟΡΤΧΖαεικνορτυχζАВЕКМНОРСТХУавекорсхуμωвкмнт\u0455\u0405\u0458\u0408\u04bb\u04ba\u0531\u0535\u0536\u053b\u053c\u053d\u053f\u0540\u0544\u054d\u054e\u054f\u0555\u0556\u13aa\u13ac\u13a2\u13a1\u13bb\u13df\u13d6\u13eb\u0561\u0565\u0566\u056b\u056c\u056d\u056f\u0570\u0574\u057d\u057e\u057f\u0585\u0586\uab7a\uab7c\uab72\uab71\uab8b\uabaf\uaba6\uabbb'.indexOf(c)] || c).replace(/ß/g, 'ss').normalize('NFD').replace(/([A-Za-z0-9_])[\u0300-\u036f]+/g, '$1').normalize('NFC').trim().toLowerCase() : ''; const players = d.data.slice().sort((a, b) => (foldQA(b?.nickname) === foldQA(query)) - (foldQA(a?.nickname) === foldQA(query))).filter((pl) => { // ПDH2104D15-QA02 точная строка дубля ID первой, дедуп не теряет её
       if (!pl || typeof pl !== 'object') return false;
       const id = typeof pl.account_id === 'string' && /^\+?\d+$/.test(pl.account_id.trim()) ? Number(pl.account_id.trim()) : pl.account_id;
       // DH0844-CK07: паритет web — safe ID, ник не пустой после чистки.
@@ -7221,7 +7219,7 @@ async function searchPlayersOnce(nickname, region, signal) {
       else if (exactResZB.ok) resZB.message = (resZB.message ? resZB.message + ' ' : '') + 'Точного совпадения с ником «' + queryZB + '» нет.';
       else { resZB.partial = true; resZB.message = (resZB.message ? resZB.message + ' ' : '') + 'Точный запрос не удался: точный ник мог не попасть в первую сотню выдачи.'; } /* DH2106D16-ZIQ05 */
     } catch (eZB) {
-      if (signal && signal.aborted) throw eZB;
+      if (signal?.aborted) throw eZB;
       const errZB = searchCatchError(eZB, 'поиск игрока');
       resZB.partial = true; /* DH2106D16-ZIQ05 */
       resZB.message = (resZB.message ? resZB.message + ' ' : '') + 'Точный запрос не удался: точный ник мог не попасть в первую сотню выдачи.' + (errZB.reason === 'rate-limit' ? ' Сервер ограничил запросы — пауза автообновления поставлена.' : '');
@@ -7281,11 +7279,11 @@ async function searchClans(query, region, signal) {
         const bodyZB = await fetchJson(wgBase(clanRegion) + '/wotb/clans/list/?application_id=' + encodeURIComponent(k.key) + '&search=' + encodeURIComponent(q) + '&fields=clan_id,name,tag,members_count&limit=100&page_no=' + pageZB, 10000, signal); // DH1504-IZ06
         pdZB = parseJsonSafe(bodyZB);
       } catch (eZB) {
-        if (pageZB === 1 || (signal && signal.aborted)) throw eZB;
+        if (pageZB === 1 || (signal?.aborted)) throw eZB;
         clanPageErrorZB = searchCatchError(eZB, 'поиск клана');
         clanPageFailedZB = true; break;
       }
-      if (!pdZB || pdZB.status !== 'ok') { if (pageZB === 1) return searchBodyError(pdZB, 'поиск клана'); clanPageErrorZB = searchBodyError(pdZB, 'поиск клана'); clanPageFailedZB = true; break; }
+      if (pdZB?.status !== 'ok') { if (pageZB === 1) return searchBodyError(pdZB, 'поиск клана'); clanPageErrorZB = searchBodyError(pdZB, 'поиск клана'); clanPageFailedZB = true; break; }
       if (!Array.isArray(pdZB.data)) { if (pageZB === 1) return { ok: false, reason: 'api-error', message: 'Wargaming API вернуло повреждённые данные поиска клана — попробуйте ещё раз.' }; clanPageFailedZB = true; break; }
       if (!d) d = pdZB;
       if (pdZB.meta && typeof pdZB.meta === 'object' && 'count' in pdZB.meta) clanMetaZB = pdZB.meta;
@@ -7341,8 +7339,8 @@ async function clanMembersOnce(clanId, region, signal) {
     // extra, so WG returned no members at all and the «Игроки» button showed an empty list. No `fields` here: one clan is a small payload.
     const body = await fetchJson(wgBase(clanRegion) + '/wotb/clans/info/?application_id=' + encodeURIComponent(k.key) + '&clan_id=' + encodeURIComponent(clanId) + '&extra=members', 10000, signal); // DH1504-IZ06
     const d = parseJsonSafe(body); // DH2304-AP12
-    if (!d || d.status !== 'ok') return searchBodyError(d, 'состав клана'); // DH1709-LJ05
-    const ci = d.data && d.data[clanId]; if (!ci || typeof ci !== 'object' || Array.isArray(ci)) return { ok: false, reason: 'api-error', message: 'Клан не найден.' }; if (ci.clan_id != null && (typeof ci.clan_id === 'string' && /^\+?\d+$/.test(ci.clan_id.trim()) ? Number(ci.clan_id.trim()) : ci.clan_id) !== clanId) return { ok: false, reason: 'api-error', message: 'Wargaming API вернуло состав другого клана — данные повреждены, попробуйте ещё раз.' }; // П28OH28DH-OH01 внутренний clan_id сверяется с запрошенным
+    if (d?.status !== 'ok') return searchBodyError(d, 'состав клана'); // DH1709-LJ05
+    const ci = d.data?.[clanId]; if (!ci || typeof ci !== 'object' || Array.isArray(ci)) return { ok: false, reason: 'api-error', message: 'Клан не найден.' }; if (ci.clan_id != null && (typeof ci.clan_id === 'string' && /^\+?\d+$/.test(ci.clan_id.trim()) ? Number(ci.clan_id.trim()) : ci.clan_id) !== clanId) return { ok: false, reason: 'api-error', message: 'Wargaming API вернуло состав другого клана — данные повреждены, попробуйте ещё раз.' }; // П28OH28DH-OH01 внутренний clan_id сверяется с запрошенным
     const members = ci.members;
     if (members == null) return { ok: false, reason: 'api-error', message: 'Клан не вернул состав — попробуйте ещё раз.' };
     if (!Array.isArray(members) && typeof members !== 'object') return { ok: false, reason: 'api-error', message: 'Клан вернул повреждённый состав — попробуйте ещё раз.' }; // П23AP-DH09: не ложный пустой клан
@@ -7357,7 +7355,7 @@ async function clanMembersOnce(clanId, region, signal) {
     // ПDX24-wgapi: null-участник пропускается, а не роняет состав;
     // bidi-управляющие символы в нике вырезаются.
     const seenMembers = new Set(); let dupMembersFS = 0; // П27FS-WG06
-    const list = arr.slice().sort((a, b) => roleRank(a && a.role) - roleRank(b && b.role)) // ПDH2104D15-QA02 старшая роль дубля ID первой
+    const list = arr.slice().sort((a, b) => roleRank(a?.role) - roleRank(b?.role)) // ПDH2104D15-QA02 старшая роль дубля ID первой
       .filter((m) => {
         if (!m || typeof m !== 'object' || typeof m.account_name !== 'string' || !m.account_name.trim()) return false; // DH2114-O11: без ника — вон
         const id = typeof m.account_id === 'string' && /^\+?\d+$/.test(m.account_id.trim()) ? Number(m.account_id.trim()) : m.account_id;
@@ -7403,7 +7401,7 @@ function guardCareer(career, opts) {
     // П25CV-QO01: пол карьеры — пара ID+регион; регион из opts
     // (select/link/scout до смены store.account) или текущего аккаунта.
     const myRegionRaw =
-      (opts && opts.region) ||
+      (opts?.region) ||
       career.region ||
       (store.account && myId != null && String(store.account.account_id) === myId
         ? store.account.region
@@ -7437,9 +7435,9 @@ function guardCareer(career, opts) {
     // региона усыновляется); applyCareerFloor проверяет то же сам.
     const regionOwn = (o, id, region) => (!region || !myRegion || String(region).trim().toLowerCase().replace(/^com$/, 'na') === myRegion ? own(o, id) : null);
     const r = CareerFloor.applyCareerFloor(career, {
-      prev: regionOwn(store.career, store.career && store.career.accountId, store.career && store.career.region),
+      prev: regionOwn(store.career, store.career?.accountId, store.career?.region),
       floor: storedFloor,
-      serverCareer: regionOwn(store.serverSnapshots && store.serverSnapshots.career, store.serverSnapshots && store.serverSnapshots.accountId, store.serverSnapshots && (store.serverSnapshots.region || (store.serverSnapshots.career && store.serverSnapshots.career.region))),
+      serverCareer: regionOwn(store.serverSnapshots?.career, store.serverSnapshots?.accountId, store.serverSnapshots && (store.serverSnapshots.region || (store.serverSnapshots.career?.region))),
       // П25CV-QO06: турниры в итог только своего ID+региона.
       tournaments:
         store.tournaments &&
@@ -7485,7 +7483,7 @@ function computeBattleRecords() {
   let dmg = null, frags = null, xp = null;
   const capped = (v, max) => (Number.isSafeInteger(v) && v >= 0 && v <= max ? v : null); // BV06
   for (const e of (store.battleHistory || [])) {
-    if (!e || e.battles !== 1) continue;
+    if (e?.battles !== 1) continue;
     const d = capped(e.damage, 50000) /* П28LD28-LD02 кап боя */, f = capped(e.frags, 7), x = capped(e.xp, 10000);
     if (d != null && (dmg == null || d > dmg)) dmg = d;
     if (f != null && (frags == null || f > frags)) frags = f;
@@ -7519,7 +7517,7 @@ function flushPendingCelebrations() {
     if (flushedCanon.has(canonKey)) return;
     flushedCanon.add(canonKey);
     // П24AB: отложенное празднование прежнего аккаунта не показывается новому.
-    const curId = store.account && store.account.account_id ? String(store.account.account_id) : '';
+    const curId = store.account?.account_id ? String(store.account.account_id) : '';
     if (!item.accountId || String(item.accountId) !== curId) return;
     // П25CF-OV06: срок годности 30 минут — вчерашняя победа не стреляет
     // сегодня; detail пересобирается по ТЕКУЩЕЙ настройке конфетти.
@@ -7550,7 +7548,7 @@ function queueCelebration(kind, key, label) {
       Celebrate.unclaimCelebration(store.celebrated, kind, key); saveStore();
     } else if (Celebrate.isCelebrated(store.celebrated, kind, key)) return { ok: false, reason: 'duplicate' };
     if (pendingCelebrations.length >= 20) return { ok: false, reason: 'queue-full' }; /* П26EC-UA14 переполненная очередь честно сообщает о потере, событие не claim-нуто и производитель может повторить */
-    pendingCelebrations.push({ kind, key, detail, queuedAt: Date.now(), accountId: store.account && store.account.account_id ? String(store.account.account_id) : '' }); // П24AB + П25CF-OV06 queuedAt/TTL
+    pendingCelebrations.push({ kind, key, detail, queuedAt: Date.now(), accountId: store.account?.account_id ? String(store.account.account_id) : '' }); // П24AB + П25CF-OV06 queuedAt/TTL
     return { ok: true, reason: 'pending-visible' };
   } catch (e) { noteSwallowedError(e); return { ok: false, reason: 'error' }; }
 }
@@ -7636,7 +7634,7 @@ async function fetchTopTanks(account, key, genOpt, careerBattlesOpt) {
       // 2.2.6: ответ WG со status !== 'ok' (INVALID_FIELDS, лимит запросов, неверный ключ) — это ОШИБКА, а не «у аккаунта нет танков»: без
       // этой проверки d.data пуст и список молча возвращался пустым, а UI показывал «боёв на танках нет» при живых боях в карьере (сайт
       // проверяет статус с 2.1.8.5, здесь проверки не было).
-      if (!d || d.status !== 'ok') throw wgApiBodyError(d, 'статистика танков');
+      if (d?.status !== 'ok') throw wgApiBodyError(d, 'статистика танков');
       const tanksVerdict = noteWgPayload('tanks/stats', d, account.account_id, { deduped: true }); // 2.2.8 (п.50) + DH1429-IO02 дедуп топа ниже
       if (tanksVerdict && !tanksVerdict.ok) throw new Error('API вернуло непонятный ответ (схема данных изменилась) — показан прежний список танков.');
       const entry = d.data ? d.data[account.account_id] : undefined;
@@ -7654,7 +7652,7 @@ async function fetchTopTanks(account, key, genOpt, careerBattlesOpt) {
       const seenTop = new Map();
       const topSigDW = (x) => { const st = (x.all || x.statistics) || {}; return ['battles','wins','damage_dealt','spotted','frags','dropped_capture_points','survived_battles','xp','shots','hits'].map((k) => (st[k] == null ? '' : String(st[k]))).join('|') + '|' + (x.mark_of_mastery == null ? '' : String(x.mark_of_mastery)); };
       for (const x of rawList) {
-        const b = Number.isSafeInteger(((x.all || x.statistics) || {}).battles) ? ((x.all || x.statistics) || {}).battles : -1;
+        const b = Number.isSafeInteger((x.all || x.statistics)?.battles) ? (x.all || x.statistics)?.battles : -1;
         const prev = seenTop.get(x.tank_id);
         // П26DW-TJ08: равные бои при разных счётчиках — конфликт, строка исключается.
         if (!prev || b > prev.b) seenTop.set(x.tank_id, { x, b, sig: topSigDW(x), conflict: false });
@@ -7665,7 +7663,7 @@ async function fetchTopTanks(account, key, genOpt, careerBattlesOpt) {
       // as tracking — the old shape made tanks/stats fail and top tanks empty).
       // П25CX-QV03: равные бои на границе топ-6 — тай-брейк по tank_id,
       // шестой танк не прыгает от порядка ответа API.
-      list.sort((a, b) => ((Number.isSafeInteger(((b.all || b.statistics) || {}).battles) ? ((b.all || b.statistics) || {}).battles : 0) - (Number.isSafeInteger(((a.all || a.statistics) || {}).battles) ? ((a.all || a.statistics) || {}).battles : 0)) || (Number(a.tank_id) - Number(b.tank_id))); // DH1429-IO02
+      list.sort((a, b) => ((Number.isSafeInteger((b.all || b.statistics)?.battles) ? (b.all || b.statistics)?.battles : 0) - (Number.isSafeInteger((a.all || a.statistics)?.battles) ? (a.all || a.statistics)?.battles : 0)) || (Number(a.tank_id) - Number(b.tank_id))); // DH1429-IO02
       return list;
     };
     let list = await loadTopList(true);
@@ -7732,7 +7730,7 @@ function wgFieldsReducedScopeKey(region, key, hasToken) {
   return String(region || '').trim().toLowerCase() + '|' + apiKeyHash230(key) + '|' + (hasToken ? 'tok' : 'notok');
 }
 function wgFieldsReducedScopesClean() {
-  const raw = store && store.wgFieldsReducedScopes;
+  const raw = store?.wgFieldsReducedScopes;
   const out = {};
   if (raw && typeof raw === 'object' && !Array.isArray(raw)) {
     for (const [k, v] of Object.entries(raw)) {
@@ -7776,12 +7774,12 @@ async function fetchAccountInfo(acc, key, tokenOverride) {
   if (d.status !== 'ok' && d.error && (String(typeof d.error === 'string' ? d.error : d.error.message || '').trim().toUpperCase() === 'INVALID_FIELDS' || String(typeof d.error === 'string' ? d.error : d.error.message || '').trim().toUpperCase() === 'INVALID_FIELD') && !fieldsReducedActive) /* П25DG-RP01 */ { body = await fetchJson(base + '&fields=' + WgAccuracy.accountInfoFields({ reduced: true, hasToken: !!tok }), 12000); d = parseAccountInfoBody(body); if (d.status === 'ok') { wgFieldsReducedMark(acc.region, key, !!tok); } else if (d.error && (String(typeof d.error === 'string' ? d.error : d.error.message || '').trim().toUpperCase() === 'INVALID_FIELDS' || String(typeof d.error === 'string' ? d.error : d.error.message || '').trim().toUpperCase() === 'INVALID_FIELD')) { wgFieldsReducedFailKey = fieldsFailKeyZBM; wgFieldsReducedFailUntil = Date.now() + 3600000; } } /* DH1106D16-ZBM04 */ // П28LP28-LP07 метка только после успешного урезанного ответа // П5 п.89: неподтверждённые поля не ломают статистику
   if (fieldsFailActiveZBM && d.status === 'ok' && !fieldsReducedActive) { wgFieldsReducedMark(acc.region, key, !!tok); wgFieldsReducedFailUntil = 0; } else if (fieldsFailActiveZBM && d.status !== 'ok' && d.error && (String(typeof d.error === 'string' ? d.error : d.error.message || '').trim().toUpperCase() === 'INVALID_FIELDS' || String(typeof d.error === 'string' ? d.error : d.error.message || '').trim().toUpperCase() === 'INVALID_FIELD')) wgFieldsReducedFailUntil = Date.now() + 3600000; /* DH1106D16-ZBM04 один запрос в окне, окно продлевается */
   if (d.status !== 'ok') return d;
-  const info = d.data && d.data[acc.account_id]; if (info && typeof info === 'object' && info.account_id != null && (typeof info.account_id === 'string' && /^\+?\d+$/.test(info.account_id.trim()) /* DH1354D16-ZDR07 +ID как в поиске */ ? Number(info.account_id.trim()) : info.account_id) !== acc.account_id) d.__partial = true; // П28OH28DH-OH02 класс центрально: чужой account/info не свежий успех
-  if (info && (!info.statistics || !info.statistics.all || info.statistics.all.battles == null)) {
+  const info = d.data?.[acc.account_id]; if (info && typeof info === 'object' && info.account_id != null && (typeof info.account_id === 'string' && /^\+?\d+$/.test(info.account_id.trim()) /* DH1354D16-ZDR07 +ID как в поиске */ ? Number(info.account_id.trim()) : info.account_id) !== acc.account_id) d.__partial = true; // П28OH28DH-OH02 класс центрально: чужой account/info не свежий успех
+  if (info && (!info.statistics?.all || info.statistics.all.battles == null)) {
     try {
       const body2 = await fetchJson(base, 12000);
       const d2 = parseAccountInfoBody(body2); // П25DG-RP07
-      const info2 = d2.data && d2.data[acc.account_id];
+      const info2 = d2.data?.[acc.account_id];
       if (d2.status === 'ok' && info2 && info2.statistics && info2.statistics.all && info2.statistics.all.battles != null && !(info2.account_id != null && (typeof info2.account_id === 'string' && /^\+?\d+$/.test(info2.account_id.trim()) /* DH1354D16-ZDR07 +ID как в поиске */ ? Number(info2.account_id.trim()) : info2.account_id) !== acc.account_id)) { const schemaVerdict2 /* ПDH0806D16-ZC01 спасательный ответ сверяет внутренний account_id, как основной; чужой — частичный ниже, не свежий успех */ = noteWgPayload('account/info', d2, acc.account_id); if (schemaVerdict2 && !schemaVerdict2.ok) throw new Error('API вернуло непонятный ответ (схема данных изменилась) — показаны последние хорошие данные.'); return d2; }
     } catch (e) { noteSwallowedError(e); /* спасательный упал — частичный ответ ниже */ }
     d.__partial = true; // П27EX-VP01 частичный account/info — не свежий успех, как web QB02
@@ -7832,7 +7830,7 @@ async function selectAccount(accountId, nickname, region) {
     const careerNext = guardCareer(buildCareer(acc.account_id, info), { persist: false, region: acc.region }) // П25CV-QO01;
     const topGen = ++topTanksGen;
     const [topTanks, trackingData] = await Promise.all([
-      fetchTopTanks(acc, k.key, topGen, careerNext && careerNext.regularBattles),
+      fetchTopTanks(acc, k.key, topGen, careerNext?.regularBattles),
       startTracking({ account: acc, career: careerNext, gen, apply: false }).catch((e) => { noteSwallowedError(e); return null; })
     ]);
     if (gen !== accountGen) return { ok: true, stale: true };
@@ -7888,7 +7886,7 @@ async function selectAccount(accountId, nickname, region) {
     // Tracking подготовлен до мутаций; best-effort: при сбое tanks/stats
     // tracking остаётся null и вкладка сессии предложит ручной старт.
     if (sameAccount && prevTracking) { setStoreField('tracking', prevTracking); } // П24AS-LF04
-    else if (trackingData && trackingData.ok && trackingData.tracking) {
+    else if (trackingData?.ok && trackingData.tracking) {
       setStoreField('tracking', trackingData.tracking);
       trackingView = computeTrackingView(trackingData.tanks, careerNext);
       lastTrackingFetch = Date.now();
@@ -7926,10 +7924,10 @@ async function fetchAchSections(key, region) {
     const sectionsLang = wgLanguage(); // DH1619-KF01: язык захвачен до запроса, метка кэша — та же константа
     const ib = await fetchJson(wgBase(region) + '/wotb/encyclopedia/info/?application_id=' + encodeURIComponent(key) + '&language=' + sectionsLang + '&fields=achievement_sections', 10000);
     const id = JSON.parse(ib);
-    if (!id || id.status !== 'ok') { const beZCF = wgApiBodyError(id, 'разделы наград'); setStoreField('achSectionsFailKey', sectionsFailKey); setStoreField('achSectionsFailUntil', Date.now() + (Resilience230.safeErrNum(beZCF, 'retryAfterMs') != null && Resilience230.safeErrNum(beZCF, 'retryAfterMs') > 0 ? Math.min(Resilience230.safeErrNum(beZCF, 'retryAfterMs'), 300000) : 60000 /* ПDH1546D16-ZEZ02 */)); saveStore(); if (classifyApiError(beZCF, null) === 'rate-limit') autoRefreshPausedUntil = Math.max(autoRefreshPausedUntil || 0, Date.now() + (Resilience230.safeErrNum(beZCF, 'retryAfterMs') != null && Resilience230.safeErrNum(beZCF, 'retryAfterMs') >= 0 ? Math.min(Resilience230.safeErrNum(beZCF, 'retryAfterMs'), 300000) : 30000 /* ПDH1546D16-ZEZ02 */)); } // ПDH1149D16-ZCF02 ошибка телом — fail-кэш и пауза лимита, как транспортная
-    else if (id.data && id.data.achievement_sections) {
+    if (id?.status !== 'ok') { const beZCF = wgApiBodyError(id, 'разделы наград'); setStoreField('achSectionsFailKey', sectionsFailKey); setStoreField('achSectionsFailUntil', Date.now() + (Resilience230.safeErrNum(beZCF, 'retryAfterMs') != null && Resilience230.safeErrNum(beZCF, 'retryAfterMs') > 0 ? Math.min(Resilience230.safeErrNum(beZCF, 'retryAfterMs'), 300000) : 60000 /* ПDH1546D16-ZEZ02 */)); saveStore(); if (classifyApiError(beZCF, null) === 'rate-limit') autoRefreshPausedUntil = Math.max(autoRefreshPausedUntil || 0, Date.now() + (Resilience230.safeErrNum(beZCF, 'retryAfterMs') != null && Resilience230.safeErrNum(beZCF, 'retryAfterMs') >= 0 ? Math.min(Resilience230.safeErrNum(beZCF, 'retryAfterMs'), 300000) : 30000 /* ПDH1546D16-ZEZ02 */)); } // ПDH1149D16-ZCF02 ошибка телом — fail-кэш и пауза лимита, как транспортная
+    else if (id.data?.achievement_sections) {
       const secs = {};
-      for (const [kk, v] of Object.entries(id.data.achievement_sections)) { const ckZL = String(kk).trim().toLowerCase(); if (!Object.hasOwn(secs, ckZL) || !(secs[ckZL] && secs[ckZL].name && secs[ckZL].name !== ckZL)) secs[ckZL] = { name: (v && v.name) || ckZL, order: (v && typeof v.order === 'number' ? v.order : 999) }; } // ПDH1129D15-ZL07 канон ключа раздела при записи
+      for (const [kk, v] of Object.entries(id.data.achievement_sections)) { const ckZL = String(kk).trim().toLowerCase(); if (!Object.hasOwn(secs, ckZL) || !(secs[ckZL]?.name && secs[ckZL].name !== ckZL)) secs[ckZL] = { name: (v?.name) || ckZL, order: (v && typeof v.order === 'number' ? v.order : 999) }; } // ПDH1129D15-ZL07 канон ключа раздела при записи
       // П25CB-OL02: пустой/явно частичный ответ хороший кэш не затирает.
       const prevSecsCount = store.achSections && store.achSectionsRegion === region && store.achSectionsLang === sectionsLang ? Object.keys(store.achSections).length : 0; // SJ03 prev только тот же регион+язык
       // П26EA-TV05: любое сокращение разделов против кэша — частичный ответ.
@@ -8044,7 +8042,7 @@ async function fetchAchievementsMetaFresh(key, region) {
   const metaLang = wgLanguage(); // DH1619-KF01: язык захвачен до запроса, метка кэша — та же константа
   const body = await fetchJson(wgBase(region) + '/wotb/encyclopedia/achievements/?application_id=' + encodeURIComponent(key) + '&language=' + metaLang + '&fields=achievement_id,name,description,condition,image,image_big,section,order,options', 15000); // DH1029-EV03
   const d = parseJsonSafe(body);
-  if (!d || d.status !== 'ok' || !d.data) throw wgApiBodyError(d, 'энциклопедия наград'); // ППЕРФ230
+  if (d?.status !== 'ok' || !d.data) throw wgApiBodyError(d, 'энциклопедия наград'); // ППЕРФ230
   const raw = Array.isArray(d.data) ? d.data : Object.values(d.data);
   const meta = Object.create(null); /* DH1749D16-ZGD14 словарь без прототипа */
   for (const a of raw) { const achIdZGD = a && typeof a.achievement_id === 'string' ? a.achievement_id.trim() : ''; if (!/^[A-Za-z0-9_-]{1,64}$/.test(achIdZGD)) continue; if (Object.hasOwn(meta, achIdZGD)) { meta[achIdZGD] = null; continue; } /* DH1749D16-ZGD14 id валидируется, конфликт дублей — спорная запись, не last-wins */ meta[achIdZGD] = { id: a.achievement_id, name: achNameRu(a.achievement_id, cleanAchName(a.name || a.achievement_id), metaLang), description: (typeof a.description === 'string' ? [...a.description.replace(/[\p{Cc}\p{Cf}\u00ad\u061c\u180e\u2060]/gu, '').trim()].slice(0, 1024).join('') : '') || achDescRu(achIdZGD), condition: (typeof a.condition === 'string' ? [...a.condition.replace(/[\p{Cc}\p{Cf}\u00ad\u061c\u180e\u2060]/gu, '').trim()].slice(0, 512).join('') : '') || (a.description ? achDescRu(achIdZGD) : ''), /* DH1749D16-ZGD14 текстовые поля капится как web 1024/512 */ image: normalizeAchImage(a.image) || normalizeAchImage(achFirstOptionZCA(a.options).image), imageBig: normalizeAchImage(a.image_big) || normalizeAchImage(achFirstOptionZCA(a.options).image_big), optionsImages: achOptionImagesZCA(a.options, normalizeAchImage) /* DH1029-EV03 options + DH1146D16-ZCA04 */, fbImage: Object.hasOwn(ACH_IMG_FALLBACK, a.achievement_id) ? ACH_IMG_FALLBACK[a.achievement_id] : null, fbNetImage: null, section: typeof a.section === 'string' ? [...a.section.replace(/[\p{Cc}\p{Cf}\u00ad\u061c\u180e\u2060]/gu, '').trim()].slice(0, 64).join('') || 'other' : 'other', /* DH1749D16-ZGD14 */ order: (typeof a.order === 'number' && Number.isFinite(a.order) ? a.order : 999) }; }
@@ -8105,7 +8103,7 @@ async function loadAchievementsInner(force) {
     const meta = await fetchAchievementsMeta(k.key, acc.region);
     const body = await fetchJson(wgBase(acc.region) + '/wotb/account/achievements/?application_id=' + encodeURIComponent(k.key) + '&account_id=' + encodeURIComponent(acc.account_id), 12000);
     const d = JSON.parse(body);
-    if (!d || d.status !== 'ok' || !d.data || !d.data[acc.account_id]) throw wgApiBodyError(d, 'награды'); // П25DG-RP06/RP07 тело null — русская ошибка
+    if (d?.status !== 'ok' || !d.data || !d.data[acc.account_id]) throw wgApiBodyError(d, 'награды'); // П25DG-RP06/RP07 тело null — русская ошибка
     const row = d.data[acc.account_id];
     // WG's own client library spells the field 'achievments' in one place
     // and the reference says 'achievements' — accept either.
@@ -8150,7 +8148,7 @@ async function loadAchievementsInner(force) {
       const nsZL = strictZL(maxSeries[idZL]);
       if (nsZL == null || nsZL < prevSeriesByIdZL[idZL]) throw new Error('API вернул неполный ответ наград (серия вида убыла) — сохранённые награды не изменены.');
     }
-    const secsRawZL = store.achSections || {}; const secs = {}; for (const kZL of Object.keys(secsRawZL)) { const ckZL = String(kZL).trim().toLowerCase(); if (!Object.hasOwn(secs, ckZL) || !(secs[ckZL] && secs[ckZL].name)) secs[ckZL] = secsRawZL[kZL]; } // ПDH1129D15-ZL07 старый кэш с Battle тоже находится
+    const secsRawZL = store.achSections || {}; const secs = {}; for (const kZL of Object.keys(secsRawZL)) { const ckZL = String(kZL).trim().toLowerCase(); if (!Object.hasOwn(secs, ckZL) || !(secs[ckZL]?.name)) secs[ckZL] = secsRawZL[kZL]; } // ПDH1129D15-ZL07 старый кэш с Battle тоже находится
     const secFallback = { battle: 1, special: 2, epic: 3, hero: 4, class: 5, series: 6, stage: 7, step: 7, clan: 8, platoon: 9, group: 10, commemorative: 11, memorial: 11, action: 12, title: 13, other: 99 }; const ordQC = (v) => typeof v === 'number' && Number.isFinite(v) && v >= 0 && v <= 10000 ? v : 999; const secOrder = (sid) => { const k = typeof sid === 'string' ? sid.trim().toLowerCase() : sid; return (Object.hasOwn(secs, k) && secs[k] && typeof secs[k].order === 'number' && Number.isFinite(secs[k].order)) ? ordQC(secs[k].order) : (Object.hasOwn(secFallback, k) && secFallback[k] != null ? secFallback[k] : 999); }; /* DH1749D16-ZGD12 hasOwn: наследованные ключи раздела не порядок */ // DH1029-EV04 + ПDH1029D15-YL13 + П29QC29-QC01 order раздела 0..10000
     const prevAchIds = (store.achievements && snapshotOwnerOkYU(store.achievements, acc) && Array.isArray(store.achievements.list)) ? store.achievements.list.map((a) => String(a.id)) : []; // П25CI-PG11 + П25CV-QO03 + ПDH1059D15-YU06
     // DH0824-BV09: строгие целые счётчики; имя без меты — каталожное/
@@ -8279,8 +8277,8 @@ async function refreshStats(force) {
           throw err;
         }
       }
-      const lbt = (light && light.status === 'ok' && light.data && light.data[acc.account_id]) ? ((v) => { const n = typeof v === 'string' && /^\d+$/.test(v.trim()) ? Number(v.trim()) : v; return Number.isSafeInteger(n) && n * 1000 >= Date.UTC(2014, 0, 1) && n * 1000 <= Date.now() + 300000 ? n : null; })(light.data[acc.account_id].last_battle_time) : null; /* DH1749D16-ZGD05 лёгкое время диапазоном полного пути [2014, сейчас+5мин], битое — null без вечного тяжёлого цикла */
-      const lightNick = cleanAccountNickname(light && light.data && light.data[acc.account_id] && light.data[acc.account_id].nickname);
+      const lbt = (light && light.status === 'ok' && light.data?.[acc.account_id]) ? ((v) => { const n = typeof v === 'string' && /^\d+$/.test(v.trim()) ? Number(v.trim()) : v; return Number.isSafeInteger(n) && n * 1000 >= Date.UTC(2014, 0, 1) && n * 1000 <= Date.now() + 300000 ? n : null; })(light.data[acc.account_id].last_battle_time) : null; /* DH1749D16-ZGD05 лёгкое время диапазоном полного пути [2014, сейчас+5мин], битое — null без вечного тяжёлого цикла */
+      const lightNick = cleanAccountNickname(light?.data?.[acc.account_id] && light.data[acc.account_id].nickname);
       if (lightNick && lightNick !== acc.nickname && myGen === refreshGen && accGen === accountGen && store.account && store.account.account_id === acc.account_id) { // П23AW-EB01: старый лёгкий ответ ник не возвращает
         acc.nickname = lightNick;
         store.settings.nickname = lightNick;
@@ -8305,7 +8303,7 @@ async function refreshStats(force) {
     } catch (e) {
       // П23AY-EG02: rate-limit/auth лёгкой проверки — в общий catch
       // (пауза/retry/честная ошибка), полный запрос не идёт следом.
-      const lightKind = (e && e.lightKind) || classifyError(e, null).kind;
+      const lightKind = (e?.lightKind) || classifyError(e, null).kind;
       if (['rate-limit', 'auth', 'network', 'timeout', 'parse', 'server', 'maintenance'].includes(lightKind)) throw e; // П26EJ-UV06: лёгкая проверка доказала недоступность — полный запрос того же цикла не идёт
       noteSwallowedError(e); /* прочий сбой лёгкого — полный путь ниже */
     }
@@ -8364,7 +8362,7 @@ async function refreshStats(force) {
         const entry = { accountId: acc.account_id, region: acc.region || null, /* П28JP-KA05 владелец боя API */ at: new Date().toISOString(), battles: k, damage: d, wins: w, losses: lossesCD, draws: lossesCD != null && w != null ? Math.max(0, k - w - lossesCD) : null, source: 'api', tank: '', careerBattles: store.career.regularBattles, lastBattleTime: store.career.lastBattleTime ? Math.round(store.career.lastBattleTime / 1000) : null, late: late || !freshBattle || undefined, // П25CY-QZ01
           frags: k === 1 ? Pm228.honestDelta(store.career.frags, prev.frags).value : null, contradiction: bv.contradiction || undefined,
           xp: k === 1 ? Pm228.honestDelta(store.career.xp, prev.xp).value : null };
-        const prevMaxDmgNH = Math.max(computeBattleRecords().recordDamage || 0, Number.isSafeInteger(prev && prev.recordDamage) && prev.recordDamage >= 0 && prev.recordDamage <= 50000 ? prev.recordDamage : 0); /* П28NH28DH NH01 база рекорда до боя: журнал одиночных + maxBattleDamage + карьера */ setStoreField('battleHistory', (store.battleHistory || []).concat([entry])); try { a13svc().reconcileApiBattle(entry); } catch (e) { console.log('[a13] reconcile: ' + (e && e.message)); } setStoreField('sessionSnapshot', WgAccuracy.sessionSnapshot(store.session, store.career)); trackingDirty = true; trackingDirtyGen += 1; if (WidgetSessionSync.pushPlan({ kind: 'battle-recorded', source: 'career' }).refreshTanks) refreshTracking(true).catch((e) => { noteSwallowedError(e); }); // СИНХ230: немедленный push танков после боя, опрос — страховка
+        const prevMaxDmgNH = Math.max(computeBattleRecords().recordDamage || 0, Number.isSafeInteger(prev?.recordDamage) && prev.recordDamage >= 0 && prev.recordDamage <= 50000 ? prev.recordDamage : 0); /* П28NH28DH NH01 база рекорда до боя: журнал одиночных + maxBattleDamage + карьера */ setStoreField('battleHistory', (store.battleHistory || []).concat([entry])); try { a13svc().reconcileApiBattle(entry); } catch (e) { console.log('[a13] reconcile: ' + (e?.message)); } setStoreField('sessionSnapshot', WgAccuracy.sessionSnapshot(store.session, store.career)); trackingDirty = true; trackingDirtyGen += 1; if (WidgetSessionSync.pushPlan({ kind: 'battle-recorded', source: 'career' }).refreshTanks) refreshTracking(true).catch((e) => { noteSwallowedError(e); }); // СИНХ230: немедленный push танков после боя, опрос — страховка
         pruneOldData();
         let record = false;
         if (k === 1) {
@@ -8398,7 +8396,7 @@ async function refreshStats(force) {
         // сессии не считается от нуля карьеры (паритет sessionStats).
         const dmg0 = sesBase.baseDamage == null || prevDd == null ? null : Math.max(sesBase.damage || 0, prevDd - sesBase.baseDamage); // П30VJ03
         const dmg1 = sesBase.baseDamage == null || curDd == null ? null : Math.max(sesBase.damage || 0, curDd - sesBase.baseDamage); // П30VJ03
-        const popupShownED = !lateBattle ? showBattleToast({ battleId: store.lastBattle.id, win: store.lastBattle.win, loss: lossesCD === 1, accountId: acc.account_id, battles: k, /* П28NH28DH NH02 владелец и исход финала */ /* П25CY-QZ01 попап только свежий */ damage: store.lastBattle.damage, totalDamage: d, tank: '', record, sessionRecord: k === 1 && PopupCard.isSessionRecord((store.battleHistory || []).slice(0, -1).filter((e) => e && e.battles === 1 && (!store.session || !store.session.startedAt || e.at >= store.session.startedAt)).map((e) => e.damage), d), winStreak: Celebrate.currentWinStreak(store.battleHistory), frags: Pm228.honestDelta(store.career.frags, prev.frags).value, xp: Pm228.honestDelta(store.career.xp, prev.xp).value, sesWinrateBefore: tb0 && tw0 != null ? Pm228.honestPct(tw0, tb0).value : null, sesWinrateAfter: tb1 && tw1 != null ? Pm228.honestPct(tw1, tb1).value : null, sesAvgDamageBefore: tb0 && dmg0 != null && dmg0 <= Math.max(20000 * tb0, 50000) ? Math.round(dmg0 / tb0) : null, sesAvgDamageAfter: tb1 && dmg1 != null && dmg1 <= Math.max(20000 * tb1, 50000) ? Math.round(dmg1 / tb1) : null /* П25BY-OB03: края 99,99/0,01 и кап среднего 20000/бой, как sessionStats */  }) : false; /* П26ED-UE02 */
+        const popupShownED = !lateBattle ? showBattleToast({ battleId: store.lastBattle.id, win: store.lastBattle.win, loss: lossesCD === 1, accountId: acc.account_id, battles: k, /* П28NH28DH NH02 владелец и исход финала */ /* П25CY-QZ01 попап только свежий */ damage: store.lastBattle.damage, totalDamage: d, tank: '', record, sessionRecord: k === 1 && PopupCard.isSessionRecord((store.battleHistory || []).slice(0, -1).filter((e) => e && e.battles === 1 && (!store.session?.startedAt || e.at >= store.session.startedAt)).map((e) => e.damage), d), winStreak: Celebrate.currentWinStreak(store.battleHistory), frags: Pm228.honestDelta(store.career.frags, prev.frags).value, xp: Pm228.honestDelta(store.career.xp, prev.xp).value, sesWinrateBefore: tb0 && tw0 != null ? Pm228.honestPct(tw0, tb0).value : null, sesWinrateAfter: tb1 && tw1 != null ? Pm228.honestPct(tw1, tb1).value : null, sesAvgDamageBefore: tb0 && dmg0 != null && dmg0 <= Math.max(20000 * tb0, 50000) ? Math.round(dmg0 / tb0) : null, sesAvgDamageAfter: tb1 && dmg1 != null && dmg1 <= Math.max(20000 * tb1, 50000) ? Math.round(dmg1 / tb1) : null /* П25BY-OB03: края 99,99/0,01 и кап среднего 20000/бой, как sessionStats */  }) : false; /* П26ED-UE02 */
         if (!lateBattle) notifyAfterBattle(store.lastBattle, popupShownED); // П25CY-QZ01: поздний бой без OS-тоста
         // External AI analysis for a fresh single battle (fire-and-forget;
         // local analysis always works, external is best-effort).
@@ -8437,7 +8435,7 @@ async function refreshStats(force) {
       const raMs = Resilience230.safeErrNum(store.lastApiError, 'retryAfterMs') != null ? Math.min(Math.max(Resilience230.safeErrNum(store.lastApiError, 'retryAfterMs'), 0), NetFetch.RETRY_AFTER_CAP_MS) : 30000 /* ПDH1546D16-ZEZ02 */; // П27HP-ZE07
       autoRefreshPausedUntil = Math.max(autoRefreshPausedUntil || 0, Date.now() + raMs);
     }
-    if (store.lastApiError && store.lastApiError.retryable) scheduleStatsRetry(); if (store.lastApiError && ['server', 'maintenance', 'auth'].includes(apiErrorNewKind(store.lastApiError))) probeMaintenance(apiErrorNewKind(store.lastApiError)).catch((e) => logAppError('WG-PROBE', e && e.message));
+    if (store.lastApiError?.retryable) scheduleStatsRetry(); if (store.lastApiError && ['server', 'maintenance', 'auth'].includes(apiErrorNewKind(store.lastApiError))) probeMaintenance(apiErrorNewKind(store.lastApiError)).catch((e) => logAppError('WG-PROBE', e?.message));
     return { ok: false, reason: 'api-error', message: 'Не удалось обновить: ' + scrubErrorText(e) + ((() => { const d = store.lastFetchAt ? new Date(store.lastFetchAt) : null; return d && isFinite(d.getTime()) && d.getTime() > 0 ? '. Показаны данные от ' + d.toLocaleDateString('ru-RU') + ' ' + d.toLocaleTimeString('ru-RU') + '.' : '. Сохранённых данных пока нет.'; })()) };
   } finally { if (myGen === refreshGen) { apiInFlight = false; if (statsPendingForce) { const __qpGen = statsPendingForceGen; statsPendingForce = false; if (__qpGen === accountGen) refreshStats(true).catch((e) => { noteSwallowedError(e); }); } } } // СВЕЖЕСТЬ230 + П25CV-QP01 отложенный force сразу после полёта, смена аккаунта очередь гасит
 }
@@ -8456,12 +8454,12 @@ let wgOffline = false;
 let probeErrorAtZBM = null; let probeAccountGenZBM = -1; let probeKeyHashZBM = ''; /* DH1106D16-ZBM05 тождество ошибки пробы */
 const probeMaintenance = WgAccuracy.createMaintenanceProber({ fetchText: (url, ms) => fetchJson(url, ms), buildUrl: () => { probeErrorAtZBM = store.lastApiError ? store.lastApiError.at : null; probeAccountGenZBM = accountGen; probeKeyHashZBM = apiKeyHash230(); return wgBase(store.account ? store.account.region : (store.settings.region || 'eu')) + '/wotb/encyclopedia/info/?application_id=' + encodeURIComponent((store.settings.apiKey || '').trim()); }, onVerdict: (v) => { if (store.lastApiError && store.lastApiError.at === probeErrorAtZBM && accountGen === probeAccountGenZBM && apiKeyHash230() === probeKeyHashZBM) { store.lastApiError.probe = v; if (['maintenance', 'bad-key', 'network', 'rate-limit'].includes(v.verdict)) store.lastApiError.messageRu = v.label; saveStore(); broadcast(); } } }); // П5 п.97
 function recordApiError(method, data, err) {
-  const e = (data && data.error) || {};
+  const e = (data?.error) || {};
   const kind = classifyApiError(err, data);
   const ce = classifyError(err, data); // 2.2.6 (D-M1-fix, п.102): ЕДИНЫЙ классификатор — kind/messageRu для UI берутся отсюда
-  const msg = data ? wgApiErrorMessage(data, 'статистика') : (API_ERROR_KIND_TEXT[kind] + ': ' + (err && err.message ? err.message : 'ошибка сети'));
+  const msg = data ? wgApiErrorMessage(data, 'статистика') : (API_ERROR_KIND_TEXT[kind] + ': ' + (err?.message ? err.message : 'ошибка сети'));
   const retryable = (ce.kind === 'network' || ce.kind === 'timeout' || ce.kind === 'server' || ce.kind === 'rate-limit' || ce.kind === 'maintenance' || ce.kind === 'parse');
-  setStoreField('lastApiError', { at: new Date().toISOString(), method, kind, newKind: ce.kind, code: (e.code != null ? String(e.code) : (err && err.code ? String(err.code) : '')), message: msg, messageRu: ce.messageRu, retryable, retryAfterMs: Resilience230.safeErrNum(err, 'retryAfterMs') != null && Resilience230.safeErrNum(err, 'retryAfterMs') >= 0 ? Resilience230.safeErrNum(err, 'retryAfterMs') : null /* ПDH1546D16-ZEZ02 */ /* П23BF-FC11: явный Retry-After 0 сохраняется */ }); // 2.2.6 (D-M1, R-WG-02): Retry-After от WG — для scheduleStatsRetry
+  setStoreField('lastApiError', { at: new Date().toISOString(), method, kind, newKind: ce.kind, code: (e.code != null ? String(e.code) : (err?.code ? String(err.code) : '')), message: msg, messageRu: ce.messageRu, retryable, retryAfterMs: Resilience230.safeErrNum(err, 'retryAfterMs') != null && Resilience230.safeErrNum(err, 'retryAfterMs') >= 0 ? Resilience230.safeErrNum(err, 'retryAfterMs') : null /* ПDH1546D16-ZEZ02 */ /* П23BF-FC11: явный Retry-After 0 сохраняется */ }); // 2.2.6 (D-M1, R-WG-02): Retry-After от WG — для scheduleStatsRetry
   // 2.2.6 (D-M1, п.103; исправлено D-M1-fix): офлайн — ТОЛЬКО когда
   // WG реально недоступен (нет сети / таймаут / сервер). Плохой ключ,
   // лимит, парс-ошибка и 404 офлайн НЕ ставят: иначе баннер «Нет
@@ -8527,7 +8525,7 @@ function scheduleStatsRetry(delayOverrideMs) {
 // один раз из app.whenReady; scheduleStatsRetry сам считает
 // остаток ожидания по persisted refreshRetryAt.
 function restoreStatsRetryAfterRestart() {
-  if (store.lastApiError && store.lastApiError.retryable && (store.refreshRetryAt || store.refreshRetryAttempt)) {
+  if (store.lastApiError?.retryable && (store.refreshRetryAt || store.refreshRetryAttempt)) {
     scheduleStatsRetry();
   }
 }
@@ -8540,7 +8538,7 @@ let lastTankStatsSnapshot = null; // 2.2.8: прошлый снимок tanks/st
 const tankStatsInFlight = new Map(); // П25CJ-PH01: один in-flight tanks/stats на аккаунт+регион
 async function fetchTankStats(account, key, opts) {
   const keyHash = Diagnostics.sha256Hex(String(key || '')).slice(0, 16); // П25CQ-QB03
-  const inFlightKey = String(account && account.region) + ':' + String(account && account.account_id) + ':' + (opts && opts.freshMastery ? 'fresh' : 'std') + ':' + keyHash;
+  const inFlightKey = String(account?.region) + ':' + String(account?.account_id) + ':' + (opts?.freshMastery ? 'fresh' : 'std') + ':' + keyHash;
   const pendingTankStats = tankStatsInFlight.get(inFlightKey);
   if (pendingTankStats) return pendingTankStats;
   const p = fetchTankStatsOnce(account, key, opts);
@@ -8568,14 +8566,14 @@ async function fetchTankStatsOnce(account, key, opts) {
     const body = await fetchJson(wgBase(account.region) + '/wotb/tanks/stats/?application_id=' + encodeURIComponent(key) + '&account_id=' + account.account_id + '&fields=' + fields, 15000);
     let d;
     try { d = JSON.parse(body); } catch (e) { throw new Error('API вернуло непонятный ответ (не JSON) — попробуйте ещё раз.'); }
-    if (!d || d.status !== 'ok') {
-      const emsg = d && d.error ? String(typeof d.error === 'string' ? d.error : d.error.message || '').trim().toUpperCase() : ''; // П25DG-RP01
+    if (d?.status !== 'ok') {
+      const emsg = d?.error ? String(typeof d.error === 'string' ? d.error : d.error.message || '').trim().toUpperCase() : ''; // П25DG-RP01
       const ecode = d && d.error && d.error.code != null ? String(d.error.code) : '';
       if ((emsg === 'INVALID_FIELDS' || emsg === 'INVALID_FIELD' || ecode === '422') && fields !== TANK_STATS_FIELDS_MIN) {
         fields = fields === TANK_STATS_FIELDS_FULL ? TANK_STATS_FIELDS_NO_TIME : TANK_STATS_FIELDS_MIN;
         continue;
       }
-      if (/^REQUEST_LIMIT_EXCEEDED(_[A-Z0-9]+)*$/.test(emsg)) { const raRaw = d.error && d.error.retry_after; /* П29RR29-RR01 суффикс кода — тот же лимит */ const raSecNE = typeof raRaw === 'number' ? raRaw : typeof raRaw === 'string' && /^\d+(\.\d+)?$/.test(raRaw.trim()) ? Number(raRaw.trim()) : NaN; const raMs = Number.isFinite(raSecNE) && raSecNE >= 0 ? Math.min(raSecNE * 1000, NetFetch.RETRY_AFTER_CAP_MS) : 30000; /* П28NE28-NE03 битый retry_after — пол 30 с, не явный ноль */ autoRefreshPausedUntil = Math.max(autoRefreshPausedUntil || 0, Date.now() + raMs); if (attempt < 3) { await new Promise((r) => setTimeout(r, Math.max(raMs, jitteredDelay(WG_RATE_LIMIT_DELAYS_MS[attempt] || 30000)))); continue; /* П29RR29-RR01 сон не короче retry_after тела */ } } // П27EX-VP07 + П27HP-ZE07/П27HO-ZE07 лимит в теле: пауза по явному retry_after, пол 30 с только без него
+      if (/^REQUEST_LIMIT_EXCEEDED(_[A-Z0-9]+)*$/.test(emsg)) { const raRaw = d.error?.retry_after; /* П29RR29-RR01 суффикс кода — тот же лимит */ const raSecNE = typeof raRaw === 'number' ? raRaw : typeof raRaw === 'string' && /^\d+(\.\d+)?$/.test(raRaw.trim()) ? Number(raRaw.trim()) : NaN; const raMs = Number.isFinite(raSecNE) && raSecNE >= 0 ? Math.min(raSecNE * 1000, NetFetch.RETRY_AFTER_CAP_MS) : 30000; /* П28NE28-NE03 битый retry_after — пол 30 с, не явный ноль */ autoRefreshPausedUntil = Math.max(autoRefreshPausedUntil || 0, Date.now() + raMs); if (attempt < 3) { await new Promise((r) => setTimeout(r, Math.max(raMs, jitteredDelay(WG_RATE_LIMIT_DELAYS_MS[attempt] || 30000)))); continue; /* П29RR29-RR01 сон не короче retry_after тела */ } } // П27EX-VP07 + П27HP-ZE07/П27HO-ZE07 лимит в теле: пауза по явному retry_after, пол 30 с только без него
       throw wgApiBodyError(d, 'статистика танков');
     }
     // ПDX6-wgapi: вердикт схемы гейтит приём tanks/stats, как
@@ -8677,7 +8675,7 @@ const tankMasteryInFlight = new Map(); // ключ пары -> promise карт�
    старейших без активных запросов. */
 const tankMasteryKnownPairs = new Map();
 const MASTERY_KNOWN_PAIRS_CAP = 512;
-function masteryPairKey(account) { return String(account && account.account_id) + ':' + ((account && account.region) || 'eu'); }
+function masteryPairKey(account) { return String(account?.account_id) + ':' + ((account?.region) || 'eu'); }
 function noteMasteryKnownPair(account, atMs) {
   const key = masteryPairKey(account);
   tankMasteryKnownPairs.delete(key);
@@ -8708,13 +8706,13 @@ async function fetchTankMasteryMap(account, key, opts) {
   // tank_id на 200+ танках обрезался/таймаутил, а пустой ответ кэшировался
   // как известный на час.
   const now = Date.now();
-  const rawIds = (opts && Array.isArray(opts.tankIds) ? opts.tankIds : (store.topTanks || []).map((t) => t && t.tankId));
+  const rawIds = (opts && Array.isArray(opts.tankIds) ? opts.tankIds : (store.topTanks || []).map((t) => t?.tankId));
   const ids = [...new Set(rawIds.map(Number).filter((n) => Number.isSafeInteger(n) && n > 0))];
   const sameAccount = tankMasteryCache && tankMasteryCache.accountId === account.account_id && tankMasteryCache.region === (account.region || 'eu');
   const checked = sameAccount && tankMasteryCache.checked ? tankMasteryCache.checked : {};
   const cachedMap = sameAccount ? tankMasteryCache.map : {};
   if (!ids.length) return Object.assign({}, cachedMap); // без id честно не запрашиваем всё
-  const fresh = !!(opts && opts.freshMastery);
+  const fresh = !!(opts?.freshMastery);
   const toFetch = ids.filter((id) => fresh || !checked[id] || !(now - checked[id] >= 0 && now - checked[id] <= 3600000));
   if (!toFetch.length) {
     lastMasteryFetchOk = true;
@@ -8751,7 +8749,7 @@ async function fetchTankMasteryMapNetwork(account, key, now, ids, toFetch, cache
         // П25CQ-QB08: нет строки аккаунта — не «знаков нет»: пакет не
         // проверен, пустая карта известной не кэшируется.
         failedBatches += 1;
-        lastErr = (d && d.error && (d.error.message || d.error.code)) || 'API вернул неполный ответ знаков';
+        lastErr = (d?.error && (d.error.message || d.error.code)) || 'API вернул неполный ответ знаков';
         batches.push({ n: chunk.length, ok: false, entries: 0, error: String(lastErr) });
         // П25DG-RP04: лимит/ключ телом ответа прерывают остальные пакеты и ставят паузу.
         const bodyKind = classifyApiError(null, d);
@@ -8812,7 +8810,7 @@ async function fetchTankMasteryMapNetwork(account, key, now, ids, toFetch, cache
       batches.push({ n: chunk.length, ok: true, entries: list.length, error: null });
     } catch (e) {
       failedBatches += 1;
-      lastErr = (e && e.message) || 'ошибка сети';
+      lastErr = (e?.message) || 'ошибка сети';
       batches.push({ n: chunk.length, ok: false, entries: 0, error: String(lastErr) });
       // П25DG-RP04: лимит/ключ/5xx прерывают остальные пакеты того же вызова;
       // лимит ставит общую паузу автообновления (Retry-After, потолок 5 мин).
@@ -8868,7 +8866,7 @@ async function fetchTankMeta(account, key, tankIds, opts) {
     idsSJ.push(n);
   }
   const flightKeySJ =
-    String((account && account.region) || '') + '|' + wgLanguage() + '|' + apiKeyHash230(key) + '|' + idsSJ.slice().sort((a, b) => a - b).join(','); // DH0824D16-ZJ02 поколение ключа WG в ключе склейки: смена ключа в полёте не делит чужой запрос
+    String((account?.region) || '') + '|' + wgLanguage() + '|' + apiKeyHash230(key) + '|' + idsSJ.slice().sort((a, b) => a - b).join(','); // DH0824D16-ZJ02 поколение ключа WG в ключе склейки: смена ключа в полёте не делит чужой запрос
   if (tankMetaInFlight.has(flightKeySJ)) return tankMetaInFlight.get(flightKeySJ);
   const genSJ = ++tankMetaGenSeqSJ;
   for (const id of idsSJ) tankMetaSlotGenSJ.set(String(id), genSJ);
@@ -8886,7 +8884,7 @@ async function fetchTankMetaInnerSJ06(account, key, tankIds, slotGenSJ, opts) {
   // аккаунта; запись другого языка/региона (и legacy без штампов)
   // не принимается и пере-запрашивается с language=.
   const metaLang = wgLanguage();
-  const metaRegion = (account && account.region) || null;
+  const metaRegion = (account?.region) || null;
   const metaStampOk = (m) => !!m && m.lang === metaLang && m.region === metaRegion;
   const cache = store.tankMeta || (setStoreField('tankMeta', {}));
   const out = {};
@@ -8987,7 +8985,7 @@ async function fetchTankMetaInnerSJ06(account, key, tankIds, slotGenSJ, opts) {
   let metaEmptyBatchStreak = 0; // подряд пустые ok-пакеты энциклопедии
   const metaDeadlineAt = opts && Number.isFinite(opts.deadlineAt) ? opts.deadlineAt : null;
   const metaShouldStop = opts && typeof opts.shouldStop === 'function' ? opts.shouldStop : null;
-  const metaStopped = () => !!(metaShouldStop && metaShouldStop()) || (metaDeadlineAt != null && Date.now() > metaDeadlineAt);
+  const metaStopped = () => !!(metaShouldStop?.()) || (metaDeadlineAt != null && Date.now() > metaDeadlineAt);
   async function fetchMetaBatch(ids, withFields) {
     let ed;
     try {
@@ -8998,11 +8996,11 @@ async function fetchTankMetaInnerSJ06(account, key, tankIds, slotGenSJ, opts) {
       for (const id of ids) metaFetchFailed.add(String(id));
       throw e;
     }
-    if (!ed || ed.status !== 'ok') {
+    if (ed?.status !== 'ok') {
       for (const id of ids) metaFetchFailed.add(String(id));
       // П25CQ-QB04: статус ошибки бросается для классификации стадий.
       const metaErr = wgApiBodyError(ed, 'энциклопедия танков'); // ПDH1149D16-ZCF01
-      if (ed && ed.error && ed.error.message) metaErr.wgErrorMessage = ed.error.message;
+      if (ed?.error?.message) metaErr.wgErrorMessage = ed.error.message;
       throw metaErr;
     }
     // Системно пустой ok-ответ: энциклопедия заявила meta.count больше
@@ -9069,7 +9067,7 @@ async function fetchTankMetaInnerSJ06(account, key, tankIds, slotGenSJ, opts) {
   // Reserve table: fills whatever the encyclopedia did not return
   // (removed/test/event tanks). Written into the cache, so the API is
   // not re-asked for them on the next load.
-  let stillMissing = missing.filter((id) => !out[id] && !(cache[id] && metaStampOk(cache[id]) && cache[id].name && (out[id] = cache[id]))); // SJ06 чужой слот не считается хитом
+  let stillMissing = missing.filter((id) => { if (out[id]) return false; const hit230 = cache[id]; if (hit230 && metaStampOk(hit230) && hit230.name) { out[id] = hit230; return false; } return true; }); // SJ06 чужой слот не считается хитом
   // П29PZ29DH2106-PZ03: fallback — только после стадий 25/100/1 ниже,
   // потерянный в пакете 50 танк перепроверяется энциклопедией.
   // 2.1.9: systemic cause of whole groups of tanks without metadata — one
@@ -9078,10 +9076,10 @@ async function fetchTankMetaInnerSJ06(account, key, tankIds, slotGenSJ, opts) {
   // Re-fetch the remaining ones (only ids NOT in the reserve table —
   // those are genuinely new to the API side): smaller batches first,
   // then one full request without the fields limit.
-  stillMissing = missing.filter((id) => !out[id] && !(cache[id] && metaStampOk(cache[id]) && cache[id].name && (out[id] = cache[id]))); // SJ06 чужой слот не считается хитом
+  stillMissing = missing.filter((id) => { if (out[id]) return false; const hit230 = cache[id]; if (hit230 && metaStampOk(hit230) && hit230.name) { out[id] = hit230; return false; } return true; }); // SJ06 чужой слот не считается хитом
   if (stillMissing.length) {
     await runMetaStage(stillMissing, 25, true);
-    stillMissing = missing.filter((id) => !out[id] && !(cache[id] && metaStampOk(cache[id]) && cache[id].name && (out[id] = cache[id]))); // SJ06 чужой слот не считается хитом
+    stillMissing = missing.filter((id) => { if (out[id]) return false; const hit230 = cache[id]; if (hit230 && metaStampOk(hit230) && hit230.name) { out[id] = hit230; return false; } return true; }); // SJ06 чужой слот не считается хитом
   }
   if (stillMissing.length) {
     // 2.2.6 (D-M1, R-WG-02): последний полный запрос — тоже чанками
@@ -9096,7 +9094,7 @@ async function fetchTankMetaInnerSJ06(account, key, tankIds, slotGenSJ, opts) {
   // honestly writes 'Неизвестный танк' + 'ID <id> · нет данных в
   // энциклопедии', while the tank's battles/winrate/damage still show —
   // those are known from tanks/stats.
-  stillMissing = missing.filter((id) => !out[id] && !(cache[id] && metaStampOk(cache[id]) && cache[id].name && (out[id] = cache[id]))); // SJ06 чужой слот не считается хитом
+  stillMissing = missing.filter((id) => { if (out[id]) return false; const hit230 = cache[id]; if (hit230 && metaStampOk(hit230) && hit230.name) { out[id] = hit230; return false; } return true; }); // SJ06 чужой слот не считается хитом
   if (stillMissing.length) {
     await runMetaStage(stillMissing, 1, false); // П26EA-TV06 все недостающие одиночно, без капа 25
   }
@@ -9106,11 +9104,11 @@ async function fetchTankMetaInnerSJ06(account, key, tankIds, slotGenSJ, opts) {
   // Not written to the cache, so a future table update can resolve them
   // by name. The name stays empty so the renderer keeps the honest
   // 'Неизвестный танк' label (unknown flag = !name).
-  stillMissing = missing.filter((id) => !out[id] && !(cache[id] && metaStampOk(cache[id]) && cache[id].name && (out[id] = cache[id]))); // SJ06 чужой слот не считается хитом
+  stillMissing = missing.filter((id) => { if (out[id]) return false; const hit230 = cache[id]; if (hit230 && metaStampOk(hit230) && hit230.name) { out[id] = hit230; return false; } return true; }); // SJ06 чужой слот не считается хитом
   for (const k of stillMissing) {
     if (FALLBACK_TANK_META[k]) { const m = cleanCachedMeta(Object.assign({}, FALLBACK_TANK_META[k], { source: 'fallback', lang: metaLang, region: metaRegion, cachedAt: Date.now() }), k); if (m) { out[k] = m; cacheWriteSJ(k, m); } }
   }
-  stillMissing = missing.filter((id) => !out[id] && !(cache[id] && metaStampOk(cache[id]) && cache[id].name && (out[id] = cache[id]))); // SJ06 чужой слот не считается хитом
+  stillMissing = missing.filter((id) => { if (out[id]) return false; const hit230 = cache[id]; if (hit230 && metaStampOk(hit230) && hit230.name) { out[id] = hit230; return false; } return true; }); // SJ06 чужой слот не считается хитом
   if (stillMissing.length) {
     for (const id of stillMissing) {
       if (staleMeta[id]) { const sm = cleanCachedMeta(staleMeta[id], id); if (sm) { cacheWriteSJ(id, sm); out[id] = sm; continue; } } /* ПDH1224D16-ZCN02 sweep: сырой fallback отравленной меты убран и в exe */ // П26EA-TV08 + PZ04
@@ -9131,7 +9129,7 @@ function computeTrackingView(curTanks, career) {
   // пометкой preReset, refresh вчерашние бои не воскрешает.
   if (t.preReset) return { startedAt: t.startedAt, nickname: t.nickname, accountId: t.accountId != null ? t.accountId : null, region: t.region || null, preReset: true, rows: [], total: { battles: 0, wins: null, damage: null, winrate: null, preReset: true }, hasBattles: false, contradiction: false, lagging: null, note: 'Танки сессии сбрасываются — база обновляется.', updatedAt: new Date().toISOString(), fieldsV2: !!t.fieldsV2 };
   const identity = { accountId: t.accountId != null ? t.accountId : (store.account ? store.account.account_id : null), region: t.region || null }; // DH1539-JJ05 + П26EK-UZ04 вид подписан регионом базы трекинга, не текущего аккаунта
-  const tv = Pm228.deltaView({ battles: (career && career.regularBattles) || 0, wins: (career && career.wins) || 0, losses: career && career.losses != null ? career.losses : null, damage: (career && career.damageDealt) || 0 }, t.baseTotal); /* DH1206D16-ZCG05 */ // ПМ clamp
+  const tv = Pm228.deltaView({ battles: (career?.regularBattles) || 0, wins: (career?.wins) || 0, losses: career && career.losses != null ? career.losses : null, damage: (career?.damageDealt) || 0 }, t.baseTotal); /* DH1206D16-ZCG05 */ // ПМ clamp
   const total = { battles: tv.battles, wins: tv.wins, damage: tv.damage, winrate: tv.winrate, contradiction: tv.contradiction, contradictionNote: tv.note };
   const rows = [];
   const totalStats = { battles: total.battles, wins: total.wins, damage: total.damage, statsBattles: 0 }; // П23BJ-FG01: знаменатель числителей — бои строк
@@ -9215,14 +9213,14 @@ function computeTrackingView(curTanks, career) {
   // fieldsV2: this snapshot was taken with the full 2.1.7 field set, so
   // the new per-tank metrics are real deltas. Snapshots from older
   // versions lack them — the renderer shows '—' for those columns.
-  const sesStartedMs = store.session && store.session.startedAt ? Date.parse(store.session.startedAt) : NaN; const trkStartedMs = t.startedAt ? Date.parse(t.startedAt) : NaN; const basePartial = Number.isFinite(sesStartedMs) && Number.isFinite(trkStartedMs) && trkStartedMs - sesStartedMs > 120000; // П27HD-XR02 паритет web: база позже сессии — частичное покрытие
+  const sesStartedMs = store.session?.startedAt ? Date.parse(store.session.startedAt) : NaN; const trkStartedMs = t.startedAt ? Date.parse(t.startedAt) : NaN; const basePartial = Number.isFinite(sesStartedMs) && Number.isFinite(trkStartedMs) && trkStartedMs - sesStartedMs > 120000; // П27HD-XR02 паритет web: база позже сессии — частичное покрытие
   return WidgetSessionSync.reconcileTracking({ startedAt: t.startedAt, nickname: t.nickname, ...identity, preReset: !!t.preReset, rows, total, missingTank, hasBattles: total.battles > 0, basePartial, baseNote: basePartial ? 'Таблица танков начата позже сессии: бои до этого момента в таблицу не входят.' : null, contradiction: tv.contradiction || anyRowContradiction || rowsOverTotal || rows.some((r) => r.contradiction), updatedAt: new Date().toISOString(), fieldsV2: !!t.fieldsV2 }); // DH1539-JJ05 СИНХ230 + П27FD-VW06
 }
 const startTrackingInFlightKeys = new Set(); // ПО-230: двойной клик — один старт; ключ ID+регион
 async function startTracking(opts) {
   // opts {account, career, gen, apply:false} — selectAccount/linkWgAccount
   // готовят tracking ДО мутации store и применяют после финального gen-check.
-  const account = (opts && opts.account) || store.account;
+  const account = (opts?.account) || store.account;
   if (!account) return { ok: false, message: 'Сначала выберите аккаунт — найдите игрока по нику или клану.' };
   const k = requireApiKey(); if (!k.ok) return k;
   const normRegionStart = (v) => { const r = typeof v === 'string' ? v.trim().toLowerCase() : ''; return r === 'com' ? 'na' : r || null; };
@@ -9235,7 +9233,7 @@ async function startTracking(opts) {
   // другого региона — не уже идущий трекинг, база перебазируется.
   const normRegion = normRegionStart; // ПDH0626D16-XD08 com→na
   if (!(opts && (opts.force || opts.apply === false)) && store.tracking && String(store.tracking.accountId) === String(account.account_id) && normRegion(store.tracking.region) === normRegion(account.region)) {
-    const sesStartMs = store.session && store.session.startedAt ? Date.parse(store.session.startedAt) : NaN;
+    const sesStartMs = store.session?.startedAt ? Date.parse(store.session.startedAt) : NaN;
     const trkStartMs = store.tracking.startedAt ? Date.parse(store.tracking.startedAt) : NaN;
     // DH1714-LM06: already только при доказанной той же сессии (оба
     // startedAt валидны и трекинг не старше сессии); битый startedAt —
@@ -9244,7 +9242,7 @@ async function startTracking(opts) {
       return { ok: true, already: true, message: 'Отслеживание этой сессии уже идёт — база танков не перебазирована.' };
   }
   const gen = (opts && opts.gen != null) ? opts.gen : accountGen;
-  const career = (opts && opts.career) || store.career || {};
+  const career = (opts?.career) || store.career || {};
   startTrackingInFlightKeys.add(startKey);
   try {
     const tanks = await fetchTankStats(account, k.key);
@@ -9292,7 +9290,7 @@ async function refreshTracking(force) {
   try {
     const tanks = await fetchTankStats(account, k.key);
     if (staleTracking()) return { ok: true, stale: true, view: trackingView };
-    const missing = Object.keys(tanks).filter((id) => !(trackingRef.meta && trackingRef.meta[id]) && ((tanks[id].battles || 0) > ((trackingRef.baseTanks[id] || {}).battles || 0)));
+    const missing = Object.keys(tanks).filter((id) => !(trackingRef.meta?.[id]) && ((tanks[id].battles || 0) > (trackingRef.baseTanks[id]?.battles || 0)));
     if (missing.length) {
       const meta = await fetchTankMeta(account, k.key, missing);
       if (staleTracking()) return { ok: true, stale: true, view: trackingView };
@@ -9303,7 +9301,7 @@ async function refreshTracking(force) {
     const changed = sig(nextView) !== sig(trackingView) || sessionTanksError !== null;
     trackingView = nextView; if (trackingDirtyGen === dirtyGenAtStart) trackingDirty = false; else { trackingPendingForce = true; trackingPendingForceGen = accountGen; } // DH1714-LM01: бой за полёт не гасится чужим завершением
     sessionTanksError = null;
-    lastTrackingFetch = Date.now(); if (changed) { saveStore(); broadcast(); if (trackingView && trackingView.sync && trackingView.sync.lagging === 'career' && WidgetSessionSync.pushPlan({ kind: 'battle-recorded', source: 'tanks' }).refreshCareer) refreshStats(true).catch((e) => { noteSwallowedError(e); }); } // СИНХ230: push в виджет сразу + карьера догоняет без ожидания опроса; ПМ п.4 неизменный вид не транслирует
+    lastTrackingFetch = Date.now(); if (changed) { saveStore(); broadcast(); if (trackingView?.sync && trackingView.sync.lagging === 'career' && WidgetSessionSync.pushPlan({ kind: 'battle-recorded', source: 'tanks' }).refreshCareer) refreshStats(true).catch((e) => { noteSwallowedError(e); }); } // СИНХ230: push в виджет сразу + карьера догоняет без ожидания опроса; ПМ п.4 неизменный вид не транслирует
     return { ok: true, view: trackingView };
   } catch (e) { if (staleTracking()) return { ok: true, stale: true, view: trackingView }; lastTrackingFetch = Date.now(); sessionTanksError = 'Не удалось обновить отслеживание: ' + (e.message || 'ошибка сети'); return { ok: false, reason: 'api-error', message: sessionTanksError }; } // ПDH0506D16-VM01 ошибка ставит троттл, как web MK03: автотик мёртвую сеть не долбит
   finally { trackingInFlight = false; if (trackingPendingForce) { const __pfGen = trackingPendingForceGen; trackingPendingForce = false; if (__pfGen === accountGen) refreshTracking(true).catch((e) => { noteSwallowedError(e); }); } } // DH1714-LM01: отложенный повтор после полёта
@@ -9395,9 +9393,9 @@ async function fetchArrayBufferMain(url, timeoutMs) {
     if (!r.ok) throw new Error('HTTP ' + r.status);
     // ПDH0346D16-UO09: 206/Content-Range — частичный ответ, не полный
     // averages.pb (паритет web fetchArrayBuffer).
-    const rangeUO09 = r.headers && r.headers.get ? r.headers.get('content-range') : null;
+    const rangeUO09 = r.headers?.get ? r.headers.get('content-range') : null;
     if (r.status === 206 || rangeUO09) throw new Error('частичный ответ 206/Content-Range');
-    const len = Number(r.headers && r.headers.get ? r.headers.get('content-length') : NaN);
+    const len = Number(r.headers?.get ? r.headers.get('content-length') : NaN);
     if (Number.isFinite(len) && len > MAX_ARRAY_BUFFER_BYTES) throw new Error('ответ больше лимита 5 МБ');
     if (!r.body || typeof r.body.getReader !== 'function') { const buf = await r.arrayBuffer(); if (buf.byteLength > MAX_ARRAY_BUFFER_BYTES) throw new Error('ответ больше лимита 5 МБ'); return buf; }
     const reader = r.body.getReader(); const chunks = []; let total = 0;
@@ -9412,11 +9410,11 @@ async function fetchArrayBufferMain(url, timeoutMs) {
 // в store.averagesCache (дальше работает обычный 7-дневный кэш),
 // либо null, если файла нет или он не декодируется.
 function loadBundledAverages(now) {
-  if (!P1Features || !P1Features.decodeAveragesPb) return null;
+  if (!P1Features?.decodeAveragesPb) return null;
   try {
     const buf = fs.readFileSync(path.join(__dirname, 'assets', 'offline', 'data', 'averages.pb'));
     const dec = P1Features.decodeAveragesPb(new Uint8Array(buf));
-    if (!dec || !dec.time || !Object.keys(dec.tanks || {}).length) return null;
+    if (!dec?.time || !Object.keys(dec.tanks || {}).length) return null;
     const compact = averagesToCompact(dec);
     const av = averagesFromCompact({ time: compact.time, data: compact.tanks });
     // GI04-230: страж bundledMayReplace — и на память/мету, не только store:
@@ -9473,7 +9471,7 @@ async function loadAverages(force) {
         // П27HP-ZE05: старый dec.time живого ответа не штампуется свежим
         // на 7 дней — повтор через час, как web GI03.
         const decAgeMs = now - (typeof dec.time === 'number' ? dec.time : Date.parse(dec.time));
-        const prevCacheWC = Pm228.normalizeAveragesCache(store.averagesCache); const prevTanksCount = Math.max(averagesMem && averagesMem.tanks ? Object.keys(averagesMem.tanks).length : 0, prevCacheWC ? Object.keys(prevCacheWC.data || prevCacheWC.tanks || {}).length : 0); // ПDH0559D16-WC01 прежний кэш
+        const prevCacheWC = Pm228.normalizeAveragesCache(store.averagesCache); const prevTanksCount = Math.max(averagesMem?.tanks ? Object.keys(averagesMem.tanks).length : 0, prevCacheWC ? Object.keys(prevCacheWC.data || prevCacheWC.tanks || {}).length : 0); // ПDH0559D16-WC01 прежний кэш
         const partialLive = prevTanksCount >= 100 && Object.keys(av.tanks).length < prevTanksCount / 2; // ПDH0559D16-WC01 частичные средние кэш не затирают
         if (partialLive) throw new Error('averages: частичный ответ эталонов отклонён, прежний кэш сохранён');
         if (decAgeMs < -86400000) throw new Error('averages: время эталонов из будущего отклонено'); // ПDH0559D16-WC07
@@ -9504,8 +9502,8 @@ async function loadAverages(force) {
 function maybeLoadAverages() { loadAverages(false).catch((e) => { noteSwallowedError(e); }); }
 // Процентили и «средний игрок» по танкам (п.77/304) — зеркало сайта.
 function computePercentileView(coreStats) {
-  if (!P1Features || !averagesMem || !averagesMem.tanks) return { available: false, rows: [], note: 'Эталонные средние ещё загружаются.' };
-  const rows = coreStats && coreStats.vehicles && Array.isArray(coreStats.vehicles.rows) && coreStats.vehicles.rows.length
+  if (!P1Features || !averagesMem?.tanks) return { available: false, rows: [], note: 'Эталонные средние ещё загружаются.' };
+  const rows = coreStats?.vehicles && Array.isArray(coreStats.vehicles.rows) && coreStats.vehicles.rows.length
     ? coreStats.vehicles.rows
     : (coreStats && Array.isArray(coreStats.topTanks) ? coreStats.topTanks
       : ((vehiclesView && Array.isArray(vehiclesView.rows) && vehiclesView.rows.length)
@@ -9514,7 +9512,7 @@ function computePercentileView(coreStats) {
   rows.forEach((t) => {
     if (!t || !(t.battles >= 10)) return;
     const avg = averagesMem.tanks[tankIconId(t.tankId)]; // П28LO28 LU03: канонический lookup
-    if (!avg || !avg.mu) return;
+    if (!avg?.mu) return;
     const exp = P1Features.expectedPerBattle(avg.mu);
     if (!exp) return;
     const rb = P1Features.rankBar(t.avgDamage, exp.damage, avg.sigma ? avg.sigma.damage_dealt : null, t.battles);
@@ -9592,7 +9590,7 @@ function recordTankSnapshots() {
         return Number.isInteger(n) && n >= 0 && n <= 4 ? n : null;
       };
       const mMarks = [
-        markNum(store.masteryByTank && store.masteryByTank[id]),
+        markNum(store.masteryByTank?.[id]),
         markNum(t.mastery),
       ].filter((x) => x != null);
       // П25CU-QL01: знак без источников не пишется нулём «без знака».
@@ -9656,7 +9654,7 @@ function tankJournalDays() {
       for (const id in cur) {
         const p = prev[id];
         if (!p) continue; // первое появление — baseline, не бои дня
-        const db = ((cur[id] && cur[id].b) || 0) - (p.b || 0);
+        const db = ((cur[id]?.b) || 0) - (p.b || 0);
         if (db > 0) cand.push([db, id]);
       }
       if (cand.length) {
@@ -9683,7 +9681,7 @@ function tankJournalDays() {
 function snapshotsAsWebObject() {
   const out = {};
   (mySnapshots() || []).forEach((e) => {
-    if (!e || !e.date) return;
+    if (!e?.date) return;
     // DH2304-AO7: все поля снимка, как веб и валидатор импорта.
     out[e.date] = { battles: e.regularBattles || 0, wins: e.wins || 0, damage: e.damageDealt || 0,
       winrate: e.winrate != null ? e.winrate : (e.regularBattles ? Pm228.honestPct(e.wins || 0, e.regularBattles).value : null),
@@ -9695,7 +9693,7 @@ function snapshotsAsWebObject() {
 }
 // WN8 общий + по танкам топа (только если averages загружены и есть spotted).
 function computeWn8View(coreStats) { // П8 п.155: WN8 только по собственной таблице expected (чужие expected не используются)
-  try { const rows0 = coreStats && coreStats.vehicles && Array.isArray(coreStats.vehicles.rows) && coreStats.vehicles.rows.length ? coreStats.vehicles.rows : (coreStats && Array.isArray(coreStats.topTanks) ? coreStats.topTanks : ((vehiclesView && Array.isArray(vehiclesView.rows) && vehiclesView.rows.length) ? vehiclesView.rows : (Array.isArray(store.topTanks) ? store.topTanks : []))); return a13svc().wn8View(rows0); } catch (e) { console.log('[a13] wn8: ' + (e && e.message)); return { available: false, overall: { wn8: null }, perTank: [], reason: 'WN8 не посчитался: ' + (e && e.message) }; }
+  try { const rows0 = coreStats?.vehicles && Array.isArray(coreStats.vehicles.rows) && coreStats.vehicles.rows.length ? coreStats.vehicles.rows : (coreStats && Array.isArray(coreStats.topTanks) ? coreStats.topTanks : ((vehiclesView && Array.isArray(vehiclesView.rows) && vehiclesView.rows.length) ? vehiclesView.rows : (Array.isArray(store.topTanks) ? store.topTanks : []))); return a13svc().wn8View(rows0); } catch (e) { console.log('[a13] wn8: ' + (e?.message)); return { available: false, overall: { wn8: null }, perTank: [], reason: 'WN8 не посчитался: ' + (e?.message) }; }
 }
 // ---------- Прогресс: один объект для вкладки «Прогресс» (п.65–83) ----------
 let __histChartCache = null; // П26DJ-SC01
@@ -9707,33 +9705,33 @@ function computeProgressView(coreStats, histIn, percentileIn) {
     recordFrags: c.recordFrags, recordXp: c.recordXp, lastBattleTime: store.lastBattleTime || c.lastBattleTime };
   // ПAL-CV08: тренер/плейлист/зал славы — вся техника, когда загружена;
   // иначе топ-6 с честной подписью области.
-  const topTanks = coreStats && coreStats.vehicles && Array.isArray(coreStats.vehicles.rows) && coreStats.vehicles.rows.length ? coreStats.vehicles.rows : vehiclesView && Array.isArray(vehiclesView.rows) && vehiclesView.rows.length ? vehiclesView.rows : coreStats && Array.isArray(coreStats.topTanks) ? coreStats.topTanks : Array.isArray(store.topTanks) ? store.topTanks : [];
+  const topTanks = coreStats?.vehicles && Array.isArray(coreStats.vehicles.rows) && coreStats.vehicles.rows.length ? coreStats.vehicles.rows : vehiclesView && Array.isArray(vehiclesView.rows) && vehiclesView.rows.length ? vehiclesView.rows : coreStats && Array.isArray(coreStats.topTanks) ? coreStats.topTanks : Array.isArray(store.topTanks) ? store.topTanks : [];
   const tanksScope =
-    topTanks === (coreStats && coreStats.topTanks) || topTanks === store.topTanks
+    topTanks === (coreStats?.topTanks) || topTanks === store.topTanks
       ? 'топ-6 по боям'
       : 'вся загруженная техника';
   const masteryByTank = store.masteryByTank || {};
-  const ses = (coreStats && coreStats.session) || ((typeof sessionStats === 'function') ? sessionStats() : null);
-  const dyn = (coreStats && coreStats.dynamics) || ((typeof computeDynamics === 'function') ? computeDynamics() : null);
+  const ses = (coreStats?.session) || ((typeof sessionStats === 'function') ? sessionStats() : null);
+  const dyn = (coreStats?.dynamics) || ((typeof computeDynamics === 'function') ? computeDynamics() : null);
   // RI01-0026: все девять периодов канона, не молча месяц.
   const periodKey = ['session', 'today', 'week', 'month', 'days60', 'days90', 'year', 'custom', 'all'].includes(store.period) ? store.period : 'month';
   const period = dyn ? dyn[periodKey] : null;
   const periodLabel = { session: 'сессия', today: 'сегодня', week: '7 дней', month: '30 дней', days60: '60 дней', days90: '90 дней', year: 'год', custom: 'произвольный период', all: 'всё время' }[periodKey];
   const periodForCareer = periodKey === 'session' ? (ses && ses.battles > 0 ? { hasData: true, battles: ses.battles, wins: ses.wins, damage: ses.damage, winrate: ses.winrate, avgDamage: ses.avgDamage } : { hasData: false }) : periodKey === 'all' ? { hasData: false } : period; // RI01: сессия — из сессии, «всё время» — сама карьера
   const hist = histIn || __histChartCache; // П26DJ-SC01 посчитан в getState один раз
-  const sessionTanks = coreStats && coreStats.tracking && Array.isArray(coreStats.tracking.rows) ? coreStats.tracking.rows : ((trackingView && Array.isArray(trackingView.rows)) ? trackingView.rows : []);
+  const sessionTanks = coreStats?.tracking && Array.isArray(coreStats.tracking.rows) ? coreStats.tracking.rows : ((trackingView && Array.isArray(trackingView.rows)) ? trackingView.rows : []);
   const coachInput = { career, topTanks, masteryByTank, session: ses, scopeLabel: tanksScope, owner: store.account ? { accountId: store.account.account_id, region: store.account.region } : null }; /* DH1146D16-ZCA01 владелец тренеру */
   let game = null;
   if (GameFeatures) {
     try {
       const playerTanks = {};
-      const rows = coreStats && coreStats.vehicles && Array.isArray(coreStats.vehicles.rows) && coreStats.vehicles.rows.length ? coreStats.vehicles.rows : ((vehiclesView && Array.isArray(vehiclesView.rows) && vehiclesView.rows.length) ? vehiclesView.rows : topTanks);
+      const rows = coreStats?.vehicles && Array.isArray(coreStats.vehicles.rows) && coreStats.vehicles.rows.length ? coreStats.vehicles.rows : ((vehiclesView && Array.isArray(vehiclesView.rows) && vehiclesView.rows.length) ? vehiclesView.rows : topTanks);
       rows.forEach((t) => { if (t && t.tankId != null) playerTanks[String(t.tankId)] = { battles: t.battles || 0, wins: t.wins != null ? t.wins : null /* DH1749D16-ZGD06 */, damage: t.damageTotal != null ? t.damageTotal : (t.damage || 0) }; });
       let averagesByTank = null;
       /* П26EG-UO08: мемо по объекту средних. */
-      if (averagesMem && averagesMem.tanks && averagesByTankCache.src === averagesMem.tanks) {
+      if (averagesMem?.tanks && averagesByTankCache.src === averagesMem.tanks) {
         averagesByTank = averagesByTankCache.value;
-      } else if (averagesMem && averagesMem.tanks) {
+      } else if (averagesMem?.tanks) {
         averagesByTank = {};
         Object.keys(averagesMem.tanks).forEach((id) => {
           const avg = averagesMem.tanks[id];
@@ -9757,13 +9755,13 @@ function computeProgressView(coreStats, histIn, percentileIn) {
   const periodVsCareerBase = P1Features.periodVsCareer(periodForCareer, career);
   const periodVsCareerView = Object.assign({}, periodVsCareerBase, { periodKey, periodLabel, note: periodKey === 'all' ? '«Всё время» — это сама карьера, сравнение периода с карьерой недоступно: выберите срок короче карьеры.' : periodKey === 'session' && !(ses && ses.battles > 0) ? 'В сессии пока нет боёв — сравнение сессии с карьерой появится после первого боя.' : periodVsCareerBase.note });
   return {
-    evolution: Charts228.evolutionFromDays(hist && hist.days ? hist.days.slice(-30) : []), // П25CC-ON03: окно evolution прежнее (30), не календарные 84 // ПГ: дневной ряд ПС, не второй источник из сырых снимков
+    evolution: Charts228.evolutionFromDays(hist?.days ? hist.days.slice(-30) : []), // П25CC-ON03: окно evolution прежнее (30), не календарные 84 // ПГ: дневной ряд ПС, не второй источник из сырых снимков
     performance: P1Features.performanceScore(career),
     coach: P1Features.coachPlan(coachInput),
     milestones: P1Features.milestones({ career, topTanks, lastBattleTime: store.lastBattleTime, owner: store.account ? { accountId: store.account.account_id, region: store.account.region } : null }), /* DH1146D16-ZCA02 */
     masteryProgress: P1Features.masteryProgress(store.masterySnapshots || {}, topTanks.reduce((o, t) => { if (t) o[String(t.tankId)] = t.name; return o; }, {}), store.account ? { accountId: store.account.account_id, region: store.account.region } : null), /* DH1146D16-ZCA02 */
     playlist: P1Features.dailyPlaylist({ career, topTanks, sessionTanks, todayStr: gameDayStr(), scopeLabel: tanksScope, owner: store.account ? { accountId: store.account.account_id, region: store.account.region } : null }), /* DH1146D16-ZCA01 sweep плейлист */
-    consistency: P1Features.consistency(hist && hist.days ? hist.days.slice(-30) : []), // П25CC-ON03: окно consistency прежнее (30)
+    consistency: P1Features.consistency(hist?.days ? hist.days.slice(-30) : []), // П25CC-ON03: окно consistency прежнее (30)
     periodVsCareer: periodVsCareerView,
     wn8: computeWn8View(coreStats),
     percentile: percentileIn !== undefined ? percentileIn : computePercentileView(coreStats), // ПDH0026D16-SH04
@@ -9828,14 +9826,14 @@ async function fetchClanStatsOnce(clanId, region, seq) {
         const info = d.data[aid];
         if (!info || typeof info !== 'object' || Array.isArray(info) || (info.account_id != null && (typeof info.account_id === 'string' && /^\+?\d+$/.test(info.account_id.trim()) /* DH1354D16-ZDR07 +ID как в поиске */ ? Number(info.account_id.trim()) : info.account_id) !== aidNum)) return; // П28OH28DH-OH02 класс: чужая карьера в батче клана не записывается
         seenCareers.add(aidNum);
-        const all = (info.statistics && info.statistics.all) || {};
+        const all = (info.statistics?.all) || {};
         // FQ05-230: счётчики валидируются до записи в careers (целые,
         // неотрицательные, в капах); невозможное — null, не сырой факт.
         const counter = (v, cap) => { const n = typeof v === 'string' && /^\d+$/.test(v.trim()) ? Number(v.trim()) : v; return Number.isSafeInteger(n) && n >= 0 && n <= (cap == null ? 1000000 : cap) ? n : null; }; // П28OH28DH-OH03 десятичная строка — тот же счётчик, мусор null
         const b = counter(all.battles);
         const winsC = counter(all.wins, 1000000);
         const dmgC = b != null ? counter(all.damage_dealt, Math.max(b * 20000, b > 0 ? 50000 : 0)) : null; /* DH0029D17-ZLC02 */
-        careers.push({ account_id: Number(aid), region: clanRegion, nickname: cleanAccountNickname(info.nickname) || ((mem.members.find((m) => m.account_id === aidNum) || {}).nickname || ''), battles: b, /* П28OH28DH-OH05 ник участника из состава */ wins: winsC != null && b != null && winsC <= b ? winsC : null, damage: dmgC,
+        careers.push({ account_id: Number(aid), region: clanRegion, nickname: cleanAccountNickname(info.nickname) || (mem.members.find((m) => m.account_id === aidNum)?.nickname || ''), battles: b, /* П28OH28DH-OH05 ник участника из состава */ wins: winsC != null && b != null && winsC <= b ? winsC : null, damage: dmgC,
           winrate: (b && winsC != null && winsC <= b) ? Pm228.honestPct(winsC, b).value : null, // П25CU-QL03
           avgDamage: b && dmgC != null ? Math.round(dmgC / b) : null,
           survival: (b && counter(all.survived_battles, b) != null) ? Pm228.honestPct(counter(all.survived_battles, b), b).value : null, // П28OH28DH-OH03 строковый счётчик и в процентах
@@ -9855,7 +9853,7 @@ async function fetchClanStatsOnce(clanId, region, seq) {
       const membersOwn = mem && Array.isArray(mem.members) ? mem.members : [];
       const inMembersOwn = ownerIdOwn != null && clanRegion === ownerRegion && membersOwn.some((m) => m && canonIdOwn(m.account_id) === ownerIdOwn);
       if (inMembersOwn) return true;
-      const careerOwn = store && store.career && store.career.clanIdKnown === true && ownerIdOwn != null && canonIdOwn(store.career.accountId) === ownerIdOwn && canonRegOwn(store.career.region) === ownerRegion ? store.career : null;
+      const careerOwn = store?.career && store.career.clanIdKnown === true && ownerIdOwn != null && canonIdOwn(store.career.accountId) === ownerIdOwn && canonRegOwn(store.career.region) === ownerRegion ? store.career : null;
       if (!careerOwn) return null;
       if (canonIdOwn(careerOwn.clanId) !== canonIdOwn(id)) return false;
       const membersCompleteOwn = !(mem && (mem.truncated === true || mem.countMismatch === true || (Number.isSafeInteger(mem.dropped) && mem.dropped > 0)));
@@ -9871,7 +9869,7 @@ async function fetchClanStatsOnce(clanId, region, seq) {
     const expectedMembers = Number.isSafeInteger(mem.expectedMembers) && mem.expectedMembers >= 0 && mem.expectedMembers <= 10000 ? mem.expectedMembers : null;
     const duplicateMembers = Number.isSafeInteger(mem.duplicates) && mem.duplicates > 0 ? mem.duplicates : 0;
     if (seq !== clanStatsSeq) return { ok: false, reason: 'stale', message: 'Запрос клана заменён новым — прежний клан не записан.' };
-    setStoreField('clanStats', { clanId: id, own: ownClan, ownerAccountId, ownerRegion, region: clanRegion, tag: (mem.clan && mem.clan.tag) || '', name: (mem.clan && mem.clan.name) || '', members: mem.members, careers, averages: avg, dropped: droppedMembers, missingCareers, invalidCareers: avg && avg.invalidCareers ? avg.invalidCareers : 0, truncated: truncatedMembers, countMismatch: countMismatchMembers, expectedMembers, duplicates: duplicateMembers, partial: !!partialChunkError, chunkError: partialChunkError ? String(partialChunkError.message || partialChunkError) : null, incomplete: !!partialChunkError || droppedMembers > 0 || missingCareers > 0 || truncatedMembers || countMismatchMembers || duplicateMembers > 0 || !!(avg && avg.invalidCareers > 0), /* П27GM-WS01 */ updatedAt: new Date().toISOString() }); // П26DZ-TQ03 битые счётчики — неполнота
+    setStoreField('clanStats', { clanId: id, own: ownClan, ownerAccountId, ownerRegion, region: clanRegion, tag: (mem.clan?.tag) || '', name: (mem.clan?.name) || '', members: mem.members, careers, averages: avg, dropped: droppedMembers, missingCareers, invalidCareers: avg?.invalidCareers ? avg.invalidCareers : 0, truncated: truncatedMembers, countMismatch: countMismatchMembers, expectedMembers, duplicates: duplicateMembers, partial: !!partialChunkError, chunkError: partialChunkError ? String(partialChunkError.message || partialChunkError) : null, incomplete: !!partialChunkError || droppedMembers > 0 || missingCareers > 0 || truncatedMembers || countMismatchMembers || duplicateMembers > 0 || !!(avg && avg.invalidCareers > 0), /* П27GM-WS01 */ updatedAt: new Date().toISOString() }); // П26DZ-TQ03 битые счётчики — неполнота
     saveStore(); broadcast();
     return { ok: true, stats: store.clanStats };
   } catch (e) { const r = searchCatchError(e, 'статистика клана'); if (r.reason === 'rate-limit') autoRefreshPausedUntil = Math.max(autoRefreshPausedUntil || 0, r.autoRefreshPausedUntil || 0); return r; } // FQ06-230: reason/пауза 429, не сырой английский текст
@@ -9926,7 +9924,7 @@ async function fetchMedalsFullInner() {
     if (partialEncyclopediaWA)
       throw new Error('API вернул неполный ответ медалей (частичная энциклопедия) — сохранённая коллекция не изменена.');
     const allList = Object.values(all.data || {}).filter((a) => a && typeof a === 'object').filter((a) => a.achievement_id).map((a) => { const opt = achFirstOptionZCA(a.options); /* DH1146D16-ZCA04 */ return { achievement_id: a.achievement_id, name: achNameRu(a.achievement_id, cleanAchName(a.name || a.achievement_id), wgLanguage()), description: a.description || achDescRu(a.achievement_id), condition: a.condition || (a.description ? achDescRu(a.achievement_id) : ''), image: normalizeAchImage(a.image) || normalizeAchImage(a.image_big) || normalizeAchImage(opt.image) || normalizeAchImage(opt.image_big) || (Object.hasOwn(ACH_IMG_FALLBACK, a.achievement_id) ? ACH_IMG_FALLBACK[a.achievement_id] : null), section: a.section || 'other', order: (typeof a.order === 'number' && Number.isFinite(a.order) ? a.order : 999), optionsImages: achOptionImagesZCA(a.options, normalizeAchImage) }; }); // DH1029-EV02/EV03 + DH1146D16-ZCA04
-    if (!own.data || !own.data[accId]) throw new Error('API вернул неполный ответ медалей — сохранённая коллекция не изменена.'); // П25CQ-QB06
+    if (!own.data?.[accId]) throw new Error('API вернул неполный ответ медалей — сохранённая коллекция не изменена.'); // П25CQ-QB06
     const ownRow = own.data[accId];
     // П27FI-WA03: форма строки аккаунта и owned валидируется до записи:
     // мусорная строка — не коллекция «ничего не получено» поверх прежней.
@@ -9941,7 +9939,7 @@ async function fetchMedalsFullInner() {
     // с дедуплицированными прежними строками (имя+описание), иначе ремонт
     // навсегда блокировал бы обновление как «частичную энциклопедию».
     const prevRowsWA = prevCollWA && Array.isArray(prevCollWA.allRows) ? prevCollWA.allRows : prevCollWA && Array.isArray(prevCollWA.rows) ? prevCollWA.rows : null;
-    const prevDedupWA = prevRowsWA && prevRowsWA.length ? (() => { const seen = new Map(); const out = []; const stub = (d) => /точное условие показывает энциклопедия/.test(d); for (const r of prevRowsWA) { if (!r || typeof r !== 'object') continue; const name = typeof r.name === 'string' && r.name.trim() ? r.name.trim() : null; const desc = typeof r.description === 'string' ? r.description.trim() : ''; const cands = name ? seen.get(name) || [] : []; const hit = cands.find((c) => c.desc === desc || stub(c.desc) || stub(desc)); if (hit) { if (stub(hit.desc) && !stub(desc)) hit.desc = desc; continue; } if (name) { cands.push({ desc }); seen.set(name, cands); } out.push(r); } return out; })() : null; // П28LN28 LT05 заглушка алиаса не двоит прежнюю коллекцию
+    const prevDedupWA = prevRowsWA?.length ? (() => { const seen = new Map(); const out = []; const stub = (d) => /точное условие показывает энциклопедия/.test(d); for (const r of prevRowsWA) { if (!r || typeof r !== 'object') continue; const name = typeof r.name === 'string' && r.name.trim() ? r.name.trim() : null; const desc = typeof r.description === 'string' ? r.description.trim() : ''; const cands = name ? seen.get(name) || [] : []; const hit = cands.find((c) => c.desc === desc || stub(c.desc) || stub(desc)); if (hit) { if (stub(hit.desc) && !stub(desc)) hit.desc = desc; continue; } if (name) { cands.push({ desc }); seen.set(name, cands); } out.push(r); } return out; })() : null; // П28LN28 LT05 заглушка алиаса не двоит прежнюю коллекцию
     const prevOwnedWA = prevDedupWA ? prevDedupWA.filter((r) => r.owned === true || r.count > 0).length : prevCollWA && Number.isSafeInteger(prevCollWA.owned) ? prevCollWA.owned : 0;
     const prevTotalWA = prevDedupWA ? prevDedupWA.length : prevCollWA && Number.isSafeInteger(prevCollWA.total) ? prevCollWA.total : 0;
     const ownedKindsWA = Object.values(owned).filter((v) => v > 0).length;
@@ -9997,7 +9995,7 @@ function saveWatchlist(list, ownerAccountId, ownerRegion) {
   if ((ownerAccountId != null && String(ownerAccountId) !== String(currentOwnerId)) || (ownerRegion != null && String(ownerRegion).trim() !== '' && canonOwnerRegion(ownerRegion) !== currentOwnerRegion))
     return { ok: false, reason: 'account-changed', message: 'Аккаунт сменился во время сохранения вотчлиста.' };
   const rows = Array.isArray(list) ? list : [];
-  const v = P1Features.watchlistValidate(rows.map((e) => ({ account_id: e && e.account_id, accountId: e && e.accountId, nickname: e && e.nickname, name: e && e.name /* П28OT28-OT02 валидация видит оба поля; DH2124D16-ZJA01 обе формы id видны валидатору */, region: e && e.region })));
+  const v = P1Features.watchlistValidate(rows.map((e) => ({ account_id: e?.account_id, accountId: e?.accountId, nickname: e?.nickname, name: e?.name /* П28OT28-OT02 валидация видит оба поля; DH2124D16-ZJA01 обе формы id видны валидатору */, region: e?.region })));
   if (!v.ok) return { ok: false, message: v.error };
   rows.forEach((e) => { if (e && !e.region) e.region = canonRegionHH(store.settings.region) || 'eu'; }); // П27HH-ZA04
   const normalizedRowsHH = normalizeWatchlist(rows);
@@ -10021,7 +10019,7 @@ async function fetchWatchlistStats() {
   watchlistInFlight = true;
   try {
     const byRegion = Object.create(null); // П23AT-DU04
-    list.forEach((e) => { (byRegion[e.region] = byRegion[e.region] || []).push(e.account_id); });
+    list.forEach((e) => { if (!byRegion[e.region]) byRegion[e.region] = []; byRegion[e.region].push(e.account_id); });
     const entries = [];
     const regionErrors = [];
     // П27HP-ZE08: прежние хорошие записи и их дата — сбой региона их не стирает.
@@ -10033,11 +10031,11 @@ async function fetchWatchlistStats() {
       for (const ids of WgAccuracy.chunkIds(byRegion[region])) {
       const body = await fetchJson(wgBase(region) + '/wotb/account/info/?application_id=' + encodeURIComponent(k.key) + '&account_id=' + ids.join(',') + '&fields=nickname,statistics.all.battles,statistics.all.wins,statistics.all.damage_dealt', 15000);
       const d = parseJsonSafe(body);
-      if (!d || d.status !== 'ok') throw wgApiBodyError(d, 'статистика watchlist');
+      if (d?.status !== 'ok') throw wgApiBodyError(d, 'статистика watchlist');
       ids.forEach((aid) => {
-        const info = d.data && d.data[aid];
+        const info = d.data?.[aid];
         if (!info || typeof info !== 'object' || Array.isArray(info) || (info.account_id != null && (typeof info.account_id === 'string' && /^\+?\d+$/.test(info.account_id.trim()) /* DH1354D16-ZDR07 +ID как в поиске */ ? Number(info.account_id.trim()) : info.account_id) !== Number(aid))) { const base0 = list.find((e) => String(e.account_id) === String(aid) && e.region === region) || {}; entries.push({ account_id: Number(aid), nickname: base0.nickname || '—', region, battles: null, wins: null, winrate: null, avgDamage: null, missing: true }); return; } // DH2304-AP11 placeholder + П28OH28DH-OH04 битая/чужая info — missing с известным ником, не свежая запись
-        const all = (info.statistics && info.statistics.all) || {};
+        const all = (info.statistics?.all) || {};
         // П23CM-HM05: счётчики частичного ответа валидируются как в клане.
         const cntW = (v, cap) => { const n = typeof v === 'string' && /^\d+$/.test(v.trim()) ? Number(v.trim()) : v; return Number.isSafeInteger(n) && n >= 0 && n <= cap ? n : null; }; // П28OH28DH-OH03
         const b = cntW(all.battles, 1000000);
@@ -10240,7 +10238,7 @@ function importStatsText(text) {
         ['battles', 'wins', 'damage'].every((k) => Number.isSafeInteger(x[k]) && x[k] >= 0) &&
         x.wins <= x.battles && x.damage <= 50000 * x.battles;
       const ownerId = v.account ? v.account.account_id : (store.account ? store.account.account_id : null);
-      const ownerRegion = v.account && v.account.region ? String(v.account.region).toLowerCase().replace(/^com$/, 'na') : (store.account ? store.account.region : null); // П25CV-QO07
+      const ownerRegion = v.account?.region ? String(v.account.region).toLowerCase().replace(/^com$/, 'na') : (store.account ? store.account.region : null); // П25CV-QO07
       const trRegion = tr && typeof tr.region === 'string' && tr.region ? tr.region.toLowerCase().replace(/^com$/, 'na') : null;
       let trOk = tr && typeof tr === 'object' && !Array.isArray(tr) && cntOk(tr.baseTotal) &&
         tr.baseTanks && typeof tr.baseTanks === 'object' && !Array.isArray(tr.baseTanks) &&
@@ -10327,7 +10325,7 @@ function importStatsText(text) {
     store = before; saveStore(); skipBakNextFlush = true; flushSaveStoreSync(); // EE06-230: откат синхронно, отклонённый импорт не в .bak
     return { ok: false, message: 'Импорт не применён: ' + scrubErrorText(e) };
   }
-  const skippedNames = settingsSkipped.map((x) => (x && x.field ? x.field + (x.reason ? ' (' + x.reason + ')' : '') : String(x))); // П24BG-MT02
+  const skippedNames = settingsSkipped.map((x) => (x?.field ? x.field + (x.reason ? ' (' + x.reason + ')' : '') : String(x))); // П24BG-MT02
   { const replacedZBK08 = [
       ['goals', 'цели заменены', Array.isArray(d.goals) || !!(d.settingsBackup && Array.isArray(d.settingsBackup.goals))],
       ['battleHistory', 'история заменена', Array.isArray(d.battleHistory)],
@@ -10345,7 +10343,7 @@ function importStatsText(text) {
     } } /* DH1054D16-ZBK08 замена меньшим числом названа с числами */
   const appliedSectionsZBK07 = [...new Set([
     ...(d.settingsBackup ? ['настройки'] : []),
-    ...((d.settingsBackup && d.settingsBackup.session) || (Array.isArray(d.present) && d.present.includes('session')) ? ['сессия'] : []),
+    ...((d.settingsBackup?.session) || (Array.isArray(d.present) && d.present.includes('session')) ? ['сессия'] : []),
     ...((d.settingsBackup && Array.isArray(d.settingsBackup.goals)) || Array.isArray(d.goals) ? ['цели'] : []),
     ...(Array.isArray(d.battleHistory) ? ['история боёв'] : []),
     ...(d.career ? ['карьера'] : []),
@@ -10363,15 +10361,15 @@ function importStatsText(text) {
     ...(Array.isArray(d.present) && d.present.includes('masteryByTank') ? ['знаки по танкам'] : []),
     ...(Array.isArray(d.present) && d.present.includes('achievements') ? ['достижения'] : []),
     ...((d.settingsBackup && Array.isArray(d.settingsBackup.sessionBattles)) || Array.isArray(d.sessionBattles) ? ['бои сессии'] : []),
-    ...(Array.isArray(d.present) && d.present.includes('tracking') && !(typeof legacySkippedOut !== 'undefined' && legacySkippedOut.some((x) => String(x).startsWith('отслеживание'))) ? ['трекинг'] : []),
-    ...(Array.isArray(d.present) && d.present.includes('sessionTanksBase') && !(typeof legacySkippedOut !== 'undefined' && legacySkippedOut.some((x) => String(x).startsWith('база танков'))) ? ['база танков сессии'] : []),
+    ...(Array.isArray(d.present) && d.present.includes('tracking') && !(legacySkippedOut?.some((x) => String(x).startsWith('отслеживание'))) ? ['трекинг'] : []),
+    ...(Array.isArray(d.present) && d.present.includes('sessionTanksBase') && !(legacySkippedOut?.some((x) => String(x).startsWith('база танков'))) ? ['база танков сессии'] : []),
     ...(Array.isArray(d.present) && d.present.includes('vehiclesColumns') ? ['колонки техники'] : []),
     ...(Array.isArray(d.present) && d.present.includes('dailyBase') ? ['база дня'] : []),
   ])]; /* DH1054D16-ZBK07 все применённые разделы поименно */
   return { ok: true, account: v.account, battles: Array.isArray(d.battleHistory) && store && Array.isArray(store.battleHistory) ? store.battleHistory.length : null, appliedSections: appliedSectionsZBK07, settingsApplied, /* DH1054D16-ZBK07 истории в файле не было — battles null, не 0 */
     skippedLegacy: typeof legacySkippedOut !== 'undefined' ? legacySkippedOut : [],
     skippedSettings: skippedNames,
-    message: [typeof legacySkippedOut !== 'undefined' && legacySkippedOut.length ? 'Пропущено из старого формата: ' + legacySkippedOut.join(', ') + '.' : '', skippedNames.length ? 'Пропущено из настроек пакета: ' + skippedNames.join(', ') + '.' : '', importNotesEE.length ? importNotesEE.join('. ') + '.' : ''].filter(Boolean).join(' ') }; /* П26EE-UG14 */
+    message: [legacySkippedOut?.length ? 'Пропущено из старого формата: ' + legacySkippedOut.join(', ') + '.' : '', skippedNames.length ? 'Пропущено из настроек пакета: ' + skippedNames.join(', ') + '.' : '', importNotesEE.length ? importNotesEE.join('. ') + '.' : ''].filter(Boolean).join(' ') }; /* П26EE-UG14 */
 }
 // ---------- AI-коуч (п.68): Gemini → DeepSeek → Pollinations → Ollama → локально ----------
 async function askGeminiCoach(prompt, key, timeoutMs) {
@@ -10380,7 +10378,7 @@ async function askGeminiCoach(prompt, key, timeoutMs) {
   let r;
   try {
     r = await postJson('https://generativelanguage.googleapis.com/v1beta/models/gemini-2.0-flash:generateContent', { contents: [{ parts: [{ text: prompt }] }], generationConfig: { maxOutputTokens: 600 } }, { 'Content-Type': 'application/json', 'x-goog-api-key': key }, Math.min(25000, timeoutMs || 25000)); // ПАИК230: ключ в заголовке, не в URL
-  } catch (e) { throw aiStepError(e && e.message === 'timeout' ? 'timeout' : 'network', e && e.message); }
+  } catch (e) { throw aiStepError(e && e.message === 'timeout' ? 'timeout' : 'network', e?.message); }
   if (r.status === 402) throw aiStepError('limit', 'HTTP 402', parseRetryAfterSec(r));
   if (r.status === 429) throw aiStepError('rate-limit', 'HTTP 429', parseRetryAfterSec(r));
   if (r.status === 401 || r.status === 403) throw aiStepError('bad-key', 'HTTP ' + r.status);
@@ -10427,8 +10425,8 @@ async function askOllamaCoach(prompt, timeoutMs) {
     if (!text) throw aiStepError('empty', 'Ollama: пустой ответ');
     return text;
   } catch (e) {
-    if (e && e.reason) throw e;
-    throw aiStepError(e && e.message === 'timeout' ? 'timeout' : 'network', e && e.message);
+    if (e?.reason) throw e;
+    throw aiStepError(e && e.message === 'timeout' ? 'timeout' : 'network', e?.message);
   }
 }
 // ИИ-МАКС230: единая цепочка приказа владельца для коуча и длинных
@@ -10445,7 +10443,7 @@ async function askOpenAiCompatStep(base, model, apiKey, prompt, maxTokens, timeo
   let r;
   try {
     r = await postJson(base, { model, messages: [{ role: 'system', content: 'Ты — тренер по World of Tanks Blitz. Отвечай ' + aiAnswerLang() + ', коротко и по делу. Без символов markdown (без **, без #, без звёздочек). Каждый совет — с конкретной цифрой из данных.' }, { role: 'user', content: prompt }], temperature: 0.7, max_tokens: maxTokens || 900 }, headers, timeoutMs || 60000);
-  } catch (e) { throw aiStepError(e && e.message === 'timeout' ? 'timeout' : 'network', e && e.message); }
+  } catch (e) { throw aiStepError(e && e.message === 'timeout' ? 'timeout' : 'network', e?.message); }
   if (r.status === 402) throw aiStepError('limit', 'HTTP 402', parseRetryAfterSec(r));
   if (r.status === 429) throw aiStepError('rate-limit', 'HTTP 429', parseRetryAfterSec(r));
   if (r.status === 401 || r.status === 403) throw aiStepError('bad-key', 'HTTP ' + r.status);
@@ -10457,14 +10455,14 @@ async function askOpenAiCompatStep(base, model, apiKey, prompt, maxTokens, timeo
        choice[0] валидный choice[1] не заслоняет. DH2206D16-ZJM04
        reasoning/thinking-части в совет не склеиваются. */
     const choiceText = (choice) => {
-      const rc = choice && choice.message ? choice.message.content : null;
+      const rc = choice?.message ? choice.message.content : null;
       return Array.isArray(rc)
         ? rc.map((part) => (part && part.type !== 'reasoning' && part.type !== 'thinking' && typeof part.text === 'string' ? part.text : '')).join('')
         : typeof rc === 'string' ? rc : '';
     };
     const choices = Array.isArray(d.choices) ? d.choices : [];
     const choice0 = choices.find((c) => choiceText(c).trim()) || choices[0] || null;
-    if (choice0 && choice0.finish_reason && choice0.finish_reason !== 'stop')
+    if (choice0?.finish_reason && choice0.finish_reason !== 'stop')
       throw aiStepError(
         choice0.finish_reason === 'length' ? 'truncated' : 'api-error',
         'finish_reason=' + choice0.finish_reason,
@@ -10479,7 +10477,7 @@ async function askOpenAiCompatStep(base, model, apiKey, prompt, maxTokens, timeo
       throw aiStepError(reason, 'HTTP ' + (code || '—') + ' (error-объект провайдера)', parseRetryAfterSec(r));
     }
   } catch (e) {
-    if (e && e.reason) throw e;
+    if (e?.reason) throw e;
     // DH1429-IO04: битый/обрезанный JSON JSON-провайдера — честный отказ
     // шага (fallthrough), не сырой JSON как совет. Plain-text — только
     // Pollinations и только если тело не похоже на JSON/HTML.
@@ -10500,7 +10498,7 @@ async function askAiChain(prompt, opts) {
   const settings = store.settings || {};
   const ownerAccountSig = aiAccountIdNow(); // ПDH0146D16-TG04 пара id+регион: смена региона останавливает цепочку
   const ownerBattleSig = store.lastBattle && store.lastBattle.id != null ? store.lastBattle.id : null;
-  const ownerSessionSig = (store.session && store.session.startedAt) || null;
+  const ownerSessionSig = (store.session?.startedAt) || null;
   // DH1404-HZ08: ключи/провайдер/кулдауны читаются в момент шага, не
   // замораживаются на старте цепочки. Исходная sig — для shouldContinue:
   // удалённый ключ или смена провайдера останавливают следующие шаги.
@@ -10547,7 +10545,7 @@ async function askAiChain(prompt, opts) {
     deadlineMs: o.deadlineMs || 90000,
     clean: cleanAiText,
     // DH2114-M8: согласие перед каждым шагом; M1: язык интерфейса.
-    shouldContinue: () => { const s = liveSettings(); const geminiKeyNow = (s.geminiKey || '').trim(); const aiKeyNow = (s.aiKey || '').trim(); return aiNetworkEnabled() && ((s.aiProvider || 'pollinations') + '|' + geminiKeyNow + '|' + aiKeyNow + '|' + ((s.aiModel || '').trim())) === ownerKeysSig && aiAccountIdNow() === ownerAccountSig && ((store.lastBattle && store.lastBattle.id != null ? store.lastBattle.id : null) === ownerBattleSig) && (((store.session && store.session.startedAt) || null) === ownerSessionSig) && (!o.shouldContinue || o.shouldContinue()); }, // BN05 + DH1404-HZ08 ключи/провайдер
+    shouldContinue: () => { const s = liveSettings(); const geminiKeyNow = (s.geminiKey || '').trim(); const aiKeyNow = (s.aiKey || '').trim(); return aiNetworkEnabled() && ((s.aiProvider || 'pollinations') + '|' + geminiKeyNow + '|' + aiKeyNow + '|' + ((s.aiModel || '').trim())) === ownerKeysSig && aiAccountIdNow() === ownerAccountSig && ((store.lastBattle && store.lastBattle.id != null ? store.lastBattle.id : null) === ownerBattleSig) && (((store.session?.startedAt) || null) === ownerSessionSig) && (!o.shouldContinue || o.shouldContinue()); }, // BN05 + DH1404-HZ08 ключи/провайдер
     validate: (text) => Pm228.validateAiLongText(text, prompt, uiLang()),
   });
 }
@@ -10575,7 +10573,7 @@ async function getAiCoach(force) {
   const plan = P1Features.coachPlan({ career: { winrate: c.winrate, avgDamage: c.avgDamage, survival: c.survival, accuracy: c.hitRate != null ? c.hitRate : c.accuracy },
     topTanks: store.topTanks || [], masteryByTank: store.masteryByTank || {}, session: (typeof sessionStats === 'function') ? sessionStats() : null, owner: store.account ? { accountId: store.account.account_id, region: store.account.region } : null }); /* DH1146D16-ZCA01 */
   const careerSig = aiAccountIdNow() // ПDH0146D16-TG04 sweep: канон id+регион как остальные AI-подписи
-     + ':' + (c.regularBattles || c.totalBattles || 0) + ':' + (c.damageDealt || 0) + ':' + (c.winrate != null ? c.winrate : '—') + ':' + (c.avgDamage || 0) + ':' + (c.survival != null ? c.survival : '—') + ':' + (c.hitRate != null ? c.hitRate : c.accuracy != null ? c.accuracy : '—') + ':' + uiLang() + ':' + ((store.session && store.session.startedAt) || '') + ':' + ((store.session && store.session.battles) || 0) + ':' + ((store.session && store.session.wins) || 0) + ':' + ((store.session && store.session.damage) || 0) + ':' + aiCoachContentSig(); // ZN06 // DH1539-JI02 + П24AT-LI08 содержимое, не длина
+     + ':' + (c.regularBattles || c.totalBattles || 0) + ':' + (c.damageDealt || 0) + ':' + (c.winrate != null ? c.winrate : '—') + ':' + (c.avgDamage || 0) + ':' + (c.survival != null ? c.survival : '—') + ':' + (c.hitRate != null ? c.hitRate : c.accuracy != null ? c.accuracy : '—') + ':' + uiLang() + ':' + ((store.session?.startedAt) || '') + ':' + ((store.session?.battles) || 0) + ':' + ((store.session?.wins) || 0) + ':' + ((store.session?.damage) || 0) + ':' + aiCoachContentSig(); // ZN06 // DH1539-JI02 + П24AT-LI08 содержимое, не длина
   const aiCoachAge = store.aiCoach ? Date.now() - new Date(store.aiCoach.at).getTime() : NaN; // DH0904-DC06: метка из будущего — не свежий кэш
   if (!force && store.aiCoach && (aiNetworkEnabled() || !store.aiCoach.ai) && aiCoachAge >= 0 && aiCoachAge < 5 * 60 * 1000 && store.aiCoach.careerSig === careerSig) return { ok: true, plan, ai: store.aiCoach.ai || null, provider: store.aiCoach.provider || 'Локальный план (без ИИ)' }; // ПАИК230 + П23BH-FF10 онлайн-кэш не отдаётся при выключенном ИИ
   // DH2114-M3: коуч под общим aiInFlight — двойной клик/параллельный
@@ -10588,12 +10586,12 @@ async function getAiCoach(force) {
   aiInFlight = true;
   try {
     const online = aiNetworkEnabled() ? await askOnlineAiCoach(prompt) : null;
-    const ai = online && online.text ? online.text : null; // ИИ-МАКС230: валидатор уже внутри цепочки
-    const provider = ai ? online.label : (aiNetworkEnabled() ? 'Локальный план (онлайн-ИИ недоступен: ' + (online && online.failureSummary ? online.failureSummary : 'нет ответа') + ')' : 'Локальный план (ИИ выключен)'); // ИИ-МАКС230: онлайн не падает молча в локальный — причина названа
+    const ai = online?.text ? online.text : null; // ИИ-МАКС230: валидатор уже внутри цепочки
+    const provider = ai ? online.label : (aiNetworkEnabled() ? 'Локальный план (онлайн-ИИ недоступен: ' + (online?.failureSummary ? online.failureSummary : 'нет ответа') + ')' : 'Локальный план (ИИ выключен)'); // ИИ-МАКС230: онлайн не падает молча в локальный — причина названа
     // DH2114-M3: аккаунт сменился во время ожидания — чужой кэш не пишем.
     const cNow = store.career || {};
     const sigNow = aiAccountIdNow() // ПDH0146D16-TG04 sweep
-       + ':' + (cNow.regularBattles || cNow.totalBattles || 0) + ':' + (cNow.damageDealt || 0) + ':' + (cNow.winrate != null ? cNow.winrate : '—') + ':' + (cNow.avgDamage || 0) + ':' + (cNow.survival != null ? cNow.survival : '—') + ':' + (cNow.hitRate != null ? cNow.hitRate : cNow.accuracy != null ? cNow.accuracy : '—') + ':' + uiLang() + ':' + ((store.session && store.session.startedAt) || '') + ':' + ((store.session && store.session.battles) || 0) + ':' + ((store.session && store.session.wins) || 0) + ':' + ((store.session && store.session.damage) || 0) + ':' + aiCoachContentSig(); // ZN06 // DH1539-JI02 + П24AT-LI08
+       + ':' + (cNow.regularBattles || cNow.totalBattles || 0) + ':' + (cNow.damageDealt || 0) + ':' + (cNow.winrate != null ? cNow.winrate : '—') + ':' + (cNow.avgDamage || 0) + ':' + (cNow.survival != null ? cNow.survival : '—') + ':' + (cNow.hitRate != null ? cNow.hitRate : cNow.accuracy != null ? cNow.accuracy : '—') + ':' + uiLang() + ':' + ((store.session?.startedAt) || '') + ':' + ((store.session?.battles) || 0) + ':' + ((store.session?.wins) || 0) + ':' + ((store.session?.damage) || 0) + ':' + aiCoachContentSig(); // ZN06 // DH1539-JI02 + П24AT-LI08
     if (sigNow === careerSig && aiNetworkEnabled()) { setStoreField('aiCoach', { plan, ai, provider, careerSig, at: new Date().toISOString() }); saveStore(); broadcast(); } // П23BH-FF10 выключенный ИИ не затирает онлайн-кэш локальным
     return { ok: true, plan, ai, provider };
   } finally { aiInFlight = false; }
@@ -10629,7 +10627,7 @@ function persistStreamSources(next) {
 function scheduleStreamFill(jobs) {
   if (!jobs.length) return;
   const freshJobs = jobs.filter((j) => {
-    if (j && j.hash) {
+    if (j?.hash) {
       if (streamFillQueuedHashes.has(j.hash)) return false;
       streamFillQueuedHashes.add(j.hash);
     }
@@ -10637,7 +10635,7 @@ function scheduleStreamFill(jobs) {
   });
   const cappedJobs = freshJobs.slice(0, Math.max(0, STREAM_FILL_MAX_PENDING_JOBS - streamFillPendingJobs));
   for (const j of freshJobs.slice(cappedJobs.length))
-    if (j && j.hash) streamFillQueuedHashes.delete(j.hash);
+    if (j?.hash) streamFillQueuedHashes.delete(j.hash);
   if (!cappedJobs.length) return;
   streamFillPendingJobs += cappedJobs.length;
   const runStreamFill = async () => {
@@ -10649,7 +10647,7 @@ function scheduleStreamFill(jobs) {
     } catch (e) { noteSwallowedError(e); } // записи остались pending — дозаполнит resume при старте/импорте
     finally {
       streamFillPendingJobs -= cappedJobs.length;
-      for (const j of cappedJobs) if (j && j.hash) streamFillQueuedHashes.delete(j.hash);
+      for (const j of cappedJobs) if (j?.hash) streamFillQueuedHashes.delete(j.hash);
     }
   };
   enqueueStreamChain(runStreamFill); // ППЕРФ230: rejection цепочки не хоронит fill
@@ -10663,13 +10661,13 @@ let streamResumeGenXC = 0;
 function scheduleStreamResume(opts) {
   const o = opts || {};
   const myGenXC = ++streamResumeGenXC;
-  const resumeDirXC = store.settings && store.settings.replayDir;
+  const resumeDirXC = store.settings?.replayDir;
   const resumeAccountXC = store.account ? store.account.account_id : null;
   const runStreamResume = async () => {
     try {
       const feed = Array.isArray(store.replayFeed) ? store.replayFeed : [];
       if (!feed.some((r) => ReplayStream230.needsStream(r))) return;
-      const res = await ReplayStream230.refillPendingStreams({ feed, sources: streamSourcesMap(), archive: store.replayArchive, replayDir: resumeDirXC, scan: o.scan === true, scanUnavailable: o.scanUnavailable === true, isCancelled: () => myGenXC !== streamResumeGenXC || quitting || (store.settings && store.settings.replayDir) !== resumeDirXC || (store.account ? store.account.account_id : null) !== resumeAccountXC });
+      const res = await ReplayStream230.refillPendingStreams({ feed, sources: streamSourcesMap(), archive: store.replayArchive, replayDir: resumeDirXC, scan: o.scan === true, scanUnavailable: o.scanUnavailable === true, isCancelled: () => myGenXC !== streamResumeGenXC || quitting || (store.settings?.replayDir) !== resumeDirXC || (store.account ? store.account.account_id : null) !== resumeAccountXC });
       const srcChanged = persistStreamSources(res.sources);
       if (res.changed || srcChanged) { saveStore(); broadcast(); }
       if (res.filled || res.unavailable) console.log('[replay] stream дозаполнен: +' + res.filled + ', недоступен: ' + res.unavailable + ' (файл удалён/перемещён; повторный импорт того же файла восстановит)');
@@ -10684,7 +10682,7 @@ const queueReplayWork = (run, kind) => replayImportQueue().enqueue(run, { kind }
 const setReplayImportCancelRequested = () => { const q = replayImportQueue(); if (q.state.inFlight) q.state.cancelRequested = true; q.cancelQueued('import'); }; /* DH1914D16-ZHF05 отмена привязана к стоящим импортам: очистка и будущие импорты не отменяются, все стоящие импорты отменяются */
 function importReplays(buffers, opts) { return queueReplayWork((entry) => importReplaysLocked(buffers, opts, entry), 'import'); } /* DH1914D16-ZHF05 */
 async function importReplaysLocked(buffers, opts, entry) { const st = replayImportQueue().state;
-  if (entry && entry.cancelled) { return { /* DH1914D16-ZHF05 отменён именно этот стоящий импорт */ ok: true, added: 0, skipped: 0, failed: 0, failedNames: [], quarantined: 0, archiveTotal: Array.isArray(store.replayArchive) ? store.replayArchive.length : 0, total: Array.isArray(store.replayFeed) ? store.replayFeed.length : 0, streamPending: 0, streamRefill: 0, processed: 0, cancelled: true }; }
+  if (entry?.cancelled) { return { /* DH1914D16-ZHF05 отменён именно этот стоящий импорт */ ok: true, added: 0, skipped: 0, failed: 0, failedNames: [], quarantined: 0, archiveTotal: Array.isArray(store.replayArchive) ? store.replayArchive.length : 0, total: Array.isArray(store.replayFeed) ? store.replayFeed.length : 0, streamPending: 0, streamRefill: 0, processed: 0, cancelled: true }; }
   st.inFlight = true; st.cancelRequested = false;
   try { return await importReplaysInner(buffers, opts); } finally { st.inFlight = false; } }
 async function importReplaysInner(buffers, opts) {
@@ -10796,7 +10794,7 @@ async function importReplaysInner(buffers, opts) {
     if (b.masterByTank && store.account && String(b.accountId) === String(store.account.account_id)) {
       if (!store.masteryByTank || typeof store.masteryByTank !== 'object') store.masteryByTank = {};
       for (const [tid, cnt] of Object.entries(b.masterByTank)) {
-        if (/^\+?\d+$/.test(String(tid).trim()) && Number.isSafeInteger(Number(tid)) && Number(tid) > 0 && Number.isInteger(cnt) && cnt > 0 && (!store.masteryByTank[tid] || store.masteryByTank[tid].m !== 4)) { /* DH1146D16-ZCA06 sweep досье */
+        if (/^\+?\d+$/.test(String(tid).trim()) && Number.isSafeInteger(Number(tid)) && Number(tid) > 0 && Number.isInteger(cnt) && cnt > 0 && (store.masteryByTank[tid]?.m !== 4)) { /* DH1146D16-ZCA06 sweep досье */
           store.masteryByTank[tid] = { m: 4, at: new Date().toISOString(), source: 'replay-dossier' };
         }
       }
@@ -10826,7 +10824,7 @@ async function importReplaysInner(buffers, opts) {
     if (importStale()) { cancelled = true; break; } /* DH0949D16-ZAI06 */
     // П29PY16: бюджет пачки проверяется ДО добавления; файл сверх
     // бюджета — отдельной пачкой, пачка не набирает почти 128 МБ.
-    const itemBytes = (item && item.buffer && (item.buffer.byteLength || item.buffer.length)) || 0;
+    const itemBytes = (item?.buffer && (item.buffer.byteLength || item.buffer.length)) || 0;
     if (batch.length && (batch.length >= 100 || batchBytes + itemBytes > 64 * 1024 * 1024)) await flushBatch();
     if (cancelled) break;
     batch.push(item);
@@ -10842,7 +10840,7 @@ async function importReplaysInner(buffers, opts) {
   persistStreamSources(ReplayStream230.pruneStreamSources(streamSources, store.replayFeed));
   flushArchive();
   try {
-    if (newestFresh && newestFresh.ts && store.account && newestFresh.accountId != null && String(newestFresh.accountId) === String(store.account.account_id) && newestFresh.roomTypeId !== 2) { // П29PY13 accountId+roomType сверены
+    if (newestFresh?.ts && store.account && newestFresh.accountId != null && String(newestFresh.accountId) === String(store.account.account_id) && newestFresh.roomTypeId !== 2) { // П29PY13 accountId+roomType сверены
       const hist = Array.isArray(store.battleHistory) ? store.battleHistory : [];
       const apiEntry = hist.filter((h) => h && h.battles === 1 && h.at && Date.parse(h.at) >= newestFresh.ts && Date.parse(h.at) - newestFresh.ts <= 30 * 60000).sort((x, y) => Date.parse(x.at) - Date.parse(y.at))[0];
       if (apiEntry && apiEntry.replayArenaId !== newestFresh.arenaId) {
@@ -10889,7 +10887,7 @@ function deleteReplayEntry(arenaId, accountId, region) {
   const sameRec = (r) => r && ((String(r.arenaId) === id && String(r.accountId ?? '') === goneAcct && canonRegDel(r.region) === goneRegion) || (gone?.hash && r.hash === gone.hash));
   setStoreField('replayArchive', (Array.isArray(store.replayArchive) ? store.replayArchive : []).filter((r) => !sameRec(r)));
   setStoreField('replayQuarantine', (Array.isArray(store.replayQuarantine) ? store.replayQuarantine : []).filter((r) => !sameRec(r)));
-  if (gone && gone.hash && store.replayStreamSources) { const src = Object.assign({}, store.replayStreamSources); delete src[gone.hash]; setStoreField('replayStreamSources', src); }
+  if (gone?.hash && store.replayStreamSources) { const src = Object.assign({}, store.replayStreamSources); delete src[gone.hash]; setStoreField('replayStreamSources', src); }
   saveStore(); broadcast();
   return { ok: true, total: store.replayFeed.length };
 }
@@ -10913,10 +10911,10 @@ function replayView() {
   // Статусы потока в подписи: fill/resume мутируют записи той же ленты,
   // без этого кэш отдавал аналитику с устаревшим pending/unavailable.
   const streamSig = (() => { let p = 0; const u = {}; for (const r of feed) { if (!r || r.stream) continue; if (r.streamStatus === 'pending' || (r.streamStatus == null && r.streamPending === true)) p++; else if (r.streamStatus === 'unavailable') { const k = r.streamUnavailableReason || '?'; u[k] = (u[k] || 0) + 1; } } return p + '/' + JSON.stringify(u); })();
-  const sig = feed.length + '|' + (feed[0] ? (feed[0].arenaId || feed[0].ts || '') : '') + '|' + (store.session && store.session.startedAt || '') + '|' + gameDayStr() + '|' + ((store.career && store.career.avgDamage) || 0) + '|' + ((store.career && store.career.xp) || 0) + '|' + (store.ocrEconomy || []).length + ':' + JSON.stringify((store.ocrEconomy || []).at(-1) || null) + '|' + (store.snapshots || []).length + ':' + (((store.snapshots || []).at(-1) || {}).date || '') + '|' + (store.topTanks || []).length + '|' + streamSig; // ПDH0846-BY01 содержание журнала/career.xp/snapshots в подписи
+  const sig = feed.length + '|' + (feed[0] ? (feed[0].arenaId || feed[0].ts || '') : '') + '|' + (store.session?.startedAt || '') + '|' + gameDayStr() + '|' + ((store.career?.avgDamage) || 0) + '|' + ((store.career?.xp) || 0) + '|' + (store.ocrEconomy || []).length + ':' + JSON.stringify((store.ocrEconomy || []).at(-1) || null) + '|' + (store.snapshots || []).length + ':' + ((store.snapshots || []).at(-1)?.date || '') + '|' + (store.topTanks || []).length + '|' + streamSig; // ПDH0846-BY01 содержание журнала/career.xp/snapshots в подписи
   if (replayViewCache && replayViewCache.feed === feed && replayViewCache.sig === sig) return replayViewCache.view;
   const ownFeed = TankFilter229.ownAccountFeed(feed, store.account ? store.account.account_id : null); // П23AB-BT04: чужие реплеи не отравляют цифры владельца
-  const economy = Pek228.economyModel({ replays: ownFeed, journal: (store.ocrEconomy || []).filter((e) => e && store.account && String(e.accountId) === String(store.account.account_id) && (!e.region || e.region === store.account.region)), /* П25CV-QO05 журнал только своего аккаунта */ sessionStartedAt: store.session && store.session.startedAt ? Date.parse(store.session.startedAt) : null, today: gameDayStr(), gameDayFn: gameDayStr, snapshots: store.snapshots || [], career: store.career || null, weekFromDate: gameDayShift(gameDayStr(), -7) }); // ПЭК: сессия/день/танк/режим/фарм-рейт, баланс честно не выдумывается
+  const economy = Pek228.economyModel({ replays: ownFeed, journal: (store.ocrEconomy || []).filter((e) => e && store.account && String(e.accountId) === String(store.account.account_id) && (!e.region || e.region === store.account.region)), /* П25CV-QO05 журнал только своего аккаунта */ sessionStartedAt: store.session?.startedAt ? Date.parse(store.session.startedAt) : null, today: gameDayStr(), gameDayFn: gameDayStr, snapshots: store.snapshots || [], career: store.career || null, weekFromDate: gameDayShift(gameDayStr(), -7) }); // ПЭК: сессия/день/танк/режим/фарм-рейт, баланс честно не выдумывается
   let game = null;
   if (GameFeatures) {
     try {
@@ -10930,7 +10928,7 @@ function replayView() {
   // ПDH0519-AY01: поиск по всей ленте (≤600); в UI — лёгкая проекция без
   // тяжёлого stream, ник соперников для поиска сохранён.
   const lightFeed = feed.map((r) => ({ arenaId: r.arenaId || null, accountId: r.accountId != null ? r.accountId : null, foreign: !!(store.account && (r.accountId == null || String(r.accountId) !== String(store.account.account_id))), ownerUnknown: !!(store.account && r.accountId == null) /* П29PY06 неизвестный владелец — не свой */, ts: r.ts || null, date: r.date || null, map: r.map || null, mode: r.mode || null, roomType: r.roomType || null, roomTypeId: r.roomTypeId != null ? r.roomTypeId : null, tankName: r.tankName || null, tankId: r.tankId != null ? r.tankId : null, result: r.result || null, damage: r.damage != null ? r.damage : null, frags: r.frags != null ? r.frags : null, xp: r.xp != null ? r.xp : null, credits: r.credits != null ? r.credits : null, assisted: r.assisted != null ? r.assisted : null, blocked: r.blocked != null ? r.blocked : null, shots: r.shots != null ? r.shots : null, hits: r.hits != null ? r.hits : null, penetrations: r.penetrations != null ? r.penetrations : null, durationSecs: r.durationSecs != null ? r.durationSecs : null, survived: typeof r.survived === 'boolean' ? r.survived : null, stream: r.stream ? true : null, streamPending: r.streamPending === true, streamStatus: r.streamStatus || null, streamUnavailableReason: r.streamUnavailableReason || null, players: (Array.isArray(r.players) ? r.players : []).map((pl) => ({ nickname: (pl && (pl.nickname || pl.name)) || null })) }));
-  const view = { feed: lightFeed, total: feed.length, gunMarks: TankFilter229.gunMarksByTank(ownFeed, 50), analytics: ReplayAnalytics229.analytics(ownFeed, { career: store.career || null, typeByTank: Object.fromEntries((store.topTanks || []).map((x) => [x.tankId, x.type])) }), economy, maps: game && game.mapsModes ? game.mapsModes.maps : null, modes: game && game.mapsModes ? game.mapsModes.modes : null, platoon: game && game.platoon ? game.platoon : null,
+  const view = { feed: lightFeed, total: feed.length, gunMarks: TankFilter229.gunMarksByTank(ownFeed, 50), analytics: ReplayAnalytics229.analytics(ownFeed, { career: store.career || null, typeByTank: Object.fromEntries((store.topTanks || []).map((x) => [x.tankId, x.type])) }), economy, maps: game?.mapsModes ? game.mapsModes.maps : null, modes: game?.mapsModes ? game.mapsModes.modes : null, platoon: game?.platoon ? game.platoon : null,
     note: 'Карты, режимы, взвод и кредиты — только из импортированных реплеев .wotbreplay. Сервер их не отдаёт.' };
   replayViewCache = { feed, sig, view };
   return view;
@@ -11032,7 +11030,7 @@ function postJsonPrimary(url, obj, headers, timeoutMs) { // ПМ п.5: общи�
       let body = ''; let bodyBytes = 0;
       res.setEncoding('utf8');
       res.on('data', (c) => { body += c; bodyBytes += Buffer.byteLength(c, 'utf8'); if (bodyBytes > 1024 * 1024) { done(reject, new Error('too large')); req.destroy(new Error('too large')); } }); // AB18: кап в байтах
-      res.on('end', () => done(resolve, { status: res.statusCode || 0, body, retryAfter: (res.headers && res.headers['retry-after']) || null })); // П24BL-NJ07
+      res.on('end', () => done(resolve, { status: res.statusCode || 0, body, retryAfter: (res.headers?.['retry-after']) || null })); // П24BL-NJ07
       res.on('aborted', () => done(reject, new Error('ответ оборвался')));
       res.on('error', (e) => done(reject, e));
     });
@@ -11075,7 +11073,7 @@ function gatewayAdviceNullNote(body) {
 }
 function restoreGatewayRetry() {
   try {
-    const v = Number(store && store.aiGatewayRetryUntil);
+    const v = Number(store?.aiGatewayRetryUntil);
     if (Number.isFinite(v) && v > Date.now())
       aiGatewayRetryUntil = Math.min(v, Date.now() + 86400 * 1000);
   } catch (e) { noteSwallowedError(e); }
@@ -11113,7 +11111,7 @@ async function askGatewayLong(prompt, type, timeoutMs) {
     // П24AZ-LZ06: advice — только непустая строка с капом длины до
     // валидатора и store, как web; объект/пробелы — не пустой успех.
     const advice = body && typeof body.advice === 'string' ? body.advice.trim().slice(0, 8000) : '';
-    if (r.status === 200 && !advice && body && body.reason) { gatewayAdviceNullNote(body); return null; } /* DH2206D16-ZJM01 */
+    if (r.status === 200 && !advice && body?.reason) { gatewayAdviceNullNote(body); return null; } /* DH2206D16-ZJM01 */
     if (r.status !== 200 || !advice) { aiGatewayLastError = r.status >= 500 ? 'ИИ-шлюз: авария на стороне шлюза (HTTP ' + r.status + ')' : 'ИИ-шлюз: неожиданный ответ (HTTP ' + r.status + ')'; return null; }
     aiGatewayLastError = '';
     return advice;
@@ -11176,7 +11174,7 @@ function aiContextText(){
   parts.push('Сессия: ' + I(ses.battles || 0) + ' ' + battlesWordLang(L, ses.battles || 0) + ', побед ' + I(ses.wins || 0) + ', поражений ' + I(sesLosses) + (ses.draws != null ? ', ничьих ' + I(ses.draws) : '') + ', винрейт ' + P(ses.winrate) + ', суммарный урон ' + I(ses.damage) + ', средний урон ' + I(ses.avgDamage) + '.' + ' ' + WidgetAdvice.adviceRuleText(adviceFactsFor(store.lastBattle || {}, null))); // ПИИ: правило цели
   parts.push('Сессия vs карьера: ' + sessionVsCareerText());
   const tr = trackingView;
-  if (tr && tr.rows && tr.rows.length) {
+  if (tr?.rows?.length) {
     const top = tr.rows.slice(0, 5).map((r) => (cleanTankNameForPrompt(r.name) || 'Танк') + ': ' + I(r.battles) + ' ' + battlesWordLang(L, r.battles) + ', побед ' + I(r.wins) + ', винрейт ' + P(r.winrate, 1) + ', суммарный урон ' + I(r.damage || 0) + ', средний урон ' + (r.battles ? I((r.damage || 0) / r.battles) : '—')).join('; ');
     parts.push('Танки сессии: ' + top + '.');
   }
@@ -11189,16 +11187,16 @@ function aiContextText(){
     if (worst && worst !== best) parts.push('Худший танк карьеры (от 20 боёв): ' + (cleanTankNameForPrompt(worst.name) || 'Танк') + ' — винрейт ' + P(worst.winrate, 1) + ', средний урон ' + I(worst.avgDamage) + ', ' + I(worst.battles) + ' ' + battlesWordLang(L, worst.battles) + '.');
   }
   const dyn = computeDynamics();
-  if (dyn && dyn.periods) {
+  if (dyn?.periods) {
     const seenDyn = new Set();
     const mature = dyn.periods.filter((pp) => pp.available && !pp.shortHistory && pp.battles != null).filter((pp) => { const k = [pp.date, pp.battles, pp.periodWinrate, pp.periodAvgDamage].join('|'); if (seenDyn.has(k)) return false; seenDyn.add(k); return true; });
     const ds = mature.map((pp) => 'за ' + ((pp.coveredDays || pp.days) === 365 ? 'год' : (pp.coveredDays || pp.days) + ' дн.') + (pp.baseLabel ? ' (' + pp.baseLabel + ')' : '') + ': ' + I(pp.battles) + ' ' + battlesWordLang(L, pp.battles) + ', винрейт за период ' + P(pp.periodWinrate) + ' (карьера ' + P(c.winrate) + '), средний урон за период ' + I(pp.periodAvgDamage)).join('; ');
     parts.push(ds ? 'Динамика: ' + ds + '.' : 'Динамика: история копится, периоды 7/30/90 ещё не накоплены — не называй одинаковые цифры динамикой периодов.');
   }
-  const hist = (store.battleHistory || []).slice().sort((a, b) => (new Date(a && a.at).getTime() || 0) - (new Date(b && b.at).getTime() || 0)).slice(-5); // CD03-230
+  const hist = (store.battleHistory || []).slice().sort((a, b) => (new Date(a?.at).getTime() || 0) - (new Date(b?.at).getTime() || 0)).slice(-5); // CD03-230
   if (hist.length) parts.push('Последние бои: ' + hist.map((h) => (h.battles > 1 ? I(h.battles) + ' ' + battlesWordLang(L, h.battles) + ', побед ' + I(h.wins || 0) + ', суммарный урон ' + I(h.damage) : (h.wins ? 'победа' : h.losses === 1 ? 'поражение' : h.draws === 1 ? 'ничья' : 'поражение или ничья') + ', урон ' + I(h.damage)) + (h.tank ? ', танк ' + (cleanTankNameForPrompt(h.tank) || '—') : ', танк не записан')).join('; ') + '. Исходы не переворачивай: поражение не победа.');
   const ach = store.achievements;
-  if (ach && ach.kinds) parts.push('Медалей: всего ' + I(ach.total) + ', видов ' + I(ach.kinds) + '.');
+  if (ach?.kinds) parts.push('Медалей: всего ' + I(ach.total) + ', видов ' + I(ach.kinds) + '.');
   return parts.filter(Boolean).join(' ');
 }
 // P1 B-P1: свежесть фактов совета. factsAt — последний успешный замер
@@ -11226,7 +11224,7 @@ async function requestAiAnalysis(battleId, force) {
   if (!fresh.allowOnline) { setStoreField('aiAnalysisError', { battleId: lb.id, message: fresh.detail, at: new Date().toISOString() }); saveStore(); broadcast(); return { ok: false, reason: 'stale-data', message: fresh.detail, freshnessLabel: fresh.label }; }
   // DH1719-LR04: кэш боя привязан к аккаунту/сессии/карьере + срок свежести.
   const battleCareerSig = (store.career ? (store.career.regularBattles || 0) + ':' + (store.career.damageDealt || 0) : '') + ':' + aiPromptContentSig(); // ZN06
-  const battleSessionStartedAt = (store.session && store.session.startedAt) || null;
+  const battleSessionStartedAt = (store.session?.startedAt) || null;
   if (!force && store.aiAnalysis && store.aiAnalysis.battleId === lb.id && store.aiAnalysis.lang === uiLang() && store.aiAnalysis.accountId === ownerAccountId && store.aiAnalysis.sessionStartedAt === battleSessionStartedAt && store.aiAnalysis.careerSig === battleCareerSig && Date.now() - Date.parse(store.aiAnalysis.at || '') >= 0 && Date.now() - Date.parse(store.aiAnalysis.at || '') < 24 * 3600000) return { ok: true, cached: true };
   const providerKey = settings.aiProvider || 'pollinations';
   const provider = AI_PROVIDERS[providerKey] || AI_PROVIDERS.pollinations;
@@ -11257,8 +11255,8 @@ async function requestAiAnalysis(battleId, force) {
 async function requestAiSessionAnalysis(force) {
   if (aiInFlight) return { ok: false, reason: 'busy', message: 'Разбор ИИ уже идёт — подождите.' };
   const ses = sessionStats();
-  if (!ses.battles && !(store.career && store.career.regularBattles)) return { ok: false, reason: 'no-data', message: 'Нет данных для разбора сессии — сыграйте бой или выберите аккаунт.' };
-  const sessionSig = aiAccountIdNow() + ':' + ((store.session && store.session.startedAt) || '') + ':' + (ses.battles || 0) + ':' + (ses.wins || 0) + ':' + (ses.losses != null ? ses.losses : '—') + ':' + (ses.draws != null ? ses.draws : '—') + ':' + (ses.damage != null ? ses.damage : '—') + ':' + ((store.career && store.career.ratedBattles) || 0) + ':' + ((store.lastBattle && store.lastBattle.id) || '') + ':' + aiPromptContentSig() + ':' + uiLang(); // ZN06 // DH1639-KT08: неизвестный урон не ноль и в подписи // DH2249-AK1 + DH1404-HZ02 язык
+  if (!ses.battles && !(store.career?.regularBattles)) return { ok: false, reason: 'no-data', message: 'Нет данных для разбора сессии — сыграйте бой или выберите аккаунт.' };
+  const sessionSig = aiAccountIdNow() + ':' + ((store.session?.startedAt) || '') + ':' + (ses.battles || 0) + ':' + (ses.wins || 0) + ':' + (ses.losses != null ? ses.losses : '—') + ':' + (ses.draws != null ? ses.draws : '—') + ':' + (ses.damage != null ? ses.damage : '—') + ':' + ((store.career?.ratedBattles) || 0) + ':' + ((store.lastBattle?.id) || '') + ':' + aiPromptContentSig() + ':' + uiLang(); // ZN06 // DH1639-KT08: неизвестный урон не ноль и в подписи // DH2249-AK1 + DH1404-HZ02 язык
   const settings = store.settings || {};
   if (settings.aiEnabled !== true) return { ok: false, reason: 'disabled', message: 'Внешний ИИ выключен в настройках — работает локальный разбор.' };
   const fresh = adviceFreshnessNow(60 * 60000); // P1 B-P1
@@ -11270,15 +11268,15 @@ async function requestAiSessionAnalysis(force) {
   // ИИ-МАКС230: нет ключа — цепочка идёт дальше, не тупик.
   const effectiveApiKey = providerKey === 'pollinations' ? '' : apiKey;
   const prompt = 'Ты — тренер по World of Tanks Blitz. Разбери СЕССИЮ игрока СТРОГО по цифрам ниже. Каждый вывод и каждый совет обязан опираться на конкретную цифру из данных и называть её. Запрещены общие фразы без цифр: «играйте аккуратнее», «старайтесь выживать», «тренируйтесь», «нужно играть лучше», «выводов нет». Если данных мало — скажи, каких именно цифр не хватает, и разбери то, что есть. Отвечай ' + aiAnswerLang() + ', простым текстом БЕЗ символов markdown (без **, без #, без звёздочек). Структура ответа: 1) Сессия сейчас — 2-3 предложения с цифрами. 2) Сильные стороны сессии — с цифрами. 3) Слабые места сессии — с цифрами. 4) Какие танки тащат, а какие тянут вниз — с цифрами по танкам. 5) Что делать в следующих 3-5 боях — 3 конкретных действия, каждое с цифрой-целью. 6) Сессия vs карьера — что сессия добавила к общей статистике: используй готовые цифры «Сессия vs карьера» из данных ниже, не считай сам; укажи, как изменились винрейт и средний урон карьеры. Не выдумывай карту, фраги и танк противника — их нет в данных. Данные: ' + aiContextText();
-  const model = (providerKey === 'openrouter' && (settings.aiModel || '').trim()) ? settings.aiModel.trim() : provider.model; const exact = aiExact.lookup('session', providerKey, model, prompt, force); if (exact.text && aiNetworkEnabled()) { setStoreField('aiSessionAnalysis', { text: exact.text, provider: exact.label || provider.label, at: new Date().toISOString(), sessionStartedAt: (store.session && store.session.startedAt) || null, sessionSig, factsAt: fresh.factsAt, freshnessLabel: fresh.label, freshnessState: fresh.state }); setStoreField('aiSessionError', null); saveStore(); broadcast(); return { ok: true, cached: true, exactCache: true }; }
+  const model = (providerKey === 'openrouter' && (settings.aiModel || '').trim()) ? settings.aiModel.trim() : provider.model; const exact = aiExact.lookup('session', providerKey, model, prompt, force); if (exact.text && aiNetworkEnabled()) { setStoreField('aiSessionAnalysis', { text: exact.text, provider: exact.label || provider.label, at: new Date().toISOString(), sessionStartedAt: (store.session?.startedAt) || null, sessionSig, factsAt: fresh.factsAt, freshnessLabel: fresh.label, freshnessState: fresh.state }); setStoreField('aiSessionError', null); saveStore(); broadcast(); return { ok: true, cached: true, exactCache: true }; }
   aiInFlight = true;
   try {
     const res = await askAiChain(prompt, { gatewayType: 'T5', maxTokens: 900 });
     const sesNow = sessionStats();
-    const sessionSigNow = aiAccountIdNow() + ':' + ((store.session && store.session.startedAt) || '') + ':' + (sesNow.battles || 0) + ':' + (sesNow.wins || 0) + ':' + (sesNow.losses != null ? sesNow.losses : '—') + ':' + (sesNow.draws != null ? sesNow.draws : '—') + ':' + (sesNow.damage != null ? sesNow.damage : '—') + ':' + ((store.career && store.career.ratedBattles) || 0) + ':' + ((store.lastBattle && store.lastBattle.id) || '') + ':' + aiPromptContentSig() + ':' + uiLang(); // ZN06 // HZ02 + П24AT-LI11 неизвестный урон кодируется как в начальной подписи
+    const sessionSigNow = aiAccountIdNow() + ':' + ((store.session?.startedAt) || '') + ':' + (sesNow.battles || 0) + ':' + (sesNow.wins || 0) + ':' + (sesNow.losses != null ? sesNow.losses : '—') + ':' + (sesNow.draws != null ? sesNow.draws : '—') + ':' + (sesNow.damage != null ? sesNow.damage : '—') + ':' + ((store.career?.ratedBattles) || 0) + ':' + ((store.lastBattle?.id) || '') + ':' + aiPromptContentSig() + ':' + uiLang(); // ZN06 // HZ02 + П24AT-LI11 неизвестный урон кодируется как в начальной подписи
     if (sessionSigNow !== sessionSig)
       return { ok: false, reason: 'account-changed', message: 'Аккаунт или сессия сменились во время разбора — результат не сохранён.' };
-    if (res.ok) { aiExact.store(exact.key, res.text, res.label); setStoreField('aiSessionAnalysis', { text: res.text, provider: res.label, at: new Date().toISOString(), sessionStartedAt: (store.session && store.session.startedAt) || null, sessionSig, factsAt: fresh.factsAt, freshnessLabel: fresh.label, freshnessState: fresh.state }); setStoreField('aiSessionError', null); saveStore(); broadcast(); return { ok: true, provider: res.provider, viaGateway: res.provider === 'gateway', attempts: res.attempts }; }
+    if (res.ok) { aiExact.store(exact.key, res.text, res.label); setStoreField('aiSessionAnalysis', { text: res.text, provider: res.label, at: new Date().toISOString(), sessionStartedAt: (store.session?.startedAt) || null, sessionSig, factsAt: fresh.factsAt, freshnessLabel: fresh.label, freshnessState: fresh.state }); setStoreField('aiSessionError', null); saveStore(); broadcast(); return { ok: true, provider: res.provider, viaGateway: res.provider === 'gateway', attempts: res.attempts }; }
     const failInfo = aiChainFailure(res);
     setStoreField('aiSessionError', { message: failInfo.message, at: new Date().toISOString() }); saveStore(); broadcast();
     return { ok: false, reason: failInfo.reason, message: failInfo.message, attempts: res.attempts };
@@ -11385,17 +11383,17 @@ function resetAiSessionWatcher() {
 }
 let aiSessionEventQueue = null; let aiSessionEventRetryTimer = null; // DH1539-JI05 очередь значимого события при busy
 const AI_QUEUE_TTL_MS = 120000; // П24AT-LI07 срок жизни очереди, retry не вечный опрос
-function queueAiSessionEventRetry() { if (aiSessionEventRetryTimer) return; aiSessionEventRetryTimer = setTimeout(() => { aiSessionEventRetryTimer = null; const q = aiSessionEventQueue; if (!q) return; if (q.gen !== aiQueueGen || q.at > Date.now() || AI_QUEUE_TTL_MS < Date.now() - q.at) { aiSessionEventQueue = null; return; } if (aiInFlight) { queueAiSessionEventRetry(); return; } aiSessionEventQueue = null; if ((store.settings || {}).aiEnabled === true) requestAiSessionAnalysis(false).catch((e) => { noteSwallowedError(e); }); }, 5000); if (aiSessionEventRetryTimer.unref) aiSessionEventRetryTimer.unref(); }
+function queueAiSessionEventRetry() { if (aiSessionEventRetryTimer) return; aiSessionEventRetryTimer = setTimeout(() => { aiSessionEventRetryTimer = null; const q = aiSessionEventQueue; if (!q) return; if (q.gen !== aiQueueGen || q.at > Date.now() || AI_QUEUE_TTL_MS < Date.now() - q.at) { aiSessionEventQueue = null; return; } if (aiInFlight) { queueAiSessionEventRetry(); return; } aiSessionEventQueue = null; if (store.settings?.aiEnabled === true) requestAiSessionAnalysis(false).catch((e) => { noteSwallowedError(e); }); }, 5000); if (aiSessionEventRetryTimer.unref) aiSessionEventRetryTimer.unref(); }
 function queueAiSessionEvent(lastBattle) { aiSessionEventQueue = { battle: lastBattle, at: Date.now(), gen: aiQueueGen }; queueAiSessionEventRetry(); } // П24AT-LI07
 function maybeAiSessionEvents(lastBattle, opts) {
   try {
     if (!lastBattle || lastBattle.id == null) return [];
     // П23BH-FF04: танк авто-боя определён позже — событие tank-change
     // донаблюдается без повторного учёта боя в серии.
-    if (opts && opts.tankOnly) {
+    if (opts?.tankOnly) {
       const tankEvents = aiSessionWatcher.noteTank(lastBattle.id, lastBattle.tank || null);
       const significantTank = tankEvents.filter((e) => e.kind !== 'battle');
-      if (significantTank.length && (store.settings || {}).aiEnabled === true) {
+      if (significantTank.length && store.settings?.aiEnabled === true) {
         if (aiInFlight) { queueAiSessionEvent(lastBattle); } else requestAiSessionAnalysis(false).catch((e) => { noteSwallowedError(e); }); // DH1539-JI05
       }
       return tankEvents;
@@ -11404,7 +11402,7 @@ function maybeAiSessionEvents(lastBattle, opts) {
     if (typeof lastBattle.win !== 'boolean' && !isDrawBattle) return [];
     const events = aiSessionWatcher.observe({ id: lastBattle.id, win: isDrawBattle ? null : lastBattle.win, result: isDrawBattle ? 'draw' : lastBattle.result, tank: lastBattle.tank || null });
     const significant = events.filter((e) => e.kind !== 'battle');
-    if (significant.length && (store.settings || {}).aiEnabled === true) {
+    if (significant.length && store.settings?.aiEnabled === true) {
       if (aiInFlight) { queueAiSessionEvent(lastBattle); } else requestAiSessionAnalysis(false).catch((e) => { noteSwallowedError(e); }); // DH1539-JI05
     }
     return events;
@@ -11416,9 +11414,9 @@ function maybeAiAnalyze(lastBattle, queuedAt) { // П24AT-LI07 queuedAt сохр
   // Auto-request once per fresh single battle, in the background. The
   // local analysis is already on screen; this only adds the external one.
   try {
-    if (!lastBattle || !lastBattle.id) return;
+    if (!lastBattle?.id) return;
     if (store.aiAnalysis && store.aiAnalysis.battleId === lastBattle.id) return;
-    if ((store.settings || {}).aiEnabled !== true) return; // Y15: авто-ИИ только после opt-in
+    if (store.settings?.aiEnabled !== true) return; // Y15: авто-ИИ только после opt-in
     if (aiInFlight) {
       // ПО-230 + П24AT-LI07: очередь из одного новейшего с TTL и
       // поколением; retry каждые 5 с не продлевает срок жизни.
@@ -11465,11 +11463,11 @@ function widgetAdviceBinding() {
 function widgetSessionResults() {
   return WidgetAdvice.sessionResults(
     store.sessionBattles, store.battleHistory,
-    store.session && store.session.startedAt,
+    store.session?.startedAt,
     store.account ? { accountId: store.account.account_id, region: store.account.region } : null); /* DH1906D16-ZHC04 серия совета — текущий аккаунт */
 }
 function adviceFactsFor(lastBattle, ev) { // ПИИ: сессия+танк+серия одним путём для виджета и попапа
-  return WidgetAdvice.adviceFacts({ lang: uiLang(), event: ev, lastBattle, session: sessionStats(), career: store.career || {}, results: widgetSessionResults(), tank: WidgetAdvice.resolveTankContext({ lastBattle, sessionRows: trackingView && trackingView.rows, topTanks: store.topTanks || [], metaOf: popupTankMeta }), knownTankNames: (store.topTanks || []).map((x) => x && x.name).filter(Boolean) }); // DH2249-AK10: язык в фактах/промпте/ключе exact
+  return WidgetAdvice.adviceFacts({ lang: uiLang(), event: ev, lastBattle, session: sessionStats(), career: store.career || {}, results: widgetSessionResults(), tank: WidgetAdvice.resolveTankContext({ lastBattle, sessionRows: trackingView?.rows, topTanks: store.topTanks || [], metaOf: popupTankMeta }), knownTankNames: (store.topTanks || []).map((x) => x?.name).filter(Boolean) }); // DH2249-AK10: язык в фактах/промпте/ключе exact
 }
 function widgetTiltInfo() {
   const tilt = WidgetAdvice.tiltState(widgetSessionResults());
@@ -11494,7 +11492,7 @@ function widgetAdviceForUi() {
   return widgetAdvice;
 }
 async function maybeWidgetAdvice(lastBattle, opts) {
-  const queuedRetry = !!(opts && opts.queued);
+  const queuedRetry = !!(opts?.queued);
   try {
     if (!lastBattle || lastBattle.id == null) return;
     // П25CH-OZ06: отложенный совет тратит квоту шлюза только на бой,
@@ -11537,8 +11535,8 @@ async function maybeWidgetAdvice(lastBattle, opts) {
     // П28JV-KG04: exact-кэш перепроверяется валидатором и scrub, как свежий ответ шлюза; битый кэш не показывается, идём в шлюз.
     const exactChecked = exactAdvice ? WidgetAdvice.validateAdvice(typeof exactAdvice === 'string' ? exactAdvice : '', facts, diagScrub) : null;
     // DH1719-LR05: exact-попадание — через тот же дедуп-гейт, что свежий совет.
-    if (exactChecked && exactChecked.ok && widgetAdviceGate.accept(exactChecked.text)) { widgetAdvice = { text: exactChecked.text, source: 'gateway', event: ev.kind, battleId: lastBattle.id, accountId: binding.accountId, sessionStartedAt: binding.sessionStartedAt, at: Date.now(), factsAt: fresh.factsAt, freshnessLabel: fresh.label, freshnessState: fresh.state, expiresAt: Date.now() + WidgetAdvice.ADVICE_TTL_MS }; broadcast(); return; } // 2.2.9: exact-кэш совета, попадание минует сеть и кулдаун
-    if (exactChecked && exactChecked.ok) return; // DH1719-LR05: гейт отклонил повтор — локальный совет уже показан, в шлюз за тем же не идём
+    if (exactChecked?.ok && widgetAdviceGate.accept(exactChecked.text)) { widgetAdvice = { text: exactChecked.text, source: 'gateway', event: ev.kind, battleId: lastBattle.id, accountId: binding.accountId, sessionStartedAt: binding.sessionStartedAt, at: Date.now(), factsAt: fresh.factsAt, freshnessLabel: fresh.label, freshnessState: fresh.state, expiresAt: Date.now() + WidgetAdvice.ADVICE_TTL_MS }; broadcast(); return; } // 2.2.9: exact-кэш совета, попадание минует сеть и кулдаун
+    if (exactChecked?.ok) return; // DH1719-LR05: гейт отклонил повтор — локальный совет уже показан, в шлюз за тем же не идём
     if (widgetAdviceInFlight) { widgetAdvicePending = lastBattle; widgetAdvicePendingAt = Date.now(); return; } // очередь: новейший бой не теряет апгрейд шлюза
     if (!aiGatewayRetryUntil) restoreGatewayRetry();
     if (Date.now() < aiGatewayRetryUntil) return; // ПАИК230: срок 429 шлюза
@@ -11792,7 +11790,7 @@ async function linkWgAccount(auth, region) {
     if (d.status !== 'ok' || !d.data || !d.data[acc.account_id]) return { ok: false, reason: 'api-error', message: 'API не вернул статистику этого аккаунта.' };
     const info = d.data[acc.account_id]; if (!info || typeof info !== 'object' || Array.isArray(info) || (info.account_id != null && (typeof info.account_id === 'string' && /^\+?\d+$/.test(info.account_id.trim()) /* DH1354D16-ZDR07 +ID как в поиске */ ? Number(info.account_id.trim()) : info.account_id) !== acc.account_id)) { recordApiError('account/info', d, null); return { ok: false, reason: 'api-error', message: 'Wargaming API вернуло статистику другого аккаунта — прежний аккаунт не заменён, попробуйте ещё раз.' }; } // П28OH28DH-OH02 класс: выбор и WG-вход
     acc.nickname = cleanAccountNickname(info.nickname) || acc.nickname;
-    if (!info.statistics || !info.statistics.all || info.statistics.all.battles == null) return { ok: false, reason: 'partial', message: 'API вернул неполную статистику аккаунта — вход не применён, попробуйте ещё раз.' }; // П27EX-VP01
+    if (!info.statistics?.all || info.statistics.all.battles == null) return { ok: false, reason: 'partial', message: 'API вернул неполную статистику аккаунта — вход не применён, попробуйте ещё раз.' }; // П27EX-VP01
     // ПО-230: топ готовится до мутаций; финальный gen-check — перед
     // применением, wgAuth пишется только победителем гонки.
     const careerNext = guardCareer(buildCareer(acc.account_id, info), { persist: false, region: acc.region }) // П25CV-QO01;
@@ -11800,7 +11798,7 @@ async function linkWgAccount(auth, region) {
     // П27EW-VO10: вход через Wargaming готовит трекинг «Сессии по
     // танкам» до мутаций, как выбор по нику (apply:false, gen-check ниже).
     const [linkTop, linkTrackingData] = await Promise.all([
-      fetchTopTanks(acc, appId, topGen, careerNext && careerNext.regularBattles),
+      fetchTopTanks(acc, appId, topGen, careerNext?.regularBattles),
       startTracking({ account: acc, career: careerNext, gen, apply: false }).catch((e) => { noteSwallowedError(e); return null; }),
     ]);
     if (gen !== accountGen) return { ok: true, stale: true };
@@ -11829,7 +11827,7 @@ async function linkWgAccount(auth, region) {
     const prevTrackingEW = sameAccount ? store.tracking : null; // П27EW-VO10
     Pm228.resetAccountScoped(store, acc.account_id, acc.region); // ПМ п.2 + П25CV-QO01
     Ps228.restoreAccount(store, acc.account_id, acc.region);
-    if (prevAccIdDU02 != null && (prevAccIdDU02 !== acc.account_id || (store.account && store.account.region && canonRegDS(store.account.region) !== canonRegDS(acc.region)))) { setStoreField('watchlist', []); resetWatchlistView(); } /* П23AT-DU02 + П25CV-QO01 + П28LJ28-LM01 */
+    if (prevAccIdDU02 != null && (prevAccIdDU02 !== acc.account_id || (store.account?.region && canonRegDS(store.account.region) !== canonRegDS(acc.region)))) { setStoreField('watchlist', []); resetWatchlistView(); } /* П23AT-DU02 + П25CV-QO01 + П28LJ28-LM01 */
     setStoreField('account', acc);
     vehiclesView = null; vehiclesError = null; lastVehiclesFetch = 0; // П24BE-MP07: техника прежнего игрока не переживает смену аккаунта
     topTanksError = null; // новый аккаунт — старая ошибка топа прошлого аккаунта не показывается (ошибка новой загрузки — в topTanksLastError ниже)
@@ -11878,7 +11876,7 @@ async function linkWgAccount(auth, region) {
 function handleWgAuthCallback(query) {
   // Called with the parsed query of the WG redirect. Returns a result
   // object; the HTTP handler turns it into the success/error page.
-  if (!query || query.status !== 'ok' || !query.access_token || !query.account_id) {
+  if (query?.status !== 'ok' || !query.access_token || !query.account_id) {
     // WG error redirect carries status=error (+message/code). iOS Game
     // Center accounts without a linked email/social cannot log in at all
     // (документация WG) — WG отклонит вход именно так.
@@ -12077,7 +12075,7 @@ async function wgLogout() {
     const appId = wgAuthAppId();
     // 2.1.8: logout — POST на wot-хост (см. комментарий выше). 2.1.7 делала
     // GET на несуществующий wotb-метод — токен на сервере не удалялся.
-    const logoutHostZBM = a ? wotApiHost(a.region) : null; if (a && a.access_token && appId && logoutHostZBM) await postForm('https://' + logoutHostZBM + '/wot/auth/logout/', { application_id: appId, access_token: a.access_token }, 8000).catch((e) => { noteSwallowedError(e); });
+    const logoutHostZBM = a ? wotApiHost(a.region) : null; if (a?.access_token && appId && logoutHostZBM) await postForm('https://' + logoutHostZBM + '/wot/auth/logout/', { application_id: appId, access_token: a.access_token }, 8000).catch((e) => { noteSwallowedError(e); });
   } catch (e) { noteSwallowedError(e); /* logout is best-effort */ }
   if (superseded()) return { ok: true }; // П23CM-HM04: новый вход жив
   // DH2049-G2: куки/хранилище входа чистятся при выходе — следующий
@@ -12106,7 +12104,7 @@ async function wgLogout() {
 }
 function wgAuthState() {
   const a = store.wgAuth;
-  if (!a || !a.access_token) return null;
+  if (!a?.access_token) return null;
   if (a.expires_at && a.expires_at * 1000 < Date.now()) return null; // expired, treated as logged out
   return { nickname: a.nickname || '', account_id: a.account_id, expires_at: a.expires_at || null, region: a.region || '' };
 }
@@ -12123,10 +12121,10 @@ async function fetchPlayerCareer(accountId, nickname, region, key) {
   try {
     const body = await fetchJson(wgBase(acc.region) + '/wotb/account/info/?application_id=' + encodeURIComponent(key) + '&account_id=' + acc.account_id + '&extra=statistics.rating&fields=' + WgAccuracy.accountInfoFields({ reduced: wgFieldsReducedActive(acc.region, key, false) }), 12000);
     const d = parseJsonSafe(body); // П23BO-FX08: не-JSON/null — честная русская ошибка, не SyntaxError
-    if (!d || d.status !== 'ok') { const bodyErr = searchBodyError(d, 'статистика игрока'); return { ok: false, reason: bodyErr.reason, message: bodyErr.message }; } // П26EI-UU05 честная причина лимита/ключа
-    if (!d.data || !d.data[acc.account_id]) return { ok: false, reason: 'api-error', message: 'API не вернул статистику этого аккаунта (аккаунт не найден или данные скрыты). Проверьте ID и регион.' }; // DH1604-JY02
+    if (d?.status !== 'ok') { const bodyErr = searchBodyError(d, 'статистика игрока'); return { ok: false, reason: bodyErr.reason, message: bodyErr.message }; } // П26EI-UU05 честная причина лимита/ключа
+    if (!d.data?.[acc.account_id]) return { ok: false, reason: 'api-error', message: 'API не вернул статистику этого аккаунта (аккаунт не найден или данные скрыты). Проверьте ID и регион.' }; // DH1604-JY02
     const info = d.data[acc.account_id]; if (!info || typeof info !== 'object' || Array.isArray(info) || (info.account_id != null && (typeof info.account_id === 'string' && /^\+?\d+$/.test(info.account_id.trim()) /* DH1354D16-ZDR07 +ID как в поиске */ ? Number(info.account_id.trim()) : info.account_id) !== acc.account_id)) return { ok: false, reason: 'api-error', message: 'Wargaming API вернуло статистику другого аккаунта — попробуйте ещё раз.' }; // П28OH28DH-OH02
-    if (!info.statistics || !info.statistics.all || info.statistics.all.battles == null) return { ok: false, reason: 'partial', message: 'API вернул неполную статистику аккаунта этого игрока — попробуйте ещё раз.' }; // П27EX-VP01 скрытый/частичный профиль не ok:true
+    if (!info.statistics?.all || info.statistics.all.battles == null) return { ok: false, reason: 'partial', message: 'API вернул неполную статистику аккаунта этого игрока — попробуйте ещё раз.' }; // П27EX-VP01 скрытый/частичный профиль не ok:true
     return { ok: true, player: { account_id: acc.account_id, nickname: cleanAccountNickname(info.nickname) || acc.nickname, region: acc.region, career: guardCareer(buildCareer(acc.account_id, info), { persist: false, region: acc.region }) /* П25CV-QO01 */ } };
   } catch (e) { const catchErr = searchCatchError(e, 'статистика игрока'); return { ok: false, reason: catchErr.reason, message: 'Не удалось загрузить статистику игрока. ' + catchErr.message }; } // П26EI-UU05 без сырого текста исключения
 }
@@ -12169,7 +12167,7 @@ async function comparePlayer(accountId, nickname, region) {
   )
     snaps[key] = { date: gameDayStr(), battles: snapBattles, wins: snapWins, damage: snapDamage };
   setStoreField('cmpSnapshots', snaps);
-  const snapKeys = Object.keys(snaps); if (snapKeys.length > 50) { const snapDateMs = (k) => { const d = String((snaps[k] || {}).date || ''); const m = /^(\d{4})-(\d{1,2})-(\d{1,2})$/.exec(d); if (!m) return -Infinity; const t = Date.UTC(+m[1], +m[2] - 1, +m[3]); const dt = new Date(t); return dt.getUTCFullYear() === +m[1] && dt.getUTCMonth() === +m[2] - 1 && dt.getUTCDate() === +m[3] ? t : -Infinity; }; snapKeys.sort((a, b) => snapDateMs(a) - snapDateMs(b) || String(a).localeCompare(String(b))).slice(0, snapKeys.length - 50).forEach((oldKey) => { delete snaps[oldKey]; }); } // cmpSnapshots MAX 50 prune, П26DJ-RY07 дата валидируется, не лексикографически
+  const snapKeys = Object.keys(snaps); if (snapKeys.length > 50) { const snapDateMs = (k) => { const d = String(snaps[k]?.date || ''); const m = /^(\d{4})-(\d{1,2})-(\d{1,2})$/.exec(d); if (!m) return -Infinity; const t = Date.UTC(+m[1], +m[2] - 1, +m[3]); const dt = new Date(t); return dt.getUTCFullYear() === +m[1] && dt.getUTCMonth() === +m[2] - 1 && dt.getUTCDate() === +m[3] ? t : -Infinity; }; snapKeys.sort((a, b) => snapDateMs(a) - snapDateMs(b) || String(a).localeCompare(String(b))).slice(0, snapKeys.length - 50).forEach((oldKey) => { delete snaps[oldKey]; }); } // cmpSnapshots MAX 50 prune, П26DJ-RY07 дата валидируется, не лексикографически
   saveStore();
   enriched.prevSnap = prev;
   return enriched;
@@ -12241,7 +12239,7 @@ async function refreshDuo(force) {
     duoView = nextDuo;
     lastDuoFetch = Date.now(); if (duoChanged) { saveStore(); broadcast(); } // ПМ п.4
     return { ok: true, view: duoView };
-  } catch (e) { if (!store.duo || store.duo !== duoRef || store.duo.startedAt !== duoStartedAt || gen !== accountGen) return { ok: true, stale: true, view: duoView }; lastDuoFetch = Date.now(); return { ok: false, reason: 'api-error', message: 'Не удалось обновить парную сессию: ' + ((e && e.message) || 'ошибка сети') }; } // ПDH0506D16-VM03 бросок fetch обработан и ставит троттл, как web
+  } catch (e) { if (!store.duo || store.duo !== duoRef || store.duo.startedAt !== duoStartedAt || gen !== accountGen) return { ok: true, stale: true, view: duoView }; lastDuoFetch = Date.now(); return { ok: false, reason: 'api-error', message: 'Не удалось обновить парную сессию: ' + ((e?.message) || 'ошибка сети') }; } // ПDH0506D16-VM03 бросок fetch обработан и ставит троттл, как web
   finally { duoInFlight = false; if (typeof duoPendingForce !== 'undefined' && duoPendingForce) { const __pfGen = duoPendingForceGen; duoPendingForce = false; if (__pfGen === accountGen) refreshDuo(true).catch((e) => { noteSwallowedError(e); }); } } // ПDH0506D16-VM04
 }
 async function resetDuoSession() {
@@ -12474,7 +12472,7 @@ function flashTaskbar() {
 let updateToastSuppressedVersion = null; // ПDH0009D16-SD04: подавленный тост ждёт триггера повтора
 function retrySuppressedUpdateToast() { try { if (updateToastSuppressedVersion && store.updateAvailable && store.updateAvailable.version === updateToastSuppressedVersion) notifyUpdateAvailable(store.updateAvailable); } catch (e) { noteSwallowedError(e); } }
 function notifyUpdateAvailable(upd) {
-  if (!upd || !upd.version) return true;
+  if (!upd?.version) return true;
   if (store.settings.notifyUpdate === false) return true; // BP05: свой переключатель тоста обновления
   if (store.updateNotifiedVersion === upd.version) return true; // already told once
   // П29RF29-RF06: баннер уже перед глазами в сфокусированном главном окне — тост дубль, версия уведомлена.
@@ -12572,7 +12570,7 @@ autoUpdater.on('update-available', (info) => {
   // updateAvailable больше не делает — данные канала ещё не сверены с
   // подписью. Итог пишет checkForUpdates после verifyChannelSignatureGate
   // (staging, битый URL и версия не новее установленной разбираются там же).
-  logUpdater('update-available event: version=' + (info && info.version) + ' (баннер после проверки подписи канала)');
+  logUpdater('update-available event: version=' + (info?.version) + ' (баннер после проверки подписи канала)');
 });
 autoUpdater.on('update-not-available', () => {
   if (!OtaMax230.otaEventAccept('update-not-available', otaOpState.kind)) { logUpdater('zombie update-not-available ignored (generation=' + otaOpState.seq + ')'); return; }
@@ -12585,15 +12583,15 @@ autoUpdater.on('download-progress', (p) => {
   if (!OtaMax230.otaEventAccept('download-progress', otaOpState.kind)) return; // зомби-прогресс чужой загрузки
   const expectedVersion = otaOpState.expectedVersion; // ПDH0759D16-YD04 прогресс сверяется с ожидаемой версией операции
   const updYD = store.updateAvailable;
-  if (expectedVersion && updYD && updYD.version && updYD.version !== expectedVersion) return; // ПDH0759D16-YD04 чужая версия — зомби
-  if (p && typeof p.total === 'number' && p.total > 0 && updYD && updYD.size && Math.abs(p.total - updYD.size) > Math.max(1024, updYD.size * 0.01)) return; // ПDH0759D16-YD04 размер чужой загрузки — зомби
+  if (expectedVersion && updYD?.version && updYD.version !== expectedVersion) return; // ПDH0759D16-YD04 чужая версия — зомби
+  if (p && typeof p.total === 'number' && p.total > 0 && updYD?.size && Math.abs(p.total - updYD.size) > Math.max(1024, updYD.size * 0.01)) return; // ПDH0759D16-YD04 размер чужой загрузки — зомби
   if (otaProgressGenYD !== otaOpState.active) { otaProgressGenYD = otaOpState.active; otaProgressTransferredYD = -1; }
   if (p && typeof p.transferred === 'number' && p.transferred < otaProgressTransferredYD) return; // ПDH0759D16-YD04 регресс байтов внутри поколения — зомби прежней загрузки
   if (p && typeof p.transferred === 'number') otaProgressTransferredYD = p.transferred;
-  const pct = OtaMax230.clampProgressPercent(p && p.percent);
+  const pct = OtaMax230.clampProgressPercent(p?.percent);
   const upd = store.updateAvailable;
   // Честный прогресс полной загрузки: байты из процента и размера канала.
-  const detail = upd && upd.size && pct != null
+  const detail = upd?.size && pct != null
     ? 'Скачивание обновления ' + upd.version + ': ~' + DeltaUpdate.formatBytes((upd.size * pct) / 100) + ' из ' + DeltaUpdate.formatBytes(upd.size)
     : null;
   sendUpdateProgress(pct, detail);
@@ -12605,8 +12603,8 @@ autoUpdater.on('download-progress', (p) => {
       phase: 'downloading',
       mode: 'full',
       percent: pct,
-      bytesDownloaded: upd && upd.size ? Math.floor((upd.size * pct) / 100) : null,
-      bytesTotal: upd && upd.size ? upd.size : null,
+      bytesDownloaded: upd?.size ? Math.floor((upd.size * pct) / 100) : null,
+      bytesTotal: upd?.size ? upd.size : null,
       downloadAttempt: updateDownloadAttempt || 1,
       detail: 'Полная загрузка установщика.',
     });
@@ -12615,16 +12613,16 @@ autoUpdater.on('download-progress', (p) => {
 autoUpdater.on('update-downloaded', (info) => {
   // Привязка к операции и версии: событие без активной загрузки или
   // с чужой версией — зомби, установку не запускает и флаги не трогает.
-  const evVersion = info && info.version ? String(info.version) : null;
+  const evVersion = info?.version ? String(info.version) : null;
   if (!OtaMax230.otaEventAccept('update-downloaded', otaOpState.kind) ||
       (otaOpState.expectedVersion && (!evVersion || evVersion !== otaOpState.expectedVersion))) { // ПDH0759D16-YD03 событие без версии при ожидаемой — зомби
     logUpdater('zombie update-downloaded ignored: version=' + (evVersion || '?') +
       ' expected=' + (otaOpState.expectedVersion || '?') + ' generation=' + otaOpState.seq);
     return;
   }
-  updateDownloaded = true; updateDownloadedVersion = evVersion || (store.updateAvailable && store.updateAvailable.version) || null; broadcast(); // DH2144-S11
+  updateDownloaded = true; updateDownloadedVersion = evVersion || (store.updateAvailable?.version) || null; broadcast(); // DH2144-S11
   recordUpdateAttempt({ phase: 'verifying', percent: 100, detail: 'Загрузка завершена, установщик проверяется.' });
-  logUpdater('update-downloaded: version=' + ((store.updateAvailable && store.updateAvailable.version) || '?') + ' pendingInstall=' + pendingInstall + ' installLaunched=' + installLaunched + ' installerPath=' + findDownloadedInstaller());
+  logUpdater('update-downloaded: version=' + ((store.updateAvailable?.version) || '?') + ' pendingInstall=' + pendingInstall + ' installLaunched=' + installLaunched + ' installerPath=' + findDownloadedInstaller());
   // 2.1.13: this event fires BEFORE downloadUpdate()'s promise resolves
   // (see installLaunched comment above), so downloadAndInstallUpdate()
   // will call performQuitAndInstall() again a moment later — the guard
@@ -12632,7 +12630,7 @@ autoUpdater.on('update-downloaded', (info) => {
   if (pendingInstall) { pendingInstall = false; if (!installLaunched) performQuitAndInstall(); }
 });
 autoUpdater.on('error', (e) => {
-  const msg = e && e.message ? e.message : String(e);
+  const msg = e?.message ? e.message : String(e);
   logUpdater('updater ERROR: ' + msg);
   // methods36-D M12e: флаги скачивания/установки сбрасывает владелец
   // операции (downloadAndInstallUpdate/checkForUpdates), а не это
@@ -12706,7 +12704,7 @@ function signedChannelMismatch(sigCheck, upd) {
   return OtaMax230.signedChannelMismatch(sigCheck, upd);
 }
 function stagingCheckGate(result) {
-  const info = result && result.updateInfo;
+  const info = result?.updateInfo;
   if (!info) return {};
   const staging = OtaMax230.classifyStagingPercentage(info.stagingPercentage);
   if (staging.kind === 'invalid') return { invalidMessage: staging.message };
@@ -12718,7 +12716,7 @@ function stagingCheckGate(result) {
     staging.pct === 100 &&
     typeof info.version === 'string' &&
     info.version.includes('-') &&
-    !(autoUpdater && autoUpdater.allowPrerelease);
+    !(autoUpdater?.allowPrerelease);
   if (!result.isUpdateAvailable && staging.kind === 'valid' &&
       (staging.pct <= 99 || prereleaseFiltered) &&
       info.version && compareVersions(info.version, APP_VERSION) > 0) {
@@ -12817,7 +12815,7 @@ async function checkForUpdates(manual, internal) {
       // updateCheckInFlight вечно (см. withTimeout).
       await injectDelay('check');
       const result = await withTimeout(autoUpdater.checkForUpdates(), UPDATE_CHECK_TIMEOUT_MS, 'Проверка обновлений', opSeq);
-      logUpdater('checkForUpdates result: isUpdateAvailable=' + (result && result.isUpdateAvailable) + ' version=' + (result && result.updateInfo && result.updateInfo.version));
+      logUpdater('checkForUpdates result: isUpdateAvailable=' + (result?.isUpdateAvailable) + ' version=' + (result?.updateInfo?.version));
       const stagingGate = stagingCheckGate(result);
       if (stagingGate.invalidMessage) throw new Error(stagingGate.invalidMessage);
       stagedMsg = stagingGate.stagedMessage || null;
@@ -12828,7 +12826,7 @@ async function checkForUpdates(manual, internal) {
       // автопроверки при запуске, и рестарт в течение 6 ч после сбоя
       // молча пропускал бы проверку.
       // License: if our activated key was revoked by the seller, deactivate it.
-      if (store.license && store.license.key) {
+      if (store.license?.key) {
         const revoked = await isKeyRevoked(store.license.key);
         if (revoked === true) {
           store.license.status = 'revoked'; setStoreField('lastUpdateCheckMessage', 'Сохранённый ключ аннулирован продавцом. Если у вас есть другой, текущий ключ — введите его на вкладке «Лицензия».'); setUpdateStep('idle'); updateCheckState = { state: 'failed', detail: store.lastUpdateCheckMessage, checkedAt: new Date().toISOString() }; saveStore(); broadcast();
@@ -12840,7 +12838,7 @@ async function checkForUpdates(manual, internal) {
       // rollout-стоп при staged-сообщении не ошибка проверки.
       const sigCheckEI = await verifyChannelSignature();
       if (!sigCheckEI.ok && !(stagedMsg && sigCheckEI.reason === 'rollout-stop')) throw new Error(sigCheckEI.message || 'Проверка подписи канала не удалась — обновление остановлено для безопасности.');
-      if (result && result.isUpdateAvailable && result.updateInfo) {
+      if (result?.isUpdateAvailable && result.updateInfo) {
         const upd = updateInfoToState(result.updateInfo);
         if (signedChannelMismatch(sigCheckEI, upd)) throw new Error('Данные обновления не совпали с подписанным каналом — проверка остановлена для безопасности. Попробуйте ещё раз.');
         // 2.2.6 (O6): битый URL канала — это ошибка проверки, а не
@@ -12876,8 +12874,8 @@ async function checkForUpdates(manual, internal) {
       // 2.2.1: успешная проверка стирает прошлую ошибку обновления — иначе
       // красная строка «Последняя ошибка обновления» висит вечно, даже когда
       // версия последняя (баг 2.2.0: «Please check update first»).
-      if (result && result.isUpdateAvailable && !result.updateInfo) throw new Error('Канал обновлений дал противоречивый ответ: обновление заявлено без данных версии — проверка не подтвердила обновление. Попробуйте ещё раз позже.'); // ПDH0759D16-YD02 противоречие — ошибка канала, не «последняя версия»
-      if (sigCheckEI.signed && sigCheckEI.signed.version && compareVersions(sigCheckEI.signed.version, APP_VERSION) < 0) throw new Error('Канал обновлений сейчас предлагает версию ' + sigCheckEI.signed.version + ', которая старше установленной ' + APP_VERSION + ' — понижение версии не выполняется, проверка не подтвердила обновление. Попробуйте ещё раз позже.'); // ПDH0626D16-XE05 откат канала не «последняя версия», updateInstallFailed не сбрасывается
+      if (result?.isUpdateAvailable && !result.updateInfo) throw new Error('Канал обновлений дал противоречивый ответ: обновление заявлено без данных версии — проверка не подтвердила обновление. Попробуйте ещё раз позже.'); // ПDH0759D16-YD02 противоречие — ошибка канала, не «последняя версия»
+      if (sigCheckEI.signed?.version && compareVersions(sigCheckEI.signed.version, APP_VERSION) < 0) throw new Error('Канал обновлений сейчас предлагает версию ' + sigCheckEI.signed.version + ', которая старше установленной ' + APP_VERSION + ' — понижение версии не выполняется, проверка не подтвердила обновление. Попробуйте ещё раз позже.'); // ПDH0626D16-XE05 откат канала не «последняя версия», updateInstallFailed не сбрасывается
       if (!stagedMsg && sigCheckEI.signed && sigCheckEI.signed.version && compareVersions(sigCheckEI.signed.version, APP_VERSION) > 0) throw new Error('Подписанный канал предлагает версию ' + sigCheckEI.signed.version + ', новее установленной ' + APP_VERSION + ', но проверка её не подтвердила — повторите проверку позже.'); // ПDH0759D16-YD01 подписанная новее без предложения updater — не «последняя версия», флаги и троттл не трогаем
       setStoreField('lastUpdateCheckAt', new Date().toISOString()); if (updateCheckRetryTimer) { clearTimeout(updateCheckRetryTimer); updateCheckRetryTimer = null; } // П23BU-GM07: успех снимает повтор; 2.2.6 (D-M1-fix, п.202): успешная проверка
       const noUpdateMsg = stagedMsg || ('У вас последняя версия ' + APP_VERSION);
@@ -12898,7 +12896,7 @@ async function checkForUpdates(manual, internal) {
           stagedMsg = stagingGate2.stagedMessage || null;
           const sigCheckEI2 = await verifyChannelSignature(); // П26EI-UT01/UT03
           if (!sigCheckEI2.ok && !(stagedMsg && sigCheckEI2.reason === 'rollout-stop')) throw new Error(sigCheckEI2.message || 'Проверка подписи канала не удалась — обновление остановлено для безопасности.');
-          if (r2 && r2.isUpdateAvailable && r2.updateInfo) {
+          if (r2?.isUpdateAvailable && r2.updateInfo) {
             const upd2 = updateInfoToState(r2.updateInfo);
             if (signedChannelMismatch(sigCheckEI2, upd2)) throw new Error('Данные обновления не совпали с подписанным каналом — проверка остановлена для безопасности. Попробуйте ещё раз.');
             if (upd2.urlError) throw new Error(upd2.urlError);
@@ -12919,15 +12917,15 @@ async function checkForUpdates(manual, internal) {
               throw new Error('Канал обновлений предложил версию ' + upd2.version + ', которая не новее установленной ' + APP_VERSION + ' — проверка остановлена, понижение версии не выполняется. Попробуйте ещё раз позже.');
             }
           }
-          if (r2 && r2.isUpdateAvailable && !r2.updateInfo) throw new Error('Канал обновлений дал противоречивый ответ: обновление заявлено без данных версии — проверка не подтвердила обновление. Попробуйте ещё раз позже.'); // ПDH0759D16-YD02 зеркало
-          if (sigCheckEI2.signed && sigCheckEI2.signed.version && compareVersions(sigCheckEI2.signed.version, APP_VERSION) < 0) throw new Error('Канал обновлений сейчас предлагает версию ' + sigCheckEI2.signed.version + ', которая старше установленной ' + APP_VERSION + ' — понижение версии не выполняется, проверка не подтвердила обновление. Попробуйте ещё раз позже.'); // ПDH0626D16-XE05 зеркало
+          if (r2?.isUpdateAvailable && !r2.updateInfo) throw new Error('Канал обновлений дал противоречивый ответ: обновление заявлено без данных версии — проверка не подтвердила обновление. Попробуйте ещё раз позже.'); // ПDH0759D16-YD02 зеркало
+          if (sigCheckEI2.signed?.version && compareVersions(sigCheckEI2.signed.version, APP_VERSION) < 0) throw new Error('Канал обновлений сейчас предлагает версию ' + sigCheckEI2.signed.version + ', которая старше установленной ' + APP_VERSION + ' — понижение версии не выполняется, проверка не подтвердила обновление. Попробуйте ещё раз позже.'); // ПDH0626D16-XE05 зеркало
           if (!stagedMsg && sigCheckEI2.signed && sigCheckEI2.signed.version && compareVersions(sigCheckEI2.signed.version, APP_VERSION) > 0) throw new Error('Подписанный канал предлагает версию ' + sigCheckEI2.signed.version + ', новее установленной ' + APP_VERSION + ', но проверка её не подтвердила — повторите проверку позже.'); // ПDH0759D16-YD01 зеркало: подписанная новее — не «последняя версия»
           setStoreField('lastUpdateCheckAt', new Date().toISOString()); if (updateCheckRetryTimer) { clearTimeout(updateCheckRetryTimer); updateCheckRetryTimer = null; } // П23BU-GM07: успех снимает повтор; 2.2.6 (D-M1-fix, п.202): успешная проверка
           const noUpdateMsg2 = stagedMsg || ('У вас последняя версия ' + APP_VERSION);
           setStoreField('updateAvailable', null); updateDownloaded = false; updateDownloadedVersion = null; pendingInstall = false; setStoreField('lastUpdateCheckMessage', noUpdateMsg2); setStoreField('lastUpdaterError', null); if (!stagedMsg) setStoreField('updateInstallFailed', false); setUpdateStep('idle'); updateCheckState = { state: 'no-update', detail: noUpdateMsg2, checkedAt: new Date().toISOString() }; saveStore(); broadcast(); // ПDH0759D16-YD08 зеркало
           updateCheckedThisSession = true;
           return { ok: true, update: null, message: noUpdateMsg2 };
-        } catch (e2) { logUpdater('checkForUpdates: fallback failed: ' + ((e2 && e2.message) || e2)); }
+        } catch (e2) { logUpdater('checkForUpdates: fallback failed: ' + ((e2?.message) || e2)); }
       }
       // 2.2.1: ошибка ПОСЛЕДНЕЙ проверки — показывается, пока следующая
       // успешная проверка её не сотрёт (см. выше).
@@ -12975,14 +12973,14 @@ function downloadedInstallerCandidates() {
   // 2.2.7 пакет 7: установщик, собранный дельтой и сверенный по sha512.
   // AE8: только если он собран для актуальной версии обновления; чужой
   // (прошлая версия после новой проверки) сбрасываем, а не ставим первым.
-  if (deltaInstallerPath && deltaInstallerVersion && store.updateAvailable && store.updateAvailable.version && deltaInstallerVersion !== store.updateAvailable.version) { deltaInstallerPath = null; deltaInstallerVersion = null; }
-  if (deltaInstallerPath && (!deltaInstallerVersion || !store.updateAvailable || !store.updateAvailable.version || deltaInstallerVersion === store.updateAvailable.version)) list.push(deltaInstallerPath);
+  if (deltaInstallerPath && deltaInstallerVersion && store.updateAvailable?.version && deltaInstallerVersion !== store.updateAvailable.version) { deltaInstallerPath = null; deltaInstallerVersion = null; }
+  if (deltaInstallerPath && (!deltaInstallerVersion || !store.updateAvailable?.version || deltaInstallerVersion === store.updateAvailable.version)) list.push(deltaInstallerPath);
   // TEST ONLY: BLITZ_TEST_INSTALLER_PATH points the resolver at a fake file.
   if (testOverride('BLITZ_TEST_INSTALLER_PATH')) list.push(testOverride('BLITZ_TEST_INSTALLER_PATH'));
   try { const p = autoUpdater.installerPath; if (p) list.push(p); } catch (e) { noteSwallowedError(e); /* helper not ready yet */ }
-  try { const h = autoUpdater.downloadedUpdateHelper; if (h && h.file) list.push(h.file); } catch (e) { noteSwallowedError(e); /* ignore */ }
+  try { const h = autoUpdater.downloadedUpdateHelper; if (h?.file) list.push(h.file); } catch (e) { noteSwallowedError(e); /* ignore */ }
   try {
-    const ver = (store.updateAvailable && store.updateAvailable.version) || '';
+    const ver = (store.updateAvailable?.version) || '';
     const base = app.baseCachePath || path.join(os.homedir(), 'AppData', 'Local');
     if (ver) list.push(path.join(base, 'blitz-stats', 'pending', 'BlitzStats-Setup-' + ver + '.exe'));
   } catch (e) { noteSwallowedError(e); /* ignore */ }
@@ -12996,7 +12994,7 @@ function findDownloadedInstaller() {
   // версии, не любой BlitzStats-Setup-*.exe по mtime (при пустом
   // sha512 старый Setup проходил по размеру — цепочка к понижению).
   try {
-    const ver = (store.updateAvailable && store.updateAvailable.version) || '';
+    const ver = (store.updateAvailable?.version) || '';
     if (!ver) return null;
     const base = app.baseCachePath || path.join(os.homedir(), 'AppData', 'Local');
     const dir = path.join(base, 'blitz-stats', 'pending');
@@ -13034,7 +13032,7 @@ function showManualInstallDialog(downloadUrl, reason) {
   // (ранняя смерть установщика его сохраняет) и перекачку: реальное
   // состояние, не константа. Сбросы updateDownloaded перед диалогом
   // в ветках битого/отсутствующего файла дают честный false.
-  const repair = OtaMax230.repairDecision({ installFailed: true, hasUpdate: !!store.updateAvailable, downloadedVerified: !!(updateDownloaded && findDownloadedInstaller()), downloadedVersion: updateDownloadedVersion || (store.updateAvailable && store.updateAvailable.version) || null, previousAppVersion: store.previousAppVersion, currentVersion: APP_VERSION }); // ZDE03 версия скачанного файла участвует в решении
+  const repair = OtaMax230.repairDecision({ installFailed: true, hasUpdate: !!store.updateAvailable, downloadedVerified: !!(updateDownloaded && findDownloadedInstaller()), downloadedVersion: updateDownloadedVersion || (store.updateAvailable?.version) || null, previousAppVersion: store.previousAppVersion, currentVersion: APP_VERSION }); // ZDE03 версия скачанного файла участвует в решении
   const msg = trU('dialog.updateFailMsg') + (reason ? ' (' + reason + ')' : '') + '. ' + (uiLang() === 'ru' ? repair.message : trU('dialog.updateRepair')) + trU('dialog.updateFailLog'); // П25CM-PR03
   try {
     guardedMessageBox(() => dialog.showMessageBox(mainWin && !mainWin.isDestroyed() ? mainWin : null, {
@@ -13044,7 +13042,7 @@ function showManualInstallDialog(downloadUrl, reason) {
       defaultId: 0, cancelId: 2
     })).then(async (r) => {
       // DH1009-EM03: результат opener проверяется везде, не только в IPC.
-      if (r.response === 0 && downloadUrl) { if (!(await openDownloadUrl(downloadUrl, store.updateAvailable && store.updateAvailable.version))) { logUpdater('manual download opener refused/failed'); setStoreField('updateInstallFailed', true); setStoreField('lastUpdaterError', 'Не удалось открыть скачивание установщика в браузере (адрес вне разрешённого канала или браузер не открылся).'); saveStore(); broadcast(); } }
+      if (r.response === 0 && downloadUrl) { if (!(await openDownloadUrl(downloadUrl, store.updateAvailable?.version))) { logUpdater('manual download opener refused/failed'); setStoreField('updateInstallFailed', true); setStoreField('lastUpdaterError', 'Не удалось открыть скачивание установщика в браузере (адрес вне разрешённого канала или браузер не открылся).'); saveStore(); broadcast(); } }
       else if (r.response === 1 && r.reason !== 'dialog-in-flight') { if (!(await openLogFile(updaterLogPath))) noteSwallowedError(new Error('updater.log не открыт: нет файла, не обычный файл или ошибка открытия')); } /* П29TI29-TI05 */
     }).catch((e) => { noteSwallowedError(e); });
   } catch (e) { noteSwallowedError(e); /* dialog must never crash the app */ }
@@ -13066,7 +13064,7 @@ async function launchInstallerExplicitly(installerPath, attemptId, expected) {
   // узкое окно между повторной сверкой и spawn (дескриптор с запретом
   // записи Node на Windows не даёт), оно честно названо, а не скрыто.
   const reverify = async () => {
-    if (!expected || !expected.sha512) return { ok: false, reason: 'installer-verify-missing' };
+    if (!expected?.sha512) return { ok: false, reason: 'installer-verify-missing' };
     return verifyInstallerFile(installerPath, expected.sha512, expected.size || null);
   };
   const reverified = await reverify();
@@ -13127,7 +13125,7 @@ async function launchInstallerExplicitly(installerPath, attemptId, expected) {
         recordUpdateAttempt({ phase: 'failed', errorCode: signal ? 'installer-signal-' + signal : 'installer-exit-' + code, errorMessage: store.lastUpdaterError, detail: 'Установщик завершился рано (' + why + '); приложение осталось открытым.' });
         saveStore();
         broadcast();
-        showManualInstallDialog(store.updateAvailable && store.updateAvailable.downloadUrl, 'установщик завершился рано (' + why + ')');
+        showManualInstallDialog(store.updateAvailable?.downloadUrl, 'установщик завершился рано (' + why + ')');
       });
     const pid = await new Promise((resolve) => {
       let done = false;
@@ -13202,8 +13200,8 @@ async function launchInstallerExplicitly(installerPath, attemptId, expected) {
 let installWatchdog = null;
 async function performQuitAndInstall() {
   const upd = store.updateAvailable;
-  const version = (upd && upd.version) || '?';
-  const downloadUrl = (upd && upd.downloadUrl) || null;
+  const version = (upd?.version) || '?';
+  const downloadUrl = (upd?.downloadUrl) || null;
   logUpdater('performQuitAndInstall: version=' + version + ' portable=' + isPortable());
   recordUpdateAttempt({ phase: 'verifying', detail: 'Подготовка запуска установщика.' }, true);
   if (testOverride('BLITZ_TEST_INSTALL_WATCHDOG')) {
@@ -13238,9 +13236,9 @@ async function performQuitAndInstall() {
     return { ok: false, reason };
   }
   setUpdateStep('verifying', 'Проверка установщика…'); broadcast();
-  recordUpdateAttempt({ phase: 'verifying', installerSize: upd && upd.size, sha512: upd && upd.sha512, detail: 'Проверка размера и sha512 установщика.' });
+  recordUpdateAttempt({ phase: 'verifying', installerSize: upd?.size, sha512: upd?.sha512, detail: 'Проверка размера и sha512 установщика.' });
   let installerPath = null; let verified = { ok: false, reason: 'installer not found' };
-  for (const candidatePath of candidatePaths) { /* DH1459-IX03: candidatePaths — надмножество с дедупом, каждый файл хэшируется один раз */ const v = await verifyInstallerFile(candidatePath, upd && upd.sha512, upd && upd.size); logUpdater('installer candidate ' + candidatePath + ': ' + (v.ok ? 'verified' : v.reason)); if (v.ok) { installerPath = candidatePath; verified = v; break; } verified = v; } // DH2144-S10: битый первый не блокирует целый второй
+  for (const candidatePath of candidatePaths) { /* DH1459-IX03: candidatePaths — надмножество с дедупом, каждый файл хэшируется один раз */ const v = await verifyInstallerFile(candidatePath, upd?.sha512, upd?.size); logUpdater('installer candidate ' + candidatePath + ': ' + (v.ok ? 'verified' : v.reason)); if (v.ok) { installerPath = candidatePath; verified = v; break; } verified = v; } // DH2144-S10: битый первый не блокирует целый второй
   if (!verified.ok) {
     logUpdater('ERROR: installer verification failed: ' + verified.reason);
     // 2.2.6 (O4): битый файл больше не считается «скачанным» — иначе
@@ -13256,7 +13254,7 @@ async function performQuitAndInstall() {
     return { ok: false, reason: verified.reason };
   }
   logUpdater('installer verified: size=' + verified.size + ' bytes' + (verified.note ? ' (' + verified.note + ')' : ''));
-  observeEventOrder('installer-verified', { version: (upd && upd.version) || '' });
+  observeEventOrder('installer-verified', { version: (upd?.version) || '' });
   if (testOverride('BLITZ_TEST_2_1_11_DRYRUN')) {
     // 2.1.13: the dry run simulates a launch, so it claims the guard too
     // (check+set with no await between — race-free). A second call, like
@@ -13277,9 +13275,9 @@ async function performQuitAndInstall() {
     logUpdater('performQuitAndInstall: installer already launched, ignoring duplicate call');
     return { ok: false, reason: 'install-already-launched', alreadyLaunched: true };
   }
-  observeEventOrder('installer-launched', { version: (upd && upd.version) || '' });
+  observeEventOrder('installer-launched', { version: (upd?.version) || '' });
   const attemptForLaunch = updateJournal().activeAttempt();
-  const launched = await launchInstallerExplicitly(installerPath, attemptForLaunch && attemptForLaunch.attemptId, { sha512: upd && upd.sha512, size: upd && upd.size }); // ZDE01
+  const launched = await launchInstallerExplicitly(installerPath, attemptForLaunch?.attemptId, { sha512: upd?.sha512, size: upd?.size }); // ZDE01
   if (launched.alreadyLaunched) {
     // 2.1.13: NOT a failure — the installer IS running (launched by the
     // parallel path). No manual-install dialog, no updateInstallFailed.
@@ -13379,7 +13377,7 @@ async function verifyChannelSignature() {
       let yml;
       try { yml = await fetchJson(base + ymlName + bust, 10000); }
       catch (e) {
-        const msg = 'Не удалось загрузить ' + ymlName + ' из канала: ' + (e && e.message ? e.message : e);
+        const msg = 'Не удалось загрузить ' + ymlName + ' из канала: ' + (e?.message ? e.message : e);
         logUpdater('channel signature check: ' + msg);
         if (!keyConfigured) return { ok: true, skipped: true };
         lastFail = { ok: false, message: msg + ' Скачивание остановлено для безопасности.' };
@@ -13388,7 +13386,7 @@ async function verifyChannelSignature() {
       let sig = null;
       try { sig = await fetchJson(base + ymlName + '.sig' + bust, 10000); }
       catch (e) {
-        const msg = 'Не удалось загрузить подпись канала (' + ymlName + '.sig): ' + (e && e.message ? e.message : e);
+        const msg = 'Не удалось загрузить подпись канала (' + ymlName + '.sig): ' + (e?.message ? e.message : e);
         logUpdater('channel signature check: ' + msg);
         if (!keyConfigured) {
           logUpdater('channel signature check: ключ не настроен — проверка пропущена (файл подписи появится с CI-подписью).');
@@ -13417,7 +13415,7 @@ async function verifyChannelSignature() {
     }
     return lastFail || { ok: false, message: 'Проверка подписи канала не удалась — скачивание остановлено для безопасности.' };
   } catch (e) {
-    const msg = 'Проверка подписи канала не удалась: ' + (e && e.message ? e.message : e);
+    const msg = 'Проверка подписи канала не удалась: ' + (e?.message ? e.message : e);
     logUpdater('channel signature check failed: ' + msg);
     if (keyConfigured) return { ok: false, message: msg + ' Скачивание остановлено для безопасности.' };
     return { ok: true, skipped: true };
@@ -13444,11 +13442,11 @@ async function loadDeltaCache(upd) {
   const raw = DeltaUpdate.readCache(cacheDir);
   // ПBN9b: URL из meta — недоверенный: ремонт blockmap только с
   // разрешённого GitHub-хоста, как в tryDeltaDownload.
-  if (raw && raw.meta.downloadUrl && !deltaAllowHttp() && !isAllowedDownloadUrl(raw.meta.downloadUrl)) {
+  if (raw?.meta.downloadUrl && !deltaAllowHttp() && !isAllowedDownloadUrl(raw.meta.downloadUrl)) {
     logUpdater('delta cache: downloadUrl в meta вне GitHub-канала — ремонт blockmap пропущен');
     return cache;
   }
-  if (raw && raw.meta.downloadUrl && compareVersions(raw.meta.version, upd.version) < 0) {
+  if (raw?.meta.downloadUrl && compareVersions(raw.meta.version, upd.version) < 0) {
     try {
       const stat = fs.statSync(raw.installerPath);
       if (stat.size === raw.meta.size && (await DeltaUpdate.sha512File(raw.installerPath)) === raw.meta.sha512) {
@@ -13469,10 +13467,10 @@ async function loadDeltaCache(upd) {
 async function tryDeltaDownload(upd, signed) {
   deltaInstallerPath = null; deltaInstallerVersion = null; // AE8: прошлая дельта не переживает новую попытку/версию
   try {
-    const url = (signed && signed.url) || upd.downloadUrl;
-    const sha512 = (signed && signed.sha512) || upd.sha512;
-    const size = (signed && signed.size) || upd.size;
-    const blockMapSize = (signed && signed.blockMapSize) || upd.blockMapSize || null;
+    const url = (signed?.url) || upd.downloadUrl;
+    const sha512 = (signed?.sha512) || upd.sha512;
+    const size = (signed?.size) || upd.size;
+    const blockMapSize = (signed?.blockMapSize) || upd.blockMapSize || null;
     if (!sha512 || !size) return { ok: false, reason: 'в канале нет sha512/size' };
     if (!DeltaUpdate.isSafeVersion(upd.version)) return { ok: false, reason: 'небезопасная версия в канале' };
     if (!deltaAllowHttp() && !isAllowedDownloadUrl(url)) return { ok: false, reason: 'URL установщика вне GitHub-канала' };
@@ -13653,8 +13651,8 @@ async function downloadAndInstallUpdateInner() {
   // упирается в тот же mismatch по кругу.
   if (downloadedSig && signedChannelMismatch(downloadedSig, upd)) { updateDownloaded = false; updateDownloadedVersion = null; pendingInstall = false; return failAttempt('Данные обновления не совпали с подписанным каналом — установка остановлена для безопасности. Скачанная копия сброшена: нажмите «Обновить» ещё раз, канал будет перепроверен.', 'signed-mismatch', null, 'failed'); } // П28LE28-LE03 единый гейт
   // OTA-MAX230: уже скачанный установщик не обходит allowlist хоста.
-  if (downloadedSig && downloadedSig.signed && downloadedSig.signed.url && !deltaAllowHttp() && !isAllowedDownloadUrl(downloadedSig.signed.url)) { updateDownloaded = false; updateDownloadedVersion = null; pendingInstall = false; return failAttempt('Адрес установщика в подписанном канале вне GitHub-канала — установка остановлена для безопасности. Скачанная копия сброшена.', 'foreign-host', null, 'failed'); }
-  if (downloadedSig && downloadedSig.signed && downloadedSig.signed.url && !deltaAllowHttp() && isAllowedDownloadUrl(downloadedSig.signed.url) && !OtaMax230.channelAssetMatchesVersion(downloadedSig.signed.url, downloadedSig.signed.version)) { updateDownloaded = false; updateDownloadedVersion = null; pendingInstall = false; return failAttempt('Версия подписанного канала не совпадает с именем файла установщика — установка остановлена для безопасности. Скачанная копия сброшена. Обратитесь к разработчику.', 'asset-version-mismatch', null, 'failed'); } // AT01-230
+  if (downloadedSig?.signed?.url && !deltaAllowHttp() && !isAllowedDownloadUrl(downloadedSig.signed.url)) { updateDownloaded = false; updateDownloadedVersion = null; pendingInstall = false; return failAttempt('Адрес установщика в подписанном канале вне GitHub-канала — установка остановлена для безопасности. Скачанная копия сброшена.', 'foreign-host', null, 'failed'); }
+  if (downloadedSig?.signed?.url && !deltaAllowHttp() && isAllowedDownloadUrl(downloadedSig.signed.url) && !OtaMax230.channelAssetMatchesVersion(downloadedSig.signed.url, downloadedSig.signed.version)) { updateDownloaded = false; updateDownloadedVersion = null; pendingInstall = false; return failAttempt('Версия подписанного канала не совпадает с именем файла установщика — установка остановлена для безопасности. Скачанная копия сброшена. Обратитесь к разработчику.', 'asset-version-mismatch', null, 'failed'); } // AT01-230
   if (updateDownloaded) { await populateDeltaCache(upd, findDownloadedInstaller(), null); const r = await performQuitAndInstall(); return r.ok ? { ok: true, message: r.message || 'Установщик запущен, приложение перезапускается для установки…' } /* П29QZ29-QZ06 argsLost-текст доходит до пользователя */ : r.alreadyLaunched ? { ok: true, message: 'Установщик обновления уже запущен — дождитесь окончания установки.' } : { ok: false, message: 'Установка не запустилась: ' + (r.reason || 'см. журнал обновлений') }; }
   if (updateDownloading) { recordUpdateAttempt({ phase: 'downloading', detail: 'Загрузка уже идёт — повторное нажатие не запускает вторую и не закрывает текущую попытку.' }); return { ok: false, message: 'Загрузка уже идёт' }; }
   // 2.2.1: «Please check update first» — electron-updater требует, чтобы
@@ -13666,10 +13664,10 @@ async function downloadAndInstallUpdateInner() {
   // OTA-MAX230: проверка, которую только что дождались, уже подтвердила
   // обновление в этой сессии — вторая проверка транзиентным сбоем сети
   // не должна блокировать скачивание подтверждённой версии.
-  const chk = (waitedChk && waitedChk.ok && waitedChk.update && store.updateAvailable && waitedChk.update.version === store.updateAvailable.version)
+  const chk = (waitedChk?.ok && waitedChk.update && store.updateAvailable && waitedChk.update.version === store.updateAvailable.version)
     ? waitedChk
     : await checkForUpdates(true, true); // П25BY-OA03: внутренний вызов загрузки, гейт install-in-flight его пропускает
-  if (!chk.ok || !chk.update) return failAttempt(chk && chk.ok ? (chk.message || ('У вас последняя версия ' + APP_VERSION)) : 'Не удалось подтвердить обновление: ' + ((chk && chk.message) || ('у вас последняя версия ' + APP_VERSION)), chk && chk.ok ? 'no-update-confirmed' : 'check-failed', null, chk && chk.ok ? 'unknown' : 'failed');
+  if (!chk.ok || !chk.update) return failAttempt(chk?.ok ? (chk.message || ('У вас последняя версия ' + APP_VERSION)) : 'Не удалось подтвердить обновление: ' + ((chk?.message) || ('у вас последняя версия ' + APP_VERSION)), chk?.ok ? 'no-update-confirmed' : 'check-failed', null, chk?.ok ? 'unknown' : 'failed');
   const freshUpd = store.updateAvailable;
   if (!freshUpd) return failAttempt('У вас последняя версия ' + APP_VERSION, 'no-update-confirmed', null, 'unknown');
   upd = freshUpd;
@@ -13702,9 +13700,9 @@ async function downloadAndInstallUpdateInner() {
   if (sigCheck.signed && !sigCheck.signed.sha512) return failAttempt('В подписанном канале нет sha512 установщика — скачивание остановлено для безопасности. Обратитесь к разработчику.', 'signed-no-sha512', null, 'failed');
   // П28LE28-LE03: тот же единый гейт, что проверка/portable/скачанное;
   // связь ассета с версией — отдельной проверкой ниже по смыслу AT01.
-  if (signedChannelMismatch(sigCheck, upd) || (sigCheck.signed && sigCheck.signed.url && !deltaAllowHttp() && isAllowedDownloadUrl(sigCheck.signed.url) && !OtaMax230.channelAssetMatchesVersion(sigCheck.signed.url, sigCheck.signed.version))) {
+  if (signedChannelMismatch(sigCheck, upd) || (sigCheck.signed?.url && !deltaAllowHttp() && isAllowedDownloadUrl(sigCheck.signed.url) && !OtaMax230.channelAssetMatchesVersion(sigCheck.signed.url, sigCheck.signed.version))) {
     const msg = 'Данные обновления не совпали с подписанным каналом — скачивание остановлено для безопасности. Попробуйте ещё раз.';
-    logUpdater('signed channel mismatch: signed=' + JSON.stringify({ version: sigCheck.signed && sigCheck.signed.version, size: sigCheck.signed && sigCheck.signed.size }) + ' updater=' + JSON.stringify({ version: upd.version, size: upd.size }));
+    logUpdater('signed channel mismatch: signed=' + JSON.stringify({ version: sigCheck.signed?.version, size: sigCheck.signed?.size }) + ' updater=' + JSON.stringify({ version: upd.version, size: upd.size }));
     return failAttempt(msg, 'signed-mismatch', null, 'failed');
   }
   updateDownloading = true;
@@ -13780,7 +13778,7 @@ async function downloadAndInstallUpdateInner() {
       logUpdater('downloadUpdate finished WITHOUT update-downloaded event (attempt ' + attempt + '/3) — treating as failure');
     } catch (e) {
       lastDownloadError = e;
-      logUpdater('downloadUpdate FAILED (attempt ' + attempt + '/3): ' + (e && e.message ? e.message : 'ошибка сети'));
+      logUpdater('downloadUpdate FAILED (attempt ' + attempt + '/3): ' + (e?.message ? e.message : 'ошибка сети'));
       // AT03b-230: 404/403/sha512/подпись детерминированы — не повторяем
       // (retryable только сеть/таймаут/408/429/5xx).
       const retryable = OtaMax230.downloadErrorRetryable(e);
@@ -13791,7 +13789,7 @@ async function downloadAndInstallUpdateInner() {
   updateDownloadAttempt = 0;
   if (downloaded) { pendingInstall = false; await populateDeltaCache(upd, findDownloadedInstaller(), null); setUpdateStep('installing', 'Установка обновления…'); const r = await performQuitAndInstall(); return r.ok ? { ok: true, message: r.message || 'Установщик запущен, приложение перезапускается для установки…' } /* П29QZ29-QZ06 argsLost-текст доходит до пользователя */ : r.alreadyLaunched ? { ok: true, message: 'Установщик обновления уже запущен — дождитесь окончания установки.' } : { ok: false, message: 'Установка не запустилась: ' + (r.reason || 'см. журнал обновлений') }; }
   pendingInstall = false;
-  const msg = NetFetch.humanizeNetError(lastDownloadError && lastDownloadError.message ? lastDownloadError.message : 'ошибка сети'); // buyer-audit229
+  const msg = NetFetch.humanizeNetError(lastDownloadError?.message ? lastDownloadError.message : 'ошибка сети'); // buyer-audit229
   recordUpdateAttempt({ phase: 'failed', mode: 'full', downloadAttempt: attemptsMade, errorCode: 'download-failed', errorMessage: msg, detail: 'Полная загрузка не удалась после ' + (attemptsMade === 1 ? '1 попытки' : attemptsMade + ' попыток') + '.' });
   setStoreField('lastUpdaterError', msg); setUpdateStep('failed', msg); saveStore(); broadcast();
   return { ok: false, message: 'Не удалось скачать обновление: ' + msg + ' (' + (attemptsMade === 1 ? '1 попытка' : attemptsMade + ' попытки') + ')' };
@@ -13832,10 +13830,10 @@ function createMainWindow() {
   try { savedUnionCovered = !!(savedBounds && [savedBounds.x, savedBounds.y, savedBounds.width, savedBounds.height].every(Number.isFinite) && savedBounds.width > 0 && savedBounds.height > 0 && WidgetUx.rectCoveredByUnion(savedBounds, screen.getAllDisplays())); } catch (e) { noteSwallowedError(e); }
   // П26EM-VG01: видимая геометрия ниже минимума поднимается с переклампом позиции.
   const raisedMain = savedUnionCovered ? WidgetUx.raiseSavedGeometryToMin(savedBounds, screen.getAllDisplays(), mainWa ? Math.min(900, mainWa.width) : 900, mainWa ? Math.min(600, mainWa.height) : 600) : null;
-  const initW = raisedMain ? raisedMain.width : mainWa ? Math.max(Math.min(900, mainWa.width), Math.min(Number.isFinite(savedBounds && savedBounds.width) ? savedBounds.width : FULL_W, mainWa.width)) : FULL_W;
-  const initH = raisedMain ? raisedMain.height : mainWa ? Math.max(Math.min(600, mainWa.height), Math.min(Number.isFinite(savedBounds && savedBounds.height) ? savedBounds.height : FULL_H, mainWa.height)) : FULL_H;
-  const initX = raisedMain ? raisedMain.x : mainWa ? Math.max(mainWa.x, Math.min(mainWa.x + Math.max(0, mainWa.width - initW), Number.isFinite(savedBounds && savedBounds.x) ? savedBounds.x : mainWa.x + Math.round((mainWa.width - initW) / 2))) : undefined;
-  const initY = raisedMain ? raisedMain.y : mainWa ? Math.max(mainWa.y, Math.min(mainWa.y + Math.max(0, mainWa.height - initH), Number.isFinite(savedBounds && savedBounds.y) ? savedBounds.y : mainWa.y + Math.round((mainWa.height - initH) / 2))) : undefined;
+  const initW = raisedMain ? raisedMain.width : mainWa ? Math.max(Math.min(900, mainWa.width), Math.min(Number.isFinite(savedBounds?.width) ? savedBounds.width : FULL_W, mainWa.width)) : FULL_W;
+  const initH = raisedMain ? raisedMain.height : mainWa ? Math.max(Math.min(600, mainWa.height), Math.min(Number.isFinite(savedBounds?.height) ? savedBounds.height : FULL_H, mainWa.height)) : FULL_H;
+  const initX = raisedMain ? raisedMain.x : mainWa ? Math.max(mainWa.x, Math.min(mainWa.x + Math.max(0, mainWa.width - initW), Number.isFinite(savedBounds?.x) ? savedBounds.x : mainWa.x + Math.round((mainWa.width - initW) / 2))) : undefined;
+  const initY = raisedMain ? raisedMain.y : mainWa ? Math.max(mainWa.y, Math.min(mainWa.y + Math.max(0, mainWa.height - initH), Number.isFinite(savedBounds?.y) ? savedBounds.y : mainWa.y + Math.round((mainWa.height - initH) / 2))) : undefined;
   // П24BE-MO05: сохранённая геометрия не помещается ни в один текущий
   // дисплей (монитор отключён к запуску) — запоминаем её как displaced,
   // стартовый кламп не персистится до ручного переезда пользователя.
@@ -13854,7 +13852,7 @@ function createMainWindow() {
   mainWin = new BrowserWindow({
     width: initW, height: initH, x: initX, y: initY,
     minWidth: mainWa ? Math.min(900, mainWa.width) : 900, minHeight: mainWa ? Math.min(600, mainWa.height) : 600,
-    frame: true, resizable: true, show: false, autoHideMenuBar: true, backgroundColor: windowBgColor(store.settings, typeof nativeTheme !== 'undefined' && nativeTheme && nativeTheme.shouldUseDarkColors), // П23BC-ER07 + П26DP-SM02
+    frame: true, resizable: true, show: false, autoHideMenuBar: true, backgroundColor: windowBgColor(store.settings, nativeTheme?.shouldUseDarkColors), // П23BC-ER07 + П26DP-SM02
     title: 'Blitz Stats', icon: path.join(__dirname, 'assets', 'icon.ico'),
     // Поток 3, п.115: sandbox: true — preload.js использует только
     // contextBridge + ipcRenderer и в песочнице работает (см. шапку
@@ -13926,7 +13924,7 @@ function createMainWindow() {
   mainWin.on('show', () => { try { if (typeof app.setBadgeCount === 'function') app.setBadgeCount(0); mainWin.flashFrame(false); if (typeof mainWin.setOverlayIcon === 'function') mainWin.setOverlayIcon(null, ''); flashListenerWin = null; } catch (e) { noteSwallowedError(e); } /* DH1129D16-ZBV06 бейдж снимается показом любого главного окна, не только фокусом старого */ mainShowGenerationPJ += 1; trayRescueArmed = false; try { broadcast(); flushPendingCelebrations(); catchUpBackgroundWork230(); } catch (e) { noteSwallowedError(e); } }); /* DH1029D16-ZAY03/ZAY04 догон фоновой работы при показе */ mainWin.on('hide', () => { mainShowGenerationPJ += 1; }); mainWin.on('minimize', () => { mainShowGenerationPJ += 1; }); mainWin.on('restore', () => { mainShowGenerationPJ += 1; }); /* П29PJ29-PJ04 поколение видимости: show/hide/minimize/restore, слушатели один раз при создании окна */ // П24BC-MH09: окно показано — спасение трея больше не вооружено // EC17-230 показ из трея; ПDH1439IQ02 отложенные празднования
   mainWin.on('restore', () => { try { flushPendingCelebrations(); } catch (e) { noteSwallowedError(e); } }); // ПDH1439IQ02
   // Minimize-to-tray (opt-in настройка, по умолчанию выкл).
-  mainWin.on('minimize', () => { try { if (store.settings && store.settings.minimizeToTray === true && tray && !(tray.isDestroyed && tray.isDestroyed())) { trayRescueArmed = true; /* П26EC-UC04 мёртвый трей после сворачивания спасает окно */ if (widgetSettingsWin && !widgetSettingsWin.isDestroyed()) { try { widgetSettingsWin.setAlwaysOnTop(false); } catch (e) { noteSwallowedError(e); } widgetSettingsWin.hide(); } /* ПDH0406D16-UQ07 */; mainWin.hide(); } } catch (e) { noteSwallowedError(e);} }); // DH1609-KB08: сворачивание в трей прячет и настройки виджета
+  mainWin.on('minimize', () => { try { if (store.settings && store.settings.minimizeToTray === true && tray && !(tray.isDestroyed?.())) { trayRescueArmed = true; /* П26EC-UC04 мёртвый трей после сворачивания спасает окно */ if (widgetSettingsWin && !widgetSettingsWin.isDestroyed()) { try { widgetSettingsWin.setAlwaysOnTop(false); } catch (e) { noteSwallowedError(e); } widgetSettingsWin.hide(); } /* ПDH0406D16-UQ07 */; mainWin.hide(); } } catch (e) { noteSwallowedError(e);} }); // DH1609-KB08: сворачивание в трей прячет и настройки виджета
   try { performance.mark('blitz-window-created'); } catch (e) { noteSwallowedError(e);} // 2.2.6 (D-M1, R-PERF-02): замер запуска
   // 2.2.6 (H1): честная ошибка вместо мёртвого скрытого окна — если
   // renderer/index.html не загрузился, ready-to-show не сработает, и
@@ -13952,13 +13950,13 @@ function createMainWindow() {
   mainWin.on('close', (e) => {
     // П23BS-GD01: одна нормализованная переменная на весь обработчик —
     // сырой beh (' ASK '/' TRAY ') больше не сравнивается напрямую.
-    const behNorm = Pr228.normalizeCloseBehavior(store.settings && store.settings.closeBehavior);
+    const behNorm = Pr228.normalizeCloseBehavior(store.settings?.closeBehavior);
     const act = Pr228.closeAction(behNorm, quitting);
     if (act === 'allow') return;
     if (act === 'quit') { e.preventDefault(); quitting = true; stopLicenseValidation(); app.quit(); return; } // ПР п.19: скрытый виджет не держит процесс
     // DH05: в трей прячем только при живом трее; нет трея — честный
     // выход, а не невидимый процесс без иконки и окна.
-    if (behNorm === 'tray' && tray && !(tray.isDestroyed && tray.isDestroyed())) { trayRescueArmed = true; /* П26EC-UC04 */ e.preventDefault(); try { if (flushBoundsSave) flushBoundsSave(); } catch (err) { noteSwallowedError(err); } try { if (widgetSettingsWin && !widgetSettingsWin.isDestroyed()) { try { widgetSettingsWin.setAlwaysOnTop(false); } catch (e) { noteSwallowedError(e); } widgetSettingsWin.hide(); } /* ПDH0406D16-UQ07 */; } catch (err) { noteSwallowedError(err); } mainWin.hide(); return; } // EC16-230: настройки виджета не сиротеют поверх рабочего стола
+    if (behNorm === 'tray' && tray && !(tray.isDestroyed?.())) { trayRescueArmed = true; /* П26EC-UC04 */ e.preventDefault(); try { if (flushBoundsSave) flushBoundsSave(); } catch (err) { noteSwallowedError(err); } try { if (widgetSettingsWin && !widgetSettingsWin.isDestroyed()) { try { widgetSettingsWin.setAlwaysOnTop(false); } catch (e) { noteSwallowedError(e); } widgetSettingsWin.hide(); } /* ПDH0406D16-UQ07 */; } catch (err) { noteSwallowedError(err); } mainWin.hide(); return; } // EC16-230: настройки виджета не сиротеют поверх рабочего стола
     if (behNorm === 'tray') { e.preventDefault(); quitting = true; stopLicenseValidation(); app.quit(); return; }
     e.preventDefault();
     if (behNorm === 'ask') {
@@ -13969,14 +13967,14 @@ function createMainWindow() {
       if (closeDialogOpen) return;
       closeDialogOpen = true;
       try { if (mainWin.isMinimized()) mainWin.restore(); if (!mainWin.isVisible()) mainWin.show(); mainWin.focus(); } catch (err) { noteSwallowedError(err); /* диалог всё равно покажем */ } // П24BH-MW06: свёрнутое окно восстанавливается, как в трее/second-instance
-      const trayAlive = !!(tray && !(tray.isDestroyed && tray.isDestroyed())); // П27HC-XQ03
+      const trayAlive = !!(tray && !(tray.isDestroyed?.())); // П27HC-XQ03
       guardedMessageBox(() => dialog.showMessageBox(mainWin && !mainWin.isDestroyed() ? mainWin : null, { type: 'question', title: 'Blitz Stats', message: trU('dialog.closeQ'), detail: trU(trayAlive ? 'dialog.closeDetail' : 'dialog.closeDetailNoTray'), buttons: trayAlive ? [trU('dialog.toTray'), trU('tray.quit'), trU('dialog.cancel')] : [trU('tray.quit'), trU('dialog.cancel')], defaultId: trayAlive ? 0 : 1, cancelId: trayAlive ? 2 : 1, checkboxLabel: trU('dialog.remember'), checkboxChecked: false })).then((r) => {
         closeDialogOpen = false;
         // BP03: выход уже начат или окно уничтожено — исход диалога не
         // прячет окно и не пишет store посреди before-quit flush.
         if (quitting || !(mainWin && !mainWin.isDestroyed())) return;
         if (r.reason === 'dialog-in-flight') return; // DH0224D17-ZMF02 занятость != выход, окно открыто
-        const trayAliveNow = !!(tray && !(tray.isDestroyed && tray.isDestroyed()));
+        const trayAliveNow = !!(tray && !(tray.isDestroyed?.()));
         const out = Pr228.closeDialogOutcome(r.response, r.checkboxChecked, trayAlive);
         // П27HC-XQ03: «в трей» при мёртвом трее не запоминаем.
         if (out.remember && (out.remember !== 'tray' || trayAliveNow)) { store.settings.closeBehavior = out.remember; saveStore(); refreshTrayMenu(); broadcast(); }
@@ -13987,7 +13985,7 @@ function createMainWindow() {
           guardedMessageBox(() => dialog.showMessageBox(mainWin && !mainWin.isDestroyed() ? mainWin : null, { type: 'warning', title: 'Blitz Stats', message: trU('dialog.trayGone'), buttons: [trU('common.close')], defaultId: 0, cancelId: 0 })).catch((err) => { noteSwallowedError(err); });
         } else if (out.action === 'tray' && trayAliveNow) { trayRescueArmed = true; /* П26EC-UC04 */ try { if (widgetSettingsWin && !widgetSettingsWin.isDestroyed()) { try { widgetSettingsWin.setAlwaysOnTop(false); } catch (e) { noteSwallowedError(e); } widgetSettingsWin.hide(); } /* ПDH0406D16-UQ07 */; } catch (err) { noteSwallowedError(err); } mainWin.hide(); }
         // cancel: окно остаётся как было
-      }).catch((err) => { closeDialogOpen = false; logAppError('ERROR', 'диалог закрытия не показался: ' + (err && err.message)); });
+      }).catch((err) => { closeDialogOpen = false; logAppError('ERROR', 'диалог закрытия не показался: ' + (err?.message)); });
       return;
     }
     trayRescueArmed = true; /* DH0846D16-ZO02 sweep: любое скрытие главного окна взводит спасение */
@@ -14002,7 +14000,7 @@ function createMainWindow() {
     if (!startHiddenPending && !quitting && !widgetMode) mainWin.show(); // П23BR-GF02
     flushDeferredAfterShow(); // 2.2.8 (п.45)
     const wasStartHiddenPending = startHiddenPending; startHiddenPending = false; // П23BR-GF02: одноразово
-    if (pendingDeepLinks.length) { const queued = pendingDeepLinks.splice(0); setTimeout(() => queued.forEach((item) => { const link = item && item.link ? item.link : item; const silent = item && typeof item.silent === 'boolean' ? item.silent : wasStartHiddenPending; handleDeepLink(link, { silent: silent }); }), 400); } // DH06/DH17 + ПDH0009D16-SD02: silent каждой ссылки из очереди, не одноразовый флаг старта
+    if (pendingDeepLinks.length) { const queued = pendingDeepLinks.splice(0); setTimeout(() => queued.forEach((item) => { const link = item?.link ? item.link : item; const silent = item && typeof item.silent === 'boolean' ? item.silent : wasStartHiddenPending; handleDeepLink(link, { silent: silent }); }), 400); } // DH06/DH17 + ПDH0009D16-SD02: silent каждой ссылки из очереди, не одноразовый флаг старта
     // 2.2.6 (D-M1, R-PERF-02): одна строка замера запуска в лог.
     try {
       performance.mark('blitz-ready-to-show');
@@ -14042,8 +14040,8 @@ function createMainWindow() {
 // Default is top-right of the primary display; a saved position is used
 // only if it still lands (mostly) on a visible display.
 function widgetPhysSize() { // П24BE-MO02: фактический размер окна с масштабом и доком, как в конструкторе
-  const sc = clampWidgetScale(store.settings && store.settings.widgetScale);
-  const docked = !!(store.settings && store.settings.widgetDocked);
+  const sc = clampWidgetScale(store.settings?.widgetScale);
+  const docked = !!(store.settings?.widgetDocked);
   const dockBase = widgetDockBaseSize();
   return {
     width: Math.ceil((docked ? Math.max(dockBase.width, lastWidgetDockCssW || 0) : widgetWidth()) * sc),
@@ -14071,7 +14069,7 @@ function cancelWidgetDragSession230() {
   disarmWidgetDragEscape();
   if (session.seq != null && session.seq > widgetManualDragDeadSeq) widgetManualDragDeadSeq = session.seq;
   if (widgetWin && !widgetWin.isDestroyed() && session.win === widgetWin && session.startPos) moveWidgetProgrammatic(session.startPos.x, session.startPos.y);
-  if (widgetWin && !widgetWin.isDestroyed() && store.settings && store.settings.widgetClickThrough) widgetWin.setIgnoreMouseEvents(true, { forward: true });
+  if (widgetWin && !widgetWin.isDestroyed() && store.settings?.widgetClickThrough) widgetWin.setIgnoreMouseEvents(true, { forward: true });
   try { applyWidgetSettings(); } catch (e) { noteSwallowedError(e); }
 }
 function armWidgetDragWatchdog230() {
@@ -14093,7 +14091,7 @@ function armWidgetDragEscape() {
       widgetManualDrag = null; disarmWidgetDragEscape();
       if (session.seq != null && session.seq > widgetManualDragDeadSeq) widgetManualDragDeadSeq = session.seq;
       if (widgetWin && !widgetWin.isDestroyed() && session.win === widgetWin && session.startPos) moveWidgetProgrammatic(session.startPos.x, session.startPos.y);
-      if (widgetWin && !widgetWin.isDestroyed() && store.settings && store.settings.widgetClickThrough) widgetWin.setIgnoreMouseEvents(true, { forward: true });
+      if (widgetWin && !widgetWin.isDestroyed() && store.settings?.widgetClickThrough) widgetWin.setIgnoreMouseEvents(true, { forward: true });
       try { applyWidgetSettings(); } catch (e) { noteSwallowedError(e); }
     } catch (e) { noteSwallowedError(e); } }) === true; /* DH2126D16-ZIX07 бросок Escape-действия не уходит в главный процесс */
   } catch (e) { widgetDragEscapeArmed = false; noteSwallowedError(e); }
@@ -14216,7 +14214,7 @@ ipcMain.handle('widget-pong', (e, seq) => { // зарегистрирован д
   if (!widgetWin || widgetWin.isDestroyed() || !e || e.sender !== widgetWin.webContents) return false;
   // П27FE-VX01 (остаток П25DB-RG04): подфрейм права окна не наследует
   // и в единственном канале вне общей обёртки IPC — как в обёртке ниже.
-  const u = (e && e.senderFrame && e.senderFrame.url) || ''; if (!PermissionPolicy230.isLocalOrigin(u) || (e && e.senderFrame && e.senderFrame.parent) || !IpcValidate.validateIpcPayload('widget-pong', [seq]).ok) return false; /* DH1926D16-ZHM03 точный каталог renderer, не любой file:// */
+  const u = (e?.senderFrame?.url) || ''; if (!PermissionPolicy230.isLocalOrigin(u) || (e?.senderFrame?.parent) || !IpcValidate.validateIpcPayload('widget-pong', [seq]).ok) return false; /* DH1926D16-ZHM03 точный каталог renderer, не любой file:// */
   const __pongNow = Date.now(); while (__pongRate.length && !(__pongNow - __pongRate[0] >= 0 && __pongNow - __pongRate[0] < 60000)) __pongRate.shift(); if (__pongRate.length >= 60) return false; __pongRate.push(__pongNow); /* ПDH0826D16-ZI02 кап до push, чистка одним splice */ // heartbeat 12/мин, кап 60/мин; UK06: живут только метки с возрастом >= 0 и < 60 с
   // ПDU6-230: чужой/устаревший seq — честный false, не успех-ложь.
   if (seq !== widgetRecovery.pendingPingSeq) return false;
@@ -14328,7 +14326,7 @@ function initialWidgetPos() {
     const displays = screen.getAllDisplays();
     const phys = widgetPhysSize(); const w = phys.width, h = phys.height; // П24BE-MO02: clampWidgetScale + widgetDocked
     const byDisp = (store.widgetPosByDisplay && typeof store.widgetPosByDisplay === 'object') ? store.widgetPosByDisplay : {};
-    const prefId = store.settings && store.settings.widgetDisplay;
+    const prefId = store.settings?.widgetDisplay;
     if (prefId != null && prefId !== '') { // П28JG-ZQ03 id 0
       const d = displays.find((x) => WidgetUx.canonDisplayId(x.id) === WidgetUx.canonDisplayId(prefId)); // П29RV29-RV03
       if (d) {
@@ -14352,12 +14350,12 @@ function initialWidgetPos() {
 // clamp'ом в ближайший дисплей. Когда свой монитор вернулся —
 // восстанавливаем сохранённую на нём позицию.
 function ensureWidgetVisible(reason) { // П23S-BC01
-  return WidgetUx.ensureWidgetVisible({ screen, widgetWin, state: widgetDisplacedState, posByDisplay: store.widgetPosByDisplay, prefDisplayId: store.settings && store.settings.widgetDisplay, clampNearest: clampWidgetPosNearest, clampForDisplay: clampWidgetPosForDisplay, moveProgrammatic: moveWidgetProgrammatic, setPos: (c) => setStoreField('widgetPos', c), save: saveStore, reason, note: noteSwallowedError, log: (m) => logAppError('ERROR', m) }); }
+  return WidgetUx.ensureWidgetVisible({ screen, widgetWin, state: widgetDisplacedState, posByDisplay: store.widgetPosByDisplay, prefDisplayId: store.settings?.widgetDisplay, clampNearest: clampWidgetPosNearest, clampForDisplay: clampWidgetPosForDisplay, moveProgrammatic: moveWidgetProgrammatic, setPos: (c) => setStoreField('widgetPos', c), save: saveStore, reason, note: noteSwallowedError, log: (m) => logAppError('ERROR', m) }); }
 function ensureAllWindowsVisible(reason) {
   // П23S-BC01: сначала ensureWidgetVisible (displaced-флаг до клампа), потом applyWidgetSettings.
   ensureWidgetVisible(reason);
   try { applyWidgetSettings(); } catch (e) { noteSwallowedError(e); }
-  try { WidgetUx.rescueWindows({ screen, mainWin, widgetSettingsWin, widgetWin, wgAuthWindow: typeof wgAuthWindow !== 'undefined' ? wgAuthWindow : null, widgetMinW: store.settings && store.settings.widgetDocked ? Math.ceil(widgetDockBaseSize().width * clampWidgetScale(store.settings.widgetScale)) : 432, widgetMinH: store.settings && store.settings.widgetDocked ? Math.ceil(widgetDockBaseSize().height * clampWidgetScale(store.settings.widgetScale)) : 48, /* DH0814D16-ZE07 */ toastWin: typeof toastWin !== 'undefined' ? toastWin : null, toastPos, widgetWorkArea: widgetDisplayWorkArea, clampNearest: clampWidgetPosNearest, state: mainWinRescueState, settingsSavedBounds: store.widgetSettingsBounds, reason, note: noteSwallowedError, log: (m) => logAppError('ERROR', m) }); if (widgetApplyCacheXC) { widgetApplyCacheXC.minW = undefined; widgetApplyCacheXC.minH = undefined; } } catch (e) { noteSwallowedError(e); } /* DH0814D16-ZE07 кэш минимумов после спасения не врёт */ // П23S-BC02/BC03/BC04/BC08 + П26EM-VG10
+  try { WidgetUx.rescueWindows({ screen, mainWin, widgetSettingsWin, widgetWin, wgAuthWindow: typeof wgAuthWindow !== 'undefined' ? wgAuthWindow : null, widgetMinW: store.settings?.widgetDocked ? Math.ceil(widgetDockBaseSize().width * clampWidgetScale(store.settings.widgetScale)) : 432, widgetMinH: store.settings?.widgetDocked ? Math.ceil(widgetDockBaseSize().height * clampWidgetScale(store.settings.widgetScale)) : 48, /* DH0814D16-ZE07 */ toastWin: typeof toastWin !== 'undefined' ? toastWin : null, toastPos, widgetWorkArea: widgetDisplayWorkArea, clampNearest: clampWidgetPosNearest, state: mainWinRescueState, settingsSavedBounds: store.widgetSettingsBounds, reason, note: noteSwallowedError, log: (m) => logAppError('ERROR', m) }); if (widgetApplyCacheXC) { widgetApplyCacheXC.minW = undefined; widgetApplyCacheXC.minH = undefined; } } catch (e) { noteSwallowedError(e); } /* DH0814D16-ZE07 кэш минимумов после спасения не врёт */ // П23S-BC02/BC03/BC04/BC08 + П26EM-VG10
 }
 function registerWidgetDisplayListeners() {
   if (widgetDisplayListenersReady) return;
@@ -14390,8 +14388,8 @@ function createWidgetWindow() {
   // П26EB-230 (TX03): стартовый размер и минимумы клампятся в workArea
   // монитора позиции: масштаб 200% на малом экране первый кадр не шире
   // экрана; минимум дока/плашки соответствует режиму и масштабу.
-  const dockedEB = !!(store.settings && store.settings.widgetDocked);
-  const scaleEB = clampWidgetScale(store.settings && store.settings.widgetScale);
+  const dockedEB = !!(store.settings?.widgetDocked);
+  const scaleEB = clampWidgetScale(store.settings?.widgetScale);
   let workAreaEB = null;
   try { workAreaEB = screen.getDisplayMatching({ x: pos.x, y: pos.y, width: 1, height: 1 }).workArea; } catch (e) { noteSwallowedError(e); }
   const dockBaseEB = widgetDockBaseSize();
@@ -14442,7 +14440,7 @@ function createWidgetWindow() {
   try { widgetWin.setFocusable(false); } catch (e) { noteSwallowedError(e); } // ПZ6-230: обычно фокус у игры, меню временно включает
   widgetWin.setAlwaysOnTop(true, 'screen-saver');
   // widget-v2 p.19: content protection for streamers (opt-in, off by default).
-  try { widgetWin.setContentProtection(!!(store.settings && store.settings.widgetContentProtection)); } catch (e) { noteSwallowedError(e); /* old Electron */ }
+  try { widgetWin.setContentProtection(!!(store.settings?.widgetContentProtection)); } catch (e) { noteSwallowedError(e); /* old Electron */ }
   // 2.2.0: NO setOpacity() here — window-level opacity would fade the
   // numbers too. Opacity is only the strip's rgba background, painted
   // by the renderer (applyWidgetOpacity), digits stay opaque.
@@ -14511,7 +14509,7 @@ function createWidgetWindow() {
     // точкам и краям только после отпускания (widget-manual-drag-end
     // эмитит moved уже без активной сессии).
     if (widgetManualDrag && widgetManualDrag.win === win) return;
-    if (widgetSnapping || (store.settings && store.settings.widgetLocked)) return;
+    if (widgetSnapping || (store.settings?.widgetLocked)) return;
     try {
       const [x, y] = widgetWin.getPosition(); const [w, h] = widgetWin.getSize();
       // П26EJ-UX01: стык мониторов целиком видим — snap в одну
@@ -14591,10 +14589,10 @@ function createWidgetSettingsWindow() {
   try { savedSettingsCovered = !!(savedSettingsBounds && [savedSettingsBounds.x, savedSettingsBounds.y, savedSettingsBounds.width, savedSettingsBounds.height].every(Number.isFinite) && WidgetUx.rectCoveredByUnion(savedSettingsBounds, screen.getAllDisplays())); } catch (e) { noteSwallowedError(e); }
   // П26EM-VG02: видимая геометрия ниже минимума поднимается с переклампом.
   const raisedSettings = savedSettingsCovered ? WidgetUx.raiseSavedGeometryToMin(savedSettingsBounds, screen.getAllDisplays(), settingsWa ? Math.min(560, settingsWa.width) : 560, settingsWa ? Math.min(480, settingsWa.height) : 480) : null;
-  const settingsW = raisedSettings ? raisedSettings.width : settingsWa ? Math.min(Number.isFinite(savedSettingsBounds && savedSettingsBounds.width) ? Math.max(560, savedSettingsBounds.width) : 640, settingsWa.width) : 640;
-  const settingsH = raisedSettings ? raisedSettings.height : settingsWa ? Math.min(Number.isFinite(savedSettingsBounds && savedSettingsBounds.height) ? Math.max(480, savedSettingsBounds.height) : 700, settingsWa.height) : 700;
-  const settingsX = raisedSettings ? raisedSettings.x : settingsWa && Number.isFinite(savedSettingsBounds && savedSettingsBounds.x) ? Math.max(settingsWa.x, Math.min(savedSettingsBounds.x, settingsWa.x + Math.max(0, settingsWa.width - settingsW))) : settingsWa ? settingsWa.x + Math.max(0, Math.round((settingsWa.width - settingsW) / 2)) : undefined;
-  const settingsY = raisedSettings ? raisedSettings.y : settingsWa && Number.isFinite(savedSettingsBounds && savedSettingsBounds.y) ? Math.max(settingsWa.y, Math.min(savedSettingsBounds.y, settingsWa.y + Math.max(0, settingsWa.height - settingsH))) : settingsWa ? settingsWa.y + Math.max(0, Math.round((settingsWa.height - settingsH) / 2)) : undefined;
+  const settingsW = raisedSettings ? raisedSettings.width : settingsWa ? Math.min(Number.isFinite(savedSettingsBounds?.width) ? Math.max(560, savedSettingsBounds.width) : 640, settingsWa.width) : 640;
+  const settingsH = raisedSettings ? raisedSettings.height : settingsWa ? Math.min(Number.isFinite(savedSettingsBounds?.height) ? Math.max(480, savedSettingsBounds.height) : 700, settingsWa.height) : 700;
+  const settingsX = raisedSettings ? raisedSettings.x : settingsWa && Number.isFinite(savedSettingsBounds?.x) ? Math.max(settingsWa.x, Math.min(savedSettingsBounds.x, settingsWa.x + Math.max(0, settingsWa.width - settingsW))) : settingsWa ? settingsWa.x + Math.max(0, Math.round((settingsWa.width - settingsW) / 2)) : undefined;
+  const settingsY = raisedSettings ? raisedSettings.y : settingsWa && Number.isFinite(savedSettingsBounds?.y) ? Math.max(settingsWa.y, Math.min(savedSettingsBounds.y, settingsWa.y + Math.max(0, settingsWa.height - settingsH))) : settingsWa ? settingsWa.y + Math.max(0, Math.round((settingsWa.height - settingsH) / 2)) : undefined;
   widgetSettingsWin = new BrowserWindow({
     width: settingsW, height: settingsH,
     x: settingsX,
@@ -14722,7 +14720,7 @@ function flushToastQueue() {
     queued.advice = popupAdviceText(store.lastBattle);
   showBattleToast(queued);
 }
-function toastScale() { return clampWidgetScale(store.settings && store.settings.widgetScale); } // П23U-BH4: попап следует масштабу виджета
+function toastScale() { return clampWidgetScale(store.settings?.widgetScale); } // П23U-BH4: попап следует масштабу виджета
 function toastPos() {
   // Пакет 4 (п.9): угол экрана из настроек. 'widget-display' — дисплей,
   // на котором сейчас виджет (пользователь ставит виджет у игры; сам
@@ -14758,7 +14756,7 @@ function createToastWindow() {
   attachSessionEndHandlers(toastWin); // П27ET-VM06
   try { toastWin.setIgnoreMouseEvents(true, { forward: true }); } catch (e) { noteSwallowedError(e); } // DH0804-BJ05: вне карточки клики проходят в игру; над карточкой hover снимет ignore
   toastWin.setAlwaysOnTop(true, 'screen-saver');
-  try { toastWin.setContentProtection(!!(store.settings && store.settings.widgetContentProtection)); } catch (e) { noteSwallowedError(e); /* П29QW29-QW02 попап — тот же оверлей, защита от захвата как плашка */ }
+  try { toastWin.setContentProtection(!!(store.settings?.widgetContentProtection)); } catch (e) { noteSwallowedError(e); /* П29QW29-QW02 попап — тот же оверлей, защита от захвата как плашка */ }
   try { toastWin.setVisibleOnAllWorkspaces(true, { visibleOnFullScreen: true }); } catch (e) { noteSwallowedError(e); /* old Electron */ }
   // 2.2.6 (H1): тост не загрузился — только запись в лог, без диалога:
   // диалог после каждого боя был бы хуже молчания, а страховка
@@ -14848,7 +14846,7 @@ async function renderSessionCardImageInner(data) {
 function currentSessionCardData() {
   return PopupCard.sessionCardData({
     session: sessionStats(),
-    nickname: (store.account && store.account.nickname) || store.settings.nickname || '',
+    nickname: (store.account?.nickname) || store.settings.nickname || '',
     // Те же санитизированные строки, что видит UI (getState), а не
     // сырой trackingView: он может быть сброшен между обновлениями.
     sessionTankRows: (() => { try { const tr = currentStatsValidation().sanitized.tracking; return tr && Array.isArray(tr.rows) ? tr.rows : null; } catch (e) { return null; } })(),
@@ -14865,11 +14863,11 @@ function popupTankMeta(tankId, tankName) {
   const id = tankId != null ? String(tankId) : null;
   const pools = [
     store.tankMeta || {},
-    (store.tracking && store.tracking.meta) || {},
+    (store.tracking?.meta) || {},
     FALLBACK_TANK_META || {},
   ];
   if (id) {
-    for (const pool of pools) if (pool[id] && pool[id].name) return pool[id];
+    for (const pool of pools) if (pool[id]?.name) return pool[id];
     const top = (store.topTanks || []).find((x) => x && String(x.tankId) === id);
     if (top) return top;
   }
@@ -14882,7 +14880,7 @@ function popupTankMeta(tankId, tankName) {
 }
 function popupAdviceText(lastBattle) {
   try {
-    if (!lastBattle || lastBattle.battles !== 1) return null;
+    if (lastBattle?.battles !== 1) return null;
     if (!PopupCard.normalizePopupSettings(store.settings).advice) return null;
     if (store.settings && store.settings.widgetTiltFree === true && lastBattle.win !== true) return null;
     const ev = WidgetAdvice.adviceEvent({ lastBattle, results: widgetSessionResults() });
@@ -14927,23 +14925,23 @@ async function enrichBattleToast(data) {
     ]);
     if (enrichAccountGen !== accountGen || enrichStale()) return; // П23BJ-FG06: аккаунт сменился в полёте
     const upd = { battleId };
-    const byTime = tanks ? WgAccuracy.identifyBattleTankByTime(prevTanks, tanks) : null; const ident = (byTime && byTime.tankId) ? { tankId: byTime.tankId, masteryAfter: (tanks[byTime.tankId] && tanks[byTime.tankId].mastery != null) ? tanks[byTime.tankId].mastery : null, masteryGained: (() => { const prevM = prevTanks && prevTanks[byTime.tankId] ? prevTanks[byTime.tankId].mastery : null; const afterM = tanks[byTime.tankId] ? tanks[byTime.tankId].mastery : null; return typeof prevM === 'number' && typeof afterM === 'number' && afterM > prevM; })(), timeConfirmed: byTime.timeConfirmed } : (tanks && byTime && byTime.reason === 'no-baseline' ? PopupCard.identifyBattleTank(prevTanks, tanks) : null); // ПТОЧ: без подтверждения времени танк не утверждаем и fallback'ом не обходим
+    const byTime = tanks ? WgAccuracy.identifyBattleTankByTime(prevTanks, tanks) : null; const ident = (byTime?.tankId) ? { tankId: byTime.tankId, masteryAfter: (tanks[byTime.tankId] && tanks[byTime.tankId].mastery != null) ? tanks[byTime.tankId].mastery : null, masteryGained: (() => { const prevM = prevTanks?.[byTime.tankId] ? prevTanks[byTime.tankId].mastery : null; const afterM = tanks[byTime.tankId] ? tanks[byTime.tankId].mastery : null; return typeof prevM === 'number' && typeof afterM === 'number' && afterM > prevM; })(), timeConfirmed: byTime.timeConfirmed } : (tanks && byTime && byTime.reason === 'no-baseline' ? PopupCard.identifyBattleTank(prevTanks, tanks) : null); // ПТОЧ: без подтверждения времени танк не утверждаем и fallback'ом не обходим
     if (ident) {
       const meta = popupTankMeta(ident.tankId, null);
       upd.tankId = ident.tankId;
-      upd.tank = (meta && meta.name) || '';
-      upd.tankType = (meta && meta.type) || '';
-      upd.tankTier = (meta && meta.tier) || null;
+      upd.tank = (meta?.name) || '';
+      upd.tankType = (meta?.type) || '';
+      upd.tankTier = (meta?.tier) || null;
       upd.mastery = ident.masteryAfter;
       upd.masteryGained = ident.masteryGained;
       try {
         const av = await loadAverages(false).catch(() => null);
-        const avg = av && av.tanks ? av.tanks[tankIconId(ident.tankId)] : null; // П28LO28 LU03
+        const avg = av?.tanks ? av.tanks[tankIconId(ident.tankId)] : null; // П28LO28 LU03
         const exp = avg && P1Features ? P1Features.expectedPerBattle(avg.mu) : null;
         upd.vsAvg = PopupCard.vsAveragePills(data, exp);
         upd.expDamage = exp && exp.damage != null ? Math.round(exp.damage) : null; // П28LO28 LU01
         upd.expFrags = exp && exp.frags != null ? +exp.frags.toFixed(2) : null;
-        upd.expEstimated = !!(avg && avg.estimated); // П28LO28 LU02
+        upd.expEstimated = !!(avg?.estimated); // П28LO28 LU02
       } catch (e) { noteSwallowedError(e); /* нет эталонов — пилюль против среднего нет */ }
       if (enrichStale()) return; // П23BJ-FG06: второй await — та же сверка
       if (store.lastBattle && battleId != null && store.lastBattle.id === battleId) { // DH2049-I: null===null — не тот же бой
@@ -14992,7 +14990,7 @@ function showBattleToast(data) {
     battleId: data.battleId != null ? data.battleId : null, // П23BJ-FG07: чужой lastBattle.id не наследуется (OCR preliminary без id обогащением не трогается)
     streak: data.streak !== undefined ? data.streak : PopupCard.battleStreak(store.battleHistory),
     goal: data.goal !== undefined ? data.goal : PopupCard.dailyGoalProgress(dailyProgress(), store.dailyGoals),
-    advice: data.advice !== undefined ? data.advice : (data.test ? null : popupAdviceText(store.lastBattle)), adviceSource: data.adviceSource === 'gateway' || data.adviceSource === 'local' ? data.adviceSource : (data.test ? null : 'local'), /* DH1806D16-ZGG05 первичный совет попапа — локальный, подпись честная */ a12Counters: (() => { try { if (data.test || data.preliminary || data.battles !== 1) return null; const st = a12svc().state(null); const lb = st && st.lastBattle; const sameBattle = lb && lb.ts && Date.now() - lb.ts < 15 * 60 * 1000 && data.damage != null && lb.damage === data.damage && (data.battleId == null || lb.ts <= data.battleId + 60000) && (!data.tank || !lb.tankName || data.tank === lb.tankName) && (typeof data.win !== 'boolean' || !lb.result || (data.win ? lb.result === 'win' : lb.result !== 'win')); return sameBattle ? { damage: lb.damage, assisted: lb.assisted, blocked: lb.blocked, players: lb.players ? lb.players.length : null } : null; } catch (e) { return null; } })(), // П23BV-GP02: счётчики реплея только при совпадении боя (урон/танк/исход/время), не в тесте/агрегате/preliminary
+    advice: data.advice !== undefined ? data.advice : (data.test ? null : popupAdviceText(store.lastBattle)), adviceSource: data.adviceSource === 'gateway' || data.adviceSource === 'local' ? data.adviceSource : (data.test ? null : 'local'), /* DH1806D16-ZGG05 первичный совет попапа — локальный, подпись честная */ a12Counters: (() => { try { if (data.test || data.preliminary || data.battles !== 1) return null; const st = a12svc().state(null); const lb = st?.lastBattle; const sameBattle = lb?.ts && Date.now() - lb.ts < 15 * 60 * 1000 && data.damage != null && lb.damage === data.damage && (data.battleId == null || lb.ts <= data.battleId + 60000) && (!data.tank || !lb.tankName || data.tank === lb.tankName) && (typeof data.win !== 'boolean' || !lb.result || (data.win ? lb.result === 'win' : lb.result !== 'win')); return sameBattle ? { damage: lb.damage, assisted: lb.assisted, blocked: lb.blocked, players: lb.players ? lb.players.length : null } : null; } catch (e) { return null; } })(), // П23BV-GP02: счётчики реплея только при совпадении боя (урон/танк/исход/время), не в тесте/агрегате/preliminary
   });
   /* П26EC-UA04 + П28NH28DH NH02: снимок одноразовый, неизвестные поля — null, не ноль. */
   if (data.preliminary && (data.battles == null || data.battles === 1)) {
@@ -15001,7 +14999,7 @@ function showBattleToast(data) {
     data.preliminaryUpdate = true;
     data.preliminaryKey = toastPreliminaryShown.key;
     toastPreliminaryShown = null;
-    if (toastQueuedData && toastQueuedData.preliminary && (toastQueuedData.battles == null || toastQueuedData.battles === 1) && toastQueuedData.preliminaryKey != null && String(toastQueuedData.preliminaryKey) === String(data.preliminaryKey)) { toastQueuedData = null; toastQueuedAt = 0; }
+    if (toastQueuedData?.preliminary && (toastQueuedData.battles == null || toastQueuedData.battles === 1) && toastQueuedData.preliminaryKey != null && String(toastQueuedData.preliminaryKey) === String(data.preliminaryKey)) { toastQueuedData = null; toastQueuedAt = 0; }
   }
   // 2.3.0: метка свежести совета попапа, как у виджета; чужая не перетирается.
   if (data.advice && data.freshnessLabel === undefined && !data.test) {
@@ -15140,7 +15138,7 @@ function setWidgetMode(on) { if (quitting) return false; // EC12-230: хотке
     // Окно настроек виджета не остаётся focusable поверх игры.
     if (widgetSettingsWin && !widgetSettingsWin.isDestroyed() && !widgetSettingsWin.isDestroyed()) { try { widgetSettingsWin.setAlwaysOnTop(false); } catch (e) { noteSwallowedError(e); } widgetSettingsWin.hide(); } /* ПDH0406D16-UQ07 */;
     if (!widgetWin || widgetWin.isDestroyed()) createWidgetWindow();
-    else { ensureWidgetVisible('show'); try { if (widgetWin.webContents.isCrashed()) widgetWin.webContents.reload(); } catch (e) { noteSwallowedError(e); } /* ПDH0406D16-UQ04: краш скрытой плашки чинится при показе */ try { widgetWin.setFocusable(false); } catch (e) { noteSwallowedError(e); } try { if (widgetWin.isMinimized()) widgetWin.restore(); } catch (e) { noteSwallowedError(e); } widgetWin.setAlwaysOnTop(true, 'screen-saver'); try { if (!widgetManualDrag) widgetWin.setIgnoreMouseEvents(!!(store.settings && store.settings.widgetClickThrough), { forward: true }); } catch (e) { noteSwallowedError(e); } /* П29PJ29-PJ05 показ восстанавливает click-through */ widgetWin.showInactive(); } // DH1639-KR01 страховка restore // DH0804-BJ04: показ не наследует залипший focusable меню // 2.2.7 (п.152): без focus() — фокус остаётся у игры; пакет 1: ensureWidgetVisible — не показать за краем экрана
+    else { ensureWidgetVisible('show'); try { if (widgetWin.webContents.isCrashed()) widgetWin.webContents.reload(); } catch (e) { noteSwallowedError(e); } /* ПDH0406D16-UQ04: краш скрытой плашки чинится при показе */ try { widgetWin.setFocusable(false); } catch (e) { noteSwallowedError(e); } try { if (widgetWin.isMinimized()) widgetWin.restore(); } catch (e) { noteSwallowedError(e); } widgetWin.setAlwaysOnTop(true, 'screen-saver'); try { if (!widgetManualDrag) widgetWin.setIgnoreMouseEvents(!!(store.settings?.widgetClickThrough), { forward: true }); } catch (e) { noteSwallowedError(e); } /* П29PJ29-PJ05 показ восстанавливает click-through */ widgetWin.showInactive(); } // DH1639-KR01 страховка restore // DH0804-BJ04: показ не наследует залипший focusable меню // 2.2.7 (п.152): без focus() — фокус остаётся у игры; пакет 1: ensureWidgetVisible — не показать за краем экрана
     trayRescueArmed = true; /* DH0846D16-ZO02 главное окно уходит под виджет: если виджет потом скроют при мёртвом трее, спасение уже взведено (rescue требует !widgetMode) */
     if (mainWin && !mainWin.isDestroyed()) mainWin.hide();
   } else {
@@ -15238,7 +15236,7 @@ async function runWidgetV2SelfTest() {
     store.settings.widgetScale = 1; applyWidgetSettings(); await sleep(300);
     out('scale-back', { size: w.getSize(), expectH: 100 });
     out('done', true);
-  } catch (e) { console.log('[TEST] widget-v2 FAILED ' + (e && e.message)); }
+  } catch (e) { console.log('[TEST] widget-v2 FAILED ' + (e?.message)); }
   app.quit();
 }
 
@@ -15258,7 +15256,7 @@ app.whenReady().then(() => {
     const tempDir = app.getPath('temp');
     for (const name of fs.readdirSync(tempDir)) {
       if (/^BlitzStats-Setup-.+-repair-[0-9a-f]{16}\.exe$/.test(name)) {
-        try { fs.unlinkSync(path.join(tempDir, name)); } catch (e) { if (!e || e.code !== 'ENOENT') noteSwallowedError(e); }
+        try { fs.unlinkSync(path.join(tempDir, name)); } catch (e) { if (e?.code !== 'ENOENT') noteSwallowedError(e); }
       }
     }
   } catch (e) { noteSwallowedError(e); }
@@ -15285,7 +15283,7 @@ app.whenReady().then(() => {
   deferAfterShow(() => maybeLoadAverages()); // п.304 + п.45
   try { reconcileAutostart(); } catch (e) { noteSwallowedError(e); } // пакет 6д + П27ET-VM03 изоляция шага старта
   try { removeAppMenu(null); } catch (e) { noteSwallowedError(e); } // П27ET-VM03
-  try { createMainWindow(); } catch (e) { noteSwallowedError(e); try { console.log('[BOOT] createMainWindow failed: ' + (e && e.message)); } catch (e2) { noteSwallowedError(e2); } } // FT17-230: сбой окна не хоронит трей/хоткеи/таймеры
+  try { createMainWindow(); } catch (e) { noteSwallowedError(e); try { console.log('[BOOT] createMainWindow failed: ' + (e?.message)); } catch (e2) { noteSwallowedError(e2); } } // FT17-230: сбой окна не хоронит трей/хоткеи/таймеры
   try { createTray(); } catch (e) { noteSwallowedError(e); /* трей — best effort */ }
   // DH0909-DF01: отложенные до ready показ/виджет (клик по значку/open-url/second-instance при скрытом автозапуске).
   if (pendingWidgetOnReady && !quitting) { pendingWidgetOnReady = false; pendingShowOnReady = false; try { setWidgetMode(true); } catch (e) { noteSwallowedError(e); } }
@@ -15330,7 +15328,7 @@ app.whenReady().then(() => {
   }, 2000);
   // 2.2.6: wiring идей — горячие клавиши, автодетект игры, Discord, триал (фоном, ничего не блокирует запуск).
   try { applyWidgetHotkey(); } catch (e) { noteSwallowedError(e); } // FT18-230: сбой хоткея не хоронит остальные шаги старта
-  try { if (gameWatcherNeeded()) startGameWatcher(); } catch (e) { noteSwallowedError(e); } try { a13svc().syncTimer(); } catch (e) { console.log('[a13] timer: ' + (e && e.message)); } try { a12svc().syncWatcher(); } catch (e) { console.log('[a12] watcher: ' + (e && e.message)); } deferAfterShow(() => scheduleStreamResume({ scan: true })); // П27ET-VM03 + DH0644-VK03 + П28LL28-LO01: шаги старта не внутри комментария; ДОЗАП-СТРИМ230: прерванный fill дозаполняется фоном после первого экрана
+  try { if (gameWatcherNeeded()) startGameWatcher(); } catch (e) { noteSwallowedError(e); } try { a13svc().syncTimer(); } catch (e) { console.log('[a13] timer: ' + (e?.message)); } try { a12svc().syncWatcher(); } catch (e) { console.log('[a12] watcher: ' + (e?.message)); } deferAfterShow(() => scheduleStreamResume({ scan: true })); // П27ET-VM03 + DH0644-VK03 + П28LL28-LO01: шаги старта не внутри комментария; ДОЗАП-СТРИМ230: прерванный fill дозаполняется фоном после первого экрана
   deferAfterShow(() => restartDiscordPresence().catch((e) => { noteSwallowedError(e); })); // п.45
   deferAfterShow(() => { if (hwidLicense.isTrialServerConfigured(TrialClient)) { if (!licenseChangeInFlight) TrialClient.checkTrial(Object.assign({}, trialDeps(), { startup: true })).then(() => broadcast()).catch((e) => { noteSwallowedError(e); }); } }); // п.45
   deferAfterShow(() => { startDiagnostics(); wiring230().syncObs().catch((e) => { noteSwallowedError(e); }); }); // 2.2.6 + п.45: первый прогон всё равно через 15 с
@@ -15699,7 +15697,7 @@ app.whenReady().then(() => {
       console.log('[TEST] wg-auth account=', JSON.stringify(store.account), 'wgAuth=', JSON.stringify(store.wgAuth ? { nickname: store.wgAuth.nickname, account_id: store.wgAuth.account_id, expires_at: store.wgAuth.expires_at } : null));
       if (mode === 'success' && r.ok) {
         const rr = await refreshStats(true);
-        console.log('[TEST] wg-auth refresh=', JSON.stringify(rr), 'careerBattleTime=', store.career && store.career.battleTime, 'avgBattleTime=', store.career && store.career.avgBattleTime, 'tokenPresent=', !!(store.wgAuth && store.wgAuth.access_token));
+        console.log('[TEST] wg-auth refresh=', JSON.stringify(rr), 'careerBattleTime=', store.career?.battleTime, 'avgBattleTime=', store.career?.avgBattleTime, 'tokenPresent=', !!(store.wgAuth?.access_token));
         const lastInfo = seenInfoUrls[seenInfoUrls.length - 1] || '';
         console.log('[TEST] wg-auth refresh used token=', lastInfo.includes('access_token=NEWTOKEN123') && lastInfo.includes('private.battle_life_time'));
         const lg = await wgLogout();
@@ -15788,7 +15786,7 @@ app.whenReady().then(() => {
         const t0 = Date.now();
         await js(`(function(){var i=document.getElementById('inLicKey2'); i.value=${JSON.stringify(probeKey)}; document.getElementById('btnLicActivate').click();})()`);
         await sleep(1500);
-        console.log('[TEST] probe license activated=', JSON.stringify({ ms: Date.now() - t0, activated: licenseState().activated, proBadge: await js(`!!document.querySelector('.pro-badge')`), greenBannerGone: await js(`!document.body.innerText.includes('Приложение активировано бессрочно на этом ПК')`), msg: (store.activationMsg || {}).text }));
+        console.log('[TEST] probe license activated=', JSON.stringify({ ms: Date.now() - t0, activated: licenseState().activated, proBadge: await js(`!!document.querySelector('.pro-badge')`), greenBannerGone: await js(`!document.body.innerText.includes('Приложение активировано бессрочно на этом ПК')`), msg: store.activationMsg?.text }));
         await js(`(function(){var t=document.querySelector('#setModal [data-settab="license"]'); if(t) t.click(); return 'ok';})()`);
         await sleep(1000);
         console.log('[TEST] probe license deactivate=', await js(`(function(){var b=document.getElementById('btnLicDeactivate'); if(!b) return 'no-btn'; b.click(); return 'clicked';})()`));
@@ -15798,7 +15796,7 @@ app.whenReady().then(() => {
       // Wrong key via the UI: red error, stays in trial.
       await js(`(function(){var i=document.getElementById('inLicKey2'); if(!i) return; i.value='AAAA-AAAA-AAAA-AAAA'; document.getElementById('btnLicActivate').click();})()`);
       await sleep(1200);
-      console.log('[TEST] probe license bad key=', JSON.stringify({ activated: licenseState().activated, msg: (store.activationMsg || {}).text, kind: (store.activationMsg || {}).kind }));
+      console.log('[TEST] probe license bad key=', JSON.stringify({ activated: licenseState().activated, msg: store.activationMsg?.text, kind: store.activationMsg?.kind }));
       fetchJson = realFetch;
       app.quit();
     }, 2000);
@@ -15884,7 +15882,7 @@ app.whenReady().then(() => {
       // selectAccount with the ok stub + clanMembers extra check.
       fetchJson = mkStub('ok');
       const sel = await selectAccount(596244581, 'Me', 'eu');
-      console.log('[TEST] refresh-api selectAccount=', JSON.stringify({ ok: sel.ok, nick: store.account && store.account.nickname, battles: store.career && store.career.regularBattles }));
+      console.log('[TEST] refresh-api selectAccount=', JSON.stringify({ ok: sel.ok, nick: store.account?.nickname, battles: store.career?.regularBattles }));
       fetchJson = async (url) => { lastUrl = String(url); if (String(url).includes('/wotb/clans/info/')) return JSON.stringify({ status: 'ok', meta: {}, data: { '5': { members: { '1': { account_id: 111, account_name: 'RivalOne', role: 'commander' } } } } }); throw new Error('unexpected url ' + url); };
       const cm = await clanMembers(5, 'eu');
       console.log('[TEST] refresh-api clanMembers=', JSON.stringify(cm), 'urlHasExtraMembers=', lastUrl.includes('extra=members'));
@@ -15984,8 +15982,8 @@ app.whenReady().then(() => {
       const pA1 = reloadTopTanks(), pA2 = reloadTopTanks();
       await sleep(100); if (releaseFirst) releaseFirst();
       const rA = await Promise.all([pA1, pA2]);
-      res.raceStaleSuccessKept = store.topTanks.length === 2 && store.topTanks[0].battles === 600 && !topTanksError && store.masteryByTank && store.masteryByTank[1] && store.masteryByTank[1].m === 0;
-      console.log('[TEST] top-reload race-stale-success=', JSON.stringify({ r: rA, battles: store.topTanks[0] && store.topTanks[0].battles, mastery: store.masteryByTank && store.masteryByTank[1], err: topTanksError }));
+      res.raceStaleSuccessKept = store.topTanks.length === 2 && store.topTanks[0].battles === 600 && !topTanksError && store.masteryByTank?.[1] && store.masteryByTank[1].m === 0;
+      console.log('[TEST] top-reload race-stale-success=', JSON.stringify({ r: rA, battles: store.topTanks[0]?.battles, mastery: store.masteryByTank?.[1], err: topTanksError }));
       // (B) Устаревшая ошибка сети не отравляет свежий успех.
       setStoreField('masteryByTank', {}); topTanksError = null;
       statsCalls = 0; releaseFirst = null; fetchJson = raceStub('net-error');
@@ -15993,7 +15991,7 @@ app.whenReady().then(() => {
       await sleep(100); if (releaseFirst) releaseFirst();
       await Promise.all([pB1, pB2]);
       res.raceStaleErrorIgnored = store.topTanks.length === 2 && store.topTanks[0].battles === 600 && !topTanksError;
-      console.log('[TEST] top-reload race-stale-error=', JSON.stringify({ battles: store.topTanks[0] && store.topTanks[0].battles, err: topTanksError }));
+      console.log('[TEST] top-reload race-stale-error=', JSON.stringify({ battles: store.topTanks[0]?.battles, err: topTanksError }));
       // (C) Свежая ошибка переживает запоздалый успех: список — прежний
       // хороший (600), ошибка показана честно.
       setStoreField('masteryByTank', {}); topTanksError = null;
@@ -16002,7 +16000,7 @@ app.whenReady().then(() => {
       await sleep(100); if (releaseFirst) releaseFirst();
       await Promise.all([pC1, pC2]);
       res.raceFreshErrorSurvives = store.topTanks.length === 2 && store.topTanks[0].battles === 600 && !!topTanksError;
-      console.log('[TEST] top-reload race-fresh-error=', JSON.stringify({ battles: store.topTanks[0] && store.topTanks[0].battles, err: topTanksError }));
+      console.log('[TEST] top-reload race-fresh-error=', JSON.stringify({ battles: store.topTanks[0]?.battles, err: topTanksError }));
       console.log('[TEST] top-reload PASS=', JSON.stringify(res));
       fetchJson = realFetch;
       app.quit();
@@ -16047,7 +16045,7 @@ app.whenReady().then(() => {
         staleReturnedStale: !!(r1 && r1.stale === true),
         freshOk: !!(r2 && r2.ok === true),
       };
-      console.log('[TEST] select-account-race=', JSON.stringify({ r1: r1, r2: r2, account: store.account && store.account.account_id, battles: store.career && store.career.regularBattles }));
+      console.log('[TEST] select-account-race=', JSON.stringify({ r1: r1, r2: r2, account: store.account?.account_id, battles: store.career?.regularBattles }));
       console.log('[TEST] select-account-race PASS=', JSON.stringify(res));
       fetchJson = realFetch;
       app.quit();
@@ -16198,7 +16196,7 @@ app.whenReady().then(() => {
       await sleep(1200);
       await js(`document.querySelector('#mainClanMembers button[data-view-id="111"]').click()`);
       await sleep(1500);
-      console.log('[TEST] clanview main=', await js(`JSON.stringify({cmpHasRival: (document.getElementById('cmpTable')||{textContent:''}).textContent.includes('RivalOne'), headerStillMe: document.body.innerText.includes('Me')})`), 'account=', store.account && store.account.nickname);
+      console.log('[TEST] clanview main=', await js(`JSON.stringify({cmpHasRival: (document.getElementById('cmpTable')||{textContent:''}).textContent.includes('RivalOne'), headerStillMe: document.body.innerText.includes('Me')})`), 'account=', store.account?.nickname);
       console.log('[TEST] clanview errs=', await js(`JSON.stringify(window.__errs)`));
       fetchJson = realFetch;
       app.quit();
@@ -16349,12 +16347,12 @@ app.whenReady().then(() => {
       console.log('[TEST] achievements dom=', await js(`JSON.stringify({hasWarrior: document.body.innerText.includes('Воин'), hasX3: document.body.innerText.includes('×3'), hasSeries: document.body.innerText.includes('серия 5'), hasSection: [...document.querySelectorAll('.ach-sec')].map(e=>e.textContent).some(t=>t.includes('Боевые')), hasNote: document.body.innerText.includes('30/90/365 дней в публичном API отсутствует'), grid: !!document.querySelector('.ach-grid')})`));
       mode = 'error'; setStoreField('achievements', null);
       const r2 = await loadAchievements(true);
-      console.log('[TEST] achievements error=', JSON.stringify({ r: r2.ok, err: (store.achievements || {}).error || null }));
+      console.log('[TEST] achievements error=', JSON.stringify({ r: r2.ok, err: store.achievements?.error || null }));
       broadcast(); await sleep(1200);
       console.log('[TEST] achievements error-dom=', await js(`JSON.stringify({hasErr: document.body.innerText.includes('Не удалось загрузить награды')})`));
       mode = 'typo'; setStoreField('achievements', null);
       const r3 = await loadAchievements(true);
-      console.log('[TEST] achievements typo=', JSON.stringify({ r: r3.ok, kinds: (store.achievements || {}).kinds || 0 }));
+      console.log('[TEST] achievements typo=', JSON.stringify({ r: r3.ok, kinds: store.achievements?.kinds || 0 }));
       console.log('[TEST] achievements errs=', await js(`JSON.stringify(window.__errs)`));
       fetchJson = realFetch;
       app.quit();
@@ -16474,11 +16472,11 @@ app.whenReady().then(() => {
       setStoreField('achievements', { accountId: 596244581, list: [{ id: 'm1', name: 'Воин', description: '', condition: '', image: null, imageBig: null, section: 'battle', order: 1, count: 3, maxSeries: 5 }], total: 3, kinds: 1, sections: {}, fetchedAt: Date.now(), error: null });
       setStoreField('lastSeenVersion', APP_VERSION);
       const r1 = await requestAiSessionAnalysis(true);
-      const p1 = captured && captured.messages && captured.messages[1] ? captured.messages[1].content : '';
-      console.log('[TEST] ai-session=', JSON.stringify({ ok: r1.ok, hasText: !!(store.aiSessionAnalysis && store.aiSessionAnalysis.text && store.aiSessionAnalysis.text.includes('1950')), promptHasSession: p1.includes('12'), promptHasTank: p1.includes('ИС-7'), promptHasDynamics: p1.includes('Динамика'), promptBansGeneric: p1.includes('Запрещены общие фразы') }));
+      const p1 = captured?.messages?.[1] ? captured.messages[1].content : '';
+      console.log('[TEST] ai-session=', JSON.stringify({ ok: r1.ok, hasText: !!(store.aiSessionAnalysis?.text?.includes('1950')), promptHasSession: p1.includes('12'), promptHasTank: p1.includes('ИС-7'), promptHasDynamics: p1.includes('Динамика'), promptBansGeneric: p1.includes('Запрещены общие фразы') }));
       aiLastRequestAt = 0; setStoreField('aiLastAt', null);
       const r2 = await requestAiAnalysis('b1', true);
-      const p2 = captured && captured.messages && captured.messages[1] ? captured.messages[1].content : '';
+      const p2 = captured?.messages?.[1] ? captured.messages[1].content : '';
       console.log('[TEST] ai-battle-enriched=', JSON.stringify({ ok: r2.ok, promptHasTank: p2.includes('ИС-7'), promptHasDynamics: p2.includes('Динамика'), promptHasWorst: p2.includes('L.Tr.'), promptHasSession: p2.includes('Сессия') }));
       broadcast(); await sleep(1200);
       await js(`document.getElementById('tabSession').click();`);
@@ -16591,7 +16589,7 @@ app.whenReady().then(() => {
       setStoreField('topTanks', top);
       console.log('[TEST] mastery top=', JSON.stringify({ urlHasField: lastTanksUrl.includes('mark_of_mastery'), tanks: top.map((t) => ({ name: t.name, nation: t.nation, mastery: t.mastery })) }));
       const fv = await fetchVehicles(true);
-      console.log('[TEST] mastery vehicles=', JSON.stringify({ ok: fv.ok, rows: (vehiclesView && vehiclesView.rows || []).map((r) => ({ name: r.name, mastery: r.mastery })) }));
+      console.log('[TEST] mastery vehicles=', JSON.stringify({ ok: fv.ok, rows: (vehiclesView?.rows || []).map((r) => ({ name: r.name, mastery: r.mastery })) }));
       broadcast(); await sleep(1200);
       await js(AUDIT_ERRS_JS);
       await js(`document.getElementById('tabMain').click();`);
@@ -16670,7 +16668,7 @@ app.whenReady().then(() => {
       const s2 = await fetchTankStats(acc, 'FAKEKEY');
       const callsAfterS2 = achCalls;
       const s3 = await fetchTankStats(acc, 'FAKEKEY');
-      results.errorRetry = { first: (s1[9745] || {}).mastery, second: (s2[9745] || {}).mastery, third: (s3[9745] || {}).mastery, achCallsAfterSecond: callsAfterS2, achCallsAfterThird: achCalls };
+      results.errorRetry = { first: s1[9745]?.mastery, second: s2[9745]?.mastery, third: s3[9745]?.mastery, achCallsAfterSecond: callsAfterS2, achCallsAfterThird: achCalls };
       // Сценарий 6: строковое mark_of_mastery в stats + строковый знак
       // в achievements — оба приводятся через Number().
       tankMasteryCache = null;
@@ -16682,7 +16680,7 @@ app.whenReady().then(() => {
         throw new Error('unexpected url in stub: ' + u);
       };
       const s6 = await fetchTankStats(acc, 'FAKEKEY');
-      results.stringValues = { e75: (s6[9745] || {}).mastery, isNumber: typeof (s6[9745] || {}).mastery };
+      results.stringValues = { e75: s6[9745]?.mastery, isNumber: typeof s6[9745]?.mastery };
       // Сценарий 7 (2.1.10.22): степени читаются напрямую, а не «> 0 → 4».
       // markOfMastery: 1 обязан дать 1 (3-я степень), 2 — 2 (максимум со
       // stats 3 у ИС-7 — 3), а счётчик получений Мастера 7 — 4.
@@ -16751,7 +16749,7 @@ app.whenReady().then(() => {
       // averages: сбрасываем кэш и память — должен взяться bundled.
       averagesMem = null; setStoreField('averagesCache', null);
       const av = await loadAverages(false);
-      out.averages = { from: av && av.from, tanks: av ? Object.keys(av.tanks || {}).length : 0 };
+      out.averages = { from: av?.from, tanks: av ? Object.keys(av.tanks || {}).length : 0 };
       console.log('[TEST] offline averages=', JSON.stringify(out.averages));
       store.settings.apiKey = 'FAKEKEY';
       setStoreField('account', { account_id: 596244581, nickname: 'Me', region: 'eu' });
@@ -16820,7 +16818,7 @@ app.whenReady().then(() => {
       // чтобы их можно было забрать из упакованной сборки, где вывод
       // консоли не виден. 2.2.6: pure_funcs из minify-stage удалён (H-FIX),
       // console.log в прод-сборке больше не вырезается.
-      } catch (e) { out.error = String((e && e.message) || e); }
+      } catch (e) { out.error = String((e?.message) || e); }
       try { fs.writeFileSync(testOverride('BLITZ_TEST_OFFLINE_OUT') || '/tmp/blitz-offline-test.json', JSON.stringify(out, null, 2)); } catch (e) { noteSwallowedError(e);}
       app.quit();
     }, 2000);
@@ -16880,7 +16878,7 @@ app.whenReady().then(() => {
       setStoreField('mode', 'rated'); setStoreField('period', 'session'); store.settings.apiKey = 'FAKEKEY';
       const res = await selectAccount(12345, '_ALove_', 'eu');
       const c = store.career;
-      console.log('[TEST] select-dashes ok=', res && res.ok, 'mode=', store.mode, 'period=', store.period, 'accountInfoCalls=', calls, 'battles=', c && c.regularBattles, 'wins=', c && c.wins, 'dmg=', c && c.damageDealt, 'winrate=', c && c.winrate, 'avgDmg=', c && c.avgDamage);
+      console.log('[TEST] select-dashes ok=', res?.ok, 'mode=', store.mode, 'period=', store.period, 'accountInfoCalls=', calls, 'battles=', c?.regularBattles, 'wins=', c?.wins, 'dmg=', c?.damageDealt, 'winrate=', c?.winrate, 'avgDmg=', c?.avgDamage);
       fetchJson = realFetch;
       app.quit();
     }, 1500);
@@ -17160,7 +17158,7 @@ app.whenReady().then(() => {
       await sv(`document.getElementById('wSetResetWidget').click(); 1`); await sleep(700); console.log('[PD228] dialog=', await sv(`(document.getElementById('pdConfirm')||{}).textContent || null`), 'focus=', await sv(`document.activeElement && document.activeElement.id`)); await shot(widgetSettingsWin, '03-reset-widget-settings-confirm.png');
       await sv(`document.getElementById('pdConfirmCancel').click(); 1`); await sleep(600); console.log('[PD228] after cancel scale=', store.settings.widgetScale, 'profiles=', store.settings.widgetProfiles.length, 'view=', store.widgetView); await sv(`document.getElementById('wSetResetWidget').click(); 1`); await sleep(600); await sv(`document.getElementById('pdConfirmOk').click(); 1`); await sleep(1500);
       console.log('[PD228] after confirm scale=', store.settings.widgetScale, 'opacity=', store.settings.widgetOpacity, 'accent=', JSON.stringify(store.settings.widgetAccent), 'pulse=', store.settings.widgetPulse, 'autoPhase=', store.settings.widgetAutoPhase, 'profiles=', store.settings.widgetProfiles.length, 'view=', store.widgetView, 'sessionBattles=', store.session.battles, 'account=', store.account.nickname);
-      await sv(`(function(){var b=document.getElementById('wSetResetWidget'); if(b) b.scrollIntoView({block:'center'}); return 1;})()`); await sleep(600); await shot(widgetSettingsWin, '04-widget-settings-after-reset.png'); try { widgetSettingsWin.close(); } catch (e) { console.log('[PD228] close settings: ' + (e && e.message)); } await sleep(1200); await shot(widgetWin, '05-widget-after-reset.png');
+      await sv(`(function(){var b=document.getElementById('wSetResetWidget'); if(b) b.scrollIntoView({block:'center'}); return 1;})()`); await sleep(600); await shot(widgetSettingsWin, '04-widget-settings-after-reset.png'); try { widgetSettingsWin.close(); } catch (e) { console.log('[PD228] close settings: ' + (e?.message)); } await sleep(1200); await shot(widgetWin, '05-widget-after-reset.png');
       await widgetWin.webContents.executeJavaScript(`(function(){var st=document.querySelector('.w-strip'); var r=st.getBoundingClientRect(); st.dispatchEvent(new MouseEvent('contextmenu',{bubbles:true,cancelable:true,clientX:r.left+60,clientY:r.top+10})); return 1;})()`); await sleep(700);
       await widgetWin.webContents.executeJavaScript(`document.getElementById('wMenuReset').click(); 1`); await sleep(700); console.log('[PD228] session dialog focus=', await widgetWin.webContents.executeJavaScript(`document.activeElement && document.activeElement.id`)); await shot(widgetWin, '01-reset-session-confirm-widget.png');
       await widgetWin.webContents.executeJavaScript(`document.getElementById('pdConfirmCancel').click(); 1`); await sleep(500); console.log('[PD228] session after cancel battles=', store.session.battles); app.quit(); }, 2000); }
@@ -17181,12 +17179,12 @@ app.whenReady().then(() => {
       setStoreField('lastBattle', { id: 1, at: new Date().toISOString(), battles: 1, damage: 2000, win: true }); setStoreField('tracking', null); trackingView = null;
       saveStore(); broadcast(); const r0 = await startTracking();
       tankBattles = { 1: 105 }; await refreshTracking(true);
-      console.log('[TEST] reset setup tracking=', r0.ok, 'rows=', (trackingView && trackingView.rows.length) || 0, 'sessionBattles=', store.sessionBattles.length); await sleep(1200);
+      console.log('[TEST] reset setup tracking=', r0.ok, 'rows=', (trackingView?.rows.length) || 0, 'sessionBattles=', store.sessionBattles.length); await sleep(1200);
       await js(`(function(){var t=document.getElementById('tabSession'); if(t) t.click(); return 1;})()`); await sleep(800); console.log('[TEST] reset btn present=', await js(`!!document.getElementById('btnResetSession')`)); await js(`document.getElementById('btnResetSession').click()`); await sleep(600); // ПД: диалог, не сброс
       console.log('[TEST] reset dialog=', await js(`(document.getElementById('pdConfirm')||{}).textContent || null`), 'session still=', store.session.battles, 'focus=', await js(`document.activeElement && document.activeElement.id`));
       await js(`document.getElementById('pdConfirmCancel').click()`); await sleep(500); console.log('[TEST] reset after cancel session still=', store.session.battles, 'history=', store.battleHistory.length); await js(`document.getElementById('btnResetSession').click()`); await sleep(500);
       await js(`document.getElementById('pdConfirmOk').click()`); await sleep(1500);
-      console.log('[TEST] reset after confirm session=', JSON.stringify(store.session), 'history=', store.battleHistory.length, 'lastBattle=', JSON.stringify(store.lastBattle), 'tracking rows=', (trackingView && trackingView.rows.length) || 0, 'card=', await js(`document.body.innerText.includes('Боёв в сессии: 0')`));
+      console.log('[TEST] reset after confirm session=', JSON.stringify(store.session), 'history=', store.battleHistory.length, 'lastBattle=', JSON.stringify(store.lastBattle), 'tracking rows=', (trackingView?.rows.length) || 0, 'card=', await js(`document.body.innerText.includes('Боёв в сессии: 0')`));
       // Widget phase: seed a fresh mini-session, reset from the widget.
       setStoreField('session', { startedAt: new Date().toISOString(), baseBattles: 1000, baseDamage: 1800000, baseWins: 600, battles: 2, damage: 3600, wins: 1 });
       setStoreField('widgetView', 'session'); saveStore(); broadcast();
@@ -17231,7 +17229,7 @@ app.whenReady().then(() => {
       const r2 = await refreshStats(true);
       const t2 = store.lastFetchAt;
       await sleep(800);
-      console.log('[TEST] refresh clock r1=', JSON.stringify(r1), 't1=', t1, 'r2=', JSON.stringify(r2), 't2=', t2, 'advanced=', !!(t1 && t2 && t2 > t1), 'careerBattles=', store.career && store.career.regularBattles);
+      console.log('[TEST] refresh clock r1=', JSON.stringify(r1), 't1=', t1, 'r2=', JSON.stringify(r2), 't2=', t2, 'advanced=', !!(t1 && t2 && t2 > t1), 'careerBattles=', store.career?.regularBattles);
       console.log('[TEST] refresh clock header=', await js(`(function(){var els=Array.from(document.querySelectorAll('.sub')); var el=els.find(e=>e.textContent.includes('проверено')); return el ? el.textContent : 'NO-SUB';})()`));
       fetchJson = realFetch;
       app.quit();
@@ -17279,7 +17277,7 @@ app.whenReady().then(() => {
         console.log('[TEST] 2.1.11 logHasDryRun=', JSON.stringify(logText.includes('DRY RUN')));
         console.log('[TEST] 2.1.11 appStillOpenAfterDryRun=', JSON.stringify(!mainWin.isDestroyed()));
       } catch (e) {
-        console.log('[TEST] 2.1.11 FAILED: ' + (e && e.stack || e));
+        console.log('[TEST] 2.1.11 FAILED: ' + (e?.stack || e));
       }
       app.quit();
     }, 1500);
@@ -17325,7 +17323,7 @@ app.whenReady().then(() => {
         console.log('[TEST] 2.1.13 exactlyOneLaunch=', JSON.stringify(results[0].ok === true && results[1].alreadyLaunched === true && r3.alreadyLaunched === true && dryRunLaunches === 1));
         console.log('[TEST] 2.1.13 noFailureFlag=', JSON.stringify(store.updateInstallFailed === false && !store.lastUpdaterError));
       } catch (e) {
-        console.log('[TEST] 2.1.13 FAILED: ' + (e && e.stack || e));
+        console.log('[TEST] 2.1.13 FAILED: ' + (e?.stack || e));
       }
       app.quit();
     }, 1500);
@@ -17365,9 +17363,9 @@ app.whenReady().then(() => {
         console.log('[TEST] 2.1.14 updateNowInTemplate=', JSON.stringify(updateNowInTemplate));
         console.log('[TEST] 2.1.14 autoCheckScheduled=', JSON.stringify(autoCheckScheduled));
         console.log('[TEST] 2.1.14 cardButton=', JSON.stringify(dom));
-        console.log('[TEST] 2.1.14 PASS=', JSON.stringify(noHeadingInTemplate && updateNowInTemplate && autoCheckScheduled && dom.btnText && dom.btnText.includes('Обновить сейчас') && dom.btnText.includes('9.9.9') && dom.hasOtaHeading === false));
+        console.log('[TEST] 2.1.14 PASS=', JSON.stringify(noHeadingInTemplate && updateNowInTemplate && autoCheckScheduled && dom.btnText?.includes('Обновить сейчас') && dom.btnText.includes('9.9.9') && dom.hasOtaHeading === false));
       } catch (e) {
-        console.log('[TEST] 2.1.14 FAILED: ' + (e && e.stack || e));
+        console.log('[TEST] 2.1.14 FAILED: ' + (e?.stack || e));
       }
       app.quit();
     }, 2500);
@@ -17424,7 +17422,7 @@ app.whenReady().then(() => {
         // 2.1.13/2.1.14 tests do for their version.
         setStoreField('lastSeenVersion', APP_VERSION); setStoreField('taskbarIconRefreshedVersion', APP_VERSION); saveStore();
       } catch (e) {
-        console.log('[TEST] 2.1.15 FAILED: ' + (e && e.stack || e));
+        console.log('[TEST] 2.1.15 FAILED: ' + (e?.stack || e));
       }
       app.quit();
     }, 2500);
@@ -17527,7 +17525,7 @@ app.whenReady().then(() => {
       console.log('[TEST] 2.1.10 sessionStats=', JSON.stringify(sessionStats()));
       console.log('[TEST] 2.1.10 sessionVsCareer=', sessionVsCareerText());
       console.log('[TEST] 2.1.10 dynamics=', JSON.stringify(computeDynamics()));
-      console.log('[TEST] 2.1.10 trackingTotals==session=', JSON.stringify({ trackingTotal: trackingView && trackingView.total, session: sessionStats() }));
+      console.log('[TEST] 2.1.10 trackingTotals==session=', JSON.stringify({ trackingTotal: trackingView?.total, session: sessionStats() }));
       // The battles card lives on the Statistics tab in 2.2.0 (the main
       // screen defaults to the Session tab); the period control is now
       // a <select id="inPeriodTop">, not #periodToggle buttons.
@@ -17800,7 +17798,7 @@ app.whenReady().then(() => {
         console.log('[TEST] 2.2.1 errs=', JSON.stringify({ main: (typeof window !== 'undefined' && window.__errs) || [], widget: await wjs(`JSON.stringify(window.__errs || [])`) }));
         setStoreField('lastSeenVersion', APP_VERSION); saveStore();
       } catch (e) {
-        console.log('[TEST] 2.2.1 FAILED: ' + (e && e.stack || e));
+        console.log('[TEST] 2.2.1 FAILED: ' + (e?.stack || e));
       }
       app.quit();
     }, 2000);
@@ -18024,7 +18022,7 @@ app.whenReady().then(() => {
         console.log('[TEST] 2.2.2 errs=', JSON.stringify({ main: (typeof window !== 'undefined' && window.__errs) || [], widget: await wjs(`JSON.stringify(window.__errs || [])`) }));
         setStoreField('lastSeenVersion', APP_VERSION); saveStore();
       } catch (e) {
-        console.log('[TEST] 2.2.2 FAILED: ' + (e && e.stack || e));
+        console.log('[TEST] 2.2.2 FAILED: ' + (e?.stack || e));
       }
       app.quit();
     }, 2000);
@@ -18128,14 +18126,14 @@ app.whenReady().then(() => {
         const tanksBtn = await js(`JSON.stringify({show: !!document.getElementById('btnShowSessionTanks'), refresh: !!document.getElementById('btnRefreshSessionTanks')})`);
         stubBattles = 63;
         await js(`(function(){var b=document.getElementById('btnRefreshSessionTanks'); if(b) b.click(); return 1;})()`); await sleep(1500);
-        const tanksClick = { autostart: rNoTrk.ok, started: !!rNoTrk.started, btns: tanksBtn, msg: await js(`(function(){var m=document.getElementById('trkMsg'); return m ? m.textContent : null;})()`), rows: trackingView ? trackingView.rows.length : 0, rowBattles: trackingView && trackingView.rows[0] ? trackingView.rows[0].battles : null, rowAvg: trackingView && trackingView.rows[0] ? trackingView.rows[0].avgDamage : null };
+        const tanksClick = { autostart: rNoTrk.ok, started: !!rNoTrk.started, btns: tanksBtn, msg: await js(`(function(){var m=document.getElementById('trkMsg'); return m ? m.textContent : null;})()`), rows: trackingView ? trackingView.rows.length : 0, rowBattles: trackingView?.rows[0] ? trackingView.rows[0].battles : null, rowAvg: trackingView?.rows[0] ? trackingView.rows[0].avgDamage : null };
         await js(`(function(){var b=document.getElementById('btnHideSessionTanks'); if(b) b.click(); return 1;})()`); await sleep(800);
         const hiddenState = await js(`JSON.stringify({show: !!document.getElementById('btnShowSessionTanks'), refresh: !!document.getElementById('btnRefreshSessionTanks')})`);
         await js(`(function(){var b=document.getElementById('btnRefreshSessionTanks'); if(b) b.click(); return 1;})()`); await sleep(1500);
         const hiddenRefresh = await js(`JSON.stringify({refresh: !!document.getElementById('btnRefreshSessionTanks'), msg: (document.getElementById('trkMsg')||{textContent:''}).textContent})`);
         await js(`document.getElementById('tabVehicles').click();`); await sleep(900);
         await js(`(function(){var b=document.getElementById('btnLoadVehicles'); if(b) b.click(); return 1;})()`); await sleep(1500);
-        const vehClick = { hasIS7: testJson(await js(`JSON.stringify(document.body.textContent.includes('IS-7') || document.body.textContent.includes('ИС-7'))`)), rows: vehiclesView ? vehiclesView.rows.length : 0, rowName: vehiclesView && vehiclesView.rows[0] ? vehiclesView.rows[0].name : null, tableText: await js(`JSON.stringify(((document.querySelector('table.trk')||{textContent:''}).textContent||'').slice(0, 200))`) };
+        const vehClick = { hasIS7: testJson(await js(`JSON.stringify(document.body.textContent.includes('IS-7') || document.body.textContent.includes('ИС-7'))`)), rows: vehiclesView ? vehiclesView.rows.length : 0, rowName: vehiclesView?.rows[0] ? vehiclesView.rows[0].name : null, tableText: await js(`JSON.stringify(((document.querySelector('table.trk')||{textContent:''}).textContent||'').slice(0, 200))`) };
         fetchJson = realFetch;
         console.log('[TEST] 2.2.3 refresh-clicks=', JSON.stringify({ refresh: refreshRes, tanks: tanksClick, hiddenState, hiddenRefresh, vehicles: vehClick }));
         // 5) Виджет: в виде «Сессия по танкам» нижней строки сессии нет,
@@ -18189,15 +18187,15 @@ app.whenReady().then(() => {
         const tanksClickOk = tanksClick.autostart === true && tanksClick.started === true && tanksClick.rows === 1 && tanksClick.rowBattles === 3 && tanksClick.rowAvg === 2000 && typeof tanksClick.msg === 'string' && tanksClick.msg.indexOf('Обновлено:') === 0;
         const hiddenOk = (() => { try { const h = testJson(hiddenState), r = testJson(hiddenRefresh); return h.show === true && h.refresh === true && r.refresh === true && typeof r.msg === 'string' && r.msg.indexOf('Обновлено:') === 0; } catch (e) { return false; } })();
         const vehOk = vehClick.hasIS7 === true && vehClick.rows === 1;
-        const tanksAvgOk = (() => { try { const o = testJson(tanksAvg); if (!o.ths || o.ths.indexOf('Ср. урон') < 0) return false; if (!o.rows || o.rows.length !== 2) return false; const firstCells = o.rows.map((r) => r[0]); if (firstCells.some((c) => String(c).trim() === 'Всего')) return false; const is7 = o.rows.find((r) => String(r[0]).indexOf('ИС-7') >= 0 || String(r[0]).indexOf('IS-7') >= 0); const ch = o.rows.find((r) => String(r[0]).indexOf('Charlemagne') >= 0); return !!is7 && is7[is7.length - 1].replace(/\s/g, '') === '2800' && !!ch && ch[ch.length - 1].replace(/\s/g, '') === '1900'; } catch (e) { return false; } })();
+        const tanksAvgOk = (() => { try { const o = testJson(tanksAvg); if (!o.ths || o.ths.indexOf('Ср. урон') < 0) return false; if (o.rows?.length !== 2) return false; const firstCells = o.rows.map((r) => r[0]); if (firstCells.some((c) => String(c).trim() === 'Всего')) return false; const is7 = o.rows.find((r) => String(r[0]).indexOf('ИС-7') >= 0 || String(r[0]).indexOf('IS-7') >= 0); const ch = o.rows.find((r) => String(r[0]).indexOf('Charlemagne') >= 0); return !!is7 && is7[is7.length - 1].replace(/\s/g, '') === '2800' && !!ch && ch[ch.length - 1].replace(/\s/g, '') === '1900'; } catch (e) { return false; } })();
         const subOk = (() => { try { const t = testJson(tanksSub), m2 = testJson(mainSub), s2 = testJson(sessionSub); return t.sub === false && t.labels.indexOf('Ср. урон') >= 0 && t.tankRows === 2 && m2.sub === true && m2.subText.indexOf('Сессия:') >= 0 && s2.sub === false; } catch (e) { return false; } })();
         const whiteOk = (() => { try { const p = whiteProbe; const exp = { '0.92': 'rgba(16, 22, 31, 0.92)', '0': 'rgba(16, 22, 31, 0)', '0.5': 'rgba(16, 22, 31, 0.5)', '1': 'rgb(16, 22, 31)' }; for (const k of ['0.92', '0', '0.5', '1']) { const o = testJson(p[k]); if (o.html !== exp[k]) return false; if (o.html.indexOf('238') >= 0) return false; } if (!capDark || typeof capDark === 'string') return false; for (const corner of ['tl', 'bl']) { const pxv = capDark[corner]; if (!pxv || pxv[0] > 60 || pxv[1] > 60 || pxv[2] > 60) return false; } return true; } catch (e) { return false; } })();
-        const fontsOk = (() => { try { const exp = { small: '12px', medium: '14px', large: '18px' }; const winW = { compact: 360, medium: 440, wide: 560 }; for (const sz of ['compact', 'medium', 'wide']) for (const f of ['small', 'medium', 'large']) { const o = testJson(fontResults[sz + '/' + f]); if (!o.fontSizes || !o.fontSizes.length) return false; if (!o.fontSizes.every((x) => x === exp[f])) return false; if (o.overflow > 0 || o.overlap !== false || o.clip !== false) return false; if (fontResults[sz + '/' + f + '/winW'] !== winW[sz]) return false; } return true; } catch (e) { return false; } })();
+        const fontsOk = (() => { try { const exp = { small: '12px', medium: '14px', large: '18px' }; const winW = { compact: 360, medium: 440, wide: 560 }; for (const sz of ['compact', 'medium', 'wide']) for (const f of ['small', 'medium', 'large']) { const o = testJson(fontResults[sz + '/' + f]); if (!o.fontSizes?.length) return false; if (!o.fontSizes.every((x) => x === exp[f])) return false; if (o.overflow > 0 || o.overlap !== false || o.clip !== false) return false; if (fontResults[sz + '/' + f + '/winW'] !== winW[sz]) return false; } return true; } catch (e) { return false; } })();
         console.log('[TEST] 2.2.3 PASS=', JSON.stringify({ version: APP_VERSION === '2.2.3', presence: presenceOk, clicks: clicksOk, refresh: refreshOk, tanksClick: tanksClickOk, hidden: hiddenOk, vehicles: vehOk, tanksAvg: tanksAvgOk, widgetSub: subOk, whiteStrip: whiteOk, fonts: fontsOk }));
         console.log('[TEST] 2.2.3 errs=', JSON.stringify({ main: (typeof window !== 'undefined' && window.__errs) || [], widget: await wjs(`JSON.stringify(window.__errs || [])`) }));
         setStoreField('lastSeenVersion', APP_VERSION); saveStore();
       } catch (e) {
-        console.log('[TEST] 2.2.3 FAILED: ' + (e && e.stack || e));
+        console.log('[TEST] 2.2.3 FAILED: ' + (e?.stack || e));
       }
       app.quit();
     }, 2000);
@@ -18330,7 +18328,7 @@ app.whenReady().then(() => {
         store.snapshots.push({ date: gameDayShift(todayGd, -500), regularBattles: 29000, wins: 17900, damageDealt: 53000000, accountId: 596244581 });
         store.battleHistory.push({ at: new Date(Date.now() - 130 * DAY_MS).toISOString(), battles: 1, damage: 1000, wins: 1 });
         const pruned = pruneOldData();
-        const pruneOk = pruned === true && store.snapshots.length <= 400 && !store.snapshots.some((x) => x.date < gameDayShift(todayGd, -400)) && !store.battleHistory.some((e) => e && e.at && gameDayStr(new Date(e.at).getTime()) < gameDayShift(todayGd, -120));
+        const pruneOk = pruned === true && store.snapshots.length <= 400 && !store.snapshots.some((x) => x.date < gameDayShift(todayGd, -400)) && !store.battleHistory.some((e) => e?.at && gameDayStr(new Date(e.at).getTime()) < gameDayShift(todayGd, -120));
         const saveOk = saveStore() === true;
         const stateOk = await js(`window.blitz.getState().then(s=>JSON.stringify({saveErr: s.storeSaveError, lbt: s.lastBattleTime, skip: s.lastRefreshSkipped}))`);
         console.log('[TEST] 2.2.4 prune=', JSON.stringify({ pruned, snaps: store.snapshots.length, saveOk, state: stateOk }), 'ok=', JSON.stringify(pruneOk && saveOk));
@@ -18339,7 +18337,7 @@ app.whenReady().then(() => {
         console.log('[TEST] 2.2.4 errs=', await js(`JSON.stringify(window.__errs)`));
         setStoreField('lastSeenVersion', APP_VERSION); saveStore();
       } catch (e) {
-        console.log('[TEST] 2.2.4 FAILED: ' + (e && e.stack || e));
+        console.log('[TEST] 2.2.4 FAILED: ' + (e?.stack || e));
       }
       app.quit();
     }, 2000);
@@ -18451,12 +18449,12 @@ app.whenReady().then(() => {
         };
         const sel = await selectAccount(123, 'Other', 'eu');
         const selOk = sel && sel.ok === true && store.account && store.account.account_id === 123 && store.session && store.session.baseBattles === 500 && sessionStats().battles === 0 && store.mode === 'regular' && store.period === 'all';
-        console.log('[TEST] logic select-account=', JSON.stringify(sel), 'baseBattles=', JSON.stringify(store.session && store.session.baseBattles), 'sesBattles=', JSON.stringify(sessionStats().battles), 'ok=', JSON.stringify(selOk));
+        console.log('[TEST] logic select-account=', JSON.stringify(sel), 'baseBattles=', JSON.stringify(store.session?.baseBattles), 'sesBattles=', JSON.stringify(sessionStats().battles), 'ok=', JSON.stringify(selOk));
         fetchJson = realFetch;
         console.log('[TEST] logic PASS=', JSON.stringify({ career: careerOk, session: sesOk, zeroBattles: zeroOk, delta7: d7Ok, dynamics: dynOk, daily: dpOk, noSnapshots: noneOk, tabs: tabsOk, period: periodOk, mode: modeOk, selectAccount: selOk }));
         console.log('[TEST] logic errs=', await js(`JSON.stringify(window.__errs)`));
       } catch (e) {
-        console.log('[TEST] logic FAILED: ' + (e && e.stack || e));
+        console.log('[TEST] logic FAILED: ' + (e?.stack || e));
       }
       app.quit();
     }, 2000);
@@ -18577,7 +18575,7 @@ app.whenReady().then(() => {
         console.log('[TEST] ota errs=', await js(`JSON.stringify(window.__errs)`));
         srv.close();
       } catch (e) {
-        console.log('[TEST] ota FAILED: ' + (e && e.stack || e));
+        console.log('[TEST] ota FAILED: ' + (e?.stack || e));
       }
       app.quit();
     }, 2000);
@@ -18902,7 +18900,7 @@ app.whenReady().then(() => {
         console.log('[TEST] allbuttons summary=', JSON.stringify({ widgetBtnOk, backToFull, clicked: clicked.length, skipped, dead, suspects, errors }));
         console.log('[TEST] allbuttons PASS=', JSON.stringify({ modals: wnOpen === true && wnClosed === true && settingsOpen === true && settingsClosed === true, widget: widgetBtnOk === true && backToFull === true, deadZero: dead.length === 0, suspectsZero: suspects.length === 0, errorsZero: errors.length === 0, mainErrs: await errs(), widgetErrs: testJson(wErrs) }));
       } catch (e) {
-        console.log('[TEST] allbuttons FAILED: ' + (e && e.stack || e));
+        console.log('[TEST] allbuttons FAILED: ' + (e?.stack || e));
       }
       app.quit();
     }, 2000);
@@ -18978,7 +18976,7 @@ app.whenReady().then(() => {
         console.log('[TEST] combos PASS=', JSON.stringify({ allGreen: fails.length === 0, checked, errs: testJson(wErrs) }));
         setWidgetMode(false);
       } catch (e) {
-        console.log('[TEST] combos FAILED: ' + (e && e.stack || e));
+        console.log('[TEST] combos FAILED: ' + (e?.stack || e));
       }
       app.quit();
     }, 2000);
@@ -19069,7 +19067,7 @@ app.whenReady().then(() => {
         console.log('[TEST] sounds fails=', JSON.stringify(fails));
         console.log('[TEST] sounds PASS=', JSON.stringify({ allGreen: fails.length === 0, errs: await js(`JSON.stringify(window.__errs)`) }));
       } catch (e) {
-        console.log('[TEST] sounds FAILED: ' + (e && e.stack || e));
+        console.log('[TEST] sounds FAILED: ' + (e?.stack || e));
       }
       app.quit();
     }, 2000);
@@ -19134,7 +19132,7 @@ app.whenReady().then(() => {
         await sleep(700);
         const testTxt = vis() ? await toastWin.webContents.executeJavaScript('document.body.innerText') : '';
         const histAfter = JSON.stringify(store.battleHistory) + '|' + JSON.stringify(store.sessionBattles) + '|' + JSON.stringify(store.session);
-        check('test-popup-shown-marked', !!(testRes && testRes.ok) && vis() && testTxt.indexOf('ТЕСТ') >= 0, JSON.stringify(testTxt.slice(0, 100)));
+        check('test-popup-shown-marked', !!(testRes?.ok) && vis() && testTxt.indexOf('ТЕСТ') >= 0, JSON.stringify(testTxt.slice(0, 100)));
         check('test-popup-no-history', histBefore === histAfter);
         await shot(toastWin, 'popup4-toast-test.png');
         hideBattleToast(); await sleep(200);
@@ -19156,16 +19154,16 @@ app.whenReady().then(() => {
         let clipInfo = null;
         try {
           const items = await clipboard.read();
-          const pngItem = items.find((i) => i.types && i.types.includes('image/png'));
+          const pngItem = items.find((i) => i.types?.includes('image/png'));
           const blob = pngItem ? await pngItem.getType('image/png') : null;
           clipInfo = { types: items.map((i) => i.types), pngBytes: blob ? blob.size : 0 };
         } catch (e) { clipInfo = { error: scrubErrorText(e) }; } /* DH1026D16-ZAT03 sweep */
-        check('card-copy', !!(copyRes && copyRes.ok) && copyRes.width >= 1200 && copyRes.height >= 630 && clipInfo && clipInfo.pngBytes > 5000, JSON.stringify({ copyRes, clipInfo }));
+        check('card-copy', !!(copyRes?.ok) && copyRes.width >= 1200 && copyRes.height >= 630 && clipInfo && clipInfo.pngBytes > 5000, JSON.stringify({ copyRes, clipInfo }));
         const cardPath = path.join(shotDir, 'popup4-session-card.png');
         const saveRes = await js(`window.blitz.sessionCardPng({mode:'save', path:${JSON.stringify(cardPath)}})`);
         let pngOk = false; let pngBytes = 0;
         try { const buf = fs.readFileSync(cardPath); pngBytes = buf.length; pngOk = buf.length > 5000 && buf[0] === 0x89 && buf[1] === 0x50 && buf[2] === 0x4e && buf[3] === 0x47; } catch (e) { noteSwallowedError(e);}
-        check('card-save-png', !!(saveRes && saveRes.ok) && pngOk, JSON.stringify({ saveRes, pngBytes }));
+        check('card-save-png', !!(saveRes?.ok) && pngOk, JSON.stringify({ saveRes, pngBytes }));
         const cardData = currentSessionCardData();
         check('card-numbers-seed', cardData.battles === 12 && cardData.wins === 8 && cardData.winrate === 66.67 && cardData.avgDamage === 2500 && cardData.bestTank && cardData.bestTank.name === 'ИС-7', JSON.stringify(cardData));
         // Настройки попапа в UI + скриншот.
@@ -19182,7 +19180,7 @@ app.whenReady().then(() => {
         const emptyRes = await js(`window.blitz.sessionCardPng({mode:'copy'})`);
         check('card-empty-honest', !!(emptyRes && emptyRes.ok === false && emptyRes.reason === 'empty-session'), JSON.stringify(emptyRes));
       } catch (e) {
-        console.log('[POPUP4] FAILED: ' + (e && e.stack || e));
+        console.log('[POPUP4] FAILED: ' + (e?.stack || e));
         out.push('exception=FAIL');
       }
       console.log('[POPUP4] PASS=' + JSON.stringify(out.every((x) => x.endsWith('=ok'))) + ' ' + out.join(' '));
@@ -19250,7 +19248,7 @@ app.whenReady().then(() => {
         console.log('[TEST] toast PASS=', JSON.stringify({ show: showOk, clickClose: clickOk, autoClose: autoOk, disabled: offOk, recordBattle: rbOk }));
         console.log('[TEST] toast errs=', await js(`JSON.stringify(window.__errs)`));
       } catch (e) {
-        console.log('[TEST] toast FAILED: ' + (e && e.stack || e));
+        console.log('[TEST] toast FAILED: ' + (e?.stack || e));
       }
       app.quit();
     }, 2000);
@@ -19295,12 +19293,12 @@ app.whenReady().then(() => {
         aiLastRequestAt = 0; setStoreField('aiLastAt', null); setStoreField('aiAccountAnalysis', null); setStoreField('aiSessionAnalysis', null); setStoreField('aiAccountError', null); setStoreField('aiSessionError', null);
         await js('window.blitz.saveSettings(' + JSON.stringify({ aiEnabled: Boolean(1), aiProvider: 'pollinations', aiKey: '' }) + ');');
         const rAcc = await requestAiAccountAnalysis(true);
-        const accTxt = (store.aiAccountAnalysis && store.aiAccountAnalysis.text) || '';
+        const accTxt = (store.aiAccountAnalysis?.text) || '';
         const accOk = rAcc && rAcc.ok === true && accTxt.indexOf('Сильная сторона') >= 0 && accTxt.indexOf('*') < 0 && accTxt.indexOf('#') < 0 && store.aiAccountAnalysis.provider && store.aiAccountAnalysis.provider.indexOf('Pollinations') >= 0;
         console.log('[TEST] ai account=', JSON.stringify(rAcc), 'text=', JSON.stringify(accTxt.slice(0, 160)), 'ok=', JSON.stringify(accOk));
         aiLastRequestAt = 0; setStoreField('aiLastAt', null);
         const rSes = await requestAiSessionAnalysis(true);
-        const sesTxt = (store.aiSessionAnalysis && store.aiSessionAnalysis.text) || '';
+        const sesTxt = (store.aiSessionAnalysis?.text) || '';
         const sesOk = rSes && rSes.ok === true && sesTxt.indexOf('Сильная сторона') >= 0 && sesTxt.indexOf('*') < 0 && sesTxt.indexOf('#') < 0;
         console.log('[TEST] ai session=', JSON.stringify(rSes), 'ok=', JSON.stringify(sesOk));
         // 3) Кэш — второй вызов без force не идёт на сервер.
@@ -19324,7 +19322,7 @@ app.whenReady().then(() => {
         console.log('[TEST] ai errs=', await js(`JSON.stringify(window.__errs)`));
         srv.close();
       } catch (e) {
-        console.log('[TEST] ai FAILED: ' + (e && e.stack || e));
+        console.log('[TEST] ai FAILED: ' + (e?.stack || e));
       }
       app.quit();
     }, 2000);
@@ -19422,7 +19420,7 @@ app.whenReady().then(() => {
         await wjs(`window.blitz.saveSettings({widgetOpacity:0.92})`); await sleep(600);
         console.log('[SHOTS] done');
       } catch (e) {
-        console.log('[SHOTS] FAILED: ' + (e && e.stack || e));
+        console.log('[SHOTS] FAILED: ' + (e?.stack || e));
       }
       app.quit();
     }, 2000);
@@ -19492,7 +19490,7 @@ app.whenReady().then(() => {
           }
         }
         console.log('[EMPTY] done');
-      } catch (e) { console.log('[EMPTY] FAILED: ' + (e && e.stack || e)); }
+      } catch (e) { console.log('[EMPTY] FAILED: ' + (e?.stack || e)); }
       app.quit();
     }, 2000);
   }
@@ -19611,7 +19609,7 @@ app.whenReady().then(() => {
         rec('G-widget-throttling-on-compare', { tickDeltaHidden32s: (typeof tickB1 === 'number' && typeof tickB0 === 'number') ? tickB1 - tickB0 : null, cpuTabsHiddenPeriod: cpuB });
       } catch (e) {
         fail++;
-        rec('EXCEPTION', String(e && e.stack || e));
+        rec('EXCEPTION', String(e?.stack || e));
       }
       rec('done', { fail });
       setTimeout(() => { try { app.quit(); } catch (e) { process.exit(fail ? 1 : 0); } }, 400);
@@ -19719,7 +19717,7 @@ app.whenReady().then(() => {
         rec('S14-heartbeat-recovery', { recovered: hbRecovered, attempts: widgetRecovery.attempts.length, lastReason: widgetRecovery.lastReason });
         rec('S15-diag-widget-state', diagDeps().widgetState());
         fetchJson = realFetch;
-      } catch (e) { rec('FAILED', String((e && e.stack) || e)); }
+      } catch (e) { rec('FAILED', String((e?.stack) || e)); }
       const pass = {
         S1: !!(res['S1-defaults'] && res['S1-defaults'].showSession === true && res['S1-defaults'].showTank === true && res['S1-defaults'].rowsOn.join(',') === 'battles,damage,winrate'),
         S2: res['S2-strip'] === true,
@@ -20044,7 +20042,7 @@ app.whenReady().then(() => {
         v.D5 = res['D5-onboard-dismiss'] && res['D5-onboard-dismiss'].gone === true && res['D5-onboard-dismiss'].staysGone === true && res['D5-onboard-dismiss'].mem === true && res['D5-onboard-dismiss'].disk === true;
         v.D5b = res['D5b-onboard-after-view-change'] === true;
         v.D6 = res['D6-settings-panel'] && res['D6-settings-panel'].open === true && res['D6-settings-panel'].geo && res['D6-settings-panel'].geo.exists === true && res['D6-settings-panel'].op && res['D6-settings-panel'].op.nOp === 1 && res['D6-settings-panel'].op.nSOp === 1 && res['D6-settings-panel'].op.opIdx >= 0 && res['D6-settings-panel'].op.bgIdx >= 0 && res['D6-settings-panel'].op.opIdx < res['D6-settings-panel'].op.bgIdx && res['D6-settings-panel'].checkbox && res['D6-settings-panel'].checkbox.visible === true && res['D6-settings-panel'].checkbox.label === 'Сессия по танкам' && res['D6-settings-panel'].checkbox.checked === true && res['D6-settings-panel'].closed === true;
-        v.D7 = res['D7-buttons'] && res['D7-buttons'].btns && Object.values(res['D7-buttons'].btns).every(Boolean) && Array.isArray(res['D7-buttons'].errsAfterUpd) && res['D7-buttons'].errsAfterUpd.length === 0 && res['D7-buttons'].home && res['D7-buttons'].home.widgetMode === false && res['D7-buttons'].home.mainVisible === true;
+        v.D7 = res['D7-buttons']?.btns && Object.values(res['D7-buttons'].btns).every(Boolean) && Array.isArray(res['D7-buttons'].errsAfterUpd) && res['D7-buttons'].errsAfterUpd.length === 0 && res['D7-buttons'].home && res['D7-buttons'].home.widgetMode === false && res['D7-buttons'].home.mainVisible === true;
         v.D8 = res['D8-tanks-empty'] && res['D8-tanks-empty'].view === 'tanks' && res['D8-tanks-empty'].waiting === true;
         v.D9 = res['D9-numbers'] && res['D9-numbers'].battles === true && res['D9-numbers'].winrate === true && res['D9-numbers'].damage === true;
         v.D9b = res['D9b-big-numbers'] && res['D9b-big-numbers'].val >= 20 && res['D9b-big-numbers'].winrate >= 24 && Number(res['D9b-big-numbers'].valWeight) >= 700;
@@ -20058,22 +20056,22 @@ app.whenReady().then(() => {
         v.T6 = res['T6-tanks-rows'] && res['T6-tanks-rows'].count === 2 && res['T6-tanks-rows'].hasIS7 === true;
         v.W1 = res['W1-auto-show-hide'] && res['W1-auto-show-hide'].shown === true && res['W1-auto-show-hide'].hidden === true;
         v.W2 = res['W2-autohide-off'] && res['W2-autohide-off'].shown === true && res['W2-autohide-off'].stays === true;
-        v.W3 = res['W3-pulse'] && res['W3-pulse'].pulse && Array.isArray(res['W3-pulse'].pulse.items) && res['W3-pulse'].pulse.items.some((i) => (i.cls || '').indexOf('w-pulse-win') >= 0) && res['W3-pulse'].pulse.delta && res['W3-pulse'].pulse.delta.indexOf('+') >= 0 && res['W3-pulse'].pill && res['W3-pulse'].pill.indexOf('+2,56%') >= 0 && res['W3-pulse'].pill.indexOf('↗') >= 0 && res['W3-pulse'].gone && res['W3-pulse'].gone.pulse === 0 && res['W3-pulse'].gone.delta === false;
-        v.W4 = res['W4-clickthrough'] && res['W4-clickthrough'].box && res['W4-clickthrough'].box.exists === true && res['W4-clickthrough'].box.checked === false && res['W4-clickthrough'].on === true && res['W4-clickthrough'].off === false;
-        v.W5 = res['W5-damage-forbid'] && res['W5-damage-forbid'].box && res['W5-damage-forbid'].box.stat && res['W5-damage-forbid'].box.stat.disabled === true && res['W5-damage-forbid'].box.stat.checked === true && res['W5-damage-forbid'].box.row && res['W5-damage-forbid'].box.row.disabled === true && Array.isArray(res['W5-damage-forbid'].rows) && (res['W5-damage-forbid'].rows.find((r) => r.id === 'damage') || {}).on === true && res['W5-damage-forbid'].stripHasDamage === true;
+        v.W3 = res['W3-pulse']?.pulse && Array.isArray(res['W3-pulse'].pulse.items) && res['W3-pulse'].pulse.items.some((i) => (i.cls || '').indexOf('w-pulse-win') >= 0) && res['W3-pulse'].pulse.delta && res['W3-pulse'].pulse.delta.indexOf('+') >= 0 && res['W3-pulse'].pill && res['W3-pulse'].pill.indexOf('+2,56%') >= 0 && res['W3-pulse'].pill.indexOf('↗') >= 0 && res['W3-pulse'].gone && res['W3-pulse'].gone.pulse === 0 && res['W3-pulse'].gone.delta === false;
+        v.W4 = res['W4-clickthrough']?.box && res['W4-clickthrough'].box.exists === true && res['W4-clickthrough'].box.checked === false && res['W4-clickthrough'].on === true && res['W4-clickthrough'].off === false;
+        v.W5 = res['W5-damage-forbid']?.box?.stat && res['W5-damage-forbid'].box.stat.disabled === true && res['W5-damage-forbid'].box.stat.checked === true && res['W5-damage-forbid'].box.row && res['W5-damage-forbid'].box.row.disabled === true && Array.isArray(res['W5-damage-forbid'].rows) && res['W5-damage-forbid'].rows.find((r) => r.id === 'damage')?.on === true && res['W5-damage-forbid'].stripHasDamage === true;
         v.W6 = res['W6-settings-preview'] && res['W6-settings-preview'].open === true && res['W6-settings-preview'].win && res['W6-settings-preview'].win.width >= 560 && res['W6-settings-preview'].win.width <= 640 && res['W6-settings-preview'].previewHasNumbers === true && res['W6-settings-preview'].sameNumbers === true && res['W6-settings-preview'].closed === true;
         v.W7 = res['W7-tank-click'] && res['W7-tank-click'].clicked === 'clicked' && res['W7-tank-click'].widgetMode === false && res['W7-tank-click'].mainVisible === true && res['W7-tank-click'].card === true;
-        v.W8 = res['W8-best-tank'] && res['W8-best-tank'].text && res['W8-best-tank'].text.indexOf('ИС-7') >= 0;
-        v.W9 = res['W9-buttons-noshift'] && res['W9-buttons-noshift'].hidden && res['W9-buttons-noshift'].shown && res['W9-buttons-noshift'].hidden.h === res['W9-buttons-noshift'].shown.h && res['W9-buttons-noshift'].hidden.x === res['W9-buttons-noshift'].shown.x && res['W9-buttons-noshift'].hidden.y === res['W9-buttons-noshift'].shown.y && res['W9-buttons-noshift'].hidden.w === res['W9-buttons-noshift'].shown.w;
+        v.W8 = res['W8-best-tank']?.text && res['W8-best-tank'].text.indexOf('ИС-7') >= 0;
+        v.W9 = res['W9-buttons-noshift']?.hidden && res['W9-buttons-noshift'].shown && res['W9-buttons-noshift'].hidden.h === res['W9-buttons-noshift'].shown.h && res['W9-buttons-noshift'].hidden.x === res['W9-buttons-noshift'].shown.x && res['W9-buttons-noshift'].hidden.y === res['W9-buttons-noshift'].shown.y && res['W9-buttons-noshift'].hidden.w === res['W9-buttons-noshift'].shown.w;
         v.W10 = res['W10-error-report'] && res['W10-error-report'].found === true && res['W10-error-report'].tagged === true;
         v.W11 = (() => { const w = res['W11-metrics']; if (!w) return false;
           const newIds = ['accuracy', 'frags', 'lifetime', 'xp', 'spotted'];
           const defOk = Array.isArray(w.def) && w.def.length === 11 && newIds.every((id) => { const r = w.def.find((x) => x.id === id); return r && r.on === false; }) && w.def.filter((r) => r.on).length === 3;
           const ctorOk = w.ctor && w.ctor.n === 11 && newIds.every((id) => w.ctor.ids.includes(id) && w.ctor.unchecked.includes(id));
-          const mt = String(w.main && w.main.text).replace(/\s/g, '');
+          const mt = String(w.main?.text).replace(/\s/g, '');
           const mainOk = w.main && w.main.rows === 1 && w.main.minGap >= 8 && w.main.overflow <= 1 && w.main.overlaps.length === 0 && ['83,86', '1,03', '3:24'].every((x) => mt.includes(x));
           const inside = (b) => b && b.x >= wa.x && b.y >= wa.y && b.x + b.width <= wa.x + wa.width && b.y + b.height <= wa.y + wa.height;
-          const at = String(w.all && w.all.text).replace(/\s/g, '');
+          const at = String(w.all?.text).replace(/\s/g, '');
           // Пакет 2: карьерный средний опыт = round(22709336/29209) =
           // round(777,47) = 777 (avgXp пересчитывается из xp/бои в
           // careerFromApi; сид avgXp:778 затирается). Ожидание '778'
@@ -20082,13 +20080,13 @@ app.whenReady().then(() => {
           const allOk = w.all && w.all.overflow <= 1 && w.all.overlaps.length === 0 && ['83,86', '1,03', '3:24', 'Опыт777', '1,14'].every((x) => at.includes(x)) && inside(w.allBounds);
           const st = String(w.session).replace(/\s/g, '');
           const sesOk = ['75,00', '1,25', 'Опыт778', '1,17'].every((x) => st.includes(x)) && !st.includes('3:24');
-          const dt = String(w.pulse && w.pulse.delta).replace(/\s/g, '');
+          const dt = String(w.pulse?.delta).replace(/\s/g, '');
           const pulseOk = ['Точность+0,56%', 'Фраги+0,06', 'Опыт+9', 'Засвет−0,02'].every((x) => dt.includes(x)) && w.pulse.items.some((i) => i.k === 'frags' && i.cls.indexOf('w-pulse-win') >= 0);
           return defOk && ctorOk && mainOk && inside(w.bounds) && allOk && sesOk && pulseOk; })();
         const fails = Object.entries(v).filter(([, ok]) => ok !== true).map(([k]) => k);
         console.log('[WDEF] PASS=' + JSON.stringify(v));
         console.log('[WDEF] DONE fail=' + fails.length + (fails.length ? ' ' + fails.join(',') : ''));
-      } catch (e) { console.log('[WDEF] FAILED: ' + (e && e.stack || e)); }
+      } catch (e) { console.log('[WDEF] FAILED: ' + (e?.stack || e)); }
       app.quit();
     }, 2000);
   }
@@ -20221,7 +20219,7 @@ app.whenReady().then(() => {
         }
         rec('C10-hidpi', hidpi);
         fetchJson = realFetch;
-      } catch (e) { rec('FAILED', String((e && e.stack) || e)); }
+      } catch (e) { rec('FAILED', String((e?.stack) || e)); }
       const sweepOk = Array.isArray(res['C5-contrast-sweep']) && res['C5-contrast-sweep'].every((s) => s.minPill >= 4.5 && s.minSub >= 4.5);
       const targetsOk = Array.isArray(res['C4-targets']) && res['C4-targets'].length >= 6 && res['C4-targets'].every((t) => t.w >= 24 && t.h >= 24);
       const geoOk = (g) => !!g && g.rows === 1 && g.overlaps.length === 0 && g.overflow <= 1 && (g.ctlOverlap == null || g.ctlOverlap <= 0);
@@ -20234,7 +20232,7 @@ app.whenReady().then(() => {
         C8: !!(res['C8-stats-opacity'] && res['C8-stats-opacity'].val === '0.5' && res['C8-stats-opacity'].item === '1'),
         C9: !!(res['C9-settings-targets'] && res['C9-settings-targets'].n > 0 && res['C9-settings-targets'].small.length === 0),
         C10: Array.isArray(res['C10-hidpi']) && res['C10-hidpi'].every((h) => h.inside && h.geo && h.geo.overlaps.length === 0) && geoOk(res['C10-hidpi'][2].geo),
-        C11: !!(res['C11-width-stable'] && res['C11-width-stable'].geo && res['C11-width-stable'].geo.innerW < 800 && res['C11-width-stable'].geo.ctlOverlap >= -64 && res['C11-width-stable'].geo.ctlOverlap <= 0),
+        C11: !!(res['C11-width-stable']?.geo && res['C11-width-stable'].geo.innerW < 800 && res['C11-width-stable'].geo.ctlOverlap >= -64 && res['C11-width-stable'].geo.ctlOverlap <= 0),
       };
       console.log('[WCLR] PASS=' + JSON.stringify(pass));
       console.log('[WCLR] DONE fail=' + Object.values(pass).filter((v) => v !== true).length);
@@ -20271,7 +20269,7 @@ app.whenReady().then(() => {
         try { const img = await mainWin.capturePage(); fs.writeFileSync('/tmp/blitz-header-227.png', img.toPNG()); console.log('[SCROLL] shot=/tmp/blitz-header-227.png'); } catch (e) { console.log('[SCROLL] shot FAILED: ' + (e.message || e)); }
         try { const m = await js(`(function(){ const b=document.querySelector('#btnWnCloseX'); if (b) { b.click(); return 'closed'; } return 'no-modal'; })()`); console.log('[SCROLL] modal=' + m); await new Promise((r) => setTimeout(r, 500)); const img2 = await mainWin.capturePage(); fs.writeFileSync('/tmp/blitz-header-227-clean.png', img2.toPNG()); console.log('[SCROLL] shot-clean=/tmp/blitz-header-227-clean.png'); } catch (e) { console.log('[SCROLL] shot-clean FAILED: ' + (e.message || e)); }
         console.log('[SCROLL] DONE fail=' + fails.length + (fails.length ? ' ' + fails.join(',') : ''));
-      } catch (e) { console.log('[SCROLL] FAILED: ' + (e && e.stack || e)); }
+      } catch (e) { console.log('[SCROLL] FAILED: ' + (e?.stack || e)); }
       app.quit();
     }, 2000);
   }
@@ -20335,7 +20333,7 @@ app.whenReady().then(() => {
         const fails = Object.entries(v).filter(([, ok]) => ok !== true).map(([k]) => k);
         console.log('[UITHEME] PASS=' + JSON.stringify(v));
         console.log('[UITHEME] DONE fail=' + fails.length + (fails.length ? ' ' + fails.join(',') : ''));
-      } catch (e) { console.log('[UITHEME] FAILED: ' + (e && e.stack || e)); }
+      } catch (e) { console.log('[UITHEME] FAILED: ' + (e?.stack || e)); }
       app.quit();
     }, 2000);
   }
@@ -20475,7 +20473,7 @@ app.whenReady().then(() => {
         const fails = Object.entries(v).filter(([, ok]) => ok !== true).map(([k]) => k);
         console.log('[SELFCHECK] PASS=' + JSON.stringify(v));
         console.log('[SELFCHECK] DONE fail=' + fails.length + (fails.length ? ' ' + fails.join(',') : ''));
-      } catch (e) { console.log('[SELFCHECK] FAILED: ' + (e && e.stack || e)); }
+      } catch (e) { console.log('[SELFCHECK] FAILED: ' + (e?.stack || e)); }
       app.quit();
     }, 2000);
   }
@@ -20540,14 +20538,14 @@ app.whenReady().then(() => {
         rec('shot-manual-result', await shot('integrity-manual-result.png'));
         const v = {
           diagnosticsCheck: !!(checks.find((c) => c.id === 'integrity')),
-          manualNamed: !!(integrityRuntime.lastFull && integrityRuntime.lastFull.bad.length),
+          manualNamed: !!(integrityRuntime.lastFull?.bad.length),
           repairButton: res['repair-button'] === true,
           shots: res['shot-diagnostics'] === true && res['shot-manual-result'] === true,
         };
         const fails = Object.entries(v).filter(([, ok]) => ok !== true).map(([k]) => k);
         console.log('[INTEGRITY-UI] PASS=' + JSON.stringify(v));
         console.log('[INTEGRITY-UI] DONE fail=' + fails.length + (fails.length ? ' ' + fails.join(',') : ''));
-      } catch (e) { console.log('[INTEGRITY-UI] FAILED: ' + (e && e.stack || e)); }
+      } catch (e) { console.log('[INTEGRITY-UI] FAILED: ' + (e?.stack || e)); }
       app.quit();
     }, 2000);
   }
@@ -20632,7 +20630,7 @@ app.whenReady().then(() => {
         await mv(`window.blitz.saveSettings({aiEnabled:false})`); await sleep(400);
         const callsBeforeOff = gwCalls;
         await record(800, false);
-        rec('advice-ai-off', { source: widgetAdvice && widgetAdvice.source, gwCalls, callsBeforeOff });
+        rec('advice-ai-off', { source: widgetAdvice?.source, gwCalls, callsBeforeOff });
         await mv(`window.blitz.saveSettings({aiEnabled:true})`); await sleep(400);
         // Выключатель совета.
         await mv(`window.blitz.saveSettings({widgetAiAdvice:false})`); await sleep(700);
@@ -20690,7 +20688,7 @@ app.whenReady().then(() => {
         const fails = Object.entries(v).filter(([, ok]) => ok !== true).map(([k]) => k);
         console.log('[WADV] PASS=' + JSON.stringify(v));
         console.log('[WADV] DONE fail=' + fails.length + (fails.length ? ' ' + fails.join(',') : ''));
-      } catch (e) { console.log('[WADV] FAILED: ' + (e && e.stack || e)); }
+      } catch (e) { console.log('[WADV] FAILED: ' + (e?.stack || e)); }
       try { if (gwServer) gwServer.close(); } catch (e) { noteSwallowedError(e);}
       app.quit();
     }, 2000);
@@ -20831,7 +20829,7 @@ app.whenReady().then(() => {
         const fails = Object.entries(v).filter(([, ok]) => ok !== true).map(([k]) => k);
         console.log('[WEXT] PASS=' + JSON.stringify(v));
         console.log('[WEXT] DONE fail=' + fails.length + (fails.length ? ' ' + fails.join(',') : ''));
-      } catch (e) { console.log('[WEXT] FAILED: ' + (e && e.stack || e)); }
+      } catch (e) { console.log('[WEXT] FAILED: ' + (e?.stack || e)); }
       app.quit();
     }, 2000);
   }
@@ -20906,7 +20904,7 @@ app.whenReady().then(() => {
         rec('preset-manual', { fontSize: store.settings.widgetFontSize, active: getState().settings.widgetLayoutUi.activePreset });
         // --- экспорт -> другой пресет -> импорт идентичен ---
         const exp = await wv(`window.blitz.widgetLayout({action:'export'})`);
-        rec('export', { ok: exp && exp.ok, prefix: exp && exp.text ? exp.text.slice(0, 8) : null, len: exp && exp.text ? exp.text.length : 0, hasSecret: !!(exp && exp.text && exp.text.includes('FAKE')) });
+        rec('export', { ok: exp?.ok, prefix: exp?.text ? exp.text.slice(0, 8) : null, len: exp?.text ? exp.text.length : 0, hasSecret: !!(exp?.text?.includes('FAKE')) });
         const layoutBefore = JSON.stringify(currentWidgetLayout());
         await wv(`window.blitz.widgetLayout({action:'preset', id:'compact'})`); await sleep(900);
         rec('preset-compact', { view: store.widgetView, size: store.settings.widgetSize, active: getState().settings.widgetLayoutUi.activePreset });
@@ -20918,18 +20916,18 @@ app.whenReady().then(() => {
         const layoutNow = JSON.stringify(currentWidgetLayout());
         const bad = await wv(`window.blitz.widgetLayout({action:'import', text: 'BLITZW1.битая-строка.00000000'})`);
         await sleep(500);
-        rec('import-bad', { ok: bad && bad.ok, message: bad && bad.message, unchanged: JSON.stringify(currentWidgetLayout()) === layoutNow });
+        rec('import-bad', { ok: bad?.ok, message: bad?.message, unchanged: JSON.stringify(currentWidgetLayout()) === layoutNow });
         // --- профили через IPC ---
         rec('profile-save', await wv(`window.blitz.widgetLayout({action:'profile-save', name:'Мой стрим'})`));
         await sleep(600);
-        const profId = store.settings.widgetProfiles[0] && store.settings.widgetProfiles[0].id;
+        const profId = store.settings.widgetProfiles[0]?.id;
         await wv(`window.blitz.widgetLayout({action:'preset', id:'minimum'})`); await sleep(900);
         rec('profile-apply', await wv(`window.blitz.widgetLayout({action:'profile-apply', id: ${JSON.stringify(profId)}})`));
         await sleep(900);
         rec('profile-applied', { same: JSON.stringify(currentWidgetLayout()) === layoutNow, activeProfile: getState().settings.widgetLayoutUi.activeProfile === profId });
         rec('profile-rename', await wv(`window.blitz.widgetLayout({action:'profile-rename', id: ${JSON.stringify(profId)}, name:'Вечерний стрим'})`));
         await sleep(600);
-        rec('profile-renamed', { name: store.settings.widgetProfiles[0] && store.settings.widgetProfiles[0].name });
+        rec('profile-renamed', { name: store.settings.widgetProfiles[0]?.name });
         // --- шрифт OFL + масштаб цифр: один ряд, цели >=24 ---
         await wv(`window.blitz.saveSettings({widgetFontFamily:'russo', widgetTextScale:1.25, widgetFontSize:'medium'})`); await sleep(1100);
         rec('font-scale', await wv(`(function(){var strip=document.querySelector('.w-strip'); var items=[].slice.call(document.querySelectorAll('.w-strip .w-item')); var tops=items.map(function(el){return Math.round(el.getBoundingClientRect().top)}); var sr=strip.getBoundingClientRect(); var inside=items.every(function(el){var r=el.getBoundingClientRect(); return r.left>=sr.left-1 && r.right<=sr.right+1}); var btns=[].slice.call(document.querySelectorAll('.w-controls button')); var minBtn=Math.min.apply(null, btns.map(function(b){var r=b.getBoundingClientRect(); return Math.min(r.width,r.height)})); var val=document.querySelector('[data-wkey="winrate"] .val'); return {family: getComputedStyle(strip).fontFamily, valSize: val ? getComputedStyle(val).fontSize : null, tops: tops, oneRow: Math.max.apply(null,tops)-Math.min.apply(null,tops) <= 6, inside: inside, minBtn: minBtn, stripW: Math.round(sr.width)};})()`));
@@ -21002,7 +21000,7 @@ app.whenReady().then(() => {
         const fails = Object.entries(v).filter(([, ok]) => ok !== true).map(([k]) => k);
         console.log('[WDEC] PASS=' + JSON.stringify(v));
         console.log('[WDEC] DONE fail=' + fails.length + (fails.length ? ' ' + fails.join(',') : ''));
-      } catch (e) { console.log('[WDEC] FAILED: ' + (e && e.stack || e)); }
+      } catch (e) { console.log('[WDEC] FAILED: ' + (e?.stack || e)); }
       app.quit();
     }, 2000);
   }
@@ -21097,7 +21095,7 @@ app.whenReady().then(() => {
         const cpus = samples.map((s) => s.cpu), rsss = samples.map((s) => s.rssMB);
         console.log('[PERF] SUMMARY=' + JSON.stringify({ cpuAvg: +(cpus.reduce((a, b) => a + b, 0) / cpus.length).toFixed(1), cpuMax: Math.max(...cpus), rssFirst: rsss[0], rssLast: rsss[rsss.length - 1], rssMax: Math.max(...rsss), heapFirst: samples[0].heapMB, heapLast: samples[samples.length - 1].heapMB, widgetHeapFirst: samples[0].widgetHeapMB, widgetHeapLast: samples[samples.length - 1].widgetHeapMB, rendersMain: samples[samples.length - 1].renders, rendersWidget: samples[samples.length - 1].widgetRenders, broadcasts: broadcastCount, battlesStart: samples[0].battles, battlesEnd: samples[samples.length - 1].battles }));
       } catch (e) {
-        console.log('[PERF] FAILED: ' + (e && e.stack || e));
+        console.log('[PERF] FAILED: ' + (e?.stack || e));
       }
       app.quit();
     }, 2000);
@@ -21147,8 +21145,8 @@ app.whenReady().then(() => {
   // broadcast. refreshStats(false) сам соблюдёт троттлинг/паузу лимита.
   let lastWakeAt = 0; // AD5: suspend сбрасывает дедуп wake
   try {
-    if (powerMonitor && powerMonitor.on) {
-      try { powerState = powerMonitor.isOnBatteryPower && powerMonitor.isOnBatteryPower() ? 'battery' : 'ac'; } catch (e) { noteSwallowedError(e); } // ED04-230
+    if (powerMonitor?.on) {
+      try { powerState = powerMonitor.isOnBatteryPower?.() ? 'battery' : 'ac'; } catch (e) { noteSwallowedError(e); } // ED04-230
       function pauseForScreenLock() { // ED02-230: планировщик и OCR на паузе, game-detect гейтится isPaused
         try { updateDiscordPresence(); } catch (e) { noteSwallowedError(e); } // ПDH0609D16-WF05
         try { autoRefreshScheduler.stop(); } catch (e) { noteSwallowedError(e); }
@@ -21207,19 +21205,19 @@ app.whenReady().then(() => {
 }).catch((e) => {
   // 2.2.6 (D-M1, Q02): падение стартапа — в error.log + честный диалог,
   // если окна так и не появилось. В тестах диалог не показывается.
-  try { logAppError('FATAL', 'startup failed: ' + ((e && e.stack) || (e && e.message) || String(e))); } catch (e2) { noteSwallowedError(e2);}
+  try { logAppError('FATAL', 'startup failed: ' + ((e?.stack) || (e?.message) || String(e))); } catch (e2) { noteSwallowedError(e2);}
   try { flushSaveStoreSync(); } catch (e2) { noteSwallowedError(e2);}
   try { if (!anyWindowCreated && !isTestMode()) dialog.showErrorBox('Blitz Stats', 'Приложение не запустилось, подробности в error.log'); } catch (e2) { noteSwallowedError(e2);}
   // П27ET-VM02: без окна и трея зомби держал lock — завершаемся.
-  try { if (!anyWindowCreated && !(tray && !(tray.isDestroyed && tray.isDestroyed()))) app.exit(1); } catch (e2) { noteSwallowedError(e2); app.exit(1); }
+  try { if (!anyWindowCreated && !(tray && !(tray.isDestroyed?.()))) app.exit(1); } catch (e2) { noteSwallowedError(e2); app.exit(1); }
 });
 app.on('window-all-closed', () => {
   if (process.platform === 'darwin') return;
   // Режим трея / скрытый автозапуск: процесс живёт в трее, окно
   // пересоздаётся из трея или second-instance; выход — только явный.
   // Без живого трея возвращаться некуда — выходим честно.
-  if (tray && tray.isDestroyed && tray.isDestroyed()) tray = null; // DH08
-  const trayMode = Pr228.normalizeCloseBehavior(store.settings && store.settings.closeBehavior) === 'tray' || (typeof startHiddenPending !== 'undefined' && startHiddenPending); // П23BS-GD01 + П24BH-MW04: скрытый старт одноразовый, не константа на весь процесс
+  if (tray?.isDestroyed?.()) tray = null; // DH08
+  const trayMode = Pr228.normalizeCloseBehavior(store.settings?.closeBehavior) === 'tray' || (typeof startHiddenPending !== 'undefined' && startHiddenPending); // П23BS-GD01 + П24BH-MW04: скрытый старт одноразовый, не константа на весь процесс
   if (!quitting && trayMode && tray) return;
   app.quit();
 });
@@ -21232,7 +21230,7 @@ app.on('window-all-closed', () => {
 // главное окно. Неизвестный отправитель отклоняется.
 function senderWindowKind(e) {
   try {
-    if (!e || !e.sender) return null;
+    if (!e?.sender) return null;
     if (mainWin && !mainWin.isDestroyed() && e.sender === mainWin.webContents) return 'main';
     if (widgetWin && !widgetWin.isDestroyed() && e.sender === widgetWin.webContents) return 'widget';
     if (widgetSettingsWin && !widgetSettingsWin.isDestroyed() && e.sender === widgetSettingsWin.webContents) return 'widget-settings';
@@ -21244,12 +21242,12 @@ const __origIpcHandle = ipcMain.handle.bind(ipcMain);
 const __ipcRate = new Map(); // AG5
 const __byteBudget230 = PermissionPolicy230.createByteBudget(64 * 1024 * 1024, 2); // П29PK29-PK08
 ipcMain.handle = (channel, listener) => __origIpcHandle(channel, async (e, ...args) => {
-  const u = (e && e.senderFrame && e.senderFrame.url) || ''; // П28NQ28-NQ02: нет senderFrame — отказ, как widget-pong (fail-closed)
+  const u = (e?.senderFrame?.url) || ''; // П28NQ28-NQ02: нет senderFrame — отказ, как widget-pong (fail-closed)
   const kind = senderWindowKind(e);
   // ПDH0339D16-UK07 sweep: авторизация окна/фрейма раньше rate-счёта
   // и в общей обёртке — подфрейм/чужое окно не отравляет лимит
   // легитимного окна того же вида (ключ rate — вид окна + канал).
-  if (!PermissionPolicy230.isLocalOrigin(u) || (e && e.senderFrame && e.senderFrame.parent) || !channelAllowedForWindow(channel, kind)) { /* DH1926D16-ZHM03 точный каталог renderer */
+  if (!PermissionPolicy230.isLocalOrigin(u) || (e?.senderFrame?.parent) || !channelAllowedForWindow(channel, kind)) { /* DH1926D16-ZHM03 точный каталог renderer */
     try { logAppError('ERROR', 'IPC отклонён: ' + channel + ' от окна ' + (kind || 'unknown') + ' ' + u.slice(0, 120)); } catch (e2) { noteSwallowedError(e2); }
     if (BOOLEAN_CHANNELS.has(channel)) return false;
     return { ok: false, reason: 'forbidden-window', message: 'Канал недоступен из этого окна.' };
@@ -21272,7 +21270,7 @@ ipcMain.handle = (channel, listener) => __origIpcHandle(channel, async (e, ...ar
   const __big = __bigChannel ? __byteBudget230.acquire(__rateKey, args, __now) : null;
   if (__big && !__big.ok) return { ok: false, reason: 'rate-limit', message: __big.reason === 'bytes' ? 'Слишком большой объём данных за минуту — подождите и попробуйте ещё раз.' : 'Предыдущая операция с данными ещё выполняется — подождите.' };
   const __runIpc230 = async () => {
-  if (!PermissionPolicy230.isLocalOrigin(u) || (e && e.senderFrame && e.senderFrame.parent) || !channelAllowedForWindow(channel, kind)) { /* DH1926D16-ZHM03 точный каталог renderer */ // П25DB-RG04: только главный фрейм, подфрейм права окна не наследует
+  if (!PermissionPolicy230.isLocalOrigin(u) || (e?.senderFrame?.parent) || !channelAllowedForWindow(channel, kind)) { /* DH1926D16-ZHM03 точный каталог renderer */ // П25DB-RG04: только главный фрейм, подфрейм права окна не наследует
     try { logAppError('ERROR', 'IPC отклонён: ' + channel + ' от окна ' + (kind || 'unknown') + ' ' + u.slice(0, 120)); } catch (e2) { noteSwallowedError(e2);}
     if (BOOLEAN_CHANNELS.has(channel)) return false;
     return { ok: false, reason: 'forbidden-window', message: 'Канал недоступен из этого окна.' };
@@ -21300,12 +21298,12 @@ ipcMain.handle = (channel, listener) => __origIpcHandle(channel, async (e, ...ar
     return { ok: false, reason: 'forbidden-window', message: 'Из виджета карточку можно только скопировать; сохранение файла — из главного окна.' };
   if (kind === 'widget' && channel === 'reset-session') {
     const confirm = await guardedMessageBox(() => dialog.showMessageBox(widgetWin && !widgetWin.isDestroyed() ? widgetWin : null, { type: 'question', buttons: [trU('dialog.resetSessionBtn'), trU('dialog.cancel')], defaultId: 1, cancelId: 1, message: trU('dialog.resetSessionQ'), detail: trU('dialog.resetSessionDetail') })); // П25CI-PE07
-    if (!confirm || confirm.response !== 0) return { ok: false, reason: 'cancelled', message: 'Сброс сессии отменён.' };
+    if (confirm?.response !== 0) return { ok: false, reason: 'cancelled', message: 'Сброс сессии отменён.' };
   }
   // ПDU4-230: исключение обработчика — envelope {ok:false}, не сырой
   // reject в renderer (fire-and-forget вызовы не плодят unhandledrejection).
   try { return await listener(e, ...args); } catch (err) {
-    try { logAppError('ERROR', 'IPC обработчик упал: ' + channel + ' ' + String((err && err.message) || err).slice(0, 300)); } catch (e2) { noteSwallowedError(e2); }
+    try { logAppError('ERROR', 'IPC обработчик упал: ' + channel + ' ' + String((err?.message) || err).slice(0, 300)); } catch (e2) { noteSwallowedError(e2); }
     if (BOOLEAN_CHANNELS.has(channel)) return false;
     return { ok: false, reason: 'handler-error', message: 'Внутренняя ошибка обработчика.' };
   }
@@ -21313,7 +21311,7 @@ ipcMain.handle = (channel, listener) => __origIpcHandle(channel, async (e, ...ar
   try { return await __runIpc230(); } finally { if (__big) __big.release(); }
 });
 // BQ05: срез тоста несёт uiTheme/accent/colorScheme — попап следует теме.
-ipcMain.handle('get-state', (e) => { const kind = senderWindowKind(e); if (kind === 'toast') { const st = (store && store.settings) || {}; const popup = PopupCard.normalizePopupSettings(st); return { settings: { confetti: st.confetti !== false, language: SectionA.normalizeLang(st.language), popupTemplate: popup.template, popupPosition: popup.position, popupDurationSec: popup.durationSec, popupModel: popup.model, popupAdvice: popup.advice, colorblind: st.colorblind === true || st.colorblind === 1 || st.colorblind === 1n || (typeof st.colorblind === 'string' && ['true', '1', 'yes', 'y', 'on', 'enabled', 'да', 'вкл', 'включено'].includes(st.colorblind.trim().toLowerCase())), /* DH2106D16-ZIP06 */ uiTheme: st.uiTheme, accent: st.accent, colorScheme: st.colorScheme, uiStyle: st.uiStyle } }; } return StateSlice230.sliceStateForWindow(getState(), kind); }); // DH2024-A3: попап применяет режим дальтоников // ПDU1-230 + MAXF E2/E3: widget/widget-settings — срез, main — полный: тост получает только свои настройки, не весь state
+ipcMain.handle('get-state', (e) => { const kind = senderWindowKind(e); if (kind === 'toast') { const st = (store?.settings) || {}; const popup = PopupCard.normalizePopupSettings(st); return { settings: { confetti: st.confetti !== false, language: SectionA.normalizeLang(st.language), popupTemplate: popup.template, popupPosition: popup.position, popupDurationSec: popup.durationSec, popupModel: popup.model, popupAdvice: popup.advice, colorblind: st.colorblind === true || st.colorblind === 1 || st.colorblind === 1n || (typeof st.colorblind === 'string' && ['true', '1', 'yes', 'y', 'on', 'enabled', 'да', 'вкл', 'включено'].includes(st.colorblind.trim().toLowerCase())), /* DH2106D16-ZIP06 */ uiTheme: st.uiTheme, accent: st.accent, colorScheme: st.colorScheme, uiStyle: st.uiStyle } }; } return StateSlice230.sliceStateForWindow(getState(), kind); }); // DH2024-A3: попап применяет режим дальтоников // ПDU1-230 + MAXF E2/E3: widget/widget-settings — срез, main — полный: тост получает только свои настройки, не весь state
 // 2.2.6: самодиагностика — состояние для экрана «Диагностика» и ручной прогон.
 ipcMain.handle('get-diagnostics', () => diagStateForUi());
 // П29RW29-RW01: журнал боёв по запросу (QG08) — обработчик, которого не
@@ -21326,7 +21324,7 @@ ipcMain.handle('diag-screenshot', async () => a13svc().diagnosticSnapshot('manua
 // broadcast состояния), целевой ремонт и применение при перезапуске.
 ipcMain.handle('check-integrity', async () => {
   const r = await runIntegrityCheck('full', 'manual');
-  return { ok: !!(r && r.ok), state: integrityStateForUi() };
+  return { ok: !!(r?.ok), state: integrityStateForUi() };
 });
 ipcMain.handle('repair-integrity', async () => repairIntegrity());
 ipcMain.handle('apply-staged-repair', async () => { try { return await applyStagedRepairAndRestart(); } catch (e) { integrityRuntime.applyRunning = false; throw e; } }); // П26DR-SP06: исключение не оставляет флаг занятости навсегда
@@ -21334,7 +21332,7 @@ ipcMain.handle('apply-staged-repair', async () => { try { return await applyStag
 ipcMain.handle('discord-status', () => { const st = discordPresence.status(); return Object.assign({}, st, { setup: DiscordRPC.DISCORD_SETUP }); });
 /* П26EE-UH03: scout IPC без потребителя убран; scoutBattle() — только внутренний авто-OCR */
 ipcMain.handle('get-tournaments', () => require('./tournaments230.js').handle({ requireApiKey, getAccount: () => store.account, wgBase, fetchJson, parseTournamentTeams: WgAccuracy.parseTournamentTeams, wgApiErrorMessage, getTournaments: () => store.tournaments, setTournaments: (v) => { setStoreField('tournaments', v); if (store.career) setStoreField('career', guardCareer(store.career)); }, saveStore, broadcast })); // FR01-230: итог пересчитывается сразу после загрузки турниров // ПРОДУКТ A: resilience (bulkhead/breaker/retry/timeout), честные состояния
-ipcMain.handle('get-vehicle-profile', async (e, tankId) => { const k = requireApiKey(); if (!k.ok || !store.account) return { ok: false, message: 'Сначала выберите аккаунт и введите ключ.' }; try { const body = await fetchJson(wgBase(store.account.region) + '/wotb/encyclopedia/vehicleprofile/?application_id=' + encodeURIComponent(k.key) + '&tank_id=' + Number(tankId) + '&fields=' + WgAccuracy.vehicleProfileFields(), 12000); const d = parseJsonSafe(body); if (!d || d.status !== 'ok') return { ok: false, message: wgApiErrorMessage(d, 'профиль танка') }; return { ok: true, profile: WgAccuracy.parseVehicleProfile(d, Number(tankId)) }; } catch (err) { return { ok: false, message: 'Не удалось загрузить профиль танка: ' + scrubErrorText(err) }; } }); // П5 п.101
+ipcMain.handle('get-vehicle-profile', async (e, tankId) => { const k = requireApiKey(); if (!k.ok || !store.account) return { ok: false, message: 'Сначала выберите аккаунт и введите ключ.' }; try { const body = await fetchJson(wgBase(store.account.region) + '/wotb/encyclopedia/vehicleprofile/?application_id=' + encodeURIComponent(k.key) + '&tank_id=' + Number(tankId) + '&fields=' + WgAccuracy.vehicleProfileFields(), 12000); const d = parseJsonSafe(body); if (d?.status !== 'ok') return { ok: false, message: wgApiErrorMessage(d, 'профиль танка') }; return { ok: true, profile: WgAccuracy.parseVehicleProfile(d, Number(tankId)) }; } catch (err) { return { ok: false, message: 'Не удалось загрузить профиль танка: ' + scrubErrorText(err) }; } }); // П5 п.101
 ipcMain.handle('compare-tanks', async (e, aId, bId) => {
   try {
     // 2.2.7: броня и УВН — из энциклопедии (fetchTankProfile); без ключа
@@ -21357,7 +21355,7 @@ ipcMain.handle('compare-tanks', async (e, aId, bId) => {
         gunB: SectionA3.gunVsArmor(TankSpecs, Number(bId), armorFront(profA)),
       };
     } catch (e) { cmp.a3 = null; }
-    trackAnalytics('tank_opened', { tier: cmp.a3 && cmp.a3.tierA ? cmp.a3.tierA.tier : 0 });
+    trackAnalytics('tank_opened', { tier: cmp.a3?.tierA ? cmp.a3.tierA.tier : 0 });
     return cmp;
   }
   catch (e) { return { tankA: { id: aId, name: 'Танк ' + aId, hasSpecs: false }, tankB: { id: bId, name: 'Танк ' + bId, hasSpecs: false }, rows: [], attribution: safeTankCompareAttribution(), error: scrubErrorText(e) }; } /* DH1026D16-ZAT03 sweep */
@@ -21370,7 +21368,7 @@ function getTankDirectory() {
   // ПЭ: единый справочник Pe228 — каталог + таблица ТТХ + сыгранные
   // танки аккаунта вне каталога (новые танки не теряются).
   try { return Pe228.directoryRows(FALLBACK_TANK_META, TankSpecs, store.topTanks || []); }
-  catch (e) { console.log('[tank-directory] ' + (e && e.message)); return []; }
+  catch (e) { console.log('[tank-directory] ' + (e?.message)); return []; }
 }
 ipcMain.handle('get-tank-directory', () => getTankDirectory());
 // 2.2.8 (п.44): события из рендерера — только белый список, свойства
@@ -21388,7 +21386,7 @@ ipcMain.handle('hotkey-capture', (e, capturing) => suspendHotkeys(capturing === 
 ipcMain.handle('copy-widget-stats', async () => {
   const ses = sessionStats();
   const text = WidgetExtras.buildStatsText({
-    nickname: (store.account && store.account.nickname) || store.settings.nickname || '',
+    nickname: (store.account?.nickname) || store.settings.nickname || '',
     career: store.career,
     session: ses,
     streak: sessionStreak(store.sessionBattles || []),
@@ -21478,8 +21476,8 @@ async function runIdeasSelfTest() {
     out('hotkey', hotkeyStatus);
     out('gameWatcher', { started: !!gameWatcher });
     const s = getState();
-    out('state', { quests: (s.quests || []).length, questsDone: (s.quests || []).filter((q) => q.done).length, trend: s.trend && s.trend.status, farmTop: (s.farm && s.farm.topByXp || []).length, farmCreditsOk: !!(s.farm && s.farm.credits && !s.farm.credits.ok), trialConfigured: !!(s.trialClient && s.trialClient.configured), trialState: s.trialClient && s.trialClient.state, discordConnected: !!(s.discord && s.discord.connected) });
-    const ids = Object.keys((TankSpecs && TankSpecs.tanks) || {}).slice(0, 2).map(Number);
+    out('state', { quests: (s.quests || []).length, questsDone: (s.quests || []).filter((q) => q.done).length, trend: s.trend?.status, farmTop: (s.farm?.topByXp || []).length, farmCreditsOk: !!(s.farm?.credits && !s.farm.credits.ok), trialConfigured: !!(s.trialClient?.configured), trialState: s.trialClient?.state, discordConnected: !!(s.discord?.connected) });
+    const ids = Object.keys((TankSpecs?.tanks) || {}).slice(0, 2).map(Number);
     if (ids.length === 2) {
       const r = TankCompare.compareTanks(ids[0], ids[1], { specs: TankSpecs, averages: BlitzkitAverages, statsA: null, statsB: null, names: tankNameMap(), classes: tankClasses(), camo: tankCamo() });
       out('compare', { rows: r.rows.length, a: r.tankA.name, b: r.tankB.name });
@@ -21490,7 +21488,7 @@ async function runIdeasSelfTest() {
       out('scout', { ok: r.ok, reason: r.reason || null, trusted: r.trustedCount, players: (r.players || []).length, names: (r.players || []).map((p) => p.nickname) });
     } else { out('scout', { skipped: 'no-shot' }); }
     out('done', true);
-  } catch (e) { console.log('[TEST] ideas error=' + (e && e.stack || e)); }
+  } catch (e) { console.log('[TEST] ideas error=' + (e?.stack || e)); }
   setTimeout(() => { try { app.quit(); } catch (e) { try { process.exit(0); } catch (e2) { noteSwallowedError(e2);} } }, 500);
 }
 
@@ -21539,8 +21537,8 @@ ipcMain.handle('get-tank-profile', async (e, tankId) => fetchTankProfile(tankId)
 ipcMain.handle('set-widget-view', (e, v, auto) => { if (!WidgetExtras.WIDGET_VIEWS.some(([id]) => id === v)) return false; if (!WidgetExtras.enabledWidgetViews(store.settings).includes(v)) return false; /* П25BY-OC03: выключенный вид не пишется в store и не становится авто */ if (auto === true) return setWidgetAutoView(v); clearWidgetAutoView(); setStoreField('widgetView', v); if (store.settings) store.settings.widgetOnboarded = true; saveStore(); broadcast(); return true; }); // ПН-3: ручной вид в store и отменяет автовид; автовид — только память на 45 с; П24W: вид выбран вручную — подсказка онбординга закрыта навсегда
 ipcMain.handle('widget-layout', (e, payload) => widgetLayoutAction(payload)); // пакет 5 (п.11): пресеты/профили/экспорт-импорт раскладки
 // 2.2.1: «Вернуть на место» — виджет обратно в правый верхний угол.
-ipcMain.handle('reset-widget-position', () => { if (widgetManualDrag) return { ok: false, reason: 'drag-active' }; /* DH1026D16-ZAV03 */ if (quitting) return { ok: false }; /* П29PJ29-PJ02 store поверх before-quit flush не пишется */ const rr = WidgetUx.resetPositionSize(store.settings, widgetDisplayWorkArea(), lastWidgetCssW); store.settings = rr.settings; const p = rr.pos; setStoreField('widgetPos', p); widgetDisplacedState.id = ''; widgetDisplacedState.shrunkPos = null; widgetDisplacedState.shrunkClamped = null; widgetDisplacedState.shrunkArea = null; /* ПDH0246D16-TW03 явный переезд сбрасывает shrunk */ try { const resetDispZE03 = screen.getDisplayMatching({ x: p.x, y: p.y, width: 1, height: 1 }); store.settings.widgetDisplay = String(resetDispZE03.id); rememberWidgetPosForDisplay(resetDispZE03.id, p); } catch (e) { noteSwallowedError(e); /* ignore */ } /* DH0814D16-ZE03 */ saveStore(); if (widgetWin && !widgetWin.isDestroyed()) { try { moveWidgetProgrammatic(p.x, p.y); } catch (e) { noteSwallowedError(e); /* AD3 ignore */ } } applyWidgetSettings(); broadcast(); return { ok: true, x: p.x, y: p.y }; }); /* П23AQ-DK06: setPosition раньше apply, как в трее */ ipcMain.handle('reset-widget-settings', () => { if (widgetManualDrag) return { ok: false, reason: 'drag-active' }; /* DH1026D16-ZAV03 sweep */ if (quitting) return { ok: false }; /* П29PJ29-PJ02 */ const r = Pd228.resetWidgetSettings(store); store = r.store; /* ПDH0126D16-TA04: открытое окно настроек — к дефолтной геометрии, обратная запись подавлена, иначе закрытие вернёт до-сбросную. */ widgetSettingsBoundsSuppressUntil = Date.now() + 1500; if (widgetSettingsWin && !widgetSettingsWin.isDestroyed()) { try { if (widgetSettingsWin.isMaximized()) widgetSettingsWin.unmaximize(); const waR = screen.getDisplayMatching(widgetSettingsWin.getBounds()).workArea; const wR = Math.min(640, waR.width); const hR = Math.min(700, waR.height); widgetSettingsWin.setBounds({ x: waR.x + Math.max(0, Math.round((waR.width - wR) / 2)), y: waR.y + Math.max(0, Math.round((waR.height - hR) / 2)), width: wR, height: hR }); } catch (e) { noteSwallowedError(e); } } setStoreField('widgetSettingsBounds', null); normalizeWidgetSettings(); clearWidgetAutoView(); const p = defaultWidgetPos(); setStoreField('widgetPos', p); widgetDisplacedState.id = ''; widgetDisplacedState.shrunkPos = null; widgetDisplacedState.shrunkClamped = null; widgetDisplacedState.shrunkArea = null; /* ПDH0246D16-TW03 явный переезд сбрасывает shrunk */ try { const resetDispZE03 = screen.getPrimaryDisplay(); if (store.settings) store.settings.widgetDisplay = String(resetDispZE03.id); rememberWidgetPosForDisplay(resetDispZE03.id, p); } catch (e) { console.log('[pd228] reset pos: ' + (e && e.message)); } /* DH0814D16-ZE03 sweep */ if (widgetWin && !widgetWin.isDestroyed()) { try { moveWidgetProgrammatic(p.x, p.y); } catch (e) { console.log('[pd228] reset move: ' + (e && e.message)); } } applyWidgetSettings(); applyWidgetHotkey(); saveStore(); flushSaveStoreSync(); if (storePrimarySaveError()) return { ok: false, message: 'не удалось записать настройки виджета на диск' }; broadcast(); return { ok: true, resetKeys: r.resetKeys }; }); // ПDH0306D16-UD03 честная запись; ПД: только виджет к дефолтам свежего store; аккаунт/сессия/лицензия/ключ не тронуты
-ipcMain.handle('reset-settings', () => { if (quitting) return { ok: false }; const prevLangVQ07 = store.settings && store.settings.language; const prevAutostartVQ05 = !!(store.settings && store.settings.autostart); const r = Pd228.resetAppSettings(store); store = r.store; saveStore(); flushSaveStoreSync(); if (storePrimarySaveError()) return { ok: false, message: 'не удалось записать настройки на диск' }; if (prevAutostartVQ05 && !(store.settings && store.settings.autostart)) { try { applyAutostart(); } catch (e) { noteSwallowedError(e); } } /* ПDH0509D16-VQ05 + П30XK04 сброс автозапуска применяется сразу после записи */ if ((store.settings && store.settings.language) !== prevLangVQ07) setJumpListForLang(); /* ПDH0509D16-VQ07 */ try { wiring230().syncObs().catch((e) => noteSwallowedError(e)); } catch (e) { noteSwallowedError(e); } if (store.settings.diagnosticsEnabled === false) stopDiagnostics(); else startDiagnostics(); try { if (gameWatcherNeeded()) { if (gameWatcher) gameWatcher.start(); else startGameWatcher(); } else if (gameWatcher) gameWatcher.stop(); } catch (e) { noteSwallowedError(e); } /* ПDH0306D16-UD02 OBS/диагностика/вотчер сразу */ scheduleAutoRefresh(); broadcast(); return { ok: true, resetKeys: r.resetKeys }; }); // П29RN29-RN01 только главные настройки; ключи/лицензия/аккаунт/сессия/история/виджет/согласия целы
+ipcMain.handle('reset-widget-position', () => { if (widgetManualDrag) return { ok: false, reason: 'drag-active' }; /* DH1026D16-ZAV03 */ if (quitting) return { ok: false }; /* П29PJ29-PJ02 store поверх before-quit flush не пишется */ const rr = WidgetUx.resetPositionSize(store.settings, widgetDisplayWorkArea(), lastWidgetCssW); store.settings = rr.settings; const p = rr.pos; setStoreField('widgetPos', p); widgetDisplacedState.id = ''; widgetDisplacedState.shrunkPos = null; widgetDisplacedState.shrunkClamped = null; widgetDisplacedState.shrunkArea = null; /* ПDH0246D16-TW03 явный переезд сбрасывает shrunk */ try { const resetDispZE03 = screen.getDisplayMatching({ x: p.x, y: p.y, width: 1, height: 1 }); store.settings.widgetDisplay = String(resetDispZE03.id); rememberWidgetPosForDisplay(resetDispZE03.id, p); } catch (e) { noteSwallowedError(e); /* ignore */ } /* DH0814D16-ZE03 */ saveStore(); if (widgetWin && !widgetWin.isDestroyed()) { try { moveWidgetProgrammatic(p.x, p.y); } catch (e) { noteSwallowedError(e); /* AD3 ignore */ } } applyWidgetSettings(); broadcast(); return { ok: true, x: p.x, y: p.y }; }); /* П23AQ-DK06: setPosition раньше apply, как в трее */ ipcMain.handle('reset-widget-settings', () => { if (widgetManualDrag) return { ok: false, reason: 'drag-active' }; /* DH1026D16-ZAV03 sweep */ if (quitting) return { ok: false }; /* П29PJ29-PJ02 */ const r = Pd228.resetWidgetSettings(store); store = r.store; /* ПDH0126D16-TA04: открытое окно настроек — к дефолтной геометрии, обратная запись подавлена, иначе закрытие вернёт до-сбросную. */ widgetSettingsBoundsSuppressUntil = Date.now() + 1500; if (widgetSettingsWin && !widgetSettingsWin.isDestroyed()) { try { if (widgetSettingsWin.isMaximized()) widgetSettingsWin.unmaximize(); const waR = screen.getDisplayMatching(widgetSettingsWin.getBounds()).workArea; const wR = Math.min(640, waR.width); const hR = Math.min(700, waR.height); widgetSettingsWin.setBounds({ x: waR.x + Math.max(0, Math.round((waR.width - wR) / 2)), y: waR.y + Math.max(0, Math.round((waR.height - hR) / 2)), width: wR, height: hR }); } catch (e) { noteSwallowedError(e); } } setStoreField('widgetSettingsBounds', null); normalizeWidgetSettings(); clearWidgetAutoView(); const p = defaultWidgetPos(); setStoreField('widgetPos', p); widgetDisplacedState.id = ''; widgetDisplacedState.shrunkPos = null; widgetDisplacedState.shrunkClamped = null; widgetDisplacedState.shrunkArea = null; /* ПDH0246D16-TW03 явный переезд сбрасывает shrunk */ try { const resetDispZE03 = screen.getPrimaryDisplay(); if (store.settings) store.settings.widgetDisplay = String(resetDispZE03.id); rememberWidgetPosForDisplay(resetDispZE03.id, p); } catch (e) { console.log('[pd228] reset pos: ' + (e?.message)); } /* DH0814D16-ZE03 sweep */ if (widgetWin && !widgetWin.isDestroyed()) { try { moveWidgetProgrammatic(p.x, p.y); } catch (e) { console.log('[pd228] reset move: ' + (e?.message)); } } applyWidgetSettings(); applyWidgetHotkey(); saveStore(); flushSaveStoreSync(); if (storePrimarySaveError()) return { ok: false, message: 'не удалось записать настройки виджета на диск' }; broadcast(); return { ok: true, resetKeys: r.resetKeys }; }); // ПDH0306D16-UD03 честная запись; ПД: только виджет к дефолтам свежего store; аккаунт/сессия/лицензия/ключ не тронуты
+ipcMain.handle('reset-settings', () => { if (quitting) return { ok: false }; const prevLangVQ07 = store.settings?.language; const prevAutostartVQ05 = !!(store.settings?.autostart); const r = Pd228.resetAppSettings(store); store = r.store; saveStore(); flushSaveStoreSync(); if (storePrimarySaveError()) return { ok: false, message: 'не удалось записать настройки на диск' }; if (prevAutostartVQ05 && !(store.settings?.autostart)) { try { applyAutostart(); } catch (e) { noteSwallowedError(e); } } /* ПDH0509D16-VQ05 + П30XK04 сброс автозапуска применяется сразу после записи */ if ((store.settings?.language) !== prevLangVQ07) setJumpListForLang(); /* ПDH0509D16-VQ07 */ try { wiring230().syncObs().catch((e) => noteSwallowedError(e)); } catch (e) { noteSwallowedError(e); } if (store.settings.diagnosticsEnabled === false) stopDiagnostics(); else startDiagnostics(); try { if (gameWatcherNeeded()) { if (gameWatcher) gameWatcher.start(); else startGameWatcher(); } else if (gameWatcher) gameWatcher.stop(); } catch (e) { noteSwallowedError(e); } /* ПDH0306D16-UD02 OBS/диагностика/вотчер сразу */ scheduleAutoRefresh(); broadcast(); return { ok: true, resetKeys: r.resetKeys }; }); // П29RN29-RN01 только главные настройки; ключи/лицензия/аккаунт/сессия/история/виджет/согласия целы
 // widget-v2 IPC: drag-grip (p.16), view cycle + next display (p.12/15),
 // edge-dock (p.19), explicit display choice (p.15), grid snap (p.15).
 ipcMain.handle('widget-menu-focus', (e, on) => { // ПZ6-230: меню виджета с клавиатуры
@@ -21552,14 +21550,14 @@ ipcMain.handle('widget-menu-focus', (e, on) => { // ПZ6-230: меню видж�
   } catch (err) { noteSwallowedError(err); return false; }
 });
 ipcMain.handle('widget-drag-start', () => { try { if (!widgetWin || widgetWin.isDestroyed() || !widgetMode || !widgetWin.isVisible()) return false; /* П29PJ29-PJ05 drag только видимого виджета */ widgetWin.setIgnoreMouseEvents(false); } catch (e) { noteSwallowedError(e); /* click-through not enabled */ } return true; });
-ipcMain.handle('widget-drag-end', () => { try { if (!widgetManualDrag && widgetWin && !widgetWin.isDestroyed() && store.settings && store.settings.widgetClickThrough) widgetWin.setIgnoreMouseEvents(true, { forward: true }); } catch (e) { noteSwallowedError(e); /* ignore */ } return true; });
+ipcMain.handle('widget-drag-end', () => { try { if (!widgetManualDrag && widgetWin && !widgetWin.isDestroyed() && store.settings?.widgetClickThrough) widgetWin.setIgnoreMouseEvents(true, { forward: true }); } catch (e) { noteSwallowedError(e); /* ignore */ } return true; });
 // П24X-230: ручное перетаскивание плашки за любое свободное место.
 // Рендерер шлёт экранные точки жеста, main двигает окно по дельте от
 // старта сессии; lock честно запрещает, позиция сохраняется на end,
 // snap к 9 точкам — только после отпускания через moved.
 ipcMain.handle('widget-manual-drag-start', (e, point) => {
   try {
-    if (!widgetWin || widgetWin.isDestroyed() || !widgetMode || !widgetWin.isVisible() || (store.settings && store.settings.widgetLocked)) return false; // П29PJ29-PJ05 ручной жест скрытого окна сессию не создаёт
+    if (!widgetWin || widgetWin.isDestroyed() || !widgetMode || !widgetWin.isVisible() || (store.settings?.widgetLocked)) return false; // П29PJ29-PJ05 ручной жест скрытого окна сессию не создаёт
     if (!point || !Number.isFinite(point.x) || !Number.isFinite(point.y)) return false;
     // П26EB-230 (TX01): seq жеста — конец, пришедший раньше старта,
     // помечает поколение мёртвым, поздний старт сессию не залипает.
@@ -21577,7 +21575,7 @@ ipcMain.handle('widget-manual-drag-move', (e, point) => {
   try {
     if (!widgetManualDrag || widgetManualDrag.win !== widgetWin || !widgetWin || widgetWin.isDestroyed()) return false;
     if (widgetManualDrag.seq != null && point && Number.isSafeInteger(point.seq) && point.seq !== widgetManualDrag.seq) return false; // П26EB-230 (TX01) чужое поколение
-    if (store.settings && store.settings.widgetLocked) return false;
+    if (store.settings?.widgetLocked) return false;
     const pos = WidgetUx.manualDragPos(widgetManualDrag, point);
     if (!pos) return false;
     widgetManualDrag.moved = pos.x !== widgetManualDrag.startPos.x || pos.y !== widgetManualDrag.startPos.y; // ПDH0506D16-VL02 возврат точно к старту — без движения, snap и точка сетки не трогаются
@@ -21599,17 +21597,17 @@ ipcMain.handle('widget-manual-drag-end', (e, point) => {
     // программным переездом, без сохранения и без snap.
     if (point && point.cancelled === true) {
       moveWidgetProgrammatic(session.startPos.x, session.startPos.y);
-      if (store.settings && store.settings.widgetClickThrough) widgetWin.setIgnoreMouseEvents(true, { forward: true });
+      if (store.settings?.widgetClickThrough) widgetWin.setIgnoreMouseEvents(true, { forward: true });
       applyWidgetSettings(); // П25DC-RJ02: отложенное на время жеста применяется после
       return true;
     }
-    if (store.settings && store.settings.widgetLocked && session.moved) { // П29RV29-RV14 блокировка посреди жеста отменяет его: старт назад, позиция не сохраняется
+    if (store.settings?.widgetLocked && session.moved) { // П29RV29-RV14 блокировка посреди жеста отменяет его: старт назад, позиция не сохраняется
       moveWidgetProgrammatic(session.startPos.x, session.startPos.y);
       if (store.settings.widgetClickThrough) widgetWin.setIgnoreMouseEvents(true, { forward: true });
       applyWidgetSettings();
       return true;
     }
-    if (point && !(store.settings && store.settings.widgetLocked)) {
+    if (point && !(store.settings?.widgetLocked)) {
       const pos = WidgetUx.manualDragPos(session, point);
       if (pos) { session.moved = pos.x !== session.startPos.x || pos.y !== session.startPos.y; widgetWin.setPosition(pos.x, pos.y); } // ПDH0506D16-VL02 нулевая итоговая дельта — не движение
     }
@@ -21619,10 +21617,10 @@ ipcMain.handle('widget-manual-drag-end', (e, point) => {
     if (session.moved) { widgetDisplacedState.shrunkPos = null; widgetDisplacedState.shrunkClamped = null; widgetDisplacedState.shrunkArea = null; } // ПDH0246D16-TW03 ручной переезд отменяет возврат shrunk
     if (session.moved) widgetManualPosSaveUntil = Date.now() + 2000; // П26EM-VG09
     saveWidgetPos();
-    if (WidgetUx.snapAfterDragDecision({ manualDragActive: false, locked: !!(store.settings && store.settings.widgetLocked), moved: session.moved })) {
+    if (WidgetUx.snapAfterDragDecision({ manualDragActive: false, locked: !!(store.settings?.widgetLocked), moved: session.moved })) {
       widgetWin.emit('moved'); // snap к краям/9 точкам + повторное сохранение
     }
-    if (store.settings && store.settings.widgetClickThrough) widgetWin.setIgnoreMouseEvents(true, { forward: true });
+    if (store.settings?.widgetClickThrough) widgetWin.setIgnoreMouseEvents(true, { forward: true });
     applyWidgetSettings(); // П25DC-RJ02: отложенное на время жеста применяется после
     return true;
   } catch (err) { noteSwallowedError(err); return false; }
@@ -21631,7 +21629,7 @@ ipcMain.handle('move-widget-by', (e, dx, dy) => { // П28KU28-KW02 точное 
   if (widgetManualDrag) return { ok: false, reason: 'drag-active' }; /* DH1026D16-ZAV03 */
   try {
     if (!Number.isInteger(dx) || !Number.isInteger(dy) || Math.abs(dx) > 200 || Math.abs(dy) > 200 || (!dx && !dy)) return { ok: false };
-    if (store.settings && store.settings.widgetLocked) return { ok: false, reason: 'locked' };
+    if (store.settings?.widgetLocked) return { ok: false, reason: 'locked' };
     // П29QW29-QW04: стрелки — только видимый виджет в режиме виджета, как жест.
     if (!widgetMode || !widgetWin || widgetWin.isDestroyed() || !widgetWin.isVisible()) return { ok: false };
     const [x, y] = widgetWin.getPosition(); const [w, h] = widgetWin.getSize();
@@ -21650,7 +21648,7 @@ ipcMain.handle('move-widget-by', (e, dx, dy) => { // П28KU28-KW02 точное 
   } catch (err) { return { ok: false }; }
 });
 ipcMain.handle('move-widget-next-display', () => moveWidgetToNextDisplay());
-ipcMain.handle('toggle-widget-dock', () => { if (widgetManualDrag) return !!(store.settings && store.settings.widgetDocked); /* DH1026D16-ZAV03 sweep */ if (quitting) return !!(store.settings && store.settings.widgetDocked); /* П29RV29-RV09 */ store.settings.widgetDocked = !(store.settings && store.settings.widgetDocked); saveStore(); applyWidgetSettings(); broadcast(); return store.settings.widgetDocked; }); // высоты режимов разделены: lastWidgetCssH — полная плашка, lastWidgetDockCssH — док, сброс не нужен и чужой кадр не применяется
+ipcMain.handle('toggle-widget-dock', () => { if (widgetManualDrag) return !!(store.settings?.widgetDocked); /* DH1026D16-ZAV03 sweep */ if (quitting) return !!(store.settings?.widgetDocked); /* П29RV29-RV09 */ store.settings.widgetDocked = !(store.settings?.widgetDocked); saveStore(); applyWidgetSettings(); broadcast(); return store.settings.widgetDocked; }); // высоты режимов разделены: lastWidgetCssH — полная плашка, lastWidgetDockCssH — док, сброс не нужен и чужой кадр не применяется
 ipcMain.handle('set-widget-display', (e, id) => {
   if (widgetManualDrag) return { ok: false, reason: 'drag-active' }; /* DH1026D16-ZAV03 */
   if (quitting) return { ok: false }; // П29RV29-RV09
@@ -21737,7 +21735,7 @@ ipcMain.handle('set-widget-mode', (e, on) => { const ok = setWidgetMode(on); if 
 // авто-показ сработает только при следующем запуске игры (onLaunch).
 ipcMain.handle('hide-widget', () => { if (quitting) return false; trayRescueArmed = true; /* DH0846D16-ZO02 уход в невидимое состояние взводит спасение при мёртвом трее */ widgetMode = false; stopWidgetHeartbeat(); /* П28NB28-NB06 */ widgetAutoShown = false; if (widgetManualDrag) { const dragSession = widgetManualDrag; widgetManualDrag = null; disarmWidgetDragEscape(); if (widgetWin && !widgetWin.isDestroyed() && dragSession.win === widgetWin) moveWidgetProgrammatic(dragSession.startPos.x, dragSession.startPos.y); } if (widgetWin && !widgetWin.isDestroyed()) { try { widgetWin.setFocusable(false); widgetWin.blur(); } catch (e) { noteSwallowedError(e); } saveWidgetPos(); widgetWin.hide(); } if /* DH0804-BJ04 */ (widgetSettingsWin && !widgetSettingsWin.isDestroyed() && !widgetSettingsWin.isDestroyed()) { try { widgetSettingsWin.setAlwaysOnTop(false); } catch (e) { noteSwallowedError(e); } widgetSettingsWin.hide(); } /* ПDH0406D16-UQ07 */; saveStore(); broadcast(); refreshTrayMenu(); retrySuppressedUpdateToast(); return true; }); // ПDH0009D16-SD04 hide-widget
 // 2.2.7 (п.4): отдельное окно настроек виджета.
-ipcMain.handle('open-widget-settings', () => { if (quitting) return false; /* П29PJ29-PJ02 окно настроек во время выхода не создаётся */ try { const win = createWidgetSettingsWindow(); return !!(win && !win.isDestroyed()); } catch (e) { logAppError('ERROR', 'open-widget-settings: ' + ((e && e.message) || e)); return false; } }); /* П25CI-PE05 */ ipcMain.handle('widget-click-diag', (e, ev) => { try { WidgetReliability.noteClickEvent(diagRuntime.widgetClicks, ev && typeof ev === 'object' ? { kind: ev.kind, buttonId: ev.buttonId, reason: ev.reason, at: ev.at } : null); logAppError('ERROR', '[widget] клик кнопки ' + diagRuntime.widgetClicks.lastButton + ': ' + (ev && ev.kind) + ' (' + diagRuntime.widgetClicks.lastReason + '), спасено ' + diagRuntime.widgetClicks.recovered + ', потеряно ' + diagRuntime.widgetClicks.lost); } catch (err) { logAppError('ERROR', 'widget-click-diag: ' + ((err && err.message) || err)); } return true; }); // ПН: неотзывчивость кнопок — в диагностику и лог, не молча
+ipcMain.handle('open-widget-settings', () => { if (quitting) return false; /* П29PJ29-PJ02 окно настроек во время выхода не создаётся */ try { const win = createWidgetSettingsWindow(); return !!(win && !win.isDestroyed()); } catch (e) { logAppError('ERROR', 'open-widget-settings: ' + ((e?.message) || e)); return false; } }); /* П25CI-PE05 */ ipcMain.handle('widget-click-diag', (e, ev) => { try { WidgetReliability.noteClickEvent(diagRuntime.widgetClicks, ev && typeof ev === 'object' ? { kind: ev.kind, buttonId: ev.buttonId, reason: ev.reason, at: ev.at } : null); logAppError('ERROR', '[widget] клик кнопки ' + diagRuntime.widgetClicks.lastButton + ': ' + (ev?.kind) + ' (' + diagRuntime.widgetClicks.lastReason + '), спасено ' + diagRuntime.widgetClicks.recovered + ', потеряно ' + diagRuntime.widgetClicks.lost); } catch (err) { logAppError('ERROR', 'widget-click-diag: ' + ((err?.message) || err)); } return true; }); // ПН: неотзывчивость кнопок — в диагностику и лог, не молча
 ipcMain.handle('close-widget-settings', () => { try { if (widgetSettingsWin && !widgetSettingsWin.isDestroyed()) widgetSettingsWin.close(); } catch (e) { noteSwallowedError(e);} return true; });
 // 2.2.7 (п.9): клик по танку в виджете — открыть карточку танка в полном окне.
 ipcMain.handle('open-tank-card', (e, tankId) => { if (quitting) return false; /* П29PJ29-PJ02 главное окно во время выхода не воскрешается */ cancelPendingTrayClickPJ(); try { if (widgetMode) setWidgetMode(false); if (!mainWin || mainWin.isDestroyed()) createMainWindow(); if (!mainWin || mainWin.isDestroyed()) return false; mainWin.show(); try { mainWin.focus(); } catch (e2) { noteSwallowedError(e2); } return sendMainWhenReady('open-tank-card', tankId); } catch (e) { noteSwallowedError(e); return false; } }); // П25CI-PE02
@@ -21794,8 +21792,8 @@ ipcMain.handle('export-license', async () => {
   const v = serverLicense.verifyOfflineToken(serverLicenseToken, serverLicense.PUBLIC_KEY_JWK, licenseNowEff()); // П25CA-OG05
   if (!v.valid) return { ok: false, reason: 'token_invalid', message: 'Серверный токен недействителен или истёк — активируйте ключ онлайн и повторите экспорт.' };
   const lic = store.license;
-  if (lic && lic.key && !serverLicense.tokenKeyMatches(v.payload, lic.key, {}, true)) return { ok: false, reason: 'key_mismatch', message: 'Сохранённый токен принадлежит другому ключу — активируйте текущий ключ онлайн и повторите экспорт.' };
-  if (lic && lic.serverImported && lic.keyId && v.payload.keyId !== lic.keyId) return { ok: false, reason: 'key_mismatch', message: 'Сохранённый токен принадлежит другому ключу — активируйте текущий ключ онлайн и повторите экспорт.' };
+  if (lic?.key && !serverLicense.tokenKeyMatches(v.payload, lic.key, {}, true)) return { ok: false, reason: 'key_mismatch', message: 'Сохранённый токен принадлежит другому ключу — активируйте текущий ключ онлайн и повторите экспорт.' };
+  if (lic?.serverImported && lic.keyId && v.payload.keyId !== lic.keyId) return { ok: false, reason: 'key_mismatch', message: 'Сохранённый токен принадлежит другому ключу — активируйте текущий ключ онлайн и повторите экспорт.' };
   const licWin = mainWin && !mainWin.isDestroyed() ? mainWin : null; // ПBQ-GA06: диалог модален главному окну
   // DH1544-JL03: поколение и токен до диалога — после диалога сверка.
   const exportGen = licenseGen;
@@ -21807,8 +21805,8 @@ ipcMain.handle('export-license', async () => {
   const licAfter = store.license;
   const vAfter = serverLicenseToken ? serverLicense.verifyOfflineToken(serverLicenseToken, serverLicense.PUBLIC_KEY_JWK, licenseNowEff()) : { valid: false }; // П25CA-OG05
   if (exportGen !== licenseGen || licenseChangeInFlight || serverLicenseToken !== exportToken || !vAfter.valid ||
-      (licAfter && licAfter.key && !serverLicense.tokenKeyMatches(vAfter.payload, licAfter.key, {}, true)) ||
-      (licAfter && licAfter.serverImported && licAfter.keyId && vAfter.payload.keyId !== licAfter.keyId) ||
+      (licAfter?.key && !serverLicense.tokenKeyMatches(vAfter.payload, licAfter.key, {}, true)) ||
+      (licAfter?.serverImported && licAfter.keyId && vAfter.payload.keyId !== licAfter.keyId) ||
       !licAfter || typeof licAfter.status !== 'string' || licAfter.status.trim().toLowerCase() !== 'active') { /* DH1804D16-ZGE09 */
     return { ok: false, reason: 'license_changed', message: 'Лицензия изменилась, пока был открыт диалог сохранения, — резервная копия не записана. Повторите экспорт для текущей лицензии.' };
   }
@@ -21965,7 +21963,7 @@ ipcMain.handle('record-battle', (e, b) => {
   // (same shape as auto-detected battles; tank name included when the
   // user picked one in the record form).
   const entry = { at: new Date().toISOString(), battles: 1, damage: dmg, wins: win ? 1 : 0, losses: win ? 0 : 1, draws: 0, source: 'manual', tank: tankName, frags: null, xp: null, recordId };
-  const prevMaxDmgNH = Math.max(computeBattleRecords().recordDamage || 0, Number.isSafeInteger(store.career && store.career.recordDamage) && store.career.recordDamage >= 0 && store.career.recordDamage <= 50000 ? store.career.recordDamage : 0); /* П28NH28DH NH01 база до ручного боя */ setStoreField('battleHistory', (store.battleHistory || []).concat([entry]));
+  const prevMaxDmgNH = Math.max(computeBattleRecords().recordDamage || 0, Number.isSafeInteger(store.career?.recordDamage) && store.career.recordDamage >= 0 && store.career.recordDamage <= 50000 ? store.career.recordDamage : 0); /* П28NH28DH NH01 база до ручного боя */ setStoreField('battleHistory', (store.battleHistory || []).concat([entry]));
   pruneOldData();
   let record = false;
   // ПDH0949-YD07: как авто-путь — без известной базы >0 рекорда нет.
@@ -21977,7 +21975,7 @@ ipcMain.handle('record-battle', (e, b) => {
   setStoreField('lastBattle', { id: Date.now(), at: entry.at, battles: 1, damage: dmg, totalDamage: dmg, win, wins: win ? 1 : 0, record, tank: tankName });
   // 2.2.3: всплывающее окно после боя (фраги/опыт вручную не
   // записываются — честно null, а не выдумка).
-  const popupShownED = showBattleToast({ battleId: store.lastBattle.id, win, loss: !win, accountId: store.account ? store.account.account_id : null, battles: 1, damage: dmg, /* П28NH28DH NH02 */ totalDamage: dmg, tank: tankName, record, sessionRecord: PopupCard.isSessionRecord((store.sessionBattles || []).slice(0, -1).map((e) => e && e.damage), dmg), winStreak: Celebrate.currentWinStreak(store.battleHistory), frags: null, xp: null, sesWinrateBefore: beforeSes.winrate, sesWinrateAfter: sessionStats().winrate, sesAvgDamageBefore: beforeSes.avgDamage, sesAvgDamageAfter: sessionStats().avgDamage });
+  const popupShownED = showBattleToast({ battleId: store.lastBattle.id, win, loss: !win, accountId: store.account ? store.account.account_id : null, battles: 1, damage: dmg, /* П28NH28DH NH02 */ totalDamage: dmg, tank: tankName, record, sessionRecord: PopupCard.isSessionRecord((store.sessionBattles || []).slice(0, -1).map((e) => e?.damage), dmg), winStreak: Celebrate.currentWinStreak(store.battleHistory), frags: null, xp: null, sesWinrateBefore: beforeSes.winrate, sesWinrateAfter: sessionStats().winrate, sesAvgDamageBefore: beforeSes.avgDamage, sesAvgDamageAfter: sessionStats().avgDamage });
   notifyAfterBattle(store.lastBattle, popupShownED); /* П26ED-UE02: OS — запасной канал при недоставке попапа */
   maybeAiAnalyze(store.lastBattle); maybeAiSessionEvents(store.lastBattle);
   maybeWidgetAdvice(store.lastBattle).catch((e) => { noteSwallowedError(e); }); // пакет 3 (п.6): совет виджета и по ручной записи боя
@@ -22086,11 +22084,11 @@ ipcMain.handle('save-settings', async (e, s) => {
   if (s && typeof s.aiKey === 'string' && s.aiKey.length <= 4096) { const nak = s.aiKey.trim(); if (nak !== (store.settings.aiKey || '')) { aiChainBreaker.reset('deepseek'); aiChainBreaker.reset('openrouter'); } if (!nak) store.settings.aiKeyEnc = ''; store.settings.aiKey = nak; } /* П24BL-NJ06 смена ключа сбрасывает breaker */ else if (typeof s.aiKey === 'string') rejectedSettings.push('aiKey'); // пакет 6б + П23BH-FE08
   // 2.2.5 (P1, п.68/178): Gemini-ключ, Ollama, бета-канал.
   if (s && typeof s.geminiKey === 'string' && s.geminiKey.length <= 4096) { if (s.geminiKey.trim() !== (store.settings.geminiKey || '')) aiChainBreaker.reset('gemini'); store.settings.geminiKey = s.geminiKey.trim(); } /* П24BL-NJ06 */ else if (typeof s.geminiKey === 'string') rejectedSettings.push('geminiKey'); // пакет 6б + П23BH-FE08
-  if (s && typeof s.ollama === 'boolean') store.settings.ollama = s.ollama; try { a12svc().applySettings(s); } catch (e) { console.log('[a12] settings: ' + (e && e.message)); } if ((store.settings.replayDir || '') !== prevReplayDir) scheduleStreamResume({ scan: true, scanUnavailable: true }); // новая папка могла вернуть недоступные stream
+  if (s && typeof s.ollama === 'boolean') store.settings.ollama = s.ollama; try { a12svc().applySettings(s); } catch (e) { console.log('[a12] settings: ' + (e?.message)); } if ((store.settings.replayDir || '') !== prevReplayDir) scheduleStreamResume({ scan: true, scanUnavailable: true }); // новая папка могла вернуть недоступные stream
   // CZ05-230: один путь смены канала — setBetaChannel с guard CH07
   // (идущая проверка/загрузка, allowPrerelease, сброс контекста канала).
   if (s && typeof s.betaChannel === 'boolean' && s.betaChannel !== !!store.settings.betaChannel) { const betaRes = setBetaChannel(s.betaChannel); if (!betaRes.ok) betaChannelRejected = betaRes.message; }
-  if (s && typeof s.tourDone === 'boolean') store.settings.tourDone = s.tourDone; try { a13svc().applySettings(s); } catch (e) { console.log('[a13] settings: ' + (e && e.message)); } // п.63 + П8
+  if (s && typeof s.tourDone === 'boolean') store.settings.tourDone = s.tourDone; try { a13svc().applySettings(s); } catch (e) { console.log('[a13] settings: ' + (e?.message)); } // п.63 + П8
   try { if (gameWatcherNeeded()) { if (gameWatcher) { gameWatcher.start(); if (store.settings.autoDetectGame) ensureGameTopmostTimer(); /* П28NB28-NB01: перевключение существующим вотчером перевзводит topmost */ if (store.settings.autoDetectGame && !detectedLaunch && gameWatcher.isRunning()) gameWatcher.reannounce(); /* П28KM28-KR02 */ } else startGameWatcher(); } else if (gameWatcher) { gameWatcher.stop(); if (!gameTopmostHasConsumer()) stopGameTopmostTimer(); detectedLaunch = false; /* DH0744D16-YA01 */ ocrGameRunning = false; /* П28NB28-NB03: оба потребителя выключены — опрос стоп сразу, итоги выхода честно пропускаются */ } } catch (e) { noteSwallowedError(e); } // DH0644-VK03
   if (s && typeof s.ageConfirmed === 'boolean') { store.settings.ageConfirmed = s.ageConfirmed; if (s.ageConfirmed) stampConsent(); else { store.settings.aiEnabled = false; store.settings.errorReporting = false; store.settings.analyticsOptIn = false; store.settings.crashDumpConsent = false; setStoreField('aiInstallId', null); setStoreField('diagInstallId', null); store.settings.analyticsId = null; try { diagQueue().clear(); } catch (e) { console.log('[age] diag clear: ' + (e?.message)); } try { analyticsClient().clear(); } catch (e) { console.log('[age] analytics clear: ' + (e?.message)); } } } // EB15 + П23BW-GT01: снятие возраста каскадит в согласия, повторная отметка их не воскрешает
   if (s && typeof s.diagnosticsEnabled === 'boolean') { store.settings.diagnosticsEnabled = s.diagnosticsEnabled; if (s.diagnosticsEnabled) startDiagnostics(); else stopDiagnostics(); } // EB07
@@ -22162,12 +22160,12 @@ ipcMain.handle('save-settings', async (e, s) => {
   try {
     const wiringResult = wiring230().applySettings(s);
     if (wiringResult && Array.isArray(wiringResult.rejected)) wiringRejected = wiringResult.rejected;
-  } catch (e) { console.log('[v230] settings: ' + (e && e.message)); } if (s && (typeof s.updateMeteredConnection === 'boolean' || typeof s.updateDeferDuringGame === 'boolean')) { try { const relNL08 = wiring230().releaseDeferredUpdate(); if (relNL08) notifyUpdateAvailable(relNL08); } catch (e) { noteSwallowedError(e); } } /* П28NL28-NL08: снятие причины (лимит/откладывание) отпускает отложенное тем же планом, не только закрытие игры; broadcast ниже покажет баннер */ if (s && typeof s.analyticsOptIn === 'boolean') { store.settings.analyticsOptIn = s.analyticsOptIn && ageConfirmedOk(); if (store.settings.analyticsOptIn) stampConsent(); if (!s.analyticsOptIn) { try { analyticsClient().clear(); } catch (e) { noteSwallowedError(e);} store.settings.analyticsId = null; } } // Y04: ID аналитики не переживает отзыв согласия
+  } catch (e) { console.log('[v230] settings: ' + (e?.message)); } if (s && (typeof s.updateMeteredConnection === 'boolean' || typeof s.updateDeferDuringGame === 'boolean')) { try { const relNL08 = wiring230().releaseDeferredUpdate(); if (relNL08) notifyUpdateAvailable(relNL08); } catch (e) { noteSwallowedError(e); } } /* П28NL28-NL08: снятие причины (лимит/откладывание) отпускает отложенное тем же планом, не только закрытие игры; broadcast ниже покажет баннер */ if (s && typeof s.analyticsOptIn === 'boolean') { store.settings.analyticsOptIn = s.analyticsOptIn && ageConfirmedOk(); if (store.settings.analyticsOptIn) stampConsent(); if (!s.analyticsOptIn) { try { analyticsClient().clear(); } catch (e) { noteSwallowedError(e);} store.settings.analyticsId = null; } } // Y04: ID аналитики не переживает отзыв согласия
   if (s && typeof s.analyticsKey === 'string' && s.analyticsKey.trim().length <= 256) store.settings.analyticsKey = s.analyticsKey.trim(); else if (s && typeof s.analyticsKey === 'string') rejectedSettings.push('analyticsKey'); // П28KR28-KW04 отказ по длине ключа аналитики виден UI, как у ключей ИИ
   if (s && s.aiModel === '') { if (store.settings.aiModel) aiChainBreaker.reset('openrouter'); store.settings.aiModel = ''; } else if (s && typeof s.aiModel === 'string') { const v = SettingsValidate.validateShortText(s.aiModel, 128); if (v != null) { if (v !== (store.settings.aiModel || '')) aiChainBreaker.reset('openrouter'); store.settings.aiModel = v; } } // П27HP-ZD05 пустая строка очищает, мусор прежнее не затирает // П24BL-NJ06 смена модели сбрасывает breaker // пакет 6б+ПСЕС230: мусор не затирает прежнее
   if (s && typeof s.widgetSize === 'string' && Object.hasOwn(WIDGET_SIZES, s.widgetSize)) { WidgetAdvice.autoCompactManualSize(widgetAutoCompact, { enabled: store.settings.widgetAutoCompact !== false }); store.settings.widgetScale = WidgetLayout.foldSizeControls(1, s.widgetSize, 'medium', 1); store.settings.widgetSize = 'medium'; widgetApplyPendingXC = true; } // ПВ п.7: legacy размер — в масштаб // пакет 3 (п.8): ручной размер во время игры — override авто-компакта
   // 2.2.1: кастомизация виджета из шестерёнки (всё запоминается).
-  if (s && s.widgetStats && typeof s.widgetStats === 'object' && !Array.isArray(s.widgetStats)) { const lbNV=(x)=>x===true||x===1||x===1n||(typeof x==='string'&&['true','1','yes','on'].includes(x.trim().toLowerCase()))?true:x===false||x===0||x===0n||(typeof x==='string'&&['false','0','no','off'].includes(x.trim().toLowerCase()))?false:null; const cur=(store.settings.widgetStats&&typeof store.settings.widgetStats==='object')?store.settings.widgetStats:{}; const valNV=(k,def)=>lbNV(s.widgetStats[k])!=null?lbNV(s.widgetStats[k]):lbNV(cur[k])!=null?lbNV(cur[k]):def; store.settings.widgetStats={winrate:valNV('winrate',true),damage:valNV('damage',true),battles:valNV('battles',true),survival:valNV('survival',false)}; const rowsSync=normalizeWidgetRows(store.settings.widgetRows); for(const id of ['winrate','damage','battles','survival']){const r=rowsSync.find((x)=>x.id===id); if(r&&lbNV(s.widgetStats[id])!=null)r.on=lbNV(s.widgetStats[id]);} store.settings.widgetRows=rowsSync; } // П28NV28-NV12 loose-bool по значению, строка false не включает строку
+  if (s?.widgetStats && typeof s.widgetStats === 'object' && !Array.isArray(s.widgetStats)) { const lbNV=(x)=>x===true||x===1||x===1n||(typeof x==='string'&&['true','1','yes','on'].includes(x.trim().toLowerCase()))?true:x===false||x===0||x===0n||(typeof x==='string'&&['false','0','no','off'].includes(x.trim().toLowerCase()))?false:null; const cur=(store.settings.widgetStats&&typeof store.settings.widgetStats==='object')?store.settings.widgetStats:{}; const valNV=(k,def)=>lbNV(s.widgetStats[k])!=null?lbNV(s.widgetStats[k]):lbNV(cur[k])!=null?lbNV(cur[k]):def; store.settings.widgetStats={winrate:valNV('winrate',true),damage:valNV('damage',true),battles:valNV('battles',true),survival:valNV('survival',false)}; const rowsSync=normalizeWidgetRows(store.settings.widgetRows); for(const id of ['winrate','damage','battles','survival']){const r=rowsSync.find((x)=>x.id===id); if(r&&lbNV(s.widgetStats[id])!=null)r.on=lbNV(s.widgetStats[id]);} store.settings.widgetRows=rowsSync; } // П28NV28-NV12 loose-bool по значению, строка false не включает строку
   if (s && typeof s.widgetFontSize === 'string' && ['small', 'medium', 'large'].includes(s.widgetFontSize)) store.settings.widgetFontSize = s.widgetFontSize;
   { const normEnumSave = (v, allowed) => { const t = typeof v === 'string' ? v.trim().toLowerCase() : null; return t !== null && allowed.includes(t) ? t : null; }; const accSave = s ? normEnumSave(s.widgetAccent, ['', 'orange', 'blue', 'green', 'purple', 'red']) : null; if (accSave !== null) store.settings.widgetAccent = accSave; const palSave = s ? normEnumSave(s.widgetPalette, ['', 'premium', 'military', 'neon', 'light', 'emerald', 'ice', 'custom']) : null; if (palSave !== null) store.settings.widgetPalette = palSave; } // RH04-0026
   if (s && s.widgetCustomPalette !== undefined) { const cp = s.widgetCustomPalette; const hexOk = (v) => typeof v === 'string' && /^#(?:[0-9a-f]{3}|[0-9a-f]{6})$/i.test(v.trim()); const hexCanonOO = (v) => v.trim().toLowerCase().replace(/^#([0-9a-f])([0-9a-f])([0-9a-f])$/, '#$1$1$2$2$3$3'); if (cp === null) store.settings.widgetCustomPalette = null; else if (cp && typeof cp === 'object' && !Array.isArray(cp) && hexOk(cp.bg) && hexOk(cp.text) && hexOk(cp.accent)) store.settings.widgetCustomPalette = { bg: hexCanonOO(cp.bg), text: hexCanonOO(cp.text), accent: hexCanonOO(cp.accent) }; } // П28OO28DH-OO05 #RGB, DH1549-JP05
@@ -22180,7 +22178,7 @@ ipcMain.handle('save-settings', async (e, s) => {
   // Every key autosaves immediately — there is no Save button anywhere.
   if (s && s.widgetScale !== undefined) { WidgetAdvice.autoCompactManualSize(widgetAutoCompact, { enabled: store.settings.widgetAutoCompact !== false }); store.settings.widgetScale = clampWidgetScale(s.widgetScale); widgetApplyPendingXC = true; if (toastWin && !toastWin.isDestroyed() && toastWin.isVisible()) { try { const tp29=toastPos(); toastWin.webContents.setZoomFactor(toastScale()); toastWin.setMinimumSize(tp29.width,tp29.height); toastWin.setBounds(tp29); } catch (e) { noteSwallowedError(e); } } } // DH1414-II04 + П29QW29-QW07 видимый попап следует масштабу сразу
   if (s && typeof s.widgetLocked === 'boolean') { store.settings.widgetLocked = s.widgetLocked; widgetApplyPendingXC = true; }
-  if (s && Array.isArray(s.widgetRows)) { store.settings.widgetRows = normalizeWidgetRows(s.widgetRows); const ro = (id) => { const r = store.settings.widgetRows.find((x) => x.id === id); return !!(r && r.on); }; store.settings.widgetStats = { winrate: ro('winrate'), damage: ro('damage'), battles: ro('battles'), survival: ro('survival') }; }
+  if (s && Array.isArray(s.widgetRows)) { store.settings.widgetRows = normalizeWidgetRows(s.widgetRows); const ro = (id) => { const r = store.settings.widgetRows.find((x) => x.id === id); return !!(r?.on); }; store.settings.widgetStats = { winrate: ro('winrate'), damage: ro('damage'), battles: ro('battles'), survival: ro('survival') }; }
   if (s && typeof s.widgetIcons === 'boolean') store.settings.widgetIcons = s.widgetIcons;
   if (s && typeof s.widgetTiltFree === 'boolean') { store.settings.widgetTiltFree = s.widgetTiltFree; refreshTrayMenu(); }
   if (s && typeof s.widgetOnboarded === 'boolean') store.settings.widgetOnboarded = s.widgetOnboarded;
@@ -22196,7 +22194,7 @@ ipcMain.handle('save-settings', async (e, s) => {
   if (s && typeof s.widgetTiltWarning === 'boolean') store.settings.widgetTiltWarning = s.widgetTiltWarning; // пакет 3 (п.7)
   store.settings.widgetHoverDim = false; // ПЧ: приглушение убрано, старое значение не воскрешает
   if (s && typeof s.widgetSnapEdges === 'boolean') store.settings.widgetSnapEdges = s.widgetSnapEdges; // пакет 4б (п.16)
-  if (s && s.widgetViewsEnabled && typeof s.widgetViewsEnabled === 'object') store.settings.widgetViewsEnabled = WidgetExtras.normalizeViewsEnabled(s.widgetViewsEnabled); // пакет 4б (п.17)
+  if (s?.widgetViewsEnabled && typeof s.widgetViewsEnabled === 'object') store.settings.widgetViewsEnabled = WidgetExtras.normalizeViewsEnabled(s.widgetViewsEnabled); // пакет 4б (п.17)
   if (s && typeof s.widgetGoalShow === 'boolean') store.settings.widgetGoalShow = s.widgetGoalShow; // пакет 4б (п.18)
   if (s && typeof s.widgetSparkline === 'boolean') store.settings.widgetSparkline = s.widgetSparkline; // пакет 4б (п.19)
   if (s && typeof s.widgetFontFamily === 'string' && (s.widgetFontFamily.trim().toLowerCase() === 'inter' || WidgetLayout.FONT_FAMILIES.some((f) => f[0] === s.widgetFontFamily.trim().toLowerCase()))) store.settings.widgetFontFamily = s.widgetFontFamily.trim().toLowerCase() === 'inter' ? 'default' : s.widgetFontFamily.trim().toLowerCase(); /* П28NV28-NV10 inter = default сразу */ // пакет 5 (п.11): только встроенные OFL
@@ -22257,9 +22255,9 @@ ipcMain.handle('request-ai-analysis', async (e, battleId, force) => requestAiAna
 ipcMain.handle('request-ai-session-analysis', async (e, force) => requestAiSessionAnalysis(!!force));
 ipcMain.handle('request-ai-account-analysis', async (e, force) => requestAiAccountAnalysis(!!force)); // 2.2.3
 ipcMain.handle('open-update-download', async () => {
-  const url = (store.updateAvailable && store.updateAvailable.downloadUrl) || null;
+  const url = (store.updateAvailable?.downloadUrl) || null;
   if (!url) return { ok: false, message: 'Ссылка на установщик недоступна: обновление не найдено или канал ещё не проверен — нажмите «Проверить обновления».' };
-  if (!(await openDownloadUrl(url, store.updateAvailable && store.updateAvailable.version))) return { ok: false, message: 'Ссылка на установщик не входит в список разрешённых (только GitHub-канал) или браузер не открылся.' };
+  if (!(await openDownloadUrl(url, store.updateAvailable?.version))) return { ok: false, message: 'Ссылка на установщик не входит в список разрешённых (только GitHub-канал) или браузер не открылся.' };
   return { ok: true };
 });
 // П25CI-PE04: нет файла или openPath дал ошибку — честный false,
@@ -22273,7 +22271,7 @@ function shellOpenPathBounded(targetPath, onLateErr) {
   try {
     opening = shell.openPath(targetPath); // nosemgrep: blitz-no-shell-open-unchecked -- путь проверен вызывающим (лог userData / проверенный установщик)
   } catch (e) {
-    return Promise.resolve(String((e && e.message) || e || 'shell.openPath threw'));
+    return Promise.resolve(String((e?.message) || e || 'shell.openPath threw'));
   }
   if (!opening || typeof opening.then !== 'function')
     return Promise.resolve('shell.openPath не вернул промис');
@@ -22297,7 +22295,7 @@ function shellOpenPathBounded(targetPath, onLateErr) {
       },
       (e) => {
         clearTimeout(timer);
-        const msg = String((e && e.message) || e || 'shell.openPath rejected');
+        const msg = String((e?.message) || e || 'shell.openPath rejected');
         if (settled) {
           try { if (onLateErr) onLateErr(msg); } catch (e2) { noteSwallowedError(e2); }
         } else {
@@ -22429,7 +22427,7 @@ ipcMain.handle('delete-all-data', async () => {
     try { if (diagRuntime.rerunTimer) { clearTimeout(diagRuntime.rerunTimer); diagRuntime.rerunTimer = null; } } catch (e) { noteSwallowedError(e); }
     try { if (widgetRecovery.heartbeatTimer) { clearInterval(widgetRecovery.heartbeatTimer); widgetRecovery.heartbeatTimer = null; } } catch (e) { noteSwallowedError(e); }
     let failedCount = 0; // EB18: автозапуск/протокол вне userData — снять и их
-    try { const planVQ01 = autostartPlan(); const itemsVQ01 = Autostart.ourLaunchItems(planVQ01.os && planVQ01.os.launchItems, planVQ01.exe && (planVQ01.exe.path || planVQ01.exe.hint), store.settings && store.settings.autostartPath); const seenVQ01 = new Set(); for (const itVQ01 of itemsVQ01) { const keyVQ01 = String(itVQ01.path || '') + '|' + JSON.stringify(itVQ01.args || []); if (!itVQ01.path || seenVQ01.has(keyVQ01)) continue; seenVQ01.add(keyVQ01); app.setLoginItemSettings({ openAtLogin: false, path: itVQ01.path, args: Autostart.cleanupEntryArgs(itVQ01.args) || Autostart.AUTOSTART_ARGS }); } for (const pVQ01 of [planVQ01.exe && planVQ01.exe.path, store.settings && store.settings.autostartPath]) { if (pVQ01 && !seenVQ01.has(pVQ01 + '|' + JSON.stringify(Autostart.AUTOSTART_ARGS))) app.setLoginItemSettings({ openAtLogin: false, path: pVQ01, args: Autostart.AUTOSTART_ARGS }); } app.setLoginItemSettings({ openAtLogin: false }); } catch (e) { failedCount++; noteSwallowedError(e); } /* ПDH0509D16-VQ01 записи снимаются по своему пути и аргументам; Фаза31-ZLM03 строковая форма args — та же идентичность без капов, не --hidden */
+    try { const planVQ01 = autostartPlan(); const itemsVQ01 = Autostart.ourLaunchItems(planVQ01.os?.launchItems, planVQ01.exe && (planVQ01.exe.path || planVQ01.exe.hint), store.settings?.autostartPath); const seenVQ01 = new Set(); for (const itVQ01 of itemsVQ01) { const keyVQ01 = String(itVQ01.path || '') + '|' + JSON.stringify(itVQ01.args || []); if (!itVQ01.path || seenVQ01.has(keyVQ01)) continue; seenVQ01.add(keyVQ01); app.setLoginItemSettings({ openAtLogin: false, path: itVQ01.path, args: Autostart.cleanupEntryArgs(itVQ01.args) || Autostart.AUTOSTART_ARGS }); } for (const pVQ01 of [planVQ01.exe?.path, store.settings?.autostartPath]) { if (pVQ01 && !seenVQ01.has(pVQ01 + '|' + JSON.stringify(Autostart.AUTOSTART_ARGS))) app.setLoginItemSettings({ openAtLogin: false, path: pVQ01, args: Autostart.AUTOSTART_ARGS }); } app.setLoginItemSettings({ openAtLogin: false }); } catch (e) { failedCount++; noteSwallowedError(e); } /* ПDH0509D16-VQ01 записи снимаются по своему пути и аргументам; Фаза31-ZLM03 строковая форма args — та же идентичность без капов, не --hidden */
     try { app.removeAsDefaultProtocolClient('blitz-stats'); } catch (e) { noteSwallowedError(e); }
     for (const name of fs.readdirSync(dir)) {
       try { fs.rmSync(path.join(dir, name), { recursive: true, force: true }); } catch (e) { failedCount++; noteSwallowedError(e); }
@@ -22446,7 +22444,7 @@ ipcMain.handle('set-daily-goals', (e, g) => {
   const prevGoals = store.dailyGoals || { targetBattles: 0, targetWinrate: 0 };
   const hasB = g && Object.hasOwn(g, 'targetBattles');
   const hasW = g && Object.hasOwn(g, 'targetWinrate');
-  const twRaw = g && g.targetWinrate;
+  const twRaw = g?.targetWinrate;
   const tw = typeof twRaw === 'string' && twRaw.trim() !== '' ? parseFloat(twRaw.replace(/[ \u00a0\u202f]/g, '').replace(',', '.')) : twRaw; // П27GB-XE08
   setStoreField('dailyGoals', {
     targetBattles: hasB ? Math.max(0, parseInt(typeof g.targetBattles === 'string' ? g.targetBattles.replace(/[ \u00a0\u202f]/g, '') : g.targetBattles, 10) || 0) : (prevGoals.targetBattles || 0), // П27GB-XE08 «10 000» не обрезается до 10
@@ -22478,7 +22476,7 @@ function exportRows(lang) { lang = (() => { const l = typeof lang === 'string' ?
   if (s.battles !== '' && s.battles > 0 && s.wins !== '') s.winrate = wr2(s.wins, s.battles);
   else s.winrate = ''; // DH1604-JW04: нет валидных боёв/побед — винрейт не факт (как web)
   if (s.battles === '') s.winrate = '';
-  const t0 = trackingView && trackingView.total && typeof trackingView.total === 'object' ? trackingView.total : null;
+  const t0 = trackingView?.total && typeof trackingView.total === 'object' ? trackingView.total : null;
   const t = t0 ? { battles: cnt(t0.battles), wins: cnt(t0.wins), winrate: pct(t0.winrate), avgDamage: cnt(t0.battles) > 0 ? avg(t0.avgDamage, Math.max(20000, 50000 / t0.battles)) : '' } : null; // П28NT28DH-NT05
   if (t && (t.battles === '' || (t.wins !== '' && t.wins > t.battles))) { t.wins = ''; t.winrate = ''; } // ПDH0804D16-YE03 победы трекинга без боёв пусты
   if (t && t.battles !== '' && t.battles > 0 && t.wins !== '') t.winrate = wr2(t.wins, t.battles);
@@ -22497,9 +22495,9 @@ function exportRows(lang) { lang = (() => { const l = typeof lang === 'string' ?
     [L('Выживаемость, %', 'Survival, %', 'Виживання, %'), cnt(c.regularBattles) > 0 ? pct(c.survival) : ''], [L('Средний опыт', 'Avg XP', 'Середній досвід'), cnt(c.regularBattles) > 0 ? avg(c.avgXp, 10000) : ''],
     [L('Среднее время боя, с', 'Avg battle time, s', 'Середній час бою, с'), cnt(c.regularBattles) > 0 ? avg(c.avgBattleTime, 3600) : ''], // DH2304-AO8 единый кап с вебом
     [L('Боёв (рейтинг)', 'Battles (rated)', 'Боїв (рейтинг)'), cnt(c.ratedBattles)], [L('Всего боёв', 'Total battles', 'Усього боїв'), (cnt(c.totalBattles) !== '' && c.totalBattles >= (cnt(c.regularBattles) === '' ? 0 : c.regularBattles) + (cnt(c.ratedBattles) === '' ? 0 : c.ratedBattles) + (cnt(c.tournamentBattles) === '' ? 0 : c.tournamentBattles) ? cnt(c.totalBattles) : '')], // ПDH0804D16-YE03 total сверяется с rated+tournament и без regular
-    [], [L('Сессия', 'Session', 'Сесія'), ''], [L('Начало сессии', 'Session start', 'Початок сесії'), fmtStartZFW(s0 && s0.startedAt)], [L('Боёв за сессию', 'Session battles', 'Боїв за сесію'), s.battles], [L('Побед за сессию', 'Session wins', 'Перемог за сесію'), s.wins], [L('Винрейт сессии, %', 'Session winrate, %', 'Вінрейт сесії, %'), s.winrate], [L('Средний урон за сессию', 'Session avg damage', 'Середня шкода за сесію'), s.avgDamage]
+    [], [L('Сессия', 'Session', 'Сесія'), ''], [L('Начало сессии', 'Session start', 'Початок сесії'), fmtStartZFW(s0?.startedAt)], [L('Боёв за сессию', 'Session battles', 'Боїв за сесію'), s.battles], [L('Побед за сессию', 'Session wins', 'Перемог за сесію'), s.wins], [L('Винрейт сессии, %', 'Session winrate, %', 'Вінрейт сесії, %'), s.winrate], [L('Средний урон за сессию', 'Session avg damage', 'Середня шкода за сесію'), s.avgDamage]
   ];
-  if (t) rows.push([], [L('Отслеживание', 'Tracking', 'Відстеження'), ''], [L('Начало отслеживания', 'Tracking start', 'Початок відстеження'), fmtStartZFW(store.tracking && store.tracking.startedAt)], [L('Боёв', 'Battles', 'Боїв'), t.battles], [L('Побед', 'Wins', 'Перемог'), t.wins], [L('Винрейт, %', 'Winrate, %', 'Вінрейт, %'), t.winrate], [L('Средний урон', 'Avg damage', 'Середня шкода'), t.avgDamage]);
+  if (t) rows.push([], [L('Отслеживание', 'Tracking', 'Відстеження'), ''], [L('Начало отслеживания', 'Tracking start', 'Початок відстеження'), fmtStartZFW(store.tracking?.startedAt)], [L('Боёв', 'Battles', 'Боїв'), t.battles], [L('Побед', 'Wins', 'Перемог'), t.wins], [L('Винрейт, %', 'Winrate, %', 'Вінрейт, %'), t.winrate], [L('Средний урон', 'Avg damage', 'Середня шкода'), t.avgDamage]);
   const topTanksAll = (Array.isArray(store.topTanks) ? store.topTanks : []).filter((x) => x && typeof x === 'object' && !Array.isArray(x)); // ПBQ-GA13 + П29SM29-SM03 валидность до капа, подпись по валидным
   topTanksAll.slice(0, 1000).forEach((x) => {
     const name = typeof x.name === 'string' && x.name.trim() ? [...x.name].slice(0, 128).join('') : L('Танк', 'Tank', 'Танк'); // IE08-230 + DH1604-JW05: запасное имя по языку, пустое имя — отсутствующее
@@ -22541,8 +22539,8 @@ ipcMain.handle('export-stats', async (e, format) => {
       const capArr = (a, cap, keepLast) => Array.isArray(a) ? (keepLast ? a.slice(-cap) : a.slice(0, cap)) : a;
       // П26DT-SX08: дедуп по recordId/id в производителе (новейший дубль) — собственный JSON-экспорт импортируется обратно, а не отклоняется по duplicate.
       const dedupRows = (rows, keyFn) => { if (!Array.isArray(rows)) return rows; const seen = new Set(); const out = []; for (let i = rows.length - 1; i >= 0; i--) { const k = keyFn(rows[i]); if (k != null) { if (seen.has(k)) continue; seen.add(k); } out.push(rows[i]); } return out.reverse(); };
-      const canonExpId = (v) => (typeof v === 'string' && /^\d+$/.test(v.trim()) ? v.trim().replace(/^0+(?=\d)/, '') : String(v)); const atMsExp = (v) => (typeof v === 'number' && Number.isFinite(v) ? (v > 0 && v < 1e11 ? v * 1000 : v) : typeof v === 'string' && /^-?\d+(\.\d+)?$/.test(v.trim()) ? (() => { const n = Number(v); return n > 0 && n < 1e11 ? n * 1000 : n; })() : Date.parse(v) || 0); const dedupBattleKeys = (rows) => dedupRows(dedupRows(dedupRows(rows, (b) => (b && b.recordId ? 'r' + canonExpId(b.recordId) : null)), (b) => (b && b.arenaId != null && b.arenaId !== '' ? 'a' + canonExpId(b.arenaId) : null)), (b) => (b && b.id != null && b.id !== '' ? 'i' + canonExpId(b.id) : null)); // П28LT28-LW03/LW04 алиасы id/arenaId/recordId канонизируются во всех ключах
-      const cleanBattles = (rows) => (Array.isArray(rows) ? dedupBattleKeys(rows.map((b) => b && typeof b === 'object' && typeof b.damage === 'number' ? Object.assign({}, b, { damage: Math.round(b.damage) }) : b).sort((x, y) => atMsExp(x && x.at) - atMsExp(y && y.at) || (JSON.stringify(x) < JSON.stringify(y) ? -1 : JSON.stringify(x) > JSON.stringify(y) ? 1 : 0))) : rows); // П28LT28-LW07 равный at решает канон
+      const canonExpId = (v) => (typeof v === 'string' && /^\d+$/.test(v.trim()) ? v.trim().replace(/^0+(?=\d)/, '') : String(v)); const atMsExp = (v) => (typeof v === 'number' && Number.isFinite(v) ? (v > 0 && v < 1e11 ? v * 1000 : v) : typeof v === 'string' && /^-?\d+(\.\d+)?$/.test(v.trim()) ? (() => { const n = Number(v); return n > 0 && n < 1e11 ? n * 1000 : n; })() : Date.parse(v) || 0); const dedupBattleKeys = (rows) => dedupRows(dedupRows(dedupRows(rows, (b) => (b?.recordId ? 'r' + canonExpId(b.recordId) : null)), (b) => (b && b.arenaId != null && b.arenaId !== '' ? 'a' + canonExpId(b.arenaId) : null)), (b) => (b && b.id != null && b.id !== '' ? 'i' + canonExpId(b.id) : null)); // П28LT28-LW03/LW04 алиасы id/arenaId/recordId канонизируются во всех ключах
+      const cleanBattles = (rows) => (Array.isArray(rows) ? dedupBattleKeys(rows.map((b) => b && typeof b === 'object' && typeof b.damage === 'number' ? Object.assign({}, b, { damage: Math.round(b.damage) }) : b).sort((x, y) => atMsExp(x?.at) - atMsExp(y?.at) || (JSON.stringify(x) < JSON.stringify(y) ? -1 : JSON.stringify(x) > JSON.stringify(y) ? 1 : 0))) : rows); // П28LT28-LW07 равный at решает канон
       const dedupedExport = { sessionBattles: cleanBattles(store.sessionBattles), topTanks: dedupRows(store.topTanks, (t) => { const id = t && (t.tankId != null ? t.tankId : t.id); return id == null ? null : 't' + canonExpId(id); }), battleHistory: dedupBattleKeys(store.battleHistory) }; /* П26ED-UD04 + П26EE-UG09 + П28LT28-LW03: дедуп по recordId/arenaId/id, алиас '01' === 1 */
       const __acc = store.account ? store : null; const exportDoc = SectionA4.scrubExactLiveSecrets(SectionA4.stripSecrets({ exportedAt: new Date().toISOString(), version: APP_VERSION, account: store.account, career: __acc ? store.career : null, session: __acc ? sessionStats() : null, sessionBattles: __acc ? capArr(dedupedExport.sessionBattles, importCaps.sessionBattles, true) : [], tracking: __acc ? trackingView : null, topTanks: __acc ? capArr(dedupedExport.topTanks, importCaps.topTanks, false) : [], battleHistory: __acc ? capArr(dedupedExport.battleHistory, importCaps.battleHistory, true) : [], dailyProgress: __acc ? dailyProgress() : null }, 0), store); /* ПDH0929D16-ZY03/ZY04 дословная чистка живых секретов и страж __acc, как пакет */
       const overCap = [['battleHistory', dedupedExport.battleHistory], ['sessionBattles', dedupedExport.sessionBattles], ['topTanks', dedupedExport.topTanks]].filter(([f, a]) => Array.isArray(a) && a.length > importCaps[f]).map(([f, a]) => f + ': обрезан до ' + importCaps[f].toLocaleString('ru-RU') + ' из ' + a.length.toLocaleString('ru-RU') + ' (кап обратного импорта ' + importCaps[f].toLocaleString('ru-RU') + ')' /* DH2349D16-ZKR04 */);
@@ -22602,9 +22600,9 @@ function notifyReplayImportResult(res) { try {
       const body = res && typeof res.message === 'string' && res.message
         ? [...res.message].slice(0, 300).join('')
         : trImp('notify.replayImportBody')
-            .replace('{added}', fmtIntLang(uiLang(), cntImp(res && res.added))) /* DH0906D16-ZU04 sweep счётчики с разделителями */
-            .replace('{skipped}', fmtIntLang(uiLang(), cntImp(res && res.skipped)))
-            .replace('{failed}', fmtIntLang(uiLang(), cntImp(res && res.failed)));
+            .replace('{added}', fmtIntLang(uiLang(), cntImp(res?.added))) /* DH0906D16-ZU04 sweep счётчики с разделителями */
+            .replace('{skipped}', fmtIntLang(uiLang(), cntImp(res?.skipped)))
+            .replace('{failed}', fmtIntLang(uiLang(), cntImp(res?.failed)));
       const replayToastZS = { title: trImp('notify.replayImportTitle'), body, silent: true, onFailed: () => scheduleOsNotifyRetryZS(replayToastZS.eventId, () => osNotify(replayToastZS, 'main'), () => store.settings.notifyAfterBattle !== false && (!mainWin || mainWin.isDestroyed() || widgetMode || !mainWin.isVisible() || mainWin.isMinimized())), eventId: 'replay-import:' + Date.now() }; if (store.settings.notifyAfterBattle !== false) { const shownReplayZAK = osNotify(replayToastZS, 'main'); if (shownReplayZAK) flashTaskbar(); } /* ПDH0959D16-ZAK07 бейдж импорта */ /* DH0906D16-ZS03 повтор только тоста, push не двоится; DH1006D16-ZAO03 выключенные уведомления ОС глушат тост импорта, push/pending результата сохраняются */
       return;
     }
@@ -22661,12 +22659,12 @@ ipcMain.handle('import-stats', async (e, text) => {
     let peekDetail = trU('dialog.importFile').replace('{name}', '') + Array.from(String(path.basename(r.filePaths[0])).replace(/[\u0000-\u001F\u007F-\u009F\u061C\u200E\u200F\u202A-\u202E\u2066-\u2069\uFEFF]/g, ' ')).slice(0, 128).join(''); /* П28OG28DH-OG06 имя файла и ник в peek — без управляющих/bidi, кап по кодовым точкам */
     try {
       const head = P1Features.parseJsonBom(text); // П30UL02 peek строгим разбором импорта: BOM принимается, дубли ключей не показывают второй аккаунт
-      const acc = head && (head.account || (head.settingsBackup && head.settingsBackup.account));
-      peekDetail += ((dOH)=>dOH ? trU('dialog.importExported').replace('{date}', dOH) : trU('dialog.importNoDate'))((()=>{ const sOH = head && typeof head.exportedAt === 'string' ? head.exportedAt.trim() : ''; const mOH = /^(\d{4})-(\d{2})-(\d{2})(?:[T ](\d{2}):(\d{2})(?::(\d{2})(?:\.\d{1,9})?)?\s*(Z|[+-]\d{2}:?\d{2}))?$/.exec(sOH); if (!mOH || +mOH[1] < 2010 || +mOH[1] > 2100) return null; const pOH = new Date(Date.UTC(+mOH[1], +mOH[2] - 1, +mOH[3])); if (pOH.getUTCFullYear() !== +mOH[1] || pOH.getUTCMonth() !== +mOH[2] - 1 || pOH.getUTCDate() !== +mOH[3]) return null; const dOH = mOH[4] == null ? pOH : (mOH[7] && mOH[7] !== 'Z' && (+mOH[7].slice(-2) > 59 || +mOH[7].slice(1, 3) * 60 + +mOH[7].slice(-2) > (mOH[7][0] === '+' ? 840 : 720)) ? new Date(NaN) : new Date(sOH.replace(/\s+(Z|[+-]\d{2}:?\d{2})$/, '$1').replace(' ', 'T'))); /* ПDH0214D16-TM02 */ if (!isFinite(dOH.getTime())) return null; const padOH = (v) => String(v).padStart(2, '0'); const dayOH = mOH[4] == null ? +mOH[3] : dOH.getDate(); const monOH = mOH[4] == null ? +mOH[2] : dOH.getMonth() + 1; const yearOH = mOH[4] == null ? mOH[1] : dOH.getFullYear(); return uiLang() === 'en' ? padOH(monOH) + '/' + padOH(dayOH) + '/' + yearOH : padOH(dayOH) + '.' + padOH(monOH) + '.' + yearOH; /* П29QX29-QX09 дата по языку диалога */ })()) /* П28OH28: местная календарная дата экспорта, мусор не факт */ + (acc && acc.nickname ? trU('dialog.importAccount').replace('{name}', '') + Array.from(String(acc.nickname).replace(/[\u0000-\u001F\u007F-\u009F\u061C\u200E\u200F\u202A-\u202E\u2066-\u2069\uFEFF]/g, ' ')).slice(0, 64).join('') + (acc.region ? ' (' + Array.from(String(acc.region).replace(/[\u0000-\u001F\u007F-\u009F\u061C\u200E\u200F\u202A-\u202E\u2066-\u2069\uFEFF]/g, ' ')).slice(0, 8).join('').toUpperCase() + ')' : '') : '') + '.';
+      const acc = head && (head.account || (head.settingsBackup?.account));
+      peekDetail += ((dOH)=>dOH ? trU('dialog.importExported').replace('{date}', dOH) : trU('dialog.importNoDate'))((()=>{ const sOH = head && typeof head.exportedAt === 'string' ? head.exportedAt.trim() : ''; const mOH = /^(\d{4})-(\d{2})-(\d{2})(?:[T ](\d{2}):(\d{2})(?::(\d{2})(?:\.\d{1,9})?)?\s*(Z|[+-]\d{2}:?\d{2}))?$/.exec(sOH); if (!mOH || +mOH[1] < 2010 || +mOH[1] > 2100) return null; const pOH = new Date(Date.UTC(+mOH[1], +mOH[2] - 1, +mOH[3])); if (pOH.getUTCFullYear() !== +mOH[1] || pOH.getUTCMonth() !== +mOH[2] - 1 || pOH.getUTCDate() !== +mOH[3]) return null; const dOH = mOH[4] == null ? pOH : (mOH[7] && mOH[7] !== 'Z' && (+mOH[7].slice(-2) > 59 || +mOH[7].slice(1, 3) * 60 + +mOH[7].slice(-2) > (mOH[7][0] === '+' ? 840 : 720)) ? new Date(NaN) : new Date(sOH.replace(/\s+(Z|[+-]\d{2}:?\d{2})$/, '$1').replace(' ', 'T'))); /* ПDH0214D16-TM02 */ if (!isFinite(dOH.getTime())) return null; const padOH = (v) => String(v).padStart(2, '0'); const dayOH = mOH[4] == null ? +mOH[3] : dOH.getDate(); const monOH = mOH[4] == null ? +mOH[2] : dOH.getMonth() + 1; const yearOH = mOH[4] == null ? mOH[1] : dOH.getFullYear(); return uiLang() === 'en' ? padOH(monOH) + '/' + padOH(dayOH) + '/' + yearOH : padOH(dayOH) + '.' + padOH(monOH) + '.' + yearOH; /* П29QX29-QX09 дата по языку диалога */ })()) /* П28OH28: местная календарная дата экспорта, мусор не факт */ + (acc?.nickname ? trU('dialog.importAccount').replace('{name}', '') + Array.from(String(acc.nickname).replace(/[\u0000-\u001F\u007F-\u009F\u061C\u200E\u200F\u202A-\u202E\u2066-\u2069\uFEFF]/g, ' ')).slice(0, 64).join('') + (acc.region ? ' (' + Array.from(String(acc.region).replace(/[\u0000-\u001F\u007F-\u009F\u061C\u200E\u200F\u202A-\u202E\u2066-\u2069\uFEFF]/g, ' ')).slice(0, 8).join('').toUpperCase() + ')' : '') : '') + '.';
     } catch (peekErr) { peekDetail += trU('dialog.importPeekFail'); }
     const confirmR = await guardedMessageBox(() => dialog.showMessageBox(win, /* ПDH0234D16-TS01 очередь подтверждений */ { type: 'warning', title: trU('dialog.importBundleTitle'), message: trU('dialog.importBundleTitle'), detail: peekDetail + '\n\n' + trU('dialog.importReplaceDetail'), buttons: [trU('dialog.cancel'), trU('dialog.importDataBtn')], defaultId: 0, cancelId: 0 }));
     if (confirmR && confirmR.reason === 'dialog-in-flight') return dialogCancelResult(confirmR); // ПDH0234D16-TS01 занятость != отмена и != импорт (response=1 у очереди)
-    if (!confirmR || confirmR.response !== 1) return { ok: false, reason: 'cancelled', message: 'Импорт отменён — ничего не изменено.' };
+    if (confirmR?.response !== 1) return { ok: false, reason: 'cancelled', message: 'Импорт отменён — ничего не изменено.' };
     if (exportAccountChanged(accountSnapshotZY)) return { ok: false, reason: 'account-changed', message: 'Аккаунт сменился, пока был открыт диалог импорта, — импорт пакета отменён. Повторите импорт.' }; /* ПDH0929D16-ZY06 */
     return importStatsText(text);
   }
@@ -22746,12 +22744,12 @@ async function __sendErrorReport230(text) {
     const report = await buildErrorReport(new Error('Ручной отчёт пользователя: ' + msg));
     if (!report) return { ok: false, message: 'Не удалось подготовить отчёт.' };
     const sendRes = await diagSendReport(report);
-    if (sendRes && sendRes.ok) return { ok: true, ackId: sendRes.ackId || null }; // доставлено только по ack приёмника
-    if (sendRes && sendRes.permanent) return { ok: false, permanent: true, message: 'Приёмник отклонил отчёт (HTTP ' + (sendRes.status || '?') + ') — в очередь он не поставлен, повторная отправка того же отчёта не поможет.' }; /* DH1506D16-ZEL05 постоянный отказ — не «в очереди» */
+    if (sendRes?.ok) return { ok: true, ackId: sendRes.ackId || null }; // доставлено только по ack приёмника
+    if (sendRes?.permanent) return { ok: false, permanent: true, message: 'Приёмник отклонил отчёт (HTTP ' + (sendRes.status || '?') + ') — в очередь он не поставлен, повторная отправка того же отчёта не поможет.' }; /* DH1506D16-ZEL05 постоянный отказ — не «в очереди» */
     if (!diagQueue().enqueue(report)) {
       return { ok: false, message: 'Не удалось отправить и сохранить отчёт (ошибка записи на диск). Попробуйте ещё раз.' };
     }
-    try { diagPipeline().gate.noteFailure(sendRes && sendRes.retryAfterMs); } catch (e) { noteSwallowedError(e);}
+    try { diagPipeline().gate.noteFailure(sendRes?.retryAfterMs); } catch (e) { noteSwallowedError(e);}
     flushDiagQueue().catch((e) => { noteSwallowedError(e); });
     return { ok: false, queued: true, message: 'Не удалось отправить сейчас — отчёт в очереди, уйдёт при следующей проверке.' };
   } catch (err) { return { ok: false, error: 'Не удалось отправить отчёт: ' + scrubErrorText(err) }; } /* DH1026D16-ZAT03 */
@@ -22875,26 +22873,26 @@ ipcMain.handle('import-settings', async () => {
     if (!parsed.ok) return { ok: false, message: parsed.message };
     // П29RO29-RO02 peek после выбора файла, как импорт пакета: имя, дата экспорта, аккаунт копии; фокус на «Отмена».
     const peekCleanRO = (v, cap) => Array.from(String(v || '').replace(/[\u0000-\u001F\u007F-\u009F\u061C\u200E\u200F\u202A-\u202E\u2066-\u2069\uFEFF]/g, ' ')).slice(0, cap).join('');
-    const peekAccRO = parsed.doc && parsed.doc.account;
+    const peekAccRO = parsed.doc?.account;
     const peekDateRO = (() => { const s = parsed.doc && typeof parsed.doc.exportedAt === 'string' ? parsed.doc.exportedAt.trim() : ''; const m = /^(\d{4})-(\d{2})-(\d{2})(?:[T ](\d{2}):(\d{2})(?::(\d{2})(?:\.\d{1,9})?)?\s*(Z|[+-]\d{2}:?\d{2}))?$/.exec(s); if (!m || +m[1] < 2000 || +m[1] > 2100) return null; const p = new Date(Date.UTC(+m[1], +m[2] - 1, +m[3])); if (p.getUTCFullYear() !== +m[1] || p.getUTCMonth() !== +m[2] - 1 || p.getUTCDate() !== +m[3]) return null; const d = m[4] == null ? p : new Date(s.replace(/\s+(Z|[+-]\d{2}:?\d{2})$/, '$1').replace(' ', 'T')); if (!isFinite(d.getTime()) || d.getTime() > Date.now() + 864e5) return null; const pad = (v) => String(v).padStart(2, '0'); const day = m[4] == null ? +m[3] : d.getDate(); const mon = m[4] == null ? +m[2] : d.getMonth() + 1; const year = m[4] == null ? m[1] : d.getFullYear(); return uiLang() === 'en' ? pad(mon) + '/' + pad(day) + '/' + year : pad(day) + '.' + pad(mon) + '.' + year; })();
-    const peekDetailRO = trU('dialog.importFile').replace('{name}', '') + peekCleanRO(path.basename(r.filePaths[0]), 128) + (peekDateRO ? trU('dialog.importExported').replace('{date}', peekDateRO) : trU('dialog.importNoDate')) + (peekAccRO && peekAccRO.nickname ? trU('dialog.importAccount').replace('{name}', '') + peekCleanRO(peekAccRO.nickname, 64) + (peekAccRO.region ? ' (' + peekCleanRO(peekAccRO.region, 8).toUpperCase() + ')' : '') : '') + '.';
+    const peekDetailRO = trU('dialog.importFile').replace('{name}', '') + peekCleanRO(path.basename(r.filePaths[0]), 128) + (peekDateRO ? trU('dialog.importExported').replace('{date}', peekDateRO) : trU('dialog.importNoDate')) + (peekAccRO?.nickname ? trU('dialog.importAccount').replace('{name}', '') + peekCleanRO(peekAccRO.nickname, 64) + (peekAccRO.region ? ' (' + peekCleanRO(peekAccRO.region, 8).toUpperCase() + ')' : '') : '') + '.';
     const confirmRO = await guardedMessageBox(() => dialog.showMessageBox(win, /* ПDH0234D16-TS01 */ { type: 'warning', title: trU('dialog.importSettingsTitle'), message: trU('dialog.importSettingsTitle'), detail: peekDetailRO + '\n\n' + trU('dialog.importSettingsDetail'), buttons: [trU('dialog.cancel'), trU('dialog.importSettingsBtn')], defaultId: 0, cancelId: 0 }));
     if (confirmRO && confirmRO.reason === 'dialog-in-flight') return dialogCancelResult(confirmRO); // ПDH0234D16-TS01
-    if (!confirmRO || confirmRO.response !== 1) return { ok: false, reason: 'cancelled', message: 'Импорт настроек отменён — ничего не изменено.' };
+    if (confirmRO?.response !== 1) return { ok: false, reason: 'cancelled', message: 'Импорт настроек отменён — ничего не изменено.' };
     if (exportAccountChanged(accountSnapshotRO)) return { ok: false, reason: 'account-changed', message: 'Аккаунт сменился, пока был открыт диалог импорта, — импорт настроек отменён. Повторите импорт.' };
     const applied = SectionA4.applySettingsBackup(store, parsed);
     if (!applied.ok) return { ok: false, message: applied.message };
-    const prevLangImpVQ07 = store.settings && store.settings.language; store = applied.store; normalizeWidgetSettings(); // П28NV28-NV03 нормализация до записи, как старт; П30XK04 живые механизмы — только после записи на диск
+    const prevLangImpVQ07 = store.settings?.language; store = applied.store; normalizeWidgetSettings(); // П28NV28-NV03 нормализация до записи, как старт; П30XK04 живые механизмы — только после записи на диск
     // DH2034-E5: ok только после записи на диск, не после debounce:
     // падение в окне 500 мс теряло импорт при уже показанном успехе.
     saveStore(); flushSaveStoreSync();
     if (storePrimarySaveError()) throw new Error('не удалось записать настройки на диск: ' + lastSaveError.message);
-    try { applyAutostart(); } catch (e) { noteSwallowedError(e); } /* П30XK04 автозапуск после записи, обе стороны переключателя */ if ((store.settings && store.settings.language) !== prevLangImpVQ07) setJumpListForLang(); /* ПDH0509D16-VQ07 */
+    try { applyAutostart(); } catch (e) { noteSwallowedError(e); } /* П30XK04 автозапуск после записи, обе стороны переключателя */ if ((store.settings?.language) !== prevLangImpVQ07) setJumpListForLang(); /* ПDH0509D16-VQ07 */
     applyWidgetSettings(); applyWidgetHotkey(); try { wiring230().syncObs().catch((e) => noteSwallowedError(e)); } catch (e) { noteSwallowedError(e); } if (store.settings.diagnosticsEnabled === false) stopDiagnostics(); else startDiagnostics(); try { if (gameWatcherNeeded()) { if (gameWatcher) gameWatcher.start(); else startGameWatcher(); } else if (gameWatcher) gameWatcher.stop(); } catch (e) { noteSwallowedError(e); } /* ПDH0306D16-UD02 OBS/диагностика/вотчер сразу */ scheduleAutoRefresh(); broadcast(); // П28NV28-NV03 живые механизмы сразу, не до перезапуска
     const skipped = applied.skipped || [];
     // П25DA-RE05: сообщение выбирается по применённому И пропущенному:
     // пустой файл — честно «нет применимых», не «применены полностью».
-    const appliedCount = applied.applied && applied.applied.length ? applied.applied.length : 0;
+    const appliedCount = applied.applied?.length ? applied.applied.length : 0;
     const importMessage = appliedCount === 0 && skipped.length === 0
       ? 'В файле нет применимых настроек — ничего не применено.'
       : skipped.length > 0
@@ -22919,7 +22917,7 @@ async function renderSvgImageInner(svg, width, height) {
     return await __to(win.webContents.capturePage({ x: 0, y: 0, width: width, height: height }));
   } finally { try { win.destroy(); } catch (e) { noteSwallowedError(e); /* ignore */ } }
 }
-wiring230().registerCardIpc({ ipcMain, dialog, dialogGuard: guardedDialog, clipboard, ClipboardItem, fs, BrowserWindow, getMainWin: () => mainWin, renderSvgImage, sessionCardData: currentSessionCardData, renderSessionCardImage, accountCardData: () => SectionA4.accountCardData({ career: store.career, session: sessionStats(), nickname: (store.account && store.account.nickname) || store.settings.nickname || '', region: (store.account && store.account.region) || (store.settings && store.settings.region) || '', generatedAt: new Date().toISOString() }) /* ПDH0629D16-WI06 */, renderAccountCardSvg: SectionA4.renderAccountCardSvg, testSavePath: (opts) => (testOverride('BLITZ_TEST_POPUP4') && opts && typeof opts.path === 'string' && opts.path ? opts.path : null), isOwnAppFilePath }); /* DH1054D16-ZBK06 */ // карточки сессии/аккаунта/боя (п.49) — wiring230
+wiring230().registerCardIpc({ ipcMain, dialog, dialogGuard: guardedDialog, clipboard, ClipboardItem, fs, BrowserWindow, getMainWin: () => mainWin, renderSvgImage, sessionCardData: currentSessionCardData, renderSessionCardImage, accountCardData: () => SectionA4.accountCardData({ career: store.career, session: sessionStats(), nickname: (store.account?.nickname) || store.settings.nickname || '', region: (store.account?.region) || (store.settings?.region) || '', generatedAt: new Date().toISOString() }) /* ПDH0629D16-WI06 */, renderAccountCardSvg: SectionA4.renderAccountCardSvg, testSavePath: (opts) => (testOverride('BLITZ_TEST_POPUP4') && opts && typeof opts.path === 'string' && opts.path ? opts.path : null), isOwnAppFilePath }); /* DH1054D16-ZBK06 */ // карточки сессии/аккаунта/боя (п.49) — wiring230
 p6svc().registerIpc(); // П6 №119/121/122
 ipcMain.handle('send-feedback', async (e, input) => {
   const __gateMsg = __feedbackGate230.tryAcquire(Date.now()); if (__gateMsg) return { ok: false, message: __gateMsg }; // П29PK29-PK09 inFlight+cooldown, как send-error-report
@@ -22934,8 +22932,8 @@ async function __sendFeedback230(input) {
     const report = await buildErrorReport(new Error(label));
     if (!report) return { ok: false, message: 'Не удалось подготовить сообщение.' };
     const sendRes = await diagSendReport(report);
-    if (sendRes && sendRes.ok) return { ok: true };
-    if (sendRes && sendRes.permanent) return { ok: false, permanent: true, message: 'Приёмник отклонил сообщение (HTTP ' + (sendRes.status || '?') + ') — в очередь оно не поставлено.' }; /* DH1506D16-ZEL05 */
+    if (sendRes?.ok) return { ok: true };
+    if (sendRes?.permanent) return { ok: false, permanent: true, message: 'Приёмник отклонил сообщение (HTTP ' + (sendRes.status || '?') + ') — в очередь оно не поставлено.' }; /* DH1506D16-ZEL05 */
     if (!diagQueue().enqueue(report)) {
       return { ok: false, message: 'Не удалось отправить и сохранить сообщение (ошибка записи на диск). Попробуйте ещё раз.' };
     }
@@ -22961,11 +22959,11 @@ ipcMain.handle('widget-height', (e, h, meta) => {
     // Запоминаем CSS-высоту для applyWidgetSettings (см. там).
     noteWidgetPointerMeta(meta);
     const height = Math.max(48, Math.min(840, Math.round(h) || WIDGET_H)); // П26EB-230 (TX05): пол не ниже минимума окна/дока 48 (сенсорный док 88 сообщает рендерер)
-    const reportedDocked = meta && typeof meta === 'object' && typeof meta.docked === 'boolean' ? meta.docked : !!(store.settings && store.settings.widgetDocked);
+    const reportedDocked = meta && typeof meta === 'object' && typeof meta.docked === 'boolean' ? meta.docked : !!(store.settings?.widgetDocked);
     if (reportedDocked) { lastWidgetDockCssH = height; lastWidgetDockCssHReported = true; }
     else { lastWidgetCssH = height; lastWidgetCssHReported = true; } // отчёт режима не отравляет высоту другого режима
     if (widgetManualDrag) return true; // П26EJ-UX03: размер посреди жеста применит applyWidgetSettings на конце drag, окно не сдвигаем
-    const sc = clampWidgetScale(store.settings && store.settings.widgetScale);
+    const sc = clampWidgetScale(store.settings?.widgetScale);
     let physH = Math.ceil(height * sc); // пакет 2: ceil — не обрезать нижний пиксель при дробном масштабе
     try { const wa = widgetActualWorkArea(); physH = Math.min(physH, wa.height > 30 ? wa.height - 2 : Math.max(1, Math.floor(wa.height))); } catch (e) { noteSwallowedError(e); /* ignore */ } // П26EB-230 (TX05) + П28JG-ZQ04: пол не выше workArea
     physH = Math.max(1, physH);
@@ -22991,12 +22989,12 @@ ipcMain.handle('widget-width', (e, w, meta) => {
     // пакет 2 (HiDPI): предел — workArea.width (DIP), а не workAreaSize:
     // при scaleFactor>1 они расходятся, и окно уезжало за край (замер WCLR
     // sf1.25+zoom1.5: bounds 1028 при workArea 1024). Запас 2 DIP — квантование.
-    try { const d = screen.getDisplayMatching(widgetWin.getBounds()); if (d && d.workArea) maxW = Math.max(1, d.workArea.width - 8); } catch (_) { noteSwallowedError(_);}
+    try { const d = screen.getDisplayMatching(widgetWin.getBounds()); if (d?.workArea) maxW = Math.max(1, d.workArea.width - 8); } catch (_) { noteSwallowedError(_);}
     // 2.2.6: w — CSS-пиксели (зеркало widget-height): физическая ширина
     // = w × scale, иначе при scale 1.5 контент обрезался справа.
     // Запоминаем CSS-ширину для applyWidgetSettings (см. там).
     noteWidgetPointerMeta(meta);
-    const dockedW = meta && typeof meta === 'object' && typeof meta.docked === 'boolean' ? meta.docked : !!(store.settings && store.settings.widgetDocked);
+    const dockedW = meta && typeof meta === 'object' && typeof meta.docked === 'boolean' ? meta.docked : !!(store.settings?.widgetDocked);
     // П23BV-GP06: в доке ширина следует размеру дока (120), пол 320
     // док не расширяет и lastWidgetCssW не отравляет.
     // П24BJ-NC06: на время контекстного меню док расширяется по ширине
@@ -23007,13 +23005,13 @@ ipcMain.handle('widget-width', (e, w, meta) => {
     if (!dockedW) lastWidgetCssW = cssW;
     else lastWidgetDockCssW = cssW; // П25DC-RJ04: apply в доке меню не схлопывает
     if (widgetManualDrag) return true; // П26EJ-UX03: как widget-height
-    const sc = clampWidgetScale(store.settings && store.settings.widgetScale);
+    const sc = clampWidgetScale(store.settings?.widgetScale);
     // 2.2.6 (дым №13): окно не уже пресета размера. Ширина w
     // считается только по ВИДИМЫМ элементам (кнопки ↔/⤢/ручка
     // скрыты до наведения), поэтому без пола окно сжималось до 320px,
     // а средний/широкий при 320px не влезают в один ряд математически
     // — полоска заворачивалась на вторую строку. В доке пол не действует.
-    const docked = !!(store.settings && store.settings.widgetDocked);
+    const docked = !!(store.settings?.widgetDocked);
     const presetW = Math.round(widgetWidth() * sc);
     const floorW = Math.min(maxW, docked ? Math.ceil(widgetDockBaseSize().width * sc) : Math.max(432, presetW)); // П23BV-GP06 + DH1639-KR06 пол не шире workArea
     const width = Math.max(floorW, Math.min(maxW, Math.ceil(cssW * sc))); // пакет 2: ceil против обрезки справа
@@ -23026,7 +23024,7 @@ ipcMain.handle('widget-width', (e, w, meta) => {
     // пакет 2: запас 2 DIP под квантование scaleFactor
     // П24BJ-NC07: сдвиг влево — moveWidgetProgrammatic через
     // shiftWidgetForContent, при сжатии позиция возвращается.
-    try { const d = screen.getDisplayMatching(widgetWin.getBounds()); const wa = d && d.workArea; if (wa) { const b = widgetWin.getBounds(); const coveredZE01 = WidgetUx.rectCoveredByUnion(b, screen.getAllDisplays()); if (!coveredZE01 && b.x + b.width > wa.x + wa.width - 2) shiftWidgetForContent(Math.max(wa.x, wa.x + wa.width - b.width - 2), b.y); else if (width < curW) restoreWidgetAfterContentShrink(); } } catch (_) { noteSwallowedError(_);} /* DH0814D16-ZE01 */ applyWidgetShape(); // ширина сменилась — shape пересчитать
+    try { const d = screen.getDisplayMatching(widgetWin.getBounds()); const wa = d?.workArea; if (wa) { const b = widgetWin.getBounds(); const coveredZE01 = WidgetUx.rectCoveredByUnion(b, screen.getAllDisplays()); if (!coveredZE01 && b.x + b.width > wa.x + wa.width - 2) shiftWidgetForContent(Math.max(wa.x, wa.x + wa.width - b.width - 2), b.y); else if (width < curW) restoreWidgetAfterContentShrink(); } } catch (_) { noteSwallowedError(_);} /* DH0814D16-ZE01 */ applyWidgetShape(); // ширина сменилась — shape пересчитать
   }
   return true;
 });

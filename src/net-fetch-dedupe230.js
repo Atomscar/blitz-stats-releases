@@ -47,7 +47,7 @@ function joinInflight(entry, timeout, signal) {
         if (leave()) reject(e);
       },
     );
-    if (signal && signal.aborted) onAbort();
+    if (signal?.aborted) onAbort();
   });
 }
 
