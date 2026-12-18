@@ -6,6 +6,11 @@ const { test, expect, _electron: electron } = require('@playwright/test');
 const fs = require('node:fs');
 const path = require('node:path');
 
+// Фаза 46 вердикт: DEV-electron без fuse — launch без
+// executablePath, args=[APP_DIR] (каталог приложения, Playwright
+// берёт dev-бинарь electron из node_modules; fuse ставит только
+// set-fuses.js на упакованный dist exe). Работает как есть;
+// упакованный exe сюда НЕ подставлять (для него CDP, cdp-launch.js).
 const APP_DIR = path.resolve(process.env.BLITZ_APP_DIR || path.join(__dirname, '..', '..', 'src'));
 
 test('axe: нет critical/serious на главном экране', async () => {

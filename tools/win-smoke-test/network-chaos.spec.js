@@ -9,6 +9,10 @@ const { test, expect, _electron: electron } = require('@playwright/test');
 const path = require('node:path');
 const { createWgMock } = require('../../src/tools/wg-mock.cjs');
 
+// Фаза 46 вердикт: DEV-electron без fuse — launch без
+// executablePath, args=[APP_DIR] (каталог приложения; fuse ставит
+// только set-fuses.js на упакованный dist exe). Работает как есть;
+// упакованный exe сюда НЕ подставлять (для него CDP, cdp-launch.js).
 const APP_DIR = path.resolve(process.env.BLITZ_APP_DIR || path.join(__dirname, '..', '..', 'src'));
 const SCENARIOS = ['timeout', 'http-429', 'http-500', 'bad-json', 'offline', 'wg-error'];
 

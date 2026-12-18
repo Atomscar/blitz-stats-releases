@@ -9,7 +9,12 @@
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
-const { test, expect, _electron: electron } = require('@playwright/test');
+const { test, expect, chromium } = require('@playwright/test');
+const { launchViaCdp } = require('./cdp-launch.js');
+// Фаза 46: PACKAGED_EXE (BLITZ_EXE) — упакованный exe с fuse
+// EnableNodeCliInspectArguments=false, Node-инспекторный запуск
+// Playwright на нём висит; dev ELECTRON_BIN без fuse. Оба пути —
+// spawn + CDP (cdp-launch.js), fuse не ослабляем.
 
 const APP_DIR = path.resolve(
   process.env.BLITZ_APP_DIR ||
@@ -24,12 +29,14 @@ const PACKAGED_EXE = process.env.BLITZ_EXE || null;
 test.describe('visual regression (fresh store, defaults)', () => {
   let app;
   let page;
+  let userDataDir;
   test.beforeAll(async () => {
-    const userDataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'blitz-visual-userdata-'));
+    userDataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'blitz-visual-userdata-'));
     const executablePath = PACKAGED_EXE || ELECTRON_BIN;
     if (!fs.existsSync(executablePath))
       throw new Error('Electron/.exe не найден: ' + executablePath);
-    app = await electron.launch({
+    app = await launchViaCdp({
+      chromium,
       executablePath,
       args: [
         '--no-sandbox',
@@ -39,9 +46,9 @@ test.describe('visual regression (fresh store, defaults)', () => {
           : [APP_DIR, '--user-data-dir=' + userDataDir]),
       ],
       env: { ...process.env, BLITZ_TEST_VISUAL: '1' },
-      timeout: 60000,
+      timeoutMs: 60000,
     });
-    page = await app.firstWindow({ timeout: 30000 });
+    page = app.page;
     await page.waitForLoadState('domcontentloaded');
     await page.waitForTimeout(1500);
     // Анимации/переходы выкл — снимок детерминирован.
@@ -49,6 +56,15 @@ test.describe('visual regression (fresh store, defaults)', () => {
   });
   test.afterAll(async () => {
     if (app) await app.close().catch(() => {});
+    if (userDataDir) {
+      try {
+        fs.rmSync(userDataDir, { recursive: true, force: true, maxRetries: 10, retryDelay: 500 });
+      } catch (e) {
+        console.error(
+          '[VISUAL] WARNING cleanup: профиль не удалён: ' + userDataDir + ' — ' + e.message,
+        );
+      }
+    }
   });
 
   test('главный экран свежего запуска', async () => {

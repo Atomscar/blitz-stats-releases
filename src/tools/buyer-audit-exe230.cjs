@@ -1,13 +1,25 @@
 // buyer-audit-exe230.cjs — С12/DEL-H2 (2.3.0): buyer-аудит
-// УПАКОВАННОГО .exe через Playwright `_electron` (executablePath).
+// УПАКОВАННОГО .exe, опция B (фаза 46 фронт A, buyer #34): exe
+// спавнится напрямую (child_process.spawn, BLITZ_E2E=1, свежий
+// --user-data-dir) с --remote-debugging-port=<свободный порт> и
+// --remote-debugging-address=127.0.0.1, аудит ждёт CDP endpoint
+// /json/version и подключается chromium.connectOverCDP. Причина:
+// Playwright Electron-launch ходит через Node-инспектор main-
+// процесса, а fuse EnableNodeCliInspectArguments=false (покупателю
+// НЕ ослабляется) вешал его до timeout 60с. CDP — renderer-протокол
+// Chromium, fuse его не режет. Main-процесса в CDP нет: проверок
+// через main evaluate в аудите не было и нет, все проверки —
+// page.evaluate/preload-мост/DOM, как раньше.
 // Фаза 45 фронт A: корень buyer #32 — launch/firstWindow timeout 60с,
 // finally rmSync профиля бросал EBUSY (declarative_performance_
-// observer.db) и маскировал исходную ошибку, app=null не закрыт,
-// deadline очищен после throw, node висел на дочерних до step
-// timeout 12 мин. Теперь: cleanup никогда не бросает (retry +
-// warning в progress), launch/firstWindow — раздельные этапы,
-// при ошибке процесс приложения убивается, stdout/stderr — в
-// evidence buyer-audit-app.log, main выходит exit 1 форсом.
+// observer.db) и маскировал исходную ошибку, deadline очищен после
+// throw, node висел на дочерних до step timeout 12 мин. Теперь:
+// cleanup никогда не бросает (retry + warning в progress), этапы
+// launch/cdp/firstWindow раздельные с раздельными таймаутами и
+// диагнозом в progress при каждом фейле, при ошибке и завершении
+// дерево процесса exe убивается явно (browser.close() в CDP exe не
+// убивает) с ожиданием exit, stdout/stderr — в evidence
+// buyer-audit-app.log, main выходит exit 1 форсом.
 // Фаза 1: свежий профиль, дефолты БЕЗ предвключения (урок 2.2.6),
 // welcome + настройки ключей/лицензии + инвентарь каждой контролы
 // (клик по безопасным; опасные — честный skipped-danger, не PASS).
@@ -17,8 +29,10 @@
 // Запуск: node tools/buyer-audit-exe230.cjs [--check] [--out dir]
 //         [--channel-latest latest.yml]
 'use strict';
+const { execFile, spawn } = require('node:child_process');
 const crypto = require('node:crypto');
 const fs = require('node:fs');
+const net = require('node:net');
 const os = require('node:os');
 const path = require('node:path');
 const config = require('./playwright.electron230.config.cjs');
@@ -27,7 +41,7 @@ const { writeFixtureProfile } = require('./buyer-audit-fixture230.cjs');
 // Кнопки, которые аудит не нажимает: разрушительные/внешние/платёжные.
 // Попадание сюда — не PASS, а явный skipped-danger в отчёте.
 // Фаза 44 фронт B: корень cancelled buyer-audit #30 — job timeout
-// 30 мин был ЕДИНСТВЕННОЙ границей: evaluate/screenshot/app.close
+// 30 мин был ЕДИНСТВЕННОЙ границей: evaluate/screenshot/close
 // без таймаута висели до отмены job GitHub-ом (conclusion cancelled,
 // артефакт только prun/eventlog, этап зависания не назван). Теперь:
 // внутренний дедлайн процесса, прогресс-файл перед каждым рискованным
@@ -125,52 +139,150 @@ function cleanupProfile(dir, outDir, rmImpl) {
     return { ok: false, warning, code };
   }
 }
-// Фаза 45 (#32): при ошибке launch/firstWindow процесс приложения
-// убивается сразу, а не висит дочерним до step timeout. app=null
-// (launch не вернул приложение) — честный диагноз: убивать некого,
-// Playwright процесс не exposed, завершение гарантирует force
-// exit в main.
-function killApp(app, phase, outDir) {
-  if (!app) {
-    const reason = 'app=null: Playwright не вернул приложение, процесс не exposed, убивать некого';
-    appendAppLog(outDir, phase, 'diagnosis', reason + '\n');
-    return { killed: false, reason };
-  }
-  try {
-    const proc = app.process();
-    if (!proc || typeof proc.kill !== 'function') {
-      const reason = 'app.process() без kill: процесс приложения недоступен';
-      appendAppLog(outDir, phase, 'diagnosis', reason + '\n');
-      return { killed: false, reason };
-    }
-    const ok = proc.kill();
-    appendAppLog(outDir, phase, 'diagnosis', 'app process kill pid=' + (proc.pid || '?') + '\n');
-    return { killed: ok !== false, pid: proc.pid || null };
-  } catch (err) {
-    const reason = 'kill app process не удался: ' + err?.message;
-    appendAppLog(outDir, phase, 'diagnosis', reason + '\n');
-    return { killed: false, reason };
-  }
+// Фаза 46: свободный порт CDP выбирается динамически (listen 0 на
+// 127.0.0.1), фиксированный порт в CI сталкивался бы с чужими
+// процессами и параллельными прогонами. Гонка «порт освободили —
+// exe занял» честно ловится этапом cdp с диагнозом, не тишиной.
+function pickFreePort() {
+  return new Promise((resolve, reject) => {
+    const server = net.createServer();
+    server.once('error', reject);
+    server.listen(0, '127.0.0.1', () => {
+      const address = server.address();
+      const port = address && typeof address === 'object' ? address.port : null;
+      server.close(() => {
+        if (port) resolve(port);
+        else reject(new Error('свободный порт CDP не получен'));
+      });
+    });
+  });
 }
-async function closeApp(app, phase, outDir) {
-  if (!app) return;
-  let closing;
-  try {
-    closing = app.close();
-  } catch (_) {
-    killApp(app, phase || 'close', outDir);
-    return;
-  }
-  await withTimeout(closing, 15000, 'app.close').catch(() =>
-    killApp(app, phase || 'close', outDir),
+function sleep(ms) {
+  return new Promise((resolve) => setTimeout(resolve, ms));
+}
+function procExited(proc) {
+  return (
+    !proc ||
+    (proc.exitCode !== null && proc.exitCode !== undefined) ||
+    (proc.signalCode !== null && proc.signalCode !== undefined)
   );
 }
-// Подписка на stdout/stderr сразу после launch, ДО firstWindow:
-// зависание окна тогда оставляет вывод приложения в evidence.
-function attachAppOutput(app, outDir, phase) {
-  const state = { tail: '' };
+function waitForExit(proc, ms) {
+  if (procExited(proc)) return Promise.resolve(true);
+  return new Promise((resolve) => {
+    const timer = setTimeout(() => resolve(false), ms);
+    proc.once('exit', () => {
+      clearTimeout(timer);
+      resolve(true);
+    });
+  });
+}
+// Фаза 46: browser.close() в CDP только отключает Playwright, exe
+// продолжает жить и держать профиль. Дерево процесса убивается
+// явно: Windows — taskkill /T /F (Electron-дети GPU/renderer иначе
+// остаются и держат .db профиля, класс EBUSY #32), fallback —
+// proc.kill; exit ждётся с дедлайном, не «послали и забыли».
+async function killProcessTree(proc, phase, outDir, opts) {
+  const o = opts || {};
+  if (!proc) {
+    const reason = 'proc=null: spawn не вернул процесс, убивать некого';
+    appendAppLog(outDir, phase, 'diagnosis', reason + '\n');
+    return { killed: false, reason };
+  }
+  const pid = proc.pid || null;
+  if (procExited(proc)) return { killed: true, alreadyExited: true, pid };
+  const platform = o.platform || process.platform;
+  let signalled = false;
+  if (platform === 'win32' && pid) {
+    signalled = await new Promise((resolve) => {
+      try {
+        (o.execFile || execFile)(
+          'taskkill',
+          ['/PID', String(pid), '/T', '/F'],
+          { timeout: 10000, windowsHide: true },
+          (err) => resolve(!err),
+        );
+      } catch (_) {
+        resolve(false);
+      }
+    });
+    appendAppLog(
+      outDir,
+      phase,
+      'diagnosis',
+      'taskkill /T /F pid=' + pid + ' ok=' + signalled + '\n',
+    );
+  }
+  if (!signalled && typeof proc.kill === 'function') {
+    try {
+      signalled = proc.kill() !== false;
+    } catch (_) {
+      signalled = false;
+    }
+  }
+  let exited = await waitForExit(proc, o.exitTimeoutMs || 10000);
+  if (!exited && typeof proc.kill === 'function') {
+    try {
+      proc.kill('SIGKILL');
+    } catch (_) {
+      /* второй сигнал не удался — диагноз ниже по exited=false */
+    }
+    exited = await waitForExit(proc, 5000);
+  }
+  appendAppLog(
+    outDir,
+    phase,
+    'diagnosis',
+    'app process kill pid=' + (pid || '?') + ' exited=' + exited + '\n',
+  );
+  return { killed: exited, signalled, pid };
+}
+function handleProc(handle) {
+  if (!handle) return null;
+  if (handle.proc) return handle.proc;
+  if (typeof handle.process === 'function') {
+    try {
+      return handle.process();
+    } catch (_) {
+      return null;
+    }
+  }
+  return handle.pid || handle.kill ? handle : null;
+}
+// Фаза 45/46: при ошибке любого этапа процесс приложения убивается
+// сразу, а не висит дочерним до step timeout. handle=null (launch
+// не вернул процесс) — честный диагноз, завершение гарантирует
+// force exit в main.
+async function closeBrowser(handle, phase, outDir, ms) {
+  if (handle?.browser && typeof handle.browser.close === 'function') {
+    await withTimeout(handle.browser.close(), ms, 'browser.close').catch((err) =>
+      appendAppLog(outDir, phase, 'diagnosis', 'browser.close: ' + err?.message + '\n'),
+    );
+  }
+}
+async function killApp(handle, phase, outDir, opts) {
+  if (!handle) {
+    const reason = 'app=null: процесс приложения не запущен, убивать некого';
+    appendAppLog(outDir, phase, 'diagnosis', reason + '\n');
+    return { killed: false, reason };
+  }
+  await closeBrowser(handle, phase, outDir, 5000);
+  return killProcessTree(handleProc(handle), phase, outDir, opts);
+}
+async function closeApp(handle, phase, outDir, opts) {
+  if (!handle) return { killed: false, reason: 'app=null' };
+  // CDP: browser.close() exe НЕ убивает — после отключения
+  // Playwright дерево процесса убивается явно и ждётся exit,
+  // иначе профиль останется залочен для cleanup (EBUSY #32).
+  await closeBrowser(handle, phase || 'close', outDir, 15000);
+  return killProcessTree(handleProc(handle), phase || 'close', outDir, opts);
+}
+// Подписка на stdout/stderr сразу после spawn, ДО CDP/firstWindow:
+// зависание любого этапа тогда оставляет вывод приложения в evidence.
+function attachAppOutput(procOrHandle, outDir, phase) {
+  const state = { tail: '', exit: null };
+  const proc = handleProc(procOrHandle) || procOrHandle;
   try {
-    const proc = app.process();
     for (const stream of ['stdout', 'stderr']) {
       if (typeof proc?.[stream]?.on === 'function') {
         proc[stream].on('data', (chunk) => {
@@ -182,7 +294,11 @@ function attachAppOutput(app, outDir, phase) {
     }
     if (typeof proc?.on === 'function') {
       proc.on('exit', (code, signal) => {
+        state.exit = { code, signal };
         appendAppLog(outDir, phase, 'exit', 'code=' + code + ' signal=' + signal + '\n');
+      });
+      proc.on('error', (err) => {
+        appendAppLog(outDir, phase, 'diagnosis', 'process error: ' + err?.message + '\n');
       });
     }
   } catch (err) {
@@ -190,47 +306,193 @@ function attachAppOutput(app, outDir, phase) {
   }
   return state;
 }
-// Фаза 45 (#32): launch и firstWindow — РАЗДЕЛЬНЫЕ этапы progress
-// (раньше один fresh:launch на оба, место timeout не названо).
-// Ошибка любого — исходная ошибка сохранена в тексте, процесс
-// убит (если app есть), диагноз и хвост вывода — в progress/log.
-async function launchApp(_electron, env, profileDir, outDir, phase) {
-  writeProgress(outDir, phase + ':launch');
-  let app = null;
-  try {
-    app = await _electron.launch({
-      executablePath: env.exePath,
-      args: ['--user-data-dir=' + profileDir].concat(config.launchArgs),
-      env: Object.assign({}, process.env, config.env),
-      timeout: config.timeoutMs,
+// Ожидание CDP endpoint: поллинг /json/version до дедлайна этапа
+// cdp. Ранний exit exe — фейл сразу с кодом, а не полные 60с
+// молчания; ответ без webSocketDebuggerUrl/Browser — не CDP.
+async function waitCdpEndpoint(endpoint, proc, output, timeoutMs, fetchImpl, pollMs) {
+  const deadline = Date.now() + timeoutMs;
+  let lastError = 'endpoint ещё не ответил';
+  while (Date.now() < deadline) {
+    if (procExited(proc)) {
+      throw new Error(
+        'exe завершился до CDP (exit=' + JSON.stringify(output?.exit || null) + '), ' + lastError,
+      );
+    }
+    try {
+      const res = await fetchImpl(endpoint + '/json/version', {
+        signal: AbortSignal.timeout(2000),
+      });
+      if (res?.ok) {
+        const info = await res.json();
+        if (info && (info.webSocketDebuggerUrl || info.Browser)) return info;
+        lastError = '/json/version без webSocketDebuggerUrl/Browser';
+      } else {
+        lastError = '/json/version HTTP ' + (res ? res.status : '?');
+      }
+    } catch (err) {
+      lastError = String(err?.message || err);
+    }
+    await sleep(pollMs || 250);
+  }
+  throw new Error('CDP endpoint не поднялся за ' + timeoutMs + 'ms: ' + lastError);
+}
+// Окно приложения среди CDP-страниц: about:blank/devtools/chrome —
+// служебные, аудит ждёт реальную страницу (file:// приложения) до
+// дедлайна этапа firstWindow, виденные URL — в диагноз фейла.
+function isAppPageUrl(url) {
+  const u = String(url || '');
+  return !!u && u !== 'about:blank' && !/^(devtools|chrome|chrome-extension):/i.test(u);
+}
+async function waitFirstWindow(browser, proc, output, timeoutMs, pollMs) {
+  const deadline = Date.now() + timeoutMs;
+  let seen = [];
+  while (Date.now() < deadline) {
+    if (procExited(proc)) {
+      throw new Error(
+        'exe завершился до окна приложения (exit=' +
+          JSON.stringify(output?.exit || null) +
+          '), страницы: ' +
+          seen.join(', '),
+      );
+    }
+    const pages = [];
+    for (const context of browser.contexts ? browser.contexts() : []) {
+      for (const page of context.pages ? context.pages() : []) pages.push(page);
+    }
+    seen = pages.map((page) => {
+      try {
+        return page.url();
+      } catch (_) {
+        return '?';
+      }
     });
+    const win = pages.find((_page, i) => isAppPageUrl(seen[i]));
+    if (win) return win;
+    await sleep(pollMs || 250);
+  }
+  throw new Error(
+    'окно приложения не появилось за ' + timeoutMs + 'ms, страницы CDP: ' + seen.join(', '),
+  );
+}
+// Фаза 46 (buyer #34, опция B): spawn exe + CDP вместо Electron-
+// launch через Node-инспектор. Этапы launch (spawn) / cdp
+// (endpoint + connectOverCDP) / firstWindow (страница приложения)
+// — раздельные progress и таймауты; ошибка любого — исходная
+// ошибка сохранена, дерево процесса убито, диагноз и хвост вывода
+// в progress/log. deps инъектируются только unit-тестами.
+async function launchApp(deps, env, profileDir, outDir, phase, opts) {
+  const o = opts || {};
+  const chromium = deps?.chromium || (deps?.connectOverCDP ? deps : null);
+  const spawnImpl = deps?.spawn || spawn;
+  const fetchImpl = deps?.fetch || fetch;
+  const pickPort = deps?.pickPort || pickFreePort;
+  const launchTimeoutMs = o.launchTimeoutMs || config.timeoutMs;
+  const cdpTimeoutMs = o.cdpTimeoutMs || config.timeoutMs;
+  const firstWindowTimeoutMs = o.firstWindowTimeoutMs || config.timeoutMs;
+  writeProgress(outDir, phase + ':launch');
+  let proc = null;
+  let port = null;
+  let endpoint = null;
+  let output = { tail: '', exit: null };
+  try {
+    if (!chromium || typeof chromium.connectOverCDP !== 'function') {
+      throw new Error('Playwright без chromium.connectOverCDP');
+    }
+    port = await pickPort();
+    endpoint = 'http://127.0.0.1:' + port;
+    proc = spawnImpl(
+      env.exePath,
+      [
+        '--user-data-dir=' + profileDir,
+        '--remote-debugging-port=' + port,
+        '--remote-debugging-address=127.0.0.1',
+      ].concat(config.launchArgs),
+      {
+        env: Object.assign({}, process.env, config.env, { BLITZ_E2E: '1' }),
+        stdio: ['ignore', 'pipe', 'pipe'],
+        windowsHide: true,
+      },
+    );
+    output = attachAppOutput(proc, outDir, phase);
+    await withTimeout(
+      new Promise((resolve, reject) => {
+        proc.once('spawn', resolve);
+        proc.once('error', reject);
+      }),
+      launchTimeoutMs,
+      phase + ' spawn',
+    );
   } catch (err) {
     const message = String(err?.message || err);
     const diagnosis =
-      'launch не вернул app (app=null): процесс приложения Playwright не exposed, ' +
-      'stdout/stderr недоступны, убивать некого; завершение — force exit в main';
+      'spawn упакованного exe не удался (pid=' +
+      (proc?.pid || 'нет') +
+      ', порт CDP=' +
+      (port || 'нет') +
+      '), stdout/stderr и диагноз — в buyer-audit-app.log';
     appendAppLog(outDir, phase, 'diagnosis', diagnosis + '\n');
-    writeProgress(outDir, phase + ':launch-failed', { error: message, diagnosis });
+    const kill = proc ? await killProcessTree(proc, phase, outDir, o) : { killed: false };
+    writeProgress(outDir, phase + ':launch-failed', {
+      error: message,
+      diagnosis,
+      killed: kill.killed,
+      pid: proc?.pid || null,
+      port,
+      endpoint,
+      appOutputTail: output.tail.slice(-2000),
+    });
     throw new Error(phase + ' launch failed: ' + message + ' [' + diagnosis + ']');
   }
-  const output = attachAppOutput(app, outDir, phase);
-  let pid = null;
+  const pid = proc.pid || null;
+  const handle = {
+    browser: null,
+    proc,
+    pid,
+    port,
+    endpoint,
+    process: () => proc,
+  };
+  writeProgress(outDir, phase + ':cdp', { pid, port, endpoint });
   try {
-    pid = app.process().pid || null;
-  } catch (_) {
-    pid = null;
-  }
-  writeProgress(outDir, phase + ':firstWindow', { pid });
-  let win;
-  try {
-    win = await app.firstWindow({ timeout: config.timeoutMs });
+    await waitCdpEndpoint(endpoint, proc, output, cdpTimeoutMs, fetchImpl, o.pollMs);
+    handle.browser = await withTimeout(
+      chromium.connectOverCDP(endpoint),
+      cdpTimeoutMs,
+      phase + ' connectOverCDP',
+    );
   } catch (err) {
     const message = String(err?.message || err);
-    const kill = killApp(app, phase, outDir);
-    writeProgress(outDir, phase + ':firstWindow-failed', {
+    const diagnosis =
+      'CDP не подключился к ' + endpoint + ' (pid=' + (pid || '?') + '), дерево процесса убито';
+    appendAppLog(outDir, phase, 'diagnosis', diagnosis + '\n');
+    const kill = await killApp(handle, phase, outDir, o);
+    writeProgress(outDir, phase + ':cdp-failed', {
       error: message,
+      diagnosis,
       killed: kill.killed,
       pid,
+      port,
+      endpoint,
+      appOutputTail: output.tail.slice(-2000),
+    });
+    throw new Error(phase + ' cdp failed: ' + message + ' [' + diagnosis + ']');
+  }
+  writeProgress(outDir, phase + ':firstWindow', { pid, port, endpoint });
+  let win;
+  try {
+    win = await waitFirstWindow(handle.browser, proc, output, firstWindowTimeoutMs, o.pollMs);
+  } catch (err) {
+    const message = String(err?.message || err);
+    const diagnosis = 'страница приложения в CDP не появилась, дерево процесса убито';
+    appendAppLog(outDir, phase, 'diagnosis', diagnosis + '\n');
+    const kill = await killApp(handle, phase, outDir, o);
+    writeProgress(outDir, phase + ':firstWindow-failed', {
+      error: message,
+      diagnosis,
+      killed: kill.killed,
+      pid,
+      port,
+      endpoint,
       appOutputTail: output.tail.slice(-2000),
     });
     throw new Error(
@@ -242,8 +504,8 @@ async function launchApp(_electron, env, profileDir, outDir, phase) {
         ']',
     );
   }
-  writeProgress(outDir, phase + ':firstWindow-ok', { pid });
-  return { app, win, output };
+  writeProgress(outDir, phase + ':firstWindow-ok', { pid, port, endpoint, url: win.url() });
+  return { app: handle, win, output, browser: handle.browser, proc, port, endpoint };
 }
 const DANGER_RE =
   /удалить|сбросить|сброс|обновить сейчас|установить|купить|оплатить|активировать|выйти|закрыть приложение|delete|reset|uninstall|buy|pay|activate|quit/i;
@@ -515,7 +777,7 @@ function probeInPage(screenId) {
 // С12: второй запуск — синтетический профиль без ключа (фикстура
 // buyer-audit-fixture230): матрица экранов×тем + DOM-пробник каждого
 // снимка. Отсутствующая обязательная вкладка = проблема аудита.
-async function runFixturePhase(_electron, env, outDir, problems) {
+async function runFixturePhase(deps, env, outDir, problems) {
   const profile = freshProfileDir(config.seed + '-fixture');
   writeFixtureProfile(profile.dir);
   let app = null;
@@ -523,7 +785,7 @@ async function runFixturePhase(_electron, env, outDir, problems) {
   const screenshots = [];
   const domProbes = [];
   try {
-    const launched = await launchApp(_electron, env, profile.dir, outDir, 'fixture');
+    const launched = await launchApp(deps, env, profile.dir, outDir, 'fixture');
     app = launched.app;
     const win = launched.win;
     win.on('pageerror', (err) => problems.push('fixture pageerror: ' + err.message));
@@ -577,17 +839,18 @@ async function runFixturePhase(_electron, env, outDir, problems) {
   } finally {
     if (app) {
       if (completed) await closeApp(app, 'fixture', outDir);
-      else killApp(app, 'fixture', outDir);
+      else await killApp(app, 'fixture', outDir);
     }
     cleanupProfile(profile.dir, outDir);
   }
 }
 
 async function runAudit(env, opts) {
-  const { _electron } = require(env.playwright);
-  if (!_electron || typeof _electron.launch !== 'function') {
-    throw new Error('Playwright без _electron.launch: ' + env.playwright);
+  const { chromium } = require(env.playwright);
+  if (!chromium || typeof chromium.connectOverCDP !== 'function') {
+    throw new Error('Playwright без chromium.connectOverCDP: ' + env.playwright);
   }
+  const deps = { chromium };
   const outDir = opts.outDir || null;
   if (outDir) fs.mkdirSync(outDir, { recursive: true });
   const profile = freshProfileDir(config.seed);
@@ -595,7 +858,7 @@ async function runAudit(env, opts) {
   const problems = [];
   let app = null;
   try {
-    const launched = await launchApp(_electron, env, profile.dir, outDir, 'fresh');
+    const launched = await launchApp(deps, env, profile.dir, outDir, 'fresh');
     app = launched.app;
     const win = launched.win;
     win.on('pageerror', (err) => problems.push('pageerror: ' + err.message));
@@ -777,7 +1040,7 @@ async function runAudit(env, opts) {
     };
     await closeApp(app, 'fresh', outDir);
     app = null;
-    const fixture = await runFixturePhase(_electron, env, outDir, problems);
+    const fixture = await runFixturePhase(deps, env, outDir, problems);
     report.fixture = fixture.state;
     report.screenshots.push(...fixture.screenshots);
     report.domProbes.push(...fixture.domProbes);
@@ -788,7 +1051,7 @@ async function runAudit(env, opts) {
   } finally {
     // app не null здесь = путь ошибки (успех закрыл и обнулил выше):
     // убиваем процесс, а не ждём graceful close зависшего приложения.
-    if (app) killApp(app, 'fresh', outDir);
+    if (app) await killApp(app, 'fresh', outDir);
     cleanupProfile(profile.dir, outDir);
   }
 }
@@ -912,4 +1175,10 @@ module.exports = {
   launchApp,
   attachAppOutput,
   appendAppLog,
+  pickFreePort,
+  isAppPageUrl,
+  waitCdpEndpoint,
+  waitFirstWindow,
+  waitForExit,
+  killProcessTree,
 };

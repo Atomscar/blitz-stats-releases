@@ -1,6 +1,10 @@
 // tools/win-smoke-test/electron-smoke.spec.js
-// Playwright _electron E2E против УСТАНОВЛЕННОГО .exe (Windows CI)
-// или dev-режима (Linux, xvfb — локальная проверка спека).
+// Playwright CDP E2E против УСТАНОВЛЕННОГО .exe (Windows CI) или
+// dev-режима (Linux, xvfb — локальная проверка спека). Фаза 46:
+// запуск только spawn + --remote-debugging-port + connectOverCDP
+// (cdp-launch.js): у упакованного exe fuse
+// EnableNodeCliInspectArguments=false, Node-инспекторный запуск
+// Playwright на нём вечно висит; fuse покупателю не ослабляем.
 //
 // Запуск в CI (см. workflows/windows-smoke-test.yml):
 //   npx playwright test electron-smoke.spec.js
@@ -31,13 +35,14 @@
 //      приложение не виснет — getState отвечает, ошибка показана;
 //   9) версия приложения == BLITZ_EXPECTED_VERSION (если задан).
 //
-// Таймауты — разумные, с диагностикой: firstWindow 30 с (ready-to-show),
+// Таймауты — разумные, с диагностикой: первое окно 30 с,
 // ожидание ошибки API — до 60 с с поллингом, а не 180 с вслепую.
 
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
-const { test, expect, _electron: electron } = require('@playwright/test');
+const { test, expect, chromium } = require('@playwright/test');
+const { launchViaCdp } = require('./cdp-launch.js');
 
 const APP_DIR = path.resolve(
   process.env.BLITZ_APP_DIR ||
@@ -228,17 +233,17 @@ async function launchApp(opts = {}) {
   const args = PACKAGED_EXE
     ? ['--user-data-dir=' + userDataDir]
     : [APP_DIR, '--user-data-dir=' + userDataDir];
-  const app = await electron.launch({
+  // 2.2.6 smoke #11: на Windows-раннерах Chromium без этих флагов
+  // виснет при инициализации; только для дыма — shipped приложение
+  // не меняется. CDP-запуск (фаза 46) ждёт первое окно сам.
+  const app = await launchViaCdp({
+    chromium,
     executablePath,
-    // 2.2.6 smoke #11: на Windows-раннерах Chromium без этих флагов
-    // виснет при инициализации (DevTools так и не поднимается);
-    // то же самое Playwright делает сам на Linux (--no-sandbox).
-    // Только для дыма — shipped приложение не меняется.
     args: ['--no-sandbox', '--disable-gpu', ...args],
     env: { ...process.env, HOME: home, ELECTRON_ENABLE_LOGGING: '1', ...(opts.extraEnv || {}) },
-    timeout: 30000,
+    timeoutMs: 30000,
   });
-  const mainPage = await app.firstWindow({ timeout: 30000 });
+  const mainPage = app.page;
   // Дым честно включает reduced-motion существующим механизмом приложения
   // (prefers-reduced-motion): бесконечные анимации не делают кнопки
   // «не stable» для Playwright. Видимость и кликабельность проверяются
@@ -280,15 +285,14 @@ async function closeApp(ctx) {
   } catch (_e) {
     /* уже закрыто */
   }
-  try {
-    fs.rmSync(ctx.home, { recursive: true, force: true });
-  } catch (_e) {
-    /* tmp */
-  }
-  try {
-    fs.rmSync(ctx.userDataDir, { recursive: true, force: true });
-  } catch (_e) {
-    /* tmp */
+  // EBUSY на Windows (Chromium держит .db профиля): retry, а не
+  // голое удаление; неудача — warning, не маскировка исхода теста.
+  for (const dir of [ctx.home, ctx.userDataDir]) {
+    try {
+      fs.rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 500 });
+    } catch (e) {
+      console.error('[SMOKE] WARNING cleanup: профиль не удалён: ' + dir + ' — ' + e.message);
+    }
   }
 }
 
@@ -419,9 +423,14 @@ test.describe('smoke установленного .exe: главное окно'
       // По заголовку считать НЕЛЬЗЯ: после загрузки страницы <title>
       // «Blitz Stats» перетирает BrowserWindow title у обоих окон,
       // а порядок getAllWindows() зависит от платформы.
-      const allWins = await ctx.app.evaluate(async ({ BrowserWindow }) =>
-        BrowserWindow.getAllWindows().map((w) => ({ visible: w.isVisible() })),
-      );
+      // CDP без main-процесса: окна = страницы контекста, видимость —
+      // document.visibilityState рендерера (скрытое окно = hidden).
+      const allWins = [];
+      for (const p of ctx.app.pages()) {
+        allWins.push({
+          visible: await p.evaluate(() => document.visibilityState === 'visible'),
+        });
+      }
       expect(allWins).toHaveLength(1);
       expect(allWins[0].visible).toBe(true);
     } finally {
@@ -451,14 +460,21 @@ test.describe('smoke установленного .exe: главное окно'
     try {
       const page = ctx.mainPage;
       await page.locator('#btnWidget').click();
-      const winStates = () =>
-        ctx.app.evaluate(async ({ BrowserWindow }) =>
-          BrowserWindow.getAllWindows().map((w) => ({
-            title: w.getTitle(),
-            visible: w.isVisible(),
-            bounds: w.getBounds(),
-          })),
-        );
+      // CDP: состояние окон через страницы (title/visibilityState/
+      // innerWidth), main-процесса в CDP нет.
+      const winStates = async () => {
+        const out = [];
+        for (const p of ctx.app.pages()) {
+          out.push(
+            await p.evaluate(() => ({
+              title: document.title,
+              visible: document.visibilityState === 'visible',
+              bounds: { width: window.innerWidth },
+            })),
+          );
+        }
+        return out;
+      };
       await expect.poll(async () => (await winStates()).length).toBe(2);
       // Виджет появляется не мгновенно: на медленных раннерах Windows
       // окно создаётся дольше 5 с (таймаут по умолчанию) — 15 с.
@@ -469,8 +485,8 @@ test.describe('smoke установленного .exe: главное окно'
       // а его CDP-цель ещё не подключена — app.windows() может вернуть
       // только главное окно, и widget окажется undefined (TypeError на
       // waitForLoadState). Ждём, пока Playwright увидит обе страницы.
-      await expect.poll(async () => (await ctx.app.windows()).length, { timeout: 15000 }).toBe(2);
-      const wins2 = await ctx.app.windows();
+      await expect.poll(async () => ctx.app.pages().length, { timeout: 15000 }).toBe(2);
+      const wins2 = ctx.app.pages();
       const widget = wins2.find((w) => w !== page) || wins2[1];
       await widget.waitForLoadState('domcontentloaded');
       await expect(widget.locator('body.widget')).toBeVisible();
@@ -510,7 +526,10 @@ test.describe('smoke установленного .exe: главное окно'
     test.skip(!EXPECTED_VERSION, 'BLITZ_EXPECTED_VERSION не задан — проверку версии пропустить');
     const ctx = await launchApp({ seed: null });
     try {
-      const ver = await ctx.app.evaluate(async ({ app }) => app.getVersion());
+      // CDP: версия через preload-мост (getState().version = APP_VERSION).
+      const ver = await ctx.mainPage.evaluate(() =>
+        window.blitz.getState().then((s) => s.version || s.appVersion),
+      );
       expect(ver).toBe(EXPECTED_VERSION);
     } finally {
       await closeApp(ctx);
@@ -545,7 +564,7 @@ test.describe('smoke установленного .exe: ключ и сеть', (
         await page.waitForTimeout(2000);
       }
       expect(sawError).toBe(true);
-      const wins = await ctx.app.windows();
+      const wins = ctx.app.pages();
       expect(wins.length).toBeGreaterThanOrEqual(1);
     } finally {
       await closeApp(ctx);

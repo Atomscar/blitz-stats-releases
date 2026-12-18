@@ -1,5 +1,7 @@
 // playwright.electron230.config.cjs — ПE2E230 (2.3.0): конфиг smoke
-// упакованного .exe через Playwright `_electron.launch`, свежий профиль.
+// упакованного .exe через spawn + CDP connectOverCDP (фаза 46:
+// fuse EnableNodeCliInspectArguments=false ломает инспекторный
+// запуск Playwright), свежий профиль.
 // Playwright НЕ в devDependencies (платное/лишнее не тащим без решения
 // владельца): конфиг — обычный объект без require('@playwright/test'),
 // раннер tools/pe2e230-electron-smoke.cjs честно skip'ается, если

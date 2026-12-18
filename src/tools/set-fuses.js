@@ -4,14 +4,14 @@
 //   RunAsNode=false — нельзя запустить exe как node (ELECTRON_RUN_AS_NODE)
 //   EnableNodeOptionsEnvironmentVariable=false — NODE_OPTIONS не подхватываются
 //   EnableNodeCliInspectArguments=false — 2.3.0 (фронт M): к main-процессу
-//     нельзя прицепить дебаггер через CLI. ЦЕНА (честно): Playwright
-//     _electron.launch() подключается через Node-инспектор (--inspect) и при
-//     false вечно висит в таймауте (диагноз 2.2.5) — windows-smoke E2E на
-//     установленном exe НЕ заработает, пока smoke не переведён на опцию B
-//     (spawn + --remote-debugging-port + connectOverCDP; app.evaluate в CDP
-//     нет, часть проверок переписывается через preload-мост). До опции B
-//     релизный smoke-гейт будет красным — это осознанный остаток фронта M,
-//     а не сюрприз: см. отчёт фронта M 2.3.0.
+//     нельзя прицепить дебаггер через CLI. ЦЕНА (честно): инспекторный
+//     запуск Playwright (--inspect) при false вечно висит в таймауте
+//     (диагноз 2.2.5). Фаза 46 фронт B: все упакованные smoke вне
+//     buyer-audit переведены на опцию B (spawn + --remote-debugging-port
+//     + connectOverCDP, проверки через page/preload): electron-smoke,
+//     test-widget, visual (PACKAGED_EXE), pe2e230. Dev-спеки a11y и
+//     network-chaos запускают dev-electron без fuse и работают как
+//     есть. Fuse покупателю НЕ ослаблять ради тестов.
 //   EnableCookieEncryption=true — куки шифруются (DPAPI на Windows)
 //   OnlyLoadAppFromAsar=true — код приложения грузится только из app.asar
 // EnableEmbeddedAsarIntegrityValidation НЕ включён (оценка — пакет 6в,

@@ -23,10 +23,16 @@
 //     C:\Program Files (x86)\Blitz Stats\Blitz Stats.exe (а не
 //     C:\Program Files\...). Исправлено: проверяются ОБА кандидата,
 //     workflow логирует содержимое обеих папок до выбора.
-//   №3: ожидание окна без диагностики. Исправлено: firstWindow с
-//     таймаутом 30 с (ready-to-show), каждый шаг пишется в driver.log
-//     с меткой времени — в артефактах видно, на каком шаге всё встало.
-const { _electron: electron } = require('@playwright/test');
+//   №3: ожидание окна без диагностики. Исправлено: первое окно с
+//     таймаутом 30 с, каждый шаг пишется в driver.log с меткой
+//     времени — в артефактах видно, на каком шаге всё встало.
+// Фаза 46 фронт B: запуск spawn + --remote-debugging-port +
+// connectOverCDP (cdp-launch.js), НЕ Node-инспекторный запуск
+// Playwright: у установленного exe fuse
+// EnableNodeCliInspectArguments=false, инспектор вечно висит.
+// Fuse покупателю не ослабляем.
+const { chromium } = require('@playwright/test');
+const { launchViaCdp } = require('./cdp-launch.js');
 const fs = require('node:fs');
 const path = require('node:path');
 
@@ -77,34 +83,32 @@ const TOTAL_WAIT_MS = Number(process.env.BLITZ_TOTAL_WAIT_MS || 180000);
       return;
     }
     step('exe found, launching with BLITZ_TEST_WIDGET_EMPTY=1');
-    app = await electron.launch({
+    app = await launchViaCdp({
+      chromium,
       executablePath: EXE,
       // 2.2.6 smoke #11: на Windows-раннерах Chromium без этих флагов
-      // виснет при инициализации (DevTools так и не поднимается);
-      // то же самое Playwright делает сам на Linux (--no-sandbox).
-      // Только для дыма — shipped приложение не меняется.
+      // виснет при инициализации. Только для дыма — shipped
+      // приложение не меняется.
       args: [
         '--no-sandbox',
         '--disable-gpu',
         ...(process.env.BLITZ_ARGS ? process.env.BLITZ_ARGS.split(' ').filter(Boolean) : []),
       ],
       env: { ...process.env, BLITZ_TEST_WIDGET_EMPTY: '1', ELECTRON_ENABLE_LOGGING: '1' },
-    });
-    const child = app.process();
-    if (child?.stdout)
-      child.stdout.on('data', (d) => {
+      timeoutMs: 30000,
+      onStdout: (d) => {
         buf += d.toString();
         process.stdout.write(d);
-      });
-    if (child?.stderr)
-      child.stderr.on('data', (d) => {
+      },
+      onStderr: (d) => {
         process.stderr.write(d);
-      });
+      },
+    });
 
     // 1) Приложение реально стартовало? Первое окно должно появиться
     // (ready-to-show): 30 с, дальше — диагностика, а не молчание.
     try {
-      const win = await app.firstWindow({ timeout: 30000 });
+      const win = app.page; // CDP-запуск уже дождался первого окна
       step('main window appeared (title=' + (await win.title().catch(() => '?')) + ')');
     } catch (e) {
       reason = 'no-window';
@@ -173,52 +177,16 @@ const TOTAL_WAIT_MS = Number(process.env.BLITZ_TOTAL_WAIT_MS || 180000);
         return;
       }
       // Приложение закрылось само раньше времени — дальше ждать нечего.
-      try {
-        const wins = await Promise.race([
-          app.windows(),
-          new Promise((r) => setTimeout(() => r(null), 1000)),
-        ]);
-        if (wins && wins.length === 0) break;
-      } catch (_e) {
-        break;
-      }
+      if (app.isExited()) break;
     }
     results = parse();
     step('hook finished: combos=' + results.length + '/18 hookSeen=' + hookSeen);
     if (results.length >= 18) {
       // Хук отработал все комбинации; дожидаемся самозакрытия (до 30 с).
       // Хук вызывает app.quit() сразу после последней строки [EMPTY],
-      // поэтому к этому месту процесс может быть УЖЕ закрыт — тогда
-      // waitForEvent('close') никогда не сработает (гонка). Сначала
-      // проверяем exitCode процесса, и только потом ждём событие.
-      const proc = (() => {
-        try {
-          return app.process();
-        } catch (_e) {
-          return null;
-        }
-      })();
-      if (proc === null) {
-        // app.process() бросает исключение, когда приложение уже закрыто
-        // (внутреннее соединение Playwright разорвано) — значит, оно
-        // уже вышло само.
-        exited = true;
-        step('app already exited before close-wait (process() unavailable)');
-      } else if (proc.exitCode !== null) {
-        exited = true;
-        step('app already exited before close-wait (exitCode=' + proc.exitCode + ')');
-      } else {
-        try {
-          await Promise.race([
-            app.waitForEvent('close', { timeout: 30000 }).then(() => {
-              exited = true;
-            }),
-            new Promise((r) => setTimeout(r, 30000)),
-          ]);
-        } catch (_e) {
-          /* keep exited=false */
-        }
-      }
+      // поэтому к этому месту процесс может быть УЖЕ закрыт — ждём
+      // exit дочернего процесса spawn (CDP), а не событие Playwright.
+      exited = await app.waitForExit(30000);
       step('app self-exit: ' + exited);
     }
     const bad = results.filter(
@@ -277,7 +245,7 @@ const TOTAL_WAIT_MS = Number(process.env.BLITZ_TOTAL_WAIT_MS || 180000);
         /* already closed */
       }
       try {
-        const p = app.process();
+        const p = app.child;
         if (p && !p.killed && p.exitCode === null) p.kill();
       } catch (_e) {
         /* already gone */

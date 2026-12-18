@@ -1,7 +1,8 @@
 // tools/win-smoke-test/playwright.config.js
 // Конфиг Playwright для electron-smoke.spec.js (установленный .exe).
 // Запуск: npx playwright test electron-smoke.spec.js
-// Браузеры Playwright не нужны: _electron использует Electron приложения.
+// Браузеры Playwright не нужны: CDP connectOverCDP к спавненному exe
+// (cdp-launch.js, фаза 46 — fuse запрещает Node-инспектор).
 
 const { defineConfig } = require('@playwright/test');
 

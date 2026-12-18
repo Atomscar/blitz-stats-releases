@@ -17,6 +17,76 @@ const workflow = fs.readFileSync(
   'utf8',
 );
 
+// Фаза 46: фейки CDP-транспорта для unit-proof без Windows/exe.
+// platform:'linux' в opts обязателен: на Windows-CI killProcessTree
+// иначе пошёл бы в настоящий taskkill по фейковому pid.
+function fakeBuyerProc(events, pid) {
+  const { EventEmitter } = require('node:events');
+  const proc = new EventEmitter();
+  proc.stdout = new EventEmitter();
+  proc.stderr = new EventEmitter();
+  proc.pid = pid || 4242;
+  proc.exitCode = null;
+  proc.signalCode = null;
+  proc.kill = () => {
+    events.push('proc.kill');
+    proc.exitCode = 0;
+    queueMicrotask(() => proc.emit('exit', 0, null));
+    return true;
+  };
+  return proc;
+}
+function fakeCdpDeps(events, options) {
+  const o = options || {};
+  const captured = {};
+  const proc = fakeBuyerProc(events, o.pid);
+  const pages = o.pages || [{ url: () => 'file:///C:/Blitz Stats/renderer/index.html' }];
+  const browser = {
+    contexts: () => [{ pages: () => pages }],
+    close: async () => {
+      events.push('browser.close');
+    },
+  };
+  const deps = {
+    pickPort: async () => o.port || 54321,
+    spawn: (exe, args, spawnOpts) => {
+      captured.exe = exe;
+      captured.args = args;
+      captured.spawnOpts = spawnOpts;
+      queueMicrotask(() => {
+        if (o.stderr) proc.stderr.emit('data', o.stderr);
+        if (o.spawnError) proc.emit('error', new Error(o.spawnError));
+        else proc.emit('spawn');
+      });
+      return proc;
+    },
+    fetch:
+      o.fetch ||
+      (async (url) => {
+        captured.fetchUrl = url;
+        return {
+          ok: true,
+          json: async () => ({ Browser: 'Chrome/seeded', webSocketDebuggerUrl: 'ws://seeded' }),
+        };
+      }),
+    chromium: {
+      connectOverCDP: async (endpoint) => {
+        captured.endpoint = endpoint;
+        events.push('connectOverCDP');
+        return browser;
+      },
+    },
+  };
+  return { deps, captured, proc, browser };
+}
+const CDP_TEST_OPTS = {
+  platform: 'linux',
+  launchTimeoutMs: 1000,
+  cdpTimeoutMs: 300,
+  firstWindowTimeoutMs: 300,
+  pollMs: 5,
+};
+
 test('С12: план = полная матрица экранов × тем (5×6=30)', () => {
   const all = A.planScreenshots([
     'tabMain',
@@ -200,7 +270,6 @@ test('фаза 44 фронт B: зависание = failure с этапом, н
 
 test('фаза 45 фронт A: EBUSY cleanup не маскирует, launch/firstWindow диагноз (#32)', async () => {
   const os = require('node:os');
-  const { EventEmitter } = require('node:events');
   const config = require('./playwright.electron230.config.cjs');
   // Windows CI launch args: GPU-путь и first-run выключены
   for (const arg of ['--disable-gpu', '--disable-software-rasterizer', '--no-first-run']) {
@@ -230,49 +299,36 @@ test('фаза 45 фронт A: EBUSY cleanup не маскирует, launch/fi
     assert.equal(progress.stage, 'fresh:launch-failed');
     assert.equal(progress.error, 'исходный timeout');
     assert.match(progress.cleanupWarning, /EBUSY/);
-    // seeded launch timeout (app=null): исходная ошибка сохранена,
-    // честный диагноз, этап launch-failed, evidence-лог написан
-    let launchOpts = null;
-    const failLaunch = {
-      launch: async (opts) => {
-        launchOpts = opts;
-        throw new Error('seeded launch timeout 60000ms');
-      },
-    };
+    // seeded spawn failure: исходная ошибка сохранена, честный
+    // диагноз, этап launch-failed, evidence-лог написан
+    const launchEvents = [];
+    const failLaunch = fakeCdpDeps(launchEvents, { spawnError: 'seeded spawn ENOENT' });
     await assert.rejects(
-      A.launchApp(failLaunch, { exePath: 'x.exe' }, path.join(tmp, 'p1'), tmp, 'fresh'),
-      /fresh launch failed: seeded launch timeout 60000ms \[.*app=null/,
+      A.launchApp(failLaunch.deps, { exePath: 'x.exe' }, path.join(tmp, 'p1'), tmp, 'fresh', {
+        ...CDP_TEST_OPTS,
+      }),
+      /fresh launch failed: seeded spawn ENOENT \[.*spawn/,
     );
-    assert.equal(launchOpts.timeout, config.timeoutMs);
-    assert.ok(launchOpts.args.includes('--disable-gpu'));
+    assert.ok(failLaunch.captured.args.includes('--disable-gpu'));
     let stage = JSON.parse(fs.readFileSync(path.join(tmp, 'buyer-audit-progress.json'), 'utf8'));
     assert.equal(stage.stage, 'fresh:launch-failed');
-    assert.match(stage.diagnosis, /app=null/);
+    assert.match(stage.diagnosis, /spawn/);
     assert.match(fs.readFileSync(path.join(tmp, 'buyer-audit-app.log'), 'utf8'), /diagnosis/);
-    // seeded firstWindow hang/timeout: процесс убит, stderr в
-    // evidence, этап firstWindow-failed отделён от launch
-    const proc = new EventEmitter();
-    proc.stdout = new EventEmitter();
-    proc.stderr = new EventEmitter();
-    proc.pid = 4242;
-    let killed = false;
-    proc.kill = () => {
-      killed = true;
-      return true;
-    };
-    const fakeApp = {
-      process: () => proc,
-      firstWindow: async () => {
-        proc.stderr.emit('data', 'seeded-stderr-boom\n');
-        throw new Error('seeded firstWindow timeout');
-      },
-      close: async () => {},
-    };
+    // seeded firstWindow: в CDP только about:blank — процесс убит,
+    // stderr в evidence, этап firstWindow-failed отделён от launch/cdp
+    const winEvents = [];
+    const noWin = fakeCdpDeps(winEvents, {
+      pages: [{ url: () => 'about:blank' }],
+      stderr: 'seeded-stderr-boom\n',
+    });
     await assert.rejects(
-      A.launchApp({ launch: async () => fakeApp }, { exePath: 'x.exe' }, 'p2', tmp, 'fixture'),
-      /fixture firstWindow failed: seeded firstWindow timeout/,
+      A.launchApp(noWin.deps, { exePath: 'x.exe' }, 'p2', tmp, 'fixture', {
+        ...CDP_TEST_OPTS,
+        firstWindowTimeoutMs: 60,
+      }),
+      /fixture firstWindow failed: окно приложения не появилось/,
     );
-    assert.equal(killed, true);
+    assert.ok(winEvents.includes('proc.kill'), 'дерево процесса убито: ' + winEvents.join(','));
     stage = JSON.parse(fs.readFileSync(path.join(tmp, 'buyer-audit-progress.json'), 'utf8'));
     assert.equal(stage.stage, 'fixture:firstWindow-failed');
     assert.equal(stage.killed, true);
@@ -282,15 +338,108 @@ test('фаза 45 фронт A: EBUSY cleanup не маскирует, launch/fi
       /seeded-stderr-boom/,
     );
     // killApp(null) — честный диагноз, не throw и не тихий пропуск
-    assert.equal(A.killApp(null, 'fresh', tmp).killed, false);
+    assert.equal((await A.killApp(null, 'fresh', tmp)).killed, false);
     // статика класса: голого rmSync профиля и clearTimeout(deadline)
     // в finally больше нет, main выходит форсом
     assert.ok(!/fs\.rmSync\(profile/.test(auditSrc), 'нет голого rmSync профиля');
     assert.ok(!auditSrc.includes('clearTimeout(deadline)'), 'deadline не очищается до выхода');
     assert.match(auditSrc, /maxRetries: 10/);
     assert.match(auditSrc, /phase \+ ':launch'/);
+    assert.match(auditSrc, /phase \+ ':cdp'/);
     assert.match(auditSrc, /phase \+ ':firstWindow'/);
     assert.match(auditSrc, /buyer-audit-app\.log/);
+  } finally {
+    fs.rmSync(tmp, { recursive: true, force: true });
+  }
+});
+
+test('фаза 46 фронт A: buyer через CDP, fuse покупателю не ослаблен (#34)', async () => {
+  const os = require('node:os');
+  // Статический контракт опции B: Electron-launch через Node-
+  // инспектор и main evaluate отсутствуют, spawn+CDP на месте.
+  assert.ok(!auditSrc.includes('_electron'), 'нет Electron-launch Playwright');
+  assert.ok(!auditSrc.includes('app.evaluate'), 'нет main evaluate (в CDP его нет)');
+  assert.match(auditSrc, /require\('node:child_process'\)/);
+  assert.match(auditSrc, /spawnImpl\(\s*env\.exePath/);
+  assert.match(auditSrc, /'--remote-debugging-port=' \+ port/);
+  assert.match(auditSrc, /'--remote-debugging-address=127\.0\.0\.1'/);
+  assert.match(auditSrc, /endpoint \+ '\/json\/version'/);
+  assert.match(auditSrc, /chromium\.connectOverCDP\(endpoint\)/);
+  assert.match(auditSrc, /server\.listen\(0, '127\.0\.0\.1'/, 'порт свободный динамический');
+  assert.match(auditSrc, /BLITZ_E2E: '1'/);
+  assert.match(auditSrc, /'taskkill',\s*\['\/PID', String\(pid\), '\/T', '\/F'\]/);
+  // Fuse не тронут аудитом и остаётся false для покупателя.
+  assert.ok(!auditSrc.includes('flipFuses') && !auditSrc.includes('set-fuses'));
+  const fusesSrc = fs.readFileSync(path.join(root, 'tools', 'set-fuses.js'), 'utf8');
+  assert.match(fusesSrc, /\[FuseV1Options\.EnableNodeCliInspectArguments\]: false/);
+  // Порт реально свободный и валидный, служебные страницы режутся.
+  const freePort = await A.pickFreePort();
+  assert.ok(freePort > 0 && freePort < 65536, 'freePort=' + freePort);
+  assert.equal(A.isAppPageUrl('about:blank'), false);
+  assert.equal(A.isAppPageUrl('devtools://devtools/bundled/inspector.html'), false);
+  assert.equal(A.isAppPageUrl('file:///C:/app/renderer/index.html'), true);
+
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'buyer46-'));
+  try {
+    // Успех: spawn exe с CDP-аргументами и BLITZ_E2E, endpoint
+    // опрошен, connectOverCDP по нему, окно — страница приложения,
+    // а не about:blank/devtools из того же контекста.
+    const events = [];
+    const ok = fakeCdpDeps(events, {
+      pages: [
+        { url: () => 'about:blank' },
+        { url: () => 'devtools://devtools/bundled/inspector.html' },
+        { url: () => 'file:///C:/Blitz Stats/renderer/index.html' },
+      ],
+    });
+    const launched = await A.launchApp(
+      ok.deps,
+      { exePath: 'C:\\Blitz Stats.exe' },
+      path.join(tmp, 'profile'),
+      tmp,
+      'fresh',
+      { ...CDP_TEST_OPTS },
+    );
+    assert.equal(ok.captured.exe, 'C:\\Blitz Stats.exe');
+    assert.ok(ok.captured.args.includes('--user-data-dir=' + path.join(tmp, 'profile')));
+    assert.ok(ok.captured.args.includes('--remote-debugging-port=54321'));
+    assert.ok(ok.captured.args.includes('--remote-debugging-address=127.0.0.1'));
+    assert.equal(ok.captured.spawnOpts.env.BLITZ_E2E, '1');
+    assert.equal(ok.captured.fetchUrl, 'http://127.0.0.1:54321/json/version');
+    assert.equal(ok.captured.endpoint, 'http://127.0.0.1:54321');
+    assert.match(launched.win.url(), /renderer\/index\.html/);
+    let stage = JSON.parse(fs.readFileSync(path.join(tmp, 'buyer-audit-progress.json'), 'utf8'));
+    assert.equal(stage.stage, 'fresh:firstWindow-ok');
+    assert.equal(stage.port, 54321);
+    // Закрытие: browser.close() CDP exe не убивает — после него
+    // процесс убит явно и exit дождались (порядок событий).
+    const closed = await A.closeApp(launched.app, 'fresh', tmp, { platform: 'linux' });
+    assert.equal(closed.killed, true);
+    assert.ok(
+      events.indexOf('browser.close') < events.indexOf('proc.kill'),
+      'browser.close раньше явного kill: ' + events.join(','),
+    );
+    assert.equal(ok.proc.exitCode, 0);
+    // CDP не поднялся: отдельный этап cdp-failed с диагнозом,
+    // дерево процесса убито, а не висит до step timeout.
+    const cdpEvents = [];
+    const noCdp = fakeCdpDeps(cdpEvents, {
+      fetch: async () => {
+        throw new Error('seeded ECONNREFUSED');
+      },
+    });
+    await assert.rejects(
+      A.launchApp(noCdp.deps, { exePath: 'x.exe' }, 'p3', tmp, 'fresh', {
+        ...CDP_TEST_OPTS,
+        cdpTimeoutMs: 60,
+      }),
+      /fresh cdp failed: CDP endpoint не поднялся.*seeded ECONNREFUSED/,
+    );
+    assert.ok(cdpEvents.includes('proc.kill'), 'exe убит после cdp-failed');
+    stage = JSON.parse(fs.readFileSync(path.join(tmp, 'buyer-audit-progress.json'), 'utf8'));
+    assert.equal(stage.stage, 'fresh:cdp-failed');
+    assert.match(stage.diagnosis, /CDP не подключился/);
+    assert.equal(stage.killed, true);
   } finally {
     fs.rmSync(tmp, { recursive: true, force: true });
   }
