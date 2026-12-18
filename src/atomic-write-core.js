@@ -678,8 +678,7 @@ function pruneStaleTmpSync(fsImpl, filePath, opts) {
 
 function snapshotOpts(opts) {
   // JO01/JO02-230: каждое поле opts читается ОДИН раз. Flip-getter раньше проходил проверку mode=0o600/seqGuard=function, а запись шла с mode=0 / без guard.
-  // П31ZLW-ZLW04: бросающий геттер — не «поля нет»: seqGuard молча
-  // отключался, mode молча становился дефолтом. Ошибка геттера
+  // П31ZLW-ZLW04: бросающий геттер — не «поля нет»: seqGuard молча отключался, mode молча становился дефолтом. Ошибка геттера
   // помечается __getterError, писатель обязан отказать fail-closed.
   const src = opts && (typeof opts === 'object' || typeof opts === 'function') ? opts : {};
   let getterError = null;

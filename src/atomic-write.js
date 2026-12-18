@@ -1,20 +1,17 @@
-// atomic-write.js — атомарная запись файлов Blitz Stats (2.2.7, пакет 5а; ПАТ 2.2.8: полная запись по bytesWritten, fallback без потери
-// tmp, синхронные ретраи без блокирующей паузы, широкая чистка stale tmp, восстановление из tmp при старте). Чистый модуль без Electron: fs
-// инжектится (в main — настоящий fs, в diagnostics/server-license — deps.fs, в тестах — обёртки с EPERM). Зачем: прямая перезапись
-// store.json (truncate + write) при падении или потере питания посреди записи оставляла обрезанный файл, а без fsync NTFS при потере
-// питания могла обнулить и store.json, и .bak (глубокий анализ 12 Dec 2026 02:06). Паттерн write-file-atomic без новой зависимости: 1)
-// пишем во временный файл В ТОЙ ЖЕ папке (<path>.tmp-<pid>-<seq>) ЦЕЛИКОМ: writeSync вправе записать меньше буфера, поэтому цикл по
-// возвращённому числу байт до конца (ПАТ, находка 09:06 №1); 2) fsync временного файла (данные реально на диске); 3) rename поверх целевого
-// — на Windows Node/libuv делает MoveFileEx с REPLACE_EXISTING: замена существующего ЗАКРЫТОГО файла работает штатно (store.json никто не
-// держит открытым, single-instance lock); 4) при EPERM/EBUSY/EACCES (антивирус/индексатор держит файл) — ретраи rename, затем честный
-// fallback на прямую запись с уведомлением через opts.onFallback (не молча). Синхронный путь НЕ спит между ретраями (ПАТ №3: Atomics.wait
-// фризил main до ~300 мс на каждое сохранение); ожидание с паузой — только асинхронный путь (setTimeout, event loop свободен). tmp при
-// fallback удаляется ТОЛЬКО после успешной прямой записи и её fsync (ПАТ №2): если прямая запись тоже упала, tmp с целыми новыми данными
-// остаётся для восстановления при старте (recoverStaleTmpSync), а не теряется; 5) best-effort fsync папки (POSIX; на Windows открытие папки
-// для fsync не поддерживается — ошибка игнорируется). Итог: целевой файл в любой момент — либо старая версия целиком, либо новая целиком;
-// обрезанной половины не бывает. Временный файл после kill посреди записи может остаться — при следующем старте сначала
-// recoverStaleTmpSync() (если целевой файл потерян/бит, а tmp целый), затем pruneStaleTmpSync() чистит все stale tmp атомарных писателей в
-// папке (store, .bak, очередь диагностики и т.п.; single-instance lock гарантирует, что живых писателей в этот момент нет).
+// atomic-write.js — атомарная запись файлов Blitz Stats (2.2.7, пакет 5а; ПАТ 2.2.8: полная запись по bytesWritten, fallback без потери tmp, синхронные
+// ретраи без блокирующей паузы, широкая чистка stale tmp, восстановление из tmp при старте). Чистый модуль без Electron: fs инжектится (в main — настоящий
+// fs, в diagnostics/server-license — deps.fs, в тестах — обёртки с EPERM). Зачем: прямая перезапись store.json при падении или потере питания посреди записи
+// оставляла обрезанный файл, а без fsync NTFS при потере питания могла обнулить и store.json, и .bak. Паттерн write-file-atomic без новой зависимости: 1)
+// пишем во временный файл В ТОЙ ЖЕ папке (<path>.tmp-<pid>-<seq>) ЦЕЛИКОМ: writeSync вправе записать меньше буфера, поэтому цикл по возвращённому числу байт
+// до конца (ПАТ, находка 09:06 №1); 2) fsync временного файла (данные на диске); 3) rename поверх целевого — на Windows Node/libuv делает MoveFileEx с
+// REPLACE_EXISTING: замена существующего закрытого файла работает штатно; 4) при EPERM/EBUSY/EACCES (антивирус/индексатор держит файл) — ретраи rename, затем честный
+// fallback на прямую запись с уведомлением через opts.onFallback (не молча). Синхронный путь НЕ спит между ретраями (ПАТ №3: Atomics.wait фризил main до
+// ~300 мс); ожидание с паузой — только асинхронный путь (setTimeout, event loop свободен). tmp при fallback удаляется ТОЛЬКО после успешной прямой записи
+// и её fsync (ПАТ №2): если прямая запись тоже упала, tmp с целыми новыми данными остаётся для восстановления при старте (recoverStaleTmpSync), а не
+// теряется; 5) best-effort fsync папки (POSIX; на Windows fsync папки не поддерживается — ошибка игнорируется). Итог: целевой файл в любой момент — либо
+// старая версия целиком, либо новая целиком; обрезанной половины не бывает. После kill посреди записи при старте сначала recoverStaleTmpSync() (если
+// целевой файл потерян/бит, а tmp целый), затем pruneStaleTmpSync() чистит stale tmp писателей в папке (store, .bak, очередь диагностики и т.п.;
+// single-instance lock гарантирует, что живых писателей в этот момент нет).
 
 const path = require('node:path');
 // Распил порция 22 + headroom ≤560 (2.3.0): хелперы, stale-tmp/ карантин и sync-fallback — в atomic-write-core.js дословно.
@@ -67,8 +64,7 @@ function noteSyncWrite(filePath, buf, fsImpl) {
   const gen = (syncGenByPath.get(key) || 0) + 1;
   syncGenByPath.delete(key); // LRU: свежий путь — в конец
   if (syncGenByPath.size >= MAX_SYNC_GEN_PATHS) {
-    // Вытесняем старые, но не пути с pending async: их поколение
-    // ещё нужно для отката позднего rename (NM2238-C).
+    // Вытесняем старые, но не пути с pending async: их поколение ещё нужно для отката позднего rename (NM2238-C).
     for (const oldKey of syncGenByPath.keys()) {
       if (syncGenByPath.size < MAX_SYNC_GEN_PATHS) break;
       if (!pendingAsyncByPath.get(oldKey)) syncGenByPath.delete(oldKey);
@@ -111,8 +107,7 @@ function canonPathKey(filePath) {
   });
   return (drive + segs.join('/')).toLowerCase();
 }
-// П31ZLW-ZLW04: бросающий геттер opts — честный отказ до записи,
-// а не молча отключённый seqGuard/дефолтный mode.
+// П31ZLW-ZLW04: бросающий геттер opts — честный отказ до записи, а не молча отключённый seqGuard/дефолтный mode.
 function assertOptsOkZLW(o) {
   if (o?.__getterError) {
     const e = new TypeError(
@@ -233,19 +228,11 @@ function writeAtomicSync(fsImpl, filePath, data, opts) {
     } catch (e) {
       lastErr = e;
       if (!isRetryableRenameError(e) || attempt === retries) break;
-      // Без паузы: синхронный sleep блокирует UI и тик 1 с (ПАТ №3).
-      // Ф56R: шов только сообщает запрошенное ожидание ретрая (0 мс) и
-      // поведение не меняет: тест меряет число/длительности пауз, а не
-      // wall-clock всей записи (fsync под нагрузкой CI дал ложные 130 мс
-      // при нулевом сне, unit #81). Возврат сна обязан обновить это
-      // значение — тогда тест краснеет детерминированно.
-      if (typeof o.onSyncRetryWait === 'function') {
-        try {
-          o.onSyncRetryWait(0);
-        } catch (_e) {
-          // Наблюдатель не должен ломать саму запись.
-          if (globalThis.__blitzNoteSwallowed) globalThis.__blitzNoteSwallowed(_e);
-        }
+      // Без паузы (ПАТ №3); Ф56R—шов сообщает ожидание 0 мс: тест меряет число пауз, не wall-clock (unit #81); возврат сна обязан обновить значение.
+      try {
+        if (typeof o.onSyncRetryWait === 'function') o.onSyncRetryWait(0);
+      } catch (_e) {
+        if (globalThis.__blitzNoteSwallowed) globalThis.__blitzNoteSwallowed(_e);
       }
     }
   }
