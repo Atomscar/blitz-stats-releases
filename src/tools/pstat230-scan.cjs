@@ -273,6 +273,195 @@ function astGrepRuleIds() {
     .sort();
 }
 
+// Ф56N (release-build #4, Windows): semgrep с --quiet в текстовом
+// режиме при собственной ошибке (exit 2 invalid scanning root,
+// exit 7 битый конфиг) не печатает НИЧЕГО ни в stdout, ни в stderr —
+// замерено локально на semgrep 1.189.0: missing target + --quiet =
+// exit 2, stdout 0 байт, stderr 0 байт; без --quiet та же ошибка
+// видна в stderr, с --json — в errors[] даже при --quiet. Старый код
+// печатал только stdout||stderr и терял exit/signal/spawn-error,
+// поэтому нарушение было пустым: «semgrep pstat230: ». Ремонт
+// классом: semgrep всегда --json, результат разбирается поименно
+// (находки, errors[] любого уровня, покрытие paths.scanned), а
+// любой сбой без JSON называет exit/signal/ошибку spawn и хвосты
+// stdout/stderr. Пустое нарушение невозможно.
+function tailText(value, limit) {
+  const text = String(value || '').trim();
+  if (!text) return '(пусто)';
+  const cap = limit || 2000;
+  return text.length > cap ? '…' + text.slice(-cap) : text;
+}
+
+function spawnCause(r) {
+  const parts = ['exit=' + (r && r.status != null ? r.status : 'нет')];
+  if (r?.signal) parts.push('signal=' + r.signal);
+  if (r?.error) {
+    parts.push('spawn-error=' + (r.error.code || '') + ' ' + String(r.error.message || r.error));
+  }
+  return parts.join(', ');
+}
+
+// Именное нарушение движка: причина + хвосты обоих потоков, никогда
+// пустая строка (тот же класс у ast-grep scan/test).
+function engineFailure(name, r) {
+  return (
+    name +
+    ': ' +
+    spawnCause(r) +
+    '; stderr хвост: ' +
+    tailText(r?.stderr) +
+    '; stdout хвост: ' +
+    tailText(r?.stdout)
+  );
+}
+
+function normEnginePath(p) {
+  return String(p || '')
+    .replace(/\\/g, '/')
+    .replace(/^\.\//, '');
+}
+
+function ruleTail(checkId) {
+  const parts = String(checkId || 'правило без id')
+    .split(/[\\/ .]/)
+    .filter(Boolean);
+  return parts.length ? parts[parts.length - 1] : String(checkId);
+}
+
+// Аргументы semgrep поименно по платформе: цели — только прод-.js
+// (правила JavaScript; renderer/*.html semgrep не сканирует —
+// paths.scanned локального замера html не содержит, html держит
+// текстовый счётчик; явная html-цель на Windows только риск
+// invalid scanning root), разделители путей родные для платформы
+// (renderer\file.js на win32), --timeout/--max-target-bytes как в
+// semgrep.yml: дефолтные 5 c/1 МБ молча таймаутили 3 правила на
+// main.js (2,46 МБ) warn-ошибками при exit 0 — false-green.
+function semgrepArgs(files, platform, configPath) {
+  const sep = (platform || process.platform) === 'win32' ? '\\' : '/';
+  const targets = (files || []).filter((f) => f.endsWith('.js')).map((f) => f.split('/').join(sep));
+  return [
+    'scan',
+    '--config',
+    configPath || path.join(__dirname, 'pstat230', 'semgrep.yml'),
+    '--error',
+    '--quiet',
+    '--json',
+    '--metrics=off',
+    '--disable-version-check',
+    '--timeout=300',
+    '--max-target-bytes=3000000',
+    ...targets,
+  ];
+}
+
+// Разбор JSON-результата semgrep: находки любого severity (прежняя
+// семантика --error: WARNING innerHTML тоже красный), errors[]
+// любого уровня (warn Timeout = правило файл не проверило, не
+// «чисто»), покрытие paths.scanned по ожидаемым прод-.js (пути
+// Windows с обратными слэшами и абсолютные нормализуются).
+// Предупреждения вокруг JSON (stdout/stderr) чистый скан не валят.
+function parseSemgrepResult(r, expectedFiles) {
+  const failures = [];
+  const stdout = String(r?.stdout || '');
+  let report = null;
+  try {
+    report = JSON.parse(stdout.trim());
+  } catch {
+    const start = stdout.indexOf('{');
+    const end = stdout.lastIndexOf('}');
+    if (start >= 0 && end > start) {
+      try {
+        report = JSON.parse(stdout.slice(start, end + 1));
+      } catch {
+        report = null;
+      }
+    }
+  }
+  if (!report || typeof report !== 'object') {
+    failures.push(engineFailure('semgrep pstat230: нет JSON-отчёта, скан не доказан', r));
+    return failures;
+  }
+  if (!Array.isArray(report.results) || !Array.isArray(report.errors)) {
+    failures.push(
+      'semgrep pstat230: в JSON нет results[]/errors[] — скан не доказан (' +
+        spawnCause(r) +
+        '); stderr хвост: ' +
+        tailText(r?.stderr),
+    );
+    return failures;
+  }
+  for (const hit of report.results.slice(0, 50)) {
+    const extra = hit.extra || {};
+    const message = String(extra.message || '')
+      .replace(/\s+/g, ' ')
+      .trim();
+    failures.push(
+      'semgrep pstat230: ' +
+        (extra.severity || 'UNKNOWN') +
+        ' ' +
+        ruleTail(hit.check_id) +
+        ' ' +
+        normEnginePath(hit.path) +
+        ':' +
+        (hit.start?.line || '?') +
+        (message ? ' — ' + message.slice(0, 300) : ''),
+    );
+  }
+  if (report.results.length > 50) {
+    failures.push('semgrep pstat230: и ещё находок: ' + (report.results.length - 50));
+  }
+  for (const err of report.errors) {
+    failures.push(
+      'semgrep pstat230: ошибка движка level=' +
+        (err.level || '?') +
+        ' type=' +
+        (err.type || '?') +
+        (err.rule_id ? ' rule=' + ruleTail(err.rule_id) : '') +
+        (err.path ? ' path=' + normEnginePath(err.path) : '') +
+        ' — ' +
+        String(err.message || 'без сообщения')
+          .replace(/\s+/g, ' ')
+          .trim()
+          .slice(0, 500),
+    );
+  }
+  const expected = (expectedFiles || []).filter((f) => f.endsWith('.js'));
+  const scanned = (report.paths?.scanned || []).map(normEnginePath);
+  if (!Array.isArray(report.paths?.scanned)) {
+    failures.push('semgrep pstat230: в JSON нет paths.scanned — покрытие скана не доказано');
+  } else {
+    const missing = expected.filter((f) => !scanned.some((s) => s === f || s.endsWith('/' + f)));
+    if (missing.length) {
+      failures.push(
+        'semgrep pstat230: не сканировались ' +
+          missing.length +
+          ' из ' +
+          expected.length +
+          ' прод-.js: ' +
+          missing.slice(0, 10).join(', ') +
+          (missing.length > 10 ? ', …' : ''),
+      );
+    }
+  }
+  if (r?.error || r?.signal) {
+    failures.push(engineFailure('semgrep pstat230: процесс не завершился чисто', r));
+  } else if (r && r.status !== 0 && r.status !== 1) {
+    failures.push(
+      'semgrep pstat230: ' +
+        spawnCause(r) +
+        ' (не 0/1 — сбой движка); stderr хвост: ' +
+        tailText(r.stderr),
+    );
+  } else if (r && r.status === 1 && !report.results.length && !report.errors.length) {
+    failures.push(
+      'semgrep pstat230: exit=1, но находок и ошибок в JSON нет — результат противоречив; ' +
+        'stderr хвост: ' +
+        tailText(r.stderr),
+    );
+  }
+  return failures;
+}
+
 // BF14: правила pstat230/semgrep.yml и ast-grep реально исполняются,
 // когда движки установлены (раньше только печаталась версия), а шаг
 // pstat230 включён в gates.cjs. Нет движка — честный SKIP в выводе,
@@ -280,8 +469,8 @@ function astGrepRuleIds() {
 // ПSKILL4-230: opts.require (CI: PSTAT230_REQUIRE_ENGINES=ast-grep)
 // превращает отсутствующий движок в красный гейт, а ast-grep скан
 // идёт по явному списку прод-.js с --inspect entity (пропуск = FAIL)
-// плюс ast-grep test по rule-tests. HTML ast-grep не сканирует
-// (правила JavaScript) — html под текстовым счётчиком и semgrep.
+// плюс ast-grep test по rule-tests. HTML ни ast-grep, ни semgrep не
+// сканируют (правила JavaScript) — html под текстовым счётчиком.
 function runEngines(engines, opts) {
   const o = opts || {};
   const spawn = o.spawn || spawnSync;
@@ -300,20 +489,21 @@ function runEngines(engines, opts) {
     // Фаза 32: semgrep — по прод-файлам, как текстовый счётчик и
     // ast-grep. Скан всего SRC ловил tools/тесты (new Function для
     // проверки синтаксиса, eval фикстур) — не прод-нарушения; прод
-    // по этим правилам чист (0 находок, замер 17 Dec 2026).
-    const r = spawn(
-      'semgrep',
-      [
-        '--config',
-        path.join(__dirname, 'pstat230', 'semgrep.yml'),
-        '--error',
-        '--quiet',
-        ...(o.files || prodFiles(SRC)),
-      ],
-      { cwd: SRC, encoding: 'utf8', timeout: 300000 },
-    );
-    if (r.status !== 0)
-      failures.push('semgrep pstat230: ' + String(r.stdout || r.stderr || '').slice(0, 2000));
+    // по этим правилам чист (0 находок, замер 17 Dec 2026, повторно
+    // Ф56N с --timeout=300: results=0, errors=0, scanned=292 .js).
+    // Ф56N: PYTHONUTF8/PYTHONIOENCODING — нативный semgrep на
+    // Windows без UTF-8 режима Python падает/глотает вывод на
+    // русских сообщениях правил; maxBuffer как у ast-grep (дефолт
+    // spawnSync 1 МБ = ENOBUFS с пустым нарушением того же класса).
+    const files = o.files || prodFiles(SRC);
+    const r = spawn('semgrep', semgrepArgs(files, o.platform), {
+      cwd: SRC,
+      encoding: 'utf8',
+      timeout: 600000,
+      maxBuffer: 64 * 1024 * 1024,
+      env: { ...process.env, PYTHONUTF8: '1', PYTHONIOENCODING: 'utf-8' },
+    });
+    failures.push(...parseSemgrepResult(r, files));
   }
   if (engines.astGrep) {
     const bin = engines.astGrepBin || (engines.astGrep.includes('ast-grep') ? 'ast-grep' : 'sg');
@@ -330,18 +520,16 @@ function runEngines(engines, opts) {
       ],
       { cwd: SRC, encoding: 'utf8', timeout: 300000, maxBuffer: 64 * 1024 * 1024 },
     );
-    if (r.status !== 0)
-      failures.push('ast-grep pstat230: ' + String(r.stdout || r.stderr || '').slice(0, 2000));
+    if (r.status !== 0 || r.error || r.signal) failures.push(engineFailure('ast-grep pstat230', r));
     failures.push(...parseInspect(r.stderr, files, astGrepRuleIds()));
     const t = spawn(bin, ['test', '--skip-snapshot-tests'], {
       cwd: path.join(__dirname, 'pstat230', 'ast-grep'),
       encoding: 'utf8',
       timeout: 300000,
+      maxBuffer: 64 * 1024 * 1024,
     });
-    if (t.status !== 0)
-      failures.push(
-        'ast-grep test (rule-tests): ' + String(t.stdout || t.stderr || '').slice(0, 2000),
-      );
+    if (t.status !== 0 || t.error || t.signal)
+      failures.push(engineFailure('ast-grep test (rule-tests)', t));
   }
   return failures;
 }
@@ -386,6 +574,9 @@ module.exports = {
   verdict,
   runEngines,
   parseInspect,
+  parseSemgrepResult,
+  semgrepArgs,
+  engineFailure,
   astGrepRuleIds,
   BAD_KEYS,
 };
