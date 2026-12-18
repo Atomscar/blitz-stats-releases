@@ -17,6 +17,71 @@ const workflow = fs.readFileSync(
   'utf8',
 );
 
+// Ф56E: настоящий PNG (RGB, filter 0) для seeded захватов:
+// стабилизация сравнивает пиксели вне масок времени, строковые
+// fake-файлы повторение кадра не доказывают.
+function encodePng(width, height, mutate) {
+  const zlib = require('node:zlib');
+  const crcTable = [];
+  for (let n = 0; n < 256; n++) {
+    let c = n;
+    for (let k = 0; k < 8; k++) c = c & 1 ? 0xedb88320 ^ (c >>> 1) : c >>> 1;
+    crcTable[n] = c >>> 0;
+  }
+  const crc32 = (buf) => {
+    let c = 0xffffffff;
+    for (const byte of buf) c = crcTable[(c ^ byte) & 0xff] ^ (c >>> 8);
+    return (c ^ 0xffffffff) >>> 0;
+  };
+  const chunk = (type, data) => {
+    const len = Buffer.alloc(4);
+    len.writeUInt32BE(data.length);
+    const body = Buffer.concat([Buffer.from(type, 'ascii'), data]);
+    const crc = Buffer.alloc(4);
+    crc.writeUInt32BE(crc32(body));
+    return Buffer.concat([len, body, crc]);
+  };
+  const ihdr = Buffer.alloc(13);
+  ihdr.writeUInt32BE(width, 0);
+  ihdr.writeUInt32BE(height, 4);
+  ihdr[8] = 8;
+  ihdr[9] = 2;
+  const raw = Buffer.alloc(height * (1 + width * 3), 40);
+  for (let y = 0; y < height; y++) raw[y * (1 + width * 3)] = 0;
+  if (mutate) mutate(raw, width);
+  return Buffer.concat([
+    Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]),
+    chunk('IHDR', ihdr),
+    chunk('IDAT', zlib.deflateSync(raw)),
+    chunk('IEND', Buffer.alloc(0)),
+  ]);
+}
+function fillRect(raw, width, x0, y0, x1, y1, value) {
+  for (let y = y0; y < y1; y++) {
+    for (let x = x0; x < x1; x++) {
+      const i = y * (1 + width * 3) + 1 + x * 3;
+      raw[i] = value;
+      raw[i + 1] = value;
+      raw[i + 2] = value;
+    }
+  }
+}
+// Кадр тематического размера с масками времени screenshot-diff:
+// flip = растровый флип текстовых строк y352-448 (buyer #55),
+// clock = цифры часов/обратного отсчёта внутри поименных масок.
+function themedPng(variant) {
+  return encodePng(1008, 600, (raw, width) => {
+    if (variant.flip) fillRect(raw, width, 100, 352, 900, 448, 200);
+    if (variant.tick) fillRect(raw, width, 100, 100, 100 + variant.tick * 40, 140, 220);
+    if (variant.clock) {
+      fillRect(raw, width, 900, 210, 930, 228, 240);
+      fillRect(raw, width, 320, 428, 360, 440, 240);
+      fillRect(raw, width, 500, 428, 560, 440, 240);
+    }
+  });
+}
+const plainPng = () => encodePng(320, 200);
+
 // Фаза 46: фейки CDP-транспорта для unit-proof без Windows/exe.
 // platform:'linux' в opts обязателен: на Windows-CI killProcessTree
 // иначе пошёл бы в настоящий taskkill по фейковому pid.
@@ -1430,13 +1495,20 @@ test('фаза 53 фронт A: тема через настройки поим�
     overlayIds: [],
     uiTheme: 'premium',
   };
-  const shotOpts = { pollMs: 1, deadlineMs: 5000, screenshotTimeoutMs: 1000, frameTimeoutMs: 50 };
+  const shotOpts = {
+    pollMs: 1,
+    deadlineMs: 5000,
+    screenshotTimeoutMs: 1000,
+    frameTimeoutMs: 50,
+    captureStabilityWaitMs: 1,
+  };
   const seenOptions = [];
   const healthyShot = {
     evaluate: async () => frameOk,
     bringToFront: async () => {},
     screenshot: async (options) => {
       seenOptions.push(options);
+      fs.writeFileSync(options.path, plainPng());
     },
   };
   const shot = await A.screenshotWithNavigationRetry(
@@ -1446,15 +1518,20 @@ test('фаза 53 фронт A: тема через настройки поим�
     shotOpts,
   );
   assert.equal(shot.attempts, 1);
-  assert.deepEqual(seenOptions, [
-    {
+  // Ф56E: снимок повторяется 3 захвата подряд вне масок времени,
+  // опции каждого захвата классом одинаковы поименно.
+  assert.equal(shot.captureStable, true);
+  assert.equal(shot.captureAttempts, 3);
+  assert.deepEqual(
+    seenOptions,
+    [0, 1, 2].map(() => ({
       path: '/tmp/phase53-shot.png',
       animations: 'disabled',
       caret: 'hide',
       scale: 'css',
       timeout: 1000,
-    },
-  ]);
+    })),
+  );
 
   // Seeded корень buyer #42: первый захват виснет до timeout
   // (окно перекрыто после кликов), bringToFront + повтор снимает.
@@ -1465,11 +1542,12 @@ test('фаза 53 фронт A: тема через настройки поим�
     bringToFront: async () => {
       frontCalls += 1;
     },
-    screenshot: async () => {
+    screenshot: async (options) => {
       shotCalls += 1;
       if (shotCalls === 1) {
         throw new Error('page.screenshot: Timeout 30000ms exceeded. - fonts loaded');
       }
+      fs.writeFileSync(options.path, plainPng());
     },
   };
   const recovered = await A.screenshotWithNavigationRetry(
@@ -1536,6 +1614,7 @@ test('фаза 54 фронт A: оверлеи перед 01-after-clicks зак
     overlayCloseDeadlineMs: 2000,
     overlayStepWaitMs: 30,
     evaluateTimeoutMs: 1000,
+    captureStabilityWaitMs: 1,
   };
   const layer = (id, closeButtonId) => ({
     id,
@@ -1582,22 +1661,20 @@ test('фаза 54 фронт A: оверлеи перед 01-after-clicks зак
         },
       },
       bringToFront: async () => {},
-      screenshot: async () => {
+      screenshot: async (options) => {
         if (app.overlays.length || behavior.framesStopped) {
           throw new Error('page.screenshot: Timeout 20000ms exceeded.');
         }
+        fs.writeFileSync(options.path, plainPng());
       },
       context: () => ({
         newCDPSession: async () => ({
           send: async (method, params) => {
             app.cdpSends.push({ method, params });
             if (!behavior.cdpWorks) throw new Error('CDP seeded: capture failed');
-            // Минимальный валидный PNG-заголовок + payload.
-            return {
-              data: Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 1]).toString(
-                'base64',
-              ),
-            };
+            // Настоящий PNG: Ф56E стабилизация CDP-кадра сравнивает
+            // пиксели вне масок, заголовка без пикселей мало.
+            return { data: plainPng().toString('base64') };
           },
           detach: async () => {},
         }),
@@ -1668,11 +1745,12 @@ test('фаза 54 фронт A: оверлеи перед 01-after-clicks зак
       ),
       'seeded: незакрывшиеся оверлеи поименно: ' + stuckShot.overlayClose.problems.join(' | '),
     );
-    // Ф55M: второй CDP-захват — проверка оседания растра тем же
-    // путём; байты fake одинаковы, кадр стабилен поименно.
-    assert.equal(stuck.app.cdpSends.length, 2);
+    // Ф56E: повторные CDP-захваты тем же путём доказывают
+    // повторение кадра вне масок: 3 подряд одинаковых.
+    assert.equal(stuck.app.cdpSends.length, 3);
     assert.equal(stuckShot.captureStable, true);
-    assert.equal(stuckShot.captureAttempts, 2);
+    assert.equal(stuckShot.captureAttempts, 3);
+    assert.deepEqual(stuckShot.captureProblems, []);
     for (const send of stuck.app.cdpSends) {
       assert.equal(send.method, 'Page.captureScreenshot');
       assert.equal(send.params.fromSurface, false);
@@ -1887,16 +1965,22 @@ test('Ф55M: захват до оседания растра фона, деко�
     screenshotTimeoutMs: 1000,
     frameTimeoutMs: 50,
     captureStabilityWaitMs: 1,
-    captureStabilityAttempts: 3,
   };
-  const tmpFile = () => path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'f55m-')), 'shot.png');
+  const tmpFile = (name) =>
+    path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'f55m-')), name || 'shot.png');
 
-  // Seeded корень buyer #50: первый захват — промежуточный растр
-  // фонового фото, второй/третий — финальный. Аудит обязан
-  // оставить финальный кадр и назвать стабильность поименно, а
-  // не красный diff против эталона без дефекта продукта.
-  const file1 = tmpFile();
-  const seq1 = ['raster-approx', 'raster-final', 'raster-final'];
+  // Seeded корень buyer #50/#55: первый захват — промежуточный
+  // растр, дальше финальный, часы внутри масок тикают между
+  // захватами. Аудит обязан оставить финальный кадр и назвать
+  // стабильность поименно: тикание часов вне масок не видно и
+  // попытки не съедает, а не красный diff без дефекта продукта.
+  const file1 = tmpFile('screen-main-theme-premium.png');
+  const seq1 = [
+    themedPng({ flip: true }),
+    themedPng({}),
+    themedPng({ clock: true }),
+    themedPng({}),
+  ];
   let calls1 = 0;
   const settling = {
     evaluate: async () => ({ ...frameOk }),
@@ -1912,51 +1996,70 @@ test('Ф55M: захват до оседания растра фона, деко�
     'screenshot screen-main-theme-premium.png',
     opts,
   );
-  assert.equal(fs.readFileSync(file1, 'utf8'), 'raster-final', 'остаётся осевший кадр');
+  assert.ok(fs.readFileSync(file1).equals(seq1[3]), 'остаётся осевший стабильный кадр');
   assert.equal(shot1.captureStable, true);
-  assert.equal(shot1.captureAttempts, 3);
-  assert.equal(calls1, 3);
+  assert.equal(shot1.captureAttempts, 4);
+  assert.equal(calls1, 4);
+  assert.deepEqual(shot1.captureProblems, []);
+  assert.deepEqual(
+    shot1.captureStabilityFacts.map((f) => f.verdict),
+    ['first', 'differs', 'masked-equal', 'masked-equal'],
+  );
   assert.match(A.screenshotDiagnosis(shot1.frame), /captureStable=true/);
+  assert.match(A.screenshotDiagnosis(shot1.frame), /captureChain=\[1:[0-9a-f]{12}:first->/);
   assert.match(A.screenshotDiagnosis(shot1.frame), /bgImagesDecoded=1\/1/);
 
-  // Уже осевший кадр: два одинаковых захвата, третьего нет.
-  const file2 = tmpFile();
+  // Уже осевший кадр: 3 одинаковых подряд вне масок, четвёртого нет.
+  const file2 = tmpFile('00-default-screen.png');
   let calls2 = 0;
   const settled = {
     evaluate: async () => ({ ...frameOk }),
     bringToFront: async () => {},
     screenshot: async (options) => {
-      fs.writeFileSync(options.path, 'raster-final');
+      fs.writeFileSync(options.path, plainPng());
       calls2 += 1;
     },
   };
   const shot2 = await A.screenshotWithNavigationRetry(settled, file2, 'screenshot 00.png', opts);
   assert.equal(shot2.captureStable, true);
-  assert.equal(shot2.captureAttempts, 2);
-  assert.equal(calls2, 2);
+  assert.equal(shot2.captureAttempts, 3);
+  assert.equal(calls2, 3);
 
-  // Seeded никогда не оседает (тикающий обратный отсчёт): цикл
-  // ограничен, остаётся последний кадр, факт поименно false —
-  // не бесконечный захват и не молчаливый PASS.
-  const file3 = tmpFile();
+  // Seeded никогда не оседает вне масок: цикл ограничен максимумом
+  // поименно, остаётся последний кадр-доказательство, проблема
+  // поименно — не бесконечный захват и не молчаливый PASS.
+  const file3 = tmpFile('screen-main-theme-premium.png');
   let calls3 = 0;
   const ticking = {
     evaluate: async () => ({ ...frameOk }),
     bringToFront: async () => {},
     screenshot: async (options) => {
       calls3 += 1;
-      fs.writeFileSync(options.path, 'tick-' + calls3);
+      fs.writeFileSync(options.path, themedPng({ tick: calls3 }));
     },
   };
   const shot3 = await A.screenshotWithNavigationRetry(
     ticking,
     file3,
     'screenshot screen-main-theme-premium.png',
-    opts,
+    { ...opts, captureStabilityAttempts: 4 },
   );
   assert.equal(shot3.captureStable, false);
-  assert.equal(shot3.captureAttempts, 3);
-  assert.equal(fs.readFileSync(file3, 'utf8'), 'tick-3', 'остаётся последний кадр');
+  assert.equal(shot3.captureAttempts, 4);
+  assert.equal(shot3.captureMaxAttempts, 4);
+  assert.ok(
+    fs.readFileSync(file3).equals(themedPng({ tick: 4 })),
+    'остаётся последний кадр-доказательство',
+  );
+  assert.ok(
+    shot3.captureProblems.some(
+      (problem) =>
+        /screen-main-theme-premium\.png: кадр не стабилизировался за 4 захватов/.test(problem) &&
+        /максимум 4/.test(problem) &&
+        /цепочка/.test(problem),
+    ),
+    'seeded проблема поименно: ' + shot3.captureProblems.join(' | '),
+  );
   assert.match(A.screenshotDiagnosis(shot3.frame), /captureStable=false/);
 
   // Статика класса: probe декодирует background-image body
@@ -2062,7 +2165,6 @@ test('Ф56A: заморозка анимаций перед каждым зах�
     screenshotTimeoutMs: 1000,
     frameTimeoutMs: 50,
     captureStabilityWaitMs: 1,
-    captureStabilityAttempts: 3,
     freezeFrameWaitMs: 1,
   };
   const tmpFile = () => path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'f56a-')), 'shot.png');
@@ -2088,7 +2190,7 @@ test('Ф56A: заморозка анимаций перед каждым зах�
     bringToFront: async () => {},
     screenshot: async (options) => {
       app.captures.push(app.phase);
-      fs.writeFileSync(options.path, 'logo-phase-' + app.phase);
+      fs.writeFileSync(options.path, plainPng());
       // Playwright возобновляет анимации после снимка, фаза уходит.
       app.phase += 1750;
     },
@@ -2099,8 +2201,8 @@ test('Ф56A: заморозка анимаций перед каждым зах�
     'screenshot screen-main-theme-premium.png',
     opts,
   );
-  assert.deepEqual(app.captures, [0, 0], 'каждый захват на фазе 0, включая stability-повтор');
-  assert.equal(app.freezeCalls, 2, 'заморозка перед каждым захватом, не один раз');
+  assert.deepEqual(app.captures, [0, 0, 0], 'каждый захват на фазе 0, включая stability-повторы');
+  assert.equal(app.freezeCalls, 3, 'заморозка перед каждым захватом, не один раз');
   assert.equal(shot.captureStable, true);
   assert.deepEqual(shot.animationProblems, []);
   assert.match(
@@ -2129,7 +2231,7 @@ test('Ф56A: заморозка анимаций перед каждым зах�
       return { ...frameOk };
     },
     bringToFront: async () => {},
-    screenshot: async (options) => fs.writeFileSync(options.path, 'phase-unknown'),
+    screenshot: async (options) => fs.writeFileSync(options.path, plainPng()),
   };
   const stuckShot = await A.screenshotWithNavigationRetry(
     stuckWin,
@@ -2153,7 +2255,7 @@ test('Ф56A: заморозка анимаций перед каждым зах�
       return { ...frameOk };
     },
     bringToFront: async () => {},
-    screenshot: async (options) => fs.writeFileSync(options.path, 'phase-unknown'),
+    screenshot: async (options) => fs.writeFileSync(options.path, plainPng()),
   };
   const brokenShot = await A.screenshotWithNavigationRetry(
     brokenWin,
@@ -2311,4 +2413,159 @@ test('Ф56C: плашка #a4Invite перед 00 ждётся видимой и
     'btnWidgetWelcome',
     'a4InviteDismiss',
   ]);
+});
+
+test('Ф56E: кадр обязан повторяться вне масок времени, флип первого кадра не сохраняется (buyer #55)', async () => {
+  const os = require('node:os');
+  const frameOk = {
+    frames: 2,
+    frameWaitMs: 16,
+    visibilityState: 'visible',
+    hasFocus: true,
+    innerWidth: 1008,
+    innerHeight: 681,
+    devicePixelRatio: 1,
+    runningAnimations: 1,
+    overlayIds: [],
+    uiTheme: 'premium',
+    bgImagesDecoded: '1/1',
+  };
+  const opts = { screenshotTimeoutMs: 1000, frameTimeoutMs: 50, captureStabilityWaitMs: 1 };
+  const tmpFile = (name) => path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'f56e-')), name);
+  const seqWin = (seq) => {
+    let calls = 0;
+    return {
+      calls: () => calls,
+      win: {
+        evaluate: async () => ({ ...frameOk }),
+        bringToFront: async () => {},
+        screenshot: async (options) => {
+          fs.writeFileSync(options.path, seq[Math.min(calls, seq.length - 1)]);
+          calls += 1;
+        },
+      },
+    };
+  };
+  const flip = themedPng({ flip: true });
+  const normal = themedPng({});
+  const normalClock = themedPng({ clock: true });
+
+  // Seeded корень buyer #55: флип пережил первые ДВА захвата
+  // (прежняя стабилизация 2 подряд за 300 мс объявляла его
+  // стабильным), затем кадр осел, часы внутри масок тикают.
+  // Сохраняется стабильный нормальный кадр, цепочка поименно.
+  const file1 = tmpFile('screen-main-theme-premium.png');
+  const seeded1 = seqWin([flip, flip, normal, normalClock, normal]);
+  const shot1 = await A.screenshotWithNavigationRetry(
+    seeded1.win,
+    file1,
+    'screenshot screen-main-theme-premium.png',
+    opts,
+  );
+  assert.equal(shot1.captureStable, true);
+  assert.equal(shot1.captureAttempts, 5);
+  assert.equal(seeded1.calls(), 5);
+  assert.ok(fs.readFileSync(file1).equals(normal), 'сохранён стабильный кадр, не флип');
+  assert.deepEqual(shot1.captureProblems, []);
+  assert.deepEqual(
+    shot1.captureStabilityFacts.map((f) => f.verdict),
+    ['first', 'masked-equal', 'differs', 'masked-equal', 'masked-equal'],
+  );
+  assert.ok(shot1.captureStabilityFacts[2].totalL1 > 10000, 'флип виден вне масок поименно');
+  assert.match(A.screenshotDiagnosis(shot1.frame), /captureChain=\[1:[0-9a-f]{12}:first->/);
+  assert.match(A.screenshotDiagnosis(shot1.frame), /:differs\(L1=\d+,плиток=\d+\)/);
+
+  // Seeded вечный флип: максимум попыток поименно (константа
+  // класса), проблема поименно, последний кадр — доказательство.
+  const file2 = tmpFile('screen-main-theme-premium.png');
+  const seeded2 = seqWin([flip, normal, flip, normal, flip, normal, flip, normal]);
+  const shot2 = await A.screenshotWithNavigationRetry(
+    seeded2.win,
+    file2,
+    'screenshot screen-main-theme-premium.png',
+    opts,
+  );
+  assert.equal(shot2.captureStable, false);
+  assert.equal(shot2.captureAttempts, A.CAPTURE_STABILITY_MAX_ATTEMPTS);
+  assert.equal(shot2.captureRequiredConsecutive, A.CAPTURE_STABILITY_REQUIRED_CONSECUTIVE);
+  assert.ok(fs.existsSync(file2), 'кадр-доказательство сохранён');
+  assert.ok(
+    shot2.captureProblems.some(
+      (problem) =>
+        /кадр не стабилизировался за 7 захватов/.test(problem) &&
+        /нужно 3 подряд одинаковых вне масок времени/.test(problem) &&
+        /максимум 7/.test(problem) &&
+        /эталоном не является/.test(problem),
+    ),
+    'seeded вечный флип поименно: ' + shot2.captureProblems.join(' | '),
+  );
+
+  // CDP-запасной захват (кадры стоят): флип первого CDP-кадра,
+  // дальше стабильный — стабилизация тем же путём, метод поименно.
+  const file3 = tmpFile('screen-main-theme-premium.png');
+  const cdpSeq = [flip, normal, normalClock, normal];
+  let cdpCalls = 0;
+  const cdpWin = {
+    evaluate: async () => ({ ...frameOk, frames: 0 }),
+    bringToFront: async () => {},
+    screenshot: async () => {
+      throw new Error('page.screenshot: Timeout 20000ms exceeded.');
+    },
+    context: () => ({
+      newCDPSession: async () => ({
+        send: async () => {
+          const data = cdpSeq[Math.min(cdpCalls, cdpSeq.length - 1)].toString('base64');
+          cdpCalls += 1;
+          return { data };
+        },
+        detach: async () => {},
+      }),
+    }),
+  };
+  const shot3 = await A.screenshotWithNavigationRetry(
+    cdpWin,
+    file3,
+    'screenshot screen-main-theme-premium.png',
+    opts,
+  );
+  assert.equal(shot3.method, 'cdp-fromSurface-false');
+  assert.equal(shot3.captureStable, true);
+  assert.equal(shot3.captureAttempts, 4);
+  assert.equal(cdpCalls, 4);
+  assert.ok(fs.readFileSync(file3).equals(normal), 'CDP: сохранён стабильный кадр, не флип');
+  assert.ok(shot3.captureStabilityFacts.every((f) => f.method === 'cdp-fromSurface-false'));
+
+  // Не декодируемый кадр: повторение недоказано поименно, а не
+  // стабильность по сырым байтам одинакового мусора.
+  const file4 = tmpFile('screen-main-theme-premium.png');
+  const seeded4 = seqWin([Buffer.from('not-a-png')]);
+  const shot4 = await A.screenshotWithNavigationRetry(
+    seeded4.win,
+    file4,
+    'screenshot screen-main-theme-premium.png',
+    { ...opts, captureStabilityAttempts: 3 },
+  );
+  assert.equal(shot4.captureStable, false);
+  assert.deepEqual(
+    shot4.captureStabilityFacts.map((f) => f.verdict),
+    ['undecodable', 'undecodable', 'undecodable'],
+  );
+  assert.ok(shot4.captureProblems.some((problem) => /undecodable/.test(problem)));
+
+  // Статика класса: маски/aa из screenshot-diff (одна копия масок
+  // на стабилизацию и diff-гейт), сырой байтовый хэш не сравнивает,
+  // проблемы стабилизации у всех вызывающих, факты в отчёте.
+  assert.match(auditSrc, /require\('\.\/screenshot-diff\.cjs'\)/);
+  assert.ok(!/fileHash/.test(auditSrc), 'сырой байтовый хэш стабилизации убран');
+  assert.ok(
+    (auditSrc.match(/captureProblems \|\| \[\]/g) || []).length >= 4,
+    'проблемы стабилизации у всех вызывающих поименно',
+  );
+  assert.match(auditSrc, /captureShots/);
+  assert.match(auditSrc, /fixtureCaptureShots/);
+  assert.equal(A.CAPTURE_STABILITY_REQUIRED_CONSECUTIVE, 3);
+  assert.equal(A.CAPTURE_STABILITY_MAX_ATTEMPTS, 7);
+  assert.equal(A.CAPTURE_STABILITY_WAIT_MS, 500);
+  for (const f of [file1, file2, file3, file4])
+    fs.rmSync(path.dirname(f), { recursive: true, force: true });
 });

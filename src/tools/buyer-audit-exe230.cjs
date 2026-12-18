@@ -136,6 +136,28 @@
 // кадра не кликает. Не появилась за дедлайн — проблема поименно
 // с диагнозом в отчёте, кадр всё равно снимается
 // доказательством, а не тихим снимком гонки.
+// Фаза 56 фронт E (buyer #55, голова 8ee562f): аудит ok=true,
+// windows-2022 зелёный целиком, windows-2025 красный только
+// screen-main-theme-premium.png — screenshot-diff L1 вне логотипа
+// 109694, плиток 1921, визуально кадр равен эталону buyer #53
+// кроме часов, diff на текстовых строках y352-448: растровый флип
+// шрифта/композитора первого тематического кадра. Стабилизация
+// фронта M сравнивала СЫРЫЕ байты PNG максимум 3 захватов с
+// паузой 300 мс и требовала 2 одинаковых подряд: флип, переживший
+// первые два захвата внутри одной секунды, объявлялся стабильным,
+// а тикающие часы/обратный отсчёт внутри кадра, наоборот, ломали
+// байтовое равенство осевшего кадра и съедали попытки. Теперь
+// захват классом обязан повторяться ВНЕ масок времени
+// (screenshot-diff maskedSha256/aaCompare, те же маски и те же
+// aa-пороги, что у diff-гейта, пороги не ослаблены): стабилен —
+// CAPTURE_STABILITY_REQUIRED_CONSECUTIVE подряд одинаковых вне
+// масок, максимум CAPTURE_STABILITY_MAX_ATTEMPTS захватов с
+// паузой поименно, сохраняется стабильный (последний) кадр,
+// цепочка попыток с хэшами и вердиктами — в диагнозе и отчёте.
+// Не стабилизировалось за максимум — проблема поименно у
+// вызывающего, последний кадр сохраняется доказательством, а не
+// тихим эталоном. CDP-запасной захват стабилизируется тем же
+// путём, что первый. Продукт и эталоны не меняются.
 // Фаза 1: свежий профиль, дефолты БЕЗ предвключения (урок 2.2.6),
 // welcome + настройки ключей/лицензии + инвентарь каждой контролы
 // (клик по безопасным; опасные — честный skipped-danger, не PASS).
@@ -154,6 +176,25 @@ const path = require('node:path');
 const config = require('./playwright.electron230.config.cjs');
 const { checkEnvironment } = require('./pe2e230-electron-smoke.cjs');
 const { writeFixtureProfile } = require('./buyer-audit-fixture230.cjs');
+// Ф56E: маски времени и aa-бюджет — из screenshot-diff.cjs, того
+// же модуля, что судит кадры против эталонов: стабилизация и
+// diff-гейт обязаны видеть одно и то же «вне масок времени», а не
+// две расходящиеся копии масок. tools/ в asar не пакуются
+// (build.files — только продуктовый код), require внутри tools
+// упаковки не требует; buyer-audit-etalons-accept.cjs уже
+// требует этот модуль так же.
+const { describe: describeScreenshot, aaCompare } = require('./screenshot-diff.cjs');
+// Ф56E поименно: сколько подряд одинаковых вне масок кадров =
+// стабильный снимок, максимум захватов и пауза между ними.
+// 3 подряд с паузой 500 мс = повторение на отрезке >=1 с:
+// флип первого тематического кадра buyer #55 пережил 2 захвата
+// за 300 мс, отрезок короче секунды его не ловит. Максимум 7 =
+// отрезок до 3 с пауз: флип первых двух кадров (F,F,N,N,N)
+// успевает осесть и доказать повторение, вечный флип упирается
+// в максимум поименно, а не в бесконечный цикл.
+const CAPTURE_STABILITY_REQUIRED_CONSECUTIVE = 3;
+const CAPTURE_STABILITY_MAX_ATTEMPTS = 7;
+const CAPTURE_STABILITY_WAIT_MS = 500;
 // Кнопки, которые аудит не нажимает: разрушительные/внешние/платёжные.
 // Попадание сюда — не PASS, а явный skipped-danger в отчёте.
 // Фаза 44 фронт B: корень cancelled buyer-audit #30 — job timeout
@@ -404,6 +445,26 @@ async function screenshotFrameProbeInPage(timeoutMs) {
     bgImagesDecoded,
   };
 }
+// Ф56E: цепочка попыток стабилизации одной строкой для диагноза:
+// номер захвата, короткий maskedSha256 вне масок времени и
+// вердикт против предыдущего кадра поименно (masked-equal /
+// aa-only / differs с L1 и плитками / undecodable / unreadable).
+function captureStabilityChain(facts) {
+  if (!Array.isArray(facts) || !facts.length) return '?';
+  return facts
+    .map(
+      (f) =>
+        f.attempt +
+        ':' +
+        (f.maskedSha256 ? f.maskedSha256.slice(0, 12) : 'нет') +
+        ':' +
+        f.verdict +
+        (f.verdict === 'differs' || f.verdict === 'aa-only'
+          ? '(L1=' + f.totalL1 + ',плиток=' + f.changedTiles + ')'
+          : ''),
+    )
+    .join('->');
+}
 function screenshotDiagnosis(frame) {
   if (!frame || typeof frame !== 'object') return 'frame-probe не получен';
   return (
@@ -441,6 +502,9 @@ function screenshotDiagnosis(frame) {
     (frame.captureStable ?? '?') +
     ' captureAttempts=' +
     (frame.captureAttempts ?? '?') +
+    ' captureChain=[' +
+    captureStabilityChain(frame.captureStabilityFacts) +
+    ']' +
     ' animationFreeze=' +
     animationFreezeDiagnosis(frame.animationFreeze)
   );
@@ -898,25 +962,64 @@ async function screenshotWithNavigationRetry(win, file, label, opts) {
   const o = opts || {};
   const shotTimeoutMs = o.screenshotTimeoutMs ?? 20000;
   const frameTimeoutMs = o.frameTimeoutMs ?? 3000;
-  // Фаза 55 фронт M (buyer #50): один захват может поймать
-  // промежуточный растр фонового фото (см. bgImagesDecoded в
-  // frame-probe) — кадр честный, но не финальный, diff против
-  // эталона красный без дефекта продукта. Классом для всех
-  // снимков: захват повторяется с паузой, пока два соседних
-  // кадра не станут байт-в-байт одинаковы (растр осел), максимум
-  // captureStabilityAttempts захватов; не осел (тикающие часы
-  // обратного отсчёта на тематических кадрах) — остаётся
-  // последний кадр, факт captureStable=false поименно в диагнозе,
-  // не молчаливый PASS и не бесконечный цикл. Файл не читается
-  // (fake в тестах) — стабильность неизвестна, один захват.
-  const stabilityAttempts = o.captureStabilityAttempts ?? 3;
-  const stabilityWaitMs = o.captureStabilityWaitMs ?? 300;
-  const fileHash = () => {
+  // Фаза 55 фронт M (buyer #50) + фаза 56 фронт E (buyer #55):
+  // один захват может поймать промежуточный растр (фон buyer #50,
+  // шрифт/композитор первого тематического кадра buyer #55) —
+  // кадр честный, но не финальный, diff против эталона красный
+  // без дефекта продукта. Классом для всех снимков: захват
+  // повторяется с паузой, пока кадр не повторится вне масок
+  // времени requiredConsecutive раз подряд (maskedSha256 равен,
+  // либо разница только в aa-бюджете diff-гейта — те же пороги
+  // screenshot-diff, не ослаблены), максимум maxAttempts
+  // захватов поименно. Сырые байты не сравниваются: часы и
+  // обратный отсчёт внутри кадра тикают между захватами и
+  // ломали байтовое равенство осевшего кадра, а флип внутри
+  // одной секунды байтово «стабилизировался». Не повторился за
+  // максимум — captureProblems поименно вызывающему, последний
+  // кадр остаётся доказательством; не декодируется/не читается
+  // — тоже поименно, повторение недоказано, а не PASS.
+  const stabilityMaxAttempts = Math.max(
+    2,
+    Math.round(o.captureStabilityAttempts ?? CAPTURE_STABILITY_MAX_ATTEMPTS),
+  );
+  const stabilityRequired = Math.max(
+    2,
+    Math.min(
+      stabilityMaxAttempts,
+      Math.round(o.captureStabilityRequired ?? CAPTURE_STABILITY_REQUIRED_CONSECUTIVE),
+    ),
+  );
+  const stabilityWaitMs = o.captureStabilityWaitMs ?? CAPTURE_STABILITY_WAIT_MS;
+  const shotName = path.basename(file);
+  // Подпись кадра вне масок времени по имени файла (маски
+  // screenshot-diff привязаны к имени снимка). null-подпись =
+  // повторение этим захватом не доказать поименно.
+  const captureSignature = () => {
+    let buf;
     try {
-      return crypto.createHash('sha256').update(fs.readFileSync(file)).digest('hex');
+      buf = fs.readFileSync(file);
     } catch (_) {
-      return null;
+      return { signature: null, verdict: 'unreadable' };
     }
+    const signature = describeScreenshot(buf, shotName);
+    if (!signature.maskedSha256 || !signature.aaRef)
+      return { signature: null, verdict: 'undecodable' };
+    return { signature, verdict: null };
+  };
+  // Вердикт текущего кадра против предыдущего вне масок времени.
+  const compareSignatures = (prev, cur) => {
+    if (!prev || !cur) return { verdict: cur ? 'prev-unproven' : 'unproven', equal: false };
+    if (prev.maskedSha256 === cur.maskedSha256)
+      return { verdict: 'masked-equal', equal: true, totalL1: 0, changedTiles: 0 };
+    const aa = aaCompare(cur, prev, shotName);
+    if (!aa) return { verdict: 'aa-uncomparable', equal: false };
+    return {
+      verdict: aa.aaOnly ? 'aa-only' : 'differs',
+      equal: aa.aaOnly,
+      totalL1: aa.totalL1,
+      changedTiles: aa.changedTiles,
+      maxTileChannel: aa.maxTileChannel,
+    };
   };
   const captureOnce = async (attempt) => {
     let frame = null;
@@ -1006,15 +1109,26 @@ async function screenshotWithNavigationRetry(win, file, label, opts) {
   };
   // Повторный захват тем же путём, что первый (playwright/CDP),
   // без нового frame-probe: probe уже доказал состояние, здесь
-  // доказывается только оседание растра. Timeout повторного
-  // захвата — честная ошибка попытки с диагнозом, как первый.
+  // доказывается только повторение кадра вне масок времени.
+  // Timeout повторного захвата — честная ошибка попытки с
+  // диагнозом, как первый. Сохраняется последний снятый кадр:
+  // при стабильности это повторяющийся кадр, при вечном флипе —
+  // кадр-доказательство к проблеме поименно.
   const stabilizeCapture = async (first) => {
-    let prevHash = fileHash();
-    let captures = 1;
-    let stable = prevHash === null ? null : false;
     const animationProblems = [...(first.animationProblems || [])];
     let animationFreeze = first.animationFreeze || null;
-    while (prevHash !== null && captures < stabilityAttempts) {
+    const facts = [];
+    let prev = captureSignature();
+    facts.push({
+      attempt: 1,
+      method: first.method,
+      maskedSha256: prev.signature ? prev.signature.maskedSha256 : null,
+      verdict: prev.signature ? 'first' : prev.verdict,
+    });
+    let captures = 1;
+    let consecutive = prev.signature ? 1 : 0;
+    let stable = consecutive >= stabilityRequired;
+    while (!stable && captures < stabilityMaxAttempts) {
       await new Promise((resolve) => setTimeout(resolve, stabilityWaitMs));
       // Фаза 56 фронт A (buyer #51): повторный захват — снова
       // заморозка. Playwright после предыдущего снимка возобновил
@@ -1049,21 +1163,54 @@ async function screenshotWithNavigationRetry(win, file, label, opts) {
         throw err;
       }
       captures += 1;
-      const hash = fileHash();
-      if (hash !== null && hash === prevHash) {
-        stable = true;
-        break;
-      }
-      prevHash = hash;
+      const cur = captureSignature();
+      const compared = cur.signature
+        ? compareSignatures(prev.signature, cur.signature)
+        : { verdict: cur.verdict, equal: false };
+      facts.push({
+        attempt: captures,
+        method: first.method,
+        maskedSha256: cur.signature ? cur.signature.maskedSha256 : null,
+        verdict: compared.verdict,
+        totalL1: compared.totalL1 ?? null,
+        changedTiles: compared.changedTiles ?? null,
+        maxTileChannel: compared.maxTileChannel ?? null,
+      });
+      consecutive = compared.equal ? consecutive + 1 : cur.signature ? 1 : 0;
+      prev = cur;
+      stable = consecutive >= stabilityRequired;
     }
+    const captureProblems = stable
+      ? []
+      : [
+          label +
+            ': кадр не стабилизировался за ' +
+            captures +
+            ' захватов (нужно ' +
+            stabilityRequired +
+            ' подряд одинаковых вне масок времени, максимум ' +
+            stabilityMaxAttempts +
+            ', пауза ' +
+            stabilityWaitMs +
+            'мс, метод ' +
+            first.method +
+            '): цепочка ' +
+            captureStabilityChain(facts) +
+            ' — последний кадр сохранён доказательством, эталоном не является',
+        ];
     if (first.frame && typeof first.frame === 'object') {
       first.frame.captureStable = stable;
       first.frame.captureAttempts = captures;
+      first.frame.captureStabilityFacts = facts;
     }
     return {
       ...first,
       captureStable: stable,
       captureAttempts: captures,
+      captureRequiredConsecutive: stabilityRequired,
+      captureMaxAttempts: stabilityMaxAttempts,
+      captureStabilityFacts: facts,
+      captureProblems,
       animationFreeze,
       animationProblems,
     };
@@ -3966,6 +4113,22 @@ async function runInventory(win, opts) {
   return { controls: [...rowsByKey.values()], problems, navigations, recovery };
 }
 
+// Ф56E: факты стабилизации одного снимка для отчёта поименно —
+// метод, стабильность, число захватов и цепочка попыток; по ним
+// видно, был ли флип и на каком захвате кадр осел, без догадок по
+// одному финальному PNG.
+function captureShotFacts(file, shot) {
+  return {
+    file,
+    method: shot.method || null,
+    captureStable: shot.captureStable ?? null,
+    captureAttempts: shot.captureAttempts ?? null,
+    captureRequiredConsecutive: shot.captureRequiredConsecutive ?? null,
+    captureMaxAttempts: shot.captureMaxAttempts ?? null,
+    captureStabilityFacts: shot.captureStabilityFacts || [],
+  };
+}
+
 // С12: второй запуск — синтетический профиль без ключа (фикстура
 // buyer-audit-fixture230): матрица экранов×тем + DOM-пробник каждого
 // снимка. Отсутствующая обязательная вкладка = проблема аудита.
@@ -3976,6 +4139,7 @@ async function runFixturePhase(deps, env, outDir, problems) {
   let completed = false;
   let result = null;
   const screenshots = [];
+  const captureShots = [];
   const domProbes = [];
   try {
     const launched = await launchApp(deps, env, profile.dir, outDir, 'fixture');
@@ -4057,9 +4221,13 @@ async function runFixturePhase(deps, env, outDir, problems) {
               'fixture screenshot ' + shot.file,
             );
             screenshots.push(shot.file);
+            captureShots.push(captureShotFacts(shot.file, fixtureShot));
             // Фаза 56 (buyer #51): не замёрзшая анимация — проблема
             // поименно, а не красный diff фазы логотипа.
             problems.push(...(fixtureShot.animationProblems || []));
+            // Ф56E: не стабилизировавшийся кадр — проблема поименно,
+            // кадр-доказательство уже сохранён захватом.
+            problems.push(...(fixtureShot.captureProblems || []));
           } catch (err) {
             problems.push(...(err.auditAnimationProblems || []));
             problems.push(
@@ -4081,7 +4249,7 @@ async function runFixturePhase(deps, env, outDir, problems) {
       }
     }
     completed = true;
-    result = { state, screenshots, domProbes, keyBannerWait };
+    result = { state, screenshots, captureShots, domProbes, keyBannerWait };
     return result;
   } finally {
     if (app) {
@@ -4182,6 +4350,7 @@ async function runAudit(env, opts) {
     }
     writeProgress(outDir, 'fresh:first-screenshot');
     const screenshots = [];
+    const captureShots = [];
     if (outDir) {
       try {
         const defaultShot = await screenshotWithNavigationRetry(
@@ -4190,7 +4359,9 @@ async function runAudit(env, opts) {
           'screenshot 00-default-screen.png',
         );
         screenshots.push('00-default-screen.png');
+        captureShots.push(captureShotFacts('00-default-screen.png', defaultShot));
         problems.push(...(defaultShot.animationProblems || []));
+        problems.push(...(defaultShot.captureProblems || []));
       } catch (err) {
         problems.push(...(err.auditAnimationProblems || []));
         problems.push(
@@ -4276,7 +4447,9 @@ async function runAudit(env, opts) {
               'screenshot ' + shot.file,
             );
             screenshots.push(shot.file);
+            captureShots.push(captureShotFacts(shot.file, settingsShot));
             problems.push(...(settingsShot.animationProblems || []));
+            problems.push(...(settingsShot.captureProblems || []));
           } catch (err) {
             problems.push(...(err.auditAnimationProblems || []));
             problems.push(
@@ -4340,6 +4513,7 @@ async function runAudit(env, opts) {
           { closeOverlaysBeforeCapture: true },
         );
         screenshots.push('01-after-clicks.png');
+        captureShots.push(captureShotFacts('01-after-clicks.png', shot));
         afterClicksScreenshot = {
           method: shot.method,
           attempts: shot.attempts,
@@ -4351,6 +4525,7 @@ async function runAudit(env, opts) {
         };
         if (shot.overlayClose) problems.push(...shot.overlayClose.problems);
         problems.push(...(shot.animationProblems || []));
+        problems.push(...(shot.captureProblems || []));
         if (shot.method !== 'playwright') {
           console.log(
             '[BUYER-AUDIT] 01-after-clicks снят методом ' +
@@ -4382,6 +4557,7 @@ async function runAudit(env, opts) {
       headerBrandWait,
       invitePlaqueWait,
       screenshots,
+      captureShots,
       afterClicksScreenshot,
       domProbes,
       problems,
@@ -4421,6 +4597,7 @@ async function runAudit(env, opts) {
     report.fixtureKeyBannerWait = fixture.keyBannerWait || null;
     report.fixtureProfileEvidence = fixture.profileEvidence || null;
     report.screenshots.push(...fixture.screenshots);
+    report.fixtureCaptureShots = fixture.captureShots || [];
     report.domProbes.push(...fixture.domProbes);
     report.ok = summary.ok && problems.length === 0;
     if (outDir)
@@ -4546,6 +4723,11 @@ module.exports = {
   withNavigationRetry,
   evaluateWithNavigationRetry,
   screenshotWithNavigationRetry,
+  captureStabilityChain,
+  captureShotFacts,
+  CAPTURE_STABILITY_REQUIRED_CONSECUTIVE,
+  CAPTURE_STABILITY_MAX_ATTEMPTS,
+  CAPTURE_STABILITY_WAIT_MS,
   screenshotFrameProbeInPage,
   screenshotDiagnosis,
   freezeAnimationsInPage,
