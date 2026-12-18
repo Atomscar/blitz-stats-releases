@@ -40,7 +40,7 @@ const {
   resolveSymlinkTargetAsync,
 } = require('./atomic-write-core.js');
 
-// Синхронная атомарная запись. data — string|Buffer. opts: { retries=3, mode=0o600, onFallback(err) } retryDelayMs в синхронном пути НЕ
+// Синхронная атомарная запись. data — string|Buffer. opts: { retries=3, mode=0o600, onFallback(err), onSyncRetryWait(ms) } retryDelayMs в синхронном пути НЕ
 // применяется: спать в main нельзя (ПАТ №3), ретраи rename идут сразу; кому нужна пауза — async-версия. Бросает только если не удалось ни
 // атомарно, ни fallback'ом; при провале fallback tmp с новыми данными сохранён (ПАТ №2).
 function assertFilePath(filePath) {
@@ -234,6 +234,19 @@ function writeAtomicSync(fsImpl, filePath, data, opts) {
       lastErr = e;
       if (!isRetryableRenameError(e) || attempt === retries) break;
       // Без паузы: синхронный sleep блокирует UI и тик 1 с (ПАТ №3).
+      // Ф56R: шов только сообщает запрошенное ожидание ретрая (0 мс) и
+      // поведение не меняет: тест меряет число/длительности пауз, а не
+      // wall-clock всей записи (fsync под нагрузкой CI дал ложные 130 мс
+      // при нулевом сне, unit #81). Возврат сна обязан обновить это
+      // значение — тогда тест краснеет детерминированно.
+      if (typeof o.onSyncRetryWait === 'function') {
+        try {
+          o.onSyncRetryWait(0);
+        } catch (_e) {
+          // Наблюдатель не должен ломать саму запись.
+          if (globalThis.__blitzNoteSwallowed) globalThis.__blitzNoteSwallowed(_e);
+        }
+      }
     }
   }
   // Rename не прошёл (файл держит антивирус и т.п.): честный fallback — прямая запись, как до 2.2.7, но с уведомлением вызывающего и с

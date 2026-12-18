@@ -132,6 +132,7 @@ test('ПАТ-2 краш-точка fallback: прямая запись упал�
 
 test('ПАТ-3 синхронные ретраи rename не блокируют main (2 EPERM, дефолтные настройки)', () => {
   const d = tmpdir();
+  const realAtomicsWait = Atomics.wait;
   try {
     const p = path.join(d, 'store.json');
     let n = 0;
@@ -141,22 +142,34 @@ test('ПАТ-3 синхронные ретраи rename не блокируют 
       if (n <= 2) throw err('EPERM');
       return fs.renameSync(a, b);
     };
-    // П9: порог 50 мс не поднят. Один замер wall-clock под параллельной
-    // нагрузкой меряет планировщик ОС, а не код (флак ПАТ-3). Старый код
-    // спал ~150 мс детерминированно в КАЖДОМ запуске, поэтому минимум из
-    // трёх прогонов его по-прежнему ловит, а единичный хиккап планировщика
-    // тест не роняет.
-    let best = Infinity;
-    for (let run = 0; run < 3; run += 1) {
-      n = 0;
-      const t0 = Date.now();
-      const r = AtomicWrite.writeAtomicSync(flakyFs, p, 'DATA');
-      best = Math.min(best, Date.now() - t0);
-      assert.equal(r.atomic, true);
-      assert.equal(r.attempts, 3);
+    // Ф56R: wall-clock всей записи меряет не сон, а fsync и планировщик
+    // раннера — unit #81 дал мин. из 3 = 130 мс при нулевом сне в коде
+    // (порог был 120, старый сон ~150). Меряем через швы, детерминированно
+    // и строже прежнего порога: каждое запрошенное ожидание ретрая
+    // поименно равно 0, а Atomics.wait (механизм старого сна) не вызван
+    // ни разу и ни на какую длительность. Возврат сна любым из двух путей
+    // краснит тест всегда, а не по нагрузке CI.
+    const waits = [];
+    const atomicsWaits = [];
+    Atomics.wait = (...args) => {
+      atomicsWaits.push(args[3]);
+      return 'timed-out';
+    };
+    let r;
+    try {
+      r = AtomicWrite.writeAtomicSync(flakyFs, p, 'DATA', {
+        onSyncRetryWait: (ms) => waits.push(ms),
+      });
+    } finally {
+      Atomics.wait = realAtomicsWait;
     }
-    assert.ok(best < 120, 'блокировка main (мин. из 3) ' + best + ' мс (было ~150 мс сна)');
+    assert.equal(r.atomic, true);
+    assert.equal(r.attempts, 3);
+    assert.deepEqual(waits, [0, 0], 'оба ретрая поименно без паузы (было ~150 мс сна)');
+    assert.deepEqual(atomicsWaits, [], 'Atomics.wait в синхронном пути не вызывался');
+    assert.equal(fs.readFileSync(p, 'utf8'), 'DATA');
   } finally {
+    Atomics.wait = realAtomicsWait;
     cleanup(d);
   }
 });

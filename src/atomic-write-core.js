@@ -698,6 +698,7 @@ function snapshotOpts(opts) {
     onFallback: get('onFallback'),
     seqGuard: get('seqGuard'),
     retryDelayMs: get('retryDelayMs'),
+    onSyncRetryWait: get('onSyncRetryWait'), // Ф56R шов ПАТ-3
   };
   const carried = get('__getterError'); // снимок снимка флаг не теряет
   if (getterError || carried) out.__getterError = getterError || carried;
