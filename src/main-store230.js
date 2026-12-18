@@ -247,7 +247,7 @@ function assignStoreSafe(target, src) {
           let fv; try { fv = val[f]; } catch (e) { noteSwallowedError(e); fv = null; } /* DH0026D17-ZLA03 */
           let entries = null;
           try { entries = fv && typeof fv === 'object' && !Array.isArray(fv) ? Object.entries(fv) : null; } catch (e) { noteSwallowedError(e); entries = null; }
-          const smallEntries = entries && entries.length > 1 && entries.every(([ek, ev]) => {
+          const smallEntries = entries && entries.length > 1 && entries.every(([_ek, ev]) => {
             try { return Buffer.byteLength(JSON.stringify(ev) || '') <= 16384; } catch (e) { noteSwallowedError(e); return false; }
           });
           if (!smallEntries) { delete val[f]; fieldBytes.delete(f); warn('field-quarantined:' + k + '.' + f); continue; }
@@ -855,7 +855,7 @@ function migrateStore(s) {
         if (!plainZKN(map)) return {}; /* DH0026D17-ZLA01 битый тип карты — пустая карта, не мусор */
         const out = {}; const canonSeen = new Set();
         for (const k of Object.keys(map)) { const ck = canonKeyZKN(k); if (ck === k) { out[ck] = map[k]; canonSeen.add(ck); } }
-        for (const k of Object.keys(map)) { const ck = canonKeyZKN(k); if (ck === k) continue; if (!(ck in out)) { out[ck] = map[k]; continue; } let merged = mergeZKN(out[ck], map[k]); if (quests && plainZKN(merged)) { const a = plainZKN(out[ck]) ? out[ck] : {}; const b = plainZKN(map[k]) ? map[k] : {}; if (Array.isArray(a.unlocked) || Array.isArray(b.unlocked)) merged.unlocked = [...new Set([...(Array.isArray(b.unlocked) ? b.unlocked : []), ...(Array.isArray(a.unlocked) ? a.unlocked : [])])]; const obs = Math.max(typeof a.observed === 'number' ? a.observed : 0, typeof b.observed === 'number' ? b.observed : 0); if (obs) merged.observed = obs; if (a.seeded === true || b.seeded === true) merged.seeded = true; } out[ck] = merged; }
+        for (const k of Object.keys(map)) { const ck = canonKeyZKN(k); if (ck === k) continue; if (!(ck in out)) { out[ck] = map[k]; continue; } const merged = mergeZKN(out[ck], map[k]); if (quests && plainZKN(merged)) { const a = plainZKN(out[ck]) ? out[ck] : {}; const b = plainZKN(map[k]) ? map[k] : {}; if (Array.isArray(a.unlocked) || Array.isArray(b.unlocked)) merged.unlocked = [...new Set([...(Array.isArray(b.unlocked) ? b.unlocked : []), ...(Array.isArray(a.unlocked) ? a.unlocked : [])])]; const obs = Math.max(typeof a.observed === 'number' ? a.observed : 0, typeof b.observed === 'number' ? b.observed : 0); if (obs) merged.observed = obs; if (a.seeded === true || b.seeded === true) merged.seeded = true; } out[ck] = merged; }
         const keys = Object.keys(out);
         if (keys.length > cap) {
           const ranked = keys.map((k, i) => [k, stampZKN(out[k]), i]).sort((a, b) => (a[0] === curKeyZKN ? -1 : b[0] === curKeyZKN ? 1 : b[1] - a[1] || b[2] - a[2]));

@@ -189,7 +189,7 @@ function scrubSecretText(v) {
   };
   out = out.replace(
     /([A-Za-z\u0400-\u04ff0-9_-]{1,64})(\s*(?:[:=]|\bis\b)\s*)("[^"]*"|'[^']*'|[^\s"',;&}]+)/gi,
-    (m, label, sep, val) => {
+    (m, label, sep, _val) => {
       const folded = label
         .toLowerCase()
         .split('')

@@ -253,7 +253,7 @@
     const avg = isObj(get(c, 'averages')) ? c.averages : {};
     const members = get(c, 'members');
     // DH1609-KA02: пробельные tag/name — «—»/null, дробные участники не округляются в факт, будущая дата — не факт.
-    const cleanCardText = (v, cap) =>
+    const cleanCardText = (v, _cap) =>
       typeof v === 'string'
         ? v
             .replace(

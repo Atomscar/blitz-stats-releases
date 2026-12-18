@@ -136,7 +136,7 @@
           var offscreen = canvas.transferControlToOffscreen();
           worker.postMessage({ canvas: offscreen }, [offscreen]);
         };
-        worker.fire = function fireWorker(options, size, done) {
+        worker.fire = function fireWorker(options, _size, done) {
           if (prom) {
             try {
               execute(options, null);

@@ -11,7 +11,7 @@ function initCrashReporter(app) {
     extra: { version: app.getVersion() },
   });
   // Нативный краш renderer-процесса — тоже в лог, а не молча.
-  app.on('render-process-gone', (_e, webContents, details) => {
+  app.on('render-process-gone', (_e, _webContents, details) => {
     try {
       console.error('[crash] render-process-gone:', details.reason, 'exitCode:', details.exitCode);
     } catch (_) {

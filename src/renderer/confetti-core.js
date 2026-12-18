@@ -312,9 +312,9 @@
         }
         return {
           addFettis: () =>
-            promise((resolve, reject) => reject(new Error('confetti: no 2d context'))),
+            promise((_resolve, reject) => reject(new Error('confetti: no 2d context'))),
           canvas: canvas,
-          promise: promise((resolve, reject) => reject(new Error('confetti: no 2d context'))),
+          promise: promise((_resolve, reject) => reject(new Error('confetti: no 2d context'))),
           reset: noop,
         };
       }

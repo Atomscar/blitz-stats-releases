@@ -26,9 +26,7 @@
     if (/(?<![A-Za-zА-Яа-яЁё])(?:nan|infinity|inf)(?![A-Za-z])|∞/i.test(t))
       return { ok: false, reason: 'nan-number' };
     var eqNumR = '(\\d{1,3}(?:[ \\u00a0]\\d{3})+|\\d+(?:[.,]\\d+)?)';
-    var eqValR = function (s) {
-      return parseFloat(s.replace(/[ \u00a0]/g, '').replace(',', '.'));
-    };
+    var eqValR = (s) => parseFloat(s.replace(/[ \u00a0]/g, '').replace(',', '.'));
     var eqResR = [
       new RegExp(
         eqNumR +

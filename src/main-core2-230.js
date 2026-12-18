@@ -220,7 +220,7 @@ function coalesceSearch(map, fn, q, region, keyGen, kind) { // П23BO-FX05: kind
       if (qDispSH) {
         // П30ZBE01: замена функцией — $&/$'/$$ в запросе дословны,
         // строковая замена искажала сообщение.
-        const substSH = (m, a, b) => a + qDispSH + b;
+        const substSH = (_m, a, b) => a + qDispSH + b;
         out.message = out.message
           .replace(/(не начинается с «)[^»]*(»)/, substSH)
           .replace(/(названия или тега с «)[^»]*(»)/, substSH);

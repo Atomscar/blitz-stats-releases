@@ -59,11 +59,11 @@ function normalizeErrorMessage(message, liveSecrets) {
   out = out
     .replace(
       /\b(http(?:\/\d(?:\.\d)?)?|status(?: code)?|error code|code|код(?: ошибки)?|ошибка|статус)\s*[:=#]?\s*([1-5]\d\d)\b/g,
-      (m, label, digits) => keepCodeZF07(label, digits),
+      (_m, label, digits) => keepCodeZF07(label, digits),
     )
     .replace(
       /\b([1-5]\d\d)\s+(internal server error|not found|forbidden|unauthorized|bad gateway|service unavailable|too many requests|bad request|conflict|gone|unprocessable entity|gateway timeout|method not allowed|not acceptable|request timeout|length required|precondition failed|payload too large|unsupported media type|not implemented|http version not supported)\b/g,
-      (m, digits, phrase) => keepCodeZF07(phrase, digits),
+      (_m, digits, phrase) => keepCodeZF07(phrase, digits),
     );
   out = out.replace(/\b\d+(?:[.,]\d+)?\b/g, '#');
   out = out.replace(/\s+/g, ' ').trim();

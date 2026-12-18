@@ -363,7 +363,7 @@
             var dmgDoneLB = pendingLB.baseDamage == null || ppLB.avgDamage != null;
             // biome-ignore format: компактно (лимит строк модуля)
             var impossibleLB = (s.wins != null && pendingLB.baseWins != null && ppLB.wins == null) || (s.damage != null && pendingLB.baseDamage != null && ppLB.avgDamage == null);
-            if (impossibleLB) { pendingLB.parts.forEach(function (pt) { points.push(pt); }); pendingLB = null; }
+            if (impossibleLB) { pendingLB.parts.forEach((pt) => { points.push(pt); }); pendingLB = null; }
             else if (winsDoneLB && dmgDoneLB) { points.push(ppLB); pendingLB = null; }
           }
 
@@ -378,7 +378,7 @@
     // П28LB28-LH05: хвост с невозвращённым счётчиком — части как есть,
     // если ни один итог не разрешился; разрешённый итог не теряется.
     // biome-ignore format: компактно (лимит строк модуля)
-    if (pendingLB) { if (pendingLB.point.wins != null || pendingLB.point.avgDamage != null) points.push(pendingLB.point); else pendingLB.parts.forEach(function (pt) { points.push(pt); }); pendingLB = null; }
+    if (pendingLB) { if (pendingLB.point.wins != null || pendingLB.point.avgDamage != null) points.push(pendingLB.point); else pendingLB.parts.forEach((pt) => { points.push(pt); }); pendingLB = null; }
     if (points.length < 1)
       return {
         available: false,
@@ -415,7 +415,7 @@
   }
   // FP03-230: краевая честность процента эволюции, как основной pct:
 // 99,999 не печатается «100,00%», 0,001 — не «0,00%» (ровно 100/0 — честно).
-  var normLangZLV0144 = function (v) { var l = typeof v === 'string' ? v.trim().toLowerCase().split(/[-_]/)[0] : ''; return l === 'ua' ? 'uk' : l === 'en' || l === 'uk' || l === 'ru' ? l : 'ru'; }; // ПDH0144D17-ZLV02
+  var normLangZLV0144 = (v) => { var l = typeof v === 'string' ? v.trim().toLowerCase().split(/[-_]/)[0] : ''; return l === 'ua' ? 'uk' : l === 'en' || l === 'uk' || l === 'ru' ? l : 'ru'; }; // ПDH0144D17-ZLV02
   function evoPct(v, lang) { lang = normLangZLV0144(lang);
     // ПDH0849-WO01 класс: десятичное half-up (1,025 -> 1,03).
     var dec = v.toFixed(10);

@@ -451,7 +451,7 @@ function stagingFromYmlText(text) {
   };
   const resolveMergeValue = (rawValue, atLine, depth, atPos) => {
     if ((depth || 0) > 4) return { bad: true };
-    let value = String(rawValue == null ? '' : rawValue)
+    const value = String(rawValue == null ? '' : rawValue)
       .trim()
       .replace(/\s+#.*$/, '')
       .trim();

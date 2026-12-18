@@ -493,18 +493,18 @@ var __pow = Math.pow;
     return {
       damage: dmgPer != null && dmgPer >= 100 ? dmgPer : null /* DH1814D16-ZGH01 */,
       winrate: wrPer != null && wrPer >= 20 && wrPer <= 80 ? wrPer : null /* DH1814D16-ZGH01 */,
-      frags: (function (x) {
-        return x != null && x >= 0.05 ? x : null;
-      })(per(mu.frags, 7)) /* DH1926D16-ZHL01 полы эталона всех полей WN8 */,
-      spotted: (function (x) {
-        return x != null && x >= 0.05 ? x : null;
-      })(per(mu.spotted, 7)) /* DH1926D16-ZHL01 */,
-      dropped: (function (x) {
-        return x != null && x >= 0.01 ? x : null;
-      })(per(mu.dropped_capture_points, 20)) /* DH1926D16-ZHL01 */,
-      xp: (function (x) {
-        return x != null && x > 0 ? x : null;
-      })(per(mu.xp, 2e4)) /* DH1926D16-ZHL01 средний опыт 0 — не факт */,
+      frags: ((x) => (x != null && x >= 0.05 ? x : null))(
+        per(mu.frags, 7),
+      ) /* DH1926D16-ZHL01 полы эталона всех полей WN8 */,
+      spotted: ((x) => (x != null && x >= 0.05 ? x : null))(
+        per(mu.spotted, 7),
+      ) /* DH1926D16-ZHL01 */,
+      dropped: ((x) => (x != null && x >= 0.01 ? x : null))(
+        per(mu.dropped_capture_points, 20),
+      ) /* DH1926D16-ZHL01 */,
+      xp: ((x) => (x != null && x > 0 ? x : null))(
+        per(mu.xp, 2e4),
+      ) /* DH1926D16-ZHL01 средний опыт 0 — не факт */,
       survived: perPct(mu.survived_battles),
       accuracy:
         isNum(mu.shots) && mu.shots > 0 && isNum(mu.hits) && mu.hits >= 0 && mu.hits <= mu.shots

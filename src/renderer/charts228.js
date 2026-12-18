@@ -53,7 +53,7 @@
     const fd = withYear ? (s) => fmtDate(s) + (fmtDate(s).includes('/') ? '/' : '.') + s.slice(2, 4) : fmtDateFast; // П26DM-230 SD0146-SD01
     return p.spanDays > 1 ? fd(p.startDate || p.date) + '–' + fd(p.endDate) : fd(p.date);
   }
-  function pointTitle(p, metric) {
+  function pointTitle(p, _metric) {
     const when =
       p.spanDays > 1
         ? fmtDateFullFast(p.startDate || p.date) +

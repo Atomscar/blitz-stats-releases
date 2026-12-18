@@ -570,7 +570,7 @@ function scrubText(text, liveSecrets) {
       // DH1406-IB02: \u003d/\u003a — разделители, декодируем как буквы имени.
       return /[A-Za-z0-9_\-=:]/.test(ch) ? ch : m;
     })
-    .replace(/\\x(3d|3a)/gi, (m, h) => (h.toLowerCase() === '3a' ? ':' : '='))
+    .replace(/\\x(3d|3a)/gi, (_m, h) => (h.toLowerCase() === '3a' ? ':' : '='))
     .replace(/\\"/g, '"')
     .replace(/\\'/g, "'");
   out = hideZLN230(out); /* DH0106D17-ZLN01/ZLN02 до generic */
@@ -1124,7 +1124,7 @@ function scrubText(text, liveSecrets) {
     /\b(?:(licen[cs]e|api|access|refresh|private|secret|session|application)[ -](key|token|id)|(seed|recovery|mnemonic)[ -](phrase|code)|(backup|one[- ]time|verification|security|auth)[ -](codes?))\b(["']?\s*(?:[:=]|->|=>)\s*|\s+is\s+|\s+)(?!(?:\[)?скрыто)("[^"]*"|'[^']*'|[^\s"'\]}]+)/gi, // GH01-230: пробельные фразовые метки
     // Фаза 32: seed/mnemonic/recovery phrase — fail-closed целиком
     // (паритет web PS01 фазы 31), статусная проза не сохраняется.
-    (m, a, b, c, d, e, f, sep, val) =>
+    (_m, a, b, c, d, e, f, _sep, _val) =>
       (a ? a + ' ' + b : c ? c + ' ' + d : e + ' ' + f) + '=[скрыто]',
   );
   // KW02-230: PEM-блок приватного ключа целиком, не по строкам.

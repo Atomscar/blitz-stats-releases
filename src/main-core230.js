@@ -451,7 +451,7 @@ function classifyApiError(err, data) {
   // в no-network («Нет сети» при JSON-парсе или 404).
   const m = String((err?.message) || '');
   // П25DG-RP02: статус — только целое 100–599 одинаково во всех классификаторах; дробный statusCode статусом не является.
-  const httpStatus = (err?.wgBodyError) ? 0 : (err && ((Number.isInteger(err.statusCode) /* DH1334D16-ZDK02 тело WG не HTTP */ && err.statusCode >= 100 && err.statusCode <= 599) || (typeof err.statusCode === 'string' && /^\d{3}$/.test(err.statusCode.trim()) && Number(err.statusCode.trim()) >= 100 && Number(err.statusCode.trim()) <= 599))) ? Number(String(err.statusCode).trim()) : (function () { const mm = /HTTP (\d{3})(?!\d|\.\d)/i.exec(m); const v = mm ? parseInt(mm[1], 10) : 0; return v >= 100 && v <= 599 ? v : 0; })(); // П28MD28-MG03 строковый/текстовый статус вне 100-599 и дробный — не HTTP
+  const httpStatus = (err?.wgBodyError) ? 0 : (err && ((Number.isInteger(err.statusCode) /* DH1334D16-ZDK02 тело WG не HTTP */ && err.statusCode >= 100 && err.statusCode <= 599) || (typeof err.statusCode === 'string' && /^\d{3}$/.test(err.statusCode.trim()) && Number(err.statusCode.trim()) >= 100 && Number(err.statusCode.trim()) <= 599))) ? Number(String(err.statusCode).trim()) : (() => { const mm = /HTTP (\d{3})(?!\d|\.\d)/i.exec(m); const v = mm ? parseInt(mm[1], 10) : 0; return v >= 100 && v <= 599 ? v : 0; })(); // П28MD28-MG03 строковый/текстовый статус вне 100-599 и дробный — не HTTP
   if (err instanceof SyntaxError || /не JSON|непонятный ответ|Unexpected token|is not valid JSON/i.test(m)) return 'api-error'; // парс — не сеть
   if (httpStatus === 429) return 'rate-limit';
   if (httpStatus === 408) return 'timeout'; // П26EJ-UV05: 408 — таймаут в обоих классификаторах
@@ -540,7 +540,7 @@ function pruneUnknownStoreFields(store) {
         if (fb <= 65536) continue;
         const fv = val[f];
         const entries = fv && typeof fv === 'object' && !Array.isArray(fv) ? Object.entries(fv) : null;
-        const smallEntries = entries && entries.length > 1 && entries.every(([ek, ev]) => { try { return Buffer.byteLength(JSON.stringify(ev) || '') <= 16384; } catch (e) { noteSwallowedError(e); return false; } });
+        const smallEntries = entries && entries.length > 1 && entries.every(([_ek, ev]) => { try { return Buffer.byteLength(JSON.stringify(ev) || '') <= 16384; } catch (e) { noteSwallowedError(e); return false; } });
         if (!smallEntries) continue;
         const budget = Math.max(0, cap - (sectionSize() - fb));
         const curAcc = store.account && typeof store.account === 'object' ? store.account : null;

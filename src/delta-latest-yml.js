@@ -429,7 +429,7 @@ function createLatestYml(deps) {
     // DH1426D16-ZDZ01: false — flow-документ с содержанием после корня:
     // битый манифест, идентичность не доверяется (как multi-doc ниже).
     const flowLines = flowTopBlockLines(lines);
-    let flowTailBad = flowLines === false;
+    const flowTailBad = flowLines === false;
     if (Array.isArray(flowLines)) lines = flowLines;
     // biome-ignore format: П28NG28-NG05 explicit-key '? key' / ': value' — тот же ключ, что читает js-yaml
     { const merged = []; for (let i = 0; i < lines.length; i++) { const m = lines[i].match(/^(\s*(?:-\s*)?)\?\s*['"]?(version|stagingPercentage|path|sha512|files|url|size|blockMapSize)['"]?\s*(?::(?:\s+|\s*$)((?:\S(?:.*\S)?)?))?\s*$/); const nx = m && m[3] == null && i + 1 < lines.length ? lines[i + 1].match(/^\s*:(?:\s+|\s*$)((?:\S(?:.*\S)?)?)\s*$/) : null; if (m && (m[3] != null || nx)) { merged.push(m[1] + m[2] + ': ' + (m[3] != null ? m[3] : nx[1])); if (nx) i++; } else merged.push(lines[i]); } lines = merged; }

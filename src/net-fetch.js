@@ -465,7 +465,7 @@ function createNetFetch(deps) {
   // (у одного эндпоинта таймауты вызывающих одинаковые, 10–12 с); присоеди- нившийся с меньшим timeoutMs честно получает свой timeout по гонке, общий запрос для остальных продолжается.
   // Ошибка НЕ кэшируется: запись живёт только до settle. Ключ Map — URL с application_id, он никогда не логируется и не попадает в ошибки.
   const canonPathZBW = (u) => {
-    u.pathname = u.pathname.replace(/%([0-9A-Fa-f]{2})/g, (m, hex) => {
+    u.pathname = u.pathname.replace(/%([0-9A-Fa-f]{2})/g, (_m, hex) => {
       const ch = String.fromCharCode(parseInt(hex, 16));
       return /[A-Za-z0-9._~-]/.test(ch) ? ch : '%' + hex.toUpperCase();
     });

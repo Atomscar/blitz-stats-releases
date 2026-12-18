@@ -594,12 +594,12 @@
           .replace(/[aceopxykmtbh]/g, (ch) => HOMOGLYPH[ch] || ch)
           .replace(/(\d)[\s\u00a0\u2007\u2009\u202f](?=\d{3}(?!\d))/g, '$1')
           .replace(/(\d),(\d)/g, '$1.$2').replace(/(\d)\s+%/g, '$1%')
-          .replace(/(\d+)\.(\d*?)0+(?![\d])/g, (m, a, b) => (b ? a + '.' + b : a))
+          .replace(/(\d+)\.(\d*?)0+(?![\d])/g, (_m, a, b) => (b ? a + '.' + b : a))
           .replace(/[!?…:;,]+/g, ' ').replace(/\.(?!\d)/g, ' ')
           .replace(/\s+/g, ' ').trim()
           .replace(/(\d)[\s\u00a0\u2007\u2009\u202f](?=\d{3}(?!\d))/g, '$1'); // ZN07 эмодзи/пробел перед %/десятичный ноль — не новый совет
         const clauses = raw.split(/(?:(?<!\d),|,(?!\d)|[;:!?…])+/).map(normPart).filter(Boolean); // ZN07 запятая десятичной дроби — не граница клаузы
-        let normalized = clauses.length > 1 ? clauses.slice().sort().join(' | ') : normPart(raw); // ZN07 порядок клауз — тот же совет
+        const normalized = clauses.length > 1 ? clauses.slice().sort().join(' | ') : normPart(raw); // ZN07 порядок клауз — тот же совет
         // DH1719-LR06: ключ — сам нормализованный текст, не хэш.
         const key = normalized;
         if (!key) return false;

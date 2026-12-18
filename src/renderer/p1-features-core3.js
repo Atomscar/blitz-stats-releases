@@ -29,7 +29,7 @@
     oKeys = Core.oKeys; // ПDH0206D16-TO03
   // DH1734-LV01/LV02: строгая форма знака как marks-tracker230 —
   // целое 0..4, десятичная строка или store-объект {m,at}; мусор — null.
-  var markOf230 = function (v) {
+  var markOf230 = (v) => {
     var raw = v && typeof v === 'object' && !Array.isArray(v) ? v.m : v;
     var m =
       typeof raw === 'number'
@@ -44,7 +44,7 @@
   /* DH1146D16-ZCA01/ZCA07 страж владельца и канон id знака классом:
      явная метка accountId/region без совпадающего владельца — чужая
      (legacy без меток — своя), id +49/49.0/0x31 — тот же танк. */
-  var canonPosIdZCA = function (v) {
+  var canonPosIdZCA = (v) => {
     if (isSafeInt(v) && v > 0) return v;
     if (typeof v !== 'string') return null;
     var t = v.trim();
@@ -62,7 +62,7 @@
     }
     return null;
   };
-  var foreignMarkOwnerZCA = function (o, owner) {
+  var foreignMarkOwnerZCA = (o, owner) => {
     if (!o || typeof o !== 'object' || Array.isArray(o)) return false;
     var rawId = o.accountId != null ? o.accountId : o.account_id != null ? o.account_id : o.ownerAccountId;
     var regRaw = o.region;
@@ -75,7 +75,7 @@
     var ownId = canonPosIdZCA(ownRaw);
     if (ownRaw != null && ownRaw !== '' && ownId == null) return true;
     if (hasId && (ownId == null || canonPosIdZCA(rawId) !== ownId)) return true;
-    var canonReg = function (r) { var x = typeof r === 'string' ? r.trim().toLowerCase() : ''; return x === 'com' ? 'na' : ['eu', 'na', 'asia', 'ru'] /* DH0006D17-ZKT06 */.includes(x) ? x : null; };
+    var canonReg = (r) => { var x = typeof r === 'string' ? r.trim().toLowerCase() : ''; return x === 'com' ? 'na' : ['eu', 'na', 'asia', 'ru'] /* DH0006D17-ZKT06 */.includes(x) ? x : null; };
     var ownReg = canonReg(own.region);
     if (own.region != null && own.region !== '' && !ownReg) return true;
     if (hasReg && (!canonReg(regRaw) || (ownReg && canonReg(regRaw) !== ownReg))) return true;
@@ -83,10 +83,10 @@
   };
   // П26DO-SJ03: процент с запятой и «при N бое/боях» по числу.
   var pctRu230 = Core.pctTxt230; // П28KX28-LA04: края и запятая из ядра
-  var battlesPrep230 = function (n) { var a = Math.abs(n) % 100; return a % 10 === 1 && !(a > 10 && a < 20) ? 'бое' : 'боях'; };
-  var anonSeqZBZ = 0; var anonIdsZBZ = typeof WeakMap === 'function' ? new WeakMap() : null; var anonIdZBZ = function (m) { if (!anonIdsZBZ) return ++anonSeqZBZ; if (!anonIdsZBZ.has(m)) anonIdsZBZ.set(m, ++anonSeqZBZ); return anonIdsZBZ.get(m); }; /* DH1144D16-ZBZ07 аноним — личность объекта, не совпадение счётчиков */
+  var battlesPrep230 = (n) => { var a = Math.abs(n) % 100; return a % 10 === 1 && !(a > 10 && a < 20) ? 'бое' : 'боях'; };
+  var anonSeqZBZ = 0; var anonIdsZBZ = typeof WeakMap === 'function' ? new WeakMap() : null; var anonIdZBZ = (m) => { if (!anonIdsZBZ) return ++anonSeqZBZ; if (!anonIdsZBZ.has(m)) anonIdsZBZ.set(m, ++anonSeqZBZ); return anonIdsZBZ.get(m); }; /* DH1144D16-ZBZ07 аноним — личность объекта, не совпадение счётчиков */
   function clanAverages(memberCareersIn) {
-    var sgZIU = function (o, k) { try { return o == null ? undefined : o[k]; } catch (_e) { return undefined; } }; var cntZIU = function (v) { return typeof v === 'string' && /^\d+(?:\.(?:0|00|0{4,}))?$/.test(v.trim()) ? Number(v.trim()) : v; }; var decZIU = function (v) { return typeof v === 'string' && /^\d+(?:\.\d+)?$/.test(v.trim()) ? Number(v.trim()) : v; }; var memoZIU = typeof WeakMap === 'function' ? new WeakMap() : null; var memberCareers = (isArr(memberCareersIn) ? memberCareersIn : []).map(function (m) { if (!m || typeof m !== 'object') return m; if (memoZIU?.has(m)) return memoZIU.get(m); var out = {}; ['nickname', 'nick', 'playerName', 'account_id', 'accountId', 'ownerAccountId', 'owner_account_id', 'region', 'ownerRegion', 'owner_region'].forEach(function (k) { out[k] = sgZIU(m, k); }); out.battles = cntZIU(sgZIU(m, 'battles')); out.wins = cntZIU(sgZIU(m, 'wins')); out.damage = cntZIU(sgZIU(m, 'damage')); out.winrate = decZIU(sgZIU(m, 'winrate')); out.avgDamage = decZIU(sgZIU(m, 'avgDamage')); if (memoZIU) memoZIU.set(m, out); return out; }); /* DH2114D16-ZIU07 строковые счётчики участника — тот же факт, снимок безопасным чтением */
+    var sgZIU = (o, k) => { try { return o == null ? undefined : o[k]; } catch (_e) { return undefined; } }; var cntZIU = (v) => typeof v === 'string' && /^\d+(?:\.(?:0|00|0{4,}))?$/.test(v.trim()) ? Number(v.trim()) : v; var decZIU = (v) => typeof v === 'string' && /^\d+(?:\.\d+)?$/.test(v.trim()) ? Number(v.trim()) : v; var memoZIU = typeof WeakMap === 'function' ? new WeakMap() : null; var memberCareers = (isArr(memberCareersIn) ? memberCareersIn : []).map((m) => { if (!m || typeof m !== 'object') return m; if (memoZIU?.has(m)) return memoZIU.get(m); var out = {}; ['nickname', 'nick', 'playerName', 'account_id', 'accountId', 'ownerAccountId', 'owner_account_id', 'region', 'ownerRegion', 'owner_region'].forEach((k) => { out[k] = sgZIU(m, k); }); out.battles = cntZIU(sgZIU(m, 'battles')); out.wins = cntZIU(sgZIU(m, 'wins')); out.damage = cntZIU(sgZIU(m, 'damage')); out.winrate = decZIU(sgZIU(m, 'winrate')); out.avgDamage = decZIU(sgZIU(m, 'avgDamage')); if (memoZIU) memoZIU.set(m, out); return out; }); /* DH2114D16-ZIU07 строковые счётчики участника — тот же факт, снимок безопасным чтением */
     // П26DZ-TQ05: участник — пара ID+регион; конфликтный дубль одного
     // ключа (равные бои, разные счётчики) исключается целиком, порядок
     // входа среднее не решает (класс TJ04).
@@ -579,7 +579,7 @@
         note: 'Нет данных карьеры и танков — план появится после загрузки статистики.',
       };
     }
-    var exactWrVZ = function (t) { return !t ? null : t.wins != null ? (isInt(t.wins) && isInt(t.battles) && t.battles > 0 && t.wins >= 0 && t.wins <= t.battles ? (100 * t.wins) / t.battles : null) : isInt(t.battles) && t.battles > 0 ? readyWr230(t.winrate, t.battles) : pctOrNull(t.winrate); }; /* DH1926D16-ZHL03 счётчики wins/battles — правда, готовый % только достижимый */
+    var exactWrVZ = (t) => !t ? null : t.wins != null ? (isInt(t.wins) && isInt(t.battles) && t.battles > 0 && t.wins >= 0 && t.wins <= t.battles ? (100 * t.wins) / t.battles : null) : isInt(t.battles) && t.battles > 0 ? readyWr230(t.winrate, t.battles) : pctOrNull(t.winrate); /* DH1926D16-ZHL03 счётчики wins/battles — правда, готовый % только достижимый */
     var accWr = isInt(career.regularBattles) && career.regularBattles > 0 ? exactWrVZ({ wins: career.wins, battles: career.regularBattles, winrate: career.winrate }) : pctOrNull(career.winrate); /* DH1926D16-ZHL03 карьера той же точной дробью */
     var priorities = [];
     var grind = [];
@@ -751,18 +751,16 @@
     /(?:https?:\/\/|www\.|[a-z0-9-]+\.(?:com|net|org|io|dev|example|ru|gg|xyz|site|online)\b)/i,
   ];
   function tankNameCutIndex(s) {
-    var f = s.replace(/[ІіаеорсхуАВЕКМНОРСТХ]/g, function (ch) {
-      return TANK_FOLD[TANK_FOLD.indexOf(ch) + 1];
-    });
+    var f = s.replace(/[ІіаеорсхуАВЕКМНОРСТХ]/g, (ch) => TANK_FOLD[TANK_FOLD.indexOf(ch) + 1]);
     var cuts = [];
-    var consider = function (m) {
+    var consider = (m) => {
       if (m) cuts.push(m.index);
     };
-    [s, f].forEach(function (t) {
+    [s, f].forEach((t) => {
       consider(TANK_INJ_STRONG_RE.exec(t));
       consider(TANK_INJ_BOUNDED_RE.exec(t));
     });
-    TANK_CUT_RES.forEach(function (re) {
+    TANK_CUT_RES.forEach((re) => {
       consider(re.exec(s));
     });
     var longRe = /[A-Za-z0-9+/_=-]{40,}/g;
@@ -773,7 +771,7 @@
   function cleanNicknameDisplay(v) { /* DH1354D16-ZDR08 ник чистится как ник (невидимки/bidi, NFC, кап 64), а не танковым чистильщиком: апостроф и хвостовой дефис целы */
     if (typeof v !== 'string') return '';
     var s = v.replace(/(?:[\p{Cc}\p{Cf}\p{Co}\u00ad\u061c\u180e\u2060\u115f\u1160\u2800\u3164\u2028\u2029\uffa0]|[\ufe00-\ufe0f]|\u034f|\u17b4|\u17b5)/gu, '').normalize('NFC').trim();
-    return [...s].filter(function (ch) { var c = ch.codePointAt(0); return !(c >= 0xd800 && c <= 0xdfff); }).slice(0, 64).join('');
+    return [...s].filter((ch) => { var c = ch.codePointAt(0); return !(c >= 0xd800 && c <= 0xdfff); }).slice(0, 64).join('');
   }
   function cleanTankNameForPrompt(v) {
     if (typeof v !== 'string') return 'Танк';

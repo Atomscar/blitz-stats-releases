@@ -59,7 +59,8 @@
       },
       "suspicious": {
         "noAssignInExpressions": "warn",
-        "noConsole": "off"
+        "noConsole": "off",
+        "noRedundantUseStrict": "off"
       }
     }
   },

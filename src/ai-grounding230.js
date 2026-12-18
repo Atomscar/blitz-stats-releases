@@ -142,7 +142,7 @@ function factLine(facts) {
   // coherentFacts: победы+поражения не больше боёв, средний согласован
   // с суммой, винрейт со счётчиками, последний бой не больше суммы.
   if (sessionBattles != null && sessionWins != null && sessionLosses != null && sessionWins + sessionLosses > sessionBattles) { sessionWins = null; sessionLosses = null; }
-  let sessionDamage = count(sg('sessionDamage')); let sessionAvgDamage = count(sg('sessionAvgDamage'));
+  const sessionDamage = count(sg('sessionDamage')); let sessionAvgDamage = count(sg('sessionAvgDamage'));
   if (sessionBattles > 0 && sessionDamage != null && sessionAvgDamage != null && Math.abs(sessionDamage - sessionAvgDamage * sessionBattles) > Math.max(1, sessionBattles / 2)) sessionAvgDamage = null;
   let lastDamageFact = count(sg('lastDamage'));
   if (lastDamageFact != null && sessionDamage != null && lastDamageFact > sessionDamage) lastDamageFact = null;

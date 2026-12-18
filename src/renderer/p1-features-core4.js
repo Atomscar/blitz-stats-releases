@@ -1,9 +1,9 @@
 // p1-features-core4.js — распил p1-features.js (порция 4): coachPrompt/ Tankopedia-лайт/milestones/watchlist/playlist дословно; UMD, грузится после core3 и перед p1-features.js, API и порядок ключей прежние.
-(function (root, factory) {
+((root, factory) => {
   if (typeof module === 'object' && module.exports)
     module.exports = factory(require('./p1-features-core.js'), require('./p1-features-core3.js'));
   else root.P1FeaturesCore4 = factory(root.P1FeaturesCore, root.P1FeaturesCore3);
-})(typeof self !== 'undefined' ? self : this, function (Core, Core3) {
+})(typeof self !== 'undefined' ? self : this, (Core, Core3) => {
   // biome-ignore format: компактный список (лимит 550 строк ядра)
   var isArr = Core.isArr, isInt = Core.isInt, isSafeInt = Core.isSafeInt, oKeys = Core.oKeys,
       CREDIT_NOTE = Core.CREDIT_NOTE, isNum = Core.isNum, round = Core.round, numIn = Core.numIn,
@@ -11,7 +11,7 @@
   // biome-ignore format: компактный список (лимит 550 строк ядра)
   var coachPlan = Core3.coachPlan, cleanTankNameForPrompt = Core3.cleanTankNameForPrompt, cleanNicknameDisplay = Core3.cleanNicknameDisplay;
   // DH1734-LV03/LV04: строгая форма знака как marks-tracker230.
-  var markOf230 = function (v) {
+  var markOf230 = (v) => {
     var raw = v && typeof v === 'object' && !Array.isArray(v) ? v.m : v;
     var m =
       typeof raw === 'number'
@@ -25,7 +25,7 @@
             : null;
     return isInt(m) && m >= 0 && m <= 4 ? m : null;
   };
-  var canonPosIdZBM = function (v) {
+  var canonPosIdZBM = (v) => {
     if (isSafeInt(v) && v > 0) return v;
     if (typeof v !== 'string') return null;
     var t = v.trim();
@@ -166,7 +166,7 @@
   };
   /* DH1146D16-ZCA02 страж владельца вех/прогресса: явная метка без
      совпадающего владельца — чужая, legacy без меток — своя. */
-  var foreignMarkOwnerZCA = function (o, owner) {
+  var foreignMarkOwnerZCA = (o, owner) => {
     if (!o || typeof o !== 'object' || Array.isArray(o)) return false;
     var rawId =
       o.accountId != null ? o.accountId : o.account_id != null ? o.account_id : o.ownerAccountId;
@@ -181,7 +181,7 @@
     var ownId = canonPosIdZBM(ownRaw);
     if (ownRaw != null && ownRaw !== '' && ownId == null) return true;
     if (hasId && (ownId == null || canonPosIdZBM(rawId) !== ownId)) return true;
-    var canonReg = function (r) {
+    var canonReg = (r) => {
       var x = typeof r === 'string' ? r.trim().toLowerCase() : '';
       return x === 'com' ? 'na' : ['eu', 'na', 'asia'].includes(x) ? x : null;
     };
@@ -190,7 +190,7 @@
     if (hasReg && (!canonReg(regRaw) || (ownReg && canonReg(regRaw) !== ownReg))) return true;
     return false;
   };
-  var ownerFromInputZCA = function (input, career) {
+  var ownerFromInputZCA = (input, career) => {
     if (input && input.owner != null) return input.owner;
     if (input && (input.accountId != null || input.account_id != null || input.region != null))
       return {
@@ -207,13 +207,13 @@
   function coachPrompt(input) {
     input = snapInputZLU(input); // ПDH0144D17-ZLU04 sweep HN24
     // biome-ignore format: компактно (лимит 550 строк ядра)
-    var safeInput = Object.assign({}, input || {}, { topTanks: (isArr(input?.topTanks) ? input.topTanks : []).filter(function (t) { return t && typeof t === 'object'; }).map(function (t) { return Object.assign({}, t, { name: cleanTankNameForPrompt(t.name) }); }) });
+    var safeInput = Object.assign({}, input || {}, { topTanks: (isArr(input?.topTanks) ? input.topTanks : []).filter((t) => t && typeof t === 'object').map((t) => Object.assign({}, t, { name: cleanTankNameForPrompt(t.name) })) });
     var plan = coachPlan(safeInput);
     // DH2114-M2: язык задаёт вызывающий; localStorage — fallback веба.
     // biome-ignore format: компактно (лимит 550 строк ядра)
-    var langPhrase = (function () { var l = input?.lang; if (l !== 'en' && l !== 'uk' && l !== 'ru') { try { l = JSON.parse(localStorage.getItem('blitz-ideas-lang-v1') || '"ru"'); } catch (_e) { l = 'ru'; } } return l === 'en' ? 'in English' : l === 'uk' ? 'українською' : 'по-русски'; })();
+    var langPhrase = (() => { var l = input?.lang; if (l !== 'en' && l !== 'uk' && l !== 'ru') { try { l = JSON.parse(localStorage.getItem('blitz-ideas-lang-v1') || '"ru"'); } catch (_e) { l = 'ru'; } } return l === 'en' ? 'in English' : l === 'uk' ? 'українською' : 'по-русски'; })();
     var c = input?.career || {};
-    var fmtNum = function (v, lo, hi, suffix) {
+    var fmtNum = (v, lo, hi, suffix) => {
       // HN28-230: в промпт — округлённое значение, не 50.123456789.
       return numIn(v, lo, hi) != null
         ? String(round(v, 2)).replace('.', ',') + (suffix || '')
@@ -221,11 +221,11 @@
     };
     // biome-ignore format: компактно (лимит 550 строк ядра)
     var lines = ['Ты — тренер по World of Tanks Blitz. Отвечай ' + langPhrase + ', коротко, без звёздочек и воды.', 'Карьера игрока: боёв ' + fmtNum(c.totalBattles, 0, 1e6) + ', винрейт ' + fmtNum(c.winrate, 0, 100, '%') + ', средний урон ' + fmtNum(c.avgDamage, 0, 2e4) + ', точность ' + fmtNum(c.accuracy, 0, 100, '%') + ', выживаемость ' + fmtNum(c.survival, 0, 100, '%') + '.', 'План «что качать» (посчитан из реальных цифр):'];
-    plan.grind.forEach(function (g) {
+    plan.grind.forEach((g) => {
       lines.push('- ' + g.name + ': ' + g.reason);
     });
     lines.push('Три приоритета на следующую сессию:');
-    plan.priorities.forEach(function (p, i) {
+    plan.priorities.forEach((p, i) => {
       lines.push(i + 1 + '. ' + p);
     });
     lines.push(
@@ -265,16 +265,12 @@
       try {
         var aliasRows = oKeys(tanksZLU)
           .slice(0, 100000)
-          .filter(function (k) {
-            return canonTankId230(k) === idNum;
-          })
-          .map(function (k) {
-            return sgZLU(tanksZLU, k);
-          })
+          .filter((k) => canonTankId230(k) === idNum)
+          .map((k) => sgZLU(tanksZLU, k))
           .filter(isArr);
         row =
           aliasRows.length &&
-          aliasRows.every(function (r) {
+          aliasRows.every((r) => {
             try {
               return JSON.stringify(r) === JSON.stringify(aliasRows[0]);
             } catch (_e2) {
@@ -289,14 +285,12 @@
     } // WM10 алиас ключа таблицы, конфликт алиасов — нет ТТХ
     if (!isArr(row) || (sgZLU(row, 'length') || 0) < 12)
       return { available: false, reason: noSpecReason };
-    row = [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11].map(function (i) {
-      return sgZLU(row, i);
-    }); // ПDH0144D17-ZLU03 элементы строки снимком
-    row = row.map(function (v, i) {
-      return i !== 9 && i !== 11 && typeof v === 'string' && /^-?\d+(\.\d+)?$/.test(v.trim())
+    row = [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11].map((i) => sgZLU(row, i)); // ПDH0144D17-ZLU03 элементы строки снимком
+    row = row.map((v, i) =>
+      i !== 9 && i !== 11 && typeof v === 'string' && /^-?\d+(\.\d+)?$/.test(v.trim())
         ? Number(v.trim())
-        : v;
-    }); // WM05 строгая десятичная форма всех числовых полей паспорта
+        : v,
+    ); // WM05 строгая десятичная форма всех числовых полей паспорта
     if (
       // ПMA5-230: HP — целое, дробное 100.5 не факт ТТХ (как LO05).
       !isInt(row[0]) ||
@@ -307,15 +301,13 @@
         15 /* ПDH0144D17-ZLU10 уровень XII–XV как фильтр и справочник, танк не теряется целиком */
     )
       return { available: false, reason: noSpecReason };
-    var code = function (v) {
+    var code = (v) => {
       /* ПDH0144D16-TE03 строковый код '1' — тот же код */
       var n = typeof v === 'string' && /^\d+$/.test(v.trim()) ? Number(v.trim()) : v;
       return isInt(n) && n >= 0 && n <= 2 ? n : null;
     };
     // DH2144-U: физические капы tank-compare: вне капа — null.
-    var intIn = function (v, lo, hi) {
-      return isInt(v) && numIn(v, lo, hi) != null ? v : null;
-    };
+    var intIn = (v, lo, hi) => (isInt(v) && numIn(v, lo, hi) != null ? v : null);
     // П27GX-YA06: валют две, цена целая с валютой (0 — только кредиты), ДПМ сходится с уроном/перезарядкой.
     // biome-ignore format: компактно (лимит строк ядра)
     var priceType = code(row[7]) === 0 || code(row[7]) === 1 ? code(row[7]) : null; // WM05 строковый тип цены
@@ -454,24 +446,10 @@
     function best(field, higher) {
       // DH2144-U: «лучший» только при >=2, без потерянных, все известны.
       if (rows.length < 2 || dropped > 0 || truncatedCountZLU > 0 || inputCappedZLU) return null; // ПDH0144D17-ZLU06 лучший по усечённому входу не объявляется
-      if (
-        (field === 'reload' || field === 'dpm') &&
-        rows.some(function (r) {
-          return r.gunType == null;
-        })
-      )
+      if ((field === 'reload' || field === 'dpm') && rows.some((r) => r.gunType == null))
         return null; /* ПDH2346D16-ZKQ07 + ПDH0144D17-ZLU07 неизвестный тип орудия — лучший по перезарядке и ДПМ не называется */
-      var src =
-        field === 'reload'
-          ? rows.filter(function (r) {
-              return r.gunType === 0;
-            })
-          : rows;
-      var vals = src
-        .map(function (r) {
-          return r[field];
-        })
-        .filter(isNum);
+      var src = field === 'reload' ? rows.filter((r) => r.gunType === 0) : rows;
+      var vals = src.map((r) => r[field]).filter(isNum);
       if (vals.length < 2 || vals.length !== src.length) return null;
       return higher ? Math.max.apply(null, vals) : Math.min.apply(null, vals);
     }
@@ -518,7 +496,7 @@
       td: 'пт-сау|пт|at[\\s_-]*spg|tank[\\s_-]*destroyer',
       mt: 'средн[a-zа-яё]*|medium[\\s_-]*tank|medium',
     }; // WM08 + ПDH0144D17-ZLU08 snake-формы класса
-    var mentioned = function (k) {
+    var mentioned = (k) => {
       if (t === k) return true;
       var re = new RegExp('(^|[^a-zа-яё])(' + classRes[k] + ')([^a-zа-яё]|$)', 'g');
       var m;
@@ -584,7 +562,7 @@
   }
   // biome-ignore format: компактно, модуль >600 до NS28
   function milestones(input) {
-    input = input || {}; var career = input.career || {}; var battleValsNS = [career.totalBattles, career.regularBattles, career.battles, career.ratedBattles, career.tournamentBattles]; var zeroBattlesNS = ((isInt(career.totalBattles) && career.totalBattles === 0) || (isInt(career.battles) && career.battles === 0) || (career.regularBattles === 0 && career.ratedBattles === 0 && career.tournamentBattles === 0)) && !battleValsNS.some(function (v) { return isInt(v) && v > 0 && v <= 1e6; }); // П28NS28-NS07 известный ноль боёв карьеры отменяет рекорды и Мастера ленты
+    input = input || {}; var career = input.career || {}; var battleValsNS = [career.totalBattles, career.regularBattles, career.battles, career.ratedBattles, career.tournamentBattles]; var zeroBattlesNS = ((isInt(career.totalBattles) && career.totalBattles === 0) || (isInt(career.battles) && career.battles === 0) || (career.regularBattles === 0 && career.ratedBattles === 0 && career.tournamentBattles === 0)) && !battleValsNS.some((v) => isInt(v) && v > 0 && v <= 1e6); // П28NS28-NS07 известный ноль боёв карьеры отменяет рекорды и Мастера ленты
     var feed = [];
     if (!zeroBattlesNS && numIn(career.recordDamage, 1, 5e4) != null /* ПDH0206D16-TO01 рекорд боя до 50000 */)
       feed.push({
@@ -620,7 +598,7 @@
     if (!zeroBattlesNS && numIn(input.timeInBattlesSec, 1, 1e9) != null)
       feed.push({ kind: 'time', title: 'Время в боях', value: input.timeInBattlesSec, date: null });
     var seenMasters = /* @__PURE__ */ new Set();
-    var masters = (isArr(input.topTanks) ? input.topTanks : []).filter(function (t) {
+    var masters = (isArr(input.topTanks) ? input.topTanks : []).filter((t) => {
       // DH1734-LV04: канонический id ('049'==49, tank_id) и строгий знак ('4'/{m:4}).
       var ownerZCA = ownerFromInputZCA(input, career); /* DH1146D16-ZCA02 */
       var battlesZCA = typeof t && t && typeof t.battles === 'string' && /^\d+$/.test(t.battles.trim()) ? Number(t.battles.trim()) : t?.battles;
@@ -632,7 +610,7 @@
       seenMasters.add(key);
       return true;
     });
-    masters.forEach(function (t) {
+    masters.forEach((t) => {
       // LC18-230: Мастер без имени — не пустая строка в ленте.
       var masterName = typeof t.name === 'string' ? cleanTankNameForPrompt(t.name) : '';
       if (masterName)
@@ -653,10 +631,10 @@
       .sort();
     var byTank = /* @__PURE__ */ new Map();
     var markDatesZCA = new Set(); /* DH1146D16-ZCA09 даты с известными знаками */
-    dates.forEach(function (d) {
+    dates.forEach((d) => {
       var day =
         masterySnapshots[d] && typeof masterySnapshots[d] === 'object' ? masterySnapshots[d] : {};
-      oKeys(day).forEach(function (rawId) {
+      oKeys(day).forEach((rawId) => {
         // DH1734-LV03: старые снимки производителя хранили {m,at} — читаем строгую форму, рост знака по ним виден.
         if (foreignMarkOwnerZCA(day[rawId], owner))
           return; /* DH1146D16-ZCA02 чужой снимок знака вне прогресса */
@@ -686,7 +664,7 @@
       });
     });
     var rows = [];
-    byTank.forEach(function (rec, id) {
+    byTank.forEach((rec, id) => {
       rows.push({
         tankId: id,
         name:
@@ -699,7 +677,7 @@
         timeline: rec.timeline,
       });
     });
-    rows.sort(function (x, y) {
+    rows.sort((x, y) => {
       var dx = x.timeline.length ? x.to - x.timeline[0].mastery : -99;
       var dy = y.timeline.length ? y.to - y.timeline[0].mastery : -99;
       // ПDH0304D16-UB01: равный рост — тай-брейк имя -> tankId, порядок
@@ -747,9 +725,7 @@
       truncated: rows.length > 1000, // MAXE-03d-230: паритет с exe
       from: dates[0] || null,
       to: dates[dates.length - 1] || null,
-      improvedCount: rows.filter(function (r) {
-        return r.improved;
-      }).length,
+      improvedCount: rows.filter((r) => r.improved).length,
       note: 'Знак 0 — нет, 1 — III класс, 2 — II класс, 3 — I класс, 4 — Мастер. Прогресс — только с даты начала снимков.',
     };
   }
@@ -789,21 +765,20 @@
     var counterConflictZJA = /* @__PURE__ */ new WeakSet();
     var winsConflictZJA = /* @__PURE__ */ new WeakSet();
     var dmgConflictZJA = /* @__PURE__ */ new WeakSet();
-    var dmgCapZJA = function (battles) {
-      return battles > 0 ? Math.max(2e4, 5e4 / battles) : battles === 0 ? 0 : 5e4;
-    }; /* DH2124D16-ZJA04 пол капа урона 50000, как validateWatchlist */
-    var mergeWatchStats = function (prior, e) {
+    var dmgCapZJA = (battles) =>
+      battles > 0
+        ? Math.max(2e4, 5e4 / battles)
+        : battles === 0
+          ? 0
+          : 5e4; /* DH2124D16-ZJA04 пол капа урона 50000, как validateWatchlist */
+    var mergeWatchStats = (prior, e) => {
       if (!prior || !e) return;
       if (
         (!prior.nickname || prior.nickname === '—') &&
-        [e.nickname, e.name].some(function (x) {
-          return typeof x === 'string' && cleanNicknameDisplay(x);
-        })
+        [e.nickname, e.name].some((x) => typeof x === 'string' && cleanNicknameDisplay(x))
       )
         prior.nickname = cleanNicknameDisplay(
-          [e.nickname, e.name].find(function (x) {
-            return typeof x === 'string' && cleanNicknameDisplay(x);
-          }),
+          [e.nickname, e.name].find((x) => typeof x === 'string' && cleanNicknameDisplay(x)),
         ); /* ПDH2009D16-ZIC02 ник дубля дополняет заглушку */
       var b = isInt(e.battles) && e.battles >= 0 && e.battles <= 1e6 ? e.battles : null;
       var w =
@@ -875,7 +850,7 @@
       if (eFreshZJA && e.stale !== true) prior.stale = false;
       else if (e.stale === true && !priorFreshZJA) prior.stale = true;
     };
-    (isArr(entries) ? entries : []).forEach(function (e) {
+    (isArr(entries) ? entries : []).forEach((e) => {
       if (!e || typeof e !== 'object') return;
       /* DH2124D16-ZJA01 конфликт форм id в показе не выбирает игрока порядком полей: запись карантинится, как валидаторы сохранения и импорта */
       if (
@@ -918,20 +893,19 @@
       list.push({
         account_id: id,
         // П25CV-QQ07: ник игрока без танкового фолбэка — пустой/bidi ник честное «—», настоящее имя «Танк» сохраняется.
-        nickname: (function () {
+        nickname: (() => {
           // П28LA28-LG03: одна правда с watchlistValidate — первый видимый ник из nickname/name.
           var rawNick =
-            [e.nickname, e.name].find(function (x) {
-              return (
+            [e.nickname, e.name].find(
+              (x) =>
                 typeof x === 'string' &&
                 x
                   .replace(
                     /(?:[\p{Cc}\p{Cf}\p{Co}\u00ad\u061c\u180e\u2060\u115f\u1160\u2800\u3164\u2028\u2029\uffa0]|[\ufe00-\ufe0f]|\u034f|\u17b4|\u17b5)/gu,
                     '',
                   )
-                  .trim()
-              );
-            }) || (typeof e.nickname === 'string' ? e.nickname : e.name);
+                  .trim(),
+            ) || (typeof e.nickname === 'string' ? e.nickname : e.name);
           if (typeof rawNick !== 'string') return '—';
           return (
             cleanNicknameDisplay(rawNick) || '—'
@@ -990,7 +964,7 @@
     // П23AT-DU09: сортировка с учётом выборки — усадка винрейта к 50%
     // приором 30 боёв (1 бой 100% не возглавляет список над ветераном);
     // вторичный ключ — бои, затем ник для стабильного порядка.
-    var score = function (e) {
+    var score = (e) => {
       // П28OT28-OT03: без знаменателя — не приор 50, ниже известного, между собой по винрейту
       if (e.winrate == null) return -1;
       if (e.battles == null) return -0.5 + e.winrate / 1000;
@@ -1000,17 +974,16 @@
           : e.winrate; /* ПDH0544D16-VZ02 усадка от точной дроби wins/battles, не pct2-округления */
       return (exactWrVZ * e.battles + 50 * 30) / (e.battles + 30);
     };
-    list.sort(function (a, b) {
-      return (
+    list.sort(
+      (a, b) =>
         score(b) - score(a) ||
         (b.battles || 0) - (a.battles || 0) ||
         String(a.nickname).localeCompare(String(b.nickname), 'ru', { numeric: true }) ||
         // П26EB-230 (TY06): полное равенство — финальный тай-брейк
         // регион и account_id, порядок не зависит от входа.
         String(a.region || '').localeCompare(String(b.region || '')) ||
-        a.account_id - b.account_id
-      );
-    });
+        a.account_id - b.account_id,
+    );
     return list; /* ПDH0526D16-VS05 сортировка не режет вотчлист молча до десяти: лимит 10 — только валидатор сохранения, записи сверх него видны целиком */
   }
   function watchlistValidate(list) {
@@ -1029,7 +1002,7 @@
       if (e && typeof e === 'object' && !isArr(e)) {
         var threwZLU = false;
         var snapEntryZLU = {};
-        ['account_id', 'accountId', 'nickname', 'name', 'region'].forEach(function (k) {
+        ['account_id', 'accountId', 'nickname', 'name', 'region'].forEach((k) => {
           try {
             snapEntryZLU[k] = e[k];
           } catch (_e2) {
@@ -1068,17 +1041,16 @@
       seenIds.add(dupKey);
       // П28LA28-LG03: первый видимый ник из nickname/name, как sort (пустое name не прячет nickname).
       var name =
-        [e.nickname, e.name].find(function (x) {
-          return (
+        [e.nickname, e.name].find(
+          (x) =>
             typeof x === 'string' &&
             x
               .replace(
                 /(?:[\p{Cc}\p{Cf}\p{Co}\u00ad\u061c\u180e\u2060\u115f\u1160\u2800\u3164\u2028\u2029\uffa0]|[\ufe00-\ufe0f]|\u034f|\u17b4|\u17b5)/gu,
                 '',
               )
-              .trim()
-          );
-        }) || (e.nickname != null ? e.nickname : e.name);
+              .trim(),
+        ) || (e.nickname != null ? e.nickname : e.name);
       // П27FJ-WB09: ник только из невидимых символов (zero-width/bidi/Cf)
       // не сохраняется — после нормализации он пуст и запись молча гибла.
       if (
@@ -1116,7 +1088,7 @@
   function dailyPlaylist(input) {
     input = snapInputZLU(input); // ПDH0144D17-ZLU04 бросающий геттер topTanks — пустой честный плейлист
     var plan = coachPlan(input);
-    var canonId = function (v) {
+    var canonId = (v) => {
       if (typeof v === 'number' && isSafeInt(v) && v > 0) return v;
       if (typeof v === 'string' && /^\d+$/.test(v.trim())) {
         var n = Number(v.trim());
@@ -1124,27 +1096,26 @@
       }
       return null; // LC10-230: сырой tankId — не танк плейлиста
     };
-    var pickName = function (t, id) {
-      return typeof t.name === 'string' && cleanTankNameForPrompt(t.name)
+    var pickName = (t, id) =>
+      typeof t.name === 'string' && cleanTankNameForPrompt(t.name)
         ? cleanTankNameForPrompt(t.name)
         : 'Танк #' + id;
-    };
     var sessionTanks = isArr(input.sessionTanks) ? input.sessionTanks : [];
     var played = /* @__PURE__ */ new Set();
-    sessionTanks.forEach(function (t) {
+    sessionTanks.forEach((t) => {
       if (t && t.tankId != null && isSafeInt(t.battles) && t.battles > 0)
         played.add(canonId(t.tankId));
     });
     var picks = [];
     // ПAL-CV04/CV05: проблемные танки в плейлист «играть» не попадают.
     // biome-ignore format: компактно, лимит 550 строк ядра
-    plan.grind.filter(function (g) { return g.kind !== 'problem'; }).slice(0, 3).forEach(function (g) {
+    plan.grind.filter((g) => g.kind !== 'problem').slice(0, 3).forEach((g) => {
       var gid = canonId(g.tankId);
-      if (gid == null || picks.some(function (p) { return canonId(p.tankId) === gid; })) return;
+      if (gid == null || picks.some((p) => canonId(p.tankId) === gid)) return;
       picks.push({ tankId: gid, name: pickName(g, gid), reason: g.reason, played: played.has(gid) });
     });
-    var exactWrPL = function (t) {
-      return !t
+    var exactWrPL = (t) =>
+      !t
         ? null
         : t.wins != null
           ? isInt(t.wins) && isInt(t.battles) && t.battles > 0 && t.wins >= 0 && t.wins <= t.battles
@@ -1152,8 +1123,7 @@
             : null
           : isInt(t.battles) && t.battles > 0
             ? readyWr230(t.winrate, t.battles)
-            : pctOrNull(t.winrate);
-    }; /* DH1926D16-ZHL03 плейлист: счётчики — правда */
+            : pctOrNull(t.winrate); /* DH1926D16-ZHL03 плейлист: счётчики — правда */
     var careerWr =
       input.career && isInt(input.career.regularBattles) && input.career.regularBattles > 0
         ? exactWrPL({
@@ -1163,16 +1133,16 @@
           })
         : pctOrNull(input.career?.winrate); /* DH1926D16-ZHL03 */
     // biome-ignore format: компактно, лимит 550 строк ядра
-    var shrunkWr = function (t) { var wrVZ = exactWrPL(t); return wrVZ == null ? -Infinity : (wrVZ * t.battles + 50 * 30) / (t.battles + 30); }; /* ПDH0544D16-VZ02 + DH1926D16-ZHL03 */
+    var shrunkWr = (t) => { var wrVZ = exactWrPL(t); return wrVZ == null ? -Infinity : (wrVZ * t.battles + 50 * 30) / (t.battles + 30); }; /* ПDH0544D16-VZ02 + DH1926D16-ZHL03 */
     var ownerZCA = ownerFromInputZCA(input, input.career); /* DH1146D16-ZCA01 sweep плейлиста */
     var reliable = (isArr(input.topTanks) ? input.topTanks : [])
-      .filter(function (t) {
+      .filter((t) => {
         return (
           t && !foreignMarkOwnerZCA(t, ownerZCA) && exactWrPL(t) != null && isSafeInt(t.battles)
         ); /* DH1926D16-ZHL03 */
       })
       .slice()
-      .sort(function (a, b) {
+      .sort((a, b) => {
         // П28LL28-LO05: полное равенство — tankId, затем имя; состав пяти не зависит от входа.
         return (
           shrunkWr(b) - shrunkWr(a) ||
@@ -1182,14 +1152,8 @@
           String(a.name || '').localeCompare(String(b.name || ''), 'ru', { numeric: true })
         );
       });
-    reliable.forEach(function (t) {
-      if (
-        picks.length >= 5 ||
-        !t ||
-        picks.some(function (p) {
-          return canonId(p.tankId) === canonId(t.tankId);
-        })
-      )
+    reliable.forEach((t) => {
+      if (picks.length >= 5 || !t || picks.some((p) => canonId(p.tankId) === canonId(t.tankId)))
         return;
       // LC15-230: 1e12 боёв и объект вместо имени — не надёжный танк.
       if (
@@ -1216,7 +1180,7 @@
     // (около полуночи плейлист подписывался чужим днём).
     var date = isPastDateStr(input.todayStr)
       ? input.todayStr
-      : (function () {
+      : (() => {
           var gd = new Date();
           gd.setHours(gd.getHours() - 5);
           return (

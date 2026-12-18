@@ -1,16 +1,16 @@
 // p1-features-core5.js — канон exe↔web: consistency/performanceScore/periodVsCareer/ economyFromReplays/streamer/OBS, секреты бандла, medalsCollection, validateWatchlist.
 // biome-ignore-all format: уплотнённое ядро (лимит 550 строк, ratchet С4); только переносы, код прежний.
-(function (root, factory) {
+((root, factory) => {
   if (typeof module === 'object' && module.exports)
     module.exports = factory(require('./p1-features-core.js'), require('./p1-features-core3.js'));
   else root.P1FeaturesCore5 = factory(root.P1FeaturesCore, root.P1FeaturesCore3);
-})(typeof self !== 'undefined' ? self : this, function (Core, Core3) {
+})(typeof self !== 'undefined' ? self : this, (Core, Core3) => {
   // biome-ignore format: компактный список (лимит 550 строк ядра)
   var isArr = Core.isArr, isInt = Core.isInt, isSafeInt = Core.isSafeInt, mRound = Core.mRound, mMin = Core.mMin, mAbs = Core.mAbs, CREDIT_NOTE = Core.CREDIT_NOTE, isNum = Core.isNum, round = Core.round, pct2 = Core.pct2, clamp = Core.clamp, numIn = Core.numIn, pctOrNull = Core.pctOrNull, readyWr230 = Core.readyWr230, isPastDateStr = Core.isPastDateStr, own = Core.own, pluralRu = Core.pluralRu; // П26DV-TF05, П28KX28-LA02/LA06
   var cleanTankNameForPrompt = Core3.cleanTankNameForPrompt;
   function consistency(daily) {
     var seenDays = /* @__PURE__ */ new Set();
-    var days = (isArr(daily) ? daily : []).filter(function (d) {
+    var days = (isArr(daily) ? daily : []).filter((d) => {
       if (!d || !isInt(d.battles) || d.battles < 3 || (d.wins == null && pctOrNull(d.winrate) == null)) return false; /* DH1926D16-ZHL04 день по счётчикам без готового % тоже день */
       if (d.spanDays != null && d.spanDays !== 1) return false; // П24BG-MU08: span-точка отрезка — не день стабильности
       // HN29-230 (зеркало app): день без даты — не день; копии без дат не «стабильность».
@@ -28,18 +28,12 @@
           days.length +
           '.',
       };
-    var dayWr230 = function (d) { return d.wins != null ? (100 * d.wins) / d.battles : d.winrate; }; /* DH1926D16-ZHL04 среднее и отклонение от точной дроби дня */
-    var totalB = days.reduce(function (s, d) {
-      return s + d.battles;
-    }, 0);
+    var dayWr230 = (d) => d.wins != null ? (100 * d.wins) / d.battles : d.winrate; /* DH1926D16-ZHL04 среднее и отклонение от точной дроби дня */
+    var totalB = days.reduce((s, d) => s + d.battles, 0);
     var mean =
-      days.reduce(function (s, d) {
-        return s + dayWr230(d) * d.battles;
-      }, 0) / totalB;
+      days.reduce((s, d) => s + dayWr230(d) * d.battles, 0) / totalB;
     var sd = Math.sqrt(
-      days.reduce(function (s, d) {
-        return s + d.battles * (dayWr230(d) - mean) * (dayWr230(d) - mean);
-      }, 0) / totalB,
+      days.reduce((s, d) => s + d.battles * (dayWr230(d) - mean) * (dayWr230(d) - mean), 0) / totalB,
     );
     var verdict =
       sd <= 8
@@ -72,15 +66,15 @@
         parts: [],
         note: 'Боёв карьеры нет — оценка эффективности не считается.',
       };
-    var readyAvg230 = function (v, battles) { if (!isNum(v) || v < 0 || v > Math.max(2e4, 5e4 / battles) || !isInt(battles) || battles <= 0) return null; /* DH0006D17-ZKT04 */ var m230 = /^\d+(?:\.(\d+))?(?:e([+-]?\d+))?$/.exec(String(v)); var dec230 = m230 ? Math.max(0, (m230[1] || '').length - Number(m230[2] || 0)) : 10; var tot230 = v * battles; return mAbs(tot230 - mRound(tot230)) <= 0.5 * 10 ** -dec230 * battles + battles * 1e-9 ? v : null; }; /* DH1926D16-ZHL06 средний урон достижим при целом суммарном */
-    var pctExact230 = function (num, ready, battles) { if (num != null) return isSafeInt(num) && num >= 0 && num <= battles ? (100 * num) / battles : NaN; if (ready == null) return null; if (readyWr230(ready, battles) != null) return ready; var near230 = (100 * mMin(battles, Math.max(0, mRound((ready * battles) / 100)))) / battles; return pctOrNull(ready) != null && mAbs(ready - near230) <= 0.5 ? ready : NaN; }; /* DH1926D16-ZHL06 счётчик — правда; готовый % достижим или в пределах округления до целого, далёко невозможный — NaN */
+    var readyAvg230 = (v, battles) => { if (!isNum(v) || v < 0 || v > Math.max(2e4, 5e4 / battles) || !isInt(battles) || battles <= 0) return null; /* DH0006D17-ZKT04 */ var m230 = /^\d+(?:\.(\d+))?(?:e([+-]?\d+))?$/.exec(String(v)); var dec230 = m230 ? Math.max(0, (m230[1] || '').length - Number(m230[2] || 0)) : 10; var tot230 = v * battles; return mAbs(tot230 - mRound(tot230)) <= 0.5 * 10 ** -dec230 * battles + battles * 1e-9 ? v : null; }; /* DH1926D16-ZHL06 средний урон достижим при целом суммарном */
+    var pctExact230 = (num, ready, battles) => { if (num != null) return isSafeInt(num) && num >= 0 && num <= battles ? (100 * num) / battles : NaN; if (ready == null) return null; if (readyWr230(ready, battles) != null) return ready; var near230 = (100 * mMin(battles, Math.max(0, mRound((ready * battles) / 100)))) / battles; return pctOrNull(ready) != null && mAbs(ready - near230) <= 0.5 ? ready : NaN; }; /* DH1926D16-ZHL06 счётчик — правда; готовый % достижим или в пределах округления до целого, далёко невозможный — NaN */
     var survived230 = career.survived != null ? career.survived : career.survivedBattles != null ? career.survivedBattles : career.survived_battles;
     var accReady230 = career.accuracy != null ? career.accuracy : career.hitRate;
     var compWr230 = pctExact230(career.wins, career.winrate, denom);
     var compDmg230 = career.damageDealt != null ? (isSafeInt(career.damageDealt) && career.damageDealt >= 0 && career.damageDealt <= Math.max(2e4 * denom, 5e4) ? career.damageDealt / denom : NaN) : career.avgDamage == null ? null : readyAvg230(career.avgDamage, denom) != null ? career.avgDamage : isNum(career.avgDamage) && career.avgDamage >= 0 && career.avgDamage <= Math.max(2e4, 5e4 / denom) && /* DH0006D17-ZKT04 sweep performanceScore */ mAbs(career.avgDamage - mRound(career.avgDamage * denom) / denom) <= 0.5 ? career.avgDamage : NaN; /* DH1926D16-ZHL06 */
     var compSurv230 = pctExact230(survived230, career.survival, denom);
     var compAcc230 = isSafeInt(career.shots) && career.shots > 0 ? pctExact230(career.hits, accReady230, career.shots) : career.hits != null ? NaN : pctOrNull(accReady230); /* DH1926D16-ZHL06 точность — по выстрелам, не боям */
-    var far230 = [compWr230, compDmg230, compSurv230, compAcc230].filter(function (x) { return typeof x === 'number' && !isFinite(x); }).length; /* DH1926D16-ZHL06 */
+    var far230 = [compWr230, compDmg230, compSurv230, compAcc230].filter((x) => typeof x === 'number' && !isFinite(x)).length; /* DH1926D16-ZHL06 */
     var contra230 = far230 >= 2; /* DH1926D16-ZHL06 два далёко невозможных компонента — данные карьеры противоречивы целиком; один исключается из оценки */
     if (contra230) return { available: false, score: null, parts: [], note: 'Данные карьеры противоречивы: готовый процент или средний урон невозможны при этом числе боёв — оценка эффективности не считается.' }; /* DH1926D16-ZHL06 */
     var parts = [];
@@ -104,7 +98,7 @@
     var weights = { winrate: 40, avgDamage: 30, survival: 15, accuracy: 15 };
     var wSum = 0,
       sSum = 0;
-    parts.forEach(function (p) {
+    parts.forEach((p) => {
       var w = weights[p.key] || 0;
       wSum += w;
       sSum += p._exactScoreVZ * w; /* DH1926D16-ZHL05 агрегат от точных компонентов, округление только итога */
@@ -113,11 +107,11 @@
     // HN29-230: малый объём тянет score к 50; от 100 боёв — без сжатия.
     var shrink = mMin(1, denom / 100);
     var score = mRound(50 + (rawScore - 50) * shrink);
-    var weakest = parts.slice().sort(function (a, b) {
+    var weakest = parts.slice().sort((a, b) => {
       return a._exactScoreVZ - b._exactScoreVZ; /* ПDH0544D16-VZ02 sweep: слабейший по точному score */
     })[0];
     var weakestExact230 = weakest._exactScoreVZ; /* DH1926D16-ZHL05 порог совета по точному score */
-    parts.forEach(function (p) { delete p._exactScoreVZ; });
+    parts.forEach((p) => { delete p._exactScoreVZ; });
     var tips = [];
     if (weakestExact230 >= 80) weakest = { key: null, score: weakest.score };
     if (weakest.key === 'winrate')
@@ -171,13 +165,13 @@
     // biome-ignore format: компактно (лимит 550 строк ядра)
     var battlesOk = isSafeInt(period.battles) && period.battles > 0 && period.battles <= 1e6 && (regular == null || period.battles <= regular);
     var pval = (v) => (battlesOk ? v : null);
-    var pctFrom = function (wins, battles, fallback) {
+    var pctFrom = (wins, battles, fallback) => {
       // П28KX28-LA02: счётчики — pct2 с краями, готовый % — страж KD07.
       if (wins == null) return readyWr230(fallback, battles);
       return isSafeInt(wins) && wins >= 0 && wins <= battles ? pct2(wins, battles) : null;
     };
-    var readyAvg230 = function (v, battles) { if (!isNum(v) || v < 0 || v > Math.max(2e4, 5e4 / battles) || !isInt(battles) || battles <= 0) return null; /* DH0006D17-ZKT04 */ var m230 = /^\d+(?:\.(\d+))?(?:e([+-]?\d+))?$/.exec(String(v)); var dec230 = m230 ? Math.max(0, (m230[1] || '').length - Number(m230[2] || 0)) : 10; var tot230 = v * battles; return mAbs(tot230 - mRound(tot230)) <= 0.5 * 10 ** -dec230 * battles + battles * 1e-9 ? v : null; }; /* DH1926D16-ZHL06 */
-    var avgFrom = function (damage, battles, fallback) {
+    var readyAvg230 = (v, battles) => { if (!isNum(v) || v < 0 || v > Math.max(2e4, 5e4 / battles) || !isInt(battles) || battles <= 0) return null; /* DH0006D17-ZKT04 */ var m230 = /^\d+(?:\.(\d+))?(?:e([+-]?\d+))?$/.exec(String(v)); var dec230 = m230 ? Math.max(0, (m230[1] || '').length - Number(m230[2] || 0)) : 10; var tot230 = v * battles; return mAbs(tot230 - mRound(tot230)) <= 0.5 * 10 ** -dec230 * battles + battles * 1e-9 ? v : null; }; /* DH1926D16-ZHL06 */
+    var avgFrom = (damage, battles, fallback) => {
       if (damage == null) return fallback == null ? null : readyAvg230(fallback, battles); /* DH1926D16-ZHL06 готовое среднее достижимо */
       // biome-ignore format: компактно (лимит 550 строк ядра)
       return isSafeInt(damage) && damage >= 0 && damage <= Math.max(2e4 * battles, 5e4) ? mRound(damage / battles) : null; /* DH0006D17-ZKT04 */
@@ -218,7 +212,7 @@
     var byTank = /* @__PURE__ */ new Map();
     // biome-ignore format: компактный список (лимит 550 строк ядра)
     var totalCredits = 0, totalBattles = 0, creditsBattles = 0;
-    var creditsOk = function (v) {
+    var creditsOk = (v) => {
       // П29PL29-PL02: чистые кредиты боя бывают отрицательными (ремонт
       // и снаряды дороже заработка); дробные — не факт, счётчик целый.
       return isSafeInt(v) && v >= -1e6 && v <= 1e6;
@@ -226,15 +220,15 @@
     // П28LB28-LH02: канонический arenaId ('001'/1 один бой, аккаунт/регион в
     // ключе); конфликтный дубль карантинится целиком, порядок не решает.
     // biome-ignore format: компактно (лимит строк модуля)
-    var canonIdLB = function (v) { if (typeof v === 'string') { var t = v.trim(); if (/^[+]?0(?:[xX][0-9a-fA-F]+|[bB][01]+|[oO][0-7]+)$/.test(t)) return BigInt(t.replace(/^[+]/, '')).toString(); if (/^[+]?\d+(?:\.(?:0|00|0{4,}))?$/.test(t)) return BigInt(t.replace(/\.0+$/, '')).toString(); return t && !/^(unknown|null|undefined|none|n\/a|na|-|placeholder|missing)$/i.test(t) ? 's:' + t : ''; /* Ф31: строковый arenaId — та же идентичность боя, дубль не считается дважды */ } return typeof v === 'number' && isFinite(v) ? String(v) : ''; }; // DH1109D16-ZBM02/ZBM03 формы id боя/аккаунта — одна идентичность
+    var canonIdLB = (v) => { if (typeof v === 'string') { var t = v.trim(); if (/^[+]?0(?:[xX][0-9a-fA-F]+|[bB][01]+|[oO][0-7]+)$/.test(t)) return BigInt(t.replace(/^[+]/, '')).toString(); if (/^[+]?\d+(?:\.(?:0|00|0{4,}))?$/.test(t)) return BigInt(t.replace(/\.0+$/, '')).toString(); return t && !/^(unknown|null|undefined|none|n\/a|na|-|placeholder|missing)$/i.test(t) ? 's:' + t : ''; /* Ф31: строковый arenaId — та же идентичность боя, дубль не считается дважды */ } return typeof v === 'number' && isFinite(v) ? String(v) : ''; }; // DH1109D16-ZBM02/ZBM03 формы id боя/аккаунта — одна идентичность
     // biome-ignore format: компактно (лимит строк модуля)
-    var arenaKeyLB = function (e) { var a = typeof e.arenaId === 'number' && isFinite(e.arenaId) && e.arenaId > 0 ? String(e.arenaId) : typeof e.arenaId === 'string' && e.arenaId.trim() !== '' && e.arenaId.trim() !== '0' ? canonIdLB(e.arenaId) : ''; if (!a) return null; var reg = typeof e.region === 'string' ? e.region.trim().toLowerCase().replace(/^com$/, 'na') : ''; return a + '|' + canonIdLB(e.accountId != null ? e.accountId : e.account_id) + '|' + reg; };
+    var arenaKeyLB = (e) => { var a = typeof e.arenaId === 'number' && isFinite(e.arenaId) && e.arenaId > 0 ? String(e.arenaId) : typeof e.arenaId === 'string' && e.arenaId.trim() !== '' && e.arenaId.trim() !== '0' ? canonIdLB(e.arenaId) : ''; if (!a) return null; var reg = typeof e.region === 'string' ? e.region.trim().toLowerCase().replace(/^com$/, 'na') : ''; return a + '|' + canonIdLB(e.accountId != null ? e.accountId : e.account_id) + '|' + reg; };
     // biome-ignore format: компактно (лимит строк модуля)
-    var arenaSigLB = function (e) { var tid = typeof e.tankId === 'string' && /^[+]?(?:0(?:[xX][0-9a-fA-F]+|[bB][01]+|[oO][0-7]+)|\d+(?:\.(?:0|00|0{4,}))?)$/.test(e.tankId.trim()) ? Number(BigInt(e.tankId.trim().replace(/^[+]/, '').replace(/\.0+$/, ''))) : e.tankId; return [tid == null ? '' : String(tid), creditsOk(e.credits) ? mRound(e.credits) : '', e.result || ''].join('|'); };
+    var arenaSigLB = (e) => { var tid = typeof e.tankId === 'string' && /^[+]?(?:0(?:[xX][0-9a-fA-F]+|[bB][01]+|[oO][0-7]+)|\d+(?:\.(?:0|00|0{4,}))?)$/.test(e.tankId.trim()) ? Number(BigInt(e.tankId.trim().replace(/^[+]/, '').replace(/\.0+$/, ''))) : e.tankId; return [tid == null ? '' : String(tid), creditsOk(e.credits) ? mRound(e.credits) : '', e.result || ''].join('|'); };
     var byArenaLB = /* @__PURE__ */ new Map(); var conflictArenaLB = /* @__PURE__ */ new Set();
-    list.forEach(function (e) { if (!e || typeof e !== 'object' || isArr(e)) return; var k = arenaKeyLB(e); if (!k) return; if (byArenaLB.has(k) && byArenaLB.get(k) !== arenaSigLB(e)) conflictArenaLB.add(k); else byArenaLB.set(k, arenaSigLB(e)); });
+    list.forEach((e) => { if (!e || typeof e !== 'object' || isArr(e)) return; var k = arenaKeyLB(e); if (!k) return; if (byArenaLB.has(k) && byArenaLB.get(k) !== arenaSigLB(e)) conflictArenaLB.add(k); else byArenaLB.set(k, arenaSigLB(e)); });
     var seenArena = /* @__PURE__ */ new Set();
-    list.forEach(function (e) {
+    list.forEach((e) => {
       if (!e || typeof e !== 'object' || isArr(e)) return;
       var arenaKey = arenaKeyLB(e);
       if (arenaKey) {
@@ -278,13 +272,12 @@
       if (['win', 'wins', 'won', 'victory', 'победа', 'победы', 'побед', 'победил', 'выиграл', 'перемога', 'перемоги', 'перемог', 'виграв'].includes(typeof e.result === 'string' ? e.result.trim().toLowerCase() : e.result)) t.wins++; /* ПDH2346D16-ZKQ03 */
     });
     var rows = Array.from(byTank.values())
-      .sort(function (a, b) { /* ПDH0544D16-VZ03 сортировка по точной дроби кредитов, округление только показ */
+      .sort((a, b) => { /* ПDH0544D16-VZ03 сортировка по точной дроби кредитов, округление только показ */
         var ea = a.creditsBattles ? a.credits / a.creditsBattles : null;
         var eb = b.creditsBattles ? b.credits / b.creditsBattles : null;
         return ((eb == null ? -1e9 : eb) - (ea == null ? -1e9 : ea)) || b.battles - a.battles || (a.tankId == null ? Infinity : a.tankId) - (b.tankId == null ? Infinity : b.tankId) || String(a.name || '').localeCompare(String(b.name || ''), 'ru', { numeric: true });
       })
-      .map(function (t) {
-        return {
+      .map((t) => ({
           tankId: t.tankId,
           name: t.name,
           battles: t.battles,
@@ -292,8 +285,7 @@
           winrate: t.knownBattles ? pct2(t.wins, t.knownBattles) : null,
           creditsBattles: t.creditsBattles,
           creditsPerBattle: t.creditsBattles ? mRound(t.credits / t.creditsBattles) : null,
-        };
-      }); /* П28LL28-LO06 + ПDH0544D16-VZ03 тай-брейк в точной сортировке выше */
+        })); /* П28LL28-LO06 + ПDH0544D16-VZ03 тай-брейк в точной сортировке выше */
     return {
       available: true,
       rows: rows,
@@ -386,7 +378,7 @@
       return true;
     return BUNDLE_SECRET_RE.test(k);
   }
-  function normalizeBundleNameForms(str) { /* П24AX-LT04: percent/entity-нормализация только при наличии %/& — без квадратичного отката на длинной строке */ var out = str.normalize('NFKC'); if (/[\u200b-\u200d\ufeff]/.test(out)) out = out.replace(/[\u200b-\u200d\ufeff]/g, ''); if (out.indexOf('&') >= 0) out = out.replace(/&(?:#0*61|#x0*3d|equals);/gi, '=').replace(/&(?:#0*58|#x0*3a|colon);/gi, ':'); if (out.indexOf('%') < 0) return out; return out.replace(/[A-Za-z0-9_-]*(?:%[0-9A-Fa-f]{2}[A-Za-z0-9_-]*)+/g, function (run) { return /[A-Za-z]/.test(run.replace(/%[0-9A-Fa-f]{2}/g, '')) ? run.replace(/%([0-9A-Fa-f]{2})/g, function (m, hex) { var ch = String.fromCharCode(parseInt(hex, 16)); return /[A-Za-z0-9_-]/.test(ch) ? ch : m; }) : run; }); }
+  function normalizeBundleNameForms(str) { /* П24AX-LT04: percent/entity-нормализация только при наличии %/& — без квадратичного отката на длинной строке */ var out = str.normalize('NFKC'); if (/[\u200b-\u200d\ufeff]/.test(out)) out = out.replace(/[\u200b-\u200d\ufeff]/g, ''); if (out.indexOf('&') >= 0) out = out.replace(/&(?:#0*61|#x0*3d|equals);/gi, '=').replace(/&(?:#0*58|#x0*3a|colon);/gi, ':'); if (out.indexOf('%') < 0) return out; return out.replace(/[A-Za-z0-9_-]*(?:%[0-9A-Fa-f]{2}[A-Za-z0-9_-]*)+/g, (run) => /[A-Za-z]/.test(run.replace(/%[0-9A-Fa-f]{2}/g, '')) ? run.replace(/%([0-9A-Fa-f]{2})/g, (m, hex) => { var ch = String.fromCharCode(parseInt(hex, 16)); return /[A-Za-z0-9_-]/.test(ch) ? ch : m; }) : run); }
   /* DH2226D16-ZJR01..ZJR06: подписи, которые объектная форма и клиентский
      scrub уже скрывали, а текстовая/серверная — нет: webhook/hookUrl и
      privateKeyPem любым разделителем (включая пробел), ssid/wifiSsid,
@@ -429,7 +421,7 @@
       );
   }
   // biome-ignore lint/suspicious/noControlCharactersInRegex: управляющие/bidi символы вырезаются намеренно
-  function cleanBundleString(v) { v = v.replace(/\beyJ[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+/g, '[redacted]').replace(/(?<![\p{L}\d_-])((?:код\s+)?(?:2fa|two[-_ ]?factor|mfa|totp|otp)(?:[-_ ]?code)?)(\s*[:=]\s*|\s+is\s+|\s+)(\d{4,12})(?!\d)/giu, '$1$2[redacted]'); /* ПDH0129D17-ZLS03/ZLS04 голый JWT и подписанный код 2FA в свободном тексте экспорта, паритет exe stripSecrets */ v = v.replace(/(?<![\p{L}\d_-])((?:backup|activation|recovery|redeem|gift|invite|promo|bonus)[-_ ]?codes?)(\s*[:=]\s*|\s+)(?!(?:enabled|disabled|required|missing|invalid|expired|скрыто|redacted)(?![\p{L}\d]))([A-Za-z0-9][A-Za-z0-9_-]{3,})/giu, '$1$2[redacted]'); /* ПDH0129D17-ZLS06 backup/activation/recovery-коды подписью в свободном тексте */ v = hideLabelledZJR230(v); /* DH2226D16-ZJR sweep */ v = v.replace(/(?<![A-Za-z0-9+/=_-])[A-Za-z0-9+/]{20,}={0,2}(?![A-Za-z0-9+/=])/g, function (m) { try { var d = m; for (var i = 0; i < 2; i++) { if (!/^[A-Za-z0-9+/]+={0,2}$/.test(d) || d.length % 4 === 1) break; var pad = d.length % 4 ? d + '===='.slice(0, 4 - (d.length % 4)) : d; var dec = atob(pad); if (!/^[\x09\x0a\x0d\x20-\x7e]+$/.test(dec)) break; var flat = dec.replace(/[-_]/g, ''); if ((/(secret|token|password|passwd|apikey|credential|privatekey|license|licence)/i.test(flat) && /\d/.test(dec)) || /(?:secret|token|password|passwd|api[_-]?key|credential|private[_-]?key|licen[cs]e(?:[_-]?key)?)\s*[:=]/i.test(dec)) return '[redacted]'; d = dec; } } catch (_e) { if (globalThis.__blitzNoteSwallowed) globalThis.__blitzNoteSwallowed(_e); /* не base64 — строка цела */ } return m; }); /* DH1706D16-ZFN03 base64 и двойной base64 секрета прячутся, обычный идентификатор цел */ v = v.replace(/\b(?=[A-Za-z0-9_-]*\d)[A-Za-z0-9_-]{12,}\b/g, function (m) { return /(secret|token|password|passwd|apikey|credential|privatekey)/i.test(m.replace(/[-_]/g, '')) ? '[redacted]' : m; }) /* ПDH0929D16-ZY03 голый секрет-подобный токен в свободном тексте */
+  function cleanBundleString(v) { v = v.replace(/\beyJ[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+/g, '[redacted]').replace(/(?<![\p{L}\d_-])((?:код\s+)?(?:2fa|two[-_ ]?factor|mfa|totp|otp)(?:[-_ ]?code)?)(\s*[:=]\s*|\s+is\s+|\s+)(\d{4,12})(?!\d)/giu, '$1$2[redacted]'); /* ПDH0129D17-ZLS03/ZLS04 голый JWT и подписанный код 2FA в свободном тексте экспорта, паритет exe stripSecrets */ v = v.replace(/(?<![\p{L}\d_-])((?:backup|activation|recovery|redeem|gift|invite|promo|bonus)[-_ ]?codes?)(\s*[:=]\s*|\s+)(?!(?:enabled|disabled|required|missing|invalid|expired|скрыто|redacted)(?![\p{L}\d]))([A-Za-z0-9][A-Za-z0-9_-]{3,})/giu, '$1$2[redacted]'); /* ПDH0129D17-ZLS06 backup/activation/recovery-коды подписью в свободном тексте */ v = hideLabelledZJR230(v); /* DH2226D16-ZJR sweep */ v = v.replace(/(?<![A-Za-z0-9+/=_-])[A-Za-z0-9+/]{20,}={0,2}(?![A-Za-z0-9+/=])/g, (m) => { try { var d = m; for (var i = 0; i < 2; i++) { if (!/^[A-Za-z0-9+/]+={0,2}$/.test(d) || d.length % 4 === 1) break; var pad = d.length % 4 ? d + '===='.slice(0, 4 - (d.length % 4)) : d; var dec = atob(pad); if (!/^[\x09\x0a\x0d\x20-\x7e]+$/.test(dec)) break; var flat = dec.replace(/[-_]/g, ''); if ((/(secret|token|password|passwd|apikey|credential|privatekey|license|licence)/i.test(flat) && /\d/.test(dec)) || /(?:secret|token|password|passwd|api[_-]?key|credential|private[_-]?key|licen[cs]e(?:[_-]?key)?)\s*[:=]/i.test(dec)) return '[redacted]'; d = dec; } } catch (_e) { if (globalThis.__blitzNoteSwallowed) globalThis.__blitzNoteSwallowed(_e); /* не base64 — строка цела */ } return m; }); /* DH1706D16-ZFN03 base64 и двойной base64 секрета прячутся, обычный идентификатор цел */ v = v.replace(/\b(?=[A-Za-z0-9_-]*\d)[A-Za-z0-9_-]{12,}\b/g, (m) => /(secret|token|password|passwd|apikey|credential|privatekey)/i.test(m.replace(/[-_]/g, '')) ? '[redacted]' : m) /* ПDH0929D16-ZY03 голый секрет-подобный токен в свободном тексте */
     .replace(
       /(?<![\p{L}\d_-])(?!(?:author(?:[_-]?name|s)?|token[_-]?count|hotkeys?|keyboard|keybinds?|monkey|hockey|donkey|turkey)["']?\s*(?:[:=]|\s))((?:ключ(?:\s+(?:активации|лицензии|доступа|wg|wargaming|api|ssh))?|лицензионный\s+ключ|секретный\s+ключ|код(?:\s+активации)?|токен|секрет|пароль|логин|никнейм|ник|[A-Za-z0-9_-]{0,64}(?:api[-_]?key|access[-_]?token|refresh[-_]?token|licen[cs]e(?:[-_]?key)?|activation(?:[-_]?key|[-_]?code)?|private[-_]?key|secret(?:[-_]?key)?|token|password|passwd|passphrase|credential|auth|cookie|session|bearer|jwt|key|code|login|username)[A-Za-z0-9_-]{0,64}))["']?\s*(?:(?:это|is)\s+|[:=]\s*|->\s*|=>\s*|\s+-\s+|\s+)["'(`[]?(?:(?:BS[-_ ])?[A-Za-z0-9]{4}(?:(?:\s+|[-_.]\s*)[A-Za-z0-9]{4}){3,}|(?:[A-Z0-9]{4,8}|(?=[a-z0-9]*\d)[a-z0-9]{4,8})(?:(?:\s+|[-_.]\s*)(?:[A-Z0-9]{4,8}|(?=[a-z0-9]*\d)[a-z0-9]{4,8})){2,})(?![A-Za-z0-9])/giu,
       '$1=[скрыто]',
@@ -445,9 +437,9 @@
     .replace(/(?<![\p{L}])(логин|токен|ключ|login|username|token)((?:\s+(?:от|для|доступа|активации|лицензии|пользователя|аккаунта|игрока|входа|сети|почты|приложения|доступу|активації|ліцензії|акаунта|гравця|wg|wargaming|api|ssh)){0,2})(\s+(?:это|is)\s+|\s*[:=]\s*|\s+)(?!(?:неверн\p{L}*|не|нет|ні|немає|без|отсутству\p{L}*|відсутн\p{L}*|пуст\p{L}*|указан\p{L}*|задан\p{L}*|требуется|нужен|нужна|нужно|ист[её]к\p{L}*|новый|старый|текущий|правильный|сильный|слабый|короткий|длинный|хороший|плохой|действителен|активен|личный|уникальный|случайный|временный|постоянный|безопасный|надёжный|надежный|скрыт|виден|изменён|изменен|сброшен|сохранён|сохранен|введён|введен|известен|неизвестен|required|needed|invalid|missing|expired|empty|wrong|incorrect|not|no|never|unknown|hidden|скрыто|redacted|count|counts|total|length|size|timeout|status|type|method|policy|enabled|disabled|active|inactive|valid|correct|accepted|rejected|locked|blocked|changed|reset|saved|stored|entered|shown|visible|strong|weak|short|long|new|old|current|same|different|good|bad|safe|secure|private|public|personal|unique|random|temporary|permanent|here|there|this|that|true|false|yes|от|для|доступа|активации|лицензии|пользователя|аккаунта|игрока|входа|сети|почты|приложения|доступу|активації|ліцензії|акаунта|гравця|танка|ошибки|это|is|к|до|у|в|на|от|для|по|с|за|из|о|об)(?![\p{L}\d]))("[^"]*"|'[^']*'|[^\s"',;&}\]]+)/giu, '$1$2$3[redacted]')
     .replace(/(?<![A-Za-z0-9_-])(api[_-]?key|access[_-]?token|refresh[_-]?token|token|secret|password|passwd|passphrase|private[_-]?key|credential|auth|cookie|session|bearer|jwt|licen[cs]e(?:[_-]?key)?|pin|otp)(\s*[:=]\s*)(?!(?:неверн\p{L}*|не|нет|ні|немає|без|отсутству\p{L}*|відсутн\p{L}*|пуст\p{L}*|указан\p{L}*|задан\p{L}*|требуется|нужен|нужна|нужно|ист[её]к\p{L}*|новый|старый|текущий|правильный|сильный|слабый|короткий|длинный|хороший|плохой|действителен|активен|личный|уникальный|случайный|временный|постоянный|безопасный|надёжный|надежный|скрыт|виден|изменён|изменен|сброшен|сохранён|сохранен|введён|введен|известен|неизвестен|required|needed|invalid|missing|expired|empty|wrong|incorrect|not|no|never|unknown|hidden|скрыто|redacted|count|counts|total|length|size|timeout|status|type|method|policy|enabled|disabled|active|inactive|valid|correct|accepted|rejected|locked|blocked|changed|reset|saved|stored|entered|shown|visible|strong|weak|short|long|new|old|current|same|different|good|bad|safe|secure|private|public|personal|unique|random|temporary|permanent|here|there|this|that|true|false|yes)(?![\p{L}\d]))("[^"]*"|'[^']*'|[^\s"',;&}\]]+)/giu, '$1$2[redacted]'); /* ПDH0426D16-UZ02/UZ05 sweep пакета */ v = v.replace(/((?:[a-z]:[\\/]users[\\/]|\\\\[^\\/]+\\[^\\/]+\\|(?:^|[\s"'(\\/])(?:users|home)[\\/]))[^\\/]+(?=[\\/]|$|["'])/gi, '$1[redacted]'); /* П28MG28-MG02 имя профиля в любом ключе/тексте экспорта */ var normShadow = normalizeBundleNameForms(v); if (normShadow !== v) { var cs = cleanBundleString(normShadow); if (cs.indexOf('[redacted]') >= 0) return cs; } // DH1649-KZ01; DH2304-AO14: быстрый путь — строка без намёка на секрет не гоняется
     // П28JN-ZX06/ZX07/ZX08: свободный текст экспорта — тот же класс, что диагностика: гомоглиф и разнесённая подпись секрета, IBAN/PESEL/телефон/карта по Luhn, ssh-ключ, user@host, userinfo URL, SAS sig, Authorization Basic/Bearer; обычные названия танков/целей целы.
-    if (/[A-Za-z]/.test(v) && /[\u0370-\u058f]/.test(v)) v = v.replace(/[A-Za-z\u0370-\u03ff\u0400-\u04ff\u0530-\u058f][A-Za-z0-9_\u0370-\u03ff\u0400-\u04ff\u0530-\u058f-]*/g, function (w) { if (!/[A-Za-z]/.test(w) || !/[\u0370-\u03ff\u0400-\u04ff\u0530-\u058f]/.test(w)) return w; var map = { а: 'a', е: 'e', о: 'o', р: 'p', с: 'c', у: 'y', х: 'x', А: 'A', В: 'B', Е: 'E', К: 'K', М: 'M', Н: 'H', О: 'O', Р: 'P', С: 'C', Т: 'T', Х: 'X', α: 'a', ε: 'e', ι: 'i', κ: 'k', ν: 'v', ο: 'o', ρ: 'p', τ: 't', υ: 'u', χ: 'x', Α: 'A', Β: 'B', Ε: 'E', Η: 'H', Ι: 'I', Κ: 'K', Μ: 'M', Ν: 'N', Ο: 'O', Ρ: 'P', Τ: 'T', Χ: 'X', օ: 'o', ս: 'u' }; var mapped = w.split('').map(function (ch) { return map[ch] || ch; }).join(''); return /(token|secret|password|passwd|auth|cookie|session|credential|api|key)/i.test(mapped) ? mapped : w; });
-    if (/[A-Za-z][ _][A-Za-z][ _][A-Za-z]/.test(v)) v = v.replace(/(?<![A-Za-z0-9])((?:[A-Za-z][ _]){2,}[A-Za-z])(\s*[:=]\s*|\s+)("[^"]*"|'[^']*'|[^\s"',;&}]+)/g, function (m, label) { var flat = label.replace(/[ _]/g, '').toLowerCase(); return ['apikey', 'token', 'password', 'passwd', 'passphrase', 'secret', 'auth', 'cookie', 'session', 'bearer', 'jwt', 'credential', 'privatekey', 'accesstoken', 'refreshtoken', 'licensekey', 'licencekey', 'clientsecret'].indexOf(flat) >= 0 ? flat + '=[redacted]' : m; });
-    if (/(@|\+|iban|pesel|passport|phone|mobile|телефон|паспорт|ssh|basic|bearer|authorization|sig=|:\/\/|\d{4}[ -]\d|\d{13,})/i.test(v)) v = v.replace(/\b(?:ssh-(?:ed25519|rsa|dss|ecdsa(?:-sha2-nistp\d+)?)|ecdsa-sha2-nistp\d+|sk-(?:ssh-ed25519|ecdsa-sha2-nistp\d+)@openssh\.com)\s+[A-Za-z0-9+/=]{16,}(?:\s+\S+@\S+)?/gi, '[redacted]').replace(/([a-z][a-z0-9+.-]*:\/\/)[^/\s@]*@/gi, '$1[redacted]@').replace(/([?&](?:sig|signature|token|key|auth|code|state|nonce|access_token|api_key|password)=)[^&\s"']+/gi, '$1[redacted]').replace(/\b(authorization\s*[:=]\s*)(?:basic|bearer|token)\s+\S+/gi, '$1[redacted]').replace(/\b(basic|bearer)\s+[A-Za-z0-9+/=._~-]{4,}/gi, '$1 [redacted]').replace(/\b[A-Za-z]{2}\d{2}(?: ?[A-Za-z0-9]{4}){2,7}(?: ?[A-Za-z0-9]{1,3})?\b/g, function (m) { return m.replace(/ /g, '').length >= 15 ? '[redacted]' : m; }).replace(/(?<![\p{L}])(pesel|passport|паспорт|dob|date[-_ ]?of[-_ ]?birth|дата\s+рождения)(\s*[:=]\s*|\s+)(\d[\d\s./-]*\d|\d+)/giu, '$1 [redacted]').replace(/(?<![\p{L}])(phone|mobile|cellphone|telephone|tel|телефон|мобильный|сотовый)(\s*[:=]\s*|\s+)(\+?\d[\d\s()-]{6,}\d)/giu, '$1 [redacted]').replace(/\+\d{1,3}(?:[ -]\d{2,4}){2,4}\b|\+\d{9,15}\b/g, '[redacted]').replace(/\b(?:\d{13,19}|\d{4}[ -]\d{6}[ -]\d{5}|\d{4}[ -]\d{6}[ -]\d{4}|\d{4}(?:[ -]\d{4}){3})\b/g, function (m) { var d = m.replace(/[ -]/g, ''); var sum = 0; for (var i = 0; i < d.length; i++) { var x = d.charCodeAt(d.length - 1 - i) - 48; if (i % 2 === 1) x = x * 2 > 9 ? x * 2 - 9 : x * 2; sum += x; } return sum % 10 === 0 ? '[redacted]' : m; }).replace(/[A-Za-z0-9._%+-]{1,64}@[A-Za-z0-9-]{1,63}(?:\.[A-Za-z0-9-]{1,63})*/g, '[redacted]') /* П28OG28DH-OG03 кап email */;
+    if (/[A-Za-z]/.test(v) && /[\u0370-\u058f]/.test(v)) v = v.replace(/[A-Za-z\u0370-\u03ff\u0400-\u04ff\u0530-\u058f][A-Za-z0-9_\u0370-\u03ff\u0400-\u04ff\u0530-\u058f-]*/g, (w) => { if (!/[A-Za-z]/.test(w) || !/[\u0370-\u03ff\u0400-\u04ff\u0530-\u058f]/.test(w)) return w; var map = { а: 'a', е: 'e', о: 'o', р: 'p', с: 'c', у: 'y', х: 'x', А: 'A', В: 'B', Е: 'E', К: 'K', М: 'M', Н: 'H', О: 'O', Р: 'P', С: 'C', Т: 'T', Х: 'X', α: 'a', ε: 'e', ι: 'i', κ: 'k', ν: 'v', ο: 'o', ρ: 'p', τ: 't', υ: 'u', χ: 'x', Α: 'A', Β: 'B', Ε: 'E', Η: 'H', Ι: 'I', Κ: 'K', Μ: 'M', Ν: 'N', Ο: 'O', Ρ: 'P', Τ: 'T', Χ: 'X', օ: 'o', ս: 'u' }; var mapped = w.split('').map((ch) => map[ch] || ch).join(''); return /(token|secret|password|passwd|auth|cookie|session|credential|api|key)/i.test(mapped) ? mapped : w; });
+    if (/[A-Za-z][ _][A-Za-z][ _][A-Za-z]/.test(v)) v = v.replace(/(?<![A-Za-z0-9])((?:[A-Za-z][ _]){2,}[A-Za-z])(\s*[:=]\s*|\s+)("[^"]*"|'[^']*'|[^\s"',;&}]+)/g, (m, label) => { var flat = label.replace(/[ _]/g, '').toLowerCase(); return ['apikey', 'token', 'password', 'passwd', 'passphrase', 'secret', 'auth', 'cookie', 'session', 'bearer', 'jwt', 'credential', 'privatekey', 'accesstoken', 'refreshtoken', 'licensekey', 'licencekey', 'clientsecret'].indexOf(flat) >= 0 ? flat + '=[redacted]' : m; });
+    if (/(@|\+|iban|pesel|passport|phone|mobile|телефон|паспорт|ssh|basic|bearer|authorization|sig=|:\/\/|\d{4}[ -]\d|\d{13,})/i.test(v)) v = v.replace(/\b(?:ssh-(?:ed25519|rsa|dss|ecdsa(?:-sha2-nistp\d+)?)|ecdsa-sha2-nistp\d+|sk-(?:ssh-ed25519|ecdsa-sha2-nistp\d+)@openssh\.com)\s+[A-Za-z0-9+/=]{16,}(?:\s+\S+@\S+)?/gi, '[redacted]').replace(/([a-z][a-z0-9+.-]*:\/\/)[^/\s@]*@/gi, '$1[redacted]@').replace(/([?&](?:sig|signature|token|key|auth|code|state|nonce|access_token|api_key|password)=)[^&\s"']+/gi, '$1[redacted]').replace(/\b(authorization\s*[:=]\s*)(?:basic|bearer|token)\s+\S+/gi, '$1[redacted]').replace(/\b(basic|bearer)\s+[A-Za-z0-9+/=._~-]{4,}/gi, '$1 [redacted]').replace(/\b[A-Za-z]{2}\d{2}(?: ?[A-Za-z0-9]{4}){2,7}(?: ?[A-Za-z0-9]{1,3})?\b/g, (m) => m.replace(/ /g, '').length >= 15 ? '[redacted]' : m).replace(/(?<![\p{L}])(pesel|passport|паспорт|dob|date[-_ ]?of[-_ ]?birth|дата\s+рождения)(\s*[:=]\s*|\s+)(\d[\d\s./-]*\d|\d+)/giu, '$1 [redacted]').replace(/(?<![\p{L}])(phone|mobile|cellphone|telephone|tel|телефон|мобильный|сотовый)(\s*[:=]\s*|\s+)(\+?\d[\d\s()-]{6,}\d)/giu, '$1 [redacted]').replace(/\+\d{1,3}(?:[ -]\d{2,4}){2,4}\b|\+\d{9,15}\b/g, '[redacted]').replace(/\b(?:\d{13,19}|\d{4}[ -]\d{6}[ -]\d{5}|\d{4}[ -]\d{6}[ -]\d{4}|\d{4}(?:[ -]\d{4}){3})\b/g, (m) => { var d = m.replace(/[ -]/g, ''); var sum = 0; for (var i = 0; i < d.length; i++) { var x = d.charCodeAt(d.length - 1 - i) - 48; if (i % 2 === 1) x = x * 2 > 9 ? x * 2 - 9 : x * 2; sum += x; } return sum % 10 === 0 ? '[redacted]' : m; }).replace(/[A-Za-z0-9._%+-]{1,64}@[A-Za-z0-9-]{1,63}(?:\.[A-Za-z0-9-]{1,63})*/g, '[redacted]') /* П28OG28DH-OG03 кап email */;
     // через тяжёлые regex (экспорт 20000 боёв блокировал main >500 мс).
     if (
       !/(pass|activation|redeem|gift|invite|promo|bonus|psk|secret|token|auth|bearer|basic|cookie|key|pin|otp|jwt|hwid|salt|vault|session|signature|cvv|dsn|connection|database|credential|private|recovery|seed|mnemonic|csrf|hmac|security|answer|question|ssh|access|refresh|mfa|pwd|totp|keystore|application|webhook|discord|slack|hooks\.|magic|xsrf|verifier|пароль|ключ|токен|секрет|код\s+(?:активации|подтверждения|доступа)|пин|license|licence|sk-|sk_live|AIza|gh[pousr]_|github_pat_|glpat-|xox[baprs]-|npm_|pypi-|AKIA|BEGIN [A-Z ]*PRIVATE|\d{6,12}:AA|:\/\/[^/\s]*@|<|[A-Z0-9]{4}[-_. ][A-Z0-9]{4}[-_. ]|\b[A-Z0-9]{20,}\b|\b[0-9a-f]{32}\b)/i.test( /* П28OG28DH-OG01/OG02 подсказка быстрого пути */
@@ -506,15 +498,15 @@
     );
   }
   function medalsCollection(all, owned) {
-    var inputTotalVZ = (function () { try { return isArr(all) ? all.length : 0; } catch (_e) { return 0; } })(); var truncatedVZ = inputTotalVZ > 10000; /* ПDH0544D16-VZ12 обрезка входа названа итогом и truncated, не молча */
-    var list = (function () { try { return (isArr(all) ? all : []).slice(0, 10000); } catch (_e) { return []; } })(); // DH1029-EV07 кап; П29OY29-OY02 бросающий вход — пусто
-    var ownedBadZIU = 0; var ownedMap = (function () { try { if (isArr(owned)) { var outZIU = {}; owned.slice(0, 10000).forEach(function (e) { try { var idZIU = typeof e === 'string' ? e : e && typeof e === 'object' ? (e.achievement_id != null ? e.achievement_id : e.id) : null; var cntZIU = typeof e === 'string' ? 1 : e && typeof e === 'object' ? e.count : null; if (idZIU == null || cntZIU == null) { ownedBadZIU++; return; } var prevZIU = outZIU[idZIU]; outZIU[idZIU] = prevZIU == null ? cntZIU : (typeof prevZIU === 'number' && typeof cntZIU === 'number' ? Math.max(prevZIU, cntZIU) : cntZIU); } catch (_e2) { ownedBadZIU++; } }); if (owned.length > 10000) ownedBadZIU++; return outZIU; } return owned && typeof owned === 'object' ? owned : {}; } catch (_e) { return {}; } })(); /* DH2114D16-ZIU08 owned списком засчитывается честно, битые записи — неполнота, не молчаливые 0% */
+    var inputTotalVZ = (() => { try { return isArr(all) ? all.length : 0; } catch (_e) { return 0; } })(); var truncatedVZ = inputTotalVZ > 10000; /* ПDH0544D16-VZ12 обрезка входа названа итогом и truncated, не молча */
+    var list = (() => { try { return (isArr(all) ? all : []).slice(0, 10000); } catch (_e) { return []; } })(); // DH1029-EV07 кап; П29OY29-OY02 бросающий вход — пусто
+    var ownedBadZIU = 0; var ownedMap = (() => { try { if (isArr(owned)) { var outZIU = {}; owned.slice(0, 10000).forEach((e) => { try { var idZIU = typeof e === 'string' ? e : e && typeof e === 'object' ? (e.achievement_id != null ? e.achievement_id : e.id) : null; var cntZIU = typeof e === 'string' ? 1 : e && typeof e === 'object' ? e.count : null; if (idZIU == null || cntZIU == null) { ownedBadZIU++; return; } var prevZIU = outZIU[idZIU]; outZIU[idZIU] = prevZIU == null ? cntZIU : (typeof prevZIU === 'number' && typeof cntZIU === 'number' ? Math.max(prevZIU, cntZIU) : cntZIU); } catch (_e2) { ownedBadZIU++; } }); if (owned.length > 10000) ownedBadZIU++; return outZIU; } return owned && typeof owned === 'object' ? owned : {}; } catch (_e) { return {}; } })(); /* DH2114D16-ZIU08 owned списком засчитывается честно, битые записи — неполнота, не молчаливые 0% */
     if (!list.length)
       // biome-ignore format: компактно (лимит 550 строк ядра)
       return { available: false, total: 0, inputTotal: inputTotalVZ, truncated: truncatedVZ, owned: 0, pct: null, rows: [], note: 'Список всех медалей не загружен (encyclopedia/achievements).' }; /* П26DZ-TS07 + ПDH0544D16-VZ12 */
     // COREB08-230: '049' и 49 — одна медаль и в списке, и в owned;
     // дубль сливается (имя валидного, count max), пустое имя — не «Танк».
-    var canonId = function (raw) {
+    var canonId = (raw) => {
       /* П26EF-UJ13 единый канон с medalsModel: 0 не медаль, огромный
          числовой id точной строкой, не округляется и не исчезает. */
       if (typeof raw === 'string' && /^[+]?(?:0(?:[xX][0-9a-fA-F]+|[bB][01]+|[oO][0-7]+)|\d+(?:\.(?:0|00|0{4,}))?)$/.test(raw.trim())) {
@@ -527,21 +519,21 @@
       // biome-ignore format: компактно (лимит 550 строк ядра)
       return isSafeInt(id) && id > 0 ? id : typeof id === 'string' && /^[A-Za-z0-9_-]{1,64}$/.test(id) && !['__proto__', 'constructor', 'prototype'].includes(id.toLowerCase()) ? id.toLowerCase() : null; /* DH2114D16-ZIU02 регистр id медали один канон */
     };
-    var countOf = function (raw) {
+    var countOf = (raw) => {
       var n = typeof raw === 'string' && /^\+?\d+(?:\.(?:0|00|0{4,}))?$/.test(raw.trim()) ? Number(raw.trim()) : raw;
       // П28ME28 ME04: счётчик свыше капа — не факт (как strictCount
       // наград), а не кламп в выдуманный 1 000 000.
       return isInt(n) && n > 0 && n <= 1e6 ? n : 0;
     };
-    var ownedById = /* @__PURE__ */ new Map(); var THREW_OY = {}; var sgOY = function (o, k) { try { return o == null ? undefined : o[k]; } catch (_e) { return THREW_OY; } }; var snapOY = function (o) { if (!o || typeof o !== 'object') return null; var out = {}; var fieldsOY = ['achievement_id','id','name_ru','nameRu','name_i18n','name','description','section','count','order','image','optionsImages']; /* DH1146D16-ZCA04 */ for (var fiOY = 0; fiOY < fieldsOY.length; fiOY++) { var vOY = sgOY(o, fieldsOY[fiOY]); if (vOY === THREW_OY) return null; out[fieldsOY[fiOY]] = vOY; } if (out.name_i18n && typeof out.name_i18n === 'object') { var ruOY = sgOY(out.name_i18n, 'ru'); if (ruOY === THREW_OY) return null; out.name_i18n = { ru: ruOY }; } return out; }; // П29OY29-OY02 снимок safeGet, битая строка пропускается
-    (function () { try { return Object.keys(ownedMap); } catch (_e) { return []; } })().forEach(function (k) {
+    var ownedById = /* @__PURE__ */ new Map(); var THREW_OY = {}; var sgOY = (o, k) => { try { return o == null ? undefined : o[k]; } catch (_e) { return THREW_OY; } }; var snapOY = (o) => { if (!o || typeof o !== 'object') return null; var out = {}; var fieldsOY = ['achievement_id','id','name_ru','nameRu','name_i18n','name','description','section','count','order','image','optionsImages']; /* DH1146D16-ZCA04 */ for (var fiOY = 0; fiOY < fieldsOY.length; fiOY++) { var vOY = sgOY(o, fieldsOY[fiOY]); if (vOY === THREW_OY) return null; out[fieldsOY[fiOY]] = vOY; } if (out.name_i18n && typeof out.name_i18n === 'object') { var ruOY = sgOY(out.name_i18n, 'ru'); if (ruOY === THREW_OY) return null; out.name_i18n = { ru: ruOY }; } return out; }; // П29OY29-OY02 снимок safeGet, битая строка пропускается
+    (() => { try { return Object.keys(ownedMap); } catch (_e) { return []; } })().forEach((k) => {
       var id = canonId(k); var ovOY; try { ovOY = own(ownedMap, k); } catch (_e) { if (globalThis.__blitzNoteSwallowed) globalThis.__blitzNoteSwallowed(_e); return; } // П29OY29-OY02 бросающий owned построчно
       if (id != null) ownedById.set(id, Math.max(ownedById.get(id) || 0, countOf(ovOY)));
     });
     var byId = /* @__PURE__ */ new Map(); var encIdsTL = new Set(); var aliasMEZBM = { medalpoppel: 'medalpopel', medalleclerc: 'medalleclerc', medaltarczay: 'medaltarcay', avenger: 'punisher', sinailion: 'lionofsinai', sinai: 'lionofsinai', tankexpert0: 'expert0', tankexpert1: 'expert1', tankexpert2: 'expert2', tankexpert3: 'expert3', tankexpert4: 'expert4', tankexpert5: 'expert5', tankexpert6: 'expert6', tankexpert7: 'expert7', tankexpert8: 'expert8' }; /* DH2114D16-ZIU02 алиасы в нижнем регистре канона */ // П29TL29-TL03 виды энциклопедии
     var metaByIdME = /* @__PURE__ */ new Map(); // П28ME28 ME05 ключ детерминированного дубля
-    var aliasByName = /* @__PURE__ */ new Map(); var isStubDesc = function (d) { return typeof d === 'string' && /точное условие показывает энциклопедия/.test(d); }; // ПDH0919-WT02 + П28LN28 LT05 алиасы — одна медаль; biome-ignore format: компактно
-    list.slice().sort(function (x, y) { var dx = x && typeof x === 'object' ? sgOY(x, 'description') : null; var dy = y && typeof y === 'object' ? sgOY(y, 'description') : null; return (isStubDesc(dx) ? 1 : 0) - (isStubDesc(dy) ? 1 : 0); }).forEach(function (rawAOY) { // ПDH0306D16-UC03 точные раньше заглушек, как medalsModel
+    var aliasByName = /* @__PURE__ */ new Map(); var isStubDesc = (d) => typeof d === 'string' && /точное условие показывает энциклопедия/.test(d); // ПDH0919-WT02 + П28LN28 LT05 алиасы — одна медаль; biome-ignore format: компактно
+    list.slice().sort((x, y) => { var dx = x && typeof x === 'object' ? sgOY(x, 'description') : null; var dy = y && typeof y === 'object' ? sgOY(y, 'description') : null; return (isStubDesc(dx) ? 1 : 0) - (isStubDesc(dy) ? 1 : 0); }).forEach((rawAOY) => { // ПDH0306D16-UC03 точные раньше заглушек, как medalsModel
       var a = snapOY(rawAOY); if (!a) return; // П29OY29-OY02
       var id = canonId(a.achievement_id != null ? a.achievement_id : a.id);
       if (id == null) return;
@@ -556,12 +548,12 @@
         var desc = typeof a.description === 'string' ? a.description.trim() : ''; var secOY = typeof a.section === 'string' && a.section.trim() ? a.section.trim().toLowerCase() : 'other'; var cands = aliasByName.get(name.normalize('NFKC').toLowerCase()) || []; /* DH2019D16-ZID04 регистр имени алиаса каноничен */ // П29OY29-OY04 алиас только внутри раздела; DH1109D16-ZBM05 отсутствие description — неизвестно, не другое описание
         // П28ME28 ME05/ME06: алиас-группа и выживший id не зависят от
         // порядка входа — минимум id среди кандидатов/алиасов.
-        var hit = cands.slice().sort(function (x, y) { return String(x.effId).localeCompare(String(y.effId), 'ru', { numeric: true }); /* П29SX29-SX01 минимум id численно */ }).find(function (c) { return c.secOY === secOY && (!c.desc || !desc || c.desc.normalize('NFKC').toLowerCase() === desc.normalize('NFKC').toLowerCase() || isStubDesc(c.desc) || isStubDesc(desc)); }); /* DH2019D16-ZID04 */ // DH1109D16-ZBM05 алиас без description сливается, разные точные описания — нет
+        var hit = cands.slice().sort((x, y) => { return String(x.effId).localeCompare(String(y.effId), 'ru', { numeric: true }); /* П29SX29-SX01 минимум id численно */ }).find((c) => c.secOY === secOY && (!c.desc || !desc || c.desc.normalize('NFKC').toLowerCase() === desc.normalize('NFKC').toLowerCase() || isStubDesc(c.desc) || isStubDesc(desc))); /* DH2019D16-ZID04 */ // DH1109D16-ZBM05 алиас без description сливается, разные точные описания — нет
         if (hit) { effId = String(hit.effId).localeCompare(String(id), 'ru', { numeric: true }) < 0 ? hit.effId : id; /* П29SX29-SX01 */
           if (effId !== hit.effId) { if (byId.has(hit.effId)) { byId.set(effId, byId.get(hit.effId)); byId.delete(hit.effId); metaByIdME.set(effId, metaByIdME.get(hit.effId)); metaByIdME.delete(hit.effId); } hit.effId = effId; }
           if ((!hit.desc || isStubDesc(hit.desc)) && desc && !isStubDesc(desc)) hit.desc = desc; } else { cands.push({ desc: desc, effId: effId, secOY: secOY }); aliasByName.set(name.normalize('NFKC').toLowerCase(), cands); } } /* DH2019D16-ZID04 */
       var prev = byId.get(effId);
-      var aliasOwnedZBM = Object.keys(aliasMEZBM).filter(function (k) { return aliasMEZBM[k] === id || aliasMEZBM[k] === effId || k === id || k === effId; }).reduce(function (m, k) { return Math.max(m, ownedById.get(k) || 0, ownedById.get(aliasMEZBM[k]) || 0); }, 0);
+      var aliasOwnedZBM = Object.keys(aliasMEZBM).filter((k) => aliasMEZBM[k] === id || aliasMEZBM[k] === effId || k === id || k === effId).reduce((m, k) => Math.max(m, ownedById.get(k) || 0, ownedById.get(aliasMEZBM[k]) || 0), 0);
       var count = Math.max(ownedById.get(id) || 0, ownedById.get(effId) || 0, aliasOwnedZBM, countOf(a.count), prev ? prev.count : 0); if (effId === 'markofmastery' && count > 4) count = 0; // DH1109D16-ZBM05 owned по алиасу засчитывается канонической медали
       // П28ME28 ME05 (остаток EV06/XI08): дубль id/алиаса — имя/order/
       // image детерминированным минимумом кортежа, не последней строкой.
@@ -591,7 +583,7 @@
       if (optZCA && (optZCA.imageBig || optZCA.image)) candImage = sanitizeMedalImage(optZCA.imageBig) || sanitizeMedalImage(optZCA.image) || candImage;
       var candKey = [name ? 0 : 1, name || '', candOrder, candImage ? 0 : 1, candImage || ''];
       var prevKey = metaByIdME.get(effId);
-      var candWins = !prev || !prevKey || candKey.some(function (v, i) { return v !== prevKey[i] && candKey.slice(0, i).every(function (u, j) { return u === prevKey[j]; }) && v < prevKey[i]; });
+      var candWins = !prev || !prevKey || candKey.some((v, i) => v !== prevKey[i] && candKey.slice(0, i).every((u, j) => u === prevKey[j]) && v < prevKey[i]);
       if (candWins) { byId.set(effId, { id: effId, name: name || 'Медаль #' + effId, count: count, classDegree: degZCA, owned: count > 0, order: candOrder, image: candImage }); /* DH1146D16-ZCA04 */ metaByIdME.set(effId, candKey); } // П23BC-ES08 иконка
       else byId.set(effId, { id: effId, name: prev.name, count: count, classDegree: degZCA, owned: count > 0, order: prev.order, image: degZCA && candImage ? candImage : prev.image }); /* DH1146D16-ZCA04 */
     });
@@ -600,14 +592,14 @@
       // biome-ignore format: компактно (лимит 550 строк ядра)
       return { available: false, total: 0, inputTotal: inputTotalVZ, truncated: truncatedVZ, owned: 0, pct: null, rows: [], note: 'Список всех медалей не загружен (encyclopedia/achievements).' }; /* П26DZ-TS07 + ПDH0544D16-VZ12 */
     // biome-ignore format: компактно (лимит 550 строк ядра)
-    var ownedCount = rows.filter(function (r) { return r.owned; }).length;
-    var unknownOwnedTL = [...ownedById.entries()].filter(function (e) { var knownAlias = encIdsTL.has(e[0]) || (aliasMEZBM[e[0]] && encIdsTL.has(aliasMEZBM[e[0]])) || Object.keys(aliasMEZBM).some(function (k) { return aliasMEZBM[k] === e[0] && encIdsTL.has(k); }); return !knownAlias && e[1] > 0 && !(e[0] === 'markofmastery' && e[1] > 4); }).length; // П29TL29-TL03 owned вне энциклопедии — неполнота, не ложные 100%
+    var ownedCount = rows.filter((r) => r.owned).length;
+    var unknownOwnedTL = [...ownedById.entries()].filter((e) => { var knownAlias = encIdsTL.has(e[0]) || (aliasMEZBM[e[0]] && encIdsTL.has(aliasMEZBM[e[0]])) || Object.keys(aliasMEZBM).some((k) => aliasMEZBM[k] === e[0] && encIdsTL.has(k)); return !knownAlias && e[1] > 0 && !(e[0] === 'markofmastery' && e[1] > 4); }).length; // П29TL29-TL03 owned вне энциклопедии — неполнота, не ложные 100%
     // biome-ignore format: компактно (лимит 550 строк ядра)
     return {
       available: true, total: rows.length, inputTotal: inputTotalVZ, truncated: truncatedVZ, owned: ownedCount, unknownOwned: unknownOwnedTL, complete: unknownOwnedTL === 0 && !truncatedVZ && !ownedBadZIU, /* DH2114D16-ZIU08 */ /* ПDH0544D16-VZ12 */
       // DH1734-LV05 (остаток FP04): неполная коллекция не округляется в ровно 100.
       pct: unknownOwnedTL > 0 || truncatedVZ || ownedBadZIU > 0 ? null : /* DH2114D16-ZIU08 */ /* ПDH0544D16-VZ12 доля по обрезанному входу не публикуется */ ownedCount < rows.length ? Math.min(99.9, Math.max(ownedCount > 0 ? 0.1 : 0, Math.round((1000 * ownedCount) / rows.length) / 10)) : 100, // П30VI02 вид вне энциклопедии: доля неизвестна (null), не 0/99,9 // DH1029-EV07 десятые; ПDH0919-WT03 пол 0,1 при ненулевой; П29TL29-TL03
-      rows: rows.sort(function (a, b) { return b.owned - a.owned || b.count - a.count || a.order - b.order || a.name.localeCompare(b.name, 'ru', { numeric: true }) || String(a.id).localeCompare(String(b.id), 'ru', { numeric: true }); }), // П23BX-GQ08: детерминированный тай-брейк IK15-230 паритет web
+      rows: rows.sort((a, b) => b.owned - a.owned || b.count - a.count || a.order - b.order || a.name.localeCompare(b.name, 'ru', { numeric: true }) || String(a.id).localeCompare(String(b.id), 'ru', { numeric: true })), // П23BX-GQ08: детерминированный тай-брейк IK15-230 паритет web
       note: (ownedBadZIU > 0 ? 'Часть записей полученных медалей не распознана: ' + ownedBadZIU + ' — коллекция неполна. ' : '') + (truncatedVZ ? 'Список медалей обрезан: показано из первых ' + (10000).toLocaleString('ru-RU') + ' строк входа из ' + inputTotalVZ.toLocaleString('ru-RU') + ' — коллекция неполна. ' : '') + (unknownOwnedTL > 0 ? 'Получено видов вне списка энциклопедии: ' + unknownOwnedTL + ' — список неполон, доля не ровно 100%.' : 'Всего видов медалей — по официальным данным. Медали, которых нет, показаны как «не получена».'), /* П29TL29-TL03 + ПDH0544D16-VZ12 */
     };
   }
@@ -617,9 +609,7 @@
     var badFn =
       typeof bad === 'function'
         ? bad
-        : function (f) {
-            return { ok: false, error: f };
-          };
+        : ((f) => ({ ok: false, error: f }));
     if (!doc || typeof doc !== 'object' || isArr(doc)) return badFn('watchlist');
     var watchlist = isArr(doc.watchlist) ? doc.watchlist : [];
     var seenWatchIds = /* @__PURE__ */ new Set();
@@ -628,7 +618,7 @@
        сохранение (watchlistValidate): id всех форм, первый видимый
        ник из nickname/name, ник только из невидимок — отказ, регион
        trim/регистр/com как сохранение. */
-    var canonWatchId = function (v) {
+    var canonWatchId = (v) => {
       if (isSafeInt(v) && v > 0) return v;
       if (typeof v !== 'string') return null;
       var t = v.trim();
@@ -646,11 +636,9 @@
       }
       return null;
     };
-    var visibleNick = function (x) {
-      return typeof x === 'string'
+    var visibleNick = (x) => typeof x === 'string'
         ? x.replace(/(?:[\p{Cc}\p{Cf}\p{Co}\u00ad\u061c\u180e\u2060\u115f\u1160\u2800\u3164\u2028\u2029\uffa0]|[\ufe00-\ufe0f]|\u034f|\u17b4|\u17b5)/gu, '').trim()
         : '';
-    };
     for (var wi = 0; wi < watchlist.length; wi++) {
       var w = watchlist[wi];
       if (!w || typeof w !== 'object' || isArr(w)) return badFn('watchlist[' + wi + ']');
@@ -662,19 +650,19 @@
         ['eu', 'na', 'asia'].indexOf(regNormW) === -1
       )
         return badFn('watchlist[' + wi + '].region');
-      var firstVisibleNick = [w.nickname, w.name].find(function (x) { return visibleNick(x); });
+      var firstVisibleNick = [w.nickname, w.name].find((x) => visibleNick(x));
       if (firstVisibleNick) {
         var wname = regNormW + ':' + visibleNick(firstVisibleNick).normalize('NFKC').normalize('NFC').toLowerCase();
         if (seenWatchNames.has(wname)) return badFn('watchlist[' + wi + '].duplicate'); /* ПDH0929D16-ZY08 */
         seenWatchNames.add(wname);
       }
-      var idFormsW = [w.account_id, w.accountId].filter(function (x) { return x != null && x !== ''; });
+      var idFormsW = [w.account_id, w.accountId].filter((x) => x != null && x !== '');
       var wid = idFormsW.length ? canonWatchId(idFormsW[0]) : null;
       if (idFormsW.length) {
-        if (wid == null || idFormsW.some(function (x) { return canonWatchId(x) !== wid; }))
+        if (wid == null || idFormsW.some((x) => canonWatchId(x) !== wid))
           return badFn('watchlist[' + wi + ']');
         var wkey = regNormW + ':' + wid;
-        if (seenWatchIds.has(wkey) || seenWatchIds.has(':' + wid) || (regNormW === '' && [...seenWatchIds].some(function (k) { return k.endsWith(':' + wid); })))
+        if (seenWatchIds.has(wkey) || seenWatchIds.has(':' + wid) || (regNormW === '' && [...seenWatchIds].some((k) => k.endsWith(':' + wid))))
           return badFn('watchlist[' + wi + '].duplicate'); /* ПDH0929D16-ZY08 */
         seenWatchIds.add(wkey);
       }
@@ -720,19 +708,19 @@
     url.username = '';
     url.password = '';
     var keepParams = ['player', 'region', 'mode', 'embed', 'theme', 'rows'];
-    Array.from(url.searchParams.keys()).forEach(function (k) {
+    Array.from(url.searchParams.keys()).forEach((k) => {
       if (keepParams.indexOf(k) === -1) url.searchParams.delete(k);
     });
     // ПDH1119D15-ZC01: ссылка несёт валидированных игрока и регион
     // отправителя (opts главнее base), иначе свежий OBS пуст/чужой.
-    var firstValidZBN = function (name, ok) { var all = url.searchParams.getAll(name); var i; for (i = 0; i < all.length; i++) if (ok(all[i])) return all[i]; return null; }; // ПDH1109D16-ZBN07 первый валидный дубль, битый не затеняет, как share-ссылка SL05
-    var playerOkZBN = function (v) { return typeof v === 'string' && /^[A-Za-z0-9][A-Za-z0-9_]{2,23}$/.test(v.trim()) && /[A-Za-z0-9]/.test(v.trim()); }; // ПDH1109D16-ZBN07
+    var firstValidZBN = (name, ok) => { var all = url.searchParams.getAll(name); var i; for (i = 0; i < all.length; i++) if (ok(all[i])) return all[i]; return null; }; // ПDH1109D16-ZBN07 первый валидный дубль, битый не затеняет, как share-ссылка SL05
+    var playerOkZBN = (v) => typeof v === 'string' && /^[A-Za-z0-9][A-Za-z0-9_]{2,23}$/.test(v.trim()) && /[A-Za-z0-9]/.test(v.trim()); // ПDH1109D16-ZBN07
     var player = playerOkZBN(opts.player) ? opts.player.trim() : firstValidZBN('player', playerOkZBN); // П28OC28DH-OC07 + ПDH1109D16-ZBN07
     url.searchParams.delete('player');
     if (player) url.searchParams.set('player', player.trim()); // ПDH1109D16-ZBN07
     var optsRegion =
       typeof opts.region === 'string' ? opts.region.trim().toLowerCase() : '';
-    var regionOkZBN = function (v) { return ['eu', 'na', 'asia', 'ru', 'com'].indexOf(String(v || '').trim().toLowerCase()) !== -1; }; // ПDH1109D16-ZBN07
+    var regionOkZBN = (v) => ['eu', 'na', 'asia', 'ru', 'com'].indexOf(String(v || '').trim().toLowerCase()) !== -1; // ПDH1109D16-ZBN07
     var regionRaw =
       ['eu', 'na', 'asia', 'ru', 'com'].indexOf(optsRegion) !== -1 ? optsRegion : String(firstValidZBN('region', regionOkZBN) || '').trim().toLowerCase(); // П28OC28DH-OC06/OC07 + ПDH1109D16-ZBN07
     url.searchParams.delete('region');
@@ -741,7 +729,7 @@
       url.searchParams.set('region', region);
     url.searchParams.set('mode', 'widget');
     url.searchParams.set('embed', '1');
-    var themeOkZBN = function (v) { return typeof v === 'string' && /^[a-z0-9-]{1,32}$/i.test(v); }; // ПDH1109D16-ZBN07
+    var themeOkZBN = (v) => typeof v === 'string' && /^[a-z0-9-]{1,32}$/i.test(v); // ПDH1109D16-ZBN07
     var themeZBN = themeOkZBN(opts.theme) ? opts.theme : firstValidZBN('theme', themeOkZBN); // П28OC28DH-OC08 + ПDH1109D16-ZBN07
     if (themeZBN) url.searchParams.set('theme', themeZBN);
     else url.searchParams.delete('theme');
@@ -752,7 +740,7 @@
         : typeof opts.rows === 'string' && /^\d+$/.test(opts.rows.trim())
           ? Number(opts.rows.trim())
           : NaN;
-    var rowsOkZBN = function (v) { return typeof v === 'string' && /^\d+$/.test(v.trim()) && Number(v.trim()) >= 1 && Number(v.trim()) <= 50; }; // ПDH1109D16-ZBN07
+    var rowsOkZBN = (v) => typeof v === 'string' && /^\d+$/.test(v.trim()) && Number(v.trim()) >= 1 && Number(v.trim()) <= 50; // ПDH1109D16-ZBN07
     if (isInt(rowsNum) && rowsNum >= 1 && rowsNum <= 50)
       url.searchParams.set('rows', String(rowsNum));
     else if (rowsOkZBN(firstValidZBN('rows', rowsOkZBN))) url.searchParams.set('rows', String(Number(firstValidZBN('rows', rowsOkZBN).trim()))); // ПDH1109D16-ZBN07 битый opts.rows не убивает валидный base
