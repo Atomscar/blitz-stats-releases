@@ -266,6 +266,10 @@ test('seeded: мутация, убирающая arg-preserving fallback, кра
 test('упаковка и журнал: модуль в build.files, экспорт через ota-max, метод в allowlist', () => {
   const pkg = JSON.parse(read('package.json'));
   assert.ok(pkg.build.files.includes('ota-launch231.js'), 'ota-launch231.js нет в build.files');
+  // Pack-completeness (fuses-readback 20 Dec 2026): новый модуль обязан
+  // быть и в asar-ordering, иначе pack-asar останавливает упаковку.
+  const ordering = read('asar-ordering.txt').split('\n');
+  assert.ok(ordering.includes('ota-launch231.js'), 'ota-launch231.js нет в asar-ordering');
   assert.equal(typeof otaMax.buildPowerShellInstallerLaunch, 'function');
   assert.equal(typeof otaMax.classifyPowerShellInstallerLaunch, 'function');
   assert.deepEqual(
