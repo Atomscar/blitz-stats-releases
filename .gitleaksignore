@@ -44,6 +44,9 @@ src/section-a4.js:generic-api-key:19
 # рабочее дерево, 2276 история; замена одной другой роняет историю.
 src/main.js:vault-service-token:2269
 src/main.js:vault-service-token:2276
+# ЛОЖНОЕ (2.3.1, 20 Dec 2026): тот же идентификатор миграции сдвинулся
+# на строку 2270 после выноса PowerShell-launcher из main.js.
+src/main.js:vault-service-token:2270
 # ЛОЖНОЕ (фаза32 фронт F, 17 Dec 2026): web-blitz.js KEYLESS_NICKNAME —
 # публичный никнейм аккаунта, не ключ (проверено по идентификатору константы).
 web-blitz.js:generic-api-key:6879
