@@ -1,5 +1,4 @@
-// update-journal230.js — постоянный журнал попыток обновления (вынесено из update-attempts230.js, фаза 25 BS: 775 строк > 600). createJournal дословно; update-attempts230.js
-// ре-экспортирует API 1:1.
+// update-journal230.js — журнал попыток обновления (вынесено из update-attempts230.js, фаза 25 BS). createJournal дословно, API 1:1.
 
 const crypto = require('node:crypto');
 const fs = require('node:fs');

@@ -1,5 +1,4 @@
-// ota-max230.js — 2.3.0 «OTA на максимуме» (приказ владельца
-// 13.12.2026: каждая подсистема на максимум, OTA — пример).
+// ota-max230.js — 2.3.0 «OTA на максимуме» (приказ владельца 13.12.2026).
 // Чистый модуль без Electron и сети: решения OTA, которые раньше
 // жили размазанными по main.js или не существовали вовсе:
 //  - allowlist хоста установщика (полная загрузка гейтится так же,
@@ -38,13 +37,6 @@ const {
   compareVersions,
   signedChannelMismatch,
 } = require('./ota-decisions230.js');
-// 2.3.1: arg-preserving fallback запуска установщика (PowerShell
-// Start-Process -Verb RunAs) — отдельный маленький модуль, потому что
-// ota-decisions230.js уже за лимитом 600 строк.
-const {
-  buildPowerShellInstallerLaunch,
-  classifyPowerShellInstallerLaunch,
-} = require('./ota-launch231.js');
 // AT03b-230: детерминированные ошибки (404/403/sha512/подпись/staging)
 // не повторяются; повторяются сеть/таймаут/408/429/5xx.
 function downloadErrorRetryable(error) {
@@ -1018,8 +1010,6 @@ module.exports = Object.freeze({
   repairDecision,
   oldStoreUpdateDecision,
   installerLaunchArgs,
-  buildPowerShellInstallerLaunch,
-  classifyPowerShellInstallerLaunch,
   otaPlatformGate,
   compareVersions,
   signedChannelMismatch,

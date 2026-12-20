@@ -16,7 +16,6 @@ const test = require('./neighbour-test230.cjs');
 const SRC = path.join(__dirname, '..');
 const read = (name) => fs.readFileSync(path.join(SRC, name), 'utf8');
 const launch = require(path.join(SRC, 'ota-launch231.js'));
-const otaMax = require(path.join(SRC, 'ota-max230.js'));
 const main = read('main.js');
 
 const PS_EXE = 'C:\\Windows\\System32\\WindowsPowerShell\\v1.0\\powershell.exe';
@@ -176,104 +175,108 @@ test('классификация: успех, отмена UAC, провал, н
 // Статическая проверка цепочки в launchInstallerExplicitly: возвращает
 // список нарушений (пустой — цепочка цела). Seeded-мутация ниже
 // убирает PowerShell-fallback и обязана дать нарушения.
-function launchChainViolations(mainText) {
+function launchChainViolations(mainText, moduleText) {
   const start = mainText.indexOf('async function launchInstallerExplicitly(');
   if (start < 0) return ['launchInstallerExplicitly не найден'];
   const end = mainText.indexOf('\n}\n', start);
   const body = mainText.slice(start, end < 0 ? undefined : end);
   const violations = [];
   const directSpawn = body.indexOf('spawn(installerPath, OtaMax230.installerLaunchArgs(attemptId)');
-  const psFallback = body.indexOf('launchInstallerViaPowerShell(installerPath, attemptId)');
-  const openPath = body.indexOf('shellOpenPathBounded(installerPath');
+  const chain = body.indexOf('runInstallerFallbackChain({');
   if (directSpawn < 0) violations.push('нет прямого spawn с installerLaunchArgs');
-  if (psFallback < 0) violations.push('нет arg-preserving PowerShell-fallback');
-  if (openPath < 0) violations.push('нет последнего fallback shell.openPath');
-  if (directSpawn >= 0 && psFallback >= 0 && !(directSpawn < psFallback)) {
+  if (chain < 0) violations.push('нет arg-preserving PowerShell-fallback цепочки');
+  if (directSpawn >= 0 && chain >= 0 && !(directSpawn < chain)) {
     violations.push('PowerShell-fallback не после прямого spawn');
   }
-  if (psFallback >= 0 && openPath >= 0 && !(psFallback < openPath)) {
-    violations.push('shell.openPath не после PowerShell-fallback');
+  if (!body.includes('launchPowerShell: launchInstallerViaPowerShell')) {
+    violations.push('нет arg-preserving PowerShell-fallback');
   }
-  // argsLost:true — только в последнем openPath, ровно один раз.
-  const argsLostAt = [...body.matchAll(/argsLost: true/g)].map((m) => m.index);
-  if (argsLostAt.length !== 1 || !(openPath >= 0 && argsLostAt[0] > openPath)) {
+  if (!body.includes('openPath: shellOpenPathBounded')) {
+    violations.push('нет последнего fallback shell.openPath');
+  }
+  // В модуле: PowerShell раньше openPath, argsLost:true ровно один раз
+  // и только в openPath-ветке, решение по исходу на месте.
+  const psAt = moduleText.indexOf('deps.launchPowerShell(deps.installerPath, deps.attemptId)');
+  const openAt = moduleText.indexOf('deps.openPath(deps.installerPath');
+  if (psAt < 0 || openAt < 0 || !(psAt < openAt)) {
+    violations.push('shell.openPath не после PowerShell-fallback в модуле');
+  }
+  const argsLostAt = [...moduleText.matchAll(/argsLost: true/g)].map((m) => m.index);
+  if (argsLostAt.length !== 1 || !(openAt >= 0 && argsLostAt[0] > openAt)) {
     violations.push('argsLost:true не ровно один раз в openPath-ветке');
   }
-  if (!body.includes("method: 'powershell'")) violations.push('нет исхода method powershell');
-  if (!body.includes("psLaunch.outcome === 'uac-cancelled'")) {
-    violations.push('нет ветки отмены UAC');
+  if (!moduleText.includes('powerShellFallbackResult(psLaunch)')) {
+    violations.push('нет решения по исходу PowerShell-fallback');
   }
-  if (!body.includes("psLaunch.outcome === 'unconfirmed'")) {
-    violations.push('нет ветки неподтверждённого запуска');
-  }
-  // Сверка sha512 перед каждым запуском: прямой, PowerShell, openPath.
-  const reverifies = [...body.matchAll(/await reverify\(\)/g)].length;
+  // Сверка sha512 перед каждым запуском: прямой в main, PowerShell и
+  // openPath в модуле.
+  const reverifies =
+    [...body.matchAll(/await reverify\(\)/g)].length +
+    [...moduleText.matchAll(/await deps\.reverify\(\)/g)].length;
   if (reverifies < 3) violations.push('reverify перед запусками меньше трёх: ' + reverifies);
   return violations;
 }
 
 test('main.js: порядок spawn -> PowerShell (args сохранены) -> openPath (argsLost)', () => {
-  assert.deepEqual(launchChainViolations(main), []);
-  // Helper: системный PowerShell из POWERSHELL_EXE, план из ota-max,
-  // таймаут с kill и unconfirmed, ошибка после spawn не открывает
-  // дорогу второму установщику.
-  const helperStart = main.indexOf('async function launchInstallerViaPowerShell(');
-  assert.ok(helperStart > 0);
-  const helper = main.slice(helperStart, main.indexOf('async function launchInstallerExplicitly('));
-  assert.match(
-    helper,
-    /buildPowerShellInstallerLaunch\(\{ installerPath, attemptId, powerShellExe: POWERSHELL_EXE \}\)/,
-  );
+  const moduleText = read('ota-launch231.js');
+  assert.deepEqual(launchChainViolations(main, moduleText), []);
+  // Helper живёт в ota-launch231.js: системный PowerShell инъекцией
+  // POWERSHELL_EXE из main, таймаут с kill и unconfirmed, ошибка после
+  // spawn не открывает дорогу второму установщику.
+  assert.match(main, /powerShellExe: POWERSHELL_EXE/);
+  const helper = read('ota-launch231.js');
   assert.match(helper, /env: \{ \.\.\.process\.env, \.\.\.plan\.env \}/);
   assert.match(helper, /classifyPowerShellInstallerLaunch/);
-  assert.match(helper, /if \(!helperSpawned\) finish\(\{ outcome: 'failed'/);
-  assert.ok(!helper.includes('shell.openPath'), 'helper сам не уходит в openPath');
-  // Отмена UAC отпускает guard и не идёт в openPath; unconfirmed guard
-  // не отпускает (в его ветке нет installLaunched = false).
-  const uacBranch = main.slice(
-    main.indexOf("psLaunch.outcome === 'uac-cancelled'"),
-    main.indexOf("psLaunch.outcome === 'unconfirmed'"),
+  assert.match(helper, /if \(!helperSpawned\)\s*finish\(\{\s*outcome: 'failed'/);
+  assert.ok(
+    helper.includes('deps.openPath(deps.installerPath'),
+    'openPath только через инъекцию цепочки',
   );
-  assert.match(uacBranch, /installLaunched = false/);
-  assert.match(uacBranch, /uacCancelled: true/);
-  const unconfirmedBranch = main.slice(
-    main.indexOf("psLaunch.outcome === 'unconfirmed'"),
-    main.indexOf('falling back to shell.openPath'),
-  );
-  assert.ok(!unconfirmedBranch.includes('installLaunched = false'));
-  assert.match(unconfirmedBranch, /alreadyLaunched: true/);
+  // Решение по исходу: отмена UAC отпускает guard и не идёт в
+  // openPath; unconfirmed guard не отпускает; прочие — в openPath.
+  const decide = launch.powerShellFallbackResult;
+  assert.equal(decide({ outcome: 'launched', pid: 42 }).result.method, 'powershell');
+  assert.equal(decide({ outcome: 'launched', pid: 42 }).result.argsLost, false);
+  const uac = decide({ outcome: 'uac-cancelled', detail: '1223' });
+  assert.equal(uac.releaseGuard, true);
+  assert.equal(uac.result.uacCancelled, true);
+  const unc = decide({ outcome: 'unconfirmed' });
+  assert.ok(!unc.releaseGuard);
+  assert.equal(unc.result.alreadyLaunched, true);
+  assert.equal(decide({ outcome: 'failed', detail: 'x' }), null);
 });
 
 test('seeded: мутация, убирающая arg-preserving fallback, краснит проверку цепочки', () => {
   const mutated = main.replace(
-    'const psLaunch = await launchInstallerViaPowerShell(installerPath, attemptId);',
-    "const psLaunch = { outcome: 'failed', detail: 'seeded' };",
+    'launchPowerShell: launchInstallerViaPowerShell',
+    'launchPowerShell: null',
   );
   assert.notEqual(mutated, main, 'seeded-мутация не применилась');
-  const violations = launchChainViolations(mutated);
+  const violations = launchChainViolations(mutated, read('ota-launch231.js'));
   assert.ok(
     violations.some((v) => v.includes('PowerShell-fallback')),
     'проверка не поймала удаление fallback: ' + violations.join('; '),
   );
   // И мутация порядка: openPath раньше PowerShell тоже ловится.
-  const reordered = main.replace(
-    'const psLaunch = await launchInstallerViaPowerShell(installerPath, attemptId);',
-    'const psLaunch = await shellOpenPathBounded(installerPath);',
+  const moduleText = read('ota-launch231.js');
+  const reordered = moduleText.replace(
+    'deps.launchPowerShell(deps.installerPath, deps.attemptId)',
+    'deps.openPath(deps.installerPath)',
   );
-  assert.ok(launchChainViolations(reordered).length > 0);
+  assert.ok(launchChainViolations(main, reordered).length > 0);
 });
 
-test('упаковка и журнал: модуль в build.files, экспорт через ota-max, метод в allowlist', () => {
+test('упаковка и журнал: модуль в build.files и asar-ordering, метод в allowlist', () => {
   const pkg = JSON.parse(read('package.json'));
   assert.ok(pkg.build.files.includes('ota-launch231.js'), 'ota-launch231.js нет в build.files');
   // Pack-completeness (fuses-readback 20 Dec 2026): новый модуль обязан
   // быть и в asar-ordering, иначе pack-asar останавливает упаковку.
   const ordering = read('asar-ordering.txt').split('\n');
   assert.ok(ordering.includes('ota-launch231.js'), 'ota-launch231.js нет в asar-ordering');
-  assert.equal(typeof otaMax.buildPowerShellInstallerLaunch, 'function');
-  assert.equal(typeof otaMax.classifyPowerShellInstallerLaunch, 'function');
+  assert.equal(typeof launch.buildPowerShellInstallerLaunch, 'function');
+  assert.equal(typeof launch.classifyPowerShellInstallerLaunch, 'function');
   assert.deepEqual(
-    otaMax.buildPowerShellInstallerLaunch({
+    launch.buildPowerShellInstallerLaunch({
       installerPath: SETUP,
       attemptId: null,
       powerShellExe: PS_EXE,

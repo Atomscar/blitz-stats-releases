@@ -23,8 +23,9 @@
 // системного PowerShell 5.1 (прецедент installer.nsi: унаследованный от
 // PowerShell 7 PSModulePath ломает автозагрузку встроенных модулей).
 //
-// Чистый модуль без Electron: построение плана запуска и классификация
-// исхода; сам spawn и guard installLaunched живут в main.js.
+// Модуль без Electron: план запуска, классификация исхода и сам
+// PowerShell-launcher (spawn/log инъекцией из main.js); guard
+// installLaunched живёт в main.js.
 
 const { installerLaunchArgs } = require('./ota-decisions230.js');
 
@@ -120,7 +121,7 @@ function classifyPowerShellInstallerLaunch(result) {
     // Exit 0 возможен только после возврата Start-Process: даже если
     // таймер таймаута уже сработал, это доказательство запуска.
     const pidMatch = /^\s*(\d+)\s*$/.exec(stdout);
-    const pid = pidMatch ? Number(pidMatch[1]) : null;
+    const pid = pidMatch ? +pidMatch[1] : null;
     return { outcome: 'launched', launched: true, mayStillStart: false, pid: pid > 0 ? pid : null };
   }
   if (code === 1223 || stderr.includes('BLITZ_LAUNCH_ERROR:1223:')) {
@@ -134,9 +135,254 @@ function classifyPowerShellInstallerLaunch(result) {
   return { outcome: 'failed', launched: false, mayStillStart: false, pid: null };
 }
 
+// Сам запуск помощника: исход launched / uac-cancelled / failed /
+// skipped / unconfirmed (таймаут или сигнал: установщик мог стартовать
+// в гонке, второй запуск запрещает вызывающий, как ZDE02). Ошибка до
+// события spawn — помощник точно не стартовал, можно идти дальше по
+// цепочке; ошибка после spawn — не доказательство, исход решают
+// exit/таймаут, иначе openPath запустил бы второй установщик.
+async function launchInstallerViaPowerShell(installerPath, attemptId, deps) {
+  if (deps.platform !== 'win32')
+    return {
+      outcome: 'skipped',
+      launched: false,
+      mayStillStart: false,
+      pid: null,
+      detail: 'не Windows',
+    };
+  const plan = buildPowerShellInstallerLaunch({
+    installerPath,
+    attemptId,
+    powerShellExe: deps.powerShellExe,
+  });
+  if (!plan)
+    return {
+      outcome: 'skipped',
+      launched: false,
+      mayStillStart: false,
+      pid: null,
+      detail: 'путь установщика или системный PowerShell не прошли проверку плана запуска',
+    };
+  deps.log(
+    'installer fallback: PowerShell Start-Process -Verb RunAs, args preserved (' +
+      plan.installerArgs.join(' ') +
+      '), path/args via environment',
+  );
+  return new Promise((resolve) => {
+    let settled = false;
+    let timedOut = false;
+    let helperSpawned = false;
+    let stdout = '';
+    let stderr = '';
+    let timer = null;
+    let killTimer = null;
+    const finish = (result) => {
+      if (settled) return;
+      settled = true;
+      if (timer) clearTimeout(timer);
+      if (killTimer) clearTimeout(killTimer);
+      resolve(result);
+    };
+    let child;
+    try {
+      // nosemgrep justification (detect-child-process): команда — системный PowerShell абсолютным путём, -Command фиксированный литерал этого модуля, путь проверенного установщика и фиксированные аргументы переданы окружением.
+      child = deps.spawn(plan.command, plan.args, {
+        stdio: ['ignore', 'pipe', 'pipe'],
+        windowsHide: true,
+        env: { ...process.env, ...plan.env },
+      }); // nosemgrep: javascript.lang.security.detect-child-process.detect-child-process, blitz-no-shell-open-unchecked -- системный PowerShell, команда фиксирована, путь окружением
+    } catch (e) {
+      deps.log('PowerShell installer fallback spawn threw: ' + (e.message || e));
+      finish({
+        outcome: 'failed',
+        launched: false,
+        mayStillStart: false,
+        pid: null,
+        detail: String(e.message || e),
+      });
+      return;
+    }
+    if (child.stdout)
+      child.stdout.on('data', (c) => {
+        stdout = (stdout + c).slice(-1000);
+      });
+    if (child.stderr)
+      child.stderr.on('data', (c) => {
+        stderr = (stderr + c).slice(-4000);
+      });
+    child.on('spawn', () => {
+      helperSpawned = true;
+    });
+    child.on('error', (e) => {
+      deps.log('PowerShell installer fallback error: ' + (e.message || e));
+      if (!helperSpawned)
+        finish({
+          outcome: 'failed',
+          launched: false,
+          mayStillStart: false,
+          pid: null,
+          detail: String(e.message || e),
+        });
+    });
+    child.on('exit', (code, signal) => {
+      const classified = classifyPowerShellInstallerLaunch({
+        code,
+        signal,
+        stdout,
+        stderr,
+        timedOut,
+      });
+      finish({ ...classified, code, signal, detail: stderr.trim().slice(0, 300) });
+    });
+    timer = setTimeout(() => {
+      timedOut = true;
+      deps.log(
+        'PowerShell installer fallback: no outcome in ' +
+          Math.round(plan.timeoutMs / 1000) +
+          ' s (UAC не подтверждён?) — killing helper, outcome unconfirmed, second launch refused',
+      );
+      try {
+        child.kill();
+      } catch (e) {
+        deps.noteSwallowedError(e); /* исход всё равно unconfirmed ниже */
+      }
+      killTimer = setTimeout(() => {
+        try {
+          child.unref();
+        } catch (e) {
+          deps.noteSwallowedError(
+            e,
+          ); /* помощник мог остаться ждать UAC — guard вызывающего не отпускается */
+        }
+        finish({
+          outcome: 'unconfirmed',
+          launched: false,
+          mayStillStart: true,
+          pid: null,
+          detail: 'PowerShell не завершился после таймаута ожидания UAC и kill',
+        });
+      }, 3000);
+    }, plan.timeoutMs);
+  });
+}
+
+// Исход PowerShell-fallback -> решение вызывающего: launched — успех с
+// сохранёнными аргументами; uac-cancelled — честный провал, guard
+// отпускается, второй запрос через openPath не показывается;
+// unconfirmed — второй запуск запрещён, guard не отпускается; прочие
+// исходы — null, цепочка идёт в последний shell.openPath.
+function powerShellFallbackResult(psLaunch) {
+  if (psLaunch.outcome === 'launched') {
+    return {
+      log:
+        'installer launched via PowerShell Start-Process -Verb RunAs WITH args (--updated/--force-run preserved)' +
+        (psLaunch.pid ? ' pid=' + psLaunch.pid : ' (pid не отдан)'),
+      result: { ok: true, method: 'powershell', pid: psLaunch.pid || null, argsLost: false },
+    };
+  }
+  if (psLaunch.outcome === 'uac-cancelled') {
+    return {
+      releaseGuard: true,
+      log:
+        'installer launch via PowerShell: UAC cancelled by user (1223) — installer not launched, openPath not attempted' +
+        (psLaunch.detail ? ': ' + psLaunch.detail : ''),
+      result: {
+        ok: false,
+        reason:
+          'Запрос администратора отклонён — установщик не запущен. Нажмите «Обновить» ещё раз и подтвердите запрос Windows.',
+        uacCancelled: true,
+      },
+    };
+  }
+  if (psLaunch.outcome === 'unconfirmed') {
+    return {
+      log:
+        'installer launch via PowerShell unconfirmed — openPath fallback refused, installer may still start' +
+        (psLaunch.detail ? ': ' + psLaunch.detail : ''),
+      result: {
+        ok: false,
+        reason: 'installer-launch-unconfirmed',
+        alreadyLaunched: true,
+        spawnUnconfirmed: true,
+        message:
+          'Запуск установщика не подтверждён: он мог уже стартовать, поэтому второй запуск не делается. Если окно установки не появилось, перезапустите приложение и нажмите «Обновить» ещё раз.',
+      },
+    };
+  }
+  return null;
+}
+
+// Хвост цепочки после неудавшегося прямого spawn: PowerShell-fallback
+// с сохранением аргументов, затем последний shell.openPath без них
+// (argsLost честно назван вызывающему и в журнал: интерактивный
+// установщик, marker и автоперезапуска не будет). ZDE01: файл
+// сверяется перед каждым запуском — ожидание UAC могло занять до
+// 180 секунд. Guard отпускается только когда установщик точно не
+// стартовал; успешный запуск guard не отпускает.
+async function runInstallerFallbackChain(deps) {
+  const reverifiedPowerShell = await deps.reverify();
+  if (!reverifiedPowerShell.ok) {
+    deps.releaseGuard();
+    deps.log(
+      'installer re-verification before PowerShell fallback failed: ' + reverifiedPowerShell.reason,
+    );
+    return {
+      ok: false,
+      reason: 'installer re-verification failed: ' + reverifiedPowerShell.reason,
+    };
+  }
+  const psLaunch = await deps.launchPowerShell(deps.installerPath, deps.attemptId);
+  const psDecision = powerShellFallbackResult(psLaunch);
+  if (psDecision) {
+    if (psDecision.releaseGuard) deps.releaseGuard();
+    deps.log(psDecision.log);
+    return psDecision.result;
+  }
+  deps.log(
+    'PowerShell installer fallback ' +
+      psLaunch.outcome +
+      (psLaunch.detail ? ': ' + psLaunch.detail : '') +
+      ' — falling back to shell.openPath',
+  );
+  const reverifiedFallback = await deps.reverify();
+  if (!reverifiedFallback.ok) {
+    deps.releaseGuard();
+    deps.log('installer re-verification before openPath failed: ' + reverifiedFallback.reason);
+    return { ok: false, reason: 'installer re-verification failed: ' + reverifiedFallback.reason };
+  }
+  try {
+    const err = await deps.openPath(deps.installerPath, (lateErr) =>
+      deps.log('shell.openPath installer late error: ' + lateErr),
+    );
+    if (!err) {
+      deps.log(
+        'installer launched via shell.openPath WITHOUT args (--updated/--force-run/--blitz-update-attempt lost): interactive installer, no marker, no auto-restart',
+      );
+      return {
+        ok: true,
+        method: 'openPath',
+        pid: null,
+        argsLost: true,
+        manualInteractive: true,
+        message:
+          'Установщик запущен в ручном режиме (прямой запуск не удался): пройдите его шаги в открывшемся окне — автоматический перезапуск и тихая установка в этом режиме недоступны.',
+      };
+    }
+    deps.log('shell.openPath installer failed: ' + err);
+  } catch (e) {
+    deps.log('shell.openPath installer threw: ' + (e.message || e));
+  }
+  deps.releaseGuard();
+  deps.log('installer launch failed (spawn + PowerShell + openPath), guard released for retry');
+  return { ok: false, reason: 'installer launch failed (spawn + PowerShell + openPath)' };
+}
+
 module.exports = Object.freeze({
   POWERSHELL_INSTALLER_SCRIPT,
   POWERSHELL_LAUNCH_TIMEOUT_MS,
   buildPowerShellInstallerLaunch,
   classifyPowerShellInstallerLaunch,
+  launchInstallerViaPowerShell,
+  powerShellFallbackResult,
+  runInstallerFallbackChain,
 });
