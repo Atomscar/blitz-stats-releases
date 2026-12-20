@@ -4121,10 +4121,10 @@ async function reinstallOverCurrent() {
       cleanupRepairDest(); // П25CD-OR05 провал запуска — temp чист
       // П25BY-OA04: alreadyLaunched — не провал (как performQuitAndInstall):
       // установщик реально работает, журнал живой попытки не хороним.
-      if (!launched.alreadyLaunched && !launched.exitedEarly) recordUpdateAttempt({ phase: 'failed', errorCode: 'installer-launch-failed', errorMessage: launched.reason || '', detail: 'Ремонтный установщик не запустился.' }); // П25CH-OY01 ранний exit уже записан обработчиком
+      if (!launched.alreadyLaunched && !launched.exitedEarly) recordUpdateAttempt({ phase: 'failed', errorCode: launched.uacCancelled ? 'installer-uac-cancelled' : 'installer-launch-failed', errorMessage: launched.reason || '', detail: launched.uacCancelled ? 'Пользователь отклонил запрос администратора (UAC) при запуске ремонтного установщика; установщик не стартовал.' : 'Ремонтный установщик не запустился.' }); // П25CH-OY01 ранний exit уже записан обработчиком
       return { ok: false, message: launched.alreadyLaunched ? 'Уже идёт другая установка — ремонтный установщик не запускался, приложение не закрываем.' : launched.exitedEarly ? (store.lastUpdaterError || 'Установщик завершился рано — приложение осталось открытым.') : 'установщик не запустился: ' + (launched.reason || 'неизвестная ошибка') };
     }
-    recordUpdateAttempt({ phase: 'installer-launched', launchMethod: launched.method, detail: launched.argsLost ? 'Ремонтный установщик запущен через shell.openPath без аргументов: marker не будет, итог проверится по версии после запуска.' : 'Ремонтный установщик запущен; итог проверится после запуска.' });
+    recordUpdateAttempt({ phase: 'installer-launched', launchMethod: launched.method, detail: launched.argsLost ? 'Ремонтный установщик запущен через shell.openPath без аргументов: marker не будет, итог проверится по версии после запуска.' : launched.method === 'powershell' ? 'Ремонтный установщик запущен через PowerShell Start-Process -Verb RunAs с аргументами тихой установки (--updated/--force-run сохранены); итог проверится после запуска.' : 'Ремонтный установщик запущен; итог проверится после запуска.' });
     recordUpdateAttempt({ phase: 'app-quit', launchMethod: launched.method, detail: 'Приложение закрывается для ремонтной установки.' });
     quitting = true;
     setTimeout(() => { try { app.quit(); } catch (e) { noteSwallowedError(e); /* ignore */ } }, 1500);
@@ -12369,7 +12369,7 @@ let deltaInstallerVersion = null; // AE8: версия, для которой с
 // attempt, and checked in every install path. A repeat call does
 // nothing and reports install-already-launched (NOT a failure: no
 // manual-install dialog, no updateInstallFailed). The ONLY release:
-// if every launch method failed (spawn + openPath), nothing was
+// if every launch method failed (spawn + PowerShell + openPath), nothing was
 // actually launched, so the flag is cleared and a later retry is
 // allowed — a failed launch can never double-launch.
 let installLaunched = false;
@@ -13051,6 +13051,74 @@ function showManualInstallDialog(downloadUrl, reason) {
     }).catch((e) => { noteSwallowedError(e); });
   } catch (e) { noteSwallowedError(e); /* dialog must never crash the app */ }
 }
+// 2.3.1: средний arg-preserving fallback между прямым spawn и
+// shell.openPath. Прямой spawn Setup с манифестом requireAdministrator
+// падает EACCES (известен на ПК владельца с 2.1.15), а openPath теряет
+// --updated/--force-run/attemptId и открывает GUI-мастер. Системный
+// PowerShell абсолютным путём (POWERSHELL_EXE, не PATH) запускает тот
+// же проверенный установщик через Start-Process -Verb RunAs: UAC — по
+// манифесту Setup, аргументы тихой установки сохраняются. Путь и
+// аргументы идут только окружением (ota-launch231.js), в -Command —
+// фиксированный литерал: апостроф/$(...) в пути кодом не становятся.
+// Guard installLaunched держит вызывающий launchInstallerExplicitly на
+// всю цепочку; здесь только исход помощника: launched / uac-cancelled /
+// failed / skipped / unconfirmed (таймаут или сигнал: установщик мог
+// стартовать в гонке, второй запуск вызывающий запрещает, как ZDE02).
+async function launchInstallerViaPowerShell(installerPath, attemptId) {
+  if (process.platform !== 'win32') return { outcome: 'skipped', launched: false, mayStillStart: false, pid: null, detail: 'не Windows' };
+  const plan = OtaMax230.buildPowerShellInstallerLaunch({ installerPath, attemptId, powerShellExe: POWERSHELL_EXE });
+  if (!plan) return { outcome: 'skipped', launched: false, mayStillStart: false, pid: null, detail: 'путь установщика или системный PowerShell не прошли проверку плана запуска' };
+  logUpdater('installer fallback: PowerShell Start-Process -Verb RunAs, args preserved (' + plan.installerArgs.join(' ') + '), path/args via environment');
+  return new Promise((resolve) => {
+    let settled = false;
+    let timedOut = false;
+    let helperSpawned = false;
+    let stdout = '';
+    let stderr = '';
+    let timer = null;
+    let killTimer = null;
+    const finish = (result) => {
+      if (settled) return;
+      settled = true;
+      if (timer) clearTimeout(timer);
+      if (killTimer) clearTimeout(killTimer);
+      resolve(result);
+    };
+    let child;
+    try {
+      // nosemgrep justification (detect-child-process): команда — системный PowerShell абсолютным путём, -Command фиксированный литерал ota-launch231.js, путь проверенного установщика и фиксированные аргументы переданы окружением.
+      child = spawn(plan.command, plan.args, { stdio: ['ignore', 'pipe', 'pipe'], windowsHide: true, env: { ...process.env, ...plan.env } }); // nosemgrep: javascript.lang.security.detect-child-process.detect-child-process, blitz-no-shell-open-unchecked -- системный PowerShell, команда фиксирована, путь окружением
+    } catch (e) {
+      logUpdater('PowerShell installer fallback spawn threw: ' + (e.message || e));
+      finish({ outcome: 'failed', launched: false, mayStillStart: false, pid: null, detail: String(e.message || e) });
+      return;
+    }
+    if (child.stdout) child.stdout.on('data', (c) => { stdout = (stdout + c).slice(-1000); });
+    if (child.stderr) child.stderr.on('data', (c) => { stderr = (stderr + c).slice(-4000); });
+    child.on('spawn', () => { helperSpawned = true; });
+    child.on('error', (e) => {
+      // Ошибка до события spawn — помощник точно не стартовал, можно
+      // идти дальше по цепочке. Ошибка после spawn (например kill) —
+      // не доказательство: исход решают exit/таймаут, иначе openPath
+      // мог бы запустить второй установщик поверх первого.
+      logUpdater('PowerShell installer fallback error: ' + (e.message || e));
+      if (!helperSpawned) finish({ outcome: 'failed', launched: false, mayStillStart: false, pid: null, detail: String(e.message || e) });
+    });
+    child.on('exit', (code, signal) => {
+      const classified = OtaMax230.classifyPowerShellInstallerLaunch({ code, signal, stdout, stderr, timedOut });
+      finish({ ...classified, code, signal, detail: stderr.trim().slice(0, 300) });
+    });
+    timer = setTimeout(() => {
+      timedOut = true;
+      logUpdater('PowerShell installer fallback: no outcome in ' + Math.round(plan.timeoutMs / 1000) + ' s (UAC не подтверждён?) — killing helper, outcome unconfirmed, second launch refused');
+      try { child.kill(); } catch (e) { noteSwallowedError(e); /* исход всё равно unconfirmed ниже */ }
+      killTimer = setTimeout(() => {
+        try { child.unref(); } catch (e) { noteSwallowedError(e); /* помощник мог остаться ждать UAC — guard вызывающего не отпускается */ }
+        finish({ outcome: 'unconfirmed', launched: false, mayStillStart: true, pid: null, detail: 'PowerShell не завершился после таймаута ожидания UAC и kill' });
+      }, 3000);
+    }, plan.timeoutMs);
+  });
+}
 async function launchInstallerExplicitly(installerPath, attemptId, expected) {
   // 2.1.13 SINGLE-LAUNCH GUARD (see installLaunched comment): claim the
   // launch SYNCHRONOUSLY, before any await/spawn, so a second concurrent
@@ -13164,10 +13232,39 @@ async function launchInstallerExplicitly(installerPath, attemptId, expected) {
       if (earlyInstallerExit && (earlyInstallerExit.code || earlyInstallerExit.signal)) return { ok: false, reason: 'installer-exited-early', exitedEarly: true, code: earlyInstallerExit.code, signal: earlyInstallerExit.signal }; // П25CH-OY01: исход уже обработан обработчиком exit (журнал, ошибка, диалог) — вызывающий не обрабатывает второй раз
       return { ok: true, method: 'spawn', pid };
     } // DH2144-S05
-    logUpdater('spawn installer: no pid, falling back to shell.openPath');
+    logUpdater('spawn installer: no pid, falling back to PowerShell Start-Process (args preserved), then shell.openPath');
   } catch (e) { logUpdater('spawn installer threw: ' + (e.message || e)); }
-  // ZDE01: перед openPath файл сверяется ещё раз — между spawn-
-  // попыткой и fallback прошло до 13 секунд.
+  // 2.3.1: arg-preserving fallback. ZDE01: перед ним файл сверяется
+  // ещё раз — между spawn-попыткой и fallback прошло до 13 секунд.
+  const reverifiedPowerShell = await reverify();
+  if (!reverifiedPowerShell.ok) {
+    installLaunched = false;
+    logUpdater('installer re-verification before PowerShell fallback failed: ' + reverifiedPowerShell.reason);
+    return { ok: false, reason: 'installer re-verification failed: ' + reverifiedPowerShell.reason };
+  }
+  const psLaunch = await launchInstallerViaPowerShell(installerPath, attemptId);
+  if (psLaunch.outcome === 'launched') {
+    logUpdater('installer launched via PowerShell Start-Process -Verb RunAs WITH args (--updated/--force-run preserved)' + (psLaunch.pid ? ' pid=' + psLaunch.pid : ' (pid не отдан)'));
+    return { ok: true, method: 'powershell', pid: psLaunch.pid || null, argsLost: false };
+  }
+  if (psLaunch.outcome === 'uac-cancelled') {
+    // Отказ пользователя в UAC — честный провал, не успех и не повод
+    // тут же показывать второй запрос через openPath без аргументов.
+    // Установщик точно не стартовал (1223), guard отпускается: повторный
+    // клик «Обновить» сможет запустить его снова.
+    installLaunched = false;
+    logUpdater('installer launch via PowerShell: UAC cancelled by user (1223) — installer not launched, openPath not attempted' + (psLaunch.detail ? ': ' + psLaunch.detail : ''));
+    return { ok: false, reason: 'Запрос администратора отклонён — установщик не запущен. Нажмите «Обновить» ещё раз и подтвердите запрос Windows.', uacCancelled: true };
+  }
+  if (psLaunch.outcome === 'unconfirmed') {
+    // ZDE02 по аналогии: смерть/незапуск установщика не доказаны —
+    // второй запуск (openPath) запрещён, guard не отпускаем.
+    logUpdater('installer launch via PowerShell unconfirmed — openPath fallback refused, installer may still start' + (psLaunch.detail ? ': ' + psLaunch.detail : ''));
+    return { ok: false, reason: 'installer-launch-unconfirmed', alreadyLaunched: true, spawnUnconfirmed: true, message: 'Запуск установщика не подтверждён: он мог уже стартовать, поэтому второй запуск не делается. Если окно установки не появилось, перезапустите приложение и нажмите «Обновить» ещё раз.' };
+  }
+  logUpdater('PowerShell installer fallback ' + psLaunch.outcome + (psLaunch.detail ? ': ' + psLaunch.detail : '') + ' — falling back to shell.openPath');
+  // ZDE01: перед openPath файл сверяется ещё раз — ожидание UAC в
+  // PowerShell-fallback могло занять до 180 секунд.
   const reverifiedFallback = await reverify();
   if (!reverifiedFallback.ok) {
     installLaunched = false;
@@ -13187,12 +13284,12 @@ async function launchInstallerExplicitly(installerPath, attemptId, expected) {
     }
     logUpdater('shell.openPath installer failed: ' + err);
   } catch (e) { logUpdater('shell.openPath installer threw: ' + (e.message || e)); }
-  // 2.1.13: both launch methods failed — nothing was actually launched,
+  // 2.1.13: all launch methods failed — nothing was actually launched,
   // so release the guard: a later retry (or the manual-download dialog)
   // must still be able to launch. A successful launch never releases it.
   installLaunched = false;
-  logUpdater('installer launch failed (spawn + openPath), guard released for retry');
-  return { ok: false, reason: 'installer launch failed (spawn + openPath)' };
+  logUpdater('installer launch failed (spawn + PowerShell + openPath), guard released for retry');
+  return { ok: false, reason: 'installer launch failed (spawn + PowerShell + openPath)' };
 }
 // Central install step (2.1.11 rewrite): resolve + verify + EXPLICITLY
 // launch the downloaded installer, then quit. Returns a result object;
@@ -13302,7 +13399,7 @@ async function performQuitAndInstall() {
     // файл без повторной загрузки. Сброс — только при битой
     // верификации/отсутствии файла (ветки выше).
     setStoreField('updateInstallFailed', true); setStoreField('lastUpdaterError', launched.reason); setUpdateStep('failed', launched.reason); saveStore(); broadcast();
-    recordUpdateAttempt({ phase: 'failed', errorCode: 'eacces-antivirus', errorMessage: launched.reason, detail: 'Установщик не запустился: возможен блок антивируса или прав доступа.' });
+    recordUpdateAttempt({ phase: 'failed', errorCode: launched.uacCancelled ? 'installer-uac-cancelled' : 'eacces-antivirus', errorMessage: launched.reason, detail: launched.uacCancelled ? 'Пользователь отклонил запрос администратора (UAC) при запуске установщика через PowerShell; установщик не стартовал, второй запрос не показывался.' : 'Установщик не запустился: возможен блок антивируса или прав доступа.' });
     showManualInstallDialog(downloadUrl, launched.reason);
     return { ok: false, reason: launched.reason };
   }
@@ -13310,7 +13407,7 @@ async function performQuitAndInstall() {
   quitting = true;
   // CH04-230: openPath-путь не называется тихим перезапуском.
   setStoreField('updateInstallFailed', false); setStoreField('lastUpdaterError', null); setUpdateStep('installing', launched.argsLost ? 'Установщик запущен в ручном режиме — пройдите его шаги в открывшемся окне, приложение закрывается…' : 'Установщик запущен — приложение перезапускается…'); saveStore(); broadcast(); // AT11-230: транзиентная ошибка загрузки не переживает успешный запуск установщика
-  recordUpdateAttempt({ phase: 'installer-launched', launchMethod: launched.method, installerSize: verified.size, detail: launched.argsLost ? 'Установщик запущен через shell.openPath без аргументов тихой установки (--updated/--force-run/attemptId потеряны): интерактивный режим, marker не будет, итог проверится по версии после запуска.' : 'Установщик запущен; процент его работы не измеряется, итог проверится после запуска.' });
+  recordUpdateAttempt({ phase: 'installer-launched', launchMethod: launched.method, installerSize: verified.size, detail: launched.argsLost ? 'Установщик запущен через shell.openPath без аргументов тихой установки (--updated/--force-run/attemptId потеряны): интерактивный режим, marker не будет, итог проверится по версии после запуска.' : launched.method === 'powershell' ? 'Установщик запущен через PowerShell Start-Process -Verb RunAs с аргументами тихой установки (--updated/--force-run/attemptId сохранены); процент его работы не измеряется, итог проверится после запуска.' : 'Установщик запущен; процент его работы не измеряется, итог проверится после запуска.' });
   recordUpdateAttempt({ phase: 'app-quit', launchMethod: launched.method, detail: 'Приложение закрывается для установки.' });
   installerQuitTimer = setTimeout(() => { installerQuitTimer = null; try { app.quit(); } catch (e) { logUpdater('app.quit threw: ' + (e.message || e)); } }, 1500); // DH2144-S05: ранний exit установщика отменяет quit
   if (installWatchdog) clearTimeout(installWatchdog);

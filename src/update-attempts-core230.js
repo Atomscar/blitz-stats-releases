@@ -432,7 +432,7 @@ function normalizeAttempt(raw) {
       typeof sha512FpRaw === 'string' && /^[0-9a-f]{16}$/.test(sha512FpRaw) ? sha512FpRaw : null,
     launchMethod: cleanToken(
       safeGet(raw, 'launchMethod'),
-      ['spawn', 'openPath', 'manual', 'browser'],
+      ['spawn', 'powershell', 'openPath', 'manual', 'browser'],
       null,
     ),
     errorCode,

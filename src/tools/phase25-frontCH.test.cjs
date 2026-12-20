@@ -178,7 +178,9 @@ test('OZ05: противоречивые факты в карантине, че�
 test('OY01/OY03/OY05: ранний exit одним исходом, watchdog 25 с, adopt гейтится', () => {
   const main = read(path.join(SRC, 'main.js'));
   assert.ok(main.includes('exitedEarly: true'));
-  assert.ok(main.indexOf('launched.exitedEarly') < main.indexOf("errorCode: 'eacces-antivirus'"));
+  // 2.3.1: errorCode стал тернарным (installer-uac-cancelled при отмене
+  // UAC в PowerShell-fallback), литерал eacces-antivirus остался веткой.
+  assert.ok(main.indexOf('launched.exitedEarly') < main.indexOf("'eacces-antivirus'"));
   assert.ok(main.includes('}, 25000); // П25CH-OY03'));
   const adopt = main.slice(main.indexOf('async function adoptPendingInstallerCache'));
   assert.ok(

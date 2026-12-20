@@ -1,5 +1,25 @@
 [
   {
+    "version": "2.3.1",
+    "date": "2026-12-20",
+    "items": [
+      "ИСПРАВЛЕНО: обновление поверх установки на несистемном диске (например, E:\\Program Files\\Blitz Stats) больше не требует выбирать папку вручную",
+      "ИСПРАВЛЕНО: папку установки можно выбрать на любом диске, установщик сам защищает её права доступа",
+      "ИСПРАВЛЕНО: если прямой запуск установщика обновления не удался, тихий режим обновления сохраняется запасным путём"
+    ],
+    "itemsEn": [
+      "FIXED: updating over an installation on a non-system drive (for example E:\\Program Files\\Blitz Stats) no longer asks you to pick the folder manually",
+      "FIXED: the install folder can be chosen on any drive, setup protects its access rights itself",
+      "FIXED: if the update installer cannot start directly, the silent update mode is kept through the fallback path"
+    ],
+    "itemsUk": [
+      "ВИПРАВЛЕНО: оновлення поверх встановлення на несистемному диску (наприклад, E:\\Program Files\\Blitz Stats) більше не вимагає вибирати папку вручну",
+      "ВИПРАВЛЕНО: папку встановлення можна вибрати на будь-якому диску, встановлювач сам захищає її права доступу",
+      "ВИПРАВЛЕНО: якщо прямий запуск встановлювача оновлення не вдався, тихий режим оновлення зберігається запасним шляхом"
+    ],
+    "channel": "app"
+  },
+  {
     "version": "2.3.0",
     "date": "2026-12-12",
     "items": [

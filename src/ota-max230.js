@@ -38,6 +38,13 @@ const {
   compareVersions,
   signedChannelMismatch,
 } = require('./ota-decisions230.js');
+// 2.3.1: arg-preserving fallback запуска установщика (PowerShell
+// Start-Process -Verb RunAs) — отдельный маленький модуль, потому что
+// ota-decisions230.js уже за лимитом 600 строк.
+const {
+  buildPowerShellInstallerLaunch,
+  classifyPowerShellInstallerLaunch,
+} = require('./ota-launch231.js');
 // AT03b-230: детерминированные ошибки (404/403/sha512/подпись/staging)
 // не повторяются; повторяются сеть/таймаут/408/429/5xx.
 function downloadErrorRetryable(error) {
@@ -520,7 +527,7 @@ function stagingFromYmlText(text) {
   // ('---' не в начале, содержимое после '...') js-yaml отвергает:
   // гейт fail-closed invalid, а не absent/valid по второму документу.
   const nbspStagingZJZ =
-    /(?:^|[{,])[ \t]*(?:(?:!!?\S+|&\S+)[ \t]+){0,2}['"]?stagingPercentage['"]?(?:[\u00A0\u1680\u2000-\u200A\u202F\u205F\u3000\uFEFF]+:|[ \t]*:[\u00A0\u1680\u2000-\u200A\u202F\u205F\u3000\uFEFF]|[ \t]*:[ \t]+(?:!!?\S+|&\S+)[\u00A0\u1680\u2000-\u200A\u202F\u205F\u3000\uFEFF])|^[ \t]*[\u00A0\u1680\u2000-\u200A\u202F\u205F\u3000\uFEFF]+['"]?stagingPercentage|^[ \t]*\?(?:[\u00A0\u1680\u2000-\u200A\u202F\u205F\u3000\uFEFF]+|[ \t]+(?:!!?\S+|&\S+)[\u00A0\u1680\u2000-\u200A\u202F\u205F\u3000\uFEFF]+)['"]?stagingPercentage|(?:^|[{,])[ \t]*<<(?:[\u00A0\u1680\u2000-\u200A\u202F\u205F\u3000\uFEFF]+:|[ \t]*:[\u00A0\u1680\u2000-\u200A\u202F\u205F\u3000\uFEFF])|^[ \t]*"[^"]*staging[^"]*"[ \t]*:[\u00A0\u1680\u2000-\u200A\u202F\u205F\u3000\uFEFF]/m.test(
+    /(?:^|[{,])[ \t]*(?:(?:!!?\S+|&\S+)[ \t]+){0,2}['"]?stagingPercentage['"]?(?:[\u00A0\u1680\u2000-\u200A\u202F\u205F\u3000\uFEFF]+:|[ \t]*:[\u00A0\u1680\u2000-\u200A\u202F\u205F\u3000\uFEFF]|[ \t]*:[ \t]+(?:!!?\S+|&\S+)[\u00A0\u1680\u2000-\u200A\u202F\u205F\u3000\uFEFF])|^[ \t]*[\u00A0\u1680\u2000-\u200A\u202F\u205F\u3000\uFEFF]+['"]?stagingPercentage|^[ \t]*\?(?:[\u00A0\u1680\u2000-\u200A\u202F\u205F\u3000\uFEFF]+|[ \t]+(?:!!?\S+|&\S+)[\u00A0\u1680\u2000-\u200A\u202F\u205F\u3000\uFEFF]+)['"]?stagingPercentage|(?:^|[{,])[ \t]*<<(?:[\u00A0\u1680\u2000-\u200A\u202F\u205F\u3000\uFEFF]+:|[ \t]*:[\u00A0\u1680\u2000-\u200A\u202F\u205F\u3000\uFEFF])|^[ \t]*\"[^\"]*staging[^\"]*\"[ \t]*:[\u00A0\u1680\u2000-\u200A\u202F\u205F\u3000\uFEFF]/m.test(
       lines.join('\n'),
     ); /* DH2246D16-ZJZ05 NBSP/юникод-пробел разделителем staging — не YAML-пробел js-yaml, invalid как таб */
   const badDoc = (() => {
@@ -1011,6 +1018,8 @@ module.exports = Object.freeze({
   repairDecision,
   oldStoreUpdateDecision,
   installerLaunchArgs,
+  buildPowerShellInstallerLaunch,
+  classifyPowerShellInstallerLaunch,
   otaPlatformGate,
   compareVersions,
   signedChannelMismatch,

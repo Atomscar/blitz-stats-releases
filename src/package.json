@@ -5,7 +5,7 @@
   "main": "main.js",
   "name": "blitz-stats",
   "private": true,
-  "version": "2.3.0",
+  "version": "2.3.1",
   "scripts": {
     "gates": "node tools/gates.cjs",
     "prepackage": "node tools/prepackage-check.cjs",
@@ -150,6 +150,7 @@
       "delta-latest-yml.js",
       "ota-decisions230.js",
       "ota-max230.js",
+      "ota-launch231.js",
       "update-attempts-core230.js",
       "update-journal230.js",
       "update-attempts230.js",

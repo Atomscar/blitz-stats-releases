@@ -284,6 +284,25 @@ SetCompressor lzma
 
 Var SafeDir
 Var SafeDirReason ; Ф56X: поименная причина отказа IsSafeInstDir/un.IsSafeInstDir в логе
+; 2.3.1 owner escape 20 Dec 2026: установка на несистемном диске
+; (E:\Program Files\Blitz Stats владельца, новая E:\Blitz-Stats)
+; отклонялась ACL-стражем целиком: страница папки при обновлении,
+; серая OK в обзоре, серая «Далее» при ручном пути. Доверие теперь
+; ярусами, ACL-страж не снесён: (а) системный Program Files — как
+; раньше; (б) прежняя папка из HKLM (записана elevated-установщиком)
+; + структурные проверки + маркер/exe — принимается, папка при
+; установке приводится к доверенному ACL (HardenDirAcl, проверка
+; после ужесточения); (в) ручная папка вне системного Program Files
+; — структурные проверки + пустая/наша + то же ужесточение ACL
+; staging до копирования файлов, отказ ужесточения = Abort до swap.
+; HKCU-прежняя папка вне доверенного ACL по-прежнему не принимается:
+; HKCU пишет обычный пользователь, доверять ей нельзя.
+Var SafeDirAclMode ; 0 = строгий ACL, 1 = только структура (ACL — ужесточением)
+Var PrevDirSource ; HKLM/HKCU: куст, откуда TryPrevDir получил кандидата
+Var TrustedPrevSource ; HKLM/HKCU: куст кандидата IsTrustedPrevDir
+Var InstDirNeedsHarden ; 1 = INSTDIR вне системного Program Files, нужен HardenDirAcl
+Var InSystemPF ; результат CheckSystemPF для $0
+Var HardenOk ; результат HardenDirAcl
 
 ; Ф56V (release-build #14): тихая установка на чистом раннере дала
 ; installer exit=2 за ~1 с без поименной причины. Диагноз обязан быть
@@ -388,6 +407,58 @@ Var SwapPhase ; Ф56Z: поименная фаза swap для fv_swap_failed/fv
     Return
   ${EndIf}
 !macroend
+
+; 2.3.1: ужесточение ACL папки установки вне системного Program
+; Files. Elevated-установщик ставит владельца Administrators,
+; защищённый DACL без наследования: SYSTEM и Administrators — полный
+; доступ, Users — чтение/исполнение. Обычный пользователь после этого
+; не может подменить Uninstall.exe/refresh-taskbar-icon.ps1/exe, ради
+; чего ACL-страж и существовал. Применяется к staging ДО копирования
+; файлов (дети наследуют правила), после swap та же папка становится
+; INSTDIR. Проверка — тем же правилом, что AclCheckDir (владелец и
+; Allow Write/Modify/WRITE_DAC/TakeOwnership только доверенные SID),
+; но только сама папка: родитель на несистемном диске доверенным по
+; построению быть не может, остаточный риск переименования папки
+; через записываемого родителя назван в журнале 2.3.1 поименно.
+; Путь — только через окружение, не интерполяцией в -Command.
+; $3 = папка, результат $HardenOk (1/0), отказ fail-closed.
+!macro HardenDirAcl LABEL
+  StrCpy $HardenOk 0
+  System::Call 'kernel32::SetEnvironmentVariableW(w "BLITZ_HARDEN_DIR", w "$3")'
+  ClearErrors
+  nsExec::ExecToStack '"$WINDIR\System32\WindowsPowerShell\v1.0\powershell.exe" -NoProfile -NonInteractive -Command "$$j=Start-Job -ScriptBlock { try { $$p=$$env:BLITZ_HARDEN_DIR; $$acl=Get-Acl -LiteralPath $$p; $$admins=New-Object System.Security.Principal.SecurityIdentifier($\'S-1-5-32-544$\'); $$system=New-Object System.Security.Principal.SecurityIdentifier($\'S-1-5-18$\'); $$users=New-Object System.Security.Principal.SecurityIdentifier($\'S-1-5-32-545$\'); $$acl.SetOwner($$admins); $$acl.SetAccessRuleProtection($$true,$$false); foreach ($$r in @($$acl.Access)) { [void]$$acl.RemoveAccessRuleSpecific($$r) }; $$inherit=[System.Security.AccessControl.InheritanceFlags]::ContainerInherit -bor [System.Security.AccessControl.InheritanceFlags]::ObjectInherit; $$none=[System.Security.AccessControl.PropagationFlags]::None; $$allow=[System.Security.AccessControl.AccessControlType]::Allow; $$acl.AddAccessRule((New-Object System.Security.AccessControl.FileSystemAccessRule($$system,$\'FullControl$\',$$inherit,$$none,$$allow))); $$acl.AddAccessRule((New-Object System.Security.AccessControl.FileSystemAccessRule($$admins,$\'FullControl$\',$$inherit,$$none,$$allow))); $$acl.AddAccessRule((New-Object System.Security.AccessControl.FileSystemAccessRule($$users,$\'ReadAndExecute$\',$$inherit,$$none,$$allow))); Set-Acl -LiteralPath $$p -AclObject $$acl; $$mask=278 -bor 65536 -bor 262144 -bor 524288; $$ok=@($\'S-1-5-18$\',$\'S-1-5-32-544$\'); $$isOk={ param($$x) ($$ok -contains $$x) -or ($$x -like $\'S-1-5-80-*$\') -or ($$x -match $\'-(512|519)$$$\') }; $$acl2=Get-Acl -LiteralPath $$p; try { $$owner=$$acl2.Owner.Translate([System.Security.Principal.SecurityIdentifier]).Value } catch { return 20 }; if (-not (& $$isOk $$owner)) { return 10 }; foreach ($$r in $$acl2.Access) { if ($$r.AccessControlType -ne $\'Allow$\') { continue }; if (([int]$$r.PropagationFlags -band 2) -ne 0) { continue }; if (([int]$$r.FileSystemRights -band $$mask) -eq 0) { continue }; try { $$sid=$$r.IdentityReference.Translate([System.Security.Principal.SecurityIdentifier]).Value } catch { return 20 }; if (-not (& $$isOk $$sid)) { return 10 } }; return 0 } catch { return 20 } }; if (Wait-Job $$j -Timeout 15) { $$a=Receive-Job $$j; if ($$null -eq $$a) {exit 20}; exit $$a } else { Stop-Job $$j -Force; exit 20 }"'
+  Pop $6
+  Pop $7
+  ${If} $6 == 0
+    StrCpy $HardenOk 1
+  ${Else}
+    !insertmacro InstallerLogLine ${LABEL}_harden_deny "Ужесточение ACL папки $3 не удалось: PowerShell код $6 (10=ACL после ужесточения не доверен, 20=ошибка, прочее=ошибка PowerShell), установка в эту папку запрещена"
+  ${EndIf}
+!macroend
+
+; $0 = кандидат, $InSystemPF=1 только внутри системного Program
+; Files/Program Files (x86) — доверенных корней Windows.
+Function CheckSystemPF
+  Push $1
+  Push $3
+  Push $4
+  StrCpy $InSystemPF 0
+  StrLen $3 $PROGRAMFILES64
+  IntOp $3 $3 + 1
+  StrCpy $1 $0 $3
+  ${If} $1 == "$PROGRAMFILES64\"
+    StrCpy $InSystemPF 1
+  ${EndIf}
+  StrLen $4 $PROGRAMFILES
+  IntOp $4 $4 + 1
+  StrCpy $1 $0 $4
+  ${If} $1 == "$PROGRAMFILES\"
+    StrCpy $InSystemPF 1
+  ${EndIf}
+  Pop $4
+  Pop $3
+  Pop $1
+FunctionEnd
 
 ; HY03 + Ф56Y (release-build #17, exit=2, причина=expand-long-path на
 ; C:\Program Files\Blitz Stats при PrevFound=0): канонизация и
@@ -618,6 +689,13 @@ Function IsSafeInstDir
   ; админы, не конкретный обычный пользователь: elevated Uninstall.exe
   ; и refresh-taskbar-icon.ps1 там подменяются user-level кодом.
   ; Program Files/Program Files (x86) — доверенные корни Windows.
+  ; 2.3.1: структурный режим (SafeDirAclMode=1) ACL здесь не решает:
+  ; папка вне системного Program Files принимается вызывающим только
+  ; по ярусу доверия (HKLM-прежняя/ручная пустая) и только с
+  ; ужесточением ACL staging до копирования (HardenDirAcl).
+  ${If} $SafeDirAclMode == 1
+    Goto isafe_acl_done
+  ${EndIf}
   StrCpy $SafeDirReason "acl-untrusted-or-unavailable"
   StrLen $3 $PROGRAMFILES64
   IntOp $3 $3 + 1
@@ -649,8 +727,18 @@ Function IsSafeInstDir
       ${EndIf}
     ${EndIf}
   ${EndIf}
+  isafe_acl_done:
   StrCpy $SafeDirReason ""
   StrCpy $SafeDir 1
+FunctionEnd
+
+; 2.3.1: только структурные запреты IsSafeInstDir (абсолютный путь,
+; канонизация, длина, reparse в предках, корень/профиль/системные
+; папки и поддеревья) без ACL-решения. $0 канонизируется на месте.
+Function IsSafeInstDirStructural
+  StrCpy $SafeDirAclMode 1
+  Call IsSafeInstDir
+  StrCpy $SafeDirAclMode 0
 FunctionEnd
 
 ; Та же проверка для деинсталлятора (un.-функции), но без запрета
@@ -1051,7 +1139,11 @@ Function TryPrevDir
   ; ПИНСТ230: чужая папка из HKCU не принимается — путь безопасен И
   ; внутри реально наш exe И маркер установки (или Uninstall.exe
   ; старых версий без маркера). Раньше хватало существующей папки.
-  Call IsSafeInstDir
+  ; 2.3.1: сначала структура (корень/профиль/junction/системные
+  ; папки запрещены для любого яруса), затем exe+маркер, затем ACL:
+  ; строгий ACL — любой куст; ACL не доверен — только HKLM (запись
+  ; elevated-установщика) с обязательным ужесточением при установке.
+  Call IsSafeInstDirStructural
   ${If} $SafeDir == 0
     Return
   ${EndIf}
@@ -1073,9 +1165,29 @@ Function TryPrevDir
   StrCpy $9 $4 "" 12
   StrCpy $PrevRelaunchDir $0 ; ПDH0529D16-VV01 кандидат с маркером — прежняя папка для перезапуска при downgrade-Abort
   Call CheckInstalledVersion
-  Goto try_prev_ok
+  Goto try_prev_acl
   try_prev_legacy:
   IfFileExists "$0\Uninstall.exe" 0 try_prev_done
+  try_prev_acl:
+  Call CheckSystemPF
+  ${If} $InSystemPF == 1
+    Goto try_prev_ok
+  ${EndIf}
+  ${If} $PrevDirSource == "HKLM"
+    Goto try_prev_harden
+  ${EndIf}
+  ; HKCU вне системного Program Files: только строгий ACL, как раньше.
+  Push $0
+  Call IsSafeInstDir
+  Pop $0
+  ${If} $SafeDir == 1
+    Goto try_prev_ok
+  ${EndIf}
+  DetailPrint "Прежняя папка $0 из $PrevDirSource не принята: ACL вне системного Program Files не доверен ($SafeDirReason), доверяется только запись HKLM elevated-установщика."
+  Goto try_prev_done
+  try_prev_harden:
+  StrCpy $InstDirNeedsHarden 1
+  DetailPrint "Прежняя папка $0 принята по записи HKLM вне системного Program Files: ACL будет ужесточён при установке (владелец Administrators, Users только чтение)."
   try_prev_ok:
     StrCpy $INSTDIR "$0"
     StrCpy $PrevFound 1
@@ -1092,7 +1204,9 @@ Function IsTrustedPrevDir
   ${If} $0 == ""
     Return
   ${EndIf}
-  Call IsSafeInstDir
+  ; 2.3.1: те же ярусы, что TryPrevDir: структура + exe + маркер,
+  ; строгий ACL — любой куст, недоверенный ACL — только HKLM.
+  Call IsSafeInstDirStructural
   ${If} $SafeDir == 0
     Return
   ${EndIf}
@@ -1107,24 +1221,41 @@ Function IsTrustedPrevDir
   ${If} $5 != "Blitz Stats "
     Goto trusted_prev_done
   ${EndIf}
-  StrCpy $PrevTrusted 1
-  Return
+  Goto trusted_prev_acl
   trusted_prev_legacy:
   IfFileExists "$0\Uninstall.exe" 0 trusted_prev_done
-  StrCpy $PrevTrusted 1
+  trusted_prev_acl:
+  Call CheckSystemPF
+  ${If} $InSystemPF == 1
+    StrCpy $PrevTrusted 1
+    Return
+  ${EndIf}
+  ${If} $TrustedPrevSource == "HKLM"
+    StrCpy $PrevTrusted 1
+    Return
+  ${EndIf}
+  Push $0
+  Call IsSafeInstDir
+  Pop $0
+  ${If} $SafeDir == 1
+    StrCpy $PrevTrusted 1
+  ${EndIf}
   trusted_prev_done:
 FunctionEnd
 
 ; Ручной выбор папки на первой установке — та же валидация.
 Function .onVerifyInstDir
   StrCpy $0 $INSTDIR
-  Call IsSafeInstDir
+  ; 2.3.1: страница папки валидирует структуру, а не ACL: папка на
+  ; несистемном диске (E:\Blitz-Stats, E:\Program Files\Blitz
+  ; Stats) больше не даёт серую OK/«Далее» без причины. ACL такой
+  ; папки ужесточает секция Install до копирования файлов, отказ
+  ; ужесточения — поименный Abort там же. Структурные запреты
+  ; (корень диска, профиль, junction, системные папки, длина)
+  ; по-прежнему глушат «Далее», причина — текст страницы + лог.
+  Call IsSafeInstDirStructural
   ${If} $SafeDir == 0
-    ; ПDIFFA9-230: отказ не молчаливый. Диалог здесь спамил бы на
-    ; каждый ввод символа (функция зовётся при валидации страницы),
-    ; поэтому причина — текстом страницы каталога (MUI_DIRECTORYPAGE_
-    ; TEXT_TOP ниже) + DetailPrint в журнал установки.
-    DetailPrint "Папка $INSTDIR недопустима ($SafeDirReason): профиль пользователя, junction, системная папка или слишком длинный путь. Выберите папку вида C:\Program Files\Blitz Stats. / Invalid folder: user profile, junction, system folder or path too long."
+    DetailPrint "Папка $INSTDIR недопустима ($SafeDirReason): корень диска, профиль пользователя, junction/симлинк, системная папка или слишком длинный путь."
     Abort
   ${EndIf}
   StrCpy $INSTDIR $0
@@ -1537,9 +1668,9 @@ Function DesktopShortcutPageCreate
   ${If} $0 == error
     Abort
   ${EndIf}
-  ${NSD_CreateLabel} 0 0 100% 36u "Ярлык на рабочем столе / Desktop shortcut / Ярлик на робочому столі: приложение также доступно из меню «Пуск» и трея. Снимите галочку, если ярлык не нужен — обновление его не вернёт. / The app is also available from the Start menu and tray. Uncheck if you do not need the shortcut — updates will not restore it. / Застосунок також доступний із меню «Пуск» і трея. Зніміть позначку, якщо ярлик не потрібен — оновлення його не поверне."
+  ${NSD_CreateLabel} 0 0 100% 36u "$(MsgDesktopShortcutLabel)" ; 2.3.1 один язык интерфейса, не три абзацем
   Pop $1
-  ${NSD_CreateCheckbox} 0 44u 100% 14u "Создать ярлык рабочего стола / Create desktop shortcut / Створити ярлик робочого столу"
+  ${NSD_CreateCheckbox} 0 44u 100% 14u "$(MsgDesktopShortcutCheck)"
   Pop $DesktopShortcutCtl
   ${If} $DesktopShortcut != 0
     ${NSD_Check} $DesktopShortcutCtl
@@ -1556,7 +1687,7 @@ FunctionEnd
 !insertmacro MUI_PAGE_LICENSE "${__FILEDIR__}\LICENSE-nsis.txt"
 !define MUI_PAGE_CUSTOMFUNCTION_PRE SkipDirPage
 ; ПDIFFA9-230: причина, по которой кнопка «Далее» может быть неактивна.
-!define MUI_DIRECTORYPAGE_TEXT_TOP "Выберите папку установки. Недопустимы: папка профиля пользователя, junction/симлинк, системные папки и слишком длинные пути — кнопка «Далее» останется неактивной, пока папка не станет допустимой (например, C:\Program Files\Blitz Stats). / Choose the install folder. User-profile folders, junctions, system folders and over-long paths are rejected. / Виберіть папку встановлення. Неприпустимі: папка профілю користувача, junction/симлінк, системні папки та задовгі шляхи."
+!define MUI_DIRECTORYPAGE_TEXT_TOP "$(MsgDirTop)" ; 2.3.1 один язык интерфейса + честные причины отказа
 !insertmacro MUI_PAGE_DIRECTORY
 Page custom DesktopShortcutPageCreate DesktopShortcutPageLeave
 !insertmacro MUI_PAGE_INSTFILES
@@ -1619,6 +1750,10 @@ Var InstallerMutexHandle
 Function .onInit
   !insertmacro AcquireInstallerMutex
   StrCpy $PrevFound 0
+  StrCpy $SafeDirAclMode 0
+  StrCpy $PrevDirSource ""
+  StrCpy $TrustedPrevSource ""
+  StrCpy $InstDirNeedsHarden 0
   ; ПDIFFA5-230: явный /D=путь (последний параметр, без кавычек — так
   ; требует NSIS) уже записан NSIS в $INSTDIR до .onInit. Раньше
   ; TryPrevDir перезаписывал его папкой из реестра и /D= игнорировался.
@@ -1773,8 +1908,10 @@ Function .onInit
   ; сравнивается, а не только пишется.
   ; ПDH0529D16-VV01: зарегистрированная прежняя папка — до
   ; downgrade-проверок, чтобы Abort перезапускал именно её.
+  StrCpy $TrustedPrevSource "HKLM" ; 2.3.1 ярус доверия прежней папки
   ReadRegStr $PrevRelaunchDir HKLM "${UNINST_KEY}" "InstallLocation"
   IfFileExists "$PrevRelaunchDir\${APPNAME}.exe" vv01_prev_dir_done 0
+    StrCpy $TrustedPrevSource "HKCU" ; 2.3.1 ярус доверия прежней папки
     ReadRegStr $PrevRelaunchDir HKCU "${UNINST_KEY}" "InstallLocation"
     IfFileExists "$PrevRelaunchDir\${APPNAME}.exe" vv01_prev_dir_done 0
       StrCpy $PrevRelaunchDir ""
@@ -1811,12 +1948,15 @@ Function .onInit
   ;    view this installer writes to, so a previous install by this
   ;    installer is found here first).
   ReadRegStr $0 HKLM "${UNINST_KEY}" "InstallLocation"
+  StrCpy $PrevDirSource "HKLM" ; 2.3.1 ярус доверия прежней папки
   Call TryPrevDir
   ReadRegStr $0 HKCU "${UNINST_KEY}" "InstallLocation"
+  StrCpy $PrevDirSource "HKCU" ; 2.3.1 ярус доверия прежней папки
   Call TryPrevDir
   ; 2) Fallback: derive the folder from UninstallString
   ;    ("<dir>\Uninstall.exe" -> "<dir>"), HKLM then HKCU.
   ReadRegStr $0 HKLM "${UNINST_KEY}" "UninstallString"
+  StrCpy $PrevDirSource "HKLM" ; 2.3.1 ярус доверия прежней папки
   ${If} $0 != ""
     ; ПБК4-230: UninstallString теперь в кавычках — снять их перед GetParent.
     StrCpy $1 $0 1
@@ -1830,6 +1970,7 @@ Function .onInit
     Call TryPrevDir
   ${EndIf}
   ReadRegStr $0 HKCU "${UNINST_KEY}" "UninstallString"
+  StrCpy $PrevDirSource "HKCU" ; 2.3.1 ярус доверия прежней папки
   ${If} $0 != ""
     ; ПБК4-230: UninstallString теперь в кавычках — снять их перед GetParent.
     StrCpy $1 $0 1
@@ -1847,12 +1988,15 @@ Function .onInit
   ${If} ${RunningX64}
     SetRegView 64
     ReadRegStr $0 HKLM "${UNINST_KEY}" "InstallLocation"
+    StrCpy $PrevDirSource "HKLM" ; 2.3.1 ярус доверия прежней папки
     Call TryPrevDir
     ; HY04: HKCU вид 64 тоже ищется — иначе старая копия осиротеет
     ; без ARP после чистки призраков в секции.
     ReadRegStr $0 HKCU "${UNINST_KEY}" "InstallLocation"
+    StrCpy $PrevDirSource "HKCU" ; 2.3.1 ярус доверия прежней папки
     Call TryPrevDir
     ReadRegStr $0 HKCU "${UNINST_KEY}" "UninstallString"
+    StrCpy $PrevDirSource "HKCU" ; 2.3.1 ярус доверия прежней папки
     ${If} $0 != ""
       StrCpy $1 $0 1
       ${If} $1 == '"'
@@ -1865,6 +2009,7 @@ Function .onInit
       Call TryPrevDir
     ${EndIf}
     ReadRegStr $0 HKLM "${UNINST_KEY}" "UninstallString"
+    StrCpy $PrevDirSource "HKLM" ; 2.3.1 ярус доверия прежней папки
     ${If} $0 != ""
       ; ПБК4-230: UninstallString теперь в кавычках — снять их перед GetParent.
     StrCpy $1 $0 1
@@ -1940,9 +2085,21 @@ FunctionEnd
 LangString MsgFinishRun ${LANG_RUSSIAN} "Запустить Blitz Stats"
 LangString MsgFinishRun ${LANG_ENGLISH} "Run Blitz Stats"
 LangString MsgFinishRun ${LANG_UKRAINIAN} "Запустити Blitz Stats" ; П29PS29-PS07
-LangString MsgSafeDir ${LANG_RUSSIAN} "Недопустимая папка установки: $INSTDIR"
-LangString MsgSafeDir ${LANG_ENGLISH} "Invalid install folder: $INSTDIR"
-LangString MsgSafeDir ${LANG_UKRAINIAN} "Неприпустима папка встановлення: $INSTDIR" ; П29PS29-PS07
+LangString MsgSafeDir ${LANG_RUSSIAN} "Недопустимая папка установки: $INSTDIR (причина: $SafeDirReason). Выберите папку не в корне диска и не в профиле пользователя, без junction/симлинков, например C:\\Program Files\\Blitz Stats или E:\\Blitz-Stats."
+LangString MsgSafeDir ${LANG_ENGLISH} "Invalid install folder: $INSTDIR (reason: $SafeDirReason). Choose a folder that is not a drive root or a user profile and has no junctions/symlinks, for example C:\\Program Files\\Blitz Stats or E:\\Blitz-Stats."
+LangString MsgSafeDir ${LANG_UKRAINIAN} "Неприпустима папка встановлення: $INSTDIR (причина: $SafeDirReason). Виберіть папку не в корені диска і не в профілі користувача, без junction/симлінків, наприклад C:\\Program Files\\Blitz Stats або E:\\Blitz-Stats." ; П29PS29-PS07
+LangString MsgDirTop ${LANG_RUSSIAN} "Выберите папку установки. Можно на любом диске, например E:\\Blitz-Stats или E:\\Program Files\\Blitz Stats: установщик сам защитит папку (владелец Administrators, обычным пользователям только чтение). Недопустимы: корень диска, папка профиля пользователя, junction/симлинк, системные папки и слишком длинные пути — кнопка «Далее» останется неактивной, пока папка не станет допустимой."
+LangString MsgDirTop ${LANG_ENGLISH} "Choose the install folder. Any drive is allowed, for example E:\\Blitz-Stats or E:\\Program Files\\Blitz Stats: setup will protect the folder itself (owner Administrators, standard users read-only). Not allowed: a drive root, a user-profile folder, junctions/symlinks, system folders and over-long paths — Next stays disabled until the folder is valid."
+LangString MsgDirTop ${LANG_UKRAINIAN} "Виберіть папку встановлення. Можна на будь-якому диску, наприклад E:\\Blitz-Stats або E:\\Program Files\\Blitz Stats: встановлювач сам захистить папку (власник Administrators, звичайним користувачам лише читання). Неприпустимі: корінь диска, папка профілю користувача, junction/симлінк, системні папки та задовгі шляхи — кнопка «Далі» лишиться неактивною, поки папка не стане допустимою."
+LangString MsgHardenFailed ${LANG_RUSSIAN} "Не удалось защитить папку установки $INSTDIR (права доступа). Установка в эту папку остановлена, прежняя версия не тронута. Выберите другую папку, например C:\\Program Files\\Blitz Stats."
+LangString MsgHardenFailed ${LANG_ENGLISH} "Could not protect the install folder $INSTDIR (access rights). Installation into this folder was stopped, the previous version is untouched. Choose another folder, for example C:\\Program Files\\Blitz Stats."
+LangString MsgHardenFailed ${LANG_UKRAINIAN} "Не вдалося захистити папку встановлення $INSTDIR (права доступу). Встановлення в цю папку зупинено, попередню версію не зачеплено. Виберіть іншу папку, наприклад C:\\Program Files\\Blitz Stats."
+LangString MsgDesktopShortcutLabel ${LANG_RUSSIAN} "Ярлык на рабочем столе: приложение также доступно из меню «Пуск» и трея. Снимите галочку, если ярлык не нужен — обновление его не вернёт."
+LangString MsgDesktopShortcutLabel ${LANG_ENGLISH} "Desktop shortcut: the app is also available from the Start menu and tray. Uncheck if you do not need the shortcut — updates will not restore it."
+LangString MsgDesktopShortcutLabel ${LANG_UKRAINIAN} "Ярлик на робочому столі: застосунок також доступний із меню «Пуск» і трея. Зніміть позначку, якщо ярлик не потрібен — оновлення його не поверне."
+LangString MsgDesktopShortcutCheck ${LANG_RUSSIAN} "Создать ярлык рабочего стола"
+LangString MsgDesktopShortcutCheck ${LANG_ENGLISH} "Create desktop shortcut"
+LangString MsgDesktopShortcutCheck ${LANG_UKRAINIAN} "Створити ярлик робочого столу"
 LangString MsgForeignDir ${LANG_RUSSIAN} "Папка $INSTDIR не пуста и не является установкой Blitz Stats. Выберите пустую папку, чтобы чужие файлы не были затронуты."
 LangString MsgForeignDir ${LANG_ENGLISH} "Folder $INSTDIR is not empty and is not a Blitz Stats installation. Choose an empty folder so foreign files are not touched."
 LangString MsgForeignDir ${LANG_UKRAINIAN} "Папка $INSTDIR не порожня і не є встановленням Blitz Stats. Виберіть порожню папку, щоб чужі файли не було зачеплено." ; П29PS29-PS07
@@ -2804,6 +2961,7 @@ FunctionEnd
     ; продолжается следующим кустом. UninstallString пересобирается.
     ${If} $PrevInstallLocation != ""
       StrCpy $0 $PrevInstallLocation
+      StrCpy $TrustedPrevSource "${ROOT}" ; 2.3.1 ярус доверия прежней папки
       Call IsTrustedPrevDir
       ${If} $PrevTrusted == 1
         StrCpy $PrevInstallLocation $0
@@ -2986,7 +3144,10 @@ Section "Install"
   ; он уже предвыбран в .onInit по снимку (OTA/тихая) или выбран
   ; пользователем на странице (ручная переустановка).
   StrCpy $0 $INSTDIR
-  Call IsSafeInstDir
+  ; 2.3.1: секция проверяет структуру тем же стражем; ACL папки вне
+  ; системного Program Files не отказ, а обязательное ужесточение
+  ; staging ниже до копирования файлов (HardenDirAcl, fail-closed).
+  Call IsSafeInstDirStructural
   ${If} $SafeDir == 0
     MessageBox MB_OK|MB_ICONSTOP "$(MsgSafeDir)" /SD IDOK
     ; П28LE28-LE01: OTA закрыл приложение — прежняя версия перезапускается.
@@ -2999,6 +3160,13 @@ Section "Install"
     Abort
   ${EndIf}
   StrCpy $INSTDIR $0
+  Call CheckSystemPF
+  ${If} $InSystemPF == 1
+    StrCpy $InstDirNeedsHarden 0
+  ${Else}
+    StrCpy $InstDirNeedsHarden 1
+    DetailPrint "Папка установки $INSTDIR вне системного Program Files: ACL будет ужесточён (владелец Administrators, Users только чтение) до копирования файлов."
+  ${EndIf}
   ; ПIMAX230: существующая папка — пустая или наша (маркер с версией
   ; или legacy exe+Uninstall.exe). Чужая непустая папка при ручном
   ; выборе не поглощается swap'ом, а версия из маркера проверяется
@@ -3222,6 +3390,28 @@ Section "Install"
   ClearErrors
   CreateDirectory "$StagingDir"
   IfErrors staging_failed
+  ; 2.3.1: ACL staging ужесточается ДО маркера и копирования: файлы
+  ; наследуют защищённый DACL, подмена содержимого обычным
+  ; пользователем во время установки и после swap закрыта. Отказ —
+  ; Abort до swap, прежняя установка не тронута.
+  ${If} $InstDirNeedsHarden == 1
+    StrCpy $StagingPhase "harden-staging-acl"
+    StrCpy $3 $StagingDir
+    !insertmacro HardenDirAcl staging_harden
+    ${If} $HardenOk != 1
+      SetOutPath "$WINDIR"
+      RMDir /r "$StagingDir"
+      MessageBox MB_OK|MB_ICONSTOP "$(MsgHardenFailed)" /SD IDOK
+      ${If} $OtaUpdated == 1
+      ${AndIf} $PrevRelaunchDir != ""
+        IfFileExists "$PrevRelaunchDir\${APPNAME}.exe" 0 +2
+          Exec '"$WINDIR\explorer.exe" "$PrevRelaunchDir\${APPNAME}.exe"'
+      ${EndIf}
+      !insertmacro InstallerLogLine fv_harden_failed "Отказ установщика: ACL папки $INSTDIR не ужесточён (staging $StagingDir), установка вне системного Program Files запрещена, exit 2"
+      Abort
+    ${EndIf}
+    DetailPrint "ACL папки установки ужесточён: владелец Administrators, Users только чтение/исполнение."
+  ${EndIf}
   StrCpy $StagingPhase "open-staging-marker"
   ClearErrors
   FileOpen $0 "$StagingDir\.blitz-stats-staging" w
@@ -3401,6 +3591,17 @@ Section "Install"
     Goto install_failed_rollback
   Delete "$INSTDIR\.blitz-stats-staging"
   Delete "$INSTDIR\.blitz-stats-backup" ; DH1946D16-ZHS02 установленная копия не помечена backup
+  ; 2.3.1: повторное ужесточение+проверка ACL уже INSTDIR после swap
+  ; (Rename мог принести ACL staging как есть — проверка поименна,
+  ; провал откатывает папку из backup, реестр не пишется).
+  ${If} $InstDirNeedsHarden == 1
+    StrCpy $3 $INSTDIR
+    !insertmacro HardenDirAcl instdir_harden
+    ${If} $HardenOk != 1
+      !insertmacro InstallerLogLine fv_harden_instdir_failed "Отказ установщика: ACL папки $INSTDIR после swap не доверен, откат из backup, exit 2"
+      Goto install_failed_rollback
+    ${EndIf}
+  ${EndIf}
   StrCpy $R9 "swapped"
   StrCpy $R8 "null"
   Call WriteUpdateAttemptMarker

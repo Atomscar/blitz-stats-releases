@@ -510,12 +510,12 @@ function createJournal(options) {
           cleanCode(safeGet(src, 'errorCode')) !== attempt.errorCode) ||
         (cleanToken(
           safeGet(src, 'launchMethod'),
-          ['spawn', 'openPath', 'manual', 'browser'],
+          ['spawn', 'powershell', 'openPath', 'manual', 'browser'],
           null,
         ) &&
           cleanToken(
             safeGet(src, 'launchMethod'),
-            ['spawn', 'openPath', 'manual', 'browser'],
+            ['spawn', 'powershell', 'openPath', 'manual', 'browser'],
             null,
           ) !== attempt.launchMethod) ||
         (cleanBool(safeGet(src, 'signatureOk')) != null &&
@@ -541,7 +541,7 @@ function createJournal(options) {
     // прогресса: журнал не врёт spawn вместо openPath fallback.
     const inLaunch = cleanToken(
       safeGet(src, 'launchMethod'),
-      ['spawn', 'openPath', 'manual', 'browser'],
+      ['spawn', 'powershell', 'openPath', 'manual', 'browser'],
       null,
     );
     const inSig = cleanBool(safeGet(src, 'signatureOk'));
@@ -624,7 +624,7 @@ function createJournal(options) {
     if (fingerprint) attempt.sha512Fingerprint = fingerprint;
     const launchMethod = cleanToken(
       safeGet(src, 'launchMethod'),
-      ['spawn', 'openPath', 'manual', 'browser'],
+      ['spawn', 'powershell', 'openPath', 'manual', 'browser'],
       null,
     );
     if (launchMethod) attempt.launchMethod = launchMethod;
