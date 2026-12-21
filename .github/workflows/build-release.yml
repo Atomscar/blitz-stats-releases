@@ -823,6 +823,7 @@ jobs:
   publish-channel:
     permissions:
       contents: write
+      actions: read
     needs: [wait-smoke]
     runs-on: ubuntu-latest
     timeout-minutes: 10
@@ -845,6 +846,44 @@ jobs:
         with:
           name: blitzstats-${{ steps.ver.outputs.version }}
           path: channel-artifact
+
+      # Ремонт 21 Dec 2026 (класс «гейт обещает шаг, который сам не
+      # проверяет»): канал механически блокируется без зелёного
+      # гейта репутации той же версии и тех же SHA-256. Первый прогон
+      # релиза сюда упадёт честно: отправить Setup и Portable в
+      # Microsoft поименно, добавить VT_API_KEY, запустить
+      # av-release-gate с submission ID, затем Re-run failed jobs
+      # (не весь workflow: пересборка сменит хэши и evidence).
+      - name: "Гейт репутации зелёный для этой версии и хэшей (MAXC3/WDSI, fail-closed)"
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          V="${{ steps.ver.outputs.version }}"
+          gh release download "v$V" --repo "${GITHUB_REPOSITORY}" \
+            --pattern "BlitzStats-Setup-$V.exe" \
+            --pattern "BlitzStats-Portable-$V.exe" \
+            --pattern "BlitzStats-Repair-$V.zip" \
+            --dir av-channel-check
+          SETUP_SHA="$(sha256sum "av-channel-check/BlitzStats-Setup-$V.exe" | cut -d' ' -f1)"
+          PORTABLE_SHA="$(sha256sum "av-channel-check/BlitzStats-Portable-$V.exe" | cut -d' ' -f1)"
+          REPAIR_SHA="$(sha256sum "av-channel-check/BlitzStats-Repair-$V.zip" | cut -d' ' -f1)"
+          echo "Публикуемые SHA-256: setup=$SETUP_SHA portable=$PORTABLE_SHA repair=$REPAIR_SHA"
+          FOUND=0
+          for RUN_ID in $(gh run list --repo "${GITHUB_REPOSITORY}" --workflow av-release-gate.yml --status success --limit 20 --json databaseId --jq '.[].databaseId'); do
+            rm -rf av-evidence-check
+            if gh run download "$RUN_ID" --repo "${GITHUB_REPOSITORY}" --name av-gate-evidence-final --dir av-evidence-check 2>/dev/null; then
+              if node src/tools/av-gate232.cjs channel av-evidence-check/av-gate-evidence.json "$V" "$SETUP_SHA" "$PORTABLE_SHA" "$REPAIR_SHA"; then
+                echo "Гейт репутации зелёный: прогон $RUN_ID, версия $V, хэши совпали поименно."
+                FOUND=1
+                break
+              fi
+            fi
+          done
+          if [ "$FOUND" -ne 1 ]; then
+            echo "::error::Канал НЕ переключается: нет зелёного гейта репутации (av-release-gate) для версии $V с этими SHA-256. Порядок: отправить Setup и Portable в Microsoft Defender submission поименно, секрет VT_API_KEY в репозитории, запустить av-release-gate с submission_id_setup и submission_id_portable, затем Re-run failed jobs этого прогона (не весь workflow — пересборка сменит хэши)."
+            exit 1
+          fi
 
       - name: Require signed channel artefacts
         run: |

@@ -11,6 +11,15 @@
 # и ДО обновления root latest.yml канала. Красный гейт = канал не трогаем.
 # Нужен секрет VT_API_KEY (бесплатный ключ VirusTotal); без него гейт
 # честно красный с инструкцией, а не зелёный по умолчанию.
+# Ремонт 21 Dec 2026 (класс «гейт обещает шаг, который сам не
+# проверяет»): идентификаторы отправки в Microsoft для Setup и
+# Portable обязательны поименно, Defender сканирует на Windows
+# (MpCmdRun) с вердиктом или поименным пропуском, VirusTotal
+# fail-closed по всем категориям включая confirmed-timeout, пустой
+# скан и дата в будущем красные. Итоговый job собирает evidence
+# (версия + SHA-256 всех трёх файлов + submission ID + Defender);
+# publish-channel без зелёного evidence той же версии/хэшей канал
+# не переключает.
 name: AV release gate (VirusTotal + Defender submission)
 
 on:
@@ -19,6 +28,18 @@ on:
       version:
         description: "Версия релиза, например 2.3.0"
         required: true
+        type: string
+      submission_id_setup:
+        description: "ID отправки Setup в Microsoft Defender submission (обязателен, без него гейт красный)"
+        required: false
+        type: string
+      submission_id_portable:
+        description: "ID отправки Portable в Microsoft Defender submission (обязателен поименно, репутация Setup его не покрывает)"
+        required: false
+        type: string
+      defender_skip_reason:
+        description: "Поименная причина пропуска сканирования Defender (пусто = сканировать MpCmdRun на Windows)"
+        required: false
         type: string
 
 permissions:
@@ -82,12 +103,17 @@ jobs:
           {
             echo "## AV release gate ${VERSION}"
             echo ""
-            echo "SHA-256 установщика: \`$(cut -d' ' -f1 av-gate/sha256.txt)\`"
+            echo "SHA-256 файлов релиза:"
+            echo "\`\`\`"
+            cat av-gate/sha256.txt
+            echo "\`\`\`"
             echo ""
             echo "Ручной шаг Microsoft Defender / SmartScreen submission:"
             echo "https://www.microsoft.com/en-us/wdsi/filesubmission"
-            echo "(Software developer, приложить этот же файл и SHA-256 выше;"
-            echo "делать до переключения канала, ответ Microsoft — в релизные заметки.)"
+            echo "(Software developer; отправить Setup и Portable поименно,"
+            echo "ID каждой отправки передать входами submission_id_setup и"
+            echo "submission_id_portable; без них гейт красный. Делать до"
+            echo "переключения канала, ответ Microsoft — в релизные заметки.)"
           } >> "${GITHUB_STEP_SUMMARY}"
 
       - name: Секреты в установщике до канала (ПСЕК4, TruffleHog без верификации)
@@ -101,14 +127,26 @@ jobs:
           command -v 7z >/dev/null || { echo "::error::нет 7z для распаковки NSIS — гейт не выполнен"; exit 1; }
           7z x -y -oav-gate/extracted-setup "av-gate/BlitzStats-Setup-${VERSION}.exe" >/dev/null
           7z x -y -oav-gate/extracted-portable "av-gate/BlitzStats-Portable-${VERSION}.exe" >/dev/null
-          test -n "$(find av-gate/extracted-setup av-gate/extracted-portable -type f -print -quit)"
-          node src/tools/security-extra230.cjs artifact "av-gate/BlitzStats-Setup-${VERSION}.exe" "av-gate/BlitzStats-Portable-${VERSION}.exe" av-gate/extracted-setup av-gate/extracted-portable
+          # Ремонт 21 Dec 2026: ремонтный архив тоже распаковывается и
+          # сканируется на секреты, а не только Setup и Portable.
+          7z x -y -oav-gate/extracted-repair "av-gate/BlitzStats-Repair-${VERSION}.zip" >/dev/null
+          test -n "$(find av-gate/extracted-setup av-gate/extracted-portable av-gate/extracted-repair -type f -print -quit)"
+          node src/tools/security-extra230.cjs artifact "av-gate/BlitzStats-Setup-${VERSION}.exe" "av-gate/BlitzStats-Portable-${VERSION}.exe" "av-gate/BlitzStats-Repair-${VERSION}.zip" av-gate/extracted-setup av-gate/extracted-portable av-gate/extracted-repair
           curl -fsSLO https://github.com/trufflesecurity/trufflehog/releases/download/v3.100.1/trufflehog_3.100.1_linux_amd64.tar.gz
           curl -fsSLO https://github.com/trufflesecurity/trufflehog/releases/download/v3.100.1/trufflehog_3.100.1_checksums.txt
           sha256sum --check --ignore-missing trufflehog_3.100.1_checksums.txt
           tar --no-same-owner -xzf trufflehog_3.100.1_linux_amd64.tar.gz trufflehog
           # Postgres-детектор исключён: example.com плейсхолдеры зависимостей, Postgres в продукте нет.
           ./trufflehog filesystem av-gate --no-verification --fail --no-update --exclude-detectors postgres
+
+      - name: "Microsoft submission ID поименно (Setup и Portable, без них красный)"
+        env:
+          SUBMISSION_ID_SETUP: ${{ inputs.submission_id_setup }}
+          SUBMISSION_ID_PORTABLE: ${{ inputs.submission_id_portable }}
+        run: |
+          set -euo pipefail
+          node src/tools/av-gate232.cjs submission "${SUBMISSION_ID_SETUP}" "${SUBMISSION_ID_PORTABLE}"
+          echo "Microsoft submission: Setup=${SUBMISSION_ID_SETUP} Portable=${SUBMISSION_ID_PORTABLE}" >> "${GITHUB_STEP_SUMMARY}"
 
       - name: VirusTotal по SHA-256 (malicious > 0 = стоп каналу)
         env:
@@ -120,8 +158,10 @@ jobs:
             exit 1
           fi
           # BV14: ключ не в argv (виден в ps) — curl --config из stdin.
-          for HASH in "${SHA256}" "${SHA256_PORTABLE}" "${SHA256_REPAIR}"; do
-          echo "VirusTotal: проверка SHA-256 ${HASH}"
+          for PAIR in "BlitzStats-Setup:${SHA256}" "BlitzStats-Portable:${SHA256_PORTABLE}" "BlitzStats-Repair:${SHA256_REPAIR}"; do
+          FILE_NAME="${PAIR%%:*}"
+          HASH="${PAIR#*:}"
+          echo "VirusTotal: проверка ${FILE_NAME} SHA-256 ${HASH}"
           code="$(printf 'header = "x-apikey: %s"\n' "${VT_API_KEY}" | curl -sS --max-time 30 --config - -o "vt-${HASH}.json" -w '%{http_code}' \
             "https://www.virustotal.com/api/v3/files/${HASH}")"
           if [ "${code}" = "404" ]; then
@@ -132,35 +172,17 @@ jobs:
             echo "::error::VirusTotal вернул HTTP ${code}; гейт не выполнен, канал не переключать."
             exit 1
           fi
-          # BV12: fail-closed — нет полей/не числа/старый скан/упавшие
-          # движки = красный гейт, а не ноль по умолчанию.
-          if ! jq -e '.data.attributes.last_analysis_stats
-              | (.malicious|type=="number") and (.suspicious|type=="number")
-              and (.timeout|type=="number") and (.failure|type=="number")
-              and (.undetected|type=="number") and (.harmless|type=="number")' vt-${HASH}.json > /dev/null; then
-            echo "::error::VirusTotal: нет/битая last_analysis_stats — гейт не выполнен, канал не переключать."
-            exit 1
-          fi
-          last_analysis_date="$(jq -r '.data.attributes.last_analysis_date // empty' vt-${HASH}.json)"
-          now="$(date +%s)"
-          if [ -z "${last_analysis_date}" ] || [ $((now - last_analysis_date)) -gt 2592000 ]; then
-            echo "::error::VirusTotal: скан старше 30 дней или без даты (last_analysis_date=${last_analysis_date:-нет}) — нужен свежий скан."
-            exit 1
-          fi
-          malicious="$(jq -r '.data.attributes.last_analysis_stats.malicious' vt-${HASH}.json)"
-          suspicious="$(jq -r '.data.attributes.last_analysis_stats.suspicious' vt-${HASH}.json)"
-          timeout_count="$(jq -r '.data.attributes.last_analysis_stats.timeout' vt-${HASH}.json)"
-          failure_count="$(jq -r '.data.attributes.last_analysis_stats.failure' vt-${HASH}.json)"
-          echo "VirusTotal: malicious=${malicious} suspicious=${suspicious} timeout=${timeout_count} failure=${failure_count} sha256=${SHA256}"
-          echo "VirusTotal: malicious=${malicious}, suspicious=${suspicious}, timeout=${timeout_count}, failure=${failure_count}" >> "${GITHUB_STEP_SUMMARY}"
-          if [ "${malicious}" -gt 0 ] || [ "${suspicious}" -gt 0 ]; then
-            echo "::error::VirusTotal: malicious=${malicious} suspicious=${suspicious}. Канал НЕ переключать: разобраться, отправить false-positive в Defender submission и вендорам."
-            exit 1
-          fi
-          if [ "${timeout_count}" -gt 0 ] || [ "${failure_count}" -gt 0 ]; then
-            echo "::error::VirusTotal: timeout=${timeout_count} failure=${failure_count} — часть движков не ответила, нужен rescan, канал не переключать."
-            exit 1
-          fi
+          # BV12 + ремонт 21 Dec 2026: fail-closed вердикт одним
+          # инструментом — все категории включая confirmed-timeout,
+          # пустой скан, дата в будущем и скан старше 30 дней красные.
+          malicious="$(jq -r '.data.attributes.last_analysis_stats.malicious // "нет"' vt-${HASH}.json)"
+          suspicious="$(jq -r '.data.attributes.last_analysis_stats.suspicious // "нет"' vt-${HASH}.json)"
+          timeout_count="$(jq -r '.data.attributes.last_analysis_stats.timeout // "нет"' vt-${HASH}.json)"
+          confirmed_timeout="$(jq -r '.data.attributes.last_analysis_stats."confirmed-timeout" // "нет"' vt-${HASH}.json)"
+          failure_count="$(jq -r '.data.attributes.last_analysis_stats.failure // "нет"' vt-${HASH}.json)"
+          echo "VirusTotal: ${FILE_NAME} malicious=${malicious} suspicious=${suspicious} timeout=${timeout_count} confirmed-timeout=${confirmed_timeout} failure=${failure_count} sha256=${HASH}"
+          echo "VirusTotal ${FILE_NAME}: malicious=${malicious}, suspicious=${suspicious}, timeout=${timeout_count}, confirmed-timeout=${confirmed_timeout}, failure=${failure_count}, sha256=${HASH}" >> "${GITHUB_STEP_SUMMARY}"
+          node src/tools/av-gate232.cjs vt "vt-${HASH}.json"
           done
           cp "vt-${SHA256}.json" vt.json
 
@@ -240,5 +262,115 @@ jobs:
           path: |
             sbom.cdx.json
             .github/openvex.json
+          retention-days: 90
+          if-no-files-found: error
+
+  defender-scan:
+    # Ремонт 21 Dec 2026: Defender сканирует живьём на Windows, а не
+    # строкой-напоминанием. Пропуск — только поименной причиной входом.
+    permissions:
+      contents: read
+    runs-on: windows-2022
+    timeout-minutes: 20
+    steps:
+      - name: "Defender MpCmdRun по трём файлам релиза (вердикт или поименный пропуск)"
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ inputs.version }}
+          DEFENDER_SKIP_REASON: ${{ inputs.defender_skip_reason }}
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          if ($env:DEFENDER_SKIP_REASON -and $env:DEFENDER_SKIP_REASON.Trim().Length -ge 8) {
+            @{ verdict = 'skip'; skipReason = $env:DEFENDER_SKIP_REASON.Trim() } | ConvertTo-Json | Set-Content defender.json
+            "Defender: ПРОПУСК поименно — $($env:DEFENDER_SKIP_REASON.Trim())" | Out-File -Append $env:GITHUB_STEP_SUMMARY
+            exit 0
+          }
+          $mp = Join-Path $env:ProgramFiles 'Windows Defender\MpCmdRun.exe'
+          if (-not (Test-Path $mp)) {
+            Write-Host "::error::MpCmdRun не найден ($mp) и поименной причины пропуска нет — гейт не выполнен, канал не переключать."
+            exit 1
+          }
+          gh release download "v$env:VERSION" --repo $env:GITHUB_REPOSITORY --pattern "BlitzStats-Setup-$env:VERSION.exe" --pattern "BlitzStats-Portable-$env:VERSION.exe" --pattern "BlitzStats-Repair-$env:VERSION.zip" --dir av-defender
+          foreach ($f in Get-ChildItem av-defender -File) {
+            & $mp -Scan -ScanType 3 -File $f.FullName -DisableRemediation
+            $code = $LASTEXITCODE
+            Write-Host "Defender: $($f.Name) MpCmdRun exit=$code"
+            if ($code -eq 2) {
+              @{ verdict = 'detect'; file = $f.Name } | ConvertTo-Json | Set-Content defender.json
+              Write-Host "::error::Defender нашёл угрозу в $($f.Name) — канал НЕ переключать, отправить false-positive в Microsoft submission."
+              exit 1
+            }
+            if ($code -ne 0) {
+              Write-Host "::error::MpCmdRun exit=$code на $($f.Name) — сканирование не выполнено, канал не переключать."
+              exit 1
+            }
+          }
+          @{ verdict = 'clean' } | ConvertTo-Json | Set-Content defender.json
+          "Defender: чисто по трём файлам релиза $env:VERSION (MpCmdRun, windows-2022)" | Out-File -Append $env:GITHUB_STEP_SUMMARY
+      - name: "Evidence Defender"
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: defender-evidence
+          path: defender.json
+          retention-days: 90
+          if-no-files-found: error
+
+  av-gate-verdict:
+    # Итоговое evidence для механической блокировки канала: версия +
+    # SHA-256 всех трёх файлов + submission ID + вердикт Defender.
+    # publish-channel сверяет его с публикуемыми файлами поименно.
+    permissions:
+      contents: read
+    needs: [av-gate, defender-scan]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+          ref: v${{ inputs.version }}
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          name: av-gate-evidence
+          path: gate-evidence
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          name: defender-evidence
+          path: gate-evidence
+      - name: "Собрать и проверить evidence гейта репутации"
+        env:
+          VERSION: ${{ inputs.version }}
+          SUBMISSION_ID_SETUP: ${{ inputs.submission_id_setup }}
+          SUBMISSION_ID_PORTABLE: ${{ inputs.submission_id_portable }}
+        run: |
+          set -euo pipefail
+          node -e "
+            const fs = require('fs');
+            const lines = fs.readFileSync('gate-evidence/av-gate/sha256.txt', 'utf8').trim().split(/\n/);
+            const hash = (i) => lines[i].split(/\s+/)[0];
+            const defender = JSON.parse(fs.readFileSync('gate-evidence/defender.json', 'utf8'));
+            const evidence = {
+              version: process.env.VERSION,
+              files: {
+                setup: { sha256: hash(0), submissionId: process.env.SUBMISSION_ID_SETUP },
+                portable: { sha256: hash(1), submissionId: process.env.SUBMISSION_ID_PORTABLE },
+                repair: { sha256: hash(2) },
+              },
+              defender,
+            };
+            fs.writeFileSync('av-gate-evidence.json', JSON.stringify(evidence, null, 2) + '\n');
+            console.log(JSON.stringify(evidence, null, 2));
+          "
+          node src/tools/av-gate232.cjs channel av-gate-evidence.json "${VERSION}" \
+            "$(sed -n '1p' gate-evidence/av-gate/sha256.txt | cut -d' ' -f1)" \
+            "$(sed -n '2p' gate-evidence/av-gate/sha256.txt | cut -d' ' -f1)" \
+            "$(sed -n '3p' gate-evidence/av-gate/sha256.txt | cut -d' ' -f1)"
+          echo "Гейт репутации зелёный целиком для ${VERSION}; evidence приложено артефактом av-gate-evidence-final." >> "${GITHUB_STEP_SUMMARY}"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: av-gate-evidence-final
+          path: av-gate-evidence.json
           retention-days: 90
           if-no-files-found: error
