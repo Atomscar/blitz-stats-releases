@@ -1,12 +1,20 @@
-# Semgrep/Opengrep: не сканируем зависимости и сгенерированные
-# артефакты — они не поставляются. Поставляемый код (src/)
+# Semgrep/Opengrep: не сканируем зависимости, staging-порты и
+# сгенерированные артефакты — они не поставляются и давали ложные
+# WARNING (.port220) и таймауты. Поставляемый код (src-build/)
 # сканируется полностью, включая main.js (--max-target-bytes в workflow).
 node_modules/
-src/node_modules/
+src-build/node_modules/
+.port220/
+.shots/
+.build-tmp/
+.test-logs/
 test-results/
-src/test-results/
+src-build/test-results/
 dist/
 *.min.js
 *.raw
+*.orig
 # Фикстуры taint-тестов намеренно содержат ruleid-примеры.
 .semgrep/taint-tests/
+src-build/.stryker-tmp/
+.tools/
