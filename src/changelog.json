@@ -1,18 +1,42 @@
 [
   {
     "version": "2.3.2",
-    "date": "2026-12-21",
+    "date": "2026-12-22",
     "items": [
       "ИСПРАВЛЕНО: обновление само находит прежнюю папку установки на любом диске и ставит именно туда, без выбора папки и без переноса на системный диск",
-      "ИСПРАВЛЕНО: защита прав доступа папки установки на несистемном диске выполняется системной утилитой Windows и проверяется после применения"
+      "ИСПРАВЛЕНО: защита прав доступа папки установки на несистемном диске выполняется системной утилитой Windows и проверяется после применения",
+      "ИСПРАВЛЕНО: падение среднего урона сессии после боя печатается со знаком и числом, а не прочерком",
+      "ИСПРАВЛЕНО: недопустимые имена папки установки отклоняются честно до копирования, с настоящей причиной",
+      "ИСПРАВЛЕНО: перетаскивание файлов в окна программы говорит на языке интерфейса — русском, английском и украинском",
+      "ИСПРАВЛЕНО: подпись остатка пробного периода и лицензии не обещает больше фактического срока",
+      "ИСПРАВЛЕНО: изоляция аккаунтов по паре номер+регион, немеченое хранилище без владельца не усыновляется чужому аккаунту",
+      "ИСПРАВЛЕНО: деньги калькуляторов округляются одним десятичным правилом, дельта тренда формы считается одной формулой",
+      "ИЗВЕСТНОЕ ОГРАНИЧЕНИЕ: первый переход со старой версии ещё покажет окно установщика, папка найдётся сама и выбора папки не будет; полностью тихое обновление — со следующих версий",
+      "ИЗВЕСТНОЕ ОГРАНИЧЕНИЕ: раздача 2.3.1 в канале остановлена до выхода этой версии; уже скачавшие 2.3.1 остановкой не откатываются"
     ],
     "itemsEn": [
       "FIXED: updates find the previous install folder on any drive by themselves and install exactly there, with no folder choice and no move to the system drive",
-      "FIXED: protecting install-folder access rights on a non-system drive now uses the Windows system tool and is verified afterwards"
+      "FIXED: protecting install-folder access rights on a non-system drive now uses the Windows system tool and is verified afterwards",
+      "FIXED: a drop in session average damage after a battle prints with sign and number, not a dash",
+      "FIXED: invalid install-folder names are refused honestly before copying, with the real reason",
+      "FIXED: dragging files into app windows speaks the interface language — Russian, English and Ukrainian",
+      "FIXED: trial and licence remaining-time labels no longer promise more than the actual term",
+      "FIXED: account isolation by account number plus region; unmarked storage without an owner is not adopted by another account",
+      "FIXED: calculator money rounds by one decimal rule; form-trend delta uses one formula",
+      "KNOWN LIMITATION: the first transition from an old version still shows an installer window; the folder is found automatically with no folder choice; fully silent updates start with later versions",
+      "KNOWN LIMITATION: rollout of 2.3.1 in the channel is stopped until this version; already downloaded 2.3.1 copies are not rolled back by the stop"
     ],
     "itemsUk": [
       "ВИПРАВЛЕНО: оновлення саме знаходить попередню папку встановлення на будь-якому диску і ставить саме туди, без вибору папки і без переносу на системний диск",
-      "ВИПРАВЛЕНО: захист прав доступу папки встановлення на несистемному диску виконується системною утилітою Windows і перевіряється після застосування"
+      "ВИПРАВЛЕНО: захист прав доступу папки встановлення на несистемному диску виконується системною утилітою Windows і перевіряється після застосування",
+      "ВИПРАВЛЕНО: падіння середнього урону сесії після бою друкується зі знаком і числом, а не прочерком",
+      "ВИПРАВЛЕНО: недопустимі назви папки встановлення відхиляються чесно до копіювання, зі справжньою причиною",
+      "ВИПРАВЛЕНО: перетягування файлів у вікна програми говорить мовою інтерфейсу — російською, англійською й українською",
+      "ВИПРАВЛЕНО: підпис залишку пробного періоду і ліцензії не обіцяє більше фактичного строку",
+      "ВИПРАВЛЕНО: ізоляція акаунтів за парою номер+регіон, немічене сховище без власника не усиновлюється чужому акаунту",
+      "ВИПРАВЛЕНО: гроші калькуляторів округлюються одним десятковим правилом, дельта тренду форми рахується однією формулою",
+      "ВІДОМЕ ОБМЕЖЕННЯ: перший перехід зі старої версії ще покаже вікно установщика, папка знайдеться сама і вибору папки не буде; повністю тихе оновлення — з наступних версій",
+      "ВІДОМЕ ОБМЕЖЕННЯ: роздачу 2.3.1 у каналі зупинено до виходу цієї версії; уже завантажені 2.3.1 зупинкою не відкочуються"
     ],
     "channel": "app"
   },
