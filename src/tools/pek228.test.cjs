@@ -289,5 +289,5 @@ test('ПЭК-2: проводка — одна карточка, дубль rpEco
   assert.ok(
     pkg.build.files.includes('renderer/**/*') /* CW33: renderer/pek228.js покрыт renderer-glob */,
   );
-  assert.equal(pkg.version, '2.3.1');
+  assert.equal(pkg.version, '2.3.2');
 });

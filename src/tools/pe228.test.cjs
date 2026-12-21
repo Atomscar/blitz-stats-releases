@@ -269,7 +269,7 @@ test('ПЭ-2: wiring — нет мёртвых TankSpecs.get/p.profile, pe228 в
     pkg.build.files.includes('renderer/**/*') /* CW33: renderer/pe228.js покрыт renderer-glob */,
     'pe228.js в build.files',
   );
-  assert.equal(pkg.version, '2.3.1');
+  assert.equal(pkg.version, '2.3.2');
 });
 
 test('UP-H1: localProfile tier 10/11/12 сохраняется, 16 — null', () => {

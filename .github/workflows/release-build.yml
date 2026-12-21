@@ -277,6 +277,42 @@ jobs:
             throw "exe remains after uninstall: $exe"
           }
           Write-Host "silent install/uninstall smoke OK (artifact only, канал не тронут)"
+          # 2.3.2 owner escape 21 Dec 2026, критерий владельца: обновление
+          # само находит прежнюю папку и тихо ставит именно туда. Детектор
+          # класса: установка в несистемную папку с пробелами (D:\Program
+          # Files\Blitz Stats, hardening ACL исполняется живьём), затем
+          # тихий повторный запуск БЕЗ /D= обязан сам найти прежнюю папку
+          # по HKLM и обновиться поверх неё, без копии на C:. Раньше CI
+          # ставил только в системный Program Files, hardening не
+          # исполнялся никогда — побег владельца детектор не ловил.
+          $altDir = "D:\Program Files\Blitz Stats"
+          $altExe = Join-Path $altDir "Blitz Stats.exe"
+          $proc = Start-Process -FilePath ".\BlitzStats-Setup-$env:VERSION.exe" -ArgumentList "/S /D=$altDir" -Wait -PassThru
+          Write-Host "alt-dir installer exit=$($proc.ExitCode)"
+          if ($proc.ExitCode -ne 0 -or -not (Test-Path $altExe)) {
+            Show-SilentInstallDiagnostics "alt-dir install failed exit=$($proc.ExitCode)"
+            throw "alt-dir install failed: $($proc.ExitCode)"
+          }
+          $acl = Get-Acl -LiteralPath $altDir
+          $ownerSid = $acl.Owner.Translate([Security.Principal.SecurityIdentifier]).Value
+          Write-Host "alt-dir owner=$ownerSid"
+          if ($ownerSid -ne "S-1-5-32-544") { throw "alt-dir owner is not Administrators: $ownerSid" }
+          $proc = Start-Process -FilePath ".\BlitzStats-Setup-$env:VERSION.exe" -ArgumentList "/S" -Wait -PassThru
+          Write-Host "alt-dir silent update exit=$($proc.ExitCode)"
+          if ($proc.ExitCode -ne 0 -or -not (Test-Path $altExe)) {
+            Show-SilentInstallDiagnostics "alt-dir silent update failed exit=$($proc.ExitCode)"
+            throw "alt-dir silent update failed: $($proc.ExitCode)"
+          }
+          if (Test-Path "C:\Program Files\Blitz Stats\Blitz Stats.exe") {
+            throw "silent update created a copy on C: instead of updating the previous folder"
+          }
+          $altUn = Join-Path $altDir "Uninstall.exe"
+          $uproc = Start-Process -FilePath $altUn -ArgumentList "/S" -Wait -PassThru
+          Write-Host "alt-dir uninstaller exit=$($uproc.ExitCode)"
+          if ($uproc.ExitCode -ne 0) { throw "alt-dir uninstall failed: $($uproc.ExitCode)" }
+          Start-Sleep -Seconds 5
+          if (Test-Path $altExe) { throw "alt-dir exe remains after uninstall" }
+          Write-Host "alt-dir silent update over previous folder OK (детектор побега владельца)"
       - name: SHA-256 артефактов
         shell: pwsh
         env:

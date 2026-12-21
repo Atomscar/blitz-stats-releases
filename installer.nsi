@@ -423,17 +423,43 @@ Var SwapPhase ; Ф56Z: поименная фаза swap для fv_swap_failed/fv
 ; Путь — только через окружение, не интерполяцией в -Command.
 ; $3 = папка, результат $HardenOk (1/0), отказ fail-closed.
 !macro HardenDirAcl LABEL
+  ; 2.3.2 owner escape 21 Dec 2026: прежний PowerShell Set-Acl/SetOwner
+  ; на реальном E:\Program Files владельца упал (код в лог не попадал
+  ; поименно по этапам), а CI его никогда не исполнял: тихая установка
+  ; шла в системный Program Files, где InstDirNeedsHarden=0. Теперь
+  ; ужесточение делает системный icacls.exe (он сам включает привилегии
+  ; владельца/восстановления в elevated-токене): наследование снято,
+  ; широкие группы записи убраны, SYSTEM/Administrators Full, Users RX,
+  ; владелец Administrators. Проверка после — тем же правилом SID/маски
+  ; чтением ACL (Get-Acl), каждый этап поименно в лог установщика.
   StrCpy $HardenOk 0
+  ClearErrors
+  nsExec::ExecToStack '"$WINDIR\System32\icacls.exe" "$3" /inheritance:r /remove:g *S-1-5-11 /remove:g *S-1-1-0 /Q'
+  Pop $6
+  Pop $7
+  ${If} $6 != 0
+    !insertmacro InstallerLogLine ${LABEL}_harden_icacls_inherit "Ужесточение ACL папки $3: icacls inheritance/remove код $6, вывод: $7"
+    Goto ${LABEL}_harden_done
+  ${EndIf}
+  ClearErrors
+  nsExec::ExecToStack '"$WINDIR\System32\icacls.exe" "$3" /grant:r *S-1-5-18:(OI)(CI)F *S-1-5-32-544:(OI)(CI)F *S-1-5-32-545:(OI)(CI)RX /setowner *S-1-5-32-544 /Q'
+  Pop $6
+  Pop $7
+  ${If} $6 != 0
+    !insertmacro InstallerLogLine ${LABEL}_harden_icacls_grant "Ужесточение ACL папки $3: icacls grant/setowner код $6, вывод: $7"
+    Goto ${LABEL}_harden_done
+  ${EndIf}
   System::Call 'kernel32::SetEnvironmentVariableW(w "BLITZ_HARDEN_DIR", w "$3")'
   ClearErrors
-  nsExec::ExecToStack '"$WINDIR\System32\WindowsPowerShell\v1.0\powershell.exe" -NoProfile -NonInteractive -Command "$$j=Start-Job -ScriptBlock { try { $$p=$$env:BLITZ_HARDEN_DIR; $$acl=Get-Acl -LiteralPath $$p; $$admins=New-Object System.Security.Principal.SecurityIdentifier($\'S-1-5-32-544$\'); $$system=New-Object System.Security.Principal.SecurityIdentifier($\'S-1-5-18$\'); $$users=New-Object System.Security.Principal.SecurityIdentifier($\'S-1-5-32-545$\'); $$acl.SetOwner($$admins); $$acl.SetAccessRuleProtection($$true,$$false); foreach ($$r in @($$acl.Access)) { [void]$$acl.RemoveAccessRuleSpecific($$r) }; $$inherit=[System.Security.AccessControl.InheritanceFlags]::ContainerInherit -bor [System.Security.AccessControl.InheritanceFlags]::ObjectInherit; $$none=[System.Security.AccessControl.PropagationFlags]::None; $$allow=[System.Security.AccessControl.AccessControlType]::Allow; $$acl.AddAccessRule((New-Object System.Security.AccessControl.FileSystemAccessRule($$system,$\'FullControl$\',$$inherit,$$none,$$allow))); $$acl.AddAccessRule((New-Object System.Security.AccessControl.FileSystemAccessRule($$admins,$\'FullControl$\',$$inherit,$$none,$$allow))); $$acl.AddAccessRule((New-Object System.Security.AccessControl.FileSystemAccessRule($$users,$\'ReadAndExecute$\',$$inherit,$$none,$$allow))); Set-Acl -LiteralPath $$p -AclObject $$acl; $$mask=278 -bor 65536 -bor 262144 -bor 524288; $$ok=@($\'S-1-5-18$\',$\'S-1-5-32-544$\'); $$isOk={ param($$x) ($$ok -contains $$x) -or ($$x -like $\'S-1-5-80-*$\') -or ($$x -match $\'-(512|519)$$$\') }; $$acl2=Get-Acl -LiteralPath $$p; try { $$owner=$$acl2.Owner.Translate([System.Security.Principal.SecurityIdentifier]).Value } catch { return 20 }; if (-not (& $$isOk $$owner)) { return 10 }; foreach ($$r in $$acl2.Access) { if ($$r.AccessControlType -ne $\'Allow$\') { continue }; if (([int]$$r.PropagationFlags -band 2) -ne 0) { continue }; if (([int]$$r.FileSystemRights -band $$mask) -eq 0) { continue }; try { $$sid=$$r.IdentityReference.Translate([System.Security.Principal.SecurityIdentifier]).Value } catch { return 20 }; if (-not (& $$isOk $$sid)) { return 10 } }; return 0 } catch { return 20 } }; if (Wait-Job $$j -Timeout 15) { $$a=Receive-Job $$j; if ($$null -eq $$a) {exit 20}; exit $$a } else { Stop-Job $$j -Force; exit 20 }"'
+  nsExec::ExecToStack '"$WINDIR\System32\WindowsPowerShell\v1.0\powershell.exe" -NoProfile -NonInteractive -Command "$$j=Start-Job -ScriptBlock { try { $$p=$$env:BLITZ_HARDEN_DIR; $$mask=278 -bor 65536 -bor 262144 -bor 524288; $$ok=@($\'S-1-5-18$\',$\'S-1-5-32-544$\'); $$isOk={ param($$x) ($$ok -contains $$x) -or ($$x -like $\'S-1-5-80-*$\') -or ($$x -match $\'-(512|519)$$$\') }; $$acl2=Get-Acl -LiteralPath $$p; try { $$owner=$$acl2.Owner.Translate([System.Security.Principal.SecurityIdentifier]).Value } catch { return 20 }; if (-not (& $$isOk $$owner)) { return 10 }; foreach ($$r in $$acl2.Access) { if ($$r.AccessControlType -ne $\'Allow$\') { continue }; if (([int]$$r.PropagationFlags -band 2) -ne 0) { continue }; if (([int]$$r.FileSystemRights -band $$mask) -eq 0) { continue }; try { $$sid=$$r.IdentityReference.Translate([System.Security.Principal.SecurityIdentifier]).Value } catch { return 20 }; if (-not (& $$isOk $$sid)) { return 10 } }; return 0 } catch { return 20 } }; if (Wait-Job $$j -Timeout 15) { $$a=Receive-Job $$j; if ($$null -eq $$a) {exit 20}; exit $$a } else { Stop-Job $$j -Force; exit 20 }"'
   Pop $6
   Pop $7
   ${If} $6 == 0
     StrCpy $HardenOk 1
   ${Else}
-    !insertmacro InstallerLogLine ${LABEL}_harden_deny "Ужесточение ACL папки $3 не удалось: PowerShell код $6 (10=ACL после ужесточения не доверен, 20=ошибка, прочее=ошибка PowerShell), установка в эту папку запрещена"
+    !insertmacro InstallerLogLine ${LABEL}_harden_deny "Проверка ACL папки $3 после icacls не пройдена: PowerShell код $6 (10=ACL не доверен, 20=ошибка проверки), установка в эту папку запрещена"
   ${EndIf}
+  ${LABEL}_harden_done:
 !macroend
 
 ; $0 = кандидат, $InSystemPF=1 только внутри системного Program
@@ -2236,9 +2262,9 @@ LangString MsgSilentMoveRefused ${LANG_UKRAINIAN} "Оновлення зупин
 LangString MsgDirTop ${LANG_RUSSIAN} "Выберите папку установки. Можно на любом диске, например E:\\Blitz-Stats или E:\\Program Files\\Blitz Stats: установщик сам защитит папку (владелец Administrators, обычным пользователям только чтение). Недопустимы: корень диска, папка профиля пользователя, junction/симлинк, системные папки и слишком длинные пути — кнопка «Далее» останется неактивной, пока папка не станет допустимой."
 LangString MsgDirTop ${LANG_ENGLISH} "Choose the install folder. Any drive is allowed, for example E:\\Blitz-Stats or E:\\Program Files\\Blitz Stats: setup will protect the folder itself (owner Administrators, standard users read-only). Not allowed: a drive root, a user-profile folder, junctions/symlinks, system folders and over-long paths — Next stays disabled until the folder is valid."
 LangString MsgDirTop ${LANG_UKRAINIAN} "Виберіть папку встановлення. Можна на будь-якому диску, наприклад E:\\Blitz-Stats або E:\\Program Files\\Blitz Stats: встановлювач сам захистить папку (власник Administrators, звичайним користувачам лише читання). Неприпустимі: корінь диска, папка профілю користувача, junction/симлінк, системні папки та задовгі шляхи — кнопка «Далі» лишиться неактивною, поки папка не стане допустимою."
-LangString MsgHardenFailed ${LANG_RUSSIAN} "Не удалось защитить папку установки $INSTDIR (права доступа). Установка в эту папку остановлена, прежняя версия не тронута. Выберите другую папку, например C:\\Program Files\\Blitz Stats."
-LangString MsgHardenFailed ${LANG_ENGLISH} "Could not protect the install folder $INSTDIR (access rights). Installation into this folder was stopped, the previous version is untouched. Choose another folder, for example C:\\Program Files\\Blitz Stats."
-LangString MsgHardenFailed ${LANG_UKRAINIAN} "Не вдалося захистити папку встановлення $INSTDIR (права доступу). Встановлення в цю папку зупинено, попередню версію не зачеплено. Виберіть іншу папку, наприклад C:\\Program Files\\Blitz Stats."
+LangString MsgHardenFailed ${LANG_RUSSIAN} "Не удалось защитить папку установки $INSTDIR (права доступа). Установка в эту папку остановлена, прежняя версия не тронута. Папку менять не нужно: пришлите лог установщика из папки %TEMP% разработчику, прежняя папка установки сохранена."
+LangString MsgHardenFailed ${LANG_ENGLISH} "Could not protect the install folder $INSTDIR (access rights). Installation into this folder was stopped, the previous version is untouched. You do not need to choose another folder: send the installer log from the %TEMP% folder to the developer; your previous install folder is kept."
+LangString MsgHardenFailed ${LANG_UKRAINIAN} "Не вдалося захистити папку встановлення $INSTDIR (права доступу). Встановлення в цю папку зупинено, попередню версію не зачеплено. Папку змінювати не потрібно: надішліть лог встановлювача з папки %TEMP% розробнику, попередню папку встановлення збережено."
 LangString MsgDesktopShortcutLabel ${LANG_RUSSIAN} "Ярлык на рабочем столе: приложение также доступно из меню «Пуск» и трея. Снимите галочку, если ярлык не нужен — обновление его не вернёт."
 LangString MsgDesktopShortcutLabel ${LANG_ENGLISH} "Desktop shortcut: the app is also available from the Start menu and tray. Uncheck if you do not need the shortcut — updates will not restore it."
 LangString MsgDesktopShortcutLabel ${LANG_UKRAINIAN} "Ярлик на робочому столі: застосунок також доступний із меню «Пуск» і трея. Зніміть позначку, якщо ярлик не потрібен — оновлення його не поверне."

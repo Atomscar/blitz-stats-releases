@@ -1,5 +1,22 @@
 [
   {
+    "version": "2.3.2",
+    "date": "2026-12-21",
+    "items": [
+      "ИСПРАВЛЕНО: обновление само находит прежнюю папку установки на любом диске и ставит именно туда, без выбора папки и без переноса на системный диск",
+      "ИСПРАВЛЕНО: защита прав доступа папки установки на несистемном диске выполняется системной утилитой Windows и проверяется после применения"
+    ],
+    "itemsEn": [
+      "FIXED: updates find the previous install folder on any drive by themselves and install exactly there, with no folder choice and no move to the system drive",
+      "FIXED: protecting install-folder access rights on a non-system drive now uses the Windows system tool and is verified afterwards"
+    ],
+    "itemsUk": [
+      "ВИПРАВЛЕНО: оновлення саме знаходить попередню папку встановлення на будь-якому диску і ставить саме туди, без вибору папки і без переносу на системний диск",
+      "ВИПРАВЛЕНО: захист прав доступу папки встановлення на несистемному диску виконується системною утилітою Windows і перевіряється після застосування"
+    ],
+    "channel": "app"
+  },
+  {
     "version": "2.3.1",
     "date": "2026-12-21",
     "items": [

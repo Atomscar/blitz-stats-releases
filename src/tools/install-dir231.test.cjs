@@ -107,12 +107,21 @@ function assertInstallDirRepair(src) {
   // только чтение/исполнение, проверка после, путь через окружение.
   assert.match(src, /!macro HardenDirAcl/);
   assert.match(src, /BLITZ_HARDEN_DIR/);
-  assert.match(src, /SetOwner\(\$\$admins\)/);
-  assert.match(src, /SetAccessRuleProtection\(\$\$true,\$\$false\)/);
+  // 2.3.2 owner escape 21 Dec 2026: PowerShell Set-Acl/SetOwner упал на
+  // реальном E: владельца, CI hardening не исполнял (системный PF).
+  // Ужесточение — системный icacls, проверка после — Get-Acl тем же
+  // правилом; критерий владельца: обновление само находит прежнюю папку
+  // и тихо ставит именно туда, без выбора папки и без предложения C:.
+  assert.match(src, /icacls\.exe/);
+  assert.match(src, /\/inheritance:r/);
+  assert.match(src, /\/setowner \*S-1-5-32-544/);
+  assert.match(src, /\(OI\)\(CI\)RX/);
+  assert.doesNotMatch(src, /Set-Acl -LiteralPath/);
+  assert.doesNotMatch(src, /MsgHardenFailed[^\n]*C:\\\\Program Files/);
   assert.match(src, /S-1-5-32-544/);
   assert.match(src, /S-1-5-32-545/);
-  assert.match(src, /ReadAndExecute/);
-  assert.match(src, /FullControl/);
+  assert.doesNotMatch(src, /ReadAndExecute/);
+  assert.match(src, /\(OI\)\(CI\)F/);
 
   // Один язык страницы папки и ярлыка, честные причины, примеры E:.
   assert.match(src, /!define MUI_DIRECTORYPAGE_TEXT_TOP "\$\(MsgDirTop\)"/);
@@ -301,6 +310,10 @@ test('2.3.1 seeded: старый отказ (строгий ACL в TryPrevDir/с
   );
   assert.notEqual(mutated7, installer, 'seeded-мутация 7 не применилась');
   assert.throws(() => assertInstallDirRepair(mutated7));
+  // Мутация 8: вернуть PowerShell Set-Acl вместо icacls (побег 21 Dec).
+  const mutated8 = installer.replaceAll('icacls.exe', 'powershell.exe Set-Acl -LiteralPath');
+  assert.notEqual(mutated8, installer, 'seeded-мутация 8 не применилась');
+  assert.throws(() => assertInstallDirRepair(mutated8));
 });
 
 test('2.3.1: зеркало installer.nsi байт-в-байт как desktop (кроме src/)', () => {

@@ -5,7 +5,7 @@
   "main": "main.js",
   "name": "blitz-stats",
   "private": true,
-  "version": "2.3.1",
+  "version": "2.3.2",
   "scripts": {
     "gates": "node tools/gates.cjs",
     "prepackage": "node tools/prepackage-check.cjs",

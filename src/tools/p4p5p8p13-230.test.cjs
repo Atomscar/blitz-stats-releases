@@ -493,7 +493,7 @@ test('main: wiring подключён, новые модули в build.files, �
   ]) {
     assert.ok(pkg.build.files.includes(name), name + ' в build.files');
   }
-  assert.equal(pkg.version, '2.3.1');
+  assert.equal(pkg.version, '2.3.2');
   const preload = read('preload.js');
   assert.ok(preload.includes('battleCardPng'));
 });
