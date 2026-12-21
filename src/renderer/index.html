@@ -6949,7 +6949,7 @@ function settingsHtml(){
       <div class="hint">Без ключа — бесплатно через Pollinations. Свой бесплатный ключ Gemini — в Google AI Studio. ${S.aiSettings.hasGeminiKey ? 'Ключ Gemini задан.' : 'Ключ Gemini не задан.'}</div>
       <div style="margin-top:6px"><button class="btn small primary" id="btnSaveGemini">Сохранить ключ Gemini</button> <span class="hint" id="geminiMsg" role="status" aria-live="polite"></span></div>
       <label class="hint" style="display:block;margin-top:10px"><input type="checkbox" id="inOllama" ${S.aiSettings.ollama?'checked':''}> Локальный ИИ Ollama (http://localhost:11434, модель qwen3:4b) — опционально, если Ollama установлен на этом ПК (применяется сразу)</label>
-      <label class="hint" style="display:block;margin-top:10px"><input type="checkbox" id="inBetaChannel" ${S.betaChannel?'checked':''}> Бета-канал — превью-версии до stable (механика бета-теста, применяется сразу)</label>
+      <label class="hint" style="display:block;margin-top:10px"><input type="checkbox" id="inBetaChannel" disabled> Бета-канал — превью-версии до stable (канал превью пока не публикуется, галочка недоступна)</label>
       <div class="hint" style="margin-top:6px">Где взять ключ бесплатно: DeepSeek — <b>platform.deepseek.com/api_keys</b> (платный сервис; новичкам иногда дают стартовый баланс); OpenRouter — <b>openrouter.ai/keys</b> (бесплатные модели с пометкой :free, нужен только аккаунт); Pollinations — ключ не нужен, при желании свой — <b>enter.pollinations.ai</b>.</div>`;
   const other = `
       <label class="hint" for="inRefreshIntervalSet">Автообновление статистики — как часто сверяться с сервером</label>
