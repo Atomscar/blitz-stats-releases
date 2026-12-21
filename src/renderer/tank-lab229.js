@@ -84,10 +84,19 @@
     return Number.isFinite(r) ? r : v;
   }
   // GU09-230: деньги конечны или null; округление не переполняется в Infinity.
+  // 2.3.2: десятичная половина вверх, как розыгрыш (r2) и ТТХ: двоичное
+  // Math.round(v*100)/100 давало 1,005 -> 1 и 4,015 -> 4,01.
+  function moneyHalfUp232(v) {
+    const dec = Math.abs(v).toFixed(10);
+    const dot = dec.indexOf('.');
+    let cents = BigInt(dec.slice(0, dot)) * 100n + BigInt(dec.slice(dot + 1, dot + 3));
+    if (dec[dot + 3] >= '5') cents += 1n;
+    return cents === 0n ? 0 : (v < 0 ? -Number(cents) : Number(cents)) / 100;
+  }
   function money(v) {
     if (!Number.isFinite(v)) return null;
     if (Math.abs(v) >= 1e15) return v;
-    const r = Math.round(v * 100) / 100;
+    const r = moneyHalfUp232(v);
     // II08/10-230: положительная сумма не округляется в ложный 0.
     return r === 0 && v !== 0 ? Number(v.toPrecision(3)) : r;
   }

@@ -56,7 +56,7 @@
   };
   // П23AY-EF02/EF05: int группирует тысячи, pluralRu по сырому числу, dateOnly — локальная дата/«—».
   const int = (v) => (fin(v) ? Math.round(v).toLocaleString(waveLocale()) : '—');
-  const money = (v) => { if (!fin(v) || Math.abs(v) > 1e15) return '—'; const sep = waveLocale() === 'en-US' ? '.' : ','; if (v > 0 && v < 0.01) return '<0' + sep + '01'; if (v < 0 && v > -0.01) return '>-0' + sep + '01'; const r = Math.sign(v) * Math.round(Math.abs(v) * 100) / 100; return (r === 0 ? 0 : r).toLocaleString(waveLocale(), { maximumFractionDigits: 2 }); }; /* DH1924D16-ZHK02 деньги розыгрыша до копеек, не одним знаком num */
+  const money = (v) => { if (!fin(v) || Math.abs(v) > 1e15) return '—'; const sep = waveLocale() === 'en-US' ? '.' : ','; if (v > 0 && v < 0.01) return '<0' + sep + '01'; if (v < 0 && v > -0.01) return '>-0' + sep + '01'; const r = r2(v); /* 2.3.2: десятичная половина вверх, как расчёт розыгрыша */ return (r === 0 ? 0 : r).toLocaleString(waveLocale(), { maximumFractionDigits: 2 }); }; /* DH1924D16-ZHK02 деньги розыгрыша до копеек, не одним знаком num */
   // П25CZ-RB02: процент одним знаком не округляется через край (99,99 — не «100%», 0,01 — не «0%»); вне 0..100 — тире.
   // biome-ignore format: уплотнено (лимит модуля)
   const pctOrDash = (v) => (fin(v) && v >= 0 && v <= 100 ? num(v < 100 && Math.round(v * 10) / 10 >= 100 ? 99.9 : v) + '%' : '—');
