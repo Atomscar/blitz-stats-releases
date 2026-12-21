@@ -442,11 +442,19 @@ Var SwapPhase ; Ф56Z: поименная фаза swap для fv_swap_failed/fv
     Goto ${LABEL}_harden_done
   ${EndIf}
   ClearErrors
-  nsExec::ExecToStack '"$WINDIR\System32\icacls.exe" "$3" /grant:r *S-1-5-18:(OI)(CI)F *S-1-5-32-544:(OI)(CI)F *S-1-5-32-545:(OI)(CI)RX /setowner *S-1-5-32-544 /Q'
+  nsExec::ExecToStack '"$WINDIR\System32\icacls.exe" "$3" /grant:r *S-1-5-18:(OI)(CI)F *S-1-5-32-544:(OI)(CI)F *S-1-5-32-545:(OI)(CI)RX /Q'
   Pop $6
   Pop $7
   ${If} $6 != 0
-    !insertmacro InstallerLogLine ${LABEL}_harden_icacls_grant "Ужесточение ACL папки $3: icacls grant/setowner код $6, вывод: $7"
+    !insertmacro InstallerLogLine ${LABEL}_harden_icacls_grant "Ужесточение ACL папки $3: icacls grant код $6, вывод: $7"
+    Goto ${LABEL}_harden_done
+  ${EndIf}
+  ClearErrors
+  nsExec::ExecToStack '"$WINDIR\System32\icacls.exe" "$3" /setowner *S-1-5-32-544 /Q'
+  Pop $6
+  Pop $7
+  ${If} $6 != 0
+    !insertmacro InstallerLogLine ${LABEL}_harden_icacls_owner "Ужесточение ACL папки $3: icacls setowner код $6, вывод: $7"
     Goto ${LABEL}_harden_done
   ${EndIf}
   System::Call 'kernel32::SetEnvironmentVariableW(w "BLITZ_HARDEN_DIR", w "$3")'
