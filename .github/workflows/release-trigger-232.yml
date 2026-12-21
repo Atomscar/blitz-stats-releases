@@ -1,0 +1,43 @@
+name: Release trigger 2.3.2
+
+# По приказу владельца 22 Dec 2026: публикация релиза 2.3.2 без его
+# проверки, риск на нём. Создаёт тег v2.3.2 на текущей голове main и
+# запускает Build & release workflow_dispatch (тег, созданный
+# GITHUB_TOKEN, сам workflow не триггерит). Канал переключит только
+# publish-channel после зелёного smoke и зелёного гейта репутации.
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - '.github/workflows/release-trigger-232.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+  actions: write
+
+concurrency:
+  group: release-trigger-232
+  cancel-in-progress: false
+
+jobs:
+  trigger:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Create tag v2.3.2 at head and dispatch Build & release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          if gh api "repos/${GITHUB_REPOSITORY}/git/ref/tags/v2.3.2" >/dev/null 2>&1; then
+            echo "::error::тег v2.3.2 уже существует — повторный триггер запрещён"
+            exit 1
+          fi
+          gh api -X POST "repos/${GITHUB_REPOSITORY}/git/refs" \
+            -f ref="refs/tags/v2.3.2" -f sha="${GITHUB_SHA}"
+          echo "Тег v2.3.2 создан на ${GITHUB_SHA}"
+          gh workflow run build-release.yml --repo "${GITHUB_REPOSITORY}" \
+            --ref main -f tag=v2.3.2
+          echo "Build & release запущен для v2.3.2"
