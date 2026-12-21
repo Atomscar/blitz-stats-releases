@@ -888,6 +888,9 @@ FunctionEnd
 Var OtaUpdated ; П28LE28-LE01: объявлена до CheckInstalledVersion
 Var PrevInstallLocation ; ПDH0529D16-VV01 объявлена до CheckInstalledVersion
 Var PrevRelaunchDir ; ПDH0529D16-VV01 объявлена до CheckInstalledVersion
+Var PrevRelaunchSource ; HKLM/HKCU: куст PrevRelaunchDir, ярус доверия перезапуска
+Var PrevInstallLocationSource ; HKLM/HKCU: куст снимка PrevInstallLocation
+Var PrevRelaunchOk ; RelaunchPrevCopy: 1 = доверенная прежняя копия перезапущена
 Function CheckInstalledVersion
   ${If} $9 == ""
     Return
@@ -1096,17 +1099,16 @@ Function CheckInstalledVersion
     ; downgrade-проверок и в TryPrevDir по маркеру), а не из $INSTDIR
     ; до TryPrevDir (значение по умолчанию или /D=). $INSTDIR — только
     ; fallback с маркером установки внутри.
-    StrCpy $0 $PrevRelaunchDir
-    ${If} $0 == ""
-      StrCpy $0 $PrevInstallLocation
+    ; Доверие папке перезапуска (QC 21 Dec 2026 14:49 CET): только
+    ; RelaunchPrevCopy с повторной проверкой IsTrustedPrevDir по кусту
+    ; папки; непринятый кандидат TryPrevDir сюда не попадает.
+    ${If} $PrevRelaunchDir == ""
+      StrCpy $PrevRelaunchDir $PrevInstallLocation
+      StrCpy $PrevRelaunchSource $PrevInstallLocationSource
     ${EndIf}
-    ${If} $0 != ""
-    ${AndIf} ${FileExists} "$0\${APPNAME}.exe"
-      IfFileExists "$0\.blitz-stats-install" civ_relaunch_prev 0
-      IfFileExists "$0\Uninstall.exe" civ_relaunch_prev civ_relaunch_fallback
-      civ_relaunch_prev:
-        Exec '"$WINDIR\explorer.exe" "$0\${APPNAME}.exe"'
-        Goto civ_relaunch_done
+    Call RelaunchPrevCopy
+    ${If} $PrevRelaunchOk == 1
+      Goto civ_relaunch_done
     ${EndIf}
     civ_relaunch_fallback:
     IfFileExists "$INSTDIR\.blitz-stats-install" 0 civ_relaunch_done
@@ -1179,7 +1181,10 @@ Function TryPrevDir
   ; HY14: версия из маркера сравнивается как DisplayVersion —
   ; downgrade без ключа ARP (ключ снесён) тоже запрещён.
   StrCpy $9 $4 "" 12
-  StrCpy $PrevRelaunchDir $0 ; ПDH0529D16-VV01 кандидат с маркером — прежняя папка для перезапуска при downgrade-Abort
+  ; Доверие папке перезапуска (QC 21 Dec 2026 14:49 CET): кандидат
+  ; с маркером НЕ пишется в PrevRelaunchDir до яруса ACL — иначе
+  ; страж тихого переезда/downgrade-Abort перезапустил бы exe из
+  ; только что непринятой HKCU-папки. Запись — только try_prev_ok.
   Call CheckInstalledVersion
   Goto try_prev_acl
   try_prev_legacy:
@@ -1207,6 +1212,9 @@ Function TryPrevDir
   try_prev_ok:
     StrCpy $INSTDIR "$0"
     StrCpy $PrevFound 1
+    ; Принятая стражем папка — доверенная папка перезапуска, с кустом.
+    StrCpy $PrevRelaunchDir $0
+    StrCpy $PrevRelaunchSource $PrevDirSource
   try_prev_done:
 FunctionEnd
 
@@ -1257,6 +1265,55 @@ Function IsTrustedPrevDir
     StrCpy $PrevTrusted 1
   ${EndIf}
   trusted_prev_done:
+FunctionEnd
+
+; Доверие папке перезапуска (QC 21 Dec 2026 14:49 CET, P2): единый
+; перезапуск прежней копии после честной остановки. Папка повторно
+; проходит IsTrustedPrevDir по своему кусту (PrevRelaunchSource)
+; непосредственно перед Exec: значение PrevRelaunchDir могло быть
+; перезаписано поиском прежней папки после ранней проверки .onInit.
+; Непринятый exe elevated-установщик не запускает никогда: отказ
+; поименно в лог, папка очищается, прежняя версия не тронута,
+; владелец откроет её сам. $PrevRelaunchOk=1 только при запуске.
+Function RelaunchPrevCopy
+  StrCpy $PrevRelaunchOk 0
+  ${If} $PrevRelaunchDir == ""
+    Return
+  ${EndIf}
+  Push $0
+  Push $1
+  Push $2
+  Push $3
+  Push $4
+  Push $5
+  Push $6
+  Push $7
+  Push $8
+  Push $9
+  StrCpy $TrustedPrevSource $PrevRelaunchSource
+  StrCpy $0 $PrevRelaunchDir
+  Call IsTrustedPrevDir
+  ${If} $PrevTrusted == 1
+    StrCpy $PrevRelaunchDir $0
+    IfFileExists "$PrevRelaunchDir\${APPNAME}.exe" 0 relaunch_prev_done
+      Exec '"$WINDIR\explorer.exe" "$PrevRelaunchDir\${APPNAME}.exe"'
+      StrCpy $PrevRelaunchOk 1
+  ${Else}
+    !insertmacro InstallerLogLine fv_relaunch_refused "Перезапуск прежней копии запрещён: папка $PrevRelaunchDir (куст $PrevRelaunchSource) не прошла проверку доверия (структура/маркер/ACL), недоверенный exe не запускается, прежняя версия не тронута"
+    StrCpy $PrevRelaunchDir ""
+    StrCpy $PrevRelaunchSource ""
+  ${EndIf}
+  relaunch_prev_done:
+  Pop $9
+  Pop $8
+  Pop $7
+  Pop $6
+  Pop $5
+  Pop $4
+  Pop $3
+  Pop $2
+  Pop $1
+  Pop $0
 FunctionEnd
 
 ; Ручной выбор папки на первой установке — та же валидация.
@@ -1514,9 +1571,10 @@ FunctionEnd
 ; без согласия владельца. GUI-страница папки и явный /D= — согласие
 ; пользователя, страж их не трогает. HKCU-безопасность не ослаблена:
 ; недоверенная папка по-прежнему не принимается, просто исход честный.
-; Перезапуск — только доверенная прежняя копия ($PrevRelaunchDir уже
-; прошёл IsTrustedPrevDir), недоверенный exe elevated-установщик не
-; запускает: прежняя копия нетронута, владелец откроет её сам.
+; Перезапуск — только через RelaunchPrevCopy с повторной проверкой
+; доверия по кусту папки (QC 21 Dec 2026 14:49 CET): ранняя
+; проверка .onInit не доказательство, поиск прежней папки мог
+; перезаписать PrevRelaunchDir непринятым кандидатом.
 Function GuardSilentMove
   ${If} $PrevFound == 1
     Return
@@ -1556,8 +1614,7 @@ Function GuardSilentMove
   Call WriteUpdateAttemptMarkerTo
   ${If} $OtaUpdated == 1
   ${AndIf} $PrevRelaunchDir != ""
-    IfFileExists "$PrevRelaunchDir\${APPNAME}.exe" 0 +2
-      Exec '"$WINDIR\explorer.exe" "$PrevRelaunchDir\${APPNAME}.exe"'
+    Call RelaunchPrevCopy
   ${EndIf}
   !insertmacro InstallerLogLine fv_silent_move_refused "Отказ установщика: тихая установка не переезжает молча из зарегистрированной папки $PrevRegisteredDir (куст $PrevRegisteredSource, страж её не принял) в $INSTDIR, прежняя версия не тронута, exit 2"
   SetErrorLevel 2
@@ -1853,6 +1910,9 @@ Function .onInit
   StrCpy $AppLaunched 0
   StrCpy $RelaunchFailed 0
   StrCpy $PrevRelaunchDir ""
+  StrCpy $PrevRelaunchSource ""
+  StrCpy $PrevInstallLocationSource ""
+  StrCpy $PrevRelaunchOk 0
   StrCpy $PrevStartShortcutPerUser 0
   ; ПBI14-230: OTA-аргументы electron-builder конвенции: main.js спавнит
   ; Setup с --updated --force-run и закрывается — установщик обязан
@@ -1985,12 +2045,15 @@ Function .onInit
   ; ПDH0529D16-VV01: зарегистрированная прежняя папка — до
   ; downgrade-проверок, чтобы Abort перезапускал именно её.
   StrCpy $TrustedPrevSource "HKLM" ; 2.3.1 ярус доверия прежней папки
+  StrCpy $PrevRelaunchSource "HKLM"
   ReadRegStr $PrevRelaunchDir HKLM "${UNINST_KEY}" "InstallLocation"
   IfFileExists "$PrevRelaunchDir\${APPNAME}.exe" vv01_prev_dir_done 0
     StrCpy $TrustedPrevSource "HKCU" ; 2.3.1 ярус доверия прежней папки
+    StrCpy $PrevRelaunchSource "HKCU"
     ReadRegStr $PrevRelaunchDir HKCU "${UNINST_KEY}" "InstallLocation"
     IfFileExists "$PrevRelaunchDir\${APPNAME}.exe" vv01_prev_dir_done 0
       StrCpy $PrevRelaunchDir ""
+      StrCpy $PrevRelaunchSource ""
   vv01_prev_dir_done:
   ; DH2146D16-ZJF01: папка перезапуска из HKCU — только доверенная
   ; прежняя копия (IsSafeInstDir/ACL/маркер), не произвольный exe.
@@ -2001,6 +2064,7 @@ Function .onInit
       StrCpy $PrevRelaunchDir $0
     ${Else}
       StrCpy $PrevRelaunchDir ""
+      StrCpy $PrevRelaunchSource ""
     ${EndIf}
   ${EndIf}
   ReadRegStr $9 HKLM "${UNINST_KEY}" "DisplayVersion"
@@ -3046,6 +3110,7 @@ FunctionEnd
       Call IsTrustedPrevDir
       ${If} $PrevTrusted == 1
         StrCpy $PrevInstallLocation $0
+        StrCpy $PrevInstallLocationSource "${ROOT}"
         StrCpy $PrevUninstallString "$\"$PrevInstallLocation\Uninstall.exe$\""
         ReadRegStr $PrevDisplayIcon ${ROOT} "${UNINST_KEY}" "DisplayIcon"
         ${If} $PrevDisplayIcon != "$PrevInstallLocation\icon.ico"
@@ -3075,6 +3140,7 @@ FunctionEnd
         ${EndIf}
       ${Else}
         StrCpy $PrevInstallLocation ""
+        StrCpy $PrevInstallLocationSource ""
         StrCpy $PrevUninstallString ""
       ${EndIf}
     ${Else}
@@ -3136,6 +3202,7 @@ Section "Install"
   ; DH1629-KM02/KM12: snapshot прежней регистрации и ярлыков ДО
   ; перезаписи реестра/ярлыков — откат и уважение отсутствия ярлыка.
   StrCpy $PrevInstallLocation ""
+  StrCpy $PrevInstallLocationSource ""
   StrCpy $PrevRegDisplayVersion ""
   !insertmacro SnapshotPrevInstallLocation HKLM hklm32
   !insertmacro SnapshotPrevInstallLocation HKCU hkcu32
@@ -3220,10 +3287,15 @@ Section "Install"
   ; П28LE28-LE01: папка прежней версии для перезапуска при OTA-отказе:
   ; зарегистрированная, иначе INSTDIR с нашим маркером и exe.
   StrCpy $PrevRelaunchDir $PrevInstallLocation
+  StrCpy $PrevRelaunchSource $PrevInstallLocationSource
   ${If} $PrevRelaunchDir == ""
   ${AndIf} ${FileExists} "$INSTDIR\.blitz-stats-install"
   ${AndIf} ${FileExists} "$INSTDIR\${APPNAME}.exe"
     StrCpy $PrevRelaunchDir $INSTDIR
+    ; Без снимка реестра ярус строжайший (HKCU): системный Program
+    ; Files и строгий ACL пройдут повторную проверку, недоверенная
+    ; папка ручного выбора перезапуском не станет.
+    StrCpy $PrevRelaunchSource "HKCU"
   ${EndIf}
   ; П25DF-RL01: $DesktopShortcut здесь НЕ затирается прежним значением:
   ; он уже предвыбран в .onInit по снимку (OTA/тихая) или выбран
@@ -3238,8 +3310,7 @@ Section "Install"
     ; П28LE28-LE01: OTA закрыл приложение — прежняя версия перезапускается.
     ${If} $OtaUpdated == 1
     ${AndIf} $PrevRelaunchDir != ""
-      IfFileExists "$PrevRelaunchDir\${APPNAME}.exe" 0 +2
-        Exec '"$WINDIR\explorer.exe" "$PrevRelaunchDir\${APPNAME}.exe"'
+      Call RelaunchPrevCopy
     ${EndIf}
     !insertmacro InstallerLogLine fv_safe_dir "Отказ установщика: недопустимая папка установки $INSTDIR, причина=$SafeDirReason, exit 2"
     Abort
@@ -3301,8 +3372,7 @@ Section "Install"
     ; П28LE28-LE01: OTA закрыл приложение — прежняя версия перезапускается.
     ${If} $OtaUpdated == 1
     ${AndIf} $PrevRelaunchDir != ""
-      IfFileExists "$PrevRelaunchDir\${APPNAME}.exe" 0 +2
-        Exec '"$WINDIR\explorer.exe" "$PrevRelaunchDir\${APPNAME}.exe"'
+      Call RelaunchPrevCopy
     ${EndIf}
     !insertmacro InstallerLogLine fv_foreign_dir "Отказ установщика: папка $INSTDIR не пуста и не является установкой Blitz Stats, exit 2"
     Abort
@@ -3342,14 +3412,14 @@ Section "Install"
       ${EndIf}
       ; CW11-230: OTA не дождалась закрытия: приложение, закрытое
       ; main ради обновления, перезапускаем, а не оставляем закрытым.
-      ClearErrors
-      Exec '"$WINDIR\explorer.exe" "$INSTDIR\${APPNAME}.exe"'
-      IfErrors ota_relaunch_fallback
-      !insertmacro InstallerLogLine fv_ota_wait_a "Отказ установщика: OTA не дождалась закрытия приложения за 20 с, прежняя версия перезапущена, exit 2"
-      Abort
-      ota_relaunch_fallback:
-      Exec '"$INSTDIR\${APPNAME}.exe"'
-      !insertmacro InstallerLogLine fv_ota_wait_b "Отказ установщика: OTA не дождалась закрытия приложения за 20 с, прежняя версия перезапущена, exit 2"
+      ; Доверие папке перезапуска: только RelaunchPrevCopy, не голый
+      ; $INSTDIR (та же папка могла быть непринятой HKCU-регистрацией).
+      Call RelaunchPrevCopy
+      ${If} $PrevRelaunchOk == 1
+        !insertmacro InstallerLogLine fv_ota_wait_a "Отказ установщика: OTA не дождалась закрытия приложения за 20 с, прежняя версия перезапущена, exit 2"
+      ${Else}
+        !insertmacro InstallerLogLine fv_ota_wait_b "Отказ установщика: OTA не дождалась закрытия приложения за 20 с, прежняя версия НЕ перезапущена (доверенной папки перезапуска нет, причина поименно выше), exit 2"
+      ${EndIf}
       Abort
     ${EndIf}
     !insertmacro InstallerLogLine fv_running "Blitz Stats запущен из $INSTDIR: установка ждёт закрытия, в тихом режиме отказ exit 2"
@@ -3405,8 +3475,7 @@ Section "Install"
     ; П28LE28-LE01: OTA закрыл приложение — прежняя версия перезапускается.
     ${If} $OtaUpdated == 1
     ${AndIf} $PrevRelaunchDir != ""
-      IfFileExists "$PrevRelaunchDir\${APPNAME}.exe" 0 +2
-        Exec '"$WINDIR\explorer.exe" "$PrevRelaunchDir\${APPNAME}.exe"'
+      Call RelaunchPrevCopy
     ${EndIf}
     !insertmacro InstallerLogLine fv_staging_foreign "Отказ установщика: папка $StagingDir существует и не является staging Blitz Stats, exit 2"
     Abort
@@ -3447,8 +3516,7 @@ Section "Install"
       ; П28LE28-LE01: OTA закрыл приложение — прежняя версия перезапускается.
       ${If} $OtaUpdated == 1
       ${AndIf} $PrevRelaunchDir != ""
-        IfFileExists "$PrevRelaunchDir\${APPNAME}.exe" 0 +2
-          Exec '"$WINDIR\explorer.exe" "$PrevRelaunchDir\${APPNAME}.exe"'
+        Call RelaunchPrevCopy
       ${EndIf}
       !insertmacro InstallerLogLine fv_backup_left "Отказ установщика: в $BackupDir остались невозвращённые файлы прежней установки, exit 2"
       Abort
@@ -3460,8 +3528,7 @@ Section "Install"
     ; П28LE28-LE01: OTA закрыл приложение — прежняя версия перезапускается.
     ${If} $OtaUpdated == 1
     ${AndIf} $PrevRelaunchDir != ""
-      IfFileExists "$PrevRelaunchDir\${APPNAME}.exe" 0 +2
-        Exec '"$WINDIR\explorer.exe" "$PrevRelaunchDir\${APPNAME}.exe"'
+      Call RelaunchPrevCopy
     ${EndIf}
     !insertmacro InstallerLogLine fv_backup_foreign "Отказ установщика: папка $BackupDir существует и не является backup Blitz Stats, exit 2"
     Abort
@@ -3489,8 +3556,7 @@ Section "Install"
       MessageBox MB_OK|MB_ICONSTOP "$(MsgHardenFailed)" /SD IDOK
       ${If} $OtaUpdated == 1
       ${AndIf} $PrevRelaunchDir != ""
-        IfFileExists "$PrevRelaunchDir\${APPNAME}.exe" 0 +2
-          Exec '"$WINDIR\explorer.exe" "$PrevRelaunchDir\${APPNAME}.exe"'
+        Call RelaunchPrevCopy
       ${EndIf}
       !insertmacro InstallerLogLine fv_harden_failed "Отказ установщика: ACL папки $INSTDIR не ужесточён (staging $StagingDir), установка вне системного Program Files запрещена, exit 2"
       Abort
@@ -3529,8 +3595,7 @@ Section "Install"
       ; П28LE28-LE01: OTA закрыл приложение — прежняя версия перезапускается.
       ${If} $OtaUpdated == 1
       ${AndIf} $PrevRelaunchDir != ""
-        IfFileExists "$PrevRelaunchDir\${APPNAME}.exe" 0 +2
-          Exec '"$WINDIR\explorer.exe" "$PrevRelaunchDir\${APPNAME}.exe"'
+        Call RelaunchPrevCopy
       ${EndIf}
       !insertmacro InstallerLogLine fv_version_mismatch "Отказ установщика: версия файлов приложения $0 не совпадает с версией установщика ${VERSION}, exit 2"
       Abort

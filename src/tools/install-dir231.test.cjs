@@ -161,7 +161,8 @@ function assertInstallDirRepair(src) {
   // перезапуск только доверенной прежней копии, лог поименно, Abort.
   assert.match(guard, /MsgSilentMoveRefused/);
   assert.match(guard, /StrCpy \$R9 "failed"[\s\S]*?Call WriteUpdateAttemptMarkerTo/);
-  assert.match(guard, /\$PrevRelaunchDir != ""[\s\S]*?explorer\.exe/);
+  assert.match(guard, /\$PrevRelaunchDir != ""[\s\S]*?Call RelaunchPrevCopy/);
+  assert.doesNotMatch(guard, /explorer\.exe/);
   assert.match(guard, /fv_silent_move_refused/);
   assert.match(guard, /SetErrorLevel 2\n {2}Abort/);
   // HKCU-безопасность не ослаблена ради ремонта: недоверенный HKCU
@@ -181,6 +182,71 @@ function assertInstallDirRepair(src) {
   for (const lang of ['LANG_RUSSIAN', 'LANG_ENGLISH', 'LANG_UKRAINIAN']) {
     assert.match(src, new RegExp(`LangString MsgSilentMoveRefused \\$\\{${lang}\\}`));
   }
+
+  // Доверие папке перезапуска (QC 21 Dec 2026 14:49 CET, P2): страж
+  // честно останавливал тихую установку при непринятой HKCU-папке, но
+  // запускал именно её exe: TryPrevDir перезаписывал PrevRelaunchDir
+  // кандидатом до яруса ACL, после ранней проверки .onInit.
+  assert.match(src, /Var PrevRelaunchSource/);
+  assert.match(src, /Var PrevInstallLocationSource/);
+  assert.match(src, /Var PrevRelaunchOk/);
+  // Порядок в TryPrevDir: downgrade-проверка и ACL-отказ — до записи
+  // папки перезапуска; запись только на try_prev_ok, с кустом.
+  const relaunchAssign = tryPrev.indexOf('StrCpy $PrevRelaunchDir $0');
+  assert.ok(
+    relaunchAssign > tryPrev.indexOf('try_prev_ok:'),
+    'PrevRelaunchDir пишется до принятия стражем',
+  );
+  assert.ok(
+    tryPrev.indexOf('Call CheckInstalledVersion') < relaunchAssign,
+    'downgrade-Abort не должен перезапускать непринятого кандидата',
+  );
+  assert.ok(
+    tryPrev.indexOf('не принята: ACL') < relaunchAssign,
+    'ACL-отказ HKCU обязан быть до записи папки перезапуска',
+  );
+  assert.match(tryPrev, /try_prev_ok:[\s\S]*?StrCpy \$PrevRelaunchSource \$PrevDirSource/);
+  // Единый перезапуск: повторная проверка доверия по кусту папки
+  // непосредственно перед Exec, отказ поименно в лог, папка очищается.
+  const relaunch = fnBody(src, 'RelaunchPrevCopy');
+  assert.match(relaunch, /StrCpy \$TrustedPrevSource \$PrevRelaunchSource/);
+  assert.ok(
+    relaunch.indexOf('Call IsTrustedPrevDir') < relaunch.indexOf('explorer.exe'),
+    'Exec прежней копии без повторной проверки доверия',
+  );
+  assert.match(
+    relaunch,
+    /\$PrevTrusted == 1[\s\S]*?explorer\.exe[\s\S]*?StrCpy \$PrevRelaunchOk 1/,
+  );
+  assert.match(relaunch, /fv_relaunch_refused/);
+  assert.match(relaunch, /StrCpy \$PrevRelaunchDir ""/);
+  // Прямой Exec прежней копии — только внутри RelaunchPrevCopy.
+  assert.equal(
+    (src.match(/explorer\.exe" "\$PrevRelaunchDir/g) || []).length,
+    1,
+    'прямой перезапуск PrevRelaunchDir в обход RelaunchPrevCopy',
+  );
+  // Все пути перезапуска прежней копии идут через центральную проверку:
+  // downgrade, страж тихого переезда, OTA-ожидание, отказы секции.
+  assert.ok(
+    (src.match(/Call RelaunchPrevCopy/g) || []).length >= 10,
+    'не все пути перезапуска централизованы',
+  );
+  assert.doesNotMatch(src, /ota_relaunch_fallback/);
+  // Куст папки поименно на каждом источнике: .onInit, снимок, секция.
+  assert.match(
+    onInit,
+    /StrCpy \$PrevRelaunchSource "HKLM"[\s\S]*?StrCpy \$PrevRelaunchSource "HKCU"/,
+  );
+  assert.match(src, /StrCpy \$PrevInstallLocationSource "\$\{ROOT\}"/);
+  assert.match(
+    src,
+    /StrCpy \$PrevRelaunchDir \$PrevInstallLocation\n {2}StrCpy \$PrevRelaunchSource \$PrevInstallLocationSource/,
+  );
+  assert.match(
+    src,
+    /StrCpy \$PrevRelaunchDir \$INSTDIR[\s\S]{0,400}?StrCpy \$PrevRelaunchSource "HKCU"/,
+  );
 }
 
 test('2.3.1: прежняя папка на несистемном диске, ярусы доверия, ужесточение ACL', () => {
@@ -220,6 +286,21 @@ test('2.3.1 seeded: старый отказ (строгий ACL в TryPrevDir/с
   const mutated5 = installer.replace('IfSilent silent_move_check', 'Goto silent_move_check');
   assert.notEqual(mutated5, installer, 'seeded-мутация 5 не применилась');
   assert.throws(() => assertInstallDirRepair(mutated5));
+  // Мутация 6: вернуть перезапись PrevRelaunchDir кандидатом до яруса
+  // ACL (дефект QC 14:49 CET: страж запускал непринятый HKCU exe).
+  const mutated6 = installer.replace(
+    '  Call CheckInstalledVersion\n  Goto try_prev_acl',
+    '  StrCpy $PrevRelaunchDir $0\n  Call CheckInstalledVersion\n  Goto try_prev_acl',
+  );
+  assert.notEqual(mutated6, installer, 'seeded-мутация 6 не применилась');
+  assert.throws(() => assertInstallDirRepair(mutated6));
+  // Мутация 7: убрать повторную проверку доверия перед Exec прежней копии.
+  const mutated7 = installer.replace(
+    '  StrCpy $TrustedPrevSource $PrevRelaunchSource\n  StrCpy $0 $PrevRelaunchDir\n  Call IsTrustedPrevDir',
+    '  StrCpy $0 $PrevRelaunchDir\n  StrCpy $PrevTrusted 1',
+  );
+  assert.notEqual(mutated7, installer, 'seeded-мутация 7 не применилась');
+  assert.throws(() => assertInstallDirRepair(mutated7));
 });
 
 test('2.3.1: зеркало installer.nsi байт-в-байт как desktop (кроме src/)', () => {
