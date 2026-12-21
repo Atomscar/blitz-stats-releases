@@ -11,7 +11,7 @@ const BuilderUtilRuntime230 = {
   },
 };
 const SECRET_NAME_SRC =
-  '[A-Za-z0-9_-]{0,64}(?:api[-_]?key|(?:wg|gemini|deepseek|openai|ai|anthropic|claude|openrouter|pollinations)[-_]?key|access[-_]?token|auth[-_]?token|token|secret|password|passwd|passphrase|passcode|cookie|session|jwt|credential|private[-_]?key|auth|bearer|signature|salt|csrf|hmac|mnemonic|totp|backup[-_]?code|one[-_]?time[-_]?code|webhook|hook[-_]?url|authorization|pin|otp|application[_-]?id|client[_-]?id|(?:signing|encryption|master|ssh|licen[cs]e|activation)[-_]?key|key[-_]?(?:last4|tail|suffix)|licen[cs]e[-_]?(?:last4|tail)|recovery[-_]?code|seed[-_]?phrase|verification[-_]?code|cpu[-_]?serial|mac[-_]?address|client[-_]?assertion|nickname|player[-_]?name|account[-_]?id)[A-Za-z0-9_-]{0,64}' + // DH2114-N5: ник/account_id не уезжают в отчёт; KX05-230: author/tokenCount/hotkey — allowlist ниже
+  '[A-Za-z0-9_-]{0,64}(?:api[-_]?key|(?:wg|gemini|deepseek|openai|ai|anthropic|claude|openrouter|pollinations)[-_]?key|access[-_]?token|auth[-_]?token|token|secret|password|passwd|passphrase|passcode|cookie|session|jwt|credential|private[-_]?key|auth|bearer|signature|salt|csrf|hmac|mnemonic|totp|backup[-_]?code|one[-_]?time[-_]?code|webhook|hook[-_]?url|authorization|pin|otp|application[_-]?id|client[_-]?id|(?:signing|encryption|master|ssh|licen[cs]e|activation)[-_]?key|key[-_]?(?:last4|tail|suffix)|licen[cs]e[-_]?(?:last4|tail)|recovery[-_]?code|seed[-_]?phrase|verification[-_]?code|cpu[-_]?serial|mac[-_]?address|client[-_]?assertion|nickname|recent[-_]?nicks?|recent[-_]?nicknames?|player[-_]?name|account[-_]?id|owner[-_]?id)[A-Za-z0-9_-]{0,64}' + // DH2114-N5 + П21DIAG-ID01 recentNicks/*OwnerId — настоящие поля хранилища, не слабее nickname/accountId: ник/account_id не уезжают в отчёт; KX05-230: author/tokenCount/hotkey — allowlist ниже
   '|application_id|apiKey|aiKey|geminiKey|licen[cs]eKey|licen[cs]e|analyticsKey|discordClientId' + // DH1406-IB01 британское licence
   // JX10-230: passphrase/passcode/csrf/hmac/mnemonic/recoveryCode и составные *Key (signing/encryption/master/ssh) — тоже секреты.
   '|passphrase|passcode|csrf|hmac|mnemonic|recovery[-_]?code' +
@@ -104,7 +104,7 @@ const HWID_VALUE_RE =
 // П27FP-XH04/XH06: персональные поля объекта по имени ключа — паритет текстовых подписей (телефон/дата рождения/координаты/адрес/имя/клан/MAC не уезжают в отчёт ни числом, ни строкой, на любой глубине).
 const PERSONAL_KEY_NAME_RE =
   // П27HL-YI06: объектная форма не слабее текстовой — username/login/ nickname/displayName/accountId/mobileNumber/cvv и родственные имена полей режутся так же, как username=/phone=/cvv в тексте.
-  /^(?:phone|mobile|cellphone|telephone|tel|dateOfBirth|date_of_birth|dob|birthDate|birth_date|birthday|lat|lon|lng|latitude|longitude|address|pesel|passport|snils|inn|ssn|socialSecurityNumber|social_security_number|taxId|tax_id|geoLocation|geo_location|location|motherMaidenName|mother_maiden_name|securityQuestion|security_question|firstName|lastName|fullName|clanTag|clan_name|clanName|clan|coords|coordinates|macAddress|mac_address|username|user_name|userName|login|logname|nickname|nick_name|nick|playerName|player_name|displayName|display_name|accountId|account_id|playerId|player_id|userId|user_id|mobileNumber|mobile_number|cellNumber|telephoneNumber|phoneNumber|phone_number|cvv|cvc|mail|e-mail|e_mail|mailAddress|mail_address|user|owner|loginName|login_name|realName|real_name)$|(?:phone|mobileNumber|pesel|passport|snils|dateOfBirth|birthDate|firstName|lastName|clanTag|clanName|macAddress|address|username|nickname|displayName|email|ssid|latitude|longitude)/i; // П29PV29-PV14 // П28KJ28-KR03 почта/хэш почты по имени ключа, любая глубина
+  /^(?:phone|mobile|cellphone|telephone|tel|dateOfBirth|date_of_birth|dob|birthDate|birth_date|birthday|lat|lon|lng|latitude|longitude|address|pesel|passport|snils|inn|ssn|socialSecurityNumber|social_security_number|taxId|tax_id|geoLocation|geo_location|location|motherMaidenName|mother_maiden_name|securityQuestion|security_question|firstName|lastName|fullName|clanTag|clan_name|clanName|clan|coords|coordinates|macAddress|mac_address|username|user_name|userName|login|logname|nickname|nick_name|nick|playerName|player_name|displayName|display_name|accountId|account_id|playerId|player_id|userId|user_id|mobileNumber|mobile_number|cellNumber|telephoneNumber|phoneNumber|phone_number|cvv|cvc|mail|e-mail|e_mail|mailAddress|mail_address|user|owner|loginName|login_name|realName|real_name|recentNicks|recentNicknames|accountScopedOwnerId)$|(?:phone|mobileNumber|pesel|passport|snils|dateOfBirth|birthDate|firstName|lastName|clanTag|clanName|macAddress|address|username|nickname|displayName|email|ssid|latitude|longitude)/i; // П29PV29-PV14 // П28KJ28-KR03 почта/хэш почты по имени ключа, любая глубина
 const DEVICE_KEY_NAME_RE =
   // П29PV29-PV13: составные серийники/UUID/keyId — объект не слабее текста.
   /^(?:serial|serialNum|serialNumber|machineId|machine_id|hwid|hwidHash|uuid|boardSerial|diskSerial|ip|ipv4|ipv6|hostname|hostName|computerName|deviceName|device_name|pcName|pc_name|machineName|machine_name|workstation|netbios|motherboard|computer_name|host_name|pcname|fingerprint|checksum|deviceId|device_id|installId|install_id|machineGuid|hardwareId|hardware_id|guid|hash|checksum|hardwareSerial|cpuId|deviceUuid|machineUuid|machineUUID|keyId|accessKeyId|device|computer|machine)$/i; // П25CL-PP01 // DH1629-KN01
@@ -574,6 +574,7 @@ function scrubText(text, liveSecrets) {
     .replace(/\\"/g, '"')
     .replace(/\\'/g, "'");
   out = hideZLN230(out); /* DH0106D17-ZLN01/ZLN02 до generic */
+  out = out.replace(/\b\d{6,}:(?:eu|na|asia|ru|com)\b/gi, '[скрыто]'); // П21DIAG-ID01 ключ архива «id:регион» (snapshotsByAccount и родственные карты) — идентификатор аккаунта, статистика внутри цела
   out = hidePolishLabelsZKJ230(out); /* DH2326D16-ZKJ02 до generic token-правил */
   // JH05-230: гомоглиф в имени ключа (кириллическая о в tоken) — нормализуется только смешанное слово с секретным корнем, чистый русский
   // текст не трогается.
@@ -1493,6 +1494,7 @@ function scrubObjectInner230(value, liveSecrets, depth, seen) {
       }
       // DH0106D17-ZLN05: секрет-значение как ключ Map не уезжает дословно.
       let mapKey =
+        /^\d{7,}$/.test(ks) || // П21DIAG-ID01 голый числовой ключ аккаунта в карте
         scrubText(ks, liveSecrets) !== ks ||
         (/^[A-Za-z0-9._~+/=-]{12,}$/.test(ks) && /\d/.test(ks) && /[A-Za-z]/.test(ks))
           ? '[скрыто]'
@@ -1555,8 +1557,10 @@ function scrubObjectInner230(value, liveSecrets, depth, seen) {
     for (const k of keys) {
       // ПСЕКР230: секрет в самом имени ключа тоже скрывается. JX13-230: секретность ключа — ДО чтения значения: getter секрета не
       // вызывается вообще.
+      const idKey230 = /^\d{7,}$/.test(k) || /^\d{6,}:(?:eu|na|asia|ru|com)$/i.test(k); // П21DIAG-ID01 ключ-аккаунт: имя скрыто ниже, статистика внутри цела
       const keyIsSecret =
-        /^environment[_-]?variables$/i.test(k) || // П24Q-1279: сырой env не в отчёт
+        !idKey230 &&
+        (/^environment[_-]?variables$/i.test(k) || // П24Q-1279: сырой env не в отчёт
         secretKeyName230(k) ||
         ZF_OBJECT_KEY_RE230.test(k) ||
         DEVICE_KEY_NAME_RE.test(k) ||
@@ -1566,7 +1570,7 @@ function scrubObjectInner230(value, liveSecrets, depth, seen) {
           k,
         ) ||
         /(?:secret|token(?!Count$)|password|passwd|credential)/i.test(k) || // KX05-230
-        scrubText(k, liveSecrets) !== k;
+        scrubText(k, liveSecrets) !== k);
       // EU23-230: rzucajacy getter degraduje pole, nie caly scrub.
       let v = '[скрыто]';
       if (!keyIsSecret) {
@@ -1577,11 +1581,13 @@ function scrubObjectInner230(value, liveSecrets, depth, seen) {
         }
       }
       const keyNameIsValue =
+        /^\d{7,}$/.test(k) || // П21DIAG-ID01 голый числовой ключ аккаунта (legacy snapshotsByAccount)
         scrubText(k, liveSecrets) !== k ||
         (/^[A-Za-z0-9._~+/=-]{12,}$/.test(k) &&
           /\d/.test(k) &&
           /[A-Za-z]/.test(k)); /* DH0106D17-ZLN05 */
-      const safeKey = keyNameIsValue ? '[скрыто]' : k;
+      let safeKey = keyNameIsValue ? '[скрыто]' : k;
+      if (Object.hasOwn(out, safeKey)) safeKey = safeKey + ' #' + Object.keys(out).length; // П21DIAG-ID01 два ключа-аккаунта не схлопываются
       // ПBM16: __proto__ — собственный ключ, прототип результата цел.
       Object.defineProperty(out, safeKey, {
         // DH1629-KN01: версия не IP.

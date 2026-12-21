@@ -349,3 +349,34 @@ test('KX29-230 exe cleanBundleString: generic *Pass, compass/passage живы, d
   }
   assert.equal(diff, 0, 'differential web/exe cleanBundleString');
 });
+
+test('П21DIAG-ID01 exe diag scrub: настоящие поля хранилища и ключ id:регион скрыты, статистика цела', () => {
+  const { scrubText, scrubObject } = require('../diagnostics-scrub230.js');
+  const obj = scrubObject(
+    {
+      recentNicks: ['SecretNick'],
+      recentNicknames: ['SecretNick'],
+      accountScopedOwnerId: 596244581,
+      snapshotsByAccount: {
+        '596244581:eu': { battles: 39071, winrate: 61.95 },
+        596244581: { battles: 1 },
+      },
+      battles: 39071,
+      avgDamage: 1841,
+    },
+    [],
+  );
+  const s = JSON.stringify(obj);
+  assert.ok(!s.includes('SecretNick') && !s.includes('596244581'), 'object leak: ' + s);
+  assert.ok(s.includes('39071') && s.includes('61.95') && s.includes('1841'), 'stats cut: ' + s);
+  const t = scrubText(
+    'recentNicks=[SecretNick] accountScopedOwnerId=596244581 snapshotsByAccount={"596244581:eu":{battles:39071}} battles=39071',
+    [],
+  );
+  assert.ok(!t.includes('SecretNick') && !t.includes('596244581'), 'text leak: ' + t);
+  assert.ok(t.includes('battles=39071'), 'text stats cut: ' + t);
+  assert.equal(
+    require('../renderer/p1-features-core5.js').isBundleSecretKey('accountScopedOwnerId', 'x'),
+    true,
+  );
+});
