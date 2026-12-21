@@ -1,6 +1,3 @@
-// diagnostics-scrub230.js — чистка секретов (вынесено из diagnostics-core2.js, фаза 25 BS: родитель 797 строк > 600). scrubText/scrubObject дословно; diagnostics-core2.js ре-экспортирует API 1:1. Ф39-A: у byteCap.
-// ---------- Чистка секретов ---------- Те же правила, что redactSecrets в main.js, плюс: - UUID (сырые machine id / SMBIOS UUID) — скрыты; - ключи лицензии XXXX-XXXX-XXXX-XXXX и BS-… — скрыты; - буквальные значения живых секретов из liveSecrets — скрыты. Имя секрета — подстрокой (паттерн Sentry): auth/token/secret/password/ cookie/session/jwt/credential/api-key в любом составном имени, включая JSON-форму "имя": "значение" и заголовки x-*-api-key.
-// Ф41: детектор свой (Lockfile #87).
 const BuilderUtilRuntime230 = {
   isSensitiveFieldName: (k) => {
     const n = String(k).toLowerCase().replace(/[-_]/g, '');
@@ -11,15 +8,12 @@ const BuilderUtilRuntime230 = {
   },
 };
 const SECRET_NAME_SRC =
-  '[A-Za-z0-9_-]{0,64}(?:api[-_]?key|(?:wg|gemini|deepseek|openai|ai|anthropic|claude|openrouter|pollinations)[-_]?key|access[-_]?token|auth[-_]?token|token|secret|password|passwd|passphrase|passcode|cookie|session|jwt|credential|private[-_]?key|auth|bearer|signature|salt|csrf|hmac|mnemonic|totp|backup[-_]?code|one[-_]?time[-_]?code|webhook|hook[-_]?url|authorization|pin|otp|application[_-]?id|client[_-]?id|(?:signing|encryption|master|ssh|licen[cs]e|activation)[-_]?key|key[-_]?(?:last4|tail|suffix)|licen[cs]e[-_]?(?:last4|tail)|recovery[-_]?code|seed[-_]?phrase|verification[-_]?code|cpu[-_]?serial|mac[-_]?address|client[-_]?assertion|nickname|recent[-_]?nicks?|recent[-_]?nicknames?|player[-_]?name|account[-_]?id|owner[-_]?id)[A-Za-z0-9_-]{0,64}' + // DH2114-N5 + П21DIAG-ID01 recentNicks/*OwnerId — настоящие поля хранилища, не слабее nickname/accountId: ник/account_id не уезжают в отчёт; KX05-230: author/tokenCount/hotkey — allowlist ниже
+  '[A-Za-z0-9_-]{0,64}(?:api[-_]?key|(?:wg|gemini|deepseek|openai|ai|anthropic|claude|openrouter|pollinations)[-_]?key|access[-_]?token|auth[-_]?token|token|secret|password|passwd|passphrase|passcode|cookie|session|jwt|credential|private[-_]?key|auth|bearer|signature|salt|csrf|hmac|mnemonic|totp|backup[-_]?code|one[-_]?time[-_]?code|webhook|hook[-_]?url|authorization|pin|otp|application[_-]?id|client[_-]?id|(?:signing|encryption|master|ssh|licen[cs]e|activation)[-_]?key|key[-_]?(?:last4|tail|suffix)|licen[cs]e[-_]?(?:last4|tail)|recovery[-_]?code|seed[-_]?phrase|verification[-_]?code|cpu[-_]?serial|mac[-_]?address|client[-_]?assertion|nickname|recent[-_]?nicks?|recent[-_]?nicknames?|player[-_]?name|account[-_]?id|owner[-_]?id)[A-Za-z0-9_-]{0,64}' +
   '|application_id|apiKey|aiKey|geminiKey|licen[cs]eKey|licen[cs]e|analyticsKey|discordClientId' + // DH1406-IB01 британское licence
-  // JX10-230: passphrase/passcode/csrf/hmac/mnemonic/recoveryCode и составные *Key (signing/encryption/master/ssh) — тоже секреты.
   '|passphrase|passcode|csrf|hmac|mnemonic|recovery[-_]?code' +
   '|(?:signing|encryption|master|ssh|private|secret|access|licen[cs]e|session)[-_]?key' +
   '|otp[-_]?code|pin[-_]?code|cpu[-_]?serial|mac[-_]?address|seed[-_]?phrase|verification[-_]?code' +
-  // KW02-230: signature/salt/client_assertion/webhook/pin/otp/authorization.
   '|signature|salt|client[-_]?assertion|webhook|authorization|pin|otp' +
-  // DH1459-IW03 + П28MS28-MS02: sid/xsrf и составные sidValue/xsrfValue (inside/consider целы: суффикс только value/token/key/secret/code).
   '|(?:sid|xsrf)(?:[-_]?(?:value|token|key|secret|code))?|magic[-_]?link|code[-_]?verifier|key[-_]?material|phone[-_]?number|passport[-_]?number|email[-_]?address' +
   // П25CX-QX09: составное *key (mykey=) — как web; hotkey/monkey/keyboard в allowlist выше.
   '|[A-Za-z0-9_-]{1,64}key' +

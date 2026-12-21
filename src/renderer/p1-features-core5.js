@@ -1,4 +1,4 @@
-// p1-features-core5.js — канон exe↔web: consistency/performanceScore/periodVsCareer/ economyFromReplays/streamer/OBS, секреты бандла, medalsCollection, validateWatchlist.
+// p1-features-core5.js — канон exe↔web:
 // biome-ignore-all format: уплотнённое ядро (лимит 550 строк, ratchet С4); только переносы, код прежний.
 ((root, factory) => {
   if (typeof module === 'object' && module.exports)
