@@ -256,6 +256,69 @@ function assertInstallDirRepair(src) {
     src,
     /StrCpy \$PrevRelaunchDir \$INSTDIR[\s\S]{0,400}?StrCpy \$PrevRelaunchSource "HKCU"/,
   );
+  // Правила имён Windows (QC 21 Dec 2026 22:03 CET): запрещённые
+  // символы, второе двоеточие ADS, зарезервированные имена устройств
+  // и точка/пробел в конце компонента отклоняются стражем до кнопки
+  // «Далее» и до копирования, а не падают на staging с ложным
+  // «Копирование файлов не удалось». Прямые косые черты
+  // канонизируются в обратные, а не отклоняются как сетевой путь.
+  const nameStart = src.indexOf('!macro ValidateInstDirNameFn');
+  const nameEnd = src.indexOf('; ПИНСТ230', nameStart);
+  assert.ok(nameStart >= 0 && nameEnd > nameStart, 'нет валидатора имени папки');
+  const nameBlock = src.slice(nameStart, nameEnd);
+  for (const reason of [
+    'invalid-name-drive-letter',
+    'invalid-name-forbidden-character',
+    'invalid-name-ads-colon',
+    'invalid-name-reserved-device',
+    'invalid-name-trailing-dot-or-space',
+  ]) {
+    assert.ok(nameBlock.includes(`"${reason}"`), `нет причины ${reason}`);
+  }
+  for (const ch of ['<', '>', '|', '?', '*']) {
+    assert.ok(nameBlock.includes(`$8 == "${ch}"`), `нет запрещённого символа ${ch}`);
+  }
+  assert.ok(nameBlock.includes("$8 == '\"'"), 'нет запрещённой кавычки');
+  assert.ok(nameBlock.includes('$8 == ":"'), 'нет проверки второго двоеточия ADS');
+  for (const dev of ['CON', 'PRN', 'AUX', 'NUL', 'COM1', 'COM9', 'LPT1', 'LPT9']) {
+    assert.ok(nameBlock.includes(`$8 == "${dev}"`), `нет зарезервированного имени ${dev}`);
+  }
+  // CONIN$/CONOUT$ в NSIS пишутся с $$, иначе $ съедается как переменная.
+  assert.ok(nameBlock.includes('"CONIN$$"'), 'CONIN$ не экранирован для NSIS');
+  assert.ok(nameBlock.includes('"CONOUT$$"'), 'CONOUT$ не экранирован для NSIS');
+  // Точка/пробел в конце компонента и база до первой точки (CON.txt).
+  assert.match(nameBlock, /\$8 == "\."\n {4}\$\{OrIf\} \$8 == " "/);
+  assert.match(nameBlock, /name_base_loop/);
+  // Прямые косые черты -> обратные до проверок абсолютности.
+  assert.match(nameBlock, /\$3 == "\/"[\s\S]*?StrCpy \$3 "\\"/);
+  // Оба стража зовут валидатор первым, до канонизации ExpandLongPath:
+  // GetFullPathNameW молча срезает точку/пробел в конце компонента.
+  const safeBody = fnBody(src, 'IsSafeInstDir');
+  assert.ok(
+    safeBody.indexOf('Call ValidateInstDirName') >= 0 &&
+      safeBody.indexOf('Call ValidateInstDirName') < safeBody.indexOf('ExpandLongPath'),
+    'валидатор имени не первый в IsSafeInstDir',
+  );
+  const unSafeBody = fnBody(src, 'un.IsSafeInstDir');
+  assert.ok(
+    unSafeBody.indexOf('Call un.ValidateInstDirName') >= 0 &&
+      unSafeBody.indexOf('Call un.ValidateInstDirName') < unSafeBody.indexOf('ExpandLongPath'),
+    'валидатор имени не первый в un.IsSafeInstDir',
+  );
+  // Страница папки и секция Install (тихий режим) идут тем же стражем:
+  // отказ по имени — MsgSafeDir с причиной до staging/копирования.
+  assert.match(verify, /Call IsSafeInstDirStructural/);
+  const safeMsgAt = src.indexOf('MessageBox MB_OK|MB_ICONSTOP "$(MsgSafeDir)"');
+  assert.ok(safeMsgAt > 0 && safeMsgAt < createStaging, 'отказ по папке не до staging');
+  // Тексты страницы и отказа называют недопустимые имена на 3 языках.
+  for (const lang of ['LANG_RUSSIAN', 'LANG_ENGLISH', 'LANG_UKRAINIAN']) {
+    const safeLine = new RegExp(`LangString MsgSafeDir \\$\\{${lang}\\} "([^"]*)"`).exec(src);
+    assert.ok(safeLine, `нет MsgSafeDir ${lang}`);
+    assert.match(safeLine[1], /CON\/PRN\/AUX\/NUL\/COM1-COM9\/LPT1-LPT9/);
+    const topLine = new RegExp(`LangString MsgDirTop \\$\\{${lang}\\} "([^"]*)"`).exec(src);
+    assert.ok(topLine, `нет MsgDirTop ${lang}`);
+    assert.match(topLine[1], /Windows/);
+  }
 }
 
 test('2.3.1: прежняя папка на несистемном диске, ярусы доверия, ужесточение ACL', () => {
@@ -314,6 +377,38 @@ test('2.3.1 seeded: старый отказ (строгий ACL в TryPrevDir/с
   const mutated8 = installer.replaceAll('icacls.exe', 'powershell.exe Set-Acl -LiteralPath');
   assert.notEqual(mutated8, installer, 'seeded-мутация 8 не применилась');
   assert.throws(() => assertInstallDirRepair(mutated8));
+  // Мутация 9: убрать валидатор имени из стража (дефект QC 22:03 CET).
+  const mutated9 = installer.replace(
+    'Call ValidateInstDirName ; правила имён Windows до канонизации, причина поименна',
+    '; seeded: без валидатора имени',
+  );
+  assert.notEqual(mutated9, installer, 'seeded-мутация 9 не применилась');
+  assert.throws(() => assertInstallDirRepair(mutated9));
+  // Мутация 10: убрать зарезервированное имя COM1.
+  const mutated10 = installer.replace(
+    // biome-ignore lint/suspicious/noTemplateCurlyInString: фикстура NSIS дословно
+    '${OrIf} $8 == "COM1"',
+    // biome-ignore lint/suspicious/noTemplateCurlyInString: фикстура NSIS дословно
+    '${OrIf} $8 == "COMX"',
+  );
+  assert.notEqual(mutated10, installer, 'seeded-мутация 10 не применилась');
+  assert.throws(() => assertInstallDirRepair(mutated10));
+  // Мутация 11: убрать проверку второго двоеточия ADS.
+  const mutated11 = installer.replace(
+    'StrCpy $SafeDirReason "invalid-name-ads-colon"',
+    'StrCpy $SafeDirReason "invalid-name-other"',
+  );
+  assert.notEqual(mutated11, installer, 'seeded-мутация 11 не применилась');
+  assert.throws(() => assertInstallDirRepair(mutated11));
+  // Мутация 12: убрать канонизацию прямых косых черт.
+  const mutated12 = installer.replace(
+    // biome-ignore lint/suspicious/noTemplateCurlyInString: фикстура NSIS дословно
+    '    ${If} $3 == "/"',
+    // biome-ignore lint/suspicious/noTemplateCurlyInString: фикстура NSIS дословно
+    '      ${If} $3 == "\\\\"',
+  );
+  assert.notEqual(mutated12, installer, 'seeded-мутация 12 не применилась');
+  assert.throws(() => assertInstallDirRepair(mutated12));
 });
 
 test('2.3.1: зеркало installer.nsi байт-в-байт как desktop (кроме src/)', () => {
