@@ -7,7 +7,12 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
-const { vtVerdict, submissionVerdict, defenderVerdict, channelVerdict } = require('./av-gate232.cjs');
+const {
+  vtVerdict,
+  submissionVerdict,
+  defenderVerdict,
+  channelVerdict,
+} = require('./av-gate232.cjs');
 
 const NOW = 1797888000;
 function vt(stats, date = NOW - 3600) {
@@ -113,4 +118,71 @@ test('workflow гейта: шаги Defender, submission и хэш файла в
   // Лог цикла VirusTotal называет хэш проверяемого файла, не установщика.
   assert.doesNotMatch(wf, /sha256=\$\{SHA256\}/);
   assert.match(wf, /sha256=\$\{HASH\}/);
+});
+
+// Ремонт 22 Dec 2026 (контроль качества 00:07 CET): evidence гейта
+// обязано потребляться на КАЖДОМ пути публикации канала, а не
+// только внутри самого гейта. Ручной путь — publish одним входом,
+// хэши от самих файлов; workflow stable и beta — шаг гейта до
+// коммита канала; версия в AGENTS.md не дрейфует от package.json.
+const os = require('node:os');
+const crypto = require('node:crypto');
+const { publishVerdict } = require('./av-gate232.cjs');
+
+test('publish: evidence по самим файлам зелёный, без evidence и с чужим файлом красный', () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'av-publish-'));
+  const files = {};
+  const ev = evidence();
+  for (const name of ['setup', 'portable', 'repair']) {
+    files[name] = path.join(dir, name + '.bin');
+    fs.writeFileSync(files[name], 'bytes-' + name);
+    ev.files[name].sha256 = crypto
+      .createHash('sha256')
+      .update(fs.readFileSync(files[name]))
+      .digest('hex');
+  }
+  assert.equal(publishVerdict(ev, '2.3.2', files).ok, true);
+  assert.equal(publishVerdict(null, '2.3.2', files).ok, false);
+  assert.equal(publishVerdict(ev, '2.3.3', files).ok, false);
+  fs.writeFileSync(files.portable, 'подменённые байты');
+  const swapped = publishVerdict(ev, '2.3.2', files);
+  assert.equal(swapped.ok, false);
+  assert.match(swapped.problems.join(' '), /portable/);
+  const missing = publishVerdict(ev, '2.3.2', { ...files, repair: path.join(dir, 'нет.zip') });
+  assert.equal(missing.ok, false);
+  assert.match(missing.problems.join(' '), /repair/);
+});
+
+test('все пути публикации канала потребляют evidence до коммита', () => {
+  const root = path.join(__dirname, '..', '..');
+  const read = (rel) => {
+    const p = path.join(root, rel);
+    return fs.existsSync(p) ? fs.readFileSync(p, 'utf8') : null;
+  };
+  // Ручной путь назван в плане публикации одним входом publish.
+  const plan = read('OTA-GITHUB-PLAN.md');
+  if (plan) assert.match(plan, /av-gate232\.cjs publish/);
+  // Workflow-пути репозитория канала: шаг гейта раньше коммита канала.
+  for (const [rel, commitMark] of [
+    ['.github/workflows/build-release.yml', 'Commit latest.yml to main'],
+    ['.github/workflows/beta-channel.yml', 'Опубликовать только beta-файлы'],
+  ]) {
+    const wf = read(rel);
+    if (!wf) continue;
+    const gateAt = wf.indexOf('av-gate232.cjs channel');
+    const commitAt = wf.indexOf(commitMark);
+    assert.ok(gateAt >= 0, rel + ': нет шага потребления evidence');
+    assert.ok(commitAt > gateAt, rel + ': гейт должен стоять до коммита канала');
+    assert.match(wf, /av-gate-evidence-final/);
+  }
+});
+
+test('версия в AGENTS.md совпадает с package.json дерева', () => {
+  const root = path.join(__dirname, '..', '..');
+  const agents = fs.readFileSync(path.join(root, 'AGENTS.md'), 'utf8');
+  const pkgRel = fs.existsSync(path.join(root, 'src-build', 'package.json'))
+    ? 'src-build/package.json'
+    : 'src/package.json';
+  const version = JSON.parse(fs.readFileSync(path.join(root, pkgRel), 'utf8')).version;
+  assert.match(agents, new RegExp('сейчас ' + version.replace(/\./g, '\\.')));
 });

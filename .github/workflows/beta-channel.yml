@@ -28,6 +28,40 @@ jobs:
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with:
           node-version: "22.19.0"
+      # Ремонт 22 Dec 2026 (остаток класса «гейт обещает шаг»):
+      # бета-канал публикует тот же установщик, поэтому та же
+      # механическая блокировка, что publish-channel stable: без
+      # зелёного evidence гейта репутации той же версии и тех же
+      # SHA-256 бета-канал не переключается.
+      - name: "Гейт репутации зелёный для этой версии и хэшей (fail-closed)"
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ inputs.version }}
+        run: |
+          set -euo pipefail
+          gh release download "v$VERSION" --repo "${GITHUB_REPOSITORY}" \
+            --pattern "BlitzStats-Setup-$VERSION.exe" \
+            --pattern "BlitzStats-Portable-$VERSION.exe" \
+            --pattern "BlitzStats-Repair-$VERSION.zip" \
+            --dir av-channel-check
+          SETUP_SHA="$(sha256sum "av-channel-check/BlitzStats-Setup-$VERSION.exe" | cut -d' ' -f1)"
+          PORTABLE_SHA="$(sha256sum "av-channel-check/BlitzStats-Portable-$VERSION.exe" | cut -d' ' -f1)"
+          REPAIR_SHA="$(sha256sum "av-channel-check/BlitzStats-Repair-$VERSION.zip" | cut -d' ' -f1)"
+          FOUND=0
+          for RUN_ID in $(gh run list --repo "${GITHUB_REPOSITORY}" --workflow av-release-gate.yml --status success --limit 20 --json databaseId --jq '.[].databaseId'); do
+            rm -rf av-evidence-check
+            if gh run download "$RUN_ID" --repo "${GITHUB_REPOSITORY}" --name av-gate-evidence-final --dir av-evidence-check 2>/dev/null; then
+              if node src/tools/av-gate232.cjs channel av-evidence-check/av-gate-evidence.json "$VERSION" "$SETUP_SHA" "$PORTABLE_SHA" "$REPAIR_SHA"; then
+                echo "Гейт репутации зелёный: прогон $RUN_ID, версия $VERSION, хэши совпали поименно."
+                FOUND=1
+                break
+              fi
+            fi
+          done
+          if [ "$FOUND" -ne 1 ]; then
+            echo "::error::Бета-канал НЕ переключается: нет зелёного гейта репутации (av-release-gate) для версии $VERSION с этими SHA-256. Порядок тот же, что stable: отправка Setup и Portable в Microsoft поименно, VT_API_KEY, av-release-gate с submission ID, затем повтор этого workflow."
+            exit 1
+          fi
       - name: Сгенерировать beta.yml из latest.yml
         env:
           VERSION: ${{ inputs.version }}

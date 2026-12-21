@@ -8,7 +8,13 @@
 //   node tools/av-gate232.cjs submission <setupId> <portableId>
 //   node tools/av-gate232.cjs defender <clean|skip|detect|missing> [причина пропуска]
 //   node tools/av-gate232.cjs channel <evidence.json> <version> <setupSha256> <portableSha256> <repairSha256>
+//   node tools/av-gate232.cjs publish <evidence.json> <version> <setupFile> <portableFile> <repairFile>
+// publish — ручной путь публикации канала: хэши считаются от самих
+// публикуемых файлов, а не берутся у вызывающего (иначе evidence
+// сверялось бы само с собой). Без зелёного evidence той же версии и
+// тех же файлов — exit 1, канал руками не переключать.
 const fs = require('node:fs');
+const crypto = require('node:crypto');
 
 const VT_CATEGORIES = [
   'malicious',
@@ -88,7 +94,9 @@ function submissionVerdict(setupId, portableId) {
 // Defender: вердикт clean — проход; skip — только с поименной
 // причиной (она пишется в evidence и сводку); всё остальное — FAIL.
 function defenderVerdict(verdict, skipReason) {
-  const v = String(verdict || '').trim().toLowerCase();
+  const v = String(verdict || '')
+    .trim()
+    .toLowerCase();
   if (v === 'clean') return { ok: true, problems: [], verdict: v };
   if (v === 'skip') {
     const reason = String(skipReason || '').trim();
@@ -139,6 +147,22 @@ function channelVerdict(evidence, version, hashes) {
   return { ok: problems.length === 0, problems };
 }
 
+// Ручная публикация канала одним входом: evidence + версия + три
+// публикуемых файла. Отсутствующий файл — FAIL поименно, не пропуск.
+function publishVerdict(evidence, version, files) {
+  const hashes = {};
+  const problems = [];
+  for (const name of ['setup', 'portable', 'repair']) {
+    try {
+      hashes[name] = crypto.createHash('sha256').update(fs.readFileSync(files[name])).digest('hex');
+    } catch {
+      problems.push(`публикуемый файл ${name} не читается: ${files[name] || 'нет пути'}`);
+    }
+  }
+  if (problems.length) return { ok: false, problems };
+  return channelVerdict(evidence, version, hashes);
+}
+
 function printVerdict(label, verdict) {
   if (verdict.ok) {
     console.log(`${label}: OK`);
@@ -174,10 +198,21 @@ if (require.main === module) {
       'Гейт репутации канала',
       channelVerdict(evidence, args[1], { setup: args[2], portable: args[3], repair: args[4] }),
     );
+  } else if (cmd === 'publish') {
+    let evidence = null;
+    try {
+      evidence = JSON.parse(fs.readFileSync(args[0], 'utf8'));
+    } catch {
+      evidence = null;
+    }
+    code = printVerdict(
+      'Публикация канала (evidence гейта репутации)',
+      publishVerdict(evidence, args[1], { setup: args[2], portable: args[3], repair: args[4] }),
+    );
   } else {
-    console.error('usage: av-gate232.cjs vt|submission|defender|channel ...');
+    console.error('usage: av-gate232.cjs vt|submission|defender|channel|publish ...');
   }
   process.exit(code);
 }
 
-module.exports = { vtVerdict, submissionVerdict, defenderVerdict, channelVerdict };
+module.exports = { vtVerdict, submissionVerdict, defenderVerdict, channelVerdict, publishVerdict };

@@ -25,9 +25,16 @@
    `.exe`, `.exe.blockmap`, Portable `.exe`,
    `BlitzStats-Repair-<версия>.zip` (latest.yml в Release не кладётся:
    канал — корневой `latest.yml` в main, шаг 4).
-4. Обновить корневой `latest.yml` в репозитории канала на тот же файл
+4. Гейт репутации ДО переключения канала (fail-closed, ремонт
+   21–22 Dec 2026): отправка Setup и Portable в Microsoft поименно,
+   `VT_API_KEY`, зелёный av-release-gate; evidence проверить одним
+   входом по самим публикуемым файлам:
+   `node src/tools/av-gate232.cjs publish av-gate-evidence.json <версия> BlitzStats-Setup-<версия>.exe BlitzStats-Portable-<версия>.exe BlitzStats-Repair-<версия>.zip`
+   Красный выход = канал не переключать. Тот же гейт механически
+   стоит в publish-channel (stable) и beta-channel workflow.
+5. Обновить корневой `latest.yml` в репозитории канала на тот же файл
    (полный URL ассета из шага 2). Это и есть переключение канала.
-5. Проверка после: установленная предыдущая версия находит обновление,
+6. Проверка после: установленная предыдущая версия находит обновление,
    скачивает и перезапускается новой; сайт синхронизируется той же версией.
 
 Каталоги `updates/` и `gh-feed/` в дереве exe-v2 — архив, не канал.
