@@ -459,13 +459,13 @@ Var SwapPhase ; Ф56Z: поименная фаза swap для fv_swap_failed/fv
   ${EndIf}
   System::Call 'kernel32::SetEnvironmentVariableW(w "BLITZ_HARDEN_DIR", w "$3")'
   ClearErrors
-  nsExec::ExecToStack '"$WINDIR\System32\WindowsPowerShell\v1.0\powershell.exe" -NoProfile -NonInteractive -Command "$$j=Start-Job -ScriptBlock { try { $$p=$$env:BLITZ_HARDEN_DIR; $$mask=278 -bor 65536 -bor 262144 -bor 524288; $$ok=@($\'S-1-5-18$\',$\'S-1-5-32-544$\'); $$isOk={ param($$x) ($$ok -contains $$x) -or ($$x -like $\'S-1-5-80-*$\') -or ($$x -match $\'-(512|519)$$$\') }; $$acl2=Get-Acl -LiteralPath $$p; try { $$owner=$$acl2.Owner.Translate([System.Security.Principal.SecurityIdentifier]).Value } catch { return 20 }; if (-not (& $$isOk $$owner)) { return 10 }; foreach ($$r in $$acl2.Access) { if ($$r.AccessControlType -ne $\'Allow$\') { continue }; if (([int]$$r.PropagationFlags -band 2) -ne 0) { continue }; if (([int]$$r.FileSystemRights -band $$mask) -eq 0) { continue }; try { $$sid=$$r.IdentityReference.Translate([System.Security.Principal.SecurityIdentifier]).Value } catch { return 20 }; if (-not (& $$isOk $$sid)) { return 10 } }; return 0 } catch { return 20 } }; if (Wait-Job $$j -Timeout 15) { $$a=Receive-Job $$j; if ($$null -eq $$a) {exit 20}; exit [int](@($$a)[-1]) } else { Stop-Job $$j -Force; exit 20 }"'
+  nsExec::ExecToStack '"$WINDIR\System32\WindowsPowerShell\v1.0\powershell.exe" -NoProfile -NonInteractive -Command "try { $$p=$$env:BLITZ_HARDEN_DIR; $$mask=278 -bor 65536 -bor 262144 -bor 524288; $$ok=@($\'S-1-5-18$\',$\'S-1-5-32-544$\'); $$isOk={ param($$x) ($$ok -contains $$x) -or ($$x -like $\'S-1-5-80-*$\') -or ($$x -match $\'-(512|519)$$$\') }; $$acl2=Get-Acl -LiteralPath $$p; try { $$owner=$$acl2.Owner.Translate([System.Security.Principal.SecurityIdentifier]).Value } catch { exit 20 }; if (-not (& $$isOk $$owner)) { exit 10 }; foreach ($$r in $$acl2.Access) { if ($$r.AccessControlType -ne $\'Allow$\') { continue }; if (([int]$$r.PropagationFlags -band 2) -ne 0) { continue }; if (([int]$$r.FileSystemRights -band $$mask) -eq 0) { continue }; try { $$sid=$$r.IdentityReference.Translate([System.Security.Principal.SecurityIdentifier]).Value } catch { exit 20 }; if (-not (& $$isOk $$sid)) { exit 10 } }; exit 0 } catch { exit 20 }"
   Pop $6
   Pop $7
   ${If} $6 == 0
     StrCpy $HardenOk 1
   ${Else}
-    !insertmacro InstallerLogLine ${LABEL}_harden_deny "Проверка ACL папки $3 после icacls не пройдена: PowerShell код $6 (10=ACL не доверен, 20=ошибка проверки), установка в эту папку запрещена"
+    !insertmacro InstallerLogLine ${LABEL}_harden_deny "Проверка ACL папки $3 после icacls не пройдена: PowerShell код $6 (10=ACL не доверен, 20=ошибка проверки), установка в эту папку запрещена, вывод: $7"
   ${EndIf}
   ${LABEL}_harden_done:
 !macroend
