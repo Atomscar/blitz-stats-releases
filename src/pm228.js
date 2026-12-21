@@ -139,8 +139,10 @@ function ownerOf(value) {
   return o.conflict ? '__conflict__' : o.key;
 }
 // Сброс при выборе аккаунта newId: известный другой владелец — scoped-поля очищаются;
-// неизвестный (legacy без метки/аккаунта) — данные усыновляются первым аккаунтом, а не
-// стираются (тот же игрок после перевывода ключа). Чужие accountId чистятся всегда.
+// неизвестный (legacy без метки/аккаунта) — П21UNM232: усыновление только при
+// доказанном том же владельце (метки внутри данных = новый ID+регион, чужих нет);
+// недоказанное немеченое не усыновляется чужому и не стирается молча своему —
+// уходит в карантин accountScopedQuarantine232 поименно. Чужие accountId чистятся всегда.
 function emptyScoped(field) {
   const empty = ACCOUNT_SCOPED_FIELDS[field];
   return Array.isArray(empty) ? [] : empty && typeof empty === 'object' ? { ...empty } : empty; // ПDH0846-BX01 шаблон с дефолтами не теряет поля
@@ -193,7 +195,7 @@ function normRegionQO(v) {
 function resetAccountScoped(store, newId, newRegion) {
   const s = store && typeof store === 'object' ? store : {};
   const id = normalizeId(newId);
-  if (id == null) return { changed: false, cleared: [] };
+  if (id == null) return { changed: false, cleared: [], quarantined: [], adopted: false };
   const next = String(id);
   const ownerMark = safeGet(s, 'accountScopedOwnerId');
   const accountCanonPM = ownerCanonPM(safeGet(s, 'account'));
@@ -212,6 +214,8 @@ function resetAccountScoped(store, newId, newRegion) {
     knownRegion !== nextRegion
   );
   const cleared = [];
+  const quarantined = [];
+  let adoptedProven = false; // П21UNM232
   // ES22: cleared только за реально применившуюся запись (frozen store
   // в не-strict модуле молча глотал присваивания — false-green).
   const setField = (field, value) => {
@@ -293,31 +297,69 @@ function resetAccountScoped(store, newId, newRegion) {
   };
   if ((known && known !== next) || regionChanged) {
     clearAll();
-    // П25CV-QO01: legacy пол по голому ID при смене региона не
-    // усыновляется чужим регионом (парный ключ прежнего региона цел).
-    if (regionChanged) {
-      const floors = safeGet(s, 'careerFloorByAccount');
-      if (floors && typeof floors === 'object') {
-        try {
-          delete floors[next];
-        } catch (_e) { if (globalThis.__blitzNoteSwallowed) globalThis.__blitzNoteSwallowed(_e); }
-      }
-    }
+    // П25CV-QO01 + П21LEG: legacy пол по голому ID — исторический eu:
+    // смена региона его не усыновляет чужим регионом и НЕ удаляет,
+    // запись остаётся владельцу eu (парный ключ прежнего региона цел).
   } else if (known === next) {
     cleanForeignLabels();
   } else if (!known) {
-    const foreignInCollections = SCOPED_COLLECTIONS.filter((f) => f !== 'seasonArchive').some(
-      (field) => {
-        // П28JC-ZS06
-        const owners = scopedOwners(safeGet(s, field), new Set());
-        return [...owners].some((o) => o !== next);
-      },
-    );
-    if (foreignInCollections) {
-      clearAll();
+    // П21UNM232: доказательство того же владельца — метки внутри scoped-данных:
+    // все найденные владельцы = новый ID, регионы не чужие, хоть одна метка есть.
+    const evidenceOwners = new Set();
+    for (const field of Object.keys(ACCOUNT_SCOPED_FIELDS)) {
+      // Вотчлист/взвод/клан/сравнение законно несут чужие ID — не доказательство.
+      if (['watchlist', 'duo', 'clanStats', 'cmpSnapshots'].includes(field)) continue;
+      scopedOwners(safeGet(s, field), evidenceOwners);
+    }
+    const provenOwn =
+      evidenceOwners.size === 1 &&
+      evidenceOwners.has(next) &&
+      !Object.keys(ACCOUNT_SCOPED_FIELDS).some((f) => hasForeignRegionLabel(safeGet(s, f)));
+    if (provenOwn) {
+      adoptedProven = true;
+      cleanForeignLabels();
     } else {
-      // Чистое legacy-усыновление: свои/немеченые данные остаются,
-      // помеченные чужие поля чистятся по одному (ПDO16/17-230).
+      // Недоказанное: непустые scoped-поля — в карантин поименно, не в нового
+      // владельца и не в небытие; seasonArchive живёт фильтром вида (П28JC-ZS06).
+      const parked = {};
+      for (const field of Object.keys(ACCOUNT_SCOPED_FIELDS)) {
+        if (field === 'seasonArchive') continue;
+        const v = safeGet(s, field);
+        const empty =
+          v == null ||
+          v === 0 ||
+          (Array.isArray(v) && v.length === 0) ||
+          (typeof v === 'object' &&
+            !Array.isArray(v) &&
+            Object.keys(v).length === 0) ||
+          (field === 'dailyGoals' &&
+            v &&
+            typeof v === 'object' &&
+            !v.targetBattles &&
+            !v.targetWinrate);
+        if (!empty) parked[field] = v;
+      }
+      if (Object.keys(parked).length) {
+        const prevQ = safeGet(s, 'accountScopedQuarantine232');
+        const entries =
+          prevQ && Array.isArray(prevQ.entries) ? prevQ.entries.slice(-4) : [];
+        entries.push({
+          at: new Date().toISOString(),
+          reason: 'unmarked-owner',
+          fields: parked,
+        });
+        if (setField('accountScopedQuarantine232', { entries: entries })) {
+          for (const field of Object.keys(parked))
+            if (setField(field, emptyScoped(field))) {
+              cleared.push(field);
+              quarantined.push(field);
+            }
+        } else {
+          // Карантин не записался (frozen store) — данные не трогаем вовсе:
+          // молчаливая потеря хуже отложенного сброса, метку владельца не ставим.
+          return { changed: false, cleared: [], quarantined: [], adopted: false };
+        }
+      }
       cleanForeignLabels();
     }
   }
@@ -330,7 +372,8 @@ function resetAccountScoped(store, newId, newRegion) {
   return {
     changed: cleared.length > 0 || ownerChanged || regionMarkChanged,
     cleared: cleared,
-    adopted: !known,
+    quarantined: quarantined, // П21UNM232 поименно, не стёрто и не усыновлено
+    adopted: adoptedProven,
   };
 }
 

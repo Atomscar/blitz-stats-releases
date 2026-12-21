@@ -917,6 +917,7 @@
     newAchievementEvents: newAchievementEvents,
     fireCelebration: fireCelebration,
     canonicalKeyPart: canonicalKeyPart,
+    ownerCelebrationKey: Core.ownerCelebrationKey, // П21UNM232
     cleanLabel: cleanLabel,
     unclaimCelebration: unclaimCelebration, // П28NH28DH NH04
   };

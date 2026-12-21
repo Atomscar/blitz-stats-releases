@@ -35,16 +35,22 @@ test('п.2 account reset: чужие поля очищены, свои и legacy
   store.account = { account_id: 222 };
   assert.strictEqual(Pm.resetAccountScoped(store, 222).changed, false);
   assert.strictEqual(store.battleHistory.length, 1);
-  // Legacy без владельца: усыновление, но чужие помеченные поля чистятся.
+  // П21UNM232 legacy без владельца и без доказательства: не усыновление и не
+  // стирание — карантин поименно, поля у нового владельца пустые.
   const legacy = {
     account: null,
     battleHistory: [{ battles: 1 }],
     careerFloor: { accountId: 999 },
   };
   const adopted = Pm.resetAccountScoped(legacy, 222);
-  assert.ok(adopted.adopted);
-  assert.strictEqual(legacy.battleHistory.length, 1);
+  assert.strictEqual(adopted.adopted, false);
+  assert.deepStrictEqual(legacy.battleHistory, []);
   assert.strictEqual(legacy.careerFloor, null);
+  assert.ok(adopted.quarantined.includes('battleHistory'));
+  assert.strictEqual(
+    legacy.accountScopedQuarantine232.entries[0].fields.battleHistory[0].battles,
+    1,
+  );
 });
 
 test('п.3 averages: round-trip одной схемы, legacy читается, bundled не вытесняет live', () => {
