@@ -15,7 +15,7 @@ const SECRET_NAME_SRC =
   '|otp[-_]?code|pin[-_]?code|cpu[-_]?serial|mac[-_]?address|seed[-_]?phrase|verification[-_]?code' +
   '|signature|salt|client[-_]?assertion|webhook|authorization|pin|otp' +
   '|(?:sid|xsrf)(?:[-_]?(?:value|token|key|secret|code))?|magic[-_]?link|code[-_]?verifier|key[-_]?material|phone[-_]?number|passport[-_]?number|email[-_]?address' +
-  // П25CX-QX09: составное *key (mykey=) — как web; hotkey/monkey/keyboard в allowlist выше.
+  // П25CX-QX09: составное *key (mykey=) — ка
   '|[A-Za-z0-9_-]{1,64}key' +
   // П26DR-SR03/SR06/SR07/SR09: точные имена идентификаторов и ответа.
   '|player[-_]?id|user[-_]?id|install[-_]?id|security[-_]?answer|secret[-_]?answer|logname|uid' +
@@ -1555,16 +1555,16 @@ function scrubObjectInner230(value, liveSecrets, depth, seen) {
       const keyIsSecret =
         !idKey230 &&
         (/^environment[_-]?variables$/i.test(k) || // П24Q-1279: сырой env не в отчёт
-        secretKeyName230(k) ||
-        ZF_OBJECT_KEY_RE230.test(k) ||
-        DEVICE_KEY_NAME_RE.test(k) ||
-        PERSONAL_KEY_NAME_RE.test(k) ||
-        LX_OBJECT_KEY_RE.test(k) || // П28LX28-MA03
-        /^(?:auth|authorization|accessKey|key|bearer|signature|pin|otp|passphrase|passcode|csrf|hmac|mnemonic|recoveryCode|signingKey|encryptionKey|masterKey|sshKey|code|pair)$/i.test(
-          k,
-        ) ||
-        /(?:secret|token(?!Count$)|password|passwd|credential)/i.test(k) || // KX05-230
-        scrubText(k, liveSecrets) !== k);
+          secretKeyName230(k) ||
+          ZF_OBJECT_KEY_RE230.test(k) ||
+          DEVICE_KEY_NAME_RE.test(k) ||
+          PERSONAL_KEY_NAME_RE.test(k) ||
+          LX_OBJECT_KEY_RE.test(k) || // П28LX28-MA03
+          /^(?:auth|authorization|accessKey|key|bearer|signature|pin|otp|passphrase|passcode|csrf|hmac|mnemonic|recoveryCode|signingKey|encryptionKey|masterKey|sshKey|code|pair)$/i.test(
+            k,
+          ) ||
+          /(?:secret|token(?!Count$)|password|passwd|credential)/i.test(k) || // KX05-230
+          scrubText(k, liveSecrets) !== k);
       // EU23-230: rzucajacy getter degraduje pole, nie caly scrub.
       let v = '[скрыто]';
       if (!keyIsSecret) {
