@@ -459,7 +459,7 @@ Var SwapPhase ; Ф56Z: поименная фаза swap для fv_swap_failed/fv
   ${EndIf}
   System::Call 'kernel32::SetEnvironmentVariableW(w "BLITZ_HARDEN_DIR", w "$3")'
   ClearErrors
-  FileOpen $8 "$TEMP\blitz-harden-verify.ps1" w
+  FileOpen $8 "$3\blitz-harden-verify.ps1" w
   FileWrite $8 "$$ErrorActionPreference='Stop'$\r$\n"
   FileWrite $8 "try {$\r$\n"
   FileWrite $8 "  $$p=$$env:BLITZ_HARDEN_DIR$\r$\n"
@@ -482,7 +482,7 @@ Var SwapPhase ; Ф56Z: поименная фаза swap для fv_swap_failed/fv
   FileWrite $8 "} catch { Write-Output $$PSItem.Exception.Message; exit 20 }$\r$\n"
   FileClose $8
   ClearErrors
-  nsExec::ExecToStack '"$WINDIR\System32\WindowsPowerShell\v1.0\powershell.exe" -NoProfile -NonInteractive -ExecutionPolicy Bypass -File "$TEMP\blitz-harden-verify.ps1"'
+  nsExec::ExecToStack '"$WINDIR\System32\WindowsPowerShell\v1.0\powershell.exe" -NoProfile -NonInteractive -ExecutionPolicy Bypass -File "$3\blitz-harden-verify.ps1"'
   Pop $6
   Pop $7
   ${If} $6 == 0
@@ -491,6 +491,7 @@ Var SwapPhase ; Ф56Z: поименная фаза swap для fv_swap_failed/fv
     !insertmacro InstallerLogLine ${LABEL}_harden_deny "Проверка ACL папки $3 после icacls не пройдена: PowerShell код $6 (10=ACL не доверен, 20=ошибка проверки), установка в эту папку запрещена, вывод: $7"
   ${EndIf}
   ${LABEL}_harden_done:
+  Delete "$3\blitz-harden-verify.ps1"
 !macroend
 
 ; $0 = кандидат, $InSystemPF=1 только внутри системного Program

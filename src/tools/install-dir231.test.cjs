@@ -325,3 +325,11 @@ test('2.3.1: зеркало installer.nsi байт-в-байт как desktop (�
     'installer.nsi зеркала разошёлся с desktop',
   );
 });
+
+test('скрипт проверки ACL не пишется в TEMP и удаляется после', () => {
+  const nsi = fs.readFileSync(path.join(__dirname, '..', '..', 'installer.nsi'), 'utf8');
+  assert.ok(!nsi.includes('$TEMP\\blitz-harden-verify.ps1'), 'предсказуемый скрипт в TEMP запрещён');
+  assert.ok(nsi.includes('Delete "$3\\blitz-harden-verify.ps1"'), 'скрипт проверки удаляется');
+  const seeded = nsi.replace('$3\\blitz-harden-verify.ps1', '$TEMP\\blitz-harden-verify.ps1');
+  assert.ok(seeded.includes('$TEMP\\blitz-harden-verify.ps1'), 'seeded-мутация применилась');
+});
