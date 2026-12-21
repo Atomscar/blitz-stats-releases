@@ -6648,7 +6648,9 @@ function sesAvgDamageDeltaHtml(S){
     if (!Number.isFinite(before) || before < 0 || before > 30000) return '';
     var after = ses.avgDamage;
     var d = after - before;
-    return ' · Ср. урон сессии: ' + fmt(before) + ' → ' + fmt(after) + ' (' + (d >= 0 ? '+' : '') + fmt(d) + ')';
+    /* Дельта знаковая: fmt — форматтер счётчика, отрицательное печатает
+       прочерком, поэтому знак ставим сами, а в fmt уходит модуль. */
+    return ' · Ср. урон сессии: ' + fmt(before) + ' → ' + fmt(after) + ' (' + (d > 0 ? '+' : d < 0 ? '-' : '') + fmt(Math.abs(d)) + ')';
   } catch (e) { return ''; }
 }
 // 2.3.0 фронт AD: тренер сессии из payload main (v230.coachPlan +
