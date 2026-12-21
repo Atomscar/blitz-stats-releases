@@ -459,7 +459,30 @@ Var SwapPhase ; Ф56Z: поименная фаза swap для fv_swap_failed/fv
   ${EndIf}
   System::Call 'kernel32::SetEnvironmentVariableW(w "BLITZ_HARDEN_DIR", w "$3")'
   ClearErrors
-  nsExec::ExecToStack '"$WINDIR\System32\WindowsPowerShell\v1.0\powershell.exe" -NoProfile -NonInteractive -Command "try { $$p=$$env:BLITZ_HARDEN_DIR; $$acl2=Get-Acl -LiteralPath $$p; Write-Output ($$acl2.Owner); foreach ($$r in $$acl2.Access) { Write-Output ($$r.IdentityReference.Value + $\'|$\' + $$r.FileSystemRights + $\'|$\' + $$r.AccessControlType + $\'|$\' + $$r.PropagationFlags) }; $$mask=278 -bor 65536 -bor 262144 -bor 524288; $$ok=@($\'S-1-5-18$\',$\'S-1-5-32-544$\'); $$isOk={ param($$x) ($$ok -contains $$x) -or ($$x -like $\'S-1-5-80-*$\') -or ($$x -match $\'-(512|519)$$$\') }; try { $$owner=$$acl2.Owner.Translate([System.Security.Principal.SecurityIdentifier]).Value } catch { Write-Output ($$PSItem.Exception.Message); exit 20 }; if (-not (& $$isOk $$owner)) { exit 10 }; foreach ($$r in $$acl2.Access) { if ($$r.AccessControlType -ne $\'Allow$\') { continue }; if (([int]$$r.PropagationFlags -band 2) -ne 0) { continue }; if (([int]$$r.FileSystemRights -band $$mask) -eq 0) { continue }; try { $$sid=$$r.IdentityReference.Translate([System.Security.Principal.SecurityIdentifier]).Value } catch { Write-Output ($$PSItem.Exception.Message); exit 20 }; if (-not (& $$isOk $$sid)) { exit 10 } }; exit 0 } catch { Write-Output ($$PSItem.Exception.Message); exit 20 }"'
+  FileOpen $8 "$TEMP\blitz-harden-verify.ps1" w
+  FileWrite $8 "$$ErrorActionPreference='Stop'$\r$\n"
+  FileWrite $8 "try {$\r$\n"
+  FileWrite $8 "  $$p=$$env:BLITZ_HARDEN_DIR$\r$\n"
+  FileWrite $8 "  $$acl=Get-Acl -LiteralPath $$p$\r$\n"
+  FileWrite $8 "  Write-Output $$acl.Owner$\r$\n"
+  FileWrite $8 "  $$mask=278 -bor 65536 -bor 262144 -bor 524288$\r$\n"
+  FileWrite $8 "  $$ok=@('S-1-5-18','S-1-5-32-544')$\r$\n"
+  FileWrite $8 "  $$owner=$$acl.Owner.Translate([System.Security.Principal.SecurityIdentifier]).Value$\r$\n"
+  FileWrite $8 "  if ($$ok -notcontains $$owner) { exit 10 }$\r$\n"
+  FileWrite $8 "  foreach ($$r in $$acl.Access) {$\r$\n"
+  FileWrite $8 "    if ($$r.AccessControlType -ne 'Allow') { continue }$\r$\n"
+  FileWrite $8 "    if (([int]$$r.PropagationFlags -band 2) -ne 0) { continue }$\r$\n"
+  FileWrite $8 "    if (([int]$$r.FileSystemRights -band $$mask) -eq 0) { continue }$\r$\n"
+  FileWrite $8 "    $$sid=$$r.IdentityReference.Translate([System.Security.Principal.SecurityIdentifier]).Value$\r$\n"
+  FileWrite $8 "    if (($$ok -contains $$sid) -or ($$sid -like 'S-1-5-80-*') -or ($$sid -match '-(512|519)$$')) { continue }$\r$\n"
+  FileWrite $8 "    Write-Output $$sid$\r$\n"
+  FileWrite $8 "    exit 10$\r$\n"
+  FileWrite $8 "  }$\r$\n"
+  FileWrite $8 "  exit 0$\r$\n"
+  FileWrite $8 "} catch { Write-Output $$PSItem.Exception.Message; exit 20 }$\r$\n"
+  FileClose $8
+  ClearErrors
+  nsExec::ExecToStack '"$WINDIR\System32\WindowsPowerShell\v1.0\powershell.exe" -NoProfile -NonInteractive -ExecutionPolicy Bypass -File "$TEMP\blitz-harden-verify.ps1"'
   Pop $6
   Pop $7
   ${If} $6 == 0
