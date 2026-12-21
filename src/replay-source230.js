@@ -184,7 +184,7 @@ function contentHash(buffer) {
    аналитике (arenaId+владелец+регион); com каноничен в na. */
 function canonRegion230(v) {
   const t = typeof v === 'string' ? v.trim().toLowerCase() : '';
-  return t === 'com' ? 'na' : ['eu', 'na', 'asia'].includes(t) ? t : null;
+  return t === 'com' ? 'na' : ['eu', 'na', 'asia', 'ru'].includes(t) ? t : null; // П21REG ru — свой регион
 }
 function regionOfRec230(rec) {
   return (

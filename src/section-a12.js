@@ -430,17 +430,17 @@ const a12RefsEq = (a, b) =>
   a === b || (Array.isArray(a) && Array.isArray(b) && a.length === b.length && a.every((x, i) => x === b[i]));
 // П25DE-RL01: канон аккаунта как ownAccountFeed (0123/123 — один).
 // biome-ignore format: уплотнено (лимит модуля)
-function ownFeed230(feed, accountId) { const canon = (v) => (typeof v === 'number' && Number.isSafeInteger(v) && v > 0 ? 'n:' + v : typeof v === 'string' && /^\d+$/.test(v.trim()) && v.trim().replace(/^0+(?=\d)/, '') !== '0' ? 'n:' + v.trim().replace(/^0+(?=\d)/, '') : null);
+function ownFeed230(feed, accountId, region) { const canon = (v) => (typeof v === 'number' && Number.isSafeInteger(v) && v > 0 ? 'n:' + v : typeof v === 'string' && /^\d+$/.test(v.trim()) && v.trim().replace(/^0+(?=\d)/, '') !== '0' ? 'n:' + v.trim().replace(/^0+(?=\d)/, '') : null);
   if (accountId == null || accountId === '') return feed.slice();
-  const own = canon(accountId);
-  return own == null ? [] : feed.filter((r) => { if (!r || typeof r !== 'object') return false; const vals = ['accountId', 'account_id', 'ownerAccountId', 'owner_account_id'].map((k) => { try { return r[k]; } catch { return 'bad'; } }).filter((v) => v != null && v !== ''); if (!vals.length) return true; const cs = vals.map(canon); return cs.every((c) => c != null && c === own); }); } /* DH1814D16-ZGH03 */
+  const own = canon(accountId); const canonReg = (v) => { const t = typeof v === 'string' ? v.trim().toLowerCase() : ''; return t === 'com' ? 'na' : ['eu', 'na', 'asia', 'ru'].includes(t) ? t : null; }; const ownReg = canonReg(region); const regBad = region != null && !(typeof region === 'string' && region.trim() === '') && ownReg == null;
+  return own == null || regBad ? [] : feed.filter((r) => { if (!r || typeof r !== 'object') return false; const get = (k) => { try { return r[k]; } catch { return 'bad'; } }; const regs = ['region', 'ownerRegion', 'owner_region'].map(get).filter((v) => v != null && !(typeof v === 'string' && v.trim() === '')); const rc = regs.map(canonReg); if (rc.some((c) => c == null) || new Set(rc).size > 1 || (rc.length && ownReg && rc[0] !== ownReg)) return false; const vals = ['accountId', 'account_id', 'ownerAccountId', 'owner_account_id'].map(get).filter((v) => v != null && v !== ''); if (!vals.length) return true; const cs = vals.map(canon); return cs.every((c) => c != null && c === own); }); } /* П21REG пара номер+регион */
 // U06-230: хэши строк сигнатуры между getState, кап со сбросом.
 const a12StrHashCache = new Map();
 function a12State(input) {
   const o = input || {};
   // ПDH0859-WR02: быстрый путь того же входа — идентичности, не хэш состава.
   const memoKey = [
-    String(o.accountId == null ? '' : o.accountId),
+    String(o.accountId == null ? '' : o.accountId) + ':' + String(o.region || ''), // П21REG регион в ключе мемо
     o.sessionStartedAt || '',
     hashKeyValue(o.settings || {}),
     o.watcherStatus ? hashKeyValue(o.watcherStatus) : '',
@@ -464,7 +464,7 @@ function a12State(input) {
     } catch (_e) { return a12LastMemo.result; }
   }
   // П25DE-RL01: лента — только свой аккаунт (без accountId — свои).
-  const feed = ownFeed230(Array.isArray(o.replayFeed) ? o.replayFeed : [], o.accountId);
+  const feed = ownFeed230(Array.isArray(o.replayFeed) ? o.replayFeed : [], o.accountId, o.region); // П21REG
   let cacheKey = null;
   if (feed.length) {
     let sumDamage = 0;
@@ -477,7 +477,7 @@ function a12State(input) {
     }
     const battlesIn = Array.isArray(o.sessionBattles) ? o.sessionBattles : [];
     cacheKey = [
-      String(o.accountId == null ? '' : o.accountId), // П25DE-RL01 смена аккаунта — не чужой кэш
+      String(o.accountId == null ? '' : o.accountId) + ':' + String(o.region || ''), // П21REG смена пары — не чужой кэш
       feed.length,
       sumDamage,
       sumTs,

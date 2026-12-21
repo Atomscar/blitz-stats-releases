@@ -1,4 +1,4 @@
-// game-features-core.js — 2.3.0, распил порция 1: хелперы, NO_DATA, процентиль, динамика, карты/режимы; ядро перед родителем (лимит ≤550).
+// biome-ignore-all format: уплотнено (лимит строк модуля)
 ((root, factory) => {
   if (typeof module === 'object' && module.exports) module.exports = factory(root);
   else root.GameFeaturesCore = factory(root);
@@ -760,10 +760,15 @@
   }
   // biome-ignore format: уплотнено (лимит ядра ≤550 строк)
   var isBadRowRV = /* П29RV29-RV01/RV02/RV06 неизвестная комната/аномальный/будущий бой — не обычный бой карт/режимов */ (r) => { var n = (k) => { var v = r[k]; return typeof v === 'number' && Number.isFinite(v) ? v : isStr(v) && /^[+-]?(\d+(\.\d*)?|\.\d+)([eE][+-]?\d+)?$/.test(v.trim()) ? Number(v.trim()) : null; }; var roomId = n('roomTypeId'); if (((r.roomTypeId != null && r.roomTypeId !== '' && roomId == null) || (roomId != null && ![0, 1, 2, 4, 5, 7, 8, 22, 23, 24, 25, 26, 54].includes(roomId)) || (isStr(r.roomType) && /^Тип \d+$/.test(r.roomType.trim())))) return true; /* ПDH0126D16-TB04 */ var t = n('ts') != null ? n('ts') : n('at'); if (t == null && isStr(r.date)) { var dm = Date.parse(r.date); t = Number.isFinite(dm) ? dm : null; } if (t != null && (t < 100000000000 ? t * 1000 : t) > Date.now() + 3600000) return true; var caps = { damage: 50000, blocked: 50000, assisted: 50000, xp: 100000, baseXp: 100000, freeXp: 100000, credits: 10000000, creditsSpent: 10000000, consumablesCost: 10000000, repairCost: 10000000, ammoCost: 10000000, shots: 10000, hits: 10000, penetrations: 10000, hitpointsLeft: 10000, hitpointsMax: 10000, frags: 14 }; for (var k of Object.keys(caps)) { if (r[k] == null) continue; var v = n(k); if (v == null || !Number.isInteger(v) || v > caps[k] || (k === 'credits' ? v < -caps[k] : v < 0)) return true; } var sh = n('shots'); var hi = n('hits'); var pe = n('penetrations'); if ((sh != null && hi != null && hi > sh) || (hi != null && pe != null && pe > hi) || (sh != null && pe != null && pe > sh)) return true; if (r.accuracy != null && (typeof r.accuracy !== 'number' || !Number.isFinite(r.accuracy) || r.accuracy < 0 || r.accuracy > 100)) return true; if (r.survived != null && typeof r.survived !== 'boolean') return true; var hp = n('hitpointsLeft'); var hm = n('hitpointsMax'); if ((r.survived === true && hp === 0) || (r.survived === false && hp != null && hp > 0) || (hp != null && hm != null && hp > hm) || (hm != null && hm <= 0)) return true; /* ПDH0126D16-TB08 */ if (r.durationSecs != null) { var dv = n('durationSecs'); if (dv == null || !Number.isInteger(dv) || dv < 1 || dv > 3600) return true; } if (n('xp') != null && n('baseXp') != null && n('xp') < n('baseXp')) return true; for (var e of [['mastery', 0, 4], ['masteryDegree', 1, 4], ['spotted', 0, 14]]) { if (r[e[0]] == null || r[e[0]] === '') continue; var mv = n(e[0]); if (mv == null || !Number.isInteger(mv) || mv < e[1] || mv > e[2]) return true; } return r.win != null && typeof r.win !== 'boolean'; };
-  function computeMapModeStats(replays, accountId) {
-    // AV32: null/строки не бои. CA08-230: известный чужой accountId режется
-    // здесь (второй рубеж после ownAccountFeed); без accountId — старые свои.
-    var ownId = accountId && typeof accountId === 'object' ? accountId.accountId : accountId;
+  function computeMapModeStats(replays, accountId, region) {
+    // AV32: null/строки не бои. П21REG: второй рубеж — пара номер+регион
+    // (тот же номер чужого региона и без номера с чужим регионом режутся);
+    // без номера и без региона — legacy свои, как ownAccountFeed.
+    var ownId = accountId && typeof accountId === 'object' ? accountId.accountId ?? accountId.account_id : accountId;
+    var ownRegionRaw = region ?? (accountId && typeof accountId === 'object' ? accountId.region : null);
+    var canonReg = (v) => { var t = isStr(v) ? v.trim().toLowerCase() : ''; return t === 'com' ? 'na' : ['eu', 'na', 'asia', 'ru'].includes(t) ? t : null; };
+    var ownRegion = canonReg(ownRegionRaw); var ownRegionBad = ownRegionRaw != null && !(isStr(ownRegionRaw) && ownRegionRaw.trim() === '') && ownRegion == null;
+    var rowOwnerOk = (r) => { if (ownRegionBad) return false; var ids = ['accountId', 'account_id', 'ownerAccountId', 'owner_account_id'].map((k) => r[k]).filter((v) => v != null && v !== ''); var regs = ['region', 'ownerRegion', 'owner_region'].map((k) => r[k]).filter((v) => v != null && !(isStr(v) && v.trim() === '')); var rc = regs.map(canonReg); if (rc.some((c) => c == null) || new Set(rc).size > 1) return false; if (rc.length && ownRegion && rc[0] !== ownRegion) return false; if (ownId == null || ownId === '' || !ids.length) return true; var co = canonId(ownId); return co != null && ids.every((v) => canonId(v) === co); };
     var seenBattle = new Set();
     // П26DX-230 (TK05): конфликтный дубль arenaId исключается целиком.
     var conflictArena = new Set();
@@ -847,12 +852,7 @@
         var c = canonId(r.arenaId) == null ? null : arenaKeyYB(r);
         return c == null || !conflictArena.has(c);
       }) // ПDH0759D16-YB06
-      .filter((r) => {
-        if (ownId == null || r.accountId == null) return true;
-        var ca = canonId(r.accountId);
-        var co = canonId(ownId);
-        return ca != null && co != null ? ca === co : str(r.accountId).trim() === str(ownId).trim();
-      }) // П27GR-XO06 '0123'==123
+      .filter(rowOwnerOk) // П21REG пара номер+регион, '0123'==123
       // CA01-230: тренировка — не бой статистики карт, как isTraining.
       .filter(
         (r) =>

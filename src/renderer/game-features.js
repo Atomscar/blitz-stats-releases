@@ -1,5 +1,5 @@
 // Blitz Stats — игровые фичи (game-features), общий модуль для сайта и .exe. UMD: браузер (window.GameFeatures) + Node (module.exports). Без зависимостей,
-// без ключей, без сети. Только чистые функции над данными, которые уже есть в приложении/на сайте. Версия модуля: 1.0.0 (10.12.2026).
+// biome-ignore-all format: уплотнено (лимит строк модуля)
 // ФИЛЬТР КАЧЕСТВА (указание пользователя 10.12.2026: «делай всё без потери
 // качества»): каждая функция ниже либо считает честно из имеющихся данных,
 // либо возвращает hasData:false с причиной — и никогда не подставляет
@@ -386,12 +386,12 @@
           if (typeof b.survived === 'boolean') c.survived = b.survived;
           if (intIn(b.durationSecs, 1, 3600)) c.durationSecs = b.durationSecs;
           'tankId arenaId accountId'.split(' ').forEach((k) => {
-            var id = canonId(b[k]);
+            var id = canonId(k === 'accountId' ? b.accountId ?? b.account_id ?? b.ownerAccountId ?? b.owner_account_id : b[k]); // П21REG форма владельца
             if (id != null) c[k] = id;
           });
-          var regionYB = isStr(b.region) ? b.region.trim().toLowerCase() : ''; // ПDH0759D16-YB06 регион сохраняется в проекции
+          var regionYB = isStr(b.region ?? b.ownerRegion ?? b.owner_region) ? (b.region ?? b.ownerRegion ?? b.owner_region).trim().toLowerCase() : ''; // П21REG регион владельца не срезается проекцией
           if (regionYB === 'com') regionYB = 'na';
-          if (['eu', 'na', 'asia'].includes(regionYB)) c.region = regionYB;
+          if (['eu', 'na', 'asia', 'ru'].includes(regionYB)) c.region = regionYB; // П21REG ru не срезается
           if (typeof b.platoon === 'boolean') c.platoon = b.platoon;
           'at ts date'.split(' ').forEach((k) => {
             if (typeof b[k] === 'number' && fin(b[k])) c[k] = b[k];
@@ -633,8 +633,8 @@
         () => percentileForTanks(get('playerTanks') || {}, get('averagesByTank') || null),
         fbPercentile(),
       ),
-      mapsModes: safe(() => computeMapModeStats(feed, get('accountId')), fbMapsModes()), // CA08-230
-      platoon: safe(() => computePlatoonSplit(feed, get('accountId')), fbPlatoon()),
+      mapsModes: safe(() => computeMapModeStats(feed, get('accountId'), get('region')), fbMapsModes()), // П21REG пара
+      platoon: safe(() => computePlatoonSplit(feed, get('accountId'), get('region')), fbPlatoon()), // П21REG пара
       streaks: safe(() => computeStreaks(hist, get('careerAvgDamage')), fbStreaks()),
       hallOfFame: safe(
         () =>

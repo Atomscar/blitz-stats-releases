@@ -3,10 +3,11 @@
 // (cleanLastBattle/dataAgeMs/sessionRows/alerts) вынесен
 // дословно в фабрику ядра; родитель получает те же функции
 // (=== в его API, порядок ключей прежний), жизненный цикл
-// OBS/ротация/applySettings остались в родителе.
+// biome-ignore-all format: уплотнено (лимит строк модуля)
 const ObsOverlay = require('./obs-overlay.js');
 const { strictNum: num } = require('./strict-num230.js');
 const { safeGet, timeMs } = require('./wiring-diag230.js');
+const TankFilter229 = require('./renderer/tank-filter229.js'); // П21REG пара владельца ленты
 function isObj(v) {
   return !!v && typeof v === 'object' && !Array.isArray(v);
 }
@@ -243,7 +244,8 @@ function createObsRows230(deps) {
     // ПJ-СЕС230: нет сессии — нет тренерской «сессии» из старых реплеев.
     if (!hasStart) return [];
     const feedRaw = safeGet(s, 'replayFeed');
-    const feed = tailRows(feedRaw); // KW15-230
+    const accObs = safeGet(s, 'account');
+    const feed = TankFilter229.ownAccountFeed(tailRows(feedRaw), isObj(accObs) ? safeGet(accObs, 'account_id') : null, isObj(accObs) ? safeGet(accObs, 'region') : null); // П21REG чужая лента не тренерская сессия
     return dedupeSortRows(feed, (_at, _atRaw, r) => {
       const ms = timeMs(safeGet(r, 'ts'));
       return ms != null && ms >= started;

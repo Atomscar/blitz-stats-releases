@@ -1,9 +1,9 @@
 // Blitz Stats 2.2.8, П7 А12: тонкая проводка в main (watcher папки реплеев, автосброс сессии с архивом, состояние для UI). Логика цифр — в section-a12.js; здесь только владелец watcher'а и доступ к store через deps. main.js не растёт.
-
+// biome-ignore-all format: уплотнено (лимит строк модуля)
 const A12 = require('./section-a12.js');
 const A4 = require('./section-a4.js'); // ПCY07-230: stripSecrets для ленты
 const { strictIsoMs, strictCount } = require('./strict-num230.js');
-const { scrubErr: scrubLog } = require('./diagnostics-core2.js'); // Ф38-A дедуп, Ф39-A дом канона
+const { scrubErr: scrubLog } = require('./diagnostics-core2.js'); // Ф39-A канон дедупа Ф38
 
 function feedId(v) {
   // DH1504-IY05: одна канонизация arena id во всех путях ленты: '007', 7 и ' 7 ' — один бой; 0 и отрицательные — не идентичность.
@@ -47,7 +47,6 @@ function capInt(v, max) {
 function capSignedInt(v, max) {
   return Number.isSafeInteger(v) && v >= -max && v <= max ? v : null;
 }
-// JG28-230: секрет из ошибки в лог не едет, длина капается.
 // ПКАТЧ230: проглоченная ошибка считается в диагностике main
 // (__blitzNoteSwallowed), а не молчит; бросающий hook не роняет код.
 function noteSwallowed(e) {
@@ -89,7 +88,8 @@ function feedFingerprint(feed) {
       (Number(r.id) || 0) +
       (Number(r.arenaId) || 0) +
       (Number(r.damage) || 0) +
-      (Number(r.accountId) || 0) * 1000003 + // П25DE-RL02 аккаунт в отпечатке кэша
+      (Number(r.accountId) || 0) * 1000003 +
+      String(r.region || r.ownerRegion || '').split('').reduce((a, c) => a + c.charCodeAt(0), 0) * 917 + // П21REG регион в отпечатке
       (Number(r.frags) || 0) * 9176 +
       (Number(r.ts) || 0) / 1000 +
       (Array.isArray(r.players) ? r.players.length : 0);
@@ -125,8 +125,9 @@ function normalizeFeedUncached(feed) {
     if (id !== null && id !== '') {
       // П25DE-RL02: ключ дедупа с аккаунтом — один arena id двух
       // аккаунтов не схлопывается, точный дубль одного — по-прежнему один.
-      const acctRaw = idOrNull(src.accountId);
-      const dedupKey = String(id) + '|' + (acctRaw == null ? '' : String(acctRaw));
+      const acctRaw = idOrNull(src.accountId ?? src.account_id ?? src.ownerAccountId ?? src.owner_account_id);
+      const regRaw = [src.region, src.ownerRegion, src.owner_region].find((v) => v != null && String(v).trim() !== '');
+      const dedupKey = String(id) + '|' + (acctRaw == null ? '' : String(acctRaw)) + '|' + String(regRaw || '').trim().toLowerCase(); // П21REG
       if (seenIds.has(dedupKey)) continue;
       seenIds.add(dedupKey);
     }
@@ -146,7 +147,8 @@ function normalizeFeedUncached(feed) {
       name: cleanStr(src.name),
       tankType: cleanStr(src.tankType, 32),
       tier: capInt(src.tier, 11), // UP-H1-230: I-XI (Update 2.0), 12+ — null
-      accountId: idOrNull(src.accountId),
+      accountId: (() => { const vs = [src.accountId, src.account_id, src.ownerAccountId, src.owner_account_id].filter((v) => v != null && v !== ''); const cs = vs.map(idOrNull); return vs.length && cs.some((c) => c == null || c !== cs[0]) ? 0 : cs[0] ?? null; })(), // П21REG конфликт форм — карантин
+      region: (() => { const vs = [src.region, src.ownerRegion, src.owner_region].filter((v) => v != null && String(v).trim() !== ''); const cs = vs.map((v) => { const t = String(v).trim().toLowerCase(); return t === 'com' ? 'na' : ['eu', 'na', 'asia', 'ru'].includes(t) ? t : null; }); return vs.length && (cs.some((c) => c == null) || new Set(cs).size > 1) ? 'bad' : cs[0] ?? null; })(), // П21REG регион не срезается
       damage: capInt(src.damage, 100000),
       assisted: capInt(src.assisted, 100000),
       blocked: capInt(src.blocked, 100000),
@@ -522,8 +524,9 @@ function createA12(deps) {
         ? String(accountIdRaw).trim()
         : '';
     // П25DE-RL01: последний бой для клан-тега — из своей ленты, не чужой.
+    const myRegion = safeField(account, 'region');
     const ownFeed = myId
-      ? feed.filter((r) => r.accountId == null || String(r.accountId) === myId)
+      ? feed.filter((r) => (r.accountId == null || String(r.accountId) === myId) && (!r.region || r.region === String(myRegion || '').trim().toLowerCase().replace(/^com$/, 'na'))) // П21REG пара
       : feed;
     const last = ownFeed.length
       ? ownFeed.slice().sort((a, b) => (b.ts || 0) - (a.ts || 0))[0]
@@ -552,7 +555,7 @@ function createA12(deps) {
       settings: safeField(store, 'settings'),
       watcherStatus,
       replayFeed: feed,
-      accountId: myId || null, // П25DE-RL01 фильтр ленты в a12State
+      accountId: myId || null, region: safeField(account, 'region') || null, // П21REG пара в a12State
       session: (() => {
         // GR07-230: throw sessionStats не роняет state()
         try {
