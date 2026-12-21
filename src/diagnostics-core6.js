@@ -336,7 +336,9 @@ async function runChecksWgToUi(ctx) {
         'ok',
         'Пробный режим — осталось ' +
           (typeof lic.trialRemainingText === 'string' &&
-          /^(?:—|0 дней|\d{1,3} (?:день|дня|дней|час|часа|часов))$/.test(lic.trialRemainingText)
+          /^(?:—|0 дней|меньше часа|\d{1,3} (?:день|дня|дней|час|часа|часов))$/.test(
+            lic.trialRemainingText,
+          )
             ? lic.trialRemainingText /* DH2334D16-ZKM04 только формат formatDaysLeft; DH1529D16-ZET08 часы, не ceil-дни */
             : lic.trialDaysLeft + ' дн.') +
           ' полного доступа.',

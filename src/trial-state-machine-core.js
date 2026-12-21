@@ -564,13 +564,15 @@ function formatDaysLeft(daysLeft) {
   // П28LI28 (LL07): неизвестный/абсурдный остаток срок не обещает; П28NK28 (NK01): ceil капится TRIAL_DAYS.
   if (!Number.isFinite(daysLeft) || daysLeft > TRIAL_DAYS + 0.5) return '—';
   if (daysLeft <= 0) return '0 дней';
+  // 232: подпись не обещает больше фактического остатка — округление
+  // вниз: 2,5 дня — «2 дня», не «3 дня»; меньше часа — честно
+  // «меньше часа», не выдуманный «1 час».
   if (daysLeft >= 1) {
-    const d = Math.min(Math.ceil(daysLeft), TRIAL_DAYS); // NK01: скос +11ч не обещает 4-й день
+    const d = Math.min(Math.floor(daysLeft), TRIAL_DAYS); // NK01: скос +11ч не обещает 4-й день
     return `${d} ${pluralRu(d, 'день', 'дня', 'дней')}`;
   }
-  const hours = Math.max(1, Math.ceil(daysLeft * 24));
-  // ПЛОК4-230: 0,99 дня — это «1 день», а не «24 часа».
-  if (hours >= 24) return '1 день';
+  const hours = Math.floor(daysLeft * 24);
+  if (hours < 1) return 'меньше часа';
   return `${hours} ${pluralRu(hours, 'час', 'часа', 'часов')}`;
 }
 function statusText(state, daysLeft, detail) {

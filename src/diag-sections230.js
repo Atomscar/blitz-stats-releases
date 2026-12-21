@@ -337,7 +337,9 @@ function licenceSection(lic) {
     if (lic.keySaved === true || d === 0 || (d != null && d > 3)) status = 'warn'; // П28NW28-NW02 неправдоподобный остаток активного триала — warn, как IF06
     const remTextZET =
       typeof lic.trialRemainingText === 'string' &&
-      /^(?:—|0 дней|\d{1,3} (?:день|дня|дней|час|часа|часов))$/.test(lic.trialRemainingText)
+      /^(?:—|0 дней|меньше часа|\d{1,3} (?:день|дня|дней|час|часа|часов))$/.test(
+        lic.trialRemainingText,
+      )
         ? lic.trialRemainingText
         : null; /* DH2334D16-ZKM04 только формат formatDaysLeft, свободный текст не печатается; DH1529D16-ZET08 часы, не ceil-дни */
     parts.push(

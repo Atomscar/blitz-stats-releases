@@ -136,7 +136,7 @@ function formatLicenseRemaining(expiresAtMs, nowMs) {
   const dateText = new Date(expiresAt).toLocaleDateString('ru-RU');
   // П23AV-EA04: ровно момент истечения — уже истёк, как проверка токена (>=).
   if (now >= expiresAt) return { kind: 'expired', daysLeft: 0, expiresAt, dateText };
-  const daysLeft = Math.max(0, Math.ceil((expiresAt - now) / DAY_MS)); // DH0814D16-ZD06 подпись не капится 3660 против даты; кап контракта — daysLeftUntil
+  const daysLeft = Math.max(0, Math.floor((expiresAt - now) / DAY_MS)); // 232: подпись «Осталось X дн.» не обещает больше фактического остатка (2,5 дня — 2, не 3); DH0814D16-ZD06 не капится 3660 против даты; числовой контракт доступа — daysLeftUntil
   const sameDay = new Date(expiresAt).toDateString() === new Date(now).toDateString();
   if (sameDay) return { kind: 'expires_today', daysLeft, expiresAt, dateText };
   return { kind: 'active', daysLeft, expiresAt, dateText };
