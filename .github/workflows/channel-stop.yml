@@ -1,0 +1,67 @@
+name: Channel stop (stagingPercentage 0)
+
+# Аварийная остановка раздачи текущей версии канала по приказу
+# владельца: stagingPercentage: 0 в подписанном latest.yml.
+# Клиент (main.js) при stagingPercentage=0 блокирует скачивание,
+# включая ручное; electron-updater гейтит тем же полем.
+# Релиз, теги и ассеты не трогаются. Возобновление — публикацией
+# канала следующей версии штатным build-release.
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'channel-stop-request.txt'
+      - '.github/workflows/channel-stop.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: channel-stop
+  cancel-in-progress: false
+
+jobs:
+  stop:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: true
+          fetch-depth: 0
+          ref: main
+
+      - name: Set stagingPercentage 0 in latest.yml
+        run: |
+          set -euo pipefail
+          test -s latest.yml
+          if grep -qE '^stagingPercentage:' latest.yml; then
+            sed -i -E 's/^stagingPercentage:.*/stagingPercentage: 0/' latest.yml
+          else
+            printf 'stagingPercentage: 0\n' >> latest.yml
+          fi
+          grep -E '^(version|stagingPercentage):' latest.yml
+
+      - name: Sign latest.yml
+        env:
+          BLITZ_CHANNEL_SIGNING_KEY: ${{ secrets.BLITZ_CHANNEL_SIGNING_KEY }}
+        run: |
+          set -euo pipefail
+          test -n "${BLITZ_CHANNEL_SIGNING_KEY:-}" || { echo "::error::нет секрета BLITZ_CHANNEL_SIGNING_KEY — остановка без подписи запрещена"; exit 1; }
+          node src/tools/sign-latest-yml.js --latest-yml latest.yml --out latest.yml.sig
+          test -s latest.yml.sig
+
+      - name: Commit stopped channel
+        run: |
+          set -euo pipefail
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add latest.yml latest.yml.sig
+          if git diff --cached --quiet; then
+            echo "Канал уже остановлен, изменений нет."
+            exit 0
+          fi
+          git commit -m "channel: stop rollout (stagingPercentage 0) по приказу владельца"
+          git push origin main
