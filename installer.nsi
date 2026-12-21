@@ -1922,7 +1922,7 @@ Function CheckAppRunning
     ; доказывает: найденный образ и ошибка — 20, нет образа — 0.
     System::Call 'kernel32::SetEnvironmentVariableW(w "BLITZ_TASKLIST_EXE", w "$WINDIR\System32\tasklist.exe")'
     ClearErrors
-    nsExec::ExecToStack '"$WINDIR\System32\WindowsPowerShell\v1.0\powershell.exe" -NoProfile -NonInteractive -Command "$$j=Start-Job -ScriptBlock { try { $$o=& $$env:BLITZ_TASKLIST_EXE /FI $\'IMAGENAME eq Blitz Stats.exe$\' /NH; if ($$LASTEXITCODE -ne 0) {return 20}; if ($$o -match $\'^Blitz Stats\.exe$\') {return 20} else {return 0} } catch {return 20} }; if (Wait-Job $$j -Timeout 4) { $$a=Receive-Job $$j; if ($$null -eq $$a) {exit 20}; exit $$a } else { Stop-Job $$j -Force; exit 20 }"'
+    nsExec::ExecToStack '"$WINDIR\System32\WindowsPowerShell\v1.0\powershell.exe" -NoProfile -NonInteractive -Command "$$j=Start-Job -ScriptBlock { try { $$o=& $$env:BLITZ_TASKLIST_EXE /FI $\'IMAGENAME eq Blitz Stats.exe$\' /NH; if ($$LASTEXITCODE -ne 0) {return 20}; if ($$o -match $\'^Blitz Stats\.exe\s+\d+\s\') {return 20} else {return 0} } catch {return 20} }; if (Wait-Job $$j -Timeout 4) { $$a=Receive-Job $$j; if ($$null -eq $$a) {exit 20}; exit $$a } else { Stop-Job $$j -Force; exit 20 }"'
     Pop $0
     Pop $1
     !insertmacro InstallerLogLine fv_check_fallback "Проверка запущенного приложения (CheckAppRunning): fallback tasklist код $0 (0=образа нет, прочее=не доказано)"
@@ -1969,7 +1969,7 @@ Function un.CheckAppRunning
     ; доказывает: найденный образ и ошибка — 20, нет образа — 0.
     System::Call 'kernel32::SetEnvironmentVariableW(w "BLITZ_TASKLIST_EXE", w "$WINDIR\System32\tasklist.exe")'
     ClearErrors
-    nsExec::ExecToStack '"$WINDIR\System32\WindowsPowerShell\v1.0\powershell.exe" -NoProfile -NonInteractive -Command "$$j=Start-Job -ScriptBlock { try { $$o=& $$env:BLITZ_TASKLIST_EXE /FI $\'IMAGENAME eq Blitz Stats.exe$\' /NH; if ($$LASTEXITCODE -ne 0) {return 20}; if ($$o -match $\'^Blitz Stats\.exe$\') {return 20} else {return 0} } catch {return 20} }; if (Wait-Job $$j -Timeout 4) { $$a=Receive-Job $$j; if ($$null -eq $$a) {exit 20}; exit $$a } else { Stop-Job $$j -Force; exit 20 }"'
+    nsExec::ExecToStack '"$WINDIR\System32\WindowsPowerShell\v1.0\powershell.exe" -NoProfile -NonInteractive -Command "$$j=Start-Job -ScriptBlock { try { $$o=& $$env:BLITZ_TASKLIST_EXE /FI $\'IMAGENAME eq Blitz Stats.exe$\' /NH; if ($$LASTEXITCODE -ne 0) {return 20}; if ($$o -match $\'^Blitz Stats\.exe\s+\d+\s\') {return 20} else {return 0} } catch {return 20} }; if (Wait-Job $$j -Timeout 4) { $$a=Receive-Job $$j; if ($$null -eq $$a) {exit 20}; exit $$a } else { Stop-Job $$j -Force; exit 20 }"'
     Pop $0
     Pop $1
     !insertmacro InstallerLogLine fv_un_check_fallback "Проверка запущенного приложения (un.CheckAppRunning): fallback tasklist код $0 (0=образа нет, прочее=не доказано)"
