@@ -1119,6 +1119,8 @@ Function CheckInstalledVersion
 FunctionEnd
 
 Var PrevFound
+Var PrevRegisteredDir ; живая зарегистрированная прежняя папка (exe на месте), даже если страж её не принял
+Var PrevRegisteredSource ; HKLM/HKCU: куст PrevRegisteredDir
 Var PrevTrusted ; DH2146D16-ZJF01 результат IsTrustedPrevDir
 Var CmdInstDir
 Var CmdInstDirExplicit
@@ -1143,9 +1145,23 @@ Function TryPrevDir
   ; папки запрещены для любого яруса), затем exe+маркер, затем ACL:
   ; строгий ACL — любой куст; ACL не доверен — только HKLM (запись
   ; elevated-установщика) с обязательным ужесточением при установке.
+  ; Тихий переезд (QC 21 Dec 2026 14:02 CET): живая зарегистрированная
+  ; копия записывается поименно до любого отказа стража, чтобы тихий
+  ; OTA//S при непринятой прежней папке не переезжал молча в
+  ; C:\Program Files с сиротой на прежнем диске (GuardSilentMove).
+  ${If} $PrevRegisteredDir == ""
+  ${AndIf} ${FileExists} "$0\Blitz Stats.exe"
+    StrCpy $PrevRegisteredDir $0
+    StrCpy $PrevRegisteredSource $PrevDirSource
+  ${EndIf}
   Call IsSafeInstDirStructural
   ${If} $SafeDir == 0
     Return
+  ${EndIf}
+  ; Каноничный вид того же живого кандидата после структурной проверки.
+  ${If} ${FileExists} "$0\Blitz Stats.exe"
+    StrCpy $PrevRegisteredDir $0
+    StrCpy $PrevRegisteredSource $PrevDirSource
   ${EndIf}
   IfFileExists "$0\Blitz Stats.exe" 0 try_prev_done
   IfFileExists "$0\.blitz-stats-install" 0 try_prev_legacy
@@ -1489,6 +1505,64 @@ Function WriteUpdateAttemptMarker
   StrCpy $R7 $INSTDIR
   Call WriteUpdateAttemptMarkerTo
 FunctionEnd
+; Тихий переезд (QC 21 Dec 2026 14:02 CET): прежняя регистрация есть
+; и exe на месте, но страж папку не принял (HKCU вне системного
+; Program Files при недоверенном ACL, битый/отсутствующий маркер),
+; PrevFound=0 и $INSTDIR остался папкой по умолчанию. Тихий OTA//S
+; без явного /D= обязан остановиться честно, а не молча ставиться в
+; C:\Program Files, оставляя сироту старой версии на прежнем диске
+; без согласия владельца. GUI-страница папки и явный /D= — согласие
+; пользователя, страж их не трогает. HKCU-безопасность не ослаблена:
+; недоверенная папка по-прежнему не принимается, просто исход честный.
+; Перезапуск — только доверенная прежняя копия ($PrevRelaunchDir уже
+; прошёл IsTrustedPrevDir), недоверенный exe elevated-установщик не
+; запускает: прежняя копия нетронута, владелец откроет её сам.
+Function GuardSilentMove
+  ${If} $PrevFound == 1
+    Return
+  ${EndIf}
+  ${If} $CmdInstDirExplicit == 1
+    Return
+  ${EndIf}
+  ${If} $PrevRegisteredDir == ""
+    Return
+  ${EndIf}
+  IfSilent silent_move_check
+    Return
+  silent_move_check:
+  ; Та же папка, что зарегистрирована (без завершающего слеша), —
+  ; не переезд: установка поверх той же папки решает страж секции.
+  StrCpy $1 $PrevRegisteredDir
+  StrLen $2 $1
+  IntOp $2 $2 - 1
+  StrCpy $3 $1 1 $2
+  ${If} $3 == "\"
+    StrCpy $1 $1 $2
+  ${EndIf}
+  StrCpy $4 $INSTDIR
+  StrLen $2 $4
+  IntOp $2 $2 - 1
+  StrCpy $3 $4 1 $2
+  ${If} $3 == "\"
+    StrCpy $4 $4 $2
+  ${EndIf}
+  ${If} $1 == $4
+    Return
+  ${EndIf}
+  MessageBox MB_OK|MB_ICONSTOP "$(MsgSilentMoveRefused)" /SD IDOK
+  StrCpy $R9 "failed"
+  StrCpy $R8 "2"
+  StrCpy $R7 $PrevRegisteredDir
+  Call WriteUpdateAttemptMarkerTo
+  ${If} $OtaUpdated == 1
+  ${AndIf} $PrevRelaunchDir != ""
+    IfFileExists "$PrevRelaunchDir\${APPNAME}.exe" 0 +2
+      Exec '"$WINDIR\explorer.exe" "$PrevRelaunchDir\${APPNAME}.exe"'
+  ${EndIf}
+  !insertmacro InstallerLogLine fv_silent_move_refused "Отказ установщика: тихая установка не переезжает молча из зарегистрированной папки $PrevRegisteredDir (куст $PrevRegisteredSource, страж её не принял) в $INSTDIR, прежняя версия не тронута, exit 2"
+  SetErrorLevel 2
+  Abort
+FunctionEnd
 Function .onInstSuccess
   !insertmacro InstallerLogLine fv_success "Установка ${VERSION} завершена успешно: INSTDIR=$INSTDIR"
   ; П28LE28-LE02: провал обязательного перезапуска не переписывается
@@ -1750,6 +1824,8 @@ Var InstallerMutexHandle
 Function .onInit
   !insertmacro AcquireInstallerMutex
   StrCpy $PrevFound 0
+  StrCpy $PrevRegisteredDir ""
+  StrCpy $PrevRegisteredSource ""
   StrCpy $SafeDirAclMode 0
   StrCpy $PrevDirSource ""
   StrCpy $TrustedPrevSource ""
@@ -2033,6 +2109,8 @@ Function .onInit
     StrCpy $INSTDIR $CmdInstDir
     StrCpy $PrevFound 0
   ${EndIf}
+  ; Тихий переезд: страж до страниц и секции (вторая линия — секция).
+  Call GuardSilentMove
   ; П25DF-RL01: снимок прежнего ярлыка и прежней версии — в .onInit ДО
   ; страниц: предвыбор страницы по прежнему состоянию, а не всегда «вкл»;
   ; OTA/тихая установка (страница не показана) сохраняют этот предвыбор,
@@ -2088,6 +2166,9 @@ LangString MsgFinishRun ${LANG_UKRAINIAN} "Запустити Blitz Stats" ; П2
 LangString MsgSafeDir ${LANG_RUSSIAN} "Недопустимая папка установки: $INSTDIR (причина: $SafeDirReason). Выберите папку не в корне диска и не в профиле пользователя, без junction/симлинков, например C:\\Program Files\\Blitz Stats или E:\\Blitz-Stats."
 LangString MsgSafeDir ${LANG_ENGLISH} "Invalid install folder: $INSTDIR (reason: $SafeDirReason). Choose a folder that is not a drive root or a user profile and has no junctions/symlinks, for example C:\\Program Files\\Blitz Stats or E:\\Blitz-Stats."
 LangString MsgSafeDir ${LANG_UKRAINIAN} "Неприпустима папка встановлення: $INSTDIR (причина: $SafeDirReason). Виберіть папку не в корені диска і не в профілі користувача, без junction/симлінків, наприклад C:\\Program Files\\Blitz Stats або E:\\Blitz-Stats." ; П29PS29-PS07
+LangString MsgSilentMoveRefused ${LANG_RUSSIAN} "Обновление остановлено: прежняя версия Blitz Stats зарегистрирована в папке $PrevRegisteredDir, но установщик не может доверять этой папке, а молча переносить установку в $INSTDIR без вашего согласия нельзя. Прежняя версия не тронута. Запустите установщик вручную и выберите папку сами."
+LangString MsgSilentMoveRefused ${LANG_ENGLISH} "Update stopped: the previous Blitz Stats version is registered in $PrevRegisteredDir, but setup cannot trust that folder, and silently moving the installation to $INSTDIR without your consent is not allowed. The previous version is untouched. Run setup manually and choose the folder yourself."
+LangString MsgSilentMoveRefused ${LANG_UKRAINIAN} "Оновлення зупинено: попередня версія Blitz Stats зареєстрована в папці $PrevRegisteredDir, але встановлювач не може довіряти цій папці, а мовчки переносити встановлення в $INSTDIR без вашої згоди не можна. Попередню версію не зачеплено. Запустіть встановлювач вручну і виберіть папку самі."
 LangString MsgDirTop ${LANG_RUSSIAN} "Выберите папку установки. Можно на любом диске, например E:\\Blitz-Stats или E:\\Program Files\\Blitz Stats: установщик сам защитит папку (владелец Administrators, обычным пользователям только чтение). Недопустимы: корень диска, папка профиля пользователя, junction/симлинк, системные папки и слишком длинные пути — кнопка «Далее» останется неактивной, пока папка не станет допустимой."
 LangString MsgDirTop ${LANG_ENGLISH} "Choose the install folder. Any drive is allowed, for example E:\\Blitz-Stats or E:\\Program Files\\Blitz Stats: setup will protect the folder itself (owner Administrators, standard users read-only). Not allowed: a drive root, a user-profile folder, junctions/symlinks, system folders and over-long paths — Next stays disabled until the folder is valid."
 LangString MsgDirTop ${LANG_UKRAINIAN} "Виберіть папку встановлення. Можна на будь-якому диску, наприклад E:\\Blitz-Stats або E:\\Program Files\\Blitz Stats: встановлювач сам захистить папку (власник Administrators, звичайним користувачам лише читання). Неприпустимі: корінь диска, папка профілю користувача, junction/симлінк, системні папки та задовгі шляхи — кнопка «Далі» лишиться неактивною, поки папка не стане допустимою."
@@ -3023,6 +3104,10 @@ FunctionEnd
 !macroend
 Section "Install"
   !insertmacro InstallerLogLine fv_section_start "Секция Install начата: INSTDIR=$INSTDIR, admin=$InstallerAdmin"
+  ; Тихий переезд: вторая линия стража в самой секции — тихий OTA//S
+  ; при живой непринятой прежней папке не ставится молча в папку по
+  ; умолчанию (QC 21 Dec 2026 14:02 CET).
+  Call GuardSilentMove
   ; ПDT3-230: прежняя версия для отката реестра + место под staging:
   ; пик = старая папка + staging (2 копии), NSIS считает одну File-копию.
   ReadRegStr $PrevDisplayVersion HKLM "${UNINST_KEY}" "DisplayVersion"

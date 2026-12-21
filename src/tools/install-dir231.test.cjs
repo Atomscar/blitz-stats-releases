@@ -131,6 +131,56 @@ function assertInstallDirRepair(src) {
   assert.match(dirTopRu[1], /junction/);
   // MsgSafeDir называет причину поименно на всех языках.
   assert.equal((src.match(/LangString MsgSafeDir [^\n]*\$SafeDirReason/g) || []).length, 3);
+
+  // Тихий переезд (QC 21 Dec 2026 14:02 CET): живая зарегистрированная
+  // копия, не принятая стражем TryPrevDir (HKCU недоверенный ACL,
+  // битый маркер), при тихом OTA//S без явного /D= не должна молча
+  // переезжать в C:\Program Files с сиротой на прежнем диске.
+  assert.match(src, /Var PrevRegisteredDir/);
+  assert.match(src, /Var PrevRegisteredSource/);
+  // TryPrevDir записывает живого кандидата до структурного отказа и
+  // канонично после него, с кустом поименно.
+  assert.match(
+    tryPrev,
+    /\$PrevRegisteredDir == ""[\s\S]*?FileExists\} "\$0\\Blitz Stats\.exe"[\s\S]*?StrCpy \$PrevRegisteredDir \$0[\s\S]*?StrCpy \$PrevRegisteredSource \$PrevDirSource[\s\S]*?Call IsSafeInstDirStructural/,
+  );
+  assert.match(
+    tryPrev,
+    /Call IsSafeInstDirStructural[\s\S]*?FileExists\} "\$0\\Blitz Stats\.exe"[\s\S]*?StrCpy \$PrevRegisteredDir \$0/,
+  );
+  const guard = fnBody(src, 'GuardSilentMove');
+  // Страж только для тихого пути без принятой прежней папки и без
+  // явного /D=: GUI-страница папки и явный путь — согласие пользователя.
+  assert.match(guard, /\$PrevFound == 1/);
+  assert.match(guard, /\$CmdInstDirExplicit == 1/);
+  assert.match(guard, /\$PrevRegisteredDir == ""/);
+  assert.match(guard, /IfSilent silent_move_check/);
+  // Та же папка, что зарегистрирована, — не переезд.
+  assert.match(guard, /\$1 == \$4/);
+  // Честный исход: сообщение одним языком, маркер попытки failed,
+  // перезапуск только доверенной прежней копии, лог поименно, Abort.
+  assert.match(guard, /MsgSilentMoveRefused/);
+  assert.match(guard, /StrCpy \$R9 "failed"[\s\S]*?Call WriteUpdateAttemptMarkerTo/);
+  assert.match(guard, /\$PrevRelaunchDir != ""[\s\S]*?explorer\.exe/);
+  assert.match(guard, /fv_silent_move_refused/);
+  assert.match(guard, /SetErrorLevel 2\n {2}Abort/);
+  // HKCU-безопасность не ослаблена ради ремонта: недоверенный HKCU
+  // по-прежнему не принимается в TryPrevDir (мутация 3 ниже).
+  // Страж стоит и в .onInit (до страниц), и в секции Install
+  // (вторая линия, класс закрыт полным sweep, а не одной точкой).
+  const onInit = fnBody(src, '.onInit');
+  assert.match(onInit, /Call GuardSilentMove/);
+  assert.ok(
+    onInit.indexOf('Call GuardSilentMove') > onInit.indexOf('CmdInstDirExplicit == 1'),
+    'страж в .onInit обязан быть после поиска прежней папки и /D=',
+  );
+  const sectionStart = src.indexOf('Section "Install"');
+  assert.ok(sectionStart > 0, 'нет секции Install');
+  const sectionHead = src.slice(sectionStart, sectionStart + 600);
+  assert.match(sectionHead, /Call GuardSilentMove/);
+  for (const lang of ['LANG_RUSSIAN', 'LANG_ENGLISH', 'LANG_UKRAINIAN']) {
+    assert.match(src, new RegExp(`LangString MsgSilentMoveRefused \\$\\{${lang}\\}`));
+  }
 }
 
 test('2.3.1: прежняя папка на несистемном диске, ярусы доверия, ужесточение ACL', () => {
@@ -158,6 +208,18 @@ test('2.3.1 seeded: старый отказ (строгий ACL в TryPrevDir/с
   const mutated3 = installer.replace('$PrevDirSource == "HKLM"', '$PrevDirSource != ""');
   assert.notEqual(mutated3, installer, 'seeded-мутация 3 не применилась');
   assert.throws(() => assertInstallDirRepair(mutated3));
+  // Мутация 4: убрать стража тихого переезда из секции Install
+  // (вернуть молчаливый переезд на C: при непринятой прежней папке).
+  const mutated4 = installer.replace(
+    /(fv_section_start[\s\S]*?\n) {2}Call GuardSilentMove[^\n]*/,
+    '$1  ; seeded: без GuardSilentMove в секции',
+  );
+  assert.notEqual(mutated4, installer, 'seeded-мутация 4 не применилась');
+  assert.throws(() => assertInstallDirRepair(mutated4));
+  // Мутация 5: страж без проверки тишины блокировал бы GUI-выбор папки.
+  const mutated5 = installer.replace('IfSilent silent_move_check', 'Goto silent_move_check');
+  assert.notEqual(mutated5, installer, 'seeded-мутация 5 не применилась');
+  assert.throws(() => assertInstallDirRepair(mutated5));
 });
 
 test('2.3.1: зеркало installer.nsi байт-в-байт как desktop (кроме src/)', () => {
