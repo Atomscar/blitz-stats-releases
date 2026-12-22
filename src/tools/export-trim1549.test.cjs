@@ -9,6 +9,7 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
+const os = require('node:os');
 const path = require('node:path');
 
 const RENDERER = path.join(__dirname, '..', 'renderer');
@@ -65,8 +66,17 @@ function checkMutant(mutate, label) {
   const src = fs.readFileSync(P1_PATH, 'utf8');
   const mutated = mutate(src);
   assert.notEqual(mutated, src, `мутация «${label}» не применилась`);
-  const mutantPath = path.join(RENDERER, `.mutant-export-trim1549-${process.pid}.js`);
-  fs.writeFileSync(mutantPath, mutated);
+  // Мутант только во временном каталоге: файл в дереве renderer
+  // гоняется с параллельными тестами, сканирующими дерево
+  // (pack-completeness падал ENOENT, когда мутант удалялся).
+  const mutantPath = path.join(
+    os.tmpdir(),
+    `blitz-mutant-export-trim1549-${process.pid}.js`,
+  );
+  fs.writeFileSync(
+    mutantPath,
+    mutated.replaceAll("require('./p1-features-", `require('${RENDERER}/p1-features-`),
+  );
   try {
     assert.throws(
       () => check(require(mutantPath)),

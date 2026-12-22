@@ -49,3 +49,6 @@ jobs:
           gh workflow run build-release.yml --repo "${GITHUB_REPOSITORY}" \
             --ref main -f tag=v2.3.3
           echo "Build & release запущен для v2.3.3"
+# Повторный запуск 22 Dec 2026: первый Build упал на gate из-за
+# гонки мутанта export-trim с pack-completeness в CI; мутант убран
+# во временный каталог, тег честно пересувается до публикации.
