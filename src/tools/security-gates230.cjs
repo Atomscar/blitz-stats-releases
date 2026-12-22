@@ -169,6 +169,10 @@ checkAllowlist('.github/deprecated-allowlist.json', deprecatedNeeded, 'deprecate
 if (fs.existsSync(path.join(root, 'openapi.json'))) {
   const oa = readJson('openapi.json');
   if (!oa?.paths || !Object.keys(oa.paths).length) fail('openapi.json: нет paths');
+} else {
+  // QC 23:32 CET: отсутствие корневого openapi.json — красный
+  // поименно, а не тихий пропуск при «SKIP не зелёный».
+  fail('openapi.json: нет корневого openapi.json (SKIP не зелёный)');
 }
 
 // 6. Wrangler: в [vars] нет секретоподобных ключей (ПСЕК9).

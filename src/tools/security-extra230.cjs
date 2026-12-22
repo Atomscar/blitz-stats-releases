@@ -576,7 +576,9 @@ else if (cmd === 'all-local') {
   cmdCiRuntime(root);
   if (walk(root, ['main.js'], []).length) cmdElectron(root);
   if (walk(root, ['wrangler.toml'], []).length) cmdWrangler(root);
-  if (fs.existsSync(path.join(root, 'dast'))) cmdDast(root);
+  // QC 23:32 CET: dast безусловный — отсутствующие dast/ и
+  // openapi.json краснеют поименно, тихий пропуск запрещён.
+  cmdDast(root);
 } else {
   console.error(
     'usage: security-extra230.cjs artifact|html-taint|wrangler|licenses|regex|electron|dast|dast-target|ci-runtime|scancode|all-local [root]',
