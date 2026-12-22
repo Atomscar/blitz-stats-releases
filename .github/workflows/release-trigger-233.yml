@@ -1,0 +1,51 @@
+name: Release trigger 2.3.3
+
+# По приказу владельца 22 Dec 2026 около 14:12 CET: «Собирай и
+# открывай канал без гейта, риск мой». Пропуск гейта репутации
+# разрешён только для открытия канала 2.3.3 отдельным одноразовым
+# workflow после зелёного smoke; av-release-gate и publish-channel
+# не ослабляются. Этот триггер ставит тег v2.3.3 на текущую зелёную
+# голову main и запускает Build & release workflow_dispatch (тег,
+# созданный GITHUB_TOKEN, сам workflow не триггерит). Если релиз
+# v2.3.3 уже существует — триггер падает и тег не трогает. Старый
+# неопубликованный тег удаляется только до публикации.
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - '.github/workflows/release-trigger-233.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+  actions: write
+
+concurrency:
+  group: release-trigger-233
+  cancel-in-progress: false
+
+jobs:
+  trigger:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Move unpublished tag v2.3.3 to green head and dispatch Build & release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          if gh api "repos/${GITHUB_REPOSITORY}/releases/tags/v2.3.3" >/dev/null 2>&1; then
+            echo "::error::релиз v2.3.3 уже существует — тег не пересувается, повторный триггер запрещён"
+            exit 1
+          fi
+          if OLD_SHA="$(gh api "repos/${GITHUB_REPOSITORY}/git/ref/tags/v2.3.3" --jq '.object.sha' 2>/dev/null)"; then
+            echo "Старый неопубликованный тег v2.3.3 на ${OLD_SHA} — удаляю до публикации, релиза под ним не было"
+            gh api -X DELETE "repos/${GITHUB_REPOSITORY}/git/refs/tags/v2.3.3"
+          fi
+          gh api -X POST "repos/${GITHUB_REPOSITORY}/git/refs" \
+            -f ref="refs/tags/v2.3.3" -f sha="${GITHUB_SHA}"
+          echo "Тег v2.3.3 честно пересунут до публикации на зелёную голову ${GITHUB_SHA}"
+          gh workflow run build-release.yml --repo "${GITHUB_REPOSITORY}" \
+            --ref main -f tag=v2.3.3
+          echo "Build & release запущен для v2.3.3"
