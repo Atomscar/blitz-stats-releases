@@ -69,7 +69,7 @@ const ASAR_ORDERING = Object.freeze([
   'section-a-i18n2-230.js', 'section-a-i18n230.js', 'section-a.js',
   'section-a12-core.js', 'section-a12-medals-core230.js', 'section-a12.js',
   'section-a13-wn8-core230.js',
-  'section-a13-wn8.js', 'section-a13.js',
+  'section-a13-wn8.js', 'section-a13-reconcile232.js', 'section-a13.js',
   'section-a3-core.js', 'section-a3-analytics-core.js', 'section-a3.js',
   'section-a4-core2.js', 'section-a4-core6.js', 'section-a4-core3.js',
   'section-a4-core4.js', 'section-a4-core5.js', 'section-a4.js',

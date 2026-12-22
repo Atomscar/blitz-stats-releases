@@ -84,7 +84,6 @@ function createP6(deps) {
         : [];
       const wn = d.computeWn8View(null);
       meCareer.wn8 = wn8ok(wn?.overall ? wn.overall.wn8 : null);
-      // П26DZ-TQ07: покрытие WN8 обеих сторон доходит до модели.
       meCareer.wn8Coverage = wn?.overall
         ? { coverageBattles: wn.overall.coverageBattles, totalBattles: wn.overall.totalBattles, coveragePct: wn.overall.coveragePct }
         : null;
@@ -147,9 +146,9 @@ function createP6(deps) {
           .slice(0, 500);
         const avg = d.getAverages();
         if (avg?.tanks) {
-          const oppWn8 = d.P1Features.wn8Overall(oppTanks, avg) || {};
+          const oppWn8 = d.P1Features.wn8Overall(oppTanks, avg, oppCareer.totalBattles) || {}; // 2.3.2 от карьеры
           oppCareer.wn8 = wn8ok(oppWn8.wn8);
-          oppCareer.wn8Coverage = { coverageBattles: oppWn8.coverageBattles, totalBattles: oppWn8.totalBattles, coveragePct: oppWn8.coveragePct }; // П26DZ-TQ07
+          oppCareer.wn8Coverage = { coverageBattles: oppWn8.coverageBattles, totalBattles: oppWn8.totalBattles, coveragePct: oppWn8.coveragePct };
         }
       } catch (e) {
         log('[p6-compare] танки соперника недоступны: ' + e?.message);

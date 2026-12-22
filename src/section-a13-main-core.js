@@ -1,11 +1,9 @@
-// Blitz Stats — вторая половина проводки А13 в main (распил
-// порция 26, 2.3.0): сверка с API, диаг-снимок окна,
-// состояние/онбординг и own-WN8 вынесены из section-a13-main.js
-// дословно; захват экрана и таймер остались в родителе. Общий
-// контекст (deps/log/status и хелперы настроек/store) передаёт
-// createA13 — тела функций не менялись, API сервиса прежний.
+// Blitz Stats — вторая половина проводки А13 в main (распил порция 26, 2.3.0):
+// сверка с API, диаг-снимок, состояние/онбординг и own-WN8 из section-a13-main.js
+// дословно; захват экрана и таймер — в родителе, контекст передаёт createA13.
 
 const A13 = require('./section-a13.js');
+const { wn8Coverage232 } = require('./section-a13-reconcile232.js'); // 2.3.2 покрытие WN8
 const Shot230 = require('./screenshot230.js');
 const { strictCount, strictNum, strictIsoMs } = require('./strict-num230.js');
 const { isWholePng } = require('./png-whole230.js'); // П26DJ-SB04 целый PNG, как экспорт картинки
@@ -503,8 +501,7 @@ function createA13MainCore(ctx) {
     };
   }
 
-  // DH0909-DG05: ярлык WN8 по той же шкале, что WN8_SCALE в p1
-  // (от округлённой цифры, DG04); UI читает overall.label/perTank.
+  // DH0909-DG05: ярлык WN8 по шкале WN8_SCALE в p1 (от округлённой цифры).
   function wn8LabelOwn(v) {
     if (typeof v !== 'number' || !Number.isFinite(v) || v < 0) return null;
     // biome-ignore format: компактно
@@ -516,12 +513,9 @@ function createA13MainCore(ctx) {
   function wn8View(rows) {
     const store = safeStore() || {};
     const table = expectedTableMemo230Of(store); /* DH1026D16-ZAU05 */
-    // AO57/AO58: дубли танков и null-строки не удваивают/не роняют WN8.
-    const seenTanks = new Set();
+    const seenTanks = new Set(); // AO57/AO58: дубли/null не удваивают WN8
     const list = [];
-    // JC26-230: скан строк капится (реальный гараж < 900 танков) —
-    // 50000 строк не читаются ради perTank slice(6); поля снимком
-    // один раз, имя — только для первых шести строк.
+    // JC26-230: скан строк капится (гараж < 900 танков), поля снимком один раз.
     const rowsArr = Array.isArray(rows) ? rows : [];
     const scanCap = Math.min(rowsArr.length, 900);
     for (let i = 0; i < scanCap; i++) {
@@ -581,10 +575,14 @@ function createA13MainCore(ctx) {
         expWinrate: expRow && expRow.winrate != null ? expRow.winrate : null,
       };
     });
-    // Общий WN8 — только если таблица usable; иначе честный null.
     let overall = { wn8: null, reason: table.label };
     if (table.usable && list.length) {
       const agg = { battles: 0, wins: 0, damage: 0, frags: 0, spotted: 0, droppedCapture: 0 };
+      // 2.3.2: знаменатель покрытия — карьера того же аккаунта, иначе сумма строк.
+      // biome-ignore format: компактно (лимит модуля)
+      const careerB = store.career && (store.career.accountId == null || !store.account || String(store.career.accountId) === String(store.account.account_id ?? store.account.accountId)) ? strictCount(store.career.totalBattles) : null;
+      // biome-ignore format: компактно (лимит модуля)
+      const totalB = Math.max(list.reduce((n, t) => n + (strictCount(t.battles) || 0), 0), careerB || 0);
       const exp = { damage: 0, frags: 0, spotted: 0, droppedCapture: 0, winrate: 0 };
       let used = 0;
       for (const t of list) {
@@ -620,6 +618,7 @@ function createA13MainCore(ctx) {
           approximate: true,
           usedTanks: used,
           coverageBattles: agg.battles,
+          ...wn8Coverage232(agg.battles, totalB),
           reason: 'мало боёв игрока (' + agg.battles + ' из 10) — WN8 пока не считается',
         };
       } else if (used && agg.battles > 0) {
@@ -646,6 +645,7 @@ function createA13MainCore(ctx) {
           approximate: table.approximate,
           usedTanks: used,
           coverageBattles: agg.battles,
+          ...wn8Coverage232(agg.battles, totalB),
           reason: v == null ? 'не хватает полей для WN8' : null,
         };
       }

@@ -14,7 +14,7 @@
       wn8Label = Core.wn8Label, calculateWN8 = Core.calculateWN8;
   var numFmt230Cache = {}; /* ПDH0826D16-ZI04 sweep: форматтер подписей оси кэшируется по локали/знакам */
   var numFmt230 = (locale, minFrac) => { var k = locale + '|' + minFrac; if (!numFmt230Cache[k]) numFmt230Cache[k] = new Intl.NumberFormat(locale, { minimumFractionDigits: minFrac, maximumFractionDigits: 1 }); return numFmt230Cache[k]; };
-  function wn8Overall(playerTanks, averages) {
+  function wn8Overall(playerTanks, averages, careerBattles) { // 2.3.2 покрытие от карьеры
     var tanks = isArr(playerTanks) ? playerTanks : [];
     var pl = { damage_dealt: 0, battles: 0, spotted: 0, frags: 0, dropped_capture_points: 0, wins: 0 };
     var ex = { damage_dealt: 0, battles: 0, spotted: 0, frags: 0, dropped_capture_points: 0, wins: 0 };
@@ -52,8 +52,7 @@
         return;
       }
       if (!isInt(t.battles) || !(t.battles > 0) || t.battles > 1e6) {
-        // П29PX02: невозможная строка не исчезает из покрытия молча:
-        // считается пропуском (0 боёв без счётчиков — несыгранный танк, не дефект).
+        // П29PX02: невозможная строка — пропуск покрытия (0 боёв без счётчиков — не дефект).
         var hasCountersPX = ['wins', 'damage', 'frags', 'spotted', 'droppedCapture'].some((f) => isNum(t[f]) && t[f] > 0);
         var impossiblePX = t.battles > 1e6 || (isNum(t.battles) && t.battles < 0) || (isNum(t.battles) && t.battles > 0 && !isInt(t.battles)) || (!(t.battles > 0) && hasCountersPX);
         if (impossiblePX) { var idPX = canonTankId(t.tankId != null ? t.tankId : t.tank_id); var keyPX = idPX != null ? 'id' + idPX : 'row' + [t.battles, t.wins, t.damage].join('|'); if (!invalidBattlesIds.has(keyPX)) { invalidBattlesIds.add(keyPX); invalidBattles++; } }
@@ -133,7 +132,7 @@
       used++;
       if (avg.estimated === true) estimatedUsed++; // П28LO28 LU02
     });
-    var coveragePct = totalBattles > 0 ? round((100 * pl.battles) / totalBattles, 1) : 0;
+    if (isInt(careerBattles) && careerBattles > totalBattles) totalBattles = careerBattles; var coveragePct = totalBattles > 0 ? round((100 * pl.battles) / totalBattles, 1) : 0;
     if ((pl.battles < totalBattles || invalidBattles > 0) && coveragePct >= 100) coveragePct = 99.9; // П29PX02 невозможные строки — покрытие не полное; DG06+П25CK-PK03 неполное — не 100%
     if (pl.battles > 0 && coveragePct <= 0) coveragePct = 0.1; // ПDH0304D16-UC01 покрытие >0 — не «0%» (страж был съеден хвостовым комментарием)
     if (!used)
@@ -148,8 +147,7 @@
         note: conflictTank ? 'Противоречивые дубли танка — танк пропущен, WN8 по нему не считается.' : conflictAvg ? 'Противоречивые дубли эталона WN8 — танк пропущен.' : '', // biome-ignore format: компактно (лимит 550)
         reason: invalidPlayer ? 'невозможные счётчики игрока — WN8 не считается' : conflictTank ? 'противоречивые дубли танка — WN8 не считается' : conflictAvg ? 'противоречивые дубли эталонных значений — WN8 не считается' : noId ? 'нет id танка — WN8 не считается' : noAvg ? 'нет эталонных значений' : 'нет данных о засветах по танкам — WN8 не считается',
       };
-    // П27GK-XK01: паритет exe — WN8 малой выборки не публикуется точной
-    // цифрой (гейт от 10 боёв покрытия, как section-a13).
+    // П27GK-XK01: WN8 малой выборки не публикуется (гейт от 10 боёв).
     if (pl.battles < 10)
       return {
         wn8: null,
@@ -182,7 +180,7 @@
       coveragePct: coveragePct,
       skippedNoAvg: noAvg, skippedNoSpotted: missingSpotted, skippedInvalidPlayer: invalidPlayer + invalidBattles, skippedNoId: noId, skippedConflictAvg: conflictAvg, skippedConflictTank: conflictTank,
       estimated: estimatedUsed > 0, estimatedTanks: estimatedUsed, // П28LO28 LU02
-      note: (invalidBattles > 0 ? 'Невозможных строк танков пропущено: ' + groupedInvalidRows + ' — покрытие только по валидным строкам. ' : '') + (estimatedUsed > 0 ? 'Часть эталонов оценочная (' + groupedEstimatedRows + ' танк.) — WN8 приблизительный. ' : '') + (pl.battles < totalBattles ? 'WN8 посчитан по ' + pl.battles.toLocaleString('ru-RU') + ' ' + pluralRu(pl.battles, 'бою', 'боям', 'боям') + ' из ' + totalBattles.toLocaleString('ru-RU') + ' (' + String(coveragePct).replace('.', ',') + '% покрытия) — остальные танки без id, эталона, с противоречивым эталоном или без засветов.' : ''), // П26DV-TF04 + П28LO28 LU02
+      note: (invalidBattles > 0 ? 'Невозможных строк танков пропущено: ' + groupedInvalidRows + ' — покрытие только по валидным строкам. ' : '') + (estimatedUsed > 0 ? 'Часть эталонов оценочная (' + groupedEstimatedRows + ' танк.) — WN8 приблизительный. ' : '') + 'WN8 посчитан по ' + pl.battles.toLocaleString('ru-RU') + ' ' + pluralRu(pl.battles, 'бою', 'боям', 'боям') + ' из ' + totalBattles.toLocaleString('ru-RU') + ' (' + String(coveragePct).replace('.', ',') + '% покрытия)' + (pl.battles < totalBattles ? ' — остальные танки без id, эталона, с противоречивым эталоном или без засветов.' : '.'), // 2.3.2 покрытие всегда
     };
   }
   function percentileApprox(playerAvg, expAvg, sigma, battles) {
