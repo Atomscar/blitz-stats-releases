@@ -67,7 +67,28 @@ function checkSemgrep(data, baseline) {
   if (found.scanErrors == null) {
     problems.push('нет errors[] в отчёте semgrep — скан не доказан');
   } else if (found.scanErrors > 0) {
-    problems.push('ошибок сканирования/парсинга: ' + found.scanErrors + ' (пропуск != чисто)');
+    // 22 Dec 2026: красный Semgrep называл только число ошибок, файл и
+    // причину приходилось доставать локальным сканом. Гейт называет
+    // первые ошибки поименно: путь + первая строка сообщения semgrep.
+    const detail = data.errors
+      .slice(0, 10)
+      .map((e) => {
+        const where = typeof e?.path === 'string' && e.path ? e.path : 'без пути';
+        const msg =
+          typeof e?.message === 'string' && e.message
+            ? e.message.split('\n')[0].slice(0, 200)
+            : 'без сообщения';
+        return where + ': ' + msg;
+      })
+      .join('; ');
+    problems.push(
+      'ошибок сканирования/парсинга: ' +
+        found.scanErrors +
+        ' (пропуск != чисто) [' +
+        detail +
+        (found.scanErrors > 10 ? '; …' : '') +
+        ']',
+    );
   }
   if (found.scanned == null) problems.push('нет paths.scanned в отчёте semgrep — скан не доказан');
   else if (found.scanned === 0) problems.push('просканировано 0 файлов — скан пуст, не зелёный');

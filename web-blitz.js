@@ -11166,7 +11166,7 @@ async function compareTanksWeb(aId, bId) {
   // управляющие, кап 128 кодовых точек, невидимое — fallback по id).
   const cleanCmpName = (raw) => {
     if (typeof raw !== 'string') return null;
-    const clean = [...raw.replace(/<!--[\s\S]*?(?:-->|$)|<\/?[A-Za-z][^>]*>?|<![^>]*>?/g, ' ') /* DH1304D16-ZDC06 только тегоподобное, хвост <3 цел */]
+    const clean = [...raw.replace(/<[!]--[\s\S]*?(?:-->|$)|<\/?[A-Za-z][^>]*>?|<![^>]*>?/g, ' ') /* DH1304D16-ZDC06 только тегоподобное, хвост <3 цел */]
       .filter((ch) => !/\p{Cf}/u.test(ch))
       .map((ch) => (ch.codePointAt(0) < 32 || ch.codePointAt(0) === 127 ? ' ' : ch))
       .join('')

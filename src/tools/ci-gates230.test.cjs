@@ -50,6 +50,12 @@ test('semgrep: ERROR, рост WARNING, новый класс, ошибки ск
   assert.match(sem.checkSemgrep(newClass, semBase)[0], /нового класса/);
   const scanErr = semData([], { errors: [{ type: 'ParseError' }] });
   assert.match(sem.checkSemgrep(scanErr, semBase)[0], /ошибок сканирования/);
+  // 22 Dec 2026: ошибка скана называется поименно (файл + причина),
+  // а не только числом — иначе красный CI не говорит, что чинить.
+  const scanErrNamed = semData([], {
+    errors: [{ path: 'web-blitz.js', message: 'Syntax error at line web-blitz.js:1\nдетали' }],
+  });
+  assert.match(sem.checkSemgrep(scanErrNamed, semBase)[0], /web-blitz\.js: Syntax error/);
   const empty = semData([], { paths: { scanned: [] } });
   assert.match(sem.checkSemgrep(empty, semBase)[0], /0 файлов/);
   assert.equal(sem.checkSemgrep(null, semBase).length, 1, 'нет отчёта != чисто');
