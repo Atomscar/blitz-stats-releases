@@ -1,0 +1,37 @@
+name: Diag installer 2.3.3 silent install
+on:
+  push:
+    branches: [main]
+    paths:
+      - '.github/workflows/diag-installer-233.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  diag:
+    runs-on: windows-2025
+    timeout-minutes: 15
+    steps:
+      - name: Download Setup 2.3.3 and 2.3.2, silent install both, print facts
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release download v2.3.3 --repo "${{ github.repository }}" --pattern "BlitzStats-Setup-2.3.3.exe" --dir .
+          gh release download v2.3.2 --repo "${{ github.repository }}" --pattern "BlitzStats-Setup-2.3.2.exe" --dir .
+          foreach ($v in @("2.3.3", "2.3.2")) {
+            Write-Host "=== Setup $v ==="
+            $proc = Start-Process -FilePath ".\BlitzStats-Setup-$v.exe" -ArgumentList "/S" -Wait -PassThru
+            Write-Host "installer $v exit=$($proc.ExitCode)"
+            Start-Sleep -Seconds 5
+            foreach ($d in @("C:\Program Files\Blitz Stats", "C:\Program Files (x86)\Blitz Stats")) {
+              if (Test-Path $d) { Write-Host "dir exists: $d"; Get-ChildItem $d | ForEach-Object { Write-Host "  $($_.Name)" } }
+              else { Write-Host "dir missing: $d" }
+            }
+            $un = @("C:\Program Files\Blitz Stats\Uninstall.exe", "C:\Program Files (x86)\Blitz Stats\Uninstall.exe") | Where-Object { Test-Path $_ } | Select-Object -First 1
+            if ($un) {
+              $up = Start-Process -FilePath $un -ArgumentList "/S" -Wait -PassThru
+              Write-Host "uninstall $v exit=$($up.ExitCode)"
+              Start-Sleep -Seconds 5
+            }
+          }
