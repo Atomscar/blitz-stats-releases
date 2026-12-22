@@ -69,10 +69,7 @@ function checkMutant(mutate, label) {
   // Мутант только во временном каталоге: файл в дереве renderer
   // гоняется с параллельными тестами, сканирующими дерево
   // (pack-completeness падал ENOENT, когда мутант удалялся).
-  const mutantPath = path.join(
-    os.tmpdir(),
-    `blitz-mutant-export-trim1549-${process.pid}.js`,
-  );
+  const mutantPath = path.join(os.tmpdir(), `blitz-mutant-export-trim1549-${process.pid}.js`);
   fs.writeFileSync(
     mutantPath,
     mutated.replaceAll("require('./p1-features-", `require('${RENDERER}/p1-features-`),
