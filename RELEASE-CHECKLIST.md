@@ -44,10 +44,10 @@
 
 ## Репутация и кольца выпуска (MAXC3 / ПEXTAI5 / ПБ1, локальная часть)
 
-- [ ] MAXC3: Setup и Portable поименно отправлены в Microsoft Security Intelligence как Software developer ДО переключения канала; submission ID каждого записан в описании релиза и передан входами av-release-gate (submission_id_setup / submission_id_portable), без них гейт и publish-channel красные: Setup `__________`, Portable `__________`
+- [ ] MAXC3: Setup и Portable поименно отправлены в Microsoft Security Intelligence как Software developer ДО переключения канала; submission ID каждого записан в описании релиза и передан входами av-release-gate (submission_id_setup / submission_id_portable) вместе с чистым результатом Microsoft по каждому файлу (microsoft_result_setup / microsoft_result_portable = clean), без них гейт и publish-channel красные; pending = ответа Microsoft ещё нет, ожидание, не провал владельца, канал не переключается: Setup `__________`, Portable `__________`
 - [ ] Гейт репутации зелёный целиком для этой версии и SHA-256 всех трёх файлов: VirusTotal по секрету VT_API_KEY, Defender MpCmdRun на Windows (или поименная причина пропуска в evidence), evidence av-gate-evidence-final приложено; канал переключается только Re-run failed jobs после зелёного гейта, не пересборкой
 - [ ] MAXC3 честно: EV-сертификат с марта 2024 мгновенной SmartScreen-репутации НЕ даёт, репутация копится загрузками; план продаж на миф EV не опирается, подпись не покупается без решения владельца
-- [ ] ПБ1/WDSI: результат проверки Microsoft (детект/нет) записан рядом с submission ID; детект = канал не переключается до разбора
+- [ ] ПБ1/WDSI: результат проверки Microsoft по Setup и Portable поименно записан рядом с submission ID и передан в гейт закрытым списком clean/detect/pending; evidence несёт результат с привязкой к SHA-256 файла; детект = канал не переключается до разбора, pending = канал не переключается до чистого ответа
 - [ ] ПEXTAI5 кольцо 0: ПК владельца — установка/OTA/откат проверены, стоп-критерий: любой P0/P1 = стоп, канал не трогаем
 - [ ] ПEXTAI5 кольцо 1: staging/beta — smoke зелёный, аттестация/SBOM проверены (`gh attestation verify`), откат на предыдущую версию испытан
 - [ ] ПEXTAI5 кольцо 2: 100% — канал переключается ПОСЛЕДНИМ шагом, только после колец 0–1; стоп-критерии: рост крашей/жалоб, битая подпись канала, OTA-фейлы — откат latest.yml на предыдущую версию

@@ -61,17 +61,36 @@ test('VirusTotal: пустой скан красный, старый скан к
 });
 
 test('Microsoft submission: без идентификатора красный, Portable поименно', () => {
-  assert.equal(submissionVerdict('', '').ok, false);
-  const onlySetup = submissionVerdict('SUB-12345', '');
+  assert.equal(submissionVerdict('', '', 'clean', 'clean').ok, false);
+  const onlySetup = submissionVerdict('SUB-12345', '', 'clean', 'clean');
   assert.equal(onlySetup.ok, false);
   assert.match(onlySetup.problems.join(' '), /Portable/);
-  assert.equal(submissionVerdict('__________').ok, false);
-  assert.equal(submissionVerdict('SUB-12345', 'SUB-12346').ok, true);
+  assert.equal(submissionVerdict('__________', 'SUB-12346', 'clean', 'clean').ok, false);
+  assert.equal(submissionVerdict('SUB-12345', 'SUB-12346', 'clean', 'clean').ok, true);
   // 02:37 CET: один ID на Setup и Portable — одна отправка, красный.
-  const same = submissionVerdict('SUB-12345', 'SUB-12345');
+  const same = submissionVerdict('SUB-12345', 'SUB-12345', 'clean', 'clean');
   assert.equal(same.ok, false);
   assert.match(same.problems.join(' '), /одинаковые/);
-  assert.equal(submissionVerdict('SUB-12345', 'sub-12345').ok, false);
+  assert.equal(submissionVerdict('SUB-12345', 'sub-12345', 'clean', 'clean').ok, false);
+});
+
+// 09:53 CET: квитанция отправки результатом не является — без
+// чистого результата Microsoft по каждому файлу гейт красный.
+test('Microsoft результат: нет, pending и detect красные поименно, clean зелёный', () => {
+  const noResult = submissionVerdict('SUB-12345', 'SUB-12346');
+  assert.equal(noResult.ok, false);
+  assert.match(noResult.problems.join(' '), /нет результата Microsoft для Setup/);
+  assert.match(noResult.problems.join(' '), /нет результата Microsoft для Portable/);
+  const pending = submissionVerdict('SUB-12345', 'SUB-12346', 'pending', 'clean');
+  assert.equal(pending.ok, false);
+  assert.match(pending.problems.join(' '), /Setup ещё не получен \(pending\)/);
+  assert.match(pending.problems.join(' '), /не провал владельца/);
+  const detect = submissionVerdict('SUB-12345', 'SUB-12346', 'clean', 'detect');
+  assert.equal(detect.ok, false);
+  assert.match(detect.problems.join(' '), /Portable: детект/);
+  const freeText = submissionVerdict('SUB-12345', 'SUB-12346', 'всё чисто, честно', 'clean');
+  assert.equal(freeText.ok, false);
+  assert.match(freeText.problems.join(' '), /не из закрытого списка/);
 });
 
 test('Defender: clean зелёный, skip только с поименной причиной', () => {
@@ -113,12 +132,12 @@ function evidence() {
     files: {
       setup: {
         sha256: HASHES.setup,
-        submissionId: 'SUB-12345',
+        microsoft: { submissionId: 'SUB-12345', result: 'clean', sha256: HASHES.setup },
         virustotal: vtEvidence(HASHES.setup),
       },
       portable: {
         sha256: HASHES.portable,
-        submissionId: 'SUB-12346',
+        microsoft: { submissionId: 'SUB-12346', result: 'clean', sha256: HASHES.portable },
         virustotal: vtEvidence(HASHES.portable),
       },
       repair: { sha256: HASHES.repair, virustotal: vtEvidence(HASHES.repair) },
@@ -134,8 +153,30 @@ test('канал: evidence той же версии и хэшей зелёный
   wrongHash.files.portable.sha256 = 'd'.repeat(64);
   assert.equal(channelVerdict(wrongHash, '2.3.2', HASHES).ok, false);
   const noSubmission = evidence();
-  delete noSubmission.files.portable.submissionId;
+  delete noSubmission.files.portable.microsoft.submissionId;
   assert.equal(channelVerdict(noSubmission, '2.3.2', HASHES).ok, false);
+  // 09:53 CET: evidence без результата Microsoft красный поименно,
+  // pending — ожидание, detect — стоп, чужая привязка SHA красная.
+  const noMsResult = evidence();
+  delete noMsResult.files.setup.microsoft.result;
+  delete noMsResult.files.portable.microsoft.result;
+  const noMsV = channelVerdict(noMsResult, '2.3.2', HASHES);
+  assert.equal(noMsV.ok, false);
+  assert.match(noMsV.problems.join(' '), /нет результата Microsoft для Setup/);
+  assert.match(noMsV.problems.join(' '), /нет результата Microsoft для Portable/);
+  const pendingMs = evidence();
+  pendingMs.files.portable.microsoft.result = 'pending';
+  const pendingV = channelVerdict(pendingMs, '2.3.2', HASHES);
+  assert.equal(pendingV.ok, false);
+  assert.match(pendingV.problems.join(' '), /Portable ещё не получен/);
+  const detectMs = evidence();
+  detectMs.files.setup.microsoft.result = 'detect';
+  assert.match(channelVerdict(detectMs, '2.3.2', HASHES).problems.join(' '), /Setup: детект/);
+  const wrongMsSha = evidence();
+  wrongMsSha.files.setup.microsoft.sha256 = HASHES.portable;
+  const wrongMsV = channelVerdict(wrongMsSha, '2.3.2', HASHES);
+  assert.equal(wrongMsV.ok, false);
+  assert.match(wrongMsV.problems.join(' '), /результат Microsoft для setup не привязан/);
   assert.equal(channelVerdict(null, '2.3.2', HASHES).ok, false);
 });
 
@@ -148,6 +189,9 @@ test('workflow гейта: шаги Defender, submission и хэш файла в
   assert.match(wf, /runs-on: windows-/);
   assert.match(wf, /submission_id_setup/);
   assert.match(wf, /submission_id_portable/);
+  // 09:53 CET: результат Microsoft обязателен входом по каждому файлу.
+  assert.match(wf, /microsoft_result_setup/);
+  assert.match(wf, /microsoft_result_portable/);
   assert.match(wf, /av-gate232\.cjs submission/);
   assert.match(wf, /av-gate232\.cjs vt/);
   assert.match(wf, /extracted-repair/);
@@ -177,6 +221,7 @@ test('publish: evidence по самим файлам зелёный, без evid
       .update(fs.readFileSync(files[name]))
       .digest('hex');
     ev.files[name].virustotal.sha256 = ev.files[name].sha256;
+    if (ev.files[name].microsoft) ev.files[name].microsoft.sha256 = ev.files[name].sha256;
   }
   assert.equal(publishVerdict(ev, '2.3.2', files).ok, true);
   assert.equal(publishVerdict(null, '2.3.2', files).ok, false);
@@ -226,7 +271,7 @@ test('версия в AGENTS.md совпадает с package.json дерева'
 
 test('02:37 CET синтетическая проба: одинаковый ID + произвольный пропуск + нет VirusTotal = красный поименно', () => {
   const ev = evidence();
-  ev.files.portable.submissionId = ev.files.setup.submissionId;
+  ev.files.portable.microsoft.submissionId = ev.files.setup.microsoft.submissionId;
   ev.defender = { verdict: 'skip', skipReason: 'пропустим, всё и так чисто' };
   for (const name of ['setup', 'portable', 'repair']) delete ev.files[name].virustotal;
   const v = channelVerdict(ev, '2.3.2', HASHES);
@@ -287,6 +332,8 @@ test('П22AV232: симуляция полного пути гейта — сб�
     defender: { verdict: 'clean' },
     setupId: 'SUB-12345',
     portableId: 'SUB-12346',
+    setupResult: 'clean',
+    portableResult: 'clean',
   };
   const built = buildEvidence(input, now);
   assert.equal(built.ok, true, built.problems.join('; '));
@@ -297,6 +344,21 @@ test('П22AV232: симуляция полного пути гейта — сб�
     assert.equal(built.evidence.files[name].virustotal.stats.undetected, 60);
   }
   assert.equal(channelVerdict(built.evidence, '2.3.2', HASHES, now).ok, true);
+  assert.equal(built.evidence.files.setup.microsoft.result, 'clean');
+  assert.equal(built.evidence.files.setup.microsoft.sha256, HASHES.setup);
+  assert.equal(built.evidence.files.portable.microsoft.result, 'clean');
+  assert.equal(built.evidence.files.portable.microsoft.sha256, HASHES.portable);
+  // 09:53 CET seeded: без результата, pending и detect сборка красная.
+  const noMs = buildEvidence({ ...input, setupResult: undefined, portableResult: undefined }, now);
+  assert.equal(noMs.ok, false);
+  assert.match(noMs.problems.join(' '), /нет результата Microsoft для Setup/);
+  assert.equal(noMs.evidence, null);
+  const pendingMs = buildEvidence({ ...input, portableResult: 'pending' }, now);
+  assert.equal(pendingMs.ok, false);
+  assert.match(pendingMs.problems.join(' '), /Portable ещё не получен/);
+  const detectMs = buildEvidence({ ...input, setupResult: 'detect' }, now);
+  assert.equal(detectMs.ok, false);
+  assert.match(detectMs.problems.join(' '), /Setup: детект/);
   // Тот же путь через каталог артефактов workflow.
   const os = require('node:os');
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'av-gate-evidence-'));
@@ -304,9 +366,8 @@ test('П22AV232: симуляция полного пути гейта — сб�
     fs.mkdirSync(path.join(dir, 'av-gate'));
     fs.writeFileSync(
       path.join(dir, 'av-gate', 'sha256.txt'),
-      [HASHES.setup, HASHES.portable, HASHES.repair]
-        .map((h, i) => h + '  file' + i)
-        .join('\n') + '\n',
+      [HASHES.setup, HASHES.portable, HASHES.repair].map((h, i) => h + '  file' + i).join('\n') +
+        '\n',
     );
     for (const name of ['setup', 'portable', 'repair']) {
       fs.writeFileSync(
@@ -315,12 +376,28 @@ test('П22AV232: симуляция полного пути гейта — сб�
       );
     }
     fs.writeFileSync(path.join(dir, 'defender.json'), JSON.stringify({ verdict: 'clean' }));
-    const fromDir = buildEvidenceFromDir(dir, '2.3.2', 'SUB-12345', 'SUB-12346', now);
+    const fromDir = buildEvidenceFromDir(
+      dir,
+      '2.3.2',
+      'SUB-12345',
+      'SUB-12346',
+      'clean',
+      'clean',
+      now,
+    );
     assert.equal(fromDir.ok, true, fromDir.problems.join('; '));
     assert.equal(channelVerdict(fromDir.evidence, '2.3.2', HASHES, now).ok, true);
     // Seeded: ответ VirusTotal убран — сборка красная поименно.
     fs.rmSync(path.join(dir, 'vt-' + HASHES.repair + '.json'));
-    const seeded = buildEvidenceFromDir(dir, '2.3.2', 'SUB-12345', 'SUB-12346', now);
+    const seeded = buildEvidenceFromDir(
+      dir,
+      '2.3.2',
+      'SUB-12345',
+      'SUB-12346',
+      'clean',
+      'clean',
+      now,
+    );
     assert.equal(seeded.ok, false);
     assert.match(seeded.problems.join(' '), /нет ответа VirusTotal для repair/);
     assert.equal(seeded.evidence, null);
@@ -368,4 +445,10 @@ test('П22AV232: workflow собирает evidence инструментом, п
     assert.ok(wf.includes('- ' + code), 'нет кода пропуска ' + code);
   }
   assert.doesNotMatch(wf, /Поименная причина пропуска сканирования Defender \(пусто/);
+  // 09:53 CET: результат Microsoft только закрытым списком clean/detect/pending.
+  for (const value of ['clean', 'detect', 'pending']) {
+    assert.ok(wf.includes('- ' + value), 'нет значения результата Microsoft ' + value);
+  }
+  assert.match(wf, /MICROSOFT_RESULT_SETUP/);
+  assert.match(wf, /MICROSOFT_RESULT_PORTABLE/);
 });

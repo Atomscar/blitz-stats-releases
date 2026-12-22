@@ -852,7 +852,7 @@ jobs:
       # гейта репутации той же версии и тех же SHA-256. Первый прогон
       # релиза сюда упадёт честно: отправить Setup и Portable в
       # Microsoft поименно, добавить VT_API_KEY, запустить
-      # av-release-gate с submission ID, затем Re-run failed jobs
+      # av-release-gate с submission ID и чистым результатом Microsoft по обоим файлам, затем Re-run failed jobs
       # (не весь workflow: пересборка сменит хэши и evidence).
       - name: "Гейт репутации зелёный для этой версии и хэшей (MAXC3/WDSI, fail-closed)"
         env:
@@ -881,7 +881,7 @@ jobs:
             fi
           done
           if [ "$FOUND" -ne 1 ]; then
-            echo "::error::Канал НЕ переключается: нет зелёного гейта репутации (av-release-gate) для версии $V с этими SHA-256. Порядок: отправить Setup и Portable в Microsoft Defender submission поименно, секрет VT_API_KEY в репозитории, запустить av-release-gate с submission_id_setup и submission_id_portable, затем Re-run failed jobs этого прогона (не весь workflow — пересборка сменит хэши)."
+            echo "::error::Канал НЕ переключается: нет зелёного гейта репутации (av-release-gate) для версии $V с этими SHA-256. Порядок: отправить Setup и Portable в Microsoft Defender submission поименно, секрет VT_API_KEY в репозитории, дождаться чистого результата Microsoft по обоим файлам, запустить av-release-gate с submission_id_setup, submission_id_portable, microsoft_result_setup и microsoft_result_portable, затем Re-run failed jobs этого прогона (не весь workflow — пересборка сменит хэши)."
             exit 1
           fi
 

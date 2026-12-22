@@ -59,7 +59,7 @@ jobs:
             fi
           done
           if [ "$FOUND" -ne 1 ]; then
-            echo "::error::Бета-канал НЕ переключается: нет зелёного гейта репутации (av-release-gate) для версии $VERSION с этими SHA-256. Порядок тот же, что stable: отправка Setup и Portable в Microsoft поименно, VT_API_KEY, av-release-gate с submission ID, затем повтор этого workflow."
+            echo "::error::Бета-канал НЕ переключается: нет зелёного гейта репутации (av-release-gate) для версии $VERSION с этими SHA-256. Порядок тот же, что stable: отправка Setup и Portable в Microsoft поименно, VT_API_KEY, чистый результат Microsoft по обоим файлам, av-release-gate с submission ID и microsoft_result_setup/microsoft_result_portable, затем повтор этого workflow."
             exit 1
           fi
       - name: Сгенерировать beta.yml из latest.yml

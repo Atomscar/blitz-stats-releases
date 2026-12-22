@@ -5,16 +5,24 @@
 // нет входа / битый вход / пустой скан = FAIL, не PASS.
 // CLI:
 //   node tools/av-gate232.cjs vt <vt.json> [nowEpoch]
-//   node tools/av-gate232.cjs submission <setupId> <portableId>
+//   node tools/av-gate232.cjs submission <setupId> <portableId> <setupResult> <portableResult>
 //   node tools/av-gate232.cjs defender <clean|skip|detect|missing> [причина пропуска]
 //   node tools/av-gate232.cjs channel <evidence.json> <version> <setupSha256> <portableSha256> <repairSha256>
 //   node tools/av-gate232.cjs publish <evidence.json> <version> <setupFile> <portableFile> <repairFile>
-//   node tools/av-gate232.cjs evidence <gateEvidenceDir> <version> <setupId> <portableId> <out.json>
+//   node tools/av-gate232.cjs evidence <gateEvidenceDir> <version> <setupId> <portableId> <setupResult> <portableResult> <out.json>
 // Контроль качества 22 Dec 2026 02:37 CET (P2 до канала): evidence
 // обязано нести вердикт VirusTotal и дату скана по КАЖДОМУ файлу
 // (setup/portable/repair) со свежестью, ID отправок Setup и Portable
 // обязаны различаться поименно, пропуск Defender — только код из
 // allowlist DEFENDER_SKIP_REASONS, не произвольный текст.
+// Контроль качества 22 Dec 2026 09:53 CET (P2 до канала): гейт
+// проверял квитанцию отправки в Microsoft, а не результат.
+// Результат Microsoft по Setup и Portable поименно обязателен из
+// закрытого списка clean|detect|pending и несётся в evidence
+// рядом с ID и привязкой к SHA-256 файла; pending — честное
+// ожидание ответа Microsoft, не провал владельца, но канал до
+// чистого результата по обоим файлам не переключается, детект —
+// стоп до разбора.
 // publish — ручной путь публикации канала: хэши считаются от самих
 // публикуемых файлов, а не берутся у вызывающего (иначе evidence
 // сверялось бы само с собой). Без зелёного evidence той же версии и
@@ -86,13 +94,39 @@ function submissionIdProblem(label, value) {
   return null;
 }
 
+const MICROSOFT_RESULTS = ['clean', 'detect', 'pending'];
+function microsoftResultProblem(label, value) {
+  const result = String(value || '')
+    .trim()
+    .toLowerCase();
+  if (!result) {
+    return `нет результата Microsoft для ${label} — квитанция отправки результатом не является`;
+  }
+  if (result === 'pending') {
+    return (
+      `результат Microsoft для ${label} ещё не получен (pending) — ` +
+      'это ожидание ответа Microsoft, не провал владельца; канал не переключать до чистого результата'
+    );
+  }
+  if (result === 'detect') {
+    return `Microsoft для ${label}: детект — канал не переключается до разбора`;
+  }
+  if (result !== 'clean') {
+    return `результат Microsoft для ${label} «${result}» не из закрытого списка (${MICROSOFT_RESULTS.join(', ')})`;
+  }
+  return null;
+}
+
 // Отправка в Microsoft покрывает каждый файл поименно: Setup и
 // Portable — разные файлы с разными хэшами, репутация одного не
-// покрывает другой.
-function submissionVerdict(setupId, portableId) {
+// покрывает другой. ID без чистого результата Microsoft гейт не
+// зеленит (09:53 CET).
+function submissionVerdict(setupId, portableId, setupResult, portableResult) {
   const problems = [
     submissionIdProblem('Setup', setupId),
     submissionIdProblem('Portable', portableId),
+    microsoftResultProblem('Setup', setupResult),
+    microsoftResultProblem('Portable', portableResult),
   ].filter(Boolean);
   // Один ID на два разных файла = одна отправка: репутация Setup не
   // покрывает Portable, одинаковый ID поименно красный (02:37 CET).
@@ -191,10 +225,18 @@ function channelVerdict(evidence, version, hashes, nowEpoch) {
   }
   problems.push(
     ...submissionVerdict(
-      evidence.files?.setup?.submissionId,
-      evidence.files?.portable?.submissionId,
+      evidence.files?.setup?.microsoft?.submissionId,
+      evidence.files?.portable?.microsoft?.submissionId,
+      evidence.files?.setup?.microsoft?.result,
+      evidence.files?.portable?.microsoft?.result,
     ).problems,
   );
+  for (const name of ['setup', 'portable']) {
+    const msSha = evidence.files?.[name]?.microsoft?.sha256;
+    if (!msSha || msSha !== hashes[name]) {
+      problems.push(`результат Microsoft для ${name} не привязан к SHA-256 публикуемого файла`);
+    }
+  }
   problems.push(
     ...defenderVerdict(evidence.defender?.verdict, evidence.defender?.skipReason).problems,
   );
@@ -265,18 +307,41 @@ function buildEvidence(input, nowEpoch) {
       },
     };
   }
-  problems.push(...submissionVerdict(input?.setupId, input?.portableId).problems);
+  problems.push(
+    ...submissionVerdict(
+      input?.setupId,
+      input?.portableId,
+      input?.setupResult,
+      input?.portableResult,
+    ).problems,
+  );
   problems.push(...defenderVerdict(input?.defender?.verdict, input?.defender?.skipReason).problems);
   if (problems.length) return { ok: false, problems, evidence: null };
-  files.setup.submissionId = String(input.setupId).trim();
-  files.portable.submissionId = String(input.portableId).trim();
+  files.setup.microsoft = {
+    submissionId: String(input.setupId).trim(),
+    result: String(input.setupResult).trim().toLowerCase(),
+    sha256: input.hashes.setup,
+  };
+  files.portable.microsoft = {
+    submissionId: String(input.portableId).trim(),
+    result: String(input.portableResult).trim().toLowerCase(),
+    sha256: input.hashes.portable,
+  };
   const evidence = { version: input.version, files, defender: input.defender };
   const check = channelVerdict(evidence, input.version, input.hashes, nowEpoch);
   if (!check.ok) return { ok: false, problems: check.problems, evidence: null };
   return { ok: true, problems: [], evidence };
 }
 
-function buildEvidenceFromDir(dir, version, setupId, portableId, nowEpoch) {
+function buildEvidenceFromDir(
+  dir,
+  version,
+  setupId,
+  portableId,
+  setupResult,
+  portableResult,
+  nowEpoch,
+) {
   const problems = [];
   let hashes = {};
   try {
@@ -307,7 +372,10 @@ function buildEvidenceFromDir(dir, version, setupId, portableId, nowEpoch) {
     problems.push('сборка evidence: нет defender.json');
   }
   if (problems.length) return { ok: false, problems, evidence: null };
-  return buildEvidence({ version, hashes, vtPayloads, defender, setupId, portableId }, nowEpoch);
+  return buildEvidence(
+    { version, hashes, vtPayloads, defender, setupId, portableId, setupResult, portableResult },
+    nowEpoch,
+  );
 }
 
 function printVerdict(label, verdict) {
@@ -331,7 +399,10 @@ if (require.main === module) {
     }
     code = printVerdict('VirusTotal', vtVerdict(payload, args[1]));
   } else if (cmd === 'submission') {
-    code = printVerdict('Microsoft submission', submissionVerdict(args[0], args[1]));
+    code = printVerdict(
+      'Microsoft submission',
+      submissionVerdict(args[0], args[1], args[2], args[3]),
+    );
   } else if (cmd === 'defender') {
     code = printVerdict('Defender', defenderVerdict(args[0], args.slice(1).join(' ')));
   } else if (cmd === 'channel') {
@@ -357,9 +428,9 @@ if (require.main === module) {
       publishVerdict(evidence, args[1], { setup: args[2], portable: args[3], repair: args[4] }),
     );
   } else if (cmd === 'evidence') {
-    const built = buildEvidenceFromDir(args[0], args[1], args[2], args[3]);
-    if (built.ok && args[4]) {
-      fs.writeFileSync(args[4], JSON.stringify(built.evidence, null, 2) + '\n');
+    const built = buildEvidenceFromDir(args[0], args[1], args[2], args[3], args[4], args[5]);
+    if (built.ok && args[6]) {
+      fs.writeFileSync(args[6], JSON.stringify(built.evidence, null, 2) + '\n');
       console.log(JSON.stringify(built.evidence, null, 2));
     }
     code = printVerdict('Сборка evidence гейта репутации', built);
@@ -378,4 +449,5 @@ module.exports = {
   buildEvidence,
   buildEvidenceFromDir,
   DEFENDER_SKIP_REASONS,
+  MICROSOFT_RESULTS,
 };

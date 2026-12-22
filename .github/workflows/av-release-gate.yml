@@ -19,7 +19,11 @@
 # скан и дата в будущем красные. Итоговый job собирает evidence
 # (версия + SHA-256 всех трёх файлов + submission ID + Defender);
 # publish-channel без зелёного evidence той же версии/хэшей канал
-# не переключает.
+# не переключает. Ремонт 22 Dec 2026 09:53 CET: результат
+# Microsoft по Setup и Portable обязателен входом закрытым
+# списком clean|detect|pending и несётся в evidence рядом с ID
+# и привязкой к SHA-256; pending — ожидание ответа, не провал
+# владельца, канал до чистого результата не переключается.
 name: AV release gate (VirusTotal + Defender submission)
 
 on:
@@ -37,6 +41,27 @@ on:
         description: "ID отправки Portable в Microsoft Defender submission (обязателен поименно, репутация Setup его не покрывает)"
         required: false
         type: string
+      microsoft_result_setup:
+        # 09:53 CET: квитанция отправки результатом не является.
+        # pending = ответа Microsoft ещё нет, ожидание, не провал
+        # владельца; гейт красный до clean по обоим файлам.
+        description: "Результат Microsoft по Setup: clean = чистый ответ, detect = детект, pending = ответа ещё нет (гейт красный до clean)"
+        required: true
+        type: choice
+        default: pending
+        options:
+          - clean
+          - detect
+          - pending
+      microsoft_result_portable:
+        description: "Результат Microsoft по Portable поименно: clean = чистый ответ, detect = детект, pending = ответа ещё нет (гейт красный до clean)"
+        required: true
+        type: choice
+        default: pending
+        options:
+          - clean
+          - detect
+          - pending
       defender_skip_reason:
         # 02:37 CET: только код из allowlist av-gate232.cjs
         # DEFENDER_SKIP_REASONS, произвольный текст гейт не зеленит.
@@ -120,8 +145,11 @@ jobs:
             echo "https://www.microsoft.com/en-us/wdsi/filesubmission"
             echo "(Software developer; отправить Setup и Portable поименно,"
             echo "ID каждой отправки передать входами submission_id_setup и"
-            echo "submission_id_portable; без них гейт красный. Делать до"
-            echo "переключения канала, ответ Microsoft — в релизные заметки.)"
+            echo "submission_id_portable, а чистый результат Microsoft по"
+            echo "каждому файлу — входами microsoft_result_setup и"
+            echo "microsoft_result_portable; без них гейт красный. pending ="
+            echo "ответа ещё нет, ожидание, не провал владельца. Делать до"
+            echo "переключения канала.)"
           } >> "${GITHUB_STEP_SUMMARY}"
 
       - name: Секреты в установщике до канала (ПСЕК4, TruffleHog без верификации)
@@ -151,16 +179,18 @@ jobs:
         env:
           SUBMISSION_ID_SETUP: ${{ inputs.submission_id_setup }}
           SUBMISSION_ID_PORTABLE: ${{ inputs.submission_id_portable }}
+          MICROSOFT_RESULT_SETUP: ${{ inputs.microsoft_result_setup }}
+          MICROSOFT_RESULT_PORTABLE: ${{ inputs.microsoft_result_portable }}
           DEFENDER_SKIP_REASON: ${{ inputs.defender_skip_reason }}
         run: |
           set -euo pipefail
-          node src/tools/av-gate232.cjs submission "${SUBMISSION_ID_SETUP}" "${SUBMISSION_ID_PORTABLE}"
+          node src/tools/av-gate232.cjs submission "${SUBMISSION_ID_SETUP}" "${SUBMISSION_ID_PORTABLE}" "${MICROSOFT_RESULT_SETUP}" "${MICROSOFT_RESULT_PORTABLE}"
           # 02:37 CET: пропуск Defender валидируется по allowlist до
           # сканов, а не только в итоговом evidence.
           if [ -n "${DEFENDER_SKIP_REASON:-}" ] && [ "${DEFENDER_SKIP_REASON}" != "scan" ]; then
             node src/tools/av-gate232.cjs defender skip "${DEFENDER_SKIP_REASON}"
           fi
-          echo "Microsoft submission: Setup=${SUBMISSION_ID_SETUP} Portable=${SUBMISSION_ID_PORTABLE}" >> "${GITHUB_STEP_SUMMARY}"
+          echo "Microsoft submission: Setup=${SUBMISSION_ID_SETUP} результат=${MICROSOFT_RESULT_SETUP} Portable=${SUBMISSION_ID_PORTABLE} результат=${MICROSOFT_RESULT_PORTABLE}" >> "${GITHUB_STEP_SUMMARY}"
 
       - name: VirusTotal по SHA-256 (malicious > 0 = стоп каналу)
         env:
@@ -363,12 +393,14 @@ jobs:
           VERSION: ${{ inputs.version }}
           SUBMISSION_ID_SETUP: ${{ inputs.submission_id_setup }}
           SUBMISSION_ID_PORTABLE: ${{ inputs.submission_id_portable }}
+          MICROSOFT_RESULT_SETUP: ${{ inputs.microsoft_result_setup }}
+          MICROSOFT_RESULT_PORTABLE: ${{ inputs.microsoft_result_portable }}
         run: |
           set -euo pipefail
           # П22AV232: evidence собирает инструмент тем же кодом, что
           # тест: вердикты VirusTotal по трём файлам из скачанных
           # ответов службы; без них сборка красная поименно.
-          node src/tools/av-gate232.cjs evidence gate-evidence "${VERSION}" "${SUBMISSION_ID_SETUP}" "${SUBMISSION_ID_PORTABLE}" av-gate-evidence.json
+          node src/tools/av-gate232.cjs evidence gate-evidence "${VERSION}" "${SUBMISSION_ID_SETUP}" "${SUBMISSION_ID_PORTABLE}" "${MICROSOFT_RESULT_SETUP}" "${MICROSOFT_RESULT_PORTABLE}" av-gate-evidence.json
           node src/tools/av-gate232.cjs channel av-gate-evidence.json "${VERSION}" \
             "$(sed -n '1p' gate-evidence/av-gate/sha256.txt | cut -d' ' -f1)" \
             "$(sed -n '2p' gate-evidence/av-gate/sha256.txt | cut -d' ' -f1)" \
