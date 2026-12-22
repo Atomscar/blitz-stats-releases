@@ -74,6 +74,7 @@ function createValidateContext() {
   const nonNegative = (obj, path, field) => {
     if (!obj || obj[field] == null) return null;
     const v = obj[field];
+    if (v === Infinity && (field === 'damageRatio' || field === 'destructionRatio')) return v; // QC232 решает derived ниже
     if (!isNum(v) || v < 0 || v > Number.MAX_SAFE_INTEGER) {
       add('bad-value', path + '.' + field, path + '.' + field + ': отрицательное значение');
       obj[field] = null;
@@ -105,7 +106,7 @@ function createValidateContext() {
   };
   const derived = (obj, path, field, expected, tolerance, decimals) => {
     if (!obj) return;
-    if (expected != null && !isNum(expected)) expected = null;
+    if (expected != null && expected !== Infinity && !isNum(expected)) expected = null; // QC232
     if (expected == null) {
       if (obj[field] != null) {
         add(
@@ -117,12 +118,13 @@ function createValidateContext() {
       }
       return;
     }
-    const want = roundTo(expected, decimals || 0);
+    const want = expected === Infinity ? Infinity : roundTo(expected, decimals || 0); // QC232
     if (obj[field] == null) {
       obj[field] = want;
       return;
     }
-    if (!isNum(obj[field]) || Math.abs(obj[field] - want) > tolerance) {
+    if (obj[field] !== want && (!isNum(obj[field]) || Math.abs(obj[field] - want) > tolerance)) {
+      // QC232
       add(
         'derived-mismatch',
         path + '.' + field,
@@ -386,13 +388,12 @@ function validateCareer(raw, ctx) {
     }
     derived(career, 'career', 'fragsPerBattle', perBattle(career.frags, baseBattles), 0.011, 2);
     derived(career, 'career', 'avgSpotted', perBattle(career.spotted, baseBattles), 0.011, 2);
-    if (
-      career.damageReceived === 0 ||
-      career.damageDealt == null ||
-      career.damageReceived == null
-    ) {
+    if (career.damageDealt == null || career.damageReceived == null) {
       // AT15: ratio без базы — ложная цифра, не «не проверить, не трогаем».
       if (career.damageRatio != null) derived(career, 'career', 'damageRatio', null, 0.011, 2);
+    } else if (career.damageReceived === 0) {
+      // QC232: нулевой знаменатель — Infinity/0, как таблица техники.
+      derived(career, 'career', 'damageRatio', career.damageDealt > 0 ? Infinity : 0, 0.011, 2);
     } else if (
       isNum(career.damageDealt) &&
       isNum(career.damageReceived) &&
@@ -407,10 +408,13 @@ function validateCareer(raw, ctx) {
         2,
       );
     }
-    if (career.deaths === 0 || career.frags == null || career.deaths == null) {
+    if (career.frags == null || career.deaths == null) {
       if (career.destructionRatio != null) {
         derived(career, 'career', 'destructionRatio', null, 0.011, 2);
       }
+    } else if (career.deaths === 0) {
+      // QC232: нулевой знаменатель — Infinity/0, как таблица техники.
+      derived(career, 'career', 'destructionRatio', career.frags > 0 ? Infinity : 0, 0.011, 2);
     } else if (isNum(career.frags) && isNum(career.deaths) && career.deaths > 0) {
       derived(career, 'career', 'destructionRatio', career.frags / career.deaths, 0.011, 2);
     }

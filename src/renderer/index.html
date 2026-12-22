@@ -1,5 +1,5 @@
 <!doctype html>
-<html lang="ru"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'sha256-G6tmUbv5xaVXDUKNW8UIqX5iQhNu0ftRSHMzZI9Ho18='; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self' data:; connect-src 'none'; media-src 'self' data: blob:; worker-src 'self' blob:; object-src 'none'; base-uri 'none'; form-action 'none'; frame-src 'none'">
+<html lang="ru"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'sha256-l3aUdPEatsGaUMRUksT4Hpr0cq51WYUBC0GYWxAIyEk='; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self' data:; connect-src 'none'; media-src 'self' data: blob:; worker-src 'self' blob:; object-src 'none'; base-uri 'none'; form-action 'none'; frame-src 'none'">
 <title>Blitz Stats</title>
 <link rel="preload" href="../assets/fonts/inter-cyrillic.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="preload" href="../assets/fonts/inter-latin.woff2" as="font" type="font/woff2" crossorigin>
@@ -1936,6 +1936,7 @@ function fmtSmallLab230(v){
   return (r === 0 ? 0 : r).toLocaleString(uiLocale(), { maximumFractionDigits: 3 });
 }
 function fmtDec230(n, digits, trim){
+  if (n === Infinity) return '∞'; // QC232 лучшее значение, как таблица техники
   // DH0926-DN04: единый десятичный форматтер — числовая строка как у fmt/pct,
   // конечность, потолок 100000 (как deltaPill dec2), -0 без знака, локаль.
   const v = (typeof n === 'string' && /^[+-]?(\d+(\.\d*)?|\.\d+)$/.test(n.trim())) ? Number(n) : n;
@@ -5444,7 +5445,7 @@ function renderInner(){
     {t:'Ветеран', d:'30 000 обычных боёв', got: Number.isSafeInteger(c.regularBattles) && c.regularBattles>=30000 && c.regularBattles<=1000000, /* DH1654-LA02 домен */ cur: fmt(c.regularBattles)+' / 30 000'},
     {t:'Снайпер', d:'Точность 80%+', got: typeof c.hitRate==='number' && Number.isFinite(c.hitRate) && 80<=c.hitRate && c.hitRate<=100, cur: pct(c.hitRate)}, /* ПDH1059D15-YU05 строка не открывает */
     {t:'Несокрушимый', d:'Выживаемость 45%+', got: typeof c.survival==='number' && Number.isFinite(c.survival) && 45<=c.survival && c.survival<=100, cur: pct(c.survival)}, /* ПDH1059D15-YU05 */
-    {t:'Гроза танков', d:'Коэффициент уничтожения 1,80+', got: Number.isFinite(c.destructionRatio) && c.destructionRatio>=1.8 && c.destructionRatio<=700, cur: fmtDec230(c.destructionRatio, 2, true)} /* П23BW-GU06 */,
+    {t:'Гроза танков', d:'Коэффициент уничтожения 1,80+', got: c.destructionRatio === Infinity || (Number.isFinite(c.destructionRatio) && c.destructionRatio>=1.8 && c.destructionRatio<=700), /* QC232 */ cur: fmtDec230(c.destructionRatio, 2, true)} /* П23BW-GU06 */,
     {t:'Рекордный бой', d:'7 000+ урона за бой', got: typeof c.recordDamage==='number' && Number.isFinite(c.recordDamage) && 7000<=c.recordDamage && c.recordDamage<=50000, cur: fmt(c.recordDamage)}, /* ПDH1059D15-YU05 кап боя 50000 П28LD28-LD02 */
     {t:'Огневая сессия', d:'Средний урон сессии 2 000+ (мин. 3 боя)', got: !!(ses && Number.isSafeInteger(ses.battles) && ses.battles >= 3 && typeof ses.avgDamage === 'number' && Number.isFinite(ses.avgDamage) && ses.avgDamage >= 2000 && ses.avgDamage <= 20000), cur: ses && ses.avgDamage != null ? fmt(ses.avgDamage) : '—' /* П23BW-GU07 */}
   ];

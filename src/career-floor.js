@@ -276,7 +276,16 @@ function applyCareerFloor(career, opts) {
   c.winrate = pctOf(wins, b);
   c.avgDamage = b && dmg != null ? roundRatio(dmg, b, 1) : null;
   c.avgXp = b && xp != null ? roundRatio(xp, b, 1) : null;
-  c.damageRatio = dmgIn && dmg != null ? roundRatio(dmg, dmgIn, 100) : null;
+  // QC232: нулевой знаменатель при положительном числителе — лучшее
+  // значение (Infinity, показ «∞»), как таблица техники; 0/0 — ноль.
+  c.damageRatio =
+    dmgIn != null && dmg != null && b
+      ? dmgIn === 0
+        ? dmg > 0
+          ? Infinity
+          : 0
+        : roundRatio(dmg, dmgIn, 100)
+      : null;
   c.fragsPerBattle = b && frags != null ? roundRatio(frags, b, 100) : null;
   // methods36-A D3: кросс-полевые инварианты. Известны battles+survived
   // — deaths и survival ПЕРЕСЧИТЫВАЮТСЯ из счётчиков, passthrough из
@@ -299,7 +308,13 @@ function applyCareerFloor(career, opts) {
   }
   c.deaths = deaths;
   c.destructionRatio =
-    deaths != null && deaths > 0 && frags != null ? roundRatio(frags, deaths, 100) : null;
+    deaths != null && frags != null && b
+      ? deaths === 0
+        ? frags > 0
+          ? Infinity
+          : 0
+        : roundRatio(frags, deaths, 100)
+      : null; // QC232 как коэф. урона выше
   if (b != null && survivedLive != null && survivedLive <= b) {
     c.survival = b > 0 ? pctOf(survivedLive, b) : null;
   } else if (regFloored && floorNum('survived') != null && b) {
