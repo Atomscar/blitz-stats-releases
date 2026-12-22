@@ -149,4 +149,4 @@ jobs:
             gh release edit v2.3.2 --repo "${GITHUB_REPOSITORY}" --notes-file release-notes-current.md
           fi
           gh release edit v2.3.2 --repo "${GITHUB_REPOSITORY}" --prerelease=false --latest
-          gh release view v2.3.2 --repo "${GITHUB_REPOSITORY}" --json isPrerelease,isLatest,tagName
+          gh release view v2.3.2 --repo "${GITHUB_REPOSITORY}" --json isPrerelease,tagName
