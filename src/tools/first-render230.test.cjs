@@ -35,11 +35,32 @@ function makeCtx(opts) {
   const timers = [];
   const app = {
     innerHTML: '<div class="skel">Загрузка статистики…</div>',
+    children: [],
     querySelector(sel) {
       return sel.includes('.skel') && this.innerHTML.includes('class="skel"') ? {} : null;
     },
+    replaceChildren(...nodes) {
+      this.children = nodes;
+      this.innerHTML = '';
+    },
   };
   const btn = { addEventListener: () => {} };
+  // 22 Dec 2026: карточка сторожа строится DOM-узлами и textContent
+  // без innerHTML (ремонт красного gate/all) — стаб даёт createElement
+  // с className/style/textContent/appendChild/addEventListener.
+  const makeEl = (tag) => ({
+    tag,
+    className: '',
+    id: '',
+    style: {},
+    textContent: '',
+    children: [],
+    appendChild(node) {
+      this.children.push(node);
+      return node;
+    },
+    addEventListener() {},
+  });
   const calls = { render: 0, requestRender: 0, showLoadError: [] };
   let onStateCb = null;
   const ctx = {
@@ -60,6 +81,7 @@ function makeCtx(opts) {
     location: { search: o.search, reload() {} },
     document: {
       hidden: o.hidden,
+      createElement: makeEl,
       getElementById: (id) => (id === 'app' ? app : id === 'btnReloadAppWatch230' ? btn : null),
       querySelector: (sel) => app.querySelector(sel),
       addEventListener: () => {},
@@ -182,8 +204,15 @@ test('сторож раннего скрипта: скелет дольше 20 �
   const h = makeCtx();
   h.fireTimers(20000);
   assert.equal(h.skeleton(), false);
-  assert.match(h.app.innerHTML, /Приложение не загрузилось/);
-  assert.match(h.app.innerHTML, /btnReloadAppWatch230/);
+  assert.equal(h.app.children.length, 1, 'карточка поставлена replaceChildren');
+  const card = h.app.children[0];
+  assert.equal(card.className, 'card');
+  assert.match(card.children[0].textContent, /Приложение не загрузилось/);
+  assert.match(card.children[1].textContent, /не завершилась за 20 секунд/);
+  const rb = card.children[2].children[0];
+  assert.equal(rb.id, 'btnReloadAppWatch230');
+  assert.equal(rb.textContent, 'Обновить окно');
+  assert.ok(!early.includes('app.innerHTML'), 'сторож не использует innerHTML');
 });
 
 test('сторож не трогает виджет и уже отрендеренный экран', () => {
