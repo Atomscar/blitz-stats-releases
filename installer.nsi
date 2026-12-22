@@ -2071,10 +2071,27 @@ Function GuardSilentMove
     Return
   ${EndIf}
   MessageBox MB_OK|MB_ICONSTOP "$(MsgSilentMoveRefused)" /SD IDOK
-  StrCpy $R9 "failed"
-  StrCpy $R8 "2"
-  StrCpy $R7 $PrevRegisteredDir
-  Call WriteUpdateAttemptMarkerTo
+  ; QC 22 Dec 2026 23:10 CET (P3): маркер результата — повышенная
+  ; запись, поэтому только в папку, прошедшую ту же проверку
+  ; доверия, что перезапуск прежней копии (IsTrustedPrevDir по
+  ; кусту зарегистрированной папки: структура/reparse/профиль/
+  ; системные папки, exe+маркер, ACL). Первая запись
+  ; зарегистрированной папки делается до структурной проверки
+  ; намеренно (иначе тихий переезд не остановить), но писать
+  ; повышенным установщиком в непринятую папку (junction из HKCU,
+  ; профиль, системная) нельзя: маркер не пишется, отказ поименно
+  ; в лог, честный отказ тихого переезда ниже сохраняется.
+  StrCpy $TrustedPrevSource $PrevRegisteredSource
+  StrCpy $0 $PrevRegisteredDir
+  Call IsTrustedPrevDir
+  ${If} $PrevTrusted == 1
+    StrCpy $R9 "failed"
+    StrCpy $R8 "2"
+    StrCpy $R7 $0
+    Call WriteUpdateAttemptMarkerTo
+  ${Else}
+    !insertmacro InstallerLogLine fv_silent_move_marker_skipped "Маркер результата не записан: зарегистрированная папка $PrevRegisteredDir (куст $PrevRegisteredSource) не прошла проверку доверия (структура/reparse/маркер/ACL), повышенная запись в непринятую папку запрещена"
+  ${EndIf}
   ${If} $OtaUpdated == 1
   ${AndIf} $PrevRelaunchDir != ""
     Call RelaunchPrevCopy
