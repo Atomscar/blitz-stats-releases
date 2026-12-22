@@ -63,14 +63,21 @@ for (let i = 0; i < data.length; i++) {
   }
   if (seen.has(v.version)) fail('дубль версии ' + v.version);
   seen.add(v.version);
-  // ПКАНАЛ230: дата — настоящий ISO-день, а не любая строка.
+  // ПКАНАЛ230: дата — настоящий ISO-день, а не любая строка. Единственное
+  // исключение (22 Dec 2026): первая запись с unreleased=true ещё не
+  // опубликована и даты публикации не несёт — дата ставится по факту релиза.
+  const unreleasedFirst = i === 0 && v.unreleased === true && v.date === '';
   if (
-    typeof v.date !== 'string' ||
-    !/^\d{4}-\d{2}-\d{2}$/.test(v.date) ||
-    Number.isNaN(Date.parse(v.date + 'T00:00:00Z')) ||
-    new Date(Date.parse(v.date + 'T00:00:00Z')).toISOString().slice(0, 10) !== v.date
+    !unreleasedFirst &&
+    (typeof v.date !== 'string' ||
+      !/^\d{4}-\d{2}-\d{2}$/.test(v.date) ||
+      Number.isNaN(Date.parse(v.date + 'T00:00:00Z')) ||
+      new Date(Date.parse(v.date + 'T00:00:00Z')).toISOString().slice(0, 10) !== v.date)
   ) {
     fail('версия ' + v.version + ': date не ISO-дата YYYY-MM-DD: ' + v.date);
+  }
+  if (v.unreleased === true && i !== 0) {
+    fail('версия ' + v.version + ': unreleased допустим только у первой записи');
   }
   if (
     !Array.isArray(v.items) ||

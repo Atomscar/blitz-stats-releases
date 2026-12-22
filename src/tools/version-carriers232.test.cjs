@@ -1,5 +1,9 @@
-// Детектор дрейфа носителей версии (контроль качества 21 Dec 2026 18:17 CET):
-// все носители версии дерева обязаны совпадать поименно, а не только корневой пакет.
+// Детектор дрейфу носителей версии (контроль качества 21 Dec 2026 18:17 CET,
+// ремонт 22 Dec 2026 01:52 CET): все носители версии дерева обязаны совпадать
+// поименно. Отсутствующий носитель — поименный FAIL, а не ENOENT до сравнения
+// (так детектор был красным 0 из 2 в дереве exe: корневого version.json не было,
+// seeded-мутация падала не по дрейфу, синхронность и чувствительность не были
+// доказаны).
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
@@ -8,27 +12,49 @@ const path = require('node:path');
 const SRC = path.join(__dirname, '..');
 const ROOT = path.join(SRC, '..');
 const read = (p) => fs.readFileSync(p, 'utf8');
-const json = (p) => JSON.parse(read(p));
 
-function carriers(root, src) {
-  const lock = json(path.join(src, 'package-lock.json'));
-  const changelog = json(path.join(src, 'changelog.json'));
-  const first = Array.isArray(changelog) ? changelog[0] : changelog.entries?.[0];
-  return {
-    'root package.json': json(path.join(root, 'package.json')).version,
-    'src package.json': json(path.join(src, 'package.json')).version,
-    'package-lock version': lock.version,
-    'package-lock packages[""]': lock.packages?.['']?.version,
-    'version.json': json(path.join(root, 'version.json')).version,
-    'offline manifest': json(path.join(src, 'assets/offline/manifest.json')).version,
-    'changelog first entry': first?.version,
-  };
+function jsonCarrier(file, pick) {
+  if (!fs.existsSync(file)) return undefined;
+  return pick(JSON.parse(read(file)));
 }
 
-function check(root, src, readme) {
-  const c = carriers(root, src);
+function carriers(root, src) {
+  const c = {
+    'root package.json': jsonCarrier(path.join(root, 'package.json'), (d) => d.version),
+    'src package.json': jsonCarrier(path.join(src, 'package.json'), (d) => d.version),
+    'package-lock version': jsonCarrier(path.join(src, 'package-lock.json'), (d) => d.version),
+    'package-lock packages[""]': jsonCarrier(
+      path.join(src, 'package-lock.json'),
+      (d) => d.packages?.['']?.version,
+    ),
+    'version.json': jsonCarrier(path.join(root, 'version.json'), (d) => d.version),
+    'offline manifest': jsonCarrier(
+      path.join(src, 'assets/offline/manifest.json'),
+      (d) => d.version,
+    ),
+    'changelog first entry': jsonCarrier(path.join(src, 'changelog.json'), (d) =>
+      Array.isArray(d) ? d[0]?.version : d.entries?.[0]?.version,
+    ),
+  };
+  // Корневой lock есть в репозитории канала, но не в дереве exe-v2: если есть —
+  // обязан совпадать (дрейф 2.3.0 при пакете 2.3.2 найден этим ремонтом).
+  const rootLock = path.join(root, 'package-lock.json');
+  if (fs.existsSync(rootLock)) {
+    c['root package-lock version'] = jsonCarrier(rootLock, (d) => d.version);
+    c['root package-lock packages[""]'] = jsonCarrier(rootLock, (d) => d.packages?.['']?.version);
+  }
+  return c;
+}
+
+function check(c, readme) {
+  const missing = Object.entries(c)
+    .filter(([, v]) => v === undefined)
+    .map(([name]) => name);
+  assert.deepEqual(missing, [], `отсутствуют носители версии: ${missing.join(', ')}`);
   const want = c['src package.json'];
-  for (const [name, v] of Object.entries(c)) assert.equal(v, want, `${name}=${v} != ${want}`);
+  for (const [name, v] of Object.entries(c)) {
+    assert.equal(v, want, `дрейф носителя: ${name}=${v} != ${want}`);
+  }
   assert.ok(
     readme.startsWith(`# Blitz Stats ${want} `),
     'README заголовок не совпадает с версией дерева',
@@ -41,13 +67,24 @@ function check(root, src, readme) {
 }
 
 test('все носители версии синхронны поименно', () => {
-  check(ROOT, SRC, read(path.join(ROOT, 'README.md')));
+  check(carriers(ROOT, SRC), read(path.join(ROOT, 'README.md')));
+  // Честность журнала: неопубликованная запись без даты публикации,
+  // дата 2.3.0 — факт релиза ночью 18–19 Dec 2026, не 12 Dec.
+  const changelog = JSON.parse(read(path.join(SRC, 'changelog.json')));
+  const first = changelog[0];
+  if (first.unreleased === true) {
+    assert.equal(first.date, '', 'неопубликованная версия не несёт дату публикации');
+  }
+  const v230 = changelog.find((e) => e.version === '2.3.0');
+  assert.equal(v230?.date, '2026-12-19', 'дата 2.3.0 — ночь релиза 18–19 Dec 2026');
 });
 
-test('seeded-мутация: дрейф одного носителя красная', () => {
-  const readme = read(path.join(ROOT, 'README.md')).replace(
-    /^# Blitz Stats \S+/,
-    '# Blitz Stats 2.3.0',
-  );
-  assert.throws(() => check(ROOT, SRC, readme), /README заголовок/);
+test('seeded-мутация: дрейф одного носителя красная именно по дрейфу', () => {
+  const readme = read(path.join(ROOT, 'README.md'));
+  const drifted = { ...carriers(ROOT, SRC), 'version.json': '2.3.0' };
+  assert.throws(() => check(drifted, readme), /дрейф носителя: version\.json=2\.3\.0/);
+  const missing = { ...carriers(ROOT, SRC), 'version.json': undefined };
+  assert.throws(() => check(missing, readme), /отсутствуют носители версии: version\.json/);
+  const badReadme = readme.replace(/^# Blitz Stats \S+/, '# Blitz Stats 2.3.0');
+  assert.throws(() => check(carriers(ROOT, SRC), badReadme), /README заголовок/);
 });
