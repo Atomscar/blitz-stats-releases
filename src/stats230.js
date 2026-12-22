@@ -757,6 +757,8 @@
     return {
       tournaments: items.length,
       total: allRows.length, // П25DG-RO04
+      countedRows: rawList.length, // QC 22 Dec 21:51: строк после капа
+      excludedConflicts: conflictIds.size, // QC 22 Dec 21:51: спорящие команды отдельно от законных дублей
       truncated: allRows.length > 500,
       items,
       battles,

@@ -316,6 +316,21 @@
         cnt(tour.bestPlace) +
         ' · подиумов ' +
         cnt(tour.podiums) +
+        // QC 22 Dec 2026 21:51: полнота производителя читается показом —
+        // обрезка входа и исключённые спорящие команды названы числом,
+        // частичные счётчики не печатаются как полный итог.
+        (tour.truncated === true && Number.isSafeInteger(tour.total) && tour.total > 500
+          ? ' · вход обрезан: посчитано по ' +
+            cnt(Number.isSafeInteger(tour.countedRows) ? tour.countedRows : 500) +
+            ' строкам из ' +
+            cnt(tour.total) +
+            ', остальные ' +
+            cnt(tour.total - (Number.isSafeInteger(tour.countedRows) ? tour.countedRows : 500)) +
+            ' строк в сводку не вошли'
+          : '') +
+        (Number.isSafeInteger(tour.excludedConflicts) && tour.excludedConflicts > 0
+          ? ' · исключено спорящих команд: ' + cnt(tour.excludedConflicts)
+          : '') +
         '</div>';
     h += '</div>';
     return h;
