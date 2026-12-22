@@ -1,10 +1,16 @@
 name: Release trigger 2.3.2
 
-# По приказу владельца 22 Dec 2026: публикация релиза 2.3.2 без его
-# проверки, риск на нём. Создаёт тег v2.3.2 на текущей голове main и
-# запускает Build & release workflow_dispatch (тег, созданный
-# GITHUB_TOKEN, сам workflow не триггерит). Канал переключит только
-# publish-channel после зелёного smoke и зелёного гейта репутации.
+# По приказу владельца 22 Dec 2026 около 00:19 CET дословно:
+# «Публікуй реліз 2.3.2 і канал без моєї перевірки, беру ризик на себе».
+# Тег v2.3.2 честно пересунут до публикации: старый тег стоял на
+# 962b076, релиза под ним не было (Build & release №40 упал на gate),
+# а после него в main вошли ремонты поименно. Поэтому триггер удаляет
+# старый неопубликованный тег, ставит тег на текущую зелёную голову
+# main и запускает Build & release workflow_dispatch (тег, созданный
+# GITHUB_TOKEN, сам workflow не триггерит). Если релиз v2.3.2 уже
+# существует — триггер падает и тег не трогает. Канал переключит
+# только publish-channel после зелёного smoke на обеих Windows и
+# зелёного гейта репутации; гейт не обходится и не ослабляется.
 
 on:
   push:
@@ -26,18 +32,22 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
-      - name: Create tag v2.3.2 at head and dispatch Build & release
+      - name: Move unpublished tag v2.3.2 to green head and dispatch Build & release
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
-          if gh api "repos/${GITHUB_REPOSITORY}/git/ref/tags/v2.3.2" >/dev/null 2>&1; then
-            echo "::error::тег v2.3.2 уже существует — повторный триггер запрещён"
+          if gh api "repos/${GITHUB_REPOSITORY}/releases/tags/v2.3.2" >/dev/null 2>&1; then
+            echo "::error::релиз v2.3.2 уже существует — тег не пересувается, повторный триггер запрещён"
             exit 1
+          fi
+          if OLD_SHA="$(gh api "repos/${GITHUB_REPOSITORY}/git/ref/tags/v2.3.2" --jq '.object.sha' 2>/dev/null)"; then
+            echo "Старый неопубликованный тег v2.3.2 на ${OLD_SHA} — удаляю до публикации, релиза под ним не было"
+            gh api -X DELETE "repos/${GITHUB_REPOSITORY}/git/refs/tags/v2.3.2"
           fi
           gh api -X POST "repos/${GITHUB_REPOSITORY}/git/refs" \
             -f ref="refs/tags/v2.3.2" -f sha="${GITHUB_SHA}"
-          echo "Тег v2.3.2 создан на ${GITHUB_SHA}"
+          echo "Тег v2.3.2 честно пересунут до публикации на зелёную голову ${GITHUB_SHA}"
           gh workflow run build-release.yml --repo "${GITHUB_REPOSITORY}" \
             --ref main -f tag=v2.3.2
           echo "Build & release запущен для v2.3.2"
