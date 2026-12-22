@@ -487,7 +487,7 @@ function tankStatsEntry(t) {
     losses: lossesOk, damageReceived: capped(st.damage_received, 20000, 200000000000),
     frags: fragsRaw == null ? undefined : battlesRaw != null ? (fragsRaw <= fragsCap ? fragsRaw : null) : fragsRaw <= 70000000 ? fragsRaw : null,
     survived: survivedRaw == null ? undefined : battlesRaw != null && survivedRaw <= battlesN ? survivedRaw : null,
-    winSurvived: winSurvivedRaw == null ? undefined : winsOk != null && winSurvivedRaw <= winsOk && (survivedRaw == null || winSurvivedRaw <= survivedRaw) ? winSurvivedRaw : null,
+    winSurvived: winSurvivedRaw == null ? undefined : winsOk != null && winSurvivedRaw <= winsOk && (survivedRaw == null || winSurvivedRaw <= survivedRaw) && !(survivedRaw != null && battlesRaw != null && winSurvivedRaw < winsOk + survivedRaw - battlesN) ? winSurvivedRaw : null, /* QC2359 нижняя граница пересечения */
     shots: shotsOk,
     hits: hitsRaw == null ? undefined : shotsOk != null && hitsRaw <= shotsOk ? hitsRaw : null, xp: capped(st.xp, 10000, 100000000000), capture: capped(st.capture_points, 100, 100000000), // П28MD28-MG06 захват ≤100/бой
     droppedCapture: capped(st.dropped_capture_points, 100, 100000000), spotted: capped(st.spotted, 7, 70000000), // П28MD28-MG06 оборона ≤100/бой

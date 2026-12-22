@@ -8296,7 +8296,7 @@ function computeTrackingView(curTanks, career) {
         if ((k === 'survived' || k === 'winSurvived' || k === 'losses') && dv > b) dv = undefined;
         if (k === 'losses' && w != null && w + dv > b) dv = undefined;
         if (k === 'winSurvived' && w != null && dv > w) dv = undefined;
-        if (k === 'winSurvived' && stats.survived != null && dv > stats.survived) dv = undefined;
+        if (k === 'winSurvived' && stats.survived != null && (dv > stats.survived || (w != null && dv < w + stats.survived - b))) dv = undefined; // QC2359 верхняя и нижняя границы пересечения
         if (k === 'hits' && stats.shots != null && dv > stats.shots) dv = undefined;
         if (capPerBattle != null && dv > capPerBattle * b) dv = undefined;
         if (dv === undefined) rowBad = true;

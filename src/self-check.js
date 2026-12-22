@@ -99,6 +99,23 @@ function validateStats(input) {
     }
     return obj;
   };
+  // QC2359: нижняя граница пересечения побед и выживаний поименно.
+  const winSurvivedLower = (obj, path) => {
+    if (
+      isNum(obj.winSurvived) &&
+      isNum(obj.wins) &&
+      isNum(obj.survived) &&
+      isNum(obj.battles) &&
+      obj.winSurvived < obj.wins + obj.survived - obj.battles
+    ) {
+      add(
+        'impossible-record',
+        path + '.winSurvived',
+        path + '.winSurvived: меньше нижней границы пересечения побед и выживаний',
+      );
+      obj.winSurvived = null;
+    }
+  };
   const TANK_ROW_FIELDS = (
     'tankId tank_id id name tankName unknown tier nation type image imageLarge ' +
     'battles wins losses damage damageTotal avgDamage winrate mastery masteryState ' +
@@ -186,6 +203,7 @@ function validateStats(input) {
       winsLosses(row.stats, path + '.stats', 'wins', 'losses', 'battles');
       pair(row.stats, path + '.stats', 'survived', 'battles', null);
       pair(row.stats, path + '.stats', 'winSurvived', 'survived', null);
+      winSurvivedLower(row.stats, path + '.stats'); // QC2359
       pair(row.stats, path + '.stats', 'hits', 'shots', null);
       pickFields(row.stats, path + '.stats', STATS_FIELDS);
     } else if (row.stats != null) row.stats = null;
@@ -236,6 +254,7 @@ function validateStats(input) {
         }
         nonNegative(obj.total.stats, path + '.total.stats', 'damage');
         pair(obj.total.stats, path + '.total.stats', 'wins', 'battles', null);
+        winSurvivedLower(obj.total.stats, path + '.total.stats'); // QC2359
         pair(obj.total.stats, path + '.total.stats', 'hits', 'shots', null);
         pickFields(obj.total.stats, path + '.total.stats', STATS_FIELDS);
       }

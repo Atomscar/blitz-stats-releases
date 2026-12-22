@@ -157,6 +157,13 @@ function checkStatBlock(errors, path, block, required, warnings, extraKnown) {
         message: 'побед с выживанием больше побед/выживаний/боёв',
       });
     }
+    // QC2359: нижняя граница пересечения wins+survived-battles.
+    if (b != null && w != null && survived != null && winSurvived < w + survived - b) {
+      errors.push({
+        path: path + '.win_and_survived',
+        message: 'побед с выживанием меньше нижней границы пересечения побед и выживаний',
+      });
+    }
   }
 }
 function checkWgTime(errors, path, value) {

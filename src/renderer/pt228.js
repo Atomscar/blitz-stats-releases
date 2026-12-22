@@ -173,13 +173,9 @@
       if (out.damage > 0) out.damage = null;
       for (const k of DETAIL_KEYS) if (out[k] > 0) out[k] = null;
     }
-    // GT16: winSurvived — подмножество побед и выживаний.
-    if (
-      out.winSurvived != null &&
-      ((out.wins != null && out.winSurvived > out.wins) ||
-        (out.survived != null && out.winSurvived > out.survived))
-    )
-      out.winSurvived = null;
+    // GT16 + QC2359: пересечение побед и выживаний — не выше каждого
+    // и не ниже wins+survived-battles, иначе честный null.
+    if (out.winSurvived != null && ((out.wins != null && out.winSurvived > out.wins) || (out.survived != null && out.winSurvived > out.survived) || (battles != null && out.wins != null && out.survived != null && out.winSurvived < out.wins + out.survived - battles))) out.winSurvived = null; // biome-ignore format: лимит 600 строк
     return out;
   }
 
@@ -267,6 +263,8 @@
           const w = battlesOrNull(safeGet(t, 'wins'));
           const sv = battlesOrNull(safeGet(t, 'survived'));
           if ((w != null && total > w) || (sv != null && total > sv)) return null;
+          // QC2359: ниже wins+survived-battles пересечение невозможно.
+          if (w != null && sv != null && total < w + sv - b) return null;
         }
         return (100 * total) / b;
       }
@@ -416,6 +414,11 @@
         const sesSurv = sesVal(ses, 'stats.survived');
         if ((sesWins != null && sesWs > sesWins) || (sesSurv != null && sesWs > sesSurv))
           return null;
+        // QC2359: сессия и база ниже нижней границы пересечения — пилюли нет.
+        if (sesWins != null && sesSurv != null && sesWs < sesWins + sesSurv - sesB) return null;
+        const curWins = battlesOrNull(safeGet(t, 'wins'));
+        const curSurv = battlesOrNull(safeGet(t, 'survived'));
+        if (sesWins != null && sesSurv != null && curWins != null && curSurv != null && base.winSurvived < curWins - sesWins + (curSurv - sesSurv) - baseB) return null; // biome-ignore format: лимит 600 строк
       }
     } else if (col.type === 'accuracy') {
       if (!sub('shots', 'stats.shots') || !sub('hits', 'stats.hits')) return null;
