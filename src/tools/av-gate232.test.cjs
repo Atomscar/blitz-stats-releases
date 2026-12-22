@@ -61,6 +61,22 @@ test('VirusTotal: пустой скан красный, старый скан к
   assert.equal(vtVerdict(null, NOW).ok, false);
 });
 
+// 13:54 CET: дробное число движков зеленило гейт — undetected 0,5
+// давал чистый счёт 0,5 и ok. Категории целые, чистый счёт от одного.
+test('VirusTotal: дробная статистика красная поименно, целый скан зелёный', () => {
+  const frac = vtVerdict(vt({ undetected: 0.5, harmless: 0 }), NOW);
+  assert.equal(frac.ok, false);
+  assert.match(frac.problems.join(' '), /категория undetected .* не целое/);
+  const fracBlocking = vtVerdict(vt({ malicious: 0.5 }), NOW);
+  assert.equal(fracBlocking.ok, false);
+  assert.match(fracBlocking.problems.join(' '), /категория malicious .* не целое/);
+  const fracUnsupported = vtVerdict(vt({ 'type-unsupported': 1.5 }), NOW);
+  assert.equal(fracUnsupported.ok, false);
+  assert.match(fracUnsupported.problems.join(' '), /type-unsupported не целое/);
+  assert.equal(vtVerdict(vt({ undetected: 1, harmless: 0 }), NOW).ok, true);
+  assert.equal(vtVerdict(vt({}), NOW).ok, true);
+});
+
 test('Microsoft submission: без идентификатора красный, Portable поименно', () => {
   assert.equal(submissionVerdict('', '', 'clean', 'clean').ok, false);
   const onlySetup = submissionVerdict('SUB-12345', '', 'clean', 'clean');

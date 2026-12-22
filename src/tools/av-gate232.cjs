@@ -68,23 +68,25 @@ function vtVerdict(payload, nowEpoch) {
   if (!stats || typeof stats !== 'object') {
     return { ok: false, problems: ['нет last_analysis_stats'] };
   }
+  // 13:54 CET: движки считаются целыми — дробная категория
+  // (undetected 0,5) зеленила гейт чистым счётом в полдвижка.
   for (const key of VT_CATEGORIES) {
-    if (typeof stats[key] !== 'number' || !Number.isFinite(stats[key]) || stats[key] < 0) {
-      problems.push(`категория ${key} отсутствует или не число`);
+    if (!Number.isInteger(stats[key]) || stats[key] < 0) {
+      problems.push(`категория ${key} отсутствует или не целое неотрицательное число движков`);
     }
   }
   if (
     stats['type-unsupported'] !== undefined &&
-    (typeof stats['type-unsupported'] !== 'number' || stats['type-unsupported'] < 0)
+    (!Number.isInteger(stats['type-unsupported']) || stats['type-unsupported'] < 0)
   ) {
-    problems.push('категория type-unsupported не число');
+    problems.push('категория type-unsupported не целое неотрицательное число движков');
   }
   if (problems.length) return { ok: false, problems };
   // Пустой скан: ни один движок не дал чистого вердикта — это не
   // доказательство чистоты, а отсутствие доказательства.
   const clean = stats.harmless + stats.undetected;
   const total = VT_CATEGORIES.reduce((sum, key) => sum + stats[key], 0);
-  if (total <= 0 || clean <= 0) {
+  if (total < 1 || clean < 1) {
     problems.push(`пустой скан VirusTotal: всего движков ${total}, чистых вердиктов ${clean}`);
   }
   for (const key of VT_BLOCKING) {
