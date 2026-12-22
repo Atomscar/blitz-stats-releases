@@ -1,7 +1,12 @@
 name: Channel stop (stagingPercentage 0)
 
-# Аварийная остановка раздачи текущей версии канала по приказу
-# владельца: stagingPercentage: 0 в подписанном latest.yml.
+# Аварийная остановка раздачи версии канала из поименного запроса
+# владельца (channel-stop-request.txt: version, reason, status):
+# stagingPercentage: 0 в подписанном latest.yml. Страж
+# src/tools/channel-stop-guard232.cjs сверяет версию запроса с
+# текущей версией канала: чужой/устаревший запрос — поименный отказ,
+# исполненный запрос — no-op, канал не трогается (QC 22 Dec 2026
+# 11:39 CET, P2). Правка этого файла workflow остановку НЕ запускает.
 # Клиент (main.js) при stagingPercentage=0 блокирует скачивание,
 # включая ручное; electron-updater гейтит тем же полем.
 # Релиз, теги и ассеты не трогаются. Возобновление — публикацией
@@ -16,7 +21,6 @@ on:
     branches: [main]
     paths:
       - 'channel-stop-request.txt'
-      - '.github/workflows/channel-stop.yml'
   workflow_dispatch:
 
 permissions:
@@ -37,7 +41,12 @@ jobs:
           fetch-depth: 0
           ref: main
 
+      - name: Guard stop request version
+        id: guard
+        run: node src/tools/channel-stop-guard232.cjs channel-stop-request.txt latest.yml
+
       - name: Set stagingPercentage 0 in latest.yml
+        if: steps.guard.outputs.stop == 'true'
         run: |
           set -euo pipefail
           test -s latest.yml
@@ -53,6 +62,7 @@ jobs:
           node -e "const fs=require('fs');const v=fs.readFileSync('latest.yml','utf8').match(/^version:\s*(\S+)/m)[1];const d=JSON.parse(fs.readFileSync('flags.json','utf8'));d.rollout={currentPct:0,version:v,expiresAt:new Date(Date.now()+30*24*3600*1000).toISOString(),reason:'rollout '+v+' остановлен владельцем (channel-stop)'};fs.writeFileSync('flags.json',JSON.stringify(d,null,2)+'\n');console.log('flags.json stop:',JSON.stringify(d.rollout))"
 
       - name: Sign latest.yml
+        if: steps.guard.outputs.stop == 'true'
         env:
           BLITZ_CHANNEL_SIGNING_KEY: ${{ secrets.BLITZ_CHANNEL_SIGNING_KEY }}
         run: |
@@ -62,6 +72,7 @@ jobs:
           test -s latest.yml.sig
 
       - name: Commit stopped channel
+        if: steps.guard.outputs.stop == 'true'
         env:
           GITHUB_TOKEN: ${{ github.token }}
         run: |
