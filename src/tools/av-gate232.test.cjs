@@ -19,6 +19,7 @@ function vt(stats, date = NOW - 3600) {
   return {
     data: {
       attributes: {
+        sha256: 'a'.repeat(64),
         last_analysis_date: date,
         last_analysis_stats: {
           malicious: 0,
@@ -521,4 +522,98 @@ test('10:36 CET: инструмент гейта из главной ветки,
       'node release-src/src-build/tools/av-gate232.cjs evidence',
     );
   assert.match(gateCheckoutProblems(seededTool).join(' '), /запускается из release-src/);
+});
+
+// Контроль качества 22 Dec 2026 12:15 CET (P3): доказательство
+// гейта привязано утверждением, а не проверкой — один хэш на три
+// файла и ответ VirusTotal без собственного sha256 собирали
+// evidence «в порядке». Обе пробы красные поименно, зелень только
+// с тремя разными хэшами и поименными хэшами в ответах.
+test('12:15 CET: одинаковые хэши трёх файлов и ответ без sha256 красные поименно', () => {
+  const { buildEvidence } = require('./av-gate232.cjs');
+  const now = Math.floor(Date.now() / 1000);
+  const payload = (hash) => {
+    const p = vt({}, now - 3600);
+    p.data.id = hash;
+    p.data.attributes.sha256 = hash;
+    return p;
+  };
+  const input = {
+    version: '2.3.2',
+    hashes: HASHES,
+    vtPayloads: {
+      setup: payload(HASHES.setup),
+      portable: payload(HASHES.portable),
+      repair: payload(HASHES.repair),
+    },
+    defender: { verdict: 'clean' },
+    setupId: 'SUB-12345',
+    portableId: 'SUB-12346',
+    setupResult: 'clean',
+    portableResult: 'clean',
+  };
+  assert.equal(buildEvidence(input, now).ok, true);
+  // Seeded 1: проба контроля — один хэш на три файла, ответы без
+  // собственного sha256 и без идентификатора объекта.
+  const same = HASHES.setup;
+  const bare = () => {
+    const p = vt({}, now - 3600);
+    delete p.data.attributes.sha256;
+    return p;
+  };
+  const probe = buildEvidence(
+    {
+      ...input,
+      hashes: { setup: same, portable: same, repair: same },
+      vtPayloads: { setup: bare(), portable: bare(), repair: bare() },
+    },
+    now,
+  );
+  assert.equal(probe.ok, false);
+  assert.equal(probe.evidence, null);
+  const probeText = probe.problems.join('\n');
+  assert.match(probeText, /SHA-256 файлов setup и portable одинаковые/);
+  assert.match(probeText, /SHA-256 файлов setup и repair одинаковые/);
+  assert.match(probeText, /SHA-256 файлов portable и repair одинаковые/);
+  assert.match(probeText, /ответ VirusTotal для setup без собственного sha256/);
+  assert.match(probeText, /ответ VirusTotal для portable без собственного sha256/);
+  assert.match(probeText, /ответ VirusTotal для repair без собственного sha256/);
+  // Seeded 2: совпадение только одной пары при честных ответах.
+  const pair = buildEvidence(
+    {
+      ...input,
+      hashes: { ...HASHES, repair: HASHES.portable },
+      vtPayloads: { ...input.vtPayloads, repair: payload(HASHES.portable) },
+    },
+    now,
+  );
+  assert.equal(pair.ok, false);
+  assert.match(pair.problems.join(' '), /SHA-256 файлов portable и repair одинаковые/);
+  // Seeded 3: разные хэши, но ответ одного файла без sha256;
+  // идентификатор объекта чужой при честном sha256 — тоже красный.
+  const noSha = buildEvidence(
+    { ...input, vtPayloads: { ...input.vtPayloads, portable: bare() } },
+    now,
+  );
+  assert.equal(noSha.ok, false);
+  assert.match(noSha.problems.join(' '), /ответ VirusTotal для portable без собственного sha256/);
+  const wrongIdPayload = payload(HASHES.setup);
+  wrongIdPayload.data.id = HASHES.portable;
+  const wrongId = buildEvidence(
+    { ...input, vtPayloads: { ...input.vtPayloads, setup: wrongIdPayload } },
+    now,
+  );
+  assert.equal(wrongId.ok, false);
+  assert.match(wrongId.problems.join(' '), /идентификатор объекта VirusTotal для setup/);
+  // Проверка канала тем же классом: evidence с одинаковыми хэшами
+  // публикуемых файлов красное, vtVerdict без sha256 красный.
+  const sameHashes = { setup: same, portable: same, repair: HASHES.repair };
+  const channelSame = channelVerdict(evidence(), '2.3.2', sameHashes, now);
+  assert.equal(channelSame.ok, false);
+  assert.match(channelSame.problems.join(' '), /SHA-256 файлов setup и portable одинаковые/);
+  const vtNoSha = vt({}, now - 3600);
+  delete vtNoSha.data.attributes.sha256;
+  const vtV = vtVerdict(vtNoSha, now);
+  assert.equal(vtV.ok, false);
+  assert.match(vtV.problems.join(' '), /без собственного sha256/);
 });

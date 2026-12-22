@@ -23,6 +23,14 @@
 // ожидание ответа Microsoft, не провал владельца, но канал до
 // чистого результата по обоим файлам не переключается, детект —
 // стоп до разбора.
+// Контроль качества 22 Dec 2026 12:15 CET (P3): сборка evidence
+// не требовала разных SHA-256 у Setup, Portable и ремонтного
+// архива, а сверка хэша ответа VirusTotal была условной — проба с
+// одним хэшем на три файла и ответом без собственного sha256
+// собрала evidence «в порядке». Теперь одинаковые хэши любых двух
+// файлов и ответ VirusTotal без собственного sha256 или с
+// несовпадающим отклоняются поименно и в сборке, и в проверке
+// канала (publish идёт через неё же).
 // publish — ручной путь публикации канала: хэши считаются от самих
 // публикуемых файлов, а не берутся у вызывающего (иначе evidence
 // сверялось бы само с собой). Без зелёного evidence той же версии и
@@ -71,6 +79,11 @@ function vtVerdict(payload, nowEpoch) {
   }
   for (const key of VT_BLOCKING) {
     if (stats[key] > 0) problems.push(`VirusTotal ${key}=${stats[key]}`);
+  }
+  // 12:15 CET: ответ без собственного sha256 не доказательство —
+  // вердикт обязан называть файл своим содержимым, не именем файла.
+  if (!/^[0-9a-f]{64}$/i.test(String(attrs.sha256 || ''))) {
+    problems.push('ответ VirusTotal без собственного sha256');
   }
   const date = attrs.last_analysis_date;
   const now = Number(nowEpoch) || Math.floor(Date.now() / 1000);
@@ -196,6 +209,7 @@ function evidenceVtProblems(name, fileEvidence, expectedSha256, nowEpoch) {
   const payload = {
     data: {
       attributes: {
+        sha256: vt.sha256,
         last_analysis_date: vt.lastAnalysisDate,
         last_analysis_stats: vt.stats,
       },
@@ -207,8 +221,28 @@ function evidenceVtProblems(name, fileEvidence, expectedSha256, nowEpoch) {
   return problems;
 }
 
-function channelVerdict(evidence, version, hashes, nowEpoch) {
+// Три файла релиза — три разных набора байтов: одинаковый SHA-256
+// у любых двух означает, что evidence называет разные файлы при
+// одних байтах, репутация одного не покрывает другой (12:15 CET).
+function distinctHashProblems(hashes) {
   const problems = [];
+  const pairs = [
+    ['setup', 'portable'],
+    ['setup', 'repair'],
+    ['portable', 'repair'],
+  ];
+  for (const [a, b] of pairs) {
+    const ha = String(hashes?.[a] || '').toLowerCase();
+    const hb = String(hashes?.[b] || '').toLowerCase();
+    if (ha && hb && ha === hb) {
+      problems.push(`SHA-256 файлов ${a} и ${b} одинаковые — нужны три разных файла поименно`);
+    }
+  }
+  return problems;
+}
+
+function channelVerdict(evidence, version, hashes, nowEpoch) {
+  const problems = [...distinctHashProblems(hashes)];
   if (!evidence || typeof evidence !== 'object') {
     return { ok: false, problems: ['нет evidence гейта репутации'] };
   }
@@ -270,7 +304,7 @@ function publishVerdict(evidence, version, files) {
 // ответ не про этот SHA-256 = сборка красная поименно, evidence
 // не пишется. Пропуск Defender — только allowlist-код.
 function buildEvidence(input, nowEpoch) {
-  const problems = [];
+  const problems = [...distinctHashProblems(input?.hashes)];
   const names = ['setup', 'portable', 'repair'];
   const files = {};
   for (const name of names) {
@@ -285,9 +319,24 @@ function buildEvidence(input, nowEpoch) {
       continue;
     }
     const attrs = payload.data?.attributes || {};
-    const payloadSha = String(attrs.sha256 || payload.data?.id || '').toLowerCase();
-    if (payloadSha && payloadSha !== hash) {
+    // 12:15 CET: собственный sha256 ответа обязателен, не условен —
+    // без него вердикт привязан к файлу только именем vt-<hash>.json.
+    const payloadSha = String(attrs.sha256 || '').toLowerCase();
+    if (!payloadSha) {
+      problems.push(
+        `сборка evidence: ответ VirusTotal для ${name} без собственного sha256 — вердикт не привязан к файлу`,
+      );
+      continue;
+    }
+    if (payloadSha !== hash) {
       problems.push(`сборка evidence: ответ VirusTotal для ${name} про другой SHA-256`);
+      continue;
+    }
+    const payloadId = String(payload.data?.id || '').toLowerCase();
+    if (payloadId && payloadId !== hash) {
+      problems.push(
+        `сборка evidence: идентификатор объекта VirusTotal для ${name} про другой SHA-256`,
+      );
       continue;
     }
     const verdict = vtVerdict(payload, nowEpoch);
