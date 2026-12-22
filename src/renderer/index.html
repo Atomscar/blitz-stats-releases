@@ -3561,6 +3561,34 @@ document.addEventListener('keydown', (ev) => {
 });
 let vehPage = 1; const VEH_PAGE_SIZE = 50; let vehPagerRestore = null; // D-R1a #96: пагинация «Техники»
 let vehShowAll = false; // CY09-230: «показать все», паритет web
+// П22SRCH232: единый канон поисковых и модальных поверхностей при смене
+// владельца. Тринадцать поверхностей поименно одним местом: сравнение
+// танков, сравнение игроков, выдачи сравнения и взвода, поиск главного
+// экрана, состав клана главного экрана и его список, выдачи игроков и
+// кланов экрана входа, состав клана экрана входа, просмотр игрока клана,
+// поля поиска и умная модалка. Летящие поиски гасятся поколениями,
+// DOM полей и блоков чистится сразу, чтобы снимок формы при рендере
+// запрос прежнего аккаунта не воскресил.
+function clearSearchSurfaces232(){
+  try {
+    nextSearchSeq('main'); nextSearchSeq('cmp'); nextSearchSeq('duo'); nextSearchSeq('watch'); nextSearchSeq('clan');
+    nextSearchSeq('welcome-player'); nextSearchSeq('welcome-clan');
+    nextSearchSeq('clan-members-main'); nextSearchSeq('clan-members-welcome');
+    nextSearchSeq('preview'); nextSearchSeq('pick'); nextSearchSeq('recent-pick'); nextSearchSeq('welcome-resume');
+  } catch (e) { noteSwallowedError(e); }
+  cmpTanksResult = null; cmpTankA = null; cmpTankB = null; cmpTanksSeq++; pendingTankScroll = null;
+  cmpResult = null; cmpSearchResults = null; duoSearchResults = null;
+  cmpSearchNote = ''; duoSearchNote = '';
+  mainSearchState = null; mainClanMembersState = null; lastClanMembersMain = null;
+  welcomePlayerState = null; welcomeClanState = null; lastClanMembersWelcome = null; clanPreviewWelcome = null;
+  lastClanNameWelcome = ''; lastClanNoteWelcome = ''; lastClanMembersDroppedWelcome = 0;
+  searchFieldState = {};
+  try {
+    ['inNickMain','inClanMain','inCmpNick','inDuoNick','inNick','inClan','inClanP1Exe','inWatchP1Exe','inAccId'].forEach((id)=>{ const el=document.getElementById(id); if(el) el.value=''; });
+    ['mainClanMembers','clanMembers','mainSearchResults','cmpResults','duoResults','playerResults','clanResults','cmpTable'].forEach((id)=>{ const el=document.getElementById(id); if(el) el.replaceChildren(); });
+  } catch (e) { noteSwallowedError(e); }
+  try { if (typeof smartModalOpen !== 'undefined' && smartModalOpen && typeof closeSmartModal === 'function') closeSmartModal(); } catch (e) { noteSwallowedError(e); }
+}
 let vehAccountId; // CY11-230: состояние таблицы не переживает смену аккаунта
 function vehResetForAccount(state){
   if (typeof vehColsSaveRetry !== 'undefined' && vehColsSaveRetry && typeof vehSaveColumns230 === 'function') vehSaveColumns230().catch((e) => noteSwallowedError(e));
@@ -3574,7 +3602,7 @@ function vehResetForAccount(state){
   if (vehAccountId === undefined) { vehAccountId = id; if (vehFilterAccountEB && vehFilterAccountEB !== id) { vehFilter = (typeof TankFilter229 !== 'undefined') ? TankFilter229.emptyFilter() : { tiers: [], nations: [], types: [], roles: [], mastery: [] }; vehFilterAccountEB = id; vehSaveFilter(); } else { vehFilterAccountEB = id; vehSaveFilter(); } if (vehSortAccountEB && vehSortAccountEB !== id) { vehSort = { key: 'battles', dir: -1 }; } if (vehQueryAccountEB && vehQueryAccountEB !== id) { vehQuery = ''; vehQueryRaw = ''; } vehReconcileSort(state && state.vehiclesColumns ? (typeof Pt228 !== 'undefined' ? Pt228.normalizeColumns(state.vehiclesColumns) : state.vehiclesColumns) : null); vehSortAccountEB = id; vehQueryAccountEB = id; vehSaveSort230(); vehSaveQuery230(); return; } // П26EB-230 (TY04) + П29RT29-RT06
   if (id === vehAccountId) return;
   vehAccountId = id;
-  cmpTanksResult = null; cmpTankA = null; cmpTankB = null; cmpTanksSeq++; pendingTankScroll = null; vehHighlightTankId = null; /* ПDH0959D16-ZAM02 broadcast-смена аккаунта гасит сравнение и pending прежнего */
+  clearSearchSurfaces232(); vehHighlightTankId = null; /* П22SRCH232 broadcast-смена гасит все поисковые поверхности каноном */
   clearFieldDirtyTZ(); /* ПDH0826D16-ZI01 карты грязных полей прежнего аккаунта чистятся */
   try { quizState = null; localStorage.removeItem('blitz-quiz-state-v1'); localStorage.removeItem('blitz-mixer-today-v1'); } catch (e) { noteSwallowedError(e); } // П29RC29-RC04 викторина/миксер прежнего аккаунта гасятся
   // П29PG29-PG09/PG07 паритет web: модалки/раздел прежнего аккаунта закрыты/сброшены.
@@ -7310,7 +7338,7 @@ function bindRecentChips(inputId, searchBtnId){
         if(!searchSeqFresh('recent-pick', seq)) return;
         const r=await window.blitz.selectAccount(id, b.dataset.recent, recentRegion); // П23AT-DU10
         if(!searchSeqFresh('recent-pick', seq)) return;
-        if(r.ok){ cmpResult=null; cmpSearchResults=null; duoSearchResults=null; cmpTanksResult=null; cmpTankA=null; cmpTankB=null; mainSearchState=null; mainClanMembersState=null; } // DH1814-MR03 + П23BV-GO02
+        if(r.ok){ clearSearchSurfaces232(); } // П22SRCH232 чип недавних — тот же канон
         updateMsg = r.ok?'':(r.message||'Не удалось загрузить статистику.');
       } catch(e){ noteSwallowedError(e); if(searchSeqFresh('recent-pick', seq)) updateMsg='Не удалось загрузить статистику: '+(e.message||'ошибка связи с приложением'); }
       finally { guardedClickBusy.delete('recent-pick'); guardedClickBusy.delete('select-account'); document.querySelectorAll('[data-recent]').forEach(x=>{ if(x.isConnected) setAriaDisabled(x, false); }); }
@@ -7370,8 +7398,7 @@ async function pickMainInner(id, nick, region){
   // DH1814-MR03: неудачная смена не стирает сравнение и выдачу прежнего аккаунта.
   if(!r.ok){ updateMsg=r.message||'Не удалось загрузить статистику.'; load(); return; }
   updateMsg = '';
-  cmpResult=null; cmpSearchResults=null; duoSearchResults=null; cmpTanksResult=null; cmpTankA=null; cmpTankB=null; // BM06 смена аккаунта гасит сравнение танков прежнего игрока
-  mainSearchState=null; mainClanMembersState=null;
+  clearSearchSurfaces232(); // П22SRCH232 выбор на главном экране — тот же канон
   load();
 }
 // Settings modal bindings (2.2.3): модалка настроек рендерится и на экране
@@ -8199,7 +8226,7 @@ function bindFull(c, ses){
   const bLicStrip=document.getElementById('btnLicStrip');
   if(bLicStrip) bLicStrip.onclick=()=>{ setOpen=true; setOpenGen++; setTab='license'; load(); };
   const chg=document.getElementById('btnChangeAccount');
-  if(chg) chg.onclick=async()=>{ if(!await askDestructive('clear-account')) return; mainTab='main'; try{ localStorage.setItem('blitzMainTab','main'); }catch(e){ noteSwallowedError(e); } try{history.replaceState({blitzTab:'main'},'','#tab=main');}catch(e){ noteSwallowedError(e); } /* П29PG29-PG07 + SL02 */ nextSearchSeq('main'); /* П28MO28-MO04: очистка только через мост window.blitz.clearAccount */ nextSearchSeq('cmp'); nextSearchSeq('duo'); nextSearchSeq('watch'); nextSearchSeq('clan'); nextSearchSeq('welcome-player'); nextSearchSeq('welcome-clan'); nextSearchSeq('clan-members-main'); nextSearchSeq('clan-members-welcome'); nextSearchSeq('preview'); /* П27FS-WG03 смена аккаунта гасит летящий поиск */ await window.blitz.clearAccount(); cmpResult=null; cmpTanksResult=null; cmpTankA=null; cmpTankB=null; mainSearchState=null; mainClanMembersState=null; lastClanMembersMain=null; welcomePlayerState=null; welcomeClanState=null; lastClanMembersWelcome=null; clanPreviewWelcome=null; cmpSearchResults=null; duoSearchResults=null; load(); }; // П25BZ-OF06 смена аккаунта гасит все поисковые выдачи
+  if(chg) chg.onclick=async()=>{ if(!await askDestructive('clear-account')) return; mainTab='main'; try{ localStorage.setItem('blitzMainTab','main'); }catch(e){ noteSwallowedError(e); } try{history.replaceState({blitzTab:'main'},'','#tab=main');}catch(e){ noteSwallowedError(e); } /* П29PG29-PG07 + SL02 */ clearSearchSurfaces232(); /* П22SRCH232 явная очистка — тот же канон, поколения до ожидания */ await window.blitz.clearAccount(); load(); }; // П25BZ-OF06 смена аккаунта гасит все поисковые выдачи
   const bMute=document.getElementById('btnMute');
   if(bMute) bMute.onclick=async()=>{ if (isAriaDisabled(bMute)) return; setAriaDisabled(bMute, true); try { const theme=(S.settings&&S.settings.soundTheme)||'off'; const vol0=soundVolZero230(S.settings&&S.settings.soundVolume); /* П29RS29DH-RS03 */ if(soundQuietHoursActive(S.settings)){ updateMsg='Сейчас тихие часы — звуки боёв и обновлений молчат, настройки звука не изменены.'; } /* DH0624-VH04 */ /* DH0846D16-ZO05 тихие часы называются при любой теме/mute/громкости, а не «звук включён» */ else if(theme==='off'){ await saveSettingsOptimistic({soundTheme:'classic'}); if(S.muted) await window.blitz.setMuted(false); updateMsg=vol0?'Тема «Классика» включена, но громкость 0% — звука не будет, поднимите ползунок в настройках.':'Звук включён: Классика. Другие темы — в настройках, вкладка «Остальное».'; } else { const nextMuted=!S.muted; S.muted=nextMuted; if(nextMuted && typeof BlitzSpeech!=='undefined' && BlitzSpeech) BlitzSpeech.stop(); await window.blitz.setMuted(nextMuted); if(!nextMuted && vol0) updateMsg='Звук снят с паузы, но громкость 0% — звука не будет, поднимите ползунок в настройках.'; } } catch(e){ noteSwallowedError(e); updateMsg='Не удалось переключить звук: '+((e&&e.message)||'ошибка'); } finally { if(bMute.isConnected) setAriaDisabled(bMute, false); } load(); }; // AB22/AB27 ПDW-230
   // D-R1a-fix2 defect 1: «⌘ Команды» живёт внутри render() (:2212) —
@@ -8759,7 +8786,7 @@ async function pick(id, nick, region){
   catch (e) { noteSwallowedError(e); if(searchSeqFresh('pick', seq)) msg('Не удалось загрузить статистику: '+(e && e.message ? e.message : 'ошибка связи с приложением')); return; } // ПDH0304D16-UD03 устаревший отказ не затирает
   if(!searchSeqFresh('pick', seq)) return;
   if(!r.ok){ msg(r.message||'Не удалось загрузить статистику.'); return; }
-  cmpResult=null; cmpTanksResult=null; cmpSearchResults=null; duoSearchResults=null; cmpTankA=null; cmpTankB=null; // П23BV-GO02: экран входа — смена аккаунта гасит сравнение прежнего игрока
+  clearSearchSurfaces232(); // П22SRCH232 экран входа — тот же канон
   load();
   } finally { pickBusyUD06 = false; guardedClickBusy.delete('select-account'); } // одна смена аккаунта на всех поверхностях
 }
@@ -8791,7 +8818,7 @@ function bindWelcome(){
       if(m) m.textContent='Открываю окно входа Wargaming… Войдите на сайте Wargaming; окно можно просто закрыть, чтобы отменить вход.';
       const region=document.getElementById('inRegion').value;
       const r=await window.blitz.wgLogin(region);
-      if(r.ok){ cmpResult=null; cmpSearchResults=null; duoSearchResults=null; cmpTanksResult=null; cmpTankA=null; cmpTankB=null; load(); } // П23BV-GO02: вход Wargaming гасит сравнение прежнего игрока
+      if(r.ok){ clearSearchSurfaces232(); load(); } // П22SRCH232 вход Wargaming — тот же канон
       else if(m) m.textContent = r.message || 'Не удалось войти через Wargaming.';
     } catch(e) {
       noteSwallowedError(e);
