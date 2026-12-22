@@ -1,8 +1,34 @@
 {
   "version": 1,
-  "flags": {},
+  "flags": {
+    "deltaUpdate": {
+      "enabled": true,
+      "rollout": null
+    },
+    "crashDumpUpload": {
+      "enabled": false,
+      "rollout": null
+    },
+    "popupModel3d": {
+      "enabled": true,
+      "rollout": null
+    },
+    "widgetShape": {
+      "enabled": false,
+      "rollout": null
+    },
+    "aiAdvice": {
+      "enabled": true,
+      "rollout": null
+    }
+  },
   "rollout": {
     "currentPct": 100,
+    "newCrashClusterInstalls": 0,
+    "updateAttempts": 0,
+    "updateErrors": 0,
+    "hoursAtStage": 0,
+    "reportingInstalls": 0,
     "version": "2.3.2",
     "reason": "канал 2.3.2 открыт по приказу владельца 22 Dec 2026, пропуск гейта репутации только для 2.3.2, результат Microsoft Pending"
   }

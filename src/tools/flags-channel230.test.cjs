@@ -80,15 +80,24 @@ test('С14: краш-кластер = авто-откат 50->10 и kill сыр�
 });
 
 test('С14: stop на первой ступени = 0, сам не воскресает', () => {
-  const stop = F.applyRolloutTelemetry(F.buildFlagsChannel({}), {
-    currentPct: 1,
-    newCrashClusterInstalls: 10,
-    updateAttempts: 100,
-    updateErrors: 0,
-    hoursAtStage: 30,
-    reportingInstalls: 100,
-  });
+  const stop = F.applyRolloutTelemetry(
+    F.buildFlagsChannel({ rollout: { currentPct: 1, version: '2.3.3' } }),
+    {
+      currentPct: 1,
+      newCrashClusterInstalls: 10,
+      updateAttempts: 100,
+      updateErrors: 0,
+      hoursAtStage: 30,
+      reportingInstalls: 100,
+    },
+  );
   assert.equal(stop.action, 'stop');
+  // Остановка в 0 несёт полную привязку: версия из базового
+  // документа, срок и причина авто-отката поставлены инструментом.
+  assert.equal(stop.doc.rollout.version, '2.3.3');
+  assert.ok(stop.doc.rollout.expiresAt);
+  assert.ok(stop.doc.rollout.reason);
+  assert.deepEqual(F.validateFlagsChannel(stop.doc), []);
   assert.equal(stop.stagingPercentage, 0);
   const again = F.applyRolloutTelemetry(stop.doc, {
     currentPct: 0,
@@ -117,4 +126,132 @@ test('С14: CLI пишет локальный файл и честно published
   assert.equal(summary.action, 'base');
   assert.deepEqual(F.validateFlagsChannel(JSON.parse(fs.readFileSync(out, 'utf8'))), []);
   fs.rmSync(dir, { recursive: true, force: true });
+});
+
+/* P2 QC 22 Dec 2026 19:50 CET: договор flags.json один на
+ * инструмент, валидатор и клиент. Seeded-мутации обязаны краснеть. */
+const NOW232 = Date.parse('2026-12-22T19:50:00Z');
+
+test('P2 19:50: собранная остановка сохраняет привязку и не гейтит чужую версию', () => {
+  const doc = F.buildFlagsChannel({
+    rollout: {
+      currentPct: 0,
+      version: '2.3.2',
+      expiresAt: '2027-01-21T00:00:00Z',
+      reason: 'rollout 2.3.2 остановлен владельцем',
+    },
+  });
+  assert.equal(doc.rollout.version, '2.3.2');
+  assert.equal(doc.rollout.expiresAt, '2027-01-21T00:00:00Z');
+  assert.equal(doc.rollout.reason, 'rollout 2.3.2 остановлен владельцем');
+  assert.deepEqual(F.validateFlagsChannel(doc), []);
+  assert.equal(Automation.rolloutDecisionForTarget(doc.rollout, '2.3.2', NOW232).action, 'stop');
+  assert.equal(Automation.rolloutDecisionForTarget(doc.rollout, '2.3.3', NOW232), null);
+  // Seeded: потеря любого поля привязки — красная у валидатора, а
+  // потеря version ещё и гейтит чужую версию у клиента (исходный баг).
+  for (const k of ['version', 'expiresAt', 'reason']) {
+    const seeded = JSON.parse(JSON.stringify(doc));
+    delete seeded.rollout[k];
+    assert.ok(
+      F.validateFlagsChannel(seeded).some((p) => p.includes('rollout.' + k)),
+      'валидатор не назвал потерю ' + k,
+    );
+  }
+  const unbound = JSON.parse(JSON.stringify(doc));
+  delete unbound.rollout.version;
+  delete unbound.rollout.expiresAt;
+  assert.equal(
+    Automation.rolloutDecisionForTarget(unbound.rollout, '2.3.3', NOW232).action,
+    'stop',
+    'seeded без привязки обязан гейтить чужую версию — иначе детектор слеп',
+  );
+});
+
+test('P2 19:50: битая привязка и неизвестные поля — ошибка сборки поименно', () => {
+  const stop = { currentPct: 0, version: '2.3.2', expiresAt: '2027-01-21T00:00:00Z', reason: 'x' };
+  assert.throws(() => F.buildFlagsChannel({ rollout: { ...stop, version: '2.3' } }), /version/);
+  assert.throws(
+    () => F.buildFlagsChannel({ rollout: { ...stop, expiresAt: '2027-02-30T00:00:00Z' } }),
+    /expiresAt/,
+  );
+  assert.throws(() => F.buildFlagsChannel({ rollout: { ...stop, reason: '  ' } }), /reason/);
+  assert.throws(() => F.buildFlagsChannel({ rollout: { currentPct: 0 } }), /без привязки/);
+  assert.throws(
+    () => F.buildFlagsChannel({ rollout: { currentPct: 100, versoin: '2.3.3' } }),
+    /неизвестное поле rollout.*versoin/,
+  );
+  assert.throws(() => F.buildFlagsChannel({ rollout: {}, extra: 1 }), /неизвестное поле документа/);
+  // Авто-откат в 0 без версии нигде не собирается молча.
+  assert.throws(
+    () =>
+      F.applyRolloutTelemetry(F.buildFlagsChannel({}), {
+        currentPct: 1,
+        newCrashClusterInstalls: 10,
+        updateAttempts: 100,
+        updateErrors: 0,
+        hoursAtStage: 30,
+        reportingInstalls: 100,
+      }),
+    /без привязки: нет rollout\.version/,
+  );
+});
+
+test('P2 19:50: живая старая форма красная поименно, форма открытия 2.3.3 зелёная', () => {
+  // Форма живого канала 2.3.2 на момент находки: flags пуст, счётчиков нет.
+  const liveOld = {
+    version: 1,
+    flags: {},
+    rollout: {
+      currentPct: 100,
+      version: '2.3.2',
+      reason: 'канал 2.3.2 открыт по приказу владельца',
+    },
+  };
+  const problems = F.validateFlagsChannel(liveOld);
+  assert.equal(problems.length, 10, problems.join('; '));
+  for (const name of [
+    'deltaUpdate',
+    'crashDumpUpload',
+    'popupModel3d',
+    'widgetShape',
+    'aiAdvice',
+  ]) {
+    assert.ok(
+      problems.some((p) => p.includes(name)),
+      name,
+    );
+  }
+  for (const k of [
+    'newCrashClusterInstalls',
+    'updateAttempts',
+    'updateErrors',
+    'reportingInstalls',
+    'hoursAtStage',
+  ]) {
+    assert.ok(
+      problems.some((p) => p.includes('rollout.' + k)),
+      k,
+    );
+  }
+  // Каноническая форма открытия: реестр с умолчаниями клиента,
+  // счётчики, currentPct/version/reason.
+  const open233 = F.buildFlagsChannel({
+    rollout: {
+      currentPct: 100,
+      version: '2.3.3',
+      reason:
+        'канал 2.3.3 открыт по приказу владельца 22 Dec 2026, пропуск гейта репутации только для 2.3.3',
+    },
+  });
+  assert.deepEqual(F.validateFlagsChannel(open233), []);
+  assert.equal(open233.flags.deltaUpdate.enabled, true);
+  assert.equal(open233.flags.crashDumpUpload.enabled, false);
+  assert.equal(open233.flags.popupModel3d.enabled, true);
+  assert.equal(open233.flags.widgetShape.enabled, false);
+  assert.equal(open233.flags.aiAdvice.enabled, true);
+  assert.equal(
+    Automation.rolloutDecisionForTarget(open233.rollout, '2.3.3', NOW232).action,
+    'done',
+  );
+  assert.equal(Automation.rolloutDecisionForTarget(open233.rollout, '2.3.4', NOW232), null);
 });

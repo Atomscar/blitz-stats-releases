@@ -111,7 +111,7 @@ jobs:
             test -s "$YML.sig"
           done
           # flags согласованы с 2.3.2 и её не блокируют; стоп 2.3.1 снят.
-          node -e "const fs=require('fs');const d=JSON.parse(fs.readFileSync('flags.json','utf8'));d.rollout={currentPct:100,version:'2.3.2',reason:'канал 2.3.2 открыт по приказу владельца 22 Dec 2026, пропуск гейта репутации только для 2.3.2, результат Microsoft Pending'};fs.writeFileSync('flags.json',JSON.stringify(d,null,2)+'\n');console.log('flags.json:',JSON.stringify(d.rollout))"
+          node -e "const fs=require('fs');const d=JSON.parse(fs.readFileSync('flags.json','utf8'));const F=require('./src/tools/flags-channel230.cjs');const base=F.baseFlags();const keep={};for(const k of Object.keys(d.flags||{}))if(k in base)keep[k]=d.flags[k];const doc=F.buildFlagsChannel({flags:keep,rollout:{currentPct:100,version:'2.3.2',reason:'канал 2.3.2 открыт по приказу владельца 22 Dec 2026, пропуск гейта репутации только для 2.3.2, результат Microsoft Pending'}});fs.writeFileSync('flags.json',JSON.stringify(doc,null,2)+'\n');console.log('flags.json:',JSON.stringify(doc.rollout))"
           cat latest.yml
 
       - name: Commit channel 2.3.2 to main

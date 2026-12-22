@@ -972,7 +972,10 @@ jobs:
           # flags-reset: стоп канарейки чужой/legacy-версии не блокирует
           # публикуемую: в том же коммите канала flags сбрасываются на
           # 100% для новой версии (стоп именно этой версии сохраняется).
-          node -e "const fs=require('fs');const v=process.argv[1];try{const d=JSON.parse(fs.readFileSync('flags.json','utf8'));if(d.rollout&&d.rollout.version!==v){d.rollout={currentPct:100,version:v};fs.writeFileSync('flags.json',JSON.stringify(d,null,2)+'\n');console.log('flags.json: стоп чужой версии сброшен для '+v)}else{console.log('flags.json: стоп этой версии или нет rollout — без изменений')}}catch(e){console.log('flags.json не прочитан, канал не блокируем: '+e.message)}" "$V"
+          # Форма документа — каноническим инструментом (P2 QC 19:50):
+          # флаги реестра, счётчики и привязка version/reason целиком,
+          # ручная форма flags:{} валидатор дерева отвергает.
+          node -e "const fs=require('fs');const v=process.argv[1];try{const d=JSON.parse(fs.readFileSync('flags.json','utf8'));const F=require('./src/tools/flags-channel230.cjs');const base=F.baseFlags();const keep={};for(const k of Object.keys(d.flags||{}))if(k in base)keep[k]=d.flags[k];const same=d.rollout&&d.rollout.version===v;const rollout=same?d.rollout:{currentPct:100,version:v,reason:'канал '+v+' открыт публикацией релиза; стоп чужой версии сброшен'};const doc=F.buildFlagsChannel({flags:keep,rollout});fs.writeFileSync('flags.json',JSON.stringify(doc,null,2)+'\n');console.log(d.rollout&&d.rollout.version!==v?'flags.json: стоп чужой версии сброшен для '+v:'flags.json: состояние версии '+v+' сохранено в канонической форме')}catch(e){console.log('flags.json не собран, канал не блокируем: '+e.message)}" "$V"
           git add flags.json
           # Ф57-K: latest-linux.yml — archived-заглушка из артефакта;
           # fallback без артефакта — та же заглушка, НЕ копия

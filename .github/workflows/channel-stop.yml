@@ -59,7 +59,7 @@ jobs:
           # Стоп в flags.json несёт машинную версию и срок: клиент не
           # гейтит этим стопом следующую версию и не держит его вечно.
           # Авторитетная остановка — подписанный stagingPercentage выше.
-          node -e "const fs=require('fs');const v=fs.readFileSync('latest.yml','utf8').match(/^version:\s*(\S+)/m)[1];const d=JSON.parse(fs.readFileSync('flags.json','utf8'));d.rollout={currentPct:0,version:v,expiresAt:new Date(Date.now()+30*24*3600*1000).toISOString(),reason:'rollout '+v+' остановлен владельцем (channel-stop)'};fs.writeFileSync('flags.json',JSON.stringify(d,null,2)+'\n');console.log('flags.json stop:',JSON.stringify(d.rollout))"
+          node -e "const fs=require('fs');const v=fs.readFileSync('latest.yml','utf8').match(/^version:\s*(\S+)/m)[1];const d=JSON.parse(fs.readFileSync('flags.json','utf8'));const F=require('./src/tools/flags-channel230.cjs');const base=F.baseFlags();const keep={};for(const k of Object.keys(d.flags||{}))if(k in base)keep[k]=d.flags[k];const doc=F.buildFlagsChannel({flags:keep,rollout:{currentPct:0,version:v,expiresAt:new Date(Date.now()+30*24*3600*1000).toISOString(),reason:'rollout '+v+' остановлен владельцем (channel-stop)'}});fs.writeFileSync('flags.json',JSON.stringify(doc,null,2)+'\n');console.log('flags.json stop:',JSON.stringify(doc.rollout))"
 
       - name: Sign latest.yml
         if: steps.guard.outputs.stop == 'true'

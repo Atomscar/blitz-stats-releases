@@ -80,8 +80,19 @@ test('свежий legacy-стоп без версии ещё гейтит (сб
   assert.equal(A.rolloutDecisionForTarget(legacy, '2.3.2', NOW).action, 'stop');
 });
 
+const FlagsChannel = require('./flags-channel230.cjs');
+
 function assertChannelScope(flagsText, channelStop, buildRelease) {
   const flags = JSON.parse(flagsText);
+  /* P2 QC 22 Dec 2026 19:50 CET: механическая проверка канала
+     краснеет на документе, который валидатор дерева отвергает
+     (живой flags.json старой формы: нет флагов реестра и счётчиков
+     rollout — клиент молча работал на умолчаниях). */
+  assert.deepEqual(
+    FlagsChannel.validateFlagsChannel(flags),
+    [],
+    'flags.json канала не проходит валидатор дерева',
+  );
   if (flags.rollout && flags.rollout.currentPct === 0) {
     assert.match(flags.rollout.version || '', /^\d+\.\d+\.\d+$/, 'стоп без машинной версии');
     assert.ok(Date.parse(flags.rollout.expiresAt) > 0, 'стоп без срока');
@@ -110,6 +121,14 @@ test('канал: flags несёт версию/срок, публикация �
   // Seeded: legacy flags без версии/срока — красный.
   const legacy = JSON.stringify({ version: 1, flags: {}, rollout: { currentPct: 0 } });
   assert.throws(() => assertChannelScope(legacy, channelStop, buildRelease));
+  // Seeded P2 19:50: живая старая форма открытия (flags пуст, нет
+  // счётчиков) — красная у механической проверки поименно.
+  const liveOld = JSON.stringify({
+    version: 1,
+    flags: {},
+    rollout: { currentPct: 100, version: '2.3.2', reason: 'канал открыт по приказу владельца' },
+  });
+  assert.throws(() => assertChannelScope(liveOld, channelStop, buildRelease));
   // Seeded: publish без сброса flags — красный.
   assert.throws(() =>
     assertChannelScope(flags, channelStop, buildRelease.replace('flags-reset', 'flags')),

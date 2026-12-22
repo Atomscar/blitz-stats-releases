@@ -18,6 +18,11 @@
  *
  * Использование:
  *   node tools/flags-channel230.cjs [--telemetry t.json] [--out flags.json]
+ *     [--pct 100] [--version 2.3.3] [--reason '...'] [--expires-at ISO]
+ * Договор документа один на инструмент, валидатор и клиент: флаги
+ * реестра поименно, пять счётчиков rollout, привязка rollout к
+ * version/expiresAt/reason; остановка 0% без полной привязки не
+ * собирается и не валидируется (P2 QC 22 Dec 2026 19:50 CET).
  * Телеметрия: {currentPct, newCrashClusterInstalls, updateAttempts,
  *   updateErrors, hoursAtStage, reportingInstalls} — поля rolloutDecision.
  * Без телеметрии: базовый flags.json из реестра, rollout currentPct=1
@@ -27,6 +32,7 @@
 const fs = require('node:fs');
 const Automation = require('../automation-release.js');
 const Stability = require('../stability.js');
+const { strictChannelDateMs } = require('../ota-monotonic232.js');
 
 // Сырые фичи, которые авто-откат глушит при stop канарейки: те же,
 // что safe-mode после краш-лупа, но только включённые по умолчанию —
@@ -69,8 +75,49 @@ function rolloutProblems(rollout) {
   ) {
     problems.push('rollout.updateErrors больше updateAttempts');
   }
+  /* P2 QC 22 Dec 2026 19:50 CET: привязка rollout к версии/сроку/
+     причине — часть договора документа, а не необязательный декор.
+     Клиент (rolloutDecisionForTarget) не гейтит чужую версию и
+     истёкший стоп только по этим полям; инструмент их молча
+     выбрасывал, и собранная им остановка закрывала следующую версию
+     бессрочно. Поля валидируются поименно, остановка (0%) без
+     полной привязки — проблема, а не legacy-форма. */
+  if (
+    rollout.version != null &&
+    !(typeof rollout.version === 'string' && /^\d+\.\d+\.\d+$/.test(rollout.version))
+  ) {
+    problems.push('rollout.version — не версия X.Y.Z: ' + String(rollout.version));
+  }
+  if (rollout.expiresAt != null && strictChannelDateMs(rollout.expiresAt) == null) {
+    problems.push('rollout.expiresAt — не строгая дата канала: ' + String(rollout.expiresAt));
+  }
+  if (
+    rollout.reason != null &&
+    !(typeof rollout.reason === 'string' && rollout.reason.trim() && rollout.reason.length <= 1000)
+  ) {
+    problems.push('rollout.reason — не непустая строка до 1000 символов');
+  }
+  if (rollout.currentPct === 0) {
+    for (const k of ['version', 'expiresAt', 'reason']) {
+      if (rollout[k] == null) problems.push('остановка rollout без привязки: нет rollout.' + k);
+    }
+  }
   return problems;
 }
+
+/* Известные поля rollout канала: неизвестное поле на входе сборки —
+   опечатка автора, а не молча выброшенное поле (тот же класс P2). */
+const ROLLOUT_FIELDS = new Set([
+  'currentPct',
+  'newCrashClusterInstalls',
+  'updateAttempts',
+  'updateErrors',
+  'hoursAtStage',
+  'reportingInstalls',
+  'version',
+  'expiresAt',
+  'reason',
+]);
 
 function baseFlags() {
   const flags = {};
@@ -125,7 +172,18 @@ function buildFlagsChannel(input) {
   if (src.rollout != null && (typeof src.rollout !== 'object' || Array.isArray(src.rollout))) {
     throw new Error('rollout канала — не объект: ' + String(src.rollout)); /* DH1829D16-ZGO01 */
   }
+  for (const k of Object.keys(src)) {
+    if (!['version', 'flags', 'rollout'].includes(k)) {
+      throw new Error('неизвестное поле документа flags.json: ' + k);
+    }
+  }
+  if (src.version != null && src.version !== 1) {
+    throw new Error('version документа flags.json — не 1: ' + String(src.version));
+  }
   const rolloutIn = src.rollout && typeof src.rollout === 'object' ? src.rollout : {};
+  for (const k of Object.keys(rolloutIn)) {
+    if (!ROLLOUT_FIELDS.has(k)) throw new Error('неизвестное поле rollout канала: ' + k);
+  }
   const rollout = {
     currentPct: rolloutIn.currentPct == null ? Automation.ROLLOUT_STAGES[0] : rolloutIn.currentPct,
     newCrashClusterInstalls: rolloutIn.newCrashClusterInstalls ?? 0,
@@ -134,6 +192,11 @@ function buildFlagsChannel(input) {
     hoursAtStage: rolloutIn.hoursAtStage ?? 0,
     reportingInstalls: rolloutIn.reportingInstalls ?? 0,
   };
+  /* Привязка к версии/сроку/причине сохраняется дословно (P2 QC
+     19:50): без неё клиент гейтит чужую версию бессрочно. */
+  for (const k of ['version', 'expiresAt', 'reason']) {
+    if (rolloutIn[k] != null) rollout[k] = rolloutIn[k];
+  }
   const doc = { version: 1, flags, rollout };
   const problems = validateFlagsChannel(doc);
   if (problems.length) throw new Error('flags.json невалиден: ' + problems.join('; '));
@@ -233,6 +296,23 @@ function applyRolloutTelemetry(channel, telemetry) {
     hoursAtStage: decision.action === 'advance' ? 0 : cleanHours(state.hoursAtStage),
     reportingInstalls: decision.action === 'advance' ? 0 : cleanCount(state.reportingInstalls),
   };
+  /* Привязка переживает применение телеметрии: из телеметрии или
+     базового документа. Остановка в 0 без версии не собирается —
+     валидатор ниже назовёт недостающие поля поименно (P2 QC 19:50);
+     срок и причину авто-отката инструмент ставит сам, как
+     channel-stop (30 дней), версию выдумать нельзя. */
+  for (const k of ['version', 'expiresAt', 'reason']) {
+    const v = t[k] != null ? t[k] : base.rollout[k];
+    if (v != null) doc.rollout[k] = v;
+  }
+  if (decision.action === 'stop' && decision.nextPct === 0) {
+    if (doc.rollout.expiresAt == null) {
+      doc.rollout.expiresAt = new Date(Date.now() + 30 * 24 * 3600 * 1000).toISOString();
+    }
+    if (doc.rollout.reason == null) {
+      doc.rollout.reason = 'авто-откат канарейки по телеметрии (flags-channel230)';
+    }
+  }
   if (decision.action === 'stop') {
     for (const name of ROLLBACK_KILLED_FLAGS) {
       if (Object.hasOwn(doc.flags, name)) doc.flags[name] = { enabled: false, rollout: null };
@@ -254,8 +334,20 @@ function main(argv) {
     const i = args.indexOf(name);
     return i >= 0 ? args[i + 1] : null;
   };
-  let result = { action: 'base', stagingPercentage: Automation.ROLLOUT_STAGES[0], reasons: [] };
-  let doc = buildFlagsChannel({});
+  /* --pct/--version/--reason/--expires-at: форма открытия или
+     остановки канала собирается инструментом целиком (флаги реестра,
+     счётчики, привязка), а не ручной правкой JSON (P2 QC 19:50). */
+  const rolloutOpt = {};
+  if (opt('--pct') != null) rolloutOpt.currentPct = Number(opt('--pct'));
+  if (opt('--version') != null) rolloutOpt.version = opt('--version');
+  if (opt('--reason') != null) rolloutOpt.reason = opt('--reason');
+  if (opt('--expires-at') != null) rolloutOpt.expiresAt = opt('--expires-at');
+  let result = {
+    action: 'base',
+    stagingPercentage: rolloutOpt.currentPct ?? Automation.ROLLOUT_STAGES[0],
+    reasons: [],
+  };
+  let doc = buildFlagsChannel({ rollout: rolloutOpt });
   const telemetryPath = opt('--telemetry');
   if (telemetryPath) {
     const telemetry = JSON.parse(fs.readFileSync(telemetryPath, 'utf8'));
