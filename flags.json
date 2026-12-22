@@ -2,9 +2,8 @@
   "version": 1,
   "flags": {},
   "rollout": {
-    "currentPct": 0,
-    "version": "2.3.1",
-    "expiresAt": "2027-01-21T00:50:24.883Z",
-    "reason": "rollout 2.3.1 остановлен владельцем (channel-stop)"
+    "currentPct": 100,
+    "version": "2.3.2",
+    "reason": "канал 2.3.2 открыт по приказу владельца 22 Dec 2026, пропуск гейта репутации только для 2.3.2, результат Microsoft Pending"
   }
 }
