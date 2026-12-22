@@ -1919,7 +1919,10 @@ Function ReadShortcutArgs
   ; флаги вида --remote-debugging-port=/--inspect= не сохраняются и
   ; чужой ярлык не превращается в all-users ярлык с чужими флагами.
   ; DH2229D16-ZJU03 regex без якоря конца строки: пара --hidden +
-  ; --portable-exe= сохраняется целиком в любом порядке.
+  ; --portable-exe= сохраняется целиком в любом порядке, --hidden
+  ; перед чужим флагом не теряется (остаток P3 22:21 CET: якорь
+  ; $$ в обоих выражениях тогда остался вопреки комментарию);
+  ; границы токенов (?<!\S) и (?!\S) у обоих выражений.
   StrCpy $R8 ""
   System::Call 'kernel32::SetEnvironmentVariableW(w "BLITZ_LNK_PATH", w "$R9")'
   System::Call 'kernel32::SetEnvironmentVariableW(w "BLITZ_INSTDIR", w "$INSTDIR")'
@@ -1944,8 +1947,8 @@ Function ReadShortcutArgs
   FileWrite $PsProbeHandle "  if ($$d -ne $$env:BLITZ_INSTDIR -and -not $$mkOk -and -not (Test-Path (Join-Path $$d 'Uninstall.exe'))) { exit 2 }$\r$\n"
   FileWrite $PsProbeHandle "  $$a=[string]$$s.Arguments$\r$\n"
   FileWrite $PsProbeHandle "  $$keep=@()$\r$\n"
-  FileWrite $PsProbeHandle "  if ($$a -match '(?<!\S)--hidden(?!\S)$$') { $$keep+='--hidden' }$\r$\n"
-  FileWrite $PsProbeHandle "  $$m=[regex]::Match($$a,'(?<!\S)--portable-exe=(?:' + [char]34 + '([^' + [char]34 + ']+)' + [char]34 + '|(\S+))$$')$\r$\n"
+  FileWrite $PsProbeHandle "  if ($$a -match '(?<!\S)--hidden(?!\S)') { $$keep+='--hidden' }$\r$\n"
+  FileWrite $PsProbeHandle "  $$m=[regex]::Match($$a,'(?<!\S)--portable-exe=(?:' + [char]34 + '([^' + [char]34 + ']+)' + [char]34 + '|(\S+))(?!\S)')$\r$\n"
   FileWrite $PsProbeHandle "  if ($$m.Success) {$\r$\n"
   FileWrite $PsProbeHandle "    $$p=$$m.Groups[1].Value$\r$\n"
   FileWrite $PsProbeHandle "    if (-not $$p) { $$p=$$m.Groups[2].Value }$\r$\n"
