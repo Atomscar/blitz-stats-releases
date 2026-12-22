@@ -389,6 +389,13 @@ Var RollbackOutcome ; поименный итог RollbackSwap: backup-restored/
   System::Call 'shell32::IsUserAnAdmin() i.r2'
   StrCpy $InstallerAdmin $2
 !macroend
+; QC 22 Dec 2026 20:39 CET (P3): маска обеих проверок ACL включает
+; 64 DeleteSubdirectoriesAndFiles; записи InheritOnly не пропускаются
+; (права получат файлы внутри), исключение поименно только
+; CREATOR OWNER S-1-3-0 InheritOnly — стандартный плейсхолдер
+; Windows, а не названный пользователь; скрипт проверки после
+; ужесточения — в $PLUGINSDIR, как строгая проверка, не в папку,
+; права которой ещё не доказаны.
 ; ПDH0529D16-VV03: кэша ACL нет — каждая проверка (включая секцию
 ; Install после страницы каталога) смотрит ACL заново, TOCTOU закрыт.
 ; ПDH0529D16-VV02: ACL проверяется у ближайшего существующего предка
@@ -417,7 +424,7 @@ Var RollbackOutcome ; поименный итог RollbackSwap: backup-restored/
   IfErrors ${LABEL}_acl_done
   FileWrite $PsProbeHandle "$$ErrorActionPreference='Stop'$\r$\n"
   FileWrite $PsProbeHandle "try {$\r$\n"
-  FileWrite $PsProbeHandle "  $$mask=278 -bor 65536 -bor 262144 -bor 524288$\r$\n"
+  FileWrite $PsProbeHandle "  $$mask=278 -bor 64 -bor 65536 -bor 262144 -bor 524288$\r$\n"
   FileWrite $PsProbeHandle "  $$ok=@('S-1-5-18','S-1-5-32-544')$\r$\n"
   FileWrite $PsProbeHandle "  $$isOk={ param($$x) ($$ok -contains $$x) -or ($$x -like 'S-1-5-80-*') -or ($$x -match '-(512|519)$$') }$\r$\n"
   FileWrite $PsProbeHandle "  $$acl=Get-Acl -LiteralPath $$env:BLITZ_ACL_DIR$\r$\n"
@@ -425,9 +432,9 @@ Var RollbackOutcome ; поименный итог RollbackSwap: backup-restored/
   FileWrite $PsProbeHandle "  if (-not (& $$isOk $$owner)) { exit 10 }$\r$\n"
   FileWrite $PsProbeHandle "  foreach ($$r in $$acl.Access) {$\r$\n"
   FileWrite $PsProbeHandle "    if ($$r.AccessControlType -ne 'Allow') { continue }$\r$\n"
-  FileWrite $PsProbeHandle "    if (([int]$$r.PropagationFlags -band 2) -ne 0) { continue }$\r$\n"
   FileWrite $PsProbeHandle "    if (([int]$$r.FileSystemRights -band $$mask) -eq 0) { continue }$\r$\n"
   FileWrite $PsProbeHandle "    try { $$sid=([System.Security.Principal.NTAccount]$$r.IdentityReference.Value).Translate([System.Security.Principal.SecurityIdentifier]).Value } catch { exit 20 }$\r$\n"
+  FileWrite $PsProbeHandle "    if (($$sid -eq 'S-1-3-0') -and (([int]$$r.PropagationFlags -band 2) -ne 0)) { continue }$\r$\n"
   FileWrite $PsProbeHandle "    if (-not (& $$isOk $$sid)) { exit 10 }$\r$\n"
   FileWrite $PsProbeHandle "  }$\r$\n"
   FileWrite $PsProbeHandle "  exit 0$\r$\n"
@@ -476,6 +483,7 @@ Var RollbackOutcome ; поименный итог RollbackSwap: backup-restored/
   ; владелец Administrators. Проверка после — тем же правилом SID/маски
   ; чтением ACL (Get-Acl), каждый этап поименно в лог установщика.
   StrCpy $HardenOk 0
+  InitPluginsDir
   ClearErrors
   nsExec::ExecToStack '"$WINDIR\System32\icacls.exe" "$3" /inheritance:r /remove:g *S-1-5-11 /remove:g *S-1-1-0 /Q'
   Pop $6
@@ -502,21 +510,22 @@ Var RollbackOutcome ; поименный итог RollbackSwap: backup-restored/
   ${EndIf}
   System::Call 'kernel32::SetEnvironmentVariableW(w "BLITZ_HARDEN_DIR", w "$3")'
   ClearErrors
-  FileOpen $8 "$3\blitz-harden-verify.ps1" w
+  FileOpen $8 "$PLUGINSDIR\blitz-harden-verify.ps1" w
+  IfErrors ${LABEL}_harden_verify_unavailable
   FileWrite $8 "$$ErrorActionPreference='Stop'$\r$\n"
   FileWrite $8 "try {$\r$\n"
   FileWrite $8 "  $$p=$$env:BLITZ_HARDEN_DIR$\r$\n"
   FileWrite $8 "  $$acl=Get-Acl -LiteralPath $$p$\r$\n"
   FileWrite $8 "  Write-Output $$acl.Owner$\r$\n"
-  FileWrite $8 "  $$mask=278 -bor 65536 -bor 262144 -bor 524288$\r$\n"
+  FileWrite $8 "  $$mask=278 -bor 64 -bor 65536 -bor 262144 -bor 524288$\r$\n"
   FileWrite $8 "  $$ok=@('S-1-5-18','S-1-5-32-544')$\r$\n"
   FileWrite $8 "  $$owner=([System.Security.Principal.NTAccount]$$acl.Owner).Translate([System.Security.Principal.SecurityIdentifier]).Value$\r$\n"
   FileWrite $8 "  if ($$ok -notcontains $$owner) { exit 10 }$\r$\n"
   FileWrite $8 "  foreach ($$r in $$acl.Access) {$\r$\n"
   FileWrite $8 "    if ($$r.AccessControlType -ne 'Allow') { continue }$\r$\n"
-  FileWrite $8 "    if (([int]$$r.PropagationFlags -band 2) -ne 0) { continue }$\r$\n"
   FileWrite $8 "    if (([int]$$r.FileSystemRights -band $$mask) -eq 0) { continue }$\r$\n"
   FileWrite $8 "    $$sid=([System.Security.Principal.NTAccount]$$r.IdentityReference.Value).Translate([System.Security.Principal.SecurityIdentifier]).Value$\r$\n"
+  FileWrite $8 "    if (($$sid -eq 'S-1-3-0') -and (([int]$$r.PropagationFlags -band 2) -ne 0)) { continue }$\r$\n"
   FileWrite $8 "    if (($$ok -contains $$sid) -or ($$sid -like 'S-1-5-80-*') -or ($$sid -match '-(512|519)$$')) { continue }$\r$\n"
   FileWrite $8 "    Write-Output $$sid$\r$\n"
   FileWrite $8 "    exit 10$\r$\n"
@@ -524,8 +533,9 @@ Var RollbackOutcome ; поименный итог RollbackSwap: backup-restored/
   FileWrite $8 "  exit 0$\r$\n"
   FileWrite $8 "} catch { Write-Output $$PSItem.Exception.Message; exit 20 }$\r$\n"
   FileClose $8
+  IfErrors ${LABEL}_harden_verify_unavailable
   ClearErrors
-  nsExec::ExecToStack '"$WINDIR\System32\WindowsPowerShell\v1.0\powershell.exe" -NoProfile -NonInteractive -ExecutionPolicy Bypass -File "$3\blitz-harden-verify.ps1"'
+  nsExec::ExecToStack /TIMEOUT=10000 '"$WINDIR\System32\WindowsPowerShell\v1.0\powershell.exe" -NoProfile -NonInteractive -ExecutionPolicy Bypass -File "$PLUGINSDIR\blitz-harden-verify.ps1"'
   Pop $6
   Pop $7
   ${If} $6 == 0
@@ -533,8 +543,11 @@ Var RollbackOutcome ; поименный итог RollbackSwap: backup-restored/
   ${Else}
     !insertmacro InstallerLogLine ${LABEL}_harden_deny "Проверка ACL папки $3 после icacls не пройдена: PowerShell код $6 (10=ACL не доверен, 20=ошибка проверки), установка в эту папку запрещена, вывод: $7"
   ${EndIf}
+  Goto ${LABEL}_harden_done
+  ${LABEL}_harden_verify_unavailable:
+  !insertmacro InstallerLogLine ${LABEL}_harden_verify_unavailable_log "Проверка ACL папки $3 после icacls недоступна: скрипт проверки в папке плагинов не записан, установка в эту папку запрещена"
   ${LABEL}_harden_done:
-  Delete "$3\blitz-harden-verify.ps1"
+  Delete "$PLUGINSDIR\blitz-harden-verify.ps1"
 !macroend
 
 ; $0 = кандидат, $InSystemPF=1 только внутри системного Program

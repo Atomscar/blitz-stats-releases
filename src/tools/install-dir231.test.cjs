@@ -51,7 +51,35 @@ function assertInstallDirRepair(src) {
   assert.match(safe, /\$SafeDirAclMode == 1[\s\S]*?Goto isafe_acl_done/);
   // Строгий ACL-страж не снесён: AclCheckDir с прежней маской и SID.
   assert.match(src, /!macro AclCheckDir/);
-  assert.match(src, /\$\$mask=278 -bor 65536 -bor 262144 -bor 524288/);
+  // QC 22 Dec 2026 20:39 CET (P3): маска обеих проверок ACL включает
+  // 64 DeleteSubdirectoriesAndFiles; InheritOnly-записи названных
+  // пользователей не пропускаются (права получат файлы внутри),
+  // исключение поименно только CREATOR OWNER S-1-3-0 InheritOnly.
+  assert.equal(
+    (src.match(/\$\$mask=278 -bor 64 -bor 65536 -bor 262144 -bor 524288/g) || []).length,
+    2,
+    'маска с удалением детей не в обеих проверках ACL',
+  );
+  assert.doesNotMatch(
+    src,
+    /if \(\(\[int\]\$\$r\.PropagationFlags -band 2\) -ne 0\) \{ continue \}/,
+    'InheritOnly-запись снова пропускается без проверки прав',
+  );
+  assert.equal(
+    (src.match(/S-1-3-0/g) || []).length >= 2,
+    true,
+    'исключение CREATOR OWNER InheritOnly не в обеих проверках',
+  );
+  // Скрипт проверки после ужесточения — в папке плагинов, как строгая
+  // проверка, а не в папке, права которой ещё не доказаны.
+  assert.ok(
+    src.includes('FileOpen $8 "$PLUGINSDIR\\blitz-harden-verify.ps1" w'),
+    'скрипт проверки после ужесточения не в папке плагинов',
+  );
+  assert.ok(
+    !src.includes('"$3\\blitz-harden-verify.ps1"'),
+    'скрипт проверки после ужесточения снова в проверяемой папке',
+  );
 
   // TryPrevDir: структура -> exe+маркер -> ярус ACL. HKLM вне
   // системного Program Files принимается с ужесточением, HKCU — нет.
@@ -604,6 +632,29 @@ test('2.3.1 seeded: старый отказ (строгий ACL в TryPrevDir/с
   );
   assert.notEqual(mutated22, installer, 'seeded-мутация 22 не применилась');
   assert.throws(() => assertInstallDirRepair(mutated22));
+  // Мутация 23: убрать 64 из маски обеих проверок (дефект QC 20:39:
+  // явная запись только с удалением детей проходила как доверенная).
+  const mutated23 = installer.replaceAll('278 -bor 64 -bor 65536', '278 -bor 65536');
+  assert.notEqual(mutated23, installer, 'seeded-мутация 23 не применилась');
+  assert.throws(() => assertInstallDirRepair(mutated23));
+  // Мутация 24: вернуть пропуск InheritOnly без проверки прав.
+  const mutated24 = installer.replace(
+    "if (($$sid -eq 'S-1-3-0') -and (([int]$$r.PropagationFlags -band 2) -ne 0)) { continue }",
+    'if (([int]$$$$r.PropagationFlags -band 2) -ne 0) { continue }',
+  );
+  assert.notEqual(mutated24, installer, 'seeded-мутация 24 не применилась');
+  assert.throws(() => assertInstallDirRepair(mutated24));
+  // Мутация 25: скрипт проверки после ужесточения обратно в папку $3.
+  const mutated25 = installer.replace(
+    'FileOpen $8 "$PLUGINSDIR\\blitz-harden-verify.ps1" w',
+    'FileOpen $8 "$3\\blitz-harden-verify.ps1" w',
+  );
+  assert.notEqual(mutated25, installer, 'seeded-мутация 25 не применилась');
+  assert.throws(() => assertInstallDirRepair(mutated25));
+  // Мутация 26: 64 только в одной проверке из двух.
+  const mutated26 = installer.replace('278 -bor 64 -bor 65536', '278 -bor 65536');
+  assert.notEqual(mutated26, installer, 'seeded-мутация 26 не применилась');
+  assert.throws(() => assertInstallDirRepair(mutated26));
 });
 
 test('2.3.1: зеркало installer.nsi байт-в-байт как desktop (кроме src/)', () => {
@@ -622,7 +673,17 @@ test('скрипт проверки ACL не пишется в TEMP и удал�
     !nsi.includes('$TEMP\\blitz-harden-verify.ps1'),
     'предсказуемый скрипт в TEMP запрещён',
   );
-  assert.ok(nsi.includes('Delete "$3\\blitz-harden-verify.ps1"'), 'скрипт проверки удаляется');
-  const seeded = nsi.replace('$3\\blitz-harden-verify.ps1', '$TEMP\\blitz-harden-verify.ps1');
+  assert.ok(
+    nsi.includes('Delete "$PLUGINSDIR\\blitz-harden-verify.ps1"'),
+    'скрипт проверки удаляется из папки плагинов',
+  );
+  assert.ok(
+    !nsi.includes('"$3\\blitz-harden-verify.ps1"'),
+    'скрипт проверки не пишется в проверяемую папку',
+  );
+  const seeded = nsi.replace(
+    '$PLUGINSDIR\\blitz-harden-verify.ps1',
+    '$TEMP\\blitz-harden-verify.ps1',
+  );
   assert.ok(seeded.includes('$TEMP\\blitz-harden-verify.ps1'), 'seeded-мутация применилась');
 });
