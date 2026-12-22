@@ -469,24 +469,25 @@ function computeTrend(input) {
       conflictIdentity.add(b.identity);
       continue;
     }
+    // QC232-DUPTS: конфликт известных меток копий — карантин целиком, как
+    // исход (метка задаёт хронологию; первая копия давала +100/+80 п.п. по
+    // порядку строк). Диапазон меток min/max: 0/900/1800 мс карантинятся в
+    // любом порядке, в пределах секунды — один момент, как ts/at строки.
+    const knownT = [prev.tMin ?? prev.t, prev.tMax ?? prev.t, b.t].filter((x) => x != null);
+    const tMin = knownT.length ? Math.min(...knownT) : null;
+    const tMax = knownT.length ? Math.max(...knownT) : null;
+    if (tMin != null && tMax - tMin > 1000) { conflictIdentity.add(b.identity); continue; }
     const prevDmg = counter(prev.damage);
     const dmg = counter(b.damage);
-    // П26EG-UM05: два известных разных урона одного боя — конфликт:
-    // урон боя честно неизвестен (не максимум и не первый), сам бой и
-    // исход остаются; добирается только отсутствующий урон без конфликта.
-    if (dmg != null && prevDmg != null && dmg !== prevDmg) {
-      damageConflict.add(b.identity);
-      byIdentity.set(b.identity, { ...prev, damage: null, damageConflict: true });
-      continue;
-    }
-    if (damageConflict.has(b.identity)) continue;
-    const richer = dmg != null && prevDmg == null;
-    if (richer)
-      byIdentity.set(b.identity, {
-        ...b,
-        i: Math.min(prev.i, b.i),
-        t: prev.t != null ? prev.t : b.t,
-      });
+    // П26EG-UM05: два известных разных урона — урон честно неизвестен
+    // (не максимум и не первый), бой и исход остаются.
+    if (dmg != null && prevDmg != null && dmg !== prevDmg) damageConflict.add(b.identity);
+    const dmgConflict = damageConflict.has(b.identity);
+    // Комплементарные копии сливаются в любом порядке: известная метка и
+    // урон добираются друг у друга, позиция — ранняя из копий.
+    byIdentity.set(b.identity, { ...prev, t: tMin, tMin, tMax, i: Math.min(prev.i, b.i),
+      damage: dmgConflict ? null : prevDmg ?? dmg ?? prev.damage,
+      damageConflict: dmgConflict || prev.damageConflict === true });
   }
   const sbDeduped = sb.filter(
     (b) =>
