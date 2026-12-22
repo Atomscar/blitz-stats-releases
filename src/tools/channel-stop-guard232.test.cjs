@@ -70,6 +70,38 @@ test('workflow: страж перед остановкой, запуска по 
   assert.match(wf, /if: steps\.guard\.outputs\.stop == 'true'/, 'шаги остановки гейтятся стражем');
 });
 
+test('дубли полей запроса — поименный отказ, не первое вхождение', () => {
+  /* QC 22 Dec 2026 12:33 CET, P3: «executed», затем «pending» раньше
+   * давало тихий пропуск остановки при зелёном workflow. */
+  const execThenPending = G.decideStop(REQ_232 + 'status: executed\nstatus: pending\n', LATEST_232);
+  assert.equal(execThenPending.action, 'refuse');
+  assert.match(execThenPending.message, /дублируются поля status/);
+  const pendingThenExec = G.decideStop(REQ_232 + 'status: pending\nstatus: executed\n', LATEST_232);
+  assert.equal(pendingThenExec.action, 'refuse');
+  assert.match(pendingThenExec.message, /дублируются поля status/);
+  const dupVersion = G.decideStop(
+    'version: 2.3.1\nversion: 2.3.2\nreason: owner order\n',
+    LATEST_232,
+  );
+  assert.equal(dupVersion.action, 'refuse');
+  assert.match(dupVersion.message, /дублируются поля version/);
+  const dupReason = G.decideStop('version: 2.3.2\nreason: первая\nreason: вторая\n', LATEST_232);
+  assert.equal(dupReason.action, 'refuse');
+  assert.match(dupReason.message, /дублируются поля reason/);
+  assert.deepEqual(G.parseStopRequest(REQ_232).duplicates, []);
+});
+
+test('seeded: страж без проверки дублей краснеет на дубле статуса', () => {
+  /* Мутация: первое вхождение статуса решает — детектор обязан поймать. */
+  const mutated = (req, _latest) => {
+    const r = G.parseStopRequest(req);
+    return r.status === 'executed' ? { action: 'noop' } : { action: 'stop' };
+  };
+  const dup = REQ_232 + 'status: executed\nstatus: pending\n';
+  assert.equal(mutated(dup, LATEST_232).action, 'noop', 'мутация молча пропускает остановку');
+  assert.equal(G.decideStop(dup, LATEST_232).action, 'refuse', 'настоящий страж отклоняет дубль');
+});
+
 test('seeded: страж без сверки версии краснеет на чужом запросе', () => {
   /* Мутация: решение без сверки версий — детектор обязан её поймать. */
   const mutated = (req, _latest) => {

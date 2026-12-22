@@ -14,18 +14,39 @@
  *  - нет версии или причины в запросе — поименный отказ, выход 1;
  *  - совпадение — остановка разрешена, выход 0.
  * Legacy-форма «stop rollout X.Y.Z, ...» читается как version+reason,
- * чтобы старый запрос не стал молчаливым пропуском. */
+ * чтобы старый запрос не стал молчаливым пропуском.
+ *
+ * QC 22 Dec 2026 12:33 CET, P3 (остаток класса): дубли полей запроса
+ * страж не отклонял, а брал первое вхождение — запрос текущей версии
+ * со статусами «executed», затем «pending» давал тихий пропуск
+ * остановки при зелёном workflow: дописанный свежий статус без удаления
+ * старого молча отменял аварийную остановку. Теперь дубль любого из
+ * полей version/reason/status — поименный отказ, неоднозначный запрос
+ * не решается первым полем. */
 const fs = require('node:fs');
 
 function parseStopRequest(text) {
   const src = String(text || '');
-  const field = (name) => {
-    const m = src.match(new RegExp('^' + name + ':\\s*(.+)$', 'm'));
-    return m ? m[1].trim() : '';
+  const fields = (name) => {
+    const out = [];
+    const re = new RegExp('^' + name + ':\\s*(.+)$', 'gm');
+    let m = re.exec(src);
+    while (m) {
+      out.push(m[1].trim());
+      m = re.exec(src);
+    }
+    return out;
   };
-  let version = field('version');
-  let reason = field('reason');
-  const status = field('status').toLowerCase();
+  const versions = fields('version');
+  const reasons = fields('reason');
+  const statuses = fields('status');
+  const duplicates = [];
+  if (versions.length > 1) duplicates.push('version');
+  if (reasons.length > 1) duplicates.push('reason');
+  if (statuses.length > 1) duplicates.push('status');
+  let version = versions[0] || '';
+  let reason = reasons[0] || '';
+  const status = (statuses[0] || '').toLowerCase();
   if (!version) {
     const legacy = src.match(/stop rollout\s+(\d+\.\d+\.\d+)/i);
     if (legacy) {
@@ -33,7 +54,7 @@ function parseStopRequest(text) {
       if (!reason) reason = src.trim().split('\n')[0].trim();
     }
   }
-  return { version, reason, status };
+  return { version, reason, status, duplicates };
 }
 
 function channelVersion(latestYmlText) {
@@ -49,6 +70,17 @@ function decideStop(requestText, latestYmlText) {
     return {
       action: 'refuse',
       message: 'channel-stop: в latest.yml нет версии канала — остановка запрещена',
+    };
+  }
+  if (req.duplicates.length) {
+    return {
+      action: 'refuse',
+      message:
+        'channel-stop: в запросе остановки дублируются поля ' +
+        req.duplicates.join(', ') +
+        ' — неоднозначный запрос отклонён поименно, остановка запрещена, канал ' +
+        current +
+        ' не тронут; оставь по одной строке каждого поля',
     };
   }
   if (!req.version) {
