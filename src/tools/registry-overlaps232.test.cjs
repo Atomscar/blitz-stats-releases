@@ -2,6 +2,9 @@
 // обоих разделах и считались дважды, доказательства системных строк
 // были шаблонными. Документ пересечений помечает пары поименно,
 // показывает строк и работ отдельно, доказательства поименные.
+// Остаток QC 00:19 CET: в дереве приложения ссылки из AGENTS.md
+// не было и детектор её потерю не проверял; ссылка поименно,
+// потеря ссылки краснеет тем же каноном, что в дереве сайта.
 // Запуск: node --test tools/registry-overlaps232.test.cjs
 'use strict';
 const test = require('node:test');
@@ -10,7 +13,19 @@ const fs = require('node:fs');
 const path = require('node:path');
 
 const DOC = path.join(__dirname, '..', 'docs', 'registry-338-overlaps-232.md');
+const AGENTS = path.join(__dirname, '..', '..', 'AGENTS.md');
 const read = () => fs.readFileSync(DOC, 'utf8');
+
+function checkLink(agents) {
+  assert.ok(
+    agents.includes('docs/registry-338-overlaps-232.md'),
+    'ссылка на документ пересечений из AGENTS.md потеряна',
+  );
+  assert.ok(
+    agents.includes('tools/registry-overlaps232.test.cjs'),
+    'ссылка на детектор пересечений из AGENTS.md потеряна',
+  );
+}
 
 const PAIRS = [
   ['Возобновляемая докачка, зеркало канала', 'п. 105', 'ETag/If-Range'],
@@ -42,6 +57,7 @@ function checkDoc(doc) {
 
 test('пересечения реестра 338 помечены, строк и работ отдельно', () => {
   checkDoc(read());
+  checkLink(fs.readFileSync(AGENTS, 'utf8'));
 });
 
 test('seeded: непомеченная пара, двойной счёт и шаблон краснеют поименно', () => {
@@ -54,5 +70,14 @@ test('seeded: непомеченная пара, двойной счёт и ша
   assert.throws(
     () => checkDoc(doc.replace('ETag/If-Range', 'доказать на Windows')),
     /доказательство не поименное/,
+  );
+  const agents = fs.readFileSync(AGENTS, 'utf8');
+  assert.throws(
+    () => checkLink(agents.replace('docs/registry-338-overlaps-232.md', 'docs/___')),
+    /ссылка на документ пересечений из AGENTS\.md потеряна/,
+  );
+  assert.throws(
+    () => checkLink(agents.replace('tools/registry-overlaps232.test.cjs', 'tools/___')),
+    /ссылка на детектор пересечений из AGENTS\.md потеряна/,
   );
 });
