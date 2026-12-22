@@ -367,8 +367,11 @@ test('П22AV232: симуляция полного пути гейта — сб�
     fs.mkdirSync(path.join(dir, 'av-gate'));
     fs.writeFileSync(
       path.join(dir, 'av-gate', 'sha256.txt'),
-      [HASHES.setup, HASHES.portable, HASHES.repair].map((h, i) => h + '  file' + i).join('\n') +
-        '\n',
+      [
+        HASHES.setup + '  av-gate/BlitzStats-Setup-2.3.2.exe',
+        HASHES.portable + '  av-gate/BlitzStats-Portable-2.3.2.exe',
+        HASHES.repair + '  av-gate/BlitzStats-Repair-2.3.2.zip',
+      ].join('\n') + '\n',
     );
     for (const name of ['setup', 'portable', 'repair']) {
       fs.writeFileSync(
@@ -616,4 +619,107 @@ test('12:15 CET: одинаковые хэши трёх файлов и отве
   const vtV = vtVerdict(vtNoSha, now);
   assert.equal(vtV.ok, false);
   assert.match(vtV.problems.join(' '), /без собственного sha256/);
+});
+
+// Контроль качества 22 Dec 2026 13:05 CET (P3): список хэшей
+// читался по номерам строк без имён файлов — переставленные
+// строки Setup и Portable собирали зелёное evidence с чужими
+// ID Microsoft на чужих байтах. Теперь имя файла в каждой
+// строке сверяется поименно в сборке и в проверке канала.
+test('13:05 CET: переставленные строки хэшей красные поименно, честный список зелёный', () => {
+  const { buildEvidenceFromDir, parseHashList } = require('./av-gate232.cjs');
+  const now = Math.floor(Date.now() / 1000);
+  const payload = (hash) => {
+    const p = vt({}, now - 3600);
+    p.data.id = hash;
+    p.data.attributes.sha256 = hash;
+    return p;
+  };
+  const line = {
+    setup: HASHES.setup + '  av-gate/BlitzStats-Setup-2.3.2.exe',
+    portable: HASHES.portable + '  av-gate/BlitzStats-Portable-2.3.2.exe',
+    repair: HASHES.repair + '  av-gate/BlitzStats-Repair-2.3.2.zip',
+  };
+  const honest = parseHashList([line.setup, line.portable, line.repair].join('\n'), '2.3.2');
+  assert.equal(honest.ok, true, honest.problems.join('; '));
+  assert.deepEqual(honest.hashes, HASHES);
+  // Seeded: проба контроля — Portable первой строкой, Setup второй.
+  const swapped = parseHashList([line.portable, line.setup, line.repair].join('\n'), '2.3.2');
+  assert.equal(swapped.ok, false);
+  const swappedText = swapped.problems.join('\n');
+  assert.match(swappedText, /строка 1 называет BlitzStats-Portable-2\.3\.2\.exe/);
+  assert.match(swappedText, /ожидался BlitzStats-Setup-2\.3\.2\.exe/);
+  assert.match(swappedText, /перестановка строк/);
+  // Seeded: чужое имя, дубль, пропуск и чужая версия красные поименно.
+  const alien = parseHashList(
+    [line.setup, HASHES.portable + '  av-gate/BlitzStats-Setup-2.3.2.exe.bak', line.repair].join(
+      '\n',
+    ),
+    '2.3.2',
+  );
+  assert.equal(alien.ok, false);
+  assert.match(alien.problems.join(' '), /чужой файл/);
+  const dup = parseHashList([line.setup, line.setup, line.repair].join('\n'), '2.3.2');
+  assert.equal(dup.ok, false);
+  assert.match(dup.problems.join(' '), /назван дважды|перестановка строк/);
+  const missing = parseHashList([line.setup, line.portable].join('\n'), '2.3.2');
+  assert.equal(missing.ok, false);
+  assert.match(missing.problems.join(' '), /BlitzStats-Repair-2\.3\.2\.zip/);
+  const wrongVersion = parseHashList([line.setup, line.portable, line.repair].join('\n'), '2.3.3');
+  assert.equal(wrongVersion.ok, false);
+  // Сборка evidence из каталога с переставленными строками красная,
+  // evidence не пишется, ID Microsoft на чужие байты не ложатся.
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'av-gate-swapped-'));
+  try {
+    fs.mkdirSync(path.join(dir, 'av-gate'));
+    for (const name of ['setup', 'portable', 'repair']) {
+      fs.writeFileSync(
+        path.join(dir, 'vt-' + HASHES[name] + '.json'),
+        JSON.stringify(payload(HASHES[name])),
+      );
+    }
+    fs.writeFileSync(path.join(dir, 'defender.json'), JSON.stringify({ verdict: 'clean' }));
+    fs.writeFileSync(
+      path.join(dir, 'av-gate', 'sha256.txt'),
+      [line.portable, line.setup, line.repair].join('\n') + '\n',
+    );
+    const seeded = buildEvidenceFromDir(
+      dir,
+      '2.3.2',
+      'SUB-12345',
+      'SUB-12346',
+      'clean',
+      'clean',
+      now,
+    );
+    assert.equal(seeded.ok, false);
+    assert.equal(seeded.evidence, null);
+    assert.match(seeded.problems.join(' '), /перестановка строк/);
+    fs.writeFileSync(
+      path.join(dir, 'av-gate', 'sha256.txt'),
+      [line.setup, line.portable, line.repair].join('\n') + '\n',
+    );
+    const built = buildEvidenceFromDir(
+      dir,
+      '2.3.2',
+      'SUB-12345',
+      'SUB-12346',
+      'clean',
+      'clean',
+      now,
+    );
+    assert.equal(built.ok, true, built.problems.join('; '));
+    assert.equal(built.evidence.files.setup.microsoft.sha256, HASHES.setup);
+    assert.equal(built.evidence.files.portable.microsoft.sha256, HASHES.portable);
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+  // Workflow не берёт хэши номерами строк: только инструментом по именам.
+  const wf = fs.readFileSync(
+    path.join(__dirname, '..', '..', '.github', 'workflows', 'av-release-gate.yml'),
+    'utf8',
+  );
+  assert.doesNotMatch(wf, /sed -n '[123]p'[^\n]*sha256\.txt/);
+  assert.match(wf, /av-gate232\.cjs hashes av-gate\/sha256\.txt/);
+  assert.match(wf, /av-gate232\.cjs channel-list av-gate-evidence\.json/);
 });

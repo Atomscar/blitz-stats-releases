@@ -10,6 +10,8 @@
 //   node tools/av-gate232.cjs channel <evidence.json> <version> <setupSha256> <portableSha256> <repairSha256>
 //   node tools/av-gate232.cjs publish <evidence.json> <version> <setupFile> <portableFile> <repairFile>
 //   node tools/av-gate232.cjs evidence <gateEvidenceDir> <version> <setupId> <portableId> <setupResult> <portableResult> <out.json>
+//   node tools/av-gate232.cjs hashes <sha256.txt> <version>
+//   node tools/av-gate232.cjs channel-list <evidence.json> <version> <sha256.txt>
 // Контроль качества 22 Dec 2026 02:37 CET (P2 до канала): evidence
 // обязано нести вердикт VirusTotal и дату скана по КАЖДОМУ файлу
 // (setup/portable/repair) со свежестью, ID отправок Setup и Portable
@@ -31,6 +33,14 @@
 // файлов и ответ VirusTotal без собственного sha256 или с
 // несовпадающим отклоняются поименно и в сборке, и в проверке
 // канала (publish идёт через неё же).
+// Контроль качества 22 Dec 2026 13:05 CET (P3): список хэшей
+// читался по номерам строк, имена файлов в строках игнорировались
+// — переставленные строки Setup и Portable собирали зелёное
+// evidence, где ID и результат Microsoft Setup лежали на хэше
+// Portable и наоборот, а проверка канала теми же номерами строк
+// расхождения не видела. Теперь каждая строка обязана называть
+// ожидаемый файл поименно на своём месте: перестановка, чужое
+// имя, дубль и пропуск красные поименно в сборке и в проверке.
 // publish — ручной путь публикации канала: хэши считаются от самих
 // публикуемых файлов, а не берутся у вызывающего (иначе evidence
 // сверялось бы само с собой). Без зелёного evidence той же версии и
@@ -382,6 +392,69 @@ function buildEvidence(input, nowEpoch) {
   return { ok: true, problems: [], evidence };
 }
 
+// Имена файлов релиза поименно: хэш привязывается к файлу его
+// именем в строке списка, а не номером строки (13:05 CET).
+function expectedHashFiles(version) {
+  return [
+    ['setup', `BlitzStats-Setup-${version}.exe`],
+    ['portable', `BlitzStats-Portable-${version}.exe`],
+    ['repair', `BlitzStats-Repair-${version}.zip`],
+  ];
+}
+
+function parseHashList(text, version) {
+  const expected = expectedHashFiles(version);
+  const problems = [];
+  const hashes = {};
+  const lines = String(text || '')
+    .split(/\r?\n/)
+    .filter((line) => line.trim());
+  if (lines.length !== expected.length) {
+    problems.push(
+      `список хэшей: строк ${lines.length}, ожидалось ${expected.length} поименно (${expected
+        .map(([, file]) => file)
+        .join(', ')})`,
+    );
+  }
+  lines.forEach((line, index) => {
+    const match = line.trim().match(/^([0-9a-fA-F]{64})[ \t]+\*?(.+)$/);
+    if (!match) {
+      problems.push(`список хэшей: строка ${index + 1} не в формате «<sha256>  <имя файла>»`);
+      return;
+    }
+    const hash = match[1].toLowerCase();
+    const file = match[2].trim().split(/[\\/]/).pop();
+    const owner = expected.find(([, name]) => name === file);
+    if (!owner) {
+      problems.push(
+        `список хэшей: строка ${index + 1} называет чужой файл ${file}, ожидались поименно ${expected
+          .map(([, name]) => name)
+          .join(', ')}`,
+      );
+      return;
+    }
+    const [name] = owner;
+    if (hashes[name]) {
+      problems.push(`список хэшей: файл ${file} назван дважды поименно`);
+      return;
+    }
+    const [expectedName, expectedFile] = expected[index] || [];
+    if (name !== expectedName) {
+      problems.push(
+        `список хэшей: строка ${index + 1} называет ${file}, на этом месте ожидался ${expectedFile} — перестановка строк, хэш не привязывается по номеру строки`,
+      );
+      return;
+    }
+    hashes[name] = hash;
+  });
+  for (const [name, file] of expected) {
+    if (!hashes[name] && !problems.some((problem) => problem.includes(file))) {
+      problems.push(`список хэшей: нет строки файла ${file} поименно`);
+    }
+  }
+  return { ok: problems.length === 0, problems, hashes };
+}
+
 function buildEvidenceFromDir(
   dir,
   version,
@@ -394,15 +467,9 @@ function buildEvidenceFromDir(
   const problems = [];
   let hashes = {};
   try {
-    const lines = fs
-      .readFileSync(dir + '/av-gate/sha256.txt', 'utf8')
-      .trim()
-      .split(/\n/);
-    hashes = {
-      setup: lines[0]?.split(/\s+/)[0],
-      portable: lines[1]?.split(/\s+/)[0],
-      repair: lines[2]?.split(/\s+/)[0],
-    };
+    const parsed = parseHashList(fs.readFileSync(dir + '/av-gate/sha256.txt', 'utf8'), version);
+    hashes = parsed.hashes;
+    problems.push(...parsed.problems.map((problem) => 'сборка evidence: ' + problem));
   } catch {
     problems.push('сборка evidence: нет gate-evidence/av-gate/sha256.txt');
   }
@@ -476,6 +543,38 @@ if (require.main === module) {
       'Публикация канала (evidence гейта репутации)',
       publishVerdict(evidence, args[1], { setup: args[2], portable: args[3], repair: args[4] }),
     );
+  } else if (cmd === 'hashes') {
+    let parsed = { ok: false, problems: ['нет списка хэшей'], hashes: {} };
+    try {
+      parsed = parseHashList(fs.readFileSync(args[0], 'utf8'), args[1]);
+    } catch {
+      parsed = { ok: false, problems: [`нет списка хэшей ${args[0] || ''}`], hashes: {} };
+    }
+    if (parsed.ok) {
+      console.log([parsed.hashes.setup, parsed.hashes.portable, parsed.hashes.repair].join(' '));
+      code = 0;
+    } else {
+      code = printVerdict('Список хэшей гейта репутации', parsed);
+    }
+  } else if (cmd === 'channel-list') {
+    let evidence = null;
+    try {
+      evidence = JSON.parse(fs.readFileSync(args[0], 'utf8'));
+    } catch {
+      evidence = null;
+    }
+    let parsed = { ok: false, problems: ['нет списка хэшей'], hashes: {} };
+    try {
+      parsed = parseHashList(fs.readFileSync(args[2], 'utf8'), args[1]);
+    } catch {
+      parsed = { ok: false, problems: [`нет списка хэшей ${args[2] || ''}`], hashes: {} };
+    }
+    code = printVerdict(
+      'Гейт репутации канала',
+      parsed.ok
+        ? channelVerdict(evidence, args[1], parsed.hashes)
+        : { ok: false, problems: parsed.problems },
+    );
   } else if (cmd === 'evidence') {
     const built = buildEvidenceFromDir(args[0], args[1], args[2], args[3], args[4], args[5]);
     if (built.ok && args[6]) {
@@ -484,7 +583,9 @@ if (require.main === module) {
     }
     code = printVerdict('Сборка evidence гейта репутации', built);
   } else {
-    console.error('usage: av-gate232.cjs vt|submission|defender|channel|publish|evidence ...');
+    console.error(
+      'usage: av-gate232.cjs vt|submission|defender|channel|channel-list|hashes|publish|evidence ...',
+    );
   }
   process.exit(code);
 }
@@ -497,6 +598,7 @@ module.exports = {
   publishVerdict,
   buildEvidence,
   buildEvidenceFromDir,
+  parseHashList,
   DEFENDER_SKIP_REASONS,
   MICROSOFT_RESULTS,
 };

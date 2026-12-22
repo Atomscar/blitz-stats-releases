@@ -146,9 +146,12 @@ jobs:
             --pattern "BlitzStats-Repair-${VERSION}.zip" \
             --dir av-gate
           sha256sum "av-gate/BlitzStats-Setup-${VERSION}.exe" "av-gate/BlitzStats-Portable-${VERSION}.exe" "av-gate/BlitzStats-Repair-${VERSION}.zip" | tee av-gate/sha256.txt
-          echo "SHA256=$(sed -n '1p' av-gate/sha256.txt | cut -d' ' -f1)" >> "${GITHUB_ENV}"
-          echo "SHA256_PORTABLE=$(sed -n '2p' av-gate/sha256.txt | cut -d' ' -f1)" >> "${GITHUB_ENV}"
-          echo "SHA256_REPAIR=$(sed -n '3p' av-gate/sha256.txt | cut -d' ' -f1)" >> "${GITHUB_ENV}"
+          # 13:05 CET: хэши привязываются по именам файлов поименно
+          # инструментом, не номерами строк списка.
+          read -r SHA256 SHA256_PORTABLE SHA256_REPAIR <<< "$(node src/tools/av-gate232.cjs hashes av-gate/sha256.txt "${VERSION}")"
+          echo "SHA256=${SHA256}" >> "${GITHUB_ENV}"
+          echo "SHA256_PORTABLE=${SHA256_PORTABLE}" >> "${GITHUB_ENV}"
+          echo "SHA256_REPAIR=${SHA256_REPAIR}" >> "${GITHUB_ENV}"
           {
             echo "## AV release gate ${VERSION}"
             echo ""
@@ -420,10 +423,7 @@ jobs:
           # тест: вердикты VirusTotal по трём файлам из скачанных
           # ответов службы; без них сборка красная поименно.
           node src/tools/av-gate232.cjs evidence gate-evidence "${VERSION}" "${SUBMISSION_ID_SETUP}" "${SUBMISSION_ID_PORTABLE}" "${MICROSOFT_RESULT_SETUP}" "${MICROSOFT_RESULT_PORTABLE}" av-gate-evidence.json
-          node src/tools/av-gate232.cjs channel av-gate-evidence.json "${VERSION}" \
-            "$(sed -n '1p' gate-evidence/av-gate/sha256.txt | cut -d' ' -f1)" \
-            "$(sed -n '2p' gate-evidence/av-gate/sha256.txt | cut -d' ' -f1)" \
-            "$(sed -n '3p' gate-evidence/av-gate/sha256.txt | cut -d' ' -f1)"
+          node src/tools/av-gate232.cjs channel-list av-gate-evidence.json "${VERSION}" gate-evidence/av-gate/sha256.txt
           echo "Гейт репутации зелёный целиком для ${VERSION}; evidence приложено артефактом av-gate-evidence-final." >> "${GITHUB_STEP_SUMMARY}"
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
