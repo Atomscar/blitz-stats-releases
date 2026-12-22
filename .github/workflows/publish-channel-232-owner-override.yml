@@ -13,11 +13,11 @@ name: Publish channel 2.3.2 (owner override, one-time)
 # Пересборки нет: канал строится из опубликованных ассетов релиза
 # v2.3.2 с проверкой SHA-256 поименно, тег и ассеты не трогаются.
 
+# Одноразовое открытие исполнено; push-триггер убран 22 Dec 2026,
+# чтобы правка файла не перезапускала открытие канала (так override
+# 2.3.2 параллельно вернул канал с 2.3.3 на 2.3.2). Остаётся только
+# ручной workflow_dispatch.
 on:
-  push:
-    branches: [main]
-    paths:
-      - '.github/workflows/publish-channel-232-owner-override.yml'
   workflow_dispatch:
 
 permissions:
