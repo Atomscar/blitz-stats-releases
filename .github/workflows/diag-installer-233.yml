@@ -155,6 +155,7 @@ jobs:
             Write-Host "=== Setup $v ==="
             $proc = Start-Process -FilePath ".\BlitzStats-Setup-$v.exe" -ArgumentList "/S" -Wait -PassThru
             Write-Host "::notice::installer $v exit=$($proc.ExitCode)"
+            Get-ChildItem "$env:TEMP\BlitzStats-Setup-$v-*.log" -ErrorAction SilentlyContinue | ForEach-Object { Write-Host "::notice::logfile $($_.FullName)"; Get-Content $_.FullName | ForEach-Object { Write-Host "::notice::instlog $_" } }
             Start-Sleep -Seconds 5
             foreach ($d in @("C:\Program Files\Blitz Stats", "C:\Program Files (x86)\Blitz Stats")) {
               if (Test-Path $d) { Write-Host "::notice::dir exists: $d"; Get-ChildItem $d | ForEach-Object { Write-Host "  $($_.Name)" } }
