@@ -308,24 +308,31 @@ function assertInstallDirRepair(src) {
   }
   assert.ok(nameBlock.includes("$8 == '\"'"), 'нет запрещённой кавычки');
   assert.ok(nameBlock.includes('$8 == ":"'), 'нет проверки второго двоеточия ADS');
-  // Управляющие символы 0-31 (QC 22 Dec 2026 14:30 CET): ordinal-
-  // сравнение каждого символа компонента с пробелом (код 32) внутри
-  // цикла символов, отказ поименной причиной; 2 = пробел и 3 = больше
-  // проходят, 1 (0-31) и 0 (ошибка API) — закрытый отказ. Проверка
-  // обязана стоять в цикле символов до его конца, а не после стража.
+  // Управляющие символы 0-31 (QC 22 Dec 2026 14:30 CET; побег
+  // 2.3.3 22 Dec 2026): прежний CompareStringOrdinal с литеральным
+  // пробелом в System::Call отклонял каждый обычный символ — тихая
+  // установка exit=2, папка не создана, smoke красный на обеих
+  // Windows при зелёном 2.3.2. Механизм заменён корнем:
+  // GetStringTypeW(CT_CTYPE1=1), бит C1_CNTRL=32 ровно у
+  // управляющих 0-31 (и DEL 127); пробел/':'/'!'/буквы проходят.
+  // Fail-closed предустановка $4=0/$9=32 до вызова: незаписанный
+  // результат или ошибка API — закрытый отказ поименной причиной.
+  // Проверка обязана стоять в цикле символов до его конца.
   assert.ok(
-    nameBlock.includes(
-      'System::Call \'kernel32::CompareStringOrdinal(w r8, i 1, w " ", i 1, i 0) i .r9\'',
-    ),
-    'нет ordinal-проверки управляющих символов 0-31',
+    nameBlock.includes("System::Call 'kernel32::GetStringTypeW(i 1, w r8, i 1, *i .r9) i .r4'"),
+    'нет проверки управляющих символов 0-31 через GetStringTypeW',
+  );
+  assert.ok(
+    !nameBlock.includes('kernel32::CompareStringOrdinal'),
+    'вызов CompareStringOrdinal вернулся в валидатор имени (побег 2.3.3)',
   );
   assert.match(
     nameBlock,
-    /\$\{If\} \$9 != 2\n {6}\$\{AndIf\} \$9 != 3\n {8}StrCpy \$SafeDirReason "invalid-name-control-character"/,
+    /StrCpy \$4 0\n {6}StrCpy \$9 32\n {6}System::Call 'kernel32::GetStringTypeW\(i 1, w r8, i 1, \*i \.r9\) i \.r4'\n {6}IntOp \$9 \$9 & 32\n {6}\$\{If\} \$4 == 0\n {6}\$\{OrIf\} \$9 != 0\n {8}StrCpy \$SafeDirReason "invalid-name-control-character"/,
   );
   assert.ok(
-    nameBlock.indexOf('CompareStringOrdinal') > nameBlock.indexOf('name_char_loop:') &&
-      nameBlock.indexOf('CompareStringOrdinal') < nameBlock.indexOf('name_char_done:'),
+    nameBlock.indexOf('GetStringTypeW') > nameBlock.indexOf('name_char_loop:') &&
+      nameBlock.indexOf('GetStringTypeW') < nameBlock.indexOf('name_char_done:'),
     'проверка управляющих символов не внутри цикла символов компонента',
   );
   // Надстрочные COM¹-COM³/LPT¹-LPT³ (QC 22 Dec 2026 16:29 CET):
@@ -505,22 +512,18 @@ test('2.3.1 seeded: старый отказ (строгий ACL в TryPrevDir/с
   );
   assert.notEqual(mutated12, installer, 'seeded-мутация 12 не применилась');
   assert.throws(() => assertInstallDirRepair(mutated12));
-  // Мутация 13: убрать ordinal-проверку управляющих символов 0-31
+  // Мутация 13: убрать проверку управляющих символов 0-31
   // (дефект QC 22 Dec 2026 14:30 CET: папка с управляющим символом
   // проходила страж и падала при создании папок с общей причиной).
   const mutated13 = installer.replace(
-    'System::Call \'kernel32::CompareStringOrdinal(w r8, i 1, w " ", i 1, i 0) i .r9\'',
+    "System::Call 'kernel32::GetStringTypeW(i 1, w r8, i 1, *i .r9) i .r4'",
     '; seeded: без проверки управляющих символов',
   );
   assert.notEqual(mutated13, installer, 'seeded-мутация 13 не применилась');
   assert.throws(() => assertInstallDirRepair(mutated13));
-  // Мутация 14: сдвинуть порог ordinal-сравнения с пробела (код 32)
-  // на '!' (код 33) — пробел внутри имени стал бы «управляющим», а
-  // диапазон 0-31 перестал бы быть точным.
-  const mutated14 = installer.replace(
-    'CompareStringOrdinal(w r8, i 1, w " ", i 1, i 0)',
-    'CompareStringOrdinal(w r8, i 1, w "!", i 1, i 0)',
-  );
+  // Мутация 14: маска C1_CNTRL 32 заменена на 0 — бит управляющих
+  // никогда не виден, диапазон 0-31 перестал отклоняться.
+  const mutated14 = installer.replace('IntOp $9 $9 & 32', 'IntOp $9 $9 & 0');
   assert.notEqual(mutated14, installer, 'seeded-мутация 14 не применилась');
   assert.throws(() => assertInstallDirRepair(mutated14));
   // Мутация 15: убрать надстрочное COM¹ (дефект QC 22 Dec 2026
@@ -584,6 +587,23 @@ test('2.3.1 seeded: старый отказ (строгий ACL в TryPrevDir/с
   );
   assert.notEqual(mutated20, installer, 'seeded-мутация 20 не применилась');
   assert.throws(() => assertInstallDirRepair(mutated20));
+  // Мутация 21: вернуть механизм побега 2.3.3 — CompareStringOrdinal
+  // с литеральным пробелом (тихая установка exit=2, папка не
+  // создана, smoke красный на обеих Windows).
+  const mutated21 = installer.replace(
+    "System::Call 'kernel32::GetStringTypeW(i 1, w r8, i 1, *i .r9) i .r4'",
+    'System::Call \'kernel32::CompareStringOrdinal(w r8, i 1, w " ", i 1, i 0) i .r9\'',
+  );
+  assert.notEqual(mutated21, installer, 'seeded-мутация 21 не применилась');
+  assert.throws(() => assertInstallDirRepair(mutated21));
+  // Мутация 22: убрать fail-closed предустановку $9=32 — незаписанный
+  // результат вызова мог бы пропустить управляющий символ дальше.
+  const mutated22 = installer.replace(
+    "      StrCpy $9 32\n      System::Call 'kernel32::GetStringTypeW",
+    "      System::Call 'kernel32::GetStringTypeW",
+  );
+  assert.notEqual(mutated22, installer, 'seeded-мутация 22 не применилась');
+  assert.throws(() => assertInstallDirRepair(mutated22));
 });
 
 test('2.3.1: зеркало installer.nsi байт-в-байт как desktop (кроме src/)', () => {

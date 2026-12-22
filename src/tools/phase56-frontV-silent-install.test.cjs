@@ -82,12 +82,13 @@ function checkInstaller(text) {
       mutexMacro.indexOf('kernel32::CreateMutexW'),
     'диагностика не до CreateMutexW: отказ по mutex не попадёт в лог',
   );
-  // ACL: значение job, коды 10/20/0, отказ fail-closed с логом.
+  // ACL: скрипт .ps1 файлом (2.3.3: -Command >1024 обрезался
+  // NSIS_MAX_STRLEN), коды exit 10/20/0, отказ fail-closed с логом.
   const acl = text.slice(
     text.indexOf('!macro AclCheckDir'),
     text.indexOf('!macroend', text.indexOf('!macro AclCheckDir')),
   );
-  for (const code of ['return 10', 'return 20', 'return 0']) {
+  for (const code of ['exit 10', 'exit 20', 'exit 0']) {
     assert.ok(acl.includes(code), `AclCheckDir: нет ${code}`);
   }
   assert.ok(acl.includes('_acl_deny'), 'AclCheckDir: отказ ACL без лога поименно');
@@ -180,14 +181,11 @@ test('фронт V seeded: протокол {1} вместо {10} ловится
   assert.throws(() => checkInstaller(seeded), /нет протокола \{10\}/);
 });
 
-test('фронт V seeded: ACL exit внутри job ловится', () => {
+test('фронт V seeded: ACL exit 1 вместо exit 10 ловится', () => {
   const text = fs.readFileSync(path.join(ROOT, 'installer.nsi'), 'utf8');
-  const seeded = text.replace(
-    'if (-not (& $$isOk $$owner)) { return 10 }',
-    'if (-not (& $$isOk $$owner)) { exit 1 }',
-  );
+  const seeded = text.replaceAll('{ exit 10 }', '{ exit 1 }');
   assert.notEqual(seeded, text, 'seeded-подмена не применилась');
-  assert.throws(() => checkInstaller(seeded), /exit внутри job/);
+  assert.throws(() => checkInstaller(seeded), /AclCheckDir: нет exit 10/);
 });
 
 test('фронт V seeded: Abort без поименной причины в логе ловится', () => {

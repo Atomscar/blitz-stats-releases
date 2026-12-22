@@ -63,7 +63,7 @@ function checkInstaller(text, label) {
   );
   assert.match(
     text,
-    /DeleteValue\(\$\\'PendingFileRenameOperations/,
+    /DeleteValue\('PendingFileRenameOperations'/,
     label + ': пустой остаток не снимается',
   );
   // Гейт установщика: вызов в секции Install до копирования файлов.
@@ -106,10 +106,79 @@ function checkInstaller(text, label) {
     /SetErrorLevel 3010/,
     label + ': тихая деинсталляция не сообщает код 3010',
   );
+  checkLongProbes(text, label);
+}
+
+// Побег 2.3.3 (diag 51136290385): команда nsExec длиннее
+// NSIS_MAX_STRLEN=1024 обрезается стеком плагина до PowerShell —
+// синтаксическая ошибка, общий код 1 вместо протокола 0/10/20.
+// Так были сломаны поименно: PendingDeleteProbe (~2165,
+// fail-closed, тихая установка exit=2), AclCheckDir (~1119,
+// fail-closed вне системного Program Files), ReadShortcutArgs
+// (~1218, fail-open), known-folders деинсталлятора (~2406,
+// fail-open). Детектор: каждая строка nsExec после NSIS-
+// декодирования ($$ -> $, $\' -> ') и раскрытия $WINDIR короче
+// 950 символов (запас под длинный WINDIR/PLUGINSDIR); длинные
+// скрипты — файлами .ps1 в $PLUGINSDIR с короткой командой -File.
+function longNsExecLines(text) {
+  return text
+    .split('\n')
+    .filter((l) => l.includes('nsExec::'))
+    .map((l) =>
+      l
+        .replaceAll('$$', '\u0001')
+        .replaceAll("$\\'", "'")
+        .replaceAll('$WINDIR', 'C:\\Windows')
+        .replaceAll('$PLUGINSDIR', 'C:\\Users\\user\\AppData\\Local\\Temp\\nsa1B2C.tmp')
+        .replaceAll('\u0001', '$'),
+    )
+    .filter((l) => l.length >= 950);
+}
+
+function checkLongProbes(text, label) {
+  assert.deepEqual(
+    longNsExecLines(text),
+    [],
+    label + ': команда nsExec >=950 символов обрежется NSIS_MAX_STRLEN=1024',
+  );
+  for (const probe of [
+    'blitz-pending-delete.ps1',
+    'blitz-acl-probe.ps1',
+    'blitz-shortcut-probe.ps1',
+    'blitz-known-folders.ps1',
+  ]) {
+    assert.ok(
+      text.includes('-File "$PLUGINSDIR\\' + probe + '"'),
+      label + ': длинная проба ' + probe + ' не запускается файлом из $PLUGINSDIR',
+    );
+    assert.ok(
+      text.includes('Delete "$PLUGINSDIR\\' + probe + '"'),
+      label + ': скрипт пробы ' + probe + ' не удаляется после запуска',
+    );
+  }
+  // Протокол кодов и fail-closed предустановка до записи скрипта.
+  assert.match(text, /StrCpy \$PendingDeleteCode 20/, label + ': PD не предустановлен в 20');
+  assert.match(text, /StrCpy \$6 20/, label + ': ACL не предустановлен в 20');
+  assert.match(
+    text,
+    /nsExec::ExecToStack \/TIMEOUT=15000[^\n]*blitz-pending-delete\.ps1/,
+    label + ': PD без таймаута nsExec',
+  );
+  assert.ok(
+    !/FileWrite[^\n]*\$\$found\+\+/.test(text),
+    label + ': $found++ загрязняет вывод PowerShell',
+  );
 }
 
 test('установщик: отложенные удаления, оба дерева', () => {
   checkInstaller(fs.readFileSync(path.join(ROOT, 'installer.nsi'), 'utf8'), 'зеркало');
   const desktop = path.join(ROOT, '..', '..', 'blitz-stats-exe-v2', 'installer.nsi');
   if (fs.existsSync(desktop)) checkInstaller(fs.readFileSync(desktop, 'utf8'), 'desktop');
+});
+
+test('детектор длинных nsExec: seeded-мутация ловится', () => {
+  const seeded = '  nsExec::ExecToStack \'powershell -Command "' + 'x'.repeat(1200) + '"\'';
+  assert.equal(longNsExecLines(seeded).length, 1, 'seeded длинная команда не поймана');
+  const short = '  nsExec::ExecToStack /TIMEOUT=15000 \'powershell -File "$PLUGINSDIR\\a.ps1"\'';
+  assert.equal(longNsExecLines(short).length, 0, 'короткая команда -File ложно поймана');
 });

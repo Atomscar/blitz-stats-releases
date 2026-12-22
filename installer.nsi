@@ -304,6 +304,7 @@ Var InstDirNeedsHarden ; 1 = INSTDIR вне системного Program Files, 
 Var InSystemPF ; результат CheckSystemPF для $0
 Var InstDirNameOk ; результат ValidateInstDirName (правила имён Windows)
 Var HardenOk ; результат HardenDirAcl
+Var PsProbeHandle ; дескриптор .ps1 длинных PowerShell-проб в $PLUGINSDIR (см. AclCheckDir)
 
 ; Ф56V (release-build #14): тихая установка на чистом раннере дала
 ; installer exit=2 за ~1 с без поименной причины. Диагноз обязан быть
@@ -396,9 +397,49 @@ Var RollbackOutcome ; поименный итог RollbackSwap: backup-restored/
 !macro AclCheckDir LABEL
   System::Call 'kernel32::SetEnvironmentVariableW(w "BLITZ_ACL_DIR", w "$3")'
   ClearErrors
-  nsExec::ExecToStack '"$WINDIR\System32\WindowsPowerShell\v1.0\powershell.exe" -NoProfile -NonInteractive -Command "$$j=Start-Job -ScriptBlock { try { $$mask=278 -bor 65536 -bor 262144 -bor 524288; $$ok=@($\'S-1-5-18$\',$\'S-1-5-32-544$\'); $$isOk={ param($$x) ($$ok -contains $$x) -or ($$x -like $\'S-1-5-80-*$\') -or ($$x -match $\'-(512|519)$$$\') }; $$acl=Get-Acl -LiteralPath $$env:BLITZ_ACL_DIR; try { $$owner=([System.Security.Principal.NTAccount]$$acl.Owner).Translate([System.Security.Principal.SecurityIdentifier]).Value } catch { return 20 }; if (-not (& $$isOk $$owner)) { return 10 }; foreach ($$r in $$acl.Access) { if ($$r.AccessControlType -ne $\'Allow$\') { continue }; if (([int]$$r.PropagationFlags -band 2) -ne 0) { continue }; if (([int]$$r.FileSystemRights -band $$mask) -eq 0) { continue }; try { $$sid=([System.Security.Principal.NTAccount]$$r.IdentityReference.Value).Translate([System.Security.Principal.SecurityIdentifier]).Value } catch { return 20 }; if (-not (& $$isOk $$sid)) { return 10 } }; return 0 } catch { return 20 } }; if (Wait-Job $$j -Timeout 10) { $$a=Receive-Job $$j; if ($$null -eq $$a) {exit 20}; exit $$a } else { Stop-Job $$j -Force; exit 20 }"'
+  ; Побег 2.3.3 (22 Dec 2026, diag 51136290385): команда -Command
+  ; длиннее NSIS_MAX_STRLEN=1024 обрезается стеком плагина до
+  ; PowerShell (здесь было ~1119 декодированных символов) —
+  ; синтаксическая ошибка и общий код 1 вместо 0/10/20. Тот же
+  ; класс: PendingDeleteProbe (~2165, fail-closed, уронил тихую
+  ; установку 2.3.3 exit=2), ReadShortcutArgs (~1218, fail-open:
+  ; аргументы ярлыка молча терялись), known-folders деинсталлятора
+  ; (~2406, fail-open: per-profile ярлыки/taskbar не чистились).
+  ; Корень — скрипт файлом .ps1 в $PLUGINSDIR (как проверка
+  ; HardenDirAcl), короткая команда -File, таймаут nsExec
+  ; /TIMEOUT вместо Start-Job: код процесса и есть протокол,
+  ; вывод Receive-Job результат не загрязняет. Скрипты только
+  ; ASCII: FileWrite пишет ANSI-кодовую страницу.
+  StrCpy $6 20
+  InitPluginsDir
+  ClearErrors
+  FileOpen $PsProbeHandle "$PLUGINSDIR\blitz-acl-probe.ps1" w
+  IfErrors ${LABEL}_acl_done
+  FileWrite $PsProbeHandle "$$ErrorActionPreference='Stop'$\r$\n"
+  FileWrite $PsProbeHandle "try {$\r$\n"
+  FileWrite $PsProbeHandle "  $$mask=278 -bor 65536 -bor 262144 -bor 524288$\r$\n"
+  FileWrite $PsProbeHandle "  $$ok=@('S-1-5-18','S-1-5-32-544')$\r$\n"
+  FileWrite $PsProbeHandle "  $$isOk={ param($$x) ($$ok -contains $$x) -or ($$x -like 'S-1-5-80-*') -or ($$x -match '-(512|519)$$') }$\r$\n"
+  FileWrite $PsProbeHandle "  $$acl=Get-Acl -LiteralPath $$env:BLITZ_ACL_DIR$\r$\n"
+  FileWrite $PsProbeHandle "  try { $$owner=([System.Security.Principal.NTAccount]$$acl.Owner).Translate([System.Security.Principal.SecurityIdentifier]).Value } catch { exit 20 }$\r$\n"
+  FileWrite $PsProbeHandle "  if (-not (& $$isOk $$owner)) { exit 10 }$\r$\n"
+  FileWrite $PsProbeHandle "  foreach ($$r in $$acl.Access) {$\r$\n"
+  FileWrite $PsProbeHandle "    if ($$r.AccessControlType -ne 'Allow') { continue }$\r$\n"
+  FileWrite $PsProbeHandle "    if (([int]$$r.PropagationFlags -band 2) -ne 0) { continue }$\r$\n"
+  FileWrite $PsProbeHandle "    if (([int]$$r.FileSystemRights -band $$mask) -eq 0) { continue }$\r$\n"
+  FileWrite $PsProbeHandle "    try { $$sid=([System.Security.Principal.NTAccount]$$r.IdentityReference.Value).Translate([System.Security.Principal.SecurityIdentifier]).Value } catch { exit 20 }$\r$\n"
+  FileWrite $PsProbeHandle "    if (-not (& $$isOk $$sid)) { exit 10 }$\r$\n"
+  FileWrite $PsProbeHandle "  }$\r$\n"
+  FileWrite $PsProbeHandle "  exit 0$\r$\n"
+  FileWrite $PsProbeHandle "} catch { exit 20 }$\r$\n"
+  FileClose $PsProbeHandle
+  IfErrors ${LABEL}_acl_done
+  ClearErrors
+  nsExec::ExecToStack /TIMEOUT=10000 '"$WINDIR\System32\WindowsPowerShell\v1.0\powershell.exe" -NoProfile -NonInteractive -ExecutionPolicy Bypass -File "$PLUGINSDIR\blitz-acl-probe.ps1"'
   Pop $6
   Pop $7
+  ${LABEL}_acl_done:
+  Delete "$PLUGINSDIR\blitz-acl-probe.ps1"
   ; Ф56V: 0 = ACL доверен, 10 = владелец/доступ не доверен,
   ; 20 и любой прочий код (общий 1 PowerShell включительно) =
   ; проверка недоступна; оба отказа fail-closed, причина в логе.
@@ -703,15 +744,30 @@ Function ${NAME}
       ; QC 22 Dec 2026 14:30 CET: управляющие символы с кодами 0-31
       ; Windows запрещает в именах так же, как < > : " | ? *, а цикл
       ; их не отклонял: папка из /D= или реестра проходила страж и
-      ; падала при создании папок с общей причиной. Ordinal-сравнение
-      ; с пробелом (код 32) — точный диапазон без локали и коллации:
-      ; 1 = меньше пробела (0-31), 2 = пробел, 3 = больше; 0 = ошибка
-      ; API — отказ закрытый поименной причиной до копирования, а не
-      ; пропуск дальше. $9 в цикле символов не жив (перезаписывается
-      ; циклом базы ниже), регистры $0-$8 вызов не трогает.
-      System::Call 'kernel32::CompareStringOrdinal(w r8, i 1, w " ", i 1, i 0) i .r9'
-      ${If} $9 != 2
-      ${AndIf} $9 != 3
+      ; падала при создании папок с общей причиной.
+      ; Побег 2.3.3 (22 Dec 2026): CompareStringOrdinal с литеральным
+      ; пробелом в System::Call отклонял каждый обычный символ —
+      ; тихая установка exit=2, папка не создана (smoke красный на
+      ; обеих Windows, 2.3.2 exit=0). Механизм заменён корнем, без
+      ; литерального пробела и без CompareStringOrdinal:
+      ; GetStringTypeW(CT_CTYPE1=1) ставит бит C1_CNTRL (32) ровно
+      ; управляющим символам 0-31 (и DEL 127, тоже запрещён в
+      ; именах Windows); пробел, ':', '!', буквы бита не имеют и
+      ; проходят дальше к своим поименным проверкам ниже. Паттерн
+      ; w r8 / *i .r9 / i .r4 — тот же, что уже работает в этом
+      ; установщике (GetFullPathNameW, GetVolumeInformationW).
+      ; Fail-closed: $4/$9 предустановлены в отказ до вызова, если
+      ; вызов не записал результат или API вернул 0 — отказ поименной
+      ; причиной до копирования, а не пропуск дальше. $4 и $9 в
+      ; цикле символов не живы ($4 перезаписывается циклом сканиро-
+      ; вания, $9 — StrLen в начале цикла компонентов и циклом базы
+      ; ниже), регистры $0-$3, $5-$8 вызов не трогает.
+      StrCpy $4 0
+      StrCpy $9 32
+      System::Call 'kernel32::GetStringTypeW(i 1, w r8, i 1, *i .r9) i .r4'
+      IntOp $9 $9 & 32
+      ${If} $4 == 0
+      ${OrIf} $9 != 0
         StrCpy $SafeDirReason "invalid-name-control-character"
         Goto name_done
       ${EndIf}
@@ -1855,9 +1911,44 @@ Function ReadShortcutArgs
   System::Call 'kernel32::SetEnvironmentVariableW(w "BLITZ_LNK_PATH", w "$R9")'
   System::Call 'kernel32::SetEnvironmentVariableW(w "BLITZ_INSTDIR", w "$INSTDIR")'
   ClearErrors
-  nsExec::ExecToStack '"$WINDIR\System32\WindowsPowerShell\v1.0\powershell.exe" -NoProfile -NonInteractive -Command "$$j=Start-Job -ScriptBlock { try { $$s=(New-Object -ComObject WScript.Shell).CreateShortcut($$env:BLITZ_LNK_PATH); $$t=[string]$$s.TargetPath; if ([IO.Path]::GetFileName($$t) -ne $\'Blitz Stats.exe$\') { $$null } else { $$d=[IO.Path]::GetDirectoryName($$t); $$mk=Join-Path $$d $\'.blitz-stats-install$\'; $$mkOk=(Test-Path $$mk) -and ((Get-Content $$mk -TotalCount 1 -ErrorAction SilentlyContinue) -like $\'Blitz Stats *$\'); if ($$d -ne $$env:BLITZ_INSTDIR -and -not $$mkOk -and -not (Test-Path (Join-Path $$d $\'Uninstall.exe$\'))) { $$null } else { $$a=[string]$$s.Arguments; $$keep=@(); if ($$a -match $\'(?<!\S)--hidden(?!\S)\$\') { $$keep+=$\'--hidden$\' }; $$m=[regex]::Match($$a,$\'(?<!\S)--portable-exe=(?:$\' + [char]34 + $\'([^$\' + [char]34 + $\']+)$\' + [char]34 + $\'|(\S+))\$\'); if ($$m.Success) { $$p=$$m.Groups[1].Value; if (-not $$p) { $$p=$$m.Groups[2].Value }; if ($$p -match $\'^[A-Za-z]:\\[^<>|*?%\x22]+\.exe$$$\') { $$keep+=($\'--portable-exe=$\' + [char]34 + $$p + [char]34) } }; $$keep -join $\' $\' } } } catch { $$null } }; if (Wait-Job $$j -Timeout 10) { $$a=Receive-Job $$j; if ($$null -eq $$a) { exit 2 }; [Console]::Out.Write([string]$$a); exit 0 } else { Stop-Job $$j -Force; exit 2 }"'
+  ; 2.3.3: скрипт файлом, не -Command ~1218 символов (обрезка
+  ; NSIS_MAX_STRLEN=1024, см. AclCheckDir): аргументы ярлыка
+  ; молча терялись fail-open. Таймаут nsExec /TIMEOUT=10000,
+  ; ошибка/таймаут — пустые аргументы, как раньше.
+  StrCpy $0 2
+  InitPluginsDir
+  ClearErrors
+  FileOpen $PsProbeHandle "$PLUGINSDIR\blitz-shortcut-probe.ps1" w
+  IfErrors rsa_probe_done
+  FileWrite $PsProbeHandle "$$ErrorActionPreference='Stop'$\r$\n"
+  FileWrite $PsProbeHandle "try {$\r$\n"
+  FileWrite $PsProbeHandle "  $$s=(New-Object -ComObject WScript.Shell).CreateShortcut($$env:BLITZ_LNK_PATH)$\r$\n"
+  FileWrite $PsProbeHandle "  $$t=[string]$$s.TargetPath$\r$\n"
+  FileWrite $PsProbeHandle "  if ([IO.Path]::GetFileName($$t) -ne 'Blitz Stats.exe') { exit 2 }$\r$\n"
+  FileWrite $PsProbeHandle "  $$d=[IO.Path]::GetDirectoryName($$t)$\r$\n"
+  FileWrite $PsProbeHandle "  $$mk=Join-Path $$d '.blitz-stats-install'$\r$\n"
+  FileWrite $PsProbeHandle "  $$mkOk=(Test-Path $$mk) -and ((Get-Content $$mk -TotalCount 1 -ErrorAction SilentlyContinue) -like 'Blitz Stats *')$\r$\n"
+  FileWrite $PsProbeHandle "  if ($$d -ne $$env:BLITZ_INSTDIR -and -not $$mkOk -and -not (Test-Path (Join-Path $$d 'Uninstall.exe'))) { exit 2 }$\r$\n"
+  FileWrite $PsProbeHandle "  $$a=[string]$$s.Arguments$\r$\n"
+  FileWrite $PsProbeHandle "  $$keep=@()$\r$\n"
+  FileWrite $PsProbeHandle "  if ($$a -match '(?<!\S)--hidden(?!\S)$$') { $$keep+='--hidden' }$\r$\n"
+  FileWrite $PsProbeHandle "  $$m=[regex]::Match($$a,'(?<!\S)--portable-exe=(?:' + [char]34 + '([^' + [char]34 + ']+)' + [char]34 + '|(\S+))$$')$\r$\n"
+  FileWrite $PsProbeHandle "  if ($$m.Success) {$\r$\n"
+  FileWrite $PsProbeHandle "    $$p=$$m.Groups[1].Value$\r$\n"
+  FileWrite $PsProbeHandle "    if (-not $$p) { $$p=$$m.Groups[2].Value }$\r$\n"
+  FileWrite $PsProbeHandle "    if ($$p -match '^[A-Za-z]:\\[^<>|*?%\x22]+\.exe$$') { $$keep+=('--portable-exe=' + [char]34 + $$p + [char]34) }$\r$\n"
+  FileWrite $PsProbeHandle "  }$\r$\n"
+  FileWrite $PsProbeHandle "  [Console]::Out.Write(($$keep -join ' '))$\r$\n"
+  FileWrite $PsProbeHandle "  exit 0$\r$\n"
+  FileWrite $PsProbeHandle "} catch { exit 2 }$\r$\n"
+  FileClose $PsProbeHandle
+  IfErrors rsa_probe_done
+  ClearErrors
+  nsExec::ExecToStack /TIMEOUT=10000 '"$WINDIR\System32\WindowsPowerShell\v1.0\powershell.exe" -NoProfile -NonInteractive -ExecutionPolicy Bypass -File "$PLUGINSDIR\blitz-shortcut-probe.ps1"'
   Pop $0
   Pop $R8
+  rsa_probe_done:
+  Delete "$PLUGINSDIR\blitz-shortcut-probe.ps1"
   ${If} $0 != 0
     StrCpy $R8 ""
   ${EndIf}
@@ -1990,9 +2081,60 @@ FunctionEnd
   System::Call 'kernel32::SetEnvironmentVariableW(w "BLITZ_PD_DIR", w "$INSTDIR")'
   System::Call 'kernel32::SetEnvironmentVariableW(w "BLITZ_PD_MODE", w "${MODE}")'
   ClearErrors
-  nsExec::ExecToStack '"$WINDIR\System32\WindowsPowerShell\v1.0\powershell.exe" -NoProfile -NonInteractive -Command "$$j=Start-Job -ScriptBlock { try { $$base=$$env:BLITZ_PD_DIR.TrimEnd([char]92); $$dirs=@($$base,($$base+$\'.blitz-staging$\'),($$base+$\'.blitz-backup$\'),($$base+$\'.blitz-incomplete$\')); $$norm={ param($$p) $$s=[string]$$p; if ($$s.StartsWith($\'!$\')) { $$s=$$s.Substring(1) }; if ($$s.StartsWith($\'\??\$\')) { $$s=$$s.Substring(4) }; if ($$s.StartsWith($\'!$\')) { $$s=$$s.Substring(1) }; $$s.TrimEnd([char]92) }; $$ours={ param($$p) $$s=& $$norm $$p; if (-not $$s) { return $$false }; foreach ($$d in $$dirs) { if ($$s.Equals($$d,[StringComparison]::OrdinalIgnoreCase) -or $$s.StartsWith($$d+[char]92,[StringComparison]::OrdinalIgnoreCase)) { return $$true } }; return $$false }; $$writable=($$env:BLITZ_PD_MODE -eq $\'clean$\'); $$key=[Microsoft.Win32.Registry]::LocalMachine.OpenSubKey($\'SYSTEM\CurrentControlSet\Control\Session Manager$\',$$writable); if ($$null -eq $$key) { return 20 }; try { if ($$key.GetValueNames() -notcontains $\'PendingFileRenameOperations$\') { return 0 }; if ($$key.GetValueKind($\'PendingFileRenameOperations$\') -ne [Microsoft.Win32.RegistryValueKind]::MultiString) { return 20 }; $$vals=@($$key.GetValue($\'PendingFileRenameOperations$\')); $$keep=@(); $$found=0; for ($$i=0; $$i -lt $$vals.Count; $$i+=2) { $$src=[string]$$vals[$$i]; $$dst=if ($$i+1 -lt $$vals.Count) { [string]$$vals[$$i+1] } else { $$null }; if ((& $$ours $$src) -or ($$null -ne $$dst -and (& $$ours $$dst))) { $$found++ } else { $$keep+=$$src; if ($$null -ne $$dst) { $$keep+=$$dst } } }; if ($$found -eq 0) { return 0 }; if (-not $$writable) { return 10 }; if ($$keep.Count -eq 0) { $$key.DeleteValue($\'PendingFileRenameOperations$\',$$false) } else { $$key.SetValue($\'PendingFileRenameOperations$\',[string[]]$$keep,[Microsoft.Win32.RegistryValueKind]::MultiString) }; $$again=@(); if ($$key.GetValueNames() -contains $\'PendingFileRenameOperations$\') { $$again=@($$key.GetValue($\'PendingFileRenameOperations$\')) }; for ($$i=0; $$i -lt $$again.Count; $$i++) { if (& $$ours ([string]$$again[$$i])) { return 20 } }; return 10 } finally { $$key.Close() } } catch { return 20 } }; if (Wait-Job $$j -Timeout 15) { $$a=Receive-Job $$j; if ($$null -eq $$a) {exit 20}; exit $$a } else { Stop-Job $$j -Force; exit 20 }"'
+  ; Побег 2.3.3 (diag 51136290385): прежняя команда -Command была
+  ; ~2165 декодированных символов при NSIS_MAX_STRLEN=1024: стек
+  ; плагина обрезал её посреди 'PendingFileRenameOperation...',
+  ; PowerShell получал синтаксическую ошибку и возвращал общий
+  ; код 1 вместо 0/10/20 на любой Windows, fail-closed страж
+  ; останавливал установку exit=2. Экранирование $$/$\'/\??\ и
+  ; env были исправны. Корень — скрипт файлом .ps1 в $PLUGINSDIR
+  ; и короткая команда -File (как HardenDirAcl); таймаут nsExec
+  ; /TIMEOUT=15000 вместо Start-Job/Receive-Job (таймаут даёт
+  ; нечисловой код — тот же fail-closed отказ вызывающего).
+  ; $found=$found+1, не $found++: ++ в PowerShell пишет старое
+  ; значение в вывод и загрязнял результат Receive-Job массивом.
+  StrCpy $PendingDeleteCode 20
+  InitPluginsDir
+  ClearErrors
+  FileOpen $PsProbeHandle "$PLUGINSDIR\blitz-pending-delete.ps1" w
+  IfErrors pd_${MODE}_done
+  FileWrite $PsProbeHandle "$$ErrorActionPreference='Stop'$\r$\n"
+  FileWrite $PsProbeHandle "try {$\r$\n"
+  FileWrite $PsProbeHandle "  $$base=$$env:BLITZ_PD_DIR.TrimEnd([char]92)$\r$\n"
+  FileWrite $PsProbeHandle "  if (-not $$base) { exit 20 }$\r$\n"
+  FileWrite $PsProbeHandle "  $$dirs=@($$base,($$base+'.blitz-staging'),($$base+'.blitz-backup'),($$base+'.blitz-incomplete'))$\r$\n"
+  FileWrite $PsProbeHandle "  $$norm={ param($$p) $$s=[string]$$p; if ($$s.StartsWith('!')) { $$s=$$s.Substring(1) }; if ($$s.StartsWith('\??\')) { $$s=$$s.Substring(4) }; if ($$s.StartsWith('!')) { $$s=$$s.Substring(1) }; $$s.TrimEnd([char]92) }$\r$\n"
+  FileWrite $PsProbeHandle "  $$ours={ param($$p) $$s=& $$norm $$p; if (-not $$s) { return $$false }; foreach ($$d in $$dirs) { if ($$s.Equals($$d,[StringComparison]::OrdinalIgnoreCase) -or $$s.StartsWith($$d+[char]92,[StringComparison]::OrdinalIgnoreCase)) { return $$true } }; return $$false }$\r$\n"
+  FileWrite $PsProbeHandle "  $$writable=($$env:BLITZ_PD_MODE -eq 'clean')$\r$\n"
+  FileWrite $PsProbeHandle "  $$key=[Microsoft.Win32.Registry]::LocalMachine.OpenSubKey('SYSTEM\CurrentControlSet\Control\Session Manager',$$writable)$\r$\n"
+  FileWrite $PsProbeHandle "  if ($$null -eq $$key) { exit 20 }$\r$\n"
+  FileWrite $PsProbeHandle "  try {$\r$\n"
+  FileWrite $PsProbeHandle "    if ($$key.GetValueNames() -notcontains 'PendingFileRenameOperations') { exit 0 }$\r$\n"
+  FileWrite $PsProbeHandle "    if ($$key.GetValueKind('PendingFileRenameOperations') -ne [Microsoft.Win32.RegistryValueKind]::MultiString) { exit 20 }$\r$\n"
+  FileWrite $PsProbeHandle "    $$vals=@($$key.GetValue('PendingFileRenameOperations'))$\r$\n"
+  FileWrite $PsProbeHandle "    $$keep=@(); $$found=0$\r$\n"
+  FileWrite $PsProbeHandle "    for ($$i=0; $$i -lt $$vals.Count; $$i+=2) {$\r$\n"
+  FileWrite $PsProbeHandle "      $$src=[string]$$vals[$$i]$\r$\n"
+  FileWrite $PsProbeHandle "      $$dst=if ($$i+1 -lt $$vals.Count) { [string]$$vals[$$i+1] } else { $$null }$\r$\n"
+  FileWrite $PsProbeHandle "      if ((& $$ours $$src) -or ($$null -ne $$dst -and (& $$ours $$dst))) { $$found=$$found+1 } else { $$keep+=$$src; if ($$null -ne $$dst) { $$keep+=$$dst } }$\r$\n"
+  FileWrite $PsProbeHandle "    }$\r$\n"
+  FileWrite $PsProbeHandle "    if ($$found -eq 0) { exit 0 }$\r$\n"
+  FileWrite $PsProbeHandle "    if (-not $$writable) { exit 10 }$\r$\n"
+  FileWrite $PsProbeHandle "    if ($$keep.Count -eq 0) { $$key.DeleteValue('PendingFileRenameOperations',$$false) } else { $$key.SetValue('PendingFileRenameOperations',[string[]]$$keep,[Microsoft.Win32.RegistryValueKind]::MultiString) }$\r$\n"
+  FileWrite $PsProbeHandle "    $$again=@()$\r$\n"
+  FileWrite $PsProbeHandle "    if ($$key.GetValueNames() -contains 'PendingFileRenameOperations') { $$again=@($$key.GetValue('PendingFileRenameOperations')) }$\r$\n"
+  FileWrite $PsProbeHandle "    for ($$i=0; $$i -lt $$again.Count; $$i=$$i+1) { if (& $$ours ([string]$$again[$$i])) { exit 20 } }$\r$\n"
+  FileWrite $PsProbeHandle "    exit 10$\r$\n"
+  FileWrite $PsProbeHandle "  } finally { $$key.Close() }$\r$\n"
+  FileWrite $PsProbeHandle "} catch { exit 20 }$\r$\n"
+  FileClose $PsProbeHandle
+  IfErrors pd_${MODE}_done
+  ClearErrors
+  nsExec::ExecToStack /TIMEOUT=15000 '"$WINDIR\System32\WindowsPowerShell\v1.0\powershell.exe" -NoProfile -NonInteractive -ExecutionPolicy Bypass -File "$PLUGINSDIR\blitz-pending-delete.ps1"'
   Pop $PendingDeleteCode
   Pop $0
+  pd_${MODE}_done:
+  Delete "$PLUGINSDIR\blitz-pending-delete.ps1"
 !macroend
 Function GuardPendingDeletes
   !insertmacro PendingDeleteProbe clean
@@ -5088,9 +5230,57 @@ Delete "$SMPROGRAMS\${APPNAME}\Видалити ${APPNAME}.lnk" ; ПDH0626D16-XE
   ; elevated деинсталлятор не ищет исполняемый файл по PATH.
   System::Call 'kernel32::SetEnvironmentVariableW(w "BLITZ_REG_EXE", w "$WINDIR\System32\reg.exe")'
   ClearErrors
-  nsExec::ExecToStack '"$WINDIR\System32\WindowsPowerShell\v1.0\powershell.exe" -NoProfile -NonInteractive -Command "$$j=Start-Job -ScriptBlock { $$names=@($\'Blitz Stats.lnk$\'); $$unNames=@($\'Blitz Stats.lnk$\',$\'Удалить Blitz Stats.lnk$\',$\'Uninstall Blitz Stats.lnk$\',$\'Видалити Blitz Stats.lnk$\'); $$expand={ param($$v,$$prof) if (-not $$v) { $$null } else { [Environment]::ExpandEnvironmentVariables(([string]$$v).Replace($\'%USERPROFILE%$\',$$prof)) } }; $$list=Get-ChildItem $\'Registry::HKEY_LOCAL_MACHINE\SOFTWARE\Microsoft\Windows NT\CurrentVersion\ProfileList$\' -ErrorAction SilentlyContinue; foreach ($$key in $$list) { try { $$sid=$$key.PSChildName; $$prof=[Environment]::ExpandEnvironmentVariables([string](Get-ItemProperty $$key.PSPath -ErrorAction SilentlyContinue).ProfileImagePath); if (-not $$prof -or -not (Test-Path $$prof)) { continue }; $$hive=$\'Registry::HKEY_USERS\$\' + $$sid; $$loaded=$$false; if (-not (Test-Path $$hive)) { $$dat=Join-Path $$prof $\'NTUSER.DAT$\'; if (Test-Path $$dat) { & $$env:BLITZ_REG_EXE load ($\'HKU\BlitzUninst-$\' + $$sid) $$dat | Out-Null; if (Test-Path ($\'Registry::HKEY_USERS\BlitzUninst-$\' + $$sid)) { $$hive=$\'Registry::HKEY_USERS\BlitzUninst-$\' + $$sid; $$loaded=$$true } } }; $$usf=Get-ItemProperty ($$hive + $\'\Software\Microsoft\Windows\CurrentVersion\Explorer\User Shell Folders$\') -ErrorAction SilentlyContinue; $$desktop=& $$expand $$usf.Desktop $$prof; if (-not $$desktop) { $$desktop=Join-Path $$prof $\'Desktop$\' }; $$programs=& $$expand $$usf.Programs $$prof; if (-not $$programs) { $$programs=Join-Path $$prof $\'AppData\Roaming\Microsoft\Windows\Start Menu\Programs$\' }; $$appdata=& $$expand $$usf.AppData $$prof; if (-not $$appdata) { $$appdata=Join-Path $$prof $\'AppData\Roaming$\' }; foreach ($$n in $$names) { Remove-Item (Join-Path $$desktop $$n) -Force -ErrorAction SilentlyContinue }; foreach ($$n in $$unNames) { Remove-Item (Join-Path (Join-Path $$programs $\'Blitz Stats$\') $$n) -Force -ErrorAction SilentlyContinue }; Remove-Item (Join-Path $$programs $\'Blitz Stats$\') -Force -ErrorAction SilentlyContinue; foreach ($$pin in @($\'Microsoft\Internet Explorer\Quick Launch\User Pinned\TaskBar\Blitz Stats.lnk$\',$\'Microsoft\Internet Explorer\Quick Launch\User Pinned\StartMenu\Blitz Stats.lnk$\')) { Remove-Item (Join-Path $$appdata $$pin) -Force -ErrorAction SilentlyContinue }; if ($$loaded) { [gc]::Collect(); & $$env:BLITZ_REG_EXE unload ($\'HKU\BlitzUninst-$\' + $$sid) | Out-Null } } catch { } } }; if (Wait-Job $$j -Timeout 30) { exit 0 } else { Stop-Job $$j -Force; exit 2 }"'
+  ; 2.3.3: скрипт файлом, не -Command ~2406 символов (обрезка
+  ; NSIS_MAX_STRLEN=1024, см. AclCheckDir): per-profile ярлыки и
+  ; taskbar/startmenu пины молча не чистились fail-open. Имена
+  ; ярлыков удаления по-русски/украински — кодами [char]: FileWrite
+  ; пишет ANSI, кириллица в .ps1 зависела бы от кодовой страницы.
+  InitPluginsDir
+  ClearErrors
+  FileOpen $PsProbeHandle "$PLUGINSDIR\blitz-known-folders.ps1" w
+  IfErrors un_known_folders_done
+  FileWrite $PsProbeHandle "$$ErrorActionPreference='Continue'$\r$\n"
+  FileWrite $PsProbeHandle "$$names=@('Blitz Stats.lnk')$\r$\n"
+  FileWrite $PsProbeHandle "$$unNames=@('Blitz Stats.lnk',((-join [char[]]@(1059,1076,1072,1083,1080,1090,1100)) + ' Blitz Stats.lnk'),'Uninstall Blitz Stats.lnk',((-join [char[]]@(1042,1080,1076,1072,1083,1080,1090,1080)) + ' Blitz Stats.lnk'))$\r$\n"
+  FileWrite $PsProbeHandle "$$expand={ param($$v,$$prof) if (-not $$v) { $$null } else { [Environment]::ExpandEnvironmentVariables(([string]$$v).Replace('%USERPROFILE%',$$prof)) } }$\r$\n"
+  FileWrite $PsProbeHandle "$$list=Get-ChildItem 'Registry::HKEY_LOCAL_MACHINE\SOFTWARE\Microsoft\Windows NT\CurrentVersion\ProfileList' -ErrorAction SilentlyContinue$\r$\n"
+  FileWrite $PsProbeHandle "foreach ($$key in $$list) {$\r$\n"
+  FileWrite $PsProbeHandle "  try {$\r$\n"
+  FileWrite $PsProbeHandle "    $$sid=$$key.PSChildName$\r$\n"
+  FileWrite $PsProbeHandle "    $$prof=[Environment]::ExpandEnvironmentVariables([string](Get-ItemProperty $$key.PSPath -ErrorAction SilentlyContinue).ProfileImagePath)$\r$\n"
+  FileWrite $PsProbeHandle "    if (-not $$prof -or -not (Test-Path $$prof)) { continue }$\r$\n"
+  FileWrite $PsProbeHandle "    $$hive='Registry::HKEY_USERS\' + $$sid$\r$\n"
+  FileWrite $PsProbeHandle "    $$loaded=$$false$\r$\n"
+  FileWrite $PsProbeHandle "    if (-not (Test-Path $$hive)) {$\r$\n"
+  FileWrite $PsProbeHandle "      $$dat=Join-Path $$prof 'NTUSER.DAT'$\r$\n"
+  FileWrite $PsProbeHandle "      if (Test-Path $$dat) {$\r$\n"
+  FileWrite $PsProbeHandle "        & $$env:BLITZ_REG_EXE load ('HKU\BlitzUninst-' + $$sid) $$dat | Out-Null$\r$\n"
+  FileWrite $PsProbeHandle "        if (Test-Path ('Registry::HKEY_USERS\BlitzUninst-' + $$sid)) { $$hive='Registry::HKEY_USERS\BlitzUninst-' + $$sid; $$loaded=$$true }$\r$\n"
+  FileWrite $PsProbeHandle "      }$\r$\n"
+  FileWrite $PsProbeHandle "    }$\r$\n"
+  FileWrite $PsProbeHandle "    $$usf=Get-ItemProperty ($$hive + '\Software\Microsoft\Windows\CurrentVersion\Explorer\User Shell Folders') -ErrorAction SilentlyContinue$\r$\n"
+  FileWrite $PsProbeHandle "    $$desktop=& $$expand $$usf.Desktop $$prof$\r$\n"
+  FileWrite $PsProbeHandle "    if (-not $$desktop) { $$desktop=Join-Path $$prof 'Desktop' }$\r$\n"
+  FileWrite $PsProbeHandle "    $$programs=& $$expand $$usf.Programs $$prof$\r$\n"
+  FileWrite $PsProbeHandle "    if (-not $$programs) { $$programs=Join-Path $$prof 'AppData\Roaming\Microsoft\Windows\Start Menu\Programs' }$\r$\n"
+  FileWrite $PsProbeHandle "    $$appdata=& $$expand $$usf.AppData $$prof$\r$\n"
+  FileWrite $PsProbeHandle "    if (-not $$appdata) { $$appdata=Join-Path $$prof 'AppData\Roaming' }$\r$\n"
+  FileWrite $PsProbeHandle "    foreach ($$n in $$names) { Remove-Item (Join-Path $$desktop $$n) -Force -ErrorAction SilentlyContinue }$\r$\n"
+  FileWrite $PsProbeHandle "    foreach ($$n in $$unNames) { Remove-Item (Join-Path (Join-Path $$programs 'Blitz Stats') $$n) -Force -ErrorAction SilentlyContinue }$\r$\n"
+  FileWrite $PsProbeHandle "    Remove-Item (Join-Path $$programs 'Blitz Stats') -Force -ErrorAction SilentlyContinue$\r$\n"
+  FileWrite $PsProbeHandle "    foreach ($$pin in @('Microsoft\Internet Explorer\Quick Launch\User Pinned\TaskBar\Blitz Stats.lnk','Microsoft\Internet Explorer\Quick Launch\User Pinned\StartMenu\Blitz Stats.lnk')) { Remove-Item (Join-Path $$appdata $$pin) -Force -ErrorAction SilentlyContinue }$\r$\n"
+  FileWrite $PsProbeHandle "    if ($$loaded) { [gc]::Collect(); & $$env:BLITZ_REG_EXE unload ('HKU\BlitzUninst-' + $$sid) | Out-Null }$\r$\n"
+  FileWrite $PsProbeHandle "  } catch { }$\r$\n"
+  FileWrite $PsProbeHandle "}$\r$\n"
+  FileWrite $PsProbeHandle "exit 0$\r$\n"
+  FileClose $PsProbeHandle
+  IfErrors un_known_folders_done
+  ClearErrors
+  nsExec::ExecToStack /TIMEOUT=30000 '"$WINDIR\System32\WindowsPowerShell\v1.0\powershell.exe" -NoProfile -NonInteractive -ExecutionPolicy Bypass -File "$PLUGINSDIR\blitz-known-folders.ps1"'
   Pop $0
   Pop $1
+  un_known_folders_done:
+  Delete "$PLUGINSDIR\blitz-known-folders.ps1"
   ; DH1629-KM07: по согласию на удаление данных чистятся настройки
   ; уведомлений и список переходов своего AUMID по всем профилям;
   ; тихая деинсталляция (/SD IDNO) следы осознанно сохраняет.

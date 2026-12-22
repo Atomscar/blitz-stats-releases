@@ -1,0 +1,48 @@
+name: Release rebuild 2.3.3 (broken installer, channel not opened)
+# Релиз v2.3.3 опубликован prerelease, но установщик exit=2 на обеих
+# Windows (PendingDeleteProbe: команда nsExec длиннее NSIS_MAX_STRLEN
+# 1024 обрезалась, PowerShell падал с кодом 1, fail-closed отказ).
+# Канал НЕ открыт (latest.yml 2.3.2), пользователям 2.3.3 не раздавалась.
+# Поэтому битый неопубликованный в канал релиз и тег удаляются,
+# тег ставится на исправленную зелёную голову, Build & release
+# запускается заново. Если канал уже 2.3.3 — workflow падает.
+on:
+  push:
+    branches: [main]
+    paths:
+      - '.github/workflows/release-rebuild-233.yml'
+  workflow_dispatch:
+permissions:
+  contents: write
+  actions: write
+concurrency:
+  group: release-rebuild-233
+  cancel-in-progress: false
+jobs:
+  rebuild:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Delete broken unpublished 2.3.3, retag green head, dispatch Build
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          CH="$(gh api "repos/${GITHUB_REPOSITORY}/contents/latest.yml" --jq '.content' | base64 -d | grep -m1 '^version:' | awk '{print $2}')"
+          echo "Канал сейчас: $CH"
+          if [ "$CH" = "2.3.3" ]; then
+            echo "::error::канал уже 2.3.3 — пересборка запрещена"
+            exit 1
+          fi
+          if gh api "repos/${GITHUB_REPOSITORY}/releases/tags/v2.3.3" >/dev/null 2>&1; then
+            echo "Удаляю битый prerelease v2.3.3 (канал не открывался)"
+            gh release delete v2.3.3 --repo "${GITHUB_REPOSITORY}" --yes
+          fi
+          if gh api "repos/${GITHUB_REPOSITORY}/git/ref/tags/v2.3.3" >/dev/null 2>&1; then
+            gh api -X DELETE "repos/${GITHUB_REPOSITORY}/git/refs/tags/v2.3.3"
+          fi
+          gh api -X POST "repos/${GITHUB_REPOSITORY}/git/refs" \
+            -f ref="refs/tags/v2.3.3" -f sha="${GITHUB_SHA}"
+          echo "Тег v2.3.3 на исправленной голове ${GITHUB_SHA}"
+          gh workflow run build-release.yml --repo "${GITHUB_REPOSITORY}" \
+            --ref main -f tag=v2.3.3
