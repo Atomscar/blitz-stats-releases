@@ -1,5 +1,5 @@
 // p1-features-core2.js — 2.3.0, распил порция 2: WN8/percentile/rankBar/
-// biome-ignore-all format: уплотнённое ядро (лимит 550 строк); только переносы, код прежний.
+// biome-ignore-all format: уплотнённое ядро (лимит 550 строк).
 // averagePlayerRow/evolutionFromSnapshots/evolutionSvg, UMD как родитель.
 ((root, factory) => {
   if (typeof module === 'object' && module.exports)
@@ -14,7 +14,7 @@
       wn8Label = Core.wn8Label, calculateWN8 = Core.calculateWN8;
   var numFmt230Cache = {}; /* ПDH0826D16-ZI04 sweep: форматтер подписей оси кэшируется по локали/знакам */
   var numFmt230 = (locale, minFrac) => { var k = locale + '|' + minFrac; if (!numFmt230Cache[k]) numFmt230Cache[k] = new Intl.NumberFormat(locale, { minimumFractionDigits: minFrac, maximumFractionDigits: 1 }); return numFmt230Cache[k]; };
-  function wn8Overall(playerTanks, averages, careerBattles) { // 2.3.2 покрытие от карьеры
+  function wn8Overall(playerTanks, averages, regularBattles) {
     var tanks = isArr(playerTanks) ? playerTanks : [];
     var pl = { damage_dealt: 0, battles: 0, spotted: 0, frags: 0, dropped_capture_points: 0, wins: 0 };
     var ex = { damage_dealt: 0, battles: 0, spotted: 0, frags: 0, dropped_capture_points: 0, wins: 0 };
@@ -132,7 +132,7 @@
       used++;
       if (avg.estimated === true) estimatedUsed++; // П28LO28 LU02
     });
-    if (isInt(careerBattles) && careerBattles > totalBattles) totalBattles = careerBattles; var coveragePct = totalBattles > 0 ? round((100 * pl.battles) / totalBattles, 1) : 0;
+    if (isInt(regularBattles) && regularBattles > totalBattles) totalBattles = regularBattles; var coveragePct = totalBattles > 0 ? round((100 * pl.battles) / totalBattles, 1) : 0;
     if ((pl.battles < totalBattles || invalidBattles > 0) && coveragePct >= 100) coveragePct = 99.9; // П29PX02 невозможные строки — покрытие не полное; DG06+П25CK-PK03 неполное — не 100%
     if (pl.battles > 0 && coveragePct <= 0) coveragePct = 0.1; // ПDH0304D16-UC01 покрытие >0 — не «0%» (страж был съеден хвостовым комментарием)
     if (!used)
@@ -180,7 +180,7 @@
       coveragePct: coveragePct,
       skippedNoAvg: noAvg, skippedNoSpotted: missingSpotted, skippedInvalidPlayer: invalidPlayer + invalidBattles, skippedNoId: noId, skippedConflictAvg: conflictAvg, skippedConflictTank: conflictTank,
       estimated: estimatedUsed > 0, estimatedTanks: estimatedUsed, // П28LO28 LU02
-      note: (invalidBattles > 0 ? 'Невозможных строк танков пропущено: ' + groupedInvalidRows + ' — покрытие только по валидным строкам. ' : '') + (estimatedUsed > 0 ? 'Часть эталонов оценочная (' + groupedEstimatedRows + ' танк.) — WN8 приблизительный. ' : '') + 'WN8 посчитан по ' + pl.battles.toLocaleString('ru-RU') + ' ' + pluralRu(pl.battles, 'бою', 'боям', 'боям') + ' из ' + totalBattles.toLocaleString('ru-RU') + ' (' + String(coveragePct).replace('.', ',') + '% покрытия)' + (pl.battles < totalBattles ? ' — остальные танки без id, эталона, с противоречивым эталоном или без засветов.' : '.'), // 2.3.2 покрытие всегда
+      note: (invalidBattles > 0 ? 'Невозможных строк танков пропущено: ' + groupedInvalidRows + ' — покрытие только по валидным строкам. ' : '') + (estimatedUsed > 0 ? 'Часть эталонов оценочная (' + groupedEstimatedRows + ' танк.) — WN8 приблизительный. ' : '') + 'WN8 посчитан по ' + pl.battles.toLocaleString('ru-RU') + ' ' + pluralRu(pl.battles, 'обычному бою', 'обычным боям', 'обычным боям') + ' из ' + totalBattles.toLocaleString('ru-RU') + ' обычных боёв' + ' (' + String(coveragePct).replace('.', ',') + '% покрытия)' + (pl.battles < totalBattles ? ' — остальные танки без id, эталона, с противоречивым эталоном или без засветов.' : '.')
     };
   }
   function percentileApprox(playerAvg, expAvg, sigma, battles) {

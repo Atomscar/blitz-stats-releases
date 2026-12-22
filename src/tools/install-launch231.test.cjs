@@ -104,12 +104,22 @@ test('план: только системный PowerShell абсолютным 
       String(powerShellExe),
     );
   }
-  // Регистр и несистемный диск Windows допустимы.
+  // Регистр и несистемный диск Windows допустимы, если корень
+  // настоящий (папка не записываема пользователем, П22SYS232).
   assert.ok(
     launch.buildPowerShellInstallerLaunch({
       ...base,
       powerShellExe: 'e:\\windows\\system32\\windowspowershell\\v1.0\\POWERSHELL.EXE',
+      systemRootDeps: { accessSync: () => { const e = new Error('denied'); e.code = 'EACCES'; throw e; } },
     }),
+  );
+  // Чужая папка с вложенной System32 планом отклоняется (П22SYS232).
+  assert.equal(
+    launch.buildPowerShellInstallerLaunch({
+      ...base,
+      powerShellExe: 'e:\\evil\\system32\\windowspowershell\\v1.0\\powershell.exe',
+    }),
+    null,
   );
   for (const installerPath of [
     '',

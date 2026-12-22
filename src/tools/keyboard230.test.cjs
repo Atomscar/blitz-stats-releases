@@ -254,7 +254,7 @@ test('регистрация поименно: build.files, IPC канал, prel
   assert.ok(
     main.includes("hardenWebContents(win.webContents, 'local-settings', 'настройки виджета')"),
   );
-  assert.ok(main.split('\n').length - 1 <= capFor('main.js'), 'main не вырос сверх ratchet 16895');
+  assert.ok(main.split('\n').length - 1 <= capFor('main.js'), 'main не вырос сверх ratchet ' + capFor('main.js'));
   assert.ok(read('preload.js').includes("invokeWithTimeout('find-in-page'"));
   assert.ok(read('ipc-specs.js').includes("'find-in-page': ['object']"));
   const registry = JSON.parse(read('tools/ipc-registry.json'));

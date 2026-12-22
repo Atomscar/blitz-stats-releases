@@ -327,7 +327,7 @@ test('main-core3-230: регистрация — build.files/asar/startup/catch,
   assert.equal(ratchet.grandfathered['main.js'], capFor('main.js'), 'cap main из baseline'); // фаза32
   const main = fs.readFileSync(path.join(ROOT, 'main.js'), 'utf8');
   assert.ok(main.includes("require('./main-core3-230.js')"), 'main не требует модуль');
-  assert.ok(main.split('\n').length - 1 <= capFor('main.js'), 'main вырос сверх 16895 строк');
+  assert.ok(main.split('\n').length - 1 <= capFor('main.js'), 'main вырос сверх ' + capFor('main.js') + ' строк');
   assert.equal((main.match(/ipcMain\.handle/g) || []).length, 137, 'IPC handle count изменился'); // фаза32: 135 каналов в IPC_SPECS +2 обёртка // +find-in-page фронт L, +delete-replay-entry/+delete-battle-history-entry параллельный фронт, +cancel-import-replays фронт S П23S-BD09
   const core = fs.readFileSync(path.join(ROOT, 'main-core3-230.js'), 'utf8');
   assert.ok(core.split('\n').length - 1 <= capFor('main-core3-230.js', 550), 'модуль сверх cap'); // фаза32

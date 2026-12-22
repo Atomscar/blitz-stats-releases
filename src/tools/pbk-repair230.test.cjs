@@ -14,7 +14,12 @@ const main = fs.readFileSync(path.join(root, 'main.js'), 'utf8');
 
 test('ПБК3: reg.exe — абсолютный System32, не голое имя из PATH/CWD', async () => {
   assert.equal(Sac.regExePath('C:\\Windows'), 'C:\\Windows\\System32\\reg.exe');
-  assert.equal(Sac.regExePath('D:\\WinNT'), 'D:\\WinNT\\System32\\reg.exe');
+  // П22SYS232: настоящий корень не на C: — только форма X:\\Windows и
+  // папка не записываема пользователем (EACCES = настоящая система).
+  const denied = { accessSync: () => { const e = new Error('denied'); e.code = 'EACCES'; throw e; } };
+  assert.equal(Sac.regExePath('D:\\Windows', denied), 'D:\\Windows\\System32\\reg.exe');
+  assert.equal(Sac.regExePath('D:\\WinNT', denied), 'C:\\Windows\\System32\\reg.exe');
+  assert.equal(Sac.regExePath('E:\\evil', denied), 'C:\\Windows\\System32\\reg.exe');
   // Мусорный/относительный корень не уводит путь из System32.
   assert.match(Sac.regExePath('relative\\evil'), /^[A-Za-z]:\\.*\\System32\\reg\.exe$/);
   let seenFile = null;

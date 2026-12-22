@@ -9,6 +9,7 @@
 //   node tools/av-gate232.cjs defender <clean|skip|detect|missing> [причина пропуска]
 //   node tools/av-gate232.cjs channel <evidence.json> <version> <setupSha256> <portableSha256> <repairSha256>
 //   node tools/av-gate232.cjs publish <evidence.json> <version> <setupFile> <portableFile> <repairFile>
+//   node tools/av-gate232.cjs evidence <gateEvidenceDir> <version> <setupId> <portableId> <out.json>
 // Контроль качества 22 Dec 2026 02:37 CET (P2 до канала): evidence
 // обязано нести вердикт VirusTotal и дату скана по КАЖДОМУ файлу
 // (setup/portable/repair) со свежестью, ID отправок Setup и Portable
@@ -219,6 +220,96 @@ function publishVerdict(evidence, version, files) {
   return channelVerdict(evidence, version, hashes);
 }
 
+// Сборка evidence итоговым заданием workflow (П22AV232, контроль
+// качества 22 Dec 2026 09:13 CET): вердикты VirusTotal по каждому
+// из трёх файлов кладутся в evidence из скачанных ответов службы
+// тем же кодом, что проверяет тест, — не inline-копией в workflow.
+// Нет vt-<hash>.json, вердикт не чистый, дата/статистика битые или
+// ответ не про этот SHA-256 = сборка красная поименно, evidence
+// не пишется. Пропуск Defender — только allowlist-код.
+function buildEvidence(input, nowEpoch) {
+  const problems = [];
+  const names = ['setup', 'portable', 'repair'];
+  const files = {};
+  for (const name of names) {
+    const hash = input?.hashes?.[name];
+    if (!/^[0-9a-f]{64}$/.test(String(hash || ''))) {
+      problems.push(`сборка evidence: нет SHA-256 файла ${name}`);
+      continue;
+    }
+    const payload = input?.vtPayloads?.[name];
+    if (!payload || typeof payload !== 'object') {
+      problems.push(`сборка evidence: нет ответа VirusTotal для ${name} (vt-${hash}.json)`);
+      continue;
+    }
+    const attrs = payload.data?.attributes || {};
+    const payloadSha = String(attrs.sha256 || payload.data?.id || '').toLowerCase();
+    if (payloadSha && payloadSha !== hash) {
+      problems.push(`сборка evidence: ответ VirusTotal для ${name} про другой SHA-256`);
+      continue;
+    }
+    const verdict = vtVerdict(payload, nowEpoch);
+    if (!verdict.ok) {
+      for (const problem of verdict.problems) {
+        problems.push(`сборка evidence: VirusTotal для ${name}: ${problem}`);
+      }
+      continue;
+    }
+    files[name] = {
+      sha256: hash,
+      virustotal: {
+        verdict: 'clean',
+        sha256: hash,
+        lastAnalysisDate: attrs.last_analysis_date,
+        stats: attrs.last_analysis_stats,
+      },
+    };
+  }
+  problems.push(...submissionVerdict(input?.setupId, input?.portableId).problems);
+  problems.push(...defenderVerdict(input?.defender?.verdict, input?.defender?.skipReason).problems);
+  if (problems.length) return { ok: false, problems, evidence: null };
+  files.setup.submissionId = String(input.setupId).trim();
+  files.portable.submissionId = String(input.portableId).trim();
+  const evidence = { version: input.version, files, defender: input.defender };
+  const check = channelVerdict(evidence, input.version, input.hashes, nowEpoch);
+  if (!check.ok) return { ok: false, problems: check.problems, evidence: null };
+  return { ok: true, problems: [], evidence };
+}
+
+function buildEvidenceFromDir(dir, version, setupId, portableId, nowEpoch) {
+  const problems = [];
+  let hashes = {};
+  try {
+    const lines = fs
+      .readFileSync(dir + '/av-gate/sha256.txt', 'utf8')
+      .trim()
+      .split(/\n/);
+    hashes = {
+      setup: lines[0]?.split(/\s+/)[0],
+      portable: lines[1]?.split(/\s+/)[0],
+      repair: lines[2]?.split(/\s+/)[0],
+    };
+  } catch {
+    problems.push('сборка evidence: нет gate-evidence/av-gate/sha256.txt');
+  }
+  const vtPayloads = {};
+  for (const name of ['setup', 'portable', 'repair']) {
+    try {
+      vtPayloads[name] = JSON.parse(fs.readFileSync(dir + '/vt-' + hashes[name] + '.json', 'utf8'));
+    } catch {
+      vtPayloads[name] = null;
+    }
+  }
+  let defender = null;
+  try {
+    defender = JSON.parse(fs.readFileSync(dir + '/defender.json', 'utf8'));
+  } catch {
+    problems.push('сборка evidence: нет defender.json');
+  }
+  if (problems.length) return { ok: false, problems, evidence: null };
+  return buildEvidence({ version, hashes, vtPayloads, defender, setupId, portableId }, nowEpoch);
+}
+
 function printVerdict(label, verdict) {
   if (verdict.ok) {
     console.log(`${label}: OK`);
@@ -265,8 +356,15 @@ if (require.main === module) {
       'Публикация канала (evidence гейта репутации)',
       publishVerdict(evidence, args[1], { setup: args[2], portable: args[3], repair: args[4] }),
     );
+  } else if (cmd === 'evidence') {
+    const built = buildEvidenceFromDir(args[0], args[1], args[2], args[3]);
+    if (built.ok && args[4]) {
+      fs.writeFileSync(args[4], JSON.stringify(built.evidence, null, 2) + '\n');
+      console.log(JSON.stringify(built.evidence, null, 2));
+    }
+    code = printVerdict('Сборка evidence гейта репутации', built);
   } else {
-    console.error('usage: av-gate232.cjs vt|submission|defender|channel|publish ...');
+    console.error('usage: av-gate232.cjs vt|submission|defender|channel|publish|evidence ...');
   }
   process.exit(code);
 }
@@ -277,5 +375,7 @@ module.exports = {
   defenderVerdict,
   channelVerdict,
   publishVerdict,
+  buildEvidence,
+  buildEvidenceFromDir,
   DEFENDER_SKIP_REASONS,
 };

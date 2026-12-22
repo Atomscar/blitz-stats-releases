@@ -150,6 +150,7 @@
       "delta-latest-yml.js",
       "ota-decisions230.js",
       "ota-max230.js",
+      "system-root232.js",
       "ota-launch231.js",
       "update-attempts-core230.js",
       "update-journal230.js",

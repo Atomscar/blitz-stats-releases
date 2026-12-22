@@ -37,19 +37,19 @@ const TANK = {
   droppedCapture: 10,
 };
 
-test('WN8: 10 боёв из 39071 карьеры — покрытие названо, не голая цифра', () => {
+test('WN8: 10 боёв из 39071 обычных — покрытие названо, не голая цифра', () => {
   const r = P1.wn8Overall([TANK], AVG, 39071);
   assert.ok(r.wn8 > 2900, 'цифра считается: ' + r.wn8);
   assert.equal(r.coverageBattles, 10);
   assert.equal(r.totalBattles, 39071);
   assert.equal(r.coveragePct, 0.1);
-  assert.match(r.note, /WN8 посчитан по 10 боям из 39\s071 \(0,1% покрытия\)/);
+  assert.match(r.note, /WN8 посчитан по 10 обычным боям из 39\s071 обычных боёв \(0,1% покрытия\)/);
 });
 
 test('WN8: полное покрытие тоже названо; чужая/битая карьера не знаменатель', () => {
   const full = P1.wn8Overall([TANK], AVG, 10);
   assert.equal(full.coveragePct, 100);
-  assert.match(full.note, /по 10 боям из 10 \(100% покрытия\)\./);
+  assert.match(full.note, /по 10 обычным боям из 10 обычных боёв \(100% покрытия\)\./);
   const noCareer = P1.wn8Overall([TANK], AVG, '39071');
   assert.equal(noCareer.totalBattles, 10);
   const stale = P1.wn8Overall([TANK], AVG, 5);
@@ -108,4 +108,61 @@ test('section-a13 под 600 без поблажки, распил зареги�
   assert.equal(A13.apiWin, REC.apiWin);
   assert.equal(A13.ocrCalibration, REC.ocrCalibration);
   assert.equal(A13.OCR_CONFIDENCE_THRESHOLD, 0.6);
+});
+
+test('П22WN8232: числа владельца — все обычные покрыты, рейтинговые/турнирные не остаток', () => {
+  // Владелец: 29209 обычных + 6893 рейтинговых + 2969 турнирных =
+  // 39071 всего. Строки танков несут только обычные бои, поэтому
+  // знаменатель — 29209 и покрытие 100%, а не 74,8% с ложной
+  // причиной «остальные танки без эталона».
+  const ownerTank = {
+    tankId: 1,
+    battles: 29209,
+    wins: 18095,
+    damage: 29209 * 1841,
+    frags: 29209,
+    spotted: 29209,
+    droppedCapture: 29209,
+  };
+  const r = P1.wn8Overall([ownerTank], AVG, 29209);
+  assert.equal(r.coverageBattles, 29209);
+  assert.equal(r.totalBattles, 29209);
+  assert.equal(r.coveragePct, 100);
+  assert.match(r.note, /по 29\s209 обычным боям из 29\s209 обычных боёв \(100% покрытия\)\./);
+  assert.ok(!r.note.includes('39'), 'все режимы карьеры в подписи: ' + r.note);
+  assert.ok(!r.note.includes('74,8'), 'ложные 74,8%: ' + r.note);
+  assert.ok(!r.note.includes('остальные танки'), 'ложная причина остатка: ' + r.note);
+  // Частичное покрытие обычных честно называет остаток танками.
+  const part = P1.wn8Overall([TANK], AVG, 29209);
+  assert.equal(part.totalBattles, 29209);
+  assert.ok(part.note.includes('остальные танки без id, эталона'), part.note);
+  // wn8Coverage232 — та же подпись обычных боёв.
+  assert.match(
+    REC.wn8Coverage232(29209, 29209).note,
+    /по 29\s209 обычным боям из 29\s209 обычных боёв \(100% покрытия\)\./,
+  );
+});
+
+test('П22WN8232 seeded: вызывающие не передают все режимы карьеры (sweep)', () => {
+  const p6 = fs.readFileSync(path.join(SRC, 'section-p6-main.js'), 'utf8');
+  const a13 = fs.readFileSync(path.join(SRC, 'section-a13-main-core.js'), 'utf8');
+  const check = (s) => !/wn8Overall\([^)]*\.totalBattles\)/.test(s);
+  assert.equal(check(p6), true, 'соперник: знаменатель totalBattles');
+  assert.ok(p6.includes('wn8Overall(oppTanks, avg, oppCareer.regularBattles)'));
+  assert.ok(
+    a13.includes('strictCount(store.career.regularBattles)'),
+    'своя карточка: знаменатель не обычные бои',
+  );
+  assert.equal(
+    check(p6.replace('oppCareer.regularBattles', 'oppCareer.totalBattles')),
+    false,
+    'seeded соперник totalBattles ловится',
+  );
+  assert.equal(
+    a13
+      .replace('store.career.regularBattles', 'store.career.totalBattles')
+      .includes('strictCount(store.career.regularBattles)'),
+    false,
+    'seeded своя карточка totalBattles ловится',
+  );
 });

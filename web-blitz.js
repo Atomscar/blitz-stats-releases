@@ -10779,7 +10779,7 @@ async function enrichCompareWeb(r, key) {
         })
         .filter((t) => t.battles > 0);
       if (avg && avg.tanks && typeof P1Features !== 'undefined') {
-        const oppWn8 = P1Features.wn8Overall(oppTanks, avg, opp.totalBattles) || {}; // 2.3.2 покрытие от карьеры соперника
+        const oppWn8 = P1Features.wn8Overall(oppTanks, avg, opp.regularBattles) || {}; // П22WN8232 обычные бои
         opp.wn8 = oppWn8.wn8;
         opp.wn8Coverage = {
           coverageBattles: oppWn8.coverageBattles,
@@ -14911,7 +14911,7 @@ function computeWn8View() {
     frags: t.frags != null ? t.frags : null,
     droppedCapture: t.droppedCapture != null ? t.droppedCapture : null,
   }));
-  const overall = P1Features.wn8Overall(tanks, averagesMem, store.career && (store.career.accountId == null || !store.account || String(store.career.accountId) === String(store.account.account_id)) ? store.career.totalBattles : null); // 2.3.2 покрытие от карьеры
+  const overall = P1Features.wn8Overall(tanks, averagesMem, store.career && (store.career.accountId == null || !store.account || String(store.career.accountId) === String(store.account.account_id)) ? store.career.regularBattles : null); // П22WN8232 обычные бои
   const perTank = (Array.isArray(store.topTanks) ? store.topTanks : [])
     .filter((t) => t && typeof t === 'object')
     .slice(0, 6)

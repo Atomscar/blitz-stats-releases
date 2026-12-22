@@ -13,7 +13,8 @@
 // точное имя на конкретном ПК подтверждает первый запуск вотчера
 // (он пишет его в лог), список легко расширить в KNOWN_NAMES.
 
-const { execFile } = require('node:child_process'); // nosemgrep: blitz-no-shell-open-unchecked -- импорт; единственный вызов ниже с абсолютным System32 tasklist
+const { execFile } = require('node:child_process');
+const { trustedSystemRoot } = require('./system-root232.js'); // П22SYS232 // nosemgrep: blitz-no-shell-open-unchecked -- импорт; единственный вызов ниже с абсолютным System32 tasklist
 function noteSwallowed(e) {
   // ПDH2254D16-ZJZ01 бросающий hook не роняет вотчер
   try {
@@ -172,16 +173,8 @@ function listProcessesWindows() {
   return new Promise((resolve) => {
     // biome-ignore format: nosemgrep обязан быть на строке вызова semgrep
     execFile( // nosemgrep: blitz-no-shell-open-unchecked -- абсолютный System32 tasklist, аргументы фиксированы, без shell
-      // ПБК3-230: абсолютный путь System32 — голое имя ищется по PATH/CWD (hijack).
-      // DE-230: SystemRoot доверяем только вида X:\... — относительный
-      // вернул бы поиск по CWD.
-      // EF09-230: SystemRoot с ..-сегментами (C:\Windows\..\..\evil) —
-      // traversal к чужому tasklist.exe; доверяем только чистому пути
-      // вида X:\dir[\dir] без . и .. сегментов.
-      (/^[A-Za-z]:\\[^\\/:*?"<>|]+(\\[^\\/:*?"<>|]+)*\\?$/.test(process.env.SystemRoot || '') &&
-      !/(^|\\)\.\.?($|\\)/.test(process.env.SystemRoot || '')
-        ? process.env.SystemRoot.replace(/[\\/]+$/, '')
-        : 'C:\\Windows') + '\\System32\\tasklist.exe',
+      // ПБК3-230 + П22SYS232: tasklist только из доверенного корня.
+      trustedSystemRoot(process.env.SystemRoot) + '\\System32\\tasklist.exe',
       ['/FO', 'CSV', '/NH'],
       // timeout: зависший tasklist не должен плодить процессы каждые 5 с;
       // maxBuffer: полный список процессов на загруженной машине.

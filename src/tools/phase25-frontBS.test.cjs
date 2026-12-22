@@ -121,7 +121,7 @@ test('П25BS-06 seeded negative №2: детектор регистрации к
   const detector = (name) => pkg.build.files.includes(name);
   assert.equal(detector('phase25-seeded-missing.js'), false);
   assert.equal(detector('ota-decisions230.js'), true);
-  // И baseline ratchet не поднят: cap main.js прежний 16895.
+  // И baseline ratchet не поднят: cap main.js — из baseline.
   const baseline = JSON.parse(read('tools/ratchet-baseline.json'));
   assert.equal(baseline.grandfathered['main.js'], capFor('main.js')); // фаза32: cap переснят решением владельца
   assert.equal(baseline.limitNewModuleLines, 600);

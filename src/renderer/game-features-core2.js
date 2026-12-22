@@ -1,6 +1,5 @@
-// game-features-core2.js — 2.3.0, распил порции 2-3 game-features.js:
+// game-features-core2.js — 2.3.0, распил порции 2-3 game-features.js: взвод/соло, стрики/тильт, ТТХ, зал, рекорды, adopt/dedupe строк дня дословно; после core.
 // biome-ignore-all format: уплотнённый модуль (лимит 560 строк); только переносы, код прежний.
-// взвод/соло, стрики/тильт, ТТХ, зал, рекорды, adopt/dedupe строк дня дословно; после core.
 ((root, factory) => {
   if (typeof module === 'object' && module.exports)
     module.exports = factory(require('./game-features-core.js'));
@@ -16,7 +15,7 @@
   // КАЧЕСТВО: взвод определяется по platoonId автора боя И наличию
   // совзводного в той же команде (один platoonId без напарника в списке
   // игроков — не взвод, а шум парсера). Без списка players — отказ.
-  function computePlatoonSplit(replays, accountId, region) {
+  function computePlatoonSplit(replays, accountId) {
     var list = arrOrEmpty(replays);
     if (!list.length) return {
         available: false,
@@ -25,7 +24,9 @@
         unknown: 0,
         note: NO_DATA.platoonWg + NO_REPLAYS,
       }; // WN03 unknown назван и при недоступности
-    var solo = newBucket(), platoon = newBucket(); var unknown = 0;
+    var solo = newBucket(),
+      platoon = newBucket();
+    var unknown = 0;
     var seenPlatoonBattle = new Set();
     var playersKey = (r) => r.players.map((p) => p ? jStr([canonId(p.accountId), [1, 2, '1', '2'].includes(p.team) ? Number(p.team) : str(p.team), canonId(p.platoonId)]) : 'null').sort().join(';'); // WN01 состав не зависит от порядка игроков
     var preciseAt = (r) => { var v = r.at != null ? r.at : r.ts; if (typeof v === 'number' || (isStr(v) && /^\d+(\.\d+)?$/.test(v.trim()))) { var ms = dateMs(v); return fin(ms) ? ms : null; } if (isStr(v) && /\d{4}-\d{2}-\d{2}[T ]\d{2}:\d{2}/.test(v.trim())) { var ms2 = dateMs(v); return fin(ms2) ? ms2 : null; } return null; }; // WN02 дата без времени — не идентичность
@@ -43,9 +44,6 @@
       var sgKey = sigOf(r);
       var battleKey = arenaKey != null ? 'a:' + arenaKey : 'f:' + jStr([sgKey.at, isStr(r.at) && /^\d{4}-\d{2}-\d{2}$/.test(r.at.trim()) ? r.at.trim() : null, sgKey.res, sgKey.dmg, sgKey.players, sgKey.tank, sgKey.acc]); // WN01/WN02 ключ включает состав, дата без времени бои не сливает
       if (seenOnce(seenPlatoonBattle, battleKey)) return;
-      var ownIdP = accountId && typeof accountId === 'object' ? accountId.accountId ?? accountId.account_id : accountId; var ownRegRawP = region ?? (accountId && typeof accountId === 'object' ? accountId.region : null); var canonRegP = (v) => { var t = isStr(v) ? v.trim().toLowerCase() : ''; return t === 'com' ? 'na' : ['eu', 'na', 'asia', 'ru'].includes(t) ? t : null; }; var ownRegP = canonRegP(ownRegRawP); // П21REG пара
-      var idsP = ['accountId', 'account_id', 'ownerAccountId', 'owner_account_id'].map((k) => r[k]).filter((v) => v != null && v !== ''); var rcP = ['region', 'ownerRegion', 'owner_region'].map((k) => r[k]).filter((v) => v != null && !(isStr(v) && v.trim() === '')).map(canonRegP);
-      if ((ownRegRawP != null && !(isStr(ownRegRawP) && ownRegRawP.trim() === '') && ownRegP == null) || rcP.some((c) => c == null) || new Set(rcP).size > 1 || (rcP.length && ownRegP && rcP[0] !== ownRegP) || (ownIdP != null && ownIdP !== '' && idsP.length && !(canonId(ownIdP) != null && idsP.every((v) => canonId(v) === canonId(ownIdP))))) return;
       var roomNumZIU = typeof r.roomTypeId === 'number' && Number.isFinite(r.roomTypeId) ? r.roomTypeId : isStr(r.roomTypeId) && /^[+-]?(\d+(\.\d*)?|\.\d+)([eE][+-]?\d+)?$/.test(r.roomTypeId.trim()) ? Number(r.roomTypeId.trim()) : null; var trainReZIU = /(?<!не\s)(?<!не-)(?<!не)(?<!non-)(?<!non\s)(?<!non)(?<!not\s)(?:трениров|training)/i; var atMsZIU = preciseAt(r); if (atMsZIU == null && isStr(r.date)) { var dmZIU = Date.parse(r.date); atMsZIU = fin(dmZIU) ? dmZIU : null; } if (roomNumZIU === 2 || (isStr(r.roomType) && trainReZIU.test(r.roomType)) || (isStr(r.mode) && trainReZIU.test(r.mode)) || (r.roomTypeId != null && r.roomTypeId !== '' && (roomNumZIU == null || [0, 1, 2, 4, 5, 7, 8, 22, 23, 24, 25, 26, 54].indexOf(roomNumZIU) < 0)) || (isStr(r.roomType) && /^Тип \d+$/.test(r.roomType.trim())) || (atMsZIU != null && atMsZIU > nowMs() + 3600000)) { unknown++; return; } /* DH2114D16-ZIU01 тренировка/неизвестная комната/будущий бой — unknown, не взводная статистика, как карты/режимы RV */
       // ПРЕНД, C7: см. историю (size-limit dedup).
       var me = null;
@@ -65,11 +63,13 @@
         unknown++;
         return;
       }
-      var meAccount = canonId(me.accountId); var mePlatoon = canonId(me.platoonId);
+      var meAccount = canonId(me.accountId);
+      var mePlatoon = canonId(me.platoonId);
       var mates = r.players.filter((p) => {
         if (!p || !teamOk(p.team)) return false;
         if (str(p.team) !== str(me.team)) return false;
-        var pAccount = canonId(p.accountId); var pPlatoon = canonId(p.platoonId);
+        var pAccount = canonId(p.accountId);
+        var pPlatoon = canonId(p.platoonId);
         return (
           pAccount != null &&
           pAccount !== meAccount &&

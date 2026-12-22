@@ -266,3 +266,106 @@ test('02:37 CET evidence VirusTotal: дата, свежесть, привязк�
   emptyScan.files.setup.virustotal.stats.harmless = 0;
   assert.equal(channelVerdict(emptyScan, '2.3.2', HASHES).ok, false);
 });
+
+test('П22AV232: симуляция полного пути гейта — сборка evidence и проверка канала зелёные', () => {
+  const { buildEvidence, buildEvidenceFromDir } = require('./av-gate232.cjs');
+  const now = Math.floor(Date.now() / 1000);
+  const payload = (hash) => {
+    const p = vt({}, now - 3600);
+    p.data.id = hash;
+    p.data.attributes.sha256 = hash;
+    return p;
+  };
+  const input = {
+    version: '2.3.2',
+    hashes: HASHES,
+    vtPayloads: {
+      setup: payload(HASHES.setup),
+      portable: payload(HASHES.portable),
+      repair: payload(HASHES.repair),
+    },
+    defender: { verdict: 'clean' },
+    setupId: 'SUB-12345',
+    portableId: 'SUB-12346',
+  };
+  const built = buildEvidence(input, now);
+  assert.equal(built.ok, true, built.problems.join('; '));
+  for (const name of ['setup', 'portable', 'repair']) {
+    assert.equal(built.evidence.files[name].virustotal.verdict, 'clean');
+    assert.equal(built.evidence.files[name].virustotal.sha256, HASHES[name]);
+    assert.equal(built.evidence.files[name].virustotal.lastAnalysisDate, now - 3600);
+    assert.equal(built.evidence.files[name].virustotal.stats.undetected, 60);
+  }
+  assert.equal(channelVerdict(built.evidence, '2.3.2', HASHES, now).ok, true);
+  // Тот же путь через каталог артефактов workflow.
+  const os = require('node:os');
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'av-gate-evidence-'));
+  try {
+    fs.mkdirSync(path.join(dir, 'av-gate'));
+    fs.writeFileSync(
+      path.join(dir, 'av-gate', 'sha256.txt'),
+      [HASHES.setup, HASHES.portable, HASHES.repair]
+        .map((h, i) => h + '  file' + i)
+        .join('\n') + '\n',
+    );
+    for (const name of ['setup', 'portable', 'repair']) {
+      fs.writeFileSync(
+        path.join(dir, 'vt-' + HASHES[name] + '.json'),
+        JSON.stringify(payload(HASHES[name])),
+      );
+    }
+    fs.writeFileSync(path.join(dir, 'defender.json'), JSON.stringify({ verdict: 'clean' }));
+    const fromDir = buildEvidenceFromDir(dir, '2.3.2', 'SUB-12345', 'SUB-12346', now);
+    assert.equal(fromDir.ok, true, fromDir.problems.join('; '));
+    assert.equal(channelVerdict(fromDir.evidence, '2.3.2', HASHES, now).ok, true);
+    // Seeded: ответ VirusTotal убран — сборка красная поименно.
+    fs.rmSync(path.join(dir, 'vt-' + HASHES.repair + '.json'));
+    const seeded = buildEvidenceFromDir(dir, '2.3.2', 'SUB-12345', 'SUB-12346', now);
+    assert.equal(seeded.ok, false);
+    assert.match(seeded.problems.join(' '), /нет ответа VirusTotal для repair/);
+    assert.equal(seeded.evidence, null);
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+  // Seeded в памяти: без вердиктов, чужой SHA, свободная причина Defender.
+  const noVt = buildEvidence({ ...input, vtPayloads: {} }, now);
+  assert.equal(noVt.ok, false);
+  assert.match(noVt.problems.join(' '), /нет ответа VirusTotal для setup/);
+  assert.match(noVt.problems.join(' '), /нет ответа VirusTotal для portable/);
+  assert.match(noVt.problems.join(' '), /нет ответа VirusTotal для repair/);
+  const wrongSha = buildEvidence(
+    { ...input, vtPayloads: { ...input.vtPayloads, setup: payload(HASHES.portable) } },
+    now,
+  );
+  assert.equal(wrongSha.ok, false);
+  assert.match(wrongSha.problems.join(' '), /другой SHA-256/);
+  const freeReason = buildEvidence(
+    { ...input, defender: { verdict: 'skip', skipReason: 'defender was busy today' } },
+    now,
+  );
+  assert.equal(freeReason.ok, false);
+  assert.match(freeReason.problems.join(' '), /не из allowlist/);
+  const codeReason = buildEvidence(
+    { ...input, defender: { verdict: 'skip', skipReason: 'mpcmdrun-missing-on-runner' } },
+    now,
+  );
+  assert.equal(codeReason.ok, true, codeReason.problems.join('; '));
+});
+
+test('П22AV232: workflow собирает evidence инструментом, пропуск Defender только кодами', () => {
+  const wf = fs.readFileSync(
+    path.join(__dirname, '..', '..', '.github', 'workflows', 'av-release-gate.yml'),
+    'utf8',
+  );
+  assert.match(wf, /av-gate232\.cjs evidence gate-evidence/);
+  assert.doesNotMatch(wf, /node -e "/, 'inline-сборка evidence вернулась в workflow');
+  assert.match(wf, /type: choice/);
+  for (const code of [
+    'mpcmdrun-missing-on-runner',
+    'defender-service-disabled-by-policy',
+    'defender-unavailable-on-runner-image',
+  ]) {
+    assert.ok(wf.includes('- ' + code), 'нет кода пропуска ' + code);
+  }
+  assert.doesNotMatch(wf, /Поименная причина пропуска сканирования Defender \(пусто/);
+});

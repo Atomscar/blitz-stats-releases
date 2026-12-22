@@ -28,6 +28,7 @@
 // installLaunched живёт в main.js.
 
 const { installerLaunchArgs } = require('./ota-decisions230.js');
+const { isTrustedPowerShellExe } = require('./system-root232.js'); // П22SYS232
 
 // Ожидание решения пользователя в UAC: как у повышенного помощника
 // ремонта (180 с). Таймаут — не «провал»: установщик мог стартовать в
@@ -65,8 +66,10 @@ const POWERSHELL_INSTALLER_SCRIPT = [
 
 // Только системный PowerShell абсолютным путём System32: голое имя из
 // PATH/CWD и чужие папки — отказ (fail closed, дальше openPath).
+// П22SYS232: только настоящий корень X:\\Windows, чужая папка с
+// вложенной System32 (диск E:, профиль) планом не принимается.
 const POWERSHELL_EXE_RE =
-  /^[A-Za-z]:\\[^<>:"|?*\r\n]*\\System32\\WindowsPowerShell\\v1\.0\\powershell\.exe$/i;
+  /^[A-Za-z]:\\Windows(?:\.\d+)?\\System32\\WindowsPowerShell\\v1\.0\\powershell\.exe$/i;
 
 // Путь установщика: абсолютный Windows-путь (диск или UNC), без
 // управляющих символов. Апостроф/пробелы/$(...) разрешены — значение
@@ -84,7 +87,12 @@ function buildPowerShellInstallerLaunch(input) {
   const installerPath = input?.installerPath;
   const powerShellExe = input?.powerShellExe;
   if (!isAbsoluteInstallerPath(installerPath)) return null;
-  if (typeof powerShellExe !== 'string' || !POWERSHELL_EXE_RE.test(powerShellExe)) return null;
+  if (
+    typeof powerShellExe !== 'string' ||
+    !POWERSHELL_EXE_RE.test(powerShellExe) ||
+    !isTrustedPowerShellExe(powerShellExe, input?.systemRootDeps)
+  )
+    return null; // П22SYS232
   const installerArgs = installerLaunchArgs(input?.attemptId);
   const modulesDir = powerShellExe.replace(/powershell\.exe$/i, 'Modules');
   return Object.freeze({

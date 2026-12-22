@@ -18,6 +18,7 @@
 // поименна (попытка, status/signal/код spawn, stderr, содержимое каталога).
 'use strict';
 const fs = require('node:fs');
+const { trustedSystemRoot } = require('../system-root232.js'); // П22SYS232
 const path = require('node:path');
 const crypto = require('node:crypto');
 const https = require('node:https');
@@ -194,8 +195,8 @@ function envWithoutPsModulePath(env) {
   return clean;
 }
 
-function systemTarPath(env) {
-  const root = (env && (env.SystemRoot || env.WINDIR)) || 'C:\\Windows';
+function systemTarPath(env, deps) {
+  const root = trustedSystemRoot(env && (env.SystemRoot || env.WINDIR), deps); // П22SYS232
   return path.win32.join(root, 'System32', 'tar.exe');
 }
 

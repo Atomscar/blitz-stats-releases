@@ -16,16 +16,19 @@
 
 const SAC_REG_KEY = 'HKLM\\SYSTEM\\CurrentControlSet\\Control\\CI\\Policy';
 const SAC_REG_VALUE = 'VerifiedAndReputablePolicyState';
+const { trustedSystemRoot } = require('./system-root232.js'); // П22SYS232
 
 // ПБК3-230: reg.exe только по абсолютному пути System32 (как
 // SYSTEM32_DIR в main-core230): голое имя ищется через PATH/CWD —
 // подложенный reg.exe рядом с exe/в PATH исполнился бы вместо
 // системного. win32.join — путь Windows и в Linux-тестах.
-function regExePath(systemRoot) {
-  const root =
-    typeof systemRoot === 'string' && /^[A-Za-z]:\\/.test(systemRoot)
-      ? systemRoot
-      : process.env.SystemRoot || 'C:\\Windows';
+function regExePath(systemRoot, deps) {
+  // П22SYS232: корень только доверенный (форма X:\\Windows и не
+  // записываем пользователем), чужая папка с System32 не проходит.
+  const root = trustedSystemRoot(
+    typeof systemRoot === 'string' ? systemRoot : process.env.SystemRoot,
+    deps,
+  );
   return require('node:path').win32.join(root, 'System32', 'reg.exe');
 }
 

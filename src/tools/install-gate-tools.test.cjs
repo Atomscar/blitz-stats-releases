@@ -147,11 +147,11 @@ test('Ф56F: нет System32 tar.exe — попытка поименно про�
   const r = gate.unpackArchive(path.join(root, 'a.zip'), destDir, bin, {
     platform: 'win32',
     spawn,
-    env: { SystemRoot: 'D:\\Win' },
+    env: { SystemRoot: 'E:\\evil' },
     existsSync: (p) => fs.existsSync(p),
   });
   assert.equal(r.ok, true);
-  assert.match(r.attempts[0], /tar\.exe.*не найден D:\\Win\\System32\\tar\.exe/);
+  assert.match(r.attempts[0], /tar\.exe.*не найден C:\\Windows\\System32\\tar\.exe/); // П22SYS232 чужой корень отклонён
 });
 
 test('Ф56F: checkBinary поименно — нет файла / spawn-error / status / чужая версия / OK', (t) => {

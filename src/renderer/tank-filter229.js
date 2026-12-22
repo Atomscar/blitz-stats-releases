@@ -1,5 +1,5 @@
 // Blitz Stats 2.2.9 (ПФТ + знаки + gun-marks): чистый модуль без DOM.
-// biome-ignore-all format: уплотнено (лимит строк модуля)
+// Фильтр танков кнопками: уровни I–XI, нации, классы, роли, знаки
 // классности. Комбинируемый (внутри группы — ИЛИ, между группами — И),
 // выбор переживает перерендер/обновление 1 с: состояние живёт вне DOM,
 // выбранный танк в сравнении/Tankopedia никогда не сбрасывается фильтром
@@ -8,11 +8,8 @@
 // подписано «роль по ТТХ (оценка)». Знаки: 1=III, 2=II, 3=I, 4=Мастер —
 // иконками из комплекта, для всех танков. Gun-marks трекер: окно
 // последних 50 боёв на танке из реплеев, средний боевой XP, выпадающий
-// (самый старый) бой и нужный XP следующего боя для удержания среднего;
-// официальный процент отметок не выдумывается (пороги WG в реплее нет).
-// Распил 2.3.0: константы и фильтр — tank-filter229-core.js (грузится
-// перед этим файлом в браузере, в Node подключается require ниже),
-// здесь gun-marks трекер и прежний публичный API (реэкспорт ===).
+// (самый старый) бой и нужный XP; официальный процент отметок не выдумывается.
+// Распил 2.3.0: константы/фильтр — tank-filter229-core.js, здесь gun-marks и API.
 ((root, factory) => {
   if (typeof module === 'object' && module.exports)
     module.exports = factory(require('./tank-filter229-core.js'));
@@ -329,39 +326,39 @@
     const cs = vals.map(canonAccountId);
     return cs.every((c) => c != null && c === cs[0]) ? cs[0] : false;
   } /* DH1814D16-ZGH03 все формы владельца, конфликт/битая — false */
-  // П21REG: владелец — пара «номер+регион» (QC 22:08): тот же номер в
-  // чужом регионе, запись без номера с чужим/битым регионом и конфликт
-  // форм региона — чужие; без номера и без региона — legacy свои поименно.
-  function canonRegion230(v) { const t = typeof v === 'string' ? v.trim().toLowerCase() : ''; return t === 'com' ? 'na' : ['eu', 'na', 'asia', 'ru'].includes(t) ? t : null; }
-  function ownerRegionCanon230(r) { const vals = ['region', 'ownerRegion', 'owner_region'].map((k) => safeGet(r, k)).filter((v) => v != null && !(typeof v === 'string' && v.trim() === '')); if (!vals.length) return null; const cs = vals.map(canonRegion230); return cs.every((c) => c != null && c === cs[0]) ? cs[0] : false; }
-  function replayOwnerState(r, accountId, region) { let id = accountId; let reg = region;
-    if (id && typeof id === 'object') { reg = reg ?? id.region ?? id.ownerRegion ?? id.owner_region; id = id.accountId ?? id.account_id ?? id.ownerAccountId ?? id.owner_account_id; }
-    if (!r || typeof r !== 'object') return 'foreign';
-    const regGiven = reg != null && !(typeof reg === 'string' && reg.trim() === ''); const ownRegion = regGiven ? canonRegion230(reg) : null;
-    if (regGiven && ownRegion == null) return 'foreign'; const oc = ownerCanon230(r); const rc = ownerRegionCanon230(r);
-    if (oc === false || rc === false || (rc && ownRegion && rc !== ownRegion)) return 'foreign';
-    if (id == null || id === '') return 'legacy'; const own = canonAccountId(id);
-    if (own == null || (oc !== null && oc !== own)) return 'foreign'; return oc === own ? 'own' : 'legacy'; }
-  function ownAccountFeed(feed, accountId, region) {
+  function ownAccountFeed(feed, accountId) {
     const list = Array.isArray(feed) ? feed : [];
-    const id = accountId && typeof accountId === 'object' ? accountId.accountId ?? accountId.account_id : accountId;
-    if (id == null || id === '') return list.slice();
-    return list.filter((r) => replayOwnerState(r, accountId, region) !== 'foreign');
+    if (accountId == null || accountId === '') return list.slice();
+    const own = canonAccountId(accountId);
+    // П25CG-PB03: невалидный accountId (мусор/0/отрицательное) — чужая
+    // лента закрыта пустым результатом, как replayDegreeMarks, а не
+    // вся лента целиком.
+    if (own == null) return [];
+    return list.filter((r) => {
+      if (!r || typeof r !== 'object') return false;
+      const oc = ownerCanon230(r);
+      return (
+        oc === own || oc === null
+      ); /* DH2209D16-ZJN01 без метки — legacy свои, конфликт false режется */
+    });
   }
   // П23AB-BT01: степени знаков I–III/Master из уже импортированных
   // реплеев (лента + архив): максимум по танку, только свой аккаунт.
   // Знак показывается настоящей иконкой один раз через masteryVerdict —
   // здесь только источник степени, не вторая плашка.
-  function replayDegreeMarks(feed, archive, accountId, region) {
+  function replayDegreeMarks(feed, archive, accountId) {
     const out = {};
-    const id = accountId && typeof accountId === 'object' ? accountId.accountId ?? accountId.account_id : accountId;
-    if (id == null || id === '') return out;
+    if (accountId == null || accountId === '') return out;
+    const own = canonAccountId(accountId); // П25CE-OU06
+    if (own == null) return out;
     for (const list of [feed, archive]) {
       if (!Array.isArray(list)) continue;
       for (let i = 0; i < list.length; i++) {
         const r = safeGet(list, i);
         if (!r || typeof r !== 'object') continue;
-        if (replayOwnerState(r, accountId, region) === 'foreign') continue; // П21REG пара номер+регион
+        const ocZJN = ownerCanon230(r);
+        if (ocZJN !== own && ocZJN !== null)
+          continue; /* DH2209D16-ZJN01 legacy-степень своя, чужая/конфликт — нет */
         // П25CE-OU05: строковые tankId и степень знака из store — тот
         // же факт, что принимают gunMarksByTank/retainReplayFeed:
         // строгая числовая канонизация, знак I/II/III/Мастер не теряется.
@@ -389,8 +386,11 @@
       const id =
         r && typeof r === 'object' ? tankIdOfRecordZGA(r) || '?' : null; /* DH1746D16-ZGA04 */
       if (id == null) continue;
-      const ocRet = ownerCanon230(r); const rcRet = ownerRegionCanon230(r);
-      const acc = ocRet === false || rcRet === false ? '!conflict' : (ocRet || '?') + '|' + (rcRet || '?'); /* П21REG ведро капа — пара номер+регион */
+      const ocRet = ownerCanon230(r);
+      const acc =
+        ocRet === false
+          ? '!conflict'
+          : ocRet || '?'; /* DH2209D16-ZJN04 конфликт не делит ведро и кап с legacy */
       const key = acc + '|' + id;
       counts[key] = (counts[key] || 0) + 1;
       if (counts[key] === 1) tankCountsByAcc[acc] = (tankCountsByAcc[acc] || 0) + 1;
@@ -692,7 +692,7 @@
     gunMarkEligibleBattle,
     retainReplayFeed,
     ownAccountFeed,
-    ownerCanon230, replayOwnerState, canonRegion230 /* П21REG */,
+    ownerCanon230 /* DH1814D16-ZGH03 */,
     replayDegreeMarks,
   });
 });

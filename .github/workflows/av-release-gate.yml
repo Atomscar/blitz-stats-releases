@@ -365,46 +365,10 @@ jobs:
           SUBMISSION_ID_PORTABLE: ${{ inputs.submission_id_portable }}
         run: |
           set -euo pipefail
-          node -e "
-            const fs = require('fs');
-            const lines = fs.readFileSync('gate-evidence/av-gate/sha256.txt', 'utf8').trim().split(/\n/);
-            const hash = (i) => lines[i].split(/\s+/)[0];
-            const defender = JSON.parse(fs.readFileSync('gate-evidence/defender.json', 'utf8'));
-            // 02:37 CET: evidence несёт вердикт VirusTotal, статистику,
-            // дату скана и привязку к SHA-256 по каждому файлу; нет
-            // vt-<hash>.json в артефакте = сборка evidence падает.
-            const vt = (i) => {
-              const payload = JSON.parse(
-                fs.readFileSync('gate-evidence/vt-' + hash(i) + '.json', 'utf8'),
-              );
-              const attrs = payload.data.attributes;
-              return {
-                verdict: 'clean',
-                sha256: hash(i),
-                lastAnalysisDate: attrs.last_analysis_date,
-                stats: attrs.last_analysis_stats,
-              };
-            };
-            const evidence = {
-              version: process.env.VERSION,
-              files: {
-                setup: {
-                  sha256: hash(0),
-                  submissionId: process.env.SUBMISSION_ID_SETUP,
-                  virustotal: vt(0),
-                },
-                portable: {
-                  sha256: hash(1),
-                  submissionId: process.env.SUBMISSION_ID_PORTABLE,
-                  virustotal: vt(1),
-                },
-                repair: { sha256: hash(2), virustotal: vt(2) },
-              },
-              defender,
-            };
-            fs.writeFileSync('av-gate-evidence.json', JSON.stringify(evidence, null, 2) + '\n');
-            console.log(JSON.stringify(evidence, null, 2));
-          "
+          # П22AV232: evidence собирает инструмент тем же кодом, что
+          # тест: вердикты VirusTotal по трём файлам из скачанных
+          # ответов службы; без них сборка красная поименно.
+          node src/tools/av-gate232.cjs evidence gate-evidence "${VERSION}" "${SUBMISSION_ID_SETUP}" "${SUBMISSION_ID_PORTABLE}" av-gate-evidence.json
           node src/tools/av-gate232.cjs channel av-gate-evidence.json "${VERSION}" \
             "$(sed -n '1p' gate-evidence/av-gate/sha256.txt | cut -d' ' -f1)" \
             "$(sed -n '2p' gate-evidence/av-gate/sha256.txt | cut -d' ' -f1)" \

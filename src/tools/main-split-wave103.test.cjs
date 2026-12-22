@@ -80,7 +80,7 @@ test('волна 103: состояние OTA-операции и withTimeout', a
   await assert.rejects(Core4.withTimeout(new Promise(() => {}), 20, 'тест', seq), /таймаут/);
 });
 
-test('волна 103: main 16895 cap, core4 в лимитах, IPC не изменился', () => {
+test('волна 103: main cap из baseline, core4 в лимитах, IPC не изменился', () => {
   const main = fs.readFileSync(path.join(ROOT, 'main.js'), 'utf8');
   assert.ok(main.split('\n').length - 1 <= capFor('main.js'), 'main вырос сверх cap волны 103');
   const ratchet = JSON.parse(

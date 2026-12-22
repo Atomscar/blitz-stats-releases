@@ -2,7 +2,7 @@
 // порция 1, 2.3.0): дословно, без Electron-состояния.
 // biome-ignore-all format: дословный вынос из main.js (formatter там выкл).
 const { normalizeResult, looseBool } = require('./strict-num230.js'); // Ф38-A дедуп словаря исхода
-const fs = require('node:fs'); const path = require('node:path');
+const fs = require('node:fs'); const path = require('node:path'); const { system32Dir } = require('./system-root232.js'); // П22SYS232 доверенный корень
 const noteSwallowedError = (e) => { if (globalThis.__blitzNoteSwallowed) globalThis.__blitzNoteSwallowed(e); }; // ПBF16-230
 // AC7c: ник в имени файла экспорта — только безопасные символы.
 function safeFilePart(v, fallback) {
@@ -258,15 +258,11 @@ function clampWidgetPosForDisplay(pRaw, wRaw, hRaw, displays, target) {
     && p.x + w > wa.x && p.x < wa.x + wa.width && p.y + h > wa.y && p.y < wa.y + wa.height) return union;
   return clampWidgetPosNearest(pRaw, wRaw, hRaw, [target]);
 }
-// 2.2.7 (пакет 1, краш-восстановление): лимит перезапусков окна виджета —
-// не больше 3 за 5 минут, задержки 1/3/9 с (backoff). После лимита —
-// честный отказ (запись в диагностику делает вызывающий), а не цикл.
-// Чистая функция: attempts — массив epoch-ms прошлых перезапусков.
-// ПБК3/6-230: системные exe — только абсолютным путём System32 (голое имя
-// ищется по PATH/CWD: подмена рядом с exe). DAY_MS — длительность 24 ч,
-// НЕ календарные сутки: границы дня и сдвиги дат — gameDayStr/gameDayShift
-// через локальный календарь (setDate), иначе DST-сутки 23/25 ч ломают даты.
-const SYSTEM32_DIR = path.join(process.env.SystemRoot || 'C:\\Windows', 'System32');
+// 2.2.7: лимит перезапусков виджета — 3 за 5 минут, задержки 1/3/9 с.
+// После лимита честный отказ, не цикл; attempts — epoch-ms перезапусков.
+// ПБК3/6-230: системные exe только абсолютным System32 (голое имя —
+// PATH/CWD подмена). DAY_MS — 24 ч, не календарные сутки (DST).
+const SYSTEM32_DIR = system32Dir(process.env.SystemRoot); // П22SYS232: корень не из непроверенного окружения
 const POWERSHELL_EXE = path.join(SYSTEM32_DIR, 'WindowsPowerShell', 'v1.0', 'powershell.exe');
 const DAY_MS = 24 * 60 * 60 * 1000;
 const WIDGET_RESTART_LIMIT = 3;

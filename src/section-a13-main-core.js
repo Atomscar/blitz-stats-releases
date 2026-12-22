@@ -578,9 +578,9 @@ function createA13MainCore(ctx) {
     let overall = { wn8: null, reason: table.label };
     if (table.usable && list.length) {
       const agg = { battles: 0, wins: 0, damage: 0, frags: 0, spotted: 0, droppedCapture: 0 };
-      // 2.3.2: знаменатель покрытия — карьера того же аккаунта, иначе сумма строк.
+      // П22WN8232: знаменатель — обычные бои карьеры, иначе сумма строк.
       // biome-ignore format: компактно (лимит модуля)
-      const careerB = store.career && (store.career.accountId == null || !store.account || String(store.career.accountId) === String(store.account.account_id ?? store.account.accountId)) ? strictCount(store.career.totalBattles) : null;
+      const careerB = store.career && (store.career.accountId == null || !store.account || String(store.career.accountId) === String(store.account.account_id ?? store.account.accountId)) ? strictCount(store.career.regularBattles) : null;
       // biome-ignore format: компактно (лимит модуля)
       const totalB = Math.max(list.reduce((n, t) => n + (strictCount(t.battles) || 0), 0), careerB || 0);
       const exp = { damage: 0, frags: 0, spotted: 0, droppedCapture: 0, winrate: 0 };

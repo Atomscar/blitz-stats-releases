@@ -10,6 +10,7 @@
 //         node --expose-gc tools/psoak230.cjs   (точнее heap)
 'use strict';
 const fs = require('node:fs');
+const { trustedSystemRoot } = require('../system-root232.js'); // П22SYS232
 const path = require('node:path');
 const { spawnSync } = require('node:child_process');
 
@@ -44,7 +45,7 @@ function activeHandles() {
 function sampleGuiResources(pid) {
   if (process.platform !== 'win32' || !Number.isInteger(pid) || pid <= 0) return null;
   const psExe =
-    (process.env.SystemRoot || 'C:\\Windows') +
+    trustedSystemRoot(process.env.SystemRoot) + // П22SYS232
     '\\System32\\WindowsPowerShell\\v1.0\\powershell.exe';
   const script = [
     "$ErrorActionPreference='Stop';",

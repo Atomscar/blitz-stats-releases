@@ -483,9 +483,9 @@ function wn8Coverage232(cov, total) {
     note:
       'WN8 посчитан по ' +
       cov.toLocaleString('ru-RU') +
-      ' боям из ' +
+      ' обычным боям из ' +
       total.toLocaleString('ru-RU') +
-      ' (' +
+      ' обычных боёв (' +
       String(pct).replace('.', ',') +
       '% покрытия)' +
       (cov < total ? ' — остальные бои без эталона или полных данных.' : '.'),

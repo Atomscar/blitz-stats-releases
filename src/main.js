@@ -375,7 +375,7 @@ try {
   const existingHandlerZBB = () => {
     if (process.platform !== 'win32') return null;
     try {
-      const regExeZBB = require('node:path').win32.join(/^[A-Za-z]:\\/.test(process.env.SystemRoot || '') ? process.env.SystemRoot : 'C:\\Windows', 'System32', 'reg.exe');
+      const regExeZBB = require('node:path').win32.join(SYSTEM32_DIR, 'reg.exe'); // П22SYS232 доверенный корень
       const outZBB = require('node:child_process').execFileSync(regExeZBB, ['query', 'HKCU\\Software\\Classes\\blitz-stats\\shell\\open\\command', '/ve'], { timeout: 3000, windowsHide: true, encoding: 'utf8' });
       const mZBB = /REG_(?:EXPAND_)?SZ\s+(.+)$/m.exec(String(outZBB || ''));
       if (!mZBB) return null;

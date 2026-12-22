@@ -1659,6 +1659,7 @@ Var OtaForceRun
 Var AppRunning
 Var StagingDir
 Var BackupDir
+Var IncompleteDir ; П22BKP232 неполная папка установки без exe при восстановлении backup
 Var AppLaunched
 Var BackupKeep
 Var PrevDisplayVersion
@@ -2602,6 +2603,9 @@ LangString MsgSwapRollbackBackupKept ${LANG_UKRAINIAN} "Оновлення не 
 LangString MsgBackupRestoreFailed ${LANG_RUSSIAN} "Прежнюю версию не удалось вернуть из папки $BackupDir в $INSTDIR. Прежняя версия целиком сохранена в $BackupDir, не удаляйте эту папку. Закройте программы, которые могут держать её файлы, и запустите установщик ещё раз: он повторит восстановление прежней версии."
 LangString MsgBackupRestoreFailed ${LANG_ENGLISH} "The previous version could not be restored from $BackupDir into $INSTDIR. The previous version is kept whole in $BackupDir; do not delete that folder. Close programs that may hold its files and run setup again: it will retry restoring the previous version."
 LangString MsgBackupRestoreFailed ${LANG_UKRAINIAN} "Попередню версію не вдалося повернути з папки $BackupDir до $INSTDIR. Попередню версію цілком збережено в $BackupDir, не видаляйте цю папку. Закрийте програми, які можуть тримати її файли, і запустіть встановлювач ще раз: він повторить відновлення попередньої версії."
+LangString MsgBackupRestoreBlocked ${LANG_RUSSIAN} "Прежнюю версию не удалось вернуть из папки $BackupDir: мешает существующая папка $INSTDIR — она не пуста и не доказано наша неполная установка, поэтому установщик её не трогает. Прежняя версия целиком сохранена в $BackupDir, не удаляйте эту папку. Переименуйте или удалите папку $INSTDIR вручную и запустите установщик ещё раз: он вернёт прежнюю версию."
+LangString MsgBackupRestoreBlocked ${LANG_ENGLISH} "The previous version could not be restored from $BackupDir: the existing folder $INSTDIR is in the way — it is not empty and not a proven incomplete Blitz Stats install, so setup does not touch it. The previous version is kept whole in $BackupDir; do not delete that folder. Rename or delete the folder $INSTDIR manually and run setup again: it will restore the previous version."
+LangString MsgBackupRestoreBlocked ${LANG_UKRAINIAN} "Попередню версію не вдалося повернути з папки $BackupDir: заважає існуюча папка $INSTDIR — вона не порожня і не доведено наша неповна установка, тому встановлювач її не чіпає. Попередню версію цілком збережено в $BackupDir, не видаляйте цю папку. Перейменуйте або видаліть папку $INSTDIR вручну і запустіть встановлювач ще раз: він поверне попередню версію."
 LangString MsgSwapFailedPrevKept ${LANG_RUSSIAN} "Установка не завершена: не удалось начать замену папки установки. Прежняя версия сохранена в папке $INSTDIR и не перемещалась. Запустите установщик ещё раз."
 LangString MsgSwapFailedPrevKept ${LANG_ENGLISH} "The installation did not finish: replacing the install folder could not be started. The previous version is kept in $INSTDIR and was not moved. Run setup again."
 LangString MsgSwapFailedPrevKept ${LANG_UKRAINIAN} "Встановлення не завершено: не вдалося розпочати заміну папки встановлення. Попередню версію збережено в папці $INSTDIR, її не переміщували. Запустіть встановлювач ще раз."
@@ -3092,10 +3096,15 @@ Function RollbackSwap
   ; Откат также: HKCU Software\Microsoft\Windows\CurrentVersion\Run
   ; и Software\Classes\blitz-stats (макрос RestoreRunProtocol выше).
   IfFileExists "$BackupDir\.blitz-stats-backup" 0 rollback_no_backup
+    ; П22BKP232: папки установки может не быть (swap прервался между
+    ; Rename'ами) — тогда нечего убирать в staging, backup сразу
+    ; возвращается на место, а не детерминированный отказ Rename.
+    IfFileExists "$INSTDIR" 0 rollback_backup_only
     StrCpy $RollbackOutcome "failed-rename-instdir-to-staging"
     ClearErrors
     Rename "$INSTDIR" "$StagingDir"
     IfErrors rollback_failed
+    rollback_backup_only:
     StrCpy $RollbackOutcome "failed-rename-backup-to-instdir"
     ClearErrors
     Rename "$BackupDir" "$INSTDIR"
@@ -3154,10 +3163,17 @@ Function RollbackSwap
     DetailPrint "Откат: backup не вернулся на место, сохранён в $BackupDir, незавершённая новая версия возвращена в $INSTDIR"
     Return
   rollback_no_backup:
+    ; П22BKP232: нет ни backup, ни папки установки — убирать нечего.
+    IfFileExists "$INSTDIR" 0 rollback_no_backup_absent
     StrCpy $RollbackOutcome "failed-no-backup-rename-instdir"
     ClearErrors
     Rename "$INSTDIR" "$StagingDir"
     IfErrors rollback_failed
+    Goto rollback_no_backup_removed
+    rollback_no_backup_absent:
+    StrCpy $RollbackOutcome "no-backup-removed"
+    Return
+    rollback_no_backup_removed:
     StrCpy $RollbackOutcome "no-backup-removed"
     RMDir /r "$StagingDir"
     ; DH1629-KM02: прежняя копия в другой папке — её регистрация и
@@ -3854,10 +3870,62 @@ Section "Install"
     ${EndIf}
     IfFileExists "$INSTDIR\Blitz Stats.exe" backup_stale
       ; Swap прервался между Rename'ами: прежняя версия только в backup.
+      ; П22BKP232: папка установки может существовать без exe
+      ; (антивирус/ручное удаление/частичная чистка) — Rename backup
+      ; на существующую папку Windows не выполняет, повторный запуск
+      ; детерминированно повторял тот же отказ. Пустая папка убирается
+      ; RMDir без /r, доказанно наша неполная (маркер установки)
+      ; уезжает в соседнюю incomplete и её файлы пользователя
+      ; возвращаются MoveBackExtras, чужая непустая не трогается и
+      ; отказ честно называет её препятствием.
+      StrCpy $IncompleteDir "$INSTDIR.blitz-incomplete"
+      IfFileExists "$INSTDIR" 0 backup_restore_rename
+        System::Call 'kernel32::GetFileAttributesW(w "$INSTDIR") i.r2'
+        ${If} $2 != -1
+          IntOp $3 $2 & 1024
+          ${If} $3 != 0
+            Goto backup_restore_blocked
+          ${EndIf}
+        ${EndIf}
+        RMDir "$INSTDIR"
+        IfFileExists "$INSTDIR" 0 backup_restore_rename
+        IfFileExists "$INSTDIR\.blitz-stats-install" 0 backup_restore_blocked
+        ClearErrors
+        FileOpen $3 "$INSTDIR\.blitz-stats-install" r
+        IfErrors backup_restore_blocked
+        FileRead $3 $4
+        FileClose $3
+        StrCpy $5 $4 12
+        ${If} $5 != "Blitz Stats "
+          Goto backup_restore_blocked
+        ${EndIf}
+        IfFileExists "$IncompleteDir" backup_restore_blocked
+        ClearErrors
+        Rename "$INSTDIR" "$IncompleteDir"
+        IfErrors backup_restore_blocked
+        !insertmacro InstallerLogLine fv_backup_incomplete_aside "Неполная папка установки без exe убрана в $IncompleteDir перед восстановлением backup в $INSTDIR"
+      backup_restore_rename:
       ClearErrors
       Rename "$BackupDir" "$INSTDIR"
       IfErrors backup_restore_failed
       Delete "$INSTDIR\.blitz-stats-backup"
+      IfFileExists "$IncompleteDir\.blitz-stats-install" 0 backup_absent
+        ; Файлы пользователя из неполной папки возвращаются в
+        ; восстановленную прежнюю версию тем же MoveBackExtras;
+        ; не вернулось — incomplete сохранена, установка остановлена.
+        StrCpy $BackupDir $IncompleteDir
+        Call MoveBackExtras
+        ${If} $BackupKeep == 1
+          MessageBox MB_OK|MB_ICONSTOP "$(MsgBackupLeft)" /SD IDOK
+          ${If} $OtaUpdated == 1
+          ${AndIf} $PrevRelaunchDir != ""
+            Call RelaunchPrevCopy
+          ${EndIf}
+          !insertmacro InstallerLogLine fv_backup_incomplete_left "Отказ установщика: в $IncompleteDir остались невозвращённые файлы неполной установки, прежняя версия возвращена в $INSTDIR, exit 2"
+          Abort
+        ${EndIf}
+        RMDir /r "$IncompleteDir"
+        StrCpy $BackupDir "$INSTDIR.blitz-backup"
       Goto backup_absent
     backup_stale:
     ; ПDT3-230: crash после swap, до MoveBackExtras: сначала попытка
@@ -3896,6 +3964,16 @@ Section "Install"
       Call RelaunchPrevCopy
     ${EndIf}
     !insertmacro InstallerLogLine fv_backup_restore_failed "Отказ установщика: прежняя версия не возвращена из $BackupDir в $INSTDIR, сохранена в $BackupDir, восстановление — повторный запуск установщика, exit 2"
+    Abort
+    backup_restore_blocked:
+    ; П22BKP232: препятствие поименно — существующая папка $INSTDIR,
+    ; повтор без её ручного удаления/переименования не обещается.
+    MessageBox MB_OK|MB_ICONSTOP "$(MsgBackupRestoreBlocked)" /SD IDOK
+    ${If} $OtaUpdated == 1
+    ${AndIf} $PrevRelaunchDir != ""
+      Call RelaunchPrevCopy
+    ${EndIf}
+    !insertmacro InstallerLogLine fv_backup_restore_blocked "Отказ установщика: восстановлению прежней версии из $BackupDir мешает существующая папка $INSTDIR (не пуста и не доказано наша), прежняя версия сохранена в $BackupDir, exit 2"
     Abort
   backup_absent:
   ; Ф56W: fv_copy_failed раньше сливал десять причин в одну строку
@@ -4060,6 +4138,7 @@ Section "Install"
     Goto swap_done
     swap_rollback:
     StrCpy $SwapPhase "rename-backup-to-instdir-rollback"
+    RMDir "$INSTDIR" ; П22BKP232: только пустая папка, непустая не трогается
     ClearErrors
     Rename "$BackupDir" "$INSTDIR"
     IfErrors swap_rollback_backup_kept
@@ -4775,6 +4854,27 @@ Section "Uninstall"
       RMDir /r /REBOOTOK "$BackupDir"
     ${EndIf}
   un_backup_done:
+  ; П22BKP232: неполная папка без exe, убранная при восстановлении
+  ; backup, не переживает деинсталляцию молча: только с проверенным
+  ; маркером установки и с тем же вопросом, что backup.
+  StrCpy $IncompleteDir "$INSTDIR.blitz-incomplete"
+  IfFileExists "$IncompleteDir\.blitz-stats-install" 0 un_incomplete_done
+    ClearErrors
+    FileOpen $3 "$IncompleteDir\.blitz-stats-install" r
+    IfErrors un_incomplete_done
+    FileRead $3 $4
+    FileClose $3
+    StrCpy $5 $4 12
+    System::Call 'kernel32::GetFileAttributesW(w "$IncompleteDir") i.r2'
+    IntOp $3 $2 & 1024
+    ${If} $5 == "Blitz Stats "
+    ${AndIf} $3 == 0
+      StrCpy $BackupDir $IncompleteDir
+      MessageBox MB_YESNO|MB_ICONQUESTION "$(MsgDeleteBackup)" /SD IDNO IDYES un_incomplete_delete IDNO un_incomplete_done
+      un_incomplete_delete:
+      RMDir /r /REBOOTOK "$IncompleteDir"
+    ${EndIf}
+  un_incomplete_done:
   Delete "$DESKTOP\${APPNAME}.lnk"
   Delete "$SMPROGRAMS\${APPNAME}\${APPNAME}.lnk"
   Delete "$SMPROGRAMS\${APPNAME}\$(MsgUninstallLnk).lnk"

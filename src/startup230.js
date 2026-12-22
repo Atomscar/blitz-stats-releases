@@ -84,7 +84,7 @@ const ASAR_ORDERING = Object.freeze([
   'sac230.js', 'diag-sections-core230.js', 'diag-sections230.js', 'health-checks230.js',
   'live-diag230.js', 'ai-monitoring-core230.js', 'ai-monitoring230.js', 'advice-facts230.js',
   'advice-core230.js', 'advice-guard-core230.js', 'advice-guard230.js', 'advice-quality.js', 'external-p1-230.js',
-  'integrity-core2.js', 'integrity-core3.js', 'integrity-core4.js', 'integrity-core5.js', 'integrity-core6.js', 'integrity-core7.js', 'integrity.js', 'delta-update-core230.js', 'delta-update.js', 'ota-decisions230.js', 'ota-max230.js', 'ota-launch231.js', 'update-attempts-core230.js', 'update-journal230.js', 'update-attempts230.js',
+  'integrity-core2.js', 'integrity-core3.js', 'integrity-core4.js', 'integrity-core5.js', 'integrity-core6.js', 'integrity-core7.js', 'integrity.js', 'delta-update-core230.js', 'delta-update.js', 'ota-decisions230.js', 'ota-max230.js', 'system-root232.js', 'ota-launch231.js', 'update-attempts-core230.js', 'update-journal230.js', 'update-attempts230.js',
   'delta-opts-core230.js', 'delta-opts.js', 'delta-cache-io.js', 'delta-blockmap-core230.js', 'delta-latest-yml.js', 'settings-validate.js',
   'key-nick230.js', 'key-layout.js', 'self-check-helpers-core230.js', 'self-check-core2.js',
   'self-check-core3.js', 'self-check-core4.js',
