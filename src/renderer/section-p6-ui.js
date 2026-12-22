@@ -457,6 +457,15 @@
     const allRows = Array.isArray(m.allRows) ? m.allRows : Array.isArray(m.rows) ? m.rows : [];
     const rows = allRows.filter((r) => r && typeof r === 'object' && (f === 'all' ? true : f === 'owned' ? r.owned === true : r.owned !== true));
     const btn = (id, label) => '<button class="btn small' + (f === id ? ' primary' : '') + '" data-medal-filter="' + id + '" aria-pressed="' + (f === id) + '">' + label + '</button>'; // ПDH2354D15-SA04
+    // П22MED232: полнота и доля — только из модели со стражем полноты:
+    // обрезка, нераспознанные записи (complete=false) и виды вне
+    // энциклопедии не печатаются как 100% и «все получены».
+    const unknownMedalsVI = Number.isSafeInteger(m.unknownOwned) && m.unknownOwned > 0 ? m.unknownOwned : 0;
+    const medalsIncomplete =
+      m.complete === false ||
+      m.truncated === true ||
+      unknownMedalsVI > 0 ||
+      (typeof m.note === 'string' && /коллекция неполна|список неполон|обрезан|не распознана/.test(m.note));
     // ПBA-230: nextGoal без row — без блока цели и без ложного «все получены».
     const goalRow = m.nextGoal?.row && typeof m.nextGoal.row === 'object' ? m.nextGoal.row : null;
     const goal = goalRow
@@ -486,7 +495,7 @@
         '</div>'
       : m.nextGoal
         ? ''
-        : Number.isSafeInteger(m.total) && m.total > 0 && Number.isSafeInteger(m.owned) && m.owned >= m.total /* П26EF-UJ08 + ПDH0304D16-UC06 фраза только при целых owned>=total */
+        : !medalsIncomplete && Number.isSafeInteger(m.total) && m.total > 0 && Number.isSafeInteger(m.owned) && m.owned >= m.total /* П26EF-UJ08 + ПDH0304D16-UC06 + П22MED232 фраза только при полной коллекции и целых owned>=total */
           ? '<div class="p1-mut" style="margin-top:6px">Все медали из списка получены.</div>'
           : '<div class="p1-mut" style="margin-top:6px">Следующая цель не определена по имеющимся данным.</div>';
     // GD07-230: кап списка медалей — битый импорт на 5000 строк не раздувает DOM.
@@ -525,14 +534,15 @@
       m.owned <= totalOk
         ? m.owned
         : null;
-    // П26DP-SO05: неполная коллекция не округляется в 100%, ненулевая
-    // не округляется в 0% (тот же класс, что кап модели коллекции).
-    // П30VI02: виды вне энциклопедии — доля «—» и примечание модели в UI,
-    // не пересчитанные 100% по списку.
-    const unknownMedalsVI = Number.isSafeInteger(m.unknownOwned) && m.unknownOwned > 0 ? m.unknownOwned : 0;
+    // П22MED232: доля берётся из модели (m.pct), а не пересчитывается
+    // по счётчикам мимо стража полноты; неполная коллекция и явный
+    // pct=null модели — «—». Пересчёт — только legacy-модель без поля
+    // pct и без признаков неполноты (П26DP-SO05 кап краёв сохранён).
     const pctMedals =
-      unknownMedalsVI > 0 || (typeof m.pct === 'number' && !(m.pct >= 0 && m.pct <= 100))
+      medalsIncomplete || m.pct === null || (typeof m.pct === 'number' && !(m.pct >= 0 && m.pct <= 100))
         ? null
+        : typeof m.pct === 'number'
+        ? m.pct
         : ownedOk != null && totalOk > 0
         ? ownedOk >= totalOk
           ? 100
@@ -540,7 +550,6 @@
               99.9,
               Math.max(
                 ownedOk > 0 ? 0.1 : 0,
-                // ПDH0304D16-UC06/UC02: точный half-up десятых по счётчикам.
                 Math.floor((2000 * ownedOk + totalOk) / (2 * totalOk)) / 10,
               ),
             )
@@ -554,7 +563,7 @@
       (pctMedals == null ? '—' : String(pctMedals).replace('.', ',') + '%') +
       ')</b></div>' +
       goal +
-      (unknownMedalsVI > 0 || (typeof m.note === 'string' && m.note.includes('вне списка энциклопедии')) ? '<div class="p1-mut" style="margin-top:4px">' + esc(ctx, typeof m.note === 'string' && m.note ? m.note : 'Получено видов вне списка энциклопедии: ' + unknownMedalsVI + ' — список неполон, доля не ровно 100%.') + '</div>' : '') +
+      (medalsIncomplete ? '<div class="p1-mut" style="margin-top:4px">' + esc(ctx, typeof m.note === 'string' && m.note ? m.note : 'Получено видов вне списка энциклопедии: ' + unknownMedalsVI + ' — список неполон, доля не ровно 100%.') + '</div>' : '') + /* П22MED232 примечание модели целиком при любой неполноте */
       (m.rarityNote ? '<div class="p1-mut" style="margin-top:4px">' + esc(ctx, m.rarityNote) + '</div>' : '') +
       '<div style="display:flex;gap:6px;margin-top:8px;flex-wrap:wrap">' +
       btn('all', 'Все') +
