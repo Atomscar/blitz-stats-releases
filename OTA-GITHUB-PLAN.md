@@ -26,7 +26,11 @@
    `BlitzStats-Repair-<версия>.zip` (latest.yml в Release не кладётся:
    канал — корневой `latest.yml` в main, шаг 4).
 4. Гейт репутации ДО переключения канала (fail-closed, ремонт
-   21–22 Dec 2026): отправка Setup и Portable в Microsoft поименно,
+   21–22 Dec 2026): отправка Setup и Portable в Microsoft поименно
+   с РАЗНЫМИ ID, evidence несёт вердикт VirusTotal, статистику и
+   дату скана (свежесть ≤30 дней) по каждому из трёх файлов с
+   привязкой к SHA-256, пропуск Defender — только код из allowlist
+   av-gate232.cjs, не произвольный текст,
    `VT_API_KEY`, зелёный av-release-gate; evidence проверить одним
    входом по самим публикуемым файлам:
    `node src/tools/av-gate232.cjs publish av-gate-evidence.json <версия> BlitzStats-Setup-<версия>.exe BlitzStats-Portable-<версия>.exe BlitzStats-Repair-<версия>.zip`

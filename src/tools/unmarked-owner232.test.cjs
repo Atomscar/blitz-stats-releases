@@ -89,18 +89,24 @@ test('П21UNM232 ключ празднования несёт владельца
   assert.ok(Celebrate.claimCelebration(celebrated, 'goal', other));
 });
 
-test('П21UNM232 паритет web: тот же карантин и ключ владельца в коде сайта', () => {
-  const web = fs.readFileSync(
-    path.join(__dirname, '..', '..', '..', 'blitz-stats-web', 'web-blitz.js'),
-    'utf8',
-  );
+test('П21UNM232 паритет web: тот же карантин и ключ владельца в коде сайта', (t) => {
+  // Соседнее дерево сайта есть только локально (desktop-раскладка);
+  // в mirror/CI его нет — канонический skip из allowlist gates, как
+  // остальные паритетные тесты, а не ENOENT-красный прогон.
+  const webDir = [
+    path.join(__dirname, '..', '..', '..', 'blitz-stats-web'),
+    path.join(__dirname, '..', '..', '..', '..', 'blitz-stats-web'),
+  ].find((d) => fs.existsSync(path.join(d, 'web-blitz.js')));
+  if (!webDir) {
+    t.skip('второе дерево не найдено рядом (blitz-stats-web) — сверка только локально');
+    return;
+  }
+  const web = fs.readFileSync(path.join(webDir, 'web-blitz.js'), 'utf8');
   assert.ok(web.includes('function quarantineUnmarkedScopedWeb(acc)'));
   assert.ok(web.includes('accountScopedQuarantine232'));
   assert.ok((web.match(/quarantineUnmarkedScopedWeb\(acc\)/g) || []).length >= 2);
   assert.ok(web.includes('ownerCelebrationKey(store.account?.account_id'));
-  const webCelebrate = require(
-    path.join(__dirname, '..', '..', '..', 'blitz-stats-web', 'celebrate.js'),
-  );
+  const webCelebrate = require(path.join(webDir, 'celebrate.js'));
   assert.strictEqual(
     webCelebrate.ownerCelebrationKey(222, 'asia', 'goal:1'),
     'acc:222:asia:goal:1',

@@ -109,11 +109,12 @@ function applyCareerFloor(career, opts) {
   const storedRaw = o.floor && typeof o.floor === 'object' ? o.floor : null;
   // П29TQ29-TQ01: источник пола — пара ID+регион, не только ID: prev/
   // serverCareer/floor чужого региона того же ID карьеру не поднимают;
-  // legacy без региона усыновляется первым регионом, как раньше.
+  // П21LEG legacy без региона — eu, na/asia не усыновляют.
   const targetRegTQ = regionCanonCF(o).key || regionCanonCF(career).key; /* DH1829D16-ZGP03 */
-  const regionOkTQ = (src) => {
-    const rc = regionCanonCF(src);
-    return !rc.given || (!rc.conflict && !!rc.key && (!targetRegTQ || rc.key === targetRegTQ));
+  // biome-ignore format: компактно (ratchet модуля)
+  const regionOkTQ = (src) => { const rc = regionCanonCF(src); // П21LEG
+    if (rc.conflict) return false;
+    return rc.key ? !targetRegTQ || rc.key === targetRegTQ : !rc.given && (!targetRegTQ || targetRegTQ === 'eu');
   };
   const stored = sameAccount(storedRaw, accountId) && regionOkTQ(storedRaw) ? storedRaw : null;
   const prevOwn = sameAccount(o.prev, accountId) && regionOkTQ(o.prev) ? o.prev : null;

@@ -298,7 +298,7 @@ function archiveAccount(store, ownerId, region) {
     if (!setField(store, 'snapshotsByAccount', {})) return false;
   }
   const reg = normRegion(region); const key = reg ? String(owner) + ':' + reg : String(owner); // DH1714-LM04
-  const prevRaw = store.snapshotsByAccount[key] || (reg && store.snapshotsByAccount[String(owner)] && !normRegion(store.snapshotsByAccount[String(owner)].region) ? store.snapshotsByAccount[String(owner)] : null);
+  const prevRaw = store.snapshotsByAccount[key] || (reg === 'eu' && store.snapshotsByAccount[String(owner)] && !normRegion(store.snapshotsByAccount[String(owner)].region) ? store.snapshotsByAccount[String(owner)] : null);
   const prev = prevRaw && typeof prevRaw === 'object' ? prevRaw : {};
   const merged = mergeHistory({
     local: (Array.isArray(prev.snapshots) ? prev.snapshots : []).concat(
@@ -364,7 +364,7 @@ function archiveAccount(store, ownerId, region) {
   if (!setField(store.snapshotsByAccount, key, archiveEntry)) return false;
   // П24BJ-ND03: legacy-архив принят в регион — legacy-ключ удаляется,
   // та же история не восстановится потом в другой регион.
-  if (reg && prevRaw && prevRaw === store.snapshotsByAccount[String(owner)]) delete store.snapshotsByAccount[String(owner)];
+  if (reg === 'eu' && prevRaw && prevRaw === store.snapshotsByAccount[String(owner)]) delete store.snapshotsByAccount[String(owner)];
   // ПСКАЛ5-230: cap числа аккаунтов в архиве (LRU по archivedAt,
   // старые записи без метки — по последней дате снимка): переключение
   // аккаунтов (семья/тесты) не растит store без конца (50 аккаунтов ×
@@ -398,7 +398,7 @@ function restoreAccount(store, accountId, region) {
   const reg = normRegion(region); const byAcc = store.snapshotsByAccount && typeof store.snapshotsByAccount === 'object' ? store.snapshotsByAccount : {};
   const archByKey = reg ? byAcc[String(owner) + ':' + reg] : null; const archLegacy = byAcc[String(owner)];
   const arch = archByKey && typeof archByKey === 'object' ? archByKey
-    : archLegacy && typeof archLegacy === 'object' && !Array.isArray(archLegacy) && !regionCanonPS(archLegacy).conflict && !(regionCanonPS(archLegacy).given && !regionCanonPS(archLegacy).key) && (!regionCanonPS(archLegacy).key || regionCanonPS(archLegacy).key === reg) ? archLegacy : null; /* DH1829D16-ZGP04 ПDH0409D16-UV10 */
+    : archLegacy && typeof archLegacy === 'object' && !Array.isArray(archLegacy) && !regionCanonPS(archLegacy).conflict && !(regionCanonPS(archLegacy).given && !regionCanonPS(archLegacy).key) && (regionCanonPS(archLegacy).key ? regionCanonPS(archLegacy).key === reg : reg === 'eu' || !reg) ? archLegacy : null; /* DH1829D16-ZGP04 ПDH0409D16-UV10 */
   if (!arch || typeof arch !== 'object') return false;
   const setField = (key, value) => setStoreField(store, key, value); // FY14-230
   const restored = mergeHistory({
@@ -468,7 +468,7 @@ function restoreAccount(store, accountId, region) {
   }
   // П24BJ-ND03: legacy-архив, восстановленный в регион, помечается
   // принятым этим регионом и не уезжает потом в другой.
-  if (reg && arch === archLegacy && !explicitRegion(arch) && store.snapshotsByAccount && typeof store.snapshotsByAccount === 'object') { /* DH1829D16-ZGP04 */
+  if (reg === 'eu' && arch === archLegacy && !explicitRegion(arch) && store.snapshotsByAccount && typeof store.snapshotsByAccount === 'object') { /* DH1829D16-ZGP04 */
     if (setStoreField(store.snapshotsByAccount, String(owner) + ':' + reg, Object.assign({}, arch, { region: reg }))) delete store.snapshotsByAccount[String(owner)];
   }
   return true;

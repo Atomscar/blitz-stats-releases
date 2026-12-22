@@ -14,6 +14,8 @@ const root = path.join(__dirname, '..');
 // Фронт B 2в: widgetPanelHtml вынесена в renderer/widget-panel230.js.
 const html =
   fs.readFileSync(path.join(root, 'renderer', 'index.html'), 'utf8') +
+  // ПРЕП230: drop-блок вынесен в drop-import230.js — статика следует за кодом.
+  fs.readFileSync(path.join(root, 'renderer', 'drop-import230.js'), 'utf8') +
   fs.readFileSync(path.join(root, 'renderer', 'widget-panel230.js'), 'utf8');
 const main = fs.readFileSync(path.join(root, 'main.js'), 'utf8');
 const preload = fs.readFileSync(path.join(root, 'preload.js'), 'utf8');

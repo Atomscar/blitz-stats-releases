@@ -44,10 +44,15 @@ function dropBlockProblems(html, label) {
 
 function scanDropBlocks(srcDir) {
   const problems = [];
-  const index = fs.readFileSync(path.join(srcDir, 'renderer/index.html'), 'utf8');
-  const start = index.indexOf('ПРЕП230: drag-and-drop');
+  // 21 Dec 2026: блок вынесен из inline в renderer/drop-import230.js
+  // (ratchet inlineBytes); скан следует за кодом, не за разметкой.
+  const dropModule = fs.readFileSync(path.join(srcDir, 'renderer/drop-import230.js'), 'utf8');
+  const start = dropModule.indexOf('ПРЕП230: drag-and-drop');
   if (start < 0) problems.push('блок перетаскивания главного окна не найден поименно');
-  else problems.push(...dropBlockProblems(index.slice(start), 'главное окно drop'));
+  else problems.push(...dropBlockProblems(dropModule.slice(start), 'главное окно drop'));
+  const index = fs.readFileSync(path.join(srcDir, 'renderer/index.html'), 'utf8');
+  if (!index.includes('<script src="drop-import230.js"></script>'))
+    problems.push('renderer/index.html не грузит drop-import230.js поименно');
   const toast = fs.readFileSync(path.join(srcDir, 'renderer/toast.html'), 'utf8');
   const tStart = toast.indexOf("window.addEventListener('drop'");
   if (tStart < 0) problems.push('плашка drop всплывающей карточки не найдена поименно');

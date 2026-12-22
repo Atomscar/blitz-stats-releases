@@ -691,6 +691,11 @@
       "commentOnly": 0,
       "promiseEmpty": 0
     },
+    "renderer/drop-import230.js": {
+      "commentOnly": 0,
+      "empty": 0,
+      "promiseEmpty": 0
+    },
     "renderer/early230.js": {
       "commentOnly": 0,
       "empty": 0,

@@ -16,7 +16,7 @@ function segment(text, start, end) {
   assert.ok(b > a, end);
   return text.slice(a, b);
 }
-const html = read('renderer/index.html');
+const html = read('renderer/index.html') + read('renderer/drop-import230.js'); // ПРЕП230 drop вынесен
 const main = read('main.js');
 
 test('UL01/02 drop-итоги чистят имя, peek диалога строгим разбором', () => {

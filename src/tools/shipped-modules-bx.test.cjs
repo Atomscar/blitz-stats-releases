@@ -54,7 +54,9 @@ test('BX10 section-a12-main: normalizeFeed чинит битые записи, �
   assert.equal(out[0].damage, 100);
   assert.equal(out[0].x, undefined);
   assert.equal(out[0].apiKey, undefined);
-  assert.equal(out[0].accountId, null);
+  // П21REG: битый/конфликтный accountId — карантинный сентинел 0, не null:
+  // null означал бы legacy-свой и чужая запись усыновилась бы владельцем.
+  assert.equal(out[0].accountId, 0);
   assert.deepEqual(out[0].players, []);
   assert.equal(out[1].id, null);
   assert.equal(out[1].damage, 300);

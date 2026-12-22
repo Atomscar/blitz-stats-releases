@@ -32,6 +32,7 @@ test('реэкспорт из celebrate.js — те же ссылки (===), п�
     'newAchievementEvents',
     'fireCelebration',
     'canonicalKeyPart', // ПDH0949-YD02: main дедуплицирует pending по канону
+    'ownerCelebrationKey', // П21UNM232: ключ празднования несёт владельца ID+регион
     'cleanLabel',
     'unclaimCelebration', // П28NH28DH NH04 снятие фактического claim цели
   ]);
@@ -45,6 +46,7 @@ test('реэкспорт из celebrate.js — те же ссылки (===), п�
   assert.equal(C.reducedMotionOn, Core.reducedMotionOn);
   assert.equal(C.burstsFor, Core.burstsFor);
   assert.equal(C.canonicalKeyPart, Core.canonicalKeyPart);
+  assert.equal(C.ownerCelebrationKey, Core.ownerCelebrationKey); // П21UNM232
   assert.equal(C.cleanLabel, Core.cleanLabel);
   assert.equal(Core.MAX_CELEBRATED_KEYS, 300);
   assert.ok(Object.isFrozen(Core.BLITZ_CONFETTI_COLORS));

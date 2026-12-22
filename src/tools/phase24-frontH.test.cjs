@@ -97,7 +97,9 @@ test('IN01/IN04/IN05 паритет p1 exe', () => {
 
 test('IM03/IO01/IO02/IN07/IN08 статика main/renderer', () => {
   const main = fs.readFileSync(path.join(ROOT, 'main.js'), 'utf8');
-  const html = fs.readFileSync(path.join(ROOT, 'renderer', 'index.html'), 'utf8');
+  const html =
+    fs.readFileSync(path.join(ROOT, 'renderer', 'index.html'), 'utf8') +
+    fs.readFileSync(path.join(ROOT, 'renderer', 'drop-import230.js'), 'utf8'); // ПРЕП230 drop вынесен
   assert.ok(main.includes('achievementsInFlightAccount'));
   assert.ok(!main.includes('|| dec.tanks'));
   assert.ok(main.includes('dedupedPath'));

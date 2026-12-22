@@ -172,7 +172,7 @@ test('П21REG: проводка поименно — регион доходит
   assert.match(main, /region: b\.region \?\? b\.ownerRegion/);
   assert.match(
     read('wiring230.js'),
-    /ownAccountFeed\(feed, accountId, isObj\(safeGet\(s, 'account'\)\)/,
+    /ownAccountFeed\(\s*feed,\s*accountId,\s*isObj\(safeGet\(s, 'account'\)\)/,
   );
   assert.match(read('wiring-obs230-core.js'), /ownAccountFeed\(tailRows\(feedRaw\)/);
   assert.match(

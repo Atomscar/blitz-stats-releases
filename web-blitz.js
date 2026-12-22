@@ -7657,7 +7657,9 @@ function renderAiMarkdown(text) {
     String(s == null ? '' : s)
       .replace(/&/g, '&amp;')
       .replace(/</g, '&lt;')
-      .replace(/>/g, '&gt;');
+      .replace(/>/g, '&gt;')
+      .replace(/"/g, '&quot;')
+      .replace(/'/g, '&#39;');
   const inline = (s) => {
     let out = esc(s);
     out = out.replace(/\*\*([^*]+)\*\*/g, '<b>$1</b>');

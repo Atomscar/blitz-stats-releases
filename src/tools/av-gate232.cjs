@@ -9,6 +9,11 @@
 //   node tools/av-gate232.cjs defender <clean|skip|detect|missing> [причина пропуска]
 //   node tools/av-gate232.cjs channel <evidence.json> <version> <setupSha256> <portableSha256> <repairSha256>
 //   node tools/av-gate232.cjs publish <evidence.json> <version> <setupFile> <portableFile> <repairFile>
+// Контроль качества 22 Dec 2026 02:37 CET (P2 до канала): evidence
+// обязано нести вердикт VirusTotal и дату скана по КАЖДОМУ файлу
+// (setup/portable/repair) со свежестью, ID отправок Setup и Portable
+// обязаны различаться поименно, пропуск Defender — только код из
+// allowlist DEFENDER_SKIP_REASONS, не произвольный текст.
 // publish — ручной путь публикации канала: хэши считаются от самих
 // публикуемых файлов, а не берутся у вызывающего (иначе evidence
 // сверялось бы само с собой). Без зелёного evidence той же версии и
@@ -88,11 +93,26 @@ function submissionVerdict(setupId, portableId) {
     submissionIdProblem('Setup', setupId),
     submissionIdProblem('Portable', portableId),
   ].filter(Boolean);
+  // Один ID на два разных файла = одна отправка: репутация Setup не
+  // покрывает Portable, одинаковый ID поименно красный (02:37 CET).
+  const a = String(setupId || '').trim();
+  const b = String(portableId || '').trim();
+  if (a && b && a.toLowerCase() === b.toLowerCase()) {
+    problems.push(
+      'идентификаторы отправки Setup и Portable одинаковые — нужны две разные отправки поименно',
+    );
+  }
   return { ok: problems.length === 0, problems };
 }
 
-// Defender: вердикт clean — проход; skip — только с поименной
-// причиной (она пишется в evidence и сводку); всё остальное — FAIL.
+// Defender: вердикт clean — проход; skip — только код причины из
+// allowlist поименно (02:37 CET: произвольный текст причиной не
+// является, иначе пропуск зеленится любой фразой); всё остальное FAIL.
+const DEFENDER_SKIP_REASONS = [
+  'mpcmdrun-missing-on-runner',
+  'defender-service-disabled-by-policy',
+  'defender-unavailable-on-runner-image',
+];
 function defenderVerdict(verdict, skipReason) {
   const v = String(verdict || '')
     .trim()
@@ -100,10 +120,14 @@ function defenderVerdict(verdict, skipReason) {
   if (v === 'clean') return { ok: true, problems: [], verdict: v };
   if (v === 'skip') {
     const reason = String(skipReason || '').trim();
-    if (reason.length < 8) {
+    if (!DEFENDER_SKIP_REASONS.includes(reason)) {
       return {
         ok: false,
-        problems: ['пропуск сканирования Defender без поименной причины'],
+        problems: [
+          'пропуск сканирования Defender: причина не из allowlist поименно (' +
+            DEFENDER_SKIP_REASONS.join(', ') +
+            ')',
+        ],
         verdict: v,
       };
     }
@@ -119,7 +143,36 @@ function defenderVerdict(verdict, skipReason) {
 // Механическая блокировка канала: evidence зелёного гейта обязан
 // называть ту же версию и те же SHA-256 всех трёх файлов, что
 // публикуются, с идентификаторами отправки и вердиктом Defender.
-function channelVerdict(evidence, version, hashes) {
+// Evidence VirusTotal по файлу: вердикт, статистика, дата скана и
+// SHA-256, к которому вердикт привязан. Свежесть и категории — тем
+// же vtVerdict, что живой гейт; отсутствие любого поля = FAIL.
+function evidenceVtProblems(name, fileEvidence, expectedSha256, nowEpoch) {
+  const vt = fileEvidence?.virustotal;
+  if (!vt || typeof vt !== 'object') {
+    return [`evidence без вердикта VirusTotal для ${name}`];
+  }
+  const problems = [];
+  if (vt.verdict !== 'clean') {
+    problems.push(`VirusTotal для ${name}: вердикт «${vt.verdict || 'нет'}», нужен clean`);
+  }
+  if (!vt.sha256 || vt.sha256 !== expectedSha256) {
+    problems.push(`VirusTotal для ${name}: вердикт не привязан к SHA-256 публикуемого файла`);
+  }
+  const payload = {
+    data: {
+      attributes: {
+        last_analysis_date: vt.lastAnalysisDate,
+        last_analysis_stats: vt.stats,
+      },
+    },
+  };
+  for (const problem of vtVerdict(payload, nowEpoch).problems) {
+    problems.push(`VirusTotal для ${name}: ${problem}`);
+  }
+  return problems;
+}
+
+function channelVerdict(evidence, version, hashes, nowEpoch) {
   const problems = [];
   if (!evidence || typeof evidence !== 'object') {
     return { ok: false, problems: ['нет evidence гейта репутации'] };
@@ -144,6 +197,9 @@ function channelVerdict(evidence, version, hashes) {
   problems.push(
     ...defenderVerdict(evidence.defender?.verdict, evidence.defender?.skipReason).problems,
   );
+  for (const name of ['setup', 'portable', 'repair']) {
+    problems.push(...evidenceVtProblems(name, evidence.files?.[name], hashes[name], nowEpoch));
+  }
   return { ok: problems.length === 0, problems };
 }
 
@@ -215,4 +271,11 @@ if (require.main === module) {
   process.exit(code);
 }
 
-module.exports = { vtVerdict, submissionVerdict, defenderVerdict, channelVerdict, publishVerdict };
+module.exports = {
+  vtVerdict,
+  submissionVerdict,
+  defenderVerdict,
+  channelVerdict,
+  publishVerdict,
+  DEFENDER_SKIP_REASONS,
+};

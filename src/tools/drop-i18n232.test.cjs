@@ -38,8 +38,8 @@ test('seeded-мутация: жёсткая русская строка в бл�
 });
 
 test('все ключи drop из разметки есть в словаре', () => {
-  const html = fs.readFileSync(path.join(SRC, 'renderer/index.html'), 'utf8');
-  const used = [...html.matchAll(/trDrop\('(drop\.[^']+)'/g)].map((m) => m[1]);
+  const html = fs.readFileSync(path.join(SRC, 'renderer/drop-import230.js'), 'utf8');
+  const used = [...html.matchAll(/trDrop\(\s*'(drop\.[^']+)'/g)].map((m) => m[1]);
   assert.ok(used.length >= 40, `вызовов trDrop мало: ${used.length}`);
   for (const key of new Set(used)) {
     assert.ok(SectionA.I18N.ru[key], `ключ ${key} использован, но в словаре нет`);

@@ -419,7 +419,7 @@ for (const [name, d] of [
   check(
     '21 учёт/журнал/язык',
     `${name}: changelog без дублей версий, даты есть`,
-    new Set(vers).size === vers.length && arr.every((x) => !!x.date),
+    new Set(vers).size === vers.length && arr.every((x) => !!x.date || x.unreleased === true), // 2.3.2 готовится: дата пуста честно
     `верхняя ${vers[0]}`,
   );
 }

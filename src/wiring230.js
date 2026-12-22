@@ -178,7 +178,11 @@ function createWiring230(deps) {
     const accountId = isObj(safeGet(s, 'account'))
       ? safeGet(safeGet(s, 'account'), 'account_id')
       : null;
-    const ownFeed = TankFilter229.ownAccountFeed(feed, accountId);
+    const ownFeed = TankFilter229.ownAccountFeed(
+      feed,
+      accountId,
+      isObj(safeGet(s, 'account')) ? safeGet(safeGet(s, 'account'), 'region') : null,
+    ); // П21REG пара
     const sessionStartedMs = timeMs(
       safeGet(isObj(safeGet(s, 'session')) ? safeGet(s, 'session') : {}, 'startedAt'),
     );

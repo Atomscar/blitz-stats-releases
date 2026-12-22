@@ -67,25 +67,61 @@ test('Microsoft submission: без идентификатора красный, 
   assert.match(onlySetup.problems.join(' '), /Portable/);
   assert.equal(submissionVerdict('__________').ok, false);
   assert.equal(submissionVerdict('SUB-12345', 'SUB-12346').ok, true);
+  // 02:37 CET: один ID на Setup и Portable — одна отправка, красный.
+  const same = submissionVerdict('SUB-12345', 'SUB-12345');
+  assert.equal(same.ok, false);
+  assert.match(same.problems.join(' '), /одинаковые/);
+  assert.equal(submissionVerdict('SUB-12345', 'sub-12345').ok, false);
 });
 
 test('Defender: clean зелёный, skip только с поименной причиной', () => {
   assert.equal(defenderVerdict('clean').ok, true);
   assert.equal(defenderVerdict('skip', '').ok, false);
-  assert.equal(defenderVerdict('skip', 'MpCmdRun отсутствует на раннере').ok, true);
+  assert.equal(defenderVerdict('skip', 'mpcmdrun-missing-on-runner').ok, true);
+  // 02:37 CET: произвольный текст причиной пропуска не является.
+  const arbitrary = defenderVerdict('skip', 'MpCmdRun отсутствует на раннере, честно');
+  assert.equal(arbitrary.ok, false);
+  assert.match(arbitrary.problems.join(' '), /allowlist/);
+  assert.equal(defenderVerdict('skip', 'потому что так надо').ok, false);
   assert.equal(defenderVerdict('detect').ok, false);
   assert.equal(defenderVerdict('missing').ok, false);
   assert.equal(defenderVerdict('').ok, false);
 });
 
 const HASHES = { setup: 'a'.repeat(64), portable: 'b'.repeat(64), repair: 'c'.repeat(64) };
+// 02:37 CET: evidence несёт вердикт VirusTotal, статистику, дату
+// скана и привязку к SHA-256 по каждому файлу поименно.
+function vtEvidence(sha256, date = Math.floor(Date.now() / 1000) - 3600) {
+  return {
+    verdict: 'clean',
+    sha256,
+    lastAnalysisDate: date,
+    stats: {
+      malicious: 0,
+      suspicious: 0,
+      timeout: 0,
+      'confirmed-timeout': 0,
+      failure: 0,
+      undetected: 60,
+      harmless: 5,
+    },
+  };
+}
 function evidence() {
   return {
     version: '2.3.2',
     files: {
-      setup: { sha256: HASHES.setup, submissionId: 'SUB-12345' },
-      portable: { sha256: HASHES.portable, submissionId: 'SUB-12346' },
-      repair: { sha256: HASHES.repair },
+      setup: {
+        sha256: HASHES.setup,
+        submissionId: 'SUB-12345',
+        virustotal: vtEvidence(HASHES.setup),
+      },
+      portable: {
+        sha256: HASHES.portable,
+        submissionId: 'SUB-12346',
+        virustotal: vtEvidence(HASHES.portable),
+      },
+      repair: { sha256: HASHES.repair, virustotal: vtEvidence(HASHES.repair) },
     },
     defender: { verdict: 'clean' },
   };
@@ -140,6 +176,7 @@ test('publish: evidence по самим файлам зелёный, без evid
       .createHash('sha256')
       .update(fs.readFileSync(files[name]))
       .digest('hex');
+    ev.files[name].virustotal.sha256 = ev.files[name].sha256;
   }
   assert.equal(publishVerdict(ev, '2.3.2', files).ok, true);
   assert.equal(publishVerdict(null, '2.3.2', files).ok, false);
@@ -185,4 +222,47 @@ test('версия в AGENTS.md совпадает с package.json дерева'
     : 'src/package.json';
   const version = JSON.parse(fs.readFileSync(path.join(root, pkgRel), 'utf8')).version;
   assert.match(agents, new RegExp('сейчас ' + version.replace(/\./g, '\\.')));
+});
+
+test('02:37 CET синтетическая проба: одинаковый ID + произвольный пропуск + нет VirusTotal = красный поименно', () => {
+  const ev = evidence();
+  ev.files.portable.submissionId = ev.files.setup.submissionId;
+  ev.defender = { verdict: 'skip', skipReason: 'пропустим, всё и так чисто' };
+  for (const name of ['setup', 'portable', 'repair']) delete ev.files[name].virustotal;
+  const v = channelVerdict(ev, '2.3.2', HASHES);
+  assert.equal(v.ok, false);
+  const text = v.problems.join('\n');
+  assert.match(text, /одинаковые/);
+  assert.match(text, /allowlist/);
+  assert.match(text, /без вердикта VirusTotal для setup/);
+  assert.match(text, /без вердикта VirusTotal для portable/);
+  assert.match(text, /без вердикта VirusTotal для repair/);
+});
+
+test('02:37 CET evidence VirusTotal: дата, свежесть, привязка и статистика обязательны', () => {
+  const now = Math.floor(Date.now() / 1000);
+  const stale = evidence();
+  stale.files.setup.virustotal.lastAnalysisDate = now - 31 * 24 * 3600;
+  assert.equal(channelVerdict(stale, '2.3.2', HASHES).ok, false);
+  const future = evidence();
+  future.files.portable.virustotal.lastAnalysisDate = now + 10 * 24 * 3600;
+  assert.equal(channelVerdict(future, '2.3.2', HASHES).ok, false);
+  const noDate = evidence();
+  delete noDate.files.repair.virustotal.lastAnalysisDate;
+  const noDateV = channelVerdict(noDate, '2.3.2', HASHES);
+  assert.equal(noDateV.ok, false);
+  assert.match(noDateV.problems.join(' '), /repair.*нет даты скана/);
+  const wrongSha = evidence();
+  wrongSha.files.setup.virustotal.sha256 = HASHES.portable;
+  assert.equal(channelVerdict(wrongSha, '2.3.2', HASHES).ok, false);
+  const malicious = evidence();
+  malicious.files.portable.virustotal.stats.malicious = 1;
+  assert.equal(channelVerdict(malicious, '2.3.2', HASHES).ok, false);
+  const notClean = evidence();
+  notClean.files.repair.virustotal.verdict = 'unknown';
+  assert.equal(channelVerdict(notClean, '2.3.2', HASHES).ok, false);
+  const emptyScan = evidence();
+  emptyScan.files.setup.virustotal.stats.undetected = 0;
+  emptyScan.files.setup.virustotal.stats.harmless = 0;
+  assert.equal(channelVerdict(emptyScan, '2.3.2', HASHES).ok, false);
 });

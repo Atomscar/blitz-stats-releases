@@ -38,9 +38,17 @@ on:
         required: false
         type: string
       defender_skip_reason:
-        description: "Поименная причина пропуска сканирования Defender (пусто = сканировать MpCmdRun на Windows)"
-        required: false
-        type: string
+        # 02:37 CET: только код из allowlist av-gate232.cjs
+        # DEFENDER_SKIP_REASONS, произвольный текст гейт не зеленит.
+        description: "Причина пропуска Defender только кодом из списка (scan = сканировать MpCmdRun на Windows)"
+        required: true
+        type: choice
+        default: scan
+        options:
+          - scan
+          - mpcmdrun-missing-on-runner
+          - defender-service-disabled-by-policy
+          - defender-unavailable-on-runner-image
 
 permissions:
   contents: read
@@ -143,9 +151,15 @@ jobs:
         env:
           SUBMISSION_ID_SETUP: ${{ inputs.submission_id_setup }}
           SUBMISSION_ID_PORTABLE: ${{ inputs.submission_id_portable }}
+          DEFENDER_SKIP_REASON: ${{ inputs.defender_skip_reason }}
         run: |
           set -euo pipefail
           node src/tools/av-gate232.cjs submission "${SUBMISSION_ID_SETUP}" "${SUBMISSION_ID_PORTABLE}"
+          # 02:37 CET: пропуск Defender валидируется по allowlist до
+          # сканов, а не только в итоговом evidence.
+          if [ -n "${DEFENDER_SKIP_REASON:-}" ] && [ "${DEFENDER_SKIP_REASON}" != "scan" ]; then
+            node src/tools/av-gate232.cjs defender skip "${DEFENDER_SKIP_REASON}"
+          fi
           echo "Microsoft submission: Setup=${SUBMISSION_ID_SETUP} Portable=${SUBMISSION_ID_PORTABLE}" >> "${GITHUB_STEP_SUMMARY}"
 
       - name: VirusTotal по SHA-256 (malicious > 0 = стоп каналу)
@@ -281,7 +295,12 @@ jobs:
         shell: pwsh
         run: |
           $ErrorActionPreference = 'Stop'
-          if ($env:DEFENDER_SKIP_REASON -and $env:DEFENDER_SKIP_REASON.Trim().Length -ge 8) {
+          if ($env:DEFENDER_SKIP_REASON -and $env:DEFENDER_SKIP_REASON.Trim() -ne 'scan') {
+            # 02:37 CET: только allowlist-коды, произвольный текст красный.
+            if ($env:DEFENDER_SKIP_REASON.Trim() -notin @('mpcmdrun-missing-on-runner', 'defender-service-disabled-by-policy', 'defender-unavailable-on-runner-image')) {
+              Write-Host "::error::Причина пропуска Defender не из allowlist поименно — канал не переключать."
+              exit 1
+            }
             @{ verdict = 'skip'; skipReason = $env:DEFENDER_SKIP_REASON.Trim() } | ConvertTo-Json | Set-Content defender.json
             "Defender: ПРОПУСК поименно — $($env:DEFENDER_SKIP_REASON.Trim())" | Out-File -Append $env:GITHUB_STEP_SUMMARY
             exit 0
@@ -351,12 +370,35 @@ jobs:
             const lines = fs.readFileSync('gate-evidence/av-gate/sha256.txt', 'utf8').trim().split(/\n/);
             const hash = (i) => lines[i].split(/\s+/)[0];
             const defender = JSON.parse(fs.readFileSync('gate-evidence/defender.json', 'utf8'));
+            // 02:37 CET: evidence несёт вердикт VirusTotal, статистику,
+            // дату скана и привязку к SHA-256 по каждому файлу; нет
+            // vt-<hash>.json в артефакте = сборка evidence падает.
+            const vt = (i) => {
+              const payload = JSON.parse(
+                fs.readFileSync('gate-evidence/vt-' + hash(i) + '.json', 'utf8'),
+              );
+              const attrs = payload.data.attributes;
+              return {
+                verdict: 'clean',
+                sha256: hash(i),
+                lastAnalysisDate: attrs.last_analysis_date,
+                stats: attrs.last_analysis_stats,
+              };
+            };
             const evidence = {
               version: process.env.VERSION,
               files: {
-                setup: { sha256: hash(0), submissionId: process.env.SUBMISSION_ID_SETUP },
-                portable: { sha256: hash(1), submissionId: process.env.SUBMISSION_ID_PORTABLE },
-                repair: { sha256: hash(2) },
+                setup: {
+                  sha256: hash(0),
+                  submissionId: process.env.SUBMISSION_ID_SETUP,
+                  virustotal: vt(0),
+                },
+                portable: {
+                  sha256: hash(1),
+                  submissionId: process.env.SUBMISSION_ID_PORTABLE,
+                  virustotal: vt(1),
+                },
+                repair: { sha256: hash(2), virustotal: vt(2) },
               },
               defender,
             };
