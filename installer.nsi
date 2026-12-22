@@ -1757,6 +1757,7 @@ Var UninstLicenseOurs
     DeleteRegKey ${HIVE} "${UNINST_KEY}"
   ${EndIf}
 !macroend
+Var PendingDeleteCode
 Var UninstProfilesDir
 Var UninstProfileHandle
 Var UninstProfileName
@@ -1941,6 +1942,41 @@ Function GuardSilentMove
   !insertmacro InstallerLogLine fv_silent_move_refused "Отказ установщика: тихая установка не переезжает молча из зарегистрированной папки $PrevRegisteredDir (куст $PrevRegisteredSource, страж её не принял) в $INSTDIR, прежняя версия не тронута, exit 2"
   SetErrorLevel 2
   Abort
+FunctionEnd
+; П22PD232: отложенные удаления системы (PendingFileRenameOperations)
+; после деинсталляции с /REBOOTOK: переустановка в ту же папку до
+; перезагрузки не должна сноситься отложенным удалением при
+; перезагрузке. Проба читает список пар «источник, назначение» и в
+; режиме clean вычищает только записи своих путей ($INSTDIR и
+; соседи staging/backup/incomplete), чужие записи сохраняет
+; дословно, тип MultiString проверяет до записи, результат
+; перечитывает. Коды: 0 = своих нет, 10 = свои были (clean:
+; вычищены и проверены; check: остаток запланирован), 20 = проверить
+; или вычистить не удалось (fail-closed у вызывающего).
+!macro PendingDeleteProbe MODE
+  System::Call 'kernel32::SetEnvironmentVariableW(w "BLITZ_PD_DIR", w "$INSTDIR")'
+  System::Call 'kernel32::SetEnvironmentVariableW(w "BLITZ_PD_MODE", w "${MODE}")'
+  ClearErrors
+  nsExec::ExecToStack '"$WINDIR\System32\WindowsPowerShell\v1.0\powershell.exe" -NoProfile -NonInteractive -Command "$$j=Start-Job -ScriptBlock { try { $$base=$$env:BLITZ_PD_DIR.TrimEnd([char]92); $$dirs=@($$base,($$base+$\'.blitz-staging$\'),($$base+$\'.blitz-backup$\'),($$base+$\'.blitz-incomplete$\')); $$norm={ param($$p) $$s=[string]$$p; if ($$s.StartsWith($\'!$\')) { $$s=$$s.Substring(1) }; if ($$s.StartsWith($\'\??\$\')) { $$s=$$s.Substring(4) }; if ($$s.StartsWith($\'!$\')) { $$s=$$s.Substring(1) }; $$s.TrimEnd([char]92) }; $$ours={ param($$p) $$s=& $$norm $$p; if (-not $$s) { return $$false }; foreach ($$d in $$dirs) { if ($$s.Equals($$d,[StringComparison]::OrdinalIgnoreCase) -or $$s.StartsWith($$d+[char]92,[StringComparison]::OrdinalIgnoreCase)) { return $$true } }; return $$false }; $$writable=($$env:BLITZ_PD_MODE -eq $\'clean$\'); $$key=[Microsoft.Win32.Registry]::LocalMachine.OpenSubKey($\'SYSTEM\CurrentControlSet\Control\Session Manager$\',$$writable); if ($$null -eq $$key) { return 20 }; try { if ($$key.GetValueNames() -notcontains $\'PendingFileRenameOperations$\') { return 0 }; if ($$key.GetValueKind($\'PendingFileRenameOperations$\') -ne [Microsoft.Win32.RegistryValueKind]::MultiString) { return 20 }; $$vals=@($$key.GetValue($\'PendingFileRenameOperations$\')); $$keep=@(); $$found=0; for ($$i=0; $$i -lt $$vals.Count; $$i+=2) { $$src=[string]$$vals[$$i]; $$dst=if ($$i+1 -lt $$vals.Count) { [string]$$vals[$$i+1] } else { $$null }; if ((& $$ours $$src) -or ($$null -ne $$dst -and (& $$ours $$dst))) { $$found++ } else { $$keep+=$$src; if ($$null -ne $$dst) { $$keep+=$$dst } } }; if ($$found -eq 0) { return 0 }; if (-not $$writable) { return 10 }; if ($$keep.Count -eq 0) { $$key.DeleteValue($\'PendingFileRenameOperations$\',$$false) } else { $$key.SetValue($\'PendingFileRenameOperations$\',[string[]]$$keep,[Microsoft.Win32.RegistryValueKind]::MultiString) }; $$again=@(); if ($$key.GetValueNames() -contains $\'PendingFileRenameOperations$\') { $$again=@($$key.GetValue($\'PendingFileRenameOperations$\')) }; for ($$i=0; $$i -lt $$again.Count; $$i++) { if (& $$ours ([string]$$again[$$i])) { return 20 } }; return 10 } finally { $$key.Close() } } catch { return 20 } }; if (Wait-Job $$j -Timeout 15) { $$a=Receive-Job $$j; if ($$null -eq $$a) {exit 20}; exit $$a } else { Stop-Job $$j -Force; exit 20 }"'
+  Pop $PendingDeleteCode
+  Pop $0
+!macroend
+Function GuardPendingDeletes
+  !insertmacro PendingDeleteProbe clean
+  ${If} $PendingDeleteCode == 0
+    Return
+  ${EndIf}
+  ${If} $PendingDeleteCode == 10
+    !insertmacro InstallerLogLine fv_pd_cleaned "Отложенные удаления прежней копии из папки $INSTDIR вычищены из PendingFileRenameOperations до копирования, чужие записи сохранены"
+    Return
+  ${EndIf}
+  !insertmacro InstallerLogLine fv_pd_refused "Отказ установщика: отложенные удаления для папки $INSTDIR проверить или вычистить не удалось (код $PendingDeleteCode), установка остановлена до копирования, прежняя версия не тронута, exit 2"
+  MessageBox MB_OK|MB_ICONSTOP "$(MsgPendingDeleteReboot)" /SD IDOK
+  SetErrorLevel 2
+  Abort
+FunctionEnd
+Function un.PendingDeleteForInstDir
+  !insertmacro PendingDeleteProbe check
 FunctionEnd
 Function .onInstSuccess
   !insertmacro InstallerLogLine fv_success "Установка ${VERSION} завершена успешно: INSTDIR=$INSTDIR"
@@ -2630,6 +2666,12 @@ LangString MsgNoMarker ${LANG_UKRAINIAN} "У папці $INSTDIR немає ма
 LangString MsgNotFullyRemoved ${LANG_RUSSIAN} "Папка $INSTDIR не удалена полностью (в ней остались файлы). Удалите её вручную, если она не нужна."
 LangString MsgNotFullyRemoved ${LANG_ENGLISH} "Folder $INSTDIR was not fully removed (files remain). Delete it manually if you no longer need it."
 LangString MsgNotFullyRemoved ${LANG_UKRAINIAN} "Папку $INSTDIR не видалено повністю (у ній залишилися файли). Видаліть її вручну, якщо вона не потрібна." ; П29PS29-PS07
+LangString MsgPendingDeleteReboot ${LANG_RUSSIAN} "Установка остановлена: для папки $INSTDIR в системе запланировано удаление файлов при перезагрузке, и установщик не смог безопасно убрать эти записи. Перезагрузите компьютер и запустите установщик ещё раз: прежняя версия не тронута, папку менять не нужно."
+LangString MsgPendingDeleteReboot ${LANG_ENGLISH} "Setup stopped: file deletions for folder $INSTDIR are scheduled at reboot, and setup could not safely remove those entries. Restart the computer and run setup again: the previous version is untouched and you do not need to choose another folder."
+LangString MsgPendingDeleteReboot ${LANG_UKRAINIAN} "Встановлення зупинено: для папки $INSTDIR у системі заплановано видалення файлів при перезавантаженні, і встановлювач не зміг безпечно прибрати ці записи. Перезавантажте комп’ютер і запустіть встановлювач ще раз: попередню версію не зачеплено, папку змінювати не потрібно."
+LangString MsgNotFullyRemovedReboot ${LANG_RUSSIAN} "Папка $INSTDIR будет удалена полностью при перезагрузке компьютера: занятые файлы уже запланированы на удаление. Перезагрузите компьютер, самим ничего удалять не нужно."
+LangString MsgNotFullyRemovedReboot ${LANG_ENGLISH} "Folder $INSTDIR will be fully removed when the computer restarts: the locked files are already scheduled for deletion. Restart the computer; nothing needs to be deleted by hand."
+LangString MsgNotFullyRemovedReboot ${LANG_UKRAINIAN} "Папку $INSTDIR буде видалено повністю при перезавантаженні комп’ютера: зайняті файли вже заплановано на видалення. Перезавантажте комп’ютер, нічого прибирати самому не потрібно."
 LangString MsgDeleteBackup ${LANG_RUSSIAN} "Удалить также резервную копию прежней версии $BackupDir? В ней могут быть файлы, не возвращённые при обновлении."
 LangString MsgDeleteBackup ${LANG_ENGLISH} "Also delete the backup of the previous version $BackupDir? It may contain files that were not restored during the update."
 LangString MsgDeleteBackup ${LANG_UKRAINIAN} "Видалити також резервну копію попередньої версії $BackupDir? У ній можуть бути файли, не повернуті під час оновлення." ; П29PS29-PS07
@@ -3544,6 +3586,7 @@ Section "Install"
   ; при живой непринятой прежней папке не ставится молча в папку по
   ; умолчанию (QC 21 Dec 2026 14:02 CET).
   Call GuardSilentMove
+  Call GuardPendingDeletes ; П22PD232 до копирования: отложенные удаления прежней копии не снесут новую
   ; ПDT3-230: прежняя версия для отката реестра + место под staging:
   ; пик = старая папка + staging (2 копии), NSIS считает одну File-копию.
   ReadRegStr $PrevDisplayVersion HKLM "${UNINST_KEY}" "DisplayVersion"
@@ -4816,7 +4859,12 @@ Section "Uninstall"
   RMDir "$INSTDIR"
   IfErrors 0 un_rmdir_ok
   IfFileExists "$INSTDIR\*.*" 0 un_rmdir_ok
-  MessageBox MB_OK|MB_ICONEXCLAMATION "$(MsgNotFullyRemoved)" /SD IDOK
+  Call un.PendingDeleteForInstDir ; П22PD232 остаток запланирован или настоящий
+  ${If} $PendingDeleteCode == 10
+    MessageBox MB_OK|MB_ICONEXCLAMATION "$(MsgNotFullyRemovedReboot)" /SD IDOK
+  ${Else}
+    MessageBox MB_OK|MB_ICONEXCLAMATION "$(MsgNotFullyRemoved)" /SD IDOK
+  ${EndIf}
   un_rmdir_ok:
   ; ПDT4-230: соседи staging/backup (полная копия приложения) не
   ; переживают деинсталляцию; удаляем только с проверенным содержимым
@@ -5046,4 +5094,12 @@ Delete "$SMPROGRAMS\${APPNAME}\Видалити ${APPNAME}.lnk" ; ПDH0626D16-XE
   SetShellVarContext all
   ; DH1629-KM03: оболочка уведомляется об ассоциациях/ярлыках, как при установке.
   System::Call "shell32::SHChangeNotify(i 0x8000000, i 0, i 0, i 0)"
+  ; П22PD232: отложенное удаление честно названо: GUI предлагает
+  ; перезагрузку финальной страницей, тихий режим — лог + код 3010.
+  IfRebootFlag 0 un_no_reboot_needed
+  !insertmacro InstallerLogLine fv_un_reboot_needed "Деинсталляция завершена, для полного удаления файлов из папки $INSTDIR нужна перезагрузка компьютера"
+  ${If} ${Silent}
+    SetErrorLevel 3010
+  ${EndIf}
+  un_no_reboot_needed:
 SectionEnd

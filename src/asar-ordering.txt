@@ -112,6 +112,7 @@ delta-update-core230.js
 delta-update.js
 ota-decisions230.js
 ota-max230.js
+ota-monotonic232.js
 system-root232.js
 ota-launch231.js
 update-attempts-core230.js

@@ -536,6 +536,11 @@
       "empty": 0,
       "promiseEmpty": 0
     },
+    "ota-monotonic232.js": {
+      "commentOnly": 0,
+      "empty": 0,
+      "promiseEmpty": 0
+    },
     "ota-max230.js": {
       "commentOnly": 0,
       "empty": 0,
