@@ -413,7 +413,17 @@ function storeCacheInner(o, pendingTmps) {
     throw deltaError('bad-cache', 'установщик-источник совпадает с файлом метаданных кэша');
   }
   const sameFile = path.resolve(o.installerPath) === path.resolve(installerDest);
-  if (sameFile) {
+  // QC13:11-232: ремонт на месте при установщике-симлинке хэшировал сквозь ссылку и рапортовал complete при мёртвом кэше (читатели симлинк отвергают). Симлинк/junction заменяем проверенной копией ниже (rename заменяет саму ссылку, не цель); не-файл и не-ссылка — честный отказ поименно.
+  let destLink = null;
+  try {
+    destLink = fs.lstatSync(installerDest);
+  } catch (_e) {
+    noteSwallowedSafe(_e);
+  }
+  if (destLink && !destLink.isFile() && !destLink.isSymbolicLink()) {
+    throw deltaError('bad-cache', 'установщик в кэше — не обычный файл и не ссылка');
+  }
+  if (sameFile && destLink?.isFile() && !destLink.isSymbolicLink()) {
     // Ремонт blockmap на месте: установщик уже в кэше, проверяем хэш.
     if (sha512FileSync(o.installerPath) !== o.sha512) {
       throw deltaError('bad-cache', 'sha512 установщика в кэше не сошёлся');
@@ -488,6 +498,11 @@ function storeCacheInner(o, pendingTmps) {
   renameOver(metaTmp, path.join(o.cacheDir, CACHE_META_NAME));
   pendingTmps.splice(pendingTmps.indexOf(metaTmp), 1);
   pruneCache(o.cacheDir, o.version);
+  // QC13:11-232: complete только после повторной проверки теми же читателями, что отвергают битый кэш.
+  const written = readCache(o.cacheDir);
+  if (!written || !cacheFilesPresent(written)) {
+    throw deltaError('bad-cache', 'кэш не прошёл повторную проверку после записи');
+  }
   return { meta, installerPath: installerDest, blockMapPath: blockMapDest, complete: true };
 }
 // Проверка кэша перед дельтой: метаданные, размеры, blockmap и (по умолчанию) sha512 самого

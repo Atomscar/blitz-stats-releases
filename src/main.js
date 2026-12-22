@@ -13422,8 +13422,8 @@ async function loadDeltaCache(upd) {
         const bm = await DeltaUpdate.fetchBlockMap(DeltaUpdate.blockMapUrlFor(raw.meta.downloadUrl), { allowHttp: deltaAllowHttp(), fetchBuffer: systemDeltaBuffer });
         if (bm.blockMap.totalSize === raw.meta.size) {
           DeltaUpdate.storeCache({ cacheDir, installerPath: raw.installerPath, blockMapBuffer: bm.buffer, version: raw.meta.version, sha512: raw.meta.sha512, size: raw.meta.size, downloadUrl: raw.meta.downloadUrl });
-          logUpdater('delta cache: blockmap восстановлен из релиза ' + raw.meta.version);
-          return DeltaUpdate.validateCache(cacheDir);
+          const healedCache = await DeltaUpdate.validateCache(cacheDir); logUpdater(healedCache.ok ? 'delta cache: blockmap восстановлен из релиза ' + raw.meta.version : 'delta cache: blockmap не восстановился, повторная проверка: ' + healedCache.reason); /* QC13:11-232 журнал только по факту проверки */
+          return healedCache;
         }
       }
     } catch (e) { logUpdater('delta cache: blockmap не восстановился: ' + (e.message || e)); }
