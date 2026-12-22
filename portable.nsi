@@ -394,7 +394,7 @@ Function .onInit
     ; честное «проверка недоступна» с сообщением, как прежде.
     System::Call 'kernel32::SetEnvironmentVariableW(w "BLITZ_TASKLIST_EXE", w "$WINDIR\System32\tasklist.exe")'
     ClearErrors
-    nsExec::ExecToStack '"$WINDIR\System32\WindowsPowerShell\v1.0\powershell.exe" -NoProfile -NonInteractive -Command "$$j=Start-Job -ScriptBlock { try { $$o=& $$env:BLITZ_TASKLIST_EXE /FI $\'IMAGENAME eq Blitz Stats.exe$\' /FI ($\'PID ne $\' + $$env:BLITZ_LAUNCHER_PID) /NH; if ($$LASTEXITCODE -ne 0) { return 20 }; if ($$o -match $\'^Blitz Stats\.exe\s+\d+\s\') { return 10 } else { return 0 } } catch { return 20 } }; if (Wait-Job $$j -Timeout 10) { $$a=Receive-Job $$j; if ($$null -eq $$a) {exit 20}; exit $$a } else { Stop-Job $$j -Force; exit 20 }"'
+    nsExec::ExecToStack '"$WINDIR\System32\WindowsPowerShell\v1.0\powershell.exe" -NoProfile -NonInteractive -Command "$$j=Start-Job -ScriptBlock { try { $$o=& $$env:BLITZ_TASKLIST_EXE /FI $\'IMAGENAME eq Blitz Stats.exe$\' /FI ($\'PID ne $\' + $$env:BLITZ_LAUNCHER_PID) /NH; if ($$LASTEXITCODE -ne 0) { return 20 }; if ($$o -match $\'^Blitz Stats\.exe\s+\d+\s$\') { return 10 } else { return 0 } } catch { return 20 } }; if (Wait-Job $$j -Timeout 10) { $$a=Receive-Job $$j; if ($$null -eq $$a) {exit 20}; exit $$a } else { Stop-Job $$j -Force; exit 20 }"'
     Pop $0
     Pop $1
     ${If} $0 != 0

@@ -18,7 +18,7 @@ const PREFIXED = 'NotBlitz Stats.exe            12345 Console                   
 
 function patternsFrom(file) {
   const text = fs.readFileSync(path.join(ROOT, file), 'utf8');
-  const found = [...text.matchAll(/\$\$o -match \$\\'([^']+)\\'/g)].map((m) => m[1]);
+  const found = [...text.matchAll(/\$\$o -match \$\\'(.+?)\$\\'/g)].map((m) => m[1]); // NSIS $\' — кавычка PowerShell
   return found;
 }
 

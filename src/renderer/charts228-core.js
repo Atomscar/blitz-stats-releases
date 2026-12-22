@@ -120,36 +120,36 @@
     const r = Math.round(v);
     return Math.abs(r) > Number.MAX_SAFE_INTEGER ? '—' : (r === 0 ? 0 : r).toLocaleString(uiLoc());
   }
+  function centsHalfUp(m) {
+    const frac = (m[2] || '') + '000';
+    let cents = Number(m[1]) * 100 + Number(frac.slice(0, 2));
+    if (frac[2] >= '5') cents += 1;
+    return cents;
+  }
   function fmtPct(v) {
     // ПРЕНД-H230: процент вне 0..100 — невозможное, честное «—» (не 150,00%).
     // П23J-AZ: края не врут — 99,999 не «100,00%», 0,001 не «0,00%».
     if (!isNum(v) || v < 0 || v > 100) return '—';
     /* П26EH-UR05: десятичное half-up по строковой форме значения:
        1.025 — точная половина сотой и округляется вверх, как виджет. */
-    let t = (() => {
-      const s = String(v);
-      const m = /^(\d+)(?:\.(\d+))?$/.exec(s);
-      if (!m) return v.toFixed(2);
-      const frac = (m[2] || '') + '000';
-      let cents = Number(m[1]) * 100 + Number(frac.slice(0, 2));
-      if (frac[2] >= '5') cents += 1;
-      return Math.floor(cents / 100) + '.' + String(cents % 100).padStart(2, '0');
-    })();
+    const m = /^(\d+)(?:\.(\d+))?$/.exec(String(v));
+    const cents = m ? centsHalfUp(m) : null;
+    let t =
+      cents == null
+        ? v.toFixed(2)
+        : Math.floor(cents / 100) + '.' + String(cents % 100).padStart(2, '0');
     if (v < 100 && t === '100.00') t = '99.99';
     if (v > 0 && t === '0.00') t = '<0.01'; // П26DJ-RY04
     return t.replace('.', decSep()) + '%';
   }
-  // ПDH0304D16-UC02: десятичный half-up сотых по записи значения
-  // (1.025 -> 1.03), не float-умножение Math.round(v*100).
+  // ПDH0304D16-UC02: десятичный half-up сотых по записи значения (1.025 -> 1.03), не Math.round(v*100).
   function round2DecUC02(v) {
     const s = String(
       Number(Math.abs(v).toFixed(10)),
     ); /* DH2006D16-ZHX01 знак симметрично: -1,025 -> -1,03 */
     const m = /^(\d+)(?:\.(\d+))?$/.exec(s);
     if (!m) return (Math.sign(v) * Math.round(Math.abs(v) * 100)) / 100;
-    const frac = (m[2] || '') + '000';
-    let cents = Number(m[1]) * 100 + Number(frac.slice(0, 2));
-    if (frac[2] >= '5') cents += 1;
+    const cents = centsHalfUp(m);
     return (v < 0 ? -cents : cents) / 100;
   }
   function plural(n, one, few, many) {

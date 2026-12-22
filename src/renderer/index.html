@@ -1,5 +1,5 @@
 <!doctype html>
-<html lang="ru"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'sha256-RGrYV0vySLoSAJYHagSd377xrMEWqtY3EpBBKh0yRw0='; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self' data:; connect-src 'none'; media-src 'self' data: blob:; worker-src 'self' blob:; object-src 'none'; base-uri 'none'; form-action 'none'; frame-src 'none'">
+<html lang="ru"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'sha256-zbfmpKdLv8FGoeYvZ9/cJdRbDRSlbLKoWVlIJoYg9LE='; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self' data:; connect-src 'none'; media-src 'self' data: blob:; worker-src 'self' blob:; object-src 'none'; base-uri 'none'; form-action 'none'; frame-src 'none'">
 <title>Blitz Stats</title>
 <link rel="preload" href="../assets/fonts/inter-cyrillic.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="preload" href="../assets/fonts/inter-latin.woff2" as="font" type="font/woff2" crossorigin>
@@ -7620,13 +7620,12 @@ function bindSettingsModal(){
         break;
       }
       case 'btnDiagRun': {
-        // ПINT-UX-230: тот же класс долгих проверок — состояние сразу,
-        // повторное нажатие невозможно, итог/ошибка видимым текстом.
+        // ПINT-UX-230: состояние сразу, повторное нажатие невозможно.
         if(!longCheckBegin(__diagRunUi, Date.now())) break;
         const paintDiagRun = () => {
           const b = document.getElementById('btnDiagRun');
           const m = document.getElementById('diagMsg');
-          if(b){ setAriaDisabled(b, __diagRunUi.phase === 'running'); b.setAttribute('aria-busy', __diagRunUi.phase === 'running' ? 'true' : 'false'); b.innerHTML = __diagRunUi.phase === 'running' ? '<span class="longcheck-spin" aria-hidden="true"></span>Проверяю…' : 'Проверить сейчас'; }
+          if(b){ setAriaDisabled(b, __diagRunUi.phase === 'running'); b.setAttribute('aria-busy', __diagRunUi.phase === 'running' ? 'true' : 'false'); b.replaceChildren();if(__diagRunUi.phase==='running'){const spin=document.createElement('span');spin.className='longcheck-spin';spin.setAttribute('aria-hidden','true');b.append(spin,'Проверяю…');}else b.append('Проверить сейчас'); }
           if(m) m.textContent = __diagRunUi.phase === 'running'
             ? 'Идёт самодиагностика… начало: ' + fmtTimeOfDay(__diagRunUi.startedAt) + ' · прошло: ' + longCheckDurText(__diagRunUi)
             : __diagRunUi.phase === 'done' ? '✓ Самодиагностика завершена за ' + longCheckDurText(__diagRunUi) + '.'

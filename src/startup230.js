@@ -66,7 +66,7 @@ const ASAR_ORDERING = Object.freeze([
   'discord-rpc.js', 'discord-activity.js', 'hotkeys-capture.js', 'hotkeys-register.js',
   'hotkeys.js', 'game-detect.js', 'trend.js', 'trend-stats.js', 'tank-compare-format.js',
   'section-a-core.js',
-  'section-a-i18n230.js', 'section-a.js',
+  'section-a-i18n2-230.js', 'section-a-i18n230.js', 'section-a.js',
   'section-a12-core.js', 'section-a12-medals-core230.js', 'section-a12.js',
   'section-a13-wn8-core230.js',
   'section-a13-wn8.js', 'section-a13.js',

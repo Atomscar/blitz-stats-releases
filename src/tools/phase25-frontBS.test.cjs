@@ -24,6 +24,7 @@ const SPLITS = [
   ['pm228-ai230.js', 'pm228.js'],
   ['pm228-session230.js', 'pm228-core.js'],
   ['section-a-i18n230.js', 'section-a.js'],
+  ['section-a-i18n2-230.js', 'section-a-i18n230.js'],
   ['ai-grounding-validate230.js', 'ai-grounding230.js'],
 ];
 

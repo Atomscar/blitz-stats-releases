@@ -23,20 +23,15 @@ function safeGetZKE(o, k) {
   }
 } /* DH2306D16-ZKE03 бросающий геттер — честный отказ */
 
-// --- 2.2.7: срок ключа ---------------------------------------------------------
-// Остаток дней до expiresAt: ceil (через 5 часов — «1 день», через 25 часов —
-// ПDH0024D16-SG05: момент nowMs строкой/ISO/epoch-секундами — тот же
-// момент, что числом мс (единый строгий разбор, как сроки); мусор —
-// настоящие часы, nowMs=0 уважаем (CJ24).
+// --- 2.2.7: срок ключа (остаток дней — ceil) ---
+// ПDH0024D16-SG05: nowMs строкой/ISO/epoch-секундами — тот же момент, что мс; мусор — часы, 0 уважаем (CJ24).
 function parseNowMs230(nowMs) {
   const parsed = parseServerTsMs(nowMs);
   return Number.isFinite(parsed) ? parsed : Date.now();
 }
 function daysLeftUntil(expiresAtMs, nowMs) {
   if (expiresAtMs === null || expiresAtMs === undefined) return null;
-  // ПDA1046D15-YP06: ISO и числовая строка срока — тот же момент, что
-  // число, как resolveKeyExpiry/cleanExpiresAt (класс VY08); boolean и
-  // мусор по-прежнему 0, а не бессрочно.
+  // ПDA1046D15-YP06: ISO/числовая строка срока — тот же момент (VY08); boolean/мусор — 0, не бессрочно.
   const parsedMs = parseServerTsMs(expiresAtMs);
   // ПЛИЦ2-230: мусорный срок (Infinity/NaN) — не «бессрочно» (null), а 0.
   if (!Number.isFinite(parsedMs)) return 0;

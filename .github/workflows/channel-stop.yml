@@ -47,6 +47,10 @@ jobs:
             printf 'stagingPercentage: 0\n' >> latest.yml
           fi
           grep -E '^(version|stagingPercentage):' latest.yml
+          # Стоп в flags.json несёт машинную версию и срок: клиент не
+          # гейтит этим стопом следующую версию и не держит его вечно.
+          # Авторитетная остановка — подписанный stagingPercentage выше.
+          node -e "const fs=require('fs');const v=fs.readFileSync('latest.yml','utf8').match(/^version:\s*(\S+)/m)[1];const d=JSON.parse(fs.readFileSync('flags.json','utf8'));d.rollout={currentPct:0,version:v,expiresAt:new Date(Date.now()+30*24*3600*1000).toISOString(),reason:'rollout '+v+' остановлен владельцем (channel-stop)'};fs.writeFileSync('flags.json',JSON.stringify(d,null,2)+'\n');console.log('flags.json stop:',JSON.stringify(d.rollout))"
 
       - name: Sign latest.yml
         env:
@@ -64,7 +68,7 @@ jobs:
           set -euo pipefail
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add latest.yml latest.yml.sig
+          git add latest.yml latest.yml.sig flags.json
           if git diff --cached --quiet; then
             echo "Канал уже остановлен, изменений нет."
             exit 0

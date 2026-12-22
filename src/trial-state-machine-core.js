@@ -1,13 +1,6 @@
-// trial-state-machine-core.js — ядро state-машины триала Blitz Stats
-// (распил trial-state-machine.js 728 строк, 2.3.0): вынесено дословно —
-// константы триала (3 дня, офлайн-grace 2 дня), evaluateTrial с
-// серверным якорем времени (откат часов триал не продлевает и истёкший
-// не воскрешает), кап endsAt по issuedAt и событийный transition
-// (терминальные состояния локально не воскресают). Чистая логика без
-// I/O. Родитель trial-state-machine.js (JSON-контракт доступа
-// buildAccessContract/validateAccessContract) реэкспортирует отсюда
-// константы/STATES/evaluateTrial/transition теми же ссылками (===),
-// API родителя прежний.
+// trial-state-machine-core.js — ядро state-машины триала (распил trial-state-machine.js, 2.3.0):
+// константы (3 дня, grace 2 дня), evaluateTrial с серверным якорем (откат часов не продлевает),
+// кап endsAt по issuedAt, transition (терминальные не воскресают). Без I/O; родитель реэкспортирует ===.
 
 // КОПИЯ 10.12.2026 из ~/workspace/github-ops13/trial-antiabuse/ (trial-state-machine.js).
 // В живом дереве — без правок логики; wiring — в hwid-license.js.

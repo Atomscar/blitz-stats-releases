@@ -135,9 +135,7 @@ function trialLicenceVerdict(lic) {
   ]); // П28NW28-NW02
   if (lic.keyExpired === true) return ['fail', 'Срок ключа истёк — продлите его у продавца.'];
   if (licenceHardDiag230(lic.revokedCheck)) return ['fail', licenceHardDiag230(lic.revokedCheck)];
-  // П29RL29-RL01 (остаток IF02): свежий store main отдаёт NO_TRIAL +
-  // trialExpired=true штатно (trialExpired = !trialProAllowed) — это
-  // «триал ещё не начат и доступен», не противоречие и не warn.
+  // П29RL29-RL01: свежий store NO_TRIAL + trialExpired=true штатно — «триал не начат и доступен», не warn.
   if (lic.trialState === 'NO_TRIAL' && lic.keySaved === true)
     return [
       'warn',
@@ -595,9 +593,7 @@ function dataSection(s, nowMs) {
   }
   return { status, detail: parts.join(' '), action };
 }
-// 6+7. Приёмник отчётов и тумблер отправки: выкл = ноль сетевых
-// попыток включая очередь; доставка — только ack id, 404 не зелёный
-// (вердикт здоровья считает pr228, здесь — ack/очередь/тумблер).
+// 6+7. Приёмник отчётов и тумблер: выкл = ноль сети включая очередь; доставка — только ack id, 404 не зелёный.
 function reportSection(s) {
   if (!isObj(s)) {
     return {

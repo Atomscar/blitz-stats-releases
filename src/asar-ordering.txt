@@ -44,6 +44,7 @@ trend.js
 trend-stats.js
 tank-compare-format.js
 section-a-core.js
+section-a-i18n2-230.js
 section-a-i18n230.js
 section-a.js
 section-a12-core.js

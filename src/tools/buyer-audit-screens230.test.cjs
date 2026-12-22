@@ -2942,13 +2942,13 @@ test('Ф56G: первый тематический кадр прогрет до�
   // диагнозом состояния, поименная проверка не маскирует.
   const brokenEn = makeLangWorld('en');
   const sumEn = A.summarizeInventory(
-    (await A.runInventory(brokenEn.win, { ...langOpts, languageEffectMs: 60 })).controls,
+    (await A.runInventory(brokenEn.win, { ...langOpts, languageEffectMs: 600 })).controls,
   );
   assert.deepEqual(
     sumEn.dead.map((r) => r.label),
     ['EN'],
   );
-  assert.match(sumEn.dead[0].reason, /язык не переключился на en за 60мс/);
+  assert.match(sumEn.dead[0].reason, /язык не переключился на en за 600мс/);
   assert.match(sumEn.dead[0].reason, /docLang=ru/);
   assert.match(sumEn.dead[0].reason, /узел перерисован=нет/);
 
@@ -2957,13 +2957,13 @@ test('Ф56G: первый тематический кадр прогрет до�
   // предсостоянию.
   const brokenRu = makeLangWorld('ru');
   const sumRu = A.summarizeInventory(
-    (await A.runInventory(brokenRu.win, { ...langOpts, languageEffectMs: 60 })).controls,
+    (await A.runInventory(brokenRu.win, { ...langOpts, languageEffectMs: 600 })).controls,
   );
   assert.deepEqual(
     sumRu.dead.map((r) => r.label),
     ['RU'],
   );
-  assert.match(sumRu.dead[0].reason, /язык не переключился на ru за 60мс/);
+  assert.match(sumRu.dead[0].reason, /язык не переключился на ru за 600мс/);
 
   for (const f of [file1, file2]) fs.rmSync(path.dirname(f), { recursive: true, force: true });
 });

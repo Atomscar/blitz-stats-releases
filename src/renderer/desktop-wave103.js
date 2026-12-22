@@ -1,6 +1,6 @@
 // biome-ignore-all format: уплотнённый модуль (лимит 600 строк/40КБ, ratchet С4); формат разворачивает сверх лимита, линт включён.
 // desktop-wave103.js — волна 103 (2.3.0): локальные ядра и HTML остатков ПВ1/ПП1/ПД1/ПИ1/ПО1/ПКОН2-4/DEL-H2/UP-H4/ПБА229B.
-// Всё своё, без внешних библиотек: three.js/Anime.js/Radix/Style Dictionary заменены честным эквивалентом (timeline-план попапа, токены easing/shadow, glTF-вердикт с переходом на наш 3D-просмотр).
+// Всё своё, без внешних библиотек: честные эквиваленты three.js/Anime.js/Radix/Style Dictionary.
 // Цвета приложения не вводятся и не меняются, дельта винрейта — %. Невозможное — null/«—», мусор на входе не бросает.
 ((root, factory) => {
   if (typeof module === 'object' && module.exports) module.exports = factory();
@@ -174,8 +174,7 @@
     };
   }
   // ПКОН2: скрим-режим по своим боям + карточка клана из уже загруженных данных (без нового сетевого вызова и без ключа). Только свои бои сессии: соперники и живые подсказки не считаются.
-  // П28KO28-KT01/KT02/KT03: канон исхода как exe stats230 (подпись дубля
-  // не зависит от формы записи), серия по at, кап по ключу не по позиции.
+  // П28KO28-KT01/KT02/KT03: канон исхода как exe stats230, серия по at, кап по ключу.
   const outcomeOf = (r) => { const w = get(r, 'win'); const byFlag = w === true || w === 1 ? 'win' : w === false || w === 0 ? 'loss' : null; const res = get(r, 'result'); let byResult = null; if (typeof res === 'string') { const s = res.trim().toLowerCase(); if (['win', 'wins', 'won', 'victory', 'победа', 'победы', 'побед', 'победил', 'выиграл', 'перемога', 'перемоги', 'перемог', 'виграв'] /* DH0026D17-ZKY02 */.includes(s)) byResult = 'win'; else if (['loss', 'losses', 'defeat', 'lost', 'lose', 'поражение', 'поражения', 'поражений', 'проиграл', 'поразка', 'поразки', 'поразок', 'програв'] /* DH0026D17-ZKY02 */.includes(s)) byResult = 'loss'; else if (['draw', 'draws', 'drawn', 'ничья', 'ничьи', 'ничей', 'нічия', 'нічиї'] /* DH0026D17-ZKY02 */.includes(s)) byResult = 'draw'; } if (byResult === 'draw' && byFlag === 'loss') return 'draw'; if (byResult && byFlag && byResult !== byFlag) return null; return byResult || byFlag; };
   const momentMsTM = (v) => { if (fin(v) && v > 0) return v < 1e12 ? v * 1000 : v; if (typeof v !== 'string' || !v.trim()) return null; const s = v.trim(); if (/^-?\d+(\.\d+)?$/.test(s)) { const n = Number(s); return n > 0 ? (n < 1e12 ? n * 1000 : n) : null; } const m = /^(\d{4})-(\d{2})-(\d{2})(?:[Tt ](\d{2}):(\d{2})(?::(\d{2})(?:\.\d{1,9})?)?\s*([Zz]|[+-]\d{2}:?\d{2}))$/.exec(s); if (!m) return null; const p = new Date(Date.UTC(+m[1], +m[2] - 1, +m[3])); if (p.getUTCFullYear() !== +m[1] || p.getUTCMonth() !== +m[2] - 1 || p.getUTCDate() !== +m[3]) return null; if (+m[4] > 23 || +m[5] > 59 || (m[6] != null && +m[6] > 59)) return null; if (m[7].toUpperCase() !== 'Z' && (+m[7].slice(-2) > 59 || +m[7].slice(1, 3) * 60 + +m[7].slice(-2) > (m[7][0] === '+' ? 840 : 720))) return null; const t = Date.parse(s.replace(/\s+([Zz]|[+-]\d{2}:?\d{2})$/, '$1').replace(' ', 'T')); return Number.isFinite(t) && t > 0 ? t : null; }; // ПDH0214D16-TM01 единый строгий момент хронологии
   const timeOfW = (r) => { for (const k of ['at', 'ts', 'timestamp', 'startedAt', 'date']) { const ms = momentMsTM(get(r, k)); if (ms != null) return ms; } return null; };
@@ -271,15 +270,13 @@
     const tag = capText(cleanCardText(get(c, 'tag')), 32); // ПDH0954D15-YF09 кап тега как поиск/состав (32), не 16
     const name = capText(cleanCardText(get(c, 'name')), 128); // П24BH-MY14
     const updMs = typeof get(c, 'updatedAt') === 'string' ? Date.parse(c.updatedAt) : NaN;
-    // П25CZ-RB01: дата обновления клана — только эпоха Blitz и реальный
-    // календарный день (0001 год и 31.02 не факты, 31.02 не уезжает в март).
+    // П25CZ-RB01: дата обновления клана — эпоха Blitz и реальный календарный день (31.02 не факт).
     // biome-ignore format: уплотнено (лимит модуля)
     const updDay = typeof get(c, 'updatedAt') === 'string' ? /^(\d{4})-(\d{2})-(\d{2})/.exec(c.updatedAt.trim()) : null;
     // biome-ignore format: уплотнено (лимит модуля)
     const updCal = !!updDay && (() => { const rt = new Date(Date.UTC(+updDay[1], +updDay[2] - 1, +updDay[3])); return rt.getUTCFullYear() === +updDay[1] && rt.getUTCMonth() === +updDay[2] - 1 && rt.getUTCDate() === +updDay[3]; })();
     // biome-ignore format: уплотнено (лимит модуля)
-    // ПDH0314D16-UE03: момент — только строгий ISO с зоной (или дата-день):
-    // наивное время, 24:00 и смещение вне -12:00..+14:00 не факт.
+    // ПDH0314D16-UE03: момент — строгий ISO с зоной (или дата-день); наивное время/24:00 не факт.
     const updForm = typeof get(c, 'updatedAt') === 'string' ? /^(\d{4})-(\d{2})-(\d{2})(?:T(\d{2}):(\d{2})(?::(\d{2})(?:\.\d{1,9})?)?(Z|([+-])(\d{2}):(\d{2})))?$/.exec(c.updatedAt.trim()) : null;
     const updFormOk = !!updForm && (updForm[4] == null || (+updForm[4] <= 23 && +updForm[5] <= 59 && (updForm[6] == null || +updForm[6] <= 59) && (updForm[7] === 'Z' || (+updForm[10] <= 59 && (updForm[8] === '+' ? +updForm[9] * 60 + +updForm[10] <= 840 : +updForm[9] * 60 + +updForm[10] <= 720)))));
     const updOk = updCal && updFormOk && Number.isFinite(updMs) && updMs >= Date.UTC(2014, 0, 1) && updMs <= Date.now() + 5 * 60 * 1000;

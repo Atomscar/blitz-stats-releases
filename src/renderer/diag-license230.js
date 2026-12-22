@@ -1,7 +1,5 @@
-// Blitz Stats 2.3.0 — экраны диагностики и лицензии (ППЕРФ230).
-// Вынесено из inline renderer/index.html дословно (inline-ратчет С13:
-// потолок байт, новый код — внешним модулем под biome). Глобалы
-// (S, escHtml, diagRowHtml и др.) читаются в момент вызова из inline.
+// Blitz Stats 2.3.0 — экраны диагностики и лицензии (ППЕРФ230), из inline дословно (С13).
+// Глобалы (S, escHtml, diagRowHtml и др.) читаются в момент вызова из inline.
 
 window.diagnosticsHtml = function diagnosticsHtml() {
   const d = S.diagnostics || {};
@@ -275,12 +273,9 @@ window.diagnosticsHtml = function diagnosticsHtml() {
 window.licenseHtml = function licenseHtml() {
   const lic = S.license;
   const rc = lic.revokedCheck;
-  // ПК1-230: импорт резервной копии доступен всегда — на новом ПК, после
-  // деактивации и при истёкшем триале, а не только при активной лицензии.
+  // ПК1-230: импорт резервной копии доступен всегда, не только при активной лицензии.
   const licImportBtn = `<button class="btn small" id="btnLicImport" data-tip="<b>Импорт лицензии</b><br>Восстановить PRO из файла резервной копии .blitz-license.">Импорт лицензии из резервной копии (.blitz-license)</button>`;
-  // 2.1.8: 'unavailable' stays SILENT — the key is active, the check just
-  // could not reach the channel; an alarming line on a successful
-  // activation was the bug. The check retries on the next update check.
+  // 2.1.8: 'unavailable' — молча: ключ активен, канал недоступен; повтор на следующей проверке.
   const rcLine = !lic.activated
     ? ''
     : rc === 'pending'

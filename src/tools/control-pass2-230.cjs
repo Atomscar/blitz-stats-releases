@@ -54,7 +54,8 @@ check(
   reqMissing.length === 0,
   reqMissing.join(',') || 'нет пропусков',
 );
-check('1 приложение', 'версия 2.3.0', pkg.version === '2.3.0', pkg.version);
+const changelogTop = JSON.parse(read(path.join(EXE, 'changelog.json')))[0].version;
+check('1 приложение', 'версия = верх changelog', pkg.version === changelogTop, pkg.version);
 
 // 2. Сайт/PWA: манифест, service worker, sitemap указывают на существующее
 const man = JSON.parse(read(path.join(WEB, 'site.webmanifest')));

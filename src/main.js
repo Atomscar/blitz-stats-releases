@@ -2623,8 +2623,7 @@ function contextInstallId(field) {
   } catch (e) { return Diagnostics.sha256Hex(crypto.randomBytes(32).toString('hex')); }
 }
 function installSeed() { return contextInstallId('rolloutSeedId'); }
-// electron-updater гейтит stagingPercentage по UUID из .updaterId. Засеваем его производным от установки: бакет детерминирован, двойного
-// гейта (наш процент поверх процента updater) нет.
+// electron-updater гейтит stagingPercentage по UUID из .updaterId: сеем производным от установки, двойного гейта нет.
 try {
   const updaterIdPath = path.join(app.getPath('userData'), '.updaterId');
   const wantId = Stability.rolloutUuidForInstall(installSeed());
@@ -2632,13 +2631,11 @@ try {
   try { curId = fs.readFileSync(updaterIdPath, 'utf8').trim(); } catch (e) { noteSwallowedError(e);}
   if (curId !== wantId) { fs.mkdirSync(path.dirname(updaterIdPath), { recursive: true }); AtomicWrite.writeAtomicSync(fs, updaterIdPath, wantId); } // AC
 } catch (e) { noteSwallowedError(e); /* rollout-сеед не должен ронять запуск */ }
-// Флаги: flags.json в канале обновлений, кэш в store, офлайн — кэш, нет кэша — defaults (сырая фича выключена). Файл в канале пока не
-// опубликован: fetch честно падает в фолбэк, поведение = defaults.
+// Флаги: flags.json канала, кэш в store; офлайн — кэш внутри TTL, нет кэша — defaults.
 let featureFlags = null;
 const FEATURE_FLAGS_TTL_MS = 7 * 24 * 3600 * 1000; // ПDH0034D16-SJ01: кэш флагов не вечный
 try {
-  // SJ01: fetchedAt старше TTL, из будущего или битый — кэш не применяется,
-  // откат к безопасным defaults; офлайн внутри TTL кэш сохраняет.
+  // SJ01: fetchedAt старше TTL/из будущего/битый — кэш не применяется, defaults.
   const flagsFetchedAt = store.featureFlagsCache ? Date.parse(store.featureFlagsCache.fetchedAt || '') : NaN;
   const flagsAge = Date.now() - flagsFetchedAt;
   if (store.featureFlagsCache && !(flagsAge >= 0 && flagsAge < FEATURE_FLAGS_TTL_MS)) {
@@ -2647,7 +2644,7 @@ try {
   }
   // ПJ-АПД230: канарейка из flags.json канала -> store.rolloutState.
   const cachedRollout = Wiring230.rolloutStateFromFlagsRaw(store.featureFlagsCache?.raw);
-  if (cachedRollout) setStoreField('rolloutState', cachedRollout);
+  setStoreField('rolloutState', cachedRollout ? { ...cachedRollout, fetchedAt: store.featureFlagsCache.fetchedAt } : null); // нет свежего кэша флагов — нет стопа
   featureFlags = Stability.parseFeatureFlags(store.featureFlagsCache?.raw);
   if (!featureFlags && store.featureFlagsCache && store.featureFlagsCache.raw) {
     // ПА 2.2.8: битый кэш флагов — сброс к безопасным defaults с записью.
@@ -2678,7 +2675,7 @@ async function refreshFeatureFlags() {
     const parsed = Stability.parseFeatureFlags(text);
     if (!parsed) { logUpdater('flags: битый flags.json в канале — остаются прежние/defaults'); return false; }
     featureFlags = parsed;
-    setStoreField('rolloutState', Wiring230.rolloutStateFromFlagsRaw(text)); // ПJ-АПД230
+    const freshRollout = Wiring230.rolloutStateFromFlagsRaw(text); setStoreField('rolloutState', freshRollout ? { ...freshRollout, fetchedAt: new Date().toISOString() } : null); // ПJ-АПД230 + штамп TTL
     setStoreField('featureFlagsCache', { raw: typeof text === 'string' ? text : JSON.stringify(text), fetchedAt: new Date().toISOString() });
     saveStore();
     logUpdater('flags: обновлены из канала (' + Object.keys(parsed.flags).length + ' флагов)');
@@ -7422,10 +7419,20 @@ function guardCareer(career, opts) {
     if (!store.careerFloorByAccount || typeof store.careerFloorByAccount !== 'object') setStoreField('careerFloorByAccount', {});
     const storedFloor =
       (myId != null && myRegion && store.careerFloorByAccount[myId + ':' + myRegion]) ||
-      // П21LEG: legacy пол по голому ID без региона — исторический eu:
-      // na/asia не читают/не удаляют; явный регион — только своему.
-      (myId != null && store.careerFloorByAccount[myId] && (store.careerFloorByAccount[myId].region ? store.careerFloorByAccount[myId].region === myRegion : myRegion === 'eu' || !myRegion) ? store.careerFloorByAccount[myId] : null) ||
-      (store.careerFloor && String(store.careerFloor.accountId) === myId && (store.careerFloor.region ? store.careerFloor.region === myRegion : myRegion === 'eu' || !myRegion) ? store.careerFloor : null);
+      // Legacy пол по голому ID усыновляется только если его регион
+      // совпадает или неизвестен и текущий аккаунт — тот же владелец;
+      // пол с чужим регионом не применяется.
+      (myId != null &&
+        store.careerFloorByAccount[myId] &&
+        (!store.careerFloorByAccount[myId].region ||
+          store.careerFloorByAccount[myId].region === myRegion)
+        ? store.careerFloorByAccount[myId]
+        : null) ||
+      (store.careerFloor &&
+      String(store.careerFloor.accountId) === myId &&
+      (!store.careerFloor.region || store.careerFloor.region === myRegion)
+        ? store.careerFloor
+        : null);
     // П29TQ29-TQ01: prev/serverCareer — только своего региона (legacy без
     // региона усыновляется); applyCareerFloor проверяет то же сам.
     const regionOwn = (o, id, region) => (!region || !myRegion || String(region).trim().toLowerCase().replace(/^com$/, 'na') === myRegion ? own(o, id) : null);
@@ -7458,8 +7465,8 @@ function guardCareer(career, opts) {
         store.careerFloorByAccount[
           String(r.floor.accountId) + (myRegion ? ':' + myRegion : '')
         ] = r.floor;
-      if (myId != null && myRegion === 'eu' && store.careerFloorByAccount[myId])
-        delete store.careerFloorByAccount[myId]; // П21LEG legacy ключ мигрировал в пару eu, чужой регион голый ключ не удаляет
+      if (myId != null && myRegion && store.careerFloorByAccount[myId])
+        delete store.careerFloorByAccount[myId]; // legacy ключ мигрировал в пару
     }
     // П25DA-RG04: регион владельца штампуется в карьеру, чтобы страж
     // пары ID+регион было с чем сравнивать (как web buildCareer).
@@ -7525,12 +7532,6 @@ function flushPendingCelebrations() {
 }
 function queueCelebration(kind, key, label) {
   try {
-    const legacyKeyUNM = key;
-    key = Celebrate.ownerCelebrationKey(store.account?.account_id, store.account?.region, key); // П21UNM232 ключ несёт владельца
-    if (!key) return { ok: false, reason: 'no-owner' };
-    // П21UNM232: legacy-ключ без владельца в известном store того же аккаунта
-    // не двоит залп после апгрейда — помечаем ключ владельца молча.
-    if (store.celebrated && typeof store.celebrated === 'object' && Celebrate.isCelebrated(store.celebrated, kind, legacyKeyUNM)) { Celebrate.markCelebratedSilent(store.celebrated, kind, key); saveStore(); return { ok: false, reason: 'duplicate' }; }
     if (Celebrate.CELEBRATION_KINDS.indexOf(kind) < 0) return { ok: false, reason: 'bad-kind' };
     pendingCelebrations = pendingCelebrations.filter((i) => { const qa = i && typeof i.queuedAt === 'number' ? i.queuedAt : 0; return qa && qa <= Date.now() && Date.now() - qa <= 30 * 60 * 1000; }); /* DH0906D16-ZS05 протухшие не занимают кап очереди */
     // MAXR2-W07: конфетти выкл убирает залп, но не тост; label чистится.
@@ -7587,9 +7588,9 @@ function noteMastery(tankId, m, name) {
   if (v === 4 && prev && Number(prev.m) >= 0 && Number(prev.m) < 4) queueCelebration('master', 'tank:' + id, name || ('Танк ' + id)); // MAXR2-W08: 0 — валидный прежний знак
 }
 function noteReplayMastery(b) {
-  if (!b || b.accountId == null || !store.account || TankFilter229.replayOwnerState(b, store.account.account_id, store.account.region) !== 'own') return; // П21REG пара
+  if (!b || b.accountId == null || !store.account || String(b.accountId) !== String(store.account.account_id)) return;
   const prevMeta = store.replayMasteryMeta;
-  const sameAcc = prevMeta && String(prevMeta.accountId) === String(b.accountId) && TankFilter229.canonRegion230(prevMeta.region) === TankFilter229.canonRegion230(store.account.region); // П21REG мета без региона не усыновляется
+  const sameAcc = prevMeta && String(prevMeta.accountId) === String(b.accountId);
   const marks = sameAcc && store.replayMasteryByTank && typeof store.replayMasteryByTank === 'object'
     ? Object.assign({}, store.replayMasteryByTank) : {};
   let at = sameAcc && prevMeta.at ? prevMeta.at : 0;
@@ -7603,7 +7604,7 @@ function noteReplayMastery(b) {
     marks[String(b.tankId)] = Math.max(marks[String(b.tankId)] || 0, b.masteryDegree);
   }
   setStoreField('replayMasteryByTank', marks);
-  setStoreField('replayMasteryMeta', { accountId: b.accountId, region: TankFilter229.canonRegion230(store.account.region), at }); // П21REG
+  setStoreField('replayMasteryMeta', { accountId: b.accountId, at });
 }
 function applyBattleRecords() {
   const c = store.career;
@@ -8654,15 +8655,15 @@ async function fetchTankStatsOnce(account, key, opts) {
 let replayDegreeCache = null; // П23AB-BT01: мемоизация степеней по ссылкам ленты/архива
 function replayMarkFor(tankId, accountId) {
   if (accountId == null) return null;
-  const meta = store.replayMasteryMeta; const markRegion = store.account && String(store.account.account_id) === String(accountId) ? store.account.region : null;
-  const stored = meta && String(meta.accountId) === String(accountId) && TankFilter229.canonRegion230(meta.region) != null && TankFilter229.canonRegion230(meta.region) === TankFilter229.canonRegion230(markRegion) && store.replayMasteryByTank
-    ? store.replayMasteryByTank[String(tankId)] : null; // П21REG хранимый знак — только своей пары
+  const meta = store.replayMasteryMeta;
+  const stored = meta && String(meta.accountId) === String(accountId) && store.replayMasteryByTank
+    ? store.replayMasteryByTank[String(tankId)] : null;
   // masteryDegree уже импортированных боёв (лента+архив) — степени I–III
   // видны и для реплеев, импортированных до ремонта BT01.
   const feed = Array.isArray(store.replayFeed) ? store.replayFeed : [];
   const arch = Array.isArray(store.replayArchive) ? store.replayArchive : [];
-  if (!replayDegreeCache || replayDegreeCache.feed !== feed || replayDegreeCache.arch !== arch || replayDegreeCache.accountId !== String(accountId) + ':' + String(markRegion || '') || replayDegreeCache.feedLen !== feed.length || replayDegreeCache.archLen !== arch.length)
-    replayDegreeCache = { feed, arch, accountId: String(accountId) + ':' + String(markRegion || ''), feedLen: feed.length, archLen: arch.length, marks: TankFilter229.replayDegreeMarks(feed, arch, accountId, markRegion) }; // П21REG
+  if (!replayDegreeCache || replayDegreeCache.feed !== feed || replayDegreeCache.arch !== arch || replayDegreeCache.accountId !== String(accountId) || replayDegreeCache.feedLen !== feed.length || replayDegreeCache.archLen !== arch.length)
+    replayDegreeCache = { feed, arch, accountId: String(accountId), feedLen: feed.length, archLen: arch.length, marks: TankFilter229.replayDegreeMarks(feed, arch, accountId) };
   const deg = replayDegreeCache.marks[String(tankId)];
   const v = Math.max(Number.isInteger(stored) ? stored : 0, Number.isInteger(deg) ? deg : 0);
   return v > 0 && v <= 4 ? v : null;
@@ -9740,8 +9741,8 @@ function computeProgressView(coreStats, histIn, percentileIn) {
         });
         averagesByTankCache = { src: averagesMem.tanks, value: averagesByTank };
       }
-      const progressOwnFeed = new Set(TankFilter229.ownAccountFeed(store.replayFeed || [], store.account ? store.account.account_id : null, store.account ? store.account.region : null)); // П21REG пара
-      const replayBattles = (store.replayFeed || []).map((r) => ({ arenaId: r.arenaId != null ? r.arenaId : null, at: r.at != null ? r.at : null, ts: r.ts != null ? r.ts : null, roomType: r.roomType || null, roomTypeId: r.roomTypeId != null ? r.roomTypeId : null, map: r.map, mode: r.mode, result: r.result, damage: r.damage, frags: r.frags, credits: r.credits, platoon: r.platoon, tankId: r.tankId, tankName: r.tankName, date: r.date, accountId: r.accountId ?? r.account_id ?? r.ownerAccountId ?? r.owner_account_id ?? null, region: r.region ?? r.ownerRegion ?? r.owner_region ?? null, players: Array.isArray(r.players) ? r.players.map((p) => ({ accountId: p.accountId, nickname: p.name, platoonId: p.platoonId, team: p.team })) : [] })).filter((_r, i) => progressOwnFeed.has((store.replayFeed || [])[i])); // CA08-230
+      const progressOwnFeed = new Set(TankFilter229.ownAccountFeed(store.replayFeed || [], store.account ? store.account.account_id : null)); // CA08-230: чужие реплеи не в картах прогресса
+      const replayBattles = (store.replayFeed || []).map((r) => ({ arenaId: r.arenaId != null ? r.arenaId : null, at: r.at != null ? r.at : null, ts: r.ts != null ? r.ts : null, roomType: r.roomType || null, roomTypeId: r.roomTypeId != null ? r.roomTypeId : null, map: r.map, mode: r.mode, result: r.result, damage: r.damage, frags: r.frags, credits: r.credits, platoon: r.platoon, tankId: r.tankId, tankName: r.tankName, date: r.date, accountId: r.accountId != null ? r.accountId : null, players: Array.isArray(r.players) ? r.players.map((p) => ({ accountId: p.accountId, nickname: p.name, platoonId: p.platoonId, team: p.team })) : [] })).filter((_r, i) => progressOwnFeed.has((store.replayFeed || [])[i])); // CA08-230
       game = GameFeatures.computeGameFeatures({
         tankSnapshots: store.tankSnapshots || {}, playerTanks, averagesByTank,
         replayBattles, accountId: store.account ? store.account.account_id : null, region: store.account ? store.account.region : null, // П28KF28 KN01
@@ -10780,18 +10781,18 @@ async function importReplaysInner(buffers, opts) {
     const entry = { arenaId: b.id || null, date, hash: r.hash, masteryDegree: b.masteryDegree != null ? b.masteryDegree : null,
       map: b.map || null, mode: b.mode || b.roomType || null, result: b.result || null,
       tankId: b.tankId || null, tankName: b.tankName || null, damage: b.damage != null ? b.damage : null, frags: b.frags != null ? b.frags : null, // П23AB-BT02: неизвестное — null («—»), не 0
-      credits: b.credits != null ? b.credits : null, xp: b.xp != null ? b.xp : null, baseXp: b.baseXp != null ? b.baseXp : null, roomTypeId: b.roomTypeId != null ? b.roomTypeId : null, tier: replayTankMeta(b.tankId).tier || null, platoonSize: !me ? null : Number(me.platoonId) > 0 && Array.isArray(b.players) ? b.players.filter((p) => Number(p.platoonId) > 0 && String(p.platoonId) === String(me.platoonId) && (me.team == null || p.team == null || String(p.team) === String(me.team))).length : 1, /* DH0949D16-ZAI01 platoonId=0 — соло, размер только по ненулевому id своей команды */ freeXp: b.freeXp != null ? b.freeXp : null, platoon: me ? (me.platoonId ?? null) : null, ts: b.ts || null, accountId: b.accountId || null, region: b.region ?? b.ownerRegion ?? b.owner_region ?? null, assisted: b.assisted != null ? b.assisted : null, blocked: b.blocked != null ? b.blocked : null, shots: b.shots != null ? b.shots : null, hits: b.hits != null ? b.hits : null, penetrations: b.penetrations != null ? b.penetrations : null, durationSecs: b.durationSecs != null ? b.durationSecs : null, survived: typeof b.survived === 'boolean' ? b.survived : null, roomType: b.roomType || null, stream: b.stream || null, streamPending: !b.stream, streamStatus: b.stream ? 'ready' : 'pending', streamUnavailableReason: null, streamUnavailableAt: null, tankType: replayTankMeta(b.tankId).type || null,
+      credits: b.credits != null ? b.credits : null, xp: b.xp != null ? b.xp : null, baseXp: b.baseXp != null ? b.baseXp : null, roomTypeId: b.roomTypeId != null ? b.roomTypeId : null, tier: replayTankMeta(b.tankId).tier || null, platoonSize: !me ? null : Number(me.platoonId) > 0 && Array.isArray(b.players) ? b.players.filter((p) => Number(p.platoonId) > 0 && String(p.platoonId) === String(me.platoonId) && (me.team == null || p.team == null || String(p.team) === String(me.team))).length : 1, /* DH0949D16-ZAI01 platoonId=0 — соло, размер только по ненулевому id своей команды */ freeXp: b.freeXp != null ? b.freeXp : null, platoon: me ? (me.platoonId ?? null) : null, ts: b.ts || null, accountId: b.accountId || null, assisted: b.assisted != null ? b.assisted : null, blocked: b.blocked != null ? b.blocked : null, shots: b.shots != null ? b.shots : null, hits: b.hits != null ? b.hits : null, penetrations: b.penetrations != null ? b.penetrations : null, durationSecs: b.durationSecs != null ? b.durationSecs : null, survived: typeof b.survived === 'boolean' ? b.survived : null, roomType: b.roomType || null, stream: b.stream || null, streamPending: !b.stream, streamStatus: b.stream ? 'ready' : 'pending', streamUnavailableReason: null, streamUnavailableAt: null, tankType: replayTankMeta(b.tankId).type || null,
       splashes: b.splashes != null ? b.splashes : null, victoryPointsEarned: b.victoryPointsEarned != null ? b.victoryPointsEarned : null, victoryPointsSeized: b.victoryPointsSeized != null ? b.victoryPointsSeized : null, anomalies: Array.isArray(b.anomalies) ? b.anomalies.slice() : [], warnings: Array.isArray(b.warnings) ? b.warnings.slice() : [], hitpointsLeft: b.hitpointsLeft != null ? b.hitpointsLeft : null, players: Array.isArray(b.players) ? b.players.map((p) => ({ accountId: p.accountId, name: p.nickname, nickname: p.nickname, clanTag: p.clanTag || null, tankId: p.tankId, platoonId: p.platoonId, damage: p.damage, assisted: p.assisted, blocked: p.blocked, xp: p.xp, credits: p.credits, shots: p.shots, hits: p.hits, frags: p.frags, team: p.team, rank: p.rank != null ? p.rank : null })) : [] };
     fresh.push(entry); freshEntries.add(entry);
     noteReplayMastery(b); // П23AB-BT01: степени I–III/Master своего реплея применяются (чужой отсекается внутри)
     if (!b.stream && r.hash) streamSources[r.hash] = { path: r.path || null, name: r.name || null, ownerName: b.playerName || null };
     if (r.buffer && entry.arenaId) queueStreamJob({ arenaId: entry.arenaId, hash: r.hash, buffer: r.buffer, players: entry.players, ownerName: b.playerName || null });
     // П29PY13: reconcile только свой бой и не тренировка/неизвестный тип.
-    if (store.account && entry.accountId != null && TankFilter229.replayOwnerState(entry, store.account.account_id, store.account.region) === 'own' && entry.roomTypeId !== 2 && !/(?<!не\s)(?<!не-)(?<!не)(?<!non-)(?<!non\s)(?<!non)(?<!not\s)(?:трениров|training)/i.test(entry.roomType || '') && (!newestFresh || (entry.ts || 0) > (newestFresh.ts || 0))) newestFresh = entry;
+    if (store.account && entry.accountId != null && String(entry.accountId) === String(store.account.account_id) && entry.roomTypeId !== 2 && !/(?<!не\s)(?<!не-)(?<!не)(?<!non-)(?<!non\s)(?<!non)(?<!not\s)(?:трениров|training)/i.test(entry.roomType || '') && (!newestFresh || (entry.ts || 0) > (newestFresh.ts || 0))) newestFresh = entry;
     if (fresh.length >= 500) mergeFresh();
     // Знаки: досье автора реплея — Master по всем танкам. Складываем
     // только если реплей своего аккаунта (чужой не красит свои танки).
-    if (b.masterByTank && store.account && TankFilter229.replayOwnerState(b, store.account.account_id, store.account.region) === 'own') { // П21REG
+    if (b.masterByTank && store.account && String(b.accountId) === String(store.account.account_id)) {
       if (!store.masteryByTank || typeof store.masteryByTank !== 'object') store.masteryByTank = {};
       for (const [tid, cnt] of Object.entries(b.masterByTank)) {
         if (/^\+?\d+$/.test(String(tid).trim()) && Number.isSafeInteger(Number(tid)) && Number(tid) > 0 && Number.isInteger(cnt) && cnt > 0 && (store.masteryByTank[tid]?.m !== 4)) { /* DH1146D16-ZCA06 sweep досье */
@@ -10840,7 +10841,7 @@ async function importReplaysInner(buffers, opts) {
   persistStreamSources(ReplayStream230.pruneStreamSources(streamSources, store.replayFeed));
   flushArchive();
   try {
-    if (newestFresh?.ts && store.account && newestFresh.accountId != null && TankFilter229.replayOwnerState(newestFresh, store.account.account_id, store.account.region) === 'own' && newestFresh.roomTypeId !== 2) { // П21REG пара+roomType
+    if (newestFresh?.ts && store.account && newestFresh.accountId != null && String(newestFresh.accountId) === String(store.account.account_id) && newestFresh.roomTypeId !== 2) { // П29PY13 accountId+roomType сверены
       const hist = Array.isArray(store.battleHistory) ? store.battleHistory : [];
       const apiEntry = hist.filter((h) => h && h.battles === 1 && h.at && Date.parse(h.at) >= newestFresh.ts && Date.parse(h.at) - newestFresh.ts <= 30 * 60000).sort((x, y) => Date.parse(x.at) - Date.parse(y.at))[0];
       if (apiEntry && apiEntry.replayArenaId !== newestFresh.arenaId) {
@@ -10911,15 +10912,15 @@ function replayView() {
   // Статусы потока в подписи: fill/resume мутируют записи той же ленты,
   // без этого кэш отдавал аналитику с устаревшим pending/unavailable.
   const streamSig = (() => { let p = 0; const u = {}; for (const r of feed) { if (!r || r.stream) continue; if (r.streamStatus === 'pending' || (r.streamStatus == null && r.streamPending === true)) p++; else if (r.streamStatus === 'unavailable') { const k = r.streamUnavailableReason || '?'; u[k] = (u[k] || 0) + 1; } } return p + '/' + JSON.stringify(u); })();
-  const sig = String(store.account?.account_id || '') + ':' + String(store.account?.region || '') + '|' + feed.length + '|' + (feed[0] ? (feed[0].arenaId || feed[0].ts || '') : '') + '|' + (store.session?.startedAt || '') + '|' + gameDayStr() + '|' + ((store.career?.avgDamage) || 0) + '|' + ((store.career?.xp) || 0) + '|' + (store.ocrEconomy || []).length + ':' + JSON.stringify((store.ocrEconomy || []).at(-1) || null) + '|' + (store.snapshots || []).length + ':' + ((store.snapshots || []).at(-1)?.date || '') + '|' + (store.topTanks || []).length + '|' + streamSig; // ПDH0846-BY01 содержание журнала/career.xp/snapshots в подписи
+  const sig = feed.length + '|' + (feed[0] ? (feed[0].arenaId || feed[0].ts || '') : '') + '|' + (store.session?.startedAt || '') + '|' + gameDayStr() + '|' + ((store.career?.avgDamage) || 0) + '|' + ((store.career?.xp) || 0) + '|' + (store.ocrEconomy || []).length + ':' + JSON.stringify((store.ocrEconomy || []).at(-1) || null) + '|' + (store.snapshots || []).length + ':' + ((store.snapshots || []).at(-1)?.date || '') + '|' + (store.topTanks || []).length + '|' + streamSig; // ПDH0846-BY01 содержание журнала/career.xp/snapshots в подписи
   if (replayViewCache && replayViewCache.feed === feed && replayViewCache.sig === sig) return replayViewCache.view;
-  const ownFeed = TankFilter229.ownAccountFeed(feed, store.account ? store.account.account_id : null, store.account ? store.account.region : null); // П21REG пара
+  const ownFeed = TankFilter229.ownAccountFeed(feed, store.account ? store.account.account_id : null); // П23AB-BT04: чужие реплеи не отравляют цифры владельца
   const economy = Pek228.economyModel({ replays: ownFeed, journal: (store.ocrEconomy || []).filter((e) => e && store.account && String(e.accountId) === String(store.account.account_id) && (!e.region || e.region === store.account.region)), /* П25CV-QO05 журнал только своего аккаунта */ sessionStartedAt: store.session?.startedAt ? Date.parse(store.session.startedAt) : null, today: gameDayStr(), gameDayFn: gameDayStr, snapshots: store.snapshots || [], career: store.career || null, weekFromDate: gameDayShift(gameDayStr(), -7) }); // ПЭК: сессия/день/танк/режим/фарм-рейт, баланс честно не выдумывается
   let game = null;
   if (GameFeatures) {
     try {
       game = GameFeatures.computeGameFeatures({ tankSnapshots: {}, playerTanks: {}, averagesByTank: null,
-        replayBattles: ownFeed.map((r) => ({ arenaId: r.arenaId != null ? r.arenaId : null, at: r.at != null ? r.at : null, ts: r.ts != null ? r.ts : null, roomType: r.roomType || null, roomTypeId: r.roomTypeId != null ? r.roomTypeId : null, map: r.map, mode: r.mode, result: r.result, damage: r.damage, frags: r.frags, credits: r.credits, platoon: r.platoon, tankId: r.tankId, tankName: r.tankName, date: r.date, accountId: r.accountId ?? r.account_id ?? r.ownerAccountId ?? r.owner_account_id ?? null, region: r.region ?? r.ownerRegion ?? r.owner_region ?? null, players: Array.isArray(r.players) ? r.players.map((p) => ({ accountId: p.accountId, nickname: p.name, platoonId: p.platoonId, team: p.team })) : [] })),
+        replayBattles: ownFeed.map((r) => ({ arenaId: r.arenaId != null ? r.arenaId : null, at: r.at != null ? r.at : null, ts: r.ts != null ? r.ts : null, roomType: r.roomType || null, roomTypeId: r.roomTypeId != null ? r.roomTypeId : null, map: r.map, mode: r.mode, result: r.result, damage: r.damage, frags: r.frags, credits: r.credits, platoon: r.platoon, tankId: r.tankId, tankName: r.tankName, date: r.date, accountId: r.accountId != null ? r.accountId : null, players: Array.isArray(r.players) ? r.players.map((p) => ({ accountId: p.accountId, nickname: p.name, platoonId: p.platoonId, team: p.team })) : [] })),
         accountId: store.account ? store.account.account_id : null, region: store.account ? store.account.region : null, battleHistory: [], // П28KF28 KN01 careerAvgDamage: (store.career && store.career.avgDamage) || null,
         topTanks: store.topTanks || [], masteryByTank: {}, journalDays: {}, sessionTanksToday: null,
         gameDayFn: (ms) => gameDayStr(ms), todayStr: gameDayStr() });
@@ -10927,7 +10928,7 @@ function replayView() {
   }
   // ПDH0519-AY01: поиск по всей ленте (≤600); в UI — лёгкая проекция без
   // тяжёлого stream, ник соперников для поиска сохранён.
-  const lightFeed = feed.map((r) => { const ownerState = store.account ? TankFilter229.replayOwnerState(r, store.account.account_id, store.account.region) : 'legacy'; return { arenaId: r.arenaId || null, accountId: r.accountId ?? r.account_id ?? r.ownerAccountId ?? r.owner_account_id ?? null, region: r.region ?? r.ownerRegion ?? r.owner_region ?? null, foreign: ownerState === 'foreign', ownerUnknown: ownerState === 'legacy', legacyOwner: ownerState === 'legacy' /* П21REG список и аналитика — один вердикт, legacy назван */, ts: r.ts || null, date: r.date || null, map: r.map || null, mode: r.mode || null, roomType: r.roomType || null, roomTypeId: r.roomTypeId != null ? r.roomTypeId : null, tankName: r.tankName || null, tankId: r.tankId != null ? r.tankId : null, result: r.result || null, damage: r.damage != null ? r.damage : null, frags: r.frags != null ? r.frags : null, xp: r.xp != null ? r.xp : null, credits: r.credits != null ? r.credits : null, assisted: r.assisted != null ? r.assisted : null, blocked: r.blocked != null ? r.blocked : null, shots: r.shots != null ? r.shots : null, hits: r.hits != null ? r.hits : null, penetrations: r.penetrations != null ? r.penetrations : null, durationSecs: r.durationSecs != null ? r.durationSecs : null, survived: typeof r.survived === 'boolean' ? r.survived : null, stream: r.stream ? true : null, streamPending: r.streamPending === true, streamStatus: r.streamStatus || null, streamUnavailableReason: r.streamUnavailableReason || null, players: (Array.isArray(r.players) ? r.players : []).map((pl) => ({ nickname: (pl && (pl.nickname || pl.name)) || null })) }; });
+  const lightFeed = feed.map((r) => ({ arenaId: r.arenaId || null, accountId: r.accountId != null ? r.accountId : null, foreign: !!(store.account && (r.accountId == null || String(r.accountId) !== String(store.account.account_id))), ownerUnknown: !!(store.account && r.accountId == null) /* П29PY06 неизвестный владелец — не свой */, ts: r.ts || null, date: r.date || null, map: r.map || null, mode: r.mode || null, roomType: r.roomType || null, roomTypeId: r.roomTypeId != null ? r.roomTypeId : null, tankName: r.tankName || null, tankId: r.tankId != null ? r.tankId : null, result: r.result || null, damage: r.damage != null ? r.damage : null, frags: r.frags != null ? r.frags : null, xp: r.xp != null ? r.xp : null, credits: r.credits != null ? r.credits : null, assisted: r.assisted != null ? r.assisted : null, blocked: r.blocked != null ? r.blocked : null, shots: r.shots != null ? r.shots : null, hits: r.hits != null ? r.hits : null, penetrations: r.penetrations != null ? r.penetrations : null, durationSecs: r.durationSecs != null ? r.durationSecs : null, survived: typeof r.survived === 'boolean' ? r.survived : null, stream: r.stream ? true : null, streamPending: r.streamPending === true, streamStatus: r.streamStatus || null, streamUnavailableReason: r.streamUnavailableReason || null, players: (Array.isArray(r.players) ? r.players : []).map((pl) => ({ nickname: (pl && (pl.nickname || pl.name)) || null })) }));
   const view = { feed: lightFeed, total: feed.length, gunMarks: TankFilter229.gunMarksByTank(ownFeed, 50), analytics: ReplayAnalytics229.analytics(ownFeed, { career: store.career || null, typeByTank: Object.fromEntries((store.topTanks || []).map((x) => [x.tankId, x.type])) }), economy, maps: game?.mapsModes ? game.mapsModes.maps : null, modes: game?.mapsModes ? game.mapsModes.modes : null, platoon: game?.platoon ? game.platoon : null,
     note: 'Карты, режимы, взвод и кредиты — только из импортированных реплеев .wotbreplay. Сервер их не отдаёт.' };
   replayViewCache = { feed, sig, view };
@@ -12094,7 +12095,7 @@ async function wgLogout() {
   setStoreField('tournaments', null); /* П25CJ-PI01 */ setStoreField('clanStats', null); setStoreField('masteryByTank', {}); setStoreField('medalsFull', null);
   setStoreField('careerFloor', null); setStoreField('serverSnapshots', null); setStoreField('lastServerSnapsFetchAt', null); setStoreField('serverSnapsStatus', null); setStoreField('cmpSnapshots', {}); // ID05-230
   setStoreField('celebrated', {}); setStoreField('maxBattleDamage', null); setStoreField('maxBattleFrags', null);
-  setStoreField('maxBattleXp', null); setStoreField('lastBattleTime', null); setStoreField('sessionTanksBase', null); setStoreField('sessionSnapshot', null); /* П29RC29-RC01 */ setStoreField('lastMasteryDiag', null); setStoreField('lastMasteryDiagCache', null); /* П26DL-230 */ for (const __f of ['achMeta', 'achSections', 'achMetaRegion', 'achMetaAt', 'achMetaLang', 'achSectionsRegion', 'achSectionsAt', 'achSectionsLang', 'achSectionsFailKey', 'achSectionsFailUntil']) setStoreField(__f, null); setStoreField('accountScopedOwnerId', null); setStoreField('accountScopedOwnerRegion', null); setStoreField('accountScopedQuarantine232', null); /* П21UNM232 явная очистка чистит и карантин */ /* DH1829D16-ZGP10 logout как clear-account */
+  setStoreField('maxBattleXp', null); setStoreField('lastBattleTime', null); setStoreField('sessionTanksBase', null); setStoreField('sessionSnapshot', null); /* П29RC29-RC01 */ setStoreField('lastMasteryDiag', null); setStoreField('lastMasteryDiagCache', null); /* П26DL-230 */ for (const __f of ['achMeta', 'achSections', 'achMetaRegion', 'achMetaAt', 'achMetaLang', 'achSectionsRegion', 'achSectionsAt', 'achSectionsLang', 'achSectionsFailKey', 'achSectionsFailUntil']) setStoreField(__f, null); setStoreField('accountScopedOwnerId', null); setStoreField('accountScopedOwnerRegion', null); /* DH1829D16-ZGP10 logout как clear-account */
   store.settings.nickname = '';
   store.settings.accountId = null;
   store.settings.questsUnlocked = {}; // П24AB: зеркало прежнего аккаунта не живёт без владельца
@@ -13617,7 +13618,7 @@ async function downloadAndInstallUpdateInner() {
   // (П24AT-LH05) — второй установщик повторный клик не запускает.
   // ПBN9a: уже скачанный установщик не обходит свежие гейты — rollout
   // stop и подпись канала проверяются перед установкой из кэша загрузки.
-  const downloadedRollout = updateDownloaded && store.rolloutState ? Automation.rolloutDecision(store.rolloutState) : null;
+  const downloadedRollout = updateDownloaded && store.rolloutState ? Automation.rolloutDecisionForTarget(store.rolloutState, upd.version) : null;
   if (downloadedRollout && downloadedRollout.action === 'stop') return failAttempt('Обновление остановлено: канареечный rollout зафиксировал проблемы у этой версии (' + (downloadedRollout.reasons || []).join('; ') + '). Установка возобновится после исправления.', 'rollout-stop', 'rollout-stop', 'failed');
   const downloadedSig = updateDownloaded ? await verifyChannelSignature() : null;
   if (downloadedSig) recordUpdateAttempt({ phase: downloadedSig.ok ? 'checking' : 'failed', signatureOk: downloadedSig.skipped ? null : downloadedSig.ok === true, errorCode: downloadedSig.ok ? null : 'signature-failed', errorMessage: downloadedSig.ok ? '' : downloadedSig.message, detail: downloadedSig.skipped ? 'Подпись канала не доказана: проверка пропущена.' : 'Подпись канала проверена.' });
@@ -13659,7 +13660,7 @@ async function downloadAndInstallUpdateInner() {
   if (!deltaAllowHttp() && !isAllowedDownloadUrl(upd.downloadUrl)) return failAttempt('Адрес установщика в канале вне GitHub-канала — скачивание остановлено для безопасности.', 'foreign-host', null, 'failed');
   if (!deltaAllowHttp() && !OtaMax230.channelAssetMatchesVersion(upd.downloadUrl, upd.version)) return failAttempt('Версия канала не совпадает с именем файла установщика — скачивание остановлено для безопасности. Обратитесь к разработчику.', 'asset-version-mismatch', null, 'failed'); // AT01-230
   // ПJ-АПД230: rollout stop (краш-кластер) гейтит и ручное скачивание.
-  const rollout = store.rolloutState ? Automation.rolloutDecision(store.rolloutState) : null;
+  const rollout = store.rolloutState ? Automation.rolloutDecisionForTarget(store.rolloutState, upd.version) : null;
   if (rollout && rollout.action === 'stop') return failAttempt('Обновление остановлено: канареечный rollout зафиксировал проблемы у этой версии (' + (rollout.reasons || []).join('; ') + '). Скачивание возобновится после исправления.', 'rollout-stop', 'rollout-stop', 'failed');
   const updPlan = wiring230().updatePlan(true); if (updPlan.action === 'blocked') return failAttempt(updPlan.message, updPlan.reason || 'update-plan-blocked', updPlan.reason, 'failed'); // п.104: место на диске до скачивания (ручное действие игра/лимит не блокируют)
   // 2.2.5 (п.288) + 2.2.6: подпись канала Ed25519 — fail closed при
@@ -21498,7 +21499,7 @@ ipcMain.handle('search-clans', async (_e, q, region) => searchClansCoalesced(typ
 });
 ipcMain.handle('clan-members', async (_e, clanId, region) => clanMembers(clanId, (region == null || region === '' ? store.settings.region || 'eu' : region) /* DH2319D16-ZKJ02 falsy-регион не тихий EU */));
 ipcMain.handle('select-account', async (_e, id, nickname, region) => selectAccount(id, nickname, region));
-ipcMain.handle('clear-account', () => { setReplayImportCancelRequested(); Resilience230.resetCopyRegistry230(); /* DH0949D16-ZAI06 cancelRequested до очистки ленты */ hideBattleToast(); closeAllAccountToastsZAK(); /* ПDH0959D16-ZAK08 clear-account закрывает живые тосты прежнего */ /* DH0944D16-ZAC03 */ pendingCelebrations = []; toastPreliminaryShown = null; /* П26EC-UA05 */ setStoreField('tournaments', null); setStoreField('playlist', null); /* П25CJ-PI01 + П25CV-QO06 */ for (const __f of ['achMeta', 'achSections', 'achMetaRegion', 'achMetaAt', 'achMetaLang', 'achSectionsRegion', 'achSectionsAt', 'achSectionsLang', 'achSectionsFailKey', 'achSectionsFailUntil']) setStoreField(__f, null); setStoreField('sessionSnapshot', null); setStoreField('accountScopedOwnerId', null); setStoreField('accountScopedOwnerRegion', null); setStoreField('accountScopedQuarantine232', null); /* П21UNM232 явная очистка чистит и карантин */ /* DH1829D16-ZGP10 clear-account чистит все account-bound секции и метку владельца */ accountGen++; sessionGen++; topTanksGen++; /* П24AS-LF01: выбор в полёте не воскрешает сброшенный аккаунт */ /* ПAL-CW03: scoped-поля прежнего аккаунта целиком */ setStoreField('clanStats', null); setStoreField('masteryByTank', {}); setStoreField('medalsFull', null); setStoreField('careerFloor', null); setStoreField('serverSnapshots', null); setStoreField('lastServerSnapsFetchAt', null); setStoreField('serverSnapsStatus', null); setStoreField('cmpSnapshots', {}); setStoreField('dailyBase', null); /* ID05-230 */ setStoreField('dailyGoals', { targetBattles: 0, targetWinrate: 0 }); setStoreField('celebrated', {}); setStoreField('maxBattleDamage', null); setStoreField('maxBattleFrags', null); setStoreField('maxBattleXp', null); setStoreField('aiAnalysis', null); setStoreField('aiAnalysisError', null); setStoreField('aiSessionAnalysis', null); setStoreField('aiSessionError', null); setStoreField('aiAccountAnalysis', null); setStoreField('aiAccountError', null); setStoreField('aiCoach', null); setStoreField('aiTankAnalysis', null); setStoreField('aiTankError', null); resetAiSessionWatcher(); setStoreField('lastBattleTime', null); /* П23BH-FF02/FF03 как logout/reset-session */ setStoreField('sessionTanksBase', null); setStoreField('lastMasteryDiag', null); setStoreField('lastMasteryDiagCache', null); /* П26DL-230 */ store.settings.nickname = ''; store.settings.accountId = null; for (const __f of ['battleHistory', 'snapshots', 'tankSnapshots', 'watchlist', 'goals', 'replayFeed', 'replayArchive', 'replayQuarantine', 'achievements', 'sessionArchive', 'seasonArchive', 'ocrEconomy', 'masteryContradictions', 'preliminaryBattles']) /* П28KC28-KN02 */ /* П25CV-QO05/QO06 */ /* П23AQ-DM04 */ setStoreField(__f, __f === 'tankSnapshots' ? {} : __f === 'achievements' ? null : []); setStoreField('replayStreamSources', {}); /* DH0904-DB03: пути и ник прежнего владельца не остаются, как в logout */ setStoreField('snapshotsByAccount', {}); setStoreField('masterySnapshots', {}); setStoreField('replayMasteryByTank', {}); setStoreField('replayMasteryMeta', null); /* П23AB-BT05 */ setStoreField('lastBattle', null); setStoreField('account', null); /* AC: как wgLogout */ setStoreField('career', null); setStoreField('topTanks', []); topTanksAttempted = false; topTanksError = null; setStoreField('tracking', null); trackingView = null; setStoreField('duo', null); duoView = null; setStoreField('period', 'all'); setStoreField('customPeriod', null); /* П28KC28-KN02 */ setStoreField('session', { startedAt: new Date().toISOString(), gameDay: gameDayStr(), baseBattles: null, baseDamage: null, baseWins: null, ...sessionMetricBase(null), battles: 0, damage: 0, wins: 0 }); setStoreField('sessionBattles', []); resetWatchlistView(); /* П23AT-DU02 */ store.settings.questsUnlocked = {}; pendingCelebrations = []; /* П24AB */ saveStore(); flushSaveStoreSync(); broadcast(); return !storePrimarySaveError(); });
+ipcMain.handle('clear-account', () => { setReplayImportCancelRequested(); Resilience230.resetCopyRegistry230(); /* DH0949D16-ZAI06 cancelRequested до очистки ленты */ hideBattleToast(); closeAllAccountToastsZAK(); /* ПDH0959D16-ZAK08 clear-account закрывает живые тосты прежнего */ /* DH0944D16-ZAC03 */ pendingCelebrations = []; toastPreliminaryShown = null; /* П26EC-UA05 */ setStoreField('tournaments', null); setStoreField('playlist', null); /* П25CJ-PI01 + П25CV-QO06 */ for (const __f of ['achMeta', 'achSections', 'achMetaRegion', 'achMetaAt', 'achMetaLang', 'achSectionsRegion', 'achSectionsAt', 'achSectionsLang', 'achSectionsFailKey', 'achSectionsFailUntil']) setStoreField(__f, null); setStoreField('sessionSnapshot', null); setStoreField('accountScopedOwnerId', null); setStoreField('accountScopedOwnerRegion', null); /* DH1829D16-ZGP10 clear-account чистит все account-bound секции и метку владельца */ accountGen++; sessionGen++; topTanksGen++; /* П24AS-LF01: выбор в полёте не воскрешает сброшенный аккаунт */ /* ПAL-CW03: scoped-поля прежнего аккаунта целиком */ setStoreField('clanStats', null); setStoreField('masteryByTank', {}); setStoreField('medalsFull', null); setStoreField('careerFloor', null); setStoreField('serverSnapshots', null); setStoreField('lastServerSnapsFetchAt', null); setStoreField('serverSnapsStatus', null); setStoreField('cmpSnapshots', {}); setStoreField('dailyBase', null); /* ID05-230 */ setStoreField('dailyGoals', { targetBattles: 0, targetWinrate: 0 }); setStoreField('celebrated', {}); setStoreField('maxBattleDamage', null); setStoreField('maxBattleFrags', null); setStoreField('maxBattleXp', null); setStoreField('aiAnalysis', null); setStoreField('aiAnalysisError', null); setStoreField('aiSessionAnalysis', null); setStoreField('aiSessionError', null); setStoreField('aiAccountAnalysis', null); setStoreField('aiAccountError', null); setStoreField('aiCoach', null); setStoreField('aiTankAnalysis', null); setStoreField('aiTankError', null); resetAiSessionWatcher(); setStoreField('lastBattleTime', null); /* П23BH-FF02/FF03 как logout/reset-session */ setStoreField('sessionTanksBase', null); setStoreField('lastMasteryDiag', null); setStoreField('lastMasteryDiagCache', null); /* П26DL-230 */ store.settings.nickname = ''; store.settings.accountId = null; for (const __f of ['battleHistory', 'snapshots', 'tankSnapshots', 'watchlist', 'goals', 'replayFeed', 'replayArchive', 'replayQuarantine', 'achievements', 'sessionArchive', 'seasonArchive', 'ocrEconomy', 'masteryContradictions', 'preliminaryBattles']) /* П28KC28-KN02 */ /* П25CV-QO05/QO06 */ /* П23AQ-DM04 */ setStoreField(__f, __f === 'tankSnapshots' ? {} : __f === 'achievements' ? null : []); setStoreField('replayStreamSources', {}); /* DH0904-DB03: пути и ник прежнего владельца не остаются, как в logout */ setStoreField('snapshotsByAccount', {}); setStoreField('masterySnapshots', {}); setStoreField('replayMasteryByTank', {}); setStoreField('replayMasteryMeta', null); /* П23AB-BT05 */ setStoreField('lastBattle', null); setStoreField('account', null); /* AC: как wgLogout */ setStoreField('career', null); setStoreField('topTanks', []); topTanksAttempted = false; topTanksError = null; setStoreField('tracking', null); trackingView = null; setStoreField('duo', null); duoView = null; setStoreField('period', 'all'); setStoreField('customPeriod', null); /* П28KC28-KN02 */ setStoreField('session', { startedAt: new Date().toISOString(), gameDay: gameDayStr(), baseBattles: null, baseDamage: null, baseWins: null, ...sessionMetricBase(null), battles: 0, damage: 0, wins: 0 }); setStoreField('sessionBattles', []); resetWatchlistView(); /* П23AT-DU02 */ store.settings.questsUnlocked = {}; pendingCelebrations = []; /* П24AB */ saveStore(); flushSaveStoreSync(); broadcast(); return !storePrimarySaveError(); });
 ipcMain.handle('set-mode', (_e, m) => { if (m !== 'regular' && m !== 'rated') return false; setStoreField('mode', m); setStoreField('period', 'all'); saveStore(); broadcast(); return true; });
 ipcMain.handle('set-period', (_e, p) => { if (!['session', 'today', 'week', 'month', 'days60', 'days90', 'year', 'custom', 'all'].includes(p)) return false; setStoreField('period', p); saveStore(); broadcast(); return true; }); // MAXB1-230: паритет периодов с сайтом
 // 2.2.5 (п.70/56/14/191): произвольный период, Recent N, карточка танка, энциклопедия.
@@ -22036,7 +22037,7 @@ ipcMain.handle('save-settings', async (_e, s) => {
       setStoreField('dailyBase', null); setStoreField('aiAnalysis', null); setStoreField('aiAnalysisError', null); setStoreField('aiSessionAnalysis', null); setStoreField('aiSessionError', null); setStoreField('aiAccountAnalysis', null); setStoreField('aiAccountError', null); setStoreField('aiCoach', null); setStoreField('aiTankAnalysis', null); setStoreField('aiTankError', null); resetAiSessionWatcher(); // П23BH-FF03 смена ключа
       store.settings.nickname = ''; setStoreField('wgAuth', null);
       // П29RC29-RC02: смена ключа — полный сброс прежнего аккаунта, как clear-account.
-      accountGen++; sessionGen++; topTanksGen++; hideBattleToast(); pendingCelebrations = []; toastPreliminaryShown = null; closeAllAccountToastsZAK(); store.settings.accountId = null; /* ПDH0959D16-ZAK08 смена ключа закрывает живые тосты прежнего */ store.settings.questsUnlocked = {}; setStoreField('accountScopedOwnerId', null); setStoreField('accountScopedOwnerRegion', null); setStoreField('accountScopedQuarantine232', null); /* П21UNM232 явная очистка чистит и карантин */
+      accountGen++; sessionGen++; topTanksGen++; hideBattleToast(); pendingCelebrations = []; toastPreliminaryShown = null; closeAllAccountToastsZAK(); store.settings.accountId = null; /* ПDH0959D16-ZAK08 смена ключа закрывает живые тосты прежнего */ store.settings.questsUnlocked = {}; setStoreField('accountScopedOwnerId', null); setStoreField('accountScopedOwnerRegion', null);
       for (const __f of ['battleHistory', 'snapshots', 'watchlist', 'goals', 'replayFeed', 'replayArchive', 'replayQuarantine', 'sessionArchive', 'seasonArchive', 'ocrEconomy', 'masteryContradictions', 'preliminaryBattles']) setStoreField(__f, []);
       for (const __f of ['tankSnapshots', 'masterySnapshots', 'masteryByTank', 'replayMasteryByTank', 'replayStreamSources', 'celebrated']) setStoreField(__f, {});
       for (const __f of ['achievements', 'achMeta', 'achSections', 'achMetaRegion', 'achMetaAt', 'achMetaLang', 'achSectionsRegion', 'achSectionsAt', 'achSectionsLang', 'achSectionsFailKey', 'achSectionsFailUntil', 'medalsFull', 'clanStats', 'careerFloor', 'serverSnapshots', 'cmpSnapshots', 'tournaments', 'playlist', 'replayMasteryMeta', 'sessionSnapshot', 'sessionTanksBase', 'lastMasteryDiag', 'lastMasteryDiagCache', 'customPeriod', 'maxBattleDamage', 'maxBattleFrags', 'maxBattleXp']) setStoreField(__f, null); /* DH1829D16-ZGP10 смена ключа как clear-account */
@@ -22350,7 +22351,7 @@ ipcMain.handle('save-goal', (_e, g0) => { const g = normalizeGoal(g0); if (!g) r
   // ПDH0846-BX10 + П28NH28DH NH04: смена target/metric снимает фактический
   // канонический claim (все legacy-варианты) и отложенный тост цели.
   const goalChangedNH = !!(prevGoal && (prevGoal.target !== g.target || String(prevGoal.metric).toLowerCase() !== String(g.metric).toLowerCase()));
-  if (goalChangedNH && store.celebrated && typeof store.celebrated === 'object') { Celebrate.unclaimCelebration(store.celebrated, 'goal', Celebrate.ownerCelebrationKey(store.account?.account_id, store.account?.region, 'goal:' + g.id)) /* П21UNM232 */; pendingCelebrations = pendingCelebrations.filter((i) => !(i.kind === 'goal' && Celebrate.canonicalKeyPart(i.key) === Celebrate.canonicalKeyPart('goal:' + g.id))); }
+  if (goalChangedNH && store.celebrated && typeof store.celebrated === 'object') { Celebrate.unclaimCelebration(store.celebrated, 'goal', 'goal:' + g.id); pendingCelebrations = pendingCelebrations.filter((i) => !(i.kind === 'goal' && Celebrate.canonicalKeyPart(i.key) === Celebrate.canonicalKeyPart('goal:' + g.id))); }
   const isNewGoal = !(store.goals || []).some((x) => x && String(x.id) === String(g.id));
   if (isNewGoal && existing.length >= MAX_GOALS) return false;
   setStoreField('goals', existing.slice(0, MAX_GOALS - 1));
@@ -22358,7 +22359,7 @@ ipcMain.handle('save-goal', (_e, g0) => { const g = normalizeGoal(g0); if (!g) r
 });
 ipcMain.handle('delete-goal', (_e, id) => { // 2.2.3: удаление цели из UI
   setStoreField('goals', (store.goals || []).filter((x) => !x || String(x.id) !== String(id)));
-  if (store.celebrated && typeof store.celebrated === 'object') Celebrate.unclaimCelebration(store.celebrated, 'goal', Celebrate.ownerCelebrationKey(store.account?.account_id, store.account?.region, 'goal:' + id)) /* П21UNM232 */; pendingCelebrations = pendingCelebrations.filter((i) => !(i.kind === 'goal' && Celebrate.canonicalKeyPart(i.key) === Celebrate.canonicalKeyPart('goal:' + id))); // ПDH0846-BX10 + П28NH28DH NH04 фактический claim и отложенный тост сняты
+  if (store.celebrated && typeof store.celebrated === 'object') Celebrate.unclaimCelebration(store.celebrated, 'goal', 'goal:' + id); pendingCelebrations = pendingCelebrations.filter((i) => !(i.kind === 'goal' && Celebrate.canonicalKeyPart(i.key) === Celebrate.canonicalKeyPart('goal:' + id))); // ПDH0846-BX10 + П28NH28DH NH04 фактический claim и отложенный тост сняты
   saveStore(); broadcast(); return true;
 });
 ipcMain.handle('start-tracking', async () => startTracking());

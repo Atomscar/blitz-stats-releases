@@ -969,6 +969,11 @@ jobs:
           # кладём поверх версии из main (канал не указывал в пустоту,
           # потому что релиз уже существует — см. шаги выше).
           cp "channel-artifact/latest.yml" latest.yml
+          # flags-reset: стоп канарейки чужой/legacy-версии не блокирует
+          # публикуемую: в том же коммите канала flags сбрасываются на
+          # 100% для новой версии (стоп именно этой версии сохраняется).
+          node -e "const fs=require('fs');const v=process.argv[1];try{const d=JSON.parse(fs.readFileSync('flags.json','utf8'));if(d.rollout&&d.rollout.version!==v){d.rollout={currentPct:100,version:v};fs.writeFileSync('flags.json',JSON.stringify(d,null,2)+'\n');console.log('flags.json: стоп чужой версии сброшен для '+v)}else{console.log('flags.json: стоп этой версии или нет rollout — без изменений')}}catch(e){console.log('flags.json не прочитан, канал не блокируем: '+e.message)}" "$V"
+          git add flags.json
           # Ф57-K: latest-linux.yml — archived-заглушка из артефакта;
           # fallback без артефакта — та же заглушка, НЕ копия
           # Windows latest.yml (Setup.exe в Linux-канале запрещён).

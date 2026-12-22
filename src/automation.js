@@ -1,5 +1,4 @@
-// automation.js — ПА 2.2.8 + ПА2 2.2.9: «автоматизация всех ответов,
-// Секреты сюда не попадают (scrub — diagnostics.js).
+// automation.js — ПА 2.2.8 + ПА2 2.2.9: «автоматизация всех ответов»; секреты сюда не попадают (scrub — diagnostics.js).
 const Diagnostics = require('./diagnostics.js');
 const {
   safeProp,
@@ -11,12 +10,13 @@ const {
   ROLLOUT_UPDATE_ERROR_RATE_STOP,
   ROLLOUT_UPDATE_MIN_ATTEMPTS,
   rolloutDecision,
+  rolloutDecisionForTarget,
+  ROLLOUT_STATE_TTL_MS,
   FEATURE_FLAG_REGISTRY,
   SAFE_MODE_DISABLED_FLAGS,
   safeModePlan,
 } = require('./automation-release.js'); // распил порция 11: §4–6 + safeProp/deepFreeze
-// HM22/HM23-230: эхо чужого title/id — через scrub: 'token X' и
-// 'token-X' не несут секрет в статус/лог (Diagnostics ловит только :=).
+// HM22/HM23-230: эхо чужого title/id — через scrub, секрет в статус/лог не несёт.
 function scrubLabeled(text) {
   return String(text)
     .replace(
@@ -254,7 +254,6 @@ const CHECK_CLASS = Object.freeze({
   anomalies: 'api',
   'wg-fields': 'api',
 });
-// Тяжесть класса для headline (ПА2): порядок проверок не решает.
 const CLASS_SEVERITY = Object.freeze({
   integrity: 0,
   crash: 1,
@@ -266,9 +265,7 @@ const CLASS_SEVERITY = Object.freeze({
   unknown: 7,
 }); // ПDO12-230
 
-// Триаж по результатам самодиагностики: только warn/fail, fail раньше
-// warn, дубли классов схлопываются (один класс — одна строка с
-// проверками). headline — главная проблема для баннера/экрана.
+// Триаж: только warn/fail, fail раньше warn, дубли классов схлопываются.
 function triageDiagnostics(checks) {
   // FM12/FM14-230: вход нормализуется один раз безопасными чтениями:
   // бросающий геттер detail/id/status не абортит триаж, а id в отчёте
@@ -626,6 +623,8 @@ module.exports = Object.freeze({
   ROLLOUT_UPDATE_ERROR_RATE_STOP,
   ROLLOUT_UPDATE_MIN_ATTEMPTS,
   rolloutDecision,
+  rolloutDecisionForTarget,
+  ROLLOUT_STATE_TTL_MS,
   FEATURE_FLAG_REGISTRY,
   SAFE_MODE_DISABLED_FLAGS,
   safeModePlan,

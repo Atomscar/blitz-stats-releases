@@ -1,5 +1,5 @@
 // wiring230.js — 2.3.0: проводка готовых модулей session230/coach230/
-// biome-ignore-all format: уплотнено (лимит строк модуля)
+// health230/session-state + пакетов П4/П8 в main одним сервисом, чтобы
 // main.js не рос (ratchet): payload для рендерера, диагностика,
 // OBS-оверлей (старт/стоп по настройке), автомат состояний сессии,
 // история здоровья по дням, план обновления вокруг игры.
@@ -130,7 +130,7 @@ function createWiring230(deps) {
     let rollout = null;
     try {
       rollout = isObj(safeGet(s, 'rolloutState'))
-        ? Automation.rolloutDecision(safeGet(s, 'rolloutState'))
+        ? Automation.rolloutDecisionForTarget(safeGet(s, 'rolloutState'), safeGet(upd, 'version'))
         : null;
     } catch (e) {
       if (globalThis.__blitzNoteSwallowed) globalThis.__blitzNoteSwallowed(e);
@@ -175,8 +175,10 @@ function createWiring230(deps) {
     const feed = Array.isArray(safeGet(s, 'replayFeed')) ? safeGet(s, 'replayFeed') : [];
     // RI02-0026: сводка и сверка — только свой аккаунт и своя сессия,
     // как остальные потребители ленты (CA08-230/П23AB-BT04).
-    const accountId = isObj(safeGet(s, 'account')) ? safeGet(safeGet(s, 'account'), 'account_id') : null;
-    const ownFeed = TankFilter229.ownAccountFeed(feed, accountId, isObj(safeGet(s, 'account')) ? safeGet(safeGet(s, 'account'), 'region') : null); // П21REG пара
+    const accountId = isObj(safeGet(s, 'account'))
+      ? safeGet(safeGet(s, 'account'), 'account_id')
+      : null;
+    const ownFeed = TankFilter229.ownAccountFeed(feed, accountId);
     const sessionStartedMs = timeMs(
       safeGet(isObj(safeGet(s, 'session')) ? safeGet(s, 'session') : {}, 'startedAt'),
     );
@@ -571,20 +573,27 @@ function createWiring230(deps) {
         log('[card-ipc] ' + name + ': ' + scrubErrorText(e));
       }
     };
-    registerChannel('session-card-png', async (_e, opts) => {
-      let data;
+    // Ф38-A дедуп: EO22 провайдер данных бросает — {ok:false}, не reject IPC.
+    const cardDataOrFail = (get) => {
       try {
-        data = cardDeps.sessionCardData();
+        return { ok: true, data: get() };
       } catch (err) {
-        // EO22: провайдер данных бросает — {ok:false}, не reject IPC.
         return {
           ok: false,
-          reason: 'card-data-failed',
-          message: err?.code
-            ? exportWriteErrorMessage(err)
-            : 'Не удалось сделать карточку: ' + scrubErrorText(err), // П26EM-VF09
+          result: {
+            ok: false,
+            reason: 'card-data-failed',
+            message: err?.code
+              ? exportWriteErrorMessage(err)
+              : 'Не удалось сделать карточку: ' + scrubErrorText(err), // П26EM-VF09
+          },
         };
       }
+    };
+    registerChannel('session-card-png', async (_e, opts) => {
+      const got = cardDataOrFail(() => cardDeps.sessionCardData());
+      if (!got.ok) return got.result;
+      const data = got.data;
       return deliver(
         opts,
         data,
@@ -595,18 +604,9 @@ function createWiring230(deps) {
       );
     });
     registerChannel('account-card-png', async (_e, opts) => {
-      let data;
-      try {
-        data = cardDeps.accountCardData();
-      } catch (err) {
-        return {
-          ok: false,
-          reason: 'card-data-failed',
-          message: err?.code
-            ? exportWriteErrorMessage(err)
-            : 'Не удалось сделать карточку: ' + scrubErrorText(err), // П26EM-VF09
-        };
-      }
+      const got = cardDataOrFail(() => cardDeps.accountCardData());
+      if (!got.ok) return got.result;
+      const data = got.data;
       return deliver(
         opts,
         data,

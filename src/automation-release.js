@@ -256,6 +256,44 @@ function rolloutDecision(input) {
   return { action: 'advance', currentPct: current, nextPct, reasons: [] };
 }
 
+// Стоп канарейки привязан к версии и сроку: flags.json несёт
+// rollout.version (остановленная версия) и rollout.expiresAt;
+// сохранённое состояние клиент штампует fetchedAt (TTL как у кэша
+// флагов, 7 дней). Стоп чужой версии, истёкший стоп и протухшее
+// сохранённое состояние новую версию НЕ гейтят: авторитетная
+// остановка версии — подписанный stagingPercentage в latest.yml,
+// flags-стоп вторичен и не должен жить вечно при недоступном канале.
+const ROLLOUT_STATE_TTL_MS = 7 * 24 * 3600 * 1000;
+function rolloutDecisionForTarget(state, targetVersion, nowMs) {
+  if (!state || typeof state !== 'object') return null;
+  const now = typeof nowMs === 'number' && Number.isFinite(nowMs) ? nowMs : Date.now();
+  const ver = safeProp(state, 'version');
+  const target = typeof targetVersion === 'string' ? targetVersion.trim() : '';
+  if (
+    typeof ver === 'string' &&
+    /^\d+\.\d+\.\d+$/.test(ver.trim()) &&
+    target &&
+    ver.trim() !== target
+  )
+    return null;
+  const expiresAt = safeProp(state, 'expiresAt');
+  if (expiresAt != null) {
+    const expMs = typeof expiresAt === 'string' ? Date.parse(expiresAt) : NaN;
+    if (!Number.isFinite(expMs) || now > expMs) return null;
+  }
+  const fetchedAt = safeProp(state, 'fetchedAt');
+  if (fetchedAt != null) {
+    const fetchedMs = typeof fetchedAt === 'string' ? Date.parse(fetchedAt) : NaN;
+    if (
+      !Number.isFinite(fetchedMs) ||
+      now - fetchedMs < 0 ||
+      now - fetchedMs > ROLLOUT_STATE_TTL_MS
+    )
+      return null;
+  }
+  return rolloutDecision(state);
+}
+
 // ---------- 5. Kill-switch флаги: реестр сырых/рискованных фич ----------
 // Сырая фича по умолчанию ВЫКЛ, выпущенная ВКЛ, но флаг false убивает её без релиза.
 // Офлайн — кэш или FLAG_DEFAULTS (сверяет тест); удаление — после 2 стабильных релизов.
@@ -370,6 +408,8 @@ module.exports = Object.freeze({
   ROLLOUT_UPDATE_ERROR_RATE_STOP,
   ROLLOUT_UPDATE_MIN_ATTEMPTS,
   rolloutDecision,
+  rolloutDecisionForTarget,
+  ROLLOUT_STATE_TTL_MS,
   FEATURE_FLAG_REGISTRY,
   SAFE_MODE_DISABLED_FLAGS,
   safeModePlan,

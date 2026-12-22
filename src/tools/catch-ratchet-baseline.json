@@ -526,12 +526,12 @@
       "empty": 0,
       "promiseEmpty": 0
     },
-    "ota-max230.js": {
+    "ota-launch231.js": {
       "commentOnly": 0,
       "empty": 0,
       "promiseEmpty": 0
     },
-    "ota-launch231.js": {
+    "ota-max230.js": {
       "commentOnly": 0,
       "empty": 0,
       "promiseEmpty": 0
@@ -1017,6 +1017,11 @@
       "promiseEmpty": 0
     },
     "section-a-core.js": {
+      "commentOnly": 0,
+      "empty": 0,
+      "promiseEmpty": 0
+    },
+    "section-a-i18n2-230.js": {
       "commentOnly": 0,
       "empty": 0,
       "promiseEmpty": 0
