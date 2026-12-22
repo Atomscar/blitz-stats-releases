@@ -319,6 +319,7 @@ Var InstallerLogMsg
 Var InstallerAdmin ; Ф56W: IsUserAnAdmin в стартовой строке лога
 Var StagingPhase ; Ф56W: поименная фаза staging для fv_copy_failed
 Var SwapPhase ; Ф56Z: поименная фаза swap для fv_swap_failed/fv_swap_rollback
+Var RollbackOutcome ; поименный итог RollbackSwap: backup-restored/backup-kept/no-backup-removed/failed-*
 !macro InstallerLogLine LABEL TEXT
   StrCpy $InstallerLogMsg "${TEXT}"
   DetailPrint "$InstallerLogMsg"
@@ -2590,6 +2591,32 @@ LangString MsgBackupLeft ${LANG_UKRAINIAN} "У папці $BackupDir залиш�
 LangString MsgBackupForeign ${LANG_RUSSIAN} "Папка $BackupDir уже существует и не является backup Blitz Stats. Установка отменена."
 LangString MsgBackupForeign ${LANG_ENGLISH} "Folder $BackupDir already exists and is not a Blitz Stats backup folder. Install cancelled."
 LangString MsgBackupForeign ${LANG_UKRAINIAN} "Папка $BackupDir вже існує і не є backup Blitz Stats. Встановлення скасовано." ; П29PS29-PS07
+; Честный откат: сообщение называет, где прежняя версия и что делать,
+; поименно на каждом пути (swap, восстановление backup, RollbackSwap).
+LangString MsgPrevRestored ${LANG_RUSSIAN} "Установка не завершена. Прежняя версия возвращена в папку $INSTDIR."
+LangString MsgPrevRestored ${LANG_ENGLISH} "The installation did not finish. The previous version has been restored into $INSTDIR."
+LangString MsgPrevRestored ${LANG_UKRAINIAN} "Встановлення не завершено. Попередню версію повернено до папки $INSTDIR."
+LangString MsgSwapRollbackBackupKept ${LANG_RUSSIAN} "Обновление не завершено: новую папку не удалось поставить на место, а прежнюю версию не удалось вернуть автоматически. Прежняя версия целиком сохранена в папке $BackupDir; папки установки $INSTDIR сейчас нет. Не удаляйте $BackupDir. Запустите установщик ещё раз: он сначала вернёт прежнюю версию в $INSTDIR."
+LangString MsgSwapRollbackBackupKept ${LANG_ENGLISH} "The update did not finish: the new folder could not be put in place, and the previous version could not be restored automatically. The previous version is kept whole in $BackupDir; the install folder $INSTDIR does not exist right now. Do not delete $BackupDir. Run setup again: it will first restore the previous version into $INSTDIR."
+LangString MsgSwapRollbackBackupKept ${LANG_UKRAINIAN} "Оновлення не завершено: нову папку не вдалося поставити на місце, а попередню версію не вдалося повернути автоматично. Попередню версію цілком збережено в папці $BackupDir; папки встановлення $INSTDIR зараз немає. Не видаляйте $BackupDir. Запустіть встановлювач ще раз: він спочатку поверне попередню версію до $INSTDIR."
+LangString MsgBackupRestoreFailed ${LANG_RUSSIAN} "Прежнюю версию не удалось вернуть из папки $BackupDir в $INSTDIR. Прежняя версия целиком сохранена в $BackupDir, не удаляйте эту папку. Закройте программы, которые могут держать её файлы, и запустите установщик ещё раз: он повторит восстановление прежней версии."
+LangString MsgBackupRestoreFailed ${LANG_ENGLISH} "The previous version could not be restored from $BackupDir into $INSTDIR. The previous version is kept whole in $BackupDir; do not delete that folder. Close programs that may hold its files and run setup again: it will retry restoring the previous version."
+LangString MsgBackupRestoreFailed ${LANG_UKRAINIAN} "Попередню версію не вдалося повернути з папки $BackupDir до $INSTDIR. Попередню версію цілком збережено в $BackupDir, не видаляйте цю папку. Закрийте програми, які можуть тримати її файли, і запустіть встановлювач ще раз: він повторить відновлення попередньої версії."
+LangString MsgSwapFailedPrevKept ${LANG_RUSSIAN} "Установка не завершена: не удалось начать замену папки установки. Прежняя версия сохранена в папке $INSTDIR и не перемещалась. Запустите установщик ещё раз."
+LangString MsgSwapFailedPrevKept ${LANG_ENGLISH} "The installation did not finish: replacing the install folder could not be started. The previous version is kept in $INSTDIR and was not moved. Run setup again."
+LangString MsgSwapFailedPrevKept ${LANG_UKRAINIAN} "Встановлення не завершено: не вдалося розпочати заміну папки встановлення. Попередню версію збережено в папці $INSTDIR, її не переміщували. Запустіть встановлювач ще раз."
+LangString MsgSwapFailedFresh ${LANG_RUSSIAN} "Установка не завершена: не удалось создать папку установки $INSTDIR. Запустите установщик ещё раз."
+LangString MsgSwapFailedFresh ${LANG_ENGLISH} "The installation did not finish: the install folder $INSTDIR could not be created. Run setup again."
+LangString MsgSwapFailedFresh ${LANG_UKRAINIAN} "Встановлення не завершено: не вдалося створити папку встановлення $INSTDIR. Запустіть встановлювач ще раз."
+LangString MsgRollbackBackupKept ${LANG_RUSSIAN} "Установка не завершена. Прежняя версия сохранена в папке $BackupDir, а в $INSTDIR осталась незавершённая новая версия. Не удаляйте $BackupDir вручную. Повторный запуск установщика завершит установку."
+LangString MsgRollbackBackupKept ${LANG_ENGLISH} "The installation did not finish. The previous version is kept in $BackupDir, and $INSTDIR still holds the unfinished new version. Do not delete $BackupDir manually. Running setup again will finish the installation."
+LangString MsgRollbackBackupKept ${LANG_UKRAINIAN} "Встановлення не завершено. Попередню версію збережено в папці $BackupDir, а в $INSTDIR лишилася незавершена нова версія. Не видаляйте $BackupDir вручну. Повторний запуск встановлювача завершить встановлення."
+LangString MsgRollbackNoBackup ${LANG_RUSSIAN} "Установка не завершена, незавершённая папка $INSTDIR удалена."
+LangString MsgRollbackNoBackup ${LANG_ENGLISH} "The installation did not finish; the unfinished folder $INSTDIR has been removed."
+LangString MsgRollbackNoBackup ${LANG_UKRAINIAN} "Встановлення не завершено, незавершену папку $INSTDIR видалено."
+LangString MsgRollbackFailed ${LANG_RUSSIAN} "Установка не завершена, и откат тоже не удался. Папки оставлены как есть: $INSTDIR, $StagingDir и $BackupDir. Если папка $BackupDir существует, прежняя версия находится в ней. Не удаляйте эти папки и не запускайте установщик повторно: пришлите лог установщика из папки %TEMP% разработчику."
+LangString MsgRollbackFailed ${LANG_ENGLISH} "The installation did not finish, and the rollback failed too. The folders are left as they are: $INSTDIR, $StagingDir and $BackupDir. If $BackupDir exists, the previous version is in it. Do not delete these folders and do not run setup again: send the installer log from the %TEMP% folder to the developer."
+LangString MsgRollbackFailed ${LANG_UKRAINIAN} "Встановлення не завершено, і відкат також не вдався. Папки залишено як є: $INSTDIR, $StagingDir і $BackupDir. Якщо папка $BackupDir існує, попередня версія перебуває в ній. Не видаляйте ці папки і не запускайте встановлювач повторно: надішліть лог встановлювача з папки %TEMP% розробнику."
 LangString MsgBadUninstallDir ${LANG_RUSSIAN} "Недопустимая папка удаления: $INSTDIR"
 LangString MsgBadUninstallDir ${LANG_ENGLISH} "Invalid uninstall folder: $INSTDIR"
 LangString MsgBadUninstallDir ${LANG_UKRAINIAN} "Неприпустима папка видалення: $INSTDIR" ; П29PS29-PS07
@@ -3065,12 +3092,15 @@ Function RollbackSwap
   ; Откат также: HKCU Software\Microsoft\Windows\CurrentVersion\Run
   ; и Software\Classes\blitz-stats (макрос RestoreRunProtocol выше).
   IfFileExists "$BackupDir\.blitz-stats-backup" 0 rollback_no_backup
+    StrCpy $RollbackOutcome "failed-rename-instdir-to-staging"
     ClearErrors
     Rename "$INSTDIR" "$StagingDir"
     IfErrors rollback_failed
+    StrCpy $RollbackOutcome "failed-rename-backup-to-instdir"
     ClearErrors
     Rename "$BackupDir" "$INSTDIR"
     IfErrors rollback_restore_staging
+    StrCpy $RollbackOutcome "backup-restored"
     Delete "$INSTDIR\.blitz-stats-backup"
     RMDir /r "$StagingDir"
     ${If} $PrevDisplayVersion != ""
@@ -3116,15 +3146,19 @@ Function RollbackSwap
     !insertmacro RestoreRunProtocol rrp_backup
     Return
   rollback_restore_staging:
+    StrCpy $RollbackOutcome "failed-rename-staging-back"
     ClearErrors
     Rename "$StagingDir" "$INSTDIR"
     IfErrors rollback_failed
-    DetailPrint "Откат: backup не вернулся на место, сохранён в $BackupDir"
+    StrCpy $RollbackOutcome "backup-kept"
+    DetailPrint "Откат: backup не вернулся на место, сохранён в $BackupDir, незавершённая новая версия возвращена в $INSTDIR"
     Return
   rollback_no_backup:
+    StrCpy $RollbackOutcome "failed-no-backup-rename-instdir"
     ClearErrors
     Rename "$INSTDIR" "$StagingDir"
     IfErrors rollback_failed
+    StrCpy $RollbackOutcome "no-backup-removed"
     RMDir /r "$StagingDir"
     ; DH1629-KM02: прежняя копия в другой папке — её регистрация и
     ; ярлыки восстанавливаются; свежая установка — прежняя чистка.
@@ -3184,7 +3218,7 @@ Delete "$SMPROGRAMS\${APPNAME}\Видалити ${APPNAME}.lnk" ; ПDH0626D16-XE
     !insertmacro RestoreRunProtocol rrp_nobackup
     Return
   rollback_failed:
-    DetailPrint "Откат не удался: папки сохранены ($INSTDIR, $StagingDir, $BackupDir)"
+    DetailPrint "Откат не удался ($RollbackOutcome): папки оставлены как есть ($INSTDIR, $StagingDir, $BackupDir)"
 FunctionEnd
 
 ; Не-коллидирующие файлы пользователя из backup возвращаются в новый
@@ -3822,7 +3856,7 @@ Section "Install"
       ; Swap прервался между Rename'ами: прежняя версия только в backup.
       ClearErrors
       Rename "$BackupDir" "$INSTDIR"
-      IfErrors backup_foreign
+      IfErrors backup_restore_failed
       Delete "$INSTDIR\.blitz-stats-backup"
       Goto backup_absent
     backup_stale:
@@ -3851,6 +3885,17 @@ Section "Install"
       Call RelaunchPrevCopy
     ${EndIf}
     !insertmacro InstallerLogLine fv_backup_foreign "Отказ установщика: папка $BackupDir существует и не является backup Blitz Stats, exit 2"
+    Abort
+    backup_restore_failed:
+    ; Прежняя версия только в backup, вернуть её не удалось: это не
+    ; чужая папка. Покупатель видит, где прежняя версия и что
+    ; повторный запуск повторит восстановление.
+    MessageBox MB_OK|MB_ICONSTOP "$(MsgBackupRestoreFailed)" /SD IDOK
+    ${If} $OtaUpdated == 1
+    ${AndIf} $PrevRelaunchDir != ""
+      Call RelaunchPrevCopy
+    ${EndIf}
+    !insertmacro InstallerLogLine fv_backup_restore_failed "Отказ установщика: прежняя версия не возвращена из $BackupDir в $INSTDIR, сохранена в $BackupDir, восстановление — повторный запуск установщика, exit 2"
     Abort
   backup_absent:
   ; Ф56W: fv_copy_failed раньше сливал десять причин в одну строку
@@ -4017,19 +4062,31 @@ Section "Install"
     StrCpy $SwapPhase "rename-backup-to-instdir-rollback"
     ClearErrors
     Rename "$BackupDir" "$INSTDIR"
-    IfErrors swap_rollback_keep_backup
+    IfErrors swap_rollback_backup_kept
     ; ПDIFFA10-230: маркер backup не остаётся в восстановленной папке.
     Delete "$INSTDIR\.blitz-stats-backup"
-    swap_rollback_keep_backup:
     RMDir /r "$StagingDir"
-    MessageBox MB_OK|MB_ICONSTOP "$(MsgCopyFailed)" /SD IDOK
+    MessageBox MB_OK|MB_ICONSTOP "$(MsgPrevRestored)" /SD IDOK
     ; DH2024-B1: OTA закрыл приложение ради обновления — при ошибке
     ; прежняя версия перезапускается (не elevated, через explorer.exe).
     ${If} $OtaUpdated == 1
       IfFileExists "$INSTDIR\${APPNAME}.exe" 0 +2
         Exec '"$WINDIR\explorer.exe" "$INSTDIR\${APPNAME}.exe"'
     ${EndIf}
-    !insertmacro InstallerLogLine fv_swap_rollback "Отказ установщика: swap staging в $INSTDIR не удался, фаза=$SwapPhase, прежняя папка возвращена из backup, StagingDir=$StagingDir, BackupDir=$BackupDir, exit 2"
+    !insertmacro InstallerLogLine fv_swap_rollback "Отказ установщика: swap staging в $INSTDIR не удался, фаза=$SwapPhase, прежняя папка возвращена из backup в $INSTDIR, StagingDir=$StagingDir, BackupDir=$BackupDir, exit 2"
+    Abort
+    swap_rollback_backup_kept:
+    ; Переименование staging и возврат backup оба не удались: папки
+    ; $INSTDIR нет, прежняя версия целиком в $BackupDir. Лог и
+    ; сообщение называют это поименно; восстановление — повторный
+    ; запуск установщика (backup восстанавливается до staging).
+    RMDir /r "$StagingDir"
+    MessageBox MB_OK|MB_ICONSTOP "$(MsgSwapRollbackBackupKept)" /SD IDOK
+    ${If} $OtaUpdated == 1
+      IfFileExists "$INSTDIR\${APPNAME}.exe" 0 +2
+        Exec '"$WINDIR\explorer.exe" "$INSTDIR\${APPNAME}.exe"'
+    ${EndIf}
+    !insertmacro InstallerLogLine fv_swap_rollback_backup_kept "Отказ установщика: swap staging в $INSTDIR не удался и прежняя папка НЕ возвращена, фаза=$SwapPhase, прежняя версия сохранена в $BackupDir, папки $INSTDIR нет, восстановление — повторный запуск установщика, StagingDir=$StagingDir, BackupDir=$BackupDir, exit 2"
     Abort
   swap_fresh:
     ; Свежая установка: INSTDIR нет, backup не нужен — один Rename.
@@ -4044,14 +4101,21 @@ Section "Install"
     ${EndIf}
     Delete "$INSTDIR\.blitz-stats-backup"
     RMDir /r "$StagingDir"
-    MessageBox MB_OK|MB_ICONSTOP "$(MsgCopyFailed)" /SD IDOK
+    ${If} $SwapPhase == "rename-staging-to-instdir-fresh"
+      MessageBox MB_OK|MB_ICONSTOP "$(MsgSwapFailedFresh)" /SD IDOK
+      !insertmacro InstallerLogLine fv_swap_failed_fresh "Отказ установщика: свежая установка, папка $INSTDIR не создана, фаза=$SwapPhase, StagingDir=$StagingDir, BackupDir=$BackupDir, exit 2"
+    ${Else}
+      ; Маркер backup или переименование прежней папки не удались:
+      ; прежняя папка не перемещалась и осталась в $INSTDIR.
+      MessageBox MB_OK|MB_ICONSTOP "$(MsgSwapFailedPrevKept)" /SD IDOK
+      !insertmacro InstallerLogLine fv_swap_failed "Отказ установщика: swap в $INSTDIR не удался, фаза=$SwapPhase, прежняя папка не перемещалась и сохранена в $INSTDIR, StagingDir=$StagingDir, BackupDir=$BackupDir, exit 2"
+    ${EndIf}
     ; DH2024-B1: OTA закрыл приложение ради обновления — при ошибке
     ; прежняя версия перезапускается (не elevated, через explorer.exe).
     ${If} $OtaUpdated == 1
       IfFileExists "$INSTDIR\${APPNAME}.exe" 0 +2
         Exec '"$WINDIR\explorer.exe" "$INSTDIR\${APPNAME}.exe"'
     ${EndIf}
-    !insertmacro InstallerLogLine fv_swap_failed "Отказ установщика: swap в $INSTDIR не удался, фаза=$SwapPhase, StagingDir=$StagingDir, BackupDir=$BackupDir, exit 2"
     Abort
   swap_done:
   !insertmacro InstallerLogLine fv_swap_done "Swap staging в INSTDIR выполнен: INSTDIR=$INSTDIR"
@@ -4315,14 +4379,27 @@ Delete "$SMPROGRAMS\${APPNAME}\Видалити ${APPNAME}.lnk" ; ПDH0626D16-XE
   Goto install_writes_done
   install_failed_rollback:
     Call RollbackSwap
-    MessageBox MB_OK|MB_ICONSTOP "$(MsgCopyFailed)" /SD IDOK
+    ; Сообщение и лог — по поименному итогу отката, а не общее
+    ; «копирование не удалось» и не «откат выполнен» при провале.
+    ${If} $RollbackOutcome == "backup-restored"
+      MessageBox MB_OK|MB_ICONSTOP "$(MsgPrevRestored)" /SD IDOK
+      !insertmacro InstallerLogLine fv_install_rollback_restored "Отказ установщика: запись после swap не удалась, прежняя папка возвращена из backup в $INSTDIR, итог=$RollbackOutcome, BackupDir=$BackupDir, exit 2"
+    ${ElseIf} $RollbackOutcome == "backup-kept"
+      MessageBox MB_OK|MB_ICONSTOP "$(MsgRollbackBackupKept)" /SD IDOK
+      !insertmacro InstallerLogLine fv_install_rollback_backup_kept "Отказ установщика: запись после swap не удалась, прежняя версия сохранена в $BackupDir, незавершённая новая версия в $INSTDIR, итог=$RollbackOutcome, exit 2"
+    ${ElseIf} $RollbackOutcome == "no-backup-removed"
+      MessageBox MB_OK|MB_ICONSTOP "$(MsgRollbackNoBackup)" /SD IDOK
+      !insertmacro InstallerLogLine fv_install_rollback_no_backup "Отказ установщика: запись после swap не удалась, backup не было, незавершённая папка $INSTDIR удалена, итог=$RollbackOutcome, exit 2"
+    ${Else}
+      MessageBox MB_OK|MB_ICONSTOP "$(MsgRollbackFailed)" /SD IDOK
+      !insertmacro InstallerLogLine fv_install_rollback_failed "Отказ установщика: запись после swap не удалась и откат не удался, итог=$RollbackOutcome, папки оставлены как есть: INSTDIR=$INSTDIR, StagingDir=$StagingDir, BackupDir=$BackupDir, exit 2"
+    ${EndIf}
     ; DH2024-B1: OTA закрыл приложение ради обновления — при ошибке
     ; прежняя версия перезапускается (не elevated, через explorer.exe).
     ${If} $OtaUpdated == 1
       IfFileExists "$INSTDIR\${APPNAME}.exe" 0 +2
         Exec '"$WINDIR\explorer.exe" "$INSTDIR\${APPNAME}.exe"'
     ${EndIf}
-    !insertmacro InstallerLogLine fv_install_rollback "Отказ установщика: запись после swap не удалась, выполнен откат папки, INSTDIR=$INSTDIR, exit 2"
     Abort
   install_writes_done:
   ; П28LE28-LE02: маркер completed пишется только после обязательного

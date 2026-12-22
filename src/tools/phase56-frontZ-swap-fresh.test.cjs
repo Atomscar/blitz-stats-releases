@@ -253,8 +253,8 @@ test('фронт Z seeded: убранный выход в RollbackSwap лови�
 test('фронт Z seeded: ослабленный откат upgrade ловится', () => {
   const text = readInstaller();
   const seeded = text.replace(
-    '    Rename "$BackupDir" "$INSTDIR"\n    IfErrors swap_rollback_keep_backup',
-    '    IfErrors swap_rollback_keep_backup',
+    '    Rename "$BackupDir" "$INSTDIR"\n    IfErrors swap_rollback_backup_kept',
+    '    IfErrors swap_rollback_backup_kept',
   );
   assert.notEqual(seeded, text, 'seeded-подмена не применилась');
   assert.throws(
