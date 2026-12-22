@@ -17,8 +17,7 @@
 // Чистый модуль без Electron и DOM: тестируется в обычном node
 // (см. tools/career-floor.test.cjs).
 
-// Распил порция 24 (2.3.0): строгие счётчики/округление, белое эхо со срезом секретов, санитизация и слияние полов — в career-floor-core.js дословно; здесь applyCareerFloor, API
-// прежний.
+// Распил 24 (2.3.0): счётчики/эхо/слияние — в career-floor-core.js; здесь applyCareerFloor.
 const {
   nonNeg,
   roundRatio,
@@ -36,8 +35,8 @@ const {
   noteLoadedTournaments,
   loadedTournaments,
   noteRawRatedSeason,
+  clearLoadedCareerMaps232,
 } = require('./career-floor-core.js');
-
 // Применяет пол к карьере. opts: { prev, floor, serverCareer, accountId }. Возвращает { career, floor }: карьера с поднятыми счётчиками и обновлённый пол (с accountId). Пол чужого
 // аккаунта не применяется.
 function applyCareerFloor(career, opts) {
@@ -795,4 +794,5 @@ module.exports = {
   careerCounters: careerCounters,
   mergeCareerFloor: mergeCareerFloor,
   applyCareerFloor: applyCareerFloor,
+  clearLoadedCareerMaps232: clearLoadedCareerMaps232,
 };

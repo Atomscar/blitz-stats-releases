@@ -703,14 +703,11 @@ function mergeCareerFloor(a, b) {
   const coherentClean = sanitizeCounters(coherent);
   return FLOOR_KEYS_INTERNAL.some((k) => coherentClean[k] != null) ? coherentClean : null;
 }
-// FR01/FR02-230: живые источники карьеры в одном процессе. Загруженные
-// турниры (teams API) и сырой сезонный счётчик рейтинга (до пола) не
-// теряются между загрузчиком/полом/архивом сезонов: итог и архив обязаны
-// видеть те же цифры, что подпись карточки. Ключ — accountId, значения
-// валидируются; персистентность дают store.tournaments и пол карьеры.
+// FR01/FR02-230: живые карты турниров и сырого сезона в процессе,
+// ключ ID+регион; персистентность — store.tournaments и пол карьеры.
 const loadedTournamentsByAccount = new Map();
 const rawRatedSeasonByAccount = new Map();
-// П23CO-HR03: кап аккаунтов LRU, чужие превью карты вечно не растят.
+// П23CO-HR03: кап LRU.
 const MAX_CAREER_FLOOR_ACCOUNTS = 512;
 // П29PZ29DH2106-PZ01: ключ — пара ID+регион (com=na), коррекция вниз заменяет, не max.
 const canonFloorRegion = (r) => {
@@ -763,6 +760,8 @@ function rawRatedSeason(accountId, region) {
   const v = key == null ? null : rawRatedSeasonByAccount.get(key);
   return v ? { battles: v.battles, wins: v.wins } : null;
 }
+// biome-ignore format: компактно (лимит модуля)
+function clearLoadedCareerMaps232() { loadedTournamentsByAccount.clear(); rawRatedSeasonByAccount.clear(); } // П22ISO232 явная очистка/выход/смена ключа; обычная смена аккаунта не зовёт
 module.exports = {
   num: num,
   nonNeg: nonNeg,
@@ -784,4 +783,5 @@ module.exports = {
   restoreLoadedTournaments: restoreLoadedTournaments, // WN11
   noteRawRatedSeason: noteRawRatedSeason,
   rawRatedSeason: rawRatedSeason,
+  clearLoadedCareerMaps232: clearLoadedCareerMaps232,
 };

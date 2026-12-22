@@ -24511,6 +24511,13 @@ function resetAccountState() {
   lastMasteryDiagCache = null;
   store.settings.nickname = '';
   store.settings.accountId = null; // 2.1.10.18: и ID — иначе resume подхватит прежнего игрока без ключа из снимка
+  // П22ISO232: карты по аккаунтам и зеркало квестов — тот же канон явной
+  // очистки, что снимки: выход/очистка/смена ключа прежнего не оставляют.
+  // Обычная смена аккаунта сюда не ходит и историю прежнего сохраняет.
+  store.snapshotsByAccount = {};
+  store.careerFloorByAccount = {};
+  store.settings.questsByAccount = {};
+  store.settings.questsUnlocked = {};
 }
 
 // ---------- Публичный интерфейс window.blitz (как в preload.js) ----------

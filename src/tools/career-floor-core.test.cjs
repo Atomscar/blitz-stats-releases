@@ -18,8 +18,10 @@ test('реэкспорт из career-floor.js — те же ссылки (===), 
     'FLOOR_KEYS',
     'applyCareerFloor',
     'careerCounters',
+    'clearLoadedCareerMaps232',
     'mergeCareerFloor',
   ]);
+  assert.equal(CF.clearLoadedCareerMaps232, Core.clearLoadedCareerMaps232);
   assert.equal(CF.careerCounters, Core.careerCounters);
   assert.equal(CF.mergeCareerFloor, Core.mergeCareerFloor);
   // CM20: FLOOR_KEYS родителя — копия, мутация снаружи ядро не трогает.
