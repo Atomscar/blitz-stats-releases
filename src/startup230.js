@@ -55,7 +55,7 @@ const ASAR_ORDERING = Object.freeze([
   'package.json', 'main.js', 'main-store230.js', 'main-core230.js',
   'main-core2-230.js', 'main-core3-230.js', 'main-core4-230.js',
   'preload.js', 'startup230.js',
-  'renderer/index.html', 'preload-error230.js', 'win-env230.js', 'permission-policy230.js', 'keyboard230.js', 'medals-catalog230.js', 'fallback-tanks230.js',
+  'renderer/index.html', 'renderer/early230.js', 'preload-error230.js', 'win-env230.js', 'permission-policy230.js', 'keyboard230.js', 'medals-catalog230.js', 'fallback-tanks230.js',
   'startup-paths230.js', 'strict-num230.js', 'celebrate-core.js', 'celebrate.js',
   'popup-card-core.js', 'popup-card.js', 'renderer/p1-features-core.js',
   'renderer/p1-features-core2.js', 'renderer/p1-features-core3.js', 'renderer/p1-features-core4.js',

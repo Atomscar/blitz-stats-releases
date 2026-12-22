@@ -8,6 +8,7 @@ main-core4-230.js
 preload.js
 startup230.js
 renderer/index.html
+renderer/early230.js
 preload-error230.js
 win-env230.js
 permission-policy230.js

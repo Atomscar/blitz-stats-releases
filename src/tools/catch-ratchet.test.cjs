@@ -119,11 +119,18 @@ test('ПКАТЧ230/ПDB17: пустые catch не растут, baseline не 
   assert.deepEqual(violations, [], 'catch-ratchet нарушен:\n' + violations.join('\n'));
 });
 
-test('ПКАТЧ230: noteSwallowedError жив в main и index, счётчик в диагностике', () => {
+test('ПКАТЧ230: noteSwallowedError жив в main и early230, счётчик в диагностике', () => {
   const main = fs.readFileSync(path.join(SRC, 'main.js'), 'utf8');
   const index = fs.readFileSync(path.join(SRC, 'renderer', 'index.html'), 'utf8');
+  // 22 Dec 2026 (Ф55E): помощник окна вынесен из inline index.html
+  // в renderer/early230.js; index обязан подключать его без defer.
+  const early = fs.readFileSync(path.join(SRC, 'renderer', 'early230.js'), 'utf8');
   assert.ok(main.includes('function noteSwallowedError(err)'), 'нет помощника в main.js');
   assert.ok(main.includes('swallowedErrors: swallowedErrorCount'), 'счётчик не в diagCounters');
-  assert.ok(index.includes('function noteSwallowedError(err)'), 'нет помощника в index.html');
-  assert.ok(index.includes('window.__swallowedErrors'), 'счётчик окна не выставлен');
+  assert.ok(early.includes('function noteSwallowedError(err)'), 'нет помощника в early230.js');
+  assert.ok(early.includes('window.__swallowedErrors'), 'счётчик окна не выставлен');
+  assert.ok(
+    index.includes('<script src="early230.js"></script>'),
+    'index.html не подключает early230.js без defer',
+  );
 });

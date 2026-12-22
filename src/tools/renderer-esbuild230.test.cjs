@@ -47,7 +47,9 @@ test('С13: реальный index.html — все внешние скрипты
     ...scripts.filter((s) => s.src && s.defer).map((s) => s.src),
   ];
   assert.deepEqual(planned, expected);
-  assert.equal(plan.inlineCount, 2); // Ф31
+  // 22 Dec 2026 (Ф55E): ранний inline-блок вынесен в
+  // renderer/early230.js — inline остался один (главный).
+  assert.equal(plan.inlineCount, 1); // Ф31
   assert.ok(plan.chunks.length >= 4, 'чанков: ' + plan.chunks.length);
 });
 

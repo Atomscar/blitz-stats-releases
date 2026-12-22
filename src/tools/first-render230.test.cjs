@@ -22,7 +22,10 @@ const lines = html.split('\n');
 const loadLine = lines.find((l) => l.startsWith('async function loadOnceSH()'));
 const onStateLine = lines.find((l) => l.startsWith('window.blitz.onState('));
 const helperLine = lines.find((l) => l.startsWith('function firstRenderPending230()'));
-const early = html.match(/<script>([\s\S]*?)<\/script>/)[1];
+// 22 Dec 2026 (Ф55E): ранний блок вынесен из inline в
+// renderer/early230.js (классический скрипт без defer на том же
+// месте); тест гоняет тот же код из внешнего модуля.
+const early = fs.readFileSync(path.join(ROOT, 'renderer/early230.js'), 'utf8');
 
 function makeCtx(opts) {
   const o = Object.assign(
@@ -210,5 +213,9 @@ test('контракт: гарды первого рендера на месте
     /document\.hidden && !IS_WIDGET && !IS_WIDGET_SETTINGS && !firstRenderPending230\(\)/,
   );
   assert.match(early, /Ф50A \(buyer #39\): сторож первого рендера/);
+  assert.ok(
+    html.includes('<script src="early230.js"></script>'),
+    'early230.js подключён без defer на месте бывшего inline',
+  );
   assert.equal(processHtml(html, false).ok, true, 'CSP script-src актуален');
 });

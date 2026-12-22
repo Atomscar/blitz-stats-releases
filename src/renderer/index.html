@@ -1,5 +1,5 @@
 <!doctype html>
-<html lang="ru"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'sha256-Rm7PPR+bnXDCYG3b5M1TpXZYThC+e5xuqGfmC1zYF6g=' 'sha256-+HFWVUyEGzRsit4VAYxZmNpLFnGnSDlTJmg4NP2ln+I='; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self' data:; connect-src 'none'; media-src 'self' data: blob:; worker-src 'self' blob:; object-src 'none'; base-uri 'none'; form-action 'none'; frame-src 'none'">
+<html lang="ru"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'sha256-RGrYV0vySLoSAJYHagSd377xrMEWqtY3EpBBKh0yRw0='; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self' data:; connect-src 'none'; media-src 'self' data: blob:; worker-src 'self' blob:; object-src 'none'; base-uri 'none'; form-action 'none'; frame-src 'none'">
 <title>Blitz Stats</title>
 <link rel="preload" href="../assets/fonts/inter-cyrillic.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="preload" href="../assets/fonts/inter-latin.woff2" as="font" type="font/woff2" crossorigin>
@@ -1556,27 +1556,7 @@ body[data-scheme="light"] .card .val.num-down{color:#b91c1c}
 </style></head>
 <body class="full gfx-mesh gfx-noise"><a class="skip-link" href="#appPanel" data-i18n="a11y.skipToStats">Перейти к статистике</a><canvas id="bgFx" aria-hidden="true"></canvas><main class="wrap" id="app" tabindex="-1"><div id="appPanel" tabindex="-1"><div class="skel" aria-busy="true"><div class="hint" role="status" style="margin-bottom:12px">Загрузка статистики…</div><div class="skel-head"><div class="skel-logo"></div><div><div class="skel-line skel-title"></div><div class="skel-line skel-sub"></div></div></div><div class="cards"><div class="card"><div class="skel-line skel-lab"></div><div class="skel-line skel-val gfx-skeleton"></div><div class="skel-line skel-hint"></div></div><div class="card"><div class="skel-line skel-lab"></div><div class="skel-line skel-val gfx-skeleton"></div><div class="skel-line skel-hint"></div></div><div class="card"><div class="skel-line skel-lab"></div><div class="skel-line skel-val gfx-skeleton"></div><div class="skel-line skel-hint"></div></div><div class="card"><div class="skel-line skel-lab"></div><div class="skel-line skel-val gfx-skeleton"></div><div class="skel-line skel-hint"></div></div></div><div class="skel-line skel-note"></div></div></div></main><div id="wPanelRoot"></div><div id="wMenuRoot"></div><div id="pdConfirmRoot"></div><div id="toastRoot"></div><div id="liveRoot" class="sr-only" role="status" aria-live="polite"></div><div id="liveAssertive" class="sr-only" role="alert" aria-live="assertive"></div>
 <div id="tooltip" class="hidden" role="tooltip" tabindex="0" aria-label="Подсказка"></div> <!-- DH2209D16-ZJP04 прокручиваемая подсказка достижима с клавиатуры --><div id="wnModal"></div><div id="setModal"></div><div id="cmdkOverlay" class="cmdk-overlay hidden" role="dialog" aria-modal="true" aria-label="Команды"><div class="cmdk-modal"><input id="cmdkInput" maxlength="128" autocapitalize="off" autocorrect="off" spellcheck="false" autocomplete="off" enterkeyhint="search" type="text" role="combobox" aria-expanded="false" aria-controls="cmdkList" aria-autocomplete="list" placeholder="Команда… (Ctrl+K — открыть, Esc — закрыть)" aria-label="Поиск команды"><div id="cmdkList" class="cmdk-list" role="listbox" aria-label="Команды"></div><div class="hint" style="margin-top:8px">↑↓ — выбор, Enter — выполнить, Esc — закрыть.</div></div></div><div id="pngModal"></div><div id="smartModal"></div><button class="to-top" id="btnToTop" title="Наверх" aria-label="Наверх"><canvas class="to-top-fire" id="toTopFire" width="224" height="224" aria-hidden="true"></canvas></button>
-<script>
-// ПКАТЧ230 + П28KT28-KY02/KY03: счётчик проглоченных ошибок ставится ДО
-// модулей (premium-look и др. без defer), обработчик сам не бросает и
-// флаг лога сбрасывается всегда. Лог — первая и каждая сотая, только имя.
-window.__swallowedErrors = 0;
-let __swallowedLogging = false;
-function noteSwallowedError(err) {
-  try {
-    window.__swallowedErrors += 1;
-    if (__swallowedLogging || (window.__swallowedErrors !== 1 && window.__swallowedErrors % 100 !== 0)) return;
-    __swallowedLogging = true;
-    let name = '';
-    try { name = err && typeof err.name === 'string' ? err.name.replace(/[^A-Za-z0-9_.-]/g, '').slice(0, 40) : ''; } catch (e) { window.__swallowedErrors += 1; }
-    try { console.warn('[swallowed] count=' + window.__swallowedErrors + ' last=' + (name || 'unknown')); } catch (e) { window.__swallowedErrors += 1; }
-  } catch (e) { window.__swallowedErrors += 1; } finally { __swallowedLogging = false; }
-}
-globalThis.__blitzNoteSwallowed = noteSwallowedError;
-// Ф50A (buyer #39): сторож первого рендера — скелет дольше 20 с честно
-// заменяется карточкой ошибки; поздний рендер её перетрёт, виджет не трогаем.
-(function () { try { var m = new URLSearchParams(location.search).get('mode'); if (m === 'widget' || m === 'widget-settings') return; setTimeout(function () { try { var app = document.getElementById('app'); if (!app || !app.querySelector('.skel')) return; app.innerHTML = '<div class="card" style="margin-top:16px"><h2 class="lab">⚠ Приложение не загрузилось</h2><div class="hint" style="margin-top:8px">Загрузка статистики не завершилась за 20 секунд. Данные при этом не повреждены: если приложение ответит, экран обновится сам. Иначе обновите окно приложения.</div><div style="margin-top:10px"><button class="btn primary" id="btnReloadAppWatch230">Обновить окно</button></div></div>'; var rb = document.getElementById('btnReloadAppWatch230'); if (rb) rb.addEventListener('click', function () { location.reload(); }); } catch (e) { noteSwallowedError(e); } }, 20000); } catch (e) { noteSwallowedError(e); } })();
-</script>
+<script src="early230.js"></script>
 <script src="confetti-core.js" defer></script><script src="confetti.js" defer></script>
 <script src="premium-look-core.js"></script><script src="premium-look.js"></script> <!-- ПВ п.1: без defer — иначе первый рендер виджета до загрузки давал пустые кнопки шапки, а stripSig их не перерисовывал -->
 <script src="charts228-core.js" defer></script><script src="charts228-evo.js" defer></script><script src="charts228.js" defer></script>

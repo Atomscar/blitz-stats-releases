@@ -96,7 +96,10 @@ test('проводка: guardNavigation пропускает self-reload до pr
     ),
   );
   // Обе кнопки «Обновить окно» (сторож и ошибка загрузки) — location.reload.
-  assert.ok(indexHtml.includes('btnReloadAppWatch230'));
+  // 22 Dec 2026 (Ф55E): кнопка сторожа живёт в renderer/early230.js.
+  const earlyJs = fs.readFileSync(path.join(SRC, 'renderer', 'early230.js'), 'utf8');
+  assert.ok(earlyJs.includes('btnReloadAppWatch230'));
+  assert.ok(indexHtml.includes('<script src="early230.js"></script>'));
   assert.ok(indexHtml.includes('btnReloadApp'));
   assert.ok((indexHtml.match(/location\.reload\(\)/g) || []).length >= 2);
   // Модуль с предикатом уже в пакете (build.files), новый require не нужен.

@@ -6,6 +6,10 @@ name: Channel stop (stagingPercentage 0)
 # включая ручное; electron-updater гейтит тем же полем.
 # Релиз, теги и ассеты не трогаются. Возобновление — публикацией
 # канала следующей версии штатным build-release.
+# Токен НЕ сохраняется в .git/config на время шагов с секретом подписи
+# (persist-credentials: false, как daily-snapshot); авторизация пуша
+# выдаётся только шагу коммита через extraheader из env, в argv
+# токена нет. F6-гейт persist-credentials при этом не ослабляется.
 
 on:
   push:
@@ -29,7 +33,7 @@ jobs:
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
-          persist-credentials: true
+          persist-credentials: false
           fetch-depth: 0
           ref: main
 
@@ -54,6 +58,8 @@ jobs:
           test -s latest.yml.sig
 
       - name: Commit stopped channel
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
           git config user.name "github-actions[bot]"
@@ -64,4 +70,8 @@ jobs:
             exit 0
           fi
           git commit -m "channel: stop rollout (stagingPercentage 0) по приказу владельца"
-          git push origin main
+          auth="$(printf 'x-access-token:%s' "$GITHUB_TOKEN" | base64 -w0)"
+          GIT_CONFIG_COUNT=1 \
+          GIT_CONFIG_KEY_0="http.https://github.com/.extraheader" \
+          GIT_CONFIG_VALUE_0="AUTHORIZATION: basic $auth" \
+            git push origin main
