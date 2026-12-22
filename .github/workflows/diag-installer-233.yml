@@ -12,6 +12,138 @@ jobs:
     runs-on: windows-2025
     timeout-minutes: 15
     steps:
+      # Проба корня 22 Dec 2026: Setup 2.3.3 exit=2, папка не создана,
+      # 2.3.2 exit=0. Единственный новый вызов в цикле символов
+      # ValidateInstDirNameFn — CompareStringOrdinal с литеральным
+      # пробелом. Мини-NSIS тем же makensis (choco nsis 3.11.0, как
+      # build-release.yml) вызывает: (1) точный вызов 2.3.3,
+      # (2) его же с ?e (код ошибки System-плагина), (3) пробел через
+      # регистр, (4) литерал-литерал, (5) кандидат ремонта
+      # GetStringTypeW/C1_CNTRL дословно как в installer.nsi.
+      # Sentinel 777 перед вызовом: если результат остался 777 —
+      # вызов не записал возврат (парсинг/загрузка), 0 — ошибка API,
+      # 1/2/3 — CSTR_LESS_THAN/EQUAL/GREATER_THAN.
+      - name: Probe CompareStringOrdinal vs GetStringTypeW in mini NSIS
+        shell: pwsh
+        run: |
+          $nsi = @'
+          !include LogicLib.nsh
+          Unicode true
+          Name "probe233"
+          OutFile "probe233.exe"
+          SilentInstall silent
+          RequestExecutionLevel user
+          Var Out
+          Function ProbeOne
+            StrCpy $9 777
+            System::Call 'kernel32::CompareStringOrdinal(w r8, i 1, w " ", i 1, i 0) i .r9'
+            FileWrite $Out "char=$R9 exact-2.3.3 result=$9$\r$\n"
+            StrCpy $9 777
+            System::Call 'kernel32::CompareStringOrdinal(w r8, i 1, w " ", i 1, i 0) i .r9 ?e'
+            Pop $R0
+            FileWrite $Out "char=$R9 exact-2.3.3-e result=$9 err=$R0$\r$\n"
+            StrCpy $R1 " "
+            StrCpy $9 777
+            System::Call 'kernel32::CompareStringOrdinal(w r8, i 1, w R1, i 1, i 0) i .r9 ?e'
+            Pop $R0
+            FileWrite $Out "char=$R9 register-space result=$9 err=$R0$\r$\n"
+            StrCpy $4 0
+            StrCpy $9 32
+            System::Call 'kernel32::GetStringTypeW(i 1, w r8, i 1, *i .r9) i .r4'
+            IntOp $R2 $9 & 32
+            FileWrite $Out "char=$R9 candidate-exact ok=$4 type=$9 cntrlbit=$R2$\r$\n"
+            StrCpy $4 0
+            StrCpy $9 32
+            System::Call 'kernel32::GetStringTypeW(i 1, w r8, i 1, *i .r9) i .r4 ?e'
+            Pop $R0
+            IntOp $R2 $9 & 32
+            FileWrite $Out "char=$R9 candidate-e ok=$4 type=$9 cntrlbit=$R2 err=$R0$\r$\n"
+          FunctionEnd
+          Function ProbeComponent
+            StrCpy $1 0
+            StrCpy $2 0
+            StrLen $3 $0
+            probe_comp_loop:
+              ${If} $1 >= $3
+                Goto probe_comp_done
+              ${EndIf}
+              StrCpy $8 $0 1 $1
+              StrCpy $4 0
+              StrCpy $9 32
+              System::Call 'kernel32::GetStringTypeW(i 1, w r8, i 1, *i .r9) i .r4'
+              IntOp $9 $9 & 32
+              ${If} $4 == 0
+              ${OrIf} $9 != 0
+                IntOp $2 $2 + 1
+              ${EndIf}
+              IntOp $1 $1 + 1
+              Goto probe_comp_loop
+            probe_comp_done:
+            FileWrite $Out "component=$R9 len=$3 rejects=$2$\r$\n"
+          FunctionEnd
+          Section
+            FileOpen $Out "$EXEDIR\probe233.txt" w
+            StrCpy $8 "P"
+            StrCpy $R9 "P-80"
+            Call ProbeOne
+            StrCpy $8 " "
+            StrCpy $R9 "SPACE-32"
+            Call ProbeOne
+            StrCpy $8 ":"
+            StrCpy $R9 "COLON-58"
+            Call ProbeOne
+            StrCpy $8 "!"
+            StrCpy $R9 "BANG-33"
+            Call ProbeOne
+            StrCpy $8 "__TAB__"
+            StrCpy $R9 "TAB-09"
+            Call ProbeOne
+            StrCpy $8 "__CTL01__"
+            StrCpy $R9 "CTL-01"
+            Call ProbeOne
+            StrCpy $8 "__CTL31__"
+            StrCpy $R9 "CTL-31"
+            Call ProbeOne
+            StrCpy $8 "__DEL127__"
+            StrCpy $R9 "DEL-127"
+            Call ProbeOne
+            StrCpy $9 777
+            System::Call 'kernel32::CompareStringOrdinal(w "P", i 1, w " ", i 1, i 0) i .r9 ?e'
+            Pop $R0
+            FileWrite $Out "literal P-vs-space result=$9 err=$R0$\r$\n"
+            StrCpy $9 777
+            System::Call 'kernel32::CompareStringOrdinal(w "P", i 1, w "A", i 1, i 0) i .r9 ?e'
+            Pop $R0
+            FileWrite $Out "literal P-vs-A result=$9 err=$R0$\r$\n"
+            StrCpy $0 "C:\Program Files\Blitz Stats"
+            StrCpy $R9 "PATH-C"
+            Call ProbeComponent
+            StrCpy $0 "E:\Program Files\Blitz Stats"
+            StrCpy $R9 "PATH-E"
+            Call ProbeComponent
+            StrCpy $0 "Bad__TAB__Name"
+            StrCpy $R9 "BAD-TAB-NAME"
+            Call ProbeComponent
+            FileClose $Out
+            SetErrorLevel 0
+          SectionEnd
+          '@
+          $nsi = $nsi.Replace('__TAB__', [string][char]9)
+          $nsi = $nsi.Replace('__CTL01__', [string][char]1)
+          $nsi = $nsi.Replace('__CTL31__', [string][char]31)
+          $nsi = $nsi.Replace('__DEL127__', [string][char]127)
+          [IO.File]::WriteAllText("$PWD\probe233.nsi", $nsi, [Text.UTF8Encoding]::new($true))
+          if (-not (Get-Command makensis -ErrorAction SilentlyContinue)) {
+            choco install nsis -y --version=3.11.0
+            $env:Path += ";C:\Program Files (x86)\NSIS"
+          }
+          makensis -VERSION
+          makensis probe233.nsi
+          if (-not (Test-Path .\probe233.exe)) { Write-Host "::error::probe233.exe не собран"; exit 1 }
+          $proc = Start-Process -FilePath .\probe233.exe -ArgumentList "/S" -Wait -PassThru
+          Write-Host "::notice::probe233 exit=$($proc.ExitCode)"
+          if (-not (Test-Path .\probe233.txt)) { Write-Host "::error::probe233.txt нет"; exit 1 }
+          Get-Content .\probe233.txt | ForEach-Object { Write-Host "::notice::probe233 $_" }
       - name: Download Setup 2.3.3 and 2.3.2, silent install both, print facts
         shell: pwsh
         env:
