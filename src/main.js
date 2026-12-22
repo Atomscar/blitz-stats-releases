@@ -198,14 +198,19 @@ function pendingPathKeyZBB(p) { return String(p).replace(/\//g, '\\').split('\\'
 function queuePendingReplayPaths(paths) { const excess = []; for (const p of paths || []) { if (pendingReplayPaths.some((x) => pendingPathKeyZBB(x) === pendingPathKeyZBB(p))) continue; if (pendingReplayPaths.length < 200) pendingReplayPaths.push(p); else excess.push(p); } return excess; }
 function queuePendingLicensePaths(paths) { const excess = []; for (const p of paths || []) { if (pendingLicensePaths.some((x) => pendingPathKeyZBB(x) === pendingPathKeyZBB(p))) continue; if (pendingLicensePaths.length < 20) pendingLicensePaths.push(p); else excess.push(p); } return excess; }
 // П25BX-NY06: подтверждения лицензий строго последовательно (кап 20), не десятки конкурентных диалогов из одного ярлыка.
-async function importLicensePathsSequential(paths) { for (const p of (paths || []).slice(0, 20)) { try { await importLicenseFromPath(p, true); } catch (e) { noteSwallowedError(e); } } }
-function deferPendingFileImports(replayPaths, licensePaths) { // DH1449-IU03
+function notifyLicenseExcess(deferredCount, droppedCount) { // П22LIC232 избыток назван числом, не молчит
+  try { dialog.showMessageBox(mainWin && !mainWin.isDestroyed() ? mainWin : null, { type: 'info', title: 'Blitz Stats', message: trU('notify.licenseExcess').replace('{deferred}', String(deferredCount)).replace('{dropped}', String(droppedCount)), buttons: [trU('common.ok')] }).catch((e) => noteSwallowedError(e)); } catch (e) { noteSwallowedError(e); }
+}
+async function importLicensePathsSequential(paths) { const all = paths || []; const excess = all.slice(20); if (excess.length) { const res = deferPendingFileImports([], excess); notifyLicenseExcess(res.deferredLicense, res.droppedLicense); } for (const p of all.slice(0, 20)) { try { await importLicenseFromPath(p, true); } catch (e) { noteSwallowedError(e); } } } // П22LIC232
+function deferPendingFileImports(replayPaths, licensePaths) { // DH1449-IU03 + П22LIC232 капы поименно по видам до разбора argv
+  const out = { deferredReplay: 0, deferredLicense: 0, droppedReplay: 0, droppedLicense: 0 };
   try {
     const deferred = Array.isArray(store.pendingFileImports) ? store.pendingFileImports : [];
-    for (const p of replayPaths || []) if (deferred.length < 200 && !deferred.some((x) => x && x.kind === 'replay' && pendingPathKeyZBB(x.path) === pendingPathKeyZBB(p))) deferred.push({ kind: 'replay', path: p });
-    for (const p of licensePaths || []) if (deferred.length < 220 && !deferred.some((x) => x && x.kind === 'license' && pendingPathKeyZBB(x.path) === pendingPathKeyZBB(p))) deferred.push({ kind: 'license', path: p });
+    for (const p of replayPaths || []) { if (deferred.some((x) => x && x.kind === 'replay' && pendingPathKeyZBB(x.path) === pendingPathKeyZBB(p))) continue; if (deferred.filter((x) => x && x.kind === 'replay').length < 1000) { deferred.push({ kind: 'replay', path: p }); out.deferredReplay++; } else out.droppedReplay++; }
+    for (const p of licensePaths || []) { if (deferred.some((x) => x && x.kind === 'license' && pendingPathKeyZBB(x.path) === pendingPathKeyZBB(p))) continue; if (deferred.filter((x) => x && x.kind === 'license').length < 1000) { deferred.push({ kind: 'license', path: p }); out.deferredLicense++; } else out.droppedLicense++; }
     if (deferred.length) { setStoreField('pendingFileImports', deferred); flushSaveStoreSync(); }
   } catch (e) { noteSwallowedError(e); }
+  return out;
 }
 function deferPendingDeepLinks(links, opts) { // DH1609-KB06: ссылка во время выхода — на следующий запуск, как файлы IU03
   try {
@@ -253,12 +258,12 @@ if (!gotSingleInstanceLock) {
       if (Array.isArray(argv) && SectionA4.argvFlagBeforeDashDash(argv, '--hidden')) { // П25CI-PE08
         const hiddenLinks = SectionA4.deepLinksFromArgv(argv); hiddenLinks.forEach((link) => { handleDeepLink(link, { silent: true }); }); // П24BH-MW05: ссылка при --hidden выполняется тихо в этой сессии (без показа/фокуса), не после рестарта
         if (replayPaths.length) { if (!app.isReady()) queuePendingReplayPaths(replayPaths); else setTimeout(() => { importReplayPathsList(replayPaths).then((res) => notifyReplayImportResult(res)).catch((e) => notifyReplayImportResult({ ok: false, message: 'Не удалось импортировать реплей: ' + scrubErrorText(e) })); }, 350); }
-        if (licensePaths.length) { if (!app.isReady()) queuePendingLicensePaths(licensePaths); else importLicensePathsSequential(licensePaths); /* П25BX-NY06 */ } // П23AV-EB03
+        if (licensePaths.length) { if (!app.isReady()) deferPendingFileImports([], queuePendingLicensePaths(licensePaths)); else importLicensePathsSequential(licensePaths); /* П25BX-NY06 */ } // П23AV-EB03
         return;
       }
       // DH0909-DF01: до ready клик/ссылка/файл откладываются, не теряются в try/catch createMainWindow.
       if (!app.isReady()) {
-        if (replayPaths.length) queuePendingReplayPaths(replayPaths); if (licensePaths.length) queuePendingLicensePaths(licensePaths); // П23AV-EB03
+        deferPendingFileImports(queuePendingReplayPaths(replayPaths), queuePendingLicensePaths(licensePaths)); // П23AV-EB03 + П22LIC232
         for (const link of links) if (pendingDeepLinks.length < 20) pendingDeepLinks.push({ link: link, silent: false }); // ПDH0009D16-SD02
         if (links.some((link) => link.action === 'widget')) { pendingWidgetOnReady = true; pendingShowOnReady = false; } else { pendingShowOnReady = true; pendingWidgetOnReady = false; } /* ПDH0509D16-VQ03 позднее явное намерение побеждает */
         return;
@@ -348,7 +353,7 @@ app.on('open-url', (event, url) => {
 app.on('open-file', (event, filePath) => { try { event.preventDefault(); const paths = SectionA4.replayPathsFromArgv(['exe', filePath], process.cwd()); const licPaths = SectionA4.licensePathsFromArgv(['exe', filePath], process.cwd()); /* П23AV-EB03: .blitz-license тоже */ if (!paths.length && !licPaths.length) return;
     if (quitting) { if (typeof deferPendingFileImports === 'function') deferPendingFileImports(paths, licPaths); queuePendingReplayPaths(paths); queuePendingLicensePaths(licPaths); return; } // П24BC-MH05: импорт поверх before-quit flush не стартует — файл отложен на следующий запуск
     if (paths.length) { if (mainWin && !mainWin.isDestroyed()) importReplayPathsList(paths).then((res) => notifyReplayImportResult(res)).catch((e) => noteSwallowedError(e)); else queuePendingReplayPaths(paths); }
-    if (licPaths.length) { if (app.isReady()) importLicensePathsSequential(licPaths); /* П25BX-NY06 */ else queuePendingLicensePaths(licPaths); }
+    if (licPaths.length) { if (app.isReady()) importLicensePathsSequential(licPaths); /* П25BX-NY06 */ else deferPendingFileImports([], queuePendingLicensePaths(licPaths)); }
   } catch (e) { noteSwallowedError(e); } });
 // П23BR-GF03 (остаток DH03): lock НЕ освобождаем в начале relaunch — app.relaunch стартует новый экземпляр только после выхода текущего, а раннее освобождение открывало окно второму экземпляру на время асинхронного before-quit flush (два процесса пишут store.json). Освобождение — в will-quit после синхронного flush, перед выходом.
 let relaunchArmed = false, relaunchPendingArgs = null; // П27ET-VM05: не более одного вооружённого relaunch
@@ -14421,7 +14426,7 @@ app.whenReady().then(() => {
   // DH1609-KB06 + П27ET-VM04: ссылка снимается после исполнения,
   // битая чистится сразу, сверх капа 20 доживает до следующего запуска.
   try { const deferredLinks = Array.isArray(store.pendingDeepLinks) ? store.pendingDeepLinks : []; const validLinks = []; for (const x of deferredLinks) { const wrappedZAA = x && typeof x === 'object' && x.link && typeof x.link === 'object'; const clean = SectionA4.cleanPendingDeepLink(wrappedZAA ? x.link : x); const atZAA = wrappedZAA ? x.at : null; const freshZAA = wrappedZAA && Number.isFinite(atZAA) && Date.now() - atZAA >= 0 && Date.now() - atZAA <= 7 * 86400000; /* DH0926D16-ZAA03 TTL 7 дней, как pendingLaunchShow; запись из будущего не вечно свежая */ if (!clean || (wrappedZAA && !freshZAA)) removeDeferredDeepLink(x); else if (validLinks.length < 20) validLinks.push({ raw: x, clean, silent: !wrappedZAA || x.silent === true }); /* DH0926D16-ZAA03 legacy без метки — один раз тихо; --hidden фокус не крадёт */ } if (validLinks.length) setTimeout(() => validLinks.forEach((item, i) => { setTimeout(() => { handleDeepLink(item.clean, { silent: item.silent }); removeDeferredDeepLink(item.raw); }, i * 150); }), 500); } catch (e) { noteSwallowedError(e); }
-  try { const excessReplayZBB = queuePendingReplayPaths(initialReplayPathsZBB); const excessLicenseZBB = queuePendingLicensePaths(initialLicensePathsZBB); if (excessReplayZBB.length || excessLicenseZBB.length) deferPendingFileImports(excessReplayZBB, excessLicenseZBB); } catch (e) { noteSwallowedError(e); }
+  try { const excessReplayZBB = queuePendingReplayPaths(initialReplayPathsZBB); const excessLicenseZBB = queuePendingLicensePaths(initialLicensePathsZBB); if (excessReplayZBB.length || excessLicenseZBB.length) { const resLIC = deferPendingFileImports(excessReplayZBB, excessLicenseZBB); if (resLIC.droppedLicense || resLIC.droppedReplay) notifyLicenseExcess(resLIC.deferredLicense, resLIC.droppedLicense + resLIC.droppedReplay); } // П22LIC232 } catch (e) { noteSwallowedError(e); }
   // П23S-BD03: файл-аргумент первого запуска импортируется с сообщением.
   if (pendingReplayPaths.length) { const initialPaths = pendingReplayPaths.splice(0);
     setTimeout(() => { importReplayPathsList(initialPaths).then((res) => notifyReplayImportResult(res)).catch((e) => notifyReplayImportResult({ ok: false, message: 'Не удалось импортировать реплей: ' + scrubErrorText(e) })).finally(() => removeDeferredFileImports(deferredFileImportsQueued.filter((x) => x.kind === 'replay'))); }, 600); } // П27ET-VM04 снятие после импорта

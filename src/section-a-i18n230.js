@@ -174,6 +174,7 @@ Object.assign(I18N.ru, {
   'delta.diff': 'разница', // П25CG-PC02/PC03
   'notify.replayImportTitle': 'Blitz Stats — импорт реплеев',
   'notify.replayImportBody': 'Добавлено: {added}, пропущено: {skipped}, ошибок: {failed}',
+  'notify.licenseExcess': 'Файлов лицензии больше, чем обрабатывается за раз: отложено на следующий запуск: {deferred}, не поместилось в очередь: {dropped}. Отложенные обработаются при следующих запусках.',
   'tray.noAccount': 'аккаунт не выбран',
   'tray.wins': 'побед',
   'tray.loading': 'статистика загружается',
@@ -433,6 +434,7 @@ Object.assign(I18N.en, {
   'delta.diff': 'difference', // П25CG-PC02/PC03
   'notify.replayImportTitle': 'Blitz Stats — replay import',
   'notify.replayImportBody': 'Added: {added}, skipped: {skipped}, errors: {failed}',
+  'notify.licenseExcess': 'More license files than are processed at once: deferred to the next launch: {deferred}, did not fit the queue: {dropped}. Deferred files will be processed on the next launches.',
   'tray.noAccount': 'no account selected',
   'tray.wins': 'wins',
   'tray.loading': 'stats are loading',
@@ -687,6 +689,7 @@ Object.assign(I18N.uk, {
   'delta.diff': 'різниця', // П25CG-PC02/PC03
   'notify.replayImportTitle': 'Blitz Stats — імпорт реплеїв',
   'notify.replayImportBody': 'Додано: {added}, пропущено: {skipped}, помилок: {failed}',
+  'notify.licenseExcess': 'Файлів ліцензії більше, ніж обробляється за раз: відкладено на наступний запуск: {deferred}, не вмістилося в чергу: {dropped}. Відкладені обробляться під час наступних запусків.',
   'tray.noAccount': 'акаунт не вибрано',
   'tray.wins': 'перемог',
   'tray.loading': 'статистика завантажується',
