@@ -123,6 +123,104 @@ const fail = (msg) => {
 
 const yml = fs.readFileSync(latestYmlPath, 'utf8');
 
+// P3 QC 22 Dec 2026 21:31 CET: простаивающий сокет умирает, пока
+// верификатор считает checksums установщика; следующий fetch
+// переиспользует мёртвый сокет (UND_ERR_SOCKET) и исправный канал
+// объявлялся красным без повтора и без кода причины, а до Repair
+// проверка не доходила. Все скачивания верификатора повторяются
+// при транзиентном закрытии сокета (3 попытки), ошибка печатает
+// код причины поименно.
+const TRANSIENT_NET_CODES = new Set([
+  'UND_ERR_SOCKET',
+  'UND_ERR_CONNECT_TIMEOUT',
+  'UND_ERR_HEADERS_TIMEOUT',
+  'UND_ERR_BODY_TIMEOUT',
+  'ECONNRESET',
+  'ETIMEDOUT',
+  'EAI_AGAIN',
+  'ENETUNREACH',
+  'EPIPE',
+]);
+function netErrorText(e) {
+  const code = e?.cause?.code || e?.code;
+  const msg = e?.message || String(e);
+  return code ? `${msg} (код причины: ${code})` : msg;
+}
+function isTransientNetError(e) {
+  return TRANSIENT_NET_CODES.has(e?.cause?.code || e?.code);
+}
+function fileSink(file, hash) {
+  const out = fs.createWriteStream(file);
+  const done = new Promise((resolve, reject) => {
+    out.on('finish', resolve);
+    out.on('error', reject);
+  });
+  done.catch(() => {});
+  return {
+    hash,
+    async write(chunk) {
+      if (hash) hash.update(chunk);
+      if (!out.write(chunk)) await new Promise((r) => out.once('drain', r));
+    },
+    async finish() {
+      out.end();
+      await done;
+    },
+    abort() {
+      out.destroy();
+    },
+  };
+}
+function memorySink() {
+  const chunks = [];
+  return {
+    chunks,
+    write(chunk) {
+      chunks.push(chunk);
+    },
+    finish() {},
+    abort() {
+      chunks.length = 0;
+    },
+  };
+}
+async function downloadWithRetry(url, timeoutMs, label, cap, makeSink) {
+  for (let attempt = 1; attempt <= 3; attempt++) {
+    let sink = null;
+    try {
+      const res = await fetch(url, {
+        redirect: 'follow',
+        signal: AbortSignal.timeout(timeoutMs),
+      });
+      if (!res.ok) return { status: res.status, bytes: 0, sink: null, capExceeded: false };
+      sink = makeSink();
+      let bytes = 0;
+      for await (const chunk of res.body) {
+        bytes += chunk.length;
+        if (bytes > cap) {
+          sink.abort();
+          return { status: res.status, bytes, sink, capExceeded: true };
+        }
+        await sink.write(chunk);
+      }
+      await sink.finish();
+      return { status: res.status, bytes, sink, capExceeded: false };
+    } catch (e) {
+      if (sink) sink.abort();
+      if (!isTransientNetError(e) || attempt === 3) {
+        const err = new Error(`${label}: ${netErrorText(e)}`);
+        err.cause = e;
+        throw err;
+      }
+      console.log(
+        `WARN: ${label}: транзиентная ошибка сети ${netErrorText(e)} — повтор скачивания ${attempt + 1}/3`,
+      );
+      await new Promise((r) => setTimeout(r, 1000 * attempt));
+    }
+  }
+  throw new Error(`${label}: скачивание не удалось`);
+}
+
 /* ПDH0529D16-VV07: decodeYamlKey — общий yaml-key230.cjs. */
 function yamlKeys(text) {
   const top = [];
@@ -477,35 +575,20 @@ if (betaYmlPath || betaSigPath) {
             fail(`HEAD ${betaUrl} вернул HTTP ${headStatus}`);
             return false;
           }
-          const res = await fetch(betaUrl, {
-            redirect: 'follow',
-            signal: AbortSignal.timeout(600000),
-          });
-          if (!res.ok) {
-            fail(`GET ${betaUrl} вернул HTTP ${res.status}`);
+          const betaTmp = path.join(betaTmpDir, betaAsset);
+          const betaDl = await downloadWithRetry(betaUrl, 600000, 'beta Setup', betaSize, () =>
+            fileSink(betaTmp, crypto.createHash('sha512')),
+          );
+          if (betaDl.status !== 200) {
+            fail(`GET ${betaUrl} вернул HTTP ${betaDl.status}`);
             return false;
           }
-          const betaTmp = path.join(betaTmpDir, betaAsset);
-          const hash = crypto.createHash('sha512');
-          let bytes = 0;
-          const out = fs.createWriteStream(betaTmp);
-          const done = new Promise((resolve, reject) => {
-            out.on('finish', resolve);
-            out.on('error', reject);
-          });
-          for await (const chunk of res.body) {
-            bytes += chunk.length;
-            if (bytes > betaSize) {
-              out.destroy();
-              fail(`скачанный beta-установщик больше размера из beta.yml (${bytes} > ${betaSize})`);
-              return false;
-            }
-            hash.update(chunk);
-            if (!out.write(chunk)) await new Promise((r) => out.once('drain', r));
+          const bytes = betaDl.bytes;
+          if (betaDl.capExceeded) {
+            fail(`скачанный beta-установщик больше размера из beta.yml (${bytes} > ${betaSize})`);
+            return false;
           }
-          out.end();
-          await done;
-          if (hash.digest('base64') !== betaSha[0]) {
+          if (betaDl.sink.hash.digest('base64') !== betaSha[0]) {
             fail('sha512 скачанного beta-установщика НЕ совпадает с beta.yml');
             return false;
           }
@@ -518,23 +601,22 @@ if (betaYmlPath || betaSigPath) {
             fail(`version-resource beta Setup не несёт полную версию ${betaVer}`);
             return false;
           }
-          const bmRes = await fetch(betaUrl + '.blockmap', {
-            redirect: 'follow',
-            signal: AbortSignal.timeout(120000),
-          });
-          if (!bmRes.ok) {
-            fail(`GET ${betaUrl}.blockmap вернул HTTP ${bmRes.status}`);
+          const betaBmDl = await downloadWithRetry(
+            betaUrl + '.blockmap',
+            120000,
+            'beta .blockmap',
+            betaBlock,
+            memorySink,
+          );
+          if (betaBmDl.status !== 200) {
+            fail(`GET ${betaUrl}.blockmap вернул HTTP ${betaBmDl.status}`);
             return false;
           }
-          const bmChunks = [];
-          let bmBytes = 0;
-          for await (const chunk of bmRes.body) {
-            bmBytes += chunk.length;
-            if (bmBytes > betaBlock) {
-              fail(`beta .blockmap больше blockMapSize (${bmBytes} > ${betaBlock})`);
-              return false;
-            }
-            bmChunks.push(chunk);
+          const bmChunks = betaBmDl.sink.chunks;
+          const bmBytes = betaBmDl.bytes;
+          if (betaBmDl.capExceeded) {
+            fail(`beta .blockmap больше blockMapSize (${bmBytes} > ${betaBlock})`);
+            return false;
           }
           if (bmBytes !== betaBlock) {
             fail(`размер beta .blockmap ${bmBytes} != blockMapSize ${betaBlock}`);
@@ -564,7 +646,7 @@ if (betaYmlPath || betaSigPath) {
           );
           return true;
         } catch (e) {
-          fail('beta-ассет не удалось скачать/проверить: ' + e.message);
+          fail('beta-ассет не удалось скачать/проверить: ' + netErrorText(e));
           return false;
         } finally {
           fs.rmSync(betaTmpDir, { recursive: true, force: true });
@@ -776,13 +858,25 @@ const repairUrl = `https://github.com/${repo}/releases/download/v${version}/${re
 
 async function headOk(url) {
   // GitHub отдаёт /releases/download/... через 302 на объектное
-  // хранилище, поэтому обязательно следовать редиректам.
-  const res = await fetch(url, {
-    method: 'HEAD',
-    redirect: 'follow',
-    signal: AbortSignal.timeout(30000),
-  });
-  return res.status;
+  // хранилище, поэтому обязательно следовать редиректам. P3 QC
+  // 21:31: HEAD повторяется при транзиентном закрытии сокета.
+  for (let attempt = 1; attempt <= 3; attempt++) {
+    try {
+      const res = await fetch(url, {
+        method: 'HEAD',
+        redirect: 'follow',
+        signal: AbortSignal.timeout(30000),
+      });
+      return res.status;
+    } catch (e) {
+      if (!isTransientNetError(e) || attempt === 3) throw e;
+      console.log(
+        `WARN: HEAD ${url}: транзиентная ошибка сети ${netErrorText(e)} — повтор ${attempt + 1}/3`,
+      );
+      await new Promise((r) => setTimeout(r, 1000 * attempt));
+    }
+  }
+  throw new Error(`HEAD ${url}: запрос не удался`);
 }
 
 async function main() {
@@ -791,7 +885,7 @@ async function main() {
   try {
     status = await headOk(expectedUrl);
   } catch (e) {
-    fail(`HEAD ${expectedUrl} — ошибка сети: ${e.message}`);
+    fail(`HEAD ${expectedUrl} — ошибка сети: ${netErrorText(e)}`);
     return 1;
   }
   if (status !== 200) {
@@ -813,35 +907,19 @@ async function main() {
       ok('скачивание установщика пропущено: --local-installer уже сверён с latest.yml');
     } else {
       console.log(`Скачиваю ${expectedUrl} ...`);
-      const res = await fetch(expectedUrl, {
-        redirect: 'follow',
-        signal: AbortSignal.timeout(600000),
-      });
-      if (!res.ok) {
-        fail(`GET ${expectedUrl} вернул HTTP ${res.status}`);
+      const dl = await downloadWithRetry(expectedUrl, 600000, 'Setup', expectedSize, () =>
+        fileSink(tmp, crypto.createHash('sha512')),
+      );
+      if (dl.status !== 200) {
+        fail(`GET ${expectedUrl} вернул HTTP ${dl.status}`);
         return 1;
       }
-      const hash = crypto.createHash('sha512');
-      let bytes = 0;
-      const out = fs.createWriteStream(tmp);
-      const done = new Promise((resolve, reject) => {
-        out.on('finish', resolve);
-        out.on('error', reject);
-      });
-      // res.body — web ReadableStream: читается через async-iteration.
-      for await (const chunk of res.body) {
-        bytes += chunk.length;
-        if (bytes > expectedSize) {
-          out.destroy();
-          fail(`скачанный установщик больше размера из latest.yml (${bytes} > ${expectedSize})`);
-          return 1;
-        }
-        hash.update(chunk);
-        if (!out.write(chunk)) await new Promise((r) => out.once('drain', r));
+      const bytes = dl.bytes;
+      if (dl.capExceeded) {
+        fail(`скачанный установщик больше размера из latest.yml (${bytes} > ${expectedSize})`);
+        return 1;
       }
-      out.end();
-      await done;
-      const gotSha = hash.digest('base64');
+      const gotSha = dl.sink.hash.digest('base64');
       if (gotSha !== fileSha) {
         fail(
           `sha512 скачанного установщика НЕ совпадает с latest.yml (скачано ${gotSha}, в канале ${fileSha})`,
@@ -868,23 +946,22 @@ async function main() {
     // (размер == blockMapSize, gzip распаковывается в JSON), а не только
     // blockMapSize > 0 в канале.
     const blockmapUrl = expectedUrl + '.blockmap';
-    const bmRes = await fetch(blockmapUrl, {
-      redirect: 'follow',
-      signal: AbortSignal.timeout(120000),
-    });
-    if (!bmRes.ok) {
-      fail(`GET ${blockmapUrl} вернул HTTP ${bmRes.status}`);
+    const bmDl = await downloadWithRetry(
+      blockmapUrl,
+      120000,
+      '.blockmap',
+      Number(blockMapSizeMatch[1]),
+      memorySink,
+    );
+    if (bmDl.status !== 200) {
+      fail(`GET ${blockmapUrl} вернул HTTP ${bmDl.status}`);
       return 1;
     }
-    const bmChunks = [];
-    let bmBytes = 0;
-    for await (const chunk of bmRes.body) {
-      bmBytes += chunk.length;
-      if (bmBytes > Number(blockMapSizeMatch[1])) {
-        fail(`.blockmap больше blockMapSize из latest.yml (${bmBytes} > ${blockMapSizeMatch[1]})`);
-        return 1;
-      }
-      bmChunks.push(chunk);
+    const bmChunks = bmDl.sink.chunks;
+    const bmBytes = bmDl.bytes;
+    if (bmDl.capExceeded) {
+      fail(`.blockmap больше blockMapSize из latest.yml (${bmBytes} > ${blockMapSizeMatch[1]})`);
+      return 1;
     }
     if (bmBytes !== Number(blockMapSizeMatch[1])) {
       fail(`размер .blockmap ${bmBytes} != blockMapSize ${blockMapSizeMatch[1]}`);
@@ -922,34 +999,21 @@ async function main() {
     // DH1519-JD08: Portable-ассет релиза проверяется тем же способом:
     // наличие, размер и version-resource внутри файла.
     const portableTmp = path.join(tmpDir, portableName);
-    const pRes = await fetch(portableUrl, {
-      redirect: 'follow',
-      signal: AbortSignal.timeout(600000),
-    });
-    if (!pRes.ok) {
-      fail(`GET Portable ${portableUrl} вернул HTTP ${pRes.status}`);
-      return 1;
-    }
-    let pBytes = 0;
     // П25CD-OR07: кап portable внутри цикла скачивания — огромный
     // или скомпрометированный ассет не заполняет диск CI до таймаута.
     const portableCap = Math.max(expectedSize * 4, 200 * 1024 * 1024);
-    const pOut = fs.createWriteStream(portableTmp);
-    const pDone = new Promise((resolve, reject) => {
-      pOut.on('finish', resolve);
-      pOut.on('error', reject);
-    });
-    for await (const chunk of pRes.body) {
-      pBytes += chunk.length;
-      if (pBytes > portableCap) {
-        pOut.destroy();
-        fail(`Portable больше капа ${portableCap} байт (${pBytes}) — скачивание остановлено`);
-        return 1;
-      }
-      if (!pOut.write(chunk)) await new Promise((r) => pOut.once('drain', r));
+    const pDl = await downloadWithRetry(portableUrl, 600000, 'Portable', portableCap, () =>
+      fileSink(portableTmp, null),
+    );
+    if (pDl.status !== 200) {
+      fail(`GET Portable ${portableUrl} вернул HTTP ${pDl.status}`);
+      return 1;
     }
-    pOut.end();
-    await pDone;
+    const pBytes = pDl.bytes;
+    if (pDl.capExceeded) {
+      fail(`Portable больше капа ${portableCap} байт (${pBytes}) — скачивание остановлено`);
+      return 1;
+    }
     if (!(pBytes > 50_000_000)) {
       fail(`Portable подозрительный размер ${pBytes} байт`);
       return 1;
@@ -965,32 +1029,19 @@ async function main() {
     // сверяется по размеру и CRC32 — битый/чужой zip релизный гейт
     // зелёным не проходит и у покупателя ремонтом не обнаруживается.
     const repairTmp = path.join(tmpDir, repairName);
-    const rRes = await fetch(repairUrl, {
-      redirect: 'follow',
-      signal: AbortSignal.timeout(600000),
-    });
-    if (!rRes.ok) {
-      fail(`GET Repair ${repairUrl} вернул HTTP ${rRes.status}`);
+    const repairCap = Math.max(expectedSize * 8, 400 * 1024 * 1024);
+    const rDl = await downloadWithRetry(repairUrl, 600000, 'Repair', repairCap, () =>
+      fileSink(repairTmp, null),
+    );
+    if (rDl.status !== 200) {
+      fail(`GET Repair ${repairUrl} вернул HTTP ${rDl.status}`);
       return 1;
     }
-    const repairCap = Math.max(expectedSize * 8, 400 * 1024 * 1024);
-    let rBytes = 0;
-    const rOut = fs.createWriteStream(repairTmp);
-    const rDone = new Promise((resolve, reject) => {
-      rOut.on('finish', resolve);
-      rOut.on('error', reject);
-    });
-    for await (const chunk of rRes.body) {
-      rBytes += chunk.length;
-      if (rBytes > repairCap) {
-        rOut.destroy();
-        fail(`Repair zip больше капа ${repairCap} байт (${rBytes}) — скачивание остановлено`);
-        return 1;
-      }
-      if (!rOut.write(chunk)) await new Promise((r) => rOut.once('drain', r));
+    const rBytes = rDl.bytes;
+    if (rDl.capExceeded) {
+      fail(`Repair zip больше капа ${repairCap} байт (${rBytes}) — скачивание остановлено`);
+      return 1;
     }
-    rOut.end();
-    await rDone;
     if (!(rBytes > 1000)) {
       fail(`Repair zip подозрительный размер ${rBytes} байт`);
       return 1;
@@ -1063,6 +1114,6 @@ async function main() {
 main()
   .then((code) => process.exit(code || 0))
   .catch((e) => {
-    console.error(`FAIL: неожиданная ошибка: ${e?.stack ? e.stack : e}`);
+    console.error(`FAIL: неожиданная ошибка: ${netErrorText(e)}`);
     process.exit(1);
   });
