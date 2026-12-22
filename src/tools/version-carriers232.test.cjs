@@ -63,6 +63,20 @@ function check(c, readme) {
     !readme.includes('канал обновлений для пользователей пока\nна 2.2.9'),
     'README врёт про канал 2.2.9',
   );
+  // Статусная строка сторожит факт канала (контроль качества 21:09 CET
+  // 22 Dec 2026: строка называла канал 2.3.2 при живом 2.3.3, детектор
+  // молчал). Строка обновляется при открытии канала поименно: версия
+  // канала и привязка ожидания Microsoft — та же, что версия дерева.
+  const status = readme.split('\n').find((l) => l.startsWith('Статус на ')) ?? '';
+  assert.ok(
+    status.includes(`канал обновлений раздаёт ${want} со 100%`),
+    `README статусная строка не называет канал ${want}: ${status}`,
+  );
+  assert.ok(
+    status.includes(`результат Microsoft по Setup и Portable ${want}`) &&
+      status.includes('в ожидании'),
+    `README статусная строка не называет ожидание Microsoft по файлам ${want}: ${status}`,
+  );
   return want;
 }
 
@@ -87,4 +101,20 @@ test('seeded-мутация: дрейф одного носителя красн
   assert.throws(() => check(missing, readme), /отсутствуют носители версии: version\.json/);
   const badReadme = readme.replace(/^# Blitz Stats \S+/, '# Blitz Stats 2.3.0');
   assert.throws(() => check(carriers(ROOT, SRC), badReadme), /README заголовок/);
+  const want = carriers(ROOT, SRC)['src package.json'];
+  const staleChannel = readme.replace(
+    `канал обновлений раздаёт ${want} со 100%`,
+    'канал обновлений раздаёт 0.0.0 со 100%',
+  );
+  assert.notEqual(staleChannel, readme, 'seeded: статусная строка канала не найдена');
+  assert.throws(
+    () => check(carriers(ROOT, SRC), staleChannel),
+    /статусная строка не называет канал/,
+  );
+  const staleMs = readme.replace(
+    `результат Microsoft по Setup и Portable ${want}`,
+    'результат Microsoft по Setup и Portable 0.0.0',
+  );
+  assert.notEqual(staleMs, readme, 'seeded: статусная строка Microsoft не найдена');
+  assert.throws(() => check(carriers(ROOT, SRC), staleMs), /ожидание Microsoft/);
 });
