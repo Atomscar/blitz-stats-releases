@@ -112,3 +112,88 @@ test('П22ISO232 канон слияния/пригодности копии: к
   );
   assert.ok(!scoped.includes('questsByAccount'), 'web смена аккаунта карту квестов сохраняет');
 });
+
+test('DH1158D22-ZMR01 канон полей аккаунта целиком в списках слияния и пригодности копии', (t) => {
+  const canon = Object.keys(require(path.join(SRC, 'pm228.js')).ACCOUNT_SCOPED_FIELDS);
+  const companions = [
+    'recentNicks',
+    'recentNicknames',
+    'achMetaRegion',
+    'achMetaAt',
+    'achMetaLang',
+    'achSectionsRegion',
+    'achSectionsAt',
+    'achSectionsLang',
+    'achSectionsFailKey',
+    'achSectionsFailUntil',
+  ]; // спутники сами данные копии не доказывают (ZEO), в пригодности исключены поименно
+  const listOf = (src, name) => {
+    const m = src.match(new RegExp(name + '\\s*=\\s*\\[(.*?)\\];', 's'));
+    assert.ok(m, 'список не найден: ' + name);
+    return [...m[1].matchAll(/'([A-Za-z0-9_]+)'/g)].map((x) => x[1]);
+  };
+  const missing = (fields, list, excl) =>
+    fields.filter((f) => !list.includes(f) && !(excl || []).includes(f));
+  const merge = listOf(main, 'ACCOUNT_BOUND_SECTIONS');
+  const bak = listOf(main, 'boundZDH');
+  assert.deepStrictEqual(missing(canon, merge), [], 'exe слияние без полей канона');
+  assert.deepStrictEqual(missing(canon, bak, companions), [], 'exe пригодность без полей канона');
+  // seeded: новое поле канона без списка краснит детектор поименно
+  assert.deepStrictEqual(missing([...canon, 'seededField232'], merge), ['seededField232']);
+  assert.deepStrictEqual(missing([...canon, 'seededField232'], bak, companions), [
+    'seededField232',
+  ]);
+  for (const f of [
+    'sessionSnapshot',
+    'lastApiError',
+    'refreshRetryAt',
+    'refreshRetryAttempt',
+    'lastGoodDataAt',
+    'lastFetchAt',
+  ]) {
+    assert.ok(merge.includes(f) && bak.includes(f), 'шестёрка канона: ' + f);
+  }
+  if (!fs.existsSync(path.join(WEB, 'blitz-store-backup.js'))) {
+    t.skip('второе дерево не найдено рядом (blitz-stats-web) — сверка только локально');
+    return;
+  }
+  const webBackupSrc = fs.readFileSync(path.join(WEB, 'blitz-store-backup.js'), 'utf8');
+  const webMerge = listOf(webBackupSrc, 'ACCOUNT_BOUND_SECTIONS');
+  assert.deepStrictEqual(missing(canon, webMerge), [], 'web слияние без полей канона');
+  assert.deepStrictEqual(missing([...canon, 'seededField232'], webMerge), ['seededField232']);
+  // явная пустота времени последнего запроса того же аккаунта не воскресает
+  const B = require(path.join(WEB, 'blitz-store-backup.js'));
+  const acc = { account_id: 424242, nickname: 'Probe', region: 'eu' };
+  const bakStore = {
+    schemaVersion: 1,
+    settings: { nickname: 'Probe', region: 'eu' },
+    account: acc,
+    career: { accountId: 424242, regularBattles: 100, wins: 50 },
+    lastFetchAt: '2026-12-20T00:00:00.000Z',
+    sessionSnapshot: { baseBattles: 90 },
+    storeRev: 1000,
+  };
+  const primStore = {
+    schemaVersion: 1,
+    settings: { nickname: 'Probe', region: 'eu' },
+    account: acc,
+    career: { accountId: 424242, regularBattles: 101, wins: 51 },
+    lastFetchAt: null,
+    sessionSnapshot: null,
+    storeRev: 2000,
+  };
+  const merged = B.loadWithBackup(JSON.stringify(primStore), JSON.stringify(bakStore));
+  assert.strictEqual(merged.store.lastFetchAt, null, 'явная пустота lastFetchAt уважается');
+  assert.strictEqual(merged.store.sessionSnapshot, null, 'явная пустота sessionSnapshot уважается');
+  // скалярная метка свежести — данные для пригодности копии
+  assert.strictEqual(
+    B.canWriteBackup(
+      JSON.stringify({
+        schemaVersion: 1,
+        settings: { theme: 'dark' },
+        lastFetchAt: new Date().toISOString(),
+      }),
+    ),
+    true,
+  );
+});

@@ -231,6 +231,18 @@ function sessionSnapshot(session, career, nowMs) {
   const dmgRaw = counter(session.baseDamage);
   const careerBattles = career ? battlesCap(career.regularBattles) : null;
   return {
+    // DH1158D22-ZMR01 снимок несёт владельца сессии/карьеры: страж
+    // счётчиков сравнивает только снимок доказанно того же аккаунта.
+    accountId:
+      canonId(session.accountId != null ? session.accountId : session.account_id) ??
+      canonId(career ? (career.accountId != null ? career.accountId : career.account_id) : null),
+    region: (() => {
+      const r = String((session.region != null ? session.region : career && career.region) || '')
+        .trim()
+        .toLowerCase()
+        .replace(/^com$/, 'na');
+      return ['eu', 'na', 'asia', 'ru'].includes(r) ? r : null;
+    })(),
     at: new Date(now).toISOString(),
     startedAt: stMs != null && stMs >= Date.UTC(2010, 0, 1) && stMs <= now + 300000 ? st : '',
     gameDay: normalizeDate(session.gameDay) || '',
@@ -248,6 +260,22 @@ function sessionSnapshot(session, career, nowMs) {
 }
 function sessionCounterGuard(snapshot, career) {
   if (!snapshot || !career) return { ok: true, reason: null };
+  // DH1158D22-ZMR01: снимок без метки владельца или чужой снимок с
+  // карьерой текущего аккаунта не сравнивается — ложный откат
+  // счётчиков меньшему аккаунту не показывается.
+  const snapLabeled = [
+    'accountId',
+    'account_id',
+    'ownerAccountId',
+    'owner_account_id',
+    'region',
+    'ownerRegion',
+    'owner_region',
+  ].some((k) => {
+    const v = Ids.safeField(snapshot, k);
+    return v != null && v !== '';
+  });
+  if (!snapLabeled || Ids.foreignOwnerRow(snapshot, career)) return { ok: true, reason: null };
   const garbage = (obj, fields) => fields.some((f) => obj[f] != null && counter(obj[f]) == null);
   const impossible = (b, w, d) =>
     (b != null && b > 10000000) ||

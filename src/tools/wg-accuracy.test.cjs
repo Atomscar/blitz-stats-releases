@@ -256,24 +256,56 @@ test('п.97: пробник различает maintenance и битый клю�
 test('п.98: снапшот сессии и защита от отката счётчиков', () => {
   const snap = W.sessionSnapshot(
     {
+      accountId: 424242,
+      region: 'eu',
       startedAt: '2026-12-12T06:00:00.000Z',
       gameDay: '2026-12-12',
       baseBattles: 29209,
       baseWins: 18095,
       baseDamage: 53770000,
     },
-    { regularBattles: 29221, wins: 18103 },
+    { accountId: 424242, regularBattles: 29221, wins: 18103 },
     1700100000000,
   );
   assert.equal(snap.baseBattles, 29209);
+  assert.equal(snap.accountId, 424242); // DH1158D22-ZMR01 снимок несёт владельца
   assert.equal(
-    W.sessionCounterGuard(snap, { regularBattles: 29221, wins: 18103, damageDealt: 53790000 }).ok,
+    W.sessionCounterGuard(snap, {
+      accountId: 424242,
+      regularBattles: 29221,
+      wins: 18103,
+      damageDealt: 53790000,
+    }).ok,
     true,
   );
   assert.equal(
-    W.sessionCounterGuard(snap, { regularBattles: 29000, wins: 18095, damageDealt: 53770000 })
-      .reason,
+    W.sessionCounterGuard(snap, {
+      accountId: 424242,
+      regularBattles: 29000,
+      wins: 18095,
+      damageDealt: 53770000,
+    }).reason,
     'counter-rollback',
+  );
+  // DH1158D22-ZMR01: чужой и немеченый снимок против меньшего аккаунта — без ложного отката
+  assert.equal(
+    W.sessionCounterGuard(snap, {
+      accountId: 777,
+      regularBattles: 100,
+      wins: 50,
+      damageDealt: 100000,
+    }).ok,
+    true,
+  );
+  const unlabeled = { baseBattles: 29209, baseWins: 18095, baseDamage: 53770000 };
+  assert.equal(
+    W.sessionCounterGuard(unlabeled, {
+      accountId: 777,
+      regularBattles: 100,
+      wins: 50,
+      damageDealt: 100000,
+    }).ok,
+    true,
   );
 });
 
