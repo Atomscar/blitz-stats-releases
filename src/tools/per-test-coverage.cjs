@@ -130,8 +130,34 @@ function checkTraceability(root) {
     // ПIC5-230: дубликат REQ-ID — проблема, а не две записи одного требования.
     if (seenIds.has(req.id)) problems.push(req.id + ': duplicate REQ-ID (дубликат)');
     seenIds.add(req.id);
+    // П22TRACE232: пустая запись не занимает место проверенного
+    // требования ни при каком статусе: название и список кода
+    // обязательны, дубли внутри списков — проблема поименно.
+    if (typeof req.title !== 'string' || !req.title.trim()) {
+      problems.push(req.id + ': пустое название требования');
+    }
+    const lists = [
+      ['code', 'кода'],
+      ['tests', 'тестов'],
+      ['controls', 'элементов управления'],
+    ];
+    for (const [field, label] of lists) {
+      const list = req[field];
+      if (list !== undefined && !Array.isArray(list)) {
+        problems.push(req.id + ': список ' + label + ' не массив');
+        continue;
+      }
+      const seen = new Set();
+      for (const item of list || []) {
+        if (seen.has(item)) problems.push(req.id + ': дубль в списке ' + label + ': ' + item);
+        seen.add(item);
+      }
+    }
+    if (!Array.isArray(req.code) || !req.code.length) {
+      problems.push(req.id + ': пустой список кода');
+    }
     // ПIC5-230: controls верифицируются по renderer/index.html.
-    for (const control of req.controls || []) {
+    for (const control of Array.isArray(req.controls) ? req.controls : []) {
       if (typeof control !== 'string' || !ids || !ids.has(control)) {
         problems.push(
           req.id + ': control ' + control + ' не найден в renderer (index.html + шаблоны *.js)',
@@ -142,10 +168,10 @@ function checkTraceability(root) {
       problems.push(req.id + ': неизвестный status ' + req.status);
     }
     if (!/^REQ-\d+$/.test(req.id || '')) problems.push(req.id + ': плохой REQ-ID');
-    for (const code of req.code || []) {
+    for (const code of Array.isArray(req.code) ? req.code : []) {
       if (!fs.existsSync(path.join(base, code))) problems.push(req.id + ': нет кода ' + code);
     }
-    const testFiles = req.tests || [];
+    const testFiles = Array.isArray(req.tests) ? req.tests : [];
     if (!testFiles.length) problems.push(req.id + ': нет теста');
     for (const test of testFiles) {
       if (!fs.existsSync(path.join(base, test))) problems.push(req.id + ': нет тест-файла ' + test);
@@ -153,7 +179,7 @@ function checkTraceability(root) {
     if (req.status !== 'WEAKLY_VERIFIED') {
       const importsCode = testFiles.some((test) =>
         (coverage[test] || []).some((mod) =>
-          (req.code || []).some(
+          (Array.isArray(req.code) ? req.code : []).some(
             (code) =>
               mod === code ||
               mod + '.js' === code ||
