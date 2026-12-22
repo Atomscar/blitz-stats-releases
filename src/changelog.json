@@ -1,11 +1,10 @@
 [
   {
     "version": "2.3.2",
-    "date": "",
-    "unreleased": true,
+    "date": "2026-12-22",
     "items": [
-      "ГОТОВИТСЯ (версия ещё не опубликована): обновление должно само находить прежнюю папку установки на любом диске и ставить именно туда, без выбора папки и без переноса на системный диск; сценарий на реальном ПК владельца ещё не подтверждён",
-      "ГОТОВИТСЯ: защита прав доступа папки установки на несистемном диске выполняется системной утилитой Windows и проверяется после применения; подтверждение на реальном ПК владельца ещё впереди",
+      "ИСПРАВЛЕНО: обновление ищет прежнюю папку установки на любом диске и ставит именно туда, без выбора папки и без переноса на системный диск; сценарий на реальном ПК владельца ещё не подтверждён, поэтому это не обещание для каждой машины",
+      "ИСПРАВЛЕНО: защита прав доступа папки установки на несистемном диске выполняется системной утилитой Windows icacls, каждый этап пишется в лог установщика и результат проверяется после применения; подтверждение на реальном ПК владельца ещё впереди",
       "ИСПРАВЛЕНО: падение среднего урона сессии после боя печатается со знаком и числом, а не прочерком",
       "ИСПРАВЛЕНО: недопустимые имена папки установки отклоняются честно до копирования, с настоящей причиной",
       "ИСПРАВЛЕНО: перетаскивание файлов в окна программы говорит на языке интерфейса — русском, английском и украинском",
@@ -13,32 +12,34 @@
       "ИСПРАВЛЕНО: изоляция аккаунтов по паре номер+регион, немеченое хранилище без владельца не усыновляется чужому аккаунту",
       "ИСПРАВЛЕНО: деньги калькуляторов округляются одним десятичным правилом, дельта тренда формы считается одной формулой",
       "ИСПРАВЛЕНО: общий WN8 больше не показывается голой цифрой — рядом всегда покрытие боёв карьеры (сколько боёв покрыто, из скольких и процент), в приложении и на сайте",
-      "ИЗВЕСТНОЕ ОГРАНИЧЕНИЕ: первый переход со старой версии ещё покажет окно установщика без выбора папки; полностью тихое обновление — со следующих версий, и только после подтверждения сценария на реальном ПК",
-      "ИЗВЕСТНОЕ ОГРАНИЧЕНИЕ: раздача 2.3.1 в канале остановлена до выхода этой версии; уже скачавшие 2.3.1 остановкой не откатываются"
+      "ИЗВЕСТНОЕ ОГРАНИЧЕНИЕ: первый переход со старой версии ещё покажет окно установщика без выбора папки; полностью тихое обновление — со следующих версий",
+      "ИЗВЕСТНОЕ ОГРАНИЧЕНИЕ: раздача 2.3.1 в канале остановлена; уже скачавшие 2.3.1 остановкой не откатываются"
     ],
     "itemsEn": [
-      "IN PREPARATION (not yet published): updates should find the previous install folder on any drive by themselves and install exactly there, with no folder choice and no move to the system drive; the scenario on the owner's real PC is not confirmed yet",
-      "IN PREPARATION: protecting install-folder access rights on a non-system drive uses the Windows system tool and is verified afterwards; confirmation on the owner's real PC is still ahead",
+      "FIXED: updates look for the previous install folder on any drive and install exactly there, with no folder choice and no move to the system drive; the scenario on the owner's real PC is not confirmed yet, so this is not a promise for every machine",
+      "FIXED: protecting install-folder access rights on a non-system drive uses the Windows system tool icacls, every stage is written to the installer log and the result is verified afterwards; confirmation on the owner's real PC is still ahead",
       "FIXED: a drop in session average damage after a battle prints with sign and number, not a dash",
       "FIXED: invalid install-folder names are refused honestly before copying, with the real reason",
       "FIXED: dragging files into app windows speaks the interface language — Russian, English and Ukrainian",
       "FIXED: trial and licence remaining-time labels no longer promise more than the actual term",
       "FIXED: account isolation by account number plus region; unmarked storage without an owner is not adopted by another account",
       "FIXED: calculator money rounds by one decimal rule; form-trend delta uses one formula",
-      "KNOWN LIMITATION: the first transition from an old version still shows an installer window with no folder choice; fully silent updates start with later versions, only after the scenario is confirmed on a real PC",
-      "KNOWN LIMITATION: rollout of 2.3.1 in the channel is stopped until this version; already downloaded 2.3.1 copies are not rolled back by the stop"
+      "FIXED: overall WN8 is no longer shown as a bare number — career battle coverage (how many battles are covered, out of how many, and the percentage) is always shown next to it, in the app and on the site",
+      "KNOWN LIMITATION: the first transition from an old version still shows an installer window with no folder choice; fully silent updates start with later versions",
+      "KNOWN LIMITATION: rollout of 2.3.1 in the channel is stopped; already downloaded 2.3.1 copies are not rolled back by the stop"
     ],
     "itemsUk": [
-      "ГОТУЄТЬСЯ (версію ще не опубліковано): оновлення має саме знаходити попередню папку встановлення на будь-якому диску і ставити саме туди, без вибору папки і без переносу на системний диск; сценарій на реальному ПК власника ще не підтверджено",
-      "ГОТУЄТЬСЯ: захист прав доступу папки встановлення на несистемному диску виконується системною утилітою Windows і перевіряється після застосування; підтвердження на реальному ПК власника ще попереду",
+      "ВИПРАВЛЕНО: оновлення шукає попередню папку встановлення на будь-якому диску і ставить саме туди, без вибору папки і без переносу на системний диск; сценарій на реальному ПК власника ще не підтверджено, тому це не обіцянка для кожної машини",
+      "ВИПРАВЛЕНО: захист прав доступу папки встановлення на несистемному диску виконується системною утилітою Windows icacls, кожен етап пишеться в лог установщика і результат перевіряється після застосування; підтвердження на реальному ПК власника ще попереду",
       "ВИПРАВЛЕНО: падіння середнього урону сесії після бою друкується зі знаком і числом, а не прочерком",
       "ВИПРАВЛЕНО: недопустимі назви папки встановлення відхиляються чесно до копіювання, зі справжньою причиною",
       "ВИПРАВЛЕНО: перетягування файлів у вікна програми говорить мовою інтерфейсу — російською, англійською й українською",
       "ВИПРАВЛЕНО: підпис залишку пробного періоду і ліцензії не обіцяє більше фактичного строку",
       "ВИПРАВЛЕНО: ізоляція акаунтів за парою номер+регіон, немічене сховище без власника не усиновлюється чужому акаунту",
       "ВИПРАВЛЕНО: гроші калькуляторів округлюються одним десятковим правилом, дельта тренду форми рахується однією формулою",
-      "ВІДОМЕ ОБМЕЖЕННЯ: перший перехід зі старої версії ще покаже вікно установщика без вибору папки; повністю тихе оновлення — з наступних версій і тільки після підтвердження сценарію на реальному ПК",
-      "ВІДОМЕ ОБМЕЖЕННЯ: роздачу 2.3.1 у каналі зупинено до виходу цієї версії; уже завантажені 2.3.1 зупинкою не відкочуються"
+      "ВИПРАВЛЕНО: загальний WN8 більше не показується голою цифрою — поруч завжди покриття боїв кар'єри (скільки боїв покрито, з скількох і відсоток), у застосунку і на сайті",
+      "ВІДОМЕ ОБМЕЖЕННЯ: перший перехід зі старої версії ще покаже вікно установщика без вибору папки; повністю тихе оновлення — з наступних версій",
+      "ВІДОМЕ ОБМЕЖЕННЯ: роздачу 2.3.1 у каналі зупинено; уже завантажені 2.3.1 зупинкою не відкочуються"
     ],
     "channel": "app"
   },

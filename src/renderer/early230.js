@@ -53,9 +53,31 @@ globalThis.__blitzNoteSwallowed = noteSwallowedError;
       try {
         var app = document.getElementById('app');
         if (!app || !app.querySelector('.skel')) return;
-        app.innerHTML =
-          '<div class="card" style="margin-top:16px"><h2 class="lab">⚠ Приложение не загрузилось</h2><div class="hint" style="margin-top:8px">Загрузка статистики не завершилась за 20 секунд. Данные при этом не повреждены: если приложение ответит, экран обновится сам. Иначе обновите окно приложения.</div><div style="margin-top:10px"><button class="btn primary" id="btnReloadAppWatch230">Обновить окно</button></div></div>';
-        var rb = document.getElementById('btnReloadAppWatch230');
+        // Карточка строится DOM-узлами и textContent, без innerHTML:
+        // статичный текст не должен выглядеть для гейта как разметка
+        // с недоверенными подстановками (gate/all 22 Dec 2026).
+        var card = document.createElement('div');
+        card.className = 'card';
+        card.style.marginTop = '16px';
+        var title = document.createElement('h2');
+        title.className = 'lab';
+        title.textContent = '⚠ Приложение не загрузилось';
+        var hint = document.createElement('div');
+        hint.className = 'hint';
+        hint.style.marginTop = '8px';
+        hint.textContent =
+          'Загрузка статистики не завершилась за 20 секунд. Данные при этом не повреждены: если приложение ответит, экран обновится сам. Иначе обновите окно приложения.';
+        var actions = document.createElement('div');
+        actions.style.marginTop = '10px';
+        var rb = document.createElement('button');
+        rb.className = 'btn primary';
+        rb.id = 'btnReloadAppWatch230';
+        rb.textContent = 'Обновить окно';
+        actions.appendChild(rb);
+        card.appendChild(title);
+        card.appendChild(hint);
+        card.appendChild(actions);
+        app.replaceChildren(card);
         if (rb)
           rb.addEventListener('click', function () {
             location.reload();
