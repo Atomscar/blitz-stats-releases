@@ -2701,10 +2701,14 @@ LangString MsgSetupMutexFail ${LANG_UKRAINIAN} "Не удалось провер
 ; HY05: Run/протокол откатываются к snapshot'у до секции, а не
 ; остаются указывать на удалённый INSTDIR после rollback'а.
 
-; DH2024-B3: значение Run/протокола наше для перезаписи, только если
-; указывает на Blitz Stats.exe установленной копии (маркер/Uninstall.exe
-; рядом), на текущий INSTDIR или на уже отсутствующий exe (устаревшее).
-; Живая чужая копия (portable без маркера) автозапуск не теряет.
+; DH2024-B3 + ПQC1333-232: значение Run/протокола/ассоциации наше для
+; перезаписи только в двух состояниях поименно: команда ведёт именно
+; в папку этой установки ($INSTDIR) либо exe по старому пути уже
+; отсутствует (мёртвая запись, переезд с удалением старой папки).
+; Живая копия в другой папке своей не признаётся: маркер установки и
+; Uninstall.exe есть у каждой живой копии, и признание по ним уводило
+; у первой копии ассоциации, протокол, App Paths и автозапуск при
+; установке второй, а удаление второй снимало их целиком.
 ; VALUE в $R3 на входе (макрос портит $R3-$R9), результат OUTVAR 0/1.
 !macro CheckRewriteOurs OUTVAR LABEL
   StrCpy ${OUTVAR} 0
@@ -2733,21 +2737,8 @@ LangString MsgSetupMutexFail ${LANG_UKRAINIAN} "Не удалось провер
     StrCpy ${OUTVAR} 1
     Goto ${LABEL}_done
   ${EndIf}
-  IfFileExists "$R4\.blitz-stats-install" 0 ${LABEL}_no_marker
-    ClearErrors
-    FileOpen $R6 "$R4\.blitz-stats-install" r
-    IfErrors ${LABEL}_no_marker
-    FileRead $R6 $R7
-    FileClose $R6
-    StrCpy $R6 $R7 12
-    StrCmp $R6 "Blitz Stats " 0 ${LABEL}_no_marker
-    StrCpy ${OUTVAR} 1
-    Goto ${LABEL}_done
-  ${LABEL}_no_marker:
-  IfFileExists "$R4\Uninstall.exe" 0 ${LABEL}_no_uninst
-    StrCpy ${OUTVAR} 1
-    Goto ${LABEL}_done
-  ${LABEL}_no_uninst:
+  ; ПQC1333-232: живая копия в другой папке (exe на месте) — не наша,
+  ; запись не перезаписывается; мёртвая запись (exe нет) — наша.
   IfFileExists "$R5" ${LABEL}_done 0
     StrCpy ${OUTVAR} 1
   ${LABEL}_done:
