@@ -1,0 +1,57 @@
+// Детектор QC 22 Dec 2026 22:44 CET: заявки Microsoft по 2.3.3 поданы,
+// их ID, даты, SHA-256 и ожидание результата записаны в документах
+// дерева поименно; пустые поля ID при заявленном Pending — красный.
+// Запуск: node --test tools/wdsi-submission-record232.test.cjs
+'use strict';
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const path = require('node:path');
+
+const SRC = path.join(__dirname, '..');
+const ROOT = path.join(SRC, '..');
+const SETUP_ID = '1d414b18-2a8b-45e1-ae12-61561cf0ba38';
+const PORTABLE_ID = 'bc769b43-faec-4a40-b929-867444c0a7de';
+const SETUP_SHA = '1d3a6997a9639170126254052b66eaf599b1e634b69da5804903fd8b6bb0c1d4';
+const PORTABLE_SHA = '52dbe06cfa57f96ad4fcf6d0d7d3b95c93b3874a1e25137d9a32651a0ab56ed3';
+
+const read = (p) => fs.readFileSync(p, 'utf8');
+
+function checkRecord(wdsi, checklist, readme) {
+  for (const [name, id, sha, when] of [
+    ['Setup', SETUP_ID, SETUP_SHA, '21:06:29'],
+    ['Portable', PORTABLE_ID, PORTABLE_SHA, '21:09:56'],
+  ]) {
+    assert.ok(wdsi.includes(id), `WDSI-чеклист не называет ID заявки ${name} 2.3.3`);
+    assert.ok(wdsi.includes(sha), `WDSI-чеклист не называет SHA-256 ${name} 2.3.3`);
+    assert.ok(wdsi.includes(when), `WDSI-чеклист не называет время подачи ${name}`);
+    assert.ok(checklist.includes(id), `чеклист релиза не называет ID заявки ${name} 2.3.3`);
+    assert.ok(readme.includes(id), `README не называет ID заявки ${name} 2.3.3`);
+  }
+  assert.ok(!checklist.includes('`__________`'), 'чеклист релиза: пустые поля ID при Pending');
+  assert.ok(wdsi.includes('Pending'), 'WDSI-чеклист не называет ожидание результата');
+  assert.ok(wdsi.includes('Malware'), 'WDSI-чеклист не называет текущее определение Malware');
+  assert.ok(!wdsi.includes('ещё не поданы'), 'WDSI-чеклист врёт, что заявки ещё не поданы');
+}
+
+test('заявки Microsoft 2.3.3 записаны поименно в документах дерева', () => {
+  checkRecord(
+    read(path.join(SRC, 'docs', 'wdsi-checklist-230.md')),
+    read(path.join(ROOT, 'RELEASE-CHECKLIST.md')),
+    read(path.join(ROOT, 'README.md')),
+  );
+});
+
+test('seeded: пустое поле ID и потерянный ID краснеют поименно', () => {
+  const wdsi = read(path.join(SRC, 'docs', 'wdsi-checklist-230.md'));
+  const checklist = read(path.join(ROOT, 'RELEASE-CHECKLIST.md'));
+  const readme = read(path.join(ROOT, 'README.md'));
+  assert.throws(
+    () => checkRecord(wdsi, checklist.replace(SETUP_ID, '__________'), readme),
+    /чеклист релиза не называет ID заявки Setup|пустые поля ID/,
+  );
+  assert.throws(
+    () => checkRecord(wdsi.replace(PORTABLE_ID, ''), checklist, readme),
+    /WDSI-чеклист не называет ID заявки Portable/,
+  );
+});
