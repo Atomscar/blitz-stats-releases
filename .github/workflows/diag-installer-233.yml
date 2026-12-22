@@ -22,16 +22,16 @@ jobs:
           foreach ($v in @("2.3.3", "2.3.2")) {
             Write-Host "=== Setup $v ==="
             $proc = Start-Process -FilePath ".\BlitzStats-Setup-$v.exe" -ArgumentList "/S" -Wait -PassThru
-            Write-Host "installer $v exit=$($proc.ExitCode)"
+            Write-Host "::notice::installer $v exit=$($proc.ExitCode)"
             Start-Sleep -Seconds 5
             foreach ($d in @("C:\Program Files\Blitz Stats", "C:\Program Files (x86)\Blitz Stats")) {
-              if (Test-Path $d) { Write-Host "dir exists: $d"; Get-ChildItem $d | ForEach-Object { Write-Host "  $($_.Name)" } }
-              else { Write-Host "dir missing: $d" }
+              if (Test-Path $d) { Write-Host "::notice::dir exists: $d"; Get-ChildItem $d | ForEach-Object { Write-Host "  $($_.Name)" } }
+              else { Write-Host "::notice::dir missing: $d" }
             }
             $un = @("C:\Program Files\Blitz Stats\Uninstall.exe", "C:\Program Files (x86)\Blitz Stats\Uninstall.exe") | Where-Object { Test-Path $_ } | Select-Object -First 1
             if ($un) {
               $up = Start-Process -FilePath $un -ArgumentList "/S" -Wait -PassThru
-              Write-Host "uninstall $v exit=$($up.ExitCode)"
+              Write-Host "::notice::uninstall $v exit=$($up.ExitCode)"
               Start-Sleep -Seconds 5
             }
           }
