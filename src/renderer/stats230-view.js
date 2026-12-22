@@ -83,9 +83,18 @@
   };
   // П28OH28: дательный падеж после «по» (по 1 бою / по 2 боям / по 21 бою).
   const dativeBattles = (n) => (pluralBattles(n) === 'бой' ? 'бою' : 'боям');
+  const pluralRu = (n, one, few, many) => {
+    const a = Math.abs(n) % 100;
+    const b = a % 10;
+    if (a > 10 && a < 20) return many;
+    if (b > 1 && b < 5) return few;
+    if (b === 1) return one;
+    return many;
+  };
 
   function groupRows(groups, label) {
-    const list = (Array.isArray(groups) ? groups : []).filter(isObj).slice(0, 30);
+    const all = (Array.isArray(groups) ? groups : []).filter(isObj);
+    const list = all.slice(0, 30);
     if (!list.length) return '';
     const rows = list
       .map(
@@ -118,10 +127,30 @@
           '</div>',
       )
       .join('');
+    // QC 22 Dec 2026 13:44: кап показа 30 не молчит — подпись называет
+    // показано из всего, иначе сумма боёв списка меньше итога сессии
+    // без объяснения.
+    const hidden = all.length - list.length;
+    const capNote =
+      hidden > 0
+        ? ' (показано ' +
+          cnt(list.length) +
+          ' из ' +
+          cnt(all.length) +
+          ' ' +
+          pluralRu(all.length, 'группы', 'групп', 'групп') +
+          ', остальные ' +
+          cnt(hidden) +
+          ' ' +
+          pluralRu(hidden, 'группа', 'группы', 'групп') +
+          ' не показаны)'
+        : '';
     return (
       '<div style="margin-top:8px"><b>' +
       esc(label) +
-      '</b><div tabindex="0" role="region" aria-label="' +
+      '</b>' +
+      esc(capNote) +
+      '<div tabindex="0" role="region" aria-label="' +
       esc(label) +
       '" style="max-height:calc(160px / var(--ui-zoom,1));overflow-y:auto;overscroll-behavior:contain">' +
       rows +
@@ -228,6 +257,24 @@
     if (mm) {
       h += groupRows(mm.maps?.groups, 'Карты сессии');
       h += groupRows(mm.modes?.groups, 'Режимы сессии');
+      // QC 22 Dec 2026 13:44: флаг усечения входа и итог записей
+      // производителя читаются и называются, как эпохи урона выше:
+      // при входе больше 10000 строк разбивка посчитана по части.
+      const truncTotal = [mm.total, mm.maps?.total, mm.modes?.total]
+        .filter((v) => Number.isSafeInteger(v) && v >= 0)
+        .reduce((a, b) => Math.max(a, b), 0);
+      const inputTruncated =
+        mm.truncated === true ||
+        mm.maps?.truncated === true ||
+        mm.modes?.truncated === true ||
+        truncTotal > 10000;
+      if (inputTruncated)
+        h +=
+          '<div class="hint">Разбивка карт и режимов посчитана по ' +
+          cnt(10000) +
+          ' записям' +
+          (truncTotal > 10000 ? ' из ' + cnt(truncTotal) : '') +
+          ' — вход усечён, остальные записи в разбивку не вошли.</div>';
       // CA07-230: записи без карты/режима считаем один раз (unknownUnion
       // из stats230); для старого payload без поля — max, а не сумма:
       // один бой без обоих не должен считаться дважды.
